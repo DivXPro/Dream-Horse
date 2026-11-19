@@ -34,10 +34,10 @@ async function putCharacter(id: string, name: string) {
   expect(res.statusCode).toBe(204)
 }
 
-async function putLocation(id: string, name: string) {
+async function putSet(id: string, name: string) {
   const res = await app.inject({
     method: 'PUT',
-    url: `/api/dramas/${WS}/locations/${id}`,
+    url: `/api/dramas/${WS}/sets/${id}`,
     payload: { id, name, createdAt: 1000 },
   })
   expect(res.statusCode).toBe(204)
@@ -63,8 +63,8 @@ beforeAll(async () => {
   }
   await putCharacter('char_a', '林萧')
   await putCharacter('char_b', '老周')
-  await putLocation('loc_a', '旧货码头')
-  await putLocation('loc_b', '茶馆')
+  await putSet('loc_a', '旧货码头')
+  await putSet('loc_b', '茶馆')
 })
 afterAll(async () => {
   await app.close()
@@ -123,23 +123,23 @@ describe('relation tools(经应用 API,不直写库)', () => {
     expect(rels.some((r) => r.id === created.relation.id)).toBe(false)
   })
 
-  test('location 关系边同款:建、改、删', async () => {
-    const created = (await callTool('upsert_location_relation', {
+  test('set 关系边同款:建、改、删', async () => {
+    const created = (await callTool('upsert_set_relation', {
       fromId: 'loc_a',
       toId: 'loc_b',
       label: '毗邻',
     })) as { relation: { id: string } }
-    const res = await app.inject({ method: 'GET', url: `/api/dramas/${WS}/locations/relations` })
+    const res = await app.inject({ method: 'GET', url: `/api/dramas/${WS}/sets/relations` })
     const rels = (res.json() as { relations: { id: string; label: string }[] }).relations
     expect(rels).toHaveLength(1)
     expect(rels[0]!.label).toBe('毗邻')
 
-    await callTool('upsert_location_relation', { fromId: 'loc_a', toId: 'loc_b', label: '隔街' })
-    const res2 = await app.inject({ method: 'GET', url: `/api/dramas/${WS}/locations/relations` })
+    await callTool('upsert_set_relation', { fromId: 'loc_a', toId: 'loc_b', label: '隔街' })
+    const res2 = await app.inject({ method: 'GET', url: `/api/dramas/${WS}/sets/relations` })
     expect((res2.json() as { relations: { label: string }[] }).relations[0]!.label).toBe('隔街')
 
-    await callTool('delete_location_relation', { id: created.relation.id })
-    const res3 = await app.inject({ method: 'GET', url: `/api/dramas/${WS}/locations/relations` })
+    await callTool('delete_set_relation', { id: created.relation.id })
+    const res3 = await app.inject({ method: 'GET', url: `/api/dramas/${WS}/sets/relations` })
     expect((res3.json() as { relations: unknown[] }).relations).toHaveLength(0)
   })
 

@@ -17,9 +17,9 @@ const relationInputSchema = z.object({
   label: z.string().min(1),
 })
 
-/** 角色/场地关系边的写路径完全同构,只有 API 方法与名词不同——收拢成一份。 */
+/** 角色/布景关系边的写路径完全同构,只有 API 方法与名词不同——收拢成一份。 */
 type RelationChannel = {
-  /** 文案里的实体名词(角色/场地),双语。 */
+  /** 文案里的实体名词(角色/布景),双语。 */
   noun: LocalizedText
   listEntities: () => Promise<ApiResult<readonly { id: string }[]>>
   listRelations: () => Promise<ApiResult<EntityRelation[]>>
@@ -89,17 +89,17 @@ export function relationTools(ctx: AgentToolContext): Record<string, Tool> {
     upsert: (r) => api.upsertCharacterRelation(r),
     remove: (id) => api.deleteCharacterRelation(id),
   }, ctx.locale)
-  const location = relationWriteTools({
-    noun: { 'zh-CN': '场地', en: 'location' },
-    listEntities: () => api.listLocations(),
-    listRelations: () => api.listLocationRelations(),
-    upsert: (r) => api.upsertLocationRelation(r),
-    remove: (id) => api.deleteLocationRelation(id),
+  const set = relationWriteTools({
+    noun: { 'zh-CN': '布景', en: 'set' },
+    listEntities: () => api.listSets(),
+    listRelations: () => api.listSetRelations(),
+    upsert: (r) => api.upsertSetRelation(r),
+    remove: (id) => api.deleteSetRelation(id),
   }, ctx.locale)
   return {
     upsert_character_relation: character.upsert,
     delete_character_relation: character.remove,
-    upsert_location_relation: location.upsert,
-    delete_location_relation: location.remove,
+    upsert_set_relation: set.upsert,
+    delete_set_relation: set.remove,
   }
 }

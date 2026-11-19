@@ -1,4 +1,4 @@
-import type { Character, Location, Prop } from '@dreamloom/script-core'
+import type { Character, Set, Prop } from '@dreamloom/script-core'
 
 /**
  * Shared prompt builders + chain conventions for the entity cards (grid
@@ -37,19 +37,19 @@ export function stylingPrompt(character: Character, threeView: boolean): string 
     .join(',')
 }
 
-/** 堪景图提示词:场地名 + 描述 + 影片美术风格;多视角沿用同一空间设定。 */
-export function locationPrompt(
-  location: Location,
+/** 堪景图提示词:布景名 + 描述 + 影片美术风格;多视角沿用同一空间设定。 */
+export function setPrompt(
+  set: Set,
   artStyle: string | undefined,
   multiView = false,
 ): string {
   return [
     multiView
-      ? `${location.name}场景多视角堪景空镜(全景、正面、侧面、俯视),保持同一场景的空间布局、建筑风格、材质、光照与关键道具一致`
-      : `${location.name}场景堪景空镜`,
-    '画面中不出现任何角色，完整展示场地空间与关键环境，布局简洁清晰，避免繁复陈设和遮挡',
-    location.description !== undefined && location.description !== ''
-      ? location.description
+      ? `${set.name}布景多视角堪景空镜(全景、正面、侧面、俯视),保持同一布景的空间布局、建筑风格、材质、光照与关键道具一致`
+      : `${set.name}布景堪景空镜`,
+    '画面中不出现任何角色，完整展示布景空间与关键环境，布局简洁清晰，避免繁复陈设和遮挡',
+    set.description !== undefined && set.description !== ''
+      ? set.description
       : undefined,
     artStyle !== undefined && artStyle !== '' ? `${artStyle}风格` : undefined,
   ]
@@ -58,12 +58,12 @@ export function locationPrompt(
 }
 
 /** 俯视布局图:以堪景主图为外观锚点,只补齐平面方位与动线信息。 */
-export function locationTopViewPrompt(location: Location, artStyle: string | undefined): string {
+export function setTopViewPrompt(set: Set, artStyle: string | undefined): string {
   return [
-    `${location.name}场景俯视布局图，正俯视完整展示场地平面结构、出入口、动线与关键陈设位置，室内使用无顶俯视避免屋顶遮挡`,
+    `${set.name}布景俯视布局图，正俯视完整展示布景平面结构、出入口、动线与关键陈设位置，室内使用无顶俯视避免屋顶遮挡`,
     '画面中不出现任何角色，保持堪景主图的空间布局、建筑风格、材质与光照一致，布局简洁清晰，避免繁复陈设和遮挡',
-    location.description !== undefined && location.description !== ''
-      ? location.description
+    set.description !== undefined && set.description !== ''
+      ? set.description
       : undefined,
     artStyle !== undefined && artStyle !== '' ? `${artStyle}风格` : undefined,
   ]

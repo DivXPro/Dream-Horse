@@ -16,8 +16,8 @@ export type SceneId = Brand<'SceneId'>
 export type BlockId = Brand<'BlockId'>
 export type EntityId = Brand<'EntityId'>
 export type CharacterId = Brand<'CharacterId'>
-export type LocationId = Brand<'LocationId'>
-export type WorldSettingId = Brand<'WorldSettingId'>
+export type SetId = Brand<'SetId'>
+export type WorldbuildingSettingId = Brand<'WorldbuildingSettingId'>
 export type PropId = Brand<'PropId'>
 
 export const DramaIdSchema: z.ZodType<DramaId> = z.string()
@@ -26,8 +26,8 @@ export const SceneIdSchema: z.ZodType<SceneId> = z.string()
 export const BlockIdSchema: z.ZodType<BlockId> = z.string()
 export const EntityIdSchema: z.ZodType<EntityId> = z.string()
 export const CharacterIdSchema: z.ZodType<CharacterId> = z.string()
-export const LocationIdSchema: z.ZodType<LocationId> = z.string()
-export const WorldSettingIdSchema: z.ZodType<WorldSettingId> = z.string()
+export const SetIdSchema: z.ZodType<SetId> = z.string()
+export const WorldbuildingSettingIdSchema: z.ZodType<WorldbuildingSettingId> = z.string()
 export const PropIdSchema: z.ZodType<PropId> = z.string()
 
 export type ShotId = Brand<'ShotId'>
@@ -162,7 +162,7 @@ export type SceneHeadingAttrs = {
   blockId: BlockId
   sceneId: SceneId
   intExt: IntExt
-  locationId: LocationId | null
+  setId: SetId | null
   timeOfDay: string
   omitted: boolean
 }
@@ -172,7 +172,7 @@ export const SceneHeadingNodeSchema = z.object({
   blockId: BlockIdSchema,
   sceneId: SceneIdSchema,
   intExt: IntExtSchema,
-  locationId: LocationIdSchema.nullable(),
+    setId: SetIdSchema.nullable().default(null),
   timeOfDay: z.string(),
   omitted: z.boolean().default(false),
   text: z.string(),
@@ -256,14 +256,17 @@ const ScriptNodeObjectSchema = z.discriminatedUnion('type', [
   NoteNodeSchema,
 ])
 
-/** 旧快照把 OMITTED 存在 `status`;解析时归一到布尔 `omitted`。 */
+/** 旧快照把 OMITTED 存在 `status`，布景关联存在 `locationId`。 */
 export const ScriptNodeSchema = z.preprocess((value) => {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) return value
   const node = value as Record<string, unknown>
-  if (node.type !== 'sceneHeading' || node.omitted !== undefined || node.status !== 'omitted') {
-    return value
+  if (node.type !== 'sceneHeading') return value
+  const { locationId, status, ...current } = node
+  return {
+    ...current,
+    ...(node.setId === undefined && locationId !== undefined ? { setId: locationId } : {}),
+    ...(node.omitted === undefined && status === 'omitted' ? { omitted: true } : {}),
   }
-  return { ...node, omitted: true }
 }, ScriptNodeObjectSchema)
 export type ScriptNode = z.infer<typeof ScriptNodeSchema>
 
@@ -389,9 +392,9 @@ export const CharacterSchema = z.object({
 }).strict()
 export type Character = z.infer<typeof CharacterSchema>
 
-export const LocationSchema = z
+export const SetSchema = z
   .object({
-    id: LocationIdSchema,
+    id: SetIdSchema,
     name: z.string(),
     description: z.string().optional(),
     imageAssetId: z.string().optional(),
@@ -402,16 +405,16 @@ export const LocationSchema = z
     createdAt: z.number(),
   })
   .strict()
-export type Location = z.infer<typeof LocationSchema>
+export type Set = z.infer<typeof SetSchema>
 
-export const WorldSettingSchema = z.object({
-  id: WorldSettingIdSchema,
+export const WorldbuildingSettingSchema = z.object({
+  id: WorldbuildingSettingIdSchema,
   name: z.string().trim().min(1),
   content: z.string(),
   sortOrder: z.number().int().min(0),
   createdAt: z.number(),
 }).strict()
-export type WorldSetting = z.infer<typeof WorldSettingSchema>
+export type WorldbuildingSetting = z.infer<typeof WorldbuildingSettingSchema>
 
 export const PropSchema = z
   .object({
@@ -504,7 +507,7 @@ export const ProductionImageNodeSchema = z.object({
   imageVersionAssetIds: z.array(z.string()).optional(),
   /** 显式引用的其他图片节点产物;生成时作为 image-to-image 参考。 */
   referenceAssetIds: z.array(z.string()).optional(),
-  /** 画布连线接入的源节点 id(图片/角色/场地/道具);生成时解析为实际参考图。 */
+  /** 画布连线接入的源节点 id(图片/角色/布景/道具);生成时解析为实际参考图。 */
   referenceNodeIds: z.array(z.string()).optional(),
   createdAt: z.number(),
   /** Legacy display/edit timestamp; not an async operation guard. */
@@ -522,7 +525,7 @@ export const ProductionTextNodeSchema = z.object({
   text: z.string(),
   /** TXT/MD 两种编辑与展示模式。 */
   format: z.enum(['plain', 'markdown']).optional(),
-  /** 画布连线接入的源节点 id(文本/图片/角色/场地/道具)。 */
+  /** 画布连线接入的源节点 id(文本/图片/角色/布景/道具)。 */
   referenceNodeIds: z.array(z.string()).optional(),
   createdAt: z.number(),
   updatedAt: z.number(),
@@ -583,7 +586,7 @@ export type Scene = {
   id: SceneId
   episodeId: EpisodeId
   headingBlockId: BlockId
-  locationId: LocationId | null
+  setId: SetId | null
   order: number
   omitted: boolean
 }

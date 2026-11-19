@@ -2,7 +2,7 @@ import { tool } from 'ai'
 import type { Tool } from 'ai'
 import { and, eq } from 'drizzle-orm'
 import { z } from 'zod'
-import { characters, locations, props } from '../../db/schema.js'
+import { characters, sets, props } from '../../db/schema.js'
 import { ImageGenService } from '../../imagegen/service.js'
 import { VideoGenService } from '../../videogen/service.js'
 import type { AgentLocale } from '../../i18n/locale.js'
@@ -33,13 +33,13 @@ const DESCRIPTIONS = {
       'When the job finishes the server automatically replaces the corresponding character image field and reclaims the old image — no backfill/update tool calls needed. ' +
       'avatar uses only the given prompt and does not carry styling info; styling uses the existing portrait as the reference image and automatically carries the saved appearance and styling descriptions (image-to-image), so the character must already have a portrait.',
   },
-  generate_location_image: {
+  generate_set_image: {
     'zh-CN':
-      '为场地生成或重新生成场景图。prompt 必须使用无角色空镜，完整展示场地空间，布局简洁清晰，避免角色遮挡与复杂陈设。' +
-      '任务完成后服务端自动替换场地的 imageAssetId 并回收旧图,无需再调用任何回填/更新工具。',
+      '为布景生成或重新生成布景图。prompt 必须使用无角色空镜，完整展示布景空间，布局简洁清晰，避免角色遮挡与复杂陈设。' +
+      '任务完成后服务端自动替换布景的 imageAssetId 并回收旧图,无需再调用任何回填/更新工具。',
     en:
-      'Generate or regenerate a location image. The prompt must describe an empty scene with no people, fully showing the space with a clean, simple layout, avoiding figure occlusion and cluttered set dressing. ' +
-      'When the job finishes the server automatically replaces the location imageAssetId and reclaims the old image — no backfill/update tool calls needed.',
+      'Generate or regenerate a set image. The prompt must describe an empty scene with no people, fully showing the space with a clean, simple layout, avoiding figure occlusion and cluttered set dressing. ' +
+      'When the job finishes the server automatically replaces the set imageAssetId and reclaims the old image — no backfill/update tool calls needed.',
   },
   generate_prop_image: {
     'zh-CN':
@@ -49,14 +49,14 @@ const DESCRIPTIONS = {
   },
   generate_storyboard_image: {
     'zh-CN':
-      '为一个分镜镜头生成画面图:以场地堪景主图/多视角图/俯视布局图与出场角色形象/定妆照为参考(image_to_image),不是纯文本生成。' +
-      'characterIds 取自镜头描述的 @角色 引用(get_shots_by_scene 回执的 mentions),locationId 取自场景绑定;' +
-      'prompt 按剧情、场地和时间完整保留主要角色及背景角色，背景路人只写入画面描述、不加入 characterIds；明确无人的镜头不强行加人。' +
+      '为一个分镜镜头生成画面图:以布景堪景主图/多视角图/俯视布局图与出场角色形象/定妆照为参考(image_to_image),不是纯文本生成。' +
+      'characterIds 取自镜头描述的 @角色 引用(get_shots_by_scene 回执的 mentions),setId 取自场景绑定;' +
+      'prompt 按剧情、布景和时间完整保留主要角色及背景角色，背景路人只写入画面描述、不加入 characterIds；明确无人的镜头不强行加人。' +
       '完成后自动回填该镜头的图片,无需再调用任何回填工具。',
     en:
-      'Generate the frame image for a storyboard shot: it runs image_to_image against the location scouting image/multi-view/top-view layout and the cast portraits/styling sheets as references, not pure text-to-image. ' +
-      'Take characterIds from the @character mentions in the shot description (the mentions field of get_shots_by_scene output) and locationId from the scene binding; ' +
-      'keep main and background characters in the prompt per the plot, location, and time of day — background passers-by go only into the prompt text, never into characterIds, and do not force people into shots that are explicitly empty. ' +
+      'Generate the frame image for a storyboard shot: it runs image_to_image against the set scouting image/multi-view/top-view layout and the cast portraits/styling sheets as references, not pure text-to-image. ' +
+      'Take characterIds from the @character mentions in the shot description (the mentions field of get_shots_by_scene output) and setId from the scene binding; ' +
+      'keep main and background characters in the prompt per the plot, set, and time of day — background passers-by go only into the prompt text, never into characterIds, and do not force people into shots that are explicitly empty. ' +
       'The shot image is backfilled automatically when done — no further tool calls needed.',
   },
   list_video_providers: {
@@ -92,10 +92,10 @@ export function generationTools(ctx: AgentToolContext): Record<string, Tool> {
       locale !== 'zh-CN'
         ? `character not found: ${id} (confirm the id with list_characters)`
         : `character not found: ${id}(先用 list_characters 确认 id)`,
-    locationNotFound: (id: string) =>
+    setNotFound: (id: string) =>
       locale !== 'zh-CN'
-        ? `location not found: ${id} (confirm the id with list_locations)`
-        : `location not found: ${id}(先用 list_locations 确认 id)`,
+        ? `set not found: ${id} (confirm the id with list_sets)`
+        : `set not found: ${id}(先用 list_sets 确认 id)`,
     propNotFound: (id: string) =>
       locale !== 'zh-CN'
         ? `prop not found: ${id} (confirm the id with list_props)`
@@ -116,13 +116,13 @@ export function generationTools(ctx: AgentToolContext): Record<string, Tool> {
       'zh-CN': '任务已提交,完成后服务端自动替换角色图片字段,无需再操作',
       en: 'Job submitted; the server applies it to the character image field when done — no further action needed.',
     }, locale),
-    locationApplied: pick({
-      'zh-CN': '图片已生成并自动替换到场地字段',
-      en: 'Image generated and automatically applied to the location field.',
+    setApplied: pick({
+      'zh-CN': '图片已生成并自动替换到布景字段',
+      en: 'Image generated and automatically applied to the set field.',
     }, locale),
-    locationQueued: pick({
-      'zh-CN': '任务已提交,完成后服务端自动替换场地图片字段,无需再操作',
-      en: 'Job submitted; the server applies it to the location image field when done — no further action needed.',
+    setQueued: pick({
+      'zh-CN': '任务已提交,完成后服务端自动替换布景图片字段,无需再操作',
+      en: 'Job submitted; the server applies it to the set image field when done — no further action needed.',
     }, locale),
     propApplied: pick({
       'zh-CN': '图片已生成并自动替换到道具字段',
@@ -231,10 +231,10 @@ export function generationTools(ctx: AgentToolContext): Record<string, Tool> {
       },
     }),
 
-    generate_location_image: tool({
-      description: desc('generate_location_image', locale),
+    generate_set_image: tool({
+      description: desc('generate_set_image', locale),
       inputSchema: z.object({
-        locationId: z.string().min(1).max(100),
+        setId: z.string().min(1).max(100),
         prompt: z.string().min(1).max(4000),
         provider: z.string().optional(),
         model: z.string().optional(),
@@ -243,26 +243,26 @@ export function generationTools(ctx: AgentToolContext): Record<string, Tool> {
       execute: async (input) => {
         const row = (
           await ctx.db
-            .select({ id: locations.id })
-            .from(locations)
-            .where(and(eq(locations.id, input.locationId), eq(locations.dramaId, ctx.dramaId)))
+            .select({ id: sets.id })
+            .from(sets)
+            .where(and(eq(sets.id, input.setId), eq(sets.dramaId, ctx.dramaId)))
         )[0]
-        if (!row) throw new Error(msg.locationNotFound(input.locationId))
+        if (!row) throw new Error(msg.setNotFound(input.setId))
         const job = await imageService.createJob(ctx.dramaId, {
           prompt: input.prompt,
           ...(contentLanguage ? { contentLanguage } : {}),
-          targetAssetType: 'location_image',
+          targetAssetType: 'set_image',
           ...(input.provider ? { provider: input.provider } : {}),
           ...(input.model ? { model: input.model } : {}),
-          refId: input.locationId,
-          binding: { entity: 'location', entityId: input.locationId, field: 'imageAssetId' },
+          refId: input.setId,
+          binding: { entity: 'set', entityId: input.setId, field: 'imageAssetId' },
           size: { width: input.width ?? 1024, height: input.height ?? 1024 },
         })
         return {
           jobId: job.id,
           status: job.status,
           applied: job.status === 'succeeded',
-          note: job.status === 'succeeded' ? msg.locationApplied : msg.locationQueued,
+          note: job.status === 'succeeded' ? msg.setApplied : msg.setQueued,
         }
       },
     }),
@@ -303,7 +303,7 @@ export function generationTools(ctx: AgentToolContext): Record<string, Tool> {
       },
     }),
 
-    // 分镜镜头图:参考图(场地 + 出场角色形象/定妆)由服务端按实体 id 解析,
+    // 分镜镜头图:参考图(布景 + 出场角色形象/定妆)由服务端按实体 id 解析,
     // 不是纯文本提交;参考说明写进 brief,让模型把参考图和名字对上号。
     generate_storyboard_image: tool({
       description: desc('generate_storyboard_image', locale),
@@ -318,22 +318,22 @@ export function generationTools(ctx: AgentToolContext): Record<string, Tool> {
           'zh-CN': '出场角色 id,按 mentions 顺序',
           en: 'Ids of the appearing characters, in mentions order.',
         }, locale)),
-        locationId: z.string().min(1).max(100).optional(),
+        setId: z.string().min(1).max(100).optional(),
         provider: z.string().optional(),
         model: z.string().optional(),
         ...sizeInput,
       }),
       execute: async (input) => {
-        const location = input.locationId
+        const set = input.setId
           ? ((
               await ctx.db
                 .select()
-                .from(locations)
-                .where(and(eq(locations.id, input.locationId), eq(locations.dramaId, ctx.dramaId)))
+                .from(sets)
+                .where(and(eq(sets.id, input.setId), eq(sets.dramaId, ctx.dramaId)))
             )[0] ?? null)
           : null
-        if (input.locationId && !location) {
-          throw new Error(msg.locationNotFound(input.locationId))
+        if (input.setId && !set) {
+          throw new Error(msg.setNotFound(input.setId))
         }
         const cast: (typeof characters.$inferSelect)[] = []
         for (const characterId of input.characterIds) {
@@ -347,7 +347,7 @@ export function generationTools(ctx: AgentToolContext): Record<string, Tool> {
           cast.push(row)
         }
         const defaultLooks = await readDefaultLooks(ctx.db, ctx.dramaId, input.characterIds)
-        // 参考收集与 web 同优先级:场地主图 → 多视角 → 俯视布局 → 各角色形象 → 定妆;超出 provider
+        // 参考收集与 web 同优先级:布景主图 → 多视角 → 俯视布局 → 各角色形象 → 定妆;超出 provider
         // 参考上限的按优先级截断(说明标签同步截断,保持同序)。
         const providerId = input.provider ?? ctx.imageGen.defaultProvider
         const maxRefs = providerId
@@ -360,14 +360,14 @@ export function generationTools(ctx: AgentToolContext): Record<string, Tool> {
           referenceAssetIds.push(assetId)
           labels.push(label)
         }
-        if (location) push(location.imageAssetId, storyboardText.location(location.name))
+        if (set) push(set.imageAssetId, storyboardText.set(set.name))
         let hasMultiViewReference = false
-        if (location) {
+        if (set) {
           const previousCount = referenceAssetIds.length
-          push(location.multiViewAssetId, storyboardText.multiView(location.name))
+          push(set.multiViewAssetId, storyboardText.multiView(set.name))
           hasMultiViewReference = referenceAssetIds.length > previousCount
         }
-        if (location) push(location.topViewAssetId, storyboardText.topView(location.name))
+        if (set) push(set.topViewAssetId, storyboardText.topView(set.name))
         for (const character of cast) {
           push(character.avatarAssetId, storyboardText.avatar(character.name))
           push(
@@ -385,7 +385,7 @@ export function generationTools(ctx: AgentToolContext): Record<string, Tool> {
           refId: input.shotId,
           binding: { entity: 'shot', entityId: input.shotId, sceneId: input.sceneId },
           brief: {
-            ...(location ? { location: location.name } : {}),
+            ...(set ? { set: set.name } : {}),
             ...(cast.length > 0 ? { characters: cast.map((c) => c.name) } : {}),
             ...(labels.length > 0 ? { references: labels } : {}),
             ...(hasMultiViewReference

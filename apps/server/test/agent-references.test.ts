@@ -152,6 +152,30 @@ describe('injectAgentReferences', () => {
     expect(JSON.stringify(resolved?.parts)).toContain('pimage_1')
   })
 
+  test('normalizes legacy production location references to sets', () => {
+    const message: UIMessage = {
+      id: 'm-legacy-set',
+      role: 'user',
+      parts: [{ type: 'text', text: '调整这个布景' }],
+      metadata: {
+        references: [{
+          type: 'production-node',
+          nodeType: 'location',
+          label: '旧码头',
+          entityId: 'location_legacy',
+          episodeId: 'episode_001',
+          sceneId: 'scene_001',
+          rollId: 'proll_001',
+        }],
+      },
+    }
+
+    const [resolved] = injectAgentReferences([message])
+    const context = resolved?.parts.find((part) => part.type === 'text' && part.text.includes('制片画布节点'))
+    expect(context).toMatchObject({ type: 'text', text: expect.stringContaining('"nodeType":"set"') })
+    expect(JSON.stringify(resolved?.parts)).not.toContain('"nodeType":"location"')
+  })
+
   test('keeps the anchor line when the preview is over the length cap', () => {
     const message: UIMessage = {
       id: 'm-long',

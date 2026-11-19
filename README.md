@@ -1,13 +1,13 @@
 # DreamLoom
 
 Local-first drama creation system: one drama carries its episodes, script,
-characters, locations and props all the way through storyboard and video
+characters, sets and props all the way through storyboard and video
 production. The editor is browser-based; its React UI uses Tiptap/Loro, persists
 offline in IndexedDB, and immediately maintains structured scene and entity data.
 
 - One shared semantic document drives both Hollywood and Asian presentation
   formats; switching formats never mutates the semantic tree, IDs or references.
-- Explicit commands create/associate scenes, characters, locations and props in
+- Explicit commands create/associate scenes, characters, sets and props in
   a single Loro transaction.
 - Free-text parsing only produces suggestions until the user accepts them.
 - The first release is Web-only and works offline after a browser reload.
@@ -58,7 +58,7 @@ imports only the public exports of the two packages and never ships to users.
 The Stage editor uses the real Theatre fork at
 `/Users/huhui/Projects/theatre`. The `@dreamerbird/*` dependencies in
 `apps/web/package.json` link to that checkout, and Vite resolves their sources
-from the same location.
+from the same set.
 
 ```bash
 pnpm --dir /Users/huhui/Projects/theatre install

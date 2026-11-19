@@ -98,13 +98,13 @@ describe('batch B5a production i18n', () => {
     render(
       <PrereqList
         input={{
-          locationBound: false,
+          setBound: false,
           characters: [character('char_1')],
           shots: [shot('pshot_1', { durationMs: 500, imageAssetId: 'asset_1' })],
         }}
       />,
     )
-    expect(screen.getByText('Bind a scene location')).toBeInTheDocument()
+    expect(screen.getByText('Bind a scene set')).toBeInTheDocument()
     expect(
       screen.getByText('Characters missing appearance images: char_1'),
     ).toBeInTheDocument()
@@ -113,7 +113,7 @@ describe('batch B5a production i18n', () => {
     render(
       <PrereqList
         input={{
-          locationBound: true,
+          setBound: true,
           characters: [],
           shots: [],
         }}
@@ -125,7 +125,7 @@ describe('batch B5a production i18n', () => {
     render(
       <PrereqList
         input={{
-          locationBound: true,
+          setBound: true,
           characters: [],
           shots: [
             shot('pshot_1', { durationMs: 9000, imageAssetId: 'asset_1' }),
@@ -142,13 +142,13 @@ describe('batch B5a production i18n', () => {
     render(
       <PrereqList
         input={{
-          locationBound: false,
+          setBound: false,
           characters: [character('char_1'), character('char_2', { avatarAssetId: 'a' })],
           shots: [],
         }}
       />,
     )
-    expect(screen.getByText('绑定场景地点')).toBeInTheDocument()
+    expect(screen.getByText('绑定布景')).toBeInTheDocument()
     expect(screen.getByText('出场角色缺形象图:char_1')).toBeInTheDocument()
     expect(screen.getByText('至少一个制片分镜')).toBeInTheDocument()
     expect(screen.getByText('至少一个分镜有分镜图')).toBeInTheDocument()

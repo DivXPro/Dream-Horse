@@ -17,7 +17,7 @@ import {
 import { rollReferenceMode, rollShootSettings } from './reference-config.js'
 
 /**
- * 画布底部工具条:向当前卷添加素材节点(角色/道具/场地) + 智能补全开关。
+ * 画布底部工具条:向当前卷添加素材节点(角色/道具/布景) + 智能补全开关。
  * 添加的卡片是该卷的显性参考;智能补全开启时 Agent 只补充画布上没有的实体。
  */
 export function ProductionToolbar() {
@@ -39,7 +39,7 @@ export function ProductionToolbar() {
   const visibleNodeIds = new Set([
     ...references.characters.map((entity) => `character:${entity.id}`),
     ...references.props.map((entity) => `prop:${entity.id}`),
-    ...references.locations.map((entity) => `location:${entity.id}`),
+    ...references.sets.map((entity) => `set:${entity.id}`),
   ])
 
   const addGenerateImageNode = () => {

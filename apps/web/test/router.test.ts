@@ -26,8 +26,8 @@ test('an unscoped script navigation falls back to the all scripts catalog', () =
   expect(location.hash).toBe('#/dramas')
 })
 
-test('an unscoped worldview navigation falls back to the catalog', () => {
+test('an unscoped worldbuilding navigation falls back to the catalog', () => {
   const { result } = renderHook(() => useHashRoute())
-  act(() => result.current.navigate({ name: 'worldview' }))
+  act(() => result.current.navigate({ name: 'worldbuilding' }))
   expect(location.hash).toBe('#/dramas')
 })

@@ -30,7 +30,7 @@ export type ParserSuggestion =
       blockId: BlockId
       sourceVersion: number
       confidence: number
-      payload: { intExt: IntExt; locationName: string; timeOfDay: string }
+      payload: { intExt: IntExt; setName: string; timeOfDay: string }
     }
   | {
       kind: 'createProp'

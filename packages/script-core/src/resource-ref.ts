@@ -4,7 +4,7 @@ import { z } from 'zod'
 //
 // `data-resource-ref` is the shared, versioned envelope web and server use to
 // carry references to drama resources (scene, storyboard, shot, production
-// shot/roll, entity, world setting) through agent messages. The shape stays
+// shot/roll, entity, worldbuilding setting) through agent messages. The shape stays
 // flat on purpose: a base `ref` object plus per-kind field checks in
 // `superRefine`, so later renderers resolve a reference without parallel
 // ad-hoc shapes.
@@ -19,13 +19,15 @@ const RESOURCE_REF_KINDS = [
   'production-roll',
   'character',
   'prop',
+  'set',
   'location',
   'world-setting',
+  'worldbuilding-setting',
 ] as const
 
 export type DramaResourceRefKind = (typeof RESOURCE_REF_KINDS)[number]
 
-export const dramaResourceRefSchema = z
+const rawDramaResourceRefSchema = z
   .object({
     v: z.literal(1).default(1),
     kind: z.enum(RESOURCE_REF_KINDS),
@@ -65,7 +67,18 @@ export const dramaResourceRefSchema = z
     }
   })
 
-export type DramaResourceRef = z.infer<typeof dramaResourceRefSchema>
+export const dramaResourceRefSchema = rawDramaResourceRefSchema.transform((ref) => ({
+  ...ref,
+  kind: ref.kind === 'location'
+    ? 'set'
+    : ref.kind === 'world-setting'
+      ? 'worldbuilding-setting'
+      : ref.kind,
+}))
+
+export type DramaResourceRef = Omit<z.infer<typeof rawDramaResourceRefSchema>, 'kind'> & {
+  kind: Exclude<DramaResourceRefKind, 'location' | 'world-setting'>
+}
 
 export const dramaResourceRefPartSchema = z
   .object({
@@ -109,7 +122,7 @@ export type DramaResourceTarget =
   | { view: 'script'; episodeId: string; sceneId?: string; focusId?: string }
   | { view: 'storyboard'; episodeId: string; sceneId: string; tab: 'canvas'; focusId?: string }
   | { view: 'production'; episodeId: string; sceneId: string; focusId: string }
-  | { view: 'characters' | 'locations' | 'props' | 'worldview'; focusId: string }
+  | { view: 'characters' | 'sets' | 'props' | 'worldbuilding'; focusId: string }
 
 // ─── Legacy production-node conversion ─────────────────────────────────────
 //
@@ -121,7 +134,7 @@ export type DramaResourceTarget =
 const productionNodeSchema = z
   .object({
     type: z.literal('production-node'),
-    nodeType: z.enum(['location', 'character', 'prop', 'roll', 'shoot', 'image', 'text']),
+    nodeType: z.enum(['set', 'location', 'character', 'prop', 'roll', 'shoot', 'image', 'text']),
     label: z.string().max(200).optional(),
     entityId: z.string().max(200).optional(),
     episodeId: z.string().min(1).max(200),
@@ -130,7 +143,8 @@ const productionNodeSchema = z
   })
 
 const PRODUCTION_NODE_KIND: Partial<Record<string, DramaResourceRefKind>> = {
-  location: 'location',
+  set: 'set',
+  location: 'set',
   character: 'character',
   prop: 'prop',
   roll: 'production-roll',
@@ -140,7 +154,7 @@ export function resourceRefFromProductionNode(input: unknown): DramaResourceRefP
   const parsed = productionNodeSchema.safeParse(input)
   if (!parsed.success) return null
   const { nodeType, label, entityId, episodeId, sceneId, rollId } = parsed.data
-  const kind = PRODUCTION_NODE_KIND[nodeType]
+  const kind = PRODUCTION_NODE_KIND[nodeType] as DramaResourceRef['kind'] | undefined
   if (!kind) return null
   if (label === undefined || label.trim() === '') return null
   const id = kind === 'production-roll' ? (entityId ?? rollId) : entityId

@@ -1,10 +1,10 @@
 import { and, count, eq, or } from 'drizzle-orm'
 import type { Db } from '../db/index.js'
-import { assets, characterLookAssets, characters, locations, props } from '../db/schema.js'
+import { assets, characterLookAssets, characters, sets, props } from '../db/schema.js'
 import type { ObjectStorage } from './types.js'
 
 /**
- * Whether any character/location/prop still references `assetId`. Checks are
+ * Whether any character/set/prop still references `assetId`. Checks are
  * global (not drama-scoped) because asset ids are unique across the app —
  * a cross-drama reference is still a live reference we must respect.
  */
@@ -13,14 +13,14 @@ export async function assetIsReferenced(db: Db, assetId: string): Promise<boolea
     .select({ n: count() })
     .from(characters)
     .where(eq(characters.avatarAssetId, assetId))
-  const locationHits = await db
+  const setHits = await db
     .select({ n: count() })
-    .from(locations)
+    .from(sets)
     .where(
       or(
-        eq(locations.imageAssetId, assetId),
-        eq(locations.topViewAssetId, assetId),
-        eq(locations.multiViewAssetId, assetId),
+        eq(sets.imageAssetId, assetId),
+        eq(sets.topViewAssetId, assetId),
+        eq(sets.multiViewAssetId, assetId),
       ),
     )
   const propHits = await db
@@ -33,7 +33,7 @@ export async function assetIsReferenced(db: Db, assetId: string): Promise<boolea
     .where(eq(characterLookAssets.assetId, assetId))
   return (
     (characterHits[0]?.n ?? 0) +
-    (locationHits[0]?.n ?? 0) +
+    (setHits[0]?.n ?? 0) +
     (propHits[0]?.n ?? 0) +
     (lookHits[0]?.n ?? 0)
   ) > 0

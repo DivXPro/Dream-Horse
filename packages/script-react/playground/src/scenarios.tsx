@@ -9,7 +9,7 @@ import {
   InMemoryUpdateBus,
   LeaseManager,
   attachPersistence,
-  createLocationAndAssignToScene,
+  createSetAndAssignToScene,
   createRecoveryDraft,
   createDramaSession,
   openDramaStore,
@@ -44,7 +44,7 @@ import {
 declare global {
   interface Window {
     __dlGetEditor?: () => Editor | null
-    __dlCreateLocation?: (name: string, pane?: 'a' | 'b') => void
+    __dlCreateSet?: (name: string, pane?: 'a' | 'b') => void
   }
 }
 
@@ -236,10 +236,10 @@ function OfflineReloadScenario() {
 function ProjectionScenario() {
   const [session] = useState(createFixtureSession)
   const [dictionary] = useState(createFixtureDictionary)
-  // The removed toolbar created the location against the caret's scene; the
+  // The removed toolbar created the set against the caret's scene; the
   // caret starts in scene_001, so the hook pins the same scene.
-  window.__dlCreateLocation = (name) =>
-    createLocationAndAssignToScene(session, dictionary, {
+  window.__dlCreateSet = (name) =>
+    createSetAndAssignToScene(session, dictionary, {
       sceneId: 'scene_001' as SceneId,
       name,
     })
@@ -293,8 +293,8 @@ function SyncSimulatorScenario() {
     }
   }, [bus, sessionA, sessionB])
   // Per-pane counterpart of the removed toolbar's 新建地点 button.
-  window.__dlCreateLocation = (name, pane) =>
-    createLocationAndAssignToScene(pane === 'b' ? sessionB : sessionA, dictionary, {
+  window.__dlCreateSet = (name, pane) =>
+    createSetAndAssignToScene(pane === 'b' ? sessionB : sessionA, dictionary, {
       sceneId: 'scene_001' as SceneId,
       name,
     })

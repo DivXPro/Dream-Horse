@@ -203,7 +203,7 @@ describe('video-gen advanced inputs (keyframes / omni refs)', () => {
   })
 
   test('auto references use brief materials, label them and skip keyframes', async () => {
-    const locationImage = await uploadAsset(app, 'w-ref', 'location_image', TINY_PNG, 'image/png', 'loc.png')
+    const setImage = await uploadAsset(app, 'w-ref', 'set_image', TINY_PNG, 'image/png', 'loc.png')
     const avatar = await uploadAsset(app, 'w-ref', 'character_avatar', TINY_PNG, 'image/png', 'avatar.png')
     const res = await app.inject({
       method: 'POST',
@@ -216,19 +216,19 @@ describe('video-gen advanced inputs (keyframes / omni refs)', () => {
           shotDescription: '码头',
           camera: {},
           characters: [{ name: '林萧', avatarAssetId: avatar }],
-          location: { name: '旧货码头', imageAssetId: locationImage },
+          set: { name: '旧货码头', imageAssetId: setImage },
         },
       },
     })
     expect(res.statusCode).toBe(200)
     const request = recorder.requests[0]!
-    expect(request.referenceImageUrls).toEqual([`https://my.host/api/dramas/w-ref/assets/${locationImage}`])
-    expect(request.referenceImageLabels).toEqual(['场地「旧货码头」堪景图'])
-    expect(res.json().job.request.referenceImageAssetIds).toEqual([locationImage])
+    expect(request.referenceImageUrls).toEqual([`https://my.host/api/dramas/w-ref/assets/${setImage}`])
+    expect(request.referenceImageLabels).toEqual(['布景「旧货码头」堪景图'])
+    expect(res.json().job.request.referenceImageAssetIds).toEqual([setImage])
   })
 
   test('auto references leave room for keyframes under the total image cap', async () => {
-    const locationImage = await uploadAsset(app, 'w-ref', 'location_image', TINY_PNG, 'image/png', 'loc2.png')
+    const setImage = await uploadAsset(app, 'w-ref', 'set_image', TINY_PNG, 'image/png', 'loc2.png')
     const k = await uploadAsset(app, 'w-ref', 'storyboard_shot', TINY_PNG, 'image/png', 'k10.png')
     const res = await app.inject({
       method: 'POST',
@@ -241,7 +241,7 @@ describe('video-gen advanced inputs (keyframes / omni refs)', () => {
           shotDescription: '码头',
           camera: {},
           characters: [],
-          location: { name: '旧货码头', imageAssetId: locationImage },
+          set: { name: '旧货码头', imageAssetId: setImage },
         },
       },
     })
@@ -251,7 +251,7 @@ describe('video-gen advanced inputs (keyframes / omni refs)', () => {
   })
 
   test('explicit reference images override auto assembly', async () => {
-    const locationImage = await uploadAsset(app, 'w-omni', 'location_image', TINY_PNG, 'image/png', 'loc.png')
+    const setImage = await uploadAsset(app, 'w-omni', 'set_image', TINY_PNG, 'image/png', 'loc.png')
     const explicit = await uploadAsset(app, 'w-omni', 'storyboard_shot', TINY_PNG, 'image/png', 'ref.png')
     const res = await app.inject({
       method: 'POST',
@@ -264,7 +264,7 @@ describe('video-gen advanced inputs (keyframes / omni refs)', () => {
           shotDescription: '码头',
           camera: {},
           characters: [],
-          location: { name: '旧货码头', imageAssetId: locationImage },
+          set: { name: '旧货码头', imageAssetId: setImage },
         },
       },
     })
@@ -297,7 +297,7 @@ describe('video-gen advanced inputs (keyframes / omni refs)', () => {
       ...jobBody,
       provider: 'kcompact',
       brief: {
-        shotDescription: '码头', camera: {}, location: null,
+        shotDescription: '码头', camera: {}, set: null,
         characters: [{ characterId: 'character_composite', name: '林萧' }],
       },
     }
@@ -452,7 +452,7 @@ describe('video-gen advanced inputs (keyframes / omni refs)', () => {
             { characterId: charA, name: '林萧' },
             { characterId: charB, name: '顾里' },
           ],
-          location: null,
+          set: null,
         },
       },
     })
@@ -536,7 +536,7 @@ describe('video-gen advanced inputs (keyframes / omni refs)', () => {
 
   test('legacy succeeded subject without a fingerprint is stale: voices still bind, avatar stays a reference', async () => {
     const avatar = await uploadAsset(app, 'w-ref', 'character_avatar', TINY_PNG, 'image/png', 'auto-avatar.png')
-    const location = await uploadAsset(app, 'w-ref', 'location_image', TINY_PNG, 'image/png', 'auto-loc.png')
+    const set = await uploadAsset(app, 'w-ref', 'set_image', TINY_PNG, 'image/png', 'auto-loc.png')
     const now = Date.now()
     await app.db.insert(videoProviderResources).values([
       {
@@ -574,7 +574,7 @@ describe('video-gen advanced inputs (keyframes / omni refs)', () => {
           shotDescription: '码头',
           camera: {},
           characters: [{ characterId: 'character_1', name: '林萧', avatarAssetId: avatar }],
-          location: { name: '旧货码头', imageAssetId: location },
+          set: { name: '旧货码头', imageAssetId: set },
         },
       },
     })
@@ -583,7 +583,7 @@ describe('video-gen advanced inputs (keyframes / omni refs)', () => {
     expect(request.subjects).toBeUndefined()
     expect(request.voices).toEqual([{ id: 'voice_auto', label: '音色「林萧」' }])
     expect(request.referenceImageUrls).toEqual([
-      `https://my.host/api/dramas/w-ref/assets/${location}`,
+      `https://my.host/api/dramas/w-ref/assets/${set}`,
       `https://my.host/api/dramas/w-ref/assets/${avatar}`,
     ])
   })

@@ -23,7 +23,7 @@ const heading = (overrides: Partial<SceneHeadingAttrs> = {}): SceneHeadingAttrs 
   blockId: 'block_001',
   sceneId: 'scene_001',
   intExt: 'INT',
-  locationId: 'location_001',
+  setId: 'set_001',
   timeOfDay: '夜',
   omitted: false,
   ...overrides,
@@ -32,11 +32,11 @@ const heading = (overrides: Partial<SceneHeadingAttrs> = {}): SceneHeadingAttrs 
 describe('deriveSceneNumber', () => {
   it('numbers scenes sequentially from the start number', () => {
     const config = { ...DEFAULT_FORMAT_CONFIG, startSceneNumber: 3 }
-    expect(deriveSceneNumber(null, { intExt: 'INT', locationId: 'location_001' }, 0, config)).toBe(3)
+    expect(deriveSceneNumber(null, { intExt: 'INT', setId: 'set_001' }, 0, config)).toBe(3)
     expect(
       deriveSceneNumber(
-        { intExt: 'INT', locationId: 'location_001' },
-        { intExt: 'EXT', locationId: 'location_002' },
+        { intExt: 'INT', setId: 'set_001' },
+        { intExt: 'EXT', setId: 'set_002' },
         1,
         config,
       ),
@@ -45,15 +45,15 @@ describe('deriveSceneNumber', () => {
 
   it('returns null for a continuous scene when skipIO is on', () => {
     const config = { ...DEFAULT_FORMAT_CONFIG, skipIO: true }
-    const previous = { intExt: 'INT' as const, locationId: 'location_001' }
+    const previous = { intExt: 'INT' as const, setId: 'set_001' }
     expect(deriveSceneNumber(previous, previous, 1, config)).toBeNull()
   })
 
-  it('ignores skipIO when the I/O or location changes', () => {
+  it('ignores skipIO when the I/O or set changes', () => {
     const config = { ...DEFAULT_FORMAT_CONFIG, skipIO: true }
-    const previous = { intExt: 'INT' as const, locationId: 'location_001' }
+    const previous = { intExt: 'INT' as const, setId: 'set_001' }
     expect(
-      deriveSceneNumber(previous, { intExt: 'EXT', locationId: 'location_001' }, 1, config),
+      deriveSceneNumber(previous, { intExt: 'EXT', setId: 'set_001' }, 1, config),
     ).toBe(2)
   })
 })
@@ -228,7 +228,7 @@ describe('parseHeadingFields', () => {
   it('parses a standard Chinese heading', () => {
     expect(parseHeadingFields('内景. 旧货码头 - 夜')).toEqual({
       intExt: 'INT',
-      location: '旧货码头',
+      set: '旧货码头',
       timeOfDay: '夜',
     })
     expect(parseHeadingFields('外景. 茶馆后门 - 日')?.intExt).toBe('EXT')
@@ -238,7 +238,7 @@ describe('parseHeadingFields', () => {
   it('parses English markers too', () => {
     expect(parseHeadingFields('INT. 旧货码头 - 夜')).toEqual({
       intExt: 'INT',
-      location: '旧货码头',
+      set: '旧货码头',
       timeOfDay: '夜',
     })
     expect(parseHeadingFields('EXT. 茶馆后门 - 日')?.intExt).toBe('EXT')
@@ -259,7 +259,7 @@ describe('parseHeadingFields', () => {
   it('parses the rendered short marker form', () => {
     expect(parseHeadingFields('内. 旧货码头 - 夜')).toEqual({
       intExt: 'INT',
-      location: '旧货码头',
+      set: '旧货码头',
       timeOfDay: '夜',
     })
     expect(parseHeadingFields('外. 茶馆后门 - 日')?.intExt).toBe('EXT')
@@ -268,15 +268,15 @@ describe('parseHeadingFields', () => {
 
   // 地点名允许带子地点(以连字符分隔):解析必须切在最后一个连字符,
   // 否则 "WHITE HOUSE - MASTER BEDROOM - DAY" 会被截成 "WHITE HOUSE"。
-  it('parses dash-containing locations by splitting at the last separator', () => {
+  it('parses dash-containing sets by splitting at the last separator', () => {
     expect(parseHeadingFields('INT. WHITE HOUSE - MASTER BEDROOM - DAY')).toEqual({
       intExt: 'INT',
-      location: 'WHITE HOUSE - MASTER BEDROOM',
+      set: 'WHITE HOUSE - MASTER BEDROOM',
       timeOfDay: 'DAY',
     })
     expect(parseHeadingFields('内. 白宫 - 主卧室 - 日')).toEqual({
       intExt: 'INT',
-      location: '白宫 - 主卧室',
+      set: '白宫 - 主卧室',
       timeOfDay: '日',
     })
   })
@@ -312,7 +312,7 @@ describe('renderSceneHeadingText', () => {
     )
   })
 
-  it('renders dash-containing locations without truncating them', () => {
+  it('renders dash-containing sets without truncating them', () => {
     // 写入文档的原文是 hollywood 短标记形态;往返渲染必须保持地点全名。
     expect(
       renderSceneHeadingText('INT. WHITE HOUSE - MASTER BEDROOM - DAY', 'hollywood'),

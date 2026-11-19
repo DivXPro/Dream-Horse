@@ -71,7 +71,7 @@ test('clicking 打开 in a scene header jumps to the canvas with that scene', ()
   const strip = screen.getByTestId('scene-strip-scene_002')
   fireEvent.click(within(strip).getByRole('button', { name: '打开' }))
   expect(screen.getByTestId('storyboard-canvas')).toBeInTheDocument()
-  // Canvas toolbar shows the opened scene: order + location + timeOfDay.
+  // Canvas toolbar shows the opened scene: order + set + timeOfDay.
   expect(screen.getByText(/2\. 茶馆后门 日/)).toBeInTheDocument()
   expect(location.hash).toBe('#/dramas/dreamloom/storyboard/episode_001/canvas/scene_002')
 })

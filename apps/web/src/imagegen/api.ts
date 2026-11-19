@@ -13,14 +13,14 @@ export type ImageGenJobStatus = 'queued' | 'running' | 'finalizing' | 'succeeded
 export type ImageGenTargetType =
   | 'character_avatar'
   | 'character_styling'
-  | 'location_image'
+  | 'set_image'
   | 'prop_image'
   | 'storyboard_shot'
   | 'production_shot'
   | 'production_image'
 
 /**
- * 图片回填绑定:job 完成时产物归属的字段。character/location/prop 由服务端
+ * 图片回填绑定:job 完成时产物归属的字段。character/set/prop 由服务端
  * 回填(并回收旧图、广播变更);shot 在客户端 CRDT,服务端只广播 assets
  * 事件,由客户端回填监听(useShotBindingBackfill)写入 shot.assetId;
  * productionShot 同理(写入 productionShot.imageAssetId)。
@@ -28,7 +28,7 @@ export type ImageGenTargetType =
 export type EntityImageBinding =
   | { entity: 'character'; entityId: string; field: 'avatarAssetId' }
   | { entity: 'character'; entityId: string; field: 'lookAsset'; lookAssetRole: 'reference' | 'three_view' }
-  | { entity: 'location'; entityId: string; field: 'imageAssetId' | 'topViewAssetId' | 'multiViewAssetId' }
+  | { entity: 'set'; entityId: string; field: 'imageAssetId' | 'topViewAssetId' | 'multiViewAssetId' }
   | { entity: 'prop'; entityId: string; field: 'imageAssetId' }
   | { entity: 'shot'; entityId: string; sceneId: string }
   | { entity: 'productionShot'; entityId: string; sceneId: string }
@@ -51,11 +51,11 @@ export function isThreeViewImageBinding(binding: EntityImageBinding | undefined)
  * Structured materials for the 分镜定稿/堪景 chains — assembled web-side, the
  * server composes the final prompt from them (and persists both for audit).
  * references 与 referenceAssetIds 同序:每张参考图一句说明,让模型把图和
- * 角色/场地名字对上号。
+ * 角色/布景名字对上号。
  */
 export type ImageBrief = {
   artStyle?: string
-  location?: string
+  set?: string
   characters?: string[]
   shots?: string[]
   references?: string[]
@@ -75,7 +75,7 @@ export type ImageGenJobRequest = {
   quality?: 'low' | 'medium' | 'high' | 'xhigh' | 'max' | 'auto'
   n: number
   options: { watermark?: boolean; enhancePrompt?: boolean; series?: boolean }
-  /** Index key (characterId / locationId / sceneId) for job lookup. */
+  /** Index key (characterId / setId / sceneId) for job lookup. */
   refId?: string
   /** Structured materials submitted with the job. */
   brief?: ImageBrief
@@ -140,11 +140,11 @@ export type CreateImageJobBody = {
   quality?: 'low' | 'medium' | 'high' | 'xhigh' | 'max' | 'auto'
   negativePrompt?: string
   options?: { watermark?: boolean; enhancePrompt?: boolean; series?: boolean }
-  /** Index key so the UI can find this job later (characterId/locationId/sceneId). */
+  /** Index key so the UI can find this job later (characterId/setId/sceneId). */
   refId?: string
   /** Structured materials — the server composes the final prompt from it. */
   brief?: ImageBrief
-  /** 图片回填绑定;实体形象/场地图/镜头图链路必传。 */
+  /** 图片回填绑定;实体形象/布景图/镜头图链路必传。 */
   binding?: EntityImageBinding
 }
 

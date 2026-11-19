@@ -107,10 +107,22 @@ describe('drama resource reference protocol', () => {
     ['production-roll', { v: 1, kind: 'production-roll', id: 'proll_001', episodeId: 'episode_001', sceneId: 'scene_001', snapshot: { label: '卷 1' } }],
     ['character', { v: 1, kind: 'character', id: 'character_001', snapshot: { label: '阿良' } }],
     ['prop', { v: 1, kind: 'prop', id: 'prop_001', snapshot: { label: '怀表' } }],
-    ['location', { v: 1, kind: 'location', id: 'location_001', snapshot: { label: '旧货码头' } }],
-    ['world-setting', { v: 1, kind: 'world-setting', id: 'worldsetting_001', snapshot: { label: '世界观' } }],
+    ['set', { v: 1, kind: 'set', id: 'set_001', snapshot: { label: '旧货码头' } }],
+    ['worldbuilding-setting', { v: 1, kind: 'worldbuilding-setting', id: 'worldbuilding_001', snapshot: { label: '世界观' } }],
   ])('accepts a valid %s ref', (_label, ref) => {
     expect(dramaResourceRefPartSchema.safeParse(resultPart(ref)).success).toBe(true)
+  })
+
+  test('normalizes legacy world-setting refs to worldbuilding-setting', () => {
+    const legacy = {
+      type: 'data-resource-ref',
+      data: {
+        role: 'result',
+        groupId: 'g',
+        ref: { v: 1, kind: 'world-setting', id: 'world_001', snapshot: { label: '旧世界观' } },
+      },
+    }
+    expect(parseDramaResourceRefPart(legacy)?.data.ref.kind).toBe('worldbuilding-setting')
   })
 
   test('enforces ID, groupId, snapshot label, and anchor length limits', () => {
@@ -220,10 +232,10 @@ describe('drama resource reference protocol', () => {
   })
 
   test.each([
-    ['character', 'character_001', '阿良'],
-    ['prop', 'prop_001', '怀表'],
-    ['location', 'location_001', '旧货码头'],
-  ] as const)('legacy converter maps %s nodes to resource refs', (nodeType, entityId, label) => {
+    ['character', 'character_001', '阿良', 'character'],
+    ['prop', 'prop_001', '怀表', 'prop'],
+    ['location', 'location_001', '旧货码头', 'set'],
+  ] as const)('legacy converter maps %s nodes to resource refs', (nodeType, entityId, label, kind) => {
     expect(resourceRefFromProductionNode({
       type: 'production-node', nodeType, label, entityId,
       episodeId: 'episode_001', sceneId: 'scene_001', rollId: 'proll_001',
@@ -231,9 +243,16 @@ describe('drama resource reference protocol', () => {
       type: 'data-resource-ref',
       data: {
         role: 'context', groupId: `production-node:${entityId}`,
-        ref: { kind: nodeType, id: entityId, snapshot: { label } },
+        ref: { kind, id: entityId, snapshot: { label } },
       },
     })
+  })
+
+  test('normalizes legacy location references to set', () => {
+    const parsed = dramaResourceRefPartSchema.parse(resultPart({
+      v: 1, kind: 'location', id: 'location_legacy', snapshot: { label: '旧码头' },
+    } as unknown as DramaResourceRef))
+    expect(parsed.data.ref.kind).toBe('set')
   })
 
   test('legacy converter returns null without a usable label', () => {

@@ -63,6 +63,20 @@ describe('drama production (制片)', () => {
     expect(reloaded.getSceneProduction('scene_003')).toEqual({ sceneId: 'scene_003' })
   })
 
+  it('normalizes legacy location node ids in scene-level canvas positions', () => {
+    const session = createDramaSession(seedFeatureFilm())
+    session.patchSceneProduction('scene_001', {
+      nodePositions: { 'location:location_legacy': { x: 10, y: 20 } },
+    })
+
+    expect(session.getSceneProduction('scene_001').nodePositions).toEqual({
+      'set:location_legacy': { x: 10, y: 20 },
+    })
+    expect(exportDramaSnapshot(session).production?.['scene_001']?.nodePositions).toEqual({
+      'set:location_legacy': { x: 10, y: 20 },
+    })
+  })
+
   it('production settings default to a 15s budget and persist overrides', () => {
     const session = createDramaSession(seedFeatureFilm())
     expect(session.getProductionSettings()).toEqual({ budgetSec: 15 })

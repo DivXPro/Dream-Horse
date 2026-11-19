@@ -51,7 +51,7 @@ function defaultAttrsForType(target: ScriptBlockType, blockId: string) {
         blockId,
         sceneId: createId('scene'),
         intExt: 'INT',
-        locationId: null,
+        setId: null,
         timeOfDay: '',
         omitted: false,
       }
@@ -98,7 +98,7 @@ export const ScriptTabCycleExtension = () =>
       // display text derives from `kind`), not an editing surface: typing at
       // the caret would mutate the text, and the text→field fallback
       // (`resolveFields`) would then surface the typed characters inside the
-      // 时段/地点 fields. Swallow text input and paste inside these blocks —
+      // 时段/布景 fields. Swallow text input and paste inside these blocks —
       // the pickers are the only editing path (mirrors whole-block
       // Backspace). The character cue is NOT covered: its raw text IS the
       // character name. A legacy transition (kind null) keeps free editing.

@@ -7,23 +7,23 @@ describe('memory entity dictionary', () => {
     const seen: string[] = []
     dict.subscribe(() => seen.push('change'))
 
-    dict.upsertLocation({ id: 'location_001', name: '旧货码头', createdAt: 0 })
+    dict.upsertSet({ id: 'set_001', name: '旧货码头', createdAt: 0 })
     dict.upsertCharacter({ id: 'character_001', name: '林萧', color: 'amber', createdAt: 0 })
     dict.upsertProp({ id: 'prop_001', name: '怀表', createdAt: 0 })
 
-    expect(dict.getLocation('location_001')?.name).toBe('旧货码头')
+    expect(dict.getSet('set_001')?.name).toBe('旧货码头')
     expect(dict.getCharacter('character_001')?.name).toBe('林萧')
     expect(dict.getProp('prop_001')?.name).toBe('怀表')
-    expect(dict.getLocations().map((l) => l.name)).toContain('旧货码头')
+    expect(dict.getSets().map((l) => l.name)).toContain('旧货码头')
     expect(dict.getCharacters()).toHaveLength(1)
     expect(seen).toEqual(['change', 'change', 'change'])
   })
 
   it('seeds from a partial entity record and unsubscribes', () => {
     const dict = createMemoryEntityDictionary({
-      locations: { location_001: { id: 'location_001', name: '旧货码头', createdAt: 0 } },
+      sets: { set_001: { id: 'set_001', name: '旧货码头', createdAt: 0 } },
     })
-    expect(dict.getLocation('location_001')?.name).toBe('旧货码头')
+    expect(dict.getSet('set_001')?.name).toBe('旧货码头')
     expect(dict.getCharacters()).toHaveLength(0)
     expect(dict.getProps()).toHaveLength(0)
 

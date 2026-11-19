@@ -134,7 +134,7 @@ function FragmentGroup({
               iconA={<ChevronRight className="size-3.5" />}
               iconB={<ChevronDown className="size-3.5" />}
             />
-            {pad(scene.order + 1)} - {intExtLabel}.{scene.locationName ?? ''}{' '}
+            {pad(scene.order + 1)} - {intExtLabel}.{scene.setName ?? ''}{' '}
             {timeOfDayLabel(scene.timeOfDay)} ({shots.length})
           </button>
         </td>

@@ -155,7 +155,7 @@ export const characterLookAssets = sqliteTable(
   ],
 )
 
-export const locations = sqliteTable('locations', {
+export const sets = sqliteTable('sets', {
   id: text('id').primaryKey(),
   dramaId: text('dramaId').notNull(),
   name: text('name').notNull(),
@@ -179,7 +179,7 @@ export const props = sqliteTable('props', {
   updatedAt: integer('updatedAt').notNull(),
 })
 
-export const worldSettings = sqliteTable('world_settings', {
+export const worldbuildingSettings = sqliteTable('worldbuilding_settings', {
   id: text('id').primaryKey(),
   dramaId: text('dramaId').notNull(),
   name: text('name').notNull(),
@@ -187,7 +187,7 @@ export const worldSettings = sqliteTable('world_settings', {
   sortOrder: integer('sortOrder').notNull(),
   createdAt: integer('createdAt').notNull(),
   updatedAt: integer('updatedAt').notNull(),
-}, (t) => [index('world_settings_ws_order_idx').on(t.dramaId, t.sortOrder, t.createdAt)])
+}, (t) => [index('worldbuilding_settings_ws_order_idx').on(t.dramaId, t.sortOrder, t.createdAt)])
 
 export const characterRelations = sqliteTable('character_relations', {
   id: text('id').primaryKey(),
@@ -198,11 +198,11 @@ export const characterRelations = sqliteTable('character_relations', {
   createdAt: integer('createdAt').notNull(),
 })
 
-export const locationRelations = sqliteTable('location_relations', {
+export const setRelations = sqliteTable('set_relations', {
   id: text('id').primaryKey(),
   dramaId: text('dramaId').notNull(),
-  fromLocationId: text('fromLocationId').notNull(),
-  toLocationId: text('toLocationId').notNull(),
+  fromSetId: text('fromSetId').notNull(),
+  toSetId: text('toSetId').notNull(),
   label: text('label').notNull(),
   createdAt: integer('createdAt').notNull(),
 })
@@ -211,7 +211,7 @@ export const assets = sqliteTable('assets', {
   id: text('id').primaryKey(),
   dramaId: text('dramaId').notNull(),
   type: text('type', {
-    enum: ['character_avatar', 'character_styling', 'character_look_composite', 'location_image', 'prop_image', 'storyboard_shot', 'production_shot', 'production_image', 'shot_video', 'video_last_frame', 'reference_audio'],
+    enum: ['character_avatar', 'character_styling', 'character_look_composite', 'set_image', 'location_image', 'prop_image', 'storyboard_shot', 'production_shot', 'production_image', 'shot_video', 'video_last_frame', 'reference_audio'],
   }).notNull(),
   // The storage object key is the asset id itself (see src/storage/).
   mimeType: text('mimeType').notNull(),

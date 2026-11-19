@@ -85,7 +85,7 @@ test('POST upload returns assetId, mines 1x1 dimensions, stores row and file', a
 })
 
 test('GET returns the uploaded bytes with the stored content-type', async () => {
-  const { assetId } = (await upload('w1', 'location_image')).json()
+  const { assetId } = (await upload('w1', 'set_image')).json()
   const res = await app.inject({
     method: 'GET',
     url: `/api/dramas/w1/assets/${assetId}`,

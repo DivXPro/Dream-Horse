@@ -48,7 +48,7 @@ export function squirclePath(x: number, y: number, width: number, height: number
 }
 /** Size of the directed-edge arrow marker (svg units). */
 const ARROW_SIZE = 8
-/** Neutral node color when the entity carries no palette color (locations). */
+/** Neutral node color when the entity carries no palette color (sets). */
 const DEFAULT_NODE_COLOR = '#71717a' // zinc-500
 /** Pixels of pointer travel before a press counts as a drag (not a click). */
 const DRAG_THRESHOLD = 4

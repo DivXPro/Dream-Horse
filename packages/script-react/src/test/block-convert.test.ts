@@ -229,12 +229,12 @@ describe('block format conversion', () => {
     expect(converted.type.name).toBe('action')
     expect(converted.textContent).toBe(rawText)
     expect(converted.attrs.sceneId).toBeUndefined()
-    expect(converted.attrs.locationId).toBeUndefined()
+    expect(converted.attrs.setId).toBeUndefined()
     expect(converted.attrs.blockId).toBe('block_001')
     editor.destroy()
   })
 
-  it('prose → sceneHeading parses the heading triple and matches the location', async () => {
+  it('prose → sceneHeading parses the heading triple and matches the set', async () => {
     const { editor } = createEditor()
     await nextTick()
     editor.commands.insertContentAt(editor.state.doc.content.size, {
@@ -252,7 +252,7 @@ describe('block format conversion', () => {
     const converted = editor.state.doc.child(index)
     expect(converted.type.name).toBe('sceneHeading')
     expect(converted.attrs.intExt).toBe('INT')
-    expect(converted.attrs.locationId).toBe('location_001')
+    expect(converted.attrs.setId).toBe('set_001')
     expect(converted.attrs.timeOfDay).toBe('夜')
     expect(converted.attrs.sceneId).toMatch(/^scene_/)
     expect(converted.attrs.omitted).toBe(false)
@@ -310,7 +310,7 @@ describe('block format conversion', () => {
     expect(converted.textContent).toBe('')
     expect(converted.attrs.sceneId).toMatch(/^scene_/)
     expect(converted.attrs.intExt).toBe('INT')
-    expect(converted.attrs.locationId).toBeNull()
+    expect(converted.attrs.setId).toBeNull()
     expect(converted.attrs.timeOfDay).toBe('')
     expect(converted.attrs.omitted).toBe(false)
     editor.destroy()

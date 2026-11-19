@@ -11,7 +11,7 @@ This skill is provider-neutral. Model fields, reference syntax and material limi
 
 ## Workflow
 
-1. Read the roll prompt, shot timeline, and registered characters/locations/props. Call `list_characters` / `list_locations` / `list_props` when needed.
+1. Read the roll prompt, shot timeline, and registered characters/sets/props. Call `list_characters` / `list_sets` / `list_props` when needed.
 2. Identify intent: action, emotion, camera, framing, pacing, aspect ratio. Never invent events or characters absent from the script.
 3. Normalize the user prompt: keep character names, appearance and styling; replace ambiguous references with registered entities; preserve the timeline order and per-shot duration.
 4. State a **purpose** and **scope** for every reference material, e.g. "character styling: costume and hair, whole film".
@@ -20,7 +20,7 @@ This skill is provider-neutral. Model fields, reference syntax and material limi
 ## Prompt shape
 
 - Subjects: character name + registered look; do not bind the same character both as a subject and as a plain reference image.
-- Scene: location name plus the light/time/weather explicitly present in the script.
+- Scene: set name plus the light/time/weather explicitly present in the script.
 - Camera: framing, angle, movement and lens in timeline order.
 - Materials: every reference states a purpose and scope; omit materials with no purpose.
 - Constraints: do not write model settings (resolution, duration, seed); DreamLoom injects them from the original request.

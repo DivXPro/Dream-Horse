@@ -1,13 +1,13 @@
 import { expect, test } from '@playwright/test'
-import { createLocation } from './test-hooks.js'
+import { createSet } from './test-hooks.js'
 
 test('converges two projection panels after reverse/duplicate delivery', async ({ page }) => {
   await page.goto('/?scenario=sync-simulator')
   const paneA = page.getByTestId('pane-a')
   const paneB = page.getByTestId('pane-b')
 
-  await createLocation(page, '港口', 'a')
-  await createLocation(page, '茶馆后门', 'b')
+  await createSet(page, '港口', 'a')
+  await createSet(page, '茶馆后门', 'b')
 
   await page.getByRole('button', { name: 'Deliver reverse' }).click()
 

@@ -417,7 +417,7 @@ test('a trailing prop gets a caret host; first Backspace selects it and the seco
 test('local undo/redo restores prop insertion and deletion', async () => {
   const localDictionary = createMemoryEntityStore({
     characters: {},
-    locations: {},
+    sets: {},
     props: {
       prop_001: { id: 'prop_001' as PropId, name: '怀表', createdAt: 0 },
     },
@@ -459,7 +459,7 @@ test('local undo/redo restores prop insertion and deletion', async () => {
 test('local undo/redo restores two-stage Backspace deletion of a trailing prop', async () => {
   const localDictionary = createMemoryEntityStore({
     characters: {},
-    locations: {},
+    sets: {},
     props: {
       prop_001: { id: 'prop_001' as PropId, name: '怀表', createdAt: 0 },
     },

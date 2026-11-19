@@ -176,7 +176,7 @@ describe('resolveDramaResourceRef', () => {
     ).toMatchObject({ status: 'missing', label: '旧角色' })
   })
 
-  test('prop and location resolve names and view targets', () => {
+  test('prop and set resolve names and view targets', () => {
     const runtime = createTestRuntime()
 
     expect(
@@ -194,7 +194,7 @@ describe('resolveDramaResourceRef', () => {
 
     expect(
       resolveDramaResourceRef(
-        { v: 1, kind: 'location', id: 'location_001', snapshot: { label: '旧场地' } },
+        { v: 1, kind: 'set', id: 'set_001', snapshot: { label: '旧布景' } },
         runtime,
         { entitiesReady: true, t },
       ),
@@ -202,13 +202,13 @@ describe('resolveDramaResourceRef', () => {
       status: 'ready',
       label: '旧货码头',
       breadcrumbs: [],
-      target: { view: 'locations', focusId: 'location_001' },
+      target: { view: 'sets', focusId: 'set_001' },
     })
   })
 
-  test('world-setting resolves name and worldview target', () => {
+  test('worldbuilding-setting resolves name and worldbuilding target', () => {
     const runtime = createTestRuntime()
-    runtime.entityStore.upsertWorldSetting({
+    runtime.entityStore.upsertWorldbuildingSetting({
       id: 'world_001',
       name: '大陆设定',
       content: 'x',
@@ -218,7 +218,7 @@ describe('resolveDramaResourceRef', () => {
 
     expect(
       resolveDramaResourceRef(
-        { v: 1, kind: 'world-setting', id: 'world_001', snapshot: { label: '旧设定' } },
+        { v: 1, kind: 'worldbuilding-setting', id: 'world_001', snapshot: { label: '旧设定' } },
         runtime,
         { entitiesReady: true, t },
       ),
@@ -226,7 +226,7 @@ describe('resolveDramaResourceRef', () => {
       status: 'ready',
       label: '大陆设定',
       breadcrumbs: [],
-      target: { view: 'worldview', focusId: 'world_001' },
+      target: { view: 'worldbuilding', focusId: 'world_001' },
     })
   })
 

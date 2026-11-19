@@ -387,7 +387,7 @@ describe('image-gen routes', () => {
     await registerTestDramas(recApp, DRAMA_IDS)
     const brief = {
       artStyle: '黑色电影',
-      location: '旧货码头',
+      set: '旧货码头',
       characters: ['林萧', '周正'],
       shots: ['海浪拍打码头', '灯塔亮起'],
     }
@@ -439,7 +439,7 @@ describe('image-gen routes', () => {
         targetAssetType: 'storyboard_shot',
         prompt: 'Lin enters the harbor office',
         contentLanguage: 'en',
-        brief: { artStyle: 'Noir', location: 'Harbor', characters: ['Lin'], shots: ['Wide shot'] },
+        brief: { artStyle: 'Noir', set: 'Harbor', characters: ['Lin'], shots: ['Wide shot'] },
       },
     })
     expect(res.statusCode).toBe(200)
@@ -447,7 +447,7 @@ describe('image-gen routes', () => {
     expect(request.contentLanguage).toBe('en')
     expect(request.composedPrompt).toBe([
       'Art style:Noir',
-      'Location:Harbor',
+      'Set:Harbor',
       'Characters:Lin',
       'Shot 1:Wide shot',
       'Content:Lin enters the harbor office',

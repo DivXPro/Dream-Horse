@@ -16,7 +16,7 @@ type InsertCommand =
 
 type HookWindow = {
   __dlGetEditor: () => { commands: Record<InsertCommand, () => void> }
-  __dlCreateLocation: (name: string, pane?: 'a' | 'b') => void
+  __dlCreateSet: (name: string, pane?: 'a' | 'b') => void
 }
 
 /** Invoke a block-insertion command on the feature-film scenario's editor. */
@@ -31,9 +31,9 @@ export async function insertBlock(page: Page, command: InsertCommand) {
 }
 
 /** The removed toolbar's 新建地点 flow, straight through the core command. */
-export async function createLocation(page: Page, name: string, pane?: 'a' | 'b') {
+export async function createSet(page: Page, name: string, pane?: 'a' | 'b') {
   await page.evaluate(
-    ({ name, pane }) => (window as unknown as HookWindow).__dlCreateLocation(name, pane),
+    ({ name, pane }) => (window as unknown as HookWindow).__dlCreateSet(name, pane),
     { name, pane },
   )
 }

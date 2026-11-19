@@ -29,7 +29,7 @@ test('renders the card grid without catalog headings or description', () => {
   renderPortal()
   expect(screen.queryByText('DREAMLOOM')).not.toBeInTheDocument()
   expect(screen.queryByRole('heading', { name: '所有剧目' })).not.toBeInTheDocument()
-  expect(screen.queryByText('每部剧目独立管理自己的剧集、角色、场地与制片资料。')).not.toBeInTheDocument()
+  expect(screen.queryByText('每部剧目独立管理自己的剧集、角色、布景与制片资料。')).not.toBeInTheDocument()
   expect(screen.getByRole('list', { name: '剧目卡片列表' })).toBeInTheDocument()
 })
 

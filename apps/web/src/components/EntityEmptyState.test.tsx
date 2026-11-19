@@ -24,8 +24,8 @@ describe('EntityEmptyState', () => {
   it('装饰插画不进入无障碍树，未提供操作时也不渲染空按钮', () => {
     const { container } = render(
       <EntityEmptyState
-        kind="location"
-        title="《第一集》暂无场地"
+        kind="set"
+        title="《第一集》暂无布景"
         description="试试切换其他剧集。"
       />,
     )

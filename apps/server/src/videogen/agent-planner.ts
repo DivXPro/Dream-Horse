@@ -7,7 +7,7 @@ import type { AgentLocale } from '../i18n/locale.js'
 import { pick } from '../i18n/localized.js'
 import type { LocalizedText } from '../i18n/localized.js'
 import type { Db } from '../db/index.js'
-import { characters, locations, props } from '../db/schema.js'
+import { characters, sets, props } from '../db/schema.js'
 import { readDefaultLooks } from '../entities/looks.js'
 import type { ObjectStorage } from '../storage/types.js'
 import { mergeAgentReferences } from '../imagegen/agent-references.js'
@@ -31,9 +31,9 @@ const NOTE_MAX = 200
 /** 规划器面向对话模型的文案双语表(zh-CN 为迁移前原文,逐字保留)。 */
 const PLANNER_SYSTEM: LocalizedText = {
   'zh-CN': [
-    '你是视频外观参考规划器。根据本次整卷提示词与镜头时间轴,判断明确提到了哪些已登记的角色、场地、道具,然后调用 submit_video_job。',
+    '你是视频外观参考规划器。根据本次整卷提示词与镜头时间轴,判断明确提到了哪些已登记的角色、布景、道具,然后调用 submit_video_job。',
     '规则:',
-    '- 先调用 list_characters / list_locations / list_props 查看实体(可只查相关类别)。',
+    '- 先调用 list_characters / list_sets / list_props 查看实体(可只查相关类别)。',
     '- 只选提示词或时间轴明确出现、或指代能唯一对应的实体;没有把握就不选。',
     '- 不存在的实体不要编造;实体缺少图片时仍提交,由系统记录缺少参考图。',
     '- 把用户提示词规范化为一段连贯的创作提示词:保留角色姓名、外观/造型要点、运镜与时间轴顺序;不新增剧本外事件。',
@@ -41,9 +41,9 @@ const PLANNER_SYSTEM: LocalizedText = {
     '- 不要改写时间轴、首帧、尾帧或关键帧;不要输出 Provider JSON 或模型参数;一次任务只调用一次 submit_video_job。',
   ].join('\n'),
   en: [
-    'You are a video appearance-reference planner. Based on this roll\'s prompt and the shot timeline, decide which registered characters, locations, and props are explicitly referenced, then call submit_video_job.',
+    'You are a video appearance-reference planner. Based on this roll\'s prompt and the shot timeline, decide which registered characters, sets, and props are explicitly referenced, then call submit_video_job.',
     'Rules:',
-    '- First call list_characters / list_locations / list_props to inspect the registered entities (you may query only the categories you judge relevant).',
+    '- First call list_characters / list_sets / list_props to inspect the registered entities (you may query only the categories you judge relevant).',
     '- Select only entities explicitly mentioned in the prompt or timeline, or referents that map uniquely to one entity; when unsure, leave them out.',
     '- Never invent entities that do not exist; if an entity has no image, still submit — the system records the missing reference.',
     '- Normalize the user prompt into one coherent creative prompt: keep character names, appearance/styling, camera movement and timeline order; never add events outside the script.',
@@ -62,9 +62,9 @@ const READ_TOOL_DESCRIPTIONS = {
     'zh-CN': '列出剧目角色(id、名字、形象描述)',
     en: 'List the characters of this production (id, name, appearance description).',
   },
-  list_locations: {
-    'zh-CN': '列出剧目场地(id、名字、描述)',
-    en: 'List the locations of this production (id, name, description).',
+  list_sets: {
+    'zh-CN': '列出剧目布景(id、名字、描述)',
+    en: 'List the sets of this production (id, name, description).',
   },
   list_props: {
     'zh-CN': '列出剧目道具(id、名字、描述)',
@@ -132,12 +132,12 @@ const planNotes = {
 }
 
 /** brief.note 中面向用户的缺图实体标签;存储用参考标签仍保持中文。 */
-function missingEntityLabel(kind: 'character' | 'location' | 'prop', name: string, locale: AgentLocale): string {
+function missingEntityLabel(kind: 'character' | 'set' | 'prop', name: string, locale: AgentLocale): string {
   if (locale !== 'zh-CN') {
-    const labels = { character: 'Character', location: 'Location', prop: 'Prop' } as const
+    const labels = { character: 'Character', set: 'Set', prop: 'Prop' } as const
     return `${labels[kind]} "${name}"`
   }
-  const labels = { character: '角色', location: '场地', prop: '道具' } as const
+  const labels = { character: '角色', set: '布景', prop: '道具' } as const
   return `${labels[kind]}「${name}」`
 }
 
@@ -147,7 +147,7 @@ const toolErrors = {
     'zh-CN': 'submit_video_job 只能调用一次',
     en: 'submit_video_job can only be called once',
   }, locale),
-  entityNotFound: (kind: 'character' | 'location' | 'prop', id: string, locale: AgentLocale) => locale !== 'zh-CN'
+  entityNotFound: (kind: 'character' | 'set' | 'prop', id: string, locale: AgentLocale) => locale !== 'zh-CN'
     ? `${kind} not found: ${id} (confirm the id with list_${kind}s)`
     : `${kind} not found: ${id}(先用 list_${kind}s 确认 id)`,
 }
@@ -197,7 +197,7 @@ function withBrief(
       shotDescription: prior['shotDescription'] ?? body['prompt'],
       camera: prior['camera'] ?? {},
       characters: prior['characters'] ?? [],
-      location: prior['location'] ?? null,
+      set: prior['set'] ?? null,
       ...prior,
       ...(update.references ? { references: update.references } : {}),
       ...(update.materialUsages
@@ -344,6 +344,7 @@ export class AgentVideoPlanner {
       description: pick(SUBMIT_DESCRIPTION, locale),
       inputSchema: z.object({
         characterIds: z.array(z.string().min(1).max(100)).max(8).optional(),
+        setIds: z.array(z.string().min(1).max(100)).max(4).optional(),
         locationIds: z.array(z.string().min(1).max(100)).max(4).optional(),
         propIds: z.array(z.string().min(1).max(100)).max(8).optional(),
         prompt: z.string().min(1).max(1500).optional().describe(pick(SUBMIT_INPUT_DESCRIPTIONS.prompt, locale)),
@@ -401,13 +402,13 @@ export class AgentVideoPlanner {
               missing.push(missingEntityLabel('character', row.name, locale))
             }
           }
-          for (const id of input.locationIds ?? []) {
+          for (const id of [...(input.setIds ?? []), ...(input.locationIds ?? [])]) {
             const row = (
-              await db.select().from(locations).where(and(eq(locations.id, id), eq(locations.dramaId, dramaId)))
+              await db.select().from(sets).where(and(eq(sets.id, id), eq(sets.dramaId, dramaId)))
             )[0]
-            if (!row) throw new Error(toolErrors.entityNotFound('location', id, locale))
-            if (row.imageAssetId) collected.push({ assetId: row.imageAssetId, label: referenceText.location(row.name) })
-            if (!row.imageAssetId) missing.push(missingEntityLabel('location', row.name, locale))
+            if (!row) throw new Error(toolErrors.entityNotFound('set', id, locale))
+            if (row.imageAssetId) collected.push({ assetId: row.imageAssetId, label: referenceText.set(row.name) })
+            if (!row.imageAssetId) missing.push(missingEntityLabel('set', row.name, locale))
           }
           for (const id of input.propIds ?? []) {
             const row = (await db.select().from(props).where(and(eq(props.id, id), eq(props.dramaId, dramaId))))[0]
@@ -488,14 +489,14 @@ export class AgentVideoPlanner {
           ).map((character) => ({ ...character, appearance: character.appearance ?? undefined })),
         }),
       }),
-      list_locations: tool({
-        description: pick(READ_TOOL_DESCRIPTIONS.list_locations, locale),
+      list_sets: tool({
+        description: pick(READ_TOOL_DESCRIPTIONS.list_sets, locale),
         inputSchema: z.object({}),
         execute: async () => ({
-          locations: (
-            await db.select({ id: locations.id, name: locations.name, description: locations.description })
-              .from(locations).where(eq(locations.dramaId, dramaId))
-          ).map((location) => ({ ...location, description: location.description ?? undefined })),
+          sets: (
+            await db.select({ id: sets.id, name: sets.name, description: sets.description })
+              .from(sets).where(eq(sets.dramaId, dramaId))
+          ).map((set) => ({ ...set, description: set.description ?? undefined })),
         }),
       }),
       list_props: tool({

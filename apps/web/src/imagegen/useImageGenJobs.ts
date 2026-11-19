@@ -46,7 +46,7 @@ export type ImageGenClientConfig = {
 }
 
 /**
- * Drama image-gen jobs indexed by request.refId (characterId, locationId
+ * Drama image-gen jobs indexed by request.refId (characterId, setId
  * or sceneId depending on the chain). Same lifecycle as useVideoGenJobs: one
  * hook per view, jobs load once on mount, then re-list every 2s only while any
  * job is active — the server advances jobs on read and in its sweep, so

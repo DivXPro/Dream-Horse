@@ -10,7 +10,7 @@ test('resolves the pdfjs root via import.meta.url under ESM', () => {
   expect(existsSync(join(root, 'wasm'))).toBe(true)
 })
 
-test('resolves the pdfjs root from the bundled CJS main.cjs location', () => {
+test('resolves the pdfjs root from the bundled CJS main.cjs set', () => {
   // 模拟 esbuild CJS bundle 场景:import.meta.url 为 undefined,以 bundle 的
   // __filename(apps/desktop/dist/main.cjs)为基准解析 pdfjs-dist。
   const repoRoot = join(dirname(fileURLToPath(import.meta.url)), '../../..')

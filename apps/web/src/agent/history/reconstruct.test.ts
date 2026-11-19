@@ -10,7 +10,7 @@ import {
   buildHistoricalEpisode,
   createHistoricalSession,
   isCompleteChain,
-  parseLocation,
+  parseBlockLocation,
 } from './reconstruct.js'
 import type { HistoryBatchSummary, HistoryEvent } from './api.js'
 
@@ -126,12 +126,12 @@ test('ignores events recorded for another episode', () => {
     .toEqual(orderedLocations(after).map((block) => block.node))
 })
 
-test('rejects JSON that is not a block location', () => {
-  expect(parseLocation(null)).toBeNull()
-  expect(parseLocation('{')).toBeNull()
-  expect(parseLocation('{"node":{}}')).toBeNull()
-  expect(parseLocation('[]')).toBeNull()
-  expect(parseLocation('{"node":{"blockId":"block_a"},"episodeId":"e1","sceneId":null,"afterBlockId":null}'))
+test('rejects JSON that is not a block set', () => {
+  expect(parseBlockLocation(null)).toBeNull()
+  expect(parseBlockLocation('{')).toBeNull()
+  expect(parseBlockLocation('{"node":{}}')).toBeNull()
+  expect(parseBlockLocation('[]')).toBeNull()
+  expect(parseBlockLocation('{"node":{"blockId":"block_a"},"episodeId":"e1","sceneId":null,"afterBlockId":null}'))
     .toEqual({ node: { blockId: 'block_a' }, episodeId: 'e1', sceneId: null, afterBlockId: null })
 })
 

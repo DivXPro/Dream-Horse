@@ -50,8 +50,8 @@ export type VideoBrief = {
   camera: { framing?: string; angle?: string; movement?: string; lens?: string }
   /** @-mentioned characters, in mention order. */
   characters: VideoBriefCharacter[]
-  /** The scene's location entity, when the heading names a known one. */
-  location: { name: string; description?: string; imageAssetId?: string } | null
+  /** The scene's set entity, when the heading names a known one. */
+  set: { name: string; description?: string; imageAssetId?: string } | null
   /** 美术风格 (production-level). */
   artStyle?: string
   /** Roll-level shot timeline; present for 胶片级 jobs, absent for per-shot. */
@@ -105,9 +105,9 @@ export function templateCompose(input: ComposeInput): ComposeResult {
   const zh = language === 'zh-CN'
   const lines: string[] = []
   if (brief?.artStyle) lines.push(`${labels.artStyle}:${brief.artStyle}`)
-  if (brief?.location) {
-    const { name, description } = brief.location
-    lines.push(`${labels.location}:${name}${description ? `,${description}` : ''}`)
+  if (brief?.set) {
+    const { name, description } = brief.set
+    lines.push(`${labels.set}:${name}${description ? `,${description}` : ''}`)
   }
   for (const character of brief?.characters ?? []) {
     const parts = [

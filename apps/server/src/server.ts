@@ -61,7 +61,7 @@ export type BuildServerOptions = {
   agentLlm?: AgentLlmEnvConfig
   /**
    * Multipart upload cap in bytes (default 20 MiB — @fastify/multipart's
-   * built-in default is 1 MiB, too small for avatars/location images).
+   * built-in default is 1 MiB, too small for avatars/set images).
    * Overridable so tests can exercise the oversize path with small buffers.
    */
   maxUploadBytes?: number

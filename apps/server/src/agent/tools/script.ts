@@ -10,8 +10,8 @@ import type { LocalizedText } from '../../i18n/localized.js'
 /** 分镜角色策略(双语):zh-CN 为迁移前原文,逐字保留。 */
 const STORYBOARD_PEOPLE_POLICY: LocalizedText = {
   'zh-CN':
-    'description 须按剧情、场地和时间写清主要角色与背景角色；背景角色写清大致数量、位置和动作，明确无人的镜头不强行添加角色。',
-  en: 'The description must name the main and background characters per the plot, location, and time of day; for background people give the approximate count, position, and action, and do not force people into shots that are explicitly empty.',
+    'description 须按剧情、布景和时间写清主要角色与背景角色；背景角色写清大致数量、位置和动作，明确无人的镜头不强行添加角色。',
+  en: 'The description must name the main and background characters per the plot, set, and time of day; for background people give the approximate count, position, and action, and do not force people into shots that are explicitly empty.',
 }
 
 /** 各客户端剧本工具的双语 description(zh-CN 为迁移前原文,逐字保留)。 */
@@ -21,8 +21,8 @@ const DESCRIPTIONS = {
     en: 'Read the script document structure: episodes, scenes (title/OMITTED marker), and the text of each block (action/dialogue). Always call this before advising on the story or generating storyboards.',
   },
   create_scene: {
-    'zh-CN': '在指定剧集中创建新场景(场景标题块 + 空动作行);location 给地点名即可,字典中不存在的场地会自动创建并关联',
-    en: 'Create a new scene (scene-heading block + empty action line) in the given episode; pass a plain location name — unknown locations are created and linked automatically.',
+    'zh-CN': '在指定剧集中创建新场景(场景标题块 + 空动作行);set 给布景名即可,字典中不存在的布景会自动创建并关联',
+    en: 'Create a new scene (scene-heading block + empty action line) in the given episode; pass a plain set name — unknown sets are created and linked automatically.',
   },
   append_blocks: {
     'zh-CN':
@@ -133,9 +133,9 @@ export function clientScriptToolDeclarations(locale: AgentLocale = 'zh-CN') {
           'zh-CN': '如:日、夜、晨、昏',
           en: 'Time of day, e.g. day, night, dawn, dusk.',
         }, locale)),
-        location: z.string().optional().describe(pick({
-          'zh-CN': '地点名;不存在则自动创建场地并关联',
-          en: 'Location name; an unknown name is created and linked automatically.',
+        set: z.string().optional().describe(pick({
+          'zh-CN': '布景名;不存在则自动创建布景并关联',
+          en: 'Set name; an unknown name is created and linked automatically.',
         }, locale)),
       }),
     }),

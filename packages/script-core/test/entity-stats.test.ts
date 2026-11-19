@@ -9,7 +9,7 @@ import type {
   BlockId,
   CharacterId,
   EpisodeId,
-  LocationId,
+  SetId,
   SceneId,
   DramaSnapshot,
 } from '../src/index.js'
@@ -32,11 +32,11 @@ describe('computeEntityStats', () => {
     expect(stats.characters.size).toBe(1)
   })
 
-  it('computes location scene counts and deduped character counts', () => {
+  it('computes set scene counts and deduped character counts', () => {
     const session = createDramaSession(seedFeatureFilm())
     const stats = computeEntityStats(session, 'episode_001')
 
-    const dock = stats.locations.get('location_001')
+    const dock = stats.sets.get('set_001')
     expect(dock?.sceneCount).toBe(2)
     // 林萧 appears in both dock scenes but is deduped into one.
     expect(dock?.characterCount).toBe(1)
@@ -45,14 +45,14 @@ describe('computeEntityStats', () => {
       { sceneId: 'scene_003', order: 2, headingText: '内景. 旧货码头 - 黄昏', episodeId: 'episode_001' },
     ])
 
-    const teahouse = stats.locations.get('location_002')
+    const teahouse = stats.sets.get('set_002')
     expect(teahouse?.sceneCount).toBe(1)
     expect(teahouse?.characterCount).toBe(0)
     expect(teahouse?.scenes).toEqual([
       { sceneId: 'scene_002', order: 1, headingText: '外景. 茶馆后门 - 日', episodeId: 'episode_001' },
     ])
 
-    expect(stats.locations.size).toBe(2)
+    expect(stats.sets.size).toBe(2)
   })
 
   it('ignores blocks before the first heading and dialogue without a preceding cue', () => {
@@ -72,7 +72,7 @@ describe('computeEntityStats', () => {
               blockId: 'block_e',
               sceneId: 'scene_x',
               intExt: 'INT',
-              locationId: null,
+              setId: null,
               timeOfDay: '日',
               omitted: false,
               text: '内景. 未知地点 - 日',
@@ -102,8 +102,8 @@ describe('computeEntityStats', () => {
     ])
     expect(stats.characters.size).toBe(1)
 
-    // The only heading has no locationId, so no location entry is produced.
-    expect(stats.locations.size).toBe(0)
+    // The only heading has no setId, so no set entry is produced.
+    expect(stats.sets.size).toBe(0)
   })
 
   it('returns empty maps for an episode without blocks', () => {
@@ -117,12 +117,12 @@ describe('computeEntityStats', () => {
     const stats = computeEntityStats(session, 'episode_empty')
 
     expect(stats.characters.size).toBe(0)
-    expect(stats.locations.size).toBe(0)
+    expect(stats.sets.size).toBe(0)
   })
 })
 
 describe('computeDramaEntityStats', () => {
-  it('merges stats across episodes with union semantics for location characters', () => {
+  it('merges stats across episodes with union semantics for set characters', () => {
     const base = seedFeatureFilm()
     const snapshot: DramaSnapshot = {
       ...base,
@@ -137,7 +137,7 @@ describe('computeDramaEntityStats', () => {
               blockId: 'block_201' as BlockId,
               sceneId: 'scene_201' as SceneId,
               intExt: 'INT',
-              locationId: 'location_001' as LocationId,
+              setId: 'set_001' as SetId,
               timeOfDay: '日',
               omitted: false,
               text: '内景. 旧货码头 - 日',
@@ -173,7 +173,7 @@ describe('computeDramaEntityStats', () => {
     expect(linxiao.scenes[2]!.order).toBe(0)
 
     // 旧货码头:两集共 3 场;出场角色并集仍只有 林萧 1 人(不是 1+1=2)。
-    const dock = stats.locations.get('location_001' as LocationId)!
+    const dock = stats.sets.get('set_001' as SetId)!
     expect(dock.sceneCount).toBe(3)
     expect(dock.characterCount).toBe(1)
   })

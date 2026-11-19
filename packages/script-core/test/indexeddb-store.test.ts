@@ -5,7 +5,7 @@ import type { LoroDoc } from 'loro-crdt'
 import {
   COMPACTION_UPDATE_COUNT,
   attachPersistence,
-  createLocationAndAssignToScene,
+  createSetAndAssignToScene,
   createMemoryEntityDictionary,
   createDramaSession,
   openDramaStore,
@@ -95,7 +95,7 @@ describe('indexeddb persistence', () => {
     const original = createDramaSession(seedFeatureFilm())
     const dictionary = createMemoryEntityDictionary()
     await attachPersistence(original, store).flush()
-    const locationId = createLocationAndAssignToScene(original, dictionary, {
+    const setId = createSetAndAssignToScene(original, dictionary, {
       sceneId: 'scene_001',
       name: '恢复地点',
     })
@@ -103,8 +103,8 @@ describe('indexeddb persistence', () => {
 
     const restored = await restoreDrama(store, 'fixture')
     // The persisted drama carries the scene reference; entity data is external.
-    expect(restored.getScene('scene_001')?.locationId).toBe(locationId)
-    expect(dictionary.getLocations().map((item) => item.name)).toContain('恢复地点')
+    expect(restored.getScene('scene_001')?.setId).toBe(setId)
+    expect(dictionary.getSets().map((item) => item.name)).toContain('恢复地点')
   })
 
   it('reports a write failure without losing the in-memory edit', async () => {
@@ -114,12 +114,12 @@ describe('indexeddb persistence', () => {
     const dictionary = createMemoryEntityDictionary()
     const persistence = attachPersistence(original, rejecting)
     await persistence.flush()
-    createLocationAndAssignToScene(original, dictionary, { sceneId: 'scene_001', name: '失效写入' })
+    createSetAndAssignToScene(original, dictionary, { sceneId: 'scene_001', name: '失效写入' })
     await persistence.flush()
 
     expect(persistence.getStatus()).toEqual({ state: 'error', code: 'WRITE_FAILED' })
-    expect(dictionary.getLocations().map((item) => item.name)).toContain('失效写入')
-    expect(original.getScene('scene_001')?.locationId).toBeDefined()
+    expect(dictionary.getSets().map((item) => item.name)).toContain('失效写入')
+    expect(original.getScene('scene_001')?.setId).toBeDefined()
   })
 
   it('compacts queued updates and keeps restoring correctly', async () => {
@@ -144,14 +144,14 @@ describe('indexeddb persistence', () => {
 
     expect(await store.updateCount('fixture')).toBe(0)
 
-    const locationId = createLocationAndAssignToScene(session, dictionary, {
+    const setId = createSetAndAssignToScene(session, dictionary, {
       sceneId: 'scene_001',
       name: '压缩后地点',
     })
     await persistence.flush()
     const restored = await restoreDrama(store, 'fixture')
-    expect(dictionary.getLocations().map((item) => item.name)).toContain('压缩后地点')
-    expect(restored.getScene('scene_001')?.locationId).toBe(locationId)
+    expect(dictionary.getSets().map((item) => item.name)).toContain('压缩后地点')
+    expect(restored.getScene('scene_001')?.setId).toBe(setId)
   })
 
   it('skips a malformed newest update and opens the last valid snapshot', async () => {
@@ -159,7 +159,7 @@ describe('indexeddb persistence', () => {
     const original = createDramaSession(seedFeatureFilm())
     const dictionary = createMemoryEntityDictionary()
     await attachPersistence(original, store).flush()
-    const locationId = createLocationAndAssignToScene(original, dictionary, {
+    const setId = createSetAndAssignToScene(original, dictionary, {
       sceneId: 'scene_001',
       name: '完好地点',
     })
@@ -176,8 +176,8 @@ describe('indexeddb persistence', () => {
     const restored = await restoreDrama(store, 'fixture')
     expect(restored.restoreWarnings).toHaveLength(1)
     expect(restored.restoreWarnings[0]?.code).toBe('INVALID_UPDATE')
-    expect(dictionary.getLocations().map((item) => item.name)).toContain('完好地点')
-    expect(restored.getScene('scene_001')?.locationId).toBe(locationId)
+    expect(dictionary.getSets().map((item) => item.name)).toContain('完好地点')
+    expect(restored.getScene('scene_001')?.setId).toBe(setId)
   })
 
   it('repairs a snapshot sceneHeading that lost its stable ids, and reports it', async () => {
@@ -191,7 +191,7 @@ describe('indexeddb persistence', () => {
     doc.episodes['episode_001']!.blocks[0] = {
       type: 'sceneHeading',
       intExt: 'INT',
-      locationId: null,
+      setId: null,
       timeOfDay: '',
       omitted: false,
       text: '',

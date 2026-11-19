@@ -40,7 +40,7 @@ test('production image default prompt resolves mixed mentions and deleted prop s
     assetStore: runtime.assetStore,
     settings: runtime.session.getProductionSettings(),
     scene,
-    location: null,
+    set: null,
     characters: [runtime.entityStore.getCharacter('character_001' as never)!],
     allRolls: [{ roll, index: 1 }],
     currentRoll: {
@@ -56,7 +56,7 @@ test('production image default prompt resolves mixed mentions and deleted prop s
     removeNode: vi.fn(),
     addNode: vi.fn(),
     references: {
-      locations: [],
+      sets: [],
       characters: [runtime.entityStore.getCharacter('character_001' as never)!],
       props: [],
     },

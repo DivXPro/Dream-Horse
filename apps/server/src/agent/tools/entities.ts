@@ -1,8 +1,8 @@
 import { tool } from 'ai'
 import type { Tool } from 'ai'
 import { z } from 'zod'
-import { CharacterSchema, LocationSchema, PropSchema, WorldSettingSchema, createId, pickCharacterColor } from '@dreamloom/script-core'
-import type { Character, Location, Prop, WorldSetting } from '@dreamloom/script-core'
+import { CharacterSchema, SetSchema, PropSchema, WorldbuildingSettingSchema, createId, pickCharacterColor } from '@dreamloom/script-core'
+import type { Character, Set, Prop, WorldbuildingSetting } from '@dreamloom/script-core'
 import { errText } from './api.js'
 import type { AgentLocale } from '../../i18n/locale.js'
 import { pick } from '../../i18n/localized.js'
@@ -29,17 +29,17 @@ const DESCRIPTIONS = {
     'zh-CN': '删除角色并清理其孤儿形象资产',
     en: 'Delete a character and clean up its orphan portrait assets.',
   },
-  list_locations: {
-    'zh-CN': '列出剧目全部场地(含关系图谱边)',
-    en: 'List all locations of the drama, including their relation-graph edges.',
+  list_sets: {
+    'zh-CN': '列出剧目全部布景(含关系图谱边)',
+    en: 'List all sets of the drama, including their relation-graph edges.',
   },
-  upsert_location: {
-    'zh-CN': '新建或更新场地。新建时不传 id;更新时传 id 与要覆盖的字段。description 只写可直接转成画面的客观空间信息,不要写主观评价或不可视判断。',
-    en: 'Create or update a location. Omit id to create; pass id plus the fields to overwrite when updating. description must contain only objective spatial information that can be translated directly into an image; do not add subjective evaluations or non-visual judgments.',
+  upsert_set: {
+    'zh-CN': '新建或更新布景。新建时不传 id;更新时传 id 与要覆盖的字段。description 只写可直接转成画面的客观空间信息,不要写主观评价或不可视判断。',
+    en: 'Create or update a set. Omit id to create; pass id plus the fields to overwrite when updating. description must contain only objective spatial information that can be translated directly into an image; do not add subjective evaluations or non-visual judgments.',
   },
-  delete_location: {
-    'zh-CN': '删除场地并清理其孤儿图片资产',
-    en: 'Delete a location and clean up its orphan image assets.',
+  delete_set: {
+    'zh-CN': '删除布景并清理其孤儿图片资产',
+    en: 'Delete a set and clean up its orphan image assets.',
   },
   list_props: {
     'zh-CN': '列出剧目全部道具',
@@ -57,21 +57,21 @@ const DESCRIPTIONS = {
     'zh-CN': '删除道具并清理其孤儿图片资产',
     en: 'Delete a prop and clean up its orphan image assets.',
   },
-  list_world_settings: {
+  list_worldbuilding_settings: {
     'zh-CN': '列出剧目全部世界观设定，按用户排序返回',
-    en: 'List all world settings of the drama in the user-defined order.',
+    en: 'List all worldbuilding settings of the drama in the user-defined order.',
   },
-  get_world_setting: {
+  get_worldbuilding_setting: {
     'zh-CN': '按 id 查询单条世界观设定',
-    en: 'Get a single world setting by id.',
+    en: 'Get a single worldbuilding setting by id.',
   },
-  upsert_world_setting: {
+  upsert_worldbuilding_setting: {
     'zh-CN': '新建或更新世界观设定。新建不传 id 且必须传名称；更新传 id 和要覆盖的字段。',
-    en: 'Create or update a world setting. Creating requires a name and omits id; updating passes id and the fields to overwrite.',
+    en: 'Create or update a worldbuilding setting. Creating requires a name and omits id; updating passes id and the fields to overwrite.',
   },
-  delete_world_setting: {
+  delete_worldbuilding_setting: {
     'zh-CN': '删除一条世界观设定，不影响剧本正文',
-    en: 'Delete a world setting; the script content is unaffected.',
+    en: 'Delete a worldbuilding setting; the script content is unaffected.',
   },
 } satisfies Record<string, LocalizedText>
 
@@ -91,7 +91,7 @@ const characterInputSchema = z.object({
   occupation: z.string().optional(),
 })
 
-const locationInputSchema = z.object({
+const setInputSchema = z.object({
   id: z.string().optional(),
   name: z.string().min(1),
   description: z.string().optional(),
@@ -105,7 +105,7 @@ const propInputSchema = z.object({
   category: z.string().optional(),
 })
 
-const worldSettingInputSchema = z.object({
+const worldbuildingSettingInputSchema = z.object({
   id: z.string().optional(),
   name: z.string().trim().min(1).optional(),
   content: z.string().optional(),
@@ -207,28 +207,28 @@ export function entityTools(ctx: AgentToolContext): Record<string, Tool> {
       },
     }),
 
-    list_locations: tool({
-      description: desc('list_locations', ctx.locale),
+    list_sets: tool({
+      description: desc('list_sets', ctx.locale),
       inputSchema: z.object({}),
       execute: async () => {
-        const locations = await api.listLocations()
-        if (!locations.ok) return { error: errText(locations, ctx.locale) }
-        const relations = await api.listLocationRelations()
+        const sets = await api.listSets()
+        if (!sets.ok) return { error: errText(sets, ctx.locale) }
+        const relations = await api.listSetRelations()
         if (!relations.ok) return { error: errText(relations, ctx.locale) }
-        return { locations: locations.value, relations: relations.value }
+        return { sets: sets.value, relations: relations.value }
       },
     }),
 
-    upsert_location: tool({
-      description: desc('upsert_location', ctx.locale),
-      inputSchema: locationInputSchema,
+    upsert_set: tool({
+      description: desc('upsert_set', ctx.locale),
+      inputSchema: setInputSchema,
       execute: async (rawInput) => {
-        const input = locationInputSchema.parse(rawInput)
-        const locations = await api.listLocations()
-        if (!locations.ok) return { error: errText(locations, ctx.locale) }
-        const id = input.id ?? createId('location')
-        const prior = locations.value.find((l) => l.id === id)
-        const location: Location = LocationSchema.parse({
+        const input = setInputSchema.parse(rawInput)
+        const sets = await api.listSets()
+        if (!sets.ok) return { error: errText(sets, ctx.locale) }
+        const id = input.id ?? createId('set')
+        const prior = sets.value.find((l) => l.id === id)
+        const set: Set = SetSchema.parse({
           id,
           name: input.name,
           ...(input.description !== undefined ? { description: input.description } : prior?.description != null ? { description: prior.description } : {}),
@@ -238,20 +238,20 @@ export function entityTools(ctx: AgentToolContext): Record<string, Tool> {
           ...(prior?.multiViewAssetId != null ? { multiViewAssetId: prior.multiViewAssetId } : {}),
           createdAt: prior?.createdAt ?? Date.now(),
         })
-        const written = await api.upsertLocation(location)
+        const written = await api.upsertSet(set)
         if (!written.ok) return { error: errText(written, ctx.locale) }
-        return { location }
+        return { set }
       },
     }),
 
-    delete_location: tool({
-      description: desc('delete_location', ctx.locale),
+    delete_set: tool({
+      description: desc('delete_set', ctx.locale),
       inputSchema: z.object({ id: z.string() }),
       execute: async ({ id }) => {
-        const locations = await api.listLocations()
-        if (!locations.ok) return { error: errText(locations, ctx.locale) }
-        if (!locations.value.some((l) => l.id === id)) return { deleted: false }
-        const res = await api.deleteLocation(id)
+        const sets = await api.listSets()
+        if (!sets.ok) return { error: errText(sets, ctx.locale) }
+        if (!sets.value.some((l) => l.id === id)) return { deleted: false }
+        const res = await api.deleteSet(id)
         if (!res.ok) return { error: errText(res, ctx.locale) }
         return { deleted: true }
       },
@@ -321,57 +321,57 @@ export function entityTools(ctx: AgentToolContext): Record<string, Tool> {
       },
     }),
 
-    list_world_settings: tool({
-      description: desc('list_world_settings', ctx.locale),
+    list_worldbuilding_settings: tool({
+      description: desc('list_worldbuilding_settings', ctx.locale),
       inputSchema: z.object({}),
       execute: async () => {
-        const result = await api.listWorldSettings()
+        const result = await api.listWorldbuildingSettings()
         if (!result.ok) return { error: errText(result, ctx.locale) }
-        return { worldSettings: result.value }
+        return { worldbuildingSettings: result.value }
       },
     }),
 
-    get_world_setting: tool({
-      description: desc('get_world_setting', ctx.locale),
+    get_worldbuilding_setting: tool({
+      description: desc('get_worldbuilding_setting', ctx.locale),
       inputSchema: z.object({ id: z.string() }),
       execute: async ({ id }) => {
-        const result = await api.listWorldSettings()
+        const result = await api.listWorldbuildingSettings()
         if (!result.ok) return { error: errText(result, ctx.locale) }
-        return { worldSetting: result.value.find((item) => item.id === id) ?? null }
+        return { worldbuildingSetting: result.value.find((item) => item.id === id) ?? null }
       },
     }),
 
-    upsert_world_setting: tool({
-      description: desc('upsert_world_setting', ctx.locale),
-      inputSchema: worldSettingInputSchema,
+    upsert_worldbuilding_setting: tool({
+      description: desc('upsert_worldbuilding_setting', ctx.locale),
+      inputSchema: worldbuildingSettingInputSchema,
       execute: async (rawInput) => {
-        const input = worldSettingInputSchema.parse(rawInput)
-        const listed = await api.listWorldSettings()
+        const input = worldbuildingSettingInputSchema.parse(rawInput)
+        const listed = await api.listWorldbuildingSettings()
         if (!listed.ok) return { error: errText(listed, ctx.locale) }
         const id = input.id ?? createId('world')
         const prior = listed.value.find((item) => item.id === id)
         const maxOrder = listed.value.reduce((max, item) => Math.max(max, item.sortOrder), -1)
-        const worldSetting: WorldSetting = WorldSettingSchema.parse({
+        const worldbuildingSetting: WorldbuildingSetting = WorldbuildingSettingSchema.parse({
           id,
           name: input.name ?? prior?.name,
           content: input.content ?? prior?.content ?? '',
           sortOrder: input.sortOrder ?? prior?.sortOrder ?? maxOrder + 1,
           createdAt: prior?.createdAt ?? Date.now(),
         })
-        const written = await api.upsertWorldSetting(worldSetting)
+        const written = await api.upsertWorldbuildingSetting(worldbuildingSetting)
         if (!written.ok) return { error: errText(written, ctx.locale) }
-        return { worldSetting }
+        return { worldbuildingSetting }
       },
     }),
 
-    delete_world_setting: tool({
-      description: desc('delete_world_setting', ctx.locale),
+    delete_worldbuilding_setting: tool({
+      description: desc('delete_worldbuilding_setting', ctx.locale),
       inputSchema: z.object({ id: z.string() }),
       execute: async ({ id }) => {
-        const listed = await api.listWorldSettings()
+        const listed = await api.listWorldbuildingSettings()
         if (!listed.ok) return { error: errText(listed, ctx.locale) }
         if (!listed.value.some((item) => item.id === id)) return { deleted: false }
-        const result = await api.deleteWorldSetting(id)
+        const result = await api.deleteWorldbuildingSetting(id)
         if (!result.ok) return { error: errText(result, ctx.locale) }
         return { deleted: true }
       },

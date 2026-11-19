@@ -99,7 +99,7 @@ describe('auto-open pickers for freshly created structured blocks', () => {
     editor.destroy()
   })
 
-  it('a heading created by Enter walks I/O → location → time and applies each pick', async () => {
+  it('a heading created by Enter walks I/O → set → time and applies each pick', async () => {
     const { editor } = createEditor()
     await nextTick()
     act(() => {
@@ -124,14 +124,14 @@ describe('auto-open pickers for freshly created structured blocks', () => {
     expect(heading.querySelector('[aria-label="内景/外景"]')).not.toBeNull()
     expect(popupOpen()).toBe(true)
 
-    // Picking 外 applies and advances to the location combobox.
+    // Picking 外 applies and advances to the set combobox.
     pickOption('外')
     await nextTick()
     await nextTick()
-    expect(heading.querySelector('[aria-label="地点"]')).not.toBeNull()
+    expect(heading.querySelector('[aria-label="布景"]')).not.toBeNull()
     expect(document.body.querySelector('.dl-entity-combobox-input')).not.toBeNull()
 
-    // Picking the location applies and advances to the time-of-day select.
+    // Picking the set applies and advances to the time-of-day select.
     pickOption('旧货码头')
     await nextTick()
     await nextTick()
@@ -201,7 +201,7 @@ describe('auto-open pickers for freshly created structured blocks', () => {
     await nextTick()
 
     expect(original().attrs.intExt).toBe('EXT')
-    expect(original().attrs.locationId).toBe('location_001')
+    expect(original().attrs.setId).toBe('set_001')
     expect(original().attrs.timeOfDay).toBe('夜')
     expect(original().textContent).toBe('外. 旧货码头 - 夜')
     expect(editor.state.doc.childCount).toBe(childCount)
@@ -255,7 +255,7 @@ describe('auto-open pickers for freshly created structured blocks', () => {
     expect(editor.state.selection.$from.node(1).type.name).toBe('action')
     expect(editor.state.doc.childCount).toBe(childCount)
     expect(original().attrs.intExt).toBe('EXT')
-    expect(original().attrs.locationId).toBe('location_001')
+    expect(original().attrs.setId).toBe('set_001')
     expect(original().attrs.timeOfDay).toBe('夜')
     expect(original().textContent).toBe('外. 旧货码头 - 夜')
     expect(popupOpen()).toBe(false)
@@ -297,9 +297,9 @@ describe('auto-open pickers for freshly created structured blocks', () => {
     fireEvent.keyDown(popupInput(), { key: 'Tab' })
     await nextTick()
     await nextTick()
-    expect(original().attrs.locationId).toBeNull()
+    expect(original().attrs.setId).toBeNull()
     expect(original().textContent).toBe('')
-    expect(dictionary.getLocations()).toHaveLength(2)
+    expect(dictionary.getSets()).toHaveLength(2)
 
     const night = Array.from(document.body.querySelectorAll('.dl-option-item')).find(
       (item) => item.textContent === '夜',
@@ -367,7 +367,7 @@ describe('auto-open pickers for freshly created structured blocks', () => {
     editor.destroy()
   })
 
-  it('uses location → time → I/O order for the asian format', async () => {
+  it('uses set → time → I/O order for the asian format', async () => {
     const { session, editor } = createEditor()
     session.setPreferredFormat('asian')
     await nextTick()
@@ -404,7 +404,7 @@ describe('auto-open pickers for freshly created structured blocks', () => {
     editor.destroy()
   })
 
-  it('an outside press on a location draft cancels the flow without saving it', async () => {
+  it('an outside press on a set draft cancels the flow without saving it', async () => {
     const { dictionary, editor } = createEditor()
     await nextTick()
     act(() => {
@@ -426,10 +426,10 @@ describe('auto-open pickers for freshly created structured blocks', () => {
     const original = () => editor.state.doc.child(originalPos)
     const childCount = editor.state.doc.childCount
 
-    // Apply the I/O field, then type a location draft and click outside.
+    // Apply the I/O field, then type a set draft and click outside.
     // The EntityCombobox's outside-commit is a MANUAL-edit behavior: inside
     // the continuous flow an outside press must discard the draft and end
-    // the sequence — not mint a location and open the time picker.
+    // the sequence — not mint a set and open the time picker.
     pickOption('外')
     await nextTick()
     await nextTick()
@@ -439,9 +439,9 @@ describe('auto-open pickers for freshly created structured blocks', () => {
     await nextTick()
 
     expect(original().attrs.intExt).toBe('EXT') // the applied field survives
-    expect(original().attrs.locationId).toBeNull()
+    expect(original().attrs.setId).toBeNull()
     expect(original().textContent).not.toContain('未保存地点')
-    expect(dictionary.getLocations()).toHaveLength(2)
+    expect(dictionary.getSets()).toHaveLength(2)
     expect(editor.state.doc.childCount).toBe(childCount)
     expect(editor.view.dom.querySelector('[aria-label="时段"]')).toBeNull()
     expect(popupOpen()).toBe(false)
@@ -477,8 +477,8 @@ describe('auto-open pickers for freshly created structured blocks', () => {
     expect(popupOpen()).toBe(false)
     const headings = editor.view.dom.querySelectorAll('.dl-scene-heading')
     const heading = headings[headings.length - 1] as HTMLElement
-    // Back to three placeholder segments — not advanced to the location editor.
-    expect(heading.querySelector('[aria-label="地点"]')).toBeNull()
+    // Back to three placeholder segments — not advanced to the set editor.
+    expect(heading.querySelector('[aria-label="布景"]')).toBeNull()
     expect(heading.querySelectorAll('.dl-heading-segment')).toHaveLength(3)
     editor.destroy()
   })

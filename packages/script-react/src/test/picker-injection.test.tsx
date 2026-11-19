@@ -115,7 +115,7 @@ describe('injected pickers', () => {
     unregister()
   })
 
-  it('uses the injected entityCombobox for the heading location and the character cue', async () => {
+  it('uses the injected entityCombobox for the heading set and the character cue', async () => {
     const kinds: string[] = []
     const StubCombobox = (props: EntityComboboxProps) => {
       kinds.push(props.kind)
@@ -124,7 +124,7 @@ describe('injected pickers', () => {
           type="button"
           data-testid="stub-combobox"
           onClick={() => {
-            props.onChange({ id: 'location_002' })
+            props.onChange({ id: 'set_002' })
             props.onClose()
           }}
         >
@@ -135,22 +135,22 @@ describe('injected pickers', () => {
     const { editor, unregister } = createEditor({ entityCombobox: StubCombobox })
     await nextTick()
 
-    // Heading location segment.
+    // Heading set segment.
     const heading = editor.view.dom.querySelector('.dl-scene-heading') as HTMLElement
     fireEvent.click(heading.querySelectorAll('.dl-heading-segment')[1] as HTMLElement)
     await nextTick()
-    const locationStub = heading.querySelector('[data-testid="stub-combobox"]') as HTMLElement
-    expect(locationStub).not.toBeNull()
-    fireEvent.click(locationStub)
+    const setStub = heading.querySelector('[data-testid="stub-combobox"]') as HTMLElement
+    expect(setStub).not.toBeNull()
+    fireEvent.click(setStub)
     await nextTick()
-    expect(firstNodeAttrs(editor, 'sceneHeading')['locationId']).toBe('location_002')
+    expect(firstNodeAttrs(editor, 'sceneHeading')['setId']).toBe('set_002')
 
     // Character cue segment: same injected picker, character kind.
     const cue = editor.view.dom.querySelector('.dl-character-cue') as HTMLElement
     fireEvent.click(cue.querySelector('.dl-heading-segment') as HTMLElement)
     await nextTick()
     expect(cue.querySelector('[data-testid="stub-combobox"]')).not.toBeNull()
-    expect(kinds).toEqual(['locations', 'characters'])
+    expect(kinds).toEqual(['sets', 'characters'])
     editor.destroy()
     unregister()
   })
@@ -177,7 +177,7 @@ describe('injected pickers', () => {
         type="button"
         data-testid="stub-combobox"
         onClick={() => {
-          props.onChange({ id: 'location_002' })
+          props.onChange({ id: 'set_002' })
           props.onClose()
         }}
       >
@@ -196,7 +196,7 @@ describe('injected pickers', () => {
     const childCount = editor.state.doc.childCount
 
     // First field (I/O): the duplicate close belongs to the OLD field and
-    // must not cancel the location field the flow advances to.
+    // must not cancel the set field the flow advances to.
     fireEvent.click(editor.view.dom.querySelector('[data-testid="stub-select"]')!)
     await nextTick()
     await nextTick()
@@ -204,13 +204,13 @@ describe('injected pickers', () => {
     expect(editor.state.doc.childCount).toBe(childCount)
 
     // The sequence still completes normally from the advanced fields:
-    // location → time (last field) → an empty action appended below.
+    // set → time (last field) → an empty action appended below.
     fireEvent.click(editor.view.dom.querySelector('[data-testid="stub-combobox"]')!)
     await nextTick()
     await nextTick()
     expect(editor.view.dom.querySelector('[data-testid="stub-select"]')).not.toBeNull()
     expect(editor.state.doc.childCount).toBe(childCount)
-    expect(original().attrs.locationId).toBe('location_002')
+    expect(original().attrs.setId).toBe('set_002')
 
     fireEvent.click(editor.view.dom.querySelector('[data-testid="stub-select"]')!)
     await nextTick()
@@ -256,9 +256,9 @@ describe('injected pickers', () => {
 
     expect(original().type.name).toBe('sceneHeading')
     expect(original().attrs.intExt).toBe('EXT')
-    expect(original().attrs.locationId).toBeNull()
+    expect(original().attrs.setId).toBeNull()
     expect(original().textContent).not.toContain('注入器未保存地点')
-    expect(dictionary.getLocations()).toHaveLength(2)
+    expect(dictionary.getSets()).toHaveLength(2)
     expect(editor.state.doc.childCount).toBe(childCount)
     expect(editor.view.dom.querySelector('[aria-label="时段"]')).not.toBeNull()
     editor.destroy()

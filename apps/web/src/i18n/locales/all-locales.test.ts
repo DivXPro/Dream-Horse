@@ -124,7 +124,7 @@ describe('语言包漏翻走查', () => {
       'storyboard.intExt.extInt',
       'storyboard.intExt.int',
       'storyboard.intExt.intExt',
-      'worldview.templates.fields.featureFilm.socialSystem.name',
+      'worldbuilding.templates.fields.featureFilm.socialSystem.name',
     ])
   })
 })

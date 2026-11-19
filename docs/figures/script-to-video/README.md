@@ -6,7 +6,7 @@
 
 - **剧本进给**：托纸盘、进纸辊和移动剧本页对应结构化剧本文档。
 - **角色独立生成**：选角转台依次造出两男两女，各有不同的体态、发型、服装轮廓和姿势；对应角色形象、定妆照与三视图生成链路。
-- **场景独立生成**：龙门打印头搭出房屋、门窗、树木和路灯；对应场景堪景图与多视图生成。
+- **布景独立生成**：龙门打印头搭出房屋、门窗、树木和路灯；对应布景堪景图与多视图生成。
 - **道具独立生成**：工作台分别造出提灯、书本和雨伞；对应道具设定图任务。
 - **镜头装配**：台车把三路素材汇入同一镜头托盘，场记板、剪辑转轮和分镜卡表示按场景、胶片与镜头顺序组织时间轴。
 - **摄影与成片**：带遮光斗、多层镜筒、跟焦轮和监视器的摄影机拍摄顺序关键帧；异步任务完成后，放映机片盘收卷，试片屏播放成片。尾帧可继续用于下一卷接力生成。
@@ -17,7 +17,7 @@
 
 - 自动逐站演示；点击工序卡可重放该工序。
 - 聚焦机器后，`←` / `→` 切换工序，`Home` / `End` 到首尾，`Space` 重放，`Escape` 恢复自动演示。
-- 点击角色、场景或道具可重放独立生成；点击台车进入装配，点击摄影机进入拍摄。
+- 点击角色、布景或道具可重放独立生成；点击台车进入装配，点击摄影机进入拍摄。
 - 支持暂停/继续、当前步重放、双主题切换、窄屏布局与 `prefers-reduced-motion`。
 - 动画离屏停止；减少动态效果时直接展示当前工序的代表性完成态。
 
@@ -43,7 +43,7 @@ node /path/to/anatomy/scripts/lines.mjs script-to-video-light.html --reduced
 
 - 剧本文档与稳定实体引用：`packages/script-core/src/schema.ts`、`apps/server/src/agent/tools/script.ts`。
 - 角色形象/定妆照/三视图：`apps/web/src/views/CharactersView.tsx`。
-- 场景堪景图与多视图：`apps/web/src/views/LocationsView.tsx`。
+- 布景堪景图与多视图：`apps/web/src/views/SetsView.tsx`。
 - 道具设定图：`apps/web/src/views/PropsView.tsx`；三类生成结果分别通过 binding 回填实体档案：`apps/server/src/imagegen/binding.ts`。
 - 分镜与镜头定稿：`apps/web/src/views/StoryboardView.tsx`、`apps/web/src/views/ProductionView.tsx`。
 - 胶片按场景、顺序与镜头时间轴组织：`apps/web/src/videogen/brief.ts`；单卷预算常量见 `packages/script-core/src/schema.ts` 的 `ROLL_MAX_SEC`。

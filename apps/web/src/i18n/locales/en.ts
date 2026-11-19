@@ -25,9 +25,9 @@ export const en: typeof zhCN = {
       backToDramas: 'Back to all dramas',
       script: 'Writing',
       characters: 'Characters',
-      locations: 'Locations',
+      sets: 'Sets',
       props: 'Props',
-      worldview: 'Worldview',
+      worldbuilding: 'Worldbuilding',
       production: 'Production',
     },
     loading: {
@@ -97,7 +97,7 @@ export const en: typeof zhCN = {
       },
       imageGen: {
         label: 'Image Generation',
-        description: 'Service used to generate character, location, storyboard, and prop images.',
+        description: 'Service used to generate character, set, storyboard, and prop images.',
       },
       videoGen: {
         label: 'Video Generation',
@@ -281,9 +281,9 @@ export const en: typeof zhCN = {
       targetName: '{{name}}',
       resource: {
         character: 'character',
-        location: 'location',
+        set: 'set',
         prop: 'prop',
-        worldSetting: 'world setting',
+        worldbuildingSetting: 'worldbuilding setting',
         scene: 'scene',
         storyboardShot: 'storyboard',
         productionRoll: 'production storyboard',
@@ -303,21 +303,21 @@ export const en: typeof zhCN = {
       getCharacter: 'Get character',
       upsertCharacter: 'Save character',
       deleteCharacter: 'Delete character',
-      listLocations: 'List locations',
-      upsertLocation: 'Save location',
-      deleteLocation: 'Delete location',
+      listSets: 'List sets',
+      upsertSet: 'Save set',
+      deleteSet: 'Delete set',
       listProps: 'List props',
       getProp: 'Get prop',
       upsertProp: 'Save prop',
       deleteProp: 'Delete prop',
-      listWorldSettings: 'List world settings',
-      getWorldSetting: 'Get world setting',
-      upsertWorldSetting: 'Save world setting',
-      deleteWorldSetting: 'Delete world setting',
+      listWorldbuildingSettings: 'List worldbuilding settings',
+      getWorldbuildingSetting: 'Get worldbuilding setting',
+      upsertWorldbuildingSetting: 'Save worldbuilding setting',
+      deleteWorldbuildingSetting: 'Delete worldbuilding setting',
       listAssets: 'List assets',
       listImageProviders: 'List image providers',
       generateCharacterImage: 'Generate character image',
-      generateLocationImage: 'Generate location image',
+      generateSetImage: 'Generate set image',
       generatePropImage: 'Generate prop image',
       generateStoryboardImage: 'Generate storyboard image',
       listVideoProviders: 'List video providers',
@@ -342,8 +342,8 @@ export const en: typeof zhCN = {
       deleteStoryboardShots: 'Clear storyboard shots',
       upsertCharacterRelation: 'Save character relationship',
       deleteCharacterRelation: 'Delete character relationship',
-      upsertLocationRelation: 'Save location relationship',
-      deleteLocationRelation: 'Delete location relationship',
+      upsertSetRelation: 'Save set relationship',
+      deleteSetRelation: 'Delete set relationship',
       listSessionAttachments: 'List attachments',
       readAttachment: 'Read attachment',
       loadAgentSkill: 'Load skill',
@@ -353,9 +353,9 @@ export const en: typeof zhCN = {
       failedWithMessage: 'Failed: {{message}}',
       characterCount: '{{count}} characters',
       characterList: '{{count}} characters: {{firstName}}, etc.',
-      locations: '{{count}} locations',
+      sets: '{{count}} sets',
       props: '{{count}} props',
-      worldSettings: '{{count}} world settings',
+      worldbuildingSettings: '{{count}} worldbuilding settings',
       assets: '{{count}} assets',
       attachments: '{{count}} attachments',
       attachmentRead: 'Read {{count}} characters',
@@ -434,21 +434,21 @@ export const en: typeof zhCN = {
       ageUnit: '{{age}}',
       bioFallback: 'No character bio yet…',
       descriptionFallback: 'No description yet…',
-      locationDescriptionFallback: 'No location description yet…',
+      setDescriptionFallback: 'No set description yet…',
       uncategorized: 'Uncategorized',
       stylingAlt: '{{name}} styling photo',
       threeViewAlt: '{{name}} three-view turnaround',
       needAvatarFirst: 'Generate or upload a portrait image first',
       needScoutFirst: 'Generate or upload a scout image first',
       topViewNoAsset: 'Top view finished but returned no image',
-      scoutRef: 'Scout image of location "{{name}}"',
-      topViewLayoutRef: 'Top-down layout of location "{{name}}"',
+      scoutRef: 'Scout image of set "{{name}}"',
+      topViewLayoutRef: 'Top-down layout of set "{{name}}"',
       topViewSubmitFailed: 'Failed to submit the top-view generation job',
       multiViewSubmitFailed: 'Failed to submit the multi-view generation job',
       retryLater: 'Please try again later',
       propUploadFailed: 'Failed to upload the prop image, please try again',
       deletedCharacter: 'This character has been deleted',
-      deletedLocation: 'This location has been deleted',
+      deletedSet: 'This set has been deleted',
       deletedProp: 'This prop has been deleted',
     },
     infoPanel: {
@@ -463,7 +463,7 @@ export const en: typeof zhCN = {
       shots: 'Shots',
       chars: 'Words',
       characters: 'Characters',
-      locations: 'Locations',
+      sets: 'Sets',
       configTitle: 'Format config',
       sceneNumber: 'Scene no.',
       showSceneNumbers: 'Show scene numbers',
@@ -535,7 +535,7 @@ export const en: typeof zhCN = {
       rename: 'Rename',
       deleteThis: 'Delete this episode',
       deleteTitle: 'Delete episode',
-      deleteDetail: 'All scenes and content in this episode will be deleted and cannot be recovered. Characters and locations are not affected.',
+      deleteDetail: 'All scenes and content in this episode will be deleted and cannot be recovered. Characters and sets are not affected.',
     },
   },
   entity: {
@@ -544,35 +544,35 @@ export const en: typeof zhCN = {
     drawer: {
       newTitle: {
         character: 'New character',
-        location: 'New location',
+        set: 'New set',
         prop: 'New prop',
       },
       editTitle: {
         character: 'Edit character',
-        location: 'Edit location',
+        set: 'Edit set',
         prop: 'Edit prop',
       },
       deleteTitle: {
         character: 'Delete character',
-        location: 'Delete location',
+        set: 'Delete set',
         prop: 'Delete prop',
       },
       subtitle: {
         character: 'Edit character info and profile',
-        location: 'Edit location info and description',
+        set: 'Edit set info and description',
         prop: 'Edit prop info and description',
       },
       nameLabel: {
         character: 'Character name',
-        location: 'Location name',
+        set: 'Set name',
         prop: 'Prop name',
       },
       bioLabel: {
         character: 'Character bio',
-        location: 'Location description',
+        set: 'Set description',
         prop: 'Prop description',
       },
-      groupLabel: 'Location group',
+      groupLabel: 'Set group',
       basicInfo: 'Basic info',
       categoryLabel: 'Prop category',
       characterColor: 'Character color',
@@ -586,11 +586,11 @@ export const en: typeof zhCN = {
       relationsHeading: 'Relationships',
       relationTargetLabel: {
         character: 'Other character',
-        location: 'Other location',
+        set: 'Other set',
       },
       relationTargetPlaceholder: {
         character: 'Select character',
-        location: 'Select location',
+        set: 'Select set',
       },
       relationLabelPlaceholder: 'Relationship label',
       addRelation: 'Add relationship',
@@ -598,18 +598,18 @@ export const en: typeof zhCN = {
       unknownPeer: 'Unknown',
       unnamed: {
         character: 'Unnamed character',
-        location: 'Unnamed location',
+        set: 'Unnamed set',
         prop: 'Unnamed prop',
       },
       deleteWithScenes: {
         character:
           'This character appears in {{sceneCount}} scenes; deleting will render script references as unknown',
-        location:
-          'This location appears in {{sceneCount}} scenes; deleting will render script references as unknown',
+        set:
+          'This set appears in {{sceneCount}} scenes; deleting will render script references as unknown',
       },
       deleteConfirm: {
         character: 'Delete this character? This cannot be undone.',
-        location: 'Delete this location? This cannot be undone.',
+        set: 'Delete this set? This cannot be undone.',
         prop: 'Delete this prop? This cannot be undone.',
       },
       cancelCreateTitle: 'Cancel creation',
@@ -702,14 +702,14 @@ export const en: typeof zhCN = {
       actions: 'Actions',
       editName: 'Edit {{name}}',
     },
-    locationPlaceholder: {
-      aria: 'Default location illustration',
+    setPlaceholder: {
+      aria: 'Default set illustration',
       upload: 'Upload scout image',
     },
     views: {
       tabs: {
         overview: 'Overview',
-        locationList: 'Location list',
+        setList: 'Set list',
         relations: 'Relationship map',
         propList: 'Prop list',
       },
@@ -717,14 +717,14 @@ export const en: typeof zhCN = {
       episodeFallback: 'This episode',
       ungrouped: 'Ungrouped',
       classificationLabel: {
-        location: 'Group',
+        set: 'Group',
         prop: 'Category',
       },
       empty: {
-        location: {
+        set: {
           title: 'Find a place for your story',
           description:
-            'Create locations, organize scene descriptions and scout images, and give every world a clear shape.',
+            'Create sets, organize scene descriptions and scout images, and give every world a clear shape.',
         },
         character: {
           title: 'Characters make their entrance here',
@@ -738,16 +738,16 @@ export const en: typeof zhCN = {
         },
       },
       filteredEmpty: {
-        locationTitle: 'No locations in "{{title}}"',
+        setTitle: 'No sets in "{{title}}"',
         characterTitle: 'No characters appear in "{{title}}"',
-        locationDescription:
-          'No locations under the current filter; switch to another episode to keep browsing.',
+        setDescription:
+          'No sets under the current filter; switch to another episode to keep browsing.',
         characterDescription:
           'No characters under the current filter; switch to another episode to keep browsing.',
       },
     },
   },
-  worldview: {
+  worldbuilding: {
     create: 'New setting',
     templates: {
       heading: 'Official templates',
@@ -813,7 +813,7 @@ export const en: typeof zhCN = {
       },
     },
     empty: {
-      title: 'No world settings yet',
+      title: 'No worldbuilding settings yet',
       hint: 'Create a setting, or start from an official template',
     },
     delete: {
@@ -830,7 +830,7 @@ export const en: typeof zhCN = {
       openAria: 'View {{name}}',
       open: 'View full setting',
       contentAria: 'Setting content',
-      placeholder: 'Add details for this world setting…',
+      placeholder: 'Add details for this worldbuilding setting…',
       eyebrow: 'WORLD NOTE',
       preview: 'Setting details',
       saving: 'Saving…',
@@ -843,7 +843,7 @@ export const en: typeof zhCN = {
   },
   production: {
     prereq: {
-      locationBound: 'Bind a scene location',
+      setBound: 'Bind a scene set',
       characterAvatars: 'Characters missing appearance images: {{names}}',
       needShot: 'At least one production shot',
       needShotImage: 'At least one shot needs a storyboard image',
@@ -916,7 +916,7 @@ export const en: typeof zhCN = {
       kind: {
         character: 'Characters',
         prop: 'Props',
-        location: 'Locations',
+        set: 'Sets',
       },
       addImage: 'Add generation card',
       addUploadImage: 'Upload image',
@@ -1000,7 +1000,7 @@ export const en: typeof zhCN = {
       imageInput: 'Image',
       textInput: 'Text',
       characterInput: 'Character',
-      locationInput: 'Location',
+      setInput: 'Set',
       propInput: 'Prop',
       addReference: 'Add reference',
       referenceNodes: 'Referenced nodes',
@@ -1325,7 +1325,7 @@ export const en: typeof zhCN = {
     agent: {
       autoStoryboardAction: 'Auto storyboard ',
       autoStoryboardInstructions:
-        '. For every shot description, make the main characters’ positions and actions clear according to the plot, location, and time; where the visible environment calls for it, add background characters with a plausible count, placement, and action. Do not force characters into shots that are explicitly empty.',
+        '. For every shot description, make the main characters’ positions and actions clear according to the plot, set, and time; where the visible environment calls for it, add background characters with a plausible count, placement, and action. Do not force characters into shots that are explicitly empty.',
     },
     canvas: {
       prevScene: 'Previous scene',
@@ -1354,7 +1354,7 @@ export const en: typeof zhCN = {
       uploadImage: 'Upload image',
       imageFailed: 'Frame generation failed',
       videoFailed: 'Video generation failed',
-      genWithRefs: 'Generate the shot frame using location and character images as references',
+      genWithRefs: 'Generate the shot frame using set and character images as references',
       genComing: 'AI generation coming soon',
       generating: 'Generating…',
       generate: 'Generate',
@@ -1542,7 +1542,7 @@ export const en: typeof zhCN = {
       deleteEntry: 'Delete drama',
       deleteTitle: 'Delete drama',
       deleteDescription:
-        'All episodes, scenes, characters, locations, storyboard shots, and assets of this drama will be deleted and cannot be recovered. Enter the drama name to confirm.',
+        'All episodes, scenes, characters, sets, storyboard shots, and assets of this drama will be deleted and cannot be recovered. Enter the drama name to confirm.',
       nameLabel: 'Drama name',
       namePlaceholder: 'Enter the drama name',
       nameMismatch: 'Name does not match, please re-enter.',
@@ -1565,9 +1565,9 @@ export const en: typeof zhCN = {
         'No storyboard frame yet — the video will be generated directly from the text description (text-to-video).',
       materials: 'Materials',
       frameBadge: 'Storyboard frame · first frame',
-      locationBadge: 'Location · {{name}}',
+      setBadge: 'Set · {{name}}',
       noMaterials:
-        'No linked characters, location, or camera parameters — the prompt below will be used as-is.',
+        'No linked characters, set, or camera parameters — the prompt below will be used as-is.',
       promptLabel: 'Prompt',
       promptPlaceholder: 'Describe the shot content, camera movement, and mood',
       duration: 'Duration (s)',

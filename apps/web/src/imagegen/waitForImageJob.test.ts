@@ -12,7 +12,7 @@ const job = (status: ImageGenJobDto['status']): ImageGenJobDto => ({
     prompt: '俯视布局',
     mode: 'image_to_image',
     size: { width: 1024, height: 1024 },
-    targetAssetType: 'location_image',
+    targetAssetType: 'set_image',
     referenceAssetIds: ['asset_main'],
     n: 1,
     options: {},

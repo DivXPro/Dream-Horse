@@ -120,7 +120,7 @@ test('渲染图标轨道三项并默认进入写作区', async () => {
   render(<App />)
   expect(await screen.findByRole('button', { name: '写作' })).toBeInTheDocument()
   expect(screen.getByRole('button', { name: /^角色/ })).toBeInTheDocument()
-  expect(screen.getByRole('button', { name: /^场地/ })).toBeInTheDocument()
+  expect(screen.getByRole('button', { name: /^布景/ })).toBeInTheDocument()
   expect(within(screen.getByRole('navigation', { name: '剧目模块导航' })).getByRole('button', { name: '3D 场景' })).toBeInTheDocument()
 })
 
@@ -169,18 +169,18 @@ test('点击世界观切换到设定页并显示导航计数', async () => {
   const navigation = await screen.findByRole('button', { name: /^世界观/ })
   expect(navigation).toHaveTextContent('0')
   fireEvent.click(navigation)
-  expect(await screen.findByTestId('worldview-view')).toBeInTheDocument()
-  expect(location.hash).toBe('#/dramas/dreamloom/worldview')
+  expect(await screen.findByTestId('worldbuilding-view')).toBeInTheDocument()
+  expect(location.hash).toBe('#/dramas/dreamloom/worldbuilding')
 })
 
-test('角色、场地、道具和世界观面板不重复显示导航标题与计数', async () => {
+test('角色、布景、道具和世界观面板不重复显示导航标题与计数', async () => {
   render(<App />)
 
   for (const [label, viewId] of [
     ['角色', 'characters-view'],
-    ['场地', 'locations-view'],
+    ['布景', 'sets-view'],
     ['道具', 'props-view'],
-    ['世界观', 'worldview-view'],
+    ['世界观', 'worldbuilding-view'],
   ] as const) {
     fireEvent.click(await screen.findByRole('button', { name: new RegExp(`^${label}`) }))
     const view = await screen.findByTestId(viewId)

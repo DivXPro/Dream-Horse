@@ -12,8 +12,8 @@ function setup() {
   return { session, episodeId, actionBlockId }
 }
 
-/** The block's location as it stands now — the shape a batch records in `afterJson`. */
-function currentLocation(
+/** The block's set as it stands now — the shape a batch records in `afterJson`. */
+function currentSet(
   session: DramaSession,
   episodeId: EpisodeId,
   blockId: BlockId,
@@ -29,8 +29,8 @@ function currentLocation(
   }
 }
 
-function withText(location: BlockLocation, text: string): BlockLocation {
-  return { ...location, node: { ...location.node, text } }
+function withText(set: BlockLocation, text: string): BlockLocation {
+  return { ...set, node: { ...set.node, text } }
 }
 
 function event(input: {
@@ -74,7 +74,7 @@ function agentFor(events: HistoryEvent[]): AgentClientConfig {
 test('maps a batch to the block change sets the diff decorator consumes', async () => {
   const { session, episodeId, actionBlockId } = setup()
   session.setBlockText(actionBlockId, '她轻轻推开窗。')
-  const after = currentLocation(session, episodeId, actionBlockId)
+  const after = currentSet(session, episodeId, actionBlockId)
   const before = withText(after, '她推开窗。')
 
   const result = await loadBatchChanges({
@@ -100,7 +100,7 @@ test('maps a batch to the block change sets the diff decorator consumes', async 
 test('a missing before/after body reads as empty text instead of throwing', async () => {
   const { session, episodeId, actionBlockId } = setup()
   session.setBlockText(actionBlockId, '新块')
-  const after = currentLocation(session, episodeId, actionBlockId)
+  const after = currentSet(session, episodeId, actionBlockId)
 
   const result = await loadBatchChanges({
     agent: agentFor([
@@ -123,7 +123,7 @@ test('a missing before/after body reads as empty text instead of throwing', asyn
 
 test('a batch made only of deletes counts as stale: nothing in it can be decorated', async () => {
   const { session, episodeId, actionBlockId } = setup()
-  const before = currentLocation(session, episodeId, actionBlockId)
+  const before = currentSet(session, episodeId, actionBlockId)
   session.deleteBlockNode(actionBlockId)
 
   const result = await loadBatchChanges({
@@ -142,7 +142,7 @@ test('a batch made only of deletes counts as stale: nothing in it can be decorat
 test('flags staleness when a block no longer holds the text the batch produced', async () => {
   const { session, episodeId, actionBlockId } = setup()
   session.setBlockText(actionBlockId, '批次写入的')
-  const after = currentLocation(session, episodeId, actionBlockId)
+  const after = currentSet(session, episodeId, actionBlockId)
   const before = withText(after, '原来如此')
   // 用户在批次之后手动改过这一块:装饰插件会静默跳过它。
   session.setBlockText(actionBlockId, '用户后来改的')
@@ -160,7 +160,7 @@ test('flags staleness when a block no longer holds the text the batch produced',
 test('flags staleness when the block is gone entirely', async () => {
   const { session, episodeId, actionBlockId } = setup()
   session.setBlockText(actionBlockId, '批次写入的')
-  const after = currentLocation(session, episodeId, actionBlockId)
+  const after = currentSet(session, episodeId, actionBlockId)
   session.deleteBlockNode(actionBlockId)
 
   const result = await loadBatchChanges({

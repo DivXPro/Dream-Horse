@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest'
 import { createMemoryEntityDictionary } from '@dreamloom/script-core'
-import type { Character, CharacterId, Location, LocationId, Prop, PropId, Shot } from '@dreamloom/script-core'
+import type { Character, CharacterId, Set, SetId, Prop, PropId, Shot } from '@dreamloom/script-core'
 import { collectRollReferences, collectStoryboardReferences, shotMentionedCharacters, shotPromptText } from './references.js'
 
 const character = (id: string, name: string, assets: { avatar?: string; styling?: string } = {}): Character => ({
@@ -23,14 +23,14 @@ const prop = (id: string, name: string): Prop => ({
   createdAt: 1,
 })
 
-const location = (
+const set = (
   id: string,
   name: string,
   imageAssetId?: string,
   multiViewAssetId?: string,
   topViewAssetId?: string,
-): Location => ({
-  id: id as LocationId,
+): Set => ({
+  id: id as SetId,
   name,
   ...(imageAssetId ? { imageAssetId } : {}),
   ...(multiViewAssetId ? { multiViewAssetId } : {}),
@@ -49,34 +49,34 @@ const shot = (description: string, mentions: Shot['mentions'] = []): Shot => ({
 })
 
 describe('collectStoryboardReferences', () => {
-  test('场地优先,其后每角色形象图 → 定妆照,labels 与 ids 同序', () => {
-    const { ids, labels } = collectStoryboardReferences(location('loc_1', '旧货码头', 'asset_loc'), [
+  test('布景优先,其后每角色形象图 → 定妆照,labels 与 ids 同序', () => {
+    const { ids, labels } = collectStoryboardReferences(set('loc_1', '旧货码头', 'asset_loc'), [
       character('char_1', '老周', { avatar: 'asset_a1', styling: 'asset_s1' }),
       character('char_2', '阿黎', { avatar: 'asset_a2' }),
     ])
     expect(ids).toEqual(['asset_loc', 'asset_a1', 'asset_s1', 'asset_a2'])
-    expect(labels).toEqual(['场地「旧货码头」堪景图', '角色「老周」形象图', '角色「老周」定妆照', '角色「阿黎」形象图'])
+    expect(labels).toEqual(['布景「旧货码头」堪景图', '角色「老周」形象图', '角色「老周」定妆照', '角色「阿黎」形象图'])
   })
 
-  test('场地有俯视图时排在多视角后提交，labels 与 ids 同序', () => {
+  test('布景有俯视图时排在多视角后提交，labels 与 ids 同序', () => {
     const { ids, labels, note } = collectStoryboardReferences(
-      location('loc_1', '旧货码头', 'asset_loc', 'asset_multi', 'asset_top'),
+      set('loc_1', '旧货码头', 'asset_loc', 'asset_multi', 'asset_top'),
       [character('char_1', '老周', { avatar: 'asset_a1', styling: 'asset_s1' })],
     )
     expect(ids).toEqual(['asset_loc', 'asset_multi', 'asset_top', 'asset_a1', 'asset_s1'])
     expect(labels).toEqual([
-      '场地「旧货码头」堪景图',
-      '场地「旧货码头」多视角图(空间结构与机位关系参考)',
-      '场地「旧货码头」俯视布局图(平面结构与动线参考)',
+      '布景「旧货码头」堪景图',
+      '布景「旧货码头」多视角图(空间结构与机位关系参考)',
+      '布景「旧货码头」俯视布局图(平面结构与动线参考)',
       '角色「老周」形象图',
       '角色「老周」定妆照',
     ])
-    expect(note).toBe('场地多视角图仅作空间参考；输出一个单一镜头画面，不要生成多宫格或多视角拼图。')
+    expect(note).toBe('布景多视角图仅作空间参考；输出一个单一镜头画面，不要生成多宫格或多视角拼图。')
   })
 
   test('多视角被参考上限截掉时不添加对应说明', () => {
     const { ids, note } = collectStoryboardReferences(
-      location('loc_1', '旧货码头', 'asset_loc', 'asset_multi'),
+      set('loc_1', '旧货码头', 'asset_loc', 'asset_multi'),
       [],
       1,
     )
@@ -84,7 +84,7 @@ describe('collectStoryboardReferences', () => {
     expect(note).toBeUndefined()
   })
 
-  test('缺图/缺场地时跳过对应槽位', () => {
+  test('缺图/缺布景时跳过对应槽位', () => {
     const { ids, labels } = collectStoryboardReferences(null, [character('char_1', '老周')])
     expect(ids).toEqual([])
     expect(labels).toEqual([])
@@ -92,7 +92,7 @@ describe('collectStoryboardReferences', () => {
 
   test('超过 maxReferences 按优先级丢弃', () => {
     const { ids, labels } = collectStoryboardReferences(
-      location('loc_1', '旧货码头', 'asset_loc'),
+      set('loc_1', '旧货码头', 'asset_loc'),
       [
         character('char_1', '老周', { avatar: 'asset_a1', styling: 'asset_s1' }),
         character('char_2', '阿黎', { avatar: 'asset_a2', styling: 'asset_s2' }),
@@ -105,7 +105,7 @@ describe('collectStoryboardReferences', () => {
 
   test('参考槽位不足时按主图、多视角、俯视图、角色的顺序截断', () => {
     const { ids, labels } = collectStoryboardReferences(
-      location('loc_1', '旧货码头', 'asset_loc', 'asset_multi', 'asset_top'),
+      set('loc_1', '旧货码头', 'asset_loc', 'asset_multi', 'asset_top'),
       [character('char_1', '老周', { avatar: 'asset_a1' })],
       3,
     )
@@ -199,10 +199,10 @@ describe('shotPromptText', () => {
 })
 
 describe('collectRollReferences (制片显性参考)', () => {
-  test('画布可见实体按 场地 → 角色 → 道具 顺序,按 assetId 去重', () => {
+  test('画布可见实体按 布景 → 角色 → 道具 顺序,按 assetId 去重', () => {
     const result = collectRollReferences({
       references: {
-        locations: [location('loc_1', '旧货码头', 'asset_loc', 'asset_multi', 'asset_top')],
+        sets: [set('loc_1', '旧货码头', 'asset_loc', 'asset_multi', 'asset_top')],
         characters: [character('char_1', '林萧', { avatar: 'asset_avatar', styling: 'asset_styling' })],
         props: [{ ...prop('prop_1', '黄铜罗盘'), imageAssetId: 'asset_prop' }],
       },
@@ -216,9 +216,9 @@ describe('collectRollReferences (制片显性参考)', () => {
       'asset_prop',
     ])
     expect(result.labels).toEqual([
-      '场地「旧货码头」堪景图',
-      '场地「旧货码头」多视角图(空间结构与机位关系参考)',
-      '场地「旧货码头」俯视布局图(平面结构与动线参考)',
+      '布景「旧货码头」堪景图',
+      '布景「旧货码头」多视角图(空间结构与机位关系参考)',
+      '布景「旧货码头」俯视布局图(平面结构与动线参考)',
       '角色「林萧」形象图',
       '角色「林萧」定妆照',
       '道具「黄铜罗盘」设定图',
@@ -230,7 +230,7 @@ describe('collectRollReferences (制片显性参考)', () => {
   test('没有图片的实体不产生参考;无多视角时无 note', () => {
     const result = collectRollReferences({
       references: {
-        locations: [location('loc_1', '空地')],
+        sets: [set('loc_1', '空地')],
         characters: [character('char_1', '林萧')],
         props: [prop('prop_1', '罗盘')],
       },
@@ -242,7 +242,7 @@ describe('collectRollReferences (制片显性参考)', () => {
   test('超过上限按顺序截断并标记 truncated', () => {
     const result = collectRollReferences({
       references: {
-        locations: [location('loc_1', '码头', 'asset_loc')],
+        sets: [set('loc_1', '码头', 'asset_loc')],
         characters: [character('char_1', '林萧', { avatar: 'asset_avatar', styling: 'asset_styling' })],
         props: [],
       },
@@ -255,7 +255,7 @@ describe('collectRollReferences (制片显性参考)', () => {
   test('额外图片排在实体之后,与实体去重并在截断时保持标签同序', () => {
     const result = collectRollReferences({
       references: {
-        locations: [],
+        sets: [],
         characters: [character('char_1', '林萧', { avatar: 'asset_avatar' })],
         props: [{ ...prop('prop_1', '黄铜罗盘'), imageAssetId: 'asset_prop' }],
       },

@@ -18,7 +18,7 @@ vi.mock('@dreamloom/script-react', async (importOriginal) => {
           sceneId: 'scene_warehouse',
           order: 0,
           intExt: 'INT',
-          locationName: '旧仓库',
+          setName: '旧仓库',
           headingText: '内景 旧仓库 夜',
           timeOfDay: '夜',
         },
@@ -64,7 +64,7 @@ test('点击自动分镜后向 Agent 提交当前场次的创作意图,不指定
     expect(submittedPrompt?.text).not.toContain('内景 旧仓库 夜')
     expect(submittedPrompt?.textAfterResources).toContain('主要角色')
     expect(submittedPrompt?.textAfterResources).toContain('背景角色')
-    expect(submittedPrompt?.textAfterResources).toContain('剧情、场地和时间')
+    expect(submittedPrompt?.textAfterResources).toContain('剧情、布景和时间')
     expect(submittedPrompt?.textAfterResources).toContain('明确无人的镜头不强行添加角色')
     expect(submittedPrompt?.textAfterResources).not.toContain('episode_dark_river')
     expect(submittedPrompt?.textAfterResources).not.toContain('scene_warehouse')

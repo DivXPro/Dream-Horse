@@ -2,7 +2,7 @@ import type {
   EntityDictionary,
   EpisodeSnapshot,
   IntExt,
-  LocationId,
+  SetId,
   SceneHeadingAttrs,
   ScriptFormat,
   ScriptFormatConfig,
@@ -10,9 +10,9 @@ import type {
 import { resolveInlineMentionText } from '@dreamloom/script-core'
 import { resolveCharacterName } from '../extensions/character-name.js'
 
-export type SceneRef = { intExt: IntExt; locationId: LocationId | null }
+export type SceneRef = { intExt: IntExt; setId: SetId | null }
 
-export type HeadingFields = { intExt: IntExt; location: string; timeOfDay: string }
+export type HeadingFields = { intExt: IntExt; set: string; timeOfDay: string }
 
 const HEADING_FIELDS =
   /^(内景|外景|内外景|外内景|内\.|外\.|内外\.|外内\.|INT\.|EXT\.|INT\/EXT\.?|EXT\/INT\.?|内\/外|外\/内)[.．。\s]*(.+)[\s]*[-－—/／][\s]*(.+)$/
@@ -23,8 +23,8 @@ const HEADING_FIELDS =
  * (内.|外.|内外.|外内.), or the English markers (INT.|EXT.|INT/EXT|EXT/INT)
  * so a heading typed in any style — including one already rendered by
  * renderSceneHeadingText — parses idempotently to the same fields.
- * The location group is greedy: a location may contain its own separator
- * (a sub-location like "WHITE HOUSE - MASTER BEDROOM"), so the split lands
+ * The set group is greedy: a set may contain its own separator
+ * (a sub-set like "WHITE HOUSE - MASTER BEDROOM"), so the split lands
  * at the LAST separator, leaving the trailing time of day.
  */
 export function parseHeadingFields(rawText: string): HeadingFields | null {
@@ -46,24 +46,24 @@ export function parseHeadingFields(rawText: string): HeadingFields | null {
           marker === '外/内'
         ? 'EXT_INT'
         : 'INT'
-  const location = match[2]?.trim() ?? ''
+  const set = match[2]?.trim() ?? ''
   const timeOfDay = match[3]?.trim() ?? ''
-  if (!location || !timeOfDay) return null
-  return { intExt, location, timeOfDay }
+  if (!set || !timeOfDay) return null
+  return { intExt, set, timeOfDay }
 }
 
 /**
  * Render the heading text for a presentation format by reordering the parsed
  * fields. Falls back to the raw text when parsing fails.
- * Hollywood: `内. {location} - {time}`. Asian: `{location} {time} {内|外|内外}`.
+ * Hollywood: `内. {set} - {time}`. Asian: `{set} {time} {内|外|内外}`.
  */
 export function renderSceneHeadingText(rawText: string, format: ScriptFormat): string {
   const fields = parseHeadingFields(rawText)
   if (!fields) return rawText
   if (format === 'hollywood') {
-    return `${shortIntExt(fields.intExt)}. ${fields.location} - ${fields.timeOfDay}`
+    return `${shortIntExt(fields.intExt)}. ${fields.set} - ${fields.timeOfDay}`
   }
-  return `${fields.location} ${fields.timeOfDay} ${shortIntExt(fields.intExt)}`
+  return `${fields.set} ${fields.timeOfDay} ${shortIntExt(fields.intExt)}`
 }
 
 /** The Chinese short I/O marker used by both formats. */
@@ -84,7 +84,7 @@ export function renderCharacterCueText(text: string, format: ScriptFormat): stri
 
 /**
  * Derive a scene's display number from document structure + config. A scene
- * whose I/O and location are identical to the previous scene is a continuous
+ * whose I/O and set are identical to the previous scene is a continuous
  * scene: with `skipIO` it takes no new number. Numbers are never stored.
  */
 export function deriveSceneNumber(
@@ -97,7 +97,7 @@ export function deriveSceneNumber(
     config.skipIO &&
     previous &&
     previous.intExt === current.intExt &&
-    previous.locationId === current.locationId
+    previous.setId === current.setId
   ) {
     return null
   }
@@ -133,7 +133,7 @@ export function renderEpisodeText(
   const lines: string[] = []
   for (const block of episode.blocks) {
     if (block.type === 'sceneHeading') {
-      const ref: SceneRef = { intExt: block.intExt, locationId: block.locationId }
+      const ref: SceneRef = { intExt: block.intExt, setId: block.setId }
       const previous = refs.length > 0 ? refs[refs.length - 1]! : null
       const number = deriveSceneNumber(previous, ref, refs.length, config)
       refs.push(ref)
@@ -144,7 +144,7 @@ export function renderEpisodeText(
             blockId: block.blockId,
             sceneId: block.sceneId,
             intExt: block.intExt,
-            locationId: block.locationId,
+            setId: block.setId,
             timeOfDay: block.timeOfDay,
             omitted: block.omitted,
           },

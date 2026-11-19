@@ -140,7 +140,7 @@ describe('groupAssistantParts', () => {
     const after = groupAssistantParts(
       message([
         { ...readPart('r1'), state: 'output-available', output: { characters: [] } } as never,
-        { ...readPart('r2'), state: 'output-available', output: { locations: [] } } as never,
+        { ...readPart('r2'), state: 'output-available', output: { sets: [] } } as never,
         { ...writePart('w1'), state: 'output-available', output: { character: { name: '老周' } } } as never,
       ]),
     )

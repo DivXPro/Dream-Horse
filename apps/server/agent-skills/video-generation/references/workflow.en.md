@@ -4,7 +4,7 @@
 
 - The user's original prompt (primary source of creative intent).
 - Shot timeline: per-shot text, duration, optional keyframe.
-- Structured entities: characters (with default look), locations, props.
+- Structured entities: characters (with default look), sets, props.
 - Aspect ratio and production level: injected by the request; never rewritten by the Agent.
 
 ## 2. Entities and looks

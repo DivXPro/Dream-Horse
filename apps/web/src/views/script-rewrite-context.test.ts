@@ -49,7 +49,7 @@ test('keeps at most three blocks on each side', () => {
     blockId: 'b1',
     sceneId: 's1',
     intExt: 'INT',
-    locationId: 'location_001',
+    setId: 'set_001',
     timeOfDay: '夜',
     omitted: false,
     text: '内景. 旧货码头 - 夜',

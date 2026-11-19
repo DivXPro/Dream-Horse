@@ -22,7 +22,7 @@ function mountReadOnlyPreview() {
   const session = createDramaSession(seedFeatureFilm())
   session.setFormatConfig({ ...DEFAULT_FORMAT_CONFIG, showSceneNumbers: true })
   const dictionary = createMemoryEntityStore(seedFeatureFilmEntities())
-  const upsertLocation = vi.spyOn(dictionary, 'upsertLocation')
+  const upsertSet = vi.spyOn(dictionary, 'upsertSet')
   const upsertCharacter = vi.spyOn(dictionary, 'upsertCharacter')
   const view = render(
     <ScriptEditor
@@ -33,7 +33,7 @@ function mountReadOnlyPreview() {
       entityDictionary={dictionary}
     />,
   )
-  return { session, upsertLocation, upsertCharacter, ...view }
+  return { session, upsertSet, upsertCharacter, ...view }
 }
 
 /** Stored block text of the episode — a write changes exactly this. */
@@ -45,7 +45,7 @@ function episodeText(session: DramaSession): string[] {
 const openPopup = () => document.body.querySelector('.dl-option-popup')
 
 test('a read-only editor never opens a scene-heading field', async () => {
-  const { session, upsertLocation, container } = mountReadOnlyPreview()
+  const { session, upsertSet, container } = mountReadOnlyPreview()
   const before = episodeText(session)
   const segment = await waitFor(() => {
     const element = container.querySelector<HTMLElement>(
@@ -61,7 +61,7 @@ test('a read-only editor never opens a scene-heading field', async () => {
   // The segment stays a plain label: no picker mounts, nothing is written.
   expect(openPopup()).toBeNull()
   expect(episodeText(session)).toEqual(before)
-  expect(upsertLocation).not.toHaveBeenCalled()
+  expect(upsertSet).not.toHaveBeenCalled()
 })
 
 test('a read-only editor keeps the scene number non-interactive', async () => {

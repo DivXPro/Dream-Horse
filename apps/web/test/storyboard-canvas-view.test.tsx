@@ -41,15 +41,15 @@ test('renders current scene shots at grid positions, toolbar shows scene heading
   expect(screen.getByText('镜头乙')).toBeInTheDocument()
   expect(screen.getByText('SHOT 01')).toBeInTheDocument()
   expect(screen.getByText('SHOT 02')).toBeInTheDocument()
-  // Toolbar heading: scene order + location + timeOfDay from the projection.
+  // Toolbar heading: scene order + set + timeOfDay from the projection.
   expect(screen.getByText(/1\./)).toBeInTheDocument()
 })
 
-test('分镜生图按 provider 上限截断场地与角色参考，并保留单画面说明', async () => {
+test('分镜生图按 provider 上限截断布景与角色参考，并保留单画面说明', async () => {
   const runtime = createTestRuntime()
-  const location = runtime.entityStore.getLocation('location_001')!
-  runtime.entityStore.upsertLocation({
-    ...location,
+  const set = runtime.entityStore.getSet('set_001')!
+  runtime.entityStore.upsertSet({
+    ...set,
     imageAssetId: 'asset_loc',
     multiViewAssetId: 'asset_multi',
   })
@@ -122,11 +122,11 @@ test('分镜生图按 provider 上限截断场地与角色参考，并保留单�
     referenceAssetIds: ['asset_loc', 'asset_multi', 'asset_avatar'],
     brief: {
       references: [
-        '场地「旧货码头」堪景图',
-        '场地「旧货码头」多视角图(空间结构与机位关系参考)',
+        '布景「旧货码头」堪景图',
+        '布景「旧货码头」多视角图(空间结构与机位关系参考)',
         '角色「林萧」形象图',
       ],
-      note: '场地多视角图仅作空间参考；输出一个单一镜头画面，不要生成多宫格或多视角拼图。',
+      note: '布景多视角图仅作空间参考；输出一个单一镜头画面，不要生成多宫格或多视角拼图。',
     },
   })
 })

@@ -1,5 +1,5 @@
 import { resolveInlineMentionText } from '@dreamloom/script-core'
-import type { Character, EntityStore, Location, ProductionSettings, SceneProjection, Shot } from '@dreamloom/script-core'
+import type { Character, EntityStore, Set, ProductionSettings, SceneProjection, Shot } from '@dreamloom/script-core'
 import { characterLookAssetId } from '../entities/character-look.js'
 
 /**
@@ -31,7 +31,7 @@ export type VideoBrief = {
   shotDescription: string
   camera: { framing?: string; angle?: string; movement?: string; lens?: string }
   characters: VideoBriefCharacter[]
-  location: { name: string; description?: string; imageAssetId?: string } | null
+  set: { name: string; description?: string; imageAssetId?: string } | null
   /** 美术风格 (production-level). */
   artStyle?: string
   /** Roll-level shot timeline; present for 胶片级 jobs, absent for per-shot. */
@@ -61,11 +61,11 @@ function briefCharacter(character: Character): VideoBriefCharacter {
   }
 }
 
-function briefLocation(location: Location): NonNullable<VideoBrief['location']> {
+function briefSet(set: Set): NonNullable<VideoBrief['set']> {
   return {
-    name: location.name,
-    ...(location.description ? { description: location.description } : {}),
-    ...(location.imageAssetId ? { imageAssetId: location.imageAssetId } : {}),
+    name: set.name,
+    ...(set.description ? { description: set.description } : {}),
+    ...(set.imageAssetId ? { imageAssetId: set.imageAssetId } : {}),
   }
 }
 
@@ -98,12 +98,12 @@ function collectMentionedCharacters(
  * - characters come from the shot's inline @-mentions, in mention order
  *   (first occurrence wins on duplicates); mentions whose entity was deleted
  *   are skipped silently
- * - location comes from the scene heading's locationId, when it resolves
+ * - set comes from the scene heading's setId, when it resolves
  * - camera terms are the shot's framing/angle/movement/lens, omitted when unset
  */
 export function assembleVideoBrief(
   shot: Shot,
-  sceneLocationId: string | null | undefined,
+  sceneSetId: string | null | undefined,
   entityStore: EntityStore,
 ): VideoBrief {
   const camera: VideoBrief['camera'] = {
@@ -115,20 +115,20 @@ export function assembleVideoBrief(
 
   const characters = collectMentionedCharacters([shot], entityStore)
 
-  const locationEntity = sceneLocationId ? entityStore.getLocation(sceneLocationId) : undefined
-  const location: VideoBrief['location'] = locationEntity ? briefLocation(locationEntity) : null
+  const setEntity = sceneSetId ? entityStore.getSet(sceneSetId) : undefined
+  const set: VideoBrief['set'] = setEntity ? briefSet(setEntity) : null
 
   const shotDescription = resolveInlineMentionText(shot.description, shot.mentions, entityStore, {
     missingCharacter: 'skip',
   })
-  return { shotDescription, camera, characters, location }
+  return { shotDescription, camera, characters, set }
 }
 
 /**
  * Build the brief for a whole roll (胶片级整条视频, one scene = one roll):
  * - characters are the union of every shot's @-mentions, deduped in
  *   first-occurrence order across the ordered shot list
- * - location comes from the scene heading's locationId, when it resolves
+ * - set comes from the scene heading's setId, when it resolves
  * - shots = the 文字分镜 timeline (order-sorted text + durationSec per shot)
  * - artStyle comes from the production settings (美术风格), omitted when unset
  * - shotDescription summarizes the scene (the heading text)
@@ -141,8 +141,8 @@ export function assembleRollBrief(
 ): VideoBrief {
   const characters = collectMentionedCharacters(shots, entityStore)
 
-  const locationEntity = scene.locationId ? entityStore.getLocation(scene.locationId) : undefined
-  const location: VideoBrief['location'] = locationEntity ? briefLocation(locationEntity) : null
+  const setEntity = scene.setId ? entityStore.getSet(scene.setId) : undefined
+  const set: VideoBrief['set'] = setEntity ? briefSet(setEntity) : null
 
   const timeline: VideoBriefShot[] = shots.map((shot) => ({
     text: resolveInlineMentionText(shot.description, shot.mentions, entityStore, {
@@ -156,7 +156,7 @@ export function assembleRollBrief(
     shotDescription: scene.headingText,
     camera: {},
     characters,
-    location,
+    set,
     ...(settings.artStyle ? { artStyle: settings.artStyle } : {}),
     shots: timeline,
   }
@@ -165,13 +165,13 @@ export function assembleRollBrief(
 /**
  * Build the brief for a production roll from 制片分镜 (independent of the
  * script shots): characters are the scene-level cast passed in (first-
- * occurrence order), location resolves from the caller, shots = the
+ * occurrence order), set resolves from the caller, shots = the
  * production timeline. Same server-composer contract as assembleRollBrief.
  */
 export function assembleSceneRollBrief(input: {
   scene: SceneProjection
   characters: Character[]
-  location: Location | null
+  set: Set | null
   settings: ProductionSettings
   timeline: VideoBriefShot[]
 }): VideoBrief {
@@ -179,7 +179,7 @@ export function assembleSceneRollBrief(input: {
     shotDescription: input.scene.headingText,
     camera: {},
     characters: input.characters.map(briefCharacter),
-    location: input.location ? briefLocation(input.location) : null,
+    set: input.set ? briefSet(input.set) : null,
     ...(input.settings.artStyle ? { artStyle: input.settings.artStyle } : {}),
     shots: input.timeline,
   }

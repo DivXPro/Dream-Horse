@@ -19,7 +19,7 @@ import {
   Eye,
   EyeSlash as EyeOff,
   ImageSquare,
-  MapPin,
+  Park,
   Package,
   SelectionAll,
   TextT,
@@ -32,7 +32,7 @@ import { createId } from '@dreamloom/script-core'
 import type {
   Character,
   EpisodeId,
-  Location,
+  Set,
   ProductionRoll,
   ProductionImageNodeId,
   ProductionTextNodeId,
@@ -75,7 +75,7 @@ import {
 import {
   CharacterFlowNode,
   ImageFlowNode,
-  LocationFlowNode,
+  SetFlowNode,
   PropFlowNode,
   RollFlowNode,
   ShootFlowNode,
@@ -122,7 +122,7 @@ const isMacPlatform = (): boolean =>
 
 const nodeTypes: NodeTypes = {
   roll: RollFlowNode,
-  location: LocationFlowNode,
+  set: SetFlowNode,
   character: CharacterFlowNode,
   prop: PropFlowNode,
   image: ImageFlowNode,
@@ -132,7 +132,7 @@ const nodeTypes: NodeTypes = {
 
 /**
  * 制片主页(三层结构):顶部场次 tabs → 胶片卡条(每卷一卡,点击选中) →
- * 当前选中卷的 flow 画布(素材参考列在左:场地/角色/道具;胶片节点居中:
+ * 当前选中卷的 flow 画布(素材参考列在左:布景/角色/道具;胶片节点居中:
  * 分镜卡 + 时间轴;拍摄节点在右:拍摄设置 + 开拍 + 成片,全部输入汇入它)。
  * 胶片手动管理(卡条末尾「+ 添加胶片」),一卷 = 一次视频生成
  * (Σ 分镜时长 ≤ 15s)。节点可拖动,位置随 CRDT 持久化。
@@ -179,7 +179,7 @@ export function ProductionView() {
 
   const settings = useMemo(() => session.getProductionSettings(), [session, version])
 
-  // 每场的派生输入:制片胶片 / 制片分镜 / 剧本分镜 / 制片状态 / 地点 / 出场角色
+  // 每场的派生输入:制片胶片 / 制片分镜 / 剧本分镜 / 制片状态 / 布景 / 出场角色
   // (剧本分镜 mentions 并集,按出场顺序去重)。
   const sceneInputs = useMemo(
     () =>
@@ -188,8 +188,8 @@ export function ProductionView() {
         const shots = session.getProductionShotsByScene(scene.sceneId)
         const scriptShots = session.getShotsByScene(scene.sceneId)
         const production = session.getSceneProduction(scene.sceneId)
-        const location = scene.locationId
-          ? (entityStore.getLocation(scene.locationId) ?? null)
+        const set = scene.setId
+          ? (entityStore.getSet(scene.setId) ?? null)
           : null
         const seen = new Set<string>()
         const characters: Character[] = []
@@ -202,7 +202,7 @@ export function ProductionView() {
             if (character) characters.push(character)
           }
         }
-        return { scene, rolls, shots, scriptShots, production, location, characters }
+        return { scene, rolls, shots, scriptShots, production, set, characters }
       }),
     [scenes, session, entityStore, version],
   )
@@ -338,7 +338,7 @@ export function ProductionView() {
 
   // 工具条手动添加的素材实体:按 addedNodeIds 从字典解析,已删除的实体忽略。
   const addedEntities = useMemo(() => {
-    const locations: Location[] = []
+    const sets: Set[] = []
     const characters: Character[] = []
     const props: Prop[] = []
     for (const nodeId of selectedRoll?.addedNodeIds ?? []) {
@@ -346,9 +346,9 @@ export function ProductionView() {
       if (separator <= 0) continue
       const kind = nodeId.slice(0, separator)
       const id = nodeId.slice(separator + 1)
-      if (kind === 'location') {
-        const entity = entityStore.getLocation(id)
-        if (entity) locations.push(entity)
+      if (kind === 'set') {
+        const entity = entityStore.getSet(id)
+        if (entity) sets.push(entity)
       } else if (kind === 'character') {
         const entity = entityStore.getCharacter(id)
         if (entity) characters.push(entity)
@@ -357,14 +357,14 @@ export function ProductionView() {
         if (entity) props.push(entity)
       }
     }
-    return { locations, characters, props }
+    return { sets, characters, props }
   }, [selectedRoll, entityStore, version])
 
   // 当前卷可见素材实体 = 显性参考(自动带出 + 手动添加,去掉隐藏)。
   const rollReferences = useMemo(
     () =>
       resolveRollReferences({
-        location: currentInput?.location ?? null,
+        set: currentInput?.set ?? null,
         characters: currentInput?.characters ?? [],
         props: currentProps,
         added: addedEntities,
@@ -377,7 +377,7 @@ export function ProductionView() {
   const flow = useMemo(() => {
     if (!currentInput || !currentRollModel) return { nodes: [], edges: [] }
     return buildSceneFlow({
-      location: currentInput.location,
+      set: currentInput.set,
       characters: currentInput.characters,
       props: currentProps,
       added: addedEntities,
@@ -419,12 +419,12 @@ export function ProductionView() {
         node.kind === 'image' ||
         node.kind === 'text' ||
         node.kind === 'character' ||
-        node.kind === 'location' ||
+        node.kind === 'set' ||
         node.kind === 'prop' ||
         node.kind === 'shoot',
       data:
-        node.kind === 'location'
-          ? { locationId: node.id.slice('location:'.length) }
+        node.kind === 'set'
+          ? { setId: node.id.slice('set:'.length) }
           : node.kind === 'character'
             ? { characterId: node.character!.id }
             : node.kind === 'prop'
@@ -987,14 +987,14 @@ export function ProductionView() {
         },
         {
           type: 'item',
-          key: 'add-location',
+          key: 'add-set',
           label: t('production.toolbar.addCardAria', {
-            kind: t('production.toolbar.kind.location'),
+            kind: t('production.toolbar.kind.set'),
           }),
-          icon: <MapPin />,
+          icon: <Park />,
           onSelect: () =>
             setEntityPicker({
-              kind: 'location',
+              kind: 'set',
               x: contextMenu.x,
               y: contextMenu.y,
               flowX: contextMenu.flowX,
@@ -1111,7 +1111,7 @@ export function ProductionView() {
       assetStore,
       settings,
       scene: currentInput.scene,
-      location: currentInput.location,
+      set: currentInput.set,
       characters: currentInput.characters,
       allRolls: currentInput.rolls.map((roll, index) => ({ roll, index: index + 1 })),
       currentRoll: currentRollModel,
@@ -1430,7 +1430,7 @@ function EntityPickerMenu({
   const visibleNodeIds = new Set([
     ...references.characters.map((entity) => `character:${entity.id}`),
     ...references.props.map((entity) => `prop:${entity.id}`),
-    ...references.locations.map((entity) => `location:${entity.id}`),
+    ...references.sets.map((entity) => `set:${entity.id}`),
   ])
 
   return (

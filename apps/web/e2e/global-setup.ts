@@ -19,7 +19,7 @@ export default async function globalSetup() {
   const entities = seedFeatureFilmEntities()
   for (const [kind, values] of [
     ['characters', Object.values(entities.characters)],
-    ['locations', Object.values(entities.locations)],
+    ['sets', Object.values(entities.sets)],
   ] as const) {
     for (const value of values) {
       const response = await fetch(`${apiBase}/dramas/${dramaId}/${kind}/${value.id}`, {

@@ -36,7 +36,7 @@ export function assetRoutes(app: FastifyInstance) {
     })
   }
 
-  // POST /api/dramas/:dramaId/assets?type=character_avatar|character_styling|location_image|prop_image|storyboard_shot|reference_audio
+  // POST /api/dramas/:dramaId/assets?type=character_avatar|character_styling|set_image|prop_image|storyboard_shot|reference_audio
   app.post('/api/dramas/:dramaId/assets', async (request, reply) => {
     const { dramaId } = request.params as { dramaId: string }
     const { type } = request.query as { type?: string }
@@ -109,7 +109,7 @@ export function assetRoutes(app: FastifyInstance) {
       return conflict(reply, 'ASSET_IN_USE', 'production and storyboard image assets are owned by the drama document and cannot be deleted here')
     }
     if (await assetIsReferenced(db, row.id)) {
-      return conflict(reply, 'ASSET_IN_USE', 'asset is still referenced by a character, location or prop')
+      return conflict(reply, 'ASSET_IN_USE', 'asset is still referenced by a character, set or prop')
     }
     // Row first, object second: on a storage failure we leave an orphan blob
     // that no route can reach (they all key off the row), never a dangling row.

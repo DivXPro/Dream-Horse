@@ -3,7 +3,7 @@ import type {
   AssetStore,
   Character,
   EntityStore,
-  Location,
+  Set,
   ProductionRoll,
   ProductionSettings,
   ProductionShot,
@@ -40,7 +40,7 @@ export type ProductionFlowContextValue = {
   assetStore: AssetStore
   settings: ProductionSettings
   scene: SceneProjection
-  location: Location | null
+  set: Set | null
   /** 出场角色(本场剧本分镜 mentions 并集,按出场顺序去重)。 */
   characters: Character[]
   /** 本场所有胶片(场内 order 排序),供分镜「移动到胶片」菜单枚举。 */

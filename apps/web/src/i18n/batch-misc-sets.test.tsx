@@ -6,7 +6,7 @@ import { getI18n, initI18n } from './index.js'
 import { UiError } from './ui-error.js'
 import { AppRuntimeContext } from '../runtime.js'
 import type { AppRuntime } from '../runtime.js'
-import { LocationsView } from '../views/LocationsView.js'
+import { SetsView } from '../views/SetsView.js'
 
 const { toastError } = vi.hoisted(() => ({ toastError: vi.fn() }))
 vi.mock('sonner', () => ({ toast: { error: toastError } }))
@@ -44,7 +44,7 @@ vi.mock('../imagegen/waitForImageJob.js', () => ({
   },
 }))
 
-const location = {
+const set = {
   id: 'loc_1',
   name: 'Diner',
   imageAssetId: 'asset_1',
@@ -60,9 +60,9 @@ function runtimeWrapper(): ({ children }: { children: ReactNode }) => ReactNode 
     },
     entityStore: {
       subscribe: () => () => {},
-      getLocations: () => [location],
-      getLocation: () => undefined,
-      upsertLocation: () => {},
+      getSets: () => [set],
+      getSet: () => undefined,
+      upsertSet: () => {},
     },
     assetStore: { url: () => null },
     imageGen: { baseUrl: 'http://localhost' },
@@ -72,7 +72,7 @@ function runtimeWrapper(): ({ children }: { children: ReactNode }) => ReactNode 
   }
 }
 
-describe('LocationsView 生图 toast 经 errorText 解析(UiError 回归)', () => {
+describe('SetsView 生图 toast 经 errorText 解析(UiError 回归)', () => {
   beforeEach(async () => {
     localStorage.clear()
     localStorage.setItem('dreamloom-language', 'zh-CN')
@@ -82,7 +82,7 @@ describe('LocationsView 生图 toast 经 errorText 解析(UiError 回归)', () =
 
   test('en:waitForImageJob 失败时 toast 显示英文而非裸 i18n key', async () => {
     await getI18n().changeLanguage('en')
-    render(<LocationsView />, { wrapper: runtimeWrapper() })
+    render(<SetsView />, { wrapper: runtimeWrapper() })
     expect(gridItems.current[0]?.topView).toBeDefined()
     fireEvent.click(screen.getByTestId('trigger-topview'))
     await vi.waitFor(() => expect(toastError).toHaveBeenCalledTimes(1))
@@ -94,7 +94,7 @@ describe('LocationsView 生图 toast 经 errorText 解析(UiError 回归)', () =
 
   test('zh-CN:同一路径回验原中文兜底文案', async () => {
     await getI18n().changeLanguage('zh-CN')
-    render(<LocationsView />, { wrapper: runtimeWrapper() })
+    render(<SetsView />, { wrapper: runtimeWrapper() })
     fireEvent.click(screen.getByTestId('trigger-topview'))
     await vi.waitFor(() => expect(toastError).toHaveBeenCalledTimes(1))
     const [title, options] = toastError.mock.calls[0] as [string, { description?: string }]

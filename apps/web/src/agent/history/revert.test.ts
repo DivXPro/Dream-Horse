@@ -25,8 +25,8 @@ function setup() {
   return { session, episodeId, actionBlockId }
 }
 
-/** The block's location as it stands now — the shape a batch records in `afterJson`. */
-function currentLocation(
+/** The block's set as it stands now — the shape a batch records in `afterJson`. */
+function currentSet(
   session: DramaSession,
   episodeId: EpisodeId,
   blockId: BlockId,
@@ -50,8 +50,8 @@ function currentLocation(
   }
 }
 
-function withText(location: BlockLocation, text: string): BlockLocation {
-  return { ...location, node: { ...location.node, text } }
+function withText(set: BlockLocation, text: string): BlockLocation {
+  return { ...set, node: { ...set.node, text } }
 }
 
 function event(input: {
@@ -82,7 +82,7 @@ function event(input: {
 
 test('restores the before-text when the block is unchanged since', async () => {
   const { session, episodeId, actionBlockId } = setup()
-  const after = currentLocation(session, episodeId, actionBlockId)
+  const after = currentSet(session, episodeId, actionBlockId)
   const before = withText(after, '原文本')
   const outcome = await revertBatch({
     agent: {} as never,
@@ -98,7 +98,7 @@ test('restores the before-text when the block is unchanged since', async () => {
 
 test('skips blocks edited after the batch', async () => {
   const { session, episodeId, actionBlockId } = setup()
-  const after = currentLocation(session, episodeId, actionBlockId)
+  const after = currentSet(session, episodeId, actionBlockId)
   const before = withText(after, '原文本')
   session.setBlockText(actionBlockId, '用户又改了')
   const outcome = await revertBatch({
@@ -116,7 +116,7 @@ test('skips blocks edited after the batch', async () => {
 
 test('restores an empty before-text', async () => {
   const { session, episodeId, actionBlockId } = setup()
-  const after = currentLocation(session, episodeId, actionBlockId)
+  const after = currentSet(session, episodeId, actionBlockId)
   const before = withText(after, '')
   const outcome = await revertBatch({
     agent: {} as never,
@@ -133,7 +133,7 @@ test('restores an empty before-text', async () => {
 test('skips a scene heading, whose text is a structured field', async () => {
   const { session, episodeId } = setup()
   const headingId = session.getEpisodeBlocks(episodeId)[0]!.blockId as BlockId
-  const after = currentLocation(session, episodeId, headingId)
+  const after = currentSet(session, episodeId, headingId)
   const before = withText(after, '内景 客厅 - 日')
   const outcome = await revertBatch({
     agent: {} as never,
@@ -150,7 +150,7 @@ test('skips a scene heading, whose text is a structured field', async () => {
 
 test('deletes the block an insert added', async () => {
   const { session, episodeId, actionBlockId } = setup()
-  const after = currentLocation(session, episodeId, actionBlockId)
+  const after = currentSet(session, episodeId, actionBlockId)
   const outcome = await revertBatch({
     agent: {} as never,
     dramaId: 'd1',
@@ -167,7 +167,7 @@ test('deletes the block an insert added', async () => {
 
 test('skips an inserted block the user retyped since', async () => {
   const { session, episodeId, actionBlockId } = setup()
-  const after = currentLocation(session, episodeId, actionBlockId)
+  const after = currentSet(session, episodeId, actionBlockId)
   session.setBlockText(actionBlockId, '用户重写的台词')
   const outcome = await revertBatch({
     agent: {} as never,
@@ -188,7 +188,7 @@ test('skips an inserted block the user retyped since', async () => {
 
 test('re-creates a deleted block after its recorded anchor', async () => {
   const { session, episodeId, actionBlockId } = setup()
-  const before = currentLocation(session, episodeId, actionBlockId)
+  const before = currentSet(session, episodeId, actionBlockId)
   expect(deleteBlock(session, actionBlockId).ok).toBe(true)
   const outcome = await revertBatch({
     agent: {} as never,
@@ -212,7 +212,7 @@ test('skips re-creating a deleted block whose recorded text was empty', async ()
   const { session, episodeId, actionBlockId } = setup()
   // 批次要重建的是一个空文本块,而 `appendBlocks` 拒绝空文本(默认分支
   // `block.text.trim()` 为空即 INVALID_INPUT),所以这条删除只能留在 skipped。
-  const before = withText(currentLocation(session, episodeId, actionBlockId), '')
+  const before = withText(currentSet(session, episodeId, actionBlockId), '')
   expect(deleteBlock(session, actionBlockId).ok).toBe(true)
   const outcome = await revertBatch({
     agent: {} as never,
@@ -231,7 +231,7 @@ test('skips re-creating a deleted block whose recorded text was empty', async ()
 
 test('records the revert as its own batch and always closes the turn', async () => {
   const { session, episodeId, actionBlockId } = setup()
-  const after = currentLocation(session, episodeId, actionBlockId)
+  const after = currentSet(session, episodeId, actionBlockId)
   const before = withText(after, '原文本')
   const calls: string[] = []
   const history = {
@@ -259,7 +259,7 @@ test('records the revert as its own batch and always closes the turn', async () 
   // 第二次回退:第一条块写回成功,重建删除的角色提示时实体库炸掉——批次仍要收尾。
   calls.length = 0
   session.setBlockText(actionBlockId, '改后文本')
-  const action = currentLocation(session, episodeId, actionBlockId)
+  const action = currentSet(session, episodeId, actionBlockId)
   const dictionary = createMemoryEntityDictionary()
   appendBlocks(session, dictionary, {
     sceneId: action.sceneId!,
@@ -267,7 +267,7 @@ test('records the revert as its own batch and always closes the turn', async () 
     blocks: [{ type: 'characterCue', character: '阿明' }],
   })
   const cueId = session.getEpisodeBlocks(episodeId)[2]!.blockId as BlockId
-  const cue = currentLocation(session, episodeId, cueId)
+  const cue = currentSet(session, episodeId, cueId)
   expect(deleteBlock(session, cueId).ok).toBe(true)
   const failingDictionary = {
     getCharacters: (): never => {

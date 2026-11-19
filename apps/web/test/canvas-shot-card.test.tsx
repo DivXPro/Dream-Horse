@@ -218,7 +218,7 @@ const videoProviders: VideoGenProviderDto[] = [
   },
 ]
 
-const emptyBrief: VideoBrief = { shotDescription: '', camera: {}, characters: [], location: null }
+const emptyBrief: VideoBrief = { shotDescription: '', camera: {}, characters: [], set: null }
 
 const videoGenFor = (over: Partial<ShotVideoGen> = {}): ShotVideoGen => ({
   providers: videoProviders,
@@ -401,7 +401,7 @@ test('a failed job shows an error strip whose 重试 reopens the dialog', async 
   expect(await screen.findByTestId('video-gen-dialog')).toBeInTheDocument()
 })
 
-test('the dialog lists the brief materials: frame, location, characters, camera', async () => {
+test('the dialog lists the brief materials: frame, set, characters, camera', async () => {
   renderCard({
     shot: shotWithImage,
     imageUrl: '/api/assets/asset_1',
@@ -413,7 +413,7 @@ test('the dialog lists the brief materials: frame, location, characters, camera'
           { name: '林晚', appearance: '短发', avatarAssetId: 'asset_avatar_1' },
           { name: '周正' },
         ],
-        location: { name: '会议室' },
+        set: { name: '会议室' },
       },
     }),
   })
@@ -433,7 +433,7 @@ test('the dialog lists the brief materials: frame, location, characters, camera'
 })
 
 test('the dialog shows the empty-materials hint when the brief has nothing', async () => {
-  // shot (no assetId) + emptyBrief: no frame, no location, no characters.
+  // shot (no assetId) + emptyBrief: no frame, no set, no characters.
   // Camera chips still render from... nothing — the fixture shot's camera
   // terms are NOT part of an empty brief, so the hint must appear.
   renderCard({ videoGen: videoGenFor() })
@@ -441,7 +441,7 @@ test('the dialog shows the empty-materials hint when the brief has nothing', asy
   fireEvent.click(await screen.findByRole('menuitem', { name: '生成视频' }))
   const dialog = await screen.findByTestId('video-gen-dialog')
   const materials = within(dialog).getByTestId('video-gen-materials')
-  expect(within(materials).getByText(/未关联角色、场景或镜头参数/)).toBeInTheDocument()
+  expect(within(materials).getByText(/未关联角色、布景或镜头参数/)).toBeInTheDocument()
 })
 
 test('a succeeded job with a composed prompt shows the expandable 最终提示词', () => {

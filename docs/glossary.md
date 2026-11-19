@@ -9,7 +9,7 @@
 Drama（剧目）
 └── Episode（剧集）
     ├── Script（剧本）── Scene（场次）
-    ├── Character / Location / Prop / World setting（角色 / 场地 / 道具 / 世界观）
+    ├── Character / Set / Prop / Worldbuilding setting（角色 / 布景 / 道具 / 世界观）
     └── Storyboard → Shot（分镜 → 镜头）
         └── Production → Film roll → Cut（制片 → 胶片 → 成片）
 ```
@@ -32,9 +32,9 @@ Drama（剧目）
 | 制片 | Production | `ProductionView`、`production` 路由 |
 | 成片 | Cut | videogen 产出，落 `assets` |
 | 角色 | Character | `characters` |
-| 场地 | Location | `locations` |
+| 布景 | Set | `sets`、`setId`、`set_relations`；旧 `location*` 仅用于历史数据兼容 |
 | 道具 | Prop | `props` |
-| 世界观 | World setting | `world_settings` |
+| 世界观 | Worldbuilding setting | `worldbuilding_settings` |
 | 3D 场景 | Stage | `stageGlobal`、`stageWorkspace`、`#/stage` |
 
 ## 三、用词取舍
@@ -86,6 +86,9 @@ Drama 天然表示「要拍出来的一部东西」，比 Work / Project 更具�
 7. **内部标识一律 drama**：路由名 `{ name: 'dramas' }`、目录视图 `mode: 'dramas'`、
    对话框 `CreateDramaDialog` / `RenameDramaDialog`、领域类 `DramaSession` /
    `ProjectDramaDoc` / `DramaSnapshot`。代码里不再保留 workspace 这个词。
+8. **布景实体一律 Set**：代码使用 `Set` / `sets` / `setId`，界面与 Agent 使用
+   「布景」；`Scene` 仍是「场次 / 场景」。旧 `locationId`、旧资源引用和旧生成作业
+   只在兼容边界读取，不重新进入业务代码。
 
 ## 五、Agent 侧用词
 

@@ -112,13 +112,13 @@ describe('GET /api/dramas/:dramaId/events', () => {
     expect(event.kinds).toEqual(['characterRelations'])
   })
 
-  test('streams worldSettings when a world setting is upserted', async () => {
+  test('streams worldbuildingSettings when a worldbuilding setting is upserted', async () => {
     const response = await fetch(`${baseUrl}/dramas/${dramaId}/events`)
-    const reading = readSseUntil(response, (text) => text.includes('"worldSettings"'))
+    const reading = readSseUntil(response, (text) => text.includes('"worldbuildingSettings"'))
     await new Promise((resolve) => setTimeout(resolve, 50))
     const write = await app.inject({
       method: 'PUT',
-      url: `/api/dramas/${dramaId}/world-settings/world_sse_1`,
+      url: `/api/dramas/${dramaId}/worldbuilding-settings/world_sse_1`,
       payload: { id: 'world_sse_1', name: '核心规则', content: '愿望必须等价交换', sortOrder: 0, createdAt: 1 },
     })
     expect(write.statusCode).toBe(204)
@@ -126,36 +126,36 @@ describe('GET /api/dramas/:dramaId/events', () => {
     const dataLine = text.split('\n').find((line) => line.startsWith('data: '))
     const event = JSON.parse(dataLine!.slice('data: '.length)) as Record<string, unknown>
     expect(event.type).toBe('entities.changed')
-    expect(event.kinds).toEqual(['worldSettings'])
+    expect(event.kinds).toEqual(['worldbuildingSettings'])
   })
 
-  test('does not broadcast worldSettings for a rejected cross-drama conflict', async () => {
+  test('does not broadcast worldbuildingSettings for a rejected cross-drama conflict', async () => {
     const id = 'world_sse_rejected_conflict'
     expect((await app.inject({
-      method: 'PUT', url: `/api/dramas/${dramaId}/world-settings/${id}`,
+      method: 'PUT', url: `/api/dramas/${dramaId}/worldbuilding-settings/${id}`,
       payload: { id, name: '核心规则', content: '原工作区', sortOrder: 0, createdAt: 1 },
     })).statusCode).toBe(204)
     const created = await app.inject({ method: 'POST', url: '/api/dramas', payload: { name: '冲突事件测试剧本' } })
     const otherDramaId = created.json<{ id: string }>().id
     const response = await fetch(`${baseUrl}/dramas/${otherDramaId}/events`)
-    const reading = readSseUntil(response, (text) => text.includes('"locations"'))
+    const reading = readSseUntil(response, (text) => text.includes('"sets"'))
     await new Promise((resolve) => setTimeout(resolve, 50))
 
     const rejected = await app.inject({
-      method: 'PUT', url: `/api/dramas/${otherDramaId}/world-settings/${id}`,
+      method: 'PUT', url: `/api/dramas/${otherDramaId}/worldbuilding-settings/${id}`,
       payload: { id, name: '核心规则', content: '越权修改', sortOrder: 0, createdAt: 1 },
     })
     expect(rejected.statusCode).toBe(404)
     const flush = await app.inject({
       method: 'PUT',
-      url: `/api/dramas/${otherDramaId}/locations/location_sse_conflict_flush`,
-      payload: { id: 'location_sse_conflict_flush', name: '冲刷事件', createdAt: 1 },
+      url: `/api/dramas/${otherDramaId}/sets/set_sse_conflict_flush`,
+      payload: { id: 'set_sse_conflict_flush', name: '冲刷事件', createdAt: 1 },
     })
     expect(flush.statusCode).toBe(204)
     const text = await reading
     const dataLine = text.split('\n').find((line) => line.startsWith('data: '))
     const event = JSON.parse(dataLine!.slice('data: '.length)) as Record<string, unknown>
-    expect(event.kinds).toEqual(['locations'])
+    expect(event.kinds).toEqual(['sets'])
   })
 
   test('unknown drama is rejected by the tenancy hook with 404', async () => {
@@ -171,15 +171,15 @@ describe('GET /api/dramas/:dramaId/events', () => {
     // The connection is gone; a later write must not throw server-side and a
     // fresh subscriber must still receive its event.
     const second = await fetch(`${baseUrl}/dramas/${dramaId}/events`)
-    const reading = readSseUntil(second, (text) => text.includes('"locations"'))
+    const reading = readSseUntil(second, (text) => text.includes('"sets"'))
     await new Promise((resolve) => setTimeout(resolve, 50))
     const write = await app.inject({
       method: 'PUT',
-      url: `/api/dramas/${dramaId}/locations/location_sse_1`,
-      payload: { id: 'location_sse_1', name: '天台', createdAt: 1 },
+      url: `/api/dramas/${dramaId}/sets/set_sse_1`,
+      payload: { id: 'set_sse_1', name: '天台', createdAt: 1 },
     })
     expect(write.statusCode).toBe(204)
     const text = await reading
-    expect(text).toContain('"locations"')
+    expect(text).toContain('"sets"')
   })
 })

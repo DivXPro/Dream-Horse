@@ -53,7 +53,7 @@ export const ja: typeof zhCN = {
       intExt: '内外',
       extInt: '外内',
     },
-    location: {
+    set: {
       placeholder: '場所',
     },
     time: {
@@ -85,7 +85,7 @@ export const ja: typeof zhCN = {
     fallback: 'キャラクター',
   },
   combobox: {
-    location: {
+    set: {
       aria: '場所',
       searchAria: '場所を検索',
     },

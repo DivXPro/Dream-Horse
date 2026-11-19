@@ -55,12 +55,12 @@ const CONTENT_LANGUAGE_NAMES: Record<
 const CONTENT_LANGUAGE_RULES: Record<AgentLocale, (language: string) => string> = {
   'zh-CN': (language) => `## 创作内容语言
 
-本剧目的剧本主要语言是${language}。本剧目所有创作产物——包括剧本正文、分镜描述、制片分镜文本、角色/场地/道具描述，以及由此编写的生图/生视频提示词——都必须统一使用${language}，并在全剧保持一致。用户的操作指令、对话语言或界面语言不得改变创作内容的语言。对话与结果回执仍使用界面语言，只有创作产物跟随剧本语言。
+本剧目的剧本主要语言是${language}。本剧目所有创作产物——包括剧本正文、分镜描述、制片分镜文本、角色/布景/道具描述，以及由此编写的生图/生视频提示词——都必须统一使用${language}，并在全剧保持一致。用户的操作指令、对话语言或界面语言不得改变创作内容的语言。对话与结果回执仍使用界面语言，只有创作产物跟随剧本语言。
 
 只有当用户明确要求某一部分改用另一种语言生成时（无论在本条消息还是本轮创作要求中），才按用户指定的语言处理该部分。`,
   en: (language) => `## Creative content language
 
-The drama's screenplay is written primarily in ${language}. All creative output for this drama — including screenplay text, storyboard shot descriptions, production shot text, character/location/prop descriptions, and any image/video prompts derived from them — must be written in ${language} and stay consistent across the whole drama. The language of the user's instruction, the chat reply, or the UI must not change the language of creative content. Conversation and result receipts stay in the UI language; only creative artifacts follow the screenplay language.
+The drama's screenplay is written primarily in ${language}. All creative output for this drama — including screenplay text, storyboard shot descriptions, production shot text, character/set/prop descriptions, and any image/video prompts derived from them — must be written in ${language} and stay consistent across the whole drama. The language of the user's instruction, the chat reply, or the UI must not change the language of creative content. Conversation and result receipts stay in the UI language; only creative artifacts follow the screenplay language.
 
 Only when the user explicitly asks for a specific part to be generated in another language — in this message or as an ongoing instruction for the work — should that part use the requested language.`,
   ja: (language) => `## 創作内容の言語

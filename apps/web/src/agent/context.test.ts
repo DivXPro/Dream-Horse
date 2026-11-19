@@ -35,13 +35,13 @@ describe('buildAgentContext (zh-CN)', () => {
     expect(buildAgentContext(rt, route, 'zh-CN')).toContain('尚未选择剧集')
   })
 
-  test('角色/场地视图:说明可维护的内容', () => {
+  test('角色/布景视图:说明可维护的内容', () => {
     expect(buildAgentContext(rt, { name: 'characters' }, 'zh-CN')).toContain('「角色」视图')
-    expect(buildAgentContext(rt, { name: 'locations' }, 'zh-CN')).toContain('「场地」视图')
+    expect(buildAgentContext(rt, { name: 'sets' }, 'zh-CN')).toContain('「布景」视图')
   })
 
   test('世界观视图:说明正在维护可读取和修改的设定条目', () => {
-    const route: AppRoute = { name: 'worldview', dramaId: 'dreamloom' }
+    const route: AppRoute = { name: 'worldbuilding', dramaId: 'dreamloom' }
     const ctx = buildAgentContext(rt, route, 'zh-CN')
     expect(ctx).toContain('「世界观」视图')
     expect(ctx).toBe('用户正在「世界观」视图维护世界观设定(可读取、修改条目)')

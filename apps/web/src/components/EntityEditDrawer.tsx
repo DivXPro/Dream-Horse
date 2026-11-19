@@ -12,8 +12,8 @@ import type {
   CharacterGender,
   CharacterId,
   EntityRelation,
-  Location,
-  LocationId,
+  Set,
+  SetId,
   Prop,
   PropId,
 } from '@dreamloom/script-core'
@@ -53,7 +53,7 @@ import { useAppRuntime } from '../runtime.js'
 import { CharacterVoice } from './CharacterVoice.js'
 
 export type EntityEditDrawerProps = {
-  kind: 'character' | 'location' | 'prop'
+  kind: 'character' | 'set' | 'prop'
   /** Existing entity id. Mutually exclusive with `isNew`. */
   entityId?: string
   /** When true, the drawer creates a new entity on save. */
@@ -75,8 +75,8 @@ export type EntityEditDrawerProps = {
 
 /**
  * Per-kind field configuration: the drawer is one component whose sections
- * switch on this config, so Task 15's locations view gets its drawer by
- * passing kind='location' with zero changes here. All labels resolve through
+ * switch on this config, so Task 15's sets view gets its drawer by
+ * passing kind='set' with zero changes here. All labels resolve through
  * t() per render so a language switch re-renders the drawer copy.
  */
 type KindConfig = {
@@ -91,7 +91,7 @@ type KindConfig = {
   groupLabel?: string
   relationTargetLabel: string
   relationTargetPlaceholder: string
-  /** Sheet width class: Laper-style character editor is wider than location. */
+  /** Sheet width class: Laper-style character editor is wider than set. */
   widthClass: string
 }
 
@@ -110,18 +110,18 @@ function kindConfig(kind: EntityEditDrawerProps['kind'], t: TFunction): KindConf
       widthClass: 'sm:max-w-lg',
     }
   }
-  if (kind === 'location') {
+  if (kind === 'set') {
     return {
-      title: t('entity.drawer.editTitle.location'),
-      subtitle: t('entity.drawer.subtitle.location'),
-      nameLabel: t('entity.drawer.nameLabel.location'),
-      bioLabel: t('entity.drawer.bioLabel.location'),
+      title: t('entity.drawer.editTitle.set'),
+      subtitle: t('entity.drawer.subtitle.set'),
+      nameLabel: t('entity.drawer.nameLabel.set'),
+      bioLabel: t('entity.drawer.bioLabel.set'),
       hasColor: false,
       hasProfile: false,
       hasGroup: true,
       groupLabel: t('entity.drawer.groupLabel'),
-      relationTargetLabel: t('entity.drawer.relationTargetLabel.location'),
-      relationTargetPlaceholder: t('entity.drawer.relationTargetPlaceholder.location'),
+      relationTargetLabel: t('entity.drawer.relationTargetLabel.set'),
+      relationTargetPlaceholder: t('entity.drawer.relationTargetPlaceholder.set'),
       widthClass: 'sm:max-w-md',
     }
   }
@@ -174,7 +174,7 @@ export function EntityEditDrawer({
   const characterStylingAssetId = characterEntity ? characterLookAssetId(characterEntity, 'reference') : undefined
   const characterThreeViewAssetId = characterEntity ? characterLookAssetId(characterEntity, 'three_view') : undefined
   const newIdRef = useRef(
-    entityId ?? createId(kind === 'character' ? 'character' : kind === 'prop' ? 'prop' : 'location'),
+    entityId ?? createId(kind === 'character' ? 'character' : kind === 'prop' ? 'prop' : 'set'),
   )
 
   // Version-counter subscription (same pattern as CharactersView): entity or
@@ -191,7 +191,7 @@ export function EntityEditDrawer({
     }
   }, [entityStore, session])
 
-  const resolvedEntity: Character | Location | Prop | undefined =
+  const resolvedEntity: Character | Set | Prop | undefined =
     kind === 'character'
       ? isNew
         ? undefined
@@ -202,7 +202,7 @@ export function EntityEditDrawer({
           : entityStore.getProp(entityId as PropId)
         : isNew
           ? undefined
-          : entityStore.getLocation(entityId as LocationId)
+          : entityStore.getSet(entityId as SetId)
 
   // ── Form state (local until 保存) ─────────────────────────────────────────
   const [name, setName] = useState('')
@@ -266,11 +266,11 @@ export function EntityEditDrawer({
       setGroupName('')
       setCategory(prop?.category ?? '')
     } else {
-      const location = isNew ? undefined : entityStore.getLocation(entityId as LocationId)
-      setName(location?.name ?? initialName ?? '')
+      const set = isNew ? undefined : entityStore.getSet(entityId as SetId)
+      setName(set?.name ?? initialName ?? '')
       setColor('')
-      setBio(location?.description ?? '')
-      setGroupName(location?.groupName ?? '')
+      setBio(set?.description ?? '')
+      setGroupName(set?.groupName ?? '')
       setCategory('')
     }
   }, [open, entityId, kind, isNew, initialName, entityStore])
@@ -281,33 +281,33 @@ export function EntityEditDrawer({
     const stats = computeDramaEntityStats(session)
     return kind === 'character'
       ? (stats.characters.get(entityId as CharacterId)?.scenes.length ?? 0)
-      : (stats.locations.get(entityId as LocationId)?.scenes.length ?? 0)
+      : (stats.sets.get(entityId as SetId)?.scenes.length ?? 0)
     // version invalidates session-derived data.
   }, [kind, entityId, session, version])
 
   // 有向关系：当前抽屉只展示「当前角色 → 别人」的关系。
   // 别人指向当前角色的关系需要到对方抽屉查看。
-  // 场地和道具无关系编辑器，关系卡片仅对角色渲染。
+  // 布景和道具无关系编辑器，关系卡片仅对角色渲染。
   const relations: readonly EntityRelation[] =
     kind === 'prop'
       ? []
       : (
           kind === 'character'
             ? entityStore.getCharacterRelations()
-            : entityStore.getLocationRelations()
+            : entityStore.getSetRelations()
         ).filter((relation) => relation.fromId === (entityId ?? newIdRef.current))
 
-  const peers: readonly (Character | Location)[] =
+  const peers: readonly (Character | Set)[] =
     kind === 'prop'
       ? []
-      : (kind === 'character' ? entityStore.getCharacters() : entityStore.getLocations()).filter(
+      : (kind === 'character' ? entityStore.getCharacters() : entityStore.getSets()).filter(
           (peer) => peer.id !== entityId,
         )
 
   const peerName = (id: string): string =>
     (kind === 'character'
       ? entityStore.getCharacter(id as CharacterId)?.name
-      : entityStore.getLocation(id as LocationId)?.name) ?? t('entity.drawer.unknownPeer')
+      : entityStore.getSet(id as SetId)?.name) ?? t('entity.drawer.unknownPeer')
 
   const save = () => {
     if (kind === 'character') {
@@ -355,21 +355,21 @@ export function EntityEditDrawer({
       onSaved?.(next.id)
       onOpenChange(false)
     } else {
-      const current = entityStore.getLocation(entityId as LocationId)
-      const next: Location = {
+      const current = entityStore.getSet(entityId as SetId)
+      const next: Set = {
         ...(current ?? {
-          id: (entityId ?? newIdRef.current) as LocationId,
+          id: (entityId ?? newIdRef.current) as SetId,
           name: '',
           createdAt: Date.now(),
         }),
-        name: name.trim() === '' ? (current?.name ?? t('entity.drawer.unnamed.location')) : name.trim(),
+        name: name.trim() === '' ? (current?.name ?? t('entity.drawer.unnamed.set')) : name.trim(),
       }
       if (bio.trim() === '') delete next.description
       else next.description = bio
       const group = groupName.trim()
       if (group === '') delete next.groupName
       else next.groupName = group
-      entityStore.upsertLocation(next)
+      entityStore.upsertSet(next)
       onOpenChange(false)
     }
   }
@@ -385,14 +385,14 @@ export function EntityEditDrawer({
       createdAt: Date.now(),
     }
     if (kind === 'character') entityStore.upsertCharacterRelation(relation)
-    else entityStore.upsertLocationRelation(relation)
+    else entityStore.upsertSetRelation(relation)
     setRelationTo(null)
     setRelationLabel('')
   }
 
   const removeRelation = (id: string) => {
     if (kind === 'character') entityStore.deleteCharacterRelation(id)
-    else entityStore.deleteLocationRelation(id)
+    else entityStore.deleteSetRelation(id)
   }
 
   const confirmDelete = () => {
@@ -403,7 +403,7 @@ export function EntityEditDrawer({
     } else if (kind === 'prop') {
       entityStore.deleteProp(entityId as PropId)
     } else {
-      entityStore.deleteLocation(entityId as LocationId)
+      entityStore.deleteSet(entityId as SetId)
     }
     setConfirmOpen(false)
     onOpenChange(false)
@@ -495,7 +495,7 @@ export function EntityEditDrawer({
                   </div>
                 )}
 
-                {/* 分组（location） */}
+                {/* 分组（set） */}
                 {config.hasGroup && !isNew && (
                   <div className="flex flex-col gap-1.5">
                     <label htmlFor="entity-group-input" className="text-sm font-medium">

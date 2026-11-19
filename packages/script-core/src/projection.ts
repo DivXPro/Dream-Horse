@@ -4,18 +4,18 @@ import type {
   BlockId,
   EpisodeId,
   IntExt,
-  LocationId,
+  SetId,
   SceneId,
   ScriptFormat,
 } from './schema.js'
 
 /**
  * Derived query views. Projections are rebuilt by scanning confirmed node
- * attributes (`sceneId`, `locationId`, `characterId`, ...) and are never an
+ * attributes (`sceneId`, `setId`, `characterId`, ...) and are never an
  * independently authoritative mutable table.
  */
 export type ProjectionWarning =
-  | { code: 'MISSING_LOCATION'; sceneId: SceneId; locationId: LocationId }
+  | { code: 'MISSING_SET'; sceneId: SceneId; setId: SetId }
 
 export type SceneProjection = {
   sceneId: SceneId
@@ -24,8 +24,8 @@ export type SceneProjection = {
   headingText: string
   order: number
   intExt: IntExt
-  locationId: LocationId | null
-  locationName: string | null
+  setId: SetId | null
+  setName: string | null
   timeOfDay: string
   blockIds: BlockId[]
   omitted: boolean
@@ -36,7 +36,7 @@ export type EpisodeProjection = {
   episodeId: EpisodeId
   title: string
   scenes: SceneProjection[]
-  locations: { id: LocationId; name: string }[]
+  sets: { id: SetId; name: string }[]
   warnings: ProjectionWarning[]
   stats: DramaStats
 }
@@ -44,7 +44,7 @@ export type EpisodeProjection = {
 export type DramaStats = {
   scenes: number
   characters: number
-  locations: number
+  sets: number
   props: number
   blocks: number
 }
@@ -64,7 +64,7 @@ export function getDramaStats(
   return {
     scenes,
     characters: dictionary.getCharacters().length,
-    locations: dictionary.getLocations().length,
+    sets: dictionary.getSets().length,
     props: dictionary.getProps().length,
     blocks,
   }
@@ -76,8 +76,8 @@ export function getEpisodeProjection(
   episodeId: EpisodeId,
 ): EpisodeProjection {
   const blocks = session.getEpisodeBlocks(episodeId)
-  const locations = new Map(dictionary.getLocations().map((item) => [item.id, item.name]))
-  const locationIds = new Set(dictionary.getLocations().map((item) => item.id))
+  const sets = new Map(dictionary.getSets().map((item) => [item.id, item.name]))
+  const setIds = new Set(dictionary.getSets().map((item) => item.id))
 
   const scenes: SceneProjection[] = []
   const warnings: ProjectionWarning[] = []
@@ -93,19 +93,19 @@ export function getEpisodeProjection(
         headingText: block.text,
         order,
         intExt: block.intExt,
-        locationId: block.locationId,
-        locationName: block.locationId ? (locations.get(block.locationId) ?? null) : null,
+        setId: block.setId,
+        setName: block.setId ? (sets.get(block.setId) ?? null) : null,
         timeOfDay: block.timeOfDay,
         blockIds: [],
         omitted: block.omitted,
         warnings: [],
       }
       order += 1
-      if (block.locationId && !locationIds.has(block.locationId)) {
+      if (block.setId && !setIds.has(block.setId)) {
         const warning: ProjectionWarning = {
-          code: 'MISSING_LOCATION',
+          code: 'MISSING_SET',
           sceneId: block.sceneId,
-          locationId: block.locationId,
+          setId: block.setId,
         }
         scene.warnings.push(warning)
         warnings.push(warning)
@@ -121,7 +121,7 @@ export function getEpisodeProjection(
     episodeId,
     title: session.getEpisodeTitle(episodeId) ?? '',
     scenes,
-    locations: dictionary.getLocations().map((item) => ({ id: item.id, name: item.name })),
+    sets: dictionary.getSets().map((item) => ({ id: item.id, name: item.name })),
     warnings,
     stats: getDramaStats(session, dictionary),
   }

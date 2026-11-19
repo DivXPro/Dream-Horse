@@ -77,7 +77,7 @@ const brief: VideoBrief = {
   shotDescription: '',
   camera: {},
   characters: [],
-  location: null,
+  set: null,
 }
 
 function runtimeWrapper(): ({ children }: { children: ReactNode }) => ReactNode {

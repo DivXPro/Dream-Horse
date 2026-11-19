@@ -74,7 +74,7 @@ describe('GET /assets redirects to a presigned URL when the backend signs', () =
     const { assetId } = (await upload(app, 'w-redir')).json()
     const res = await app.inject({ method: 'GET', url: `/api/dramas/w-redir/assets/${assetId}` })
     expect(res.statusCode).toBe(302)
-    expect(res.headers.location).toBe(`https://cdn.example/${assetId}`)
+    expect(res.headers.set).toBe(`https://cdn.example/${assetId}`)
     expect(requestedTtls[requestedTtls.length - 1]).toBe(DEFAULT_PRESIGN_TTL_SECONDS)
   })
 

@@ -4,13 +4,16 @@ import { parseDramaResourceRefPart } from '@dreamloom/script-core'
 
 const productionNodeReferenceSchema = z.object({
   type: z.literal('production-node'),
-  nodeType: z.enum(['location', 'character', 'prop', 'roll', 'shoot', 'image', 'text']),
+  nodeType: z.enum(['set', 'location', 'character', 'prop', 'roll', 'shoot', 'image', 'text']),
   label: z.string().max(200).optional(),
   entityId: z.string().max(200).optional(),
   episodeId: z.string().min(1).max(200),
   sceneId: z.string().min(1).max(200),
   rollId: z.string().min(1).max(200),
-})
+}).transform((reference) => ({
+  ...reference,
+  nodeType: reference.nodeType === 'location' ? 'set' : reference.nodeType,
+}))
 
 const referencesSchema = z.array(productionNodeReferenceSchema).max(8)
 

@@ -77,6 +77,36 @@ describe('drama production rolls', () => {
     expect(session.getProductionRollsByScene('scene_001' as SceneId)).toEqual([])
   })
 
+  it('normalizes legacy location node ids in persisted roll canvas state', () => {
+    const session = createDramaSession(seedFeatureFilm())
+    session.upsertProductionRoll(
+      makeRoll({
+        id: 'proll_legacy_set',
+        sceneId: 'scene_001',
+        order: 0,
+        nodePositions: {
+          'location:location_legacy': { x: 10, y: 20 },
+          'set:set_current': { x: 30, y: 40 },
+        },
+        hiddenNodeIds: ['location:location_legacy'],
+        addedNodeIds: ['location:location_legacy', 'set:set_current'],
+        shootReferenceNodeIds: ['location:location_legacy'],
+        shootExcludedNodeIds: ['location:location_legacy', 'set:set_current'],
+      }),
+    )
+
+    const roll = session.getProductionRoll('proll_legacy_set' as ProductionRollId)!
+    expect(roll.nodePositions).toEqual({
+      'set:location_legacy': { x: 10, y: 20 },
+      'set:set_current': { x: 30, y: 40 },
+    })
+    expect(roll.hiddenNodeIds).toEqual(['set:location_legacy'])
+    expect(roll.addedNodeIds).toEqual(['set:location_legacy', 'set:set_current'])
+    expect(roll.shootReferenceNodeIds).toEqual(['set:location_legacy'])
+    expect(roll.shootExcludedNodeIds).toEqual(['set:location_legacy', 'set:set_current'])
+    expect(exportDramaSnapshot(session).productionRolls?.['proll_legacy_set']).toEqual(roll)
+  })
+
   it('keeps imageNodes optional for old rolls and round-trips node data and positions', () => {
     const bare = ProductionRollSchema.parse(
       makeRoll({ id: 'proll_old', sceneId: 'scene_001', order: 0 }),

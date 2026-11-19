@@ -70,9 +70,9 @@ describe('AgentSessionsStore', () => {
     const s = await store.create(WS, USER)
     const reference = {
       type: 'production-node',
-      nodeType: 'location',
+      nodeType: 'set',
       label: '旧货码头',
-      entityId: 'location_001',
+      entityId: 'set_001',
       episodeId: 'episode_001',
       sceneId: 'scene_001',
       rollId: 'roll_001',

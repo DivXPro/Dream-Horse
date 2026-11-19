@@ -1,17 +1,17 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify'
 import { and, asc, eq, inArray } from 'drizzle-orm'
-import { CharacterLookSchema, CharacterSchema, LocationSchema, PropSchema, WorldSettingSchema } from '@dreamloom/script-core'
-import type { Character, EntityRelation, Location, Prop, WorldSetting } from '@dreamloom/script-core'
+import { CharacterLookSchema, CharacterSchema, SetSchema, PropSchema, WorldbuildingSettingSchema } from '@dreamloom/script-core'
+import type { Character, EntityRelation, Set, Prop, WorldbuildingSetting } from '@dreamloom/script-core'
 import {
   assets,
   characterLookAssets,
   characterLooks,
   characterRelations,
   characters,
-  locationRelations,
-  locations,
+  setRelations,
+  sets,
   props,
-  worldSettings,
+  worldbuildingSettings,
 } from '../db/schema.js'
 import {
   isLookAssetRole,
@@ -57,11 +57,11 @@ function characterToDto(row: CharacterRow, look?: CharacterLookDto): Character {
   }
 }
 
-type LocationRow = typeof locations.$inferSelect
+type SetRow = typeof sets.$inferSelect
 
-function locationToDto(row: LocationRow): Location {
+function setToDto(row: SetRow): Set {
   return {
-    id: row.id as Location['id'],
+    id: row.id as Set['id'],
     name: row.name,
     ...(row.description != null ? { description: row.description } : {}),
     ...(row.imageAssetId != null ? { imageAssetId: row.imageAssetId } : {}),
@@ -85,11 +85,11 @@ function propToDto(row: PropRow): Prop {
   }
 }
 
-type WorldSettingRow = typeof worldSettings.$inferSelect
+type WorldbuildingSettingRow = typeof worldbuildingSettings.$inferSelect
 
-function worldSettingToDto(row: WorldSettingRow): WorldSetting {
+function worldbuildingSettingToDto(row: WorldbuildingSettingRow): WorldbuildingSetting {
   return {
-    id: row.id as WorldSetting['id'],
+    id: row.id as WorldbuildingSetting['id'],
     name: row.name,
     content: row.content,
     sortOrder: row.sortOrder,
@@ -109,7 +109,7 @@ function relationToDto(row: {
 }
 
 type CharacterRelationRow = typeof characterRelations.$inferInsert
-type LocationRelationRow = typeof locationRelations.$inferInsert
+type SetRelationRow = typeof setRelations.$inferInsert
 
 function relationToRow(
   dramaId: string,
@@ -119,13 +119,13 @@ function relationToRow(
 function relationToRow(
   dramaId: string,
   relation: EntityRelation,
-  kind: 'location',
-): LocationRelationRow
+  kind: 'set',
+): SetRelationRow
 function relationToRow(
   dramaId: string,
   relation: EntityRelation,
-  kind: 'character' | 'location',
-): CharacterRelationRow | LocationRelationRow {
+  kind: 'character' | 'set',
+): CharacterRelationRow | SetRelationRow {
   const base = {
     id: relation.id,
     dramaId,
@@ -134,7 +134,7 @@ function relationToRow(
   }
   return kind === 'character'
     ? { ...base, fromCharacterId: relation.fromId, toCharacterId: relation.toId }
-    : { ...base, fromLocationId: relation.fromId, toLocationId: relation.toId }
+    : { ...base, fromSetId: relation.fromId, toSetId: relation.toId }
 }
 
 function isEntityRelationDto(body: unknown): body is EntityRelation {
@@ -167,7 +167,7 @@ export function entityRoutes(app: FastifyInstance) {
   }
 
   // NOTE: relation routes are registered BEFORE /characters/:id and
-  // /locations/:id so the static `relations` segment can never be shadowed.
+  // /sets/:id so the static `relations` segment can never be shadowed.
 
   // GET /api/dramas/:dramaId/characters/relations
   app.get('/api/dramas/:dramaId/characters/relations', async (request) => {
@@ -424,71 +424,71 @@ export function entityRoutes(app: FastifyInstance) {
     return reply.code(204).send()
   })
 
-  // GET /api/dramas/:dramaId/locations/relations
-  app.get('/api/dramas/:dramaId/locations/relations', async (request) => {
+  // GET /api/dramas/:dramaId/sets/relations
+  app.get('/api/dramas/:dramaId/sets/relations', async (request) => {
     const { dramaId } = request.params as { dramaId: string }
     const rows = await db
       .select({
-        id: locationRelations.id,
-        fromId: locationRelations.fromLocationId,
-        toId: locationRelations.toLocationId,
-        label: locationRelations.label,
-        createdAt: locationRelations.createdAt,
+        id: setRelations.id,
+        fromId: setRelations.fromSetId,
+        toId: setRelations.toSetId,
+        label: setRelations.label,
+        createdAt: setRelations.createdAt,
       })
-      .from(locationRelations)
-      .where(eq(locationRelations.dramaId, dramaId))
-      .orderBy(asc(locationRelations.createdAt))
+      .from(setRelations)
+      .where(eq(setRelations.dramaId, dramaId))
+      .orderBy(asc(setRelations.createdAt))
     return { relations: rows.map(relationToDto) }
   })
 
-  // PUT /api/dramas/:dramaId/locations/relations/:id (upsert)
-  app.put('/api/dramas/:dramaId/locations/relations/:id', async (request, reply) => {
+  // PUT /api/dramas/:dramaId/sets/relations/:id (upsert)
+  app.put('/api/dramas/:dramaId/sets/relations/:id', async (request, reply) => {
     const { dramaId, id } = request.params as { dramaId: string; id: string }
     if (!isEntityRelationDto(request.body)) return invalidBody(reply, 'invalid relation body')
-    const row = relationToRow(dramaId, request.body, 'location')
+    const row = relationToRow(dramaId, request.body, 'set')
     await db
-      .insert(locationRelations)
+      .insert(setRelations)
       .values({ ...row, id })
       .onConflictDoUpdate({
-        target: locationRelations.id,
+        target: setRelations.id,
         set: { ...row, id },
       })
-    publishChanged(request, ['locationRelations'])
+    publishChanged(request, ['setRelations'])
     return reply.code(204).send()
   })
 
-  // DELETE /api/dramas/:dramaId/locations/relations/:id
-  app.delete('/api/dramas/:dramaId/locations/relations/:id', async (request, reply) => {
+  // DELETE /api/dramas/:dramaId/sets/relations/:id
+  app.delete('/api/dramas/:dramaId/sets/relations/:id', async (request, reply) => {
     const { dramaId, id } = request.params as { dramaId: string; id: string }
     await db
-      .delete(locationRelations)
-      .where(and(eq(locationRelations.dramaId, dramaId), eq(locationRelations.id, id)))
-    publishChanged(request, ['locationRelations'])
+      .delete(setRelations)
+      .where(and(eq(setRelations.dramaId, dramaId), eq(setRelations.id, id)))
+    publishChanged(request, ['setRelations'])
     return reply.code(204).send()
   })
 
-  // GET /api/dramas/:dramaId/locations
-  app.get('/api/dramas/:dramaId/locations', async (request) => {
+  // GET /api/dramas/:dramaId/sets
+  app.get('/api/dramas/:dramaId/sets', async (request) => {
     const { dramaId } = request.params as { dramaId: string }
     const rows = await db
       .select()
-      .from(locations)
-      .where(eq(locations.dramaId, dramaId))
-      .orderBy(asc(locations.createdAt))
-    return { locations: rows.map(locationToDto) }
+      .from(sets)
+      .where(eq(sets.dramaId, dramaId))
+      .orderBy(asc(sets.createdAt))
+    return { sets: rows.map(setToDto) }
   })
 
-  // PUT /api/dramas/:dramaId/locations/:id (upsert, body is full Location)
-  app.put('/api/dramas/:dramaId/locations/:id', async (request, reply) => {
+  // PUT /api/dramas/:dramaId/sets/:id (upsert, body is full Set)
+  app.put('/api/dramas/:dramaId/sets/:id', async (request, reply) => {
     const { dramaId, id } = request.params as { dramaId: string; id: string }
-    const parsed = LocationSchema.safeParse(request.body)
-    if (!parsed.success) return invalidBody(reply, 'invalid location body')
+    const parsed = SetSchema.safeParse(request.body)
+    if (!parsed.success) return invalidBody(reply, 'invalid set body')
     const l = parsed.data
     const prior = (
       await db
         .select()
-        .from(locations)
-        .where(and(eq(locations.id, id), eq(locations.dramaId, dramaId)))
+        .from(sets)
+        .where(and(eq(sets.id, id), eq(sets.dramaId, dramaId)))
     )[0]
     const nextImageAssetId = l.imageAssetId ?? null
     const nextTopViewAssetId = l.topViewAssetId ?? null
@@ -510,10 +510,10 @@ export function entityRoutes(app: FastifyInstance) {
       updatedAt: l.createdAt,
     }
     await db
-      .insert(locations)
+      .insert(sets)
       .values(values)
       .onConflictDoUpdate({
-        target: locations.id,
+        target: sets.id,
         set: { ...values, updatedAt: Date.now() },
       })
     if (prior) {
@@ -521,28 +521,28 @@ export function entityRoutes(app: FastifyInstance) {
       await reaper(prior.topViewAssetId)
       await reaper(prior.multiViewAssetId)
     }
-    publishChanged(request, ['locations'])
+    publishChanged(request, ['sets'])
     return reply.code(204).send()
   })
 
-  // DELETE /api/dramas/:dramaId/locations/:id
-  app.delete('/api/dramas/:dramaId/locations/:id', async (request, reply) => {
+  // DELETE /api/dramas/:dramaId/sets/:id
+  app.delete('/api/dramas/:dramaId/sets/:id', async (request, reply) => {
     const { dramaId, id } = request.params as { dramaId: string; id: string }
     const prior = (
       await db
         .select()
-        .from(locations)
-        .where(and(eq(locations.id, id), eq(locations.dramaId, dramaId)))
+        .from(sets)
+        .where(and(eq(sets.id, id), eq(sets.dramaId, dramaId)))
     )[0]
     await db
-      .delete(locations)
-      .where(and(eq(locations.dramaId, dramaId), eq(locations.id, id)))
+      .delete(sets)
+      .where(and(eq(sets.dramaId, dramaId), eq(sets.id, id)))
     if (prior) {
       await reaper(prior.imageAssetId)
       await reaper(prior.topViewAssetId)
       await reaper(prior.multiViewAssetId)
     }
-    publishChanged(request, ['locations'])
+    publishChanged(request, ['sets'])
     return reply.code(204).send()
   })
 
@@ -573,7 +573,7 @@ export function entityRoutes(app: FastifyInstance) {
     const values = { id, dramaId, name: p.name, category: p.category ?? null,
       description: p.description ?? null, imageAssetId: p.imageAssetId ?? null,
       createdAt: p.createdAt, updatedAt: Date.now() }
-    // setWhere 与 world-settings 同理:同 id 属于别的 drama 时冲突不生效,
+    // setWhere 与 worldbuilding-settings 同理:同 id 属于别的 drama 时冲突不生效,
     // 返回空即 404,杜绝跨 drama 主键抢占。
     const written = await db.insert(props).values(values).onConflictDoUpdate({
       target: props.id, set: values, setWhere: eq(props.dramaId, dramaId),
@@ -594,39 +594,39 @@ export function entityRoutes(app: FastifyInstance) {
     return reply.code(204).send()
   })
 
-  app.get('/api/dramas/:dramaId/world-settings', async (request) => {
+  app.get('/api/dramas/:dramaId/worldbuilding-settings', async (request) => {
     const { dramaId } = request.params as { dramaId: string }
-    const rows = await db.select().from(worldSettings)
-      .where(eq(worldSettings.dramaId, dramaId))
-      .orderBy(asc(worldSettings.sortOrder), asc(worldSettings.createdAt), asc(worldSettings.id))
-    return { worldSettings: rows.map(worldSettingToDto) }
+    const rows = await db.select().from(worldbuildingSettings)
+      .where(eq(worldbuildingSettings.dramaId, dramaId))
+      .orderBy(asc(worldbuildingSettings.sortOrder), asc(worldbuildingSettings.createdAt), asc(worldbuildingSettings.id))
+    return { worldbuildingSettings: rows.map(worldbuildingSettingToDto) }
   })
 
-  app.put('/api/dramas/:dramaId/world-settings/:id', async (request, reply) => {
+  app.put('/api/dramas/:dramaId/worldbuilding-settings/:id', async (request, reply) => {
     const { dramaId, id } = request.params as { dramaId: string; id: string }
-    const parsed = WorldSettingSchema.safeParse(request.body)
-    if (!parsed.success) return invalidBody(reply, 'invalid world setting body')
+    const parsed = WorldbuildingSettingSchema.safeParse(request.body)
+    if (!parsed.success) return invalidBody(reply, 'invalid worldbuilding setting body')
     const setting = parsed.data
     const values = { ...setting, id, dramaId, updatedAt: Date.now() }
-    const written = await db.insert(worldSettings).values(values).onConflictDoUpdate({
-      target: worldSettings.id,
+    const written = await db.insert(worldbuildingSettings).values(values).onConflictDoUpdate({
+      target: worldbuildingSettings.id,
       set: { ...setting, id, updatedAt: values.updatedAt },
-      setWhere: eq(worldSettings.dramaId, dramaId),
-    }).returning({ id: worldSettings.id })
+      setWhere: eq(worldbuildingSettings.dramaId, dramaId),
+    }).returning({ id: worldbuildingSettings.id })
     if (written.length === 0) {
-      return reply.code(404).send({ error: { code: 'NOT_FOUND', message: 'world setting not found' } })
+      return reply.code(404).send({ error: { code: 'NOT_FOUND', message: 'worldbuilding setting not found' } })
     }
-    publishChanged(request, ['worldSettings'])
+    publishChanged(request, ['worldbuildingSettings'])
     return reply.code(204).send()
   })
 
-  app.delete('/api/dramas/:dramaId/world-settings/:id', async (request, reply) => {
+  app.delete('/api/dramas/:dramaId/worldbuilding-settings/:id', async (request, reply) => {
     const { dramaId, id } = request.params as { dramaId: string; id: string }
-    await db.delete(worldSettings).where(and(
-      eq(worldSettings.dramaId, dramaId),
-      eq(worldSettings.id, id),
+    await db.delete(worldbuildingSettings).where(and(
+      eq(worldbuildingSettings.dramaId, dramaId),
+      eq(worldbuildingSettings.id, id),
     ))
-    publishChanged(request, ['worldSettings'])
+    publishChanged(request, ['worldbuildingSettings'])
     return reply.code(204).send()
   })
 }

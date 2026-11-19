@@ -52,12 +52,12 @@ test('scene header block leads the horizontal shot row (Laper column rotated)', 
   const strip = await screen.findByTestId('scene-strip-scene_001')
   const head = within(strip).getByTestId('scene-head-scene_001')
 
-  // Laper-style label grid inside the head block: SCENE / I/E / LOCATION / D/N.
+  // Laper-style label grid inside the head block: SCENE / I/E / SET / D/N.
   expect(within(head).getByText('SCENE')).toBeInTheDocument()
   expect(within(head).getByText('01')).toBeInTheDocument()
   expect(within(head).getByText('I/E')).toBeInTheDocument()
   expect(within(head).getByText('内')).toBeInTheDocument()
-  expect(within(head).getByText('LOCATION')).toBeInTheDocument()
+  expect(within(head).getByText('SET')).toBeInTheDocument()
   expect(within(head).getByText('旧货码头')).toBeInTheDocument()
   expect(within(head).getByText('D/N')).toBeInTheDocument()
   expect(within(head).getByText('夜')).toBeInTheDocument()
@@ -126,7 +126,7 @@ test('shows empty hint when episode has no scenes', async () => {
   })
   const runtime = {
     session,
-    entityStore: createMemoryEntityStore({ characters: {}, locations: {}, props: {} }),
+    entityStore: createMemoryEntityStore({ characters: {}, sets: {}, props: {} }),
     assetStore: {
       upload: async () => ({ assetId: 'asset_test' }),
       url: (assetId: string) => `/api/assets/${assetId}`,

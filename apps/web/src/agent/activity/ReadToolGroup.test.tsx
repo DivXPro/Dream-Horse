@@ -27,7 +27,7 @@ describe('ReadToolGroup', () => {
       <ReadToolGroup
         parts={[
           read('t1', 'list_characters', { output: { characters: [{ name: '老周' }] } }),
-          read('t2', 'list_locations'),
+          read('t2', 'list_sets'),
         ]}
       />,
     )

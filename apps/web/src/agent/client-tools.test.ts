@@ -78,16 +78,16 @@ describe('client script tools', () => {
       episodeId,
       intExt: 'INT',
       timeOfDay: '夜',
-      location: '仓库',
+      set: '仓库',
     })) as { sceneId: string }
     expect(created.sceneId.length).toBeGreaterThan(0)
     const after = (await dispatchClientToolCall(runtime, 'read_script', { episodeId })) as { episodes: { scenes: { heading: string }[] }[] }
     expect(after.episodes[0]!.scenes.length).toBe(count + 1)
     expect(after.episodes[0]!.scenes.at(-1)!.heading).toContain('仓库')
-    // 地点落进场地字典并关联到场景(导入纯文本剧本后地点段不为空)。
-    const location = runtime.entityStore.getLocations().find((l) => l.name === '仓库')
-    expect(location).toBeDefined()
-    expect(runtime.session.getScene(created.sceneId as never)?.locationId).toBe(location!.id)
+    // 布景落进布景字典并关联到场景(导入纯文本剧本后布景段不为空)。
+    const set = runtime.entityStore.getSets().find((l) => l.name === '仓库')
+    expect(set).toBeDefined()
+    expect(runtime.session.getScene(created.sceneId as never)?.setId).toBe(set!.id)
   })
 
   test('create_storyboard_shots batch-writes shots readable via get_shots_by_scene', async () => {

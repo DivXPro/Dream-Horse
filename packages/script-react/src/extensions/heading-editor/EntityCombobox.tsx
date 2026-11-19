@@ -1,7 +1,7 @@
 import { useState, useRef } from 'react'
 import type { ComponentType, KeyboardEvent } from 'react'
 import { Combobox } from '@base-ui/react/combobox'
-import type { Character, Location } from '@dreamloom/script-core'
+import type { Character, Set } from '@dreamloom/script-core'
 import type { EntityDictionary } from '@dreamloom/script-core'
 import { tEditor, useScriptLanguage } from '../../i18n/index.js'
 
@@ -22,7 +22,7 @@ type Item = {
 
 export type EntityComboboxProps = {
   dictionary: EntityDictionary
-  kind: 'locations' | 'characters'
+  kind: 'sets' | 'characters'
   value: EntityRef | null
   onChange: (value: EntityRef | null) => void
   /** Any close (pick, Esc, outside press) ends the field's editing state. */
@@ -82,8 +82,8 @@ export function EntityCombobox({
   defaultOpen,
 }: EntityComboboxProps) {
   useScriptLanguage()
-  const entries: readonly (Location | Character)[] =
-    kind === 'locations' ? dictionary.getLocations() : dictionary.getCharacters()
+  const entries: readonly (Set | Character)[] =
+    kind === 'sets' ? dictionary.getSets() : dictionary.getCharacters()
   const byId = new Map(entries.map((entry) => [entry.id, entry]))
   const byName = new Map(entries.map((entry) => [entry.name, entry]))
 
@@ -179,7 +179,7 @@ export function EntityCombobox({
             : 'dl-option-select-trigger'
         }
         aria-label={
-          kind === 'locations' ? tEditor('combobox.location.aria') : tEditor('combobox.character.aria')
+          kind === 'sets' ? tEditor('combobox.set.aria') : tEditor('combobox.character.aria')
         }
       >
         {committedText || placeholder}
@@ -205,8 +205,8 @@ export function EntityCombobox({
                 className="dl-entity-combobox-input"
                 placeholder={placeholder}
                 aria-label={
-                  kind === 'locations'
-                    ? tEditor('combobox.location.searchAria')
+                  kind === 'sets'
+                    ? tEditor('combobox.set.searchAria')
                     : tEditor('combobox.character.searchAria')
                 }
               />

@@ -56,8 +56,8 @@ export const zhCN = {
       intExt: '内外',
       extInt: '外内',
     },
-    location: {
-      placeholder: '地点',
+    set: {
+      placeholder: '布景',
     },
     time: {
       aria: '时段',
@@ -89,11 +89,11 @@ export const zhCN = {
   cue: {
     fallback: '角色',
   },
-  /** EntityCombobox (location/character pickers). */
+  /** EntityCombobox (set/character pickers). */
   combobox: {
-    location: {
-      aria: '地点',
-      searchAria: '搜索地点',
+    set: {
+      aria: '布景',
+      searchAria: '搜索布景',
     },
     character: {
       aria: '角色',

@@ -15,7 +15,7 @@ import { useTranslation } from '@/i18n/index.js'
 import { useImageGenJobs } from '../imagegen/useImageGenJobs.js'
 
 /**
- * Props overview + 清单: a field-mapped sibling of LocationsView. Props have
+ * Props overview + 清单: a field-mapped sibling of SetsView. Props have
  * no color/stats, so cards use the grid's dashed placeholder variant and the
  * category rides the icon stat badge; the 道具清单 tab renders a semantic
  * table over the same store data. Create/edit go through the shared
@@ -31,7 +31,7 @@ export function PropsView() {
   const imageGenJobs = useImageGenJobs(imageGen ?? null)
   const { stateForRef } = imageGenJobs
 
-  // Version-counter subscription (same pattern as LocationsView): any
+  // Version-counter subscription (same pattern as SetsView): any
   // entity-store write bumps the version, and the derived props memo
   // recomputes.
   const [version, setVersion] = useState(0)
@@ -46,7 +46,7 @@ export function PropsView() {
   // 本视图只渲染字段。
 
   /** 设定图链:点击直接以道具提示词生图(text-to-image),无弹窗(与角色
-   *  形象图/场地堪景图一致)。binding 完成时服务端自动回填 imageAssetId。 */
+   *  形象图/布景堪景图一致)。binding 完成时服务端自动回填 imageAssetId。 */
   const generateProp = async (propId: PropId) => {
     if (imageGen === undefined) return
     const prop = entityStore.getProp(propId)

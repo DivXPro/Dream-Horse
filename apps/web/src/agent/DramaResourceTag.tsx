@@ -4,7 +4,7 @@ import {
   FilmScript,
   FilmSlate,
   FilmStrip,
-  MapPin,
+  Park,
   MaskHappy,
   Package,
   VideoCamera,
@@ -27,8 +27,8 @@ const KIND_ICONS: Record<DramaResourceRef['kind'], Icon> = {
   'production-roll': FilmStrip,
   character: MaskHappy,
   prop: Package,
-  location: MapPin,
-  'world-setting': Earth,
+  set: Park,
+  'worldbuilding-setting': Earth,
 }
 
 export type DramaResourceTagProps = {

@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { createMemoryEntityStore, DEFAULT_PRODUCTION_SETTINGS } from '@dreamloom/script-core'
 import type {
   Character,
-  Location,
+  Set,
   ProductionSettings,
   SceneProjection,
   Shot,
@@ -29,7 +29,7 @@ const zhouZheng: Character = {
   createdAt: 0,
 }
 
-const dock: Location = {
+const dock: Set = {
   id: 'loc_dock',
   name: '旧货码头',
   description: '铁皮屋顶,昏黄灯泡',
@@ -39,7 +39,7 @@ const dock: Location = {
 
 const store = createMemoryEntityStore({
   characters: { char_lin: linWan, char_zhou: zhouZheng },
-  locations: { loc_dock: dock },
+  sets: { loc_dock: dock },
 })
 
 const scene: SceneProjection = {
@@ -49,8 +49,8 @@ const scene: SceneProjection = {
   headingText: '内景. 旧货码头 - 夜',
   order: 0,
   intExt: 'INT',
-  locationId: 'loc_dock' as SceneProjection['locationId'],
-  locationName: '旧货码头',
+  setId: 'loc_dock' as SceneProjection['setId'],
+  setName: '旧货码头',
   timeOfDay: '夜',
   blockIds: [],
   omitted: false,
@@ -151,19 +151,19 @@ describe('assembleRollBrief', () => {
     ).not.toHaveProperty('artStyle')
   })
 
-  it('summarizes the scene by its heading and resolves the location when the id resolves', () => {
+  it('summarizes the scene by its heading and resolves the set when the id resolves', () => {
     const shots = [shot({ id: 'shot_1', order: 0 })]
     const brief = assembleRollBrief(scene, shots, store, DEFAULT_PRODUCTION_SETTINGS)
     expect(brief.shotDescription).toBe('内景. 旧货码头 - 夜')
-    expect(brief.location).toEqual({
+    expect(brief.set).toEqual({
       name: '旧货码头',
       description: '铁皮屋顶,昏黄灯泡',
       imageAssetId: 'asset_dock_1',
     })
-    const orphan = { ...scene, locationId: 'loc_missing' as SceneProjection['locationId'] }
-    expect(assembleRollBrief(orphan, shots, store, DEFAULT_PRODUCTION_SETTINGS).location).toBeNull()
-    const unbound = { ...scene, locationId: null }
-    expect(assembleRollBrief(unbound, shots, store, DEFAULT_PRODUCTION_SETTINGS).location).toBeNull()
+    const orphan = { ...scene, setId: 'loc_missing' as SceneProjection['setId'] }
+    expect(assembleRollBrief(orphan, shots, store, DEFAULT_PRODUCTION_SETTINGS).set).toBeNull()
+    const unbound = { ...scene, setId: null }
+    expect(assembleRollBrief(unbound, shots, store, DEFAULT_PRODUCTION_SETTINGS).set).toBeNull()
   })
 
   it('treats an unset durationMs as 0 seconds in the timeline', () => {

@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useState } from 'react'
-import { FilmSlate as Clapperboard, List, MapPin, Plus, Users } from '@phosphor-icons/react'
+import { FilmSlate as Clapperboard, List, Park, Plus, Users } from '@phosphor-icons/react'
 import { toast } from 'sonner'
 import { computeDramaEntityStats } from '@dreamloom/script-core'
-import type { Location, LocationId } from '@dreamloom/script-core'
+import type { Set, SetId } from '@dreamloom/script-core'
 import { Button } from '@/components/ui/button'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { EntityCardGrid } from '../components/EntityCardGrid.js'
@@ -15,7 +15,7 @@ import {
 } from '../components/EpisodeFilter.js'
 import { EntityEditDrawer } from '../components/EntityEditDrawer.js'
 import { EntityListTable } from '../components/EntityListTable.js'
-import { locationPrompt, locationTopViewPrompt } from '../components/entityPrompts.js'
+import { setPrompt, setTopViewPrompt } from '../components/entityPrompts.js'
 import { useAppRuntime } from '../runtime.js'
 import { useTranslation } from '@/i18n/index.js'
 import { errorText } from '@/i18n/ui-error.js'
@@ -23,14 +23,14 @@ import { useImageGenJobs } from '../imagegen/useImageGenJobs.js'
 import { waitForImageJob } from '../imagegen/waitForImageJob.js'
 
 /**
- * Locations overview + 清单: a field-mapped sibling of CharactersView. Locations have
+ * Sets overview + 清单: a field-mapped sibling of CharactersView. Sets have
  * no color, so cards use the grid's dashed placeholder variant; stats come
- * from locationStats (场数/人数,纯数字徽章). Prop-less by contract — everything comes from
- * AppRuntimeContext. The 场地清单 tab renders a semantic table over the same
+ * from setStats (场数/人数,纯数字徽章). Prop-less by contract — everything comes from
+ * AppRuntimeContext. The 布景清单 tab renders a semantic table over the same
  * store data (groupName → 分组, empty → 未分组); edit actions reuse the
- * editingId drawer wiring (kind='location').
+ * editingId drawer wiring (kind='set').
  */
-export function LocationsView() {
+export function SetsView() {
   const { session, entityStore, assetStore, imageGen } = useAppRuntime()
   const { t } = useTranslation()
   const [editingId, setEditingId] = useState<string | null>(null)
@@ -41,7 +41,7 @@ export function LocationsView() {
 
   // Version-counter subscription (same pattern as CharactersView): any
   // entity-store or session write bumps the version, and the derived
-  // locations/stats memos recompute.
+  // sets/stats memos recompute.
   const [version, setVersion] = useState(0)
   useEffect(() => {
     const bump = () => setVersion((value) => value + 1)
@@ -53,7 +53,7 @@ export function LocationsView() {
     }
   }, [entityStore, session])
 
-  const locations = useMemo(() => entityStore.getLocations(), [entityStore, version])
+  const sets = useMemo(() => entityStore.getSets(), [entityStore, version])
   const stats = useMemo(
     () => computeDramaEntityStats(session),
     // version is the invalidation signal for session-derived data.
@@ -78,15 +78,15 @@ export function LocationsView() {
   }, [episodeFilter, episodes])
 
   // 总览与清单共用这份过滤结果；徽章仍用全剧 stats。
-  const visibleLocations = useMemo(() => {
-    if (episodeFilter === ALL_EPISODES) return locations
-    return locations.filter(
-      (location) =>
-        stats.locations
-          .get(location.id)
+  const visibleSets = useMemo(() => {
+    if (episodeFilter === ALL_EPISODES) return sets
+    return sets.filter(
+      (set) =>
+        stats.sets
+          .get(set.id)
           ?.scenes.some((scene) => scene.episodeId === episodeFilter) ?? false,
     )
-  }, [locations, stats, episodeFilter])
+  }, [sets, stats, episodeFilter])
 
   const filteredEpisodeTitle =
     episodeFilter === ALL_EPISODES
@@ -95,30 +95,30 @@ export function LocationsView() {
 
   // 堪景图回填在服务端完成(job binding),SSE 刷新后新图自然出现;本视图只渲染字段。
 
-  /** 堪景图链:点击直接以场地提示词生图(text-to-image),无弹窗。
+  /** 堪景图链:点击直接以布景提示词生图(text-to-image),无弹窗。
    *  binding 声明完成时服务端自动回填 imageAssetId(并回收旧图)。 */
-  const generateLocation = async (location: Location) => {
+  const generateSet = async (set: Set) => {
     if (imageGen === undefined) return
     await imageGenJobs.createJob({
-      prompt: locationPrompt(location, session.getProductionSettings().artStyle),
-      targetAssetType: 'location_image',
-      refId: location.id,
-      binding: { entity: 'location', entityId: location.id, field: 'imageAssetId' },
+      prompt: setPrompt(set, session.getProductionSettings().artStyle),
+      targetAssetType: 'set_image',
+      refId: set.id,
+      binding: { entity: 'set', entityId: set.id, field: 'imageAssetId' },
       size: { width: 1024, height: 1024 },
     })
   }
 
-  const generateTopView = async (location: Location): Promise<string> => {
-    if (imageGen === undefined || location.imageAssetId === undefined) {
+  const generateTopView = async (set: Set): Promise<string> => {
+    if (imageGen === undefined || set.imageAssetId === undefined) {
       throw new Error(t('script.mentionCard.needScoutFirst'))
     }
     const job = await imageGenJobs.createJob({
-      prompt: locationTopViewPrompt(location, session.getProductionSettings().artStyle),
+      prompt: setTopViewPrompt(set, session.getProductionSettings().artStyle),
       mode: 'image_to_image',
-      targetAssetType: 'location_image',
-      refId: location.id,
-      referenceAssetIds: [location.imageAssetId],
-      binding: { entity: 'location', entityId: location.id, field: 'topViewAssetId' },
+      targetAssetType: 'set_image',
+      refId: set.id,
+      referenceAssetIds: [set.imageAssetId],
+      binding: { entity: 'set', entityId: set.id, field: 'topViewAssetId' },
       size: { width: 1024, height: 1024 },
     })
     const completed = await waitForImageJob(imageGen, job)
@@ -127,28 +127,28 @@ export function LocationsView() {
     return assetId
   }
 
-  const generateMultiView = async (location: Location) => {
-    if (imageGen === undefined || location.imageAssetId === undefined) return
-    const topViewAssetId = location.topViewAssetId ?? (await generateTopView(location))
+  const generateMultiView = async (set: Set) => {
+    if (imageGen === undefined || set.imageAssetId === undefined) return
+    const topViewAssetId = set.topViewAssetId ?? (await generateTopView(set))
     await imageGenJobs.createJob({
-      prompt: locationPrompt(location, session.getProductionSettings().artStyle, true),
+      prompt: setPrompt(set, session.getProductionSettings().artStyle, true),
       mode: 'image_to_image',
-      targetAssetType: 'location_image',
-      refId: location.id,
-      referenceAssetIds: [location.imageAssetId, topViewAssetId],
-      binding: { entity: 'location', entityId: location.id, field: 'multiViewAssetId' },
+      targetAssetType: 'set_image',
+      refId: set.id,
+      referenceAssetIds: [set.imageAssetId, topViewAssetId],
+      binding: { entity: 'set', entityId: set.id, field: 'multiViewAssetId' },
       brief: {
         references: [
-          t('script.mentionCard.scoutRef', { name: location.name }),
-          t('script.mentionCard.topViewLayoutRef', { name: location.name }),
+          t('script.mentionCard.scoutRef', { name: set.name }),
+          t('script.mentionCard.topViewLayoutRef', { name: set.name }),
         ],
       },
       size: { width: 1024, height: 1024 },
     })
   }
 
-  const submitTopView = (location: Location) => {
-    void generateTopView(location).catch((error: unknown) => {
+  const submitTopView = (set: Set) => {
+    void generateTopView(set).catch((error: unknown) => {
       // UiError(如 waitForImageJob 失败兜底)经 errorText 解析为当前 UI 语言;
       // 普通 Error(服务端 message)逐字透传。
       toast.error(t('script.mentionCard.topViewSubmitFailed'), {
@@ -157,110 +157,110 @@ export function LocationsView() {
     })
   }
 
-  const submitMultiView = (location: Location) => {
-    void generateMultiView(location).catch((error: unknown) => {
+  const submitMultiView = (set: Set) => {
+    void generateMultiView(set).catch((error: unknown) => {
       toast.error(t('script.mentionCard.multiViewSubmitFailed'), {
         description: error instanceof Error ? errorText(error, t) : t('script.mentionCard.retryLater'),
       })
     })
   }
 
-  const deleteTopView = (location: Location) => {
-    const current = entityStore.getLocation(location.id)
+  const deleteTopView = (set: Set) => {
+    const current = entityStore.getSet(set.id)
     if (!current) return
     const next = { ...current }
     delete next.topViewAssetId
-    entityStore.upsertLocation(next)
+    entityStore.upsertSet(next)
   }
 
-  const uploadTopView = async (location: Location, file: File) => {
-    const { assetId } = await assetStore.upload(file, 'location_image')
-    const current = entityStore.getLocation(location.id)
+  const uploadTopView = async (set: Set, file: File) => {
+    const { assetId } = await assetStore.upload(file, 'set_image')
+    const current = entityStore.getSet(set.id)
     if (!current) return
     const next = { ...current, topViewAssetId: assetId }
     delete next.multiViewAssetId
-    entityStore.upsertLocation(next)
+    entityStore.upsertSet(next)
   }
 
-  const deleteMultiView = (location: Location) => {
-    const current = entityStore.getLocation(location.id)
+  const deleteMultiView = (set: Set) => {
+    const current = entityStore.getSet(set.id)
     if (!current) return
     const next = { ...current }
     delete next.multiViewAssetId
-    entityStore.upsertLocation(next)
+    entityStore.upsertSet(next)
   }
 
-  const uploadMultiView = async (location: Location, file: File) => {
-    const { assetId } = await assetStore.upload(file, 'location_image')
-    const current = entityStore.getLocation(location.id)
+  const uploadMultiView = async (set: Set, file: File) => {
+    const { assetId } = await assetStore.upload(file, 'set_image')
+    const current = entityStore.getSet(set.id)
     if (!current) return
-    entityStore.upsertLocation({ ...current, multiViewAssetId: assetId })
+    entityStore.upsertSet({ ...current, multiViewAssetId: assetId })
   }
 
   const items = useMemo<EntityCardItem[]>(
     () =>
-      visibleLocations.map((location) => {
-        const locationStats = stats.locations.get(location.id)
+      visibleSets.map((set) => {
+        const setStats = stats.sets.get(set.id)
         return {
-          id: location.id,
-          name: location.name,
+          id: set.id,
+          name: set.name,
           subtitle:
-            location.description !== undefined && location.description !== ''
-              ? location.description
-              : t('script.mentionCard.locationDescriptionFallback'),
+            set.description !== undefined && set.description !== ''
+              ? set.description
+              : t('script.mentionCard.setDescriptionFallback'),
           // 纯数字统计:场/人的单位由图标(场记板/角色)表达,不再带单位词。
           stats: [
-            { icon: Clapperboard, text: `${locationStats?.sceneCount ?? 0}` },
-            { icon: Users, text: `${locationStats?.characterCount ?? 0}` },
+            { icon: Clapperboard, text: `${setStats?.sceneCount ?? 0}` },
+            { icon: Users, text: `${setStats?.characterCount ?? 0}` },
           ],
           placeholderVariant: 'dashed',
-          ...(location.imageAssetId !== undefined
-            ? { imageUrl: assetStore.url(location.imageAssetId) }
+          ...(set.imageAssetId !== undefined
+            ? { imageUrl: assetStore.url(set.imageAssetId) }
             : {}),
-          ...(imageGen !== undefined && location.imageAssetId !== undefined
+          ...(imageGen !== undefined && set.imageAssetId !== undefined
             ? {
                 topView: {
-                  ...(location.topViewAssetId !== undefined
-                    ? { imageUrl: assetStore.url(location.topViewAssetId) }
+                  ...(set.topViewAssetId !== undefined
+                    ? { imageUrl: assetStore.url(set.topViewAssetId) }
                     : {}),
-                  onGenerate: () => submitTopView(location),
-                  onUpload: (file) => uploadTopView(location, file),
-                  ...(location.topViewAssetId !== undefined
-                    ? { onDelete: () => deleteTopView(location) }
+                  onGenerate: () => submitTopView(set),
+                  onUpload: (file) => uploadTopView(set, file),
+                  ...(set.topViewAssetId !== undefined
+                    ? { onDelete: () => deleteTopView(set) }
                     : {}),
                 },
                 multiView: {
-                  ...(location.multiViewAssetId !== undefined
-                    ? { imageUrl: assetStore.url(location.multiViewAssetId) }
+                  ...(set.multiViewAssetId !== undefined
+                    ? { imageUrl: assetStore.url(set.multiViewAssetId) }
                     : {}),
-                  onGenerate: () => submitMultiView(location),
-                  onUpload: (file) => uploadMultiView(location, file),
-                  ...(location.multiViewAssetId !== undefined
-                    ? { onDelete: () => deleteMultiView(location) }
+                  onGenerate: () => submitMultiView(set),
+                  onUpload: (file) => uploadMultiView(set, file),
+                  ...(set.multiViewAssetId !== undefined
+                    ? { onDelete: () => deleteMultiView(set) }
                     : {}),
                 },
               }
             : {}),
-          // 堪景图链(refId = locationId):点击直接生成,无弹窗(与角色形象图一致)。
+          // 堪景图链(refId = setId):点击直接生成,无弹窗(与角色形象图一致)。
           ...(imageGen !== undefined
             ? {
                 gen: {
-                  state: stateForRef(location.id),
-                  onGenerate: () => void generateLocation(location).catch(() => {}),
+                  state: stateForRef(set.id),
+                  onGenerate: () => void generateSet(set).catch(() => {}),
                   onRetry: () => {
-                    const failedJob = stateForRef(location.id).failedJob
+                    const failedJob = stateForRef(set.id).failedJob
                     if (
-                      failedJob?.request.binding?.entity === 'location' &&
+                      failedJob?.request.binding?.entity === 'set' &&
                       failedJob.request.binding.field === 'multiViewAssetId'
                     ) {
-                      submitMultiView(location)
+                      submitMultiView(set)
                     } else if (
-                      failedJob?.request.binding?.entity === 'location' &&
+                      failedJob?.request.binding?.entity === 'set' &&
                       failedJob.request.binding.field === 'topViewAssetId'
                     ) {
-                      submitTopView(location)
+                      submitTopView(set)
                     } else {
-                      void generateLocation(location).catch(() => {})
+                      void generateSet(set).catch(() => {})
                     }
                   },
                 },
@@ -268,10 +268,10 @@ export function LocationsView() {
             : {}),
         }
       }),
-    [visibleLocations, stats, assetStore, imageGen, stateForRef, t],
+    [visibleSets, stats, assetStore, imageGen, stateForRef, t],
   )
 
-  const createLocation = () => {
+  const createSet = () => {
     setCreating(true)
     setEditingId(null)
   }
@@ -282,53 +282,53 @@ export function LocationsView() {
   }
 
   const uploadImage = async (item: EntityCardItem, file: File) => {
-    const { assetId } = await assetStore.upload(file, 'location_image')
-    const location = entityStore.getLocation(item.id as LocationId)
-    if (!location) return
-    const next = { ...location, imageAssetId: assetId }
+    const { assetId } = await assetStore.upload(file, 'set_image')
+    const set = entityStore.getSet(item.id as SetId)
+    if (!set) return
+    const next = { ...set, imageAssetId: assetId }
     delete next.topViewAssetId
     delete next.multiViewAssetId
-    entityStore.upsertLocation(next)
+    entityStore.upsertSet(next)
   }
 
   const deleteImage = (item: EntityCardItem) => {
-    const location = entityStore.getLocation(item.id as LocationId)
-    if (!location) return
-    const next = { ...location }
+    const set = entityStore.getSet(item.id as SetId)
+    if (!set) return
+    const next = { ...set }
     delete next.imageAssetId
     delete next.topViewAssetId
     delete next.multiViewAssetId
-    entityStore.upsertLocation(next)
+    entityStore.upsertSet(next)
   }
 
   const emptyState =
     filteredEpisodeTitle !== undefined ? (
       <EntityEmptyState
-        kind="location"
-        title={t('entity.views.filteredEmpty.locationTitle', { title: filteredEpisodeTitle })}
-        description={t('entity.views.filteredEmpty.locationDescription')}
+        kind="set"
+        title={t('entity.views.filteredEmpty.setTitle', { title: filteredEpisodeTitle })}
+        description={t('entity.views.filteredEmpty.setDescription')}
       />
     ) : (
       <EntityEmptyState
-        kind="location"
-        title={t('entity.views.empty.location.title')}
-        description={t('entity.views.empty.location.description')}
-        actionLabel={t('entity.drawer.newTitle.location')}
-        onAction={createLocation}
+        kind="set"
+        title={t('entity.views.empty.set.title')}
+        description={t('entity.views.empty.set.description')}
+        actionLabel={t('entity.drawer.newTitle.set')}
+        onAction={createSet}
       />
     )
 
   return (
-    <Tabs defaultValue="overview" className="flex h-full flex-col" data-testid="locations-view">
+    <Tabs defaultValue="overview" className="flex h-full flex-col" data-testid="sets-view">
       <div className="relative flex items-center justify-between border-b border-border bg-sidebar px-6 py-3 backdrop-blur-xl">
         <TabsList className="absolute left-1/2 -translate-x-1/2 rounded-lg border border-border/60 p-0.5">
           <TabsTrigger value="overview" className="rounded-md px-5 text-xs has-data-[icon=inline-start]:pl-5">
-            <MapPin data-icon="inline-start" />
+            <Park data-icon="inline-start" />
             {t('entity.views.tabs.overview')}
           </TabsTrigger>
           <TabsTrigger value="list" className="rounded-md px-5 text-xs has-data-[icon=inline-start]:pl-5">
             <List data-icon="inline-start" />
-            {t('entity.views.tabs.locationList')}
+            {t('entity.views.tabs.setList')}
           </TabsTrigger>
         </TabsList>
         <div className="ml-auto flex items-center gap-2">
@@ -337,14 +337,14 @@ export function LocationsView() {
             value={episodeFilter}
             onValueChange={setEpisodeFilter}
           />
-          <Button size="sm" className="h-8 px-4" onClick={createLocation}>
+          <Button size="sm" className="h-8 px-4" onClick={createSet}>
             <Plus data-icon="inline-start" />
-            {t('entity.drawer.newTitle.location')}
+            {t('entity.drawer.newTitle.set')}
           </Button>
         </div>
       </div>
       <TabsContent value="overview" className="flex-1 overflow-auto p-6">
-        {visibleLocations.length === 0 ? (
+        {visibleSets.length === 0 ? (
           emptyState
         ) : (
           <EntityCardGrid
@@ -356,27 +356,27 @@ export function LocationsView() {
         )}
       </TabsContent>
       <TabsContent value="list" className="flex-1 overflow-auto p-6">
-        {visibleLocations.length === 0 ? (
+        {visibleSets.length === 0 ? (
           emptyState
         ) : (
           <EntityListTable
-            rows={visibleLocations.map((location) => ({
-              id: location.id,
-              name: location.name,
-              classification: location.groupName || t('entity.views.ungrouped'),
+            rows={visibleSets.map((set) => ({
+              id: set.id,
+              name: set.name,
+              classification: set.groupName || t('entity.views.ungrouped'),
               description:
-                location.description || t('script.mentionCard.locationDescriptionFallback'),
-              ...(location.imageAssetId ? { imageUrl: assetStore.url(location.imageAssetId) } : {}),
+                set.description || t('script.mentionCard.setDescriptionFallback'),
+              ...(set.imageAssetId ? { imageUrl: assetStore.url(set.imageAssetId) } : {}),
             }))}
-            classificationLabel={t('entity.views.classificationLabel.location')}
-            emptyIcon={MapPin}
+            classificationLabel={t('entity.views.classificationLabel.set')}
+            emptyIcon={Park}
             onEdit={setEditingId}
           />
         )}
       </TabsContent>
       {editingId !== null && (
         <EntityEditDrawer
-          kind="location"
+          kind="set"
           entityId={editingId}
           open
           onOpenChange={(open) => {
@@ -386,7 +386,7 @@ export function LocationsView() {
       )}
       {creating && (
         <EntityEditDrawer
-          kind="location"
+          kind="set"
           isNew
           open
           onOpenChange={(open) => {

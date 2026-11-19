@@ -25,7 +25,7 @@ describe('episode commands', () => {
     expect(blocks[0]).toMatchObject({
       type: 'sceneHeading',
       intExt: 'INT',
-      locationId: null,
+      setId: null,
       timeOfDay: '',
       omitted: false,
       text: '',

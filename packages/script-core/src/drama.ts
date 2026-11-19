@@ -8,7 +8,7 @@ import type {
   EpisodeSnapshot,
   InlineMention,
   IntExt,
-  LocationId,
+  SetId,
   ProductionSettings,
   ProductionRoll,
   ProductionRollId,
@@ -63,6 +63,23 @@ type EpisodeMeta = {
   episodeId: string
   title: string
   order?: number
+}
+
+function readSceneSetId(attrs: LoroMap): SetId | null {
+  return (attrs.get('setId') as SetId | undefined)
+    ?? (attrs.get('locationId') as SetId | undefined)
+    ?? null
+}
+
+function writeSceneSetId(attrs: LoroMap, setId: SetId | null): void {
+  if (setId === null) {
+    attrs.delete('setId')
+    attrs.delete('locationId')
+    return
+  }
+  attrs.set('setId', setId)
+  // Keep the historical Loro key in sync for collaborators on an older build.
+  attrs.set('locationId', setId)
 }
 
 /**
@@ -131,10 +148,33 @@ function readProductionTextNodesMap(doc: LoroDoc): LoroMap | undefined {
   return map instanceof LoroMap ? map : undefined
 }
 
+function normalizeProductionNodeId(nodeId: string): string {
+  return nodeId.startsWith('location:') ? `set:${nodeId.slice('location:'.length)}` : nodeId
+}
+
+function normalizeProductionNodeIds(nodeIds: string[] | undefined): string[] | undefined {
+  return nodeIds?.map(normalizeProductionNodeId)
+}
+
+function normalizeProductionNodePositions(
+  nodePositions: ProductionRoll['nodePositions'],
+): ProductionRoll['nodePositions'] {
+  if (!nodePositions) return nodePositions
+  return Object.fromEntries(
+    Object.entries(nodePositions).map(([nodeId, position]) => [normalizeProductionNodeId(nodeId), position]),
+  )
+}
+
 function projectProductionRoll(doc: LoroDoc, raw: ProductionRoll): ProductionRoll {
   const value: Record<string, unknown> = { ...raw }
   delete value['keyframeMode']
   delete value['continuity']
+  if (value['nodePositions'] !== undefined) {
+    value['nodePositions'] = normalizeProductionNodePositions(raw.nodePositions)
+  }
+  for (const field of ['hiddenNodeIds', 'addedNodeIds', 'shootReferenceNodeIds', 'shootExcludedNodeIds'] as const) {
+    if (value[field] !== undefined) value[field] = normalizeProductionNodeIds(raw[field])
+  }
   const imageKeyed = readProductionImageNodesMap(doc)?.get(raw.id)
   const textKeyed = readProductionTextNodesMap(doc)?.get(raw.id)
   const imageNodes =
@@ -421,7 +461,16 @@ export class DramaSession {
 
     const productionRaw = drama.get('production') as LoroMap | undefined
     const productionRecord = productionRaw
-      ? (productionRaw.toJSON() as Record<string, SceneProduction>)
+      ? Object.fromEntries(
+          Object.entries(productionRaw.toJSON() as Record<string, SceneProduction>).map(
+            ([sceneId, production]) => [
+              sceneId,
+              production.nodePositions === undefined
+                ? production
+                : { ...production, nodePositions: normalizeProductionNodePositions(production.nodePositions) },
+            ],
+          ),
+        )
       : undefined
 
     return {
@@ -485,7 +534,7 @@ export class DramaSession {
             id: sceneId,
             episodeId,
             headingBlockId: attrs.get('blockId') as BlockId,
-            locationId: (attrs.get('locationId') as LocationId | undefined) ?? null,
+            setId: readSceneSetId(attrs),
             order,
             omitted: readSceneOmitted(attrs),
           }
@@ -509,7 +558,7 @@ export class DramaSession {
             id: sceneId,
             episodeId,
             headingBlockId: attrs.get('blockId') as BlockId,
-            locationId: (attrs.get('locationId') as LocationId | undefined) ?? null,
+            setId: readSceneSetId(attrs),
             order,
             omitted: readSceneOmitted(attrs),
             headingText: getNodeText(child),
@@ -706,8 +755,26 @@ export class DramaSession {
   }
 
   upsertProductionRoll(roll: ProductionRoll): void {
+    const normalized = {
+      ...roll,
+      ...(roll.nodePositions !== undefined
+        ? { nodePositions: normalizeProductionNodePositions(roll.nodePositions) }
+        : {}),
+      ...(roll.hiddenNodeIds !== undefined
+        ? { hiddenNodeIds: normalizeProductionNodeIds(roll.hiddenNodeIds) }
+        : {}),
+      ...(roll.addedNodeIds !== undefined
+        ? { addedNodeIds: normalizeProductionNodeIds(roll.addedNodeIds) }
+        : {}),
+      ...(roll.shootReferenceNodeIds !== undefined
+        ? { shootReferenceNodeIds: normalizeProductionNodeIds(roll.shootReferenceNodeIds) }
+        : {}),
+      ...(roll.shootExcludedNodeIds !== undefined
+        ? { shootExcludedNodeIds: normalizeProductionNodeIds(roll.shootExcludedNodeIds) }
+        : {}),
+    }
     this.transaction(() => {
-      writeProductionRoll(this.doc, roll)
+      writeProductionRoll(this.doc, normalized)
     }, 'upsertProductionRoll')
   }
 
@@ -897,7 +964,13 @@ export class DramaSession {
     const drama = this.doc.getMap(DRAMA_KEY)
     const production = drama.get('production') as LoroMap | undefined
     const raw = production?.get(sceneId) as Omit<SceneProduction, 'sceneId'> | undefined
-    return { sceneId, ...(raw ?? {}) }
+    return {
+      sceneId,
+      ...(raw ?? {}),
+      ...(raw?.nodePositions !== undefined
+        ? { nodePositions: normalizeProductionNodePositions(raw.nodePositions) }
+        : {}),
+    }
   }
 
   patchSceneProduction(sceneId: SceneId, patch: Partial<Omit<SceneProduction, 'sceneId'>>): void {
@@ -905,7 +978,14 @@ export class DramaSession {
     const production = drama.ensureMergeableMap('production')
     this.transaction(() => {
       const current = this.getSceneProduction(sceneId)
-      production.set(sceneId, { ...current, ...patch, sceneId })
+      production.set(sceneId, {
+        ...current,
+        ...patch,
+        ...(patch.nodePositions !== undefined
+          ? { nodePositions: normalizeProductionNodePositions(patch.nodePositions) }
+          : {}),
+        sceneId,
+      })
     }, 'patchSceneProduction')
   }
 
@@ -1074,18 +1154,14 @@ export class DramaSession {
     if (children.length > 0) children.delete(0, children.length)
   }
 
-  setSceneLocationRef(sceneId: SceneId, locationId: LocationId | null): void {
+  setSceneSetRef(sceneId: SceneId, setId: SetId | null): void {
     for (const episodeId of this.getEpisodeIds()) {
       const index = findSceneHeadingIndex(this.doc, episodeId, sceneId)
       if (index !== undefined) {
         const node = getScriptChildren(getScriptMap(this.doc, episodeId)).get(index)
         if (node instanceof LoroMap) {
           const attrs = getNodeAttrs(node)
-          if (locationId === null) {
-            attrs.delete('locationId')
-          } else {
-            attrs.set('locationId', locationId)
-          }
+          writeSceneSetId(attrs, setId)
         }
         return
       }
@@ -1122,7 +1198,7 @@ export class DramaSession {
   insertSceneHeading(input: {
     episodeId: EpisodeId
     afterSceneId: SceneId | undefined
-    heading: { intExt: IntExt; timeOfDay: string; text?: string; locationId?: LocationId | null }
+    heading: { intExt: IntExt; timeOfDay: string; text?: string; setId?: SetId | null }
   }): { blockId: BlockId; sceneId: SceneId } {
     const blockId = `block_${randomSuffix()}` as BlockId
     const sceneId = `scene_${randomSuffix()}` as SceneId
@@ -1143,7 +1219,7 @@ export class DramaSession {
     attrs.set('intExt', input.heading.intExt)
     attrs.set('timeOfDay', input.heading.timeOfDay)
     attrs.set('omitted', false)
-    if (input.heading.locationId) attrs.set('locationId', input.heading.locationId)
+    if (input.heading.setId) writeSceneSetId(attrs, input.heading.setId)
     setNodeText(node, input.heading.text ?? '')
     return { blockId, sceneId }
   }
@@ -1466,7 +1542,7 @@ function writeNode(node: LoroMap, block: ScriptNode): void {
       attrs.set('blockId', block.blockId)
       attrs.set('sceneId', block.sceneId)
       attrs.set('intExt', block.intExt)
-      if (block.locationId) attrs.set('locationId', block.locationId)
+      if (block.setId) writeSceneSetId(attrs, block.setId)
       attrs.set('timeOfDay', block.timeOfDay)
       attrs.set('omitted', readSceneOmittedValue(block))
       attrs.delete('status')
@@ -1588,7 +1664,7 @@ function decodeNode(node: LoroMap, strict = false): ScriptNode {
         blockId,
         sceneId: sceneId as SceneId,
         intExt: (attrs?.get('intExt') as IntExt) ?? 'INT',
-        locationId: (attrs?.get('locationId') as LocationId | undefined) ?? null,
+        setId: attrs ? readSceneSetId(attrs) : null,
         timeOfDay: (attrs?.get('timeOfDay') as string | undefined) ?? '',
         omitted: readSceneOmitted(attrs),
         text,

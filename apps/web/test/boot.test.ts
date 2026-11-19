@@ -47,7 +47,7 @@ const entityKillingFetch: typeof fetch = (input, init) => {
   const url = String(input)
   const method = (init?.method ?? 'GET').toUpperCase()
   const isEntityWrite =
-    method !== 'GET' && (url.includes('/characters') || url.includes('/locations'))
+    method !== 'GET' && (url.includes('/characters') || url.includes('/sets'))
   if (isEntityWrite) return Promise.resolve(new Response('boom', { status: 500 }))
   return apiFetch(input, init)
 }
@@ -93,7 +93,7 @@ test('新建工作区启动后为空白剧本，不播种默认示例内容', as
   expect(boot.dramaId).toBe(dramaId)
   expect(boot.session.getEpisodeIds()).toHaveLength(1)
   expect(boot.entityStore.getCharacters()).toHaveLength(0)
-  expect(boot.entityStore.getLocations()).toHaveLength(0)
+  expect(boot.entityStore.getSets()).toHaveLength(0)
   expect((await serverCharacters()).characters).toHaveLength(0)
 
   const restored = await bootApp(dramaId, apiFetch)

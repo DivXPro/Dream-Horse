@@ -253,7 +253,7 @@ describe('video-gen routes', () => {
               },
             },
           ],
-          location: null,
+          set: null,
         },
       },
     })
@@ -278,7 +278,7 @@ describe('video-gen routes', () => {
 
   test('legacy top-level brief styling fields normalize into look', () => {
     const character = parseVideoBrief({
-      shotDescription: '林萧走过码头', camera: {}, location: null,
+      shotDescription: '林萧走过码头', camera: {}, set: null,
       characters: [{ name: '林萧', stylingAssetId: 'asset_legacy_look', stylingNote: '旧造型' }],
     }).characters[0]!
     expect(character.look).toEqual({
@@ -528,7 +528,7 @@ describe('video-gen routes', () => {
           referenceImageAssetIds: [img1, img2],
           referenceAudioAssetIds: [audio],
           brief: {
-            shotDescription: '参考资源测试', camera: {}, characters: [], location: null,
+            shotDescription: '参考资源测试', camera: {}, characters: [], set: null,
             references: ['角色甲', '角色乙'], note: '显性选择',
           },
         },
@@ -564,7 +564,7 @@ describe('video-gen routes', () => {
           ...jobBody,
           brief: {
             shotDescription: '跨引擎音色参考', camera: {},
-            characters: [{ characterId: 'character_voice', name: '林萧' }], location: null, references: [],
+            characters: [{ characterId: 'character_voice', name: '林萧' }], set: null, references: [],
           },
         },
       })
@@ -583,7 +583,7 @@ describe('video-gen routes', () => {
           referenceImageAssetIds: ['asset_missing', img1],
           referenceMissingPolicy: 'skip',
           brief: {
-            shotDescription: '失效参考降级', camera: {}, characters: [], location: null,
+            shotDescription: '失效参考降级', camera: {}, characters: [], set: null,
             references: ['失效参考', '有效参考'],
           },
         },
@@ -608,7 +608,7 @@ describe('video-gen routes', () => {
           ...jobBody,
           referenceImageAssetIds: [img2],
           referenceMissingPolicy: 'skip',
-          brief: { shotDescription: '文件失效', camera: {}, characters: [], location: null, references: ['失效文件'] },
+          brief: { shotDescription: '文件失效', camera: {}, characters: [], set: null, references: ['失效文件'] },
         },
       })
       expect(fileMissing.statusCode).toBe(200)
@@ -658,7 +658,7 @@ describe('video-gen routes', () => {
           ...jobBody,
           referenceImageAssetIds: [anchor],
           brief: {
-            shotDescription: 'Agent 路由', camera: {}, characters: [], location: null, references: ['场地锚点'],
+            shotDescription: 'Agent 路由', camera: {}, characters: [], set: null, references: ['布景锚点'],
           },
         },
       })
@@ -666,7 +666,7 @@ describe('video-gen routes', () => {
       expect(res.json().job.request).toMatchObject({
         referenceImageAssetIds: [anchor],
         autoReferences: false,
-        brief: { references: ['场地锚点'] },
+        brief: { references: ['布景锚点'] },
       })
       expect(res.json().job.request.brief.note).toContain('未配置 Agent LLM')
     } finally {
@@ -756,7 +756,7 @@ describe('video-gen routes', () => {
       shotDescription: '林晚把文件摔在桌上',
       camera: { movement: '推', framing: '中景' },
       characters: [{ name: '林晚', appearance: '短发,黑色西装' }],
-      location: { name: '会议室', description: '落地玻璃窗' },
+      set: { name: '会议室', description: '落地玻璃窗' },
     }
     try {
       const res = await recApp.inject({
@@ -766,7 +766,7 @@ describe('video-gen routes', () => {
       })
       expect(res.statusCode).toBe(200)
       // The provider received the composed prompt, not the raw one.
-      expect(seenPrompt).toContain('场景:会议室,落地玻璃窗')
+      expect(seenPrompt).toContain('布景:会议室,落地玻璃窗')
       expect(seenPrompt).toContain('角色:林晚,短发,黑色西装')
       expect(seenPrompt).toContain('镜头:推镜头,中景')
       expect(seenPrompt).toContain('内容:她摔下文件')
@@ -824,12 +824,12 @@ describe('video-gen routes', () => {
             shotDescription: 'She throws the file onto the table',
             camera: { movement: 'push in', framing: 'medium shot' },
             characters: [{ name: 'Lin', appearance: 'short hair, black suit' }],
-            location: { name: 'Meeting room', description: 'glass wall' },
+            set: { name: 'Meeting room', description: 'glass wall' },
           },
         },
       })
       expect(res.statusCode).toBe(200)
-      expect(seenPrompt).toContain('Location:Meeting room,glass wall')
+      expect(seenPrompt).toContain('Set:Meeting room,glass wall')
       expect(seenPrompt).toContain('Camera:push in camera movement,medium shot')
       expect(seenPrompt).toContain('Content:She throws the file onto the table')
       expect(seenPrompt).not.toContain('场景:')

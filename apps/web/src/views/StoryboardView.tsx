@@ -21,7 +21,7 @@ function shotNumber(sceneOrder: number, shotOrder: number): string {
  * The storyboard sub-view: scenes stacked vertically as framed panels, each
  * panel's shots in a horizontal scrollable row.
  * Layout follows Laper's board — a clapper-stripe-topped header holding the
- * scene's SCENE/I/E/LOCATION/D·N label grid and the only two header actions
+ * scene's SCENE/I/E/SET/D·N label grid and the only two header actions
  * (打开 jumps to the canvas, 自动分镜 asks Dream Loom to storyboard the scene) — rotated
  * so shots run horizontally. The board is the read-only overview: cards don't
  * edit here, clicking one opens the canvas focused on that shot, and 新增
@@ -128,13 +128,13 @@ export function StoryboardView({
                         </div>
                         <div className="min-w-0">
                           <dt className="text-[10px] font-medium uppercase tracking-widest text-muted-foreground">
-                            LOCATION
+                            SET
                           </dt>
                           <dd
                             className="truncate text-sm font-semibold"
-                            title={scene.locationName ?? scene.headingText}
+                            title={scene.setName ?? scene.headingText}
                           >
-                            {scene.locationName ?? scene.headingText}
+                            {scene.setName ?? scene.headingText}
                           </dd>
                         </div>
                         <div className="min-w-0">

@@ -9,7 +9,7 @@ describe('buildAgentSystemPrompt', () => {
     const prompt = buildAgentSystemPrompt()
     expect(prompt).toContain('DreamLoom')
     expect(prompt).toContain('你是 Dream Loom（织梦机）')
-    expect(prompt).toContain('必须先调用 list_world_settings')
+    expect(prompt).toContain('必须先调用 list_worldbuilding_settings')
     expect(prompt).toContain('同一创作任务只需读取一次')
     expect(prompt).toContain('道具')
     expect(prompt).toContain('没有任何一处值得拍照')

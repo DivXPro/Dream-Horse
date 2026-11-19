@@ -1,5 +1,5 @@
 import { lazy, Suspense, useCallback, useContext, useEffect, useSyncExternalStore, useState } from 'react'
-import { ArrowLeft, Cube as Box, BookOpenText, Check, FilmScript, FilmStrip, Folders, Globe as Earth, FolderOpen, Images, MapPin, MaskHappy, Package, Plus } from '@phosphor-icons/react'
+import { ArrowLeft, Cube as Box, BookOpenText, Check, FilmScript, FilmStrip, Folders, Globe as Earth, FolderOpen, Images, MaskHappy, Package, Park, Plus } from '@phosphor-icons/react'
 import { Button } from '@/components/ui/button'
 import {
   DropdownMenu,
@@ -20,9 +20,9 @@ import { getWritingEntry, listDramas } from '../dramas/api.js'
 import type { DramaSummary } from '../dramas/api.js'
 import { ScriptView } from '../views/ScriptView.js'
 import { CharactersView } from '../views/CharactersView.js'
-import { LocationsView } from '../views/LocationsView.js'
+import { SetsView } from '../views/SetsView.js'
 import { PropsView } from '../views/PropsView.js'
-import { WorldviewView } from '../views/WorldviewView.js'
+import { WorldbuildingView } from '../views/WorldbuildingView.js'
 import { SettingsView } from '../views/SettingsView.js'
 import { ProductionView } from '../views/ProductionView.js'
 import { PortalView } from '../views/PortalView.js'
@@ -42,9 +42,9 @@ const StageEditorView = lazy(() => import('../views/StageEditorView.js').then((m
 const modules = [
   { route: { name: 'script' }, labelKey: 'shell.nav.script', icon: FilmScript },
   { route: { name: 'characters' }, labelKey: 'shell.nav.characters', icon: MaskHappy },
-  { route: { name: 'locations' }, labelKey: 'shell.nav.locations', icon: MapPin },
+  { route: { name: 'sets' }, labelKey: 'shell.nav.sets', icon: Park },
   { route: { name: 'props' }, labelKey: 'shell.nav.props', icon: Package },
-  { route: { name: 'worldview' }, labelKey: 'shell.nav.worldview', icon: Earth },
+  { route: { name: 'worldbuilding' }, labelKey: 'shell.nav.worldbuilding', icon: Earth },
   { route: { name: 'production' }, labelKey: 'shell.nav.production', icon: FilmStrip },
   { route: { name: 'stageDrama' }, labelKey: 'shell.nav.stage', icon: Box },
 ] as const
@@ -101,17 +101,17 @@ export function AppShell({ onSelectDrama }: { onSelectDrama?: (dramaId: string) 
     entityStore?.subscribe ?? emptySubscribe,
     () => entityStore?.getCharacters().length ?? 0,
   )
-  const locationCount = useSyncExternalStore(
+  const setCount = useSyncExternalStore(
     entityStore?.subscribe ?? emptySubscribe,
-    () => entityStore?.getLocations().length ?? 0,
+    () => entityStore?.getSets().length ?? 0,
   )
   const propCount = useSyncExternalStore(
     entityStore?.subscribe ?? emptySubscribe,
     () => entityStore?.getProps().length ?? 0,
   )
-  const worldSettingCount = useSyncExternalStore(
+  const worldbuildingSettingCount = useSyncExternalStore(
     entityStore?.subscribe ?? emptySubscribe,
-    () => entityStore?.getWorldSettings().length ?? 0,
+    () => entityStore?.getWorldbuildingSettings().length ?? 0,
   )
 
   const openDrama = (id: string) => {
@@ -154,12 +154,12 @@ export function AppShell({ onSelectDrama }: { onSelectDrama?: (dramaId: string) 
     count:
       item.route.name === 'characters'
         ? characterCount
-        : item.route.name === 'locations'
-          ? locationCount
+        : item.route.name === 'sets'
+          ? setCount
           : item.route.name === 'props'
             ? propCount
-            : item.route.name === 'worldview'
-            ? worldSettingCount
+            : item.route.name === 'worldbuilding'
+            ? worldbuildingSettingCount
             : undefined,
   }))
 
@@ -347,9 +347,9 @@ export function AppShell({ onSelectDrama }: { onSelectDrama?: (dramaId: string) 
                   route.name === 'outline' ||
                   route.name === 'blueprint') && <ScriptView />}
                 {route.name === 'characters' && <CharactersView />}
-                {route.name === 'locations' && <LocationsView />}
+                {route.name === 'sets' && <SetsView />}
                 {route.name === 'props' && <PropsView />}
-                {route.name === 'worldview' && <WorldviewView />}
+                {route.name === 'worldbuilding' && <WorldbuildingView />}
                 {route.name === 'production' && <ProductionView />}
                 {route.name === 'stageDrama' && <DramaStageView dramaId={route.dramaId ?? dramaId ?? ''} />}
               </main>

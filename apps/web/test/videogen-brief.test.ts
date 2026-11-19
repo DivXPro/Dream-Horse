@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { createMemoryEntityStore, type Character, type Location, type Shot } from '@dreamloom/script-core'
+import { createMemoryEntityStore, type Character, type Set, type Shot } from '@dreamloom/script-core'
 import { assembleVideoBrief } from '../src/videogen/brief.js'
 
 const linWan: Character = {
@@ -27,7 +27,7 @@ const zhouZheng: Character = {
   createdAt: 0,
 }
 
-const meetingRoom: Location = {
+const meetingRoom: Set = {
   id: 'loc_meeting',
   name: '会议室',
   description: '落地玻璃窗,长桌',
@@ -37,7 +37,7 @@ const meetingRoom: Location = {
 
 const store = createMemoryEntityStore({
   characters: { char_lin: linWan, char_zhou: zhouZheng },
-  locations: { loc_meeting: meetingRoom },
+  sets: { loc_meeting: meetingRoom },
   props: {
     prop_watch: { id: 'prop_watch' as never, name: '怀表', createdAt: 0 },
   },
@@ -78,7 +78,7 @@ describe('assembleVideoBrief', () => {
       },
       { characterId: 'char_zhou', name: '周正', appearance: '高瘦,戴眼镜' },
     ])
-    expect(brief.location).toEqual({
+    expect(brief.set).toEqual({
       name: '会议室',
       description: '落地玻璃窗,长桌',
       imageAssetId: 'asset_loc_1',
@@ -140,10 +140,10 @@ describe('assembleVideoBrief', () => {
     expect(brief.characters.map((c) => c.characterId)).toEqual(['char_zhou'])
   })
 
-  it('resolves the location only when the id resolves to an entity', () => {
-    expect(assembleVideoBrief(baseShot, 'loc_meeting', store).location?.name).toBe('会议室')
-    expect(assembleVideoBrief(baseShot, null, store).location).toBeNull()
-    expect(assembleVideoBrief(baseShot, 'loc_missing', store).location).toBeNull()
+  it('resolves the set only when the id resolves to an entity', () => {
+    expect(assembleVideoBrief(baseShot, 'loc_meeting', store).set?.name).toBe('会议室')
+    expect(assembleVideoBrief(baseShot, null, store).set).toBeNull()
+    expect(assembleVideoBrief(baseShot, 'loc_missing', store).set).toBeNull()
   })
 
   it('omits unset camera terms and tolerates a shot without mentions', () => {

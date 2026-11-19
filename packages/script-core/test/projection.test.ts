@@ -19,7 +19,7 @@ describe('script projections', () => {
     const projection = getEpisodeProjection(session, dictionary, 'episode_001')
 
     expect(projection.scenes).toHaveLength(3)
-    expect(projection.stats).toEqual({ scenes: 3, characters: 2, locations: 2, props: 1, blocks: 10 })
+    expect(projection.stats).toEqual({ scenes: 3, characters: 2, sets: 2, props: 1, blocks: 10 })
   })
 
   it('changes display format without mutating semantic nodes or IDs', () => {
@@ -46,20 +46,20 @@ describe('script projections', () => {
     expect(scene2?.blockIds).toContain('block_004')
   })
 
-  it('warns about a missing location reference while keeping the scene editable', () => {
+  it('warns about a missing set reference while keeping the scene editable', () => {
     const session = createDramaSession(seedFeatureFilm())
-    // The dictionary omits location_001, so scene_001's reference dangles.
+    // The dictionary omits set_001, so scene_001's reference dangles.
     const seed = seedFeatureFilmEntities()
-    delete seed.locations.location_001
+    delete seed.sets.set_001
     const dictionary = createMemoryEntityDictionary(seed)
 
     const episode = getEpisodeProjection(session, dictionary, 'episode_001')
     expect(episode.warnings).toContainEqual({
-      code: 'MISSING_LOCATION',
+      code: 'MISSING_SET',
       sceneId: 'scene_001',
-      locationId: 'location_001',
+      setId: 'set_001',
     })
     const scene1 = episode.scenes.find((s) => s.sceneId === 'scene_001')
-    expect(scene1?.locationName).toBeNull()
+    expect(scene1?.setName).toBeNull()
   })
 })

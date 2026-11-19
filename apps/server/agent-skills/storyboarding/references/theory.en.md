@@ -88,7 +88,7 @@ Remember two principles first: **the hard cut is the default for every join**; o
 ### 1. Spatial and temporal transitions
 
 - **Hard cut (Cut)**: A direct switch with no visual transition. Maintains pace and urgency; the absolute workhorse of within-scene shot joins.
-- **Fade out / fade in (Fade)**: The image fades to black or white and then emerges. Suggests a large time span, a drastic change of location, or the end of an act; mostly used between scenes.
+- **Fade out / fade in (Fade)**: The image fades to black or white and then emerges. Suggests a large time span, a drastic change of set, or the end of an act; mostly used between scenes.
 - **Dissolve**: Old and new images blend and overlap. Used for shorter time passage, memories, dreams, or soft emotional transitions.
 - **Wipe / Iris**: A geometric line or a circle pushes across the frame to switch. Highly stylized; suits retro, comic-book, or chaptered narratives; use sparingly in conventional realism.
 - **Axial cut**: A framing jump along the same camera axis (e.g., cutting straight from a medium shot to a close-up). Creates psychological shock, forced focus, or an epiphany. Not bound by the 30-degree camera rule—that rule constrains angle, not distance.

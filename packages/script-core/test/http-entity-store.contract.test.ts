@@ -37,7 +37,7 @@ describeEntityStoreContract('http', async (seed) => {
   const store = createHttpEntityStore(baseUrl, dramaId)
   await store.ready
   for (const character of Object.values(seed?.characters ?? {})) store.upsertCharacter(character)
-  for (const location of Object.values(seed?.locations ?? {})) store.upsertLocation(location)
+  for (const set of Object.values(seed?.sets ?? {})) store.upsertSet(set)
   for (const prop of Object.values(seed?.props ?? {})) store.upsertProp(prop)
   return { store, close: async () => {} }
 })
@@ -66,7 +66,7 @@ describe('HttpAssetStore', () => {
   test('upload rejects when the server responds non-2xx', async () => {
     const failingFetch: typeof fetch = async () => new Response('nope', { status: 500 })
     const store = createHttpAssetStore(baseUrl, `w-${crypto.randomUUID()}`, failingFetch)
-    await expect(store.upload(new Blob(['x']), 'location_image')).rejects.toThrow(/500/)
+    await expect(store.upload(new Blob(['x']), 'set_image')).rejects.toThrow(/500/)
   })
 })
 
@@ -92,7 +92,7 @@ describe('HttpEntityStore refresh', () => {
     return { dramaId, store }
   }
 
-  async function putDirect(dramaId: string, kind: 'characters' | 'locations', entity: { id: string }) {
+  async function putDirect(dramaId: string, kind: 'characters' | 'sets', entity: { id: string }) {
     const response = await fetch(`${baseUrl}/dramas/${dramaId}/${kind}/${entity.id}`, {
       method: 'PUT',
       headers: { 'content-type': 'application/json' },
@@ -101,7 +101,7 @@ describe('HttpEntityStore refresh', () => {
     expect(response.status).toBe(204)
   }
 
-  async function deleteDirect(dramaId: string, kind: 'characters' | 'locations', id: string) {
+  async function deleteDirect(dramaId: string, kind: 'characters' | 'sets', id: string) {
     const response = await fetch(`${baseUrl}/dramas/${dramaId}/${kind}/${id}`, {
       method: 'DELETE',
     })
@@ -109,45 +109,45 @@ describe('HttpEntityStore refresh', () => {
   }
 
   const character = (id: string) => ({ id, name: '阿黎', color: 'slate', createdAt: 1 })
-  const location = (id: string) => ({ id, name: '天台', createdAt: 1 })
-  const worldSetting = (id: string, sortOrder = 0) => ({
+  const set = (id: string) => ({ id, name: '天台', createdAt: 1 })
+  const worldbuildingSetting = (id: string, sortOrder = 0) => ({
     id, name: '核心规则', content: '魔法需要代价', sortOrder, createdAt: 1,
   })
 
-  test('ready initially loads existing world settings', async () => {
+  test('ready initially loads existing worldbuilding settings', async () => {
     const dramaId = `w-${crypto.randomUUID()}`
     await registerDrama(app.db, dramaId)
-    const response = await fetch(`${baseUrl}/dramas/${dramaId}/world-settings/world_ready`, {
+    const response = await fetch(`${baseUrl}/dramas/${dramaId}/worldbuilding-settings/world_ready`, {
       method: 'PUT', headers: { 'content-type': 'application/json' },
-      body: JSON.stringify(worldSetting('world_ready')),
+      body: JSON.stringify(worldbuildingSetting('world_ready')),
     })
     expect(response.status).toBe(204)
     const store = createHttpEntityStore(baseUrl, dramaId)
     await store.ready
-    expect(store.getWorldSetting('world_ready')?.name).toBe('核心规则')
+    expect(store.getWorldbuildingSetting('world_ready')?.name).toBe('核心规则')
   })
 
-  test('refresh(worldSettings) picks up route writes and deletions', async () => {
+  test('refresh(worldbuildingSettings) picks up route writes and deletions', async () => {
     const { dramaId, store } = await makeDrama()
-    const response = await fetch(`${baseUrl}/dramas/${dramaId}/world-settings/world_r1`, {
+    const response = await fetch(`${baseUrl}/dramas/${dramaId}/worldbuilding-settings/world_r1`, {
       method: 'PUT', headers: { 'content-type': 'application/json' },
-      body: JSON.stringify(worldSetting('world_r1')),
+      body: JSON.stringify(worldbuildingSetting('world_r1')),
     })
     expect(response.status).toBe(204)
-    await store.refresh(['worldSettings'])
-    expect(store.getWorldSetting('world_r1')?.content).toBe('魔法需要代价')
+    await store.refresh(['worldbuildingSettings'])
+    expect(store.getWorldbuildingSetting('world_r1')?.content).toBe('魔法需要代价')
 
-    await fetch(`${baseUrl}/dramas/${dramaId}/world-settings/world_r1`, { method: 'DELETE' })
-    await store.refresh(['worldSettings'])
-    expect(store.getWorldSetting('world_r1')).toBeUndefined()
+    await fetch(`${baseUrl}/dramas/${dramaId}/worldbuilding-settings/world_r1`, { method: 'DELETE' })
+    await store.refresh(['worldbuildingSettings'])
+    expect(store.getWorldbuildingSetting('world_r1')).toBeUndefined()
   })
 
-  async function makeExistingWorldSettingStore(id: string, fetchFn: typeof fetch) {
+  async function makeExistingWorldbuildingSettingStore(id: string, fetchFn: typeof fetch) {
     const dramaId = `w-${crypto.randomUUID()}`
     await registerDrama(app.db, dramaId)
-    const response = await fetch(`${baseUrl}/dramas/${dramaId}/world-settings/${id}`, {
+    const response = await fetch(`${baseUrl}/dramas/${dramaId}/worldbuilding-settings/${id}`, {
       method: 'PUT', headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ ...worldSetting(id), name: '原值' }),
+      body: JSON.stringify({ ...worldbuildingSetting(id), name: '原值' }),
     })
     expect(response.status).toBe(204)
     const store = createHttpEntityStore(baseUrl, dramaId, fetchFn)
@@ -155,21 +155,21 @@ describe('HttpEntityStore refresh', () => {
     return store
   }
 
-  test('failed world setting write rolls back and reports onWriteError', async () => {
+  test('failed worldbuilding setting write rolls back and reports onWriteError', async () => {
     const dramaId = `w-${crypto.randomUUID()}`
     await registerDrama(app.db, dramaId)
     const failingFetch: typeof fetch = (input, init) =>
-      init?.method === 'PUT' && String(input).includes('/world-settings/')
+      init?.method === 'PUT' && String(input).includes('/worldbuilding-settings/')
         ? Promise.resolve(new Response('nope', { status: 500 }))
         : fetch(input, init)
     const store = createHttpEntityStore(baseUrl, dramaId, failingFetch)
     await store.ready
     const errors: unknown[] = []
     store.onWriteError((error) => { errors.push(error) })
-    store.upsertWorldSetting(worldSetting('world_fail'))
-    expect(store.getWorldSetting('world_fail')).toBeDefined()
+    store.upsertWorldbuildingSetting(worldbuildingSetting('world_fail'))
+    expect(store.getWorldbuildingSetting('world_fail')).toBeDefined()
     await vi.waitFor(() => expect(errors).toHaveLength(1))
-    expect(store.getWorldSetting('world_fail')).toBeUndefined()
+    expect(store.getWorldbuildingSetting('world_fail')).toBeUndefined()
   })
 
   test('refresh preserves an upsert made while its stale response is in flight', async () => {
@@ -179,36 +179,36 @@ describe('HttpEntityStore refresh', () => {
     let deferRefresh = false
     const controlledFetch: typeof fetch = (input, init) => {
       const url = String(input)
-      if (deferRefresh && url.endsWith('/world-settings')) {
+      if (deferRefresh && url.endsWith('/worldbuilding-settings')) {
         refreshStarted.resolve()
         return refreshResponse.promise
       }
-      if (init?.method === 'PUT' && url.includes('/world-settings/world_refresh_race')) {
+      if (init?.method === 'PUT' && url.includes('/worldbuilding-settings/world_refresh_race')) {
         return putResponse.promise
       }
       return fetch(input, init)
     }
     const { store } = await makeDrama(controlledFetch)
     deferRefresh = true
-    const refreshing = store.refresh(['worldSettings'])
+    const refreshing = store.refresh(['worldbuildingSettings'])
     await refreshStarted.promise
 
-    store.upsertWorldSetting({ ...worldSetting('world_refresh_race'), name: '新值' })
-    refreshResponse.resolve(new Response(JSON.stringify({ worldSettings: [] }), {
+    store.upsertWorldbuildingSetting({ ...worldbuildingSetting('world_refresh_race'), name: '新值' })
+    refreshResponse.resolve(new Response(JSON.stringify({ worldbuildingSettings: [] }), {
       status: 200, headers: { 'content-type': 'application/json' },
     }))
     await refreshing
 
-    expect(store.getWorldSetting('world_refresh_race')?.name).toBe('新值')
+    expect(store.getWorldbuildingSetting('world_refresh_race')?.name).toBe('新值')
     putResponse.resolve(new Response(null, { status: 204 }))
   })
 
-  test('an older failed PUT does not roll back a newer world setting value', async () => {
+  test('an older failed PUT does not roll back a newer worldbuilding setting value', async () => {
     const firstPut = deferred<Response>()
     const secondPut = deferred<Response>()
     let putCount = 0
     const controlledFetch: typeof fetch = (input, init) => {
-      if (init?.method === 'PUT' && String(input).includes('/world-settings/world_put_race')) {
+      if (init?.method === 'PUT' && String(input).includes('/worldbuilding-settings/world_put_race')) {
         putCount += 1
         return putCount === 1 ? firstPut.promise : secondPut.promise
       }
@@ -220,25 +220,25 @@ describe('HttpEntityStore refresh', () => {
     store.onWriteError((error) => { errors.push(error) })
     store.subscribe(() => { notifications += 1 })
 
-    store.upsertWorldSetting({ ...worldSetting('world_put_race'), name: '旧写入' })
-    store.upsertWorldSetting({ ...worldSetting('world_put_race'), name: '新值' })
+    store.upsertWorldbuildingSetting({ ...worldbuildingSetting('world_put_race'), name: '旧写入' })
+    store.upsertWorldbuildingSetting({ ...worldbuildingSetting('world_put_race'), name: '新值' })
     expect(notifications).toBe(2)
     firstPut.resolve(new Response('nope', { status: 500 }))
     await vi.waitFor(() => expect(errors).toHaveLength(1))
 
-    expect(store.getWorldSetting('world_put_race')?.name).toBe('新值')
+    expect(store.getWorldbuildingSetting('world_put_race')?.name).toBe('新值')
     expect(notifications).toBe(2)
     secondPut.resolve(new Response(null, { status: 204 }))
   })
 
-  test('world setting writes serialize per id and the server retains the newest value', async () => {
+  test('worldbuilding setting writes serialize per id and the server retains the newest value', async () => {
     const firstPut = deferred<void>()
     const secondPut = deferred<void>()
     const secondPutStarted = deferred<void>()
     const completions: string[] = []
     let putCount = 0
     const controlledFetch: typeof fetch = async (input, init) => {
-      if (init?.method === 'PUT' && String(input).includes('/world-settings/world_write_queue')) {
+      if (init?.method === 'PUT' && String(input).includes('/worldbuilding-settings/world_write_queue')) {
         putCount += 1
         if (putCount === 1) await firstPut.promise
         else {
@@ -253,8 +253,8 @@ describe('HttpEntityStore refresh', () => {
     }
     const { dramaId, store } = await makeDrama(controlledFetch)
 
-    store.upsertWorldSetting({ ...worldSetting('world_write_queue'), name: 'A' })
-    store.upsertWorldSetting({ ...worldSetting('world_write_queue'), name: 'B' })
+    store.upsertWorldbuildingSetting({ ...worldbuildingSetting('world_write_queue'), name: 'A' })
+    store.upsertWorldbuildingSetting({ ...worldbuildingSetting('world_write_queue'), name: 'B' })
     await vi.waitFor(() => expect(putCount).toBe(1))
     await new Promise<void>((resolve) => setImmediate(resolve))
     expect(putCount).toBe(1)
@@ -263,19 +263,19 @@ describe('HttpEntityStore refresh', () => {
     secondPut.resolve()
 
     await vi.waitFor(async () => {
-      const response = await fetch(`${baseUrl}/dramas/${dramaId}/world-settings`)
+      const response = await fetch(`${baseUrl}/dramas/${dramaId}/worldbuilding-settings`)
       const dto = await response.json()
-      expect(dto.worldSettings[0]?.name).toBe('B')
+      expect(dto.worldbuildingSettings[0]?.name).toBe('B')
     })
     expect(completions).toEqual(['A', 'B'])
-    expect(store.getWorldSetting('world_write_queue')?.name).toBe('B')
+    expect(store.getWorldbuildingSetting('world_write_queue')?.name).toBe('B')
   })
 
-  test('two failed world setting writes converge locally and remotely to the original value', async () => {
+  test('two failed worldbuilding setting writes converge locally and remotely to the original value', async () => {
     const firstPut = deferred<void>()
     let putCount = 0
     const controlledFetch: typeof fetch = async (input, init) => {
-      if (init?.method === 'PUT' && String(input).includes('/world-settings/world_double_fail')) {
+      if (init?.method === 'PUT' && String(input).includes('/worldbuilding-settings/world_double_fail')) {
         putCount += 1
         if (putCount === 1) await firstPut.promise
         return new Response('nope', { status: 500 })
@@ -284,9 +284,9 @@ describe('HttpEntityStore refresh', () => {
     }
     const dramaId = `w-${crypto.randomUUID()}`
     await registerDrama(app.db, dramaId)
-    const original = await fetch(`${baseUrl}/dramas/${dramaId}/world-settings/world_double_fail`, {
+    const original = await fetch(`${baseUrl}/dramas/${dramaId}/worldbuilding-settings/world_double_fail`, {
       method: 'PUT', headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ ...worldSetting('world_double_fail'), name: '原值' }),
+      body: JSON.stringify({ ...worldbuildingSetting('world_double_fail'), name: '原值' }),
     })
     expect(original.status).toBe(204)
     const store = createHttpEntityStore(baseUrl, dramaId, controlledFetch)
@@ -294,17 +294,17 @@ describe('HttpEntityStore refresh', () => {
     const errors: unknown[] = []
     store.onWriteError((error) => { errors.push(error) })
 
-    store.upsertWorldSetting({ ...worldSetting('world_double_fail'), name: 'A' })
-    store.upsertWorldSetting({ ...worldSetting('world_double_fail'), name: 'B' })
+    store.upsertWorldbuildingSetting({ ...worldbuildingSetting('world_double_fail'), name: 'A' })
+    store.upsertWorldbuildingSetting({ ...worldbuildingSetting('world_double_fail'), name: 'B' })
     await vi.waitFor(() => expect(putCount).toBeGreaterThan(0))
     await new Promise<void>((resolve) => setImmediate(resolve))
     firstPut.resolve()
     await vi.waitFor(() => expect(errors).toHaveLength(2))
 
-    expect(store.getWorldSetting('world_double_fail')?.name).toBe('原值')
-    const response = await fetch(`${baseUrl}/dramas/${dramaId}/world-settings`)
+    expect(store.getWorldbuildingSetting('world_double_fail')?.name).toBe('原值')
+    const response = await fetch(`${baseUrl}/dramas/${dramaId}/worldbuilding-settings`)
     const dto = await response.json()
-    expect(dto.worldSettings[0]?.name).toBe('原值')
+    expect(dto.worldbuildingSettings[0]?.name).toBe('原值')
     expect(putCount).toBe(2)
   })
 
@@ -317,97 +317,97 @@ describe('HttpEntityStore refresh', () => {
     let putCount = 0
     const controlledFetch: typeof fetch = async (input, init) => {
       const url = String(input)
-      if (init?.method === 'PUT' && url.includes('/world-settings/world_reconcile_race')) {
+      if (init?.method === 'PUT' && url.includes('/worldbuilding-settings/world_reconcile_race')) {
         putCount += 1
         if (putCount === 1) return new Response('nope', { status: 500 })
         secondPutStarted.resolve()
         await secondPut.promise
         return fetch(input, init)
       }
-      if (deferFailureRefresh && init?.method === undefined && url.endsWith('/world-settings')) {
+      if (deferFailureRefresh && init?.method === undefined && url.endsWith('/worldbuilding-settings')) {
         deferFailureRefresh = false
         failureRefreshStarted.resolve()
         await failureRefresh.promise
       }
       return fetch(input, init)
     }
-    const store = await makeExistingWorldSettingStore('world_reconcile_race', controlledFetch)
+    const store = await makeExistingWorldbuildingSettingStore('world_reconcile_race', controlledFetch)
     const errors: unknown[] = []
     store.onWriteError((error) => { errors.push(error) })
 
     deferFailureRefresh = true
-    store.upsertWorldSetting({ ...worldSetting('world_reconcile_race'), name: 'A' })
+    store.upsertWorldbuildingSetting({ ...worldbuildingSetting('world_reconcile_race'), name: 'A' })
     await failureRefreshStarted.promise
-    store.upsertWorldSetting({ ...worldSetting('world_reconcile_race'), name: 'B' })
+    store.upsertWorldbuildingSetting({ ...worldbuildingSetting('world_reconcile_race'), name: 'B' })
     failureRefresh.resolve()
     await secondPutStarted.promise
-    await store.refresh(['worldSettings'])
+    await store.refresh(['worldbuildingSettings'])
 
-    expect(store.getWorldSetting('world_reconcile_race')?.name).toBe('B')
+    expect(store.getWorldbuildingSetting('world_reconcile_race')?.name).toBe('B')
     expect(errors).toHaveLength(1)
     secondPut.resolve()
   })
 
-  test('an older failed DELETE does not restore over a newer world setting value', async () => {
+  test('an older failed DELETE does not restore over a newer worldbuilding setting value', async () => {
     const deleteResponse = deferred<Response>()
     const putResponse = deferred<Response>()
     const controlledFetch: typeof fetch = (input, init) => {
       const url = String(input)
-      if (init?.method === 'DELETE' && url.includes('/world-settings/world_delete_race')) {
+      if (init?.method === 'DELETE' && url.includes('/worldbuilding-settings/world_delete_race')) {
         return deleteResponse.promise
       }
-      if (init?.method === 'PUT' && url.includes('/world-settings/world_delete_race')) {
+      if (init?.method === 'PUT' && url.includes('/worldbuilding-settings/world_delete_race')) {
         return putResponse.promise
       }
       return fetch(input, init)
     }
-    const store = await makeExistingWorldSettingStore('world_delete_race', controlledFetch)
+    const store = await makeExistingWorldbuildingSettingStore('world_delete_race', controlledFetch)
     const errors: unknown[] = []
     store.onWriteError((error) => { errors.push(error) })
 
-    store.deleteWorldSetting('world_delete_race')
-    store.upsertWorldSetting({ ...worldSetting('world_delete_race'), name: '新值' })
+    store.deleteWorldbuildingSetting('world_delete_race')
+    store.upsertWorldbuildingSetting({ ...worldbuildingSetting('world_delete_race'), name: '新值' })
     deleteResponse.resolve(new Response('nope', { status: 500 }))
     await vi.waitFor(() => expect(errors).toHaveLength(1))
 
-    expect(store.getWorldSetting('world_delete_race')?.name).toBe('新值')
+    expect(store.getWorldbuildingSetting('world_delete_race')?.name).toBe('新值')
     putResponse.resolve(new Response(null, { status: 204 }))
   })
 
-  test('failed world setting update restores the existing value', async () => {
+  test('failed worldbuilding setting update restores the existing value', async () => {
     const putResponse = deferred<Response>()
     const controlledFetch: typeof fetch = (input, init) =>
-      init?.method === 'PUT' && String(input).includes('/world-settings/world_update_fail')
+      init?.method === 'PUT' && String(input).includes('/worldbuilding-settings/world_update_fail')
         ? putResponse.promise
         : fetch(input, init)
-    const store = await makeExistingWorldSettingStore('world_update_fail', controlledFetch)
+    const store = await makeExistingWorldbuildingSettingStore('world_update_fail', controlledFetch)
     const errors: unknown[] = []
     store.onWriteError((error) => { errors.push(error) })
 
-    store.upsertWorldSetting({ ...worldSetting('world_update_fail'), name: '更新值' })
-    expect(store.getWorldSetting('world_update_fail')?.name).toBe('更新值')
+    store.upsertWorldbuildingSetting({ ...worldbuildingSetting('world_update_fail'), name: '更新值' })
+    expect(store.getWorldbuildingSetting('world_update_fail')?.name).toBe('更新值')
     putResponse.resolve(new Response('nope', { status: 500 }))
     await vi.waitFor(() => expect(errors).toHaveLength(1))
 
-    expect(store.getWorldSetting('world_update_fail')?.name).toBe('原值')
+    expect(store.getWorldbuildingSetting('world_update_fail')?.name).toBe('原值')
   })
 
-  test('failed world setting DELETE restores the existing value', async () => {
+  test('failed worldbuilding setting DELETE restores the existing value', async () => {
     const deleteResponse = deferred<Response>()
     const controlledFetch: typeof fetch = (input, init) =>
-      init?.method === 'DELETE' && String(input).includes('/world-settings/world_delete_fail')
+      init?.method === 'DELETE' && String(input).includes('/worldbuilding-settings/world_delete_fail')
         ? deleteResponse.promise
         : fetch(input, init)
-    const store = await makeExistingWorldSettingStore('world_delete_fail', controlledFetch)
+    const store = await makeExistingWorldbuildingSettingStore('world_delete_fail', controlledFetch)
     const errors: unknown[] = []
     store.onWriteError((error) => { errors.push(error) })
 
-    store.deleteWorldSetting('world_delete_fail')
-    expect(store.getWorldSetting('world_delete_fail')).toBeUndefined()
+    store.deleteWorldbuildingSetting('world_delete_fail')
+    expect(store.getWorldbuildingSetting('world_delete_fail')).toBeUndefined()
     deleteResponse.resolve(new Response('nope', { status: 500 }))
     await vi.waitFor(() => expect(errors).toHaveLength(1))
 
-    expect(store.getWorldSetting('world_delete_fail')?.name).toBe('原值')
+    expect(store.getWorldbuildingSetting('world_delete_fail')?.name).toBe('原值')
   })
 
   test('prop writes serialize per id even when the later completion is released first', async () => {
@@ -530,14 +530,14 @@ describe('HttpEntityStore refresh', () => {
   test('refresh(kinds) only reloads the requested kinds', async () => {
     const { dramaId, store } = await makeDrama()
     await putDirect(dramaId, 'characters', character('character_r2'))
-    await putDirect(dramaId, 'locations', location('location_r2'))
+    await putDirect(dramaId, 'sets', set('set_r2'))
 
     await store.refresh(['characters'])
     expect(store.getCharacter('character_r2')).toBeDefined()
-    expect(store.getLocation('location_r2')).toBeUndefined()
+    expect(store.getSet('set_r2')).toBeUndefined()
 
-    await store.refresh(['locations'])
-    expect(store.getLocation('location_r2')?.name).toBe('天台')
+    await store.refresh(['sets'])
+    expect(store.getSet('set_r2')?.name).toBe('天台')
   })
 
   test('refresh propagates deletions (replace, not merge)', async () => {
@@ -554,12 +554,12 @@ describe('HttpEntityStore refresh', () => {
   test('refresh notifies subscribers once even when several kinds reload', async () => {
     const { dramaId, store } = await makeDrama()
     await putDirect(dramaId, 'characters', character('character_r4'))
-    await putDirect(dramaId, 'locations', location('location_r4'))
+    await putDirect(dramaId, 'sets', set('set_r4'))
     let calls = 0
     store.subscribe(() => {
       calls += 1
     })
-    await store.refresh(['characters', 'locations'])
+    await store.refresh(['characters', 'sets'])
     expect(calls).toBe(1)
   })
 })

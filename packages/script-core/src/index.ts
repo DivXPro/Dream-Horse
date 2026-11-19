@@ -13,7 +13,7 @@ export {
   appendBlocks,
   createCharacterAndAssignCue,
   createEpisode,
-  createLocationAndAssignToScene,
+  createSetAndAssignToScene,
   createScene,
   deleteBlock,
   deleteEpisode,
@@ -43,7 +43,7 @@ export type {
   CharacterStats,
   EntitySceneRef,
   EntityStats,
-  LocationStats,
+  SetStats,
 } from './entity-stats.js'
 export {
   DRAMA_CONTENT_LANGUAGES,

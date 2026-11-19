@@ -13,11 +13,11 @@
 /** 可被前端精准刷新的数据类别;与 script-core 的 EntityRefreshKind 对齐,另加 assets。 */
 export type EntityChangeKind =
   | 'characters'
-  | 'locations'
+  | 'sets'
   | 'props'
   | 'characterRelations'
-  | 'locationRelations'
-  | 'worldSettings'
+  | 'setRelations'
+  | 'worldbuildingSettings'
   | 'assets'
 
 export type EntitiesChangedEvent = {

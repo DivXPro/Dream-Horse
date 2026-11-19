@@ -35,7 +35,7 @@ function mainButtons(outline: HTMLElement): HTMLButtonElement[] {
 }
 
 describe('ScriptOutline 固定亚洲格式', () => {
-  it('renders number + location with a muted time/IO meta, regardless of editor format', () => {
+  it('renders number + set with a muted time/IO meta, regardless of editor format', () => {
     // 即使编辑器格式是好莱坞,大纲也固定按亚洲格式渲染
     const { outline } = renderOutline('hollywood')
     const first = within(outline).getAllByRole('button')[0]!

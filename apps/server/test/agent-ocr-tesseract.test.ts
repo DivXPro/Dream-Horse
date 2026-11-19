@@ -52,7 +52,7 @@ test('resolves languages: explicit wins, then chi_sim, then eng', () => {
   expect(resolveTesseractLang(['eng'], 'chi_sim')).toBeNull()
 })
 
-test('exposes platform-specific common locations', () => {
+test('exposes platform-specific common sets', () => {
   expect(commonTesseractCandidates('darwin')).toContain('/opt/homebrew/bin/tesseract')
   expect(commonTesseractCandidates('win32').some((p) => p.endsWith('tesseract.exe'))).toBe(true)
 })

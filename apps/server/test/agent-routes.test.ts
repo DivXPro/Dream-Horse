@@ -380,9 +380,9 @@ describe('agent routes', () => {
               metadata: {
                 references: [{
                   type: 'production-node',
-                  nodeType: 'location',
+                  nodeType: 'set',
                   label: '旧货码头',
-                  entityId: 'location_001',
+                  entityId: 'set_001',
                   episodeId: 'episode_001',
                   sceneId: 'scene_001',
                   rollId: 'roll_001',
@@ -397,11 +397,11 @@ describe('agent routes', () => {
       expect(res.statusCode).toBe(200)
       const serialized = JSON.stringify(capturedPrompt)
       expect(serialized).toContain('旧货码头')
-      expect(serialized).toContain('location_001')
+      expect(serialized).toContain('set_001')
       expect(serialized).toContain('roll_001')
       const users = capturedPrompt.filter((message) => (message as { role?: string }).role === 'user')
       expect(JSON.stringify(users.at(-1))).toContain('再暗一点')
-      expect(JSON.stringify(users.at(-1))).not.toContain('location_001')
+      expect(JSON.stringify(users.at(-1))).not.toContain('set_001')
     } finally {
       await local.close()
     }

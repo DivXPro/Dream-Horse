@@ -20,9 +20,9 @@ export type ToolImpact = 'read' | 'write'
 
 export type ToolResource =
   | 'character'
-  | 'location'
+  | 'set'
   | 'prop'
-  | 'world-setting'
+  | 'worldbuilding-setting'
   | 'scene'
   | 'storyboard-shot'
   | 'production-roll'
@@ -45,9 +45,9 @@ export type LocalizedText = { key: string; params?: Record<string, string | numb
 
 const TOOL_RESOURCES: ReadonlySet<string> = new Set<ToolResource>([
   'character',
-  'location',
+  'set',
   'prop',
-  'world-setting',
+  'worldbuilding-setting',
   'scene',
   'storyboard-shot',
   'production-roll',
@@ -89,11 +89,12 @@ export function toolMetadataOf(part: ToolPart): ToolMetadata | null {
 export const LEGACY_READ_TOOL_NAMES: ReadonlySet<string> = new Set([
   'list_characters',
   'get_character',
+  'list_sets',
   'list_locations',
   'list_props',
   'get_prop',
-  'list_world_settings',
-  'get_world_setting',
+  'list_worldbuilding_settings',
+  'get_worldbuilding_setting',
   'list_assets',
   'list_image_providers',
   'list_video_providers',
@@ -142,21 +143,25 @@ const TOOL_LABEL_KEYS: Record<string, string> = {
   get_character: 'agent.tool.getCharacter',
   upsert_character: 'agent.tool.upsertCharacter',
   delete_character: 'agent.tool.deleteCharacter',
-  list_locations: 'agent.tool.listLocations',
-  upsert_location: 'agent.tool.upsertLocation',
-  delete_location: 'agent.tool.deleteLocation',
+  list_sets: 'agent.tool.listSets',
+  upsert_set: 'agent.tool.upsertSet',
+  delete_set: 'agent.tool.deleteSet',
+  list_locations: 'agent.tool.listSets',
+  upsert_location: 'agent.tool.upsertSet',
+  delete_location: 'agent.tool.deleteSet',
   list_props: 'agent.tool.listProps',
   get_prop: 'agent.tool.getProp',
   upsert_prop: 'agent.tool.upsertProp',
   delete_prop: 'agent.tool.deleteProp',
-  list_world_settings: 'agent.tool.listWorldSettings',
-  get_world_setting: 'agent.tool.getWorldSetting',
-  upsert_world_setting: 'agent.tool.upsertWorldSetting',
-  delete_world_setting: 'agent.tool.deleteWorldSetting',
+  list_worldbuilding_settings: 'agent.tool.listWorldbuildingSettings',
+  get_worldbuilding_setting: 'agent.tool.getWorldbuildingSetting',
+  upsert_worldbuilding_setting: 'agent.tool.upsertWorldbuildingSetting',
+  delete_worldbuilding_setting: 'agent.tool.deleteWorldbuildingSetting',
   list_assets: 'agent.tool.listAssets',
   list_image_providers: 'agent.tool.listImageProviders',
   generate_character_image: 'agent.tool.generateCharacterImage',
-  generate_location_image: 'agent.tool.generateLocationImage',
+  generate_set_image: 'agent.tool.generateSetImage',
+  generate_location_image: 'agent.tool.generateSetImage',
   generate_prop_image: 'agent.tool.generatePropImage',
   generate_storyboard_image: 'agent.tool.generateStoryboardImage',
   list_video_providers: 'agent.tool.listVideoProviders',
@@ -181,8 +186,10 @@ const TOOL_LABEL_KEYS: Record<string, string> = {
   delete_storyboard_shots: 'agent.tool.deleteStoryboardShots',
   upsert_character_relation: 'agent.tool.upsertCharacterRelation',
   delete_character_relation: 'agent.tool.deleteCharacterRelation',
-  upsert_location_relation: 'agent.tool.upsertLocationRelation',
-  delete_location_relation: 'agent.tool.deleteLocationRelation',
+  upsert_set_relation: 'agent.tool.upsertSetRelation',
+  delete_set_relation: 'agent.tool.deleteSetRelation',
+  upsert_location_relation: 'agent.tool.upsertSetRelation',
+  delete_location_relation: 'agent.tool.deleteSetRelation',
   list_session_attachments: 'agent.tool.listSessionAttachments',
   read_attachment: 'agent.tool.readAttachment',
   load_agent_skill: 'agent.tool.loadAgentSkill',
@@ -205,10 +212,11 @@ export function summarizeTool(part: ToolPart): LocalizedText | null {
       ? { key: 'agent.toolSummary.characterList', params: { count: o['characters'].length, firstName: first } }
       : { key: 'agent.toolSummary.characterCount', params: { count: o['characters'].length } }
   }
-  if (Array.isArray(o['locations'])) return { key: 'agent.toolSummary.locations', params: { count: o['locations'].length } }
+  if (Array.isArray(o['sets'])) return { key: 'agent.toolSummary.sets', params: { count: o['sets'].length } }
+  if (Array.isArray(o['locations'])) return { key: 'agent.toolSummary.sets', params: { count: o['locations'].length } }
   if (Array.isArray(o['props'])) return { key: 'agent.toolSummary.props', params: { count: o['props'].length } }
-  if (Array.isArray(o['worldSettings']))
-    return { key: 'agent.toolSummary.worldSettings', params: { count: o['worldSettings'].length } }
+  if (Array.isArray(o['worldbuildingSettings']))
+    return { key: 'agent.toolSummary.worldbuildingSettings', params: { count: o['worldbuildingSettings'].length } }
   if (Array.isArray(o['assets'])) return { key: 'agent.toolSummary.assets', params: { count: o['assets'].length } }
   if (Array.isArray(o['attachments']))
     return { key: 'agent.toolSummary.attachments', params: { count: o['attachments'].length } }
@@ -233,9 +241,9 @@ export function summarizeTool(part: ToolPart): LocalizedText | null {
     return { key: 'agent.toolSummary.blocksWritten', params: { count: o['blockIds'].length } }
   if (o['deleted'] === true) return { key: 'agent.toolSummary.deleted' }
   if (o['deleted'] === false) return { key: 'agent.toolSummary.notDeleted' }
-  // 单个实体(角色/场地/道具/偏好条目等):尽量带出名称,否则只确认完成——
+  // 单个实体(角色/布景/道具/偏好条目等):尽量带出名称,否则只确认完成——
   // 刻意不展示原始 JSON,工具返回数据面向模型而非用户。
-  const entity = o['character'] ?? o['location'] ?? o['prop'] ?? o['worldSetting']
+  const entity = o['character'] ?? o['set'] ?? o['location'] ?? o['prop'] ?? o['worldbuildingSetting']
   if (entity && typeof entity === 'object') {
     const name = (entity as { name?: string }).name
     if (typeof name === 'string' && name) return { key: 'agent.toolSummary.entitySaved', params: { name } }
@@ -258,9 +266,9 @@ export type ChangeView = {
 
 const RESOURCE_KEYS: Record<ToolResource, string> = {
   character: 'agent.change.resource.character',
-  location: 'agent.change.resource.location',
+  set: 'agent.change.resource.set',
   prop: 'agent.change.resource.prop',
-  'world-setting': 'agent.change.resource.worldSetting',
+  'worldbuilding-setting': 'agent.change.resource.worldbuildingSetting',
   scene: 'agent.change.resource.scene',
   'storyboard-shot': 'agent.change.resource.storyboardShot',
   'production-roll': 'agent.change.resource.productionRoll',
@@ -292,7 +300,7 @@ export function describeToolChange(part: ToolPart): ChangeView {
   let target: LocalizedText | undefined
 
   if (output) {
-    const entity = output['character'] ?? output['location'] ?? output['prop'] ?? output['worldSetting']
+    const entity = output['character'] ?? output['set'] ?? output['prop'] ?? output['worldbuildingSetting']
     if (entity && typeof entity === 'object') {
       const entityName = (entity as { name?: string }).name
       if (typeof entityName === 'string' && entityName) target = { key: 'agent.change.targetName', params: { name: entityName } }

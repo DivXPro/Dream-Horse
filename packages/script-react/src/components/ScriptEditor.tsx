@@ -72,7 +72,7 @@ export type ScriptEditorProps = {
   /** Imperative access to the underlying Tiptap editor. */
   editorRef?: { current: Editor | null }
   /**
-   * External entity store for character/location/prop rows. When omitted the
+   * External entity store for character/set/prop rows. When omitted the
    * editor stays fully editable; entity pickers simply read an empty
    * dictionary (no dictionary row would be reachable by the caller).
    */

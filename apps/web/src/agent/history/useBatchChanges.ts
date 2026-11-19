@@ -6,7 +6,7 @@ import type { BlockChangeSet } from '@dreamloom/script-react'
 import type { BlockId, DramaSession } from '@dreamloom/script-core'
 import type { AgentClientConfig } from '../api.js'
 import { getBatchEvents } from './api.js'
-import { parseLocation } from './reconstruct.js'
+import { parseBlockLocation } from './reconstruct.js'
 
 export type BatchChanges = {
   changes: BlockChangeSet[]
@@ -32,7 +32,7 @@ function matchesDocument(session: DramaSession, change: BlockChangeSet): boolean
 
 /**
  * Read a batch's events and map each one back to its block text pair. Event
- * bodies are full block locations, so a missing or unparseable body reads as
+ * bodies are full block sets, so a missing or unparseable body reads as
  * empty text rather than throwing — a batch recorded in a broken shape still
  * shows what it can.
  */
@@ -46,8 +46,8 @@ export async function loadBatchChanges(opts: {
   const changes: BlockChangeSet[] = events.map((event) => ({
     blockId: event.blockId,
     kind: event.kind,
-    beforeText: parseLocation(event.beforeJson)?.node.text ?? '',
-    afterText: parseLocation(event.afterJson)?.node.text ?? '',
+    beforeText: parseBlockLocation(event.beforeJson)?.node.text ?? '',
+    afterText: parseBlockLocation(event.afterJson)?.node.text ?? '',
   }))
   // 删除永远装饰不出来(被删的块不在活文档里,没有锚点),所以只有非删除的
   // 变更能决定「这批到底画不画得出来」。删除不计入 stale,否则删过任何块的批次

@@ -1,7 +1,7 @@
 import { VideoGenError } from '../errors.js'
 import type { VideoGenCompiledPrompt } from '../types.js'
 
-export type SeedanceReferenceGroupKind = 'character' | 'location' | 'prop' | 'other'
+export type SeedanceReferenceGroupKind = 'character' | 'set' | 'prop' | 'other'
 
 export type SeedanceReferenceGroup = {
   kind: SeedanceReferenceGroupKind
@@ -16,7 +16,8 @@ type Owner = { kind: Exclude<SeedanceReferenceGroupKind, 'other'>; name: string 
 const OWNER_PATTERNS: { kind: Owner['kind']; pattern: RegExp }[] = [
   { kind: 'character', pattern: /角色「([^」]+)」/g },
   { kind: 'character', pattern: /音色「([^」]+)」/g },
-  { kind: 'location', pattern: /场地「([^」]+)」/g },
+  { kind: 'set', pattern: /布景「([^」]+)」/g },
+  { kind: 'set', pattern: /场地「([^」]+)」/g },
   { kind: 'prop', pattern: /道具「([^」]+)」/g },
 ]
 
@@ -39,7 +40,7 @@ function ownersOf(label: string | undefined): Owner[] {
 
 /**
  * Group reference materials by the entity encoded in their labels. The
- * service builds labels deterministically (`角色「…」`, `场地「…」`, …), so
+ * service builds labels deterministically (`角色「…」`, `布景「…」`, …), so
  * this keeps prompt numbering in lockstep with the content array.
  */
 export function groupSeedanceReferences(input: {
@@ -87,7 +88,7 @@ export function groupSeedanceReferences(input: {
 
   const kindRank: Record<SeedanceReferenceGroupKind, number> = {
     character: 0,
-    location: 1,
+    set: 1,
     prop: 2,
     other: 3,
   }
@@ -126,8 +127,8 @@ function groupLabel(group: SeedanceReferenceGroup): string {
   switch (group.kind) {
     case 'character':
       return `角色「${group.name}」`
-    case 'location':
-      return `场地「${group.name}」`
+    case 'set':
+      return `布景「${group.name}」`
     case 'prop':
       return `道具「${group.name}」`
     case 'other':
@@ -140,8 +141,8 @@ function mappingLine(group: SeedanceReferenceGroup): string | undefined {
   const imagePurpose =
     group.kind === 'character'
       ? '为外观'
-      : group.kind === 'location'
-        ? '为场景'
+      : group.kind === 'set'
+        ? '为布景空间'
         : group.kind === 'prop'
           ? '为道具外观'
           : '为参考'

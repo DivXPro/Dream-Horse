@@ -47,7 +47,7 @@ export function DebugPanel(props: DebugPanelProps) {
       {dictionary && (
         <div>
           实体字典: {liveDictionary.getCharacters().length} 角色 /{' '}
-          {liveDictionary.getLocations().length} 地点 / {liveDictionary.getProps().length} 道具
+          {liveDictionary.getSets().length} 地点 / {liveDictionary.getProps().length} 道具
         </div>
       )}
       <div>

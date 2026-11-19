@@ -1,6 +1,6 @@
 import type { EntityRefreshKind, EntityRelation, EntityStore } from '../entity-store.js'
 import { throwIfDramaMissing } from '../errors.js'
-import type { Character, Location, Prop, WorldSetting } from '../schema.js'
+import type { Character, Set, Prop, WorldbuildingSetting } from '../schema.js'
 
 /**
  * Asset store backed by the DreamLoom server's asset routes
@@ -13,7 +13,7 @@ export interface AssetStore {
     type:
       | 'character_avatar'
       | 'character_styling'
-      | 'location_image'
+      | 'set_image'
       | 'storyboard_shot'
       | 'production_image'
       | 'prop_image'
@@ -23,18 +23,18 @@ export interface AssetStore {
 }
 
 type CharacterListDto = { characters: Character[] }
-type LocationListDto = { locations: Location[] }
+type SetListDto = { sets: Set[] }
 type PropListDto = { props: Prop[] }
 type RelationListDto = { relations: EntityRelation[] }
-type WorldSettingListDto = { worldSettings: WorldSetting[] }
+type WorldbuildingSettingListDto = { worldbuildingSettings: WorldbuildingSetting[] }
 
 /**
  * EntityStore backed by the DreamLoom server's entity routes
- * (`<baseUrl>/dramas/<dramaId>/characters|locations|props[/relations]|world-settings`).
+ * (`<baseUrl>/dramas/<dramaId>/characters|sets|props[/relations]|worldbuilding-settings`).
  *
  * Write-through semantics (pinned by the EntityStore contract): upserts and
  * deletes mutate the local cache and notify subscribers SYNCHRONOUSLY, then
- * persist to the server in the background. World setting and prop writes serialize
+ * persist to the server in the background. Worldbuilding setting and prop writes serialize
  * per id; if the latest write fails, the cache is reconciled from the server,
  * subscribers are notified again, and the error is delivered to `onWriteError` listeners.
  * Deleting an id that is not in the cache is a no-op (no notify, no HTTP write),
@@ -54,17 +54,17 @@ export function createHttpEntityStore(
   const base = `${root}/dramas/${encodeURIComponent(dramaId)}`
 
   const characters = new Map<string, Character>()
-  const locations = new Map<string, Location>()
+  const sets = new Map<string, Set>()
   const props = new Map<string, Prop>()
   const propVersions = new Map<string, number>()
   const pendingPropWrites = new Map<string, number>()
   const propWriteChains = new Map<string, Promise<void>>()
   const characterRelations = new Map<string, EntityRelation>()
-  const locationRelations = new Map<string, EntityRelation>()
-  const worldSettings = new Map<string, WorldSetting>()
-  const worldSettingVersions = new Map<string, number>()
-  const pendingWorldSettingWrites = new Map<string, number>()
-  const worldSettingWriteChains = new Map<string, Promise<void>>()
+  const setRelations = new Map<string, EntityRelation>()
+  const worldbuildingSettings = new Map<string, WorldbuildingSetting>()
+  const worldbuildingSettingVersions = new Map<string, number>()
+  const pendingWorldbuildingSettingWrites = new Map<string, number>()
+  const worldbuildingSettingWriteChains = new Map<string, Promise<void>>()
   const listeners = new Set<() => void>()
   const errorListeners = new Set<(error: unknown) => void>()
   const notify = () => {
@@ -97,7 +97,7 @@ export function createHttpEntityStore(
   }
 
   // Per-kind reloaders replace server-owned state and propagate deletions.
-  // World settings and props additionally preserve entries with in-flight or newer writes.
+  // Worldbuilding settings and props additionally preserve entries with in-flight or newer writes.
   // Shared by the initial load and refresh().
   function replaceMap<T extends { id: string }>(map: Map<string, T>, items: T[]): void {
     map.clear()
@@ -108,9 +108,9 @@ export function createHttpEntityStore(
       const dto = await getJson<CharacterListDto>('/characters')
       replaceMap(characters, dto.characters)
     },
-    locations: async () => {
-      const dto = await getJson<LocationListDto>('/locations')
-      replaceMap(locations, dto.locations)
+    sets: async () => {
+      const dto = await getJson<SetListDto>('/sets')
+      replaceMap(sets, dto.sets)
     },
     props: async () => {
       const versionsAtStart = new Map(propVersions)
@@ -132,25 +132,25 @@ export function createHttpEntityStore(
       const dto = await getJson<RelationListDto>('/characters/relations')
       replaceMap(characterRelations, dto.relations)
     },
-    locationRelations: async () => {
-      const dto = await getJson<RelationListDto>('/locations/relations')
-      replaceMap(locationRelations, dto.relations)
+    setRelations: async () => {
+      const dto = await getJson<RelationListDto>('/sets/relations')
+      replaceMap(setRelations, dto.relations)
     },
-    worldSettings: async () => {
-      const versionsAtStart = new Map(worldSettingVersions)
-      const pendingAtStart = new Set(pendingWorldSettingWrites.keys())
-      const dto = await getJson<WorldSettingListDto>('/world-settings')
-      const next = new Map<string, WorldSetting>()
-      for (const setting of dto.worldSettings) next.set(setting.id, setting)
-      const ids = new Set([...versionsAtStart.keys(), ...worldSettingVersions.keys()])
+    worldbuildingSettings: async () => {
+      const versionsAtStart = new Map(worldbuildingSettingVersions)
+      const pendingAtStart = new Set(pendingWorldbuildingSettingWrites.keys())
+      const dto = await getJson<WorldbuildingSettingListDto>('/worldbuilding-settings')
+      const next = new Map<string, WorldbuildingSetting>()
+      for (const setting of dto.worldbuildingSettings) next.set(setting.id, setting)
+      const ids = new Set([...versionsAtStart.keys(), ...worldbuildingSettingVersions.keys()])
       for (const id of ids) {
-        const changed = versionsAtStart.get(id) !== worldSettingVersions.get(id)
-        if (!changed && !pendingAtStart.has(id) && !pendingWorldSettingWrites.has(id)) continue
-        const local = worldSettings.get(id)
+        const changed = versionsAtStart.get(id) !== worldbuildingSettingVersions.get(id)
+        if (!changed && !pendingAtStart.has(id) && !pendingWorldbuildingSettingWrites.has(id)) continue
+        const local = worldbuildingSettings.get(id)
         if (local === undefined) next.delete(id)
         else next.set(id, local)
       }
-      replaceMap(worldSettings, [...next.values()])
+      replaceMap(worldbuildingSettings, [...next.values()])
     },
   }
   const ALL_KINDS = Object.keys(loaders) as EntityRefreshKind[]
@@ -201,43 +201,43 @@ export function createHttpEntityStore(
     })
   }
 
-  function writeWorldSetting(
+  function writeWorldbuildingSetting(
     id: string,
-    next: WorldSetting | undefined,
+    next: WorldbuildingSetting | undefined,
     persist: () => Promise<void>,
   ): void {
-    if (next === undefined && !worldSettings.has(id)) return
-    const version = (worldSettingVersions.get(id) ?? 0) + 1
-    worldSettingVersions.set(id, version)
-    pendingWorldSettingWrites.set(id, (pendingWorldSettingWrites.get(id) ?? 0) + 1)
-    if (next === undefined) worldSettings.delete(id)
-    else worldSettings.set(id, next)
+    if (next === undefined && !worldbuildingSettings.has(id)) return
+    const version = (worldbuildingSettingVersions.get(id) ?? 0) + 1
+    worldbuildingSettingVersions.set(id, version)
+    pendingWorldbuildingSettingWrites.set(id, (pendingWorldbuildingSettingWrites.get(id) ?? 0) + 1)
+    if (next === undefined) worldbuildingSettings.delete(id)
+    else worldbuildingSettings.set(id, next)
     notify()
 
     let pendingReleased = false
     const releasePending = () => {
       if (pendingReleased) return
       pendingReleased = true
-      const pending = (pendingWorldSettingWrites.get(id) ?? 1) - 1
-      if (pending === 0) pendingWorldSettingWrites.delete(id)
-      else pendingWorldSettingWrites.set(id, pending)
+      const pending = (pendingWorldbuildingSettingWrites.get(id) ?? 1) - 1
+      if (pending === 0) pendingWorldbuildingSettingWrites.delete(id)
+      else pendingWorldbuildingSettingWrites.set(id, pending)
     }
-    const previousWrite = worldSettingWriteChains.get(id) ?? Promise.resolve()
+    const previousWrite = worldbuildingSettingWriteChains.get(id) ?? Promise.resolve()
     const write = previousWrite.catch(() => {}).then(persist)
       .catch(async (error: unknown) => {
-        if (worldSettingVersions.get(id) === version) {
+        if (worldbuildingSettingVersions.get(id) === version) {
           releasePending()
-          worldSettingVersions.delete(id)
+          worldbuildingSettingVersions.delete(id)
           try {
-            await refresh(['worldSettings'])
+            await refresh(['worldbuildingSettings'])
           } catch {}
         }
         notifyWriteError(error)
       })
       .finally(releasePending)
-    worldSettingWriteChains.set(id, write)
+    worldbuildingSettingWriteChains.set(id, write)
     const cleanup = () => {
-      if (worldSettingWriteChains.get(id) === write) worldSettingWriteChains.delete(id)
+      if (worldbuildingSettingWriteChains.get(id) === write) worldbuildingSettingWriteChains.delete(id)
     }
     void write.then(cleanup, cleanup)
   }
@@ -283,26 +283,26 @@ export function createHttpEntityStore(
     void write.then(cleanup, cleanup)
   }
 
-  const entityPath = (kind: 'characters' | 'locations', id: string): string =>
+  const entityPath = (kind: 'characters' | 'sets', id: string): string =>
     `/${kind}/${encodeURIComponent(id)}`
-  const relationPath = (kind: 'characters' | 'locations', id: string): string =>
+  const relationPath = (kind: 'characters' | 'sets', id: string): string =>
     `/${kind}/relations/${encodeURIComponent(id)}`
 
   return {
     ready,
     getCharacters: () => [...characters.values()],
     getCharacter: (id) => characters.get(id),
-    getLocations: () => [...locations.values()],
-    getLocation: (id) => locations.get(id),
+    getSets: () => [...sets.values()],
+    getSet: (id) => sets.get(id),
     getProps: () => [...props.values()],
     getProp: (id) => props.get(id),
     upsertCharacter: (character) =>
       writeThrough(characters, character.id, character, () =>
         send('PUT', entityPath('characters', character.id), character),
       ),
-    upsertLocation: (location) =>
-      writeThrough(locations, location.id, location, () =>
-        send('PUT', entityPath('locations', location.id), location),
+    upsertSet: (set) =>
+      writeThrough(sets, set.id, set, () =>
+        send('PUT', entityPath('sets', set.id), set),
       ),
     upsertProp: (prop) =>
       writeProp(prop.id, prop, () =>
@@ -314,20 +314,20 @@ export function createHttpEntityStore(
       ),
     deleteCharacter: (id) =>
       writeThrough(characters, id, undefined, () => send('DELETE', entityPath('characters', id))),
-    deleteLocation: (id) =>
-      writeThrough(locations, id, undefined, () => send('DELETE', entityPath('locations', id))),
-    getWorldSettings: () => [...worldSettings.values()],
-    getWorldSetting: (id) => worldSettings.get(id),
-    upsertWorldSetting: (setting) =>
-      writeWorldSetting(setting.id, setting, () =>
-        send('PUT', `/world-settings/${encodeURIComponent(setting.id)}`, setting),
+    deleteSet: (id) =>
+      writeThrough(sets, id, undefined, () => send('DELETE', entityPath('sets', id))),
+    getWorldbuildingSettings: () => [...worldbuildingSettings.values()],
+    getWorldbuildingSetting: (id) => worldbuildingSettings.get(id),
+    upsertWorldbuildingSetting: (setting) =>
+      writeWorldbuildingSetting(setting.id, setting, () =>
+        send('PUT', `/worldbuilding-settings/${encodeURIComponent(setting.id)}`, setting),
       ),
-    deleteWorldSetting: (id) =>
-      writeWorldSetting(id, undefined, () =>
-        send('DELETE', `/world-settings/${encodeURIComponent(id)}`),
+    deleteWorldbuildingSetting: (id) =>
+      writeWorldbuildingSetting(id, undefined, () =>
+        send('DELETE', `/worldbuilding-settings/${encodeURIComponent(id)}`),
       ),
     getCharacterRelations: () => [...characterRelations.values()],
-    getLocationRelations: () => [...locationRelations.values()],
+    getSetRelations: () => [...setRelations.values()],
     upsertCharacterRelation: (relation) =>
       writeThrough(characterRelations, relation.id, relation, () =>
         send('PUT', relationPath('characters', relation.id), relation),
@@ -336,13 +336,13 @@ export function createHttpEntityStore(
       writeThrough(characterRelations, id, undefined, () =>
         send('DELETE', relationPath('characters', id)),
       ),
-    upsertLocationRelation: (relation) =>
-      writeThrough(locationRelations, relation.id, relation, () =>
-        send('PUT', relationPath('locations', relation.id), relation),
+    upsertSetRelation: (relation) =>
+      writeThrough(setRelations, relation.id, relation, () =>
+        send('PUT', relationPath('sets', relation.id), relation),
       ),
-    deleteLocationRelation: (id) =>
-      writeThrough(locationRelations, id, undefined, () =>
-        send('DELETE', relationPath('locations', id)),
+    deleteSetRelation: (id) =>
+      writeThrough(setRelations, id, undefined, () =>
+        send('DELETE', relationPath('sets', id)),
       ),
     refresh,
     subscribe: (listener) => {

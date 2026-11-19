@@ -4,7 +4,7 @@ export const AGENT_PROMPT_EVENT = 'dreamloom:agent-prompt'
 
 export type AgentNodeReference = {
   type: 'production-node'
-  nodeType: 'location' | 'character' | 'prop' | 'image' | 'text' | 'roll' | 'shoot'
+  nodeType: 'set' | 'character' | 'prop' | 'image' | 'text' | 'roll' | 'shoot'
   label?: string | undefined
   entityId?: string | undefined
   episodeId: string
@@ -16,7 +16,7 @@ export type AgentPromptRequest = {
   text: string
   files?: File[] | undefined
   /**
-   * Migration bridge: character/prop/location/roll nodes also become visible,
+   * Migration bridge: character/prop/set/roll nodes also become visible,
    * persistent `data-resource-ref` user context parts. Image/text/shoot stay
    * legacy hidden metadata; this array remains for the existing read path.
    */

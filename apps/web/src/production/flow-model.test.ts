@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { createMemoryEntityStore } from '@dreamloom/script-core'
-import type { Character, CharacterId, Location, ProductionImageNode, ProductionRoll, ProductionShot, Prop, PropId } from '@dreamloom/script-core'
+import type { Character, CharacterId, Set, ProductionImageNode, ProductionRoll, ProductionShot, Prop, PropId } from '@dreamloom/script-core'
 import {
   buildSceneFlow,
   firstFrameShot,
@@ -35,8 +35,8 @@ const roll = (id: string, over: Partial<ProductionRoll> = {}): ProductionRoll =>
 const character = (id: string, over: Partial<Character> = {}): Character =>
   ({ id, name: id, color: 'slate', createdAt: 1, updatedAt: 1, ...over }) as Character
 
-const location = (id: string): Location =>
-  ({ id, name: '巷口便利店', createdAt: 1, updatedAt: 1 }) as Location
+const set = (id: string): Set =>
+  ({ id, name: '巷口便利店', createdAt: 1, updatedAt: 1 }) as Set
 
 const prop = (id: string): Prop =>
   ({ id, name: `道具${id}`, createdAt: 1, updatedAt: 1 }) as Prop
@@ -44,7 +44,7 @@ const prop = (id: string): Prop =>
 describe('buildSceneFlow (素材列 → 胶片节点 → 拍摄节点)', () => {
   it('素材列在最左,胶片节点居中,拍摄节点在最右', () => {
     const { nodes, edges } = buildSceneFlow({
-      location: location('loc_1'),
+      set: set('loc_1'),
       characters: [character('char_1'), character('char_2')],
       props: [prop('prop_1')],
       shots: [shot('pshot_1'), shot('pshot_2'), shot('pshot_3')],
@@ -56,14 +56,14 @@ describe('buildSceneFlow (素材列 → 胶片节点 → 拍摄节点)', () => {
     expect(nodes.map((n) => n.id).sort()).toEqual([
       'character:char_1',
       'character:char_2',
-      'location:loc_1',
       'prop:prop_1',
       'roll',
+      'set:loc_1',
       'shoot',
     ])
 
     // 素材列最左(x=0),胶片节点右移,拍摄节点更右。
-    const refs = nodes.filter((n) => ['location', 'character', 'prop'].includes(n.kind))
+    const refs = nodes.filter((n) => ['set', 'character', 'prop'].includes(n.kind))
     expect(refs.every((n) => n.x === 0)).toBe(true)
     expect(byId.get('roll')!.x).toBeGreaterThan(0)
     expect(byId.get('roll')!.y).toBe(0)
@@ -82,15 +82,15 @@ describe('buildSceneFlow (素材列 → 胶片节点 → 拍摄节点)', () => {
     expect(edges.filter((e) => e.kind === 'reference').map((e) => e.source).sort()).toEqual([
       'character:char_1',
       'character:char_2',
-      'location:loc_1',
       'prop:prop_1',
+      'set:loc_1',
     ])
     expect(edges.every((e) => e.target === 'shoot')).toBe(true)
   })
 
   it('默认拍摄节点位于 760px 宽胶片之外并保留 40px 间距', () => {
     const { nodes } = buildSceneFlow({
-      location: location('loc_1'),
+      set: set('loc_1'),
       characters: [],
       props: [],
       shots: [shot('pshot_1')],
@@ -102,7 +102,7 @@ describe('buildSceneFlow (素材列 → 胶片节点 → 拍摄节点)', () => {
 
   it('无素材时胶片节点顶到最左;无分镜时仍保留胶片节点与主线', () => {
     const { nodes, edges } = buildSceneFlow({
-      location: null,
+      set: null,
       characters: [],
       props: [],
       shots: [shot('pshot_1')],
@@ -120,21 +120,21 @@ describe('buildSceneFlow (素材列 → 胶片节点 → 拍摄节点)', () => {
       },
     ])
 
-    const empty = buildSceneFlow({ location: location('loc_1'), characters: [], props: [], shots: [] })
-    expect(empty.nodes.map((n) => n.kind).sort()).toEqual(['location', 'roll', 'shoot'])
+    const empty = buildSceneFlow({ set: set('loc_1'), characters: [], props: [], shots: [] })
+    expect(empty.nodes.map((n) => n.kind).sort()).toEqual(['roll', 'set', 'shoot'])
     expect(empty.edges.map((e) => e.kind).sort()).toEqual(['main', 'reference'])
   })
 
   it('完整素材卡片默认纵向排列时保留不重叠的间距', () => {
     const { nodes } = buildSceneFlow({
-      location: location('loc_1'),
+      set: set('loc_1'),
       characters: [character('char_1'), character('char_2')],
       props: [prop('prop_1')],
       shots: [],
     })
     const byId = new Map(nodes.map((node) => [node.id, node]))
     const ordered = [
-      byId.get('location:loc_1')!,
+      byId.get('set:loc_1')!,
       byId.get('character:char_1')!,
       byId.get('character:char_2')!,
       byId.get('prop:prop_1')!,
@@ -147,7 +147,7 @@ describe('buildSceneFlow (素材列 → 胶片节点 → 拍摄节点)', () => {
 
   it('隐藏当前卷移除的素材节点及其连线,不影响其他素材', () => {
     const { nodes, edges } = buildSceneFlow({
-      location: location('loc_1'),
+      set: set('loc_1'),
       characters: [character('char_1'), character('char_2')],
       props: [prop('prop_1')],
       shots: [shot('pshot_1')],
@@ -155,13 +155,13 @@ describe('buildSceneFlow (素材列 → 胶片节点 → 拍摄节点)', () => {
     })
 
     expect(nodes.map((node) => node.id)).toEqual([
-      'location:loc_1',
+      'set:loc_1',
       'character:char_2',
       'roll',
       'shoot',
     ])
     expect(edges.map((edge) => edge.id)).toEqual([
-      'location:loc_1->shoot',
+      'set:loc_1->shoot',
       'character:char_2->shoot',
       'roll->shoot',
     ])
@@ -169,7 +169,7 @@ describe('buildSceneFlow (素材列 → 胶片节点 → 拍摄节点)', () => {
 
   it('applies persisted position overrides over the auto layout', () => {
     const { nodes } = buildSceneFlow({
-      location: null,
+      set: null,
       characters: [],
       props: [],
       shots: [shot('pshot_1')],
@@ -182,7 +182,7 @@ describe('buildSceneFlow (素材列 → 胶片节点 → 拍摄节点)', () => {
 
   it('places image nodes after props and only connects explicit shoot references', () => {
     const { nodes, edges } = buildSceneFlow({
-      location: null,
+      set: null,
       characters: [],
       props: [prop('prop_1')],
       imageNodes: [
@@ -228,7 +228,7 @@ describe('buildSceneFlow (素材列 → 胶片节点 → 拍摄节点)', () => {
     const imageNodes = [
       { id: 'pimage_1' as ProductionImageNode['id'], prompt: '', createdAt: 1, updatedAt: 1 },
     ]
-    const input = { location: null, characters: [], props: [], shots: [shot('pshot_1')], imageNodes }
+    const input = { set: null, characters: [], props: [], shots: [shot('pshot_1')], imageNodes }
     const { nodes, edges } = buildSceneFlow(input)
     expect(nodes.find((node) => node.id === 'roll')?.x).toBeGreaterThan(0)
     expect(edges).toEqual([
@@ -243,7 +243,7 @@ describe('buildSceneFlow (素材列 → 胶片节点 → 拍摄节点)', () => {
     const currentRoll = roll('roll_1', { imageNodes })
     expect(currentRoll.imageNodes).toHaveLength(1)
     expect(firstFrameShot(input.shots)).toBeUndefined()
-    const prerequisites = { locationBound: true, characters: [], shots: input.shots }
+    const prerequisites = { setBound: true, characters: [], shots: input.shots }
     expect(missingShootPrerequisites(prerequisites)).toEqual([
       { key: 'production.prereq.needShotImage' },
       { key: 'production.prereq.segmentTooShort', params: { sec: 1 } },
@@ -252,7 +252,7 @@ describe('buildSceneFlow (素材列 → 胶片节点 → 拍摄节点)', () => {
 
   it('derives editable typed image input edges and keeps model edges fixed', () => {
     const { edges } = buildSceneFlow({
-      location: location('loc_1'),
+      set: set('loc_1'),
       characters: [character('char_1')],
       props: [prop('prop_1')],
       imageNodes: [
@@ -266,7 +266,7 @@ describe('buildSceneFlow (素材列 → 胶片节点 → 拍摄节点)', () => {
         {
           id: 'pimage_2' as ProductionImageNode['id'],
           prompt: '',
-          referenceNodeIds: ['image:pimage_1', 'character:char_1', 'location:loc_1', 'prop:prop_1'],
+          referenceNodeIds: ['image:pimage_1', 'character:char_1', 'set:loc_1', 'prop:prop_1'],
           createdAt: 2,
           updatedAt: 2,
         },
@@ -276,12 +276,12 @@ describe('buildSceneFlow (素材列 → 胶片节点 → 拍摄节点)', () => {
 
     expect(edges.filter((edge) => edge.editable)).toEqual([
       {
-        id: 'location:loc_1->shoot',
-        source: 'location:loc_1',
+        id: 'set:loc_1->shoot',
+        source: 'set:loc_1',
         target: 'shoot',
         kind: 'reference',
         editable: true,
-        targetHandle: 'location',
+        targetHandle: 'set',
       },
       {
         id: 'character:char_1->shoot',
@@ -316,12 +316,12 @@ describe('buildSceneFlow (素材列 → 胶片节点 → 拍摄节点)', () => {
         targetHandle: 'character',
       },
       {
-        id: 'location:loc_1->image:pimage_2:location',
-        source: 'location:loc_1',
+        id: 'set:loc_1->image:pimage_2:set',
+        source: 'set:loc_1',
         target: 'image:pimage_2',
         kind: 'reference',
         editable: true,
-        targetHandle: 'location',
+        targetHandle: 'set',
       },
       {
         id: 'prop:prop_1->image:pimage_2:prop',
@@ -339,49 +339,49 @@ describe('buildSceneFlow (素材列 → 胶片节点 → 拍摄节点)', () => {
 describe('resolveRollReferences (显性参考实体)', () => {
   it('合并自动推导与手动添加的实体,按 id 去重并保持顺序', () => {
     const refs = resolveRollReferences({
-      location: location('loc_1'),
+      set: set('loc_1'),
       characters: [character('char_1')],
       props: [prop('prop_1')],
       added: {
-        locations: [location('loc_2'), location('loc_1')],
+        sets: [set('loc_2'), set('loc_1')],
         characters: [character('char_2'), character('char_1')],
         props: [prop('prop_2')],
       },
     })
-    expect(refs.locations.map((item) => item.id)).toEqual(['loc_1', 'loc_2'])
+    expect(refs.sets.map((item) => item.id)).toEqual(['loc_1', 'loc_2'])
     expect(refs.characters.map((item) => item.id)).toEqual(['char_1', 'char_2'])
     expect(refs.props.map((item) => item.id)).toEqual(['prop_1', 'prop_2'])
   })
 
   it('隐藏的卡片不再算显性参考', () => {
     const refs = resolveRollReferences({
-      location: location('loc_1'),
+      set: set('loc_1'),
       characters: [character('char_1')],
       props: [],
       added: { characters: [character('char_2')] },
-      hiddenNodeIds: ['location:loc_1', 'character:char_2'],
+      hiddenNodeIds: ['set:loc_1', 'character:char_2'],
     })
-    expect(refs.locations).toEqual([])
+    expect(refs.sets).toEqual([])
     expect(refs.characters.map((item) => item.id)).toEqual(['char_1'])
     expect(refs.props).toEqual([])
   })
 })
 
 describe('buildSceneFlow 手动添加的素材节点', () => {
-  it('添加的场地/角色/道具进入素材列并汇入拍摄节点', () => {
+  it('添加的布景/角色/道具进入素材列并汇入拍摄节点', () => {
     const { nodes, edges } = buildSceneFlow({
-      location: location('loc_1'),
+      set: set('loc_1'),
       characters: [character('char_1')],
       props: [],
       shots: [shot('pshot_1')],
       added: {
-        locations: [location('loc_2')],
+        sets: [set('loc_2')],
         characters: [character('char_2')],
         props: [prop('prop_9')],
       },
     })
     const byId = new Map(nodes.map((node) => [node.id, node.id]))
-    for (const id of ['location:loc_2', 'character:char_2', 'prop:prop_9']) {
+    for (const id of ['set:loc_2', 'character:char_2', 'prop:prop_9']) {
       expect(byId.has(id)).toBe(true)
       expect(edges.some((edge) => edge.source === id && edge.target === 'shoot')).toBe(true)
     }
@@ -389,7 +389,7 @@ describe('buildSceneFlow 手动添加的素材节点', () => {
 
   it('添加与自动推导重复的实体只画一张卡;隐藏的添加节点不出现', () => {
     const { nodes } = buildSceneFlow({
-      location: location('loc_1'),
+      set: set('loc_1'),
       characters: [character('char_1')],
       props: [],
       shots: [],
@@ -400,17 +400,17 @@ describe('buildSceneFlow 手动添加的素材节点', () => {
     expect(nodes.some((node) => node.id === 'character:char_2')).toBe(false)
   })
 
-  it('多个场地纵向排列不重叠,角色跟在场地之后', () => {
+  it('多个布景纵向排列不重叠,角色跟在布景之后', () => {
     const { nodes } = buildSceneFlow({
-      location: location('loc_1'),
+      set: set('loc_1'),
       characters: [character('char_1')],
       props: [],
       shots: [],
-      added: { locations: [location('loc_2')] },
+      added: { sets: [set('loc_2')] },
     })
     const byId = new Map(nodes.map((node) => [node.id, node]))
-    const loc1 = byId.get('location:loc_1')!
-    const loc2 = byId.get('location:loc_2')!
+    const loc1 = byId.get('set:loc_1')!
+    const loc2 = byId.get('set:loc_2')!
     const char1 = byId.get('character:char_1')!
     expect(loc2.y - loc1.y).toBeGreaterThanOrEqual(500)
     expect(char1.y - loc2.y).toBeGreaterThanOrEqual(500)
@@ -420,12 +420,12 @@ describe('buildSceneFlow 手动添加的素材节点', () => {
 describe('missingShootPrerequisites', () => {
   it('reports every unmet item in display order', () => {
     const missing = missingShootPrerequisites({
-      locationBound: false,
+      setBound: false,
       characters: [character('char_1'), character('char_2', { avatarAssetId: 'asset_1' })],
       shots: [shot('pshot_1', { durationMs: 5000 })],
     })
     expect(missing).toEqual([
-      { key: 'production.prereq.locationBound' },
+      { key: 'production.prereq.setBound' },
       { key: 'production.prereq.characterAvatars', params: { names: ['char_1'] } },
       { key: 'production.prereq.needShotImage' },
     ])
@@ -434,7 +434,7 @@ describe('missingShootPrerequisites', () => {
   it('is empty when everything is ready', () => {
     expect(
       missingShootPrerequisites({
-        locationBound: true,
+        setBound: true,
         characters: [character('char_1', { avatarAssetId: 'asset_1' })],
         shots: [shot('pshot_1', { durationMs: 5000, imageAssetId: 'asset_2' })],
       }),
@@ -443,28 +443,28 @@ describe('missingShootPrerequisites', () => {
 
   it('requires at least one production shot', () => {
     expect(
-      missingShootPrerequisites({ locationBound: true, characters: [], shots: [] }),
+      missingShootPrerequisites({ setBound: true, characters: [], shots: [] }),
     ).toEqual([{ key: 'production.prereq.needShot' }, { key: 'production.prereq.needShotImage' }])
   })
 
   it('时长约束:不足 1s 的分镜段(含未设置)与超出 15s 的卷都进清单', () => {
     expect(
       missingShootPrerequisites({
-        locationBound: true,
+        setBound: true,
         characters: [],
         shots: [shot('pshot_1', { imageAssetId: 'a' })],
       }),
     ).toEqual([{ key: 'production.prereq.segmentTooShort', params: { sec: 1 } }])
     expect(
       missingShootPrerequisites({
-        locationBound: true,
+        setBound: true,
         characters: [],
         shots: [shot('pshot_1', { durationMs: 500, imageAssetId: 'a' })],
       }),
     ).toEqual([{ key: 'production.prereq.segmentTooShort', params: { sec: 1 } }])
     expect(
       missingShootPrerequisites({
-        locationBound: true,
+        setBound: true,
         characters: [],
         shots: [
           shot('pshot_1', { durationMs: 9000, imageAssetId: 'a' }),
@@ -475,7 +475,7 @@ describe('missingShootPrerequisites', () => {
     // 恰好 15s 可以开拍。
     expect(
       missingShootPrerequisites({
-        locationBound: true,
+        setBound: true,
         characters: [],
         shots: [
           shot('pshot_1', { durationMs: 8000, imageAssetId: 'a' }),
@@ -488,7 +488,7 @@ describe('missingShootPrerequisites', () => {
   it('budgetSec 覆盖默认 15s 上限,文案跟着预算走', () => {
     expect(
       missingShootPrerequisites({
-        locationBound: true,
+        setBound: true,
         characters: [],
         shots: [shot('pshot_1', { durationMs: 6000, imageAssetId: 'a' })],
         budgetSec: 5,
@@ -497,7 +497,7 @@ describe('missingShootPrerequisites', () => {
     // 同样的分镜在默认预算(15s)下不超。
     expect(
       missingShootPrerequisites({
-        locationBound: true,
+        setBound: true,
         characters: [],
         shots: [shot('pshot_1', { durationMs: 6000, imageAssetId: 'a' })],
       }),

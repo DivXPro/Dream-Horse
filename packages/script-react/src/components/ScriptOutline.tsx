@@ -99,7 +99,7 @@ function OutlineSceneList({
   let previous: SceneRef | null = null
   const numbers = new Map<string, number | null>()
   projection.scenes.forEach((scene, index) => {
-    const ref: SceneRef = { intExt: scene.intExt, locationId: scene.locationId }
+    const ref: SceneRef = { intExt: scene.intExt, setId: scene.setId }
     numbers.set(scene.sceneId, deriveSceneNumber(previous, ref, index, config))
     previous = ref
   })
@@ -139,7 +139,7 @@ function OutlineSceneList({
 }
 
 /**
- * 大纲行的场标题:固定亚洲格式「地点 日夜 内/外」,不随编辑器格式切换
+ * 大纲行的场标题:固定亚洲格式「布景 日夜 内/外」,不随编辑器格式切换
  * (format prop 保留给编辑器正文,大纲是导航列表,统一版式更易扫读);
  * 日夜与场内外用 .dl-outline-meta 浅色呈现。解析不出字段时回退原文。
  */
@@ -158,7 +158,7 @@ function OutlineHeading({
   if (!fields) return <>{scene.headingText}</>
   return (
     <>
-      {fields.location}{' '}
+      {fields.set}{' '}
       <span className="dl-outline-meta">
         {timeOfDayLabel(fields.timeOfDay)} {intExtLabel(scene.intExt)}
       </span>

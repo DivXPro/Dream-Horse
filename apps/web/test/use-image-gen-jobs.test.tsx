@@ -97,7 +97,7 @@ describe('useImageGenJobs', () => {
         status: 'succeeded',
         assetIds: ['asset_other'],
         createdAt: 10,
-        request: { ...job({}).request, refId: 'location_001', targetAssetType: 'location_image' },
+        request: { ...job({}).request, refId: 'set_001', targetAssetType: 'set_image' },
       }),
     ]
     const { fetchFn } = fakeApi(() => jobs)
@@ -113,7 +113,7 @@ describe('useImageGenJobs', () => {
       succeededJobId: 'j_ok',
       failedJob: null,
     })
-    expect(result.current.stateForRef('location_001')).toEqual({
+    expect(result.current.stateForRef('set_001')).toEqual({
       activeJob: null,
       assetId: 'asset_other',
       succeededJobId: 'j_other',
@@ -180,16 +180,16 @@ describe('useImageGenJobs', () => {
     await act(async () => {
       created = await result.current.createJob({
         prompt: '码头堪景',
-        targetAssetType: 'location_image',
-        refId: 'location_001',
+        targetAssetType: 'set_image',
+        refId: 'set_001',
       })
     })
     expect(created.id).toBe('imgjob_new')
     const post = calls.find((c) => c.init.method === 'POST')
     expect(JSON.parse(String(post?.init.body))).toMatchObject({
       prompt: '码头堪景',
-      targetAssetType: 'location_image',
-      refId: 'location_001',
+      targetAssetType: 'set_image',
+      refId: 'set_001',
     })
     // The POST response carries request.refId from the factory default — the
     // new job is indexed under it without waiting for a refresh.

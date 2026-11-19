@@ -391,7 +391,7 @@ export function historyRoutes(app: FastifyInstance): void {
       }
     }
 
-    // 与 entities.ts 的 props / world-settings 同理:setWhere 让冲突分支只在
+    // 与 entities.ts 的 props / worldbuilding-settings 同理:setWhere 让冲突分支只在
     // 该 id 属于本剧目时生效,返回空行即跨剧目抢占 → 409,无竞态窗口。
     // 这里是归属的权威裁决(上面的预检只是把常见情形提前成无写入的 409,
     // 并发抢占仍由 returning 的空结果兜住)。

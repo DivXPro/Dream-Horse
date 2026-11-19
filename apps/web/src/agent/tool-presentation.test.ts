@@ -36,6 +36,7 @@ describe('tool impact', () => {
   test('missing metadata falls back to legacy read names only', () => {
     expect(toolImpactOf(part({ type: 'tool-read_script' }))).toBe('read')
     expect(toolImpactOf(part({ type: 'tool-get_shots_by_scene' }))).toBe('read')
+    expect(toolImpactOf(part({ type: 'tool-list_locations' }))).toBe('read')
     // 旧写工具与未知工具不得默认折叠成 read。
     expect(toolImpactOf(part({ type: 'tool-delete_character' }))).toBe('unknown')
     expect(toolImpactOf(part({ type: 'tool-get_job_status' }))).toBe('unknown')
@@ -54,7 +55,7 @@ describe('tool impact', () => {
   })
 
   test('legacy whitelist contains only read-only tools', () => {
-    expect(LEGACY_READ_TOOL_NAMES.has('list_world_settings')).toBe(true)
+    expect(LEGACY_READ_TOOL_NAMES.has('list_worldbuilding_settings')).toBe(true)
     expect(LEGACY_READ_TOOL_NAMES.has('load_agent_skill')).toBe(true)
     expect(LEGACY_READ_TOOL_NAMES.has('create_scene')).toBe(false)
     expect(LEGACY_READ_TOOL_NAMES.has('get_job_status')).toBe(false)
@@ -64,10 +65,16 @@ describe('tool impact', () => {
 describe('tool labels', () => {
   test('known tools map to agent.tool keys', () => {
     expect(toolLabelKey('list_characters')).toBe('agent.tool.listCharacters')
-    expect(toolLabelKey('list_world_settings')).toBe('agent.tool.listWorldSettings')
+    expect(toolLabelKey('list_worldbuilding_settings')).toBe('agent.tool.listWorldbuildingSettings')
     expect(toolLabelKey('read_attachment')).toBe('agent.tool.readAttachment')
     expect(toolLabelKey('create_production_shots')).toBe('agent.tool.createProductionShots')
-    expect(toolLabelKey('upsert_location_relation')).toBe('agent.tool.upsertLocationRelation')
+    expect(toolLabelKey('upsert_set_relation')).toBe('agent.tool.upsertSetRelation')
+    expect(toolLabelKey('list_locations')).toBe('agent.tool.listSets')
+    expect(toolLabelKey('upsert_location')).toBe('agent.tool.upsertSet')
+    expect(toolLabelKey('delete_location')).toBe('agent.tool.deleteSet')
+    expect(toolLabelKey('generate_location_image')).toBe('agent.tool.generateSetImage')
+    expect(toolLabelKey('upsert_location_relation')).toBe('agent.tool.upsertSetRelation')
+    expect(toolLabelKey('delete_location_relation')).toBe('agent.tool.deleteSetRelation')
   })
 
   test('unknown tools have no label key (caller falls back to the raw name)', () => {
@@ -83,9 +90,20 @@ describe('tool summaries', () => {
     })
   })
 
-  test('list counts for world settings and attachments', () => {
-    expect(summarizeTool(part({ type: 'tool-list_world_settings', output: { worldSettings: [{}, {}] } }))).toEqual({
-      key: 'agent.toolSummary.worldSettings',
+  test('legacy location outputs retain set summaries', () => {
+    expect(summarizeTool(part({ type: 'tool-list_locations', output: { locations: [{}, {}] } }))).toEqual({
+      key: 'agent.toolSummary.sets',
+      params: { count: 2 },
+    })
+    expect(summarizeTool(part({ type: 'tool-upsert_location', output: { location: { name: '旧货码头' } } }))).toEqual({
+      key: 'agent.toolSummary.entitySaved',
+      params: { name: '旧货码头' },
+    })
+  })
+
+  test('list counts for worldbuilding settings and attachments', () => {
+    expect(summarizeTool(part({ type: 'tool-list_worldbuilding_settings', output: { worldbuildingSettings: [{}, {}] } }))).toEqual({
+      key: 'agent.toolSummary.worldbuildingSettings',
       params: { count: 2 },
     })
     expect(summarizeTool(part({ type: 'tool-list_session_attachments', output: { attachments: [{}] } }))).toEqual({

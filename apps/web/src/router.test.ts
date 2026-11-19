@@ -10,6 +10,13 @@ beforeEach(() => {
 })
 
 describe('旧路径迁移', () => {
+  test('旧布景路径改写为 sets 并保留查询串', () => {
+    location.hash = '#/dramas/dreamloom/locations?focus=set_1'
+    const { result } = renderHook(() => useHashRoute())
+    expect(location.hash).toBe('#/dramas/dreamloom/sets?focus=set_1')
+    expect(result.current.route).toEqual({ name: 'sets', dramaId: 'dreamloom' })
+  })
+
   test('旧 #/scripts 路径就地改写为 #/dramas,并保留子路径与查询串', () => {
     location.hash = `#/scripts/${WS}/storyboard/episode_001/board`
     const { result } = renderHook(() => useHashRoute())
@@ -107,14 +114,21 @@ describe('drama module routes', () => {
     expect(result.current.route).toEqual({ name: 'props', dramaId: WS })
   })
 
-  test('worldview parses and keeps drama ID when navigating from another module', () => {
-    location.hash = `#/dramas/${WS}/worldview`
+  test('worldbuilding parses and keeps drama ID when navigating from another module', () => {
+    location.hash = `#/dramas/${WS}/worldbuilding`
     const { result } = renderHook(() => useHashRoute())
-    expect(result.current.route).toEqual({ name: 'worldview', dramaId: WS })
+    expect(result.current.route).toEqual({ name: 'worldbuilding', dramaId: WS })
     act(() => result.current.navigate({ name: 'characters' }))
     expect(location.hash).toBe(`#/dramas/${WS}/characters`)
-    act(() => result.current.navigate({ name: 'worldview' }))
-    expect(location.hash).toBe(`#/dramas/${WS}/worldview`)
+    act(() => result.current.navigate({ name: 'worldbuilding' }))
+    expect(location.hash).toBe(`#/dramas/${WS}/worldbuilding`)
+  })
+
+  test('legacy worldview hashes resolve to worldbuilding', () => {
+    location.hash = `#/dramas/${WS}/worldview`
+    const { result } = renderHook(() => useHashRoute())
+    expect(result.current.route).toEqual({ name: 'worldbuilding', dramaId: WS })
+    expect(location.hash).toBe(`#/dramas/${WS}/worldbuilding`)
   })
 })
 

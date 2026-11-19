@@ -1,22 +1,22 @@
 import { useEffect, useState } from 'react'
-import { MapPin, Package, Users } from '@phosphor-icons/react'
+import { Package, Park, Users } from '@phosphor-icons/react'
 import type { TFunction } from 'i18next'
 import {
   CHARACTER_GENDER_OPTIONS,
   characterColorHex,
 } from '@dreamloom/script-core'
-import type { AssetStore, Character, Location, Prop } from '@dreamloom/script-core'
+import type { AssetStore, Character, Set, Prop } from '@dreamloom/script-core'
 import { cn } from '@/lib/utils'
 import { useTranslation } from '@/i18n'
 import { ImageArea } from '../components/ImageArea.js'
 import { Tooltip, TooltipContent, TooltipTrigger } from '../components/ui/tooltip.js'
 import { characterLookAssetId } from '../entities/character-look.js'
 
-export type ProductionEntityKind = 'character' | 'location' | 'prop'
+export type ProductionEntityKind = 'character' | 'set' | 'prop'
 
 export type ProductionEntityRef =
   | { kind: 'character'; entity: Character }
-  | { kind: 'location'; entity: Location }
+  | { kind: 'set'; entity: Set }
   | { kind: 'prop'; entity: Prop }
 
 type ProductionEntityCardProps = ProductionEntityRef & {
@@ -58,17 +58,17 @@ export function productionEntityMeta(
       .join(' · ')
     return meta === '' ? undefined : meta
   }
-  if (ref.kind === 'location') return ref.entity.groupName
+  if (ref.kind === 'set') return ref.entity.groupName
   return ref.entity.category || t('script.mentionCard.uncategorized')
 }
 
 export function ProductionEntityCard(props: ProductionEntityCardProps) {
   const { kind, assetStore } = props
   const character = props.kind === 'character' ? props.entity : undefined
-  const location = props.kind === 'location' ? props.entity : undefined
+  const set = props.kind === 'set' ? props.entity : undefined
   const prop = props.kind === 'prop' ? props.entity : undefined
-  const entityId = character?.id ?? location?.id ?? prop?.id ?? ''
-  const entityName = character?.name ?? location?.name ?? prop?.name ?? ''
+  const entityId = character?.id ?? set?.id ?? prop?.id ?? ''
+  const entityName = character?.name ?? set?.name ?? prop?.name ?? ''
   const { t } = useTranslation()
   const [activeIndex, setActiveIndex] = useState(0)
 
@@ -94,21 +94,21 @@ export function ProductionEntityCard(props: ProductionEntityCardProps) {
       t('entity.cardGrid.threeViewTab'),
       t('script.mentionCard.threeViewAlt', { name: character.name }),
     )
-  } else if (location !== undefined) {
+  } else if (set !== undefined) {
     addImage(
-      location.imageAssetId,
+      set.imageAssetId,
       t('entity.cardGrid.mainImage.scout'),
-      t('script.mentionCard.scoutRef', { name: location.name }),
+      t('script.mentionCard.scoutRef', { name: set.name }),
     )
     addImage(
-      location.topViewAssetId,
+      set.topViewAssetId,
       t('entity.multiView.topViewTab'),
-      t('entity.multiView.altTopView', { name: location.name }),
+      t('entity.multiView.altTopView', { name: set.name }),
     )
     addImage(
-      location.multiViewAssetId,
+      set.multiViewAssetId,
       t('entity.multiView.multiViewTab'),
-      t('entity.multiView.altMultiView', { name: location.name }),
+      t('entity.multiView.altMultiView', { name: set.name }),
     )
   } else if (prop !== undefined) {
     addImage(prop.imageAssetId, t('production.toolbar.kind.prop'), prop.name)
@@ -122,14 +122,14 @@ export function ProductionEntityCard(props: ProductionEntityCardProps) {
   const description =
     character !== undefined
       ? character.bio || character.appearance || t('script.mentionCard.bioFallback')
-      : location !== undefined
-        ? location.description || t('script.mentionCard.locationDescriptionFallback')
+      : set !== undefined
+        ? set.description || t('script.mentionCard.setDescriptionFallback')
         : prop?.description || t('script.mentionCard.descriptionFallback')
   const accent =
     character !== undefined
       ? (characterColorHex(character.color) ?? FALLBACK_ACCENT)
       : FALLBACK_ACCENT
-  const KindIcon = kind === 'character' ? Users : kind === 'location' ? MapPin : Package
+  const KindIcon = kind === 'character' ? Users : kind === 'set' ? Park : Package
   const showOverlay = images.length > 1 || description.length > 0
 
   return (

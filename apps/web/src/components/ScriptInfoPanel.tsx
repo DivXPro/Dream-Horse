@@ -42,7 +42,7 @@ export function ScriptInfoPanel(props: ScriptInfoPanelProps) {
     { label: t('script.infoPanel.shots'), value: props.shotCount },
     { label: t('script.infoPanel.chars'), value: charCount },
     { label: t('script.infoPanel.characters'), value: projection.stats.characters },
-    { label: t('script.infoPanel.locations'), value: projection.stats.locations },
+    { label: t('script.infoPanel.sets'), value: projection.stats.sets },
   ]
 
   return (

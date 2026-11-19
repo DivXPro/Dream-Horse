@@ -159,7 +159,7 @@ describe('EntityCardGrid 生图/上传互斥', () => {
 })
 
 describe('EntityCardGrid 生图按钮显隐', () => {
-  test('未配置 gen 且未声明 hideGen:仍渲染禁用的「即将上线」占位(角色/场地行为不变)', () => {
+  test('未配置 gen 且未声明 hideGen:仍渲染禁用的「即将上线」占位(角色/布景行为不变)', () => {
     render(<EntityCardGrid items={[makeItem({ gen: undefined })]} onEdit={() => {}} onUpload={() => {}} />)
     const gen = screen.getByTestId('gen-image-character_1') as HTMLButtonElement
     expect(gen.disabled).toBe(true)

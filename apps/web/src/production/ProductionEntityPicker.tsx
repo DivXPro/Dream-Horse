@@ -1,12 +1,12 @@
 import { useState } from 'react'
-import { MapPin, Package, User } from '@phosphor-icons/react'
+import { Package, Park, User } from '@phosphor-icons/react'
 import type { AssetStore } from '@dreamloom/script-core'
 import { InputClear } from '@/components/ui/input-clear'
 import { useTranslation } from '@/i18n'
 import { useProductionFlow } from './flow-context.js'
 import { characterLookAssetId } from '../entities/character-look.js'
 
-export type ProductionEntityKind = 'character' | 'prop' | 'location'
+export type ProductionEntityKind = 'character' | 'prop' | 'set'
 
 export type ProductionEntityGroup = {
   kind: ProductionEntityKind
@@ -58,10 +58,10 @@ export function useProductionEntityGroups(): ProductionEntityGroup[] {
       })),
     },
     {
-      kind: 'location',
-      label: t('production.toolbar.kind.location'),
-      icon: MapPin,
-      entities: entityStore.getLocations().map((entity) => ({
+      kind: 'set',
+      label: t('production.toolbar.kind.set'),
+      icon: Park,
+      entities: entityStore.getSets().map((entity) => ({
         id: entity.id,
         name: entity.name,
         description: entity.description || undefined,

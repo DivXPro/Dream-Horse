@@ -770,7 +770,7 @@ describe('ProductionView 场次导航与泳道', () => {
     fireEvent.click(await screen.findByTestId('scene-rail-item-scene_002'))
     await waitFor(() => expect(location.hash).toBe('#/dramas/drama_test/production/episode_001/scene_002'))
     // scene_002 有空卷(无制片分镜、无出场角色);有地点(茶馆后门)。
-    expect(await screen.findByTestId('flow-location-location_002')).toBeInTheDocument()
+    expect(await screen.findByTestId('flow-set-set_002')).toBeInTheDocument()
     expect(screen.queryByTestId(/rf-node-shot:/)).not.toBeInTheDocument()
     expect(screen.queryByTestId(/rf-node-roll:/)).not.toBeInTheDocument()
   })
@@ -947,12 +947,12 @@ describe('ProductionView 场次导航与泳道', () => {
 
   test('场景与角色节点渲染只读阅览卡并可切换已有视图', async () => {
     const { session, entityStore } = makeWorld()
-    const location = entityStore.getLocation('location_001')!
-    entityStore.upsertLocation({
-      ...location,
-      imageAssetId: 'asset_location',
-      topViewAssetId: 'asset_location_top',
-      multiViewAssetId: 'asset_location_multi',
+    const set = entityStore.getSet('set_001')!
+    entityStore.upsertSet({
+      ...set,
+      imageAssetId: 'asset_set',
+      topViewAssetId: 'asset_set_top',
+      multiViewAssetId: 'asset_set_multi',
     })
     const character = entityStore.getCharacter('character_001')!
     entityStore.upsertCharacter({
@@ -967,14 +967,14 @@ describe('ProductionView 场次导航与泳道', () => {
     upsertProductionShot(session, { rollId: roll.id })
     renderView(session, entityStore)
 
-    const locationNode = await screen.findByTestId('flow-location-location_001')
-    const locationCard = within(locationNode).getByTestId('production-entity-card-location_001')
-    const locationMedia = within(locationCard).getByTestId('production-entity-media-location_001')
-    expect(within(locationMedia).getByRole('img', { name: '场地「旧货码头」堪景图' })).toBeInTheDocument()
-    expect(within(locationCard).queryByRole('button', { name: '编辑' })).not.toBeInTheDocument()
-    expect(within(locationCard).queryByRole('button', { name: '删除堪景图' })).not.toBeInTheDocument()
-    fireEvent.click(within(locationCard).getByTestId('production-entity-image-location_001-1'))
-    expect(within(locationMedia).getByRole('img', { name: '旧货码头俯视图' })).toBeInTheDocument()
+    const setNode = await screen.findByTestId('flow-set-set_001')
+    const setCard = within(setNode).getByTestId('production-entity-card-set_001')
+    const setMedia = within(setCard).getByTestId('production-entity-media-set_001')
+    expect(within(setMedia).getByRole('img', { name: '布景「旧货码头」堪景图' })).toBeInTheDocument()
+    expect(within(setCard).queryByRole('button', { name: '编辑' })).not.toBeInTheDocument()
+    expect(within(setCard).queryByRole('button', { name: '删除堪景图' })).not.toBeInTheDocument()
+    fireEvent.click(within(setCard).getByTestId('production-entity-image-set_001-1'))
+    expect(within(setMedia).getByRole('img', { name: '旧货码头俯视图' })).toBeInTheDocument()
 
     const characterNode = screen.getByTestId('flow-character-character_001')
     const characterCard = within(characterNode).getByTestId('production-entity-card-character_001')
@@ -992,16 +992,16 @@ describe('ProductionView 场次导航与泳道', () => {
     upsertProductionShot(session, { rollId: roll.id })
     renderView(session, entityStore)
 
-    const locationNode = await screen.findByTestId('flow-location-location_001')
-    const locationTitle = within(locationNode).getByTestId('flow-location-location_001-title-row')
-    expect(locationTitle.firstElementChild).toHaveClass('justify-start')
-    expect(within(locationNode).queryByText('场景地点')).not.toBeInTheDocument()
-    expect(within(locationTitle).getByText('旧货码头')).toBeInTheDocument()
-    const locationIcon = locationTitle.querySelector('[aria-hidden="true"]')
-    expect(locationIcon).toHaveClass('size-4', '[&_svg]:size-3.5')
-    expect(locationIcon?.querySelector('svg')).toHaveClass('size-3.5')
-    expect(locationTitle.closest('[data-testid$="-surface"]')).toBeNull()
-    expect(within(locationNode).getByTestId('production-entity-card-location_001')).toBeInTheDocument()
+    const setNode = await screen.findByTestId('flow-set-set_001')
+    const setTitle = within(setNode).getByTestId('flow-set-set_001-title-row')
+    expect(setTitle.firstElementChild).toHaveClass('justify-start')
+    expect(within(setNode).queryByText('场景地点')).not.toBeInTheDocument()
+    expect(within(setTitle).getByText('旧货码头')).toBeInTheDocument()
+    const setIcon = setTitle.querySelector('[aria-hidden="true"]')
+    expect(setIcon).toHaveClass('size-4', '[&_svg]:size-3.5')
+    expect(setIcon?.querySelector('svg')).toHaveClass('size-3.5')
+    expect(setTitle.closest('[data-testid$="-surface"]')).toBeNull()
+    expect(within(setNode).getByTestId('production-entity-card-set_001')).toBeInTheDocument()
     const characterNode = screen.getByTestId('flow-character-character_001')
     const characterTitle = within(characterNode).getByTestId('flow-character-character_001-title-row')
     expect(within(characterNode).queryByText('出场角色')).not.toBeInTheDocument()
@@ -1011,28 +1011,28 @@ describe('ProductionView 场次导航与泳道', () => {
 
   test('阅览卡整体可拖动,预览与图库控件仍排除画布拖拽', async () => {
     const { session, entityStore } = makeWorld()
-    const location = entityStore.getLocation('location_001')!
-    entityStore.upsertLocation({
-      ...location,
-      imageAssetId: 'asset_location',
-      topViewAssetId: 'asset_location_top',
+    const set = entityStore.getSet('set_001')!
+    entityStore.upsertSet({
+      ...set,
+      imageAssetId: 'asset_set',
+      topViewAssetId: 'asset_set_top',
     })
     const roll = addRoll(session, { sceneId: 'scene_001' as SceneId })
     upsertProductionShot(session, { rollId: roll.id })
     renderView(session, entityStore)
 
-    const locationNode = await screen.findByTestId('flow-location-location_001')
-    const locationCard = within(locationNode).getByTestId('production-entity-card-location_001')
-    expect(locationCard.closest('.nodrag')).toBeNull()
-    expect(within(locationNode).getByText('旧货码头').closest('.nodrag')).toBeNull()
+    const setNode = await screen.findByTestId('flow-set-set_001')
+    const setCard = within(setNode).getByTestId('production-entity-card-set_001')
+    expect(setCard.closest('.nodrag')).toBeNull()
+    expect(within(setNode).getByText('旧货码头').closest('.nodrag')).toBeNull()
     expect(
-      within(locationCard).getByRole('button', { name: '预览图片' }).closest('.nodrag'),
+      within(setCard).getByRole('button', { name: '预览图片' }).closest('.nodrag'),
     ).not.toBeNull()
     expect(
-      within(locationCard).getByTestId('production-entity-image-location_001-1').closest('.nodrag'),
+      within(setCard).getByTestId('production-entity-image-set_001-1').closest('.nodrag'),
     ).not.toBeNull()
-    expect(within(locationCard).queryByRole('button', { name: '编辑' })).not.toBeInTheDocument()
-    expect(within(locationCard).queryByRole('button', { name: '删除堪景图' })).not.toBeInTheDocument()
+    expect(within(setCard).queryByRole('button', { name: '编辑' })).not.toBeInTheDocument()
+    expect(within(setCard).queryByRole('button', { name: '删除堪景图' })).not.toBeInTheDocument()
   })
 
   test('素材节点 hover 显示工具栏,选中后移出仍保持显示', async () => {
@@ -1041,8 +1041,8 @@ describe('ProductionView 场次导航与泳道', () => {
     upsertProductionShot(session, { rollId: roll.id })
     renderView(session, entityStore)
 
-    const node = await screen.findByTestId('flow-location-location_001')
-    const toolbarId = 'flow-location-location_001-toolbar'
+    const node = await screen.findByTestId('flow-set-set_001')
+    const toolbarId = 'flow-set-set_001-toolbar'
     expect(screen.queryByTestId(toolbarId)).not.toBeInTheDocument()
     fireEvent.mouseEnter(node)
     const toolbar = screen.getByTestId(toolbarId)
@@ -1054,7 +1054,7 @@ describe('ProductionView 场次导航与泳道', () => {
     fireEvent.mouseLeave(node)
     await waitFor(() => expect(screen.queryByTestId(toolbarId)).not.toBeInTheDocument())
 
-    fireEvent.click(screen.getByTestId('rf-select-location:location_001'))
+    fireEvent.click(screen.getByTestId('rf-select-set:set_001'))
     expect(await screen.findByTestId(toolbarId)).toBeInTheDocument()
     fireEvent.mouseEnter(node)
     fireEvent.mouseLeave(node)
@@ -1067,9 +1067,9 @@ describe('ProductionView 场次导航与泳道', () => {
     upsertProductionShot(session, { rollId: roll.id })
     renderView(session, entityStore)
 
-    const node = await screen.findByTestId('flow-location-location_001')
+    const node = await screen.findByTestId('flow-set-set_001')
     fireEvent.mouseEnter(node)
-    const toolbar = screen.getByTestId('flow-location-location_001-toolbar')
+    const toolbar = screen.getByTestId('flow-set-set_001-toolbar')
     expect(toolbar).toHaveClass(
       'w-fit',
       'bg-background/75',
@@ -1081,7 +1081,7 @@ describe('ProductionView 场次导航与泳道', () => {
     expect(toolbar).toHaveAttribute('data-node-toolbar-position', 'top')
     expect(toolbar).toHaveAttribute('data-node-toolbar-offset', '8')
     expect(toolbar).toHaveAttribute('data-node-toolbar-align', 'center')
-    expect(screen.getByTestId('flow-location-location_001-title-row')).toBeInTheDocument()
+    expect(screen.getByTestId('flow-set-set_001-title-row')).toBeInTheDocument()
     fireEvent.mouseOut(node, { relatedTarget: toolbar })
     expect(toolbar).toBeInTheDocument()
     fireEvent.mouseLeave(node)
@@ -1093,9 +1093,9 @@ describe('ProductionView 场次导航与泳道', () => {
     upsertProductionShot(session, { rollId: roll.id })
     renderView(session, entityStore)
 
-    const node = await screen.findByTestId('flow-location-location_001')
+    const node = await screen.findByTestId('flow-set-set_001')
     fireEvent.mouseEnter(node)
-    const toolbar = screen.getByTestId('flow-location-location_001-toolbar')
+    const toolbar = screen.getByTestId('flow-set-set_001-toolbar')
     fireEvent.mouseLeave(node)
     fireEvent.mouseEnter(toolbar)
 
@@ -1104,7 +1104,7 @@ describe('ProductionView 场次导航与泳道', () => {
 
     fireEvent.mouseLeave(toolbar)
     await waitFor(() =>
-      expect(screen.queryByTestId('flow-location-location_001-toolbar')).not.toBeInTheDocument(),
+      expect(screen.queryByTestId('flow-set-set_001-toolbar')).not.toBeInTheDocument(),
     )
   })
 
@@ -1114,15 +1114,15 @@ describe('ProductionView 场次导航与泳道', () => {
     upsertProductionShot(session, { rollId: roll.id })
     renderView(session, entityStore)
 
-    const node = await screen.findByTestId('flow-location-location_001')
-    const toolbarId = 'flow-location-location_001-toolbar'
-    fireEvent.click(screen.getByTestId('rf-select-location:location_001'))
+    const node = await screen.findByTestId('flow-set-set_001')
+    const toolbarId = 'flow-set-set_001-toolbar'
+    fireEvent.click(screen.getByTestId('rf-select-set:set_001'))
     expect(await screen.findByTestId(toolbarId)).toBeInTheDocument()
 
     // 拖动落盘会写 session 并重建 flow;选中态属于画布 UI,不应被业务数据同步清除。
-    fireEvent.click(screen.getByTestId('rf-drag-stop-location:location_001'))
+    fireEvent.click(screen.getByTestId('rf-drag-stop-set:set_001'))
     await waitFor(() =>
-      expect(screen.getByTestId('rf-node-location:location_001')).toHaveAttribute('data-x', '460'),
+      expect(screen.getByTestId('rf-node-set:set_001')).toHaveAttribute('data-x', '460'),
     )
     fireEvent.mouseEnter(node)
     fireEvent.mouseLeave(node)
@@ -1187,11 +1187,11 @@ describe('ProductionView 场次导航与泳道', () => {
     window.addEventListener(AGENT_PROMPT_EVENT, onPrompt)
     try {
       const testIds = [
-        'flow-location-location_001',
+        'flow-set-set_001',
         `flow-roll-node-${roll.id}`,
         `flow-shoot-node-${roll.id}`,
       ]
-      const userMessages = ['调整场地氛围', '完善这一卷分镜', '检查拍摄设置']
+      const userMessages = ['调整布景氛围', '完善这一卷分镜', '检查拍摄设置']
       for (const [index, testId] of testIds.entries()) {
         const node = await screen.findByTestId(testId)
         fireEvent.mouseEnter(node)
@@ -1221,9 +1221,9 @@ describe('ProductionView 场次导航与泳道', () => {
       expect(prompts[0]?.references).toEqual([
         {
           type: 'production-node',
-          nodeType: 'location',
+          nodeType: 'set',
           label: '旧货码头',
-          entityId: 'location_001',
+          entityId: 'set_001',
           episodeId: 'episode_001',
           sceneId: 'scene_001',
           rollId: roll.id,
@@ -1232,7 +1232,7 @@ describe('ProductionView 场次导航与泳道', () => {
       expect(prompts[1]?.references[0]).toMatchObject({ nodeType: 'roll' })
       expect(prompts[2]?.references[0]).toMatchObject({ nodeType: 'shoot', entityId: roll.id })
       for (const prompt of prompts) {
-        expect(prompt.text).not.toContain('location_001')
+        expect(prompt.text).not.toContain('set_001')
         expect(prompt.references[0]).toMatchObject({
           type: 'production-node',
           episodeId: 'episode_001',
@@ -1253,9 +1253,9 @@ describe('ProductionView 场次导航与泳道', () => {
     const onPrompt = vi.fn()
     window.addEventListener(AGENT_PROMPT_EVENT, onPrompt)
     try {
-      const node = await screen.findByTestId('flow-location-location_001')
+      const node = await screen.findByTestId('flow-set-set_001')
       fireEvent.mouseEnter(node)
-      const toolbar = screen.getByTestId('flow-location-location_001-toolbar')
+      const toolbar = screen.getByTestId('flow-set-set_001-toolbar')
       fireEvent.click(within(toolbar).getByRole('button', { name: '与 Agent 讨论' }))
       const input = within(toolbar).getByRole('textbox', { name: '发送给 Agent 的消息' })
       fireEvent.change(input, { target: { value: '尚未发送的草稿' } })
@@ -1290,7 +1290,7 @@ describe('ProductionView 场次导航与泳道', () => {
       'character:character_001',
     ])
     expect(session.getProductionRoll(rollB.id)?.hiddenNodeIds).toBeUndefined()
-    expect(screen.getByTestId('flow-location-location_001')).toBeInTheDocument()
+    expect(screen.getByTestId('flow-set-set_001')).toBeInTheDocument()
 
     fireEvent.click(screen.getByTestId(`roll-card-${rollB.id}`))
     expect(await screen.findByTestId('flow-character-character_001')).toBeInTheDocument()
@@ -1486,11 +1486,11 @@ describe('ProductionView 场次导航与泳道', () => {
     expect(session.getProductionRoll(rollA.id)).toMatchObject({ referenceMode: 'manual' })
   })
 
-  test('智能分镜生图锚定画布全部可见卡片(场地 + 出场角色),Agent 只补充画布外实体', async () => {
+  test('智能分镜生图锚定画布全部可见卡片(布景 + 出场角色),Agent 只补充画布外实体', async () => {
     const { session, entityStore } = makeWorld()
-    const location = entityStore.getLocation('location_001')!
-    entityStore.upsertLocation({
-      ...location,
+    const set = entityStore.getSet('set_001')!
+    entityStore.upsertSet({
+      ...set,
       imageAssetId: 'asset_loc',
       multiViewAssetId: 'asset_multi',
       topViewAssetId: 'asset_top',
@@ -1517,21 +1517,21 @@ describe('ProductionView 场次导航与泳道', () => {
       size: { width: 1920, height: 1080 },
       brief: {
         references: [
-          '场地「旧货码头」堪景图',
-          '场地「旧货码头」多视角图(空间结构与机位关系参考)',
-          '场地「旧货码头」俯视布局图(平面结构与动线参考)',
+          '布景「旧货码头」堪景图',
+          '布景「旧货码头」多视角图(空间结构与机位关系参考)',
+          '布景「旧货码头」俯视布局图(平面结构与动线参考)',
           '角色「林萧」形象图',
           '角色「林萧」定妆照',
         ],
-        note: '场地多视角图仅作空间参考；输出一个单一镜头画面，不要生成多宫格或多视角拼图。',
+        note: '布景多视角图仅作空间参考；输出一个单一镜头画面，不要生成多宫格或多视角拼图。',
       },
     })
   })
 
   test('关闭智能补全后分镜生图只锚定画布可见卡片(旧卷 referenceAssets 不再生效),并跟随拍摄节点固定画幅', async () => {
     const { session, entityStore } = makeWorld()
-    const location = entityStore.getLocation('location_001')!
-    entityStore.upsertLocation({ ...location, imageAssetId: 'asset_loc' })
+    const set = entityStore.getSet('set_001')!
+    entityStore.upsertSet({ ...set, imageAssetId: 'asset_loc' })
     const roll = addRoll(session, {
       sceneId: 'scene_001' as SceneId,
       referenceMode: 'manual',
@@ -1557,16 +1557,16 @@ describe('ProductionView 场次导航与泳道', () => {
       referenceMissingPolicy: 'skip',
       aspectRatio: '9:16',
       size: { width: 1080, height: 1920 },
-      brief: { references: ['场地「旧货码头」堪景图'] },
+      brief: { references: ['布景「旧货码头」堪景图'] },
     })
     expect(api.calls.some((call) => call.url.includes('/image-gen/agent-jobs'))).toBe(false)
   })
 
   test('provider 能力未加载时禁用生图,加载后按真实参考上限提交', async () => {
     const { session, entityStore } = makeWorld()
-    const location = entityStore.getLocation('location_001')!
-    entityStore.upsertLocation({
-      ...location,
+    const set = entityStore.getSet('set_001')!
+    entityStore.upsertSet({
+      ...set,
       imageAssetId: 'asset_cap_loc',
       multiViewAssetId: 'asset_cap_multi',
       topViewAssetId: 'asset_cap_top',
@@ -1597,8 +1597,8 @@ describe('ProductionView 场次导航与泳道', () => {
 
   test('显性 + adaptive 走 Agent 画幅规划但锁定显性参考', async () => {
     const { session, entityStore } = makeWorld()
-    const location = entityStore.getLocation('location_001')!
-    entityStore.upsertLocation({ ...location, imageAssetId: 'asset_loc_adaptive' })
+    const set = entityStore.getSet('set_001')!
+    entityStore.upsertSet({ ...set, imageAssetId: 'asset_loc_adaptive' })
     const roll = addRoll(session, {
       sceneId: 'scene_001' as SceneId,
       referenceMode: 'manual',
@@ -2168,11 +2168,11 @@ describe('ProductionView 开拍链路(按卷)', () => {
     const brief = body.brief as {
       shots?: unknown[]
       characters?: { name: string }[]
-      location?: { name: string } | null
+      set?: { name: string } | null
     }
     expect(brief.shots).toHaveLength(2)
     expect(brief.characters?.map((character) => character.name)).toEqual(['林萧'])
-    expect(brief.location?.name).toBe('旧货码头')
+    expect(brief.set?.name).toBe('旧货码头')
     // 默认设置:不带 artStyle/productionLevel/resolution/aspectRatio。
     expect(body).not.toHaveProperty('artStyle')
     expect(body).not.toHaveProperty('productionLevel')
@@ -2214,13 +2214,13 @@ describe('ProductionView 开拍链路(按卷)', () => {
     })
   })
 
-  test('拍摄智能模式锚定画布全部卡片(场地 + 角色)并走 agent-jobs', async () => {
+  test('拍摄智能模式锚定画布全部卡片(布景 + 角色)并走 agent-jobs', async () => {
     const { session, entityStore, roll } = shootableWorld()
     upsertProductionShot(session, {
       rollId: roll.id, durationMs: 5000, imageAssetId: 'asset_sb_agent', text: '林萧穿过码头',
     })
-    const locationEntity = entityStore.getLocation('location_001')!
-    entityStore.upsertLocation({ ...locationEntity, imageAssetId: 'asset_video_loc', multiViewAssetId: 'asset_video_multi' })
+    const setEntity = entityStore.getSet('set_001')!
+    entityStore.upsertSet({ ...setEntity, imageAssetId: 'asset_video_loc', multiViewAssetId: 'asset_video_multi' })
     const character = entityStore.getCharacter('character_001')!
     entityStore.upsertCharacter({ ...character, avatarAssetId: 'asset_video_character' })
     const { fetchFn, calls } = fakeApi(() => [], videoProvidersWithReferences())
@@ -2239,8 +2239,8 @@ describe('ProductionView 开拍链路(按卷)', () => {
     })
     const brief = post.body!.brief as { references: string[]; characters: unknown[] }
     expect(brief.references).toEqual([
-      '场地「旧货码头」堪景图',
-      '场地「旧货码头」多视角图(空间结构与机位关系参考)',
+      '布景「旧货码头」堪景图',
+      '布景「旧货码头」多视角图(空间结构与机位关系参考)',
       '角色「林萧」形象图',
     ])
     expect(brief.characters).toHaveLength(1)
@@ -2252,8 +2252,8 @@ describe('ProductionView 开拍链路(按卷)', () => {
   test('拍摄固定画幅使用全部显性参考(画布卡片)并走普通 jobs', async () => {
     const { session, entityStore, roll } = shootableWorld()
     upsertProductionShot(session, { rollId: roll.id, durationMs: 5000, imageAssetId: 'asset_sb_manual' })
-    const locationEntity = entityStore.getLocation('location_001')!
-    entityStore.upsertLocation({ ...locationEntity, imageAssetId: 'asset_video_loc_not_manual' })
+    const setEntity = entityStore.getSet('set_001')!
+    entityStore.upsertSet({ ...setEntity, imageAssetId: 'asset_video_loc_not_manual' })
     session.upsertProductionRoll({
       ...roll,
       referenceMode: 'manual',
@@ -2274,15 +2274,15 @@ describe('ProductionView 开拍链路(按卷)', () => {
       firstFrameAssetId: 'asset_sb_manual',
     })
     expect((post.body!.brief as { references: string[] }).references).toEqual([
-      '场地「旧货码头」堪景图', '角色「林萧」形象图',
+      '布景「旧货码头」堪景图', '角色「林萧」形象图',
     ])
   })
 
-  test('拍摄 Agent adaptive 走 Agent 并保留场地锚点', async () => {
+  test('拍摄 Agent adaptive 走 Agent 并保留布景锚点', async () => {
     const { session, entityStore, roll } = shootableWorld()
     upsertProductionShot(session, { rollId: roll.id, durationMs: 5000, imageAssetId: 'asset_sb_adaptive_agent' })
-    const locationEntity = entityStore.getLocation('location_001')!
-    entityStore.upsertLocation({ ...locationEntity, imageAssetId: 'asset_adaptive_loc' })
+    const setEntity = entityStore.getSet('set_001')!
+    entityStore.upsertSet({ ...setEntity, imageAssetId: 'asset_adaptive_loc' })
     const { fetchFn, calls } = fakeApi(() => [], videoProvidersWithReferences())
     renderView(session, entityStore, { fetchFn })
 
@@ -2300,8 +2300,8 @@ describe('ProductionView 开拍链路(按卷)', () => {
   test('拍摄显性 adaptive 走 Agent 但锁显性参考集合', async () => {
     const { session, entityStore, roll } = shootableWorld()
     upsertProductionShot(session, { rollId: roll.id, durationMs: 5000, imageAssetId: 'asset_sb_adaptive_manual' })
-    const locationEntity = entityStore.getLocation('location_001')!
-    entityStore.upsertLocation({ ...locationEntity, imageAssetId: 'asset_adaptive_manual_loc' })
+    const setEntity = entityStore.getSet('set_001')!
+    entityStore.upsertSet({ ...setEntity, imageAssetId: 'asset_adaptive_manual_loc' })
     session.upsertProductionRoll({
       ...roll,
       referenceMode: 'manual',
@@ -2322,14 +2322,14 @@ describe('ProductionView 开拍链路(按卷)', () => {
       firstFrameAssetId: 'asset_sb_adaptive_manual',
       autoReferences: false,
     })
-    expect((post.body!.brief as { references: string[] }).references).toEqual(['场地「旧货码头」堪景图', '角色「林萧」形象图'])
+    expect((post.body!.brief as { references: string[] }).references).toEqual(['布景「旧货码头」堪景图', '角色「林萧」形象图'])
   })
 
   test('模型禁止帧与外观参考混用时保留首帧和时间轴关键帧,清参考并提示', async () => {
     const { session, entityStore, roll } = shootableWorld()
     upsertProductionShot(session, { rollId: roll.id, durationMs: 5000, imageAssetId: 'asset_sb_mixed' })
-    const locationEntity = entityStore.getLocation('location_001')!
-    entityStore.upsertLocation({ ...locationEntity, imageAssetId: 'asset_mixed_loc' })
+    const setEntity = entityStore.getSet('set_001')!
+    entityStore.upsertSet({ ...setEntity, imageAssetId: 'asset_mixed_loc' })
     session.upsertProductionRoll({
       ...roll,
       referenceMode: 'manual',
@@ -2351,9 +2351,9 @@ describe('ProductionView 开拍链路(按卷)', () => {
     expect(vi.mocked(toast.info)).toHaveBeenCalledWith('当前模型不支持外观参考与关键帧混用，已保留关键帧并继续生成')
   })
 
-  test('拍摄场地缺少参考图时提示但仍创建任务', async () => {
+  test('拍摄布景缺少参考图时提示但仍创建任务', async () => {
     const { session, entityStore, roll } = shootableWorld()
-    upsertProductionShot(session, { rollId: roll.id, durationMs: 5000, imageAssetId: 'asset_sb_no_location_ref' })
+    upsertProductionShot(session, { rollId: roll.id, durationMs: 5000, imageAssetId: 'asset_sb_no_set_ref' })
     const { fetchFn, calls } = fakeApi(() => [], videoProvidersWithReferences())
     renderView(session, entityStore, { fetchFn })
 
@@ -2931,7 +2931,7 @@ describe('ProductionView 主题与 OMITTED 过滤', () => {
 })
 
 describe('ProductionView 底部工具条(添加素材节点 + 智能补全)', () => {
-  test('添加角色/道具/场地卡片到当前卷并持久化 addedNodeIds', async () => {
+  test('添加角色/道具/布景卡片到当前卷并持久化 addedNodeIds', async () => {
     const { session, entityStore } = makeWorld()
     const roll = addRoll(session, { sceneId: 'scene_001' as SceneId })
     renderView(session, entityStore)
@@ -2953,14 +2953,14 @@ describe('ProductionView 底部工具条(添加素材节点 + 智能补全)', ()
     fireEvent.click(await screen.findByTestId('production-add-option-prop:prop_001'))
     expect(await screen.findByTestId('rf-node-prop:prop_001')).toBeInTheDocument()
 
-    fireEvent.click(within(toolbar).getByTestId('production-add-location'))
-    fireEvent.click(await screen.findByTestId('production-add-option-location:location_002'))
-    expect(await screen.findByTestId('rf-node-location:location_002')).toBeInTheDocument()
+    fireEvent.click(within(toolbar).getByTestId('production-add-set'))
+    fireEvent.click(await screen.findByTestId('production-add-option-set:set_002'))
+    expect(await screen.findByTestId('rf-node-set:set_002')).toBeInTheDocument()
 
     expect(session.getProductionRoll(roll.id)?.addedNodeIds).toEqual([
       'character:character_002',
       'prop:prop_001',
-      'location:location_002',
+      'set:set_002',
     ])
   })
 
@@ -2978,8 +2978,8 @@ describe('ProductionView 底部工具条(添加素材节点 + 智能补全)', ()
       imageAssetId: 'asset_prop_watch',
       description: '停在三点十七分的黄铜怀表。',
     })
-    entityStore.upsertLocation({
-      ...entityStore.getLocation('location_002')!,
+    entityStore.upsertSet({
+      ...entityStore.getSet('set_002')!,
       imageAssetId: 'asset_teahouse',
       description: '雨棚下那扇总也关不严的木门。',
     })
@@ -3005,15 +3005,15 @@ describe('ProductionView 底部工具条(添加素材节点 + 智能补全)', ()
     expect(withImage.querySelector('img')).toHaveAttribute('src', '/api/assets/asset_prop_watch')
     expect(withImage).toHaveTextContent('停在三点十七分的黄铜怀表。')
 
-    fireEvent.click(within(toolbar).getByTestId('production-add-location'))
-    const locationWithImage = await screen.findByTestId(
-      'production-add-option-location:location_002',
+    fireEvent.click(within(toolbar).getByTestId('production-add-set'))
+    const setWithImage = await screen.findByTestId(
+      'production-add-option-set:set_002',
     )
-    expect(locationWithImage.querySelector('img')).toHaveAttribute(
+    expect(setWithImage.querySelector('img')).toHaveAttribute(
       'src',
       '/api/assets/asset_teahouse',
     )
-    expect(locationWithImage).toHaveTextContent('雨棚下那扇总也关不严的木门。')
+    expect(setWithImage).toHaveTextContent('雨棚下那扇总也关不严的木门。')
   })
 
   test('添加的卡片只属于当前卷,切卷后不再出现', async () => {
@@ -3869,8 +3869,8 @@ describe('ProductionView 图片节点', () => {
 describe('ProductionView 图片节点自动参考', () => {
   function readyImageWorld(options: { mixedReferences?: boolean } = {}) {
     const { session, entityStore } = makeWorld()
-    const location = entityStore.getLocation('location_001')!
-    entityStore.upsertLocation({ ...location, imageAssetId: 'asset_loc' })
+    const set = entityStore.getSet('set_001')!
+    entityStore.upsertSet({ ...set, imageAssetId: 'asset_loc' })
     const character = entityStore.getCharacter('character_001')!
     entityStore.upsertCharacter({ ...character, avatarAssetId: 'asset_avatar' })
     const roll = addRoll(session, {
@@ -3897,7 +3897,7 @@ describe('ProductionView 图片节点自动参考', () => {
     expect(await screen.findByTestId('react-flow')).toHaveAttribute('data-nodes-connectable', 'true')
     expect(screen.getByTestId('rf-node-image:pimage_1')).toHaveAttribute('data-connectable', 'true')
     expect(screen.getByTestId('rf-node-image:pimage_2')).toHaveAttribute('data-connectable', 'true')
-    expect(screen.getByTestId('rf-node-location:location_001')).toHaveAttribute(
+    expect(screen.getByTestId('rf-node-set:set_001')).toHaveAttribute(
       'data-connectable',
       'true',
     )
@@ -3942,7 +3942,7 @@ describe('ProductionView 图片节点自动参考', () => {
     expect(screen.queryByTestId('rf-edge-image:pimage_1->shoot')).not.toBeInTheDocument()
     expect(screen.getByTestId('rf-edge-roll->shoot')).toHaveAttribute('data-deletable', 'false')
     for (const edgeId of [
-      'location:location_001->shoot',
+      'set:set_001->shoot',
       'character:character_001->shoot',
     ]) {
       const edge = screen.getByTestId(`rf-edge-${edgeId}`)
@@ -3993,7 +3993,7 @@ describe('ProductionView 图片节点自动参考', () => {
     const target = await screen.findByTestId('flow-image-node-pimage_2')
     expect(within(target).getByTestId('image-input-image-pimage_2')).toBeInTheDocument()
     expect(within(target).getByTestId('image-input-character-pimage_2')).toBeInTheDocument()
-    expect(within(target).getByTestId('image-input-location-pimage_2')).toBeInTheDocument()
+    expect(within(target).getByTestId('image-input-set-pimage_2')).toBeInTheDocument()
     expect(within(target).getByTestId('image-input-prop-pimage_2')).toBeInTheDocument()
     expect(
       within(within(target).getByTestId('image-input-image-pimage_2')).getByTestId(
@@ -4006,7 +4006,7 @@ describe('ProductionView 图片节点自动参考', () => {
       ),
     ).toBeInTheDocument()
     expect(
-      within(within(target).getByTestId('image-input-location-pimage_2')).queryByTestId(
+      within(within(target).getByTestId('image-input-set-pimage_2')).queryByTestId(
         'handle-connection-dot-left',
       ),
     ).not.toBeInTheDocument()
@@ -4102,8 +4102,8 @@ describe('ProductionView 图片节点自动参考', () => {
     expect(sourceHandle.style.getPropertyValue('--handle-pull-x')).toBe('0px')
     expect(sourceHandle.style.getPropertyValue('--handle-pull-y')).toBe('0px')
 
-    const location = screen.getByTestId('flow-location-location_001')
-    expect(within(location).getByTestId('rf-handle-source')).toBeInTheDocument()
+    const set = screen.getByTestId('flow-set-set_001')
+    expect(within(set).getByTestId('rf-handle-source')).toBeInTheDocument()
   })
 
   test('多类型入口未聚焦时汇到边线同一点,聚焦后回到各自类型位置', async () => {
@@ -4111,7 +4111,7 @@ describe('ProductionView 图片节点自动参考', () => {
     renderView(session, entityStore)
 
     const image = await screen.findByTestId('flow-image-node-pimage_2')
-    const imageOffsets = ['text', 'image', 'character', 'location', 'prop'].map((kind) =>
+    const imageOffsets = ['text', 'image', 'character', 'set', 'prop'].map((kind) =>
       Number.parseFloat(
         within(image).getByTestId(`image-input-${kind}-pimage_2`).style.getPropertyValue(
           '--port-collapse-y',
@@ -4119,7 +4119,7 @@ describe('ProductionView 图片节点自动参考', () => {
       ),
     )
     expect(imageOffsets).toEqual([68, 34, 0, -34, -68])
-    for (const kind of ['text', 'image', 'character', 'location', 'prop']) {
+    for (const kind of ['text', 'image', 'character', 'set', 'prop']) {
       expect(within(image).getByTestId(`image-input-${kind}-pimage_2`)).toHaveClass(
         'group-data-[flow-expanded=false]/flow:[transform:translateY(var(--port-collapse-y,0px))]',
       )
@@ -4129,7 +4129,7 @@ describe('ProductionView 图片节点自动参考', () => {
     expect(image).toHaveAttribute('data-flow-expanded', 'true')
 
     const shoot = screen.getByTestId('rf-node-shoot')
-    const shootOffsets = ['roll', 'image', 'character', 'location'].map((kind) =>
+    const shootOffsets = ['roll', 'image', 'character', 'set'].map((kind) =>
       Number.parseFloat(
         within(shoot).getByTestId(`shoot-input-${kind}-shoot`).style.getPropertyValue(
           '--port-collapse-y',
@@ -4379,7 +4379,7 @@ describe('ProductionView 图片节点自动参考', () => {
     const imageRequest = api.calls.find((call) => call.url.endsWith('/image-gen/jobs'))?.body
     expect(imageRequest?.referenceAssetIds).toEqual(['asset_loc', 'asset_avatar', 'asset_extra_1', 'asset_extra_2'])
     expect((imageRequest?.brief as { references: string[] }).references).toEqual([
-      '场地「旧货码头」堪景图', '角色「林萧」形象图', '图片「红色雨伞」', '图片「码头细节」',
+      '布景「旧货码头」堪景图', '角色「林萧」形象图', '图片「红色雨伞」', '图片「码头细节」',
     ])
 
     fireEvent.click(await screen.findByTestId(`flow-shoot-${roll.id}`))
@@ -4387,7 +4387,7 @@ describe('ProductionView 图片节点自动参考', () => {
     const videoRequest = api.calls.find((call) => call.url.endsWith('/video-gen/jobs'))?.body
     expect(videoRequest?.referenceImageAssetIds).toEqual(['asset_loc', 'asset_avatar', 'asset_extra_2'])
     expect((videoRequest?.brief as { references: string[] }).references).toEqual([
-      '场地「旧货码头」堪景图', '角色「林萧」形象图', '图片「码头细节」',
+      '布景「旧货码头」堪景图', '角色「林萧」形象图', '图片「码头细节」',
     ])
     expect(videoRequest?.firstFrameAssetId).toBe('asset_first_frame')
   })
@@ -4529,7 +4529,7 @@ describe('ProductionView 画布交互', () => {
     })
   })
 
-  test('右键菜单可选择角色、道具和场地,并把卡片放到指针位置', async () => {
+  test('右键菜单可选择角色、道具和布景,并把卡片放到指针位置', async () => {
     const { session, entityStore, roll } = readyCanvas()
     renderView(session, entityStore)
 
@@ -4541,8 +4541,8 @@ describe('ProductionView 画布交互', () => {
     expect(within(menu).getByTestId('production-context-add-prop')).toHaveTextContent(
       '添加道具卡片',
     )
-    expect(within(menu).getByTestId('production-context-add-location')).toHaveTextContent(
-      '添加场地卡片',
+    expect(within(menu).getByTestId('production-context-add-set')).toHaveTextContent(
+      '添加布景卡片',
     )
 
     fireEvent.click(within(menu).getByTestId('production-context-add-character'))
@@ -4563,22 +4563,22 @@ describe('ProductionView 画布交互', () => {
     await screen.findByTestId('rf-node-prop:prop_001')
 
     fireEvent.click(screen.getByTestId('rf-pane-context'))
-    fireEvent.click(await screen.findByTestId('production-context-add-location'))
-    const locationPicker = await screen.findByTestId('production-entity-picker')
+    fireEvent.click(await screen.findByTestId('production-context-add-set'))
+    const setPicker = await screen.findByTestId('production-entity-picker')
     fireEvent.click(
-      within(locationPicker).getByTestId('production-add-option-location:location_002'),
+      within(setPicker).getByTestId('production-add-option-set:set_002'),
     )
-    await screen.findByTestId('rf-node-location:location_002')
+    await screen.findByTestId('rf-node-set:set_002')
 
     const latest = session.getProductionRoll(roll.id)
     expect(latest?.addedNodeIds).toEqual([
       'character:character_002',
       'prop:prop_001',
-      'location:location_002',
+      'set:set_002',
     ])
     expect(latest?.nodePositions?.['character:character_002']).toEqual({ x: 100, y: 50 })
     expect(latest?.nodePositions?.['prop:prop_001']).toEqual({ x: 100, y: 50 })
-    expect(latest?.nodePositions?.['location:location_002']).toEqual({ x: 100, y: 50 })
+    expect(latest?.nodePositions?.['set:set_002']).toEqual({ x: 100, y: 50 })
   })
 
   test('Cmd/Ctrl+A 全选,Escape 取消选择', async () => {
@@ -4648,13 +4648,13 @@ describe('ProductionView 画布交互', () => {
     const { session, entityStore, roll } = readyCanvas()
     renderView(session, entityStore)
 
-    fireEvent.click(await screen.findByTestId('rf-context-edge-location:location_001->shoot'))
+    fireEvent.click(await screen.findByTestId('rf-context-edge-set:set_001->shoot'))
     const menu = await screen.findByTestId('production-context-menu')
     fireEvent.click(within(menu).getByTestId('production-context-delete-edge'))
 
     await waitFor(() =>
       expect(session.getProductionRoll(roll.id)?.shootExcludedNodeIds).toContain(
-        'location:location_001',
+        'set:set_001',
       ),
     )
   })

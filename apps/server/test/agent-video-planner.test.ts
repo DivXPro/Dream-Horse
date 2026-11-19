@@ -5,7 +5,7 @@ import { eq } from 'drizzle-orm'
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import { MockLanguageModelV4 } from 'ai/test'
 import { closeDb, createDb } from '../src/db/index.js'
-import { characters, locations, props, videoGenJobs } from '../src/db/schema.js'
+import { characters, sets, props, videoGenJobs } from '../src/db/schema.js'
 import { storeAsset } from '../src/storage/assets.js'
 import { createLocalObjectStorage } from '../src/storage/local.js'
 import { AgentVideoPlanner } from '../src/videogen/agent-planner.js'
@@ -122,7 +122,7 @@ afterAll(() => {
 
 const storage = () => createLocalObjectStorage(join(tmp, 'assets'))
 
-async function seedImage(type: 'storyboard_shot' | 'character_avatar' | 'location_image' | 'prop_image') {
+async function seedImage(type: 'storyboard_shot' | 'character_avatar' | 'set_image' | 'prop_image') {
   const { assetId } = await storeAsset(
     { db, storage: storage() },
     { dramaId: WS, type, buffer: TINY_PNG, mimeType: 'image/png' },
@@ -131,30 +131,30 @@ async function seedImage(type: 'storyboard_shot' | 'character_avatar' | 'locatio
 }
 
 async function seedEntityImage(
-  kind: 'character' | 'location' | 'prop',
+  kind: 'character' | 'set' | 'prop',
   id: string,
   name: string,
   field: 'avatarAssetId' | 'imageAssetId' = kind === 'character' ? 'avatarAssetId' : 'imageAssetId',
 ) {
   const base = { id, dramaId: WS, name, createdAt: 1, updatedAt: 1 }
   if (kind === 'character') await db.insert(characters).values({ ...base, color: 'slate' })
-  else if (kind === 'location') await db.insert(locations).values(base)
+  else if (kind === 'set') await db.insert(sets).values(base)
   else await db.insert(props).values(base)
   const assetId = await seedImage(
-    kind === 'character' ? 'character_avatar' : kind === 'location' ? 'location_image' : 'prop_image',
+    kind === 'character' ? 'character_avatar' : kind === 'set' ? 'set_image' : 'prop_image',
   )
   if (kind === 'character') await db.update(characters).set({ [field]: assetId }).where(eq(characters.id, id))
-  else if (kind === 'location') await db.update(locations).set({ [field]: assetId }).where(eq(locations.id, id))
+  else if (kind === 'set') await db.update(sets).set({ [field]: assetId }).where(eq(sets.id, id))
   else await db.update(props).set({ [field]: assetId }).where(eq(props.id, id))
   return assetId
 }
 
-function rollBrief(locationName = '旧码头', references?: string[]) {
+function rollBrief(setName = '旧码头', references?: string[]) {
   return {
     shotDescription: '码头追逐',
     camera: { movement: '推镜' },
     characters: [],
-    location: { name: locationName, description: '雨夜' },
+    set: { name: setName, description: '雨夜' },
     shots: [{ text: '阿黎跑过栈桥', durationSec: 5, shotId: 'shot_1' }],
     ...(references ? { references } : {}),
   }
@@ -175,21 +175,21 @@ function rollBody(overrides: Record<string, unknown> = {}) {
   }
 }
 
-test('Agent 按整卷提示词动态选角色道具,保留场地锚点且 IDs/labels 同序', async () => {
-  const locationAsset = await seedEntityImage('location', 'video_location_dynamic', '旧码头')
+test('Agent 按整卷提示词动态选角色道具,保留布景锚点且 IDs/labels 同序', async () => {
+  const setAsset = await seedEntityImage('set', 'video_set_dynamic', '旧码头')
   const characterAsset = await seedEntityImage('character', 'video_character_dynamic', '阿黎')
   const propAsset = await seedEntityImage('prop', 'video_prop_dynamic', '青铜罗经')
   const job = await planner([
     toolCallStep({
       characterIds: ['video_character_dynamic'],
-      locationIds: ['video_location_dynamic'],
+      setIds: ['video_set_dynamic'],
       propIds: ['video_prop_dynamic'],
       note: '整卷提示词包含角色与道具',
     }),
     textStep('已提交'),
   ]).createAgentJob(WS, rollBody({
-    referenceImageAssetIds: [locationAsset],
-    brief: rollBrief('旧码头', ['场地「旧码头」堪景图']),
+    referenceImageAssetIds: [setAsset],
+    brief: rollBrief('旧码头', ['布景「旧码头」堪景图']),
   }))
 
   const request = job.request as {
@@ -199,9 +199,9 @@ test('Agent 按整卷提示词动态选角色道具,保留场地锚点且 IDs/la
     timeline: unknown[]
     brief: { references: string[]; note: string; shots: unknown[]; characters: Record<string, unknown>[] }
   }
-  expect(request.referenceImageAssetIds).toEqual([locationAsset, characterAsset, propAsset])
+  expect(request.referenceImageAssetIds).toEqual([setAsset, characterAsset, propAsset])
   expect(request.brief.references).toEqual([
-    '场地「旧码头」堪景图',
+    '布景「旧码头」堪景图',
     '角色「阿黎」形象图',
     '道具「青铜罗经」设定图',
   ])
@@ -213,6 +213,18 @@ test('Agent 按整卷提示词动态选角色道具,保留场地锚点且 IDs/la
   expect(request.rollId).toBe('roll_1')
   expect(request.timeline).toHaveLength(1)
   expect(request.brief.shots).toHaveLength(1)
+})
+
+test('Agent 旧 locationIds 入参仍按布景处理', async () => {
+  const setAsset = await seedEntityImage('set', 'video_set_legacy_ids', '旧码头')
+  const job = await planner([
+    toolCallStep({ locationIds: ['video_set_legacy_ids'] }),
+    textStep('已提交'),
+  ]).createAgentJob(WS, rollBody())
+
+  const request = job.request as { referenceImageAssetIds: string[]; brief: { references: string[] } }
+  expect(request.referenceImageAssetIds).toEqual([setAsset])
+  expect(request.brief.references).toEqual(['布景「旧码头」堪景图'])
 })
 
 test('同一 planner 的每次任务都按当次提示词重新选择,不复用上一卷参考', async () => {
@@ -304,7 +316,7 @@ test('未配置 Agent LLM 时保留入口安全参考并记录规划降级', asy
     db, storage: storage(), videoGen: fakeVideoGen(), llm: { providers: new Map() },
   })
   const job = await plan.createAgentJob(WS, rollBody({
-    referenceImageAssetIds: [anchor], brief: rollBrief('旧码头', ['场地锚点']),
+    referenceImageAssetIds: [anchor], brief: rollBrief('旧码头', ['布景锚点']),
   }))
   const request = job.request as { referenceImageAssetIds: string[]; autoReferences: boolean; brief: { note: string } }
   expect(request.referenceImageAssetIds).toEqual([anchor])
@@ -434,23 +446,23 @@ test('provider 禁止关键帧与外观参考混用时保留首帧和关键帧,�
   expect(request.brief.note).toContain('不能混用')
 })
 
-test('场地锚点在参考上限内优先,Agent 追加项按顺序截断', async () => {
-  const location = await seedEntityImage('location', 'video_location_cap', '优先场地')
+test('布景锚点在参考上限内优先,Agent 追加项按顺序截断', async () => {
+  const set = await seedEntityImage('set', 'video_set_cap', '优先布景')
   const character = await seedEntityImage('character', 'video_character_cap', '容量内角色')
   await seedEntityImage('prop', 'video_prop_cap', '超上限道具')
   const job = await planner([
     toolCallStep({
-      locationIds: ['video_location_cap'],
+      setIds: ['video_set_cap'],
       characterIds: ['video_character_cap'],
       propIds: ['video_prop_cap'],
     }),
     textStep('ok'),
   ], fakeVideoGen({ maxReferenceImages: 2 })).createAgentJob(WS, rollBody({
-    referenceImageAssetIds: [location], brief: rollBrief('优先场地', ['场地「优先场地」堪景图']),
+    referenceImageAssetIds: [set], brief: rollBrief('优先布景', ['布景「优先布景」堪景图']),
   }))
   const request = job.request as { referenceImageAssetIds: string[]; brief: { references: string[] } }
-  expect(request.referenceImageAssetIds).toEqual([location, character])
-  expect(request.brief.references).toEqual(['场地「优先场地」堪景图', '角色「容量内角色」形象图'])
+  expect(request.referenceImageAssetIds).toEqual([set, character])
+  expect(request.brief.references).toEqual(['布景「优先布景」堪景图', '角色「容量内角色」形象图'])
 })
 
 test('智能补全:显性锚点标签注入规划提示,要求 Agent 只补充未覆盖实体', async () => {
@@ -525,9 +537,9 @@ function capturedModelText(call: CapturedCall): string {
 }
 
 const VIDEO_PLANNER_SYSTEM_ZH = [
-  '你是视频外观参考规划器。根据本次整卷提示词与镜头时间轴,判断明确提到了哪些已登记的角色、场地、道具,然后调用 submit_video_job。',
+  '你是视频外观参考规划器。根据本次整卷提示词与镜头时间轴,判断明确提到了哪些已登记的角色、布景、道具,然后调用 submit_video_job。',
   '规则:',
-  '- 先调用 list_characters / list_locations / list_props 查看实体(可只查相关类别)。',
+  '- 先调用 list_characters / list_sets / list_props 查看实体(可只查相关类别)。',
   '- 只选提示词或时间轴明确出现、或指代能唯一对应的实体;没有把握就不选。',
   '- 不存在的实体不要编造;实体缺少图片时仍提交,由系统记录缺少参考图。',
   '- 把用户提示词规范化为一段连贯的创作提示词:保留角色姓名、外观/造型要点、运镜与时间轴顺序;不新增剧本外事件。',
@@ -585,7 +597,7 @@ test('locale=en 时规划器面向模型的输出(系统提示/用户提示/工�
       shotDescription: 'dock chase',
       camera: {},
       characters: [],
-      location: null,
+      set: null,
       shots: [],
       references: ['Character "Lin Xiao" portrait'],
     },
@@ -599,8 +611,8 @@ test('locale=en localizes missing-reference entity labels in the user-visible no
   await db.insert(characters).values({
     id: 'video_character_en_missing_note', dramaId: WS, name: 'Lin Xiao', color: 'slate', createdAt: 1, updatedAt: 1,
   })
-  await db.insert(locations).values({
-    id: 'video_location_en_missing_note', dramaId: WS, name: 'Old Dock', createdAt: 1, updatedAt: 1,
+  await db.insert(sets).values({
+    id: 'video_set_en_missing_note', dramaId: WS, name: 'Old Dock', createdAt: 1, updatedAt: 1,
   })
   await db.insert(props).values({
     id: 'video_prop_en_missing_note', dramaId: WS, name: 'Brass Compass', createdAt: 1, updatedAt: 1,
@@ -608,7 +620,7 @@ test('locale=en localizes missing-reference entity labels in the user-visible no
   const job = await planner([
     toolCallStep({
       characterIds: ['video_character_en_missing_note'],
-      locationIds: ['video_location_en_missing_note'],
+      setIds: ['video_set_en_missing_note'],
       propIds: ['video_prop_en_missing_note'],
     }),
     textStep('ok'),
@@ -616,13 +628,13 @@ test('locale=en localizes missing-reference entity labels in the user-visible no
     prompt: 'Lin Xiao holds the Brass Compass at Old Dock',
   }), 'en')
   expect((job.request as { brief: { note?: string } }).brief.note).toBe(
-    'missing reference images: Character "Lin Xiao", Location "Old Dock", Prop "Brass Compass"',
+    'missing reference images: Character "Lin Xiao", Set "Old Dock", Prop "Brass Compass"',
   )
 })
 
 test('locale=en joins two planner anchor labels with English punctuation', async () => {
   const character = await seedEntityImage('character', 'video_character_en_two_anchors', 'Lin Xiao')
-  const location = await seedEntityImage('location', 'video_location_en_two_anchors', 'Old Dock')
+  const set = await seedEntityImage('set', 'video_set_en_two_anchors', 'Old Dock')
   const { model, calls } = captureModel([toolCallStep({}), textStep('ok')])
   const plan = new AgentVideoPlanner({
     db,
@@ -635,12 +647,12 @@ test('locale=en joins two planner anchor labels with English punctuation', async
     planTimeoutMs: 2000,
   })
   await plan.createAgentJob(WS, rollBody({
-    referenceImageAssetIds: [character, location],
-    brief: rollBrief('Old Dock', ['Character "Lin Xiao" portrait', 'Location "Old Dock" scouting image']),
+    referenceImageAssetIds: [character, set],
+    brief: rollBrief('Old Dock', ['Character "Lin Xiao" portrait', 'Set "Old Dock" scouting image']),
   }), 'en')
   const system = messageTexts(calls[0]!.prompt, 'system')
   expect(system).toContain(
-    'The user has explicitly added these reference assets: Character "Lin Xiao" portrait, Location "Old Dock" scouting image.',
+    'The user has explicitly added these reference assets: Character "Lin Xiao" portrait, Set "Old Dock" scouting image.',
   )
   expect(system).not.toContain('、')
 })

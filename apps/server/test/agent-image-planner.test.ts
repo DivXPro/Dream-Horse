@@ -10,7 +10,7 @@ import {
   characterLooks,
   characters,
   imageGenJobs,
-  locations,
+  sets,
   props,
 } from '../src/db/schema.js'
 import { storeAsset } from '../src/storage/assets.js'
@@ -116,7 +116,7 @@ afterAll(() => {
 
 /** 造一个实体并把一张资产绑到它的图片字段。 */
 async function seedEntityImage(
-  kind: 'character' | 'location' | 'prop',
+  kind: 'character' | 'set' | 'prop',
   id: string,
   name: string,
   field: 'avatarAssetId' | 'lookAsset' | 'imageAssetId' | 'topViewAssetId',
@@ -124,11 +124,11 @@ async function seedEntityImage(
   const base = { id, dramaId: WS, name, createdAt: 1, updatedAt: 1 }
   if (kind === 'character') {
     await db.insert(characters).values({ ...base, color: 'slate' }).onConflictDoNothing()
-  } else if (kind === 'location') {
+  } else if (kind === 'set') {
     const existing = field === 'topViewAssetId'
-      ? (await db.select().from(locations).where(eq(locations.id, id)))[0]
+      ? (await db.select().from(sets).where(eq(sets.id, id)))[0]
       : undefined
-    if (!existing) await db.insert(locations).values(base)
+    if (!existing) await db.insert(sets).values(base)
   } else {
     await db.insert(props).values(base)
   }
@@ -141,8 +141,8 @@ async function seedEntityImage(
           ? field === 'lookAsset'
             ? 'character_styling'
             : 'character_avatar'
-          : kind === 'location'
-            ? 'location_image'
+          : kind === 'set'
+            ? 'set_image'
             : 'prop_image',
       buffer: TINY_PNG,
       mimeType: 'image/png',
@@ -180,18 +180,18 @@ async function seedEntityImage(
   } else if (kind === 'character') {
     await db.update(characters).set({ avatarAssetId: assetId }).where(eq(characters.id, id))
   }
-  else if (kind === 'location') await db.update(locations).set({ [field]: assetId }).where(eq(locations.id, id))
+  else if (kind === 'set') await db.update(sets).set({ [field]: assetId }).where(eq(sets.id, id))
   else await db.update(props).set({ [field]: assetId }).where(eq(props.id, id))
   return assetId
 }
 
 const storage = () => createLocalObjectStorage(join(tmp, 'assets'))
 
-test('Agent 选中实体:参考图含角色/场地/道具绑定图,mode=image_to_image,brief 标签同序', async () => {
+test('Agent 选中实体:参考图含角色/布景/道具绑定图,mode=image_to_image,brief 标签同序', async () => {
   const charAsset = await seedEntityImage('character', 'character_p1', '阿黎', 'avatarAssetId')
   const charStylingAsset = await seedEntityImage('character', 'character_p1', '阿黎', 'lookAsset')
-  const locAsset = await seedEntityImage('location', 'location_p1', '旧货码头', 'imageAssetId')
-  const locTopAsset = await seedEntityImage('location', 'location_p1', '旧货码头', 'topViewAssetId')
+  const locAsset = await seedEntityImage('set', 'set_p1', '旧货码头', 'imageAssetId')
+  const locTopAsset = await seedEntityImage('set', 'set_p1', '旧货码头', 'topViewAssetId')
   const propAsset = await seedEntityImage('prop', 'prop_p1', '青铜罗经', 'imageAssetId')
   const plan = new AgentImagePlanner({
     db,
@@ -202,7 +202,7 @@ test('Agent 选中实体:参考图含角色/场地/道具绑定图,mode=image_to
         [
           'mock',
           fakeLlm([
-            toolCallStep({ characterIds: ['character_p1'], locationIds: ['location_p1'], propIds: ['prop_p1'], note: '提示词提到了三者' }),
+            toolCallStep({ characterIds: ['character_p1'], setIds: ['set_p1'], propIds: ['prop_p1'], note: '提示词提到了三者' }),
             textStep('已提交'),
           ]),
         ],
@@ -234,21 +234,47 @@ test('Agent 选中实体:参考图含角色/场地/道具绑定图,mode=image_to
   expect(req.brief?.references).toEqual([
     '角色「阿黎」形象图',
     '角色「阿黎」定妆照',
-    '场地「旧货码头」堪景图',
-    '场地「旧货码头」俯视布局图',
+    '布景「旧货码头」堪景图',
+    '布景「旧货码头」俯视布局图',
     '道具「青铜罗经」设定图',
   ])
   expect(req.brief?.note).toBe('提示词提到了三者')
 })
 
+test('Agent 旧 locationIds 入参仍按布景处理', async () => {
+  const setAsset = await seedEntityImage('set', 'set_legacy_ids', '旧码头', 'imageAssetId')
+  const plan = new AgentImagePlanner({
+    db,
+    storage: storage(),
+    imageGen: fakeImageGen(2),
+    llm: {
+      providers: new Map([['mock', fakeLlm([
+        toolCallStep({ locationIds: ['set_legacy_ids'] }),
+        textStep('已提交'),
+      ])]]),
+      defaultProvider: 'mock',
+    },
+    planTimeoutMs: 2000,
+  })
+
+  const job = await plan.createAgentJob(WS, {
+    prompt: '旧码头的无人空镜',
+    targetAssetType: 'set_image',
+    size: { width: 1920, height: 1080 },
+  })
+  const request = job.request as { referenceAssetIds: string[]; brief?: { references?: string[] } }
+  expect(request.referenceAssetIds).toEqual([setAsset])
+  expect(request.brief?.references).toEqual(['布景「旧码头」堪景图'])
+})
+
 test('规划说明追加到多视角参考提示之后而不是覆盖', async () => {
-  const anchor = await seedEntityImage('location', 'location_multiview_note', '码头', 'imageAssetId')
+  const anchor = await seedEntityImage('set', 'set_multiview_note', '码头', 'imageAssetId')
   const plan = new AgentImagePlanner({
     db,
     storage: storage(),
     imageGen: fakeImageGen(),
     llm: {
-      providers: new Map([['mock', fakeLlm([toolCallStep({ note: '保留场地锚点' }), textStep('ok')])]]),
+      providers: new Map([['mock', fakeLlm([toolCallStep({ note: '保留布景锚点' }), textStep('ok')])]]),
       defaultProvider: 'mock',
     },
   })
@@ -256,15 +282,15 @@ test('规划说明追加到多视角参考提示之后而不是覆盖', async ()
     prompt: '码头全景',
     targetAssetType: 'production_shot',
     referenceAssetIds: [anchor],
-    brief: { references: ['场地多视角'], note: '多视角参考仅用于空间关系，不要生成拼贴图' },
+    brief: { references: ['布景多视角'], note: '多视角参考仅用于空间关系，不要生成拼贴图' },
   })
   const note = (job.request as { brief?: { note?: string } }).brief?.note
   expect(note).toContain('多视角参考仅用于空间关系，不要生成拼贴图')
-  expect(note).toContain('保留场地锚点')
+  expect(note).toContain('保留布景锚点')
 })
 
-test('场地多视角入口未提供锚定标签时仍能创建任务', async () => {
-  const anchor = await seedEntityImage('location', 'location_multiview_unlabeled', '码头', 'imageAssetId')
+test('布景多视角入口未提供锚定标签时仍能创建任务', async () => {
+  const anchor = await seedEntityImage('set', 'set_multiview_unlabeled', '码头', 'imageAssetId')
   const plan = new AgentImagePlanner({
     db,
     storage: storage(),
@@ -278,10 +304,10 @@ test('场地多视角入口未提供锚定标签时仍能创建任务', async ()
   const job = await plan.createAgentJob(WS, {
     prompt: '码头三视图',
     mode: 'image_to_image',
-    targetAssetType: 'location_image',
-    refId: 'location_multiview_unlabeled',
+    targetAssetType: 'set_image',
+    refId: 'set_multiview_unlabeled',
     referenceAssetIds: [anchor],
-    binding: { entity: 'location', entityId: 'location_multiview_unlabeled', field: 'multiViewAssetId' },
+    binding: { entity: 'set', entityId: 'set_multiview_unlabeled', field: 'multiViewAssetId' },
     size: { width: 1024, height: 1024 },
   })
   expect(job.status).toBe('succeeded')
@@ -339,7 +365,7 @@ test('LLM 抛错:降级机械模式并写入 note', async () => {
     },
     planTimeoutMs: 2000,
   })
-  const job = await plan.createAgentJob(WS, { prompt: '任意画面', targetAssetType: 'location_image' })
+  const job = await plan.createAgentJob(WS, { prompt: '任意画面', targetAssetType: 'set_image' })
   expect(job.status).toBe('succeeded')
   const row = (await db.select().from(imageGenJobs).where(eq(imageGenJobs.id, job.id)))[0]
   const req = row!.requestJson as { brief?: { note?: string } }
@@ -360,7 +386,7 @@ test('LLM 超时:降级机械模式', async () => {
     },
     planTimeoutMs: 100,
   })
-  const job = await plan.createAgentJob(WS, { prompt: '任意画面', targetAssetType: 'location_image' })
+  const job = await plan.createAgentJob(WS, { prompt: '任意画面', targetAssetType: 'set_image' })
   expect(job.status).toBe('succeeded')
 })
 
@@ -384,7 +410,7 @@ test('生图工具创建成功后后续规划报错,不重复降级创建任务'
     planTimeoutMs: 2000,
   })
   const before = await db.select().from(imageGenJobs).where(eq(imageGenJobs.dramaId, WS))
-  const job = await plan.createAgentJob(WS, { prompt: '成功后模型报错仍只创建一次', targetAssetType: 'location_image' })
+  const job = await plan.createAgentJob(WS, { prompt: '成功后模型报错仍只创建一次', targetAssetType: 'set_image' })
   const after = await db.select().from(imageGenJobs).where(eq(imageGenJobs.dramaId, WS))
 
   expect(after).toHaveLength(before.length + 1)
@@ -412,7 +438,7 @@ test('生图提交进行中发生规划超时,等待原提交且不重复创建�
     planTimeoutMs: 20,
   })
   const before = await db.select().from(imageGenJobs).where(eq(imageGenJobs.dramaId, WS))
-  const job = await plan.createAgentJob(WS, { prompt: '提交中超时仍只创建一次', targetAssetType: 'location_image' })
+  const job = await plan.createAgentJob(WS, { prompt: '提交中超时仍只创建一次', targetAssetType: 'set_image' })
   await new Promise((resolve) => setTimeout(resolve, 100))
   const after = await db.select().from(imageGenJobs).where(eq(imageGenJobs.dramaId, WS))
 
@@ -429,7 +455,7 @@ test('Agent 未调用 submit_image_job:降级并记录 note', async () => {
     llm: { providers: new Map([['mock', fakeLlm([textStep('我不知道该怎么办')])]]), defaultProvider: 'mock' },
     planTimeoutMs: 2000,
   })
-  const job = await plan.createAgentJob(WS, { prompt: '任意画面', targetAssetType: 'location_image' })
+  const job = await plan.createAgentJob(WS, { prompt: '任意画面', targetAssetType: 'set_image' })
   const row = (await db.select().from(imageGenJobs).where(eq(imageGenJobs.id, job.id)))[0]
   expect((row!.requestJson as { brief?: { note?: string } }).brief?.note).toContain('未提交生图请求')
 })
@@ -454,7 +480,7 @@ test('provider 不支持参考图:跳过 LLM 直接提交,并丢弃 provider 不
   })
   const job = await plan.createAgentJob(WS, {
     prompt: '任意画面',
-    targetAssetType: 'location_image',
+    targetAssetType: 'set_image',
     referenceAssetIds: ['asset_anchor'],
     brief: { references: ['不应保留的参考标签'] },
   })
@@ -480,7 +506,7 @@ test('adaptive + 无参考 provider + 未配置 LLM 仍去参考生成并同步�
     aspectRatio: 'adaptive',
     mode: 'image_to_image',
     referenceAssetIds: ['asset_anchor'],
-    brief: { references: ['场地锚点'], note: '多视角参考仅用于空间关系，不要拼贴' },
+    brief: { references: ['布景锚点'], note: '多视角参考仅用于空间关系，不要拼贴' },
   })
   expect(job.status).toBe('succeeded')
   const request = job.request as {
@@ -503,7 +529,7 @@ test('未配置 LLM:降级并记录 note', async () => {
     imageGen: fakeImageGen(),
     llm: { providers: new Map() },
   })
-  const job = await plan.createAgentJob(WS, { prompt: '任意画面', targetAssetType: 'location_image' })
+  const job = await plan.createAgentJob(WS, { prompt: '任意画面', targetAssetType: 'set_image' })
   const row = (await db.select().from(imageGenJobs).where(eq(imageGenJobs.id, job.id)))[0]
   expect((row!.requestJson as { brief?: { note?: string } }).brief?.note).toContain('未配置 Agent LLM')
 })
@@ -729,9 +755,9 @@ function capturedModelText(call: CapturedCall): string {
 }
 
 const IMAGE_PLANNER_SYSTEM_ZH = [
-  '你是生图参考图规划器。用户要生成一张图,提示词由用户给定,你的唯一任务是判断提示词中提到了哪些已登记的角色、场地、道具,然后调用 submit_image_job 提交生图。',
+  '你是生图参考图规划器。用户要生成一张图,提示词由用户给定,你的唯一任务是判断提示词中提到了哪些已登记的角色、布景、道具,然后调用 submit_image_job 提交生图。',
   '规则:',
-  '- 先调用 list_characters / list_locations / list_props 查看已登记的实体(可只查你判断相关的类别)。',
+  '- 先调用 list_characters / list_sets / list_props 查看已登记的实体(可只查你判断相关的类别)。',
   '- 只选提示词中明确出现、或指代能唯一对应的实体;没有把握就不选,宁缺毋滥。',
   '- 提示词提到的实体不存在时,不要编造,直接不选。',
   '- 不要改写用户提示词,不要调用 submit_image_job 之外的任何写操作;一次任务只调用一次 submit_image_job。',
@@ -789,8 +815,8 @@ test('locale=en localizes missing-reference entity labels in the user-visible no
   await db.insert(characters).values({
     id: 'character_en_missing_note', dramaId: WS, name: 'Lin Xiao', color: 'slate', createdAt: 1, updatedAt: 1,
   })
-  await db.insert(locations).values({
-    id: 'location_en_missing_note', dramaId: WS, name: 'Old Dock', createdAt: 1, updatedAt: 1,
+  await db.insert(sets).values({
+    id: 'set_en_missing_note', dramaId: WS, name: 'Old Dock', createdAt: 1, updatedAt: 1,
   })
   await db.insert(props).values({
     id: 'prop_en_missing_note', dramaId: WS, name: 'Brass Compass', createdAt: 1, updatedAt: 1,
@@ -803,7 +829,7 @@ test('locale=en localizes missing-reference entity labels in the user-visible no
       providers: new Map([['mock', fakeLlm([
         toolCallStep({
           characterIds: ['character_en_missing_note'],
-          locationIds: ['location_en_missing_note'],
+          setIds: ['set_en_missing_note'],
           propIds: ['prop_en_missing_note'],
         }),
         textStep('ok'),
@@ -817,13 +843,13 @@ test('locale=en localizes missing-reference entity labels in the user-visible no
     targetAssetType: 'production_shot',
   }, 'en')
   expect((job.request as { brief?: { note?: string } }).brief?.note).toBe(
-    'missing reference images: Character "Lin Xiao", Location "Old Dock", Prop "Brass Compass"',
+    'missing reference images: Character "Lin Xiao", Set "Old Dock", Prop "Brass Compass"',
   )
 })
 
 test('locale=en joins two planner anchor labels with English punctuation', async () => {
   const character = await seedEntityImage('character', 'character_en_two_anchors', 'Lin Xiao', 'avatarAssetId')
-  const location = await seedEntityImage('location', 'location_en_two_anchors', 'Old Dock', 'imageAssetId')
+  const set = await seedEntityImage('set', 'set_en_two_anchors', 'Old Dock', 'imageAssetId')
   const { model, calls } = captureModel([toolCallStep({}), textStep('ok')])
   const plan = new AgentImagePlanner({
     db,
@@ -838,12 +864,12 @@ test('locale=en joins two planner anchor labels with English punctuation', async
   await plan.createAgentJob(WS, {
     prompt: 'Lin Xiao at Old Dock',
     targetAssetType: 'production_shot',
-    referenceAssetIds: [character, location],
-    brief: { references: ['Character "Lin Xiao" portrait', 'Location "Old Dock" scouting image'] },
+    referenceAssetIds: [character, set],
+    brief: { references: ['Character "Lin Xiao" portrait', 'Set "Old Dock" scouting image'] },
   }, 'en')
   const system = messageTexts(calls[0]!.prompt, 'system')
   expect(system).toContain(
-    'The user has explicitly added these reference assets: Character "Lin Xiao" portrait, Location "Old Dock" scouting image.',
+    'The user has explicitly added these reference assets: Character "Lin Xiao" portrait, Set "Old Dock" scouting image.',
   )
   expect(system).not.toContain('、')
 })

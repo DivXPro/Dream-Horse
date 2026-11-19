@@ -1,5 +1,5 @@
 import { ROLL_MAX_SEC, resolveInlineMentionText } from '@dreamloom/script-core'
-import type { Character, EntityDictionary, Location, ProductionImageNode, ProductionRoll, ProductionShot, ProductionTextNode, Prop } from '@dreamloom/script-core'
+import type { Character, EntityDictionary, Set, ProductionImageNode, ProductionRoll, ProductionShot, ProductionTextNode, Prop } from '@dreamloom/script-core'
 
 /**
  * The scene flow model (pure): node/edge derivation for the production flow
@@ -7,17 +7,17 @@ import type { Character, EntityDictionary, Location, ProductionImageNode, Produc
  * of React Flow types so it is unit-testable without a DOM.
  *
  * 布局(输出方向左→右):一个画布只画**当前选中胶片**——素材参考列在最左
- * (场地/角色/道具),胶片节点居中(分镜卡列表 + 时间轴 + 添加分镜),
+ * (布景/角色/道具),胶片节点居中(分镜卡列表 + 时间轴 + 添加分镜),
  * 拍摄节点在最右(就绪清单 + 拍摄设置 + 开拍 + 成片)。素材与胶片节点全部
  * 汇入拍摄节点;胶片的选择与管理在画布上方的胶片卡条(RollStrip)。
  */
 
-export type FlowNodeKind = 'roll' | 'location' | 'character' | 'prop' | 'image' | 'text' | 'shoot'
-export type FlowInputKind = 'text' | 'image' | 'character' | 'location' | 'prop'
+export type FlowNodeKind = 'roll' | 'set' | 'character' | 'prop' | 'image' | 'text' | 'shoot'
+export type FlowInputKind = 'text' | 'image' | 'character' | 'set' | 'prop'
 export type FlowTargetHandle = FlowInputKind | 'roll'
 
 export type FlowNodeModel = {
-  /** React Flow node id: `roll` / `location:<id>` / `character:<id>` / `prop:<id>` / `image:<id>` / `text:<id>` / `shoot`. */
+  /** React Flow node id: `roll` / `set:<id>` / `character:<id>` / `prop:<id>` / `image:<id>` / `text:<id>` / `shoot`. */
   id: string
   kind: FlowNodeKind
   x: number
@@ -44,7 +44,7 @@ export function flowInputKindForNodeId(nodeId: string): FlowInputKind | null {
   const separator = nodeId.indexOf(':')
   if (separator <= 0) return null
   const kind = nodeId.slice(0, separator)
-  return kind === 'text' || kind === 'image' || kind === 'character' || kind === 'location' || kind === 'prop'
+  return kind === 'text' || kind === 'image' || kind === 'character' || kind === 'set' || kind === 'prop'
     ? kind
     : null
 }
@@ -55,17 +55,17 @@ const ROLL_X_WITH_REFS = 380
 /** 拍摄节点相对胶片节点的横向偏移:760px 胶片宽度 + 40px 间距。 */
 const SHOOT_DX = 800
 /** 完整实体卡片(图片、描述与操作区)的默认纵向步长,避免相邻卡片重叠。 */
-const LOCATION_ROW_DY = 520
+const SET_ROW_DY = 520
 const CHARACTER_ROW_DY = 520
 
 export type SceneFlowInput = {
-  location: Location | null
+  set: Set | null
   characters: Character[]
   /** 当前选中卷 @到的道具(参考素材列)。 */
   props: Prop[]
   /** 通过画布工具条手动补充的素材实体(与自动推导语义相同,按 id 去重)。 */
   added?: {
-    locations?: Location[]
+    sets?: Set[]
     characters?: Character[]
     props?: Prop[]
   }
@@ -87,13 +87,13 @@ export type SceneFlowInput = {
 
 /** 当前卷画布上可见的素材实体 = 显性参考(自动带出 + 手动添加,去掉隐藏)。 */
 export type RollReferenceEntities = {
-  locations: Location[]
+  sets: Set[]
   characters: Character[]
   props: Prop[]
 }
 
 export function resolveRollReferences(input: {
-  location: Location | null
+  set: Set | null
   characters: Character[]
   props: Prop[]
   added?: SceneFlowInput['added']
@@ -101,7 +101,7 @@ export function resolveRollReferences(input: {
 }): RollReferenceEntities {
   const hidden = new Set(input.hiddenNodeIds ?? [])
   const merge = <T extends { id: string }>(
-    kind: 'location' | 'character' | 'prop',
+    kind: 'set' | 'character' | 'prop',
     auto: T[],
     added: T[] | undefined,
   ): T[] => {
@@ -115,7 +115,7 @@ export function resolveRollReferences(input: {
     return result
   }
   return {
-    locations: merge('location', input.location ? [input.location] : [], input.added?.locations),
+    sets: merge('set', input.set ? [input.set] : [], input.added?.sets),
     characters: merge('character', input.characters, input.added?.characters),
     props: merge('prop', input.props, input.added?.props),
   }
@@ -129,19 +129,19 @@ export function buildSceneFlow(input: SceneFlowInput): {
   const edges: FlowEdgeModel[] = []
   const overrides = input.overrides ?? {}
 
-  // 素材列:场地(场景主场地 + 手动添加) + 出场角色 + 道具,固定最左;
+  // 素材列:布景(场景主布景 + 手动添加) + 出场角色 + 道具,固定最左;
   // 隐藏与去重由 resolveRollReferences 统一处理,与显性参考集合保持一致。
   const references = resolveRollReferences(input)
   const refNodes: FlowNodeModel[] = []
-  for (const [index, loc] of references.locations.entries()) {
+  for (const [index, loc] of references.sets.entries()) {
     refNodes.push({
-      id: `location:${loc.id}`,
-      kind: 'location',
-      x: overrides[`location:${loc.id}`]?.x ?? REF_X,
-      y: overrides[`location:${loc.id}`]?.y ?? index * LOCATION_ROW_DY,
+      id: `set:${loc.id}`,
+      kind: 'set',
+      x: overrides[`set:${loc.id}`]?.x ?? REF_X,
+      y: overrides[`set:${loc.id}`]?.y ?? index * SET_ROW_DY,
     })
   }
-  const characterBaseY = references.locations.length * LOCATION_ROW_DY
+  const characterBaseY = references.sets.length * SET_ROW_DY
   for (const [index, character] of references.characters.entries()) {
     refNodes.push({
       id: `character:${character.id}`,
@@ -212,7 +212,7 @@ export function buildSceneFlow(input: SceneFlowInput): {
     // 图片只有显式连到拍摄节点时才参与视频生成,避免中间图被自动引用。
     if (ref.kind === 'text' || ref.kind === 'image') continue
     if (shootExcluded.has(ref.id)) continue
-    if (ref.kind !== 'location' && ref.kind !== 'character' && ref.kind !== 'prop') continue
+    if (ref.kind !== 'set' && ref.kind !== 'character' && ref.kind !== 'prop') continue
     edges.push({
       id: `${ref.id}->shoot`,
       source: ref.id,
@@ -294,14 +294,14 @@ export const SEGMENT_MIN_SEC = 1
  * 语言取 production.prereq.nameJoiner。
  */
 export function missingShootPrerequisites(input: {
-  locationBound: boolean
+  setBound: boolean
   characters: Character[]
   shots: ProductionShot[]
   budgetSec?: number
 }): { key: string; params?: Record<string, unknown> }[] {
   const budgetSec = input.budgetSec ?? ROLL_MAX_SEC
   const missing: { key: string; params?: Record<string, unknown> }[] = []
-  if (!input.locationBound) missing.push({ key: 'production.prereq.locationBound' })
+  if (!input.setBound) missing.push({ key: 'production.prereq.setBound' })
   const missingAvatars = input.characters.filter((c) => c.avatarAssetId === undefined)
   if (missingAvatars.length > 0) {
     missing.push({

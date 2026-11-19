@@ -94,7 +94,7 @@ describe('seedance 2.5 video provider (ark tasks)', () => {
     await p.generate(
       baseRequest({
         referenceImageUrls: ['https://my.host/i1', 'https://my.host/i2'],
-        referenceImageLabels: ['角色「林萧」形象图', '场地「码头」堪景图'],
+        referenceImageLabels: ['角色「林萧」形象图', '布景「码头」堪景图'],
         referenceVideos: [{ url: 'https://my.host/v1', label: '角色「林萧」动作参考', role: 'feature' }],
         referenceAudios: [{ url: 'https://my.host/a1', label: '角色「林萧」音色参考' }],
       }),
@@ -111,7 +111,7 @@ describe('seedance 2.5 video provider (ark tasks)', () => {
     const prompt = body.content[0].text as string
     expect(prompt).toContain('【参考素材映射】')
     expect(prompt).toContain('角色「林萧」：@图片1 为外观；@视频1 为动作/运镜；@音频1 为音色。')
-    expect(prompt).toContain('场地「码头」：@图片2 为场景。')
+    expect(prompt).toContain('布景「码头」：@图片2 为布景空间。')
   })
 
   test('edit uses omni task type edit, adaptive ratio and duration -1', async () => {

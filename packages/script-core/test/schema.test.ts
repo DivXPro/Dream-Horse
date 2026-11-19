@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import {
   CHARACTER_COLOR_PRESETS,
   CharacterSchema,
-  LocationSchema,
+  SetSchema,
   ProductionRollSchema,
   ShotSchema,
   DramaSnapshotSchema,
@@ -51,13 +51,25 @@ describe('script schema', () => {
     }
   })
 
-  it('location accepts image, top-view and multi-view asset ids, rejects groupId', () => {
+  it('set accepts image, top-view and multi-view asset ids, rejects groupId', () => {
     const value = {
       id: 'l1', name: '码头', imageAssetId: 'a1', topViewAssetId: 'a2', multiViewAssetId: 'a3',
       groupName: '码头区', createdAt: 0,
     }
-    expect(LocationSchema.parse(value)).toEqual(value)
-    expect(LocationSchema.safeParse({ id: 'l1', name: '码头', groupId: 'g1', createdAt: 0 }).success).toBe(false)
+    expect(SetSchema.parse(value)).toEqual(value)
+    expect(SetSchema.safeParse({ id: 'l1', name: '码头', groupId: 'g1', createdAt: 0 }).success).toBe(false)
+  })
+
+  it('normalizes a legacy scene heading locationId to setId', () => {
+    const snapshot = seedFeatureFilm()
+    const episode = Object.values(snapshot.episodes)[0]!
+    const heading = episode.blocks.find((block) => block.type === 'sceneHeading')!
+    Reflect.deleteProperty(heading, 'setId')
+    Object.assign(heading, { locationId: 'location_legacy' })
+    const restored = DramaSnapshotSchema.parse(snapshot)
+    const restoredHeading = Object.values(restored.episodes)[0]!.blocks.find((block) => block.type === 'sceneHeading')!
+    expect(restoredHeading.setId).toBe('location_legacy')
+    expect(restoredHeading).not.toHaveProperty('locationId')
   })
 })
 
@@ -125,9 +137,9 @@ describe('production roll added nodes schema', () => {
     expect(
       ProductionRollSchema.parse({
         ...oldRoll,
-        addedNodeIds: ['character:char_1', 'prop:prop_1', 'location:loc_1'],
+        addedNodeIds: ['character:char_1', 'prop:prop_1', 'set:loc_1'],
       }).addedNodeIds,
-    ).toEqual(['character:char_1', 'prop:prop_1', 'location:loc_1'])
+    ).toEqual(['character:char_1', 'prop:prop_1', 'set:loc_1'])
   })
 })
 

@@ -3,7 +3,7 @@ import type {
   CharacterId,
   EpisodeId,
   IntExt,
-  LocationId,
+  SetId,
   SceneId,
   ScriptNode,
   TransitionKind,
@@ -27,28 +27,28 @@ export class CommandError extends Error {
 }
 
 /**
- * Create a location and associate it with the scene's `sceneHeading` block in
+ * Create a set and associate it with the scene's `sceneHeading` block in
  * one observable Loro change. The dictionary write happens FIRST — if it throws,
  * the command aborts without writing a document reference. Validation happens
  * before any write; a failed validation throws `CommandError` without committing.
  */
-export function createLocationAndAssignToScene(
+export function createSetAndAssignToScene(
   session: DramaSession,
   dictionary: EntityDictionary,
   input: { sceneId: SceneId; name: string },
-): LocationId {
+): SetId {
   const name = input.name.trim()
-  if (!name) throw new CommandError('INVALID_INPUT', 'location name is required')
+  if (!name) throw new CommandError('INVALID_INPUT', 'set name is required')
   if (!session.getScene(input.sceneId)) {
     throw new CommandError('NOT_FOUND', `scene ${input.sceneId} not found`)
   }
 
-  const locationId = createId('location') as LocationId
-  dictionary.upsertLocation({ id: locationId, name, createdAt: Date.now() })
+  const setId = createId('set') as SetId
+  dictionary.upsertSet({ id: setId, name, createdAt: Date.now() })
   session.transaction(() => {
-    session.setSceneLocationRef(input.sceneId, locationId)
-  }, 'createLocationAndAssignToScene')
-  return locationId
+    session.setSceneSetRef(input.sceneId, setId)
+  }, 'createSetAndAssignToScene')
+  return setId
 }
 
 /**
@@ -91,17 +91,17 @@ export function createCharacterAndAssignCue(
  * Insert a new scene after an existing scene in an episode and register its
  * stable `sceneId` in one observable Loro change.
  *
- * `heading.location`(配合 `dictionary`)把场景关联到场地字典:精确名匹配
- * 已有场地则复用,否则新建(字典写入先于文档写入);标题文本重写为规范的
+ * `heading.set`(配合 `dictionary`)把场景关联到布景字典:精确名匹配
+ * 已有布景则复用,否则新建(字典写入先于文档写入);标题文本重写为规范的
  * 可解析形式(`内. 仓库 - 夜`),与编辑器里手动编辑标题的落盘形态一致。
- * 只给 `heading.text` 时保留旧行为:文本原样落盘、不关联场地。
+ * 只给 `heading.text` 时保留旧行为:文本原样落盘、不关联布景。
  */
 export function createScene(
   session: DramaSession,
   input: {
     episodeId: EpisodeId
     afterSceneId?: SceneId
-    heading: { intExt: IntExt; timeOfDay: string; text?: string; location?: string }
+    heading: { intExt: IntExt; timeOfDay: string; text?: string; set?: string }
   },
   dictionary?: EntityDictionary,
 ): CommandResult<SceneId> {
@@ -112,20 +112,20 @@ export function createScene(
     return { ok: false, code: 'NOT_FOUND' }
   }
 
-  let locationId: LocationId | null = null
+  let setId: SetId | null = null
   let text = input.heading.text ?? ''
-  const locationName = input.heading.location?.trim() ?? ''
-  if (locationName && dictionary) {
-    const existing = dictionary.getLocations().find((l) => l.name === locationName)
+  const setName = input.heading.set?.trim() ?? ''
+  if (setName && dictionary) {
+    const existing = dictionary.getSets().find((l) => l.name === setName)
     if (existing) {
-      locationId = existing.id
+      setId = existing.id
     } else {
-      locationId = createId('location') as LocationId
-      dictionary.upsertLocation({ id: locationId, name: locationName, createdAt: Date.now() })
+      setId = createId('set') as SetId
+      dictionary.upsertSet({ id: setId, name: setName, createdAt: Date.now() })
     }
-    text = `${INT_EXT_SHORT_MARKER[input.heading.intExt]}. ${locationName} - ${input.heading.timeOfDay}`
-  } else if (locationName) {
-    text = locationName
+    text = `${INT_EXT_SHORT_MARKER[input.heading.intExt]}. ${setName} - ${input.heading.timeOfDay}`
+  } else if (setName) {
+    text = setName
   }
 
   let result: SceneId = '' as SceneId
@@ -133,7 +133,7 @@ export function createScene(
     result = session.insertSceneHeading({
       episodeId: input.episodeId,
       afterSceneId: input.afterSceneId,
-      heading: { intExt: input.heading.intExt, timeOfDay: input.heading.timeOfDay, text, locationId },
+      heading: { intExt: input.heading.intExt, timeOfDay: input.heading.timeOfDay, text, setId },
     }).sceneId
   }, 'createScene')
   return { ok: true, value: result }
@@ -375,7 +375,7 @@ export function renameEpisode(
 
 /**
  * Delete an episode and all of its blocks in one observable Loro change.
- * Entity rows (characters/locations) are drama-level and untouched. The
+ * Entity rows (characters/sets) are drama-level and untouched. The
  * last remaining episode cannot be deleted — this guard lives in the command,
  * not the UI.
  */

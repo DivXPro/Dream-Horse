@@ -125,11 +125,11 @@ type StoryboardShotInput = {
 const executors: Record<string, (ctx: Ctx, input: never) => unknown> = {
   read_script: (ctx, input: { episodeId?: string }) => readScript(ctx, input.episodeId),
 
-  create_scene: (ctx, input: { episodeId: string; afterSceneId?: string; intExt: IntExt; timeOfDay: string; location?: string }) => {
+  create_scene: (ctx, input: { episodeId: string; afterSceneId?: string; intExt: IntExt; timeOfDay: string; set?: string }) => {
     const result = createScene(ctx.session, {
       episodeId: input.episodeId as EpisodeId,
       ...(input.afterSceneId ? { afterSceneId: input.afterSceneId as SceneId } : {}),
-      heading: { intExt: input.intExt, timeOfDay: input.timeOfDay, ...(input.location ? { location: input.location } : {}) },
+      heading: { intExt: input.intExt, timeOfDay: input.timeOfDay, ...(input.set ? { set: input.set } : {}) },
     }, ctx.dictionary)
     if (!result.ok) throw new Error(`create_scene failed: ${result.code}`)
     return { sceneId: result.value }

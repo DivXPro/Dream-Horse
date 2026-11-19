@@ -7,7 +7,7 @@ export { DEFAULT_FORMAT_CONFIG } from '@dreamloom/script-core'
 export {
   acceptSuggestion,
   createCharacterAndAssignCue,
-  createLocationAndAssignToScene,
+  createSetAndAssignToScene,
   createMemoryEntityDictionary,
 } from '@dreamloom/script-core'
 export type { EntityDictionary, EntitySeed } from '@dreamloom/script-core'

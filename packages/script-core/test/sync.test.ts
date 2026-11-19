@@ -6,7 +6,7 @@ import {
   LeaseManager,
   LocalOnlyTransport,
   assertCanMoveBlock,
-  createLocationAndAssignToScene,
+  createSetAndAssignToScene,
   createMemoryEntityDictionary,
   createRecoveryDraft,
   createDramaSession,
@@ -23,17 +23,17 @@ describe('sync boundary', () => {
     bus.attach(a)
     bus.attach(b)
 
-    createLocationAndAssignToScene(a, dictionaryA, { sceneId: 'scene_001', name: '港口' })
-    createLocationAndAssignToScene(b, dictionaryB, { sceneId: 'scene_002', name: '茶馆后门' })
+    createSetAndAssignToScene(a, dictionaryA, { sceneId: 'scene_001', name: '港口' })
+    createSetAndAssignToScene(b, dictionaryB, { sceneId: 'scene_002', name: '茶馆后门' })
     bus.flush({ order: 'reverse', duplicate: true })
 
     expect(a.exportSnapshot()).toEqual(b.exportSnapshot())
     // Entities are external and do not sync: each dictionary holds only its own.
-    expect(dictionaryA.getLocations().map((item) => item.name)).toContain('港口')
-    expect(dictionaryB.getLocations().map((item) => item.name)).toContain('茶馆后门')
+    expect(dictionaryA.getSets().map((item) => item.name)).toContain('港口')
+    expect(dictionaryB.getSets().map((item) => item.name)).toContain('茶馆后门')
     // The document references merged via Loro on both replicas.
-    expect(a.getScene('scene_001')?.locationId).toBeDefined()
-    expect(a.getScene('scene_002')?.locationId).toBeDefined()
+    expect(a.getScene('scene_001')?.setId).toBeDefined()
+    expect(a.getScene('scene_002')?.setId).toBeDefined()
   })
 
   it('never opens a network connection or sends updates', async () => {
@@ -138,7 +138,7 @@ describe('write leases', () => {
     const local = createDramaSession(seedFeatureFilm())
     const dictionary = createMemoryEntityDictionary()
 
-    const locationId = createLocationAndAssignToScene(local, dictionary, {
+    const setId = createSetAndAssignToScene(local, dictionary, {
       sceneId: 'scene_001',
       name: '草稿地点',
     })
@@ -147,8 +147,8 @@ describe('write leases', () => {
     expect(draft.dramaId).toBe('recovery-draft')
     // The entity lives in the external dictionary; the rejected update is
     // preserved in the draft only as the scene reference on the Loro document.
-    expect(dictionary.getLocations().map((item) => item.name)).toContain('草稿地点')
-    expect(draft.getScene('scene_001')?.locationId).toBe(locationId)
-    expect(shared.getScene('scene_001')?.locationId).not.toBe(locationId)
+    expect(dictionary.getSets().map((item) => item.name)).toContain('草稿地点')
+    expect(draft.getScene('scene_001')?.setId).toBe(setId)
+    expect(shared.getScene('scene_001')?.setId).not.toBe(setId)
   })
 })

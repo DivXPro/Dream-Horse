@@ -153,7 +153,7 @@ function jobBody(characterId: string, avatarAssetId: string) {
       shotDescription: '码头',
       camera: {},
       characters: [{ characterId, name: '林萧', avatarAssetId }],
-      location: null,
+      set: null,
     },
   }
 }
@@ -313,7 +313,7 @@ describe('on-demand Kling subject registration', () => {
         shotDescription: '码头',
         camera: {},
         characters: [{ characterId: 'character_db', name: '林萧' }],
-        location: null,
+        set: null,
         references: ['角色形象', '定妆照'],
         materialUsages: [{ characterId: 'character_db', purpose: '身份与服装', scope: '全片' }],
       },

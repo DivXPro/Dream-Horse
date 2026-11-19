@@ -82,7 +82,7 @@ describe('batch B4a entity editing components i18n', () => {
     expect(baseElement.textContent ?? '').not.toMatch(/[一-鿿]/)
   })
 
-  test('zh-CN:EntityCardGrid 场地占位文案回验原中文', async () => {
+  test('zh-CN:EntityCardGrid 布景占位文案回验原中文', async () => {
     await getI18n().changeLanguage('zh-CN')
     renderWithRuntime(
       <EntityCardGrid

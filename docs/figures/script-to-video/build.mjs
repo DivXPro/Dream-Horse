@@ -245,14 +245,14 @@ function buildSoftbox(name, x, y, z) {
   cylinder(`${name}.knob`, x + 3, y, 1.8, z - 2, 2, { tone: "lo" }, { owner: name, knurl: 16 });
 }
 
-function buildLocationStation() {
-  box("location.platform", { x: -72, y: 20, w: 46, d: 37, r: 3 }, 5.2, 2.8, { tone: "lo" }, { owner: "location" });
-  box("location.lift", { x: -71, y: 23, w: 42, d: 31, r: 2 }, 8, 2, { tone: "mid" }, { owner: "location", extra: L(k.planOutline({ x: -68, y: 26, w: 36, d: 25, r: 1 }, 10, P), { tone: "faint" }) });
-  box("location.gantry.-71", { x: -71, y: 35, w: 4, d: 7, r: 1 }, 10, 35, { tone: "mid" }, { owner: "location" });
-  box("location.gantry.-24", { x: -24, y: 35, w: 4, d: 7, r: 1 }, 8, 37, { tone: "mid" }, { owner: "location" });
-  box("location.gantry.top", { x: -71, y: 35, w: 51, d: 7, r: 1 }, 45, 4, { tone: "mid" }, { owner: "location" });
-  box("location.printhead", { x: -55, y: 33, w: 10, d: 11, r: 1.4 }, 39, 6, { tone: "hi", crease: "lo" }, { owner: "location", attrs: ' data-printhead', extra: D([at([-52, 44, 43]), at([-48, 44, 43])], { size: 0.45, tone: "hi" }) });
-  composite("location.house", [-54, 35, 19], ' data-location-order="1"', (b) => {
+function buildSetStation() {
+  box("set.platform", { x: -72, y: 20, w: 46, d: 37, r: 3 }, 5.2, 2.8, { tone: "lo" }, { owner: "set" });
+  box("set.lift", { x: -71, y: 23, w: 42, d: 31, r: 2 }, 8, 2, { tone: "mid" }, { owner: "set", extra: L(k.planOutline({ x: -68, y: 26, w: 36, d: 25, r: 1 }, 10, P), { tone: "faint" }) });
+  box("set.gantry.-71", { x: -71, y: 35, w: 4, d: 7, r: 1 }, 10, 35, { tone: "mid" }, { owner: "set" });
+  box("set.gantry.-24", { x: -24, y: 35, w: 4, d: 7, r: 1 }, 8, 37, { tone: "mid" }, { owner: "set" });
+  box("set.gantry.top", { x: -71, y: 35, w: 51, d: 7, r: 1 }, 45, 4, { tone: "mid" }, { owner: "set" });
+  box("set.printhead", { x: -55, y: 33, w: 10, d: 11, r: 1.4 }, 39, 6, { tone: "hi", crease: "lo" }, { owner: "set", attrs: ' data-printhead', extra: D([at([-52, 44, 43]), at([-48, 44, 43])], { size: 0.45, tone: "hi" }) });
+  composite("set.house", [-54, 35, 19], ' data-set-order="1"', (b) => {
     b.box({ x: -67, y: 26, w: 25, d: 18, r: 1.2 }, 10, 1.2, { tone: "lo" });
     b.box({ x: -65, y: 28, w: 21, d: 14, r: 0.8 }, 11.2, 12, { tone: "shade-2" });
     const roofF = G.frameOf([-54.5, 26.8, 23.2], [0, 1, 0], [1, 0, 0], [0, 0, 1]);
@@ -263,19 +263,19 @@ function buildLocationStation() {
       b.raw(L(seg([x + 2, 42.8, 16], [x + 2, 42.8, 20]), { tone: "lo" }));
     }
   });
-  composite("location.tree", [-35, 42, 20], ' data-location-order="3"', (b) => {
+  composite("set.tree", [-35, 42, 20], ' data-set-order="3"', (b) => {
     b.cylinder(-35, 42, 1.5, 10, 11, { tone: "lo" });
     b.ball([-35, 42, 23], 5.5, { tone: "shade-2" });
     b.ball([-39, 41, 20.5], 4.2, { tone: "shade-1" });
     b.ball([-31.5, 41.5, 20.8], 4, { tone: "shade-3" });
   });
-  composite("location.lamp", [-68, 46, 20], ' data-location-order="3"', (b) => {
+  composite("set.lamp", [-68, 46, 20], ' data-set-order="3"', (b) => {
     b.cylinder(-68, 46, 2.2, 10, 1, { tone: "lo" });
     b.cylinder(-68, 46, 0.75, 11, 15, { tone: "mid" });
     b.cylinder(-68, 46, 2.4, 26, 3.4, { tone: "hi" });
     b.cylinder(-68, 46, 2.8, 29.4, 1, { tone: "lo" });
   });
-  buildSoftbox("location.softbox", -70, 61, 28);
+  buildSoftbox("set.softbox", -70, 61, 28);
 }
 
 function buildPropStation() {
@@ -477,7 +477,7 @@ function buildOutput() {
 buildBase();
 buildScriptFeeder();
 buildCharacterStation();
-buildLocationStation();
+buildSetStation();
 buildPropStation();
 buildStoryboardTable();
 buildCarrier();
@@ -508,7 +508,7 @@ const body = k.plateHtml({
     { mark: "raised", label: "选角、布景、道具三套独立生成工位" },
     { mark: "edge", label: "遮光斗、跟焦轮、场记板与放映片盘" },
   ],
-  caption: `剧本经角色、场景、道具独立生成，再按镜头装配并生成影片。演示一卷 ${MODEL.shots.length} 镜、${TOTAL_SECONDS} 秒；机器与零件均为解释性模型，不表示模型耗时或产品上限。`,
+  caption: `剧本经角色、布景、道具独立生成，再按镜头装配并生成影片。演示一卷 ${MODEL.shots.length} 镜、${TOTAL_SECONDS} 秒；机器与零件均为解释性模型，不表示模型耗时或产品上限。`,
   body: `<div class="iso-stage" tabindex="0" role="group" aria-label="电影制片装配机：方向键切换工序，空格重放当前工序"><div class="iso-art">${svg}</div></div><nav class="steps" aria-label="制片工序">${MODEL.phases.map((step, i) => `<button type="button" data-step="${i}" aria-current="${i === 1 ? "step" : "false"}"><span>0${i + 1}</span>${step.title}</button>`).join("")}</nav><section class="detail"><div><h2 data-step-title>${MODEL.phases[1].title}</h2><p data-step-detail>${DETAILS[1]}</p></div><div class="machine-tools"><button type="button" data-play>暂停演示</button><button type="button" data-replay>重放本步</button><button type="button" data-theme-toggle>切换主题</button></div></section><span class="machine-sr" role="status" aria-live="polite" data-status></span>`,
 });
 
@@ -519,9 +519,9 @@ html,body{font-family:Inter,"SF Pro Display",-apple-system,BlinkMacSystemFont,"S
 .iso-page{width:min(1120px,100% - 32px);margin:36px auto 64px}.iso-figure{margin:0}.iso-plate{padding:50px 24px 22px}.iso-stage{outline:none;overflow:hidden;border-radius:10px;touch-action:pan-y}.iso-stage:focus-visible{outline:1px solid var(--anatomy-mid);outline-offset:5px}.iso-art{width:100%;margin:auto}.iso-art svg{display:block;width:100%;height:auto;overflow:visible}
 .steps{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:7px;margin:12px 0 0}.steps button,.machine-tools button{font:inherit;color:var(--anatomy-text);text-align:left;background:transparent;border:1px solid var(--anatomy-faint);border-radius:7px;padding:8px 9px;cursor:pointer;transition:background 180ms ease,border-color 180ms ease,color 180ms ease}.steps button span{display:block;font:10px var(--anatomy-mono);color:var(--anatomy-muted);margin-bottom:3px}.steps button[aria-current="step"]{color:var(--anatomy-strong);border-color:var(--anatomy-mid);background:color-mix(in srgb,var(--anatomy-face) 76%,transparent)}.steps button:hover,.machine-tools button:hover{border-color:var(--anatomy-mid)}
 .detail{display:flex;align-items:flex-start;justify-content:space-between;gap:20px;padding:14px 5px 0}.detail>div:first-child{max-width:76ch}.detail h2{font-size:15px;line-height:1.4;color:var(--anatomy-strong);font-weight:600;margin:0 0 3px}.detail p{font-size:13px;line-height:1.65;margin:0;color:var(--anatomy-text)}.machine-tools{display:flex;gap:6px;flex:none}.machine-tools button{font-size:11px;white-space:nowrap;padding:6px 8px}.machine-sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
-[data-actor],[data-location-order],[data-prop],[data-story-card],[data-carrier-assets],[data-film-frame]{will-change:opacity,transform}.machine-screen{fill:var(--anatomy-shade-0);stroke:var(--anatomy-lo);stroke-width:.45}.machine-screen-text{fill:var(--anatomy-hi);font-family:var(--anatomy-mono);letter-spacing:.02em}.machine-screen-track{fill:var(--anatomy-shade-2)}.machine-screen-progress{fill:var(--anatomy-hi)}.machine-video-ground{fill:var(--anatomy-shade-1)}.machine-video-set{fill:var(--anatomy-shade-3)}.machine-video-roof{fill:var(--anatomy-shade-0)}.machine-video-person{fill:var(--anatomy-hi)}
+[data-actor],[data-set-order],[data-prop],[data-story-card],[data-carrier-assets],[data-film-frame]{will-change:opacity,transform}.machine-screen{fill:var(--anatomy-shade-0);stroke:var(--anatomy-lo);stroke-width:.45}.machine-screen-text{fill:var(--anatomy-hi);font-family:var(--anatomy-mono);letter-spacing:.02em}.machine-screen-track{fill:var(--anatomy-shade-2)}.machine-screen-progress{fill:var(--anatomy-hi)}.machine-video-ground{fill:var(--anatomy-shade-1)}.machine-video-set{fill:var(--anatomy-shade-3)}.machine-video-roof{fill:var(--anatomy-shade-0)}.machine-video-person{fill:var(--anatomy-hi)}
 @media(max-width:720px){.iso-page{width:calc(100% - 16px);margin:18px auto 40px}.iso-plate{padding:48px 10px 64px}.iso-art{width:116%;margin-left:-8%}.steps{display:flex;gap:5px;overflow-x:auto;padding-bottom:4px}.steps button{flex:0 0 124px;font-size:11px;padding:7px}.detail{display:block;padding-top:10px}.detail p{font-size:12px}.machine-tools{margin-top:10px;flex-wrap:wrap}.iso-plate-corner[data-corner="readout"]{bottom:22px;max-width:62%;text-align:right;font-size:9px}.iso-plate-corner[data-corner="hint"]{bottom:0;max-width:58%;font-size:9px}}
-@media(prefers-reduced-motion:reduce){[data-actor],[data-location-order],[data-prop],[data-story-card],[data-carrier-assets],[data-film-frame]{will-change:auto}}
+@media(prefers-reduced-motion:reduce){[data-actor],[data-set-order],[data-prop],[data-story-card],[data-carrier-assets],[data-film-frame]{will-change:auto}}
 </style>`;
 
 const live = `
@@ -534,7 +534,7 @@ const frameAt=${frameAt.toString()};
 const stage=document.querySelector('.iso-stage'), svg=stage.querySelector('svg'), readout=document.querySelector('[data-readout]');
 const buttons=[...document.querySelectorAll('[data-step]')], title=document.querySelector('[data-step-title]'), detail=document.querySelector('[data-step-detail]'), status=document.querySelector('[data-status]');
 const playButton=document.querySelector('[data-play]'), reduced=matchMedia('(prefers-reduced-motion: reduce)');
-const actorEls=[...svg.querySelectorAll('[data-actor]')], locationEls=[...svg.querySelectorAll('[data-location-order]')], propEls=[...svg.querySelectorAll('[data-prop]')];
+const actorEls=[...svg.querySelectorAll('[data-actor]')], setEls=[...svg.querySelectorAll('[data-set-order]')], propEls=[...svg.querySelectorAll('[data-prop]')];
 const storyEls=[...svg.querySelectorAll('[data-story-card]')], filmEls=[...svg.querySelectorAll('[data-film-frame]')];
 const carrier=svg.querySelector('[data-part="shot-carrier"]'), carrierAssets=svg.querySelector('[data-carrier-assets]'), scriptPage=svg.querySelector('[data-part="script-page"]');
 const scanRing=svg.querySelector('[data-scan-ring]'), printhead=svg.querySelector('[data-printhead]'), press=svg.querySelector('[data-press]'), clapper=svg.querySelector('[data-clapper]');
@@ -552,7 +552,7 @@ function selectPhase(i,manual=true){current=(i+MODEL.phases.length)%MODEL.phases
 function generated(el,value,order){const q=current===0?1:smooth((value-order*.15)/.45);opacity(el,.12+.88*q);move(el,[0,0,-2.2*(1-q)])}
 function render(){const f=frameAt(current,elapsed);readout.textContent=f.readout;
   actorEls.forEach((el,i)=>{opacity(el,.22+.78*f.actors[i]);[...el.querySelectorAll('[data-order]')].forEach(part=>generated(part,f.actors[i],Number(part.dataset.order)))});
-  locationEls.forEach(el=>generated(el,f.location,Number(el.dataset.locationOrder)));
+  setEls.forEach(el=>generated(el,f.set,Number(el.dataset.setOrder)));
   propEls.forEach((el,i)=>{const v=f.props[i];opacity(el,.2+.8*v);move(el,[0,0,-2*(1-smooth(v))])});
   storyEls.forEach((el,i)=>opacity(el,.18+.82*staged(f.storyboard,i,4,.7)));
   move(scriptPage,[10*smooth(current===0?f.p:1),0,0]);move(carrier,[f.carrierX-24,0,0]);opacity(carrierAssets,f.assembled);move(carrierAssets,[0,0,3*(1-f.assembled)]);
@@ -575,7 +575,7 @@ document.querySelector('[data-theme-toggle]').addEventListener('click',()=>{docu
 stage.addEventListener('pointerenter',()=>{paused=true});stage.addEventListener('pointerleave',()=>{paused=false;run()});
 stage.addEventListener('focus',()=>{paused=true;status.textContent=MODEL.phases[current].title});stage.addEventListener('blur',()=>{paused=false;run()});
 stage.addEventListener('keydown',event=>{if(event.metaKey||event.ctrlKey||event.altKey)return;if(event.key==='ArrowRight'||event.key==='ArrowDown'){event.preventDefault();selectPhase(current+1)}else if(event.key==='ArrowLeft'||event.key==='ArrowUp'){event.preventDefault();selectPhase(current-1)}else if(event.key==='Home'){event.preventDefault();selectPhase(0)}else if(event.key==='End'){event.preventDefault();selectPhase(6)}else if(event.key===' '){event.preventDefault();selectPhase(current)}else if(event.key==='Escape'){touring=true;paused=false;syncPhase();run()}});
-svg.addEventListener('click',event=>{if(event.target.closest('[data-actor],[data-location-order],[data-prop]'))selectPhase(1);else if(event.target.closest('[data-part="shot-carrier"]'))selectPhase(3);else if(event.target.closest('[data-camera-body]'))selectPhase(4);else if(event.target.closest('[data-part="script-page"]'))selectPhase(0)});
+svg.addEventListener('click',event=>{if(event.target.closest('[data-actor],[data-set-order],[data-prop]'))selectPhase(1);else if(event.target.closest('[data-part="shot-carrier"]'))selectPhase(3);else if(event.target.closest('[data-camera-body]'))selectPhase(4);else if(event.target.closest('[data-part="script-page"]'))selectPhase(0)});
 new IntersectionObserver(entries=>{visible=entries[entries.length-1].isIntersecting;if(visible)run();else if(frame){cancelAnimationFrame(frame);frame=0}},{rootMargin:'120px 0px'}).observe(stage);
 reduced.addEventListener('change',()=>{if(reduced.matches){touring=false;elapsed=MODEL.phases[current].seconds;if(frame){cancelAnimationFrame(frame);frame=0}syncPhase();render()}});
 syncPhase();render();

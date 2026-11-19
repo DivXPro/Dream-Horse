@@ -30,9 +30,9 @@ test('keyboard-only entry chains all fields, then the last pick creates an actio
 
   await expect(popup.getByRole('option', { name: '内', exact: true })).toBeFocused()
   await page.keyboard.press('Enter')
-  const locationInput = popup.locator('.dl-entity-combobox-input')
-  await expect(locationInput).toBeFocused()
-  await locationInput.type('新码头')
+  const setInput = popup.locator('.dl-entity-combobox-input')
+  await expect(setInput).toBeFocused()
+  await setInput.type('新码头')
   await page.keyboard.press('Enter')
   await expect(current.locator('[aria-label="时段"]')).toBeVisible()
   await expect(popup.getByRole('option', { name: '日', exact: true })).toBeFocused()
@@ -57,9 +57,9 @@ test('Tab skips middle fields and converts the current heading on the last field
 
   await popup.getByRole('option', { name: '外', exact: true }).focus()
   await page.keyboard.press('Tab')
-  const locationInput = popup.locator('.dl-entity-combobox-input')
-  await expect(locationInput).toBeFocused()
-  await locationInput.fill('未保存地点')
+  const setInput = popup.locator('.dl-entity-combobox-input')
+  await expect(setInput).toBeFocused()
+  await setInput.fill('未保存地点')
   await page.keyboard.press('Tab')
   await expect(current.locator('[aria-label="时段"]')).toBeVisible()
 

@@ -133,14 +133,14 @@ describe('resourceRefPartsForTool', () => {
       episodeId,
       intExt: 'INT',
       timeOfDay: '夜',
-      location: '仓库',
+      set: '仓库',
     })) as { sceneId: string }
     const scene = runtime.session.getSceneProjection(runtime.entityStore, created.sceneId)!
     const part: ToolPart = {
       type: 'tool-create_scene',
       toolCallId: 'call-3',
       state: 'output-available',
-      input: { episodeId, intExt: 'INT', timeOfDay: '夜', location: '仓库' },
+      input: { episodeId, intExt: 'INT', timeOfDay: '夜', set: '仓库' },
       output: { sceneId: created.sceneId },
     }
 
@@ -184,14 +184,14 @@ describe('resourceRefPartsForTool', () => {
     })
   })
 
-  test('upsert_location output produces one location tag', () => {
+  test('upsert_set output produces one set tag', () => {
     const runtime = createTestRuntime()
     const part: ToolPart = {
-      type: 'tool-upsert_location',
+      type: 'tool-upsert_set',
       toolCallId: 'call-5',
       state: 'output-available',
       input: { name: '旧货码头' },
-      output: { location: { id: 'location_001' } },
+      output: { set: { id: 'set_001' } },
     }
 
     const parts = resourceRefPartsForTool(part, runtime, t)
@@ -201,8 +201,25 @@ describe('resourceRefPartsForTool', () => {
       data: {
         role: 'result',
         groupId: 'tool-result:call-5',
-        ref: { kind: 'location', id: 'location_001', snapshot: { label: '旧货码头' } },
+        ref: { kind: 'set', id: 'set_001', snapshot: { label: '旧货码头' } },
       },
+    })
+  })
+
+  test('legacy upsert_location output produces one set tag', () => {
+    const runtime = createTestRuntime()
+    const part: ToolPart = {
+      type: 'tool-upsert_location',
+      toolCallId: 'call-legacy-set',
+      state: 'output-available',
+      input: { name: '旧货码头' },
+      output: { location: { id: 'set_001' } },
+    }
+
+    const parts = resourceRefPartsForTool(part, runtime, t)
+    expect(parts).toHaveLength(1)
+    expect(parts[0]).toMatchObject({
+      data: { ref: { kind: 'set', id: 'set_001', snapshot: { label: '旧货码头' } } },
     })
   })
 
@@ -228,9 +245,9 @@ describe('resourceRefPartsForTool', () => {
     })
   })
 
-  test('upsert_world_setting output produces one world-setting tag', () => {
+  test('upsert_worldbuilding_setting output produces one worldbuilding-setting tag', () => {
     const runtime = createTestRuntime()
-    runtime.entityStore.upsertWorldSetting({
+    runtime.entityStore.upsertWorldbuildingSetting({
       id: 'world_001',
       name: '大陆设定',
       content: 'x',
@@ -238,11 +255,11 @@ describe('resourceRefPartsForTool', () => {
       createdAt: 1,
     })
     const part: ToolPart = {
-      type: 'tool-upsert_world_setting',
+      type: 'tool-upsert_worldbuilding_setting',
       toolCallId: 'call-7',
       state: 'output-available',
       input: { name: '大陆设定' },
-      output: { worldSetting: { id: 'world_001' } },
+      output: { worldbuildingSetting: { id: 'world_001' } },
     }
 
     const parts = resourceRefPartsForTool(part, runtime, t)
@@ -252,7 +269,7 @@ describe('resourceRefPartsForTool', () => {
       data: {
         role: 'result',
         groupId: 'tool-result:call-7',
-        ref: { kind: 'world-setting', id: 'world_001', snapshot: { label: '大陆设定' } },
+        ref: { kind: 'worldbuilding-setting', id: 'world_001', snapshot: { label: '大陆设定' } },
       },
     })
   })

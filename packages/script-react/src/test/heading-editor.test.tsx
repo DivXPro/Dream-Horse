@@ -10,7 +10,7 @@ import {
   seedFeatureFilm,
   seedFeatureFilmEntities,
 } from '@dreamloom/script-core'
-import type { CharacterId, LocationId } from '@dreamloom/script-core'
+import type { CharacterId, SetId } from '@dreamloom/script-core'
 import { createScriptEditor } from '../index.js'
 import { setScriptLanguage } from '../i18n/index.js'
 import { CharacterCueEditor } from '../extensions/heading-editor/CharacterCueEditor.js'
@@ -89,8 +89,8 @@ describe('EntityCombobox', () => {
     render(
       <EntityCombobox
         dictionary={dictionary}
-        kind="locations"
-        value={{ id: 'location_001' }}
+        kind="sets"
+        value={{ id: 'set_001' }}
         onChange={() => {}}
         onClose={() => {}}
         defaultOpen
@@ -99,7 +99,7 @@ describe('EntityCombobox', () => {
 
     // The trigger resolves the id to its name; the search input opens empty
     // (the current value is not pre-filled) with the full entry list.
-    expect(screen.getByLabelText('地点')).toHaveTextContent('旧货码头')
+    expect(screen.getByLabelText('布景')).toHaveTextContent('旧货码头')
     expect(popupInput()).toHaveValue('')
     expect(popupItems()).toEqual(['旧货码头', '茶馆后门'])
   })
@@ -109,7 +109,7 @@ describe('EntityCombobox', () => {
     render(
       <EntityCombobox
         dictionary={dictionary}
-        kind="locations"
+        kind="sets"
         value={null}
         onChange={() => {}}
         onClose={() => {}}
@@ -131,7 +131,7 @@ describe('EntityCombobox', () => {
     render(
       <EntityCombobox
         dictionary={dictionary}
-        kind="locations"
+        kind="sets"
         value={null}
         onChange={onChange}
         onClose={onClose}
@@ -141,7 +141,7 @@ describe('EntityCombobox', () => {
 
     const items = document.body.querySelectorAll('.dl-option-item')
     await userEvent.click(items[1] as HTMLElement)
-    expect(onChange).toHaveBeenLastCalledWith({ id: 'location_002' })
+    expect(onChange).toHaveBeenLastCalledWith({ id: 'set_002' })
     expect(onClose).toHaveBeenCalled()
   })
 
@@ -151,7 +151,7 @@ describe('EntityCombobox', () => {
     render(
       <EntityCombobox
         dictionary={dictionary}
-        kind="locations"
+        kind="sets"
         value={null}
         onChange={onChange}
         onClose={() => {}}
@@ -171,7 +171,7 @@ describe('EntityCombobox', () => {
     render(
       <EntityCombobox
         dictionary={dictionary}
-        kind="locations"
+        kind="sets"
         value={null}
         onChange={onChange}
         onClose={() => {}}
@@ -184,7 +184,7 @@ describe('EntityCombobox', () => {
     expect(onChange).not.toHaveBeenCalled()
     // Outside press commits, trimming and matching the existing entry.
     fireEvent.pointerDown(document.body)
-    expect(onChange).toHaveBeenLastCalledWith({ id: 'location_002' })
+    expect(onChange).toHaveBeenLastCalledWith({ id: 'set_002' })
   })
 
   it('commits null when the input is cleared and the popup is dismissed', () => {
@@ -193,8 +193,8 @@ describe('EntityCombobox', () => {
     render(
       <EntityCombobox
         dictionary={dictionary}
-        kind="locations"
-        value={{ id: 'location_001' }}
+        kind="sets"
+        value={{ id: 'set_001' }}
         onChange={onChange}
         onClose={() => {}}
         defaultOpen
@@ -213,8 +213,8 @@ describe('EntityCombobox', () => {
     render(
       <EntityCombobox
         dictionary={dictionary}
-        kind="locations"
-        value={{ id: 'location_001' }}
+        kind="sets"
+        value={{ id: 'set_001' }}
         onChange={onChange}
         onClose={onClose}
         defaultOpen
@@ -263,12 +263,12 @@ describe('picker Tab skip intent', () => {
     render(
       <EntityCombobox
         dictionary={dictionary}
-        kind="locations"
+        kind="sets"
         value={null}
         onChange={onChange}
         onClose={onClose}
         onTab={onTab}
-        placeholder="地点"
+        placeholder="布景"
         defaultOpen
       />,
     )
@@ -277,7 +277,7 @@ describe('picker Tab skip intent', () => {
     expect(onTab).toHaveBeenCalledTimes(1)
     expect(onChange).not.toHaveBeenCalled()
     expect(onClose).not.toHaveBeenCalled()
-    expect(dictionary.getLocations()).toHaveLength(2)
+    expect(dictionary.getSets()).toHaveLength(2)
   })
 })
 
@@ -395,7 +395,7 @@ describe('SceneHeadingView segments', () => {
       applySceneHeadingFields(
         editor,
         headingPos,
-        { intExt: 'INT', location: { name: '旧货码头' }, timeOfDay: '晨' },
+        { intExt: 'INT', set: { name: '旧货码头' }, timeOfDay: '晨' },
         dictionary,
       )
     })
@@ -440,7 +440,7 @@ describe('SceneHeadingView segments', () => {
     expect(document.body.querySelector('.dl-option-popup')).toBeNull()
 
     // Clicking the I/O segment opens only its option popup (portaled to
-    // document.body, outside the rendered content); the location and time
+    // document.body, outside the rendered content); the set and time
     // segments stay as read-only text.
     act(() => {
       fireEvent.click(segments[0]!)
@@ -453,7 +453,7 @@ describe('SceneHeadingView segments', () => {
     editor.destroy()
   })
 
-  it('applies an I/O change to attrs and keeps the raw location text', async () => {
+  it('applies an I/O change to attrs and keeps the raw set text', async () => {
     const { editor, heading } = await mountHeadingView()
 
     act(() => {
@@ -476,7 +476,7 @@ describe('SceneHeadingView segments', () => {
     const headingPos = findFirstNodePos(editor, 'sceneHeading')
     const node = editor.state.doc.nodeAt(headingPos)!
     expect(node.attrs.intExt).toBe('EXT')
-    // The location text is preserved (not canonicalized to the dictionary name).
+    // The set text is preserved (not canonicalized to the dictionary name).
     expect(node.textContent).toBe('外. 旧货码头 - 夜')
     // Picking an option closes the popup and ends the field's editing state.
     expect(document.body.querySelector('.dl-option-popup')).toBeNull()
@@ -484,7 +484,7 @@ describe('SceneHeadingView segments', () => {
     editor.destroy()
   })
 
-  it('reuses an existing location when its entry is picked from the popup', async () => {
+  it('reuses an existing set when its entry is picked from the popup', async () => {
     const { dictionary, editor, heading } = await mountHeadingView()
 
     act(() => {
@@ -508,8 +508,8 @@ describe('SceneHeadingView segments', () => {
 
     const headingPos = findFirstNodePos(editor, 'sceneHeading')
     const node = editor.state.doc.nodeAt(headingPos)!
-    expect(node.attrs.locationId).toBe('location_002')
-    expect(dictionary.getLocations()).toHaveLength(2)
+    expect(node.attrs.setId).toBe('set_002')
+    expect(dictionary.getSets()).toHaveLength(2)
     // Selecting an entry uses its dictionary name.
     expect(node.textContent).toBe('内. 茶馆后门 - 夜')
     editor.destroy()
@@ -579,7 +579,7 @@ describe('SceneHeadingView segments', () => {
     editor.destroy()
   })
 
-  it('upserts a new location when a fresh name is created from the popup', async () => {
+  it('upserts a new set when a fresh name is created from the popup', async () => {
     const { dictionary, editor, heading } = await mountHeadingView()
 
     act(() => {
@@ -601,11 +601,11 @@ describe('SceneHeadingView segments', () => {
 
     const headingPos = findFirstNodePos(editor, 'sceneHeading')
     const node = editor.state.doc.nodeAt(headingPos)!
-    const locationId = node.attrs.locationId as LocationId
-    expect(locationId).toMatch(/^location_/)
-    expect(locationId).not.toBe('location_001')
-    expect(dictionary.getLocation(locationId)?.name).toBe('新码头')
-    expect(dictionary.getLocations()).toHaveLength(3)
+    const setId = node.attrs.setId as SetId
+    expect(setId).toMatch(/^set_/)
+    expect(setId).not.toBe('set_001')
+    expect(dictionary.getSet(setId)?.name).toBe('新码头')
+    expect(dictionary.getSets()).toHaveLength(3)
     expect(node.textContent).toBe('内. 新码头 - 夜')
     editor.destroy()
   })
@@ -624,7 +624,7 @@ describe('placeholder segments', () => {
     const segments = blank.querySelectorAll('.dl-heading-segment')
     expect(Array.from(segments).map((segment) => segment.textContent)).toEqual([
       '内/外',
-      '地点',
+      '布景',
       '时段',
     ])
     segments.forEach((segment) => {
@@ -637,7 +637,7 @@ describe('placeholder segments', () => {
     const { editor } = await mountHeadingView()
 
     // Unparsed text: the heading is not blank (I/O keeps its default label)
-    // but location and time have no value and get placeholders.
+    // but set and time have no value and get placeholders.
     act(() => {
       editor.commands.insertContentAt(0, {
         type: 'sceneHeading',
@@ -651,7 +651,7 @@ describe('placeholder segments', () => {
     expect(segments).toHaveLength(3)
     expect(segments[0]!.textContent).toBe('内')
     expect(segments[0]!.classList.contains('dl-heading-segment-placeholder')).toBe(false)
-    expect(segments[1]!.textContent).toBe('地点')
+    expect(segments[1]!.textContent).toBe('布景')
     expect(segments[1]!.classList.contains('dl-heading-segment-placeholder')).toBe(true)
     expect(segments[2]!.textContent).toBe('时段')
     expect(segments[2]!.classList.contains('dl-heading-segment-placeholder')).toBe(true)
@@ -719,7 +719,7 @@ describe('placeholder segments', () => {
     expect(trigger.textContent).toBe('内/外')
     expect(trigger.classList.contains('dl-heading-segment-placeholder')).toBe(true)
 
-    // Picking applies even without a location: intExt lands in the attrs and
+    // Picking applies even without a set: intExt lands in the attrs and
     // the other two fields keep their placeholders.
     const option = Array.from(document.body.querySelectorAll('.dl-option-item')).find(
       (item) => item.textContent === '外',
@@ -730,11 +730,11 @@ describe('placeholder segments', () => {
     })
     await nextTick()
     const updated = editor.view.dom.querySelector('.dl-scene-heading') as HTMLElement
-    expect(Array.from(updated.querySelectorAll('.dl-heading-segment')).map((s) => s.textContent)).toEqual(['外', '地点', '时段'])
+    expect(Array.from(updated.querySelectorAll('.dl-heading-segment')).map((s) => s.textContent)).toEqual(['外', '布景', '时段'])
     const headingPos = findFirstNodePos(editor, 'sceneHeading')
     const node = editor.state.doc.nodeAt(headingPos)!
     expect(node.attrs.intExt).toBe('EXT')
-    expect(node.attrs.locationId).toBeNull()
+    expect(node.attrs.setId).toBeNull()
     editor.destroy()
   })
 })

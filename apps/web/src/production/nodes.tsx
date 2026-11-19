@@ -1,12 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { TFunction } from 'i18next'
 import { Handle, NodeToolbar, Position, useNodeId, useUpdateNodeInternals } from '@xyflow/react'
-import { ArrowCounterClockwise, ArrowUp, At as AtSign, CaretDown, CaretLeft as ChevronLeft, Check, CaretRight as ChevronRight, FilmSlate as Clapperboard, Clock, Image as ImageIcon, Images, CircleNotch as Loader2, MapPin, ChatText as MessageSquare, Package, PaintBrush, PaintBrushHousehold, Palette, Paperclip, Play as PlayIcon, Plus, ArrowsClockwise as RefreshCw, Sparkle as Sparkles, TextT, Trash as Trash2, UploadSimple as Upload, Users, VideoCamera, WarningCircle, X } from '@phosphor-icons/react'
+import { ArrowCounterClockwise, ArrowUp, At as AtSign, CaretDown, CaretLeft as ChevronLeft, Check, CaretRight as ChevronRight, FilmSlate as Clapperboard, Clock, Image as ImageIcon, Images, CircleNotch as Loader2, ChatText as MessageSquare, Package, PaintBrush, PaintBrushHousehold, Palette, Paperclip, Park, Play as PlayIcon, Plus, ArrowsClockwise as RefreshCw, Sparkle as Sparkles, TextT, Trash as Trash2, UploadSimple as Upload, Users, VideoCamera, WarningCircle, X } from '@phosphor-icons/react'
 import { createId, resolveInlineMentionText, ROLL_MAX_SEC } from '@dreamloom/script-core'
 import type {
   CharacterId,
   InlineMention,
-  LocationId,
+  SetId,
   ProductionImageNode,
   ProductionImageNodeId,
   ProductionRoll,
@@ -59,7 +59,7 @@ import {
 } from './ProductionEntityCard.js'
 import { GenErrorAlert } from '../components/GenErrorAlert.js'
 import { ShotDescriptionEditor } from '../components/ShotDescriptionEditor.js'
-import { collectLocationReferences, collectRollReferences } from '../imagegen/references.js'
+import { collectSetReferences, collectRollReferences } from '../imagegen/references.js'
 import { imageSizeForAspectRatio, rollReferenceMode, rollShootSettings } from './reference-config.js'
 import {
   patchProductionImageNode,
@@ -99,9 +99,9 @@ function InlineGenError({ title, message, onRetry }: { title: string; message: s
   return <GenErrorAlert title={title} message={message} onRetry={onRetry} />
 }
 
-/** 每条开拍前置项的颜色语义:地点、角色、分镜、图片、时长、预算。 */
+/** 每条开拍前置项的颜色语义:布景、角色、分镜、图片、时长、预算。 */
 const MISSING_PREREQ_DOT_CLASS: Record<string, string> = {
-  'production.prereq.locationBound': 'bg-sky-400',
+  'production.prereq.setBound': 'bg-sky-400',
   'production.prereq.characterAvatars': 'bg-violet-400',
   'production.prereq.needShot': 'bg-cyan-400',
   'production.prereq.needShotImage': 'bg-amber-400',
@@ -474,7 +474,7 @@ function NodeShell({
   title: string
   titleMeta?: string
   titleAccessory?: React.ReactNode
-  tone: 'roll' | 'location' | 'character' | 'shoot'
+  tone: 'roll' | 'set' | 'character' | 'shoot'
   children: React.ReactNode
   testId: string
   header?: React.ReactNode
@@ -568,7 +568,7 @@ const IMAGE_INPUT_TYPES = [
   { kind: 'text', labelKey: 'production.nodes.textInput', Icon: TextT },
   { kind: 'image', labelKey: 'production.nodes.imageInput', Icon: ImageIcon },
   { kind: 'character', labelKey: 'production.nodes.characterInput', Icon: Users },
-  { kind: 'location', labelKey: 'production.nodes.locationInput', Icon: MapPin },
+  { kind: 'set', labelKey: 'production.nodes.setInput', Icon: Park },
   { kind: 'prop', labelKey: 'production.nodes.propInput', Icon: Package },
 ] as const satisfies readonly {
   kind: FlowInputKind
@@ -726,7 +726,7 @@ const TEXT_INPUT_TYPES = [
   { kind: 'text', labelKey: 'production.nodes.textInput', Icon: TextT },
   { kind: 'image', labelKey: 'production.nodes.imageInput', Icon: ImageIcon },
   { kind: 'character', labelKey: 'production.nodes.characterInput', Icon: Users },
-  { kind: 'location', labelKey: 'production.nodes.locationInput', Icon: MapPin },
+  { kind: 'set', labelKey: 'production.nodes.setInput', Icon: Park },
   { kind: 'prop', labelKey: 'production.nodes.propInput', Icon: Package },
 ] as const satisfies readonly {
   kind: FlowInputKind
@@ -986,18 +986,18 @@ export function ImageFlowNode({
           assetIds,
         }]
       }
-      if (kind === 'location') {
-        const location = entityStore.getLocation(id as LocationId)
+      if (kind === 'set') {
+        const set = entityStore.getSet(id as SetId)
         const assetIds = [
-          location?.imageAssetId,
-          location?.multiViewAssetId,
-          location?.topViewAssetId,
+          set?.imageAssetId,
+          set?.multiViewAssetId,
+          set?.topViewAssetId,
         ].filter((assetId): assetId is string => assetId !== undefined)
-        if (!location || assetIds.length === 0) return []
+        if (!set || assetIds.length === 0) return []
         return [{
           sourceId,
-          name: location.name,
-          typeLabel: t('production.nodes.locationInput'),
+          name: set.name,
+          typeLabel: t('production.nodes.setInput'),
           imageUrl: assetStore.url(assetIds[0]!),
           assetIds,
         }]
@@ -1039,8 +1039,8 @@ export function ImageFlowNode({
         ? referenceCandidates.length
         : kind === 'character'
           ? references.characters.length
-          : kind === 'location'
-            ? references.locations.length
+          : kind === 'set'
+            ? references.sets.length
             : references.props.length,
   })
   const removeReferenceNode = (sourceId: string) => {
@@ -2109,8 +2109,8 @@ export function TextFlowNode({
           ? imageNodes.length
           : kind === 'character'
             ? references.characters.length
-            : kind === 'location'
-              ? references.locations.length
+            : kind === 'set'
+              ? references.sets.length
               : references.props.length,
   })
   const connectedReferences = sourceIds.flatMap((sourceId) => {
@@ -2153,14 +2153,14 @@ export function TextFlowNode({
         imageUrl: source.avatarAssetId ? assetStore.url(source.avatarAssetId) : null,
       }]
     }
-    if (kind === 'location') {
-      const source = entityStore.getLocation(id as LocationId)
+    if (kind === 'set') {
+      const source = entityStore.getSet(id as SetId)
       if (!source) return []
       return [{
         sourceId,
         name: source.name,
-        typeLabel: t('production.nodes.locationInput'),
-        Icon: MapPin,
+        typeLabel: t('production.nodes.setInput'),
+        Icon: Park,
         imageUrl: source.imageAssetId ? assetStore.url(source.imageAssetId) : null,
       }]
     }
@@ -2451,7 +2451,7 @@ async function generateProductionShotImage(
   shot: ProductionShot,
   t: TFunction,
 ): Promise<void> {
-  const { session, entityStore, settings, location, characters, imageGen, scene, currentRoll } = flow
+  const { session, entityStore, settings, set, characters, imageGen, scene, currentRoll } = flow
   if (!imageGen?.capabilitiesReady) return
   const prompt = resolveInlineMentionText(shot.text, shot.mentions, entityStore, {
     missingCharacter: 'skip',
@@ -2484,7 +2484,7 @@ async function generateProductionShotImage(
       ...(shootSettings.artStyle !== undefined && shootSettings.artStyle !== ''
         ? { artStyle: shootSettings.artStyle }
         : {}),
-      ...(location ? { location: location.name } : {}),
+      ...(set ? { set: set.name } : {}),
       ...(characters.length > 0 ? { characters: characters.map((c) => c.name) } : {}),
       ...(labels.length > 0 ? { references: labels } : {}),
       ...(note !== undefined ? { note } : {}),
@@ -2674,8 +2674,8 @@ function EntityFlowNodeShell({
   const titleIcon =
     entityRef.kind === 'character' ? (
       <Users className="size-3.5" />
-    ) : entityRef.kind === 'location' ? (
-      <MapPin className="size-3.5" />
+    ) : entityRef.kind === 'set' ? (
+      <Park className="size-3.5" />
     ) : (
       <Package className="size-3.5" />
     )
@@ -2697,35 +2697,35 @@ function EntityFlowNodeShell({
 }
 
 /** 场景参考节点:画布内只读阅览卡,编辑与生图仍在场景总览完成。 */
-export function LocationFlowNode({
+export function SetFlowNode({
   data,
   selected,
 }: {
-  data: { locationId: string }
+  data: { setId: string }
   selected?: boolean | undefined
 }) {
   const { entityStore, assetStore, scene, currentRoll, removeNode } = useProductionFlow()
-  const location = entityStore.getLocation(data.locationId)
-  if (!location) return null
+  const set = entityStore.getSet(data.setId)
+  if (!set) return null
   return (
     <EntityFlowNodeShell
-      testId={`flow-location-${location.id}`}
+      testId={`flow-set-${set.id}`}
       selected={selected}
       agentReference={{
         type: 'production-node',
-        nodeType: 'location',
-        label: location.name,
-        entityId: location.id,
+        nodeType: 'set',
+        label: set.name,
+        entityId: set.id,
         episodeId: scene.episodeId,
         sceneId: scene.sceneId,
         rollId: currentRoll.roll.id,
       }}
-      onRemove={() => removeNode(`location:${location.id}`)}
-      entityRef={{ kind: 'location', entity: location }}
+      onRemove={() => removeNode(`set:${set.id}`)}
+      entityRef={{ kind: 'set', entity: set }}
     >
       <ProductionEntityCard
-        kind="location"
-        entity={location}
+        kind="set"
+        entity={set}
         assetStore={assetStore}
       />
     </EntityFlowNodeShell>
@@ -3141,7 +3141,7 @@ export function ShootFlowNode({ selected }: { selected?: boolean | undefined }) 
     () => new Intl.DateTimeFormat(i18n.language, { dateStyle: 'short', timeStyle: 'short' }),
     [i18n.language],
   )
-  const { session, entityStore, assetStore, settings, scene, characters, location, currentRoll, videoGen } = flow
+  const { session, entityStore, assetStore, settings, scene, characters, set, currentRoll, videoGen } = flow
   const [shooting, setShooting] = useState(false)
   const [shootError, setShootError] = useState<string | null>(null)
   const [keyframeNotice, setKeyframeNotice] = useState(false)
@@ -3156,8 +3156,8 @@ export function ShootFlowNode({ selected }: { selected?: boolean | undefined }) 
   const shootSettings = rollShootSettings(roll, settings)
   const shootExcluded = new Set(roll.shootExcludedNodeIds ?? [])
   const videoReferences = {
-    locations: flow.references.locations.filter(
-      (item) => !shootExcluded.has(`location:${item.id}`),
+    sets: flow.references.sets.filter(
+      (item) => !shootExcluded.has(`set:${item.id}`),
     ),
     characters: flow.references.characters.filter(
       (item) => !shootExcluded.has(`character:${item.id}`),
@@ -3170,8 +3170,8 @@ export function ShootFlowNode({ selected }: { selected?: boolean | undefined }) 
   const connectedTextCount = textNodes.filter((text) =>
     roll.shootReferenceNodeIds?.includes(`text:${text.id}`),
   ).length
-  const connectedLocation =
-    location !== null && !shootExcluded.has(`location:${location.id}`) ? location : null
+  const connectedSet =
+    set !== null && !shootExcluded.has(`set:${set.id}`) ? set : null
   const shootInputs: {
     kind: FlowInputKind | 'roll'
     label: string
@@ -3224,15 +3224,15 @@ export function ShootFlowNode({ selected }: { selected?: boolean | undefined }) 
           },
         ]
       : []),
-    ...(flow.references.locations.length > 0
+    ...(flow.references.sets.length > 0
       ? [
           {
-            kind: 'location' as const,
-            label: t('production.nodes.locationInput'),
-            Icon: MapPin,
-            current: videoReferences.locations.length,
-            total: flow.references.locations.length,
-            connected: videoReferences.locations.length > 0,
+            kind: 'set' as const,
+            label: t('production.nodes.setInput'),
+            Icon: Park,
+            current: videoReferences.sets.length,
+            total: flow.references.sets.length,
+            connected: videoReferences.sets.length > 0,
           },
         ]
       : []),
@@ -3250,10 +3250,10 @@ export function ShootFlowNode({ selected }: { selected?: boolean | undefined }) 
       : []),
   ]
 
-  const locationBound = scene.locationId !== null && connectedLocation !== null
+  const setBound = scene.setId !== null && connectedSet !== null
   const budgetSec = rollBudgetSec(roll)
   const missing = missingShootPrerequisites({
-    locationBound,
+    setBound,
     characters: videoReferences.characters,
     shots,
     budgetSec,
@@ -3320,7 +3320,7 @@ export function ShootFlowNode({ selected }: { selected?: boolean | undefined }) 
       const referenceCap = capabilities?.maxTotalImages !== undefined
         ? Math.max(0, Math.min(maxReferences, capabilities.maxTotalImages - keyframeCount))
         : maxReferences
-      const locationReferences = collectLocationReferences(connectedLocation)
+      const setReferences = collectSetReferences(connectedSet)
       // 显性参考 = 画布可见卡片,两种模式都锚定;智能补全的差异只在服务端
       // 是否再补充画布外实体。
       const explicitReferences = collectRollReferences({
@@ -3350,21 +3350,21 @@ export function ShootFlowNode({ selected }: { selected?: boolean | undefined }) 
           ? '当前模型不能混用外观参考与首帧/关键帧,已保留帧并继续生成'
           : undefined
       const actualReferences = capabilityNote ? [] : cappedReferences
-      const missingLocationReference =
+      const missingSetReference =
         referenceMode === 'agent' &&
-        connectedLocation !== null &&
-        locationReferences.ids.length === 0
+        connectedSet !== null &&
+        setReferences.ids.length === 0
       const planningNote = [
         capabilityNote,
         ...(cappedReferences.length < desiredReferences.length && !capabilityNote
           ? ['参考图超出模型上限,已按卡片顺序保留']
           : []),
-        ...(missingLocationReference ? ['缺少参考图:当前场地没有可用图片'] : []),
+        ...(missingSetReference ? ['缺少参考图:当前布景没有可用图片'] : []),
       ].filter(Boolean).join(';') || undefined
       const baseBrief = assembleSceneRollBrief({
         scene,
         characters: videoReferences.characters,
-        location: connectedLocation,
+        set: connectedSet,
         settings: shootSettings,
         timeline,
       })
@@ -3416,7 +3416,7 @@ export function ShootFlowNode({ selected }: { selected?: boolean | undefined }) 
             ? t('production.toast.mixedRefsDegraded')
             : t('production.toast.noAppearanceRef'),
         )
-      } else if (missingLocationReference || jobNoteKind === 'missing-ref' || jobNoteKind === 'stale-asset') {
+      } else if (missingSetReference || jobNoteKind === 'missing-ref' || jobNoteKind === 'stale-asset') {
         toast.info(t('production.toast.noReferences'))
       }
       // 服务端降级/截断明示。

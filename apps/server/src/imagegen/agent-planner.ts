@@ -7,7 +7,7 @@ import type { AgentLocale } from '../i18n/locale.js'
 import { pick } from '../i18n/localized.js'
 import type { LocalizedText } from '../i18n/localized.js'
 import type { Db } from '../db/index.js'
-import { characters, locations, props } from '../db/schema.js'
+import { characters, sets, props } from '../db/schema.js'
 import type { EventBus } from '../realtime/event-bus.js'
 import { isAssetType } from '../storage/assets.js'
 import type { ObjectStorage } from '../storage/types.js'
@@ -38,18 +38,18 @@ function imageSizeForAspectRatio(value: (typeof ASPECT_RATIOS)[number]) {
 /** 规划器面向对话模型的文案双语表(zh-CN 为迁移前原文,逐字保留)。 */
 const PLANNER_SYSTEM: LocalizedText = {
   'zh-CN': [
-    '你是生图参考图规划器。用户要生成一张图,提示词由用户给定,你的唯一任务是判断提示词中提到了哪些已登记的角色、场地、道具,然后调用 submit_image_job 提交生图。',
+    '你是生图参考图规划器。用户要生成一张图,提示词由用户给定,你的唯一任务是判断提示词中提到了哪些已登记的角色、布景、道具,然后调用 submit_image_job 提交生图。',
     '规则:',
-    '- 先调用 list_characters / list_locations / list_props 查看已登记的实体(可只查你判断相关的类别)。',
+    '- 先调用 list_characters / list_sets / list_props 查看已登记的实体(可只查你判断相关的类别)。',
     '- 只选提示词中明确出现、或指代能唯一对应的实体;没有把握就不选,宁缺毋滥。',
     '- 提示词提到的实体不存在时,不要编造,直接不选。',
     '- 不要改写用户提示词,不要调用 submit_image_job 之外的任何写操作;一次任务只调用一次 submit_image_job。',
     '- submit 后用一句话说明选了哪些实体、为什么。',
   ].join('\n'),
   en: [
-    "You are an image reference planner. The user is generating an image from a prompt they provided; your only job is to decide which registered characters, locations, and props the prompt mentions, then call submit_image_job to submit the job.",
+    "You are an image reference planner. The user is generating an image from a prompt they provided; your only job is to decide which registered characters, sets, and props the prompt mentions, then call submit_image_job to submit the job.",
     'Rules:',
-    '- First call list_characters / list_locations / list_props to inspect the registered entities (you may query only the categories you judge relevant).',
+    '- First call list_characters / list_sets / list_props to inspect the registered entities (you may query only the categories you judge relevant).',
     '- Select only entities explicitly mentioned in the prompt, or referents that map uniquely to one entity; when unsure, leave them out.',
     '- If an entity mentioned in the prompt does not exist, do not invent it — simply skip it.',
     '- Do not rewrite the user prompt, and do not perform any write operation other than submit_image_job; call submit_image_job exactly once per task.',
@@ -67,9 +67,9 @@ const READ_TOOL_DESCRIPTIONS = {
     'zh-CN': '列出剧目已登记的角色(返回 id、名字、形象描述)',
     en: 'List the registered characters of this production (returns id, name, appearance description).',
   },
-  list_locations: {
-    'zh-CN': '列出剧目已登记的场地(返回 id、名字、描述)',
-    en: 'List the registered locations of this production (returns id, name, description).',
+  list_sets: {
+    'zh-CN': '列出剧目已登记的布景(返回 id、名字、描述)',
+    en: 'List the registered sets of this production (returns id, name, description).',
   },
   list_props: {
     'zh-CN': '列出剧目已登记的道具(返回 id、名字、描述)',
@@ -133,12 +133,12 @@ const planNotes = {
 }
 
 /** brief.note 中面向用户的缺图实体标签;存储用参考标签仍保持中文。 */
-function missingEntityLabel(kind: 'character' | 'location' | 'prop', name: string, locale: AgentLocale): string {
+function missingEntityLabel(kind: 'character' | 'set' | 'prop', name: string, locale: AgentLocale): string {
   if (locale !== 'zh-CN') {
-    const labels = { character: 'Character', location: 'Location', prop: 'Prop' } as const
+    const labels = { character: 'Character', set: 'Set', prop: 'Prop' } as const
     return `${labels[kind]} "${name}"`
   }
-  const labels = { character: '角色', location: '场地', prop: '道具' } as const
+  const labels = { character: '角色', set: '布景', prop: '道具' } as const
   return `${labels[kind]}「${name}」`
 }
 
@@ -148,7 +148,7 @@ const toolErrors = {
     'zh-CN': 'submit_image_job 只能调用一次',
     en: 'submit_image_job can only be called once',
   }, locale),
-  entityNotFound: (kind: 'character' | 'location' | 'prop', id: string, locale: AgentLocale) => locale !== 'zh-CN'
+  entityNotFound: (kind: 'character' | 'set' | 'prop', id: string, locale: AgentLocale) => locale !== 'zh-CN'
     ? `${kind} not found: ${id} (confirm the id with list_${kind}s)`
     : `${kind} not found: ${id}(先用 list_${kind}s 确认 id)`,
 }
@@ -277,6 +277,7 @@ export class AgentImagePlanner {
       description: pick(SUBMIT_DESCRIPTION, locale),
       inputSchema: z.object({
         characterIds: z.array(z.string().min(1).max(100)).max(8).optional(),
+        setIds: z.array(z.string().min(1).max(100)).max(4).optional(),
         locationIds: z.array(z.string().min(1).max(100)).max(4).optional(),
         propIds: z.array(z.string().min(1).max(100)).max(8).optional(),
         aspectRatio: z.enum(ASPECT_RATIOS).optional().describe(pick(SUBMIT_INPUT_DESCRIPTIONS.aspectRatio, locale)),
@@ -304,14 +305,14 @@ export class AgentImagePlanner {
           if (referenceAssetId) collected.push({ assetId: referenceAssetId, label: referenceText.styling(row.name) })
           if (!row.avatarAssetId && !referenceAssetId) missing.push(missingEntityLabel('character', row.name, locale))
         }
-        for (const id of input.locationIds ?? []) {
+        for (const id of [...(input.setIds ?? []), ...(input.locationIds ?? [])]) {
           const row = (
-            await db.select().from(locations).where(and(eq(locations.id, id), eq(locations.dramaId, dramaId)))
+            await db.select().from(sets).where(and(eq(sets.id, id), eq(sets.dramaId, dramaId)))
           )[0]
-          if (!row) throw new Error(toolErrors.entityNotFound('location', id, locale))
-          if (row.imageAssetId) collected.push({ assetId: row.imageAssetId, label: referenceText.location(row.name) })
+          if (!row) throw new Error(toolErrors.entityNotFound('set', id, locale))
+          if (row.imageAssetId) collected.push({ assetId: row.imageAssetId, label: referenceText.set(row.name) })
           if (row.topViewAssetId) collected.push({ assetId: row.topViewAssetId, label: referenceText.topViewSimple(row.name) })
-          if (!row.imageAssetId) missing.push(missingEntityLabel('location', row.name, locale))
+          if (!row.imageAssetId) missing.push(missingEntityLabel('set', row.name, locale))
         }
         for (const id of input.propIds ?? []) {
           const row = (await db.select().from(props).where(and(eq(props.id, id), eq(props.dramaId, dramaId))))[0]
@@ -365,15 +366,15 @@ export class AgentImagePlanner {
           ).map((c) => ({ ...c, appearance: c.appearance ?? undefined })),
         }),
       }),
-      list_locations: tool({
-        description: pick(READ_TOOL_DESCRIPTIONS.list_locations, locale),
+      list_sets: tool({
+        description: pick(READ_TOOL_DESCRIPTIONS.list_sets, locale),
         inputSchema: z.object({}),
         execute: async () => ({
-          locations: (
+          sets: (
             await db
-              .select({ id: locations.id, name: locations.name, description: locations.description })
-              .from(locations)
-              .where(eq(locations.dramaId, dramaId))
+              .select({ id: sets.id, name: sets.name, description: sets.description })
+              .from(sets)
+              .where(eq(sets.dramaId, dramaId))
           ).map((l) => ({ ...l, description: l.description ?? undefined })),
         }),
       }),

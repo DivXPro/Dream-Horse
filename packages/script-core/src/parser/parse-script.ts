@@ -11,11 +11,11 @@ import type { ParserInput, ParserSuggestion } from './types.js'
 //
 // Recognizes exactly three conservative patterns and returns only suggestions:
 //   - a CJK/uppercase-Latin cue line followed by dialogue        → createCharacter (0.9)
-//   - 内景|外景|内外景 + location + time                          → createSceneHeading (0.85)
+//   - 内景|外景|内外景 + set + time                          → createSceneHeading (0.85)
 //   - a bracketed all-caps prop marker                           → createProp (0.7)
 // Prose and other free text produce nothing.
-// The heading's location group is greedy: a location may contain its own
-// separator (a sub-location like "白宫 - 主卧室"), so the split lands at the
+// The heading's set group is greedy: a set may contain its own
+// separator (a sub-set like "白宫 - 主卧室"), so the split lands at the
 // LAST separator, leaving the trailing time of day.
 
 const CUE_LINE = /^[\p{Script=Han}A-Za-z\s（）()：:]+$/u
@@ -80,7 +80,7 @@ function detectCharacterCue(lines: string[]): string | null {
 
 function detectSceneHeading(
   text: string,
-): { intExt: IntExt; locationName: string; timeOfDay: string } | null {
+): { intExt: IntExt; setName: string; timeOfDay: string } | null {
   const match = SCENE_HEADING.exec(text.trim())
   if (!match) return null
   const intExt =
@@ -91,10 +91,10 @@ function detectSceneHeading(
         : match[1] === '外内景'
           ? 'EXT_INT'
           : 'INT'
-  const locationName = match[2]?.trim() ?? ''
+  const setName = match[2]?.trim() ?? ''
   const timeOfDay = match[3]?.trim() ?? ''
-  if (!locationName || !timeOfDay) return null
-  return { intExt, locationName, timeOfDay }
+  if (!setName || !timeOfDay) return null
+  return { intExt, setName, timeOfDay }
 }
 
 function detectProp(text: string): string | null {

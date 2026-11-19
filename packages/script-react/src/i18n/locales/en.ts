@@ -53,8 +53,8 @@ export const en: typeof zhCN = {
       intExt: 'INT/EXT',
       extInt: 'EXT/INT',
     },
-    location: {
-      placeholder: 'Location',
+    set: {
+      placeholder: 'Set',
     },
     time: {
       aria: 'Time of day',
@@ -85,9 +85,9 @@ export const en: typeof zhCN = {
     fallback: 'Character',
   },
   combobox: {
-    location: {
-      aria: 'Location',
-      searchAria: 'Search locations',
+    set: {
+      aria: 'Set',
+      searchAria: 'Search sets',
     },
     character: {
       aria: 'Character',

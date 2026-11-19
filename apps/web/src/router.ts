@@ -16,9 +16,9 @@ export type AppRoute =
   | { name: 'script'; dramaId?: string; episodeId?: string; sceneId?: string; view?: 'paged' }
   | { name: 'storyboard'; dramaId?: string; episodeId?: string; tab?: StoryboardTab; sceneId?: string }
   | { name: 'characters'; dramaId?: string }
-  | { name: 'locations'; dramaId?: string }
+  | { name: 'sets'; dramaId?: string }
   | { name: 'props'; dramaId?: string }
-  | { name: 'worldview'; dramaId?: string }
+  | { name: 'worldbuilding'; dramaId?: string }
   | { name: 'production'; dramaId?: string; episodeId?: string; sceneId?: string }
 
 const STORYBOARD_TABS: readonly StoryboardTab[] = ['board', 'canvas', 'table']
@@ -29,21 +29,27 @@ const DRAMA_ROUTE_NAMES = new Set([
   'script',
   'storyboard',
   'characters',
-  'locations',
+  'sets',
   'props',
-  'worldview',
+  'worldbuilding',
   'production',
   'stageDrama',
 ])
 
 const LEGACY_PATH_PREFIXES = ['#/scripts', '#/workspaces'] as const
 const DRAMA_PATH_PREFIX = '#/dramas'
+const LEGACY_SETS_PATH = /^(#\/dramas\/[^/]+)\/locations(?=\/|\?|$)/
+const LEGACY_WORLDBUILDING_PATH = /^(#\/dramas\/[^/]+)\/worldview(?=\/|\?|$)/
 
 /**
  * 旧路径 `#/scripts[/...]`（改名前）与 `#/workspaces/<id>/stage`（3D 场景旧入口）
  * 一次迁移到 `#/dramas[/...]`，保留子路径与查询串；非旧路径返回 null。
  */
 export function migrateLegacyHash(hash: string): string | null {
+  if (LEGACY_SETS_PATH.test(hash)) return hash.replace(LEGACY_SETS_PATH, '$1/sets')
+  if (LEGACY_WORLDBUILDING_PATH.test(hash)) {
+    return hash.replace(LEGACY_WORLDBUILDING_PATH, '$1/worldbuilding')
+  }
   for (const prefix of LEGACY_PATH_PREFIXES) {
     if (hash === prefix || hash.startsWith(`${prefix}/`) || hash.startsWith(`${prefix}?`)) {
       return `${DRAMA_PATH_PREFIX}${hash.slice(prefix.length)}`
@@ -101,9 +107,9 @@ function parseHash(hash = resolveHash()): AppRoute {
     }
   }
   if (rest === 'characters') return { name: 'characters', dramaId }
-  if (rest === 'locations') return { name: 'locations', dramaId }
+  if (rest === 'sets') return { name: 'sets', dramaId }
   if (rest === 'props') return { name: 'props', dramaId }
-  if (rest === 'worldview') return { name: 'worldview', dramaId }
+  if (rest === 'worldbuilding') return { name: 'worldbuilding', dramaId }
   const production = /^production(?:\/([^/]+))?(?:\/([^/]+))?$/.exec(rest)
   if (production) {
     return {
@@ -177,12 +183,12 @@ function buildHash(route: AppRoute): string {
         : `${base}/production`
     case 'characters':
       return `${base}/characters`
-    case 'locations':
-      return `${base}/locations`
+    case 'sets':
+      return `${base}/sets`
     case 'props':
       return `${base}/props`
-    case 'worldview':
-      return `${base}/worldview`
+    case 'worldbuilding':
+      return `${base}/worldbuilding`
   }
 }
 

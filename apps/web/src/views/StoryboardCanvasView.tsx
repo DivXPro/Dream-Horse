@@ -60,7 +60,7 @@ export function StoryboardCanvasView({
   const imageJobs = useImageGenJobs(imageGen ?? null)
 
   const [version, setVersion] = useState(0)
-  // 角色/场地改名会写 entityStore;订阅它才能让“本场剧本”等派生内容即时刷新。
+  // 角色/布景改名会写 entityStore;订阅它才能让“本场剧本”等派生内容即时刷新。
   useEffect(() => {
     const bump = () => setVersion((v) => v + 1)
     const unsubscribeEntities = entityStore.subscribe(bump)
@@ -222,16 +222,16 @@ export function StoryboardCanvasView({
     .getEpisodeBlocks(episodeId)
     .filter((block) => scene.blockIds.includes(block.blockId))
 
-  // 镜头画面生成:参考图 = 场地堪景主图/多视角/俯视布局 + 该镜头 @角色 的形象/定妆照;binding 为
+  // 镜头画面生成:参考图 = 布景堪景主图/多视角/俯视布局 + 该镜头 @角色 的形象/定妆照;binding 为
   // shot,完成后的回填统一走 App 级 useShotBindingBackfill(Agent 发起的同理)。
   // 提示词由镜头描述(mention 回填名字)+ 运镜标签拼装,点击直接出图,无弹窗。
   const generateShotImage = async (shot: Shot) => {
-    const location = scene.locationId
-      ? (entityStore.getLocations().find((item) => item.id === scene.locationId) ?? null)
+    const set = scene.setId
+      ? (entityStore.getSets().find((item) => item.id === scene.setId) ?? null)
       : null
     const characters = shotMentionedCharacters(shot, entityStore)
     const { ids, labels, note } = collectStoryboardReferences(
-      location,
+      set,
       characters,
       imageJobs.maxReferences,
     )
@@ -250,7 +250,7 @@ export function StoryboardCanvasView({
       targetAssetType: 'storyboard_shot',
       refId: shot.id,
       brief: {
-        ...(location ? { location: location.name } : {}),
+        ...(set ? { set: set.name } : {}),
         ...(characters.length > 0 ? { characters: characters.map((c) => c.name) } : {}),
         ...(labels.length > 0 ? { references: labels } : {}),
         ...(note !== undefined ? { note } : {}),
@@ -273,7 +273,7 @@ export function StoryboardCanvasView({
           <ChevronLeft />
         </Button>
         <span className="text-sm font-semibold">
-          {scene.order + 1}. {scene.locationName ?? scene.headingText} {timeOfDayLabel(scene.timeOfDay)}
+          {scene.order + 1}. {scene.setName ?? scene.headingText} {timeOfDayLabel(scene.timeOfDay)}
         </span>
         <Button variant="ghost" size="icon-xs" aria-label={t('storyboard.canvas.nextScene')} onClick={() => gotoScene(1)}>
           <ChevronRight />

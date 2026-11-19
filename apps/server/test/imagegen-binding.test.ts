@@ -10,7 +10,7 @@ import {
   characterLookAssets,
   characterLooks,
   characters,
-  locations,
+  sets,
   props,
 } from '../src/db/schema.js'
 import { defaultLookId, readDefaultLook } from '../src/entities/looks.js'
@@ -92,8 +92,8 @@ const insertCharacter = (id: string, avatarAssetId?: string) =>
     updatedAt: 1,
   })
 
-const insertLocation = (id: string, imageAssetId?: string, multiViewAssetId?: string, topViewAssetId?: string) =>
-  db.insert(locations).values({
+const insertSet = (id: string, imageAssetId?: string, multiViewAssetId?: string, topViewAssetId?: string) =>
+  db.insert(sets).values({
     id,
     dramaId: WS,
     name: '集装箱迷宫',
@@ -119,24 +119,24 @@ describe('parseEntityImageBinding', () => {
     expect(parseEntityImageBinding(undefined)).toBeUndefined()
   })
 
-  test('accepts the character and location shapes', () => {
+  test('accepts the character and set shapes', () => {
     expect(parseEntityImageBinding({ entity: 'character', entityId: 'c1', field: 'avatarAssetId' })).toEqual({
       entity: 'character',
       entityId: 'c1',
       field: 'avatarAssetId',
     })
-    expect(parseEntityImageBinding({ entity: 'location', entityId: 'l1', field: 'imageAssetId' })).toEqual({
-      entity: 'location',
+    expect(parseEntityImageBinding({ entity: 'set', entityId: 'l1', field: 'imageAssetId' })).toEqual({
+      entity: 'set',
       entityId: 'l1',
       field: 'imageAssetId',
     })
-    expect(parseEntityImageBinding({ entity: 'location', entityId: 'l1', field: 'topViewAssetId' })).toEqual({
-      entity: 'location',
+    expect(parseEntityImageBinding({ entity: 'set', entityId: 'l1', field: 'topViewAssetId' })).toEqual({
+      entity: 'set',
       entityId: 'l1',
       field: 'topViewAssetId',
     })
-    expect(parseEntityImageBinding({ entity: 'location', entityId: 'l1', field: 'multiViewAssetId' })).toEqual({
-      entity: 'location',
+    expect(parseEntityImageBinding({ entity: 'set', entityId: 'l1', field: 'multiViewAssetId' })).toEqual({
+      entity: 'set',
       entityId: 'l1',
       field: 'multiViewAssetId',
     })
@@ -213,7 +213,7 @@ describe('parseEntityImageBinding', () => {
 
   test('rejects mismatched entity/field pairs and bad entityIds', () => {
     expect(() => parseEntityImageBinding({ entity: 'character', entityId: 'c1', field: 'imageAssetId' })).toThrow(ImageGenError)
-    expect(() => parseEntityImageBinding({ entity: 'location', entityId: 'l1', field: 'avatarAssetId' })).toThrow(ImageGenError)
+    expect(() => parseEntityImageBinding({ entity: 'set', entityId: 'l1', field: 'avatarAssetId' })).toThrow(ImageGenError)
     expect(() => parseEntityImageBinding({ entity: 'character', entityId: '', field: 'avatarAssetId' })).toThrow(ImageGenError)
     expect(() => parseEntityImageBinding('avatarAssetId')).toThrow(ImageGenError)
   })
@@ -340,46 +340,46 @@ describe('ImageGenService binding application', () => {
     })
   })
 
-  test('replacing a location multi-view keeps its main image and reaps only the old derived asset', async () => {
+  test('replacing a set multi-view keeps its main image and reaps only the old derived asset', async () => {
     const main = await storeAsset(
       { db, storage },
-      { dramaId: WS, type: 'location_image', buffer: TINY_PNG, mimeType: 'image/png' },
+      { dramaId: WS, type: 'set_image', buffer: TINY_PNG, mimeType: 'image/png' },
     )
     const old = await storeAsset(
       { db, storage },
-      { dramaId: WS, type: 'location_image', buffer: TINY_PNG, mimeType: 'image/png' },
+      { dramaId: WS, type: 'set_image', buffer: TINY_PNG, mimeType: 'image/png' },
     )
-    await insertLocation('location_bind_multi', main.assetId, old.assetId)
+    await insertSet('set_bind_multi', main.assetId, old.assetId)
     const job = await service.createJob(WS, {
       prompt: '同一场景多视角',
-      targetAssetType: 'location_image',
-      binding: { entity: 'location', entityId: 'location_bind_multi', field: 'multiViewAssetId' },
+      targetAssetType: 'set_image',
+      binding: { entity: 'set', entityId: 'set_bind_multi', field: 'multiViewAssetId' },
     })
-    const row = (await db.select().from(locations).where(eq(locations.id, 'location_bind_multi')))[0]
+    const row = (await db.select().from(sets).where(eq(sets.id, 'set_bind_multi')))[0]
     expect(row?.imageAssetId).toBe(main.assetId)
     expect(row?.multiViewAssetId).toBe(job.assetIds?.[0])
     expect((await db.select().from(assets).where(eq(assets.id, old.assetId)))[0]).toBeUndefined()
     expect((await db.select().from(assets).where(eq(assets.id, main.assetId)))[0]).toBeDefined()
   })
 
-  test('replacing a location main image clears and reaps both derived assets', async () => {
+  test('replacing a set main image clears and reaps both derived assets', async () => {
     const [main, top, multi] = await Promise.all(
       ['main', 'top', 'multi'].map(() =>
         storeAsset(
           { db, storage },
-          { dramaId: WS, type: 'location_image', buffer: TINY_PNG, mimeType: 'image/png' },
+          { dramaId: WS, type: 'set_image', buffer: TINY_PNG, mimeType: 'image/png' },
         ),
       ),
     )
-    await insertLocation('location_bind_main_cascade', main!.assetId, multi!.assetId, top!.assetId)
+    await insertSet('set_bind_main_cascade', main!.assetId, multi!.assetId, top!.assetId)
 
     const job = await service.createJob(WS, {
       prompt: '新堪景主图',
-      targetAssetType: 'location_image',
-      binding: { entity: 'location', entityId: 'location_bind_main_cascade', field: 'imageAssetId' },
+      targetAssetType: 'set_image',
+      binding: { entity: 'set', entityId: 'set_bind_main_cascade', field: 'imageAssetId' },
     })
 
-    const row = (await db.select().from(locations).where(eq(locations.id, 'location_bind_main_cascade')))[0]
+    const row = (await db.select().from(sets).where(eq(sets.id, 'set_bind_main_cascade')))[0]
     expect(row?.imageAssetId).toBe(job.assetIds?.[0])
     expect(row?.topViewAssetId).toBeNull()
     expect(row?.multiViewAssetId).toBeNull()
@@ -388,24 +388,24 @@ describe('ImageGenService binding application', () => {
     }
   })
 
-  test('replacing a location top view clears multi-view but keeps the main image', async () => {
+  test('replacing a set top view clears multi-view but keeps the main image', async () => {
     const [main, top, multi] = await Promise.all(
       ['main', 'top', 'multi'].map(() =>
         storeAsset(
           { db, storage },
-          { dramaId: WS, type: 'location_image', buffer: TINY_PNG, mimeType: 'image/png' },
+          { dramaId: WS, type: 'set_image', buffer: TINY_PNG, mimeType: 'image/png' },
         ),
       ),
     )
-    await insertLocation('location_bind_top_cascade', main!.assetId, multi!.assetId, top!.assetId)
+    await insertSet('set_bind_top_cascade', main!.assetId, multi!.assetId, top!.assetId)
 
     const job = await service.createJob(WS, {
       prompt: '新俯视布局图',
-      targetAssetType: 'location_image',
-      binding: { entity: 'location', entityId: 'location_bind_top_cascade', field: 'topViewAssetId' },
+      targetAssetType: 'set_image',
+      binding: { entity: 'set', entityId: 'set_bind_top_cascade', field: 'topViewAssetId' },
     })
 
-    const row = (await db.select().from(locations).where(eq(locations.id, 'location_bind_top_cascade')))[0]
+    const row = (await db.select().from(sets).where(eq(sets.id, 'set_bind_top_cascade')))[0]
     expect(row?.imageAssetId).toBe(main!.assetId)
     expect(row?.topViewAssetId).toBe(job.assetIds?.[0])
     expect(row?.multiViewAssetId).toBeNull()
@@ -512,7 +512,7 @@ describe('ImageGenService binding application', () => {
       // shot 数据在客户端 CRDT,服务端写不了 → 只广播 assets,由客户端回填。
       expect(kinds).toContainEqual(['assets'])
       expect(kinds.flat()).not.toContain('characters')
-      expect(kinds.flat()).not.toContain('locations')
+      expect(kinds.flat()).not.toContain('sets')
     } finally {
       unsubscribe()
     }
@@ -531,7 +531,7 @@ describe('ImageGenService binding application', () => {
       expect(job.assetIds).toHaveLength(1)
       expect(kinds).toContainEqual(['assets'])
       expect(kinds.flat()).not.toContain('characters')
-      expect(kinds.flat()).not.toContain('locations')
+      expect(kinds.flat()).not.toContain('sets')
     } finally {
       unsubscribe()
     }
@@ -558,7 +558,7 @@ describe('ImageGenService binding application', () => {
       expect(asset?.type).toBe('production_image')
       expect(kinds).toContainEqual(['assets'])
       expect(kinds.flat()).not.toContain('characters')
-      expect(kinds.flat()).not.toContain('locations')
+      expect(kinds.flat()).not.toContain('sets')
       expect(kinds.flat()).not.toContain('props')
     } finally {
       unsubscribe()

@@ -6,7 +6,7 @@ import type { AppRuntime } from '../runtime.js'
 /**
  * 用户当前操作状态,作为背景提示随每次 chat 请求提交(服务端拼进 system
  * prompt 的「用户当前状态」节)。Agent 由此知道用户正在编辑哪个剧目/
- * 场景、或正在角色/场地/制片视图做什么,不必反复询问「哪一集」。
+ * 场景、或正在角色/布景/制片视图做什么,不必反复询问「哪一集」。
  *
  * 纯函数:由 PiChat 在每次渲染时根据路由 + DramaSession + 当前 UI 语言计算。
  * 输出语言跟随 UI 语言:服务端 prompt 已按请求 locale 本地化,上下文必须
@@ -35,9 +35,9 @@ const ZH_TEXT: AgentContextText = {
     script: '写作',
     storyboard: '分镜',
     characters: '角色',
-    locations: '场地',
+    sets: '布景',
     props: '道具',
-    worldview: '世界观',
+    worldbuilding: '世界观',
     production: '制片',
   },
   storyboardTab: {
@@ -60,9 +60,9 @@ const ZH_TEXT: AgentContextText = {
     script: '用户正在「写作」视图,尚未选择剧集',
     storyboard: '用户正在「分镜」视图,尚未选择剧集',
     characters: '用户正在「角色」视图浏览角色库(可维护角色、关系与形象)',
-    locations: '用户正在「场地」视图浏览场地库(可维护场地与场景图)',
+    sets: '用户正在「布景」视图浏览布景库(可维护布景与布景图)',
     props: '用户正在「道具」视图浏览道具库(可维护道具与道具图)',
-    worldview: '用户正在「世界观」视图维护世界观设定(可读取、修改条目)',
+    worldbuilding: '用户正在「世界观」视图维护世界观设定(可读取、修改条目)',
     production: '用户正在「制片」视图',
   },
 }
@@ -82,9 +82,9 @@ const EN_TEXT: AgentContextText = {
     script: 'Writing',
     storyboard: 'Storyboard',
     characters: 'Characters',
-    locations: 'Locations',
+    sets: 'Sets',
     props: 'Props',
-    worldview: 'Worldview',
+    worldbuilding: 'Worldbuilding',
     production: 'Production',
   },
   storyboardTab: {
@@ -108,10 +108,10 @@ const EN_TEXT: AgentContextText = {
     storyboard: 'User is in the "Storyboard" view, no episode selected yet',
     characters:
       'User is in the "Characters" view browsing the character library (maintain characters, relationships, and appearances)',
-    locations:
-      'User is in the "Locations" view browsing the location library (maintain locations and scene images)',
+    sets:
+      'User is in the "Sets" view browsing the set library (maintain sets and scene images)',
     props: 'User is in the "Props" view browsing the prop library (maintain props and prop images)',
-    worldview: 'User is in the "Worldview" view maintaining worldview entries (readable and editable)',
+    worldbuilding: 'User is in the "Worldbuilding" view maintaining worldbuilding entries (readable and editable)',
     production: 'User is in the "Production" view',
   },
 }

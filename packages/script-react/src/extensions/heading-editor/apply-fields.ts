@@ -5,45 +5,45 @@ import type {
   CharacterId,
   EntityDictionary,
   IntExt,
-  LocationId,
+  SetId,
 } from '@dreamloom/script-core'
 import { shortIntExt } from '../../editor/format.js'
 import { CHARACTER_CUE_LINK_APPLY_META } from '../character-cue-link.js'
 
 /**
- * A location reference: an existing dictionary entry plus the display name the
+ * A set reference: an existing dictionary entry plus the display name the
  * user is currently seeing (`{ id, name }`), or a fresh name typed by the user
  * (`{ name }`). The `name` is what the rebuilt heading text uses — it preserves
  * the raw heading text instead of canonicalizing to the dictionary's name.
- * An empty `name` means the heading has no location yet: `locationId` stays
+ * An empty `name` means the heading has no set yet: `setId` stays
  * null and nothing is upserted (I/O and time-of-day edits must still apply).
  */
-export type HeadingLocationRef = { id: LocationId; name: string } | { name: string }
+export type HeadingSetRef = { id: SetId; name: string } | { name: string }
 
 /**
  * Apply structured scene-heading fields to the block at `pos`: write the
  * fields into the node attrs, rebuild the inline text in rendered form
- * (`内. 旧货码头 - 夜`) using the supplied location display name, and upsert
- * a new location into the external dictionary when a fresh name is supplied.
+ * (`内. 旧货码头 - 夜`) using the supplied set display name, and upsert
+ * a new set into the external dictionary when a fresh name is supplied.
  * The dictionary write happens before the document mutation so a throwing
  * upsert never leaves a dangling reference.
  */
 export function applySceneHeadingFields(
   editor: Editor,
   pos: number,
-  fields: { intExt: IntExt; location: HeadingLocationRef; timeOfDay: string },
+  fields: { intExt: IntExt; set: HeadingSetRef; timeOfDay: string },
   dictionary: EntityDictionary,
 ): void {
-  let locationId: LocationId | null
-  if ('id' in fields.location) {
-    locationId = fields.location.id
-  } else if (fields.location.name === '') {
-    locationId = null
+  let setId: SetId | null
+  if ('id' in fields.set) {
+    setId = fields.set.id
+  } else if (fields.set.name === '') {
+    setId = null
   } else {
-    locationId = createId('location') as LocationId
-    dictionary.upsertLocation({ id: locationId, name: fields.location.name, createdAt: Date.now() })
+    setId = createId('set') as SetId
+    dictionary.upsertSet({ id: setId, name: fields.set.name, createdAt: Date.now() })
   }
-  const text = `${shortIntExt(fields.intExt)}. ${fields.location.name} - ${fields.timeOfDay}`
+  const text = `${shortIntExt(fields.intExt)}. ${fields.set.name} - ${fields.timeOfDay}`
 
   editor.commands.command(({ tr, dispatch }) => {
     const node = tr.doc.nodeAt(pos)
@@ -51,7 +51,7 @@ export function applySceneHeadingFields(
     tr.setNodeMarkup(pos, undefined, {
       ...node.attrs,
       intExt: fields.intExt,
-      locationId,
+      setId,
       timeOfDay: fields.timeOfDay,
     })
     setNodeText(tr, pos, text)

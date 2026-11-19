@@ -1,15 +1,15 @@
-import type { WorldSetting } from '@dreamloom/script-core'
+import type { WorldbuildingSetting } from '@dreamloom/script-core'
 
-export function sortWorldSettings(settings: readonly WorldSetting[]): WorldSetting[] {
+export function sortWorldbuildingSettings(settings: readonly WorldbuildingSetting[]): WorldbuildingSetting[] {
   return [...settings].sort((a, b) => a.sortOrder - b.sortOrder || a.createdAt - b.createdAt || a.id.localeCompare(b.id))
 }
 
-export function moveWorldSetting(
-  settings: readonly WorldSetting[],
+export function moveWorldbuildingSetting(
+  settings: readonly WorldbuildingSetting[],
   id: string,
   direction: 'up' | 'down',
-): WorldSetting[] {
-  const ordered = sortWorldSettings(settings)
+): WorldbuildingSetting[] {
+  const ordered = sortWorldbuildingSettings(settings)
   const from = ordered.findIndex((item) => item.id === id)
   const to = direction === 'up' ? from - 1 : from + 1
   if (from < 0 || to < 0 || to >= ordered.length) {
@@ -20,12 +20,12 @@ export function moveWorldSetting(
   return ordered.map((item, index) => ({ ...item, sortOrder: index }))
 }
 
-export function moveWorldSettingTo(
-  settings: readonly WorldSetting[],
+export function moveWorldbuildingSettingTo(
+  settings: readonly WorldbuildingSetting[],
   activeId: string,
   overId: string,
-): WorldSetting[] {
-  const ordered = sortWorldSettings(settings)
+): WorldbuildingSetting[] {
+  const ordered = sortWorldbuildingSettings(settings)
   const from = ordered.findIndex((item) => item.id === activeId)
   const to = ordered.findIndex((item) => item.id === overId)
   if (from < 0 || to < 0 || from === to) {

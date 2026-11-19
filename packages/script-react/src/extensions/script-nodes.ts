@@ -128,7 +128,7 @@ export const SceneHeading = Node.create({
       blockId: { default: null, rendered: false },
       sceneId: { default: null, rendered: false },
       intExt: { default: 'INT', rendered: false },
-      locationId: { default: null, rendered: false },
+      setId: { default: null, rendered: false },
       timeOfDay: { default: '', rendered: false },
       omitted: { default: false, rendered: false },
     }
@@ -141,7 +141,7 @@ export const SceneHeading = Node.create({
           blockId: (el as HTMLElement).getAttribute('data-block-id'),
           sceneId: (el as HTMLElement).getAttribute('data-scene-id'),
           intExt: (el as HTMLElement).getAttribute('data-int-ext'),
-          locationId: (el as HTMLElement).getAttribute('data-location-id'),
+          setId: (el as HTMLElement).getAttribute('data-set-id'),
           timeOfDay: (el as HTMLElement).getAttribute('data-time-of-day'),
           omitted:
             (el as HTMLElement).getAttribute('data-omitted') === 'true' ||
@@ -158,7 +158,7 @@ export const SceneHeading = Node.create({
         'data-block-id': node.attrs.blockId ?? '',
         'data-scene-id': node.attrs.sceneId ?? '',
         'data-int-ext': node.attrs.intExt ?? '',
-        'data-location-id': node.attrs.locationId ?? '',
+        'data-set-id': node.attrs.setId ?? '',
         'data-time-of-day': node.attrs.timeOfDay ?? '',
         'data-omitted': node.attrs.omitted ? 'true' : 'false',
       }),

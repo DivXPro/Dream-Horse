@@ -41,6 +41,6 @@ import type { EntityComboboxComponent } from './EntityCombobox.js'
 export type PickerComponents = {
   /** Fixed-option picker (scene heading I/O and time-of-day fields). */
   optionSelect?: OptionSelectComponent
-  /** Dictionary-backed entity picker (heading location, character cue name). */
+  /** Dictionary-backed entity picker (heading set, character cue name). */
   entityCombobox?: EntityComboboxComponent
 }

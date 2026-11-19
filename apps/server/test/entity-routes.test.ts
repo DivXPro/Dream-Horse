@@ -10,7 +10,7 @@ import {
   characterLookAssets,
   characterLooks,
   characters,
-  worldSettings,
+  worldbuildingSettings,
 } from '../src/db/schema.js'
 import { createLocalObjectStorage } from '../src/storage/local.js'
 import { registerTestDramas } from './fixtures/register-dramas.js'
@@ -42,7 +42,7 @@ const character = {
   createdAt: 1000,
 }
 
-const location = {
+const set = {
   id: 'loc_1',
   name: '旧码头',
   description: '废弃的货运码头',
@@ -53,7 +53,7 @@ const location = {
   createdAt: 2000,
 }
 
-const worldSetting = {
+const worldbuildingSetting = {
   id: 'world_1',
   name: '时代背景',
   content: '架空的九十年代',
@@ -70,62 +70,62 @@ const prop = {
   createdAt: 5000,
 }
 
-test('world settings round-trip, stable ordering and strict validation', async () => {
+test('worldbuilding settings round-trip, stable ordering and strict validation', async () => {
   expect((await app.inject({
-    method: 'PUT', url: '/api/dramas/w1/world-settings/world_2',
-    payload: { ...worldSetting, id: 'world_2', name: '社会制度', sortOrder: 1 },
+    method: 'PUT', url: '/api/dramas/w1/worldbuilding-settings/world_2',
+    payload: { ...worldbuildingSetting, id: 'world_2', name: '社会制度', sortOrder: 1 },
   })).statusCode).toBe(204)
   expect((await app.inject({
-    method: 'PUT', url: '/api/dramas/w1/world-settings/world_1', payload: worldSetting,
+    method: 'PUT', url: '/api/dramas/w1/worldbuilding-settings/world_1', payload: worldbuildingSetting,
   })).statusCode).toBe(204)
   expect((await app.inject({
-    method: 'PUT', url: '/api/dramas/w1/world-settings/world_1',
-    payload: { ...worldSetting, content: '修改后' },
+    method: 'PUT', url: '/api/dramas/w1/worldbuilding-settings/world_1',
+    payload: { ...worldbuildingSetting, content: '修改后' },
   })).statusCode).toBe(204)
 
-  const res = await app.inject({ method: 'GET', url: '/api/dramas/w1/world-settings' })
+  const res = await app.inject({ method: 'GET', url: '/api/dramas/w1/worldbuilding-settings' })
   expect(res.statusCode).toBe(200)
-  expect(res.json().worldSettings.map((s: { id: string }) => s.id)).toEqual(['world_1', 'world_2'])
-  expect(res.json().worldSettings[0].content).toBe('修改后')
+  expect(res.json().worldbuildingSettings.map((s: { id: string }) => s.id)).toEqual(['world_1', 'world_2'])
+  expect(res.json().worldbuildingSettings[0].content).toBe('修改后')
 
   const bad = await app.inject({
-    method: 'PUT', url: '/api/dramas/w1/world-settings/world_bad',
-    payload: { ...worldSetting, id: 'world_bad', bogus: true },
+    method: 'PUT', url: '/api/dramas/w1/worldbuilding-settings/world_bad',
+    payload: { ...worldbuildingSetting, id: 'world_bad', bogus: true },
   })
   expect(bad.statusCode).toBe(400)
   expect(bad.json().error.code).toBe('INVALID_BODY')
 
   expect((await app.inject({
-    method: 'DELETE', url: '/api/dramas/w1/world-settings/world_2',
+    method: 'DELETE', url: '/api/dramas/w1/worldbuilding-settings/world_2',
   })).statusCode).toBe(204)
 })
 
-test('world settings with identical sort keys use id as the deterministic tiebreaker', async () => {
+test('worldbuilding settings with identical sort keys use id as the deterministic tiebreaker', async () => {
   for (const id of ['world_tie_b', 'world_tie_a']) {
     expect((await app.inject({
-      method: 'PUT', url: `/api/dramas/w-pk/world-settings/${id}`,
-      payload: { ...worldSetting, id, sortOrder: 7, createdAt: 7000 },
+      method: 'PUT', url: `/api/dramas/w-pk/worldbuilding-settings/${id}`,
+      payload: { ...worldbuildingSetting, id, sortOrder: 7, createdAt: 7000 },
     })).statusCode).toBe(204)
   }
-  const res = await app.inject({ method: 'GET', url: '/api/dramas/w-pk/world-settings' })
+  const res = await app.inject({ method: 'GET', url: '/api/dramas/w-pk/worldbuilding-settings' })
   expect(res.statusCode).toBe(200)
-  expect(res.json().worldSettings.map((s: { id: string }) => s.id)).toEqual(['world_tie_a', 'world_tie_b'])
+  expect(res.json().worldbuildingSettings.map((s: { id: string }) => s.id)).toEqual(['world_tie_a', 'world_tie_b'])
 })
 
-test('world setting id cannot be taken over from another drama', async () => {
-  await app.inject({ method: 'PUT', url: '/api/dramas/w-iso/world-settings/world_shared', payload: { ...worldSetting, id: 'world_shared' } })
+test('worldbuilding setting id cannot be taken over from another drama', async () => {
+  await app.inject({ method: 'PUT', url: '/api/dramas/w-iso/worldbuilding-settings/world_shared', payload: { ...worldbuildingSetting, id: 'world_shared' } })
   const other = await app.inject({
-    method: 'PUT', url: '/api/dramas/w-other/world-settings/world_shared',
-    payload: { ...worldSetting, id: 'world_shared', content: '越权修改' },
+    method: 'PUT', url: '/api/dramas/w-other/worldbuilding-settings/world_shared',
+    payload: { ...worldbuildingSetting, id: 'world_shared', content: '越权修改' },
   })
   expect(other.statusCode).toBe(404)
-  const original = await app.inject({ method: 'GET', url: '/api/dramas/w-iso/world-settings' })
-  expect(original.json().worldSettings[0].content).toBe('架空的九十年代')
-  const otherList = await app.inject({ method: 'GET', url: '/api/dramas/w-other/world-settings' })
-  expect(otherList.json()).toEqual({ worldSettings: [] })
+  const original = await app.inject({ method: 'GET', url: '/api/dramas/w-iso/worldbuilding-settings' })
+  expect(original.json().worldbuildingSettings[0].content).toBe('架空的九十年代')
+  const otherList = await app.inject({ method: 'GET', url: '/api/dramas/w-other/worldbuilding-settings' })
+  expect(otherList.json()).toEqual({ worldbuildingSettings: [] })
 })
 
-test('world setting upsert rejects a cross-drama conflict immediately before insert', async () => {
+test('worldbuilding setting upsert rejects a cross-drama conflict immediately before insert', async () => {
   const id = 'world_conflict_before_insert'
   const db = app.db as any
   const originalInsert = db.insert
@@ -133,14 +133,14 @@ test('world setting upsert rejects a cross-drama conflict immediately before ins
   const unsubscribe = app.events.subscribe('w-other', (event) => published.push(event.kinds))
   db.insert = (table: unknown) => {
     const builder = originalInsert.call(db, table)
-    if (table !== worldSettings) return builder
+    if (table !== worldbuildingSettings) return builder
     const originalValues = builder.values.bind(builder)
     builder.values = (values: Record<string, unknown>) => {
       const query = originalValues(values)
       if (values.id !== id) return query
       const originalThen = query.then.bind(query)
-      query.then = (...args: any[]) => originalInsert.call(db, worldSettings)
-        .values({ ...worldSetting, id, dramaId: 'w-iso', content: '原工作区', updatedAt: 1 })
+      query.then = (...args: any[]) => originalInsert.call(db, worldbuildingSettings)
+        .values({ ...worldbuildingSetting, id, dramaId: 'w-iso', content: '原工作区', updatedAt: 1 })
         .onConflictDoNothing()
         .then(() => originalThen(...args))
       return query
@@ -150,14 +150,14 @@ test('world setting upsert rejects a cross-drama conflict immediately before ins
 
   try {
     const other = await app.inject({
-      method: 'PUT', url: `/api/dramas/w-other/world-settings/${id}`,
-      payload: { ...worldSetting, id, content: '并发越权修改' },
+      method: 'PUT', url: `/api/dramas/w-other/worldbuilding-settings/${id}`,
+      payload: { ...worldbuildingSetting, id, content: '并发越权修改' },
     })
     expect(other.statusCode).toBe(404)
-    const original = await app.inject({ method: 'GET', url: '/api/dramas/w-iso/world-settings' })
-    expect(original.json().worldSettings.find((s: { id: string }) => s.id === id).content).toBe('原工作区')
-    const otherList = await app.inject({ method: 'GET', url: '/api/dramas/w-other/world-settings' })
-    expect(otherList.json().worldSettings).toEqual([])
+    const original = await app.inject({ method: 'GET', url: '/api/dramas/w-iso/worldbuilding-settings' })
+    expect(original.json().worldbuildingSettings.find((s: { id: string }) => s.id === id).content).toBe('原工作区')
+    const otherList = await app.inject({ method: 'GET', url: '/api/dramas/w-other/worldbuilding-settings' })
+    expect(otherList.json().worldbuildingSettings).toEqual([])
     expect(published).toEqual([])
   } finally {
     unsubscribe()
@@ -190,7 +190,7 @@ test('props are listed in createdAt order', async () => {
 })
 
 test('prop id cannot be taken over from another drama', async () => {
-  // 与 world-settings 相同的 setWhere upsert:跨工作区同 id 冲突必须 404,
+  // 与 worldbuilding-settings 相同的 setWhere upsert:跨工作区同 id 冲突必须 404,
   // 且不能改写原工作区的行。
   const isoPut = await app.inject({
     method: 'PUT',
@@ -388,39 +388,39 @@ test('PUT /characters/:id without color returns 400 INVALID_BODY', async () => {
   expect(res.json().error.code).toBe('INVALID_BODY')
 })
 
-test('location round-trip via HTTP', async () => {
+test('set round-trip via HTTP', async () => {
   expect(
     (
       await app.inject({
         method: 'PUT',
-        url: '/api/dramas/w1/locations/loc_1',
-        payload: location,
+        url: '/api/dramas/w1/sets/loc_1',
+        payload: set,
       })
     ).statusCode,
   ).toBe(204)
-  const res = await app.inject({ method: 'GET', url: '/api/dramas/w1/locations' })
+  const res = await app.inject({ method: 'GET', url: '/api/dramas/w1/sets' })
   expect(res.statusCode).toBe(200)
-  expect(res.json()).toEqual({ locations: [location] })
+  expect(res.json()).toEqual({ sets: [set] })
 })
 
-test('PUT /locations/:id with unknown key returns 400 INVALID_BODY (strict schema)', async () => {
+test('PUT /sets/:id with unknown key returns 400 INVALID_BODY (strict schema)', async () => {
   const res = await app.inject({
     method: 'PUT',
-    url: '/api/dramas/w1/locations/loc_bad',
-    payload: { ...location, id: 'loc_bad', bogus: 1 },
+    url: '/api/dramas/w1/sets/loc_bad',
+    payload: { ...set, id: 'loc_bad', bogus: 1 },
   })
   expect(res.statusCode).toBe(400)
   expect(res.json().error.code).toBe('INVALID_BODY')
 })
 
-test('DELETE /locations/:id removes the location', async () => {
+test('DELETE /sets/:id removes the set', async () => {
   const del = await app.inject({
     method: 'DELETE',
-    url: '/api/dramas/w1/locations/loc_1',
+    url: '/api/dramas/w1/sets/loc_1',
   })
   expect(del.statusCode).toBe(204)
-  const res = await app.inject({ method: 'GET', url: '/api/dramas/w1/locations' })
-  expect(res.json()).toEqual({ locations: [] })
+  const res = await app.inject({ method: 'GET', url: '/api/dramas/w1/sets' })
+  expect(res.json()).toEqual({ sets: [] })
 })
 
 test('character relation round-trip via HTTP', async () => {
@@ -486,7 +486,7 @@ test('PUT /characters/relations/:id keeps the path id on upsert conflict (body i
   expect(res.json()).toEqual({ relations: [{ ...body, id: 'rel_path' }] })
 })
 
-test('location relation round-trip via HTTP', async () => {
+test('set relation round-trip via HTTP', async () => {
   const relation = {
     id: 'rel_2',
     fromId: 'loc_1',
@@ -498,21 +498,21 @@ test('location relation round-trip via HTTP', async () => {
     (
       await app.inject({
         method: 'PUT',
-        url: '/api/dramas/w1/locations/relations/rel_2',
+        url: '/api/dramas/w1/sets/relations/rel_2',
         payload: relation,
       })
     ).statusCode,
   ).toBe(204)
   const res = await app.inject({
     method: 'GET',
-    url: '/api/dramas/w1/locations/relations',
+    url: '/api/dramas/w1/sets/relations',
   })
   expect(res.statusCode).toBe(200)
   expect(res.json()).toEqual({ relations: [relation] })
 
   const del = await app.inject({
     method: 'DELETE',
-    url: '/api/dramas/w1/locations/relations/rel_2',
+    url: '/api/dramas/w1/sets/relations/rel_2',
   })
   expect(del.statusCode).toBe(204)
 })
@@ -535,15 +535,15 @@ test('entities are isolated per drama', async () => {
     url: '/api/dramas/w-other/characters/relations',
   })
   expect(rels.json()).toEqual({ relations: [] })
-  const locs = await app.inject({ method: 'GET', url: '/api/dramas/w-other/locations' })
-  expect(locs.json()).toEqual({ locations: [] })
+  const locs = await app.inject({ method: 'GET', url: '/api/dramas/w-other/sets' })
+  expect(locs.json()).toEqual({ sets: [] })
 })
 
 // ─── orphan asset reaping ────────────────────────────────────────────────────
 // Seed real asset rows + objects through the storage/db directly (the HTTP
 // POST path is exercised in asset-routes.test.ts) so entity edits can reap.
 
-type AssetTypeSql = 'character_avatar' | 'character_styling' | 'location_image' | 'prop_image' | 'storyboard_shot'
+type AssetTypeSql = 'character_avatar' | 'character_styling' | 'set_image' | 'prop_image' | 'storyboard_shot'
 
 async function seedAsset(id: string, type: AssetTypeSql, dramaId = 'w-reap') {
   await app.storage.put(id, Buffer.from('img-bytes'), 'image/png')
@@ -564,8 +564,8 @@ function putCharacter(dramaId: string, body: Record<string, unknown>) {
   return app.inject({ method: 'PUT', url: `/api/dramas/${dramaId}/characters/${body.id}`, payload: body })
 }
 
-function putLocation(dramaId: string, body: Record<string, unknown>) {
-  return app.inject({ method: 'PUT', url: `/api/dramas/${dramaId}/locations/${body.id}`, payload: body })
+function putSet(dramaId: string, body: Record<string, unknown>) {
+  return app.inject({ method: 'PUT', url: `/api/dramas/${dramaId}/sets/${body.id}`, payload: body })
 }
 
 function putProp(dramaId: string, body: Record<string, unknown>) {
@@ -626,10 +626,10 @@ test('deleting a character reaps its avatar asset', async () => {
   expect(existsSync(join(assetsDir, 'reap_char'))).toBe(false)
 })
 
-test('deleting a location reaps its image asset', async () => {
-  await seedAsset('reap_loc', 'location_image')
-  await putLocation('w-reap', { id: 'loc_gone', name: '码头', imageAssetId: 'reap_loc', createdAt: 1 })
-  const del = await app.inject({ method: 'DELETE', url: '/api/dramas/w-reap/locations/loc_gone' })
+test('deleting a set reaps its image asset', async () => {
+  await seedAsset('reap_loc', 'set_image')
+  await putSet('w-reap', { id: 'loc_gone', name: '码头', imageAssetId: 'reap_loc', createdAt: 1 })
+  const del = await app.inject({ method: 'DELETE', url: '/api/dramas/w-reap/sets/loc_gone' })
   expect(del.statusCode).toBe(204)
   expect(await assetRow('reap_loc')).toBeUndefined()
   expect(existsSync(join(assetsDir, 'reap_loc'))).toBe(false)
@@ -663,40 +663,40 @@ test('an asset shared by two props is kept until the last reference is gone', as
   expect(existsSync(join(assetsDir, 'reap_prop_shared'))).toBe(false)
 })
 
-test('location multi-view replacement and deletion reap only orphaned assets', async () => {
-  await seedAsset('reap_loc_main', 'location_image')
-  await seedAsset('reap_loc_multi_a', 'location_image')
-  await seedAsset('reap_loc_multi_b', 'location_image')
+test('set multi-view replacement and deletion reap only orphaned assets', async () => {
+  await seedAsset('reap_loc_main', 'set_image')
+  await seedAsset('reap_loc_multi_a', 'set_image')
+  await seedAsset('reap_loc_multi_b', 'set_image')
   const base = { id: 'loc_multi_reap', name: '码头', imageAssetId: 'reap_loc_main', createdAt: 1 }
-  await putLocation('w-reap', { ...base, multiViewAssetId: 'reap_loc_multi_a' })
-  await putLocation('w-reap', { ...base, multiViewAssetId: 'reap_loc_multi_b' })
+  await putSet('w-reap', { ...base, multiViewAssetId: 'reap_loc_multi_a' })
+  await putSet('w-reap', { ...base, multiViewAssetId: 'reap_loc_multi_b' })
   expect(await assetRow('reap_loc_multi_a')).toBeUndefined()
   expect(await assetRow('reap_loc_main')).toBeDefined()
-  await app.inject({ method: 'DELETE', url: '/api/dramas/w-reap/locations/loc_multi_reap' })
+  await app.inject({ method: 'DELETE', url: '/api/dramas/w-reap/sets/loc_multi_reap' })
   expect(await assetRow('reap_loc_main')).toBeUndefined()
   expect(await assetRow('reap_loc_multi_b')).toBeUndefined()
 })
 
-test('location main replacement clears derived fields even when stale ids are submitted', async () => {
+test('set main replacement clears derived fields even when stale ids are submitted', async () => {
   for (const id of ['reap_main_old', 'reap_main_top', 'reap_main_multi', 'reap_main_new']) {
-    await seedAsset(id, 'location_image')
+    await seedAsset(id, 'set_image')
   }
   const base = { id: 'loc_main_cascade', name: '码头', createdAt: 1 }
-  await putLocation('w-reap', {
+  await putSet('w-reap', {
     ...base,
     imageAssetId: 'reap_main_old',
     topViewAssetId: 'reap_main_top',
     multiViewAssetId: 'reap_main_multi',
   })
-  await putLocation('w-reap', {
+  await putSet('w-reap', {
     ...base,
     imageAssetId: 'reap_main_new',
     topViewAssetId: 'reap_main_top',
     multiViewAssetId: 'reap_main_multi',
   })
 
-  const res = await app.inject({ method: 'GET', url: '/api/dramas/w-reap/locations' })
-  const row = res.json().locations.find((item: { id: string }) => item.id === base.id)
+  const res = await app.inject({ method: 'GET', url: '/api/dramas/w-reap/sets' })
+  const row = res.json().sets.find((item: { id: string }) => item.id === base.id)
   expect(row.imageAssetId).toBe('reap_main_new')
   expect(row.topViewAssetId).toBeUndefined()
   expect(row.multiViewAssetId).toBeUndefined()
@@ -706,44 +706,44 @@ test('location main replacement clears derived fields even when stale ids are su
   expect(await assetRow('reap_main_new')).toBeDefined()
 })
 
-test('location top replacement clears multi-view, while top deletion preserves it', async () => {
+test('set top replacement clears multi-view, while top deletion preserves it', async () => {
   for (const id of ['reap_top_main', 'reap_top_a', 'reap_top_b', 'reap_top_multi']) {
-    await seedAsset(id, 'location_image')
+    await seedAsset(id, 'set_image')
   }
   const base = { id: 'loc_top_cascade', name: '码头', imageAssetId: 'reap_top_main', createdAt: 1 }
-  await putLocation('w-reap', { ...base, topViewAssetId: 'reap_top_a', multiViewAssetId: 'reap_top_multi' })
-  await putLocation('w-reap', { ...base, topViewAssetId: 'reap_top_b', multiViewAssetId: 'reap_top_multi' })
+  await putSet('w-reap', { ...base, topViewAssetId: 'reap_top_a', multiViewAssetId: 'reap_top_multi' })
+  await putSet('w-reap', { ...base, topViewAssetId: 'reap_top_b', multiViewAssetId: 'reap_top_multi' })
 
-  let res = await app.inject({ method: 'GET', url: '/api/dramas/w-reap/locations' })
-  let row = res.json().locations.find((item: { id: string }) => item.id === base.id)
+  let res = await app.inject({ method: 'GET', url: '/api/dramas/w-reap/sets' })
+  let row = res.json().sets.find((item: { id: string }) => item.id === base.id)
   expect(row).toMatchObject({ imageAssetId: 'reap_top_main', topViewAssetId: 'reap_top_b' })
   expect(row.multiViewAssetId).toBeUndefined()
   expect(await assetRow('reap_top_a')).toBeUndefined()
   expect(await assetRow('reap_top_multi')).toBeUndefined()
 
-  await seedAsset('reap_top_multi_kept', 'location_image')
-  await putLocation('w-reap', { ...base, topViewAssetId: 'reap_top_b', multiViewAssetId: 'reap_top_multi_kept' })
-  await putLocation('w-reap', { ...base, multiViewAssetId: 'reap_top_multi_kept' })
-  res = await app.inject({ method: 'GET', url: '/api/dramas/w-reap/locations' })
-  row = res.json().locations.find((item: { id: string }) => item.id === base.id)
+  await seedAsset('reap_top_multi_kept', 'set_image')
+  await putSet('w-reap', { ...base, topViewAssetId: 'reap_top_b', multiViewAssetId: 'reap_top_multi_kept' })
+  await putSet('w-reap', { ...base, multiViewAssetId: 'reap_top_multi_kept' })
+  res = await app.inject({ method: 'GET', url: '/api/dramas/w-reap/sets' })
+  row = res.json().sets.find((item: { id: string }) => item.id === base.id)
   expect(row.topViewAssetId).toBeUndefined()
   expect(row.multiViewAssetId).toBe('reap_top_multi_kept')
   expect(await assetRow('reap_top_b')).toBeUndefined()
   expect(await assetRow('reap_top_multi_kept')).toBeDefined()
 })
 
-test('an asset shared by location image and multi-view is reaped when main deletion cascades', async () => {
-  await seedAsset('reap_loc_shared', 'location_image')
+test('an asset shared by set image and multi-view is reaped when main deletion cascades', async () => {
+  await seedAsset('reap_loc_shared', 'set_image')
   const base = { id: 'loc_shared_reap', name: '码头', createdAt: 1 }
-  await putLocation('w-reap', {
+  await putSet('w-reap', {
     ...base,
     imageAssetId: 'reap_loc_shared',
     multiViewAssetId: 'reap_loc_shared',
   })
-  await putLocation('w-reap', { ...base, multiViewAssetId: 'reap_loc_shared' })
+  await putSet('w-reap', { ...base, multiViewAssetId: 'reap_loc_shared' })
   expect(await assetRow('reap_loc_shared')).toBeUndefined()
-  const res = await app.inject({ method: 'GET', url: '/api/dramas/w-reap/locations' })
-  const row = res.json().locations.find((item: { id: string }) => item.id === base.id)
+  const res = await app.inject({ method: 'GET', url: '/api/dramas/w-reap/sets' })
+  const row = res.json().sets.find((item: { id: string }) => item.id === base.id)
   expect(row.imageAssetId).toBeUndefined()
   expect(row.multiViewAssetId).toBeUndefined()
 })

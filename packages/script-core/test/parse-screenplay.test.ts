@@ -28,7 +28,7 @@ describe('parser suggestions', () => {
     )
   })
 
-  it('suggests a scene heading for 内景/外景 + location + time', () => {
+  it('suggests a scene heading for 内景/外景 + set + time', () => {
     const suggestions = parseScript({
       dramaId: 'fixture',
       blockId: 'block_002',
@@ -39,7 +39,7 @@ describe('parser suggestions', () => {
     expect(suggestions).toContainEqual(
       expect.objectContaining({
         kind: 'createSceneHeading',
-        payload: { intExt: 'INT', locationName: '旧货码头', timeOfDay: '夜' },
+        payload: { intExt: 'INT', setName: '旧货码头', timeOfDay: '夜' },
       }),
     )
   })
@@ -55,14 +55,14 @@ describe('parser suggestions', () => {
     expect(suggestions).toContainEqual(
       expect.objectContaining({
         kind: 'createSceneHeading',
-        payload: { intExt: 'EXT_INT', locationName: '旧货码头', timeOfDay: '夜' },
+        payload: { intExt: 'EXT_INT', setName: '旧货码头', timeOfDay: '夜' },
       }),
     )
   })
 
   // 地点名允许带子地点(以连字符分隔):解析必须切在最后一个连字符,
   // 否则 "白宫 - 主卧室 - 日" 会被截成 "白宫"。
-  it('keeps a dash-containing location whole by splitting at the last separator', () => {
+  it('keeps a dash-containing set whole by splitting at the last separator', () => {
     const suggestions = parseScript({
       dramaId: 'fixture',
       blockId: 'block_002',
@@ -73,7 +73,7 @@ describe('parser suggestions', () => {
     expect(suggestions).toContainEqual(
       expect.objectContaining({
         kind: 'createSceneHeading',
-        payload: { intExt: 'INT', locationName: '白宫 - 主卧室', timeOfDay: '日' },
+        payload: { intExt: 'INT', setName: '白宫 - 主卧室', timeOfDay: '日' },
       }),
     )
   })

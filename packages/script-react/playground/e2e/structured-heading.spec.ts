@@ -32,7 +32,7 @@ test('structured scene-heading editing keeps the rendered position consistent', 
   await popup.locator('.dl-option-item').nth(1).click()
   await expect(popup).toBeHidden()
 
-  // Only the I/O marker changed; the raw location text is preserved.
+  // Only the I/O marker changed; the raw set text is preserved.
   await expect(page.locator('.dl-scene-heading-formatted').first()).toHaveText(
     '外. 旧货码头 - 夜',
   )
@@ -96,16 +96,16 @@ test('Esc closes the option popup without applying', async ({ page }) => {
   )
 })
 
-test('location segment opens a searchable entity popup', async ({ page }) => {
+test('set segment opens a searchable entity popup', async ({ page }) => {
   await page.goto('/?scenario=feature-film')
 
   const heading = page.locator('.dl-scene-heading').first()
   // `.last()` is the time segment both before (3 segments) and after (the
-  // location segment becomes a trigger) opening the picker.
+  // set segment becomes a trigger) opening the picker.
   const timeSegment = heading.locator('.dl-heading-segment').last()
   const timeXBefore = (await timeSegment.boundingBox())!.x
 
-  // Click the location segment: the popup opens below it with an empty
+  // Click the set segment: the popup opens below it with an empty
   // search input (the current value stays on the trigger), listing all
   // dictionary entries. The heading itself only swaps the segment for a
   // plain-text trigger.
@@ -116,7 +116,7 @@ test('location segment opens a searchable entity popup', async ({ page }) => {
   await expect(input).toBeFocused()
   // The search input opens empty — the current value is not pre-filled.
   await expect(input).toHaveValue('')
-  await expect(input).toHaveAttribute('placeholder', '地点')
+  await expect(input).toHaveAttribute('placeholder', '布景')
   await expect(popup.locator('.dl-option-item')).toHaveText(['旧货码头', '茶馆后门'])
 
   // The trigger keeps the segment's plain-text look: the trailing time
@@ -132,7 +132,7 @@ test('location segment opens a searchable entity popup', async ({ page }) => {
   )
 })
 
-test('later scenes: location segment opens the picker too', async ({ page }) => {
+test('later scenes: set segment opens the picker too', async ({ page }) => {
   await page.goto('/?scenario=feature-film')
 
   // Regression: the picker's popup used to make the editor's block DOM get
@@ -151,7 +151,7 @@ test('later scenes: location segment opens the picker too', async ({ page }) => 
   )
 })
 
-test('location segment creates a fresh name with Enter', async ({ page }) => {
+test('set segment creates a fresh name with Enter', async ({ page }) => {
   await page.goto('/?scenario=feature-film')
 
   await page.locator('.dl-scene-heading .dl-heading-segment').nth(1).click()

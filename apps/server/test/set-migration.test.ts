@@ -1,0 +1,45 @@
+import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import Database from 'better-sqlite3'
+import { eq } from 'drizzle-orm'
+import { afterEach, beforeEach, describe, expect, test } from 'vitest'
+import { closeDb, createDb } from '../src/db/index.js'
+import { setRelations, sets } from '../src/db/schema.js'
+
+const migrationsFolder = new URL('../drizzle', import.meta.url).pathname
+
+describe('set migration', () => {
+  let tmp: string
+  beforeEach(() => { tmp = mkdtempSync(join(tmpdir(), 'dreamloom-set-migration-')) })
+  afterEach(() => { rmSync(tmp, { recursive: true, force: true }) })
+
+  test('renames legacy tables and relation fields without changing entity ids', async () => {
+    const legacyFolder = join(tmp, 'legacy')
+    cpSync(migrationsFolder, legacyFolder, { recursive: true })
+    const journalPath = join(legacyFolder, 'meta', '_journal.json')
+    const journal = JSON.parse(readFileSync(journalPath, 'utf8')) as {
+      entries: { tag: string }[]
+    }
+    journal.entries = journal.entries.filter((entry) => !entry.tag.startsWith('0039_'))
+    writeFileSync(journalPath, JSON.stringify(journal, null, 2))
+    rmSync(join(legacyFolder, '0039_romantic_nico_minoru.sql'))
+    rmSync(join(legacyFolder, 'meta', '0039_snapshot.json'))
+
+    const dbPath = join(tmp, 'app.db')
+    const oldDb = createDb(dbPath, legacyFolder)
+    closeDb(oldDb)
+    const legacyDb = new Database(dbPath, process.env.BETTER_SQLITE3_BINDING
+      ? { nativeBinding: process.env.BETTER_SQLITE3_BINDING }
+      : {})
+    legacyDb.prepare("INSERT INTO dramas (id, userId, name, medium, createdAt) VALUES ('d1', 'user_local', '剧目', 'series', 1)").run()
+    legacyDb.prepare("INSERT INTO locations (id, dramaId, name, createdAt, updatedAt) VALUES ('location_legacy', 'd1', '旧码头', 2, 3)").run()
+    legacyDb.prepare("INSERT INTO location_relations (id, dramaId, fromLocationId, toLocationId, label, createdAt) VALUES ('rel_1', 'd1', 'location_legacy', 'location_legacy', '相连', 4)").run()
+    legacyDb.close()
+
+    const db = createDb(dbPath, migrationsFolder)
+    expect(await db.select().from(sets).where(eq(sets.id, 'location_legacy'))).toMatchObject([{ id: 'location_legacy', name: '旧码头' }])
+    expect(await db.select().from(setRelations)).toMatchObject([{ fromSetId: 'location_legacy', toSetId: 'location_legacy' }])
+    closeDb(db)
+  })
+})

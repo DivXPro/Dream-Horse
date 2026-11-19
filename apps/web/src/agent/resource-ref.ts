@@ -84,7 +84,7 @@ function updateStoryboardShotRef(part: ToolPart, runtime: AppRuntime): DramaReso
 
 function entityRef(
   part: ToolPart,
-  kind: 'character' | 'location' | 'prop' | 'world-setting',
+  kind: 'character' | 'set' | 'prop' | 'worldbuilding-setting',
   outputKey: string,
 ): DramaResourceRef | null {
   const output = outputOf(part)
@@ -107,9 +107,10 @@ const RESULT_REF_BUILDERS: Record<string, ResultRefBuilder> = {
   create_production_shots: productionRollRef,
   create_scene: (part) => sceneRef(part),
   upsert_character: (part) => entityRef(part, 'character', 'character'),
-  upsert_location: (part) => entityRef(part, 'location', 'location'),
+  upsert_set: (part) => entityRef(part, 'set', 'set'),
+  upsert_location: (part) => entityRef(part, 'set', 'location') ?? entityRef(part, 'set', 'set'),
   upsert_prop: (part) => entityRef(part, 'prop', 'prop'),
-  upsert_world_setting: (part) => entityRef(part, 'world-setting', 'worldSetting'),
+  upsert_worldbuilding_setting: (part) => entityRef(part, 'worldbuilding-setting', 'worldbuildingSetting'),
   update_storyboard_shot: updateStoryboardShotRef,
 }
 

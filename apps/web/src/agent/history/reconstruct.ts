@@ -14,7 +14,7 @@ import type {
 import type { HistoryBatchSummary, HistoryEvent } from './api.js'
 
 /** Decode the `beforeJson`/`afterJson` column; a truncated or wrong-shaped body means "not there". */
-export function parseLocation(json: string | null): BlockLocation | null {
+export function parseBlockLocation(json: string | null): BlockLocation | null {
   if (!json) return null
   let parsed: unknown
   try {
@@ -30,8 +30,8 @@ export function parseLocation(json: string | null): BlockLocation | null {
 }
 
 function toEditEvent(event: HistoryEvent): ScriptEditEvent | null {
-  const before = parseLocation(event.beforeJson)
-  const after = parseLocation(event.afterJson)
+  const before = parseBlockLocation(event.beforeJson)
+  const after = parseBlockLocation(event.afterJson)
   if (!before && !after) return null
   return { blockId: event.blockId, kind: event.kind, before, after }
 }

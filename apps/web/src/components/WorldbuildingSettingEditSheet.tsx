@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { createId } from '@dreamloom/script-core'
-import type { WorldSetting } from '@dreamloom/script-core'
+import type { WorldbuildingSetting } from '@dreamloom/script-core'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { NO_SUGGESTIONS } from '@/lib/no-suggestions'
@@ -15,7 +15,7 @@ import {
 import { useAppRuntime } from '../runtime.js'
 import { useTranslation } from '@/i18n/index.js'
 
-export function WorldSettingEditSheet({ open, onOpenChange }: {
+export function WorldbuildingSettingEditSheet({ open, onOpenChange }: {
   open: boolean
   onOpenChange(open: boolean): void
 }) {
@@ -31,35 +31,35 @@ export function WorldSettingEditSheet({ open, onOpenChange }: {
   const valid = name.trim().length > 0
   const save = () => {
     if (!valid) return
-    const next: WorldSetting = {
+    const next: WorldbuildingSetting = {
       id: createId('world'),
       name: name.trim(),
       content: '',
-      sortOrder: entityStore.getWorldSettings().reduce((max, item) => Math.max(max, item.sortOrder), -1) + 1,
+      sortOrder: entityStore.getWorldbuildingSettings().reduce((max, item) => Math.max(max, item.sortOrder), -1) + 1,
       createdAt: Date.now(),
     }
-    entityStore.upsertWorldSetting(next)
+    entityStore.upsertWorldbuildingSetting(next)
     onOpenChange(false)
   }
 
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>
-      <SheetContent data-testid="world-setting-edit-sheet" className="sm:max-w-md">
+      <SheetContent data-testid="worldbuilding-setting-edit-sheet" className="sm:max-w-md">
         <SheetHeader>
-          <SheetTitle>{t('worldview.create')}</SheetTitle>
-          <SheetDescription>{t('worldview.sheet.description')}</SheetDescription>
+          <SheetTitle>{t('worldbuilding.create')}</SheetTitle>
+          <SheetDescription>{t('worldbuilding.sheet.description')}</SheetDescription>
         </SheetHeader>
         <div className="grid flex-1 content-start gap-4 px-4">
           <label className="grid gap-2 text-sm">
-            {t('worldview.sheet.nameLabel')}
+            {t('worldbuilding.sheet.nameLabel')}
             <Input
-              aria-label={t('worldview.sheet.nameLabel')}
+              aria-label={t('worldbuilding.sheet.nameLabel')}
               value={name}
               onChange={(event) => setName(event.target.value)}
               {...NO_SUGGESTIONS}
             />
           </label>
-          {!valid && <p className="text-sm text-destructive">{t('worldview.sheet.nameRequired')}</p>}
+          {!valid && <p className="text-sm text-destructive">{t('worldbuilding.sheet.nameRequired')}</p>}
         </div>
         <SheetFooter>
           <Button variant="outline" onClick={() => onOpenChange(false)}>

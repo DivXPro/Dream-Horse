@@ -6,7 +6,7 @@ import { Menu } from '@base-ui/react/menu'
 import type {
   EntityDictionary,
   IntExt,
-  LocationId,
+  SetId,
   SceneId,
   ScriptFormatConfig,
   DramaSession,
@@ -15,7 +15,7 @@ import { setSceneOmitted } from '@dreamloom/script-core'
 import { deriveSceneNumber, parseHeadingFields, shortIntExt } from '../editor/format.js'
 import type { SceneRef } from '../editor/format.js'
 import { applySceneHeadingFields } from './heading-editor/apply-fields.js'
-import type { HeadingLocationRef } from './heading-editor/apply-fields.js'
+import type { HeadingSetRef } from './heading-editor/apply-fields.js'
 import {
   intExtLabelKey,
   intExtOptions,
@@ -39,7 +39,7 @@ type SessionBridge = {
   dictionary?: EntityDictionary
 }
 
-type HeadingField = 'intExt' | 'location' | 'timeOfDay'
+type HeadingField = 'intExt' | 'set' | 'timeOfDay'
 
 /**
  * Movement (px) beyond which a press-release counts as a drag-selection, not
@@ -50,7 +50,7 @@ const CLICK_DRAG_SLOP_PX = 4
 
 /**
  * Derive a scene's display number from the live document + format config. A
- * scene whose I/O and location are identical to the previous scene is a
+ * scene whose I/O and set are identical to the previous scene is a
  * continuous scene: with `skipIO` it takes no new number. The current scene is
  * matched by node identity (blockId), never by position: a node view's
  * `getPos()` can lag behind after a structural change (e.g. a drag-move),
@@ -68,7 +68,7 @@ function computeSceneNumber(
     if (child.type.name === 'sceneHeading') {
       const ref: SceneRef = {
         intExt: child.attrs.intExt as IntExt,
-        locationId: (child.attrs.locationId as LocationId | null) ?? null,
+        setId: (child.attrs.setId as SetId | null) ?? null,
       }
       if (
         child === node ||
@@ -89,7 +89,7 @@ function computeSceneNumber(
 /**
  * Resolve the three heading fields from a node. Structured attrs win when
  * present; empty attrs fall back to parsing the rendered text so an unparsed
- * heading still opens fully populated. The location text prefers the raw
+ * heading still opens fully populated. The set text prefers the raw
  * heading text (so editing does not jump position) and only falls back to the
  * dictionary name when the text cannot be parsed.
  */
@@ -104,16 +104,16 @@ function resolveFields(node: PMNode, dictionary?: EntityDictionary) {
       ? attrsIntExt
       : parsed?.intExt ?? 'INT'
   const timeOfDay: string = node.attrs.timeOfDay || parsed?.timeOfDay || ''
-  const locationId = node.attrs.locationId as LocationId | null
-  const locationText =
-    parsed?.location ??
-    (locationId && dictionary ? (dictionary.getLocation(locationId)?.name ?? '') : '')
-  return { intExt, intExtLabel: shortIntExt(intExt), timeOfDay, locationId, locationText }
+  const setId = node.attrs.setId as SetId | null
+  const setText =
+    parsed?.set ??
+    (setId && dictionary ? (dictionary.getSet(setId)?.name ?? '') : '')
+  return { intExt, intExtLabel: shortIntExt(intExt), timeOfDay, setId, setText }
 }
 
 /**
  * React node view for the scene-heading block. The heading renders as three
- * independently editable segments (I/O marker, location, time of day) with
+ * independently editable segments (I/O marker, set, time of day) with
  * static separators. Clicking a segment swaps only that segment for its editor
  * control; the others stay as read-only text, so editing one field never flips
  * the others into editing state. The raw content always stays in the layout
@@ -155,7 +155,7 @@ export function SceneHeadingView({ node, getPos, editor }: NodeViewProps) {
 
   // Focus drives editing: leaving the editor (or this node view) ends the
   // currently edited segment. Focus moving within the node view (e.g. from a
-  // select into the location input) keeps editing alive. Plain setState — no
+  // select into the set input) keeps editing alive. Plain setState — no
   // flushSync: calling flushSync from a focusin/focusout lifecycle handler
   // throws ("flushSync was called from inside a lifecycle method") and aborts
   // the pending editing-mode render.
@@ -208,8 +208,8 @@ export function SceneHeadingView({ node, getPos, editor }: NodeViewProps) {
     })
     const order: HeadingField[] =
       (session?.getPreferredFormat() ?? 'hollywood') === 'hollywood'
-        ? ['intExt', 'location', 'timeOfDay']
-        : ['location', 'timeOfDay', 'intExt']
+        ? ['intExt', 'set', 'timeOfDay']
+        : ['set', 'timeOfDay', 'intExt']
     autoQueueRef.current = order.slice(1)
     appliedRef.current = false
     closeHandledRef.current = false
@@ -287,7 +287,7 @@ export function SceneHeadingView({ node, getPos, editor }: NodeViewProps) {
   }
 
   /** Tab is a skip: leave the current value, highlighted option, and any
-   *  location draft untouched, and advance without applying. On the last
+   *  set draft untouched, and advance without applying. On the last
    *  field it converts the current heading in place to action
    *  (`cycleBlockType` — nothing to save, no new block). Middle fields must
    *  not commit; only the last field's Tab converts. Same session-token
@@ -380,42 +380,42 @@ export function SceneHeadingView({ node, getPos, editor }: NodeViewProps) {
 
   const apply = (patch: Partial<Pick<HeadingField, never>> & {
     intExt?: IntExt
-    location?: HeadingLocationRef
+    set?: HeadingSetRef
     timeOfDay?: string
   }) => {
     // Same read-only guard as `openField`: a picker mounted by an earlier
     // editable render (or by the continuous sequence) must not write attrs,
-    // the heading text, or a fresh dictionary location after all.
+    // the heading text, or a fresh dictionary set after all.
     if (!editor.isEditable) return
     const pos = getPos()
     if (pos === undefined || !dictionary) return
     const intExt = patch.intExt ?? fields.intExt
     const timeOfDay = patch.timeOfDay ?? fields.timeOfDay
-    let location: HeadingLocationRef
-    if (patch.location) {
-      location = patch.location
-    } else if (fields.locationId) {
-      location = { id: fields.locationId, name: fields.locationText }
+    let set: HeadingSetRef
+    if (patch.set) {
+      set = patch.set
+    } else if (fields.setId) {
+      set = { id: fields.setId, name: fields.setText }
     } else {
-      location = { name: fields.locationText }
+      set = { name: fields.setText }
     }
-    // No location guard: I/O and time-of-day choices must apply even before a
-    // location is chosen — `applySceneHeadingFields` keeps `locationId` null
-    // for an empty location name.
-    applySceneHeadingFields(editor, pos, { intExt, location, timeOfDay }, dictionary)
+    // No set guard: I/O and time-of-day choices must apply even before a
+    // set is chosen — `applySceneHeadingFields` keeps `setId` null
+    // for an empty set name.
+    applySceneHeadingFields(editor, pos, { intExt, set, timeOfDay }, dictionary)
   }
 
-  const handleLocationChange = (value: EntityRef | null) => {
-    if (value === null) return // the heading must always have a location
+  const handleSetChange = (value: EntityRef | null) => {
+    if (value === null) return // the heading must always have a set
     appliedRef.current = true
     if ('id' in value) {
       // Selecting an existing dictionary entry: use its name (the user chose
       // it); other field edits keep the raw heading text untouched.
-      const entry = dictionary?.getLocation(value.id as LocationId)
+      const entry = dictionary?.getSet(value.id as SetId)
       if (!entry) return
-      apply({ location: { id: entry.id as LocationId, name: entry.name } })
+      apply({ set: { id: entry.id as SetId, name: entry.name } })
     } else {
-      apply({ location: { name: value.name } })
+      apply({ set: { name: value.name } })
     }
   }
 
@@ -460,10 +460,10 @@ export function SceneHeadingView({ node, getPos, editor }: NodeViewProps) {
       ? timeOfDayOptions()
       : [...timeOfDayOptions(), { value: fields.timeOfDay, label: timeOfDayLabel(fields.timeOfDay) }]
 
-  const locationRef: EntityRef | null = fields.locationId
-    ? { id: fields.locationId }
-    : fields.locationText
-      ? { name: fields.locationText }
+  const setRef: EntityRef | null = fields.setId
+    ? { id: fields.setId }
+    : fields.setText
+      ? { name: fields.setText }
       : null
 
   return (
@@ -626,13 +626,13 @@ export function SceneHeadingView({ node, getPos, editor }: NodeViewProps) {
                   'intExt',
                 )
               )
-            const location =
-              editingField === 'location' ? (
+            const set =
+              editingField === 'set' ? (
                 <EntityComboboxImpl
                   dictionary={dictionary!}
-                  kind="locations"
-                  value={locationRef}
-                  onChange={handleLocationChange}
+                  kind="sets"
+                  value={setRef}
+                  onChange={handleSetChange}
                   onClose={() => handleFieldClose(fieldGen)}
                   {...(autoQueueRef.current !== null
                     ? { onTab: () => handleFieldTab(fieldGen) }
@@ -641,14 +641,14 @@ export function SceneHeadingView({ node, getPos, editor }: NodeViewProps) {
                   // only; in the continuous flow it cancels (draft discarded,
                   // the bare onClose ends the sequence).
                   commitOnOutsidePress={autoQueueRef.current === null}
-                  placeholder={tEditor('heading.location.placeholder')}
+                  placeholder={tEditor('heading.set.placeholder')}
                   defaultOpen
                 />
               ) : (
                 segment(
-                  fields.locationText === '',
-                  fields.locationText || tEditor('heading.location.placeholder'),
-                  'location',
+                  fields.setText === '',
+                  fields.setText || tEditor('heading.set.placeholder'),
+                  'set',
                 )
               )
             const time =
@@ -679,8 +679,8 @@ export function SceneHeadingView({ node, getPos, editor }: NodeViewProps) {
             // The segment order and separators follow the presentation format.
             const hollywood = (session?.getPreferredFormat() ?? 'hollywood') === 'hollywood'
             const nodes = hollywood
-              ? [io, <span key="d1" className="dl-heading-sep">. </span>, location, <span key="d2" className="dl-heading-sep"> - </span>, time]
-              : [location, <span key="d1" className="dl-heading-sep"> </span>, time, <span key="d2" className="dl-heading-sep"> </span>, io]
+              ? [io, <span key="d1" className="dl-heading-sep">. </span>, set, <span key="d2" className="dl-heading-sep"> - </span>, time]
+              : [set, <span key="d1" className="dl-heading-sep"> </span>, time, <span key="d2" className="dl-heading-sep"> </span>, io]
             return nodes.map((child, index) => <Fragment key={index}>{child}</Fragment>)
           })()}
           <StructuredBlockCaret />

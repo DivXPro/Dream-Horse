@@ -1,14 +1,14 @@
 import { resolveInlineMentionText } from '@dreamloom/script-core'
-import type { Character, EntityDictionary, Location, Prop, Shot } from '@dreamloom/script-core'
+import type { Character, EntityDictionary, Set, Prop, Shot } from '@dreamloom/script-core'
 import { characterLookAssetId } from '../entities/character-look.js'
 
 /**
- * 分镜类生图的参考图收集:场地主图 → 多视角图 → 俯视布局图,其后按出场顺序每角色形象图 → 定妆照;
+ * 分镜类生图的参考图收集:布景主图 → 多视角图 → 俯视布局图,其后按出场顺序每角色形象图 → 定妆照;
  * labels 与 ids 严格同序(brief.references 的「参考图N」说明按此对齐)。
  * 超过 maxReferences 的候选按优先级丢弃(openai 只收 3 张,seedream/imagen 14)。
  */
-export function collectLocationReferences(
-  location: Location | null,
+export function collectSetReferences(
+  set: Set | null,
   maxReferences: number = Number.POSITIVE_INFINITY,
 ): { ids: string[]; labels: string[]; note?: string } {
   const ids: string[] = []
@@ -18,31 +18,31 @@ export function collectLocationReferences(
     ids.push(assetId)
     labels.push(label)
   }
-  if (location) push(location.imageAssetId, `场地「${location.name}」堪景图`)
+  if (set) push(set.imageAssetId, `布景「${set.name}」堪景图`)
   let hasMultiViewReference = false
-  if (location) {
+  if (set) {
     const previousCount = ids.length
-    push(location.multiViewAssetId, `场地「${location.name}」多视角图(空间结构与机位关系参考)`)
+    push(set.multiViewAssetId, `布景「${set.name}」多视角图(空间结构与机位关系参考)`)
     hasMultiViewReference = ids.length > previousCount
   }
-  if (location) push(location.topViewAssetId, `场地「${location.name}」俯视布局图(平面结构与动线参考)`)
+  if (set) push(set.topViewAssetId, `布景「${set.name}」俯视布局图(平面结构与动线参考)`)
   return {
     ids,
     labels,
     ...(hasMultiViewReference
-      ? { note: '场地多视角图仅作空间参考；输出一个单一镜头画面，不要生成多宫格或多视角拼图。' }
+      ? { note: '布景多视角图仅作空间参考；输出一个单一镜头画面，不要生成多宫格或多视角拼图。' }
       : {}),
   }
 }
 
 export function collectStoryboardReferences(
-  location: Location | null,
+  set: Set | null,
   characters: readonly Character[],
   maxReferences: number = Number.POSITIVE_INFINITY,
 ): { ids: string[]; labels: string[]; note?: string } {
-  const locationRefs = collectLocationReferences(location, maxReferences)
-  const ids = [...locationRefs.ids]
-  const labels = [...locationRefs.labels]
+  const setRefs = collectSetReferences(set, maxReferences)
+  const ids = [...setRefs.ids]
+  const labels = [...setRefs.labels]
   const push = (assetId: string | undefined, label: string) => {
     if (assetId === undefined || ids.length >= maxReferences) return
     ids.push(assetId)
@@ -52,17 +52,17 @@ export function collectStoryboardReferences(
     push(character.avatarAssetId, `角色「${character.name}」形象图`)
     push(characterLookAssetId(character, 'reference'), `角色「${character.name}」定妆照`)
   }
-  return { ids, labels, ...(locationRefs.note !== undefined ? { note: locationRefs.note } : {}) }
+  return { ids, labels, ...(setRefs.note !== undefined ? { note: setRefs.note } : {}) }
 }
 
 /**
  * 制片一卷的显性参考集合 = 画布可见实体,按画布顺序
- * 场地(堪景/多视角/俯视) → 角色(形象/定妆) → 道具(设定图)。
+ * 布景(堪景/多视角/俯视) → 角色(形象/定妆) → 道具(设定图)。
  * 两种模式共用:智能补全只在此集合之外由 Agent 补充,显性部分始终锚定。
  * 超过 maxReferences 按顺序截断并标记 truncated;labels 与 ids 严格同序。
  */
 export function collectRollReferences(args: {
-  references: { locations: Location[]; characters: Character[]; props: Prop[] }
+  references: { sets: Set[]; characters: Character[]; props: Prop[] }
   extraImages?: readonly { assetId: string; label: string }[]
   maxReferences?: number
 }): { ids: string[]; labels: string[]; note?: string; truncated: boolean } {
@@ -83,10 +83,10 @@ export function collectRollReferences(args: {
     labels.push(label)
     if (multiView) hasMultiViewReference = true
   }
-  for (const location of args.references.locations) {
-    push(location.imageAssetId, `场地「${location.name}」堪景图`)
-    push(location.multiViewAssetId, `场地「${location.name}」多视角图(空间结构与机位关系参考)`, true)
-    push(location.topViewAssetId, `场地「${location.name}」俯视布局图(平面结构与动线参考)`)
+  for (const set of args.references.sets) {
+    push(set.imageAssetId, `布景「${set.name}」堪景图`)
+    push(set.multiViewAssetId, `布景「${set.name}」多视角图(空间结构与机位关系参考)`, true)
+    push(set.topViewAssetId, `布景「${set.name}」俯视布局图(平面结构与动线参考)`)
   }
   for (const character of args.references.characters) {
     push(character.avatarAssetId, `角色「${character.name}」形象图`)
@@ -102,7 +102,7 @@ export function collectRollReferences(args: {
     ids,
     labels,
     ...(hasMultiViewReference
-      ? { note: '场地多视角图仅作空间参考；输出一个单一镜头画面，不要生成多宫格或多视角拼图。' }
+      ? { note: '布景多视角图仅作空间参考；输出一个单一镜头画面，不要生成多宫格或多视角拼图。' }
       : {}),
     truncated,
   }

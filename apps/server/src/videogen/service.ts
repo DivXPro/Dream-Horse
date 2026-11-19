@@ -273,7 +273,7 @@ function addDegradedReferences(
 
 /**
  * Validate + normalize the structured materials brief the web client assembles
- * (mentions → characters, scene heading → location). Asset ids are persisted
+ * (mentions → characters, scene heading → set). Asset ids are persisted
  * for audit only — reference images never enter the video request itself.
  */
 export function parseVideoBrief(value: unknown): VideoBrief {
@@ -378,18 +378,18 @@ export function parseVideoBrief(value: unknown): VideoBrief {
     return character
   })
 
-  const rawLocation = b['location']
-  let location: VideoBrief['location'] = null
-  if (rawLocation !== undefined && rawLocation !== null) {
-    if (typeof rawLocation !== 'object') {
-      throw new VideoGenError('INVALID_REQUEST', 'brief.location must be an object or null')
+  const rawSet = b['set'] ?? b['location']
+  let set: VideoBrief['set'] = null
+  if (rawSet !== undefined && rawSet !== null) {
+    if (typeof rawSet !== 'object') {
+      throw new VideoGenError('INVALID_REQUEST', 'brief.set must be an object or null')
     }
-    const l = rawLocation as Record<string, unknown>
-    const name = briefString(l['name'], 'location.name', BRIEF_NAME_MAX)
-    if (!name) throw new VideoGenError('INVALID_REQUEST', 'brief.location.name is required')
-    const description = briefString(l['description'], 'location.description', BRIEF_LONG_MAX)
-    const imageAssetId = briefString(l['imageAssetId'], 'location.imageAssetId', BRIEF_NAME_MAX)
-    location = {
+    const l = rawSet as Record<string, unknown>
+    const name = briefString(l['name'], 'set.name', BRIEF_NAME_MAX)
+    if (!name) throw new VideoGenError('INVALID_REQUEST', 'brief.set.name is required')
+    const description = briefString(l['description'], 'set.description', BRIEF_LONG_MAX)
+    const imageAssetId = briefString(l['imageAssetId'], 'set.imageAssetId', BRIEF_NAME_MAX)
+    set = {
       name,
       ...(description !== undefined ? { description } : {}),
       ...(imageAssetId !== undefined ? { imageAssetId } : {}),
@@ -467,7 +467,7 @@ export function parseVideoBrief(value: unknown): VideoBrief {
     shotDescription,
     camera,
     characters,
-    location,
+    set,
     ...(artStyle !== undefined ? { artStyle } : {}),
     ...(shots !== undefined ? { shots } : {}),
     ...(references !== undefined ? { references } : {}),
@@ -1089,7 +1089,7 @@ export class VideoGenService implements GenJobAdvancer {
         shotDescription: persisted.brief?.shotDescription ?? persisted.prompt,
         camera: persisted.brief?.camera ?? {},
         characters: persisted.brief?.characters ?? [],
-        location: persisted.brief?.location ?? null,
+        set: persisted.brief?.set ?? null,
         ...persisted.brief,
         note: persisted.brief?.note ? `${persisted.brief.note};${note}`.slice(0, BRIEF_NOTE_MAX) : note.slice(0, BRIEF_NOTE_MAX),
       }
@@ -1550,7 +1550,7 @@ export class VideoGenService implements GenJobAdvancer {
             shotDescription: brief?.shotDescription ?? (b['prompt'] as string),
             camera: brief?.camera ?? {},
             characters: brief?.characters ?? [],
-            location: brief?.location ?? null,
+            set: brief?.set ?? null,
             ...brief,
             ...(labels ? { references: labels } : {}),
             note: brief?.note ? `${brief.note};${missingNote}`.slice(0, BRIEF_NOTE_MAX) : missingNote,
@@ -1578,7 +1578,7 @@ export class VideoGenService implements GenJobAdvancer {
         referenceImageAssetIds.push(assetId)
         referenceImageLabels.push(label)
       }
-      if (brief.location) push(brief.location.imageAssetId, `场地「${brief.location.name}」堪景图`)
+      if (brief.set) push(brief.set.imageAssetId, `布景「${brief.set.name}」堪景图`)
       for (const character of brief.characters) {
         if (character.characterId && subjectCharacterIds.has(character.characterId)) continue
         push(character.avatarAssetId, `角色「${character.name}」形象图`)
@@ -1777,7 +1777,7 @@ export class VideoGenService implements GenJobAdvancer {
         shotDescription: rawPrompt,
         camera: {},
         characters: [],
-        location: null,
+        set: null,
         ...(artStyleBody ? { artStyle: artStyleBody } : {}),
         ...(timeline ? { shots: timeline } : {}),
       }

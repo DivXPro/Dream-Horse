@@ -39,7 +39,7 @@ const PROVIDER_LABELS: Record<string, string> = {
 
 /**
  * The 生成视频 form: a materials list (the structured brief the server-side
- * composer weaves into the final prompt — characters, location, camera terms,
+ * composer weaves into the final prompt — characters, set, camera terms,
  * storyboard frame), then the prompt (seeded from the shot's description +
  * camera movement), duration, resolution and aspect ratio — option lists come
  * from the selected provider's advertised capabilities, and the provider
@@ -126,7 +126,7 @@ export function VideoGenDialog({
       typeof term.value === 'string' && term.value !== '',
   )
   const hasMaterials =
-    Boolean(shot.assetId) || brief.location !== null || brief.characters.length > 0 || cameraTerms.length > 0
+    Boolean(shot.assetId) || brief.set !== null || brief.characters.length > 0 || cameraTerms.length > 0
 
   const submit = async () => {
     if (submitting || prompt.trim() === '') return
@@ -168,9 +168,9 @@ export function VideoGenDialog({
             {hasMaterials ? (
               <div className="flex flex-wrap items-center gap-1.5">
                 {shot.assetId && <Badge variant="secondary">{t('media.videoGen.frameBadge')}</Badge>}
-                {brief.location && (
+                {brief.set && (
                   <Badge variant="secondary">
-                    {t('media.videoGen.locationBadge', { name: brief.location.name })}
+                    {t('media.videoGen.setBadge', { name: brief.set.name })}
                   </Badge>
                 )}
                 {brief.characters.map((character) => (

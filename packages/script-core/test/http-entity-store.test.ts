@@ -33,10 +33,10 @@ function createResponseRouter() {
     if (method === 'GET') {
       if (url.endsWith('/props')) return list('props', state.props)
       if (url.endsWith('/characters')) return list('characters', [])
-      if (url.endsWith('/locations')) return list('locations', [])
+      if (url.endsWith('/sets')) return list('sets', [])
       if (url.endsWith('/characters/relations')) return list('relations', [])
-      if (url.endsWith('/locations/relations')) return list('relations', [])
-      if (url.endsWith('/world-settings')) return list('worldSettings', [])
+      if (url.endsWith('/sets/relations')) return list('relations', [])
+      if (url.endsWith('/worldbuilding-settings')) return list('worldbuildingSettings', [])
       return new Response('not found', { status: 404 })
     }
     if (method === 'PUT' && url.includes('/props/')) {

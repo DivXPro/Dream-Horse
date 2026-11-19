@@ -67,7 +67,7 @@ type PersistedRequest = Omit<ImageGenRequest, 'references' | 'mask' | 'reference
   targetAssetType: AssetType
   referenceAssetIds: string[]
   maskAssetId?: string
-  /** Web-side index key (characterId / locationId / sceneId) for job lookup. */
+  /** Web-side index key (characterId / setId / sceneId) for job lookup. */
   refId?: string
   /** Structured materials for the 分镜定稿/堪景 chains (audit + composition). */
   brief?: ImageBrief
@@ -85,11 +85,11 @@ type PersistedRequest = Omit<ImageGenRequest, 'references' | 'mask' | 'reference
  */
 export type ImageBrief = {
   artStyle?: string
-  location?: string
+  set?: string
   characters?: string[]
   shots?: string[]
   /**
-   * 参考图说明:与 referenceAssetIds 同序的标签(「场地「旧货码头」堪景图」
+   * 参考图说明:与 referenceAssetIds 同序的标签(「布景「旧货码头」堪景图」
    * 「角色「老周」形象图」),装配进提示词让模型把参考图和名字对上号。
    */
   references?: string[]
@@ -118,7 +118,7 @@ function parseImageBrief(value: unknown): ImageBrief {
   }
   const b = value as Record<string, unknown>
   const artStyle = briefString(b['artStyle'], 'artStyle', BRIEF_NAME_MAX)
-  const location = briefString(b['location'], 'location', BRIEF_NAME_MAX)
+  const set = briefString(b['set'] ?? b['location'], 'set', BRIEF_NAME_MAX)
   const rawCharacters = b['characters']
   let characters: string[] | undefined
   if (rawCharacters !== undefined && rawCharacters !== null) {
@@ -158,7 +158,7 @@ function parseImageBrief(value: unknown): ImageBrief {
   const note = briefString(b['note'], 'note', BRIEF_NOTE_MAX)
   return {
     ...(artStyle !== undefined ? { artStyle } : {}),
-    ...(location !== undefined ? { location } : {}),
+    ...(set !== undefined ? { set } : {}),
     ...(characters !== undefined ? { characters } : {}),
     ...(shots !== undefined ? { shots } : {}),
     ...(references !== undefined ? { references } : {}),
@@ -175,7 +175,7 @@ export function composeImageBrief(
   const labels = IMAGE_BRIEF_LABELS[composePromptLanguage(contentLanguage)]
   const lines: string[] = []
   if (brief.artStyle) lines.push(`${labels.artStyle}:${brief.artStyle}`)
-  if (brief.location) lines.push(`${labels.location}:${brief.location}`)
+  if (brief.set) lines.push(`${labels.set}:${brief.set}`)
   if (brief.characters && brief.characters.length > 0) {
     lines.push(`${labels.characters}:${brief.characters.join(composePromptLanguage(contentLanguage) === 'zh-CN' ? '、' : ', ')}`)
   }

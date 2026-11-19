@@ -49,7 +49,7 @@ describe('script tool declarations', () => {
     for (const name of ['create_storyboard_shots', 'create_production_shots', 'update_storyboard_shot']) {
       expect(tools[name]?.description, name).toContain('主要角色')
       expect(tools[name]?.description, name).toContain('背景角色')
-      expect(tools[name]?.description, name).toContain('剧情、场地和时间')
+      expect(tools[name]?.description, name).toContain('剧情、布景和时间')
       expect(tools[name]?.description, name).toContain('无人')
     }
   })

@@ -85,7 +85,7 @@ describe('Tab 切换剧本元素类型', () => {
     expect(node?.textContent).toBe('切至：')
     expect(node?.attrs.sceneId).toMatch(/^scene_/)
     expect(node?.attrs.intExt).toBe('INT')
-    expect(node?.attrs.locationId).toBeNull()
+    expect(node?.attrs.setId).toBeNull()
     expect(node?.attrs.timeOfDay).toBe('')
     expect(node?.attrs.omitted).toBe(false)
     editor.destroy()

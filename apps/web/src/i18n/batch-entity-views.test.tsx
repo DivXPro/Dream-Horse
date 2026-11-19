@@ -5,10 +5,10 @@ import { createMemoryEntityStore, createDramaSession } from '@dreamloom/script-c
 import { getI18n, initI18n } from './index.js'
 import { en } from './locales/en.js'
 import { zhCN } from './locales/zh-CN.js'
-import { LocationsView } from '../views/LocationsView.js'
+import { SetsView } from '../views/SetsView.js'
 import { CharactersView } from '../views/CharactersView.js'
 import { PropsView } from '../views/PropsView.js'
-import { WorldviewView } from '../views/WorldviewView.js'
+import { WorldbuildingView } from '../views/WorldbuildingView.js'
 import { AppRuntimeContext } from '../runtime.js'
 import type { AppRuntime } from '../runtime.js'
 import { createTestRuntime, renderWithRuntime } from '../../test/helpers.js'
@@ -37,7 +37,7 @@ function assertSameInterpolationVars(zh: unknown, enValue: unknown, path: string
   throw new Error(`语言包结构不一致:${path}`)
 }
 
-describe('batch B4b entity views + worldview i18n', () => {
+describe('batch B4b entity views + worldbuilding i18n', () => {
   beforeEach(async () => {
     localStorage.clear()
     localStorage.setItem('dreamloom-language', 'zh-CN')
@@ -45,9 +45,9 @@ describe('batch B4b entity views + worldview i18n', () => {
     await initI18n()
   })
 
-  test('en:WorldviewView 模板卡名称/描述与空态渲染英文且无中文残留', async () => {
+  test('en:WorldbuildingView 模板卡名称/描述与空态渲染英文且无中文残留', async () => {
     await getI18n().changeLanguage('en')
-    const { baseElement } = renderWithRuntime(<WorldviewView />)
+    const { baseElement } = renderWithRuntime(<WorldbuildingView />)
     expect(screen.getByText('Official templates')).toBeInTheDocument()
     expect(screen.getByText('Short drama')).toBeInTheDocument()
     expect(screen.getByText('Feature film')).toBeInTheDocument()
@@ -56,15 +56,15 @@ describe('batch B4b entity views + worldview i18n', () => {
     ).toBeInTheDocument()
     expect(screen.getByText('Map out the era, society, culture, and faction landscape')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Apply Short drama template' })).toBeInTheDocument()
-    expect(screen.getByText('No world settings yet')).toBeInTheDocument()
+    expect(screen.getByText('No worldbuilding settings yet')).toBeInTheDocument()
     expect(screen.getByText('Create a setting, or start from an official template')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'New setting' })).toBeInTheDocument()
     expect(baseElement.textContent ?? '').not.toMatch(/[一-鿿]/)
   })
 
-  test('zh-CN:WorldviewView 模板卡回验原中文', async () => {
+  test('zh-CN:WorldbuildingView 模板卡回验原中文', async () => {
     await getI18n().changeLanguage('zh-CN')
-    renderWithRuntime(<WorldviewView />)
+    renderWithRuntime(<WorldbuildingView />)
     expect(screen.getByText('官方模板')).toBeInTheDocument()
     expect(screen.getByText('短剧')).toBeInTheDocument()
     expect(screen.getByText('故事片')).toBeInTheDocument()
@@ -74,37 +74,37 @@ describe('batch B4b entity views + worldview i18n', () => {
 
   test('en:应用模板时种入 DB 的设定名称与内容为当前界面语言', async () => {
     await getI18n().changeLanguage('en')
-    const { runtime } = renderWithRuntime(<WorldviewView />)
+    const { runtime } = renderWithRuntime(<WorldbuildingView />)
     fireEvent.click(screen.getByRole('button', { name: 'Apply Short drama template' }))
-    await waitFor(() => expect(runtime.entityStore.getWorldSettings()).toHaveLength(4))
-    const names = runtime.entityStore.getWorldSettings().map((setting) => setting.name)
+    await waitFor(() => expect(runtime.entityStore.getWorldbuildingSettings()).toHaveLength(4))
+    const names = runtime.entityStore.getWorldbuildingSettings().map((setting) => setting.name)
     expect(names).toContain('Core conflict')
     expect(names).toContain('Story rules')
     expect(
-      runtime.entityStore.getWorldSettings().every((setting) => !/[一-鿿]/.test(setting.name + setting.content)),
+      runtime.entityStore.getWorldbuildingSettings().every((setting) => !/[一-鿿]/.test(setting.name + setting.content)),
     ).toBe(true)
   })
 
-  test('en:LocationsView 空态渲染英文且无中文残留', async () => {
+  test('en:SetsView 空态渲染英文且无中文残留', async () => {
     await getI18n().changeLanguage('en')
     const runtime = createTestRuntime()
     act(() => {
-      runtime.entityStore.deleteLocation('location_001')
-      runtime.entityStore.deleteLocation('location_002')
+      runtime.entityStore.deleteSet('set_001')
+      runtime.entityStore.deleteSet('set_002')
     })
     const { baseElement } = render(
       <AppRuntimeContext.Provider value={runtime}>
-        <LocationsView />
+        <SetsView />
       </AppRuntimeContext.Provider>,
     )
     expect(screen.getByText('Find a place for your story')).toBeInTheDocument()
     expect(
-      screen.getByText('Create locations, organize scene descriptions and scout images, and give every world a clear shape.'),
+      screen.getByText('Create sets, organize scene descriptions and scout images, and give every world a clear shape.'),
     ).toBeInTheDocument()
     // 头部按钮 + 空态行动按钮同名
-    expect(screen.getAllByRole('button', { name: 'New location' }).length).toBeGreaterThan(0)
+    expect(screen.getAllByRole('button', { name: 'New set' }).length).toBeGreaterThan(0)
     expect(screen.getByRole('tab', { name: 'Overview' })).toBeInTheDocument()
-    expect(screen.getByRole('tab', { name: 'Location list' })).toBeInTheDocument()
+    expect(screen.getByRole('tab', { name: 'Set list' })).toBeInTheDocument()
     expect(baseElement.textContent ?? '').not.toMatch(/[一-鿿]/)
   })
 
@@ -124,8 +124,8 @@ describe('batch B4b entity views + worldview i18n', () => {
     props.unmount()
   })
 
-  test('en 语言包模板插值变量集合与 zh 完全一致(entity + worldview)', () => {
+  test('en 语言包模板插值变量集合与 zh 完全一致(entity + worldbuilding)', () => {
     assertSameInterpolationVars(zhCN.entity, en.entity, 'entity')
-    assertSameInterpolationVars(zhCN.worldview, en.worldview, 'worldview')
+    assertSameInterpolationVars(zhCN.worldbuilding, en.worldbuilding, 'worldbuilding')
   })
 })

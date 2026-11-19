@@ -23,7 +23,7 @@ const fullBrief: VideoBrief = {
     },
     { name: '周正', appearance: '高瘦,戴眼镜' },
   ],
-  location: { name: '会议室', description: '落地玻璃窗,长桌', imageAssetId: 'asset_loc_1' },
+  set: { name: '会议室', description: '落地玻璃窗,长桌', imageAssetId: 'asset_loc_1' },
 }
 
 describe('templateCompose', () => {
@@ -36,7 +36,7 @@ describe('templateCompose', () => {
     })
     expect(engine).toBe('template')
     const lines = prompt.split('\n')
-    expect(lines[0]).toBe('场景:会议室,落地玻璃窗,长桌')
+    expect(lines[0]).toBe('布景:会议室,落地玻璃窗,长桌')
     expect(lines[1]).toBe('角色:林晚,短发,黑色西装,造型:冷色调妆容,CEO')
     expect(lines[2]).toBe('角色:周正,高瘦,戴眼镜')
     expect(lines[3]).toBe('镜头:推镜头,中景,平视,35mm')
@@ -46,7 +46,7 @@ describe('templateCompose', () => {
 
   it('degrades gracefully when materials are missing', () => {
     const { prompt } = templateCompose({
-      brief: { shotDescription: 'x', camera: {}, characters: [], location: null },
+      brief: { shotDescription: 'x', camera: {}, characters: [], set: null },
       prompt: '只有一句话',
       durationSec: 3,
       aspectRatio: '9:16',
@@ -66,16 +66,16 @@ describe('templateCompose', () => {
         ...fullBrief,
         artStyle: 'Noir',
         shots: [{ text: 'Waves strike the pier', durationSec: 5 }],
-        references: ['Location scouting image'],
+        references: ['Set scouting image'],
       },
       prompt: 'She throws the file onto the table',
       durationSec: 5,
       aspectRatio: '16:9',
     })
     expect(prompt).toContain('Art style:Noir')
-    expect(prompt).toContain('Location:会议室,落地玻璃窗,长桌')
+    expect(prompt).toContain('Set:会议室,落地玻璃窗,长桌')
     expect(prompt).toContain('Characters:林晚,短发,黑色西装,Styling:冷色调妆容,CEO')
-    expect(prompt).toContain('Reference image 1:Location scouting image')
+    expect(prompt).toContain('Reference image 1:Set scouting image')
     expect(prompt).toContain('Camera:推 camera movement,中景,平视,35mm')
     expect(prompt).toContain('Shot list:1 shot, 5s total.')
     expect(prompt).toContain('Content:She throws the file onto the table')
@@ -87,7 +87,7 @@ describe('templateCompose', () => {
   it('clamps over-long prompts to the cap', () => {
     const huge = '长'.repeat(5000)
     const { prompt } = templateCompose({
-      brief: { shotDescription: huge, camera: {}, characters: [], location: null },
+      brief: { shotDescription: huge, camera: {}, characters: [], set: null },
       prompt: huge,
       durationSec: 5,
       aspectRatio: '16:9',
@@ -118,7 +118,7 @@ describe('templateCompose', () => {
     })
     const lines = prompt.split('\n')
     expect(lines[0]).toBe('美术风格:黑色电影')
-    expect(lines[1]).toBe('场景:会议室,落地玻璃窗,长桌')
+    expect(lines[1]).toBe('布景:会议室,落地玻璃窗,长桌')
     expect(lines[4]).toBe('镜头:推镜头,中景,平视,35mm')
     expect(lines[5]).toBe('镜头表:2 个镜头,共 15 秒。')
     expect(lines[6]).toBe('1. 5s 海浪拍打码头')
@@ -139,13 +139,13 @@ describe('templateCompose', () => {
   it('emits aligned reference labels and planning note without treating them as keyframes', () => {
     const { prompt } = templateCompose({
       brief: {
-        shotDescription: 'x', camera: {}, characters: [], location: null,
-        references: ['场地「码头」堪景图', '角色「林晚」形象图'],
+        shotDescription: 'x', camera: {}, characters: [], set: null,
+        references: ['布景「码头」堪景图', '角色「林晚」形象图'],
         note: '缺少参考图:道具未配置',
       },
       prompt: '生成一整卷', durationSec: 5, aspectRatio: '16:9',
     })
-    expect(prompt).toContain('参考图 1:场地「码头」堪景图\n参考图 2:角色「林晚」形象图')
+    expect(prompt).toContain('参考图 1:布景「码头」堪景图\n参考图 2:角色「林晚」形象图')
     expect(prompt).toContain('规划说明:缺少参考图:道具未配置')
     expect(prompt).not.toContain('关键帧')
   })
@@ -230,7 +230,7 @@ describe('createMiniMaxChatComposer', () => {
     })
     const result = await composer.compose(input)
     expect(result.engine).toBe('template')
-    expect(result.prompt).toContain('场景:会议室')
+    expect(result.prompt).toContain('布景:会议室')
   })
 
   it('falls back on transport failure and on empty content', async () => {

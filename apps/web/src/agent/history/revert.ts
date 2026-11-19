@@ -19,7 +19,7 @@ import type { AgentClientConfig } from '../api.js'
 import { getBatchEvents } from './api.js'
 import type { HistoryEvent } from './api.js'
 import type { HistoryRecorder } from './recorder.js'
-import { parseLocation } from './reconstruct.js'
+import { parseBlockLocation } from './reconstruct.js'
 
 export type RevertOutcome = { applied: string[]; skipped: string[] }
 
@@ -33,8 +33,8 @@ export type RevertOutcome = { applied: string[]; skipped: string[] }
  * - `note` — `AppendBlockInput` carries no `visibility`, so an `inline` note
  *   would silently come back as `normal`.
  */
-function toAppendInput(location: BlockLocation): AppendBlockInput | null {
-  const node = location.node
+function toAppendInput(blockLocation: BlockLocation): AppendBlockInput | null {
+  const node = blockLocation.node
   switch (node.type) {
     case 'action':
     case 'parenthetical':
@@ -82,8 +82,8 @@ function revertEvent(
   const blockId = event.blockId as BlockId
 
   if (event.kind === 'update') {
-    const before = parseLocation(event.beforeJson)
-    const after = parseLocation(event.afterJson)
+    const before = parseBlockLocation(event.beforeJson)
+    const after = parseBlockLocation(event.afterJson)
     if (!before || !after) return false
     if (isStructuredText(session.getBlockNodeName(blockId))) return false
     // 冲突规则:只有块现在的内容仍是该批次写下的那份,才允许覆盖。
@@ -93,7 +93,7 @@ function revertEvent(
   }
 
   if (event.kind === 'insert') {
-    const after = parseLocation(event.afterJson)
+    const after = parseBlockLocation(event.afterJson)
     // 记录不出「批次当时写了什么」就无法判断块是否被动过,一律留手。
     if (!after) return false
     const current = session.getBlockText(blockId)
@@ -104,7 +104,7 @@ function revertEvent(
     return deleteBlock(session, blockId).ok
   }
 
-  const before = parseLocation(event.beforeJson)
+  const before = parseBlockLocation(event.beforeJson)
   if (!before || before.sceneId === null) return false
   const rebuild = toAppendInput(before)
   if (!rebuild) return false

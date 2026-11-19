@@ -10,8 +10,8 @@ import type {
   CharacterGender,
   CharacterId,
   EntityDictionary,
-  Location,
-  LocationId,
+  Set,
+  SetId,
   Prop,
   PropId,
 } from '@dreamloom/script-core'
@@ -24,8 +24,8 @@ import type { EntityCardItem } from './EntityCardGrid.js'
 import { EntityEditDrawer } from './EntityEditDrawer.js'
 import {
   avatarPrompt,
-  locationPrompt,
-  locationTopViewPrompt,
+  setPrompt,
+  setTopViewPrompt,
   propPrompt,
   stylingPrompt,
   stylingRefId,
@@ -71,7 +71,7 @@ export type EntityCardImageJobs = {
 
 export type EntityCardByIdProps = (
   | { kind?: 'character'; characterId: CharacterId; name?: string }
-  | { kind: 'location'; locationId: LocationId; name?: string }
+  | { kind: 'set'; setId: SetId; name?: string }
   | { kind: 'prop'; propId: PropId; name?: string }
 ) & {
   /** Share the surrounding view's job store instead of polling once per card. */
@@ -102,8 +102,8 @@ export function EntityCardById(props: EntityCardByIdProps) {
   const id =
     kind === 'character'
       ? (props as { characterId: CharacterId }).characterId
-      : kind === 'location'
-        ? (props as { locationId: LocationId }).locationId
+      : kind === 'set'
+        ? (props as { setId: SetId }).setId
         : (props as { propId: PropId }).propId
   const { session, entityStore, assetStore, imageGen } = useAppRuntime()
   const ownImageGenJobs = useImageGenJobs(props.imageJobs === undefined ? (imageGen ?? null) : null)
@@ -126,7 +126,7 @@ export function EntityCardById(props: EntityCardByIdProps) {
   }, [entityStore, session])
 
   const character = kind === 'character' ? entityStore.getCharacter(id as CharacterId) : undefined
-  const location = kind === 'location' ? entityStore.getLocation(id as LocationId) : undefined
+  const set = kind === 'set' ? entityStore.getSet(id as SetId) : undefined
   const prop = kind === 'prop' ? entityStore.getProp(id as PropId) : undefined
   // version is the invalidation signal for session-derived stats.
   const stats = useMemo(() => computeDramaEntityStats(session), [session, version])
@@ -173,30 +173,30 @@ export function EntityCardById(props: EntityCardByIdProps) {
     })
   }
 
-  // ── Location image chains (mirrors LocationsView) ────────────────────────
+  // ── Set image chains (mirrors SetsView) ────────────────────────
 
-  const generateLocation = async (target: Location) => {
+  const generateSet = async (target: Set) => {
     if (imageGen === undefined) return
     await imageGenJobs.createJob({
-      prompt: locationPrompt(target, session.getProductionSettings().artStyle),
-      targetAssetType: 'location_image',
+      prompt: setPrompt(target, session.getProductionSettings().artStyle),
+      targetAssetType: 'set_image',
       refId: target.id,
-      binding: { entity: 'location', entityId: target.id, field: 'imageAssetId' },
+      binding: { entity: 'set', entityId: target.id, field: 'imageAssetId' },
       size: { width: 1024, height: 1024 },
     })
   }
 
-  const generateTopView = async (target: Location): Promise<string> => {
+  const generateTopView = async (target: Set): Promise<string> => {
     if (imageGen === undefined || target.imageAssetId === undefined) {
       throw new UiError('script.mentionCard.needScoutFirst')
     }
     const job = await imageGenJobs.createJob({
-      prompt: locationTopViewPrompt(target, session.getProductionSettings().artStyle),
+      prompt: setTopViewPrompt(target, session.getProductionSettings().artStyle),
       mode: 'image_to_image',
-      targetAssetType: 'location_image',
+      targetAssetType: 'set_image',
       refId: target.id,
       referenceAssetIds: [target.imageAssetId],
-      binding: { entity: 'location', entityId: target.id, field: 'topViewAssetId' },
+      binding: { entity: 'set', entityId: target.id, field: 'topViewAssetId' },
       size: { width: 1024, height: 1024 },
     })
     const completed = await waitForImageJob(imageGen, job)
@@ -205,16 +205,16 @@ export function EntityCardById(props: EntityCardByIdProps) {
     return assetId
   }
 
-  const generateMultiView = async (target: Location) => {
+  const generateMultiView = async (target: Set) => {
     if (imageGen === undefined || target.imageAssetId === undefined) return
     const topViewAssetId = target.topViewAssetId ?? (await generateTopView(target))
     await imageGenJobs.createJob({
-      prompt: locationPrompt(target, session.getProductionSettings().artStyle, true),
+      prompt: setPrompt(target, session.getProductionSettings().artStyle, true),
       mode: 'image_to_image',
-      targetAssetType: 'location_image',
+      targetAssetType: 'set_image',
       refId: target.id,
       referenceAssetIds: [target.imageAssetId, topViewAssetId],
-      binding: { entity: 'location', entityId: target.id, field: 'multiViewAssetId' },
+      binding: { entity: 'set', entityId: target.id, field: 'multiViewAssetId' },
       brief: {
         references: [
           t('script.mentionCard.scoutRef', { name: target.name }),
@@ -225,7 +225,7 @@ export function EntityCardById(props: EntityCardByIdProps) {
     })
   }
 
-  const submitTopView = (target: Location) => {
+  const submitTopView = (target: Set) => {
     void generateTopView(target).catch((error: unknown) => {
       toast.error(t('script.mentionCard.topViewSubmitFailed'), {
         description: error instanceof Error ? errorText(error, t) : t('script.mentionCard.retryLater'),
@@ -233,7 +233,7 @@ export function EntityCardById(props: EntityCardByIdProps) {
     })
   }
 
-  const submitMultiView = (target: Location) => {
+  const submitMultiView = (target: Set) => {
     void generateMultiView(target).catch((error: unknown) => {
       toast.error(t('script.mentionCard.multiViewSubmitFailed'), {
         description: error instanceof Error ? errorText(error, t) : t('script.mentionCard.retryLater'),
@@ -241,35 +241,35 @@ export function EntityCardById(props: EntityCardByIdProps) {
     })
   }
 
-  const uploadTopView = async (target: Location, file: File) => {
-    const { assetId } = await assetStore.upload(file, 'location_image')
-    const current = entityStore.getLocation(target.id)
+  const uploadTopView = async (target: Set, file: File) => {
+    const { assetId } = await assetStore.upload(file, 'set_image')
+    const current = entityStore.getSet(target.id)
     if (!current) return
     const next = { ...current, topViewAssetId: assetId }
     delete next.multiViewAssetId
-    entityStore.upsertLocation(next)
+    entityStore.upsertSet(next)
   }
 
-  const deleteTopView = (target: Location) => {
-    const current = entityStore.getLocation(target.id)
+  const deleteTopView = (target: Set) => {
+    const current = entityStore.getSet(target.id)
     if (!current) return
     const next = { ...current }
     delete next.topViewAssetId
-    entityStore.upsertLocation(next)
+    entityStore.upsertSet(next)
   }
 
-  const uploadMultiView = async (target: Location, file: File) => {
-    const { assetId } = await assetStore.upload(file, 'location_image')
-    const current = entityStore.getLocation(target.id)
-    if (current) entityStore.upsertLocation({ ...current, multiViewAssetId: assetId })
+  const uploadMultiView = async (target: Set, file: File) => {
+    const { assetId } = await assetStore.upload(file, 'set_image')
+    const current = entityStore.getSet(target.id)
+    if (current) entityStore.upsertSet({ ...current, multiViewAssetId: assetId })
   }
 
-  const deleteMultiView = (target: Location) => {
-    const current = entityStore.getLocation(target.id)
+  const deleteMultiView = (target: Set) => {
+    const current = entityStore.getSet(target.id)
     if (!current) return
     const next = { ...current }
     delete next.multiViewAssetId
-    entityStore.upsertLocation(next)
+    entityStore.upsertSet(next)
   }
 
   // ── Prop image chain (mirrors PropsView) ─────────────────────────────────
@@ -384,44 +384,44 @@ export function EntityCardById(props: EntityCardByIdProps) {
           : {}),
       }
     }
-    if (kind === 'location') {
-      if (location === undefined) return null
-      const locationStats = stats.locations.get(location.id)
+    if (kind === 'set') {
+      if (set === undefined) return null
+      const setStats = stats.sets.get(set.id)
       return {
-        id: location.id,
-        name: location.name,
+        id: set.id,
+        name: set.name,
         subtitle:
-          location.description !== undefined && location.description !== ''
-            ? location.description
-            : t('script.mentionCard.locationDescriptionFallback'),
+          set.description !== undefined && set.description !== ''
+            ? set.description
+            : t('script.mentionCard.setDescriptionFallback'),
         stats: [
-          { icon: Clapperboard, text: `${locationStats?.sceneCount ?? 0}` },
-          { icon: Users, text: `${locationStats?.characterCount ?? 0}` },
+          { icon: Clapperboard, text: `${setStats?.sceneCount ?? 0}` },
+          { icon: Users, text: `${setStats?.characterCount ?? 0}` },
         ],
         placeholderVariant: 'dashed',
-        ...(location.imageAssetId !== undefined
-          ? { imageUrl: assetStore.url(location.imageAssetId) }
+        ...(set.imageAssetId !== undefined
+          ? { imageUrl: assetStore.url(set.imageAssetId) }
           : {}),
-        ...(imageGen !== undefined && location.imageAssetId !== undefined
+        ...(imageGen !== undefined && set.imageAssetId !== undefined
           ? {
               topView: {
-                ...(location.topViewAssetId !== undefined
-                  ? { imageUrl: assetStore.url(location.topViewAssetId) }
+                ...(set.topViewAssetId !== undefined
+                  ? { imageUrl: assetStore.url(set.topViewAssetId) }
                   : {}),
-                onGenerate: () => submitTopView(location),
-                onUpload: (file: File) => uploadTopView(location, file),
-                ...(location.topViewAssetId !== undefined
-                  ? { onDelete: () => deleteTopView(location) }
+                onGenerate: () => submitTopView(set),
+                onUpload: (file: File) => uploadTopView(set, file),
+                ...(set.topViewAssetId !== undefined
+                  ? { onDelete: () => deleteTopView(set) }
                   : {}),
               },
               multiView: {
-                ...(location.multiViewAssetId !== undefined
-                  ? { imageUrl: assetStore.url(location.multiViewAssetId) }
+                ...(set.multiViewAssetId !== undefined
+                  ? { imageUrl: assetStore.url(set.multiViewAssetId) }
                   : {}),
-                onGenerate: () => submitMultiView(location),
-                onUpload: (file: File) => uploadMultiView(location, file),
-                ...(location.multiViewAssetId !== undefined
-                  ? { onDelete: () => deleteMultiView(location) }
+                onGenerate: () => submitMultiView(set),
+                onUpload: (file: File) => uploadMultiView(set, file),
+                ...(set.multiViewAssetId !== undefined
+                  ? { onDelete: () => deleteMultiView(set) }
                   : {}),
               },
             }
@@ -429,22 +429,22 @@ export function EntityCardById(props: EntityCardByIdProps) {
         ...(imageGen !== undefined
           ? {
               gen: {
-                state: stateForRef(location.id),
-                onGenerate: () => void generateLocation(location).catch(() => {}),
+                state: stateForRef(set.id),
+                onGenerate: () => void generateSet(set).catch(() => {}),
                 onRetry: () => {
-                  const failedJob = stateForRef(location.id).failedJob
+                  const failedJob = stateForRef(set.id).failedJob
                   if (
-                    failedJob?.request.binding?.entity === 'location' &&
+                    failedJob?.request.binding?.entity === 'set' &&
                     failedJob.request.binding.field === 'multiViewAssetId'
                   ) {
-                    submitMultiView(location)
+                    submitMultiView(set)
                   } else if (
-                    failedJob?.request.binding?.entity === 'location' &&
+                    failedJob?.request.binding?.entity === 'set' &&
                     failedJob.request.binding.field === 'topViewAssetId'
                   ) {
-                    submitTopView(location)
+                    submitTopView(set)
                   } else {
-                    void generateLocation(location).catch(() => {})
+                    void generateSet(set).catch(() => {})
                   }
                 },
               },
@@ -480,15 +480,15 @@ export function EntityCardById(props: EntityCardByIdProps) {
     }
     return null
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [kind, character, location, prop, stats, assetStore, imageGen, stateForRef, version, t, i18n.language])
+  }, [kind, character, set, prop, stats, assetStore, imageGen, stateForRef, version, t, i18n.language])
 
   if (item === null) {
     // 实体已删除(失效引用):只给名字快照,不提供操作。
     const deletedKey =
       kind === 'character'
         ? 'script.mentionCard.deletedCharacter'
-        : kind === 'location'
-          ? 'script.mentionCard.deletedLocation'
+        : kind === 'set'
+          ? 'script.mentionCard.deletedSet'
           : 'script.mentionCard.deletedProp'
     return (
       <div
@@ -509,14 +509,14 @@ export function EntityCardById(props: EntityCardByIdProps) {
       entityStore.upsertCharacter({ ...current, avatarAssetId: assetId })
       return
     }
-    if (kind === 'location') {
-      const { assetId } = await assetStore.upload(file, 'location_image')
-      const current = entityStore.getLocation(id as LocationId)
+    if (kind === 'set') {
+      const { assetId } = await assetStore.upload(file, 'set_image')
+      const current = entityStore.getSet(id as SetId)
       if (!current) return
       const next = { ...current, imageAssetId: assetId }
       delete next.topViewAssetId
       delete next.multiViewAssetId
-      entityStore.upsertLocation(next)
+      entityStore.upsertSet(next)
       return
     }
     try {
@@ -545,14 +545,14 @@ export function EntityCardById(props: EntityCardByIdProps) {
   }
 
   const deleteMainImage = () => {
-    if (kind === 'location') {
-      const current = entityStore.getLocation(id as LocationId)
+    if (kind === 'set') {
+      const current = entityStore.getSet(id as SetId)
       if (!current) return
       const next = { ...current }
       delete next.imageAssetId
       delete next.topViewAssetId
       delete next.multiViewAssetId
-      entityStore.upsertLocation(next)
+      entityStore.upsertSet(next)
       return
     }
     const current = entityStore.getCharacter(id as CharacterId)
@@ -576,7 +576,7 @@ export function EntityCardById(props: EntityCardByIdProps) {
         onUpload={uploadMain}
         {...(kind === 'character'
           ? { onUploadLook: uploadLook, onDeleteLook: deleteLook, onDeleteImage: deleteMainImage }
-          : kind === 'location'
+          : kind === 'set'
             ? { onDeleteImage: deleteMainImage }
             : {})}
       />

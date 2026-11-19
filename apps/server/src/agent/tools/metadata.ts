@@ -13,9 +13,9 @@ export type AgentToolImpact = 'read' | 'write'
 
 export type AgentToolResource =
   | 'character'
-  | 'location'
+  | 'set'
   | 'prop'
-  | 'world-setting'
+  | 'worldbuilding-setting'
   | 'scene'
   | 'storyboard-shot'
   | 'production-roll'
@@ -37,11 +37,11 @@ export const TOOL_METADATA = {
   // ── reads: adjacent calls may be collapsed ──────────────────────────────
   list_characters: { impact: 'read', resource: 'character' },
   get_character: { impact: 'read', resource: 'character' },
-  list_locations: { impact: 'read', resource: 'location' },
+  list_sets: { impact: 'read', resource: 'set' },
   list_props: { impact: 'read', resource: 'prop' },
   get_prop: { impact: 'read', resource: 'prop' },
-  list_world_settings: { impact: 'read', resource: 'world-setting' },
-  get_world_setting: { impact: 'read', resource: 'world-setting' },
+  list_worldbuilding_settings: { impact: 'read', resource: 'worldbuilding-setting' },
+  get_worldbuilding_setting: { impact: 'read', resource: 'worldbuilding-setting' },
   list_assets: { impact: 'read', resource: 'asset' },
   list_image_providers: { impact: 'read', resource: 'image-job' },
   list_video_providers: { impact: 'read', resource: 'video-job' },
@@ -55,12 +55,12 @@ export const TOOL_METADATA = {
   // ── writes: always an independent change card ───────────────────────────
   upsert_character: { impact: 'write', resource: 'character' },
   delete_character: { impact: 'write', resource: 'character' },
-  upsert_location: { impact: 'write', resource: 'location' },
-  delete_location: { impact: 'write', resource: 'location' },
+  upsert_set: { impact: 'write', resource: 'set' },
+  delete_set: { impact: 'write', resource: 'set' },
   upsert_prop: { impact: 'write', resource: 'prop' },
   delete_prop: { impact: 'write', resource: 'prop' },
-  upsert_world_setting: { impact: 'write', resource: 'world-setting' },
-  delete_world_setting: { impact: 'write', resource: 'world-setting' },
+  upsert_worldbuilding_setting: { impact: 'write', resource: 'worldbuilding-setting' },
+  delete_worldbuilding_setting: { impact: 'write', resource: 'worldbuilding-setting' },
   create_scene: { impact: 'write', resource: 'scene' },
   append_blocks: { impact: 'write', resource: 'script' },
   update_block: { impact: 'write', resource: 'script' },
@@ -75,7 +75,7 @@ export const TOOL_METADATA = {
   delete_storyboard_shot: { impact: 'write', resource: 'storyboard-shot' },
   delete_storyboard_shots: { impact: 'write', resource: 'storyboard-shot' },
   generate_character_image: { impact: 'write', resource: 'image-job' },
-  generate_location_image: { impact: 'write', resource: 'image-job' },
+  generate_set_image: { impact: 'write', resource: 'image-job' },
   generate_prop_image: { impact: 'write', resource: 'image-job' },
   generate_storyboard_image: { impact: 'write', resource: 'image-job' },
   create_video_job: { impact: 'write', resource: 'video-job' },
@@ -84,8 +84,8 @@ export const TOOL_METADATA = {
   set_preference: { impact: 'write', resource: 'preference' },
   upsert_character_relation: { impact: 'write', resource: 'relationship' },
   delete_character_relation: { impact: 'write', resource: 'relationship' },
-  upsert_location_relation: { impact: 'write', resource: 'relationship' },
-  delete_location_relation: { impact: 'write', resource: 'relationship' },
+  upsert_set_relation: { impact: 'write', resource: 'relationship' },
+  delete_set_relation: { impact: 'write', resource: 'relationship' },
 } satisfies Record<string, AgentToolMetadata>
 
 /**

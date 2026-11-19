@@ -3,7 +3,7 @@ import { Plus } from '@phosphor-icons/react'
 import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
 
-export type EntityEmptyKind = 'character' | 'location' | 'prop'
+export type EntityEmptyKind = 'character' | 'set' | 'prop'
 
 function CharacterIllustration() {
   return (
@@ -63,7 +63,7 @@ function CharacterIllustration() {
   )
 }
 
-function LocationIllustration() {
+function SetIllustration() {
   return (
     <>
       <path
@@ -101,13 +101,11 @@ function LocationIllustration() {
         strokeOpacity="0.28"
       />
       <path
-        d="M229 116c0-11 9-20 20-20s20 9 20 20c0 15-20 34-20 34s-20-19-20-34Z"
-        fill="var(--card)"
+        d="M100 158v11l-9 13M220 158v11l9 13"
         stroke="var(--muted-foreground)"
-        strokeOpacity="0.45"
-        strokeLinejoin="round"
+        strokeOpacity="0.3"
+        strokeLinecap="round"
       />
-      <circle cx="249" cy="116" r="6" fill="var(--muted)" />
       <path
         d="M65 74v24M53 86h24"
         stroke="var(--muted-foreground)"
@@ -171,7 +169,7 @@ function PropIllustration() {
 function EmptyIllustration({ kind }: { kind: EntityEmptyKind }) {
   const illustrations: Record<EntityEmptyKind, ReactNode> = {
     character: <CharacterIllustration />,
-    location: <LocationIllustration />,
+    set: <SetIllustration />,
     prop: <PropIllustration />,
   }
 
@@ -207,7 +205,7 @@ function EmptyIllustration({ kind }: { kind: EntityEmptyKind }) {
   )
 }
 
-/** 角色、场地、道具共用的整页空状态；插画仅作装饰，语义由标题和说明承担。 */
+/** 角色、布景、道具共用的整页空状态；插画仅作装饰，语义由标题和说明承担。 */
 export function EntityEmptyState({
   kind,
   title,

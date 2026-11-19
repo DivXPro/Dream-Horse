@@ -22,7 +22,7 @@ describe('mergeAgentReferences', () => {
       anchorLabels: ['锚1', '锚2'],
       collected: [
         { assetId: 'c1', label: '角色图' },
-        { assetId: 'l1', label: '场地图' },
+        { assetId: 'l1', label: '布景图' },
         { assetId: 'p1', label: '道具图' },
       ],
       maxReferences: 3,

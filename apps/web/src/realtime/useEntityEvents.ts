@@ -10,11 +10,11 @@ const REFRESH_DEBOUNCE_MS = 300
 /** 服务端事件 kinds 中实体 store 认识的部分;assets 由生图轮询通道覆盖,这里忽略。 */
 const KNOWN_KINDS = new Set<EntityRefreshKind>([
   'characters',
-  'locations',
+  'sets',
   'props',
   'characterRelations',
-  'locationRelations',
-  'worldSettings',
+  'setRelations',
+  'worldbuildingSettings',
 ])
 
 type EntitiesChangedPayload = { type?: unknown; kinds?: unknown }

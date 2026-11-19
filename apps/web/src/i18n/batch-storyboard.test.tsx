@@ -63,7 +63,7 @@ const brief: VideoBrief = {
   shotDescription: '',
   camera: {},
   characters: [],
-  location: null,
+  set: null,
 }
 
 function runtimeWrapper(shots: unknown[] = []): ({ children }: { children: ReactNode }) => ReactNode {
@@ -166,7 +166,7 @@ describe('batch B5c storyboard/media i18n', () => {
         sceneId: 'scene_1',
         order: 0,
         intExt: 'INT',
-        locationName: '旧仓库',
+        setName: '旧仓库',
         headingText: '内景 旧仓库 夜',
         timeOfDay: '夜',
       },
@@ -215,7 +215,7 @@ describe('batch B5c storyboard/media i18n', () => {
         sceneId: 'scene_02',
         order: 0,
         intExt: 'EXT',
-        locationName: '天台',
+        setName: '天台',
         headingText: '外景. 天台 - 晨',
         timeOfDay: '晨',
       },

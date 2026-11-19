@@ -478,14 +478,14 @@ function ChatSurface({
         case 'characters':
           navigate({ name: 'characters', dramaId: runtime.dramaId })
           break
-        case 'locations':
-          navigate({ name: 'locations', dramaId: runtime.dramaId })
+        case 'sets':
+          navigate({ name: 'sets', dramaId: runtime.dramaId })
           break
         case 'props':
           navigate({ name: 'props', dramaId: runtime.dramaId })
           break
-        case 'worldview':
-          navigate({ name: 'worldview', dramaId: runtime.dramaId })
+        case 'worldbuilding':
+          navigate({ name: 'worldbuilding', dramaId: runtime.dramaId })
           break
       }
     },

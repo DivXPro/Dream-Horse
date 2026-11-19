@@ -24,7 +24,7 @@ import { tEditor } from '../i18n/index.js'
  *   new format (null ids, empty fields).
  * - Structured → prose: the raw text is kept (a linked character cue uses its
  *   latest dictionary name instead); the structured attributes
- *   (sceneId/locationId/characterId…) are dropped.
+ *   (sceneId/setId/characterId…) are dropped.
  */
 
 export const PROSE_BLOCK_TYPES = [
@@ -140,20 +140,20 @@ export function buildConvertedNode(
         blockId,
         sceneId: createId('scene'),
         intExt: 'INT',
-        locationId: null,
+        setId: null,
         timeOfDay: '',
         omitted: false,
       })
     }
-    const locationId = parsed.location
-      ? (dictionary?.getLocations().find((entry) => entry.name === parsed.location)?.id ?? null)
+    const setId = parsed.set
+      ? (dictionary?.getSets().find((entry) => entry.name === parsed.set)?.id ?? null)
       : null
     return targetType.create(
       {
         blockId,
         sceneId: createId('scene'),
         intExt: parsed.intExt,
-        locationId,
+        setId,
         timeOfDay: parsed.timeOfDay,
         omitted: false,
       },

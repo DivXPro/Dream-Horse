@@ -20,7 +20,7 @@ Laper 是一个以 **剧本为单一事实来源** 的 AI 影视创作与轻制�
 | 角色 | 角色总览、关系图谱、选角；新建、编辑、上传形象、AI 生成形象；显示出场次和台词数 | `character`、`character_relation`、`character_image`、`casting` |
 | 地点 | 场景地点、关系图谱、堪景表；地点分组、创建、编辑、AI 生成地点图；显示关联场次与角色数 | `location`、`location_group`、`location_image` |
 | 道具 | 道具总览、道具清单、手动创建 | `prop`、`scene_prop` |
-| 世界观 | 自定义设定字段、排序、官方模板（短剧/故事片） | `world_setting`、`world_template`、`world_template_field` |
+| 世界观 | 自定义设定字段、排序、官方模板（短剧/故事片） | `worldbuilding_setting`、`world_template`、`world_template_field` |
 | 知识 | 全部文件/聊天附件、直接上传、文件列表 | `knowledge_file`、`chat_attachment`、`knowledge_chunk` |
 | AI 顾问 | 按剧集/电影分类的官方顾问模板，可“聘请”；覆盖剧本医生、短剧、救猫咪、英雄之旅、商业电影、非线性叙事 | `advisor_template`、`project_advisor`、`advisor_session` |
 | 游乐场 | 模板化任务：电影海报、选角海报、概念预告片、剧本片段演绎、大导演圆桌、剧本围读；生成与任务队列 | `creative_task`、`generation_job`、`generated_asset` |
@@ -65,7 +65,7 @@ Episode 1---* Storyboard 1---* Shot
 Scene *---* Character       (scene_character)
 Scene *---1 Location
 Scene *---* Prop            (scene_prop)
-Project 1---* WorldSetting
+Project 1---* WorldbuildingSetting
 Project 1---* KnowledgeFile 1---* KnowledgeChunk
 Character *---* Character    (character_relation)
 ```

@@ -45,15 +45,15 @@ test('a blank heading renders its fields as placeholder segments', async ({ page
 
   // The I/O select has no search input, so the first option is focused on
   // open for immediate keyboard use: ArrowDown + Enter picks 外 without a
-  // mouse, applies it, and auto-advances to the location combobox.
+  // mouse, applies it, and auto-advances to the set combobox.
   await expect(page.locator('.dl-option-popup .dl-option-item').first()).toBeFocused()
   await page.keyboard.press('ArrowDown')
   await page.keyboard.press('Enter')
   const popup = page.locator('.dl-option-popup').first()
   await expect(popup).toBeVisible()
-  await expect(heading.locator('.dl-option-select-trigger')).toHaveText('地点')
+  await expect(heading.locator('.dl-option-select-trigger')).toHaveText('布景')
 
-  // Picking the location applies and auto-advances to the time-of-day select.
+  // Picking the set applies and auto-advances to the time-of-day select.
   await popup.locator('.dl-option-item', { hasText: '旧货码头' }).click()
   await expect(heading.locator('.dl-option-select-trigger')).toHaveText('时段')
 

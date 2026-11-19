@@ -1,7 +1,7 @@
 import '@testing-library/jest-dom/vitest'
 import { expect, test } from 'vitest'
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
-import type { CharacterId, LocationId, PropId } from '@dreamloom/script-core'
+import type { CharacterId, SetId, PropId } from '@dreamloom/script-core'
 import { EntityCardById, EntityMentionCard } from '../src/components/EntityMentionCard.js'
 import { createTestRuntime, renderWithRuntime } from './helpers.js'
 
@@ -34,50 +34,50 @@ test('道具 tag 卡片渲染分类徽章;无 imageGen 时隐藏生图按钮', a
   expect(within(card).queryByRole('button', { name: '生图' })).toBeNull()
 })
 
-test('场地卡片删除主图时同步清除本地俯视图和多视角', async () => {
+test('布景卡片删除主图时同步清除本地俯视图和多视角', async () => {
   const { runtime } = renderWithRuntime(
-    <EntityCardById kind="location" locationId={'location_001' as LocationId} />,
+    <EntityCardById kind="set" setId={'set_001' as SetId} />,
   )
-  const location = runtime.entityStore.getLocation('location_001' as LocationId)!
+  const set = runtime.entityStore.getSet('set_001' as SetId)!
   act(() => {
-    runtime.entityStore.upsertLocation({
-      ...location,
+    runtime.entityStore.upsertSet({
+      ...set,
       imageAssetId: 'asset_main',
       topViewAssetId: 'asset_top',
       multiViewAssetId: 'asset_multi',
     })
   })
-  const card = await screen.findByTestId('entity-card-location_001')
+  const card = await screen.findByTestId('entity-card-set_001')
   fireEvent.click(await within(card).findByRole('button', { name: '删除堪景图' }))
 
   await waitFor(() => {
-    const next = runtime.entityStore.getLocation('location_001' as LocationId)
+    const next = runtime.entityStore.getSet('set_001' as SetId)
     expect(next?.imageAssetId).toBeUndefined()
     expect(next?.topViewAssetId).toBeUndefined()
     expect(next?.multiViewAssetId).toBeUndefined()
   })
 })
 
-test('场地卡片上传替换主图时同步清除本地俯视图和多视角', async () => {
+test('布景卡片上传替换主图时同步清除本地俯视图和多视角', async () => {
   const { runtime } = renderWithRuntime(
-    <EntityCardById kind="location" locationId={'location_001' as LocationId} />,
+    <EntityCardById kind="set" setId={'set_001' as SetId} />,
   )
-  const location = runtime.entityStore.getLocation('location_001' as LocationId)!
+  const set = runtime.entityStore.getSet('set_001' as SetId)!
   act(() => {
-    runtime.entityStore.upsertLocation({
-      ...location,
+    runtime.entityStore.upsertSet({
+      ...set,
       imageAssetId: 'asset_old_main',
       topViewAssetId: 'asset_old_top',
       multiViewAssetId: 'asset_old_multi',
     })
   })
-  await screen.findByTestId('entity-card-location_001')
-  fireEvent.change(screen.getByTestId('avatar-input-location_001'), {
+  await screen.findByTestId('entity-card-set_001')
+  fireEvent.change(screen.getByTestId('avatar-input-set_001'), {
     target: { files: [new File(['x'], 'dock.png', { type: 'image/png' })] },
   })
 
   await waitFor(() => {
-    const next = runtime.entityStore.getLocation('location_001' as LocationId)
+    const next = runtime.entityStore.getSet('set_001' as SetId)
     expect(next?.imageAssetId).toBe('asset_test')
     expect(next?.topViewAssetId).toBeUndefined()
     expect(next?.multiViewAssetId).toBeUndefined()

@@ -144,20 +144,20 @@ describe('entity tools', () => {
     expect(again.deleted).toBe(false)
   })
 
-  test('locations round-trip', async () => {
-    const created = (await callTool('upsert_location', { name: '旧货码头', description: '废弃渔港', groupName: '外景' })) as {
-      location: { id: string }
+  test('sets round-trip', async () => {
+    const created = (await callTool('upsert_set', { name: '旧货码头', description: '废弃渔港', groupName: '外景' })) as {
+      set: { id: string }
     }
-    const list = (await callTool('list_locations', {})) as { locations: { id: string; name: string }[] }
-    expect(list.locations.map((l) => l.id)).toContain(created.location.id)
-    const gone = (await callTool('delete_location', { id: created.location.id })) as { deleted: boolean }
+    const list = (await callTool('list_sets', {})) as { sets: { id: string; name: string }[] }
+    expect(list.sets.map((l) => l.id)).toContain(created.set.id)
+    const gone = (await callTool('delete_set', { id: created.set.id })) as { deleted: boolean }
     expect(gone.deleted).toBe(true)
   })
 
-  test('upsert_location preserves the multi-view asset on update', async () => {
+  test('upsert_set preserves the multi-view asset on update', async () => {
     const put = await app.inject({
       method: 'PUT',
-      url: `/api/dramas/${WS}/locations/loc_agent_multi`,
+      url: `/api/dramas/${WS}/sets/loc_agent_multi`,
       payload: {
         id: 'loc_agent_multi',
         name: '旧名字',
@@ -166,10 +166,10 @@ describe('entity tools', () => {
       },
     })
     expect(put.statusCode).toBe(204)
-    const updated = (await callTool('upsert_location', { id: 'loc_agent_multi', name: '新名字' })) as {
-      location: { multiViewAssetId?: string }
+    const updated = (await callTool('upsert_set', { id: 'loc_agent_multi', name: '新名字' })) as {
+      set: { multiViewAssetId?: string }
     }
-    expect(updated.location.multiViewAssetId).toBe('asset_agent_multi')
+    expect(updated.set.multiViewAssetId).toBe('asset_agent_multi')
   })
 
   test('props round-trip and partial update preserves category and image', async () => {
@@ -216,39 +216,39 @@ describe('entity tools', () => {
     await expect(callTool('upsert_prop', { name: '  ' })).rejects.toThrow()
   })
 
-  test('world settings round-trip and partial update preserves content', async () => {
-    const created = (await callTool('upsert_world_setting', {
+  test('worldbuilding settings round-trip and partial update preserves content', async () => {
+    const created = (await callTool('upsert_worldbuilding_setting', {
       name: '力量体系', content: '共鸣术', sortOrder: 0,
-    })) as { worldSetting: { id: string; name: string; content: string } }
-    expect(created.worldSetting.name).toBe('力量体系')
+    })) as { worldbuildingSetting: { id: string; name: string; content: string } }
+    expect(created.worldbuildingSetting.name).toBe('力量体系')
 
-    const updated = (await callTool('upsert_world_setting', {
-      id: created.worldSetting.id, sortOrder: 3,
-    })) as { worldSetting: { name: string; content: string; sortOrder: number } }
-    expect(updated.worldSetting.name).toBe('力量体系')
-    expect(updated.worldSetting.content).toBe('共鸣术')
-    expect(updated.worldSetting.sortOrder).toBe(3)
+    const updated = (await callTool('upsert_worldbuilding_setting', {
+      id: created.worldbuildingSetting.id, sortOrder: 3,
+    })) as { worldbuildingSetting: { name: string; content: string; sortOrder: number } }
+    expect(updated.worldbuildingSetting.name).toBe('力量体系')
+    expect(updated.worldbuildingSetting.content).toBe('共鸣术')
+    expect(updated.worldbuildingSetting.sortOrder).toBe(3)
 
-    const contentUpdated = (await callTool('upsert_world_setting', {
-      id: created.worldSetting.id, content: '灵能共鸣',
-    })) as { worldSetting: { name: string; content: string; sortOrder: number } }
-    expect(contentUpdated.worldSetting).toMatchObject({
+    const contentUpdated = (await callTool('upsert_worldbuilding_setting', {
+      id: created.worldbuildingSetting.id, content: '灵能共鸣',
+    })) as { worldbuildingSetting: { name: string; content: string; sortOrder: number } }
+    expect(contentUpdated.worldbuildingSetting).toMatchObject({
       name: '力量体系', content: '灵能共鸣', sortOrder: 3,
     })
 
-    const got = (await callTool('get_world_setting', { id: created.worldSetting.id })) as {
-      worldSetting: { name: string } | null
+    const got = (await callTool('get_worldbuilding_setting', { id: created.worldbuildingSetting.id })) as {
+      worldbuildingSetting: { name: string } | null
     }
-    expect(got.worldSetting?.name).toBe('力量体系')
-    const list = (await callTool('list_world_settings', {})) as { worldSettings: { id: string }[] }
-    expect(list.worldSettings.map((item) => item.id)).toContain(created.worldSetting.id)
+    expect(got.worldbuildingSetting?.name).toBe('力量体系')
+    const list = (await callTool('list_worldbuilding_settings', {})) as { worldbuildingSettings: { id: string }[] }
+    expect(list.worldbuildingSettings.map((item) => item.id)).toContain(created.worldbuildingSetting.id)
 
-    expect(((await callTool('delete_world_setting', { id: created.worldSetting.id })) as { deleted: boolean }).deleted).toBe(true)
-    expect(((await callTool('delete_world_setting', { id: created.worldSetting.id })) as { deleted: boolean }).deleted).toBe(false)
+    expect(((await callTool('delete_worldbuilding_setting', { id: created.worldbuildingSetting.id })) as { deleted: boolean }).deleted).toBe(true)
+    expect(((await callTool('delete_worldbuilding_setting', { id: created.worldbuildingSetting.id })) as { deleted: boolean }).deleted).toBe(false)
   })
 
-  test('upsert_world_setting still requires a non-empty name when creating', async () => {
-    await expect(callTool('upsert_world_setting', { content: '缺少名称' })).rejects.toThrow()
-    await expect(callTool('upsert_world_setting', { name: '  ' })).rejects.toThrow()
+  test('upsert_worldbuilding_setting still requires a non-empty name when creating', async () => {
+    await expect(callTool('upsert_worldbuilding_setting', { content: '缺少名称' })).rejects.toThrow()
+    await expect(callTool('upsert_worldbuilding_setting', { name: '  ' })).rejects.toThrow()
   })
 })

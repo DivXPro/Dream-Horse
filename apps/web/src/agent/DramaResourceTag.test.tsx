@@ -274,7 +274,7 @@ describe('groupDramaResourceRefParts', () => {
   const refPart = (
     groupId: string,
     role: 'context' | 'result',
-    kind: 'character' | 'location' | 'prop',
+    kind: 'character' | 'set' | 'prop',
     id: string,
   ): unknown => ({
     type: 'data-resource-ref',
@@ -288,7 +288,7 @@ describe('groupDramaResourceRefParts', () => {
   test('combines adjacent same-group parts and preserves first occurrence order', () => {
     const groups = groupDramaResourceRefParts([
       refPart('a', 'context', 'character', 'c1'),
-      refPart('a', 'context', 'location', 'l1'),
+      refPart('a', 'context', 'set', 'l1'),
       refPart('b', 'result', 'prop', 'p1'),
     ])
 
@@ -303,7 +303,7 @@ describe('groupDramaResourceRefParts', () => {
     const groups = groupDramaResourceRefParts([
       refPart('a', 'context', 'character', 'c1'),
       { type: 'text', text: '中间' },
-      refPart('a', 'context', 'location', 'l1'),
+      refPart('a', 'context', 'set', 'l1'),
     ])
 
     expect(groups).toHaveLength(2)
@@ -313,7 +313,7 @@ describe('groupDramaResourceRefParts', () => {
   test('same group with different roles stays separate', () => {
     const groups = groupDramaResourceRefParts([
       refPart('a', 'context', 'character', 'c1'),
-      refPart('a', 'result', 'location', 'l1'),
+      refPart('a', 'result', 'set', 'l1'),
     ])
 
     expect(groups).toHaveLength(2)

@@ -19,13 +19,13 @@ describe('composeImageBrief note', () => {
 
   test('英文剧目使用英文 composer 标签且保留创作文本', () => {
     const prompt = composeImageBrief(
-      { artStyle: 'Noir', location: 'Harbor', characters: ['Lin', 'Zhou'], shots: ['Wide shot'], note: 'One frame' },
+      { artStyle: 'Noir', set: 'Harbor', characters: ['Lin', 'Zhou'], shots: ['Wide shot'], note: 'One frame' },
       'Lin enters the harbor office',
       'en',
     )
     expect(prompt).toBe([
       'Art style:Noir',
-      'Location:Harbor',
+      'Set:Harbor',
       'Characters:Lin, Zhou',
       'Shot 1:Wide shot',
       'Planning note:One frame',

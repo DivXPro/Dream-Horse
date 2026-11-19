@@ -1,6 +1,6 @@
 import { and, eq } from 'drizzle-orm'
 import type { Db } from '../db/index.js'
-import { characters, locations, props } from '../db/schema.js'
+import { characters, sets, props } from '../db/schema.js'
 import { LOCAL_USER_ID } from '../identity.js'
 import type { EventBus } from '../realtime/event-bus.js'
 import { createAssetReaper } from '../storage/reap.js'
@@ -20,7 +20,7 @@ import { ImageGenError } from './errors.js'
 export type EntityImageBinding =
   | { entity: 'character'; entityId: string; field: 'avatarAssetId' }
   | { entity: 'character'; entityId: string; field: 'lookAsset'; lookAssetRole: 'reference' | 'three_view' }
-  | { entity: 'location'; entityId: string; field: 'imageAssetId' | 'topViewAssetId' | 'multiViewAssetId' }
+  | { entity: 'set'; entityId: string; field: 'imageAssetId' | 'topViewAssetId' | 'multiViewAssetId' }
   | { entity: 'prop'; entityId: string; field: 'imageAssetId' }
   | { entity: 'shot'; entityId: string; sceneId: string }
   | { entity: 'productionShot'; entityId: string; sceneId: string }
@@ -32,7 +32,7 @@ export type EntityImageBinding =
       expectedOperationId: string
     }
 
-const LOCATION_FIELDS = new Set(['imageAssetId', 'topViewAssetId', 'multiViewAssetId'])
+const SET_FIELDS = new Set(['imageAssetId', 'topViewAssetId', 'multiViewAssetId'])
 const PROP_FIELDS = new Set(['imageAssetId'])
 
 /**
@@ -62,9 +62,9 @@ export function parseEntityImageBinding(value: unknown): EntityImageBinding | un
       }
     }
   }
-  if (b['entity'] === 'location' && typeof b['field'] === 'string' && LOCATION_FIELDS.has(b['field'])) {
+  if ((b['entity'] === 'set' || b['entity'] === 'location') && typeof b['field'] === 'string' && SET_FIELDS.has(b['field'])) {
     return {
-      entity: 'location',
+      entity: 'set',
       entityId,
       field: b['field'] as 'imageAssetId' | 'topViewAssetId' | 'multiViewAssetId',
     }
@@ -208,15 +208,15 @@ export function createEntityImageBindingApplier(deps: {
       })
       return
     }
-    if (binding.entity === 'location') {
-      const where = and(eq(locations.id, binding.entityId), eq(locations.dramaId, dramaId))
-      const row = (await db.select().from(locations).where(where))[0]
+    if (binding.entity === 'set') {
+      const where = and(eq(sets.id, binding.entityId), eq(sets.dramaId, dramaId))
+      const row = (await db.select().from(sets).where(where))[0]
       if (!row) return
       if (row[binding.field] === assetId) {
         events.publish({
           type: 'entities.changed',
           dramaId,
-          kinds: ['locations'],
+          kinds: ['sets'],
           sourceUserId: LOCAL_USER_ID,
         })
         return
@@ -224,7 +224,7 @@ export function createEntityImageBindingApplier(deps: {
       const previous = row[binding.field]
       const replacingMain = binding.field === 'imageAssetId'
       const replacingTop = binding.field === 'topViewAssetId' && row.topViewAssetId !== null
-      await db.update(locations)
+      await db.update(sets)
         .set({
           [binding.field]: assetId,
           ...(replacingMain ? { topViewAssetId: null, multiViewAssetId: null } : {}),
@@ -241,7 +241,7 @@ export function createEntityImageBindingApplier(deps: {
       events.publish({
         type: 'entities.changed',
         dramaId,
-        kinds: ['locations'],
+        kinds: ['sets'],
         sourceUserId: LOCAL_USER_ID,
       })
       return

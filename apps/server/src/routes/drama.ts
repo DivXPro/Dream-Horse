@@ -10,8 +10,8 @@ import {
   characters,
   imageGenJobs,
   localPreferences,
-  locationRelations,
-  locations,
+  setRelations,
+  sets,
   filmBeats,
   filmBlueprints,
   props,
@@ -32,7 +32,7 @@ import {
   dramaSnapshot,
   dramaUpdates,
   dramas,
-  worldSettings,
+  worldbuildingSettings,
 } from '../db/schema.js'
 import { registerDrama, requireTenant } from '../tenancy.js'
 
@@ -222,11 +222,11 @@ export function dramaRoutes(app: FastifyInstance) {
     await db.delete(providerSettings).where(eq(providerSettings.dramaId, dramaId))
 
     await db.delete(characterRelations).where(eq(characterRelations.dramaId, dramaId))
-    await db.delete(locationRelations).where(eq(locationRelations.dramaId, dramaId))
+    await db.delete(setRelations).where(eq(setRelations.dramaId, dramaId))
     await db.delete(characters).where(eq(characters.dramaId, dramaId))
-    await db.delete(locations).where(eq(locations.dramaId, dramaId))
+    await db.delete(sets).where(eq(sets.dramaId, dramaId))
     await db.delete(props).where(eq(props.dramaId, dramaId))
-    await db.delete(worldSettings).where(eq(worldSettings.dramaId, dramaId))
+    await db.delete(worldbuildingSettings).where(eq(worldbuildingSettings.dramaId, dramaId))
     await db.delete(filmBeats).where(eq(filmBeats.dramaId, dramaId))
     await db.delete(filmBlueprints).where(eq(filmBlueprints.dramaId, dramaId))
     await db.delete(seriesEpisodeOutlines).where(eq(seriesEpisodeOutlines.dramaId, dramaId))

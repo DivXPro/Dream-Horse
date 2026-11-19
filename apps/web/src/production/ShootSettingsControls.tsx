@@ -42,7 +42,7 @@ type ShootToolbarControlProps = ShootSettingsControlProps & {
 /**
  * 美术风格预设(影片级);id 稳定,name 是当前界面语言的显示名(经 t()
  * 展开 nameKey),也作为落库/送模型的 artStyle 值(创建期内容跟随创建
- * 时语言,与 worldview 模板同源);空串表示本卷显式选择「无风格」。
+ * 时语言,与 worldbuilding 模板同源);空串表示本卷显式选择「无风格」。
  */
 const ART_STYLE_PRESETS = [
   { id: 'none', nameKey: 'production.shootSettings.styles.none.name' },

@@ -37,7 +37,7 @@ export type ShotVideoGen = {
   providers: VideoGenProviderDto[]
   defaultProvider: string | null
   state: ShotVideoState
-  /** Structured materials (characters/location/camera) shown in the dialog. */
+  /** Structured materials (characters/set/camera) shown in the dialog. */
   brief: VideoBrief
   generate(input: VideoGenDialogInput): Promise<void>
 }

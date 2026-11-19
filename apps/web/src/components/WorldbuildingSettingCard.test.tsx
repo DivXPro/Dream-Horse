@@ -1,7 +1,7 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, describe, expect, test, vi } from 'vitest'
-import type { WorldSetting } from '@dreamloom/script-core'
-import { WorldSettingCard } from './WorldSettingCard.js'
+import type { WorldbuildingSetting } from '@dreamloom/script-core'
+import { WorldbuildingSettingCard } from './WorldbuildingSettingCard.js'
 
 vi.mock('@dnd-kit/sortable', () => ({
   useSortable: () => ({
@@ -14,16 +14,16 @@ vi.mock('@dnd-kit/sortable', () => ({
   }),
 }))
 
-const setting: WorldSetting = {
-  id: 'ws_1' as WorldSetting['id'],
+const setting: WorldbuildingSetting = {
+  id: 'ws_1' as WorldbuildingSetting['id'],
   name: '大陆编年史',
   content: '短内容',
   createdAt: 0,
   sortOrder: 0,
 }
 
-function renderCard(value: WorldSetting = setting, onChange = vi.fn()) {
-  render(<WorldSettingCard setting={value} index={0} onChange={onChange} onDelete={vi.fn()} />)
+function renderCard(value: WorldbuildingSetting = setting, onChange = vi.fn()) {
+  render(<WorldbuildingSettingCard setting={value} index={0} onChange={onChange} onDelete={vi.fn()} />)
   return onChange
 }
 
@@ -36,7 +36,7 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
-describe('WorldSettingCard 只读卡片与弹窗编辑', () => {
+describe('WorldbuildingSettingCard 只读卡片与弹窗编辑', () => {
   test('卡片预览正文并显示零填充序号，默认不渲染编辑器', () => {
     renderCard()
     expect(screen.getByText('短内容')).toBeInTheDocument()

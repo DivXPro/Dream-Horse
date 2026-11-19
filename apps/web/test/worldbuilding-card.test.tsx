@@ -2,12 +2,12 @@ import '@testing-library/jest-dom/vitest'
 import { expect, test, vi } from 'vitest'
 import { DndContext, PointerSensor, useSensor, useSensors } from '@dnd-kit/core'
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
-import { WorldSettingCard } from '../src/components/WorldSettingCard.js'
+import { WorldbuildingSettingCard } from '../src/components/WorldbuildingSettingCard.js'
 
 const setting = { id: 'world_a', name: '核心规则', content: '愿望有代价', sortOrder: 0, createdAt: 1 }
 
 function renderCard(onChange = vi.fn(), onDelete = vi.fn()) {
-  render(<DndContext><WorldSettingCard setting={setting} index={0} onChange={onChange} onDelete={onDelete} /></DndContext>)
+  render(<DndContext><WorldbuildingSettingCard setting={setting} index={0} onChange={onChange} onDelete={onDelete} /></DndContext>)
   return { onChange, onDelete }
 }
 
@@ -61,13 +61,13 @@ test('opening the preview does not start drag', () => {
     const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 6 } }))
     return (
       <DndContext sensors={sensors} onDragStart={onDragStart}>
-        <WorldSettingCard setting={setting} index={0} onChange={onChange} onDelete={vi.fn()} />
+        <WorldbuildingSettingCard setting={setting} index={0} onChange={onChange} onDelete={vi.fn()} />
       </DndContext>
     )
   }
   render(<Harness />)
   const preview = screen.getByRole('button', { name: '查看核心规则' })
-  expect(screen.getByTestId('world-setting-card-world_a')).toHaveClass('group')
+  expect(screen.getByTestId('worldbuilding-setting-card-world_a')).toHaveClass('group')
 
   firePointer(preview, 'pointerdown', { clientX: 0, clientY: 0, pointerId: 1 })
   firePointer(document, 'pointermove', { clientX: 8, clientY: 0, pointerId: 1 })
@@ -82,7 +82,7 @@ test('delete button stops pointer propagation and does not start drag', () => {
     const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 6 } }))
     return (
       <DndContext sensors={sensors} onDragStart={onDragStart}>
-        <WorldSettingCard setting={setting} index={0} onChange={vi.fn()} onDelete={onDelete} />
+        <WorldbuildingSettingCard setting={setting} index={0} onChange={vi.fn()} onDelete={onDelete} />
       </DndContext>
     )
   }

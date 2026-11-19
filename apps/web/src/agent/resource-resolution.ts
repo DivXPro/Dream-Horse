@@ -47,8 +47,8 @@ const CRDT_KINDS = new Set<DramaResourceRef['kind']>([
 const ENTITY_KINDS = new Set<DramaResourceRef['kind']>([
   'character',
   'prop',
-  'location',
-  'world-setting',
+  'set',
+  'worldbuilding-setting',
 ])
 
 /** Kinds whose breadcrumbs/targets read the scene projection, which needs the entity dictionary. */
@@ -233,16 +233,16 @@ export function resolveDramaResourceRef(
       const target: DramaResourceTarget = { view: 'props', focusId: prop.id }
       return { status: 'ready', ref, label: prop.name, breadcrumbs: [], target }
     }
-    case 'location': {
-      const location = runtime.entityStore.getLocation(ref.id)
-      if (!location) return { status: 'missing', ref, label: snapshotLabel }
-      const target: DramaResourceTarget = { view: 'locations', focusId: location.id }
-      return { status: 'ready', ref, label: location.name, breadcrumbs: [], target }
+    case 'set': {
+      const set = runtime.entityStore.getSet(ref.id)
+      if (!set) return { status: 'missing', ref, label: snapshotLabel }
+      const target: DramaResourceTarget = { view: 'sets', focusId: set.id }
+      return { status: 'ready', ref, label: set.name, breadcrumbs: [], target }
     }
-    case 'world-setting': {
-      const setting = runtime.entityStore.getWorldSetting(ref.id)
+    case 'worldbuilding-setting': {
+      const setting = runtime.entityStore.getWorldbuildingSetting(ref.id)
       if (!setting) return { status: 'missing', ref, label: snapshotLabel }
-      const target: DramaResourceTarget = { view: 'worldview', focusId: setting.id }
+      const target: DramaResourceTarget = { view: 'worldbuilding', focusId: setting.id }
       return { status: 'ready', ref, label: setting.name, breadcrumbs: [], target }
     }
     default: {

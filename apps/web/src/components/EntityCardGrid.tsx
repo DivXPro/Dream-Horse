@@ -19,7 +19,7 @@ import { IconTooltipButton } from '@/components/ui/icon-tooltip'
 import { ImageArea } from './ImageArea.js'
 import type { ImagePreviewItem } from './ImageArea.js'
 import { EntityMultiViewImage } from './EntityMultiViewImage.js'
-import { LocationImagePlaceholder } from './LocationImagePlaceholder.js'
+import { SetImagePlaceholder } from './SetImagePlaceholder.js'
 import { DitherField } from './DitherField.js'
 import type { RefImageState } from '../imagegen/useImageGenJobs.js'
 import { useTranslation } from '../i18n/index.js'
@@ -80,7 +80,7 @@ export type EntityCardLook = {
 
 /**
  * Entity-agnostic card descriptor consumed by EntityCardGrid. Views map their
- * own records (characters, locations) into this shape — the grid holds no
+ * own records (characters, sets) into this shape — the grid holds no
  * entity-specific knowledge.
  */
 export type EntityCardItem = {
@@ -88,7 +88,7 @@ export type EntityCardItem = {
   name: string
   /**
    * Secondary line overlaid with the name on the media block (character:
-   * 男 · 28岁 · 修士). When absent (locations), the name renders in the card
+   * 男 · 28岁 · 修士). When absent (sets), the name renders in the card
    * body instead of on the media.
    */
   meta?: string
@@ -100,7 +100,7 @@ export type EntityCardItem = {
    * Placeholder treatment when no image is uploaded: 'gradient' (default,
    * solid character color + person icon) for colored entities like characters;
    * 'dashed' (neutral dashed border + centered hint) for color-less entities
-   * like locations.
+   * like sets.
    */
   placeholderVariant?: 'gradient' | 'dashed'
   imageUrl?: string
@@ -108,12 +108,12 @@ export type EntityCardItem = {
   look?: EntityCardLook
   topView?: EntityCardMultiView
   multiView?: EntityCardMultiView
-  /** Main-image 生图 chain (角色形象 / 场景堪景图). */
+  /** Main-image 生图 chain (角色形象 / 布景堪景图). */
   gen?: EntityCardGen
   /**
    * Explicitly suppress the main-image 生图 button (PropsView without an
    * imageGen config). Absent → the button still renders as the disabled
-   * 「即将上线」 placeholder, preserving Characters/Locations behavior.
+   * 「即将上线」 placeholder, preserving Characters/Sets behavior.
    */
   hideGen?: boolean
 }
@@ -126,7 +126,7 @@ export type EntityCardGridProps = {
   onUploadLook?: (item: EntityCardItem, file: File) => void | Promise<void>
   /** Delete the 定妆照 in the 服化道 tab. */
   onDeleteLook?: (item: EntityCardItem) => void
-  /** Delete the main image (角色形象 / 场景堪景图) in the 形象 tab. */
+  /** Delete the main image (角色形象 / 布景堪景图) in the 形象 tab. */
   onDeleteImage?: (item: EntityCardItem) => void
 }
 
@@ -491,9 +491,9 @@ export function EntityCard({
     )
   })()
   // 形象/堪景图 hover 按钮。多视角卡片在主图视图复用同一组按钮。
-  const isLocationCard = item.placeholderVariant === 'dashed'
+  const isSetCard = item.placeholderVariant === 'dashed'
   const mainImageLabel = t(
-    isLocationCard ? 'entity.cardGrid.mainImage.scout' : 'entity.cardGrid.mainImage.portrait',
+    isSetCard ? 'entity.cardGrid.mainImage.scout' : 'entity.cardGrid.mainImage.portrait',
   )
   const mainHoverActionButtons = (() => {
     if (lookActive || item.imageUrl === undefined) return undefined
@@ -675,7 +675,7 @@ export function EntityCard({
                 data-placeholder-variant="dashed"
                 className="relative h-full w-full overflow-hidden rounded-xl border-2 border-dashed border-border bg-muted/40"
               >
-                <LocationImagePlaceholder />
+                <SetImagePlaceholder />
               </div>
             ) : (
               <div
@@ -686,7 +686,7 @@ export function EntityCard({
                 <UserCircleDashed className="size-12 text-white/50" />
               </div>
             )}
-            {/* 名字叠在色块/图片上(角色);虚线占位(场地)的名字在卡身 */}
+            {/* 名字叠在色块/图片上(角色);虚线占位(布景)的名字在卡身 */}
             {/* 生成/上传中:beui.dev image-generation 同款 dither 点阵占位
                 (见 DitherField),底层旧图 backdrop 失焦。wrapper 常驻、
                 data-busy 翻转 + opacity 过渡 → 完成时遮罩淡出、图片锐利

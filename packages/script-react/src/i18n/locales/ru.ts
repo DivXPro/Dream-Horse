@@ -53,7 +53,7 @@ export const ru: typeof zhCN = {
       intExt: 'ИНТ/НАТ',
       extInt: 'НАТ/ИНТ',
     },
-    location: {
+    set: {
       placeholder: 'Место',
     },
     time: {
@@ -85,7 +85,7 @@ export const ru: typeof zhCN = {
     fallback: 'Персонаж',
   },
   combobox: {
-    location: {
+    set: {
       aria: 'Место',
       searchAria: 'Поиск места',
     },

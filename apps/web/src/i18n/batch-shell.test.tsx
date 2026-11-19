@@ -77,7 +77,7 @@ describe('batch B1 shell i18n', () => {
 
     const banner = screen.getByRole('banner')
     const moduleNav = within(banner).getByRole('navigation', { name: 'Drama module navigation' })
-    for (const label of ['Writing', 'Characters', 'Locations', 'Props', 'Worldview', 'Production']) {
+    for (const label of ['Writing', 'Characters', 'Sets', 'Props', 'Worldbuilding', 'Production']) {
       expect(
         within(moduleNav).getByRole('button', { name: new RegExp(`^${label}`) }),
       ).toBeInTheDocument()
@@ -96,7 +96,7 @@ describe('batch B1 shell i18n', () => {
 
     const banner = screen.getByRole('banner')
     const moduleNav = within(banner).getByRole('navigation', { name: '剧目模块导航' })
-    for (const label of ['写作', '角色', '场地', '道具', '世界观', '制片']) {
+    for (const label of ['写作', '角色', '布景', '道具', '世界观', '制片']) {
       expect(
         within(moduleNav).getByRole('button', { name: new RegExp(`^${label}`) }),
       ).toBeInTheDocument()

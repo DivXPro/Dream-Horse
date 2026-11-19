@@ -3,15 +3,15 @@ import { closestCenter, DndContext, KeyboardSensor, PointerSensor, useSensor, us
 import type { DragEndEvent, DragStartEvent } from '@dnd-kit/core'
 import { rectSortingStrategy, SortableContext, sortableKeyboardCoordinates } from '@dnd-kit/sortable'
 import { DragOverlay } from '@dnd-kit/core'
-import type { WorldSetting } from '@dreamloom/script-core'
+import type { WorldbuildingSetting } from '@dreamloom/script-core'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
-import { WorldSettingCard } from './WorldSettingCard.js'
+import { WorldbuildingSettingCard } from './WorldbuildingSettingCard.js'
 
-export function WorldSettingCardGrid({ settings, onReorder, onChange, onDelete }: {
-  settings: readonly WorldSetting[]
+export function WorldbuildingSettingCardGrid({ settings, onReorder, onChange, onDelete }: {
+  settings: readonly WorldbuildingSetting[]
   onReorder(activeId: string, overId: string): void
-  onChange(setting: WorldSetting): void
-  onDelete(setting: WorldSetting): void
+  onChange(setting: WorldbuildingSetting): void
+  onDelete(setting: WorldbuildingSetting): void
 }) {
   const [activeId, setActiveId] = useState<string | null>(null)
   const sensors = useSensors(
@@ -28,7 +28,7 @@ export function WorldSettingCardGrid({ settings, onReorder, onChange, onDelete }
     <DndContext sensors={sensors} collisionDetection={closestCenter} onDragStart={start} onDragEnd={end} onDragCancel={() => setActiveId(null)}>
       <SortableContext items={settings.map((item) => item.id)} strategy={rectSortingStrategy}>
         <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-          {settings.map((setting, index) => <WorldSettingCard key={setting.id} setting={setting} index={index} onChange={onChange} onDelete={onDelete} />)}
+          {settings.map((setting, index) => <WorldbuildingSettingCard key={setting.id} setting={setting} index={index} onChange={onChange} onDelete={onDelete} />)}
         </div>
       </SortableContext>
       <DragOverlay>

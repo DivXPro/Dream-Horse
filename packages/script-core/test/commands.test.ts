@@ -3,7 +3,7 @@ import {
   CHARACTER_COLOR_PRESETS,
   appendBlocks,
   createCharacterAndAssignCue,
-  createLocationAndAssignToScene,
+  createSetAndAssignToScene,
   createMemoryEntityDictionary,
   createScene,
   createDramaSession,
@@ -14,29 +14,29 @@ import {
   updateBlockText,
   updateBlockTextRange,
 } from '../src/index.js'
-import type { Character, CharacterId, LocationId } from '../src/index.js'
+import type { Character, CharacterId, SetId } from '../src/index.js'
 
 describe('drama commands', () => {
-  it('creates a location and scene reference in one observable change', () => {
+  it('creates a set and scene reference in one observable change', () => {
     const session = createDramaSession(seedFeatureFilm())
     const dictionary = createMemoryEntityDictionary()
     const events: number[] = []
     session.subscribe(() => events.push(1))
 
-    const locationId = createLocationAndAssignToScene(session, dictionary, {
+    const setId = createSetAndAssignToScene(session, dictionary, {
       sceneId: 'scene_001',
       name: '旧货码头巷道',
     })
 
-    expect(dictionary.getLocation(locationId)?.name).toBe('旧货码头巷道')
-    expect(session.getScene('scene_001')?.locationId).toBe(locationId)
+    expect(dictionary.getSet(setId)?.name).toBe('旧货码头巷道')
+    expect(session.getScene('scene_001')?.setId).toBe(setId)
     expect(events).toHaveLength(1)
   })
 
   it('keeps IDs unchanged when importing duplicate and out-of-order updates', () => {
     const source = createDramaSession(seedFeatureFilm())
     const dictionary = createMemoryEntityDictionary()
-    createLocationAndAssignToScene(source, dictionary, { sceneId: 'scene_001', name: '新地点' })
+    createSetAndAssignToScene(source, dictionary, { sceneId: 'scene_001', name: '新地点' })
     const update = source.exportUpdate()
     const replica = createDramaSession(seedFeatureFilm())
     replica.importUpdate(update)
@@ -44,10 +44,10 @@ describe('drama commands', () => {
     expect(replica.exportSnapshot()).toEqual(source.exportSnapshot())
   })
 
-  it('undoes a location creation and restores the same stable location ID on redo', () => {
+  it('undoes a set creation and restores the same stable set ID on redo', () => {
     const session = createDramaSession(seedFeatureFilm())
     const dictionary = createMemoryEntityDictionary()
-    // Start from a fresh scene with no location so undo truly clears the ref.
+    // Start from a fresh scene with no set so undo truly clears the ref.
     const created = createScene(session, {
       episodeId: 'episode_001',
       afterSceneId: 'scene_001',
@@ -56,20 +56,20 @@ describe('drama commands', () => {
     expect(created.ok).toBe(true)
     const sceneId = created.ok ? created.value : 'scene_001'
 
-    const locationId = createLocationAndAssignToScene(session, dictionary, {
+    const setId = createSetAndAssignToScene(session, dictionary, {
       sceneId,
       name: '河畔旧宅',
     })
-    expect(session.getScene(sceneId)?.locationId).toBe(locationId)
-    expect(dictionary.getLocation(locationId)?.name).toBe('河畔旧宅')
+    expect(session.getScene(sceneId)?.setId).toBe(setId)
+    expect(dictionary.getSet(setId)?.name).toBe('河畔旧宅')
 
     expect(undo(session)).toBe(true)
     // 文档引用回滚；字典不参与 undo，条目保留（孤立实体由应用层清理）
-    expect(session.getScene(sceneId)?.locationId).toBeNull()
-    expect(dictionary.getLocation(locationId)?.name).toBe('河畔旧宅')
+    expect(session.getScene(sceneId)?.setId).toBeNull()
+    expect(dictionary.getSet(setId)?.name).toBe('河畔旧宅')
 
     expect(redo(session)).toBe(true)
-    expect(session.getScene(sceneId)?.locationId).toBe(locationId)
+    expect(session.getScene(sceneId)?.setId).toBe(setId)
   })
 
   it('converges two replicas after importing updates in reverse order', () => {
@@ -78,8 +78,8 @@ describe('drama commands', () => {
     const dictionaryA = createMemoryEntityDictionary()
     const dictionaryB = createMemoryEntityDictionary()
 
-    createLocationAndAssignToScene(a, dictionaryA, { sceneId: 'scene_001', name: '港口' })
-    createLocationAndAssignToScene(b, dictionaryB, { sceneId: 'scene_002', name: '茶馆后门' })
+    createSetAndAssignToScene(a, dictionaryA, { sceneId: 'scene_001', name: '港口' })
+    createSetAndAssignToScene(b, dictionaryB, { sceneId: 'scene_002', name: '茶馆后门' })
 
     const aUpdate = a.exportUpdate()
     const bUpdate = b.exportUpdate()
@@ -89,46 +89,46 @@ describe('drama commands', () => {
 
     expect(a.exportSnapshot()).toEqual(b.exportSnapshot())
     // Entities are external: each dictionary is independent, references merge via Loro.
-    expect(dictionaryA.getLocations().map((item) => item.name)).toContain('港口')
-    expect(dictionaryB.getLocations().map((item) => item.name)).toContain('茶馆后门')
+    expect(dictionaryA.getSets().map((item) => item.name)).toContain('港口')
+    expect(dictionaryB.getSets().map((item) => item.name)).toContain('茶馆后门')
   })
 })
 
-describe('createScene location resolution', () => {
-  it('links the scene to a freshly created location and writes canonical heading text', () => {
+describe('createScene set resolution', () => {
+  it('links the scene to a freshly created set and writes canonical heading text', () => {
     const session = createDramaSession(seedFeatureFilm())
     const dictionary = createMemoryEntityDictionary()
 
     const result = createScene(session, {
       episodeId: 'episode_001',
-      heading: { intExt: 'EXT', timeOfDay: '夜', location: '同福客栈门外' },
+      heading: { intExt: 'EXT', timeOfDay: '夜', set: '同福客栈门外' },
     }, dictionary)
 
     expect(result.ok).toBe(true)
     if (!result.ok) return
     const scene = session.getScene(result.value)
-    expect(scene?.locationId).toBeTruthy()
-    expect(dictionary.getLocation(scene!.locationId!)?.name).toBe('同福客栈门外')
+    expect(scene?.setId).toBeTruthy()
+    expect(dictionary.getSet(scene!.setId!)?.name).toBe('同福客栈门外')
     const heading = session
       .getEpisodeBlocks('episode_001')
       .find((n) => n.type === 'sceneHeading' && n.sceneId === result.value)
     expect(heading?.text).toBe('外. 同福客栈门外 - 夜')
   })
 
-  it('reuses an existing dictionary location matched by exact name', () => {
+  it('reuses an existing dictionary set matched by exact name', () => {
     const session = createDramaSession(seedFeatureFilm())
     const dictionary = createMemoryEntityDictionary()
-    dictionary.upsertLocation({ id: 'location_x' as LocationId, name: '大堂', createdAt: Date.now() })
+    dictionary.upsertSet({ id: 'set_x' as SetId, name: '大堂', createdAt: Date.now() })
 
     const result = createScene(session, {
       episodeId: 'episode_001',
-      heading: { intExt: 'INT', timeOfDay: '日', location: '大堂' },
+      heading: { intExt: 'INT', timeOfDay: '日', set: '大堂' },
     }, dictionary)
 
     expect(result.ok).toBe(true)
     if (!result.ok) return
-    expect(session.getScene(result.value)?.locationId).toBe('location_x')
-    expect(dictionary.getLocations().filter((l) => l.name === '大堂')).toHaveLength(1)
+    expect(session.getScene(result.value)?.setId).toBe('set_x')
+    expect(dictionary.getSets().filter((l) => l.name === '大堂')).toHaveLength(1)
   })
 
   it('keeps legacy bare-text behavior when only text is given', () => {
@@ -141,7 +141,7 @@ describe('createScene location resolution', () => {
 
     expect(result.ok).toBe(true)
     if (!result.ok) return
-    expect(session.getScene(result.value)?.locationId).toBeFalsy()
+    expect(session.getScene(result.value)?.setId).toBeFalsy()
     const heading = session
       .getEpisodeBlocks('episode_001')
       .find((n) => n.type === 'sceneHeading' && n.sceneId === result.value)
