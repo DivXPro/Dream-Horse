@@ -49,7 +49,8 @@ export function resolveNativeAsset(
 }
 
 /**
- * 桌面宿主的 OCR 环境变量:缓存目录与按需下载固定开启;
+ * 桌面宿主的 OCR 环境变量:缓存目录固定,Windows 开启按需下载,
+ * macOS 仅使用随包 Vision,不下载 tesseract;
  * 原生 helper 仅在对应平台且文件确实存在时注入(缺文件不能给 server 一个假路径)。
  * 平台判断留在这个桌面适配层,server 只按 env 读取。
  */
@@ -60,7 +61,7 @@ export function desktopOcrEnv(
 ): Record<string, string> {
   const env: Record<string, string> = {
     OCR_CACHE_DIR: join(userDataDir, 'ocr'),
-    OCR_AUTO_INSTALL: '1',
+    OCR_AUTO_INSTALL: platform === 'darwin' ? '0' : '1',
   }
   if (platform === 'darwin') {
     const visionCmd = resolveNativeAsset('vision-ocr', pkgDir)

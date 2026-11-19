@@ -143,11 +143,21 @@ jobs:
 
       - name: Upload Playwright results (on failure)
         if: failure()
+        continue-on-error: true
         uses: actions/upload-artifact@v4
         with:
           name: playwright-results-${{ matrix.slug }}
           path: apps/desktop/test-results
           if-no-files-found: ignore
+
+      - name: Print Playwright failure diagnostics
+        if: failure()
+        shell: bash
+        run: |
+          if [ -d apps/desktop/test-results ]; then
+            find apps/desktop/test-results -type f \( -name '*.md' -o -name '*.txt' \) \
+              -exec sh -c 'for file do printf "\n--- %s ---\n" "$file"; cat "$file"; done' sh {} +
+          fi
 
       - name: Generate checksums (macOS)
         if: runner.os == 'macOS'

@@ -141,7 +141,12 @@ describe('desktop OCR wiring', () => {
     expect(env['OCR_VISION_CMD']).toBe(join(pkg, 'native', 'vision-ocr'))
     expect(env['OCR_WINDOWS_SCRIPT']).toBeUndefined()
     expect(env['OCR_CACHE_DIR']).toBe(join('/data', 'ocr'))
-    expect(env['OCR_AUTO_INSTALL']).toBe('1')
+    expect(env['OCR_AUTO_INSTALL']).toBe('0')
+  })
+
+  it('does not download tesseract assets on macOS where Vision is bundled', () => {
+    expect(desktopOcrEnv('/data', '/missing-pkg', 'darwin')['OCR_AUTO_INSTALL']).toBe('0')
+    expect(desktopOcrEnv('/data', '/missing-pkg', 'win32')['OCR_AUTO_INSTALL']).toBe('1')
   })
 })
 
