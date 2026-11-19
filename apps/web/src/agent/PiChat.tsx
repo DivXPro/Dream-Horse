@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { ClockCounterClockwise as History, ChatCircleDots as MessageSquarePlus, X } from '@phosphor-icons/react'
+import { ClockCounterClockwise as History, ChatCircleDots as MessageSquarePlus, Minus, X } from '@phosphor-icons/react'
 import { cn } from '@/lib/utils'
 import { Button } from '../components/ui/button.js'
 import { IconSwap } from '../components/ui/icon-swap.js'
@@ -176,7 +176,7 @@ export function PiChat() {
                     <Button variant="ghost" size="icon" aria-label={t('agent.history.close')} onClick={() => setOpen(false)} />
                   }
                 >
-                  <X className="size-4" />
+                  <Minus className="size-4" />
                 </TooltipTrigger>
                 <TooltipContent>{t('agent.history.close')}</TooltipContent>
               </Tooltip>
