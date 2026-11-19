@@ -37,10 +37,10 @@ test('official templates have decorative artwork and a grid with room for more t
   for (const id of ['short-drama', 'feature-film']) {
     const card = screen.getByTestId(`worldbuilding-template-${id}`)
     const image = within(card).getByTestId('worldbuilding-template-artwork')
-    expect(image).toHaveAttribute('src', `/worldbuilding/${id}.webp`)
-    expect(image).toHaveAttribute('alt', '')
-    expect(image).toHaveClass('object-contain')
-    expect(image).toHaveClass('[mask-image:linear-gradient(to_right,black_55%,transparent_100%)]')
+    expect(image).toHaveAttribute('aria-hidden', 'true')
+    expect(image.style.backgroundImage).toContain(`/worldbuilding/${id}.webp`)
+    expect(image).toHaveClass('bg-cover')
+    expect(image).toHaveClass('[mask-image:linear-gradient(to_right,transparent_0%,black_38%)]')
     expect(card).toHaveClass('bg-white')
   }
 })

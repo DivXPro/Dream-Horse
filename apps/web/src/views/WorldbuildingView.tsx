@@ -86,9 +86,15 @@ export function WorldbuildingView() {
               <Card
                 key={template.id}
                 data-testid={`worldbuilding-template-${template.id}`}
-                className="min-h-48 flex-row gap-0 bg-white py-0 has-data-[slot=card-footer]:pb-0"
+                className="relative isolate min-h-48 flex-row gap-0 overflow-hidden bg-white py-0 has-data-[slot=card-footer]:pb-0"
               >
-                <div className="flex min-w-0 flex-1 flex-col">
+                <div
+                  data-testid="worldbuilding-template-artwork"
+                  aria-hidden="true"
+                  className="pointer-events-none absolute inset-y-0 right-0 w-[60%] bg-cover bg-right bg-no-repeat [mask-image:linear-gradient(to_right,transparent_0%,black_38%)]"
+                  style={{ backgroundImage: `url(${template.imageSrc})` }}
+                />
+                <div className="relative z-10 flex w-[58%] min-w-0 flex-col">
                   <CardHeader className="px-5 pt-5">
                     <CardTitle>{t(template.nameKey)}</CardTitle>
                     <CardDescription>{t(template.descriptionKey)}</CardDescription>
@@ -98,14 +104,6 @@ export function WorldbuildingView() {
                       {t('worldbuilding.templates.apply', { name: t(template.nameKey) })}
                     </Button>
                   </CardFooter>
-                </div>
-                <div className="relative w-[42%] shrink-0 overflow-hidden">
-                  <img
-                    data-testid="worldbuilding-template-artwork"
-                    src={template.imageSrc}
-                    alt=""
-                    className="absolute inset-0 h-full w-full object-contain object-right [mask-image:linear-gradient(to_right,black_55%,transparent_100%)]"
-                  />
                 </div>
               </Card>
             ))}
