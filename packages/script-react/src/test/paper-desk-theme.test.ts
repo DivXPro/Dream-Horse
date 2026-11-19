@@ -50,15 +50,19 @@ describe('工作台背景色接线', () => {
     expect(dark).toMatch(/--dl-paper-bg:\s*var\(--card/)
   })
 
-  test('纸纹统一:噪声纹理定义一次,纸面/页缝/页码衬底共享同一变量', () => {
+  test('纸纹统一:噪声纹理定义一次,纸面/页缝共享同一变量;页码不铺背景', () => {
     // 纯色块贴在纹理纸面上会显得更亮更白(页缝当年同款问题)——
-    // 凡是盖在纸面上的色块都必须叠同一份纸纹。
+    // 凡是盖在纸面上的色块都必须叠同一份纸纹。页码处线段已断开,
+    // 不再需要衬底;铺背景会和页缝纹理叠加出可见色差。
     const noiseDefs = css.match(/--dl-paper-noise:\s*url\(/g) ?? []
     expect(noiseDefs).toHaveLength(1)
-    for (const selector of ['.dl-script-editor .dl-paper {', '.dl-page-gap {', '.dl-page-number {']) {
+    for (const selector of ['.dl-script-editor .dl-paper {', '.dl-page-gap {']) {
       const block = blocksOf(selector)[0]
       expect(block, selector).toContain('var(--dl-paper-noise)')
     }
+    const pageNumber = blocksOf('.dl-page-number {')[0]!
+    expect(pageNumber).not.toContain('background-color:')
+    expect(pageNumber).not.toContain('background-image:')
   })
 
   test('格式切换:共享页宽固定为 816px,不允许按格式覆盖', () => {
