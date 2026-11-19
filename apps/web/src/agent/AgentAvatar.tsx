@@ -8,7 +8,7 @@ export function AgentAvatar({ profile, className, testId }: { profile: AgentProf
       alt=""
       data-testid={testId}
       data-avatar-id={profile.avatarId}
-      className={cn('size-full object-contain dark:invert', className)}
+      className={cn('size-full object-contain dark:brightness-[0.78]', className)}
     />
   )
 }

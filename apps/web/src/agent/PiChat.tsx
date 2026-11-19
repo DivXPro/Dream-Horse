@@ -128,7 +128,7 @@ export function PiChat() {
         >
           <header data-testid="pi-chat-header" className="flex items-center gap-1 px-2 py-1">
             <Tooltip delay={400}>
-              <TooltipTrigger render={<Button variant="ghost" size="icon" className="size-9 shrink-0 rounded-lg p-0.5" aria-label={t('agent.profile.customize')} onClick={() => setProfileOpen(true)} />}>
+              <TooltipTrigger render={<Button variant="ghost" size="icon" className="size-10 shrink-0 rounded-lg p-0.5" aria-label={t('agent.profile.customize')} onClick={() => setProfileOpen(true)} />}>
                 <AgentAvatar profile={profile} testId="agent-header-avatar" />
               </TooltipTrigger>
               <TooltipContent>{t('agent.profile.customize')}</TooltipContent>

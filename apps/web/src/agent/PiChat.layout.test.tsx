@@ -42,4 +42,5 @@ test('chat shell uses concentric corners, compact header, and unframed bubble', 
   expect(panel).toHaveClass('rounded-[22px]')
   expect(screen.getByTestId('pi-chat-header')).not.toHaveClass('border-b')
   expect(screen.getByTestId('pi-chat-header')).toHaveClass('px-2', 'py-1')
+  expect(screen.getByTestId('agent-header-avatar').parentElement).toHaveClass('size-10')
 })
