@@ -65,7 +65,7 @@ export function PiChat() {
       } else {
         if (!prompt || typeof prompt !== 'object') return
         const request = prompt as Partial<AgentPromptRequest>
-        if (typeof request.text !== 'string' || !request.text.trim()) return
+        if (typeof request.text !== 'string' || (!request.text.trim() && !request.files?.length)) return
         setPendingPrompt(request as AgentPromptRequest)
       }
       setHistoryOpen(false)

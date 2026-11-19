@@ -134,6 +134,12 @@ export type EntityCardGridProps = {
 const LOOK_NOTE_SAVE_DEBOUNCE_MS = 500
 
 /**
+ * 服化道描述框最小高度:让描述框占据原有第二排按钮的空间——描述框 122 + 单行页脚 48
+ * = 形象 tab 的内容区 94 + 双行页脚 80,切换 tab 时卡片高度与按钮位置保持一致。
+ */
+const LOOK_NOTE_MIN_HEIGHT = 'min-h-[122px]'
+
+/**
  * 服化道描述输入框:本地草稿 + 停顿自动保存(debounce)+ 失焦立即保存。
  * 外部值变化(如抽屉编辑同一字段)时回填草稿;提交仅在草稿与现值不同
  * 时发生,空串由调用方决定删除字段。
@@ -182,7 +188,10 @@ function LookNoteEditor({
     <textarea
       data-testid={testId}
       aria-label={t('entity.cardGrid.lookNoteLabel')}
-      className="nodrag min-h-15 w-full resize-none rounded-lg border border-border/60 bg-transparent p-2 text-[13px] leading-5 text-foreground placeholder:text-muted-foreground/50"
+      className={cn(
+        'nodrag w-full resize-none rounded-lg border border-border/60 bg-transparent p-2 text-[13px] leading-5 text-foreground placeholder:text-muted-foreground/50',
+        LOOK_NOTE_MIN_HEIGHT,
+      )}
       placeholder={t('entity.cardGrid.lookNotePlaceholder')}
       value={draft}
       onChange={(event) => {
@@ -720,9 +729,6 @@ export function EntityCard({
           )}
           {lookActive ? (
             <div className="flex flex-col gap-1">
-              <span className="text-[11px] font-medium text-muted-foreground">
-                {t('entity.cardGrid.lookNoteLabel')}
-              </span>
               {item.look?.onNoteChange !== undefined ? (
                 <LookNoteEditor
                   note={item.look.note}
@@ -732,7 +738,10 @@ export function EntityCard({
               ) : (
                 <p
                   data-testid={`entity-card-look-note-${item.id}`}
-                  className="line-clamp-3 min-h-15 rounded-lg border border-border/60 p-2 text-[13px] leading-5 text-muted-foreground"
+                  className={cn(
+                    'line-clamp-3 rounded-lg border border-border/60 p-2 text-[13px] leading-5 text-muted-foreground',
+                    LOOK_NOTE_MIN_HEIGHT,
+                  )}
                 >
                   {item.look?.note !== undefined && item.look.note !== ''
                     ? item.look.note
@@ -762,9 +771,11 @@ export function EntityCard({
             </>
           )}
         </CardContent>
-        <CardFooter className="nodrag gap-2">
+        <CardFooter
+          className={cn('nodrag items-start gap-2', lookActive ? undefined : 'min-h-20')}
+        >
           {lookActive ? (
-            <>
+            <div className="flex w-full gap-2">
               {/* 服化道 tab:仅图片操作——无定妆照「上传」,有定妆照「上传/删除」,
                   与生图按钮横向同排、均分卡宽。生图运行中上传类按钮禁用(互斥)。 */}
               {item.look?.imageUrl !== undefined ? (
@@ -823,43 +834,45 @@ export function EntityCard({
                 testId={`gen-look-${item.id}`}
                 {...(uploadRunning ? { busyTitle: t('entity.cardGrid.uploadRunningGenBlocked') } : {})}
               />
-            </>
+            </div>
           ) : (
-            <>
-              <Button
-                variant="outline"
-                size="xs"
-                className="flex-1"
-                onClick={() => onEdit(item)}
-              >
-                {t('common.edit')}
-              </Button>
-              <Button
-                variant="outline"
-                size="xs"
-                className="flex-1"
-                aria-label={t('entity.cardGrid.uploadPortrait', { name: item.name })}
-                disabled={genRunning || uploading === 'main'}
-                {...(genRunning ? { title: t('entity.cardGrid.genRunningUploadBlocked') } : {})}
-                onClick={() => fileInputRef.current?.click()}
-              >
-                {uploading === 'main' ? (
-                  <Loader2 data-icon="inline-start" className="animate-spin" />
-                ) : (
-                  <ImageUp data-icon="inline-start" />
-                )}
-                {uploading === 'main' ? t('entity.cardGrid.uploading') : t('entity.cardGrid.upload')}
-              </Button>
+            <div className="flex w-full flex-col gap-2">
+              <div className="flex gap-2">
+                <Button
+                  variant="outline"
+                  size="xs"
+                  className="flex-1"
+                  onClick={() => onEdit(item)}
+                >
+                  {t('common.edit')}
+                </Button>
+                <Button
+                  variant="outline"
+                  size="xs"
+                  className="flex-1"
+                  aria-label={t('entity.cardGrid.uploadPortrait', { name: item.name })}
+                  disabled={genRunning || uploading === 'main'}
+                  {...(genRunning ? { title: t('entity.cardGrid.genRunningUploadBlocked') } : {})}
+                  onClick={() => fileInputRef.current?.click()}
+                >
+                  {uploading === 'main' ? (
+                    <Loader2 data-icon="inline-start" className="animate-spin" />
+                  ) : (
+                    <ImageUp data-icon="inline-start" />
+                  )}
+                  {uploading === 'main' ? t('entity.cardGrid.uploading') : t('entity.cardGrid.upload')}
+                </Button>
+              </div>
               {!item.hideGen && (
                 <GenButton
                   gen={item.gen}
                   label={t('entity.cardGrid.generateImage')}
-                  className="flex-1"
+                  className="w-full"
                   testId={`gen-image-${item.id}`}
                   {...(uploadRunning ? { busyTitle: t('entity.cardGrid.uploadRunningGenBlocked') } : {})}
                 />
               )}
-            </>
+            </div>
           )}
           <input
             ref={fileInputRef}

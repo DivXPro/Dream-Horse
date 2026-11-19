@@ -43,9 +43,13 @@ export function EpisodeFilter({
         onValueChange(next as EpisodeFilterValue)
       }}
     >
-      <SelectTrigger size="sm" aria-label={t('script.episode.filterBy')} className="w-32">
-        <Clapperboard className="size-3.5 text-muted-foreground" />
-        <span className="flex flex-1 truncate text-left">{selectedTitle}</span>
+      <SelectTrigger
+        size="sm"
+        aria-label={t('script.episode.filterBy')}
+        className="min-w-32 max-w-64 data-[size=sm]:h-8"
+      >
+        <Clapperboard className="size-3.5 shrink-0 text-muted-foreground" />
+        <span className="min-w-0 flex-1 truncate text-left">{selectedTitle}</span>
       </SelectTrigger>
       <SelectContent alignItemWithTrigger={false}>
         <SelectItem value={ALL_EPISODES}>{allLabel}</SelectItem>

@@ -17,6 +17,7 @@ import {
   DropdownMenuTrigger,
 } from '../components/ui/dropdown-menu.js'
 import { useTranslation } from '@/i18n/index.js'
+import { NO_SUGGESTIONS } from '@/lib/no-suggestions'
 import type { AgentSessionDto, AgentSessionPatch } from './api.js'
 import { groupSessionsByRecency } from './sessions.js'
 
@@ -102,6 +103,7 @@ export function SessionHistoryList({
             autoFocus
             value={renameDraft}
             aria-label={t('agent.history.renameInput')}
+            {...NO_SUGGESTIONS}
             onChange={(event) => setRenameDraft(event.target.value)}
             onClick={(event) => event.stopPropagation()}
             onKeyDown={(event) => {

@@ -5,6 +5,7 @@ import type { EpisodeId, DramaSession } from '@dreamloom/script-core'
 import { HoverScrollText, HookSidebar } from '@dreamloom/script-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
+import { NO_SUGGESTIONS } from '@/lib/no-suggestions'
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -152,6 +153,7 @@ export function EpisodeSwitcher({
                   data-testid="episode-rename-input"
                   value={renameValue}
                   autoFocus
+                  {...NO_SUGGESTIONS}
                   className="h-8 min-w-0 flex-1 px-2 text-sm w-full"
                   onChange={(event) => setRenameValue(event.target.value)}
                   onKeyDown={(event) => {

@@ -23,6 +23,7 @@ import {
 import type { FilmBeat, FilmBlueprint } from '../outline/api.js'
 import { useTranslation } from '../i18n/index.js'
 import { errorText } from '../i18n/ui-error.js'
+import { NO_SUGGESTIONS } from '@/lib/no-suggestions'
 
 type SaveStatus = 'idle' | 'saving' | 'saved' | 'error'
 
@@ -430,6 +431,7 @@ export function FilmBlueprintView({
                               <input
                                 aria-label={t('outline.film.beatTitle')}
                                 value={beat.title}
+                                {...NO_SUGGESTIONS}
                                 onChange={(event) => patchBeat(beat.id, { title: event.target.value })}
                                 onBlur={() => runBeatSave(beat.id)}
                                 className="min-w-40 flex-1 rounded-lg border border-transparent bg-transparent px-2 py-1 text-sm font-medium outline-none hover:border-border focus:border-ring"

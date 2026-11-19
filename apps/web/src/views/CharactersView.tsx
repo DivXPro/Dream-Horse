@@ -349,7 +349,7 @@ export function CharactersView() {
   return (
     <Tabs defaultValue="overview" className="flex h-full flex-col" data-testid="characters-view">
       <div className="relative flex items-center justify-between border-b border-border bg-sidebar px-6 py-3 backdrop-blur-xl">
-        <TabsList className="absolute left-1/2 h-11 -translate-x-1/2 rounded-lg border border-border/60 p-0.5">
+        <TabsList className="absolute left-1/2 -translate-x-1/2 rounded-lg border border-border/60 p-0.5">
           <TabsTrigger value="overview" className="rounded-md px-5 text-xs has-data-[icon=inline-start]:pl-5">
             <UsersThree data-icon="inline-start" />
             {t('entity.views.tabs.overview')}
@@ -365,7 +365,7 @@ export function CharactersView() {
             value={episodeFilter}
             onValueChange={setEpisodeFilter}
           />
-          <Button size="sm" onClick={createCharacter}>
+          <Button size="sm" className="h-8 px-4" onClick={createCharacter}>
             <Plus data-icon="inline-start" />
             {t('entity.drawer.newTitle.character')}
           </Button>

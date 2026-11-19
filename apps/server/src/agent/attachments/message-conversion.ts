@@ -75,7 +75,7 @@ async function resolveFilePart(
     }
   }
   if (attachment.mimeType.startsWith('image/')) {
-    throw new AgentAttachmentError(400, 'ATTACHMENT_UNSUPPORTED', `model does not natively support ${attachment.mimeType}`)
+    return metadataTextPart(attachment)
   }
   return metadataTextPart(attachment)
 }
@@ -94,6 +94,7 @@ function metadataTextPart(attachment: AgentAttachment): TextUIPart {
     `MIME: ${attachment.mimeType}`,
     `大小: ${attachment.sizeBytes} 字节`,
     ...(attachment.mimeType === 'application/pdf' ? ['读取: 使用 read_attachment 按附件ID分段提取 PDF 文本。'] : []),
+    ...(attachment.mimeType.startsWith('image/') ? ['读取: 使用 read_image_attachment 按附件ID识别图片中的文字。'] : []),
     '[/附件]',
     '',
   ].join('\n')

@@ -3,6 +3,7 @@ import { createId } from '@dreamloom/script-core'
 import type { WorldSetting } from '@dreamloom/script-core'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
+import { NO_SUGGESTIONS } from '@/lib/no-suggestions'
 import {
   Sheet,
   SheetContent,
@@ -55,6 +56,7 @@ export function WorldSettingEditSheet({ open, onOpenChange }: {
               aria-label={t('worldview.sheet.nameLabel')}
               value={name}
               onChange={(event) => setName(event.target.value)}
+              {...NO_SUGGESTIONS}
             />
           </label>
           {!valid && <p className="text-sm text-destructive">{t('worldview.sheet.nameRequired')}</p>}

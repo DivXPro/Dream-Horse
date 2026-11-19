@@ -35,6 +35,9 @@ test('编辑抽屉改名保存、删除有出场角色需确认', async () => {
   // 抽屉打开，表单载入林萧的现值
   const nameInput = await screen.findByLabelText('角色名称')
   expect(nameInput).toHaveValue('林萧')
+  expect(nameInput).toHaveAttribute('autocomplete', 'off')
+  expect(nameInput).toHaveAttribute('autocorrect', 'off')
+  expect(nameInput).toHaveAttribute('spellcheck', 'false')
   fireEvent.change(nameInput, { target: { value: '林萧改' } })
   fireEvent.click(screen.getByRole('button', { name: '保存' }))
 

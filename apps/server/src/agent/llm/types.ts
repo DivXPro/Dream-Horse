@@ -6,8 +6,8 @@ export type AgentLlmCapabilities = {
   toolCalling: boolean
   /**
    * File media types the model reads natively (converted to Data URLs after
-   * signature checks). Absent means text/metadata-only — attachments of
-   * native-only formats then fail with ATTACHMENT_UNSUPPORTED.
+   * signature checks). Absent means text/metadata-only; unsupported images
+   * remain available through the session's OCR attachment tool.
    */
   nativeFileMediaTypes?: string[]
 }

@@ -20,6 +20,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { Textarea } from '@/components/ui/textarea'
 import { useTranslation } from '../i18n/index.js'
 import { cn } from '@/lib/utils'
+import { NO_SUGGESTIONS } from '@/lib/no-suggestions'
 import {
   inspectUploadedVoice,
   MAX_RECORDING_SECONDS,
@@ -282,7 +283,7 @@ export function VoiceCaptureDialog({
               id="voice-name-input"
               value={name}
               maxLength={20}
-              autoComplete="off"
+              {...NO_SUGGESTIONS}
               placeholder={t('media.resources.voiceNamePlaceholder')}
               onChange={(event) => setName(event.target.value)}
             />

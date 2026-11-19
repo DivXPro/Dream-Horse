@@ -72,9 +72,17 @@ test('describes large text and unknown binary without inlining their bytes', asy
   expect(zipResult[0]?.parts[0]).toMatchObject({ type: 'text', text: expect.stringContaining('application/zip') })
 })
 
-test('rejects unsupported native media, invalid signatures and excess file parts', async () => {
+test('keeps unsupported images available as metadata and rejects invalid signatures or excess file parts', async () => {
   const valid = await uploadedFixture('pixel.png', 'image/png', TINY_PNG)
-  await expect(resolveAgentAttachmentMessages(valid.messages, { service: valid.service, scope: valid.scope, maxPerMessage: 10, nativeFileMediaTypes: [] })).rejects.toMatchObject({ code: 'ATTACHMENT_UNSUPPORTED' })
+  const result = await resolveAgentAttachmentMessages(valid.messages, { service: valid.service, scope: valid.scope, maxPerMessage: 10, nativeFileMediaTypes: [] })
+  expect(result[0]?.parts[0]).toMatchObject({
+    type: 'text',
+    text: expect.stringContaining(valid.row.id),
+  })
+  expect(result[0]?.parts[0]).toMatchObject({
+    type: 'text',
+    text: expect.stringContaining('read_image_attachment'),
+  })
   const invalid = await uploadedFixture('fake.png', 'image/png', Buffer.from('not png'))
   await expect(resolveAgentAttachmentMessages(invalid.messages, { service: invalid.service, scope: invalid.scope, maxPerMessage: 10, nativeFileMediaTypes: ['image/png'] })).rejects.toMatchObject({ code: 'ATTACHMENT_INVALID_CONTENT' })
   const file = valid.messages[0]!.parts[0]!

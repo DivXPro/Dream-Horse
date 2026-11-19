@@ -14,6 +14,7 @@ export type AgentNodeReference = {
 
 export type AgentPromptRequest = {
   text: string
+  files?: File[] | undefined
   /**
    * Migration bridge: character/prop/location/roll nodes also become visible,
    * persistent `data-resource-ref` user context parts. Image/text/shoot stay

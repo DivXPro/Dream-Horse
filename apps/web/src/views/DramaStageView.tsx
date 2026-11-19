@@ -43,6 +43,7 @@ import {
 import { Input } from '@/components/ui/input'
 import { useTranslation } from '@/i18n'
 import { UiError, errorText } from '@/i18n/ui-error'
+import { NO_SUGGESTIONS } from '@/lib/no-suggestions'
 import type { TFunction } from 'i18next'
 
 type DramaStageViewProps = {
@@ -118,6 +119,7 @@ function SceneNameDialog({
               maxLength={120}
               autoFocus
               placeholder={t('stage.views.drama.namePlaceholder')}
+              {...NO_SUGGESTIONS}
             />
             {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
           </div>

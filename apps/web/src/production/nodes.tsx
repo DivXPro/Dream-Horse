@@ -19,6 +19,7 @@ import type {
 import { toast } from 'sonner'
 import { characterLookAssetId } from '../entities/character-look.js'
 import { cn } from '@/lib/utils'
+import { NO_SUGGESTIONS } from '@/lib/no-suggestions'
 import { useTranslation } from '@/i18n'
 import {
   AlertDialog,
@@ -1585,6 +1586,7 @@ export function ImageFlowNode({
             aria-label={t('production.nodes.imageName')}
             size={titleTextUnits(nameDraft)}
             value={nameDraft}
+            {...NO_SUGGESTIONS}
             className="nodrag -mx-1 h-5 w-auto min-w-0 max-w-64 rounded-md border border-border/80 bg-muted/70! px-1 py-0 text-xs leading-4 font-normal text-foreground shadow-none [field-sizing:content] focus-visible:border-border focus-visible:ring-0 md:text-xs"
             onChange={(event) => {
               nameDirty.current = true
@@ -2224,6 +2226,7 @@ export function TextFlowNode({
             aria-label={t('production.nodes.textName')}
             size={titleTextUnits(nameDraft)}
             value={nameDraft}
+            {...NO_SUGGESTIONS}
             className="nodrag -mx-1 h-5 w-auto min-w-0 max-w-64 rounded-md border border-border/80 bg-muted/70! px-1 py-0 text-xs leading-4 font-normal text-foreground shadow-none [field-sizing:content] focus-visible:border-border focus-visible:ring-0 md:text-xs"
             onChange={(event) => {
               nameDirty.current = true

@@ -8,6 +8,7 @@ import { PiChat } from './PiChat.js'
 import { AppRuntimeContext } from '../runtime.js'
 import type { AppRuntime } from '../runtime.js'
 import type { AgentSessionDto } from './api.js'
+import { WritingStartView } from '../views/WritingStartView.js'
 
 vi.mock('sonner', () => ({
   toast: { error: vi.fn(), success: vi.fn(), info: vi.fn() },
@@ -305,6 +306,9 @@ describe('PiChat', () => {
     )
     fireEvent.click(await screen.findByRole('menuitem', { name: '重命名' }))
     const input = await screen.findByRole('textbox', { name: '会话标题' })
+    expect(input).toHaveAttribute('autocomplete', 'off')
+    expect(input).toHaveAttribute('autocorrect', 'off')
+    expect(input).toHaveAttribute('spellcheck', 'false')
     fireEvent.change(input, { target: { value: '重命名后的标题' } })
     fireEvent.blur(input)
     await waitFor(() =>
@@ -468,6 +472,154 @@ describe('PiChat', () => {
     expect(chatBodies[0]?.messages?.at(-1)).toMatchObject({
       role: 'user',
       parts: [{ type: 'text', text: prompt }],
+    })
+  })
+
+  test('欢迎页 Prompt Bar 进入剧本页、打开 Agent 对话并发送创作意图', async () => {
+    const chatBodies: Array<{
+      messages?: Array<{ role: string; parts: Array<{ type: string; text?: string; filename?: string; mediaType?: string; url?: string }> }>
+    }> = []
+    const fetchFn = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input)
+      if (url.includes('/agent/providers')) {
+        return jsonResponse({ providers: [{ id: 'mock', capabilities: { models: ['m'], toolCalling: true } }], defaultProvider: 'mock' })
+      }
+      if (url.includes('/agent/chat')) {
+        chatBodies.push(JSON.parse(String(init?.body)))
+        return sseResponse([
+          { type: 'start', messageId: 'a1' },
+          { type: 'start-step' },
+          { type: 'text-start', id: 't1' },
+          { type: 'text-delta', id: 't1', delta: '我会先构思故事。' },
+          { type: 'text-end', id: 't1' },
+          { type: 'finish-step' },
+          { type: 'finish', finishReason: 'stop' },
+        ])
+      }
+      if (url.endsWith('/agent/sessions') && init?.method === 'POST') {
+        return jsonResponse({ session: makeSession('s-start', '新剧目构思', Date.now()) })
+      }
+      if (url.endsWith('/agent/sessions/s-start/title') && init?.method === 'POST') {
+        return jsonResponse({ session: makeSession('s-start', '新剧目构思', Date.now()) })
+      }
+      if (url.endsWith('/agent/sessions/s-start/attachments') && init?.method === 'POST') {
+        const file = (init.body as FormData).get('file') as File
+        expect(file.name).toBe('reference.txt')
+        return jsonResponse({
+          attachment: {
+            id: 'att-start',
+            originalName: file.name,
+            mimeType: file.type,
+            sizeBytes: file.size,
+            createdAt: Date.now(),
+            downloadUrl: '/api/dramas/dreamloom/agent/sessions/s-start/attachments/att-start/content',
+          },
+        })
+      }
+      if (url.endsWith('/agent/sessions')) return jsonResponse({ sessions: [] })
+      if (url.endsWith('/messages') && init?.method === 'PUT') return new Response(null, { status: 204 })
+      if (url.endsWith('/attachments')) return jsonResponse({ attachments: [] })
+      if (url.includes('/agent/sessions/')) return jsonResponse({ messages: [] })
+      return jsonResponse({}, 404)
+    }) as unknown as typeof fetch
+
+    render(
+      <AppRuntimeContext.Provider value={makeRuntime(fetchFn)}>
+        <WritingStartView dramaName="暗河" medium="series" />
+        <PiChat />
+      </AppRuntimeContext.Provider>,
+    )
+
+    const input = screen.getByRole('textbox', { name: '向 Agent 描述你的创作想法' })
+    fireEvent.change(screen.getByLabelText('选择附件'), {
+      target: { files: [new File(['重逢于旧车站'], 'reference.txt', { type: 'text/plain' })] },
+    })
+    fireEvent.change(input, { target: { value: '帮我写一个雨夜重逢的开场' } })
+    fireEvent.click(screen.getByRole('button', { name: '发送到 Agent' }))
+
+    expect(location.hash).toBe('#/dramas/dreamloom/script')
+    expect(await screen.findByTestId('pi-panel')).toBeDefined()
+    await waitFor(() => expect(chatBodies).toHaveLength(1))
+    expect(chatBodies[0]?.messages?.at(-1)).toMatchObject({
+      role: 'user',
+      parts: [
+        { type: 'text', text: '帮我写一个雨夜重逢的开场' },
+        {
+          type: 'file',
+          filename: 'reference.txt',
+          mediaType: 'text/plain',
+          url: '/api/dramas/dreamloom/agent/sessions/s-start/attachments/att-start/content',
+        },
+      ],
+    })
+  })
+
+  test('欢迎页仅附件也能打开 Agent 对话并上传', async () => {
+    const chatBodies: Array<{
+      messages?: Array<{ role: string; parts: Array<{ type: string; filename?: string }> }>
+    }> = []
+    const fetchFn = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input)
+      if (url.includes('/agent/providers')) {
+        return jsonResponse({ providers: [{ id: 'mock', capabilities: { models: ['m'], toolCalling: true } }], defaultProvider: 'mock' })
+      }
+      if (url.includes('/agent/chat')) {
+        chatBodies.push(JSON.parse(String(init?.body)))
+        return sseResponse([
+          { type: 'start', messageId: 'a-file-only' },
+          { type: 'start-step' },
+          { type: 'text-start', id: 't-file-only' },
+          { type: 'text-delta', id: 't-file-only', delta: '我会先阅读附件。' },
+          { type: 'text-end', id: 't-file-only' },
+          { type: 'finish-step' },
+          { type: 'finish', finishReason: 'stop' },
+        ])
+      }
+      if (url.endsWith('/agent/sessions') && init?.method === 'POST') {
+        return jsonResponse({ session: makeSession('s-file-only', '附件构思', Date.now()) })
+      }
+      if (url.endsWith('/agent/sessions/s-file-only/attachments') && init?.method === 'POST') {
+        const file = (init.body as FormData).get('file') as File
+        return jsonResponse({
+          attachment: {
+            id: 'att-file-only',
+            originalName: file.name,
+            mimeType: file.type,
+            sizeBytes: file.size,
+            createdAt: Date.now(),
+            downloadUrl: '/api/dramas/dreamloom/agent/sessions/s-file-only/attachments/att-file-only/content',
+          },
+        })
+      }
+      if (url.endsWith('/agent/sessions/s-file-only/title') && init?.method === 'POST') {
+        return jsonResponse({ session: makeSession('s-file-only', '附件构思', Date.now()) })
+      }
+      if (url.endsWith('/agent/sessions')) return jsonResponse({ sessions: [] })
+      if (url.endsWith('/messages') && init?.method === 'PUT') return new Response(null, { status: 204 })
+      if (url.endsWith('/attachments')) return jsonResponse({ attachments: [] })
+      if (url.includes('/agent/sessions/')) return jsonResponse({ messages: [] })
+      return jsonResponse({}, 404)
+    }) as unknown as typeof fetch
+
+    render(
+      <AppRuntimeContext.Provider value={makeRuntime(fetchFn)}>
+        <WritingStartView dramaName="暗河" medium="series" />
+        <PiChat />
+      </AppRuntimeContext.Provider>,
+    )
+
+    fireEvent.change(screen.getByLabelText('选择附件'), {
+      target: { files: [new File(['故事发生在旧车站'], 'reference.txt', { type: 'text/plain' })] },
+    })
+    fireEvent.click(screen.getByRole('button', { name: '发送到 Agent' }))
+
+    expect(await screen.findByTestId('pi-panel')).toBeDefined()
+    await waitFor(() => expect(chatBodies).toHaveLength(1))
+    expect(chatBodies[0]?.messages?.at(-1)?.parts).toContainEqual({
+      type: 'file',
+      filename: 'reference.txt',
+      mediaType: 'text/plain',
+      url: '/api/dramas/dreamloom/agent/sessions/s-file-only/attachments/att-file-only/content',
     })
   })
 

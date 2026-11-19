@@ -2,6 +2,7 @@ import { tool } from 'ai'
 import type { Tool } from 'ai'
 import { z } from 'zod'
 import { decodeUtf8Attachment } from '../attachments/content.js'
+import { hasValidImageSignature } from '../attachments/content.js'
 import type { OcrManager } from '../attachments/ocr/manager.js'
 import { extractPdfText } from '../attachments/pdf.js'
 import type { AgentAttachmentService } from '../attachments/service.js'
@@ -73,6 +74,10 @@ export function attachmentTools(ctx: {
       'zh-CN': '按解码后 Unicode 字符范围读取当前会话的文本或 PDF 附件;其他二进制附件不可读取',
       en: 'Read a text or PDF attachment of the current session by decoded Unicode character range; other binary attachments cannot be read.',
     },
+    read_image_attachment: {
+      'zh-CN': '识别当前 Agent 会话中图片附件的文字;仅当模型没有原生读取该图片格式时使用',
+      en: 'Recognize text in an image attachment of the current agent session; use when the model cannot natively read its image format.',
+    },
   }
   return {
     list_session_attachments: tool({
@@ -111,6 +116,30 @@ export function attachmentTools(ctx: {
           totalChars: chars.length,
           hasMore: offset + length < chars.length,
           ...(failedPages !== undefined ? { failedPages } : {}),
+        }
+      },
+    }),
+    read_image_attachment: tool({
+      description: pick(descriptions.read_image_attachment!, locale),
+      inputSchema: z.object({
+        attachmentId: z.string(),
+      }),
+      execute: async ({ attachmentId }) => {
+        const { attachment, data } = await ctx.service.read(ctx.scope, attachmentId)
+        if (!attachment.mimeType.startsWith('image/') || !hasValidImageSignature(data)) {
+          return { code: 'ATTACHMENT_IMAGE_UNSUPPORTED', attachmentId }
+        }
+        try {
+          const result = await ctx.ocr.recognize([{ pageNumber: 1, png: data }])
+          return {
+            attachmentId,
+            content: result.texts.get(1) ?? '',
+            recognized: result.texts.has(1),
+          }
+        } catch (error) {
+          const ocrFailure = ocrErrorResult(error, locale)
+          if (ocrFailure) return { ...ocrFailure, attachmentId }
+          throw error
         }
       },
     }),

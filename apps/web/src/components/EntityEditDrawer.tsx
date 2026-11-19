@@ -30,6 +30,7 @@ import {
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
+import { NO_SUGGESTIONS } from '@/lib/no-suggestions'
 import {
   Select,
   SelectContent,
@@ -454,6 +455,7 @@ export function EntityEditDrawer({
                     id="entity-name-input"
                     value={name}
                     onChange={(event) => setName(event.target.value)}
+                    {...NO_SUGGESTIONS}
                   />
                 </div>
 
@@ -467,6 +469,7 @@ export function EntityEditDrawer({
                       id="entity-category-input"
                       value={category}
                       onChange={(event) => setCategory(event.target.value)}
+                      {...NO_SUGGESTIONS}
                     />
                   </div>
                 )}
@@ -502,6 +505,7 @@ export function EntityEditDrawer({
                       id="entity-group-input"
                       value={groupName}
                       onChange={(event) => setGroupName(event.target.value)}
+                      {...NO_SUGGESTIONS}
                     />
                   </div>
                 )}
@@ -540,6 +544,7 @@ export function EntityEditDrawer({
                           min={0}
                           value={age}
                           onChange={(event) => setAge(event.target.value)}
+                          {...NO_SUGGESTIONS}
                         />
                       </div>
                     </div>
@@ -551,6 +556,7 @@ export function EntityEditDrawer({
                         id="entity-occupation-input"
                         value={occupation}
                         onChange={(event) => setOccupation(event.target.value)}
+                        {...NO_SUGGESTIONS}
                       />
                     </div>
                   </>
@@ -660,6 +666,7 @@ export function EntityEditDrawer({
                       placeholder={t('entity.drawer.relationLabelPlaceholder')}
                       value={relationLabel}
                       onChange={(event) => setRelationLabel(event.target.value)}
+                      {...NO_SUGGESTIONS}
                     />
                     <Button
                       variant="outline"

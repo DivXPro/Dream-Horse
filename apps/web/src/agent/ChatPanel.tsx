@@ -591,19 +591,46 @@ function ChatSurface({
         return part === null ? [] : [part]
       }),
     ].slice(0, 8)
-    void chat.sendMessage({
-      parts: [
-        { type: 'text', text: request.text },
-        ...dataParts,
-        ...resourceParts,
-        ...(request.textAfterResources ? [{ type: 'text' as const, text: request.textAfterResources }] : []),
-      ],
-      ...(request.references?.length ? { metadata: { references: request.references } } : {}),
-    })
-    // 选区已经作为 message part 发出,待发卡片到此为止。
-    clearSelectionContext()
-    onPendingPromptSent?.()
-  }, [busy, chat, pendingPrompt, onPendingPromptSent])
+    void (async () => {
+      try {
+        let fileParts: UIMessage['parts'] = []
+        if (request.files?.length) {
+          const sid = await getSessionId()
+          const uploaded = await Promise.all(
+            request.files.map((file) => uploadAgentAttachment(agent, sid, file)),
+          )
+          const attachments = uploaded.map(({ attachment }) => attachment)
+          setKnownAttachments((current) => [
+            ...current,
+            ...attachments.filter((attachment) => !current.some((item) => item.id === attachment.id)),
+          ])
+          fileParts = attachments.map((attachment) => ({
+            type: 'file' as const,
+            filename: attachment.originalName,
+            mediaType: attachment.mimeType,
+            url: attachment.downloadUrl,
+          }))
+        }
+        await chat.sendMessage({
+          parts: [
+            { type: 'text', text: request.text },
+            ...dataParts,
+            ...resourceParts,
+            ...(request.textAfterResources ? [{ type: 'text' as const, text: request.textAfterResources }] : []),
+            ...fileParts,
+          ],
+          ...(request.references?.length ? { metadata: { references: request.references } } : {}),
+        })
+        // 选区已经作为 message part 发出,待发卡片到此为止。
+        clearSelectionContext()
+        onPendingPromptSent?.()
+      } catch (err) {
+        sentPendingPrompt.current = null
+        toast.error(t('agent.chat.attachmentUploadFailed'))
+        console.error('Pending prompt attachment upload failed', err)
+      }
+    })()
+  }, [agent, busy, chat, getSessionId, pendingPrompt, onPendingPromptSent, t])
 
   // 上传单个草稿:成功后替换为 ready DTO;失败保留 File 与 error 供重试复用。
   const postDraft = useCallback(

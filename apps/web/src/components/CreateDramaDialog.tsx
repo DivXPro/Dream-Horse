@@ -67,6 +67,10 @@ export function CreateDramaDialog({ open, onOpenChange, onCreated }: CreateDrama
               value={name}
               onChange={(event) => setName(event.target.value)}
               placeholder={t('dialogs.createDrama.namePlaceholder')}
+              autoComplete="off"
+              autoCorrect="off"
+              autoCapitalize="off"
+              spellCheck={false}
               maxLength={120}
               autoFocus
             />

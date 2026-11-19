@@ -21,6 +21,7 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
 import { Input } from '@/components/ui/input'
+import { NO_SUGGESTIONS } from '@/lib/no-suggestions'
 import {
   Dialog,
   DialogContent,
@@ -176,6 +177,7 @@ export function RollStrip({
                     className="h-6 min-w-0 flex-1 px-1.5 text-xs"
                     defaultValue={roll.name ?? name}
                     data-testid={`roll-name-input-${roll.id}`}
+                    {...NO_SUGGESTIONS}
                     onBlur={(event) => commitName(item, event.target.value)}
                     onKeyDown={(event) => {
                       if (event.key === 'Enter') commitName(item, event.currentTarget.value)

@@ -21,6 +21,7 @@ import {
 } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
+import { NO_SUGGESTIONS } from '@/lib/no-suggestions'
 
 const origin = { x: 0, y: 0, z: 0 }
 
@@ -151,6 +152,7 @@ export function ModelLibraryDialog({
               aria-label={t('stage.modelLibrary.nameAria', { name: entry.name })}
               value={names[entry.id] ?? entry.name}
               disabled={busy}
+              {...NO_SUGGESTIONS}
               onChange={(event) => setNames((current) => ({ ...current, [entry.id]: event.target.value }))}
             />
           )}

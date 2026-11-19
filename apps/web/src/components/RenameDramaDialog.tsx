@@ -3,6 +3,7 @@ import type { FormEvent } from 'react'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
+import { NO_SUGGESTIONS } from '@/lib/no-suggestions'
 import { renameDrama } from '../dramas/api.js'
 import type { DramaSummary } from '../dramas/api.js'
 import { useTranslation } from '@/i18n/index.js'
@@ -57,7 +58,14 @@ export function RenameDramaDialog({ drama, onOpenChange, onRenamed }: RenameDram
         <form onSubmit={(event) => void submit(event)} className="space-y-4">
           <div className="space-y-2">
             <label htmlFor="rename-script-name" className="text-sm font-medium">{t('dialogs.renameDrama.nameLabel')}</label>
-            <Input id="rename-script-name" value={name} onChange={(event) => setName(event.target.value)} maxLength={120} autoFocus />
+            <Input
+              id="rename-script-name"
+              value={name}
+              onChange={(event) => setName(event.target.value)}
+              maxLength={120}
+              autoFocus
+              {...NO_SUGGESTIONS}
+            />
           </div>
           {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
           <DialogFooter>
