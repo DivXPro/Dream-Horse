@@ -10,6 +10,7 @@ export type WorldviewTemplate = {
   id: 'short-drama' | 'feature-film'
   nameKey: string
   descriptionKey: string
+  imageSrc: string
   fields: readonly { nameKey: string; contentKey: string }[]
 }
 
@@ -18,6 +19,7 @@ export const WORLDVIEW_TEMPLATES: readonly WorldviewTemplate[] = [
     id: 'short-drama',
     nameKey: 'worldview.templates.shortDrama.name',
     descriptionKey: 'worldview.templates.shortDrama.description',
+    imageSrc: '/worldview/short-drama.webp',
     fields: [
       {
         nameKey: 'worldview.templates.fields.shortDrama.coreConflict.name',
@@ -41,6 +43,7 @@ export const WORLDVIEW_TEMPLATES: readonly WorldviewTemplate[] = [
     id: 'feature-film',
     nameKey: 'worldview.templates.featureFilm.name',
     descriptionKey: 'worldview.templates.featureFilm.description',
+    imageSrc: '/worldview/feature-film.webp',
     fields: [
       {
         nameKey: 'worldview.templates.fields.featureFilm.era.name',

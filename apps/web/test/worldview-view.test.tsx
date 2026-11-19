@@ -30,6 +30,21 @@ afterEach(() => {
   Element.prototype.getBoundingClientRect = originalGetBoundingClientRect
 })
 
+test('official templates have decorative artwork and a grid with room for more templates', () => {
+  renderWithRuntime(<WorldviewView />)
+
+  expect(screen.getByTestId('worldview-template-grid')).toHaveClass('xl:grid-cols-3')
+  for (const id of ['short-drama', 'feature-film']) {
+    const card = screen.getByTestId(`worldview-template-${id}`)
+    const image = within(card).getByTestId('worldview-template-artwork')
+    expect(image).toHaveAttribute('src', `/worldview/${id}.webp`)
+    expect(image).toHaveAttribute('alt', '')
+    expect(image).toHaveClass('object-contain')
+    expect(image).toHaveClass('[mask-image:linear-gradient(to_right,black_55%,transparent_100%)]')
+    expect(card).toHaveClass('bg-white')
+  }
+})
+
 async function openEditor(name: string) {
   fireEvent.click(screen.getByRole('button', { name: `查看${name}` }))
   return await screen.findByLabelText('设定内容')

@@ -78,18 +78,35 @@ export function WorldviewView() {
           <p className="mb-4 text-sm text-muted-foreground">
             {t('worldview.templates.subtitle')}
           </p>
-          <div className="grid gap-4 md:grid-cols-2">
+          <div
+            data-testid="worldview-template-grid"
+            className="grid items-stretch gap-4 sm:grid-cols-2 xl:grid-cols-3"
+          >
             {WORLDVIEW_TEMPLATES.map((template) => (
-              <Card key={template.id} size="sm">
-                <CardHeader>
-                  <CardTitle>{t(template.nameKey)}</CardTitle>
-                  <CardDescription>{t(template.descriptionKey)}</CardDescription>
-                </CardHeader>
-                <CardFooter>
-                  <Button variant="outline" size="sm" onClick={() => applyTemplate(template)}>
-                    {t('worldview.templates.apply', { name: t(template.nameKey) })}
-                  </Button>
-                </CardFooter>
+              <Card
+                key={template.id}
+                data-testid={`worldview-template-${template.id}`}
+                className="min-h-48 flex-row gap-0 bg-white py-0 has-data-[slot=card-footer]:pb-0"
+              >
+                <div className="flex min-w-0 flex-1 flex-col">
+                  <CardHeader className="px-5 pt-5">
+                    <CardTitle>{t(template.nameKey)}</CardTitle>
+                    <CardDescription>{t(template.descriptionKey)}</CardDescription>
+                  </CardHeader>
+                  <CardFooter className="mt-auto p-5 pt-4">
+                    <Button variant="outline" size="sm" onClick={() => applyTemplate(template)}>
+                      {t('worldview.templates.apply', { name: t(template.nameKey) })}
+                    </Button>
+                  </CardFooter>
+                </div>
+                <div className="relative w-[42%] shrink-0 overflow-hidden">
+                  <img
+                    data-testid="worldview-template-artwork"
+                    src={template.imageSrc}
+                    alt=""
+                    className="absolute inset-0 h-full w-full object-contain object-right [mask-image:linear-gradient(to_right,black_55%,transparent_100%)]"
+                  />
+                </div>
               </Card>
             ))}
           </div>
