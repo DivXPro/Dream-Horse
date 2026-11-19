@@ -17,20 +17,20 @@ function makeRuntime(): AppRuntime {
 const rt = makeRuntime()
 
 describe('buildAgentContext (zh-CN)', () => {
-  test('写作视图:剧集标题 + 场景定位', () => {
+  test('编剧视图:剧集标题 + 场景定位', () => {
     const route: AppRoute = { name: 'script', episodeId: 'episode_001', sceneId: 'scene_001' }
     const ctx = buildAgentContext(rt, route, 'zh-CN')
-    expect(ctx).toContain('「写作」视图')
+    expect(ctx).toContain('「编剧」视图')
     expect(ctx).toContain('《暗河》')
     expect(ctx).toContain('内景. 旧货码头 - 夜')
   })
 
-  test('写作视图:分页模式标注', () => {
+  test('编剧视图:分页模式标注', () => {
     const route: AppRoute = { name: 'script', episodeId: 'episode_001', view: 'paged' }
     expect(buildAgentContext(rt, route, 'zh-CN')).toContain('分页模式')
   })
 
-  test('写作视图:无剧集时给兜底文案', () => {
+  test('编剧视图:无剧集时给兜底文案', () => {
     const route: AppRoute = { name: 'script' }
     expect(buildAgentContext(rt, route, 'zh-CN')).toContain('尚未选择剧集')
   })

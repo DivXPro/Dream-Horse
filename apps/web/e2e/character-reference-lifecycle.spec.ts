@@ -65,7 +65,7 @@ test('角色引用生命周期：改名同步、删除保留未知引用、重�
   ).toBeVisible()
 
   // ── 2. 写作区：先记录共享 `episode_001` 的角色块基线，再建临时集 ─────────
-  await page.getByRole('button', { name: '写作', exact: true }).click()
+  await page.getByRole('button', { name: '编剧', exact: true }).click()
   await expect(page.getByTestId('script-view')).toBeVisible()
   // 路由无 episodeId → ScriptView 回退到第一集（episode_001）。
   await expect(page).toHaveURL(/#\/dramas\/dreamloom$/)
@@ -158,7 +158,7 @@ test('角色引用生命周期：改名同步、删除保留未知引用、重�
     .toBe('改名后角色')
 
   // ── 6. 回临时集：cue 与对白内 mention 都显示新名 ─────────────────────────
-  await page.getByRole('button', { name: '写作', exact: true }).click()
+  await page.getByRole('button', { name: '编剧', exact: true }).click()
   await expect(page.getByTestId('script-view')).toBeVisible()
   await page.getByTestId(`episode-item-${episodeId}`).click()
   await expect(page).toHaveURL(new RegExp(`/episodes/${episodeId}$`))
@@ -199,7 +199,7 @@ test('角色引用生命周期：改名同步、删除保留未知引用、重�
     .toBe(false)
 
   // ── 9. 回临时集：cue/mention 变「未知角色」，台词保留、引用 id 不变 ─────
-  await page.getByRole('button', { name: '写作', exact: true }).click()
+  await page.getByRole('button', { name: '编剧', exact: true }).click()
   await expect(page.getByTestId('script-view')).toBeVisible()
   await page.getByTestId(`episode-item-${episodeId}`).click()
   await expect(page).toHaveURL(new RegExp(`/episodes/${episodeId}$`))

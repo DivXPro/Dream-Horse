@@ -15,7 +15,7 @@ Laper 是一个以 **剧本为单一事实来源** 的 AI 影视创作与轻制�
 | 区域 | 已观察到的能力 | 对应核心实体 |
 | --- | --- | --- |
 | 项目与剧集 | 项目名称/描述、添加剧集、单集项目、协作成员、分享、项目统计 | `project`、`episode`、`membership` |
-| 写作 | 剧本、大纲、节拍、分镜、场次五个视图；大纲为富文本/Markdown 编辑器，可导出 | `script_document`、`outline_document`、`beat`、`storyboard`、`scene` |
+| 编剧 | 剧本、大纲、节拍、分镜、场次五个视图；大纲为富文本/Markdown 编辑器，可导出 | `script_document`、`outline_document`、`beat`、`storyboard`、`scene` |
 | 剧本格式 | 好莱坞/亚洲排版、场号开关、编号模式、起始场号、跳过 I/O、左右场号、OMITTED 文案、极简呈现 | `script_format_config` |
 | 角色 | 角色总览、关系图谱、选角；新建、编辑、上传形象、AI 生成形象；显示出场次和台词数 | `character`、`character_relation`、`character_image`、`casting` |
 | 地点 | 场景地点、关系图谱、堪景表；地点分组、创建、编辑、AI 生成地点图；显示关联场次与角色数 | `location`、`location_group`、`location_image` |

@@ -84,7 +84,7 @@ test('道具引用：剧本/制片分镜全生命周期与真实浏览器边界'
     return createdId
   }
   const openScript = async () => {
-    await page.getByRole('button', { name: '写作', exact: true }).click()
+    await page.getByRole('button', { name: '编剧', exact: true }).click()
     await expect(page.getByTestId('script-view')).toBeVisible()
     if (episodeId && !page.url().includes(`/episodes/${episodeId}`)) {
       await page.getByTestId(`episode-item-${episodeId}`).click()
@@ -147,7 +147,7 @@ test('道具引用：剧本/制片分镜全生命周期与真实浏览器边界'
   }
   const deleteTemporaryEpisode = async () => {
     if (!episodeId || episodeDeleted) return
-    await page.getByRole('button', { name: '写作', exact: true }).click()
+    await page.getByRole('button', { name: '编剧', exact: true }).click()
     await expect(page.getByTestId('script-view')).toBeVisible()
     const item = page.getByTestId(`episode-item-${episodeId}`)
     if ((await item.count()) === 0) {
@@ -201,7 +201,7 @@ test('道具引用：剧本/制片分镜全生命周期与真实浏览器边界'
     await dismissBlockingEntityOverlays()
     const remaining = (await serverProps()).filter((prop) => createdPropIds.has(prop.id))
     if (remaining.length > 0) {
-      await page.getByRole('button', { name: '写作', exact: true }).click()
+      await page.getByRole('button', { name: '编剧', exact: true }).click()
       await expect(page.getByTestId('script-view')).toBeVisible()
       await openProps()
       for (const prop of remaining) await deletePropFromLibrary(prop.id)
@@ -217,7 +217,7 @@ test('道具引用：剧本/制片分镜全生命周期与真实浏览器边界'
     const longProp = await createPropFromLibrary(longName)
     expect(longProp.id).not.toBe(primary.id)
 
-    await page.getByRole('button', { name: '写作', exact: true }).click()
+    await page.getByRole('button', { name: '编剧', exact: true }).click()
     await expect(page.getByTestId('script-view')).toBeVisible()
     await page.getByTestId('episode-create').click()
     episodeId = page.url().match(/episodes\/(episode_[A-Za-z0-9]+)/)?.[1] ?? ''

@@ -758,7 +758,7 @@ describe('ChatPanel', () => {
           sessionId="s1"
           ensureSession={vi.fn(async () => ({ id: 's1' }))}
           activateSession={vi.fn()}
-          contextText="用户正在「写作」视图,编辑剧目《暗河》"
+          contextText="用户正在「编剧」视图,编辑剧目《暗河》"
         />
       </AppRuntimeContext.Provider>,
     )
@@ -766,7 +766,7 @@ describe('ChatPanel', () => {
     typeAndSend('hi')
     await findAssistantText('你好')
     await waitFor(() =>
-      expect(chatBody?.context).toBe('用户正在「写作」视图,编辑剧目《暗河》'),
+      expect(chatBody?.context).toBe('用户正在「编剧」视图,编辑剧目《暗河》'),
     )
   })
 

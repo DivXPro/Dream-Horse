@@ -140,7 +140,7 @@ test('剧目名称和模块导航使用调整后的字号与字重', async () =>
   expect(trigger).toHaveClass('text-sm', 'font-semibold')
 
   const moduleNav = screen.getByRole('navigation', { name: '剧目模块导航' })
-  expect(within(moduleNav).getByRole('button', { name: '写作' })).toHaveClass('text-xs')
+  expect(within(moduleNav).getByRole('button', { name: '编剧' })).toHaveClass('text-xs')
 })
 
 test('剧目选择区与下方右侧面板共享 256px 分隔线', async () => {

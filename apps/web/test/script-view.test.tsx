@@ -62,7 +62,7 @@ test('sub-nav switches between 剧本 editor and 分镜 storyboard', async () =>
   expect(screen.queryByTestId('storyboard-view')).not.toBeInTheDocument()
 
   // 切换器住在左侧栏(剧集/场次 sidebar)里,不在剧本区头部。
-  const nav = screen.getByRole('navigation', { name: '写作模式' })
+  const nav = screen.getByRole('navigation', { name: '编剧模式' })
   expect(nav.closest('aside')).not.toBeNull()
   expect(screen.getByRole('tab', { name: '剧本' })).toHaveClass('font-normal')
 
