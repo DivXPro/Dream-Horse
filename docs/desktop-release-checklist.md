@@ -14,7 +14,7 @@
 ## 1. 发布前门禁(全部通过才可打 tag)
 
 - [ ] **版本号已提升**:`apps/desktop/package.json` 的 `version` 当前是
-      **`0.0.10`**。Workflow 不会代做版本提升;产物文件名
+      **`0.0.12`**。Workflow 不会代做版本提升;产物文件名
       (`DreamLoom-<version>-...`)、GitHub Release tag 都以它为准。打正式
       tag 前必须改成真实的 `X.Y.Z`。
 - [ ] **干净机器人工验收**(Task 9 评审 deferred Minor,逐目标平台执行):
@@ -125,8 +125,7 @@
   以下链路,失败时返回明确错误码,App 其余功能不受影响、可继续使用:
   - **macOS**:系统 Vision 内置(随包编译为 `vision-ocr` helper,经
     `app.asar.unpacked/native/` 分发并随 App 一起签名),开箱即用,
-    **不下载**任何 OCR 组件、不需要联网。桌面启动的后台预热可能探测一次
-    manifest,但 macOS 没有对应资产,不会产生下载。
+    **不下载**任何 OCR 组件、不需要联网;桌面启动不会请求 tesseract 清单。
   - **Windows**:优先用系统自带 Windows.Media.Ocr。桌面**启动即在后台预热**
     下载原生 tesseract(失败只记日志,不影响启动);系统 OCR 不可用(含
     缺少中文语言包)时直接使用缓存里的 bundle,无需再等下载。安装包本身

@@ -64,7 +64,7 @@ base64 -i DeveloperID.p12 | pbcopy
 > `apps/desktop/package.json`。产物名(`DreamLoom-<version>-...`)、
 > `latest-*.yml`、运行期 `app.getVersion()` 与设置页「关于」区块因此自动一致,
 > **不需要**手动改 package.json。只接受稳定的 `vX.Y.Z`;预发布或非法 tag
-> 会在构建开始前失败。PR / 未打 tag 的构建仍保持 `0.0.0`。
+> 会在构建开始前失败。PR / 未打 tag 的构建使用仓库当前的版本号。
 
 ## 本地未签名构建
 
@@ -129,7 +129,8 @@ node apps/desktop/scripts/win-launch-smoke.mjs   # Windows 最小冒烟
   `existsSync` 为真,但 `child_process` 无法执行。
 - 运行时 `src/runtime.ts` 的 `resolveNativeAsset` **优先**返回 unpacked 路径,
   注入 `OCR_VISION_CMD` / `OCR_WINDOWS_SCRIPT`;同时注入
-  `OCR_CACHE_DIR=<userData>/ocr` 与 `OCR_AUTO_INSTALL=1`(见
+  `OCR_CACHE_DIR=<userData>/ocr`;Windows 注入 `OCR_AUTO_INSTALL=1` 预热
+  tesseract,macOS 使用内置 Vision 且关闭该下载(见
   `docs/desktop-release-checklist.md` 第 4 节的行为说明)。
 - 签名构建中 helper 位于 App bundle 内,electron-builder 会随嵌套二进制一起
   签名;`codesign --verify --deep --strict` 覆盖它。签名/公证配置见下文。
