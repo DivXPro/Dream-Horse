@@ -1,5 +1,5 @@
 import { lazy, Suspense, useCallback, useContext, useEffect, useSyncExternalStore, useState } from 'react'
-import { ArrowLeft, Cube as Box, BookOpenText, Check, FilmReel, FilmScript, FilmStrip, Globe as Earth, FolderOpen, Images, MapPin, MaskHappy, Package, Plus } from '@phosphor-icons/react'
+import { ArrowLeft, Cube as Box, BookOpenText, Check, FilmScript, FilmStrip, Folders, Globe as Earth, FolderOpen, Images, MapPin, MaskHappy, Package, Plus } from '@phosphor-icons/react'
 import { Button } from '@/components/ui/button'
 import {
   DropdownMenu,
@@ -189,7 +189,7 @@ export function AppShell({ onSelectDrama }: { onSelectDrama?: (dramaId: string) 
             )}
             title={t('shell.nav.dramas')}
           >
-            <FilmReel
+            <Folders
               className="size-6"
               weight={(route.name === 'home' || route.name === 'dramas' || !isPortal) ? 'fill' : 'light'}
             />
