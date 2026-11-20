@@ -1074,6 +1074,8 @@ export const ja: typeof zhCN = {
       reshoot: '再撮影',
       startShoot: '撮影開始',
       playVideo: '動画を再生',
+      previewVideo: '拡大して再生',
+      videoPreviewDialog: '動画プレビュー',
       videoUnavailable: '動画生成が未設定です',
       keyframeUnsupported: '選択中のモデルはマルチキーフレーム連結に未対応のため、先頭フレーム + テキストタイムラインで生成しました',
       keyframesTruncated: 'キーフレームがモデル上限を超えたため、先頭 {{kept}} 枚と最後の 1 枚を残しました',

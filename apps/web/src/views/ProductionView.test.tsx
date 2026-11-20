@@ -2763,22 +2763,20 @@ describe('ProductionView 开拍链路(按卷)', () => {
       'aria-label',
       '播放视频',
     )
-    expect(within(shootA).getByTestId(`flow-shoot-reshoot-${rollA.id}`)).toHaveTextContent(
-      '重新拍摄',
-    )
-    // 成片后 toolbar 只保留参数与辅助动作,重新拍摄入口移到预览右下角。
+    expect(within(shootA).queryByTestId(`flow-shoot-reshoot-${rollA.id}`)).not.toBeInTheDocument()
     expect(
-      within(within(shootA).getByTestId(`flow-shoot-node-${rollA.id}-toolbar`)).queryByTestId(
+      within(within(shootA).getByTestId(`flow-shoot-node-${rollA.id}-toolbar`)).getByTestId(
         `flow-shoot-${rollA.id}`,
       ),
-    ).not.toBeInTheDocument()
-    const versionsToggle = within(shootA).getByRole('button', {
-      name: /历史版本\(1\).*当前 V1/,
-    })
-    // 历史版本默认折叠(内容始终挂载做尺寸动画,折叠态以 inert 退出交互)。
-    expect(screen.getByTestId(`flow-versions-${rollA.id}`)).toHaveAttribute('inert')
-    fireEvent.click(versionsToggle)
-    expect(await screen.findByTestId(`flow-versions-${rollA.id}`)).toBeInTheDocument()
+    ).toBeInTheDocument()
+    const versionStrip = within(shootA).getByTestId(`flow-version-strip-${rollA.id}`)
+    const surface = within(shootA).getByTestId(`flow-shoot-node-${rollA.id}-surface`)
+    expect(surface).not.toContainElement(versionStrip)
+    expect(versionStrip).toHaveClass('opacity-0', 'group-hover/flow:opacity-100')
+    expect(within(versionStrip).getByTestId('flow-version-select-vjob_x')).toHaveAttribute(
+      'aria-current',
+      'true',
+    )
 
     // rollB 尾帧接力 → 选中 B 卷,首帧用 rollA 的尾帧而不是自己的分镜图。
     fireEvent.click(screen.getByTestId(`roll-select-${rollB.id}`))
@@ -2792,6 +2790,81 @@ describe('ProductionView 开拍链路(按卷)', () => {
     })
     const post = calls.find((call) => call.body?.rollId === rollB.id)
     expect(post!.body!.firstFrameAssetId).toBe('asset_lf1')
+  })
+
+  test('版本缩略图从中间向两侧展开,当前版本大一号且可直接切换', async () => {
+    const { session, entityStore, roll } = shootableWorld()
+    upsertProductionShot(session, { rollId: roll.id, durationMs: 5000, imageAssetId: 'asset_sb_1' })
+    const oldJob = sceneJob({
+      id: 'vjob_old',
+      assetIds: ['asset_old'],
+      request: {
+        prompt: 'p',
+        mode: 'image_to_video',
+        aspectRatio: '16:9',
+        durationSec: 5,
+        resolution: '720p',
+        sceneId: 'scene_001',
+        rollId: roll.id,
+      },
+      createdAt: 40,
+      updatedAt: 40,
+    })
+    const newJob = { ...oldJob, id: 'vjob_new', assetIds: ['asset_new'], createdAt: 60, updatedAt: 60 }
+    const api = fakeApi(() => [newJob, oldJob], videoProvidersWithReferences(), 10)
+    renderView(session, entityStore, api)
+
+    const strip = await screen.findByTestId(`flow-version-strip-${roll.id}`)
+    const oldVersion = within(strip).getByTestId('flow-version-select-vjob_old')
+    const currentVersion = within(strip).getByTestId('flow-version-select-vjob_new')
+    expect(currentVersion).toHaveAttribute('aria-current', 'true')
+    expect(currentVersion).toHaveClass('h-7', 'w-10')
+    expect(oldVersion).not.toHaveAttribute('aria-current')
+    expect(oldVersion).toHaveClass('h-5', 'w-7')
+    expect(oldVersion.closest('li')).toHaveStyle({ '--version-shift': '11px' })
+    expect(currentVersion.closest('li')).toHaveStyle({ '--version-shift': '-11px' })
+    expect(within(strip).queryByTestId(/^flow-version-remove-/)).not.toBeInTheDocument()
+
+    fireEvent.click(oldVersion)
+    await waitFor(() =>
+      expect(session.getProductionRoll(roll.id)?.videoSelectedAssetId).toBe('asset_old'),
+    )
+    expect(screen.getByTestId(`flow-video-${roll.id}`)).toHaveAttribute('src', '/api/assets/asset_old')
+    expect(api.calls.some((call) => call.body?.rollId === roll.id)).toBe(false)
+  })
+
+  test('成片预览可放大播放,点遮罩或按 Escape 关闭', async () => {
+    const { session, entityStore, roll } = shootableWorld()
+    upsertProductionShot(session, { rollId: roll.id, durationMs: 5000, imageAssetId: 'asset_sb_1' })
+    const done = sceneJob({})
+    renderView(session, entityStore, fakeApi(() => [done]))
+
+    const shoot = await screen.findByTestId(`flow-shoot-node-${roll.id}`)
+    const expand = await within(shoot).findByTestId(`flow-video-expand-${roll.id}`)
+    expect(expand).toHaveAttribute('aria-label', '放大播放')
+    fireEvent.click(expand)
+
+    const overlay = await screen.findByTestId('video-preview-overlay')
+    expect(overlay).toHaveAttribute('role', 'dialog')
+    expect(overlay).toHaveAccessibleName('视频预览')
+    const player = within(overlay).getByTestId('video-preview-player')
+    expect(player).toHaveAttribute('src', '/api/assets/asset_vid1')
+    expect(player).toHaveAttribute('autoplay')
+    expect(player).toHaveAttribute('controls')
+
+    fireEvent.keyDown(overlay, { key: 'Escape' })
+    await waitFor(() => {
+      expect(screen.queryByTestId('video-preview-overlay')).not.toBeInTheDocument()
+    })
+
+    fireEvent.click(expand)
+    await screen.findByTestId('video-preview-overlay')
+    const backdrop = document.querySelector('[data-slot="dialog-overlay"]')!
+    expect(backdrop).toBeInTheDocument()
+    fireEvent.click(backdrop)
+    await waitFor(() => {
+      expect(screen.queryByTestId('video-preview-overlay')).not.toBeInTheDocument()
+    })
   })
 
   test('尾帧接力跨场次:下一场首卷自动接力上一场末卷', async () => {

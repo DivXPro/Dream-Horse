@@ -1071,6 +1071,8 @@ export const zhCN = {
       reshoot: '重新拍摄',
       startShoot: '开机拍摄',
       playVideo: '播放视频',
+      previewVideo: '放大播放',
+      videoPreviewDialog: '视频预览',
       videoUnavailable: '视频生成未配置',
       keyframeUnsupported: '当前模型不支持多关键帧拼接,已按首帧 + 文本时间轴生成',
       keyframesTruncated: '关键帧超过模型上限,已保留前 {{kept}} 张与最后一张',

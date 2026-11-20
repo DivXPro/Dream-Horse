@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import type { CSSProperties } from 'react'
 import type { TFunction } from 'i18next'
 import { Handle, NodeToolbar, Position, useNodeId, useUpdateNodeInternals } from '@xyflow/react'
-import { ArrowCounterClockwise, ArrowUp, At as AtSign, CaretDown, CaretLeft as ChevronLeft, Check, CaretRight as ChevronRight, FilmSlate as Clapperboard, Clock, Image as ImageIcon, Images, CircleNotch as Loader2, ChatText as MessageSquare, Package, PaintBrush, PaintBrushHousehold, Palette, Paperclip, Park, Play as PlayIcon, Plus, ArrowsClockwise as RefreshCw, Sparkle as Sparkles, TextT, Trash as Trash2, UploadSimple as Upload, Users, VideoCamera, WarningCircle, X } from '@phosphor-icons/react'
+import { ArrowCounterClockwise, ArrowUp, At as AtSign, CaretDown, CaretLeft as ChevronLeft, Check, CaretRight as ChevronRight, FilmSlate as Clapperboard, Clock, Image as ImageIcon, Images, CircleNotch as Loader2, ChatText as MessageSquare, Package, PaintBrush, PaintBrushHousehold, Palette, Paperclip, Park, Play as PlayIcon, Plus, ArrowsClockwise as RefreshCw, ArrowsOut as Expand, Sparkle as Sparkles, TextT, Trash as Trash2, UploadSimple as Upload, Users, VideoCamera, WarningCircle, X } from '@phosphor-icons/react'
 import { createId, resolveInlineMentionText, ROLL_MAX_SEC } from '@dreamloom/script-core'
 import type {
   CharacterId,
@@ -33,7 +34,9 @@ import {
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog'
 import { Button } from '@/components/ui/button'
+import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog'
 import { IconSwap } from '@/components/ui/icon-swap'
+import { IconTooltipButton } from '@/components/ui/icon-tooltip'
 import { Input } from '@/components/ui/input'
 import { Textarea } from '@/components/ui/textarea'
 import { Popover, PopoverContent, PopoverTitle, PopoverTrigger } from '@/components/ui/popover'
@@ -87,6 +90,7 @@ import {
 import { RollTimeline, segmentColor } from './roll-timeline.js'
 import { useProductionFlow, type ProductionFlowContextValue } from './flow-context.js'
 import { assembleSceneRollBrief } from '../videogen/brief.js'
+import type { SceneVideoVersion } from '../videogen/useVideoGenJobs.js'
 import { requestAgentPrompt } from '../agent/prompt-request.js'
 import type { AgentNodeReference } from '../agent/prompt-request.js'
 
@@ -118,6 +122,7 @@ function FlowNodeFrame({
   titleAccessory,
   toolbarActions,
   toolbarPersistent = false,
+  floatingBelow,
 }: {
   testId: string
   className?: string
@@ -131,6 +136,7 @@ function FlowNodeFrame({
   titleAccessory?: React.ReactNode
   toolbarActions?: React.ReactNode
   toolbarPersistent?: boolean
+  floatingBelow?: React.ReactNode
 }) {
   const [hovered, setHovered] = useState(false)
   const [toolbarHovered, setToolbarHovered] = useState(false)
@@ -466,6 +472,7 @@ function FlowNodeFrame({
       >
         {children}
       </div>
+      {floatingBelow}
     </div>
   )
 }
@@ -483,6 +490,7 @@ function NodeShell({
   toolbarPersistent,
   selected,
   agentReference,
+  floatingBelow,
 }: {
   title: string
   titleMeta?: string
@@ -496,6 +504,7 @@ function NodeShell({
   toolbarPersistent?: boolean
   selected?: boolean | undefined
   agentReference: AgentNodeReference
+  floatingBelow?: React.ReactNode
 }) {
   const titleIcon =
     tone === 'roll' ? <Clapperboard className="size-3.5" /> : <VideoCamera className="size-3.5" />
@@ -510,6 +519,7 @@ function NodeShell({
       titleIcon={titleIcon}
       toolbarActions={toolbarActions}
       toolbarPersistent={toolbarPersistent ?? false}
+      floatingBelow={floatingBelow}
       className={cn(
         'w-80',
         tone === 'roll' && 'w-[47.5rem]',
@@ -3092,25 +3102,161 @@ export function RollFlowNode({ selected }: { selected?: boolean | undefined }) {
   )
 }
 
+function VideoVersionStrip({
+  rollId,
+  versions,
+  selectedVideoAssetId,
+  versionUrl,
+  onSelect,
+}: {
+  rollId: string
+  versions: SceneVideoVersion[]
+  selectedVideoAssetId: string | undefined
+  versionUrl(assetId: string): string
+  onSelect(videoAssetId: string): void
+}) {
+  const { t } = useTranslation()
+  const ordered = [...versions].reverse()
+  const middle = (ordered.length - 1) / 2
+  const selectedNumber = ordered.findIndex((version) => version.videoAssetId === selectedVideoAssetId) + 1
+
+  return (
+    <div
+      className={cn(
+        'nodrag pointer-events-none absolute inset-x-0 top-full z-30 flex justify-center pt-1 opacity-0 transition-opacity duration-150 ease-out motion-reduce:transition-none',
+        'group-hover/flow:pointer-events-auto group-hover/flow:opacity-100',
+        'group-focus-within/flow:pointer-events-auto group-focus-within/flow:opacity-100',
+        'in-[[data-id=shoot]:focus]:pointer-events-auto in-[[data-id=shoot]:focus]:opacity-100',
+      )}
+      data-testid={`flow-version-strip-${rollId}`}
+    >
+      <div className="flex max-w-full flex-col items-center gap-1">
+        <ol
+          className="nowheel flex max-w-full items-center gap-1 overflow-x-auto rounded-xl border border-border/60 bg-background/80 px-1.5 py-1 shadow-[0_8px_24px_-12px_rgba(0,0,0,0.55)] backdrop-blur-xl [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+          aria-label={t('production.nodes.history', { count: versions.length })}
+        >
+          {ordered.map((version, index) => {
+            const selected = version.videoAssetId === selectedVideoAssetId
+            const versionNumber = index + 1
+            const shift = (middle - index) * 22
+            return (
+              <li
+                key={version.jobId}
+                className={cn(
+                  'flex shrink-0 translate-x-[var(--version-shift)] scale-50 opacity-0 transition-[opacity,translate,scale] duration-300 ease-[cubic-bezier(0.16,1,0.3,1)] motion-reduce:transition-none',
+                  'group-hover/flow:translate-x-0 group-hover/flow:scale-100 group-hover/flow:opacity-100',
+                  'group-focus-within/flow:translate-x-0 group-focus-within/flow:scale-100 group-focus-within/flow:opacity-100',
+                  'in-[[data-id=shoot]:focus]:translate-x-0 in-[[data-id=shoot]:focus]:scale-100 in-[[data-id=shoot]:focus]:opacity-100',
+                )}
+                style={{
+                  '--version-shift': `${shift}px`,
+                  transitionDelay: `${Math.abs(index - middle) * 12}ms`,
+                } as CSSProperties}
+              >
+                <button
+                  type="button"
+                  aria-label={t('production.nodes.imageVersion', { index: versionNumber })}
+                  aria-current={selected ? 'true' : undefined}
+                  title={t('production.nodes.imageVersion', { index: versionNumber })}
+                  data-testid={`flow-version-select-${version.jobId}`}
+                  className={cn(
+                    'relative shrink-0 overflow-hidden rounded-md border bg-neutral-900 transition-[width,height,opacity,box-shadow,border-color] duration-200 ease-out focus-visible:ring-2 focus-visible:ring-foreground/70 focus-visible:ring-offset-1 focus-visible:ring-offset-background focus-visible:outline-none motion-reduce:transition-none',
+                    selected
+                      ? 'h-7 w-10 border-foreground/80 opacity-100 shadow-[0_0_0_1px_rgba(255,255,255,0.16)]'
+                      : 'h-5 w-7 border-border/70 opacity-55 hover:opacity-100',
+                  )}
+                  onClick={() => onSelect(version.videoAssetId)}
+                >
+                  <video
+                    src={`${versionUrl(version.videoAssetId)}#t=0.1`}
+                    aria-hidden="true"
+                    muted
+                    playsInline
+                    preload="metadata"
+                    tabIndex={-1}
+                    className="size-full object-cover"
+                    onLoadedMetadata={(event) => {
+                      const player = event.currentTarget
+                      if (player.duration > 0.1) player.currentTime = 0.1
+                    }}
+                  />
+                  {selected && (
+                    <span className="absolute right-0.5 bottom-0.5 flex size-2.5 items-center justify-center rounded-full bg-white text-neutral-950 shadow-sm">
+                      <Check className="size-1.5" weight="bold" />
+                    </span>
+                  )}
+                </button>
+              </li>
+            )
+          })}
+        </ol>
+        {selectedNumber > 0 && (
+          <span className="rounded-full bg-background/70 px-1.5 py-0.5 text-[8px] leading-none tabular-nums text-muted-foreground backdrop-blur-md">
+            V{selectedNumber} / {versions.length}
+          </span>
+        )}
+      </div>
+    </div>
+  )
+}
+
+function VideoPreviewOverlay({
+  videoUrl,
+  open,
+  onOpenChange,
+  triggerRef,
+}: {
+  videoUrl: string
+  open: boolean
+  onOpenChange(open: boolean): void
+  triggerRef: React.RefObject<HTMLElement | null>
+}) {
+  const { t } = useTranslation()
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent
+        data-testid="video-preview-overlay"
+        finalFocus={triggerRef}
+        overlayClassName="bg-black/85 supports-backdrop-filter:backdrop-blur-none"
+        className="flex w-fit max-w-[calc(100dvw-2rem)] items-start gap-2 bg-transparent p-0 ring-0 motion-reduce:animate-none"
+        onClick={(event) => event.stopPropagation()}
+      >
+        <DialogTitle className="sr-only">{t('production.nodes.videoPreviewDialog')}</DialogTitle>
+        <video
+          data-testid="video-preview-player"
+          src={videoUrl}
+          controls
+          autoPlay
+          playsInline
+          className="max-h-[calc(100dvh-2rem)] max-w-[calc(100dvw-4.25rem)] rounded-lg bg-black object-contain shadow-2xl"
+        />
+        <IconTooltipButton
+          size="icon-sm"
+          label={t('media.imageArea.close')}
+          className="bg-white/20! text-white hover:bg-white/35! hover:text-white!"
+          onClick={() => onOpenChange(false)}
+        >
+          <X />
+        </IconTooltipButton>
+      </DialogContent>
+    </Dialog>
+  )
+}
+
 /** 拍摄节点(当前选中卷):就绪清单 + 独立风格/参数弹层 + 开拍 +
  *  成片播放与版本。尾帧接力与各段关键帧完全由分镜素材自动决定。 */
 export function ShootFlowNode({ selected }: { selected?: boolean | undefined }) {
   const flow = useProductionFlow()
-  // 版本时间走 app 语言的时间格式,不跟随浏览器/系统 locale(英文界面下不能
-  // 冒出中文式或系统式日期)。
-  const { t, i18n } = useTranslation()
-  const timeFormat = useMemo(
-    () => new Intl.DateTimeFormat(i18n.language, { dateStyle: 'short', timeStyle: 'short' }),
-    [i18n.language],
-  )
+  const { t } = useTranslation()
   const { session, entityStore, assetStore, settings, scene, characters, set, currentRoll, videoGen } = flow
   const [shooting, setShooting] = useState(false)
   const [shootError, setShootError] = useState<string | null>(null)
   const [keyframeNotice, setKeyframeNotice] = useState(false)
   const [truncatedKept, setTruncatedKept] = useState<number | undefined>(undefined)
-  const [expandedVersionRoll, setExpandedVersionRoll] = useState<string | null>(null)
+  const [videoPreviewOpen, setVideoPreviewOpen] = useState(false)
   const [videoPlaying, setVideoPlaying] = useState(false)
   const videoRef = useRef<HTMLVideoElement>(null)
+  const videoExpandRef = useRef<HTMLButtonElement>(null)
   const model = currentRoll
   const { roll, shots, video, prevLastFrameAssetId } = model
   const imageNodes = roll.imageNodes ?? []
@@ -3246,13 +3392,8 @@ export function ShootFlowNode({ selected }: { selected?: boolean | undefined }) 
     null
   useEffect(() => {
     setVideoPlaying(false)
+    setVideoPreviewOpen(false)
   }, [selectedVersion?.videoAssetId])
-  const selectedVersionNumber =
-    selectedVersion === null
-      ? null
-      : video.versions.length -
-        video.versions.findIndex((version) => version.videoAssetId === selectedVersion.videoAssetId)
-  const versionsExpanded = expandedVersionRoll === roll.id
   const rollNameLabel = rollDisplayName(roll, model.index)
   const firstShot = firstFrameShot(shots)
   const previewAspectRatio =
@@ -3385,15 +3526,6 @@ export function ShootFlowNode({ selected }: { selected?: boolean | undefined }) 
       setShootError(error instanceof Error ? error.message : String(error))
     } finally {
       setShooting(false)
-    }
-  }
-
-  const removeVersion = (videoAssetId: string) => {
-    if (roll.videoSelectedAssetId === videoAssetId) {
-      const next = video.versions.find((version) => version.videoAssetId !== videoAssetId)
-      patchRoll(
-        next !== undefined ? { videoSelectedAssetId: next.videoAssetId } : { videoSelectedAssetId: '' },
-      )
     }
   }
 
@@ -3596,16 +3728,12 @@ export function ShootFlowNode({ selected }: { selected?: boolean | undefined }) 
           <ShootStyleGrid rollId={roll.id} settings={shootSettings} onChange={patchRoll} />
         </PopoverContent>
       </Popover>
-      {video.versions.length === 0 && (
-        <>
-          <span
-            role="separator"
-            aria-orientation="vertical"
-            className="h-5 w-px shrink-0 bg-border/80"
-          />
-          {shootButton}
-        </>
-      )}
+      <span
+        role="separator"
+        aria-orientation="vertical"
+        className="h-5 w-px shrink-0 bg-border/80"
+      />
+      {shootButton}
     </>
   )
 
@@ -3630,6 +3758,17 @@ export function ShootFlowNode({ selected }: { selected?: boolean | undefined }) 
         toolbarActions={toolbarActions}
         toolbarPersistent
         contentClassName="gap-0 p-0"
+        floatingBelow={
+          video.versions.length > 0 ? (
+            <VideoVersionStrip
+              rollId={roll.id}
+              versions={video.versions}
+              selectedVideoAssetId={selectedVersion?.videoAssetId}
+              versionUrl={(assetId) => assetStore.url(assetId)}
+              onSelect={(videoAssetId) => patchRoll({ videoSelectedAssetId: videoAssetId })}
+            />
+          ) : undefined
+        }
       >
         <div className="absolute top-1/2 right-full z-30 flex translate-x-[calc(1rem+11px)] -translate-y-1/2 flex-col items-end gap-3 pr-4 transition-transform duration-200 ease-out group-data-[flow-expanded=true]/flow:translate-x-0">
           {shootInputs.map((input, index) => (
@@ -3728,30 +3867,21 @@ export function ShootFlowNode({ selected }: { selected?: boolean | undefined }) 
               </div>
             ) : null}
             {selectedVersion !== null && (
-              <div className="absolute right-2.5 bottom-2.5 z-30">
-                <Tooltip delay={150}>
-                  <TooltipTrigger render={<span className="inline-flex" />}>
-                    <Button
-                      size="sm"
-                      disabled={!canShoot || !capabilitiesReady || video.activeJob !== null || shooting}
-                      aria-label={shootActionLabel}
-                      data-testid={`flow-shoot-reshoot-${roll.id}`}
-                      className="nodrag h-7 max-w-36 gap-1.5 rounded-full border border-white/15 bg-black/55 px-2.5 text-[11px] text-white shadow-[0_8px_24px_-12px_rgba(0,0,0,0.9)] backdrop-blur-xl hover:bg-black/75 hover:text-white disabled:opacity-50"
-                      onClick={() => void shoot()}
-                    >
-                      {video.activeJob !== null || shooting ? (
-                        <Loader2 className="size-3.5 animate-spin" />
-                      ) : (
-                        <RefreshCw className="size-3.5" />
-                      )}
-                      <span className="truncate">{shootActionLabel}</span>
-                    </Button>
-                  </TooltipTrigger>
-                  <TooltipContent>
-                    {!capabilitiesReady ? t('production.nodes.videoUnavailable') : shootActionLabel}
-                  </TooltipContent>
-                </Tooltip>
-              </div>
+              <IconTooltipButton
+                ref={videoExpandRef}
+                label={t('production.nodes.previewVideo')}
+                aria-haspopup="dialog"
+                data-testid={`flow-video-expand-${roll.id}`}
+                className="nodrag absolute top-2.5 right-2.5 z-30 bg-black/50! text-white opacity-0 transition-opacity hover:bg-black/65! hover:text-white! group-hover/flow:opacity-100 group-focus-within/flow:opacity-100"
+                onClick={(event) => {
+                  event.stopPropagation()
+                  const player = videoRef.current
+                  if (player && !player.paused) player.pause()
+                  setVideoPreviewOpen(true)
+                }}
+              >
+                <Expand />
+              </IconTooltipButton>
             )}
             {selectedVersion === null && (
               <div className="pointer-events-none absolute inset-x-0 bottom-0 z-10 bg-gradient-to-t from-black/85 via-black/35 to-transparent px-3 pb-2.5 pt-10">
@@ -3797,75 +3927,15 @@ export function ShootFlowNode({ selected }: { selected?: boolean | undefined }) 
             />
           </div>
         )}
-        {video.versions.length > 0 && (
-          <div className="mx-3 mt-2 mb-2 flex flex-col gap-1 border-t border-border/60 pt-2">
-            <button
-              type="button"
-              className="flex items-center gap-1 self-start text-[11px] text-muted-foreground hover:text-foreground"
-              aria-expanded={versionsExpanded}
-              onClick={() => setExpandedVersionRoll(versionsExpanded ? null : roll.id)}
-            >
-              <ChevronRight
-                className={cn('size-3 transition-transform', versionsExpanded && 'rotate-90')}
-              />
-              <span>{t('production.nodes.history', { count: video.versions.length })}</span>
-              {selectedVersionNumber !== null && (
-                <span>{t('production.nodes.currentVersion', { number: selectedVersionNumber })}</span>
-              )}
-            </button>
-            {/* 历史版本列表始终挂载,折叠收进 0fr 轨道(card-resize 的 grid 变体);
-                inert 让折叠态内容退出键盘/读屏导航。 */}
-            <div
-              className={cn('t-resize-rows', versionsExpanded ? '[grid-template-rows:1fr]' : '[grid-template-rows:0fr]')}
-            >
-              <ol
-                className="t-resize-rows-content flex flex-col gap-0.5"
-                data-testid={`flow-versions-${roll.id}`}
-                {...(versionsExpanded ? {} : { inert: true })}
-              >
-              {video.versions.map((version, versionIndex) => {
-                const selected = version.videoAssetId === selectedVersion?.videoAssetId
-                return (
-                  <li
-                    key={version.jobId}
-                    className={cn(
-                      'flex items-center gap-1.5 rounded-md px-1.5 py-1 text-xs',
-                      selected ? 'bg-accent text-accent-foreground' : 'hover:bg-muted/40',
-                    )}
-                  >
-                    <button
-                      type="button"
-                      className="flex min-w-0 flex-1 items-center gap-1.5 text-left"
-                      aria-current={selected ? 'true' : undefined}
-                      data-testid={`flow-version-select-${version.jobId}`}
-                      onClick={() =>
-                        patchRoll({ videoSelectedAssetId: version.videoAssetId })
-                      }
-                    >
-                      <span className="shrink-0 font-medium">V{video.versions.length - versionIndex}</span>
-                      <span className="min-w-0 flex-1 truncate text-muted-foreground">
-                        {timeFormat.format(new Date(version.createdAt))}
-                      </span>
-                      {selected && <Check className="size-3.5 shrink-0" />}
-                    </button>
-                    <Button
-                      variant="ghost"
-                      size="icon-xs"
-                      aria-label={t('production.nodes.deselectVersion', { number: video.versions.length - versionIndex })}
-                      title={t('production.nodes.versionRemoveHint')}
-                      data-testid={`flow-version-remove-${version.jobId}`}
-                      onClick={() => removeVersion(version.videoAssetId)}
-                    >
-                      <Trash2 />
-                    </Button>
-                  </li>
-                )
-              })}
-              </ol>
-            </div>
-          </div>
-        )}
       </NodeShell>
+      {selectedVersion !== null && (
+        <VideoPreviewOverlay
+          videoUrl={assetStore.url(selectedVersion.videoAssetId)}
+          open={videoPreviewOpen}
+          onOpenChange={setVideoPreviewOpen}
+          triggerRef={videoExpandRef}
+        />
+      )}
     </>
   )
 }

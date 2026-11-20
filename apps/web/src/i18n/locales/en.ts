@@ -1105,6 +1105,8 @@ export const en: typeof zhCN = {
       reshoot: 'Reshoot',
       startShoot: 'Start shooting',
       playVideo: 'Play video',
+      previewVideo: 'Expand and play',
+      videoPreviewDialog: 'Video preview',
       videoUnavailable: 'Video generation not configured',
       keyframeUnsupported:
         'This model does not support multi-keyframe stitching; generated from the first frame plus a text timeline',
