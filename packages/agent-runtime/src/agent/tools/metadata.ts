@@ -73,6 +73,7 @@ export const TOOL_METADATA = {
   move_block: { impact: 'write', resource: 'script' },
   create_storyboard_shots: { impact: 'write', resource: 'storyboard-shot' },
   create_production_shots: { impact: 'write', resource: 'production-roll' },
+  update_production_shot: { impact: 'write', resource: 'production-roll' },
   delete_production_shot: { impact: 'write', resource: 'production-roll' },
   update_storyboard_shot: { impact: 'write', resource: 'storyboard-shot' },
   delete_storyboard_shot: { impact: 'write', resource: 'storyboard-shot' },

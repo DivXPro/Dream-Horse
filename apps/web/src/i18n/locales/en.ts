@@ -383,6 +383,7 @@ export const en: typeof zhCN = {
       getProductionRollsByScene: 'Get production rolls and shots',
       createStoryboardShots: 'Write storyboard shots',
       createProductionShots: 'Write production shots',
+      updateProductionShot: 'Update production shot text',
       deleteProductionShot: 'Delete production shot',
       updateStoryboardShot: 'Update storyboard shot',
       deleteStoryboardShot: 'Delete storyboard shot',

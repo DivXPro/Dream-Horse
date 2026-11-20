@@ -29,6 +29,7 @@ export function createScriptRunner() {
     return (name, input) => run(dramaId, async () => {
       const needsCharacters = name === 'read_script' || name === 'append_blocks' || name === 'create_character_cue'
         || name === 'create_storyboard_shots' || name === 'create_production_shots' || name === 'update_storyboard_shot'
+        || name === 'update_production_shot'
       let recoveryUpdate: Uint8Array | undefined
       const [session, characters, sets, props] = await Promise.all([
         restoreDrama(agentApi.scriptStore, dramaId, (bytes) => { recoveryUpdate = bytes }),

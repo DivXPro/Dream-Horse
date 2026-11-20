@@ -384,6 +384,7 @@ export const ru: typeof zhCN = {
       getProductionRollsByScene: 'Показать плёнки и кадры продакшна',
       createStoryboardShots: 'Записать кадры',
       createProductionShots: 'Записать кадры продакшна',
+      updateProductionShot: 'Обновить описание кадра продакшна',
       deleteProductionShot: 'Удалить кадр продакшна',
       updateStoryboardShot: 'Обновить кадр',
       deleteStoryboardShot: 'Удалить кадр',

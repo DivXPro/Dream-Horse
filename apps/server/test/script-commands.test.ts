@@ -498,6 +498,25 @@ describe('server script commands', () => {
     expect(runtime.session.getProductionShotsByRoll(roll.id)).toEqual([{ ...second, order: 0 }])
   })
 
+  test('update_production_shot 拒绝更新其他胶片的镜头或写入未知角色', async () => {
+    const runtime = makeRuntime()
+    const roll = addProductionRoll(runtime)
+    const other = addProductionRoll(runtime)
+    const shot: ProductionShot = {
+      id: createId('pshot') as ProductionShot['id'], episodeId: roll.episodeId,
+      sceneId: roll.sceneId, rollId: roll.id, order: 0, text: '已有分镜', createdAt: 1,
+    }
+    runtime.session.upsertProductionShot(shot)
+
+    await expect(dispatchClientToolCall(runtime, 'update_production_shot', {
+      rollId: other.id, shotId: shot.id, description: '新描述',
+    })).rejects.toThrow(/shot not found in roll/)
+    await expect(dispatchClientToolCall(runtime, 'update_production_shot', {
+      rollId: roll.id, shotId: shot.id, description: '@不存在的人物 走向门口',
+    })).rejects.toThrow(/不在角色字典中/)
+    expect(runtime.session.getProductionShot(shot.id)).toEqual(shot)
+  })
+
   test('create_production_shots 在现有与新增总时长超过胶片预算时整批拒绝', async () => {
     const runtime = makeRuntime(true)
     const roll = addProductionRoll(runtime)

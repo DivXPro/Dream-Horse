@@ -5,6 +5,7 @@ import { join } from 'node:path'
 import { simulateReadableStream } from 'ai'
 import { MockLanguageModelV3 } from 'ai/test'
 import { attachPersistence, createDramaSession, createEpisode, createHttpDramaStore, restoreDrama, snapshotRowFromSession } from '@dreamloom/script-core'
+import type { Character, ProductionRoll, ProductionShot } from '@dreamloom/script-core'
 import type { FastifyInstance } from 'fastify'
 import { afterAll, beforeAll } from 'vitest'
 import { buildServer } from '../src/server.js'
@@ -32,7 +33,7 @@ describe('script tools', () => {
       locale: 'zh-CN',
       executeScript,
     })
-    for (const name of ['read_script', 'create_scene', 'append_blocks', 'update_block', 'update_block_range', 'delete_block', 'create_character_cue', 'set_scene_omitted', 'move_block', 'get_shots_by_scene', 'create_storyboard_shots', 'get_production_rolls_by_scene', 'create_production_shots', 'delete_production_shot', 'update_storyboard_shot', 'delete_storyboard_shot', 'delete_storyboard_shots']) {
+    for (const name of ['read_script', 'create_scene', 'append_blocks', 'update_block', 'update_block_range', 'delete_block', 'create_character_cue', 'set_scene_omitted', 'move_block', 'get_shots_by_scene', 'create_storyboard_shots', 'get_production_rolls_by_scene', 'create_production_shots', 'update_production_shot', 'delete_production_shot', 'update_storyboard_shot', 'delete_storyboard_shot', 'delete_storyboard_shots']) {
       expect(tools[name], name).toBeDefined()
       expect(tools[name]?.execute, name).toBeTypeOf('function')
     }
@@ -45,7 +46,7 @@ describe('script tools', () => {
       locale: 'zh-CN',
       executeScript,
     })
-    for (const name of ['create_storyboard_shots', 'create_production_shots', 'update_storyboard_shot']) {
+    for (const name of ['create_storyboard_shots', 'create_production_shots', 'update_production_shot', 'update_storyboard_shot']) {
       expect(tools[name]?.description, name).toContain('主要角色')
       expect(tools[name]?.description, name).toContain('背景角色')
       expect(tools[name]?.description, name).toContain('剧情、布景和时间')
@@ -161,6 +162,51 @@ describe('server script tools in chat', () => {
         expect.objectContaining({ type: 'tool-read_script', state: 'output-available' }),
       ]),
     })
+  })
+
+  test('the production shot tool persists new text and mentions in place', async () => {
+    const dramaId = 'production-shot-edit'
+    await registerTestDramas(app, [dramaId])
+    const store = scriptStore(dramaId)
+    const draft = createDramaSession({ dramaId, episodes: {} })
+    const episodeId = createEpisode(draft, { title: '第一集' })
+    const sceneId = draft.getEpisodeBlocks(episodeId).find((block) => block.type === 'sceneHeading')!.sceneId
+    const rollId = 'proll_edit' as ProductionRoll['id']
+    draft.upsertProductionRoll({ id: rollId, episodeId, sceneId, order: 0, createdAt: 1 })
+    const firstShot: ProductionShot = {
+      id: 'pshot_first' as ProductionShot['id'], episodeId, sceneId, rollId, order: 0,
+      text: '仓库全景', durationMs: 2000, createdAt: 1,
+    }
+    const characterId = 'character_linxiao' as Character['id']
+    const targetShot: ProductionShot = {
+      id: 'pshot_target' as ProductionShot['id'], episodeId, sceneId, rollId, order: 1,
+      text: ' 望向门口', mentions: [{ characterId, index: 0 }], durationMs: 3500,
+      imageAssetId: 'production-image', sourceShotId: 'shot_source' as ProductionShot['sourceShotId'], createdAt: 2,
+    }
+    draft.upsertProductionShot(firstShot)
+    draft.upsertProductionShot(targetShot)
+    await store.writeSnapshot(snapshotRowFromSession(draft))
+
+    const agentApi = createInjectAgentApi(app, dramaId)
+    expect(await agentApi.upsertCharacter({ id: characterId, name: '林萧', color: 'amber', createdAt: 1 }))
+      .toMatchObject({ ok: true })
+    const executeScript = createScriptRunner()({
+      dramaId, agentApi, locale: 'zh-CN', agentMessageId: 'production-shot-edit',
+      onHistoryError: (error) => { throw error },
+    })
+    const tools = buildAgentTools({ agentApi, executeScript, locale: 'zh-CN', listAssets: async () => [] })
+    const update = tools.update_production_shot?.execute
+    expect(update).toBeTypeOf('function')
+    await expect(update!(
+      { rollId, shotId: targetShot.id, description: '特写：@林萧 握紧门把手' },
+      { toolCallId: 'edit-shot', messages: [], context: {} },
+    )).resolves.toEqual({ updated: true, shotId: targetShot.id })
+
+    const restored = await restoreDrama(store, dramaId)
+    expect(restored.getProductionShotsByRoll(rollId)).toEqual([
+      firstShot,
+      { ...targetShot, text: '特写： 握紧门把手', mentions: [{ characterId, index: 3 }] },
+    ])
   })
 
   test('an Agent command persists the recovery operations its update depends on', async () => {

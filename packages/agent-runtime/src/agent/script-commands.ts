@@ -287,6 +287,16 @@ const executors: Record<ScriptToolName, (ctx: Ctx, input: never) => unknown> = {
     return { shotIds }
   },
 
+  update_production_shot: (ctx, input: { rollId: string; shotId: string; description: string }) => {
+    const shot = ctx.session.getProductionShot(input.shotId as ProductionShotId)
+    if (!shot || shot.rollId !== input.rollId || !ctx.session.getProductionRoll(shot.rollId)) {
+      throw new ScriptCommandError('update_production_shot failed: shot not found in roll')
+    }
+    const { text, mentions } = parseShotDescription(ctx, input.description)
+    ctx.session.upsertProductionShot({ ...shot, text, mentions })
+    return { updated: true, shotId: shot.id }
+  },
+
   delete_production_shot: (ctx, input: { rollId: string; shotId: string }) => {
     const shot = ctx.session.getProductionShot(input.shotId as ProductionShotId)
     if (!shot || shot.rollId !== input.rollId || !ctx.session.getProductionRoll(shot.rollId)) {

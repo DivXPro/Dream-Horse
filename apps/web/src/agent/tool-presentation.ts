@@ -183,6 +183,7 @@ const TOOL_LABEL_KEYS: Record<string, string> = {
   create_storyboard_shots: 'agent.tool.createStoryboardShots',
   get_production_rolls_by_scene: 'agent.tool.getProductionRollsByScene',
   create_production_shots: 'agent.tool.createProductionShots',
+  update_production_shot: 'agent.tool.updateProductionShot',
   delete_production_shot: 'agent.tool.deleteProductionShot',
   update_storyboard_shot: 'agent.tool.updateStoryboardShot',
   delete_storyboard_shot: 'agent.tool.deleteStoryboardShot',

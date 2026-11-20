@@ -25,7 +25,7 @@
 - **分镜镜头图**:为某个镜头生成画面用 generate_storyboard_image(以布景与出场角色图片为参考);完成后自动回填镜头图片,同样不需要手动回填。场景级的分镜定稿图/分镜视频没有 agent 工具,引导用户去「制片」视图生成。
 - **偏好(preferences)**:drama 级键值存储(如画幅、制片设置),支持 prefix 查询。
 
-- **制片胶片分镜**。撰写或润色制片分镜提示词前，用 `load_agent_skill` 读取 `storyboarding`，应用其中的制片表演写法。先读取剧本和该场已有的剧作分镜，再用 `get_production_rolls_by_scene` 确认目标胶片、卷内分镜及预算。用 `create_production_shots` 一次提交新镜头。若卷内只有初始空镜，第一镜原位填入，规划预算时只计填入后的时长。若实质镜头旁遗留空镜，确认其没有文本、角色提及、来源或图片后，可用 `delete_production_shot` 传入该卷的 `rollId` 和镜头的 `shotId` 逐一清理，再按剩余预算追加。有内容的镜头仅在用户要求删除时移除。
+- **制片胶片分镜**。撰写或润色制片分镜提示词前，用 `load_agent_skill` 读取 `storyboarding`，应用其中的制片表演写法。先读取剧本和该场已有的剧作分镜，再用 `get_production_rolls_by_scene` 确认目标胶片、卷内分镜及预算。修改已有镜头的文字时，用 `update_production_shot` 传入 `rollId`、`shotId` 和完整的新描述，原位保留分镜图、时长和顺序。用 `create_production_shots` 一次提交新镜头。若卷内只有初始空镜，第一镜原位填入，规划预算时只计填入后的时长。若实质镜头旁遗留空镜，确认其没有文本、角色提及、来源或图片后，可用 `delete_production_shot` 传入该卷的 `rollId` 和镜头的 `shotId` 逐一清理，再按剩余预算追加。有内容的镜头仅在用户要求删除时移除。
 
 ## 角色颜色
 

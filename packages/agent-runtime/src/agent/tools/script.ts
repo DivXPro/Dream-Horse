@@ -74,6 +74,10 @@ const DESCRIPTIONS = {
       '智能分镜：先读取剧本、该场剧本分镜和目标制片胶片，再按剩余预算批量写入。若卷内只有首个空占位镜头（无正文、提及、来源或图片），第一镜会复用它，预算计入新时长。已有实质镜头后追加。同一角色的对白尽量留在同卷内，超长对白在同卷内拆分。 ',
     en: 'Smart production storyboard: read the script, its scene storyboard, and the target production roll before writing shots within the remaining budget. If the roll contains only an initial blank shot with no text, mentions, source, or image, the first new shot fills it and the budget counts the new duration. Otherwise append. Keep each character’s dialogue in the same roll and split overlong dialogue within the roll. ',
   },
+  update_production_shot: {
+    'zh-CN': '用 rollId 和 shotId 原位修改一个已有制片分镜。先用 get_production_rolls_by_scene 确认目标，再传入完整的新描述。保留分镜图、时长和卷内顺序。 ',
+    en: 'Edit an existing production shot in place by rollId and shotId. Locate it with get_production_rolls_by_scene, then pass the full replacement description. The shot image, duration, and position in the roll are preserved. ',
+  },
   delete_production_shot: {
     'zh-CN': '按 rollId 和 shotId 删除一个制片分镜，同卷镜头自动重排。用于清理确认无内容的空占位，或删除用户指定的镜头。先用 get_production_rolls_by_scene 确认目标。',
     en: 'Delete one production shot by rollId and shotId and renumber the other shots in the roll. Use for a confirmed blank placeholder or a shot the user asked to remove. Confirm the target with get_production_rolls_by_scene.',
@@ -323,6 +327,19 @@ export function scriptTools(execute: ScriptToolExecutor, locale: AgentLocale): R
           }, locale)),
           durationMs: z.number().int().min(1000).max(15000),
         })).min(1).max(12),
+      }),
+    }),
+
+    update_production_shot: scriptTool('update_production_shot', {
+      description:
+        desc('update_production_shot', locale) + pick(STORYBOARD_PEOPLE_POLICY, locale),
+      inputSchema: z.object({
+        rollId: z.string(),
+        shotId: z.string(),
+        description: z.string().min(1).describe(pick({
+          'zh-CN': '完整的新描述，保留的角色提及也用字典中的 @真名 标记',
+          en: 'Full replacement description. Tag each retained character mention with @RealName from the dictionary.',
+        }, locale)),
       }),
     }),
 

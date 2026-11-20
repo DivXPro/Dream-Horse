@@ -377,6 +377,7 @@ export const zhCN = {
       getProductionRollsByScene: '查看制片胶片和分镜',
       createStoryboardShots: '写入分镜',
       createProductionShots: '写入制片分镜',
+      updateProductionShot: '更新制片分镜文本',
       deleteProductionShot: '删除制片分镜',
       updateStoryboardShot: '更新分镜',
       deleteStoryboardShot: '删除分镜',

@@ -384,6 +384,7 @@ export const ja: typeof zhCN = {
       getProductionRollsByScene: '制作フィルムとカットを表示',
       createStoryboardShots: 'カットを書き込み',
       createProductionShots: '制作カットを書き込み',
+      updateProductionShot: '制作カットの説明を更新',
       deleteProductionShot: '制作カットを削除',
       updateStoryboardShot: 'カットを更新',
       deleteStoryboardShot: 'カットを削除',
