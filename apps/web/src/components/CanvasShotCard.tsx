@@ -74,10 +74,10 @@ export type CanvasShotCardProps = {
  * board's read-only ShotCard. The drag strip carries the SHOT number; the
  * body is one bordered container holding the camera tags above a
  * ShotDescriptionEditor (Tiptap, blur commits text + character mentions).
- * Camera settings live in a popover anchored to the strip's top-right icon;
- * the footer's 更多 menu holds 上传图片 / 移除图片 / 生成视频 / 删除卡片 next
- * to the (disabled) AI 生成 button. With the videoGen prop, a running video
- * job veils the image area, a failure shows a retry strip, and the latest
+ * Camera settings and the delete action live as icons on the drag strip.
+ * The footer pairs 上传图片 with AI 生成; 更多 keeps 移除图片 / 生成视频
+ * when those actions apply. With the videoGen prop, a running video job
+ * veils the image area, a failure shows a retry strip, and the latest
  * succeeded video plays inline under the footer. The entityStore and
  * assetStore come from AppRuntimeContext; every other action is a callback.
  */
@@ -149,23 +149,35 @@ export function CanvasShotCard({
         }}
       />
 
-      {/* drag strip: SHOT number + settings icon */}
+      {/* drag strip: SHOT number + settings/delete icons */}
       <div
         data-testid="canvas-card-handle"
         className="flex cursor-grab items-center justify-between px-3 pt-1.5 active:cursor-grabbing"
         onPointerDown={onDragHandleDown}
       >
         <Badge>SHOT {number}</Badge>
-        <ShotSettingsPopover shot={shot} onSave={onUpdate}>
+        <div className="flex items-center gap-0.5">
+          <ShotSettingsPopover shot={shot} onSave={onUpdate}>
+            <Button
+              variant="ghost"
+              size="icon-xs"
+              aria-label={t('storyboard.card.settings')}
+              onPointerDown={(event) => event.stopPropagation()}
+            >
+              <Settings2 />
+            </Button>
+          </ShotSettingsPopover>
           <Button
             variant="ghost"
             size="icon-xs"
-            aria-label={t('storyboard.card.settings')}
+            aria-label={t('storyboard.card.deleteCard')}
+            className="hover:text-destructive"
             onPointerDown={(event) => event.stopPropagation()}
+            onClick={() => setConfirmOpen(true)}
           >
-            <Settings2 />
+            <Trash2 />
           </Button>
-        </ShotSettingsPopover>
+        </div>
       </div>
 
       {/* image area: upload icon only while empty — with an image, replace
@@ -250,8 +262,17 @@ export function CanvasShotCard({
         </div>
       </div>
 
-      {/* footer: AI 生成 + 更多 menu */}
-      <div className="mt-2 flex items-center gap-2 px-3 pb-3">
+      {/* footer: upload + AI generate, with 更多 only for extra actions */}
+      <div data-testid="shot-actions" className="mt-2 flex items-center gap-2 px-3 pb-3">
+        <Button
+          variant="outline"
+          size="sm"
+          className="flex-1"
+          onClick={() => fileInputRef.current?.click()}
+        >
+          <ImageUp data-icon="inline-start" />
+          {t('storyboard.card.uploadImage')}
+        </Button>
         <Button
           variant="outline"
           size="sm"
@@ -264,35 +285,29 @@ export function CanvasShotCard({
           <Sparkles data-icon="inline-start" />
           {imageState?.activeJob != null ? t('storyboard.card.generating') : t('storyboard.card.generate')}
         </Button>
-        <DropdownMenu>
-          <DropdownMenuTrigger render={<Button variant="outline" size="icon-sm" aria-label={t('storyboard.card.more')} />}>
-            <MoreHorizontal />
-          </DropdownMenuTrigger>
-          <DropdownMenuContent>
-            <DropdownMenuItem onClick={() => fileInputRef.current?.click()}>
-              <ImageUp />
-              {t('storyboard.card.uploadImage')}
-            </DropdownMenuItem>
-            {shot.assetId && (
-              <DropdownMenuItem onClick={removeImage}>
-                <ImageOff />
-                {t('storyboard.card.removeImage')}
-              </DropdownMenuItem>
-            )}
-            {videoGen && (
-              // Never gated: missing image degrades to text-to-video, missing
-              // providers surface as the server's error inside the dialog.
-              <DropdownMenuItem onClick={() => setVideoOpen(true)}>
-                <Clapperboard />
-                {t('media.videoGen.title')}
-              </DropdownMenuItem>
-            )}
-            <DropdownMenuItem onClick={() => setConfirmOpen(true)}>
-              <Trash2 />
-              {t('storyboard.card.deleteCard')}
-            </DropdownMenuItem>
-          </DropdownMenuContent>
-        </DropdownMenu>
+        {(shot.assetId || videoGen) && (
+          <DropdownMenu>
+            <DropdownMenuTrigger render={<Button variant="outline" size="icon-sm" aria-label={t('storyboard.card.more')} />}>
+              <MoreHorizontal />
+            </DropdownMenuTrigger>
+            <DropdownMenuContent>
+              {shot.assetId && (
+                <DropdownMenuItem onClick={removeImage}>
+                  <ImageOff />
+                  {t('storyboard.card.removeImage')}
+                </DropdownMenuItem>
+              )}
+              {videoGen && (
+                // Never gated: missing image degrades to text-to-video, missing
+                // providers surface as the server's error inside the dialog.
+                <DropdownMenuItem onClick={() => setVideoOpen(true)}>
+                  <Clapperboard />
+                  {t('media.videoGen.title')}
+                </DropdownMenuItem>
+              )}
+            </DropdownMenuContent>
+          </DropdownMenu>
+        )}
       </div>
 
       {/* latest succeeded video: inline playback strip under the footer,
