@@ -170,6 +170,43 @@ function withoutReferences(body: Record<string, unknown>): Record<string, unknow
   return next
 }
 
+/**
+ * 重抽实体自己的图片时，不要把它当前槽位的旧图再当参考：模型会沿着上一版
+ * 继续画，已删除的服化道/陈设会被原样保留。布景主图还会跳过由旧主图派生
+ * 的俯视图；三视图则保留定妆照锚点。
+ */
+function selfImageSlotsToSkip(
+  body: Record<string, unknown>,
+  entity: 'character' | 'set' | 'prop',
+  entityId: string,
+): Set<'avatar' | 'styling' | 'image' | 'topView'> {
+  const skipped = new Set<'avatar' | 'styling' | 'image' | 'topView'>()
+  const binding = body['binding']
+  if (typeof binding !== 'object' || binding === null) return skipped
+  const b = binding as Record<string, unknown>
+  if (b['entity'] !== entity || b['entityId'] !== entityId) return skipped
+  if (entity === 'character') {
+    if (b['field'] === 'avatarAssetId') {
+      skipped.add('avatar')
+      // 形象图是纯文生图链；旧定妆照会把它重新拉回 image_to_image。
+      skipped.add('styling')
+    } else if (b['field'] === 'lookAsset' && b['lookAssetRole'] === 'reference') {
+      skipped.add('styling')
+    }
+  } else if (entity === 'set') {
+    if (b['field'] === 'imageAssetId') {
+      skipped.add('image')
+      // 俯视图由旧主图派生，主图重抽后绑定会清空它，不能再作为新主图依据。
+      skipped.add('topView')
+    } else if (b['field'] === 'topViewAssetId') {
+      skipped.add('topView')
+    }
+  } else if (b['field'] === 'imageAssetId') {
+    skipped.add('image')
+  }
+  return skipped
+}
+
 /** 规划信息追加在入口提示之后;截断尾部以保留多视角等前置强制说明。 */
 function withBriefNote(body: Record<string, unknown>, note?: string): Record<string, unknown> {
   if (!note) return body
@@ -298,11 +335,16 @@ export class AgentImagePlanner {
               .where(and(eq(characters.id, id), eq(characters.dramaId, dramaId)))
           )[0]
           if (!row) throw new Error(toolErrors.entityNotFound('character', id, locale))
+          const skipped = selfImageSlotsToSkip(b, 'character', id)
           const referenceAssetId = defaultLooks
             .get(id)
             ?.assets.find((asset) => asset.role === 'reference')?.assetId
-          if (row.avatarAssetId) collected.push({ assetId: row.avatarAssetId, label: referenceText.avatar(row.name) })
-          if (referenceAssetId) collected.push({ assetId: referenceAssetId, label: referenceText.styling(row.name) })
+          if (row.avatarAssetId && !skipped.has('avatar')) {
+            collected.push({ assetId: row.avatarAssetId, label: referenceText.avatar(row.name) })
+          }
+          if (referenceAssetId && !skipped.has('styling')) {
+            collected.push({ assetId: referenceAssetId, label: referenceText.styling(row.name) })
+          }
           if (!row.avatarAssetId && !referenceAssetId) missing.push(missingEntityLabel('character', row.name, locale))
         }
         for (const id of [...(input.setIds ?? []), ...(input.locationIds ?? [])]) {
@@ -310,14 +352,22 @@ export class AgentImagePlanner {
             await db.select().from(sets).where(and(eq(sets.id, id), eq(sets.dramaId, dramaId)))
           )[0]
           if (!row) throw new Error(toolErrors.entityNotFound('set', id, locale))
-          if (row.imageAssetId) collected.push({ assetId: row.imageAssetId, label: referenceText.set(row.name) })
-          if (row.topViewAssetId) collected.push({ assetId: row.topViewAssetId, label: referenceText.topViewSimple(row.name) })
+          const skipped = selfImageSlotsToSkip(b, 'set', id)
+          if (row.imageAssetId && !skipped.has('image')) {
+            collected.push({ assetId: row.imageAssetId, label: referenceText.set(row.name) })
+          }
+          if (row.topViewAssetId && !skipped.has('topView')) {
+            collected.push({ assetId: row.topViewAssetId, label: referenceText.topViewSimple(row.name) })
+          }
           if (!row.imageAssetId) missing.push(missingEntityLabel('set', row.name, locale))
         }
         for (const id of input.propIds ?? []) {
           const row = (await db.select().from(props).where(and(eq(props.id, id), eq(props.dramaId, dramaId))))[0]
           if (!row) throw new Error(toolErrors.entityNotFound('prop', id, locale))
-          if (row.imageAssetId) collected.push({ assetId: row.imageAssetId, label: referenceText.prop(row.name) })
+          const skipped = selfImageSlotsToSkip(b, 'prop', id)
+          if (row.imageAssetId && !skipped.has('image')) {
+            collected.push({ assetId: row.imageAssetId, label: referenceText.prop(row.name) })
+          }
           if (!row.imageAssetId) missing.push(missingEntityLabel('prop', row.name, locale))
         }
         }

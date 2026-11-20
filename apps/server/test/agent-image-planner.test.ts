@@ -241,6 +241,157 @@ test('Agent 选中实体:参考图含角色/布景/道具绑定图,mode=image_to
   expect(req.brief?.note).toBe('提示词提到了三者')
 })
 
+test('单人定妆重抽不再把旧定妆照追加为参考图', async () => {
+  const avatarAsset = await seedEntityImage('character', 'character_restyle', '酒馆老板', 'avatarAssetId')
+  await seedEntityImage('character', 'character_restyle', '酒馆老板', 'lookAsset')
+  const plan = new AgentImagePlanner({
+    db,
+    storage: storage(),
+    imageGen: fakeImageGen(),
+    llm: {
+      providers: new Map([
+        ['mock', fakeLlm([toolCallStep({ characterIds: ['character_restyle'] }), textStep('已提交')])],
+      ]),
+      defaultProvider: 'mock',
+    },
+    planTimeoutMs: 2000,
+  })
+  const job = await plan.createAgentJob(WS, {
+    prompt: '酒馆老板单人定妆照，去掉怀表链',
+    targetAssetType: 'character_styling',
+    mode: 'image_to_image',
+    referenceAssetIds: [avatarAsset],
+    brief: { references: ['角色「酒馆老板」形象图'] },
+    binding: {
+      entity: 'character',
+      entityId: 'character_restyle',
+      field: 'lookAsset',
+      lookAssetRole: 'reference',
+    },
+  })
+  const request = job.request as { referenceAssetIds: string[]; brief?: { references?: string[] } }
+  expect(request.referenceAssetIds).toEqual([avatarAsset])
+  expect(request.brief?.references).toEqual(['角色「酒馆老板」形象图'])
+})
+
+test('形象图重抽回到纯文生图，不带旧形象图和旧定妆照', async () => {
+  await seedEntityImage('character', 'character_avatar_restyle', '酒馆老板', 'avatarAssetId')
+  await seedEntityImage('character', 'character_avatar_restyle', '酒馆老板', 'lookAsset')
+  const plan = new AgentImagePlanner({
+    db,
+    storage: storage(),
+    imageGen: fakeImageGen(),
+    llm: {
+      providers: new Map([
+        ['mock', fakeLlm([toolCallStep({ characterIds: ['character_avatar_restyle'] }), textStep('已提交')])],
+      ]),
+      defaultProvider: 'mock',
+    },
+    planTimeoutMs: 2000,
+  })
+  const job = await plan.createAgentJob(WS, {
+    prompt: '酒馆老板新的形象照',
+    targetAssetType: 'character_avatar',
+    binding: { entity: 'character', entityId: 'character_avatar_restyle', field: 'avatarAssetId' },
+  })
+  const request = job.request as { mode: string; referenceAssetIds: string[] }
+  expect(request.mode).toBe('text_to_image')
+  expect(request.referenceAssetIds).toEqual([])
+})
+
+test('三视图重抽仍保留当前定妆照作为参考图', async () => {
+  await seedEntityImage('character', 'character_three_view', '酒馆老板', 'avatarAssetId')
+  const stylingAsset = await seedEntityImage('character', 'character_three_view', '酒馆老板', 'lookAsset')
+  const plan = new AgentImagePlanner({
+    db,
+    storage: storage(),
+    imageGen: fakeImageGen(),
+    llm: {
+      providers: new Map([
+        ['mock', fakeLlm([toolCallStep({ characterIds: ['character_three_view'] }), textStep('已提交')])],
+      ]),
+      defaultProvider: 'mock',
+    },
+    planTimeoutMs: 2000,
+  })
+  const job = await plan.createAgentJob(WS, {
+    prompt: '酒馆老板三视图定妆照',
+    targetAssetType: 'character_styling',
+    mode: 'image_to_image',
+    referenceAssetIds: [stylingAsset],
+    brief: { references: ['角色「酒馆老板」定妆照'] },
+    binding: {
+      entity: 'character',
+      entityId: 'character_three_view',
+      field: 'lookAsset',
+      lookAssetRole: 'three_view',
+    },
+  })
+  const request = job.request as { referenceAssetIds: string[] }
+  expect(request.referenceAssetIds[0]).toBe(stylingAsset)
+})
+
+test('布景主图重抽不带旧主图和旧俯视图，俯视图重抽仍以主图为锚点', async () => {
+  const mainAsset = await seedEntityImage('set', 'set_restyle', '酒馆', 'imageAssetId')
+  const topAsset = await seedEntityImage('set', 'set_restyle', '酒馆', 'topViewAssetId')
+  const options = [toolCallStep({ setIds: ['set_restyle'] }), textStep('已提交')] as const
+  const makePlan = () =>
+    new AgentImagePlanner({
+      db,
+      storage: storage(),
+      imageGen: fakeImageGen(),
+      llm: {
+        providers: new Map([['mock', fakeLlm([...options])]]),
+        defaultProvider: 'mock',
+      },
+      planTimeoutMs: 2000,
+    })
+
+  const mainJob = await makePlan().createAgentJob(WS, {
+    prompt: '酒馆主图，去掉吧台左侧酒桶',
+    targetAssetType: 'set_image',
+    binding: { entity: 'set', entityId: 'set_restyle', field: 'imageAssetId' },
+  })
+  const mainRequest = mainJob.request as { mode: string; referenceAssetIds: string[] }
+  expect(mainRequest.mode).toBe('text_to_image')
+  expect(mainRequest.referenceAssetIds).toEqual([])
+
+  const topJob = await makePlan().createAgentJob(WS, {
+    prompt: '酒馆俯视布局图',
+    targetAssetType: 'set_image',
+    mode: 'image_to_image',
+    referenceAssetIds: [mainAsset],
+    binding: { entity: 'set', entityId: 'set_restyle', field: 'topViewAssetId' },
+  })
+  const topRequest = topJob.request as { referenceAssetIds: string[] }
+  expect(topRequest.referenceAssetIds).toEqual([mainAsset])
+  expect(topAsset).not.toEqual(mainAsset)
+})
+
+test('道具图重抽不再把旧道具图追加为参考图', async () => {
+  await seedEntityImage('prop', 'prop_restyle', '黄铜开塞钻', 'imageAssetId')
+  const plan = new AgentImagePlanner({
+    db,
+    storage: storage(),
+    imageGen: fakeImageGen(),
+    llm: {
+      providers: new Map([
+        ['mock', fakeLlm([toolCallStep({ propIds: ['prop_restyle'] }), textStep('已提交')])],
+      ]),
+      defaultProvider: 'mock',
+    },
+    planTimeoutMs: 2000,
+  })
+  const job = await plan.createAgentJob(WS, {
+    prompt: '黄铜开塞钻设定图，去掉木柄',
+    targetAssetType: 'prop_image',
+    binding: { entity: 'prop', entityId: 'prop_restyle', field: 'imageAssetId' },
+  })
+  const request = job.request as { mode: string; referenceAssetIds: string[] }
+  expect(request.mode).toBe('text_to_image')
+  expect(request.referenceAssetIds).toEqual([])
+})
+
 test('Agent 旧 locationIds 入参仍按布景处理', async () => {
   const setAsset = await seedEntityImage('set', 'set_legacy_ids', '旧码头', 'imageAssetId')
   const plan = new AgentImagePlanner({

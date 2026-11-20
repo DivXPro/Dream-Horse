@@ -8,6 +8,7 @@ import { useEntityEvents } from '../src/realtime/useEntityEvents.js'
 class StubEventSource {
   static instances: StubEventSource[] = []
   onmessage: ((message: MessageEvent<string>) => void) | null = null
+  onopen: (() => void) | null = null
   closed = false
   constructor(readonly url: string) {
     StubEventSource.instances.push(this)
@@ -52,4 +53,26 @@ test("entities.changed 携带 kinds:['props'] 时,300ms 防抖后 refresh(['prop
 
   unmount()
   expect(source.closed).toBe(true)
+})
+
+test('SSE 重连后整量刷新实体,补回断线期间丢失的事件', async () => {
+  StubEventSource.instances = []
+  vi.stubGlobal('EventSource', StubEventSource)
+  const refresh = vi.fn(async () => {})
+  const store: EntityStore = { ...createMemoryEntityStore(), refresh }
+  const { unmount } = render(<Probe store={store} eventsUrl="/api/events" />)
+  const source = StubEventSource.instances[0]!
+
+  await act(async () => {
+    source.onopen?.()
+  })
+  expect(refresh).not.toHaveBeenCalled()
+
+  await act(async () => {
+    source.onopen?.()
+  })
+  expect(refresh).toHaveBeenCalledTimes(1)
+  expect(refresh).toHaveBeenCalledWith()
+
+  unmount()
 })

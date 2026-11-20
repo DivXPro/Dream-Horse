@@ -31,10 +31,21 @@ export function useEntityEvents(entityStore: EntityStore, eventsUrl: string, syn
     const source = new EventSource(eventsUrl)
     let timer: ReturnType<typeof setTimeout> | null = null
     const pending = new Set<EntityRefreshKind>()
+    let openedOnce = false
     const pullScript = () => {
       void syncScript?.().catch((error: unknown) => console.error('[script-sync] pull failed:', error))
     }
-    source.onopen = pullScript
+    source.onopen = () => {
+      pullScript()
+      // 断线期间的事件不会补发；重连后整量拉一次，避免实体图停留在旧资产。
+      if (!openedOnce) {
+        openedOnce = true
+        return
+      }
+      void entityStore.refresh().catch((error: unknown) => {
+        console.error('[entity-events] reconnect refresh failed:', error)
+      })
+    }
 
     source.onmessage = (message: MessageEvent<string>) => {
       let payload: EntitiesChangedPayload
