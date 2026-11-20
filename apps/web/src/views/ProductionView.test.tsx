@@ -2135,6 +2135,52 @@ describe('ProductionView 开拍链路(按卷)', () => {
     )
   })
 
+  test('角色与布景资料超出视频 brief 上限时静默截断请求副本', async () => {
+    const { session, entityStore, roll } = shootableWorld()
+    const character = entityStore.getCharacter('character_001')!
+    entityStore.upsertCharacter({
+      ...character,
+      appearance: '外貌'.repeat(426),
+      bio: '小传'.repeat(282),
+      look: {
+        id: character.look?.id ?? 'look_1',
+        name: character.look?.name ?? '默认造型',
+        isDefault: true,
+        stylingNote: '造型'.repeat(251),
+        assets: character.look?.assets ?? [],
+      },
+    })
+    const set = entityStore.getSet('set_001')!
+    entityStore.upsertSet({ ...set, description: '布景'.repeat(286) })
+    upsertProductionShot(session, { rollId: roll.id, durationMs: 5000, imageAssetId: 'asset_sb_1' })
+    const api = fakeApi(() => [], videoProvidersWithReferences())
+    renderView(session, entityStore, api)
+
+    await screen.findByTestId(`flow-shoot-ready-${roll.id}`)
+    expect(screen.queryByTestId(`flow-shoot-brief-truncated-${roll.id}`)).not.toBeInTheDocument()
+    fireEvent.click(screen.getByTestId(`flow-shoot-${roll.id}`))
+    await waitFor(() =>
+      expect(
+        api.calls.some(
+          (call) => call.url.includes('/video-gen/jobs') || call.url.includes('/video-gen/agent-jobs'),
+        ),
+      ).toBe(true),
+    )
+
+    const brief = api.calls.find((call) => call.body?.rollId === roll.id)!.body!.brief as {
+        characters: { appearance?: string; bio?: string; look?: { stylingNote?: string } }[]
+        set: { description?: string }
+      }
+    const sent = brief.characters[0]!
+    for (const text of [sent.appearance, sent.bio, sent.look?.stylingNote, brief.set.description]) {
+      expect(text).toHaveLength(500)
+      expect(text).toMatch(/…$/)
+    }
+    expect(entityStore.getCharacter('character_001')?.appearance).toHaveLength(852)
+    expect(entityStore.getCharacter('character_001')?.look?.stylingNote).toHaveLength(502)
+    expect(entityStore.getSet('set_001')?.description).toHaveLength(572)
+  })
+
   test('未就绪时开拍按钮禁用并列出缺项(含时长约束)', async () => {
     const { session, entityStore, roll } = shootableWorld()
     // 无图、未设时长 → 「至少一个分镜有分镜图」+「存在不足 1s 的分镜段」。

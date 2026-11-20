@@ -42,29 +42,39 @@ export type VideoBrief = {
   note?: string
 }
 
+/** Mirrors the server's `BRIEF_LONG_MAX` validation for structured brief text. */
+export const VIDEO_BRIEF_TEXT_MAX = 500
+
+function compactBriefText(text: string): string {
+  if (text.length <= VIDEO_BRIEF_TEXT_MAX) return text
+  return `${text.slice(0, VIDEO_BRIEF_TEXT_MAX - 1)}…`
+}
+
 function briefCharacter(character: Character): VideoBriefCharacter {
   return {
     characterId: character.id,
     name: character.name,
-    ...(character.appearance ? { appearance: character.appearance } : {}),
-    ...(character.bio ? { bio: character.bio } : {}),
+    ...(character.appearance ? { appearance: compactBriefText(character.appearance) } : {}),
+    ...(character.bio ? { bio: compactBriefText(character.bio) } : {}),
     ...(character.gender ? { gender: character.gender } : {}),
     ...(character.age !== undefined ? { age: character.age } : {}),
     ...(character.occupation ? { occupation: character.occupation } : {}),
     ...(character.avatarAssetId ? { avatarAssetId: character.avatarAssetId } : {}),
     ...(characterLookAssetId(character, 'reference') ? {
       look: {
-        ...(character.look?.stylingNote ? { stylingNote: character.look.stylingNote } : {}),
+        ...(character.look?.stylingNote ? { stylingNote: compactBriefText(character.look.stylingNote) } : {}),
         assets: [{ assetId: characterLookAssetId(character, 'reference')!, role: 'reference', sortOrder: 0 }],
       },
-    } : character.look?.stylingNote ? { look: { stylingNote: character.look.stylingNote } } : {}),
+    } : character.look?.stylingNote
+      ? { look: { stylingNote: compactBriefText(character.look.stylingNote) } }
+      : {}),
   }
 }
 
 function briefSet(set: Set): NonNullable<VideoBrief['set']> {
   return {
     name: set.name,
-    ...(set.description ? { description: set.description } : {}),
+    ...(set.description ? { description: compactBriefText(set.description) } : {}),
     ...(set.imageAssetId ? { imageAssetId: set.imageAssetId } : {}),
   }
 }
