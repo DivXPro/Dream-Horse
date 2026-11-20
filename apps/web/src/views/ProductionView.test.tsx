@@ -1,4 +1,5 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import { ThemeProvider } from 'next-themes'
 import {
@@ -419,7 +420,7 @@ const SCENE_HEADINGS = ['内景. 旧货码头 - 夜', '外景. 茶馆后门 - �
 function makeWorld() {
   const session = createDramaSession({ ...seedFeatureFilm(), dramaId: 'drama_test' })
   const entityStore = createMemoryEntityStore(seedFeatureFilmEntities())
-  // scene_001 的剧本分镜:@林萧,出场角色推导与「引用剧本分镜」都要它。
+  // scene_001 的剧本分镜:@林萧,出场角色推导需要它。
   session.upsertShot({
     id: createId('shot') as Shot['id'],
     episodeId: 'episode_001' as Shot['episodeId'],
@@ -690,12 +691,6 @@ async function showRollToolbar(roll: ProductionRoll) {
   return screen.getByTestId(`flow-roll-node-${roll.id}-toolbar`)
 }
 
-async function openRollActions(roll: ProductionRoll) {
-  const toolbar = await showRollToolbar(roll)
-  fireEvent.click(within(toolbar).getByRole('button', { name: '分镜' }))
-  return toolbar
-}
-
 async function openRollBudget(roll: ProductionRoll) {
   const node = await screen.findByTestId(`flow-roll-node-${roll.id}`)
   fireEvent.mouseEnter(node)
@@ -910,7 +905,7 @@ describe('ProductionView 场次导航与泳道', () => {
     }
   })
 
-  test('「画面分镜」标题位于卡片上方,总时长、生成分镜图与分镜菜单收进上方工具栏', async () => {
+  test('「画面分镜」标题位于卡片上方,总时长、添加分镜与生成分镜图收进上方工具栏', async () => {
     const { session, entityStore } = makeWorld()
     const roll = addRoll(session, { sceneId: 'scene_001' as SceneId })
     const shot = upsertProductionShot(session, { rollId: roll.id })
@@ -934,9 +929,7 @@ describe('ProductionView 场次导航与泳道', () => {
     )
     expect(budget).not.toHaveTextContent('总时长')
     expect(budget.querySelector('svg')).not.toBeNull()
-    const rollActions = within(toolbar).getByRole('button', { name: '分镜' })
-    expect(rollActions).toHaveTextContent('分镜')
-    expect(rollActions.querySelector('svg')).not.toBeNull()
+    expect(within(toolbar).queryByRole('button', { name: '引用剧本分镜' })).not.toBeInTheDocument()
     expect(within(toolbar).getByRole('button', { name: '生成分镜图' })).toBeInTheDocument()
     expect(title.compareDocumentPosition(toolbar)).toBe(Node.DOCUMENT_POSITION_PRECEDING)
     expect(within(node).queryByTestId(`flow-roll-header-${roll.id}`)).not.toBeInTheDocument()
@@ -1108,6 +1101,28 @@ describe('ProductionView 场次导航与泳道', () => {
     )
   })
 
+  test('分镜工具栏在关闭总时长浮层后移开鼠标会隐藏', async () => {
+    const { session, entityStore } = makeWorld()
+    const roll = addRoll(session, { sceneId: 'scene_001' as SceneId })
+    renderView(session, entityStore)
+
+    const node = await screen.findByTestId(`flow-roll-node-${roll.id}`)
+    const toolbar = await showRollToolbar(roll)
+    expect(toolbar).toHaveAttribute('aria-hidden', 'false')
+    fireEvent.mouseLeave(node)
+    await waitFor(() => expect(toolbar).toHaveAttribute('aria-hidden', 'true'))
+
+    const slider = await openRollBudget(roll)
+    fireEvent.mouseLeave(node)
+    await act(async () => {
+      await new Promise((resolve) => window.setTimeout(resolve, 180))
+    })
+    expect(toolbar).toHaveAttribute('aria-hidden', 'false')
+    fireEvent.keyDown(slider, { key: 'Escape' })
+    await waitFor(() => expect(slider).not.toBeInTheDocument())
+    await waitFor(() => expect(toolbar).toHaveAttribute('aria-hidden', 'true'))
+  })
+
   test('选中节点后发生画布数据重建,工具栏仍保持固定', async () => {
     const { session, entityStore } = makeWorld()
     const roll = addRoll(session, { sceneId: 'scene_001' as SceneId })
@@ -1158,8 +1173,8 @@ describe('ProductionView 场次导航与泳道', () => {
         expect(within(node).queryByLabelText('拍摄设置摘要')).not.toBeInTheDocument()
         expect(within(toolbar).getByTestId(`flow-shoot-style-${roll.id}`)).toBeInTheDocument()
         expect(within(toolbar).getByTestId(`flow-shoot-toolbar-model-${roll.id}`)).toBeInTheDocument()
-        expect(within(toolbar).getByTestId(`flow-shoot-aspect-trigger-${roll.id}`)).toBeInTheDocument()
-        expect(within(toolbar).getByTestId(`flow-shoot-resolution-trigger-${roll.id}`)).toBeInTheDocument()
+        expect(within(toolbar).getByTestId(`flow-shoot-aspect-trigger-${roll.id}`)).toHaveTextContent('16:9')
+        expect(within(toolbar).getByTestId(`flow-shoot-resolution-trigger-${roll.id}`)).toHaveTextContent('720p')
         expect(within(toolbar).queryByTestId(`flow-shoot-settings-${roll.id}`)).not.toBeInTheDocument()
         const toolbarShoot = within(toolbar).getByTestId(`flow-shoot-${roll.id}`)
         expect(toolbarShoot).toHaveAttribute('aria-label', '开机拍摄')
@@ -1388,7 +1403,7 @@ describe('ProductionView 场次导航与泳道', () => {
     expect(within(list).queryByTestId('flow-add-shot')).not.toBeInTheDocument()
   })
 
-  test('添加、智能分镜与批量生图均为独立图标按钮,分镜菜单保留剧本引用', async () => {
+  test('添加、智能分镜与批量生图均为独立图标按钮,不提供剧本引用菜单', async () => {
     const { session, entityStore } = makeWorld()
     const roll = addRoll(session, { sceneId: 'scene_001' as SceneId })
     upsertProductionShot(session, { rollId: roll.id })
@@ -1408,12 +1423,8 @@ describe('ProductionView 场次导航与泳道', () => {
     expect(add.textContent).toBe('')
     expect(smart.textContent).toBe('')
     expect(batch.textContent).toBe('')
-    await openRollActions(roll)
-    const menu = await screen.findByRole('menu', { name: '分镜' })
-    expect(within(menu).queryByTestId('flow-add-shot')).not.toBeInTheDocument()
-    expect(within(menu).queryByTestId(`flow-roll-smart-${roll.id}`)).not.toBeInTheDocument()
-    expect(within(menu).queryByTestId(`flow-roll-generate-images-${roll.id}`)).not.toBeInTheDocument()
-    expect(within(menu).getByTestId(`flow-add-shot-script-${roll.id}`)).toBeInTheDocument()
+    expect(within(toolbar).queryByRole('button', { name: '引用剧本分镜' })).not.toBeInTheDocument()
+    expect(screen.queryByTestId(`flow-add-shot-script-${roll.id}`)).not.toBeInTheDocument()
   })
 
   test('总时长浮层仅包裹 Range Slider,不显示辅助说明', async () => {
@@ -1740,25 +1751,6 @@ describe('ProductionView 场次导航与泳道', () => {
     } finally {
       window.removeEventListener(AGENT_PROMPT_EVENT, onPrompt)
     }
-  })
-
-  test('「引用剧本分镜」以剧本文本创建并记录 sourceShotId,归属当前卷', async () => {
-    const { session, entityStore } = makeWorld()
-    const roll = addRoll(session, { sceneId: 'scene_001' as SceneId })
-    renderView(session, entityStore)
-
-    await screen.findByTestId(`flow-roll-node-${roll.id}`)
-    await openRollActions(roll)
-    fireEvent.click(screen.getByTestId(`flow-add-shot-script-${roll.id}`))
-    const scriptShotId = session.getShotsByScene('scene_001' as SceneId)[0]!.id
-    fireEvent.click(
-      await screen.findByTestId(`flow-add-shot-script-${roll.id}-${scriptShotId}`),
-    )
-    const shots = session.getProductionShotsByRoll(roll.id)
-    expect(shots).toHaveLength(1)
-    expect(shots[0]!.text).toBe('林萧提着灯穿过码头')
-    expect(shots[0]!.durationMs).toBe(1000)
-    expect(shots[0]!.sourceShotId).toBe(scriptShotId)
   })
 
   test('开拍节点时间轴:分界柄扩展先挪用余额、耗尽再压右段,末尾柄夹住 15s 上限', async () => {
@@ -2173,11 +2165,9 @@ describe('ProductionView 开拍链路(按卷)', () => {
     expect(brief.shots).toHaveLength(2)
     expect(brief.characters?.map((character) => character.name)).toEqual(['林萧'])
     expect(brief.set?.name).toBe('旧货码头')
-    // 默认设置:不带 artStyle/productionLevel/resolution/aspectRatio。
     expect(body).not.toHaveProperty('artStyle')
     expect(body).not.toHaveProperty('productionLevel')
-    expect(body).not.toHaveProperty('resolution')
-    expect(body).not.toHaveProperty('aspectRatio')
+    expect(body).toMatchObject({ aspectRatio: '16:9', resolution: '720p' })
 
     // POST 回显进入任务列表 → 开拍节点进入拍摄中状态。
     expect(await screen.findByTestId(`flow-shoot-busy-${roll.id}`)).toHaveAttribute(
@@ -2366,6 +2356,7 @@ describe('ProductionView 开拍链路(按卷)', () => {
   })
 
   test('拍摄参数单字段只写当前胶片,切卷继承与覆盖互不影响', async () => {
+    const user = userEvent.setup()
     const { session, entityStore } = makeWorld()
     const shared = {
       budgetSec: 15,
@@ -2394,19 +2385,17 @@ describe('ProductionView 开拍链路(按卷)', () => {
 
     fireEvent.click(screen.getByTestId(`roll-select-${rollB.id}`))
     const triggerB = await screen.findByTestId(`flow-shoot-aspect-trigger-${rollB.id}`)
-    await act(async () => {
-      triggerB.focus()
-      fireEvent.keyDown(triggerB, { key: 'Enter' })
-    })
+    act(() => triggerB.focus())
+    await user.keyboard('{Enter}')
     expect(await screen.findByTestId(`flow-shoot-aspect-${rollB.id}-16:9`)).toHaveAttribute('aria-pressed', 'true')
     expect(screen.getByTestId(`flow-shoot-aspect-${rollB.id}-9:16`)).toHaveAttribute('aria-pressed', 'false')
+    await user.keyboard('{Escape}')
+    await waitFor(() => expect(triggerB).toHaveFocus())
 
     fireEvent.click(screen.getByTestId(`roll-select-${rollA.id}`))
     const triggerA = await screen.findByTestId(`flow-shoot-aspect-trigger-${rollA.id}`)
-    await act(async () => {
-      triggerA.focus()
-      fireEvent.keyDown(triggerA, { key: 'Enter' })
-    })
+    act(() => triggerA.focus())
+    await user.keyboard('{Enter}')
     expect(await screen.findByTestId(`flow-shoot-aspect-${rollA.id}-9:16`)).toHaveAttribute('aria-pressed', 'true')
     expect(session.getProductionSettings()).toEqual(shared)
   })
@@ -2613,7 +2602,8 @@ describe('ProductionView 开拍链路(按卷)', () => {
       available: true,
       capabilities: {
         ...providers.providers[0]!.modelModes[1]!.capabilities,
-        resolutions: ['720p', '1080p', '4k'],
+        aspectRatios: ['9:16'],
+        resolutions: ['1080p', '4k'],
       },
     }
     const { fetchFn, calls } = fakeApi(() => [], providers)
@@ -2625,7 +2615,12 @@ describe('ProductionView 开拍链路(按卷)', () => {
     expect(pro).not.toHaveAttribute('aria-disabled', 'true')
     expect(pro).toHaveTextContent('seedance-pro-v1')
     fireEvent.click(pro)
-    fireEvent.click(within(shootNode).getByTestId(`flow-shoot-resolution-trigger-${roll.id}`))
+    expect(within(shootNode).getByTestId(`flow-shoot-aspect-trigger-${roll.id}`)).toHaveTextContent('9:16')
+    expect(within(shootNode).getByTestId(`flow-shoot-preview-${roll.id}`)).toHaveAttribute('data-aspect-ratio', '9:16')
+    const resolutionTrigger = within(shootNode).getByTestId(`flow-shoot-resolution-trigger-${roll.id}`)
+    expect(resolutionTrigger).toHaveTextContent('1080p')
+    fireEvent.click(resolutionTrigger)
+    expect(await screen.findByTestId(`flow-shoot-resolution-${roll.id}-1080p`)).toHaveAttribute('aria-checked', 'true')
     const resolution4k = await screen.findByTestId(`flow-shoot-resolution-${roll.id}-4k`)
     expect(resolution4k).not.toHaveAttribute('aria-disabled', 'true')
     fireEvent.click(resolution4k)
@@ -2637,6 +2632,7 @@ describe('ProductionView 开拍链路(按卷)', () => {
     const body = calls.find((call) => (call.url.includes('/video-gen/jobs') || call.url.includes('/video-gen/agent-jobs')) && call.body)!.body!
     expect(body.model).toBe('seedance-pro-v1')
     expect(session.getProductionRoll(roll.id)!.model).toBe('seedance-pro-v1')
+    expect(body.aspectRatio).toBe('9:16')
     expect(body.resolution).toBe('4k')
   })
 
@@ -3502,9 +3498,11 @@ describe('ProductionView 图片节点', () => {
   })
 
   test('工具栏下拉选项支持鼠标完整点击与键盘打开', async () => {
+    const user = userEvent.setup()
     const { session, entityStore } = makeWorld()
-    addRoll(session, {
+    const roll = addRoll(session, {
       sceneId: 'scene_001' as SceneId,
+      aspectRatio: '9:16',
       imageNodes: [imageNode()],
     })
     renderView(session, entityStore)
@@ -3515,24 +3513,21 @@ describe('ProductionView 图片节点', () => {
       'button',
       { name: '图片生成画幅' },
     )
-    await act(async () => {
-      fireEvent.pointerDown(trigger, { pointerType: 'mouse', button: 0 })
-      fireEvent.mouseDown(trigger, { button: 0 })
-      fireEvent.mouseUp(trigger, { button: 0 })
-      fireEvent.click(trigger, { detail: 1 })
-    })
+    await user.pointer({ target: trigger, keys: '[MouseLeft>]' })
+    await waitFor(() => expect(trigger).toHaveAttribute('aria-expanded', 'true'))
+    await user.pointer({ target: trigger, keys: '[/MouseLeft]' })
+    expect(trigger).toHaveAttribute('aria-expanded', 'true')
     expect(await screen.findByTestId('image-aspect-option-pimage_1-16:9')).toBeInTheDocument()
 
-    fireEvent.keyDown(trigger, { key: 'Escape' })
+    await user.keyboard('{Escape}')
     await waitFor(() =>
       expect(screen.queryByTestId('image-aspect-option-pimage_1-16:9')).not.toBeInTheDocument(),
     )
-    await act(async () => {
-      trigger.focus()
-      fireEvent.keyDown(trigger, { key: 'Enter' })
-      fireEvent.click(trigger, { detail: 0 })
-    })
-    expect(await screen.findByTestId('image-aspect-option-pimage_1-16:9')).toBeInTheDocument()
+    expect(trigger).toHaveFocus()
+    await user.keyboard('{Enter}')
+    await user.click(await screen.findByTestId('image-aspect-option-pimage_1-16:9'))
+    expect(session.getProductionRoll(roll.id)?.imageNodes?.[0]?.aspectRatio).toBe('16:9')
+    expect(trigger).toHaveAttribute('aria-expanded', 'false')
   })
 
   test('图片卡片按原图实际比例显示,不跟随生成画幅', async () => {

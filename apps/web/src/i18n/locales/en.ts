@@ -1077,14 +1077,11 @@ export const en: typeof zhCN = {
       genShotImage: 'Generate storyboard image',
       generating: 'Generating…',
       rollTitle: 'Storyboard shots',
-      rollActions: 'Shots',
       totalDuration: 'Total duration',
       budgetAria: 'Roll total duration',
       budgetTooSmall:
         'Current shots already total {{total}}s; the total cannot be smaller',
       addShot: 'Add shot',
-      addScriptShot: 'From script shots',
-      emptyScriptShot: '(empty)',
       rollFullHint: 'Reached the {{budget}}s total limit; no more shots can be added',
       rollFullTitle:
         'Reached the {{budget}}s total limit; shorten existing shots or raise the total',
@@ -1102,8 +1099,6 @@ export const en: typeof zhCN = {
       settingsSummary: 'Shoot settings summary',
       styleLabel: 'Style',
       paramsLabel: 'Params',
-      defaultAspect: 'Default aspect',
-      defaultResolution: 'Default resolution',
       shooting: 'Shooting…',
       reshoot: 'Reshoot',
       startShoot: 'Start shooting',

@@ -44,12 +44,7 @@ import {
   DropdownMenuItem,
   DropdownMenuRadioGroup,
   DropdownMenuRadioItem,
-  DropdownMenuSub,
-  DropdownMenuSubContent,
-  DropdownMenuSubTrigger,
   DropdownMenuTrigger,
-  ToolbarDropdownMenu,
-  ToolbarDropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
 import { ImageArea } from '../components/ImageArea.js'
 import {
@@ -141,7 +136,7 @@ function FlowNodeFrame({
   const [chatOpen, setChatOpen] = useState(false)
   const [draft, setDraft] = useState('')
   const rootRef = useRef<HTMLDivElement>(null)
-  const toolbarHideTimer = useRef<number | null>(null)
+  const toolbarHideTimer = useRef<{ id: number; pointerLeft: boolean } | null>(null)
   const { t } = useTranslation()
   const nodeId = useNodeId()
   const updateNodeInternals = useUpdateNodeInternals()
@@ -156,27 +151,34 @@ function FlowNodeFrame({
 
   const cancelToolbarHide = useCallback(() => {
     if (toolbarHideTimer.current === null) return
-    window.clearTimeout(toolbarHideTimer.current)
+    window.clearTimeout(toolbarHideTimer.current.id)
     toolbarHideTimer.current = null
   }, [])
 
   const hasOpenToolbarPopup = useCallback(() => {
     const toolbar = document.querySelector<HTMLElement>(`[data-testid="${testId}-toolbar"]`)
-    return toolbar?.querySelector('[data-popup-open]') !== null
+    return Boolean(toolbar?.querySelector('[aria-haspopup][aria-expanded="true"]'))
   }, [testId])
 
-  const scheduleToolbarHide = useCallback(() => {
+  const scheduleToolbarHide = useCallback((pointerLeft = false) => {
+    const hideAfterPointerLeave = pointerLeft || toolbarHideTimer.current?.pointerLeft === true
     cancelToolbarHide()
     const hideIfIdle = () => {
       if (hasOpenToolbarPopup()) {
-        toolbarHideTimer.current = window.setTimeout(hideIfIdle, 120)
+        scheduleCheck()
         return
       }
       toolbarHideTimer.current = null
       setHovered(false)
       setToolbarHovered(false)
     }
-    toolbarHideTimer.current = window.setTimeout(hideIfIdle, 120)
+    const scheduleCheck = () => {
+      toolbarHideTimer.current = {
+        id: window.setTimeout(hideIfIdle, 120),
+        pointerLeft: hideAfterPointerLeave,
+      }
+    }
+    scheduleCheck()
   }, [cancelToolbarHide, hasOpenToolbarPopup])
 
   useEffect(
@@ -280,7 +282,7 @@ function FlowNodeFrame({
       }}
       onMouseLeave={() => {
         resetHandlePull()
-        scheduleToolbarHide()
+        scheduleToolbarHide(true)
       }}
       onPointerMove={updateHandlePull}
     >
@@ -306,9 +308,10 @@ function FlowNodeFrame({
             setToolbarHovered(true)
           }}
           onMouseLeave={() => {
-            scheduleToolbarHide()
+            scheduleToolbarHide(true)
           }}
           onFocusCapture={() => {
+            if (toolbarHideTimer.current?.pointerLeft) return
             cancelToolbarHide()
             setToolbarHovered(true)
           }}
@@ -1420,8 +1423,8 @@ export function ImageFlowNode({
     ) : null
 
   const renderAspectRatioPicker = () => (
-    <ToolbarDropdownMenu>
-      <ToolbarDropdownMenuTrigger
+    <DropdownMenu>
+      <DropdownMenuTrigger
         render={
           <Button
             type="button"
@@ -1437,7 +1440,7 @@ export function ImageFlowNode({
       >
         <span>{aspectRatio}</span>
         <CaretDown className="size-3.5 opacity-60" />
-      </ToolbarDropdownMenuTrigger>
+      </DropdownMenuTrigger>
       <DropdownMenuContent
         align="start"
         side="bottom"
@@ -1451,6 +1454,7 @@ export function ImageFlowNode({
             <DropdownMenuRadioItem
               key={ratio}
               value={ratio}
+              closeOnClick
               data-testid={`image-aspect-option-${node.id}-${ratio}`}
               className="gap-2 text-xs"
             >
@@ -1460,7 +1464,7 @@ export function ImageFlowNode({
           ))}
         </DropdownMenuRadioGroup>
       </DropdownMenuContent>
-    </ToolbarDropdownMenu>
+    </DropdownMenu>
   )
 
   const toolbarActions =
@@ -2839,7 +2843,6 @@ function RollBudgetControl({
                   type="button"
                   variant="ghost"
                   size="sm"
-                  data-popup-open
                   aria-label={t('production.nodes.budgetAria')}
                   className="nodrag h-7 gap-1.5 rounded-full px-2.5 text-[13px] tabular-nums"
                   data-testid={`flow-roll-budget-${rollId}`}
@@ -2885,7 +2888,7 @@ function RollBudgetControl({
 export function RollFlowNode({ selected }: { selected?: boolean | undefined }) {
   const flow = useProductionFlow()
   const { t, i18n } = useTranslation()
-  const { session, scene, scriptShots, currentRoll } = flow
+  const { session, scene, currentRoll } = flow
   const { roll, shots } = currentRoll
   const [batchSubmitting, setBatchSubmitting] = useState(false)
   const batchSubmittingRef = useRef(false)
@@ -2902,9 +2905,9 @@ export function RollFlowNode({ selected }: { selected?: boolean | undefined }) {
     if (latest) session.upsertProductionRoll({ ...latest, ...patch })
   }
 
-  /** 新增分镜(空白或引用剧本,sourceShotId 仅溯源):默认占 SEGMENT_MIN_SEC,
-   *  时长轴立即生成对应段块,之后拖分界柄/末尾柄调整。 */
-  const addShot = (text: string, sourceShotId?: Shot['id']) => {
+  /** 新增分镜:默认占 SEGMENT_MIN_SEC,时长轴立即生成对应段块,
+   *  之后拖分界柄/末尾柄调整。 */
+  const addShot = (text: string) => {
     if (rollFull) return
     session.upsertProductionShot({
       id: createId('pshot') as ProductionShot['id'],
@@ -2914,7 +2917,6 @@ export function RollFlowNode({ selected }: { selected?: boolean | undefined }) {
       order: shots.length,
       text,
       durationMs: SEGMENT_MIN_SEC * 1000,
-      ...(sourceShotId ? { sourceShotId } : {}),
       createdAt: Date.now(),
     })
   }
@@ -3061,57 +3063,6 @@ export function RollFlowNode({ selected }: { selected?: boolean | undefined }) {
                   : t('production.nodes.generateImages')}
               </TooltipContent>
             </Tooltip>
-            {scriptShots.length > 0 && (
-              <>
-                <span
-                  role="separator"
-                  aria-orientation="vertical"
-                  className="mx-0.5 h-5 w-px shrink-0 bg-border/80"
-                />
-                <ToolbarDropdownMenu>
-                  <ToolbarDropdownMenuTrigger
-                    render={
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        size="sm"
-                        className="nodrag rounded-full px-2.5"
-                      >
-                        <Clapperboard className="size-4" />
-                        {t('production.nodes.rollActions')}
-                        <CaretDown className="size-3.5 opacity-60" />
-                      </Button>
-                    }
-                  />
-                  <DropdownMenuContent
-                    align="start"
-                    sideOffset={8}
-                    aria-label={t('production.nodes.rollActions')}
-                    className="nodrag min-w-40"
-                  >
-                    <DropdownMenuSub>
-                      <DropdownMenuSubTrigger
-                        disabled={rollFull}
-                        data-testid={`flow-add-shot-script-${roll.id}`}
-                      >
-                        {t('production.nodes.addScriptShot')}
-                      </DropdownMenuSubTrigger>
-                      <DropdownMenuSubContent className="nodrag">
-                        {scriptShots.map((scriptShot, scriptIndex) => (
-                          <DropdownMenuItem
-                            key={scriptShot.id}
-                            data-testid={`flow-add-shot-script-${roll.id}-${scriptShot.id}`}
-                            onClick={() => addShot(scriptShot.description, scriptShot.id)}
-                          >
-                            {scriptIndex + 1}. {scriptShot.description || t('production.nodes.emptyScriptShot')}
-                          </DropdownMenuItem>
-                        ))}
-                      </DropdownMenuSubContent>
-                    </DropdownMenuSub>
-                  </DropdownMenuContent>
-                </ToolbarDropdownMenu>
-              </>
-            )}
           </>
         }
       >
@@ -3294,9 +3245,7 @@ export function ShootFlowNode({ selected }: { selected?: boolean | undefined }) 
   const rollNameLabel = rollDisplayName(roll, model.index)
   const firstShot = firstFrameShot(shots)
   const previewAspectRatio =
-    effectiveAspectRatio !== undefined && effectiveAspectRatio !== 'adaptive'
-      ? effectiveAspectRatio
-      : (shootSettings.aspectRatio ?? '16:9')
+    effectiveAspectRatio === 'adaptive' ? '16:9' : (effectiveAspectRatio ?? '16:9')
   const previewSize = imageSizeForAspectRatio(previewAspectRatio)
 
   const patchRoll = (patch: Partial<Omit<typeof roll, 'id' | 'episodeId' | 'sceneId'>>) => {
@@ -3385,7 +3334,6 @@ export function ShootFlowNode({ selected }: { selected?: boolean | undefined }) 
         mode: 'image_to_video',
         durationSec,
         ...(effectiveResolution !== undefined ? { resolution: effectiveResolution } : {}),
-        // 仅提交所选模型支持的画幅;旧设置失效时保留服务端 adaptive 行为。
         ...(effectiveAspectRatio !== undefined ? { aspectRatio: effectiveAspectRatio } : {}),
         firstFrameAssetId,
         brief: {

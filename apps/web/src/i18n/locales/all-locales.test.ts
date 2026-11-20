@@ -101,7 +101,6 @@ describe('语言包漏翻走查', () => {
       'media.resources.subject',
       'media.videoGen.promptSeparator',
       'outline.film.minutePlaceholder',
-      'production.nodes.emptyScriptShot',
       'production.nodes.generating',
       'production.nodes.generatingBadge',
       'production.nodes.reference',

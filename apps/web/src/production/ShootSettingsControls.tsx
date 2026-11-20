@@ -15,8 +15,6 @@ import {
   DropdownMenuRadioGroup,
   DropdownMenuRadioItem,
   DropdownMenuTrigger,
-  ToolbarDropdownMenu,
-  ToolbarDropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
 import type {
   VideoGenCapabilitiesDto,
@@ -62,6 +60,7 @@ const ASPECT_DIRECTION_LABEL_KEYS: Record<string, string> = {
 }
 
 const RESOLUTIONS = [
+  { value: '480p', label: '480p' },
   { value: '720p', label: '720p' },
   { value: '1080p', label: '1080p' },
   { value: '4k', label: '4K' },
@@ -104,6 +103,7 @@ export function resolveShootProviderSettings(
   capabilitiesReady: boolean
   effectiveAspectRatio: ProductionSettings['aspectRatio']
   effectiveResolution: ProductionSettings['resolution']
+  resolutionOptions: Array<(typeof RESOLUTIONS)[number]>
 } {
   const standardMode = provider?.modelModes.find((mode) => mode.id === 'standard')
   const proMode = provider?.modelModes.find((mode) => mode.id === 'pro')
@@ -116,6 +116,8 @@ export function resolveShootProviderSettings(
         ) ?? standardMode)
       : legacySelectedMode
   const capabilities = selectedMode?.capabilities ?? provider?.capabilities
+  const aspectRatio = settings.aspectRatio ?? '16:9'
+  const resolution = settings.resolution ?? '720p'
   return {
     standardMode,
     proMode,
@@ -123,13 +125,16 @@ export function resolveShootProviderSettings(
     capabilities,
     capabilitiesReady: capabilities !== undefined,
     effectiveAspectRatio:
-      settings.aspectRatio !== undefined && aspectRatioSupported(capabilities, settings.aspectRatio)
-        ? settings.aspectRatio
-        : undefined,
+      capabilities === undefined || aspectRatioSupported(capabilities, aspectRatio)
+        ? aspectRatio
+        : ASPECT_RATIOS.find(({ value }) => aspectRatioSupported(capabilities, value))?.value,
     effectiveResolution:
-      settings.resolution !== undefined && capabilities?.resolutions.includes(settings.resolution)
-        ? settings.resolution
-        : undefined,
+      capabilities === undefined || capabilities.resolutions.includes(resolution)
+        ? resolution
+        : RESOLUTIONS.find(({ value }) => capabilities.resolutions.includes(value))?.value,
+    resolutionOptions: RESOLUTIONS.filter(
+      ({ value }) => value !== '480p' || capabilities?.resolutions.includes(value),
+    ),
   }
 }
 
@@ -176,8 +181,8 @@ export function ShootModeControl({
   const { standardMode, proMode, selectedMode } = resolveShootProviderSettings(settings, provider)
   const modeOptions = [standardMode, proMode].flatMap((mode) => (mode ? [mode] : []))
   return (
-    <ToolbarDropdownMenu>
-      <ToolbarDropdownMenuTrigger
+    <DropdownMenu>
+      <DropdownMenuTrigger
         render={
           <Button
             type="button"
@@ -195,7 +200,7 @@ export function ShootModeControl({
           {selectedMode?.model ?? selectedMode?.label ?? t('production.shootSettings.modelHeading')}
         </span>
         <CaretDown className="size-3.5 shrink-0 opacity-60" />
-      </ToolbarDropdownMenuTrigger>
+      </DropdownMenuTrigger>
       <DropdownMenuContent
         side="top"
         align="start"
@@ -217,6 +222,7 @@ export function ShootModeControl({
               <DropdownMenuRadioItem
                 key={mode.id}
                 value={mode.id}
+                closeOnClick
                 disabled={!mode.available}
                 aria-pressed={selectedMode?.id === mode.id}
                 data-testid={`flow-shoot-model-${rollId}-${mode.id}`}
@@ -234,7 +240,7 @@ export function ShootModeControl({
           </DropdownMenuRadioGroup>
         )}
       </DropdownMenuContent>
-    </ToolbarDropdownMenu>
+    </DropdownMenu>
   )
 }
 
@@ -249,8 +255,8 @@ export function ShootAspectRatioControl({
   const { t } = useTranslation()
   const { capabilities, effectiveAspectRatio } = resolveShootProviderSettings(settings, provider)
   return (
-    <ToolbarDropdownMenu>
-      <ToolbarDropdownMenuTrigger
+    <DropdownMenu>
+      <DropdownMenuTrigger
         render={
           <Button
             type="button"
@@ -263,10 +269,12 @@ export function ShootAspectRatioControl({
         }
       >
         <span className="truncate">
-          {effectiveAspectRatio ?? t('production.nodes.defaultAspect')}
+          {effectiveAspectRatio === 'adaptive'
+            ? t('production.shootSettings.direction.adaptive')
+            : (effectiveAspectRatio ?? '—')}
         </span>
         <CaretDown className="size-3.5 shrink-0 opacity-60" />
-      </ToolbarDropdownMenuTrigger>
+      </DropdownMenuTrigger>
       <DropdownMenuContent
         side="top"
         align="start"
@@ -285,6 +293,7 @@ export function ShootAspectRatioControl({
               <DropdownMenuRadioItem
                 key={value}
                 value={value}
+                closeOnClick
                 disabled={disabled}
                 aria-label={`${t(ASPECT_DIRECTION_LABEL_KEYS[direction]!)} ${value}`}
                 aria-pressed={effectiveAspectRatio === value}
@@ -302,7 +311,7 @@ export function ShootAspectRatioControl({
           })}
         </DropdownMenuRadioGroup>
       </DropdownMenuContent>
-    </ToolbarDropdownMenu>
+    </DropdownMenu>
   )
 }
 
@@ -315,10 +324,10 @@ export function ShootResolutionControl({
   onChange,
 }: ShootToolbarControlProps) {
   const { t } = useTranslation()
-  const { capabilities, effectiveResolution } = resolveShootProviderSettings(settings, provider)
+  const { capabilities, effectiveResolution, resolutionOptions } = resolveShootProviderSettings(settings, provider)
   return (
-    <ToolbarDropdownMenu>
-      <ToolbarDropdownMenuTrigger
+    <DropdownMenu>
+      <DropdownMenuTrigger
         render={
           <Button
             type="button"
@@ -333,10 +342,10 @@ export function ShootResolutionControl({
         <span className="truncate">
           {effectiveResolution === '4k'
             ? '4K'
-            : (effectiveResolution ?? t('production.nodes.defaultResolution'))}
+            : (effectiveResolution ?? '—')}
         </span>
         <CaretDown className="size-3.5 shrink-0 opacity-60" />
-      </ToolbarDropdownMenuTrigger>
+      </DropdownMenuTrigger>
       <DropdownMenuContent
         side="top"
         align="start"
@@ -349,12 +358,13 @@ export function ShootResolutionControl({
           value={effectiveResolution ?? ''}
           onValueChange={(value) => onChange({ resolution: value })}
         >
-          {RESOLUTIONS.map(({ value, label }) => {
+          {resolutionOptions.map(({ value, label }) => {
             const disabled = !capabilities?.resolutions.includes(value)
             return (
               <DropdownMenuRadioItem
                 key={value}
                 value={value}
+                closeOnClick
                 disabled={disabled}
                 aria-pressed={effectiveResolution === value}
                 title={disabled ? t('production.shootSettings.unsupportedResolution') : undefined}
@@ -367,7 +377,7 @@ export function ShootResolutionControl({
           })}
         </DropdownMenuRadioGroup>
       </DropdownMenuContent>
-    </ToolbarDropdownMenu>
+    </DropdownMenu>
   )
 }
 
@@ -424,7 +434,7 @@ export function ShootGenerationSettings({
   onChange,
 }: ShootSettingsControlProps & { provider: VideoGenProviderDto | undefined }) {
   const { t } = useTranslation()
-  const { standardMode, proMode, selectedMode, capabilities, effectiveAspectRatio, effectiveResolution } =
+  const { standardMode, proMode, selectedMode, capabilities, effectiveAspectRatio, effectiveResolution, resolutionOptions } =
     resolveShootProviderSettings(settings, provider)
 
   return (
@@ -461,7 +471,7 @@ export function ShootGenerationSettings({
       <section>
         <h4 className="mb-1.5 text-[11px] text-muted-foreground">{t('production.shootSettings.resolutionHeading')}</h4>
         <div className="grid grid-cols-3 gap-1.5">
-          {RESOLUTIONS.map(({ value, label }) => {
+          {resolutionOptions.map(({ value, label }) => {
             const disabled = !capabilities?.resolutions.includes(value)
             return (
               <button
