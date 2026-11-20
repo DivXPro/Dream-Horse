@@ -1702,6 +1702,49 @@ describe('ProductionView 场次导航与泳道', () => {
     })
   })
 
+  test('「生成分镜图」最多同时提交 2 个分镜', async () => {
+    const { session, entityStore } = makeWorld()
+    const roll = addRoll(session, { sceneId: 'scene_001' as SceneId })
+    upsertProductionShot(session, { rollId: roll.id, order: 0, text: '分镜 A' })
+    upsertProductionShot(session, { rollId: roll.id, order: 1, text: '分镜 B' })
+    upsertProductionShot(session, { rollId: roll.id, order: 2, text: '分镜 C' })
+    const api = fakeApi(() => [])
+    const releases: Array<() => void> = []
+    let inFlight = 0
+    let peak = 0
+    let gated = 0
+    const fetchFn = (async (url: RequestInfo | URL, init?: RequestInit) => {
+      if (String(url).includes('/image-gen/agent-jobs') && init?.method === 'POST') {
+        gated += 1
+        inFlight += 1
+        peak = Math.max(peak, inFlight)
+        await new Promise<void>((resolve) => releases.push(resolve))
+        inFlight -= 1
+      }
+      return api.fetchFn(url, init)
+    }) as typeof fetch
+    renderView(session, entityStore, { fetchFn })
+
+    const toolbar = await showRollToolbar(roll)
+    fireEvent.click(within(toolbar).getByTestId(`flow-roll-generate-images-${roll.id}`))
+
+    try {
+      await waitFor(() => expect(gated).toBe(2))
+      expect(peak).toBe(2)
+
+      releases.shift()?.()
+      await waitFor(() => expect(gated).toBe(3))
+      releases.splice(0).forEach((release) => release())
+
+      await waitFor(() => {
+        expect(api.calls.filter((call) => call.url.includes('/image-gen/agent-jobs'))).toHaveLength(3)
+      })
+      expect(peak).toBe(2)
+    } finally {
+      releases.splice(0).forEach((release) => release())
+    }
+  })
+
   test('连续点击批量生图不会重复提交同一批分镜', async () => {
     const { session, entityStore } = makeWorld()
     const roll = addRoll(session, { sceneId: 'scene_001' as SceneId })

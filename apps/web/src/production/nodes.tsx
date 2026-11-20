@@ -20,6 +20,7 @@ import { toast } from 'sonner'
 import { characterLookAssetId } from '../entities/character-look.js'
 import { cn } from '@/lib/utils'
 import { NO_SUGGESTIONS } from '@/lib/no-suggestions'
+import { runWithConcurrency } from '@/lib/concurrency'
 import { useTranslation } from '@/i18n'
 import {
   AlertDialog,
@@ -2447,6 +2448,8 @@ export function TextFlowNode({
   )
 }
 
+const BATCH_IMAGE_CONCURRENCY = 2
+
 /** 单张与批量生图共用同一请求链，确保 references、binding 与同步回填一致。
  *  t 由调用组件传入:extraImages 的 label 是 { key, params },在此按当前
  *  语言展开后送 imageGen(参考说明进 brief,随创建期语言持久化)。 */
@@ -2927,9 +2930,15 @@ export function RollFlowNode({ selected }: { selected?: boolean | undefined }) {
     batchSubmittingRef.current = true
     setBatchSubmitting(true)
     try {
-      const results = await Promise.allSettled(
-        missingImageShots.map((shot) => generateProductionShotImage(flow, shot, t)),
-      )
+      const results: PromiseSettledResult<void>[] = []
+      await runWithConcurrency(missingImageShots, BATCH_IMAGE_CONCURRENCY, async (shot) => {
+        try {
+          await generateProductionShotImage(flow, shot, t)
+          results.push({ status: 'fulfilled', value: undefined })
+        } catch (reason) {
+          results.push({ status: 'rejected', reason })
+        }
+      })
       const failed = results.filter((result) => result.status === 'rejected').length
       if (failed > 0) {
         toast.error(t('production.toast.batchFailed', { failed }))
