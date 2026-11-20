@@ -28,6 +28,8 @@ import type { ImageGenJobDto } from '../imagegen/api.js'
 import { AGENT_PROMPT_EVENT } from '../agent/prompt-request.js'
 import { toast } from 'sonner'
 
+const xyflowMocks = vi.hoisted(() => ({ updateNodeInternals: vi.fn() }))
+
 vi.mock('sonner', () => ({
   toast: { success: vi.fn(), info: vi.fn(), error: vi.fn() },
 }))
@@ -339,7 +341,7 @@ vi.mock('@xyflow/react', async () => {
   Background: () => null,
   Controls: () => null,
   useNodeId: () => React.useContext(NodeIdContext),
-  useUpdateNodeInternals: () => () => undefined,
+  useUpdateNodeInternals: () => xyflowMocks.updateNodeInternals,
   Handle: ({
     id,
     type,
@@ -4147,6 +4149,59 @@ describe('ProductionView 图片节点自动参考', () => {
     expect(within(set).getByTestId('rf-handle-source')).toBeInTheDocument()
   })
 
+  test('磁吸位移过渡结束后重新测量连接点', async () => {
+    const { session, entityStore } = readyImageWorld()
+    renderView(session, entityStore)
+
+    const node = await screen.findByTestId('flow-image-node-pimage_2')
+    const inputHandle = within(node).getByTestId('rf-handle-character')
+    const inputPort = within(node).getByTestId('image-input-character-pimage_2')
+    xyflowMocks.updateNodeInternals.mockClear()
+
+    const handleTransitionEnd = new Event('transitionend', { bubbles: true })
+    Object.defineProperty(handleTransitionEnd, 'propertyName', { value: 'translate' })
+    fireEvent(inputHandle, handleTransitionEnd)
+    expect(xyflowMocks.updateNodeInternals).toHaveBeenCalledWith('image:pimage_2')
+
+    xyflowMocks.updateNodeInternals.mockClear()
+    const portTransitionEnd = new Event('transitionend', { bubbles: true })
+    Object.defineProperty(portTransitionEnd, 'propertyName', { value: 'translate' })
+    fireEvent(inputPort, portTransitionEnd)
+    expect(xyflowMocks.updateNodeInternals).not.toHaveBeenCalled()
+  })
+
+  test('选中节点不会展开连接点', async () => {
+    const { session, entityStore } = readyImageWorld()
+    renderView(session, entityStore)
+
+    const node = await screen.findByTestId('flow-image-node-pimage_2')
+    const sourceHandle = within(node).getByTestId('rf-handle-source')
+    fireEvent.click(screen.getByTestId('rf-select-image:pimage_2'))
+
+    await waitFor(() => expect(node).toHaveAttribute('data-flow-expanded', 'false'))
+    expect(sourceHandle).toHaveClass('w-0.5!', '[--flow-port-base-x:-28px]')
+    expect(sourceHandle.className).not.toContain('group-data-[flow-expanded=true]/flow:w-6!')
+  })
+
+  test('拍摄节点选中后多类型入口仍随指针离开隐藏', async () => {
+    const { session, entityStore, roll } = readyImageWorld()
+    renderView(session, entityStore)
+
+    const node = await screen.findByTestId(`flow-shoot-node-${roll.id}`)
+    const label = screen.getByTestId('shoot-input-label-image-shoot')
+    fireEvent.click(screen.getByTestId('rf-select-shoot'))
+
+    await waitFor(() => expect(node).toHaveAttribute('data-flow-expanded', 'false'))
+    expect(label).toHaveClass('translate-x-1', 'opacity-0')
+
+    fireEvent.mouseEnter(node)
+    expect(node).toHaveAttribute('data-flow-expanded', 'true')
+
+    fireEvent.mouseLeave(node)
+    await waitFor(() => expect(node).toHaveAttribute('data-flow-expanded', 'false'))
+    expect(label).toHaveClass('translate-x-1', 'opacity-0')
+  })
+
   test('多类型入口未聚焦时汇到边线同一点,聚焦后回到各自类型位置', async () => {
     const { session, entityStore } = readyImageWorld()
     renderView(session, entityStore)
@@ -4240,6 +4295,10 @@ describe('ProductionView 图片节点自动参考', () => {
       'data-flow-expanded',
       'true',
     )
+    const sourceHandle = within(screen.getByTestId('flow-image-node-pimage_2')).getByTestId(
+      'rf-handle-source',
+    )
+    expect(sourceHandle).toHaveClass('w-6!', '[--flow-port-base-x:0px]')
     const visual = within(screen.getByTestId('image-input-character-pimage_2')).getByTestId(
       'handle-visual-left',
     )
@@ -4269,6 +4328,7 @@ describe('ProductionView 图片节点自动参考', () => {
       'data-flow-expanded',
       'false',
     )
+    expect(sourceHandle).toHaveClass('w-0.5!', '[--flow-port-base-x:-28px]')
     expect(screen.getByTestId('flow-roll-node-' + session.getProductionRollsByScene('scene_001' as SceneId)[0]!.id)).toHaveAttribute(
       'data-flow-near',
       'false',

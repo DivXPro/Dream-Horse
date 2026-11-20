@@ -148,7 +148,7 @@ function FlowNodeFrame({
   const toolbarMounted = toolbarVisible || toolbarPersistent
   const { nearNodeId, connecting } = useProductionFlow()
   const near = connecting || (nodeId !== null && nearNodeId === nodeId)
-  const portsExpanded = expanded || near
+  const portsExpanded = hovered || toolbarHovered || chatOpen || near
 
   const cancelToolbarHide = useCallback(() => {
     if (toolbarHideTimer.current === null) return
@@ -203,7 +203,7 @@ function FlowNodeFrame({
     }
     frame = window.requestAnimationFrame(syncPortBounds)
     return () => window.cancelAnimationFrame(frame)
-  }, [expanded, nodeId, updateNodeInternals])
+  }, [expanded, near, nodeId, updateNodeInternals])
 
   const syncHandleBounds = useCallback(() => {
     if (nodeId === null || boundsSyncFrame.current !== null) return
@@ -262,6 +262,14 @@ function FlowNodeFrame({
     syncHandleBounds()
   }
 
+  const syncHandleBoundsAfterTransition = (event: React.TransitionEvent<HTMLDivElement>) => {
+    if (nodeId === null) return
+    if (!(event.target instanceof HTMLElement)) return
+    if (!event.target.matches('[data-magnetic-anchor]')) return
+    if (event.propertyName !== 'translate' && event.propertyName !== 'transform') return
+    updateNodeInternals(nodeId)
+  }
+
   const sendToAgent = () => {
     const message = draft.trim()
     if (!message) return
@@ -286,6 +294,7 @@ function FlowNodeFrame({
         scheduleToolbarHide(true)
       }}
       onPointerMove={updateHandlePull}
+      onTransitionEnd={syncHandleBoundsAfterTransition}
     >
       {toolbarMounted && (
         <NodeToolbar
@@ -602,7 +611,10 @@ function FlowSourceHandle({ className }: { className?: string }) {
           'calc(var(--flow-port-base-x, 0px) + var(--handle-pull-x, 0px)) var(--handle-pull-y, 0px)',
       }}
       className={cn(
-        'right-[-27px]! h-6! w-0.5! min-w-0! [--flow-port-base-x:-28px] border-0! bg-transparent! transition-transform duration-200 ease-out group-data-[flow-expanded=true]/flow:w-6! group-data-[flow-expanded=true]/flow:[--flow-port-base-x:0px]',
+        'right-[-27px]! h-6! min-w-0! border-0! bg-transparent! transition-[width,translate] duration-200 ease-out',
+        revealed
+          ? 'w-6! [--flow-port-base-x:0px]'
+          : 'w-0.5! [--flow-port-base-x:-28px]',
         className,
       )}
     >
@@ -619,7 +631,6 @@ function NodeInputPort({
   Icon,
   current,
   total,
-  selected,
   connected,
   revealed,
   rowIndex = 0,
@@ -633,7 +644,6 @@ function NodeInputPort({
   Icon: typeof ImageIcon
   current: number
   total: number
-  selected: boolean
   connected: boolean
   revealed: boolean
   rowIndex?: number
@@ -652,7 +662,7 @@ function NodeInputPort({
         data-testid={`${testIdPrefix}-input-label-${kind}-${nodeId}`}
         className={cn(
           'pointer-events-none flex items-center gap-1.5 whitespace-nowrap text-[11px] leading-4 font-medium text-muted-foreground/90 transition-[opacity,translate] duration-200 ease-out',
-          selected || revealed
+          revealed
             ? 'translate-x-0 opacity-100'
             : 'translate-x-1 opacity-0 group-hover/flow:translate-x-0 group-hover/flow:opacity-100 group-focus-within/flow:translate-x-0 group-focus-within/flow:opacity-100 group-data-[flow-near=true]/flow:translate-x-0 group-data-[flow-near=true]/flow:opacity-100',
         )}
@@ -690,7 +700,6 @@ function ImageInputPort({
   label,
   current,
   total,
-  selected,
   connected,
   revealed,
   rowIndex,
@@ -701,7 +710,6 @@ function ImageInputPort({
   label: string
   current: number
   total: number
-  selected: boolean
   connected: boolean
   revealed: boolean
   rowIndex: number
@@ -717,7 +725,6 @@ function ImageInputPort({
       Icon={input.Icon}
       current={current}
       total={total}
-      selected={selected}
       connected={connected}
       revealed={revealed}
       rowIndex={rowIndex}
@@ -1651,7 +1658,6 @@ export function ImageFlowNode({
                 label={t(input.labelKey)}
                 current={count.current}
                 total={count.total}
-                selected={selected === true}
                 connected={count.current > 0}
                 revealed={flow.nearNodeId === `image:${node.id}` || flow.connecting}
                 rowIndex={index}
@@ -2292,7 +2298,6 @@ export function TextFlowNode({
               Icon={input.Icon}
               current={count.current}
               total={count.total}
-              selected={selected === true}
               connected={count.current > 0}
               revealed={flow.nearNodeId === `text:${node.id}` || flow.connecting}
               rowIndex={index}
@@ -3637,7 +3642,6 @@ export function ShootFlowNode({ selected }: { selected?: boolean | undefined }) 
               Icon={input.Icon}
               current={input.current}
               total={input.total}
-              selected={selected === true}
               connected={input.connected}
               revealed={flow.nearNodeId === 'shoot' || flow.connecting}
               rowIndex={index}
