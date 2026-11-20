@@ -29,7 +29,8 @@ import { GenerationQueue } from '../components/GenerationQueue.js'
 export function PiChat() {
   const runtime = useAppRuntime()
   const { route } = useHashRoute()
-  const [open, setOpen] = useState(false)
+  const [panelVisibility, setPanelVisibility] = useState<'unopened' | 'open' | 'minimized'>('unopened')
+  const open = panelVisibility === 'open'
   const [historyOpen, setHistoryOpen] = useState(false)
   const [configured, setConfigured] = useState<boolean | null>(null)
   const [pendingPrompt, setPendingPrompt] = useState<AgentPromptRequest | null>(null)
@@ -81,7 +82,7 @@ export function PiChat() {
         setPendingPrompt(request as AgentPromptRequest)
       }
       setHistoryOpen(false)
-      setOpen(true)
+      setPanelVisibility('open')
     }
     window.addEventListener(AGENT_PROMPT_EVENT, onPrompt)
     return () => window.removeEventListener(AGENT_PROMPT_EVENT, onPrompt)
@@ -108,7 +109,7 @@ export function PiChat() {
       // Escape 先收历史列表,再关整个面板。
       if (e.key !== 'Escape' || e.defaultPrevented) return
       if (historyOpen) setHistoryOpen(false)
-      else setOpen(false)
+      else setPanelVisibility('minimized')
     }
     document.addEventListener('keydown', onKey)
     return () => document.removeEventListener('keydown', onKey)
@@ -121,13 +122,13 @@ export function PiChat() {
 
   return (
     <>
-      {open && (
-        <div className="fixed bottom-4 right-4 z-50 h-[60vh] w-[400px] max-w-[calc(100vw-2rem)]">
+      {panelVisibility !== 'unopened' && (
+        <div hidden={!open} className="fixed bottom-4 right-4 z-50 h-[60vh] w-[400px] max-w-[calc(100vw-2rem)]">
         <div
           data-testid="pi-panel"
           className="relative z-10 flex h-full w-full flex-col overflow-hidden rounded-[22px] border border-border bg-card text-card-foreground shadow-xl"
         >
-          <header data-testid="pi-chat-header" className="flex items-center gap-1 px-2 py-1">
+          {open && <header data-testid="pi-chat-header" className="flex items-center gap-1 px-2 py-1">
             <Tooltip delay={400}>
               <TooltipTrigger render={<Button variant="ghost" size="icon" className="size-10 shrink-0 rounded-lg p-0.5" aria-label={t('agent.profile.customize')} onClick={() => setProfileOpen(true)} />}>
                 <AgentAvatar profile={profile} testId="agent-header-avatar" />
@@ -174,7 +175,7 @@ export function PiChat() {
               <Tooltip delay={400}>
                 <TooltipTrigger
                   render={
-                    <Button variant="ghost" size="icon" aria-label={t('agent.history.close')} onClick={() => setOpen(false)} />
+                    <Button variant="ghost" size="icon" aria-label={t('agent.history.close')} onClick={() => setPanelVisibility('minimized')} />
                   }
                 >
                   <Minus className="size-4" />
@@ -182,7 +183,7 @@ export function PiChat() {
                 <TooltipContent>{t('agent.history.close')}</TooltipContent>
               </Tooltip>
             </div>
-          </header>
+          </header>}
           <div className="relative flex min-h-0 flex-1 flex-col">
             <div
               aria-hidden={historyOpen}
@@ -212,7 +213,7 @@ export function PiChat() {
                 <div className="flex flex-1 items-center justify-center text-sm text-muted-foreground">{t('common.loading')}</div>
               )}
             </div>
-            <SessionHistoryList
+            {open && <SessionHistoryList
               open={historyOpen}
               sessions={sessions.sessions}
               activeId={sessions.activeId}
@@ -223,7 +224,7 @@ export function PiChat() {
               onUpdate={(sessionId, patch) => {
                 void sessions.update(sessionId, patch)
               }}
-            />
+            />}
           </div>
         </div>
         </div>
@@ -239,7 +240,7 @@ export function PiChat() {
         <button
           type="button"
           aria-label={t('agent.openChat')}
-          onClick={() => setOpen(true)}
+          onClick={() => setPanelVisibility('open')}
           className="fixed bottom-4 right-4 z-50 size-16 appearance-none border-0 bg-transparent p-0 transition-transform hover:scale-105"
         >
           <AgentAvatar profile={profile} testId="agent-chat-avatar" />

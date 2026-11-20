@@ -8,6 +8,7 @@ import { PiChat } from './PiChat.js'
 import { AppRuntimeContext } from '../runtime.js'
 import type { AppRuntime } from '../runtime.js'
 import type { AgentSessionDto } from './api.js'
+import { requestAgentPrompt } from './prompt-request.js'
 import { WritingStartView } from '../views/WritingStartView.js'
 
 vi.mock('sonner', () => ({
@@ -257,7 +258,7 @@ describe('PiChat', () => {
     await waitFor(() => expect(screen.getByTestId('pi-session-list')).toHaveAttribute('data-state', 'closed'))
     expect(screen.getByTestId('pi-panel')).toBeDefined()
     fireEvent.keyDown(document, { key: 'Escape' })
-    await waitFor(() => expect(screen.queryByTestId('pi-panel')).toBeNull())
+    await waitFor(() => expect(screen.queryByTestId('pi-panel')).not.toBeVisible())
     // 面板关闭后浮动入口恢复。
     expect(screen.getByRole('button', { name: 'Dream Loom（织梦机）' })).toBeDefined()
   })
@@ -595,6 +596,71 @@ describe('PiChat', () => {
       role: 'user',
       parts: [{ type: 'text', text: prompt }],
     })
+  })
+
+  test('收起自动分镜会话后继续接收流式回复，重开显示最新进度', async () => {
+    const prompt = '请为当前场景自动分镜'
+    const session = makeSession('s-storyboard', '自动分镜', Date.now())
+    const fallback = chatFetch([])
+    let stream!: ReadableStreamDefaultController<UIMessageChunk>
+    let signal: AbortSignal | null | undefined
+    const fetchFn = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input)
+      if (url.endsWith('/agent/sessions') && init?.method === 'POST') return jsonResponse({ session })
+      if (url.endsWith('/agent/sessions/s-storyboard/title') && init?.method === 'POST') return jsonResponse({ session })
+      if (url.endsWith('/agent/chat')) {
+        signal = init?.signal
+        return createUIMessageStreamResponse({
+          stream: new ReadableStream<UIMessageChunk>({
+            start(controller) {
+              stream = controller
+              stream.enqueue({ type: 'start', messageId: 'storyboard-response' })
+              stream.enqueue({ type: 'start-step' })
+            },
+          }),
+        })
+      }
+      return fallback(input)
+    })
+    render(<AppRuntimeContext.Provider value={makeRuntime(fetchFn)}><PiChat /></AppRuntimeContext.Provider>)
+
+    await act(async () => { requestAgentPrompt(prompt) })
+    await screen.findByText(prompt)
+    await waitFor(() => expect(signal?.aborted).toBe(false))
+    fireEvent.click(screen.getByRole('button', { name: '关闭' }))
+    expect(screen.queryByRole('button', { name: '停止' })).toBeNull()
+    expect(signal?.aborted).toBe(false)
+
+    await act(async () => {
+      stream.enqueue({ type: 'reasoning-start', id: 'reasoning' })
+      stream.enqueue({ type: 'reasoning-delta', id: 'reasoning', delta: '先梳理场景动作。' })
+      stream.enqueue({ type: 'reasoning-end', id: 'reasoning' })
+      stream.enqueue({ type: 'text-start', id: 'reply' })
+      stream.enqueue({ type: 'text-delta', id: 'reply', delta: '已梳理镜头。' })
+    })
+    fireEvent.click(screen.getByRole('button', { name: /Dream Loom（织梦机）/ }))
+    expect(screen.getByText(prompt)).toBeVisible()
+    expect(await screen.findByText('已梳理镜头。')).toBeVisible()
+    fireEvent.click(screen.getByRole('button', { name: '展开思考过程' }))
+    expect(screen.getByText('先梳理场景动作。')).toBeVisible()
+    expect(screen.getByRole('button', { name: '停止' })).toBeEnabled()
+
+    fireEvent.click(screen.getByRole('button', { name: '关闭' }))
+    await act(async () => {
+      stream.enqueue({ type: 'text-delta', id: 'reply', delta: '分镜已完成。' })
+      stream.enqueue({ type: 'text-end', id: 'reply' })
+      stream.enqueue({ type: 'finish-step' })
+      stream.enqueue({ type: 'finish', finishReason: 'stop' })
+      stream.close()
+    })
+    await waitFor(() => expect(fetchFn).toHaveBeenCalledWith(
+      expect.stringContaining('/sessions/s-storyboard/messages'),
+      undefined,
+    ))
+    fireEvent.click(screen.getByRole('button', { name: /Dream Loom（织梦机）/ }))
+    expect(await screen.findByText('已梳理镜头。分镜已完成。')).toBeVisible()
+    expect(screen.queryByRole('button', { name: '停止' })).toBeNull()
+    expect(fetchFn.mock.calls.filter(([input]) => String(input).endsWith('/agent/chat'))).toHaveLength(1)
   })
 
   test('欢迎页 Prompt Bar 进入剧本页、打开 Agent 对话并发送创作意图', async () => {
