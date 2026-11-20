@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import { createUIMessageStreamResponse } from 'ai'
 import type { UIMessageChunk } from 'ai'
@@ -106,6 +106,83 @@ function sessionFetch(
 }
 
 describe('PiChat', () => {
+  test('the count button expands and collapses its own live queue without opening chat', async () => {
+    const chat = chatFetch([])
+    const image = { id: 'image-1', kind: 'image', status: 'running', label: '月下的布景' }
+    const video = { id: 'video-1', kind: 'video', status: 'queued', label: '车站的开场镜头' }
+    let jobs: typeof image[] = []
+    const fetchFn: typeof fetch = (input) =>
+      String(input) === '/api/dramas/dreamloom/generation-jobs/active'
+        ? Promise.resolve(jsonResponse({ jobs }))
+        : chat(input)
+    const runtime = {
+      ...makeRuntime(fetchFn),
+      imageGen: { baseUrl: '/api', dramaId: 'dreamloom', fetchFn },
+    }
+
+    vi.useFakeTimers()
+    try {
+      await act(async () => {
+        render(<AppRuntimeContext.Provider value={runtime}><PiChat /></AppRuntimeContext.Provider>)
+      })
+      expect(screen.queryByRole('button', { name: /生成任务队列/ })).toBeNull()
+      jobs = [image, video]
+      await act(async () => { await vi.advanceTimersByTimeAsync(2_000) })
+      const launcher = screen.getByRole('button', { name: 'Dream Loom（织梦机）' })
+      const trigger = screen.getByRole('button', { name: /生成任务队列.*2/ })
+      expect(launcher).not.toContainElement(trigger)
+      expect(trigger).toHaveAttribute('aria-expanded', 'false')
+      expect(screen.queryByRole('region', { name: '生成任务队列' })).toBeNull()
+
+      await act(async () => { fireEvent.click(trigger) })
+      expect(screen.queryByTestId('pi-panel')).toBeNull()
+      expect(screen.getByRole('button', { name: '收起生成任务队列' })).toBe(trigger)
+      expect(trigger).toHaveAttribute('aria-expanded', 'true')
+      const region = screen.getByRole('region', { name: '生成任务队列' })
+      expect(trigger).toHaveAttribute('aria-controls', region.id)
+      const activeCount = screen.getByText('2 项进行中')
+      expect(trigger).not.toContainElement(activeCount)
+      await act(async () => { fireEvent.click(activeCount) })
+      expect(trigger).toHaveAttribute('aria-expanded', 'true')
+      const queue = within(region)
+      const [imageRow, videoRow] = queue.getAllByRole('listitem')
+      expect(imageRow).toHaveTextContent(/^月下的布景生成中$/)
+      expect(videoRow).toHaveTextContent(/^车站的开场镜头排队中$/)
+
+      await act(async () => { fireEvent.click(trigger) })
+      expect(trigger).toHaveAttribute('aria-expanded', 'false')
+      expect(screen.queryByRole('region', { name: '生成任务队列' })).toBeNull()
+      expect(screen.getByRole('button', { name: /生成任务队列.*2/ })).toBe(trigger)
+      await act(async () => { fireEvent.click(trigger) })
+
+      jobs = [video]
+      await act(async () => { await vi.advanceTimersByTimeAsync(2_000) })
+      expect(queue.queryByText(image.label)).toBeNull()
+      expect(queue.getByText(video.label)).toBeInTheDocument()
+      expect(screen.getByText('1 项进行中')).toBeInTheDocument()
+      jobs = []
+      await act(async () => { await vi.advanceTimersByTimeAsync(2_000) })
+      expect(queue.queryByText(video.label)).toBeNull()
+      expect(queue.getByText('暂无进行中的任务')).toBeInTheDocument()
+      expect(screen.getByText('0 项进行中')).toBeInTheDocument()
+      await act(async () => { fireEvent.click(trigger) })
+      expect(trigger).not.toBeInTheDocument()
+
+      await act(async () => { fireEvent.click(launcher) })
+      expect(screen.getByTestId('pi-panel')).toBeInTheDocument()
+
+      jobs = [image]
+      await act(async () => { await vi.advanceTimersByTimeAsync(2_000) })
+      await act(async () => { fireEvent.click(screen.getByRole('button', { name: /生成任务队列.*1/ })) })
+      const collapse = screen.getByRole('button', { name: '收起生成任务队列' })
+      await act(async () => { fireEvent.keyDown(collapse, { key: 'Escape' }) })
+      expect(screen.queryByRole('region', { name: '生成任务队列' })).toBeNull()
+      expect(screen.getByTestId('pi-panel')).toBeInTheDocument()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   test('头像位于标题前、历史入口位于标题右侧，个性化保存到服务端并同步入口', async () => {
     let profile: unknown = { name: '小织', avatarId: 'agent-13' }
     const fetchFn = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {

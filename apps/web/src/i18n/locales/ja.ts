@@ -163,6 +163,22 @@ export const ja: typeof zhCN = {
     female: '女性',
     other: 'その他',
   },
+  generationQueue: {
+    title: '生成キュー',
+    shortTitle: 'キュー',
+    open: '生成キュー、処理中 {{total}} 件',
+    active: '処理中 {{total}} 件',
+    close: '生成キューを閉じる',
+    empty: '処理中のタスクはありません',
+    kind: { image: '画像生成', video: '動画生成' },
+    status: {
+      queued: '順番待ち',
+      preparing_subject: '準備中',
+      submitting_video: '送信中',
+      running: '生成しています',
+      finalizing: '仕上げ中',
+    },
+  },
   agent: {
     openChat: 'Dream Loom',
     profile: {

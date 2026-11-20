@@ -4,6 +4,7 @@ import { join } from 'node:path'
 import { afterAll, beforeAll, describe, expect, test } from 'vitest'
 import type { FastifyInstance } from 'fastify'
 import { MockLanguageModelV4 } from 'ai/test'
+import { imageGenJobs, videoGenJobs } from '../src/db/schema.js'
 import { buildServer } from '../src/server.js'
 import { createLocalObjectStorage } from '../src/storage/local.js'
 import { isAssetType } from '../src/storage/assets.js'
@@ -12,7 +13,7 @@ import { ImageGenError } from '../src/imagegen/errors.js'
 import { ImageGenService } from '../src/imagegen/service.js'
 import { registerTestDramas } from './fixtures/register-dramas.js'
 
-const DRAMA_IDS = ['w-list', 'w-nothing', 'w1', 'wp', 'wr']
+const DRAMA_IDS = ['w-list', 'w-nothing', 'w1', 'wp', 'wr', 'w-count', 'w-count-other']
 
 // 1x1 transparent PNG
 const TINY_PNG = Buffer.from(
@@ -120,6 +121,33 @@ describe('image-gen routes', () => {
   let app: FastifyInstance
   let dir: string
   const asyncProvider = fakeAsyncProvider()
+
+  test('lists all active image and video jobs for the requested drama', async () => {
+    const row = { dramaId: 'w-count', provider: 'fake', requestJson: {}, createdAt: 1, updatedAt: 1 }
+    await app.db.insert(imageGenJobs).values([
+      { ...row, id: 'count-image-active', status: 'queued', createdAt: 0, requestJson: { prompt: '  城市\n街景  ' } },
+      ...Array.from({ length: 101 }, (_, index) => ({
+        ...row, id: `count-image-complete-${index}`, status: 'succeeded' as const,
+      })),
+      { ...row, id: 'count-image-other', dramaId: 'w-count-other', status: 'running' },
+    ])
+    await app.db.insert(videoGenJobs).values([
+      { ...row, id: 'count-video-preparing', status: 'preparing_subject' },
+      { ...row, id: 'count-video-submitting', status: 'submitting_video' },
+      { ...row, id: 'count-video-finalizing', status: 'finalizing' },
+      { ...row, id: 'count-video-failed', status: 'failed' },
+    ])
+    const response = await app.inject('/api/dramas/w-count/generation-jobs/active')
+    expect(response.statusCode).toBe(200)
+    expect(response.json()).toEqual({
+      jobs: [
+        { id: 'count-video-finalizing', kind: 'video', status: 'finalizing', label: null },
+        { id: 'count-video-preparing', kind: 'video', status: 'preparing_subject', label: null },
+        { id: 'count-video-submitting', kind: 'video', status: 'submitting_video', label: null },
+        { id: 'count-image-active', kind: 'image', status: 'queued', label: '城市 街景' },
+      ],
+    })
+  })
 
   beforeAll(async () => {
     const providers = new Map<string, ImageGenProvider>([

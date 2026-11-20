@@ -20,6 +20,7 @@ import { AgentAvatar } from './AgentAvatar.js'
 import { AgentProfileDialog } from './AgentProfileDialog.js'
 import { DEFAULT_AGENT_PROFILE, getAgentProfile, saveAgentProfile } from './profile.js'
 import type { AgentProfile } from './profile.js'
+import { GenerationQueue } from '../components/GenerationQueue.js'
 
 /**
  * The global Dream Loom（织梦机） chat: a floating bubble (bottom-right) that expands into a
@@ -105,7 +106,7 @@ export function PiChat() {
     if (!open) return
     const onKey = (e: KeyboardEvent) => {
       // Escape 先收历史列表,再关整个面板。
-      if (e.key !== 'Escape') return
+      if (e.key !== 'Escape' || e.defaultPrevented) return
       if (historyOpen) setHistoryOpen(false)
       else setOpen(false)
     }
@@ -244,6 +245,7 @@ export function PiChat() {
           <AgentAvatar profile={profile} testId="agent-chat-avatar" />
         </button>
       )}
+      <GenerationQueue chatOpen={open} />
     </>
   )
 }

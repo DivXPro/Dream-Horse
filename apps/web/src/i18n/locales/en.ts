@@ -162,6 +162,22 @@ export const en: typeof zhCN = {
     female: 'Female',
     other: 'Other',
   },
+  generationQueue: {
+    title: 'Generation queue',
+    shortTitle: 'Queue',
+    open: 'Generation queue, {{total}} active',
+    active: '{{total}} active',
+    close: 'Collapse generation queue',
+    empty: 'No active tasks',
+    kind: { image: 'Image generation', video: 'Video generation' },
+    status: {
+      queued: 'Queued',
+      preparing_subject: 'Preparing',
+      submitting_video: 'Submitting',
+      running: 'Generating',
+      finalizing: 'Finishing',
+    },
+  },
   agent: {
     openChat: 'Dream Loom',
     profile: {

@@ -156,6 +156,22 @@ export const zhCN = {
     female: '女',
     other: '其他',
   },
+  generationQueue: {
+    title: '生成任务队列',
+    shortTitle: '队列',
+    open: '生成任务队列，{{total}} 项进行中',
+    active: '{{total}} 项进行中',
+    close: '收起生成任务队列',
+    empty: '暂无进行中的任务',
+    kind: { image: '生图', video: '生视频' },
+    status: {
+      queued: '排队中',
+      preparing_subject: '准备中',
+      submitting_video: '提交中',
+      running: '生成中',
+      finalizing: '收尾中',
+    },
+  },
   agent: {
     openChat: 'Dream Loom（织梦机）',
     profile: {

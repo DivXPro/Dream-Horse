@@ -163,6 +163,22 @@ export const ru: typeof zhCN = {
     female: 'Женский',
     other: 'Другой',
   },
+  generationQueue: {
+    title: 'Очередь генерации',
+    shortTitle: 'Очередь',
+    open: 'Очередь генерации, в работе: {{total}}',
+    active: 'В работе: {{total}}',
+    close: 'Свернуть очередь генерации',
+    empty: 'Нет активных задач',
+    kind: { image: 'Генерация изображения', video: 'Генерация видео' },
+    status: {
+      queued: 'В очереди',
+      preparing_subject: 'Подготовка',
+      submitting_video: 'Отправка',
+      running: 'Генерация',
+      finalizing: 'Завершение',
+    },
+  },
   agent: {
     openChat: 'Dream Loom',
     profile: {

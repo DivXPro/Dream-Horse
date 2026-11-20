@@ -13,6 +13,7 @@ import { entityRoutes } from './routes/entities.js'
 import { assetRoutes } from './routes/assets.js'
 import { imageGenRoutes } from './routes/imagegen.js'
 import { videoGenRoutes } from './routes/videogen.js'
+import { generationJobRoutes } from './routes/generationJobs.js'
 import { videoGenResourceRoutes } from './routes/videoGenResources.js'
 import { agentRoutes } from './routes/agent.js'
 import { agentAttachmentRoutes } from './routes/agentAttachments.js'
@@ -243,6 +244,7 @@ export async function buildServer(opts: BuildServerOptions): Promise<FastifyInst
   await app.register(historyRoutes)
   await app.register(imageGenRoutes)
   await app.register(videoGenRoutes)
+  await app.register(generationJobRoutes)
   await app.register(videoGenResourceRoutes)
   await app.register(agentAttachmentRoutes)
   await app.register((instance, _options, done) => {
