@@ -51,6 +51,18 @@ export type ServerRuntime = {
   close(): Promise<void>
 }
 
+/**
+ * The CLI entry is the single-machine runtime: enable local-only provider
+ * integrations unless the operator explicitly switches them off. The desktop
+ * host enables them itself; createServerRuntime stays opt-in for hosted use.
+ */
+export function localCliEnv(
+  env: Record<string, string | undefined>,
+): Record<string, string | undefined> {
+  const magpie = env['MAGPIE_ENABLED']?.trim()
+  return { ...env, MAGPIE_ENABLED: magpie ? magpie : '1' }
+}
+
 export async function createServerRuntime(
   opts: CreateServerRuntimeOptions,
 ): Promise<ServerRuntime> {
@@ -72,6 +84,7 @@ export async function createServerRuntime(
       imageGen: createImageGenProvidersFromEnv(env),
       videoGen: createVideoGenProvidersFromEnv(env),
       agentLlm: createAgentLlmProvidersFromEnv(env),
+      providerEnv: env,
       agentAttachmentLimits: agentAttachmentLimitsFromEnv(env),
       // 版本/形态由宿主注入(桌面 = app.getVersion()),不读包内 package.json:
       // 打包后 server 源码在 asar 里,没有可靠的 package.json 路径。

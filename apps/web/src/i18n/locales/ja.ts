@@ -120,14 +120,28 @@ export const ja: typeof zhCN = {
         fromSettings: '設定済み（設定から）。新しいキーを入力すると置き換えます',
         fromEnv: '設定済み（環境変数 {{names}}）。新しいキーを入力すると上書きします',
         empty: '未設定。入力すると自動保存されます',
+        optional: '同じマシンの Magpie なら空欄で構いません。リモート接続にはゲートウェイキーを入力してください。',
       },
       keyNote: '保存済みのキーは表示されません。新しいキーで置き換え、入力を空にすると（全選択して削除、または Backspace）消去できます。',
+      magpieKeyHint: 'リモート接続には Magpie のゲートウェイキーを入力してください。',
       status: {
         disabled: '無効',
         enabled: '有効',
         keyConfigured: 'キー設定済み',
         unconfigured: '未設定',
       },
+    },
+    magpie: {
+      checking: 'Magpie ゲートウェイを確認しています…',
+      ready: 'Magpie ゲートウェイを検出しました',
+      unreachable: 'Magpie ゲートウェイに接続できません。Magpie を起動するか、Base URL を確認してください。',
+      unauthorized: 'Magpie ゲートウェイを検出しました。ゲートウェイキーを確認してください。',
+      error: 'Magpie のカタログを読み込めませんでした。',
+      empty: 'Magpie ゲートウェイを検出しました。モデルやルーティンググループはまだありません。',
+      refresh: 'カタログを更新',
+      pick: 'Magpie のモデルまたはルーティンググループを選択',
+      groups: 'ルーティンググループ',
+      models: 'モデル',
     },
     save: {
       saving: '保存中…',
@@ -256,7 +270,7 @@ export const ja: typeof zhCN = {
     },
     unconfigured: {
       title: 'モデルが未設定です',
-      detail: '設定ページで Agent モデルを設定するか、サーバーの .env に DEEPSEEK_API_KEY / OPENAI_API_KEY / ANTHROPIC_API_KEY / KIMI_API_KEY を設定すると Dream Loom を使えます。',
+      detail: '設定ページで Agent モデルを設定するか、サーバーの .env に DEEPSEEK_API_KEY / OPENAI_API_KEY / ANTHROPIC_API_KEY / KIMI_API_KEY / OPENCODE_GO_API_KEY / MAGPIE_API_KEY を設定すると Dream Loom を使えます。',
     },
     sessions: {
       today: '今日',

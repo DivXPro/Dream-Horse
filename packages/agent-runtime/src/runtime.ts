@@ -99,7 +99,7 @@ export function createAgentRuntime(options: AgentRuntimeOptions) {
       const { defaultProvider, providers: registry } = providers()
       const provider = defaultProvider ? registry.get(defaultProvider) : undefined
       if (!provider) {
-        throw new AgentRequestError(400, 'PROVIDER_NOT_CONFIGURED', 'no agent LLM provider is configured (set DEEPSEEK_API_KEY, OPENAI_API_KEY, ANTHROPIC_API_KEY or KIMI_API_KEY)')
+        throw new AgentRequestError(400, 'PROVIDER_NOT_CONFIGURED', 'no agent LLM provider is configured (set DEEPSEEK_API_KEY, OPENAI_API_KEY, ANTHROPIC_API_KEY, KIMI_API_KEY, OPENCODE_GO_API_KEY or MAGPIE_API_KEY)')
       }
       const validation = await safeValidateUIMessages({ messages: [input.message] })
       const userMessage = validation.success ? validation.data[0] : undefined
@@ -135,7 +135,7 @@ export function createAgentRuntime(options: AgentRuntimeOptions) {
       const controller = new AbortController()
       const signal = input.signal ? AbortSignal.any([input.signal, controller.signal]) : controller.signal
       const result = streamText({
-        model: provider.model(),
+        model: provider.model(undefined, scope),
         ...(provider.providerOptions ? { providerOptions: provider.providerOptions } : {}),
         system: [
           buildAgentSystemPrompt(skillsDir, locale),

@@ -21,6 +21,13 @@ export function settingsRoutes(app: FastifyInstance) {
     app.providerSettings.view(resolveAgentLocale(request.headers['accept-language'])),
   )
 
+  if (app.providerSettings.magpieEnabled) {
+    app.get('/api/settings/providers/magpie/catalog', async (_request, reply) => {
+      reply.header('cache-control', 'no-store')
+      return app.providerSettings.magpieCatalog()
+    })
+  }
+
   app.put('/api/settings/providers', async (request, reply) => {
     const locale = resolveAgentLocale(request.headers['accept-language'])
     try {

@@ -113,14 +113,28 @@ export const zhCN = {
         fromSettings: '已配置（来自设置）；输入新 Key 替换',
         fromEnv: '已配置（环境变量 {{names}}）；输入新 Key 覆盖',
         empty: '未配置，填写后自动保存',
+        optional: '本机 Magpie 不需要 API Key，跨主机连接时填写网关密钥',
       },
       keyNote: '已保存的 Key 不会回显；输入新 Key 可替换，清空输入（选中删除或退格）可清除。',
+      magpieKeyHint: '跨主机连接时，请填写 Magpie 的网关密钥。',
       status: {
         disabled: '已禁用',
         enabled: '已启用',
         keyConfigured: 'Key 已配置',
         unconfigured: '未配置',
       },
+    },
+    magpie: {
+      checking: '正在检测 Magpie 网关…',
+      ready: '已检测到 Magpie 网关',
+      unreachable: '未检测到 Magpie 网关。请启动 Magpie 或检查 Base URL。',
+      unauthorized: '已检测到 Magpie 网关。请检查网关密钥。',
+      error: '无法读取 Magpie 目录。',
+      empty: '已检测到 Magpie 网关，目录中暂无模型或路由组。',
+      refresh: '刷新目录',
+      pick: '选择 Magpie 模型或路由组',
+      groups: '路由组',
+      models: '模型',
     },
     save: {
       saving: '保存中…',
@@ -249,7 +263,7 @@ export const zhCN = {
     },
     unconfigured: {
       title: '未配置模型',
-      detail: '在设置页配置 Agent 大模型，或在服务端 .env 中设置 DEEPSEEK_API_KEY / OPENAI_API_KEY / ANTHROPIC_API_KEY / KIMI_API_KEY，Dream Loom（织梦机）即可使用。',
+      detail: '在设置页配置 Agent 大模型，或在服务端 .env 中设置 DEEPSEEK_API_KEY / OPENAI_API_KEY / ANTHROPIC_API_KEY / KIMI_API_KEY / OPENCODE_GO_API_KEY / MAGPIE_API_KEY，Dream Loom（织梦机）即可使用。',
     },
     sessions: {
       today: '今天',

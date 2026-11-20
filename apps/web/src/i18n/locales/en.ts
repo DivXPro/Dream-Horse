@@ -119,14 +119,28 @@ export const en: typeof zhCN = {
         fromSettings: 'Configured (from settings); enter a new key to replace',
         fromEnv: 'Configured (env {{names}}); enter a new key to override',
         empty: 'Not configured; saves automatically once entered',
+        optional: 'Optional for local Magpie. Enter a gateway key for remote connections.',
       },
       keyNote: 'Saved keys are never displayed; enter a new key to replace, or clear the input (select all + delete, or backspace) to remove it.',
+      magpieKeyHint: 'Enter a Magpie gateway key for remote connections.',
       status: {
         disabled: 'Disabled',
         enabled: 'Enabled',
         keyConfigured: 'Key configured',
         unconfigured: 'Not configured',
       },
+    },
+    magpie: {
+      checking: 'Checking for Magpie…',
+      ready: 'Magpie gateway detected',
+      unreachable: 'Magpie gateway unavailable. Start Magpie or check the Base URL.',
+      unauthorized: 'Magpie gateway detected. Check the gateway key.',
+      error: 'Could not load the Magpie catalog.',
+      empty: 'Magpie gateway detected. Its catalog has no models or routing groups yet.',
+      refresh: 'Refresh catalog',
+      pick: 'Select a Magpie model or routing group',
+      groups: 'Routing groups',
+      models: 'Models',
     },
     save: {
       saving: 'Saving…',
@@ -255,7 +269,7 @@ export const en: typeof zhCN = {
     },
     unconfigured: {
       title: 'No model configured',
-      detail: 'Configure an Agent LLM on the Settings page, or set DEEPSEEK_API_KEY / OPENAI_API_KEY / ANTHROPIC_API_KEY / KIMI_API_KEY in the server .env, and Dream Loom will be ready to use.',
+      detail: 'Configure an Agent LLM on the Settings page, or set DEEPSEEK_API_KEY / OPENAI_API_KEY / ANTHROPIC_API_KEY / KIMI_API_KEY / OPENCODE_GO_API_KEY / MAGPIE_API_KEY in the server .env, and Dream Loom will be ready to use.',
     },
     sessions: {
       today: 'Today',

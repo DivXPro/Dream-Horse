@@ -207,7 +207,7 @@ export function agentRoutes(
     if (!provider) return { session }
     try {
       const title = await generateSessionTitle({
-        model: provider.model(),
+        model: provider.model(undefined, { dramaId: tenant.dramaId, userId: tenant.userId, sessionId }),
         messages,
         locale: resolveAgentLocale(request.headers['accept-language']),
       })

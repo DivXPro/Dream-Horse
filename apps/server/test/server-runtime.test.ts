@@ -4,7 +4,7 @@ import { join } from 'node:path'
 import { afterEach, describe, expect, test, vi } from 'vitest'
 import { ImageGenService } from '../src/imagegen/service.js'
 import { VideoGenService } from '../src/videogen/service.js'
-import { createServerRuntime, listenOptionsFromEnv } from '../src/runtime.js'
+import { createServerRuntime, listenOptionsFromEnv, localCliEnv } from '../src/runtime.js'
 import type { ServerRuntime } from '../src/runtime.js'
 import { dramaMembers } from '../src/db/schema.js'
 
@@ -143,6 +143,27 @@ describe('listenOptionsFromEnv', () => {
 
   test.each([['abc'], ['-1'], ['65536'], ['1.5']])('非法 PORT %s 抛错', (port) => {
     expect(() => listenOptionsFromEnv({ PORT: port })).toThrow(/invalid PORT/i)
+  })
+})
+
+describe('localCliEnv', () => {
+  test('enables Magpie for the single-machine CLI and preserves an explicit override', () => {
+    expect(localCliEnv({ DATA_DIR: './data' })).toMatchObject({
+      DATA_DIR: './data',
+      MAGPIE_ENABLED: '1',
+    })
+    expect(localCliEnv({ MAGPIE_ENABLED: '0' })).toMatchObject({ MAGPIE_ENABLED: '0' })
+    expect(localCliEnv({ MAGPIE_ENABLED: '' })).toMatchObject({ MAGPIE_ENABLED: '1' })
+  })
+
+  test('the local CLI settings view exposes Magpie before a key is entered', async () => {
+    tmp = mkdtempSync(join(tmpdir(), 'dreamloom-runtime-'))
+    const rt = await runtime({ dataDir: join(tmp, 'data'), env: localCliEnv({}) })
+    const res = await rt.app.inject({ url: '/api/settings/providers' })
+    expect(res.json().modules.agentLlm.providers).toContainEqual(expect.objectContaining({
+      id: 'magpie',
+      defaultModel: 'group/deepseek-flash',
+    }))
   })
 })
 

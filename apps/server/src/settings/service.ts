@@ -5,11 +5,17 @@ import type { Db } from '../db/index.js'
 import { providerSettings } from '../db/schema.js'
 import { createAgentLlmProvidersFromEnv } from '@dreamloom/agent-runtime'
 import type { AgentLlmEnvConfig } from '@dreamloom/agent-runtime'
+import {
+  isMagpieEnabled,
+  isMagpieLoopbackBaseUrl,
+  MAGPIE_DEFAULT_BASE_URL,
+} from '@dreamloom/agent-runtime/agent/llm/magpie'
 import { createImageGenProvidersFromEnv } from '../imagegen/index.js'
 import type { ImageGenEnvConfig } from '../imagegen/index.js'
 import { createVideoGenProvidersFromEnv } from '../videogen/index.js'
 import type { VideoGenEnvConfig } from '../videogen/index.js'
 import { decryptSettings, encryptSettings } from './crypto.js'
+import { discoverMagpie } from './magpie.js'
 import type { AgentLocale } from '@dreamloom/agent-runtime/i18n/locale'
 import { pick } from '@dreamloom/agent-runtime/i18n/localized'
 import {
@@ -107,9 +113,9 @@ function httpUrl(value: unknown, label: string): string | null | undefined {
 function validateModuleInput(
   module: ProviderModuleKey,
   value: unknown,
+  catalog = PROVIDER_CATALOG[module],
 ): ProviderModuleSettings {
   if (!isRecord(value)) throw new ProviderSettingsError(`${module} must be an object`)
-  const catalog = PROVIDER_CATALOG[module]
   const result: ProviderModuleSettings = {}
 
   if ('defaultProvider' in value) {
@@ -218,6 +224,7 @@ function moduleEnv(
     const credentialKeys = credentialEnvKeys(entry)
     if (override.enabled === false) {
       for (const key of credentialKeys) delete env[key]
+      if (entry.id === 'magpie') env['MAGPIE_ENABLED'] = '0'
       continue
     }
     if (override.apiKey !== undefined) {
@@ -237,6 +244,9 @@ function moduleEnv(
     if (settings.defaultProvider === null) delete env[catalog.defaultProviderEnv]
     else env[catalog.defaultProviderEnv] = settings.defaultProvider
   }
+  if (module === 'agentLlm' && env[catalog.defaultProviderEnv] === 'magpie' && !isMagpieEnabled(base)) {
+    delete env[catalog.defaultProviderEnv]
+  }
   if (catalog.publicBaseUrlEnv !== undefined && settings?.publicBaseUrl !== undefined) {
     if (settings.publicBaseUrl === null) delete env[catalog.publicBaseUrlEnv]
     else env[catalog.publicBaseUrlEnv] = settings.publicBaseUrl
@@ -254,10 +264,16 @@ function keySource(override: ProviderOverride | undefined, env: Record<string, s
   return 'none'
 }
 
+function magpieAuthOptional(
+  entry: ProviderCatalogEntry,
+  env: Record<string, string | undefined>,
+  baseUrl: string | null | undefined,
+): boolean {
+  return entry.id === 'magpie' && isMagpieEnabled(env) && isMagpieLoopbackBaseUrl(baseUrl)
+}
+
 /**
- * First module whose default provider would have no usable credential after
- * applying the pending overrides (the default comes from settings or env; a
- * provider that is disabled or keyless counts as unavailable).
+ * First module whose default provider would be unavailable after applying the pending overrides.
  */
 function unavailableDefaultProvider(
   next: ProviderSettings,
@@ -268,8 +284,10 @@ function unavailableDefaultProvider(
     const requested = env[PROVIDER_CATALOG[module].defaultProviderEnv]
     if (requested === undefined || requested === '') continue
     const entry = catalogEntry(module, requested)
-    const hasCredential = entry ? credentialEnvKeys(entry).some((key) => Boolean(env[key])) : false
-    if (!hasCredential) return { module, requested }
+    if (!entry) return { module, requested }
+    const hasCredential = credentialEnvKeys(entry).some((key) => Boolean(env[key]))
+    const authOptional = magpieAuthOptional(entry, env, env['MAGPIE_BASE_URL'])
+    if (!hasCredential && !authOptional) return { module, requested }
   }
   return null
 }
@@ -314,6 +332,22 @@ export class ProviderSettingsService {
     this.current = options.initial
   }
 
+  get magpieEnabled(): boolean {
+    return isMagpieEnabled(this.options.env)
+  }
+
+  magpieCatalog() {
+    const override = this.settings.agentLlm?.providers?.['magpie']
+    const baseUrl = override?.baseUrl || this.options.env['MAGPIE_BASE_URL'] || MAGPIE_DEFAULT_BASE_URL
+    return discoverMagpie(baseUrl, override?.apiKey || this.options.env['MAGPIE_API_KEY'])
+  }
+
+  private catalog(module: ProviderModuleKey) {
+    const catalog = PROVIDER_CATALOG[module]
+    if (module !== 'agentLlm' || this.magpieEnabled) return catalog
+    return { ...catalog, providers: catalog.providers.filter(({ id }) => id !== 'magpie') }
+  }
+
   async load(): Promise<void> {
     const rows = await this.options.db
       .select()
@@ -351,7 +385,7 @@ export class ProviderSettingsService {
   view(locale: AgentLocale = 'zh-CN'): ProviderSettingsResponse {
     const modules = {} as Record<ProviderModuleKey, ProviderModuleView>
     for (const module of PROVIDER_MODULES) {
-      const catalog = PROVIDER_CATALOG[module]
+      const catalog = this.catalog(module)
       const settings = this.settings[module]
       const configured = this.current[module]
       modules[module] = {
@@ -369,7 +403,9 @@ export class ProviderSettingsService {
             ?.map((key) => this.options.env[key])
             .find((value): value is string => Boolean(value))
           const configuredBase =
-            override?.baseUrl ?? envBase ?? fallbackBase ?? entry.defaultBaseUrl ?? null
+            override?.baseUrl ?? (entry.id === 'magpie' ? envBase || undefined : envBase) ??
+            fallbackBase ?? entry.defaultBaseUrl ?? null
+          const authOptional = magpieAuthOptional(entry, this.options.env, configuredBase)
           const configuredModel =
             override?.model ??
             (entry.envModel ? this.options.env[entry.envModel] : undefined) ??
@@ -383,7 +419,8 @@ export class ProviderSettingsService {
             hasKey: source !== 'none',
             keySource: source,
             enabled,
-            effectiveEnabled: enabled && source !== 'none',
+            effectiveEnabled: enabled && (source !== 'none' || authOptional),
+            ...(authOptional ? { authOptional } : {}),
             baseUrl: configuredBase,
             model: configuredModel,
             defaultBaseUrl: entry.defaultBaseUrl ?? null,
@@ -402,7 +439,7 @@ export class ProviderSettingsService {
     }
     for (const module of PROVIDER_MODULES) {
       if (!(module in input) || input[module] === undefined) continue
-      const validated = validateModuleInput(module, input[module])
+      const validated = validateModuleInput(module, input[module], this.catalog(module))
       next[module] = mergeModule(this.settings[module], validated)
     }
 

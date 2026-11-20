@@ -1,5 +1,7 @@
 import type { AgentLocale } from '@dreamloom/agent-runtime/i18n/locale'
 import type { LocalizedText } from '@dreamloom/agent-runtime/i18n/localized'
+import { MAGPIE_DEFAULT_BASE_URL, MAGPIE_DEFAULT_MODEL } from '@dreamloom/agent-runtime/agent/llm/magpie'
+import { OPENCODE_GO_DEFAULT_BASE_URL, OPENCODE_GO_DEFAULT_MODEL } from '@dreamloom/agent-runtime/agent/llm/opencode-go'
 
 export type ProviderModuleKey = 'agentLlm' | 'imageGen' | 'videoGen'
 
@@ -61,6 +63,8 @@ export type ProviderSettingsView = {
   envKeyAliases: string[]
   hasKey: boolean
   keySource: ProviderKeySource
+  /** This provider can run without a credential on this machine. */
+  authOptional?: boolean
   enabled: boolean
   effectiveEnabled: boolean
   baseUrl: string | null
@@ -122,6 +126,24 @@ export const PROVIDER_CATALOG: Record<ProviderModuleKey, ProviderModuleCatalog> 
         envModel: 'AGENT_KIMI_MODEL',
         defaultBaseUrl: 'https://api.kimi.com/coding',
         defaultModel: 'k3.1-pro',
+      },
+      {
+        id: 'opencode-go',
+        label: 'OpenCode Go',
+        envKey: 'OPENCODE_GO_API_KEY',
+        envBase: 'OPENCODE_GO_BASE_URL',
+        envModel: 'AGENT_OPENCODE_GO_MODEL',
+        defaultBaseUrl: OPENCODE_GO_DEFAULT_BASE_URL,
+        defaultModel: OPENCODE_GO_DEFAULT_MODEL,
+      },
+      {
+        id: 'magpie',
+        label: 'Magpie',
+        envKey: 'MAGPIE_API_KEY',
+        envBase: 'MAGPIE_BASE_URL',
+        envModel: 'AGENT_MAGPIE_MODEL',
+        defaultBaseUrl: MAGPIE_DEFAULT_BASE_URL,
+        defaultModel: MAGPIE_DEFAULT_MODEL,
       },
     ],
   },

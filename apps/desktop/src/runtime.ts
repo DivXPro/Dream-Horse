@@ -123,6 +123,7 @@ export async function startDesktopRuntime(
       ...process.env,
       // OCR 默认值在 opts.env 之前:调用方显式提供的同名键优先。
       ...desktopOcrEnv(userDataDir, packageDir, process.platform),
+      MAGPIE_ENABLED: '1',
       ...opts.env,
       ASSET_STORAGE: 'local',
       ASSET_DIR: join(userDataDir, 'assets'),

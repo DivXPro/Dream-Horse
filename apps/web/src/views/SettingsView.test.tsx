@@ -157,6 +157,73 @@ describe('SettingsView', () => {
     expect(screen.queryByRole('button', { name: '保存' })).not.toBeInTheDocument()
   })
 
+  test('detects Magpie and saves a routing group picked from its catalog', async () => {
+    const initial = fixture()
+    initial.modules.agentLlm.providers.push({
+      id: 'magpie',
+      label: 'Magpie',
+      envKey: 'MAGPIE_API_KEY',
+      envKeyAliases: [],
+      hasKey: false,
+      keySource: 'none',
+      enabled: true,
+      effectiveEnabled: false,
+      baseUrl: 'http://127.0.0.1:3425/v1',
+      defaultBaseUrl: 'http://127.0.0.1:3425/v1',
+      model: 'group/deepseek-flash',
+      defaultModel: 'group/deepseek-flash',
+    })
+    const { puts, fetchFn } = mockFetch(initial)
+    const settingsFetch = fetchFn.getMockImplementation()!
+    fetchFn.mockImplementation(async (url, init) => {
+      if (String(url).endsWith('/magpie/catalog')) {
+        return Response.json({ status: 'ready', models: [
+          { id: 'group/backup', name: 'group/backup' },
+          { id: 'deepseek/deepseek-flash', name: 'deepseek/deepseek-flash' },
+        ] })
+      }
+      return settingsFetch(url, init)
+    })
+    render(<SettingsView />)
+
+    const card = await screen.findByTestId('settings-provider-magpie')
+    expect(await within(card).findByText('已检测到 Magpie 网关')).toBeInTheDocument()
+    fireEvent.click(within(card).getByRole('combobox', { name: '选择 Magpie 模型或路由组' }))
+    expect(await screen.findByRole('option', { name: 'deepseek/deepseek-flash' })).toBeInTheDocument()
+    fireEvent.click(await screen.findByRole('option', { name: 'group/backup' }))
+    await waitFor(() => expect(puts[0]).toMatchObject({
+      agentLlm: { providers: { magpie: { model: 'group/backup' } } },
+    }))
+  })
+
+  test('shows local Magpie as enabled without an API key', async () => {
+    const initial = fixture()
+    initial.modules.agentLlm.providers.push({
+      id: 'magpie',
+      label: 'Magpie',
+      envKey: 'MAGPIE_API_KEY',
+      envKeyAliases: [],
+      hasKey: false,
+      keySource: 'none',
+      enabled: true,
+      effectiveEnabled: true,
+      authOptional: true,
+      baseUrl: 'http://127.0.0.1:3425/v1',
+      defaultBaseUrl: 'http://127.0.0.1:3425/v1',
+      model: 'group/deepseek-flash',
+      defaultModel: 'group/deepseek-flash',
+    })
+    mockFetch(initial)
+    render(<SettingsView />)
+
+    const card = await screen.findByTestId('settings-provider-magpie')
+    expect(within(card).getByText('已启用')).toBeInTheDocument()
+    expect(within(card).getByLabelText('Magpie API Key')).toHaveAttribute(
+      'placeholder',
+      '本机 Magpie 不需要 API Key，跨主机连接时填写网关密钥',
+    )
+  })
+
   test('toggles API key visibility', async () => {
     mockFetch(fixture())
     render(<SettingsView />)

@@ -120,14 +120,28 @@ export const ru: typeof zhCN = {
         fromSettings: 'Настроено (из настроек). Введите новый ключ, чтобы заменить',
         fromEnv: 'Настроено (переменная окружения {{names}}). Введите новый ключ, чтобы переопределить',
         empty: 'Не настроено. Сохранится сразу после ввода',
+        optional: 'Для локального Magpie поле можно оставить пустым. Для удалённого подключения введите ключ шлюза.',
       },
       keyNote: 'Сохранённые ключи не показываются. Введите новый ключ для замены; очистите поле (выделить и удалить или Backspace), чтобы удалить ключ.',
+      magpieKeyHint: 'Для удалённого подключения введите ключ шлюза Magpie.',
       status: {
         disabled: 'Отключён',
         enabled: 'Включён',
         keyConfigured: 'Ключ настроен',
         unconfigured: 'Не настроено',
       },
+    },
+    magpie: {
+      checking: 'Поиск шлюза Magpie…',
+      ready: 'Шлюз Magpie обнаружен',
+      unreachable: 'Шлюз Magpie недоступен. Запустите Magpie или проверьте Base URL.',
+      unauthorized: 'Шлюз Magpie обнаружен. Проверьте ключ шлюза.',
+      error: 'Не удалось загрузить каталог Magpie.',
+      empty: 'Шлюз Magpie обнаружен. В каталоге пока нет моделей и групп маршрутизации.',
+      refresh: 'Обновить каталог',
+      pick: 'Выбрать модель или группу маршрутизации Magpie',
+      groups: 'Группы маршрутизации',
+      models: 'Модели',
     },
     save: {
       saving: 'Сохранение…',
@@ -256,7 +270,7 @@ export const ru: typeof zhCN = {
     },
     unconfigured: {
       title: 'Модель не настроена',
-      detail: 'Настройте модель Agent на странице настроек или задайте DEEPSEEK_API_KEY / OPENAI_API_KEY / ANTHROPIC_API_KEY / KIMI_API_KEY в .env сервера — и Dream Loom будет доступен.',
+      detail: 'Настройте модель Agent на странице настроек или задайте DEEPSEEK_API_KEY / OPENAI_API_KEY / ANTHROPIC_API_KEY / KIMI_API_KEY / OPENCODE_GO_API_KEY / MAGPIE_API_KEY в .env сервера — и Dream Loom будет доступен.',
     },
     sessions: {
       today: 'Сегодня',

@@ -44,6 +44,48 @@ describe('createAgentLlmProvidersFromEnv', () => {
     ).toThrow(/AGENT_LLM_DEFAULT_PROVIDER/)
   })
 
+  test('OpenCode Go supports a model override and preserves the existing fallback order', () => {
+    const defaults = createAgentLlmProvidersFromEnv({ OPENCODE_GO_API_KEY: 'go-key' })
+    expect(defaults.defaultProvider).toBe('opencode-go')
+    expect(defaults.providers.get('opencode-go')?.capabilities).toEqual({
+      models: ['deepseek-v4.1-flash'],
+      toolCalling: true,
+    })
+
+    const custom = createAgentLlmProvidersFromEnv({
+      DEEPSEEK_API_KEY: 'deepseek-key',
+      OPENCODE_GO_API_KEY: 'go-key',
+      AGENT_OPENCODE_GO_MODEL: 'glm-5.3-flash',
+    })
+    expect(custom.defaultProvider).toBe('deepseek')
+    expect(custom.providers.get('opencode-go')?.capabilities.models).toEqual(['glm-5.3-flash'])
+  })
+
+  test('Magpie requires the local gateway capability and defaults to the DeepSeek Flash routing group', () => {
+    expect(createAgentLlmProvidersFromEnv({ MAGPIE_API_KEY: 'magpie-dreamloom' }).providers.has('magpie')).toBe(false)
+
+    const defaults = createAgentLlmProvidersFromEnv({ MAGPIE_ENABLED: '1' })
+    expect(defaults.defaultProvider).toBe('magpie')
+    expect(defaults.providers.get('magpie')?.capabilities).toEqual({
+      models: ['group/deepseek-flash'],
+      toolCalling: true,
+    })
+
+    const custom = createAgentLlmProvidersFromEnv({
+      OPENCODE_GO_API_KEY: 'go-key',
+      MAGPIE_ENABLED: '1',
+      MAGPIE_API_KEY: 'magpie-dreamloom',
+      AGENT_MAGPIE_MODEL: 'group/other-models',
+    })
+    expect(custom.defaultProvider).toBe('opencode-go')
+    expect(custom.providers.get('magpie')?.capabilities.models).toEqual(['group/other-models'])
+
+    expect(createAgentLlmProvidersFromEnv({
+      MAGPIE_ENABLED: '1',
+      MAGPIE_BASE_URL: 'https://magpie.example/v1',
+    }).providers.has('magpie')).toBe(false)
+  })
+
   test('Kimi Code base URL gets exactly one /v1 suffix', () => {
     expect(normalizeKimiBaseUrl('https://api.kimi.com/coding')).toBe('https://api.kimi.com/coding/v1')
     expect(normalizeKimiBaseUrl('https://api.kimi.com/coding/')).toBe('https://api.kimi.com/coding/v1')

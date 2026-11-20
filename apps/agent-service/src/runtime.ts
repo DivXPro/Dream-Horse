@@ -106,7 +106,7 @@ export function buildAgentService(options: AgentServiceOptions) {
     const { defaultProvider, providers } = options.providers()
     const provider = defaultProvider ? providers.get(defaultProvider) : undefined
     const locale = resolveAgentLocale(request.headers['accept-language'])
-    return { title: provider ? await generateSessionTitle({ model: provider.model(), messages, locale }) : null }
+    return { title: provider ? await generateSessionTitle({ model: provider.model(undefined, scope), messages, locale }) : null }
   })
 
   app.post('/internal/agent/chat', async (request, reply) => {

@@ -9,6 +9,7 @@ export type ProviderSettingsView = {
   envKeyAliases: string[]
   hasKey: boolean
   keySource: ProviderKeySource
+  authOptional?: boolean
   enabled: boolean
   effectiveEnabled: boolean
   baseUrl: string | null
@@ -89,6 +90,17 @@ export function saveProviderSettings(
   fetchFn?: typeof fetch,
 ): Promise<ProviderSettingsResponse> {
   return request<ProviderSettingsResponse>('PUT', input, fetchFn)
+}
+
+export type MagpieCatalog = {
+  status: 'ready' | 'unreachable' | 'unauthorized' | 'error'
+  models: { id: string; name: string }[]
+}
+
+export async function getMagpieCatalog(signal: AbortSignal): Promise<MagpieCatalog> {
+  const response = await fetch(`${appConfig.apiBase}/settings/providers/magpie/catalog`, { signal })
+  if (!response.ok) throw new Error(`Magpie catalog request failed with status ${response.status}`)
+  return (await response.json()) as MagpieCatalog
 }
 
 /** App version and form, served by `/api/app-info` for the About block. */

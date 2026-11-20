@@ -72,6 +72,19 @@ describe('startDesktopRuntime', () => {
     expect(await res.json()).toEqual({ ok: true })
   })
 
+  it('exposes Magpie provider settings through the desktop host', async () => {
+    const res = await fetch(runtime.origin + '/api/settings/providers', {
+      headers: { 'x-dreamloom-local-token': runtime.token },
+    })
+    expect(res.status).toBe(200)
+    expect((await res.json()).modules.agentLlm.providers).toContainEqual(expect.objectContaining({
+      id: 'magpie',
+      defaultModel: 'group/deepseek-flash',
+    }))
+    const discoveryWithoutToken = await fetch(runtime.origin + '/api/settings/providers/magpie/catalog')
+    expect(discoveryWithoutToken.status).toBe(401)
+  })
+
   it('rejects requests without the local token', async () => {
     const res = await fetch(runtime.origin + '/api/health')
     expect(res.status).toBe(401)

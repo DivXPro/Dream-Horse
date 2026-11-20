@@ -15,6 +15,7 @@ import {
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { useTranslation } from '@/i18n/index.js'
 import { errorText } from '@/i18n/ui-error.js'
+import { MagpieCatalogPicker } from '../settings/MagpieCatalogPicker.js'
 import {
   getAppInfo,
   getProviderSettings,
@@ -152,6 +153,7 @@ function keyHint(provider: ProviderSettingsView): {
     const names = [provider.envKey, ...provider.envKeyAliases].join(' / ')
     return { key: 'settings.provider.keyHint.fromEnv', params: { names } }
   }
+  if (provider.authOptional) return { key: 'settings.provider.keyHint.optional' }
   return { key: 'settings.provider.keyHint.empty' }
 }
 
@@ -274,6 +276,9 @@ function ModulePanel({
                       })
                     }
                   />
+                  {provider.id === 'magpie' && !provider.authOptional && (
+                    <span className="text-[11px] text-muted-foreground">{t('settings.provider.magpieKeyHint')}</span>
+                  )}
                   <span className="text-[11px] text-muted-foreground">
                     {t('settings.provider.keyNote')}
                   </span>
@@ -295,6 +300,15 @@ function ModulePanel({
                       onChange={(event) => setProvider(provider.id, { model: event.target.value })}
                     />
                   </label>
+                )}
+                {provider.id === 'magpie' && (
+                  <MagpieCatalogPicker
+                    baseUrl={provider.baseUrl}
+                    keySource={provider.keySource}
+                    keyDirty={local.keyDirty}
+                    value={local.model}
+                    onSelect={(model) => setProvider(provider.id, { model })}
+                  />
                 )}
               </CardContent>
             </Card>

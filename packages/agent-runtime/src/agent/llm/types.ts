@@ -12,11 +12,13 @@ export type AgentLlmCapabilities = {
   nativeFileMediaTypes?: string[]
 }
 
+export type AgentLlmSessionScope = { dramaId: string; userId: string; sessionId: string }
+
 export type AgentLlmProvider = {
   id: string
   capabilities: AgentLlmCapabilities
   /** Resolve an AI SDK model instance; defaults to capabilities.models[0]. */
-  model(modelId?: string): LanguageModel
+  model(modelId?: string, scope?: AgentLlmSessionScope): LanguageModel
   /** Provider-specific request options passed through to streamText. */
   providerOptions?: Record<string, Record<string, JSONValue>>
 }
