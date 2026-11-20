@@ -1375,8 +1375,10 @@ describe('ProductionView 场次导航与泳道', () => {
     expect(within(card).getByText('暂无图片')).toHaveClass('text-muted-foreground/40')
     expect(within(card).queryByTestId(`flow-shot-menu-${shot.id}`)).not.toBeInTheDocument()
 
+    vi.mocked(toast.success).mockClear()
     fireEvent.click(within(card).getByRole('button', { name: '删除分镜 1' }))
     expect(session.getProductionShotsByRoll(roll.id)).toEqual([])
+    expect(toast.success).not.toHaveBeenCalled()
   })
 
   test('分镜按提示词左图片右排列,时长与时间轴在列表上方,图片操作使用浮层图标', async () => {
@@ -1746,7 +1748,8 @@ describe('ProductionView 场次导航与泳道', () => {
       expect(prompts[0]).toContain('episodeId: episode_001')
       expect(prompts[0]).toContain('sceneId: scene_001')
       expect(prompts[0]).toContain(`rollId: ${roll.id}`)
-      expect(prompts[0]).toContain('总时长 10 秒')
+      expect(prompts[0]).toContain('总时长不超过 10 秒')
+      expect(prompts[0]).toContain('初始空镜时，从第一镜填起')
       expect(prompts[0]).toContain('追加')
     } finally {
       window.removeEventListener(AGENT_PROMPT_EVENT, onPrompt)

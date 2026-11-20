@@ -380,8 +380,10 @@ export const en: typeof zhCN = {
       setSceneOmitted: 'Toggle OMITTED',
       moveBlock: 'Move block',
       getShotsByScene: 'Get storyboard shots',
+      getProductionRollsByScene: 'Get production rolls and shots',
       createStoryboardShots: 'Write storyboard shots',
       createProductionShots: 'Write production shots',
+      deleteProductionShot: 'Delete production shot',
       updateStoryboardShot: 'Update storyboard shot',
       deleteStoryboardShot: 'Delete storyboard shot',
       deleteStoryboardShots: 'Clear storyboard shots',
@@ -1118,7 +1120,6 @@ export const en: typeof zhCN = {
     toast: {
       referenceTruncated: 'References exceeded the model limit; kept them in card order',
       noReferences: 'References missing; continued generation anyway',
-      shotDeleted: 'Deleted shot {{index}}',
       batchFailed: '{{failed}} storyboard image submissions failed; the other shots are unaffected',
       batchSubmitted: 'Submitted {{count}} storyboard images for generation',
       mixedRefsDegraded:
@@ -1127,7 +1128,7 @@ export const en: typeof zhCN = {
     },
     agent: {
       smartShots:
-        'Read the current scene script and any existing script shots, then automatically split the action into shots appended to the current production roll (episodeId: {{episodeId}}, sceneId: {{sceneId}}, rollId: {{rollId}}). Prefer existing shots as the splitting baseline; this roll has a total budget of {{budgetSec}} seconds with a 1-second minimum per segment, and the total must stay within budget after appending. Keep each character’s dialogue intact within this roll without cutting at boundaries; split overlong dialogue into two segments within this roll. Use @real names already in the dictionary for characters.',
+        'Read the current scene script and any existing script shots. Inspect the target production roll with get_production_rolls_by_scene before writing shots (episodeId: {{episodeId}}, sceneId: {{sceneId}}, rollId: {{rollId}}). Use the script shots as your starting point. If the roll contains only the initial blank shot, fill it first and count its new duration. If the roll already has content, append within the remaining budget. The total is at most {{budgetSec}} seconds, with at least 1 second per segment. Keep each character’s dialogue within this roll and split overlong dialogue into two segments within the roll. Use @real names already in the dictionary.',
     },
     shootPrompt: {
       withStyle: '{{heading}}, {{duration}}s, {{style}} style',

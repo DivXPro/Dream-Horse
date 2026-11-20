@@ -1,6 +1,6 @@
 ---
 name: storyboarding
-description: Use when 用户要求自动分镜、设计或修改剧作场次镜头、场间转场、评审镜头语言，或准备镜头级分镜图。 / Use when the user asks for automatic storyboarding, shot design or revision for screenplay scenes, scene transitions, shot-language review, or shot-level storyboard images.
+description: Use when 用户要求自动分镜、设计或修改剧作场次镜头、管理制片胶片分镜、场间转场、评审镜头语言，或准备镜头级分镜图。 / Use for automatic storyboarding, screenplay shot design or revision, production roll shot management, transitions, shot review, or shot-level storyboard images.
 metadata:
   version: "1.4.0"
 ---
@@ -14,7 +14,7 @@ Turn screenplay scenes into shootable, continuous, story-serving shots. Understa
 ## Workflow
 
 1. Before designing, revising, or reviewing shots, read [Storyboard Theory and Creative Principles](references/theory.en.md).
-2. Automatic storyboarding must start with `read_script`; when splitting into production rolls, also call `get_shots_by_scene` to read the scene's existing screenplay storyboard as the baseline (existing shots take priority for order and setting mapping; fill gaps from the screenplay). Then determine emotion, perspective, and pacing in turn, and divide narrative beats by objective changes, power reversals, or emotional turns.
+2. Start automatic storyboarding with `read_script`. For production, also read the scene’s existing screenplay storyboard as the baseline with `get_shots_by_scene` and inspect the target roll’s current shots and budget with `get_production_rolls_by_scene`. Then determine emotion, perspective, and pacing, and divide narrative beats by objective changes, power reversals, or emotional turns.
 3. Map beats to shots: determine framing, angle, movement, lens, image, and duration; check the axis, eyelines, camera-angle separation, and character positions; at scene joints, choose the transition method per theory (hard cut by default; at most one memorable transition per scene). Dialogue ownership comes first: keep one character's dialogue intact within a single roll whenever possible, never cutting a line at a roll boundary; when a single line exceeds the duration constraint, split it into two segments within the same roll (at a tonal turn or action beat), never across rolls.
 4. Before querying, creating, revising, or deleting shots, or generating shot images, you must read [Storyboard System Operations Guide](references/system-operation.en.md); its field mappings and tool constraints are authoritative.
 5. After writing, verify results against the tool responses; preserve the user's existing substantive shots unless the user explicitly asks for a full-scene re-breakdown.

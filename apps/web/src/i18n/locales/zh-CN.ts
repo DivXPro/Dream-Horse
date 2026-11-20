@@ -374,8 +374,10 @@ export const zhCN = {
       setSceneOmitted: '更新 OMITTED 标记',
       moveBlock: '移动剧本块',
       getShotsByScene: '查看分镜',
+      getProductionRollsByScene: '查看制片胶片和分镜',
       createStoryboardShots: '写入分镜',
       createProductionShots: '写入制片分镜',
+      deleteProductionShot: '删除制片分镜',
       updateStoryboardShot: '更新分镜',
       deleteStoryboardShot: '删除分镜',
       deleteStoryboardShots: '清空分镜',
@@ -1081,7 +1083,6 @@ export const zhCN = {
     toast: {
       referenceTruncated: '参考图超出模型上限，已按卡片顺序保留',
       noReferences: '缺少参考图，已继续生成',
-      shotDeleted: '已删除分镜 {{index}}',
       batchFailed: '{{failed}} 张分镜图提交失败，其他分镜不受影响',
       batchSubmitted: '已提交 {{count}} 张分镜图生成',
       mixedRefsDegraded: '当前模型不支持外观参考与关键帧混用，已保留关键帧并继续生成',
@@ -1089,7 +1090,7 @@ export const zhCN = {
     },
     agent: {
       smartShots:
-        '请阅读当前场景剧本与该场已有剧本分镜（若有），参考两者自动拆分画面分镜并追加到当前制片胶片（episodeId: {{episodeId}}，sceneId: {{sceneId}}，rollId: {{rollId}}）。已有分镜优先作为拆分基准；本卷总时长 {{budgetSec}} 秒，每段至少 1 秒，追加分镜后总时长不得超过预算；同一角色的对白尽量完整保留在本卷内，不在边界切断，超长对白在本卷内拆成两段；角色使用字典中已有的 @真名。',
+        '请阅读当前场景剧本与已有剧本分镜（若有），用 get_production_rolls_by_scene 查看目标制片胶片，再写入本卷（episodeId: {{episodeId}}，sceneId: {{sceneId}}，rollId: {{rollId}}）。优先参考已有剧本分镜。卷内只有初始空镜时，从第一镜填起，预算只计填入后的时长；已有内容时按剩余预算追加。本卷总时长不超过 {{budgetSec}} 秒，每段至少 1 秒。同一角色的对白尽量完整保留在本卷内，超长对白在本卷内拆成两段。角色使用字典中已有的 @真名。',
     },
     shootPrompt: {
       withStyle: '{{heading}},{{duration}}s,{{style}}风格',

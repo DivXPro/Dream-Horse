@@ -1193,6 +1193,13 @@ export class DramaSession {
     }
   }
 
+  replaceSceneHeading(heading: Extract<ScriptNode, { type: 'sceneHeading' }>): void {
+    const found = findBlockNode(this.doc, heading.blockId)
+    if (found?.node.get('nodeName') !== 'sceneHeading') throw new Error('scene heading not found')
+    writeNode(found.node, heading)
+    if (!heading.setId) writeSceneSetId(getNodeAttrs(found.node), null)
+  }
+
   insertSceneHeading(input: {
     episodeId: EpisodeId
     afterSceneId: SceneId | undefined

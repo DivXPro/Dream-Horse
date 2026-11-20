@@ -4,7 +4,7 @@
 
 - **Screenplay scene storyboards** are this Skill's scope: you write shot entities attached to a scene; this is creative-layer shot design.
 - **Production roll shot lists** are the text storyboards inside a film roll (roll) in the Production view; they are a separate dataset.
-- Only write screenplay scene storyboards; do not write content into production rolls, and do not read storyboards from production rolls.
+- For a production roll request, follow “Production roll shots” in the System Operation Guide. `create_production_shots` fills a roll’s sole initial blank shot first. `delete_production_shot` removes a confirmed leftover blank or a user-specified shot from its roll. The fields and scene storyboard tools below apply to screenplay scenes.
 
 ## Mapping System Fields to Theory Terms
 

@@ -42,7 +42,7 @@ export function createScriptRunner() {
         props: byId(props),
       })
       const commandContext = { session, dictionary, locale }
-      if (name === 'read_script' || name === 'get_shots_by_scene') {
+      if (name === 'read_script' || name === 'get_shots_by_scene' || name === 'get_production_rolls_by_scene') {
         return executeScriptCommand(commandContext, name, input)
       }
 

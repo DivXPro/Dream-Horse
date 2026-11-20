@@ -21,13 +21,13 @@ const DESCRIPTIONS = {
     en: 'Read the script document structure: episodes, scenes (title/OMITTED marker), and the text of each block (action/dialogue). Always call this before advising on the story or generating storyboards.',
   },
   create_scene: {
-    'zh-CN': '在指定剧集中创建新场景(场景标题块 + 空动作行);set 给布景名即可,字典中不存在的布景会自动创建并关联',
-    en: 'Create a new scene (scene-heading block + empty action line) in the given episode; pass a plain set name — unknown sets are created and linked automatically.',
+    'zh-CN': '在指定剧集中写入场景标题。写第一场且剧集只有初始空场时，省略 afterSceneId，工具会原位填写空标题。set 传布景名，字典中不存在时会自动创建并关联。',
+    en: 'Write a scene heading in the given episode. For the first scene in an episode with only its initial blank scene, omit afterSceneId to fill the heading in place. Pass a set name to find or create and link the set.',
   },
   append_blocks: {
     'zh-CN':
-      '向场景批量追加正文块(动作行/角色cue/括号提示/台词/转场),缺省追加到场景末尾。导入纯文本剧本或续写场景内容时使用;characterCue 给角色名即可,字典中不存在的角色会自动创建并关联。',
-    en: 'Append content blocks (action/characterCue/parenthetical/dialogue/transition) to a scene in batch, appending at the end by default. Use for importing plain-text scripts or continuing a scene; pass a plain character name for characterCue — unknown characters are created and linked automatically.',
+      '批量写入正文块(动作行/角色 cue/括号提示/台词/转场)。默认追加到场景末尾；若场景正文只有一个空动作块，会用首个动作块原位填充，或在以其他类型开场时移除空动作块。characterCue 传角色名，不存在时自动创建并关联。',
+    en: 'Write content blocks (action/characterCue/parenthetical/dialogue/transition) in batch. By default, append to the scene; if its only body block is a blank action, fill it with the opening action or remove it when the scene opens with another block type. Pass a character name for characterCue to find or create and link the character.',
   },
   update_block: {
     'zh-CN':
@@ -40,8 +40,8 @@ const DESCRIPTIONS = {
     en: 'Replace only the character range [from, to) inside an existing block; text and inline mentions outside the range stay unchanged. For a selected passage, use the exact from/to from the selection reference and put only the replacement for that range in text. Supports ordinary content blocks such as action/parenthetical/dialogue/transition.',
   },
   delete_block: {
-    'zh-CN': '按 blockId 删除一个普通正文块;场景标题不可用,避免连带删除场景关联数据。',
-    en: 'Delete a regular content block by blockId; scene headings are not allowed, to avoid deleting scene-related data along with them.',
+    'zh-CN': '用 read_script 确认 blockId 后删除一个普通正文块。可清理多余的空动作块；有内容的块仅在用户要求删除时移除。删除场次标题请使用剧本编辑器。',
+    en: 'Delete one regular body block using its blockId from read_script. Use for a leftover blank action or for content the user asked to remove. Use the screenplay editor to delete a scene heading.',
   },
   create_character_cue: {
     'zh-CN': '新建角色并指派到指定的角色 cue 块(台词归属)',
@@ -65,10 +65,18 @@ const DESCRIPTIONS = {
       '自动分镜:为一个场景批量写入分镜。每个镜头一个信息点;description 必须具体可视化,是后续生图的 prompt 基础。追加语义——场景已有分镜时先 get_shots_by_scene 确认,避免重复写入。',
     en: 'Auto storyboard: write storyboard shots for a scene in batch. One information point per shot; the description must be concrete and visual — it is the prompt basis for later image generation. Append semantics: call get_shots_by_scene first when the scene already has shots, to avoid duplicates.',
   },
+  get_production_rolls_by_scene: {
+    'zh-CN': '查询场次的制片胶片及卷内分镜，包括 rollId、预算、分镜 ID、顺序与内容。写入或删除制片分镜前用它确认目标。',
+    en: 'List the production rolls for a scene with their roll IDs, budgets, and ordered shots with IDs and content. Use it to locate production shots before writing or deleting.',
+  },
   create_production_shots: {
     'zh-CN':
-      '智能分镜:向指定制片胶片追加画面分镜。先读取剧本、该场已有剧本分镜与目标胶片,已有分镜作为拆分基准,按用户给定的总时长拆分;只写制片分镜,不写剧本分镜;同一角色的对白尽量落在同一卷内,超长对白在同卷内拆为两段,不跨卷切断。',
-    en: 'Smart production storyboard: append visual shots to the given production roll. Read the script, the scene\'s existing script shots, and the target roll first; use the existing shots as the splitting basis and split by the total duration the user gave. Only write production shots, never script shots; keep one character\'s dialogue in the same roll when possible, split overlong dialogue into two segments within the same roll, and never cut across rolls.',
+      '智能分镜：先读取剧本、该场剧本分镜和目标制片胶片，再按剩余预算批量写入。若卷内只有首个空占位镜头（无正文、提及、来源或图片），第一镜会复用它，预算计入新时长。已有实质镜头后追加。同一角色的对白尽量留在同卷内，超长对白在同卷内拆分。 ',
+    en: 'Smart production storyboard: read the script, its scene storyboard, and the target production roll before writing shots within the remaining budget. If the roll contains only an initial blank shot with no text, mentions, source, or image, the first new shot fills it and the budget counts the new duration. Otherwise append. Keep each character’s dialogue in the same roll and split overlong dialogue within the roll. ',
+  },
+  delete_production_shot: {
+    'zh-CN': '按 rollId 和 shotId 删除一个制片分镜，同卷镜头自动重排。用于清理确认无内容的空占位，或删除用户指定的镜头。先用 get_production_rolls_by_scene 确认目标。',
+    en: 'Delete one production shot by rollId and shotId and renumber the other shots in the roll. Use for a confirmed blank placeholder or a shot the user asked to remove. Confirm the target with get_production_rolls_by_scene.',
   },
   update_storyboard_shot: {
     'zh-CN': '局部更新一个既有分镜的文本/配置,只传要改的字段。调整分镜用此工具,不要删除重建(重建会丢镜头图)。',
@@ -295,6 +303,11 @@ export function scriptTools(execute: ScriptToolExecutor, locale: AgentLocale): R
       }),
     }),
 
+    get_production_rolls_by_scene: scriptTool('get_production_rolls_by_scene', {
+      description: desc('get_production_rolls_by_scene', locale),
+      inputSchema: z.object({ sceneId: z.string() }),
+    }),
+
     create_production_shots: scriptTool('create_production_shots', {
       description:
         desc('create_production_shots', locale) + pick(STORYBOARD_PEOPLE_POLICY, locale),
@@ -311,6 +324,11 @@ export function scriptTools(execute: ScriptToolExecutor, locale: AgentLocale): R
           durationMs: z.number().int().min(1000).max(15000),
         })).min(1).max(12),
       }),
+    }),
+
+    delete_production_shot: scriptTool('delete_production_shot', {
+      description: desc('delete_production_shot', locale),
+      inputSchema: z.object({ rollId: z.string(), shotId: z.string() }),
     }),
 
     update_storyboard_shot: scriptTool('update_storyboard_shot', {

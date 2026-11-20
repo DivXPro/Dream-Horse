@@ -32,7 +32,7 @@ describe('script tools', () => {
       locale: 'zh-CN',
       executeScript,
     })
-    for (const name of ['read_script', 'create_scene', 'append_blocks', 'update_block', 'update_block_range', 'delete_block', 'create_character_cue', 'set_scene_omitted', 'move_block', 'get_shots_by_scene', 'create_storyboard_shots', 'create_production_shots', 'update_storyboard_shot', 'delete_storyboard_shot', 'delete_storyboard_shots']) {
+    for (const name of ['read_script', 'create_scene', 'append_blocks', 'update_block', 'update_block_range', 'delete_block', 'create_character_cue', 'set_scene_omitted', 'move_block', 'get_shots_by_scene', 'create_storyboard_shots', 'get_production_rolls_by_scene', 'create_production_shots', 'delete_production_shot', 'update_storyboard_shot', 'delete_storyboard_shot', 'delete_storyboard_shots']) {
       expect(tools[name], name).toBeDefined()
       expect(tools[name]?.execute, name).toBeTypeOf('function')
     }
@@ -129,6 +129,7 @@ describe('server script tools in chat', () => {
     await persistence.flush()
     persistence.dispose()
     const browser = await restoreDrama(store, WS)
+    const initialHeading = browser.getEpisodeBlocks(episodeId as never)[0]
     const created = await app.inject({ method: 'POST', url: `/api/dramas/${WS}/agent/sessions`, payload: {} })
     const { session } = created.json()
     const res = await app.inject({
@@ -142,7 +143,9 @@ describe('server script tools in chat', () => {
     expect(res.body).toContain('查询完成')
     const updates = await store.readUpdates(WS)
     browser.importBatch(updates.map(({ bytes }) => bytes))
-    expect(browser.getEpisodeBlocks(episodeId as never).filter((block) => block.type === 'sceneHeading')).toHaveLength(2)
+    expect(browser.getEpisodeBlocks(episodeId as never).filter((block) => block.type === 'sceneHeading')).toEqual([
+      expect.objectContaining({ blockId: initialHeading?.blockId, text: expect.stringContaining('新仓库') }),
+    ])
     expect((await app.inject({ url: `/api/dramas/${WS}/sets` })).json().sets).toEqual([
       expect.objectContaining({ name: '新仓库' }),
     ])

@@ -381,8 +381,10 @@ export const ja: typeof zhCN = {
       setSceneOmitted: 'OMITTED を更新',
       moveBlock: '脚本ブロックを移動',
       getShotsByScene: 'カットを表示',
+      getProductionRollsByScene: '制作フィルムとカットを表示',
       createStoryboardShots: 'カットを書き込み',
       createProductionShots: '制作カットを書き込み',
+      deleteProductionShot: '制作カットを削除',
       updateStoryboardShot: 'カットを更新',
       deleteStoryboardShot: 'カットを削除',
       deleteStoryboardShots: 'カットを空に',
@@ -1084,7 +1086,6 @@ export const ja: typeof zhCN = {
     toast: {
       referenceTruncated: '参照画像がモデル上限を超えたため、カード順に残しました',
       noReferences: '参照画像が不足しています。生成を続行しました',
-      shotDeleted: 'カット {{index}} を削除しました',
       batchFailed: '{{failed}} 枚のカット画像の送信に失敗しました。他のカットには影響ありません',
       batchSubmitted: '{{count}} 枚のカット画像生成を送信しました',
       mixedRefsDegraded: '選択中のモデルは外観参照とキーフレームの併用に未対応のため、キーフレームを残して生成を続行しました',
@@ -1092,7 +1093,7 @@ export const ja: typeof zhCN = {
     },
     agent: {
       smartShots:
-        '現在のシーンの脚本と、この場面の既存の脚本カット（あれば）を読み、その両方を参考に画面カットを自動で分割して現在の制作フィルムに追加してください（episodeId: {{episodeId}}、sceneId: {{sceneId}}、rollId: {{rollId}}）。既存のカットは分割の基準として優先します。この巻の合計尺は {{budgetSec}} 秒で、各カットは最低 1 秒、追加後の合計尺は予算を超えてはいけません。同じ人物の台詞はできるだけこの巻内に収め、境界で切らないこと。長すぎる台詞は巻内で 2 つに分割します。人物は辞書にある @実名 を使ってください。',
+        '現在のシーンの脚本と既存の脚本カット（あれば）を読み、get_production_rolls_by_scene で対象の制作フィルムを確認してからカットを書き込んでください（episodeId: {{episodeId}}、sceneId: {{sceneId}}、rollId: {{rollId}}）。既存の脚本カットを分割の基準にしてください。初期の空カットだけがある場合はそこから埋め、更新後の尺を計上します。内容がある巻には残りの尺の範囲で追加します。合計尺は最大 {{budgetSec}} 秒、各カットは最低 1 秒です。同じ人物の台詞はできるだけこの巻内に収め、長すぎる台詞は巻内で 2 つに分割してください。人物は辞書にある @実名 を使ってください。',
     },
     shootPrompt: {
       withStyle: '{{heading}}、{{duration}}s、{{style}}スタイル',

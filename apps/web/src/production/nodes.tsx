@@ -2533,10 +2533,7 @@ function ShotCard({ shot, index }: { shot: ProductionShot; index: number }) {
 
   const durationSec = (shot.durationMs ?? 0) / 1000
 
-  const remove = () => {
-    session.deleteProductionShot(shot.id)
-    toast.success(t('production.toast.shotDeleted', { index }))
-  }
+  const remove = () => session.deleteProductionShot(shot.id)
 
   /** 分镜图链:点击直接以分镜文本(mention 回填名字)为提示词出图,无弹窗。 */
   const generate = () => generateProductionShotImage(flow, shot, t)

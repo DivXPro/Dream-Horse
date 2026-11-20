@@ -22,7 +22,9 @@ import type {
   EntityDictionary,
   InlineMention,
   IntExt,
+  ProductionRollId,
   ProductionShot,
+  ProductionShotId,
   SceneId,
   Shot,
   ShotId,
@@ -56,6 +58,10 @@ function shotNotFound(toolName: string, locale: AgentLocale): Error {
     ja: `${toolName} failed: shot not found（先に get_shots_by_scene で shotId を確認してください）`,
     ru: `${toolName} failed: shot not found (сначала уточните shotId через get_shots_by_scene)`,
   }, locale))
+}
+
+function isEmptyProductionShot(shot: ProductionShot): boolean {
+  return !shot.text.trim() && !shot.mentions?.length && !shot.sourceShotId && !shot.imageAssetId
 }
 
 /** Structured projection of the script for the LLM (read_script output). */
@@ -114,6 +120,7 @@ const executors: Record<ScriptToolName, (ctx: Ctx, input: never) => unknown> = {
   create_scene: (ctx, input: { episodeId: string; afterSceneId?: string; intExt: IntExt; timeOfDay: string; set?: string }) => {
     const result = createScene(ctx.session, {
       episodeId: input.episodeId as EpisodeId,
+      reuseEmptyOpening: true,
       ...(input.afterSceneId ? { afterSceneId: input.afterSceneId as SceneId } : {}),
       heading: { intExt: input.intExt, timeOfDay: input.timeOfDay, ...(input.set ? { set: input.set } : {}) },
     }, ctx.dictionary)
@@ -135,6 +142,7 @@ const executors: Record<ScriptToolName, (ctx: Ctx, input: never) => unknown> = {
   append_blocks: (ctx, input: { sceneId: string; afterBlockId?: string; blocks: AppendBlockInput[] }) => {
     const result = appendBlocks(ctx.session, ctx.dictionary, {
       sceneId: input.sceneId as SceneId,
+      reuseEmptyOpening: true,
       ...(input.afterBlockId ? { afterBlockId: input.afterBlockId as BlockId } : {}),
       blocks: input.blocks,
     })
@@ -217,18 +225,35 @@ const executors: Record<ScriptToolName, (ctx: Ctx, input: never) => unknown> = {
     return { shotIds }
   },
 
+  get_production_rolls_by_scene: (ctx, input: { sceneId: string }) => {
+    const sceneId = input.sceneId as SceneId
+    if (!ctx.session.getScene(sceneId)) throw new ScriptCommandError('get_production_rolls_by_scene failed: scene not found')
+    return {
+      rolls: ctx.session.getProductionRollsByScene(sceneId).map((roll) => ({
+        rollId: roll.id,
+        name: roll.name,
+        order: roll.order,
+        budgetSec: roll.budgetSec ?? ROLL_MAX_SEC,
+        shots: ctx.session.getProductionShotsByRoll(roll.id),
+      })),
+    }
+  },
+
   create_production_shots: (
     ctx,
     input: { rollId: string; shots: { description: string; durationMs: number }[] },
   ) => {
-    const rollId = input.rollId as NonNullable<ProductionShot['rollId']>
+    const rollId = input.rollId as ProductionRollId
     const roll = ctx.session.getProductionRoll(rollId)
     if (!roll) throw new ScriptCommandError('create_production_shots failed: roll not found')
     // 先完整解析再写入:任一未知 @角色 都不得留下半批分镜或悬空引用。
     const parsedShots = input.shots.map((shot) => parseShotDescription(ctx, shot.description))
     const existingShots = ctx.session.getProductionShotsByRoll(rollId)
+    const [firstExisting] = existingShots
+    const placeholder = existingShots.length === 1 && firstExisting?.order === 0 &&
+      isEmptyProductionShot(firstExisting) ? firstExisting : undefined
     const budgetMs = (roll.budgetSec ?? ROLL_MAX_SEC) * 1000
-    const existingMs = existingShots.reduce((total, shot) => total + (shot.durationMs ?? 0), 0)
+    const existingMs = placeholder ? 0 : existingShots.reduce((total, shot) => total + (shot.durationMs ?? 0), 0)
     const incomingMs = input.shots.reduce((total, shot) => total + shot.durationMs, 0)
     if (existingMs + incomingMs > budgetMs) {
       const totalSec = (existingMs + incomingMs) / 1000
@@ -240,12 +265,13 @@ const executors: Record<ScriptToolName, (ctx: Ctx, input: never) => unknown> = {
         ru: `create_production_shots failed: суммарная длительность кадров ${totalSec}с превышает бюджет плёнки ${budgetSec}с`,
       }, ctx.locale))
     }
-    let order = existingShots.length
+    let order = placeholder ? 0 : existingShots.length
     const shotIds: string[] = []
     input.shots.forEach((shot, index) => {
       const parsed = parsedShots[index]!
+      const existing = index === 0 ? placeholder : undefined
       const productionShot: ProductionShot = {
-        id: createId('pshot') as ProductionShot['id'],
+        id: existing?.id ?? (createId('pshot') as ProductionShotId),
         episodeId: roll.episodeId,
         sceneId: roll.sceneId,
         rollId,
@@ -253,12 +279,21 @@ const executors: Record<ScriptToolName, (ctx: Ctx, input: never) => unknown> = {
         text: parsed.text,
         ...(parsed.mentions.length > 0 ? { mentions: parsed.mentions } : {}),
         durationMs: shot.durationMs,
-        createdAt: Date.now(),
+        createdAt: existing?.createdAt ?? Date.now(),
       }
       ctx.session.upsertProductionShot(productionShot)
       shotIds.push(productionShot.id)
     })
     return { shotIds }
+  },
+
+  delete_production_shot: (ctx, input: { rollId: string; shotId: string }) => {
+    const shot = ctx.session.getProductionShot(input.shotId as ProductionShotId)
+    if (!shot || shot.rollId !== input.rollId || !ctx.session.getProductionRoll(shot.rollId)) {
+      throw new ScriptCommandError('delete_production_shot failed: shot not found in roll')
+    }
+    ctx.session.deleteProductionShot(shot.id)
+    return { shotId: shot.id, deleted: true }
   },
 
   update_storyboard_shot: (

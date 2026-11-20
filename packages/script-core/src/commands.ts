@@ -101,6 +101,7 @@ export function createScene(
   input: {
     episodeId: EpisodeId
     afterSceneId?: SceneId
+    reuseEmptyOpening?: boolean
     heading: { intExt: IntExt; timeOfDay: string; text?: string; set?: string }
   },
   dictionary?: EntityDictionary,
@@ -128,6 +129,21 @@ export function createScene(
     text = setName
   }
 
+  if (input.reuseEmptyOpening && !input.afterSceneId) {
+    const nodes = session.getEpisodeBlocks(input.episodeId)
+    const [heading, action] = nodes
+    if (
+      heading?.type === 'sceneHeading' && heading.intExt === 'INT' && !heading.omitted &&
+      !heading.setId && !heading.timeOfDay.trim() && !heading.text.trim() &&
+      (nodes.length === 1 || (nodes.length === 2 && isEmptyAction(action)))
+    ) {
+      session.transaction(() => {
+        session.replaceSceneHeading({ ...heading, intExt: input.heading.intExt, timeOfDay: input.heading.timeOfDay, setId, text })
+      }, 'createScene')
+      return { ok: true, value: heading.sceneId }
+    }
+  }
+
   let result: SceneId = '' as SceneId
   session.transaction(() => {
     result = session.insertSceneHeading({
@@ -145,6 +161,10 @@ const INT_EXT_SHORT_MARKER: Record<IntExt, string> = {
   EXT: '外',
   INT_EXT: '内外',
   EXT_INT: '外内',
+}
+
+function isEmptyAction(node: ScriptNode | undefined): node is Extract<ScriptNode, { type: 'action' }> {
+  return node?.type === 'action' && !node.text.trim() && !node.mentions?.length
 }
 
 /**
@@ -251,7 +271,7 @@ export type AppendBlocksResult = {
 export function appendBlocks(
   session: DramaSession,
   dictionary: EntityDictionary,
-  input: { sceneId: SceneId; afterBlockId?: BlockId; blocks: AppendBlockInput[] },
+  input: { sceneId: SceneId; afterBlockId?: BlockId; reuseEmptyOpening?: boolean; blocks: AppendBlockInput[] },
 ): CommandResult<AppendBlocksResult> {
   const scene = session.getScene(input.sceneId)
   if (!scene) return { ok: false, code: 'NOT_FOUND' }
@@ -314,15 +334,25 @@ export function appendBlocks(
     }
   }
 
-  const result: AppendBlocksResult = { blockIds: [], characters }
+  const firstExisting = nodes[headingIndex + 1]
+  const placeholder = input.reuseEmptyOpening && !input.afterBlockId &&
+    rangeEnd === headingIndex + 2 && isEmptyAction(firstExisting) ? firstExisting : undefined
+  const firstIncoming = content[0]!
+  const reuseAction = placeholder && firstIncoming.type === 'action'
+  const result: AppendBlocksResult = { blockIds: content.map((node) => node.blockId), characters }
   session.transaction(() => {
+    if (reuseAction) {
+      session.setBlockText(placeholder.blockId, firstIncoming.text)
+      result.blockIds[0] = placeholder.blockId
+    } else if (placeholder) {
+      session.deleteBlockNode(placeholder.blockId)
+    }
     session.insertContentBlocks({
       episodeId: scene.episodeId,
       sceneId: input.sceneId,
       afterBlockId: input.afterBlockId,
-      nodes: content,
+      nodes: reuseAction ? content.slice(1) : content,
     })
-    result.blockIds = content.map((n) => n.blockId)
   }, 'appendBlocks')
   return { ok: true, value: result }
 }

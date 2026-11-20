@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest'
-import { CHARACTER_COLOR_PRESETS, createId, createMemoryEntityStore, createDramaSession, seedFeatureFilm, seedFeatureFilmEntities } from '@dreamloom/script-core'
+import { CHARACTER_COLOR_PRESETS, createEpisode, createId, createMemoryEntityStore, createDramaSession, seedFeatureFilm, seedFeatureFilmEntities } from '@dreamloom/script-core'
 import type { DramaSession, EntityStore, ProductionRoll, ProductionShot } from '@dreamloom/script-core'
 import { executeScriptCommand, ScriptCommandError } from '@dreamloom/agent-runtime/agent/script-commands'
 import type { ScriptToolName } from '@dreamloom/agent-runtime/agent/tools/script'
@@ -88,6 +88,43 @@ describe('server script commands', () => {
     const set = runtime.entityStore.getSets().find((l) => l.name === '仓库')
     expect(set).toBeDefined()
     expect(runtime.session.getScene(created.sceneId as never)?.setId).toBe(set!.id)
+  })
+
+  test('生成新集的第一场时原位填入初始标题和动作块', async () => {
+    const runtime = makeRuntime()
+    const episodeId = createEpisode(runtime.session, { title: '新一集' })
+    const [heading, action] = runtime.session.getEpisodeBlocks(episodeId)
+    if (heading?.type !== 'sceneHeading' || action?.type !== 'action') throw new Error('missing initial blocks')
+
+    const created = await dispatchClientToolCall(runtime, 'create_scene', {
+      episodeId, intExt: 'EXT', timeOfDay: '夜', set: '码头',
+    })
+    expect(created).toEqual({ sceneId: heading.sceneId })
+    await dispatchClientToolCall(runtime, 'append_blocks', {
+      sceneId: heading.sceneId,
+      blocks: [{ type: 'action', text: '雾从水面升起。' }, { type: 'action', text: '灯塔闪亮。' }],
+    })
+
+    const [first, second, third] = runtime.session.getEpisodeBlocks(episodeId)
+    expect(first).toMatchObject({ blockId: heading.blockId, intExt: 'EXT', timeOfDay: '夜', text: '外. 码头 - 夜' })
+    expect(first).toHaveProperty('setId', runtime.entityStore.getSets().find(({ name }) => name === '码头')?.id)
+    expect(second).toMatchObject({ blockId: action.blockId, text: '雾从水面升起。' })
+    expect(third).toMatchObject({ text: '灯塔闪亮。' })
+    expect(runtime.session.getEpisodeBlocks(episodeId)).toHaveLength(3)
+  })
+
+  test('以对白开场时移除占位动作块并保留角色和台词顺序', async () => {
+    const runtime = makeRuntime()
+    const episodeId = createEpisode(runtime.session, { title: '对白' })
+    const [heading] = runtime.session.getEpisodeBlocks(episodeId)
+    if (heading?.type !== 'sceneHeading') throw new Error('missing initial heading')
+
+    await dispatchClientToolCall(runtime, 'append_blocks', {
+      sceneId: heading.sceneId,
+      blocks: [{ type: 'characterCue', character: '小白' }, { type: 'dialogue', text: '要下雨了。' }],
+    })
+    expect(runtime.session.getEpisodeBlocks(episodeId).map(({ type }) => type))
+      .toEqual(['sceneHeading', 'characterCue', 'dialogue'])
   })
 
   test('create_storyboard_shots batch-writes shots readable via get_shots_by_scene', async () => {
@@ -418,6 +455,47 @@ describe('server script commands', () => {
       }),
     ).rejects.toThrow('@无名氏 不在角色字典中')
     expect(runtime.session.getProductionShotsByRoll(roll.id)).toEqual([])
+  })
+
+  test('智能分镜复用初始空镜，预算只计复用后的时长', async () => {
+    const runtime = makeRuntime(true)
+    const roll = addProductionRoll(runtime)
+    const placeholderId = createId('pshot') as ProductionShot['id']
+    runtime.session.upsertProductionShot({
+      id: placeholderId, episodeId: roll.episodeId, sceneId: roll.sceneId, rollId: roll.id,
+      order: 0, text: '', durationMs: 5000, createdAt: 1,
+    })
+
+    const result = await dispatchClientToolCall(runtime, 'create_production_shots', {
+      rollId: roll.id,
+      shots: [{ description: '@林萧 提灯', durationMs: 8000 }, { description: '灯火熄灭', durationMs: 7000 }],
+    }) as { shotIds: string[] }
+    expect(result.shotIds[0]).toBe(placeholderId)
+    expect(runtime.session.getProductionShotsByRoll(roll.id)).toMatchObject([
+      { id: placeholderId, order: 0, text: ' 提灯', mentions: [{ characterId: 'character_001', index: 0 }], durationMs: 8000 },
+      { id: result.shotIds[1], order: 1, text: '灯火熄灭', durationMs: 7000 },
+    ])
+  })
+
+  test('制片分镜按场次查询，删除只作用于目标胶片并重排序号', async () => {
+    const runtime = makeRuntime()
+    const roll = addProductionRoll(runtime)
+    const other = addProductionRoll(runtime)
+    const [first, second] = [0, 1].map((order) => {
+      const shot: ProductionShot = {
+        id: createId('pshot') as ProductionShot['id'], episodeId: roll.episodeId,
+        sceneId: roll.sceneId, rollId: roll.id, order, text: `镜头 ${order}`, createdAt: 1,
+      }
+      runtime.session.upsertProductionShot(shot)
+      return shot
+    })
+    expect(await dispatchClientToolCall(runtime, 'get_production_rolls_by_scene', { sceneId: roll.sceneId }))
+      .toMatchObject({ rolls: expect.arrayContaining([{ rollId: roll.id, order: 0, budgetSec: 15, shots: [first, second] }]) })
+    await expect(dispatchClientToolCall(runtime, 'delete_production_shot', { rollId: other.id, shotId: first!.id }))
+      .rejects.toThrow(/shot not found/)
+    await expect(dispatchClientToolCall(runtime, 'delete_production_shot', { rollId: roll.id, shotId: first!.id }))
+      .resolves.toEqual({ shotId: first!.id, deleted: true })
+    expect(runtime.session.getProductionShotsByRoll(roll.id)).toEqual([{ ...second, order: 0 }])
   })
 
   test('create_production_shots 在现有与新增总时长超过胶片预算时整批拒绝', async () => {
