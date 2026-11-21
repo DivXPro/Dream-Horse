@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { CSSProperties } from 'react'
 import type { TFunction } from 'i18next'
 import { Handle, NodeToolbar, Position, useNodeId, useUpdateNodeInternals } from '@xyflow/react'
-import { ArrowCounterClockwise, ArrowUp, At as AtSign, CaretDown, CaretLeft as ChevronLeft, Check, CaretRight as ChevronRight, FilmSlate as Clapperboard, Clock, Image as ImageIcon, Images, CircleNotch as Loader2, ChatText as MessageSquare, Package, PaintBrush, PaintBrushHousehold, Palette, Paperclip, Park, Play as PlayIcon, Plus, ArrowsClockwise as RefreshCw, ArrowsOut as Expand, Sparkle as Sparkles, TextT, Trash as Trash2, UploadSimple as Upload, Users, VideoCamera, WarningCircle, X } from '@phosphor-icons/react'
+import { ArrowCounterClockwise, ArrowUp, At as AtSign, CaretDown, CaretLeft as ChevronLeft, Check, CaretRight as ChevronRight, FilmSlate as Clapperboard, Clock, Image as ImageIcon, Images, CircleNotch as Loader2, ChatText as MessageSquare, Package, PaintBrush, PaintBrushHousehold, Palette, Paperclip, Park, Play as PlayIcon, Plus, ArrowsOut as Expand, Sparkle as Sparkles, TextT, Trash as Trash2, UploadSimple as Upload, Users, VideoCamera, WarningCircle, X } from '@phosphor-icons/react'
 import { createId, resolveInlineMentionText, ROLL_MAX_SEC } from '@dreamloom/script-core'
 import type {
   CharacterId,
@@ -35,7 +35,6 @@ import {
 } from '@/components/ui/alert-dialog'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog'
-import { IconSwap } from '@/components/ui/icon-swap'
 import { IconTooltipButton } from '@/components/ui/icon-tooltip'
 import { Input } from '@/components/ui/input'
 import { Textarea } from '@/components/ui/textarea'
@@ -127,6 +126,7 @@ function FlowNodeFrame({
 }: {
   testId: string
   className?: string
+  style?: CSSProperties | undefined
   children: React.ReactNode
   selected?: boolean | undefined
   agentReference: AgentNodeReference
@@ -292,6 +292,7 @@ function FlowNodeFrame({
       data-flow-expanded={portsExpanded}
       data-flow-near={near}
       className={cn('group/flow relative', className)}
+      style={style}
       onMouseEnter={() => {
         cancelToolbarHide()
         setHovered(true)
@@ -492,6 +493,7 @@ function NodeShell({
   selected,
   agentReference,
   floatingBelow,
+  style,
 }: {
   title: string
   titleMeta?: string
@@ -506,6 +508,7 @@ function NodeShell({
   selected?: boolean | undefined
   agentReference: AgentNodeReference
   floatingBelow?: React.ReactNode
+  style?: CSSProperties | undefined
 }) {
   const titleIcon =
     tone === 'roll' ? <Clapperboard className="size-3.5" /> : <VideoCamera className="size-3.5" />
@@ -521,10 +524,10 @@ function NodeShell({
       toolbarActions={toolbarActions}
       toolbarPersistent={toolbarPersistent ?? false}
       floatingBelow={floatingBelow}
+      style={style}
       className={cn(
         'w-80',
         tone === 'roll' && 'w-[47.5rem]',
-        tone === 'shoot' && 'w-96',
       )}
     >
       {header !== undefined && (
@@ -904,6 +907,44 @@ function SimpleReferenceChip({
         <X className="size-2.5" />
       </Button>
     </div>
+  )
+}
+
+function GenerateNodeButton({
+  label,
+  title,
+  busy,
+  disabled,
+  glass,
+  testId,
+  onClick,
+}: {
+  label: string
+  title?: string
+  busy: boolean
+  disabled: boolean
+  glass: boolean
+  testId?: string
+  onClick: React.MouseEventHandler<HTMLButtonElement>
+}) {
+  return (
+    <Button
+      type="button"
+      size="icon-sm"
+      aria-label={label}
+      title={title}
+      data-testid={testId}
+      disabled={disabled}
+      className={cn(
+        'ml-auto size-9 rounded-full [&_svg]:size-4',
+        glass
+          ? 'bg-white! text-black! shadow-[0_2px_12px_rgba(0,0,0,0.25)] hover:bg-white/90! disabled:bg-white/55!'
+          : 'bg-primary! text-primary-foreground! hover:bg-primary/85!',
+      )}
+      onClick={onClick}
+    >
+      {busy ? <Loader2 className="animate-spin" /> : <ArrowUp weight="bold" />}
+    </Button>
   )
 }
 
@@ -1539,28 +1580,19 @@ export function ImageFlowNode({
       </>
     ) : undefined
 
+  const generateLabel = node.imageAssetId
+    ? t('production.nodes.regenerateImage')
+    : t('production.nodes.generateImage')
   const renderGenerateControls = (glass: boolean) => (
     <div className="mt-0.5 flex h-9 items-center gap-0.5 px-0.5">
-      <Button
-        type="button"
-        size="icon-sm"
-        aria-label={node.imageAssetId
-          ? t('production.nodes.regenerateImage')
-          : t('production.nodes.generateImage')}
-        title={node.imageAssetId
-          ? t('production.nodes.regenerateImage')
-          : t('production.nodes.generateImage')}
+      <GenerateNodeButton
+        label={generateLabel}
+        title={generateLabel}
+        busy={busy}
         disabled={busy || !imageGen?.capabilitiesReady || !effectivePrompt}
-        className={cn(
-          'ml-auto size-9 rounded-full [&_svg]:size-4',
-          glass
-            ? 'bg-white! text-black! shadow-[0_2px_12px_rgba(0,0,0,0.25)] hover:bg-white/90! disabled:bg-white/55!'
-            : 'bg-primary! text-primary-foreground! hover:bg-primary/85!',
-        )}
+        glass={glass}
         onClick={() => void generate()}
-      >
-        {busy ? <Loader2 className="animate-spin" /> : <ArrowUp weight="bold" />}
-      </Button>
+      />
     </div>
   )
 
@@ -2555,14 +2587,13 @@ function ShotCard({ shot, index }: { shot: ProductionShot; index: number }) {
   const { t } = useTranslation()
   const { session, entityStore, assetStore, imageGen } = flow
   const imageState = imageGen?.stateForRef(shot.id)
+  const busy = imageState?.activeJob != null
+  const hasImage = shot.imageAssetId !== undefined
+  const generateLabel = t(hasImage ? 'production.nodes.regenShotImage' : 'production.nodes.genShotImage')
   const inputTypeLabel = t('production.nodes.imageInput')
-  const referenceLabel = t('production.nodes.referenceImage')
   const { roll } = flow.currentRoll
   const imageNodes = roll.imageNodes ?? []
   const referenceNodeIds = shot.referenceNodeIds ?? []
-  const referenceNames = productionImageReferences(roll, {
-    nodeIds: referenceNodeIds,
-  }).map(({ label }) => t(label.key, label.params ?? {})).join(' · ')
   const connectedCount = imageNodes.filter((node) => referenceNodeIds.includes(`image:${node.id}`)).length
   const shotReferences = referenceNodeIds.flatMap((sourceId) => {
     if (!sourceId.startsWith('image:')) return []
@@ -2609,7 +2640,7 @@ function ShotCard({ shot, index }: { shot: ProductionShot; index: number }) {
     <div
       data-testid={`flow-shot-${shot.id}`}
       className={cn(
-        'group/shot relative isolate grid grid-cols-[minmax(0,1fr)_250px] gap-4 rounded-[18px] px-4 py-4',
+        'group/shot relative isolate grid min-h-52 grid-cols-[minmax(0,1fr)_250px] gap-4 rounded-[18px] px-4 py-4',
       )}
     >
       <div className={cn(nodeInputPortRail, 'mr-3')}>
@@ -2657,11 +2688,7 @@ function ShotCard({ shot, index }: { shot: ProductionShot; index: number }) {
             <Clock className="size-3" aria-hidden="true" />
             {durationSec}s
           </span>
-          <span className="flex min-w-0 flex-1 items-center gap-1 text-[11px] text-muted-foreground">
-            <ImageIcon className="size-3 shrink-0" aria-hidden="true" />
-            <span className="shrink-0">{referenceLabel}</span>
-            {referenceNames && <span className="truncate" title={referenceNames}>{referenceNames}</span>}
-          </span>
+          <span className="flex-1" />
           <Button
             variant="ghost"
             size="icon-xs"
@@ -2675,7 +2702,7 @@ function ShotCard({ shot, index }: { shot: ProductionShot; index: number }) {
           </Button>
         </div>
         {/* nodrag:在文本里划选/点 @ 弹窗不能触发节点拖拽。 */}
-        <div className="nodrag flow-shot-editor">
+        <div className="nodrag nowheel flow-shot-editor max-h-32 overflow-y-auto overscroll-contain">
           <ShotDescriptionEditor
             description={shot.text}
             mentions={shot.mentions ?? []}
@@ -2694,58 +2721,49 @@ function ShotCard({ shot, index }: { shot: ProductionShot; index: number }) {
             imageUrl={shot.imageAssetId !== undefined ? assetStore.url(shot.imageAssetId) : null}
             alt={t('production.nodes.shotImageAlt', { index })}
             placeholder={t('production.nodes.noImage')}
-            className="aspect-video w-full overflow-hidden rounded-lg border border-dashed border-border"
+            className="h-44 w-full overflow-hidden rounded-lg border border-dashed border-border"
             actions={
               <div
+                data-testid={`flow-shot-image-actions-${shot.id}`}
                 className={cn(
-                  'nodrag absolute bottom-2 right-2 z-10 flex items-center gap-1 transition-opacity focus-within:opacity-100',
-                  shot.imageAssetId !== undefined && 'opacity-0 group-hover/shot:opacity-100',
+                  'nodrag absolute bottom-2 z-10 flex items-center gap-1.5 transition-[opacity,transform] duration-150 ease-out',
+                  'pointer-events-none translate-y-1 opacity-0 group-hover/shot:pointer-events-auto group-hover/shot:translate-y-0 group-hover/shot:opacity-100 group-focus-within/shot:pointer-events-auto group-focus-within/shot:translate-y-0 group-focus-within/shot:opacity-100',
+                  shotReferences.length > 0
+                    ? 'inset-x-2'
+                    : 'right-2',
                 )}
               >
-                <Button
-                  variant="ghost"
-                  size="icon-xs"
-                  disabled={!imageGen?.capabilitiesReady || imageState?.activeJob != null}
-                  aria-label={shot.imageAssetId !== undefined ? t('production.nodes.regenShotImage') : t('production.nodes.genShotImage')}
-                  title={shot.imageAssetId !== undefined ? t('production.nodes.regenShotImage') : t('production.nodes.genShotImage')}
-                  className="bg-black/50! text-white hover:bg-black/60! hover:text-white!"
-                  data-testid={`flow-shot-gen-${shot.id}`}
+                {shotReferences.length > 0 && (
+                  <div
+                    data-testid={`shot-reference-chips-${shot.id}`}
+                    className="nowheel flex min-w-0 flex-1 items-center gap-1 overflow-x-auto overscroll-x-contain p-1.5 [scrollbar-width:thin]"
+                  >
+                    {shotReferences.map((reference) => (
+                      <ImageReferenceChip
+                        key={reference.sourceId}
+                        imageUrl={reference.imageUrl}
+                        name={reference.name}
+                        typeLabel={inputTypeLabel}
+                        removeLabel={t('production.nodes.removeReference', { name: reference.name })}
+                        glass={false}
+                        onRemove={() => removeReference(reference.sourceId)}
+                      />
+                    ))}
+                  </div>
+                )}
+                <GenerateNodeButton
+                  label={generateLabel}
+                  title={generateLabel}
+                  busy={busy}
+                  disabled={!imageGen?.capabilitiesReady || busy}
+                  glass={hasImage}
+                  testId={`flow-shot-gen-${shot.id}`}
                   onClick={() => void generate().catch(() => {})}
-                >
-                  <IconSwap
-                    state={shot.imageAssetId !== undefined ? 'a' : 'b'}
-                    iconA={<RefreshCw />}
-                    iconB={<ImageIcon />}
-                  />
-                </Button>
+                />
               </div>
             }
           />
-          {shotReferences.length > 0 && (
-            <>
-              <span
-                aria-hidden="true"
-                className="pointer-events-none absolute inset-x-0 bottom-0 h-16 rounded-b-lg bg-gradient-to-t from-black/55 to-transparent opacity-0 transition-opacity duration-150 group-hover/shot:opacity-100 group-focus-within/shot:opacity-100"
-              />
-              <div
-                data-testid={`shot-reference-chips-${shot.id}`}
-                className="nodrag pointer-events-none absolute inset-x-2 bottom-2 z-10 flex translate-y-1 flex-wrap items-center gap-1 pr-9 opacity-0 transition-[opacity,transform] duration-150 ease-out group-hover/shot:pointer-events-auto group-hover/shot:translate-y-0 group-hover/shot:opacity-100 group-focus-within/shot:pointer-events-auto group-focus-within/shot:translate-y-0 group-focus-within/shot:opacity-100"
-              >
-                {shotReferences.map((reference) => (
-                  <ImageReferenceChip
-                    key={reference.sourceId}
-                    imageUrl={reference.imageUrl}
-                    name={reference.name}
-                    typeLabel={inputTypeLabel}
-                    removeLabel={t('production.nodes.removeReference', { name: reference.name })}
-                    glass
-                    onRemove={() => removeReference(reference.sourceId)}
-                  />
-                ))}
-              </div>
-            </>
-          )}
-          {imageState?.activeJob != null && (
+          {busy && (
             <div
               data-testid={`flow-shot-progress-${shot.id}`}
               className="pointer-events-none absolute inset-0 flex items-center justify-center gap-1.5 rounded-lg bg-background/70 text-xs text-muted-foreground"
@@ -3497,6 +3515,10 @@ export function ShootFlowNode({ selected }: { selected?: boolean | undefined }) 
   const previewAspectRatio =
     effectiveAspectRatio === 'adaptive' ? '16:9' : (effectiveAspectRatio ?? '16:9')
   const previewSize = imageSizeForAspectRatio(previewAspectRatio)
+  const shootNodeWidthRem = previewSize.width >= previewSize.height
+    ? IMAGE_CARD_WIDTH_REM * previewSize.width / previewSize.height
+    : IMAGE_CARD_WIDTH_REM
+  const shootNodeWidth = `${Number(shootNodeWidthRem.toFixed(4))}rem`
 
   const patchRoll = (patch: Partial<Omit<typeof roll, 'id' | 'episodeId' | 'sceneId'>>) => {
     const latest = session.getProductionRoll(roll.id)
@@ -3727,35 +3749,17 @@ export function ShootFlowNode({ selected }: { selected?: boolean | undefined }) 
     </Popover>
   )
 
-  const shootActionLabel =
-    video.activeJob !== null || shooting
-      ? t('production.nodes.shooting')
-      : video.versions.length > 0
-        ? t('production.nodes.reshoot')
-        : t('production.nodes.startShoot')
-  const shootButton = (
-    <Tooltip delay={150}>
-      <TooltipTrigger render={<span className="inline-flex" />}>
-        <Button
-          size="icon-sm"
-          disabled={!canShoot || !capabilitiesReady || video.activeJob !== null || shooting}
-          aria-label={shootActionLabel}
-          data-testid={`flow-shoot-${roll.id}`}
-          className="size-7 rounded-full bg-primary! text-primary-foreground! hover:bg-primary/85! disabled:bg-muted! disabled:text-muted-foreground! [&_svg]:size-[18px]"
-          onClick={() => void shoot()}
-        >
-          {video.activeJob !== null || shooting ? (
-            <Loader2 className="size-[18px] animate-spin" />
-          ) : (
-            <Clapperboard className="size-[18px]" />
-          )}
-        </Button>
-      </TooltipTrigger>
-      <TooltipContent>
-        {!capabilitiesReady ? t('production.nodes.videoUnavailable') : shootActionLabel}
-      </TooltipContent>
-    </Tooltip>
-  )
+  const shootActionLabel = busy
+    ? t('production.nodes.shooting')
+    : video.versions.length > 0
+      ? t('production.nodes.reshoot')
+      : t('production.nodes.startShoot')
+
+  const openVideoPreview = () => {
+    const player = videoRef.current
+    if (player && !player.paused) player.pause()
+    setVideoPreviewOpen(true)
+  }
 
   const toolbarActions = (
     <>
@@ -3826,12 +3830,6 @@ export function ShootFlowNode({ selected }: { selected?: boolean | undefined }) 
           <ShootStyleGrid rollId={roll.id} settings={shootSettings} onChange={patchRoll} />
         </PopoverContent>
       </Popover>
-      <span
-        role="separator"
-        aria-orientation="vertical"
-        className="h-5 w-px shrink-0 bg-border/80"
-      />
-      {shootButton}
     </>
   )
 
@@ -3855,6 +3853,7 @@ export function ShootFlowNode({ selected }: { selected?: boolean | undefined }) 
         titleAccessory={statusBadge}
         toolbarActions={toolbarActions}
         toolbarPersistent
+        style={{ width: shootNodeWidth }}
         contentClassName="gap-0 p-0"
         floatingBelow={
           video.versions.length > 0 ? (
@@ -3892,78 +3891,58 @@ export function ShootFlowNode({ selected }: { selected?: boolean | undefined }) 
           className="group/preview relative isolate w-full overflow-hidden rounded-[calc(1.5rem-1px)] bg-neutral-950"
           style={{
             aspectRatio: `${previewSize.width} / ${previewSize.height}`,
-            maxHeight: '30rem',
           }}
         >
-            {selectedVersion !== null ? (
-              <video
-                key={selectedVersion.videoAssetId}
-                ref={videoRef}
-                data-testid={`flow-video-${roll.id}`}
-                preload="metadata"
-                playsInline
-                src={assetStore.url(selectedVersion.videoAssetId)}
-                aria-label={t('production.nodes.playVideo')}
-                className="absolute inset-0 size-full cursor-pointer object-contain"
-                onClick={() => {
-                  const player = videoRef.current
-                  if (!player) return
-                  if (player.paused) void player.play().catch(() => {})
-                  else player.pause()
+            {selectedVersion !== null && (
+              <div
+                className="absolute inset-0"
+                onDoubleClickCapture={(event) => {
+                  event.stopPropagation()
+                  openVideoPreview()
                 }}
-                onPlay={() => setVideoPlaying(true)}
-                onPause={() => setVideoPlaying(false)}
-                onEnded={() => setVideoPlaying(false)}
-              />
-            ) : null}
-            {selectedVersion === null ? (
-              <div className="absolute inset-0 z-20 flex items-center justify-center">
-                <Tooltip delay={150}>
-                  <TooltipTrigger render={<span className="inline-flex" />}>
-                    <button
-                      type="button"
-                      disabled={!canShoot || !capabilitiesReady || video.activeJob !== null || shooting}
-                      aria-label={shootActionLabel}
-                      data-testid={`flow-shoot-preview-action-${roll.id}`}
-                      className="nodrag flex size-14 items-center justify-center rounded-full border border-white/20 bg-black/35 text-white/90 shadow-[0_12px_32px_-12px_rgba(0,0,0,0.9)] backdrop-blur-xl transition duration-200 ease-out hover:scale-105 hover:bg-black/55 hover:text-white focus-visible:ring-2 focus-visible:ring-white/40 focus-visible:outline-none disabled:hover:scale-100 disabled:opacity-45"
-                      onClick={(event) => {
-                        event.stopPropagation()
-                        void shoot()
-                      }}
-                    >
-                      {video.activeJob !== null || shooting ? (
-                        <Loader2 className="size-5 animate-spin" />
-                      ) : (
-                        <Clapperboard className="size-5" />
-                      )}
-                    </button>
-                  </TooltipTrigger>
-                  <TooltipContent>
-                    {!capabilitiesReady ? t('production.nodes.videoUnavailable') : shootActionLabel}
-                  </TooltipContent>
-                </Tooltip>
+              >
+                <video
+                  key={selectedVersion.videoAssetId}
+                  ref={videoRef}
+                  data-testid={`flow-video-${roll.id}`}
+                  preload="metadata"
+                  playsInline
+                  src={assetStore.url(selectedVersion.videoAssetId)}
+                  aria-label={t('production.nodes.playVideo')}
+                  className="absolute inset-0 size-full cursor-pointer object-contain"
+                  onClick={(event) => {
+                    if (event.detail > 1) return
+                    const player = event.currentTarget
+                    if (player.paused) void player.play().catch(() => {})
+                    else player.pause()
+                  }}
+                  onPlay={() => setVideoPlaying(true)}
+                  onPause={() => setVideoPlaying(false)}
+                  onEnded={() => setVideoPlaying(false)}
+                />
+                {!videoPlaying && (
+                  <div className="pointer-events-none absolute inset-0 z-20 flex items-center justify-center">
+                    <Tooltip delay={150}>
+                      <TooltipTrigger render={<span className="pointer-events-auto inline-flex" />}>
+                        <button
+                          type="button"
+                          aria-label={t('production.nodes.playVideo')}
+                          data-testid={`flow-video-play-${roll.id}`}
+                          className="nodrag flex size-14 items-center justify-center rounded-full border border-white/20 bg-black/40 text-white shadow-[0_12px_32px_-12px_rgba(0,0,0,0.9)] backdrop-blur-xl transition duration-200 ease-out hover:scale-105 hover:bg-black/60 focus-visible:ring-2 focus-visible:ring-white/40 focus-visible:outline-none"
+                          onClick={(event) => {
+                            event.stopPropagation()
+                            void videoRef.current?.play().catch(() => {})
+                          }}
+                        >
+                          <PlayIcon weight="fill" className="size-5 translate-x-0.5" />
+                        </button>
+                      </TooltipTrigger>
+                      <TooltipContent>{t('production.nodes.playVideo')}</TooltipContent>
+                    </Tooltip>
+                  </div>
+                )}
               </div>
-            ) : !videoPlaying ? (
-              <div className="pointer-events-none absolute inset-0 z-20 flex items-center justify-center">
-                <Tooltip delay={150}>
-                  <TooltipTrigger render={<span className="pointer-events-auto inline-flex" />}>
-                    <button
-                      type="button"
-                      aria-label={t('production.nodes.playVideo')}
-                      data-testid={`flow-video-play-${roll.id}`}
-                      className="nodrag flex size-14 items-center justify-center rounded-full border border-white/20 bg-black/40 text-white shadow-[0_12px_32px_-12px_rgba(0,0,0,0.9)] backdrop-blur-xl transition duration-200 ease-out hover:scale-105 hover:bg-black/60 focus-visible:ring-2 focus-visible:ring-white/40 focus-visible:outline-none"
-                      onClick={(event) => {
-                        event.stopPropagation()
-                        void videoRef.current?.play().catch(() => {})
-                      }}
-                    >
-                      <PlayIcon weight="fill" className="size-5 translate-x-0.5" />
-                    </button>
-                  </TooltipTrigger>
-                  <TooltipContent>{t('production.nodes.playVideo')}</TooltipContent>
-                </Tooltip>
-              </div>
-            ) : null}
+            )}
             {selectedVersion !== null && (
               <IconTooltipButton
                 ref={videoExpandRef}
@@ -3973,16 +3952,14 @@ export function ShootFlowNode({ selected }: { selected?: boolean | undefined }) 
                 className="nodrag absolute top-2.5 right-2.5 z-30 bg-black/50! text-white opacity-0 transition-opacity hover:bg-black/65! hover:text-white! group-hover/flow:opacity-100 group-focus-within/flow:opacity-100"
                 onClick={(event) => {
                   event.stopPropagation()
-                  const player = videoRef.current
-                  if (player && !player.paused) player.pause()
-                  setVideoPreviewOpen(true)
+                  openVideoPreview()
                 }}
               >
                 <Expand />
               </IconTooltipButton>
             )}
             {selectedVersion === null && (
-              <div className="pointer-events-none absolute inset-x-0 bottom-0 z-10 bg-gradient-to-t from-black/85 via-black/35 to-transparent px-3 pb-2.5 pt-10">
+              <div className="pointer-events-none absolute inset-x-0 bottom-0 z-10 bg-gradient-to-t from-black/85 via-black/35 to-transparent pr-14 pb-2.5 pl-3 pt-10">
                 <p className="line-clamp-2 text-[11px] leading-4 text-white/80">
                   {scene.headingText}
                 </p>
@@ -3991,6 +3968,33 @@ export function ShootFlowNode({ selected }: { selected?: boolean | undefined }) 
                 </p>
               </div>
             )}
+            <div
+              className={cn(
+                'nodrag absolute right-2 bottom-2 z-30 transition-[opacity,transform] duration-150 ease-out',
+                busy
+                  ? 'pointer-events-auto translate-y-0 opacity-100'
+                  : 'pointer-events-none translate-y-1 opacity-0 group-hover/flow:pointer-events-auto group-hover/flow:translate-y-0 group-hover/flow:opacity-100 group-focus-within/flow:pointer-events-auto group-focus-within/flow:translate-y-0 group-focus-within/flow:opacity-100',
+              )}
+            >
+              <Tooltip delay={150}>
+                <TooltipTrigger render={<span className="inline-flex" />}>
+                  <GenerateNodeButton
+                    label={shootActionLabel}
+                    busy={busy}
+                    disabled={busy || !canShoot || !capabilitiesReady}
+                    glass={selectedVersion !== null}
+                    testId={`flow-shoot-${roll.id}`}
+                    onClick={(event) => {
+                      event.stopPropagation()
+                      void shoot()
+                    }}
+                  />
+                </TooltipTrigger>
+                <TooltipContent>
+                  {!capabilitiesReady ? t('production.nodes.videoUnavailable') : shootActionLabel}
+                </TooltipContent>
+              </Tooltip>
+            </div>
         </div>
         {shootError !== null && (
           <p

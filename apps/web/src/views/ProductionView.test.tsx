@@ -25,6 +25,7 @@ import { AppRuntimeContext } from '../runtime.js'
 import type { AppRuntime } from '../runtime.js'
 import type { VideoGenJobDto, VideoGenProviderDto } from '../videogen/api.js'
 import type { ImageGenJobDto } from '../imagegen/api.js'
+import { getI18n } from '../i18n/index.js'
 import { AGENT_PROMPT_EVENT } from '../agent/prompt-request.js'
 import { toast } from 'sonner'
 
@@ -1163,6 +1164,7 @@ describe('ProductionView 场次导航与泳道', () => {
       expect(within(toolbar).getByRole('button', { name: '与 Agent 讨论' })).toBeInTheDocument()
       expect(within(toolbar).queryByRole('button', { name: '从当前胶片移除' })).not.toBeInTheDocument()
       if (testId.startsWith('flow-shoot-node-')) {
+        expect(node).toHaveStyle({ width: '35.5556rem' })
         const preview = within(node).getByTestId(`flow-shoot-preview-${roll.id}`)
         expect(preview).toHaveAttribute(
           'data-aspect-ratio',
@@ -1182,12 +1184,11 @@ describe('ProductionView 场次导航与泳道', () => {
         expect(within(toolbar).getByTestId(`flow-shoot-aspect-trigger-${roll.id}`)).toHaveTextContent('16:9')
         expect(within(toolbar).getByTestId(`flow-shoot-resolution-trigger-${roll.id}`)).toHaveTextContent('720p')
         expect(within(toolbar).queryByTestId(`flow-shoot-settings-${roll.id}`)).not.toBeInTheDocument()
-        const toolbarShoot = within(toolbar).getByTestId(`flow-shoot-${roll.id}`)
-        expect(toolbarShoot).toHaveAttribute('aria-label', '开机拍摄')
-        expect(toolbarShoot).toHaveTextContent('')
-        expect(toolbarShoot.querySelector('svg')).not.toBeNull()
-        const previewAction = within(node).getByTestId(`flow-shoot-preview-action-${roll.id}`)
+        expect(within(toolbar).queryByTestId(`flow-shoot-${roll.id}`)).not.toBeInTheDocument()
+        const previewAction = within(preview).getByTestId(`flow-shoot-${roll.id}`)
         expect(previewAction).toHaveAttribute('aria-label', '开机拍摄')
+        expect(previewAction).toHaveClass('size-9', 'rounded-full', 'bg-primary!')
+        expect(previewAction.closest('.absolute')).toHaveClass('right-2', 'bottom-2')
         expect(previewAction.querySelector('svg')).not.toBeNull()
       }
       fireEvent.mouseLeave(node)
@@ -1330,7 +1331,15 @@ describe('ProductionView 场次导航与泳道', () => {
     const node = await screen.findByTestId(`flow-shot-${first.id}`)
     // ShotDescriptionEditor 是 contenteditable(Tiptap),断言文本内容而非表单值。
     expect(node).toHaveTextContent('林萧把灯放在柜台上')
-    expect(within(node).getByRole('textbox')).toBeInTheDocument()
+    const editor = within(node).getByRole('textbox')
+    expect(editor).toBeInTheDocument()
+    expect(editor.closest('.flow-shot-editor')).toHaveClass(
+      'max-h-32',
+      'overflow-y-auto',
+      'overscroll-contain',
+      'nowheel',
+    )
+    expect(within(node).queryByText('参考图')).not.toBeInTheDocument()
 
     const toolbar = await showRollToolbar(roll)
     fireEvent.click(within(toolbar).getByTestId('flow-add-shot'))
@@ -1387,7 +1396,7 @@ describe('ProductionView 场次导航与泳道', () => {
     expect(toast.success).not.toHaveBeenCalled()
   })
 
-  test('分镜按提示词左图片右排列,时长与时间轴在列表上方,图片操作使用浮层图标', async () => {
+  test('分镜按提示词左图片右排列,图片操作使用浮层图标并支持双击预览', async () => {
     const { session, entityStore } = makeWorld()
     const roll = addRoll(session, { sceneId: 'scene_001' as SceneId })
     const shot = upsertProductionShot(session, {
@@ -1399,9 +1408,12 @@ describe('ProductionView 场次导航与泳道', () => {
     const card = await screen.findByTestId(`flow-shot-${shot.id}`)
     const editor = within(card).getByRole('textbox')
     const image = within(card).getByTestId(`flow-shot-image-${shot.id}`)
+    expect(card).toHaveClass('min-h-52')
+    expect(image.querySelector('.h-44')).not.toBeNull()
     expect(editor.compareDocumentPosition(image)).toBe(Node.DOCUMENT_POSITION_FOLLOWING)
     const regenerate = within(image).getByRole('button', { name: '重新生成分镜图' })
     expect(regenerate.closest('.nodrag')).not.toBeNull()
+    expect(regenerate).toHaveClass('size-9', 'rounded-full', 'bg-white!')
 
     const list = screen.getByTestId(`flow-shot-list-${roll.id}`)
     const budget = screen.getByTestId(`flow-roll-budget-${roll.id}`)
@@ -1409,6 +1421,15 @@ describe('ProductionView 场次导航与泳道', () => {
     expect(budget.compareDocumentPosition(list)).toBe(Node.DOCUMENT_POSITION_FOLLOWING)
     expect(timeline.compareDocumentPosition(list)).toBe(Node.DOCUMENT_POSITION_FOLLOWING)
     expect(within(list).queryByTestId('flow-add-shot')).not.toBeInTheDocument()
+
+    fireEvent.doubleClick(regenerate)
+    expect(screen.queryByTestId('image-preview-overlay')).not.toBeInTheDocument()
+    const canvasDoubleClick = vi.fn()
+    card.addEventListener('dblclick', canvasDoubleClick)
+    fireEvent.doubleClick(within(image).getByRole('img', { name: '分镜 1 分镜图' }))
+    const preview = await screen.findByTestId('image-preview-overlay')
+    expect(within(preview).getByRole('img')).toHaveAttribute('src', '/api/assets/asset_shot')
+    expect(canvasDoubleClick).not.toHaveBeenCalled()
   })
 
   test('添加、智能分镜与批量生图均为独立图标按钮,不提供剧本引用菜单', async () => {
@@ -1745,7 +1766,6 @@ describe('ProductionView 场次导航与泳道', () => {
     expect(session.getProductionShot(first.id)?.referenceNodeIds).toEqual([source])
     expect(session.getProductionShot(second.id)?.referenceNodeIds).toEqual([source])
     expect(within(firstVisual).getByTestId('handle-connection-dot-left')).toBeInTheDocument()
-    expect(within(firstCard).getByText('图片「雨夜灯光」')).toBeInTheDocument()
     const secondEdge = screen.getByTestId(`rf-edge-${source}->roll:${secondTarget}`)
     expect(secondEdge).toHaveAttribute('data-target-handle', secondTarget)
     expect(xyflowMocks.connectionHandlers.mock.lastCall![0].isValidConnection(firstConnection)).toBe(false)
@@ -1761,7 +1781,7 @@ describe('ProductionView 场次导航与泳道', () => {
     expect(screen.queryByTestId(`rf-edge-${source}->roll:${secondTarget}`)).not.toBeInTheDocument()
   })
 
-  test('分镜卡底部以生图卡样式展示参考图缩略图，并可从缩略图移除', async () => {
+  test('分镜图片底部的悬浮栏并排展示参考图和生图按钮，可移除参考图', async () => {
     const { session, entityStore } = makeWorld()
     const source = 'image:pimage_shot_reference'
     const roll = addRoll(session, {
@@ -1786,16 +1806,22 @@ describe('ProductionView 场次导航与泳道', () => {
 
     const card = await screen.findByTestId(`flow-shot-${shot.id}`)
     const imagePanel = within(card).getByTestId(`flow-shot-image-${shot.id}`)
-    const chips = within(card).getByTestId(`shot-reference-chips-${shot.id}`)
-    const generateButton = within(imagePanel).getByTestId(`flow-shot-gen-${shot.id}`)
-    expect(generateButton.compareDocumentPosition(chips) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
-    expect(chips).toHaveClass('absolute', 'bottom-2', 'z-10')
-    expect(chips).toHaveClass(
+    const actions = within(within(imagePanel).getByTestId('image-area')).getByTestId(`flow-shot-image-actions-${shot.id}`)
+    const chips = within(actions).getByTestId(`shot-reference-chips-${shot.id}`)
+    const generateButton = within(actions).getByRole('button', { name: '生成分镜图' })
+    expect(chips.compareDocumentPosition(generateButton) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(chips).not.toContainElement(generateButton)
+    expect(chips).toHaveClass('overflow-x-auto', 'nowheel')
+    expect(generateButton).toHaveClass('size-9', 'rounded-full', 'bg-primary!')
+    expect(actions).toHaveClass(
+      'absolute',
+      'bottom-2',
       'opacity-0',
       'group-hover/shot:opacity-100',
       'group-focus-within/shot:opacity-100',
     )
-    expect(chips.firstElementChild).toHaveClass('border-white/15', 'bg-white/8', 'text-white')
+    expect(actions).not.toHaveClass('rounded-xl', 'border', 'bg-neutral-950/45', 'p-1.5')
+    expect(chips.firstElementChild).toHaveClass('border-border/70', 'bg-background/75', 'text-foreground')
     const thumbnail = chips.querySelector('img')
     expect(thumbnail).toHaveAttribute('src', '/api/assets/asset_lighting')
     expect(thumbnail).toHaveClass('rounded-md', 'object-cover')
@@ -1803,7 +1829,8 @@ describe('ProductionView 场次导航与泳道', () => {
 
     fireEvent.click(within(chips).getByRole('button', { name: '移除参考图「雨夜灯光」' }))
     expect(session.getProductionShot(shot.id)?.referenceNodeIds).toEqual([])
-    expect(within(card).queryByTestId(`shot-reference-chips-${shot.id}`)).not.toBeInTheDocument()
+    expect(within(actions).queryByTestId(`shot-reference-chips-${shot.id}`)).not.toBeInTheDocument()
+    expect(generateButton).toBeInTheDocument()
   })
 
   test('批量生图按分镜分别提交各自连入和 @ 的资源，并跳过已有图', async () => {
@@ -2897,6 +2924,12 @@ describe('ProductionView 开拍链路(按卷)', () => {
     fireEvent.click(pro)
     expect(within(shootNode).getByTestId(`flow-shoot-aspect-trigger-${roll.id}`)).toHaveTextContent('9:16')
     expect(within(shootNode).getByTestId(`flow-shoot-preview-${roll.id}`)).toHaveAttribute('data-aspect-ratio', '9:16')
+    expect(within(shootNode).getByTestId(`flow-shoot-preview-${roll.id}`)).toHaveStyle({
+      aspectRatio: '1080 / 1920',
+    })
+    await waitFor(() =>
+      expect(screen.getByTestId(`flow-shoot-node-${roll.id}`)).toHaveStyle({ width: '20rem' }),
+    )
     const resolutionTrigger = within(shootNode).getByTestId(`flow-shoot-resolution-trigger-${roll.id}`)
     expect(resolutionTrigger).toHaveTextContent('1080p')
     fireEvent.click(resolutionTrigger)
@@ -2995,12 +3028,15 @@ describe('ProductionView 开拍链路(按卷)', () => {
       'aria-label',
       '播放视频',
     )
-    expect(within(shootA).queryByTestId(`flow-shoot-reshoot-${rollA.id}`)).not.toBeInTheDocument()
     expect(
-      within(within(shootA).getByTestId(`flow-shoot-node-${rollA.id}-toolbar`)).getByTestId(
+      within(within(shootA).getByTestId(`flow-shoot-node-${rollA.id}-toolbar`)).queryByTestId(
         `flow-shoot-${rollA.id}`,
       ),
-    ).toBeInTheDocument()
+    ).not.toBeInTheDocument()
+    const preview = within(shootA).getByTestId(`flow-shoot-preview-${rollA.id}`)
+    const reshoot = within(preview).getByTestId(`flow-shoot-${rollA.id}`)
+    expect(reshoot).toHaveAccessibleName('重新拍摄')
+    expect(reshoot).toHaveClass('size-9', 'rounded-full', 'bg-white!')
     const versionStrip = within(shootA).getByTestId(`flow-version-strip-${rollA.id}`)
     const surface = within(shootA).getByTestId(`flow-shoot-node-${rollA.id}-surface`)
     expect(surface).not.toContainElement(versionStrip)
@@ -3089,8 +3125,16 @@ describe('ProductionView 开拍链路(按卷)', () => {
       expect(screen.queryByTestId('video-preview-overlay')).not.toBeInTheDocument()
     })
 
-    fireEvent.click(expand)
-    await screen.findByTestId('video-preview-overlay')
+    const inlineVideo = within(shoot).getByTestId(`flow-video-${roll.id}`) as HTMLVideoElement
+    vi.spyOn(inlineVideo, 'paused', 'get').mockReturnValue(false)
+    const pause = vi.spyOn(inlineVideo, 'pause').mockImplementation(() => {})
+    const canvasDoubleClick = vi.fn()
+    shoot.addEventListener('dblclick', canvasDoubleClick)
+    fireEvent.doubleClick(inlineVideo)
+    const doubleClickOverlay = await screen.findByTestId('video-preview-overlay')
+    expect(within(doubleClickOverlay).getByTestId('video-preview-player')).toHaveAttribute('src', '/api/assets/asset_vid1')
+    expect(pause).toHaveBeenCalledOnce()
+    expect(canvasDoubleClick).not.toHaveBeenCalled()
     const backdrop = document.querySelector('[data-slot="dialog-overlay"]')!
     expect(backdrop).toBeInTheDocument()
     fireEvent.click(backdrop)
@@ -4368,6 +4412,28 @@ describe('ProductionView 图片节点自动参考', () => {
       screen.getByTestId('rf-edge-character:character_001->image:pimage_2:character'),
     ).toHaveAttribute('data-deletable', 'true')
     expect(screen.getByTestId('rf-edge-roll->shoot')).toHaveAttribute('data-deletable', 'false')
+  })
+
+  test('拍摄端口使用本地类型名称而不是 i18n 键', async () => {
+    const { session, entityStore, roll, shot } = readyImageWorld()
+    renderView(session, entityStore)
+    await screen.findByTestId(`flow-shoot-node-${roll.id}`)
+
+    try {
+      await act(async () => {
+        await getI18n().changeLanguage('en')
+      })
+      const label = screen.getByTestId('shoot-input-label-roll-shoot')
+      expect(label).toHaveTextContent(/^Storyboard1\/1$/)
+      expect(label).not.toHaveTextContent('production.nodes')
+      const shotLabel = screen.getByTestId(`shot-input-label-image-${shot.id}`)
+      expect(shotLabel).toHaveTextContent(/^Image0\/4$/)
+      expect(shotLabel).not.toHaveTextContent('Reference')
+    } finally {
+      await act(async () => {
+        await getI18n().changeLanguage('zh-CN')
+      })
+    }
   })
 
   test('连线点默认隐藏,hover 时浮现并轻微吸附鼠标', async () => {
