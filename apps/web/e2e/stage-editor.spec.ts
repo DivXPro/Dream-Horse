@@ -2,6 +2,8 @@ import { expect, test } from '@playwright/test'
 import type { APIRequestContext, Page } from '@playwright/test'
 import { registerStageSourceDrama, writeStageFixtures } from './fixtures/stage-fixtures'
 
+test.use({ locale: 'zh-CN' })
+
 const sourceDramaId = 'dreamloom'
 const sceneName = `Stage E2E Scene ${Date.now()}`
 const secondDramaName = `Stage E2E Second Drama ${Date.now()}`
@@ -203,4 +205,72 @@ test('Stage editor: models, materials, native playback, persistence, publish and
   expect(importedSceneId).toBeTruthy()
   expect(importedSceneId).not.toBe(sourceSceneId)
   await expectRestoredScene(page, request, secondDrama.id, importedSceneId!)
+})
+
+test('Stage WebSocket reloads an idle tab and preserves edits in a saving tab', async ({
+  page,
+  context,
+  request,
+}, testInfo) => {
+  test.setTimeout(120_000)
+  const fixtures = await writeStageFixtures(testInfo.outputPath('sync-models'))
+  const dramaResponse = await request.post('/api/dramas', { data: { name: 'Stage sync E2E' } })
+  expect(dramaResponse.status()).toBe(201)
+  const drama = await dramaResponse.json() as { id: string }
+  const created = await request.post(`/api/dramas/${drama.id}/scenes3d`, { data: { name: 'Sync scene' } })
+  expect(created.status()).toBe(201)
+  const { scene } = await created.json() as { scene: SceneDocument }
+  const path = `/api/dramas/${drama.id}/scenes3d/${scene.id}`
+  const route = `/#/stage/${scene.id}`
+  const other = await context.newPage()
+  const revisions: number[] = []
+  other.on('websocket', (socket) => {
+    if (!socket.url().endsWith(`${path}/events`)) return
+    socket.on('framereceived', ({ payload }) => {
+      const event = JSON.parse(String(payload)) as { revision: number }
+      revisions.push(event.revision)
+    })
+  })
+  await Promise.all([page.goto(route), other.goto(route)])
+  await expect.poll(() => revisions.at(-1), { timeout: 30_000 }).toBe(1)
+  await importModel(page, fixtures.glb, 'stage-glb')
+  await expect.poll(() => revisions.at(-1)).toBe(2)
+  await expect(sceneObject(other, 'stage-glb')).toBeVisible({ timeout: 30_000 })
+  expect(await other.evaluate(async () => (await indexedDB.databases()).map(({ name }) => name)
+    .filter((name) => name?.startsWith('theatrejs-saaz-')))).toEqual([])
+
+  let releasePatch!: () => void
+  const heldPatch = new Promise<void>((resolve) => { releasePatch = resolve })
+  await other.route(`**${path}`, async (route) => {
+    if (route.request().method() === 'PATCH') await heldPatch
+    await route.continue()
+  })
+  try {
+    await importModel(other, fixtures.gltf, 'stage-gltf')
+    await expect(other.getByTestId('stage-save-status')).toHaveAttribute('data-save-status', 'saving')
+
+    await sceneObject(page, 'stage-glb').click()
+    await materialRoughness(page).fill('0.42')
+    await materialRoughness(page).press('Enter')
+    await expect.poll(() => revisions.at(-1)).toBe(3)
+    await expect(other.getByText('服务器上有更新的场景版本')).toBeVisible()
+    await expect(sceneObject(other, 'stage-gltf')).toBeVisible()
+
+    const rejected = other.waitForResponse((response) => response.url().endsWith(path)
+      && response.request().method() === 'PATCH' && response.status() === 412)
+    releasePatch()
+    await rejected
+    await expect(other.getByTestId('stage-save-status')).toHaveAttribute('data-save-status', 'conflict')
+    await expect(sceneObject(other, 'stage-gltf')).toBeVisible()
+    await expect(sceneObject(page, 'stage-gltf')).toHaveCount(0)
+    expect((await getScene(request, drama.id, scene.id)).revision).toBe(3)
+
+    await other.goto('/#/stage')
+    await expect(other.getByTestId('stage-editor')).toHaveCount(0)
+    await other.goto(route)
+    await expect(sceneObject(other, 'stage-glb')).toBeVisible()
+    await expect(sceneObject(other, 'stage-gltf')).toHaveCount(0)
+  } finally {
+    releasePatch()
+  }
 })

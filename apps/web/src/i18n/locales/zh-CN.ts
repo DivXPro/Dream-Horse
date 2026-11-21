@@ -1199,6 +1199,7 @@ export const zhCN = {
         conflict: '场景已在其他位置修改',
       },
       modelImportIncomplete: '模型导入未完成',
+      remoteChanged: '服务器上有更新的场景版本',
       reload: '重新加载',
       canvasAria: '3D 场景画布',
       editorLoading: '编辑器加载中…',

@@ -81,7 +81,9 @@ describe('createMainWindow', () => {
     await createMainWindow(runtime)
     const spy = mocks.webContents.session.webRequest.onBeforeSendHeaders
     expect(spy).toHaveBeenCalledTimes(1)
-    expect(spy).toHaveBeenCalledWith({ urls: [`${runtime.origin}/*`] }, expect.any(Function))
+    expect(spy).toHaveBeenCalledWith({
+      urls: [`${runtime.origin}/*`, `${runtime.origin.replace(/^http/, 'ws')}/*`],
+    }, expect.any(Function))
 
     const [, listener] = spy.mock.calls[0]!
     const details = { requestHeaders: { Accept: '*/*' } }

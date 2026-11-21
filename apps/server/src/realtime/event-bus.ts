@@ -29,17 +29,29 @@ export type EntitiesChangedEvent = {
   sourceUserId: string
 }
 
-export interface EventBus {
-  publish(event: EntitiesChangedEvent): void
+export type StageSceneChangedEvent = {
+  type: 'stage.scene.changed'
+  dramaId: string
+  sceneId: string
+  revision: number
+  commitId?: string
+}
+
+export interface EventBus<Event extends { dramaId: string } = EntitiesChangedEvent> {
+  publish(event: Event): void
   /** 订阅某个剧目的变更事件;返回退订函数。 */
   subscribe(
     dramaId: string,
-    listener: (event: EntitiesChangedEvent) => void,
+    listener: (event: Event) => void,
   ): () => void
 }
 
 export function createEventBus(): EventBus {
-  const listeners = new Map<string, Set<(event: EntitiesChangedEvent) => void>>()
+  return createDramaEventBus<EntitiesChangedEvent>()
+}
+
+export function createDramaEventBus<Event extends { dramaId: string }>(): EventBus<Event> {
+  const listeners = new Map<string, Set<(event: Event) => void>>()
   return {
     publish(event) {
       const set = listeners.get(event.dramaId)

@@ -69,4 +69,13 @@ describe('reproducible build', () => {
   it('resolves the @dreamerbird/camera-studio/library-source subpath from dist', () => {
     expect(() => requireFromWeb.resolve('@dreamerbird/camera-studio/library-source')).not.toThrow()
   })
+
+  it.each(['draco_encoder.wasm', 'draco_decoder_gltf.wasm'])(
+    'serves %s from the same Draco release as the camera-studio glue',
+    (name) => {
+      const requireFromCamera = createRequire(requireFromWeb.resolve('@dreamerbird/camera-studio'))
+      const bundled = readFileSync(requireFromCamera.resolve(`draco3dgltf/${name}`))
+      expect(readFileSync(join(webRoot, 'public/draco', name)).equals(bundled)).toBe(true)
+    },
+  )
 })

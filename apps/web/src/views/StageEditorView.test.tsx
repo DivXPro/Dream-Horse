@@ -6,16 +6,16 @@ import {
   seedFeatureFilmEntities,
 } from '@dreamloom/script-core'
 import type { StageSceneDocument } from '@dreamloom/script-core'
-import { beforeEach, expect, test, vi } from 'vitest'
+import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { AppRuntimeContext } from '../runtime.js'
 import type { AppRuntime } from '../runtime.js'
-import { getStageScene, listStageScenes, publishStageScene, updateStageScene } from '../stage/api.js'
+import { listStageScenes, publishStageScene } from '../stage/api.js'
 import { StageEditorView } from './StageEditorView.js'
 import { DramaStageView } from './DramaStageView.js'
 
 type StudioConfig = {
   project: string
-  state: { initialState: unknown; onStateChange: (content: unknown) => void }
+  state: { initialState: unknown; onStateChange: (content: unknown) => Promise<void> }
 }
 
 const camera = vi.hoisted(() => {
@@ -23,6 +23,8 @@ const camera = vi.hoisted(() => {
     boot: undefined as StudioConfig | undefined,
     history: [] as StudioConfig[],
     flushState: vi.fn(),
+    hasTemporaryChanges: vi.fn(),
+    dispose: vi.fn(),
     reset: vi.fn(),
   }
   state.reset.mockImplementation(async () => { state.boot = undefined })
@@ -43,19 +45,19 @@ vi.mock('@dreamerbird/camera-studio', () => ({
       error: undefined,
       sceneProps: { project: { id: camera.boot.project } },
       flushState: camera.flushState,
+      hasTemporaryChanges: camera.hasTemporaryChanges,
     }
   },
   registerModelPicker: vi.fn(),
   unregisterModelPicker: vi.fn(),
   resetCameraStudio: camera.reset,
+  disposeCameraStudio: camera.dispose,
 }))
 
 vi.mock('../stage/api.js', async (importOriginal) => ({
   ...await importOriginal<typeof import('../stage/api.js')>(),
-  getStageScene: vi.fn(),
   listStageScenes: vi.fn(),
   publishStageScene: vi.fn(),
-  updateStageScene: vi.fn(),
 }))
 
 const scenes: Record<string, StageSceneDocument> = {
@@ -100,21 +102,60 @@ function editor(sceneId: string) {
   )
 }
 
+const fetchScene = vi.fn<typeof fetch>()
+let sockets: TestSocket[] = []
+
+class TestSocket extends EventTarget {
+  constructor() {
+    super()
+    sockets.push(this)
+  }
+
+  close() {}
+
+  notify(revision: number, commitId?: string) {
+    this.dispatchEvent(new MessageEvent('message', {
+      data: JSON.stringify({ type: 'stage.scene.changed', revision, commitId }),
+    }))
+  }
+}
+
+function sceneResponse(scene: StageSceneDocument) {
+  return Response.json({ scene }, { headers: { etag: `"${scene.revision}"` } })
+}
+
+function savedResponse(revision: number) {
+  return new Response(null, { status: 204, headers: { etag: `"${revision}"` } })
+}
+
 beforeEach(() => {
   vi.clearAllMocks()
   camera.boot = undefined
   camera.history = []
   camera.flushState.mockReset().mockResolvedValue(undefined)
+  camera.hasTemporaryChanges.mockReset().mockReturnValue(false)
+  camera.dispose.mockReset().mockResolvedValue(undefined)
   camera.reset.mockClear()
-  vi.mocked(getStageScene).mockImplementation(async (_options, sceneId) => scenes[sceneId]!)
+  sockets = []
+  vi.stubGlobal('WebSocket', TestSocket)
+  vi.stubGlobal('fetch', fetchScene)
+  fetchScene.mockReset().mockImplementation(async (input, init) => {
+    const scene = scenes[String(input).split('/').at(-1)!]!
+    return init?.method === 'PATCH' ? savedResponse(scene.revision + 1) : sceneResponse(scene)
+  })
   vi.mocked(listStageScenes).mockResolvedValue([scenes.scene_A!])
   vi.mocked(publishStageScene).mockResolvedValue(scenes.scene_A!)
-  vi.mocked(updateStageScene).mockImplementation(async (_options, sceneId, update) => ({
-    ...scenes[sceneId]!,
-    state: update.state,
-    revision: scenes[sceneId]!.revision + 1,
-  }))
 })
+
+afterEach(() => vi.unstubAllGlobals())
+
+function expectPatch(sceneId: string, revision: number, value: string) {
+  const [url, request] = fetchScene.mock.lastCall!
+  expect(url).toBe(`/api/dramas/w1/scenes3d/${sceneId}`)
+  expect(request?.method).toBe('PATCH')
+  expect(new Headers(request?.headers).get('If-Match')).toBe(`"${revision}"`)
+  expect(JSON.parse(String(request?.body))).toEqual([{ op: 'replace', path: '/scene', value }])
+}
 
 test('A→B→A route remounts reset the singleton after pending flush and restore each scene config/callback', async () => {
   const view = render(editor('scene_A'))
@@ -153,13 +194,9 @@ test('A→B→A route remounts reset the singleton after pending flush and resto
   expect(camera.history[2]!.state.onStateChange).not.toBe(camera.history[0]!.state.onStateChange)
 
   await act(async () => {
-    camera.history[2]!.state.onStateChange({ scene: 'A-current' })
+    await camera.history[2]!.state.onStateChange({ scene: 'A-current' })
   })
-  expect(updateStageScene).toHaveBeenLastCalledWith(
-    { baseUrl: '', dramaId: 'w1' },
-    'scene_A',
-    { name: 'Scene A', state: { scene: 'A-current' }, expectedRevision: 1 },
-  )
+  expectPatch('scene_A', 1, 'A-current')
 })
 
 test('scene A exit flush rejection still resets A and lets scene B boot with its own callback', async () => {
@@ -169,6 +206,7 @@ test('scene A exit flush rejection still resets A and lets scene B boot with its
   try {
     expect(await screen.findByTestId('camera-scene')).toHaveTextContent('stage:scene_A')
     camera.flushState.mockRejectedValueOnce(failure)
+    camera.dispose.mockRejectedValueOnce(failure)
     view.rerender(editor('scene_B'))
 
     await waitFor(() => expect(camera.history).toHaveLength(2))
@@ -182,13 +220,9 @@ test('scene A exit flush rejection still resets A and lets scene B boot with its
     expect(errorSpy).toHaveBeenCalledWith('3D 场景切换前保存失败', failure)
 
     await act(async () => {
-      camera.history[1]!.state.onStateChange({ scene: 'B-current' })
+      await camera.history[1]!.state.onStateChange({ scene: 'B-current' })
     })
-    expect(updateStageScene).toHaveBeenLastCalledWith(
-      { baseUrl: '', dramaId: 'w1' },
-      'scene_B',
-      { name: 'Scene B', state: { scene: 'B-current' }, expectedRevision: 4 },
-    )
+    expectPatch('scene_B', 4, 'B-current')
   } finally {
     view.unmount()
     errorSpy.mockRestore()
@@ -204,24 +238,70 @@ async function requestPublish() {
 }
 
 test('publish waits for a slow scene-exit save before snapshotting', async () => {
-  const saving = deferred<StageSceneDocument>()
-  vi.mocked(updateStageScene).mockReturnValueOnce(saving.promise)
+  const saving = deferred<Response>()
   const view = render(editor('scene_A'))
   expect(await screen.findByTestId('camera-scene')).toHaveTextContent('stage:scene_A')
+  fetchScene.mockReturnValueOnce(saving.promise)
   await act(async () => {
-    camera.history[0]!.state.onStateChange({ scene: 'A-latest' })
+    const write = camera.history[0]!.state.onStateChange({ scene: 'A-latest' })
+    camera.flushState.mockReturnValueOnce(write)
   })
   view.rerender(<DramaStageView dramaId="w1" />)
   await requestPublish()
 
   expect(publishStageScene).not.toHaveBeenCalled()
   await act(async () => {
-    saving.resolve({ ...scenes.scene_A!, state: { scene: 'A-latest' }, revision: 2 })
+    saving.resolve(savedResponse(2))
   })
   await waitFor(() => expect(publishStageScene).toHaveBeenCalledWith(
     { baseUrl: '', dramaId: 'w1' },
     'scene_A',
   ))
+})
+
+test('reloads a remote scene only if the editor is still idle after fetching it', async () => {
+  render(editor('scene_A'))
+  await screen.findByTestId('camera-scene')
+  const pendingLoad = deferred<Response>()
+  fetchScene.mockReturnValueOnce(pendingLoad.promise)
+  act(() => sockets[0]!.notify(2))
+
+  camera.hasTemporaryChanges.mockReturnValue(true)
+  await act(async () => {
+    pendingLoad.resolve(sceneResponse({ ...scenes.scene_A!, revision: 2, state: { scene: 'remote' } }))
+  })
+  expect(screen.getByText('服务器上有更新的场景版本')).toBeVisible()
+  expect(camera.history).toHaveLength(1)
+
+  camera.hasTemporaryChanges.mockReturnValue(false)
+  fetchScene.mockResolvedValueOnce(sceneResponse({ ...scenes.scene_A!, revision: 3, state: { scene: 'latest' } }))
+  act(() => sockets[0]!.notify(3))
+  await waitFor(() => expect(camera.history[1]?.state.initialState).toEqual({ scene: 'latest' }))
+})
+
+test('ignores the in-flight commit echo and reuses its key after an ambiguous failure', async () => {
+  render(editor('scene_A'))
+  await screen.findByTestId('camera-scene')
+  const pendingSave = deferred<Response>()
+  fetchScene.mockReturnValueOnce(pendingSave.promise)
+  const content = { scene: 'local' }
+  const write = camera.history[0]!.state.onStateChange
+  await act(async () => {
+    const result = write(content)
+    await Promise.resolve()
+    const key = new Headers(fetchScene.mock.lastCall?.[1]?.headers).get('Idempotency-Key')!
+    sockets[0]!.notify(2, key)
+    expect(screen.queryByText('服务器上有更新的场景版本')).toBeNull()
+    pendingSave.resolve(new Response(null, { status: 503 }))
+    await expect(result).rejects.toThrow('503')
+  })
+  const original = fetchScene.mock.lastCall?.[1]
+  await act(async () => { await write(content) })
+  const retry = fetchScene.mock.lastCall?.[1]
+  expect(retry?.body).toBe(original?.body)
+  expect(new Headers(retry?.headers).get('Idempotency-Key'))
+    .toBe(new Headers(original?.headers).get('Idempotency-Key'))
+  expect(screen.getByTestId('stage-save-status')).toHaveTextContent('已保存')
 })
 
 test('failed scene-exit flush blocks publish but does not block the next scene boot', async () => {

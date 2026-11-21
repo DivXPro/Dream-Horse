@@ -71,6 +71,10 @@ function sceneRoot(options: StageApiOptions): string {
   return `${options.baseUrl}/api/dramas/${encodeURIComponent(options.dramaId)}/scenes3d`
 }
 
+export function stageSceneUrl(options: StageApiOptions, sceneId: string): string {
+  return `${sceneRoot(options)}/${encodeURIComponent(sceneId)}`
+}
+
 export async function listStageScenes(options: StageApiOptions): Promise<StageSceneSummary[]> {
   const body = await stageFetch<{ scenes: StageSceneSummary[] }>(
     options.fetchFn ?? fetch,
@@ -101,7 +105,7 @@ export async function getStageScene(
 ): Promise<StageSceneDocument> {
   const body = await stageFetch<{ scene: StageSceneDocument }>(
     options.fetchFn ?? fetch,
-    `${sceneRoot(options)}/${encodeURIComponent(sceneId)}`,
+    stageSceneUrl(options, sceneId),
   )
   return body.scene
 }
@@ -124,7 +128,7 @@ export async function updateStageScene(
 ): Promise<StageSceneDocument> {
   const body = await stageFetch<{ scene: StageSceneDocument }>(
     options.fetchFn ?? fetch,
-    `${sceneRoot(options)}/${encodeURIComponent(sceneId)}`,
+    stageSceneUrl(options, sceneId),
     {
       method: 'PUT',
       headers: { 'content-type': 'application/json' },
@@ -140,7 +144,7 @@ export async function deleteStageScene(
 ): Promise<void> {
   await stageFetch<void>(
     options.fetchFn ?? fetch,
-    `${sceneRoot(options)}/${encodeURIComponent(sceneId)}`,
+    stageSceneUrl(options, sceneId),
     { method: 'DELETE' },
   )
 }

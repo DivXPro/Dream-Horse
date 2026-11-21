@@ -57,6 +57,10 @@ const dreamerbirdSubpathAliases = [
     replacement: `${dreamerbirdSrc('camera-studio')}/assetLibrary/contractTests.ts`,
   },
   {
+    find: /^@dreamerbird\/camera-studio\/scene-sync$/,
+    replacement: `${dreamerbirdSrc('camera-studio')}/sceneSync.ts`,
+  },
+  {
     find: /^@dreamerbird\/r3f\/dist\/extension$/,
     replacement: `${dreamerbirdSrc('r3f')}/extension/index.ts`,
   },
@@ -120,7 +124,7 @@ export default defineConfig({
       allow: [fileURLToPath(new URL('../..', import.meta.url))],
     },
     proxy: {
-      '/api': 'http://127.0.0.1:8787',
+      '/api': { target: 'http://127.0.0.1:8787', ws: true },
     },
   },
   resolve: {

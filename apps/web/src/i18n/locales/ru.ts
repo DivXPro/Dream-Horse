@@ -1206,6 +1206,7 @@ export const ru: typeof zhCN = {
         conflict: 'Сцена была изменена в другом месте',
       },
       modelImportIncomplete: 'Импорт модели не завершён',
+      remoteChanged: 'Доступна более новая версия сцены',
       reload: 'Перезагрузить',
       canvasAria: 'Холст 3D-сцены',
       editorLoading: 'Загрузка редактора…',

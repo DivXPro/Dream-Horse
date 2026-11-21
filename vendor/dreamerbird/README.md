@@ -1,30 +1,33 @@
 # Vendored `@dreamerbird/*` packages
 
-DreamLoom's web app depends on the `@dreamerbird/*` packages developed in the
-private **theatre** monorepo. That scope is not reliably available from a
-registry, so the web dependency closure is vendored here as prebuilt tarballs
-pinned via `pnpm.overrides` in the root `package.json`.
+DreamLoom vendors the Theatre release as source-augmented tarballs pinned via
+`pnpm.overrides` in the root `package.json`. The staged source comes from the
+tagged checkout and the published packages supply their matching `dist/` files.
 
 ## Source
 
 - Source repo: `/Users/huhui/Projects/theatre` (local monorepo; not committed
   anywhere DreamLoom can fetch from).
-- Source release: `v1.0.1` (`2c5ba229a6e33fe1802c014822032e491d792da6`)
+- Source release: `v1.1.0` (`75d701f20656bb0691c0e38a6b73112d46260b01`)
 - Pack date: 2026-11-21
 
 ## Vendored packages
 
 | Package                      | Version | License        | Role in web build            |
 | ---------------------------- | ------- | -------------- | ---------------------------- |
-| `@dreamerbird/camera-studio` | 1.0.1   | Apache-2.0     | direct dep (stage feature)   |
-| `@dreamerbird/core`          | 1.0.1   | Apache-2.0     | direct dep                   |
-| `@dreamerbird/r3f`           | 1.0.1   | Apache-2.0     | direct dep                   |
-| `@dreamerbird/studio`        | 1.0.1   | AGPL-3.0-only  | direct dep                   |
-| `@dreamerbird/dataverse`     | 1.0.1   | Apache-2.0     | transitive (core/studio/…)   |
-| `@dreamerbird/react`         | 1.0.1   | Apache-2.0     | transitive (camera-studio)   |
-| `@dreamerbird/utils`         | 0.7.0   | Apache-2.0     | transitive (studio source)   |
-| `@dreamerbird/saaz`          | 1.0.1   | Apache-2.0     | transitive (studio source)   |
-| `@dreamerbird/sync-server`   | 1.0.0   | none declared* | transitive (studio source)   |
+| `@dreamerbird/camera-studio` | 1.1.0   | Apache-2.0     | direct dep (stage feature)   |
+| `@dreamerbird/core`          | 1.1.0   | Apache-2.0     | direct dep                   |
+| `@dreamerbird/r3f`           | 1.1.0   | Apache-2.0     | direct dep                   |
+| `@dreamerbird/studio`        | 1.1.0   | AGPL-3.0-only  | direct dep                   |
+| `@dreamerbird/dataverse`     | 1.1.0   | Apache-2.0     | transitive (core/studio/…)   |
+| `@dreamerbird/react`         | 1.1.0   | Apache-2.0     | transitive (camera-studio)   |
+| `@dreamerbird/utils`         | 1.1.0   | Apache-2.0     | transitive (studio source)   |
+| `@dreamerbird/saaz`          | 1.1.0   | Apache-2.0     | transitive (studio source)   |
+| `@dreamerbird/sync-server`   | 1.1.0   | none declared* | transitive (studio source)   |
+
+The internal `utils` and `sync-server` packages are stamped with the Theatre
+release version during repacking. Their upstream manifests at this tag use
+`0.7.0` and `1.0.0` respectively.
 
 * `@dreamerbird/sync-server` declares no `license` field; only its
   `src/state/schema.ts` is part of the web bundle. See the theatre repo for
@@ -54,15 +57,18 @@ mirroring how theatre's own playground consumes them (tsconfig path aliases).
 `apps/web/vite.config.ts` therefore maps `@dreamerbird/<pkg>` and
 `@dreamerbird/<pkg>/*` onto the vendored `src/` trees via the installed
 packages (resolved with `createRequire` from the web package — no machine-local
-paths), with three subpath exceptions matching theatre's tsconfig mappings:
-`camera-studio/library-source`, `camera-studio/contract-tests`, and
-`r3f/dist/extension`.
+paths), with explicit aliases for `camera-studio/library-source`,
+`camera-studio/contract-tests`, `camera-studio/scene-sync`, and
+`r3f/dist/extension`. The `scene-sync` export gives tests access to the
+HTTP adapter without loading Studio.
 
 Because theatre resolves these packages' external dependencies via monorepo
 hoisting (which does not exist in a consumer), each tarball's `dependencies`
 were augmented with the exact versions of the externals its in-graph sources
 actually import (e.g. `styled-components`, `reakit`, `lodash-es`, `zustand`).
 The augmentation is encoded in `repack.mjs`.
+The Draco glue is pinned to the version in Theatre's lockfile so it pairs
+with the encoder and decoder WASM in `apps/web/public/draco/`.
 
 ## Re-vendoring (e.g. after theatre updates)
 

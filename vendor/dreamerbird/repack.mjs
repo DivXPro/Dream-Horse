@@ -79,12 +79,21 @@ const PACKAGES = {
   },
   'camera-studio': {
     addDeps: {
+      'draco3dgltf': '1.5.7',
       'react-icons': '5.7.0',
+      'styled-components': '6.5.3',
+    },
+    addExports: {
+      './scene-sync': {
+        types: './dist/sceneSync.d.ts',
+        default: './dist/sceneSync.js',
+      },
     },
   },
   dataverse: {},
   react: {},
   utils: {
+    alignReleaseVersion: true,
     addDeps: {
       'fast-deep-equal': '3.1.3',
       'lodash-es': '4.17.21',
@@ -101,6 +110,7 @@ const PACKAGES = {
     },
   },
   'sync-server': {
+    alignReleaseVersion: true,
     // Only src/state/schema.ts is part of the web build graph; give the staged
     // package the minimal deps that file needs. Its real theatre deps pull in
     // server-only packages (@dreamerbird/app, prisma) that must not install.
@@ -123,6 +133,9 @@ const manifests = Object.fromEntries(
     JSON.parse(readFileSync(join(theatreDir, 'packages', dirName, 'package.json'), 'utf8')),
   ]),
 )
+for (const [dirName, cfg] of Object.entries(PACKAGES)) {
+  if (cfg.alignReleaseVersion) manifests[dirName].version = manifests.core.version
+}
 const workspaceVersions = Object.fromEntries(
   Object.values(manifests).map(({ name, version }) => [name, version]),
 )
@@ -161,6 +174,7 @@ for (const [dirName, cfg] of Object.entries(PACKAGES)) {
 
   const stagedPkg = {
     ...pkg,
+    exports: cfg.addExports ? { ...pkg.exports, ...cfg.addExports } : pkg.exports,
     scripts: undefined,
     devDependencies: undefined,
     // @dreamerbird peers resolve through vite aliases, not node resolution;

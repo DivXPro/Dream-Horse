@@ -31,7 +31,7 @@ export async function createMainWindow(runtime: DesktopRuntime): Promise<Browser
   // 令牌注入:dev shell(token 为空)由 vite proxy 自行处理,这里跳过。
   if (runtime.token) {
     win.webContents.session.webRequest.onBeforeSendHeaders(
-      { urls: [`${runtime.origin}/*`] },
+      { urls: [`${runtime.origin}/*`, `${runtime.origin.replace(/^http/, 'ws')}/*`] },
       (details, callback) => {
         details.requestHeaders[TOKEN_HEADER] = runtime.token
         callback({ requestHeaders: details.requestHeaders })

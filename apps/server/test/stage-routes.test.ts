@@ -108,6 +108,49 @@ test('lists, reads and deletes a scene in its drama', async () => {
   expect((await app.inject({ method: 'GET', url: `/api/scenes3d/${scene.id}` })).statusCode).toBe(404)
 })
 
+test('atomically applies versioned scene patches and replays the original revision', async () => {
+  const scene = await createScene('w1')
+  const url = `/api/dramas/w1/scenes3d/${scene.id}`
+  const read = () => app.inject({ method: 'GET', url })
+  const patch = (key: string, revision: string, operations: unknown[]) => app.inject({
+    method: 'PATCH', url,
+    headers: {
+      'content-type': 'application/json-patch+json',
+      'if-match': revision,
+      'idempotency-key': key,
+    },
+    payload: JSON.stringify(operations),
+  })
+  const first = [{ op: 'replace', path: '', value: { objects: [] } }]
+  const append = [{ op: 'add', path: '/objects/-', value: 'cube' }]
+  expect((await read()).headers.etag).toBe('"1"')
+  expect((await patch('first', 'W/"1"', first)).statusCode).toBe(412)
+  expect((await patch('first', '"1"', first)).headers.etag).toBe('"2"')
+  const concurrent = await Promise.all([
+    patch('append', '"2"', append),
+    patch('append', '"2"', append),
+  ])
+  expect(concurrent.map((response) => [response.statusCode, response.headers.etag]))
+    .toEqual([[204, '"3"'], [204, '"3"']])
+  expect((await patch('stale', '"2"', append)).statusCode).toBe(412)
+  expect((await patch('append', '"2"', first)).statusCode).toBe(409)
+  const invalid = await patch('invalid', '"3"', [
+    ...append,
+    { op: 'test', path: '/objects/1', value: 'sphere' },
+  ])
+  expect(invalid.statusCode).toBe(422)
+  expect((await read()).json().scene).toMatchObject({ revision: 3, state: { objects: ['cube'] } })
+  expect((await patch('later', '"3"', append)).headers.etag).toBe('"4"')
+  expect((await patch('append', '"2"', append)).headers.etag).toBe('"3"')
+  expect((await read()).json().scene).toMatchObject({ revision: 4, state: { objects: ['cube', 'cube'] } })
+  const competing = await Promise.all([
+    patch('cube', '"4"', append),
+    patch('sphere', '"4"', [{ op: 'add', path: '/objects/-', value: 'sphere' }]),
+  ])
+  expect(competing.map((response) => response.statusCode).sort()).toEqual([204, 412])
+  expect(competing.map((response) => response.headers.etag)).toEqual(['"5"', '"5"'])
+})
+
 test('accepts trimmed scene names at the 1 and 120 character boundaries', async () => {
   const one = await createScene('w-names', '  夜  ')
   expect(one.name).toBe('夜')

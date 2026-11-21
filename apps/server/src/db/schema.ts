@@ -510,6 +510,22 @@ export const scene3dScenes = sqliteTable(
   ],
 )
 
+export const scene3dPatchReceipts = sqliteTable(
+  'scene3d_patch_receipts',
+  {
+    dramaId: text('dramaId').notNull(),
+    userId: text('userId').notNull(),
+    sceneId: text('sceneId').notNull().references(() => scene3dScenes.id, { onDelete: 'cascade' }),
+    commitId: text('commitId').notNull(),
+    requestHash: text('requestHash').notNull(),
+    revision: integer('revision').notNull(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.dramaId, t.sceneId, t.userId, t.commitId] }),
+    index('scene3d_patch_receipts_scene_idx').on(t.sceneId),
+  ],
+)
+
 export const scene3dLibraryEntries = sqliteTable(
   'scene3d_library_entries',
   {

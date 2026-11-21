@@ -1,6 +1,7 @@
 import Fastify from 'fastify'
 import type { FastifyInstance } from 'fastify'
 import multipart from '@fastify/multipart'
+import websocket from '@fastify/websocket'
 import { fileURLToPath } from 'node:url'
 import { closeDb, createDb } from './db/index.js'
 import type { Db } from './db/index.js'
@@ -28,8 +29,8 @@ import { eventRoutes } from './routes/events.js'
 import { historyRoutes } from './routes/history.js'
 import { settingsRoutes } from './routes/settings.js'
 import { accountRoutes } from './routes/account.js'
-import { createEventBus } from './realtime/event-bus.js'
-import type { EventBus } from './realtime/event-bus.js'
+import { createDramaEventBus, createEventBus } from './realtime/event-bus.js'
+import type { EventBus, StageSceneChangedEvent } from './realtime/event-bus.js'
 import { DEFAULT_PRESIGN_TTL_SECONDS } from './storage/index.js'
 import type { ObjectStorage } from './storage/types.js'
 import { reconcileStageReferenceCaches } from './stage/blobs.js'
@@ -124,6 +125,7 @@ declare module 'fastify' {
     appVersion: string
     appRuntime: 'desktop' | 'web'
     events: EventBus
+    stageEvents: EventBus<StageSceneChangedEvent>
     providerSettings: ProviderSettingsService
     agentSkillsDir: URL
   }
@@ -180,6 +182,7 @@ export async function buildServer(opts: BuildServerOptions): Promise<FastifyInst
   await ensureLocalUser(db)
   // Keep the 10 MiB limit for large pasted messages and legacy transcript imports.
   const app = Fastify({ logger: false, bodyLimit: 10 * 1024 * 1024 })
+  await app.register(websocket, { options: { maxPayload: 1024 } })
   await app.register(multipart, {
     limits: { fileSize: opts.maxUploadBytes ?? DEFAULT_MAX_UPLOAD_BYTES },
   })
@@ -198,6 +201,7 @@ export async function buildServer(opts: BuildServerOptions): Promise<FastifyInst
     limits: opts.agentAttachmentLimits ?? DEFAULT_AGENT_ATTACHMENT_LIMITS,
   }))
   app.decorate('events', createEventBus())
+  app.decorate('stageEvents', createDramaEventBus<StageSceneChangedEvent>())
   app.decorate(
     'ocr',
     new OcrManager(opts.ocrConfig ?? ocrConfigFromEnv(process.env, dirname(opts.dbPath))),

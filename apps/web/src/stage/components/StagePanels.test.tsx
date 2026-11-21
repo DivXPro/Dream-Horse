@@ -9,7 +9,8 @@ import type {
 } from '@dreamerbird/camera-studio'
 import { beforeEach, describe, expect, test, vi } from 'vitest'
 import type { StageSceneDocument } from '@dreamloom/script-core'
-import { getStageScene, importStageLibraryEntry, publishStageLibraryEntry, updateStageScene } from '../api.js'
+import { importStageLibraryEntry, publishStageLibraryEntry } from '../api.js'
+import { loadStageSceneSession } from '../sceneSync.js'
 import { useCameraStudioSnapshot } from '../useCameraStudioSnapshot.js'
 import { StageEditorView } from '../../views/StageEditorView.js'
 import { MaterialPanel } from './MaterialPanel.js'
@@ -33,6 +34,7 @@ const { toastError, studioMock } = vi.hoisted(() => ({
 vi.mock('sonner', () => ({ toast: { error: toastError } }))
 vi.mock('@dreamerbird/camera-studio', () => ({
   CameraScene: () => 'camera-scene',
+  disposeCameraStudio: vi.fn().mockResolvedValue(undefined),
   registerModelPicker: vi.fn(),
   resetCameraStudio: vi.fn(),
   unregisterModelPicker: vi.fn(),
@@ -41,10 +43,12 @@ vi.mock('@dreamerbird/camera-studio', () => ({
 vi.mock('../../runtime.js', () => ({ useAppRuntime: () => ({ dramaId: 'w1' }) }))
 vi.mock('../api.js', async (importOriginal) => ({
   ...await importOriginal<typeof import('../api.js')>(),
-  getStageScene: vi.fn(),
   importStageLibraryEntry: vi.fn(),
   publishStageLibraryEntry: vi.fn(),
-  updateStageScene: vi.fn(),
+}))
+vi.mock('../sceneSync.js', () => ({
+  loadStageSceneSession: vi.fn(),
+  watchStageScene: () => () => {},
 }))
 
 const dramaModel: ModelEntry = {
@@ -506,7 +510,16 @@ describe('StageEditorView composition', () => {
       stateVersion: 1,
       libraryEntryIds: [],
     }
-    vi.mocked(getStageScene).mockResolvedValue(scene)
+    vi.mocked(loadStageSceneSession).mockResolvedValue({
+      scene,
+      state: {
+        initialState: scene.state,
+        onStateChange: async () => {},
+        hasUnsavedChanges: () => false,
+      },
+      revision: () => scene.revision,
+      ownsCommit: () => false,
+    })
 
     render(<StageEditorView sceneId="scene_1" />)
 
@@ -535,7 +548,6 @@ describe('StageEditorView composition', () => {
       },
     ]>
     const config = calls.at(-1)![0]
-    vi.mocked(updateStageScene).mockReturnValue(new Promise(() => {}))
     await act(async () => { config.state.onStateChange({ objects: {} }) })
     expect(screen.queryByRole('button', { name: '立即保存' })).not.toBeInTheDocument()
     act(() => config.onError({ message: '材质贴图加载失败' }))

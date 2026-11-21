@@ -2,22 +2,24 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { toast } from 'sonner'
 import {
   CameraScene,
+  disposeCameraStudio,
   registerModelPicker,
   resetCameraStudio,
   unregisterModelPicker,
   useCameraStudio,
 } from '@dreamerbird/camera-studio'
 import type { CameraStudioApi, CameraStudioHandle } from '@dreamerbird/camera-studio'
-import type { StageSceneDocument } from '@dreamloom/script-core'
+import { SceneRevisionConflictError } from '@dreamerbird/camera-studio/scene-sync'
 import { Button } from '@/components/ui/button'
 import { useTranslation } from '@/i18n'
 import { UiError } from '@/i18n/ui-error'
 import { appConfig } from '../config.js'
 import { useAppRuntime } from '../runtime.js'
-import { getStageScene } from '../stage/api.js'
+import { stageSceneUrl } from '../stage/api.js'
 import { createHttpLibrarySource } from '../stage/httpLibrarySource.js'
 import { beginStageSceneExit, waitForStageSceneExit } from '../stage/sceneExit.js'
-import { useStageAutosave } from '../stage/useStageAutosave.js'
+import { loadStageSceneSession, watchStageScene } from '../stage/sceneSync.js'
+import type { StageSceneSession } from '../stage/sceneSync.js'
 import { DreamLoomModelPicker } from '../stage/components/ModelPicker.js'
 
 const libraryBaseUrl = appConfig.apiBase.replace(/\/api\/?$/, '')
@@ -34,58 +36,78 @@ async function importModels(api: CameraStudioApi, files: File[]): Promise<void> 
   }
 }
 
-function LoadedStageEditor({ scene }: { scene: StageSceneDocument }) {
+type LoadedSceneProps = {
+  sceneUrl: string
+  session: StageSceneSession
+  onReload(session: StageSceneSession): void
+}
+
+function LoadedStageEditor(props: LoadedSceneProps) {
   const [portalContainer, setPortalContainer] = useState<HTMLElement | null>(null)
 
   return (
     <main
       ref={setPortalContainer}
       className="stage-editor relative min-h-0 flex-1 overflow-hidden"
-      data-stage-editor={scene.id}
+      data-stage-editor={props.session.scene.id}
       data-testid="stage-editor"
     >
       {portalContainer && (
-        <StageEditorContent scene={scene} portalContainer={portalContainer} />
+        <StageEditorContent {...props} portalContainer={portalContainer} />
       )}
     </main>
   )
 }
 
 function StageEditorContent({
-  scene,
+  sceneUrl,
+  session,
+  onReload,
   portalContainer,
-}: {
-  scene: StageSceneDocument
-  portalContainer: HTMLElement
-}) {
+}: LoadedSceneProps & { portalContainer: HTMLElement }) {
   const { t } = useTranslation()
-  const autosave = useStageAutosave(scene)
+  const { scene, state } = session
+  const [status, setStatus] = useState<'saved' | 'saving' | 'error' | 'conflict'>('saved')
+  const [remoteRevision, setRemoteRevision] = useState(0)
+  const remoteChanged = remoteRevision > session.revision()
   const studioRef = useRef<CameraStudioHandle | null>(null)
+  const exiting = useRef(false)
   const storage = useMemo(() => createHttpLibrarySource({
     baseUrl: libraryBaseUrl,
     dramaId: scene.dramaId,
   }), [scene.dramaId])
 
   useEffect(() => {
-    const flush = (): Promise<void> => {
-      const studio = studioRef.current
-      return studio ? studio.flushState().then(autosave.flush) : Promise.resolve()
-    }
+    const flush = (): Promise<void> => studioRef.current?.flushState() ?? Promise.resolve()
     const onVisibilityChange = () => {
       if (document.visibilityState === 'hidden') void flush().catch(() => {})
     }
     document.addEventListener('visibilitychange', onVisibilityChange)
     return () => {
       document.removeEventListener('visibilitychange', onVisibilityChange)
-      void beginStageSceneExit(flush, resetCameraStudio)
+      void beginStageSceneExit(flush, async () => {
+        exiting.current = true
+        await disposeCameraStudio().catch(() => {})
+        await resetCameraStudio()
+      })
     }
-  }, [autosave.flush])
+  }, [])
 
   const studio = useCameraStudio({
     project: `stage:${scene.id}`,
     state: {
-      initialState: scene.state,
-      onStateChange: autosave.onStateChange,
+      ...state,
+      onStateChange: async (content) => {
+        if (exiting.current) return
+        setStatus('saving')
+        try {
+          await state.onStateChange(content)
+          setStatus('saved')
+        } catch (error) {
+          setStatus(error instanceof SceneRevisionConflictError ? 'conflict' : 'error')
+          throw error
+        }
+      },
     },
     storage,
     onError: (error) => toast.error(error.message),
@@ -98,6 +120,33 @@ function StageEditorContent({
       projectName: scene.name,
     },
   })
+
+  useEffect(() => {
+    if (!studio.ready) return
+    let active = true
+    let refreshing = false
+    const hasEdits = () => studioRef.current?.hasTemporaryChanges() || state.hasUnsavedChanges()
+    const stop = watchStageScene(sceneUrl, (revision, commitId) => {
+      if (revision <= session.revision() || (commitId && session.ownsCommit(commitId))) return
+      if (hasEdits()) {
+        setRemoteRevision((current) => Math.max(current, revision))
+        return
+      }
+      if (refreshing) return
+      refreshing = true
+      void loadStageSceneSession(sceneUrl).then((latest) => {
+        if (!active || latest.revision() <= session.revision()) return
+        if (hasEdits()) setRemoteRevision((current) => Math.max(current, latest.revision()))
+        else onReload(latest)
+      }).catch(() => {
+        if (active) setRemoteRevision((current) => Math.max(current, revision))
+      }).finally(() => { refreshing = false })
+    })
+    return () => {
+      active = false
+      stop()
+    }
+  }, [studio.ready, sceneUrl, session, state, onReload])
 
   useEffect(() => {
     registerModelPicker((props) => (
@@ -115,11 +164,12 @@ function StageEditorContent({
   return (
     <>
       <div className="absolute top-2 right-2 z-30 flex items-center gap-2 rounded-md bg-background/90 px-3 py-1.5 text-xs shadow-sm">
-        <span role="status" data-testid="stage-save-status" data-save-status={autosave.status}>{t(`stage.editor.saveStatus.${autosave.status}`)}</span>
-        {autosave.status === 'error' && (
-          <Button size="sm" variant="outline" onClick={() => void autosave.retry().catch(() => {})}>{t('common.retry')}</Button>
+        <span role="status" data-testid="stage-save-status" data-save-status={status}>{t(`stage.editor.saveStatus.${status}`)}</span>
+        {remoteChanged && status !== 'conflict' && <span role="status">{t('stage.editor.remoteChanged')}</span>}
+        {status === 'error' && (
+          <Button size="sm" variant="outline" onClick={() => void studio.flushState().catch(() => {})}>{t('common.retry')}</Button>
         )}
-        {autosave.status === 'conflict' && (
+        {(status === 'conflict' || remoteChanged) && (
           <Button size="sm" variant="outline" onClick={() => location.reload()}>{t('stage.editor.reload')}</Button>
         )}
       </div>
@@ -130,7 +180,7 @@ function StageEditorContent({
   )
 }
 
-function SceneBootGate({ scene }: { scene: StageSceneDocument }) {
+function SceneBootGate(props: LoadedSceneProps) {
   const { t } = useTranslation()
   const [ready, setReady] = useState(false)
 
@@ -140,28 +190,31 @@ function SceneBootGate({ scene }: { scene: StageSceneDocument }) {
       if (active) setReady(true)
     })
     return () => { active = false }
-  }, [scene.id])
+  }, [])
 
   if (!ready) return <main className="p-6 text-muted-foreground">{t('stage.editor.editorLoading')}</main>
-  return <LoadedStageEditor scene={scene} />
+  return <LoadedStageEditor {...props} />
 }
 
 export function StageEditorView({ sceneId }: { sceneId: string }) {
   const { dramaId } = useAppRuntime()
+  const sceneUrl = stageSceneUrl({ baseUrl: libraryBaseUrl, dramaId }, sceneId)
+  return <StageSceneLoader key={sceneUrl} sceneUrl={sceneUrl} />
+}
+
+function StageSceneLoader({ sceneUrl }: { sceneUrl: string }) {
   const { t } = useTranslation()
-  const [scene, setScene] = useState<StageSceneDocument | null>(null)
+  const [session, setSession] = useState<StageSceneSession | null>(null)
   const [error, setError] = useState<unknown>(null)
 
   useEffect(() => {
     let disposed = false
-    setScene(null)
-    setError(null)
-    void getStageScene({ baseUrl: appConfig.apiBase.replace(/\/api\/?$/, ''), dramaId }, sceneId).then(
-      (value) => { if (!disposed) setScene(value) },
+    void waitForStageSceneExit().then(() => disposed ? null : loadStageSceneSession(sceneUrl)).then(
+      (value) => { if (!disposed) setSession(value) },
       (cause: unknown) => { if (!disposed) setError(cause) },
     )
     return () => { disposed = true }
-  }, [sceneId, dramaId])
+  }, [sceneUrl])
 
   if (error) {
     return (
@@ -174,6 +227,6 @@ export function StageEditorView({ sceneId }: { sceneId: string }) {
       </main>
     )
   }
-  if (!scene) return <main className="p-6 text-muted-foreground">{t('stage.editor.sceneLoading')}</main>
-  return <SceneBootGate key={scene.id} scene={scene} />
+  if (!session) return <main className="p-6 text-muted-foreground">{t('stage.editor.sceneLoading')}</main>
+  return <SceneBootGate key={session.scene.revision} sceneUrl={sceneUrl} session={session} onReload={setSession} />
 }

@@ -1202,6 +1202,7 @@ export const ja: typeof zhCN = {
         conflict: 'ステージが別の場所で更新されました',
       },
       modelImportIncomplete: 'モデルの読み込みが完了していません',
+      remoteChanged: 'サーバーに新しいステージのバージョンがあります',
       reload: '再読み込み',
       canvasAria: '3D ステージキャンバス',
       editorLoading: 'エディタを読み込み中…',
