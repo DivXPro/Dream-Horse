@@ -1009,6 +1009,7 @@ export const zhCN = {
       imageAspectRatio: '图片生成画幅',
       imageInput: '图片',
       textInput: '文本',
+      storyboardInput: '分镜',
       characterInput: '角色',
       setInput: '布景',
       propInput: '道具',
@@ -1084,7 +1085,8 @@ export const zhCN = {
       versionRemoveHint: '服务端任务删除尚未实现,这里仅取消选中',
     },
     toast: {
-      referenceTruncated: '参考图超出模型上限，已按卡片顺序保留',
+      referenceTruncated: '参考图超出模型上限，已按布景卡与分镜中的 @ 顺序保留',
+      shotReferenceTruncated: '参考图超出模型上限，已优先保留连入分镜的图片',
       noReferences: '缺少参考图，已继续生成',
       batchFailed: '{{failed}} 张分镜图提交失败，其他分镜不受影响',
       batchSubmitted: '已提交 {{count}} 张分镜图生成',

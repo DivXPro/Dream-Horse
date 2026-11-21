@@ -489,6 +489,7 @@ export const ProductionShotSchema = z.object({
   durationMs: z.number().optional(),
   /** 该分镜的分镜图。 */
   imageAssetId: z.string().optional(),
+  referenceNodeIds: z.array(z.string()).optional(),
   /** 创建时引用的剧本分镜,仅溯源,不联动。 */
   sourceShotId: ShotIdSchema.optional(),
   createdAt: z.number(),

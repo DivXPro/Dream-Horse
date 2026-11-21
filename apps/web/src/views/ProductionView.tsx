@@ -59,6 +59,7 @@ import {
   buildSceneFlow,
   flowInputKindForNodeId,
   resolveRollReferences,
+  shotIdForReferenceHandle,
 } from '../production/flow-model.js'
 import { setProductionImageReferenceNode } from '../production/image-nodes.js'
 import {
@@ -421,6 +422,7 @@ export function ProductionView() {
         node.kind === 'character' ||
         node.kind === 'set' ||
         node.kind === 'prop' ||
+        node.kind === 'roll' ||
         node.kind === 'shoot',
       data:
         node.kind === 'set'
@@ -505,7 +507,7 @@ export function ProductionView() {
         source: edge.source,
         target: edge.target,
         ...(edge.targetHandle !== undefined ? { targetHandle: edge.targetHandle } : {}),
-        type: 'bezier',
+        type: 'default',
         selectable: edge.editable === true,
         deletable: edge.editable === true,
         style: {
@@ -542,11 +544,39 @@ export function ProductionView() {
     [currentRollModel, session],
   )
 
+  const changeShotReference = useCallback(
+    (shotId: ProductionShot['id'], source: string, connected: boolean) => {
+      if (!currentRollModel?.shots.some((shot) => shot.id === shotId)) return
+      const shot = session.getProductionShot(shotId)
+      if (!shot || shot.sceneId !== currentRollModel.roll.sceneId) return
+      if (shot.rollId && shot.rollId !== currentRollModel.roll.id && session.getProductionRoll(shot.rollId)) {
+        return
+      }
+      const references = shot.referenceNodeIds ?? []
+      if (references.includes(source) === connected) return
+      session.upsertProductionShot({
+        ...shot,
+        referenceNodeIds: connected
+          ? [...references, source]
+          : references.filter((nodeId) => nodeId !== source),
+      })
+    },
+    [currentRollModel, session],
+  )
+
   const onConnect = useCallback(
     (connection: Connection) => {
       if (!currentRollModel) return
       const { source, target, targetHandle } = connection
       const inputKind = flowInputKindForNodeId(source)
+      if (target === 'roll') {
+        const shotId = shotIdForReferenceHandle(targetHandle)
+        const latest = session.getProductionRoll(currentRollModel.roll.id)
+        if (shotId && latest?.imageNodes?.some((node) => `image:${node.id}` === source)) {
+          changeShotReference(shotId, source, true)
+        }
+        return
+      }
       if (target === 'shoot') {
         const latest = session.getProductionRoll(currentRollModel.roll.id)
         if (!latest || inputKind === null || targetHandle !== inputKind) return
@@ -596,16 +626,22 @@ export function ProductionView() {
           )
       if (next && next !== latest) session.upsertProductionRoll(next)
     },
-    [currentRollModel, session],
+    [changeShotReference, currentRollModel, session],
   )
 
   const onEdgesDelete = useCallback(
     (deleted: Edge[]) => {
       if (!currentRollModel) return
-      let latest = session.getProductionRoll(currentRollModel.roll.id)
-      if (!latest) return
+      const original = session.getProductionRoll(currentRollModel.roll.id)
+      if (!original) return
+      let latest = original
       for (const edge of deleted) {
         if (edge.deletable !== true) continue
+        if (edge.target === 'roll') {
+          const shotId = shotIdForReferenceHandle(edge.targetHandle)
+          if (shotId) changeShotReference(shotId, edge.source, false)
+          continue
+        }
         if (edge.target === 'shoot') {
           latest =
             edge.source.startsWith('image:') || edge.source.startsWith('text:')
@@ -629,15 +665,24 @@ export function ProductionView() {
             )
         if (next) latest = next
       }
-      session.upsertProductionRoll(latest)
+      if (latest !== original) session.upsertProductionRoll(latest)
     },
-    [currentRollModel, session],
+    [changeShotReference, currentRollModel, session],
   )
 
   const isValidConnection = useCallback(
     (connection: Connection | Edge) => {
       const { source, target, targetHandle } = connection
       const inputKind = flowInputKindForNodeId(source)
+      if (target === 'roll') {
+        const shotId = shotIdForReferenceHandle(targetHandle)
+        const shot = currentRollModel?.shots.find((item) => item.id === shotId)
+        return (
+          shot !== undefined &&
+          currentRollModel?.roll.imageNodes?.some((node) => `image:${node.id}` === source) === true &&
+          shot.referenceNodeIds?.includes(source) !== true
+        )
+      }
       if (target === 'shoot') {
         if (inputKind === null || targetHandle !== inputKind) return false
         if (inputKind === 'image' || inputKind === 'text') {
@@ -712,6 +757,11 @@ export function ProductionView() {
               }
             : {}),
         })
+        if (nodeId.startsWith('image:')) {
+          for (const shot of currentRollModel.shots) {
+            changeShotReference(shot.id, nodeId, false)
+          }
+        }
         return
       }
       if (latest.hiddenNodeIds?.includes(nodeId)) return
@@ -727,7 +777,7 @@ export function ProductionView() {
           : {}),
       })
     },
-    [currentRollModel, session],
+    [changeShotReference, currentRollModel, session],
   )
 
   // 工具条添加节点:写入当前卷 addedNodeIds;若卡片此前被隐藏则一并恢复。

@@ -1,7 +1,13 @@
 import { describe, expect, test } from 'vitest'
 import { createMemoryEntityDictionary } from '@dreamloom/script-core'
 import type { Character, CharacterId, Set, SetId, Prop, PropId, Shot } from '@dreamloom/script-core'
-import { collectRollReferences, collectStoryboardReferences, shotMentionedCharacters, shotPromptText } from './references.js'
+import {
+  collectProductionShotReferences,
+  collectRollReferences,
+  collectStoryboardReferences,
+  shotMentionedCharacters,
+  shotPromptText,
+} from './references.js'
 
 const character = (id: string, name: string, assets: { avatar?: string; styling?: string } = {}): Character => ({
   id: id as CharacterId,
@@ -111,6 +117,82 @@ describe('collectStoryboardReferences', () => {
     )
     expect(ids).toEqual(['asset_loc', 'asset_multi', 'asset_top'])
     expect(labels).toHaveLength(3)
+  })
+})
+
+describe('collectProductionShotReferences', () => {
+  test('布景卡全部图片优先，其后按当镜 @ 位置收集角色和道具', () => {
+    const dictionary = createMemoryEntityDictionary({
+      characters: {
+        char_1: character('char_1', '老周', { avatar: 'asset_avatar', styling: 'asset_styling' }),
+        char_2: character('char_2', '阿黎', { avatar: 'asset_unmentioned' }),
+      },
+      props: {
+        prop_1: { ...prop('prop_1', '旧怀表'), imageAssetId: 'asset_watch' },
+        prop_2: { ...prop('prop_2', '雨伞'), imageAssetId: 'asset_avatar' },
+      },
+    })
+    const mentions: Shot['mentions'] = [
+      { characterId: 'char_1' as CharacterId, index: 4 },
+      { propId: 'prop_1' as PropId, name: '旧名字', index: 0 },
+      { characterId: 'char_1' as CharacterId, index: 2 },
+      { propId: 'prop_2' as PropId, name: '雨伞', index: 5 },
+      { characterId: 'char_gone' as CharacterId, index: 1 },
+      { propId: 'prop_gone' as PropId, name: '已删除', index: 3 },
+    ]
+
+    expect(
+      collectProductionShotReferences({
+        sets: [set('set_1', '码头', 'asset_set', 'asset_set_multi', 'asset_set_top')],
+        mentions,
+        dictionary,
+        maxReferences: 10,
+      }),
+    ).toEqual({
+      ids: ['asset_set', 'asset_set_multi', 'asset_set_top', 'asset_watch', 'asset_avatar', 'asset_styling'],
+      labels: [
+        '布景「码头」堪景图',
+        '布景「码头」多视角图(空间结构与机位关系参考)',
+        '布景「码头」俯视布局图(平面结构与动线参考)',
+        '道具「旧怀表」设定图',
+        '角色「老周」形象图',
+        '角色「老周」定妆照',
+      ],
+      characters: ['老周'],
+      truncated: false,
+      note: '布景多视角图仅作空间参考；输出一个单一镜头画面，不要生成多宫格或多视角拼图。',
+    })
+  })
+
+  test('布景卡与 @ 素材按 assetId 去重并一起截断', () => {
+    const dictionary = createMemoryEntityDictionary({
+      characters: {
+        char_1: character('char_1', '老周', { avatar: 'asset_avatar' }),
+      },
+      props: {
+        prop_1: { ...prop('prop_1', '旧怀表'), imageAssetId: 'asset_watch' },
+      },
+    })
+    const result = collectProductionShotReferences({
+      sets: [set('set_1', '码头', 'asset_avatar', 'asset_set_multi', 'asset_set_top')],
+      mentions: [
+        { characterId: 'char_1' as CharacterId, index: 0 },
+        { propId: 'prop_1' as PropId, name: '旧怀表', index: 2 },
+      ],
+      dictionary,
+      maxReferences: 3,
+    })
+    expect(result).toEqual({
+      ids: ['asset_avatar', 'asset_set_multi', 'asset_set_top'],
+      labels: [
+        '布景「码头」堪景图',
+        '布景「码头」多视角图(空间结构与机位关系参考)',
+        '布景「码头」俯视布局图(平面结构与动线参考)',
+      ],
+      characters: ['老周'],
+      truncated: true,
+      note: '布景多视角图仅作空间参考；输出一个单一镜头画面，不要生成多宫格或多视角拼图。',
+    })
   })
 })
 

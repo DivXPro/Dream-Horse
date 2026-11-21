@@ -1012,6 +1012,7 @@ export const ja: typeof zhCN = {
       imageAspectRatio: '画像生成のアスペクト比',
       imageInput: '画像',
       textInput: 'テキスト',
+      storyboardInput: 'カット',
       characterInput: 'キャラクター',
       setInput: 'ロケ地',
       propInput: '小道具',
@@ -1087,7 +1088,8 @@ export const ja: typeof zhCN = {
       versionRemoveHint: 'サーバー側のタスク削除は未実装のため、ここでは選択解除のみ行います',
     },
     toast: {
-      referenceTruncated: '参照画像がモデル上限を超えたため、カード順に残しました',
+      referenceTruncated: '参照画像がモデルの上限を超えたため、セットカードと絵コンテの @ メンション順に残しました',
+      shotReferenceTruncated: '参照画像がモデルの上限を超えたため、ショットに接続した画像を優先しました',
       noReferences: '参照画像が不足しています。生成を続行しました',
       batchFailed: '{{failed}} 枚のカット画像の送信に失敗しました。他のカットには影響ありません',
       batchSubmitted: '{{count}} 枚のカット画像生成を送信しました',

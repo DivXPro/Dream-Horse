@@ -1,6 +1,14 @@
 import { resolveInlineMentionText } from '@dreamloom/script-core'
-import type { Character, EntityDictionary, Set, Prop, Shot } from '@dreamloom/script-core'
+import type { Character, EntityDictionary, InlineMention, Set, Prop, Shot } from '@dreamloom/script-core'
 import { characterLookAssetId } from '../entities/character-look.js'
+
+function pushCharacterReferences(
+  character: Character,
+  push: (assetId: string | undefined, label: string) => void,
+): void {
+  push(character.avatarAssetId, `角色「${character.name}」形象图`)
+  push(characterLookAssetId(character, 'reference'), `角色「${character.name}」定妆照`)
+}
 
 /**
  * 分镜类生图的参考图收集:布景主图 → 多视角图 → 俯视布局图,其后按出场顺序每角色形象图 → 定妆照;
@@ -89,8 +97,7 @@ export function collectRollReferences(args: {
     push(set.topViewAssetId, `布景「${set.name}」俯视布局图(平面结构与动线参考)`)
   }
   for (const character of args.references.characters) {
-    push(character.avatarAssetId, `角色「${character.name}」形象图`)
-    push(characterLookAssetId(character, 'reference'), `角色「${character.name}」定妆照`)
+    pushCharacterReferences(character, push)
   }
   for (const prop of args.references.props) {
     push(prop.imageAssetId, `道具「${prop.name}」设定图`)
@@ -105,6 +112,72 @@ export function collectRollReferences(args: {
       ? { note: '布景多视角图仅作空间参考；输出一个单一镜头画面，不要生成多宫格或多视角拼图。' }
       : {}),
     truncated,
+  }
+}
+
+/**
+ * 分镜生图参考:显式连入的图片、画布布景卡(堪景/多视角/俯视),当镜 @ 的角色/道具
+ * 按 mention 顺序在后;按 assetId 去重,总计不超过模型上限。
+ */
+export function collectProductionShotReferences(args: {
+  extraImages?: readonly { assetId: string; label: string }[]
+  sets: readonly Set[]
+  mentions: readonly InlineMention[] | undefined
+  dictionary: EntityDictionary
+  maxReferences: number
+}): {
+  ids: string[]
+  labels: string[]
+  characters: string[]
+  truncated: boolean
+  note?: string
+} {
+  const { extraImages, sets, mentions, dictionary, maxReferences } = args
+  const references = new Map<string, string>()
+  const characters = new Map<string, string>()
+  const multiViewAssetIds = new Set<string>()
+  const push = (assetId: string | undefined, label: string) => {
+    if (assetId === undefined || references.has(assetId)) return false
+    references.set(assetId, label)
+    return true
+  }
+  for (const image of extraImages ?? []) {
+    push(image.assetId, image.label)
+  }
+  for (const set of sets) {
+    push(set.imageAssetId, `布景「${set.name}」堪景图`)
+    if (set.multiViewAssetId !== undefined) {
+      multiViewAssetIds.add(set.multiViewAssetId)
+    }
+    push(
+      set.multiViewAssetId,
+      `布景「${set.name}」多视角图(空间结构与机位关系参考)`,
+    )
+    push(set.topViewAssetId, `布景「${set.name}」俯视布局图(平面结构与动线参考)`)
+  }
+  const ordered = [...(mentions ?? [])].sort((a, b) => a.index - b.index)
+  for (const mention of ordered) {
+    if ('characterId' in mention) {
+      if (characters.has(mention.characterId)) continue
+      const character = dictionary.getCharacter(mention.characterId)
+      if (!character) continue
+      characters.set(character.id, character.name)
+      pushCharacterReferences(character, push)
+    } else {
+      const prop = dictionary.getProp(mention.propId)
+      if (prop) push(prop.imageAssetId, `道具「${prop.name}」设定图`)
+    }
+  }
+  const selected = [...references].slice(0, maxReferences)
+  const hasMultiViewReference = selected.some(([assetId]) => multiViewAssetIds.has(assetId))
+  return {
+    ids: selected.map(([assetId]) => assetId),
+    labels: selected.map(([, label]) => label),
+    characters: [...characters.values()],
+    truncated: references.size > maxReferences,
+    ...(hasMultiViewReference
+      ? { note: '布景多视角图仅作空间参考；输出一个单一镜头画面，不要生成多宫格或多视角拼图。' }
+      : {}),
   }
 }
 

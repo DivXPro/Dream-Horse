@@ -58,7 +58,7 @@ import {
 } from './ProductionEntityCard.js'
 import { GenErrorAlert } from '../components/GenErrorAlert.js'
 import { ShotDescriptionEditor } from '../components/ShotDescriptionEditor.js'
-import { collectSetReferences, collectRollReferences } from '../imagegen/references.js'
+import { collectProductionShotReferences, collectRollReferences, collectSetReferences } from '../imagegen/references.js'
 import { imageSizeForAspectRatio, rollReferenceMode, rollShootSettings } from './reference-config.js'
 import {
   patchProductionImageNode,
@@ -83,6 +83,7 @@ import {
   rollBudgetSec,
   rollDisplayName,
   rollTotalSec,
+  shotReferenceHandleId,
   type FlowInputKind,
   videoDurationSec,
   videoTimeline,
@@ -583,6 +584,9 @@ function MagneticHandleVisual({
 const nodeChrome =
   'rounded-lg border border-border/60 bg-background/60 px-2.5 py-2 text-xs'
 
+const nodeInputPortRail =
+  'absolute top-1/2 right-full z-30 flex translate-x-[calc(1rem+11px)] -translate-y-1/2 flex-col items-end pr-4 transition-transform duration-200 ease-out group-data-[flow-expanded=true]/flow:translate-x-0'
+
 type ImageAspectRatio = NonNullable<ProductionImageNode['aspectRatio']>
 
 const IMAGE_ASPECT_RATIOS: readonly ImageAspectRatio[] = ['1:1', '16:9', '9:16', '4:3', '3:4']
@@ -637,6 +641,7 @@ function NodeInputPort({
   testIdPrefix,
   nodeId,
   kind,
+  handleId = kind,
   label,
   Icon,
   current,
@@ -647,9 +652,10 @@ function NodeInputPort({
   rowCount = 1,
   gapPx = 12,
 }: {
-  testIdPrefix: 'image' | 'text' | 'shoot'
+  testIdPrefix: 'image' | 'text' | 'shoot' | 'shot'
   nodeId: string
   kind: FlowInputKind | 'roll'
+  handleId?: string
   label: string
   Icon: typeof ImageIcon
   current: number
@@ -688,9 +694,10 @@ function NodeInputPort({
       </span>
       <span className="relative block size-[22px] shrink-0">
         <Handle
-          id={kind}
+          id={handleId}
           type="target"
           position={Position.Left}
+          aria-label={label}
           data-magnetic-anchor="left"
           style={{
             translate: 'var(--handle-pull-x, 0px) var(--handle-pull-y, 0px)',
@@ -2463,40 +2470,45 @@ export function TextFlowNode({
   )
 }
 
+/** 批量提交时的请求并发上限；真正执行由服务端队列按剧目限制为 2。 */
 const BATCH_IMAGE_CONCURRENCY = 2
 
-/** 单张与批量生图共用同一请求链，确保 references、binding 与同步回填一致。
- *  t 由调用组件传入:extraImages 的 label 是 { key, params },在此按当前
- *  语言展开后送 imageGen(参考说明进 brief,随创建期语言持久化)。 */
+/** 单张与批量生图共用同一请求链，确保 references、binding 与同步回填一致。 */
 async function generateProductionShotImage(
   flow: ProductionFlowContextValue,
   shot: ProductionShot,
   t: TFunction,
 ): Promise<void> {
-  const { session, entityStore, settings, set, characters, imageGen, scene, currentRoll } = flow
+  const { session, entityStore, settings, set, imageGen, scene, currentRoll, references } = flow
   if (!imageGen?.capabilitiesReady) return
   const prompt = resolveInlineMentionText(shot.text, shot.mentions, entityStore, {
     missingCharacter: 'skip',
   })
   const roll = currentRoll.roll
+  const extraImages = productionImageReferences(roll, { nodeIds: shot.referenceNodeIds ?? [] }).map(
+    ({ assetId, label }) => ({ assetId, label: t(label.key, label.params ?? {}) }),
+  )
   const shootSettings = rollShootSettings(roll, settings)
   const referenceMode = rollReferenceMode(roll)
-  // 两种模式共用同一组显性锚点(画布可见卡片);智能补全时服务端 Agent 只在
-  // 此集合之外补充,manual 时锁定不再扩充。
-  const { ids: referenceAssetIds, labels, note, truncated } = collectRollReferences({
-    references: flow.references,
-    extraImages: productionImageReferences(roll).map((ref) => ({
-      assetId: ref.assetId,
-      label: ref.label.params ? t(ref.label.key, ref.label.params) : t(ref.label.key),
-    })),
+  const {
+    ids: referenceAssetIds,
+    labels,
+    characters,
+    truncated,
+    note,
+  } = collectProductionShotReferences({
+    extraImages,
+    sets: references.sets,
+    mentions: shot.mentions,
+    dictionary: entityStore,
     maxReferences: imageGen.maxReferences,
   })
   const aspectRatio = shootSettings.aspectRatio
-  const job = await imageGen.createJob({
+  const createdJob = await imageGen.createJob({
     prompt,
     ...(referenceAssetIds.length > 0 ? { mode: 'image_to_image' as const, referenceAssetIds } : {}),
     referenceMissingPolicy: 'skip',
-    ...(referenceMode === 'manual' ? { referenceMode } : {}),
+    referenceMode: 'manual',
     ...(aspectRatio !== undefined ? { aspectRatio } : {}),
     size: imageSizeForAspectRatio(aspectRatio),
     targetAssetType: 'production_shot',
@@ -2507,21 +2519,28 @@ async function generateProductionShotImage(
         ? { artStyle: shootSettings.artStyle }
         : {}),
       ...(set ? { set: set.name } : {}),
-      ...(characters.length > 0 ? { characters: characters.map((c) => c.name) } : {}),
+      ...(characters.length > 0 ? { characters } : {}),
       ...(labels.length > 0 ? { references: labels } : {}),
       ...(note !== undefined ? { note } : {}),
     },
   }, { agent: referenceMode === 'agent' || aspectRatio === 'adaptive' })
-  const actualReferences = job.request.referenceAssetIds ?? []
-  const planningNote = job.request.brief?.note
+  const actualReferences = createdJob.request.referenceAssetIds ?? []
+  const planningNote = createdJob.request.brief?.note
   if (truncated) {
-    toast.info(t('production.toast.referenceTruncated'))
-  } else if (actualReferences.length === 0 || noteKind(planningNote) !== undefined) {
+    toast.info(t(
+      extraImages.length > 0
+        ? 'production.toast.shotReferenceTruncated'
+        : 'production.toast.referenceTruncated',
+    ))
+  } else if (
+    shot.mentions?.length &&
+    (actualReferences.length === 0 || noteKind(planningNote) !== undefined)
+  ) {
     toast.info(t('production.toast.noReferences'))
   }
   // 同步 provider 立即成功:直接落槽;异步 provider 由 binding 回填监听写。
-  const assetId = job.assetIds?.[0]
-  if (job.status === 'succeeded' && assetId !== undefined) {
+  const assetId = createdJob.assetIds?.[0]
+  if (createdJob.status === 'succeeded' && assetId !== undefined) {
     const latest = session.getProductionShot(shot.id)
     if (latest && latest.imageAssetId !== assetId) {
       session.upsertProductionShot({ ...latest, imageAssetId: assetId })
@@ -2536,6 +2555,15 @@ function ShotCard({ shot, index }: { shot: ProductionShot; index: number }) {
   const { t } = useTranslation()
   const { session, entityStore, assetStore, imageGen } = flow
   const imageState = imageGen?.stateForRef(shot.id)
+  const inputTypeLabel = t('production.nodes.imageInput')
+  const referenceLabel = t('production.nodes.referenceImage')
+  const { roll } = flow.currentRoll
+  const imageNodes = roll.imageNodes ?? []
+  const referenceNodeIds = shot.referenceNodeIds ?? []
+  const referenceNames = productionImageReferences(roll, {
+    nodeIds: referenceNodeIds,
+  }).map(({ label }) => t(label.key, label.params ?? {})).join(' · ')
+  const connectedCount = imageNodes.filter((node) => referenceNodeIds.includes(`image:${node.id}`)).length
 
   const commitText = (text: string, mentions: InlineMention[]) => {
     const latest = session.getProductionShot(shot.id)
@@ -2563,6 +2591,20 @@ function ShotCard({ shot, index }: { shot: ProductionShot; index: number }) {
         'group/shot relative isolate grid grid-cols-[minmax(0,1fr)_250px] gap-4 rounded-[18px] px-4 py-4',
       )}
     >
+      <div className={cn(nodeInputPortRail, 'mr-3')}>
+        <NodeInputPort
+          testIdPrefix="shot"
+          nodeId={shot.id}
+          kind="image"
+          handleId={shotReferenceHandleId(shot.id)}
+          label={inputTypeLabel}
+          Icon={ImageIcon}
+          current={connectedCount}
+          total={imageNodes.length}
+          connected={connectedCount > 0}
+          revealed={flow.nearNodeId === 'roll' || flow.connecting}
+        />
+      </div>
       <span
         aria-hidden="true"
         data-testid={`flow-shot-glass-${shot.id}`}
@@ -2594,7 +2636,11 @@ function ShotCard({ shot, index }: { shot: ProductionShot; index: number }) {
             <Clock className="size-3" aria-hidden="true" />
             {durationSec}s
           </span>
-          <span className="flex-1" />
+          <span className="flex min-w-0 flex-1 items-center gap-1 text-[11px] text-muted-foreground">
+            <ImageIcon className="size-3 shrink-0" aria-hidden="true" />
+            <span className="shrink-0">{referenceLabel}</span>
+            {referenceNames && <span className="truncate" title={referenceNames}>{referenceNames}</span>}
+          </span>
           <Button
             variant="ghost"
             size="icon-xs"
@@ -2907,6 +2953,11 @@ export function RollFlowNode({ selected }: { selected?: boolean | undefined }) {
   const { roll, shots } = currentRoll
   const [batchSubmitting, setBatchSubmitting] = useState(false)
   const batchSubmittingRef = useRef(false)
+  const nodeId = useNodeId()
+  const updateNodeInternals = useUpdateNodeInternals()
+  useEffect(() => {
+    if (nodeId !== null) updateNodeInternals(nodeId)
+  }, [nodeId, shots, updateNodeInternals])
 
   const budgetSec = rollBudgetSec(roll)
   const totalSec = rollTotalSec(shots)
@@ -3290,7 +3341,7 @@ export function ShootFlowNode({ selected }: { selected?: boolean | undefined }) 
   }[] = [
     {
       kind: 'roll',
-      label: t('production.nodes.resource.storyboardShot'),
+      label: t('production.nodes.storyboardInput'),
       Icon: Clapperboard,
       current: 1,
       total: 1,

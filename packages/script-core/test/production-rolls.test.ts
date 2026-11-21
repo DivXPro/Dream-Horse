@@ -440,6 +440,7 @@ describe('drama production rolls', () => {
         sceneId: 'scene_001',
         rollId: 'proll_a' as ProductionRollId,
         order: 0,
+        referenceNodeIds: ['image:pimage_source_roll'],
       }),
     )
     session.upsertProductionShot(
@@ -461,6 +462,7 @@ describe('drama production rolls', () => {
 
     session.moveProductionShotToRoll('pshot_a' as ProductionShotId, 'proll_b' as ProductionRollId)
 
+    expect(session.getProductionShot('pshot_a' as ProductionShotId)?.referenceNodeIds).toBeUndefined()
     expect(
       session.getProductionShotsByRoll('proll_a' as ProductionRollId).map((s) => ({
         id: s.id,

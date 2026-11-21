@@ -1041,6 +1041,7 @@ export const en: typeof zhCN = {
       imageAspectRatio: 'Image generation aspect ratio',
       imageInput: 'Image',
       textInput: 'Text',
+      storyboardInput: 'Storyboard',
       characterInput: 'Character',
       setInput: 'Set',
       propInput: 'Prop',
@@ -1121,7 +1122,8 @@ export const en: typeof zhCN = {
         'Deleting server-side tasks is not implemented yet; this only deselects',
     },
     toast: {
-      referenceTruncated: 'References exceeded the model limit; kept them in card order',
+      referenceTruncated: 'References exceeded the model limit; set cards and storyboard @ mentions were kept in order',
+      shotReferenceTruncated: 'References exceeded the model limit. Images connected to the shot were prioritized.',
       noReferences: 'References missing; continued generation anyway',
       batchFailed: '{{failed}} storyboard image submissions failed; the other shots are unaffected',
       batchSubmitted: 'Submitted {{count}} storyboard images for generation',

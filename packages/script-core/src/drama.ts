@@ -859,7 +859,9 @@ export class DramaSession {
     this.transaction(() => {
       const map = getProductionShotsMap(this.doc)
       const targetSiblings = this.getProductionShotsByRoll(targetRollId)
-      map.set(shotId, { ...shot, rollId: targetRollId, order: targetSiblings.length })
+      const moved = { ...shot, rollId: targetRollId, order: targetSiblings.length }
+      delete moved.referenceNodeIds
+      map.set(shotId, moved)
       if (shot.rollId) {
         const sourceSiblings = this.getProductionShotsByRoll(shot.rollId)
         for (let i = 0; i < sourceSiblings.length; i++) {

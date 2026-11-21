@@ -28,7 +28,10 @@ import type { ImageGenJobDto } from '../imagegen/api.js'
 import { AGENT_PROMPT_EVENT } from '../agent/prompt-request.js'
 import { toast } from 'sonner'
 
-const xyflowMocks = vi.hoisted(() => ({ updateNodeInternals: vi.fn() }))
+const xyflowMocks = vi.hoisted(() => ({
+  updateNodeInternals: vi.fn(),
+  connectionHandlers: vi.fn(),
+}))
 
 vi.mock('sonner', () => ({
   toast: { success: vi.fn(), info: vi.fn(), error: vi.fn() },
@@ -126,6 +129,7 @@ vi.mock('@xyflow/react', async () => {
     zoomOnScroll?: boolean
     deleteKeyCode?: string | string[] | null
   }) => {
+    xyflowMocks.connectionHandlers({ onConnect, isValidConnection })
     React.useEffect(() => {
       onInit?.({
         screenToFlowPosition: ({ x, y }) => ({ x: x - 20, y: y - 30 }),
@@ -1501,7 +1505,7 @@ describe('ProductionView 场次导航与泳道', () => {
     expect(session.getProductionRoll(rollA.id)).toMatchObject({ referenceMode: 'manual' })
   })
 
-  test('智能分镜生图锚定画布全部可见卡片(布景 + 出场角色),Agent 只补充画布外实体', async () => {
+  test('智能补全开启时，分镜生图自动参考布景卡并锁定当镜 @ 的角色', async () => {
     const { session, entityStore } = makeWorld()
     const set = entityStore.getSet('set_001')!
     entityStore.upsertSet({
@@ -1517,7 +1521,11 @@ describe('ProductionView 场次导航与泳道', () => {
       look: { id: 'look_1', name: '默认造型', isDefault: true, assets: [{ assetId: 'asset_styling', role: 'reference', sortOrder: 0 }] },
     })
     const roll = addRoll(session, { sceneId: 'scene_001' as SceneId })
-    const shot = upsertProductionShot(session, { rollId: roll.id })
+    const shot = upsertProductionShot(session, {
+      rollId: roll.id,
+      text: '走向码头',
+      mentions: [{ characterId: character.id, index: 0 }],
+    })
     const api = fakeApi(() => [], VIDEO_PROVIDERS, 14)
     renderView(session, entityStore, api)
 
@@ -1527,10 +1535,13 @@ describe('ProductionView 场次导航与泳道', () => {
     })
     const request = api.calls.find((call) => call.url.includes('/image-gen/agent-jobs'))?.body
     expect(request).toMatchObject({
+      referenceMode: 'manual',
       referenceAssetIds: ['asset_loc', 'asset_multi', 'asset_top', 'asset_avatar', 'asset_styling'],
       referenceMissingPolicy: 'skip',
       size: { width: 1920, height: 1080 },
       brief: {
+        set: '旧货码头',
+        characters: ['林萧'],
         references: [
           '布景「旧货码头」堪景图',
           '布景「旧货码头」多视角图(空间结构与机位关系参考)',
@@ -1543,7 +1554,7 @@ describe('ProductionView 场次导航与泳道', () => {
     })
   })
 
-  test('关闭智能补全后分镜生图只锚定画布可见卡片(旧卷 referenceAssets 不再生效),并跟随拍摄节点固定画幅', async () => {
+  test('无 @ 的分镜自动参考布景卡并跟随拍摄节点固定画幅', async () => {
     const { session, entityStore } = makeWorld()
     const set = entityStore.getSet('set_001')!
     entityStore.upsertSet({ ...set, imageAssetId: 'asset_loc' })
@@ -1551,7 +1562,6 @@ describe('ProductionView 场次导航与泳道', () => {
       sceneId: 'scene_001' as SceneId,
       referenceMode: 'manual',
     })
-    // 旧版本写入的节点内参考资源:显性 = 画布可见,遗留数据不再参与锚定。
     session.upsertProductionRoll({
       ...roll,
       referenceAssets: [{ assetId: 'asset_legacy', label: '旧数据参考' }],
@@ -1568,31 +1578,44 @@ describe('ProductionView 场次导航与泳道', () => {
     await waitFor(() => expect(api.calls.some((call) => call.url.endsWith('/image-gen/jobs'))).toBe(true))
     const request = api.calls.find((call) => call.url.endsWith('/image-gen/jobs'))?.body
     expect(request).toMatchObject({
+      referenceMode: 'manual',
+      mode: 'image_to_image',
       referenceAssetIds: ['asset_loc'],
       referenceMissingPolicy: 'skip',
       aspectRatio: '9:16',
       size: { width: 1080, height: 1920 },
-      brief: { references: ['布景「旧货码头」堪景图'] },
+      brief: { set: '旧货码头', references: ['布景「旧货码头」堪景图'] },
     })
+    expect(request?.brief).not.toHaveProperty('characters')
+    expect(toast.info).not.toHaveBeenCalledWith('缺少参考图，已继续生成')
     expect(api.calls.some((call) => call.url.includes('/image-gen/agent-jobs'))).toBe(false)
   })
 
   test('provider 能力未加载时禁用生图,加载后按真实参考上限提交', async () => {
     const { session, entityStore } = makeWorld()
-    const set = entityStore.getSet('set_001')!
-    entityStore.upsertSet({
-      ...set,
-      imageAssetId: 'asset_cap_loc',
-      multiViewAssetId: 'asset_cap_multi',
-      topViewAssetId: 'asset_cap_top',
-    })
     const character = entityStore.getCharacter('character_001')!
-    entityStore.upsertCharacter({ ...character, avatarAssetId: 'asset_cap_avatar' })
+    entityStore.upsertCharacter({
+      ...character,
+      avatarAssetId: 'asset_cap_avatar',
+      look: { id: 'look_1', name: '默认造型', isDefault: true, assets: [{ assetId: 'asset_cap_styling', role: 'reference', sortOrder: 0 }] },
+    })
+    const otherCharacter = entityStore.getCharacter('character_002')!
+    entityStore.upsertCharacter({ ...otherCharacter, avatarAssetId: 'asset_cap_other' })
+    const prop = entityStore.getProp('prop_001')!
+    entityStore.upsertProp({ ...prop, imageAssetId: 'asset_cap_prop' })
     const roll = addRoll(session, {
       sceneId: 'scene_001' as SceneId,
       referenceMode: 'manual',
     })
-    const shot = upsertProductionShot(session, { rollId: roll.id, text: '手动参考生图' })
+    const shot = upsertProductionShot(session, {
+      rollId: roll.id,
+      text: '的旁边站着和',
+      mentions: [
+        { characterId: otherCharacter.id, index: 6 },
+        { characterId: character.id, index: 5 },
+        { propId: prop.id, name: prop.name, index: 0 },
+      ],
+    })
     const api = fakeApi(() => [], videoProvidersWithReferences())
     const delayed = delayedProviders(api.fetchFn)
     renderView(session, entityStore, { fetchFn: delayed.fetchFn })
@@ -1607,18 +1630,25 @@ describe('ProductionView 场次导航与泳道', () => {
     fireEvent.click(generate)
     await waitFor(() => expect(api.calls.some((call) => call.url.endsWith('/image-gen/jobs') && call.body)).toBe(true))
     const post = api.calls.find((call) => call.url.endsWith('/image-gen/jobs') && call.body)!
-    expect(post.body?.referenceAssetIds).toEqual(['asset_cap_loc', 'asset_cap_multi', 'asset_cap_top'])
+    expect(post.body?.referenceAssetIds).toEqual(['asset_cap_prop', 'asset_cap_avatar', 'asset_cap_styling'])
+    await waitFor(() =>
+      expect(toast.info).toHaveBeenCalledWith('参考图超出模型上限，已按布景卡与分镜中的 @ 顺序保留'),
+    )
   })
 
-  test('显性 + adaptive 走 Agent 画幅规划但锁定显性参考', async () => {
+  test('自适应画幅由 Agent 规划，参考图锁定为当镜 @ 的角色', async () => {
     const { session, entityStore } = makeWorld()
-    const set = entityStore.getSet('set_001')!
-    entityStore.upsertSet({ ...set, imageAssetId: 'asset_loc_adaptive' })
+    const character = entityStore.getCharacter('character_001')!
+    entityStore.upsertCharacter({ ...character, avatarAssetId: 'asset_adaptive_avatar' })
     const roll = addRoll(session, {
       sceneId: 'scene_001' as SceneId,
       referenceMode: 'manual',
     })
-    const shot = upsertProductionShot(session, { rollId: roll.id, text: '竖向角色特写' })
+    const shot = upsertProductionShot(session, {
+      rollId: roll.id,
+      text: '的竖向特写',
+      mentions: [{ characterId: character.id, index: 0 }],
+    })
     const api = fakeApi(() => [], VIDEO_PROVIDERS)
     renderView(session, entityStore, api)
 
@@ -1632,7 +1662,7 @@ describe('ProductionView 场次导航与泳道', () => {
     expect(request).toMatchObject({
       referenceMode: 'manual',
       aspectRatio: 'adaptive',
-      referenceAssetIds: ['asset_loc_adaptive'],
+      referenceAssetIds: ['asset_adaptive_avatar'],
       referenceMissingPolicy: 'skip',
       size: { width: 1920, height: 1080 },
     })
@@ -1652,15 +1682,119 @@ describe('ProductionView 场次导航与泳道', () => {
 
     await waitFor(() => expect(api.calls.some((call) => call.url.includes('/image-gen/agent-jobs'))).toBe(true))
     const request = api.calls.find((call) => call.url.includes('/image-gen/agent-jobs'))?.body
-    expect(request).toMatchObject({ prompt: '云层俯拍', aspectRatio: 'adaptive', referenceMissingPolicy: 'skip' })
-    expect(request).not.toHaveProperty('referenceMode')
+    expect(request).toMatchObject({
+      prompt: '云层俯拍',
+      aspectRatio: 'adaptive',
+      referenceMode: 'manual',
+      referenceMissingPolicy: 'skip',
+    })
+    expect(request).not.toHaveProperty('referenceAssetIds')
   })
 
-  test('「生成分镜图」批量提交所有缺图分镜并跳过已有图', async () => {
+  test('图片节点可分别连到两张分镜卡，删除连线只断开对应分镜', async () => {
     const { session, entityStore } = makeWorld()
-    const roll = addRoll(session, { sceneId: 'scene_001' as SceneId })
-    const shotA = upsertProductionShot(session, { rollId: roll.id, order: 0, text: '分镜 A' })
-    const shotB = upsertProductionShot(session, { rollId: roll.id, order: 1, text: '分镜 B' })
+    const source = 'image:pimage_shot_reference'
+    const roll = addRoll(session, {
+      sceneId: 'scene_001' as SceneId,
+      imageNodes: [
+        {
+          id: 'pimage_shot_reference' as ProductionImageNode['id'],
+          name: '雨夜灯光',
+          prompt: '',
+          imageAssetId: 'asset_lighting',
+          createdAt: 1,
+          updatedAt: 1,
+        },
+      ],
+    })
+    const first = upsertProductionShot(session)
+    const second = upsertProductionShot(session, { rollId: roll.id, order: 1 })
+    renderView(session, entityStore)
+
+    const firstCard = await screen.findByTestId(`flow-shot-${first.id}`)
+    const secondCard = screen.getByTestId(`flow-shot-${second.id}`)
+    const firstTarget = `image:shot:${first.id}`
+    const secondTarget = `image:shot:${second.id}`
+    const firstHandle = within(firstCard).getByTestId(`rf-handle-${firstTarget}`)
+    const secondHandle = within(secondCard).getByTestId(`rf-handle-${secondTarget}`)
+    expect(firstHandle).toHaveAttribute('data-handle-type', 'target')
+    expect(firstHandle).toHaveAttribute('position', 'left')
+    expect(secondHandle).toHaveAttribute('aria-label', '图片')
+    const firstVisual = within(firstHandle).getByTestId('handle-visual-left')
+    const secondVisual = within(secondHandle).getByTestId('handle-visual-left')
+    expect(firstVisual).toHaveClass('opacity-0', 'group-hover/flow:opacity-100')
+    expect(firstVisual.firstElementChild).toHaveClass('border-dashed')
+    fireEvent.click(screen.getByTestId('rf-connect-start'))
+    expect(firstVisual).toHaveClass('opacity-100')
+    expect(secondVisual).toHaveClass('opacity-100')
+    fireEvent.click(screen.getByTestId('rf-connect-end'))
+
+    const firstConnection = { source, target: 'roll', targetHandle: firstTarget }
+    const secondConnection = { ...firstConnection, targetHandle: secondTarget }
+    const invalidConnection = { ...firstConnection, source: 'character:character_001' }
+    const { onConnect, isValidConnection } = xyflowMocks.connectionHandlers.mock.lastCall![0]
+    expect(isValidConnection(firstConnection)).toBe(true)
+    expect(isValidConnection(secondConnection)).toBe(true)
+    expect(isValidConnection(invalidConnection)).toBe(false)
+    act(() => {
+      onConnect(invalidConnection)
+      onConnect(firstConnection)
+      onConnect(firstConnection)
+      onConnect(secondConnection)
+    })
+    expect(session.getProductionShot(first.id)?.referenceNodeIds).toEqual([source])
+    expect(session.getProductionShot(second.id)?.referenceNodeIds).toEqual([source])
+    expect(within(firstVisual).getByTestId('handle-connection-dot-left')).toBeInTheDocument()
+    expect(within(firstCard).getByText('图片「雨夜灯光」')).toBeInTheDocument()
+    const secondEdge = screen.getByTestId(`rf-edge-${source}->roll:${secondTarget}`)
+    expect(secondEdge).toHaveAttribute('data-target-handle', secondTarget)
+    expect(xyflowMocks.connectionHandlers.mock.lastCall![0].isValidConnection(firstConnection)).toBe(false)
+
+    fireEvent.click(screen.getByTestId(`rf-delete-${source}->roll:${firstTarget}`))
+    expect(session.getProductionShot(first.id)?.referenceNodeIds).toEqual([])
+    expect(within(firstVisual).queryByTestId('handle-connection-dot-left')).not.toBeInTheDocument()
+    expect(screen.queryByTestId(`rf-edge-${source}->roll:${firstTarget}`)).not.toBeInTheDocument()
+    expect(session.getProductionShot(second.id)?.referenceNodeIds).toEqual([source])
+
+    fireEvent.click(screen.getByTestId(`rf-delete-node-${source}`))
+    expect(session.getProductionShot(second.id)?.referenceNodeIds).toEqual([])
+    expect(screen.queryByTestId(`rf-edge-${source}->roll:${secondTarget}`)).not.toBeInTheDocument()
+  })
+
+  test('批量生图按分镜分别提交各自连入和 @ 的资源，并跳过已有图', async () => {
+    const { session, entityStore } = makeWorld()
+    const lin = entityStore.getCharacter('character_001')!
+    const zhou = entityStore.getCharacter('character_002')!
+    const prop = entityStore.getProp('prop_001')!
+    entityStore.upsertCharacter({ ...lin, avatarAssetId: 'asset_lin' })
+    entityStore.upsertCharacter({ ...zhou, avatarAssetId: 'asset_zhou' })
+    entityStore.upsertProp({ ...prop, imageAssetId: 'asset_watch' })
+    const roll = addRoll(session, {
+      sceneId: 'scene_001' as SceneId,
+      imageNodes: [
+        {
+          id: 'pimage_shot_reference' as ProductionImageNode['id'],
+          name: '雨夜灯光',
+          prompt: '',
+          imageAssetId: 'asset_lighting',
+          createdAt: 1,
+          updatedAt: 1,
+        },
+      ],
+    })
+    const shotA = upsertProductionShot(session, {
+      rollId: roll.id,
+      order: 0,
+      text: '提灯走过。',
+      mentions: [{ characterId: lin.id, index: 0 }],
+      referenceNodeIds: ['image:pimage_shot_reference'],
+    })
+    const shotB = upsertProductionShot(session, {
+      rollId: roll.id,
+      order: 1,
+      text: '收起。',
+      mentions: [{ characterId: zhou.id, index: 0 }, { propId: prop.id, name: prop.name, index: 2 }],
+    })
     const shotC = upsertProductionShot(session, {
       rollId: roll.id,
       order: 2,
@@ -1675,14 +1809,21 @@ describe('ProductionView 场次导航与泳道', () => {
     await waitFor(() => {
       const requests = api.calls.filter((call) => call.url.includes('/image-gen/agent-jobs'))
       expect(requests).toHaveLength(2)
-      expect(requests.map((call) => call.body?.['refId'])).toEqual(
-        expect.arrayContaining([shotA.id, shotB.id]),
-      )
-      expect(requests.map((call) => call.body?.['refId'])).not.toContain(shotC.id)
-      expect(requests.map((call) => call.body?.['prompt'])).toEqual(
-        expect.arrayContaining(['分镜 A', '分镜 B']),
-      )
-      for (const request of requests) expect(request.body).toMatchObject({ referenceMissingPolicy: 'skip' })
+      expect(requests.find((call) => call.body?.refId === shotA.id)?.body).toMatchObject({
+        prompt: '林萧提灯走过。',
+        referenceMode: 'manual',
+        referenceMissingPolicy: 'skip',
+        referenceAssetIds: ['asset_lighting', 'asset_lin'],
+        brief: { characters: ['林萧'], references: ['图片「雨夜灯光」', '角色「林萧」形象图'] },
+      })
+      expect(requests.find((call) => call.body?.refId === shotB.id)?.body).toMatchObject({
+        prompt: '老周收起怀表。',
+        referenceMode: 'manual',
+        referenceMissingPolicy: 'skip',
+        referenceAssetIds: ['asset_zhou', 'asset_watch'],
+        brief: { characters: ['老周'], references: ['角色「老周」形象图', '道具「怀表」设定图'] },
+      })
+      expect(requests.some((call) => call.body?.refId === shotC.id)).toBe(false)
     })
   })
 
@@ -3234,7 +3375,7 @@ describe('ProductionView 底部工具条(添加素材节点 + 智能补全)', ()
     expect(screen.queryByTestId('production-add-option-character:character_001')).not.toBeInTheDocument()
   })
 
-  test('手动添加的道具图片成为智能生图的锚点参考', async () => {
+  test('未被当镜 @ 的手动添加道具不参与分镜生图', async () => {
     const { session, entityStore } = makeWorld()
     const prop = entityStore.getProp('prop_001')!
     entityStore.upsertProp({ ...prop, imageAssetId: 'asset_prop' })
@@ -3254,8 +3395,8 @@ describe('ProductionView 底部工具条(添加素材节点 + 智能补全)', ()
       expect(api.calls.some((call) => call.url.includes('/image-gen/agent-jobs'))).toBe(true)
     })
     const request = api.calls.find((call) => call.url.includes('/image-gen/agent-jobs'))?.body
-    expect(request?.referenceAssetIds).toEqual(['asset_prop'])
-    expect((request?.brief as { references: string[] }).references).toEqual(['道具「怀表」设定图'])
+    expect(request).not.toHaveProperty('referenceAssetIds')
+    expect(request?.brief).not.toHaveProperty('references')
   })
 })
 
@@ -4067,9 +4208,10 @@ describe('ProductionView 图片节点自动参考', () => {
       'data-connectable',
       'true',
     )
-    expect(screen.getByTestId('rf-node-roll')).toHaveAttribute('data-connectable', 'false')
+    expect(screen.getByTestId('rf-node-roll')).toHaveAttribute('data-connectable', 'true')
     expect(screen.getByTestId('rf-node-shoot')).toHaveAttribute('data-connectable', 'true')
     const shootNode = screen.getByTestId('rf-node-shoot')
+    expect(screen.getByTestId('shoot-input-label-roll-shoot')).toHaveTextContent(/^分镜1\/1$/)
     expect(within(shootNode).getByTestId('shoot-input-image-shoot')).toBeInTheDocument()
     expect(
       within(within(shootNode).getByTestId('shoot-input-image-shoot')).getByTestId(
@@ -4586,7 +4728,7 @@ describe('ProductionView 图片节点自动参考', () => {
     ).toEqual(['image:pimage_1'])
   })
 
-  test('分镜生图使用全部图片,视频开拍只使用显式连到拍摄节点的图片', async () => {
+  test('分镜生图自动参考布景卡，图片卡片仅在显式连到拍摄节点后参与视频开拍', async () => {
     const { session, entityStore, roll, shot, providers } = readyImageWorld()
     session.upsertProductionRoll({
       ...roll,
@@ -4597,10 +4739,12 @@ describe('ProductionView 图片节点自动参考', () => {
     fireEvent.click(await screen.findByTestId(`flow-shot-gen-${shot.id}`))
     await waitFor(() => expect(api.calls.some((call) => call.url.endsWith('/image-gen/jobs'))).toBe(true))
     const imageRequest = api.calls.find((call) => call.url.endsWith('/image-gen/jobs'))?.body
-    expect(imageRequest?.referenceAssetIds).toEqual(['asset_loc', 'asset_avatar', 'asset_extra_1', 'asset_extra_2'])
-    expect((imageRequest?.brief as { references: string[] }).references).toEqual([
-      '布景「旧货码头」堪景图', '角色「林萧」形象图', '图片「红色雨伞」', '图片「码头细节」',
-    ])
+    expect(imageRequest).toMatchObject({
+      referenceMode: 'manual',
+      referenceAssetIds: ['asset_loc'],
+      brief: { set: '旧货码头', references: ['布景「旧货码头」堪景图'] },
+    })
+    expect(imageRequest?.brief).not.toHaveProperty('characters')
 
     fireEvent.click(await screen.findByTestId(`flow-shoot-${roll.id}`))
     await waitFor(() => expect(api.calls.some((call) => call.url.endsWith('/video-gen/jobs'))).toBe(true))

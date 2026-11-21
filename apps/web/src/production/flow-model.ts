@@ -14,7 +14,19 @@ import type { Character, EntityDictionary, Set, ProductionImageNode, ProductionR
 
 export type FlowNodeKind = 'roll' | 'set' | 'character' | 'prop' | 'image' | 'text' | 'shoot'
 export type FlowInputKind = 'text' | 'image' | 'character' | 'set' | 'prop'
-export type FlowTargetHandle = FlowInputKind | 'roll'
+type ShotReferenceHandle = `image:shot:${string}`
+export type FlowTargetHandle = FlowInputKind | 'roll' | ShotReferenceHandle
+
+export function shotReferenceHandleId(shotId: ProductionShot['id']): ShotReferenceHandle {
+  return `image:shot:${shotId}`
+}
+
+export function shotIdForReferenceHandle(handle: string | null | undefined): ProductionShot['id'] | null {
+  if (handle?.startsWith('image:shot:')) {
+    return handle.slice('image:shot:'.length) as ProductionShot['id']
+  }
+  return handle?.startsWith('shot:') ? (handle.slice('shot:'.length) as ProductionShot['id']) : null
+}
 
 export type FlowNodeModel = {
   /** React Flow node id: `roll` / `set:<id>` / `character:<id>` / `prop:<id>` / `image:<id>` / `text:<id>` / `shoot`. */
@@ -225,6 +237,20 @@ export function buildSceneFlow(input: SceneFlowInput): {
   const visibleNodeIds = new Set(visibleRefNodes.map((node) => node.id))
   const imageNodeIds = new Set(imageNodes.map((image) => `image:${image.id}`))
   const textNodeIds = new Set(textNodes.map((text) => `text:${text.id}`))
+  for (const shot of input.shots) {
+    const targetHandle = shotReferenceHandleId(shot.id)
+    for (const source of new Set(shot.referenceNodeIds ?? [])) {
+      if (!imageNodeIds.has(source)) continue
+      edges.push({
+        id: `${source}->roll:${targetHandle}`,
+        source,
+        target: 'roll',
+        kind: 'reference',
+        editable: true,
+        targetHandle,
+      })
+    }
+  }
   for (const sourceId of new Set(input.shootReferenceNodeIds ?? [])) {
     const targetHandle = imageNodeIds.has(sourceId)
       ? 'image'
