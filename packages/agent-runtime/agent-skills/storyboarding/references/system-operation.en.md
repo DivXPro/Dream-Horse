@@ -4,7 +4,7 @@
 
 - **Screenplay scene storyboards** are this Skill's scope: you write shot entities attached to a scene; this is creative-layer shot design.
 - **Production roll shot lists** are the text storyboards inside a film roll (roll) in the Production view; they are a separate dataset.
-- For a production roll request, follow “Production roll shots” in the System Operation Guide. `create_production_shots` fills a roll’s sole initial blank shot first. `delete_production_shot` removes a confirmed leftover blank or a user-specified shot from its roll. The fields and scene storyboard tools below apply to screenplay scenes.
+- For a production roll request, follow “Production roll shots” in the System Operation Guide. `create_production_shots` fills a roll’s sole initial blank shot first. To edit an existing `pshot_` shot’s text, use `update_production_shot` with `shotId` and the full replacement description; `rollId` is optional. `delete_production_shot` removes a confirmed leftover blank or a user-specified shot from its roll. The fields and scene storyboard tools below apply to screenplay scenes.
 
 ## Mapping System Fields to Theory Terms
 
@@ -74,7 +74,7 @@ Transitions have no standalone field; they are expressed entirely through `descr
 ## Writing and Adjusting
 
 - Before writing, call `get_shots_by_scene` to check the scene's existing shots.
-- **Existing substantive shots: augment only, never overwrite**: For local changes (description / framing / lens / duration), use `update_storyboard_shot` and pass only the fields to change; add new shots with `create_storyboard_shots`, which is append semantics and writes a batch in one call.
+- **Existing substantive scene shots: augment only, never overwrite**: For local changes (description / framing / lens / duration), use `update_storyboard_shot` and pass only the fields to change; add new shots with `create_storyboard_shots`, which is append semantics and writes a batch in one call. Production `pshot_` shots do not use these scene tools.
 - Empty placeholders (shots without substantive content) can be cleared with `delete_storyboard_shot`.
 - **Whole-scene cleanup goes batch**: To re-breakdown an entire scene, first clear it in one call with `delete_storyboard_shots`, then batch-write the new storyboard; do not loop `delete_storyboard_shot`.
 - Report counts from the tool responses (the number of shotIds, the deleted count); do not do mental arithmetic.

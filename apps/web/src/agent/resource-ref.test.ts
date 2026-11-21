@@ -2,7 +2,7 @@ import { describe, expect, test, vi } from 'vitest'
 import type { TFunction } from 'i18next'
 import type { UIMessage } from 'ai'
 import { createId, createScene } from '@dreamloom/script-core'
-import type { ProductionRoll, ShotId } from '@dreamloom/script-core'
+import type { ProductionRoll, ProductionShot, ShotId } from '@dreamloom/script-core'
 import { createTestRuntime } from '../../test/helpers.js'
 import { resourceRefPartsForTool, withToolResourceRefParts } from './resource-ref.js'
 import type { ToolPart } from './tool-presentation.js'
@@ -77,6 +77,7 @@ describe('resourceRefPartsForTool', () => {
         },
       },
     })
+
   })
 
   test('failed or unknown output produces no resource tag', () => {
@@ -123,6 +124,7 @@ describe('resourceRefPartsForTool', () => {
         },
       },
     })
+
   })
 
   test('create_scene produces one scene tag from episode input and sceneId output', async () => {
@@ -300,6 +302,57 @@ describe('resourceRefPartsForTool', () => {
         role: 'result',
         groupId: 'tool-result:call-8',
         ref: { kind: 'shot', id: shotId, episodeId, sceneId: scene.sceneId },
+      },
+    })
+  })
+
+  test('update_production_shot produces one production-shot tag from its shotId', () => {
+    const runtime = createTestRuntime()
+    const roll = addProductionRoll(runtime)
+    const shotId = 'pshot_ref' as ProductionShot['id']
+    runtime.session.upsertProductionShot({
+      id: shotId,
+      episodeId: roll.episodeId,
+      sceneId: roll.sceneId,
+      rollId: roll.id,
+      order: 0,
+      text: '码头全景',
+      createdAt: 1,
+    })
+    const part: ToolPart = {
+      type: 'tool-update_production_shot',
+      toolCallId: 'call-pshot',
+      state: 'output-available',
+      input: { shotId, description: '雨夜码头' },
+      output: { updated: true, shotId },
+    }
+
+    const parts = resourceRefPartsForTool(part, runtime, t)
+    expect(parts).toHaveLength(1)
+    expect(parts[0]).toMatchObject({
+      type: 'data-resource-ref',
+      data: {
+        role: 'result',
+        groupId: 'tool-result:call-pshot',
+        ref: {
+          kind: 'production-shot',
+          id: shotId,
+          episodeId: roll.episodeId,
+          sceneId: roll.sceneId,
+          rollId: roll.id,
+        },
+      },
+    })
+
+    const fallbackParts = resourceRefPartsForTool({
+      ...part,
+      type: 'tool-update_storyboard_shot',
+      toolCallId: 'call-pshot-fallback',
+    }, runtime, t)
+    expect(fallbackParts[0]).toMatchObject({
+      data: {
+        groupId: 'tool-result:call-pshot-fallback',
+        ref: { kind: 'production-shot', id: shotId, rollId: roll.id },
       },
     })
   })

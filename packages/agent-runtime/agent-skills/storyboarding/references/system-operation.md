@@ -4,7 +4,7 @@
 
 - **剧作场次分镜**是本 Skill 的范围：写 shot 实体，挂在场景（scene）下，是创作层的镜头设计。
 - **制片胶片镜头表**是制片视图里胶片（roll）内的文字分镜，是另一套数据。
-- 用户指定制片胶片时，按系统操作指南的「制片胶片分镜」流程。`create_production_shots` 从卷内唯一的初始空镜写起，`delete_production_shot` 按卷清理已确认的遗留空镜或用户指定的镜头。下文的场次分镜字段和工具用于剧作场次。
+- 用户指定制片胶片时，按系统操作指南的「制片胶片分镜」流程。`create_production_shots` 从卷内唯一的初始空镜写起；修改已有 `pshot_` 分镜的文本用 `update_production_shot`（shotId 必填，rollId 可选）；`delete_production_shot` 按卷清理已确认的遗留空镜或用户指定的镜头。下文的场次分镜字段和工具用于剧作场次。
 
 ## 系统字段与理论术语映射
 
@@ -74,7 +74,7 @@ shot 字段为 `framing`、`angle`、`movement`、`lens`、`description`（必�
 ## 写入与调整
 
 - 写入前先 `get_shots_by_scene` 查该场景已有镜头。
-- **已有实质镜头只增补不覆盖**：局部调整（改描述/景别/焦段/时长）用 `update_storyboard_shot`，只传要改的字段；新增镜头用 `create_storyboard_shots` 追加，它是追加语义，一次调用批量写入。
+- **已有实质场次镜头只增补不覆盖**：局部调整（改描述/景别/焦段/时长）用 `update_storyboard_shot`，只传要改的字段；新增镜头用 `create_storyboard_shots` 追加，它是追加语义，一次调用批量写入。制片分镜 `pshot_` 不走这套场次工具。
 - 空占位（无实质内容的镜头）可用 `delete_storyboard_shot` 清掉。
 - **整场清理走批量**：整场景重分先用 `delete_storyboard_shots` 一次清空，再批量写入新分镜；不要用 `delete_storyboard_shot` 循环删。
 - 报数以工具回执为准（shotIds 数量、deleted 数），不心算。

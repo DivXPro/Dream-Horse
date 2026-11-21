@@ -75,16 +75,16 @@ const DESCRIPTIONS = {
     en: 'Smart production storyboard: read the script, its scene storyboard, and the target production roll before writing shots within the remaining budget. If the roll contains only an initial blank shot with no text, mentions, source, or image, the first new shot fills it and the budget counts the new duration. Otherwise append. Keep each character’s dialogue in the same roll and split overlong dialogue within the roll. ',
   },
   update_production_shot: {
-    'zh-CN': '用 rollId 和 shotId 原位修改一个已有制片分镜。先用 get_production_rolls_by_scene 确认目标，再传入完整的新描述。保留分镜图、时长和卷内顺序。 ',
-    en: 'Edit an existing production shot in place by rollId and shotId. Locate it with get_production_rolls_by_scene, then pass the full replacement description. The shot image, duration, and position in the roll are preserved. ',
+    'zh-CN': '只修改制片胶片分镜（pshot_）的文本提示。shotId 必填，rollId 可选；省略 rollId 时按分镜自身归属定位，传入时校验其确属该卷。先用 get_production_rolls_by_scene 确认目标，再传入完整的新描述。保留分镜图、时长和卷内顺序；场次分镜 shot_ 不要用本工具。',
+    en: 'Edit only the text prompt of a production-roll shot (pshot_). shotId is required and rollId is optional; omit rollId to resolve the owning roll from the shot, or pass it to verify membership. Locate the shot with get_production_rolls_by_scene, then pass the full replacement description. The shot image, duration, and order are preserved. Never use this for a screenplay shot (shot_).',
   },
   delete_production_shot: {
     'zh-CN': '按 rollId 和 shotId 删除一个制片分镜，同卷镜头自动重排。用于清理确认无内容的空占位，或删除用户指定的镜头。先用 get_production_rolls_by_scene 确认目标。',
     en: 'Delete one production shot by rollId and shotId and renumber the other shots in the roll. Use for a confirmed blank placeholder or a shot the user asked to remove. Confirm the target with get_production_rolls_by_scene.',
   },
   update_storyboard_shot: {
-    'zh-CN': '局部更新一个既有分镜的文本/配置,只传要改的字段。调整分镜用此工具,不要删除重建(重建会丢镜头图)。',
-    en: 'Partially update an existing shot\'s text/config — pass only the fields to change. Use this tool to adjust shots; do not delete and recreate (recreating loses the shot image).',
+    'zh-CN': '局部更新场次画布上的既有分镜卡（shot_），只传要改的字段；不要删除重建，重建会丢镜头图。pshot_ 是制片胶片分镜，优先用 update_production_shot；若已误传，本工具仅接受 description 并转交制片文本更新。',
+    en: 'Partially update an existing scene-canvas shot card (shot_) by passing only the fields to change; do not delete and recreate it because that loses the shot image. pshot_ is a production-roll shot: prefer update_production_shot. If one is passed here, only description is accepted and forwarded to the production text update.',
   },
   delete_storyboard_shot: {
     'zh-CN': '删除一个分镜(同场景其余镜头序号自动重排)。仅用于清掉空占位或单个废镜头;整场景清理用 delete_storyboard_shots。',
@@ -334,8 +334,14 @@ export function scriptTools(execute: ScriptToolExecutor, locale: AgentLocale): R
       description:
         desc('update_production_shot', locale) + pick(STORYBOARD_PEOPLE_POLICY, locale),
       inputSchema: z.object({
-        rollId: z.string(),
-        shotId: z.string(),
+        rollId: z.string().optional().describe(pick({
+          'zh-CN': '可选。制片胶片 ID；省略时按 pshot_ 分镜自身的 rollId 定位',
+          en: 'Optional production roll ID; omit to resolve the owning roll from the pshot_ shot.',
+        }, locale)),
+        shotId: z.string().describe(pick({
+          'zh-CN': '制片分镜 ID，以 pshot_ 开头',
+          en: 'Production shot ID, starting with pshot_.',
+        }, locale)),
         description: z.string().min(1).describe(pick({
           'zh-CN': '完整的新描述，保留的角色提及也用字典中的 @真名 标记',
           en: 'Full replacement description. Tag each retained character mention with @RealName from the dictionary.',
@@ -352,7 +358,10 @@ export function scriptTools(execute: ScriptToolExecutor, locale: AgentLocale): R
       description:
         desc('update_storyboard_shot', locale) + pick(STORYBOARD_PEOPLE_POLICY, locale),
       inputSchema: z.object({
-        shotId: z.string(),
+        shotId: z.string().describe(pick({
+          'zh-CN': '场次分镜 ID，以 shot_ 开头；制片分镜请优先用 update_production_shot',
+          en: 'Scene shot ID, starting with shot_. Prefer update_production_shot for pshot_ IDs.',
+        }, locale)),
         description: z.string().min(1).optional().describe(pick({
           'zh-CN': '可拍的画面描述;角色用 @真名 标记,引用台词用弯引号',
           en: 'Shootable visual description; tag people with @RealName and quote dialogue with curly quotes.',

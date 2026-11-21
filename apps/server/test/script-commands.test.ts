@@ -517,6 +517,38 @@ describe('server script commands', () => {
     expect(runtime.session.getProductionShot(shot.id)).toEqual(shot)
   })
 
+  test('update_production_shot 可只凭 pshot_ 更新文本，并兼容场次工具的误路由', async () => {
+    const runtime = makeRuntime()
+    const roll = addProductionRoll(runtime)
+    const shot: ProductionShot = {
+      id: createId('pshot') as ProductionShot['id'], episodeId: roll.episodeId,
+      sceneId: roll.sceneId, rollId: roll.id, order: 0, text: '旧提示词',
+      durationMs: 3000, imageAssetId: 'shot-image', createdAt: 1,
+    }
+    runtime.session.upsertProductionShot(shot)
+
+    await expect(dispatchClientToolCall(runtime, 'update_production_shot', {
+      shotId: shot.id, description: '新提示词',
+    })).resolves.toEqual({ updated: true, shotId: shot.id })
+    expect(runtime.session.getProductionShot(shot.id)).toEqual({
+      ...shot, text: '新提示词', mentions: [],
+    })
+
+    await expect(dispatchClientToolCall(runtime, 'update_storyboard_shot', {
+      shotId: shot.id, description: '兼容路由后的提示词',
+    })).resolves.toEqual({ updated: true, shotId: shot.id })
+    expect(runtime.session.getProductionShot(shot.id)).toMatchObject({
+      text: '兼容路由后的提示词',
+      durationMs: 3000,
+      imageAssetId: 'shot-image',
+      order: 0,
+    })
+
+    await expect(dispatchClientToolCall(runtime, 'update_storyboard_shot', {
+      shotId: shot.id, framing: '特写',
+    })).rejects.toThrow(/pshot_.*制片胶片分镜/)
+  })
+
   test('create_production_shots 在现有与新增总时长超过胶片预算时整批拒绝', async () => {
     const runtime = makeRuntime(true)
     const roll = addProductionRoll(runtime)

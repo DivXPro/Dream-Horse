@@ -52,6 +52,9 @@ describe('script tools', () => {
       expect(tools[name]?.description, name).toContain('剧情、布景和时间')
       expect(tools[name]?.description, name).toContain('无人')
     }
+    expect(tools.update_production_shot?.description).toContain('pshot_')
+    expect(tools.update_production_shot?.description).toContain('rollId 可选')
+    expect(tools.update_storyboard_shot?.description).toContain('shot_')
   })
 })
 
@@ -198,7 +201,7 @@ describe('server script tools in chat', () => {
     const update = tools.update_production_shot?.execute
     expect(update).toBeTypeOf('function')
     await expect(update!(
-      { rollId, shotId: targetShot.id, description: '特写：@林萧 握紧门把手' },
+      { shotId: targetShot.id, description: '特写：@林萧 握紧门把手' },
       { toolCallId: 'edit-shot', messages: [], context: {} },
     )).resolves.toEqual({ updated: true, shotId: targetShot.id })
 

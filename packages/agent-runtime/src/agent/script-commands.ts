@@ -60,6 +60,33 @@ function shotNotFound(toolName: string, locale: AgentLocale): Error {
   }, locale))
 }
 
+function productionShotRouteError(locale: AgentLocale): Error {
+  return new ScriptCommandError(pick({
+    'zh-CN': 'pshot_ 是制片胶片分镜，本更新入口只改文本。请用 update_production_shot，或只给 update_storyboard_shot 传 description。',
+    en: 'pshot_ identifies a production-roll shot; this update path changes text only. Use update_production_shot, or pass only description to update_storyboard_shot.',
+    ja: 'pshot_ は制作ロールのカットです。この更新経路ではテキストだけを変更できます。update_production_shot を使うか、update_storyboard_shot には description だけを渡してください。',
+    ru: 'pshot_ обозначает кадр производственного ролика; этот путь обновления меняет только текст. Используйте update_production_shot или передайте в update_storyboard_shot только description.',
+  }, locale))
+}
+
+function updateProductionShotInPlace(
+  ctx: Ctx,
+  input: { shotId: string; rollId?: string; description: string },
+): { updated: true; shotId: string } {
+  const shot = ctx.session.getProductionShot(input.shotId as ProductionShotId)
+  if (
+    !shot ||
+    (input.rollId !== undefined && shot.rollId !== input.rollId) ||
+    shot.rollId === undefined ||
+    !ctx.session.getProductionRoll(shot.rollId)
+  ) {
+    throw new ScriptCommandError('update_production_shot failed: shot not found in roll')
+  }
+  const { text, mentions } = parseShotDescription(ctx, input.description)
+  ctx.session.upsertProductionShot({ ...shot, text, mentions })
+  return { updated: true, shotId: shot.id }
+}
+
 function isEmptyProductionShot(shot: ProductionShot): boolean {
   return !shot.text.trim() && !shot.mentions?.length && !shot.sourceShotId && !shot.imageAssetId
 }
@@ -287,15 +314,8 @@ const executors: Record<ScriptToolName, (ctx: Ctx, input: never) => unknown> = {
     return { shotIds }
   },
 
-  update_production_shot: (ctx, input: { rollId: string; shotId: string; description: string }) => {
-    const shot = ctx.session.getProductionShot(input.shotId as ProductionShotId)
-    if (!shot || shot.rollId !== input.rollId || !ctx.session.getProductionRoll(shot.rollId)) {
-      throw new ScriptCommandError('update_production_shot failed: shot not found in roll')
-    }
-    const { text, mentions } = parseShotDescription(ctx, input.description)
-    ctx.session.upsertProductionShot({ ...shot, text, mentions })
-    return { updated: true, shotId: shot.id }
-  },
+  update_production_shot: (ctx, input: { rollId?: string; shotId: string; description: string }) =>
+    updateProductionShotInPlace(ctx, input),
 
   delete_production_shot: (ctx, input: { rollId: string; shotId: string }) => {
     const shot = ctx.session.getProductionShot(input.shotId as ProductionShotId)
@@ -312,6 +332,18 @@ const executors: Record<ScriptToolName, (ctx: Ctx, input: never) => unknown> = {
   ) => {
     const shot = ctx.session.getShot(input.shotId as ShotId)
     if (!shot) {
+      // 场次分镜与制片分镜都显示为“分镜卡”。模型拿到 pshot_ 时可能先误选
+      // 本工具；文本更新语义一致，按 ID 转交制片更新，避免一次可完成的修改
+      // 直接以 shot not found 失败。镜头参数只属于场次分镜，不能静默忽略。
+      if (ctx.session.getProductionShot(input.shotId as ProductionShotId)) {
+        const hasStoryboardOnlyField = input.framing !== undefined || input.angle !== undefined ||
+          input.movement !== undefined || input.lens !== undefined || input.durationMs !== undefined
+        if (input.description === undefined || hasStoryboardOnlyField) throw productionShotRouteError(ctx.locale)
+        return updateProductionShotInPlace(ctx, {
+          shotId: input.shotId,
+          description: input.description,
+        })
+      }
       throw shotNotFound('update_storyboard_shot', ctx.locale)
     }
     // 局部更新:assetId/canvas 坐标等未传字段原样保留——重建会丢镜头图。

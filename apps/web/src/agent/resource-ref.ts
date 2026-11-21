@@ -1,6 +1,6 @@
 import { parseDramaResourceRefPart } from '@dreamloom/script-core'
 import type { DramaResourceRef, DramaResourceRefPart } from '@dreamloom/script-core'
-import type { ProductionRoll, Shot } from '@dreamloom/script-core'
+import type { ProductionRoll, ProductionShot, Shot } from '@dreamloom/script-core'
 import type { TFunction } from 'i18next'
 import type { UIMessage } from 'ai'
 import type { AppRuntime } from '../runtime.js'
@@ -66,18 +66,30 @@ function productionRollRef(part: ToolPart, runtime: AppRuntime): DramaResourceRe
   }
 }
 
-function updateStoryboardShotRef(part: ToolPart, runtime: AppRuntime): DramaResourceRef | null {
+function updatedShotRef(part: ToolPart, runtime: AppRuntime): DramaResourceRef | null {
   const output = outputOf(part)
   const shotId = requiredString(output?.shotId)
   if (!shotId) return null
   const shot = runtime.session.getShot(shotId as Shot['id'])
-  if (!shot) return null
+  if (shot) {
+    return {
+      v: 1,
+      kind: 'shot',
+      id: shotId,
+      episodeId: shot.episodeId,
+      sceneId: shot.sceneId,
+      snapshot: { label: '' },
+    }
+  }
+  const productionShot = runtime.session.getProductionShot(shotId as ProductionShot['id'])
+  if (!productionShot?.rollId) return null
   return {
     v: 1,
-    kind: 'shot',
+    kind: 'production-shot',
     id: shotId,
-    episodeId: shot.episodeId,
-    sceneId: shot.sceneId,
+    episodeId: productionShot.episodeId,
+    sceneId: productionShot.sceneId,
+    rollId: productionShot.rollId,
     snapshot: { label: '' },
   }
 }
@@ -111,7 +123,8 @@ const RESULT_REF_BUILDERS: Record<string, ResultRefBuilder> = {
   upsert_location: (part) => entityRef(part, 'set', 'location') ?? entityRef(part, 'set', 'set'),
   upsert_prop: (part) => entityRef(part, 'prop', 'prop'),
   upsert_worldbuilding_setting: (part) => entityRef(part, 'worldbuilding-setting', 'worldbuildingSetting'),
-  update_storyboard_shot: updateStoryboardShotRef,
+  update_production_shot: updatedShotRef,
+  update_storyboard_shot: updatedShotRef,
 }
 
 export function resourceRefPartsForTool(
