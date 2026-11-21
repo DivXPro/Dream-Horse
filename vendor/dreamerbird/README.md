@@ -9,22 +9,21 @@ pinned via `pnpm.overrides` in the root `package.json`.
 
 - Source repo: `/Users/huhui/Projects/theatre` (local monorepo; not committed
   anywhere DreamLoom can fetch from).
-- Source commit the current tarballs were packed from:
-  `77229f088681aabb43181daf46a0eccec1dac0c6`
-- Pack date: 2026-11-14
+- Source release: `v1.0.1` (`2c5ba229a6e33fe1802c014822032e491d792da6`)
+- Pack date: 2026-11-21
 
 ## Vendored packages
 
 | Package                      | Version | License        | Role in web build            |
 | ---------------------------- | ------- | -------------- | ---------------------------- |
-| `@dreamerbird/camera-studio` | 0.4.0   | Apache-2.0     | direct dep (stage feature)   |
-| `@dreamerbird/core`          | 1.0.0   | Apache-2.0     | direct dep                   |
-| `@dreamerbird/r3f`           | 1.0.0   | Apache-2.0     | direct dep                   |
-| `@dreamerbird/studio`        | 1.0.0   | AGPL-3.0-only  | direct dep                   |
-| `@dreamerbird/dataverse`     | 1.0.0   | Apache-2.0     | transitive (core/studio/…)   |
-| `@dreamerbird/react`         | 1.0.0   | Apache-2.0     | transitive (camera-studio)   |
+| `@dreamerbird/camera-studio` | 1.0.1   | Apache-2.0     | direct dep (stage feature)   |
+| `@dreamerbird/core`          | 1.0.1   | Apache-2.0     | direct dep                   |
+| `@dreamerbird/r3f`           | 1.0.1   | Apache-2.0     | direct dep                   |
+| `@dreamerbird/studio`        | 1.0.1   | AGPL-3.0-only  | direct dep                   |
+| `@dreamerbird/dataverse`     | 1.0.1   | Apache-2.0     | transitive (core/studio/…)   |
+| `@dreamerbird/react`         | 1.0.1   | Apache-2.0     | transitive (camera-studio)   |
 | `@dreamerbird/utils`         | 0.7.0   | Apache-2.0     | transitive (studio source)   |
-| `@dreamerbird/saaz`          | 1.0.0   | Apache-2.0     | transitive (studio source)   |
+| `@dreamerbird/saaz`          | 1.0.1   | Apache-2.0     | transitive (studio source)   |
 | `@dreamerbird/sync-server`   | 1.0.0   | none declared* | transitive (studio source)   |
 
 * `@dreamerbird/sync-server` declares no `license` field; only its
@@ -89,5 +88,6 @@ After re-vendoring:
 
 1. Commit the new tarballs **and** the `pnpm-lock.yaml` changes together, and
    update the source commit recorded above.
-2. Keep the root `pnpm.overrides` entries in sync if package versions change
-   (filename pattern: `<scope>-<name>-<version>.tgz`).
+2. Keep the root `pnpm.overrides` entries and `apps/web/package.json` direct
+   dependencies in sync when package versions change (filename pattern:
+   `<scope>-<name>-<version>.tgz`).

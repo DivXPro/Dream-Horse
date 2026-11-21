@@ -95,6 +95,20 @@ export default defineConfig({
     // (assetsInclude 只管 Vite 自身管线)。这些包本来就按源码别名编译,
     // 与 core/studio 一样跳过预打包。
     exclude: ['@dreamerbird/core', '@dreamerbird/studio', '@dreamerbird/camera-studio'],
+    include: [
+      '@dreamerbird/core > fast-deep-equal',
+      '@dreamerbird/core > timing-function/lib/UnitBezier',
+      '@dreamerbird/studio > blob-compare',
+      '@dreamerbird/studio > fuzzy',
+      '@dreamerbird/studio > shallowequal',
+      '@dreamerbird/camera-studio > @gltf-transform/core',
+      '@dreamerbird/camera-studio > @gltf-transform/extensions',
+      '@dreamerbird/camera-studio > @gltf-transform/functions',
+      '@dreamerbird/camera-studio > draco3dgltf',
+      '@react-three/drei',
+      '@react-three/fiber',
+      'three',
+    ],
   },
   build: {
     // vite-plugin-top-level-await cannot down-level the wasm glue below esnext.

@@ -27,17 +27,6 @@ import { fileURLToPath } from 'node:url'
 
 const HERE = fileURLToPath(new URL('.', import.meta.url))
 const OUT_DIR = resolve(HERE)
-const WORKSPACE_VERSIONS = {
-  '@dreamerbird/camera-studio': '0.4.0',
-  '@dreamerbird/core': '1.0.0',
-  '@dreamerbird/dataverse': '1.0.0',
-  '@dreamerbird/r3f': '1.0.0',
-  '@dreamerbird/react': '1.0.0',
-  '@dreamerbird/saaz': '1.0.0',
-  '@dreamerbird/studio': '1.0.0',
-  '@dreamerbird/sync-server': '1.0.0',
-  '@dreamerbird/utils': '0.7.0',
-}
 
 /**
  * dirName in theatre/packages, plus manifest surgery.
@@ -47,7 +36,7 @@ const WORKSPACE_VERSIONS = {
 const PACKAGES = {
   core: {
     addDeps: {
-      '@dreamerbird/utils': '0.7.0',
+      '@dreamerbird/utils': 'workspace:*',
       'fast-deep-equal': '3.1.3',
       'lodash-es': '4.17.21',
       'timing-function': '0.2.3',
@@ -55,10 +44,10 @@ const PACKAGES = {
   },
   studio: {
     addDeps: {
-      '@dreamerbird/react': '1.0.0',
-      '@dreamerbird/saaz': '1.0.0',
-      '@dreamerbird/sync-server': '1.0.0',
-      '@dreamerbird/utils': '0.7.0',
+      '@dreamerbird/react': 'workspace:*',
+      '@dreamerbird/saaz': 'workspace:*',
+      '@dreamerbird/sync-server': 'workspace:*',
+      '@dreamerbird/utils': 'workspace:*',
       '@react-spring/web': '9.7.3',
       '@trpc/client': '10.43.0',
       'blob-compare': '1.1.0',
@@ -128,11 +117,19 @@ if (!theatreDir || !existsSync(join(theatreDir, 'packages', 'core', 'package.jso
 }
 
 const stagingRoot = mkdtempSync(join(tmpdir(), 'dreamerbird-repack-'))
+const manifests = Object.fromEntries(
+  Object.keys(PACKAGES).map((dirName) => [
+    dirName,
+    JSON.parse(readFileSync(join(theatreDir, 'packages', dirName, 'package.json'), 'utf8')),
+  ]),
+)
+const workspaceVersions = Object.fromEntries(
+  Object.values(manifests).map(({ name, version }) => [name, version]),
+)
 
 for (const [dirName, cfg] of Object.entries(PACKAGES)) {
   const srcDir = join(theatreDir, 'packages', dirName)
-  const pkgPath = join(srcDir, 'package.json')
-  const pkg = JSON.parse(readFileSync(pkgPath, 'utf8'))
+  const pkg = manifests[dirName]
   const staging = join(stagingRoot, dirName)
   rmSync(staging, { recursive: true, force: true })
 
@@ -155,14 +152,12 @@ for (const [dirName, cfg] of Object.entries(PACKAGES)) {
       Object.entries(deps ?? {}).map(([name, spec]) => [
         name,
         spec.startsWith('workspace:')
-          ? (WORKSPACE_VERSIONS[name] ?? spec.replace(/^workspace:/, ''))
+          ? (workspaceVersions[name] ?? spec.replace(/^workspace:/, ''))
           : spec,
       ]),
     )
 
-  const dependencies = cfg.setDeps
-    ? { ...cfg.setDeps }
-    : { ...rewriteDeps(pkg.dependencies), ...(cfg.addDeps ?? {}) }
+  const dependencies = rewriteDeps(cfg.setDeps ?? { ...pkg.dependencies, ...cfg.addDeps })
 
   const stagedPkg = {
     ...pkg,

@@ -5,13 +5,13 @@ settings:
   excludeLinksFromLockfile: false
 
 overrides:
-  '@dreamerbird/camera-studio': file:vendor/dreamerbird/dreamerbird-camera-studio-0.4.0.tgz
-  '@dreamerbird/core': file:vendor/dreamerbird/dreamerbird-core-1.0.0.tgz
-  '@dreamerbird/dataverse': file:vendor/dreamerbird/dreamerbird-dataverse-1.0.0.tgz
-  '@dreamerbird/r3f': file:vendor/dreamerbird/dreamerbird-r3f-1.0.0.tgz
-  '@dreamerbird/react': file:vendor/dreamerbird/dreamerbird-react-1.0.0.tgz
-  '@dreamerbird/saaz': file:vendor/dreamerbird/dreamerbird-saaz-1.0.0.tgz
-  '@dreamerbird/studio': file:vendor/dreamerbird/dreamerbird-studio-1.0.0.tgz
+  '@dreamerbird/camera-studio': file:vendor/dreamerbird/dreamerbird-camera-studio-1.0.1.tgz
+  '@dreamerbird/core': file:vendor/dreamerbird/dreamerbird-core-1.0.1.tgz
+  '@dreamerbird/dataverse': file:vendor/dreamerbird/dreamerbird-dataverse-1.0.1.tgz
+  '@dreamerbird/r3f': file:vendor/dreamerbird/dreamerbird-r3f-1.0.1.tgz
+  '@dreamerbird/react': file:vendor/dreamerbird/dreamerbird-react-1.0.1.tgz
+  '@dreamerbird/saaz': file:vendor/dreamerbird/dreamerbird-saaz-1.0.1.tgz
+  '@dreamerbird/studio': file:vendor/dreamerbird/dreamerbird-studio-1.0.1.tgz
   '@dreamerbird/sync-server': file:vendor/dreamerbird/dreamerbird-sync-server-1.0.0.tgz
   '@dreamerbird/utils': file:vendor/dreamerbird/dreamerbird-utils-0.7.0.tgz
 
@@ -236,17 +236,17 @@ importers:
         specifier: ^3.2.2
         version: 3.2.2(react@19.2.8)
       '@dreamerbird/camera-studio':
-        specifier: file:../../vendor/dreamerbird/dreamerbird-camera-studio-0.4.0.tgz
-        version: file:vendor/dreamerbird/dreamerbird-camera-studio-0.4.0.tgz(@react-three/fiber@9.8.2(@types/react@19.2.18)(immer@9.0.6)(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(three@0.185.1))(@types/node@22.20.1)(@types/react@19.2.18)(@types/three@0.186.0)(immer@9.0.6)(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(three@0.185.1)
+        specifier: file:../../vendor/dreamerbird/dreamerbird-camera-studio-1.0.1.tgz
+        version: file:vendor/dreamerbird/dreamerbird-camera-studio-1.0.1.tgz(@react-three/fiber@9.8.2(@types/react@19.2.18)(immer@9.0.6)(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(three@0.185.1))(@types/node@22.20.1)(@types/react@19.2.18)(@types/three@0.186.0)(immer@9.0.6)(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(three@0.185.1)
       '@dreamerbird/core':
-        specifier: file:../../vendor/dreamerbird/dreamerbird-core-1.0.0.tgz
-        version: file:vendor/dreamerbird/dreamerbird-core-1.0.0.tgz
+        specifier: file:../../vendor/dreamerbird/dreamerbird-core-1.0.1.tgz
+        version: file:vendor/dreamerbird/dreamerbird-core-1.0.1.tgz
       '@dreamerbird/r3f':
-        specifier: file:../../vendor/dreamerbird/dreamerbird-r3f-1.0.0.tgz
-        version: file:vendor/dreamerbird/dreamerbird-r3f-1.0.0.tgz(@react-three/fiber@9.8.2(@types/react@19.2.18)(immer@9.0.6)(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(three@0.185.1))(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(three@0.185.1)
+        specifier: file:../../vendor/dreamerbird/dreamerbird-r3f-1.0.1.tgz
+        version: file:vendor/dreamerbird/dreamerbird-r3f-1.0.1.tgz(@react-three/fiber@9.8.2(@types/react@19.2.18)(immer@9.0.6)(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(three@0.185.1))(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(three@0.185.1)
       '@dreamerbird/studio':
-        specifier: file:../../vendor/dreamerbird/dreamerbird-studio-1.0.0.tgz
-        version: file:vendor/dreamerbird/dreamerbird-studio-1.0.0.tgz(@trpc/server@10.43.0)(csstype@3.2.3)(react-dom@19.2.8(react@19.2.8))(react@19.2.8)
+        specifier: file:../../vendor/dreamerbird/dreamerbird-studio-1.0.1.tgz
+        version: file:vendor/dreamerbird/dreamerbird-studio-1.0.1.tgz(@trpc/server@10.43.0)(csstype@3.2.3)(react-dom@19.2.8(react@19.2.8))(react@19.2.8)
       '@dreamloom/script-core':
         specifier: workspace:*
         version: link:../../packages/script-core
@@ -914,46 +914,46 @@ packages:
   '@dotenvx/primitives@0.8.0':
     resolution: {integrity: sha512-VYJy0uhFm9zTJ1TxBaW/pA8bjbOM/OttaNMwZ1RHG4JKyRG7DhSdiqD1ipQoAyoD22olUtxbP78W9xY3Wd11bg==}
 
-  '@dreamerbird/camera-studio@file:vendor/dreamerbird/dreamerbird-camera-studio-0.4.0.tgz':
-    resolution: {integrity: sha512-YvJMLbi3T69p/ELRyBNrWhqjAT9aq0ZeQHE1WnpvS8AQvKHNEbWsEJbz7vZfZecmjQk+Vag3YtdVsq+e2Q3N3g==, tarball: file:vendor/dreamerbird/dreamerbird-camera-studio-0.4.0.tgz}
-    version: 0.4.0
+  '@dreamerbird/camera-studio@file:vendor/dreamerbird/dreamerbird-camera-studio-1.0.1.tgz':
+    resolution: {integrity: sha512-FC8IzGepWzETZoNMyKDzV1V3oLxsyyI4EAaoQmpA7dkBRMVFo9K2SDFMzgBofuY2XzfMphRYB2+rI+vlw0xa0w==, tarball: file:vendor/dreamerbird/dreamerbird-camera-studio-1.0.1.tgz}
+    version: 1.0.1
     peerDependencies:
       '@react-three/fiber': ^9.0.0
       react: '>=19'
       react-dom: '>=19'
       three: '>=0.185'
 
-  '@dreamerbird/core@file:vendor/dreamerbird/dreamerbird-core-1.0.0.tgz':
-    resolution: {integrity: sha512-TtQM5+FYwJW4gDSpmD75IeQdPvs8iAKeCu/8CJi2Vf9Patu2ySAMFnm/7uzIiDJP/33+BiF/xf/TtkhsfZcDHQ==, tarball: file:vendor/dreamerbird/dreamerbird-core-1.0.0.tgz}
-    version: 1.0.0
+  '@dreamerbird/core@file:vendor/dreamerbird/dreamerbird-core-1.0.1.tgz':
+    resolution: {integrity: sha512-0Q8ztngWl75tpBgbwYSGfAloYwLp5jeYbVCc1WBgWcQQYPDf79nSLS3QVPD3moWjgAfCSsscEuzfRjzci/lS4Q==, tarball: file:vendor/dreamerbird/dreamerbird-core-1.0.1.tgz}
+    version: 1.0.1
 
-  '@dreamerbird/dataverse@file:vendor/dreamerbird/dreamerbird-dataverse-1.0.0.tgz':
-    resolution: {integrity: sha512-38j5F5WVTpjGMFDC5UM30otRpQ9EOvBtTdJKMVNpy5ISULRH4X4LX4GywCPgHQDQblwcDYpgotT1WNtkMvRBFw==, tarball: file:vendor/dreamerbird/dreamerbird-dataverse-1.0.0.tgz}
-    version: 1.0.0
+  '@dreamerbird/dataverse@file:vendor/dreamerbird/dreamerbird-dataverse-1.0.1.tgz':
+    resolution: {integrity: sha512-BSxnEp0YYpZSdeFweNiL4tyvHvVEB/ms7SAopC/e/rM/nyU40t2WVZ1MPuw8yUT3SJ5BNOx3XD0pj/7sGzUdQA==, tarball: file:vendor/dreamerbird/dreamerbird-dataverse-1.0.1.tgz}
+    version: 1.0.1
 
-  '@dreamerbird/r3f@file:vendor/dreamerbird/dreamerbird-r3f-1.0.0.tgz':
-    resolution: {integrity: sha512-zYq0AEErxA+X5h35sbUjWkdQ6O5VRkpkUlJFeMkLHNhUIX38ldk6NVj+G44GYgo+q7mBilNhM4UCCvXjNMNxHg==, tarball: file:vendor/dreamerbird/dreamerbird-r3f-1.0.0.tgz}
-    version: 1.0.0
+  '@dreamerbird/r3f@file:vendor/dreamerbird/dreamerbird-r3f-1.0.1.tgz':
+    resolution: {integrity: sha512-P45taWzqASVBKmKzYn4VFjkhEKubMTY/jioXF0MtBqiaNYGsTDvjKU1SZTpvfT5YgXvkN+LPSmncAS4e3jnyhw==, tarball: file:vendor/dreamerbird/dreamerbird-r3f-1.0.1.tgz}
+    version: 1.0.1
     peerDependencies:
       '@react-three/fiber': ^9.0.0
       react: '>=19.0.0'
       react-dom: '>=19.0.0'
       three: '>=0.156.0'
 
-  '@dreamerbird/react@file:vendor/dreamerbird/dreamerbird-react-1.0.0.tgz':
-    resolution: {integrity: sha512-+TA7YnkK2aR+sMqkbnrxJJHNKe/sOYwUSWYN6LarGfNbnTJDdt5l7ZLqOxecSPN2qZSta9gxXyZ9FWmA3cjSqQ==, tarball: file:vendor/dreamerbird/dreamerbird-react-1.0.0.tgz}
-    version: 1.0.0
+  '@dreamerbird/react@file:vendor/dreamerbird/dreamerbird-react-1.0.1.tgz':
+    resolution: {integrity: sha512-eoqeRgGxfz7ciJ8JTGNckulTvPqcjvSyG+/jYZnszhTWoS7rNKCPa+uBMhAkQp32Wl34fFi3W88A3TUR36YFew==, tarball: file:vendor/dreamerbird/dreamerbird-react-1.0.1.tgz}
+    version: 1.0.1
     peerDependencies:
       react: '*'
       react-dom: '*'
 
-  '@dreamerbird/saaz@file:vendor/dreamerbird/dreamerbird-saaz-1.0.0.tgz':
-    resolution: {integrity: sha512-Unzdp1eqXap91DcUhcIJAT6WWfUELQGcWsG7iEU3zYqTLxYOeWJF8xxp+5cLziuu9Y+M0E5YgVqyrz0YYTW5uQ==, tarball: file:vendor/dreamerbird/dreamerbird-saaz-1.0.0.tgz}
-    version: 1.0.0
+  '@dreamerbird/saaz@file:vendor/dreamerbird/dreamerbird-saaz-1.0.1.tgz':
+    resolution: {integrity: sha512-yC22O+TF7p/JdwVVO6j+9Pr/6NEWghXGsYEOQRFc4EcEDv1V2HQY5B1nMB+z7o3CnbQy2NjyU0CHgNffyOtg8A==, tarball: file:vendor/dreamerbird/dreamerbird-saaz-1.0.1.tgz}
+    version: 1.0.1
 
-  '@dreamerbird/studio@file:vendor/dreamerbird/dreamerbird-studio-1.0.0.tgz':
-    resolution: {integrity: sha512-v9HKJ3VBAraJAickRmch46bDmEwXbMkYYabt9ESELNAfqp6wW6YR49GPbtXotJNnf051p/0zrXcwb0hUa44lTw==, tarball: file:vendor/dreamerbird/dreamerbird-studio-1.0.0.tgz}
-    version: 1.0.0
+  '@dreamerbird/studio@file:vendor/dreamerbird/dreamerbird-studio-1.0.1.tgz':
+    resolution: {integrity: sha512-F4hnEYyJ1k2J4OFhxePdcxBBIpuQXOY7+p5fvTMYb8iQu2H0+WCCD4R5gyU/TbebPD/vyanQqGl+lfHiAsu/rw==, tarball: file:vendor/dreamerbird/dreamerbird-studio-1.0.1.tgz}
+    version: 1.0.1
 
   '@dreamerbird/sync-server@file:vendor/dreamerbird/dreamerbird-sync-server-1.0.0.tgz':
     resolution: {integrity: sha512-XaY4DUEhlh1jNP41zYn+KFCHtWt3+XNniXva7kbp+R3I++CfgldRX+NA8wjOk7FJpbN8YcCmThvHRb/EeGQvFw==, tarball: file:vendor/dreamerbird/dreamerbird-sync-server-1.0.0.tgz}
@@ -7215,11 +7215,11 @@ snapshots:
 
   '@dotenvx/primitives@0.8.0': {}
 
-  '@dreamerbird/camera-studio@file:vendor/dreamerbird/dreamerbird-camera-studio-0.4.0.tgz(@react-three/fiber@9.8.2(@types/react@19.2.18)(immer@9.0.6)(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(three@0.185.1))(@types/node@22.20.1)(@types/react@19.2.18)(@types/three@0.186.0)(immer@9.0.6)(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(three@0.185.1)':
+  '@dreamerbird/camera-studio@file:vendor/dreamerbird/dreamerbird-camera-studio-1.0.1.tgz(@react-three/fiber@9.8.2(@types/react@19.2.18)(immer@9.0.6)(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(three@0.185.1))(@types/node@22.20.1)(@types/react@19.2.18)(@types/three@0.186.0)(immer@9.0.6)(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(three@0.185.1)':
     dependencies:
-      '@dreamerbird/dataverse': file:vendor/dreamerbird/dreamerbird-dataverse-1.0.0.tgz
-      '@dreamerbird/r3f': file:vendor/dreamerbird/dreamerbird-r3f-1.0.0.tgz(@react-three/fiber@9.8.2(@types/react@19.2.18)(immer@9.0.6)(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(three@0.185.1))(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(three@0.185.1)
-      '@dreamerbird/react': file:vendor/dreamerbird/dreamerbird-react-1.0.0.tgz(react-dom@19.2.8(react@19.2.8))(react@19.2.8)
+      '@dreamerbird/dataverse': file:vendor/dreamerbird/dreamerbird-dataverse-1.0.1.tgz
+      '@dreamerbird/r3f': file:vendor/dreamerbird/dreamerbird-r3f-1.0.1.tgz(@react-three/fiber@9.8.2(@types/react@19.2.18)(immer@9.0.6)(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(three@0.185.1))(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(three@0.185.1)
+      '@dreamerbird/react': file:vendor/dreamerbird/dreamerbird-react-1.0.1.tgz(react-dom@19.2.8(react@19.2.8))(react@19.2.8)
       '@dreamerbird/threeik': 0.2.1(three@0.185.1)
       '@gltf-transform/core': 4.5.1
       '@gltf-transform/extensions': 4.5.1
@@ -7242,19 +7242,19 @@ snapshots:
       - immer
       - react-native
 
-  '@dreamerbird/core@file:vendor/dreamerbird/dreamerbird-core-1.0.0.tgz':
+  '@dreamerbird/core@file:vendor/dreamerbird/dreamerbird-core-1.0.1.tgz':
     dependencies:
-      '@dreamerbird/dataverse': file:vendor/dreamerbird/dreamerbird-dataverse-1.0.0.tgz
+      '@dreamerbird/dataverse': file:vendor/dreamerbird/dreamerbird-dataverse-1.0.1.tgz
       '@dreamerbird/utils': file:vendor/dreamerbird/dreamerbird-utils-0.7.0.tgz
       fast-deep-equal: 3.1.3
       lodash-es: 4.17.21
       timing-function: 0.2.3
 
-  '@dreamerbird/dataverse@file:vendor/dreamerbird/dreamerbird-dataverse-1.0.0.tgz':
+  '@dreamerbird/dataverse@file:vendor/dreamerbird/dreamerbird-dataverse-1.0.1.tgz':
     dependencies:
       lodash-es: 4.18.1
 
-  '@dreamerbird/r3f@file:vendor/dreamerbird/dreamerbird-r3f-1.0.0.tgz(@react-three/fiber@9.8.2(@types/react@19.2.18)(immer@9.0.6)(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(three@0.185.1))(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(three@0.185.1)':
+  '@dreamerbird/r3f@file:vendor/dreamerbird/dreamerbird-r3f-1.0.1.tgz(@react-three/fiber@9.8.2(@types/react@19.2.18)(immer@9.0.6)(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(three@0.185.1))(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(three@0.185.1)':
     dependencies:
       '@react-three/fiber': 9.8.2(@types/react@19.2.18)(immer@9.0.6)(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(three@0.185.1)
       react: 19.2.8
@@ -7263,15 +7263,15 @@ snapshots:
       three: 0.185.1
       zustand: 3.5.1(react@19.2.8)
 
-  '@dreamerbird/react@file:vendor/dreamerbird/dreamerbird-react-1.0.0.tgz(react-dom@19.2.8(react@19.2.8))(react@19.2.8)':
+  '@dreamerbird/react@file:vendor/dreamerbird/dreamerbird-react-1.0.1.tgz(react-dom@19.2.8(react@19.2.8))(react@19.2.8)':
     dependencies:
-      '@dreamerbird/dataverse': file:vendor/dreamerbird/dreamerbird-dataverse-1.0.0.tgz
+      '@dreamerbird/dataverse': file:vendor/dreamerbird/dreamerbird-dataverse-1.0.1.tgz
       lodash-es: 4.18.1
       queue-microtask: 1.2.3
       react: 19.2.8
       react-dom: 19.2.8(react@19.2.8)
 
-  '@dreamerbird/saaz@file:vendor/dreamerbird/dreamerbird-saaz-1.0.0.tgz':
+  '@dreamerbird/saaz@file:vendor/dreamerbird/dreamerbird-saaz-1.0.1.tgz':
     dependencies:
       fast-deep-equal: 3.1.3
       idb: 7.1.1
@@ -7280,11 +7280,11 @@ snapshots:
       lodash-es: 4.17.21
       nanoid: 3.3.1
 
-  '@dreamerbird/studio@file:vendor/dreamerbird/dreamerbird-studio-1.0.0.tgz(@trpc/server@10.43.0)(csstype@3.2.3)(react-dom@19.2.8(react@19.2.8))(react@19.2.8)':
+  '@dreamerbird/studio@file:vendor/dreamerbird/dreamerbird-studio-1.0.1.tgz(@trpc/server@10.43.0)(csstype@3.2.3)(react-dom@19.2.8(react@19.2.8))(react@19.2.8)':
     dependencies:
-      '@dreamerbird/dataverse': file:vendor/dreamerbird/dreamerbird-dataverse-1.0.0.tgz
-      '@dreamerbird/react': file:vendor/dreamerbird/dreamerbird-react-1.0.0.tgz(react-dom@19.2.8(react@19.2.8))(react@19.2.8)
-      '@dreamerbird/saaz': file:vendor/dreamerbird/dreamerbird-saaz-1.0.0.tgz
+      '@dreamerbird/dataverse': file:vendor/dreamerbird/dreamerbird-dataverse-1.0.1.tgz
+      '@dreamerbird/react': file:vendor/dreamerbird/dreamerbird-react-1.0.1.tgz(react-dom@19.2.8(react@19.2.8))(react@19.2.8)
+      '@dreamerbird/saaz': file:vendor/dreamerbird/dreamerbird-saaz-1.0.1.tgz
       '@dreamerbird/sync-server': file:vendor/dreamerbird/dreamerbird-sync-server-1.0.0.tgz
       '@dreamerbird/utils': file:vendor/dreamerbird/dreamerbird-utils-0.7.0.tgz
       '@react-spring/web': 9.7.3(react-dom@19.2.8(react@19.2.8))(react@19.2.8)
