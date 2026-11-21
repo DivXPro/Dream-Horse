@@ -2564,6 +2564,18 @@ function ShotCard({ shot, index }: { shot: ProductionShot; index: number }) {
     nodeIds: referenceNodeIds,
   }).map(({ label }) => t(label.key, label.params ?? {})).join(' · ')
   const connectedCount = imageNodes.filter((node) => referenceNodeIds.includes(`image:${node.id}`)).length
+  const shotReferences = referenceNodeIds.flatMap((sourceId) => {
+    if (!sourceId.startsWith('image:')) return []
+    const nodeId = sourceId.slice('image:'.length)
+    const node = imageNodes.find((candidate) => candidate.id === nodeId)
+    if (!node?.imageAssetId) return []
+    const nodeIndex = imageNodes.findIndex((candidate) => candidate.id === node.id)
+    return [{
+      sourceId,
+      name: node.name?.trim() || t('production.imageDefaultName', { index: nodeIndex + 1 }),
+      imageUrl: assetStore.url(node.imageAssetId),
+    }]
+  })
 
   const commitText = (text: string, mentions: InlineMention[]) => {
     const latest = session.getProductionShot(shot.id)
@@ -2580,6 +2592,15 @@ function ShotCard({ shot, index }: { shot: ProductionShot; index: number }) {
   const durationSec = (shot.durationMs ?? 0) / 1000
 
   const remove = () => session.deleteProductionShot(shot.id)
+
+  const removeReference = (sourceId: string) => {
+    const latest = session.getProductionShot(shot.id)
+    if (!latest) return
+    session.upsertProductionShot({
+      ...latest,
+      referenceNodeIds: (latest.referenceNodeIds ?? []).filter((id) => id !== sourceId),
+    })
+  }
 
   /** 分镜图链:点击直接以分镜文本(mention 回填名字)为提示词出图,无弹窗。 */
   const generate = () => generateProductionShotImage(flow, shot, t)
@@ -2668,46 +2689,72 @@ function ShotCard({ shot, index }: { shot: ProductionShot; index: number }) {
         </span>
       </div>
       <div data-testid={`flow-shot-image-${shot.id}`} className="relative z-10 self-start">
-        <ImageArea
-          imageUrl={shot.imageAssetId !== undefined ? assetStore.url(shot.imageAssetId) : null}
-          alt={t('production.nodes.shotImageAlt', { index })}
-          placeholder={t('production.nodes.noImage')}
-          className="aspect-video w-full overflow-hidden rounded-lg border border-dashed border-border"
-          actions={
-            <div
-              className={cn(
-                'nodrag absolute bottom-2 right-2 z-10 flex items-center gap-1 transition-opacity focus-within:opacity-100',
-                shot.imageAssetId !== undefined && 'opacity-0 group-hover/shot:opacity-100',
-              )}
-            >
-              <Button
-                variant="ghost"
-                size="icon-xs"
-                disabled={!imageGen?.capabilitiesReady || imageState?.activeJob != null}
-                aria-label={shot.imageAssetId !== undefined ? t('production.nodes.regenShotImage') : t('production.nodes.genShotImage')}
-                title={shot.imageAssetId !== undefined ? t('production.nodes.regenShotImage') : t('production.nodes.genShotImage')}
-                className="bg-black/50! text-white hover:bg-black/60! hover:text-white!"
-                data-testid={`flow-shot-gen-${shot.id}`}
-                onClick={() => void generate().catch(() => {})}
+        <div className="relative">
+          <ImageArea
+            imageUrl={shot.imageAssetId !== undefined ? assetStore.url(shot.imageAssetId) : null}
+            alt={t('production.nodes.shotImageAlt', { index })}
+            placeholder={t('production.nodes.noImage')}
+            className="aspect-video w-full overflow-hidden rounded-lg border border-dashed border-border"
+            actions={
+              <div
+                className={cn(
+                  'nodrag absolute bottom-2 right-2 z-10 flex items-center gap-1 transition-opacity focus-within:opacity-100',
+                  shot.imageAssetId !== undefined && 'opacity-0 group-hover/shot:opacity-100',
+                )}
               >
-                <IconSwap
-                  state={shot.imageAssetId !== undefined ? 'a' : 'b'}
-                  iconA={<RefreshCw />}
-                  iconB={<ImageIcon />}
-                />
-              </Button>
+                <Button
+                  variant="ghost"
+                  size="icon-xs"
+                  disabled={!imageGen?.capabilitiesReady || imageState?.activeJob != null}
+                  aria-label={shot.imageAssetId !== undefined ? t('production.nodes.regenShotImage') : t('production.nodes.genShotImage')}
+                  title={shot.imageAssetId !== undefined ? t('production.nodes.regenShotImage') : t('production.nodes.genShotImage')}
+                  className="bg-black/50! text-white hover:bg-black/60! hover:text-white!"
+                  data-testid={`flow-shot-gen-${shot.id}`}
+                  onClick={() => void generate().catch(() => {})}
+                >
+                  <IconSwap
+                    state={shot.imageAssetId !== undefined ? 'a' : 'b'}
+                    iconA={<RefreshCw />}
+                    iconB={<ImageIcon />}
+                  />
+                </Button>
+              </div>
+            }
+          />
+          {shotReferences.length > 0 && (
+            <>
+              <span
+                aria-hidden="true"
+                className="pointer-events-none absolute inset-x-0 bottom-0 h-16 rounded-b-lg bg-gradient-to-t from-black/55 to-transparent opacity-0 transition-opacity duration-150 group-hover/shot:opacity-100 group-focus-within/shot:opacity-100"
+              />
+              <div
+                data-testid={`shot-reference-chips-${shot.id}`}
+                className="nodrag pointer-events-none absolute inset-x-2 bottom-2 z-10 flex translate-y-1 flex-wrap items-center gap-1 pr-9 opacity-0 transition-[opacity,transform] duration-150 ease-out group-hover/shot:pointer-events-auto group-hover/shot:translate-y-0 group-hover/shot:opacity-100 group-focus-within/shot:pointer-events-auto group-focus-within/shot:translate-y-0 group-focus-within/shot:opacity-100"
+              >
+                {shotReferences.map((reference) => (
+                  <ImageReferenceChip
+                    key={reference.sourceId}
+                    imageUrl={reference.imageUrl}
+                    name={reference.name}
+                    typeLabel={inputTypeLabel}
+                    removeLabel={t('production.nodes.removeReference', { name: reference.name })}
+                    glass
+                    onRemove={() => removeReference(reference.sourceId)}
+                  />
+                ))}
+              </div>
+            </>
+          )}
+          {imageState?.activeJob != null && (
+            <div
+              data-testid={`flow-shot-progress-${shot.id}`}
+              className="pointer-events-none absolute inset-0 flex items-center justify-center gap-1.5 rounded-lg bg-background/70 text-xs text-muted-foreground"
+            >
+              <Loader2 className="size-3.5 animate-spin" aria-hidden="true" />
+              {t('production.nodes.generating')}
             </div>
-          }
-        />
-        {imageState?.activeJob != null && (
-          <div
-            data-testid={`flow-shot-progress-${shot.id}`}
-            className="pointer-events-none absolute inset-0 flex items-center justify-center gap-1.5 rounded-lg bg-background/70 text-xs text-muted-foreground"
-          >
-            <Loader2 className="size-3.5 animate-spin" aria-hidden="true" />
-            {t('production.nodes.generating')}
-          </div>
-        )}
+          )}
+        </div>
         {imageState?.failedJob && !imageState.activeJob && (
           <InlineGenError
             title={t('production.nodes.genFailed')}

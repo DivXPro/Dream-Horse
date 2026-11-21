@@ -1761,6 +1761,51 @@ describe('ProductionView 场次导航与泳道', () => {
     expect(screen.queryByTestId(`rf-edge-${source}->roll:${secondTarget}`)).not.toBeInTheDocument()
   })
 
+  test('分镜卡底部以生图卡样式展示参考图缩略图，并可从缩略图移除', async () => {
+    const { session, entityStore } = makeWorld()
+    const source = 'image:pimage_shot_reference'
+    const roll = addRoll(session, {
+      sceneId: 'scene_001' as SceneId,
+      imageNodes: [
+        {
+          id: 'pimage_shot_reference' as ProductionImageNode['id'],
+          name: '雨夜灯光',
+          prompt: '',
+          imageAssetId: 'asset_lighting',
+          createdAt: 1,
+          updatedAt: 1,
+        },
+      ],
+    })
+    const shot = upsertProductionShot(session, {
+      rollId: roll.id,
+      order: 0,
+      referenceNodeIds: [source],
+    })
+    renderView(session, entityStore)
+
+    const card = await screen.findByTestId(`flow-shot-${shot.id}`)
+    const imagePanel = within(card).getByTestId(`flow-shot-image-${shot.id}`)
+    const chips = within(card).getByTestId(`shot-reference-chips-${shot.id}`)
+    const generateButton = within(imagePanel).getByTestId(`flow-shot-gen-${shot.id}`)
+    expect(generateButton.compareDocumentPosition(chips) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(chips).toHaveClass('absolute', 'bottom-2', 'z-10')
+    expect(chips).toHaveClass(
+      'opacity-0',
+      'group-hover/shot:opacity-100',
+      'group-focus-within/shot:opacity-100',
+    )
+    expect(chips.firstElementChild).toHaveClass('border-white/15', 'bg-white/8', 'text-white')
+    const thumbnail = chips.querySelector('img')
+    expect(thumbnail).toHaveAttribute('src', '/api/assets/asset_lighting')
+    expect(thumbnail).toHaveClass('rounded-md', 'object-cover')
+    expect(within(chips).getByText('雨夜灯光')).toBeInTheDocument()
+
+    fireEvent.click(within(chips).getByRole('button', { name: '移除参考图「雨夜灯光」' }))
+    expect(session.getProductionShot(shot.id)?.referenceNodeIds).toEqual([])
+    expect(within(card).queryByTestId(`shot-reference-chips-${shot.id}`)).not.toBeInTheDocument()
+  })
+
   test('批量生图按分镜分别提交各自连入和 @ 的资源，并跳过已有图', async () => {
     const { session, entityStore } = makeWorld()
     const lin = entityStore.getCharacter('character_001')!
