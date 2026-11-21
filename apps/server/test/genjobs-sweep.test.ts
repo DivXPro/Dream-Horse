@@ -2,7 +2,7 @@ import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterAll, beforeAll, describe, expect, test, vi } from 'vitest'
-import { eq } from 'drizzle-orm'
+import { and, eq } from 'drizzle-orm'
 import { closeDb, createDb } from '../src/db/index.js'
 import type { Db } from '../src/db/index.js'
 import { assets, imageGenJobs, videoGenJobs } from '../src/db/schema.js'
@@ -230,6 +230,60 @@ describe('advanceRunningJobs:不经任何读取把任务推到终态', () => {
 
     // 没有 running 任务时零推进。
     expect(await service.advanceRunningJobs()).toBe(0)
+  })
+
+  test('同剧目最多运行 2 个图片任务，其余保持 queued 并等待空位', async () => {
+    let generates = 0
+    const provider: ImageGenProvider = {
+      ...fakeAsyncImageProvider(),
+      id: 'fake-queue',
+      async generate() {
+        generates += 1
+        return { kind: 'pending', providerTaskId: `task_${generates}` }
+      },
+      async checkTask(taskId: string) {
+        return { kind: 'pending', providerTaskId: taskId }
+      },
+    }
+    const service = new ImageGenService({
+      db,
+      storage: createLocalObjectStorage(join(tmp, 'queue-assets')),
+      config: { providers: new Map([['fake-queue', provider]]), defaultProvider: 'fake-queue' },
+    })
+    const dramaId = 'w-queue-5'
+    const created = await Promise.all(
+      Array.from({ length: 5 }, (_, index) => service.createJob(dramaId, {
+        prompt: `排队分镜 ${index + 1}`,
+        targetAssetType: 'storyboard_shot',
+      })),
+    )
+    expect(created.every((job) => job.status === 'queued')).toBe(true)
+
+    const statuses = async () =>
+      (await db.select().from(imageGenJobs).where(eq(imageGenJobs.dramaId, dramaId)))
+        .map((row) => row.status)
+        .sort()
+
+    expect(await service.advanceRunningJobs()).toBe(2)
+    expect(generates).toBe(2)
+    expect(await statuses()).toEqual(['queued', 'queued', 'queued', 'running', 'running'])
+
+    expect(await service.advanceRunningJobs()).toBe(2)
+    expect(generates).toBe(2)
+    expect(await statuses()).toEqual(['queued', 'queued', 'queued', 'running', 'running'])
+
+    const running = await db
+      .select()
+      .from(imageGenJobs)
+      .where(and(eq(imageGenJobs.dramaId, dramaId), eq(imageGenJobs.status, 'running')))
+    await db
+      .update(imageGenJobs)
+      .set({ status: 'succeeded', providerTaskId: null, leaseUntil: null })
+      .where(eq(imageGenJobs.id, running[0]!.id))
+
+    expect(await service.advanceRunningJobs()).toBe(2)
+    expect(generates).toBe(3)
+    expect(await statuses()).toEqual(['queued', 'queued', 'running', 'running', 'succeeded'])
   })
 
   test('video job: running → succeeded,资产入库', async () => {

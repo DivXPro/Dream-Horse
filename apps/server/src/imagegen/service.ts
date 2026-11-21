@@ -1,4 +1,4 @@
-import { and, desc, eq, isNotNull, isNull, lte, or } from 'drizzle-orm'
+import { and, asc, desc, eq, isNotNull, isNull, lte, or } from 'drizzle-orm'
 import { createId, isDramaContentLanguage } from '@dreamloom/script-core'
 import type { DramaContentLanguage } from '@dreamloom/script-core'
 import type { Db } from '../db/index.js'
@@ -191,6 +191,32 @@ export function composeImageBrief(
 }
 
 const MODES: ImageGenMode[] = ['text_to_image', 'image_to_image', 'edit']
+
+/** 每个剧目最多同时推进的图片任务数；其余任务保持 queued。 */
+export const IMAGE_GEN_MAX_RUNNING_PER_DRAMA = 2
+
+/**
+ * 读取路由和后台 sweep 会各自新建 Service，但共享同一个 Db。按 Db 串行化
+ * “查运行数 + 抢占排队任务”，避免同一进程内两路调度同时越过并发上限。
+ */
+const admissionLocks = new WeakMap<object, Promise<void>>()
+
+async function withAdmissionLock<T>(db: Db, run: () => Promise<T>): Promise<T> {
+  const previous = admissionLocks.get(db) ?? Promise.resolve()
+  let release!: () => void
+  const current = new Promise<void>((resolve) => {
+    release = resolve
+  })
+  const tail = previous.then(() => current, () => current)
+  admissionLocks.set(db, tail)
+  await previous.catch(() => undefined)
+  try {
+    return await run()
+  } finally {
+    release()
+    if (admissionLocks.get(db) === tail) admissionLocks.delete(db)
+  }
+}
 
 /**
  * Image-generation job lifecycle.
@@ -395,7 +421,9 @@ export class ImageGenService implements GenJobAdvancer {
       .limit(limit)
     const synced = [...rows]
     await runWithConcurrency(
-      rows.map((row, index) => ({ row, index })),
+      rows
+        .map((row, index) => ({ row, index }))
+        .filter(({ row }) => row.status === 'running' || row.status === 'finalizing'),
       2,
       async ({ row, index }) => {
         try {
@@ -410,12 +438,11 @@ export class ImageGenService implements GenJobAdvancer {
 
   async advanceRunningJobs(): Promise<number> {
     const now = Date.now()
-    const rows = await this.deps.db
+    const activeRows = await this.deps.db
       .select()
       .from(imageGenJobs)
       .where(
         or(
-          and(eq(imageGenJobs.status, 'queued'), or(isNull(imageGenJobs.leaseUntil), lte(imageGenJobs.leaseUntil, now))),
           and(
             eq(imageGenJobs.status, 'running'),
             isNotNull(imageGenJobs.providerTaskId),
@@ -429,26 +456,74 @@ export class ImageGenService implements GenJobAdvancer {
           and(eq(imageGenJobs.status, 'finalizing'), or(isNull(imageGenJobs.leaseUntil), lte(imageGenJobs.leaseUntil, now))),
         ),
       )
+      .orderBy(asc(imageGenJobs.createdAt), asc(imageGenJobs.id))
       .limit(50)
-    await runWithConcurrency(rows, 2, async (row) => {
+    await runWithConcurrency(activeRows, 2, async (row) => {
       try {
         await this.advanceJob(row)
       } catch (err) {
         console.error('[imagegen] job advance failed:', err)
       }
     })
-    return rows.length
+
+    const queuedRows = await this.deps.db
+      .select()
+      .from(imageGenJobs)
+      .where(
+        and(
+          eq(imageGenJobs.status, 'queued'),
+          or(isNull(imageGenJobs.leaseUntil), lte(imageGenJobs.leaseUntil, now)),
+        ),
+      )
+      .orderBy(asc(imageGenJobs.createdAt), asc(imageGenJobs.id))
+      .limit(200)
+    const claimed = await this.claimQueuedJobs(queuedRows)
+    await runWithConcurrency(claimed, IMAGE_GEN_MAX_RUNNING_PER_DRAMA, async (row) => {
+      try {
+        await this.executeClaimedJob(row)
+      } catch (err) {
+        console.error('[imagegen] job start failed:', err)
+      }
+    })
+    return activeRows.length + claimed.length
   }
 
   private async advanceJob(row: JobRow): Promise<JobRow> {
-    if (row.status === 'queued') return this.startQueuedJob(row)
     if (row.status === 'running' && row.providerTaskId) return this.pollRunningJob(row)
     if (row.status === 'running') return this.recoverRunningWithoutTask(row)
     if (row.status === 'finalizing') return this.recoverFinalizingJob(row)
     return row
   }
 
-  private async startQueuedJob(row: JobRow): Promise<JobRow> {
+  private async claimQueuedJobs(rows: JobRow[]): Promise<JobRow[]> {
+    if (rows.length === 0) return []
+    return withAdmissionLock(this.deps.db, async () => {
+      const byDrama = new Map<string, JobRow[]>()
+      for (const row of rows) {
+        const group = byDrama.get(row.dramaId)
+        if (group) group.push(row)
+        else byDrama.set(row.dramaId, [row])
+      }
+      const claimed: JobRow[] = []
+      for (const [dramaId, group] of byDrama) {
+        const running = await this.deps.db
+          .select({ id: imageGenJobs.id })
+          .from(imageGenJobs)
+          .where(and(eq(imageGenJobs.dramaId, dramaId), eq(imageGenJobs.status, 'running')))
+        let available = Math.max(0, IMAGE_GEN_MAX_RUNNING_PER_DRAMA - running.length)
+        for (const row of group) {
+          if (available === 0) break
+          const next = await this.claimQueuedJob(row)
+          if (!next) continue
+          claimed.push(next)
+          available -= 1
+        }
+      }
+      return claimed
+    })
+  }
+
+  private async claimQueuedJob(row: JobRow): Promise<JobRow | null> {
     const now = Date.now()
     const claimed = await this.deps.db
       .update(imageGenJobs)
@@ -468,8 +543,10 @@ export class ImageGenService implements GenJobAdvancer {
         ),
       )
       .returning({ id: imageGenJobs.id })
-    if (claimed.length === 0) return (await this.getRow(row.dramaId, row.id)) ?? row
+    return claimed.length === 0 ? null : ((await this.getRow(row.dramaId, row.id)) ?? null)
+  }
 
+  private async executeClaimedJob(row: JobRow): Promise<JobRow> {
     const provider = this.deps.config.providers.get(row.provider)
     if (!provider) {
       await this.failRunningJob(row.id, 'PROVIDER_NOT_CONFIGURED', `provider "${row.provider}" is not configured`)
@@ -507,7 +584,7 @@ export class ImageGenService implements GenJobAdvancer {
         await this.finalizeJob(row.id, result)
       }
     } catch (err) {
-      await this.handleStartFailure(row.id, row.attempt + 1, err)
+      await this.handleStartFailure(row.id, row.attempt, err)
     }
     return (await this.getRow(row.dramaId, row.id)) ?? row
   }
