@@ -88,8 +88,7 @@ export const ImageInpaintCanvas = forwardRef<
   const [imageSize, setImageSize] = useState<Size | null>(null)
   const [strokes, setStrokes] = useState<InpaintStroke[]>([])
   const [cursor, setCursor] = useState<Point | null>(null)
-  const drawing = useRef(false)
-  const svgRef = useRef<SVGSVGElement>(null)
+  const activePointer = useRef<number | null>(null)
   const sourceRef = useRef<HTMLImageElement>(null)
   const hatchId = `inpaint-hatch-${useId().replace(/[^a-zA-Z0-9_-]/g, '')}`
 
@@ -100,6 +99,7 @@ export const ImageInpaintCanvas = forwardRef<
   }
 
   useEffect(() => {
+    activePointer.current = null
     setStrokes([])
     setCursor(null)
     setImageSize(null)
@@ -113,7 +113,7 @@ export const ImageInpaintCanvas = forwardRef<
 
   useEffect(() => {
     if (disabled) {
-      drawing.current = false
+      activePointer.current = null
       setCursor(null)
     }
   }, [disabled])
@@ -160,9 +160,11 @@ export const ImageInpaintCanvas = forwardRef<
       })
     },
     clear() {
+      activePointer.current = null
       setStrokes([])
     },
     undo() {
+      activePointer.current = null
       setStrokes((current) => current.slice(0, -1))
     },
   }), [imageSize, strokes])
@@ -177,20 +179,14 @@ export const ImageInpaintCanvas = forwardRef<
     )
   }
 
-  const addPoint = (point: Point) => {
-    if (!imageSize) return
-    const width = Math.max(1, (imageSize.width * brushPercent) / 100)
-    setStrokes((current) => {
-      if (!drawing.current || current.length === 0) {
-        return [...current, { points: [point], width }]
-      }
-      const last = current[current.length - 1]!
-      const next = [...current.slice(0, -1), { ...last, points: [...last.points, point] }]
-      return next
-    })
+  const endStroke = (event: React.PointerEvent<SVGSVGElement>) => {
+    if (activePointer.current !== event.pointerId) return
+    activePointer.current = null
+    if (event.type !== 'pointerup' || !pointerPoint(event)) setCursor(null)
   }
 
   const hatchStep = imageSize ? Math.max(8, imageSize.width * 0.012) : 8
+  const brushWidth = imageSize ? Math.max(1, (imageSize.width * brushPercent) / 100) : 1
 
   return (
     <>
@@ -205,44 +201,43 @@ export const ImageInpaintCanvas = forwardRef<
       />
       {imageSize && (
         <svg
-          ref={svgRef}
           data-testid="inpaint-mask-canvas"
           viewBox={`0 0 ${imageSize.width} ${imageSize.height}`}
           preserveAspectRatio="xMidYMid slice"
           className={cn(
-            'nodrag absolute inset-0 h-full w-full touch-none overflow-hidden rounded-[calc(1.5rem-1px)]',
+            'nodrag nopan absolute inset-0 h-full w-full touch-none overflow-hidden rounded-[calc(1.5rem-1px)]',
             disabled ? 'pointer-events-none' : 'cursor-crosshair',
             className,
           )}
           aria-label="Inpaint mask"
           onPointerDown={(event) => {
-            if (disabled) return
+            if (disabled || activePointer.current !== null || event.button !== 0) return
             event.preventDefault()
             event.stopPropagation()
             const point = pointerPoint(event)
             if (!point) return
-            drawing.current = true
+            activePointer.current = event.pointerId
             event.currentTarget.setPointerCapture?.(event.pointerId)
-            addPoint(point)
+            setStrokes((current) => [...current, { points: [point], width: brushWidth }])
             setCursor(point)
           }}
           onPointerMove={(event) => {
             if (disabled) return
             const point = pointerPoint(event)
             setCursor(point)
-            if (!point || !drawing.current) return
+            if (!point || activePointer.current !== event.pointerId) return
             event.preventDefault()
-            addPoint(point)
+            setStrokes((current) => {
+              const last = current.at(-1)
+              if (!last) return current
+              return [...current.slice(0, -1), { ...last, points: [...last.points, point] }]
+            })
           }}
-          onPointerUp={(event) => {
-            drawing.current = false
-            event.currentTarget.releasePointerCapture?.(event.pointerId)
-          }}
-          onPointerCancel={() => {
-            drawing.current = false
-          }}
+          onPointerUp={endStroke}
+          onPointerCancel={endStroke}
+          onLostPointerCapture={endStroke}
           onPointerLeave={() => {
-            if (!drawing.current) setCursor(null)
+            if (activePointer.current === null) setCursor(null)
           }}
         >
           <defs>
@@ -291,7 +286,7 @@ export const ImageInpaintCanvas = forwardRef<
             <circle
               cx={cursor.x}
               cy={cursor.y}
-              r={Math.max(1, (imageSize.width * brushPercent) / 200)}
+              r={brushWidth / 2}
               fill="none"
               stroke={INPAINT_VISIBLE_STROKE}
               strokeOpacity={0.9}

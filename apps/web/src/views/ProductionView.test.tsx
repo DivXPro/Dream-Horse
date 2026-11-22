@@ -83,6 +83,7 @@ vi.mock('@xyflow/react', async () => {
     zoomOnPinch,
     zoomOnScroll,
     deleteKeyCode,
+    children,
   }: {
     nodes: MockFlowNode[]
     nodeTypes: Record<string, React.ComponentType<{ data: unknown; selected?: boolean | undefined }>>
@@ -131,6 +132,7 @@ vi.mock('@xyflow/react', async () => {
     zoomOnPinch?: boolean
     zoomOnScroll?: boolean
     deleteKeyCode?: string | string[] | null
+    children?: React.ReactNode
   }) => {
     xyflowMocks.connectionHandlers({ onConnect, isValidConnection })
     React.useEffect(() => {
@@ -342,11 +344,14 @@ vi.mock('@xyflow/react', async () => {
             </div>
           )
         })}
+        {children}
       </div>
     )
   },
   Background: () => null,
   Controls: () => null,
+  ViewportPortal: ({ children }: { children: React.ReactNode }) => children,
+  useViewport: () => ({ x: 0, y: 0, zoom: 1 }),
   useNodeId: () => React.useContext(NodeIdContext),
   useUpdateNodeInternals: () => xyflowMocks.updateNodeInternals,
   Handle: ({
@@ -4505,10 +4510,20 @@ describe('ProductionView 图片节点', () => {
     renderView(session, entityStore, { fetchFn: api.fetchFn })
     const node = await screen.findByTestId('flow-image-node-pimage_1')
     fireEvent.click(screen.getByTestId('rf-select-image:pimage_1'))
-    const trigger = within(node).getByRole('button', { name: '局部重绘' })
+    const openInpaint = () => fireEvent.click(within(node).getByRole('button', { name: '局部重绘' }))
+    const flow = screen.getByTestId('react-flow')
 
-    fireEvent.click(trigger)
+    openInpaint()
     expect(screen.getByTestId('production-inpaint-backdrop')).toBeInTheDocument()
+    expect(flow).toHaveAttribute('data-nodes-connectable', 'false')
+    expect(flow).toHaveAttribute('data-selection-on-drag', 'false')
+    expect(flow).toHaveAttribute('data-pan-on-scroll', 'false')
+    expect(flow).toHaveAttribute('data-zoom-on-scroll', 'false')
+    const brush = within(node).getByRole('slider', { name: '笔刷大小' })
+    const brushPreview = within(node).getByTestId('image-inpaint-brush-preview-pimage_1')
+    expect(brushPreview).toHaveStyle({ width: '8px', height: '8px' })
+    fireEvent.change(brush, { target: { value: '18' } })
+    expect(brushPreview).toHaveStyle({ width: '18px', height: '18px' })
     const prompt = within(node).getByRole('textbox', { name: '局部重绘提示词' })
     fireEvent.click(prompt)
     expect(prompt).toBeInTheDocument()
@@ -4517,12 +4532,21 @@ describe('ProductionView 图片节点', () => {
     expect(prompt).not.toBeInTheDocument()
     expect(screen.queryByTestId('production-inpaint-backdrop')).not.toBeInTheDocument()
     expect(screen.getByTestId('production-selection-status')).toBeInTheDocument()
+    expect(flow).toHaveAttribute('data-nodes-connectable', 'true')
+    expect(flow).toHaveAttribute('data-selection-on-drag', 'true')
+    expect(flow).toHaveAttribute('data-pan-on-scroll', 'true')
+    expect(flow).toHaveAttribute('data-zoom-on-scroll', 'true')
 
-    fireEvent.click(trigger)
+    openInpaint()
     expect(within(node).getByRole('textbox', { name: '局部重绘提示词' })).toHaveValue('')
     fireEvent.click(screen.getByTestId('production-inpaint-backdrop'))
     expect(screen.queryByTestId('production-inpaint-backdrop')).not.toBeInTheDocument()
     expect(within(node).queryByRole('textbox', { name: '局部重绘提示词' })).not.toBeInTheDocument()
+
+    openInpaint()
+    fireEvent.click(screen.getByTestId('rf-pane-context'))
+    expect(screen.queryByTestId('production-inpaint-backdrop')).not.toBeInTheDocument()
+    expect(screen.queryByRole('menu')).not.toBeInTheDocument()
     expect(api.calls.some((call) => call.url.endsWith('/image-gen/jobs'))).toBe(false)
   })
 

@@ -161,8 +161,8 @@ function FlowNodeFrame({
   const boundsSyncFrame = useRef<number | null>(null)
   const expanded = hovered || toolbarHovered || selected || chatOpen
   const toolbarVisible = hovered || toolbarHovered || selected || chatOpen
-  const toolbarMounted = toolbarVisible || toolbarPersistent
-  const { nearNodeId, connecting } = useProductionFlow()
+  const { nearNodeId, connecting, inpaintNodeId } = useProductionFlow()
+  const toolbarMounted = inpaintNodeId == null && (toolbarVisible || toolbarPersistent)
   const near = connecting || (nodeId !== null && nearNodeId === nodeId)
   const portsExpanded = hovered || toolbarHovered || chatOpen || near
 
@@ -1017,7 +1017,7 @@ export function ImageFlowNode({
   const [uploading, setUploading] = useState(false)
   const uploadInput = useRef<HTMLInputElement>(null)
   const uploadRef = useRef<(file: File) => void>(() => {})
-  const [inpaintOpen, setInpaintOpen] = useState(false)
+  const inpaintOpen = flow.inpaintNodeId === data.nodeId
   const [inpaintPrompt, setInpaintPrompt] = useState('')
   const [inpaintSubmitting, setInpaintSubmitting] = useState(false)
   const [hasMask, setHasMask] = useState(false)
@@ -1187,10 +1187,10 @@ export function ImageFlowNode({
   }, [data.nodeId, node?.prompt])
 
   useEffect(() => {
-    setInpaintOpen(false)
+    if (inpaintOpen) return
     setInpaintPrompt('')
     setHasMask(false)
-  }, [data.nodeId, node?.imageAssetId])
+  }, [inpaintOpen])
 
   useEffect(() => {
     setImageCardRatio(null)
@@ -1398,12 +1398,7 @@ export function ImageFlowNode({
     }
   }
 
-  const exitInpaint = () => {
-    maskEditor.current?.clear()
-    setInpaintPrompt('')
-    setInpaintOpen(false)
-    setHasMask(false)
-  }
+  const exitInpaint = () => flow.closeInpaint(node.id)
 
   const applyInpaint = async () => {
     const prompt = inpaintPrompt.trim()
@@ -1417,13 +1412,13 @@ export function ImageFlowNode({
     ) {
       return
     }
-    const mask = await maskEditor.current?.exportMask()
-    if (!mask) {
-      toast.info(t('production.nodes.inpaintNeedsMask'))
-      return
-    }
     setInpaintSubmitting(true)
     try {
+      const mask = await maskEditor.current?.exportMask()
+      if (!mask) {
+        toast.info(t('production.nodes.inpaintNeedsMask'))
+        return
+      }
       const { assetId: maskAssetId } = await assetStore.upload(mask.blob, 'production_image')
       const latest = session.getProductionRoll(currentRoll.roll.id)
       if (!latest) return
@@ -1578,14 +1573,7 @@ export function ImageFlowNode({
               className="size-7 rounded-full aria-pressed:bg-muted aria-pressed:text-foreground [&_svg]:size-[18px]"
               onClick={(event) => {
                 event.stopPropagation()
-                if (inpaintOpen) {
-                  exitInpaint()
-                } else {
-                  maskEditor.current?.clear()
-                  setHasMask(false)
-                  setInpaintPrompt('')
-                  setInpaintOpen(true)
-                }
+                if (node.imageAssetId !== undefined) flow.openInpaint(node.id, node.imageAssetId)
               }}
             >
               <PaintBrush />
@@ -1647,6 +1635,10 @@ export function ImageFlowNode({
 
   const inpaintApplyLabel = t('production.nodes.inpaintApply')
   const inpaintBrushLabel = t('production.nodes.inpaintBrushSize')
+  const brushPreviewSize = Math.min(
+    18,
+    Math.max(4, Math.round(4 + ((brushPercent - 2) / 16) * 14)),
+  )
   const inpaintPanel = inpaintOpen && (
     <div
       data-testid={`image-inpaint-surface-${node.id}`}
@@ -1667,7 +1659,16 @@ export function ImageFlowNode({
       />
       <div className="mt-0.5 flex h-9 items-center gap-0.5 px-0.5">
         <label title={inpaintBrushLabel} className="flex h-7 items-center gap-2 px-2 text-muted-foreground">
-          <PaintBrush aria-hidden="true" className="size-3.5 shrink-0" />
+          <span
+            aria-hidden="true"
+            className="flex size-5 shrink-0 items-center justify-center rounded-full border border-dashed border-border/80 bg-background/35"
+          >
+            <span
+              data-testid={`image-inpaint-brush-preview-${node.id}`}
+              className="rounded-full bg-foreground transition-[width,height] duration-150 ease-out"
+              style={{ width: `${brushPreviewSize}px`, height: `${brushPreviewSize}px` }}
+            />
+          </span>
           <input
             type="range"
             min={2}
@@ -1676,6 +1677,7 @@ export function ImageFlowNode({
             value={brushPercent}
             disabled={busy}
             aria-label={inpaintBrushLabel}
+            aria-valuetext={`${brushPercent}%`}
             className="h-7 w-16 cursor-pointer accent-foreground disabled:cursor-default disabled:opacity-50"
             onChange={(event) => setBrushPercent(Number(event.target.value))}
           />
@@ -1699,7 +1701,6 @@ export function ImageFlowNode({
         </IconTooltipButton>
         <IconTooltipButton
           label={t('production.nodes.inpaintCancel')}
-          disabled={busy}
           className="rounded-full"
           onClick={exitInpaint}
         >

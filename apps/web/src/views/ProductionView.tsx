@@ -12,6 +12,8 @@ import {
   type OnNodesChange,
   type ReactFlowInstance,
   SelectionMode,
+  useViewport,
+  ViewportPortal,
 } from '@xyflow/react'
 import '@xyflow/react/dist/style.css'
 import {
@@ -109,6 +111,20 @@ type EntityPickerState = {
   y: number
   flowX: number
   flowY: number
+}
+
+function InpaintBackdrop() {
+  const { x, y, zoom } = useViewport()
+  return (
+    <ViewportPortal>
+      <div
+        aria-hidden="true"
+        data-testid="production-inpaint-backdrop"
+        className="nodrag nopan pointer-events-auto absolute inset-0 z-[1500] origin-top-left cursor-default bg-black/55"
+        style={{ transform: `translate(${-x / zoom}px, ${-y / zoom}px) scale(${1 / zoom})` }}
+      />
+    </ViewportPortal>
+  )
 }
 
 const isDeletableFlowNode = (node: Node): boolean =>
@@ -432,7 +448,60 @@ function ProductionWorkspace({ initialPosition }: { initialPosition: ProductionP
   const [entityPicker, setEntityPicker] = useState<EntityPickerState | null>(null)
   const [nearNodeId, setNearNodeId] = useState<string | null>(null)
   const [connecting, setConnecting] = useState(false)
+  const [inpaintTarget, setInpaintTarget] = useState<{
+    rollId: string
+    nodeId: ProductionImageNodeId
+    assetId: string
+  } | null>(null)
+  const activeRollId = currentRollModel?.roll.id
+  const inpaintNodeId = inpaintTarget !== null &&
+    inpaintTarget.rollId === activeRollId &&
+    currentRollModel?.roll.imageNodes?.some(
+      (node) => node.id === inpaintTarget.nodeId && node.imageAssetId === inpaintTarget.assetId,
+    )
+    ? inpaintTarget.nodeId
+    : null
+  const openInpaint = useCallback((nodeId: ProductionImageNodeId, assetId: string) => {
+    if (activeRollId === undefined) return
+    setContextMenu(null)
+    setEntityPicker(null)
+    setNearNodeId(null)
+    setInpaintTarget({ rollId: activeRollId, nodeId, assetId })
+  }, [activeRollId])
+  const closeInpaint = useCallback((nodeId: ProductionImageNodeId) => {
+    setInpaintTarget((target) => target?.nodeId === nodeId ? null : target)
+  }, [])
+  useEffect(() => {
+    if (inpaintTarget !== null && inpaintNodeId === null) closeInpaint(inpaintTarget.nodeId)
+  }, [closeInpaint, inpaintNodeId, inpaintTarget])
+  const canvasNodes = useMemo(() => {
+    if (inpaintNodeId === null) return rfNodes
+    return rfNodes.map((node) =>
+      node.id === `image:${inpaintNodeId}`
+        ? { ...node, zIndex: 2000, draggable: false, connectable: false }
+        : { ...node, domAttributes: { ...node.domAttributes, inert: true } },
+    )
+  }, [inpaintNodeId, rfNodes])
+
   const flowInstanceRef = useRef<ReactFlowInstance | null>(null)
+  useEffect(() => {
+    if (inpaintNodeId === null) return
+    let secondFrame = 0
+    const firstFrame = window.requestAnimationFrame(() => {
+      secondFrame = window.requestAnimationFrame(() => {
+        flowInstanceRef.current?.fitView({
+          nodes: [{ id: `image:${inpaintNodeId}` }],
+          padding: 0.28,
+          maxZoom: 1,
+          duration: 180,
+        })
+      })
+    })
+    return () => {
+      window.cancelAnimationFrame(firstFrame)
+      window.cancelAnimationFrame(secondFrame)
+    }
+  }, [inpaintNodeId])
   const nearbyFrame = useRef<number | null>(null)
   const nearbyPointer = useRef({ x: 0, y: 0 })
   const flowContainerRef = useRef<HTMLDivElement | null>(null)
@@ -978,8 +1047,38 @@ function ProductionWorkspace({ initialPosition }: { initialPosition: ProductionP
   }, [])
 
   useEffect(() => {
+    if (inpaintNodeId === null) return
+    const onOutsideInteraction = (event: MouseEvent) => {
+      const target = event.target
+      if (
+        target instanceof Element &&
+        target.closest('.react-flow__node')?.getAttribute('data-id') === `image:${inpaintNodeId}`
+      ) return
+      event.preventDefault()
+      event.stopPropagation()
+      if (event.type === 'click') closeInpaint(inpaintNodeId)
+    }
+    const onEscape = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape' || event.isComposing) return
+      event.preventDefault()
+      event.stopPropagation()
+      closeInpaint(inpaintNodeId)
+    }
+    window.addEventListener('click', onOutsideInteraction, true)
+    window.addEventListener('pointerdown', onOutsideInteraction, true)
+    window.addEventListener('contextmenu', onOutsideInteraction, true)
+    window.addEventListener('keydown', onEscape, true)
+    return () => {
+      window.removeEventListener('click', onOutsideInteraction, true)
+      window.removeEventListener('pointerdown', onOutsideInteraction, true)
+      window.removeEventListener('contextmenu', onOutsideInteraction, true)
+      window.removeEventListener('keydown', onEscape, true)
+    }
+  }, [closeInpaint, inpaintNodeId])
+
+  useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
-      if (isEditableTarget(event.target)) return
+      if (inpaintNodeId !== null || isEditableTarget(event.target)) return
       if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'a') {
         event.preventDefault()
         selectAllNodes()
@@ -994,7 +1093,7 @@ function ProductionWorkspace({ initialPosition }: { initialPosition: ProductionP
     }
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
-  }, [clearNodeSelection, selectAllNodes])
+  }, [clearNodeSelection, inpaintNodeId, selectAllNodes])
 
   const menuEntries = useMemo<CanvasMenuEntry[]>(() => {
     if (!contextMenu) return []
@@ -1200,6 +1299,9 @@ function ProductionWorkspace({ initialPosition }: { initialPosition: ProductionP
       production: currentInput.production,
       nearNodeId,
       connecting,
+      inpaintNodeId,
+      openInpaint,
+      closeInpaint,
       removeNode,
       addNode,
       references: rollReferences,
@@ -1232,6 +1334,9 @@ function ProductionWorkspace({ initialPosition }: { initialPosition: ProductionP
     currentRollModel,
     nearNodeId,
     connecting,
+    inpaintNodeId,
+    openInpaint,
+    closeInpaint,
     canvasElement,
     removeNode,
     addNode,
@@ -1379,7 +1484,7 @@ function ProductionWorkspace({ initialPosition }: { initialPosition: ProductionP
               >
                 <ProductionFlowContext.Provider value={flowContext}>
                   <ReactFlow
-                    nodes={rfNodes}
+                    nodes={canvasNodes}
                     edges={rfEdges}
                     nodeTypes={nodeTypes}
                     onInit={(instance) => {
@@ -1402,15 +1507,16 @@ function ProductionWorkspace({ initialPosition }: { initialPosition: ProductionP
                     isValidConnection={isValidConnection}
                     // Flora / Figma 式画布:左键拖空白 = 框选,空格 + 左键或中键
                     // 拖动 = 平移;滚轮平移,触控板捏合 / Ctrl/Cmd + 滚轮 = 缩放。
-                    selectionOnDrag
+                    selectionOnDrag={inpaintNodeId === null}
                     selectionMode={SelectionMode.Partial}
-                    panOnDrag={[1]}
-                    panOnScroll
-                    panActivationKeyCode="Space"
-                    zoomOnPinch
-                    zoomOnScroll
-                    deleteKeyCode={['Delete', 'Backspace']}
-                    nodesConnectable
+                    panOnDrag={inpaintNodeId === null ? [1] : false}
+                    panOnScroll={inpaintNodeId === null}
+                    panActivationKeyCode={inpaintNodeId === null ? 'Space' : null}
+                    zoomOnPinch={inpaintNodeId === null}
+                    zoomOnScroll={inpaintNodeId === null}
+                    zoomOnDoubleClick={inpaintNodeId === null}
+                    deleteKeyCode={inpaintNodeId === null ? ['Delete', 'Backspace'] : null}
+                    nodesConnectable={inpaintNodeId === null}
                     connectionLineStyle={{
                       stroke: 'var(--canvas-edge)',
                       strokeWidth: 2,
@@ -1430,10 +1536,10 @@ function ProductionWorkspace({ initialPosition }: { initialPosition: ProductionP
                       color="var(--canvas-grid-dot)"
                       bgColor="transparent"
                     />
-                    <Controls showInteractive={false} />
+                    {inpaintNodeId === null ? <Controls showInteractive={false} /> : <InpaintBackdrop />}
                   </ReactFlow>
-                  <ProductionToolbar />
-                  {selectedNodes.length > 0 && (
+                  {inpaintNodeId === null && <ProductionToolbar />}
+                  {inpaintNodeId === null && selectedNodes.length > 0 && (
                     <div
                       data-testid="production-selection-status"
                       className="nodrag nopan absolute bottom-5 left-16 z-10 flex items-center gap-2 rounded-full border border-border/60 bg-background/75 py-1 pr-1 pl-3 text-xs text-muted-foreground shadow-[0_12px_35px_-20px_rgba(0,0,0,0.9)] backdrop-blur-xl"

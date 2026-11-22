@@ -5,6 +5,7 @@ import type {
   EntityStore,
   Set,
   ProductionRoll,
+  ProductionImageNodeId,
   ProductionSettings,
   ProductionShot,
   SceneProduction,
@@ -52,6 +53,9 @@ export type ProductionFlowContextValue = {
   production: SceneProduction
   nearNodeId: string | null
   connecting: boolean
+  inpaintNodeId: ProductionImageNodeId | null
+  openInpaint(nodeId: ProductionImageNodeId, assetId: string): void
+  closeInpaint(nodeId: ProductionImageNodeId): void
   /** 仅从当前胶片画布隐藏素材节点,不删除实体或剧本引用。 */
   removeNode(nodeId: string): void
   /** 把素材节点加入当前胶片(隐藏的同名节点会被恢复),可指定画布坐标。 */
