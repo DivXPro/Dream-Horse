@@ -42,6 +42,7 @@ apps/server/data/
 
 # Generated prototypes, screenshots, and visual QA artifacts
 output/
+.tmp/
 
 # Claude Code local scratch: one-off debug probes + local permission settings
 .claude/*.mjs
