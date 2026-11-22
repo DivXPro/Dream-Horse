@@ -139,7 +139,7 @@ export function resolveShootProviderSettings(
 }
 
 /** Flora 风格的矩形画幅图示:只在选项菜单里出现,trigger 只显示数值。 */
-function RatioGlyph({ ratio }: { ratio: string }) {
+export function RatioGlyph({ ratio }: { ratio: string }) {
   const adaptive = ratio === 'adaptive'
   const [width = 1, height = 1] = ratio.split(':').map(Number)
   const scale = 12 / Math.max(width, height)

@@ -62,7 +62,10 @@ import {
   resolveRollReferences,
   shotIdForReferenceHandle,
 } from '../production/flow-model.js'
-import { setProductionImageReferenceNode } from '../production/image-nodes.js'
+import {
+  productionImageNextDefaultName,
+  setProductionImageReferenceNode,
+} from '../production/image-nodes.js'
 import {
   setProductionShootExcludedNode,
   setProductionShootReferenceNode,
@@ -84,6 +87,7 @@ import {
   TextFlowNode,
 } from '../production/nodes.js'
 import { ProductionEmptyState } from '../production/ProductionEmptyState.js'
+import { ProductionImageEditor } from '../production/ProductionImageEditor.js'
 import {
   EntityPickerContent,
   useProductionEntityGroups,
@@ -471,9 +475,46 @@ function ProductionWorkspace({ initialPosition }: { initialPosition: ProductionP
   const closeInpaint = useCallback((nodeId: ProductionImageNodeId) => {
     setInpaintTarget((target) => target?.nodeId === nodeId ? null : target)
   }, [])
+  const [imageEditorTarget, setImageEditorTarget] = useState<{
+    rollId: string
+    nodeId: ProductionImageNodeId
+    position: { x: number; y: number } | undefined
+  } | null>(null)
+  const imageEditorNodeId =
+    imageEditorTarget !== null &&
+    imageEditorTarget.rollId === activeRollId &&
+    currentRollModel?.roll.imageNodes?.some(
+      (node) =>
+        node.id === imageEditorTarget.nodeId && node.imageAssetId !== undefined,
+    )
+      ? imageEditorTarget.nodeId
+      : null
+  const imageEditorNode =
+    currentRollModel?.roll.imageNodes?.find(
+      (node) => node.id === imageEditorNodeId,
+    ) ?? null
+  const openImageEditor = useCallback(
+    (nodeId: ProductionImageNodeId) => {
+      if (activeRollId === undefined) return
+      setContextMenu(null)
+      setEntityPicker(null)
+      setNearNodeId(null)
+      setInpaintTarget(null)
+      setImageEditorTarget({
+        rollId: activeRollId,
+        nodeId,
+        position: rfNodes.find((node) => node.id === `image:${nodeId}`)?.position,
+      })
+    },
+    [activeRollId, rfNodes],
+  )
+  const closeImageEditor = useCallback(() => setImageEditorTarget(null), [])
   useEffect(() => {
     if (inpaintTarget !== null && inpaintNodeId === null) closeInpaint(inpaintTarget.nodeId)
   }, [closeInpaint, inpaintNodeId, inpaintTarget])
+  useEffect(() => {
+    if (imageEditorTarget !== null && imageEditorNodeId === null) closeImageEditor()
+  }, [closeImageEditor, imageEditorNodeId, imageEditorTarget])
   const canvasNodes = useMemo(() => {
     if (inpaintNodeId === null) return rfNodes
     return rfNodes.map((node) =>
@@ -560,7 +601,7 @@ function ProductionWorkspace({ initialPosition }: { initialPosition: ProductionP
 
   const updateNearbyNode = useCallback(
     (event: React.PointerEvent<HTMLDivElement>) => {
-      if (connecting) return
+      if (connecting || imageEditorNodeId !== null) return
       nearbyPointer.current = { x: event.clientX, y: event.clientY }
       flowContainerRef.current = event.currentTarget
       if (nearbyFrame.current !== null) return
@@ -585,7 +626,7 @@ function ProductionWorkspace({ initialPosition }: { initialPosition: ProductionP
         setNearNodeId((current) => (current === next ? current : next))
       })
     },
-    [connecting, nearNodeId, rfNodes],
+    [connecting, imageEditorNodeId, nearNodeId, rfNodes],
   )
 
   const clearNearbyNode = useCallback(() => {
@@ -948,6 +989,7 @@ function ProductionWorkspace({ initialPosition }: { initialPosition: ProductionP
       if (!latest) return
       const now = Date.now()
       const id = createId('pimage') as ProductionImageNodeId
+      const name = productionImageNextDefaultName(latest.imageNodes ?? [], 'generate')
       const rollAspectRatio = rollShootSettings(latest, settings).aspectRatio
       const aspectRatio =
         rollAspectRatio !== undefined && rollAspectRatio !== 'adaptive'
@@ -959,7 +1001,7 @@ function ProductionWorkspace({ initialPosition }: { initialPosition: ProductionP
           ...(latest.imageNodes ?? []),
           {
             id,
-            name: t('production.imageDefaultName', { index: (latest.imageNodes?.length ?? 0) + 1 }),
+            name: t(name.key, name.params),
             kind: 'generate',
             prompt: '',
             aspectRatio,
@@ -1078,7 +1120,13 @@ function ProductionWorkspace({ initialPosition }: { initialPosition: ProductionP
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
-      if (inpaintNodeId !== null || isEditableTarget(event.target)) return
+      if (
+        inpaintNodeId !== null ||
+        imageEditorNodeId !== null ||
+        isEditableTarget(event.target)
+      ) {
+        return
+      }
       if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'a') {
         event.preventDefault()
         selectAllNodes()
@@ -1093,7 +1141,7 @@ function ProductionWorkspace({ initialPosition }: { initialPosition: ProductionP
     }
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
-  }, [clearNodeSelection, inpaintNodeId, selectAllNodes])
+  }, [clearNodeSelection, imageEditorNodeId, inpaintNodeId, selectAllNodes])
 
   const menuEntries = useMemo<CanvasMenuEntry[]>(() => {
     if (!contextMenu) return []
@@ -1302,6 +1350,9 @@ function ProductionWorkspace({ initialPosition }: { initialPosition: ProductionP
       inpaintNodeId,
       openInpaint,
       closeInpaint,
+      imageEditorNodeId,
+      openImageEditor,
+      closeImageEditor,
       removeNode,
       addNode,
       references: rollReferences,
@@ -1337,6 +1388,9 @@ function ProductionWorkspace({ initialPosition }: { initialPosition: ProductionP
     inpaintNodeId,
     openInpaint,
     closeInpaint,
+    imageEditorNodeId,
+    openImageEditor,
+    closeImageEditor,
     canvasElement,
     removeNode,
     addNode,
@@ -1507,16 +1561,24 @@ function ProductionWorkspace({ initialPosition }: { initialPosition: ProductionP
                     isValidConnection={isValidConnection}
                     // Flora / Figma 式画布:左键拖空白 = 框选,空格 + 左键或中键
                     // 拖动 = 平移;滚轮平移,触控板捏合 / Ctrl/Cmd + 滚轮 = 缩放。
-                    selectionOnDrag={inpaintNodeId === null}
+                    selectionOnDrag={inpaintNodeId === null && imageEditorNodeId === null}
                     selectionMode={SelectionMode.Partial}
-                    panOnDrag={inpaintNodeId === null ? [1] : false}
-                    panOnScroll={inpaintNodeId === null}
-                    panActivationKeyCode={inpaintNodeId === null ? 'Space' : null}
-                    zoomOnPinch={inpaintNodeId === null}
-                    zoomOnScroll={inpaintNodeId === null}
-                    zoomOnDoubleClick={inpaintNodeId === null}
-                    deleteKeyCode={inpaintNodeId === null ? ['Delete', 'Backspace'] : null}
-                    nodesConnectable={inpaintNodeId === null}
+                    panOnDrag={
+                      inpaintNodeId === null && imageEditorNodeId === null ? [1] : false
+                    }
+                    panOnScroll={inpaintNodeId === null && imageEditorNodeId === null}
+                    panActivationKeyCode={
+                      inpaintNodeId === null && imageEditorNodeId === null ? 'Space' : null
+                    }
+                    zoomOnPinch={inpaintNodeId === null && imageEditorNodeId === null}
+                    zoomOnScroll={inpaintNodeId === null && imageEditorNodeId === null}
+                    zoomOnDoubleClick={inpaintNodeId === null && imageEditorNodeId === null}
+                    deleteKeyCode={
+                      inpaintNodeId === null && imageEditorNodeId === null
+                        ? ['Delete', 'Backspace']
+                        : null
+                    }
+                    nodesConnectable={inpaintNodeId === null && imageEditorNodeId === null}
                     connectionLineStyle={{
                       stroke: 'var(--canvas-edge)',
                       strokeWidth: 2,
@@ -1577,6 +1639,10 @@ function ProductionWorkspace({ initialPosition }: { initialPosition: ProductionP
                   <EntityPickerMenu
                     picker={entityPicker}
                     onClose={() => setEntityPicker(null)}
+                  />
+                  <ProductionImageEditor
+                    source={imageEditorNode}
+                    sourcePosition={imageEditorTarget?.position}
                   />
                 </ProductionFlowContext.Provider>
               </div>

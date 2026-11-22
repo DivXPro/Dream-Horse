@@ -1,20 +1,71 @@
 import { createId } from '@dreamloom/script-core'
 import type { ProductionImageNode, ProductionRoll } from '@dreamloom/script-core'
 
+export type ProductionImageNodeKind = NonNullable<ProductionImageNode['kind']>
+
+const PRODUCTION_IMAGE_DEFAULT_NAME_KEYS: Record<ProductionImageNodeKind, string> = {
+  generate: 'production.nodes.generateImageName',
+  upload: 'production.nodes.uploadImageName',
+  composite: 'production.nodes.compositeImageName',
+}
+
+export function productionImageNodeKind(node: ProductionImageNode): ProductionImageNodeKind {
+  return node.kind ?? 'generate'
+}
+
+function compareProductionImageNodes(a: ProductionImageNode, b: ProductionImageNode): number {
+  return a.createdAt - b.createdAt || a.id.localeCompare(b.id)
+}
+
+/** Default label for a node, numbered within its own kind (generate/upload/edit). */
+export function productionImageDefaultName(
+  nodes: readonly ProductionImageNode[],
+  nodeId: ProductionImageNode['id'],
+): { key: string; params: { index: number } } | null {
+  const ordered = [...nodes].sort(compareProductionImageNodes)
+  const targetIndex = ordered.findIndex((node) => node.id === nodeId)
+  if (targetIndex < 0) return null
+  const target = ordered[targetIndex]!
+  const kind = productionImageNodeKind(target)
+  const index = ordered
+    .slice(0, targetIndex + 1)
+    .filter((node) => productionImageNodeKind(node) === kind).length
+  return {
+    key: PRODUCTION_IMAGE_DEFAULT_NAME_KEYS[kind],
+    params: { index },
+  }
+}
+
+/** Default label for a node that is about to be added to the roll. */
+export function productionImageNextDefaultName(
+  nodes: readonly ProductionImageNode[],
+  kind: ProductionImageNodeKind,
+): { key: string; params: { index: number } } {
+  return {
+    key: PRODUCTION_IMAGE_DEFAULT_NAME_KEYS[kind],
+    params: {
+      index: nodes.filter((node) => productionImageNodeKind(node) === kind).length + 1,
+    },
+  }
+}
+
 export type ProductionImageNodePatch = Partial<
   Pick<
     ProductionImageNode,
     | 'name'
+    | 'kind'
     | 'prompt'
     | 'aspectRatio'
     | 'imageAssetId'
     | 'referenceAssetIds'
     | 'referenceNodeIds'
+    | 'editor'
   >
 >
 
 /** All known versions in display order, including the current asset. */
 export function productionImageVersions(node: ProductionImageNode): string[] {
+  if (node.kind === 'composite') return node.imageAssetId ? [node.imageAssetId] : []
   const versions = [...(node.imageVersionAssetIds ?? [])]
   if (node.imageAssetId && !versions.includes(node.imageAssetId)) versions.push(node.imageAssetId)
   return [...new Set(versions)]
@@ -34,6 +85,7 @@ export function patchProductionImageNode(
     return null
   }
   const imageChanged =
+    (patch.kind ?? previous.kind) !== 'composite' &&
     patch.imageAssetId !== undefined && patch.imageAssetId !== previous.imageAssetId
   const nextVersions = imageChanged
     ? [...new Set([...productionImageVersions(previous), patch.imageAssetId!])]
@@ -78,16 +130,19 @@ export function productionImageReferences(
   options?: { nodeIds?: readonly string[] },
 ): { assetId: string; label: { key: string; params?: Record<string, unknown> } }[] {
   const allowed = options?.nodeIds === undefined ? null : new Set(options.nodeIds)
-  return [...(roll.imageNodes ?? [])]
-    .sort((a, b) => a.createdAt - b.createdAt || a.id.localeCompare(b.id))
-    .flatMap((node, index) => {
+  const nodes = roll.imageNodes ?? []
+  return [...nodes]
+    .sort(compareProductionImageNodes)
+    .flatMap((node) => {
       if (allowed !== null && !allowed.has(`image:${node.id}`)) return []
       if (!node.imageAssetId) return []
       const name = node.name?.trim()
+      const defaultName = productionImageDefaultName(nodes, node.id)
+      if (defaultName === null) return []
       return [
         name
           ? { assetId: node.imageAssetId, label: { key: 'production.imageName', params: { name } } }
-          : { assetId: node.imageAssetId, label: { key: 'production.imageDefaultName', params: { index: index + 1 } } },
+          : { assetId: node.imageAssetId, label: defaultName },
       ]
     })
 }

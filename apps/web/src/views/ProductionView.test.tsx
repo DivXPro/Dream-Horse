@@ -1,5 +1,6 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { Group as KonvaGroup } from 'konva/lib/Group'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import { ThemeProvider } from 'next-themes'
 import {
@@ -36,9 +37,91 @@ const xyflowMocks = vi.hoisted(() => ({
   connectionHandlers: vi.fn(),
 }))
 
+const konvaMocks = vi.hoisted(() => ({
+  findOne: vi.fn<(selector: string) => KonvaGroup | null>(),
+  transformerNodes: vi.fn<(nodes: KonvaGroup[]) => void>(),
+}))
+
 vi.mock('sonner', () => ({
   toast: { success: vi.fn(), info: vi.fn(), error: vi.fn() },
 }))
+
+vi.mock('react-konva', async () => {
+  const React = await import('react')
+  const Stage = React.forwardRef(function Stage(
+    props: { children?: React.ReactNode },
+    ref,
+  ) {
+    React.useImperativeHandle(ref, () => ({
+      toDataURL: () => 'data:image/png;base64,AAAA',
+      draw: () => undefined,
+      findOne: konvaMocks.findOne,
+      getIntersection: () => null,
+      getPointerPosition: () => null,
+    }))
+    return (
+      <div data-testid="konva-stage">
+        <canvas />
+        {props.children}
+      </div>
+    )
+  })
+  const Group = ({
+    children,
+    name,
+    clipWidth,
+    clipHeight,
+  }: {
+    children?: React.ReactNode
+    name?: string
+    clipWidth?: number
+    clipHeight?: number
+  }) => (
+    <div
+      data-konva-group={name}
+      data-clip-width={clipWidth}
+      data-clip-height={clipHeight}
+    >
+      {children}
+    </div>
+  )
+  const Transformer = React.forwardRef(function Transformer(_props, ref) {
+    React.useImperativeHandle(ref, () => ({
+      nodes: konvaMocks.transformerNodes,
+      getLayer: () => null,
+      visible: () => true,
+    }))
+    return null
+  })
+  const Rect = React.forwardRef(function Rect(props: {
+    name?: string
+    onTransformStart?(): void
+    onTransform?(): void
+    onTransformEnd?(): void
+  }, ref) {
+    const [node] = React.useState(() => new KonvaGroup({ name: props.name ?? '' }))
+    React.useImperativeHandle(ref, () => node)
+    return props.name === 'image-editor-selection-bounds' ? (
+      <div
+        data-testid={props.name}
+        onMouseDown={props.onTransformStart}
+        onMouseMove={props.onTransform}
+        onMouseUp={props.onTransformEnd}
+      />
+    ) : null
+  })
+  return {
+    Stage,
+    Layer: Group,
+    Group,
+    Rect,
+    Ellipse: () => null,
+    Image: () => null,
+    Text: () => null,
+    Line: () => null,
+    Transformer,
+  }
+})
 
 // jsdom 里 React Flow 真身无法布局(需要 ResizeObserver/DOM 测量),
 // 用渲染节点组件的桩替代;节点组件本身仍走完整逻辑。
@@ -423,6 +506,10 @@ vi.mock('@xyflow/react', async () => {
 })
 
 afterEach(cleanup)
+afterEach(() => {
+  konvaMocks.findOne.mockReset()
+  konvaMocks.transformerNodes.mockClear()
+})
 
 beforeEach(() => {
   location.hash = '#/dramas/drama_test/production'
@@ -3239,6 +3326,9 @@ describe('ProductionView 开拍链路(按卷)', () => {
       'aria-label',
       '播放视频',
     )
+    expect(within(shootA).getByTestId(`flow-video-play-${rollA.id}`)).toHaveClass(
+      'pointer-events-none', 'opacity-0', 'group-hover/flow:opacity-100',
+    )
     expect(
       within(within(shootA).getByTestId(`flow-shoot-node-${rollA.id}-toolbar`)).queryByTestId(
         `flow-shoot-${rollA.id}`,
@@ -3331,7 +3421,9 @@ describe('ProductionView 开拍链路(按卷)', () => {
     renderView(session, entityStore, fakeApi(() => [done]))
 
     const shoot = await screen.findByTestId(`flow-shoot-node-${roll.id}`)
-    const expand = await within(shoot).findByTestId(`flow-video-expand-${roll.id}`)
+    fireEvent.mouseEnter(shoot)
+    const toolbar = within(shoot).getByRole('toolbar', { name: '节点操作' })
+    const expand = within(toolbar).getByTestId(`flow-video-expand-${roll.id}`)
     expect(expand).toHaveAttribute('aria-label', '放大播放')
     fireEvent.click(expand)
 
@@ -3736,7 +3828,7 @@ describe('ProductionView 图片节点', () => {
     const nodeId = session.getProductionRoll(rollA.id)?.imageNodes?.[0]?.id
     expect(nodeId).toBeDefined()
     expect(session.getProductionRoll(rollA.id)?.imageNodes?.[0]?.kind).toBe('generate')
-    expect(session.getProductionRoll(rollA.id)?.imageNodes?.[0]?.name).toBe('图片 1')
+    expect(session.getProductionRoll(rollA.id)?.imageNodes?.[0]?.name).toBe('生成图 1')
     expect(session.getProductionRoll(rollB.id)?.imageNodes).toBeUndefined()
     expect(await screen.findByTestId(`rf-node-image:${nodeId}`)).toBeInTheDocument()
     expect(screen.queryByTestId(`rf-edge-image:${nodeId}->shoot`)).not.toBeInTheDocument()
@@ -3779,15 +3871,33 @@ describe('ProductionView 图片节点', () => {
 
     const [generateNode, uploadNode] = session.getProductionRoll(roll.id)?.imageNodes ?? []
     expect(generateNode?.kind).toBe('generate')
+    expect(generateNode?.name).toBe('生成图 1')
     expect(uploadNode?.kind).toBe('upload')
+    expect(uploadNode?.name).toBe('上传图 1')
     expect(uploadNode?.imageAssetId).toBe('asset_toolbar_upload')
 
     const generateCard = await screen.findByTestId(`flow-image-node-${generateNode!.id}`)
+    expect(within(generateCard).getByTestId(`image-kind-icon-${generateNode!.id}`)).toHaveAttribute(
+      'data-image-kind',
+      'generate',
+    )
+    expect(within(generateCard).getByTestId(`image-kind-icon-${generateNode!.id}`)).toHaveAttribute(
+      'data-image-icon',
+      'image',
+    )
     expect(within(generateCard).getByTestId(`image-empty-prompt-${generateNode!.id}`)).toBeInTheDocument()
     expect(within(generateCard).queryByTestId(`image-upload-input-${generateNode!.id}`)).not.toBeInTheDocument()
     expect(within(generateCard).queryByTestId(`image-reference-picker-${generateNode!.id}`)).not.toBeInTheDocument()
 
     const uploadCard = await screen.findByTestId(`flow-image-node-${uploadNode!.id}`)
+    expect(within(uploadCard).getByTestId(`image-kind-icon-${uploadNode!.id}`)).toHaveAttribute(
+      'data-image-kind',
+      'upload',
+    )
+    expect(within(uploadCard).getByTestId(`image-kind-icon-${uploadNode!.id}`)).toHaveAttribute(
+      'data-image-icon',
+      'image',
+    )
     expect(within(uploadCard).getByRole('img', { name: '图片节点参考图' })).toHaveAttribute(
       'src',
       '/api/assets/asset_toolbar_upload',
@@ -3797,6 +3907,861 @@ describe('ProductionView 图片节点', () => {
     expect(within(uploadCard).queryByTestId(`image-empty-prompt-${uploadNode!.id}`)).not.toBeInTheDocument()
     expect(within(uploadCard).queryByRole('button', { name: '生成图片' })).not.toBeInTheDocument()
     expect(within(uploadCard).queryByRole('button', { name: '图片生成画幅' })).not.toBeInTheDocument()
+  })
+
+  test.each(['upload', 'generate'] as const)('编辑 %s 图片会新建可连线的合成卡并保留原图', async (kind) => {
+    const { session, entityStore } = makeWorld()
+    const upload = vi.fn(async () => ({ assetId: 'asset_composite' }))
+    const source = imageNode('pimage_source', {
+      kind,
+      name: '原图',
+      imageAssetId: 'asset_source',
+      imageVersionAssetIds: ['asset_original', 'asset_source'],
+      editor: {
+        version: 1,
+        width: 100,
+        height: 100,
+        sourceAssetId: 'asset_original',
+        layers: [],
+      },
+    })
+    const roll = addRoll(session, {
+      sceneId: 'scene_001' as SceneId,
+      imageNodes: [source],
+    })
+    const shot = upsertProductionShot(session, { rollId: roll.id })
+    const originalImage = window.Image
+    class MockImage {
+      naturalWidth = 1200
+      naturalHeight = 800
+      crossOrigin = ''
+      onload: (() => void) | null = null
+      onerror: (() => void) | null = null
+      set src(_value: string) {
+        queueMicrotask(() => this.onload?.())
+      }
+    }
+    vi.stubGlobal('Image', MockImage)
+    try {
+      renderView(session, entityStore, {
+        fetchFn: fakeApi(() => []).fetchFn,
+        upload,
+      })
+
+      const card = await screen.findByTestId('flow-image-node-pimage_source')
+      fireEvent.mouseEnter(card)
+      fireEvent.click(within(card).getByTestId('image-edit-pimage_source'))
+
+      const editor = await screen.findByTestId('production-image-editor')
+      fireEvent.click(within(editor).getByTestId('image-editor-add-text'))
+      const inlineText = await within(editor).findByTestId('image-editor-inline-text')
+      await waitFor(() => expect(inlineText).toHaveFocus())
+      fireEvent.change(inlineText, { target: { value: '合成标题' } })
+      expect(
+        within(editor).queryByTestId('production-image-editor-save'),
+      ).not.toBeInTheDocument()
+      fireEvent.click(within(editor).getByTestId('production-image-editor-close'))
+
+      await waitFor(() =>
+        expect(session.getProductionRoll(roll.id)?.imageNodes).toHaveLength(2),
+      )
+      expect(upload).toHaveBeenCalledWith(expect.any(Blob), 'production_image')
+
+      const [unchangedSource, composite] = session.getProductionRoll(roll.id)?.imageNodes ?? []
+      expect(unchangedSource).toEqual(source)
+      expect(composite).toMatchObject({
+        kind: 'composite',
+        imageAssetId: 'asset_composite',
+        name: '编辑图 1',
+        referenceNodeIds: [`image:${source.id}`],
+      })
+      expect(composite?.imageVersionAssetIds).toBeUndefined()
+      expect(composite?.editor?.sourceAssetId).toBe('asset_source')
+      expect(composite?.editor?.layers).toHaveLength(2)
+      expect(composite?.editor?.layers[1]).toMatchObject({
+        type: 'text',
+        text: '合成标题',
+      })
+
+      const compositeCard = await screen.findByTestId(`flow-image-node-${composite!.id}`)
+      expect(within(compositeCard).getByTestId(`image-kind-icon-${composite!.id}`)).toHaveAttribute(
+        'data-image-kind',
+        'composite',
+      )
+      expect(within(compositeCard).getByTestId(`image-kind-icon-${composite!.id}`)).toHaveAttribute(
+        'data-image-icon',
+        'stack',
+      )
+      expect(
+        await screen.findByTestId(
+          `rf-edge-image:${source.id}->image:${composite!.id}:image`,
+        ),
+      ).toBeInTheDocument()
+
+      const { onConnect, isValidConnection } = xyflowMocks.connectionHandlers.mock.lastCall![0]
+      const connection = {
+        source: `image:${composite!.id}`,
+        target: 'roll',
+        targetHandle: `image:shot:${shot.id}`,
+      }
+      expect(isValidConnection(connection)).toBe(true)
+      act(() => onConnect(connection))
+      expect(session.getProductionShot(shot.id)?.referenceNodeIds).toEqual([
+        `image:${composite!.id}`,
+      ])
+    } finally {
+      vi.stubGlobal('Image', originalImage)
+    }
+  })
+
+  test('合成卡自动保存到原节点且不新增图片版本', async () => {
+    const { session, entityStore } = makeWorld()
+    const upload = vi.fn(async () => ({ assetId: 'asset_composite_v2' }))
+    const composite = imageNode('pimage_composite', {
+      name: '合成 1',
+      kind: 'composite',
+      imageAssetId: 'asset_composite_v1',
+      imageVersionAssetIds: ['asset_composite_old', 'asset_composite_v1'],
+      editor: {
+        version: 1,
+        width: 1200,
+        height: 800,
+        sourceAssetId: 'asset_source',
+        layers: [
+          {
+            id: 'piedlayer_source',
+            type: 'image',
+            assetId: 'asset_source',
+            x: 0,
+            y: 0,
+            width: 1200,
+            height: 800,
+            rotation: 0,
+            opacity: 1,
+          },
+        ],
+      },
+    })
+    const roll = addRoll(session, {
+      sceneId: 'scene_001' as SceneId,
+      imageNodes: [composite],
+    })
+    renderView(session, entityStore, {
+      fetchFn: fakeApi(() => []).fetchFn,
+      upload,
+    })
+
+    const card = await screen.findByTestId('flow-image-node-pimage_composite')
+    fireEvent.mouseEnter(card)
+    fireEvent.click(within(card).getByTestId('image-edit-pimage_composite'))
+    const editor = await screen.findByTestId('production-image-editor')
+    const frame = await within(editor).findByTestId('image-editor-frame-properties')
+    const width = within(frame).getByRole('textbox', { name: '画布宽度' })
+    expect(within(frame).getByRole('slider', { name: '画布宽度' })).toBeInTheDocument()
+    fireEvent.change(width, { target: { value: '900' } })
+    fireEvent.blur(width)
+    fireEvent.click(within(editor).getByTestId('image-editor-add-text'))
+    const inlineText = await within(editor).findByTestId('image-editor-inline-text')
+    fireEvent.change(inlineText, { target: { value: '新版本标题' } })
+
+    await waitFor(() =>
+      expect(session.getProductionRoll(roll.id)?.imageNodes?.[0]?.imageAssetId).toBe(
+        'asset_composite_v2',
+      ),
+      { timeout: 2500 },
+    )
+    const nodes = session.getProductionRoll(roll.id)?.imageNodes ?? []
+    expect(nodes).toHaveLength(1)
+    expect(nodes[0]?.editor).toMatchObject({ width: 900, height: 600 })
+    expect(nodes[0]?.imageVersionAssetIds).toEqual([
+      'asset_composite_old',
+      'asset_composite_v1',
+    ])
+    expect(within(card).queryByTestId('image-version-strip-pimage_composite')).not.toBeInTheDocument()
+    expect(within(card).queryByTestId('image-prompt-surface-pimage_composite')).not.toBeInTheDocument()
+    expect(upload).toHaveBeenCalledWith(expect.any(Blob), 'production_image')
+  })
+
+  test('图片编辑器撤销、重做和分支编辑会更新画布与保存结果', async () => {
+    const { session, entityStore } = makeWorld()
+    const composite = imageNode('pimage_history', {
+      kind: 'composite',
+      imageAssetId: 'asset_composite',
+      editor: { version: 1, width: 1200, height: 800, sourceAssetId: 'asset_source', layers: [] },
+    })
+    const roll = addRoll(session, { sceneId: 'scene_001' as SceneId, imageNodes: [composite] })
+    renderView(session, entityStore, {
+      fetchFn: fakeApi(() => []).fetchFn,
+      upload: vi.fn(async () => ({ assetId: 'asset_history' })),
+    })
+
+    const card = await screen.findByTestId('flow-image-node-pimage_history')
+    fireEvent.mouseEnter(card)
+    fireEvent.click(within(card).getByTestId('image-edit-pimage_history'))
+    const editor = await screen.findByTestId('production-image-editor')
+    const frame = within(editor).getByTestId('image-editor-frame-properties')
+    const width = within(frame).getByRole('textbox', { name: '画布宽度' })
+    const slider = within(frame).getByRole('slider', { name: '画布宽度' })
+    const undo = within(editor).getByTestId('image-editor-undo')
+    const redo = within(editor).getByTestId('image-editor-redo')
+    expect(editor).toHaveClass('bg-neutral-950')
+    expect(
+      within(editor).getByTestId('image-editor-layers-panel'),
+    ).toHaveClass('h-full')
+    expect(
+      screen
+        .getByTestId('konva-stage')
+        .querySelector('[data-konva-group="image-editor-frame-content"]'),
+    ).not.toHaveAttribute('data-clip-width')
+    const stage = screen.getByTestId('konva-stage')
+    const frameBackground = stage.querySelector(
+      '[data-konva-group="image-editor-frame-background"]',
+    )
+    const frameBoundary = stage.querySelector(
+      '[data-konva-group="image-editor-frame-boundary"]',
+    )
+    const frameContent = stage.querySelector(
+      '[data-konva-group="image-editor-frame-content"]',
+    )
+    expect(frameBackground?.compareDocumentPosition(frameBoundary!)).toBe(
+      Node.DOCUMENT_POSITION_FOLLOWING,
+    )
+    expect(frameBoundary?.compareDocumentPosition(frameContent!)).toBe(
+      Node.DOCUMENT_POSITION_FOLLOWING,
+    )
+    expect(
+      within(editor).queryByTestId('production-image-editor-save-state'),
+    ).not.toBeInTheDocument()
+    const close = within(editor).getByTestId('production-image-editor-close')
+    expect(close).toHaveAttribute('aria-keyshortcuts', 'Escape')
+    expect(close).toHaveTextContent('Esc')
+    expect(close).toHaveClass('rounded-full', 'backdrop-blur-xl')
+    expect(close.parentElement).toHaveClass(
+      'absolute',
+      'left-1/2',
+      '-translate-x-1/2',
+    )
+    expect(within(editor).getByTestId('image-editor-toolbar')).toHaveClass(
+      'rounded-2xl',
+      'bg-black/55',
+      'backdrop-blur-2xl',
+    )
+    expect(undo).toBeDisabled()
+    expect(redo).toBeDisabled()
+
+    fireEvent.pointerDown(slider)
+    fireEvent.change(slider, { target: { value: '1000' } })
+    fireEvent.change(slider, { target: { value: '900' } })
+    fireEvent.pointerUp(slider)
+    expect(width).toHaveValue('900')
+    fireEvent.keyDown(editor, { key: 'z', metaKey: true })
+    expect(width).toHaveValue('1200')
+    fireEvent.keyDown(editor, { key: 'Z', ctrlKey: true, shiftKey: true })
+    expect(width).toHaveValue('900')
+    fireEvent.click(undo)
+    expect(width).toHaveValue('1200')
+    fireEvent.keyDown(editor, { key: 'y', ctrlKey: true })
+    expect(width).toHaveValue('900')
+    fireEvent.click(undo)
+    fireEvent.click(redo)
+    expect(width).toHaveValue('900')
+    fireEvent.click(undo)
+
+    fireEvent.change(width, { target: { value: '600' } })
+    fireEvent.blur(width)
+    expect(redo).toBeDisabled()
+    fireEvent.click(within(editor).getByTestId('production-image-editor-close'))
+    await waitFor(() => expect(screen.queryByTestId('production-image-editor')).not.toBeInTheDocument())
+    expect(session.getProductionRoll(roll.id)?.imageNodes?.[0]?.editor?.width).toBe(600)
+  })
+
+  test('图片编辑器自动保存进行中撤销后会保存撤销后的状态', async () => {
+    const { session, entityStore } = makeWorld()
+    const composite = imageNode('pimage_pending_undo', {
+      kind: 'composite',
+      imageAssetId: 'asset_composite',
+      editor: { version: 1, width: 1200, height: 800, sourceAssetId: 'asset_source', layers: [] },
+    })
+    let finishUpload!: (value: { assetId: string }) => void
+    const pendingUpload = new Promise<{ assetId: string }>((resolve) => { finishUpload = resolve })
+    const upload = vi.fn(async () => ({ assetId: 'asset_undone' }))
+      .mockReturnValueOnce(pendingUpload)
+    const roll = addRoll(session, { sceneId: 'scene_001' as SceneId, imageNodes: [composite] })
+    renderView(session, entityStore, { fetchFn: fakeApi(() => []).fetchFn, upload })
+
+    const card = await screen.findByTestId('flow-image-node-pimage_pending_undo')
+    fireEvent.mouseEnter(card)
+    fireEvent.click(within(card).getByTestId('image-edit-pimage_pending_undo'))
+    const editor = await screen.findByTestId('production-image-editor')
+    const width = within(editor).getByRole('textbox', { name: '画布宽度' })
+    fireEvent.change(width, { target: { value: '900' } })
+    fireEvent.blur(width)
+    await waitFor(() => expect(upload).toHaveBeenCalledTimes(1), { timeout: 2500 })
+
+    fireEvent.click(within(editor).getByTestId('image-editor-undo'))
+    expect(width).toHaveValue('1200')
+    await act(async () => finishUpload({ assetId: 'asset_pending' }))
+    await waitFor(() => expect(session.getProductionRoll(roll.id)?.imageNodes?.[0]).toMatchObject({
+      id: composite.id,
+      imageAssetId: 'asset_undone',
+      editor: { width: 1200, height: 800 },
+    }), { timeout: 2500 })
+    expect(upload).toHaveBeenCalledTimes(2)
+    expect(session.getProductionRoll(roll.id)?.imageNodes?.[0]?.imageVersionAssetIds).toBeUndefined()
+  })
+
+  test('图层列表显示缩略图和常驻操作按钮', async () => {
+    const { session, entityStore } = makeWorld()
+    const composite = imageNode('pimage_layer_rows', {
+      kind: 'composite',
+      imageAssetId: 'asset_composite',
+      editor: {
+        version: 1,
+        width: 1200,
+        height: 800,
+        sourceAssetId: 'asset_source',
+        layers: [
+          {
+            id: 'piedlayer_image',
+            type: 'image',
+            assetId: 'asset_source',
+            x: 0,
+            y: 0,
+            width: 1200,
+            height: 800,
+            rotation: 0,
+            opacity: 1,
+          },
+          {
+            id: 'piedlayer_text',
+            type: 'text',
+            text: 'SHOT ONE',
+            x: 80,
+            y: 80,
+            width: 320,
+            fontSize: 48,
+            color: '#ffffff',
+            rotation: 0,
+            opacity: 1,
+          },
+          {
+            id: 'piedlayer_brush',
+            type: 'brush',
+            strokes: [{
+              color: '#ff5a3c',
+              width: 12,
+              points: [{ x: 100, y: 100 }, { x: 220, y: 180 }],
+            }],
+            opacity: 1,
+          },
+        ],
+      },
+    })
+    addRoll(session, {
+      sceneId: 'scene_001' as SceneId,
+      imageNodes: [composite],
+    })
+    renderView(session, entityStore, {
+      fetchFn: fakeApi(() => []).fetchFn,
+      upload: vi.fn(async () => ({ assetId: 'asset_unused' })),
+    })
+
+    const card = await screen.findByTestId('flow-image-node-pimage_layer_rows')
+    fireEvent.mouseEnter(card)
+    fireEvent.click(within(card).getByTestId('image-edit-pimage_layer_rows'))
+    const editor = await screen.findByTestId('production-image-editor')
+
+    const imageRow = within(editor).getByTestId('image-editor-layer-piedlayer_image')
+    const textRow = within(editor).getByTestId('image-editor-layer-piedlayer_text')
+    const brushRow = within(editor).getByTestId('image-editor-layer-piedlayer_brush')
+    expect(
+      within(imageRow).getByTestId('image-editor-layer-thumbnail-piedlayer_image')
+        .querySelector('img'),
+    ).toBeInTheDocument()
+    expect(
+      within(textRow).getByTestId('image-editor-layer-thumbnail-piedlayer_text'),
+    ).toHaveTextContent('SHOT ONE')
+    expect(
+      within(brushRow).getByTestId('image-editor-layer-thumbnail-piedlayer_brush')
+        .querySelector('polyline'),
+    ).toHaveAttribute('stroke', '#ff5a3c')
+
+    for (const layerId of ['piedlayer_image', 'piedlayer_text', 'piedlayer_brush']) {
+      const row = within(editor).getByTestId(`image-editor-layer-${layerId}`)
+      expect(
+        within(row).getByTestId(`image-editor-layer-visibility-${layerId}`),
+      ).toBeInTheDocument()
+      expect(
+        within(row).getByTestId(`image-editor-layer-actions-${layerId}`),
+      ).toBeInTheDocument()
+      expect(
+        within(row).getByTestId(`image-editor-layer-drag-${layerId}`),
+      ).toBeInTheDocument()
+    }
+  })
+
+  test('图片编辑器工具栏提供形状与矢量，不再提供涂抹', async () => {
+    const { session, entityStore } = makeWorld()
+    const composite = imageNode('pimage_shape_tools', {
+      kind: 'composite',
+      imageAssetId: 'asset_composite',
+      editor: {
+        version: 1,
+        width: 1200,
+        height: 800,
+        sourceAssetId: 'asset_source',
+        layers: [
+          {
+            id: 'piedlayer_source',
+            type: 'image',
+            assetId: 'asset_source',
+            x: 0,
+            y: 0,
+            width: 1200,
+            height: 800,
+            rotation: 0,
+            opacity: 1,
+          },
+        ],
+      },
+    })
+    addRoll(session, {
+      sceneId: 'scene_001' as SceneId,
+      imageNodes: [composite],
+    })
+    renderView(session, entityStore, {
+      fetchFn: fakeApi(() => []).fetchFn,
+      upload: vi.fn(async () => ({ assetId: 'asset_unused' })),
+    })
+
+    const card = await screen.findByTestId('flow-image-node-pimage_shape_tools')
+    fireEvent.mouseEnter(card)
+    fireEvent.click(within(card).getByTestId('image-edit-pimage_shape_tools'))
+    const editor = await screen.findByTestId('production-image-editor')
+    const toolbar = within(editor).getByTestId('image-editor-toolbar')
+
+    expect(within(toolbar).queryByTestId('image-editor-draw')).not.toBeInTheDocument()
+    expect(within(toolbar).getByTestId('image-editor-vector')).toBeInTheDocument()
+    fireEvent.click(within(toolbar).getByTestId('image-editor-add-shape'))
+    fireEvent.click(await screen.findByRole('menuitem', { name: '矩形' }))
+
+    const layersPanel = within(editor).getByTestId('image-editor-layers-panel')
+    const shapeLabel = await within(layersPanel).findByText('形状 1')
+    const shapeRow = shapeLabel.closest('[data-testid^="image-editor-layer-"]')
+    expect(shapeRow).not.toBeNull()
+    expect(shapeRow?.querySelector('svg rect')).toBeInTheDocument()
+    expect(within(editor).getByText('填充')).toBeInTheDocument()
+  })
+
+  test('Frame 比例使用工具栏式下拉选择，并可上传本地图片', async () => {
+    const { session, entityStore } = makeWorld()
+    const composite = imageNode('pimage_frame_ratio', {
+      kind: 'composite',
+      imageAssetId: 'asset_composite',
+      editor: {
+        version: 1,
+        width: 1200,
+        height: 800,
+        sourceAssetId: 'asset_source',
+        layers: [
+          {
+            id: 'piedlayer_source',
+            type: 'image',
+            assetId: 'asset_source',
+            x: 0,
+            y: 0,
+            width: 1200,
+            height: 800,
+            rotation: 0,
+            opacity: 1,
+          },
+        ],
+      },
+    })
+    addRoll(session, {
+      sceneId: 'scene_001' as SceneId,
+      imageNodes: [composite],
+    })
+    const upload = vi.fn(async () => ({ assetId: 'asset_uploaded' }))
+    renderView(session, entityStore, {
+      fetchFn: fakeApi(() => []).fetchFn,
+      upload,
+    })
+
+    const card = await screen.findByTestId('flow-image-node-pimage_frame_ratio')
+    fireEvent.mouseEnter(card)
+    fireEvent.click(within(card).getByTestId('image-edit-pimage_frame_ratio'))
+    const editor = await screen.findByTestId('production-image-editor')
+    const frame = within(editor).getByTestId('image-editor-frame-properties')
+    const layersPanel = within(editor).getByTestId('image-editor-layers-panel')
+    const toolbar = within(editor).getByTestId('image-editor-toolbar')
+    expect(within(layersPanel).queryByRole('button', { name: '添加图片' })).toBeNull()
+    expect(within(toolbar).getByRole('button', { name: '添加图片' })).toHaveAttribute(
+      'data-testid',
+      'image-editor-add-image',
+    )
+    const ratioTrigger = within(frame).getByRole('button', { name: '宽高比' })
+    expect(ratioTrigger).toHaveClass('h-7', 'rounded-lg', 'border', 'border-transparent')
+    expect(frame.querySelector('select[aria-label="宽高比"]')).toBeNull()
+
+    fireEvent.click(ratioTrigger)
+    fireEvent.click(await screen.findByRole('menuitemradio', { name: '16:9' }))
+    await waitFor(() =>
+      expect(within(frame).getByRole('textbox', { name: '画布宽度' })).toHaveValue('1422'),
+    )
+
+    fireEvent.click(within(editor).getByRole('button', { name: '添加图片' }))
+    expect(await screen.findByTestId('image-editor-upload-image')).toHaveTextContent('上传图片')
+    const file = new File(['image'], 'local-reference.png', { type: 'image/png' })
+    fireEvent.change(within(editor).getByTestId('image-editor-upload-image-input'), {
+      target: { files: [file] },
+    })
+    await waitFor(() =>
+      expect(upload).toHaveBeenCalledWith(file, 'production_image'),
+    )
+  })
+
+  test('图片编辑器添加文字后聚焦画布文本，Delete 只删除选中元素', async () => {
+    const { session, entityStore } = makeWorld()
+    const composite = imageNode('pimage_delete_layer', {
+      name: '可编辑合成',
+      kind: 'composite',
+      imageAssetId: 'asset_composite',
+      imageVersionAssetIds: ['asset_composite'],
+      editor: {
+        version: 1,
+        width: 1200,
+        height: 800,
+        sourceAssetId: 'asset_source',
+        layers: [
+          {
+            id: 'piedlayer_source',
+            type: 'image',
+            assetId: 'asset_source',
+            x: 0,
+            y: 0,
+            width: 1200,
+            height: 800,
+            rotation: 0,
+            opacity: 1,
+          },
+        ],
+      },
+    })
+    addRoll(session, {
+      sceneId: 'scene_001' as SceneId,
+      imageNodes: [composite],
+    })
+    renderView(session, entityStore, {
+      fetchFn: fakeApi(() => []).fetchFn,
+      upload: vi.fn(async () => ({ assetId: 'asset_unused' })),
+    })
+
+    const card = await screen.findByTestId('flow-image-node-pimage_delete_layer')
+    fireEvent.mouseEnter(card)
+    fireEvent.click(within(card).getByTestId('image-edit-pimage_delete_layer'))
+    const editor = await screen.findByTestId('production-image-editor')
+    fireEvent.click(within(editor).getByTestId('image-editor-add-text'))
+    const inlineText = await within(editor).findByTestId('image-editor-inline-text')
+    await waitFor(() => expect(inlineText).toHaveFocus())
+
+    const properties = within(editor).getByTestId('image-editor-layer-properties')
+    expect(properties.querySelector('select')).toBeNull()
+    const fontFamily = within(properties).getByRole('button', { name: '字体' })
+    expect(fontFamily).toHaveClass('h-7', 'rounded-lg', 'border', 'border-transparent')
+    const positionY = within(properties).getByRole('textbox', { name: 'Y' })
+    const originalY = (positionY as HTMLInputElement).value
+    fireEvent.keyDown(fontFamily, { key: 'ArrowDown' })
+    const fontOption = await screen.findByRole('menuitemradio', { name: 'Georgia' })
+    fireEvent.click(fontOption)
+    expect(fontFamily).toHaveTextContent('Georgia')
+    expect(positionY).toHaveValue(originalY)
+
+    for (const [label, option] of [
+      ['字重', '半粗'],
+      ['文字水平对齐', '右对齐'],
+      ['文字垂直对齐', '垂直居中'],
+    ] as const) {
+      const trigger = within(properties).getByRole('button', { name: label })
+      fireEvent.click(trigger)
+      fireEvent.click(await screen.findByRole('menuitemradio', { name: option }))
+      expect(trigger).toHaveTextContent(option)
+    }
+
+    const sourceLayer = within(editor).getByTestId(
+      'image-editor-layer-piedlayer_source',
+    )
+    fireEvent.click(within(sourceLayer).getByText('原图'))
+    fireEvent.keyDown(window, { key: 'Delete' })
+
+    await waitFor(() =>
+      expect(
+        within(editor).queryByTestId('image-editor-layer-piedlayer_source'),
+      ).not.toBeInTheDocument(),
+    )
+    expect(screen.getByTestId('production-image-editor')).toBeInTheDocument()
+  })
+
+  test('图片编辑器空白处回到 Frame，图层数值支持填写与滑动', async () => {
+    const { session, entityStore } = makeWorld()
+    const composite = imageNode('pimage_frame_panel', {
+      name: '可编辑合成',
+      kind: 'composite',
+      imageAssetId: 'asset_composite',
+      imageVersionAssetIds: ['asset_composite'],
+      editor: {
+        version: 1,
+        width: 1200,
+        height: 800,
+        sourceAssetId: 'asset_source',
+        layers: [
+          {
+            id: 'piedlayer_source',
+            type: 'image',
+            assetId: 'asset_source',
+            x: 0,
+            y: 0,
+            width: 1200,
+            height: 800,
+            rotation: 0,
+            opacity: 1,
+          },
+        ],
+      },
+    })
+    addRoll(session, {
+      sceneId: 'scene_001' as SceneId,
+      imageNodes: [composite],
+    })
+    renderView(session, entityStore, {
+      fetchFn: fakeApi(() => []).fetchFn,
+      upload: vi.fn(async () => ({ assetId: 'asset_frame_panel' })),
+    })
+
+    const card = await screen.findByTestId('flow-image-node-pimage_frame_panel')
+    fireEvent.mouseEnter(card)
+    fireEvent.click(within(card).getByTestId('image-edit-pimage_frame_panel'))
+    const editor = await screen.findByTestId('production-image-editor')
+    expect(
+      within(editor).getByTestId('image-editor-frame-properties'),
+    ).toBeInTheDocument()
+
+    fireEvent.click(within(editor).getByRole('button', { name: '原图' }))
+    expect(
+      within(editor).getByTestId('image-editor-layer-properties'),
+    ).toBeInTheDocument()
+    const widthSlider = within(editor).getByRole('slider', { name: '宽' })
+    const widthInput = within(editor).getByRole('textbox', { name: '宽' })
+    expect(widthInput.parentElement).toHaveClass('rounded-lg')
+    fireEvent.change(widthSlider, { target: { value: '720' } })
+    expect(widthInput).toHaveValue('720')
+    expect(within(editor).getByRole('textbox', { name: '高' })).toHaveValue('480')
+
+    fireEvent.change(widthInput, { target: { value: '900' } })
+    fireEvent.blur(widthInput)
+    expect(
+      within(editor).getByRole('slider', { name: '宽' }),
+    ).toHaveValue('900')
+
+    const properties = within(editor).getByTestId('image-editor-layer-properties')
+    expect(properties.querySelector('select')).toBeNull()
+    for (const [label, option] of [['混合模式', '正片叠底'], ['滤镜', '黑白']] as const) {
+      const trigger = within(properties).getByRole('button', { name: label })
+      fireEvent.click(trigger)
+      fireEvent.click(await screen.findByRole('menuitemradio', { name: option }))
+      expect(trigger).toHaveTextContent(option)
+    }
+    const flipHorizontal = within(properties).getByRole('button', { name: '水平翻转' })
+    const rotation = within(properties).getByRole('textbox', { name: '旋转' })
+    expect(flipHorizontal.querySelector('svg')).not.toBeNull()
+    expect(flipHorizontal.closest('[role="group"]')).toContainElement(rotation)
+    fireEvent.click(flipHorizontal)
+    expect(flipHorizontal).toHaveAttribute('aria-pressed', 'true')
+    fireEvent.click(within(properties).getByRole('button', { name: '顺时针旋转 90°' }))
+    expect(rotation).toHaveValue('90')
+    const alignLeft = within(properties).getByRole('button', { name: '左对齐' })
+    expect(alignLeft.querySelector('svg')).not.toBeNull()
+    const positionX = within(properties).getByRole('textbox', { name: 'X' })
+    fireEvent.change(positionX, { target: { value: '100' } })
+    fireEvent.blur(positionX)
+    expect(positionX).toHaveValue('100')
+    fireEvent.click(alignLeft)
+    expect(positionX).toHaveValue('0')
+
+    const canvas = screen.getByTestId('konva-stage').querySelector('canvas')
+    if (!canvas) throw new Error('expected canvas')
+    fireEvent.pointerDown(canvas, { clientX: 100, clientY: 100 })
+    fireEvent.pointerMove(canvas, { clientX: 220, clientY: 180 })
+    const marquee = await within(editor).findByTestId('image-editor-marquee')
+    expect(marquee).toHaveClass('image-editor-marquee')
+    fireEvent.pointerUp(canvas, { clientX: 220, clientY: 180 })
+    expect(within(editor).queryByTestId('image-editor-marquee')).not.toBeInTheDocument()
+    const frame = within(editor).getByTestId('image-editor-frame-properties')
+    const workspace = within(editor).getByTestId('production-image-editor-canvas')
+    expect(workspace).toHaveClass('absolute', 'inset-0')
+    const transparency = within(frame).getByRole('button', { name: '透明背景' })
+    expect(transparency).toHaveClass('size-7', 'rounded-[8px]')
+    fireEvent.click(transparency)
+    expect(transparency).toHaveAttribute('aria-pressed', 'true')
+    const checkerboard = within(workspace).getByTestId('image-editor-frame-checkerboard')
+    expect(checkerboard).toHaveClass('z-0')
+    expect(checkerboard.nextElementSibling).toHaveClass('z-10')
+    fireEvent.click(transparency)
+    expect(transparency).toHaveAttribute('aria-pressed', 'false')
+    expect(within(workspace).queryByTestId('image-editor-frame-checkerboard')).not.toBeInTheDocument()
+    expect(frame.querySelector('input[type="color"]')).toBeNull()
+    const colorTrigger = within(frame).getByTestId('image-editor-frame-background-color')
+    expect(colorTrigger).toHaveClass('size-7', 'rounded-[8px]', 'p-[3px]')
+    expect(colorTrigger.querySelector('[data-color]')).toHaveClass('rounded-[5px]')
+    expect(colorTrigger.querySelector('[data-color]')).toHaveAttribute('data-color', '#ffffff')
+    fireEvent.click(colorTrigger)
+    const picker = await screen.findByTestId('image-editor-frame-background-color-popover')
+    const hex = within(picker).getByRole('textbox', { name: 'Hex 颜色' })
+    fireEvent.change(hex, { target: { value: '3366FF' } })
+    expect(colorTrigger.querySelector('[data-color]')).toHaveAttribute('data-color', '#3366ff')
+    fireEvent.click(colorTrigger)
+
+    fireEvent.click(within(editor).getByTestId('production-image-editor-close'))
+    await waitFor(() =>
+      expect(
+        screen.queryByTestId('production-image-editor'),
+      ).not.toBeInTheDocument(),
+    )
+  })
+
+  test('图片编辑器支持 Shift 多选图层并按整体边界对齐', async () => {
+    const { session, entityStore } = makeWorld()
+    const composite = imageNode('pimage_multi_align', {
+      kind: 'composite',
+      imageAssetId: 'asset_composite',
+      editor: {
+        version: 1,
+        width: 1200,
+        height: 800,
+        sourceAssetId: 'asset_source',
+        layers: [
+          {
+            id: 'piedlayer_multi_image',
+            type: 'image',
+            name: '底图',
+            assetId: 'asset_source',
+            x: 100,
+            y: 0,
+            width: 1000,
+            height: 800,
+            rotation: 0,
+            opacity: 1,
+          },
+          {
+            id: 'piedlayer_multi_text',
+            type: 'text',
+            name: '标题',
+            text: 'TITLE',
+            x: 200,
+            y: 100,
+            width: 320,
+            fontSize: 48,
+            color: '#ffffff',
+            rotation: 0,
+            opacity: 1,
+          },
+        ],
+      },
+    })
+    addRoll(session, {
+      sceneId: 'scene_001' as SceneId,
+      imageNodes: [composite],
+    })
+    renderView(session, entityStore, {
+      fetchFn: fakeApi(() => []).fetchFn,
+      upload: vi.fn(async () => ({ assetId: 'asset_multi_align' })),
+    })
+
+    const card = await screen.findByTestId('flow-image-node-pimage_multi_align')
+    fireEvent.mouseEnter(card)
+    fireEvent.click(within(card).getByTestId('image-edit-pimage_multi_align'))
+    const editor = await screen.findByTestId('production-image-editor')
+    const layersPanel = within(editor).getByTestId('image-editor-layers-panel')
+    const imageRow = within(editor).getByTestId('image-editor-layer-piedlayer_multi_image')
+    const textRow = within(editor).getByTestId('image-editor-layer-piedlayer_multi_text')
+    fireEvent.click(within(imageRow).getByText('底图'))
+    fireEvent.click(within(textRow).getByText('标题'), { shiftKey: true })
+
+    const properties = await within(editor).findByTestId(
+      'image-editor-multi-selection-properties',
+    )
+    expect(properties).toHaveTextContent('2')
+    fireEvent.click(within(properties).getByRole('button', { name: '左对齐' }))
+
+    fireEvent.click(within(layersPanel).getByRole('button', { name: 'Frame · 画布' }))
+    fireEvent.click(within(textRow).getByText('标题'))
+    expect(within(editor).getByRole('textbox', { name: 'X' })).toHaveValue('100')
+  })
+
+  test('图片编辑器整体缩放并旋转所选图层，每次手势只记录一次撤销', async () => {
+    const { session, entityStore } = makeWorld()
+    const layers = [
+      { id: 'title', type: 'text' as const, text: 'Title', name: '标题',
+        x: 100, y: 100, width: 80, fontSize: 20, letterSpacing: 2,
+        color: '#ffffff', rotation: 0, opacity: 1 },
+      { id: 'shape', type: 'shape' as const, shape: 'rectangle' as const, name: '矩形',
+        x: 200, y: 100, width: 40, height: 30, cornerRadius: 4, strokeWidth: 2,
+        rotation: 30, opacity: 1 },
+      { id: 'locked', type: 'shape' as const, shape: 'rectangle' as const, name: '锁定图层',
+        x: 50, y: 50, width: 30, height: 30, rotation: 0, opacity: 1, locked: true },
+    ]
+    const nodes = new Map(layers.map((layer) => [`#${layer.id}`, new KonvaGroup(layer)]))
+    konvaMocks.findOne.mockImplementation((selector) => nodes.get(selector) ?? null)
+    const composite = imageNode('pimage_group_transform', {
+      kind: 'composite',
+      imageAssetId: 'asset_composite',
+      editor: { version: 1, width: 800, height: 600, sourceAssetId: 'asset_source', layers },
+    })
+    const roll = addRoll(session, { sceneId: 'scene_001' as SceneId, imageNodes: [composite] })
+    renderView(session, entityStore, {
+      fetchFn: fakeApi(() => []).fetchFn,
+      upload: vi.fn(async () => ({ assetId: 'asset_transformed' })),
+    })
+
+    const card = await screen.findByTestId('flow-image-node-pimage_group_transform')
+    fireEvent.mouseEnter(card)
+    fireEvent.click(within(card).getByTestId('image-edit-pimage_group_transform'))
+    const editor = await screen.findByTestId('production-image-editor')
+    const select = (name: string, shiftKey = false) =>
+      fireEvent.click(within(editor).getByRole('button', { name }), { shiftKey })
+    select('标题')
+    select('矩形', true)
+    select('锁定图层', true)
+
+    const bounds = within(editor).getByTestId('image-editor-selection-bounds')
+    const [target] = konvaMocks.transformerNodes.mock.lastCall?.[0] ?? []
+    expect(target?.name()).toBe('image-editor-selection-bounds')
+    expect(target?.position()).toEqual({ x: 100, y: 100 })
+    if (!target) throw new Error('expected group transform target')
+    fireEvent.mouseDown(bounds)
+    target.setAttrs({ x: 300, y: 150, rotation: 90, scaleX: 2, scaleY: 2 })
+    fireEvent.mouseMove(bounds)
+    expect(nodes.get('#shape')?.x()).toBeCloseTo(300)
+    expect(nodes.get('#shape')?.y()).toBeCloseTo(350)
+    expect(nodes.get('#shape')?.rotation()).toBe(120)
+    expect(nodes.get('#locked')?.position()).toEqual({ x: 50, y: 50 })
+    fireEvent.mouseUp(bounds)
+
+    const undo = within(editor).getByTestId('image-editor-undo')
+    fireEvent.click(undo)
+    expect(undo).toBeDisabled()
+    fireEvent.click(within(editor).getByTestId('image-editor-redo'))
+    fireEvent.click(within(editor).getByTestId('production-image-editor-close'))
+    await waitFor(() => expect(screen.queryByTestId('production-image-editor')).not.toBeInTheDocument())
+    const saved = session.getProductionRoll(roll.id)?.imageNodes?.[0]?.editor?.layers
+    expect(saved?.[0]).toMatchObject({
+      x: 300, y: 150, width: 160, fontSize: 40, letterSpacing: 4, rotation: 90,
+    })
+    expect(saved?.[1]).toMatchObject({
+      x: expect.closeTo(300), y: expect.closeTo(350), width: 80, height: 60,
+      cornerRadius: 8, strokeWidth: 4, rotation: 120,
+    })
+    expect(saved?.[2]).toEqual(layers[2])
   })
 
   test('工具栏上传失败不留下空图片卡片', async () => {
@@ -4569,6 +5534,91 @@ describe('ProductionView 图片节点', () => {
       'title',
       '当前图片模型不支持蒙版局部重绘',
     )
+  })
+
+  test('图片工具栏打开预览，双击仍可预览', async () => {
+    const { session, entityStore } = makeWorld()
+    addRoll(session, {
+      sceneId: 'scene_001' as SceneId,
+      imageNodes: [imageNode('pimage_1', { imageAssetId: 'asset_current' })],
+    })
+    renderView(session, entityStore, fakeApi(() => []))
+
+    const node = await screen.findByTestId('flow-image-node-pimage_1')
+    fireEvent.mouseEnter(node)
+    const toolbar = within(node).getByTestId('flow-image-node-pimage_1-toolbar')
+    fireEvent.click(within(toolbar).getByTestId('image-preview-pimage_1'))
+    const overlay = await screen.findByTestId('image-preview-overlay')
+    expect(within(overlay).getByRole('img')).toHaveAttribute('src', '/api/assets/asset_current')
+    fireEvent.keyDown(document, { key: 'Escape' })
+    await waitFor(() => expect(overlay).not.toBeInTheDocument())
+
+    fireEvent.doubleClick(within(node).getByRole('img'))
+    expect(await screen.findByTestId('image-preview-overlay')).toBeInTheDocument()
+  })
+
+  test('图片编辑节点在卡片悬浮时提供居中编辑入口', async () => {
+    const { session, entityStore } = makeWorld()
+    addRoll(session, {
+      sceneId: 'scene_001' as SceneId,
+      imageNodes: [
+        imageNode('pimage_composite', {
+          kind: 'composite',
+          imageAssetId: 'asset_composite',
+          editor: {
+            version: 1,
+            width: 1200,
+            height: 800,
+            sourceAssetId: 'asset_source',
+            layers: [],
+          },
+        }),
+      ],
+    })
+    renderView(session, entityStore, {
+      fetchFn: fakeApi(() => [], VIDEO_PROVIDERS, 3, () => [], true).fetchFn,
+    })
+    const node = await screen.findByTestId('flow-image-node-pimage_composite')
+    fireEvent.mouseEnter(node)
+
+    expect(within(node).getByTestId('image-edit-pimage_composite')).toBeInTheDocument()
+    expect(
+      within(node).queryByRole('button', { name: '局部重绘' }),
+    ).not.toBeInTheDocument()
+    const edit = within(node).getByTestId('image-edit-center-pimage_composite')
+    expect(edit).toHaveClass('pointer-events-none', 'opacity-0', 'group-hover/flow:opacity-100')
+    fireEvent.click(edit)
+    expect(await screen.findByTestId('production-image-editor')).toBeInTheDocument()
+  })
+
+  test('文本工具栏打开大编辑器并同步回原节点', async () => {
+    const { session, entityStore } = makeWorld()
+    const roll = addRoll(session, {
+      sceneId: 'scene_001' as SceneId,
+      textNodes: [{
+        id: 'ptext_1' as ProductionTextNode['id'],
+        name: '镜头说明',
+        text: '原始文本',
+        createdAt: 1,
+        updatedAt: 1,
+      }],
+    })
+    renderView(session, entityStore, fakeApi(() => []))
+
+    const node = await screen.findByTestId('flow-text-node-ptext_1')
+    fireEvent.mouseEnter(node)
+    const toolbar = within(node).getByTestId('flow-text-node-ptext_1-toolbar')
+    fireEvent.click(within(toolbar).getByTestId('text-expand-ptext_1'))
+
+    const dialog = screen.getByRole('dialog', { name: '镜头说明' })
+    const editor = within(dialog).getByRole('textbox', { name: '文本内容' })
+    expect(editor).toHaveValue('原始文本')
+    await waitFor(() => expect(editor).toHaveFocus())
+    fireEvent.change(editor, { target: { value: '更新后的文本' } })
+    fireEvent.keyDown(editor, { key: 'Escape' })
+    await waitFor(() => expect(dialog).not.toBeInTheDocument())
+    expect(within(node).getByTestId('text-node-content-ptext_1')).toHaveValue('更新后的文本')
+    expect(session.getProductionRoll(roll.id)?.textNodes?.[0]?.text).toBe('更新后的文本')
   })
 })
 

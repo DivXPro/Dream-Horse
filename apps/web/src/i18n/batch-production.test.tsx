@@ -180,20 +180,20 @@ describe('batch B5a production i18n', () => {
       params: { name: '红色雨伞' },
     })
     expect(refs[1]!.label).toEqual({
-      key: 'production.imageDefaultName',
+      key: 'production.nodes.generateImageName',
       params: { index: 2 },
     })
 
     await getI18n().changeLanguage('en')
     const { unmount } = render(<ImageRefLabels roll={current} />)
     expect(screen.getByText('Image "红色雨伞"')).toBeInTheDocument()
-    expect(screen.getByText('Image 2')).toBeInTheDocument()
+    expect(screen.getByText('Generated image 2')).toBeInTheDocument()
     unmount()
 
     await getI18n().changeLanguage('zh-CN')
     render(<ImageRefLabels roll={current} />)
     expect(screen.getByText('图片「红色雨伞」')).toBeInTheDocument()
-    expect(screen.getByText('图片 2')).toBeInTheDocument()
+    expect(screen.getByText('生成图 2')).toBeInTheDocument()
   })
 
   test('rollDisplayName 返回 key+params 而非预翻译文本', () => {

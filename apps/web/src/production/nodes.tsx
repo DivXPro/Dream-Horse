@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { CSSProperties } from 'react'
 import type { TFunction } from 'i18next'
 import { Handle, NodeToolbar, Position, useNodeId, useUpdateNodeInternals } from '@xyflow/react'
-import { ArrowCounterClockwise, ArrowUp, At as AtSign, CaretDown, CaretLeft as ChevronLeft, Check, CaretRight as ChevronRight, FilmSlate as Clapperboard, Clock, Image as ImageIcon, Images, CircleNotch as Loader2, ChatText as MessageSquare, Package, PaintBrush, PaintBrushHousehold, Palette, Paperclip, Park, Play as PlayIcon, Plus, ArrowsOut as Expand, Sparkle as Sparkles, TextT, Trash as Trash2, UploadSimple as Upload, Users, VideoCamera, WarningCircle, X } from '@phosphor-icons/react'
+import { ArrowCounterClockwise, ArrowUp, At as AtSign, CaretDown, CaretLeft as ChevronLeft, Check, CaretRight as ChevronRight, FilmSlate as Clapperboard, Clock, Image as ImageIcon, Images, CircleNotch as Loader2, ChatText as MessageSquare, Package, PaintBrush, PaintBrushHousehold, Palette, Paperclip, Park, Play as PlayIcon, Plus, ArrowsOut as Expand, Sparkle as Sparkles, Stack, TextT, Trash as Trash2, UploadSimple as Upload, Users, VideoCamera, WarningCircle, X } from '@phosphor-icons/react'
 import { createId, resolveInlineMentionText, ROLL_MAX_SEC } from '@dreamloom/script-core'
 import type {
   CharacterId,
@@ -34,7 +34,7 @@ import {
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog'
 import { Button } from '@/components/ui/button'
-import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog'
+import { Dialog, DialogClose, DialogContent, DialogTitle } from '@/components/ui/dialog'
 import { IconTooltipButton } from '@/components/ui/icon-tooltip'
 import { Input } from '@/components/ui/input'
 import { Textarea } from '@/components/ui/textarea'
@@ -66,6 +66,7 @@ import {
 } from './reference-config.js'
 import {
   patchProductionImageNode,
+  productionImageDefaultName,
   productionImageReferences,
   productionImageVersions,
 } from './image-nodes.js'
@@ -324,7 +325,7 @@ function FlowNodeFrame({
           aria-hidden={!toolbarVisible}
           data-testid={`${testId}-toolbar`}
           className={cn(
-            'nodrag group/toolbar flex h-9 w-fit items-center rounded-full border border-border/60 bg-background/40 p-1 text-sm text-popover-foreground shadow-[0_8px_24px_-12px_rgba(0,0,0,0.75)] backdrop-blur-2xl transition-[opacity,translate,background-color] duration-150 ease-out hover:bg-background/75',
+            'nodrag group/toolbar flex h-9 w-fit items-center rounded-full border border-border/60 bg-background/40 p-1 text-sm text-popover-foreground shadow-[0_8px_24px_-12px_rgba(0,0,0,0.75)] backdrop-blur-2xl transition-[opacity,translate,background-color] duration-150 ease-out hover:bg-background/75 [&_button]:focus-visible:border-transparent [&_button]:focus-visible:ring-0',
             toolbarVisible
               ? 'pointer-events-auto translate-y-0 opacity-100'
               : 'pointer-events-none translate-y-1 opacity-0',
@@ -494,6 +495,35 @@ function FlowNodeFrame({
         {children}
       </div>
       {floatingBelow}
+    </div>
+  )
+}
+
+function NodeMediaAction({
+  label,
+  testId,
+  onClick,
+  children,
+}: {
+  label: string
+  testId: string
+  onClick: () => void
+  children: React.ReactNode
+}) {
+  return (
+    <div className="pointer-events-none absolute inset-0 z-20 grid place-items-center">
+      <IconTooltipButton
+        label={label}
+        size="icon"
+        data-testid={testId}
+        className="nodrag pointer-events-none size-14 rounded-full border-white/20! bg-black/40! text-white! opacity-0 shadow-[0_12px_32px_-12px_rgba(0,0,0,0.9)] backdrop-blur-xl transition-[opacity,scale,background-color] duration-150 ease-out group-hover/flow:pointer-events-auto group-hover/flow:opacity-100 hover:scale-105 hover:bg-black/60! focus-visible:pointer-events-auto focus-visible:opacity-100 focus-visible:ring-white/40"
+        onClick={(event) => {
+          event.stopPropagation()
+          onClick()
+        }}
+      >
+        {children}
+      </IconTooltipButton>
     </div>
   )
 }
@@ -1004,8 +1034,11 @@ export function ImageFlowNode({
   )
   const node = imageNodes.find((item) => item.id === data.nodeId)
   const isUploadNode = node?.kind === 'upload'
-  const nodeIndex = imageNodes.findIndex((item) => item.id === data.nodeId)
-  const defaultName = t('production.imageDefaultName', { index: Math.max(0, nodeIndex) + 1 })
+  const isCompositeNode = node?.kind === 'composite'
+  const isGenerationNode = !isUploadNode && !isCompositeNode
+  const imageKind = isCompositeNode ? 'composite' : isUploadNode ? 'upload' : 'generate'
+  const defaultNameLabel = productionImageDefaultName(imageNodes, data.nodeId)
+  const defaultName = defaultNameLabel ? t(defaultNameLabel.key, defaultNameLabel.params) : ''
   const [nameDraft, setNameDraft] = useState(node?.name || defaultName)
   const [editingName, setEditingName] = useState(false)
   const nameDirty = useRef(false)
@@ -1017,26 +1050,33 @@ export function ImageFlowNode({
   const [uploading, setUploading] = useState(false)
   const uploadInput = useRef<HTMLInputElement>(null)
   const uploadRef = useRef<(file: File) => void>(() => {})
-  const inpaintOpen = flow.inpaintNodeId === data.nodeId
+  const inpaintOpen = !isCompositeNode && flow.inpaintNodeId === data.nodeId
   const [inpaintPrompt, setInpaintPrompt] = useState('')
   const [inpaintSubmitting, setInpaintSubmitting] = useState(false)
   const [hasMask, setHasMask] = useState(false)
   const [brushPercent, setBrushPercent] = useState(6)
   const [imageCardRatio, setImageCardRatio] = useState<string | null>(null)
+  const imagePreviewRef = useRef<React.ComponentRef<typeof ImageArea>>(null)
   const maskEditor = useRef<ImageInpaintCanvasHandle>(null)
   const imageState = imageGen?.stateForRef(data.nodeId)
   const busy = uploading || inpaintSubmitting || imageState?.activeJob != null
-  const supportsInpaint = imageGen?.supportsMask === true && node?.imageAssetId !== undefined
+  const supportsInpaint =
+    !isCompositeNode &&
+    imageGen?.supportsMask === true &&
+    node?.imageAssetId !== undefined
   const handleMaskChange = useCallback((next: boolean) => setHasMask(next), [])
   const maxReferences = imageGen?.maxReferences ?? 0
   const referenceAssetIds = node?.referenceAssetIds ?? []
-  const referenceCandidates = imageNodes.flatMap((candidate, index) => {
+  const referenceCandidates = imageNodes.flatMap((candidate) => {
     const assetId = candidate.imageAssetId
     if (!assetId || candidate.id === data.nodeId) return []
+    const fallbackName = productionImageDefaultName(imageNodes, candidate.id)
     return [{
       assetId,
       nodeId: candidate.id,
-      label: candidate.name?.trim() || t('production.imageDefaultName', { index: index + 1 }),
+      label:
+        candidate.name?.trim() ||
+        (fallbackName ? t(fallbackName.key, fallbackName.params) : ''),
       imageUrl: assetStore.url(assetId),
     }]
   })
@@ -1049,12 +1089,12 @@ export function ImageFlowNode({
       if (kind === 'image') {
         const source = imageNodes.find((candidate) => candidate.id === id)
         if (!source?.imageAssetId) return []
-        const sourceIndex = imageNodes.indexOf(source)
+        const fallbackName = productionImageDefaultName(imageNodes, source.id)
         return [{
           sourceId,
           name:
             source.name?.trim() ||
-            t('production.imageDefaultName', { index: sourceIndex + 1 }),
+            (fallbackName ? t(fallbackName.key, fallbackName.params) : ''),
           typeLabel: t('production.nodes.imageInput'),
           imageUrl: assetStore.url(source.imageAssetId),
           assetIds: [source.imageAssetId],
@@ -1145,13 +1185,14 @@ export function ImageFlowNode({
     .map((assetId) => {
     const sourceIndex = imageNodes.findIndex((candidate) => candidate.imageAssetId === assetId)
     const source = sourceIndex >= 0 ? imageNodes[sourceIndex] : undefined
+    const fallbackName = source ? productionImageDefaultName(imageNodes, source.id) : null
     return {
       key: `asset:${assetId}`,
       assetId,
       label:
         source?.name?.trim() ||
-        (sourceIndex >= 0
-          ? t('production.imageDefaultName', { index: sourceIndex + 1 })
+        (fallbackName
+          ? t(fallbackName.key, fallbackName.params)
           : t('production.nodes.referenceImage')),
       imageUrl: assetStore.url(assetId),
       typeLabel: t('production.nodes.referenceImage'),
@@ -1355,7 +1396,7 @@ export function ImageFlowNode({
 
   const generate = async () => {
     const prompt = effectivePrompt
-    if (!prompt || busy || !imageGen?.capabilitiesReady) return
+    if (!isGenerationNode || !prompt || busy || !imageGen?.capabilitiesReady) return
     const latest = session.getProductionRoll(currentRoll.roll.id)
     if (!latest) return
     const touched = patchProductionImageNode(latest, node.id, { prompt: draft })
@@ -1548,36 +1589,67 @@ export function ImageFlowNode({
   )
 
   const toolbarActions =
-    !isUploadNode || node.imageAssetId !== undefined ? (
+    isGenerationNode || node.imageAssetId !== undefined ? (
       <>
-        {!isUploadNode && renderAspectRatioPicker()}
+        {isGenerationNode && renderAspectRatioPicker()}
         {node.imageAssetId !== undefined && (
           <>
-            {!isUploadNode && (
+            {isGenerationNode && (
               <span
                 role="separator"
                 aria-orientation="vertical"
                 className="h-5 w-px shrink-0 bg-border/80"
               />
             )}
+            <IconTooltipButton
+              label={t('media.imageArea.preview')}
+              size="icon-sm"
+              aria-haspopup="dialog"
+              data-testid={`image-preview-${node.id}`}
+              className="size-7 rounded-full [&_svg]:size-[18px]"
+              onClick={(event) => {
+                event.stopPropagation()
+                imagePreviewRef.current?.openPreview()
+              }}
+            >
+              <Expand />
+            </IconTooltipButton>
             <Button
               type="button"
               variant="ghost"
               size="icon-sm"
-              aria-label={t('production.nodes.inpaint')}
-              aria-pressed={inpaintOpen}
-              title={supportsInpaint
-                ? t('production.nodes.inpaint')
-                : t('production.nodes.inpaintUnsupported')}
-              disabled={busy || !supportsInpaint}
-              className="size-7 rounded-full aria-pressed:bg-muted aria-pressed:text-foreground [&_svg]:size-[18px]"
+              aria-label={t('production.nodes.editImage')}
+              title={t('production.nodes.editImage')}
+              data-testid={`image-edit-${node.id}`}
+              disabled={busy}
+              className="size-7 rounded-full [&_svg]:size-[18px]"
               onClick={(event) => {
                 event.stopPropagation()
-                if (node.imageAssetId !== undefined) flow.openInpaint(node.id, node.imageAssetId)
+                flow.openImageEditor(node.id)
               }}
             >
-              <PaintBrush />
+              <Stack data-image-action-icon="stack" />
             </Button>
+            {!isCompositeNode && (
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon-sm"
+                aria-label={t('production.nodes.inpaint')}
+                aria-pressed={inpaintOpen}
+                title={supportsInpaint
+                  ? t('production.nodes.inpaint')
+                  : t('production.nodes.inpaintUnsupported')}
+                disabled={busy || !supportsInpaint}
+                className="size-7 rounded-full aria-pressed:bg-muted aria-pressed:text-foreground [&_svg]:size-[18px]"
+                onClick={(event) => {
+                  event.stopPropagation()
+                  if (node.imageAssetId !== undefined) flow.openInpaint(node.id, node.imageAssetId)
+                }}
+              >
+                <PaintBrush />
+              </Button>
+            )}
           </>
         )}
       </>
@@ -1639,7 +1711,7 @@ export function ImageFlowNode({
     18,
     Math.max(4, Math.round(4 + ((brushPercent - 2) / 16) * 14)),
   )
-  const inpaintPanel = inpaintOpen && (
+  const inpaintPanel = !isCompositeNode && inpaintOpen && (
     <div
       data-testid={`image-inpaint-surface-${node.id}`}
       role="group"
@@ -1779,9 +1851,23 @@ export function ImageFlowNode({
           </button>
         )
       }
-      titleIcon={isUploadNode
-        ? <Upload className="size-3.5" />
-        : <ImageIcon className="size-3.5" />}
+      titleIcon={
+        isCompositeNode ? (
+          <Stack
+            data-testid={`image-kind-icon-${node.id}`}
+            data-image-kind={imageKind}
+            data-image-icon="stack"
+            className="size-3.5"
+          />
+        ) : (
+          <ImageIcon
+            data-testid={`image-kind-icon-${node.id}`}
+            data-image-kind={imageKind}
+            data-image-icon="image"
+            className="size-3.5"
+          />
+        )
+      }
       titleMeta={inpaintOpen ? t('production.nodes.inpaint') : undefined}
       className="group/image w-80"
     >
@@ -1815,15 +1901,26 @@ export function ImageFlowNode({
           {node.imageAssetId ? (
             <>
               <ImageArea
+                ref={imagePreviewRef}
                 imageUrl={assetStore.url(node.imageAssetId)}
                 alt={t('production.nodes.imageRefAlt')}
                 onImageLoad={handleImageLoad}
+                showPreviewButton={false}
                 previewImages={versions.map((assetId, index) => ({
                   url: assetStore.url(assetId),
                   alt: t('production.nodes.imageVersion', { index: index + 1 }),
                 }))}
                 className="h-full w-full overflow-hidden rounded-[calc(1.5rem-1px)] bg-muted"
               />
+              {isCompositeNode && !busy && (
+                <NodeMediaAction
+                  label={t('production.nodes.editImage')}
+                  testId={`image-edit-center-${node.id}`}
+                  onClick={() => flow.openImageEditor(node.id)}
+                >
+                  <Stack className="size-5" />
+                </NodeMediaAction>
+              )}
               {inpaintOpen && (
                 <ImageInpaintCanvas
                   ref={maskEditor}
@@ -1833,7 +1930,7 @@ export function ImageFlowNode({
                   onMaskChange={handleMaskChange}
                 />
               )}
-              {!isUploadNode && !inpaintOpen && (
+              {isGenerationNode && !inpaintOpen && (
                 <div
                   data-testid={`image-prompt-surface-${node.id}`}
                   className={cn(
@@ -1959,7 +2056,7 @@ export function ImageFlowNode({
               className="relative flex h-full flex-col overflow-hidden bg-transparent"
             >
               <div className="relative z-10 flex min-h-0 flex-1 flex-col">
-                {!isUploadNode ? (
+                {isGenerationNode ? (
                   <>
                     <Textarea
                       data-testid={`image-empty-prompt-${node.id}`}
@@ -1992,7 +2089,7 @@ export function ImageFlowNode({
                       </div>
                     </div>
                   </>
-                ) : (
+                ) : isUploadNode && (
                   <>
                     <div className="flex min-h-24 flex-1 flex-col items-center justify-center gap-2 px-6 text-center">
                       <span className="flex size-10 items-center justify-center rounded-full border border-border/60 bg-muted/45 text-muted-foreground">
@@ -2082,6 +2179,9 @@ export function TextFlowNode({
   const draftDirty = useRef(false)
   const draftNodeId = useRef(data.nodeId)
   const [referencePickerOpen, setReferencePickerOpen] = useState(false)
+  const [expandedEditorOpen, setExpandedEditorOpen] = useState(false)
+  const expandTextRef = useRef<HTMLButtonElement>(null)
+  const expandedTextRef = useRef<HTMLTextAreaElement>(null)
 
   useEffect(() => {
     if (nameNodeId.current !== data.nodeId) {
@@ -2102,6 +2202,7 @@ export function TextFlowNode({
 
   useEffect(() => {
     setReferencePickerOpen(false)
+    setExpandedEditorOpen(false)
   }, [data.nodeId])
 
   if (!node) return null
@@ -2136,6 +2237,10 @@ export function TextFlowNode({
     nameDirty.current = false
     setNameDraft(node.name || defaultName)
     setEditingName(false)
+  }
+  const updateDraft = (text: string) => {
+    draftDirty.current = true
+    setDraft(text)
   }
   const commitText = () => {
     const latest = session.getProductionRoll(currentRoll.roll.id)
@@ -2195,10 +2300,12 @@ export function TextFlowNode({
     if (kind === 'image') {
       const source = imageNodes.find((candidate) => candidate.id === id)
       if (!source) return []
-      const index = imageNodes.indexOf(source)
+      const fallbackName = productionImageDefaultName(imageNodes, source.id)
       return [{
         sourceId,
-        name: source.name?.trim() || t('production.imageDefaultName', { index: index + 1 }),
+        name:
+          source.name?.trim() ||
+          (fallbackName ? t(fallbackName.key, fallbackName.params) : ''),
         typeLabel: t('production.nodes.imageInput'),
         Icon: ImageIcon,
         imageUrl: source.imageAssetId ? assetStore.url(source.imageAssetId) : null,
@@ -2240,15 +2347,18 @@ export function TextFlowNode({
     return []
   })
   const pickerSources = [
-    ...imageNodes.map((source, index) => ({
-      sourceId: `image:${source.id}`,
-      name:
-        source.name?.trim() ||
-        t('production.imageDefaultName', { index: index + 1 }),
-      typeLabel: t('production.nodes.imageInput'),
-      Icon: ImageIcon,
-      imageUrl: source.imageAssetId ? assetStore.url(source.imageAssetId) : null,
-    })),
+    ...imageNodes.map((source) => {
+      const fallbackName = productionImageDefaultName(imageNodes, source.id)
+      return {
+        sourceId: `image:${source.id}`,
+        name:
+          source.name?.trim() ||
+          (fallbackName ? t(fallbackName.key, fallbackName.params) : ''),
+        typeLabel: t('production.nodes.imageInput'),
+        Icon: ImageIcon,
+        imageUrl: source.imageAssetId ? assetStore.url(source.imageAssetId) : null,
+      }
+    }),
     ...textNodes
       .filter((source) => source.id !== node.id)
       .map((source, index) => ({
@@ -2281,6 +2391,22 @@ export function TextFlowNode({
       testId={`flow-text-node-${node.id}`}
       selected={selected}
       onRemove={() => removeNode(`text:${node.id}`)}
+      toolbarActions={
+        <IconTooltipButton
+          ref={expandTextRef}
+          label={t('production.nodes.expandTextEditor')}
+          size="icon-sm"
+          aria-haspopup="dialog"
+          data-testid={`text-expand-${node.id}`}
+          className="size-7 rounded-full [&_svg]:size-[18px]"
+          onClick={(event) => {
+            event.stopPropagation()
+            setExpandedEditorOpen(true)
+          }}
+        >
+          <Expand />
+        </IconTooltipButton>
+      }
       title={
         editingName ? (
           <Input
@@ -2392,10 +2518,7 @@ export function TextFlowNode({
           placeholder={t('production.nodes.textPlaceholder')}
           rows={7}
           className="nodrag min-h-[12rem] flex-1 resize-none rounded-none border-0 bg-transparent! px-3 pt-3 pb-2 text-sm leading-6 shadow-none placeholder:text-muted-foreground/50 focus-visible:border-0 focus-visible:ring-0"
-          onChange={(event) => {
-            draftDirty.current = true
-            setDraft(event.target.value)
-          }}
+          onChange={(event) => updateDraft(event.target.value)}
           onBlur={commitText}
         />
         <div className="mt-auto flex h-10 items-center gap-0.5 px-2 pb-2">
@@ -2500,6 +2623,45 @@ export function TextFlowNode({
         </div>
       </div>
       <FlowSourceHandle />
+      <Dialog
+        open={expandedEditorOpen}
+        onOpenChange={(open) => {
+          if (!open) commitText()
+          setExpandedEditorOpen(open)
+        }}
+      >
+        <DialogContent
+          initialFocus={expandedTextRef}
+          finalFocus={expandTextRef}
+          overlayClassName="bg-black/55"
+          className="flex h-[min(38rem,calc(100dvh-3rem))] w-[calc(100%-2rem)] max-w-3xl flex-col gap-0 overflow-hidden p-0 motion-reduce:animate-none"
+          onClick={(event) => event.stopPropagation()}
+        >
+          <div className="flex shrink-0 items-center gap-2 border-b px-4 py-2">
+            <TextT className="size-4 shrink-0 text-muted-foreground" />
+            <DialogTitle className="min-w-0 flex-1 truncate text-sm">
+              {nameDraft.trim() || defaultName}
+            </DialogTitle>
+            <DialogClose
+              variant="ghost"
+              size="icon-sm"
+              aria-label={t('media.imageArea.close')}
+              title={t('media.imageArea.close')}
+              className="rounded-full"
+            >
+              <X />
+            </DialogClose>
+          </div>
+          <Textarea
+            ref={expandedTextRef}
+            value={draft}
+            aria-label={t('production.nodes.textContent')}
+            placeholder={t('production.nodes.textPlaceholder')}
+            className="min-h-0 flex-1 resize-none rounded-none border-0 bg-transparent! px-4 py-3 text-sm leading-6 shadow-none focus-visible:ring-0"
+            onChange={(event) => updateDraft(event.target.value)}
+          />
+        </DialogContent>
+      </Dialog>
     </FlowNodeFrame>
   )
 }
@@ -2602,10 +2764,12 @@ function ShotCard({ shot, index }: { shot: ProductionShot; index: number }) {
     const nodeId = sourceId.slice('image:'.length)
     const node = imageNodes.find((candidate) => candidate.id === nodeId)
     if (!node?.imageAssetId) return []
-    const nodeIndex = imageNodes.findIndex((candidate) => candidate.id === node.id)
+    const fallbackName = productionImageDefaultName(imageNodes, node.id)
     return [{
       sourceId,
-      name: node.name?.trim() || t('production.imageDefaultName', { index: nodeIndex + 1 }),
+      name:
+        node.name?.trim() ||
+        (fallbackName ? t(fallbackName.key, fallbackName.params) : ''),
       imageUrl: assetStore.url(node.imageAssetId),
     }]
   })
@@ -3883,6 +4047,22 @@ export function ShootFlowNode({ selected }: { selected?: boolean | undefined }) 
           <ShootStyleGrid rollId={roll.id} settings={shootSettings} onChange={patchRoll} />
         </PopoverContent>
       </Popover>
+      {selectedVersion !== null && (
+        <IconTooltipButton
+          ref={videoExpandRef}
+          label={t('production.nodes.previewVideo')}
+          size="icon-sm"
+          aria-haspopup="dialog"
+          data-testid={`flow-video-expand-${roll.id}`}
+          className="size-7 rounded-full [&_svg]:size-[18px]"
+          onClick={(event) => {
+            event.stopPropagation()
+            openVideoPreview()
+          }}
+        >
+          <Expand />
+        </IconTooltipButton>
+      )}
     </>
   )
 
@@ -3974,42 +4154,15 @@ export function ShootFlowNode({ selected }: { selected?: boolean | undefined }) 
                   onEnded={() => setVideoPlaying(false)}
                 />
                 {!videoPlaying && (
-                  <div className="pointer-events-none absolute inset-0 z-20 flex items-center justify-center">
-                    <Tooltip delay={150}>
-                      <TooltipTrigger render={<span className="pointer-events-auto inline-flex" />}>
-                        <button
-                          type="button"
-                          aria-label={t('production.nodes.playVideo')}
-                          data-testid={`flow-video-play-${roll.id}`}
-                          className="nodrag flex size-14 items-center justify-center rounded-full border border-white/20 bg-black/40 text-white shadow-[0_12px_32px_-12px_rgba(0,0,0,0.9)] backdrop-blur-xl transition duration-200 ease-out hover:scale-105 hover:bg-black/60 focus-visible:ring-2 focus-visible:ring-white/40 focus-visible:outline-none"
-                          onClick={(event) => {
-                            event.stopPropagation()
-                            void videoRef.current?.play().catch(() => {})
-                          }}
-                        >
-                          <PlayIcon weight="fill" className="size-5 translate-x-0.5" />
-                        </button>
-                      </TooltipTrigger>
-                      <TooltipContent>{t('production.nodes.playVideo')}</TooltipContent>
-                    </Tooltip>
-                  </div>
+                  <NodeMediaAction
+                    label={t('production.nodes.playVideo')}
+                    testId={`flow-video-play-${roll.id}`}
+                    onClick={() => void videoRef.current?.play().catch(() => {})}
+                  >
+                    <PlayIcon weight="fill" className="size-5 translate-x-0.5" />
+                  </NodeMediaAction>
                 )}
               </div>
-            )}
-            {selectedVersion !== null && (
-              <IconTooltipButton
-                ref={videoExpandRef}
-                label={t('production.nodes.previewVideo')}
-                aria-haspopup="dialog"
-                data-testid={`flow-video-expand-${roll.id}`}
-                className="nodrag absolute top-2.5 right-2.5 z-30 bg-black/50! text-white opacity-0 transition-opacity hover:bg-black/65! hover:text-white! group-hover/flow:opacity-100 group-focus-within/flow:opacity-100"
-                onClick={(event) => {
-                  event.stopPropagation()
-                  openVideoPreview()
-                }}
-              >
-                <Expand />
-              </IconTooltipButton>
             )}
             {selectedVersion === null && (
               <div className="pointer-events-none absolute inset-x-0 bottom-0 z-10 bg-gradient-to-t from-black/85 via-black/35 to-transparent pr-14 pb-2.5 pl-3 pt-10">

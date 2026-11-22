@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react'
-import { FilmStrip, Image as ImageIcon, CircleNotch as Loader2, Sparkle, TextT, Upload } from '@phosphor-icons/react'
+import { FilmStrip, CircleNotch as Loader2, MagicWand, Sparkle, TextT, Upload } from '@phosphor-icons/react'
 import { createId } from '@dreamloom/script-core'
 import type { ProductionImageNodeId, ProductionTextNodeId } from '@dreamloom/script-core'
 import { toast } from 'sonner'
@@ -19,6 +19,7 @@ import {
   rollShootSettings,
   rollUsesStoryboardReference,
 } from './reference-config.js'
+import { productionImageNextDefaultName } from './image-nodes.js'
 
 /**
  * 画布底部工具条:向当前卷添加素材节点(角色/道具/布景)、分镜参考开关与智能补全。
@@ -51,6 +52,7 @@ export function ProductionToolbar() {
     const latest = session.getProductionRoll(roll.id)
     if (!latest) return
     const now = Date.now()
+    const name = productionImageNextDefaultName(latest.imageNodes ?? [], 'generate')
     const rollAspectRatio = rollShootSettings(latest, settings).aspectRatio
     const aspectRatio =
       rollAspectRatio !== undefined && rollAspectRatio !== 'adaptive'
@@ -62,7 +64,7 @@ export function ProductionToolbar() {
         ...(latest.imageNodes ?? []),
         {
           id: createId('pimage') as ProductionImageNodeId,
-          name: t('production.imageDefaultName', { index: (latest.imageNodes?.length ?? 0) + 1 }),
+          name: t(name.key, name.params),
           kind: 'generate',
           prompt: '',
           aspectRatio,
@@ -81,13 +83,14 @@ export function ProductionToolbar() {
       const latest = session.getProductionRoll(roll.id)
       if (!latest) return
       const now = Date.now()
+      const name = productionImageNextDefaultName(latest.imageNodes ?? [], 'upload')
       session.upsertProductionRoll({
         ...latest,
         imageNodes: [
           ...(latest.imageNodes ?? []),
           {
             id: createId('pimage') as ProductionImageNodeId,
-            name: t('production.imageDefaultName', { index: (latest.imageNodes?.length ?? 0) + 1 }),
+            name: t(name.key, name.params),
             kind: 'upload',
             prompt: '',
             imageAssetId: assetId,
@@ -131,7 +134,7 @@ export function ProductionToolbar() {
         className="size-8 rounded-full text-muted-foreground hover:bg-muted/70 hover:text-foreground"
         onClick={addGenerateImageNode}
       >
-        <ImageIcon className="size-4" />
+        <MagicWand className="size-4" />
         <span className="sr-only">{t('production.toolbar.addImage')}</span>
       </Button>
       <Button

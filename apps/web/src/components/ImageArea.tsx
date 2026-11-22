@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { useEffect, useImperativeHandle, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { CaretLeft as ChevronLeft, CaretRight as ChevronRight, DownloadSimple as Download, ArrowsOut as Expand, ImageBroken as ImageOff, X } from '@phosphor-icons/react'
 import { buttonVariants } from '@/components/ui/button'
@@ -36,11 +36,13 @@ const navButtonClass = (side: 'left' | 'right') =>
   )
 
 export type ImageAreaProps = {
+  ref?: React.Ref<{ openPreview(): void }>
   /** Resolved image url, or null for the placeholder. */
   imageUrl: string | null
   alt: string
   /** Optional ordered gallery used only by the lightbox. */
   previewImages?: readonly ImagePreviewItem[]
+  showPreviewButton?: boolean
   /** Placeholder hint text; falls back to a built-in per-locale default. */
   placeholder?: string
   className?: string
@@ -66,6 +68,7 @@ export type ImageAreaProps = {
  * for any image+placeholder UI.
  */
 export function ImageArea({
+  ref,
   imageUrl,
   alt,
   placeholder,
@@ -75,6 +78,7 @@ export function ImageArea({
   actions,
   onImageLoad,
   previewImages,
+  showPreviewButton = true,
 }: ImageAreaProps) {
   const { t } = useTranslation()
   const placeholderText = placeholder ?? t('media.imageArea.placeholder')
@@ -112,11 +116,12 @@ export function ImageArea({
   const currentPreview = gallery[previewIndex] ?? gallery[0]!
 
   const openPreview = () => {
-    if (closing) return
+    if (!imageUrl || closing) return
     setPreviewUrl(imageUrl)
     originRectRef.current = imageRef.current?.getBoundingClientRect() ?? null
     setPreviewOpen(true)
   }
+  useImperativeHandle(ref, () => ({ openPreview }))
 
   const canGoPrevious = previewIndex > 0
   const canGoNext = previewIndex < gallery.length - 1
@@ -252,7 +257,7 @@ export function ImageArea({
         </span>
       )}
       {actions}
-      {imageUrl && (
+      {imageUrl && showPreviewButton && (
         <IconTooltipButton
           label={t('media.imageArea.preview')}
           className="nodrag absolute right-2 top-2 bg-black/50! text-white opacity-0 transition-opacity hover:bg-black/50! hover:text-white/60! group-hover:opacity-100 focus-visible:opacity-100"

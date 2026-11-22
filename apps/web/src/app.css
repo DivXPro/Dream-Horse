@@ -382,6 +382,12 @@
   --xy-selection-border: 1px solid color-mix(in oklab, var(--foreground) 52%, transparent);
 }
 
+/* 图片编辑器始终使用深色底,框选沿用制片画布 Dark 主题的前景色阶。 */
+.image-editor-marquee {
+  background: color-mix(in oklab, #eeeeec 7%, transparent);
+  border: 1px solid color-mix(in oklab, #eeeeec 52%, transparent);
+}
+
 /* React Flow 自带缩放控件:改半透明浮动面板(Flora 式),细边框 + 轻背景 +
  * backdrop blur;仅制片画布使用 Controls,不影响自绘分镜画布。 */
 .react-flow__controls {

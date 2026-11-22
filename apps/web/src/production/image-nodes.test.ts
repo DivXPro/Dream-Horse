@@ -2,6 +2,8 @@ import { describe, expect, it, vi } from 'vitest'
 import type { ProductionImageNode, ProductionRoll } from '@dreamloom/script-core'
 import {
   patchProductionImageNode,
+  productionImageDefaultName,
+  productionImageNextDefaultName,
   productionImageReferences,
   productionImageVersions,
   setProductionImageReferenceNode,
@@ -196,8 +198,8 @@ describe('productionImageReferences', () => {
       imageNode('pimage_2', { createdAt: 10, imageAssetId: 'asset_2' }),
     ])
     expect(productionImageReferences(current)).toEqual([
-      { assetId: 'asset_2', label: { key: 'production.imageDefaultName', params: { index: 2 } } },
-      { assetId: 'asset_3', label: { key: 'production.imageDefaultName', params: { index: 3 } } },
+      { assetId: 'asset_2', label: { key: 'production.nodes.generateImageName', params: { index: 2 } } },
+      { assetId: 'asset_3', label: { key: 'production.nodes.generateImageName', params: { index: 3 } } },
     ])
   })
 
@@ -208,7 +210,7 @@ describe('productionImageReferences', () => {
     ])
     expect(productionImageReferences(current)).toEqual([
       { assetId: 'asset_1', label: { key: 'production.imageName', params: { name: '红色雨伞' } } },
-      { assetId: 'asset_2', label: { key: 'production.imageDefaultName', params: { index: 2 } } },
+      { assetId: 'asset_2', label: { key: 'production.nodes.generateImageName', params: { index: 2 } } },
     ])
   })
 
@@ -220,7 +222,49 @@ describe('productionImageReferences', () => {
     expect(
       productionImageReferences(current, { nodeIds: ['image:pimage_2'] }),
     ).toEqual([
-      { assetId: 'asset_2', label: { key: 'production.imageDefaultName', params: { index: 2 } } },
+      { assetId: 'asset_2', label: { key: 'production.nodes.generateImageName', params: { index: 2 } } },
     ])
+  })
+})
+
+describe('production image default names', () => {
+  it('numbers each node kind independently and defaults legacy nodes to generated images', () => {
+    const current = roll([
+      imageNode('pimage_generate_1', { createdAt: 10 }),
+      imageNode('pimage_upload_1', { createdAt: 20, kind: 'upload' }),
+      imageNode('pimage_generate_2', { createdAt: 30, kind: 'generate' }),
+      imageNode('pimage_composite_1', { createdAt: 40, kind: 'composite' }),
+    ])
+    const nodes = current.imageNodes ?? []
+
+    expect(productionImageDefaultName(nodes, 'pimage_generate_1' as ProductionImageNode['id'])).toEqual({
+      key: 'production.nodes.generateImageName',
+      params: { index: 1 },
+    })
+    expect(productionImageDefaultName(nodes, 'pimage_generate_2' as ProductionImageNode['id'])).toEqual({
+      key: 'production.nodes.generateImageName',
+      params: { index: 2 },
+    })
+    expect(productionImageDefaultName(nodes, 'pimage_upload_1' as ProductionImageNode['id'])).toEqual({
+      key: 'production.nodes.uploadImageName',
+      params: { index: 1 },
+    })
+    expect(productionImageDefaultName(nodes, 'pimage_composite_1' as ProductionImageNode['id'])).toEqual({
+      key: 'production.nodes.compositeImageName',
+      params: { index: 1 },
+    })
+
+    expect(productionImageNextDefaultName(nodes, 'generate')).toEqual({
+      key: 'production.nodes.generateImageName',
+      params: { index: 3 },
+    })
+    expect(productionImageNextDefaultName(nodes, 'upload')).toEqual({
+      key: 'production.nodes.uploadImageName',
+      params: { index: 2 },
+    })
+    expect(productionImageNextDefaultName(nodes, 'composite')).toEqual({
+      key: 'production.nodes.compositeImageName',
+      params: { index: 2 },
+    })
   })
 })

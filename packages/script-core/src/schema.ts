@@ -503,12 +503,195 @@ export const ROLL_MAX_SEC = 15
 export const ROLL_BUDGET_OPTIONS = [5, 8, 10, 15] as const
 
 /** A user-owned image node within one production roll. */
+export const ProductionImageEditorPointSchema = z.object({
+  x: z.number(),
+  y: z.number(),
+})
+export type ProductionImageEditorPoint = z.infer<typeof ProductionImageEditorPointSchema>
+
+export const ProductionImageEditorStrokeSchema = z.object({
+  color: z.string(),
+  width: z.number().positive(),
+  points: z.array(ProductionImageEditorPointSchema).min(1),
+})
+export type ProductionImageEditorStroke = z.infer<typeof ProductionImageEditorStrokeSchema>
+
+const ProductionImageEditorLayerBaseSchema = {
+  id: z.string(),
+  name: z.string().optional(),
+  hidden: z.boolean().optional(),
+  locked: z.boolean().optional(),
+  opacity: z.number().min(0).max(1),
+  blendMode: z.enum([
+    'source-over', 'multiply', 'screen', 'overlay', 'darken', 'lighten',
+    'color-dodge', 'color-burn', 'hard-light', 'soft-light', 'difference',
+    'exclusion', 'hue', 'saturation', 'color', 'luminosity', 'lighter',
+  ]).optional(),
+  background: z.string().optional(),
+}
+
+const ProductionImageEditorTransformSchema = {
+  flipX: z.boolean().optional(),
+  flipY: z.boolean().optional(),
+  aspectLocked: z.boolean().optional(),
+}
+
+export const ProductionImageEditorImageLayerSchema = z.object({
+  ...ProductionImageEditorLayerBaseSchema,
+  ...ProductionImageEditorTransformSchema,
+  type: z.literal('image'),
+  assetId: z.string(),
+  x: z.number(),
+  y: z.number(),
+  width: z.number().positive(),
+  height: z.number().positive(),
+  rotation: z.number(),
+  adjustments: z.object({
+    exposure: z.number().optional(),
+    contrast: z.number().optional(),
+    highlights: z.number().optional(),
+    shadows: z.number().optional(),
+    saturation: z.number().optional(),
+    tint: z.number().optional(),
+    temperature: z.number().optional(),
+    blur: z.number().optional(),
+    pixelSize: z.number().optional(),
+    filter: z.enum(['none', 'grayscale', 'sepia', 'invert', 'emboss', 'posterize']).optional(),
+    keyColor: z.string().optional(),
+    keyTolerance: z.number().optional(),
+  }).optional(),
+  eraserStrokes: z.array(ProductionImageEditorStrokeSchema).optional(),
+  pixelRemovals: z.array(z.object({
+    x: z.number(),
+    y: z.number(),
+    tolerance: z.number(),
+  })).optional(),
+})
+export type ProductionImageEditorImageLayer = z.infer<
+  typeof ProductionImageEditorImageLayerSchema
+>
+
+export const ProductionImageEditorTextLayerSchema = z.object({
+  ...ProductionImageEditorLayerBaseSchema,
+  ...ProductionImageEditorTransformSchema,
+  type: z.literal('text'),
+  text: z.string(),
+  x: z.number(),
+  y: z.number(),
+  width: z.number().positive(),
+  height: z.number().positive().optional(),
+  fontSize: z.number().positive(),
+  color: z.string(),
+  rotation: z.number(),
+  fontFamily: z.string().optional(),
+  fontWeight: z.enum(['normal', '500', '600', 'bold']).optional(),
+  italic: z.boolean().optional(),
+  lineHeight: z.number().positive().optional(),
+  letterSpacing: z.number().optional(),
+  align: z.enum(['left', 'center', 'right']).optional(),
+  verticalAlign: z.enum(['top', 'middle', 'bottom']).optional(),
+})
+export type ProductionImageEditorTextLayer = z.infer<
+  typeof ProductionImageEditorTextLayerSchema
+>
+
+export const ProductionImageEditorShapeSchema = z.enum([
+  'rectangle',
+  'ellipse',
+  'triangle',
+])
+export type ProductionImageEditorShape = z.infer<
+  typeof ProductionImageEditorShapeSchema
+>
+
+export const ProductionImageEditorShapeLayerSchema = z.object({
+  ...ProductionImageEditorLayerBaseSchema,
+  ...ProductionImageEditorTransformSchema,
+  type: z.literal('shape'),
+  shape: ProductionImageEditorShapeSchema,
+  x: z.number(),
+  y: z.number(),
+  width: z.number().positive(),
+  height: z.number().positive(),
+  rotation: z.number(),
+  fill: z.string().optional(),
+  stroke: z.string().optional(),
+  strokeWidth: z.number().nonnegative().optional(),
+  cornerRadius: z.number().nonnegative().optional(),
+})
+export type ProductionImageEditorShapeLayer = z.infer<
+  typeof ProductionImageEditorShapeLayerSchema
+>
+
+export const ProductionImageEditorVectorLayerSchema = z.object({
+  ...ProductionImageEditorLayerBaseSchema,
+  ...ProductionImageEditorTransformSchema,
+  type: z.literal('vector'),
+  /** Normalized 0..1 anchors; width/height keep transform edits lossless. */
+  points: z.array(ProductionImageEditorPointSchema).min(1),
+  x: z.number(),
+  y: z.number(),
+  width: z.number().positive(),
+  height: z.number().positive(),
+  rotation: z.number(),
+  closed: z.boolean().optional(),
+  fill: z.string().optional(),
+  stroke: z.string(),
+  strokeWidth: z.number().positive(),
+  tension: z.number().min(0).max(1).optional(),
+})
+export type ProductionImageEditorVectorLayer = z.infer<
+  typeof ProductionImageEditorVectorLayerSchema
+>
+
+export const ProductionImageEditorBrushLayerSchema = z.object({
+  ...ProductionImageEditorLayerBaseSchema,
+  ...ProductionImageEditorTransformSchema,
+  type: z.literal('brush'),
+  strokes: z.array(ProductionImageEditorStrokeSchema),
+  x: z.number().optional(),
+  y: z.number().optional(),
+  rotation: z.number().optional(),
+  scaleX: z.number().positive().optional(),
+  scaleY: z.number().positive().optional(),
+})
+export type ProductionImageEditorBrushLayer = z.infer<
+  typeof ProductionImageEditorBrushLayerSchema
+>
+
+export const ProductionImageEditorLayerSchema = z.discriminatedUnion('type', [
+  ProductionImageEditorImageLayerSchema,
+  ProductionImageEditorTextLayerSchema,
+  ProductionImageEditorShapeLayerSchema,
+  ProductionImageEditorVectorLayerSchema,
+  ProductionImageEditorBrushLayerSchema,
+])
+export type ProductionImageEditorLayer = z.infer<typeof ProductionImageEditorLayerSchema>
+
+/** Editable document behind a composite image card. Coordinates are in source pixels. */
+export const ProductionImageEditorDocumentSchema = z.object({
+  version: z.literal(1),
+  width: z.number().positive(),
+  height: z.number().positive(),
+  sourceAssetId: z.string().optional(),
+  sourceNodeId: ProductionImageNodeIdSchema.optional(),
+  background: z.string().nullable().optional(),
+  margin: z.number().nonnegative().optional(),
+  showMargin: z.boolean().optional(),
+  snapping: z.boolean().optional(),
+  aspectLocked: z.boolean().optional(),
+  layers: z.array(ProductionImageEditorLayerSchema),
+})
+export type ProductionImageEditorDocument = z.infer<
+  typeof ProductionImageEditorDocumentSchema
+>
+
 export const ProductionImageNodeSchema = z.object({
   id: ProductionImageNodeIdSchema,
   /** 用户可编辑的参考图名称;旧节点缺省时按创建顺序显示「图片 N」。 */
   name: z.string().optional(),
-  /** 卡片来源:生图或上传;旧节点缺省按生图卡片处理。 */
-  kind: z.enum(['generate', 'upload']).optional(),
+  /** 卡片来源:生图、上传或图片编辑器合成;旧节点缺省按生图卡片处理。 */
+  kind: z.enum(['generate', 'upload', 'composite']).optional(),
   prompt: z.string(),
   /** 该节点后续生成图片时使用的输出画幅;不控制卡片按原图比例显示。 */
   aspectRatio: z.enum(['16:9', '9:16', '1:1', '4:3', '3:4']).optional(),
@@ -519,6 +702,8 @@ export const ProductionImageNodeSchema = z.object({
   referenceAssetIds: z.array(z.string()).optional(),
   /** 画布连线接入的源节点 id(图片/角色/布景/道具);生成时解析为实际参考图。 */
   referenceNodeIds: z.array(z.string()).optional(),
+  /** 合成卡的可继续编辑文档;普通图片节点缺省。 */
+  editor: ProductionImageEditorDocumentSchema.optional(),
   createdAt: z.number(),
   /** Legacy display/edit timestamp; not an async operation guard. */
   updatedAt: z.number(),
