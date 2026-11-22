@@ -150,6 +150,84 @@ describe('video-gen advanced inputs (keyframes / omni refs)', () => {
     compactRequests.length = 0
   })
 
+  test('roll storyboard panels occupy one reference slot on the Agent path', async () => {
+    const panel = createCanvas(640, 360).toBuffer('image/png')
+    const first = await uploadAsset(app, 'w-omni', 'production_shot', panel, 'image/png', 'first.png')
+    const third = await uploadAsset(app, 'w-omni', 'production_shot', panel, 'image/png', 'third.png')
+    const appearance = await uploadAsset(app, 'w-omni', 'set_image', panel, 'image/png', 'set.png')
+    const extra = await uploadAsset(app, 'w-omni', 'prop_image', panel, 'image/png', 'prop.png')
+    const payload = {
+      ...jobBody,
+      provider: compactProvider.id,
+      mode: 'image_to_video',
+      contentLanguage: 'en',
+      storyboardAssetIds: [first, null, third],
+      referenceImageAssetIds: [appearance, third, extra],
+      timeline: [
+        { text: 'Opening', durationSec: 2 },
+        { text: 'Cutaway', durationSec: 1 },
+        { text: 'Ending', durationSec: 2 },
+      ],
+    }
+    const preflight = await app.inject({
+      method: 'POST', url: '/api/dramas/w-omni/video-gen/preflight', payload,
+    })
+    expect(preflight.statusCode, preflight.body).toBe(200)
+    expect(compactRequests).toHaveLength(0)
+    const response = await app.inject({
+      method: 'POST', url: '/api/dramas/w-omni/video-gen/agent-jobs', payload,
+    })
+    expect(response.statusCode, response.body).toBe(200)
+    const job = response.json().job
+    const [storyboard, setImage] = job.request.referenceImageAssetIds
+    expect(storyboard).not.toBe(first)
+    expect(setImage).toBe(appearance)
+    expect(job.request.referenceImageAssetIds).toHaveLength(2)
+    expect(job.request.storyboardAssetIds).toEqual([first, null, third])
+    expect(compactRequests[0]?.keyframeUrls).toBeUndefined()
+    expect(compactRequests[0]?.firstFrame).toBeUndefined()
+    expect(compactRequests[0]?.referenceImageLabels?.[0]).toContain('Storyboard reference')
+    expect(compactRequests[0]?.prompt).toContain('Storyboard reference')
+    const image = await app.inject({ method: 'GET', url: `/api/dramas/w-omni/assets/${storyboard}` })
+    expect(image.headers['content-type']).toBe('image/jpeg')
+  })
+
+  test('preflight catches a missing storyboard image before any provider submission', async () => {
+    const payload = {
+      ...jobBody,
+      mode: 'image_to_video',
+      storyboardAssetIds: [null, 'asset_missing_panel'],
+      timeline: [{ text: 'Opening', durationSec: 2 }, { text: 'Ending', durationSec: 3 }],
+    }
+    const response = await app.inject({
+      method: 'POST', url: '/api/dramas/w-omni/video-gen/preflight', payload,
+    })
+    expect(response.statusCode).toBe(400)
+    expect(response.json().error.message).toContain('Storyboard image 2')
+    expect(recorder.requests).toHaveLength(0)
+  })
+
+  test.each([
+    [{ durationSec: 31 }, 'accepts 3–30s'],
+    [{ resolution: '4k' }, 'Unsupported video resolution'],
+    [{ timeline: [{ text: 'Opening', durationSec: 5 }] }, 'Storyboard panels must correspond'],
+  ])('preflight validates model settings and panel alignment for %j', async (overrides, message) => {
+    const response = await app.inject({
+      method: 'POST',
+      url: '/api/dramas/w-omni/video-gen/preflight',
+      payload: {
+        ...jobBody,
+        mode: 'image_to_video',
+        storyboardAssetIds: [null, 'asset_missing_panel'],
+        timeline: [{ text: 'Opening', durationSec: 2 }, { text: 'Ending', durationSec: 3 }],
+        ...overrides,
+      },
+    })
+    expect(response.statusCode).toBe(400)
+    expect(response.json().error.message).toContain(message)
+    expect(recorder.requests).toHaveLength(0)
+  })
+
   afterAll(async () => {
     await app.close()
     rmSync(dir, { recursive: true, force: true })

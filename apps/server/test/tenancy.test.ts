@@ -58,6 +58,46 @@ test('创建剧目时当前用户成为 owner，客户端身份头不能伪造�
   expect(listed.json().dramas.map((drama: { id: string }) => drama.id)).toContain(created.json().id)
 })
 
+test('制片位置按剧目和用户独立保存，只读成员也能保存自己的位置', async () => {
+  let currentUser = 'alice'
+  const local = await buildServer({
+    dbPath: ':memory:',
+    assetStorage: createLocalObjectStorage(join(tmp, 'production-position')),
+    principalProvider: {
+      resolve: async () => ({ userId: currentUser, actorType: 'user', scopes: ['drama:read', 'drama:write'] }),
+    },
+  })
+  try {
+    const shared = await local.inject({ method: 'POST', url: '/api/dramas', payload: { name: '共享剧目' } })
+    const other = await local.inject({ method: 'POST', url: '/api/dramas', payload: { name: '另一个剧目' } })
+    const sharedId = shared.json<{ id: string }>().id
+    const sharedUrl = `/api/dramas/${sharedId}/production-position`
+    const otherUrl = `/api/dramas/${other.json<{ id: string }>().id}/production-position`
+    const first = { episodeId: 'episode_1', sceneId: 'scene_1', rollId: 'roll_1' }
+    const latest = { episodeId: 'episode_2', sceneId: 'scene_2', rollId: null }
+
+    expect((await local.inject({ method: 'GET', url: sharedUrl })).json()).toEqual({ position: null })
+    expect((await local.inject({ method: 'PUT', url: sharedUrl, payload: first })).statusCode).toBe(204)
+    expect((await local.inject({ method: 'PUT', url: sharedUrl, payload: latest })).statusCode).toBe(204)
+    expect((await local.inject({ method: 'GET', url: otherUrl })).json()).toEqual({ position: null })
+    expect((await local.inject({ method: 'PUT', url: sharedUrl, payload: { ...latest, episodeId: '' } })).statusCode).toBe(400)
+
+    await local.db.insert(dramaMembers).values({ dramaId: sharedId, userId: 'bob', role: 'viewer', createdAt: 1 })
+    currentUser = 'bob'
+    expect((await local.inject({ method: 'GET', url: sharedUrl })).json()).toEqual({ position: null })
+    expect((await local.inject({ method: 'GET', url: otherUrl })).statusCode).toBe(404)
+    expect((await local.inject({
+      method: 'PUT', url: sharedUrl, payload: { ...first, userId: 'alice' },
+    })).statusCode).toBe(204)
+    expect((await local.inject({ method: 'GET', url: sharedUrl })).json()).toEqual({ position: first })
+
+    currentUser = 'alice'
+    expect((await local.inject({ method: 'GET', url: sharedUrl })).json()).toEqual({ position: latest })
+  } finally {
+    await local.close()
+  }
+})
+
 test('PrincipalProvider 决定身份；成员权限约束剧目目录与嵌套调用', async () => {
   let currentUser = 'alice'
   let tenantRequestId = ''

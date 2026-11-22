@@ -200,6 +200,7 @@ export function App() {
         assetStore: boot.assetStore,
         persistence: boot.persistence,
         syncScript: boot.syncScript,
+        productionPosition: boot.productionPosition,
         videoGen: boot.videoGen,
         imageGen: boot.imageGen,
         agent: boot.agent,

@@ -294,6 +294,12 @@ export const CharacterMention = TiptapNode.create({
       }),
     ]
   },
+  // 外部纯文本(复制/导出/getText)序列化为 `@当前名称`,不含内部 ID。
+  // 名称经编辑器桥接的字典解析,与标签显示同一口径。
+  renderText({ node }) {
+    const dictionary = this.editor ? bridge(this.editor)?.dictionary : undefined
+    return `@${resolveCharacterName(dictionary, node.attrs.characterId as CharacterId)}`
+  },
   addNodeView() {
     return ReactNodeViewRenderer(CharacterMentionView)
   },

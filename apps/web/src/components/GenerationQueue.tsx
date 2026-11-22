@@ -33,7 +33,8 @@ export function GenerationQueue({ chatOpen }: { chatOpen: boolean }) {
       data-chat-open={chatOpen}
       className={cn(
         'dl-generation-queue fixed z-50 overflow-hidden border border-border bg-popover text-popover-foreground shadow-sm',
-        chatOpen ? 'right-4 bottom-[calc(60vh_+_1.5rem)]' : 'right-24 bottom-9',
+        // 始终锚定在 Agent 表面的右上角:收起时是 64px 悬浮图标,展开后是聊天面板。
+        chatOpen ? 'right-4 bottom-[calc(60vh_+_1.5rem)]' : 'right-4 bottom-[calc(4rem_+_1.5rem)]',
       )}
       onKeyDown={(event) => {
         if (event.key !== 'Escape' || !open) return

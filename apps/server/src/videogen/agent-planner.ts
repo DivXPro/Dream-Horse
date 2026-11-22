@@ -14,7 +14,7 @@ import { mergeAgentReferences } from '../imagegen/agent-references.js'
 import type { CollectedReference } from '../imagegen/agent-references.js'
 import { VideoGenError } from './errors.js'
 import type { VideoGenEnvConfig } from './index.js'
-import { VideoGenService } from './service.js'
+import { proModelForProvider, VideoGenService } from './service.js'
 import type { JobDto } from './service.js'
 import { isDramaContentLanguage } from '@dreamloom/script-core'
 import {
@@ -172,6 +172,12 @@ function hasFrames(body: Body): boolean {
   )
 }
 
+function storyboardAnchors(body: Body, assetIds: string[], labels: string[]) {
+  const storyboard = new Set(Array.isArray(body['storyboardAssetIds']) ? body['storyboardAssetIds'] : [])
+  const kept = assetIds.flatMap((id, index) => storyboard.has(id) ? [] : [{ id, label: labels[index] ?? '' }])
+  return { anchorAssetIds: kept.map((item) => item.id), anchorLabels: kept.map((item) => item.label), storyboard }
+}
+
 /** brief 在视频接口有必填结构;规划 note/labels 不能留下非法的半截 brief。 */
 function withBrief(
   body: Body,
@@ -239,43 +245,53 @@ export class AgentVideoPlanner {
     return id ? (this.deps.videoGen.providers.get(id) ?? null) : null
   }
 
-  private referenceCap(body: Body): number {
+  private capabilitiesFor(body: Body) {
     const provider = this.resolveVideoProvider(body)
-    if (!provider) return 0
-    const caps = provider.capabilities
+    if (!provider) return undefined
+    const model = typeof body['model'] === 'string'
+      ? body['model']
+      : (body['productionLevel'] === 'ultra' ? proModelForProvider(provider.id) : undefined) ?? provider.defaultModel
+    return provider.capabilitiesFor?.(model) ?? provider.capabilities
+  }
+
+  private referenceCap(body: Body): number {
+    const caps = this.capabilitiesFor(body)
+    if (!caps) return 0
     const maxReferences = caps.maxReferenceImages ?? 0
-    if (caps.maxTotalImages === undefined) return maxReferences
     // 与 service 的实际关键帧解析一致:显式 keyframes 优先,否则取 timeline。
     const keyframeCount = Math.min(bodyKeyframes(body).length, caps.maxKeyframes ?? 0)
-    return Math.max(0, Math.min(maxReferences, caps.maxTotalImages - keyframeCount))
+    const hasStoryboard = Array.isArray(body['storyboardAssetIds']) && body['storyboardAssetIds'].some(Boolean)
+    const cap = Math.min(maxReferences, (caps.maxTotalImages ?? Infinity) - keyframeCount)
+    return Math.max(0, hasStoryboard ? Math.min(cap, caps.maxTotalReferences ?? Infinity, 16) - 1 : cap)
   }
 
   private supportedConcreteAspectRatio(body: Body, preferred?: string): string | undefined {
-    const provider = this.resolveVideoProvider(body)
-    if (!provider) return undefined
+    const caps = this.capabilitiesFor(body)
+    if (!caps) return undefined
     if (preferred && ASPECT_RATIOS.includes(preferred as (typeof ASPECT_RATIOS)[number]) &&
-      provider.capabilities.aspectRatios.includes(preferred as (typeof ASPECT_RATIOS)[number])) {
+      caps.aspectRatios.includes(preferred as (typeof ASPECT_RATIOS)[number])) {
       return preferred
     }
-    return ASPECT_RATIOS.find((ratio) => provider.capabilities.aspectRatios.includes(ratio))
+    return ASPECT_RATIOS.find((ratio) => caps.aspectRatios.includes(ratio))
   }
 
   /** adaptive 是规划意图;不原生支持它的 provider 必须收到具体安全画幅。 */
   private withAdaptiveFallback(body: Body): Body {
     if (body['aspectRatio'] !== 'adaptive') return body
-    const provider = this.resolveVideoProvider(body)
-    if (!provider || provider.capabilities.aspectRatios.includes('adaptive')) return body
+    const caps = this.capabilitiesFor(body)
+    if (!caps || caps.aspectRatios.includes('adaptive')) return body
     const fallback = this.supportedConcreteAspectRatio(body)
     return fallback ? { ...body, aspectRatio: fallback } : body
   }
 
   private capabilityNote(body: Body, locale: AgentLocale): string | undefined {
     const provider = this.resolveVideoProvider(body)
-    if (!provider) return undefined
-    if ((provider.capabilities.maxReferenceImages ?? 0) === 0) {
+    const caps = this.capabilitiesFor(body)
+    if (!provider || !caps) return undefined
+    if ((caps.maxReferenceImages ?? 0) === 0) {
       return planNotes.noReferences(locale, provider.id)
     }
-    if (hasFrames(body) && provider.capabilities.supports.mixedReferences !== true) {
+    if (hasFrames(body) && caps.supports.mixedReferences !== true) {
       return planNotes.noMixedReferences(locale, provider.id)
     }
     return undefined
@@ -294,9 +310,10 @@ export class AgentVideoPlanner {
       : []
     const priorBrief = (typeof resolvedBody['brief'] === 'object' && resolvedBody['brief'] !== null ? resolvedBody['brief'] : {}) as Body
     const anchorLabels = Array.isArray(priorBrief['references']) ? (priorBrief['references'] as string[]) : []
+    const anchors = storyboardAnchors(resolvedBody, anchorAssetIds, anchorLabels)
     const merged = mergeAgentReferences({
-      anchorAssetIds: capabilityNote ? [] : anchorAssetIds,
-      anchorLabels,
+      anchorAssetIds: capabilityNote ? [] : anchors.anchorAssetIds,
+      anchorLabels: anchors.anchorLabels,
       collected: [],
       maxReferences: capabilityNote ? 0 : this.referenceCap(resolvedBody),
     })
@@ -320,11 +337,11 @@ export class AgentVideoPlanner {
     const contentLanguage = isDramaContentLanguage(b['contentLanguage']) ? b['contentLanguage'] : undefined
     const referenceText = STORYBOARD_PROMPT_TEXT[composePromptLanguage(contentLanguage)]
 
-    const provider = this.resolveVideoProvider(b)
-    if (!provider) return this.directCreate(dramaId, b, undefined, locale)
+    const caps = this.capabilitiesFor(b)
+    if (!caps) return this.directCreate(dramaId, b, undefined, locale)
     const adaptiveAspectRatio = b['aspectRatio'] === 'adaptive'
     const referenceMode = b['referenceMode'] === 'manual' ? 'manual' : 'agent'
-    const supportedAspectRatios = ASPECT_RATIOS.filter((ratio) => provider.capabilities.aspectRatios.includes(ratio))
+    const supportedAspectRatios = ASPECT_RATIOS.filter((ratio) => caps.aspectRatios.includes(ratio))
 
     // 固定画幅且外观参考必然被能力降级时,无需花费一次 LLM 规划。
     if (!adaptiveAspectRatio && this.capabilityNote(b, locale)) return this.directCreate(dramaId, b, undefined, locale)
@@ -424,10 +441,11 @@ export class AgentVideoPlanner {
           : []
         const priorBrief = (typeof b['brief'] === 'object' && b['brief'] !== null ? b['brief'] : {}) as Body
         const anchorLabels = Array.isArray(priorBrief['references']) ? (priorBrief['references'] as string[]) : []
+        const anchors = storyboardAnchors(b, anchorAssetIds, anchorLabels)
         const merged = mergeAgentReferences({
-          anchorAssetIds: capabilityNote ? [] : anchorAssetIds,
-          anchorLabels,
-          collected: capabilityNote ? [] : collected,
+          anchorAssetIds: capabilityNote ? [] : anchors.anchorAssetIds,
+          anchorLabels: anchors.anchorLabels,
+          collected: capabilityNote ? [] : collected.filter(({ assetId }) => !anchors.storyboard.has(assetId)),
           maxReferences: capabilityNote ? 0 : this.referenceCap(b),
         })
         const selectionNote = [

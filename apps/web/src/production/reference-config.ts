@@ -5,6 +5,11 @@ export function rollReferenceMode(roll: ProductionRoll): 'agent' | 'manual' {
   return roll.referenceMode ?? 'agent'
 }
 
+/** 旧胶片没有分镜参考开关,保持整卷分镜作为参考的既有行为。 */
+export function rollUsesStoryboardReference(roll: ProductionRoll): boolean {
+  return roll.useStoryboardReference ?? true
+}
+
 /** 拍摄参数逐字段继承共享默认值；空串 artStyle 是本卷显式选择的无风格。 */
 export function rollShootSettings(
   roll: ProductionRoll,

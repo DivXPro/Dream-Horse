@@ -132,6 +132,8 @@ describe('PiChat', () => {
       const launcher = screen.getByRole('button', { name: 'Dream Loom（织梦机）' })
       const trigger = screen.getByRole('button', { name: /生成任务队列.*2/ })
       expect(launcher).not.toContainElement(trigger)
+      // 收起时队列气泡锚定在悬浮头像的右上角。
+      expect(trigger.closest('.dl-generation-queue')).toHaveClass('right-4', 'bottom-[calc(4rem_+_1.5rem)]')
       expect(trigger).toHaveAttribute('aria-expanded', 'false')
       expect(screen.queryByRole('region', { name: '生成任务队列' })).toBeNull()
 
@@ -174,7 +176,10 @@ describe('PiChat', () => {
 
       jobs = [image]
       await act(async () => { await vi.advanceTimersByTimeAsync(2_000) })
-      await act(async () => { fireEvent.click(screen.getByRole('button', { name: /生成任务队列.*1/ })) })
+      const openTrigger = screen.getByRole('button', { name: /生成任务队列.*1/ })
+      // 聊天展开后改为锚定聊天面板的右上角,保持同样的相对位置。
+      expect(openTrigger.closest('.dl-generation-queue')).toHaveClass('right-4', 'bottom-[calc(60vh_+_1.5rem)]')
+      await act(async () => { fireEvent.click(openTrigger) })
       const collapse = screen.getByRole('button', { name: '收起生成任务队列' })
       await act(async () => { fireEvent.keyDown(collapse, { key: 'Escape' }) })
       expect(screen.queryByRole('region', { name: '生成任务队列' })).toBeNull()

@@ -58,7 +58,12 @@ import {
 import { GenErrorAlert } from '../components/GenErrorAlert.js'
 import { ShotDescriptionEditor } from '../components/ShotDescriptionEditor.js'
 import { collectProductionShotReferences, collectRollReferences, collectSetReferences } from '../imagegen/references.js'
-import { imageSizeForAspectRatio, rollReferenceMode, rollShootSettings } from './reference-config.js'
+import {
+  imageSizeForAspectRatio,
+  rollReferenceMode,
+  rollShootSettings,
+  rollUsesStoryboardReference,
+} from './reference-config.js'
 import {
   patchProductionImageNode,
   productionImageReferences,
@@ -90,13 +95,14 @@ import {
 import { RollTimeline, segmentColor } from './roll-timeline.js'
 import { useProductionFlow, type ProductionFlowContextValue } from './flow-context.js'
 import { assembleSceneRollBrief } from '../videogen/brief.js'
+import type { VideoPreflightBody } from '../videogen/api.js'
 import type { SceneVideoVersion } from '../videogen/useVideoGenJobs.js'
 import { requestAgentPrompt } from '../agent/prompt-request.js'
 import type { AgentNodeReference } from '../agent/prompt-request.js'
 
 /** 行内失败 Alert + 重试(与卡片/分镜卡统一的错误提示)。 */
-function InlineGenError({ title, message, onRetry }: { title: string; message: string; onRetry(): void }) {
-  return <GenErrorAlert title={title} message={message} onRetry={onRetry} />
+function InlineGenError({ title, message, onRetry }: { title: string; message: string; onRetry?: () => void }) {
+  return <GenErrorAlert title={title} message={message} {...(onRetry ? { onRetry } : {})} />
 }
 
 /** 每条开拍前置项的颜色语义:布景、角色、分镜、图片、时长、预算。 */
@@ -109,9 +115,12 @@ const MISSING_PREREQ_DOT_CLASS: Record<string, string> = {
   'production.prereq.overBudget': 'bg-rose-500',
 }
 
+const IMAGE_CARD_WIDTH_REM = 20
+
 function FlowNodeFrame({
   testId,
   className,
+  style,
   children,
   selected = false,
   agentReference,
@@ -315,7 +324,7 @@ function FlowNodeFrame({
           aria-hidden={!toolbarVisible}
           data-testid={`${testId}-toolbar`}
           className={cn(
-            'nodrag flex h-9 w-fit items-center gap-1.5 rounded-full border border-border/60 bg-background/75 p-1 text-sm text-popover-foreground shadow-[0_8px_24px_-12px_rgba(0,0,0,0.75)] backdrop-blur-2xl transition-[opacity,translate] duration-150 ease-out',
+            'nodrag group/toolbar flex h-9 w-fit items-center rounded-full border border-border/60 bg-background/40 p-1 text-sm text-popover-foreground shadow-[0_8px_24px_-12px_rgba(0,0,0,0.75)] backdrop-blur-2xl transition-[opacity,translate,background-color] duration-150 ease-out hover:bg-background/75',
             toolbarVisible
               ? 'pointer-events-auto translate-y-0 opacity-100'
               : 'pointer-events-none translate-y-1 opacity-0',
@@ -340,64 +349,74 @@ function FlowNodeFrame({
             scheduleToolbarHide()
           }}
         >
-          {toolbarActions}
-          {toolbarActions !== undefined && (
-            <span
-              role="separator"
-              aria-orientation="vertical"
-              className="mx-0.5 h-5 w-px shrink-0 bg-border/80"
-            />
-          )}
-          <Tooltip delay={150}>
-            <TooltipTrigger
-              render={
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="icon-sm"
-                  aria-label={t('production.nodes.discuss')}
-                  aria-expanded={chatOpen}
-                  className="size-7 rounded-full [&_svg]:size-[18px]"
-                  onClick={(event) => {
-                    event.stopPropagation()
-                    setChatOpen((open) => !open)
-                  }}
-                >
-                  <MessageSquare />
-                </Button>
-              }
-            />
-            <TooltipContent>{t('production.nodes.discuss')}</TooltipContent>
-          </Tooltip>
-          {onRemove && (
-            <>
+          <div
+            data-testid={`${testId}-toolbar-content`}
+            className={cn(
+              'flex h-full items-center gap-1.5 transition-opacity duration-150 ease-out',
+              hovered
+                ? 'opacity-50 group-hover/toolbar:opacity-100 group-focus-within/toolbar:opacity-100'
+                : 'opacity-100',
+            )}
+          >
+            {toolbarActions}
+            {toolbarActions !== undefined && (
               <span
                 role="separator"
                 aria-orientation="vertical"
                 className="mx-0.5 h-5 w-px shrink-0 bg-border/80"
               />
-              <Tooltip delay={150}>
-                <TooltipTrigger
-                  render={
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="icon-sm"
-                      aria-label={t('production.nodes.removeFromRoll')}
-                      className="size-7 rounded-full [&_svg]:size-[18px]"
-                      onClick={(event) => {
-                        event.stopPropagation()
-                        onRemove()
-                      }}
-                    >
-                      <Trash2 />
-                    </Button>
-                  }
+            )}
+            <Tooltip delay={150}>
+              <TooltipTrigger
+                render={
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon-sm"
+                    aria-label={t('production.nodes.discuss')}
+                    aria-expanded={chatOpen}
+                    className="size-7 rounded-full [&_svg]:size-[18px]"
+                    onClick={(event) => {
+                      event.stopPropagation()
+                      setChatOpen((open) => !open)
+                    }}
+                  >
+                    <MessageSquare />
+                  </Button>
+                }
+              />
+              <TooltipContent>{t('production.nodes.discuss')}</TooltipContent>
+            </Tooltip>
+            {onRemove && (
+              <>
+                <span
+                  role="separator"
+                  aria-orientation="vertical"
+                  className="mx-0.5 h-5 w-px shrink-0 bg-border/80"
                 />
-                <TooltipContent>{t('production.nodes.removeFromRoll')}</TooltipContent>
-              </Tooltip>
-            </>
-          )}
+                <Tooltip delay={150}>
+                  <TooltipTrigger
+                    render={
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="icon-sm"
+                        aria-label={t('production.nodes.removeFromRoll')}
+                        className="size-7 rounded-full [&_svg]:size-[18px]"
+                        onClick={(event) => {
+                          event.stopPropagation()
+                          onRemove()
+                        }}
+                      >
+                        <Trash2 />
+                      </Button>
+                    }
+                  />
+                  <TooltipContent>{t('production.nodes.removeFromRoll')}</TooltipContent>
+                </Tooltip>
+              </>
+            )}
+          </div>
           {chatOpen && (
             <form
               className="animate-in fade-in slide-in-from-top-1 absolute top-full left-0 z-50 mt-1.5 flex w-64 items-center gap-1 rounded-xl border border-border/70 bg-popover/90 p-1 shadow-lg backdrop-blur-xl duration-150"
@@ -1556,11 +1575,7 @@ export function ImageFlowNode({
                 ? t('production.nodes.inpaint')
                 : t('production.nodes.inpaintUnsupported')}
               disabled={busy || !supportsInpaint}
-              className={cn(
-                'size-7 rounded-full [&_svg]:size-[18px]',
-                'text-muted-foreground hover:bg-muted! hover:text-foreground!',
-                inpaintOpen && 'bg-[#ff7a59]/20! text-[#ff8a65]! hover:bg-[#ff7a59]/25!',
-              )}
+              className="size-7 rounded-full aria-pressed:bg-muted aria-pressed:text-foreground [&_svg]:size-[18px]"
               onClick={(event) => {
                 event.stopPropagation()
                 if (inpaintOpen) {
@@ -1630,12 +1645,85 @@ export function ImageFlowNode({
     }
   }
 
+  const inpaintApplyLabel = t('production.nodes.inpaintApply')
+  const inpaintBrushLabel = t('production.nodes.inpaintBrushSize')
+  const inpaintPanel = inpaintOpen && (
+    <div
+      data-testid={`image-inpaint-surface-${node.id}`}
+      role="group"
+      aria-label={t('production.nodes.inpaint')}
+      className="nodrag nowheel mt-2 flex flex-col rounded-2xl border border-border/70 bg-card/90 p-1.5 text-card-foreground shadow-[0_8px_24px_-10px_rgba(0,0,0,0.45)] backdrop-blur-xl"
+      onMouseDown={(event) => event.stopPropagation()}
+    >
+      <Textarea
+        data-testid={`image-inpaint-prompt-${node.id}`}
+        value={inpaintPrompt}
+        disabled={busy}
+        aria-label={t('production.nodes.inpaintPrompt')}
+        placeholder={t('production.nodes.inpaintPromptPlaceholder')}
+        className="max-h-[4.5rem] min-h-8 resize-none overflow-y-auto border-0 bg-transparent! px-2.5 py-1.5 text-[13px] leading-5 shadow-none focus-visible:ring-0 md:text-[13px]"
+        rows={1}
+        onChange={(event) => setInpaintPrompt(event.target.value)}
+      />
+      <div className="mt-0.5 flex h-9 items-center gap-0.5 px-0.5">
+        <label title={inpaintBrushLabel} className="flex h-7 items-center gap-2 px-2 text-muted-foreground">
+          <PaintBrush aria-hidden="true" className="size-3.5 shrink-0" />
+          <input
+            type="range"
+            min={2}
+            max={18}
+            step={1}
+            value={brushPercent}
+            disabled={busy}
+            aria-label={inpaintBrushLabel}
+            className="h-7 w-16 cursor-pointer accent-foreground disabled:cursor-default disabled:opacity-50"
+            onChange={(event) => setBrushPercent(Number(event.target.value))}
+          />
+        </label>
+        <span aria-hidden="true" className="mx-1 h-4 w-px shrink-0 bg-border/80" />
+        <IconTooltipButton
+          label={t('production.nodes.inpaintUndo')}
+          disabled={!hasMask || busy}
+          className="rounded-full"
+          onClick={() => maskEditor.current?.undo()}
+        >
+          <ArrowCounterClockwise />
+        </IconTooltipButton>
+        <IconTooltipButton
+          label={t('production.nodes.inpaintClear')}
+          disabled={!hasMask || busy}
+          className="rounded-full"
+          onClick={() => maskEditor.current?.clear()}
+        >
+          <Trash2 />
+        </IconTooltipButton>
+        <IconTooltipButton
+          label={t('production.nodes.inpaintCancel')}
+          disabled={busy}
+          className="rounded-full"
+          onClick={exitInpaint}
+        >
+          <X />
+        </IconTooltipButton>
+        <GenerateNodeButton
+          label={inpaintApplyLabel}
+          title={inpaintApplyLabel}
+          busy={inpaintSubmitting}
+          disabled={busy || !hasMask || !inpaintPrompt.trim()}
+          glass={false}
+          onClick={() => void applyInpaint()}
+        />
+      </div>
+    </div>
+  )
+
   return (
     <FlowNodeFrame
       testId={`flow-image-node-${node.id}`}
       selected={selected}
       onRemove={() => removeNode(`image:${node.id}`)}
       toolbarActions={toolbarActions}
+      floatingBelow={inpaintPanel}
       agentReference={{
         type: 'production-node', nodeType: 'image', label: t('production.nodes.imageNode'), entityId: node.id,
         episodeId: currentRoll.roll.episodeId, sceneId: scene.sceneId, rollId: currentRoll.roll.id,
@@ -1693,10 +1781,11 @@ export function ImageFlowNode({
       titleIcon={isUploadNode
         ? <Upload className="size-3.5" />
         : <ImageIcon className="size-3.5" />}
+      titleMeta={inpaintOpen ? t('production.nodes.inpaint') : undefined}
       className="group/image w-80"
     >
       {!isUploadNode && (
-        <div className="absolute top-1/2 right-full z-30 flex translate-x-[calc(1rem+11px)] -translate-y-1/2 flex-col items-end gap-3 pr-4 transition-transform duration-200 ease-out group-data-[flow-expanded=true]/flow:translate-x-0">
+        <div className={cn(nodeInputPortRail, 'gap-3')}>
           {IMAGE_INPUT_TYPES.map((input, index) => {
             const count = countForInput(input.kind)
             return (
@@ -1743,103 +1832,6 @@ export function ImageFlowNode({
                   onMaskChange={handleMaskChange}
                 />
               )}
-              {inpaintOpen && (
-                <div
-                  data-testid={`image-inpaint-surface-${node.id}`}
-                  aria-label={t('production.nodes.inpaint')}
-                  className="nodrag absolute inset-x-2 bottom-2 z-20"
-                  onMouseDown={(event) => event.stopPropagation()}
-                >
-                  <div className="rounded-2xl border border-[#ff7a59]/35 bg-neutral-950/58 p-2 text-white shadow-[0_16px_48px_-14px_rgba(0,0,0,0.85)] backdrop-blur-xl">
-                    <div className="flex h-7 items-center gap-1.5 px-1">
-                      <span className="flex size-5 shrink-0 items-center justify-center rounded-full bg-[#ff7a59]/20 text-[#ffad94]">
-                        <PaintBrush className="size-3" />
-                      </span>
-                      <span className="shrink-0 text-[11px] font-medium">
-                        {t('production.nodes.inpaint')}
-                      </span>
-                      <span className="min-w-0 flex-1 truncate text-[10px] text-white/45">
-                        {t('production.nodes.inpaintHint')}
-                      </span>
-                      <input
-                        type="range"
-                        min={2}
-                        max={18}
-                        step={1}
-                        value={brushPercent}
-                        aria-label={t('production.nodes.inpaintBrushSize')}
-                        title={t('production.nodes.inpaintBrushSize')}
-                        className="h-1 w-20 shrink-0 accent-[#ff7a59]"
-                        onChange={(event) => setBrushPercent(Number(event.target.value))}
-                      />
-                    </div>
-                    <Textarea
-                      data-testid={`image-inpaint-prompt-${node.id}`}
-                      value={inpaintPrompt}
-                      disabled={busy}
-                      aria-label={t('production.nodes.inpaintPrompt')}
-                      placeholder={t('production.nodes.inpaintPromptPlaceholder')}
-                      className="nowheel mt-1 max-h-24 min-h-14 resize-none overflow-y-auto border-0 bg-transparent px-2 py-1.5 text-[13px] leading-5 text-white shadow-none placeholder:text-white/45 focus-visible:border-0 focus-visible:ring-0 disabled:opacity-70"
-                      rows={2}
-                      onChange={(event) => setInpaintPrompt(event.target.value)}
-                    />
-                    <div className="flex items-center gap-0.5 px-0.5">
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        size="icon-xs"
-                        aria-label={t('production.nodes.inpaintUndo')}
-                        title={t('production.nodes.inpaintUndo')}
-                        disabled={!hasMask || busy}
-                        className="size-7 text-white/70 hover:bg-white/12! hover:text-white!"
-                        onClick={() => maskEditor.current?.undo()}
-                      >
-                        <ArrowCounterClockwise className="size-3.5" />
-                      </Button>
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        size="icon-xs"
-                        aria-label={t('production.nodes.inpaintClear')}
-                        title={t('production.nodes.inpaintClear')}
-                        disabled={!hasMask || busy}
-                        className="size-7 text-white/70 hover:bg-white/12! hover:text-white!"
-                        onClick={() => maskEditor.current?.clear()}
-                      >
-                        <Trash2 className="size-3.5" />
-                      </Button>
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        size="icon-xs"
-                        aria-label={t('production.nodes.inpaintCancel')}
-                        title={t('production.nodes.inpaintCancel')}
-                        disabled={busy}
-                        className="ml-auto size-7 text-white/60 hover:bg-white/12! hover:text-white!"
-                        onClick={exitInpaint}
-                      >
-                        <X className="size-3.5" />
-                      </Button>
-                      <Button
-                        type="button"
-                        size="sm"
-                        aria-label={t('production.nodes.inpaintApply')}
-                        title={t('production.nodes.inpaintApply')}
-                        disabled={busy || !hasMask || !inpaintPrompt.trim()}
-                        className="h-7 gap-1 rounded-full bg-[#ff7a59]! px-2.5 text-[11px] text-neutral-950! shadow-[0_2px_12px_rgba(0,0,0,0.3)] hover:bg-[#ff9479]! disabled:bg-white/20! disabled:text-white/45!"
-                        onClick={() => void applyInpaint()}
-                      >
-                        {inpaintSubmitting ? (
-                          <Loader2 className="size-3.5 animate-spin" />
-                        ) : (
-                          <Check className="size-3.5" weight="bold" />
-                        )}
-                        {t('production.nodes.inpaintApply')}
-                      </Button>
-                    </div>
-                  </div>
-                </div>
-              )}
               {!isUploadNode && !inpaintOpen && (
                 <div
                   data-testid={`image-prompt-surface-${node.id}`}
@@ -1851,27 +1843,29 @@ export function ImageFlowNode({
                   )}
                   onMouseDown={(event) => event.stopPropagation()}
                 >
-                  <div className="rounded-2xl border border-white/10 bg-neutral-950/45 p-1.5 text-white shadow-[0_12px_40px_-12px_rgba(0,0,0,0.75)] backdrop-blur-xl">
-                    {renderReferenceChips(true)}
-                    <Textarea
-                      value={draft}
-                      disabled={busy}
-                      aria-label={t('production.nodes.imagePrompt')}
-                      placeholder={t('production.nodes.imagePromptPlaceholder')}
-                      className="nodrag nowheel max-h-20 min-h-8 resize-none overflow-y-auto border-0 bg-transparent px-2.5 py-1.5 text-[13px] leading-5 text-white shadow-none placeholder:text-white/45 focus-visible:border-0 focus-visible:ring-0 disabled:opacity-70"
-                      rows={1}
-                      onChange={(event) => {
-                        draftDirty.current = true
-                        setDraft(event.target.value)
-                      }}
-                      onBlur={commitPrompt}
-                      onKeyDown={(event) => {
-                        if (event.key !== 'Enter' || event.shiftKey || event.nativeEvent.isComposing) return
-                        event.preventDefault()
-                        void generate()
-                      }}
-                    />
-                    {renderGenerateControls(true)}
+                  <div className="group/surface rounded-2xl border border-white/10 bg-neutral-950/20 p-1.5 text-white shadow-[0_12px_40px_-12px_rgba(0,0,0,0.75)] backdrop-blur-xl transition-colors duration-150 ease-out hover:bg-neutral-950/45">
+                    <div className="opacity-50 transition-opacity duration-150 ease-out group-hover/surface:opacity-100 group-focus-within/surface:opacity-100">
+                      {renderReferenceChips(true)}
+                      <Textarea
+                        value={draft}
+                        disabled={busy}
+                        aria-label={t('production.nodes.imagePrompt')}
+                        placeholder={t('production.nodes.imagePromptPlaceholder')}
+                        className="nodrag nowheel max-h-20 min-h-8 resize-none overflow-y-auto border-0 bg-transparent px-2.5 py-1.5 text-[13px] leading-5 text-white shadow-none placeholder:text-white/45 focus-visible:border-0 focus-visible:ring-0 disabled:opacity-70"
+                        rows={1}
+                        onChange={(event) => {
+                          draftDirty.current = true
+                          setDraft(event.target.value)
+                        }}
+                        onBlur={commitPrompt}
+                        onKeyDown={(event) => {
+                          if (event.key !== 'Enter' || event.shiftKey || event.nativeEvent.isComposing) return
+                          event.preventDefault()
+                          void generate()
+                        }}
+                      />
+                      {renderGenerateControls(true)}
+                    </div>
                   </div>
                 </div>
               )}
@@ -1886,67 +1880,74 @@ export function ImageFlowNode({
                   )}
                   onMouseDown={(event) => event.stopPropagation()}
                 >
-                  <div className="flex items-center justify-center rounded-2xl border border-white/10 bg-neutral-950/45 p-1.5 text-white shadow-[0_12px_40px_-12px_rgba(0,0,0,0.75)] backdrop-blur-xl">
-                    {renderUploadButton(true)}
+                  <div className="group/surface flex items-center justify-center rounded-2xl border border-white/10 bg-neutral-950/20 p-1.5 text-white shadow-[0_12px_40px_-12px_rgba(0,0,0,0.75)] backdrop-blur-xl transition-colors duration-150 ease-out hover:bg-neutral-950/45">
+                    <div className="opacity-50 transition-opacity duration-150 ease-out group-hover/surface:opacity-100 group-focus-within/surface:opacity-100">
+                      {renderUploadButton(true)}
+                    </div>
                   </div>
                 </div>
               )}
-              {versions.length > 1 && (
+              {versions.length > 1 && !inpaintOpen && (
                 <div
                   data-testid={`image-version-strip-${node.id}`}
                   className="nodrag pointer-events-none absolute inset-x-2 top-full z-20 flex justify-center pt-1.5 opacity-0 transition-opacity duration-150 group-hover/image:pointer-events-auto group-hover/image:opacity-100 group-focus-within/image:pointer-events-auto group-focus-within/image:opacity-100"
                 >
-                  <div className="flex items-center gap-1 rounded-full border border-border/70 bg-card/90 px-1.5 py-1 text-card-foreground shadow-[0_8px_24px_-10px_rgba(0,0,0,0.45)] backdrop-blur-xl">
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="icon-xs"
-                      aria-label={t('production.nodes.previousVersion')}
-                      disabled={busy || currentVersionIndex <= 0}
-                      className="size-5 rounded-full"
-                      onClick={() => selectVersion(versions[currentVersionIndex - 1]!)}
+                  <div className="group/version-strip flex items-center rounded-full border border-border/70 bg-card/55 px-1.5 py-1 text-card-foreground shadow-[0_8px_24px_-10px_rgba(0,0,0,0.45)] backdrop-blur-xl transition-colors duration-150 ease-out hover:bg-card/90">
+                    <div
+                      data-testid={`image-version-strip-content-${node.id}`}
+                      className="flex items-center gap-1 opacity-50 transition-opacity duration-150 ease-out group-hover/version-strip:opacity-100 group-focus-within/version-strip:opacity-100"
                     >
-                      <ChevronLeft />
-                    </Button>
-                    <div className="flex items-center gap-1">
-                      {versions.map((assetId, index) => (
-                        <button
-                          key={assetId}
-                          type="button"
-                          disabled={busy}
-                          aria-label={t('production.nodes.imageVersion', { index: index + 1 })}
-                          aria-pressed={assetId === node.imageAssetId}
-                          title={t('production.nodes.imageVersion', { index: index + 1 })}
-                          className={cn(
-                            'size-6 overflow-hidden rounded-lg border border-border/70 transition-[opacity,box-shadow,transform] duration-150 hover:scale-105 disabled:opacity-40',
-                            assetId === node.imageAssetId
-                              ? 'opacity-100 ring-2 ring-foreground/70 ring-offset-2 ring-offset-card'
-                              : 'opacity-55 hover:opacity-100',
-                          )}
-                          onClick={() => selectVersion(assetId)}
-                        >
-                          <img
-                            src={assetStore.url(assetId)}
-                            alt=""
-                            className="size-full object-cover"
-                          />
-                        </button>
-                      ))}
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="icon-xs"
+                        aria-label={t('production.nodes.previousVersion')}
+                        disabled={busy || currentVersionIndex <= 0}
+                        className="size-5 rounded-full"
+                        onClick={() => selectVersion(versions[currentVersionIndex - 1]!)}
+                      >
+                        <ChevronLeft />
+                      </Button>
+                      <div className="flex items-center gap-1">
+                        {versions.map((assetId, index) => (
+                          <button
+                            key={assetId}
+                            type="button"
+                            disabled={busy}
+                            aria-label={t('production.nodes.imageVersion', { index: index + 1 })}
+                            aria-pressed={assetId === node.imageAssetId}
+                            title={t('production.nodes.imageVersion', { index: index + 1 })}
+                            className={cn(
+                              'size-6 overflow-hidden rounded-lg border border-border/70 transition-[opacity,box-shadow,transform] duration-150 hover:scale-105 disabled:opacity-40',
+                              assetId === node.imageAssetId
+                                ? 'opacity-100 ring-2 ring-foreground/70 ring-offset-2 ring-offset-card'
+                                : 'opacity-55 hover:opacity-100',
+                            )}
+                            onClick={() => selectVersion(assetId)}
+                          >
+                            <img
+                              src={assetStore.url(assetId)}
+                              alt=""
+                              className="size-full object-cover"
+                            />
+                          </button>
+                        ))}
+                      </div>
+                      <span className="px-1 text-[10px] tabular-nums text-muted-foreground">
+                        {currentVersionIndex + 1}/{versions.length}
+                      </span>
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="icon-xs"
+                        aria-label={t('production.nodes.nextVersion')}
+                        disabled={busy || currentVersionIndex >= versions.length - 1}
+                        className="size-5 rounded-full"
+                        onClick={() => selectVersion(versions[currentVersionIndex + 1]!)}
+                      >
+                        <ChevronRight />
+                      </Button>
                     </div>
-                    <span className="px-1 text-[10px] tabular-nums text-muted-foreground">
-                      {currentVersionIndex + 1}/{versions.length}
-                    </span>
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="icon-xs"
-                      aria-label={t('production.nodes.nextVersion')}
-                      disabled={busy || currentVersionIndex >= versions.length - 1}
-                      className="size-5 rounded-full"
-                      onClick={() => selectVersion(versions[currentVersionIndex + 1]!)}
-                    >
-                      <ChevronRight />
-                    </Button>
                   </div>
                 </div>
               )}
@@ -2334,7 +2335,7 @@ export function TextFlowNode({
       agentReference={agentReference}
       className="group/text w-80"
     >
-      <div className="absolute top-1/2 right-full z-30 flex translate-x-[calc(1rem+11px)] -translate-y-1/2 flex-col items-end gap-2.5 pr-4 transition-transform duration-200 ease-out group-data-[flow-expanded=true]/flow:translate-x-0">
+      <div className={cn(nodeInputPortRail, 'gap-2.5')}>
         {TEXT_INPUT_TYPES.map((input, index) => {
           const count = countForInput(input.kind)
           return (
@@ -3248,7 +3249,7 @@ function VideoVersionStrip({
     >
       <div className="flex max-w-full flex-col items-center gap-1">
         <ol
-          className="nowheel flex max-w-full items-center gap-1 overflow-x-auto rounded-xl border border-border/60 bg-background/80 px-1.5 py-1 shadow-[0_8px_24px_-12px_rgba(0,0,0,0.55)] backdrop-blur-xl [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+          className="group/version-strip nowheel flex max-w-full items-center gap-1 overflow-x-auto rounded-xl border border-border/60 bg-background/40 px-1.5 py-1 shadow-[0_8px_24px_-12px_rgba(0,0,0,0.55)] backdrop-blur-xl transition-colors duration-150 ease-out hover:bg-background/80 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
           aria-label={t('production.nodes.history', { count: versions.length })}
         >
           {ordered.map((version, index) => {
@@ -3269,39 +3270,41 @@ function VideoVersionStrip({
                   transitionDelay: `${Math.abs(index - middle) * 12}ms`,
                 } as CSSProperties}
               >
-                <button
-                  type="button"
-                  aria-label={t('production.nodes.imageVersion', { index: versionNumber })}
-                  aria-current={selected ? 'true' : undefined}
-                  title={t('production.nodes.imageVersion', { index: versionNumber })}
-                  data-testid={`flow-version-select-${version.jobId}`}
-                  className={cn(
-                    'relative shrink-0 overflow-hidden rounded-md border bg-neutral-900 transition-[width,height,opacity,box-shadow,border-color] duration-200 ease-out focus-visible:ring-2 focus-visible:ring-foreground/70 focus-visible:ring-offset-1 focus-visible:ring-offset-background focus-visible:outline-none motion-reduce:transition-none',
-                    selected
-                      ? 'h-7 w-10 border-foreground/80 opacity-100 shadow-[0_0_0_1px_rgba(255,255,255,0.16)]'
-                      : 'h-5 w-7 border-border/70 opacity-55 hover:opacity-100',
-                  )}
-                  onClick={() => onSelect(version.videoAssetId)}
-                >
-                  <video
-                    src={`${versionUrl(version.videoAssetId)}#t=0.1`}
-                    aria-hidden="true"
-                    muted
-                    playsInline
-                    preload="metadata"
-                    tabIndex={-1}
-                    className="size-full object-cover"
-                    onLoadedMetadata={(event) => {
-                      const player = event.currentTarget
-                      if (player.duration > 0.1) player.currentTime = 0.1
-                    }}
-                  />
-                  {selected && (
-                    <span className="absolute right-0.5 bottom-0.5 flex size-2.5 items-center justify-center rounded-full bg-white text-neutral-950 shadow-sm">
-                      <Check className="size-1.5" weight="bold" />
-                    </span>
-                  )}
-                </button>
+                <div className="opacity-50 transition-opacity duration-150 ease-out group-hover/version-strip:opacity-100 group-focus-within/version-strip:opacity-100">
+                  <button
+                    type="button"
+                    aria-label={t('production.nodes.imageVersion', { index: versionNumber })}
+                    aria-current={selected ? 'true' : undefined}
+                    title={t('production.nodes.imageVersion', { index: versionNumber })}
+                    data-testid={`flow-version-select-${version.jobId}`}
+                    className={cn(
+                      'relative shrink-0 overflow-hidden rounded-md border bg-neutral-900 transition-[width,height,opacity,box-shadow,border-color] duration-200 ease-out focus-visible:ring-2 focus-visible:ring-foreground/70 focus-visible:ring-offset-1 focus-visible:ring-offset-background focus-visible:outline-none motion-reduce:transition-none',
+                      selected
+                        ? 'h-7 w-10 border-foreground/80 opacity-100 shadow-[0_0_0_1px_rgba(255,255,255,0.16)]'
+                        : 'h-5 w-7 border-border/70 opacity-55 hover:opacity-100',
+                    )}
+                    onClick={() => onSelect(version.videoAssetId)}
+                  >
+                    <video
+                      src={`${versionUrl(version.videoAssetId)}#t=0.1`}
+                      aria-hidden="true"
+                      muted
+                      playsInline
+                      preload="metadata"
+                      tabIndex={-1}
+                      className="size-full object-cover"
+                      onLoadedMetadata={(event) => {
+                        const player = event.currentTarget
+                        if (player.duration > 0.1) player.currentTime = 0.1
+                      }}
+                    />
+                    {selected && (
+                      <span className="absolute right-0.5 bottom-0.5 flex size-2.5 items-center justify-center rounded-full bg-white text-neutral-950 shadow-sm">
+                        <Check className="size-1.5" weight="bold" />
+                      </span>
+                    )}
+                  </button>
+                </div>
               </li>
             )
           })}
@@ -3359,16 +3362,15 @@ function VideoPreviewOverlay({
   )
 }
 
-/** 拍摄节点(当前选中卷):就绪清单 + 独立风格/参数弹层 + 开拍 +
- *  成片播放与版本。尾帧接力与各段关键帧完全由分镜素材自动决定。 */
 export function ShootFlowNode({ selected }: { selected?: boolean | undefined }) {
   const flow = useProductionFlow()
   const { t } = useTranslation()
   const { session, entityStore, assetStore, settings, scene, characters, set, currentRoll, videoGen } = flow
   const [shooting, setShooting] = useState(false)
+  const [preflight, setPreflight] = useState<{ key: string; error: string | null } | null>(null)
+  const [preflightAttempt, setPreflightAttempt] = useState(0)
+  const submittingRef = useRef(false)
   const [shootError, setShootError] = useState<string | null>(null)
-  const [keyframeNotice, setKeyframeNotice] = useState(false)
-  const [truncatedKept, setTruncatedKept] = useState<number | undefined>(undefined)
   const [videoPreviewOpen, setVideoPreviewOpen] = useState(false)
   const [videoPlaying, setVideoPlaying] = useState(false)
   const videoRef = useRef<HTMLVideoElement>(null)
@@ -3482,7 +3484,6 @@ export function ShootFlowNode({ selected }: { selected?: boolean | undefined }) 
     shots,
     budgetSec,
   })
-  const canShoot = missing.length === 0
   const busy = video.activeJob !== null || shooting
 
   const provider =
@@ -3497,10 +3498,114 @@ export function ShootFlowNode({ selected }: { selected?: boolean | undefined }) 
   } = resolveShootProviderSettings(shootSettings, provider)
 
   const durationSec = videoDurationSec(shots, shootSettings.budgetSec)
+  const storyboardAssets = shots.map((shot) => shot.imageAssetId ?? null)
+  const referenceSlots = Math.min(
+    capabilities?.maxReferenceImages ?? 0,
+    capabilities?.maxTotalImages ?? Infinity,
+    capabilities?.maxTotalReferences ?? Infinity,
+    16,
+  )
+  const storyboardReferenceSupported = referenceSlots > 0
+  const useStoryboardReference = storyboardReferenceSupported && rollUsesStoryboardReference(roll)
+  const firstFrameAssetId = useStoryboardReference
+    ? undefined
+    : prevLastFrameAssetId ?? firstFrameShot(shots)?.imageAssetId
   const timeline = videoTimeline(shots, {
-    keyframes: true,
     dictionary: entityStore,
   })
+  const explicitReferences = collectRollReferences({
+    references: videoReferences,
+    extraImages: productionImageReferences(roll, {
+      nodeIds: roll.shootReferenceNodeIds ?? [],
+    }).map((ref) => ({
+      assetId: ref.assetId,
+      label: ref.label.params ? t(ref.label.key, ref.label.params) : t(ref.label.key),
+    })),
+  })
+  const desiredReferences = explicitReferences.ids.flatMap((assetId, index) =>
+    useStoryboardReference && storyboardAssets.includes(assetId)
+      ? []
+      : [{ assetId, label: explicitReferences.labels[index]! }],
+  )
+  const referenceLimit = Math.max(
+    0,
+    referenceSlots - (useStoryboardReference || firstFrameAssetId ? 1 : 0),
+  )
+  const actualReferences = desiredReferences.slice(0, referenceLimit)
+  const droppedReferences = desiredReferences.length - actualReferences.length
+  const referenceMode = rollReferenceMode(roll)
+  const promptText = productionShootPromptText(roll)
+  const basePrompt = shootSettings.artStyle
+    ? t('production.shootPrompt.withStyle', { heading: scene.headingText, duration: durationSec, style: shootSettings.artStyle })
+    : t('production.shootPrompt.default', { heading: scene.headingText, duration: durationSec })
+  const prompt = promptText ? `${basePrompt}\n\n${promptText}` : basePrompt
+  const providerLoading = videoGen !== undefined && !videoGen.providersLoaded && !capabilitiesReady
+  if (!capabilitiesReady && !providerLoading) missing.push({ key: 'production.nodes.videoUnavailable' })
+  if (capabilities && (!capabilities.modes.includes('image_to_video') ||
+    (!useStoryboardReference && capabilities.maxFrames === 0) ||
+    effectiveResolution === undefined || effectiveAspectRatio === undefined)) {
+    missing.push({ key: 'production.prereq.modelUnsupported' })
+  }
+  if (capabilities && shots.length > 0) {
+    const [min, max] = capabilities.durationRange
+    if (durationSec < min || durationSec > max) missing.push({ key: 'production.prereq.modelDuration', params: { min, max } })
+  }
+  const invalidShots = timeline.flatMap((entry, index) =>
+    !entry.text.trim() || entry.text.length > 500 ? [index + 1] : [],
+  )
+  if (invalidShots.length > 0) missing.push({ key: 'production.prereq.shotText', params: { names: invalidShots } })
+  if (timeline.length > 24) missing.push({ key: 'production.prereq.shotCount' })
+  if (prompt.length > 2500) missing.push({ key: 'production.prereq.promptLength' })
+
+  const brief = {
+    ...assembleSceneRollBrief({
+      scene,
+      characters: videoReferences.characters,
+      set: connectedSet,
+      settings: shootSettings,
+      timeline,
+    }),
+    references: actualReferences.map((asset) => asset.label),
+  }
+  const preflightBody: VideoPreflightBody = {
+    ...(provider ? { provider: provider.id } : {}),
+    ...(selectedMode?.model ? { model: selectedMode.model } : {}),
+    ...(!selectedMode?.model && selectedMode?.id === 'pro' ? { productionLevel: 'ultra' as const } : {}),
+    mode: 'image_to_video',
+    prompt,
+    brief,
+    timeline,
+    durationSec,
+    ...(effectiveResolution !== undefined ? { resolution: effectiveResolution } : {}),
+    ...(effectiveAspectRatio !== undefined ? { aspectRatio: effectiveAspectRatio } : {}),
+    ...(firstFrameAssetId ? { firstFrameAssetId } : {}),
+    ...(useStoryboardReference ? { storyboardAssetIds: storyboardAssets } : {}),
+    referenceImageAssetIds: actualReferences.map((asset) => asset.assetId),
+  }
+  const checkPreflight = videoGen?.checkPreflight
+  const preflightKey = checkPreflight && missing.length === 0 && capabilitiesReady
+    ? JSON.stringify(preflightBody)
+    : null
+  useEffect(() => {
+    if (!preflightKey || !checkPreflight) return
+    let cancelled = false
+    const timer = window.setTimeout(() => {
+      void checkPreflight(JSON.parse(preflightKey) as VideoPreflightBody).then(
+        () => { if (!cancelled) setPreflight({ key: preflightKey, error: null }) },
+        (error: unknown) => {
+          if (!cancelled) setPreflight({ key: preflightKey, error: error instanceof Error ? error.message : String(error) })
+        },
+      )
+    }, 150)
+    return () => {
+      window.clearTimeout(timer)
+      cancelled = true
+    }
+  }, [checkPreflight, preflightAttempt, preflightKey])
+  const checking = providerLoading || (preflightKey !== null && preflight?.key !== preflightKey)
+  const preflightError = preflightKey !== null && preflight?.key === preflightKey ? preflight.error : null
+  if (preflightError !== null) missing.push({ key: 'production.prereq.assetCheck', params: { message: preflightError } })
+  const canShoot = missing.length === 0 && !checking
 
   const selectedVersion =
     video.versions.find((version) => version.videoAssetId === roll.videoSelectedAssetId) ??
@@ -3511,7 +3616,6 @@ export function ShootFlowNode({ selected }: { selected?: boolean | undefined }) 
     setVideoPreviewOpen(false)
   }, [selectedVersion?.videoAssetId])
   const rollNameLabel = rollDisplayName(roll, model.index)
-  const firstShot = firstFrameShot(shots)
   const previewAspectRatio =
     effectiveAspectRatio === 'adaptive' ? '16:9' : (effectiveAspectRatio ?? '16:9')
   const previewSize = imageSizeForAspectRatio(previewAspectRatio)
@@ -3526,125 +3630,52 @@ export function ShootFlowNode({ selected }: { selected?: boolean | undefined }) 
   }
 
   const shoot = async () => {
-    if (!videoGen || !canShoot || !capabilitiesReady || video.activeJob !== null) return
-    const firstFrameAssetId = prevLastFrameAssetId ?? firstShot?.imageAssetId
-    if (firstFrameAssetId === undefined) return
+    if (!videoGen || !canShoot || busy || submittingRef.current) return
+    submittingRef.current = true
     setShootError(null)
     setShooting(true)
     try {
-      const referenceMode = rollReferenceMode(roll)
       const useAgent = referenceMode === 'agent' || effectiveAspectRatio === 'adaptive'
-      const maxReferences = capabilities?.maxReferenceImages ?? 0
-      const keyframeCount = capabilities?.supports.keyframes === true
-        ? timeline.filter((entry) => entry.keyframeAssetId !== undefined).length
-        : 0
-      const referenceCap = capabilities?.maxTotalImages !== undefined
-        ? Math.max(0, Math.min(maxReferences, capabilities.maxTotalImages - keyframeCount))
-        : maxReferences
       const setReferences = collectSetReferences(connectedSet)
-      // 显性参考 = 画布可见卡片,两种模式都锚定;智能补全的差异只在服务端
-      // 是否再补充画布外实体。
-      const explicitReferences = collectRollReferences({
-        references: videoReferences,
-        extraImages: productionImageReferences(roll, {
-          nodeIds: roll.shootReferenceNodeIds ?? [],
-        }).map((ref) => ({
-          assetId: ref.assetId,
-          label: ref.label.params ? t(ref.label.key, ref.label.params) : t(ref.label.key),
-        })),
-      })
-      const desiredReferences = explicitReferences.ids.map((assetId, index) => ({
-        assetId,
-        label: explicitReferences.labels[index]!,
-      }))
-      const cappedReferences = desiredReferences.slice(0, referenceCap)
-      const hasFrames = firstFrameAssetId !== undefined || timeline.some((entry) => entry.keyframeAssetId !== undefined)
-      const unsupportedReferences = desiredReferences.length > 0 && maxReferences === 0
-      const mixedReferencesDegraded =
-        cappedReferences.length > 0 && hasFrames && capabilities?.supports.mixedReferences !== true
       // 以下 note 是 planner-note 协议串(写入 brief.note 送服务端,随任务
       // 持久化),不是 UI 文案:planner-note.ts 双语识别 zh/en 两种形态,客
       // 户端固定发 zh 形态,故不随界面语言 t() 化(i18n 批次约定:协议串不迁)。
-      const capabilityNote = unsupportedReferences
+      const capabilityNote = !storyboardReferenceSupported && desiredReferences.length > 0
         ? '当前模型不支持参考图,已继续生成'
-        : mixedReferencesDegraded
-          ? '当前模型不能混用外观参考与首帧/关键帧,已保留帧并继续生成'
-          : undefined
-      const actualReferences = capabilityNote ? [] : cappedReferences
+        : undefined
       const missingSetReference =
         referenceMode === 'agent' &&
         connectedSet !== null &&
         setReferences.ids.length === 0
       const planningNote = [
         capabilityNote,
-        ...(cappedReferences.length < desiredReferences.length && !capabilityNote
+        ...(droppedReferences > 0 && !capabilityNote
           ? ['参考图超出模型上限,已按卡片顺序保留']
           : []),
         ...(missingSetReference ? ['缺少参考图:当前布景没有可用图片'] : []),
       ].filter(Boolean).join(';') || undefined
-      const baseBrief = assembleSceneRollBrief({
-        scene,
-        characters: videoReferences.characters,
-        set: connectedSet,
-        settings: shootSettings,
-        timeline,
-      })
-      const basePrompt =
-        shootSettings.artStyle !== undefined && shootSettings.artStyle !== ''
-          ? t('production.shootPrompt.withStyle', {
-              heading: scene.headingText,
-              duration: durationSec,
-              style: shootSettings.artStyle,
-            })
-          : t('production.shootPrompt.default', {
-              heading: scene.headingText,
-              duration: durationSec,
-            })
-      const promptText = productionShootPromptText(roll)
       const job = await videoGen.createJob({
-        prompt: promptText ? `${basePrompt}\n\n${promptText}` : basePrompt,
-        mode: 'image_to_video',
-        durationSec,
-        ...(effectiveResolution !== undefined ? { resolution: effectiveResolution } : {}),
-        ...(effectiveAspectRatio !== undefined ? { aspectRatio: effectiveAspectRatio } : {}),
-        firstFrameAssetId,
-        brief: {
-          ...baseBrief,
-          references: actualReferences.map((asset) => asset.label),
-          ...(planningNote ? { note: planningNote } : {}),
-        },
+        ...preflightBody,
+        brief: planningNote ? { ...brief, note: planningNote } : brief,
         sceneId: scene.sceneId,
         rollId: roll.id,
-        timeline,
         ...(shootSettings.artStyle !== undefined && shootSettings.artStyle !== ''
           ? { artStyle: shootSettings.artStyle }
           : {}),
-        ...(selectedMode?.model
-          ? { model: selectedMode.model }
-          : selectedMode?.id === 'pro'
-            ? { productionLevel: 'ultra' as const }
-            : {}),
         referenceMode,
-        referenceImageAssetIds: actualReferences.map((asset) => asset.assetId),
         referenceMissingPolicy: 'skip',
         autoReferences: false,
       }, { agent: useAgent })
       const jobNoteKind = noteKind(job.request.brief?.note)
       if (capabilityNote) {
-        toast.info(
-          mixedReferencesDegraded
-            ? t('production.toast.mixedRefsDegraded')
-            : t('production.toast.noAppearanceRef'),
-        )
+        toast.info(t('production.toast.noAppearanceRef'))
       } else if (missingSetReference || jobNoteKind === 'missing-ref' || jobNoteKind === 'stale-asset') {
         toast.info(t('production.toast.noReferences'))
       }
-      // 服务端降级/截断明示。
-      setKeyframeNotice(job.request.keyframeDegraded === true)
-      setTruncatedKept(job.request.keyframesTruncated === true ? job.request.keyframesKept : undefined)
     } catch (error) {
       setShootError(error instanceof Error ? error.message : String(error))
     } finally {
+      submittingRef.current = false
       setShooting(false)
     }
   }
@@ -3667,7 +3698,14 @@ export function ShootFlowNode({ selected }: { selected?: boolean | undefined }) 
       </TooltipTrigger>
       <TooltipContent>{t('production.nodes.shooting')}</TooltipContent>
     </Tooltip>
-  ) : selectedVersion !== null ? (
+  ) : checking && missing.length === 0 ? (
+    <Tooltip delay={150}>
+      <TooltipTrigger render={<button type="button" className={statusButtonClass} aria-label={t('production.prereq.checking')} />}>
+        <Loader2 className="size-3 animate-spin text-muted-foreground" />
+      </TooltipTrigger>
+      <TooltipContent>{t('production.prereq.checking')}</TooltipContent>
+    </Tooltip>
+  ) : selectedVersion !== null && canShoot ? (
     <Tooltip delay={150}>
       <TooltipTrigger
         render={
@@ -3744,6 +3782,20 @@ export function ShootFlowNode({ selected }: { selected?: boolean | undefined }) 
               )
             })}
           </ul>
+          {preflightError !== null && (
+            <Button
+              type="button"
+              variant="ghost"
+              size="xs"
+              className="mt-2"
+              onClick={() => {
+                setPreflight(null)
+                setPreflightAttempt((attempt) => attempt + 1)
+              }}
+            >
+              {t('production.prereq.recheck')}
+            </Button>
+          )}
         </div>
       </PopoverContent>
     </Popover>
@@ -3867,7 +3919,7 @@ export function ShootFlowNode({ selected }: { selected?: boolean | undefined }) 
           ) : undefined
         }
       >
-        <div className="absolute top-1/2 right-full z-30 flex translate-x-[calc(1rem+11px)] -translate-y-1/2 flex-col items-end gap-3 pr-4 transition-transform duration-200 ease-out group-data-[flow-expanded=true]/flow:translate-x-0">
+        <div className={cn(nodeInputPortRail, 'gap-3')}>
           {shootInputs.map((input, index) => (
             <NodeInputPort
               key={input.kind}
@@ -3991,7 +4043,7 @@ export function ShootFlowNode({ selected }: { selected?: boolean | undefined }) 
                   />
                 </TooltipTrigger>
                 <TooltipContent>
-                  {!capabilitiesReady ? t('production.nodes.videoUnavailable') : shootActionLabel}
+                  {checking ? t('production.prereq.checking') : !capabilitiesReady ? t('production.nodes.videoUnavailable') : shootActionLabel}
                 </TooltipContent>
               </Tooltip>
             </div>
@@ -4004,20 +4056,14 @@ export function ShootFlowNode({ selected }: { selected?: boolean | undefined }) 
             {shootError}
           </p>
         )}
-        {keyframeNotice && (
-          <p
-            data-testid={`flow-shoot-keyframe-notice-${roll.id}`}
-            className="mx-3 mt-2 rounded-lg border border-amber-500/30 bg-amber-500/10 px-2.5 py-1.5 text-xs text-amber-700 dark:text-amber-400"
-          >
-            {t('production.nodes.keyframeUnsupported')}
-          </p>
-        )}
-        {truncatedKept !== undefined && (
-          <p
-            data-testid={`flow-shoot-keyframes-truncated-${roll.id}`}
-            className="mx-3 mt-2 rounded-lg border border-amber-500/30 bg-amber-500/10 px-2.5 py-1.5 text-xs text-amber-700 dark:text-amber-400"
-          >
-            {t('production.nodes.keyframesTruncated', { kept: Math.max(truncatedKept - 1, 0) })}
+        {droppedReferences > 0 && (
+          <p className="mx-3 mt-2 text-xs text-muted-foreground">
+            {t(
+              useStoryboardReference
+                ? 'production.prereq.referenceOverflow'
+                : 'production.prereq.referenceOverflowFirstFrame',
+              { count: droppedReferences },
+            )}
           </p>
         )}
         {video.failedJob && !video.activeJob && (
@@ -4025,7 +4071,7 @@ export function ShootFlowNode({ selected }: { selected?: boolean | undefined }) 
             <InlineGenError
               title={t('production.nodes.shootFailed')}
               message={video.failedJob.error?.message ?? t('production.nodes.shootFailed')}
-              onRetry={() => void shoot()}
+              {...(canShoot ? { onRetry: () => void shoot() } : {})}
             />
           </div>
         )}

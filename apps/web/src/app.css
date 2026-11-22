@@ -267,6 +267,18 @@
   min-height: 3.5rem;
 }
 
+/* React Flow 的节点默认 user-select:none;分镜正文(含人物标签)必须能划选复制。 */
+.flow-shot-editor,
+.flow-shot-editor .shot-description-editor,
+.flow-shot-editor .shot-description-editor * {
+  -webkit-user-select: text;
+  user-select: text;
+}
+
+.flow-shot-editor .shot-description-editor {
+  cursor: text;
+}
+
 /* The writing view renders the scene outline in its own sidebar column, so
    the outline embedded inside ScriptEditor is hidden in this layout. */
 .dl-script-view .dl-script-editor .dl-outline {
@@ -686,7 +698,7 @@
 .dl-generation-queue {
   --queue-bubble: 1.625rem;
   --queue-width: var(--queue-bubble);
-  --queue-gutter: 7rem;
+  --queue-gutter: 2rem;
   --queue-list-height: min(40dvh, 16rem);
   --queue-title-opacity: 0;
   --queue-duration: 150ms;
@@ -698,7 +710,6 @@
 }
 
 .dl-generation-queue[data-chat-open='true'] {
-  --queue-gutter: 2rem;
   --queue-list-height: min(16rem, max(2rem, calc(40vh - 4.75rem)));
 }
 

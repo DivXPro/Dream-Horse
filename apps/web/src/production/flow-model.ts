@@ -341,7 +341,7 @@ export function missingShootPrerequisites(input: {
   if (!input.shots.some((shot) => shot.imageAssetId !== undefined)) {
     missing.push({ key: 'production.prereq.needShotImage' })
   }
-  if (input.shots.some((shot) => (shot.durationMs ?? 0) < SEGMENT_MIN_SEC * 1000)) {
+  if (input.shots.some((shot) => !Number.isFinite(shot.durationMs) || (shot.durationMs ?? 0) < SEGMENT_MIN_SEC * 1000)) {
     missing.push({
       key: 'production.prereq.segmentTooShort',
       params: { sec: SEGMENT_MIN_SEC },

@@ -249,7 +249,7 @@ describe('agent routes', () => {
     expect(messages.filter(({ role }) => role === 'user').map(({ id }) => id).sort()).toEqual(['parallel-one', 'parallel-two'])
   })
 
-  test('chat merges the client-sent context into the system prompt', async () => {
+  test('chat builds the system prompt from the current profile and client context', async () => {
     let capturedSystem = ''
     const capturing: AgentLlmProvider = {
       id: 'mock',
@@ -334,6 +334,29 @@ describe('agent routes', () => {
         payload: { sessionId: session.id, messages, contentLanguage: 'fr' },
       })
       expect(badLanguage.statusCode).toBe(400)
+
+      for (const name of ['小织', '小镜']) {
+        const saved = await local.inject({
+          method: 'PUT',
+          url: `/api/dramas/${WS}/preferences/agent%3Aprofile`,
+          payload: { value: { name, avatarId: 'agent-13' } },
+        })
+        expect(saved.statusCode).toBe(204)
+        const answer = await local.inject({
+          method: 'POST',
+          url: `/api/dramas/${WS}/agent/chat`,
+          payload: {
+            sessionId: session.id,
+            messages: [{ id: `identity-${name}`, role: 'user', parts: [{ type: 'text', text: '你是谁？' }] }],
+          },
+        })
+        expect(answer.statusCode).toBe(200)
+        expect(answer.body).toContain('"type":"finish"')
+        expect(capturedSystem).toContain(`你是 "${name}"`)
+        expect(capturedSystem).toContain('用当前名称自我介绍')
+        expect(capturedSystem).not.toContain('你是 Dream Loom')
+        if (name === '小镜') expect(capturedSystem).not.toContain('小织')
+      }
     } finally {
       await local.close()
     }

@@ -6,6 +6,7 @@ export function AgentAvatar({ profile, className, testId }: { profile: AgentProf
     <img
       src={`/agent-avatars/${profile.avatarId}.svg`}
       alt=""
+      draggable={false}
       data-testid={testId}
       data-avatar-id={profile.avatarId}
       className={cn('size-full object-contain dark:brightness-[0.78]', className)}

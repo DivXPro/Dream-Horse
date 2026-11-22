@@ -11,10 +11,12 @@ import { buildAgentSystemPrompt, buildContentLanguageDirective, contextSectionHe
 import { injectAgentReferences } from './agent/references.js'
 import { ScriptCommandError } from './agent/script-commands.js'
 import { createScriptRunner } from './agent/script-runner.js'
+import { apiValue } from './agent/tools/api.js'
 import type { AgentApi } from './agent/tools/api.js'
 import { buildAgentTools } from './agent/tools/registry.js'
 import type { AssetCatalog } from './agent/tools/registry.js'
 import type { AgentLocale } from './i18n/locale.js'
+import { AGENT_PROFILE_PREFERENCE_KEY, parseAgentProfile } from './profile.js'
 import { serialByKey } from './serial-by-key.js'
 
 export type AgentSessionScope = AttachmentScope
@@ -129,6 +131,10 @@ export function createAgentRuntime(options: AgentRuntimeOptions) {
       }
       if (input.signal?.aborted) return
 
+      const preferences = apiValue(await agentApi.listPreferences(AGENT_PROFILE_PREFERENCE_KEY), locale)
+      const profile = parseAgentProfile(preferences.find(({ key }) => key === AGENT_PROFILE_PREFERENCE_KEY)?.value)
+      if (input.signal?.aborted) return
+
       const agentMessageId = createId('message')
       const instruction = userMessage.parts.flatMap((part) => part.type === 'text' ? [part.text] : []).join('\n').trim()
       const tools = createTools(input, agentMessageId, instruction)
@@ -138,7 +144,7 @@ export function createAgentRuntime(options: AgentRuntimeOptions) {
         model: provider.model(undefined, scope),
         ...(provider.providerOptions ? { providerOptions: provider.providerOptions } : {}),
         system: [
-          buildAgentSystemPrompt(skillsDir, locale),
+          buildAgentSystemPrompt(skillsDir, locale, profile.name),
           ...(context ? [`## ${contextSectionHeader(locale)}\n\n${context}`] : []),
           ...(contentLanguage ? [buildContentLanguageDirective(locale, contentLanguage)] : []),
         ].join('\n\n'),

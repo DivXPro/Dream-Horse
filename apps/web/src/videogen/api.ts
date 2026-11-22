@@ -28,6 +28,7 @@ export type VideoGenJobRequest = {
   shotId?: string
   firstFrameAssetId?: string
   lastFrameAssetId?: string
+  storyboardAssetIds?: (string | null)[]
   seed?: number
   /** Structured materials submitted with the job (v2). */
   brief?: VideoBrief
@@ -182,6 +183,7 @@ export type CreateVideoJobBody = {
   productionLevel?: 'classic' | 'ultra'
   /** Capability-negotiated advanced inputs. */
   keyframeAssetIds?: string[]
+  storyboardAssetIds?: (string | null)[]
   autoReferences?: boolean
   referenceImageAssetIds?: string[]
   /** 制片双模式:失效参考可跳过;manual 在 adaptive 规划中锁定参考。 */
@@ -194,6 +196,12 @@ export type CreateVideoJobBody = {
   subjectIds?: string[]
   voiceIds?: string[]
 }
+
+export type VideoPreflightBody = Pick<CreateVideoJobBody,
+  'provider' | 'model' | 'productionLevel' | 'mode' | 'prompt' | 'brief' |
+  'timeline' | 'durationSec' | 'resolution' | 'aspectRatio' |
+  'firstFrameAssetId' | 'storyboardAssetIds' | 'referenceImageAssetIds'
+>
 
 /** API error carrying the server's error-envelope code. */
 export class VideoGenApiError extends Error {
@@ -256,6 +264,15 @@ export async function createVideoJob(
     body,
   )
   return payload.job
+}
+
+export async function checkVideoPreflight(
+  baseUrl: string,
+  dramaId: string,
+  body: VideoPreflightBody,
+  fetchFn: typeof fetch = fetch,
+): Promise<void> {
+  await request(fetchFn, 'POST', `${base(baseUrl, dramaId)}/preflight`, body)
 }
 
 export async function createAgentVideoJob(

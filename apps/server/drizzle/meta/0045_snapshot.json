@@ -2,7 +2,7 @@
   "version": "6",
   "dialect": "sqlite",
   "id": "cc24efad-981d-4319-9410-96f00040cd70",
-  "prevId": "66514378-ecd9-4864-9778-898ddef24cc0",
+  "prevId": "5fcf98e7-0da2-4f98-80ed-a1b9eebd033a",
   "tables": {
     "agent_attachment_quota_reservations": {
       "name": "agent_attachment_quota_reservations",
@@ -1429,6 +1429,73 @@
             "key"
           ],
           "name": "local_preferences_dramaId_key_pk"
+        }
+      },
+      "uniqueConstraints": {},
+      "checkConstraints": {}
+    },
+    "production_positions": {
+      "name": "production_positions",
+      "columns": {
+        "dramaId": {
+          "name": "dramaId",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "userId": {
+          "name": "userId",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "episodeId": {
+          "name": "episodeId",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "sceneId": {
+          "name": "sceneId",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "rollId": {
+          "name": "rollId",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "production_positions_dramaId_dramas_id_fk": {
+          "name": "production_positions_dramaId_dramas_id_fk",
+          "tableFrom": "production_positions",
+          "tableTo": "dramas",
+          "columnsFrom": [
+            "dramaId"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {
+        "production_positions_dramaId_userId_pk": {
+          "columns": [
+            "dramaId",
+            "userId"
+          ],
+          "name": "production_positions_dramaId_userId_pk"
         }
       },
       "uniqueConstraints": {},

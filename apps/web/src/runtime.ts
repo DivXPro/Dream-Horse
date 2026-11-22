@@ -10,6 +10,7 @@ import type { VideoGenClientConfig } from './videogen/useVideoGenJobs.js'
 import type { ImageGenClientConfig } from './imagegen/useImageGenJobs.js'
 import type { AgentClientConfig } from './agent/api.js'
 import type { HistoryRecorder } from './agent/history/recorder.js'
+import type { ProductionPositionStore } from './production/position.js'
 
 /**
  * Runtime services shared by every view (Tasks 12-16 consume this).
@@ -24,6 +25,7 @@ export type AppRuntime = {
   assetStore: AssetStore
   persistence: PersistenceHandle
   syncScript?: () => Promise<void>
+  productionPosition?: ProductionPositionStore
   /** Video-gen API coordinates; absent in tests (the hook stays inert). */
   videoGen?: VideoGenClientConfig
   /** Image-gen API coordinates; absent in tests (the hook stays inert). */

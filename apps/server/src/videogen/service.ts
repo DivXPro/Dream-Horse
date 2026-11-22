@@ -1,6 +1,8 @@
+import { createHash } from 'node:crypto'
 import { and, desc, eq, inArray, isNotNull, isNull, lte, or } from 'drizzle-orm'
 import { createId, isDramaContentLanguage } from '@dreamloom/script-core'
 import type { DramaContentLanguage } from '@dreamloom/script-core'
+import { composePromptLanguage } from '@dreamloom/agent-runtime/i18n/content-prompt'
 import type { Db } from '../db/index.js'
 import { assets, characters, videoGenJobs, videoProviderResources } from '../db/schema.js'
 import { derivedAssetId, storeAsset } from '../storage/assets.js'
@@ -26,7 +28,7 @@ import { extractLastFrame } from './frames.js'
 import type { VideoGenEnvConfig } from './index.js'
 import { mediaConstraintViolation, probeMediaMetadata } from './media.js'
 import { VideoGenResourceService } from './resources.js'
-import { compositeCharacterLookReference } from './referenceComposites.js'
+import { compositeCharacterLookReference, renderStoryboardReference } from './referenceComposites.js'
 import { selectSubjectImages } from './subjects.js'
 import { VIDEO_GEN_OPERATIONS, VIDEO_GEN_PROVIDER_IDS } from './types.js'
 import type {
@@ -136,6 +138,8 @@ type PersistedRequest = Omit<
   lastFrameAssetId?: string
   /** Ordered keyframes resolved from the body or the roll timeline. */
   keyframeAssetIds?: string[]
+  storyboardAssetIds?: (string | null)[]
+  storyboardReferenceAssetId?: string
   /** Reference images sent to Omni-style providers (auto or explicit). */
   referenceImageAssetIds?: string[]
   /** Labels parallel to referenceImageAssetIds (audit + re-submit). */
@@ -194,6 +198,29 @@ const BRIEF_CHARACTERS_MAX = 8
 const BRIEF_SHOTS_MAX = 24
 const BRIEF_REFERENCES_MAX = 16
 const BRIEF_NOTE_MAX = 200
+
+const STORYBOARD_REFERENCE_TEXT = {
+  'zh-CN': {
+    label: '分镜参考图',
+    instruction: '画格编号对应时间轴中的分镜顺序。参考各画格的构图和动作，将每个镜头拍成全画幅。',
+  },
+  en: {
+    label: 'Storyboard reference',
+    instruction: 'Panel numbers match the timeline shots. Follow each panel’s framing and action and render each shot full-frame.',
+  },
+  ja: {
+    label: '絵コンテ参照画像',
+    instruction: '各コマの番号はタイムラインのカットに対応します。構図と動きを参考に、各カットを画面全体で描写してください。',
+  },
+  ru: {
+    label: 'Раскадровка',
+    instruction: 'Номера кадров соответствуют планам на таймлайне. Используйте их композицию и действие, каждый план показывайте на весь экран.',
+  },
+  ko: {
+    label: '스토리보드 참고 이미지',
+    instruction: '번호는 타임라인의 쇼트 순서와 일치합니다. 각 칸의 구도와 동작을 참고하여 각 쇼트를 전체 화면으로 표현하세요.',
+  },
+}
 
 /** 制作水平: production level selects the model tier when no explicit model is given. */
 export type ProductionLevel = 'classic' | 'ultra'
@@ -496,6 +523,65 @@ function parseAssetIdArray(value: unknown, field: string): string[] | undefined 
   return value as string[]
 }
 
+function parseStoryboardAssetIds(value: unknown): (string | null)[] | undefined {
+  if (value === undefined) return undefined
+  if (!Array.isArray(value) || value.length > BRIEF_SHOTS_MAX ||
+    value.some((id) => id !== null && (typeof id !== 'string' || id.length === 0 || id.length > ASSET_ID_MAX)) ||
+    !value.some((id) => id !== null)) {
+    throw new VideoGenError('INVALID_REQUEST', 'Storyboard reference requires at least one image and at most 24 panels')
+  }
+  return value as (string | null)[]
+}
+
+function parseTimeline(value: unknown): { text: string; durationSec: number; shotId?: string; keyframeAssetId?: string }[] | undefined {
+  if (value === undefined || value === null) return undefined
+  if (!Array.isArray(value) || value.length < 1 || value.length > BRIEF_SHOTS_MAX) {
+    throw new VideoGenError('INVALID_REQUEST', `timeline must be an array of 1..${BRIEF_SHOTS_MAX} shots`)
+  }
+  return value.map((entry, index) => {
+    if (typeof entry !== 'object' || entry === null) {
+      throw new VideoGenError('INVALID_REQUEST', `timeline[${index}] must be an object`)
+    }
+    const shot = entry as Record<string, unknown>
+    const { text, durationSec, shotId, keyframeAssetId } = shot
+    if (typeof text !== 'string' || text.length < 1 || text.length > BRIEF_LONG_MAX) {
+      throw new VideoGenError('INVALID_REQUEST', `timeline[${index}].text is required (1..${BRIEF_LONG_MAX} chars)`)
+    }
+    if (typeof durationSec !== 'number' || !Number.isFinite(durationSec) || durationSec <= 0 || durationSec > 60) {
+      throw new VideoGenError('INVALID_REQUEST', `timeline[${index}].durationSec must be within (0, 60]`)
+    }
+    if (keyframeAssetId !== undefined && (
+      typeof keyframeAssetId !== 'string' || keyframeAssetId.length < 1 || keyframeAssetId.length > ASSET_ID_MAX
+    )) {
+      throw new VideoGenError('INVALID_REQUEST', `timeline[${index}].keyframeAssetId must be a string of 1..${ASSET_ID_MAX} chars`)
+    }
+    return {
+      text,
+      durationSec,
+      ...(typeof shotId === 'string' && shotId.length > 0 && shotId.length <= 100 ? { shotId } : {}),
+      ...(keyframeAssetId ? { keyframeAssetId } : {}),
+    }
+  })
+}
+
+function parseJobPrompt(value: unknown): string {
+  if (typeof value !== 'string' || value.length < 1 || value.length > 2500) {
+    throw new VideoGenError('INVALID_REQUEST', 'prompt is required (1..2500 chars)')
+  }
+  return value
+}
+
+function referenceImageCap(caps: VideoGenCapabilities, keyframeCount = 0): number {
+  return Math.max(0, Math.min(
+    caps.maxReferenceImages ?? 0,
+    (caps.maxTotalImages ?? Infinity) - keyframeCount,
+  ))
+}
+
+function storyboardReferenceCap(caps: VideoGenCapabilities) {
+  return Math.min(referenceImageCap(caps), caps.maxTotalReferences ?? Infinity, BRIEF_REFERENCES_MAX)
+}
+
 /**
  * Video-generation job lifecycle.
  *
@@ -519,6 +605,105 @@ export class VideoGenService implements GenJobAdvancer {
       throw new VideoGenError('INVALID_REQUEST', `unknown provider "${id}"`)
     }
     return provider
+  }
+
+  private checkShootOptions(caps: VideoGenCapabilities, body: Record<string, unknown>) {
+    if (body['mode'] !== 'image_to_video' || !caps.modes.includes('image_to_video')) {
+      throw new VideoGenError('INVALID_REQUEST', 'The selected video model requires a supported image-to-video request')
+    }
+    const [min, max] = caps.durationRange
+    const duration = body['durationSec'] ?? 5
+    if (typeof duration !== 'number' || !Number.isFinite(duration) || duration < min || duration > max) {
+      throw new VideoGenError('INVALID_REQUEST', `The selected video model accepts ${min}–${max}s`)
+    }
+    const resolution = body['resolution'] ?? '720p'
+    if (typeof resolution !== 'string' || !caps.resolutions.includes(resolution as VideoGenResolution)) {
+      throw new VideoGenError('INVALID_REQUEST', `Unsupported video resolution: ${resolution}`)
+    }
+    const ratio = body['aspectRatio'] ?? '16:9'
+    if (typeof ratio !== 'string' || (ratio !== 'adaptive' && !caps.aspectRatios.includes(ratio))) {
+      throw new VideoGenError('INVALID_REQUEST', `Unsupported video aspect ratio: ${ratio}`)
+    }
+    if (caps.frameInput === 'url' && !this.deps.config.publicBaseUrl) {
+      throw new VideoGenError('INVALID_REQUEST', 'This video model requires a public asset URL in video settings')
+    }
+  }
+
+  private checkStoryboardOptions(
+    caps: VideoGenCapabilities,
+    body: Record<string, unknown>,
+    assetIds: (string | null)[],
+    timeline: ReturnType<typeof parseTimeline>,
+  ) {
+    this.checkShootOptions(caps, body)
+    if (storyboardReferenceCap(caps) === 0) {
+      throw new VideoGenError('INVALID_REQUEST', 'The selected video model does not accept storyboard references')
+    }
+    if (body['firstFrameAssetId'] || body['lastFrameAssetId'] ||
+      (Array.isArray(body['keyframeAssetIds']) && body['keyframeAssetIds'].length > 0) ||
+      timeline?.some((entry) => entry.keyframeAssetId)) {
+      throw new VideoGenError('INVALID_REQUEST', 'A storyboard reference cannot be submitted with keyframes')
+    }
+    if (timeline?.length !== assetIds.length) {
+      throw new VideoGenError('INVALID_REQUEST', 'Storyboard panels must correspond to the timeline shots')
+    }
+  }
+
+  private async prepareStoryboardReference(dramaId: string, ids: (string | null)[], caps: VideoGenCapabilities) {
+    const { buffer, width, height } = await renderStoryboardReference(this.deps, dramaId, ids)
+    const constraint = caps.referenceImageConstraint
+    if (constraint) {
+      const violation = mediaConstraintViolation({ width, height }, constraint)
+      if (violation) throw new VideoGenError('INVALID_REQUEST', `Storyboard reference: ${violation}`)
+      if (constraint.mimeTypes && !constraint.mimeTypes.includes('image/jpeg')) {
+        throw new VideoGenError('INVALID_REQUEST', 'The selected video model does not accept JPEG references')
+      }
+      if (constraint.maxBytes !== undefined && buffer.length > constraint.maxBytes) {
+        throw new VideoGenError('INVALID_REQUEST', `Storyboard reference exceeds ${formatByteLimit(constraint.maxBytes)}`)
+      }
+    }
+    return buffer
+  }
+
+  async preflight(dramaId: string, body: unknown): Promise<void> {
+    if (typeof body !== 'object' || body === null) {
+      throw new VideoGenError('INVALID_REQUEST', 'job body must be an object')
+    }
+    const input = body as Record<string, unknown>
+    const prompt = parseJobPrompt(input['prompt'])
+    const timeline = parseTimeline(input['timeline'])
+    if (input['brief'] !== undefined && input['brief'] !== null) parseVideoBrief(input['brief'])
+    const provider = this.providerFor(typeof input['provider'] === 'string' ? input['provider'] : undefined)
+    const model = typeof input['model'] === 'string'
+      ? input['model']
+      : (input['productionLevel'] === 'ultra' ? proModelForProvider(provider.id) : undefined) ?? provider.defaultModel
+    const caps = provider.capabilitiesFor?.(model) ?? provider.capabilities
+    const storyboardAssetIds = parseStoryboardAssetIds(input['storyboardAssetIds'])
+    const referenceIds = parseAssetIdArray(input['referenceImageAssetIds'], 'referenceImageAssetIds') ?? []
+    const firstFrameId = parseAssetIdArray(
+      input['firstFrameAssetId'] === undefined ? undefined : [input['firstFrameAssetId']], 'firstFrameAssetId',
+    )?.[0]
+    if (storyboardAssetIds) {
+      this.checkStoryboardOptions(caps, input, storyboardAssetIds, timeline)
+    } else {
+      this.checkShootOptions(caps, input)
+      if (!firstFrameId || caps.maxFrames === 0) {
+        throw new VideoGenError('INVALID_REQUEST', 'Shooting with this model requires a supported first frame')
+      }
+    }
+    const imageIds = storyboardAssetIds
+      ? referenceIds.filter((id) => !storyboardAssetIds.includes(id)).slice(0, storyboardReferenceCap(caps) - 1)
+      : [...(firstFrameId ? [firstFrameId] : []), ...referenceIds]
+    const mediaBytes = await this.inspectReferenceAssets({
+      dramaId, ids: imageIds, kind: 'image', field: 'Video reference image',
+      constraint: caps.referenceImageConstraint ?? {},
+    })
+    if (storyboardAssetIds) {
+      const storyboard = await this.prepareStoryboardReference(dramaId, storyboardAssetIds, caps)
+      imageIds.push('storyboard')
+      mediaBytes.set('storyboard', storyboard.length)
+    }
+    this.assertInlineRequestSize(provider.id, caps, prompt, mediaBytes, imageIds, [])
   }
 
   private resources(): VideoGenResourceService {
@@ -614,6 +799,9 @@ export class VideoGenService implements GenJobAdvancer {
     for (const assetId of ids) {
       const row = rowById.get(assetId)
       if (!row) throw new VideoGenError('INVALID_REQUEST', `${input.field} asset not found: ${assetId}`)
+      if (!row.mimeType.startsWith(`${input.kind}/`)) {
+        throw new VideoGenError('INVALID_REQUEST', `${input.field} asset ${assetId} is not ${input.kind} media`)
+      }
       if (accepted.length > 0 && !accepted.includes(row.mimeType)) {
         throw new VideoGenError(
           'INVALID_REQUEST',
@@ -973,6 +1161,9 @@ export class VideoGenService implements GenJobAdvancer {
       }
     })
     const referenceImageUsages = referenceImageAssetIds.map((assetId) => {
+      if (assetId === persisted.storyboardReferenceAssetId) {
+        return { purpose: '分镜构图与动作参考', scope: '对应编号的分镜' }
+      }
       const usage = persisted.brief?.materialUsages?.find((item) => item.assetId === assetId)
       return usage
         ? { purpose: usage.purpose, scope: usage.scope }
@@ -1250,9 +1441,7 @@ export class VideoGenService implements GenJobAdvancer {
   async createJob(dramaId: string, body: unknown): Promise<JobDto> {
     const b = body as Record<string, unknown>
     if (typeof b !== 'object' || b === null) throw new VideoGenError('INVALID_REQUEST', 'job body must be an object')
-    if (typeof b['prompt'] !== 'string' || b['prompt'].length < 1 || b['prompt'].length > 2500) {
-      throw new VideoGenError('INVALID_REQUEST', 'prompt is required (1..2500 chars)')
-    }
+    const rawPrompt = parseJobPrompt(b['prompt'])
     if (b['contentLanguage'] !== undefined && !isDramaContentLanguage(b['contentLanguage'])) {
       throw new VideoGenError('INVALID_REQUEST', 'contentLanguage must be a supported language')
     }
@@ -1302,31 +1491,7 @@ export class VideoGenService implements GenJobAdvancer {
     if (productionLevel !== undefined && !PRODUCTION_LEVELS.includes(productionLevel)) {
       throw new VideoGenError('INVALID_REQUEST', `productionLevel must be one of ${PRODUCTION_LEVELS.join(', ')}`)
     }
-    const rawTimeline = b['timeline']
-    let timeline: { text: string; durationSec: number; shotId?: string; keyframeAssetId?: string }[] | undefined
-    if (rawTimeline !== undefined && rawTimeline !== null) {
-      if (!Array.isArray(rawTimeline) || rawTimeline.length < 1 || rawTimeline.length > BRIEF_SHOTS_MAX) {
-        throw new VideoGenError('INVALID_REQUEST', `timeline must be an array of 1..${BRIEF_SHOTS_MAX} shots`)
-      }
-      timeline = rawTimeline.map((entry, index) => {
-        if (typeof entry !== 'object' || entry === null) {
-          throw new VideoGenError('INVALID_REQUEST', `timeline[${index}] must be an object`)
-        }
-        const t = entry as Record<string, unknown>
-        if (typeof t['text'] !== 'string' || t['text'].length < 1 || t['text'].length > BRIEF_LONG_MAX) {
-          throw new VideoGenError('INVALID_REQUEST', `timeline[${index}].text is required (1..${BRIEF_LONG_MAX} chars)`)
-        }
-        if (typeof t['durationSec'] !== 'number' || !Number.isFinite(t['durationSec']) || t['durationSec'] <= 0 || t['durationSec'] > 60) {
-          throw new VideoGenError('INVALID_REQUEST', `timeline[${index}].durationSec must be within (0, 60]`)
-        }
-        const entryShotId = typeof t['shotId'] === 'string' && t['shotId'].length <= 100 ? t['shotId'] : undefined
-        if (t['keyframeAssetId'] !== undefined && (typeof t['keyframeAssetId'] !== 'string' || t['keyframeAssetId'].length < 1 || t['keyframeAssetId'].length > 100)) {
-          throw new VideoGenError('INVALID_REQUEST', `timeline[${index}].keyframeAssetId must be a string of 1..100 chars`)
-        }
-        const keyframeAssetId = t['keyframeAssetId'] as string | undefined
-        return { text: t['text'], durationSec: t['durationSec'], ...(entryShotId ? { shotId: entryShotId } : {}), ...(keyframeAssetId ? { keyframeAssetId } : {}) }
-      })
-    }
+    const timeline = parseTimeline(b['timeline'])
 
     const provider = this.providerFor(typeof b['provider'] === 'string' ? b['provider'] : undefined)
     // 制作水平: ultra swaps in the provider's tier model unless the caller
@@ -1334,7 +1499,16 @@ export class VideoGenService implements GenJobAdvancer {
     const explicitModel = typeof b['model'] === 'string' ? b['model'] : undefined
     const ultraModel = productionLevel === 'ultra' ? proModelForProvider(provider.id) : undefined
     const model = explicitModel ?? ultraModel
-    const caps = provider.capabilitiesFor?.(model) ?? provider.capabilities
+    const caps = provider.capabilitiesFor?.(model ?? provider.defaultModel) ?? provider.capabilities
+    const storyboardAssetIds = parseStoryboardAssetIds(b['storyboardAssetIds'])
+    if (storyboardAssetIds) this.checkStoryboardOptions(caps, b, storyboardAssetIds, timeline)
+    const storyboardImage = storyboardAssetIds
+      ? await this.prepareStoryboardReference(dramaId, storyboardAssetIds, caps)
+      : undefined
+    const storyboardId = storyboardImage
+      ? `asset_storyboard_${createHash('sha256').update(dramaId).update('\0').update(storyboardImage).digest('hex').slice(0, 40)}`
+      : undefined
+    const storyboardText = STORYBOARD_REFERENCE_TEXT[composePromptLanguage(contentLanguage)]
 
     if (!caps.modes.includes(mode)) {
       throw new VideoGenError('INVALID_REQUEST', `provider "${provider.id}" does not support mode "${mode}"`)
@@ -1613,12 +1787,13 @@ export class VideoGenService implements GenJobAdvancer {
       referenceImageLabels = kept.map((item) => item.label)
       if (brief?.references) brief = { ...brief, references: referenceImageLabels }
     }
-    const referenceCap = Math.max(0, Math.min(
-      maxReferenceImages,
-      caps.maxTotalImages !== undefined
-        ? caps.maxTotalImages - keyframeAssetIds.length
-        : maxReferenceImages,
-    ))
+    const referenceCap = storyboardId ? storyboardReferenceCap(caps) - 1 : referenceImageCap(caps, keyframeAssetIds.length)
+    if (storyboardAssetIds) {
+      const kept = referenceImageAssetIds.map((assetId, index) => ({ assetId, label: referenceImageLabels[index]! }))
+        .filter(({ assetId }) => !storyboardAssetIds.includes(assetId) && assetId !== storyboardId)
+      referenceImageAssetIds = kept.map(({ assetId }) => assetId)
+      referenceImageLabels = kept.map(({ label }) => label)
+    }
     const composited = await this.compositeLookReferences(
       dramaId, brief, characterLookIds, referenceImageAssetIds, referenceImageLabels,
     )
@@ -1633,6 +1808,10 @@ export class VideoGenService implements GenJobAdvancer {
     if (referenceImageAssetIds.length > referenceCap) {
       referenceImageAssetIds = referenceImageAssetIds.slice(0, referenceCap)
       referenceImageLabels = referenceImageLabels.slice(0, referenceCap)
+    }
+    if (storyboardId) {
+      referenceImageAssetIds.unshift(storyboardId)
+      referenceImageLabels.unshift(storyboardText.label)
     }
     if (brief?.references) brief = { ...brief, references: referenceImageLabels }
 
@@ -1706,7 +1885,7 @@ export class VideoGenService implements GenJobAdvancer {
     const mediaBytes = new Map<string, number>()
     for (const [ids, kind, field, constraint] of [
       [
-        imageAssetIds,
+        imageAssetIds.filter((id) => id !== storyboardId),
         'image',
         'reference image',
         caps.referenceImageConstraint ?? (inlineSizeCheck && caps.frameInput === 'bytes' ? bytesOnly : undefined),
@@ -1729,6 +1908,7 @@ export class VideoGenService implements GenJobAdvancer {
       })
       for (const [id, bytes] of inspected) mediaBytes.set(id, bytes)
     }
+    if (storyboardId && storyboardImage) mediaBytes.set(storyboardId, storyboardImage.length)
     const totalImages = keyframeAssetIds.length + referenceImageAssetIds.length
     if (caps.maxTotalImages !== undefined && totalImages > caps.maxTotalImages) {
       throw new VideoGenError('INVALID_REQUEST', `provider "${provider.id}" accepts at most ${caps.maxTotalImages} images`)
@@ -1754,7 +1934,6 @@ export class VideoGenService implements GenJobAdvancer {
     // from the structured materials; without one the raw prompt stands (v1).
     // Roll jobs always compose: a body-level timeline/artStyle without a
     // brief still yields a minimal brief so the timeline reaches the model.
-    const rawPrompt = b['prompt'] as string
     const rawNormalizedPrompt = b['normalizedPrompt']
     if (
       rawNormalizedPrompt !== undefined &&
@@ -1801,6 +1980,7 @@ export class VideoGenService implements GenJobAdvancer {
       composedPrompt = composed.prompt
       composerEngine = composed.engine
     }
+    if (storyboardId) composedPrompt = `${composedPrompt ?? rawPrompt}\n\n${storyboardText.label}. ${storyboardText.instruction}`
     this.assertInlineRequestSize(
       provider.id,
       caps,
@@ -1809,6 +1989,11 @@ export class VideoGenService implements GenJobAdvancer {
       imageAssetIds,
       allAudioAssetIds,
     )
+    if (storyboardId && storyboardImage) {
+      await storeAsset(this.deps, {
+        dramaId, type: 'production_image', mimeType: 'image/jpeg', buffer: storyboardImage, assetId: storyboardId,
+      })
+    }
 
     const persisted: PersistedRequest = {
       ...(model ? { model } : {}),
@@ -1825,6 +2010,8 @@ export class VideoGenService implements GenJobAdvancer {
       ...(firstFrameAssetId ? { firstFrameAssetId } : {}),
       ...(lastFrameAssetId ? { lastFrameAssetId } : {}),
       ...(keyframeAssetIds.length > 0 ? { keyframeAssetIds } : {}),
+      ...(storyboardAssetIds ? { storyboardAssetIds } : {}),
+      ...(storyboardId ? { storyboardReferenceAssetId: storyboardId } : {}),
       ...(referenceImageAssetIds.length > 0 ? { referenceImageAssetIds } : {}),
       ...(referenceImageLabels.length > 0 ? { referenceImageLabels } : {}),
       ...(referenceVideoAssetIds.length > 0 ? { referenceVideoAssetIds } : {}),

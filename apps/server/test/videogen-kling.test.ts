@@ -45,7 +45,7 @@ describe('kling video provider (4 Flash / 4.0)', () => {
     const body = JSON.parse(String(calls[0]!.init.body))
     expect(body).toEqual({
       prompt: '雨夜码头，镜头缓慢推近',
-      settings: { resolution: '1080p', aspect_ratio: '16:9', duration: 5 },
+      settings: { resolution: '720p', aspect_ratio: '16:9', duration: 5 },
       options: { watermark_info: { enabled: false } },
     })
   })
@@ -58,6 +58,14 @@ describe('kling video provider (4 Flash / 4.0)', () => {
       const p = createKlingVideoProvider({ apiKey: 'k', fetchFn: fakeFetch(subOk).fetchFn })
       expect(p.defaultModel).toBe('kling-4.0-flash')
       expect(proModelForProvider('kling-video')).toBe('kling-4.0')
+      expect(p.capabilitiesFor?.(p.defaultModel)).toMatchObject({
+        durationRange: [3, 20], resolutions: ['720p'], maxFrames: 1, maxReferenceImages: 10,
+        supports: { keyframes: false, lastFrame: false },
+      })
+      expect(p.capabilitiesFor?.('kling-4.0')).toMatchObject({
+        durationRange: [3, 30], resolutions: ['720p', '1080p'], maxKeyframes: 10,
+        supports: { keyframes: true, lastFrame: true },
+      })
     } finally {
       if (previous === undefined) delete process.env[envKey]
       else process.env[envKey] = previous
@@ -83,13 +91,14 @@ describe('kling video provider (4 Flash / 4.0)', () => {
     const p = createKlingVideoProvider({ apiKey: 'k', fetchFn })
     await p.generate(
       baseRequest({
+        model: 'kling-4.0',
         mode: 'image_to_video',
         firstFrame: { mimeType: 'image/png', data: Buffer.from('f') },
         lastFrame: { mimeType: 'image/png', data: Buffer.from('l') },
         frameUrls: { first: 'https://my.host/a1', last: 'https://my.host/a2' },
       }),
     )
-    expect(calls[0]!.url).toBe('https://api-beijing.klingai.com/image-to-video/kling-4.0-flash')
+    expect(calls[0]!.url).toBe('https://api-beijing.klingai.com/image-to-video/kling-4.0')
     const body = JSON.parse(String(calls[0]!.init.body))
     expect(body.settings).toEqual({ resolution: '1080p', duration: 5 })
     expect(body.contents).toEqual([
@@ -104,6 +113,7 @@ describe('kling video provider (4 Flash / 4.0)', () => {
     const p = createKlingVideoProvider({ apiKey: 'k', fetchFn })
     await p.generate(
       baseRequest({
+        model: 'kling-4.0',
         mode: 'image_to_video',
         keyframes: [
           { mimeType: 'image/png', data: Buffer.from('1') },
@@ -121,11 +131,23 @@ describe('kling video provider (4 Flash / 4.0)', () => {
     ])
   })
 
+  test('Flash rejects multiple frames before sending a request', async () => {
+    const { fetchFn, calls } = fakeFetch(subOk)
+    const provider = createKlingVideoProvider({ apiKey: 'k', fetchFn })
+    await expect(provider.generate(baseRequest({
+      mode: 'image_to_video',
+      keyframeUrls: ['https://my.host/k1', 'https://my.host/k2'],
+      referenceImageUrls: ['https://my.host/storyboard'],
+    }))).rejects.toMatchObject({ code: 'INVALID_REQUEST' })
+    expect(calls).toEqual([])
+  })
+
   test('omni references use omni-video and keep a stable contents order', async () => {
     const { fetchFn, calls } = fakeFetch(subOk)
     const p = createKlingVideoProvider({ apiKey: 'k', fetchFn })
     await p.generate(
       baseRequest({
+        model: 'kling-4.0',
         mode: 'image_to_video',
         keyframes: [{ mimeType: 'image/png', data: Buffer.from('1') }],
         keyframeUrls: ['https://my.host/k1'],
@@ -141,7 +163,7 @@ describe('kling video provider (4 Flash / 4.0)', () => {
         options: { negativePrompt: '模糊' },
       }),
     )
-    expect(calls[0]!.url).toBe('https://api-beijing.klingai.com/omni-video/kling-4.0-flash')
+    expect(calls[0]!.url).toBe('https://api-beijing.klingai.com/omni-video/kling-4.0')
     const body = JSON.parse(String(calls[0]!.init.body))
     expect(body.contents.map((item: { type: string }) => item.type)).toEqual([
       'prompt',
@@ -201,7 +223,7 @@ describe('kling video provider (4 Flash / 4.0)', () => {
   test('resolution snaps 480p→720p / 4k→1080p, ratio 21:9 is kept', async () => {
     const { fetchFn, calls } = fakeFetch(subOk)
     const p = createKlingVideoProvider({ apiKey: 'k', fetchFn })
-    await p.generate(baseRequest({ resolution: '4k', aspectRatio: '21:9' }))
+    await p.generate(baseRequest({ model: 'kling-4.0', resolution: '4k', aspectRatio: '21:9' }))
     const body = JSON.parse(String(calls[0]!.init.body))
     expect(body.settings.resolution).toBe('1080p')
     expect(body.settings.aspect_ratio).toBe('21:9')
@@ -220,6 +242,7 @@ describe('kling video provider (4 Flash / 4.0)', () => {
     const p = createKlingVideoProvider({ apiKey: 'k', fetchFn })
     await p.generate(
       baseRequest({
+        model: 'kling-4.0',
         mode: 'image_to_video',
         firstFrame: { mimeType: 'image/png', data: Buffer.from('first') },
         lastFrame: { mimeType: 'image/png', data: Buffer.from('last') },

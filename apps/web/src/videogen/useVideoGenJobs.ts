@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { DramaContentLanguage } from '@dreamloom/script-core'
 import {
+  checkVideoPreflight,
   createAgentVideoJob,
   createVideoJob,
   listVideoGenProviders,
@@ -8,6 +9,7 @@ import {
   type CreateVideoJobBody,
   type VideoGenJobDto,
   type VideoGenProviderDto,
+  type VideoPreflightBody,
 } from './api.js'
 
 /** Active jobs are also advanced by the server-side background sweep. */
@@ -93,6 +95,7 @@ export type VideoGenClientConfig = {
 export function useVideoGenJobs(config: VideoGenClientConfig | null) {
   const [providers, setProviders] = useState<VideoGenProviderDto[]>([])
   const [defaultProvider, setDefaultProvider] = useState<string | null>(null)
+  const [providersLoaded, setProvidersLoaded] = useState(false)
   const [jobs, setJobs] = useState<VideoGenJobDto[]>([])
 
   // The poll/refresh callbacks read config through a ref so they never
@@ -127,6 +130,7 @@ export function useVideoGenJobs(config: VideoGenClientConfig | null) {
       } catch {
         // No providers advertised — the entry point renders disabled.
       }
+      if (!cancelled) setProvidersLoaded(true)
       if (!cancelled) await refresh()
     })()
     return () => {
@@ -158,6 +162,12 @@ export function useVideoGenJobs(config: VideoGenClientConfig | null) {
     )
     setJobs((prev) => [job, ...prev.filter((item) => item.id !== job.id)])
     return job
+  }, [])
+
+  const checkPreflight = useCallback(async (body: VideoPreflightBody) => {
+    const config = configRef.current
+    if (!config) throw new Error('video generation is not configured')
+    await checkVideoPreflight(config.baseUrl, config.dramaId, body, config.fetchFn ?? fetch)
   }, [])
 
   // Jobs arrive newest-first; group by shotId and pick the meaningful ones.
@@ -275,5 +285,5 @@ export function useVideoGenJobs(config: VideoGenClientConfig | null) {
     [rollJobs],
   )
 
-  return { providers, defaultProvider, stateForShot, stateForScene, stateForRoll, createJob, refresh }
+  return { providers, providersLoaded, defaultProvider, stateForShot, stateForScene, stateForRoll, createJob, checkPreflight, refresh }
 }

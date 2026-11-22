@@ -144,6 +144,36 @@ test('proxies remote providers, executes existing tools over HTTP and persists b
   expect(title.json().session.title).toBe('远程标题')
 })
 
+test('remote chat uses the latest saved Agent name in the same session', async () => {
+  const session = await createSession()
+  const preferenceUrl = `${drama}/preferences/agent%3Aprofile`
+  try {
+    for (const name of ['Nova', 'Indigo']) {
+      const saved = await system.inject({
+        method: 'PUT', url: preferenceUrl, headers: alice,
+        payload: { value: { name, avatarId: 'agent-13' } },
+      })
+      expect(saved.statusCode).toBe(204)
+      const response = await fetch(`${systemOrigin}${drama}/agent/chat`, {
+        method: 'POST',
+        headers: { ...alice, 'content-type': 'application/json', 'accept-language': 'en' },
+        body: JSON.stringify({
+          sessionId: session.id,
+          messages: [{ id: `identity-${name}`, role: 'user', parts: [{ type: 'text', text: 'Who are you?' }] }],
+        }),
+      })
+      expect(response.status).toBe(200)
+      expect(await response.text()).toContain('"type":"finish"')
+      const prompt = model.doStreamCalls.at(-1)?.prompt.find(({ role }) => role === 'system')?.content
+      expect(prompt).toContain(`You are "${name}"`)
+      expect(prompt).not.toContain('You are Dream Loom')
+      if (name === 'Indigo') expect(prompt).not.toContain('Nova')
+    }
+  } finally {
+    await system.inject({ method: 'DELETE', url: preferenceUrl, headers: alice })
+  }
+})
+
 test('rejects missing, expired and out-of-scope delegation and prevents stale transcript replacement', async () => {
   const session = await createSession()
   const messagesUrl = `${drama}/agent/sessions/${session.id}/messages`

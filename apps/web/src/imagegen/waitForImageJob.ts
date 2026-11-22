@@ -10,8 +10,10 @@ export async function waitForImageJob(
 ): Promise<ImageGenJobDto> {
   let job = initialJob
   while (job.status === 'queued' || job.status === 'running' || job.status === 'finalizing') {
-    await new Promise((resolve) => setTimeout(resolve, pollMs))
     job = await getImageJob(config.baseUrl, config.dramaId, job.id, config.fetchFn ?? fetch)
+    if (job.status === 'queued' || job.status === 'running' || job.status === 'finalizing') {
+      await new Promise((resolve) => setTimeout(resolve, pollMs))
+    }
   }
   if (job.status === 'failed') {
     // 服务端带原文 message 时逐字透传(errorText 对普通 Error 直取 message);

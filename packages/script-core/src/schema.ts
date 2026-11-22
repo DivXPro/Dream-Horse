@@ -563,6 +563,8 @@ export const ProductionRollSchema = z.object({
   artStyle: z.string().optional(),
   aspectRatio: z.enum(['16:9', '9:16', '1:1', '4:3', '3:4', 'adaptive']).optional(),
   resolution: z.enum(['480p', '720p', '1080p', '4k']).optional(),
+  /** 是否把整卷分镜拼成参考图;缺省 true,旧卷保持既有行为。关闭后改用首帧参考。 */
+  useStoryboardReference: z.boolean().optional(),
   /** 本卷显式选择的视频模型;缺省时由拍摄 Provider 的默认档位决定。 */
   model: z.string().min(1).max(200).optional(),
   productionLevel: z.enum(['classic', 'ultra']).optional(),

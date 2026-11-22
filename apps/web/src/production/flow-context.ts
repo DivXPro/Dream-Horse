@@ -14,7 +14,7 @@ import type {
 } from '@dreamloom/script-core'
 import type { CreateImageJobBody, ImageGenJobDto } from '../imagegen/api.js'
 import type { RefImageState } from '../imagegen/useImageGenJobs.js'
-import type { CreateVideoJobBody, VideoGenJobDto, VideoGenProviderDto } from '../videogen/api.js'
+import type { CreateVideoJobBody, VideoGenJobDto, VideoGenProviderDto, VideoPreflightBody } from '../videogen/api.js'
 import type { SceneVideoState } from '../videogen/useVideoGenJobs.js'
 import type { RollReferenceEntities } from './flow-model.js'
 
@@ -72,6 +72,8 @@ export type ProductionFlowContextValue = {
   videoGen?:
     | {
         createJob(body: CreateVideoJobBody, options?: { agent?: boolean }): Promise<VideoGenJobDto>
+        checkPreflight(body: VideoPreflightBody): Promise<void>
+        providersLoaded: boolean
         providers: VideoGenProviderDto[]
         defaultProvider: string | null
       }

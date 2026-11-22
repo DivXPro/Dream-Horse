@@ -237,7 +237,7 @@ export function ImageArea({
           src={imageUrl}
           alt={alt}
           draggable={false}
-          className="h-full w-full cursor-zoom-in select-none object-cover"
+          className="h-full w-full select-none object-cover"
           onDoubleClickCapture={(event) => {
             event.stopPropagation()
             openPreview()

@@ -22,6 +22,7 @@ import { HistoryRecorder } from './agent/history/recorder.js'
 import { appConfig } from './config.js'
 import { getDrama } from './dramas/api.js'
 import { getI18n } from './i18n/index.js'
+import { createProductionPositionStore, type ProductionPositionStore } from './production/position.js'
 import { attachScriptSync } from './script-sync.js'
 
 export type AppBoot = {
@@ -33,6 +34,7 @@ export type AppBoot = {
   assetStore: AssetStore
   persistence: PersistenceHandle
   syncScript: () => Promise<void>
+  productionPosition: ProductionPositionStore
   videoGen: { baseUrl: string; dramaId: string; fetchFn: typeof fetch; contentLanguage: () => DramaContentLanguage | undefined }
   imageGen: { baseUrl: string; dramaId: string; fetchFn: typeof fetch; contentLanguage: () => DramaContentLanguage | undefined }
   agent: { baseUrl: string; dramaId: string; fetchFn: typeof fetch }
@@ -146,6 +148,7 @@ export async function bootApp(
     assetStore,
     persistence,
     syncScript: persistence.pull,
+    productionPosition: createProductionPositionStore(API_BASE, dramaId, fetchFn),
     videoGen: { baseUrl: API_BASE, dramaId, fetchFn, contentLanguage: () => session.getContentLanguage() },
     imageGen: { baseUrl: API_BASE, dramaId, fetchFn, contentLanguage: () => session.getContentLanguage() },
     agent,

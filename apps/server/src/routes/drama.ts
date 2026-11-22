@@ -1,6 +1,7 @@
 import type { FastifyInstance, FastifyReply } from 'fastify'
 import { randomUUID } from 'node:crypto'
 import { and, asc, desc, eq, gt, max, notExists, sql } from 'drizzle-orm'
+import { z } from 'zod'
 import {
   agentAttachments,
   agentSessions,
@@ -13,6 +14,7 @@ import {
   sets,
   filmBeats,
   filmBlueprints,
+  productionPositions,
   props,
   providerSettings,
   scene3dBlobGrants,
@@ -34,7 +36,7 @@ import {
   dramas,
   worldbuildingSettings,
 } from '../db/schema.js'
-import { registerDrama, requirePrincipal, requireTenant } from '../tenancy.js'
+import { productionPositionRoute, registerDrama, requirePrincipal, requireTenant } from '../tenancy.js'
 import { serialByKey } from '@dreamloom/agent-runtime/serial-by-key'
 
 function escapeLikePattern(value: string): string {
@@ -88,6 +90,13 @@ function parseUpdatesBody(body: unknown): { bytes: string; createdAt: number }[]
   }
   return updates as { bytes: string; createdAt: number }[]
 }
+
+const positionId = z.string().min(1).max(255)
+const productionPositionBody = z.object({
+  episodeId: positionId,
+  sceneId: positionId,
+  rollId: positionId.nullable(),
+})
 
 export function dramaRoutes(app: FastifyInstance) {
   const db = app.db
@@ -395,6 +404,31 @@ export function dramaRoutes(app: FastifyInstance) {
   app.delete('/api/dramas/:dramaId/updates', async (request, reply) => {
     const { dramaId } = request.params as { dramaId: string }
     await db.delete(dramaUpdates).where(eq(dramaUpdates.dramaId, dramaId))
+    return reply.code(204).send()
+  })
+
+  app.get(productionPositionRoute, async (request, reply) => {
+    const { dramaId, userId } = requireTenant(request)
+    const [position] = await db.select({
+      episodeId: productionPositions.episodeId,
+      sceneId: productionPositions.sceneId,
+      rollId: productionPositions.rollId,
+    }).from(productionPositions).where(and(
+      eq(productionPositions.dramaId, dramaId),
+      eq(productionPositions.userId, userId),
+    ))
+    return reply.header('cache-control', 'no-store').send({ position: position ?? null })
+  })
+
+  app.put(productionPositionRoute, async (request, reply) => {
+    const { dramaId, userId } = requireTenant(request)
+    const parsed = productionPositionBody.safeParse(request.body)
+    if (!parsed.success) return badRequest(reply, 'invalid production position')
+    const position = parsed.data
+    await db.insert(productionPositions).values({ dramaId, userId, ...position }).onConflictDoUpdate({
+      target: [productionPositions.dramaId, productionPositions.userId],
+      set: position,
+    })
     return reply.code(204).send()
   })
 

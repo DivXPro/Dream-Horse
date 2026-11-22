@@ -31,7 +31,6 @@ import { useTheme } from 'next-themes'
 import { createId } from '@dreamloom/script-core'
 import type {
   Character,
-  EpisodeId,
   Set,
   ProductionRoll,
   ProductionImageNodeId,
@@ -96,6 +95,7 @@ import {
   type CanvasMenuEntry,
 } from '../production/CanvasContextMenu.js'
 import { rollShootSettings } from '../production/reference-config.js'
+import { sameProductionPosition, type ProductionPosition } from '../production/position.js'
 
 type CanvasMenuState =
   | { kind: 'pane'; x: number; y: number; flowX: number; flowY: number }
@@ -131,6 +131,28 @@ const nodeTypes: NodeTypes = {
   shoot: ShootFlowNode,
 }
 
+export function ProductionView() {
+  const { t } = useTranslation()
+  const { productionPosition } = useAppRuntime()
+  const [initialPosition, setInitialPosition] = useState<ProductionPosition | null | undefined>(
+    () => productionPosition ? undefined : null,
+  )
+
+  useEffect(() => {
+    if (!productionPosition) return
+    let active = true
+    void productionPosition.load().then((position) => {
+      if (active) setInitialPosition(position)
+    })
+    return () => { active = false }
+  }, [productionPosition])
+
+  if (initialPosition === undefined) {
+    return <p className="p-6 text-muted-foreground" role="status">{t('common.loading')}</p>
+  }
+  return <ProductionWorkspace initialPosition={initialPosition} />
+}
+
 /**
  * 制片主页(三层结构):顶部场次 tabs → 胶片卡条(每卷一卡,点击选中) →
  * 当前选中卷的 flow 画布(素材参考列在左:布景/角色/道具;胶片节点居中:
@@ -138,10 +160,13 @@ const nodeTypes: NodeTypes = {
  * 胶片手动管理(卡条末尾「+ 添加胶片」),一卷 = 一次视频生成
  * (Σ 分镜时长 ≤ 15s)。节点可拖动,位置随 CRDT 持久化。
  */
-export function ProductionView() {
+function ProductionWorkspace({ initialPosition }: { initialPosition: ProductionPosition | null }) {
   const { t } = useTranslation()
-  const { session, entityStore, assetStore, imageGen, videoGen } = useAppRuntime()
+  const { session, entityStore, assetStore, imageGen, videoGen, productionPosition } = useAppRuntime()
   const { route, navigate } = useHashRoute()
+  const [position, setPosition] = useState(initialPosition)
+  const routeEpisodeId = route.name === 'production' ? route.episodeId : undefined
+  const routeSceneId = route.name === 'production' ? route.sceneId : undefined
   // 画布跟随应用主题(而非 OS):React Flow 的 colorMode 驱动其自带
   // chrome(Controls/背景点)的明暗;未挂载时回落 system。
   const { resolvedTheme } = useTheme()
@@ -163,14 +188,9 @@ export function ProductionView() {
     }
   }, [entityStore, session])
 
-  // 默认取第一集(同 ScriptView);路由里的 episodeId 失效时回落。
   const episodeIds = useMemo(() => session.getEpisodeIds(), [session, version])
-  const episodeId = useMemo(() => {
-    const requested = route.name === 'production' ? route.episodeId : undefined
-    return (requested && (episodeIds as string[]).includes(requested)
-      ? requested
-      : episodeIds[0]) as EpisodeId | undefined
-  }, [episodeIds, route])
+  const episodeId = episodeIds.find((id) => id === (routeEpisodeId ?? position?.episodeId)) ?? episodeIds[0]
+  const rememberedSceneId = position?.episodeId === episodeId ? position?.sceneId : undefined
 
   const projection = useMemo(
     () => (episodeId ? session.getEpisodeProjection(entityStore, episodeId) : null),
@@ -211,7 +231,11 @@ export function ProductionView() {
   // 场次分流:导航默认隐藏剧本里标为 OMITTED 的场,顶部眼睛图标可
   // 临时切换显示(置灰);OMITTED 场始终不进接力链。
   const activeInputs = sceneInputs
-  const [showOmitted, setShowOmitted] = useState(false)
+  const [showOmitted, setShowOmitted] = useState(() =>
+    !!rememberedSceneId &&
+    (routeSceneId === undefined || routeSceneId === rememberedSceneId) &&
+    session.getScene(rememberedSceneId as SceneId)?.omitted === true,
+  )
   const railInputs = useMemo(
     () =>
       showOmitted
@@ -224,19 +248,17 @@ export function ProductionView() {
     [activeInputs],
   )
 
-  // 当前场次:路由 sceneId 有效则用之,否则回落第一场并回写 URL。
   const currentInput = useMemo(() => {
-    const requested = route.name === 'production' ? route.sceneId : undefined
-    return (
-      railInputs.find((input) => input.scene.sceneId === requested) ?? railInputs[0] ?? null
-    )
-  }, [railInputs, route])
+    const requested = routeSceneId ?? rememberedSceneId
+    return railInputs.find((input) => input.scene.sceneId === requested) ?? railInputs[0] ?? null
+  }, [railInputs, routeSceneId, rememberedSceneId])
   const currentSceneId = currentInput?.scene.sceneId ?? null
   useEffect(() => {
     if (
       currentSceneId !== null &&
       episodeId !== undefined &&
-      (route.name !== 'production' || route.sceneId !== currentSceneId)
+      route.name === 'production' &&
+      (route.episodeId !== episodeId || route.sceneId !== currentSceneId)
     ) {
       navigate({ name: 'production', episodeId, sceneId: currentSceneId })
     }
@@ -288,15 +310,24 @@ export function ProductionView() {
     return byRoll
   }, [currentInput])
 
-  // 选中卷:画布内状态,不入路由;切场/删卷后回落到该场第一卷。
-  const [selectedRollId, setSelectedRollId] = useState<string | null>(null)
-  useEffect(() => {
-    setSelectedRollId(null)
-  }, [currentSceneId])
+  const rememberedRollId = rememberedSceneId === currentSceneId ? position?.rollId : undefined
   const selectedRoll =
-    currentInput?.rolls.find((roll) => roll.id === selectedRollId) ??
+    currentInput?.rolls.find((roll) => roll.id === rememberedRollId) ??
     currentInput?.rolls[0] ??
     null
+  const selectedRollId = selectedRoll?.id ?? null
+  const isProductionRoute = route.name === 'production'
+  useEffect(() => {
+    if (!isProductionRoute || episodeId === undefined || currentSceneId === null) return
+    const next = { episodeId, sceneId: currentSceneId, rollId: selectedRollId }
+    setPosition((previous) => sameProductionPosition(previous, next) ? previous : next)
+    productionPosition?.save(next)
+  }, [isProductionRoute, episodeId, currentSceneId, selectedRollId, productionPosition])
+
+  const selectRoll = (rollId: string) => {
+    if (episodeId === undefined || currentSceneId === null) return
+    setPosition({ episodeId, sceneId: currentSceneId, rollId })
+  }
 
   // 当前卷的画布数据(含接力上下文)。
   const currentRollModel = useMemo<RollFlowModel | null>(() => {
@@ -1188,7 +1219,13 @@ export function ProductionView() {
       videoGen:
         videoGen === undefined
           ? undefined
-          : { createJob: videoJobs.createJob, providers: videoJobs.providers, defaultProvider: videoJobs.defaultProvider },
+          : {
+              createJob: videoJobs.createJob,
+              checkPreflight: videoJobs.checkPreflight,
+              providers: videoJobs.providers,
+              providersLoaded: videoJobs.providersLoaded,
+              defaultProvider: videoJobs.defaultProvider,
+            },
     }
   }, [
     currentInput,
@@ -1212,7 +1249,9 @@ export function ProductionView() {
     imageJobs.providers,
     imageJobs.defaultProvider,
     videoJobs.createJob,
+    videoJobs.checkPreflight,
     videoJobs.providers,
+    videoJobs.providersLoaded,
     videoJobs.defaultProvider,
   ])
 
@@ -1237,7 +1276,7 @@ export function ProductionView() {
       durationMs: 5000,
       createdAt: Date.now(),
     })
-    setSelectedRollId(id)
+    selectRoll(id)
   }
 
   return (
@@ -1323,7 +1362,7 @@ export function ProductionView() {
                 videoJobs.providers.find((provider) => provider.id === videoJobs.defaultProvider) ??
                 videoJobs.providers[0]
               }
-              onSelect={setSelectedRollId}
+              onSelect={selectRoll}
               onAdd={addRoll}
             />
           )}

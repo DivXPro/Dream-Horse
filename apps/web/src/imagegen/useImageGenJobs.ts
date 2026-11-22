@@ -192,5 +192,13 @@ export function useImageGenJobs(config: ImageGenClientConfig | null) {
     providers.find((provider) => provider.id === defaultProvider)?.capabilities.maxReferences ??
     Number.POSITIVE_INFINITY
 
-  return { providers, defaultProvider, capabilitiesReady, maxReferences, stateForRef, createJob, refresh }
+  return {
+    providers,
+    defaultProvider,
+    capabilitiesReady,
+    maxReferences,
+    stateForRef,
+    createJob,
+    refresh,
+  }
 }

@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs'
 import type { AgentLocale } from '../i18n/locale.js'
 import type { DramaContentLanguage } from '@dreamloom/script-core'
+import { DEFAULT_AGENT_PROFILE } from '../profile.js'
 import { defaultAgentSkillsDir, discoverAgentSkills } from './skills.js'
 import * as en from './prompts/en.js'
 import * as ja from './prompts/ja.js'
@@ -113,9 +114,10 @@ function readGuide(file: string, skillsDir: URL, locale: AgentLocale): string | 
 export function buildAgentSystemPrompt(
   skillsDir: URL = defaultAgentSkillsDir(),
   locale: AgentLocale = 'zh-CN',
+  agentName: string = DEFAULT_AGENT_PROFILE.name,
 ): string {
   const copy = PROMPTS[locale]
-  const sections = [copy.PERSONA]
+  const sections = [copy.buildPersona(JSON.stringify(agentName))]
   for (const [file, title] of copy.GUIDE_FILES) {
     const body = readGuide(file, skillsDir, locale)
     if (body !== undefined) sections.push(`## ${title}\n\n${body}`)

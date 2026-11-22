@@ -13,7 +13,8 @@ const LIST_LIMIT = 100
  * 在挂载时与每次 assets 事件后拉取近期任务,把「succeeded + shot 绑定」的
  * 产物写进 shot.assetId。web 画布与 Agent 工具发起的任务共用这一条回填
  * 路径,与发起方是否还在线无关。productionShot 绑定同理,写入
- * productionShot.imageAssetId。幂等:assetId 相同不写;镜头已删则跳过。
+ * productionShot.imageAssetId。任务按创建时间从新到旧,每个镜头只取首个成功产物。
+ * 幂等:assetId 相同不写;镜头已删则跳过。
  */
 export function useShotBindingBackfill(
   session: DramaSession,
@@ -29,6 +30,7 @@ export function useShotBindingBackfill(
       // 拉取失败不致命:下一条事件或下次挂载会再试。
       return
     }
+    const seenShotBindings = new Set<string>()
     for (const job of jobs) {
       const binding = job.request?.binding
       if (job.status !== 'succeeded') continue
@@ -48,13 +50,16 @@ export function useShotBindingBackfill(
         if (nextRoll) session.upsertProductionRoll(nextRoll)
         continue
       }
-      if (binding?.entity === 'productionShot') {
+      if (binding?.entity !== 'productionShot' && binding?.entity !== 'shot') continue
+      const bindingKey = `${binding.entity}:${binding.entityId}`
+      if (seenShotBindings.has(bindingKey)) continue
+      seenShotBindings.add(bindingKey)
+      if (binding.entity === 'productionShot') {
         const shot = session.getProductionShot(binding.entityId as ProductionShotId)
         if (!shot || shot.imageAssetId === assetId) continue
         session.upsertProductionShot({ ...shot, imageAssetId: assetId })
         continue
       }
-      if (binding?.entity !== 'shot') continue
       const shot = session.getShot(binding.entityId as ShotId)
       if (!shot || shot.assetId === assetId) continue
       session.upsertShot({ ...shot, assetId })

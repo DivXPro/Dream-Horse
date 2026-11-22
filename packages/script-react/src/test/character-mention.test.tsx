@@ -402,6 +402,31 @@ describe('character mention (@)', () => {
     editor.destroy()
   })
 
+  it('serializes to external plain text as @当前名称 without the internal id', async () => {
+    const { dictionary, editor } = createEditor()
+    await nextTick()
+
+    cursorToBlockEnd(editor, 'action')
+    act(() => {
+      editor.commands.insertContent(' @林')
+    })
+    await nextTick()
+    act(() => {
+      pressKey(editor, 'Enter')
+    })
+    await nextTick()
+
+    expect(editor.getText()).toContain('@林萧')
+    expect(editor.getText()).not.toContain('character_001')
+
+    act(() => {
+      dictionary.upsertCharacter({ id: 'character_001', name: '萧林', color: 'ocean', createdAt: Date.now() })
+    })
+    await nextTick()
+    expect(editor.getText()).toContain('@萧林')
+    editor.destroy()
+  })
+
   it('keeps the mention atom and shows an unknown character after deletion', async () => {
     const { dictionary, editor } = createEditor()
     await nextTick()

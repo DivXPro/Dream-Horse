@@ -30,6 +30,14 @@ export const dramaMembers = sqliteTable('drama_members', {
   index('drama_members_user_idx').on(t.userId, t.dramaId),
 ])
 
+export const productionPositions = sqliteTable('production_positions', {
+  dramaId: text('dramaId').notNull().references(() => dramas.id, { onDelete: 'cascade' }),
+  userId: text('userId').notNull(),
+  episodeId: text('episodeId').notNull(),
+  sceneId: text('sceneId').notNull(),
+  rollId: text('rollId'),
+}, (table) => [primaryKey({ columns: [table.dramaId, table.userId] })])
+
 /** 剧集大纲的旁路数据。集名/顺序仍以 Loro 会话中的 episode 元数据为准。 */
 export const seriesEpisodeOutlines = sqliteTable(
   'series_episode_outlines',

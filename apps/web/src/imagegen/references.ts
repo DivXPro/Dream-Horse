@@ -57,8 +57,7 @@ export function collectStoryboardReferences(
     labels.push(label)
   }
   for (const character of characters) {
-    push(character.avatarAssetId, `角色「${character.name}」形象图`)
-    push(characterLookAssetId(character, 'reference'), `角色「${character.name}」定妆照`)
+    pushCharacterReferences(character, push)
   }
   return { ids, labels, ...(setRefs.note !== undefined ? { note: setRefs.note } : {}) }
 }
@@ -66,7 +65,7 @@ export function collectStoryboardReferences(
 /**
  * 制片一卷的显性参考集合 = 画布可见实体,按画布顺序
  * 布景(堪景/多视角/俯视) → 角色(形象/定妆) → 道具(设定图)。
- * 两种模式共用:智能补全只在此集合之外由 Agent 补充,显性部分始终锚定。
+ * 用于视频开拍,智能补全在此集合之外由 Agent 补充。
  * 超过 maxReferences 按顺序截断并标记 truncated;labels 与 ids 严格同序。
  */
 export function collectRollReferences(args: {

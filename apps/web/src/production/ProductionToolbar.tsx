@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react'
-import { Image as ImageIcon, CircleNotch as Loader2, Sparkle, TextT, Upload } from '@phosphor-icons/react'
+import { FilmStrip, Image as ImageIcon, CircleNotch as Loader2, Sparkle, TextT, Upload } from '@phosphor-icons/react'
 import { createId } from '@dreamloom/script-core'
 import type { ProductionImageNodeId, ProductionTextNodeId } from '@dreamloom/script-core'
 import { toast } from 'sonner'
@@ -14,10 +14,14 @@ import {
   type ProductionEntityGroup,
   useProductionEntityGroups,
 } from './ProductionEntityPicker.js'
-import { rollReferenceMode, rollShootSettings } from './reference-config.js'
+import {
+  rollReferenceMode,
+  rollShootSettings,
+  rollUsesStoryboardReference,
+} from './reference-config.js'
 
 /**
- * 画布底部工具条:向当前卷添加素材节点(角色/道具/布景) + 智能补全开关。
+ * 画布底部工具条:向当前卷添加素材节点(角色/道具/布景)、分镜参考开关与智能补全。
  * 添加的卡片是该卷的显性参考;智能补全开启时 Agent 只补充画布上没有的实体。
  */
 export function ProductionToolbar() {
@@ -32,6 +36,7 @@ export function ProductionToolbar() {
   } = useProductionFlow()
   const { roll } = currentRoll
   const mode = rollReferenceMode(roll)
+  const storyboardReference = rollUsesStoryboardReference(roll)
   const [uploadingImage, setUploadingImage] = useState(false)
   const uploadImageInput = useRef<HTMLInputElement>(null)
   const groups = useProductionEntityGroups()
@@ -180,6 +185,36 @@ export function ProductionToolbar() {
         aria-orientation="vertical"
         className="mx-1 h-5 w-px shrink-0 bg-border/80"
       />
+      <Tooltip>
+        <TooltipTrigger
+          render={
+            <span className="flex h-8 items-center gap-1 rounded-full px-2 text-muted-foreground transition-colors hover:bg-muted/70 hover:text-foreground">
+              <FilmStrip className="size-3.5" />
+              <span className="sr-only">{t('production.toolbar.storyboardReference')}</span>
+              <Switch
+                size="sm"
+                aria-label={t('production.toolbar.storyboardReference')}
+                data-testid={`production-storyboard-reference-${roll.id}`}
+                checked={storyboardReference}
+                onCheckedChange={(checked) => {
+                  const latest = session.getProductionRoll(roll.id)
+                  if (latest) {
+                    session.upsertProductionRoll({
+                      ...latest,
+                      useStoryboardReference: checked,
+                    })
+                  }
+                }}
+              />
+            </span>
+          }
+        />
+        <TooltipContent side="top">
+          {storyboardReference
+            ? t('production.toolbar.storyboardReferenceOn')
+            : t('production.toolbar.storyboardReferenceOff')}
+        </TooltipContent>
+      </Tooltip>
       <Tooltip>
         <TooltipTrigger
           render={

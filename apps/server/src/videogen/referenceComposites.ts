@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto'
-import { and, eq } from 'drizzle-orm'
+import { and, eq, inArray } from 'drizzle-orm'
 import { createCanvas, loadImage } from '@napi-rs/canvas'
 import { imageSize } from 'image-size'
 import type { Db } from '../db/index.js'
@@ -112,4 +112,51 @@ export async function compositeCharacterLookReference(
     assetId,
   })
   return { assetId, buffer, cached: false }
+}
+
+export async function renderStoryboardReference(
+  deps: { db: Db; storage: ObjectStorage },
+  dramaId: string,
+  assetIds: (string | null)[],
+): Promise<{ buffer: Buffer; width: number; height: number }> {
+  const panels = assetIds.flatMap((assetId, index) => assetId ? [{ assetId, number: index + 1 }] : [])
+  const rows = await deps.db.select({ id: assets.id, mimeType: assets.mimeType }).from(assets)
+    .where(and(eq(assets.dramaId, dramaId), inArray(assets.id, panels.map((panel) => panel.assetId))))
+  const imageIds = new Set(rows.filter((row) => row.mimeType.startsWith('image/')).map((row) => row.id))
+  const columns = Math.min(4, Math.ceil(Math.sqrt(panels.length)))
+  const width = 1920
+  const panelWidth = Math.floor((width - (columns + 1) * GAP) / columns)
+  const panelHeight = Math.round(panelWidth * 9 / 16)
+  const labelHeight = 36
+  const rowHeight = panelHeight + labelHeight + GAP
+  const gridHeight = GAP + Math.ceil(panels.length / columns) * rowHeight
+  const canvas = createCanvas(width, Math.max(width / 2, gridHeight))
+  const offsetY = Math.floor((canvas.height - gridHeight) / 2)
+  const context = canvas.getContext('2d')
+  context.fillStyle = '#171717'
+  context.fillRect(0, 0, canvas.width, canvas.height)
+  context.font = '24px sans-serif'
+  context.textBaseline = 'middle'
+  for (const [index, panel] of panels.entries()) {
+    const source = imageIds.has(panel.assetId) ? await deps.storage.get(panel.assetId) : null
+    const image = source?.length ? await loadImage(source).catch(() => null) : null
+    if (!image || !image.width || !image.height) {
+      throw new VideoGenError('INVALID_REQUEST', `Storyboard image ${panel.number} is missing or unreadable`)
+    }
+    const x = GAP + (index % columns) * (panelWidth + GAP)
+    const y = offsetY + GAP + Math.floor(index / columns) * rowHeight
+    const scale = Math.min(panelWidth / image.width, panelHeight / image.height)
+    const imageWidth = image.width * scale
+    const imageHeight = image.height * scale
+    context.fillStyle = '#dedede'
+    context.fillText(String(panel.number), x, y + labelHeight / 2)
+    context.drawImage(
+      image,
+      x + (panelWidth - imageWidth) / 2,
+      y + labelHeight + (panelHeight - imageHeight) / 2,
+      imageWidth,
+      imageHeight,
+    )
+  }
+  return { buffer: canvas.toBuffer(OUTPUT_MIME, 85), width: canvas.width, height: canvas.height }
 }

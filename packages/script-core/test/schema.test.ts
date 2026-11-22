@@ -157,6 +157,7 @@ describe('production roll shoot settings schema', () => {
     expect(parsedOld.aspectRatio).toBeUndefined()
     expect(parsedOld.resolution).toBeUndefined()
     expect(parsedOld.productionLevel).toBeUndefined()
+    expect(parsedOld.useStoryboardReference).toBeUndefined()
 
     expect(
       ProductionRollSchema.parse({
@@ -165,12 +166,14 @@ describe('production roll shoot settings schema', () => {
         aspectRatio: '9:16',
         resolution: '4k',
         productionLevel: 'ultra',
+        useStoryboardReference: false,
       }),
     ).toMatchObject({
       artStyle: '',
       aspectRatio: '9:16',
       resolution: '4k',
       productionLevel: 'ultra',
+      useStoryboardReference: false,
     })
   })
 })

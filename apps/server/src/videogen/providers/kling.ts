@@ -60,6 +60,20 @@ export type KlingVideoProviderConfig = {
 const DEFAULT_BASE = 'https://api-beijing.klingai.com'
 const DEFAULT_MODEL = 'kling-4.0-flash'
 
+const FLASH_CAPABILITIES: VideoGenCapabilities = {
+  ...CAPABILITIES,
+  durationRange: [3, 20],
+  resolutions: ['720p'],
+  maxFrames: 1,
+  maxKeyframes: 0,
+  maxVoices: 0,
+  supports: { ...CAPABILITIES.supports, lastFrame: false, keyframes: false },
+}
+
+function capabilitiesFor(model = DEFAULT_MODEL): VideoGenCapabilities {
+  return model === DEFAULT_MODEL ? FLASH_CAPABILITIES : CAPABILITIES
+}
+
 type CreateTaskResponse = {
   code?: number
   message?: string
@@ -238,7 +252,8 @@ export function createKlingVideoProvider(config: KlingVideoProviderConfig): Vide
       baseUrl: base,
       credential: config.apiKey,
     }),
-    capabilities: CAPABILITIES,
+    capabilities: FLASH_CAPABILITIES,
+    capabilitiesFor,
     resources: createKlingResources({
       apiKey: config.apiKey,
       baseUrl: base,
@@ -292,9 +307,13 @@ export function createKlingVideoProvider(config: KlingVideoProviderConfig): Vide
     },
 
     async generate(request): Promise<VideoGenResult> {
-      const model = encodeURIComponent(request.model ?? DEFAULT_MODEL)
+      const model = request.model ?? DEFAULT_MODEL
+      const caps = capabilitiesFor(model)
       const keyframes = keyframeInputs(request)
       const hasFrames = keyframes.length > 0
+      if (!caps.supports.keyframes && (keyframes.length > caps.maxFrames || request.lastFrame || request.frameUrls?.last)) {
+        throw new VideoGenError('INVALID_REQUEST', `${model} accepts only a first frame`)
+      }
       const hasOmni =
         (request.referenceImageUrls?.length ?? 0) > 0 ||
         (request.referenceImages?.length ?? 0) > 0 ||
@@ -303,25 +322,26 @@ export function createKlingVideoProvider(config: KlingVideoProviderConfig): Vide
         (request.voices?.length ?? 0) > 0
 
       const settings: Record<string, unknown> = {
-        resolution: mapResolution(request.resolution, KLING_VIDEO_RESOLUTIONS),
-        duration: clampDuration(request.durationSec, CAPABILITIES.durationRange),
+        resolution: model === DEFAULT_MODEL ? '720p' : mapResolution(request.resolution, KLING_VIDEO_RESOLUTIONS),
+        duration: clampDuration(request.durationSec, caps.durationRange),
       }
       if (hasOmni && !request.aspectRatioExplicit && hasFrames) {
         settings['aspect_ratio'] = 'adaptive'
       } else if (!hasFrames || hasOmni) {
         // text-to-video, or omni with an explicit ratio / no keyframes.
-        settings['aspect_ratio'] = nearestAspectRatio(request.aspectRatio, CAPABILITIES.aspectRatios)
+        settings['aspect_ratio'] = nearestAspectRatio(request.aspectRatio, caps.aspectRatios)
       }
 
       const options = {
         watermark_info: { enabled: request.options.watermark ?? false },
       }
 
+      const modelPath = encodeURIComponent(model)
       const endpoint = hasOmni
-        ? `/omni-video/${model}`
+        ? `/omni-video/${modelPath}`
         : hasFrames
-          ? `/image-to-video/${model}`
-          : `/text-to-video/${model}`
+          ? `/image-to-video/${modelPath}`
+          : `/text-to-video/${modelPath}`
       const payload = hasFrames || hasOmni
         ? { contents: buildContents(request, keyframes), settings, options }
         : { prompt: buildPrompt(request), settings, options }

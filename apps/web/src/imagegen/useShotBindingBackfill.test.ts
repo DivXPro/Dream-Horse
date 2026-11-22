@@ -150,6 +150,34 @@ describe('useShotBindingBackfill', () => {
     )
   })
 
+  test('制片分镜重新生成后保留最新成功任务的图片', async () => {
+    const { session, shot } = makeSession()
+    const productionShot: ProductionShot = {
+      id: 'pshot_1' as ProductionShotId,
+      episodeId: shot.episodeId,
+      sceneId: shot.sceneId,
+      order: 0,
+      text: '便利店门口对峙',
+      imageAssetId: 'asset_old',
+      createdAt: 1,
+    }
+    session.upsertProductionShot(productionShot)
+    const request: ImageGenJobDto['request'] = {
+      ...shotRequest(productionShot.id),
+      targetAssetType: 'production_shot',
+      binding: { entity: 'productionShot', entityId: productionShot.id, sceneId: shot.sceneId },
+    }
+    renderBackfill(session, mockJobList([
+      jobWith({ id: 'imgjob_failed', request, status: 'failed', assetIds: null, createdAt: 5, updatedAt: 6 }),
+      jobWith({ id: 'imgjob_new', request, assetIds: ['asset_new'], createdAt: 3, updatedAt: 4 }),
+      jobWith({ id: 'imgjob_old', request, assetIds: ['asset_old'] }),
+    ]))
+
+    await waitFor(() =>
+      expect(session.getProductionShot(productionShot.id)?.imageAssetId).toBe('asset_new'),
+    )
+  })
+
   test('productionShot 回填幂等,且不碰同 id 的剧本分镜', async () => {
     const { session, shot } = makeSession()
     const productionShot: ProductionShot = {

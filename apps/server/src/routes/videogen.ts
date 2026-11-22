@@ -54,6 +54,17 @@ export function videoGenRoutes(app: FastifyInstance) {
     defaultProvider: app.videoGen.defaultProvider ?? null,
   }))
 
+  app.post('/api/dramas/:dramaId/video-gen/preflight', async (request, reply) => {
+    const { dramaId } = request.params as { dramaId: string }
+    try {
+      await createService().preflight(dramaId, request.body)
+      return { ready: true }
+    } catch (err) {
+      if (isVideoGenError(err)) return errorEnvelope(reply, err)
+      throw err
+    }
+  })
+
   // POST /api/dramas/:dramaId/video-gen/jobs
   app.post('/api/dramas/:dramaId/video-gen/jobs', async (request, reply) => {
     const { dramaId } = request.params as { dramaId: string }

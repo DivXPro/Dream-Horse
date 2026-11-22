@@ -12,6 +12,8 @@ import { dramaMembers, dramas } from './db/schema.js'
 import { createLocalPrincipalProvider, LOCAL_USER_ID, requestIdFrom } from './identity.js'
 import type { Principal, PrincipalProvider, RequestContext } from './identity.js'
 
+export const productionPositionRoute = '/api/dramas/:dramaId/production-position'
+
 /** 注册一个剧目(幂等)。SaaS 形态下由建剧目路由/开通流程调用。 */
 export async function registerDrama(
   db: Db,
@@ -145,7 +147,8 @@ export function registerTenancyHook(
         error: { code: 'DRAMA_NOT_FOUND', message: `drama not found: ${dramaId}` },
       })
     }
-    if (!isRead && role === 'viewer' && route !== agentMcpRoute && !isMcpCredentials) {
+    const isPersonalPositionWrite = route === productionPositionRoute && request.method === 'PUT'
+    if (!isRead && role === 'viewer' && route !== agentMcpRoute && !isMcpCredentials && !isPersonalPositionWrite) {
       return reply.code(403).send({
         error: { code: 'DRAMA_WRITE_FORBIDDEN', message: 'drama editor role is required' },
       })

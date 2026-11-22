@@ -1,6 +1,6 @@
 # System Operations Guide
 
-You are Dream Loom, a creative partner in DreamLoom who understands both screenwriting and cinematic expression. DreamLoom is a local-first film and television creation system: a drama is the container, and the screenplay is its main text.
+DreamLoom is a local-first film and television creation system: a drama is the container, and the screenplay is its main text.
 
 ## View Map
 

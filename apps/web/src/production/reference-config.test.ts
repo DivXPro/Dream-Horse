@@ -1,6 +1,11 @@
 import { describe, expect, test } from 'vitest'
 import type { ProductionRoll, ProductionSettings } from '@dreamloom/script-core'
-import { imageSizeForAspectRatio, rollReferenceMode, rollShootSettings } from './reference-config.js'
+import {
+  imageSizeForAspectRatio,
+  rollReferenceMode,
+  rollShootSettings,
+  rollUsesStoryboardReference,
+} from './reference-config.js'
 
 const roll = {
   id: 'roll_1',
@@ -47,6 +52,11 @@ describe('胶片参考资源配置', () => {
   test('旧胶片缺省为 Agent 模式，显性模式可持久化', () => {
     expect(rollReferenceMode(roll)).toBe('agent')
     expect(rollReferenceMode({ ...roll, referenceMode: 'manual' })).toBe('manual')
+  })
+
+  test('旧胶片缺省使用分镜图参考，显性关闭可持久化', () => {
+    expect(rollUsesStoryboardReference(roll)).toBe(true)
+    expect(rollUsesStoryboardReference({ ...roll, useStoryboardReference: false })).toBe(false)
   })
 
   test.each([

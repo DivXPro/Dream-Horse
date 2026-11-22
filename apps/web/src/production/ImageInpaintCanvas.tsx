@@ -1,4 +1,4 @@
-import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from 'react'
+import { forwardRef, useEffect, useId, useImperativeHandle, useRef, useState } from 'react'
 import { cn } from '@/lib/utils'
 
 export type ImageInpaintCanvasHandle = {
@@ -10,7 +10,7 @@ export type ImageInpaintCanvasHandle = {
 type Point = { x: number; y: number }
 
 /** Visual-only brush color; exported masks stay pure black/white. */
-const INPAINT_VISIBLE_STROKE = '#ff8a65'
+const INPAINT_VISIBLE_STROKE = '#7fc46e'
 
 export type InpaintStroke = {
   points: Point[]
@@ -91,6 +91,7 @@ export const ImageInpaintCanvas = forwardRef<
   const drawing = useRef(false)
   const svgRef = useRef<SVGSVGElement>(null)
   const sourceRef = useRef<HTMLImageElement>(null)
+  const hatchId = `inpaint-hatch-${useId().replace(/[^a-zA-Z0-9_-]/g, '')}`
 
   const readSize = (image: HTMLImageElement) => {
     if (image.naturalWidth > 0 && image.naturalHeight > 0) {
@@ -189,6 +190,8 @@ export const ImageInpaintCanvas = forwardRef<
     })
   }
 
+  const hatchStep = imageSize ? Math.max(8, imageSize.width * 0.012) : 8
+
   return (
     <>
       <img
@@ -207,7 +210,7 @@ export const ImageInpaintCanvas = forwardRef<
           viewBox={`0 0 ${imageSize.width} ${imageSize.height}`}
           preserveAspectRatio="xMidYMid slice"
           className={cn(
-            'nodrag absolute inset-0 h-full w-full touch-none',
+            'nodrag absolute inset-0 h-full w-full touch-none overflow-hidden rounded-[calc(1.5rem-1px)]',
             disabled ? 'pointer-events-none' : 'cursor-crosshair',
             className,
           )}
@@ -242,18 +245,47 @@ export const ImageInpaintCanvas = forwardRef<
             if (!drawing.current) setCursor(null)
           }}
         >
+          <defs>
+            <pattern
+              id={hatchId}
+              width={hatchStep}
+              height={hatchStep}
+              patternUnits="userSpaceOnUse"
+              patternTransform="rotate(45)"
+            >
+              <rect width="100%" height="100%" fill={INPAINT_VISIBLE_STROKE} fillOpacity={0.18} />
+              <line
+                x1={0}
+                y1={0}
+                x2={0}
+                y2={hatchStep}
+                stroke={INPAINT_VISIBLE_STROKE}
+                strokeOpacity={0.55}
+                strokeWidth={Math.max(1, imageSize.width * 0.0035)}
+              />
+            </pattern>
+          </defs>
           {strokes.map((stroke, index) => (
-            <path
-              key={index}
-              d={strokePath(stroke)}
-              fill="none"
-              stroke={INPAINT_VISIBLE_STROKE}
-              strokeOpacity={0.58}
-              strokeWidth={stroke.width}
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              pointerEvents="none"
-            />
+            <g key={index} pointerEvents="none">
+              <path
+                d={strokePath(stroke)}
+                fill="none"
+                stroke={INPAINT_VISIBLE_STROKE}
+                strokeOpacity={0.34}
+                strokeWidth={stroke.width}
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              />
+              <path
+                d={strokePath(stroke)}
+                fill="none"
+                stroke={`url(#${hatchId})`}
+                strokeOpacity={0.9}
+                strokeWidth={stroke.width}
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              />
+            </g>
           ))}
           {cursor && (
             <circle

@@ -45,7 +45,7 @@ test('runs and commits a chat without a system server', async () => {
       providers: new Map([['mock', { id: 'mock', capabilities: { models: ['mock'], toolCalling: true }, model: () => model }]]),
     }),
   })
-  const fetchFn = vi.fn<typeof fetch>()
+  const fetchFn = vi.fn<typeof fetch>().mockResolvedValue(Response.json({ preferences: [] }))
   const chunks: UIMessageChunk[] = []
   await runtime.runChat({
     scope,
@@ -73,7 +73,10 @@ test('runs and commits a chat without a system server', async () => {
     }),
   ])
   expect(chunks.at(-1)).toMatchObject({ type: 'finish', finishReason: 'stop' })
-  expect(fetchFn).not.toHaveBeenCalled()
+  expect(fetchFn).toHaveBeenCalledExactlyOnceWith(
+    new URL('http://application.example/api/dramas/drama-1/preferences?prefix=agent%3Aprofile'),
+    expect.objectContaining({ method: 'GET' }),
+  )
 })
 
 test('HTTP AgentApi calls only the scoped application endpoints with the provided transport', async () => {
