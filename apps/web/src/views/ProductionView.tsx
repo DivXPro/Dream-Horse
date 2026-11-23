@@ -3,7 +3,6 @@ import {
   applyNodeChanges,
   Background,
   BackgroundVariant,
-  Controls,
   ReactFlow,
   type Connection,
   type Edge,
@@ -12,6 +11,7 @@ import {
   type OnNodesChange,
   type ReactFlowInstance,
   SelectionMode,
+  useReactFlow,
   useViewport,
   ViewportPortal,
 } from '@xyflow/react'
@@ -88,6 +88,7 @@ import {
 } from '../production/nodes.js'
 import { ProductionEmptyState } from '../production/ProductionEmptyState.js'
 import { ProductionImageEditor } from '../production/ProductionImageEditor.js'
+import { CanvasZoomControl } from '../production/CanvasZoomControl.js'
 import {
   EntityPickerContent,
   useProductionEntityGroups,
@@ -128,6 +129,27 @@ function InpaintBackdrop() {
         style={{ transform: `translate(${-x / zoom}px, ${-y / zoom}px) scale(${1 / zoom})` }}
       />
     </ViewportPortal>
+  )
+}
+
+function ProductionCanvasZoomControl() {
+  const { zoom } = useViewport()
+  const flow = useReactFlow()
+  return (
+    <CanvasZoomControl
+      zoom={zoom}
+      minZoom={0.2}
+      maxZoom={1.5}
+      appearance="canvas"
+      testIdPrefix="production-canvas"
+      className="nodrag nopan pointer-events-auto absolute bottom-3 left-3 z-10"
+      onFit={() => {
+        void flow.fitView({ padding: 0.16, duration: 220 })
+      }}
+      onZoom={(next) => {
+        void flow.zoomTo(next, { duration: 160 })
+      }}
+    />
   )
 }
 
@@ -1127,6 +1149,17 @@ function ProductionWorkspace({ initialPosition }: { initialPosition: ProductionP
       ) {
         return
       }
+      if (
+        event.shiftKey &&
+        event.code === 'Digit1' &&
+        !event.metaKey &&
+        !event.ctrlKey &&
+        !event.altKey
+      ) {
+        event.preventDefault()
+        fitCanvas()
+        return
+      }
       if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'a') {
         event.preventDefault()
         selectAllNodes()
@@ -1141,7 +1174,7 @@ function ProductionWorkspace({ initialPosition }: { initialPosition: ProductionP
     }
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
-  }, [clearNodeSelection, imageEditorNodeId, inpaintNodeId, selectAllNodes])
+  }, [clearNodeSelection, fitCanvas, imageEditorNodeId, inpaintNodeId, selectAllNodes])
 
   const menuEntries = useMemo<CanvasMenuEntry[]>(() => {
     if (!contextMenu) return []
@@ -1598,13 +1631,13 @@ function ProductionWorkspace({ initialPosition }: { initialPosition: ProductionP
                       color="var(--canvas-grid-dot)"
                       bgColor="transparent"
                     />
-                    {inpaintNodeId === null ? <Controls showInteractive={false} /> : <InpaintBackdrop />}
+                    {inpaintNodeId === null ? <ProductionCanvasZoomControl /> : <InpaintBackdrop />}
                   </ReactFlow>
                   {inpaintNodeId === null && <ProductionToolbar />}
                   {inpaintNodeId === null && selectedNodes.length > 0 && (
                     <div
                       data-testid="production-selection-status"
-                      className="nodrag nopan absolute bottom-5 left-16 z-10 flex items-center gap-2 rounded-full border border-border/60 bg-background/75 py-1 pr-1 pl-3 text-xs text-muted-foreground shadow-[0_12px_35px_-20px_rgba(0,0,0,0.9)] backdrop-blur-xl"
+                      className="nodrag nopan absolute bottom-5 left-44 z-10 flex items-center gap-2 rounded-full border border-border/60 bg-background/75 py-1 pr-1 pl-3 text-xs text-muted-foreground shadow-[0_12px_35px_-20px_rgba(0,0,0,0.9)] backdrop-blur-xl"
                     >
                       <span>
                         {t('production.canvas.selected', { count: selectedNodes.length })}

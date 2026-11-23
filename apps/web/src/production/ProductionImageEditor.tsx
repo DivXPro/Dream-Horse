@@ -29,8 +29,6 @@ import {
 } from '@dnd-kit/sortable'
 import { CSS } from '@dnd-kit/utilities'
 import {
-  ArrowClockwise,
-  ArrowCounterClockwise,
   CaretDown,
   CaretUp,
   Check,
@@ -85,6 +83,7 @@ import {
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import { useTranslation } from '@/i18n'
 import { cn } from '@/lib/utils'
+import { CanvasZoomControl } from './CanvasZoomControl.js'
 import { useProductionFlow } from './flow-context.js'
 import {
   appendEditorLayer,
@@ -347,6 +346,7 @@ export function ProductionImageEditor({
   const [closing, setClosing] = useState(false)
   const [editingTextLayerId, setEditingTextLayerId] = useState<string | null>(null)
   const [viewport, setViewport] = useState({ width: 960, height: 640, fitWidth: 528, fitHeight: 568 })
+  const [zoomPercent, setZoomPercent] = useState<number | null>(null)
   const [activeLayerId, setActiveLayerId] = useState<string | null>(null)
   const [dragLayerWidth, setDragLayerWidth] = useState<number | null>(null)
   const [liveStroke, setLiveStroke] = useState<LiveStroke | null>(null)
@@ -450,6 +450,7 @@ export function ProductionImageEditor({
       setDocument(next)
       selectLayerIds([])
       setEditingTextLayerId(null)
+      setZoomPercent(null)
       setTool('select')
       setImageTool(null)
       setCrop(null)
@@ -544,7 +545,7 @@ export function ProductionImageEditor({
     24,
     Math.min(WORKSPACE_INSET, viewport.fitWidth / 4, viewport.fitHeight / 4),
   )
-  const viewScale = Math.max(
+  const fitViewScale = Math.max(
     0.01,
     Math.min(
       Math.max(1, viewport.fitWidth - workspaceInset * 2) / documentSize.width,
@@ -552,6 +553,13 @@ export function ProductionImageEditor({
       1,
     ),
   )
+  const viewScale = zoomPercent === null
+    ? fitViewScale
+    : Math.max(0.01, zoomPercent / 100)
+  const fitToCanvas = useCallback(() => setZoomPercent(null), [])
+  const setCanvasZoom = useCallback((next: number) => {
+    setZoomPercent(Math.max(5, Math.min(400, Math.round(next * 100))))
+  }, [])
   const displayWidth = documentSize.width * viewScale
   const displayHeight = documentSize.height * viewScale
   const offsetX = (viewport.width - displayWidth) / 2
@@ -1530,6 +1538,18 @@ export function ProductionImageEditor({
       }
       if (isEditableTarget(event.target)) return
       if (
+        event.shiftKey &&
+        event.code === 'Digit1' &&
+        !event.metaKey &&
+        !event.ctrlKey &&
+        !event.altKey
+      ) {
+        event.preventDefault()
+        event.stopPropagation()
+        fitToCanvas()
+        return
+      }
+      if (
         event.target instanceof Element &&
         event.target.closest(
           '[data-slot="dropdown-menu-trigger"], [data-slot="dropdown-menu-content"], [role="menu"]',
@@ -1597,6 +1617,7 @@ export function ProductionImageEditor({
   }, [
     crop,
     deleteVectorAnchor,
+    fitToCanvas,
     finishVectorDraft,
     removeLayers,
     restoreHistory,
@@ -1996,8 +2017,6 @@ export function ProductionImageEditor({
 
   if (!source) return null
 
-  const undoLabel = t('production.editor.undo')
-  const redoLabel = t('production.editor.redo')
   return createPortal(
       <div
         ref={overlayRef}
@@ -2086,22 +2105,14 @@ export function ProductionImageEditor({
             </Button>
           </div>
           <div className="pointer-events-auto ml-auto flex items-center gap-2">
-            <Button type="button" variant="ghost" size="icon-sm"
-              className="text-white hover:bg-white/20 hover:text-white"
-              data-testid="image-editor-undo" aria-label={undoLabel}
-              title={`${undoLabel} (⌘Z / Ctrl+Z)`} aria-keyshortcuts="Meta+Z Control+Z"
-              disabled={closing || !document || historyRef.current.undo.length === 0}
-              onClick={() => restoreHistory('undo')}>
-              <ArrowCounterClockwise />
-            </Button>
-            <Button type="button" variant="ghost" size="icon-sm"
-              className="text-white hover:bg-white/20 hover:text-white"
-              data-testid="image-editor-redo" aria-label={redoLabel}
-              title={`${redoLabel} (⌘⇧Z / Ctrl+Shift+Z / Ctrl+Y)`} aria-keyshortcuts="Meta+Shift+Z Control+Shift+Z Control+Y"
-              disabled={closing || !document || historyRef.current.redo.length === 0}
-              onClick={() => restoreHistory('redo')}>
-              <ArrowClockwise />
-            </Button>
+            <CanvasZoomControl
+              zoom={viewScale}
+              onFit={fitToCanvas}
+              onZoom={setCanvasZoom}
+              appearance="panel"
+              fitActive={zoomPercent === null}
+              testIdPrefix="image-editor"
+            />
           </div>
         </header>
 
@@ -2776,7 +2787,7 @@ export function ProductionImageEditor({
                 )}
                 <div
                   data-testid="image-editor-toolbar"
-                  className="pointer-events-auto flex items-center gap-1 rounded-2xl border border-white/10 bg-black/55 p-1.5 shadow-[0_18px_50px_rgba(0,0,0,0.45)] backdrop-blur-2xl"
+                  className="pointer-events-auto flex items-center gap-1 rounded-2xl border border-border/70 bg-background/95 p-1.5 shadow-lg"
                 >
                   <Button
                     type="button"
@@ -2785,8 +2796,8 @@ export function ProductionImageEditor({
                     className={cn(
                       'size-8 rounded-xl',
                       tool === 'select' && imageTool === null
-                        ? 'bg-white! text-neutral-950! hover:bg-white! hover:text-neutral-950!'
-                        : 'text-white/65 hover:bg-white/10 hover:text-white',
+                        ? 'bg-muted! text-foreground! hover:bg-muted! hover:text-foreground!'
+                        : 'text-muted-foreground hover:bg-muted hover:text-foreground',
                     )}
                     aria-label={t('production.editor.select')}
                     title={t('production.editor.select')}
@@ -2802,7 +2813,7 @@ export function ProductionImageEditor({
                           type="button"
                           variant="ghost"
                           size="icon"
-                          className="size-8 rounded-xl text-white/65 hover:bg-white/10 hover:text-white"
+                          className="size-8 rounded-xl text-muted-foreground hover:bg-muted hover:text-foreground"
                           aria-label={t('production.editor.addShape')}
                           title={t('production.editor.addShape')}
                           data-testid="image-editor-add-shape"
@@ -2833,8 +2844,8 @@ export function ProductionImageEditor({
                     className={cn(
                       'size-8 rounded-xl',
                       tool === 'vector'
-                        ? 'bg-white! text-neutral-950! hover:bg-white! hover:text-neutral-950!'
-                        : 'text-white/65 hover:bg-white/10 hover:text-white',
+                        ? 'bg-muted! text-foreground! hover:bg-muted! hover:text-foreground!'
+                        : 'text-muted-foreground hover:bg-muted hover:text-foreground',
                     )}
                     aria-label={t('production.editor.vector')}
                     title={t('production.editor.vector')}
@@ -2848,7 +2859,7 @@ export function ProductionImageEditor({
                     type="button"
                     variant="ghost"
                     size="icon"
-                    className="size-8 rounded-xl text-white/65 hover:bg-white/10 hover:text-white"
+                    className="size-8 rounded-xl text-muted-foreground hover:bg-muted hover:text-foreground"
                     aria-label={t('production.editor.addText')}
                     title={t('production.editor.addText')}
                     data-testid="image-editor-add-text"
@@ -2863,7 +2874,7 @@ export function ProductionImageEditor({
                           type="button"
                           variant="ghost"
                           size="icon"
-                          className="size-8 rounded-xl text-white/65 hover:bg-white/10 hover:text-white"
+                          className="size-8 rounded-xl text-muted-foreground hover:bg-muted hover:text-foreground"
                           aria-label={t('production.editor.addImage')}
                           title={t('production.editor.addImage')}
                           data-testid="image-editor-add-image"

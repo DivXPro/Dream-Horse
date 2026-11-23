@@ -11,7 +11,7 @@ import {
   AlignRightSimple, AlignTopSimple, ArrowClockwise, ArrowCounterClockwise, ArrowsCounterClockwise,
   CaretDown, Checkerboard, Crop, DownloadSimple, Eraser as EraserIcon, FlipHorizontal, FlipVertical,
   Hash, ImageSquare, LockKey, LockKeyOpen, Magnet, PaintBrush, PaintBrushBroad, Selection, SelectionAll,
-  Shapes, SlidersHorizontal, TextB, TextItalic, TextT, Trash as Trash2,
+  Shapes, SlidersHorizontal, Swatches, TextB, TextItalic, TextT, Trash as Trash2,
 } from '@phosphor-icons/react'
 import type { ProductionImageEditorDocument, ProductionImageEditorLayer } from '@dreamloom/script-core'
 import { Button } from '@/components/ui/button'
@@ -54,7 +54,7 @@ const fonts = ['Geist Variable', 'Arial', 'Georgia', 'Times New Roman', 'Courier
 const CHECKERBOARD_BACKGROUND =
   'conic-gradient(#a3a3a3 25%, #525252 0 50%, #a3a3a3 0 75%, #525252 0) 0 0 / 8px 8px'
 const PROPERTY_CONTROL_CLASS =
-  'h-7 rounded-lg border border-transparent bg-transparent px-2 text-xs text-foreground hover:bg-muted/30 aria-expanded:bg-muted/30'
+  'h-7 rounded-lg border border-transparent bg-transparent px-2 text-xs text-foreground transition-colors duration-150 ease-[cubic-bezier(0.4,0,0.2,1)] hover:bg-foreground/[0.135] aria-expanded:bg-foreground/[0.135] dark:hover:bg-foreground/[0.135] dark:aria-expanded:bg-foreground/[0.135]'
 const AXIS_LABEL_CLASS = 'w-4 text-center'
 
 type HsvColor = { h: number; s: number; v: number }
@@ -139,12 +139,12 @@ function NumericField({
   return (
     <div
       className={cn(
-        'group/number relative flex h-7 min-w-0 items-center overflow-hidden rounded-lg border border-transparent px-1.5 text-xs transition-colors hover:bg-muted/30 focus-within:bg-muted/30',
+        'group/number relative flex h-7 min-w-0 items-center overflow-hidden rounded-lg border border-transparent px-1.5 text-xs transition-colors duration-150 ease-[cubic-bezier(0.4,0,0.2,1)] hover:bg-foreground/[0.135] focus-within:bg-foreground/[0.135]',
         compact && 'bg-transparent',
       )}
     >
       <span className={cn(
-        'pointer-events-none absolute inset-y-0 left-0 bg-foreground/[0.055]',
+        'pointer-events-none absolute inset-y-0 left-0 bg-foreground/[0.075] transition-opacity duration-150 ease-out',
         compact && 'opacity-0 group-hover/number:opacity-100 group-focus-within/number:opacity-100',
       )} style={{ width: `${progress}%` }} />
       {showLabel && (
@@ -229,14 +229,14 @@ function OptionSelect<T extends string>({
             aria-label={name}
             className={cn(
               PROPERTY_CONTROL_CLASS,
-              'min-w-0 flex-1 justify-between px-2.5 text-xs font-normal text-foreground hover:bg-muted/50 hover:text-foreground',
+              'group/control min-w-0 flex-1 justify-between px-2.5 text-xs font-normal text-foreground',
               className,
             )}
           />
         }
       >
         <span className="truncate">{selected?.label ?? value}</span>
-        <CaretDown className="size-3.5 shrink-0 opacity-60" />
+        <CaretDown className="size-3.5 shrink-0 opacity-60 transition-[color,opacity] duration-150 group-hover/control:text-foreground group-hover/control:opacity-100" />
       </DropdownMenuTrigger>
       <DropdownMenuContent side="bottom" align="start" sideOffset={6} className={cn('min-w-40', menuClassName)}>
         <DropdownMenuRadioGroup value={value} onValueChange={(next) => onChange(next as T)}>
@@ -267,12 +267,12 @@ function RatioSelect({ value, onChange, name }: { value: number; onChange(ratio:
             variant="ghost"
             size="sm"
             aria-label={name}
-            className={`${PROPERTY_CONTROL_CLASS} min-w-0 flex-1 justify-between px-2.5 text-xs text-foreground hover:bg-muted/50 hover:text-foreground`}
+            className={`${PROPERTY_CONTROL_CLASS} group/control min-w-0 flex-1 justify-between px-2.5 text-xs text-foreground`}
           />
         }
       >
         <span className="truncate">{current || t('production.editor.custom')}</span>
-        <CaretDown className="size-3.5 shrink-0 opacity-60" />
+        <CaretDown className="size-3.5 shrink-0 opacity-60 transition-[color,opacity] duration-150 group-hover/control:text-foreground group-hover/control:opacity-100" />
       </DropdownMenuTrigger>
       <DropdownMenuContent side="bottom" align="start" sideOffset={6} className="min-w-48">
         <DropdownMenuRadioGroup
@@ -303,13 +303,13 @@ function Section({ title, icon, children }: { title: string; icon?: ReactNode; c
       <button
         type="button"
         aria-expanded={open}
-        className="flex min-h-9 w-full items-center gap-2 px-3 text-left text-xs font-semibold text-foreground/85 transition-colors hover:bg-muted/20"
+        className="group/section flex min-h-9 w-full items-center gap-2 px-3 text-left text-xs font-semibold text-foreground/85 transition-[background-color,color] duration-150 ease-[cubic-bezier(0.4,0,0.2,1)] hover:bg-foreground/[0.045] hover:text-foreground"
         onClick={() => setOpen((current) => !current)}
       >
-        {icon && <span className="shrink-0 text-muted-foreground [&_svg]:size-3.5">{icon}</span>}
+        {icon && <span className="shrink-0 text-muted-foreground transition-colors duration-150 group-hover/section:text-foreground [&_svg]:size-3.5">{icon}</span>}
         <span className="min-w-0 flex-1 truncate">{title}</span>
         <CaretDown className={cn(
-          'size-3 shrink-0 text-muted-foreground transition-transform duration-150',
+          'size-3 shrink-0 text-muted-foreground transition-[color,transform] duration-150 group-hover/section:text-foreground',
           open ? 'rotate-180' : 'rotate-0',
         )} />
       </button>
@@ -325,6 +325,7 @@ function EditorColorPicker({
   transparent = false,
   testId,
   className,
+  variant = 'swatch',
 }: {
   label: string
   value: string
@@ -332,9 +333,11 @@ function EditorColorPicker({
   transparent?: boolean
   testId?: string
   className?: string
+  variant?: 'swatch' | 'compact'
 }) {
   const { t } = useTranslation()
   const normalizedValue = normalizeHex(value) ?? '#ffffff'
+  const compact = variant === 'compact'
   const [hsv, setHsv] = useState<HsvColor>(() => hexToHsv(normalizedValue))
   const [hexDraft, setHexDraft] = useState(() => normalizedValue.slice(1).toUpperCase())
 
@@ -414,14 +417,19 @@ function EditorColorPicker({
             title={label}
             data-testid={testId}
             className={cn(
-              'relative grid size-7 shrink-0 place-items-center rounded-[8px] border border-border/80 bg-muted/30 p-[3px] transition-[border-color,box-shadow,background-color] hover:border-border hover:bg-muted/60 focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/40 focus-visible:outline-none',
+              compact
+                ? 'relative grid size-6 shrink-0 place-items-center rounded-md border border-transparent bg-transparent p-1 transition-colors duration-150 ease-[cubic-bezier(0.4,0,0.2,1)] hover:bg-foreground/[0.135] focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/40 focus-visible:outline-none'
+                : 'relative grid size-7 shrink-0 place-items-center rounded-[8px] border border-border/80 bg-muted/30 p-[3px] transition-colors duration-150 ease-[cubic-bezier(0.4,0,0.2,1)] hover:bg-foreground/[0.135] focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/40 focus-visible:outline-none',
               className,
             )}
           >
             <span
               aria-hidden="true"
               data-color={transparent ? 'transparent' : normalizedValue}
-              className="size-full rounded-[5px] border border-border/70"
+              className={cn(
+                'size-full shrink-0 border border-border/70',
+                compact ? 'rounded-[4px]' : 'rounded-[5px]',
+              )}
               style={{ background: transparent ? CHECKERBOARD_BACKGROUND : normalizedValue }}
             />
           </button>
@@ -572,7 +580,7 @@ function IconToggle({ label, pressed, className, onClick, children }: {
   return (
     <Button type="button" variant="ghost" size="icon-xs"
       className={cn(
-        'size-7 rounded-md text-muted-foreground transition-colors hover:bg-muted/35 hover:text-foreground aria-pressed:bg-muted/55 aria-pressed:text-foreground',
+        'size-7 rounded-md text-muted-foreground transition-colors duration-150 ease-[cubic-bezier(0.4,0,0.2,1)] hover:bg-foreground/[0.135] hover:text-foreground aria-pressed:text-foreground dark:hover:bg-foreground/[0.135]',
         className,
       )}
       aria-label={label} aria-pressed={pressed} title={label} onClick={onClick}>
@@ -592,31 +600,48 @@ function FrameBackground({ value, onChange }: {
   const backgroundLabel = t('production.editor.background')
   const transparencyLabel = t('production.editor.transparent')
   const resetLabel = t('production.editor.reset')
+  const headerButtonClass =
+    'size-6 shrink-0 rounded-md text-muted-foreground transition-colors duration-150 ease-[cubic-bezier(0.4,0,0.2,1)] hover:bg-foreground/[0.135] hover:text-foreground dark:hover:bg-foreground/[0.135]'
   return (
-    <div className="flex h-7 items-center justify-between gap-2 px-1.5 text-xs">
-      <span className="min-w-0 flex-1 truncate">{backgroundLabel}</span>
-      <div className="flex shrink-0 items-center gap-1">
-        <Button type="button" variant="ghost" size="icon-xs" aria-label={resetLabel} title={resetLabel}
-          className="size-7"
-          disabled={!transparent && color === '#ffffff'} onClick={() => onChange('#ffffff')}>
-          <ArrowsCounterClockwise />
-        </Button>
-        <Button type="button" variant={transparent ? 'secondary' : 'ghost'} size="icon-sm"
+    <div className="space-y-1">
+      <div className="flex h-6 items-center">
+        <span className="min-w-0 flex-1 truncate text-[10px] font-medium text-muted-foreground">{backgroundLabel}</span>
+        <Button type="button" variant="ghost" size="icon-xs"
           aria-label={transparencyLabel} aria-pressed={transparent} title={transparencyLabel}
-          className="size-7 rounded-[8px] border border-border/80 bg-muted/30 hover:bg-muted/60 aria-pressed:border-border"
+          className={cn(headerButtonClass, 'aria-pressed:text-foreground')}
           onClick={() => {
             if (!transparent) previousColor.current = value ?? '#ffffff'
             onChange(transparent ? previousColor.current : null)
           }}>
-          <Checkerboard className="size-3.5" />
+          <Checkerboard />
         </Button>
+        <Button type="button" variant="ghost" size="icon-xs" aria-label={resetLabel} title={resetLabel}
+          className={headerButtonClass}
+          disabled={!transparent && color === '#ffffff'} onClick={() => onChange('#ffffff')}>
+          <ArrowsCounterClockwise />
+        </Button>
+      </div>
+      <div className="flex h-8 items-center gap-1.5">
+        <span aria-hidden="true" className="flex size-6 shrink-0 items-center justify-center text-muted-foreground">
+          <Swatches className="size-3.5" />
+        </span>
         <EditorColorPicker
           label={backgroundLabel}
           value={color}
           transparent={transparent}
           onChange={onChange}
           testId="image-editor-frame-background-color"
-          className="size-7"
+          variant="compact"
+        />
+        <input
+          aria-label={t('production.editor.hexColor')}
+          title={t('production.editor.hexColor')}
+          data-testid="image-editor-frame-background-value"
+          readOnly
+          value={transparent ? transparencyLabel : color.toUpperCase()}
+          onClick={(event) => event.currentTarget.select()}
+          onFocus={(event) => event.currentTarget.select()}
+          className="h-8 min-w-0 flex-1 rounded-md border border-transparent bg-transparent px-1 font-mono text-[10px] uppercase tabular-nums text-muted-foreground outline-none transition-colors duration-150 ease-[cubic-bezier(0.4,0,0.2,1)] hover:bg-foreground/[0.135] focus:border-ring focus:bg-foreground/[0.135] focus:ring-2 focus:ring-ring/40"
         />
       </div>
     </div>
@@ -803,7 +828,7 @@ export function ImageEditorLayerProperties({
             aria-label={t('production.editor.layerName')}
             defaultValue={layer.name ?? ''}
             placeholder={label}
-            className="h-7 min-w-0 flex-1 rounded-lg border border-transparent bg-transparent px-2 text-xs transition-colors hover:bg-muted/30 focus:border-border focus:bg-muted/30 focus:outline-none"
+            className="h-7 min-w-0 flex-1 rounded-lg border border-transparent bg-transparent px-2 text-xs transition-colors duration-150 ease-[cubic-bezier(0.4,0,0.2,1)] hover:bg-foreground/[0.135] focus:border-border focus:bg-foreground/[0.135] focus:outline-none"
             onBlur={(event) => {
               const name = event.currentTarget.value.trim()
               if (name !== (layer.name ?? '')) patch({ name })

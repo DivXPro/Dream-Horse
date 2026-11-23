@@ -35,6 +35,8 @@ import { toast } from 'sonner'
 const xyflowMocks = vi.hoisted(() => ({
   updateNodeInternals: vi.fn(),
   connectionHandlers: vi.fn(),
+  fitView: vi.fn(),
+  zoomTo: vi.fn(),
 }))
 
 const konvaMocks = vi.hoisted(() => ({
@@ -221,7 +223,7 @@ vi.mock('@xyflow/react', async () => {
     React.useEffect(() => {
       onInit?.({
         screenToFlowPosition: ({ x, y }) => ({ x: x - 20, y: y - 30 }),
-        fitView: () => undefined,
+        fitView: xyflowMocks.fitView,
       })
     }, [onInit])
     const fakeContextMenuEvent = {
@@ -432,9 +434,12 @@ vi.mock('@xyflow/react', async () => {
     )
   },
   Background: () => null,
-  Controls: () => null,
   ViewportPortal: ({ children }: { children: React.ReactNode }) => children,
   useViewport: () => ({ x: 0, y: 0, zoom: 1 }),
+  useReactFlow: () => ({
+    fitView: xyflowMocks.fitView,
+    zoomTo: xyflowMocks.zoomTo,
+  }),
   useNodeId: () => React.useContext(NodeIdContext),
   useUpdateNodeInternals: () => xyflowMocks.updateNodeInternals,
   Handle: ({
@@ -509,6 +514,8 @@ afterEach(cleanup)
 afterEach(() => {
   konvaMocks.findOne.mockReset()
   konvaMocks.transformerNodes.mockClear()
+  xyflowMocks.fitView.mockClear()
+  xyflowMocks.zoomTo.mockClear()
 })
 
 beforeEach(() => {
@@ -4102,8 +4109,6 @@ describe('ProductionView 图片节点', () => {
     const frame = within(editor).getByTestId('image-editor-frame-properties')
     const width = within(frame).getByRole('textbox', { name: '画布宽度' })
     const slider = within(frame).getByRole('slider', { name: '画布宽度' })
-    const undo = within(editor).getByTestId('image-editor-undo')
-    const redo = within(editor).getByTestId('image-editor-redo')
     expect(editor).toHaveClass('bg-neutral-950')
     expect(
       within(editor).getByTestId('image-editor-layers-panel'),
@@ -4143,11 +4148,12 @@ describe('ProductionView 图片节点', () => {
     )
     expect(within(editor).getByTestId('image-editor-toolbar')).toHaveClass(
       'rounded-2xl',
-      'bg-black/55',
-      'backdrop-blur-2xl',
+      'border-border/70',
+      'bg-background/95',
+      'shadow-lg',
     )
-    expect(undo).toBeDisabled()
-    expect(redo).toBeDisabled()
+    expect(within(editor).queryByTestId('image-editor-undo')).not.toBeInTheDocument()
+    expect(within(editor).queryByTestId('image-editor-redo')).not.toBeInTheDocument()
 
     fireEvent.pointerDown(slider)
     fireEvent.change(slider, { target: { value: '1000' } })
@@ -4158,21 +4164,77 @@ describe('ProductionView 图片节点', () => {
     expect(width).toHaveValue('1200')
     fireEvent.keyDown(editor, { key: 'Z', ctrlKey: true, shiftKey: true })
     expect(width).toHaveValue('900')
-    fireEvent.click(undo)
+    fireEvent.keyDown(editor, { key: 'z', metaKey: true })
     expect(width).toHaveValue('1200')
     fireEvent.keyDown(editor, { key: 'y', ctrlKey: true })
     expect(width).toHaveValue('900')
-    fireEvent.click(undo)
-    fireEvent.click(redo)
+    fireEvent.keyDown(editor, { key: 'z', metaKey: true })
+    fireEvent.keyDown(editor, { key: 'Z', ctrlKey: true, shiftKey: true })
     expect(width).toHaveValue('900')
-    fireEvent.click(undo)
+    fireEvent.keyDown(editor, { key: 'z', metaKey: true })
 
     fireEvent.change(width, { target: { value: '600' } })
     fireEvent.blur(width)
-    expect(redo).toBeDisabled()
+    fireEvent.keyDown(editor, { key: 'Z', ctrlKey: true, shiftKey: true })
+    expect(width).toHaveValue('600')
     fireEvent.click(within(editor).getByTestId('production-image-editor-close'))
     await waitFor(() => expect(screen.queryByTestId('production-image-editor')).not.toBeInTheDocument())
     expect(session.getProductionRoll(roll.id)?.imageNodes?.[0]?.editor?.width).toBe(600)
+  })
+
+  test('图片编辑器支持比例缩放与 Shift+1 适应画布', async () => {
+    const { session, entityStore } = makeWorld()
+    const composite = imageNode('pimage_zoom', {
+      kind: 'composite',
+      imageAssetId: 'asset_composite',
+      editor: { version: 1, width: 1200, height: 800, sourceAssetId: 'asset_source', layers: [] },
+    })
+    addRoll(session, { sceneId: 'scene_001' as SceneId, imageNodes: [composite] })
+    renderView(session, entityStore, {
+      fetchFn: fakeApi(() => []).fetchFn,
+      upload: vi.fn(async () => ({ assetId: 'asset_zoom' })),
+    })
+
+    const card = await screen.findByTestId('flow-image-node-pimage_zoom')
+    fireEvent.mouseEnter(card)
+    fireEvent.click(within(card).getByTestId('image-edit-pimage_zoom'))
+    const editor = await screen.findByTestId('production-image-editor')
+    const zoom = within(editor).getByTestId('image-editor-zoom')
+    const zoomIn = within(editor).getByTestId('image-editor-zoom-in')
+    const zoomOut = within(editor).getByTestId('image-editor-zoom-out')
+    const fit = within(editor).getByTestId('image-editor-zoom-fit')
+    expect(within(editor).getByTestId('image-editor-zoom-controls')).toHaveClass(
+      'border-border/70',
+      'bg-background/95',
+      'shadow-lg',
+    )
+    const initialLabel = zoom.textContent?.match(/\d+%/)?.[0]
+    expect(initialLabel).toBeTruthy()
+    expect(fit).toHaveAttribute('aria-pressed', 'true')
+
+    const initialPercent = Number(initialLabel!.slice(0, -1))
+    const step = initialPercent < 25 ? 5 : initialPercent < 100 ? 10 : 25
+    fireEvent.click(zoomIn)
+    expect(zoom).toHaveTextContent(`${initialPercent + step}%`)
+    expect(fit).toHaveAttribute('aria-pressed', 'false')
+    fireEvent.click(zoomOut)
+    expect(zoom).toHaveTextContent(initialLabel!)
+
+    fireEvent.click(zoom)
+    fireEvent.click(await screen.findByRole('menuitem', { name: '缩放到 50%' }))
+    expect(zoom).toHaveTextContent('50%')
+    expect(fit).toHaveAttribute('aria-pressed', 'false')
+
+    fireEvent.click(fit)
+    expect(zoom).toHaveTextContent(initialLabel!)
+    expect(fit).toHaveAttribute('aria-pressed', 'true')
+
+    fireEvent.click(zoom)
+    fireEvent.click(await screen.findByRole('menuitem', { name: '缩放到 200%' }))
+    expect(zoom).toHaveTextContent('200%')
+    fireEvent.keyDown(zoom, { key: '!', code: 'Digit1', shiftKey: true })
+    await waitFor(() => expect(zoom).toHaveTextContent(initialLabel!))
+    expect(fit).toHaveAttribute('aria-pressed', 'true')
   })
 
   test('图片编辑器自动保存进行中撤销后会保存撤销后的状态', async () => {
@@ -4198,7 +4260,7 @@ describe('ProductionView 图片节点', () => {
     fireEvent.blur(width)
     await waitFor(() => expect(upload).toHaveBeenCalledTimes(1), { timeout: 2500 })
 
-    fireEvent.click(within(editor).getByTestId('image-editor-undo'))
+    fireEvent.keyDown(editor, { key: 'z', metaKey: true })
     expect(width).toHaveValue('1200')
     await act(async () => finishUpload({ assetId: 'asset_pending' }))
     await waitFor(() => expect(session.getProductionRoll(roll.id)?.imageNodes?.[0]).toMatchObject({
@@ -4609,9 +4671,10 @@ describe('ProductionView 图片节点', () => {
     const workspace = within(editor).getByTestId('production-image-editor-canvas')
     expect(workspace).toHaveClass('absolute', 'inset-0')
     const transparency = within(frame).getByRole('button', { name: '透明背景' })
-    expect(transparency).toHaveClass('size-7', 'rounded-[8px]')
+    expect(transparency).toHaveClass('size-6')
     fireEvent.click(transparency)
     expect(transparency).toHaveAttribute('aria-pressed', 'true')
+    expect(within(frame).getByTestId('image-editor-frame-background-value')).toHaveValue('透明背景')
     const checkerboard = within(workspace).getByTestId('image-editor-frame-checkerboard')
     expect(checkerboard).toHaveClass('z-0')
     expect(checkerboard.nextElementSibling).toHaveClass('z-10')
@@ -4620,14 +4683,18 @@ describe('ProductionView 图片节点', () => {
     expect(within(workspace).queryByTestId('image-editor-frame-checkerboard')).not.toBeInTheDocument()
     expect(frame.querySelector('input[type="color"]')).toBeNull()
     const colorTrigger = within(frame).getByTestId('image-editor-frame-background-color')
-    expect(colorTrigger).toHaveClass('size-7', 'rounded-[8px]', 'p-[3px]')
-    expect(colorTrigger.querySelector('[data-color]')).toHaveClass('rounded-[5px]')
+    expect(colorTrigger).toHaveClass('size-6', 'rounded-md')
+    expect(colorTrigger.querySelector('[data-color]')).toHaveClass('size-full', 'rounded-[4px]')
     expect(colorTrigger.querySelector('[data-color]')).toHaveAttribute('data-color', '#ffffff')
+    const colorValue = within(frame).getByTestId('image-editor-frame-background-value')
+    expect(colorValue).toHaveAttribute('readonly')
+    expect(colorValue).toHaveValue('#FFFFFF')
     fireEvent.click(colorTrigger)
     const picker = await screen.findByTestId('image-editor-frame-background-color-popover')
     const hex = within(picker).getByRole('textbox', { name: 'Hex 颜色' })
     fireEvent.change(hex, { target: { value: '3366FF' } })
     expect(colorTrigger.querySelector('[data-color]')).toHaveAttribute('data-color', '#3366ff')
+    expect(colorValue).toHaveValue('#3366FF')
     fireEvent.click(colorTrigger)
 
     fireEvent.click(within(editor).getByTestId('production-image-editor-close'))
@@ -4764,10 +4831,8 @@ describe('ProductionView 图片节点', () => {
     expect(nodes.get('#locked')?.position()).toEqual({ x: 50, y: 50 })
     fireEvent.mouseUp(bounds)
 
-    const undo = within(editor).getByTestId('image-editor-undo')
-    fireEvent.click(undo)
-    expect(undo).toBeDisabled()
-    fireEvent.click(within(editor).getByTestId('image-editor-redo'))
+    fireEvent.keyDown(editor, { key: 'z', metaKey: true })
+    fireEvent.keyDown(editor, { key: 'Z', ctrlKey: true, shiftKey: true })
     fireEvent.click(within(editor).getByTestId('production-image-editor-close'))
     await waitFor(() => expect(screen.queryByTestId('production-image-editor')).not.toBeInTheDocument())
     const saved = session.getProductionRoll(roll.id)?.imageNodes?.[0]?.editor?.layers
@@ -6340,6 +6405,29 @@ describe('ProductionView 画布交互', () => {
     expect(flow).toHaveAttribute('data-zoom-on-pinch', 'true')
     expect(flow).toHaveAttribute('data-zoom-on-scroll', 'true')
     expect(JSON.parse(flow.dataset.deleteKey ?? 'null')).toEqual(['Delete', 'Backspace'])
+  })
+
+  test('左下角缩放胶囊复用编辑器控件并控制画布缩放', async () => {
+    const { session, entityStore } = readyCanvas()
+    renderView(session, entityStore)
+
+    const controls = await screen.findByTestId('production-canvas-zoom-controls')
+    expect(controls).toHaveClass('rounded-full', 'border-border/60', 'bg-background/70')
+    const zoom = within(controls).getByTestId('production-canvas-zoom')
+    expect(zoom).toHaveTextContent('100%')
+
+    fireEvent.click(within(controls).getByTestId('production-canvas-zoom-in'))
+    expect(xyflowMocks.zoomTo).toHaveBeenCalledWith(1.25, { duration: 160 })
+
+    fireEvent.click(zoom)
+    fireEvent.click(await screen.findByRole('menuitem', { name: '缩放到 50%' }))
+    expect(xyflowMocks.zoomTo).toHaveBeenCalledWith(0.5, { duration: 160 })
+    expect(screen.queryByRole('menuitem', { name: '缩放到 200%' })).not.toBeInTheDocument()
+
+    fireEvent.click(within(controls).getByTestId('production-canvas-zoom-fit'))
+    expect(xyflowMocks.fitView).toHaveBeenCalledWith({ padding: 0.16, duration: 220 })
+    fireEvent.keyDown(window, { key: '!', code: 'Digit1', shiftKey: true })
+    expect(xyflowMocks.fitView).toHaveBeenCalledTimes(2)
   })
 
   test('右键节点先选中该节点,菜单可删除卡片', async () => {
