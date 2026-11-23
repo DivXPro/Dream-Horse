@@ -43,9 +43,9 @@ import {
   Images,
   LockKey,
   Path,
-  Selection,
   Shapes,
   Square,
+  StackSimple,
   TextT,
   Trash as Trash2,
   Triangle,
@@ -1822,11 +1822,21 @@ export function ProductionImageEditor({
       )
     }
     if (layer.type === 'text') {
+      const rawColor = layer.color.replace(/^#/, '')
+      const hex = rawColor.length === 3
+        ? rawColor.split('').map((part) => `${part}${part}`).join('')
+        : rawColor
+      const isLightText = /^[0-9a-f]{6}$/i.test(hex)
+        && (
+          0.2126 * Number.parseInt(hex.slice(0, 2), 16)
+          + 0.7152 * Number.parseInt(hex.slice(2, 4), 16)
+          + 0.0722 * Number.parseInt(hex.slice(4, 6), 16)
+        ) / 255 > 0.62
       return (
         <span
           aria-hidden="true"
           data-testid={`image-editor-layer-thumbnail-${layer.id}`}
-          className={cn(thumbnailClass, 'bg-neutral-100')}
+          className={cn(thumbnailClass, isLightText ? 'bg-neutral-900' : 'bg-neutral-100')}
         >
           <span
             className="line-clamp-3 px-1 text-center text-[7px] leading-[1.15] font-semibold break-words"
@@ -2104,16 +2114,16 @@ export function ProductionImageEditor({
             {t('production.editor.noImage')}
           </div>
         ) : (
-          <div className="grid min-h-0 flex-1 grid-cols-[minmax(208px,1fr)_minmax(0,3fr)_minmax(208px,1fr)] gap-2 lg:grid-cols-[278px_minmax(0,1fr)_278px] lg:gap-4 xl:grid-cols-[300px_minmax(0,1fr)_300px]">
+          <div className="mt-3 grid min-h-0 flex-1 grid-cols-[minmax(208px,1fr)_minmax(0,3fr)_minmax(208px,1fr)] gap-2 pb-16 lg:grid-cols-[278px_minmax(0,1fr)_278px] lg:gap-4 xl:grid-cols-[300px_minmax(0,1fr)_300px]">
             <aside
               data-testid="image-editor-layers-panel"
               className={cn(OVERLAY_PANEL, 'relative z-20 h-full min-h-0')}
             >
               <div className="flex h-10 shrink-0 items-center justify-between px-3 text-xs font-semibold">
-                <span>{t('production.editor.layers')}</span>
-                <Button type="button" variant="ghost" size="icon-xs" title={t('production.editor.frame')}
-                  aria-label={t('production.editor.frame')} aria-pressed={selectedLayerIds.length === 0}
-                  onClick={() => selectLayer(null)}><Selection /></Button>
+                <span className="flex items-center gap-2">
+                  <StackSimple className="size-3.5 shrink-0 text-muted-foreground" />
+                  {t('production.editor.layers')}
+                </span>
               </div>
               <div className="min-h-0 flex-1 overflow-y-auto px-2 pb-2">
                 <DndContext
@@ -2238,7 +2248,7 @@ export function ProductionImageEditor({
                             </DropdownMenuItem>
                             <DropdownMenuItem
                               disabled={layer.locked}
-                              className="text-destructive focus:text-destructive"
+                              className="hover:text-destructive focus:text-destructive"
                               onClick={() => removeLayer(layer.id)}
                             >
                               <Trash2 data-icon="inline-start" />

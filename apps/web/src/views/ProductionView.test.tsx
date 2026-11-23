@@ -4270,6 +4270,12 @@ describe('ProductionView 图片节点', () => {
     fireEvent.mouseEnter(card)
     fireEvent.click(within(card).getByTestId('image-edit-pimage_layer_rows'))
     const editor = await screen.findByTestId('production-image-editor')
+    const layersPanel = within(editor).getByTestId('image-editor-layers-panel')
+    expect(within(layersPanel).getByText('图层').parentElement?.querySelector('svg'))
+      .not.toBeNull()
+    expect(
+      within(layersPanel).queryByRole('button', { name: 'Frame · 画布' }),
+    ).not.toBeInTheDocument()
 
     const imageRow = within(editor).getByTestId('image-editor-layer-piedlayer_image')
     const textRow = within(editor).getByTestId('image-editor-layer-piedlayer_text')
@@ -4281,6 +4287,9 @@ describe('ProductionView 图片节点', () => {
     expect(
       within(textRow).getByTestId('image-editor-layer-thumbnail-piedlayer_text'),
     ).toHaveTextContent('SHOT ONE')
+    expect(
+      within(textRow).getByTestId('image-editor-layer-thumbnail-piedlayer_text'),
+    ).toHaveClass('bg-neutral-900')
     expect(
       within(brushRow).getByTestId('image-editor-layer-thumbnail-piedlayer_brush')
         .querySelector('polyline'),
@@ -4693,7 +4702,15 @@ describe('ProductionView 图片节点', () => {
     expect(properties).toHaveTextContent('2')
     fireEvent.click(within(properties).getByRole('button', { name: '左对齐' }))
 
-    fireEvent.click(within(layersPanel).getByRole('button', { name: 'Frame · 画布' }))
+    const canvas = within(editor).getByTestId('konva-stage').querySelector('canvas')
+    if (!canvas) throw new Error('expected canvas')
+    fireEvent.pointerDown(canvas, { clientX: 20, clientY: 20, button: 0, pointerId: 1 })
+    fireEvent.pointerUp(canvas, { clientX: 20, clientY: 20, button: 0, pointerId: 1 })
+    await waitFor(() =>
+      expect(
+        within(editor).getByTestId('image-editor-frame-properties'),
+      ).toBeInTheDocument(),
+    )
     fireEvent.click(within(textRow).getByText('标题'))
     expect(within(editor).getByRole('textbox', { name: 'X' })).toHaveValue('100')
   })
