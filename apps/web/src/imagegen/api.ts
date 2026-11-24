@@ -30,7 +30,7 @@ export type EntityImageBinding =
   | { entity: 'character'; entityId: string; field: 'lookAsset'; lookAssetRole: 'reference' | 'three_view' }
   | { entity: 'set'; entityId: string; field: 'imageAssetId' | 'topViewAssetId' | 'multiViewAssetId' }
   | { entity: 'prop'; entityId: string; field: 'imageAssetId' }
-  | { entity: 'shot'; entityId: string; sceneId: string }
+  | { entity: 'shot'; entityId: string; sceneId: string; expectedAssetId?: string }
   | { entity: 'productionShot'; entityId: string; sceneId: string }
   | {
       entity: 'productionImage'

@@ -107,6 +107,24 @@ describe('useShotBindingBackfill', () => {
     expect(spy).not.toHaveBeenCalled()
   })
 
+  test('重绘结果不会覆盖任务期间手动更换的分镜图片', async () => {
+    const { session, shot } = makeSession()
+    session.upsertShot({ ...shot, assetId: 'asset_manual' })
+    const other = { ...shot, id: 'shot_other' as ShotId, order: 1 }
+    session.upsertShot(other)
+    const fetchFn = mockJobList([
+      jobWith({ request: {
+        ...shotRequest(shot.id),
+        mode: 'edit',
+        binding: { ...shotBinding(shot.id), expectedAssetId: 'asset_original' },
+      } }),
+      jobWith({ id: 'imgjob_other', request: shotRequest(other.id) }),
+    ])
+    renderBackfill(session, fetchFn)
+    await waitFor(() => expect(session.getShot(other.id)?.assetId).toBe('asset_1'))
+    expect(session.getShot(shot.id)?.assetId).toBe('asset_manual')
+  })
+
   test('镜头已删除则跳过;非 shot 绑定/未成功的任务忽略', async () => {
     const { session, shot } = makeSession()
     const jobs = [

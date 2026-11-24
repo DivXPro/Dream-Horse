@@ -36,7 +36,7 @@ const renderCard = (over: CardProps = {}) => {
         onUpdate={() => {}}
         onDelete={() => {}}
         onUpload={() => {}}
-        onDragHandleDown={() => {}}
+        onDragStart={() => {}}
         {...props}
       />
     </AppRuntimeContext.Provider>
@@ -60,12 +60,14 @@ test('tags and description live inside the same bordered container', () => {
   expect(within(container).getByRole('textbox')).toBeInTheDocument()
 })
 
-test('drag strip holds the settings icon — no 镜头 text; 生成 stays disabled', () => {
+test('the drag strip holds the shot number while settings and generation live in the toolbar', () => {
   renderCard()
   const handle = screen.getByTestId('canvas-card-handle')
-  expect(within(handle).getByRole('button', { name: '镜头设置' })).toBeInTheDocument()
+  const toolbar = screen.getByRole('toolbar', { name: '节点操作' })
+  expect(within(toolbar).getByRole('button', { name: '镜头设置' })).toBeInTheDocument()
+  expect(within(handle).queryByRole('button', { name: '镜头设置' })).not.toBeInTheDocument()
   expect(within(handle).queryByText('镜头')).not.toBeInTheDocument()
-  expect(screen.getByRole('button', { name: '生成' })).toBeDisabled()
+  expect(within(toolbar).getByRole('button', { name: '生成' })).toBeDisabled()
 })
 
 test('the description editor shows the current description', () => {
@@ -88,24 +90,28 @@ test('choosing a file uploads straight onto the card', () => {
   expect(onUpload).toHaveBeenCalledTimes(1)
 })
 
-test('the upload icon hides once an image is set (replace via the ⋯ menu)', () => {
+test('the empty image offers upload and an existing image can be replaced from the toolbar', () => {
   const { rerender } = renderCard()
-  expect(screen.getByRole('button', { name: '上传图片' })).toBeInTheDocument()
+  const imageArea = screen.getByTestId('image-area')
+  expect(within(imageArea).getByRole('button', { name: '上传图片' })).toBeInTheDocument()
 
   rerender({ shot: { ...shot, assetId: 'asset_1' }, imageUrl: '/api/assets/asset_1' })
-  expect(screen.queryByRole('button', { name: '上传图片' })).not.toBeInTheDocument()
-  // …but the preview button takes its place.
-  expect(screen.getByRole('button', { name: '预览图片' })).toBeInTheDocument()
+  expect(within(imageArea).queryByRole('button', { name: '上传图片' })).not.toBeInTheDocument()
+  expect(within(imageArea).getByRole('button', { name: '预览图片' })).toBeInTheDocument()
+  expect(within(screen.getByRole('toolbar', { name: '节点操作' })).getByRole('button', { name: '上传图片' })).toBeInTheDocument()
 })
 
-test('header strip drags the card, but the settings icon does not start a drag', () => {
-  const onDragHandleDown = vi.fn()
-  renderCard({ onDragHandleDown })
+test('the title and image surface can start a drag while interactive targets stay still', () => {
+  const onDragStart = vi.fn()
+  renderCard({ onDragStart, imageUrl: '/api/assets/asset_1' })
   fireEvent.pointerDown(screen.getByTestId('canvas-card-handle'), { button: 0 })
-  expect(onDragHandleDown).toHaveBeenCalledTimes(1)
-  onDragHandleDown.mockClear()
+  fireEvent.pointerDown(screen.getByRole('img', { name: 'SHOT 01' }), { button: 0 })
+  expect(onDragStart).toHaveBeenCalledTimes(2)
+  onDragStart.mockClear()
   fireEvent.pointerDown(screen.getByRole('button', { name: '镜头设置' }), { button: 0 })
-  expect(onDragHandleDown).not.toHaveBeenCalled()
+  fireEvent.pointerDown(screen.getByRole('button', { name: '预览图片' }), { button: 0 })
+  fireEvent.pointerDown(screen.getByRole('textbox'), { button: 0 })
+  expect(onDragStart).not.toHaveBeenCalled()
 })
 
 test('settings popover offers predefined options and commits on close', async () => {
@@ -118,6 +124,12 @@ test('settings popover offers predefined options and commits on close', async ()
   const popover = await screen.findByTestId('shot-settings-popover')
   // Options are dropdown selects, not free-text inputs.
   expect(within(popover).queryByRole('textbox')).not.toBeInTheDocument()
+  for (const field of ['景别', '机位', '运动', '焦距']) {
+    const select = within(popover).getByRole('combobox', { name: field })
+    expect(select.parentElement).toHaveClass('flex-col')
+    expect(select.previousElementSibling).toHaveTextContent(field)
+    expect(select).toHaveClass('w-full')
+  }
 
   fireEvent.click(within(popover).getByRole('combobox', { name: '景别' }))
   // Base UI 需要先 pointer 经过选项完成高亮,click 才会提交(jsdom 不合成该序列)。
@@ -159,12 +171,11 @@ test('selecting 未设置 clears a previously set value', async () => {
   expect((onUpdate.mock.calls[0]![0] as Shot).framing).toBeUndefined()
 })
 
-test('更多 menu: 上传图片 picks a file via the hidden input', async () => {
-  renderCard()
+test('toolbar upload picks a replacement file via the hidden input', () => {
+  renderCard({ shot: { ...shot, assetId: 'asset_1' }, imageUrl: '/api/assets/asset_1' })
   const input = screen.getByTestId('shot-image-input')
   const pick = vi.spyOn(input, 'click').mockImplementation(() => {})
-  fireEvent.click(screen.getByRole('button', { name: '更多' }))
-  fireEvent.click(await screen.findByRole('menuitem', { name: '上传图片' }))
+  fireEvent.click(within(screen.getByRole('toolbar')).getByRole('button', { name: '上传图片' }))
   expect(pick).toHaveBeenCalledTimes(1)
 })
 
@@ -178,17 +189,13 @@ test('更多 menu: 移除图片 only shows when the shot has an image', async ()
   expect((onUpdate.mock.calls[0]![0] as Shot).assetId).toBeUndefined()
 
   rerender({ onUpdate })
-  fireEvent.click(screen.getByRole('button', { name: '更多' }))
-  // No image → the item is hidden entirely, not just disabled.
-  expect(await screen.findByRole('menuitem', { name: '上传图片' })).toBeInTheDocument()
-  expect(screen.queryByRole('menuitem', { name: '移除图片' })).not.toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: '更多' })).not.toBeInTheDocument()
 })
 
-test('更多 menu: 删除卡片 asks for confirmation then deletes', async () => {
+test('toolbar delete asks for confirmation then deletes', async () => {
   const onDelete = vi.fn()
   renderCard({ onDelete })
-  fireEvent.click(screen.getByRole('button', { name: '更多' }))
-  fireEvent.click(await screen.findByRole('menuitem', { name: '删除卡片' }))
+  fireEvent.click(within(screen.getByRole('toolbar')).getByRole('button', { name: '删除卡片' }))
   fireEvent.click(await screen.findByRole('button', { name: '确认删除' }))
   expect(onDelete).toHaveBeenCalledTimes(1)
 })
@@ -232,9 +239,9 @@ const videoGenFor = (over: Partial<ShotVideoGen> = {}): ShotVideoGen => ({
 const shotWithImage: Shot = { ...shot, assetId: 'asset_1' }
 
 test('生成视频 is hidden when the card gets no videoGen prop', async () => {
-  renderCard()
+  renderCard({ shot: shotWithImage, imageUrl: '/api/assets/asset_1' })
   fireEvent.click(screen.getByRole('button', { name: '更多' }))
-  expect(await screen.findByRole('menuitem', { name: '上传图片' })).toBeInTheDocument()
+  expect(await screen.findByRole('menuitem', { name: '移除图片' })).toBeInTheDocument()
   expect(screen.queryByRole('menuitem', { name: '生成视频' })).not.toBeInTheDocument()
 })
 

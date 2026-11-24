@@ -1,10 +1,11 @@
 import '@testing-library/jest-dom/vitest'
-import { beforeEach, expect, test } from 'vitest'
-import { act, fireEvent, screen, within } from '@testing-library/react'
+import { beforeEach, expect, test, vi } from 'vitest'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { createId } from '@dreamloom/script-core'
 import type { SceneId, Shot } from '@dreamloom/script-core'
 import { StoryboardPage } from '../src/views/StoryboardPage.js'
-import { renderWithRuntime } from './helpers.js'
+import { AppRuntimeContext } from '../src/runtime.js'
+import { createTestRuntime, renderWithRuntime } from './helpers.js'
 
 beforeEach(() => {
   location.hash = '#/dramas/dreamloom'
@@ -53,7 +54,7 @@ test('clicking a board shot jumps to the canvas focused on that card', async () 
   expect(location.hash).toBe('#/dramas/dreamloom/storyboard/episode_001/canvas/scene_001')
   const card = screen.getByTestId(`canvas-card-${shot.id}`)
   expect(card).toHaveTextContent('镜头甲')
-  expect(card.className).toContain('ring-primary')
+  expect(card).toHaveAttribute('data-highlighted', 'true')
 })
 
 test('clicking a table row jumps to the canvas highlighting the shot', () => {
@@ -101,6 +102,75 @@ test('a canvas deep link opens the canvas with the URL scene', () => {
   renderWithRuntime(<StoryboardPage episodeId={'episode_001' as never} />)
   expect(screen.getByTestId('storyboard-canvas')).toBeInTheDocument()
   expect(screen.getByText(/2\. 茶馆后门 日/)).toBeInTheDocument()
+})
+
+test('the canvas deep link supports image inpainting and zoom in the same shot', async () => {
+  const runtime = createTestRuntime()
+  location.hash = '#/dramas/dreamloom/storyboard/episode_001/canvas/scene_002'
+  const upload = vi.spyOn(runtime.assetStore, 'upload')
+  const original = seedShot(runtime, {
+    sceneId: 'scene_002', order: 0, assetId: 'asset_original', description: '开场',
+  })
+  const submit = vi.fn<(request: Record<string, unknown>) => void>()
+  runtime.imageGen = {
+    baseUrl: '/api',
+    dramaId: runtime.dramaId,
+    fetchFn: async (url, init) => {
+      if (String(url).endsWith('/providers')) {
+        return Response.json({
+          providers: [{ id: 'openai', capabilities: { modes: ['edit'], maxReferences: 16, supports: { mask: true } } }],
+          defaultProvider: 'openai',
+        })
+      }
+      if (init?.method !== 'POST') return Response.json({ jobs: [] })
+      const request = JSON.parse(String(init.body))
+      submit(request)
+      return Response.json({ job: {
+        id: 'imgjob_repaint', dramaId: runtime.dramaId, provider: 'openai', model: null,
+        status: 'succeeded', request, assetIds: ['asset_repainted'], error: null, createdAt: 1, updatedAt: 2,
+      } })
+    },
+  }
+  render(
+    <AppRuntimeContext.Provider value={runtime}>
+      <StoryboardPage episodeId="episode_001" />
+    </AppRuntimeContext.Provider>,
+  )
+
+  const card = await screen.findByTestId(`canvas-card-${original.id}`)
+  const thumbnail = within(card).getByTestId('image-area')
+  fireEvent.mouseEnter(thumbnail)
+  const action = await within(thumbnail).findByRole('button', { name: '局部重绘' })
+  fireEvent.click(action)
+  expect(location.hash).toBe('#/dramas/dreamloom/storyboard/episode_001/canvas/scene_002')
+
+  const editor = await screen.findByRole('dialog', { name: '局部重绘' })
+  const prompt = within(editor).getByRole('textbox', { name: '局部重绘提示词' })
+  const apply = within(editor).getByRole('button', { name: '应用局部重绘' })
+  fireEvent.change(prompt, { target: { value: '  ' } })
+  expect(apply).toBeDisabled()
+  expect(within(editor).queryByRole('group', { name: '画布缩放' })).not.toBeInTheDocument()
+  const viewport = within(editor).getByTestId('storyboard-inpaint-viewport')
+  const imagePlane = viewport.firstElementChild as HTMLElement
+  expect(imagePlane.style.transform).toContain('scale(1)')
+  fireEvent.wheel(viewport, { deltaY: -120 })
+  const scale = imagePlane.style.transform.match(/scale\(([^)]+)\)/)?.[1]
+  expect(Number(scale)).toBeGreaterThan(1)
+  expect(editor).toBeInTheDocument()
+  fireEvent.change(prompt, { target: { value: '  换成傍晚的光线  ' } })
+  fireEvent.click(apply)
+
+  await waitFor(() => expect(runtime.session.getShot(original.id)).toMatchObject({
+    assetId: 'asset_repainted', description: '开场',
+  }))
+  expect(editor).not.toBeInTheDocument()
+  expect(submit).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+    mode: 'edit', prompt: '换成傍晚的光线', referenceAssetIds: ['asset_original'],
+    targetAssetType: 'storyboard_shot', refId: original.id,
+    binding: { entity: 'shot', entityId: original.id, sceneId: 'scene_002', expectedAssetId: 'asset_original' },
+  }))
+  expect(submit.mock.calls[0]![0]).not.toHaveProperty('maskAssetId')
+  expect(upload).not.toHaveBeenCalled()
 })
 
 test('entering the canvas without a scene auto-selects the first scene', () => {

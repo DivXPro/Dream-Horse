@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { CSSProperties } from 'react'
 import type { TFunction } from 'i18next'
 import { Handle, NodeToolbar, Position, useNodeId, useUpdateNodeInternals } from '@xyflow/react'
-import { ArrowCounterClockwise, ArrowUp, At as AtSign, CaretDown, CaretLeft as ChevronLeft, Check, CaretRight as ChevronRight, FilmSlate as Clapperboard, Clock, Image as ImageIcon, Images, CircleNotch as Loader2, ChatText as MessageSquare, Package, PaintBrush, PaintBrushHousehold, Palette, Paperclip, Park, Play as PlayIcon, Plus, ArrowsOut as Expand, Sparkle as Sparkles, Stack, TextT, Trash as Trash2, UploadSimple as Upload, Users, VideoCamera, WarningCircle, X } from '@phosphor-icons/react'
+import { ArrowUp, At as AtSign, CaretDown, CaretLeft as ChevronLeft, Check, CaretRight as ChevronRight, FilmSlate as Clapperboard, Clock, Image as ImageIcon, Images, CircleNotch as Loader2, ChatText as MessageSquare, Package, PaintBrush, PaintBrushHousehold, Palette, Paperclip, Park, Play as PlayIcon, Plus, ArrowsOut as Expand, Sparkle as Sparkles, Stack, TextT, Trash as Trash2, UploadSimple as Upload, Users, VideoCamera, WarningCircle, X } from '@phosphor-icons/react'
 import { createId, resolveInlineMentionText, ROLL_MAX_SEC } from '@dreamloom/script-core'
 import type {
   CharacterId,
@@ -73,7 +73,9 @@ import {
   productionImageVersions,
 } from './image-nodes.js'
 import { patchProductionTextNode, setProductionTextReferenceNode } from './text-nodes.js'
-import { ImageInpaintCanvas, type ImageInpaintCanvasHandle } from './ImageInpaintCanvas.js'
+import { ImageInpaintCanvas } from './ImageInpaintCanvas.js'
+import { GenerateNodeButton } from '../components/GenerateNodeButton.js'
+import { ImageInpaintControls, useImageInpaint, type ImageInpaintSubmission } from '../components/ImageInpaintControls.js'
 import { noteKind } from './planner-note.js'
 import { productionShootPromptText } from './shoot-references.js'
 import {
@@ -932,44 +934,6 @@ function SimpleReferenceChip({
   )
 }
 
-function GenerateNodeButton({
-  label,
-  title,
-  busy,
-  disabled,
-  glass,
-  testId,
-  onClick,
-}: {
-  label: string
-  title?: string
-  busy: boolean
-  disabled: boolean
-  glass: boolean
-  testId?: string
-  onClick: React.MouseEventHandler<HTMLButtonElement>
-}) {
-  return (
-    <Button
-      type="button"
-      size="icon-sm"
-      aria-label={label}
-      title={title}
-      data-testid={testId}
-      disabled={disabled}
-      className={cn(
-        'ml-auto size-9 rounded-full [&_svg]:size-4',
-        glass
-          ? 'bg-white! text-black! shadow-[0_2px_12px_rgba(0,0,0,0.25)] hover:bg-white/90! disabled:bg-white/55!'
-          : 'bg-primary! text-primary-foreground! hover:bg-primary/85!',
-      )}
-      onClick={onClick}
-    >
-      {busy ? <Loader2 className="animate-spin" /> : <ArrowUp weight="bold" />}
-    </Button>
-  )
-}
-
 /** User-owned image: upload or generate from text, with only explicitly selected references. */
 export function ImageFlowNode({
   data,
@@ -1024,20 +988,15 @@ export function ImageFlowNode({
   const uploadInput = useRef<HTMLInputElement>(null)
   const uploadRef = useRef<(file: File) => void>(() => {})
   const inpaintOpen = !isCompositeNode && flow.inpaintNodeId === data.nodeId
-  const [inpaintPrompt, setInpaintPrompt] = useState('')
-  const [inpaintSubmitting, setInpaintSubmitting] = useState(false)
-  const [hasMask, setHasMask] = useState(false)
-  const [brushPercent, setBrushPercent] = useState(6)
+  const inpaint = useImageInpaint(inpaintOpen)
   const [imageCardRatio, setImageCardRatio] = useState<string | null>(null)
   const imagePreviewRef = useRef<React.ComponentRef<typeof ImageArea>>(null)
-  const maskEditor = useRef<ImageInpaintCanvasHandle>(null)
   const imageState = imageGen?.stateForRef(data.nodeId)
-  const busy = uploading || inpaintSubmitting || imageState?.activeJob != null
+  const busy = uploading || inpaint.submitting || imageState?.activeJob != null
   const supportsInpaint =
     !isCompositeNode &&
     imageGen?.supportsMask === true &&
     node?.imageAssetId !== undefined
-  const handleMaskChange = useCallback((next: boolean) => setHasMask(next), [])
   const maxReferences = imageGen?.maxReferences ?? 0
   const referenceAssetIds = node?.referenceAssetIds ?? []
   const referenceCandidates = imageNodes.flatMap((candidate) => {
@@ -1199,12 +1158,6 @@ export function ImageFlowNode({
     }
     if (!draftDirty.current) setDraft(node?.prompt ?? '')
   }, [data.nodeId, node?.prompt])
-
-  useEffect(() => {
-    if (inpaintOpen) return
-    setInpaintPrompt('')
-    setHasMask(false)
-  }, [inpaintOpen])
 
   useEffect(() => {
     setImageCardRatio(null)
@@ -1414,85 +1367,64 @@ export function ImageFlowNode({
 
   const exitInpaint = () => flow.closeInpaint(node.id)
 
-  const applyInpaint = async () => {
-    const prompt = inpaintPrompt.trim()
+  const applyInpaint = async ({ prompt, mask }: ImageInpaintSubmission) => {
     const sourceAssetId = node.imageAssetId
-    if (
-      prompt === '' ||
-      busy ||
-      !supportsInpaint ||
-      sourceAssetId === undefined ||
-      !imageGen?.capabilitiesReady
-    ) {
-      return
+    if (!supportsInpaint || !sourceAssetId || !imageGen?.capabilitiesReady) return
+    const maskAssetId = mask ? (await assetStore.upload(mask.blob, 'production_image')).assetId : undefined
+    const latest = session.getProductionRoll(currentRoll.roll.id)
+    if (!latest) return
+
+    const resultNodeId = createId('pimage') as ProductionImageNodeId
+    const expectedOperationId = createId('pimageop')
+    const now = Date.now()
+    const resultNode: ProductionImageNode = {
+      id: resultNodeId,
+      name: t('production.nodes.inpaintResultName', {
+        index: (latest.imageNodes?.length ?? 0) + 1,
+      }),
+      kind: 'generate',
+      prompt,
+      aspectRatio,
+      createdAt: now,
+      updatedAt: now,
+      operationId: expectedOperationId,
     }
-    setInpaintSubmitting(true)
+    session.upsertProductionRoll({
+      ...latest,
+      imageNodes: [...(latest.imageNodes ?? []), resultNode],
+    })
+
     try {
-      const mask = hasMask ? await maskEditor.current?.exportMask() : undefined
-      if (hasMask && !mask) {
-        toast.error(t('production.nodes.inpaintMaskExportFailed'))
-        return
-      }
-      const maskAssetId = mask ? (await assetStore.upload(mask.blob, 'production_image')).assetId : undefined
-      const latest = session.getProductionRoll(currentRoll.roll.id)
-      if (!latest) return
-
-      const resultNodeId = createId('pimage') as ProductionImageNodeId
-      const expectedOperationId = createId('pimageop')
-      const now = Date.now()
-      const resultNode: ProductionImageNode = {
-        id: resultNodeId,
-        name: t('production.nodes.inpaintResultName', {
-          index: (latest.imageNodes?.length ?? 0) + 1,
-        }),
-        kind: 'generate',
+      const job = await imageGen.createJob({
         prompt,
-        aspectRatio,
-        createdAt: now,
-        updatedAt: now,
-        operationId: expectedOperationId,
+        mode: 'edit',
+        referenceAssetIds: [sourceAssetId],
+        ...(maskAssetId !== undefined ? { maskAssetId } : {}),
+        size: mask ? { width: mask.width, height: mask.height } : imageSizeForAspectRatio(aspectRatio),
+        targetAssetType: 'production_image',
+        refId: resultNodeId,
+        binding: {
+          entity: 'productionImage',
+          entityId: resultNodeId,
+          rollId: latest.id,
+          sceneId: scene.sceneId,
+          expectedOperationId,
+        },
+      }, { agent: false })
+      const assetId = job.assetIds?.[0]
+      if (job.status === 'succeeded' && assetId !== undefined) {
+        commitGeneratedAsset(resultNodeId, assetId, expectedOperationId)
       }
-      session.upsertProductionRoll({
-        ...latest,
-        imageNodes: [...(latest.imageNodes ?? []), resultNode],
-      })
-
-      try {
-        const job = await imageGen.createJob({
-          prompt,
-          mode: 'edit',
-          referenceAssetIds: [sourceAssetId],
-          ...(maskAssetId !== undefined ? { maskAssetId } : {}),
-          size: mask ? { width: mask.width, height: mask.height } : imageSizeForAspectRatio(aspectRatio),
-          targetAssetType: 'production_image',
-          refId: resultNodeId,
-          binding: {
-            entity: 'productionImage',
-            entityId: resultNodeId,
-            rollId: latest.id,
-            sceneId: scene.sceneId,
-            expectedOperationId,
-          },
-        }, { agent: false })
-        const assetId = job.assetIds?.[0]
-        if (job.status === 'succeeded' && assetId !== undefined) {
-          commitGeneratedAsset(resultNodeId, assetId, expectedOperationId)
-        }
-        exitInpaint()
-      } catch (error) {
-        const current = session.getProductionRoll(currentRoll.roll.id)
-        if (current) {
-          session.upsertProductionRoll({
-            ...current,
-            imageNodes: (current.imageNodes ?? []).filter((item) => item.id !== resultNodeId),
-          })
-        }
-        throw error
-      }
+      exitInpaint()
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : t('production.nodes.inpaintFailed'))
-    } finally {
-      setInpaintSubmitting(false)
+      const current = session.getProductionRoll(currentRoll.roll.id)
+      if (current) {
+        session.upsertProductionRoll({
+          ...current,
+          imageNodes: (current.imageNodes ?? []).filter((item) => item.id !== resultNodeId),
+        })
+      }
+      throw error
     }
   }
 
@@ -1678,90 +1610,14 @@ export function ImageFlowNode({
     }
   }
 
-  const inpaintApplyLabel = t('production.nodes.inpaintApply')
-  const inpaintBrushLabel = t('production.nodes.inpaintBrushSize')
-  const brushPreviewSize = Math.min(
-    18,
-    Math.max(4, Math.round(4 + ((brushPercent - 2) / 16) * 14)),
-  )
-  const inpaintPanel = !isCompositeNode && inpaintOpen && (
-    <div
-      data-testid={`image-inpaint-surface-${node.id}`}
-      role="group"
-      aria-label={t('production.nodes.inpaint')}
-      className="nodrag nowheel mt-2 flex flex-col rounded-2xl border border-border/70 bg-card/90 p-1.5 text-card-foreground shadow-[0_8px_24px_-10px_rgba(0,0,0,0.45)] backdrop-blur-xl"
-      onMouseDown={(event) => event.stopPropagation()}
-    >
-      <Textarea
-        data-testid={`image-inpaint-prompt-${node.id}`}
-        value={inpaintPrompt}
-        disabled={busy}
-        required
-        aria-label={t('production.nodes.inpaintPrompt')}
-        placeholder={t('production.nodes.inpaintPromptPlaceholder')}
-        className="max-h-[4.5rem] min-h-8 resize-none overflow-y-auto border-0 bg-transparent! px-2.5 py-1.5 text-[13px] leading-5 shadow-none focus-visible:ring-0 md:text-[13px]"
-        rows={1}
-        onChange={(event) => setInpaintPrompt(event.target.value)}
-      />
-      <div className="mt-0.5 flex h-9 items-center gap-0.5 px-0.5">
-        <label title={inpaintBrushLabel} className="flex h-7 items-center gap-2 px-2 text-muted-foreground">
-          <span
-            aria-hidden="true"
-            className="flex size-5 shrink-0 items-center justify-center rounded-full border border-dashed border-border/80 bg-background/35"
-          >
-            <span
-              data-testid={`image-inpaint-brush-preview-${node.id}`}
-              className="rounded-full bg-foreground transition-[width,height] duration-150 ease-out"
-              style={{ width: `${brushPreviewSize}px`, height: `${brushPreviewSize}px` }}
-            />
-          </span>
-          <input
-            type="range"
-            min={2}
-            max={18}
-            step={1}
-            value={brushPercent}
-            disabled={busy}
-            aria-label={inpaintBrushLabel}
-            aria-valuetext={`${brushPercent}%`}
-            className="h-7 w-16 cursor-pointer accent-foreground disabled:cursor-default disabled:opacity-50"
-            onChange={(event) => setBrushPercent(Number(event.target.value))}
-          />
-        </label>
-        <span aria-hidden="true" className="mx-1 h-4 w-px shrink-0 bg-border/80" />
-        <IconTooltipButton
-          label={t('production.nodes.inpaintUndo')}
-          disabled={!hasMask || busy}
-          className="rounded-full"
-          onClick={() => maskEditor.current?.undo()}
-        >
-          <ArrowCounterClockwise />
-        </IconTooltipButton>
-        <IconTooltipButton
-          label={t('production.nodes.inpaintClear')}
-          disabled={!hasMask || busy}
-          className="rounded-full"
-          onClick={() => maskEditor.current?.clear()}
-        >
-          <Trash2 />
-        </IconTooltipButton>
-        <IconTooltipButton
-          label={t('production.nodes.inpaintCancel')}
-          className="rounded-full"
-          onClick={exitInpaint}
-        >
-          <X />
-        </IconTooltipButton>
-        <GenerateNodeButton
-          label={inpaintApplyLabel}
-          title={inpaintApplyLabel}
-          busy={inpaintSubmitting}
-          disabled={busy || !inpaintPrompt.trim()}
-          glass={false}
-          onClick={() => void applyInpaint()}
-        />
-      </div>
-    </div>
+  const inpaintPanel = inpaintOpen && (
+    <ImageInpaintControls
+      id={node.id}
+      editor={inpaint}
+      disabled={busy}
+      onCancel={exitInpaint}
+      onApply={applyInpaint}
+    />
   )
 
   return (
@@ -1900,11 +1756,11 @@ export function ImageFlowNode({
               )}
               {inpaintOpen && (
                 <ImageInpaintCanvas
-                  ref={maskEditor}
+                  ref={inpaint.canvasRef}
                   imageUrl={assetStore.url(node.imageAssetId)}
-                  brushPercent={brushPercent}
+                  brushPercent={inpaint.brushPercent}
                   disabled={busy}
-                  onMaskChange={handleMaskChange}
+                  onMaskChange={inpaint.setHasMask}
                 />
               )}
               {isGenerationNode && !inpaintOpen && (

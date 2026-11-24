@@ -29,25 +29,22 @@ function renderCard(onDelete = vi.fn()) {
         onUpdate={vi.fn()}
         onDelete={onDelete}
         onUpload={vi.fn()}
-        onDragHandleDown={vi.fn()}
+        onDragStart={vi.fn()}
       />
     </AppRuntimeContext.Provider>,
   )
   return onDelete
 }
 
-test('上传图片与生成并排，删除收在顶部设置旁的图标按钮中', () => {
+test('镜头设置、生成和删除收进卡片的悬浮工具栏', () => {
   renderCard()
 
-  const actions = screen.getByTestId('shot-actions')
-  const upload = within(actions).getByRole('button', { name: '上传图片' })
-  const generate = within(actions).getByRole('button', { name: '生成' })
-  expect(upload.parentElement).toBe(generate.parentElement)
-  expect(upload).toHaveClass('flex-1')
-  expect(generate).toHaveClass('flex-1')
-
+  const actions = screen.getByRole('toolbar', { name: '节点操作' })
+  expect(within(actions).getByRole('button', { name: '生成' })).toBeDisabled()
+  expect(within(actions).getByRole('button', { name: '镜头设置' })).toBeInTheDocument()
   const handle = screen.getByTestId('canvas-card-handle')
-  const remove = within(handle).getByRole('button', { name: '删除卡片' })
+  expect(within(handle).queryByRole('button')).not.toBeInTheDocument()
+  const remove = within(actions).getByRole('button', { name: '删除卡片' })
   expect(remove).toHaveTextContent('')
   expect(remove.querySelector('svg')).not.toBeNull()
   expect(screen.queryByRole('button', { name: '更多' })).not.toBeInTheDocument()
@@ -55,7 +52,7 @@ test('上传图片与生成并排，删除收在顶部设置旁的图标按钮�
 
 test('顶部删除图标仍会先打开删除确认', () => {
   const onDelete = renderCard()
-  fireEvent.click(within(screen.getByTestId('canvas-card-handle')).getByRole('button', { name: '删除卡片' }))
+  fireEvent.click(within(screen.getByRole('toolbar', { name: '节点操作' })).getByRole('button', { name: '删除卡片' }))
   fireEvent.click(screen.getByRole('button', { name: '确认删除' }))
   expect(onDelete).toHaveBeenCalledTimes(1)
 })

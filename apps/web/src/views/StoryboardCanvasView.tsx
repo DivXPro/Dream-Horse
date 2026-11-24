@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { toast } from 'sonner'
 import { CaretLeft as ChevronLeft, CaretRight as ChevronRight, FileText, SquaresFour as LayoutGrid, Plus } from '@phosphor-icons/react'
 import { createId } from '@dreamloom/script-core'
@@ -6,11 +6,16 @@ import type { EpisodeId, SceneId, Shot, ShotId } from '@dreamloom/script-core'
 import { useScriptProjection, timeOfDayLabel, useScriptLanguage } from '@dreamloom/script-react'
 import { Button } from '@/components/ui/button'
 import { useTranslation } from '@/i18n/index.js'
+import { UiError } from '@/i18n/ui-error.js'
 import { useAppRuntime } from '../runtime.js'
 import { CanvasShotCard } from '../components/CanvasShotCard.js'
 import { StoryboardSketchSwitch } from '../components/StoryboardSketchSwitch.js'
-import { panBy, shotCanvasPosition, zoomAt, type Viewport } from '../components/canvas-viewport.js'
+import { StoryboardInpaintDialog } from '../components/StoryboardInpaintDialog.js'
+import type { ImageInpaintSubmission } from '../components/ImageInpaintControls.js'
+import { CARD_HEIGHT, CARD_WIDTH, panBy, shotCanvasPosition, zoomAt, type Viewport } from '../components/canvas-viewport.js'
 import { useImageGenJobs } from '../imagegen/useImageGenJobs.js'
+import { applyShotImageBinding } from '../imagegen/useShotBindingBackfill.js'
+import { waitForImageJob } from '../imagegen/waitForImageJob.js'
 import { collectStoryboardReferences, shotMentionedCharacters, shotPromptText } from '../imagegen/references.js'
 import { displayBlockText } from '../lib/script-block-text.js'
 
@@ -30,15 +35,14 @@ type DragState =
 /** In-scene shot number for the canvas ("01"). */
 const canvasNumber = (index: number) => String(index + 1).padStart(2, '0')
 
-/** Card width in canvas units (w-80) — the connector's right-edge anchor. */
-const CARD_WIDTH = 320
-/** Connector anchor height: just under the drag strip. */
-const CONNECTOR_Y = 24
+/** Allow small pointer movements during a click without starting a drag. */
+const CARD_DRAG_THRESHOLD = 3
+const DEFAULT_ANCHOR = { width: CARD_WIDTH, y: CARD_HEIGHT / 2 }
 
 /**
  * The storyboard canvas: one scene at a time, cards freely positioned on a
  * dot-grid plane with pan/zoom, consecutive shots joined by bezier order
- * connectors. Cards edit inline (no dialog); 新增镜头 creates the shot
+ * connectors. Cards edit inline; 新增镜头 creates the shot
  * immediately. Dragging a card updates local state live and persists
  * coordinates once on release; cards without coordinates fall back to a
  * derived grid. Pan/zoom uses screen-space deltas (the pattern from the
@@ -92,14 +96,58 @@ export function StoryboardCanvasView({
 
   const [viewport, setViewport] = useState<Viewport>({ panX: 0, panY: 0, zoom: 1 })
   const [dragPos, setDragPos] = useState<{ shotId: ShotId; x: number; y: number } | null>(null)
+  const [shotAnchors, setShotAnchors] = useState(() => new Map<string, typeof DEFAULT_ANCHOR>())
   const [scriptOpen, setScriptOpen] = useState(false)
+  const [inpaintTarget, setInpaintTarget] = useState<{ shotId: ShotId; assetId: string } | null>(null)
   const dragRef = useRef<DragState | null>(null)
   const planeRef = useRef<HTMLDivElement>(null)
   const zoomRef = useRef(viewport.zoom)
 
+  const capabilities = imageJobs.providers.find((provider) => provider.id === imageJobs.defaultProvider)?.capabilities
+  const canInpaint = capabilities?.supports.mask === true && capabilities.modes.includes('edit')
+  const inpaintShot = inpaintTarget
+    ? shots.find((shot) => shot.id === inpaintTarget.shotId && shot.assetId === inpaintTarget.assetId)
+    : undefined
+
+  useEffect(() => {
+    if (inpaintTarget && !inpaintShot) setInpaintTarget(null)
+  }, [inpaintShot, inpaintTarget])
+
+  const closeInpaint = () => setInpaintTarget((current) => current === inpaintTarget ? null : current)
+
   useEffect(() => {
     zoomRef.current = viewport.zoom
   }, [viewport.zoom])
+
+  useLayoutEffect(() => {
+    const surfaces = planeRef.current?.querySelectorAll<HTMLDivElement>('[data-shot-surface]')
+    if (!surfaces) return
+
+    const measure = () => {
+      const next = new Map<string, typeof DEFAULT_ANCHOR>()
+      for (const surface of surfaces) {
+        const { offsetWidth, offsetHeight, offsetTop } = surface
+        const shotId = surface.dataset.shotSurface
+        if (shotId && offsetWidth > 0 && offsetHeight > 0) {
+          // Offsets are relative to the card root and unaffected by canvas zoom.
+          next.set(shotId, { width: offsetWidth, y: offsetTop + offsetHeight / 2 })
+        }
+      }
+      setShotAnchors((previous) => {
+        if (previous.size !== next.size) return next
+        for (const [id, anchor] of next) {
+          const old = previous.get(id)
+          if (old?.width !== anchor.width || old.y !== anchor.y) return next
+        }
+        return previous
+      })
+    }
+
+    measure()
+    const observer = new ResizeObserver(measure)
+    for (const surface of surfaces) observer.observe(surface, { box: 'border-box' })
+    return () => observer.disconnect()
+  }, [shots])
 
   // Center the focused shot once (jumped from board/table).
   useEffect(() => {
@@ -132,6 +180,8 @@ export function StoryboardCanvasView({
     const el = planeRef.current
     if (!el) return
     const onWheel = (event: WheelEvent) => {
+      if (!event.ctrlKey && !event.metaKey && event.target instanceof Element &&
+        event.target.closest('[data-shot-description-scroll]')) return
       event.preventDefault()
       const rect = el.getBoundingClientRect()
       setViewport((view) => {
@@ -174,14 +224,17 @@ export function StoryboardCanvasView({
         setViewport((view) => panBy(view, dx, dy))
         return
       }
+      const dx = event.clientX - drag.startClientX
+      const dy = event.clientY - drag.startClientY
+      if (!drag.moved && Math.hypot(dx, dy) < CARD_DRAG_THRESHOLD) return
       drag.moved = true
       setDragPos({
         shotId: drag.shotId,
-        x: drag.startX + (event.clientX - drag.startClientX) / zoomRef.current,
-        y: drag.startY + (event.clientY - drag.startClientY) / zoomRef.current,
+        x: drag.startX + dx / zoomRef.current,
+        y: drag.startY + dy / zoomRef.current,
       })
     }
-    const onUp = (event: PointerEvent) => {
+    const finishDrag = (event: PointerEvent) => {
       const drag = dragRef.current
       if (!drag || event.pointerId !== drag.pointerId) return
       dragRef.current = null
@@ -189,7 +242,7 @@ export function StoryboardCanvasView({
         // Persist from the release point with the same math as onMove. A CRDT
         // write inside the setDragPos updater would run during React's render
         // phase (and twice under StrictMode), so it lives in the handler.
-        if (drag.moved) {
+        if (drag.moved && event.type !== 'pointercancel') {
           const x = drag.startX + (event.clientX - drag.startClientX) / zoomRef.current
           const y = drag.startY + (event.clientY - drag.startClientY) / zoomRef.current
           session.moveShotOnCanvas(drag.shotId, x, y)
@@ -198,10 +251,12 @@ export function StoryboardCanvasView({
       }
     }
     window.addEventListener('pointermove', onMove)
-    window.addEventListener('pointerup', onUp)
+    window.addEventListener('pointerup', finishDrag)
+    window.addEventListener('pointercancel', finishDrag)
     return () => {
       window.removeEventListener('pointermove', onMove)
-      window.removeEventListener('pointerup', onUp)
+      window.removeEventListener('pointerup', finishDrag)
+      window.removeEventListener('pointercancel', finishDrag)
     }
   }, [session])
 
@@ -269,6 +324,45 @@ export function StoryboardCanvasView({
         }
       },
     })
+  }
+
+  const applyInpaint = async (
+    { prompt, mask }: ImageInpaintSubmission,
+    imageSize: { width: number; height: number },
+  ) => {
+    if (!imageGen || !inpaintTarget || !inpaintShot || !canInpaint) return
+    const { shotId, assetId } = inpaintTarget
+    const maskAssetId = mask ? (await assetStore.upload(mask.blob, 'production_image')).assetId : undefined
+    const binding = { entity: 'shot' as const, entityId: shotId, sceneId: inpaintShot.sceneId, expectedAssetId: assetId }
+    const size = mask ?? imageSize
+    const job = await imageJobs.createJob({
+      prompt,
+      mode: 'edit',
+      referenceAssetIds: [assetId],
+      ...(maskAssetId !== undefined ? { maskAssetId } : {}),
+      size: {
+        width: Math.max(256, Math.min(4096, size.width)),
+        height: Math.max(256, Math.min(4096, size.height)),
+      },
+      targetAssetType: 'storyboard_shot',
+      refId: shotId,
+      binding,
+    }, {
+      agent: false,
+      beforeSubmit: async () => {
+        await persistence.flush()
+        if (persistence.getStatus().state === 'error') throw new UiError('agent.chat.scriptSyncFailed')
+        const current = session.getShot(shotId)
+        if (current?.assetId !== assetId || current.sceneId !== binding.sceneId) {
+          throw new UiError('production.nodes.inpaintFailed')
+        }
+      },
+    })
+    const result = await waitForImageJob(imageGen, job)
+    const resultAssetId = result.assetIds?.[0]
+    if (!resultAssetId) throw new UiError('production.nodes.inpaintFailed')
+    applyShotImageBinding(session, binding, resultAssetId)
+    closeInpaint()
   }
 
   // Live positions (drag preview wins over persisted/derived) — shared by the
@@ -353,7 +447,7 @@ export function StoryboardCanvasView({
               transformOrigin: '0 0',
             }}
           >
-            {/* order connectors: right edge of each shot → left edge of the
+            {/* order connectors: right edge midpoint of each shot → left edge midpoint of the
                 next, painted under the cards. No arrowheads — a dashed stroke
                 whose dash offset marches along the path reads as flow in the
                 shot order (keyframes in app.css). */}
@@ -364,10 +458,12 @@ export function StoryboardCanvasView({
               >
                 {positions.slice(0, -1).map((from, index) => {
                   const to = positions[index + 1]!
-                  const fromX = from.x + CARD_WIDTH
-                  const fromY = from.y + CONNECTOR_Y
+                  const fromAnchor = shotAnchors.get(shots[index]!.id) ?? DEFAULT_ANCHOR
+                  const toAnchor = shotAnchors.get(shots[index + 1]!.id) ?? DEFAULT_ANCHOR
+                  const fromX = from.x + fromAnchor.width
+                  const fromY = from.y + fromAnchor.y
                   const toX = to.x
-                  const toY = to.y + CONNECTOR_Y
+                  const toY = to.y + toAnchor.y
                   const dx = Math.max(48, Math.abs(toX - fromX) / 2)
                   return (
                     <path
@@ -388,6 +484,7 @@ export function StoryboardCanvasView({
             )}
             {shots.map((shot, index) => {
               const pos = positions[index]!
+              const assetId = shot.assetId
               return (
                 <div
                   key={shot.id}
@@ -411,11 +508,13 @@ export function StoryboardCanvasView({
                           imageGen: {
                             state: imageJobs.stateForRef(shot.id),
                             generate: () => generateShotImage(shot),
+                            ...(canInpaint && assetId ? {
+                              inpaint: () => setInpaintTarget({ shotId: shot.id, assetId }),
+                            } : {}),
                           },
                         }
                       : {})}
-                    onDragHandleDown={(event) => {
-                      if (event.button !== 0) return
+                    onDragStart={(event) => {
                       dragRef.current = {
                         kind: 'card',
                         pointerId: event.pointerId,
@@ -459,6 +558,15 @@ export function StoryboardCanvasView({
           </aside>
         )}
       </div>
+      {inpaintShot && inpaintTarget && (
+        <StoryboardInpaintDialog
+          key={inpaintTarget.shotId}
+          shotId={inpaintTarget.shotId}
+          imageUrl={assetStore.url(inpaintTarget.assetId)}
+          onClose={closeInpaint}
+          onApply={applyInpaint}
+        />
+      )}
     </div>
   )
 }

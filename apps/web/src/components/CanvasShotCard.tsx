@@ -1,7 +1,8 @@
 import { useCallback, useRef, useState } from 'react'
 import type { Shot } from '@dreamloom/script-core'
-import { FilmSlate as Clapperboard, ImageBroken as ImageOff, ImageSquare as ImagePlus, UploadSimple as ImageUp, DotsThree as MoreHorizontal, SlidersHorizontal as Settings2, Sparkle as Sparkles, Trash as Trash2 } from '@phosphor-icons/react'
+import { CircleNotch, FilmSlate as Clapperboard, ImageBroken as ImageOff, ImageSquare as ImagePlus, UploadSimple as ImageUp, DotsThree as MoreHorizontal, PaintBrush, SlidersHorizontal as Settings2, Sparkle as Sparkles, Trash as Trash2 } from '@phosphor-icons/react'
 import { useTranslation } from '@/i18n/index.js'
+import { cn } from '@/lib/utils'
 import {
   AlertDialog,
   AlertDialogAction,
@@ -14,6 +15,7 @@ import {
 } from '@/components/ui/alert-dialog'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
+import { IconTooltipButton } from '@/components/ui/icon-tooltip'
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -47,6 +49,7 @@ export type ShotImageGen = {
   state: RefImageState
   /** Direct generation with the assembled prompt (no dialog), like entity cards. */
   generate(): Promise<void>
+  inpaint?(): void
 }
 
 export type CanvasShotCardProps = {
@@ -61,26 +64,17 @@ export type CanvasShotCardProps = {
   onUpdate(next: Shot): void
   onDelete(): void
   onUpload(file: File): void
-  /** Pointer down on the top drag strip. The parent owns the drag. */
-  onDragHandleDown(event: React.PointerEvent): void
+  /** The canvas manages dragging from the card surface. */
+  onDragStart(event: React.PointerEvent): void
   /** Image-generation wiring; omit to keep the 生成 button disabled. */
   imageGen?: ShotImageGen
   /** Video-generation wiring; omit to hide the 生成视频 entry entirely. */
   videoGen?: ShotVideoGen
 }
 
-/**
- * A shot card on the storyboard canvas — the editing counterpart of the
- * board's read-only ShotCard. The drag strip carries the SHOT number; the
- * body is one bordered container holding the camera tags above a
- * ShotDescriptionEditor (Tiptap, blur commits text + character mentions).
- * Camera settings and the delete action live as icons on the drag strip.
- * The footer pairs 上传图片 with AI 生成; 更多 keeps 移除图片 / 生成视频
- * when those actions apply. With the videoGen prop, a running video job
- * veils the image area, a failure shows a retry strip, and the latest
- * succeeded video plays inline under the footer. The entityStore and
- * assetStore come from AppRuntimeContext; every other action is a callback.
- */
+const toolbarButtonClass = 'size-7 rounded-full [&_svg]:size-[18px]'
+
+/** A storyboard shot card with an editable description and image actions. */
 export function CanvasShotCard({
   shot,
   number,
@@ -89,7 +83,7 @@ export function CanvasShotCard({
   onUpdate,
   onDelete,
   onUpload,
-  onDragHandleDown,
+  onDragStart,
   imageGen,
   videoGen,
 }: CanvasShotCardProps) {
@@ -101,6 +95,9 @@ export function CanvasShotCard({
 
   const videoState = videoGen?.state
   const imageState = imageGen?.state
+  const retryImage = imageState?.failedJob?.request?.mode === 'edit'
+    ? imageGen?.inpaint
+    : () => void imageGen?.generate().catch(() => {})
 
   const tags = (
     [
@@ -132,9 +129,14 @@ export function CanvasShotCard({
   return (
     <div
       data-testid={`canvas-card-${shot.id}`}
-      className={`flex w-80 flex-col overflow-hidden rounded-xl bg-card ring-1 ${
-        highlighted ? 'ring-2 ring-primary' : 'ring-foreground/10'
-      }`}
+      data-highlighted={highlighted}
+      className="group/shot relative w-80 cursor-grab select-none hover:z-10 focus-within:z-10 active:cursor-grabbing has-[[aria-expanded=true]]:z-10 [&_button:not(:disabled)]:cursor-pointer"
+      onPointerDown={(event) => {
+        const target = event.target
+        if (event.defaultPrevented || event.button !== 0 || !(target instanceof Element) ||
+          !event.currentTarget.contains(target) || target.closest('.nodrag, button, a, [contenteditable]')) return
+        onDragStart(event)
+      }}
     >
       <input
         ref={fileInputRef}
@@ -149,191 +151,204 @@ export function CanvasShotCard({
         }}
       />
 
-      {/* drag strip: SHOT number + settings/delete icons */}
       <div
-        data-testid="canvas-card-handle"
-        className="flex cursor-grab items-center justify-between px-3 pt-1.5 active:cursor-grabbing"
-        onPointerDown={onDragHandleDown}
+        role="toolbar"
+        aria-label={t('production.nodes.nodeToolbar')}
+        data-testid="shot-actions"
+        className="nodrag pointer-events-none absolute bottom-full left-1/2 z-10 -translate-x-1/2 cursor-default pb-1 opacity-0 transition-opacity duration-150 ease-out group-hover/shot:pointer-events-auto group-hover/shot:opacity-100 focus-within:pointer-events-auto focus-within:opacity-100 has-[[aria-expanded=true]]:pointer-events-auto has-[[aria-expanded=true]]:opacity-100"
       >
-        <Badge>SHOT {number}</Badge>
-        <div className="flex items-center gap-0.5">
+        <div className="flex h-9 w-max items-center gap-0.5 rounded-full border border-border/60 bg-background/70 p-1 text-popover-foreground shadow-[0_8px_24px_-12px_rgba(0,0,0,0.75)] backdrop-blur-2xl">
+          {imageUrl && (
+            <IconTooltipButton
+              label={t('storyboard.card.uploadImage')}
+              className={toolbarButtonClass}
+              onClick={() => fileInputRef.current?.click()}
+            >
+              <ImageUp />
+            </IconTooltipButton>
+          )}
+          <IconTooltipButton
+            label={t(imageState?.activeJob ? 'storyboard.card.generating' : 'storyboard.card.generate')}
+            tooltip={t(imageGen ? 'storyboard.card.genWithRefs' : 'storyboard.card.genComing')}
+            className={toolbarButtonClass}
+            disabled={!imageGen || imageState?.activeJob != null}
+            data-testid="shot-image-gen"
+            onClick={() => void imageGen?.generate().catch(() => {})}
+          >
+            {imageState?.activeJob ? <CircleNotch className="animate-spin" /> : <Sparkles />}
+          </IconTooltipButton>
+          <span aria-hidden="true" className="mx-0.5 h-5 w-px shrink-0 bg-border/80" />
           <ShotSettingsPopover shot={shot} onSave={onUpdate}>
             <Button
+              type="button"
               variant="ghost"
-              size="icon-xs"
+              size="icon-sm"
+              className={toolbarButtonClass}
               aria-label={t('storyboard.card.settings')}
-              onPointerDown={(event) => event.stopPropagation()}
+              title={t('storyboard.card.settings')}
             >
               <Settings2 />
             </Button>
           </ShotSettingsPopover>
-          <Button
-            variant="ghost"
-            size="icon-xs"
-            aria-label={t('storyboard.card.deleteCard')}
-            className="hover:text-destructive"
-            onPointerDown={(event) => event.stopPropagation()}
+          {(shot.assetId || videoGen) && (
+            <DropdownMenu>
+              <DropdownMenuTrigger render={<Button variant="ghost" size="icon-sm" className={toolbarButtonClass} aria-label={t('storyboard.card.more')} title={t('storyboard.card.more')} />}>
+                <MoreHorizontal />
+              </DropdownMenuTrigger>
+              <DropdownMenuContent>
+                {shot.assetId && (
+                  <DropdownMenuItem onClick={removeImage}>
+                    <ImageOff />
+                    {t('storyboard.card.removeImage')}
+                  </DropdownMenuItem>
+                )}
+                {videoGen && (
+                  // Never gated: missing image degrades to text-to-video, missing
+                  // providers surface as the server's error inside the dialog.
+                  <DropdownMenuItem onClick={() => setVideoOpen(true)}>
+                    <Clapperboard />
+                    {t('media.videoGen.title')}
+                  </DropdownMenuItem>
+                )}
+              </DropdownMenuContent>
+            </DropdownMenu>
+          )}
+          <span aria-hidden="true" className="mx-0.5 h-5 w-px shrink-0 bg-border/80" />
+          <IconTooltipButton
+            label={t('storyboard.card.deleteCard')}
+            className={cn(toolbarButtonClass, 'hover:text-destructive')}
             onClick={() => setConfirmOpen(true)}
           >
             <Trash2 />
-          </Button>
+          </IconTooltipButton>
         </div>
       </div>
 
-      {/* image area: upload icon only while empty — with an image, replace
-          via the ⋯ menu and preview via the hover-only button; a running
-          video job covers the area with a progress veil */}
-      <ImageArea
-        imageUrl={imageUrl}
-        alt={`SHOT ${number}`}
-        className="m-3 mb-0 h-44 overflow-hidden rounded-lg border border-dashed border-border"
-        actions={
-          videoState?.activeJob ? (
-            <div
-              data-testid="shot-video-progress"
-              className="absolute inset-0 grid place-items-center bg-background/70 text-xs text-muted-foreground"
-            >
-              {t('storyboard.card.videoProgress')}
-            </div>
-          ) : imageState?.activeJob ? (
-            <div
-              data-testid="shot-image-progress"
-              className="absolute inset-0 grid place-items-center bg-background/70 text-xs text-muted-foreground"
-            >
-              {t('storyboard.card.imageProgress')}
-            </div>
-          ) : imageUrl ? undefined : (
-            <Button
-              variant="ghost"
-              size="icon-xs"
-              aria-label={t('storyboard.card.uploadImage')}
-              className="absolute bottom-1.5 left-1.5 bg-black/50! text-white hover:bg-black/50! hover:text-white/60!"
-              onClick={() => fileInputRef.current?.click()}
-            >
-              <ImagePlus />
-            </Button>
-          )
-        }
-      />
+      <div
+        data-testid="canvas-card-handle"
+        className="mb-2 flex h-7 items-center gap-2 px-2 text-xs text-foreground"
+      >
+        <Clapperboard aria-hidden="true" className="size-3.5 text-muted-foreground" />
+        <span className="tabular-nums">SHOT {number}</span>
+      </div>
 
-      {/* failed image job: message + retry (regenerates with the assembled prompt) */}
-      {imageState?.failedJob && !imageState.activeJob && (
-        <GenErrorAlert
-          testId="shot-image-error"
-          className="mx-3 mt-2"
-          title={t('storyboard.card.imageFailed')}
-          message={imageState.failedJob.error?.message ?? t('storyboard.card.imageFailed')}
-          onRetry={() => void imageGen?.generate().catch(() => {})}
+      <div
+        data-shot-surface={shot.id}
+        className={cn('dl-flow-card flex flex-col gap-2 overflow-hidden p-2', highlighted && 'outline-2 outline-outline-active')}
+      >
+        {/* Image actions appear on hover. Empty cards offer upload. */}
+        <ImageArea
+          imageUrl={imageUrl}
+          alt={`SHOT ${number}`}
+          className={cn('h-44 overflow-hidden rounded-2xl', !imageUrl && 'border border-dashed border-border')}
+          actions={
+            videoState?.activeJob ? (
+              <div
+                data-testid="shot-video-progress"
+                className="absolute inset-0 grid place-items-center bg-background/70 text-xs text-muted-foreground"
+              >
+                {t('storyboard.card.videoProgress')}
+              </div>
+            ) : imageState?.activeJob ? (
+              <div
+                data-testid="shot-image-progress"
+                className="absolute inset-0 grid place-items-center bg-background/70 text-xs text-muted-foreground"
+              >
+                {t('storyboard.card.imageProgress')}
+              </div>
+            ) : imageUrl ? (
+              imageGen?.inpaint && (
+                <IconTooltipButton
+                  label={t('production.nodes.inpaint')}
+                  className="absolute top-2 right-9 bg-black/50! text-white pointer-events-none opacity-0 transition-opacity hover:bg-black/50! hover:text-white/60! group-hover:pointer-events-auto group-hover:opacity-100 focus-visible:pointer-events-auto focus-visible:opacity-100"
+                  onClick={imageGen.inpaint}
+                >
+                  <PaintBrush />
+                </IconTooltipButton>
+              )
+            ) : (
+              <Button
+                variant="ghost"
+                size="icon-xs"
+                aria-label={t('storyboard.card.uploadImage')}
+                className="absolute bottom-1.5 left-1.5 bg-black/50! text-white hover:bg-black/50! hover:text-white/60!"
+                onClick={() => fileInputRef.current?.click()}
+              >
+                <ImagePlus />
+              </Button>
+            )
+          }
         />
-      )}
 
-      {/* failed video job: message + retry (reopens the dialog) */}
-      {videoState?.failedJob && !videoState.activeJob && (
-        <GenErrorAlert
-          testId="shot-video-error"
-          className="mx-3 mt-2"
-          title={t('storyboard.card.videoFailed')}
-          message={videoState.failedJob.error?.message ?? t('storyboard.card.videoFailed')}
-          onRetry={() => setVideoOpen(true)}
-        />
-      )}
+        {/* Failed image jobs retry through the same image action. */}
+        {imageState?.failedJob && !imageState.activeJob && (
+          <GenErrorAlert
+            testId="shot-image-error"
+            title={t('storyboard.card.imageFailed')}
+            message={imageState.failedJob.error?.message ?? t('storyboard.card.imageFailed')}
+            {...(retryImage ? { onRetry: retryImage } : {})}
+          />
+        )}
 
-      {/* body: tags + description editor in one bordered container */}
-      <div className="px-3 pt-2">
+        {/* failed video job: message + retry (reopens the dialog) */}
+        {videoState?.failedJob && !videoState.activeJob && (
+          <GenErrorAlert
+            testId="shot-video-error"
+            title={t('storyboard.card.videoFailed')}
+            message={videoState.failedJob.error?.message ?? t('storyboard.card.videoFailed')}
+            onRetry={() => setVideoOpen(true)}
+          />
+        )}
+
         <div
           data-testid="shot-body-container"
-          className="rounded-lg border border-input bg-transparent px-2.5 py-2 focus-within:border-ring focus-within:ring-3 focus-within:ring-ring/50"
+          className="min-w-0 rounded-xl border border-input bg-background/40 px-2.5 py-2 focus-within:border-ring"
         >
           {tags.length > 0 && (
             <div className="mb-2 flex flex-wrap items-center gap-1.5">
-              {tags.map((tag, index) => (
-                <Badge key={index} variant="secondary">
+              {tags.map((tag) => (
+                <Badge key={tag.key} variant="secondary">
                   {shotSettingLabel(tag.key, tag.value, t)}
                 </Badge>
               ))}
             </div>
           )}
-          <ShotDescriptionEditor
-            description={shot.description}
-            mentions={shot.mentions ?? []}
-            dictionary={entityStore}
-            onCommit={commitDescription}
-          />
+          <div
+            data-shot-description-scroll=""
+            className="nodrag h-24 cursor-text touch-pan-y overflow-y-auto overscroll-contain select-text [scrollbar-width:thin] [&>div]:h-full [&_.shot-description-editor]:min-h-full [&_.shot-description-editor]:[overflow-wrap:anywhere]"
+          >
+            <ShotDescriptionEditor
+              description={shot.description}
+              mentions={shot.mentions ?? []}
+              dictionary={entityStore}
+              onCommit={commitDescription}
+            />
+          </div>
         </div>
-      </div>
 
-      {/* footer: upload + AI generate, with 更多 only for extra actions */}
-      <div data-testid="shot-actions" className="mt-2 flex items-center gap-2 px-3 pb-3">
-        <Button
-          variant="outline"
-          size="sm"
-          className="flex-1"
-          onClick={() => fileInputRef.current?.click()}
-        >
-          <ImageUp data-icon="inline-start" />
-          {t('storyboard.card.uploadImage')}
-        </Button>
-        <Button
-          variant="outline"
-          size="sm"
-          className="flex-1"
-          disabled={!imageGen || imageState?.activeJob != null}
-          title={imageGen ? t('storyboard.card.genWithRefs') : t('storyboard.card.genComing')}
-          data-testid="shot-image-gen"
-          onClick={() => void imageGen?.generate().catch(() => {})}
-        >
-          <Sparkles data-icon="inline-start" />
-          {imageState?.activeJob != null ? t('storyboard.card.generating') : t('storyboard.card.generate')}
-        </Button>
-        {(shot.assetId || videoGen) && (
-          <DropdownMenu>
-            <DropdownMenuTrigger render={<Button variant="outline" size="icon-sm" aria-label={t('storyboard.card.more')} />}>
-              <MoreHorizontal />
-            </DropdownMenuTrigger>
-            <DropdownMenuContent>
-              {shot.assetId && (
-                <DropdownMenuItem onClick={removeImage}>
-                  <ImageOff />
-                  {t('storyboard.card.removeImage')}
-                </DropdownMenuItem>
-              )}
-              {videoGen && (
-                // Never gated: missing image degrades to text-to-video, missing
-                // providers surface as the server's error inside the dialog.
-                <DropdownMenuItem onClick={() => setVideoOpen(true)}>
-                  <Clapperboard />
-                  {t('media.videoGen.title')}
-                </DropdownMenuItem>
-              )}
-            </DropdownMenuContent>
-          </DropdownMenu>
+        {videoState?.videoAssetId && (
+          <div className="nodrag min-w-0 cursor-auto select-text">
+            <video
+              data-testid="shot-video"
+              controls
+              preload="metadata"
+              src={assetStore.url(videoState.videoAssetId)}
+              className="w-full rounded-lg ring-1 ring-foreground/10"
+            />
+            {videoState.latestComposedPrompt && (
+              <details
+                data-testid="shot-composed-prompt"
+                className="mt-1.5 rounded-lg bg-muted/50 px-2.5 py-1.5 text-xs text-muted-foreground"
+              >
+                <summary className="cursor-pointer select-none">{t('storyboard.card.finalPrompt')}</summary>
+                <p className="mt-1.5 whitespace-pre-wrap break-words leading-relaxed">
+                  {videoState.latestComposedPrompt}
+                </p>
+              </details>
+            )}
+          </div>
         )}
       </div>
-
-      {/* latest succeeded video: inline playback strip under the footer,
-          plus the composed final prompt (auditable, copyable) */}
-      {videoState?.videoAssetId && (
-        <div className="-mt-1 px-3 pb-3">
-          <video
-            data-testid="shot-video"
-            controls
-            preload="metadata"
-            src={assetStore.url(videoState.videoAssetId)}
-            className="w-full rounded-lg ring-1 ring-foreground/10"
-          />
-          {videoState.latestComposedPrompt && (
-            <details
-              data-testid="shot-composed-prompt"
-              className="mt-1.5 rounded-lg bg-muted/50 px-2.5 py-1.5 text-xs text-muted-foreground"
-            >
-              <summary className="cursor-pointer select-none">{t('storyboard.card.finalPrompt')}</summary>
-              <p className="mt-1.5 whitespace-pre-wrap break-words leading-relaxed">
-                {videoState.latestComposedPrompt}
-              </p>
-            </details>
-          )}
-        </div>
-      )}
 
       {videoGen && (
         <VideoGenDialog

@@ -1,11 +1,24 @@
 import { useCallback, useEffect } from 'react'
 import type { ProductionImageNodeId, ProductionRollId, ProductionShotId, ShotId, DramaSession } from '@dreamloom/script-core'
 import { patchProductionImageNode } from '../production/image-nodes.js'
-import { listImageJobs } from './api.js'
+import { listImageJobs, type EntityImageBinding } from './api.js'
 import type { ImageGenClientConfig } from './useImageGenJobs.js'
 
 /** 回填扫描的任务数;与服务端 list 端点的上限一致。 */
 const LIST_LIMIT = 100
+
+export function applyShotImageBinding(
+  session: DramaSession,
+  binding: Extract<EntityImageBinding, { entity: 'shot' }>,
+  assetId: string,
+): void {
+  const shot = session.getShot(binding.entityId as ShotId)
+  if (!shot || shot.assetId === assetId) return
+  if (binding.expectedAssetId !== undefined && (
+    shot.assetId !== binding.expectedAssetId || shot.sceneId !== binding.sceneId
+  )) return
+  session.upsertShot({ ...shot, assetId })
+}
 
 /**
  * shot 图片绑定回填:分镜在客户端 CRDT,服务端写不了 shot.assetId——它在
@@ -60,9 +73,7 @@ export function useShotBindingBackfill(
         session.upsertProductionShot({ ...shot, imageAssetId: assetId })
         continue
       }
-      const shot = session.getShot(binding.entityId as ShotId)
-      if (!shot || shot.assetId === assetId) continue
-      session.upsertShot({ ...shot, assetId })
+      applyShotImageBinding(session, binding, assetId)
     }
   }, [config, session])
 

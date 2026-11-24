@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useId, useState } from 'react'
 import type { Shot } from '@dreamloom/script-core'
 import {
   Select,
@@ -43,7 +43,7 @@ export function applyShotSettings(shot: Shot, values: Record<SettingsKey, string
  * film-vocabulary options in a popover anchored to the given trigger — Laper
  * exposes these as selectable values rather than free text. Each select also
  * offers 未设置 to clear the field. Selections seed on open and commit once
- * on close. Deleting the shot lives in the card's 更多 menu, not here.
+ * on close.
  */
 export function ShotSettingsPopover({
   shot,
@@ -57,6 +57,7 @@ export function ShotSettingsPopover({
   children: React.ReactElement
 }) {
   const [open, setOpen] = useState(false)
+  const id = useId()
   const { t } = useTranslation()
   const [values, setValues] = useState<Record<SettingsKey, string>>({
     framing: '',
@@ -89,10 +90,11 @@ export function ShotSettingsPopover({
       <PopoverTrigger render={children} />
       <PopoverContent data-testid="shot-settings-popover" align="end">
         <PopoverTitle>{t('storyboard.shotSettings.title')}</PopoverTitle>
-        <div className="mt-3 flex flex-col gap-2.5">
+        <div className="mt-3 flex flex-col gap-3">
           {SHOT_SETTING_FIELDS.map(({ key, options }) => {
             const current = values[key]
             const label = t(`storyboard.shotSettings.fields.${key}`)
+            const labelId = `${id}-${key}`
             // A stored value outside the predefined list stays selectable so
             // it renders truthfully and survives an unrelated edit.
             const items =
@@ -100,18 +102,22 @@ export function ShotSettingsPopover({
                 ? [current, ...options]
                 : [...options]
             return (
-              <div key={key} className="flex items-center gap-2">
-                <span className="w-10 shrink-0 text-xs text-muted-foreground">{label}</span>
+              <div key={key} className="flex min-w-0 flex-col gap-1.5">
+                <span id={labelId} className="text-xs font-medium text-muted-foreground">{label}</span>
                 <Select
                   value={current === '' ? NONE : current}
                   onValueChange={(next) =>
                     setValues((prev) => ({ ...prev, [key]: next === NONE ? '' : next }))
                   }
                 >
-                  <SelectTrigger aria-label={label} size="sm" className="flex-1">
+                  <SelectTrigger
+                    aria-labelledby={labelId}
+                    size="sm"
+                    className="min-h-8 w-full py-1.5 whitespace-normal data-[size=sm]:h-auto"
+                  >
                     {/* Render the label ourselves: Select.Value would show the
                         raw NONE sentinel for the cleared state. */}
-                    <span className={`flex flex-1 text-left ${current === '' ? 'text-muted-foreground' : ''}`}>
+                    <span className={`min-w-0 flex-1 text-left [overflow-wrap:anywhere] ${current === '' ? 'text-muted-foreground' : ''}`}>
                       {current === '' ? t('storyboard.shotSettings.none') : shotSettingLabel(key, current, t)}
                     </span>
                   </SelectTrigger>
@@ -119,7 +125,7 @@ export function ShotSettingsPopover({
                     <SelectItem value={NONE}>{t('storyboard.shotSettings.none')}</SelectItem>
                     {items.map((option) => (
                       <SelectItem key={option} value={option}>
-                        {shotSettingLabel(key, option, t)}
+                        <span className="whitespace-normal [overflow-wrap:anywhere]">{shotSettingLabel(key, option, t)}</span>
                       </SelectItem>
                     ))}
                   </SelectContent>

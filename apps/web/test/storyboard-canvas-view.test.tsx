@@ -138,7 +138,7 @@ test('分镜生图按 provider 上限截断布景与角色参考，并保留单�
   })
 })
 
-test('drag handle + pointer move + up persists canvas coordinates', async () => {
+test('dragging from the shot image moves the card and persists canvas coordinates', async () => {
   const { runtime } = renderWithRuntime(
     <StoryboardCanvasView
       episodeId={'episode_001' as never}
@@ -147,11 +147,11 @@ test('drag handle + pointer move + up persists canvas coordinates', async () => 
       onSceneChange={() => {}}
     />,
   )
-  const shot = seedShot(runtime, { sceneId: 'scene_001' as SceneId, order: 0 })
+  const shot = seedShot(runtime, { sceneId: 'scene_001' as SceneId, order: 0, assetId: 'asset_original' })
 
-  const handle = await screen.findByTestId('canvas-card-handle')
+  const image = await screen.findByRole('img', { name: 'SHOT 01' })
   act(() => {
-    handle.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true, button: 0, clientX: 200, clientY: 200 }))
+    image.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true, button: 0, clientX: 200, clientY: 200 }))
     window.dispatchEvent(new MouseEvent('pointermove', { bubbles: true, clientX: 260, clientY: 290 }))
     window.dispatchEvent(new MouseEvent('pointerup', { bubbles: true, clientX: 260, clientY: 290 }))
   })
@@ -233,6 +233,45 @@ test('consecutive shots are joined by order connectors', async () => {
   expect(document.querySelector('marker')).toBeNull()
 })
 
+test('connector endpoints use each shot surface midpoint and follow resize and drag', async () => {
+  let resize: (() => void) | undefined
+  const height = new Map<string, number>()
+  vi.stubGlobal('ResizeObserver', class {
+    constructor(callback: () => void) { resize = callback }
+    observe() {}
+    disconnect() {}
+  })
+  const width = vi.spyOn(HTMLElement.prototype, 'offsetWidth', 'get').mockReturnValue(320)
+  const top = vi.spyOn(HTMLElement.prototype, 'offsetTop', 'get').mockReturnValue(36)
+  const surfaceHeight = vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockImplementation(function (this: HTMLElement) {
+    return height.get(this.dataset.shotSurface ?? '') ?? 280
+  })
+
+  try {
+    const { runtime } = renderWithRuntime(
+      <StoryboardCanvasView episodeId="episode_001" sceneId="scene_001" focusShotId={null} onSceneChange={() => {}} />,
+    )
+    const first = seedShot(runtime, { sceneId: 'scene_001' as SceneId, order: 0 })
+    const second = seedShot(runtime, { sceneId: 'scene_001' as SceneId, order: 1 })
+    expect(screen.getByTestId('canvas-connector')).toHaveAttribute('d', 'M 360 216 C 408 216, 352 216, 400 216')
+
+    height.set(second.id, 320)
+    act(() => resize?.())
+    expect(screen.getByTestId('canvas-connector')).toHaveAttribute('d', 'M 360 216 C 408 216, 352 236, 400 236')
+
+    const surface = within(screen.getByTestId(`canvas-card-${first.id}`)).getByTestId('image-area')
+    fireEvent.pointerDown(surface, { button: 0, clientX: 200, clientY: 220 })
+    fireEvent.pointerMove(window, { clientX: 200, clientY: 250 })
+    expect(screen.getByTestId('canvas-connector')).toHaveAttribute('d', 'M 360 246 C 408 246, 352 236, 400 236')
+    fireEvent.pointerUp(window, { clientX: 200, clientY: 250 })
+  } finally {
+    width.mockRestore()
+    top.mockRestore()
+    surfaceHeight.mockRestore()
+    vi.unstubAllGlobals()
+  }
+})
+
 test('整理画布 clears persisted coordinates back to the grid', async () => {
   const { runtime } = renderWithRuntime(
     <StoryboardCanvasView
@@ -284,6 +323,22 @@ test('本场剧本 panel lists the scene blocks', async () => {
   const panel = await screen.findByTestId('scene-script-panel')
   expect(panel).toBeInTheDocument()
   expect(within(panel).getByText('雨水顺着铁皮屋顶滴落，昏黄的灯泡下堆满旧货。')).toBeInTheDocument()
+})
+
+test('a long shot description scrolls in a fixed field without zooming the canvas', async () => {
+  const { runtime } = renderWithRuntime(
+    <StoryboardCanvasView episodeId="episode_001" sceneId="scene_001" focusShotId={null} onSceneChange={() => {}} />,
+  )
+  const shot = seedShot(runtime, { sceneId: 'scene_001' as SceneId, order: 0, description: '这是镜头描述。\n'.repeat(20) })
+  const canvas = screen.getByTestId('canvas-plane')
+  const editor = within(await screen.findByTestId(`canvas-card-${shot.id}`)).getByRole('textbox')
+  const field = editor.closest('[data-shot-description-scroll]')
+  expect(field).toHaveClass('h-24', 'overflow-y-auto')
+
+  expect(fireEvent.wheel(editor, { deltaY: 120, cancelable: true })).toBe(true)
+  expect(canvas.style.transform).toContain('scale(1)')
+  fireEvent.wheel(editor, { deltaY: -120, ctrlKey: true, cancelable: true })
+  expect(canvas.style.transform).not.toContain('scale(1)')
 })
 
 test('two-finger trackpad drag pans the canvas', async () => {

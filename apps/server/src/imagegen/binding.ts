@@ -22,7 +22,7 @@ export type EntityImageBinding =
   | { entity: 'character'; entityId: string; field: 'lookAsset'; lookAssetRole: 'reference' | 'three_view' }
   | { entity: 'set'; entityId: string; field: 'imageAssetId' | 'topViewAssetId' | 'multiViewAssetId' }
   | { entity: 'prop'; entityId: string; field: 'imageAssetId' }
-  | { entity: 'shot'; entityId: string; sceneId: string }
+  | { entity: 'shot'; entityId: string; sceneId: string; expectedAssetId?: string }
   | { entity: 'productionShot'; entityId: string; sceneId: string }
   | {
       entity: 'productionImage'
@@ -77,7 +77,13 @@ export function parseEntityImageBinding(value: unknown): EntityImageBinding | un
     if (typeof sceneId !== 'string' || sceneId.length < 1 || sceneId.length > 100) {
       throw new ImageGenError('INVALID_REQUEST', 'binding.sceneId must be a string of 1..100 chars')
     }
-    return { entity: 'shot', entityId, sceneId }
+    const expectedAssetId = b['expectedAssetId']
+    if (expectedAssetId !== undefined && (
+      typeof expectedAssetId !== 'string' || expectedAssetId.length < 1 || expectedAssetId.length > 100
+    )) {
+      throw new ImageGenError('INVALID_REQUEST', 'binding.expectedAssetId must be a string of 1..100 chars')
+    }
+    return { entity: 'shot', entityId, sceneId, ...(expectedAssetId !== undefined ? { expectedAssetId } : {}) }
   }
   if (b['entity'] === 'productionShot') {
     const sceneId = b['sceneId']

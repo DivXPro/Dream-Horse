@@ -291,6 +291,31 @@ describe('image-gen routes', () => {
     expect(res.json().error.code).toBe('INVALID_BODY')
   })
 
+  test('storyboard repaint persists its mask and the original image binding', async () => {
+    const original = await seedReferenceAsset(app, 'w-sketch')
+    const mask = await seedReferenceAsset(app, 'w-sketch')
+    const binding = { entity: 'shot', entityId: 'shot_repaint', sceneId: 'scene_001', expectedAssetId: original }
+    const submitted = await app.inject({
+      method: 'POST',
+      url: '/api/dramas/w-sketch/image-gen/jobs',
+      payload: {
+        ...jobBody,
+        targetAssetType: 'storyboard_shot',
+        mode: 'edit',
+        referenceAssetIds: [original],
+        maskAssetId: mask,
+        binding,
+      },
+    })
+    expect(submitted.statusCode).toBe(200)
+    await drainImageJobs(app)
+    const completed = await app.inject(`/api/dramas/w-sketch/image-gen/jobs/${submitted.json().job.id}`)
+    expect(completed.json().job).toMatchObject({
+      status: 'succeeded',
+      request: { mode: 'edit', referenceAssetIds: [original], maskAssetId: mask, binding },
+    })
+  })
+
   test('bad targetAssetType → INVALID_BODY', async () => {
     const res = await app.inject({
       method: 'POST',
