@@ -5,6 +5,7 @@ import type { Db } from '../db/index.js'
 import {
   AVATAR_COMPOSITION_NOTE,
   IMAGE_BRIEF_LABELS,
+  STORYBOARD_SKETCH_PROMPT,
   composePromptLanguage,
 } from '@dreamloom/agent-runtime/i18n/content-prompt'
 import { imageGenJobs, assets } from '../db/schema.js'
@@ -12,6 +13,7 @@ import type { EventBus } from '../realtime/event-bus.js'
 import type { AssetType } from '../storage/assets.js'
 import { ASSET_TYPES, derivedAssetId, isAssetType, storeAsset } from '../storage/assets.js'
 import type { ObjectStorage } from '../storage/types.js'
+import { readDramaSession } from '../storage/script.js'
 import type { GenJobAdvancer } from '../genjobs.js'
 import {
   JOB_FINALIZE_LEASE_MS,
@@ -348,10 +350,16 @@ export class ImageGenService implements GenJobAdvancer {
       throw new ImageGenError('INVALID_REQUEST', `provider "${provider.id}" does not support masks`)
     }
 
-    const briefPrompt = brief ? composeImageBrief(brief, rawPrompt, contentLanguage) : undefined
-    const composedPrompt = targetAssetType === 'character_avatar'
-      ? `${briefPrompt ?? rawPrompt.trim()}\n${AVATAR_COMPOSITION_NOTE[composePromptLanguage(contentLanguage)]}`
-      : briefPrompt
+    let composedPrompt = brief ? composeImageBrief(brief, rawPrompt, contentLanguage) : undefined
+    const promptLanguage = composePromptLanguage(contentLanguage)
+    if (targetAssetType === 'character_avatar') {
+      composedPrompt = `${composedPrompt ?? rawPrompt.trim()}\n${AVATAR_COMPOSITION_NOTE[promptLanguage]}`
+    } else if (targetAssetType === 'storyboard_shot') {
+      const sceneId = binding?.entity === 'shot' ? binding.sceneId : undefined
+      const sketchEnabled = sceneId === undefined || (await readDramaSession(this.deps.db, dramaId))
+        .isSceneStoryboardSketchEnabled(sceneId)
+      if (sketchEnabled) composedPrompt = `${composedPrompt ?? rawPrompt.trim()}\n${STORYBOARD_SKETCH_PROMPT[promptLanguage]}`
+    }
     let mask: { mimeType: string; data: Buffer } | undefined
     if (maskAssetId) {
       const row = (await this.deps.db.select().from(assets).where(eq(assets.id, maskAssetId)))[0]

@@ -1,6 +1,6 @@
 import type { FastifyInstance, FastifyReply } from 'fastify'
 import { randomUUID } from 'node:crypto'
-import { and, asc, desc, eq, gt, max, notExists, sql } from 'drizzle-orm'
+import { and, asc, desc, eq, max, notExists, sql } from 'drizzle-orm'
 import { z } from 'zod'
 import {
   agentAttachments,
@@ -38,6 +38,7 @@ import {
 } from '../db/schema.js'
 import { productionPositionRoute, registerDrama, requirePrincipal, requireTenant } from '../tenancy.js'
 import { serialByKey } from '@dreamloom/agent-runtime/serial-by-key'
+import { readDramaSnapshot, readDramaUpdates } from '../storage/script.js'
 
 function escapeLikePattern(value: string): string {
   return value.replace(/[\\%_]/g, (ch) => `\\${ch}`)
@@ -49,13 +50,6 @@ type SnapshotDto = {
   snapshotBytes: string // base64
   frontier: string
   version: string // base64
-  createdAt: number
-}
-
-type UpdateDto = {
-  dramaId: string
-  sequence: number
-  bytes: string // base64
   createdAt: number
 }
 
@@ -279,12 +273,7 @@ export function dramaRoutes(app: FastifyInstance) {
   // GET /api/dramas/:dramaId/snapshot
   app.get('/api/dramas/:dramaId/snapshot', async (request, reply) => {
     const { dramaId } = request.params as { dramaId: string }
-    const row = (
-      await db
-        .select()
-        .from(dramaSnapshot)
-        .where(eq(dramaSnapshot.dramaId, dramaId))
-    )[0]
+    const row = await readDramaSnapshot(db, dramaId)
     if (!row) return notFound(reply, 'snapshot not found')
     const dto: SnapshotDto = {
       dramaId: row.dramaId,
@@ -336,24 +325,9 @@ export function dramaRoutes(app: FastifyInstance) {
   app.get('/api/dramas/:dramaId/updates', async (request, reply) => {
     const { dramaId } = request.params as { dramaId: string }
     const { since } = request.query as { since?: string }
-    const conditions = [eq(dramaUpdates.dramaId, dramaId)]
-    if (since !== undefined) {
-      const sinceSeq = Number(since)
-      if (!Number.isInteger(sinceSeq)) return badRequest(reply, 'invalid since parameter')
-      conditions.push(gt(dramaUpdates.sequence, sinceSeq))
-    }
-    const rows = await db
-      .select()
-      .from(dramaUpdates)
-      .where(and(...conditions))
-      .orderBy(asc(dramaUpdates.sequence))
-    const updates: UpdateDto[] = rows.map((row) => ({
-      dramaId: row.dramaId,
-      sequence: row.sequence,
-      bytes: row.bytes,
-      createdAt: row.createdAt,
-    }))
-    return { updates }
+    const sinceSeq = since === undefined ? undefined : Number(since)
+    if (sinceSeq !== undefined && !Number.isInteger(sinceSeq)) return badRequest(reply, 'invalid since parameter')
+    return { updates: await readDramaUpdates(db, dramaId, sinceSeq) }
   })
 
   // POST /api/dramas/:dramaId/updates

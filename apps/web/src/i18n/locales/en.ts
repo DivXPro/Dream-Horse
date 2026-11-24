@@ -1572,6 +1572,7 @@ export const en: typeof zhCN = {
     },
   },
   storyboard: {
+    sketchStyle: 'Sketch style',
     tabs: {
       board: 'Board',
       canvas: 'Canvas',

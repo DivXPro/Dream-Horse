@@ -1550,6 +1550,7 @@ export const ja: typeof zhCN = {
     },
   },
   storyboard: {
+    sketchStyle: 'スケッチ風',
     tabs: {
       board: '絵コンテボード',
       canvas: 'キャンバス',

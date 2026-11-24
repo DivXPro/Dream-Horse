@@ -453,6 +453,8 @@ export class DramaSession {
     const shotsRecord = shotsRaw
       ? (shotsRaw.toJSON() as Record<string, Shot>)
       : undefined
+    const storyboardSketchByScene = (drama.get('storyboardSketchByScene') as LoroMap | undefined)
+      ?.toJSON() as DramaSnapshot['storyboardSketchByScene']
 
     const productionShotsRaw = drama.get('productionShots') as LoroMap | undefined
     const productionShotsRecord = productionShotsRaw
@@ -486,6 +488,9 @@ export class DramaSession {
       dramaId: dramaId as DramaId,
       episodes: episodesRecord,
       ...(shotsRecord && Object.keys(shotsRecord).length > 0 ? { shots: shotsRecord } : {}),
+      ...(storyboardSketchByScene && Object.keys(storyboardSketchByScene).length > 0
+        ? { storyboardSketchByScene }
+        : {}),
       ...(productionShotsRecord && Object.keys(productionShotsRecord).length > 0
         ? { productionShots: productionShotsRecord }
         : {}),
@@ -597,7 +602,9 @@ export class DramaSession {
     const shotsMap = getShotsMap(this.doc)
     const productionShotsMap = getProductionShotsMap(this.doc)
     const rollsMap = getProductionRollsMap(this.doc)
-    const production = this.doc.getMap(DRAMA_KEY).get('production') as LoroMap | undefined
+    const drama = this.doc.getMap(DRAMA_KEY)
+    const production = drama.get('production') as LoroMap | undefined
+    const sketchSettings = drama.get('storyboardSketchByScene') as LoroMap | undefined
 
     const shotIds = new Set<string>()
     const productionShotIds = new Set<string>()
@@ -628,7 +635,8 @@ export class DramaSession {
     }
 
     const productionIds = [...ids].filter((sceneId) => production?.get(sceneId) !== undefined)
-    if (shotIds.size + productionShotIds.size + rollIds.size + productionIds.length === 0) {
+    const sketchSettingIds = [...ids].filter((sceneId) => sketchSettings?.get(sceneId) !== undefined)
+    if (shotIds.size + productionShotIds.size + rollIds.size + productionIds.length + sketchSettingIds.length === 0) {
       return { shots: 0, productionShots: 0, productionRolls: 0 }
     }
 
@@ -641,6 +649,7 @@ export class DramaSession {
           deleteProductionNodes(this.doc, rollId)
         }
         for (const sceneId of productionIds) production?.delete(sceneId)
+        for (const sceneId of sketchSettingIds) sketchSettings?.delete(sceneId)
       },
       'deleteSceneData',
       'sys:scene-data',
@@ -654,6 +663,17 @@ export class DramaSession {
   }
 
   // ── storyboard shots ───────────────────────────────────────────────────
+
+  isSceneStoryboardSketchEnabled(sceneId: SceneId): boolean {
+    const settings = this.doc.getMap(DRAMA_KEY).get('storyboardSketchByScene') as LoroMap | undefined
+    return settings?.get(sceneId) !== false
+  }
+
+  setSceneStoryboardSketch(sceneId: SceneId, enabled: boolean): void {
+    this.transaction(() => {
+      this.doc.getMap(DRAMA_KEY).ensureMergeableMap('storyboardSketchByScene').set(sceneId, enabled)
+    }, 'setSceneStoryboardSketch')
+  }
 
   getShot(shotId: ShotId): Shot | undefined {
     const raw = getShotsMap(this.doc).get(shotId) as Shot | undefined
@@ -1381,6 +1401,13 @@ export class DramaSession {
 
     if (snapshot.productionSettings) {
       settings.set('production', { ...snapshot.productionSettings })
+    }
+
+    if (snapshot.storyboardSketchByScene) {
+      const sketchSettings = drama.ensureMergeableMap('storyboardSketchByScene')
+      for (const [sceneId, enabled] of Object.entries(snapshot.storyboardSketchByScene)) {
+        sketchSettings.set(sceneId, enabled)
+      }
     }
 
     this.doc.commit({ message: 'seed-drama', origin: SEED_ORIGIN })

@@ -863,6 +863,7 @@ export const DramaSnapshotSchema = z.object({
   dramaId: DramaIdSchema,
   episodes: z.record(EpisodeIdSchema, EpisodeSnapshotSchema),
   shots: z.record(ShotIdSchema, ShotSchema).optional(),
+  storyboardSketchByScene: z.record(SceneIdSchema, z.boolean()).optional(),
   productionShots: z.record(ProductionShotIdSchema, ProductionShotSchema).optional(),
   productionRolls: z.record(ProductionRollIdSchema, ProductionRollSchema).optional(),
   production: z.record(SceneIdSchema, SceneProductionSchema).optional(),

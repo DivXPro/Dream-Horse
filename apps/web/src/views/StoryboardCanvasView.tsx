@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { toast } from 'sonner'
 import { CaretLeft as ChevronLeft, CaretRight as ChevronRight, FileText, SquaresFour as LayoutGrid, Plus } from '@phosphor-icons/react'
 import { createId } from '@dreamloom/script-core'
 import type { EpisodeId, SceneId, Shot, ShotId } from '@dreamloom/script-core'
@@ -7,6 +8,7 @@ import { Button } from '@/components/ui/button'
 import { useTranslation } from '@/i18n/index.js'
 import { useAppRuntime } from '../runtime.js'
 import { CanvasShotCard } from '../components/CanvasShotCard.js'
+import { StoryboardSketchSwitch } from '../components/StoryboardSketchSwitch.js'
 import { panBy, shotCanvasPosition, zoomAt, type Viewport } from '../components/canvas-viewport.js'
 import { useImageGenJobs } from '../imagegen/useImageGenJobs.js'
 import { collectStoryboardReferences, shotMentionedCharacters, shotPromptText } from '../imagegen/references.js'
@@ -53,7 +55,7 @@ export function StoryboardCanvasView({
   focusShotId: ShotId | null
   onSceneChange(sceneId: SceneId): void
 }) {
-  const { session, entityStore, assetStore, imageGen } = useAppRuntime()
+  const { session, entityStore, assetStore, imageGen, persistence } = useAppRuntime()
   const { t } = useTranslation()
   useScriptLanguage()
   const projection = useScriptProjection(session, entityStore, episodeId)
@@ -256,6 +258,16 @@ export function StoryboardCanvasView({
         ...(note !== undefined ? { note } : {}),
       },
       binding: { entity: 'shot', entityId: shot.id, sceneId: shot.sceneId },
+    }, {
+      beforeSubmit: async () => {
+        // Jobs read the scene preference from the stored script, including an immediate toggle.
+        await persistence.flush()
+        if (persistence.getStatus().state === 'error') {
+          const message = t('agent.chat.scriptSyncFailed')
+          toast.error(message)
+          throw new Error(message)
+        }
+      },
     })
   }
 
@@ -268,7 +280,7 @@ export function StoryboardCanvasView({
   return (
     <div className="flex h-full flex-col" data-testid="storyboard-canvas">
       {/* toolbar */}
-      <div className="flex items-center gap-2 border-b border-border bg-sidebar px-4 py-2 backdrop-blur-xl">
+      <div className="flex flex-wrap items-center gap-2 border-b border-border bg-sidebar px-4 py-2 backdrop-blur-xl">
         <Button variant="ghost" size="icon-xs" aria-label={t('storyboard.canvas.prevScene')} onClick={() => gotoScene(-1)}>
           <ChevronLeft />
         </Button>
@@ -278,7 +290,8 @@ export function StoryboardCanvasView({
         <Button variant="ghost" size="icon-xs" aria-label={t('storyboard.canvas.nextScene')} onClick={() => gotoScene(1)}>
           <ChevronRight />
         </Button>
-        <div className="ml-auto flex items-center gap-2">
+        <div className="ml-auto flex flex-wrap items-center gap-x-3 gap-y-2">
+          <StoryboardSketchSwitch sceneId={scene.sceneId} />
           <Button
             variant={scriptOpen ? 'secondary' : 'outline'}
             size="xs"

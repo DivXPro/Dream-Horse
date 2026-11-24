@@ -4,6 +4,7 @@ import { join } from 'node:path'
 import { afterAll, beforeAll, describe, expect, test } from 'vitest'
 import type { FastifyInstance } from 'fastify'
 import { MockLanguageModelV4 } from 'ai/test'
+import { createDramaSession, createHttpDramaStore, seedFeatureFilm, snapshotRowFromSession } from '@dreamloom/script-core'
 import { imageGenJobs, videoGenJobs } from '../src/db/schema.js'
 import { buildServer } from '../src/server.js'
 import { createLocalObjectStorage } from '../src/storage/local.js'
@@ -13,7 +14,7 @@ import { ImageGenError } from '../src/imagegen/errors.js'
 import { ImageGenService } from '../src/imagegen/service.js'
 import { registerTestDramas } from './fixtures/register-dramas.js'
 
-const DRAMA_IDS = ['w-list', 'w-nothing', 'w1', 'wp', 'wr', 'w-count', 'w-count-other']
+const DRAMA_IDS = ['w-list', 'w-nothing', 'w1', 'wp', 'wr', 'w-count', 'w-count-other', 'w-sketch']
 
 // 1x1 transparent PNG
 const TINY_PNG = Buffer.from(
@@ -166,6 +167,60 @@ describe('image-gen routes', () => {
   afterAll(async () => {
     await app.close()
     rmSync(dir, { recursive: true, force: true })
+  })
+
+  test('storyboard jobs apply the saved scene sketch style across both submit routes', async () => {
+    const dramaId = 'w-sketch'
+    const store = createHttpDramaStore('/api', dramaId, async (input, init) => {
+      const response = await app.inject({
+        url: String(input),
+        method: (init?.method ?? 'GET') as 'GET' | 'PUT' | 'POST',
+        ...(init?.headers ? { headers: init.headers as Record<string, string> } : {}),
+        ...(typeof init?.body === 'string' ? { payload: init.body } : {}),
+      })
+      return new Response(response.statusCode === 204 ? null : response.body, { status: response.statusCode })
+    })
+    const shot = { episodeId: 'episode_001', description: '雨水落在信封上', order: 0, createdAt: 0 }
+    const session = createDramaSession({
+      ...seedFeatureFilm(),
+      dramaId,
+      shots: {
+        shot_sketch_1: { ...shot, id: 'shot_sketch_1', sceneId: 'scene_001' },
+        shot_sketch_2: { ...shot, id: 'shot_sketch_2', sceneId: 'scene_002' },
+      },
+    })
+    await store.writeSnapshot(snapshotRowFromSession(session))
+
+    const submit = async (route: string, sceneId: string, entityId: string) => {
+      const response = await app.inject({
+        method: 'POST',
+        url: `/api/dramas/${dramaId}/image-gen/${route}`,
+        payload: {
+          prompt: '雨水落在信封上',
+          targetAssetType: 'storyboard_shot',
+          binding: { entity: 'shot', sceneId, entityId },
+        },
+      })
+      expect(response.statusCode).toBe(200)
+      return response.json().job.request
+    }
+    const defaultJob = await submit('jobs', 'scene_001', 'shot_sketch_1')
+    expect(defaultJob.composedPrompt).toMatch(/石墨.*排线/)
+    expect(defaultJob.composedPrompt).toContain('雨水落在信封上')
+    expect(defaultJob.composedPrompt).toMatch(/圈注.*红色边框/)
+
+    const before = session.getVersionBytes()
+    session.setSceneStoryboardSketch('scene_001', false)
+    await store.appendUpdates(dramaId, [{
+      dramaId, sequence: 0, bytes: session.exportUpdateFrom(before), createdAt: 1,
+    }])
+    const disabledJob = await submit('jobs', 'scene_001', 'shot_sketch_1')
+    expect(disabledJob.prompt).toBe('雨水落在信封上')
+    expect(disabledJob.composedPrompt).toBeUndefined()
+    const disabledAgentJob = await submit('agent-jobs', 'scene_001', 'shot_sketch_1')
+    expect(disabledAgentJob.composedPrompt ?? disabledAgentJob.prompt).not.toContain('石墨')
+    expect((await submit('agent-jobs', 'scene_002', 'shot_sketch_2')).composedPrompt)
+      .toMatch(/石墨.*排线/)
   })
 
   test('sync provider: POST → succeeded with assetIds fetchable via GET /assets', async () => {
@@ -464,7 +519,7 @@ describe('image-gen routes', () => {
       url: '/api/dramas/w1/image-gen/jobs',
       payload: {
         ...jobBody,
-        targetAssetType: 'storyboard_shot',
+        targetAssetType: 'production_shot',
         prompt: 'Lin enters the harbor office',
         contentLanguage: 'en',
         brief: { artStyle: 'Noir', set: 'Harbor', characters: ['Lin'], shots: ['Wide shot'] },

@@ -1,10 +1,10 @@
 import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, expect, test, vi } from 'vitest'
-import type { EpisodeId, SceneId } from '@dreamloom/script-core'
+import type { EpisodeId } from '@dreamloom/script-core'
 import { AppRuntimeContext } from '../runtime.js'
-import type { AppRuntime } from '../runtime.js'
 import type { AgentPromptRequest } from '../agent/prompt-request.js'
 import { StoryboardView } from './StoryboardView.js'
+import { createTestRuntime } from '../../test/helpers.js'
 
 afterEach(cleanup)
 
@@ -29,17 +29,8 @@ vi.mock('@dreamloom/script-react', async (importOriginal) => {
 
 test('点击自动分镜后向 Agent 提交当前场次的创作意图,不指定内部 Skill 或工具', () => {
   const episodeId = 'episode_dark_river' as EpisodeId
-  const session = {
-    getShotsByScene: () => [],
-    getEpisodeTitle: () => '暗河',
-    getContentLanguage: () => 'zh-CN',
-    subscribe: () => () => {},
-  }
-  const runtime = {
-    session,
-    entityStore: undefined,
-    assetStore: { url: () => null },
-  } as unknown as AppRuntime
+  const runtime = createTestRuntime()
+  vi.spyOn(runtime.session, 'getContentLanguage').mockReturnValue('zh-CN')
   let submittedPrompt: AgentPromptRequest | undefined
   const onPrompt = (event: Event) => {
     submittedPrompt = (event as CustomEvent<AgentPromptRequest>).detail
@@ -96,17 +87,8 @@ test('点击自动分镜后向 Agent 提交当前场次的创作意图,不指定
 
 test('自动分镜提示词跟随剧本语言,而不是 UI 语言', () => {
   const episodeId = 'episode_dark_river' as EpisodeId
-  const session = {
-    getShotsByScene: () => [],
-    getEpisodeTitle: () => 'Dark River',
-    getContentLanguage: () => 'en',
-    subscribe: () => () => {},
-  }
-  const runtime = {
-    session,
-    entityStore: undefined,
-    assetStore: { url: () => null },
-  } as unknown as AppRuntime
+  const runtime = createTestRuntime()
+  vi.spyOn(runtime.session, 'getContentLanguage').mockReturnValue('en')
   let submittedPrompt: AgentPromptRequest | undefined
   const onPrompt = (event: Event) => {
     submittedPrompt = (event as CustomEvent<AgentPromptRequest>).detail

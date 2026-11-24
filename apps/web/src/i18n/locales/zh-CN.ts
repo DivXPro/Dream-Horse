@@ -1487,6 +1487,7 @@ export const zhCN = {
     },
   },
   storyboard: {
+    sketchStyle: '素描风格',
     tabs: {
       board: '分镜板',
       canvas: '画布',

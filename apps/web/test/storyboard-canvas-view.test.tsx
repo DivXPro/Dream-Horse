@@ -47,6 +47,9 @@ test('renders current scene shots at grid positions, toolbar shows scene heading
 
 test('分镜生图按 provider 上限截断布景与角色参考，并保留单画面说明', async () => {
   const runtime = createTestRuntime()
+  let finishSync!: () => void
+  const sync = new Promise<void>((resolve) => { finishSync = resolve })
+  runtime.persistence.flush = () => sync
   const set = runtime.entityStore.getSet('set_001')!
   runtime.entityStore.upsertSet({
     ...set,
@@ -115,8 +118,12 @@ test('分镜生图按 provider 上限截断布景与角色参考，并保留单�
   })
 
   // 直出模式:点击卡片「生成」直接出图,不弹提示词编辑弹窗。
+  fireEvent.click(screen.getByRole('switch', { name: '素描风格' }))
   fireEvent.click(await screen.findByTestId('shot-image-gen'))
   expect(screen.queryByRole('dialog')).toBeNull()
+  expect(screen.getByTestId('shot-image-gen')).toBeDisabled()
+  expect(posted).toHaveLength(0)
+  finishSync()
   await waitFor(() => expect(posted).toHaveLength(1))
   expect(posted[0]).toMatchObject({
     referenceAssetIds: ['asset_loc', 'asset_multi', 'asset_avatar'],

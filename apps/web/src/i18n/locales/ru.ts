@@ -1554,6 +1554,7 @@ export const ru: typeof zhCN = {
     },
   },
   storyboard: {
+    sketchStyle: 'Стиль эскиза',
     tabs: {
       board: 'Раскадровка',
       canvas: 'Холст',

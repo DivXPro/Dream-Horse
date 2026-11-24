@@ -114,7 +114,7 @@ export function useImageGenJobs(config: ImageGenClientConfig | null) {
 
   const createJob = useCallback(async (
     body: CreateImageJobBody,
-    options?: { agent?: boolean },
+    options?: { agent?: boolean; beforeSubmit?: () => Promise<void> },
   ): Promise<ImageGenJobDto> => {
     const c = configRef.current
     if (!c) throw new Error('image generation is not configured')
@@ -136,6 +136,7 @@ export function useImageGenJobs(config: ImageGenClientConfig | null) {
     }
     setJobs((prev) => [optimistic, ...prev])
     try {
+      if (options?.beforeSubmit) await options.beforeSubmit()
       const submit = options?.agent === false ? createImageJob : createAgentJob
       const contentLanguage = c.contentLanguage?.()
       const job = await submit(

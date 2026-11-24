@@ -40,6 +40,22 @@ function productionShot(overrides: Partial<ProductionShot> = {}): ProductionShot
 }
 
 describe('scene data cleanup', () => {
+  it('restores an individual scene’s sketch setting from updates and snapshots', () => {
+    const seed = seedFeatureFilm()
+    const session = createDramaSession(seed)
+    const before = session.getVersionBytes()
+    expect(session.isSceneStoryboardSketchEnabled('scene_001')).toBe(true)
+    session.setSceneStoryboardSketch('scene_001', false)
+
+    const replica = createDramaSession(seed)
+    replica.importUpdate(session.exportUpdateFrom(before))
+    const restored = createDramaSession(replica.exportSnapshot())
+    expect(restored.isSceneStoryboardSketchEnabled('scene_001')).toBe(false)
+    expect(restored.isSceneStoryboardSketchEnabled('scene_002')).toBe(true)
+    restored.deleteSceneData(['scene_001'])
+    expect(restored.isSceneStoryboardSketchEnabled('scene_001')).toBe(true)
+  })
+
   it('removes storyboard and production data for removed scene ids', () => {
     const session = createDramaSession(seedFeatureFilm())
     session.upsertShot(shot())

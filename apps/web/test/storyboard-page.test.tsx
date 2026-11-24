@@ -76,6 +76,26 @@ test('clicking 打开 in a scene header jumps to the canvas with that scene', ()
   expect(location.hash).toBe('#/dramas/dreamloom/storyboard/episode_001/canvas/scene_002')
 })
 
+test('素描风格默认开启，分镜板和画布共享同一场次的设置', () => {
+  renderWithRuntime(<StoryboardPage episodeId="episode_001" />)
+  const sceneOne = within(screen.getByTestId('scene-strip-scene_001'))
+  const sceneTwo = within(screen.getByTestId('scene-strip-scene_002'))
+  const sketchSwitch = (view: ReturnType<typeof within>) => view.getByRole('switch', { name: '素描风格' })
+  expect(sketchSwitch(sceneOne)).toBeChecked()
+  expect(sketchSwitch(sceneTwo)).toBeChecked()
+
+  fireEvent.click(sketchSwitch(sceneOne))
+  expect(sketchSwitch(sceneOne)).not.toBeChecked()
+  expect(sketchSwitch(sceneTwo)).toBeChecked()
+
+  fireEvent.click(sceneOne.getByRole('button', { name: '打开' }))
+  const canvas = within(screen.getByTestId('storyboard-canvas'))
+  expect(sketchSwitch(canvas)).not.toBeChecked()
+  fireEvent.click(sketchSwitch(canvas))
+  fireEvent.click(screen.getByRole('tab', { name: '分镜板' }))
+  expect(sketchSwitch(within(screen.getByTestId('scene-strip-scene_001')))).toBeChecked()
+})
+
 test('a canvas deep link opens the canvas with the URL scene', () => {
   location.hash = '#/dramas/dreamloom/storyboard/episode_001/canvas/scene_002'
   renderWithRuntime(<StoryboardPage episodeId={'episode_001' as never} />)

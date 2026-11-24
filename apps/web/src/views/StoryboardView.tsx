@@ -8,6 +8,7 @@ import { useTranslation } from '@/i18n/index.js'
 import { requestAgentPrompt } from '../agent/prompt-request.js'
 import { useAppRuntime } from '../runtime.js'
 import { ShotCard } from '../components/ShotCard.js'
+import { StoryboardSketchSwitch } from '../components/StoryboardSketchSwitch.js'
 import { buildAutoStoryboardRequestText } from './storyboard-prompt.js'
 
 const pad = (value: number) => String(value).padStart(2, '0')
@@ -21,9 +22,9 @@ function shotNumber(sceneOrder: number, shotOrder: number): string {
  * The storyboard sub-view: scenes stacked vertically as framed panels, each
  * panel's shots in a horizontal scrollable row.
  * Layout follows Laper's board — a clapper-stripe-topped header holding the
- * scene's SCENE/I/E/SET/D·N label grid and the only two header actions
+ * scene's SCENE/I/E/SET/D·N label grid, sketch setting, and header actions
  * (打开 jumps to the canvas, 自动分镜 asks Dream Loom to storyboard the scene) — rotated
- * so shots run horizontally. The board is the read-only overview: cards don't
+ * so shots run horizontally. The board is an overview: cards don't
  * edit here, clicking one opens the canvas focused on that shot, and 新增
  * creates the shot immediately then jumps there the same way. Shot metadata
  * is read straight from the session CRDT and re-derived on every session
@@ -104,7 +105,7 @@ export function StoryboardView({
                     {/* Divider lives on the content wrapper so the stripe
                         spans the full width of the head zone above it. Info
                         content is vertically centered in the zone. */}
-                    <div className="flex h-36 flex-col justify-center gap-3 border-r border-border px-3">
+                    <div className="flex min-h-36 flex-col justify-center gap-2 border-r border-border px-3 py-2">
                       <dl className="grid grid-cols-2 gap-x-4 gap-y-2">
                         <div className="min-w-0">
                           <dt className="text-[10px] font-medium uppercase tracking-widest text-muted-foreground">
@@ -144,6 +145,7 @@ export function StoryboardView({
                           <dd className="truncate text-sm font-semibold">{timeOfDayLabel(scene.timeOfDay)}</dd>
                         </div>
                       </dl>
+                      <StoryboardSketchSwitch sceneId={scene.sceneId} />
                       <div className="mb-0 flex items-center gap-2">
                         {onOpenScene && (
                           <Button
