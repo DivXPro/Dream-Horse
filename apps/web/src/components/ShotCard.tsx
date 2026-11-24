@@ -22,15 +22,16 @@ export function ShotCard({ shot, number, imageUrl, onOpen }: ShotCardProps) {
   return (
     <div
       data-testid={`shot-card-${shot.id}`}
-      className={`w-64 shrink-0 self-stretch overflow-hidden rounded-xl bg-card ring-1 ring-foreground/10 ${
+      className={`relative min-h-36 w-64 shrink-0 self-stretch overflow-hidden rounded-xl bg-card ring-1 ring-foreground/10 ${
         onOpen ? 'cursor-pointer transition-colors hover:bg-accent/40' : ''
       }`}
       onClick={() => onOpen?.()}
     >
+      {/* The thumbnail fills the card without sizing the horizontal row. */}
       <ImageArea
         imageUrl={imageUrl}
         alt={label}
-        className="h-full min-h-36"
+        className="absolute inset-0"
         badge={
           <span className="absolute left-2 top-2 rounded-md bg-background/85 px-1.5 py-0.5 text-xs font-semibold tracking-wide">
             {label}
