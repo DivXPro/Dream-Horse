@@ -1,5 +1,4 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import { ArrowLeft } from '@phosphor-icons/react'
 import { toast } from 'sonner'
 import {
   CameraScene,
@@ -39,8 +38,9 @@ type LoadedSceneProps = {
 } & EditorOutputProps
 
 type EditorOutputProps = {
+  returnHash?: string
   onSaveExport?: CameraStudioSaveExport
-  productionActions?: ReactNode
+  productionExportStatus?: ReactNode
   onLoadingChange?: ((loading: boolean) => void) | undefined
 }
 
@@ -66,12 +66,14 @@ function StageEditorContent({
   session,
   onReload,
   portalContainer,
+  returnHash,
   onSaveExport,
-  productionActions,
+  productionExportStatus,
   onLoadingChange,
 }: LoadedSceneProps & { portalContainer: HTMLElement }) {
   const { t, i18n } = useTranslation()
   const { scene, state } = session
+  const sceneHash = location.hash
   const [status, setStatus] = useState<'saved' | 'saving' | 'error' | 'conflict'>('saved')
   const [remoteRevision, setRemoteRevision] = useState(0)
   const remoteChanged = remoteRevision > session.revision()
@@ -117,6 +119,9 @@ function StageEditorContent({
     storage,
     assets: { baseUrl: CAMERA_CATALOG_URL },
     ...(onSaveExport ? { onSaveExport } : {}),
+    ...(returnHash ? {
+      onSceneClosed: () => { if (location.hash === sceneHash) location.hash = returnHash },
+    } : {}),
     onError: (error) => toast.error(error.message),
     sync: false,
     scene: { includeDemoModel: false },
@@ -179,7 +184,7 @@ function StageEditorContent({
   return (
     <>
       <div className="absolute top-2 right-2 z-30 flex items-center gap-2 rounded-md bg-background/90 px-3 py-1.5 text-xs shadow-sm">
-        {productionActions}
+        {productionExportStatus}
         <span role="status" data-testid="stage-save-status" data-save-status={status}>{t(`stage.editor.saveStatus.${status}`)}</span>
         {remoteChanged && status !== 'conflict' && <span role="status">{t('stage.editor.remoteChanged')}</span>}
         {status === 'error' && (
@@ -246,21 +251,10 @@ export function StageEditorView({ sceneId, productionOrigin, onLoadingChange }: 
   const returnHash = productionOrigin
     ? buildHash({ name: 'production', dramaId, ...productionOrigin })
     : undefined
-  const productionActions = returnHash && (
-    <>
-      <span role="status" className="text-muted-foreground">
-        {t(savingExports > 0 ? 'production.media.savingExport' : 'production.media.exportDestination')}
-      </span>
-      <Button
-        size="sm"
-        variant="ghost"
-        disabled={savingExports > 0}
-        onClick={() => { location.hash = returnHash }}
-      >
-        <ArrowLeft />
-        {t('production.media.backToProduction')}
-      </Button>
-    </>
+  const productionExportStatus = returnHash && (
+    <span role="status" className="text-muted-foreground">
+      {t(savingExports > 0 ? 'production.media.savingExport' : 'production.media.exportDestination')}
+    </span>
   )
 
   if (window.dreamloomCamera) {
@@ -272,7 +266,7 @@ export function StageEditorView({ sceneId, productionOrigin, onLoadingChange }: 
         libraryBaseUrl={libraryBaseUrl}
         ipc={window.dreamloomCamera}
         onLoadingChange={onLoadingChange}
-        {...(returnHash ? { returnHash, saveProductionExport, productionActions } : {})}
+        {...(returnHash ? { returnHash, saveProductionExport, productionExportStatus } : {})}
       />
     )
   }
@@ -282,14 +276,14 @@ export function StageEditorView({ sceneId, productionOrigin, onLoadingChange }: 
       key={sceneUrl}
       sceneUrl={sceneUrl}
       onLoadingChange={onLoadingChange}
-      {...(returnHash ? { returnHash, onSaveExport: saveProductionExport, productionActions } : {})}
+      {...(returnHash ? { returnHash, onSaveExport: saveProductionExport, productionExportStatus } : {})}
     />
   )
 }
 
-function StageSceneLoader({ sceneUrl, returnHash, ...output }: EditorOutputProps & { sceneUrl: string; returnHash?: string }) {
+function StageSceneLoader({ sceneUrl, ...output }: EditorOutputProps & { sceneUrl: string }) {
   const { t } = useTranslation()
-  const { onLoadingChange } = output
+  const { onLoadingChange, returnHash } = output
   const [session, setSession] = useState<StageSceneSession | null>(null)
   const [error, setError] = useState<unknown>(null)
 

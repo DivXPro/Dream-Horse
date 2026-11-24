@@ -6,7 +6,7 @@ import {
   seedFeatureFilmEntities,
 } from '@dreamloom/script-core'
 import type { ProductionRoll, StageSceneDocument } from '@dreamloom/script-core'
-import type { CameraStudioExport } from '@dreamerbird/camera-studio'
+import type { CameraSceneProps, CameraStudioExport } from '@dreamerbird/camera-studio'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { LOCAL_ACCOUNT } from '../account/api.js'
 import { AppShell } from '../components/AppShell.js'
@@ -20,6 +20,7 @@ type StudioConfig = {
   project: string
   state: { initialState: unknown; onStateChange: (content: unknown) => Promise<void> }
   onSaveExport?: (output: CameraStudioExport) => Promise<void>
+  onSceneClosed?: (event: { projectId: string }) => void
 }
 
 const camera = vi.hoisted(() => {
@@ -36,8 +37,11 @@ const camera = vi.hoisted(() => {
 })
 
 vi.mock('@dreamerbird/camera-studio', () => ({
-  CameraScene: ({ project }: { project: { id: string } }) => (
-    <div data-testid="camera-scene">{project.id}</div>
+  CameraScene: ({ project, onCloseScene }: Pick<CameraSceneProps, 'onCloseScene'> & { project: { id: string } }) => (
+    <div data-testid="camera-scene">
+      {project.id}
+      {onCloseScene && <button onClick={onCloseScene}>退出场景</button>}
+    </div>
   ),
   useCameraStudio: (config: StudioConfig) => {
     if (!camera.boot) {
@@ -47,7 +51,10 @@ vi.mock('@dreamerbird/camera-studio', () => ({
     return {
       ready: true,
       error: undefined,
-      sceneProps: { project: { id: camera.boot.project } },
+      sceneProps: {
+        project: { id: camera.boot.project },
+        onCloseScene: config.onSceneClosed && (() => config.onSceneClosed?.({ projectId: config.project })),
+      },
       flushState: camera.flushState,
       hasTemporaryChanges: camera.hasTemporaryChanges,
     }
@@ -234,7 +241,8 @@ test('从制片进入的摄影棚将静帧和视频保存到来源胶片', async
   ])
   expect(session.getProductionRoll(otherRoll.id)?.imageNodes).toBeUndefined()
   expect(session.getProductionRoll(otherRoll.id)?.videoNodes).toBeUndefined()
-  fireEvent.click(screen.getByRole('button', { name: '返回制片画布' }))
+  fireEvent.click(screen.getByRole('button', { name: '退出场景' }))
+  expect(screen.queryByRole('button', { name: '返回制片画布' })).not.toBeInTheDocument()
   expect(location.hash).toBe('#/dramas/w1/production/episode_001/scene_001?roll=roll_origin')
 })
 

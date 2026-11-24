@@ -25,13 +25,13 @@ type Props = {
   libraryBaseUrl: string
   ipc: CameraIpc
   returnHash?: string
-  productionActions?: ReactNode
+  productionExportStatus?: ReactNode
   saveProductionExport?: (output: ProductionMediaInput) => Promise<void>
   onLoadingChange?: ((loading: boolean) => void) | undefined
 }
 type SaveStatus = 'saved' | 'saving' | 'error' | 'conflict'
 
-export function DesktopStageEditor({ sceneId, dramaId, libraryBaseUrl, ipc, returnHash, productionActions, saveProductionExport, onLoadingChange }: Props) {
+export function DesktopStageEditor({ sceneId, dramaId, libraryBaseUrl, ipc, returnHash, productionExportStatus, saveProductionExport, onLoadingChange }: Props) {
   const { t } = useTranslation()
   const i18n = getI18n()
   const frame = useRef<HTMLElement>(null)
@@ -239,7 +239,7 @@ export function DesktopStageEditor({ sceneId, dramaId, libraryBaseUrl, ipc, retu
   return (
     <main ref={frame} className="stage-editor relative isolate min-h-0 flex-1 overflow-hidden" data-stage-editor={sceneId} data-testid="stage-editor">
       <div className="absolute top-2 right-2 z-30 flex items-center gap-2 rounded-md bg-background/90 px-3 py-1.5 text-xs shadow-sm">
-        {productionActions}
+        {productionExportStatus}
         <span role="status" data-testid="stage-save-status" data-save-status={status}>{t(`stage.editor.saveStatus.${status}`)}</span>
         {(status === 'error' || status === 'conflict') && (
           <Button size="sm" variant="outline" onClick={() => void retry.current().catch(() => {})}>{t('common.retry')}</Button>
@@ -250,6 +250,11 @@ export function DesktopStageEditor({ sceneId, dramaId, libraryBaseUrl, ipc, retu
           <h1>{t('stage.editor.loadFailed')}</h1>
           <p>{error}</p>
           <Button size="sm" variant="outline" onClick={() => setOpenAttempt((attempt) => attempt + 1)}>{t('common.retry')}</Button>
+          {returnHash && (
+            <Button size="sm" variant="outline" onClick={() => { location.hash = returnHash }}>
+              {t('production.media.backToProduction')}
+            </Button>
+          )}
         </div>
       ) : null}
       <section ref={canvas} className="stage-editor-canvas h-full" aria-label={t('stage.editor.canvasAria')} />
