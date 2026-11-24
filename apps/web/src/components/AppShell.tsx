@@ -1,4 +1,4 @@
-import { lazy, Suspense, useCallback, useContext, useEffect, useSyncExternalStore, useState } from 'react'
+import { lazy, Suspense, useCallback, useContext, useEffect, useLayoutEffect, useSyncExternalStore, useState } from 'react'
 import { ArrowLeft, Cube as Box, BookOpenText, Check, FilmScript, FilmStrip, Folders, Globe as Earth, FolderOpen, Images, MaskHappy, Package, Park, Plus } from '@phosphor-icons/react'
 import { Button } from '@/components/ui/button'
 import {
@@ -32,6 +32,8 @@ import { CreateDramaDialog } from './CreateDramaDialog.js'
 import { PiChat } from '../agent/PiChat.js'
 import { Toaster } from './ui/sonner.js'
 import { AccountMenu } from './AccountMenu.js'
+import { WorkspaceLoading } from './WorkspaceLoading.js'
+import { useMinimumLoading, type WorkspaceLoadingTiming } from './useMinimumLoading.js'
 import { StageEditorErrorBoundary } from '../stage/StageEditorErrorBoundary.js'
 import { WritingStartView } from '../views/WritingStartView.js'
 
@@ -51,8 +53,60 @@ const modules = [
 
 const emptySubscribe = () => () => {}
 
+function StageEditorSuspenseFallback({ onLoadingChange }: { onLoadingChange: (loading: boolean) => void }) {
+  useLayoutEffect(() => onLoadingChange(true), [onLoadingChange])
+  return null
+}
+
+function StageEditorEntry({ sceneId, canMountEditor, initialTiming }: {
+  sceneId: string
+  canMountEditor: boolean
+  initialTiming?: WorkspaceLoadingTiming | undefined
+}) {
+  const { t } = useTranslation()
+  const [timing] = useState<WorkspaceLoadingTiming>(() => ({ ...initialTiming }))
+  const [loading, setLoading] = useState(true)
+  const [entered, setEntered] = useState(false)
+  const pending = loading || !canMountEditor
+  const showLoading = useMinimumLoading(!entered && pending, timing)
+
+  useLayoutEffect(() => {
+    // The boot clock only carries into the first editor entry.
+    if (initialTiming) delete initialTiming.startedAt
+  }, [initialTiming])
+
+  useLayoutEffect(() => {
+    if (!showLoading) setEntered(true)
+  }, [showLoading])
+
+  return (
+    <div className="relative flex min-h-0 flex-1 flex-col">
+      <div inert={pending || showLoading} className="relative z-0 flex min-h-0 flex-1 flex-col">
+        {canMountEditor && (
+          <StageEditorErrorBoundary onError={() => setLoading(false)}>
+            <Suspense fallback={<StageEditorSuspenseFallback onLoadingChange={setLoading} />}>
+              <StageEditorView sceneId={sceneId} onLoadingChange={setLoading} />
+            </Suspense>
+          </StageEditorErrorBoundary>
+        )}
+      </div>
+      {showLoading ? (
+        <WorkspaceLoading
+          label={t(canMountEditor ? 'shell.loading.editor' : 'stage.editor.sceneLoading')}
+          className="fixed inset-0 z-[60]"
+        />
+      ) : pending ? (
+        <p role="status" className="absolute inset-x-0 top-0 p-6 text-sm text-muted-foreground">{t('shell.loading.editor')}</p>
+      ) : null}
+    </div>
+  )
+}
+
 /** Catalog navigation stays in the sidebar; drama modules stay horizontal. */
-export function AppShell({ onSelectDrama }: { onSelectDrama?: (dramaId: string) => void }) {
+export function AppShell({ onSelectDrama, stageLoadingTiming }: {
+  onSelectDrama?: (dramaId: string) => void
+  stageLoadingTiming?: WorkspaceLoadingTiming | undefined
+}) {
   const { route, navigate } = useHashRoute()
   const { t } = useTranslation()
   const runtime = useContext(AppRuntimeContext)
@@ -251,11 +305,12 @@ export function AppShell({ onSelectDrama }: { onSelectDrama?: (dramaId: string) 
             />
           )
         ) : route.name === 'stageEditor' ? (
-          <StageEditorErrorBoundary key={route.sceneId}>
-            <Suspense fallback={<main className="p-6 text-muted-foreground">{t('shell.loading.editor')}</main>}>
-              <StageEditorView sceneId={route.sceneId} />
-            </Suspense>
-          </StageEditorErrorBoundary>
+          <StageEditorEntry
+            key={route.sceneId}
+            sceneId={route.sceneId}
+            canMountEditor={runtime !== null}
+            initialTiming={stageLoadingTiming}
+          />
         ) : (
           <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
             <header className="flex h-12 shrink-0 items-center border-b border-border bg-sidebar backdrop-blur-xl">

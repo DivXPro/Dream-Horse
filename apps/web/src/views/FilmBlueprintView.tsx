@@ -317,7 +317,7 @@ export function FilmBlueprintView({
       )}
 
       {loading ? (
-        <p className="mt-8 text-sm text-muted-foreground">{t('outline.loading')}</p>
+        <p className="mt-8 text-sm text-muted-foreground" role="status">{t('outline.loading')}</p>
       ) : (
         <>
           <section className="mt-8 rounded-2xl border border-border bg-card p-5 shadow-sm">

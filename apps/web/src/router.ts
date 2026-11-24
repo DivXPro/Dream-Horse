@@ -73,7 +73,7 @@ export function dramaIdFromHash(hash = location.hash): string | null {
   return match?.[1] ? decodeURIComponent(match[1]) : null
 }
 
-function parseHash(hash = resolveHash()): AppRoute {
+export function parseHash(hash = resolveHash()): AppRoute {
   const parts = hash.split('?')
   const path = parts[0] || '#/'
   const query = parts[1]

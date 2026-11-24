@@ -188,6 +188,26 @@ test('⌘, opens the settings route', async () => {
   expect(location.hash).toBe('#/settings')
 })
 
+test('切到制片时单独提示内容加载，位置读取完即显示画布', async () => {
+  location.hash = '#/dramas/dreamloom'
+  let finishLoading!: (position: null) => void
+  const pending = new Promise<null>((resolve) => { finishLoading = resolve })
+  const runtime = {
+    ...createTestRuntime(),
+    productionPosition: { load: () => pending, save: vi.fn() },
+  }
+  render(<AppRuntimeContext.Provider value={runtime}><AppShell /></AppRuntimeContext.Provider>)
+
+  const navigation = await screen.findByRole('navigation', { name: '剧目模块导航' })
+  fireEvent.click(within(navigation).getByRole('button', { name: '制片' }))
+  expect(navigation).toBeVisible()
+  expect(within(screen.getByRole('main')).getByText('加载中…')).toBeVisible()
+  expect(screen.queryByText('Loading', { exact: true })).not.toBeInTheDocument()
+
+  await act(async () => { finishLoading(null) })
+  expect(screen.getByTestId('production-view')).toBeInTheDocument()
+})
+
 test('道具导航展示实时数量并打开道具库', async () => {
   const runtime = createTestRuntime()
   act(() => {

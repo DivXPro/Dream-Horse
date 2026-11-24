@@ -1,6 +1,6 @@
 import '@testing-library/jest-dom/vitest'
 import { beforeEach, describe, expect, test, vi } from 'vitest'
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import {
   createMemoryEntityStore,
   createDramaSession,
@@ -54,6 +54,40 @@ function currentEpisodeMenu() {
   const currentRow = within(list).getByRole('button', { current: 'page' }).closest('li')!
   return within(currentRow).getByRole('button', { name: '集操作' })
 }
+
+test.each([200, 1200])('剧目启动耗时 %i ms 时，Loading 显示至少一秒', async (bootDuration) => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] })
+  const boot = vi.mocked(bootApp).getMockImplementation()!
+  let finishBoot!: () => void
+  const pending = new Promise<void>((resolve) => { finishBoot = resolve })
+  vi.mocked(bootApp).mockImplementationOnce(async (...args) => {
+    await pending
+    return boot(...args)
+  })
+
+  try {
+    render(<App />)
+    const loading = screen.getByRole('status')
+    expect(loading).toHaveTextContent('正在加载剧目…')
+    expect(within(loading).getByText('Loading')).toBeVisible()
+    const avatars = loading.querySelectorAll('img')
+    expect(avatars).toHaveLength(1)
+    expect(avatars[0]).toHaveAttribute('src', expect.stringMatching(/^\/agent-avatars\/agent-\d+\.svg$/))
+
+    act(() => vi.advanceTimersByTime(bootDuration))
+    await act(async () => { finishBoot() })
+    if (bootDuration < 1000) {
+      act(() => vi.advanceTimersByTime(999 - bootDuration))
+      expect(loading).toBeInTheDocument()
+      await act(async () => { await vi.advanceTimersByTimeAsync(1) })
+    }
+    expect(screen.getByRole('navigation', { name: '剧目模块导航' })).toBeInTheDocument()
+    expect(loading).not.toBeInTheDocument()
+  } finally {
+    finishBoot()
+    vi.useRealTimers()
+  }
+})
 
 test('剧目不存在时提示「剧目不存在」而不是服务未启动', async () => {
   vi.mocked(bootApp).mockRejectedValueOnce(new DramaNotFoundError('dreamloom'))

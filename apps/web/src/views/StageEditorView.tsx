@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { toast } from 'sonner'
 import {
   CameraScene,
@@ -40,6 +40,7 @@ type LoadedSceneProps = {
   sceneUrl: string
   session: StageSceneSession
   onReload(session: StageSceneSession): void
+  onLoadingChange?: ((loading: boolean) => void) | undefined
 }
 
 function LoadedStageEditor(props: LoadedSceneProps) {
@@ -64,6 +65,7 @@ function StageEditorContent({
   session,
   onReload,
   portalContainer,
+  onLoadingChange,
 }: LoadedSceneProps & { portalContainer: HTMLElement }) {
   const { t } = useTranslation()
   const { scene, state } = session
@@ -160,6 +162,8 @@ function StageEditorContent({
 
   studioRef.current = studio
 
+  useLayoutEffect(() => onLoadingChange?.(!studio.ready), [onLoadingChange, studio.ready])
+
   if (studio.error) throw studio.error
   return (
     <>
@@ -174,15 +178,19 @@ function StageEditorContent({
         )}
       </div>
       <section className="stage-editor-canvas h-full" aria-label={t('stage.editor.canvasAria')}>
-        {studio.ready ? <CameraScene {...studio.sceneProps} /> : <div className="p-6 text-muted-foreground">{t('stage.editor.editorLoading')}</div>}
+        {studio.ready && <CameraScene {...studio.sceneProps} />}
       </section>
     </>
   )
 }
 
 function SceneBootGate(props: LoadedSceneProps) {
-  const { t } = useTranslation()
+  const { onLoadingChange } = props
   const [ready, setReady] = useState(false)
+
+  useLayoutEffect(() => {
+    if (!ready) onLoadingChange?.(true)
+  }, [onLoadingChange, ready])
 
   useEffect(() => {
     let active = true
@@ -192,17 +200,23 @@ function SceneBootGate(props: LoadedSceneProps) {
     return () => { active = false }
   }, [])
 
-  if (!ready) return <main className="p-6 text-muted-foreground">{t('stage.editor.editorLoading')}</main>
+  if (!ready) return null
   return <LoadedStageEditor {...props} />
 }
 
-export function StageEditorView({ sceneId }: { sceneId: string }) {
+export function StageEditorView({ sceneId, onLoadingChange }: {
+  sceneId: string
+  onLoadingChange?: (loading: boolean) => void
+}) {
   const { dramaId } = useAppRuntime()
   const sceneUrl = stageSceneUrl({ baseUrl: libraryBaseUrl, dramaId }, sceneId)
-  return <StageSceneLoader key={sceneUrl} sceneUrl={sceneUrl} />
+  return <StageSceneLoader key={sceneUrl} sceneUrl={sceneUrl} onLoadingChange={onLoadingChange} />
 }
 
-function StageSceneLoader({ sceneUrl }: { sceneUrl: string }) {
+function StageSceneLoader({ sceneUrl, onLoadingChange }: {
+  sceneUrl: string
+  onLoadingChange?: ((loading: boolean) => void) | undefined
+}) {
   const { t } = useTranslation()
   const [session, setSession] = useState<StageSceneSession | null>(null)
   const [error, setError] = useState<unknown>(null)
@@ -216,6 +230,10 @@ function StageSceneLoader({ sceneUrl }: { sceneUrl: string }) {
     return () => { disposed = true }
   }, [sceneUrl])
 
+  useLayoutEffect(() => {
+    if (!session || error) onLoadingChange?.(!error)
+  }, [error, onLoadingChange, session])
+
   if (error) {
     return (
       <main className="flex min-h-0 flex-1 items-center justify-center p-6">
@@ -227,6 +245,14 @@ function StageSceneLoader({ sceneUrl }: { sceneUrl: string }) {
       </main>
     )
   }
-  if (!session) return <main className="p-6 text-muted-foreground">{t('stage.editor.sceneLoading')}</main>
-  return <SceneBootGate key={session.scene.revision} sceneUrl={sceneUrl} session={session} onReload={setSession} />
+  if (!session) return null
+  return (
+    <SceneBootGate
+      key={session.scene.revision}
+      sceneUrl={sceneUrl}
+      session={session}
+      onReload={setSession}
+      onLoadingChange={onLoadingChange}
+    />
+  )
 }

@@ -128,7 +128,7 @@ export function PortalView({
                 <Button variant="outline" size="sm" className="mt-3" onClick={onRetry}>{t('common.retry')}</Button>
               </div>
             ) : loading ? (
-              <div className="rounded-xl border bg-card p-5 text-sm text-muted-foreground">{t('media.portal.loading')}</div>
+              <div className="rounded-xl border bg-card p-5 text-sm text-muted-foreground" role="status">{t('media.portal.loading')}</div>
             ) : (
               <div role="list" aria-label={t('media.portal.listAria')} className="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-4">
                 <article role="listitem">

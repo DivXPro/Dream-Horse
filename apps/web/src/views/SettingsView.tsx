@@ -489,7 +489,7 @@ export function SettingsView() {
 
         {loading || !view || !draft ? (
           loading ? (
-            <div className="mt-6 rounded-xl border bg-card p-5 text-sm text-muted-foreground">{t('settings.loading')}</div>
+            <div className="mt-6 rounded-xl border bg-card p-5 text-sm text-muted-foreground" role="status">{t('settings.loading')}</div>
           ) : null
         ) : (
           <>

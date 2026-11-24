@@ -263,7 +263,7 @@ export function StageGlobalView({ dramas, fetchFn }: StageGlobalViewProps) {
                 <Button variant="outline" size="sm" className="mt-3" onClick={() => void loadScenes()}>{t('stage.views.global.retry')}</Button>
               </div>
             ) : loading ? (
-              <div className="rounded-xl border bg-card p-5 text-sm text-muted-foreground">{t('stage.views.global.loadingScenes')}</div>
+              <div className="rounded-xl border bg-card p-5 text-sm text-muted-foreground" role="status">{t('stage.views.global.loadingScenes')}</div>
             ) : scenes.length === 0 ? (
               <EmptyCatalog title={t('stage.views.global.noGlobalScenesTitle')} description={t('stage.views.global.noGlobalScenesDesc')} />
             ) : (

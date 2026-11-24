@@ -1,0 +1,23 @@
+.workspace-loading__word {
+  color: var(--foreground);
+  --loading-highlight: #348476;
+}
+
+.dark .workspace-loading__word {
+  --loading-highlight: #85d5c5;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .workspace-loading__word {
+    color: transparent;
+    background-image: linear-gradient(105deg, var(--foreground) 38%, var(--loading-highlight) 50%, var(--foreground) 62%);
+    background-size: 250% 100%;
+    background-clip: text;
+    animation: workspace-loading-sweep 1.8s linear infinite;
+  }
+}
+
+@keyframes workspace-loading-sweep {
+  from { background-position: 100% 0; }
+  78%, to { background-position: 0 0; }
+}

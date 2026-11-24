@@ -7,6 +7,8 @@ import {
 } from '@dreamloom/script-core'
 import type { StageSceneDocument } from '@dreamloom/script-core'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
+import { LOCAL_ACCOUNT } from '../account/api.js'
+import { AppShell } from '../components/AppShell.js'
 import { AppRuntimeContext } from '../runtime.js'
 import type { AppRuntime } from '../runtime.js'
 import { listStageScenes, publishStageScene } from '../stage/api.js'
@@ -148,6 +150,45 @@ beforeEach(() => {
 })
 
 afterEach(() => vi.unstubAllGlobals())
+
+test('opening the stage reuses the boot loading time and prepares the editor before the overlay clears', async () => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] })
+  const previousHash = location.hash
+  location.hash = '#/stage/scene_A'
+  const scene = deferred<Response>()
+  fetchScene.mockImplementation(async (input) => {
+    const url = String(input)
+    if (url.endsWith('/scenes3d/scene_A')) return scene.promise
+    if (url.endsWith('/account')) return Response.json(LOCAL_ACCOUNT)
+    if (url.endsWith('/dramas')) return Response.json({ dramas: [] })
+    return new Response(null, { status: 404 })
+  })
+  const timing = { startedAt: performance.now() - 600 }
+  const view = render(
+    <AppRuntimeContext.Provider value={runtime}>
+      <AppShell stageLoadingTiming={timing} />
+    </AppRuntimeContext.Provider>,
+  )
+
+  try {
+    const loading = screen.getByText('Loading', { exact: true })
+    await act(async () => {
+      await import('./StageEditorView.js')
+      scene.resolve(sceneResponse(scenes.scene_A!))
+    })
+    expect(screen.getByTestId('camera-scene')).toBeInTheDocument()
+    expect(loading).toBeVisible()
+
+    act(() => vi.advanceTimersByTime(399))
+    expect(loading).toBeVisible()
+    act(() => vi.advanceTimersByTime(1))
+    expect(loading).not.toBeInTheDocument()
+  } finally {
+    view.unmount()
+    location.hash = previousHash
+    vi.useRealTimers()
+  }
+})
 
 function expectPatch(sceneId: string, revision: number, value: string) {
   const [url, request] = fetchScene.mock.lastCall!

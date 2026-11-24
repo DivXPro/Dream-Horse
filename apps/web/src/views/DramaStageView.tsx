@@ -229,7 +229,7 @@ export function DramaStageView({ dramaId, fetchFn }: DramaStageViewProps) {
             <Button variant="outline" size="sm" className="mt-3" onClick={() => void loadScenes()}>{t('common.retry')}</Button>
           </div>
         ) : loading ? (
-          <div className="rounded-xl border bg-card p-5 text-sm text-muted-foreground">{t('stage.views.drama.loading')}</div>
+          <div className="rounded-xl border bg-card p-5 text-sm text-muted-foreground" role="status">{t('stage.views.drama.loading')}</div>
         ) : scenes.length === 0 ? (
           <div className="rounded-xl border border-dashed bg-card/50 px-5 py-16 text-center">
             <Box className="mx-auto size-7 text-muted-foreground" />

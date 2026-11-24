@@ -163,7 +163,7 @@ export function SeriesOutlineView({ episodeId }: { episodeId: EpisodeId }) {
         </div>
       )}
       {loading ? (
-        <p className="px-8 py-8 text-sm text-muted-foreground">{t('outline.loading')}</p>
+        <p className="px-8 py-8 text-sm text-muted-foreground" role="status">{t('outline.loading')}</p>
       ) : (
         <OutlinePage
           key={currentEpisodeId}

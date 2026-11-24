@@ -2,7 +2,7 @@ import { Component } from 'react'
 import type { ReactNode } from 'react'
 import { useTranslation } from '@/i18n'
 
-type Props = { children: ReactNode }
+type Props = { children: ReactNode; onError?: () => void }
 type State = { error: Error | null }
 
 function Fallback({ error, onReload }: { error: Error; onReload: () => void }) {
@@ -25,6 +25,10 @@ export class StageEditorErrorBoundary extends Component<Props, State> {
 
   static getDerivedStateFromError(error: Error): State {
     return { error }
+  }
+
+  componentDidCatch() {
+    this.props.onError?.()
   }
 
   render() {

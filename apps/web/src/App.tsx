@@ -1,12 +1,14 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import { DramaNotFoundError, DramaSnapshotInvalidError } from '@dreamloom/script-core'
 import { bootApp } from './boot.js'
 import type { AppBoot } from './boot.js'
 import { appConfig } from './config.js'
 import { AppRuntimeContext, useAppRuntime } from './runtime.js'
-import { dramaIdFromHash } from './router.js'
+import { dramaIdFromHash, parseHash } from './router.js'
 import { AppShell } from './components/AppShell.js'
 import { PropMentionBridge } from './components/PropMentionBridge.js'
+import { WorkspaceLoading } from './components/WorkspaceLoading.js'
+import { useMinimumLoading, type WorkspaceLoadingTiming } from './components/useMinimumLoading.js'
 import { useEntityEvents } from './realtime/useEntityEvents.js'
 import { useShotBindingBackfill } from './imagegen/useShotBindingBackfill.js'
 import { getStageSceneMetadata, LibraryError } from './stage/api.js'
@@ -55,7 +57,8 @@ export function describeBootError(error: unknown): {
 
 export function App() {
   const { t } = useTranslation()
-  const [boot, setBoot] = useState<AppBoot | null>(null)
+  const [bootResult, setBootResult] = useState<{ value: AppBoot; stageSceneId: string | null } | null>(null)
+  const boot = bootResult?.value
   const [bootError, setBootError] = useState<unknown>(null)
   // 递增即重新 boot:开发时 web 常比 server 先就绪,首屏必然连不上,
   // 用户不必手动刷新页面。
@@ -65,6 +68,12 @@ export function App() {
     const match = /^#\/stage\/([^/]+)$/.exec(location.hash.split('?')[0] ?? '')
     return match?.[1] ? decodeURIComponent(match[1]) : null
   })
+  const activeDramaId = dramaId ?? (stageSceneId && bootResult?.stageSceneId === stageSceneId ? bootResult.value.dramaId : null)
+  const openingWorkspace = Boolean(dramaId || stageSceneId)
+  const openingStageEditor = parseHash(location.hash).name === 'stageEditor'
+  const currentBoot = boot && boot.dramaId === activeDramaId && bootResult?.stageSceneId === stageSceneId ? boot : null
+  const loadingTiming = useMemo<WorkspaceLoadingTiming>(() => ({}), [dramaId, stageSceneId, bootAttempt])
+  const showLoading = useMinimumLoading(openingWorkspace && !currentBoot && !bootError, loadingTiming)
 
   useEffect(() => {
     const onHashChange = () => {
@@ -104,7 +113,7 @@ export function App() {
     // recorder 仍订阅着旧 session、占着 pagehide/visibilitychange 监听器,不拆
     // 就会随每次切剧/重试泄漏一份文档树。
     let booted: AppBoot | null = null
-    setBoot(null)
+    setBootResult(null)
     setBootError(null)
     if (!dramaId && !stageSceneId) return () => { disposed = true }
     void (async () => {
@@ -123,7 +132,7 @@ export function App() {
           return
         }
         booted = value
-        setBoot(value)
+        setBootResult({ value, stageSceneId })
       },
       (error: unknown) => {
         if (!disposed) setBootError(error)
@@ -134,6 +143,16 @@ export function App() {
       booted?.dispose()
     }
   }, [dramaId, stageSceneId, bootAttempt])
+
+  // The stage editor continues the same loading window while it mounts.
+  if (openingWorkspace && showLoading && !(openingStageEditor && currentBoot)) {
+    return (
+      <WorkspaceLoading
+        label={t(openingStageEditor ? 'stage.editor.sceneLoading' : 'media.portal.loading')}
+        className="min-h-dvh"
+      />
+    )
+  }
 
   if (bootError instanceof LibraryError && bootError.code === 'not-found') {
     return (
@@ -180,36 +199,31 @@ export function App() {
     )
   }
 
-  const activeDramaId = dramaId ?? (stageSceneId ? boot?.dramaId : null)
-  if (!activeDramaId) {
-    if (stageSceneId) return <div className="p-6 text-muted-foreground">{t('common.loading')}</div>
+  if (!currentBoot) {
     return <AppShell onSelectDrama={selectDrama} />
-  }
-  if (!boot || boot.dramaId !== activeDramaId) {
-    return <div className="p-6 text-muted-foreground">{t('common.loading')}</div>
   }
   return (
     <AppRuntimeContext.Provider
       value={{
-        dramaId: boot.dramaId,
-        dramaName: boot.dramaName,
-        medium: boot.medium,
+        dramaId: currentBoot.dramaId,
+        dramaName: currentBoot.dramaName,
+        medium: currentBoot.medium,
         selectDrama,
-        session: boot.session,
-        entityStore: boot.entityStore,
-        assetStore: boot.assetStore,
-        persistence: boot.persistence,
-        syncScript: boot.syncScript,
-        productionPosition: boot.productionPosition,
-        videoGen: boot.videoGen,
-        imageGen: boot.imageGen,
-        agent: boot.agent,
-        history: boot.history,
+        session: currentBoot.session,
+        entityStore: currentBoot.entityStore,
+        assetStore: currentBoot.assetStore,
+        persistence: currentBoot.persistence,
+        syncScript: currentBoot.syncScript,
+        productionPosition: currentBoot.productionPosition,
+        videoGen: currentBoot.videoGen,
+        imageGen: currentBoot.imageGen,
+        agent: currentBoot.agent,
+        history: currentBoot.history,
       }}
     >
       <EntityEventsBridge />
       <PropMentionBridge />
-      <AppShell />
+      <AppShell stageLoadingTiming={openingStageEditor ? loadingTiming : undefined} />
     </AppRuntimeContext.Provider>
   )
 }
