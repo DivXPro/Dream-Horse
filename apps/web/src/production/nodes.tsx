@@ -1428,12 +1428,12 @@ export function ImageFlowNode({
     }
     setInpaintSubmitting(true)
     try {
-      const mask = await maskEditor.current?.exportMask()
-      if (!mask) {
-        toast.info(t('production.nodes.inpaintNeedsMask'))
+      const mask = hasMask ? await maskEditor.current?.exportMask() : undefined
+      if (hasMask && !mask) {
+        toast.error(t('production.nodes.inpaintMaskExportFailed'))
         return
       }
-      const { assetId: maskAssetId } = await assetStore.upload(mask.blob, 'production_image')
+      const maskAssetId = mask ? (await assetStore.upload(mask.blob, 'production_image')).assetId : undefined
       const latest = session.getProductionRoll(currentRoll.roll.id)
       if (!latest) return
 
@@ -1462,8 +1462,8 @@ export function ImageFlowNode({
           prompt,
           mode: 'edit',
           referenceAssetIds: [sourceAssetId],
-          maskAssetId,
-          size: { width: mask.width, height: mask.height },
+          ...(maskAssetId !== undefined ? { maskAssetId } : {}),
+          size: mask ? { width: mask.width, height: mask.height } : imageSizeForAspectRatio(aspectRatio),
           targetAssetType: 'production_image',
           refId: resultNodeId,
           binding: {
@@ -1696,6 +1696,7 @@ export function ImageFlowNode({
         data-testid={`image-inpaint-prompt-${node.id}`}
         value={inpaintPrompt}
         disabled={busy}
+        required
         aria-label={t('production.nodes.inpaintPrompt')}
         placeholder={t('production.nodes.inpaintPromptPlaceholder')}
         className="max-h-[4.5rem] min-h-8 resize-none overflow-y-auto border-0 bg-transparent! px-2.5 py-1.5 text-[13px] leading-5 shadow-none focus-visible:ring-0 md:text-[13px]"
@@ -1755,7 +1756,7 @@ export function ImageFlowNode({
           label={inpaintApplyLabel}
           title={inpaintApplyLabel}
           busy={inpaintSubmitting}
-          disabled={busy || !hasMask || !inpaintPrompt.trim()}
+          disabled={busy || !inpaintPrompt.trim()}
           glass={false}
           onClick={() => void applyInpaint()}
         />

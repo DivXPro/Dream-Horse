@@ -5543,9 +5543,12 @@ describe('ProductionView 图片节点', () => {
       expect(
         within(imageNodeCard).queryByRole('textbox', { name: '图片提示词' }),
       ).not.toBeInTheDocument()
+      const apply = within(imageNodeCard).getByRole('button', { name: '应用局部重绘' })
+      expect(apply).toBeDisabled()
+      fireEvent.change(inpaintPrompt, { target: { value: ' \n ' } })
+      expect(apply).toBeDisabled()
       fireEvent.change(inpaintPrompt, { target: { value: '换成蓝色外套' } })
 
-      const apply = within(imageNodeCard).getByRole('button', { name: '应用局部重绘' })
       await waitFor(() => expect(apply).toBeEnabled())
       fireEvent.click(apply)
 
@@ -5594,6 +5597,45 @@ describe('ProductionView 图片节点', () => {
         value: originalToBlob,
       })
     }
+  })
+
+  test('局部重绘可以只用提示词和原图提交', async () => {
+    const { session, entityStore } = makeWorld()
+    const roll = addRoll(session, {
+      sceneId: 'scene_001' as SceneId,
+      imageNodes: [imageNode('pimage_1', { imageAssetId: 'asset_old', aspectRatio: '4:3' })],
+    })
+    const upload = vi.fn(async () => ({ assetId: 'asset_mask' }))
+    const api = fakeApi(() => [], VIDEO_PROVIDERS, 3, () => [], true)
+    renderView(session, entityStore, { fetchFn: api.fetchFn, upload })
+
+    const node = await screen.findByTestId('flow-image-node-pimage_1')
+    fireEvent.mouseEnter(node)
+    const inpaint = within(node).getByRole('button', { name: '局部重绘' })
+    await waitFor(() => expect(inpaint).toBeEnabled())
+    fireEvent.click(inpaint)
+
+    const prompt = within(node).getByRole('textbox', { name: '局部重绘提示词' })
+    const apply = within(node).getByRole('button', { name: '应用局部重绘' })
+    expect(apply).toBeDisabled()
+    fireEvent.change(prompt, { target: { value: '  换成傍晚的光线  ' } })
+    expect(apply).toBeEnabled()
+    fireEvent.click(apply)
+
+    await waitFor(() => expect(prompt).not.toBeInTheDocument())
+    const body = api.calls.find((call) => call.url.endsWith('/image-gen/jobs'))?.body
+    expect(body).toMatchObject({
+      prompt: '换成傍晚的光线',
+      mode: 'edit',
+      referenceAssetIds: ['asset_old'],
+      size: { width: 1440, height: 1080 },
+    })
+    expect(body).not.toHaveProperty('maskAssetId')
+    expect(upload).not.toHaveBeenCalled()
+    expect(session.getProductionRoll(roll.id)?.imageNodes).toMatchObject([
+      { id: 'pimage_1', imageAssetId: 'asset_old' },
+      { id: body?.refId, prompt: '换成傍晚的光线' },
+    ])
   })
 
   test('局部重绘聚焦图片，按 Escape 或点击遮罩退出', async () => {
