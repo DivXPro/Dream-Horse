@@ -973,13 +973,85 @@ export const ja: typeof zhCN = {
     },
     shootSettings: {
       styleHeading: '画面スタイル',
+      filmReference: '参考作品 · 『{{film}}』',
+      currentStyle: '現在のスタイル · {{style}}',
       styles: {
         none: { name: 'スタイルなし', description: 'スタイルを付けず、元の画面を保ちます' },
-        noir: { name: 'フィルム・ノワール', description: '高コントラストの光と張り詰めた雰囲気' },
-        retro: { name: 'レトロフィルム', description: '柔らかな粒子とノスタルジックな色' },
-        fresh: { name: '日本風クリア', description: '明るく透明感のある自然な空気感' },
-        realist: { name: 'リアルな映画', description: '自然な質感と抑制の効いた映画光' },
-        cel: { name: 'セルアニメ', description: 'フラットな塗りと明快な手描きの輪郭' },
+        realist: {
+          name: 'リアルな映画',
+          description: '自然な窓光と肌色、ロケ地の質感',
+          film: 'ノマドランド',
+        },
+        fresh: {
+          name: '日本風クリア',
+          description: '透き通る拡散光と淡い色の美術、柔らかなコントラスト',
+          film: 'PERFECT DAYS',
+        },
+        retro: {
+          name: 'レトロフィルム',
+          description: '柔らかなハイライトとフィルム粒子、暖かな色',
+          film: 'ホールドオーバーズ 置いてけぼりのホリディ',
+        },
+        medieval: {
+          name: '中世ヨーロッパ史劇',
+          description: '港の石門、貴族の外套と曇天の光',
+          film: 'キングダム・オブ・ヘブン',
+        },
+        candlelight: {
+          name: '燭光の時代劇',
+          description: 'ろうそくの局所光と深い影、浅い被写界深度',
+          film: 'バリー・リンドン',
+        },
+        symmetry: {
+          name: 'パステルの対称構図',
+          description: '中央軸の構図と淡い色の美術、均一な柔らかい光',
+          film: 'グランド・ブダペスト・ホテル',
+        },
+        hongkong: {
+          name: '香港の夜景',
+          description: '暖色の灯りと深緑の混色、前景の重なり',
+          film: '花様年華',
+        },
+        noir: {
+          name: 'フィルム・ノワール',
+          description: 'モノクロの硬い光、斜めの影とシルエット',
+          film: '深夜の告白',
+        },
+        coldthriller: {
+          name: '寒色のサスペンス',
+          description: '彩度を抑えた青灰色、寒色のトップライトと深い影',
+          film: 'ドラゴン・タトゥーの女',
+        },
+        cyberpunk: {
+          name: 'サイバーパンク',
+          description: '近未来の設備、寒色の空間と控えめな実景照明',
+          film: 'ブレードランナー 2049',
+        },
+        mingperiod: {
+          name: '明代の時代劇',
+          description: '明代の衣装、木造の渡し場と夕暮れの側光',
+          film: 'ブレイド・マスター',
+        },
+        wasteland: {
+          name: '荒廃した世界の烈日',
+          description: '崩れた前哨基地、使い古した革と武装トラック',
+          film: 'マッドマックス 怒りのデス・ロード',
+        },
+        anime2d: {
+          name: '日本の手描きアニメ',
+          description: '手描きの背景、雨上がりの水面と暖かな灯り',
+          film: '千と千尋の神隠し',
+        },
+        uscomic: {
+          name: 'アメリカンコミック風アニメ',
+          description: '網点の影、インクの輪郭と鮮やかな色の対比',
+          film: 'スパイダーマン：スパイダーバース',
+        },
+        tang3d: {
+          name: '唐風3Dアニメ',
+          description: '唐風の美術、立体的な光と川霧',
+          film: '長安三万里',
+        },
       },
       direction: {
         landscape: '横長',

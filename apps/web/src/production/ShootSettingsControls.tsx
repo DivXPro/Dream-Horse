@@ -1,10 +1,12 @@
 import {
   CaretDown,
   Check,
+  Prohibit,
   Rectangle as RectangleHorizontal,
   Rectangle as RectangleVertical,
   Square,
 } from '@phosphor-icons/react'
+import type { ReactNode } from 'react'
 import type { ProductionSettings } from '@dreamloom/script-core'
 import { cn } from '@/lib/utils'
 import { useTranslation } from '@/i18n'
@@ -38,17 +40,25 @@ type ShootToolbarControlProps = ShootSettingsControlProps & {
 }
 
 /**
- * 美术风格预设(影片级);id 稳定,name 是当前界面语言的显示名(经 t()
- * 展开 nameKey),也作为落库/送模型的 artStyle 值(创建期内容跟随创建
- * 时语言,与 worldbuilding 模板同源);空串表示本卷显式选择「无风格」。
+ * 美术风格预设。ID 对应缩略图文件名，本地化名称作为存储和提交的 artStyle。
+ * 空串表示本卷显式选择「无风格」。
  */
 const ART_STYLE_PRESETS = [
-  { id: 'none', nameKey: 'production.shootSettings.styles.none.name' },
-  { id: 'noir', nameKey: 'production.shootSettings.styles.noir.name' },
-  { id: 'retro', nameKey: 'production.shootSettings.styles.retro.name' },
-  { id: 'fresh', nameKey: 'production.shootSettings.styles.fresh.name' },
-  { id: 'realist', nameKey: 'production.shootSettings.styles.realist.name' },
-  { id: 'cel', nameKey: 'production.shootSettings.styles.cel.name' },
+  'realist',
+  'fresh',
+  'retro',
+  'medieval',
+  'candlelight',
+  'symmetry',
+  'hongkong',
+  'noir',
+  'coldthriller',
+  'cyberpunk',
+  'mingperiod',
+  'wasteland',
+  'anime2d',
+  'uscomic',
+  'tang3d',
 ] as const
 
 /** ASPECT_RATIOS 的 direction 只是展示标签,不是存值。 */
@@ -381,48 +391,89 @@ export function ShootResolutionControl({
   )
 }
 
-export function ShootStyleGrid({ rollId, settings, onChange }: ShootSettingsControlProps) {
+export function ShootStyleGrid({
+  heading,
+  rollId,
+  settings,
+  onChange,
+}: ShootSettingsControlProps & { heading: ReactNode }) {
   const { t } = useTranslation()
+  const activeStyle = settings.artStyle ?? ''
+  const noStyle = t('production.shootSettings.styles.none.name')
+  const presets = ART_STYLE_PRESETS.map((id) => ({
+    id,
+    name: t(`production.shootSettings.styles.${id}.name`),
+    description: t(`production.shootSettings.styles.${id}.description`),
+    film: t(`production.shootSettings.styles.${id}.film`),
+  }))
+  const showSavedStyle = activeStyle !== '' && !presets.some(({ name }) => name === activeStyle)
   return (
-    <div className="grid grid-cols-2 gap-2.5">
-      {ART_STYLE_PRESETS.map((preset) => {
-        const name = t(preset.nameKey)
-        const selected =
-          preset.id === 'none'
-            ? settings.artStyle === undefined || settings.artStyle === ''
-            : settings.artStyle === name
-        return (
-          <button
-            key={preset.id}
-            type="button"
-            aria-pressed={selected}
-            data-testid={`flow-shoot-style-${rollId}-${name}`}
-            className={cn(
-              'relative aspect-video overflow-hidden rounded-lg border bg-muted text-left outline-none transition-colors hover:border-primary/50 focus-visible:ring-2 focus-visible:ring-ring/50',
-              selected ? 'border-primary ring-1 ring-primary/30' : 'border-border/60',
-            )}
-            onClick={() => onChange({ artStyle: preset.id === 'none' ? '' : name })}
-          >
-            <span
-              data-testid={`flow-style-thumb-${rollId}-${name}`}
-              aria-hidden="true"
-              className="absolute inset-0 block bg-muted/60"
-            />
-            <span
-              data-testid={`flow-style-overlay-${rollId}-${name}`}
-              className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/85 via-black/45 to-transparent px-3 pb-2.5 pt-8 text-white"
-            >
-              <span className="block text-sm font-medium">{name}</span>
-              <span className="mt-0.5 block text-[11px] leading-snug text-white/75">
-                {t(preset.nameKey.replace(/\.name$/, '.description'))}
-              </span>
+    <div className="@container flex min-h-0 min-w-0 flex-col">
+      <div className="flex shrink-0 items-center justify-between gap-3 border-b border-border/60 px-4 py-2.5">
+        <div className="min-w-0">
+          {heading}
+          {showSavedStyle && (
+            <span className="mt-0.5 block truncate text-xs text-muted-foreground" title={activeStyle}>
+              {t('production.shootSettings.currentStyle', { style: activeStyle })}
             </span>
-            {selected && (
-              <Check className="absolute right-2 top-2 size-4 rounded-full bg-primary p-0.5 text-primary-foreground" />
-            )}
-          </button>
-        )
-      })}
+          )}
+        </div>
+        <Button
+          type="button"
+          variant="ghost"
+          size="sm"
+          aria-pressed={activeStyle === ''}
+          title={t('production.shootSettings.styles.none.description')}
+          data-testid={`flow-shoot-style-${rollId}-${noStyle}`}
+          className="shrink-0 rounded-full text-xs text-muted-foreground aria-pressed:bg-fill-selected aria-pressed:text-foreground"
+          onClick={() => onChange({ artStyle: '' })}
+        >
+          <Prohibit aria-hidden="true" />
+          {noStyle}
+        </Button>
+      </div>
+      <div className="grid min-h-0 auto-rows-max grid-cols-2 gap-3 overflow-y-auto overscroll-contain scroll-p-3 p-3 @min-[40rem]:grid-cols-3">
+        {presets.map(({ id, name, description, film }) => {
+          const selected = activeStyle === name
+          return (
+            <button
+              key={id}
+              type="button"
+              aria-pressed={selected}
+              data-testid={`flow-shoot-style-${rollId}-${name}`}
+              className="flex min-w-0 flex-col overflow-hidden rounded-lg border border-border/60 bg-card text-left text-card-foreground outline-none transition-colors duration-150 hover:border-foreground/40 hover:bg-fill-hover focus-visible:ring-2 focus-visible:ring-ring aria-pressed:border-outline-active aria-pressed:bg-fill-selected aria-pressed:ring-1 aria-pressed:ring-outline-active motion-reduce:transition-none"
+              onClick={() => onChange({ artStyle: name })}
+            >
+              <span className="relative block w-full bg-muted">
+                <img
+                  alt=""
+                  src={`${import.meta.env.BASE_URL}production/styles/${id}.webp`}
+                  width={640}
+                  height={360}
+                  decoding="async"
+                  draggable={false}
+                  data-testid={`flow-style-thumb-${rollId}-${name}`}
+                  className="aspect-video h-auto w-full object-cover"
+                />
+                <span className="absolute inset-x-0 bottom-0 block bg-linear-to-t from-black/85 via-black/65 via-55% to-transparent px-3 pt-6 pb-2.5 text-sm leading-tight font-semibold text-white text-shadow-sm">
+                  {name}
+                </span>
+                {selected && (
+                  <span className="absolute top-2 right-2 flex size-5 items-center justify-center rounded-full bg-primary text-primary-foreground shadow-sm ring-1 ring-primary-foreground/50">
+                    <Check aria-hidden="true" weight="bold" className="size-3" />
+                  </span>
+                )}
+              </span>
+              <span className="flex w-full flex-col gap-1 px-3 py-2.5 leading-snug">
+                <span className="text-xs text-card-foreground/85">{description}</span>
+                <span className="text-[11px] text-muted-foreground">
+                  {t('production.shootSettings.filmReference', { film })}
+                </span>
+              </span>
+            </button>
+          )
+        })}
+      </div>
     </div>
   )
 }

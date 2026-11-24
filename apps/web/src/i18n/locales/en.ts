@@ -989,24 +989,84 @@ export const en: typeof zhCN = {
     },
     shootSettings: {
       styleHeading: 'Visual style',
+      filmReference: 'Film reference · {{film}}',
+      currentStyle: 'Current style · {{style}}',
       styles: {
         none: { name: 'No style', description: 'No added style; keeps the original look' },
-        noir: {
-          name: 'Film noir',
-          description: 'High-contrast light and shadow with a cold, hard edge',
-        },
-        retro: { name: 'Retro film', description: 'Soft grain with nostalgic color' },
-        fresh: {
-          name: 'Japanese minimal',
-          description: 'Bright, airy frames with a natural feel',
-        },
         realist: {
           name: 'Cinematic realism',
-          description: 'Natural texture with restrained cinematic lighting',
+          description: 'Natural window light, skin tones and location texture',
+          film: 'Nomadland',
         },
-        cel: {
-          name: 'Cel animation',
-          description: 'Flat colors with crisp hand-drawn outlines',
+        fresh: {
+          name: 'Japanese minimal',
+          description: 'Airy diffuse light, pale sets and soft contrast',
+          film: 'Perfect Days',
+        },
+        retro: {
+          name: 'Retro film',
+          description: 'Soft highlights, film grain and warm color',
+          film: 'The Holdovers',
+        },
+        medieval: {
+          name: 'Medieval epic',
+          description: 'Stone port gates, a noble’s mantle and overcast daylight',
+          film: 'Kingdom of Heaven',
+        },
+        candlelight: {
+          name: 'Period candlelight',
+          description: 'Local candle glow, deep shadows and shallow focus',
+          film: 'Barry Lyndon',
+        },
+        symmetry: {
+          name: 'Pastel symmetry',
+          description: 'Axial framing, pastel sets and even soft light',
+          film: 'The Grand Budapest Hotel',
+        },
+        hongkong: {
+          name: 'Hong Kong night',
+          description: 'Warm lamps, deep green spill and layered foregrounds',
+          film: 'In the Mood for Love',
+        },
+        noir: {
+          name: 'Film noir',
+          description: 'Hard monochrome light, angled shadows and silhouettes',
+          film: 'Double Indemnity',
+        },
+        coldthriller: {
+          name: 'Cold thriller',
+          description: 'Muted steel blues, cool toplight and deep shadows',
+          film: 'The Girl with the Dragon Tattoo',
+        },
+        cyberpunk: {
+          name: 'Cyberpunk',
+          description: 'Near-future equipment, cool spaces and dim practicals',
+          film: 'Blade Runner 2049',
+        },
+        mingperiod: {
+          name: 'Ming period drama',
+          description: 'Ming costumes, timber docks and dusk sidelight',
+          film: 'Brotherhood of Blades',
+        },
+        wasteland: {
+          name: 'Scorched wasteland',
+          description: 'Ruined outposts, worn leather and armed convoy trucks',
+          film: 'Mad Max: Fury Road',
+        },
+        anime2d: {
+          name: 'Japanese hand-drawn animation',
+          description: 'Painted backgrounds and warm lamps on rain-soaked water',
+          film: 'Spirited Away',
+        },
+        uscomic: {
+          name: 'American comic-book animation',
+          description: 'Halftone shadows, ink contours and bold color contrast',
+          film: 'Spider-Man: Into the Spider-Verse',
+        },
+        tang3d: {
+          name: 'Tang-inspired 3D animation',
+          description: 'Tang-era sets, sculpted lighting and river mist',
+          film: 'Chang An',
         },
       },
       direction: {

@@ -276,7 +276,7 @@ export function RollStrip({
       >
         {shootSettingsItem && effectiveShootSettings && (
           <DialogContent
-            className="max-h-[calc(100dvh-2rem)] max-w-xl overflow-y-auto"
+            className="max-h-[calc(100dvh-2rem)] w-[calc(100%-1.5rem)] max-w-[48rem] overflow-y-auto"
             data-testid={`roll-shoot-settings-dialog-${shootSettingsItem.roll.id}`}
           >
             <DialogHeader>
@@ -287,9 +287,9 @@ export function RollStrip({
                 })}
               </DialogDescription>
             </DialogHeader>
-            <section>
-              <h3 className="mb-2 text-xs font-medium">{t('production.shootSettings.styleHeading')}</h3>
+            <section className="overflow-hidden rounded-xl border border-border/60">
               <ShootStyleGrid
+                heading={<h3 className="text-sm font-medium">{t('production.shootSettings.styleHeading')}</h3>}
                 rollId={shootSettingsItem.roll.id}
                 settings={effectiveShootSettings}
                 onChange={(patch) => patchShootSettings(shootSettingsItem.roll.id, patch)}

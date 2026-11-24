@@ -3167,8 +3167,9 @@ describe('ProductionView 开拍链路(按卷)', () => {
     expect(body.aspectRatio).toBe('9:16')
   })
 
-  test('画面风格使用独立的大缩略图预设,不提供自定义入口', async () => {
+  test('画面风格展示电影和动画片例，可更新旧风格后开拍', async () => {
     const { session, entityStore, roll } = shootableWorld()
+    session.upsertProductionRoll({ ...roll, artStyle: '黄金逆光' })
     upsertProductionShot(session, {
       rollId: roll.id,
       durationMs: 5000,
@@ -3180,14 +3181,57 @@ describe('ProductionView 开拍链路(按卷)', () => {
     fireEvent.click(await screen.findByTestId(`flow-shoot-style-${roll.id}`))
     const preset = await screen.findByTestId(`flow-shoot-style-${roll.id}-复古胶片`)
     expect(preset).toHaveTextContent('复古胶片')
-    expect(within(preset).getByTestId(`flow-style-thumb-${roll.id}-复古胶片`)).toBeInTheDocument()
-    const overlay = within(preset).getByTestId(`flow-style-overlay-${roll.id}-复古胶片`)
-    expect(overlay).toHaveTextContent('复古胶片')
-    expect(overlay).toHaveTextContent('柔和颗粒与怀旧色彩')
-    expect(overlay).toHaveClass('absolute', 'bottom-0')
+    expect(within(preset).getByTestId(`flow-style-thumb-${roll.id}-复古胶片`)).toHaveAttribute(
+      'src',
+      '/production/styles/retro.webp',
+    )
+    const stylePicker = within(preset.closest('[data-slot="popover-content"]')!)
+    const covers = stylePicker.getAllByTestId(/^flow-style-thumb-/)
+    expect(covers).toHaveLength(15)
+    expect(new Set(covers.map((cover) => cover.getAttribute('src'))).size).toBe(15)
+    expect(stylePicker.getByTestId(`flow-style-thumb-${roll.id}-烛光古典`)).toHaveAttribute(
+      'src',
+      '/production/styles/candlelight.webp',
+    )
+    expect(stylePicker.getByTestId(`flow-style-thumb-${roll.id}-粉彩对称`)).toHaveAttribute(
+      'src',
+      '/production/styles/symmetry.webp',
+    )
+    const medieval = stylePicker.getByTestId(`flow-shoot-style-${roll.id}-中世纪史诗`)
+    expect(medieval).toHaveTextContent('片例 · 《天国王朝》')
+    expect(within(medieval).getByTestId(`flow-style-thumb-${roll.id}-中世纪史诗`)).toHaveAttribute(
+      'src',
+      '/production/styles/medieval.webp',
+    )
+    const ming = stylePicker.getByTestId(`flow-shoot-style-${roll.id}-明代古装`)
+    expect(ming).toHaveTextContent('片例 · 《绣春刀》')
+    expect(within(ming).getByTestId(`flow-style-thumb-${roll.id}-明代古装`)).toHaveAttribute(
+      'src',
+      '/production/styles/mingperiod.webp',
+    )
+    expect(stylePicker.queryByTestId(`flow-shoot-style-${roll.id}-黄金逆光`)).not.toBeInTheDocument()
+    expect(stylePicker.queryByTestId(`flow-shoot-style-${roll.id}-彩光惊悚`)).not.toBeInTheDocument()
+    expect(stylePicker.getByTestId(`flow-shoot-style-${roll.id}-日式手绘动画`)).toHaveTextContent('片例 · 《千与千寻》')
+    expect(stylePicker.getByTestId(`flow-shoot-style-${roll.id}-美式漫画动画`)).toHaveTextContent('片例 · 《蜘蛛侠：平行宇宙》')
+    expect(preset).toHaveTextContent('柔化高光、胶片颗粒与泛暖色彩')
+    expect(preset).toHaveTextContent('片例 · 《留校联盟》')
+    expect(stylePicker.getByText('当前风格 · 黄金逆光')).toBeInTheDocument()
+    expect(session.getProductionRoll(roll.id)?.artStyle).toBe('黄金逆光')
     expect(screen.queryByText('内置预设')).not.toBeInTheDocument()
     expect(screen.queryByLabelText('自定义美术风格')).not.toBeInTheDocument()
+    const reset = stylePicker.getByTestId(`flow-shoot-style-${roll.id}-无风格`)
+    expect(reset).toHaveAttribute('aria-pressed', 'false')
     fireEvent.click(preset)
+    expect(preset).toHaveAttribute('aria-pressed', 'true')
+    expect(reset).toHaveAttribute('aria-pressed', 'false')
+    fireEvent.click(reset)
+    expect(reset).toHaveAttribute('aria-pressed', 'true')
+    const candlelight = stylePicker.getByTestId(`flow-shoot-style-${roll.id}-烛光古典`)
+    expect(candlelight).toHaveTextContent('片例 · 《巴里·林登》')
+    const animation = stylePicker.getByTestId(`flow-shoot-style-${roll.id}-国风三维动画`)
+    expect(animation).toHaveTextContent('片例 · 《长安三万里》')
+    fireEvent.click(animation)
+    expect(animation).toHaveAttribute('aria-pressed', 'true')
     await screen.findByTestId(`flow-shoot-ready-${roll.id}`)
     fireEvent.click(screen.getByTestId(`flow-shoot-${roll.id}`))
 
@@ -3195,8 +3239,8 @@ describe('ProductionView 开拍链路(按卷)', () => {
       expect(calls.some((call) => (call.url.includes('/video-gen/jobs') || call.url.includes('/video-gen/agent-jobs')) && call.body)).toBe(true)
     })
     const body = calls.find((call) => (call.url.includes('/video-gen/jobs') || call.url.includes('/video-gen/agent-jobs')) && call.body)!.body!
-    expect(body.artStyle).toBe('复古胶片')
-    expect((body.brief as { artStyle?: string }).artStyle).toBe('复古胶片')
+    expect(body.artStyle).toBe('国风三维动画')
+    expect((body.brief as { artStyle?: string }).artStyle).toBe('国风三维动画')
   })
 
   test('Provider 配置 Pro 后可选择,开拍提交显式模型 ID', async () => {

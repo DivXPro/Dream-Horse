@@ -4039,12 +4039,14 @@ export function ShootFlowNode({ selected }: { selected?: boolean | undefined }) 
           side="top"
           align="center"
           sideOffset={8}
-          className="w-[36rem] max-w-[calc(100vw-2rem)] p-3"
+          className="nowheel flex max-h-(--available-height) w-[48rem] max-w-[calc(100vw-1.5rem)] flex-col overflow-hidden rounded-xl p-0 shadow-lg"
         >
-          <PopoverTitle className="mb-2 text-xs font-medium">
-            {t('production.shootSettings.styleHeading')}
-          </PopoverTitle>
-          <ShootStyleGrid rollId={roll.id} settings={shootSettings} onChange={patchRoll} />
+          <ShootStyleGrid
+            heading={<PopoverTitle>{t('production.shootSettings.styleHeading')}</PopoverTitle>}
+            rollId={roll.id}
+            settings={shootSettings}
+            onChange={patchRoll}
+          />
         </PopoverContent>
       </Popover>
       {selectedVersion !== null && (
