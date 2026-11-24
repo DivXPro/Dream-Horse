@@ -1,36 +1,42 @@
 import { useRef, useState } from 'react'
-import { FilmStrip, CircleNotch as Loader2, MagicWand, Sparkle, TextT, Upload } from '@phosphor-icons/react'
-import { createId } from '@dreamloom/script-core'
-import type { ProductionImageNodeId, ProductionTextNodeId } from '@dreamloom/script-core'
+import { Cube, FilmStrip, CircleNotch as Loader2, MagicWand, Sparkle, TextT, Upload } from '@phosphor-icons/react'
 import { toast } from 'sonner'
+import {
+  AlertDialog,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from '@/components/ui/alert-dialog'
 import { Button } from '@/components/ui/button'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import { Switch } from '@/components/ui/switch'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { useTranslation } from '@/i18n'
+import { errorText } from '@/i18n/ui-error'
 import { useProductionFlow } from './flow-context.js'
 import {
   EntityPickerContent,
   type ProductionEntityGroup,
   useProductionEntityGroups,
 } from './ProductionEntityPicker.js'
-import {
-  rollReferenceMode,
-  rollShootSettings,
-  rollUsesStoryboardReference,
-} from './reference-config.js'
-import { productionImageNextDefaultName } from './image-nodes.js'
+import { rollReferenceMode, rollUsesStoryboardReference } from './reference-config.js'
 
 /**
  * 画布底部工具条:向当前卷添加素材节点(角色/道具/布景)、分镜参考开关与智能补全。
  * 添加的卡片是该卷的显性参考;智能补全开启时 Agent 只补充画布上没有的实体。
  */
-export function ProductionToolbar() {
+export function ProductionToolbar({ onPickStage, onAddImage, onAddText, onUploadMedia }: {
+  onPickStage(): void
+  onAddImage(): void
+  onAddText(): void
+  onUploadMedia(file: File, kind: 'image' | 'video'): Promise<void>
+}) {
   const { t } = useTranslation()
   const {
-    assetStore,
     session,
-    settings,
     currentRoll,
     references,
     addNode,
@@ -38,8 +44,10 @@ export function ProductionToolbar() {
   const { roll } = currentRoll
   const mode = rollReferenceMode(roll)
   const storyboardReference = rollUsesStoryboardReference(roll)
-  const [uploadingImage, setUploadingImage] = useState(false)
-  const uploadImageInput = useRef<HTMLInputElement>(null)
+  const [uploadingMedia, setUploadingMedia] = useState(false)
+  const [invalidFileType, setInvalidFileType] = useState(false)
+  const uploadButton = useRef<HTMLButtonElement>(null)
+  const uploadInput = useRef<HTMLInputElement>(null)
   const groups = useProductionEntityGroups()
 
   const visibleNodeIds = new Set([
@@ -48,64 +56,20 @@ export function ProductionToolbar() {
     ...references.sets.map((entity) => `set:${entity.id}`),
   ])
 
-  const addGenerateImageNode = () => {
-    const latest = session.getProductionRoll(roll.id)
-    if (!latest) return
-    const now = Date.now()
-    const name = productionImageNextDefaultName(latest.imageNodes ?? [], 'generate')
-    const rollAspectRatio = rollShootSettings(latest, settings).aspectRatio
-    const aspectRatio =
-      rollAspectRatio !== undefined && rollAspectRatio !== 'adaptive'
-        ? rollAspectRatio
-        : '1:1'
-    session.upsertProductionRoll({
-      ...latest,
-      imageNodes: [
-        ...(latest.imageNodes ?? []),
-        {
-          id: createId('pimage') as ProductionImageNodeId,
-          name: t(name.key, name.params),
-          kind: 'generate',
-          prompt: '',
-          aspectRatio,
-          createdAt: now,
-          updatedAt: now,
-        },
-      ],
-    })
-  }
-
-  const uploadImageNode = async (file: File) => {
-    if (uploadingImage) return
-    setUploadingImage(true)
+  const uploadMediaNode = async (file: File) => {
+    if (uploadingMedia) return
+    const [kind, subtype] = file.type.split('/')
+    if (!subtype || (kind !== 'image' && kind !== 'video')) {
+      setInvalidFileType(true)
+      return
+    }
+    setUploadingMedia(true)
     try {
-      const { assetId } = await assetStore.upload(file, 'production_image')
-      const latest = session.getProductionRoll(roll.id)
-      if (!latest) return
-      const now = Date.now()
-      const name = productionImageNextDefaultName(latest.imageNodes ?? [], 'upload')
-      session.upsertProductionRoll({
-        ...latest,
-        imageNodes: [
-          ...(latest.imageNodes ?? []),
-          {
-            id: createId('pimage') as ProductionImageNodeId,
-            name: t(name.key, name.params),
-            kind: 'upload',
-            prompt: '',
-            imageAssetId: assetId,
-            imageVersionAssetIds: [assetId],
-            createdAt: now,
-            updatedAt: now,
-          },
-        ],
-      })
+      await onUploadMedia(file, kind)
     } catch (error) {
-      toast.error(
-        error instanceof Error ? error.message : t('production.nodes.imageUploadFailed'),
-      )
+      toast.error(errorText(error, t))
     } finally {
-      setUploadingImage(false)
+      setUploadingMedia(false)
     }
   }
 
@@ -128,30 +92,40 @@ export function ProductionToolbar() {
       <Button
         variant="ghost"
         size="icon-sm"
+        aria-label={t('production.media.addStage')}
+        title={t('production.media.addStage')}
+        data-testid="production-add-stage"
+        className="size-8 rounded-full text-muted-foreground hover:bg-muted/70 hover:text-foreground"
+        onClick={onPickStage}
+      >
+        <Cube className="size-4" />
+      </Button>
+      <Button
+        variant="ghost"
+        size="icon-sm"
         aria-label={t('production.toolbar.addImage')}
         title={t('production.toolbar.addImage')}
         data-testid="production-add-image"
         className="size-8 rounded-full text-muted-foreground hover:bg-muted/70 hover:text-foreground"
-        onClick={addGenerateImageNode}
+        onClick={onAddImage}
       >
         <MagicWand className="size-4" />
         <span className="sr-only">{t('production.toolbar.addImage')}</span>
       </Button>
       <Button
+        ref={uploadButton}
         variant="ghost"
         size="icon-sm"
-        aria-label={t('production.toolbar.addUploadImage')}
-        title={t('production.toolbar.addUploadImage')}
-        data-testid="production-add-upload-image"
-        disabled={uploadingImage}
-        aria-busy={uploadingImage}
+        aria-label={t('production.media.upload')}
+        title={t('production.media.upload')}
+        disabled={uploadingMedia}
+        aria-busy={uploadingMedia}
         className="size-8 rounded-full text-muted-foreground hover:bg-muted/70 hover:text-foreground"
-        onClick={() => uploadImageInput.current?.click()}
+        onClick={() => uploadInput.current?.click()}
       >
-        {uploadingImage
+        {uploadingMedia
           ? <Loader2 className="size-4 animate-spin" />
           : <Upload className="size-4" />}
-        <span className="sr-only">{t('production.toolbar.addUploadImage')}</span>
       </Button>
       <Button
         variant="ghost"
@@ -160,25 +134,7 @@ export function ProductionToolbar() {
         title={t('production.toolbar.addText')}
         data-testid="production-add-text"
         className="size-8 rounded-full text-muted-foreground hover:bg-muted/70 hover:text-foreground"
-        onClick={() => {
-          const latest = session.getProductionRoll(roll.id)
-          if (!latest) return
-          const now = Date.now()
-          session.upsertProductionRoll({
-            ...latest,
-            textNodes: [
-              ...(latest.textNodes ?? []),
-              {
-                id: createId('ptext') as ProductionTextNodeId,
-                name: t('production.textDefaultName', { index: (latest.textNodes?.length ?? 0) + 1 }),
-                text: '',
-                format: 'plain',
-                createdAt: now,
-                updatedAt: now,
-              },
-            ],
-          })
-        }}
+        onClick={onAddText}
       >
         <TextT className="size-4" />
         <span className="sr-only">{t('production.toolbar.text')}</span>
@@ -248,17 +204,28 @@ export function ProductionToolbar() {
         </TooltipContent>
       </Tooltip>
       <input
-        ref={uploadImageInput}
+        ref={uploadInput}
         type="file"
-        accept="image/*"
-        data-testid="production-upload-image-input"
+        accept="image/*,video/*"
+        data-testid="production-upload-media-input"
         className="hidden"
         onChange={(event) => {
           const file = event.currentTarget.files?.[0]
           event.currentTarget.value = ''
-          if (file) void uploadImageNode(file)
+          if (file) void uploadMediaNode(file)
         }}
       />
+      <AlertDialog open={invalidFileType} onOpenChange={setInvalidFileType}>
+        <AlertDialogContent finalFocus={uploadButton}>
+          <AlertDialogHeader>
+            <AlertDialogTitle>{t('production.media.invalidFileType')}</AlertDialogTitle>
+            <AlertDialogDescription>{t('production.media.supportedFileTypes')}</AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel variant="default">{t('common.confirm')}</AlertDialogCancel>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </div>
   )
 }

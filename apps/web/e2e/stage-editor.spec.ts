@@ -71,7 +71,7 @@ async function importModel(
   name: string,
   placement: 'click' | 'drag' = 'click',
 ) {
-  await page.getByRole('region', { name: '3D 场景画布' })
+  await page.getByRole('region', { name: '摄影棚画布' })
     .getByRole('group')
     .nth(1)
     .getByRole('button')

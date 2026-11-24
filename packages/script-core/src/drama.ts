@@ -13,7 +13,9 @@ import type {
   ProductionRoll,
   ProductionRollId,
   ProductionImageNode,
+  ProductionStageNode,
   ProductionTextNode,
+  ProductionVideoNode,
   ProductionShot,
   ProductionShotId,
   PropId,
@@ -132,16 +134,23 @@ function getProductionRollsMap(doc: LoroDoc): LoroMap {
   return doc.getMap(DRAMA_KEY).ensureMergeableMap('productionRolls')
 }
 
-/** Image nodes live outside the roll's LWW value so concurrent node writes merge by id. */
-function readProductionImageNodesMap(doc: LoroDoc): LoroMap | undefined {
-  const map = doc.getMap(DRAMA_KEY).get('productionImageNodes')
-  return map instanceof LoroMap ? map : undefined
+// Keep node collections outside the roll's LWW value so concurrent edits merge by node ID.
+const productionNodeMaps = {
+  image: 'productionImageNodes',
+  text: 'productionTextNodes',
+  stage: 'productionStageNodes',
+  video: 'productionVideoNodes',
 }
 
-/** Text nodes use the same per-roll keyed container as image nodes. */
-function readProductionTextNodesMap(doc: LoroDoc): LoroMap | undefined {
-  const map = doc.getMap(DRAMA_KEY).get('productionTextNodes')
-  return map instanceof LoroMap ? map : undefined
+function readProductionNodes<T extends { id: string; createdAt: number }>(
+  doc: LoroDoc, mapName: string, rollId: ProductionRollId,
+): T[] | undefined {
+  const map = doc.getMap(DRAMA_KEY).get(mapName)
+  const keyed = map instanceof LoroMap && map.get(rollId)
+  if (!(keyed instanceof LoroMap)) return undefined
+  return Object.values(keyed.toJSON() as Record<string, T>).sort(
+    (a, b) => a.createdAt - b.createdAt || a.id.localeCompare(b.id),
+  )
 }
 
 function normalizeProductionNodeId(nodeId: string): string {
@@ -171,24 +180,16 @@ function projectProductionRoll(doc: LoroDoc, raw: ProductionRoll): ProductionRol
   for (const field of ['hiddenNodeIds', 'addedNodeIds', 'shootReferenceNodeIds', 'shootExcludedNodeIds'] as const) {
     if (value[field] !== undefined) value[field] = normalizeProductionNodeIds(raw[field])
   }
-  const imageKeyed = readProductionImageNodesMap(doc)?.get(raw.id)
-  const textKeyed = readProductionTextNodesMap(doc)?.get(raw.id)
-  const imageNodes =
-    imageKeyed instanceof LoroMap
-      ? Object.values(imageKeyed.toJSON() as Record<string, ProductionImageNode>).sort(
-          (a, b) => a.createdAt - b.createdAt || a.id.localeCompare(b.id),
-        )
-      : undefined
-  const textNodes =
-    textKeyed instanceof LoroMap
-      ? Object.values(textKeyed.toJSON() as Record<string, ProductionTextNode>).sort(
-          (a, b) => a.createdAt - b.createdAt || a.id.localeCompare(b.id),
-        )
-      : undefined
+  const imageNodes = readProductionNodes<ProductionImageNode>(doc, productionNodeMaps.image, raw.id)
+  const textNodes = readProductionNodes<ProductionTextNode>(doc, productionNodeMaps.text, raw.id)
+  const stageNodes = readProductionNodes<ProductionStageNode>(doc, productionNodeMaps.stage, raw.id)
+  const videoNodes = readProductionNodes<ProductionVideoNode>(doc, productionNodeMaps.video, raw.id)
   return {
     ...(value as ProductionRoll),
     ...(imageNodes !== undefined ? { imageNodes } : {}),
     ...(textNodes !== undefined ? { textNodes } : {}),
+    ...(stageNodes !== undefined ? { stageNodes } : {}),
+    ...(videoNodes !== undefined ? { videoNodes } : {}),
   }
 }
 
@@ -221,13 +222,23 @@ function writeKeyedNodeCollection<T extends { id: string }>(
 }
 
 function writeProductionRoll(doc: LoroDoc, roll: ProductionRoll): void {
-  const { imageNodes, textNodes, ...rollValue } = roll
+  const { imageNodes, textNodes, stageNodes, videoNodes, ...rollValue } = roll
   const rolls = getProductionRollsMap(doc)
   const previous = rolls.get(roll.id) as ProductionRoll | undefined
   rolls.set(roll.id, rollValue)
 
-  writeKeyedNodeCollection(doc, roll.id, 'productionImageNodes', imageNodes, previous?.imageNodes)
-  writeKeyedNodeCollection(doc, roll.id, 'productionTextNodes', textNodes, previous?.textNodes)
+  writeKeyedNodeCollection(doc, roll.id, productionNodeMaps.image, imageNodes, previous?.imageNodes)
+  writeKeyedNodeCollection(doc, roll.id, productionNodeMaps.text, textNodes, previous?.textNodes)
+  writeKeyedNodeCollection(doc, roll.id, productionNodeMaps.stage, stageNodes, previous?.stageNodes)
+  writeKeyedNodeCollection(doc, roll.id, productionNodeMaps.video, videoNodes, previous?.videoNodes)
+}
+
+function deleteProductionNodes(doc: LoroDoc, rollId: string): void {
+  const drama = doc.getMap(DRAMA_KEY)
+  for (const mapName of Object.values(productionNodeMaps)) {
+    const map = drama.get(mapName)
+    if (map instanceof LoroMap) map.delete(rollId)
+  }
 }
 
 function getScriptChildren(script: LoroMap): LoroList {
@@ -587,8 +598,6 @@ export class DramaSession {
     const productionShotsMap = getProductionShotsMap(this.doc)
     const rollsMap = getProductionRollsMap(this.doc)
     const production = this.doc.getMap(DRAMA_KEY).get('production') as LoroMap | undefined
-    const productionImageNodes = readProductionImageNodesMap(this.doc)
-    const productionTextNodes = readProductionTextNodesMap(this.doc)
 
     const shotIds = new Set<string>()
     const productionShotIds = new Set<string>()
@@ -629,8 +638,7 @@ export class DramaSession {
         for (const shotId of productionShotIds) productionShotsMap.delete(shotId)
         for (const rollId of rollIds) {
           rollsMap.delete(rollId)
-          productionImageNodes?.delete(rollId)
-          productionTextNodes?.delete(rollId)
+          deleteProductionNodes(this.doc, rollId)
         }
         for (const sceneId of productionIds) production?.delete(sceneId)
       },
@@ -782,10 +790,7 @@ export class DramaSession {
     this.transaction(() => {
       const rollsMap = getProductionRollsMap(this.doc)
       rollsMap.delete(rollId)
-      const imageNodes = this.doc.getMap(DRAMA_KEY).get('productionImageNodes')
-      if (imageNodes instanceof LoroMap) imageNodes.delete(rollId)
-      const textNodes = this.doc.getMap(DRAMA_KEY).get('productionTextNodes')
-      if (textNodes instanceof LoroMap) textNodes.delete(rollId)
+      deleteProductionNodes(this.doc, rollId)
       if (!roll) return
       const shotsMap = getProductionShotsMap(this.doc)
       for (const shot of this.getProductionShotsByRoll(rollId)) {

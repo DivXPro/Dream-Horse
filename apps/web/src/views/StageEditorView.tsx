@@ -1,18 +1,26 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { ArrowLeft } from '@phosphor-icons/react'
 import { toast } from 'sonner'
 import {
   CameraScene,
   disposeCameraStudio,
   registerModelPicker,
   resetCameraStudio,
+  setCameraStudioLocale,
   unregisterModelPicker,
   useCameraStudio,
 } from '@dreamerbird/camera-studio'
-import type { CameraStudioApi, CameraStudioHandle } from '@dreamerbird/camera-studio'
+import type { CameraStudioHandle, CameraStudioSaveExport } from '@dreamerbird/camera-studio'
+import type { ProductionRollId } from '@dreamloom/script-core'
 import { SceneRevisionConflictError } from '@dreamerbird/camera-studio/scene-sync'
 import { Button } from '@/components/ui/button'
-import { useTranslation } from '@/i18n'
-import { UiError } from '@/i18n/ui-error'
+import { getI18n, useTranslation } from '@/i18n'
+import { errorText, UiError } from '@/i18n/ui-error'
+import { buildHash, type StageProductionOrigin } from '../router.js'
+import { addProductionMedia, type ProductionMediaInput } from '../production/production-media.js'
+import { CAMERA_CATALOG_URL, studioLocale } from '../stage/desktopCamera.js'
+import { importModels } from '../stage/importModels.js'
+import { DesktopStageEditor } from './DesktopStageEditor.js'
 import { appConfig } from '../config.js'
 import { useAppRuntime } from '../runtime.js'
 import { stageSceneUrl } from '../stage/api.js'
@@ -24,22 +32,15 @@ import { DreamLoomModelPicker } from '../stage/components/ModelPicker.js'
 
 const libraryBaseUrl = appConfig.apiBase.replace(/\/api\/?$/, '')
 
-async function importModels(api: CameraStudioApi, files: File[]): Promise<void> {
-  const { jobId } = await api.assets.importModels({ files })
-  for (;;) {
-    const job = await api.jobs.get({ jobId })
-    if (job.state === 'succeeded') return
-    if (job.state === 'failed' || job.state === 'cancelled') {
-      throw job.error ?? new UiError('stage.editor.modelImportIncomplete')
-    }
-    await new Promise((resolve) => setTimeout(resolve, 120))
-  }
-}
-
 type LoadedSceneProps = {
   sceneUrl: string
   session: StageSceneSession
   onReload(session: StageSceneSession): void
+} & EditorOutputProps
+
+type EditorOutputProps = {
+  onSaveExport?: CameraStudioSaveExport
+  productionActions?: ReactNode
   onLoadingChange?: ((loading: boolean) => void) | undefined
 }
 
@@ -65,9 +66,11 @@ function StageEditorContent({
   session,
   onReload,
   portalContainer,
+  onSaveExport,
+  productionActions,
   onLoadingChange,
 }: LoadedSceneProps & { portalContainer: HTMLElement }) {
-  const { t } = useTranslation()
+  const { t, i18n } = useTranslation()
   const { scene, state } = session
   const [status, setStatus] = useState<'saved' | 'saving' | 'error' | 'conflict'>('saved')
   const [remoteRevision, setRemoteRevision] = useState(0)
@@ -112,6 +115,8 @@ function StageEditorContent({
       },
     },
     storage,
+    assets: { baseUrl: CAMERA_CATALOG_URL },
+    ...(onSaveExport ? { onSaveExport } : {}),
     onError: (error) => toast.error(error.message),
     sync: false,
     scene: { includeDemoModel: false },
@@ -120,6 +125,7 @@ function StageEditorContent({
       panels: { outline: true, details: true },
       portalContainer,
       projectName: scene.name,
+      locale: studioLocale(i18n.resolvedLanguage ?? i18n.language),
     },
   })
 
@@ -160,6 +166,11 @@ function StageEditorContent({
     return unregisterModelPicker
   }, [studio.api])
 
+  const locale = studioLocale(i18n.resolvedLanguage ?? i18n.language)
+  useEffect(() => {
+    if (studio.ready) setCameraStudioLocale(locale)
+  }, [studio.ready, locale])
+
   studioRef.current = studio
 
   useLayoutEffect(() => onLoadingChange?.(!studio.ready), [onLoadingChange, studio.ready])
@@ -168,6 +179,7 @@ function StageEditorContent({
   return (
     <>
       <div className="absolute top-2 right-2 z-30 flex items-center gap-2 rounded-md bg-background/90 px-3 py-1.5 text-xs shadow-sm">
+        {productionActions}
         <span role="status" data-testid="stage-save-status" data-save-status={status}>{t(`stage.editor.saveStatus.${status}`)}</span>
         {remoteChanged && status !== 'conflict' && <span role="status">{t('stage.editor.remoteChanged')}</span>}
         {status === 'error' && (
@@ -204,20 +216,80 @@ function SceneBootGate(props: LoadedSceneProps) {
   return <LoadedStageEditor {...props} />
 }
 
-export function StageEditorView({ sceneId, onLoadingChange }: {
+export function StageEditorView({ sceneId, productionOrigin, onLoadingChange }: {
   sceneId: string
+  productionOrigin?: StageProductionOrigin
   onLoadingChange?: (loading: boolean) => void
 }) {
-  const { dramaId } = useAppRuntime()
+  const { t } = useTranslation()
+  const { dramaId, session, assetStore, persistence } = useAppRuntime()
+  const [savingExports, setSavingExports] = useState(0)
+  const { episodeId, sceneId: scriptSceneId, rollId } = productionOrigin ?? {}
+  const saveProductionExport = useCallback(async (output: ProductionMediaInput) => {
+    setSavingExports((count) => count + 1)
+    try {
+      await addProductionMedia({ session, assetStore }, rollId as ProductionRollId, output, {
+        sourceStageId: sceneId,
+        acceptsRoll: (roll) => roll.episodeId === episodeId && roll.sceneId === scriptSceneId &&
+          roll.stageNodes?.some((node) => node.id === sceneId) === true,
+      })
+      await persistence.flush()
+      if (persistence.getStatus().state === 'error') throw new UiError('production.media.saveFailed')
+      toast.success(getI18n().t('production.media.exportAdded'))
+    } catch (error) {
+      throw new Error(errorText(error, getI18n().t))
+    } finally {
+      setSavingExports((count) => count - 1)
+    }
+  }, [assetStore, episodeId, persistence, rollId, sceneId, scriptSceneId, session])
+
+  const returnHash = productionOrigin
+    ? buildHash({ name: 'production', dramaId, ...productionOrigin })
+    : undefined
+  const productionActions = returnHash && (
+    <>
+      <span role="status" className="text-muted-foreground">
+        {t(savingExports > 0 ? 'production.media.savingExport' : 'production.media.exportDestination')}
+      </span>
+      <Button
+        size="sm"
+        variant="ghost"
+        disabled={savingExports > 0}
+        onClick={() => { location.hash = returnHash }}
+      >
+        <ArrowLeft />
+        {t('production.media.backToProduction')}
+      </Button>
+    </>
+  )
+
+  if (window.dreamloomCamera) {
+    return (
+      <DesktopStageEditor
+        key={sceneId}
+        sceneId={sceneId}
+        dramaId={dramaId}
+        libraryBaseUrl={libraryBaseUrl}
+        ipc={window.dreamloomCamera}
+        onLoadingChange={onLoadingChange}
+        {...(returnHash ? { returnHash, saveProductionExport, productionActions } : {})}
+      />
+    )
+  }
   const sceneUrl = stageSceneUrl({ baseUrl: libraryBaseUrl, dramaId }, sceneId)
-  return <StageSceneLoader key={sceneUrl} sceneUrl={sceneUrl} onLoadingChange={onLoadingChange} />
+  return (
+    <StageSceneLoader
+      key={sceneUrl}
+      sceneUrl={sceneUrl}
+      onLoadingChange={onLoadingChange}
+      {...(returnHash ? { returnHash, onSaveExport: saveProductionExport, productionActions } : {})}
+    />
+  )
 }
 
-function StageSceneLoader({ sceneUrl, onLoadingChange }: {
-  sceneUrl: string
-  onLoadingChange?: ((loading: boolean) => void) | undefined
-}) {
+function StageSceneLoader({ sceneUrl, returnHash, ...output }: EditorOutputProps & { sceneUrl: string; returnHash?: string }) {
   const { t } = useTranslation()
+  const { onLoadingChange } = output
   const [session, setSession] = useState<StageSceneSession | null>(null)
   const [error, setError] = useState<unknown>(null)
 
@@ -240,19 +312,13 @@ function StageSceneLoader({ sceneUrl, onLoadingChange }: {
         <div role="alert" className="text-center">
           <h1 className="text-xl font-semibold">{t('stage.editor.loadFailed')}</h1>
           <p className="mt-2 text-sm text-muted-foreground">{error instanceof Error ? error.message : t('stage.editor.loadFallback')}</p>
-          <Button className="mt-5" variant="outline" onClick={() => { location.hash = '#/stage' }}>{t('stage.editor.backToLibrary')}</Button>
+          <Button className="mt-5" variant="outline" onClick={() => { location.hash = returnHash ?? '#/stage' }}>
+            {t(returnHash ? 'production.media.backToProduction' : 'stage.editor.backToLibrary')}
+          </Button>
         </div>
       </main>
     )
   }
   if (!session) return null
-  return (
-    <SceneBootGate
-      key={session.scene.revision}
-      sceneUrl={sceneUrl}
-      session={session}
-      onReload={setSession}
-      onLoadingChange={onLoadingChange}
-    />
-  )
+  return <SceneBootGate key={session.scene.revision} sceneUrl={sceneUrl} session={session} onReload={setSession} {...output} />
 }

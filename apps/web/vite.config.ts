@@ -1,10 +1,10 @@
 import react from '@vitejs/plugin-react'
 import tailwindcss from '@tailwindcss/vite'
-import topLevelAwait from 'vite-plugin-top-level-await'
 import wasm from 'vite-plugin-wasm'
-import { defineConfig } from 'vite'
+import { defineConfig, normalizePath, type Plugin } from 'vite'
+import { cp } from 'node:fs/promises'
 import { fileURLToPath } from 'node:url'
-import { basename, dirname } from 'node:path'
+import { basename, dirname, join, resolve } from 'node:path'
 import { createRequire } from 'node:module'
 
 // @dreamerbird/* packages are vendored as prebuilt tarballs (see
@@ -31,7 +31,7 @@ const transitiveDreamerbirdRoot = (name: string): string =>
       `@dreamerbird/${name}/package.json`,
     ),
   )
-const TRANSITIVE = new Set(['utils', 'saaz', 'sync-server'])
+const TRANSITIVE = new Set(['dataverse', 'react', 'utils', 'saaz', 'sync-server'])
 const dreamerbirdSrc = (name: string): string =>
   `${TRANSITIVE.has(name) ? transitiveDreamerbirdRoot(name) : dreamerbirdRoot(name)}/src`
 
@@ -90,8 +90,31 @@ const dreamerbirdSourceAliases = dreamerbirdSourcePackages.flatMap((name) => [
   },
 ])
 
+function cameraCatalog(): Plugin {
+  const prefix = '/camera-studio-catalog/'
+  const source = normalizePath(join(dreamerbirdRoot('camera-studio'), 'assets'))
+  let output: string
+  return {
+    name: 'dreamloom-camera-catalog',
+    configResolved(config) {
+      output = resolve(config.root, config.build.outDir, prefix.slice(1))
+    },
+    configureServer(server) {
+      server.middlewares.use((request, _response, next) => {
+        if (request.url?.startsWith(prefix)) {
+          request.url = `/@fs/${source}/${request.url.slice(prefix.length)}`
+        }
+        next()
+      })
+    },
+    async writeBundle() {
+      await cp(source, output, { recursive: true })
+    },
+  }
+}
+
 export default defineConfig({
-  plugins: [react(), tailwindcss(), wasm(), topLevelAwait()],
+  plugins: [react(), tailwindcss(), wasm(), cameraCatalog()],
   assetsInclude: ['**/*.glb', '**/*.gltf', '**/*.fbx'],
   define: definedGlobals,
   optimizeDeps: {
@@ -115,7 +138,8 @@ export default defineConfig({
     ],
   },
   build: {
-    // vite-plugin-top-level-await cannot down-level the wasm glue below esnext.
+    // Keep native top-level await for WASM. Rewriting lazy chunks can break
+    // Three.js class static initializers that refer to the class itself.
     target: 'esnext',
   },
   server: {

@@ -1,5 +1,6 @@
 import { ROLL_MAX_SEC, resolveInlineMentionText } from '@dreamloom/script-core'
-import type { Character, EntityDictionary, Set, ProductionImageNode, ProductionRoll, ProductionShot, ProductionTextNode, Prop } from '@dreamloom/script-core'
+import type { Character, EntityDictionary, Set, ProductionImageNode, ProductionRoll, ProductionShot, ProductionStageNode, ProductionTextNode, ProductionVideoNode, Prop } from '@dreamloom/script-core'
+import { findCardPosition, productionCardSizes, type CanvasBox } from './card-placement.js'
 
 /**
  * The scene flow model (pure): node/edge derivation for the production flow
@@ -12,10 +13,11 @@ import type { Character, EntityDictionary, Set, ProductionImageNode, ProductionR
  * 汇入拍摄节点;胶片的选择与管理在画布上方的胶片卡条(RollStrip)。
  */
 
-export type FlowNodeKind = 'roll' | 'set' | 'character' | 'prop' | 'image' | 'text' | 'shoot'
+export type FlowNodeKind = 'roll' | 'set' | 'character' | 'prop' | 'image' | 'text' | 'stage' | 'video' | 'shoot'
 export type FlowInputKind = 'text' | 'image' | 'character' | 'set' | 'prop'
 type ShotReferenceHandle = `image:shot:${string}`
-export type FlowTargetHandle = FlowInputKind | 'roll' | ShotReferenceHandle
+export const STAGE_EXPORT_HANDLE = 'stage-export'
+export type FlowTargetHandle = FlowInputKind | 'roll' | ShotReferenceHandle | typeof STAGE_EXPORT_HANDLE
 
 export function shotReferenceHandleId(shotId: ProductionShot['id']): ShotReferenceHandle {
   return `image:shot:${shotId}`
@@ -29,7 +31,7 @@ export function shotIdForReferenceHandle(handle: string | null | undefined): Pro
 }
 
 export type FlowNodeModel = {
-  /** React Flow node id: `roll` / `set:<id>` / `character:<id>` / `prop:<id>` / `image:<id>` / `text:<id>` / `shoot`. */
+  /** Asset cards use a kind-prefixed ID, while roll and shoot are singletons. */
   id: string
   kind: FlowNodeKind
   x: number
@@ -45,9 +47,10 @@ export type FlowEdgeModel = {
   source: string
   target: string
   /** reference = 素材参考关系(弱样式);main = 胶片汇入拍摄的主线。 */
-  kind: 'reference' | 'main'
+  kind: 'reference' | 'main' | 'stage-export'
   /** User-created image input connections are editable; model-derived lines are fixed. */
   editable?: boolean
+  sourceHandle?: string
   /** 图片节点多类型输入端;素材 → 拍摄的旧连线仍留空。 */
   targetHandle?: FlowTargetHandle
 }
@@ -64,6 +67,10 @@ export function flowInputKindForNodeId(nodeId: string): FlowInputKind | null {
 /** 素材列 x(最左);胶片节点在有素材时右移。 */
 const REF_X = 0
 const ROLL_X_WITH_REFS = 380
+/** A studio preview is as wide as a 16:9 shoot preview. */
+const ROLL_X_WITH_STAGE = 640
+const ROLL_X_WITH_STAGE_EXPORTS = 1024
+const STAGE_EXPORT_GAP = 56
 /** 拍摄节点相对胶片节点的横向偏移:760px 胶片宽度 + 40px 间距。 */
 const SHOOT_DX = 800
 /** 完整实体卡片(图片、描述与操作区)的默认纵向步长,避免相邻卡片重叠。 */
@@ -85,6 +92,8 @@ export type SceneFlowInput = {
   imageNodes?: ProductionImageNode[] | undefined
   /** 当前选中卷的文本节点(提示词/备注)。 */
   textNodes?: ProductionTextNode[] | undefined
+  stageNodes?: ProductionStageNode[] | undefined
+  videoNodes?: ProductionVideoNode[] | undefined
   /** 显式连到拍摄节点的图片节点 id。 */
   shootReferenceNodeIds?: string[] | undefined
   /** 从拍摄节点断开的自动素材实体节点 id。 */
@@ -133,6 +142,31 @@ export function resolveRollReferences(input: {
   }
 }
 
+function stageExportSize(kind: 'image' | 'video') {
+  // Still cards display at the source aspect ratio, including portrait renders.
+  return kind === 'image' ? { width: productionCardSizes.image.width, height: 620 } : productionCardSizes.video
+}
+
+function placeStageExport(
+  stage: FlowNodeModel,
+  size: Pick<CanvasBox, 'width' | 'height'>,
+  occupied: CanvasBox[],
+) {
+  const x = stage.x + productionCardSizes.stage.width + STAGE_EXPORT_GAP
+  const right = occupied.reduce(
+    (edge, box) => Math.max(edge, box.x + box.width + STAGE_EXPORT_GAP + size.width),
+    x + size.width,
+  )
+  const top = stage.y - 360
+  const preferred = { x, y: stage.y }
+  return findCardPosition(
+    { x, y: top, width: right - x, height: size.height + 880 },
+    size,
+    occupied,
+    preferred,
+  ) ?? { x: right - size.width, y: stage.y }
+}
+
 export function buildSceneFlow(input: SceneFlowInput): {
   nodes: FlowNodeModel[]
   edges: FlowEdgeModel[]
@@ -173,10 +207,26 @@ export function buildSceneFlow(input: SceneFlowInput): {
       prop,
     })
   }
-  const imageBaseY = propBaseY + references.props.length * CHARACTER_ROW_DY
   const imageNodes = [...(input.imageNodes ?? [])]
     .sort((a, b) => a.createdAt - b.createdAt || a.id.localeCompare(b.id))
-  for (const [index, image] of imageNodes.entries()) {
+  const stages = input.stageNodes ?? []
+  const stageIds = new Set(stages.map((stage) => stage.id))
+  const studioExports = [
+    ...imageNodes.map((image) => ({
+      id: `image:${image.id}`, kind: 'image' as const, image,
+      sourceStageId: image.sourceStageId, createdAt: image.createdAt,
+    })),
+    ...(input.videoNodes ?? []).map((video) => ({
+      id: `video:${video.id}`, kind: 'video' as const,
+      sourceStageId: video.sourceStageId, createdAt: video.createdAt,
+    })),
+  ].filter((item) => item.sourceStageId !== undefined && stageIds.has(item.sourceStageId))
+    .sort((a, b) => a.createdAt - b.createdAt || a.id.localeCompare(b.id))
+  const exportIds = new Set(studioExports.map((item) => item.id))
+
+  const imageBaseY = propBaseY + references.props.length * CHARACTER_ROW_DY
+  const independentImages = imageNodes.filter((image) => !exportIds.has(`image:${image.id}`))
+  for (const [index, image] of independentImages.entries()) {
     refNodes.push({
       id: `image:${image.id}`,
       kind: 'image',
@@ -185,7 +235,7 @@ export function buildSceneFlow(input: SceneFlowInput): {
       image,
     })
   }
-  const textBaseY = imageBaseY + imageNodes.length * CHARACTER_ROW_DY
+  const textBaseY = imageBaseY + independentImages.length * CHARACTER_ROW_DY
   const textNodes = [...(input.textNodes ?? [])]
     .sort((a, b) => a.createdAt - b.createdAt || a.id.localeCompare(b.id))
   for (const [index, text] of textNodes.entries()) {
@@ -197,10 +247,31 @@ export function buildSceneFlow(input: SceneFlowInput): {
       text,
     })
   }
+  const extraCards = [
+    ...stages.map((stage) => ({ id: `stage:${stage.id}`, kind: 'stage' as const })),
+    ...(input.videoNodes ?? [])
+      .filter((video) => !exportIds.has(`video:${video.id}`))
+      .map((video) => ({ id: `video:${video.id}`, kind: 'video' as const })),
+  ]
+  const extraBaseY = textBaseY + textNodes.length * CHARACTER_ROW_DY
+  for (const [index, card] of extraCards.entries()) {
+    refNodes.push({
+      ...card,
+      x: overrides[card.id]?.x ?? REF_X,
+      y: overrides[card.id]?.y ?? extraBaseY + index * CHARACTER_ROW_DY,
+    })
+  }
   const visibleRefNodes = refNodes
   nodes.push(...visibleRefNodes)
 
-  const rollX = visibleRefNodes.length > 0 ? ROLL_X_WITH_REFS : REF_X
+  const stageCards = new Map(refNodes.filter((node) => node.kind === 'stage').map((node) => [node.id, node]))
+  const hasStageInReferenceColumn = [...stageCards.values()].some((node) => node.x === REF_X)
+  const hasExportColumn = studioExports.some((item) =>
+    !overrides[item.id] && stageCards.get(`stage:${item.sourceStageId}`)?.x === REF_X,
+  )
+  const rollX = hasExportColumn
+    ? ROLL_X_WITH_STAGE_EXPORTS
+    : hasStageInReferenceColumn ? ROLL_X_WITH_STAGE : visibleRefNodes.length > 0 ? ROLL_X_WITH_REFS : REF_X
 
   // 居中:本卷胶片节点(分镜卡 + 时间轴在节点内部)。
   nodes.push({
@@ -217,6 +288,43 @@ export function buildSceneFlow(input: SceneFlowInput): {
     x: overrides['shoot']?.x ?? rollX + SHOOT_DX,
     y: overrides['shoot']?.y ?? 0,
   })
+
+  if (studioExports.length > 0) {
+    const occupied = nodes.map((node) => ({
+      x: node.x,
+      y: node.y,
+      ...productionCardSizes[node.kind],
+      ...(node.kind === 'roll' ? { height: 220 + input.shots.length * 200 } : {}),
+    }))
+    // Give manually placed exports priority before laying out any new ones.
+    for (const item of studioExports) {
+      const position = overrides[item.id]
+      if (position) occupied.push({ ...position, ...stageExportSize(item.kind) })
+    }
+    for (const item of studioExports) {
+      const source = `stage:${item.sourceStageId}`
+      const stage = stageCards.get(source)!
+      const size = stageExportSize(item.kind)
+      const position = overrides[item.id] ?? placeStageExport(stage, size, occupied)
+      const node: FlowNodeModel = {
+        id: item.id,
+        kind: item.kind,
+        ...position,
+        ...(item.kind === 'image' ? { image: item.image } : {}),
+      }
+      if (!overrides[item.id]) occupied.push({ ...position, ...size })
+      nodes.push(node)
+      refNodes.push(node)
+      edges.push({
+        id: `${source}->${item.id}`,
+        source,
+        target: item.id,
+        kind: 'stage-export',
+        sourceHandle: STAGE_EXPORT_HANDLE,
+        targetHandle: STAGE_EXPORT_HANDLE,
+      })
+    }
+  }
 
   // 连线:素材 → 拍摄(弱样式);胶片 → 拍摄(主线)。
   const shootExcluded = new Set(input.shootExcludedNodeIds ?? [])

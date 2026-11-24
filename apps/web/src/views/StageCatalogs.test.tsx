@@ -93,7 +93,7 @@ describe('DramaStageView', () => {
     render(<DramaStageView dramaId="w1" />)
 
     fireEvent.click(await screen.findByRole('button', { name: '新建场景' }))
-    const dialog = await screen.findByRole('dialog', { name: '新建 3D 场景' })
+    const dialog = await screen.findByRole('dialog', { name: '新建摄影棚场景' })
     fireEvent.change(within(dialog).getByLabelText('场景名称'), { target: { value: '  码头夜景  ' } })
     fireEvent.click(within(dialog).getByRole('button', { name: '创建' }))
 
@@ -144,7 +144,7 @@ describe('DramaStageView', () => {
       expect.objectContaining({ dramaId: 'w1' }),
       'scene_1',
     ))
-    expect(await screen.findByText('还没有 3D 场景')).toBeInTheDocument()
+    expect(await screen.findByText('还没有摄影棚场景')).toBeInTheDocument()
   })
 
   test('publishes a drama scene as an immutable global snapshot', async () => {

@@ -36,6 +36,7 @@ import {
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogClose, DialogContent, DialogTitle } from '@/components/ui/dialog'
 import { IconTooltipButton } from '@/components/ui/icon-tooltip'
+import { NodeMediaAction } from './NodeMediaAction.js'
 import { Input } from '@/components/ui/input'
 import { Textarea } from '@/components/ui/textarea'
 import { Popover, PopoverContent, PopoverTitle, PopoverTrigger } from '@/components/ui/popover'
@@ -60,6 +61,7 @@ import { ShotDescriptionEditor } from '../components/ShotDescriptionEditor.js'
 import { collectProductionShotReferences, collectRollReferences, collectSetReferences } from '../imagegen/references.js'
 import {
   imageSizeForAspectRatio,
+  productionPreviewWidth,
   rollReferenceMode,
   rollShootSettings,
   rollUsesStoryboardReference,
@@ -89,6 +91,7 @@ import {
   rollDisplayName,
   rollTotalSec,
   shotReferenceHandleId,
+  STAGE_EXPORT_HANDLE,
   type FlowInputKind,
   videoDurationSec,
   videoTimeline,
@@ -116,7 +119,6 @@ const MISSING_PREREQ_DOT_CLASS: Record<string, string> = {
   'production.prereq.overBudget': 'bg-rose-500',
 }
 
-const IMAGE_CARD_WIDTH_REM = 20
 
 function FlowNodeFrame({
   testId,
@@ -495,35 +497,6 @@ function FlowNodeFrame({
         {children}
       </div>
       {floatingBelow}
-    </div>
-  )
-}
-
-function NodeMediaAction({
-  label,
-  testId,
-  onClick,
-  children,
-}: {
-  label: string
-  testId: string
-  onClick: () => void
-  children: React.ReactNode
-}) {
-  return (
-    <div className="pointer-events-none absolute inset-0 z-20 grid place-items-center">
-      <IconTooltipButton
-        label={label}
-        size="icon"
-        data-testid={testId}
-        className="nodrag pointer-events-none size-14 rounded-full border-white/20! bg-black/40! text-white! opacity-0 shadow-[0_12px_32px_-12px_rgba(0,0,0,0.9)] backdrop-blur-xl transition-[opacity,scale,background-color] duration-150 ease-out group-hover/flow:pointer-events-auto group-hover/flow:opacity-100 hover:scale-105 hover:bg-black/60! focus-visible:pointer-events-auto focus-visible:opacity-100 focus-visible:ring-white/40"
-        onClick={(event) => {
-          event.stopPropagation()
-          onClick()
-        }}
-      >
-        {children}
-      </IconTooltipButton>
     </div>
   )
 }
@@ -1871,6 +1844,9 @@ export function ImageFlowNode({
       titleMeta={inpaintOpen ? t('production.nodes.inpaint') : undefined}
       className="group/image w-80"
     >
+      {node.sourceStageId && (
+        <Handle id={STAGE_EXPORT_HANDLE} type="target" position={Position.Left} isConnectable={false} className="pointer-events-none opacity-0" />
+      )}
       {!isUploadNode && (
         <div className={cn(nodeInputPortRail, 'gap-3')}>
           {IMAGE_INPUT_TYPES.map((input, index) => {
@@ -3784,10 +3760,7 @@ export function ShootFlowNode({ selected }: { selected?: boolean | undefined }) 
   const previewAspectRatio =
     effectiveAspectRatio === 'adaptive' ? '16:9' : (effectiveAspectRatio ?? '16:9')
   const previewSize = imageSizeForAspectRatio(previewAspectRatio)
-  const shootNodeWidthRem = previewSize.width >= previewSize.height
-    ? IMAGE_CARD_WIDTH_REM * previewSize.width / previewSize.height
-    : IMAGE_CARD_WIDTH_REM
-  const shootNodeWidth = `${Number(shootNodeWidthRem.toFixed(4))}rem`
+  const shootNodeWidth = productionPreviewWidth(previewSize)
 
   const patchRoll = (patch: Partial<Omit<typeof roll, 'id' | 'episodeId' | 'sceneId'>>) => {
     const latest = session.getProductionRoll(roll.id)
@@ -4123,7 +4096,10 @@ export function ShootFlowNode({ selected }: { selected?: boolean | undefined }) 
         <div
           data-testid={`flow-shoot-preview-${roll.id}`}
           data-aspect-ratio={previewAspectRatio}
-          className="group/preview relative isolate w-full overflow-hidden rounded-[calc(1.5rem-1px)] bg-neutral-950"
+          className={cn(
+            'group/preview relative isolate w-full overflow-hidden rounded-[calc(1.5rem-1px)]',
+            selectedVersion !== null && 'bg-neutral-950',
+          )}
           style={{
             aspectRatio: `${previewSize.width} / ${previewSize.height}`,
           }}
@@ -4167,11 +4143,11 @@ export function ShootFlowNode({ selected }: { selected?: boolean | undefined }) 
               </div>
             )}
             {selectedVersion === null && (
-              <div className="pointer-events-none absolute inset-x-0 bottom-0 z-10 bg-gradient-to-t from-black/85 via-black/35 to-transparent pr-14 pb-2.5 pl-3 pt-10">
-                <p className="line-clamp-2 text-[11px] leading-4 text-white/80">
+              <div className="pointer-events-none absolute inset-x-0 bottom-0 z-10 pr-14 pb-2.5 pl-3">
+                <p className="line-clamp-2 text-[11px] leading-4 text-foreground">
                   {scene.headingText}
                 </p>
-                <p className="mt-1 text-[10px] text-white/55">
+                <p className="mt-1 text-[10px] text-muted-foreground">
                   {durationSec}s · {t(rollNameLabel.key, rollNameLabel.params)}
                 </p>
               </div>

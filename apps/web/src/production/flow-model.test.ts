@@ -42,6 +42,42 @@ const prop = (id: string): Prop =>
   ({ id, name: `道具${id}`, createdAt: 1, updatedAt: 1 }) as Prop
 
 describe('buildSceneFlow (素材列 → 胶片节点 → 拍摄节点)', () => {
+  it('把摄影棚导出连到来源卡片，默认放在右边，保留拖动后的位置', () => {
+    const input = {
+      set: null,
+      characters: [],
+      props: [],
+      shots: [],
+      stageNodes: [{ id: 'studio', name: '预演', createdAt: 1 }],
+      imageNodes: [{
+        id: 'still' as ProductionImageNode['id'],
+        prompt: '',
+        sourceStageId: 'studio',
+        createdAt: 2,
+        updatedAt: 2,
+      }],
+      videoNodes: [{ id: 'take', name: '试拍', assetId: 'clip', sourceStageId: 'studio', createdAt: 3 }],
+    }
+    const { nodes, edges } = buildSceneFlow(input)
+    const stage = nodes.find((node) => node.id === 'stage:studio')!
+    const still = nodes.find((node) => node.id === 'image:still')!
+    const take = nodes.find((node) => node.id === 'video:take')!
+    const rollNode = nodes.find((node) => node.id === 'roll')!
+    expect(still.x - stage.x).toBeGreaterThan(569)
+    expect(still.y).toBe(stage.y)
+    expect(take.x).toBeGreaterThan(stage.x + 569)
+    expect([take.x, take.y]).not.toEqual([still.x, still.y])
+    expect(rollNode.x).toBeGreaterThan(still.x + 320)
+    expect(edges.filter((edge) => edge.source === 'stage:studio')).toEqual([
+      expect.objectContaining({ target: 'image:still', kind: 'stage-export' }),
+      expect.objectContaining({ target: 'video:take', kind: 'stage-export' }),
+    ])
+    const moved = buildSceneFlow({ ...input, overrides: { 'image:still': { x: 1470, y: 726 } } })
+    expect(moved.nodes.find((node) => node.id === 'image:still')).toMatchObject({ x: 1470, y: 726 })
+    expect(moved.edges.some((edge) => edge.source === 'stage:studio' && edge.target === 'image:still')).toBe(true)
+    expect(buildSceneFlow({ ...input, stageNodes: [] }).edges.some((edge) => edge.kind === 'stage-export')).toBe(false)
+  })
+
   it('素材列在最左,胶片节点居中,拍摄节点在最右', () => {
     const { nodes, edges } = buildSceneFlow({
       set: set('loc_1'),

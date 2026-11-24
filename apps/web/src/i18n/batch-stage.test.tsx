@@ -90,7 +90,7 @@ describe('batch B5b stage i18n', () => {
   test('en:StageGlobalView 库标题/副标题/空态/对话框渲染英文', async () => {
     await getI18n().changeLanguage('en')
     render(<StageGlobalView dramas={dramas} fetchFn={stageFetchStub()} />)
-    expect(await screen.findByText('Global 3D Scene Library')).toBeInTheDocument()
+    expect(await screen.findByText('Global Studio Scene Library')).toBeInTheDocument()
     expect(
       screen.getByText('Reuse published scene and model snapshots across dramas.'),
     ).toBeInTheDocument()
@@ -112,7 +112,7 @@ describe('batch B5b stage i18n', () => {
   test('zh-CN:StageGlobalView 回验原中文', async () => {
     await getI18n().changeLanguage('zh-CN')
     render(<StageGlobalView dramas={dramas} fetchFn={stageFetchStub()} />)
-    expect(await screen.findByText('全局 3D 场景库')).toBeInTheDocument()
+    expect(await screen.findByText('全局摄影棚场景库')).toBeInTheDocument()
     expect(screen.getByText('在剧目之间复用已发布的场景与模型快照。')).toBeInTheDocument()
     expect(await screen.findByText('还没有全局场景')).toBeInTheDocument()
   })
@@ -120,11 +120,11 @@ describe('batch B5b stage i18n', () => {
   test('en:DramaStageView 标题/空态渲染英文', async () => {
     await getI18n().changeLanguage('en')
     render(<DramaStageView dramaId="drama_1" fetchFn={stageFetchStub()} />)
-    expect(await screen.findByText('3D Scenes')).toBeInTheDocument()
+    expect(await screen.findByText('Virtual Studio')).toBeInTheDocument()
     expect(
       screen.getByText('Manage drama scenes, or publish reusable scenes to the global library.'),
     ).toBeInTheDocument()
-    expect(await screen.findByText('No 3D scenes yet')).toBeInTheDocument()
+    expect(await screen.findByText('No studio scenes yet')).toBeInTheDocument()
     expect(
       screen.getByText('Create a scene and start building your 3D space.'),
     ).toBeInTheDocument()

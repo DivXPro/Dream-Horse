@@ -5,6 +5,7 @@ import { assetIsReferenced } from '../storage/reap.js'
 import {
   ASSET_TYPES,
   isAssetType,
+  PRODUCTION_VIDEO_MAX_BYTES,
   REFERENCE_AUDIO_MAX_BYTES,
   storeAsset,
 } from '../storage/assets.js'
@@ -22,7 +23,22 @@ function conflict(reply: FastifyReply, code: string, message: string) {
   return reply.code(409).send({ error: { code, message } })
 }
 
-export function assetRoutes(app: FastifyInstance) {
+function sendVideo(reply: FastifyReply, data: Buffer, range: string | undefined) {
+  reply.header('accept-ranges', 'bytes').header('x-content-type-options', 'nosniff')
+  const match = /^bytes=(\d*)-(\d*)$/.exec(range ?? '')
+  if (!match) return reply.send(data)
+  const [, first, last] = match
+  const start = first ? Number(first) : Math.max(0, data.length - Number(last))
+  const end = first && last ? Math.min(Number(last), data.length - 1) : data.length - 1
+  if (start > end) {
+    return reply.code(416).header('content-range', `bytes */${data.length}`).send()
+  }
+  return reply.code(206)
+    .header('content-range', `bytes ${start}-${end}/${data.length}`)
+    .send(data.subarray(start, end + 1))
+}
+
+export function assetRoutes(app: FastifyInstance, opts: { maxUploadBytes?: number | undefined }) {
   const db = app.db
   const storage = app.storage
 
@@ -43,7 +59,9 @@ export function assetRoutes(app: FastifyInstance) {
     if (!isAssetType(type)) {
       return badRequest(reply, 'INVALID_TYPE', `type must be one of ${ASSET_TYPES.join(', ')}`)
     }
-    const file = await request.file()
+    const file = await request.file(type === 'production_video'
+      ? { limits: { fileSize: opts.maxUploadBytes ?? PRODUCTION_VIDEO_MAX_BYTES } }
+      : undefined)
     if (!file) return badRequest(reply, 'MISSING_FILE', 'multipart request must contain a file')
     // toBuffer() throws FST_REQ_FILE_TOO_LARGE (statusCode 413) when the
     // upload exceeds the multipart fileSize limit — translate it into the
@@ -63,6 +81,9 @@ export function assetRoutes(app: FastifyInstance) {
       return reply
         .code(413)
         .send({ error: { code: 'FILE_TOO_LARGE', message: 'reference audio exceeds 3 MB' } })
+    }
+    if (type === 'production_video' && (!/^video\/[a-z0-9.+-]+$/i.test(file.mimetype) || buffer.length === 0)) {
+      return badRequest(reply, 'INVALID_VIDEO', 'upload must contain a video file')
     }
 
     const { assetId } = await storeAsset({ db, storage }, {
@@ -90,7 +111,8 @@ export function assetRoutes(app: FastifyInstance) {
     if (url) return reply.redirect(url)
     const data = await storage.get(row.id)
     if (data === null) return notFound(reply, 'asset file missing on disk')
-    return reply.header('content-type', row.mimeType).send(data)
+    reply.header('content-type', row.mimeType)
+    return row.type === 'production_video' ? sendVideo(reply, data, request.headers.range) : reply.send(data)
   })
 
   // DELETE /api/dramas/:dramaId/assets/:id
@@ -102,11 +124,11 @@ export function assetRoutes(app: FastifyInstance) {
       .where(and(eq(assets.id, id), eq(assets.dramaId, dramaId)))
     const row = rows[0]
     if (!row) return notFound(reply, 'asset not found')
-    // Production/storyboard images are referenced only from inside the drama
+    // Production/storyboard assets are referenced only from inside the drama
     // Loro snapshot, which the server cannot query — refuse rather than break
     // a doc that still points at them.
-    if (row.type === 'storyboard_shot' || row.type === 'production_shot' || row.type === 'production_image') {
-      return conflict(reply, 'ASSET_IN_USE', 'production and storyboard image assets are owned by the drama document and cannot be deleted here')
+    if (row.type === 'storyboard_shot' || row.type === 'production_shot' || row.type === 'production_image' || row.type === 'production_video') {
+      return conflict(reply, 'ASSET_IN_USE', 'production and storyboard assets are owned by the drama document and cannot be deleted here')
     }
     if (await assetIsReferenced(db, row.id)) {
       return conflict(reply, 'ASSET_IN_USE', 'asset is still referenced by a character, set or prop')

@@ -27,6 +27,7 @@ export type AgentToolResource =
   | 'skill'
   | 'asset'
   | 'script'
+  | 'camera-studio'
 
 export type AgentToolMetadata = {
   impact: AgentToolImpact
@@ -93,9 +94,8 @@ export const TOOL_METADATA = {
 } satisfies Record<string, AgentToolMetadata>
 
 /**
- * Attach the static metadata to every assembled tool. A tool missing from the
- * table is left untouched (the chat must keep working); the coverage test in
- * `test/agent-tools-metadata.test.ts` fails so the omission is fixed in CI.
+ * Attach metadata to the standard tool set. Optional desktop tools declare
+ * metadata in their own definitions and are left untouched here.
  */
 export function withToolMetadata(tools: Record<string, Tool>): Record<string, Tool> {
   return Object.fromEntries(

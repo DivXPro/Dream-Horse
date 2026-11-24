@@ -6,24 +6,23 @@ tagged checkout and the published packages supply their matching `dist/` files.
 
 ## Source
 
-- Source repo: `/Users/huhui/Projects/theatre` (local monorepo; not committed
-  anywhere DreamLoom can fetch from).
-- Source release: `v1.1.0` (`75d701f20656bb0691c0e38a6b73112d46260b01`)
-- Pack date: 2026-11-21
+- Source repo: `DivXPro/theatre`.
+- Source release: `v1.2.0` (`46ab50d7ffefcc22b947a2a3950603a5ca4f5dae`)
+- Pack date: 2026-11-24
 
 ## Vendored packages
 
 | Package                      | Version | License        | Role in web build            |
 | ---------------------------- | ------- | -------------- | ---------------------------- |
-| `@dreamerbird/camera-studio` | 1.1.0   | Apache-2.0     | direct dep (stage feature)   |
-| `@dreamerbird/core`          | 1.1.0   | Apache-2.0     | direct dep                   |
-| `@dreamerbird/r3f`           | 1.1.0   | Apache-2.0     | direct dep                   |
-| `@dreamerbird/studio`        | 1.1.0   | AGPL-3.0-only  | direct dep                   |
-| `@dreamerbird/dataverse`     | 1.1.0   | Apache-2.0     | transitive (core/studio/…)   |
-| `@dreamerbird/react`         | 1.1.0   | Apache-2.0     | transitive (camera-studio)   |
-| `@dreamerbird/utils`         | 1.1.0   | Apache-2.0     | transitive (studio source)   |
-| `@dreamerbird/saaz`          | 1.1.0   | Apache-2.0     | transitive (studio source)   |
-| `@dreamerbird/sync-server`   | 1.1.0   | none declared* | transitive (studio source)   |
+| `@dreamerbird/camera-studio` | 1.2.0   | Apache-2.0     | direct dep (stage feature)   |
+| `@dreamerbird/core`          | 1.2.0   | Apache-2.0     | direct dep                   |
+| `@dreamerbird/r3f`           | 1.2.0   | Apache-2.0     | direct dep                   |
+| `@dreamerbird/studio`        | 1.2.0   | AGPL-3.0-only  | direct dep                   |
+| `@dreamerbird/dataverse`     | 1.2.0   | Apache-2.0     | transitive (core/studio/…)   |
+| `@dreamerbird/react`         | 1.2.0   | Apache-2.0     | transitive (camera-studio)   |
+| `@dreamerbird/utils`         | 1.2.0   | Apache-2.0     | transitive (studio source)   |
+| `@dreamerbird/saaz`          | 1.2.0   | Apache-2.0     | transitive (studio source)   |
+| `@dreamerbird/sync-server`   | 1.2.0   | none declared* | transitive (studio source)   |
 
 The internal `utils` and `sync-server` packages are stamped with the Theatre
 release version during repacking. Their upstream manifests at this tag use
@@ -34,7 +33,7 @@ release version during repacking. Their upstream manifests at this tag use
   terms.
 
 `@dreamerbird/threeik` (camera-studio dependency) is **not** vendored: it is
-published to the npm registry and pinned at `0.2.1` by camera-studio's
+published to the npm registry and pinned at `0.2.2` by camera-studio's
 dependency manifest.
 
 ### License notes (distribution obligations)
@@ -66,7 +65,12 @@ Because theatre resolves these packages' external dependencies via monorepo
 hoisting (which does not exist in a consumer), each tarball's `dependencies`
 were augmented with the exact versions of the externals its in-graph sources
 actually import (e.g. `styled-components`, `reakit`, `lodash-es`, `zustand`).
-The augmentation is encoded in `repack.mjs`.
+The augmentation is encoded in `repack.mjs`. Camera Studio uses the
+published declarations and catalogue with the tagged source tree, which
+contains the demo GLB referenced by the published JS. Vite serves the
+catalogue at `/camera-studio-catalog/` and copies it into the packaged web
+bundle. The Camera Studio 1.2.0 registry tarball has integrity
+`sha512-J2wU01Y8oGlG0n/M+M5RlrBOWPazwX0XhW/MtEcvbAPn84NBgVx4VOcanlGXjHQpzoRhap5MehzFuRYjuI9XWw==`.
 The Draco glue is pinned to the version in Theatre's lockfile so it pairs
 with the encoder and decoder WASM in `apps/web/public/draco/`.
 
@@ -77,7 +81,8 @@ built (`pnpm -r build` or theatre's own release flow).
 
 ```bash
 # from the DreamLoom repo root
-node vendor/dreamerbird/repack.mjs /path/to/theatre
+npm pack @dreamerbird/camera-studio@1.2.0 --pack-destination /tmp
+node vendor/dreamerbird/repack.mjs /path/to/theatre /tmp/dreamerbird-camera-studio-1.2.0.tgz
 pnpm install            # re-resolve; refreshes pnpm-lock.yaml
 pnpm --filter @dreamloom/web build
 cd apps/web && npx vitest run test/reproducible-build.test.ts

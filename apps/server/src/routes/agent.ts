@@ -3,6 +3,7 @@ import { pipeline } from 'node:stream/promises'
 import { JsonToSseTransformStream, UI_MESSAGE_STREAM_HEADERS } from 'ai'
 import type { UIMessage } from 'ai'
 import type { FastifyInstance, FastifyReply } from 'fastify'
+import type { CameraAgentCapability } from '@dreamloom/script-core'
 import { AgentRequestError, createAgentRuntime } from '@dreamloom/agent-runtime'
 import { parseAgentChatBody } from '@dreamloom/agent-runtime/chat-body'
 import { agentProviderCatalog } from '@dreamloom/agent-runtime/http'
@@ -34,6 +35,7 @@ export function agentRoutes(
   remote?: ReturnType<typeof createRemoteAgent>,
   mcp?: ReturnType<typeof createRemoteAgent>,
   mcpCredentials?: McpCredentialStore,
+  cameraStudio?: CameraAgentCapability,
 ) {
   const sessions = new AgentSessionsStore(app.db)
   const runtime = createAgentRuntime({
@@ -302,6 +304,7 @@ export function agentRoutes(
         listAssets: createAssetCatalog(app.db, dramaId, userId),
         locale: resolveAgentLocale(language),
         signal: abort.signal,
+        ...(cameraStudio && principal.actorType === 'user' ? { cameraStudio } : {}),
         onHistoryError: (error) => request.log.error({ err: error }, 'Failed to record Agent script history'),
       }, async (stream) => {
         reply.hijack()

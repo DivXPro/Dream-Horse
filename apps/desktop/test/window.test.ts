@@ -36,6 +36,8 @@ vi.mock('electron', () => ({
   shell: mocks.shell,
 }))
 
+vi.mock('../src/camera-ipc.js', () => ({ attachCameraIpc: vi.fn() }))
+
 import { createMainWindow } from '../src/window.js'
 import type { DesktopRuntime } from '../src/runtime.js'
 
@@ -73,6 +75,7 @@ describe('createMainWindow', () => {
       contextIsolation: true,
       sandbox: true,
       spellcheck: false,
+      preload: expect.stringMatching(/camera-preload\.cjs$/),
     })
     expect(lastWindowFake()!.loadURL).toHaveBeenCalledWith(runtime.origin)
   })

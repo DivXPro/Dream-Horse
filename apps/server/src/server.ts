@@ -1,5 +1,6 @@
 import Fastify from 'fastify'
 import type { FastifyInstance } from 'fastify'
+import type { CameraAgentCapability } from '@dreamloom/script-core'
 import multipart from '@fastify/multipart'
 import websocket from '@fastify/websocket'
 import { fileURLToPath } from 'node:url'
@@ -106,6 +107,8 @@ export type BuildServerOptions = {
    * 未设置时不注册任何守卫——既有 dev/测试行为不变。
    */
   localApiToken?: string
+  /** Optional desktop host capability exposed through local Agent chat. */
+  cameraStudio?: CameraAgentCapability
   /** 身份解析入口；缺省为无登录的本地单用户。SaaS 替换此适配器。 */
   principalProvider?: PrincipalProvider
   remoteAgent?: RemoteAgentOptions
@@ -243,7 +246,7 @@ export async function buildServer(opts: BuildServerOptions): Promise<FastifyInst
   await app.register(stageRoutes)
   await app.register(stageLibraryRoutes)
   await app.register(entityRoutes)
-  await app.register(assetRoutes)
+  await app.register(assetRoutes, { maxUploadBytes: opts.maxUploadBytes })
   await app.register(eventRoutes)
   await app.register(historyRoutes)
   await app.register(imageGenRoutes)
@@ -252,7 +255,13 @@ export async function buildServer(opts: BuildServerOptions): Promise<FastifyInst
   await app.register(videoGenResourceRoutes)
   await app.register(agentAttachmentRoutes)
   await app.register((instance, _options, done) => {
-    agentRoutes(instance, opts.remoteAgent?.mcpOnly ? undefined : remoteAgent, remoteAgent, mcpCredentials)
+    agentRoutes(
+      instance,
+      opts.remoteAgent?.mcpOnly ? undefined : remoteAgent,
+      remoteAgent,
+      mcpCredentials,
+      opts.localApiToken ? opts.cameraStudio : undefined,
+    )
     done()
   })
   await app.register(scriptRewriteRoutes)

@@ -696,6 +696,8 @@ export const ProductionImageNodeSchema = z.object({
   /** 该节点后续生成图片时使用的输出画幅;不控制卡片按原图比例显示。 */
   aspectRatio: z.enum(['16:9', '9:16', '1:1', '4:3', '3:4']).optional(),
   imageAssetId: z.string().optional(),
+  /** Camera Studio scene that exported this card into the roll. */
+  sourceStageId: z.string().optional(),
   /** 生成/上传过的图片版本(含当前图),按时间顺序;旧节点缺省。 */
   imageVersionAssetIds: z.array(z.string()).optional(),
   /** 显式引用的其他图片节点产物;生成时作为 image-to-image 参考。 */
@@ -726,6 +728,23 @@ export const ProductionTextNodeSchema = z.object({
   updatedAt: z.number(),
 })
 export type ProductionTextNode = z.infer<typeof ProductionTextNodeSchema>
+
+export const ProductionStageNodeSchema = z.object({
+  /** The ID of an existing Camera Studio scene in the same drama. */
+  id: z.string(),
+  name: z.string(),
+  createdAt: z.number(),
+})
+export type ProductionStageNode = z.infer<typeof ProductionStageNodeSchema>
+
+export const ProductionVideoNodeSchema = z.object({
+  id: z.string(),
+  name: z.string(),
+  assetId: z.string(),
+  sourceStageId: z.string().optional(),
+  createdAt: z.number(),
+})
+export type ProductionVideoNode = z.infer<typeof ProductionVideoNodeSchema>
 
 /**
  * A production roll (胶片): one scene can hold several rolls; each roll is one
@@ -767,6 +786,8 @@ export const ProductionRollSchema = z.object({
   imageNodes: z.array(ProductionImageNodeSchema).optional(),
   /** 本卷用户创建的文本节点;旧快照缺省为空。 */
   textNodes: z.array(ProductionTextNodeSchema).optional(),
+  stageNodes: z.array(ProductionStageNodeSchema).optional(),
+  videoNodes: z.array(ProductionVideoNodeSchema).optional(),
   /** 显式连到拍摄节点的图片/文本节点 id。 */
   shootReferenceNodeIds: z.array(z.string()).optional(),
   /** 从拍摄节点断开、暂不参与视频参考的自动素材实体节点 id。 */

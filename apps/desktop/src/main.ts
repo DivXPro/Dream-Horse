@@ -1,4 +1,5 @@
 import { BrowserWindow, app, dialog } from 'electron'
+import { bindCameraAgentSession, disposeCameraWindow, installCameraMenu } from './camera-ipc.js'
 import { resolveDesktopPaths } from './paths.js'
 import { startDesktopRuntime, type DesktopRuntime } from './runtime.js'
 import { startAutoUpdates } from './updater.js'
@@ -31,6 +32,7 @@ async function resolveRuntime(): Promise<DesktopRuntime> {
   }
   return startDesktopRuntime({
     ...resolveDesktopPaths(app),
+    cameraStudio: (scope) => bindCameraAgentSession(mainWindow, scope),
     // 关于页与 /api/app-info 读这里:打包版即 CI 从 tag 写入的版本。
     env: { APP_VERSION: app.getVersion(), APP_RUNTIME: 'desktop' },
   })
@@ -68,10 +70,19 @@ export async function bootstrap(): Promise<void> {
     }
   })
 
-  // 优雅退出:拦截 before-quit,先幂等关闭 runtime(sweep + sqlite),再硬退出。
+  // 场景先保存和卸载，runtime 仍可为它写入 SQLite。保存失败时保持窗口开启。
   app.on('before-quit', (event) => {
     event.preventDefault()
     runtimeCloseStarted ??= (async () => {
+      if (mainWindow && !mainWindow.isDestroyed()) {
+        try {
+          await disposeCameraWindow(mainWindow)
+        } catch (error) {
+          console.error('[main] Camera Studio could not close:', error)
+          runtimeCloseStarted = null
+          return
+        }
+      }
       try {
         await runtime?.close()
         app.exit(0)
@@ -86,6 +97,7 @@ export async function bootstrap(): Promise<void> {
   try {
     runtime = await resolveRuntime()
     mainWindow = await createMainWindow(runtime)
+    installCameraMenu()
     try {
       startAutoUpdates(mainWindow)
     } catch (err) {

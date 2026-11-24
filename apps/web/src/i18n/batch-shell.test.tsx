@@ -72,7 +72,7 @@ describe('batch B1 shell i18n', () => {
     const sidebar = await screen.findByRole('navigation', { name: 'Dramas' })
     expect(within(sidebar).getByRole('button', { name: 'Drama Library' })).toBeInTheDocument()
     expect(within(sidebar).getByRole('button', { name: 'Media' })).toBeInTheDocument()
-    expect(within(sidebar).getByRole('button', { name: '3D Scenes' })).toBeInTheDocument()
+    expect(within(sidebar).getByRole('button', { name: 'Virtual Studio' })).toBeInTheDocument()
     expect(sidebar.textContent ?? '').not.toMatch(CJK)
 
     const banner = screen.getByRole('banner')
@@ -92,7 +92,7 @@ describe('batch B1 shell i18n', () => {
     const sidebar = await screen.findByRole('navigation', { name: '剧目' })
     expect(within(sidebar).getByRole('button', { name: '剧目库' })).toBeInTheDocument()
     expect(within(sidebar).getByRole('button', { name: '媒体集' })).toBeInTheDocument()
-    expect(within(sidebar).getByRole('button', { name: '3D 场景' })).toBeInTheDocument()
+    expect(within(sidebar).getByRole('button', { name: '虚拟摄影棚' })).toBeInTheDocument()
 
     const banner = screen.getByRole('banner')
     const moduleNav = within(banner).getByRole('navigation', { name: '剧目模块导航' })

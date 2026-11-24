@@ -122,3 +122,18 @@ export {
 export type { BlockIndex, BlockLocation, ScriptEditEvent } from './script-history.js'
 export { HISTORY_SCALES, bucketStart, bucketWidthMs, groupIntoBuckets } from './history-buckets.js'
 export type { HistoryBucket, HistoryScale } from './history-buckets.js'
+export {
+  CameraAgentError,
+  cameraAgentErrorCodes,
+  cameraAgentInputs,
+  parseCameraAgentCommand,
+  parseCameraAgentResult,
+} from './camera-agent.js'
+export type {
+  CameraAgentCapability,
+  CameraAgentCommand,
+  CameraAgentErrorCode,
+  CameraAgentExecutor,
+  CameraAgentResult,
+  CameraAgentScope,
+} from './camera-agent.js'

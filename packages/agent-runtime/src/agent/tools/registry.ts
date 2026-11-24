@@ -1,10 +1,11 @@
 import type { Tool } from 'ai'
-import type { DramaContentLanguage } from '@dreamloom/script-core'
+import type { CameraAgentExecutor, DramaContentLanguage } from '@dreamloom/script-core'
 import type { OcrManager } from '../attachments/ocr/manager.js'
 import type { AgentApi } from './api.js'
 import type { AgentLocale } from '../../i18n/locale.js'
 import { assetTools } from './assets.js'
 import { attachmentTools } from './attachments.js'
+import { cameraStudioTools } from './camera-studio.js'
 import { entityTools } from './entities.js'
 import { generationTools } from './generation.js'
 import { preferenceTools } from './preferences.js'
@@ -32,6 +33,7 @@ export type AgentToolContext = {
   agentApi: AgentApi
   listAssets: AssetCatalog
   executeScript?: ScriptToolExecutor
+  cameraStudio?: CameraAgentExecutor
   attachmentContext?: { sessionId: string; ocr: OcrManager }
   agentSkillsDir?: URL
 }
@@ -48,5 +50,6 @@ export function buildAgentTools(ctx: AgentToolContext): Record<string, Tool> {
     ...(ctx.attachmentContext
       ? attachmentTools({ ...ctx.attachmentContext, agentApi: ctx.agentApi, locale: ctx.locale })
       : {}),
+    ...(ctx.cameraStudio ? cameraStudioTools(ctx.cameraStudio, ctx.locale) : {}),
   })
 }

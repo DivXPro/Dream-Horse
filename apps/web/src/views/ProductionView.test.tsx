@@ -436,7 +436,10 @@ vi.mock('@xyflow/react', async () => {
   Background: () => null,
   ViewportPortal: ({ children }: { children: React.ReactNode }) => children,
   useViewport: () => ({ x: 0, y: 0, zoom: 1 }),
+  useInternalNode: () => ({ measured: { width: 288, height: 80 } }),
   useReactFlow: () => ({
+    viewportInitialized: true,
+    getZoom: () => 1,
     fitView: xyflowMocks.fitView,
     zoomTo: xyflowMocks.zoomTo,
   }),
@@ -447,12 +450,14 @@ vi.mock('@xyflow/react', async () => {
     type,
     className,
     children,
+    isConnectable: _isConnectable,
     ...rest
   }: {
     id?: string
     type?: string
     className?: string
     children?: React.ReactNode
+    isConnectable?: boolean
     [key: `data-${string}`]: string | undefined
   }) => (
     <div
@@ -735,7 +740,7 @@ function sceneJob(over: Partial<VideoGenJobDto>): VideoGenJobDto {
 function renderView(
   session: DramaSession,
   entityStore: EntityStore,
-  gen?: { fetchFn: typeof fetch; upload?: (file: Blob, type: 'production_image') => Promise<{ assetId: string }> },
+  gen?: { fetchFn: typeof fetch; upload?: AppRuntime['assetStore']['upload'] },
   productionPosition?: AppRuntime['productionPosition'],
 ) {
   const runtime: AppRuntime = {
@@ -3908,11 +3913,11 @@ describe('ProductionView 图片节点', () => {
 
     const toolbar = await screen.findByTestId('production-toolbar')
     fireEvent.click(within(toolbar).getByTestId('production-add-image'))
-    fireEvent.click(within(toolbar).getByTestId('production-add-upload-image'))
+    fireEvent.click(within(toolbar).getByRole('button', { name: '上传图片或视频' }))
     expect(session.getProductionRoll(roll.id)?.imageNodes).toHaveLength(1)
 
     const file = new File(['toolbar-upload'], 'toolbar-upload.png', { type: 'image/png' })
-    fireEvent.change(within(toolbar).getByTestId('production-upload-image-input'), {
+    fireEvent.change(within(toolbar).getByTestId('production-upload-media-input'), {
       target: { files: [file] },
     })
     await waitFor(() => expect(upload).toHaveBeenCalledWith(file, 'production_image'))
@@ -4899,7 +4904,7 @@ describe('ProductionView 图片节点', () => {
     renderView(session, entityStore, { fetchFn: fakeApi(() => []).fetchFn, upload })
 
     const toolbar = await screen.findByTestId('production-toolbar')
-    fireEvent.change(within(toolbar).getByTestId('production-upload-image-input'), {
+    fireEvent.change(within(toolbar).getByTestId('production-upload-media-input'), {
       target: { files: [new File(['broken'], 'broken.png', { type: 'image/png' })] },
     })
 
@@ -5745,6 +5750,102 @@ describe('ProductionView 图片节点', () => {
     await waitFor(() => expect(dialog).not.toBeInTheDocument())
     expect(within(node).getByTestId('text-node-content-ptext_1')).toHaveValue('更新后的文本')
     expect(session.getProductionRoll(roll.id)?.textNodes?.[0]?.text).toBe('更新后的文本')
+  })
+})
+
+describe('ProductionView 摄影棚与视频', () => {
+  test('添加摄影棚场景后定位卡片，重复选择时找回同一张卡片', async () => {
+    const { session, entityStore } = makeWorld()
+    const roll = addRoll(session, { sceneId: 'scene_001' as SceneId })
+    const stageId = 'stage_hall'
+    const fetchScenes = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      expect(input).toBe('/api/dramas/drama_test/scenes3d')
+      return json({
+        scenes: [{
+          id: stageId, dramaId: 'drama_test', name: '大厅预演', scope: 'drama',
+          revision: 1, createdAt: 1, updatedAt: 2,
+        }],
+      })
+    })
+    try {
+      renderView(session, entityStore)
+      fireEvent.click(await screen.findByTestId('production-add-stage'))
+      fireEvent.click(await screen.findByRole('button', { name: '大厅预演' }))
+      const card = await screen.findByTestId('flow-stage-node-stage_hall')
+      expect(card.querySelector('img')).toHaveAttribute('src', '/production/studio-scene.svg')
+      const shoot = screen.getByTestId(`flow-shoot-node-${roll.id}`)
+      expect(card).toHaveStyle({ width: shoot.style.width })
+      expect(within(card).getByTestId('flow-stage-preview-stage_hall')).toHaveClass('aspect-video')
+      const stageX = Number(screen.getByTestId('rf-node-stage:stage_hall').getAttribute('data-x'))
+      const rollX = Number(screen.getByTestId('rf-node-roll').getAttribute('data-x'))
+      expect(rollX - stageX).toBeGreaterThan(569)
+      expect(within(card).getByRole('button', { name: '打开大厅预演' })).toHaveClass(
+        'opacity-0',
+        'group-hover/flow:opacity-100',
+        'focus-visible:opacity-100',
+      )
+      await waitFor(() => expect(xyflowMocks.fitView).toHaveBeenCalledWith(
+        expect.objectContaining({ nodes: [{ id: 'stage:stage_hall' }] }),
+      ))
+      xyflowMocks.fitView.mockClear()
+      fireEvent.click(screen.getByTestId('production-add-stage'))
+      fireEvent.click(await screen.findByRole('button', { name: '大厅预演 定位卡片' }))
+      await waitFor(() => expect(xyflowMocks.fitView).toHaveBeenCalledWith(
+        expect.objectContaining({ nodes: [{ id: 'stage:stage_hall' }] }),
+      ))
+      expect(session.getProductionRoll(roll.id)?.stageNodes).toHaveLength(1)
+      fireEvent.click(within(card).getByRole('button', { name: '打开大厅预演' }))
+      expect(location.hash).toBe(`#/dramas/drama_test/stage/stage_hall?episode=episode_001&scene=scene_001&roll=${roll.id}`)
+    } finally {
+      fetchScenes.mockRestore()
+    }
+  })
+
+  test('通过同一个上传按钮选择视频后，只在当前胶片显示可播放卡片', async () => {
+    const { session, entityStore } = makeWorld()
+    const roll = addRoll(session, { sceneId: 'scene_001' as SceneId })
+    const other = addRoll(session, { sceneId: 'scene_001' as SceneId, order: 1 })
+    const upload = vi.fn(async () => ({ assetId: 'asset_video' }))
+    renderView(session, entityStore, { fetchFn: fakeApi(() => []).fetchFn, upload })
+
+    const file = new File(['clip'], 'take.webm', { type: 'video/webm' })
+    const toolbar = await screen.findByTestId('production-toolbar')
+    fireEvent.click(within(toolbar).getByRole('button', { name: '上传图片或视频' }))
+    const picker = within(toolbar).getByTestId('production-upload-media-input')
+    expect(toolbar.querySelectorAll('input[type="file"]')).toHaveLength(1)
+    expect(picker).toHaveAttribute('accept', 'image/*,video/*')
+    fireEvent.change(picker, { target: { files: [file] } })
+    await waitFor(() => expect(upload).toHaveBeenCalledWith(file, 'production_video'))
+    const player = await screen.findByLabelText('take.webm')
+    expect(player).toHaveAttribute('src', '/api/assets/asset_video')
+    expect(player).toHaveAttribute('controls')
+
+    fireEvent.click(screen.getByTestId(`roll-select-${other.id}`))
+    expect(screen.queryByLabelText('take.webm')).not.toBeInTheDocument()
+    fireEvent.click(screen.getByTestId(`roll-select-${roll.id}`))
+    expect(await screen.findByLabelText('take.webm')).toBeInTheDocument()
+  })
+
+  test('选择其他类型的文件时显示格式 Alert，关闭后仍可上传', async () => {
+    const { session, entityStore } = makeWorld()
+    const roll = addRoll(session, { sceneId: 'scene_001' as SceneId })
+    const upload = vi.fn(async () => ({ assetId: 'asset_supported' }))
+    renderView(session, entityStore, { fetchFn: fakeApi(() => []).fetchFn, upload })
+
+    const picker = await screen.findByTestId('production-upload-media-input')
+    const unsupported = new File(['document'], 'renamed.jpg', { type: 'application/pdf' })
+    fireEvent.change(picker, { target: { files: [unsupported] } })
+    const alert = await screen.findByRole('alertdialog', { name: '文件类型不符合要求' })
+    expect(alert).toHaveAccessibleDescription('请选择图片或视频文件。')
+    expect(upload).not.toHaveBeenCalled()
+    expect(session.getProductionRoll(roll.id)?.imageNodes).toBeUndefined()
+    expect(session.getProductionRoll(roll.id)?.videoNodes).toBeUndefined()
+    fireEvent.click(within(alert).getByRole('button', { name: '确认' }))
+    await waitFor(() => expect(alert).not.toBeInTheDocument())
+
+    const image = new File(['picture'], 'photo.png', { type: 'image/png' })
+    fireEvent.change(picker, { target: { files: [image] } })
+    await waitFor(() => expect(session.getProductionRoll(roll.id)?.imageNodes).toHaveLength(1))
   })
 })
 

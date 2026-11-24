@@ -5,6 +5,7 @@ const mocks = vi.hoisted(() => {
   const win = {
     focus: vi.fn(),
     restore: vi.fn(),
+    isDestroyed: vi.fn(() => false),
     isMinimized: vi.fn(() => false),
   }
   const embeddedRuntime = {
@@ -53,6 +54,7 @@ vi.mock('electron', () => ({
 vi.mock('../src/window.js', () => ({ createMainWindow: mocks.createMainWindow }))
 vi.mock('../src/runtime.js', () => ({ startDesktopRuntime: mocks.startDesktopRuntime }))
 vi.mock('../src/paths.js', () => ({ resolveDesktopPaths: mocks.resolveDesktopPaths }))
+vi.mock('../src/camera-ipc.js', () => ({ disposeCameraWindow: vi.fn(), installCameraMenu: vi.fn() }))
 vi.mock('../src/updater.js', () => ({ startAutoUpdates: mocks.startAutoUpdates }))
 
 import type { DesktopRuntime } from '../src/runtime.js'
@@ -144,9 +146,8 @@ describe('bootstrap shutdown semantics', () => {
     handlers![0]!(firstEvent)
     handlers![0]!({ preventDefault: vi.fn() })
     expect(firstEvent.preventDefault).toHaveBeenCalledTimes(1)
-    expect(runtime.close).toHaveBeenCalledTimes(1)
-
     await new Promise((resolve) => setImmediate(resolve))
+    expect(runtime.close).toHaveBeenCalledTimes(1)
     expect(mocks.app.exit).toHaveBeenCalledTimes(1)
     expect(mocks.app.exit).toHaveBeenCalledWith(0)
   })

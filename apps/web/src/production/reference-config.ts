@@ -43,3 +43,8 @@ export function imageSizeForAspectRatio(
       return { width: 1920, height: 1080 }
   }
 }
+
+/** Landscape media cards grow from the same 20 rem baseline as square cards. */
+export function productionPreviewWidth({ width, height }: { width: number; height: number }): string {
+  return `${Number((20 * Math.max(1, width / height)).toFixed(4))}rem`
+}

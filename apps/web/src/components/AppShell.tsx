@@ -58,8 +58,8 @@ function StageEditorSuspenseFallback({ onLoadingChange }: { onLoadingChange: (lo
   return null
 }
 
-function StageEditorEntry({ sceneId, canMountEditor, initialTiming }: {
-  sceneId: string
+function StageEditorEntry({ route, canMountEditor, initialTiming }: {
+  route: Extract<AppRoute, { name: 'stageEditor' }>
   canMountEditor: boolean
   initialTiming?: WorkspaceLoadingTiming | undefined
 }) {
@@ -85,7 +85,11 @@ function StageEditorEntry({ sceneId, canMountEditor, initialTiming }: {
         {canMountEditor && (
           <StageEditorErrorBoundary onError={() => setLoading(false)}>
             <Suspense fallback={<StageEditorSuspenseFallback onLoadingChange={setLoading} />}>
-              <StageEditorView sceneId={sceneId} onLoadingChange={setLoading} />
+              <StageEditorView
+                sceneId={route.sceneId}
+                {...(route.productionOrigin ? { productionOrigin: route.productionOrigin } : {})}
+                onLoadingChange={setLoading}
+              />
             </Suspense>
           </StageEditorErrorBoundary>
         )}
@@ -116,12 +120,18 @@ export function AppShell({ onSelectDrama, stageLoadingTiming }: {
   const [catalogLoading, setCatalogLoading] = useState(false)
   const [catalogError, setCatalogError] = useState<string | null>(null)
   const [createOpen, setCreateOpen] = useState(false)
+  const [stageChatLauncher, setStageChatLauncher] = useState<HTMLDivElement | null>(null)
+  const desktopStage = route.name === 'stageEditor' && Boolean(window.dreamloomCamera)
   const isPortal =
     route.name === 'home' ||
     route.name === 'dramas' ||
     route.name === 'media' ||
     route.name === 'stageGlobal' ||
     route.name === 'settings'
+  // A native hashchange can reach the shell before App has booted the new drama.
+  const workspacePending = !isPortal && (
+    !runtime || ('dramaId' in route && route.dramaId && route.dramaId !== runtime.dramaId)
+  )
   const currentDrama = dramas.find((item) => item.id === dramaId)
 
   const refreshDramas = useCallback(async () => {
@@ -279,8 +289,11 @@ export function AppShell({ onSelectDrama, stageLoadingTiming }: {
           </button>
         </nav>
 
-        <div className="mt-auto flex w-full justify-center border-t border-sidebar-border pt-4">
-          <AccountMenu onOpenSettings={() => navigate({ name: 'settings' })} />
+        <div className="mt-auto flex w-full flex-col items-center gap-2">
+          {desktopStage && <div ref={setStageChatLauncher} />}
+          <div className="flex w-full justify-center border-t border-sidebar-border pt-4">
+            <AccountMenu onOpenSettings={() => navigate({ name: 'settings' })} />
+          </div>
         </div>
       </aside>
 
@@ -306,11 +319,13 @@ export function AppShell({ onSelectDrama, stageLoadingTiming }: {
           )
         ) : route.name === 'stageEditor' ? (
           <StageEditorEntry
-            key={route.sceneId}
-            sceneId={route.sceneId}
-            canMountEditor={runtime !== null}
+            key={JSON.stringify([route.dramaId, route.sceneId, route.productionOrigin])}
+            route={route}
+            canMountEditor={!workspacePending}
             initialTiming={stageLoadingTiming}
           />
+        ) : workspacePending ? (
+          <p role="status" className="p-6 text-sm text-muted-foreground">{t('media.portal.loading')}</p>
         ) : (
           <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
             <header className="flex h-12 shrink-0 items-center border-b border-border bg-sidebar backdrop-blur-xl">
@@ -416,7 +431,7 @@ export function AppShell({ onSelectDrama, stageLoadingTiming }: {
       </div>
 
       <CreateDramaDialog open={createOpen} onOpenChange={setCreateOpen} onCreated={onCreated} />
-      {runtime && <PiChat />}
+      {runtime && <PiChat stageLauncher={desktopStage ? stageChatLauncher : undefined} />}
       <Toaster />
     </div>
   )

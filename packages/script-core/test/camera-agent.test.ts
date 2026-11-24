@@ -1,0 +1,38 @@
+import { describe, expect, it } from 'vitest'
+import { parseCameraAgentCommand, parseCameraAgentResult } from '../src/camera-agent.js'
+
+describe('Camera Studio Agent contract', () => {
+  it('accepts a scene-scoped camera transform and an unscoped inspection', () => {
+    const update = {
+      type: 'updateCamera',
+      sceneId: 'stage_abc',
+      objectId: 'camera:Camera 1',
+      position: { x: 1, y: 2, z: 3 },
+      expectedRevision: 2,
+    }
+    expect(parseCameraAgentCommand(update)).toEqual(update)
+    expect(parseCameraAgentCommand({ type: 'inspect' })).toEqual({ type: 'inspect' })
+  })
+
+  it.each([
+    { type: 'createCamera' },
+    { type: 'updateCamera', sceneId: 'stage_abc', objectId: 'model:Camera 1', position: { x: 1, y: 2, z: 3 } },
+    { type: 'updateCamera', sceneId: 'stage_abc', objectId: 'camera:Camera 1' },
+    { type: 'exportStill', sceneId: 'stage_abc', path: '/tmp/saved.png' },
+    { type: 'exportVideo', sceneId: 'stage_abc', range: { startMs: 20, endMs: 10 } },
+    { type: 'objects.delete', sceneId: 'stage_abc', objectId: 'camera:Camera 1' },
+  ])('rejects malformed or unregistered commands %j', (command) => {
+    expect(() => parseCameraAgentCommand(command)).toThrow()
+  })
+
+  it('validates canceled and saved receipts without accepting absolute paths or data', () => {
+    expect(parseCameraAgentResult({ type: 'exportStill', sceneId: 'stage_abc', status: 'canceled' }))
+      .toEqual({ type: 'exportStill', sceneId: 'stage_abc', status: 'canceled' })
+    expect(() => parseCameraAgentResult({
+      type: 'exportStill', sceneId: 'stage_abc', status: 'saved', fileName: '/tmp/image.png',
+    })).toThrow()
+    expect(() => parseCameraAgentResult({
+      type: 'exportVideo', sceneId: 'stage_abc', status: 'saved', fileName: 'image.mp4', bytes: [1, 2],
+    })).toThrow()
+  })
+})

@@ -2,11 +2,16 @@ import { existsSync, mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, test, vi } from 'vitest'
+import { simulateReadableStream } from 'ai'
+import { MockLanguageModelV3 } from 'ai/test'
+import type { CameraAgentCapability, CameraAgentExecutor } from '@dreamloom/script-core'
 import { ImageGenService } from '../src/imagegen/service.js'
 import { VideoGenService } from '../src/videogen/service.js'
 import { createServerRuntime, listenOptionsFromEnv, localCliEnv } from '../src/runtime.js'
 import type { ServerRuntime } from '../src/runtime.js'
 import { dramaMembers } from '../src/db/schema.js'
+import { LOCAL_USER_ID } from '../src/identity.js'
+import { registerTestDramas } from './fixtures/register-dramas.js'
 
 // createServerRuntime:把目录/Storage/Provider/buildServer 的装配从 CLI
 // 入口抽成可复用运行时(桌面宿主内嵌同一入口),并可选挂后台任务推进。
@@ -58,6 +63,90 @@ describe('createServerRuntime:数据目录与存储', () => {
     expect(await rt.app.db.select().from(dramaMembers)).toEqual([
       expect.objectContaining({ dramaId: created.json().id, userId: 'runtime-user', role: 'owner' }),
     ])
+  })
+
+  test.each([true, false])('Camera Studio tools require the local API guard (guard: %s)', async (guarded) => {
+    tmp = mkdtempSync(join(tmpdir(), 'dreamloom-runtime-'))
+    const executeCameraCommand = vi.fn<CameraAgentExecutor>(async () => ({
+      type: 'inspect',
+      sceneId: 'scene-cameras',
+      name: 'Scene with cameras',
+      revision: 1,
+      activeCameraId: null,
+      cameras: [],
+    }))
+    const cameraStudio = vi.fn<CameraAgentCapability>(() => executeCameraCommand)
+    const rt = await runtime({
+      dataDir: join(tmp, 'data'),
+      env: {},
+      enableJobSweep: false,
+      cameraStudio,
+      ...(guarded ? { localApiToken: 'test-token' } : {}),
+    })
+    const model = new MockLanguageModelV3({
+      doStream: async ({ prompt, tools }) => {
+        const inspectTool = tools?.some((tool) => tool.name === 'inspect_camera_studio')
+          && !prompt.some(({ role }) => role === 'tool')
+        return {
+          stream: simulateReadableStream({
+            chunks: [
+              ...(inspectTool ? [{
+                type: 'tool-call',
+                toolCallId: 'inspect-cameras',
+                toolName: 'inspect_camera_studio',
+                input: '{}',
+              } as const] : []),
+              {
+                type: 'finish',
+                finishReason: { unified: 'stop', raw: 'stop' },
+                usage: {
+                  inputTokens: { total: 1, noCache: undefined, cacheRead: undefined, cacheWrite: undefined },
+                  outputTokens: { total: 1, text: undefined, reasoning: undefined },
+                },
+              },
+            ],
+          }),
+        }
+      },
+    })
+    rt.app.agentLlm = {
+      defaultProvider: 'mock',
+      providers: new Map([['mock', {
+        id: 'mock',
+        capabilities: { models: ['mock-1'], toolCalling: true },
+        model: () => model,
+      }]]),
+    }
+    const dramaId = 'camera-drama'
+    await registerTestDramas(rt.app, [dramaId])
+    const base = `/api/dramas/${dramaId}/agent`
+    const headers = { host: '127.0.0.1:12345', 'x-dreamloom-local-token': 'test-token' }
+    const created = await rt.app.inject({ method: 'POST', url: `${base}/sessions`, headers, payload: {} })
+    expect(created.statusCode).toBe(200)
+    const sessionId = created.json().session.id
+    const chat = await rt.app.inject({
+      method: 'POST',
+      url: `${base}/chat`,
+      headers,
+      payload: {
+        sessionId,
+        messages: [{ id: 'inspect-scene', role: 'user', parts: [{ type: 'text', text: 'Inspect the current scene' }] }],
+      },
+    })
+    expect(chat.statusCode).toBe(200)
+    if (guarded) {
+      expect(cameraStudio).toHaveBeenCalledExactlyOnceWith(
+        { dramaId, userId: LOCAL_USER_ID, sessionId },
+      )
+      expect(executeCameraCommand).toHaveBeenCalledExactlyOnceWith(
+        { type: 'inspect' },
+        expect.any(AbortSignal),
+      )
+      expect(chat.body).toContain('Scene with cameras')
+    } else {
+      expect(cameraStudio).not.toHaveBeenCalled()
+      expect(executeCameraCommand).not.toHaveBeenCalled()
+    }
   })
 })
 

@@ -1,6 +1,7 @@
 import { mkdirSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import type { FastifyInstance } from 'fastify'
+import type { CameraAgentCapability } from '@dreamloom/script-core'
 import { buildServer } from './server.js'
 import type { PrincipalProvider } from './identity.js'
 import { createObjectStorageFromEnv } from './storage/index.js'
@@ -28,6 +29,8 @@ export type CreateServerRuntimeOptions = {
   migrationsFolder?: string
   agentSkillsDir?: URL
   localApiToken?: string
+  /** Camera Studio capability supplied by the trusted desktop host. */
+  cameraStudio?: CameraAgentCapability
   /** 由宿主注入的可信身份解析器；缺省为本地固定用户。 */
   principalProvider?: PrincipalProvider
   remoteAgent?: RemoteAgentOptions
@@ -94,6 +97,7 @@ export async function createServerRuntime(
       ...(opts.migrationsFolder ? { migrationsFolder: opts.migrationsFolder } : {}),
       ...(opts.agentSkillsDir ? { agentSkillsDir: opts.agentSkillsDir } : {}),
       ...(opts.localApiToken ? { localApiToken: opts.localApiToken } : {}),
+      ...(opts.cameraStudio ? { cameraStudio: opts.cameraStudio } : {}),
       ...(opts.principalProvider ? { principalProvider: opts.principalProvider } : {}),
       ...(opts.remoteAgent ? { remoteAgent: opts.remoteAgent } : {}),
       ...(mcpOAuthOrigin ? { mcpOAuthOrigin } : {}),

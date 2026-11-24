@@ -34,6 +34,7 @@ export type ToolResource =
   | 'skill'
   | 'asset'
   | 'script'
+  | 'camera-studio'
 
 export type ToolMetadata = {
   impact: ToolImpact
@@ -59,6 +60,7 @@ const TOOL_RESOURCES: ReadonlySet<string> = new Set<ToolResource>([
   'skill',
   'asset',
   'script',
+  'camera-studio',
 ])
 
 export function toolNameOf(part: ToolPart): string {
@@ -197,6 +199,12 @@ const TOOL_LABEL_KEYS: Record<string, string> = {
   list_session_attachments: 'agent.tool.listSessionAttachments',
   read_attachment: 'agent.tool.readAttachment',
   load_agent_skill: 'agent.tool.loadAgentSkill',
+  inspect_camera_studio: 'agent.tool.cameraStudioInspect',
+  add_camera_studio_camera: 'agent.tool.cameraStudioAdd',
+  update_camera_studio_camera: 'agent.tool.cameraStudioUpdate',
+  activate_camera_studio_camera: 'agent.tool.cameraStudioActivate',
+  export_camera_studio_still: 'agent.tool.cameraStudioExportStill',
+  export_camera_studio_video: 'agent.tool.cameraStudioExportVideo',
 }
 
 export function toolLabelKey(name: string): string | undefined {
@@ -284,6 +292,7 @@ const RESOURCE_KEYS: Record<ToolResource, string> = {
   skill: 'agent.change.resource.skill',
   asset: 'agent.change.resource.asset',
   script: 'agent.change.resource.script',
+  'camera-studio': 'agent.change.resource.cameraStudio',
 }
 
 /**
@@ -337,6 +346,18 @@ export function describeToolChange(part: ToolPart): ChangeView {
       failed: true,
     }
   }
+  if (name === 'export_camera_studio_still' || name === 'export_camera_studio_video') {
+    if (output?.['status'] === 'canceled') return { actionKey: 'agent.change.cameraExportCanceled', details, failed }
+    if (output?.['status'] === 'saved' && typeof output['fileName'] === 'string') {
+      return {
+        actionKey: 'agent.change.cameraExportSaved',
+        actionParams: { fileName: output['fileName'] },
+        details,
+        failed,
+      }
+    }
+  }
+  if (metadata?.resource === 'camera-studio') return { actionKey: 'agent.toolSummary.done', details, failed }
   if (name === 'delete_storyboard_shots') {
     const deleted = output?.['deleted']
     if (typeof deleted === 'number') {

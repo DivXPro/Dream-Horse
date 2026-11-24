@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'vitest'
 import {
   LEGACY_READ_TOOL_NAMES,
+  describeToolChange,
   summarizeTool,
   toolImpactOf,
   toolLabelKey,
@@ -83,6 +84,19 @@ describe('tool labels', () => {
 })
 
 describe('tool summaries', () => {
+  test('Camera Studio export cancellation is visible in the activity feed', () => {
+    const activity = part({
+      type: 'tool-export_camera_studio_still',
+      toolMetadata: { impact: 'write', resource: 'camera-studio' },
+      output: { type: 'exportStill', sceneId: 'scene-a', status: 'canceled' },
+    })
+    expect(toolLabelKey(toolNameOf(activity))).toBe('agent.tool.cameraStudioExportStill')
+    expect(describeToolChange(activity)).toMatchObject({
+      actionKey: 'agent.change.cameraExportCanceled',
+      failed: false,
+    })
+  })
+
   test('entity name is shown without raw JSON', () => {
     expect(summarizeTool(part({ type: 'tool-upsert_prop', output: { prop: { id: 'p1', name: '青铜罗经' } } }))).toEqual({
       key: 'agent.toolSummary.entitySaved',

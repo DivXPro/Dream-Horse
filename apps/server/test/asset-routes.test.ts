@@ -95,6 +95,28 @@ test('GET returns the uploaded bytes with the stored content-type', async () => 
   expect(res.rawPayload.equals(tinyPng)).toBe(true)
 })
 
+test('production videos are playable assets with byte range support and drama isolation', async () => {
+  const video = Buffer.from('test-video-data')
+  const { body, contentType } = multipartPayload('take.webm', 'video/webm', video)
+  const uploaded = await app.inject({
+    method: 'POST',
+    url: '/api/dramas/w1/assets?type=production_video',
+    headers: { 'content-type': contentType },
+    payload: body,
+  })
+  expect(uploaded.statusCode).toBe(201)
+  const { assetId } = uploaded.json()
+  const url = `/api/dramas/w1/assets/${assetId}`
+  const result = await app.inject({ method: 'GET', url, headers: { range: 'bytes=5-9' } })
+  expect(result.statusCode).toBe(206)
+  expect(result.headers['content-type']).toBe('video/webm')
+  expect(result.headers['content-range']).toBe('bytes 5-9/15')
+  expect(result.rawPayload).toEqual(video.subarray(5, 10))
+  expect((await app.inject({ method: 'GET', url: `/api/dramas/w-other/assets/${assetId}` })).statusCode).toBe(404)
+  expect((await app.inject({ method: 'DELETE', url })).statusCode).toBe(409)
+  expect((await upload('w1', 'production_video')).statusCode).toBe(400)
+})
+
 test('POST with invalid type query returns 400', async () => {
   const res = await upload('w1', 'bogus_type')
   expect(res.statusCode).toBe(400)

@@ -1,6 +1,9 @@
 import { useCallback, useEffect, useState } from 'react'
 
+import { hasDesktopStageGuard } from './stage/desktopNavigation.js'
+
 export type StoryboardTab = 'board' | 'canvas' | 'table'
+export type StageProductionOrigin = { episodeId: string; sceneId: string; rollId: string }
 
 export type AppRoute =
   | { name: 'home' }
@@ -8,7 +11,7 @@ export type AppRoute =
   | { name: 'media' }
   | { name: 'stageGlobal' }
   | { name: 'stageDrama'; dramaId?: string }
-  | { name: 'stageEditor'; sceneId: string }
+  | { name: 'stageEditor'; sceneId: string; dramaId?: string; productionOrigin?: StageProductionOrigin }
   | { name: 'settings' }
   | { name: 'start'; dramaId?: string }
   | { name: 'outline'; dramaId?: string; episodeId?: string }
@@ -19,7 +22,7 @@ export type AppRoute =
   | { name: 'sets'; dramaId?: string }
   | { name: 'props'; dramaId?: string }
   | { name: 'worldbuilding'; dramaId?: string }
-  | { name: 'production'; dramaId?: string; episodeId?: string; sceneId?: string }
+  | { name: 'production'; dramaId?: string; episodeId?: string; sceneId?: string; rollId?: string }
 
 const STORYBOARD_TABS: readonly StoryboardTab[] = ['board', 'canvas', 'table']
 const DRAMA_ROUTE_NAMES = new Set([
@@ -77,7 +80,8 @@ export function parseHash(hash = resolveHash()): AppRoute {
   const parts = hash.split('?')
   const path = parts[0] || '#/'
   const query = parts[1]
-  const paged = new URLSearchParams(query ?? '').get('view') === 'paged'
+  const params = new URLSearchParams(query ?? '')
+  const paged = params.get('view') === 'paged'
   if (path === '#/dramas') return { name: 'dramas' }
   if (path === '#/media') return { name: 'media' }
   if (path === '#/stage' || path === '#/3d') return { name: 'stageGlobal' }
@@ -93,6 +97,18 @@ export function parseHash(hash = resolveHash()): AppRoute {
   const dramaId = decodeURIComponent(scriptIndex[1])
   const rest = scriptIndex[2] ?? ''
   if (!rest) return { name: 'script', dramaId }
+  const scopedStage = /^stage\/([^/]+)$/.exec(rest)
+  if (scopedStage?.[1]) {
+    const episodeId = params.get('episode')
+    const sceneId = params.get('scene')
+    const rollId = params.get('roll')
+    return {
+      name: 'stageEditor',
+      dramaId,
+      sceneId: decodeURIComponent(scopedStage[1]),
+      ...(episodeId && sceneId && rollId ? { productionOrigin: { episodeId, sceneId, rollId } } : {}),
+    }
+  }
   if (rest === 'start') return { name: 'start', dramaId }
   if (rest === 'script') {
     return { name: 'script', dramaId, ...(paged ? { view: 'paged' as const } : {}) }
@@ -112,11 +128,13 @@ export function parseHash(hash = resolveHash()): AppRoute {
   if (rest === 'worldbuilding') return { name: 'worldbuilding', dramaId }
   const production = /^production(?:\/([^/]+))?(?:\/([^/]+))?$/.exec(rest)
   if (production) {
+    const rollId = params.get('roll')
     return {
       name: 'production',
       dramaId,
       ...(production[1] ? { episodeId: decodeURIComponent(production[1]) } : {}),
       ...(production[2] ? { sceneId: decodeURIComponent(production[2]) } : {}),
+      ...(rollId && production[2] ? { rollId } : {}),
     }
   }
   const storyboard = /^storyboard(?:\/([^/]+))?(?:\/([^/]+))?(?:\/([^/]+))?$/.exec(rest)
@@ -143,13 +161,20 @@ export function parseHash(hash = resolveHash()): AppRoute {
   return { name: 'script', dramaId, ...(paged ? { view: 'paged' as const } : {}) }
 }
 
-function buildHash(route: AppRoute): string {
+export function buildHash(route: AppRoute): string {
   if (route.name === 'home') return '#/'
   if (route.name === 'dramas') return '#/dramas'
   if (route.name === 'media') return '#/media'
   if (route.name === 'stageGlobal') return '#/stage'
   if (route.name === 'settings') return '#/settings'
-  if (route.name === 'stageEditor') return `#/stage/${encodeURIComponent(route.sceneId)}`
+  if (route.name === 'stageEditor') {
+    const prefix = route.dramaId ? `#/dramas/${encodeURIComponent(route.dramaId)}` : '#'
+    const origin = route.dramaId ? route.productionOrigin : undefined
+    const query = origin
+      ? `?${new URLSearchParams({ episode: origin.episodeId, scene: origin.sceneId, roll: origin.rollId })}`
+      : ''
+    return `${prefix}/stage/${encodeURIComponent(route.sceneId)}${query}`
+  }
   const dramaId = route.dramaId
   if (!dramaId) return '#/dramas'
   if (route.name === 'stageDrama') return `#/dramas/${encodeURIComponent(dramaId)}/stage`
@@ -178,7 +203,7 @@ function buildHash(route: AppRoute): string {
     case 'production':
       return route.episodeId
         ? `${base}/production/${encodeURIComponent(route.episodeId)}${
-            route.sceneId ? `/${encodeURIComponent(route.sceneId)}` : ''
+            route.sceneId ? `/${encodeURIComponent(route.sceneId)}${route.rollId ? `?${new URLSearchParams({ roll: route.rollId })}` : ''}` : ''
           }`
         : `${base}/production`
     case 'characters':
@@ -207,7 +232,7 @@ export function useHashRoute() {
           ?? ('dramaId' in route ? route.dramaId : undefined)
     const target = DRAMA_ROUTE_NAMES.has(next.name) && dramaId ? { ...next, dramaId } : next
     location.hash = buildHash(target)
-    setRoute(parseHash())
+    if (!hasDesktopStageGuard()) setRoute(parseHash())
   }, [route])
   return { route, navigate }
 }

@@ -54,6 +54,7 @@ describe('electron-builder config', () => {
       // 主入口必须在 asar 外:require-ESM(pdfjs .mjs)按 parent URL 解析,
       // asar 虚拟路径会让 Electron ESM loader 永久阻塞。
       'dist/main.cjs',
+      'dist/camera-preload.cjs',
       '**/*.node',
       '**/pdfjs-dist/**',
       '**/loro-crdt/**',
@@ -67,7 +68,7 @@ describe('electron-builder config', () => {
 
   it('packages the main bundle, manifest, native shadow copy and prod node_modules', () => {
     const files = builder.files as string[]
-    for (const entry of ['dist/main.cjs', 'package.json', 'native/**', 'node_modules/**']) {
+    for (const entry of ['dist/main.cjs', 'dist/camera-preload.cjs', 'package.json', 'native/**', 'node_modules/**']) {
       expect(files).toContain(entry)
     }
   })

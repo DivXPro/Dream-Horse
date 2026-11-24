@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import {
   applyNodeChanges,
   Background,
@@ -11,6 +11,7 @@ import {
   type OnNodesChange,
   type ReactFlowInstance,
   SelectionMode,
+  useInternalNode,
   useReactFlow,
   useViewport,
   ViewportPortal,
@@ -18,6 +19,7 @@ import {
 import '@xyflow/react/dist/style.css'
 import {
   ArrowsOut,
+  Cube,
   Eye,
   EyeSlash as EyeOff,
   ImageSquare,
@@ -61,7 +63,10 @@ import {
   flowInputKindForNodeId,
   resolveRollReferences,
   shotIdForReferenceHandle,
+  type FlowNodeKind,
 } from '../production/flow-model.js'
+import { findCardPosition, productionCardSizes, type CanvasPoint } from '../production/card-placement.js'
+import { addProductionMedia } from '../production/production-media.js'
 import {
   productionImageNextDefaultName,
   setProductionImageReferenceNode,
@@ -95,6 +100,8 @@ import {
   type ProductionEntityKind,
 } from '../production/ProductionEntityPicker.js'
 import { ProductionToolbar } from '../production/ProductionToolbar.js'
+import { StageFlowNode, VideoFlowNode } from '../production/ProductionAssetNodes.js'
+import { ProductionStagePicker } from '../production/ProductionStagePicker.js'
 import { RollStrip } from '../production/RollStrip.js'
 import { SceneRail, type SceneRailItem } from '../production/SceneRail.js'
 import {
@@ -153,6 +160,40 @@ function ProductionCanvasZoomControl() {
   )
 }
 
+const CANVAS_INSERT_MARGIN = 20
+const CANVAS_TOOLBAR_CLEARANCE = 72
+
+function RevealCanvasCard({ nodeId, force, onRevealed }: {
+  nodeId: string
+  force: boolean
+  onRevealed(): void
+}) {
+  const flow = useReactFlow()
+  const { canvasElement } = useProductionFlow()
+  const node = useInternalNode(nodeId)
+  const { width, height } = node?.measured ?? {}
+  const position = node?.internals?.positionAbsolute
+
+  useEffect(() => {
+    if (!flow.viewportInitialized || !width || !height) return
+    const canvas = canvasElement?.getBoundingClientRect()
+    const start = !force && position ? flow.flowToScreenPosition(position) : undefined
+    const end = !force && position
+      ? flow.flowToScreenPosition({ x: position.x + width, y: position.y + height })
+      : undefined
+    const visible = canvas && start && end &&
+      start.x >= canvas.left && start.y >= canvas.top &&
+      end.x <= canvas.right && end.y <= canvas.bottom - CANVAS_TOOLBAR_CLEARANCE
+    if (!visible) {
+      const maxZoom = force ? 1 : flow.getZoom()
+      void flow.fitView({ nodes: [{ id: nodeId }], padding: 0.28, maxZoom, duration: 180 })
+    }
+    onRevealed()
+  }, [flow, canvasElement, width, height, position, force, nodeId, onRevealed])
+
+  return null
+}
+
 const isDeletableFlowNode = (node: Node): boolean =>
   node.type !== 'roll' && node.type !== 'shoot' && node.deletable !== false
 
@@ -170,6 +211,8 @@ const nodeTypes: NodeTypes = {
   prop: PropFlowNode,
   image: ImageFlowNode,
   text: TextFlowNode,
+  stage: StageFlowNode,
+  video: VideoFlowNode,
   shoot: ShootFlowNode,
 }
 
@@ -209,6 +252,7 @@ function ProductionWorkspace({ initialPosition }: { initialPosition: ProductionP
   const [position, setPosition] = useState(initialPosition)
   const routeEpisodeId = route.name === 'production' ? route.episodeId : undefined
   const routeSceneId = route.name === 'production' ? route.sceneId : undefined
+  const routeRollId = route.name === 'production' ? route.rollId : undefined
   // 画布跟随应用主题(而非 OS):React Flow 的 colorMode 驱动其自带
   // chrome(Controls/背景点)的明暗;未挂载时回落 system。
   const { resolvedTheme } = useTheme()
@@ -274,9 +318,7 @@ function ProductionWorkspace({ initialPosition }: { initialPosition: ProductionP
   // 临时切换显示(置灰);OMITTED 场始终不进接力链。
   const activeInputs = sceneInputs
   const [showOmitted, setShowOmitted] = useState(() =>
-    !!rememberedSceneId &&
-    (routeSceneId === undefined || routeSceneId === rememberedSceneId) &&
-    session.getScene(rememberedSceneId as SceneId)?.omitted === true,
+    session.getScene((routeSceneId ?? rememberedSceneId) as SceneId)?.omitted === true,
   )
   const railInputs = useMemo(
     () =>
@@ -354,6 +396,7 @@ function ProductionWorkspace({ initialPosition }: { initialPosition: ProductionP
 
   const rememberedRollId = rememberedSceneId === currentSceneId ? position?.rollId : undefined
   const selectedRoll =
+    currentInput?.rolls.find((roll) => roll.id === routeRollId) ??
     currentInput?.rolls.find((roll) => roll.id === rememberedRollId) ??
     currentInput?.rolls[0] ??
     null
@@ -369,6 +412,7 @@ function ProductionWorkspace({ initialPosition }: { initialPosition: ProductionP
   const selectRoll = (rollId: string) => {
     if (episodeId === undefined || currentSceneId === null) return
     setPosition({ episodeId, sceneId: currentSceneId, rollId })
+    if (routeRollId !== undefined) navigate({ name: 'production', episodeId, sceneId: currentSceneId, rollId })
   }
 
   // 当前卷的画布数据(含接力上下文)。
@@ -457,6 +501,8 @@ function ProductionWorkspace({ initialPosition }: { initialPosition: ProductionP
       added: addedEntities,
       imageNodes: currentRollModel.roll.imageNodes,
       textNodes: currentRollModel.roll.textNodes,
+      stageNodes: currentRollModel.roll.stageNodes,
+      videoNodes: currentRollModel.roll.videoNodes,
       shootReferenceNodeIds: currentRollModel.roll.shootReferenceNodeIds,
       shootExcludedNodeIds: currentRollModel.roll.shootExcludedNodeIds,
       shots: currentRollModel.shots,
@@ -472,6 +518,8 @@ function ProductionWorkspace({ initialPosition }: { initialPosition: ProductionP
   const [rfNodes, setRfNodes] = useState<Node[]>([])
   const [contextMenu, setContextMenu] = useState<CanvasMenuState | null>(null)
   const [entityPicker, setEntityPicker] = useState<EntityPickerState | null>(null)
+  const [stagePicker, setStagePicker] = useState<{ rollId: string; position?: { x: number; y: number } } | null>(null)
+  const [nodeReveal, setNodeReveal] = useState<{ rollId: string; nodeId: string; force: boolean } | null>(null)
   const [nearNodeId, setNearNodeId] = useState<string | null>(null)
   const [connecting, setConnecting] = useState(false)
   const [inpaintTarget, setInpaintTarget] = useState<{
@@ -480,6 +528,10 @@ function ProductionWorkspace({ initialPosition }: { initialPosition: ProductionP
     assetId: string
   } | null>(null)
   const activeRollId = currentRollModel?.roll.id
+  const activeRollRef = useRef(activeRollId)
+  useLayoutEffect(() => {
+    activeRollRef.current = activeRollId
+  }, [activeRollId])
   const inpaintNodeId = inpaintTarget !== null &&
     inpaintTarget.rollId === activeRollId &&
     currentRollModel?.roll.imageNodes?.some(
@@ -573,6 +625,46 @@ function ProductionWorkspace({ initialPosition }: { initialPosition: ProductionP
     flowContainerRef.current = element
     setCanvasElement(element)
   }, [])
+  const positionInViewport = useCallback((kind: FlowNodeKind, rollId: string): CanvasPoint | undefined => {
+    const instance = flowInstanceRef.current
+    const canvas = flowContainerRef.current?.getBoundingClientRect()
+    if (activeRollRef.current !== rollId || !instance || !canvas?.width || !canvas.height) return undefined
+    const start = instance.screenToFlowPosition({
+      x: canvas.left + CANVAS_INSERT_MARGIN,
+      y: canvas.top + CANVAS_INSERT_MARGIN,
+    })
+    const end = instance.screenToFlowPosition({
+      x: canvas.right - CANVAS_INSERT_MARGIN,
+      y: canvas.bottom - CANVAS_TOOLBAR_CLEARANCE,
+    })
+    const obstacles = instance.getNodes().filter((node) => !node.hidden).map((node) => {
+      const size = productionCardSizes[node.type as FlowNodeKind] ?? productionCardSizes.image
+      return {
+        ...node.position,
+        width: node.measured?.width ?? size.width,
+        height: node.measured?.height ?? size.height,
+      }
+    })
+    const area = { ...start, width: end.x - start.x, height: end.y - start.y }
+    const size = productionCardSizes[kind]
+    const visibleSlot = findCardPosition(area, size, obstacles)
+    if (visibleSlot) return visibleSlot
+    // Keep the new card close to the current viewport even when it takes a pan or zoom to show it.
+    const preferred = {
+      x: area.x + (area.width - size.width) / 2,
+      y: area.y + (area.height - size.height) / 2,
+    }
+    const extraX = size.width + CANVAS_INSERT_MARGIN
+    const extraY = size.height + CANVAS_INSERT_MARGIN
+    return findCardPosition(
+      { x: area.x - extraX, y: area.y - extraY, width: area.width + extraX * 2, height: area.height + extraY * 2 },
+      size, obstacles, preferred,
+    )
+  }, [])
+  const revealNode = useCallback((rollId: string, nodeId: string, force = false) => {
+    if (activeRollRef.current === rollId) setNodeReveal({ rollId, nodeId, force })
+  }, [])
+  const clearNodeReveal = useCallback(() => setNodeReveal(null), [])
   useEffect(() => {
     const nodes: Node[] = flow.nodes.map((node) => ({
       id: node.id,
@@ -669,8 +761,9 @@ function ProductionWorkspace({ initialPosition }: { initialPosition: ProductionP
         id: edge.id,
         source: edge.source,
         target: edge.target,
+        ...(edge.sourceHandle !== undefined ? { sourceHandle: edge.sourceHandle } : {}),
         ...(edge.targetHandle !== undefined ? { targetHandle: edge.targetHandle } : {}),
-        type: 'default',
+        type: edge.kind === 'stage-export' ? 'smoothstep' : 'default',
         selectable: edge.editable === true,
         deletable: edge.editable === true,
         style: {
@@ -877,6 +970,18 @@ function ProductionWorkspace({ initialPosition }: { initialPosition: ProductionP
       if (!currentRollModel) return
       const latest = session.getProductionRoll(currentRollModel.roll.id)
       if (!latest) return
+      if (nodeId.startsWith('stage:') || nodeId.startsWith('video:')) {
+        const nodePositions = { ...(latest.nodePositions ?? {}) }
+        delete nodePositions[nodeId]
+        session.upsertProductionRoll({
+          ...latest,
+          nodePositions,
+          ...(nodeId.startsWith('stage:')
+            ? { stageNodes: (latest.stageNodes ?? []).filter((node) => `stage:${node.id}` !== nodeId) }
+            : { videoNodes: (latest.videoNodes ?? []).filter((node) => `video:${node.id}` !== nodeId) }),
+        })
+        return
+      }
       if (nodeId.startsWith('image:') || nodeId.startsWith('text:')) {
         const nodePositions = { ...(latest.nodePositions ?? {}) }
         delete nodePositions[nodeId]
@@ -945,10 +1050,12 @@ function ProductionWorkspace({ initialPosition }: { initialPosition: ProductionP
 
   // 工具条添加节点:写入当前卷 addedNodeIds;若卡片此前被隐藏则一并恢复。
   const addNode = useCallback(
-    (nodeId: string, position?: { x: number; y: number }) => {
+    (nodeId: string, position?: CanvasPoint) => {
       if (!currentRollModel) return
       const latest = session.getProductionRoll(currentRollModel.roll.id)
       if (!latest) return
+      const kind = flowInputKindForNodeId(nodeId)
+      const destination = position ?? (kind ? positionInViewport(kind, latest.id) : undefined)
       session.upsertProductionRoll({
         ...latest,
         addedNodeIds: latest.addedNodeIds?.includes(nodeId)
@@ -962,26 +1069,29 @@ function ProductionWorkspace({ initialPosition }: { initialPosition: ProductionP
               ),
             }
           : {}),
-        ...(position
+        ...(destination
           ? {
               nodePositions: {
                 ...(latest.nodePositions ?? {}),
-                [nodeId]: position,
+                [nodeId]: destination,
               },
             }
           : {}),
       })
+      if (!position) revealNode(latest.id, nodeId)
     },
-    [currentRollModel, session],
+    [currentRollModel, positionInViewport, revealNode, session],
   )
 
   const addTextNodeAt = useCallback(
-    (x: number, y: number) => {
+    (position?: CanvasPoint) => {
       if (!currentRollModel) return
       const latest = session.getProductionRoll(currentRollModel.roll.id)
       if (!latest) return
       const now = Date.now()
       const id = createId('ptext') as ProductionTextNodeId
+      const nodeId = `text:${id}`
+      const destination = position ?? positionInViewport('text', latest.id)
       session.upsertProductionRoll({
         ...latest,
         textNodes: [
@@ -995,22 +1105,22 @@ function ProductionWorkspace({ initialPosition }: { initialPosition: ProductionP
             updatedAt: now,
           },
         ],
-        nodePositions: {
-          ...(latest.nodePositions ?? {}),
-          [`text:${id}`]: { x, y },
-        },
+        ...(destination ? { nodePositions: { ...latest.nodePositions, [nodeId]: destination } } : {}),
       })
+      if (!position) revealNode(latest.id, nodeId)
     },
-    [currentRollModel, session, t],
+    [currentRollModel, positionInViewport, revealNode, session, t],
   )
 
   const addImageNodeAt = useCallback(
-    (x: number, y: number) => {
+    (position?: CanvasPoint) => {
       if (!currentRollModel) return
       const latest = session.getProductionRoll(currentRollModel.roll.id)
       if (!latest) return
       const now = Date.now()
       const id = createId('pimage') as ProductionImageNodeId
+      const nodeId = `image:${id}`
+      const destination = position ?? positionInViewport('image', latest.id)
       const name = productionImageNextDefaultName(latest.imageNodes ?? [], 'generate')
       const rollAspectRatio = rollShootSettings(latest, settings).aspectRatio
       const aspectRatio =
@@ -1031,14 +1141,26 @@ function ProductionWorkspace({ initialPosition }: { initialPosition: ProductionP
             updatedAt: now,
           },
         ],
-        nodePositions: {
-          ...(latest.nodePositions ?? {}),
-          [`image:${id}`]: { x, y },
-        },
+        ...(destination ? { nodePositions: { ...latest.nodePositions, [nodeId]: destination } } : {}),
       })
+      if (!position) revealNode(latest.id, nodeId)
     },
-    [currentRollModel, session, settings, t],
+    [currentRollModel, positionInViewport, revealNode, session, settings, t],
   )
+
+  const uploadToolbarMedia = async (file: File, kind: 'image' | 'video') => {
+    if (!currentRollModel) return
+    const rollId = currentRollModel.roll.id
+    const nodeId = await addProductionMedia({ session, assetStore }, rollId, { kind, fileName: file.name, blob: file }, {
+      nameForRoll: (latest) => {
+        if (kind === 'video') return file.name
+        const name = productionImageNextDefaultName(latest.imageNodes ?? [], 'upload')
+        return t(name.key, name.params)
+      },
+      positionForRoll: (latest) => positionInViewport(kind, latest.id),
+    })
+    revealNode(rollId, nodeId)
+  }
 
   const deleteFlowNodes = useCallback(
     (nodes: Node[]) => {
@@ -1262,20 +1384,34 @@ function ProductionWorkspace({ initialPosition }: { initialPosition: ProductionP
               flowY: contextMenu.flowY,
             }),
         },
+        {
+          type: 'item',
+          key: 'add-stage',
+          label: t('production.media.addStage'),
+          icon: <Cube />,
+          onSelect: () => {
+            if (activeRollId) {
+              setStagePicker({
+                rollId: activeRollId,
+                position: { x: contextMenu.flowX, y: contextMenu.flowY },
+              })
+            }
+          },
+        },
         { type: 'separator', key: 'resource-separator' },
         {
           type: 'item',
           key: 'add-text',
           label: t('production.canvas.addText'),
           icon: <TextT />,
-          onSelect: () => addTextNodeAt(contextMenu.flowX, contextMenu.flowY),
+          onSelect: () => addTextNodeAt({ x: contextMenu.flowX, y: contextMenu.flowY }),
         },
         {
           type: 'item',
           key: 'add-image',
           label: t('production.canvas.addImage'),
           icon: <ImageSquare />,
-          onSelect: () => addImageNodeAt(contextMenu.flowX, contextMenu.flowY),
+          onSelect: () => addImageNodeAt({ x: contextMenu.flowX, y: contextMenu.flowY }),
         },
         ...viewEntries,
       ]
@@ -1326,7 +1462,7 @@ function ProductionWorkspace({ initialPosition }: { initialPosition: ProductionP
               type: 'item' as const,
               key: 'delete-node',
               label:
-                node.type === 'image' || node.type === 'text'
+                node.type === 'image' || node.type === 'text' || node.type === 'stage' || node.type === 'video'
                   ? t('production.canvas.deleteCard')
                   : t('production.canvas.removeNode'),
               icon: <Trash2 />,
@@ -1339,6 +1475,7 @@ function ProductionWorkspace({ initialPosition }: { initialPosition: ProductionP
       ...viewEntries,
     ]
   }, [
+    activeRollId,
     addImageNodeAt,
     addTextNodeAt,
     contextMenu,
@@ -1632,8 +1769,18 @@ function ProductionWorkspace({ initialPosition }: { initialPosition: ProductionP
                       bgColor="transparent"
                     />
                     {inpaintNodeId === null ? <ProductionCanvasZoomControl /> : <InpaintBackdrop />}
+                    {nodeReveal && nodeReveal.rollId === activeRollId && (
+                      <RevealCanvasCard nodeId={nodeReveal.nodeId} force={nodeReveal.force} onRevealed={clearNodeReveal} />
+                    )}
                   </ReactFlow>
-                  {inpaintNodeId === null && <ProductionToolbar />}
+                  {inpaintNodeId === null && (
+                    <ProductionToolbar
+                      onPickStage={() => setStagePicker({ rollId: currentRollModel.roll.id })}
+                      onAddImage={() => addImageNodeAt()}
+                      onAddText={() => addTextNodeAt()}
+                      onUploadMedia={uploadToolbarMedia}
+                    />
+                  )}
                   {inpaintNodeId === null && selectedNodes.length > 0 && (
                     <div
                       data-testid="production-selection-status"
@@ -1673,6 +1820,16 @@ function ProductionWorkspace({ initialPosition }: { initialPosition: ProductionP
                     picker={entityPicker}
                     onClose={() => setEntityPicker(null)}
                   />
+                  {stagePicker && stagePicker.rollId === activeRollId && inpaintNodeId === null && (
+                    <ProductionStagePicker
+                      getPosition={() => stagePicker.position ?? positionInViewport('stage', stagePicker.rollId)}
+                      onClose={() => setStagePicker(null)}
+                      onSelect={(nodeId, existing) => {
+                        revealNode(stagePicker.rollId, nodeId, existing)
+                        setStagePicker(null)
+                      }}
+                    />
+                  )}
                   <ProductionImageEditor
                     source={imageEditorNode}
                     sourcePosition={imageEditorTarget?.position}

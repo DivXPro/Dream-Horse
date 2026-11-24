@@ -5,7 +5,8 @@ import {
   seedFeatureFilm,
   seedFeatureFilmEntities,
 } from '@dreamloom/script-core'
-import type { StageSceneDocument } from '@dreamloom/script-core'
+import type { ProductionRoll, StageSceneDocument } from '@dreamloom/script-core'
+import type { CameraStudioExport } from '@dreamerbird/camera-studio'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { LOCAL_ACCOUNT } from '../account/api.js'
 import { AppShell } from '../components/AppShell.js'
@@ -18,6 +19,7 @@ import { DramaStageView } from './DramaStageView.js'
 type StudioConfig = {
   project: string
   state: { initialState: unknown; onStateChange: (content: unknown) => Promise<void> }
+  onSaveExport?: (output: CameraStudioExport) => Promise<void>
 }
 
 const camera = vi.hoisted(() => {
@@ -50,6 +52,7 @@ vi.mock('@dreamerbird/camera-studio', () => ({
       hasTemporaryChanges: camera.hasTemporaryChanges,
     }
   },
+  setCameraStudioLocale: vi.fn(),
   registerModelPicker: vi.fn(),
   unregisterModelPicker: vi.fn(),
   resetCameraStudio: camera.reset,
@@ -188,6 +191,51 @@ test('opening the stage reuses the boot loading time and prepares the editor bef
     location.hash = previousHash
     vi.useRealTimers()
   }
+})
+
+test('从制片进入的摄影棚将静帧和视频保存到来源胶片', async () => {
+  const session = createDramaSession({ ...seedFeatureFilm(), dramaId: 'w1' })
+  const origin = { episodeId: 'episode_001', sceneId: 'scene_001', rollId: 'roll_origin' }
+  const roll: ProductionRoll = {
+    id: origin.rollId as ProductionRoll['id'],
+    sceneId: origin.sceneId as ProductionRoll['sceneId'],
+    episodeId: origin.episodeId as ProductionRoll['episodeId'],
+    order: 0,
+    createdAt: 1,
+    stageNodes: [{ id: 'scene_A', name: 'Scene A', createdAt: 1 }],
+  }
+  const otherRoll = { ...roll, id: 'roll_other' as ProductionRoll['id'], order: 1 }
+  session.upsertProductionRoll(roll)
+  session.upsertProductionRoll(otherRoll)
+  const upload = vi.fn(async (_blob: Blob, kind: string) => ({ assetId: `${kind}_asset` }))
+  render(
+    <AppRuntimeContext.Provider value={{ ...runtime, session, assetStore: { ...runtime.assetStore, upload } }}>
+      <StageEditorView sceneId="scene_A" productionOrigin={origin} />
+    </AppRuntimeContext.Provider>,
+  )
+  await screen.findByTestId('camera-scene')
+  const common = { size: 1, width: 1, height: 1, renderMode: 'styled' as const }
+  await act(async () => {
+    await camera.boot?.onSaveExport?.({
+      ...common, kind: 'image', fileName: 'frame.png', mimeType: 'image/png', timeMs: 0,
+      blob: new Blob(['frame'], { type: 'image/png' }),
+    })
+    await camera.boot?.onSaveExport?.({
+      ...common, kind: 'video', fileName: 'take.webm', mimeType: 'video/webm', fps: 30,
+      durationMs: 1000, codec: 'vp9', encoding: 'webcodecs', range: { startMs: 0, endMs: 1000 },
+      blob: new Blob(['take'], { type: 'video/webm' }),
+    })
+  })
+  expect(session.getProductionRoll(roll.id)?.imageNodes).toEqual([
+    expect.objectContaining({ name: 'frame.png', imageAssetId: 'production_image_asset', sourceStageId: 'scene_A' }),
+  ])
+  expect(session.getProductionRoll(roll.id)?.videoNodes).toEqual([
+    expect.objectContaining({ name: 'take.webm', assetId: 'production_video_asset', sourceStageId: 'scene_A' }),
+  ])
+  expect(session.getProductionRoll(otherRoll.id)?.imageNodes).toBeUndefined()
+  expect(session.getProductionRoll(otherRoll.id)?.videoNodes).toBeUndefined()
+  fireEvent.click(screen.getByRole('button', { name: '返回制片画布' }))
+  expect(location.hash).toBe('#/dramas/w1/production/episode_001/scene_001?roll=roll_origin')
 })
 
 function expectPatch(sceneId: string, revision: number, value: string) {

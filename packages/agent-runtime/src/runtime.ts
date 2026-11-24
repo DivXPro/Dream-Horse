@@ -1,5 +1,5 @@
 import { createId } from '@dreamloom/script-core'
-import type { DramaContentLanguage } from '@dreamloom/script-core'
+import type { CameraAgentCapability, CameraAgentExecutor, DramaContentLanguage } from '@dreamloom/script-core'
 import { convertToModelMessages, safeValidateUIMessages, stepCountIs, streamText, toUIMessageStream } from 'ai'
 import type { UIMessage, UIMessageChunk } from 'ai'
 import { resolveAgentAttachmentMessages } from './agent/attachments/message-conversion.js'
@@ -13,6 +13,7 @@ import { ScriptCommandError } from './agent/script-commands.js'
 import { createScriptRunner } from './agent/script-runner.js'
 import { apiValue } from './agent/tools/api.js'
 import type { AgentApi } from './agent/tools/api.js'
+import { cameraStudioDirective } from './agent/tools/camera-studio.js'
 import { buildAgentTools } from './agent/tools/registry.js'
 import type { AssetCatalog } from './agent/tools/registry.js'
 import type { AgentLocale } from './i18n/locale.js'
@@ -48,6 +49,8 @@ export type AgentChatInput = AgentExecutionContext & {
   regenerate?: boolean
   context?: string
   signal?: AbortSignal
+  /** Supplied by the desktop host for an authorized chat request. */
+  cameraStudio?: CameraAgentCapability
 }
 
 export class AgentRequestError extends Error {
@@ -66,7 +69,7 @@ export function createAgentRuntime(options: AgentRuntimeOptions) {
   const writeSession = serialByKey()
   const scopeKey = ({ dramaId, userId, sessionId }: AgentSessionScope) => JSON.stringify([dramaId, userId, sessionId])
 
-  function createTools(input: AgentExecutionContext, agentMessageId: string, instruction?: string) {
+  function createTools(input: AgentExecutionContext, agentMessageId: string, instruction?: string, cameraStudio?: CameraAgentExecutor) {
     const { scope, agentApi, listAssets, locale, contentLanguage } = input
     return buildAgentTools({
       agentApi,
@@ -75,6 +78,7 @@ export function createAgentRuntime(options: AgentRuntimeOptions) {
       ...(contentLanguage ? { contentLanguage } : {}),
       ...(skillsDir ? { agentSkillsDir: skillsDir } : {}),
       ...(ocr ? { attachmentContext: { sessionId: scope.sessionId, ocr } } : {}),
+      ...(cameraStudio ? { cameraStudio } : {}),
       executeScript: bindScriptTools({
         dramaId: scope.dramaId,
         agentApi,
@@ -93,6 +97,7 @@ export function createAgentRuntime(options: AgentRuntimeOptions) {
   async function runChat(input: AgentChatInput, consume: (stream: ReadableStream<UIMessageChunk>) => Promise<void>): Promise<void> {
     const { scope, sessions, agentApi, locale, context, contentLanguage } = input
     const { dramaId, userId, sessionId } = scope
+    const cameraStudio = input.cameraStudio?.(scope)
     await writeSession(scopeKey(scope), async () => {
       if (input.signal?.aborted) return
       const transcript = await sessions.getMessages(dramaId, userId, sessionId)
@@ -137,7 +142,7 @@ export function createAgentRuntime(options: AgentRuntimeOptions) {
 
       const agentMessageId = createId('message')
       const instruction = userMessage.parts.flatMap((part) => part.type === 'text' ? [part.text] : []).join('\n').trim()
-      const tools = createTools(input, agentMessageId, instruction)
+      const tools = createTools(input, agentMessageId, instruction, cameraStudio)
       const controller = new AbortController()
       const signal = input.signal ? AbortSignal.any([input.signal, controller.signal]) : controller.signal
       const result = streamText({
@@ -147,6 +152,7 @@ export function createAgentRuntime(options: AgentRuntimeOptions) {
           buildAgentSystemPrompt(skillsDir, locale, profile.name),
           ...(context ? [`## ${contextSectionHeader(locale)}\n\n${context}`] : []),
           ...(contentLanguage ? [buildContentLanguageDirective(locale, contentLanguage)] : []),
+          ...(cameraStudio ? [cameraStudioDirective(locale)] : []),
         ].join('\n\n'),
         messages,
         tools,

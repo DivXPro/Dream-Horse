@@ -37,6 +37,7 @@ vi.mock('@dreamerbird/camera-studio', () => ({
   disposeCameraStudio: vi.fn().mockResolvedValue(undefined),
   registerModelPicker: vi.fn(),
   resetCameraStudio: vi.fn(),
+  setCameraStudioLocale: vi.fn(),
   unregisterModelPicker: vi.fn(),
   useCameraStudio: studioMock.useCameraStudio,
 }))
@@ -539,6 +540,7 @@ describe('StageEditorView composition', () => {
         panels: { outline: true, details: true },
         portalContainer: editor,
         projectName: 'Scene One',
+        locale: 'zh-CN',
       },
     }))
     const calls = studioMock.useCameraStudio.mock.calls as unknown as Array<[

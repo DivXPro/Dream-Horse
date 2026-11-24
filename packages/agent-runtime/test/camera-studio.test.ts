@@ -1,0 +1,109 @@
+import type { Tool } from 'ai'
+import { expect, test, vi } from 'vitest'
+import { buildAgentTools, createAgentApi } from '../src/index.js'
+
+const execution = {
+  agentApi: createAgentApi('drama-1', async () => { throw new Error('Unexpected API request') }),
+  listAssets: async () => [],
+  locale: 'zh-CN',
+} as const
+
+async function callTool(tools: Record<string, Tool>, name: string, input: unknown, abortSignal?: AbortSignal) {
+  const execute = tools[name]?.execute
+  if (!execute) throw new Error(`Missing tool ${name}`)
+  return execute(input as never, {
+    toolCallId: 'camera-tool',
+    messages: [],
+    context: {},
+    ...(abortSignal ? { abortSignal } : {}),
+  })
+}
+
+test('Camera Studio tools are assembled only when a desktop capability is supplied', () => {
+  const headless = buildAgentTools(execution)
+  const desktop = buildAgentTools({
+    ...execution,
+    cameraStudio: async () => { throw new Error('Unexpected Camera Studio call') },
+  })
+
+  expect(Object.keys(desktop).filter((name) => !(name in headless))).toEqual([
+    'inspect_camera_studio',
+    'add_camera_studio_camera',
+    'update_camera_studio_camera',
+    'activate_camera_studio_camera',
+    'export_camera_studio_still',
+    'export_camera_studio_video',
+  ])
+})
+
+test('inspection can use the current scene and returns its identifiers', async () => {
+  const cameraStudio = vi.fn(async () => ({
+    type: 'inspect' as const,
+    sceneId: 'scene-3d-1',
+    name: 'Warehouse',
+    revision: 3,
+    activeCameraId: null,
+    cameras: [],
+  }))
+  const tools = buildAgentTools({ ...execution, cameraStudio })
+
+  expect(await callTool(tools, 'inspect_camera_studio', {})).toMatchObject({
+    sceneId: 'scene-3d-1', revision: 3, cameras: [],
+  })
+  expect(cameraStudio).toHaveBeenCalledExactlyOnceWith({ type: 'inspect' }, undefined)
+  expect(tools.inspect_camera_studio?.metadata).toMatchObject({ impact: 'read' })
+})
+
+test.each([
+  ['add_camera_studio_camera', {}],
+  ['update_camera_studio_camera', { objectId: 'camera:1', position: { x: 1, y: 2, z: 3 } }],
+  ['activate_camera_studio_camera', { objectId: 'camera:1' }],
+  ['export_camera_studio_still', {}],
+  ['export_camera_studio_video', {}],
+])('%s requires an explicit sceneId before invoking the desktop', async (name, input) => {
+  const cameraStudio = vi.fn(async () => { throw new Error('Unexpected Camera Studio call') })
+  const tools = buildAgentTools({ ...execution, cameraStudio })
+  await expect(callTool(tools, name, input)).rejects.toThrow(/sceneId/)
+  expect(cameraStudio).not.toHaveBeenCalled()
+})
+
+test('export forwards the selected scene and reports cancellation through a structured result', async () => {
+  const cameraStudio = vi.fn(async () => ({
+    type: 'exportVideo' as const,
+    sceneId: 'scene-3d-1',
+    status: 'canceled' as const,
+  }))
+  const tools = buildAgentTools({ ...execution, cameraStudio })
+  const signal = new AbortController().signal
+  const input = { sceneId: 'scene-3d-1', cameraId: 'camera:2', range: { startMs: 0, endMs: 1000 } }
+
+  expect(await callTool(tools, 'export_camera_studio_video', input, signal)).toEqual({
+    type: 'exportVideo', sceneId: 'scene-3d-1', status: 'canceled',
+  })
+  expect(cameraStudio).toHaveBeenCalledExactlyOnceWith({ type: 'exportVideo', ...input }, signal)
+  expect(tools.export_camera_studio_video?.metadata).toMatchObject({ impact: 'write' })
+})
+
+test('export results never include a destination path or media bytes', async () => {
+  const cameraStudio = async () => ({
+    type: 'exportStill' as const,
+    sceneId: 'scene-3d-1',
+    status: 'saved' as const,
+    fileName: '/Users/local/private/shot.png',
+    data: new Uint8Array([137, 80, 78, 71]),
+  })
+  const tools = buildAgentTools({ ...execution, cameraStudio })
+
+  expect(await callTool(tools, 'export_camera_studio_still', { sceneId: 'scene-3d-1' })).toEqual({
+    error: { code: 'COMMAND_FAILED', message: '摄影棚操作失败。' },
+  })
+})
+
+test('unexpected desktop errors become a localized failure without leaking native details', async () => {
+  const cameraStudio = async () => { throw new Error('permission denied for /Users/local/private/shot.png') }
+  const tools = buildAgentTools({ ...execution, cameraStudio })
+  const output = await callTool(tools, 'export_camera_studio_still', { sceneId: 'scene-3d-1' })
+
+  expect(output).toMatchObject({ error: { code: 'COMMAND_FAILED', message: expect.stringContaining('摄影棚') } })
+  expect(JSON.stringify(output)).not.toContain('/Users/local')
+})

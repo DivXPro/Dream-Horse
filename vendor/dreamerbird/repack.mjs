@@ -14,7 +14,7 @@
  * via monorepo hoisting, which does not exist here).
  *
  * Usage:
- *   node vendor/dreamerbird/repack.mjs <theatreRepoDir>
+ *   node vendor/dreamerbird/repack.mjs <theatreRepoDir> [publishedCameraStudioTarball]
  *
  * Then commit the resulting tarballs. The source commit used for the current
  * tarballs is recorded in vendor/dreamerbird/README.md.
@@ -122,10 +122,11 @@ const PACKAGES = {
 
 const theatreDir = resolve(process.argv[2] ?? '')
 if (!theatreDir || !existsSync(join(theatreDir, 'packages', 'core', 'package.json'))) {
-  console.error('usage: node vendor/dreamerbird/repack.mjs <theatreRepoDir>')
+  console.error('usage: node vendor/dreamerbird/repack.mjs <theatreRepoDir> [publishedCameraStudioTarball]')
   process.exit(1)
 }
 
+const publishedCameraStudioTarball = process.argv[3] && resolve(process.argv[3])
 const stagingRoot = mkdtempSync(join(tmpdir(), 'dreamerbird-repack-'))
 const manifests = Object.fromEntries(
   Object.keys(PACKAGES).map((dirName) => [
@@ -147,7 +148,7 @@ for (const [dirName, cfg] of Object.entries(PACKAGES)) {
   rmSync(staging, { recursive: true, force: true })
 
   const stagedFiles = []
-  for (const entry of ['package.json', 'README.md', 'LICENSE', 'LICENSE.md', 'NOTICE']) {
+  for (const entry of ['package.json', 'README.md', 'LICENSE', 'LICENSE.md', 'LICENSE.fullbody-pose-maker', 'NOTICE']) {
     if (existsSync(join(srcDir, entry))) {
       cpSync(join(srcDir, entry), join(staging, entry))
       stagedFiles.push(entry)
@@ -158,6 +159,17 @@ for (const [dirName, cfg] of Object.entries(PACKAGES)) {
       cpSync(join(srcDir, dir), join(staging, dir), { recursive: true })
       stagedFiles.push(`${dir}/**/*`)
     }
+  }
+
+  if (dirName === 'camera-studio' && publishedCameraStudioTarball) {
+    // Use the released runtime, declarations and catalogue. The tagged src/
+    // contains build-time imports (e.g. scene.glb) omitted by npm publishing.
+    rmSync(join(staging, 'dist'), { recursive: true, force: true })
+    rmSync(join(staging, 'assets'), { recursive: true, force: true })
+    execFileSync('tar', [
+      '-xf', publishedCameraStudioTarball, '-C', staging, '--strip-components=1',
+      'package/dist', 'package/assets',
+    ])
   }
 
   const rewriteDeps = (deps) =>

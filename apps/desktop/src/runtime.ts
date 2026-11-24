@@ -3,6 +3,7 @@ import { existsSync } from 'node:fs'
 import { mkdir } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
+import type { CameraAgentCapability } from '@dreamloom/script-core'
 import { createServerRuntime } from '@dreamloom/server/runtime'
 import fastifyStatic from '@fastify/static'
 
@@ -85,6 +86,7 @@ export type StartDesktopRuntimeOptions = {
   /** 资源目录，包含 drizzle/ 子目录。 */
   resourcesDir: string
   agentSkillsDir?: string
+  cameraStudio?: CameraAgentCapability
   /** web 构建产物目录:包含 index.html。 */
   webDistDir: string
   /** 额外环境变量(覆盖 process.env;如存储/Provider 配置)。 */
@@ -131,6 +133,7 @@ export async function startDesktopRuntime(
     migrationsFolder: join(opts.resourcesDir, 'drizzle'),
     agentSkillsDir: pathToFileURL((opts.agentSkillsDir ?? join(opts.resourcesDir, 'agent-skills')) + '/'),
     localApiToken: token,
+    ...(opts.cameraStudio ? { cameraStudio: opts.cameraStudio } : {}),
     enableJobSweep: true,
     jobSweepIntervalMs: 2_000,
     // 桌面启动即预热 OCR 原生资产:首次导入附件时无需等待下载。

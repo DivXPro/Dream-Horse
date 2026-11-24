@@ -1,4 +1,7 @@
+import { join } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { BrowserWindow, shell } from 'electron'
+import { attachCameraIpc } from './camera-ipc.js'
 import type { DesktopRuntime } from './runtime.js'
 
 const TOKEN_HEADER = 'X-DreamLoom-Local-Token'
@@ -23,6 +26,9 @@ export async function createMainWindow(runtime: DesktopRuntime): Promise<Browser
       contextIsolation: true,
       sandbox: true,
       spellcheck: false,
+      preload: typeof __dirname === 'undefined'
+        ? fileURLToPath(new URL('../dist/camera-preload.cjs', import.meta.url))
+        : join(__dirname, 'camera-preload.cjs'),
     },
   })
 
@@ -56,6 +62,7 @@ export async function createMainWindow(runtime: DesktopRuntime): Promise<Browser
     }
   })
 
+  attachCameraIpc(win, runtime)
   await win.loadURL(runtime.origin)
   return win
 }

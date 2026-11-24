@@ -17,6 +17,7 @@ directories:
 # 已内联进 dist/main.cjs;external 运行时依赖见下方 esbuild external 白名单测试)。
 files:
   - dist/main.cjs
+  - dist/camera-preload.cjs
   - package.json
   - native/**
   - node_modules/**
@@ -28,6 +29,7 @@ files:
 # Electron 的 ESM loader 永久阻塞(见 scripts/smoke-packaged.sh)。
 asarUnpack:
   - dist/main.cjs
+  - dist/camera-preload.cjs
   - native/**
   - "**/*.node"
   - "**/pdfjs-dist/**"

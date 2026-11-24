@@ -155,14 +155,14 @@ test('渲染图标轨道三项并默认进入编剧区', async () => {
   expect(await screen.findByRole('button', { name: '编剧' })).toBeInTheDocument()
   expect(screen.getByRole('button', { name: /^角色/ })).toBeInTheDocument()
   expect(screen.getByRole('button', { name: /^布景/ })).toBeInTheDocument()
-  expect(within(screen.getByRole('navigation', { name: '剧目模块导航' })).getByRole('button', { name: '3D 场景' })).toBeInTheDocument()
+  expect(within(screen.getByRole('navigation', { name: '剧目模块导航' })).getByRole('button', { name: '虚拟摄影棚' })).toBeInTheDocument()
 })
 
 test('旧 #/3d 地址重定向到全局 3D 场景目录', async () => {
   location.hash = '#/3d'
   render(<App />)
   await waitFor(() => expect(location.hash).toBe('#/stage'))
-  expect(await screen.findByRole('heading', { name: '全局 3D 场景库' })).toBeInTheDocument()
+  expect(await screen.findByRole('heading', { name: '全局摄影棚场景库' })).toBeInTheDocument()
   expect(screen.queryByText('3D 场景即将上线')).not.toBeInTheDocument()
 })
 
@@ -398,7 +398,7 @@ test('未知场景 ID 显示未找到错误而不是全局场景目录', async (
   )
   render(<App />)
 
-  expect(await screen.findByRole('heading', { name: '3D 场景不存在' })).toBeInTheDocument()
-  expect(screen.queryByRole('heading', { name: '全局 3D 场景库' })).not.toBeInTheDocument()
+  expect(await screen.findByRole('heading', { name: '摄影棚场景不存在' })).toBeInTheDocument()
+  expect(screen.queryByRole('heading', { name: '全局摄影棚场景库' })).not.toBeInTheDocument()
   expect(bootApp).not.toHaveBeenCalled()
 })

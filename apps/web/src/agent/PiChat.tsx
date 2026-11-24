@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react'
+import { createPortal } from 'react-dom'
 import { ClockCounterClockwise as History, ChatCircleDots as MessageSquarePlus, Minus, X } from '@phosphor-icons/react'
 import { cn } from '@/lib/utils'
 import { Button } from '../components/ui/button.js'
@@ -23,12 +24,15 @@ import type { AgentProfile } from './profile.js'
 import { GenerationQueue } from '../components/GenerationQueue.js'
 
 /**
- * The global Dream Loom（织梦机） chat: a floating bubble (bottom-right) that expands into a
- * chat panel above every view. Mounted once in AppShell.
+ * Dream Loom（织梦机） is mounted once in AppShell and docks beside Camera Studio on desktop.
  */
-export function PiChat() {
+export function PiChat({ stageLauncher }: { stageLauncher?: HTMLElement | null | undefined } = {}) {
   const runtime = useAppRuntime()
   const { route } = useHashRoute()
+  const panelId = useId()
+  const panelRef = useRef<HTMLDivElement>(null)
+  const launcherRef = useRef<HTMLButtonElement>(null)
+  const docked = stageLauncher !== undefined
   const [panelVisibility, setPanelVisibility] = useState<'unopened' | 'open' | 'minimized'>('unopened')
   const open = panelVisibility === 'open'
   const [historyOpen, setHistoryOpen] = useState(false)
@@ -47,7 +51,7 @@ export function PiChat() {
   useEffect(() => {
     if (!agent) return
     let cancelled = false
-    void getAgentProfile(agent).then((saved) => { if (!cancelled) setProfile(saved) })
+    void getAgentProfile(agent).then((saved) => { if (!cancelled) setProfile(saved) }, () => {})
     return () => { cancelled = true }
   }, [agent])
   // 用户当前操作状态(编辑哪个剧目/场景、哪个视图),随每次 chat 请求作为
@@ -104,7 +108,7 @@ export function PiChat() {
   }, [open, agent])
 
   useEffect(() => {
-    if (!open) return
+    if (!open || docked) return
     const onKey = (e: KeyboardEvent) => {
       // Escape 先收历史列表,再关整个面板。
       if (e.key !== 'Escape' || e.defaultPrevented) return
@@ -113,20 +117,72 @@ export function PiChat() {
     }
     document.addEventListener('keydown', onKey)
     return () => document.removeEventListener('keydown', onKey)
-  }, [open, historyOpen])
+  }, [open, historyOpen, docked])
 
   // 面板关闭时历史列表一并复位,下次打开从收起态开始。
   useEffect(() => {
     if (!open) setHistoryOpen(false)
   }, [open])
 
+  useEffect(() => {
+    if (docked && open) panelRef.current?.focus()
+  }, [docked, open])
+
+  function minimize() {
+    setPanelVisibility('minimized')
+    if (docked) launcherRef.current?.focus()
+  }
+
+  function onDockKeyDown(event: ReactKeyboardEvent<HTMLElement>) {
+    if (event.key === ',' && (event.metaKey || event.ctrlKey)) return
+    // Camera Studio listens for editor shortcuts on window.
+    event.stopPropagation()
+    if (!open || event.key !== 'Escape' || event.defaultPrevented) return
+    event.preventDefault()
+    if (historyOpen) setHistoryOpen(false)
+    else minimize()
+  }
+
+  const launcher = (
+    <button
+      ref={launcherRef}
+      type="button"
+      aria-label={t('agent.openChat')}
+      aria-expanded={open}
+      aria-controls={panelVisibility === 'unopened' ? undefined : panelId}
+      title={docked ? t('agent.openChat') : undefined}
+      onClick={() => open ? minimize() : setPanelVisibility('open')}
+      onKeyDown={docked ? onDockKeyDown : undefined}
+      className={cn(
+        'appearance-none border-0 bg-transparent p-0 transition-transform hover:scale-105',
+        docked ? 'flex size-10 items-center justify-center rounded-lg hover:bg-sidebar-accent aria-expanded:bg-sidebar-accent' : 'fixed right-4 bottom-4 z-50 size-16',
+      )}
+    >
+      <AgentAvatar profile={profile} testId="agent-chat-avatar" />
+    </button>
+  )
+
   return (
     <>
       {panelVisibility !== 'unopened' && (
-        <div hidden={!open} className="fixed bottom-4 right-4 z-50 h-[60vh] w-[400px] max-w-[calc(100vw-2rem)]">
+        <div
+          ref={panelRef}
+          id={panelId}
+          role={docked ? 'complementary' : undefined}
+          aria-label={docked ? t('agent.openChat') : undefined}
+          hidden={!open}
+          tabIndex={docked ? -1 : undefined}
+          onKeyDown={docked ? onDockKeyDown : undefined}
+          className={docked
+            ? 'relative z-10 h-full w-[400px] max-w-[40vw] shrink-0 outline-none'
+            : 'fixed bottom-4 right-4 z-50 h-[60vh] w-[400px] max-w-[calc(100vw-2rem)]'}
+        >
         <div
           data-testid="pi-panel"
-          className="relative z-10 flex h-full w-full flex-col overflow-hidden rounded-[22px] border border-border bg-card text-card-foreground shadow-xl"
+          className={cn(
+            'relative z-10 flex h-full w-full flex-col overflow-hidden border-border bg-card text-card-foreground',
+            docked ? 'border-l' : 'rounded-[22px] border shadow-xl',
+          )}
         >
           {open && <header data-testid="pi-chat-header" className="flex items-center gap-1 px-2 py-1">
             <Tooltip delay={400}>
@@ -175,7 +231,7 @@ export function PiChat() {
               <Tooltip delay={400}>
                 <TooltipTrigger
                   render={
-                    <Button variant="ghost" size="icon" aria-label={t('agent.history.close')} onClick={() => setPanelVisibility('minimized')} />
+                    <Button variant="ghost" size="icon" aria-label={t('agent.history.close')} onClick={minimize} />
                   }
                 >
                   <Minus className="size-4" />
@@ -235,18 +291,8 @@ export function PiChat() {
         setProfile(next)
         try { await saveAgentProfile(agent, next) } catch (error) { setProfile(previous); throw error }
       }} />
-      {/* 面板展开时收起浮动入口,避免两个 Dream Loom（织梦机） 入口同屏。 */}
-      {!open && (
-        <button
-          type="button"
-          aria-label={t('agent.openChat')}
-          onClick={() => setPanelVisibility('open')}
-          className="fixed bottom-4 right-4 z-50 size-16 appearance-none border-0 bg-transparent p-0 transition-transform hover:scale-105"
-        >
-          <AgentAvatar profile={profile} testId="agent-chat-avatar" />
-        </button>
-      )}
-      <GenerationQueue chatOpen={open} />
+      {docked ? stageLauncher && createPortal(launcher, stageLauncher) : !open && launcher}
+      <GenerationQueue chatOpen={open && !docked} />
     </>
   )
 }
