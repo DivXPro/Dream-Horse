@@ -294,12 +294,13 @@ export function ImageArea({
               className="absolute inset-0 bg-black/80"
               onClick={requestClose}
             />
-            <div className="relative z-10 flex max-h-full max-w-full items-start gap-3">
+            {/* 布局留白由遮罩接收点击，只有图片和按钮接收自己的点击。 */}
+            <div className="pointer-events-none relative z-10 flex max-h-full max-w-full items-start gap-3">
               <img
                 ref={overlayImgRef}
                 src={currentPreview.url}
                 alt={currentPreview.alt}
-                className="max-h-[calc(100vh-4rem)] max-w-[calc(100vw-8rem)] rounded-md object-contain"
+                className="pointer-events-auto max-h-[calc(100vh-4rem)] max-w-[calc(100vw-8rem)] rounded-md object-contain"
               />
               <div className="flex shrink-0 flex-col gap-2">
                 <IconTooltipLink
@@ -307,6 +308,7 @@ export function ImageArea({
                   className={cn(
                     buttonVariants({ variant: 'ghost', size: 'icon-sm' }),
                     previewControlClass,
+                    'pointer-events-auto',
                   )}
                   href={currentPreview.url}
                   download
@@ -316,7 +318,7 @@ export function ImageArea({
                 <IconTooltipButton
                   size="icon-sm"
                   label={t('media.imageArea.close')}
-                  className={previewControlClass}
+                  className={cn(previewControlClass, 'pointer-events-auto')}
                   onClick={requestClose}
                 >
                   <X />

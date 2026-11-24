@@ -191,15 +191,11 @@ test('preview opens a lightbox overlay; backdrop click and Escape close it', asy
     '/api/assets/asset_1',
   )
 
-  // Only the backdrop layer dismisses: clicking the dialog container between
-  // the image and the arrows leaves the preview open.
-  fireEvent.click(overlay)
-  expect(screen.getByTestId('image-preview-overlay')).toBeInTheDocument()
-
   fireEvent.click(within(overlay).getByTestId('image-preview-backdrop'))
   await waitFor(() =>
     expect(screen.queryByTestId('image-preview-overlay')).not.toBeInTheDocument(),
   )
+  expect(onClick).not.toHaveBeenCalled()
 
   fireEvent.click(screen.getByRole('button', { name: '预览图片' }))
   fireEvent.keyDown(document, { key: 'Escape' })
@@ -260,7 +256,7 @@ test('single-image preview has no navigation buttons', () => {
   expect(screen.queryByRole('button', { name: '下一张图片' })).toBeNull()
 })
 
-test('disabled navigation does not close the preview; only the backdrop closes it', async () => {
+test('disabled navigation keeps the preview open until the backdrop is clicked', async () => {
   renderArea({ imageUrl: '/api/assets/avatar', alt: '形象图', previewImages })
   fireEvent.click(screen.getByRole('button', { name: '预览图片' }))
   const overlay = await screen.findByTestId('image-preview-overlay')
