@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, test, vi } from 'vitest'
 import i18next from 'i18next'
 import LanguageDetector from 'i18next-browser-languagedetector'
 import { initReactI18next } from 'react-i18next'
-import { SUPPORTED_LOCALES } from './index.js'
+import { SUPPORTED_LOCALES, initI18n } from './index.js'
 import { zhCN } from './locales/zh-CN.js'
 import { en } from './locales/en.js'
 
@@ -57,11 +57,28 @@ describe('initI18n', () => {
   })
 
   test('未识别语言回落 zh-CN', async () => {
-    vi.stubGlobal('navigator', { ...navigator, language: 'fr-FR' })
+    vi.stubGlobal('navigator', { ...navigator, language: 'de-DE' })
 
     const i18n = createFreshInstance()
     await i18n.init(commonInitOptions())
     expect(i18n.language).toBe('zh-CN')
+  })
+
+  test.each([
+    ['fr-CA', 'fr'],
+    ['es-MX', 'es'],
+    ['pt-BR', 'pt'],
+    ['pt-PT', 'pt'],
+    ['ko-KR', 'ko'],
+  ])('从浏览器语言 %s 加载 %s 语言包', async (browserLanguage, locale) => {
+    vi.stubGlobal('navigator', { language: browserLanguage })
+
+    const i18n = await initI18n()
+
+    expect(i18n.language).toBe(locale)
+    expect(i18n.resolvedLanguage).toBe(locale)
+    expect(document.documentElement.lang).toBe(locale)
+    expect(localStorage.getItem('dreamloom-language')).toBe(locale)
   })
 
   test('en 缺失的 key 回落 zh-CN 文案', async () => {

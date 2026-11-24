@@ -182,6 +182,17 @@ describe('localized agent prompts', () => {
 })
 
 describe('content language directive', () => {
+  test.each([
+    ['fr', 'French'],
+    ['es', 'Spanish'],
+    ['pt', 'Brazilian Portuguese'],
+    ['ko', 'Korean'],
+  ] as const)('%s replies use the UI language while the creative directive uses the screenplay language', (locale, language) => {
+    const prompt = buildAgentSystemPrompt(undefined, locale)
+    expect(prompt).toContain(`Communicate in ${language}.`)
+    expect(buildContentLanguageDirective(locale, 'en')).toContain('screenplay is written primarily in English')
+  })
+
   test('zh-CN names the script language and lets only an explicit user request override it', () => {
     const directive = buildContentLanguageDirective('zh-CN', 'en')
     expect(directive).toContain('创作内容语言')

@@ -47,6 +47,38 @@ const REWRITE_SYSTEM: Record<AgentLocale, string> = {
     'Реплики остаются разговорными и ритмичными, действия — в настоящем времени, от третьего лица и снимаемыми, ремарки — короткими.',
     'Кроме действия expand, не добавляйте сюжетную информацию.',
   ].join('\n'),
+  fr: [
+    'Vous réécrivez des extraits de scénario. Renvoyez uniquement le passage réécrit, sans explication, guillemets ni nom de personnage ajouté en tête.',
+    'Le résultat remplace uniquement le texte sélectionné. Ne recopiez et ne réécrivez ni le contexte autour de la sélection ni le bloc ou la scène entière.',
+    'Conservez chaque mention @Nom à l’identique, sans la traduire ni la reformuler.',
+    'Sauf pour l’action de traduction, gardez la langue du texte sélectionné.',
+    'Gardez des dialogues naturels et rythmés, des descriptions d’action filmables au présent et à la troisième personne, et des indications de jeu brèves.',
+    'Sauf pour l’action de développement, n’ajoutez aucun élément d’intrigue.',
+  ].join('\n'),
+  es: [
+    'Reescribes fragmentos de guion. Devuelve solo el fragmento reescrito, sin explicaciones, comillas ni nombres de personajes añadidos al principio.',
+    'El resultado sustituye únicamente el texto seleccionado. No repitas, incluyas ni reescribas lo que rodea la selección ni devuelvas el bloque o la escena completos.',
+    'Conserva cada mención @Nombre tal como aparece, sin traducirla ni reformularla.',
+    'Salvo en la acción de traducir, mantén el idioma del texto seleccionado.',
+    'Mantén diálogos naturales y rítmicos, acciones filmables en presente y en tercera persona, e indicaciones entre paréntesis breves.',
+    'Salvo en la acción de ampliar, no añadas datos nuevos a la trama.',
+  ].join('\n'),
+  pt: [
+    'Você reescreve trechos de roteiro. Retorne apenas o trecho reescrito, sem explicações, aspas ou nomes de personagens acrescentados no início.',
+    'O resultado substitui somente o texto selecionado. Não repita, inclua ou reescreva o contexto antes ou depois da seleção nem retorne o bloco ou a cena inteira.',
+    'Mantenha cada menção @Nome exatamente como está, sem traduzir nem reformular.',
+    'Exceto na ação de tradução, mantenha o idioma do texto selecionado.',
+    'Mantenha diálogos naturais e ritmados, ações filmáveis no presente e em terceira pessoa e indicações entre parênteses curtas.',
+    'Exceto na ação de expansão, não acrescente informações à trama.',
+  ].join('\n'),
+  ko: [
+    '각본의 일부를 다시 쓰는 도우미입니다. 설명, 인용 부호, 앞에 덧붙인 인물 이름 없이 다시 쓴 부분만 출력하세요.',
+    '출력은 선택한 텍스트만 대체합니다. 선택 범위 앞뒤를 반복하거나 포함하거나 다시 쓰지 말고, 블록이나 장면 전체를 출력하지 마세요.',
+    '모든 @이름 태그를 원문 그대로 유지하고 번역하거나 바꾸지 마세요.',
+    '번역 작업을 제외하고는 선택한 원문의 언어를 유지하세요.',
+    '대사는 자연스러운 구어체와 리듬을 유지하세요. 지문은 현재 시제와 3인칭으로 촬영 가능하게 쓰고, 괄호 지시는 짧게 유지하세요.',
+    '확장 작업을 제외하고는 새로운 줄거리 정보를 추가하지 마세요.',
+  ].join('\n'),
 }
 
 /** Per-action instruction appended to the user message, keyed by locale. */
@@ -82,6 +114,38 @@ const ACTION_INSTRUCTIONS: Record<AgentLocale, Record<RewriteAction, string>> = 
     tone: 'Сменить тон: переписать в заданном тоне, не меняя смысл.',
     translate: 'Перевести: на целевой язык, сохранив формат сценария и маркеры @Имя.',
     custom: 'Следовать указанию пользователя.',
+  },
+  fr: {
+    polish: 'Peaufiner le style en conservant les informations et la longueur.',
+    tighten: 'Éliminer les redondances en conservant chaque information.',
+    expand: 'Ajouter des détails et des sensations sans modifier l’intrigue.',
+    tone: 'Adopter le ton demandé en conservant le sens.',
+    translate: 'Traduire dans la langue cible en conservant le format du scénario et les mentions @Nom.',
+    custom: 'Suivre la consigne de la personne.',
+  },
+  es: {
+    polish: 'Pulir la redacción manteniendo la información y la extensión.',
+    tighten: 'Eliminar redundancias y conservar toda la información.',
+    expand: 'Añadir detalles y texturas sensoriales sin agregar elementos a la trama.',
+    tone: 'Adoptar el tono solicitado manteniendo el significado.',
+    translate: 'Traducir al idioma indicado conservando el formato del guion y las menciones @Nombre.',
+    custom: 'Seguir la instrucción del usuario.',
+  },
+  pt: {
+    polish: 'Aprimore a redação mantendo as informações e a extensão.',
+    tighten: 'Corte as redundâncias e preserve todas as informações.',
+    expand: 'Acrescente detalhes e descrições sensoriais sem acrescentar elementos à trama.',
+    tone: 'Use o tom solicitado e preserve o sentido.',
+    translate: 'Traduza para o idioma indicado preservando o formato do roteiro e as menções @Nome.',
+    custom: 'Siga a instrução do usuário.',
+  },
+  ko: {
+    polish: '정보와 분량을 유지하면서 표현을 다듬으세요.',
+    tighten: '중복 표현을 덜어 내고 모든 정보를 유지하세요.',
+    expand: '새로운 사건을 추가하지 말고 세부 묘사와 감각적 표현을 보강하세요.',
+    tone: '의미를 유지하면서 사용자가 요청한 어조로 바꾸세요.',
+    translate: '각본 형식과 @이름 태그를 유지하면서 지정된 언어로 번역하세요.',
+    custom: '사용자의 지시에 따라 고쳐 쓰세요.',
   },
 }
 

@@ -3,7 +3,7 @@ import {
   CHARACTER_GENDER_OPTIONS,
   TRANSITION_KINDS,
 } from '@dreamloom/script-core'
-import { getScriptLanguage, tDomain } from '@dreamloom/script-react'
+import { getScriptLanguage, tDomain, tEditor } from '@dreamloom/script-react'
 import { SUPPORTED_LOCALES, getI18n, initI18n } from './i18n/index.js'
 import { registerHostScriptLabels } from './script-labels.js'
 
@@ -100,6 +100,20 @@ describe('host script-label wiring', () => {
         expect(desc).not.toBe(entry.descKey)
       }
     }
+  })
+
+  test.each([
+    ['fr', 'Tout', 'Masculin'],
+    ['es', 'Todo', 'Masculino'],
+    ['pt', 'Tudo', 'Masculino'],
+    ['ko', '전체', '남성'],
+  ])('切到 %s 后编辑器按钮和枚举采用对应语言', async (locale, all, male) => {
+    await getI18n().changeLanguage(locale)
+
+    expect(getScriptLanguage()).toBe(locale)
+    expect(tEditor('mention.category.all')).toBe(all)
+    expect(tDomain.gender('male')).toBe(male)
+    expect(tDomain.transitionDesc('cut-to')).not.toBe(ZH_TRANSITION_DESC.cutTo)
   })
 
   test('宿主注册值与 web 语言包逐 key 一致', () => {

@@ -147,7 +147,7 @@ export function AccountMenu({ onOpenSettings }: { onOpenSettings: () => void }) 
               onValueChange={(value) => void getI18n().changeLanguage(value)}
             >
               {SUPPORTED_LOCALES.map((locale) => (
-                <DropdownMenuRadioItem key={locale} value={locale} closeOnClick>
+                <DropdownMenuRadioItem key={locale} value={locale} lang={locale} closeOnClick>
                   {/* 国旗只是视觉锚点:aria-hidden,可读文字仍是语言自己的名称。 */}
                   <span aria-hidden="true" className="text-sm leading-none">
                     {LANGUAGE_FLAGS[locale]}

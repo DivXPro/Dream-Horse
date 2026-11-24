@@ -13,6 +13,10 @@ const TITLE_SYSTEM: Record<AgentLocale, string> = {
   en: 'You name creative-assistant conversations. Summarize what the user is actually trying to do in at most 8 words. Output only the title, with no quotes, punctuation, or explanation.',
   ja: '創作アシスタントとの会話にタイトルを付けてください。ユーザーが本当にやりたいことを日本語で 20 文字以内にまとめ、タイトルだけを出力してください。引用符や句読点、説明は不要です。',
   ru: 'Придумайте название для диалога с творческим помощником. Кратко сформулируйте, чего хочет пользователь, не более 8 слов. Выведите только название, без кавычек, знаков препинания и пояснений.',
+  fr: 'Donnez un titre à cette conversation avec un assistant créatif. Résumez en français le but de la personne en 8 mots maximum. Écrivez seulement le titre, sans guillemets, ponctuation ni explication.',
+  es: 'Pon un título a la conversación con el asistente creativo. Resume en español el objetivo del usuario en un máximo de 8 palabras. Escribe solo el título, sin comillas, puntuación ni explicaciones.',
+  pt: 'Dê um título à conversa com o assistente criativo. Resuma em português do Brasil o objetivo do usuário em até 8 palavras. Escreva apenas o título, sem aspas, pontuação ou explicações.',
+  ko: '창작 도우미와 나눈 대화에 제목을 붙이세요. 사용자의 목표를 한국어로 20자 이내로 요약하세요. 따옴표, 문장 부호, 설명 없이 제목만 출력하세요.',
 }
 
 /** Text-only excerpt of the conversation, capped so title generation stays cheap. */

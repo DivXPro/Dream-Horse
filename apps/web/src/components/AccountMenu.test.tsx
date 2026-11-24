@@ -70,9 +70,12 @@ describe('AccountMenu', () => {
     const enItem = screen.getByRole('menuitemradio', { name: 'English' })
     expect(enItem).toHaveAttribute('aria-checked', 'false')
     expect(enItem).toHaveTextContent('🇬🇧')
-    // 四种语言都在,并且各自用自己的文字 + 国旗。
     expect(screen.getByRole('menuitemradio', { name: '日本語' })).toHaveTextContent('🇯🇵')
     expect(screen.getByRole('menuitemradio', { name: 'Русский' })).toHaveTextContent('🇷🇺')
+    expect(screen.getByRole('menuitemradio', { name: 'Français' })).toHaveTextContent('🇫🇷')
+    expect(screen.getByRole('menuitemradio', { name: 'Español' })).toHaveTextContent('🇪🇸')
+    expect(screen.getByRole('menuitemradio', { name: 'Português' })).toHaveTextContent('🇧🇷')
+    expect(screen.getByRole('menuitemradio', { name: '한국어' })).toHaveTextContent('🇰🇷')
 
     fireEvent.click(screen.getByRole('menuitemradio', { name: 'English' }))
     await waitFor(() => expect(getI18n().language).toBe('en'))
@@ -89,6 +92,27 @@ describe('AccountMenu', () => {
       'true',
     )
     expect(screen.getByRole('menuitemradio', { name: '日本語' })).toBeInTheDocument()
+  })
+
+  test.each([
+    ['Français', 'fr', 'Langue'],
+    ['Español', 'es', 'Idioma'],
+    ['Português', 'pt', 'Idioma'],
+    ['한국어', 'ko', '언어'],
+  ])('switches to %s and remembers the selection', async (name, locale, languageLabel) => {
+    mockAccount(LOCAL_ACCOUNT)
+    renderMenu()
+    fireEvent.click(screen.getByTestId('account-menu-trigger'))
+    const submenu = await screen.findByRole('menuitem', { name: '语言' })
+    fireEvent.pointerEnter(submenu)
+    fireEvent.click(submenu)
+
+    fireEvent.click(await screen.findByRole('menuitemradio', { name }))
+    await waitFor(() => expect(document.documentElement.lang).toBe(locale))
+    expect(window.localStorage.getItem('dreamloom-language')).toBe(locale)
+
+    fireEvent.click(screen.getByTestId('account-menu-trigger'))
+    expect(await screen.findByRole('menuitem', { name: languageLabel })).toBeInTheDocument()
   })
 
   test('keeps cloud-only actions disabled in local mode', async () => {

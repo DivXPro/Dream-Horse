@@ -26,8 +26,18 @@ describe('resolveAgentLocale', () => {
     expect(resolveAgentLocale('zh-TW')).toBe('zh-CN');
   });
 
-  it("maps 'fr-FR' to 'zh-CN'", () => {
-    expect(resolveAgentLocale('fr-FR')).toBe('zh-CN');
+  it.each([
+    ['FR-ca,fr;q=0.9', 'fr'],
+    ['es-MX', 'es'],
+    ['pt-BR', 'pt'],
+    ['pt-PT', 'pt'],
+    ['ko-KR', 'ko'],
+  ])('maps %s to %s', (header, locale) => {
+    expect(resolveAgentLocale(header)).toBe(locale);
+  });
+
+  it("maps 'de-DE' to 'zh-CN'", () => {
+    expect(resolveAgentLocale('de-DE')).toBe('zh-CN');
   });
 
   it('maps undefined to zh-CN', () => {

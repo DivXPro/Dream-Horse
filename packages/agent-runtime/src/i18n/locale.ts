@@ -1,4 +1,4 @@
-export const AGENT_LOCALES = ['zh-CN', 'en', 'ja', 'ru'] as const;
+export const AGENT_LOCALES = ['zh-CN', 'en', 'ja', 'ru', 'fr', 'es', 'pt', 'ko'] as const;
 
 export type AgentLocale = (typeof AGENT_LOCALES)[number];
 
@@ -13,16 +13,10 @@ export function isAgentLocale(value: unknown): value is AgentLocale {
 
 /**
  * Resolve the app agent locale from an HTTP Accept-Language header value.
- * `zh*` → `'zh-CN'`, `en*` → `'en'`, `ja*` → `'ja'`, `ru*` → `'ru'`, comparing
- * the primary tag case-insensitively. Anything else (including undefined or an
- * empty string) falls back to `'zh-CN'`, the app's default language.
+ * Use the language subtag from the first preference. Chinese variants and
+ * unsupported languages fall back to the app's default, Simplified Chinese.
  */
 export function resolveAgentLocale(acceptLanguage: string | undefined): AgentLocale {
-  if (!acceptLanguage) return 'zh-CN';
-  const primary = acceptLanguage.split(',')[0]?.trim().toLowerCase() ?? '';
-  if (primary === 'zh' || primary.startsWith('zh-')) return 'zh-CN';
-  if (primary === 'en' || primary.startsWith('en-')) return 'en';
-  if (primary === 'ja' || primary.startsWith('ja-')) return 'ja';
-  if (primary === 'ru' || primary.startsWith('ru-')) return 'ru';
-  return 'zh-CN';
+  const language = acceptLanguage?.split(/[,;-]/, 1)[0]?.trim().toLowerCase();
+  return isAgentLocale(language) ? language : 'zh-CN';
 }

@@ -2,7 +2,11 @@ import { useSyncExternalStore } from 'react'
 import type { CharacterGender, TransitionKind } from '@dreamloom/script-core'
 import { zhCN } from './locales/zh-CN.js'
 import { en } from './locales/en.js'
+import { es } from './locales/es.js'
+import { fr } from './locales/fr.js'
 import { ja } from './locales/ja.js'
+import { ko } from './locales/ko.js'
+import { pt } from './locales/pt.js'
 import { ru } from './locales/ru.js'
 
 /**
@@ -24,7 +28,7 @@ import { ru } from './locales/ru.js'
  * at their next invocation.
  */
 
-export type ScriptLanguage = 'zh-CN' | 'en' | 'ja' | 'ru'
+export type ScriptLanguage = 'zh-CN' | 'en' | 'ja' | 'ru' | 'fr' | 'es' | 'pt' | 'ko'
 
 /**
  * Host-injected domain enum translations, per language. The host typically
@@ -112,10 +116,14 @@ const FLAT: Record<ScriptLanguage, Record<string, LabelLeaf>> = {
   en: flattenDictionary(en, '', {}),
   ja: flattenDictionary(ja, '', {}),
   ru: flattenDictionary(ru, '', {}),
+  fr: flattenDictionary(fr, '', {}),
+  es: flattenDictionary(es, '', {}),
+  pt: flattenDictionary(pt, '', {}),
+  ko: flattenDictionary(ko, '', {}),
 }
 
 let currentLanguage: ScriptLanguage = 'zh-CN'
-let hostLabels: Record<ScriptLanguage, ScriptDomainLabels> | null = null
+let hostLabels: Partial<Record<ScriptLanguage, ScriptDomainLabels>> = {}
 // Bumped on every registration AND language change: useScriptLanguage uses it
 // as the useSyncExternalStore snapshot so same-language re-registration (or
 // label replacement) re-renders mounted consumers too, not just real switches.
@@ -128,19 +136,14 @@ const notify = () => {
 }
 
 /**
- * Register the host's domain enum translations (both languages at once).
+ * Register the host's domain enum translations by language.
  * Omitted tables/keys keep falling back to the package's static zh tables.
  * Later registrations replace earlier ones.
  */
 export function registerScriptLabels(
-  labels: Record<ScriptLanguage, ScriptDomainLabels>,
+  labels: Partial<Record<ScriptLanguage, ScriptDomainLabels>>,
 ): void {
-  hostLabels = {
-    'zh-CN': labels['zh-CN'],
-    en: labels.en,
-    ja: labels.ja,
-    ru: labels.ru,
-  }
+  hostLabels = { ...labels }
   notify()
 }
 
@@ -196,11 +199,11 @@ export function tEditor<K extends EditorLabelKey>(key: K): EditorLabelValue<K> {
  */
 export const tDomain = {
   gender(value: CharacterGender): string {
-    return hostLabels?.[currentLanguage]?.gender[value] ?? ZH_DOMAIN_LABELS.gender[value] ?? value
+    return hostLabels[currentLanguage]?.gender[value] ?? ZH_DOMAIN_LABELS.gender[value] ?? value
   },
   transitionDesc(kind: TransitionKind): string {
     return (
-      hostLabels?.[currentLanguage]?.transitionDesc[kind] ??
+      hostLabels[currentLanguage]?.transitionDesc[kind] ??
       ZH_DOMAIN_LABELS.transitionDesc[kind] ??
       kind
     )

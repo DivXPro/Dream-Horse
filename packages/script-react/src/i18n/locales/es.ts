@@ -1,0 +1,127 @@
+import type { zhCN } from './zh-CN.js'
+
+export const es: typeof zhCN = {
+  blockType: {
+    sceneHeading: 'Encabezado de escena',
+    characterCue: 'Personaje',
+    action: 'Acción',
+    dialogue: 'Diálogo',
+    parenthetical: 'Acotación',
+    transition: 'Transición',
+    subtitle: 'Subtítulo',
+    note: 'Nota',
+  },
+  placeholder: {
+    action: 'Describe lo que se ve. Pulsa Tab para cambiar de formato.',
+    dialogue: 'Escribe lo que dice el personaje. Pulsa Tab para cambiar de formato.',
+    parenthetical: 'Indica cómo se dice el diálogo. Pulsa Tab para cambiar de formato.',
+    subtitle: 'Escribe el texto que aparece en pantalla. Pulsa Tab para cambiar de formato.',
+    note: 'Deja una nota de escritura. Pulsa Tab para cambiar de formato.',
+  },
+  mention: {
+    category: {
+      all: 'Todo',
+      character: 'Personajes',
+      prop: 'Utilería',
+    },
+    queryAria: 'Texto de búsqueda actual',
+    tabsAria: 'Categorías de elementos',
+    resultsAria: 'Lista de elementos',
+    noMatch: 'No hay coincidencias. Pulsa Intro para conservar el texto.',
+    createProp: (query: string) => `Crear objeto de utilería «${query}»`,
+    footer: '↑↓ Seleccionar · Intro insertar · Tab cambiar de categoría · Esc cerrar',
+  },
+  heading: {
+    numberAria: {
+      omitted: (numberText: string) => `${numberText} (OMITIDA). Haz clic para restaurarla.`,
+      normal: (numberText: string) => `Escena ${numberText}. Haz clic para marcarla como OMITIDA.`,
+    },
+    number: {
+      mark: 'Marcar como OMITIDA',
+      unmark: 'Restaurar escena omitida',
+    },
+    intExt: {
+      aria: 'Interior/exterior',
+      placeholder: 'Int./Ext.',
+      int: 'INT',
+      ext: 'EXT',
+      intExt: 'INT/EXT',
+      extInt: 'EXT/INT',
+    },
+    set: {
+      placeholder: 'Localización',
+    },
+    time: {
+      aria: 'Momento del día',
+      placeholder: 'Momento',
+    },
+    timeOfDay: {
+      day: 'DÍA',
+      night: 'NOCHE',
+      dusk: 'ATARDECER',
+      dawn: 'AMANECER',
+      morning: 'MAÑANA',
+      afternoon: 'TARDE',
+      noon: 'MEDIODÍA',
+      evening: 'ANOCHECER',
+      midnight: 'MEDIANOCHE',
+      lateNight: 'MADRUGADA',
+      continuous: 'CONTINUO',
+      later: 'MÁS TARDE',
+      momentsLater: 'INSTANTES DESPUÉS',
+      sameTime: 'AL MISMO TIEMPO',
+    },
+  },
+  transition: {
+    typeAria: 'Tipo de transición',
+    placeholder: 'Transición',
+  },
+  cue: {
+    fallback: 'Personaje',
+  },
+  combobox: {
+    set: {
+      aria: 'Localización',
+      searchAria: 'Buscar localizaciones',
+    },
+    character: {
+      aria: 'Personaje',
+      searchAria: 'Buscar personajes',
+    },
+    noMatch: 'No hay coincidencias',
+    create: (name: string) => `Crear «${name}»`,
+  },
+  card: {
+    gender: 'Género',
+    age: 'Edad',
+    occupation: 'Ocupación o papel',
+    appearance: 'Apariencia',
+  },
+  dragHandle: {
+    reorder: 'Arrastra para reordenar',
+    chooseType: (label: string) => `Elegir formato: ${label}`,
+  },
+  selection: {
+    barAria: 'Acciones para el texto seleccionado',
+    rewrite: 'Reescribir',
+    rewriteAria: 'Opciones de reescritura',
+    promptPlaceholder: 'Describe los cambios…',
+    promptAria: 'Describe cómo editar el texto seleccionado',
+    send: 'Enviar instrucciones de edición',
+    more: 'Más acciones de reescritura',
+    toneGroup: 'Tono',
+    polish: 'Pulir',
+    tighten: 'Condensar',
+    expand: 'Ampliar',
+    tone: 'Tono',
+    translate: 'Traducir',
+    custom: 'Editar con IA',
+    close: 'Cerrar',
+    tonePreset: {
+      restrained: 'Más contenido',
+      intense: 'Más intenso',
+      colloquial: 'Más coloquial',
+      literary: 'Más literario',
+    },
+  },
+}

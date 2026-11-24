@@ -8,17 +8,32 @@ import * as ja from './prompts/ja.js'
 import * as ru from './prompts/ru.js'
 import * as zhCN from './prompts/zh-CN.js'
 
-const PROMPTS = {
+type PersonaCopy = {
+  buildPersona: (quotedName: string, replyLanguage?: string) => string
+  GUIDE_FILES: readonly (readonly [string, string])[]
+  SKILLS_SECTION_HEADER: string
+  SKILLS_SECTION_INSTRUCTION: string
+  CONTEXT_SECTION_HEADER: string
+}
+
+const PROMPTS: Partial<Record<AgentLocale, PersonaCopy>> = {
   'zh-CN': zhCN,
   en,
   ja,
   ru,
-} as const
+}
 
-const CONTENT_LANGUAGE_NAMES: Record<
+const REPLY_LANGUAGES: Partial<Record<AgentLocale, string>> = {
+  fr: 'French',
+  es: 'Spanish',
+  pt: 'Brazilian Portuguese',
+  ko: 'Korean',
+}
+
+const CONTENT_LANGUAGE_NAMES: Partial<Record<
   AgentLocale,
   Record<DramaContentLanguage, string>
-> = {
+>> & { en: Record<DramaContentLanguage, string> } = {
   'zh-CN': {
     'zh-CN': '中文',
     en: '英文（English）',
@@ -53,7 +68,9 @@ const CONTENT_LANGUAGE_NAMES: Record<
   },
 }
 
-const CONTENT_LANGUAGE_RULES: Record<AgentLocale, (language: string) => string> = {
+const CONTENT_LANGUAGE_RULES: Partial<Record<AgentLocale, (language: string) => string>> & {
+  en: (language: string) => string
+} = {
   'zh-CN': (language) => `## 创作内容语言
 
 本剧目的剧本主要语言是${language}。本剧目所有创作产物——包括剧本正文、分镜描述、制片分镜文本、角色/布景/道具描述，以及由此编写的生图/生视频提示词——都必须统一使用${language}，并在全剧保持一致。用户的操作指令、对话语言或界面语言不得改变创作内容的语言。对话与结果回执仍使用界面语言，只有创作产物跟随剧本语言。
@@ -81,7 +98,9 @@ export function buildContentLanguageDirective(
   locale: AgentLocale,
   language: DramaContentLanguage,
 ): string {
-  return CONTENT_LANGUAGE_RULES[locale](CONTENT_LANGUAGE_NAMES[locale][language])
+  const rule = CONTENT_LANGUAGE_RULES[locale] ?? CONTENT_LANGUAGE_RULES.en
+  const names = CONTENT_LANGUAGE_NAMES[locale] ?? CONTENT_LANGUAGE_NAMES.en
+  return rule(names[language])
 }
 
 /**
@@ -89,7 +108,7 @@ export function buildContentLanguageDirective(
  * English copy, then the Chinese original. ja/ru personas deliberately point at
  * `*.en.md`, so this chain only matters if a translated guide is added later.
  */
-function readGuide(file: string, skillsDir: URL, locale: AgentLocale): string | undefined {
+function readGuide(file: string, skillsDir: URL): string | undefined {
   const read = (name: string): string | undefined => {
     try {
       return readFileSync(new URL(name, skillsDir), 'utf8').trim()
@@ -116,10 +135,10 @@ export function buildAgentSystemPrompt(
   locale: AgentLocale = 'zh-CN',
   agentName: string = DEFAULT_AGENT_PROFILE.name,
 ): string {
-  const copy = PROMPTS[locale]
-  const sections = [copy.buildPersona(JSON.stringify(agentName))]
+  const copy = PROMPTS[locale] ?? en
+  const sections = [copy.buildPersona(JSON.stringify(agentName), REPLY_LANGUAGES[locale])]
   for (const [file, title] of copy.GUIDE_FILES) {
-    const body = readGuide(file, skillsDir, locale)
+    const body = readGuide(file, skillsDir)
     if (body !== undefined) sections.push(`## ${title}\n\n${body}`)
   }
   const skills = discoverAgentSkills(skillsDir, locale)
@@ -132,5 +151,5 @@ export function buildAgentSystemPrompt(
 
 /** Per-locale title of the request-scoped「用户当前状态」section appended by the chat route. */
 export function contextSectionHeader(locale: AgentLocale): string {
-  return PROMPTS[locale].CONTEXT_SECTION_HEADER
+  return (PROMPTS[locale] ?? en).CONTEXT_SECTION_HEADER
 }

@@ -2,7 +2,11 @@ import { describe, expect, test } from 'vitest'
 import { SUPPORTED_LOCALES } from '../index.js'
 import { zhCN } from './zh-CN.js'
 import { en } from './en.js'
+import { es } from './es.js'
+import { fr } from './fr.js'
 import { ja } from './ja.js'
+import { ko } from './ko.js'
+import { pt } from './pt.js'
 import { ru } from './ru.js'
 
 const BUNDLES = {
@@ -10,6 +14,10 @@ const BUNDLES = {
   en,
   ja,
   ru,
+  fr,
+  es,
+  pt,
+  ko,
 } satisfies Record<(typeof SUPPORTED_LOCALES)[number], typeof zhCN>
 
 const CJK = /[\u3040-\u30ff\u4e00-\u9fff]/
@@ -72,14 +80,14 @@ describe.each(SUPPORTED_LOCALES.filter((locale) => locale !== 'zh-CN'))(
 )
 
 describe('语言包漏翻走查', () => {
-  test('翻译里不应残留中文文案(品牌名与模板除外)', () => {
-    // 俄语/英语完全没有汉字,任何 CJK 命中都是漏翻;日语的假名/汉字是正常
-    // 书写,只对「与 zh 逐字相同」的值做人工白名单。
-    const ruLeaks = [...flatten(ru)].filter(([, leaf]) =>
+  test.each(['ru', 'fr', 'es', 'pt', 'ko'] as const)('%s 语言包无残留中文或日文', (locale) => {
+    const leaks = [...flatten(BUNDLES[locale])].filter(([, leaf]) =>
       typeof leaf === 'string' ? CJK.test(leaf) : leaf.some((item) => CJK.test(item)),
     )
-    expect(ruLeaks).toEqual([])
+    expect(leaks).toEqual([])
+  })
 
+  test('日语同形词和模板保持共享写法', () => {
     const jaUntranslated = [...flatten(ja)]
       .filter(([path, leaf]) => typeof leaf === 'string' && leaf === ZH.get(path))
       // 日语与中文同形的词/共享模板,不算漏翻。
@@ -101,9 +109,18 @@ describe('语言包漏翻走查', () => {
       'media.resources.subject',
       'media.videoGen.promptSeparator',
       'outline.film.minutePlaceholder',
+      'production.editor.background',
+      'production.editor.blend.hue',
+      'production.editor.hue',
+      'production.editor.italic',
+      'production.editor.lineHeight',
+      'production.editor.opacity',
+      'production.editor.saving',
+      'production.editor.shapes.triangle',
       'production.nodes.generating',
       'production.nodes.generatingBadge',
       'production.nodes.reference',
+      'production.prereq.assetCheck',
       'production.prereq.nameJoiner',
       'production.roll.customName',
       'production.roll.durationBadge',

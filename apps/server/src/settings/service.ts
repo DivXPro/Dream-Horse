@@ -39,13 +39,16 @@ const SETTINGS_DRAMA_ID = 'local'
 /** Structured warning: the route renders it in the request's language. */
 type SettingsWarning = { code: 'unreadableSavedSettings'; detail: string }
 
-/** Settings warnings are user-visible, so all four UI languages are spelled out. */
-const WARNING_TEXT: Record<'zh-CN' | 'en' | 'ja' | 'ru', (detail: string) => string> = {
+const WARNING_TEXT: Record<AgentLocale, (detail: string) => string> = {
   'zh-CN': (detail) => `无法读取已保存的 API 设置（${detail}）；当前使用环境变量配置。`,
   en: (detail) => `Could not read the saved API settings (${detail}); using environment variables for now.`,
   ja: (detail) => `保存済みの API 設定を読み取れませんでした（${detail}）。現在は環境変数の設定を使用しています。`,
   ru: (detail) =>
     `Не удалось прочитать сохранённые настройки API (${detail}); сейчас используются переменные окружения.`,
+  fr: (detail) => `Impossible de lire les paramètres d’API enregistrés (${detail}). Les variables d’environnement sont utilisées.`,
+  es: (detail) => `No se pudo leer la configuración de API guardada (${detail}). Se está usando la configuración de las variables de entorno.`,
+  pt: (detail) => `Não foi possível ler as configurações de API salvas (${detail}). As variáveis de ambiente estão em uso.`,
+  ko: (detail) => `저장된 API 설정을 읽을 수 없습니다(${detail}). 현재 환경 변수 설정을 사용합니다.`,
 }
 
 function warningText(warning: SettingsWarning, locale: AgentLocale): string {

@@ -2,11 +2,15 @@ import i18next from 'i18next'
 import LanguageDetector from 'i18next-browser-languagedetector'
 import { initReactI18next } from 'react-i18next'
 import { en } from './locales/en.js'
+import { es } from './locales/es.js'
+import { fr } from './locales/fr.js'
 import { ja } from './locales/ja.js'
+import { ko } from './locales/ko.js'
+import { pt } from './locales/pt.js'
 import { ru } from './locales/ru.js'
 import { zhCN } from './locales/zh-CN.js'
 
-export const SUPPORTED_LOCALES = ['zh-CN', 'en', 'ja', 'ru'] as const
+export const SUPPORTED_LOCALES = ['zh-CN', 'en', 'ja', 'ru', 'fr', 'es', 'pt', 'ko'] as const
 export type AppLanguage = (typeof SUPPORTED_LOCALES)[number]
 
 /**
@@ -20,6 +24,10 @@ export const LANGUAGE_LABELS: Record<AppLanguage, string> = {
   en: 'English',
   ja: '日本語',
   ru: 'Русский',
+  fr: 'Français',
+  es: 'Español',
+  pt: 'Português',
+  ko: '한국어',
 }
 
 /**
@@ -33,6 +41,10 @@ export const LANGUAGE_FLAGS: Record<AppLanguage, string> = {
   en: '🇬🇧',
   ja: '🇯🇵',
   ru: '🇷🇺',
+  fr: '🇫🇷',
+  es: '🇪🇸',
+  pt: '🇧🇷',
+  ko: '🇰🇷',
 }
 
 // Re-exported for components; consumers should not import react-i18next
@@ -57,7 +69,11 @@ export async function initI18n(): Promise<typeof i18next> {
       en: { translation: en },
       ja: { translation: ja },
       ru: { translation: ru },
-    },
+      fr: { translation: fr },
+      es: { translation: es },
+      pt: { translation: pt },
+      ko: { translation: ko },
+    } satisfies Record<AppLanguage, { translation: typeof zhCN }>,
     fallbackLng: 'zh-CN',
     supportedLngs: [...SUPPORTED_LOCALES],
     detection: {
