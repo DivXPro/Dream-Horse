@@ -118,7 +118,7 @@ test('分镜生图按 provider 上限截断布景与角色参考，并保留单�
   })
 
   // 直出模式:点击卡片「生成」直接出图,不弹提示词编辑弹窗。
-  fireEvent.click(screen.getByRole('switch', { name: '素描风格' }))
+  fireEvent.click(screen.getByRole('button', { name: '素描风格' }))
   fireEvent.click(await screen.findByTestId('shot-image-gen'))
   expect(screen.queryByRole('dialog')).toBeNull()
   expect(screen.getByTestId('shot-image-gen')).toBeDisabled()
@@ -199,7 +199,14 @@ test('新增镜头 creates the shot immediately (no dialog)', async () => {
     />,
   )
 
-  fireEvent.click(await screen.findByRole('button', { name: '新增镜头' }))
+  const addShot = await screen.findByRole('button', { name: '新增镜头' })
+  expect(addShot).toHaveTextContent('新增镜头')
+  for (const name of ['素描风格', '本场剧本', '整理画布']) {
+    const button = screen.getByRole('button', { name })
+    expect(button.textContent).toBe('')
+    expect(button.querySelector('svg')).toBeInTheDocument()
+  }
+  fireEvent.click(addShot)
 
   expect(screen.queryByTestId('shot-edit-drawer')).not.toBeInTheDocument()
   await waitFor(() => {

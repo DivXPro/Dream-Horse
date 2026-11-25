@@ -91,8 +91,10 @@ test('素描风格默认开启，分镜板和画布共享同一场次的设置',
 
   fireEvent.click(sceneOne.getByRole('button', { name: '打开' }))
   const canvas = within(screen.getByTestId('storyboard-canvas'))
-  expect(sketchSwitch(canvas)).not.toBeChecked()
-  fireEvent.click(sketchSwitch(canvas))
+  const sketchButton = canvas.getByRole('button', { name: '素描风格' })
+  expect(sketchButton).toHaveAttribute('aria-pressed', 'false')
+  fireEvent.click(sketchButton)
+  expect(sketchButton).toHaveAttribute('aria-pressed', 'true')
   fireEvent.click(screen.getByRole('tab', { name: '分镜板' }))
   expect(sketchSwitch(within(screen.getByTestId('scene-strip-scene_001')))).toBeChecked()
 })

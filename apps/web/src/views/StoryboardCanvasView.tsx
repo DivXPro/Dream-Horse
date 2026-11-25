@@ -5,6 +5,7 @@ import { createId } from '@dreamloom/script-core'
 import type { EpisodeId, SceneId, Shot, ShotId } from '@dreamloom/script-core'
 import { useScriptProjection, timeOfDayLabel, useScriptLanguage } from '@dreamloom/script-react'
 import { Button } from '@/components/ui/button'
+import { IconTooltipButton } from '@/components/ui/icon-tooltip'
 import { useTranslation } from '@/i18n/index.js'
 import { UiError } from '@/i18n/ui-error.js'
 import { useAppRuntime } from '../runtime.js'
@@ -384,22 +385,29 @@ export function StoryboardCanvasView({
         <Button variant="ghost" size="icon-xs" aria-label={t('storyboard.canvas.nextScene')} onClick={() => gotoScene(1)}>
           <ChevronRight />
         </Button>
-        <div className="ml-auto flex flex-wrap items-center gap-x-3 gap-y-2">
-          <StoryboardSketchSwitch sceneId={scene.sceneId} />
-          <Button
+        <div className="ml-auto flex flex-wrap items-center gap-2">
+          <StoryboardSketchSwitch sceneId={scene.sceneId} iconOnly />
+          <IconTooltipButton
+            label={t('storyboard.canvas.sceneScript')}
+            side="bottom"
             variant={scriptOpen ? 'secondary' : 'outline'}
-            size="xs"
+            size="icon-lg"
+            aria-expanded={scriptOpen}
             onClick={() => setScriptOpen((open) => !open)}
           >
-            <FileText data-icon="inline-start" />
-            {t('storyboard.canvas.sceneScript')}
-          </Button>
-          <Button variant="outline" size="xs" onClick={() => session.resetSceneCanvas(scene.sceneId)}>
-            <LayoutGrid data-icon="inline-start" />
-            {t('storyboard.canvas.resetCanvas')}
-          </Button>
+            <FileText className="size-[18px]" />
+          </IconTooltipButton>
+          <IconTooltipButton
+            label={t('storyboard.canvas.resetCanvas')}
+            side="bottom"
+            variant="outline"
+            size="icon-lg"
+            onClick={() => session.resetSceneCanvas(scene.sceneId)}
+          >
+            <LayoutGrid className="size-[18px]" />
+          </IconTooltipButton>
           <Button
-            size="xs"
+            size="lg"
             onClick={() =>
               session.upsertShot({
                 id: createId('shot') as ShotId,
@@ -411,7 +419,7 @@ export function StoryboardCanvasView({
               })
             }
           >
-            <Plus data-icon="inline-start" />
+            <Plus className="size-[18px]" data-icon="inline-start" />
             {t('storyboard.canvas.addShot')}
           </Button>
         </div>
