@@ -535,13 +535,13 @@ describe('StageEditorView composition', () => {
     expect(screen.queryByLabelText('场景检查器')).not.toBeInTheDocument()
     expect(studioMock.useCameraStudio).toHaveBeenCalledWith(expect.objectContaining({
       scene: { includeDemoModel: false },
-      ui: {
+      ui: expect.objectContaining({
         hideLeftStrip: true,
         panels: { outline: true, details: true },
         portalContainer: editor,
         projectName: 'Scene One',
         locale: 'zh-CN',
-      },
+      }),
     }))
     const calls = studioMock.useCameraStudio.mock.calls as unknown as Array<[
       {

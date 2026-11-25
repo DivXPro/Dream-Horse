@@ -53,22 +53,11 @@ pnpm build                   # build both publishable packages and the Web app
 The Playground is a verification rig inside `packages/script-react`; it
 imports only the public exports of the two packages and never ships to users.
 
-## Stage editor and the local Theatre fork
+## Stage editor and Theatre
 
-The Stage editor uses the real Theatre fork at
-`/Users/huhui/Projects/theatre`. The `@dreamerbird/*` dependencies in
-`apps/web/package.json` link to that checkout, and Vite resolves their sources
-from the same set.
-
-```bash
-pnpm --dir /Users/huhui/Projects/theatre install
-pnpm --dir /Users/huhui/Projects/theatre build:ts
-pnpm install
-pnpm dev
-```
-
-Rebuild the fork with `pnpm --dir /Users/huhui/Projects/theatre build:ts` after
-changing it so its `dist` output is up to date as well.
+The Stage editor uses the `@dreamerbird/*` Theatre fork. Running `pnpm install`
+installs the pinned release from the npm registry. The source tag and upgrade
+steps are recorded in the [Theatre integration guide](vendor/dreamerbird/README.md).
 
 Stage routes:
 

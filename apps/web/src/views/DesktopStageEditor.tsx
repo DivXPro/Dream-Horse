@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import { useTheme } from 'next-themes'
 import { toast } from 'sonner'
 import {
   mountCameraStudioDesktop,
@@ -17,6 +18,7 @@ import { guardDesktopStageNavigation } from '../stage/desktopNavigation.js'
 import { createHttpLibrarySource } from '../stage/httpLibrarySource.js'
 import { DreamLoomModelPicker } from '../stage/components/ModelPicker.js'
 import { importModels } from '../stage/importModels.js'
+import { stageTheme } from '../stage/theme.js'
 import type { ProductionMediaInput } from '../production/production-media.js'
 
 type Props = {
@@ -33,6 +35,7 @@ type SaveStatus = 'saved' | 'saving' | 'error' | 'conflict'
 
 export function DesktopStageEditor({ sceneId, dramaId, libraryBaseUrl, ipc, returnHash, productionExportStatus, saveProductionExport, onLoadingChange }: Props) {
   const { t } = useTranslation()
+  const { resolvedTheme } = useTheme()
   const i18n = getI18n()
   const frame = useRef<HTMLElement>(null)
   const canvas = useRef<HTMLElement>(null)
@@ -131,6 +134,7 @@ export function DesktopStageEditor({ sceneId, dramaId, libraryBaseUrl, ipc, retu
           portalContainer: frame.current!,
           projectName: name,
           locale: studioLocale(i18n.resolvedLanguage ?? i18n.language),
+          theme: stageTheme,
         },
         onError: ({ message }) => toast.error(message),
       })
@@ -237,7 +241,13 @@ export function DesktopStageEditor({ sceneId, dramaId, libraryBaseUrl, ipc, retu
   }, [sceneId, dramaId, libraryBaseUrl, ipc, i18n, openAttempt, returnHash, saveProductionExport])
 
   return (
-    <main ref={frame} className="stage-editor relative isolate min-h-0 flex-1 overflow-hidden" data-stage-editor={sceneId} data-testid="stage-editor">
+    <main
+      ref={frame}
+      className="stage-editor relative isolate min-h-0 flex-1 overflow-hidden"
+      data-theme={resolvedTheme === 'dark' ? 'dark' : 'light'}
+      data-stage-editor={sceneId}
+      data-testid="stage-editor"
+    >
       {(productionExportStatus || status !== 'saved') && (
         <div className="absolute top-2 right-2 z-30 flex items-center gap-2 rounded-md bg-background/90 px-3 py-1.5 text-xs shadow-sm">
           {productionExportStatus}

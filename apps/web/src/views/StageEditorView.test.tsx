@@ -1,4 +1,5 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { ThemeProvider } from 'next-themes'
 import {
   createMemoryEntityStore,
   createDramaSession,
@@ -6,10 +7,12 @@ import {
   seedFeatureFilmEntities,
 } from '@dreamloom/script-core'
 import type { ProductionRoll, StageSceneDocument } from '@dreamloom/script-core'
-import type { CameraSceneProps, CameraStudioExport } from '@dreamerbird/camera-studio'
+import type { CameraSceneProps, CameraStudioExport, CameraStudioTheme } from '@dreamerbird/camera-studio'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { LOCAL_ACCOUNT } from '../account/api.js'
 import { AppShell } from '../components/AppShell.js'
+import { ThemeToggle } from '../components/ThemeToggle.js'
+import { getI18n } from '../i18n/index.js'
 import { AppRuntimeContext } from '../runtime.js'
 import type { AppRuntime } from '../runtime.js'
 import { listStageScenes, publishStageScene } from '../stage/api.js'
@@ -18,6 +21,7 @@ import { DramaStageView } from './DramaStageView.js'
 
 type StudioConfig = {
   project: string
+  ui: { portalContainer: HTMLElement; theme?: CameraStudioTheme }
   state: { initialState: unknown; onStateChange: (content: unknown) => Promise<void> }
   onSaveExport?: (output: CameraStudioExport) => Promise<void>
   onSceneClosed?: (event: { projectId: string }) => void
@@ -26,6 +30,7 @@ type StudioConfig = {
 const camera = vi.hoisted(() => {
   const state = {
     boot: undefined as StudioConfig | undefined,
+    themeAtBoot: null as string | null,
     history: [] as StudioConfig[],
     flushState: vi.fn(),
     hasTemporaryChanges: vi.fn(),
@@ -46,6 +51,7 @@ vi.mock('@dreamerbird/camera-studio', () => ({
   useCameraStudio: (config: StudioConfig) => {
     if (!camera.boot) {
       camera.boot = config
+      camera.themeAtBoot = config.ui.portalContainer.getAttribute('data-theme')
       camera.history.push(config)
     }
     return {
@@ -143,6 +149,7 @@ function savedResponse(revision: number) {
 beforeEach(() => {
   vi.clearAllMocks()
   camera.boot = undefined
+  camera.themeAtBoot = null
   camera.history = []
   camera.flushState.mockReset().mockResolvedValue(undefined)
   camera.hasTemporaryChanges.mockReset().mockReturnValue(false)
@@ -160,6 +167,39 @@ beforeEach(() => {
 })
 
 afterEach(() => vi.unstubAllGlobals())
+
+test('the stage applies the host theme before boot and updates the open editor', async () => {
+  const storageKey = 'stage-editor-test-theme'
+  const view = render(
+    <ThemeProvider attribute="data-test-theme" defaultTheme="dark" enableColorScheme={false} storageKey={storageKey}>
+      <ThemeToggle />
+      {editor('scene_A')}
+    </ThemeProvider>,
+  )
+
+  try {
+    const scene = await screen.findByTestId('camera-scene')
+    const portal = screen.getByTestId('stage-editor')
+    expect(camera.boot?.ui.portalContainer).toBe(portal)
+    expect(camera.themeAtBoot).toBe('dark')
+    expect(portal).toHaveAttribute('data-theme', 'dark')
+    expect(camera.boot?.ui.theme).toMatchObject({
+      surface: 'var(--card)',
+      raisedSurface: 'var(--popover)',
+      text: 'var(--foreground)',
+    })
+
+    fireEvent.click(screen.getByTestId('theme-toggle'))
+    fireEvent.click(await screen.findByRole('menuitemradio', { name: getI18n().t('shell.account.theme.light') }))
+    expect(portal).toHaveAttribute('data-theme', 'light')
+    expect(screen.getByTestId('camera-scene')).toBe(scene)
+    expect(camera.dispose).not.toHaveBeenCalled()
+  } finally {
+    view.unmount()
+    localStorage.removeItem(storageKey)
+    document.documentElement.removeAttribute('data-test-theme')
+  }
+})
 
 test('opening the stage reuses the boot loading time and prepares the editor before the overlay clears', async () => {
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] })

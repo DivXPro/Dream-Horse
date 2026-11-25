@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { useTheme } from 'next-themes'
 import { toast } from 'sonner'
 import {
   CameraScene,
@@ -27,6 +28,7 @@ import { createHttpLibrarySource } from '../stage/httpLibrarySource.js'
 import { beginStageSceneExit, waitForStageSceneExit } from '../stage/sceneExit.js'
 import { loadStageSceneSession, watchStageScene } from '../stage/sceneSync.js'
 import type { StageSceneSession } from '../stage/sceneSync.js'
+import { stageTheme } from '../stage/theme.js'
 import { DreamLoomModelPicker } from '../stage/components/ModelPicker.js'
 
 const libraryBaseUrl = appConfig.apiBase.replace(/\/api\/?$/, '')
@@ -45,12 +47,14 @@ type EditorOutputProps = {
 }
 
 function LoadedStageEditor(props: LoadedSceneProps) {
+  const { resolvedTheme } = useTheme()
   const [portalContainer, setPortalContainer] = useState<HTMLElement | null>(null)
 
   return (
     <main
       ref={setPortalContainer}
       className="stage-editor relative min-h-0 flex-1 overflow-hidden"
+      data-theme={resolvedTheme === 'dark' ? 'dark' : 'light'}
       data-stage-editor={props.session.scene.id}
       data-testid="stage-editor"
     >
@@ -131,6 +135,7 @@ function StageEditorContent({
       portalContainer,
       projectName: scene.name,
       locale: studioLocale(i18n.resolvedLanguage ?? i18n.language),
+      theme: stageTheme,
     },
   })
 
