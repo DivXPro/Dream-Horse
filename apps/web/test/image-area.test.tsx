@@ -277,11 +277,12 @@ test('disabled navigation keeps the preview open until the backdrop is clicked',
   await waitFor(() => expect(screen.queryByTestId('image-preview-overlay')).toBeNull())
 })
 
-test('gallery navigation buttons have a 44px click target', () => {
+test('preview controls have a 48px click target', () => {
   renderArea({ imageUrl: '/api/assets/avatar', alt: '形象图', previewImages })
   fireEvent.click(screen.getByRole('button', { name: '预览图片' }))
-  expect(screen.getByRole('button', { name: '上一张图片' })).toHaveClass('size-11')
-  expect(screen.getByRole('button', { name: '下一张图片' })).toHaveClass('size-11')
+  for (const label of ['上一张图片', '下一张图片', '下载图片', '关闭预览']) {
+    expect(screen.getByLabelText(label)).toHaveClass('size-12')
+  }
 })
 
 // 命中区回归:圆角只做视觉,方形伪元素铺满按钮;禁用态也保留指针事件。
@@ -308,7 +309,7 @@ test('gallery navigation buttons do not shift while pressed', () => {
   const previous = screen.getByRole('button', { name: '上一张图片' })
   const next = screen.getByRole('button', { name: '下一张图片' })
   for (const button of [previous, next]) {
-    expect(button).toHaveClass('inset-y-0', 'my-auto')
+    expect(button).toHaveClass('bottom-4', 'sm:inset-y-0', 'sm:my-auto')
     expect(button).toHaveClass('active:not-aria-[haspopup]:translate-y-0')
     expect(button).not.toHaveClass('-translate-y-1/2')
     expect(button).not.toHaveClass('top-1/2')

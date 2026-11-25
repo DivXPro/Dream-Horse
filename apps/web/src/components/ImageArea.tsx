@@ -16,7 +16,7 @@ export type ImagePreviewItem = { url: string; alt: string }
 const previewControlClass = 'bg-white/20 text-white hover:bg-white/35 hover:text-white'
 
 /**
- * 预览里的左右切换按钮。圆角只负责视觉:方形的 `after` 覆盖层把整个 44px
+ * 预览里的左右切换按钮。圆角只负责视觉:方形的 `after` 覆盖层把整个 48px
  * 按钮都变成命中区——否则圆角外侧的点击会穿过按钮落到背景遮罩上,把预览关掉;
  * 禁用态保留指针事件(`disabled:pointer-events-auto`),否则同理穿透并误关。
  *
@@ -27,7 +27,7 @@ const previewControlClass = 'bg-white/20 text-white hover:bg-white/35 hover:text
  */
 const navButtonClass = (side: 'left' | 'right') =>
   cn(
-    'absolute inset-y-0 my-auto z-10 size-11 rounded-full',
+    'absolute bottom-4 z-10 rounded-full sm:inset-y-0 sm:my-auto',
     previewControlClass,
     'disabled:pointer-events-auto',
     'active:not-aria-[haspopup]:translate-y-0',
@@ -114,6 +114,7 @@ export function ImageArea({
 
   const previewIndex = resolveGalleryIndex(gallery, previewUrl)
   const currentPreview = gallery[previewIndex] ?? gallery[0]!
+  const hasGallery = gallery.length > 1
 
   const openPreview = () => {
     if (!imageUrl || closing) return
@@ -280,9 +281,11 @@ export function ImageArea({
             aria-modal="true"
             aria-label={t('media.imageArea.previewDialog', { alt: currentPreview.alt })}
             data-testid="image-preview-overlay"
-            className={`fixed inset-0 z-50 flex items-center justify-center p-8 transition-opacity duration-200 ${
-              closing ? '' : 'animate-in fade-in'
-            }`}
+            className={cn(
+              'fixed inset-0 z-50 flex items-center justify-center p-4 transition-opacity duration-200 sm:p-8',
+              hasGallery && 'pb-20',
+              !closing && 'animate-in fade-in',
+            )}
             style={{ opacity: closing ? 0 : undefined }}
             onClick={(event) => event.stopPropagation()}
           >
@@ -300,13 +303,17 @@ export function ImageArea({
                 ref={overlayImgRef}
                 src={currentPreview.url}
                 alt={currentPreview.alt}
-                className="pointer-events-auto max-h-[calc(100vh-4rem)] max-w-[calc(100vw-8rem)] rounded-md object-contain"
+                className={cn(
+                  'pointer-events-auto max-h-[calc(100dvh-2rem)] max-w-[calc(100dvw-5.75rem)] rounded-md object-contain sm:max-h-[calc(100dvh-4rem)] sm:max-w-[calc(100dvw-8rem)]',
+                  // 窄屏把翻页放到底部，宽屏在两侧给翻页留出空间。
+                  hasGallery && 'max-h-[calc(100dvh-6rem)] sm:max-w-[calc(100dvw-12.75rem)]',
+                )}
               />
               <div className="flex shrink-0 flex-col gap-2">
                 <IconTooltipLink
                   label={t('media.imageArea.download')}
                   className={cn(
-                    buttonVariants({ variant: 'ghost', size: 'icon-sm' }),
+                    buttonVariants({ variant: 'ghost', size: 'icon-xl' }),
                     previewControlClass,
                     'pointer-events-auto',
                   )}
@@ -316,7 +323,7 @@ export function ImageArea({
                   <Download />
                 </IconTooltipLink>
                 <IconTooltipButton
-                  size="icon-sm"
+                  size="icon-xl"
                   label={t('media.imageArea.close')}
                   className={cn(previewControlClass, 'pointer-events-auto')}
                   onClick={requestClose}
@@ -325,10 +332,10 @@ export function ImageArea({
                 </IconTooltipButton>
               </div>
             </div>
-            {gallery.length > 1 && (
+            {hasGallery && (
               <>
                 <IconTooltipButton
-                  size="icon-lg"
+                  size="icon-xl"
                   label={t('media.imageArea.previous')}
                   disabled={!canGoPrevious}
                   className={navButtonClass('left')}
@@ -340,7 +347,7 @@ export function ImageArea({
                   <ChevronLeft />
                 </IconTooltipButton>
                 <IconTooltipButton
-                  size="icon-lg"
+                  size="icon-xl"
                   label={t('media.imageArea.next')}
                   disabled={!canGoNext}
                   className={navButtonClass('right')}

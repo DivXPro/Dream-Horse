@@ -3345,10 +3345,10 @@ function VideoPreviewOverlay({
           controls
           autoPlay
           playsInline
-          className="max-h-[calc(100dvh-2rem)] max-w-[calc(100dvw-4.25rem)] rounded-lg bg-black object-contain shadow-2xl"
+          className="max-h-[calc(100dvh-2rem)] max-w-[calc(100dvw-5.5rem)] rounded-lg bg-black object-contain shadow-2xl"
         />
         <IconTooltipButton
-          size="icon-sm"
+          size="icon-xl"
           label={t('media.imageArea.close')}
           className="bg-white/20! text-white hover:bg-white/35! hover:text-white!"
           onClick={() => onOpenChange(false)}

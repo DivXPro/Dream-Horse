@@ -31,11 +31,12 @@ const buttonVariants = cva(
         "icon-sm":
           "size-7 rounded-[min(var(--radius-md),12px)] in-data-[slot=button-group]:rounded-lg",
         "icon-lg": "size-9",
+        "icon-xl": "size-12 [&_svg:not([class*='size-'])]:size-5",
       },
     },
     compoundVariants: [
       {
-        size: ["icon", "icon-xs", "icon-sm", "icon-lg"],
+        size: ["icon", "icon-xs", "icon-sm", "icon-lg", "icon-xl"],
         class:
           "border-transparent bg-transparent text-muted-foreground hover:bg-muted hover:text-foreground aria-expanded:bg-transparent aria-expanded:text-muted-foreground aria-expanded:hover:bg-muted aria-expanded:hover:text-foreground dark:border-transparent dark:bg-transparent dark:hover:bg-muted/50 dark:aria-expanded:bg-transparent dark:aria-expanded:hover:bg-muted/50",
       },
