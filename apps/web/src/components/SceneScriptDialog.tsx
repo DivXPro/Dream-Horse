@@ -42,7 +42,7 @@ export function SceneScriptDialog({ scene, previousScene }: SceneScriptProps) {
             role="region"
             aria-label={title}
             tabIndex={0}
-            className="scene-script-reader max-h-[calc(100dvh-2rem)] overflow-auto overscroll-contain focus-visible:outline-none sm:max-h-[calc(100dvh-4rem)]"
+            className="scene-script-reader max-h-[calc(100dvh-2rem)] overflow-x-hidden overflow-y-auto overscroll-contain focus-visible:outline-none sm:max-h-[calc(100dvh-4rem)]"
           >
             <SceneScriptPreview scene={scene} previousScene={previousScene} format={format} />
           </div>

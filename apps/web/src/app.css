@@ -347,6 +347,11 @@
   background: none;
 }
 
+/* The transition caret target can extend past the paper on narrow screens. */
+.scene-script-reader .dl-transition-tail {
+  display: none;
+}
+
 .scene-script-reader :is(.dl-character-mention, .dl-prop-mention) {
   pointer-events: none;
 }
