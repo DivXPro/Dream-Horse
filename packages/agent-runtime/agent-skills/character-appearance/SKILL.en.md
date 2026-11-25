@@ -16,8 +16,8 @@ Turn the characters in a drama into concrete, filmable, reproducible visual imag
 1. Before writing, read the [Nine-Dimension Writing Guide](references/dimensions.en.md).
 2. Gather material: first `read_script` the character's relevant scenes and dialogue; use `list_characters` / `get_character` to check existing dictionary entries (bio, appearance, look.stylingNote); extract keywords for apparent age, era and region, identity and occupation, personality, and fate.
 3. Translate narrative information into visual decisions: personality and fate set the base of bone structure and presence; identity and occupation determine makeup and posture; era and region set the baseline for the face and hairstyle. Expand dimension by dimension; the quality bar is in dimensions.en.md.
-4. Before writing, read the [Fields and Tools Guide](references/system-operation.en.md) and map each dimension onto appearance / look.stylingNote / standalone fields according to the mapping.
-5. Write with `upsert_character`; when substantive content already exists, only add to it — never overwrite — and pass only the fields being changed.
+4. Before writing, read the [Fields and Tools Guide](references/system-operation.en.md) and map each dimension onto appearance / look.stylingNote / standalone fields according to the mapping. When drafting or rewriting `look.stylingNote`, check that every detail can be shown in a reference image of this character alone. Translate scene actions such as posing with others or leaning on a car into the character's own posture.
+5. Write with `upsert_character` and pass only the fields being changed. Preserve existing material when adding details. When the user requests a rewrite, replace only the requested content.
 6. Use `generate_character_image` only when the user explicitly asks for an image. Wardrobe and makeup images default to `slot: styling`, which creates a single full-body front costume reference. Use `slot: three_view` for explicit three-view requests once a front costume reference exists. The server composes the prompt from the saved character profile and applies the result.
 
 ## Quick Reference

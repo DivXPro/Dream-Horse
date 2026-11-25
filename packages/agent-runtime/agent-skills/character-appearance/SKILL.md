@@ -16,8 +16,8 @@ metadata:
 1. 动笔前读取[九维度写作规范](references/dimensions.md)。
 2. 取材：先 `read_script` 读角色相关场次与台词，用 `list_characters` / `get_character` 查已有字典信息（bio、appearance、look.stylingNote），提取年龄感、时代地域、身份职业、性格与命运关键词。
 3. 把叙事信息翻译成视觉决策：性格与命运决定骨相气质底盘，身份职业决定妆容姿态，时代地域决定面孔与发型基准；按九维度逐维展开，质量线见 dimensions.md。
-4. 写入前读取[字段与工具规范](references/system-operation.md)，按映射把各维度落到 appearance / look.stylingNote / 独立字段。
-5. 写入用 `upsert_character`；已有实质内容只增补不覆盖，只传要改的字段。
+4. 写入前读取[字段与工具规范](references/system-operation.md)，按映射把各维度落到 appearance / look.stylingNote / 独立字段。生成或重写 `look.stylingNote` 时，检查每条描述是否能在该角色的单人定妆照中独立呈现。将合影、靠车等剧情动作提炼成角色自身的姿态。
+5. 用 `upsert_character` 只传要修改的字段。增补时保留已有内容，重写时只替换用户明确要求重写的内容。
 6. 用户明确提出生图时才用 `generate_character_image`。生成服化道图片默认选 `slot: styling`，生成单人正面全身定妆照。用户明确要求三视图时选 `slot: three_view`，先确保角色已有正面定妆照。服务端根据已保存的资料构图并自动回填。
 
 ## Quick Reference

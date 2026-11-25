@@ -2,7 +2,7 @@ import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { eq } from 'drizzle-orm'
-import { afterAll, beforeAll, describe, expect, test } from 'vitest'
+import { afterAll, beforeAll, describe, expect, test, vi } from 'vitest'
 import type { FastifyInstance } from 'fastify'
 import {
   characterLookAssets,
@@ -285,6 +285,45 @@ describe('generation / assets / preferences tools', () => {
     const threeViewAssetId = look?.assets.find((asset) => asset.role === 'three_view')?.assetId
     expect(threeViewAssetId).toMatch(/^asset_/)
     expect(job.assetIdsJson).toEqual([threeViewAssetId])
+  })
+
+  test.each(['styling', 'three_view'] as const)('character look generation scopes conflicting source material for %s', async (kind) => {
+    const characterId = `character_gen_conflicting_${kind}`
+    const stylingDetails = 'Rolled hoodie sleeves and new sneakers. One arm around his girlfriend while leaning on the car roof.'
+    // The front-view request is near the existing raw prompt limit.
+    const stylingNote = kind === 'styling' ? `${'A matte wool finish. '.repeat(170)}${stylingDetails}` : stylingDetails
+    await insertCharacter(characterId)
+    const avatarAssetId = await saveTestPortrait(characterId)
+    const front = await storeAsset({ db: app.db, storage: app.storage }, {
+      dramaId: WS, type: 'character_styling', buffer: TINY_PNG, mimeType: 'image/png',
+    })
+    await insertDefaultLook(characterId, front.assetId, stylingNote)
+    const providerSpy = vi.spyOn(app.imageGen.providers.get('fake')!, 'generate')
+
+    try {
+      const response = await app.inject({
+        method: 'POST',
+        url: `/api/dramas/${WS}/image-gen/character-look-jobs`,
+        payload: { characterId, kind, contentLanguage: 'en' },
+      })
+      expect(response.statusCode).toBe(200)
+      expect(response.json().job.request.referenceAssetIds).toEqual([kind === 'styling' ? avatarAssetId : front.assetId])
+      await advanceImages()
+      expect(providerSpy).toHaveBeenCalledTimes(1)
+      const prompt = providerSpy.mock.calls[0]![0].prompt
+      expect(prompt).toContain(stylingNote)
+      // MiniMax sends only the first 1500 characters.
+      const constraint = prompt.slice(0, Math.min(1500, prompt.indexOf(stylingNote)))
+      expect(constraint).toMatch(/(?:omit|exclude) other people, vehicles, furniture, scenery, (?:and )?story props/i)
+      expect(constraint).toMatch(/(?:descriptions?|notes?) and (?:the )?reference image/i)
+      expect(constraint).toContain('the same character in every view')
+      expect(constraint).toContain('personal assistive devices')
+      expect(constraint).toContain('poses that depend on them, even if they appear in the source material')
+      if (kind === 'styling') expect(prompt.length).toBeGreaterThan(4000)
+      expect((await readDefaultLook(app.db, WS, characterId))?.stylingNote).toBe(stylingNote)
+    } finally {
+      providerSpy.mockRestore()
+    }
   })
 
   test('the character look route requires a front view before submitting a three-view job', async () => {

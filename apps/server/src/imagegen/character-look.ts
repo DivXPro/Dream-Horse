@@ -34,6 +34,14 @@ const composition = {
   },
 } as const
 
+export const CHARACTER_LOOK_SUBJECT_SCOPE = {
+  'zh-CN': '描述和参考图仅用于还原目标角色本人的外貌、妆发、服装、佩戴的配饰和个人辅助器具。每个视角都只呈现同一角色，采用本人可独立完成的自然姿态，背景为纯色。即使描述或参考图中出现其他人物、车辆、家具、布景、剧情道具或依赖它们的姿态，也一律省略。',
+  en: "Use the descriptions and reference image only for this character's appearance, hair, makeup, clothing, worn accessories, and personal assistive devices. Show the same character in every view in a natural, independent pose on a plain background. Omit other people, vehicles, furniture, scenery, story props, and poses that depend on them, even if they appear in the source material.",
+  ja: '説明と参照画像から反映するのは、対象人物本人の外見、髪型、メイク、衣装、身に着ける装身具、本人が使う補助具だけ。どの角度も同じ対象人物だけを、本人が自分で取れる自然な姿勢で無地の背景に描く。説明や参照画像にあっても、他の人物、車両、家具、セット、劇中の小道具、それらに頼る姿勢は描かない。',
+  ru: 'Используй описания и референс только для внешности, причёски, грима, одежды, носимых аксессуаров и индивидуальных вспомогательных средств этого персонажа. Покажи одного и того же персонажа во всех ракурсах на однотонном фоне в естественной позе, которую он может принять самостоятельно. Не добавляй других людей, транспорт, мебель, декорации, сюжетный реквизит и позы, которые от них зависят, даже если они есть в исходных материалах.',
+  ko: '설명과 참조 이미지는 대상 인물의 외형, 헤어스타일, 화장, 의상, 착용하는 액세서리, 개인 보조기기에만 사용한다. 모든 각도에서 같은 인물만 단색 배경에 담고, 혼자 취할 수 있는 자연스러운 자세를 사용한다. 설명이나 참조 이미지에 있어도 다른 인물, 차량, 가구, 배경 세트, 극 중 소품과 그것들에 의존하는 자세는 제외한다.',
+} as const satisfies Record<keyof typeof composition, string>
+
 export function isCharacterLookBinding(binding: EntityImageBinding | undefined): binding is Extract<EntityImageBinding, { field: 'lookAsset' }> {
   return binding?.entity === 'character' && binding.field === 'lookAsset'
 }

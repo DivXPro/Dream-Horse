@@ -30,7 +30,7 @@ import {
 } from '../job-execution.js'
 import { createEntityImageBindingApplier, parseEntityImageBinding } from './binding.js'
 import type { EntityImageBinding } from './binding.js'
-import { isCharacterLookBinding } from './character-look.js'
+import { CHARACTER_LOOK_SUBJECT_SCOPE, isCharacterLookBinding } from './character-look.js'
 import { ImageGenError, isImageGenError } from './errors.js'
 import type { ImageGenEnvConfig } from './index.js'
 import type { ImageGenMode, ImageGenRequest, ImageGenResult } from './types.js'
@@ -369,6 +369,9 @@ export class ImageGenService implements GenJobAdvancer {
     const promptLanguage = composePromptLanguage(contentLanguage)
     if (targetAssetType === 'character_avatar') {
       composedPrompt = `${composedPrompt ?? rawPrompt.trim()}\n${AVATAR_COMPOSITION_NOTE[promptLanguage]}`
+    } else if (targetAssetType === 'character_styling' && mode === 'image_to_image' && isCharacterLookBinding(binding)) {
+      // Put the scope first so providers with shorter prompt limits keep it.
+      composedPrompt = `${CHARACTER_LOOK_SUBJECT_SCOPE[promptLanguage]}\n${composedPrompt ?? rawPrompt.trim()}`
     } else if (targetAssetType === 'storyboard_shot') {
       const sceneId = binding?.entity === 'shot' ? binding.sceneId : undefined
       const sketchEnabled = sceneId === undefined || (await readDramaSession(this.deps.db, dramaId))

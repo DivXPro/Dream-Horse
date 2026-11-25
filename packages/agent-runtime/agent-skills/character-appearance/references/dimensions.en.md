@@ -41,7 +41,7 @@ A summary of the aura in three keywords or fewer + gaze or expression habits ("c
 
 ### [Posture] Default physical habits
 
-One signature pose or physical habit (where the arms are crossed, whether the face is touched, which side the weight rests on), giving the reference sheet and image generation a default pose, and performance a handle.
+Describe a signature pose or physical habit the character can sustain alone, such as where their arms are crossed, the angle of their chin, or which side their weight rests on. Keep personal assistive devices established for the character. Describe body position and leave out actions such as embracing another person, leaning on a vehicle, or sitting on scene furniture.
 
 ## Example 1 (Baseline example)
 
