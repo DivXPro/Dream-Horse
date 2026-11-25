@@ -1,6 +1,7 @@
 import '@testing-library/jest-dom/vitest'
 import { expect, test, vi } from 'vitest'
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import { CanvasShotCard, type ShotVideoGen } from '../src/components/CanvasShotCard.js'
 import { AppRuntimeContext } from '../src/runtime.js'
 import { createTestRuntime } from './helpers.js'
@@ -68,6 +69,18 @@ test('the drag strip holds the shot number while settings and generation live in
   expect(within(handle).queryByRole('button', { name: '镜头设置' })).not.toBeInTheDocument()
   expect(within(handle).queryByText('镜头')).not.toBeInTheDocument()
   expect(within(toolbar).getByRole('button', { name: '生成' })).toBeDisabled()
+})
+
+test('the image generation tooltip shows the short action name', async () => {
+  const user = userEvent.setup()
+  renderCard({
+    imageGen: {
+      state: { activeJob: null, assetId: null, succeededJobId: null, failedJob: null },
+      generate: async () => {},
+    },
+  })
+  await user.hover(screen.getByRole('button', { name: '生成' }))
+  expect(await screen.findByRole('tooltip')).toHaveTextContent(/^生成图片$/)
 })
 
 test('the description editor shows the current description', () => {
@@ -179,17 +192,16 @@ test('toolbar upload picks a replacement file via the hidden input', () => {
   expect(pick).toHaveBeenCalledTimes(1)
 })
 
-test('更多 menu: 移除图片 only shows when the shot has an image', async () => {
+test('the toolbar removes the shot image in one click and hides the action on empty shots', () => {
   const onUpdate = vi.fn()
   const withImage = { ...shot, assetId: 'asset_1' }
   const { rerender } = renderCard({ shot: withImage, imageUrl: '/api/assets/asset_1', onUpdate })
-  fireEvent.click(screen.getByRole('button', { name: '更多' }))
-  fireEvent.click(await screen.findByRole('menuitem', { name: '移除图片' }))
-  expect(onUpdate).toHaveBeenCalledTimes(1)
-  expect((onUpdate.mock.calls[0]![0] as Shot).assetId).toBeUndefined()
+  const toolbar = within(screen.getByRole('toolbar'))
+  fireEvent.click(toolbar.getByRole('button', { name: '移除图片' }))
+  expect(onUpdate).toHaveBeenCalledExactlyOnceWith(shot)
 
   rerender({ onUpdate })
-  expect(screen.queryByRole('button', { name: '更多' })).not.toBeInTheDocument()
+  expect(toolbar.queryByRole('button', { name: '移除图片' })).not.toBeInTheDocument()
 })
 
 test('toolbar delete asks for confirmation then deletes', async () => {
@@ -238,11 +250,9 @@ const videoGenFor = (over: Partial<ShotVideoGen> = {}): ShotVideoGen => ({
 
 const shotWithImage: Shot = { ...shot, assetId: 'asset_1' }
 
-test('生成视频 is hidden when the card gets no videoGen prop', async () => {
+test('an image alone does not show a 更多 menu when video generation is unavailable', () => {
   renderCard({ shot: shotWithImage, imageUrl: '/api/assets/asset_1' })
-  fireEvent.click(screen.getByRole('button', { name: '更多' }))
-  expect(await screen.findByRole('menuitem', { name: '移除图片' })).toBeInTheDocument()
-  expect(screen.queryByRole('menuitem', { name: '生成视频' })).not.toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: '更多' })).not.toBeInTheDocument()
 })
 
 test('生成视频 is never gated: opens the dialog even without an image (文生视频)', async () => {
@@ -294,6 +304,7 @@ test('生成视频 stays clickable while a job runs and with no providers config
     'aria-disabled',
     'true',
   )
+  expect(screen.queryByRole('menuitem', { name: '移除图片' })).not.toBeInTheDocument()
   fireEvent.keyDown(document, { key: 'Escape' })
 
   rerender({

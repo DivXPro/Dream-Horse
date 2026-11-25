@@ -1605,7 +1605,6 @@ export const ja: typeof zhCN = {
       uploadImage: '画像をアップロード',
       imageFailed: '画像生成に失敗しました',
       videoFailed: '動画生成に失敗しました',
-      genWithRefs: 'セットと登場キャラクターの画像を参照してカット画像を生成',
       genComing: 'AI 生成は近日公開',
       generating: '生成中…',
       generate: '生成',

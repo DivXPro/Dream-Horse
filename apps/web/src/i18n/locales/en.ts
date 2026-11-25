@@ -1627,7 +1627,6 @@ export const en: typeof zhCN = {
       uploadImage: 'Upload image',
       imageFailed: 'Frame generation failed',
       videoFailed: 'Video generation failed',
-      genWithRefs: 'Generate the shot frame using set and character images as references',
       genComing: 'AI generation coming soon',
       generating: 'Generating…',
       generate: 'Generate',

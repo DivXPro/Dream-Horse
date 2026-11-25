@@ -77,26 +77,28 @@ test('clicking 打开 in a scene header jumps to the canvas with that scene', ()
   expect(location.hash).toBe('#/dramas/dreamloom/storyboard/episode_001/canvas/scene_002')
 })
 
-test('素描风格默认开启，分镜板和画布共享同一场次的设置', () => {
+test('素描风格从画布设置，默认开启并按场次保存', () => {
   renderWithRuntime(<StoryboardPage episodeId="episode_001" />)
-  const sceneOne = within(screen.getByTestId('scene-strip-scene_001'))
-  const sceneTwo = within(screen.getByTestId('scene-strip-scene_002'))
-  const sketchSwitch = (view: ReturnType<typeof within>) => view.getByRole('switch', { name: '素描风格' })
-  expect(sketchSwitch(sceneOne)).toBeChecked()
-  expect(sketchSwitch(sceneTwo)).toBeChecked()
+  const openScene = (sceneId: SceneId) => {
+    const strip = within(screen.getByTestId(`scene-strip-${sceneId}`))
+    fireEvent.click(strip.getByRole('button', { name: '打开' }))
+  }
+  const openBoard = () => fireEvent.click(screen.getByRole('tab', { name: '分镜板' }))
+  const sketchButton = () => screen.getByRole('button', { name: '素描风格' })
+  expect(screen.queryAllByRole('switch', { name: '素描风格' })).toHaveLength(0)
 
-  fireEvent.click(sketchSwitch(sceneOne))
-  expect(sketchSwitch(sceneOne)).not.toBeChecked()
-  expect(sketchSwitch(sceneTwo)).toBeChecked()
+  openScene('scene_001')
+  expect(sketchButton()).toHaveAttribute('aria-pressed', 'true')
+  fireEvent.click(sketchButton())
+  expect(sketchButton()).toHaveAttribute('aria-pressed', 'false')
 
-  fireEvent.click(sceneOne.getByRole('button', { name: '打开' }))
-  const canvas = within(screen.getByTestId('storyboard-canvas'))
-  const sketchButton = canvas.getByRole('button', { name: '素描风格' })
-  expect(sketchButton).toHaveAttribute('aria-pressed', 'false')
-  fireEvent.click(sketchButton)
-  expect(sketchButton).toHaveAttribute('aria-pressed', 'true')
-  fireEvent.click(screen.getByRole('tab', { name: '分镜板' }))
-  expect(sketchSwitch(within(screen.getByTestId('scene-strip-scene_001')))).toBeChecked()
+  openBoard()
+  openScene('scene_002')
+  expect(sketchButton()).toHaveAttribute('aria-pressed', 'true')
+
+  openBoard()
+  openScene('scene_001')
+  expect(sketchButton()).toHaveAttribute('aria-pressed', 'false')
 })
 
 test('a canvas deep link opens the canvas with the URL scene', () => {

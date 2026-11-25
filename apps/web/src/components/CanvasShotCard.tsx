@@ -169,7 +169,7 @@ export function CanvasShotCard({
           )}
           <IconTooltipButton
             label={t(imageState?.activeJob ? 'storyboard.card.generating' : 'storyboard.card.generate')}
-            tooltip={t(imageGen ? 'storyboard.card.genWithRefs' : 'storyboard.card.genComing')}
+            tooltip={t(imageGen ? 'production.nodes.generateImage' : 'storyboard.card.genComing')}
             className={toolbarButtonClass}
             disabled={!imageGen || imageState?.activeJob != null}
             data-testid="shot-image-gen"
@@ -190,26 +190,26 @@ export function CanvasShotCard({
               <Settings2 />
             </Button>
           </ShotSettingsPopover>
-          {(shot.assetId || videoGen) && (
+          {shot.assetId && (
+            <IconTooltipButton
+              label={t('storyboard.card.removeImage')}
+              className={toolbarButtonClass}
+              onClick={removeImage}
+            >
+              <ImageOff />
+            </IconTooltipButton>
+          )}
+          {videoGen && (
             <DropdownMenu>
               <DropdownMenuTrigger render={<Button variant="ghost" size="icon-sm" className={toolbarButtonClass} aria-label={t('storyboard.card.more')} title={t('storyboard.card.more')} />}>
                 <MoreHorizontal />
               </DropdownMenuTrigger>
               <DropdownMenuContent>
-                {shot.assetId && (
-                  <DropdownMenuItem onClick={removeImage}>
-                    <ImageOff />
-                    {t('storyboard.card.removeImage')}
-                  </DropdownMenuItem>
-                )}
-                {videoGen && (
-                  // Never gated: missing image degrades to text-to-video, missing
-                  // providers surface as the server's error inside the dialog.
-                  <DropdownMenuItem onClick={() => setVideoOpen(true)}>
-                    <Clapperboard />
-                    {t('media.videoGen.title')}
-                  </DropdownMenuItem>
-                )}
+                {/* Without a frame, the dialog offers text-to-video. */}
+                <DropdownMenuItem onClick={() => setVideoOpen(true)}>
+                  <Clapperboard />
+                  {t('media.videoGen.title')}
+                </DropdownMenuItem>
               </DropdownMenuContent>
             </DropdownMenu>
           )}
@@ -302,10 +302,10 @@ export function CanvasShotCard({
 
         <div
           data-testid="shot-body-container"
-          className="min-w-0 rounded-xl border border-input bg-background/40 px-2.5 py-2 focus-within:border-ring"
+          className="min-w-0 overflow-hidden rounded-xl border border-input bg-background/40 focus-within:border-ring"
         >
           {tags.length > 0 && (
-            <div className="mb-2 flex flex-wrap items-center gap-1.5">
+            <div className="flex flex-wrap items-center gap-1.5 px-2.5 pt-2">
               {tags.map((tag) => (
                 <Badge key={tag.key} variant="secondary">
                   {shotSettingLabel(tag.key, tag.value, t)}
@@ -315,7 +315,7 @@ export function CanvasShotCard({
           )}
           <div
             data-shot-description-scroll=""
-            className="nodrag h-24 cursor-text touch-pan-y overflow-y-auto overscroll-contain select-text [scrollbar-width:thin] [&>div]:h-full [&_.shot-description-editor]:min-h-full [&_.shot-description-editor]:[overflow-wrap:anywhere]"
+            className="nodrag h-28 cursor-text touch-pan-y overflow-y-auto overscroll-contain select-text [&>div]:h-full"
           >
             <ShotDescriptionEditor
               description={shot.description}

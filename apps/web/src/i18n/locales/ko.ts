@@ -1625,7 +1625,6 @@ export const ko: typeof zhCN = {
       uploadImage: '이미지 업로드',
       imageFailed: '프레임을 생성하지 못했습니다',
       videoFailed: '영상을 생성하지 못했습니다',
-      genWithRefs: '세트와 인물 이미지를 참고해 쇼트 프레임 생성',
       genComing: 'AI 생성 기능은 곧 제공됩니다',
       generating: '생성 중…',
       generate: '생성',

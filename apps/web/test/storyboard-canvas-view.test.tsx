@@ -1,7 +1,7 @@
 import '@testing-library/jest-dom/vitest'
 import { expect, test, vi } from 'vitest'
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
-import { createId } from '@dreamloom/script-core'
+import { createId, updateBlockText } from '@dreamloom/script-core'
 import type { SceneId, Shot } from '@dreamloom/script-core'
 import { StoryboardCanvasView } from '../src/views/StoryboardCanvasView.js'
 import { AppRuntimeContext } from '../src/runtime.js'
@@ -316,20 +316,46 @@ test('上一场/下一场 switches scene via onSceneChange; empty scene shows hi
   expect(onSceneChange).toHaveBeenCalled()
 })
 
-test('本场剧本 panel lists the scene blocks', async () => {
-  renderWithRuntime(
-    <StoryboardCanvasView
-      episodeId={'episode_001' as never}
-      sceneId={'scene_001' as never}
-      focusShotId={null}
-      onSceneChange={() => {}}
-    />,
+test('本场剧本 opens a read-only editor with local format switching', async () => {
+  const runtime = createTestRuntime()
+  const { session } = runtime
+  session.setFormatConfig({ ...session.getFormatConfig(), showSceneNumbers: true })
+  const blocks = session.getEpisodeBlocks('episode_001')
+  render(
+    <AppRuntimeContext.Provider value={runtime}>
+      <StoryboardCanvasView episodeId="episode_001" sceneId="scene_003" focusShotId={null} onSceneChange={() => {}} />
+    </AppRuntimeContext.Provider>,
   )
 
-  fireEvent.click(await screen.findByRole('button', { name: '本场剧本' }))
-  const panel = await screen.findByTestId('scene-script-panel')
-  expect(panel).toBeInTheDocument()
-  expect(within(panel).getByText('雨水顺着铁皮屋顶滴落，昏黄的灯泡下堆满旧货。')).toBeInTheDocument()
+  const trigger = screen.getByRole('button', { name: '本场剧本' })
+  fireEvent.click(trigger)
+  const dialog = within(await screen.findByRole('dialog', { name: '本场剧本' }))
+  const dialogue = await dialog.findByText('再会。', { selector: '[data-block-type="dialogue"]' })
+  expect(dialogue.closest('.ProseMirror')).toHaveAttribute('contenteditable', 'false')
+  expect(dialog.queryByText('我被跟踪了。')).not.toBeInTheDocument()
+  const editor = dialog.getByTestId('dl-script-editor')
+  const heading = editor.querySelector('.dl-scene-heading-formatted')
+  expect(heading).toHaveTextContent(/3\.内\. 旧货码头 - 黄昏/)
+  const reader = dialog.getByRole('region', { name: '本场剧本' })
+  const hollywood = dialog.getByRole('button', { name: '好莱坞' })
+  const asian = dialog.getByRole('button', { name: '亚洲' })
+  expect(reader).not.toContainElement(hollywood)
+  expect(hollywood).toHaveAttribute('aria-pressed', 'true')
+
+  fireEvent.click(asian)
+  expect(asian).toHaveAttribute('aria-pressed', 'true')
+  expect(editor).toHaveClass('dl-format-asian')
+  await waitFor(() => expect(heading).toHaveTextContent(/3\.旧货码头 黄昏 内/))
+  expect(session.getPreferredFormat()).toBe('hollywood')
+  expect(session.getEpisodeBlocks('episode_001')).toEqual(blocks)
+
+  act(() => {
+    expect(updateBlockText(session, { blockId: 'block_010', text: '回头见。' }).ok).toBe(true)
+  })
+  expect(await dialog.findByText('回头见。')).toBeInTheDocument()
+  fireEvent.click(dialog.getByRole('button', { name: '关闭预览' }))
+  await waitFor(() => expect(screen.queryByRole('dialog', { name: '本场剧本' })).not.toBeInTheDocument())
+  expect(trigger).toHaveFocus()
 })
 
 test('a long shot description scrolls in a fixed field without zooming the canvas', async () => {
@@ -340,7 +366,7 @@ test('a long shot description scrolls in a fixed field without zooming the canva
   const canvas = screen.getByTestId('canvas-plane')
   const editor = within(await screen.findByTestId(`canvas-card-${shot.id}`)).getByRole('textbox')
   const field = editor.closest('[data-shot-description-scroll]')
-  expect(field).toHaveClass('h-24', 'overflow-y-auto')
+  expect(field).toHaveClass('h-28', 'overflow-y-auto')
 
   expect(fireEvent.wheel(editor, { deltaY: 120, cancelable: true })).toBe(true)
   expect(canvas.style.transform).toContain('scale(1)')

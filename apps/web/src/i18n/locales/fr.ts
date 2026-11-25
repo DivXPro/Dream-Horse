@@ -1625,7 +1625,6 @@ export const fr: typeof zhCN = {
       uploadImage: 'Importer une image',
       imageFailed: 'Échec de la génération de l’image',
       videoFailed: 'Échec de la génération vidéo',
-      genWithRefs: 'Générer l’image du plan à partir des images de référence du décor et des personnages',
       genComing: 'Génération par IA bientôt disponible',
       generating: 'Génération…',
       generate: 'Générer',

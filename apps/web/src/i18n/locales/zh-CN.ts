@@ -1542,7 +1542,6 @@ export const zhCN = {
       uploadImage: '上传图片',
       imageFailed: '画面生成失败',
       videoFailed: '视频生成失败',
-      genWithRefs: '以布景与出场角色图片为参考生成镜头画面',
       genComing: 'AI 生成即将上线',
       generating: '生成中…',
       generate: '生成',

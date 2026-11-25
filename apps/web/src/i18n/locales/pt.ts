@@ -1625,7 +1625,6 @@ export const pt: typeof zhCN = {
       uploadImage: 'Enviar imagem',
       imageFailed: 'Falha ao gerar o quadro',
       videoFailed: 'Falha na geração do vídeo',
-      genWithRefs: 'Gerar o quadro do plano usando imagens do cenário e dos personagens como referência',
       genComing: 'Geração com IA em breve',
       generating: 'Gerando…',
       generate: 'Gerar',

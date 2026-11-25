@@ -161,6 +161,25 @@ describe('structured transition block', () => {
     editor.destroy()
   })
 
+  it('keeps the transition label readable without opening a picker in read-only mode', async () => {
+    const { editor } = createEditor()
+    try {
+      await nextTick()
+      await tabCycleIntoTransition(editor)
+      pickOption('CUT TO:')
+      await nextTick()
+      act(() => editor.setEditable(false))
+
+      const label = editor.view.dom.querySelector('[data-block-type="transition"] .dl-heading-segment')!
+      act(() => fireEvent.click(label))
+      await nextTick()
+      expect(popupOpen()).toBe(false)
+      expect(label.textContent).toBe('CUT TO:')
+    } finally {
+      editor.destroy()
+    }
+  })
+
   it('swallows text input and paste in a kind-ed transition, but not in a legacy one', async () => {
     const { editor } = createEditor()
     await nextTick()

@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { toast } from 'sonner'
-import { CaretLeft as ChevronLeft, CaretRight as ChevronRight, FileText, SquaresFour as LayoutGrid, Plus } from '@phosphor-icons/react'
+import { CaretLeft as ChevronLeft, CaretRight as ChevronRight, SquaresFour as LayoutGrid, Plus } from '@phosphor-icons/react'
 import { createId } from '@dreamloom/script-core'
 import type { EpisodeId, SceneId, Shot, ShotId } from '@dreamloom/script-core'
 import { useScriptProjection, timeOfDayLabel, useScriptLanguage } from '@dreamloom/script-react'
@@ -10,6 +10,7 @@ import { useTranslation } from '@/i18n/index.js'
 import { UiError } from '@/i18n/ui-error.js'
 import { useAppRuntime } from '../runtime.js'
 import { CanvasShotCard } from '../components/CanvasShotCard.js'
+import { SceneScriptDialog } from '../components/SceneScriptDialog.js'
 import { StoryboardSketchSwitch } from '../components/StoryboardSketchSwitch.js'
 import { StoryboardInpaintDialog } from '../components/StoryboardInpaintDialog.js'
 import type { ImageInpaintSubmission } from '../components/ImageInpaintControls.js'
@@ -18,7 +19,6 @@ import { useImageGenJobs } from '../imagegen/useImageGenJobs.js'
 import { applyShotImageBinding } from '../imagegen/useShotBindingBackfill.js'
 import { waitForImageJob } from '../imagegen/waitForImageJob.js'
 import { collectStoryboardReferences, shotMentionedCharacters, shotPromptText } from '../imagegen/references.js'
-import { displayBlockText } from '../lib/script-block-text.js'
 
 type DragState =
   | { kind: 'pan'; pointerId: number; lastX: number; lastY: number }
@@ -67,7 +67,7 @@ export function StoryboardCanvasView({
   const imageJobs = useImageGenJobs(imageGen ?? null)
 
   const [version, setVersion] = useState(0)
-  // 角色/布景改名会写 entityStore;订阅它才能让“本场剧本”等派生内容即时刷新。
+  // 角色/布景改名时刷新画布上从实体目录派生的内容。
   useEffect(() => {
     const bump = () => setVersion((v) => v + 1)
     const unsubscribeEntities = entityStore.subscribe(bump)
@@ -98,7 +98,6 @@ export function StoryboardCanvasView({
   const [viewport, setViewport] = useState<Viewport>({ panX: 0, panY: 0, zoom: 1 })
   const [dragPos, setDragPos] = useState<{ shotId: ShotId; x: number; y: number } | null>(null)
   const [shotAnchors, setShotAnchors] = useState(() => new Map<string, typeof DEFAULT_ANCHOR>())
-  const [scriptOpen, setScriptOpen] = useState(false)
   const [inpaintTarget, setInpaintTarget] = useState<{ shotId: ShotId; assetId: string } | null>(null)
   const dragRef = useRef<DragState | null>(null)
   const planeRef = useRef<HTMLDivElement>(null)
@@ -276,10 +275,6 @@ export function StoryboardCanvasView({
     if (next) onSceneChange(next.sceneId)
   }
 
-  const sceneBlocks = session
-    .getEpisodeBlocks(episodeId)
-    .filter((block) => scene.blockIds.includes(block.blockId))
-
   // 镜头画面生成:参考图 = 布景堪景主图/多视角/俯视布局 + 该镜头 @角色 的形象/定妆照;binding 为
   // shot,完成后的回填统一走 App 级 useShotBindingBackfill(Agent 发起的同理)。
   // 提示词由镜头描述(mention 回填名字)+ 运镜标签拼装,点击直接出图,无弹窗。
@@ -387,16 +382,7 @@ export function StoryboardCanvasView({
         </Button>
         <div className="ml-auto flex flex-wrap items-center gap-2">
           <StoryboardSketchSwitch sceneId={scene.sceneId} iconOnly />
-          <IconTooltipButton
-            label={t('storyboard.canvas.sceneScript')}
-            side="bottom"
-            variant={scriptOpen ? 'secondary' : 'outline'}
-            size="icon-lg"
-            aria-expanded={scriptOpen}
-            onClick={() => setScriptOpen((open) => !open)}
-          >
-            <FileText className="size-[18px]" />
-          </IconTooltipButton>
+          <SceneScriptDialog scene={scene} previousScene={scenes[sceneIndex - 1] ?? null} />
           <IconTooltipButton
             label={t('storyboard.canvas.resetCanvas')}
             side="bottom"
@@ -546,25 +532,6 @@ export function StoryboardCanvasView({
             </p>
           )}
         </div>
-
-        {/* scene script panel */}
-        {scriptOpen && (
-          <aside
-            data-testid="scene-script-panel"
-            className="w-72 shrink-0 overflow-y-auto border-l border-border bg-sidebar p-4 backdrop-blur-xl"
-          >
-            <h3 className="mb-2 text-sm font-semibold">{t('storyboard.canvas.sceneScript')}</h3>
-            {sceneBlocks.length === 0 ? (
-              <p className="text-xs text-muted-foreground">{t('storyboard.canvas.scriptEmpty')}</p>
-            ) : (
-              sceneBlocks.map((block) => (
-                <p key={block.blockId} className="mb-2 text-xs leading-5 text-foreground">
-                  {displayBlockText(block, entityStore)}
-                </p>
-              ))
-            )}
-          </aside>
-        )}
       </div>
       {inpaintShot && inpaintTarget && (
         <StoryboardInpaintDialog

@@ -1625,7 +1625,6 @@ export const es: typeof zhCN = {
       uploadImage: 'Subir imagen',
       imageFailed: 'No se pudo generar el fotograma',
       videoFailed: 'No se pudo generar el video',
-      genWithRefs: 'Genera el fotograma del plano usando como referencia las imágenes de la localización y los personajes',
       genComing: 'La generación con IA estará disponible próximamente',
       generating: 'Generando…',
       generate: 'Generar',

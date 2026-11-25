@@ -8,7 +8,6 @@ import { useTranslation } from '@/i18n/index.js'
 import { requestAgentPrompt } from '../agent/prompt-request.js'
 import { useAppRuntime } from '../runtime.js'
 import { ShotCard } from '../components/ShotCard.js'
-import { StoryboardSketchSwitch } from '../components/StoryboardSketchSwitch.js'
 import { buildAutoStoryboardRequestText } from './storyboard-prompt.js'
 
 const pad = (value: number) => String(value).padStart(2, '0')
@@ -22,7 +21,7 @@ function shotNumber(sceneOrder: number, shotOrder: number): string {
  * The storyboard sub-view: scenes stacked vertically as framed panels, each
  * panel's shots in a horizontal scrollable row.
  * Layout follows Laper's board — a clapper-stripe-topped header holding the
- * scene's SCENE/I/E/SET/D·N label grid, sketch setting, and header actions
+ * scene's SCENE/I/E/SET/D·N label grid and header actions
  * (打开 jumps to the canvas, 自动分镜 asks Dream Loom to storyboard the scene) — rotated
  * so shots run horizontally. The board is an overview: cards don't
  * edit here, clicking one opens the canvas focused on that shot, and 新增
@@ -145,7 +144,6 @@ export function StoryboardView({
                           <dd className="truncate text-sm font-semibold">{timeOfDayLabel(scene.timeOfDay)}</dd>
                         </div>
                       </dl>
-                      <StoryboardSketchSwitch sceneId={scene.sceneId} />
                       <div className="mb-0 flex items-center gap-2">
                         {onOpenScene && (
                           <Button

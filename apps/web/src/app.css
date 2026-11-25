@@ -240,6 +240,21 @@
   --dl-dialogue-color: #376fbf;
 }
 
+[data-shot-description-scroll] {
+  scrollbar-width: thin;
+  scrollbar-color: color-mix(in oklab, var(--muted-foreground) 35%, transparent) transparent;
+}
+
+[data-shot-description-scroll]:is(:hover, :focus-within) {
+  scrollbar-color: color-mix(in oklab, var(--muted-foreground) 65%, transparent) transparent;
+}
+
+[data-shot-description-scroll] .shot-description-editor {
+  @apply px-2.5 py-2;
+  min-height: 100%;
+  overflow-wrap: anywhere;
+}
+
 .dark .shot-description-editor {
   --dl-dialogue-color: #8fb8ff;
 }
@@ -277,6 +292,63 @@
 
 .flow-shot-editor .shot-description-editor {
   cursor: text;
+}
+
+/* The scroll area fills the paper surface, including the scrollbar gutter. */
+.scene-script-reader {
+  --dl-paper-bg: #fafaf8;
+  background-color: var(--dl-paper-bg);
+  scrollbar-width: thin;
+  scrollbar-color: color-mix(in oklab, var(--muted-foreground) 45%, transparent) transparent;
+}
+
+.dark .scene-script-reader {
+  --dl-paper-bg: var(--card);
+}
+
+.scene-script-reader .dl-script-editor {
+  --dl-paper-bg: inherit;
+  --dl-desk-bg: transparent;
+  --dl-page-shadow: none;
+}
+
+.scene-script-reader .dl-outline {
+  display: none;
+}
+
+.scene-script-reader .dl-script-editor .dl-paper {
+  --dl-paper-gutter: 0px;
+  width: 100%;
+  min-height: 0;
+}
+
+.scene-script-reader .dl-script-editor .dl-paper .ProseMirror {
+  padding-inline: clamp(1rem, 8vw, 6rem);
+  overflow-wrap: anywhere;
+}
+
+.scene-script-reader .dl-script-editor.dl-format-hollywood .dl-paper .ProseMirror {
+  padding-inline-start: clamp(1rem, 11vw, 9rem);
+}
+
+.scene-script-reader .dl-format-hollywood [data-block-type='character-cue'] {
+  padding-inline: min(174px, 28%) min(164px, 27%);
+}
+
+.scene-script-reader .dl-format-hollywood :is([data-block-type='dialogue'], [data-block-type='parenthetical']) {
+  padding-inline: min(90px, 16%);
+}
+
+.scene-script-reader .ProseMirror .dl-heading-segment {
+  cursor: text;
+}
+
+.scene-script-reader .ProseMirror .dl-heading-segment:not(.dl-heading-segment-placeholder):hover {
+  background: none;
+}
+
+.scene-script-reader :is(.dl-character-mention, .dl-prop-mention) {
+  pointer-events: none;
 }
 
 /* The writing view renders the scene outline in its own sidebar column, so

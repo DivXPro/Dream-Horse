@@ -80,7 +80,7 @@ export function TransitionView({ node, getPos, editor }: NodeViewProps) {
   const autoEditPending =
     blockId !== null && autoEditBlockKey.getState(editor.state)?.blockId === blockId
   useEffect(() => {
-    if (!autoEditPending) return
+    if (!autoEditPending || !editor.isEditable) return
     let stillTransition = false
     editor.state.doc.descendants((current) => {
       if (current.attrs.blockId === blockId && current.type.name === 'transition') {
@@ -112,6 +112,7 @@ export function TransitionView({ node, getPos, editor }: NodeViewProps) {
   /** Apply a picked kind: set the attr, drop any raw text (the display text
    *  is derived), and keep the caret inside the block for block-level keys. */
   const applyKind = (value: string) => {
+    if (!editor.isEditable) return
     const pos = typeof getPos === 'function' ? getPos() : undefined
     if (pos === undefined) return
     editor.commands.command(({ tr }) => {
@@ -206,14 +207,14 @@ export function TransitionView({ node, getPos, editor }: NodeViewProps) {
               // preventDefault would do the same. No tabIndex either, so a
               // drag can select the visible transition label.
               <span
-                role="button"
+                role={editor.isEditable ? 'button' : undefined}
                 className={
                   label === ''
                     ? 'dl-heading-segment dl-heading-segment-placeholder'
                     : 'dl-heading-segment'
                 }
                 onClick={(event) => {
-                  if (wasDrag(event)) return
+                  if (!editor.isEditable || wasDrag(event)) return
                   // Move the document selection into this block and reclaim
                   // DOM focus before the picker mounts (see the cue): a Tab
                   // from inside the open popup must cycle THIS block.
