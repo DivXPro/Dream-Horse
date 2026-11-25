@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Images, UploadSimple as ImageUp, ArrowsClockwise as RefreshCw, Trash as Trash2 } from '@phosphor-icons/react'
 import {
   AlertDialog,
@@ -45,10 +45,18 @@ export function EntityMultiViewImage({
     hasMultiView ? 'multi' : hasTopView ? 'top' : 'main',
   )
   const [confirmView, setConfirmView] = useState<'top' | 'multi' | null>(null)
-  useEffect(
-    () => setView(hasMultiView ? 'multi' : hasTopView ? 'top' : 'main'),
-    [hasMultiView, hasTopView],
-  )
+  const selectedView = useRef(false)
+  const previousViews = useRef({ hasTopView, hasMultiView })
+  useEffect(() => {
+    const previous = previousViews.current
+    previousViews.current = { hasTopView, hasMultiView }
+    setView((current) => {
+      const removed = (current === 'top' && previous.hasTopView && !hasTopView)
+        || (current === 'multi' && previous.hasMultiView && !hasMultiView)
+      if (selectedView.current && !removed) return current
+      return hasMultiView ? 'multi' : hasTopView ? 'top' : 'main'
+    })
+  }, [hasMultiView, hasTopView])
   const imageUrl =
     view === 'main' ? mainImageUrl : view === 'top' ? (topView.imageUrl ?? null) : (multiView.imageUrl ?? null)
   const imageAlt = view === 'multi'
@@ -76,7 +84,10 @@ export function EntityMultiViewImage({
   ] as const
 
   const badge = (
-    <Tabs value={view} onValueChange={(value) => setView(value as 'main' | 'top' | 'multi')}>
+    <Tabs value={view} onValueChange={(value) => {
+      selectedView.current = true
+      setView(value as 'main' | 'top' | 'multi')
+    }}>
       <TabsList
         aria-label={t('entity.multiView.viewTabs', { name })}
         className="nodrag absolute top-2 left-2 z-10 rounded-full bg-black/45 p-0.5 text-white opacity-0 backdrop-blur-sm transition-opacity group-data-horizontal/tabs:h-6 focus-within:opacity-100 group-hover:opacity-100"
@@ -85,6 +96,7 @@ export function EntityMultiViewImage({
           <TabsTrigger
             key={value}
             value={value}
+            onClick={() => { selectedView.current = true }}
             aria-label={label}
             data-testid={testId}
             className="rounded-full px-1.5 py-0 text-[10px] leading-none text-white/80 hover:text-white data-active:text-black"

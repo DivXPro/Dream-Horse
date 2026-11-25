@@ -111,10 +111,14 @@ export function imageGenRoutes(app: FastifyInstance) {
 
   // GET /api/dramas/:dramaId/image-gen/jobs?limit=
   // (registered before /:id — static-vs-param ordering convention)
-  app.get('/api/dramas/:dramaId/image-gen/jobs', async (request) => {
+  app.get('/api/dramas/:dramaId/image-gen/jobs', async (request, reply) => {
     const { dramaId } = request.params as { dramaId: string }
-    const { limit } = request.query as { limit?: string }
+    const { limit, snapshot } = request.query as { limit?: string; snapshot?: string }
     const n = Math.min(Math.max(Number(limit) || 20, 1), 100)
+    if (snapshot === '1') {
+      reply.header('cache-control', 'no-store')
+      return { jobs: await createService().snapshotJobs(dramaId, n) }
+    }
     return { jobs: await createService().listJobs(dramaId, n) }
   })
 

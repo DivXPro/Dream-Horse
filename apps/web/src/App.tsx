@@ -3,30 +3,15 @@ import { DramaNotFoundError, DramaSnapshotInvalidError } from '@dreamloom/script
 import { bootApp } from './boot.js'
 import type { AppBoot } from './boot.js'
 import { appConfig } from './config.js'
-import { AppRuntimeContext, useAppRuntime } from './runtime.js'
+import { AppRuntimeContext } from './runtime.js'
 import { dramaIdFromHash, parseHash } from './router.js'
 import { AppShell } from './components/AppShell.js'
 import { PropMentionBridge } from './components/PropMentionBridge.js'
 import { WorkspaceLoading } from './components/WorkspaceLoading.js'
 import { useMinimumLoading, type WorkspaceLoadingTiming } from './components/useMinimumLoading.js'
-import { useEntityEvents } from './realtime/useEntityEvents.js'
-import { useShotBindingBackfill } from './imagegen/useShotBindingBackfill.js'
+import { WorkspaceRealtime } from './realtime/WorkspaceRealtime.js'
 import { getStageSceneMetadata, LibraryError } from './stage/api.js'
 import { useTranslation } from './i18n/index.js'
-
-/**
- * 订阅服务端实体变更广播(SSE):Agent/其他客户端的实体写入触发 entityStore
- * 按类别刷新实体或拉取剧本增量。生图任务完成时回填对应镜头的资产。
- */
-function EntityEventsBridge() {
-  const { entityStore, session, imageGen, dramaId, syncScript } = useAppRuntime()
-  const eventsUrl = dramaId
-    ? `${appConfig.apiBase}/dramas/${encodeURIComponent(dramaId)}/events`
-    : ''
-  useEntityEvents(entityStore, eventsUrl, syncScript)
-  useShotBindingBackfill(session, imageGen, eventsUrl)
-  return null
-}
 
 /**
  * App entry: boots the HTTP-backed drama (session + entity/asset stores +
@@ -221,9 +206,10 @@ export function App() {
         history: currentBoot.history,
       }}
     >
-      <EntityEventsBridge />
-      <PropMentionBridge />
-      <AppShell stageLoadingTiming={openingStageEditor ? loadingTiming : undefined} />
+      <WorkspaceRealtime eventsUrl={`${appConfig.apiBase}/dramas/${encodeURIComponent(currentBoot.dramaId)}/events`}>
+        <PropMentionBridge />
+        <AppShell stageLoadingTiming={openingStageEditor ? loadingTiming : undefined} />
+      </WorkspaceRealtime>
     </AppRuntimeContext.Provider>
   )
 }

@@ -1,11 +1,12 @@
 import { useEffect, useState } from 'react'
 import type { VideoGenJobStatus } from '../videogen/api.js'
 
-type ActiveGenerationJob = {
+export type ActiveGenerationJob = {
   id: string
   kind: 'image' | 'video'
   status: Exclude<VideoGenJobStatus, 'succeeded' | 'failed'>
   label: string | null
+  createdAt?: number
 }
 
 const NO_JOBS: readonly ActiveGenerationJob[] = []
@@ -15,9 +16,9 @@ export function useActiveGenerationJobs(config?: {
   baseUrl: string
   dramaId: string
   fetchFn?: typeof fetch
-}): readonly ActiveGenerationJob[] {
+}, kind?: 'video'): readonly ActiveGenerationJob[] {
   const [snapshot, setSnapshot] = useState<{ url: string; jobs: ActiveGenerationJob[] }>()
-  const url = config && `${config.baseUrl.replace(/\/$/, '')}/dramas/${encodeURIComponent(config.dramaId)}/generation-jobs/active`
+  const url = config && `${config.baseUrl.replace(/\/$/, '')}/dramas/${encodeURIComponent(config.dramaId)}/generation-jobs/active${kind === 'video' ? '?kind=video' : ''}`
   const fetchFn = config?.fetchFn ?? fetch
 
   useEffect(() => {

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
 import { characterLookJobRefId } from '@dreamloom/script-core'
 import type { CharacterLookImageCommand, DramaContentLanguage, EntityImageJobCommand, Set, SetImageKind } from '@dreamloom/script-core'
 import { UiError } from '@/i18n/ui-error.js'
@@ -7,21 +7,17 @@ import {
   createCharacterLookJob,
   createEntityImageJob,
   createImageJob,
+  isThreeViewImageBinding,
   listImageGenProviders,
-  listImageJobs,
   type CreateImageJobBody,
   type ImageGenJobDto,
   type ImageGenProviderDto,
 } from './api.js'
+import { createImageJobStore, ImageJobStoreContext, isActiveImageJob, OPTIMISTIC_IMAGE_JOB_PREFIX, useImageJobSnapshot } from './imageJobStore.js'
 import { waitForImageJob } from './waitForImageJob.js'
 
-/** Active jobs are also advanced by the server-side background sweep. */
+/** Views rendered outside the workspace bridge still support local submissions. */
 const POLL_MS = 2000
-/** Jobs fetched per refresh; the list endpoint clamps to 100 server-side. */
-const LIST_LIMIT = 100
-/** 本地乐观占位任务 id 前缀:createJob 提交期间代表「正在生成」。 */
-const OPTIMISTIC_PREFIX = 'optimistic-'
-const ACTIVE_STATUSES = new Set<ImageGenJobDto['status']>(['queued', 'running', 'finalizing'])
 
 /** Per-refId view of the job list (what an entity card / roll step renders). */
 export type RefImageState = {
@@ -33,6 +29,8 @@ export type RefImageState = {
   succeededJobId: string | null
   /** Latest failed job, only when newer than the last success (retry strip). */
   failedJob: ImageGenJobDto | null
+  /** Failures from another client appear per card without opening a modal. */
+  externalFailure?: boolean
 }
 
 const EMPTY_STATE: RefImageState = {
@@ -52,48 +50,30 @@ export type ImageGenClientConfig = {
 
 type BeforeSubmit = () => Promise<void> | undefined
 
-/**
- * Drama image-gen jobs indexed by request.refId (characterId, setId
- * or sceneId depending on the chain). Same lifecycle as useVideoGenJobs: one
- * hook per view, jobs load once on mount, then re-list every 2s only while any
- * job is active — the server advances jobs on read and in its sweep, so
- * client polling is what actually moves them. `null` config disables the hook
- * entirely (tests, runtimes without the image-gen client): no fetches, every
- * ref reports EMPTY_STATE, and createJob throws.
- */
+/** View-specific submission and lookup over the workspace's shared image jobs. */
 export function useImageGenJobs(config: ImageGenClientConfig | null) {
   const [providers, setProviders] = useState<ImageGenProviderDto[]>([])
   const [defaultProvider, setDefaultProvider] = useState<string | null>(null)
-  const [jobs, setJobs] = useState<ImageGenJobDto[]>([])
-
-  // The poll/refresh callbacks read config through a ref so they never
-  // capture a stale one and don't need it as an effect dependency.
+  const shared = useContext(ImageJobStoreContext)
+  const baseUrl = config?.baseUrl
+  const dramaId = config?.dramaId
+  const fetchFn = config?.fetchFn ?? fetch
+  const store = useMemo(() => {
+    if (baseUrl === undefined || !dramaId) return null
+    return shared?.dramaId === dramaId ? shared : createImageJobStore({ baseUrl, dramaId, fetchFn })
+  }, [baseUrl, dramaId, fetchFn, shared])
+  const jobs = useImageJobSnapshot(store)
   const configRef = useRef(config)
   configRef.current = config
 
   const refresh = useCallback(async () => {
-    const c = configRef.current
-    if (!c) return
-    try {
-      const serverJobs = await listImageJobs(c.baseUrl, c.dramaId, LIST_LIMIT, c.fetchFn ?? fetch)
-      // 服务端列表不含仍在提交中的乐观占位——合并保留,否则首次轮询
-      // 会把进度条抹掉。
-      setJobs((prev) => [
-        ...serverJobs,
-        ...prev.filter((job) => job.id.startsWith(OPTIMISTIC_PREFIX)),
-      ])
-    } catch {
-      // Polling is best-effort: a transient failure keeps the last snapshot.
-    }
-  }, [])
-
-  const baseUrl = config?.baseUrl
-  const dramaId = config?.dramaId
+    await store?.refresh()
+  }, [store])
 
   // Initial load: provider capabilities (dialog options) + the job list.
   useEffect(() => {
-    if (!baseUrl || !dramaId) return
-    const fetchFn = configRef.current?.fetchFn ?? fetch
+    if (baseUrl === undefined || !dramaId) return
+    if (store && store !== shared) void refresh()
     let cancelled = false
     void (async () => {
       try {
@@ -104,15 +84,14 @@ export function useImageGenJobs(config: ImageGenClientConfig | null) {
       } catch {
         // No providers advertised — the entry points render disabled.
       }
-      if (!cancelled) await refresh()
     })()
     return () => {
       cancelled = true
     }
-  }, [baseUrl, dramaId, refresh])
+  }, [baseUrl, dramaId, fetchFn, refresh, shared, store])
 
   // Poll only while something can still advance.
-  const hasActive = jobs.some((job) => ACTIVE_STATUSES.has(job.status))
+  const hasActive = store !== shared && jobs.some(isActiveImageJob)
   useEffect(() => {
     if (!hasActive) return
     const timer = setInterval(() => void refresh(), POLL_MS)
@@ -124,13 +103,13 @@ export function useImageGenJobs(config: ImageGenClientConfig | null) {
     submit: (config: ImageGenClientConfig) => Promise<ImageGenJobDto>,
   ): Promise<ImageGenJobDto> => {
     const c = configRef.current
-    if (!c) throw new Error('image generation is not configured')
+    if (!c || !store) throw new Error('image generation is not configured')
     // 同步执行的 provider(minimax 等)在 POST 内跑完整个生成,返回时任务已
     // 是终态——没有占位的话 activeJob 恒为空,进度条一次都渲染不出来(用
     // 户看到「点了没反应,刷新后图才出现」)。先插一个本地 running 占位驱
     // 动进度条与按钮禁用;POST 返回后用真实任务替换,失败则撤掉占位。
     const optimistic: ImageGenJobDto = {
-      id: `${OPTIMISTIC_PREFIX}${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+      id: `${OPTIMISTIC_IMAGE_JOB_PREFIX}${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
       dramaId: c.dramaId,
       provider: '',
       model: null,
@@ -141,16 +120,16 @@ export function useImageGenJobs(config: ImageGenClientConfig | null) {
       createdAt: Date.now(),
       updatedAt: Date.now(),
     }
-    setJobs((prev) => [optimistic, ...prev])
+    store.put(optimistic)
     try {
       const job = await submit(c)
-      setJobs((prev) => [job, ...prev.filter((item) => item.id !== optimistic.id && item.id !== job.id)])
+      store.put(job, optimistic.id)
       return job
     } catch (err) {
-      setJobs((prev) => prev.filter((item) => item.id !== optimistic.id))
+      store.remove(optimistic.id)
       throw err
     }
-  }, [])
+  }, [store])
 
   const createJob = useCallback((body: CreateImageJobBody, options?: { agent?: boolean; beforeSubmit?: () => Promise<void> }) =>
     trackSubmission(body, async (c) => {
@@ -208,7 +187,10 @@ export function useImageGenJobs(config: ImageGenClientConfig | null) {
   const byRef = useMemo(() => {
     const grouped = new Map<string, ImageGenJobDto[]>()
     for (const job of jobs) {
-      const refId = job.request?.refId
+      const binding = job.request?.binding
+      const refId = binding?.entity === 'character' && binding.field !== 'avatarAssetId'
+        ? characterLookJobRefId(binding.entityId)
+        : (binding?.entityId ?? job.request?.refId)
       if (!refId) continue
       const list = grouped.get(refId)
       if (list) list.push(job)
@@ -216,23 +198,34 @@ export function useImageGenJobs(config: ImageGenClientConfig | null) {
     }
     const map = new Map<string, RefImageState>()
     for (const [refId, list] of grouped) {
-      const activeJob = list.find((job) => ACTIVE_STATUSES.has(job.status)) ?? null
+      const activeJob = list.find(isActiveImageJob) ?? null
       const succeeded = list.find((job) => job.status === 'succeeded' && job.assetIds?.length)
-      const latestFailed = list.find((job) => job.status === 'failed') ?? null
-      // A failure older than the latest success is stale — don't surface it.
-      const failedJob =
-        latestFailed && (!succeeded || latestFailed.createdAt > succeeded.createdAt)
-          ? latestFailed
-          : null
+      const slotOf = (job: ImageGenJobDto) => {
+        const binding = job.request?.binding
+        if (binding?.entity === 'character' && binding.field !== 'avatarAssetId') {
+          return isThreeViewImageBinding(binding) ? 'three_view' : 'reference'
+        }
+        return binding && 'field' in binding ? binding.field : undefined
+      }
+      const recovered = new Set<string | undefined>()
+      let failedJob: ImageGenJobDto | null = null
+      for (const job of list) {
+        if (job.status === 'succeeded' && job.assetIds?.length) recovered.add(slotOf(job))
+        if (job.status === 'failed' && !recovered.has(slotOf(job))) {
+          failedJob = job
+          break
+        }
+      }
       map.set(refId, {
         activeJob,
         assetId: succeeded?.assetIds?.[0] ?? null,
         succeededJobId: succeeded?.id ?? null,
         failedJob,
+        externalFailure: failedJob !== null && store === shared && !store?.ownsSubmission(failedJob.id),
       })
     }
     return map
-  }, [jobs])
+  }, [jobs, shared, store])
 
   const stateForRef = useCallback(
     (refId: string): RefImageState => byRef.get(refId) ?? EMPTY_STATE,

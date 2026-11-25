@@ -184,6 +184,8 @@ export const zhCN = {
       submitting_video: '提交中',
       running: '生成中',
       finalizing: '收尾中',
+      succeeded: '已更新',
+      failed: '失败',
     },
   },
   agent: {

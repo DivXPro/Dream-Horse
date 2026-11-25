@@ -1,14 +1,20 @@
 import '@testing-library/jest-dom/vitest'
-import { expect, test, vi } from 'vitest'
+import { afterEach, expect, test, vi } from 'vitest'
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { createEpisode, type SetId } from '@dreamloom/script-core'
 import { SetsView } from '../src/views/SetsView.js'
 import { Toaster } from '../src/components/ui/sonner.js'
+import { GenerationQueue } from '../src/components/GenerationQueue.js'
 import { AppRuntimeContext } from '../src/runtime.js'
 import { createTestRuntime, renderWithRuntime } from './helpers.js'
+import { mockWorkspaceEvents } from './mockWorkspaceEvents.js'
+import { WorkspaceRealtime } from '../src/realtime/WorkspaceRealtime.js'
+import type { ImageGenJobDto } from '../src/imagegen/api.js'
 
-function renderSetsWithImageGen(fetchFn: typeof fetch) {
+afterEach(() => vi.unstubAllGlobals())
+
+function renderSetsWithImageGen(fetchFn: typeof fetch, realtime = false) {
   const runtime = {
     ...createTestRuntime(),
     imageGen: { baseUrl: '/api', dramaId: 'dreamloom', fetchFn },
@@ -17,11 +23,70 @@ function renderSetsWithImageGen(fetchFn: typeof fetch) {
     runtime,
     ...render(
       <AppRuntimeContext.Provider value={runtime}>
-        <SetsView />
+        {realtime ? (
+          <WorkspaceRealtime eventsUrl="/events">
+            <SetsView />
+            <GenerationQueue chatOpen={false} />
+          </WorkspaceRealtime>
+        ) : <SetsView />}
       </AppRuntimeContext.Provider>,
     ),
   }
 }
+
+test('Agent 生图让已打开的卡片显示目标槽位，完成后刷新图片并保留用户选中的主图', async () => {
+  const events = mockWorkspaceEvents()
+  const jobs: ImageGenJobDto[] = []
+  const submitted: Record<string, unknown>[] = []
+  const { runtime } = renderSetsWithImageGen(makeImageGenFetch(submitted, jobs), true)
+  const set = runtime.entityStore.getSet('set_001')!
+  act(() => runtime.entityStore.upsertSet({ ...set, imageAssetId: 'asset_main' }))
+  const refresh = vi.spyOn(runtime.entityStore, 'refresh').mockImplementation(async () => {
+    if (jobs.some((job) => job.status === 'succeeded')) {
+      runtime.entityStore.upsertSet({ ...set, imageAssetId: 'asset_main', topViewAssetId: 'asset_agent_top' })
+    }
+  })
+  const card = await screen.findByTestId('entity-card-set_001')
+  const mainTab = within(card).getByTestId('multi-view-main-set_001')
+  fireEvent.click(mainTab)
+  act(() => events.open())
+
+  const queued: ImageGenJobDto = {
+    id: 'agent_top_view', dramaId: 'dreamloom', provider: 'fake', model: null, status: 'queued',
+    request: {
+      prompt: '俯视布局图', mode: 'image_to_image', size: { width: 1024, height: 1024 },
+      targetAssetType: 'set_image', referenceAssetIds: ['asset_main'], n: 1, options: {}, refId: set.id,
+      binding: { entity: 'set', entityId: set.id, field: 'topViewAssetId' },
+    },
+    assetIds: null, error: null, createdAt: 5, updatedAt: 5,
+  }
+  jobs.push(queued)
+  act(() => events.emit('imageJobs'))
+  await waitFor(() => expect(within(card).getByTestId('media-job-status')).toHaveTextContent(/俯视.*排队中/))
+  expect(screen.getByRole('button', { name: /生成任务队列.*1/ })).toBeInTheDocument()
+  jobs[0] = { ...queued, status: 'running', updatedAt: 6 }
+  act(() => events.emit('imageJobs'))
+  await waitFor(() => expect(within(card).getByTestId('media-job-status')).toHaveTextContent(/俯视.*生成中/))
+  jobs[0] = { ...queued, status: 'succeeded', updatedAt: 7, assetIds: ['asset_agent_top'] }
+  act(() => events.emit('imageJobs'))
+  await waitFor(() => expect(within(card).getByTestId('media-job-status')).toHaveTextContent(/俯视.*已更新/))
+  expect(refresh).toHaveBeenCalledWith(expect.arrayContaining(['sets']))
+  expect(screen.queryByRole('button', { name: /生成任务队列/ })).toBeNull()
+  expect(mainTab).toHaveAttribute('aria-selected', 'true')
+  fireEvent.click(within(card).getByTestId('top-view-derived-set_001'))
+  expect(await within(card).findByRole('img', { name: '旧货码头俯视图' })).toHaveAttribute('src', '/api/assets/asset_agent_top')
+  expect(submitted).toHaveLength(0)
+  expect(events.connections).toHaveLength(1)
+
+  act(() => events.disconnect())
+  jobs.push({
+    ...queued, id: 'agent_multi_failed', status: 'failed', createdAt: 8, updatedAt: 9,
+    request: { ...queued.request, binding: { entity: 'set', entityId: set.id, field: 'multiViewAssetId' } },
+    error: { code: 'PROVIDER_ERROR', message: '多视角生成失败' },
+  })
+  expect(await within(card).findByText(/多视角.*生成失败/, {}, { timeout: 3000 })).toBeVisible()
+  expect(screen.queryByRole('alertdialog')).toBeNull()
+})
 
 function jsonResponse(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), {

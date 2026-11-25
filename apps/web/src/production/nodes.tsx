@@ -1698,7 +1698,9 @@ export function ImageFlowNode({
           />
         )
       }
-      titleMeta={inpaintOpen ? t('production.nodes.inpaint') : undefined}
+      titleMeta={inpaintOpen
+        ? t('production.nodes.inpaint')
+        : imageState?.activeJob ? t(`generationQueue.status.${imageState.activeJob.status}`) : undefined}
       className="group/image w-80"
     >
       {node.sourceStageId && (
@@ -2768,7 +2770,7 @@ function ShotCard({ shot, index }: { shot: ProductionShot; index: number }) {
               className="pointer-events-none absolute inset-0 flex items-center justify-center gap-1.5 rounded-lg bg-background/70 text-xs text-muted-foreground"
             >
               <Loader2 className="size-3.5 animate-spin" aria-hidden="true" />
-              {t('production.nodes.generating')}
+              {imageState?.activeJob && t(`generationQueue.status.${imageState.activeJob.status}`)}
             </div>
           )}
         </div>

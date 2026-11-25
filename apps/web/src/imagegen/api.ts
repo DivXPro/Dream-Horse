@@ -287,3 +287,14 @@ export async function listImageJobs(
   )
   return payload.jobs
 }
+
+export async function listImageJobSnapshot(
+  baseUrl: string,
+  dramaId: string,
+  fetchFn: typeof fetch = fetch,
+): Promise<ImageGenJobDto[]> {
+  const payload = await request<{ jobs: ImageGenJobDto[] }>(
+    fetchFn, 'GET', `${base(baseUrl, dramaId)}/jobs?limit=100&snapshot=1`,
+  )
+  return payload.jobs
+}

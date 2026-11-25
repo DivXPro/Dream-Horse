@@ -11,8 +11,9 @@ function promptExcerpt(request: unknown): string | null {
 export function generationJobRoutes(app: FastifyInstance) {
   app.get('/api/dramas/:dramaId/generation-jobs/active', async (request, reply) => {
     const { dramaId } = requireTenant(request)
+    const { kind } = request.query as { kind?: string }
     const [images, videos] = await Promise.all([
-      app.db.select({
+      kind === 'video' ? [] : app.db.select({
         id: imageGenJobs.id,
         status: imageGenJobs.status,
         createdAt: imageGenJobs.createdAt,
@@ -36,7 +37,10 @@ export function generationJobRoutes(app: FastifyInstance) {
       ...videos.map((job) => ({ ...job, kind: 'video' })),
     ]
       .sort((left, right) => right.createdAt - left.createdAt || left.id.localeCompare(right.id))
-      .map(({ id, kind, status, request }) => ({ id, kind, status, label: promptExcerpt(request) }))
+      .map(({ id, kind: jobKind, status, createdAt, request }) => ({
+        id, kind: jobKind, status, label: promptExcerpt(request),
+        ...(kind === 'video' ? { createdAt } : {}),
+      }))
     reply.header('cache-control', 'no-store')
     return { jobs }
   })

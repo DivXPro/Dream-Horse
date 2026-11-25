@@ -32,6 +32,8 @@ import { createProductionPositionStore, type ProductionPosition } from '../produ
 import { AGENT_PROMPT_EVENT } from '../agent/prompt-request.js'
 import { getI18n } from '../i18n/index.js'
 import { toast } from 'sonner'
+import { WorkspaceRealtime } from '../realtime/WorkspaceRealtime.js'
+import { mockWorkspaceEvents } from '../../test/mockWorkspaceEvents.js'
 
 const xyflowMocks = vi.hoisted(() => ({
   updateNodeInternals: vi.fn(),
@@ -756,7 +758,7 @@ function sceneJob(over: Partial<VideoGenJobDto>): VideoGenJobDto {
 function renderView(
   session: DramaSession,
   entityStore: EntityStore,
-  gen?: { fetchFn: typeof fetch; upload?: AppRuntime['assetStore']['upload'] },
+  gen?: { fetchFn: typeof fetch; upload?: AppRuntime['assetStore']['upload']; realtime?: boolean },
   productionPosition?: AppRuntime['productionPosition'],
 ) {
   const runtime: AppRuntime = {
@@ -782,7 +784,7 @@ function renderView(
   }
   return render(
     <AppRuntimeContext.Provider value={runtime}>
-      <ProductionView />
+      {gen?.realtime ? <WorkspaceRealtime eventsUrl="/events"><ProductionView /></WorkspaceRealtime> : <ProductionView />}
     </AppRuntimeContext.Provider>,
   )
 }
@@ -3917,6 +3919,74 @@ describe('ProductionView 图片节点', () => {
     createdAt: 1,
     updatedAt: 20,
     ...over,
+  })
+
+  test('共享 SSE 同步制片画布的生图节点、制片分镜卡和布景参考图', async () => {
+    const events = mockWorkspaceEvents()
+    try {
+      const { session, entityStore } = makeWorld()
+      const roll = addRoll(session, {
+        sceneId: 'scene_001' as SceneId,
+        imageNodes: [imageNode('pimage_realtime', { prompt: '新素材', operationId: 'op_realtime' })],
+      })
+      const shot = upsertProductionShot(session, { rollId: roll.id })
+      const set = entityStore.getSet('set_001')!
+      let setImage: string | undefined
+      vi.spyOn(entityStore, 'refresh').mockImplementation(async () => {
+        if (setImage) entityStore.upsertSet({ ...set, imageAssetId: setImage })
+      })
+      let jobs: ImageGenJobDto[] = []
+      const api = fakeApi(() => [], undefined, 3, () => jobs)
+      renderView(session, entityStore, { fetchFn: api.fetchFn, realtime: true })
+      const image = await screen.findByTestId('flow-image-node-pimage_realtime')
+      const shotCard = await screen.findByTestId(`flow-shot-${shot.id}`)
+      const setCard = await screen.findByTestId('production-entity-card-set_001')
+      act(() => events.open())
+      const queued: ImageGenJobDto = {
+        id: 'image_realtime', dramaId: 'ws', provider: 'fake', model: null, status: 'queued',
+        request: {
+          prompt: '新素材', mode: 'text_to_image', size: { width: 1024, height: 1024 },
+          targetAssetType: 'production_image', referenceAssetIds: [], n: 1, options: {},
+          binding: {
+            entity: 'productionImage', entityId: 'pimage_realtime', rollId: roll.id,
+            sceneId: 'scene_001', expectedOperationId: 'op_realtime',
+          },
+        },
+        assetIds: null, error: null, createdAt: 5, updatedAt: 5,
+      }
+      const queuedShot: ImageGenJobDto = {
+        ...queued, id: 'shot_realtime',
+        request: {
+          ...queued.request, targetAssetType: 'production_shot', refId: shot.id,
+          binding: { entity: 'productionShot', entityId: shot.id, sceneId: 'scene_001' },
+        },
+      }
+      jobs = [queued, queuedShot]
+      act(() => events.emit('imageJobs'))
+      expect(await within(image).findByText('排队中')).toBeInTheDocument()
+      expect(await within(shotCard).findByText('排队中')).toBeInTheDocument()
+      jobs = jobs.map((job) => ({ ...job, status: 'running', updatedAt: 6 }))
+      act(() => events.emit('imageJobs'))
+      expect(await within(image).findAllByText('生成中')).not.toHaveLength(0)
+      expect(await within(shotCard).findAllByText('生成中')).not.toHaveLength(0)
+
+      setImage = 'asset_set_live'
+      act(() => events.emit('sets'))
+      expect(await within(setCard).findByRole('img', { name: '布景「旧货码头」堪景图' })).toHaveAttribute('src', '/api/assets/asset_set_live')
+
+      // Reconnect retrieves completions which happened without a delivered frame.
+      act(() => events.disconnect())
+      jobs = [
+        { ...queued, status: 'succeeded', assetIds: ['asset_node_live'], updatedAt: 7 },
+        { ...queuedShot, status: 'succeeded', assetIds: ['asset_shot_live'], updatedAt: 7 },
+      ]
+      act(() => events.open())
+      expect(await within(image).findByRole('img', { name: '图片节点参考图' })).toHaveAttribute('src', '/api/assets/asset_node_live')
+      expect(await within(shotCard).findByRole('img', { name: '分镜 1 分镜图' })).toHaveAttribute('src', '/api/assets/asset_shot_live')
+      expect(api.calls.every((call) => call.body === undefined)).toBe(true)
+    } finally {
+      vi.unstubAllGlobals()
+    }
   })
 
   test('创建、拖动、切卷隔离与移除只修改当前卷', async () => {

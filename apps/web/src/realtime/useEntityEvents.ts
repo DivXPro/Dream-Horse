@@ -1,13 +1,16 @@
 import { useEffect } from 'react'
 import type { EntityRefreshKind, EntityStore } from '@dreamloom/script-core'
+import type { ImageJobStore } from '../imagegen/imageJobStore.js'
 
 /**
  * 一轮 Agent 对话可能连发多次实体写入,每次都触发事件;300ms 防抖把一串
  * 事件合并成一次 refresh(类别取并集),避免视图反复重拉。
  */
 const REFRESH_DEBOUNCE_MS = 300
+const IMAGE_JOB_BATCH_MS = 60
+const IMAGE_JOB_FALLBACK_MS = 2000
 
-/** 服务端事件 kinds 中实体 store 认识的部分;assets 由生图轮询通道覆盖,这里忽略。 */
+/** Changes read by the entity store; job invalidations share the same stream. */
 const KNOWN_KINDS = new Set<EntityRefreshKind>([
   'characters',
   'sets',
@@ -24,43 +27,28 @@ type EntitiesChangedPayload = { type?: unknown; kinds?: unknown }
  * 实体 store——Agent 工具(或其他客户端、其他标签页)的服务端写入由此
  * 同步到本页视图。EventSource 断线自动重连;卸载时关闭连接。
  */
-export function useEntityEvents(entityStore: EntityStore, eventsUrl: string, syncScript?: () => Promise<void>): void {
+export function useEntityEvents(
+  entityStore: EntityStore,
+  eventsUrl: string,
+  syncScript?: () => Promise<void>,
+  imageJobs?: ImageJobStore | null,
+): void {
   useEffect(() => {
-    // 测试环境(jsdom)无 EventSource,保持静默关闭。
-    if (typeof EventSource === 'undefined') return
-    const source = new EventSource(eventsUrl)
+    const source = eventsUrl && typeof EventSource !== 'undefined' ? new EventSource(eventsUrl) : null
     let timer: ReturnType<typeof setTimeout> | null = null
+    let jobTimer: ReturnType<typeof setTimeout> | null = null
     const pending = new Set<EntityRefreshKind>()
-    let openedOnce = false
+    let connected = false
+    let jobsNeedRetry = false
+    let disposed = false
     const pullScript = () => {
       void syncScript?.().catch((error: unknown) => console.error('[script-sync] pull failed:', error))
     }
-    source.onopen = () => {
-      pullScript()
-      // 断线期间的事件不会补发；重连后整量拉一次，避免实体图停留在旧资产。
-      if (!openedOnce) {
-        openedOnce = true
-        return
-      }
-      void entityStore.refresh().catch((error: unknown) => {
-        console.error('[entity-events] reconnect refresh failed:', error)
-      })
-    }
-
-    source.onmessage = (message: MessageEvent<string>) => {
-      let payload: EntitiesChangedPayload
-      try {
-        payload = JSON.parse(message.data) as EntitiesChangedPayload
-      } catch {
-        return
-      }
-      if (payload.type !== 'entities.changed' || !Array.isArray(payload.kinds)) return
-      if (payload.kinds.includes('script')) pullScript()
-      for (const kind of payload.kinds) {
+    const scheduleEntities = (kinds: readonly unknown[]) => {
+      for (const kind of kinds) {
         if (KNOWN_KINDS.has(kind as EntityRefreshKind)) pending.add(kind as EntityRefreshKind)
       }
-      if (pending.size === 0) return
-      if (timer !== null) clearTimeout(timer)
+      if (pending.size === 0 || timer !== null) return
       timer = setTimeout(() => {
         timer = null
         const kinds = [...pending]
@@ -72,9 +60,61 @@ export function useEntityEvents(entityStore: EntityStore, eventsUrl: string, syn
       }, REFRESH_DEBOUNCE_MS)
     }
 
-    return () => {
-      if (timer !== null) clearTimeout(timer)
-      source.close()
+    const scheduleJobs = () => {
+      if (!imageJobs || jobTimer !== null) return
+      jobTimer = setTimeout(() => {
+        jobTimer = null
+        const completed = new Set(imageJobs.getSnapshot().filter((job) => job.status === 'succeeded').map((job) => job.id))
+        void imageJobs.refresh().then((success) => {
+          if (disposed) return
+          jobsNeedRetry = !success
+          if (!success) return
+          for (const job of imageJobs.getSnapshot()) {
+            if (job.status !== 'succeeded' || completed.has(job.id)) continue
+            const entity = job.request?.binding?.entity
+            if (entity === 'character') scheduleEntities(['characters'])
+            if (entity === 'set') scheduleEntities(['sets'])
+            if (entity === 'prop') scheduleEntities(['props'])
+          }
+        })
+      }, IMAGE_JOB_BATCH_MS)
     }
-  }, [entityStore, eventsUrl, syncScript])
+
+    if (source) {
+      source.onopen = () => {
+        connected = true
+        pullScript()
+        // Events missed between boot and connection, or during a disconnect,
+        // are recovered from the current HTTP snapshots.
+        scheduleEntities([...KNOWN_KINDS])
+        scheduleJobs()
+      }
+      source.onerror = () => { connected = false }
+      source.onmessage = (message: MessageEvent<string>) => {
+        let payload: EntitiesChangedPayload
+        try {
+          payload = JSON.parse(message.data) as EntitiesChangedPayload
+        } catch {
+          return
+        }
+        if (payload?.type !== 'entities.changed' || !Array.isArray(payload.kinds)) return
+        if (payload.kinds.includes('script')) pullScript()
+        if (payload.kinds.includes('imageJobs') || payload.kinds.includes('assets')) scheduleJobs()
+        scheduleEntities(payload.kinds)
+      }
+    }
+
+    scheduleJobs()
+    const fallback = imageJobs ? setInterval(() => {
+      if ((!connected || jobsNeedRetry) && !document.hidden) scheduleJobs()
+    }, IMAGE_JOB_FALLBACK_MS) : undefined
+
+    return () => {
+      disposed = true
+      if (timer !== null) clearTimeout(timer)
+      if (jobTimer !== null) clearTimeout(jobTimer)
+      clearInterval(fallback)
+      source?.close()
+    }
+  }, [entityStore, eventsUrl, syncScript, imageJobs])
 }

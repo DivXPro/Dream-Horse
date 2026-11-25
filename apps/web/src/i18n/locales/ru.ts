@@ -191,6 +191,8 @@ export const ru: typeof zhCN = {
       submitting_video: 'Отправка',
       running: 'Генерация',
       finalizing: 'Завершение',
+      succeeded: 'Обновлено',
+      failed: 'Ошибка',
     },
   },
   agent: {

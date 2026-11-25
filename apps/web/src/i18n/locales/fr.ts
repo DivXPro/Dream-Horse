@@ -188,6 +188,8 @@ export const fr: typeof zhCN = {
       submitting_video: 'Envoi',
       running: 'Génération',
       finalizing: 'Finalisation',
+      succeeded: 'Mis à jour',
+      failed: 'Échec',
     },
   },
   agent: {

@@ -1,9 +1,10 @@
-import { cleanup, renderHook, waitFor } from '@testing-library/react'
+import { act, cleanup, renderHook, waitFor } from '@testing-library/react'
 import { afterEach, describe, expect, test, vi } from 'vitest'
 import { createDramaSession, seedFeatureFilm } from '@dreamloom/script-core'
 import type { ProductionImageNode, ProductionRoll, ProductionShot, ProductionShotId, Shot, ShotId, DramaSession } from '@dreamloom/script-core'
 import type { ImageGenJobDto } from './api.js'
 import { useShotBindingBackfill } from './useShotBindingBackfill.js'
+import { createImageJobStore, useImageJobSnapshot } from './imageJobStore.js'
 
 afterEach(cleanup)
 
@@ -56,8 +57,12 @@ function mockJobList(jobs: ImageGenJobDto[]) {
   return vi.fn(async () => new Response(JSON.stringify({ jobs }), { status: 200, headers: { 'Content-Type': 'application/json' } }))
 }
 
-function renderBackfill(session: DramaSession, fetchFn: typeof fetch) {
-  return renderHook(() => useShotBindingBackfill(session, { baseUrl: '', dramaId: WS, fetchFn }, 'http://localhost/events'))
+async function renderBackfill(session: DramaSession, fetchFn: typeof fetch) {
+  const store = createImageJobStore({ baseUrl: '', dramaId: WS, fetchFn })
+  renderHook(() => useShotBindingBackfill(session, useImageJobSnapshot(store)))
+  await act(async () => {
+    await store.refresh()
+  })
 }
 
 function productionImageRequest(
@@ -93,7 +98,7 @@ function rollWithImage(id: string, over: Partial<ProductionImageNode> = {}): Pro
 describe('useShotBindingBackfill', () => {
   test('挂载时把 succeeded + shot 绑定的任务产物回填进 shot.assetId', async () => {
     const { session, shot } = makeSession()
-    renderBackfill(session, mockJobList([jobWith({ request: shotRequest(shot.id) })]))
+    await renderBackfill(session, mockJobList([jobWith({ request: shotRequest(shot.id) })]))
     await waitFor(() => expect(session.getShot(shot.id)?.assetId).toBe('asset_1'))
   })
 
@@ -101,9 +106,8 @@ describe('useShotBindingBackfill', () => {
     const { session, shot } = makeSession()
     session.upsertShot({ ...shot, assetId: 'asset_1' })
     const spy = vi.spyOn(session, 'upsertShot')
-    renderBackfill(session, mockJobList([jobWith({ request: shotRequest(shot.id) })]))
-    // 等拉取完成(至少调用过一次 listImageJobs)。
-    await waitFor(() => expect(session.getShot(shot.id)?.assetId).toBe('asset_1'))
+    await renderBackfill(session, mockJobList([jobWith({ request: shotRequest(shot.id) })]))
+    expect(session.getShot(shot.id)?.assetId).toBe('asset_1')
     expect(spy).not.toHaveBeenCalled()
   })
 
@@ -120,7 +124,7 @@ describe('useShotBindingBackfill', () => {
       } }),
       jobWith({ id: 'imgjob_other', request: shotRequest(other.id) }),
     ])
-    renderBackfill(session, fetchFn)
+    await renderBackfill(session, fetchFn)
     await waitFor(() => expect(session.getShot(other.id)?.assetId).toBe('asset_1'))
     expect(session.getShot(shot.id)?.assetId).toBe('asset_manual')
   })
@@ -139,9 +143,7 @@ describe('useShotBindingBackfill', () => {
         },
       }),
     ]
-    renderBackfill(session, mockJobList(jobs))
-    // 给回填循环一个跑完的机会:没有任务该命中,assetId 保持为空。
-    await new Promise((resolve) => setTimeout(resolve, 50))
+    await renderBackfill(session, mockJobList(jobs))
     expect(session.getShot(shot.id)?.assetId).toBeUndefined()
     expect(session.getShot('shot_deleted' as ShotId)).toBeUndefined()
   })
@@ -162,7 +164,7 @@ describe('useShotBindingBackfill', () => {
       targetAssetType: 'production_shot',
       binding: { entity: 'productionShot', entityId: 'pshot_1', sceneId: 'scene_1' },
     }
-    renderBackfill(session, mockJobList([jobWith({ request })]))
+    await renderBackfill(session, mockJobList([jobWith({ request })]))
     await waitFor(() =>
       expect(session.getProductionShot('pshot_1' as ProductionShotId)?.imageAssetId).toBe('asset_1'),
     )
@@ -185,7 +187,7 @@ describe('useShotBindingBackfill', () => {
       targetAssetType: 'production_shot',
       binding: { entity: 'productionShot', entityId: productionShot.id, sceneId: shot.sceneId },
     }
-    renderBackfill(session, mockJobList([
+    await renderBackfill(session, mockJobList([
       jobWith({ id: 'imgjob_failed', request, status: 'failed', assetIds: null, createdAt: 5, updatedAt: 6 }),
       jobWith({ id: 'imgjob_new', request, assetIds: ['asset_new'], createdAt: 3, updatedAt: 4 }),
       jobWith({ id: 'imgjob_old', request, assetIds: ['asset_old'] }),
@@ -213,8 +215,7 @@ describe('useShotBindingBackfill', () => {
       targetAssetType: 'production_shot',
       binding: { entity: 'productionShot', entityId: 'pshot_1', sceneId: 'scene_1' },
     }
-    renderBackfill(session, mockJobList([jobWith({ request })]))
-    await new Promise((resolve) => setTimeout(resolve, 50))
+    await renderBackfill(session, mockJobList([jobWith({ request })]))
     expect(session.getShot(shot.id)?.assetId).toBeUndefined()
   })
 
@@ -222,7 +223,7 @@ describe('useShotBindingBackfill', () => {
     const { session } = makeSession()
     session.upsertProductionRoll(rollWithImage('roll_1'))
     session.upsertProductionRoll(rollWithImage('roll_2'))
-    renderBackfill(session, mockJobList([jobWith({ request: productionImageRequest('roll_1') })]))
+    await renderBackfill(session, mockJobList([jobWith({ request: productionImageRequest('roll_1') })]))
     await waitFor(() =>
       expect(session.getProductionRoll('roll_1' as ProductionRoll['id'])?.imageNodes?.[0]?.imageAssetId).toBe('asset_1'),
     )
@@ -234,12 +235,11 @@ describe('useShotBindingBackfill', () => {
     session.upsertProductionRoll(rollWithImage('roll_stale', { operationId: 'op_2' }))
     session.upsertProductionRoll(rollWithImage('roll_without_node', { id: 'pimage_other' as ProductionImageNode['id'] }))
     const spy = vi.spyOn(session, 'upsertProductionRoll')
-    renderBackfill(session, mockJobList([
+    await renderBackfill(session, mockJobList([
       jobWith({ id: 'imgjob_stale', request: productionImageRequest('roll_stale') }),
       jobWith({ id: 'imgjob_missing_roll', request: productionImageRequest('roll_deleted') }),
       jobWith({ id: 'imgjob_missing_node', request: productionImageRequest('roll_without_node') }),
     ]))
-    await new Promise((resolve) => setTimeout(resolve, 50))
     expect(spy).not.toHaveBeenCalled()
     expect(session.getProductionRoll('roll_stale' as ProductionRoll['id'])?.imageNodes?.[0]?.imageAssetId).toBeUndefined()
     expect(session.getProductionRoll('roll_deleted' as ProductionRoll['id'])).toBeUndefined()
@@ -249,8 +249,7 @@ describe('useShotBindingBackfill', () => {
     const { session } = makeSession()
     session.upsertProductionRoll(rollWithImage('roll_1', { imageAssetId: 'asset_1' }))
     const spy = vi.spyOn(session, 'upsertProductionRoll')
-    renderBackfill(session, mockJobList([jobWith({ request: productionImageRequest('roll_1') })]))
-    await new Promise((resolve) => setTimeout(resolve, 50))
+    await renderBackfill(session, mockJobList([jobWith({ request: productionImageRequest('roll_1') })]))
     expect(spy).not.toHaveBeenCalled()
   })
 })

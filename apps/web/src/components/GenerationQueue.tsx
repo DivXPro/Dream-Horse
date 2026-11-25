@@ -1,9 +1,11 @@
-import { useEffect, useId, useRef, useState } from 'react'
+import { useContext, useEffect, useId, useRef, useState } from 'react'
 import { CaretDown, Image, VideoCamera } from '@phosphor-icons/react'
 import { cn } from '@/lib/utils'
 import { useTranslation } from '@/i18n/index.js'
 import { useAppRuntime } from '../runtime.js'
 import { useActiveGenerationJobs } from './useActiveGenerationJobs.js'
+import { ImageJobStoreContext, isActiveImageJob, OPTIMISTIC_IMAGE_JOB_PREFIX, useImageJobSnapshot } from '../imagegen/imageJobStore.js'
+import type { ActiveGenerationJob } from './useActiveGenerationJobs.js'
 
 export function GenerationQueue({ chatOpen }: { chatOpen: boolean }) {
   const { imageGen, videoGen } = useAppRuntime()
@@ -12,7 +14,18 @@ export function GenerationQueue({ chatOpen }: { chatOpen: boolean }) {
   const listId = useId()
   const surfaceRef = useRef<HTMLDivElement>(null)
   const toggleRef = useRef<HTMLButtonElement>(null)
-  const jobs = useActiveGenerationJobs(imageGen ?? videoGen)
+  const store = useContext(ImageJobStoreContext)
+  const polledJobs = useActiveGenerationJobs(store ? videoGen : (imageGen ?? videoGen), store ? 'video' : undefined)
+  const imageJobs = useImageJobSnapshot(store)
+  const jobs = store ? [
+    ...imageJobs.filter(isActiveImageJob).filter(({ id }) => !id.startsWith(OPTIMISTIC_IMAGE_JOB_PREFIX))
+      .map((job): ActiveGenerationJob => ({
+        id: job.id, kind: 'image', status: job.status, createdAt: job.createdAt,
+        label: typeof job.request?.prompt === 'string'
+          ? job.request.prompt.trim().replace(/\s+/g, ' ').slice(0, 120) || null : null,
+      })),
+    ...polledJobs,
+  ].sort((a, b) => (b.createdAt ?? 0) - (a.createdAt ?? 0) || a.id.localeCompare(b.id)) : polledJobs
   const total = jobs.length
 
   useEffect(() => {

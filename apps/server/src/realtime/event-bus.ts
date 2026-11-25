@@ -1,3 +1,5 @@
+import type { ImageGenJobStatus } from '../db/schema.js'
+
 /**
  * 实体/资产变更的进程内广播总线。
  *
@@ -20,6 +22,7 @@ export type EntityChangeKind =
   | 'worldbuildingSettings'
   | 'assets'
   | 'script'
+  | 'imageJobs'
 
 export type EntitiesChangedEvent = {
   type: 'entities.changed'
@@ -27,6 +30,7 @@ export type EntitiesChangedEvent = {
   kinds: EntityChangeKind[]
   /** 写入发起者(单机=固定本地用户);多用户下接收方可据此跳过自己的回显。 */
   sourceUserId: string
+  imageJob?: { jobId: string; status: ImageGenJobStatus }
 }
 
 export type StageSceneChangedEvent = {

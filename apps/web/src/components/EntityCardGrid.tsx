@@ -22,6 +22,7 @@ import { EntityMultiViewImage } from './EntityMultiViewImage.js'
 import { SetImagePlaceholder } from './SetImagePlaceholder.js'
 import { DitherField } from './DitherField.js'
 import type { RefImageState } from '../imagegen/useImageGenJobs.js'
+import { isThreeViewImageBinding, type EntityImageBinding } from '../imagegen/api.js'
 import { useTranslation } from '../i18n/index.js'
 
 /** Icon-labelled stat shown under the card media (e.g. Clapperboard + "2场"). */
@@ -128,6 +129,51 @@ export type EntityCardGridProps = {
   onDeleteLook?: (item: EntityCardItem) => void
   /** Delete the main image (角色形象 / 布景堪景图) in the 形象 tab. */
   onDeleteImage?: (item: EntityCardItem) => void
+}
+
+function bindingLabel(binding: EntityImageBinding | undefined) {
+  if (binding?.entity === 'character') {
+    if (binding.field === 'avatarAssetId') return 'entity.cardGrid.mainImage.portrait'
+    return isThreeViewImageBinding(binding) ? 'entity.cardGrid.threeViewTab' : 'entity.cardGrid.stylingTab'
+  }
+  if (binding?.entity === 'set') {
+    if (binding.field === 'topViewAssetId') return 'entity.multiView.topViewTab'
+    if (binding.field === 'multiViewAssetId') return 'entity.multiView.multiViewTab'
+    return 'entity.multiView.scoutTab'
+  }
+  return undefined
+}
+
+/** Hold an update indicator briefly, including when the new image is on a hidden tab. */
+function useUpdatedMedia(item: EntityCardItem) {
+  const main = item.imageUrl
+  const styling = item.look?.imageUrl
+  const three = item.look?.threeViewImageUrl
+  const top = item.topView?.imageUrl
+  const multi = item.multiView?.imageUrl
+  const previous = useRef({ main, styling, three, top, multi })
+  const [updated, setUpdated] = useState<
+    'entity.cardGrid.stylingTab' | 'entity.cardGrid.threeViewTab'
+    | 'entity.multiView.topViewTab' | 'entity.multiView.multiViewTab' | null | undefined
+  >(null)
+  useEffect(() => {
+    const before = previous.current
+    previous.current = { main, styling, three, top, multi }
+    if (multi && multi !== before.multi) setUpdated('entity.multiView.multiViewTab')
+    else if (top && top !== before.top) setUpdated('entity.multiView.topViewTab')
+    else if (three && three !== before.three) setUpdated('entity.cardGrid.threeViewTab')
+    else if (styling && styling !== before.styling) setUpdated('entity.cardGrid.stylingTab')
+    else if (main && main !== before.main) setUpdated(undefined)
+    else {
+      setUpdated(null)
+      return
+    }
+    const timer = setTimeout(() => setUpdated(null), 4000)
+    return () => {
+      clearTimeout(timer)
+    }
+  }, [main, styling, three, top, multi])
+  return updated
 }
 
 /** 输入停顿多久后自动保存服化道描述。 */
@@ -261,7 +307,7 @@ function GenButton({
         ) : (
           <Sparkles data-icon="inline-start" />
         )}
-        {running ? t('entity.cardGrid.generating') : label}
+        {running ? t(`generationQueue.status.${gen!.state.activeJob!.status}`) : label}
       </span>
     </Button>
   )
@@ -333,7 +379,8 @@ export function EntityCard({
   const lookActive = hasLook && tab === 'look'
   // 上传与生图互斥:卡内任一链在跑/在传时,另一侧禁用。
   const [uploading, setUploading] = useState<null | 'main' | 'look' | 'topView' | 'multiView'>(null)
-  const genRunning = item.gen?.state.activeJob != null || item.look?.gen?.state.activeJob != null
+  const activeJob = item.gen?.state.activeJob ?? item.look?.gen?.state.activeJob ?? item.look?.threeViewGen?.state.activeJob
+  const genRunning = activeJob != null
   const uploadRunning = uploading !== null
 
   const runUpload = async (which: 'main' | 'look' | 'topView' | 'multiView', file: File) => {
@@ -352,12 +399,21 @@ export function EntityCard({
   }
   /** The active tab's 生图链 (look tab: 定妆照; main tab: 形象/堪景图). */
   const activeGen = lookActive ? item.look?.gen : item.gen
+  const failedGen = [activeGen, item.look?.gen, item.gen].find((gen) => gen?.state.externalFailure)
+  const externalFailure = !genRunning ? failedGen?.state.failedJob : null
+  const statusSlot = bindingLabel((activeJob ?? externalFailure)?.request?.binding)
+  const updatedMedia = useUpdatedMedia(item)
   // 配对展示:三视图与单人定妆照并存;三视图生成完成(从无到有)后自动
   // 切到三视图,被删除时退回单人定妆照。
   const hasThreeView = item.look?.threeViewImageUrl !== undefined
   const [lookView, setLookView] = useState<'styling' | 'threeView'>('styling')
+  const selectedLookView = useRef(false)
+  const previousHasThreeView = useRef(hasThreeView)
   useEffect(() => {
-    setLookView(hasThreeView ? 'threeView' : 'styling')
+    if (!selectedLookView.current || (previousHasThreeView.current && !hasThreeView)) {
+      setLookView(hasThreeView ? 'threeView' : 'styling')
+    }
+    previousHasThreeView.current = hasThreeView
   }, [hasThreeView])
   const lookImageUrl =
     lookView === 'threeView' ? item.look?.threeViewImageUrl : item.look?.imageUrl
@@ -377,7 +433,10 @@ export function EntityCard({
     lookActive && (item.look?.imageUrl !== undefined || hasThreeView) ? (
       <Tabs
         value={lookView}
-        onValueChange={(value) => setLookView(value as 'styling' | 'threeView')}
+        onValueChange={(value) => {
+          selectedLookView.current = true
+          setLookView(value as 'styling' | 'threeView')
+        }}
       >
         <TabsList
           aria-label={t('entity.cardGrid.lookViewTabs', { name: item.name })}
@@ -392,6 +451,7 @@ export function EntityCard({
             <TabsTrigger
               key={value}
               value={value}
+              onClick={() => { selectedLookView.current = true }}
               aria-label={label}
               data-testid={`look-view-${value}-${item.id}`}
               className="rounded-full px-1.5 py-0 text-[10px] leading-none text-white/80 hover:text-white data-active:text-black"
@@ -706,6 +766,20 @@ export function EntityCard({
                 <DitherField className="absolute inset-0 h-full w-full text-foreground/70" />
               )}
             </div>
+            {(activeJob || (updatedMedia !== null && !externalFailure)) && (
+              <div
+                role="status"
+                data-testid="media-job-status"
+                className="pointer-events-none absolute inset-x-2 top-2 z-10 mx-auto flex w-fit max-w-full items-center gap-1.5 rounded-full bg-background/90 px-2.5 py-1 text-xs text-foreground shadow-sm"
+              >
+                {activeJob && <Loader2 aria-hidden="true" className="size-3.5 animate-spin" />}
+                <span className="truncate">
+                  {activeJob
+                    ? [statusSlot ? t(statusSlot) : undefined, t(`generationQueue.status.${activeJob.status}`)].filter(Boolean).join(' · ')
+                    : [updatedMedia ? t(updatedMedia) : undefined, t('generationQueue.status.succeeded')].filter(Boolean).join(' · ')}
+                </span>
+              </div>
+            )}
             {item.placeholderVariant !== 'dashed' && (
               <>
                 {/* 上传的照片明暗不可控,底部轻压暗保证白字可读;渐变占位本身够深 */}
@@ -724,6 +798,19 @@ export function EntityCard({
           </div>
         </div>
         <CardContent className="flex flex-1 flex-col gap-2 pt-1">
+          {externalFailure && failedGen && (
+            <div className="flex items-center justify-between gap-2" role="status">
+              <p
+                className="min-w-0 truncate text-xs text-destructive"
+                title={externalFailure.error?.message}
+              >
+                {statusSlot ? `${t(statusSlot)} · ` : ''}{externalFailure.error?.message ?? t('entity.cardGrid.genFailedTitle')}
+              </p>
+              <Button size="xs" variant="ghost" onClick={failedGen.onRetry ?? failedGen.onGenerate}>
+                {t('common.retry')}
+              </Button>
+            </div>
+          )}
           {item.placeholderVariant === 'dashed' && (
             <div className="truncate text-sm font-semibold">{item.name}</div>
           )}
@@ -931,7 +1018,7 @@ export function EntityCard({
         </CardFooter>
       </Card>
       {/* 生图失败弹窗跟随当前 tab 的生成链(形象/定妆照/堪景图)。 */}
-      {activeGen !== undefined && (
+      {activeGen !== undefined && !activeGen.state.externalFailure && (
         <GenError gen={activeGen} testId={`entity-card-gen-error-${item.id}`} />
       )}
       {/* 三视图生成/重抽的二次确认:生成消耗一次生图调用;重抽会替换现有

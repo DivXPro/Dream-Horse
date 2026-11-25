@@ -188,6 +188,8 @@ export const ko: typeof zhCN = {
       submitting_video: '요청 전송 중',
       running: '생성 중',
       finalizing: '마무리 중',
+      succeeded: '업데이트됨',
+      failed: '실패',
     },
   },
   agent: {

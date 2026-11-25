@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, isNotNull, isNull, lte, or } from 'drizzle-orm'
+import { and, asc, desc, eq, inArray, isNotNull, isNull, lte, or } from 'drizzle-orm'
 import { createId, isDramaContentLanguage } from '@dreamloom/script-core'
 import type { DramaContentLanguage } from '@dreamloom/script-core'
 import type { Db } from '../db/index.js'
@@ -9,6 +9,7 @@ import {
   composePromptLanguage,
 } from '@dreamloom/agent-runtime/i18n/content-prompt'
 import { imageGenJobs, assets } from '../db/schema.js'
+import { LOCAL_USER_ID } from '../identity.js'
 import type { EventBus } from '../realtime/event-bus.js'
 import type { AssetType } from '../storage/assets.js'
 import { ASSET_TYPES, derivedAssetId, isAssetType, storeAsset } from '../storage/assets.js'
@@ -34,6 +35,7 @@ import type { ImageGenEnvConfig } from './index.js'
 import type { ImageGenMode, ImageGenRequest, ImageGenResult } from './types.js'
 
 type JobRow = typeof imageGenJobs.$inferSelect
+const jobChangeColumns = { id: imageGenJobs.id, dramaId: imageGenJobs.dramaId, status: imageGenJobs.status }
 
 /** Wire shape of a job as returned to clients. */
 export type JobDto = {
@@ -239,6 +241,18 @@ export class ImageGenService implements GenJobAdvancer {
       : null
   }
 
+  private publishChanges(rows: readonly Pick<JobRow, 'id' | 'dramaId' | 'status'>[]) {
+    for (const { id, dramaId, status } of rows) {
+      this.deps.events?.publish({
+        type: 'entities.changed',
+        dramaId,
+        kinds: ['imageJobs'],
+        sourceUserId: LOCAL_USER_ID,
+        imageJob: { jobId: id, status },
+      })
+    }
+  }
+
   private providerFor(name: string | undefined) {
     const id = name ?? this.deps.config.defaultProvider
     if (!id) throw new ImageGenError('PROVIDER_NOT_CONFIGURED', 'no image-gen provider is configured (no API keys set)')
@@ -394,7 +408,7 @@ export class ImageGenService implements GenJobAdvancer {
 
     const now = Date.now()
     const jobId = createId('imgjob')
-    await this.deps.db.insert(imageGenJobs).values({
+    const created = await this.deps.db.insert(imageGenJobs).values({
       id: jobId,
       dramaId,
       provider: provider.id,
@@ -405,8 +419,9 @@ export class ImageGenService implements GenJobAdvancer {
       requestJson: persisted,
       createdAt: now,
       updatedAt: now,
-    })
-    return toDto((await this.getRow(dramaId, jobId))!)
+    }).returning()
+    this.publishChanges(created)
+    return toDto(created[0]!)
   }
 
   /** Read one job. Running/finalizing jobs may advance one guarded step. */
@@ -442,6 +457,21 @@ export class ImageGenService implements GenJobAdvancer {
       },
     )
     return synced.map(toDto)
+  }
+
+  /** Read-only reconciliation for realtime clients. The history cap never drops active jobs. */
+  async snapshotJobs(dramaId: string, historyLimit: number): Promise<JobDto[]> {
+    const recent = this.deps.db.select({ id: imageGenJobs.id }).from(imageGenJobs)
+      .where(and(eq(imageGenJobs.dramaId, dramaId), inArray(imageGenJobs.status, ['succeeded', 'failed'])))
+      .orderBy(desc(imageGenJobs.updatedAt), desc(imageGenJobs.id))
+      .limit(historyLimit)
+    const rows = await this.deps.db.select().from(imageGenJobs)
+      .where(and(
+        eq(imageGenJobs.dramaId, dramaId),
+        or(inArray(imageGenJobs.status, ['queued', 'running', 'finalizing']), inArray(imageGenJobs.id, recent)),
+      ))
+      .orderBy(desc(imageGenJobs.createdAt), desc(imageGenJobs.id))
+    return rows.map(toDto)
   }
 
   async advanceRunningJobs(): Promise<number> {
@@ -550,8 +580,9 @@ export class ImageGenService implements GenJobAdvancer {
           or(isNull(imageGenJobs.leaseUntil), lte(imageGenJobs.leaseUntil, now)),
         ),
       )
-      .returning({ id: imageGenJobs.id })
-    return claimed.length === 0 ? null : ((await this.getRow(row.dramaId, row.id)) ?? null)
+      .returning()
+    this.publishChanges(claimed)
+    return claimed[0] ?? null
   }
 
   private async executeClaimedJob(row: JobRow): Promise<JobRow> {
@@ -658,7 +689,7 @@ export class ImageGenService implements GenJobAdvancer {
     } else if (row.attempt >= JOB_MAX_ATTEMPTS) {
       await this.failRunningJob(row.id, 'JOB_STALLED', 'generation stopped before producing a result')
     } else {
-      await this.deps.db
+      const requeued = await this.deps.db
         .update(imageGenJobs)
         .set({
           status: 'queued',
@@ -674,6 +705,8 @@ export class ImageGenService implements GenJobAdvancer {
             isNull(imageGenJobs.providerTaskId),
           ),
         )
+        .returning(jobChangeColumns)
+      this.publishChanges(requeued)
     }
     return (await this.getRow(row.dramaId, row.id)) ?? row
   }
@@ -682,12 +715,14 @@ export class ImageGenService implements GenJobAdvancer {
     const now = Date.now()
     if (row.leaseUntil !== null && row.leaseUntil > now) return row
     if (row.providerTaskId) {
-      await this.deps.db
+      const resumed = await this.deps.db
         .update(imageGenJobs)
         .set({ status: 'running', leaseUntil: now, updatedAt: now })
         .where(and(eq(imageGenJobs.id, row.id), eq(imageGenJobs.status, 'finalizing')))
+        .returning(jobChangeColumns)
+      this.publishChanges(resumed)
     } else {
-      await this.deps.db
+      const failed = await this.deps.db
         .update(imageGenJobs)
         .set({
           status: 'failed',
@@ -697,6 +732,8 @@ export class ImageGenService implements GenJobAdvancer {
           updatedAt: now,
         })
         .where(and(eq(imageGenJobs.id, row.id), eq(imageGenJobs.status, 'finalizing')))
+        .returning(jobChangeColumns)
+      this.publishChanges(failed)
     }
     return (await this.getRow(row.dramaId, row.id)) ?? row
   }
@@ -710,7 +747,7 @@ export class ImageGenService implements GenJobAdvancer {
     const message = err instanceof Error ? err.message : String(err)
     const now = Date.now()
     if (isTransientJobError(err) && attempt < JOB_MAX_ATTEMPTS) {
-      await this.deps.db
+      const requeued = await this.deps.db
         .update(imageGenJobs)
         .set({
           status: 'queued',
@@ -720,6 +757,8 @@ export class ImageGenService implements GenJobAdvancer {
           updatedAt: now,
         })
         .where(and(eq(imageGenJobs.id, jobId), eq(imageGenJobs.status, 'running')))
+        .returning(jobChangeColumns)
+      this.publishChanges(requeued)
     } else {
       await this.failRunningJob(jobId, code, message)
     }
@@ -750,7 +789,7 @@ export class ImageGenService implements GenJobAdvancer {
   }
 
   private async failRunningJob(jobId: string, code: string, message: string): Promise<void> {
-    await this.deps.db
+    const failed = await this.deps.db
       .update(imageGenJobs)
       .set({
         status: 'failed',
@@ -760,6 +799,8 @@ export class ImageGenService implements GenJobAdvancer {
         updatedAt: Date.now(),
       })
       .where(and(eq(imageGenJobs.id, jobId), eq(imageGenJobs.status, 'running')))
+      .returning(jobChangeColumns)
+    this.publishChanges(failed)
   }
 
   private async restoreRequest(dramaId: string, persisted: PersistedRequest): Promise<ImageGenRequest> {
@@ -814,11 +855,10 @@ export class ImageGenService implements GenJobAdvancer {
       .update(imageGenJobs)
       .set({ status: 'finalizing', leaseUntil: now + JOB_FINALIZE_LEASE_MS, updatedAt: now })
       .where(and(eq(imageGenJobs.id, jobId), eq(imageGenJobs.status, 'running')))
-      .returning({ id: imageGenJobs.id })
-    if (claimed.length === 0) return
-
-    const row = (await this.deps.db.select().from(imageGenJobs).where(eq(imageGenJobs.id, jobId)))[0]
+      .returning()
+    const row = claimed[0]
     if (!row) return
+    this.publishChanges(claimed)
     const targetType = (row.requestJson as PersistedRequest).targetAssetType as AssetType
 
     try {
@@ -847,7 +887,7 @@ export class ImageGenService implements GenJobAdvancer {
           updatedAt: Date.now(),
         })
         .where(and(eq(imageGenJobs.id, jobId), eq(imageGenJobs.status, 'finalizing')))
-        .returning({ id: imageGenJobs.id })
+        .returning(jobChangeColumns)
       if (finished.length === 0) return
 
       const binding = (row.requestJson as PersistedRequest).binding
@@ -859,8 +899,11 @@ export class ImageGenService implements GenJobAdvancer {
           console.error('[imagegen] binding apply failed:', err)
         }
       }
+      // Notify after the entity binding has been attempted so a success refresh
+      // can read the newly assigned asset from the server.
+      this.publishChanges(finished)
     } catch (err) {
-      await this.deps.db
+      const failed = await this.deps.db
         .update(imageGenJobs)
         .set({
           status: 'failed',
@@ -870,6 +913,8 @@ export class ImageGenService implements GenJobAdvancer {
           updatedAt: Date.now(),
         })
         .where(and(eq(imageGenJobs.id, jobId), eq(imageGenJobs.status, 'finalizing')))
+        .returning(jobChangeColumns)
+      this.publishChanges(failed)
     }
   }
 

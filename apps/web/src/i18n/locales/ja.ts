@@ -191,6 +191,8 @@ export const ja: typeof zhCN = {
       submitting_video: '送信中',
       running: '生成しています',
       finalizing: '仕上げ中',
+      succeeded: '更新済み',
+      failed: '失敗',
     },
   },
   agent: {

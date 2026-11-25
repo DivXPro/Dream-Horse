@@ -1,11 +1,12 @@
 import { existsSync, mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { and, eq } from 'drizzle-orm'
 import { afterAll, beforeAll, describe, expect, test } from 'vitest'
 import type { FastifyInstance } from 'fastify'
 import { MockLanguageModelV4 } from 'ai/test'
 import { createDramaSession, createHttpDramaStore, seedFeatureFilm, snapshotRowFromSession } from '@dreamloom/script-core'
-import { imageGenJobs, videoGenJobs } from '../src/db/schema.js'
+import { imageGenJobs, sets, videoGenJobs } from '../src/db/schema.js'
 import { buildServer } from '../src/server.js'
 import { createLocalObjectStorage } from '../src/storage/local.js'
 import { isAssetType } from '../src/storage/assets.js'
@@ -14,7 +15,7 @@ import { ImageGenError } from '../src/imagegen/errors.js'
 import { ImageGenService } from '../src/imagegen/service.js'
 import { registerTestDramas } from './fixtures/register-dramas.js'
 
-const DRAMA_IDS = ['w-list', 'w-nothing', 'w1', 'wp', 'wr', 'w-count', 'w-count-other', 'w-sketch']
+const DRAMA_IDS = ['w-list', 'w-nothing', 'w1', 'wp', 'wr', 'w-count', 'w-count-other', 'w-sketch', 'w-events']
 
 // 1x1 transparent PNG
 const TINY_PNG = Buffer.from(
@@ -148,6 +149,19 @@ describe('image-gen routes', () => {
         { id: 'count-image-active', kind: 'image', status: 'queued', label: '城市 街景' },
       ],
     })
+    const videoOnly = await app.inject('/api/dramas/w-count/generation-jobs/active?kind=video')
+    expect(videoOnly.statusCode).toBe(200)
+    expect(videoOnly.json()).toEqual({
+      jobs: response.json().jobs.filter((job: { kind: string }) => job.kind === 'video')
+        .map((job: object) => ({ ...job, createdAt: 1 })),
+    })
+    const snapshot = await app.inject('/api/dramas/w-count/image-gen/jobs?limit=1&snapshot=1')
+    expect(snapshot.statusCode, snapshot.body).toBe(200)
+    expect(snapshot.json().jobs).toHaveLength(2)
+    expect(snapshot.json().jobs).toEqual(expect.arrayContaining([
+      expect.objectContaining({ id: 'count-image-active', status: 'queued' }),
+      expect.objectContaining({ status: 'succeeded' }),
+    ]))
   })
 
   beforeAll(async () => {
@@ -167,6 +181,39 @@ describe('image-gen routes', () => {
   afterAll(async () => {
     await app.close()
     rmSync(dir, { recursive: true, force: true })
+  })
+
+  test('bound jobs publish status changes for existing viewers, including failure and completed binding', async () => {
+    const dramaId = 'w-events'
+    const setId = 'set_events'
+    await app.db.insert(sets).values({ id: setId, dramaId, name: '仓库', createdAt: 1, updatedAt: 1 })
+    const transitions: { jobId: string; status: string }[] = []
+    const unsubscribe = app.events.subscribe(dramaId, (event) => {
+      const change = event.imageJob
+      if (change) transitions.push(change)
+    })
+    const submit = async (provider?: string) => {
+      const response = await app.inject({
+        method: 'POST', url: `/api/dramas/${dramaId}/image-gen/entity-image-jobs`,
+        payload: { entityId: setId, kind: 'scout', provider },
+      })
+      expect(response.statusCode).toBe(200)
+      return response.json().job.id as string
+    }
+    try {
+      const succeededJob = await submit()
+      const failedJob = await submit('fake-fail')
+      await drainImageJobs(app)
+      expect(transitions.filter((job) => job.jobId === succeededJob).map((job) => job.status))
+        .toEqual(['queued', 'running', 'finalizing', 'succeeded'])
+      expect(transitions.filter((job) => job.jobId === failedJob).map((job) => job.status))
+        .toEqual(['queued', 'running', 'failed'])
+      const [set] = await app.db.select().from(sets).where(and(eq(sets.dramaId, dramaId), eq(sets.id, setId)))
+      const job = await app.inject(`/api/dramas/${dramaId}/image-gen/jobs/${succeededJob}`)
+      expect(set?.imageAssetId).toBe(job.json().job.assetIds[0])
+    } finally {
+      unsubscribe()
+    }
   })
 
   test('storyboard jobs apply the saved scene sketch style across both submit routes', async () => {
