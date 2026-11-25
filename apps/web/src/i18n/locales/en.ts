@@ -673,6 +673,16 @@ export const en: typeof zhCN = {
       cancelCreateDetail: 'Discard this creation? Unsaved information will be lost.',
       confirmDelete: 'Confirm delete',
     },
+    imageHistory: {
+      loadFailed: 'This image could not be loaded.',
+      open: 'Image history',
+      close: 'Close image history',
+      preview: 'Preview V{{number}}',
+      previewCurrent: 'Preview V{{number}} (current)',
+      newer: 'Newer versions',
+      older: 'Older versions',
+      apply: 'Set as current',
+    },
     cardGrid: {
       lookNoteLabel: 'Styling & wardrobe',
       lookNoteFallback: 'No styling notes yet…',

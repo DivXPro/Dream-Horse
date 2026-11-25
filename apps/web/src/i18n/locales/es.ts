@@ -671,6 +671,16 @@ export const es: typeof zhCN = {
       cancelCreateDetail: '¿Descartar este elemento? Se perderán los datos sin guardar.',
       confirmDelete: 'Confirmar eliminación',
     },
+    imageHistory: {
+      loadFailed: 'No se pudo cargar esta imagen.',
+      open: 'Historial de imágenes',
+      close: 'Cerrar el historial de imágenes',
+      preview: 'Ver V{{number}}',
+      previewCurrent: 'Ver V{{number}} (versión actual)',
+      newer: 'Versiones más recientes',
+      older: 'Versiones anteriores',
+      apply: 'Usar esta versión',
+    },
     cardGrid: {
       lookNoteLabel: 'Caracterización y vestuario',
       lookNoteFallback: 'Aún no hay notas de caracterización…',

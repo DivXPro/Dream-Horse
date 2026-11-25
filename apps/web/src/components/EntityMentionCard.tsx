@@ -28,6 +28,7 @@ import { avatarPrompt } from './entityPrompts.js'
 import { useAppRuntime } from '../runtime.js'
 import { useSetImageUpload } from '../entities/useSetImageUpload.js'
 import { useImageGenJobs } from '../imagegen/useImageGenJobs.js'
+import { characterImageSlots, propImageSlots, setImageSlots, useEntityImageHistory } from '../imagegen/useEntityImageHistory.js'
 import { isThreeViewImageBinding } from '../imagegen/api.js'
 import { characterLookAssetId, saveCharacterStylingNote, updateCharacterLook } from '../entities/character-look.js'
 
@@ -122,6 +123,13 @@ export function EntityCardById(props: EntityCardByIdProps) {
   const character = kind === 'character' ? entityStore.getCharacter(id as CharacterId) : undefined
   const set = kind === 'set' ? entityStore.getSet(id as SetId) : undefined
   const prop = kind === 'prop' ? entityStore.getProp(id as PropId) : undefined
+  const historySource = useMemo(() => {
+    if (character) return [{ id, slots: characterImageSlots(character) }]
+    if (set) return [{ id, slots: setImageSlots(set) }]
+    if (prop) return [{ id, slots: propImageSlots(prop) }]
+    return []
+  }, [id, character, set, prop])
+  const imageHistory = useEntityImageHistory(kind, historySource, (entry) => entry.slots, id).get(id)
   // version is the invalidation signal for session-derived stats.
   const stats = useMemo(() => computeDramaEntityStats(session), [session, version])
 
@@ -313,13 +321,13 @@ export function EntityCardById(props: EntityCardByIdProps) {
         ...(set.imageAssetId !== undefined
           ? { imageUrl: assetStore.url(set.imageAssetId) }
           : {}),
-        ...(imageGen !== undefined && set.imageAssetId !== undefined
+        ...((imageGen && set.imageAssetId) || set.topViewAssetId || set.multiViewAssetId
           ? {
               topView: {
                 ...(set.topViewAssetId !== undefined
                   ? { imageUrl: assetStore.url(set.topViewAssetId) }
                   : {}),
-                onGenerate: () => submitTopView(set),
+                ...(imageGen && set.imageAssetId ? { onGenerate: () => submitTopView(set) } : {}),
                 onUpload: (file: File) => uploadSetImage(set.id, 'top_view', file),
                 ...(set.topViewAssetId !== undefined
                   ? { onDelete: () => deleteTopView(set) }
@@ -329,7 +337,7 @@ export function EntityCardById(props: EntityCardByIdProps) {
                 ...(set.multiViewAssetId !== undefined
                   ? { imageUrl: assetStore.url(set.multiViewAssetId) }
                   : {}),
-                onGenerate: () => submitMultiView(set),
+                ...(imageGen && set.imageAssetId ? { onGenerate: () => submitMultiView(set) } : {}),
                 onUpload: (file: File) => uploadSetImage(set.id, 'multi_view', file),
                 ...(set.multiViewAssetId !== undefined
                   ? { onDelete: () => deleteMultiView(set) }
@@ -475,7 +483,7 @@ export function EntityCardById(props: EntityCardByIdProps) {
   return (
     <div className={props.className} data-testid={props.testId}>
       <EntityCard
-        item={item}
+        item={imageHistory ? { ...item, imageHistory } : item}
         onEdit={() => setEditing(true)}
         onUpload={uploadMain}
         {...(kind === 'character'

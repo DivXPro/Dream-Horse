@@ -2,20 +2,24 @@ import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { eq } from 'drizzle-orm'
-import { afterAll, beforeAll, describe, expect, test } from 'vitest'
+import { afterAll, beforeAll, describe, expect, test, vi } from 'vitest'
 import { closeDb, createDb } from '../src/db/index.js'
 import type { Db } from '../src/db/index.js'
 import {
   assets,
   characterLookAssets,
   characterLooks,
+  imageGenJobs,
+  entityImageVersions,
   characters,
   sets,
   props,
 } from '../src/db/schema.js'
-import { defaultLookId, readDefaultLook } from '../src/entities/looks.js'
+import * as lookStore from '../src/entities/looks.js'
+import { defaultLookId, readDefaultLook, syncDefaultLook } from '../src/entities/looks.js'
 import { createEventBus } from '../src/realtime/event-bus.js'
 import { createEntityImageBindingApplier, parseEntityImageBinding } from '../src/imagegen/binding.js'
+import { recordEntityImageVersions } from '../src/imagegen/history.js'
 import { ImageGenError } from '../src/imagegen/errors.js'
 import { ImageGenService } from '../src/imagegen/service.js'
 import type { ImageGenProvider } from '../src/imagegen/types.js'
@@ -113,6 +117,11 @@ const insertProp = (id: string, imageAssetId?: string) =>
     createdAt: 1,
     updatedAt: 1,
   })
+
+async function versionsOf(entityId: string) {
+  return db.select({ slot: entityImageVersions.slot, assetId: entityImageVersions.assetId })
+    .from(entityImageVersions).where(eq(entityImageVersions.entityId, entityId))
+}
 
 describe('parseEntityImageBinding', () => {
   test('undefined input means no binding', () => {
@@ -256,7 +265,96 @@ describe('ImageGenService prompt composition', () => {
 })
 
 describe('ImageGenService binding application', () => {
-  test('replacing an avatar reaps the orphaned old asset', async () => {
+  test('concurrent front generation and three-view replacement each apply their own image', async () => {
+    const entityId = 'character_parallel_roles'
+    await insertCharacter(entityId)
+    await syncDefaultLook(db, {
+      dramaId: WS, characterId: entityId, stylingNote: '沿用造型', referenceAssetId: 'old-front',
+      threeViewAssetId: 'old-three', createdAt: 1,
+    })
+    await storeAsset({ db, storage }, {
+      assetId: 'restored-three', dramaId: WS, type: 'character_styling', buffer: TINY_PNG, mimeType: 'image/png',
+    })
+    await recordEntityImageVersions(db, WS, 'editor', entityId, [{ slot: 'character_three_view', assetId: 'restored-three' }])
+    const apply = createEntityImageBindingApplier({ db, events: bus })
+    const binding = { entity: 'character', entityId, field: 'lookAsset' } as const
+    await Promise.all([
+      apply(WS, { ...binding, lookAssetRole: 'reference' }, 'new-front'),
+      apply(WS, { ...binding, lookAssetRole: 'three_view' }, 'restored-three', 'history'),
+    ])
+    const look = await readDefaultLook(db, WS, entityId)
+    expect(look?.assets.map(({ assetId }) => assetId)).toEqual(['new-front', 'restored-three'])
+    expect(look?.stylingNote).toBe('沿用造型')
+  })
+
+  test('a front image update preserves a note and three-view changed after it read the look', async () => {
+    const entityId = 'character_look_snapshot'
+    await insertCharacter(entityId)
+    await syncDefaultLook(db, {
+      dramaId: WS, characterId: entityId, stylingNote: 'old-note', referenceAssetId: 'old-front',
+      threeViewAssetId: 'old-three', createdAt: 1,
+    })
+    const read = lookStore.readDefaultLook
+    const spy = vi.spyOn(lookStore, 'readDefaultLook').mockImplementationOnce(async (...args) => {
+      const snapshot = await read(...args)
+      // The other writer has committed after the front job took its snapshot.
+      await db.update(characterLooks).set({ stylingNote: 'edited-note' }).where(eq(characterLooks.id, snapshot!.id))
+      await db.update(characterLookAssets).set({ assetId: 'restored-three' })
+        .where(eq(characterLookAssets.assetId, 'old-three'))
+      return snapshot
+    })
+    try {
+      const apply = createEntityImageBindingApplier({ db, events: bus })
+      await apply(WS, { entity: 'character', entityId, field: 'lookAsset', lookAssetRole: 'reference' }, 'new-front')
+      const look = await read(db, WS, entityId)
+      expect(look?.assets.map(({ assetId }) => assetId)).toEqual(['new-front', 'restored-three'])
+      expect(look?.stylingNote).toBe('edited-note')
+    } finally {
+      spy.mockRestore()
+    }
+  })
+
+  test('a three-view job checks its front reference inside its final write', async () => {
+    const entityId = 'character_three_view_source_race'
+    const material = { dramaId: WS, type: 'character_styling' as const, buffer: TINY_PNG, mimeType: 'image/png' }
+    const front = await storeAsset({ db, storage }, material)
+    const replacement = await storeAsset({ db, storage }, material)
+    await insertCharacter(entityId)
+    await syncDefaultLook(db, {
+      dramaId: WS, characterId: entityId, stylingNote: null, referenceAssetId: front.assetId,
+      threeViewAssetId: null, createdAt: 1,
+    })
+    const provider = fakeProvider()
+    provider.capabilities.modes = ['image_to_image']
+    const svc = new ImageGenService({
+      db, storage, config: { providers: new Map([['fake', provider]]), defaultProvider: 'fake' }, events: bus,
+    })
+    const job = await svc.createJob(WS, {
+      prompt: 'Views', mode: 'image_to_image', targetAssetType: 'character_styling', referenceAssetIds: [front.assetId],
+      binding: { entity: 'character', entityId, field: 'lookAsset', lookAssetRole: 'three_view' },
+    })
+    const read = lookStore.readDefaultLook
+    let swapped = false
+    const spy = vi.spyOn(lookStore, 'readDefaultLook').mockImplementation(async (...args) => {
+      const snapshot = await read(...args)
+      const [state] = await db.select({ status: imageGenJobs.status }).from(imageGenJobs).where(eq(imageGenJobs.id, job.id))
+      if (state?.status === 'finalizing' && !swapped) {
+        swapped = true
+        await db.update(characterLookAssets).set({ assetId: replacement.assetId }).where(eq(characterLookAssets.assetId, front.assetId))
+      }
+      return snapshot
+    })
+    try {
+      await svc.advanceRunningJobs()
+      expect(swapped).toBe(true)
+      expect(await svc.getJob(WS, job.id)).toMatchObject({ status: 'failed', error: { code: 'REFERENCE_CHANGED' } })
+      expect((await read(db, WS, entityId))?.assets.map(a => a.assetId)).toEqual([replacement.assetId])
+    } finally {
+      spy.mockRestore()
+    }
+  })
+
+  test('replacing an avatar retains the previously uploaded asset', async () => {
     const { assetId: oldAssetId } = await storeAsset(
       { db, storage },
       { dramaId: WS, type: 'character_avatar', buffer: TINY_PNG, mimeType: 'image/png' },
@@ -273,9 +371,8 @@ describe('ImageGenService binding application', () => {
     const row = (await db.select().from(characters).where(eq(characters.id, 'character_bind_1')))[0]
     expect(row?.avatarAssetId).toBe(job.assetIds?.[0])
     expect(row?.avatarAssetId).not.toBe(oldAssetId)
-    // 旧图不再被任何实体引用 → 资产行被回收。
     const oldRow = (await db.select().from(assets).where(eq(assets.id, oldAssetId)))[0]
-    expect(oldRow).toBeUndefined()
+    expect(oldRow).toBeDefined()
   })
 
   test('a lookAsset binding fills the default look without touching character columns', async () => {
@@ -291,7 +388,6 @@ describe('ImageGenService binding application', () => {
       createdAt: 1,
       updatedAt: 1,
     })
-    // 复现线上状态:已有默认造型行,但图片关联为空,legacy 列有图。
     await db.insert(characterLooks).values({
       id: defaultLookId('character_bind_styling'),
       dramaId: WS,
@@ -323,7 +419,7 @@ describe('ImageGenService binding application', () => {
     const look = await readDefaultLook(db, WS, 'character_bind_styling')
     expect(look?.stylingNote).toBe('旧造型')
     expect(look?.assets.find((asset) => asset.role === 'reference')?.assetId).toBe(assetId)
-    expect((await db.select().from(assets).where(eq(assets.id, old.assetId)))[0]).toBeUndefined()
+    expect((await db.select().from(assets).where(eq(assets.id, old.assetId)))[0]).toBeDefined()
   })
 
   test('legacy styling bindings normalize only at the job parser boundary', async () => {
@@ -340,7 +436,7 @@ describe('ImageGenService binding application', () => {
     })
   })
 
-  test('replacing a set multi-view keeps its main image and reaps only the old derived asset', async () => {
+  test('replacing a set multi-view keeps its main image and previous version', async () => {
     const main = await storeAsset(
       { db, storage },
       { dramaId: WS, type: 'set_image', buffer: TINY_PNG, mimeType: 'image/png' },
@@ -358,11 +454,11 @@ describe('ImageGenService binding application', () => {
     const row = (await db.select().from(sets).where(eq(sets.id, 'set_bind_multi')))[0]
     expect(row?.imageAssetId).toBe(main.assetId)
     expect(row?.multiViewAssetId).toBe(job.assetIds?.[0])
-    expect((await db.select().from(assets).where(eq(assets.id, old.assetId)))[0]).toBeUndefined()
+    expect((await db.select().from(assets).where(eq(assets.id, old.assetId)))[0]).toBeDefined()
     expect((await db.select().from(assets).where(eq(assets.id, main.assetId)))[0]).toBeDefined()
   })
 
-  test('replacing a set main image clears and reaps both derived assets', async () => {
+  test('replacing a set main image archives each cleared derived image in its own slot', async () => {
     const [main, top, multi] = await Promise.all(
       ['main', 'top', 'multi'].map(() =>
         storeAsset(
@@ -383,8 +479,14 @@ describe('ImageGenService binding application', () => {
     expect(row?.imageAssetId).toBe(job.assetIds?.[0])
     expect(row?.topViewAssetId).toBeNull()
     expect(row?.multiViewAssetId).toBeNull()
+    expect(new Set(await versionsOf('set_bind_main_cascade'))).toEqual(new Set([
+      { slot: 'set_scout', assetId: main!.assetId },
+      { slot: 'set_scout', assetId: job.assetIds?.[0] },
+      { slot: 'set_top_view', assetId: top!.assetId },
+      { slot: 'set_multi_view', assetId: multi!.assetId },
+    ]))
     for (const old of [main!, top!, multi!]) {
-      expect((await db.select().from(assets).where(eq(assets.id, old.assetId)))[0]).toBeUndefined()
+      expect((await db.select().from(assets).where(eq(assets.id, old.assetId)))[0]).toBeDefined()
     }
   })
 
@@ -410,8 +512,8 @@ describe('ImageGenService binding application', () => {
     expect(row?.topViewAssetId).toBe(job.assetIds?.[0])
     expect(row?.multiViewAssetId).toBeNull()
     expect((await db.select().from(assets).where(eq(assets.id, main!.assetId)))[0]).toBeDefined()
-    expect((await db.select().from(assets).where(eq(assets.id, top!.assetId)))[0]).toBeUndefined()
-    expect((await db.select().from(assets).where(eq(assets.id, multi!.assetId)))[0]).toBeUndefined()
+    expect((await db.select().from(assets).where(eq(assets.id, top!.assetId)))[0]).toBeDefined()
+    expect((await db.select().from(assets).where(eq(assets.id, multi!.assetId)))[0]).toBeDefined()
   })
 
   test('applying the current top view leaves the set revision and its multi-view intact', async () => {
@@ -420,14 +522,14 @@ describe('ImageGenService binding application', () => {
     })
     const entityId = 'set_repeat_top'
     await insertSet(entityId, 'scout', 'multi', assetId)
-    const apply = createEntityImageBindingApplier({ db, storage, events: bus })
+    const apply = createEntityImageBindingApplier({ db, events: bus })
     const applied = await apply(WS, { entity: 'set', entityId, field: 'topViewAssetId' }, assetId, 'replacement')
     expect(applied).toBe(true)
     const [set] = await db.select().from(sets).where(eq(sets.id, entityId))
     expect(set).toMatchObject({ imageAssetId: 'scout', topViewAssetId: assetId, multiViewAssetId: 'multi', updatedAt: 1 })
   })
 
-  test('a prop binding fills imageAssetId, reaps the replaced asset and publishes ["props"]', async () => {
+  test('a prop binding fills imageAssetId, retains the replaced asset and publishes ["props"]', async () => {
     const { assetId: oldAssetId } = await storeAsset(
       { db, storage },
       { dramaId: WS, type: 'prop_image', buffer: TINY_PNG, mimeType: 'image/png' },
@@ -445,12 +547,29 @@ describe('ImageGenService binding application', () => {
       const row = (await db.select().from(props).where(eq(props.id, 'prop_bind_1')))[0]
       expect(row?.imageAssetId).toBe(job.assetIds?.[0])
       expect(row?.imageAssetId).not.toBe(oldAssetId)
-      // 被替换的旧图不再被任何实体引用 → 资产行被回收。
-      expect((await db.select().from(assets).where(eq(assets.id, oldAssetId)))[0]).toBeUndefined()
+      expect((await db.select().from(assets).where(eq(assets.id, oldAssetId)))[0]).toBeDefined()
       expect(kinds).toContainEqual(['props'])
     } finally {
       unsubscribe()
     }
+  })
+
+  test('a multi-image result applies the first image and retains every candidate', async () => {
+    await insertProp('prop_series')
+    const provider = fakeProvider()
+    provider.generate = async () => ({
+      kind: 'completed', images: Array.from({ length: 3 }, () => ({ data: TINY_PNG, mimeType: 'image/png' })),
+    })
+    const series = autoRunService(new ImageGenService({
+      db, storage, config: { providers: new Map([['fake', provider]]), defaultProvider: 'fake' }, events: bus,
+    }))
+    const job = await series.createJob(WS, {
+      prompt: 'Three variations', targetAssetType: 'prop_image',
+      binding: { entity: 'prop', entityId: 'prop_series', field: 'imageAssetId' },
+    })
+    expect(job.assetIds).toHaveLength(3)
+    expect((await db.select().from(props).where(eq(props.id, 'prop_series')))[0]?.imageAssetId).toBe(job.assetIds![0])
+    expect(new Set(await versionsOf('prop_series'))).toEqual(new Set(job.assetIds!.map(assetId => ({ slot: 'prop', assetId }))))
   })
 
   test('a prop binding never touches a prop that belongs to another drama', async () => {

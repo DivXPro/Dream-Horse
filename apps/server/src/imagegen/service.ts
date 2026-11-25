@@ -30,6 +30,7 @@ import {
 } from '../job-execution.js'
 import { createEntityImageBindingApplier, parseEntityImageBinding } from './binding.js'
 import type { EntityImageBinding } from './binding.js'
+import { isCharacterLookBinding } from './character-look.js'
 import { ImageGenError, isImageGenError } from './errors.js'
 import type { ImageGenEnvConfig } from './index.js'
 import type { ImageGenMode, ImageGenRequest, ImageGenResult } from './types.js'
@@ -237,7 +238,7 @@ export class ImageGenService implements GenJobAdvancer {
   ) {
     // events 缺省时回填静默关闭(仅测试构造);生产两个装配点都须传入。
     this.applyBinding = deps.events
-      ? createEntityImageBindingApplier({ db: deps.db, storage: deps.storage, events: deps.events })
+      ? createEntityImageBindingApplier({ db: deps.db, events: deps.events })
       : null
   }
 
@@ -859,7 +860,8 @@ export class ImageGenService implements GenJobAdvancer {
     const row = claimed[0]
     if (!row) return
     this.publishChanges(claimed)
-    const targetType = (row.requestJson as PersistedRequest).targetAssetType as AssetType
+    const persisted = row.requestJson as PersistedRequest
+    const targetType = persisted.targetAssetType
 
     try {
       const assetIds: string[] = []
@@ -876,6 +878,19 @@ export class ImageGenService implements GenJobAdvancer {
         )
         assetIds.push(assetId)
       }
+      const binding = parseEntityImageBinding(persisted.binding)
+      const firstAsset = assetIds[0]
+      const applyResultBinding = async () => {
+        if (binding && firstAsset && this.applyBinding) {
+          const usesFront = isCharacterLookBinding(binding) && binding.lookAssetRole === 'three_view' && persisted.mode === 'image_to_image'
+          await this.applyBinding(row.dramaId, binding, firstAsset, 'generation', {
+            alternatives: assetIds.slice(1),
+            ...(usesFront && persisted.referenceAssetIds[0] ? { expectedFrontAssetId: persisted.referenceAssetIds[0] } : {}),
+          })
+        }
+      }
+      const isLookImage = isCharacterLookBinding(binding)
+      if (isLookImage) await applyResultBinding()
       const finished = await this.deps.db
         .update(imageGenJobs)
         .set({
@@ -890,11 +905,9 @@ export class ImageGenService implements GenJobAdvancer {
         .returning(jobChangeColumns)
       if (finished.length === 0) return
 
-      const binding = (row.requestJson as PersistedRequest).binding
-      const firstAsset = assetIds[0]
-      if (binding && firstAsset && this.applyBinding) {
+      if (!isLookImage) {
         try {
-          await this.applyBinding(row.dramaId, binding, firstAsset)
+          await applyResultBinding()
         } catch (err) {
           console.error('[imagegen] binding apply failed:', err)
         }
@@ -908,7 +921,7 @@ export class ImageGenService implements GenJobAdvancer {
         .set({
           status: 'failed',
           leaseUntil: null,
-          errorCode: 'FINALIZE_ERROR',
+          errorCode: isImageGenError(err) ? err.code : 'FINALIZE_ERROR',
           errorMessage: err instanceof Error ? err.message : String(err),
           updatedAt: Date.now(),
         })

@@ -1,13 +1,13 @@
-import { setImageSourceChanges } from '@dreamloom/script-core'
-import { and, eq } from 'drizzle-orm'
-import type { Db } from '../db/index.js'
-import { characters, sets, props } from '../db/schema.js'
+import { setImageSourceChanges, type ReplaceEntityImageCommand } from '@dreamloom/script-core'
+import { and, asc, eq, exists, ne, notExists, or } from 'drizzle-orm'
+import { writeDbBatch, type Db } from '../db/index.js'
+import { assets, characterLookAssets, characterLooks, characters, sets, props } from '../db/schema.js'
 import { LOCAL_USER_ID } from '../identity.js'
 import type { EventBus } from '../realtime/event-bus.js'
-import { createAssetReaper } from '../storage/reap.js'
-import type { ObjectStorage } from '../storage/types.js'
-import { readDefaultLook, syncDefaultLook } from '../entities/looks.js'
+import { DEFAULT_LOOK_NAME, defaultLookId, readDefaultLook } from '../entities/looks.js'
+import { withEntityImageWrite } from '../entities/image-write.js'
 import { ImageGenError } from './errors.js'
+import { entityImageVersionQuery, recordEntityImageVersions } from './history.js'
 
 /**
  * 实体图片回填绑定:声明「这个生图 job 的产物属于哪个实体的哪个图片字段」。
@@ -18,11 +18,14 @@ import { ImageGenError } from './errors.js'
  * entities.changed(['assets']) 唤醒客户端,由客户端回填 shot.assetId。
  * productionShot 同理(制片分镜也在客户端 CRDT,回填 imageAssetId)。
  */
-export type EntityImageBinding =
+type ResourceImageBinding =
   | { entity: 'character'; entityId: string; field: 'avatarAssetId' }
   | { entity: 'character'; entityId: string; field: 'lookAsset'; lookAssetRole: 'reference' | 'three_view' }
   | { entity: 'set'; entityId: string; field: 'imageAssetId' | 'topViewAssetId' | 'multiViewAssetId' }
   | { entity: 'prop'; entityId: string; field: 'imageAssetId' }
+
+export type EntityImageBinding =
+  | ResourceImageBinding
   | { entity: 'shot'; entityId: string; sceneId: string; expectedAssetId?: string }
   | { entity: 'productionShot'; entityId: string; sceneId: string }
   | {
@@ -118,144 +121,151 @@ export function parseEntityImageBinding(value: unknown): EntityImageBinding | un
   )
 }
 
-/**
- * finalizeJob 的回填动作:把新 asset 写入实体图片字段、回收被替换的旧图、
- * 广播 entities.changed(所有在线客户端经 SSE 刷新)。绑定目标在 job 运行
- * 期间被删除时静默跳过(资产已落库,可在资产列表找回)。
- */
+const setImageSlots = {
+  imageAssetId: 'set_scout',
+  topViewAssetId: 'set_top_view',
+  multiViewAssetId: 'set_multi_view',
+} as const
+
+function resourceImageSlot(binding: ResourceImageBinding): ReplaceEntityImageCommand['slot'] {
+  if (binding.entity === 'set') return setImageSlots[binding.field]
+  if (binding.entity === 'prop') return 'prop'
+  if (binding.field === 'avatarAssetId') return 'character_avatar'
+  return binding.lookAssetRole === 'reference' ? 'character_styling' : 'character_three_view'
+}
+
+type ImageSource = 'generation' | 'replacement' | 'history'
+type ImageVersion = { slot: ReplaceEntityImageCommand['slot']; assetId: string | null | undefined }
+
+/** Return displaced versions (including cleared derived images), or null for a missing/stale target. */
+async function applyResourceImage(
+  db: Db, dramaId: string, binding: ResourceImageBinding, assetId: string, source: ImageSource,
+  expectedFrontAssetId?: string,
+): Promise<ImageVersion[] | null> {
+  const { entityId } = binding
+  const slot = resourceImageSlot(binding)
+
+  const now = Date.now()
+  const allowed = source === 'history'
+    ? exists(entityImageVersionQuery(db, dramaId, { entityId, slot, assetId }))
+    : source === 'replacement'
+      ? exists(db.select({ id: assets.id }).from(assets).where(and(eq(assets.dramaId, dramaId), eq(assets.id, assetId))))
+      : undefined
+  if (binding.entity === 'character') {
+    const where = and(eq(characters.id, entityId), eq(characters.dramaId, dramaId))
+    const [row] = await db.select().from(characters).where(where)
+    if (!row) return null
+    if (binding.field === 'avatarAssetId') {
+      const updated = await db.update(characters).set({ avatarAssetId: assetId, ...(row.avatarAssetId !== assetId ? { updatedAt: now } : {}) })
+        .where(and(where, allowed)).returning({ id: characters.id })
+      return updated.length ? [{ slot, assetId: row.avatarAssetId }] : null
+    }
+
+    const look = await readDefaultLook(db, dramaId, entityId)
+    const lookId = look?.id ?? defaultLookId(entityId)
+    const role = binding.lookAssetRole
+    const roleRows = and(eq(characterLookAssets.dramaId, dramaId), eq(characterLookAssets.lookId, lookId))
+    const [primary] = await db.select({ id: characterLookAssets.id, assetId: characterLookAssets.assetId })
+      .from(characterLookAssets).where(and(roleRows, eq(characterLookAssets.role, role)))
+      .orderBy(asc(characterLookAssets.sortOrder), asc(characterLookAssets.createdAt), asc(characterLookAssets.id)).limit(1)
+    const defaultLook = and(eq(characterLooks.dramaId, dramaId), eq(characterLooks.characterId, entityId), eq(characterLooks.isDefault, true))
+    const expectedLook = look
+      ? exists(db.select({ id: characterLooks.id }).from(characterLooks).where(and(defaultLook, eq(characterLooks.id, lookId))))
+      : and(
+          notExists(db.select({ id: characterLooks.id }).from(characterLooks).where(defaultLook)),
+          notExists(db.select({ id: characterLooks.id }).from(characterLooks).where(and(
+            eq(characterLooks.id, lookId), or(ne(characterLooks.dramaId, dramaId), ne(characterLooks.characterId, entityId)),
+          ))),
+        )
+    const currentFront = db.select({ assetId: characterLookAssets.assetId }).from(characterLookAssets)
+      .where(and(roleRows, eq(characterLookAssets.role, 'reference')))
+      .orderBy(asc(characterLookAssets.sortOrder), asc(characterLookAssets.createdAt), asc(characterLookAssets.id)).limit(1)
+    const sameFront = expectedFrontAssetId === undefined ? undefined : eq(currentFront, expectedFrontAssetId)
+    const guard = db.update(characters).set({ updatedAt: characters.updatedAt }).where(and(where, allowed, expectedLook, sameFront))
+      .returning({ id: characters.id })
+    const mutations: Parameters<typeof writeDbBatch>[2] = []
+    if (!look) {
+      mutations.push(db.insert(characterLooks).values({
+        id: lookId, dramaId, characterId: entityId, name: DEFAULT_LOOK_NAME, isDefault: true,
+        createdAt: row.createdAt, updatedAt: now,
+      }).onConflictDoUpdate({ target: characterLooks.id, set: { isDefault: true, updatedAt: now } }))
+    }
+    if (primary) {
+      mutations.push(db.update(characterLookAssets).set({ assetId }).where(and(roleRows, eq(characterLookAssets.id, primary.id))))
+    } else {
+      mutations.push(db.insert(characterLookAssets).values({
+        id: `lookasset:card:${role}:${lookId}`, dramaId, lookId, assetId, role,
+        sortOrder: role === 'reference' ? 0 : 1, createdAt: now,
+      }).onConflictDoUpdate({ target: characterLookAssets.id, set: { assetId } }))
+    }
+
+    const displaced: ImageVersion[] = [{ slot, assetId: primary?.assetId }]
+    if (primary?.assetId !== assetId && role === 'reference' && source !== 'generation') {
+      mutations.push(db.delete(characterLookAssets).where(and(roleRows, eq(characterLookAssets.role, 'three_view'))))
+      for (const image of look?.assets ?? []) {
+        if (image.role === 'three_view') displaced.push({ slot: 'character_three_view', assetId: image.assetId })
+      }
+    }
+    if (await writeDbBatch(db, guard, mutations)) return displaced
+    if (expectedFrontAssetId !== undefined) {
+      throw new ImageGenError('REFERENCE_CHANGED', 'The front costume reference changed. Submit the three-view request again using the current reference.')
+    }
+    return null
+  }
+
+  if (binding.entity === 'prop') {
+    const where = and(eq(props.id, entityId), eq(props.dramaId, dramaId))
+    const [row] = await db.select().from(props).where(where)
+    if (!row) return null
+    const updated = await db.update(props).set({ imageAssetId: assetId, ...(row.imageAssetId !== assetId ? { updatedAt: now } : {}) })
+      .where(and(where, allowed)).returning({ id: props.id })
+    return updated.length ? [{ slot, assetId: row.imageAssetId }] : null
+  }
+
+  const where = and(eq(sets.id, entityId), eq(sets.dramaId, dramaId))
+  const [row] = await db.select().from(sets).where(where)
+  if (!row) return null
+  const { mainChanged, topReplaced } = setImageSourceChanges(row, { ...row, [binding.field]: assetId })
+  const updated = await db.update(sets).set({
+    [binding.field]: assetId,
+    ...(mainChanged ? { topViewAssetId: null } : {}),
+    ...(mainChanged || topReplaced ? { multiViewAssetId: null } : {}),
+    ...(row[binding.field] !== assetId ? { updatedAt: now } : {}),
+  }).where(and(where, allowed)).returning({ id: sets.id })
+  if (!updated.length) return null
+  const displaced: ImageVersion[] = [{ slot, assetId: row[binding.field] }]
+  if (mainChanged) displaced.push({ slot: 'set_top_view', assetId: row.topViewAssetId })
+  if (mainChanged || topReplaced) displaced.push({ slot: 'set_multi_view', assetId: row.multiViewAssetId })
+  return displaced
+}
+
 export function createEntityImageBindingApplier(deps: {
   db: Db
-  storage: ObjectStorage
   events: EventBus
   sourceUserId?: string
-}): (dramaId: string, binding: EntityImageBinding, assetId: string, source?: 'generation' | 'replacement') => Promise<boolean> {
-  const { db, storage, events, sourceUserId = LOCAL_USER_ID } = deps
-  const reaper = createAssetReaper(db, storage)
-  return async (dramaId, binding, assetId, source = 'generation') => {
+}) {
+  const { db, events, sourceUserId = LOCAL_USER_ID } = deps
+  return async (
+    dramaId: string, binding: EntityImageBinding, assetId: string,
+    source: ImageSource = 'generation', generation: { alternatives?: readonly string[]; expectedFrontAssetId?: string } = {},
+  ): Promise<boolean> => {
     if (binding.entity === 'shot' || binding.entity === 'productionShot' || binding.entity === 'productionImage') {
-      // 分镜/制片分镜在客户端 CRDT,服务端写不了对应字段:广播 assets 事件唤醒
-      // 各客户端的回填监听(useShotBindingBackfill),由客户端写 CRDT。
-      events.publish({
-        type: 'entities.changed',
-        dramaId,
-        kinds: ['assets'],
-        sourceUserId,
-      })
+      // 分镜与制片图由客户端写 CRDT。
+      events.publish({ type: 'entities.changed', dramaId, kinds: ['assets'], sourceUserId })
       return true
     }
-    if (binding.entity === 'character') {
-      const where = and(eq(characters.id, binding.entityId), eq(characters.dramaId, dramaId))
-      const row = (await db.select().from(characters).where(where))[0]
-      if (!row) return false
-      if (binding.field === 'lookAsset') {
-        // 定妆照/三视图的权威存储是默认造型表,不再回写 characters 旧列。
-        const look = await readDefaultLook(db, dramaId, binding.entityId)
-        const referenceAssetId = look?.assets.find((asset) => asset.role === 'reference')?.assetId
-        const threeViewAssetId = look?.assets.find((asset) => asset.role === 'three_view')?.assetId
-        const currentLookAssetId = binding.lookAssetRole === 'reference' ? referenceAssetId : threeViewAssetId
-        if (currentLookAssetId !== assetId) {
-          const priorLookAssetIds = [referenceAssetId, threeViewAssetId].filter(
-            (id): id is string => id !== undefined && id !== assetId,
-          )
-          await syncDefaultLook(db, {
-            dramaId,
-            characterId: binding.entityId,
-            stylingNote: look?.stylingNote ?? null,
-            referenceAssetId: binding.lookAssetRole === 'reference' ? assetId : (referenceAssetId ?? null),
-            threeViewAssetId: binding.lookAssetRole === 'three_view'
-              ? assetId
-              : source === 'replacement' ? null : (threeViewAssetId ?? null),
-            createdAt: row.createdAt,
-          })
-          for (const oldLookAssetId of new Set(priorLookAssetIds)) {
-            await reaper(oldLookAssetId)
-          }
-        }
-        events.publish({
-          type: 'entities.changed',
-          dramaId,
-          kinds: ['characters'],
-          sourceUserId,
-        })
-        return true
-      }
-      if (row.avatarAssetId !== assetId) {
-        await db
-          .update(characters)
-          .set({ avatarAssetId: assetId, updatedAt: Date.now() })
-          .where(where)
-        await reaper(row.avatarAssetId)
-      }
-      events.publish({
-        type: 'entities.changed',
-        dramaId,
-        kinds: ['characters'],
-        sourceUserId,
-      })
+    return withEntityImageWrite(db, dramaId, binding.entity, binding.entityId, async () => {
+      const displaced = await applyResourceImage(db, dramaId, binding, assetId, source, generation.expectedFrontAssetId)
+      if (!displaced) return false
+      const slot = resourceImageSlot(binding)
+      await recordEntityImageVersions(db, dramaId, sourceUserId, binding.entityId, [
+        ...displaced,
+        { slot, assetId },
+        ...(generation.alternatives ?? []).map((alternative) => ({ slot, assetId: alternative })),
+      ])
+      const kind = binding.entity === 'character' ? 'characters' : binding.entity === 'set' ? 'sets' : 'props'
+      events.publish({ type: 'entities.changed', dramaId, kinds: [kind], sourceUserId })
       return true
-    }
-    if (binding.entity === 'prop') {
-      const where = and(eq(props.id, binding.entityId), eq(props.dramaId, dramaId))
-      const row = (await db.select().from(props).where(where))[0]
-      if (!row) return false
-      if (row[binding.field] === assetId) {
-        events.publish({
-          type: 'entities.changed',
-          dramaId,
-          kinds: ['props'],
-          sourceUserId,
-        })
-        return true
-      }
-      const previous = row[binding.field]
-      await db.update(props).set({ [binding.field]: assetId, updatedAt: Date.now() }).where(where)
-      await reaper(previous)
-      events.publish({
-        type: 'entities.changed',
-        dramaId,
-        kinds: ['props'],
-        sourceUserId,
-      })
-      return true
-    }
-    if (binding.entity === 'set') {
-      const where = and(eq(sets.id, binding.entityId), eq(sets.dramaId, dramaId))
-      const row = (await db.select().from(sets).where(where))[0]
-      if (!row) return false
-      if (row[binding.field] === assetId) {
-        events.publish({
-          type: 'entities.changed',
-          dramaId,
-          kinds: ['sets'],
-          sourceUserId,
-        })
-        return true
-      }
-      const previous = row[binding.field]
-      const { mainChanged, topReplaced } = setImageSourceChanges(row, { ...row, [binding.field]: assetId })
-      await db.update(sets)
-        .set({
-          [binding.field]: assetId,
-          ...(mainChanged ? { topViewAssetId: null } : {}),
-          ...(mainChanged || topReplaced ? { multiViewAssetId: null } : {}),
-          updatedAt: Date.now(),
-        })
-        .where(where)
-      const orphaned = [
-        previous,
-        ...(mainChanged ? [row.topViewAssetId] : []),
-        ...(mainChanged || topReplaced ? [row.multiViewAssetId] : []),
-      ]
-      for (const oldAssetId of new Set(orphaned)) await reaper(oldAssetId)
-      events.publish({
-        type: 'entities.changed',
-        dramaId,
-        kinds: ['sets'],
-        sourceUserId,
-      })
-      return true
-    }
-    // 未识别的变体(解析器已拦截)不回填,不落到某个实体表的默认分支。
-    return false
+    })
   }
 }

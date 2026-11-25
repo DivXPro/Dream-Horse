@@ -1,6 +1,6 @@
 import { index, integer, primaryKey, sqliteTable, text, uniqueIndex } from 'drizzle-orm/sqlite-core'
 import { sql } from 'drizzle-orm'
-import type { DramaMedium, StageBlobRef } from '@dreamloom/script-core'
+import type { DramaMedium, ReplaceEntityImageCommand, StageBlobRef } from '@dreamloom/script-core'
 import { LOCAL_USER_ID } from '../local-user.js'
 
 /** 用户表:单机版只有一行固定本地用户(种子见 src/identity.ts)。 */
@@ -238,6 +238,18 @@ export const assets = sqliteTable('assets', {
   height: integer('height'),
   createdAt: integer('createdAt').notNull(),
 })
+
+export const entityImageVersions = sqliteTable('entity_image_versions', {
+  sequence: integer('sequence').primaryKey({ autoIncrement: true }),
+  dramaId: text('dramaId').notNull(),
+  userId: text('userId').notNull(),
+  entityId: text('entityId').notNull(),
+  slot: text('slot').$type<ReplaceEntityImageCommand['slot']>().notNull(),
+  assetId: text('assetId').notNull().references(() => assets.id, { onDelete: 'cascade' }),
+}, (t) => [
+  uniqueIndex('entity_image_versions_slot_asset_uidx').on(t.dramaId, t.slot, t.entityId, t.assetId),
+  index('entity_image_versions_asset_idx').on(t.assetId),
+])
 
 export const VIDEO_GEN_JOB_STATUSES = [
   'queued',

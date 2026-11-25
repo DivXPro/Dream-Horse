@@ -7,6 +7,7 @@ import {
 import type { Db } from '../db/index.js'
 import { assets, characters } from '../db/schema.js'
 import { readDefaultLook } from '../entities/looks.js'
+import type { EntityImageBinding } from './binding.js'
 import { ImageGenError } from './errors.js'
 import type { ImageGenService } from './service.js'
 
@@ -32,6 +33,10 @@ const composition = {
     three_view: '참조 이미지의 스타일링을 유지한다. 하나로 이어지는 단색 배경에 왼쪽부터 정면, 측면, 후면 전신을 배치한다. 인물 사이에는 여백을 두고, 겹치거나 잘리는 부분과 구분선, 테두리, 이음매가 없도록 한다.',
   },
 } as const
+
+export function isCharacterLookBinding(binding: EntityImageBinding | undefined): binding is Extract<EntityImageBinding, { field: 'lookAsset' }> {
+  return binding?.entity === 'character' && binding.field === 'lookAsset'
+}
 
 export async function createCharacterLookJob(
   db: Db,

@@ -5,7 +5,7 @@
  * dramaId is path-encoded.
  */
 
-import type { CharacterLookImageCommand, DramaContentLanguage, EntityImageJobCommand } from '@dreamloom/script-core'
+import type { CharacterLookImageCommand, DramaContentLanguage, EntityImageJobCommand, ReplaceEntityImageCommand } from '@dreamloom/script-core'
 
 export type ImageGenJobStatus = 'queued' | 'running' | 'finalizing' | 'succeeded' | 'failed'
 
@@ -21,15 +21,18 @@ export type ImageGenTargetType =
 
 /**
  * 图片回填绑定:job 完成时产物归属的字段。character/set/prop 由服务端
- * 回填(并回收旧图、广播变更);shot 在客户端 CRDT,服务端只广播 assets
+ * 回填、记录图片版本并广播变更。shot 在客户端 CRDT,服务端只广播 assets
  * 事件,由客户端回填监听(useShotBindingBackfill)写入 shot.assetId;
  * productionShot 同理(写入 productionShot.imageAssetId)。
  */
-export type EntityImageBinding =
+export type ResourceImageBinding =
   | { entity: 'character'; entityId: string; field: 'avatarAssetId' }
   | { entity: 'character'; entityId: string; field: 'lookAsset'; lookAssetRole: 'reference' | 'three_view' }
   | { entity: 'set'; entityId: string; field: 'imageAssetId' | 'topViewAssetId' | 'multiViewAssetId' }
   | { entity: 'prop'; entityId: string; field: 'imageAssetId' }
+
+export type EntityImageBinding =
+  | ResourceImageBinding
   | { entity: 'shot'; entityId: string; sceneId: string; expectedAssetId?: string }
   | { entity: 'productionShot'; entityId: string; sceneId: string }
   | {
@@ -186,6 +189,23 @@ async function request<T>(
 function base(baseUrl: string, dramaId: string): string {
   const root = baseUrl.replace(/\/+$/, '')
   return `${root}/dramas/${encodeURIComponent(dramaId)}/image-gen`
+}
+
+export async function listEntityImageVersions(
+  baseUrl: string, dramaId: string, kind: ResourceImageBinding['entity'], fetchFn: typeof fetch = fetch, entityId?: string,
+): Promise<ReplaceEntityImageCommand[]> {
+  const query = new URLSearchParams({ kind })
+  if (entityId !== undefined) query.set('entityId', entityId)
+  const payload = await request<{ versions: ReplaceEntityImageCommand[] }>(
+    fetchFn, 'GET', `${base(baseUrl, dramaId)}/entity-image-history?${query}`,
+  )
+  return payload.versions
+}
+
+export async function selectEntityImageVersion(
+  baseUrl: string, dramaId: string, command: ReplaceEntityImageCommand, fetchFn: typeof fetch = fetch,
+): Promise<void> {
+  await request(fetchFn, 'PUT', `${base(baseUrl, dramaId)}/entity-image-history`, command)
 }
 
 export async function listImageGenProviders(

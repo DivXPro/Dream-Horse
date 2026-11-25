@@ -671,6 +671,16 @@ export const ko: typeof zhCN = {
       cancelCreateDetail: '만들기를 취소하시겠어요? 저장하지 않은 정보는 사라집니다.',
       confirmDelete: '삭제 확인',
     },
+    imageHistory: {
+      loadFailed: '이미지를 불러올 수 없습니다.',
+      open: '이미지 기록',
+      close: '이미지 기록 닫기',
+      preview: 'V{{number}} 미리 보기',
+      previewCurrent: 'V{{number}} 미리 보기 (사용 중)',
+      newer: '최신 버전',
+      older: '이전 버전',
+      apply: '현재 이미지로 설정',
+    },
     cardGrid: {
       lookNoteLabel: '분장과 의상',
       lookNoteFallback: '스타일링 메모가 없습니다…',

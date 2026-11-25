@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import type { ReplaceEntityImageCommand } from '@dreamloom/script-core'
 import type { Icon as LucideIcon } from '@phosphor-icons/react'
 import { UploadSimple as ImageUp, CircleNotch as Loader2, ArrowsClockwise as RefreshCw, DotsThree, TShirt as Shirt, Sparkle as Sparkles, Trash as Trash2, UserCircleDashed, UsersThree } from '@phosphor-icons/react'
 import { cn } from '@/lib/utils'
@@ -24,12 +25,15 @@ import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { IconTooltipButton } from '@/components/ui/icon-tooltip'
 import { ImageArea } from './ImageArea.js'
 import type { ImagePreviewItem } from './ImageArea.js'
+import { EntityImageHistory, hasImageHistory, type EntityCardImageHistory } from './EntityImageHistory.js'
 import { EntityMultiViewImage } from './EntityMultiViewImage.js'
 import { SetImagePlaceholder } from './SetImagePlaceholder.js'
 import { ImageGenerationOverlay } from './ImageGenerationOverlay.js'
 import type { RefImageState } from '../imagegen/useImageGenJobs.js'
 import { isThreeViewImageBinding, type EntityImageBinding } from '../imagegen/api.js'
 import { useTranslation } from '../i18n/index.js'
+
+export type { EntityCardImageHistory } from './EntityImageHistory.js'
 
 /** Icon-labelled stat shown under the card media (e.g. Clapperboard + "2场"). */
 export type EntityCardStat = {
@@ -54,7 +58,7 @@ export type EntityCardGen = {
 
 export type EntityCardMultiView = {
   imageUrl?: string
-  onGenerate: () => void
+  onGenerate?: () => void
   onUpload?: (file: File) => void | Promise<void>
   onDelete?: () => void
 }
@@ -112,6 +116,7 @@ export type EntityCardItem = {
   placeholderVariant?: 'gradient' | 'dashed'
   imageUrl?: string
   previewImages?: readonly ImagePreviewItem[]
+  imageHistory?: Partial<Record<ReplaceEntityImageCommand['slot'], EntityCardImageHistory>>
   look?: EntityCardLook
   topView?: EntityCardMultiView
   multiView?: EntityCardMultiView
@@ -441,7 +446,7 @@ export function EntityCard({
   // 滑动高亮 pill),样式维持黑底半透;经 ImageArea 的 badge 槽渲染。服化道
   // 内两个视图常驻渲染但仅 hover 显现,三视图未生成时也可切入查看占位与生成入口。
   const lookViewSwitcher =
-    lookActive && (item.look?.imageUrl !== undefined || hasThreeView) ? (
+    lookActive && (item.look?.imageUrl !== undefined || hasThreeView || hasImageHistory(item.imageHistory?.character_three_view)) ? (
       <Tabs
         value={lookView}
         onValueChange={(value) => {
@@ -606,6 +611,38 @@ export function EntityCard({
   const gradientColor = item.placeholderColor ?? '#64748b'
   const gradient = `linear-gradient(${gradientColor} 0%, color-mix(in srgb, ${gradientColor} 68%, black) 100%)`
 
+  const historySlot = lookActive
+    ? (viewingThreeView ? 'character_three_view' : 'character_styling')
+    : item.imageHistory?.prop ? 'prop'
+      : item.imageHistory?.set_scout ? 'set_scout' : 'character_avatar'
+  const showSetViews = item.multiView !== undefined || item.topView !== undefined
+    || hasImageHistory(item.imageHistory?.set_top_view) || hasImageHistory(item.imageHistory?.set_multi_view)
+  const mediaOverlay = (
+    <>
+      {/* 名字叠在色块/图片上(角色);虚线占位(布景)的名字在卡身 */}
+      <ImageGenerationOverlay
+        busy={genRunning || uploadRunning}
+        status={mediaStatus}
+        statusTestId="media-job-status"
+      />
+      {item.placeholderVariant !== 'dashed' && (
+        <>
+          {/* 上传的照片明暗不可控,底部轻压暗保证白字可读;渐变占位本身够深 */}
+          {hasImage && (
+            <div className="pointer-events-none absolute inset-x-0 bottom-0 h-1/2 bg-gradient-to-t from-black/45 to-transparent" />
+          )}
+          {/* 纯文本,不拦截指针:hover/点击留给图片与浮层按钮 */}
+          <div className="pointer-events-none absolute inset-x-0 bottom-0 flex flex-col gap-0.5 p-3.5">
+            <span className="truncate text-base font-semibold text-white">{item.name}</span>
+            {item.meta !== undefined && !lookActive && (
+              <span className="truncate text-xs text-white/80">{item.meta}</span>
+            )}
+          </div>
+        </>
+      )}
+    </>
+  )
+
   return (
     <div
       className={cn(
@@ -686,97 +723,83 @@ export function EntityCard({
         {/* 媒体区内嵌(Laper):四周留白 + 正方形 + rounded-2xl */}
         <div className="p-2">
           <div className="relative aspect-square w-full overflow-hidden rounded-2xl">
-            {lookActive ? (
-              lookView === 'threeView' || lookImageUrl !== undefined ? (
-                /* 与分镜卡片同一 ImageArea:hover 出现预览钮,FLIP 全屏 lightbox;
-                   配对切换 pill 常驻(badge 槽),三视图未生成时显示占位。 */
-                <ImageArea
-                  imageUrl={lookImageUrl ?? null}
-                  alt={lookImageAlt}
-                  className="absolute inset-0"
-                  {...(lookView === 'threeView'
-                    ? { placeholder: t('entity.cardGrid.threeViewEmpty') }
-                    : {})}
-                  {...(item.previewImages !== undefined
-                    ? { previewImages: item.previewImages }
-                    : {})}
-                  {...(lookViewSwitcher !== undefined ? { badge: lookViewSwitcher } : {})}
-                  {...(lookHoverActions !== undefined ? { actions: lookHoverActions } : {})}
-                />
-              ) : (
-                <div
-                  data-placeholder-variant="gradient"
-                  className="flex h-full w-full flex-col items-center justify-center gap-1.5"
-                  style={{ background: gradient }}
-                >
-                  <Shirt className="size-10 text-white/50" />
-                  <span className="text-xs text-white/70">{t('entity.cardGrid.noStylingImage')}</span>
-                </div>
-              )
-            ) : item.imageUrl !== undefined ? (
-              item.multiView !== undefined ? (
-                <EntityMultiViewImage
-                  entityId={item.id}
-                  name={item.name}
-                  mainImageUrl={item.imageUrl}
-                  topView={item.topView ?? { onGenerate: item.multiView.onGenerate }}
-                  multiView={item.multiView}
-                  busy={genRunning || uploadRunning}
-                  mainActions={mainHoverActionButtons}
-                  {...(item.topView?.onUpload !== undefined
-                    ? { onUploadTop: () => topViewInputRef.current?.click() }
-                    : {})}
-                  {...(item.multiView.onUpload !== undefined
-                    ? { onUploadMulti: () => multiViewInputRef.current?.click() }
-                    : {})}
-                />
-              ) : (
-                <ImageArea
-                  imageUrl={item.imageUrl}
-                  alt={item.name}
-                  className="absolute inset-0"
-                  {...(item.previewImages !== undefined
-                    ? { previewImages: item.previewImages }
-                    : {})}
-                  {...(mainHoverActions !== undefined ? { actions: mainHoverActions } : {})}
-                />
-              )
-            ) : item.placeholderVariant === 'dashed' ? (
-              <div
-                data-placeholder-variant="dashed"
-                className="relative h-full w-full overflow-hidden rounded-xl border-2 border-dashed border-border bg-muted/40"
+            {!lookActive && showSetViews ? (
+              <EntityMultiViewImage
+                entityId={item.id}
+                name={item.name}
+                mainImageUrl={item.imageUrl}
+                topView={item.topView ?? (item.multiView?.onGenerate ? { onGenerate: item.multiView.onGenerate } : {})}
+                multiView={item.multiView ?? {}}
+                busy={genRunning || uploadRunning}
+                mainActions={mainHoverActionButtons}
+                history={item.imageHistory}
+                {...(item.topView?.onUpload !== undefined
+                  ? { onUploadTop: () => topViewInputRef.current?.click() }
+                  : {})}
+                {...(item.multiView?.onUpload !== undefined
+                  ? { onUploadMulti: () => multiViewInputRef.current?.click() }
+                  : {})}
               >
-                <SetImagePlaceholder />
-              </div>
+                {mediaOverlay}
+              </EntityMultiViewImage>
             ) : (
-              <div
-                data-placeholder-variant="gradient"
-                className="flex h-full w-full items-center justify-center"
-                style={{ background: gradient }}
-              >
-                <UserCircleDashed className="size-12 text-white/50" />
-              </div>
-            )}
-            {/* 名字叠在色块/图片上(角色);虚线占位(布景)的名字在卡身 */}
-            <ImageGenerationOverlay
-              busy={genRunning || uploadRunning}
-              status={mediaStatus}
-              statusTestId="media-job-status"
-            />
-            {item.placeholderVariant !== 'dashed' && (
-              <>
-                {/* 上传的照片明暗不可控,底部轻压暗保证白字可读;渐变占位本身够深 */}
-                {hasImage && (
-                  <div className="pointer-events-none absolute inset-x-0 bottom-0 h-1/2 bg-gradient-to-t from-black/45 to-transparent" />
+              <EntityImageHistory history={item.imageHistory?.[historySlot]} slot={historySlot} alt={lookActive ? lookImageAlt : item.name}>
+                {lookActive ? (
+                  lookView === 'threeView' || lookImageUrl !== undefined ? (
+                    /* 与分镜卡片同一 ImageArea:hover 出现预览钮,FLIP 全屏 lightbox;
+                       配对切换 pill 常驻(badge 槽),三视图未生成时显示占位。 */
+                    <ImageArea
+                      imageUrl={lookImageUrl ?? null}
+                      alt={lookImageAlt}
+                      className="absolute inset-0"
+                      {...(lookView === 'threeView'
+                        ? { placeholder: t('entity.cardGrid.threeViewEmpty') }
+                        : {})}
+                      {...(item.previewImages !== undefined
+                        ? { previewImages: item.previewImages }
+                        : {})}
+                      {...(lookViewSwitcher !== undefined ? { badge: lookViewSwitcher } : {})}
+                      {...(lookHoverActions !== undefined ? { actions: lookHoverActions } : {})}
+                    />
+                  ) : (
+                    <div
+                      data-placeholder-variant="gradient"
+                      className="flex h-full w-full flex-col items-center justify-center gap-1.5"
+                      style={{ background: gradient }}
+                    >
+                      {lookViewSwitcher}
+                      <Shirt className="size-10 text-white/50" />
+                      <span className="text-xs text-white/70">{t('entity.cardGrid.noStylingImage')}</span>
+                    </div>
+                  )
+                ) : item.imageUrl !== undefined ? (
+                  <ImageArea
+                    imageUrl={item.imageUrl}
+                    alt={item.name}
+                    className="absolute inset-0"
+                    {...(item.previewImages !== undefined
+                      ? { previewImages: item.previewImages }
+                      : {})}
+                    {...(mainHoverActions !== undefined ? { actions: mainHoverActions } : {})}
+                  />
+                ) : item.placeholderVariant === 'dashed' ? (
+                  <div
+                    data-placeholder-variant="dashed"
+                    className="relative h-full w-full overflow-hidden rounded-xl border-2 border-dashed border-border bg-muted/40"
+                  >
+                    <SetImagePlaceholder />
+                  </div>
+                ) : (
+                  <div
+                    data-placeholder-variant="gradient"
+                    className="flex h-full w-full items-center justify-center"
+                    style={{ background: gradient }}
+                  >
+                    <UserCircleDashed className="size-12 text-white/50" />
+                  </div>
                 )}
-                {/* 纯文本,不拦截指针:hover/点击留给图片与浮层按钮 */}
-                <div className="pointer-events-none absolute inset-x-0 bottom-0 flex flex-col gap-0.5 p-3.5">
-                  <span className="truncate text-base font-semibold text-white">{item.name}</span>
-                  {item.meta !== undefined && !lookActive && (
-                    <span className="truncate text-xs text-white/80">{item.meta}</span>
-                  )}
-                </div>
-              </>
+                {mediaOverlay}
+              </EntityImageHistory>
             )}
           </div>
         </div>

@@ -24,6 +24,7 @@ import { avatarPrompt } from '../components/entityPrompts.js'
 import { useAppRuntime } from '../runtime.js'
 import { useTranslation } from '../i18n/index.js'
 import { useImageGenJobs } from '../imagegen/useImageGenJobs.js'
+import { characterImageSlots, useEntityImageHistory } from '../imagegen/useEntityImageHistory.js'
 import { isThreeViewImageBinding } from '../imagegen/api.js'
 import { characterLookAssetId, saveCharacterStylingNote, updateCharacterLook } from '../entities/character-look.js'
 
@@ -83,6 +84,7 @@ export function CharactersView() {
   }, [entityStore, session])
 
   const characters = useMemo(() => entityStore.getCharacters(), [entityStore, version])
+  const imageHistory = useEntityImageHistory('character', characters, characterImageSlots)
   const stats = useMemo(
     () => computeDramaEntityStats(session),
     // version is the invalidation signal for session-derived data.
@@ -145,6 +147,7 @@ export function CharactersView() {
         ]
         return {
           id: character.id,
+          imageHistory: imageHistory.get(character.id) ?? {},
           name: character.name,
           ...(meta !== undefined ? { meta } : {}),
           subtitle:
@@ -216,7 +219,7 @@ export function CharactersView() {
             : {}),
         }
       }),
-    [visibleCharacters, stats, assetStore, imageGen, stateForRef, t, i18n.language],
+    [visibleCharacters, stats, assetStore, imageGen, stateForRef, imageHistory, t, i18n.language],
   )
 
   const graphNodes = useMemo(
@@ -298,7 +301,7 @@ export function CharactersView() {
   }
 
   /** 形象图链:点击直接以角色形象提示词生图(text-to-image),无弹窗。
-   *  binding 声明完成时服务端自动回填 avatarAssetId(并回收旧图)。 */
+   *  任务完成后服务端更新 avatarAssetId，并将产物保存在角色形象图的历史中。 */
   const generateAvatar = async (character: Character) => {
     if (imageGen === undefined) return
     await imageGenJobs.createJob({

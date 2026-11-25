@@ -1,7 +1,7 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify'
 import { and, asc, eq, inArray } from 'drizzle-orm'
 import { CharacterLookSchema, CharacterSchema, SetSchema, PropSchema, WorldbuildingSettingSchema, setImageSourceChanges } from '@dreamloom/script-core'
-import type { Character, EntityRelation, Set, Prop, WorldbuildingSetting } from '@dreamloom/script-core'
+import type { Character, EntityRelation, ReplaceEntityImageCommand, Set, Prop, WorldbuildingSetting } from '@dreamloom/script-core'
 import {
   assets,
   characterLookAssets,
@@ -21,6 +21,8 @@ import {
   syncDefaultLook,
   type CharacterLookDto,
 } from '../entities/looks.js'
+import { withEntityImageWrite } from '../entities/image-write.js'
+import { recordEntityImageVersions, removeEntityImageHistory, removeEntityImageVersion } from '../imagegen/history.js'
 import { createAssetReaper } from '../storage/reap.js'
 import type { EntityChangeKind } from '../realtime/event-bus.js'
 import { requireTenant } from '../tenancy.js'
@@ -149,11 +151,68 @@ function isEntityRelationDto(body: unknown): body is EntityRelation {
   )
 }
 
+type ImageSlotChange = {
+  slot: ReplaceEntityImageCommand['slot']
+  previous: string | null | undefined
+  current: string | null | undefined
+  keepWhenCleared?: boolean
+}
+
+function lookSlotChanges(
+  previous: Pick<CharacterLookDto, 'assets'> | undefined,
+  current: Pick<CharacterLookDto, 'assets'> | undefined,
+  switchedLook = false,
+): ImageSlotChange[] {
+  const oldReference = previous?.assets.find((a) => a.role === 'reference')?.assetId
+  const newReference = current?.assets.find((a) => a.role === 'reference')?.assetId
+  const slots = { reference: 'character_styling', three_view: 'character_three_view' } as const
+  return (['reference', 'three_view'] as const).flatMap<ImageSlotChange>((role) => {
+    const next = current?.assets.find((asset) => asset.role === role)?.assetId
+    const oldAssets = previous?.assets.filter((asset) => asset.role === role) ?? []
+    const keepWhenCleared = switchedLook || (role === 'three_view' && newReference !== undefined && oldReference !== newReference)
+    if (next === undefined) {
+      return oldAssets.map(({ assetId }) => ({ slot: slots[role], previous: assetId, current: next, keepWhenCleared }))
+    }
+    return [{ slot: slots[role], previous: oldAssets[0]?.assetId, current: next, keepWhenCleared }]
+  })
+}
+
 // ─── Routes ──────────────────────────────────────────────────────────────────
 
 export function entityRoutes(app: FastifyInstance) {
   const db = app.db
   const reaper = createAssetReaper(db, app.storage)
+
+  function editCard(
+    kind: 'character' | 'set' | 'prop',
+    handler: (request: FastifyRequest, reply: FastifyReply) => Promise<unknown>,
+  ) {
+    return (request: FastifyRequest, reply: FastifyReply) => {
+      const { dramaId, id } = request.params as { dramaId: string; id: string }
+      return withEntityImageWrite(db, dramaId, kind, id, () => handler(request, reply))
+    }
+  }
+
+  async function saveImageChanges(request: FastifyRequest, entityId: string, changes: ImageSlotChange[]) {
+    const { dramaId, userId } = requireTenant(request)
+    const versions = changes.flatMap(({ slot, previous, current, keepWhenCleared }) =>
+      current || keepWhenCleared ? [{ slot, assetId: previous }, { slot, assetId: current }] : [],
+    )
+    await recordEntityImageVersions(db, dramaId, userId, entityId, versions)
+    for (const { slot, previous, current, keepWhenCleared } of changes) {
+      if (previous && !current && !keepWhenCleared) {
+        await removeEntityImageVersion(db, dramaId, entityId, slot, previous)
+        await reaper(previous)
+      }
+    }
+  }
+
+  async function releaseImages(
+    dramaId: string, kind: 'character' | 'set' | 'prop', entityId: string, current: (string | null)[],
+  ) {
+    const history = await removeEntityImageHistory(db, dramaId, kind, entityId)
+    for (const assetId of new globalThis.Set([...current, ...history])) await reaper(assetId)
+  }
 
   // 写成功后广播「哪些类别脏了」;Agent 工具经 inject 走同批路由,一并覆盖。
   const publishChanged = (request: FastifyRequest, kinds: EntityChangeKind[]) => {
@@ -238,7 +297,7 @@ export function entityRoutes(app: FastifyInstance) {
 
   // PUT /api/dramas/:dramaId/characters/:id/looks/:lookId (upsert)
   // 数据层多造型入口;本期前端只编辑默认造型。
-  app.put('/api/dramas/:dramaId/characters/:id/looks/:lookId', async (request, reply) => {
+  app.put('/api/dramas/:dramaId/characters/:id/looks/:lookId', editCard('character', async (request, reply) => {
     const { dramaId, id, lookId } = request.params as { dramaId: string; id: string; lookId: string }
     const body = request.body
     if (typeof body !== 'object' || body === null) return invalidBody(reply, 'invalid look body')
@@ -288,6 +347,8 @@ export function entityRoutes(app: FastifyInstance) {
       await db.select().from(characterLooks).where(and(eq(characterLooks.id, lookId), eq(characterLooks.dramaId, dramaId)))
     )[0]
     if (prior && prior.characterId !== id) return invalidBody(reply, 'look does not belong to this character')
+    const editsDefault = b['isDefault'] || prior?.isDefault
+    const previousDefault = editsDefault ? await readDefaultLook(db, dramaId, id) : undefined
     if (b['isDefault']) {
       await db
         .update(characterLooks)
@@ -323,18 +384,21 @@ export function entityRoutes(app: FastifyInstance) {
         })),
       )
     }
+    const looks = await listCharacterLooks(db, dramaId, id)
+    if (editsDefault) {
+      const currentDefault = looks.find((look) => look.isDefault)
+      await saveImageChanges(request, id, lookSlotChanges(previousDefault, currentDefault, previousDefault?.id !== currentDefault?.id))
+    }
     publishChanged(request, ['characters'])
-    return { look: (await listCharacterLooks(db, dramaId, id)).find((look) => look.id === lookId) ?? null }
-  })
+    return { look: looks.find((look) => look.id === lookId) ?? null }
+  }))
 
   // PUT /api/dramas/:dramaId/characters/:id (upsert, body is full Character)
-  app.put('/api/dramas/:dramaId/characters/:id', async (request, reply) => {
+  app.put('/api/dramas/:dramaId/characters/:id', editCard('character', async (request, reply) => {
     const { dramaId, id } = request.params as { dramaId: string; id: string }
     const parsed = CharacterSchema.safeParse(request.body)
     if (!parsed.success) return invalidBody(reply, 'invalid character body')
     const c = parsed.data
-    // Fetch the pre-existing row first (the upsert below can't tell us what
-    // this update is replacing) so we can reap any asset it orphans.
     const prior = (
       await db
         .select()
@@ -356,13 +420,10 @@ export function entityRoutes(app: FastifyInstance) {
       createdAt: c.createdAt,
       updatedAt: c.createdAt,
     }
-    await db
-      .insert(characters)
-      .values(values)
-      .onConflictDoUpdate({
-        target: characters.id,
-        set: { ...values, updatedAt: Date.now() },
-      })
+    const written = await db.insert(characters).values(values).onConflictDoUpdate({
+      target: characters.id, set: { ...values, updatedAt: Date.now() }, setWhere: eq(characters.dramaId, dramaId),
+    }).returning({ id: characters.id })
+    if (written.length === 0) return reply.code(404).send({ error: { code: 'NOT_FOUND', message: 'entity not found' } })
     // 角色更新只同步默认造型的说明与标准图片，保留额外卖点图。
     await syncDefaultLook(db, {
       dramaId,
@@ -372,18 +433,16 @@ export function entityRoutes(app: FastifyInstance) {
       threeViewAssetId: c.look?.assets.find((asset) => asset.role === 'three_view')?.assetId ?? null,
       createdAt: c.createdAt,
     })
-    // Reap is a no-op when the row still references the same asset (or when
-    // the id was never uploaded). New entities have no prior row.
-    if (prior) {
-      await reaper(prior.avatarAssetId)
-      for (const asset of priorLook?.assets ?? []) await reaper(asset.assetId)
-    }
+    await saveImageChanges(request, id, [
+      { slot: 'character_avatar', previous: prior?.avatarAssetId, current: values.avatarAssetId },
+      ...lookSlotChanges(priorLook, c.look),
+    ])
     publishChanged(request, ['characters'])
     return reply.code(204).send()
-  })
+  }))
 
   // DELETE /api/dramas/:dramaId/characters/:id
-  app.delete('/api/dramas/:dramaId/characters/:id', async (request, reply) => {
+  app.delete('/api/dramas/:dramaId/characters/:id', editCard('character', async (request, reply) => {
     const { dramaId, id } = request.params as { dramaId: string; id: string }
     const prior = (
       await db
@@ -417,12 +476,11 @@ export function entityRoutes(app: FastifyInstance) {
       .delete(characters)
       .where(and(eq(characters.dramaId, dramaId), eq(characters.id, id)))
     if (prior) {
-      await reaper(prior.avatarAssetId)
-      for (const assetId of lookAssetIds) await reaper(assetId)
+      await releaseImages(dramaId, 'character', id, [prior.avatarAssetId, ...lookAssetIds])
     }
     publishChanged(request, ['characters'])
     return reply.code(204).send()
-  })
+  }))
 
   // GET /api/dramas/:dramaId/sets/relations
   app.get('/api/dramas/:dramaId/sets/relations', async (request) => {
@@ -479,7 +537,7 @@ export function entityRoutes(app: FastifyInstance) {
   })
 
   // PUT /api/dramas/:dramaId/sets/:id (upsert, body is full Set)
-  app.put('/api/dramas/:dramaId/sets/:id', async (request, reply) => {
+  app.put('/api/dramas/:dramaId/sets/:id', editCard('set', async (request, reply) => {
     const { dramaId, id } = request.params as { dramaId: string; id: string }
     const parsed = SetSchema.safeParse(request.body)
     if (!parsed.success) return invalidBody(reply, 'invalid set body')
@@ -505,24 +563,22 @@ export function entityRoutes(app: FastifyInstance) {
       createdAt: l.createdAt,
       updatedAt: l.createdAt,
     }
-    await db
-      .insert(sets)
-      .values(values)
-      .onConflictDoUpdate({
-        target: sets.id,
-        set: { ...values, updatedAt: Date.now() },
-      })
-    if (prior) {
-      await reaper(prior.imageAssetId)
-      await reaper(prior.topViewAssetId)
-      await reaper(prior.multiViewAssetId)
-    }
+    const written = await db.insert(sets).values(values).onConflictDoUpdate({
+      target: sets.id, set: { ...values, updatedAt: Date.now() }, setWhere: eq(sets.dramaId, dramaId),
+    }).returning({ id: sets.id })
+    if (written.length === 0) return reply.code(404).send({ error: { code: 'NOT_FOUND', message: 'entity not found' } })
+    const replacedMain = mainChanged && nextImageAssetId !== null
+    await saveImageChanges(request, id, [
+      { slot: 'set_scout', previous: prior?.imageAssetId, current: values.imageAssetId },
+      { slot: 'set_top_view', previous: prior?.topViewAssetId, current: values.topViewAssetId, keepWhenCleared: replacedMain },
+      { slot: 'set_multi_view', previous: prior?.multiViewAssetId, current: values.multiViewAssetId, keepWhenCleared: replacedMain || topReplaced },
+    ])
     publishChanged(request, ['sets'])
     return reply.code(204).send()
-  })
+  }))
 
   // DELETE /api/dramas/:dramaId/sets/:id
-  app.delete('/api/dramas/:dramaId/sets/:id', async (request, reply) => {
+  app.delete('/api/dramas/:dramaId/sets/:id', editCard('set', async (request, reply) => {
     const { dramaId, id } = request.params as { dramaId: string; id: string }
     const prior = (
       await db
@@ -533,14 +589,10 @@ export function entityRoutes(app: FastifyInstance) {
     await db
       .delete(sets)
       .where(and(eq(sets.dramaId, dramaId), eq(sets.id, id)))
-    if (prior) {
-      await reaper(prior.imageAssetId)
-      await reaper(prior.topViewAssetId)
-      await reaper(prior.multiViewAssetId)
-    }
+    if (prior) await releaseImages(dramaId, 'set', id, [prior.imageAssetId, prior.topViewAssetId, prior.multiViewAssetId])
     publishChanged(request, ['sets'])
     return reply.code(204).send()
-  })
+  }))
 
   // GET /api/dramas/:dramaId/props
   app.get('/api/dramas/:dramaId/props', async (request) => {
@@ -551,7 +603,7 @@ export function entityRoutes(app: FastifyInstance) {
   })
 
   // PUT /api/dramas/:dramaId/props/:id (upsert, body is full Prop)
-  app.put('/api/dramas/:dramaId/props/:id', async (request, reply) => {
+  app.put('/api/dramas/:dramaId/props/:id', editCard('prop', async (request, reply) => {
     const { dramaId, id } = request.params as { dramaId: string; id: string }
     const parsed = PropSchema.safeParse(request.body)
     if (!parsed.success) return invalidBody(reply, 'invalid prop body')
@@ -563,8 +615,6 @@ export function entityRoutes(app: FastifyInstance) {
         return invalidBody(reply, 'prop image asset does not belong to drama')
       }
     }
-    // Fetch the pre-existing row first (the upsert below can't tell us what
-    // this update is replacing) so we can reap any asset it orphans.
     const prior = (await db.select().from(props).where(and(eq(props.id, id), eq(props.dramaId, dramaId))))[0]
     const values = { id, dramaId, name: p.name, category: p.category ?? null,
       description: p.description ?? null, imageAssetId: p.imageAssetId ?? null,
@@ -575,20 +625,20 @@ export function entityRoutes(app: FastifyInstance) {
       target: props.id, set: values, setWhere: eq(props.dramaId, dramaId),
     }).returning({ id: props.id })
     if (written.length === 0) return reply.code(404).send({ error: { code: 'NOT_FOUND', message: 'prop not found' } })
-    if (prior) await reaper(prior.imageAssetId)
+    await saveImageChanges(request, id, [{ slot: 'prop', previous: prior?.imageAssetId, current: values.imageAssetId }])
     publishChanged(request, ['props'])
     return reply.code(204).send()
-  })
+  }))
 
   // DELETE /api/dramas/:dramaId/props/:id
-  app.delete('/api/dramas/:dramaId/props/:id', async (request, reply) => {
+  app.delete('/api/dramas/:dramaId/props/:id', editCard('prop', async (request, reply) => {
     const { dramaId, id } = request.params as { dramaId: string; id: string }
     const prior = (await db.select().from(props).where(and(eq(props.id, id), eq(props.dramaId, dramaId))))[0]
     await db.delete(props).where(and(eq(props.dramaId, dramaId), eq(props.id, id)))
-    if (prior) await reaper(prior.imageAssetId)
+    if (prior) await releaseImages(dramaId, 'prop', id, [prior.imageAssetId])
     publishChanged(request, ['props'])
     return reply.code(204).send()
-  })
+  }))
 
   app.get('/api/dramas/:dramaId/worldbuilding-settings', async (request) => {
     const { dramaId } = request.params as { dramaId: string }

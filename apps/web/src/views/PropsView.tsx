@@ -12,6 +12,7 @@ import { EntityEditDrawer } from '../components/EntityEditDrawer.js'
 import { useAppRuntime } from '../runtime.js'
 import { useTranslation } from '@/i18n/index.js'
 import { useImageGenJobs } from '../imagegen/useImageGenJobs.js'
+import { propImageSlots, useEntityImageHistory } from '../imagegen/useEntityImageHistory.js'
 
 /**
  * Props overview + 清单: a field-mapped sibling of SetsView. Props have
@@ -39,6 +40,7 @@ export function PropsView() {
   }, [entityStore])
 
   const props = useMemo(() => entityStore.getProps(), [entityStore, version])
+  const imageHistory = useEntityImageHistory('prop', props, propImageSlots)
 
   // 生成结果的字段回填在服务端完成(job binding),SSE 刷新后新图自然出现;
   // 本视图只渲染字段。
@@ -55,6 +57,7 @@ export function PropsView() {
     () =>
       props.map((prop) => ({
         id: prop.id,
+        imageHistory: imageHistory.get(prop.id) ?? {},
         name: prop.name,
         meta: prop.category || t('script.mentionCard.uncategorized'),
         subtitle:
@@ -79,7 +82,7 @@ export function PropsView() {
             }
           : { hideGen: true }),
       })),
-    [props, assetStore, imageGen, stateForRef, t],
+    [props, assetStore, imageGen, stateForRef, imageHistory, t],
   )
 
   const createProp = () => {

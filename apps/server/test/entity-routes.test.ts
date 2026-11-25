@@ -1,7 +1,7 @@
 import { existsSync, mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { afterAll, beforeAll, expect, test } from 'vitest'
+import { afterAll, beforeAll, expect, test, vi } from 'vitest'
 import { eq } from 'drizzle-orm'
 import type { FastifyInstance } from 'fastify'
 import { buildServer } from '../src/server.js'
@@ -10,6 +10,7 @@ import {
   characterLookAssets,
   characterLooks,
   characters,
+  entityImageVersions,
   worldbuildingSettings,
 } from '../src/db/schema.js'
 import { createLocalObjectStorage } from '../src/storage/local.js'
@@ -351,7 +352,10 @@ test('character looks keep one default and nested look saves update the current 
     id: 'look_alt',
     stylingNote: '最终造型',
   })
-  expect(looks.find((look) => look.isDefault)?.assets.some((asset) => asset.assetId === 'look_asset_c')).toBe(true)
+  expect(looks.find((look) => look.isDefault)?.assets.map((asset) => asset.assetId)).toEqual(['look_asset_c'])
+  expect(looks.find((look) => look.id === 'look_default_char_looks')?.assets.map((asset) => asset.assetId)).toEqual(['look_asset_a'])
+  expect(new Set((await app.db.select().from(entityImageVersions).where(eq(entityImageVersions.entityId, base.id)))
+    .map((version) => version.assetId))).toEqual(new Set(['look_asset_a', 'look_asset_b', 'look_asset_c']))
 })
 
 test('PUT /characters/:id upserts (overwrites existing row)', async () => {
@@ -572,18 +576,18 @@ function putProp(dramaId: string, body: Record<string, unknown>) {
   return app.inject({ method: 'PUT', url: `/api/dramas/${dramaId}/props/${body.id}`, payload: body })
 }
 
-test('replacing a character avatar reaps the old asset', async () => {
+test('replacing a character avatar retains the old image bytes', async () => {
   await seedAsset('reap_a', 'character_avatar')
   await seedAsset('reap_b', 'character_avatar')
   await putCharacter('w-reap', { id: 'c_avatar', name: 'X', color: 'slate', avatarAssetId: 'reap_a', createdAt: 1 })
   await putCharacter('w-reap', { id: 'c_avatar', name: 'X', color: 'slate', avatarAssetId: 'reap_b', createdAt: 1 })
-  expect(await assetRow('reap_a')).toBeUndefined()
-  expect(existsSync(join(assetsDir, 'reap_a'))).toBe(false)
+  expect(await assetRow('reap_a')).toBeDefined()
+  expect(existsSync(join(assetsDir, 'reap_a'))).toBe(true)
   expect(await assetRow('reap_b')).toBeDefined()
   expect(existsSync(join(assetsDir, 'reap_b'))).toBe(true)
 })
 
-test('updating a character styling asset reaps the old one', async () => {
+test('updating a character styling asset retains the old one', async () => {
   await seedAsset('reap_style_a', 'character_styling')
   await seedAsset('reap_style_b', 'character_styling')
   await putCharacter('w-reap', {
@@ -600,7 +604,7 @@ test('updating a character styling asset reaps the old one', async () => {
     look: { id: 'look_default_c_style', name: '默认造型', isDefault: true, assets: [{ assetId: 'reap_style_b', role: 'reference', sortOrder: 0 }] },
     createdAt: 1,
   })
-  expect(await assetRow('reap_style_a')).toBeUndefined()
+  expect(await assetRow('reap_style_a')).toBeDefined()
   expect(await assetRow('reap_style_b')).toBeDefined()
 })
 
@@ -635,18 +639,79 @@ test('deleting a set reaps its image asset', async () => {
   expect(existsSync(join(assetsDir, 'reap_loc'))).toBe(false)
 })
 
-test('replacing a prop image reaps the old asset, and deletion reaps the rest', async () => {
+test('replacing a prop image retains the old asset until the prop is deleted', async () => {
   await seedAsset('reap_prop_a', 'prop_image')
   await seedAsset('reap_prop_b', 'prop_image')
   await putProp('w-reap', { id: 'p_reap', name: '怀表', imageAssetId: 'reap_prop_a', createdAt: 1 })
   await putProp('w-reap', { id: 'p_reap', name: '怀表', imageAssetId: 'reap_prop_b', createdAt: 1 })
-  expect(await assetRow('reap_prop_a')).toBeUndefined()
-  expect(existsSync(join(assetsDir, 'reap_prop_a'))).toBe(false)
+  expect(await assetRow('reap_prop_a')).toBeDefined()
+  expect(existsSync(join(assetsDir, 'reap_prop_a'))).toBe(true)
   expect(await assetRow('reap_prop_b')).toBeDefined()
   const del = await app.inject({ method: 'DELETE', url: '/api/dramas/w-reap/props/p_reap' })
   expect(del.statusCode).toBe(204)
+  expect(await assetRow('reap_prop_a')).toBeUndefined()
+  expect(existsSync(join(assetsDir, 'reap_prop_a'))).toBe(false)
   expect(await assetRow('reap_prop_b')).toBeUndefined()
   expect(existsSync(join(assetsDir, 'reap_prop_b'))).toBe(false)
+})
+
+test.each(['prop', 'character_styling'] as const)('restore cannot resurrect a removed %s image after reading its bytes', async (slot) => {
+  const assetId = 'cleared_' + slot
+  const id = 'raced_' + slot
+  const isProp = slot === 'prop'
+  await seedAsset(assetId, isProp ? 'prop_image' : 'character_styling')
+  const entity = { id, name: 'R', createdAt: 1 }
+  if (isProp) await putProp('w-reap', { ...entity, imageAssetId: assetId })
+  else await putCharacter('w-reap', {
+    ...entity, color: 'slate', look: { id: 'look_default_' + id, name: '默认造型', isDefault: true,
+      assets: [{ role: 'reference', assetId, sortOrder: 0 }] },
+  })
+  let didRead!: () => void
+  let resume!: () => void
+  const read = new Promise<void>(resolve => { didRead = resolve })
+  const paused = new Promise<void>(resolve => { resume = resolve })
+  const get = app.storage.get.bind(app.storage)
+  const spy = vi.spyOn(app.storage, 'get').mockImplementationOnce(async key => {
+    const bytes = await get(key)
+    didRead()
+    await paused
+    return bytes
+  })
+  try {
+    const restore = app.inject({
+      method: 'PUT', url: '/api/dramas/w-reap/image-gen/entity-image-history', payload: { entityId: id, slot, assetId },
+    }).then(response => response)
+    await read
+    if (isProp) await putProp('w-reap', entity)
+    else {
+      await app.inject({ method: 'DELETE', url: '/api/dramas/w-reap/characters/' + id })
+      await putCharacter('w-reap', { ...entity, color: 'slate' })
+    }
+    resume()
+    expect((await restore).statusCode).toBe(404)
+    const kind = isProp ? 'props' : 'characters'
+    const response = await app.inject({ method: 'GET', url: '/api/dramas/w-reap/' + kind })
+    const current = response.json()[kind].find((row: { id: string }) => row.id === id)
+    if (isProp) expect(current.imageAssetId).toBeUndefined()
+    else expect(current.look.assets).toEqual([])
+  } finally {
+    resume()
+    spy.mockRestore()
+  }
+})
+
+test('explicitly clearing a prop removes the displayed version and keeps earlier choices', async () => {
+  for (const id of ['prop_saved', 'prop_removed']) await seedAsset(id, 'prop_image')
+  const body = { id: 'p_clear', name: '怀表', createdAt: 1 }
+  await putProp('w-reap', { ...body, imageAssetId: 'prop_saved' })
+  await putProp('w-reap', { ...body, imageAssetId: 'prop_removed' })
+  await putProp('w-reap', body)
+  const history = await app.db.select({ assetId: entityImageVersions.assetId }).from(entityImageVersions)
+    .where(eq(entityImageVersions.entityId, body.id))
+  expect(history).toEqual([{ assetId: 'prop_saved' }])
+  expect(await assetRow('prop_removed')).toBeUndefined()
+  const list = await app.inject({ method: 'GET', url: '/api/dramas/w-reap/props' })
+  expect(list.json().props.find((item: { id: string }) => item.id === body.id)).not.toHaveProperty('imageAssetId')
 })
 
 test('an asset shared by two props is kept until the last reference is gone', async () => {
@@ -663,17 +728,18 @@ test('an asset shared by two props is kept until the last reference is gone', as
   expect(existsSync(join(assetsDir, 'reap_prop_shared'))).toBe(false)
 })
 
-test('set multi-view replacement and deletion reap only orphaned assets', async () => {
+test('set multi-view history is retained until the set is deleted', async () => {
   await seedAsset('reap_loc_main', 'set_image')
   await seedAsset('reap_loc_multi_a', 'set_image')
   await seedAsset('reap_loc_multi_b', 'set_image')
   const base = { id: 'loc_multi_reap', name: '码头', imageAssetId: 'reap_loc_main', createdAt: 1 }
   await putSet('w-reap', { ...base, multiViewAssetId: 'reap_loc_multi_a' })
   await putSet('w-reap', { ...base, multiViewAssetId: 'reap_loc_multi_b' })
-  expect(await assetRow('reap_loc_multi_a')).toBeUndefined()
+  expect(await assetRow('reap_loc_multi_a')).toBeDefined()
   expect(await assetRow('reap_loc_main')).toBeDefined()
   await app.inject({ method: 'DELETE', url: '/api/dramas/w-reap/sets/loc_multi_reap' })
   expect(await assetRow('reap_loc_main')).toBeUndefined()
+  expect(await assetRow('reap_loc_multi_a')).toBeUndefined()
   expect(await assetRow('reap_loc_multi_b')).toBeUndefined()
 })
 
@@ -701,7 +767,7 @@ test('set main replacement clears derived fields even when stale ids are submitt
   expect(row.topViewAssetId).toBeUndefined()
   expect(row.multiViewAssetId).toBeUndefined()
   for (const id of ['reap_main_old', 'reap_main_top', 'reap_main_multi']) {
-    expect(await assetRow(id)).toBeUndefined()
+    expect(await assetRow(id)).toBeDefined()
   }
   expect(await assetRow('reap_main_new')).toBeDefined()
 })
@@ -718,8 +784,8 @@ test('set top replacement clears multi-view, while top deletion preserves it', a
   let row = res.json().sets.find((item: { id: string }) => item.id === base.id)
   expect(row).toMatchObject({ imageAssetId: 'reap_top_main', topViewAssetId: 'reap_top_b' })
   expect(row.multiViewAssetId).toBeUndefined()
-  expect(await assetRow('reap_top_a')).toBeUndefined()
-  expect(await assetRow('reap_top_multi')).toBeUndefined()
+  expect(await assetRow('reap_top_a')).toBeDefined()
+  expect(await assetRow('reap_top_multi')).toBeDefined()
 
   await seedAsset('reap_top_multi_kept', 'set_image')
   await putSet('w-reap', { ...base, topViewAssetId: 'reap_top_b', multiViewAssetId: 'reap_top_multi_kept' })

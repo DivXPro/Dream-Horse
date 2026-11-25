@@ -1,42 +1,34 @@
-import { and, count, eq, or } from 'drizzle-orm'
+import { and, eq, notInArray, notExists, or } from 'drizzle-orm'
 import type { Db } from '../db/index.js'
-import { assets, characterLookAssets, characters, sets, props } from '../db/schema.js'
+import { assets, characterLookAssets, characters, entityImageVersions, sets, props } from '../db/schema.js'
+import type { AssetType } from './assets.js'
 import type { ObjectStorage } from './types.js'
 
+// The drama document and production jobs hold references outside the entity tables.
+const documentAssetTypes: AssetType[] = ['storyboard_shot', 'production_shot', 'production_image', 'production_video']
+
+export function assetRetentionMessage(type: AssetType): string {
+  if (documentAssetTypes.includes(type)) return 'production and storyboard assets are owned by the drama document and cannot be deleted here'
+  return 'asset is still referenced by a character, set or prop'
+}
+
 /**
- * Whether any character/set/prop still references `assetId`. Checks are
- * global (not drama-scoped) because asset ids are unique across the app —
- * a cross-drama reference is still a live reference we must respect.
+ * Asset IDs are global. Include references from any drama and guard the
+ * deletion itself so a concurrent write cannot lose its saved image.
  */
-export async function assetIsReferenced(db: Db, assetId: string): Promise<boolean> {
-  const characterHits = await db
-    .select({ n: count() })
-    .from(characters)
-    .where(eq(characters.avatarAssetId, assetId))
-  const setHits = await db
-    .select({ n: count() })
-    .from(sets)
-    .where(
-      or(
-        eq(sets.imageAssetId, assetId),
-        eq(sets.topViewAssetId, assetId),
-        eq(sets.multiViewAssetId, assetId),
-      ),
-    )
-  const propHits = await db
-    .select({ n: count() })
-    .from(props)
-    .where(eq(props.imageAssetId, assetId))
-  const lookHits = await db
-    .select({ n: count() })
-    .from(characterLookAssets)
-    .where(eq(characterLookAssets.assetId, assetId))
-  return (
-    (characterHits[0]?.n ?? 0) +
-    (setHits[0]?.n ?? 0) +
-    (propHits[0]?.n ?? 0) +
-    (lookHits[0]?.n ?? 0)
-  ) > 0
+export async function deleteUnreferencedAsset(db: Db, assetId: string, dramaId?: string): Promise<boolean> {
+  const deleted = await db.delete(assets).where(and(
+    eq(assets.id, assetId), dramaId === undefined ? undefined : eq(assets.dramaId, dramaId),
+    notInArray(assets.type, documentAssetTypes),
+    notExists(db.select({ id: characters.id }).from(characters).where(eq(characters.avatarAssetId, assetId))),
+    notExists(db.select({ id: sets.id }).from(sets).where(or(
+      eq(sets.imageAssetId, assetId), eq(sets.topViewAssetId, assetId), eq(sets.multiViewAssetId, assetId),
+    ))),
+    notExists(db.select({ id: props.id }).from(props).where(eq(props.imageAssetId, assetId))),
+    notExists(db.select({ id: characterLookAssets.id }).from(characterLookAssets).where(eq(characterLookAssets.assetId, assetId))),
+    notExists(db.select({ id: entityImageVersions.assetId }).from(entityImageVersions).where(eq(entityImageVersions.assetId, assetId))),
+  )).returning({ id: assets.id })
+  return deleted.length > 0
 }
 
 /**
@@ -49,11 +41,7 @@ export async function assetIsReferenced(db: Db, assetId: string): Promise<boolea
  */
 export function createAssetReaper(db: Db, storage: ObjectStorage) {
   return async function reapAssetIfOrphan(assetId: string | null | undefined): Promise<void> {
-    if (!assetId) return
-    const rows = await db.select({ id: assets.id }).from(assets).where(eq(assets.id, assetId))
-    if (rows.length === 0) return
-    if (await assetIsReferenced(db, assetId)) return
-    await db.delete(assets).where(and(eq(assets.id, assetId)))
+    if (!assetId || !await deleteUnreferencedAsset(db, assetId)) return
     try {
       await storage.delete(assetId)
     } catch {

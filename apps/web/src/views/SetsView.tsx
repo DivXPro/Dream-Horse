@@ -20,6 +20,7 @@ import { useTranslation } from '@/i18n/index.js'
 import { errorText } from '@/i18n/ui-error.js'
 import { useSetImageUpload } from '../entities/useSetImageUpload.js'
 import { useImageGenJobs } from '../imagegen/useImageGenJobs.js'
+import { setImageSlots, useEntityImageHistory } from '../imagegen/useEntityImageHistory.js'
 
 /**
  * Sets overview + 清单: a field-mapped sibling of CharactersView. Sets have
@@ -54,6 +55,7 @@ export function SetsView() {
   }, [entityStore, session])
 
   const sets = useMemo(() => entityStore.getSets(), [entityStore, version])
+  const imageHistory = useEntityImageHistory('set', sets, setImageSlots)
   const stats = useMemo(
     () => computeDramaEntityStats(session),
     // version is the invalidation signal for session-derived data.
@@ -138,6 +140,7 @@ export function SetsView() {
         const setStats = stats.sets.get(set.id)
         return {
           id: set.id,
+          imageHistory: imageHistory.get(set.id) ?? {},
           name: set.name,
           subtitle:
             set.description !== undefined && set.description !== ''
@@ -152,13 +155,13 @@ export function SetsView() {
           ...(set.imageAssetId !== undefined
             ? { imageUrl: assetStore.url(set.imageAssetId) }
             : {}),
-          ...(imageGen !== undefined && set.imageAssetId !== undefined
+          ...((imageGen && set.imageAssetId) || set.topViewAssetId || set.multiViewAssetId
             ? {
                 topView: {
                   ...(set.topViewAssetId !== undefined
                     ? { imageUrl: assetStore.url(set.topViewAssetId) }
                     : {}),
-                  onGenerate: () => submitTopView(set),
+                  ...(imageGen && set.imageAssetId ? { onGenerate: () => submitTopView(set) } : {}),
                   onUpload: (file) => uploadSetImage(set.id, 'top_view', file),
                   ...(set.topViewAssetId !== undefined
                     ? { onDelete: () => deleteTopView(set) }
@@ -168,7 +171,7 @@ export function SetsView() {
                   ...(set.multiViewAssetId !== undefined
                     ? { imageUrl: assetStore.url(set.multiViewAssetId) }
                     : {}),
-                  onGenerate: () => submitMultiView(set),
+                  ...(imageGen && set.imageAssetId ? { onGenerate: () => submitMultiView(set) } : {}),
                   onUpload: (file) => uploadSetImage(set.id, 'multi_view', file),
                   ...(set.multiViewAssetId !== undefined
                     ? { onDelete: () => deleteMultiView(set) }
@@ -203,7 +206,7 @@ export function SetsView() {
             : {}),
         }
       }),
-    [visibleSets, stats, assetStore, imageGen, stateForRef, uploadSetImage, t],
+    [visibleSets, stats, assetStore, imageGen, stateForRef, imageHistory, uploadSetImage, t],
   )
 
   const createSet = () => {

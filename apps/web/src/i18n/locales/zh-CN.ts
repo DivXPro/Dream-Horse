@@ -669,6 +669,16 @@ export const zhCN = {
       cancelCreateDetail: '确定取消创建吗？未保存的信息将丢失。',
       confirmDelete: '确认删除',
     },
+    imageHistory: {
+      loadFailed: '这张图片加载失败',
+      open: '图片历史',
+      close: '收起图片历史',
+      preview: '预览 V{{number}}',
+      previewCurrent: '预览 V{{number}}（当前使用）',
+      newer: '较新的版本',
+      older: '较早的版本',
+      apply: '设为当前',
+    },
     cardGrid: {
       lookNoteLabel: '服化道描述',
       lookNoteFallback: '暂无服化道描述…',

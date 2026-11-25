@@ -672,6 +672,16 @@ export const ja: typeof zhCN = {
       cancelCreateDetail: '作成を中止しますか？保存されていない情報は失われます。',
       confirmDelete: '削除する',
     },
+    imageHistory: {
+      loadFailed: '画像を読み込めませんでした。',
+      open: '画像の履歴',
+      close: '画像の履歴を閉じる',
+      preview: 'V{{number}} をプレビュー',
+      previewCurrent: 'V{{number}} をプレビュー（使用中）',
+      newer: '新しいバージョン',
+      older: '以前のバージョン',
+      apply: 'この画像を使用',
+    },
     cardGrid: {
       lookNoteLabel: '衣装・メイクの描写',
       lookNoteFallback: '衣装・メイクの描写はまだありません…',

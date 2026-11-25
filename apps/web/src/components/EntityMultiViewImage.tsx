@@ -14,7 +14,8 @@ import { IconSwap } from '@/components/ui/icon-swap'
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { IconTooltipButton } from '@/components/ui/icon-tooltip'
 import { ImageArea } from './ImageArea.js'
-import type { EntityCardMultiView } from './EntityCardGrid.js'
+import { EntityImageHistory } from './EntityImageHistory.js'
+import type { EntityCardItem, EntityCardMultiView } from './EntityCardGrid.js'
 import { useTranslation } from '../i18n/index.js'
 
 export function EntityMultiViewImage({
@@ -27,10 +28,14 @@ export function EntityMultiViewImage({
   mainActions,
   onUploadTop,
   onUploadMulti,
+  history,
+  children,
 }: {
   entityId: string
   name: string
-  mainImageUrl: string
+  mainImageUrl: string | undefined
+  history: EntityCardItem['imageHistory']
+  children?: React.ReactNode
   topView: EntityCardMultiView
   multiView: EntityCardMultiView
   busy: boolean
@@ -41,9 +46,11 @@ export function EntityMultiViewImage({
   const { t } = useTranslation()
   const hasTopView = topView.imageUrl !== undefined
   const hasMultiView = multiView.imageUrl !== undefined
-  const [view, setView] = useState<'main' | 'top' | 'multi'>(
-    hasMultiView ? 'multi' : hasTopView ? 'top' : 'main',
-  )
+  // Upload-only cards open on the scout photo. Generated views take
+  // precedence on cards that support the generation workflow.
+  const preferDerived = !mainImageUrl || topView.onGenerate !== undefined || multiView.onGenerate !== undefined
+  const preferredView = preferDerived && hasMultiView ? 'multi' : preferDerived && hasTopView ? 'top' : 'main'
+  const [view, setView] = useState<'main' | 'top' | 'multi'>(preferredView)
   const [confirmView, setConfirmView] = useState<'top' | 'multi' | null>(null)
   const selectedView = useRef(false)
   const previousViews = useRef({ hasTopView, hasMultiView })
@@ -54,18 +61,18 @@ export function EntityMultiViewImage({
       const removed = (current === 'top' && previous.hasTopView && !hasTopView)
         || (current === 'multi' && previous.hasMultiView && !hasMultiView)
       if (selectedView.current && !removed) return current
-      return hasMultiView ? 'multi' : hasTopView ? 'top' : 'main'
+      return preferredView
     })
-  }, [hasMultiView, hasTopView])
+  }, [hasMultiView, hasTopView, preferredView])
   const imageUrl =
-    view === 'main' ? mainImageUrl : view === 'top' ? (topView.imageUrl ?? null) : (multiView.imageUrl ?? null)
+    view === 'main' ? (mainImageUrl ?? null) : view === 'top' ? (topView.imageUrl ?? null) : (multiView.imageUrl ?? null)
   const imageAlt = view === 'multi'
     ? t('entity.multiView.altMultiView', { name })
     : view === 'top'
       ? t('entity.multiView.altTopView', { name })
       : name
   const previewImages = [
-    { url: mainImageUrl, alt: name },
+    ...(mainImageUrl ? [{ url: mainImageUrl, alt: name }] : []),
     ...(hasTopView ? [{ url: topView.imageUrl!, alt: t('entity.multiView.altTopView', { name }) }] : []),
     ...(hasMultiView
       ? [{ url: multiView.imageUrl!, alt: t('entity.multiView.altMultiView', { name }) }]
@@ -74,8 +81,8 @@ export function EntityMultiViewImage({
   const requestGenerate = (kind: 'top' | 'multi') => {
     const hasImage = kind === 'top' ? hasTopView : hasMultiView
     if (hasImage) setConfirmView(kind)
-    else if (kind === 'top') topView.onGenerate()
-    else multiView.onGenerate()
+    else if (kind === 'top') topView.onGenerate?.()
+    else multiView.onGenerate?.()
   }
   const viewTabs = [
     ['main', t('entity.multiView.scoutTab'), `multi-view-main-${entityId}`],
@@ -123,7 +130,7 @@ export function EntityMultiViewImage({
   )
 
   const actions = busy ? undefined : (
-    <div className="nodrag absolute right-2 bottom-2 z-10 flex items-center gap-1 opacity-0 transition-opacity group-hover:opacity-100">
+    <div className="nodrag absolute right-2 bottom-2 z-10 flex items-center gap-1 opacity-0 transition-opacity focus-within:opacity-100 group-hover:opacity-100">
       {view === 'main' && mainActions}
       {activeFacet !== undefined && activeHasImage && activeFacet.onDelete !== undefined && (
         <IconTooltipButton
@@ -145,7 +152,7 @@ export function EntityMultiViewImage({
           <ImageUp />
         </IconTooltipButton>
       )}
-      {activeFacet !== undefined && (
+      {activeFacet.onGenerate && (
         <IconTooltipButton
           label={
             activeHasImage
@@ -162,17 +169,21 @@ export function EntityMultiViewImage({
     </div>
   )
 
+  const slot = view === 'main' ? 'set_scout' : view === 'top' ? 'set_top_view' : 'set_multi_view'
   return (
     <>
-      <ImageArea
-        imageUrl={imageUrl}
-        alt={imageAlt}
-        placeholder={t('entity.multiView.emptyView', { label: viewLabel })}
-        className="absolute inset-0"
-        previewImages={previewImages}
-        badge={badge}
-        {...(actions !== undefined ? { actions } : {})}
-      />
+      <EntityImageHistory history={history?.[slot]} slot={slot} alt={imageAlt}>
+        <ImageArea
+          imageUrl={imageUrl}
+          alt={imageAlt}
+          placeholder={t('entity.multiView.emptyView', { label: viewLabel })}
+          className="absolute inset-0"
+          previewImages={previewImages}
+          badge={badge}
+          {...(actions !== undefined ? { actions } : {})}
+        />
+        {children}
+      </EntityImageHistory>
       <AlertDialog open={confirmView !== null} onOpenChange={(open) => {
         if (!open) setConfirmView(null)
       }}>
@@ -194,8 +205,8 @@ export function EntityMultiViewImage({
               onClick={() => {
                 const target = confirmView
                 setConfirmView(null)
-                if (target === 'top') topView.onGenerate()
-                else if (target === 'multi') multiView.onGenerate()
+                if (target === 'top') topView.onGenerate?.()
+                else if (target === 'multi') multiView.onGenerate?.()
               }}
             >
               {t('entity.multiView.confirmReroll')}

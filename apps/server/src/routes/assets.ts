@@ -1,7 +1,7 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify'
 import { and, eq } from 'drizzle-orm'
 import { assets } from '../db/schema.js'
-import { assetIsReferenced } from '../storage/reap.js'
+import { assetRetentionMessage, deleteUnreferencedAsset } from '../storage/reap.js'
 import {
   ASSET_TYPES,
   isAssetType,
@@ -124,18 +124,11 @@ export function assetRoutes(app: FastifyInstance, opts: { maxUploadBytes?: numbe
       .where(and(eq(assets.id, id), eq(assets.dramaId, dramaId)))
     const row = rows[0]
     if (!row) return notFound(reply, 'asset not found')
-    // Production/storyboard assets are referenced only from inside the drama
-    // Loro snapshot, which the server cannot query — refuse rather than break
-    // a doc that still points at them.
-    if (row.type === 'storyboard_shot' || row.type === 'production_shot' || row.type === 'production_image' || row.type === 'production_video') {
-      return conflict(reply, 'ASSET_IN_USE', 'production and storyboard assets are owned by the drama document and cannot be deleted here')
-    }
-    if (await assetIsReferenced(db, row.id)) {
-      return conflict(reply, 'ASSET_IN_USE', 'asset is still referenced by a character, set or prop')
+    if (!await deleteUnreferencedAsset(db, row.id, dramaId)) {
+      return conflict(reply, 'ASSET_IN_USE', assetRetentionMessage(row.type))
     }
     // Row first, object second: on a storage failure we leave an orphan blob
     // that no route can reach (they all key off the row), never a dangling row.
-    await db.delete(assets).where(and(eq(assets.id, id), eq(assets.dramaId, dramaId)))
     await storage.delete(row.id)
     publishChanged(request)
     return reply.code(204).send()

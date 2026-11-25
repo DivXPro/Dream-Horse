@@ -671,6 +671,16 @@ export const fr: typeof zhCN = {
       cancelCreateDetail: 'Abandonner cette création ? Les informations non enregistrées seront perdues.',
       confirmDelete: 'Confirmer la suppression',
     },
+    imageHistory: {
+      loadFailed: 'Impossible de charger cette image.',
+      open: 'Historique des images',
+      close: 'Fermer l’historique des images',
+      preview: 'Aperçu de V{{number}}',
+      previewCurrent: 'Aperçu de V{{number}} (version actuelle)',
+      newer: 'Versions plus récentes',
+      older: 'Versions précédentes',
+      apply: 'Utiliser cette version',
+    },
     cardGrid: {
       lookNoteLabel: 'Stylisme et costumes',
       lookNoteFallback: 'Aucune note de stylisme pour le moment…',

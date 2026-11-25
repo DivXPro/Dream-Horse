@@ -676,6 +676,16 @@ export const ru: typeof zhCN = {
       cancelCreateDetail: 'Отменить создание? Несохранённые данные будут потеряны.',
       confirmDelete: 'Удалить',
     },
+    imageHistory: {
+      loadFailed: 'Не удалось загрузить изображение.',
+      open: 'История изображений',
+      close: 'Закрыть историю изображений',
+      preview: 'Посмотреть V{{number}}',
+      previewCurrent: 'Посмотреть V{{number}} (текущая версия)',
+      newer: 'Более новые версии',
+      older: 'Более ранние версии',
+      apply: 'Сделать текущей',
+    },
     cardGrid: {
       lookNoteLabel: 'Грим и костюм',
       lookNoteFallback: 'Описания грима и костюма пока нет…',

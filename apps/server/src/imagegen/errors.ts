@@ -1,4 +1,5 @@
 export type ImageGenErrorCode = 'PROVIDER_ERROR' | 'PROVIDER_NOT_CONFIGURED' | 'INVALID_REQUEST' | 'REFERENCE_REQUIRED'
+  | 'REFERENCE_CHANGED' | 'VERSION_NOT_FOUND'
 
 export class ImageGenError extends Error {
   constructor(

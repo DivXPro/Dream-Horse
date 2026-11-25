@@ -47,7 +47,7 @@ async function assetsForLooks(db: Db, lookIds: string[]): Promise<Map<string, Ch
     .select()
     .from(characterLookAssets)
     .where(inArray(characterLookAssets.lookId, lookIds))
-    .orderBy(asc(characterLookAssets.sortOrder), asc(characterLookAssets.createdAt))
+    .orderBy(asc(characterLookAssets.sortOrder), asc(characterLookAssets.createdAt), asc(characterLookAssets.id))
   for (const row of rows) {
     const list = grouped.get(row.lookId) ?? []
     list.push({ assetId: row.assetId, role: row.role, sortOrder: row.sortOrder })
@@ -119,9 +119,8 @@ export async function readDefaultLook(
 }
 
 /**
- * Create/refresh a character's default look. Only the stable mapped rows are
- * touched, so explicitly-added frontal/multi-reference assets survive normal
- * character saves.
+ * Update the displayed image for each role. Normal saves preserve additional
+ * images; clearing a role removes every image that could become its cover.
  */
 export async function syncDefaultLook(
   db: Db,
@@ -188,45 +187,32 @@ export async function syncDefaultLook(
     await db.insert(characterLooks).values(values)
   }
 
-  const syncAsset = async (
-    rowId: string,
-    assetId: string | null,
-    role: CharacterLookAssetRole,
-    sortOrder: number,
-  ) => {
+  const syncAsset = async (assetId: string | null, role: CharacterLookAssetRole, sortOrder: number) => {
+    const where = and(
+      eq(characterLookAssets.dramaId, input.dramaId),
+      eq(characterLookAssets.lookId, id),
+      eq(characterLookAssets.role, role),
+    )
     if (assetId === null) {
-      await db
-        .delete(characterLookAssets)
-        .where(and(eq(characterLookAssets.id, rowId), eq(characterLookAssets.dramaId, input.dramaId)))
+      await db.delete(characterLookAssets).where(where)
       return
     }
-    const priorAsset = (
-      await db
-        .select()
-        .from(characterLookAssets)
-        .where(and(eq(characterLookAssets.id, rowId), eq(characterLookAssets.dramaId, input.dramaId)))
-    )[0]
-    const assetValues = {
-      id: rowId,
-      dramaId: input.dramaId,
-      lookId: id,
-      assetId,
-      role,
-      sortOrder,
-      createdAt: priorAsset?.createdAt ?? now,
-    }
-    if (priorAsset) {
-      await db
-        .update(characterLookAssets)
-        .set(assetValues)
-        .where(and(eq(characterLookAssets.id, rowId), eq(characterLookAssets.dramaId, input.dramaId)))
+    const [current] = await db.select().from(characterLookAssets).where(where)
+      .orderBy(asc(characterLookAssets.sortOrder), asc(characterLookAssets.createdAt), asc(characterLookAssets.id)).limit(1)
+    if (current) {
+      if (current.assetId === assetId) return
+      const currentRow = and(where, eq(characterLookAssets.id, current.id))
+      await db.update(characterLookAssets).set({ assetId }).where(currentRow)
     } else {
-      await db.insert(characterLookAssets).values(assetValues)
+      await db.insert(characterLookAssets).values({
+        id: `lookasset:card:${role}:${id}`, dramaId: input.dramaId, lookId: id,
+        assetId, role, sortOrder, createdAt: now,
+      }).onConflictDoUpdate({ target: characterLookAssets.id, set: { assetId } })
     }
   }
 
-  await syncAsset(defaultReferenceAssetRowId(input.characterId), input.referenceAssetId, 'reference', 0)
-  await syncAsset(defaultThreeViewAssetRowId(input.characterId), input.threeViewAssetId, 'three_view', 1)
+  await syncAsset(input.referenceAssetId, 'reference', 0)
+  await syncAsset(input.threeViewAssetId, 'three_view', 1)
 }
 
 export function isLookAssetRole(value: unknown): value is CharacterLookAssetRole {

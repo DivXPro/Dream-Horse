@@ -260,6 +260,7 @@ export function ImageArea({
       {actions}
       {imageUrl && showPreviewButton && (
         <IconTooltipButton
+          data-image-preview=""
           label={t('media.imageArea.preview')}
           className="nodrag absolute right-2 top-2 bg-black/50! text-white opacity-0 transition-opacity hover:bg-black/50! hover:text-white/60! group-hover:opacity-100 focus-visible:opacity-100"
           onClick={(event) => {
