@@ -250,6 +250,8 @@ test('服化道三视图:有定妆照后 hover 浮层追加生成,以定妆照�
   expect(String(posted[0].prompt)).toContain('林萧三视图定妆照')
   expect(String(posted[0].prompt)).toContain('三个完整全身像')
   expect(String(posted[0].prompt)).toContain('从左到右依次为正面、侧面、背面')
+  expect(String(posted[0].prompt)).toContain('共用连续的纯色背景')
+  expect(String(posted[0].prompt)).toContain('无分隔线')
   expect(String(posted[0].prompt)).toContain('禁止只生成两人或缺失视角')
   expect(String(posted[0].prompt)).toContain('身体完整无裁切')
   expect(screen.queryByRole('dialog')).toBeNull()
