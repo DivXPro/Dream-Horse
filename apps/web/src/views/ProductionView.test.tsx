@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event'
 import { Group as KonvaGroup } from 'konva/lib/Group'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import { ThemeProvider } from 'next-themes'
+import type { Viewport } from '@xyflow/react'
 import {
   createEpisode,
   createId,
@@ -35,6 +36,7 @@ import { toast } from 'sonner'
 const xyflowMocks = vi.hoisted(() => ({
   updateNodeInternals: vi.fn(),
   connectionHandlers: vi.fn(),
+  viewportChangeHandler: vi.fn<(handler?: (viewport: Viewport) => void) => void>(),
   fitView: vi.fn(),
   zoomTo: vi.fn(),
 }))
@@ -168,6 +170,9 @@ vi.mock('@xyflow/react', async () => {
     zoomOnPinch,
     zoomOnScroll,
     deleteKeyCode,
+    defaultViewport,
+    fitView,
+    onViewportChange,
     children,
   }: {
     nodes: MockFlowNode[]
@@ -217,9 +222,14 @@ vi.mock('@xyflow/react', async () => {
     zoomOnPinch?: boolean
     zoomOnScroll?: boolean
     deleteKeyCode?: string | string[] | null
+    defaultViewport?: Viewport
+    fitView?: boolean
+    onViewportChange?: (viewport: Viewport) => void
     children?: React.ReactNode
   }) => {
+    const [initialView] = React.useState(() => ({ defaultViewport, fitView }))
     xyflowMocks.connectionHandlers({ onConnect, isValidConnection })
+    xyflowMocks.viewportChangeHandler(onViewportChange)
     React.useEffect(() => {
       onInit?.({
         screenToFlowPosition: ({ x, y }) => ({ x: x - 20, y: y - 30 }),
@@ -272,6 +282,8 @@ vi.mock('@xyflow/react', async () => {
         data-zoom-on-pinch={zoomOnPinch}
         data-zoom-on-scroll={zoomOnScroll}
         data-delete-key={JSON.stringify(deleteKeyCode)}
+        data-initial-viewport={JSON.stringify(initialView.defaultViewport) ?? ''}
+        data-initial-fit-view={initialView.fitView}
       >
         <button
           type="button"
@@ -519,8 +531,12 @@ afterEach(cleanup)
 afterEach(() => {
   konvaMocks.findOne.mockReset()
   konvaMocks.transformerNodes.mockClear()
+  xyflowMocks.viewportChangeHandler.mockClear()
   xyflowMocks.fitView.mockClear()
   xyflowMocks.zoomTo.mockClear()
+  for (const key of Object.keys(localStorage)) {
+    if (key.startsWith('dreamloom:production-viewport:')) localStorage.removeItem(key)
+  }
 })
 
 beforeEach(() => {
@@ -820,6 +836,35 @@ async function openRollBudget(roll: ProductionRoll) {
 }
 
 describe('ProductionView 场次导航与泳道', () => {
+  test('切换场次和重新加载时恢复各自的画布缩放与平移', async () => {
+    const { session, entityStore } = makeWorld()
+    addRoll(session, { sceneId: 'scene_001' as SceneId })
+    addRoll(session, { sceneId: 'scene_002' as SceneId })
+
+    const firstViewport = { x: -245, y: 72, zoom: 0.76 }
+    const secondViewport = { x: 120, y: -36, zoom: 1.2 }
+    const selectScene = (scene: string) => fireEvent.click(screen.getByTestId(`scene-rail-item-${scene}`))
+    const moveViewport = (viewport: Viewport) => xyflowMocks.viewportChangeHandler.mock.lastCall?.[0]?.(viewport)
+    const { unmount } = renderView(session, entityStore)
+    const canvas = await screen.findByTestId('react-flow')
+    expect(canvas).toHaveAttribute('data-initial-fit-view', 'true')
+    moveViewport(firstViewport)
+
+    selectScene('scene_002')
+    expect(screen.getByTestId('react-flow')).toHaveAttribute('data-initial-viewport', '')
+    moveViewport(secondViewport)
+
+    selectScene('scene_001')
+    expect(screen.getByTestId('react-flow')).toHaveAttribute('data-initial-viewport', JSON.stringify(firstViewport))
+    selectScene('scene_002')
+    unmount()
+    renderView(session, entityStore)
+
+    const reloadedCanvas = await screen.findByTestId('react-flow')
+    expect(reloadedCanvas).toHaveAttribute('data-initial-viewport', JSON.stringify(secondViewport))
+    expect(reloadedCanvas).toHaveAttribute('data-initial-fit-view', 'false')
+  })
+
   test('面板不重复显示导航标题与计数', async () => {
     const { session, entityStore } = makeWorld()
     renderView(session, entityStore)

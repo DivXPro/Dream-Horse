@@ -10,6 +10,7 @@ import {
   type NodeTypes,
   type OnNodesChange,
   type ReactFlowInstance,
+  type Viewport,
   SelectionMode,
   useInternalNode,
   useReactFlow,
@@ -163,6 +164,22 @@ function ProductionCanvasZoomControl() {
 const CANVAS_INSERT_MARGIN = 20
 const CANVAS_TOOLBAR_CLEARANCE = 72
 
+function readCanvasViewport(key: string): Viewport | undefined {
+  try {
+    const stored = globalThis.localStorage?.getItem(key)
+    if (!stored) return undefined
+
+    const viewport = JSON.parse(stored) as Viewport | null
+    if (viewport && Number.isFinite(viewport.x) && Number.isFinite(viewport.y) &&
+      Number.isFinite(viewport.zoom) && viewport.zoom > 0) {
+      return viewport
+    }
+  } catch {
+    // A malformed entry or unavailable storage leaves the canvas on its default view.
+  }
+  return undefined
+}
+
 function RevealCanvasCard({ nodeId, force, onRevealed }: {
   nodeId: string
   force: boolean
@@ -247,7 +264,7 @@ export function ProductionView() {
  */
 function ProductionWorkspace({ initialPosition }: { initialPosition: ProductionPosition | null }) {
   const { t } = useTranslation()
-  const { session, entityStore, assetStore, imageGen, videoGen, productionPosition } = useAppRuntime()
+  const { dramaId, session, entityStore, assetStore, imageGen, videoGen, productionPosition } = useAppRuntime()
   const { route, navigate } = useHashRoute()
   const [position, setPosition] = useState(initialPosition)
   const routeEpisodeId = route.name === 'production' ? route.episodeId : undefined
@@ -401,6 +418,21 @@ function ProductionWorkspace({ initialPosition }: { initialPosition: ProductionP
     currentInput?.rolls[0] ??
     null
   const selectedRollId = selectedRoll?.id ?? null
+  const viewportKey = selectedRollId !== null && episodeId !== undefined && currentSceneId !== null
+    ? `dreamloom:production-viewport:${JSON.stringify([dramaId, episodeId, currentSceneId])}`
+    : undefined
+  const initialViewport = useMemo(
+    () => viewportKey === undefined ? undefined : readCanvasViewport(viewportKey),
+    [viewportKey],
+  )
+  const saveViewport = useCallback((viewport: Viewport) => {
+    if (viewportKey === undefined) return
+    try {
+      globalThis.localStorage?.setItem(viewportKey, JSON.stringify(viewport))
+    } catch {
+      // The canvas remains interactive when storage is blocked or full.
+    }
+  }, [viewportKey])
   const isProductionRoute = route.name === 'production'
   useEffect(() => {
     if (!isProductionRoute || episodeId === undefined || currentSceneId === null) return
@@ -1708,6 +1740,7 @@ function ProductionWorkspace({ initialPosition }: { initialPosition: ProductionP
               >
                 <ProductionFlowContext.Provider value={flowContext}>
                   <ReactFlow
+                    key={viewportKey}
                     nodes={canvasNodes}
                     edges={rfEdges}
                     nodeTypes={nodeTypes}
@@ -1753,7 +1786,9 @@ function ProductionWorkspace({ initialPosition }: { initialPosition: ProductionP
                       stroke: 'var(--canvas-edge)',
                       strokeWidth: 2,
                     }}
-                    fitView
+                    {...(initialViewport && { defaultViewport: initialViewport })}
+                    onViewportChange={saveViewport}
+                    fitView={initialViewport === undefined}
                     minZoom={0.2}
                     maxZoom={1.5}
                     proOptions={{ hideAttribution: true }}
