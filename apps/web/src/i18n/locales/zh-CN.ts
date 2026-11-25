@@ -361,6 +361,7 @@ export const zhCN = {
       generateCharacterImage: '生成角色形象',
       generateSetImage: '生成布景图片',
       generatePropImage: '生成道具图片',
+      replaceEntityImage: '替换实体图片',
       generateStoryboardImage: '生成分镜画面',
       listVideoProviders: '查询视频能力',
       createVideoJob: '发起视频任务',

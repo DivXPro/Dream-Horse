@@ -40,7 +40,7 @@ function makeImageGenFetch(
     if (url.includes('/image-gen/providers')) {
       return jsonResponse({ providers: [], defaultProvider: null })
     }
-    if (url.includes('/image-gen/agent-jobs') && init?.method === 'POST') {
+    if (url.includes('/image-gen/entity-image-jobs') && init?.method === 'POST') {
       const body = JSON.parse(String(init.body)) as Record<string, unknown>
       posted.push(body)
       const status = result.status ?? 'running'
@@ -51,7 +51,16 @@ function makeImageGenFetch(
           provider: 'mock',
           model: null,
           status,
-          request: body,
+          request: {
+            refId: body.entityId,
+            targetAssetType: 'set_image',
+            binding: {
+              entity: 'set',
+              entityId: body.entityId,
+              field: body.kind === 'scout' ? 'imageAssetId'
+                : body.kind === 'top_view' ? 'topViewAssetId' : 'multiViewAssetId',
+            },
+          },
           assetIds: status === 'succeeded' ? [`asset_generated_${posted.length}`] : null,
           error: status === 'failed' ? { code: 'GENERATION_FAILED', message: result.error ?? '生成失败' } : null,
           createdAt: Date.now(),
@@ -79,33 +88,14 @@ test('首次生成多视角时自动生成俯视图，成功后再以主图和�
   fireEvent.click(await within(card).findByRole('button', { name: '生成多视角' }))
   expect(screen.queryByRole('alertdialog')).toBeNull()
   await waitFor(() => expect(posted).toHaveLength(2))
-  expect(posted[0]).toMatchObject({
-    mode: 'image_to_image',
-    targetAssetType: 'set_image',
-    refId: 'set_001',
-    referenceAssetIds: ['asset_test'],
-    size: { width: 1024, height: 1024 },
-    binding: { entity: 'set', entityId: 'set_001', field: 'topViewAssetId' },
-  })
-  expect(String(posted[0]?.prompt)).toContain('俯视布局图')
-  expect(posted[1]).toMatchObject({
-    mode: 'image_to_image',
-    targetAssetType: 'set_image',
-    refId: 'set_001',
-    referenceAssetIds: ['asset_test', 'asset_generated_1'],
-    size: { width: 1024, height: 1024 },
-    binding: { entity: 'set', entityId: 'set_001', field: 'multiViewAssetId' },
-    brief: {
-      references: ['布景「旧货码头」堪景图', '布景「旧货码头」俯视布局图'],
-    },
-  })
-  expect(String(posted[1]?.prompt)).toContain('全景、正面、侧面、俯视')
+  expect(posted[0]).toEqual({ entityId: 'set_001', kind: 'top_view' })
+  expect(posted[1]).toEqual({ entityId: 'set_001', kind: 'multi_view', topViewJobId: 'job_1' })
 })
 
 test('多视角任务提交失败时显示服务端错误并恢复生成入口', async () => {
   const baseFetch = makeImageGenFetch([])
   const fetchFn = vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
-    if (String(input).includes('/image-gen/agent-jobs') && init?.method === 'POST') {
+    if (String(input).includes('/image-gen/entity-image-jobs') && init?.method === 'POST') {
       return Promise.resolve(
         jsonResponse({ error: { code: 'INVALID_BODY', message: '参考图不可用' } }, 400),
       )
@@ -151,7 +141,7 @@ test('自动俯视图生成失败时停止接力，不提交多视角任务', as
   const errorDialog = await screen.findByRole('alertdialog')
   expect(errorDialog).toHaveTextContent('俯视布局失败')
   expect(posted).toHaveLength(1)
-  expect(posted[0]).toMatchObject({ binding: { field: 'topViewAssetId' } })
+  expect(posted[0]).toEqual({ entityId: 'set_001', kind: 'top_view' })
   fireEvent.click(within(errorDialog).getByRole('button', { name: '关闭' }))
   expect(await within(card).findByRole('button', { name: '生成多视角' })).toBeEnabled()
 })
@@ -309,10 +299,7 @@ test('多视角任务失败后重试直接重发派生链，不打开主图弹�
   await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull())
   expect(screen.queryByRole('dialog')).toBeNull()
   await waitFor(() => expect(posted).toHaveLength(1))
-  expect(posted[0]).toMatchObject({
-    referenceAssetIds: ['asset_main', 'asset_top'],
-    binding: { entity: 'set', entityId: 'set_001', field: 'multiViewAssetId' },
-  })
+  expect(posted[0]).toEqual({ entityId: 'set_001', kind: 'multi_view' })
   expect(runtime.entityStore.getSet('set_001')?.imageAssetId).toBe('asset_main')
   expect(posted).toHaveLength(1)
 })
@@ -342,13 +329,7 @@ test('重抽多视角需确认，取消不发请求，确认后以主图重生�
     within(await screen.findByRole('alertdialog')).getByRole('button', { name: '确认重抽' }),
   )
   await waitFor(() => expect(posted).toHaveLength(1))
-  expect(posted[0]).toMatchObject({
-    mode: 'image_to_image',
-    targetAssetType: 'set_image',
-    refId: 'set_001',
-    referenceAssetIds: ['asset_main', 'asset_top'],
-    binding: { entity: 'set', entityId: 'set_001', field: 'multiViewAssetId' },
-  })
+  expect(posted[0]).toEqual({ entityId: 'set_001', kind: 'multi_view' })
   await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull())
   expect(posted).toHaveLength(1)
 })
@@ -524,12 +505,7 @@ test('主图视图可重新生成堪景图', async () => {
   // 直出模式:不弹提示词编辑弹窗,直接提交堪景图任务。
   expect(screen.queryByRole('dialog')).toBeNull()
   await waitFor(() => expect(posted).toHaveLength(1))
-  expect(posted[0]).toMatchObject({
-    targetAssetType: 'set_image',
-    refId: 'set_001',
-    binding: { entity: 'set', entityId: 'set_001', field: 'imageAssetId' },
-  })
-  expect(String(posted[0].prompt)).toContain('旧货码头')
+  expect(posted[0]).toEqual({ entityId: 'set_001', kind: 'scout' })
 })
 
 test('删除布景主图时一并清除俯视图和多视角，避免遗留不可见的派生图', async () => {

@@ -5,7 +5,7 @@
  * dramaId is path-encoded.
  */
 
-import type { DramaContentLanguage } from '@dreamloom/script-core'
+import type { CharacterLookImageCommand, DramaContentLanguage, EntityImageJobCommand } from '@dreamloom/script-core'
 
 export type ImageGenJobStatus = 'queued' | 'running' | 'finalizing' | 'succeeded' | 'failed'
 
@@ -207,6 +207,36 @@ export async function createImageJob(
     'POST',
     `${base(baseUrl, dramaId)}/jobs`,
     body,
+  )
+  return payload.job
+}
+
+export async function createCharacterLookJob(
+  baseUrl: string,
+  dramaId: string,
+  command: CharacterLookImageCommand,
+  fetchFn: typeof fetch = fetch,
+): Promise<ImageGenJobDto> {
+  const payload = await request<{ job: ImageGenJobDto }>(
+    fetchFn,
+    'POST',
+    `${base(baseUrl, dramaId)}/character-look-jobs`,
+    command,
+  )
+  return payload.job
+}
+
+export async function createEntityImageJob(
+  baseUrl: string,
+  dramaId: string,
+  command: EntityImageJobCommand,
+  fetchFn: typeof fetch = fetch,
+): Promise<ImageGenJobDto> {
+  const payload = await request<{ job: ImageGenJobDto }>(
+    fetchFn,
+    'POST',
+    `${base(baseUrl, dramaId)}/entity-image-jobs`,
+    command,
   )
   return payload.job
 }

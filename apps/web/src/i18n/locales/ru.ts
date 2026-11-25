@@ -368,6 +368,7 @@ export const ru: typeof zhCN = {
       generateCharacterImage: 'Сгенерировать образ персонажа',
       generateSetImage: 'Сгенерировать изображение декорации',
       generatePropImage: 'Сгенерировать изображение реквизита',
+      replaceEntityImage: 'Заменить изображение сущности',
       generateStoryboardImage: 'Сгенерировать кадр раскадровки',
       listVideoProviders: 'Возможности генерации видео',
       createVideoJob: 'Запустить задачу видео',

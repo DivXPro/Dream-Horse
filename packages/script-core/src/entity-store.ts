@@ -29,6 +29,8 @@ export type EntityRefreshKind =
 
 export interface EntityStore extends EntityDictionary {
   readonly ready: Promise<void>
+  /** Wait for pending writes before a server command reads the entity. */
+  waitForImageEntityWrites?(kind: 'character' | 'set' | 'prop', id: string): Promise<void>
   deleteCharacter(id: CharacterId): void
   deleteSet(id: SetId): void
   deleteProp(id: PropId): void

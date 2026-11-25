@@ -365,6 +365,7 @@ export const pt: typeof zhCN = {
       generateCharacterImage: 'Gerar imagem de personagem',
       generateSetImage: 'Gerar imagem de cenário',
       generatePropImage: 'Gerar imagem de objeto de cena',
+      replaceEntityImage: 'Substituir imagem da entidade',
       generateStoryboardImage: 'Gerar imagem de storyboard',
       listVideoProviders: 'Listar provedores de vídeos',
       createVideoJob: 'Criar tarefa de vídeo',

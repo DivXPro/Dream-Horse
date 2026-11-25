@@ -368,6 +368,7 @@ export const ja: typeof zhCN = {
       generateCharacterImage: 'キャラクター画像を生成',
       generateSetImage: 'セット画像を生成',
       generatePropImage: '小道具画像を生成',
+      replaceEntityImage: 'エンティティ画像を差し替え',
       generateStoryboardImage: 'カット画像を生成',
       listVideoProviders: '動画生成能力を照会',
       createVideoJob: '動画タスクを開始',

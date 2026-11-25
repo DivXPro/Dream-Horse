@@ -1,6 +1,6 @@
 import type { EntityRefreshKind, EntityRelation, EntityStore } from '../entity-store.js'
 import { throwIfDramaMissing } from '../errors.js'
-import type { Character, Set, Prop, WorldbuildingSetting } from '../schema.js'
+import type { Character, Set as DramaSet, Prop, WorldbuildingSetting } from '../schema.js'
 
 /**
  * Asset store backed by the DreamLoom server's asset routes
@@ -24,7 +24,7 @@ export interface AssetStore {
 }
 
 type CharacterListDto = { characters: Character[] }
-type SetListDto = { sets: Set[] }
+type SetListDto = { sets: DramaSet[] }
 type PropListDto = { props: Prop[] }
 type RelationListDto = { relations: EntityRelation[] }
 type WorldbuildingSettingListDto = { worldbuildingSettings: WorldbuildingSetting[] }
@@ -55,7 +55,8 @@ export function createHttpEntityStore(
   const base = `${root}/dramas/${encodeURIComponent(dramaId)}`
 
   const characters = new Map<string, Character>()
-  const sets = new Map<string, Set>()
+  const pendingImageEntityWrites = new Map<string, Set<Promise<void>>>()
+  const sets = new Map<string, DramaSet>()
   const props = new Map<string, Prop>()
   const propVersions = new Map<string, number>()
   const pendingPropWrites = new Map<string, number>()
@@ -86,6 +87,19 @@ export function createHttpEntityStore(
       await throwIfDramaMissing(response)
       throw new Error(`HttpEntityStore: ${method} ${path} failed with status ${response.status}`)
     }
+  }
+
+  function trackImageEntityWrite(kind: 'character' | 'set' | 'prop', id: string, write: Promise<void>): Promise<void> {
+    const key = `${kind}:${id}`
+    const pending = pendingImageEntityWrites.get(key) ?? new Set<Promise<void>>()
+    pending.add(write)
+    pendingImageEntityWrites.set(key, pending)
+    const remove = () => {
+      pending.delete(write)
+      if (pending.size === 0) pendingImageEntityWrites.delete(key)
+    }
+    void write.then(remove, remove)
+    return write
   }
 
   async function getJson<T>(path: string): Promise<T> {
@@ -265,7 +279,8 @@ export function createHttpEntityStore(
       else pendingPropWrites.set(id, pending)
     }
     const previousWrite = propWriteChains.get(id) ?? Promise.resolve()
-    const write = previousWrite.catch(() => {}).then(persist)
+    const persisted = trackImageEntityWrite('prop', id, previousWrite.catch(() => {}).then(persist))
+    const write = persisted
       .catch(async (error: unknown) => {
         if (propVersions.get(id) === version) {
           releasePending()
@@ -291,6 +306,9 @@ export function createHttpEntityStore(
 
   return {
     ready,
+    async waitForImageEntityWrites(kind, id) {
+      await Promise.all(pendingImageEntityWrites.get(`${kind}:${id}`) ?? [])
+    },
     getCharacters: () => [...characters.values()],
     getCharacter: (id) => characters.get(id),
     getSets: () => [...sets.values()],
@@ -299,11 +317,11 @@ export function createHttpEntityStore(
     getProp: (id) => props.get(id),
     upsertCharacter: (character) =>
       writeThrough(characters, character.id, character, () =>
-        send('PUT', entityPath('characters', character.id), character),
+        trackImageEntityWrite('character', character.id, send('PUT', entityPath('characters', character.id), character)),
       ),
     upsertSet: (set) =>
       writeThrough(sets, set.id, set, () =>
-        send('PUT', entityPath('sets', set.id), set),
+        trackImageEntityWrite('set', set.id, send('PUT', entityPath('sets', set.id), set)),
       ),
     upsertProp: (prop) =>
       writeProp(prop.id, prop, () =>
@@ -314,9 +332,13 @@ export function createHttpEntityStore(
         send('DELETE', `/props/${encodeURIComponent(id)}`),
       ),
     deleteCharacter: (id) =>
-      writeThrough(characters, id, undefined, () => send('DELETE', entityPath('characters', id))),
+      writeThrough(characters, id, undefined, () =>
+        trackImageEntityWrite('character', id, send('DELETE', entityPath('characters', id))),
+      ),
     deleteSet: (id) =>
-      writeThrough(sets, id, undefined, () => send('DELETE', entityPath('sets', id))),
+      writeThrough(sets, id, undefined, () =>
+        trackImageEntityWrite('set', id, send('DELETE', entityPath('sets', id))),
+      ),
     getWorldbuildingSettings: () => [...worldbuildingSettings.values()],
     getWorldbuildingSetting: (id) => worldbuildingSettings.get(id),
     upsertWorldbuildingSetting: (setting) =>

@@ -82,6 +82,7 @@ export const TOOL_METADATA = {
   generate_character_image: { impact: 'write', resource: 'image-job' },
   generate_set_image: { impact: 'write', resource: 'image-job' },
   generate_prop_image: { impact: 'write', resource: 'image-job' },
+  replace_entity_image: { impact: 'write', resource: 'asset' },
   generate_storyboard_image: { impact: 'write', resource: 'image-job' },
   create_video_job: { impact: 'write', resource: 'video-job' },
   // Reading also advances the async job, so it must not fold into a read group.

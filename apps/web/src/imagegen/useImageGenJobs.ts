@@ -1,7 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import type { DramaContentLanguage } from '@dreamloom/script-core'
+import { characterLookJobRefId } from '@dreamloom/script-core'
+import type { CharacterLookImageCommand, DramaContentLanguage, EntityImageJobCommand, Set, SetImageKind } from '@dreamloom/script-core'
+import { UiError } from '@/i18n/ui-error.js'
 import {
   createAgentJob,
+  createCharacterLookJob,
+  createEntityImageJob,
   createImageJob,
   listImageGenProviders,
   listImageJobs,
@@ -9,6 +13,7 @@ import {
   type ImageGenJobDto,
   type ImageGenProviderDto,
 } from './api.js'
+import { waitForImageJob } from './waitForImageJob.js'
 
 /** Active jobs are also advanced by the server-side background sweep. */
 const POLL_MS = 2000
@@ -44,6 +49,8 @@ export type ImageGenClientConfig = {
   /** Reads the current drama language at submission time. */
   contentLanguage?: () => DramaContentLanguage | undefined
 }
+
+type BeforeSubmit = () => Promise<void> | undefined
 
 /**
  * Drama image-gen jobs indexed by request.refId (characterId, setId
@@ -112,9 +119,9 @@ export function useImageGenJobs(config: ImageGenClientConfig | null) {
     return () => clearInterval(timer)
   }, [hasActive, refresh])
 
-  const createJob = useCallback(async (
-    body: CreateImageJobBody,
-    options?: { agent?: boolean; beforeSubmit?: () => Promise<void> },
+  const trackSubmission = useCallback(async (
+    request: Pick<ImageGenJobDto['request'], 'refId'>,
+    submit: (config: ImageGenClientConfig) => Promise<ImageGenJobDto>,
   ): Promise<ImageGenJobDto> => {
     const c = configRef.current
     if (!c) throw new Error('image generation is not configured')
@@ -128,7 +135,7 @@ export function useImageGenJobs(config: ImageGenClientConfig | null) {
       provider: '',
       model: null,
       status: 'running',
-      request: body as ImageGenJobDto['request'],
+      request: request as ImageGenJobDto['request'],
       assetIds: null,
       error: null,
       createdAt: Date.now(),
@@ -136,15 +143,7 @@ export function useImageGenJobs(config: ImageGenClientConfig | null) {
     }
     setJobs((prev) => [optimistic, ...prev])
     try {
-      if (options?.beforeSubmit) await options.beforeSubmit()
-      const submit = options?.agent === false ? createImageJob : createAgentJob
-      const contentLanguage = c.contentLanguage?.()
-      const job = await submit(
-        c.baseUrl,
-        c.dramaId,
-        contentLanguage ? { ...body, contentLanguage } : body,
-        c.fetchFn ?? fetch,
-      )
+      const job = await submit(c)
       setJobs((prev) => [job, ...prev.filter((item) => item.id !== optimistic.id && item.id !== job.id)])
       return job
     } catch (err) {
@@ -152,6 +151,58 @@ export function useImageGenJobs(config: ImageGenClientConfig | null) {
       throw err
     }
   }, [])
+
+  const createJob = useCallback((body: CreateImageJobBody, options?: { agent?: boolean; beforeSubmit?: () => Promise<void> }) =>
+    trackSubmission(body, async (c) => {
+      if (options?.beforeSubmit) await options.beforeSubmit()
+      const submit = options?.agent === false ? createImageJob : createAgentJob
+      const contentLanguage = c.contentLanguage?.()
+      return submit(
+        c.baseUrl,
+        c.dramaId,
+        contentLanguage ? { ...body, contentLanguage } : body,
+        c.fetchFn ?? fetch,
+      )
+    }), [trackSubmission])
+
+  const createLookJob = useCallback((command: CharacterLookImageCommand, beforeSubmit?: BeforeSubmit) =>
+    trackSubmission({ refId: characterLookJobRefId(command.characterId) }, async (c) => {
+      await beforeSubmit?.()
+      const contentLanguage = c.contentLanguage?.()
+      return createCharacterLookJob(
+        c.baseUrl,
+        c.dramaId,
+        contentLanguage ? { ...command, contentLanguage } : command,
+        c.fetchFn ?? fetch,
+      )
+    }), [trackSubmission])
+
+  const createEntityJob = useCallback((command: EntityImageJobCommand, beforeSubmit?: BeforeSubmit) =>
+    trackSubmission({ refId: command.entityId }, async (c) => {
+      await beforeSubmit?.()
+      const contentLanguage = c.contentLanguage?.()
+      return createEntityImageJob(
+        c.baseUrl,
+        c.dramaId,
+        contentLanguage ? { ...command, contentLanguage } : command,
+        c.fetchFn ?? fetch,
+      )
+    }), [trackSubmission])
+
+  const createSetJob = useCallback(async (
+    set: Pick<Set, 'id' | 'topViewAssetId'>, kind: SetImageKind, beforeSubmit?: BeforeSubmit,
+  ) => {
+    if (kind === 'scout' || (kind === 'multi_view' && set.topViewAssetId !== undefined)) {
+      return createEntityJob({ entityId: set.id, kind }, beforeSubmit)
+    }
+    const c = configRef.current
+    if (!c) throw new Error('image generation is not configured')
+    const topViewJob = await createEntityJob({ entityId: set.id, kind: 'top_view' }, beforeSubmit)
+    const completed = await waitForImageJob(c, topViewJob)
+    if (!completed.assetIds?.[0]) throw new UiError('script.mentionCard.topViewNoAsset')
+    if (kind === 'top_view') return completed
+    return createEntityJob({ entityId: set.id, kind: 'multi_view', topViewJobId: completed.id }, beforeSubmit)
+  }, [createEntityJob])
 
   // Jobs arrive newest-first; group by refId and pick the meaningful ones.
   const byRef = useMemo(() => {
@@ -200,6 +251,9 @@ export function useImageGenJobs(config: ImageGenClientConfig | null) {
     maxReferences,
     stateForRef,
     createJob,
+    createLookJob,
+    createEntityJob,
+    createSetJob,
     refresh,
   }
 }

@@ -126,10 +126,11 @@ export function createEntityImageBindingApplier(deps: {
   db: Db
   storage: ObjectStorage
   events: EventBus
-}): (dramaId: string, binding: EntityImageBinding, assetId: string) => Promise<void> {
-  const { db, storage, events } = deps
+  sourceUserId?: string
+}): (dramaId: string, binding: EntityImageBinding, assetId: string, source?: 'generation' | 'replacement') => Promise<boolean> {
+  const { db, storage, events, sourceUserId = LOCAL_USER_ID } = deps
   const reaper = createAssetReaper(db, storage)
-  return async (dramaId, binding, assetId) => {
+  return async (dramaId, binding, assetId, source = 'generation') => {
     if (binding.entity === 'shot' || binding.entity === 'productionShot' || binding.entity === 'productionImage') {
       // 分镜/制片分镜在客户端 CRDT,服务端写不了对应字段:广播 assets 事件唤醒
       // 各客户端的回填监听(useShotBindingBackfill),由客户端写 CRDT。
@@ -137,14 +138,14 @@ export function createEntityImageBindingApplier(deps: {
         type: 'entities.changed',
         dramaId,
         kinds: ['assets'],
-        sourceUserId: LOCAL_USER_ID,
+        sourceUserId,
       })
-      return
+      return true
     }
     if (binding.entity === 'character') {
       const where = and(eq(characters.id, binding.entityId), eq(characters.dramaId, dramaId))
       const row = (await db.select().from(characters).where(where))[0]
-      if (!row) return
+      if (!row) return false
       if (binding.field === 'lookAsset') {
         // 定妆照/三视图的权威存储是默认造型表,不再回写 characters 旧列。
         const look = await readDefaultLook(db, dramaId, binding.entityId)
@@ -160,7 +161,9 @@ export function createEntityImageBindingApplier(deps: {
             characterId: binding.entityId,
             stylingNote: look?.stylingNote ?? null,
             referenceAssetId: binding.lookAssetRole === 'reference' ? assetId : (referenceAssetId ?? null),
-            threeViewAssetId: binding.lookAssetRole === 'three_view' ? assetId : (threeViewAssetId ?? null),
+            threeViewAssetId: binding.lookAssetRole === 'three_view'
+              ? assetId
+              : source === 'replacement' ? null : (threeViewAssetId ?? null),
             createdAt: row.createdAt,
           })
           for (const oldLookAssetId of new Set(priorLookAssetIds)) {
@@ -171,9 +174,9 @@ export function createEntityImageBindingApplier(deps: {
           type: 'entities.changed',
           dramaId,
           kinds: ['characters'],
-          sourceUserId: LOCAL_USER_ID,
+          sourceUserId,
         })
-        return
+        return true
       }
       if (row.avatarAssetId !== assetId) {
         await db
@@ -186,22 +189,22 @@ export function createEntityImageBindingApplier(deps: {
         type: 'entities.changed',
         dramaId,
         kinds: ['characters'],
-        sourceUserId: LOCAL_USER_ID,
+        sourceUserId,
       })
-      return
+      return true
     }
     if (binding.entity === 'prop') {
       const where = and(eq(props.id, binding.entityId), eq(props.dramaId, dramaId))
       const row = (await db.select().from(props).where(where))[0]
-      if (!row) return
+      if (!row) return false
       if (row[binding.field] === assetId) {
         events.publish({
           type: 'entities.changed',
           dramaId,
           kinds: ['props'],
-          sourceUserId: LOCAL_USER_ID,
+          sourceUserId,
         })
-        return
+        return true
       }
       const previous = row[binding.field]
       await db.update(props).set({ [binding.field]: assetId, updatedAt: Date.now() }).where(where)
@@ -210,22 +213,22 @@ export function createEntityImageBindingApplier(deps: {
         type: 'entities.changed',
         dramaId,
         kinds: ['props'],
-        sourceUserId: LOCAL_USER_ID,
+        sourceUserId,
       })
-      return
+      return true
     }
     if (binding.entity === 'set') {
       const where = and(eq(sets.id, binding.entityId), eq(sets.dramaId, dramaId))
       const row = (await db.select().from(sets).where(where))[0]
-      if (!row) return
+      if (!row) return false
       if (row[binding.field] === assetId) {
         events.publish({
           type: 'entities.changed',
           dramaId,
           kinds: ['sets'],
-          sourceUserId: LOCAL_USER_ID,
+          sourceUserId,
         })
-        return
+        return true
       }
       const previous = row[binding.field]
       const replacingMain = binding.field === 'imageAssetId'
@@ -248,10 +251,11 @@ export function createEntityImageBindingApplier(deps: {
         type: 'entities.changed',
         dramaId,
         kinds: ['sets'],
-        sourceUserId: LOCAL_USER_ID,
+        sourceUserId,
       })
-      return
+      return true
     }
     // 未识别的变体(解析器已拦截)不回填,不落到某个实体表的默认分支。
+    return false
   }
 }

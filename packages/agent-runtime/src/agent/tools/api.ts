@@ -1,4 +1,5 @@
 import { createHttpDramaStore } from '@dreamloom/script-core'
+import type { CharacterLookImageCommand, EntityImageJobCommand, ReplaceEntityImageCommand } from '@dreamloom/script-core'
 import type { Character, DramaStore, EntityRelation, Set, Prop, WorldbuildingSetting } from '@dreamloom/script-core'
 import type { AgentLocale } from '../../i18n/locale.js'
 import { attachmentPath } from '../attachments/references.js'
@@ -51,6 +52,9 @@ export interface AgentApi {
   listImageProviders(): Promise<ApiResult<ProviderCatalog<{ maxReferences?: number }>>>
   listVideoProviders(): Promise<ApiResult<ProviderCatalog>>
   createImageJob(body: Record<string, unknown>): Promise<ApiResult<GenerationJob>>
+  createCharacterLookJob(command: CharacterLookImageCommand): Promise<ApiResult<GenerationJob>>
+  createEntityImageJob(command: EntityImageJobCommand): Promise<ApiResult<GenerationJob>>
+  replaceEntityImage(command: ReplaceEntityImageCommand): Promise<ApiResult<ReplaceEntityImageCommand>>
   createVideoJob(body: Record<string, unknown>): Promise<ApiResult<GenerationJob>>
   getImageJob(id: string): Promise<ApiResult<GenerationJob>>
   getVideoJob(id: string): Promise<ApiResult<GenerationJob>>
@@ -161,6 +165,11 @@ export function createAgentApi(dramaId: string, fetchRoute: (path: string, init?
     listVideoProviders: () => call('GET', '/video-gen/providers'),
     createImageJob: async (body) =>
       mapOk(await call<{ job: GenerationJob }>('POST', '/image-gen/jobs', body), (value) => value.job),
+    createCharacterLookJob: async (command) =>
+      mapOk(await call<{ job: GenerationJob }>('POST', '/image-gen/character-look-jobs', command), (value) => value.job),
+    createEntityImageJob: async (command) =>
+      mapOk(await call<{ job: GenerationJob }>('POST', '/image-gen/entity-image-jobs', command), (value) => value.job),
+    replaceEntityImage: (command) => call('PUT', '/image-gen/entity-image', command),
     createVideoJob: async (body) =>
       mapOk(await call<{ job: GenerationJob }>('POST', '/video-gen/jobs', body), (value) => value.job),
     getImageJob: async (id) =>

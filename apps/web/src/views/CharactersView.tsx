@@ -3,6 +3,7 @@ import { Atom, FilmSlate as Clapperboard, ChatText as MessageSquare, Plus, Users
 import {
   CHARACTER_GENDER_OPTIONS,
   characterColorHex,
+  characterLookJobRefId,
   computeDramaEntityStats,
 } from '@dreamloom/script-core'
 import type { Character, CharacterGender, CharacterId } from '@dreamloom/script-core'
@@ -19,7 +20,7 @@ import {
 } from '../components/EpisodeFilter.js'
 import { EntityEditDrawer } from '../components/EntityEditDrawer.js'
 import { RelationGraph } from '../components/RelationGraph.js'
-import { avatarPrompt, stylingPrompt, stylingRefId } from '../components/entityPrompts.js'
+import { avatarPrompt } from '../components/entityPrompts.js'
 import { useAppRuntime } from '../runtime.js'
 import { useTranslation } from '../i18n/index.js'
 import { useImageGenJobs } from '../imagegen/useImageGenJobs.js'
@@ -173,11 +174,11 @@ export function CharactersView() {
             ...(imageGen !== undefined
               ? {
                   gen: {
-                    state: stateForRef(stylingRefId(character.id)),
+                    state: stateForRef(characterLookJobRefId(character.id)),
                     // 定妆照链:需要先形象图作为参考图。
                     onGenerate: () => void generateStyling(character).catch(() => {}),
                     onRetry: () => {
-                      const failedJob = stateForRef(stylingRefId(character.id)).failedJob
+                      const failedJob = stateForRef(characterLookJobRefId(character.id)).failedJob
                       if (isThreeViewImageBinding(failedJob?.request.binding)) {
                         void generateThreeView(character).catch(() => {})
                       } else {
@@ -194,7 +195,7 @@ export function CharactersView() {
             ...(imageGen !== undefined && referenceAssetId !== undefined
               ? {
                   threeViewGen: {
-                    state: stateForRef(stylingRefId(character.id)),
+                    state: stateForRef(characterLookJobRefId(character.id)),
                     onGenerate: () => void generateThreeView(character).catch(() => {}),
                   },
                 }
@@ -316,16 +317,10 @@ export function CharactersView() {
    *  binding 声明完成时服务端自动回填默认造型定妆照。 */
   const generateStyling = async (character: Character) => {
     if (imageGen === undefined || character.avatarAssetId === undefined) return
-    const refId = stylingRefId(character.id)
-    await imageGenJobs.createJob({
-      prompt: stylingPrompt(character, false),
-      mode: 'image_to_image',
-      targetAssetType: 'character_styling',
-      refId,
-      referenceAssetIds: [character.avatarAssetId],
-      binding: { entity: 'character', entityId: character.id, field: 'lookAsset', lookAssetRole: 'reference' },
-      size: { width: 1024, height: 1024 },
-    })
+    await imageGenJobs.createLookJob(
+      { characterId: character.id, kind: 'styling' },
+      () => entityStore.waitForImageEntityWrites?.('character', character.id),
+    )
   }
 
   /** 三视图追加生成:以当前定妆照为参考图派生三视图(正面/侧面/背面),
@@ -334,16 +329,10 @@ export function CharactersView() {
   const generateThreeView = async (character: Character) => {
     const referenceAssetId = characterLookAssetId(character, 'reference')
     if (imageGen === undefined || referenceAssetId === undefined) return
-    const refId = stylingRefId(character.id)
-    await imageGenJobs.createJob({
-      prompt: stylingPrompt(character, true),
-      mode: 'image_to_image',
-      targetAssetType: 'character_styling',
-      refId,
-      referenceAssetIds: [referenceAssetId],
-      binding: { entity: 'character', entityId: character.id, field: 'lookAsset', lookAssetRole: 'three_view' },
-      size: { width: 1536, height: 1024 },
-    })
+    await imageGenJobs.createLookJob(
+      { characterId: character.id, kind: 'three_view' },
+      () => entityStore.waitForImageEntityWrites?.('character', character.id),
+    )
   }
 
   return (

@@ -3,6 +3,7 @@ import { FilmSlate as Clapperboard, ChatText as MessageSquare, Package, Users } 
 import {
   CHARACTER_GENDER_OPTIONS,
   characterColorHex,
+  characterLookJobRefId,
   computeDramaEntityStats,
 } from '@dreamloom/script-core'
 import type {
@@ -12,29 +13,20 @@ import type {
   EntityDictionary,
   Set,
   SetId,
+  SetImageKind,
   Prop,
   PropId,
 } from '@dreamloom/script-core'
 import { toast } from 'sonner'
 import type { TFunction } from 'i18next'
 import { useTranslation } from '../i18n/index.js'
-import { UiError, errorText } from '../i18n/ui-error.js'
+import { errorText } from '../i18n/ui-error.js'
 import { EntityCard } from './EntityCardGrid.js'
 import type { EntityCardItem } from './EntityCardGrid.js'
 import { EntityEditDrawer } from './EntityEditDrawer.js'
-import {
-  avatarPrompt,
-  setPrompt,
-  setTopViewPrompt,
-  propPrompt,
-  stylingPrompt,
-  stylingRefId,
-} from './entityPrompts.js'
+import { avatarPrompt } from './entityPrompts.js'
 import { useAppRuntime } from '../runtime.js'
 import { useImageGenJobs } from '../imagegen/useImageGenJobs.js'
-import { waitForImageJob } from '../imagegen/waitForImageJob.js'
-import type { RefImageState } from '../imagegen/useImageGenJobs.js'
-import type { CreateImageJobBody, ImageGenJobDto } from '../imagegen/api.js'
 import { isThreeViewImageBinding } from '../imagegen/api.js'
 import { characterLookAssetId, updateCharacterLook } from '../entities/character-look.js'
 
@@ -64,10 +56,10 @@ export type EntityMentionCardProps =
       close: () => void
     }
 
-export type EntityCardImageJobs = {
-  stateForRef(refId: string): RefImageState
-  createJob(body: CreateImageJobBody): Promise<ImageGenJobDto>
-}
+export type EntityCardImageJobs = Pick<
+  ReturnType<typeof useImageGenJobs>,
+  'stateForRef' | 'createJob' | 'createLookJob' | 'createSetJob' | 'createEntityJob'
+>
 
 export type EntityCardByIdProps = (
   | { kind?: 'character'; characterId: CharacterId; name?: string }
@@ -146,87 +138,28 @@ export function EntityCardById(props: EntityCardByIdProps) {
 
   const generateStyling = async (target: Character) => {
     if (imageGen === undefined || target.avatarAssetId === undefined) return
-    const refId = stylingRefId(target.id)
-    await imageGenJobs.createJob({
-      prompt: stylingPrompt(target, false),
-      mode: 'image_to_image',
-      targetAssetType: 'character_styling',
-      refId,
-      referenceAssetIds: [target.avatarAssetId],
-      binding: { entity: 'character', entityId: target.id, field: 'lookAsset', lookAssetRole: 'reference' },
-      size: { width: 1024, height: 1024 },
-    })
+    await imageGenJobs.createLookJob(
+      { characterId: target.id, kind: 'styling' },
+      () => entityStore.waitForImageEntityWrites?.('character', target.id),
+    )
   }
 
   const generateThreeView = async (target: Character) => {
     const referenceAssetId = characterLookAssetId(target, 'reference')
     if (imageGen === undefined || referenceAssetId === undefined) return
-    const refId = stylingRefId(target.id)
-    await imageGenJobs.createJob({
-      prompt: stylingPrompt(target, true),
-      mode: 'image_to_image',
-      targetAssetType: 'character_styling',
-      refId,
-      referenceAssetIds: [referenceAssetId],
-      binding: { entity: 'character', entityId: target.id, field: 'lookAsset', lookAssetRole: 'three_view' },
-      size: { width: 1536, height: 1024 },
-    })
+    await imageGenJobs.createLookJob(
+      { characterId: target.id, kind: 'three_view' },
+      () => entityStore.waitForImageEntityWrites?.('character', target.id),
+    )
   }
 
   // ── Set image chains (mirrors SetsView) ────────────────────────
 
-  const generateSet = async (target: Set) => {
-    if (imageGen === undefined) return
-    await imageGenJobs.createJob({
-      prompt: setPrompt(target, session.getProductionSettings().artStyle),
-      targetAssetType: 'set_image',
-      refId: target.id,
-      binding: { entity: 'set', entityId: target.id, field: 'imageAssetId' },
-      size: { width: 1024, height: 1024 },
-    })
-  }
-
-  const generateTopView = async (target: Set): Promise<string> => {
-    if (imageGen === undefined || target.imageAssetId === undefined) {
-      throw new UiError('script.mentionCard.needScoutFirst')
-    }
-    const job = await imageGenJobs.createJob({
-      prompt: setTopViewPrompt(target, session.getProductionSettings().artStyle),
-      mode: 'image_to_image',
-      targetAssetType: 'set_image',
-      refId: target.id,
-      referenceAssetIds: [target.imageAssetId],
-      binding: { entity: 'set', entityId: target.id, field: 'topViewAssetId' },
-      size: { width: 1024, height: 1024 },
-    })
-    const completed = await waitForImageJob(imageGen, job)
-    const assetId = completed.assetIds?.[0]
-    if (assetId === undefined) throw new UiError('script.mentionCard.topViewNoAsset')
-    return assetId
-  }
-
-  const generateMultiView = async (target: Set) => {
-    if (imageGen === undefined || target.imageAssetId === undefined) return
-    const topViewAssetId = target.topViewAssetId ?? (await generateTopView(target))
-    await imageGenJobs.createJob({
-      prompt: setPrompt(target, session.getProductionSettings().artStyle, true),
-      mode: 'image_to_image',
-      targetAssetType: 'set_image',
-      refId: target.id,
-      referenceAssetIds: [target.imageAssetId, topViewAssetId],
-      binding: { entity: 'set', entityId: target.id, field: 'multiViewAssetId' },
-      brief: {
-        references: [
-          t('script.mentionCard.scoutRef', { name: target.name }),
-          t('script.mentionCard.topViewLayoutRef', { name: target.name }),
-        ],
-      },
-      size: { width: 1024, height: 1024 },
-    })
-  }
+  const generateSet = (target: Set, kind: SetImageKind = 'scout') =>
+    imageGenJobs.createSetJob(target, kind, () => entityStore.waitForImageEntityWrites?.('set', target.id))
 
   const submitTopView = (target: Set) => {
-    void generateTopView(target).catch((error: unknown) => {
+    void generateSet(target, 'top_view').catch((error: unknown) => {
       toast.error(t('script.mentionCard.topViewSubmitFailed'), {
         description: error instanceof Error ? errorText(error, t) : t('script.mentionCard.retryLater'),
       })
@@ -234,7 +167,7 @@ export function EntityCardById(props: EntityCardByIdProps) {
   }
 
   const submitMultiView = (target: Set) => {
-    void generateMultiView(target).catch((error: unknown) => {
+    void generateSet(target, 'multi_view').catch((error: unknown) => {
       toast.error(t('script.mentionCard.multiViewSubmitFailed'), {
         description: error instanceof Error ? errorText(error, t) : t('script.mentionCard.retryLater'),
       })
@@ -274,17 +207,12 @@ export function EntityCardById(props: EntityCardByIdProps) {
 
   // ── Prop image chain (mirrors PropsView) ─────────────────────────────────
 
-  /** 设定图链:点击直接以道具提示词生图,无弹窗(与 PropsView 一致)。
-   *  binding 完成时服务端自动回填 imageAssetId(并回收旧图)。 */
   const generateProp = async () => {
     if (prop === undefined) return
-    await imageGenJobs.createJob({
-      prompt: propPrompt(prop),
-      targetAssetType: 'prop_image',
-      refId: prop.id,
-      binding: { entity: 'prop', entityId: prop.id, field: 'imageAssetId' },
-      size: { width: 1024, height: 1024 },
-    })
+    await imageGenJobs.createEntityJob(
+      { entityId: prop.id, kind: 'prop' },
+      () => entityStore.waitForImageEntityWrites?.('prop', prop.id),
+    )
   }
 
   // ── Item assembly ─────────────────────────────────────────────────────────
@@ -341,10 +269,10 @@ export function EntityCardById(props: EntityCardByIdProps) {
           ...(imageGen !== undefined
             ? {
                 gen: {
-                  state: stateForRef(stylingRefId(character.id)),
+                  state: stateForRef(characterLookJobRefId(character.id)),
                   onGenerate: () => void generateStyling(character).catch(() => {}),
                   onRetry: () => {
-                    const failedJob = stateForRef(stylingRefId(character.id)).failedJob
+                    const failedJob = stateForRef(characterLookJobRefId(character.id)).failedJob
                     if (isThreeViewImageBinding(failedJob?.request.binding)) {
                       void generateThreeView(character).catch(() => {})
                     } else {
@@ -361,7 +289,7 @@ export function EntityCardById(props: EntityCardByIdProps) {
           ...(imageGen !== undefined && referenceAssetId !== undefined
             ? {
                 threeViewGen: {
-                  state: stateForRef(stylingRefId(character.id)),
+                  state: stateForRef(characterLookJobRefId(character.id)),
                   onGenerate: () => void generateThreeView(character).catch(() => {}),
                 },
               }

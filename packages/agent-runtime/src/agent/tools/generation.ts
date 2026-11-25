@@ -1,11 +1,11 @@
 import { tool } from 'ai'
 import type { Tool } from 'ai'
+import { characterLookImageKinds, replaceEntityImageCommand, setImageKinds } from '@dreamloom/script-core'
 import { z } from 'zod'
 import type { AgentLocale } from '../../i18n/locale.js'
 import { pick } from '../../i18n/localized.js'
 import type { LocalizedText } from '../../i18n/localized.js'
 import {
-  CHARACTER_PROFILE_LABELS,
   STORYBOARD_PROMPT_TEXT,
   composePromptLanguage,
 } from '../../i18n/content-prompt.js'
@@ -21,27 +21,33 @@ const DESCRIPTIONS = {
   },
   generate_character_image: {
     'zh-CN':
-      '为角色生成或重新生成形象图(slot=avatar)或定妆照/三视图(slot=styling)。' +
-      '任务完成后服务端自动替换角色的对应图片字段并回收旧图,无需再调用任何回填/更新工具。' +
-      'avatar 只使用当次画面提示词,不自动携带服化道;styling 以既有形象图为参考图,自动携带角色已保存的形象描述与服化道描述(image-to-image),需角色已有形象图。',
+      '为角色生成或重新生成图片。avatar 生成形象图，须提供 prompt。' +
+      'styling 生成单人正面全身定妆照，需已有形象图；用户要求服化道图片时默认用 styling。' +
+      'three_view 仅用于明确要求三视图时，需已有定妆照。' +
+      '定妆照和三视图由服务端使用已保存的角色资料构图，完成后自动回填各自的图片位置。',
     en:
-      'Generate or regenerate a character portrait (slot=avatar) or a styling/three-view sheet (slot=styling). ' +
-      'When the job finishes the server automatically replaces the corresponding character image field and reclaims the old image — no backfill/update tool calls needed. ' +
-      'avatar uses only the given prompt and does not carry styling info; styling uses the existing portrait as the reference image and automatically carries the saved appearance and styling descriptions (image-to-image), so the character must already have a portrait.',
+      'Generate or regenerate an image for a character. Use avatar with a prompt for a portrait. ' +
+      'Use styling for a single front-facing full-body costume reference; it requires a portrait and is the default for wardrobe or makeup images. ' +
+      'Use three_view for an explicit three-view request; it requires an existing front costume reference. ' +
+      'The server uses the saved character profile to compose each look image and automatically writes the result to its designated slot.',
   },
   generate_set_image: {
     'zh-CN':
-      '为布景生成或重新生成布景图。prompt 必须使用无角色空镜，完整展示布景空间，布局简洁清晰，避免角色遮挡与复杂陈设。' +
-      '任务完成后服务端自动替换布景的 imageAssetId 并回收旧图,无需再调用任何回填/更新工具。',
+      '生成布景图片。scout（默认）生成单张堪景主图，构图为无角色空镜、布局简洁清晰；重生成主图会清除旧派生图。' +
+      'top_view 从主图生成俯视布局图；multi_view 从主图与俯视布局图生成多视角图。若需先生成参考图，等任务成功并回填再提交下一步。服务端自动构图及回填对应位置。',
     en:
-      'Generate or regenerate a set image. The prompt must describe an empty scene with no people, fully showing the space with a clean, simple layout, avoiding figure occlusion and cluttered set dressing. ' +
-      'When the job finishes the server automatically replaces the set imageAssetId and reclaims the old image — no backfill/update tool calls needed.',
+      'Generate a set image. The default scout slot creates one wide, unoccupied scout image and clears older derived images when it replaces the main image. ' +
+      'top_view derives an overhead layout from the scout; multi_view derives a sheet from both images. Wait for prerequisite jobs to finish and apply before submitting the next one. The server composes and applies each image.',
   },
   generate_prop_image: {
     'zh-CN':
-      '为道具生成或重新生成设定图。任务完成后服务端自动替换道具的 imageAssetId 并回收旧图,无需再调用任何回填/更新工具。',
+      '按已保存的道具资料生成单件道具设定图。服务端固定使用单视角和纯色背景，完成后自动回填。',
     en:
-      'Generate or regenerate a prop concept image. When the job finishes the server automatically replaces the prop imageAssetId and reclaims the old image — no backfill/update tool calls needed.',
+      'Generate a single-view concept image of one prop on a solid background. The server uses the saved prop profile and applies the result.',
+  },
+  replace_entity_image: {
+    'zh-CN': '将当前剧目的已有图片资产设为指定实体图片。用 list_assets 确认 assetId，再选择形象图、定妆照、三视图、布景主图/俯视图/多视角图或道具设定图的位置。此操作直接替换图片。替换定妆照或布景母图时按上传规则清理对应派生图。',
+    en: 'Apply an existing image asset from the current drama to the specified character, set, or prop slot. Resolve assetId with list_assets. Replacement is immediate. Replacing a costume reference or a set source image follows the upload rules for clearing derived images.',
   },
   generate_storyboard_image: {
     'zh-CN':
@@ -93,18 +99,14 @@ export function generationTools(ctx: AgentToolContext): Record<string, Tool> {
       locale !== 'zh-CN'
         ? `set not found: ${id} (confirm the id with list_sets)`
         : `set not found: ${id}(先用 list_sets 确认 id)`,
-    propNotFound: (id: string) =>
-      locale !== 'zh-CN'
-        ? `prop not found: ${id} (confirm the id with list_props)`
-        : `prop not found: ${id}(先用 list_props 确认 id)`,
     stylingNeedsAvatar: (id: string) =>
       locale !== 'zh-CN'
         ? `character ${id} has no portrait yet; generate or set an avatar before creating a styling sheet`
         : `character ${id} 还没有形象图,请先生成或设置 avatar 再生成定妆照`,
-    promptTooLong: (length: number) =>
+    threeViewNeedsStyling: (id: string) =>
       locale !== 'zh-CN'
-        ? `appearance + look.stylingNote + prompt exceeds the 4000-character limit (currently ${length}); shorten the prompt or the character profile`
-        : `形象描述 + 服化道描述 + prompt 超过 4000 字上限(当前 ${length}),请精简 prompt 或角色资料`,
+        ? `character ${id} needs a front costume reference before generating a three-view sheet`
+        : `角色 ${id} 需要先有正面定妆照，才能生成三视图`,
     imageApplied: pick({
       'zh-CN': '图片已生成并自动替换到角色字段',
       en: 'Image generated and automatically applied to the character field.',
@@ -151,53 +153,47 @@ export function generationTools(ctx: AgentToolContext): Record<string, Tool> {
       description: desc('generate_character_image', locale),
       inputSchema: z.object({
         characterId: z.string().min(1).max(100),
-        slot: z.enum(['avatar', 'styling']),
-        prompt: z.string().min(1).max(4000).describe(pick({
-          'zh-CN': '画面提示词;styling 可写构图/视角或临时造型补充,已保存的形象与服化道由系统自动携带',
-          en: 'Visual prompt; for styling you may add composition/viewpoint or temporary styling notes — the saved appearance and styling descriptions are carried automatically.',
+        slot: z.enum(['avatar', ...characterLookImageKinds]),
+        prompt: z.string().min(1).max(4000).optional().describe(pick({
+          'zh-CN': '仅 avatar 使用的形象图提示词',
+          en: 'Portrait prompt for avatar only.',
         }, locale)),
         provider: z.string().optional(),
         model: z.string().optional(),
-        ...sizeInput,
+        width: sizeInput.width.describe(pick({ 'zh-CN': '仅 avatar 使用的宽度', en: 'Width for avatar only.' }, locale)),
+        height: sizeInput.height.describe(pick({ 'zh-CN': '仅 avatar 使用的高度', en: 'Height for avatar only.' }, locale)),
       }),
       execute: async (input) => {
-        const character = apiValue(await api.listCharacters(), locale).find(({ id }) => id === input.characterId)
-        if (!character) throw new Error(msg.characterNotFound(input.characterId))
-        const isAvatar = input.slot === 'avatar'
-        if (!isAvatar && !character.avatarAssetId) {
-          throw new Error(msg.stylingNeedsAvatar(input.characterId))
-        }
-        // 定妆照以形象图锚定容貌,并携带形象与服化道文本;形象图不拼接这些资料。
-        const appearance = character.appearance?.trim()
-        const stylingNote = character.look?.stylingNote?.trim()
-        const prompt = isAvatar
-          ? input.prompt
-          : [
-              ...(appearance ? [`${CHARACTER_PROFILE_LABELS[promptLanguage].appearance}:${appearance}`] : []),
-              ...(stylingNote ? [`${CHARACTER_PROFILE_LABELS[promptLanguage].styling}:${stylingNote}`] : []),
-              input.prompt,
-            ].join('\n')
-        if (prompt.length > 4000) {
-          throw new Error(msg.promptTooLong(prompt.length))
-        }
-        const job = apiValue(await api.createImageJob({
-          prompt,
+        const options = {
           ...(contentLanguage ? { contentLanguage } : {}),
-          targetAssetType: isAvatar ? 'character_avatar' : 'character_styling',
-          mode: isAvatar ? 'text_to_image' : 'image_to_image',
-          ...(isAvatar ? {} : { referenceAssetIds: [character.avatarAssetId] }),
           ...(input.provider ? { provider: input.provider } : {}),
           ...(input.model ? { model: input.model } : {}),
-          refId: isAvatar ? input.characterId : `${input.characterId}:styling`,
-          binding: {
-            entity: 'character',
-            entityId: input.characterId,
-            ...(isAvatar
-              ? { field: 'avatarAssetId' as const }
-              : { field: 'lookAsset' as const, lookAssetRole: 'reference' as const }),
-          },
-          size: { width: input.width ?? 1024, height: input.height ?? 1024 },
-        }), locale)
+        }
+        let result
+        if (input.slot === 'avatar') {
+          if (!input.prompt) {
+            throw new Error(pick({ 'zh-CN': '生成形象图需要 prompt', en: 'A portrait requires a prompt.' }, locale))
+          }
+          const character = apiValue(await api.listCharacters(), locale).find(({ id }) => id === input.characterId)
+          if (!character) throw new Error(msg.characterNotFound(input.characterId))
+          result = await api.createImageJob({
+            ...options,
+            prompt: input.prompt,
+            targetAssetType: 'character_avatar',
+            mode: 'text_to_image',
+            refId: input.characterId,
+            binding: { entity: 'character', entityId: input.characterId, field: 'avatarAssetId' },
+            size: { width: input.width ?? 1024, height: input.height ?? 1024 },
+          })
+        } else {
+          result = await api.createCharacterLookJob({ ...options, characterId: input.characterId, kind: input.slot })
+          if (!result.ok && result.code === 'REFERENCE_REQUIRED') {
+            throw new Error(input.slot === 'three_view'
+              ? msg.threeViewNeedsStyling(input.characterId)
+              : msg.stylingNeedsAvatar(input.characterId))
+          }
+        }
+        const job = apiValue(result, locale)
         return {
           jobId: job.id,
           status: job.status,
@@ -211,23 +207,24 @@ export function generationTools(ctx: AgentToolContext): Record<string, Tool> {
       description: desc('generate_set_image', locale),
       inputSchema: z.object({
         setId: z.string().min(1).max(100),
-        prompt: z.string().min(1).max(4000),
+        slot: z.enum(setImageKinds).optional(),
+        prompt: z.string().max(4000).optional().describe(pick({
+          'zh-CN': '兼容旧调用。构图由服务端按 slot 决定。',
+          en: 'Legacy input. The server composes the image from the selected slot.',
+        }, locale)),
         provider: z.string().optional(),
         model: z.string().optional(),
         ...sizeInput,
       }),
       execute: async (input) => {
-        const sets = apiValue(await api.listSets(), locale)
-        if (!sets.some(({ id }) => id === input.setId)) throw new Error(msg.setNotFound(input.setId))
-        const job = apiValue(await api.createImageJob({
-          prompt: input.prompt,
-          ...(contentLanguage ? { contentLanguage } : {}),
-          targetAssetType: 'set_image',
-          ...(input.provider ? { provider: input.provider } : {}),
-          ...(input.model ? { model: input.model } : {}),
-          refId: input.setId,
-          binding: { entity: 'set', entityId: input.setId, field: 'imageAssetId' },
-          size: { width: input.width ?? 1024, height: input.height ?? 1024 },
+        const job = apiValue(await api.createEntityImageJob({
+          entityId: input.setId,
+          kind: input.slot ?? 'scout',
+          contentLanguage,
+          provider: input.provider,
+          model: input.model,
+          width: input.width,
+          height: input.height,
         }), locale)
         return {
           jobId: job.id,
@@ -242,23 +239,23 @@ export function generationTools(ctx: AgentToolContext): Record<string, Tool> {
       description: desc('generate_prop_image', locale),
       inputSchema: z.object({
         propId: z.string().min(1).max(100),
-        prompt: z.string().min(1).max(4000),
+        prompt: z.string().max(4000).optional().describe(pick({
+          'zh-CN': '兼容旧调用。构图及道具资料由服务端提供。',
+          en: 'Legacy input. The server composes the image from the saved prop profile.',
+        }, locale)),
         provider: z.string().optional(),
         model: z.string().optional(),
         ...sizeInput,
       }),
       execute: async (input) => {
-        const props = apiValue(await api.listProps(), locale)
-        if (!props.some(({ id }) => id === input.propId)) throw new Error(msg.propNotFound(input.propId))
-        const job = apiValue(await api.createImageJob({
-          prompt: input.prompt,
-          ...(contentLanguage ? { contentLanguage } : {}),
-          targetAssetType: 'prop_image',
-          ...(input.provider ? { provider: input.provider } : {}),
-          ...(input.model ? { model: input.model } : {}),
-          refId: input.propId,
-          binding: { entity: 'prop', entityId: input.propId, field: 'imageAssetId' },
-          size: { width: input.width ?? 1024, height: input.height ?? 1024 },
+        const job = apiValue(await api.createEntityImageJob({
+          entityId: input.propId,
+          kind: 'prop',
+          contentLanguage,
+          provider: input.provider,
+          model: input.model,
+          width: input.width,
+          height: input.height,
         }), locale)
         return {
           jobId: job.id,
@@ -267,6 +264,12 @@ export function generationTools(ctx: AgentToolContext): Record<string, Tool> {
           note: job.status === 'succeeded' ? msg.propApplied : msg.propQueued,
         }
       },
+    }),
+
+    replace_entity_image: tool({
+      description: desc('replace_entity_image', locale),
+      inputSchema: replaceEntityImageCommand,
+      execute: async (input) => apiValue(await api.replaceEntityImage(input), locale),
     }),
 
     // 分镜镜头图:参考图(布景 + 出场角色形象/定妆)由服务端按实体 id 解析,

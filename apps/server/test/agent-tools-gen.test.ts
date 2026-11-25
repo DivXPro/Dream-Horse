@@ -28,6 +28,7 @@ import type { VideoGenProvider, VideoGenRequest } from '../src/videogen/types.js
 import {
   defaultLookId,
   defaultReferenceAssetRowId,
+  defaultThreeViewAssetRowId,
   readDefaultLook,
 } from '../src/entities/looks.js'
 
@@ -106,6 +107,14 @@ const insertSet = (id: string) =>
   app.db.insert(sets).values({ id, dramaId: WS, name: '旧货码头', createdAt: 1, updatedAt: 1 })
 const insertProp = (id: string) =>
   app.db.insert(props).values({ id, dramaId: WS, name: '青铜罗经', createdAt: 1, updatedAt: 1 })
+async function saveTestPortrait(characterId: string) {
+  const { assetId } = await storeAsset({ db: app.db, storage: app.storage }, {
+    dramaId: WS, type: 'character_avatar', buffer: TINY_PNG, mimeType: 'image/png',
+  })
+  await app.db.update(characters).set({ avatarAssetId: assetId }).where(eq(characters.id, characterId))
+  return assetId
+}
+
 async function insertDefaultLook(characterId: string, referenceAssetId?: string, stylingNote?: string) {
   const lookId = defaultLookId(characterId)
   await app.db.insert(characterLooks).values({
@@ -145,6 +154,11 @@ describe('generation / assets / preferences tools', () => {
     }
     await expect(callTool('generate_set_image', { setId: 'set_readonly', prompt: 'empty set' }, viewer))
       .rejects.toThrow(/403/)
+    await expect(callTool('generate_character_image', { characterId: 'character_readonly', slot: 'styling' }, viewer))
+      .rejects.toThrow(/403/)
+    await expect(callTool('replace_entity_image', {
+      entityId: 'set_readonly', slot: 'set_scout', assetId: 'asset_readonly',
+    }, viewer)).rejects.toThrow(/403/)
     await expect(callTool('set_preference', { key: 'readonly', value: true }, viewer))
       .rejects.toThrow(/403/)
   })
@@ -215,35 +229,74 @@ describe('generation / assets / preferences tools', () => {
     expect(request.prompt).toBe('码头边的少女,晨雾')
   })
 
-  test('generate_character_image(styling) uses the avatar as reference, carries appearance and styling text, and fills the default look', async () => {
-    // character_gen_1 got its avatar from the previous test; 服化道生成以
-    // 形象图为参考图 + 形象与服化道描述为文本参考(定妆换造型不换脸)。
+  test('generate_character_image(styling) creates a single front view even if a legacy tool call passes a multi-view prompt', async () => {
+    const characterId = 'character_gen_styling'
+    await insertCharacter(characterId)
+    const avatarAssetId = await saveTestPortrait(characterId)
     await app.db
       .update(characters)
       .set({ appearance: '清瘦少年,眉眼锋利,短寸黑发' })
-      .where(eq(characters.id, 'character_gen_1'))
-    await app.db
-      .update(characterLooks)
-      .set({ stylingNote: '窄袖劲装,皮质护腕,银灰腰封' })
-      .where(eq(characterLooks.characterId, 'character_gen_1'))
+      .where(eq(characters.id, characterId))
+    await insertDefaultLook(characterId, undefined, '窄袖劲装,皮质护腕,银灰腰封')
     const out = (await callTool('generate_character_image', {
-      characterId: 'character_gen_1',
+      characterId,
       slot: 'styling',
       prompt: '三视图定妆照,纯色背景',
     })) as { jobId: string; status: string; applied: boolean }
     expect(out.status).toBe('queued')
     expect(out.applied).toBe(false)
     await advanceImages()
-    const row = (await app.db.select().from(characters).where(eq(characters.id, 'character_gen_1')))[0]
-    const look = await readDefaultLook(app.db, WS, 'character_gen_1')
+    const look = await readDefaultLook(app.db, WS, characterId)
     expect(look?.assets.find((asset) => asset.role === 'reference')?.assetId).toMatch(/^asset_/)
 
     const job = (await app.db.select().from(imageGenJobs)).find((r) => r.id === out.jobId)
     const request = job?.requestJson as { prompt: string; referenceAssetIds: string[] }
-    expect(request.prompt).toBe(
-      '形象描述:清瘦少年,眉眼锋利,短寸黑发\n服化道描述:窄袖劲装,皮质护腕,银灰腰封\n三视图定妆照,纯色背景',
-    )
-    expect(request.referenceAssetIds).toEqual([row?.avatarAssetId])
+    expect(request.prompt).toContain('单人定妆照')
+    expect(request.prompt).toContain('正面')
+    expect(request.prompt).toContain('形象描述:清瘦少年,眉眼锋利,短寸黑发')
+    expect(request.prompt).toContain('服化道描述:窄袖劲装,皮质护腕,银灰腰封')
+    expect(request.prompt).not.toContain('三视图定妆照')
+    expect(request.referenceAssetIds).toEqual([avatarAssetId])
+  })
+
+  test('generate_character_image(three_view) derives from the front view and writes to its own slot', async () => {
+    const characterId = 'character_gen_three_view'
+    await insertCharacter(characterId)
+    const front = await storeAsset({ db: app.db, storage: app.storage }, {
+      dramaId: WS, type: 'character_styling', buffer: TINY_PNG, mimeType: 'image/png',
+    })
+    await insertDefaultLook(characterId, front.assetId)
+
+    const { jobId } = await callTool('generate_character_image', { characterId, slot: 'three_view' }) as { jobId: string }
+    await advanceImages()
+
+    const job = (await app.db.select().from(imageGenJobs).where(eq(imageGenJobs.id, jobId)))[0]!
+    expect(job.status).toBe('succeeded')
+    expect(job.requestJson).toMatchObject({
+      prompt: expect.stringContaining('从左到右依次为正面、侧面、背面'),
+      referenceAssetIds: [front.assetId],
+      size: { width: 1536, height: 1024 },
+    })
+    const { prompt } = job.requestJson as { prompt: string }
+    expect(prompt).toContain('共用连续的纯色背景')
+    expect(prompt).toContain('无分隔线')
+    const look = await readDefaultLook(app.db, WS, characterId)
+    expect(look?.assets.find((asset) => asset.role === 'reference')?.assetId).toBe(front.assetId)
+    const threeViewAssetId = look?.assets.find((asset) => asset.role === 'three_view')?.assetId
+    expect(threeViewAssetId).toMatch(/^asset_/)
+    expect(job.assetIdsJson).toEqual([threeViewAssetId])
+  })
+
+  test('the character look route requires a front view before submitting a three-view job', async () => {
+    const characterId = 'character_gen_no_front'
+    await insertCharacter(characterId)
+    const result = await app.inject({
+      method: 'POST',
+      url: `/api/dramas/${WS}/image-gen/character-look-jobs`,
+      payload: { characterId, kind: 'three_view' },
+    })
+    expect(result.statusCode).toBe(400)
+    expect(result.json()).toMatchObject({ error: { code: 'REFERENCE_REQUIRED' } })
   })
 
   test('generate_character_image(styling) without an avatar is rejected', async () => {
@@ -259,11 +312,11 @@ describe('generation / assets / preferences tools', () => {
     ).rejects.toThrow(/not found/)
   })
 
-  test('generate_set_image fills imageAssetId; get_job_status reads the job; list_assets sees the result', async () => {
+  test('generate_set_image defaults to a single scout image even with a legacy top-view prompt', async () => {
     await insertSet('set_gen_1')
     const out = (await callTool('generate_set_image', {
       setId: 'set_gen_1',
-      prompt: '码头夜景,雾中孤灯',
+      prompt: '只画正俯视平面结构',
     })) as { jobId: string; status: string; applied: boolean }
     expect(out.status).toBe('queued')
     expect(out.applied).toBe(false)
@@ -271,6 +324,11 @@ describe('generation / assets / preferences tools', () => {
 
     const row = (await app.db.select().from(sets).where(eq(sets.id, 'set_gen_1')))[0]
     expect(row?.imageAssetId).toMatch(/^asset_/)
+    const [job] = await app.db.select().from(imageGenJobs).where(eq(imageGenJobs.id, out.jobId))
+    const { prompt } = job?.requestJson as { prompt: string }
+    expect(prompt).toContain('不出现任何角色')
+    expect(prompt).toContain('单张')
+    expect(prompt).not.toContain('只画正俯视平面结构')
     expect(publishedKinds).toContainEqual(['sets'])
 
     const status = (await callTool('get_job_status', { kind: 'image', jobId: out.jobId })) as { status: string; assetIds: string[] | null }
@@ -280,6 +338,39 @@ describe('generation / assets / preferences tools', () => {
     expect(assets.assets.map((a) => a.id)).toContain(row?.imageAssetId)
   })
 
+  test('generate_set_image top_view and multi_view use the required source images and keep the scout', async () => {
+    const setId = 'set_gen_derived'
+    await insertSet(setId)
+    const { assetId: scout } = await storeAsset({ db: app.db, storage: app.storage }, {
+      dramaId: WS, type: 'set_image', mimeType: 'image/png', buffer: TINY_PNG,
+    })
+    await app.db.update(sets).set({ imageAssetId: scout }).where(eq(sets.id, setId))
+    await expect(callTool('generate_set_image', { setId, slot: 'multi_view' })).rejects.toThrow(/俯视布局图/)
+
+    const topJob = await callTool('generate_set_image', { setId, slot: 'top_view' }) as { jobId: string }
+    await advanceImages()
+    const [afterTop] = await app.db.select().from(sets).where(eq(sets.id, setId))
+    const top = afterTop?.topViewAssetId
+    expect(top).toMatch(/^asset_/)
+    const [submittedTop] = await app.db.select().from(imageGenJobs).where(eq(imageGenJobs.id, topJob.jobId))
+    expect(submittedTop?.requestJson).toMatchObject({
+      prompt: expect.stringContaining('正俯视'),
+      referenceAssetIds: [scout],
+      binding: { field: 'topViewAssetId' },
+    })
+
+    const multiJob = await callTool('generate_set_image', { setId, slot: 'multi_view' }) as { jobId: string }
+    await advanceImages()
+    const [submittedMulti] = await app.db.select().from(imageGenJobs).where(eq(imageGenJobs.id, multiJob.jobId))
+    expect(submittedMulti?.requestJson).toMatchObject({
+      prompt: expect.stringContaining('全景、正面、侧面、俯视'),
+      referenceAssetIds: [scout, top],
+      binding: { field: 'multiViewAssetId' },
+    })
+    const [afterMulti] = await app.db.select().from(sets).where(eq(sets.id, setId))
+    expect(afterMulti).toMatchObject({ imageAssetId: scout, topViewAssetId: top, multiViewAssetId: expect.stringMatching(/^asset_/) })
+  })
+
   test('generate_set_image without a configured provider surfaces a tool error', async () => {
     await insertSet('set_gen_2')
     await expect(
@@ -287,11 +378,12 @@ describe('generation / assets / preferences tools', () => {
     ).rejects.toThrow(/provider/i)
   })
 
-  test('generate_prop_image fills imageAssetId and broadcasts', async () => {
+  test('generate_prop_image composes a single prop sheet from saved details', async () => {
     await insertProp('prop_gen_1')
+    await app.db.update(props).set({ description: '边缘有磨损' }).where(eq(props.id, 'prop_gen_1'))
     const out = (await callTool('generate_prop_image', {
       propId: 'prop_gen_1',
-      prompt: '青铜罗经道具设定图,纯色背景',
+      prompt: '生成三个角度拼图',
     })) as { jobId: string; status: string; applied: boolean }
     expect(out.status).toBe('queued')
     expect(out.applied).toBe(false)
@@ -299,10 +391,52 @@ describe('generation / assets / preferences tools', () => {
 
     const row = (await app.db.select().from(props).where(eq(props.id, 'prop_gen_1')))[0]
     expect(row?.imageAssetId).toMatch(/^asset_/)
+    const [job] = await app.db.select().from(imageGenJobs).where(eq(imageGenJobs.id, out.jobId))
+    const { prompt } = job?.requestJson as { prompt: string }
+    expect(prompt).toContain('单个道具')
+    expect(prompt).toContain('青铜罗经')
+    expect(prompt).toContain('边缘有磨损')
+    expect(prompt).not.toContain('生成三个角度拼图')
     expect(publishedKinds).toContainEqual(['props'])
 
     const assets = (await callTool('list_assets', { type: 'prop_image' })) as { assets: { id: string }[] }
     expect(assets.assets.map((item) => item.id)).toContain(row?.imageAssetId)
+  })
+
+  test('replace_entity_image reuses a saved image as a costume reference without creating a generation job', async () => {
+    const characterId = 'character_replace_look'
+    await insertCharacter(characterId)
+    const storage = { db: app.db, storage: app.storage }
+    const front = await storeAsset(storage, { dramaId: WS, type: 'character_styling', mimeType: 'image/png', buffer: TINY_PNG })
+    const threeView = await storeAsset(storage, { dramaId: WS, type: 'character_styling', mimeType: 'image/png', buffer: TINY_PNG })
+    const replacement = await storeAsset(storage, { dramaId: WS, type: 'production_image', mimeType: 'image/png', buffer: TINY_PNG })
+    await insertDefaultLook(characterId, front.assetId, '黑色外套')
+    await app.db.insert(characterLookAssets).values({
+      id: defaultThreeViewAssetRowId(characterId), dramaId: WS, lookId: defaultLookId(characterId),
+      assetId: threeView.assetId, role: 'three_view', sortOrder: 1, createdAt: 1,
+    })
+    const jobsBefore = await app.db.select({ id: imageGenJobs.id }).from(imageGenJobs)
+    const command = { entityId: characterId, slot: 'character_styling', assetId: replacement.assetId }
+    await expect(callTool('replace_entity_image', command)).resolves.toMatchObject({ assetId: replacement.assetId })
+    await expect(callTool('replace_entity_image', command)).resolves.toMatchObject({ assetId: replacement.assetId })
+    const look = await readDefaultLook(app.db, WS, characterId)
+    expect(look?.stylingNote).toBe('黑色外套')
+    expect(look?.assets).toEqual([{ assetId: replacement.assetId, role: 'reference', sortOrder: 0 }])
+    expect(await app.db.select({ id: imageGenJobs.id }).from(imageGenJobs)).toEqual(jobsBefore)
+  })
+
+  test('replace_entity_image rejects images from another drama', async () => {
+    const otherDrama = 'replacement-other-drama'
+    await registerTestDramas(app, [otherDrama])
+    await insertProp('prop_replace_foreign')
+    const { assetId } = await storeAsset({ db: app.db, storage: app.storage }, {
+      dramaId: otherDrama, type: 'prop_image', mimeType: 'image/png', buffer: TINY_PNG,
+    })
+    await expect(callTool('replace_entity_image', {
+      entityId: 'prop_replace_foreign', slot: 'prop', assetId,
+    })).rejects.toThrow(/Image asset not found/)
+    const [prop] = await app.db.select().from(props).where(eq(props.id, 'prop_replace_foreign'))
+    expect(prop?.imageAssetId).toBeNull()
   })
 
   test('generate_prop_image rejects an unknown prop', async () => {
@@ -403,15 +537,16 @@ describe('generation / assets / preferences tools', () => {
       const portraitResult = (await callTool('generate_character_image', {
         characterId: 'character_gen_language', slot: 'avatar', prompt: 'A shoulders-up portrait',
       })) as { jobId: string }
-      await advanceImages()
       const portraitJob = (await app.db.select().from(imageGenJobs)).find((row) => row.id === portraitResult.jobId)
       expect((portraitJob?.requestJson as { composedPrompt: string }).composedPrompt).toContain('Composition: a shoulders-up')
 
+      await saveTestPortrait('character_gen_language')
       await insertDefaultLook('character_gen_language', undefined, 'black suit')
       const stylingResult = (await callTool('generate_character_image', {
-        characterId: 'character_gen_language', slot: 'styling', prompt: 'Costume reference sheet',
+        characterId: 'character_gen_language', slot: 'styling',
       })) as { jobId: string }
       const stylingJob = (await app.db.select().from(imageGenJobs)).find((row) => row.id === stylingResult.jobId)
+      expect((stylingJob?.requestJson as { prompt: string }).prompt).toContain('one full-body front view')
       expect((stylingJob?.requestJson as { prompt: string }).prompt).toContain('Appearance:short hair\nCostume and styling:black suit')
     } finally {
       if (previousLanguage === undefined) delete ctx.contentLanguage

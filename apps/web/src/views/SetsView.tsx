@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { FilmSlate as Clapperboard, List, Park, Plus, Users } from '@phosphor-icons/react'
 import { toast } from 'sonner'
 import { computeDramaEntityStats } from '@dreamloom/script-core'
-import type { Set, SetId } from '@dreamloom/script-core'
+import type { Set, SetId, SetImageKind } from '@dreamloom/script-core'
 import { Button } from '@/components/ui/button'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { EntityCardGrid } from '../components/EntityCardGrid.js'
@@ -15,12 +15,10 @@ import {
 } from '../components/EpisodeFilter.js'
 import { EntityEditDrawer } from '../components/EntityEditDrawer.js'
 import { EntityListTable } from '../components/EntityListTable.js'
-import { setPrompt, setTopViewPrompt } from '../components/entityPrompts.js'
 import { useAppRuntime } from '../runtime.js'
 import { useTranslation } from '@/i18n/index.js'
 import { errorText } from '@/i18n/ui-error.js'
 import { useImageGenJobs } from '../imagegen/useImageGenJobs.js'
-import { waitForImageJob } from '../imagegen/waitForImageJob.js'
 
 /**
  * Sets overview + 清单: a field-mapped sibling of CharactersView. Sets have
@@ -95,60 +93,11 @@ export function SetsView() {
 
   // 堪景图回填在服务端完成(job binding),SSE 刷新后新图自然出现;本视图只渲染字段。
 
-  /** 堪景图链:点击直接以布景提示词生图(text-to-image),无弹窗。
-   *  binding 声明完成时服务端自动回填 imageAssetId(并回收旧图)。 */
-  const generateSet = async (set: Set) => {
-    if (imageGen === undefined) return
-    await imageGenJobs.createJob({
-      prompt: setPrompt(set, session.getProductionSettings().artStyle),
-      targetAssetType: 'set_image',
-      refId: set.id,
-      binding: { entity: 'set', entityId: set.id, field: 'imageAssetId' },
-      size: { width: 1024, height: 1024 },
-    })
-  }
-
-  const generateTopView = async (set: Set): Promise<string> => {
-    if (imageGen === undefined || set.imageAssetId === undefined) {
-      throw new Error(t('script.mentionCard.needScoutFirst'))
-    }
-    const job = await imageGenJobs.createJob({
-      prompt: setTopViewPrompt(set, session.getProductionSettings().artStyle),
-      mode: 'image_to_image',
-      targetAssetType: 'set_image',
-      refId: set.id,
-      referenceAssetIds: [set.imageAssetId],
-      binding: { entity: 'set', entityId: set.id, field: 'topViewAssetId' },
-      size: { width: 1024, height: 1024 },
-    })
-    const completed = await waitForImageJob(imageGen, job)
-    const assetId = completed.assetIds?.[0]
-    if (assetId === undefined) throw new Error(t('script.mentionCard.topViewNoAsset'))
-    return assetId
-  }
-
-  const generateMultiView = async (set: Set) => {
-    if (imageGen === undefined || set.imageAssetId === undefined) return
-    const topViewAssetId = set.topViewAssetId ?? (await generateTopView(set))
-    await imageGenJobs.createJob({
-      prompt: setPrompt(set, session.getProductionSettings().artStyle, true),
-      mode: 'image_to_image',
-      targetAssetType: 'set_image',
-      refId: set.id,
-      referenceAssetIds: [set.imageAssetId, topViewAssetId],
-      binding: { entity: 'set', entityId: set.id, field: 'multiViewAssetId' },
-      brief: {
-        references: [
-          t('script.mentionCard.scoutRef', { name: set.name }),
-          t('script.mentionCard.topViewLayoutRef', { name: set.name }),
-        ],
-      },
-      size: { width: 1024, height: 1024 },
-    })
-  }
+  const generateSet = (set: Set, kind: SetImageKind = 'scout') =>
+    imageGenJobs.createSetJob(set, kind, () => entityStore.waitForImageEntityWrites?.('set', set.id))
 
   const submitTopView = (set: Set) => {
-    void generateTopView(set).catch((error: unknown) => {
+    void generateSet(set, 'top_view').catch((error: unknown) => {
       // UiError(如 waitForImageJob 失败兜底)经 errorText 解析为当前 UI 语言;
       // 普通 Error(服务端 message)逐字透传。
       toast.error(t('script.mentionCard.topViewSubmitFailed'), {
@@ -158,7 +107,7 @@ export function SetsView() {
   }
 
   const submitMultiView = (set: Set) => {
-    void generateMultiView(set).catch((error: unknown) => {
+    void generateSet(set, 'multi_view').catch((error: unknown) => {
       toast.error(t('script.mentionCard.multiViewSubmitFailed'), {
         description: error instanceof Error ? errorText(error, t) : t('script.mentionCard.retryLater'),
       })

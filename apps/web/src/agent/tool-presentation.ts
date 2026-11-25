@@ -166,6 +166,7 @@ const TOOL_LABEL_KEYS: Record<string, string> = {
   generate_set_image: 'agent.tool.generateSetImage',
   generate_location_image: 'agent.tool.generateSetImage',
   generate_prop_image: 'agent.tool.generatePropImage',
+  replace_entity_image: 'agent.tool.replaceEntityImage',
   generate_storyboard_image: 'agent.tool.generateStoryboardImage',
   list_video_providers: 'agent.tool.listVideoProviders',
   create_video_job: 'agent.tool.createVideoJob',

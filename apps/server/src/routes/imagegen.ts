@@ -1,13 +1,19 @@
 import type { FastifyInstance, FastifyReply } from 'fastify'
 import { AgentImagePlanner } from '../imagegen/agent-planner.js'
+import { createCharacterLookJob } from '../imagegen/character-look.js'
+import { createEntityImageJob } from '../imagegen/entity-image.js'
 import { ImageGenError, isImageGenError } from '../imagegen/errors.js'
 import { resolveAgentLocale } from '@dreamloom/agent-runtime/i18n/locale'
+import { replaceEntityImage } from '../imagegen/replace-entity-image.js'
 import { ImageGenService } from '../imagegen/service.js'
+import { requireTenant } from '../tenancy.js'
 
 function errorEnvelope(reply: FastifyReply, err: ImageGenError) {
   switch (err.code) {
     case 'PROVIDER_NOT_CONFIGURED':
       return reply.code(400).send({ error: { code: 'PROVIDER_NOT_CONFIGURED', message: err.message } })
+    case 'REFERENCE_REQUIRED':
+      return reply.code(400).send({ error: { code: err.code, message: err.message } })
     case 'INVALID_REQUEST':
       return reply.code(400).send({ error: { code: 'INVALID_BODY', message: err.message } })
     default:
@@ -45,6 +51,41 @@ export function imageGenRoutes(app: FastifyInstance) {
     try {
       const job = await createService().createJob(dramaId, request.body)
       return { job }
+    } catch (err) {
+      if (isImageGenError(err)) return errorEnvelope(reply, err)
+      throw err
+    }
+  })
+
+  app.post('/api/dramas/:dramaId/image-gen/character-look-jobs', async (request, reply) => {
+    const { dramaId } = request.params as { dramaId: string }
+    try {
+      const job = await createCharacterLookJob(app.db, createService(), dramaId, request.body)
+      return { job }
+    } catch (err) {
+      if (isImageGenError(err)) return errorEnvelope(reply, err)
+      throw err
+    }
+  })
+
+  app.post('/api/dramas/:dramaId/image-gen/entity-image-jobs', async (request, reply) => {
+    const { dramaId } = request.params as { dramaId: string }
+    try {
+      return { job: await createEntityImageJob(app.db, createService(), dramaId, request.body) }
+    } catch (err) {
+      if (isImageGenError(err)) return errorEnvelope(reply, err)
+      throw err
+    }
+  })
+
+  app.put('/api/dramas/:dramaId/image-gen/entity-image', async (request, reply) => {
+    const { dramaId, userId } = requireTenant(request)
+    try {
+      return await replaceEntityImage(
+        { db: app.db, storage: app.storage, events: app.events, sourceUserId: userId },
+        dramaId,
+        request.body,
+      )
     } catch (err) {
       if (isImageGenError(err)) return errorEnvelope(reply, err)
       throw err

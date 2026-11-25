@@ -7,7 +7,7 @@ const read = new Set([
   '/agent/sessions/:sessionId/attachments',
   '/agent/sessions/:sessionId/attachments/:attachmentId/content',
 ])
-const put = new Set(['/preferences/:key', '/agent/sessions/:sessionId/messages'])
+const put = new Set(['/preferences/:key', '/agent/sessions/:sessionId/messages', '/image-gen/entity-image'])
 const remove = new Set<string>()
 
 for (const collection of ['/characters', '/characters/relations', '/sets', '/sets/relations', '/props', '/worldbuilding-settings']) {
@@ -20,7 +20,7 @@ const methods: Record<string, ReadonlySet<string>> = {
   GET: read,
   PUT: put,
   DELETE: remove,
-  POST: new Set(['/updates', '/history/batches', '/image-gen/jobs', '/video-gen/jobs']),
+  POST: new Set(['/updates', '/history/batches', '/image-gen/jobs', '/image-gen/character-look-jobs', '/image-gen/entity-image-jobs', '/video-gen/jobs']),
 }
 
 export const agentMcpRoute = '/api/dramas/:dramaId/agent/sessions/:sessionId/mcp'

@@ -57,7 +57,7 @@ function makeImageGenFetch(posted: Record<string, unknown>[]) {
     if (url.includes('/image-gen/providers')) {
       return jsonResponse({ providers: [], defaultProvider: null })
     }
-    if (url.includes('/image-gen/agent-jobs') && init?.method === 'POST') {
+    if (url.includes('/image-gen/entity-image-jobs') && init?.method === 'POST') {
       const body = JSON.parse(String(init.body)) as Record<string, unknown>
       posted.push(body)
       return jsonResponse({
@@ -67,7 +67,7 @@ function makeImageGenFetch(posted: Record<string, unknown>[]) {
           provider: 'mock',
           model: null,
           status: 'running',
-          request: body,
+          request: { refId: body.entityId, targetAssetType: 'prop_image' },
           assetIds: null,
           error: null,
           createdAt: Date.now(),
@@ -191,7 +191,7 @@ test('上传失败显示错误提示并保留原道具图', async () => {
   expect(screen.getByRole('img', { name: '旧怀表' })).toHaveAttribute('src', '/api/assets/asset_watch')
 })
 
-test('生图直接以名称/分类/描述拼装提示词出图，提交 prop_image 任务与绑定', async () => {
+test('生图提交道具设定图命令，无需编辑提示词', async () => {
   const posted: Record<string, unknown>[] = []
   const runtime = {
     ...createTestRuntime(),
@@ -209,15 +209,7 @@ test('生图直接以名称/分类/描述拼装提示词出图，提交 prop_ima
   // 直出模式:不弹提示词编辑弹窗。
   expect(screen.queryByTestId('image-gen-dialog')).toBeNull()
   await waitFor(() => expect(posted).toHaveLength(1))
-  expect(posted[0]).toMatchObject({
-    targetAssetType: 'prop_image',
-    refId: 'prop_watch',
-    binding: { entity: 'prop', entityId: 'prop_watch', field: 'imageAssetId' },
-    size: { width: 1024, height: 1024 },
-  })
-  expect(String(posted[0].prompt)).toContain('旧怀表')
-  expect(String(posted[0].prompt)).toContain('随身物品')
-  expect(String(posted[0].prompt)).toContain('表盖内侧刻着一行小字')
+  expect(posted[0]).toEqual({ entityId: 'prop_watch', kind: 'prop' })
 })
 
 test('道具为空时两个 tab 都展示空状态提示', async () => {

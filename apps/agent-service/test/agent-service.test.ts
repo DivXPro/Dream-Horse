@@ -18,6 +18,7 @@ import { AgentSessionsStore } from '@dreamloom/server/src/agent/sessions.js'
 import { dramaMembers } from '@dreamloom/server/src/db/schema.js'
 import { buildServer } from '@dreamloom/server/src/server.js'
 import { createLocalObjectStorage } from '@dreamloom/server/src/storage/local.js'
+import { storeAsset } from '@dreamloom/server/src/storage/assets.js'
 import { registerDrama } from '@dreamloom/server/src/tenancy.js'
 import { afterAll, beforeAll, expect, test, vi } from 'vitest'
 import type { FastifyInstance } from 'fastify'
@@ -250,11 +251,20 @@ test('MCP lists registered tools and executes validated writes through the exist
     expect((await client.listTools()).tools).toEqual(expect.arrayContaining([
       expect.objectContaining({ name: 'list_props', annotations: { readOnlyHint: true } }),
       expect.objectContaining({ name: 'upsert_prop', inputSchema: expect.objectContaining({ type: 'object' }) }),
+      expect.objectContaining({ name: 'replace_entity_image', annotations: { readOnlyHint: false } }),
       expect.objectContaining({ name: 'read_script' }),
     ]))
     expect(await client.callTool({ name: 'upsert_prop', arguments: { name: 42 } })).toMatchObject({ isError: true })
-    expect(await client.callTool({ name: 'upsert_prop', arguments: { name: 'MCP lantern' } }))
-      .toMatchObject({ structuredContent: { prop: { name: 'MCP lantern' } } })
+    const created = await client.callTool({ name: 'upsert_prop', arguments: { name: 'MCP lantern' } })
+    expect(created).toMatchObject({ structuredContent: { prop: { id: expect.any(String), name: 'MCP lantern' } } })
+    const { prop } = created.structuredContent as { prop: { id: string } }
+    const { assetId } = await storeAsset({ db: system.db, storage: system.storage }, {
+      dramaId: 'shared', type: 'prop_image', mimeType: 'image/png',
+      buffer: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==', 'base64'),
+    })
+    expect(await client.callTool({
+      name: 'replace_entity_image', arguments: { entityId: prop.id, slot: 'prop', assetId },
+    })).toMatchObject({ structuredContent: { assetId, entityId: prop.id } })
   } finally {
     await client.close()
   }

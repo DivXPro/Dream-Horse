@@ -365,6 +365,7 @@ export const ko: typeof zhCN = {
       generateCharacterImage: '인물 이미지 생성',
       generateSetImage: '세트 이미지 생성',
       generatePropImage: '소품 이미지 생성',
+      replaceEntityImage: '요소 이미지 교체',
       generateStoryboardImage: '스토리보드 이미지 생성',
       listVideoProviders: '영상 제공업체 목록 조회',
       createVideoJob: '영상 작업 만들기',

@@ -9,7 +9,6 @@ import type { EntityCardItem } from '../components/EntityCardGrid.js'
 import { EntityEmptyState } from '../components/EntityEmptyState.js'
 import { EntityListTable } from '../components/EntityListTable.js'
 import { EntityEditDrawer } from '../components/EntityEditDrawer.js'
-import { propPrompt } from '../components/entityPrompts.js'
 import { useAppRuntime } from '../runtime.js'
 import { useTranslation } from '@/i18n/index.js'
 import { useImageGenJobs } from '../imagegen/useImageGenJobs.js'
@@ -20,8 +19,7 @@ import { useImageGenJobs } from '../imagegen/useImageGenJobs.js'
  * category rides the icon stat badge; the 道具清单 tab renders a semantic
  * table over the same store data. Create/edit go through the shared
  * EntityEditDrawer (kind='prop'); 设定图生成 clicks straight to a job with
- * the assembled prompt (no dialog), binding it back to imageAssetId
- * (server-side fill on completion).
+ * the server-composed prompt and automatic image binding.
  */
 export function PropsView() {
   const { entityStore, assetStore, imageGen } = useAppRuntime()
@@ -45,19 +43,12 @@ export function PropsView() {
   // 生成结果的字段回填在服务端完成(job binding),SSE 刷新后新图自然出现;
   // 本视图只渲染字段。
 
-  /** 设定图链:点击直接以道具提示词生图(text-to-image),无弹窗(与角色
-   *  形象图/布景堪景图一致)。binding 完成时服务端自动回填 imageAssetId。 */
   const generateProp = async (propId: PropId) => {
-    if (imageGen === undefined) return
-    const prop = entityStore.getProp(propId)
-    if (prop === undefined) return
-    await imageGenJobs.createJob({
-      prompt: propPrompt(prop),
-      targetAssetType: 'prop_image',
-      refId: prop.id,
-      binding: { entity: 'prop', entityId: prop.id, field: 'imageAssetId' },
-      size: { width: 1024, height: 1024 },
-    })
+    if (imageGen === undefined || entityStore.getProp(propId) === undefined) return
+    await imageGenJobs.createEntityJob(
+      { entityId: propId, kind: 'prop' },
+      () => entityStore.waitForImageEntityWrites?.('prop', propId),
+    )
   }
 
   const items = useMemo<EntityCardItem[]>(

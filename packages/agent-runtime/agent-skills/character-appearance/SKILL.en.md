@@ -18,7 +18,7 @@ Turn the characters in a drama into concrete, filmable, reproducible visual imag
 3. Translate narrative information into visual decisions: personality and fate set the base of bone structure and presence; identity and occupation determine makeup and posture; era and region set the baseline for the face and hairstyle. Expand dimension by dimension; the quality bar is in dimensions.en.md.
 4. Before writing, read the [Fields and Tools Guide](references/system-operation.en.md) and map each dimension onto appearance / look.stylingNote / standalone fields according to the mapping.
 5. Write with `upsert_character`; when substantive content already exists, only add to it — never overwrite — and pass only the fields being changed.
-6. Use `generate_character_image` only when the user explicitly asks for an image. The base character image does not carry styling; the character reference sheet automatically incorporates `look.stylingNote`. Do not manually write back the assetId or manage look-asset links after completion.
+6. Use `generate_character_image` only when the user explicitly asks for an image. Wardrobe and makeup images default to `slot: styling`, which creates a single full-body front costume reference. Use `slot: three_view` for explicit three-view requests once a front costume reference exists. The server composes the prompt from the saved character profile and applies the result.
 
 ## Quick Reference
 

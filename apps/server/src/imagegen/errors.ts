@@ -1,4 +1,4 @@
-export type ImageGenErrorCode = 'PROVIDER_ERROR' | 'PROVIDER_NOT_CONFIGURED' | 'INVALID_REQUEST'
+export type ImageGenErrorCode = 'PROVIDER_ERROR' | 'PROVIDER_NOT_CONFIGURED' | 'INVALID_REQUEST' | 'REFERENCE_REQUIRED'
 
 export class ImageGenError extends Error {
   constructor(

@@ -1,15 +1,17 @@
 import '@testing-library/jest-dom/vitest'
 import { expect, test, vi } from 'vitest'
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
-import { appendBlocks, createEpisode, DEFAULT_CHARACTER_COLOR } from '@dreamloom/script-core'
+import { appendBlocks, createEpisode, createHttpEntityStore, DEFAULT_CHARACTER_COLOR } from '@dreamloom/script-core'
+import type { EntityStore } from '@dreamloom/script-core'
 import { CharactersView } from '../src/views/CharactersView.js'
 import { AppRuntimeContext } from '../src/runtime.js'
 import { createTestRuntime, renderWithRuntime } from './helpers.js'
 
-/** 带 imageGen 客户端的 runtime:POST /jobs 记录 body 并返回一个 running 任务。 */
-function renderCharactersWithImageGen(fetchFn: typeof fetch) {
+/** 带 imageGen 客户端的 runtime，记录提交并返回一个 running 任务。 */
+function renderCharactersWithImageGen(fetchFn: typeof fetch, entityStore?: EntityStore) {
   const runtime = {
     ...createTestRuntime(),
+    ...(entityStore ? { entityStore } : {}),
     imageGen: { baseUrl: '/api', dramaId: 'dreamloom', fetchFn },
   }
   return {
@@ -36,7 +38,8 @@ function makeImageGenFetch(
     if (url.includes('/image-gen/providers')) {
       return jsonResponse({ providers: [], defaultProvider: null })
     }
-    if (url.includes('/image-gen/agent-jobs') && init?.method === 'POST') {
+    const isLookCommand = url.endsWith('/image-gen/character-look-jobs')
+    if ((url.endsWith('/image-gen/agent-jobs') || isLookCommand) && init?.method === 'POST') {
       const body = JSON.parse(String(init.body)) as Record<string, unknown>
       posted.push(body)
       await jobGate
@@ -47,7 +50,22 @@ function makeImageGenFetch(
           provider: 'mock',
           model: null,
           status: 'running',
-          request: body,
+          request: isLookCommand ? {
+            refId: `${body.characterId}:styling`,
+            targetAssetType: 'character_styling',
+            mode: 'image_to_image',
+            n: 1,
+            options: {},
+            prompt: body.kind === 'three_view' ? '三视图' : '单人正面定妆照',
+            referenceAssetIds: ['asset_test'],
+            size: { width: body.kind === 'three_view' ? 1536 : 1024, height: 1024 },
+            binding: {
+              entity: 'character',
+              entityId: body.characterId,
+              field: 'lookAsset',
+              lookAssetRole: body.kind === 'three_view' ? 'three_view' : 'reference',
+            },
+          } : body,
           assetIds: null,
           error: null,
           createdAt: Date.now(),
@@ -78,7 +96,7 @@ test('形象生图点击直接生成:角色形象提示词、不弹窗、按钮�
   expect(await within(card).findByTestId('gen-progress')).toBeInTheDocument()
 })
 
-test('服化道生图:有形象图后直接以单人定妆照提示词生成,不弹窗', async () => {
+test('服化道生图:有形象图后提交正面定妆照命令,不弹窗', async () => {
   const posted: Record<string, unknown>[] = []
   const { runtime } = renderCharactersWithImageGen(makeImageGenFetch(posted))
   await screen.findByText('林萧')
@@ -95,14 +113,40 @@ test('服化道生图:有形象图后直接以单人定妆照提示词生成,不
   fireEvent.click(within(card).getByRole('tab', { name: '服化道' }))
   fireEvent.click(within(card).getByRole('button', { name: '生图' }))
   await waitFor(() => expect(posted).toHaveLength(1))
-  expect(posted[0]).toMatchObject({
-    mode: 'image_to_image',
-    targetAssetType: 'character_styling',
-    referenceAssetIds: ['asset_test'],
-  })
-  expect(String(posted[0].prompt)).toContain('林萧单人定妆照')
-  expect(String(posted[0].prompt)).not.toContain('三视图')
+  expect(posted[0]).toEqual({ characterId: 'character_001', kind: 'styling' })
   expect(screen.queryByRole('dialog')).toBeNull()
+})
+
+test('定妆照命令等形象图的角色记录保存后才提交', async () => {
+  const character = createTestRuntime().entityStore.getCharacter('character_001')!
+  let finishWrite!: () => void
+  const writeGate = new Promise<void>((resolve) => { finishWrite = resolve })
+  const entityStore = createHttpEntityStore('/api', 'dreamloom', async (input, init) => {
+    const path = String(input).split('/dreamloom/')[1]
+    if (init?.method === 'PUT' && path === 'characters/character_001') {
+      await writeGate
+      return new Response(null, { status: 204 })
+    }
+    if (path === 'characters') return jsonResponse({ characters: [character] })
+    return jsonResponse({ sets: [], props: [], relations: [], worldbuildingSettings: [] })
+  })
+  await entityStore.ready
+  const posted: Record<string, unknown>[] = []
+  renderCharactersWithImageGen(makeImageGenFetch(posted), entityStore)
+  const card = await screen.findByTestId('entity-card-character_001')
+  fireEvent.click(within(card).getByRole('tab', { name: '服化道' }))
+  try {
+    await act(async () => {
+      entityStore.upsertCharacter({ ...character, avatarAssetId: 'asset_new_portrait' })
+    })
+    await act(async () => {
+      fireEvent.click(within(card).getByRole('button', { name: '生图' }))
+    })
+    expect(posted).toHaveLength(0)
+  } finally {
+    finishWrite()
+  }
+  await waitFor(() => expect(posted).toEqual([{ characterId: 'character_001', kind: 'styling' }]))
 })
 
 test('服化道定妆照与三视图 tabs 常驻但 hover 显现,三视图缺失时显示占位', async () => {
@@ -164,14 +208,7 @@ test('服化道 hover 重抽按当前显示图切换目标:定妆照视图重抽
   expect(within(card).queryByRole('button', { name: '重抽三视图' })).toBeNull()
   fireEvent.click(within(card).getByRole('button', { name: '重抽定妆照' }))
   await waitFor(() => expect(posted).toHaveLength(1))
-  expect(posted[0]).toMatchObject({
-    mode: 'image_to_image',
-    targetAssetType: 'character_styling',
-    referenceAssetIds: ['asset_test'],
-    binding: { entity: 'character', entityId: 'character_001', field: 'lookAsset', lookAssetRole: 'reference' },
-  })
-  expect(String(posted[0].prompt)).toContain('林萧单人定妆照')
-  expect(String(posted[0].prompt)).not.toContain('三视图')
+  expect(posted[0]).toEqual({ characterId: 'character_001', kind: 'styling' })
 })
 
 test('服化道定妆照 hover 删除:清掉定妆照与配对三视图', async () => {
@@ -202,7 +239,7 @@ test('服化道定妆照 hover 删除:清掉定妆照与配对三视图', async 
   expect(await within(card).findByText('尚无定妆照')).toBeInTheDocument()
 })
 
-test('服化道三视图:有定妆照后 hover 浮层追加生成,以定妆照为参考图、三视图提示词', async () => {
+test('服化道三视图:有定妆照后 hover 浮层确认并提交三视图命令', async () => {
   const posted: Record<string, unknown>[] = []
   let releaseJob!: () => void
   const jobGate = new Promise<void>((resolve) => { releaseJob = resolve })
@@ -239,21 +276,7 @@ test('服化道三视图:有定妆照后 hover 浮层追加生成,以定妆照�
   } finally {
     releaseJob()
   }
-  expect(posted[0]).toMatchObject({
-    mode: 'image_to_image',
-    targetAssetType: 'character_styling',
-    // 以当前定妆照为参考图,回填独立字段(与单人定妆照配对,不顶替)。
-    referenceAssetIds: ['asset_test'],
-    binding: { entity: 'character', entityId: 'character_001', field: 'lookAsset', lookAssetRole: 'three_view' },
-    size: { width: 1536, height: 1024 },
-  })
-  expect(String(posted[0].prompt)).toContain('林萧三视图定妆照')
-  expect(String(posted[0].prompt)).toContain('三个完整全身像')
-  expect(String(posted[0].prompt)).toContain('从左到右依次为正面、侧面、背面')
-  expect(String(posted[0].prompt)).toContain('共用连续的纯色背景')
-  expect(String(posted[0].prompt)).toContain('无分隔线')
-  expect(String(posted[0].prompt)).toContain('禁止只生成两人或缺失视角')
-  expect(String(posted[0].prompt)).toContain('身体完整无裁切')
+  expect(posted[0]).toEqual({ characterId: 'character_001', kind: 'three_view' })
   expect(screen.queryByRole('dialog')).toBeNull()
 })
 
@@ -304,17 +327,7 @@ test('三视图任务失败后重试仍走三视图生成链，不覆盖单人�
   fireEvent.click(within(errorDialog).getByRole('button', { name: '重试' }))
 
   await waitFor(() => expect(posted).toHaveLength(1))
-  expect(posted[0]).toMatchObject({
-    referenceAssetIds: ['asset_styling'],
-    binding: {
-      entity: 'character',
-      entityId: 'character_001',
-      field: 'lookAsset',
-      lookAssetRole: 'three_view',
-    },
-    size: { width: 1536, height: 1024 },
-  })
-  expect(String(posted[0].prompt)).toContain('林萧三视图定妆照')
+  expect(posted[0]).toEqual({ characterId: 'character_001', kind: 'three_view' })
   expect(runtime.entityStore.getCharacter('character_001')?.look?.assets[0]?.assetId).toBe('asset_styling')
 })
 
@@ -430,10 +443,7 @@ test('服化道三视图 hover 操作:重抽走生成链,删除只清三视图�
     within(await screen.findByRole('alertdialog')).getByRole('button', { name: '确认重抽' }),
   )
   await waitFor(() => expect(posted).toHaveLength(1))
-  expect(posted[0]).toMatchObject({
-    referenceAssetIds: ['asset_styling'],
-    binding: { entity: 'character', entityId: 'character_001', field: 'lookAsset', lookAssetRole: 'three_view' },
-  })
+  expect(posted[0]).toEqual({ characterId: 'character_001', kind: 'three_view' })
 })
 
 test('总览展示角色卡片与统计徽章，新建角色保存后出现在列表', async () => {
