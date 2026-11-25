@@ -41,7 +41,7 @@ export function StageFlowNode() {
             width={110}
             height={110}
             draggable={false}
-            className="pointer-events-none absolute inset-0 size-full object-contain p-3"
+            className="pointer-events-none absolute inset-0 size-full object-contain p-3 opacity-60"
           />
           <NodeMediaAction
             label={t('production.media.openStage', { name: stage.name })}

@@ -167,12 +167,10 @@ test('Stage editor: models, materials, native playback, persistence, publish and
   await page.getByTitle('暂停', { exact: true }).click()
   await expect(page.getByTitle('播放', { exact: true })).toBeVisible()
 
-  await expect(page.getByTestId('stage-save-status')).toHaveAttribute('data-save-status', 'saved', {
-    timeout: 30_000,
-  })
   await expect.poll(async () => (
     containsMaterialKeyframe((await getScene(request, sourceDramaId, sourceSceneId!)).state)
-  )).toBe(true)
+  ), { timeout: 30_000 }).toBe(true)
+  await expect(page.getByTestId('stage-save-status')).toHaveCount(0)
 
   await page.reload()
   await expectRestoredScene(page, request, sourceDramaId, sourceSceneId!)

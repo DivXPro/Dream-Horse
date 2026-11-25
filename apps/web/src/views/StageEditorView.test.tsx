@@ -221,6 +221,8 @@ test('从制片进入的摄影棚将静帧和视频保存到来源胶片', async
     </AppRuntimeContext.Provider>,
   )
   await screen.findByTestId('camera-scene')
+  expect(screen.queryByText('导出到制片画布')).not.toBeInTheDocument()
+  expect(screen.queryByTestId('stage-save-status')).not.toBeInTheDocument()
   const common = { size: 1, width: 1, height: 1, renderMode: 'styled' as const }
   await act(async () => {
     await camera.boot?.onSaveExport?.({
@@ -398,7 +400,7 @@ test('ignores the in-flight commit echo and reuses its key after an ambiguous fa
   expect(retry?.body).toBe(original?.body)
   expect(new Headers(retry?.headers).get('Idempotency-Key'))
     .toBe(new Headers(original?.headers).get('Idempotency-Key'))
-  expect(screen.getByTestId('stage-save-status')).toHaveTextContent('已保存')
+  expect(screen.queryByTestId('stage-save-status')).not.toBeInTheDocument()
 })
 
 test('failed scene-exit flush blocks publish but does not block the next scene boot', async () => {

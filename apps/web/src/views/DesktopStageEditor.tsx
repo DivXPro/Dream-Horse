@@ -238,13 +238,17 @@ export function DesktopStageEditor({ sceneId, dramaId, libraryBaseUrl, ipc, retu
 
   return (
     <main ref={frame} className="stage-editor relative isolate min-h-0 flex-1 overflow-hidden" data-stage-editor={sceneId} data-testid="stage-editor">
-      <div className="absolute top-2 right-2 z-30 flex items-center gap-2 rounded-md bg-background/90 px-3 py-1.5 text-xs shadow-sm">
-        {productionExportStatus}
-        <span role="status" data-testid="stage-save-status" data-save-status={status}>{t(`stage.editor.saveStatus.${status}`)}</span>
-        {(status === 'error' || status === 'conflict') && (
-          <Button size="sm" variant="outline" onClick={() => void retry.current().catch(() => {})}>{t('common.retry')}</Button>
-        )}
-      </div>
+      {(productionExportStatus || status !== 'saved') && (
+        <div className="absolute top-2 right-2 z-30 flex items-center gap-2 rounded-md bg-background/90 px-3 py-1.5 text-xs shadow-sm">
+          {productionExportStatus}
+          {status !== 'saved' && (
+            <span role="status" data-testid="stage-save-status" data-save-status={status}>{t(`stage.editor.saveStatus.${status}`)}</span>
+          )}
+          {(status === 'error' || status === 'conflict') && (
+            <Button size="sm" variant="outline" onClick={() => void retry.current().catch(() => {})}>{t('common.retry')}</Button>
+          )}
+        </div>
+      )}
       {error ? (
         <div role="alert" className="p-6">
           <h1>{t('stage.editor.loadFailed')}</h1>

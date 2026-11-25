@@ -183,17 +183,21 @@ function StageEditorContent({
   if (studio.error) throw studio.error
   return (
     <>
-      <div className="absolute top-2 right-2 z-30 flex items-center gap-2 rounded-md bg-background/90 px-3 py-1.5 text-xs shadow-sm">
-        {productionExportStatus}
-        <span role="status" data-testid="stage-save-status" data-save-status={status}>{t(`stage.editor.saveStatus.${status}`)}</span>
-        {remoteChanged && status !== 'conflict' && <span role="status">{t('stage.editor.remoteChanged')}</span>}
-        {status === 'error' && (
-          <Button size="sm" variant="outline" onClick={() => void studio.flushState().catch(() => {})}>{t('common.retry')}</Button>
-        )}
-        {(status === 'conflict' || remoteChanged) && (
-          <Button size="sm" variant="outline" onClick={() => location.reload()}>{t('stage.editor.reload')}</Button>
-        )}
-      </div>
+      {(productionExportStatus || status !== 'saved' || remoteChanged) && (
+        <div className="absolute top-2 right-2 z-30 flex items-center gap-2 rounded-md bg-background/90 px-3 py-1.5 text-xs shadow-sm">
+          {productionExportStatus}
+          {status !== 'saved' && (
+            <span role="status" data-testid="stage-save-status" data-save-status={status}>{t(`stage.editor.saveStatus.${status}`)}</span>
+          )}
+          {remoteChanged && status !== 'conflict' && <span role="status">{t('stage.editor.remoteChanged')}</span>}
+          {status === 'error' && (
+            <Button size="sm" variant="outline" onClick={() => void studio.flushState().catch(() => {})}>{t('common.retry')}</Button>
+          )}
+          {(status === 'conflict' || remoteChanged) && (
+            <Button size="sm" variant="outline" onClick={() => location.reload()}>{t('stage.editor.reload')}</Button>
+          )}
+        </div>
+      )}
       <section className="stage-editor-canvas h-full" aria-label={t('stage.editor.canvasAria')}>
         {studio.ready && <CameraScene {...studio.sceneProps} />}
       </section>
@@ -251,11 +255,11 @@ export function StageEditorView({ sceneId, productionOrigin, onLoadingChange }: 
   const returnHash = productionOrigin
     ? buildHash({ name: 'production', dramaId, ...productionOrigin })
     : undefined
-  const productionExportStatus = returnHash && (
+  const productionExportStatus = savingExports > 0 ? (
     <span role="status" className="text-muted-foreground">
-      {t(savingExports > 0 ? 'production.media.savingExport' : 'production.media.exportDestination')}
+      {t('production.media.savingExport')}
     </span>
-  )
+  ) : null
 
   if (window.dreamloomCamera) {
     return (

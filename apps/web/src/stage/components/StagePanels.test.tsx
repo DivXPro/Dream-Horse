@@ -526,7 +526,7 @@ describe('StageEditorView composition', () => {
 
     const editor = await screen.findByTestId('stage-editor')
     expect(editor).toBeInTheDocument()
-    expect(await screen.findByTestId('stage-save-status')).toHaveTextContent('已保存')
+    expect(screen.queryByTestId('stage-save-status')).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '立即保存' })).not.toBeInTheDocument()
     expect(screen.queryByTestId('add-primitive-box')).not.toBeInTheDocument()
     expect(screen.queryByTestId('open-model-library')).not.toBeInTheDocument()
