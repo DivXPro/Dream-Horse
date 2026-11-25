@@ -121,6 +121,25 @@ describe('collectStoryboardReferences', () => {
 })
 
 describe('collectProductionShotReferences', () => {
+  test('uses the screenplay language for production storyboard references', () => {
+    const dictionary = createMemoryEntityDictionary({
+      props: { prop_1: { ...prop('prop_1', 'Compass'), imageAssetId: 'asset_prop' } },
+    })
+    const { labels, note } = collectProductionShotReferences({
+      contentLanguage: 'en',
+      sets: [set('set_1', 'Pier', 'asset_set', 'asset_multi')],
+      mentions: [{ propId: 'prop_1' as PropId, name: 'Compass', index: 0 }],
+      dictionary,
+      maxReferences: 3,
+    })
+    expect(labels).toEqual([
+      'Set scouting image for "Pier"',
+      'Multi-view image of "Pier" (spatial layout and camera positions)',
+      'Prop concept image for "Compass"',
+    ])
+    expect(note).toContain('Use the set multi-view image only as a spatial reference')
+  })
+
   test('布景卡全部图片优先，其后按当镜 @ 位置收集角色和道具', () => {
     const dictionary = createMemoryEntityDictionary({
       characters: {

@@ -4,6 +4,7 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 import userEvent from '@testing-library/user-event'
 import { createEpisode, type SetId } from '@dreamloom/script-core'
 import { SetsView } from '../src/views/SetsView.js'
+import { EntityCardById } from '../src/components/EntityMentionCard.js'
 import { Toaster } from '../src/components/ui/sonner.js'
 import { GenerationQueue } from '../src/components/GenerationQueue.js'
 import { AppRuntimeContext } from '../src/runtime.js'
@@ -527,6 +528,29 @@ test('俯视图上传替换保留主图并清除旧多视角', async () => {
     expect(next?.topViewAssetId).toBe('asset_test')
     expect(next?.multiViewAssetId).toBeUndefined()
   })
+})
+
+test.each([
+  ['布景总览', <SetsView />],
+  ['布景卡片', <EntityCardById kind="set" setId={'set_001' as SetId} />],
+] as const)('%s 首次上传或重复选择同一俯视图保留多视角，更换俯视图后清除多视角', async (_label, view) => {
+  const runtime = createTestRuntime()
+  runtime.imageGen = { baseUrl: '/api', dramaId: runtime.dramaId, fetchFn: makeImageGenFetch([]) }
+  const set = runtime.entityStore.getSet('set_001')!
+  runtime.entityStore.upsertSet({ ...set, imageAssetId: 'scout', multiViewAssetId: 'multi' })
+  render(<AppRuntimeContext.Provider value={runtime}>{view}</AppRuntimeContext.Provider>)
+  const input = await screen.findByTestId('top-view-input-set_001')
+  const upload = vi.spyOn(runtime.assetStore, 'upload')
+  for (const [assetId, expectedMulti] of [['top', 'multi'], ['top', 'multi'], ['another-top', undefined]] as const) {
+    upload.mockResolvedValueOnce({ assetId })
+    await act(async () => {
+      fireEvent.change(input, { target: { files: [new File(['png'], 'top.png', { type: 'image/png' })] } })
+    })
+    const current = runtime.entityStore.getSet(set.id)!
+    expect(current.topViewAssetId).toBe(assetId)
+    expect(current.multiViewAssetId).toBe(expectedMulti)
+    expect(current.imageAssetId).toBe('scout')
+  }
 })
 
 test('删除俯视图保留主图和已有多视角', async () => {

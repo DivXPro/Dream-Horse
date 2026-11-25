@@ -1,24 +1,11 @@
-import type { DramaContentLanguage } from '@dreamloom/script-core'
+import { composePromptLanguage, type DramaContentLanguage } from '@dreamloom/script-core'
 
-/** The language bucket that prompt scaffolding can be written in. */
+export { composePromptLanguage }
+export { STORYBOARD_PROMPT_TEXT } from '@dreamloom/script-core'
 export type PromptLanguage = DramaContentLanguage | undefined
 
-/**
- * `latin` means the script's exact language was not identified (French,
- * Spanish, ...). English is a readable scaffold; the creative text itself is
- * never translated by the deterministic composer.
- */
-export function promptLanguageBucket(language: PromptLanguage): 'zh-CN' | 'en' | 'ja' | 'ru' | 'ko' {
-  switch (language) {
-    case 'zh-CN':
-    case 'en':
-    case 'ja':
-    case 'ru':
-    case 'ko':
-      return language
-    default:
-      return 'en'
-  }
+export function promptLanguageBucket(language: PromptLanguage) {
+  return composePromptLanguage(language ?? 'en')
 }
 
 export const PROMPT_LANGUAGE_NAMES: Record<DramaContentLanguage, string> = {
@@ -28,10 +15,6 @@ export const PROMPT_LANGUAGE_NAMES: Record<DramaContentLanguage, string> = {
   ru: 'Russian',
   ko: 'Korean',
   latin: 'the same Latin-script language as the source screenplay',
-}
-
-export function composePromptLanguage(language: PromptLanguage): 'zh-CN' | 'en' | 'ja' | 'ru' | 'ko' {
-  return language === undefined ? 'zh-CN' : promptLanguageBucket(language)
 }
 
 export const IMAGE_BRIEF_LABELS = {
@@ -150,64 +133,6 @@ export const CHARACTER_PROFILE_LABELS = {
   ja: { appearance: '外見', styling: '衣装・スタイリング' },
   ru: { appearance: 'Внешность', styling: 'Костюм и стиль' },
   ko: { appearance: '외형', styling: '의상 및 스타일링' },
-} as const
-
-export const STORYBOARD_PROMPT_TEXT = {
-  'zh-CN': {
-    set: (name: string) => `布景「${name}」堪景图`,
-    multiView: (name: string) => `布景「${name}」多视角图(空间结构与机位关系参考)`,
-    topView: (name: string) => `布景「${name}」俯视布局图(平面结构与动线参考)`,
-    topViewSimple: (name: string) => `布景「${name}」俯视布局图`,
-    avatar: (name: string) => `角色「${name}」形象图`,
-    styling: (name: string) => `角色「${name}」定妆照`,
-    threeView: (name: string) => `角色「${name}」三视图`,
-    prop: (name: string) => `道具「${name}」设定图`,
-    multiViewNote: '布景多视角图仅作空间参考；输出一个单一镜头画面，不要生成多宫格或多视角拼图。',
-  },
-  en: {
-    set: (name: string) => `Set scouting image for "${name}"`,
-    multiView: (name: string) => `Multi-view image of "${name}" (spatial layout and camera positions)`,
-    topView: (name: string) => `Top-view layout of "${name}" (floor plan and movement paths)`,
-    topViewSimple: (name: string) => `Top-view layout of "${name}"`,
-    avatar: (name: string) => `Character portrait of "${name}"`,
-    styling: (name: string) => `Costume and styling sheet for "${name}"`,
-    threeView: (name: string) => `Three-view character sheet for "${name}"`,
-    prop: (name: string) => `Prop concept image for "${name}"`,
-    multiViewNote: 'Use the set multi-view image only as a spatial reference. Output one single-shot frame, not a grid or multi-view collage.',
-  },
-  ja: {
-    set: (name: string) => `セット「${name}」のロケハン画像`,
-    multiView: (name: string) => `セット「${name}」の多視点画像(空間構成とカメラ位置の参考)`,
-    topView: (name: string) => `セット「${name}」の俯瞰レイアウト(平面構成と動線の参考)`,
-    topViewSimple: (name: string) => `セット「${name}」の俯瞰レイアウト`,
-    avatar: (name: string) => `人物「${name}」のポートレート`,
-    styling: (name: string) => `人物「${name}」の衣装・スタイリング画像`,
-    threeView: (name: string) => `人物「${name}」の三面図`,
-    prop: (name: string) => `小道具「${name}」の設定画`,
-    multiViewNote: 'セットの多視点画像は空間参考のみに使用し、単一カットの1画面を出力する。グリッドや多視点コラージュは生成しない。',
-  },
-  ru: {
-    set: (name: string) => `Референс декорации «${name}»`,
-    multiView: (name: string) => `Декорация «${name}» с нескольких ракурсов (пространство и позиции камеры)`,
-    topView: (name: string) => `План декорации «${name}» сверху (планировка и траектории движения)`,
-    topViewSimple: (name: string) => `План декорации «${name}» сверху`,
-    avatar: (name: string) => `Портрет персонажа «${name}»`,
-    styling: (name: string) => `Костюм и стиль персонажа «${name}»`,
-    threeView: (name: string) => `Персонаж «${name}» в трёх ракурсах`,
-    prop: (name: string) => `Концепт реквизита «${name}»`,
-    multiViewNote: 'Используйте многоракурсное изображение декорации только как пространственный референс. Создайте один кадр, а не сетку или коллаж из нескольких ракурсов.',
-  },
-  ko: {
-    set: (name: string) => `세트 “${name}” 촬영 공간 참고 이미지`,
-    multiView: (name: string) => `세트 “${name}” 다시점 이미지(공간 구조와 칼메라 위치 참고)`,
-    topView: (name: string) => `세트 “${name}” 상단 레이아웃(평면 구조와 동선 참고)`,
-    topViewSimple: (name: string) => `세트 “${name}” 상단 레이아웃`,
-    avatar: (name: string) => `인물 “${name}” 초상화`,
-    styling: (name: string) => `인물 “${name}” 의상 및 스타일링 이미지`,
-    threeView: (name: string) => `인물 “${name}” 3면 도면`,
-    prop: (name: string) => `소품 “${name}” 설정 이미지`,
-    multiViewNote: '세트 다시점 이미지는 공간 참고로만 사용하고 하나의 단일 샷 화면을 출력한다. 그리드나 다시점 콜라주는 생성하지 않는다.',
-  },
 } as const
 
 export const AVATAR_COMPOSITION_NOTE: Record<

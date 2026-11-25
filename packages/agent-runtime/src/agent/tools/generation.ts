@@ -1,14 +1,10 @@
 import { tool } from 'ai'
 import type { Tool } from 'ai'
-import { characterLookImageKinds, replaceEntityImageCommand, setImageKinds } from '@dreamloom/script-core'
+import { characterLookImageKinds, collectStoryboardReferences, replaceEntityImageCommand, setImageKinds } from '@dreamloom/script-core'
 import { z } from 'zod'
 import type { AgentLocale } from '../../i18n/locale.js'
 import { pick } from '../../i18n/localized.js'
 import type { LocalizedText } from '../../i18n/localized.js'
-import {
-  STORYBOARD_PROMPT_TEXT,
-  composePromptLanguage,
-} from '../../i18n/content-prompt.js'
 import type { AgentToolContext } from './registry.js'
 import { apiValue } from './api.js'
 
@@ -87,8 +83,6 @@ export function generationTools(ctx: AgentToolContext): Record<string, Tool> {
   const locale = ctx.locale
   const api = ctx.agentApi
   const contentLanguage = ctx.contentLanguage
-  const promptLanguage = composePromptLanguage(contentLanguage)
-  const storyboardText = STORYBOARD_PROMPT_TEXT[promptLanguage]
   // 抛回给模型的校验/状态文案(双语;zh-CN 为迁移前原文,逐字保留)。
   const msg = {
     characterNotFound: (id: string) =>
@@ -311,28 +305,7 @@ export function generationTools(ctx: AgentToolContext): Record<string, Tool> {
         const providerId = input.provider ?? catalog.defaultProvider
         const maxRefs = catalog.providers.find(({ id }) => id === providerId)?.capabilities.maxReferences
           ?? Number.POSITIVE_INFINITY
-        const referenceAssetIds: string[] = []
-        const labels: string[] = []
-        const push = (assetId: string | null | undefined, label: string) => {
-          if (!assetId || referenceAssetIds.length >= maxRefs) return
-          referenceAssetIds.push(assetId)
-          labels.push(label)
-        }
-        if (set) push(set.imageAssetId, storyboardText.set(set.name))
-        let hasMultiViewReference = false
-        if (set) {
-          const previousCount = referenceAssetIds.length
-          push(set.multiViewAssetId, storyboardText.multiView(set.name))
-          hasMultiViewReference = referenceAssetIds.length > previousCount
-        }
-        if (set) push(set.topViewAssetId, storyboardText.topView(set.name))
-        for (const character of cast) {
-          push(character.avatarAssetId, storyboardText.avatar(character.name))
-          push(
-            character.look?.assets.find((asset) => asset.role === 'reference')?.assetId,
-            storyboardText.styling(character.name),
-          )
-        }
+        const { ids: referenceAssetIds, labels, note } = collectStoryboardReferences(set, cast, maxRefs, contentLanguage)
         const job = apiValue(await api.createImageJob({
           prompt: input.prompt,
           ...(contentLanguage ? { contentLanguage } : {}),
@@ -346,9 +319,7 @@ export function generationTools(ctx: AgentToolContext): Record<string, Tool> {
             ...(set ? { set: set.name } : {}),
             ...(cast.length > 0 ? { characters: cast.map((c) => c.name) } : {}),
             ...(labels.length > 0 ? { references: labels } : {}),
-            ...(hasMultiViewReference
-              ? { note: storyboardText.multiViewNote }
-              : {}),
+            ...(note ? { note } : {}),
           },
           size: { width: input.width ?? 1920, height: input.height ?? 1080 },
         }), locale)

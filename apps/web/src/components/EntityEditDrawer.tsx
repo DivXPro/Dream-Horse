@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { TFunction } from 'i18next'
 import {
   CHARACTER_COLOR_PRESETS,
@@ -233,11 +233,16 @@ export function EntityEditDrawer({
   const [relationTo, setRelationTo] = useState<string | null>(null)
   const [relationLabel, setRelationLabel] = useState('')
 
+  const activeSave = useRef<symbol | null>(null)
+  const [saving, setSaving] = useState(false)
+  const [saveError, setSaveError] = useState(false)
   const [confirmOpen, setConfirmOpen] = useState(false)
 
   // Load the entity into the form whenever the drawer opens for a (new) id.
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!open) return
+    setSaving(false)
+    setSaveError(false)
     setConfirmOpen(false)
     setRelationTo(null)
     setRelationLabel('')
@@ -273,6 +278,7 @@ export function EntityEditDrawer({
       setGroupName(set?.groupName ?? '')
       setCategory('')
     }
+    return () => { activeSave.current = null }
   }, [open, entityId, kind, isNew, initialName, entityStore])
 
   // 道具不统计场次，跳过整份 stats 计算（删除确认直接走 deletePlain）。
@@ -309,12 +315,13 @@ export function EntityEditDrawer({
       ? entityStore.getCharacter(id as CharacterId)?.name
       : entityStore.getSet(id as SetId)?.name) ?? t('entity.drawer.unknownPeer')
 
-  const save = () => {
+  const persist = () => {
+    const id = entityId ?? newIdRef.current
     if (kind === 'character') {
-      const current = entityStore.getCharacter(entityId as CharacterId)
+      const current = entityStore.getCharacter(id as CharacterId)
       const next: Character = {
         ...(current ?? {
-          id: (entityId ?? newIdRef.current) as CharacterId,
+          id: id as CharacterId,
           name: '',
           color: DEFAULT_CHARACTER_COLOR,
           createdAt: Date.now(),
@@ -333,13 +340,12 @@ export function EntityEditDrawer({
       else next.occupation = occupation.trim()
       if (appearance.trim() === '') delete next.appearance
       else next.appearance = appearance
-      entityStore.upsertCharacter(next)
-      onOpenChange(false)
+      return entityStore.upsertCharacter(next)
     } else if (kind === 'prop') {
-      const current = entityStore.getProp(entityId as PropId)
+      const current = entityStore.getProp(id as PropId)
       const next: Prop = {
         ...(current ?? {
-          id: (entityId ?? newIdRef.current) as PropId,
+          id: id as PropId,
           name: '',
           createdAt: Date.now(),
         }),
@@ -351,14 +357,12 @@ export function EntityEditDrawer({
       if (categoryValue === '') delete next.category
       else next.category = categoryValue
       // 形象图(imageAssetId)不由本抽屉编辑,随 ...(current) 原样保留。
-      entityStore.upsertProp(next)
-      onSaved?.(next.id)
-      onOpenChange(false)
+      return entityStore.upsertProp(next)
     } else {
-      const current = entityStore.getSet(entityId as SetId)
+      const current = entityStore.getSet(id as SetId)
       const next: Set = {
         ...(current ?? {
-          id: (entityId ?? newIdRef.current) as SetId,
+          id: id as SetId,
           name: '',
           createdAt: Date.now(),
         }),
@@ -369,8 +373,29 @@ export function EntityEditDrawer({
       const group = groupName.trim()
       if (group === '') delete next.groupName
       else next.groupName = group
-      entityStore.upsertSet(next)
+      return entityStore.upsertSet(next)
+    }
+  }
+
+  const save = async () => {
+    if (activeSave.current) return
+    const attempt = Symbol()
+    activeSave.current = attempt
+    setSaving(true)
+    setSaveError(false)
+    try {
+      const pending = persist()
+      if (pending) await pending
+      if (activeSave.current !== attempt) return
+      if (kind === 'prop') onSaved?.(entityId ?? newIdRef.current)
       onOpenChange(false)
+    } catch {
+      if (activeSave.current === attempt) setSaveError(true)
+    } finally {
+      if (activeSave.current === attempt) {
+        activeSave.current = null
+        setSaving(false)
+      }
     }
   }
 
@@ -424,7 +449,14 @@ export function EntityEditDrawer({
           backdrop closes the drawer (cancel edit), but while the delete
           AlertDialog is open we must keep the sheet alive so that the
           dialog's own backdrop/outside press only dismisses itself. */}
-      <Sheet open={open} onOpenChange={onOpenChange} disablePointerDismissal={confirmOpen}>
+      <Sheet
+        open={open}
+        onOpenChange={(next) => {
+          if (!next) activeSave.current = null
+          onOpenChange(next)
+        }}
+        disablePointerDismissal={confirmOpen}
+      >
         <SheetContent
           className={`overflow-y-auto ${config.widthClass}`}
           data-testid="entity-edit-drawer"
@@ -439,7 +471,7 @@ export function EntityEditDrawer({
             <SheetDescription>{config.subtitle}</SheetDescription>
           </SheetHeader>
 
-          <div className="flex flex-col gap-5 px-4">
+          <div className="flex flex-col gap-5 px-4" inert={saving}>
             {/* ── 基本信息区块 ── */}
             <Card>
               <CardHeader>
@@ -682,11 +714,12 @@ export function EntityEditDrawer({
             )}
           </div>
 
-          <SheetFooter className="sticky bottom-0 z-10 flex-row justify-between border-t bg-popover">
-            <Button variant="destructive" onClick={() => setConfirmOpen(true)}>
+          <SheetFooter className="sticky bottom-0 z-10 flex-row flex-wrap justify-between border-t bg-popover">
+            {saveError && <p role="alert" className="w-full text-xs text-destructive">{t('entity.drawer.relationEditor.saveError')}</p>}
+            <Button variant="destructive" disabled={saving} onClick={() => setConfirmOpen(true)}>
               {t('common.delete')}
             </Button>
-            <Button onClick={save}>{t('common.save')}</Button>
+            <Button disabled={saving} onClick={save}>{t(saving ? 'entity.drawer.relationEditor.saving' : 'common.save')}</Button>
           </SheetFooter>
         </SheetContent>
       </Sheet>

@@ -26,6 +26,7 @@ import { readDefaultLook, readDefaultLooks } from '../entities/looks.js'
 import { isVideoGenError, VideoGenError } from './errors.js'
 import { extractLastFrame } from './frames.js'
 import type { VideoGenEnvConfig } from './index.js'
+import { clampDuration } from './map.js'
 import { mediaConstraintViolation, probeMediaMetadata } from './media.js'
 import { VideoGenResourceService } from './resources.js'
 import { compositeCharacterLookReference, renderStoryboardReference } from './referenceComposites.js'
@@ -188,9 +189,6 @@ type PersistedRequest = Omit<
   /** 'template' | 'minimax-chat' — which composer produced composedPrompt. */
   composerEngine?: string
 }
-
-const MODES: VideoGenMode[] = ['text_to_video', 'image_to_video']
-const RESOLUTIONS: VideoGenResolution[] = ['480p', '720p', '1080p', '4k']
 
 const BRIEF_NAME_MAX = 100
 const BRIEF_LONG_MAX = 500
@@ -607,24 +605,43 @@ export class VideoGenService implements GenJobAdvancer {
     return provider
   }
 
-  private checkShootOptions(caps: VideoGenCapabilities, body: Record<string, unknown>) {
-    if (body['mode'] !== 'image_to_video' || !caps.modes.includes('image_to_video')) {
-      throw new VideoGenError('INVALID_REQUEST', 'The selected video model requires a supported image-to-video request')
+  private parseModelOptions(body: Record<string, unknown>) {
+    const provider = this.providerFor(typeof body['provider'] === 'string' ? body['provider'] : undefined)
+    const productionLevel = (body['productionLevel'] ?? undefined) as ProductionLevel | undefined
+    if (productionLevel !== undefined && !PRODUCTION_LEVELS.includes(productionLevel)) {
+      throw new VideoGenError('INVALID_REQUEST', `productionLevel must be one of ${PRODUCTION_LEVELS.join(', ')}`)
+    }
+    const explicitModel = typeof body['model'] === 'string' ? body['model'] : undefined
+    const model = explicitModel ?? (productionLevel === 'ultra' ? proModelForProvider(provider.id) : undefined)
+    const caps = provider.capabilitiesFor?.(model ?? provider.defaultModel) ?? provider.capabilities
+    const mode = (body['mode'] ?? 'text_to_video') as VideoGenMode
+    if (!caps.modes.includes(mode)) {
+      throw new VideoGenError('INVALID_REQUEST', `provider "${provider.id}" does not support mode "${mode}"`)
     }
     const [min, max] = caps.durationRange
-    const duration = body['durationSec'] ?? 5
-    if (typeof duration !== 'number' || !Number.isFinite(duration) || duration < min || duration > max) {
+    const durationSec = body['durationSec'] ?? clampDuration(5, caps.durationRange)
+    if (typeof durationSec !== 'number' || !Number.isFinite(durationSec) || durationSec < min || durationSec > max) {
       throw new VideoGenError('INVALID_REQUEST', `The selected video model accepts ${min}–${max}s`)
     }
-    const resolution = body['resolution'] ?? '720p'
-    if (typeof resolution !== 'string' || !caps.resolutions.includes(resolution as VideoGenResolution)) {
+    const defaultResolution = caps.resolutions.includes('720p') ? '720p' : caps.resolutions[0]
+    const resolution = (body['resolution'] ?? defaultResolution) as VideoGenResolution
+    if (!caps.resolutions.includes(resolution)) {
       throw new VideoGenError('INVALID_REQUEST', `Unsupported video resolution: ${resolution}`)
     }
-    const ratio = body['aspectRatio'] ?? '16:9'
-    if (typeof ratio !== 'string' || (ratio !== 'adaptive' && !caps.aspectRatios.includes(ratio))) {
-      throw new VideoGenError('INVALID_REQUEST', `Unsupported video aspect ratio: ${ratio}`)
+    const aspectRatio = body['aspectRatio'] ?? (caps.aspectRatios.includes('16:9') ? '16:9' : caps.aspectRatios[0])
+    if (typeof aspectRatio !== 'string' || (aspectRatio !== 'adaptive' && !caps.aspectRatios.includes(aspectRatio))) {
+      throw new VideoGenError('INVALID_REQUEST', `Unsupported video aspect ratio: ${aspectRatio}`)
     }
-    if (caps.frameInput === 'url' && !this.deps.config.publicBaseUrl) {
+    return { provider, productionLevel, model, caps, mode, durationSec, resolution, aspectRatio }
+  }
+
+  private checkMediaTransport(
+    caps: VideoGenCapabilities,
+    media: { images: boolean; videos?: boolean; audios?: boolean },
+  ) {
+    if (!this.deps.config.publicBaseUrl && (
+      (media.images && caps.frameInput === 'url') || media.videos || (media.audios && caps.referenceAudioInput !== 'bytes')
+    )) {
       throw new VideoGenError('INVALID_REQUEST', 'This video model requires a public asset URL in video settings')
     }
   }
@@ -635,7 +652,9 @@ export class VideoGenService implements GenJobAdvancer {
     assetIds: (string | null)[],
     timeline: ReturnType<typeof parseTimeline>,
   ) {
-    this.checkShootOptions(caps, body)
+    if (body['mode'] !== 'image_to_video') {
+      throw new VideoGenError('INVALID_REQUEST', 'Storyboard references require image-to-video mode')
+    }
     if (storyboardReferenceCap(caps) === 0) {
       throw new VideoGenError('INVALID_REQUEST', 'The selected video model does not accept storyboard references')
     }
@@ -673,11 +692,7 @@ export class VideoGenService implements GenJobAdvancer {
     const prompt = parseJobPrompt(input['prompt'])
     const timeline = parseTimeline(input['timeline'])
     if (input['brief'] !== undefined && input['brief'] !== null) parseVideoBrief(input['brief'])
-    const provider = this.providerFor(typeof input['provider'] === 'string' ? input['provider'] : undefined)
-    const model = typeof input['model'] === 'string'
-      ? input['model']
-      : (input['productionLevel'] === 'ultra' ? proModelForProvider(provider.id) : undefined) ?? provider.defaultModel
-    const caps = provider.capabilitiesFor?.(model) ?? provider.capabilities
+    const { provider, caps, mode } = this.parseModelOptions(input)
     const storyboardAssetIds = parseStoryboardAssetIds(input['storyboardAssetIds'])
     const referenceIds = parseAssetIdArray(input['referenceImageAssetIds'], 'referenceImageAssetIds') ?? []
     const firstFrameId = parseAssetIdArray(
@@ -686,11 +701,11 @@ export class VideoGenService implements GenJobAdvancer {
     if (storyboardAssetIds) {
       this.checkStoryboardOptions(caps, input, storyboardAssetIds, timeline)
     } else {
-      this.checkShootOptions(caps, input)
-      if (!firstFrameId || caps.maxFrames === 0) {
+      if (mode !== 'image_to_video' || !firstFrameId || caps.maxFrames === 0) {
         throw new VideoGenError('INVALID_REQUEST', 'Shooting with this model requires a supported first frame')
       }
     }
+    this.checkMediaTransport(caps, { images: true })
     const imageIds = storyboardAssetIds
       ? referenceIds.filter((id) => !storyboardAssetIds.includes(id)).slice(0, storyboardReferenceCap(caps) - 1)
       : [...(firstFrameId ? [firstFrameId] : []), ...referenceIds]
@@ -1096,17 +1111,8 @@ export class VideoGenService implements GenJobAdvancer {
       }
       return `${publicBaseUrl}/api/dramas/${encodeURIComponent(dramaId)}/assets/${assetId}`
     }
-    const totalImages = keyframeAssetIds.length + referenceImageAssetIds.length
-    const needsRemoteUrls =
-      videoCount > 0 ||
-      (audioAssetIds.length > 0 && caps.referenceAudioInput !== 'bytes') ||
-      (totalImages > 0 && caps.frameInput !== 'bytes')
-    if (publicBaseUrl === undefined && needsRemoteUrls) {
-      throw new VideoGenError(
-        'PROVIDER_ERROR',
-        'reference frames/videos require reachable URLs: set VIDEO_GEN_PUBLIC_BASE_URL (or IMAGE_GEN_PUBLIC_BASE_URL) to a public address of this server',
-      )
-    }
+    const hasImages = Boolean(firstFrameAssetId || lastFrameAssetId || keyframeAssetIds.length || referenceImageAssetIds.length)
+    this.checkMediaTransport(caps, { images: hasImages, videos: videoCount > 0, audios: audioAssetIds.length > 0 })
 
     const firstFrame = firstFrameAssetId ? await loadFrame(firstFrameAssetId) : undefined
     const lastFrame = lastFrameAssetId ? await loadFrame(lastFrameAssetId) : undefined
@@ -1245,7 +1251,7 @@ export class VideoGenService implements GenJobAdvancer {
     }
 
     let degraded = false
-    const caps = provider?.capabilitiesFor?.(persisted.model) ?? provider?.capabilities
+    const caps = provider?.capabilitiesFor?.(persisted.model ?? provider.defaultModel) ?? provider?.capabilities
     for (const binding of bindings) {
       if (!binding.degradedReason) continue
       degraded = true
@@ -1353,7 +1359,7 @@ export class VideoGenService implements GenJobAdvancer {
     try {
       request = await this.resolveProviderRequest({
         dramaId: row.dramaId,
-        caps: provider.capabilitiesFor?.(persisted.model) ?? provider.capabilities,
+        caps: provider.capabilitiesFor?.(persisted.model ?? provider.defaultModel) ?? provider.capabilities,
         persisted,
         subjectRefs,
         voiceRefs,
@@ -1447,20 +1453,7 @@ export class VideoGenService implements GenJobAdvancer {
     }
     const contentLanguage = b['contentLanguage'] as DramaContentLanguage | undefined
 
-    const mode = (b['mode'] ?? 'text_to_video') as VideoGenMode
-    if (!MODES.includes(mode)) throw new VideoGenError('INVALID_REQUEST', `mode must be one of ${MODES.join(', ')}`)
-
-    const aspectRatio = typeof b['aspectRatio'] === 'string' ? (b['aspectRatio'] as string) : '16:9'
-    if (aspectRatio !== 'adaptive' && !/^\d+:\d+$/.test(aspectRatio)) {
-      throw new VideoGenError('INVALID_REQUEST', 'aspectRatio must look like "16:9" or be "adaptive"')
-    }
-
-    const resolution = (b['resolution'] ?? '720p') as VideoGenResolution
-    if (!RESOLUTIONS.includes(resolution)) {
-      throw new VideoGenError('INVALID_REQUEST', `resolution must be one of ${RESOLUTIONS.join(', ')}`)
-    }
-    const durationSec = typeof b['durationSec'] === 'number' ? b['durationSec'] : 5
-    if (durationSec < 1 || durationSec > 60) throw new VideoGenError('INVALID_REQUEST', 'durationSec must be within 1..60')
+    const { provider, productionLevel, model, caps, mode, durationSec, resolution, aspectRatio } = this.parseModelOptions(b)
 
     const shotId = typeof b['shotId'] === 'string' ? (b['shotId'] as string) : undefined
     const sceneId = typeof b['sceneId'] === 'string' && b['sceneId'].length <= 100 ? (b['sceneId'] as string) : undefined
@@ -1487,19 +1480,7 @@ export class VideoGenService implements GenJobAdvancer {
     if (b['artStyle'] !== undefined && artStyleBody === undefined) {
       throw new VideoGenError('INVALID_REQUEST', 'artStyle must be a string of at most 100 chars')
     }
-    const productionLevel = (b['productionLevel'] ?? undefined) as ProductionLevel | undefined
-    if (productionLevel !== undefined && !PRODUCTION_LEVELS.includes(productionLevel)) {
-      throw new VideoGenError('INVALID_REQUEST', `productionLevel must be one of ${PRODUCTION_LEVELS.join(', ')}`)
-    }
     const timeline = parseTimeline(b['timeline'])
-
-    const provider = this.providerFor(typeof b['provider'] === 'string' ? b['provider'] : undefined)
-    // 制作水平: ultra swaps in the provider's tier model unless the caller
-    // passed an explicit model; unknown tiers fall back to the default.
-    const explicitModel = typeof b['model'] === 'string' ? b['model'] : undefined
-    const ultraModel = productionLevel === 'ultra' ? proModelForProvider(provider.id) : undefined
-    const model = explicitModel ?? ultraModel
-    const caps = provider.capabilitiesFor?.(model ?? provider.defaultModel) ?? provider.capabilities
     const storyboardAssetIds = parseStoryboardAssetIds(b['storyboardAssetIds'])
     if (storyboardAssetIds) this.checkStoryboardOptions(caps, b, storyboardAssetIds, timeline)
     const storyboardImage = storyboardAssetIds
@@ -1509,10 +1490,6 @@ export class VideoGenService implements GenJobAdvancer {
       ? `asset_storyboard_${createHash('sha256').update(dramaId).update('\0').update(storyboardImage).digest('hex').slice(0, 40)}`
       : undefined
     const storyboardText = STORYBOARD_REFERENCE_TEXT[composePromptLanguage(contentLanguage)]
-
-    if (!caps.modes.includes(mode)) {
-      throw new VideoGenError('INVALID_REQUEST', `provider "${provider.id}" does not support mode "${mode}"`)
-    }
 
     // --- Capability-negotiated advanced inputs ---------------------------
     // Everything below is provider-neutral: adapters declare limits through
@@ -1908,6 +1885,11 @@ export class VideoGenService implements GenJobAdvancer {
       })
       for (const [id, bytes] of inspected) mediaBytes.set(id, bytes)
     }
+    this.checkMediaTransport(caps, {
+      images: imageAssetIds.length > 0,
+      videos: videoAssetIds.length > 0,
+      audios: allAudioAssetIds.length > 0,
+    })
     if (storyboardId && storyboardImage) mediaBytes.set(storyboardId, storyboardImage.length)
     const totalImages = keyframeAssetIds.length + referenceImageAssetIds.length
     if (caps.maxTotalImages !== undefined && totalImages > caps.maxTotalImages) {

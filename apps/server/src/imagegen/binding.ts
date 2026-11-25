@@ -1,3 +1,4 @@
+import { setImageSourceChanges } from '@dreamloom/script-core'
 import { and, eq } from 'drizzle-orm'
 import type { Db } from '../db/index.js'
 import { characters, sets, props } from '../db/schema.js'
@@ -231,20 +232,19 @@ export function createEntityImageBindingApplier(deps: {
         return true
       }
       const previous = row[binding.field]
-      const replacingMain = binding.field === 'imageAssetId'
-      const replacingTop = binding.field === 'topViewAssetId' && row.topViewAssetId !== null
+      const { mainChanged, topReplaced } = setImageSourceChanges(row, { ...row, [binding.field]: assetId })
       await db.update(sets)
         .set({
           [binding.field]: assetId,
-          ...(replacingMain ? { topViewAssetId: null, multiViewAssetId: null } : {}),
-          ...(replacingTop ? { multiViewAssetId: null } : {}),
+          ...(mainChanged ? { topViewAssetId: null } : {}),
+          ...(mainChanged || topReplaced ? { multiViewAssetId: null } : {}),
           updatedAt: Date.now(),
         })
         .where(where)
       const orphaned = [
         previous,
-        ...(replacingMain ? [row.topViewAssetId, row.multiViewAssetId] : []),
-        ...(replacingTop ? [row.multiViewAssetId] : []),
+        ...(mainChanged ? [row.topViewAssetId] : []),
+        ...(mainChanged || topReplaced ? [row.multiViewAssetId] : []),
       ]
       for (const oldAssetId of new Set(orphaned)) await reaper(oldAssetId)
       events.publish({

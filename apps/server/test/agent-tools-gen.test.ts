@@ -541,6 +541,16 @@ describe('generation / assets / preferences tools', () => {
       expect((portraitJob?.requestJson as { composedPrompt: string }).composedPrompt).toContain('Composition: a shoulders-up')
 
       await saveTestPortrait('character_gen_language')
+      const shotResult = await callTool('generate_storyboard_image', {
+        shotId: 'shot_gen_language', sceneId: 'scene_gen_language',
+        prompt: 'An empty harbor office', characterIds: ['character_gen_language'],
+      }) as { jobId: string }
+      const [shotJob] = await app.db.select().from(imageGenJobs).where(eq(imageGenJobs.id, shotResult.jobId))
+      expect(shotJob?.requestJson).toMatchObject({
+        contentLanguage: 'en',
+        brief: { references: [expect.stringContaining('Character portrait of')] },
+      })
+
       await insertDefaultLook('character_gen_language', undefined, 'black suit')
       const stylingResult = (await callTool('generate_character_image', {
         characterId: 'character_gen_language', slot: 'styling',

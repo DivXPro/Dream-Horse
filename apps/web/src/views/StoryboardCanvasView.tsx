@@ -283,10 +283,12 @@ export function StoryboardCanvasView({
       ? (entityStore.getSets().find((item) => item.id === scene.setId) ?? null)
       : null
     const characters = shotMentionedCharacters(shot, entityStore)
+    const contentLanguage = session.getContentLanguage() ?? 'zh-CN'
     const { ids, labels, note } = collectStoryboardReferences(
       set,
       characters,
       imageJobs.maxReferences,
+      contentLanguage,
     )
     const prompt = [
       shotPromptText(shot, entityStore),
@@ -298,6 +300,7 @@ export function StoryboardCanvasView({
       .join(',')
     await imageJobs.createJob({
       prompt,
+      contentLanguage,
       ...(ids.length > 0 ? { mode: 'image_to_image' as const, referenceAssetIds: ids } : {}),
       size: { width: 1920, height: 1080 },
       targetAssetType: 'storyboard_shot',

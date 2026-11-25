@@ -9,6 +9,11 @@ export const DRAMA_CONTENT_LANGUAGES = ['zh-CN', 'en', 'ja', 'ru', 'ko', 'latin'
 
 export type DramaContentLanguage = (typeof DRAMA_CONTENT_LANGUAGES)[number]
 
+/** Unspecified screenplays use Chinese scaffolding; unidentified Latin scripts use English. */
+export function composePromptLanguage(language?: DramaContentLanguage): Exclude<DramaContentLanguage, 'latin'> {
+  return language === 'latin' ? 'en' : language ?? 'zh-CN'
+}
+
 export function isDramaContentLanguage(value: unknown): value is DramaContentLanguage {
   return (
     typeof value === 'string' &&

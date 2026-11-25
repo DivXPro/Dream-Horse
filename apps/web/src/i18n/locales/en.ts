@@ -595,6 +595,10 @@ export const en: typeof zhCN = {
     /** svg accessible name of the relation graph canvas (CharactersView tab). */
     relationGraph: 'Relation graph',
     drawer: {
+      relationEditor: {
+        saveError: 'Some changes could not be saved. Try again.',
+        saving: 'Saving…',
+      },
       newTitle: {
         character: 'New character',
         set: 'New set',

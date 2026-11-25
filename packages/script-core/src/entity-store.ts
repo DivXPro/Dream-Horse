@@ -1,4 +1,5 @@
 import type { EntityDictionary, EntitySeed } from './entity-dictionary.js'
+import { applySetImageReplacement, type SetImageKind } from './entity-image.js'
 import type {
   Character,
   CharacterId,
@@ -29,6 +30,12 @@ export type EntityRefreshKind =
 
 export interface EntityStore extends EntityDictionary {
   readonly ready: Promise<void>
+  /** Attach an uploaded asset without resubmitting the rest of the set. */
+  replaceSetImage(id: SetId, kind: SetImageKind, assetId: string): void | Promise<void>
+  /** HTTP stores expose persistence for callers that need to sequence related writes. */
+  upsertCharacter(character: Character): void | Promise<void>
+  upsertSet(set: Set): void | Promise<void>
+  upsertProp(prop: Prop): void | Promise<void>
   /** Wait for pending writes before a server command reads the entity. */
   waitForImageEntityWrites?(kind: 'character' | 'set' | 'prop', id: string): Promise<void>
   deleteCharacter(id: CharacterId): void
@@ -71,6 +78,14 @@ export function createMemoryEntityStore(seed?: Partial<EntitySeed>): EntityStore
     getCharacter: (id) => characters.get(id),
     getSets: () => [...sets.values()],
     getSet: (id) => sets.get(id),
+    replaceSetImage(id, kind, assetId) {
+      const current = sets.get(id)
+      if (!current) return
+      const next = applySetImageReplacement(current, kind, assetId)
+      if (next === current) return
+      sets.set(id, next)
+      notify()
+    },
     getWorldbuildingSettings: () => [...worldbuildingSettings.values()],
     getWorldbuildingSetting: (id) => worldbuildingSettings.get(id),
     getProps: () => [...props.values()],

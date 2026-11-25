@@ -114,6 +114,29 @@ describe('HttpEntityStore refresh', () => {
     id, name: '核心规则', content: '魔法需要代价', sortOrder, createdAt: 1,
   })
 
+  test('replacing a set image uses the current server slots and preserves concurrent metadata', async () => {
+    const { dramaId, store } = await makeDrama()
+    const original = { ...set('set_upload'), imageAssetId: 'scout' }
+    await putDirect(dramaId, 'sets', original)
+    await store.refresh(['sets'])
+    const uploader = createHttpAssetStore(baseUrl, dramaId)
+    const png = new Blob([Buffer.from(TINY_PNG_BASE64, 'base64')], { type: 'image/png' })
+    const { assetId: multi } = await uploader.upload(png, 'set_image')
+    const { assetId: firstTop } = await uploader.upload(png, 'set_image')
+    const { assetId: secondTop } = await uploader.upload(png, 'set_image')
+    // Another client added a multi-view and renamed the set after our last refresh.
+    const remote = { ...original, name: '屋顶', multiViewAssetId: multi }
+    await putDirect(dramaId, 'sets', remote)
+
+    await store.replaceSetImage(original.id, 'top_view', firstTop)
+    expect(store.getSet(original.id)).toMatchObject({ ...remote, topViewAssetId: firstTop })
+    await store.replaceSetImage(original.id, 'top_view', firstTop)
+    expect(store.getSet(original.id)?.multiViewAssetId).toBe(multi)
+    await store.replaceSetImage(original.id, 'top_view', secondTop)
+    expect(store.getSet(original.id)).toMatchObject({ name: '屋顶', imageAssetId: 'scout', topViewAssetId: secondTop })
+    expect(store.getSet(original.id)?.multiViewAssetId).toBeUndefined()
+  })
+
   test('ready initially loads existing worldbuilding settings', async () => {
     const dramaId = `w-${crypto.randomUUID()}`
     await registerDrama(app.db, dramaId)

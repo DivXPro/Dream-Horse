@@ -593,6 +593,10 @@ export const ko: typeof zhCN = {
     /** svg accessible name of the relation graph canvas (CharactersView tab). */
     relationGraph: '관계 그래프',
     drawer: {
+      relationEditor: {
+        saveError: '일부 변경 내용을 저장하지 못했습니다. 다시 시도하세요.',
+        saving: '저장 중…',
+      },
       newTitle: {
         character: '새 인물',
         set: '새 세트',

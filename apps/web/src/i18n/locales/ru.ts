@@ -600,6 +600,10 @@ export const ru: typeof zhCN = {
     /** 关系图谱画布(CharactersView 页签)的 svg 无障碍名称。 */
     relationGraph: 'Граф связей',
     drawer: {
+      relationEditor: {
+        saveError: 'Часть изменений не сохранилась. Попробуйте ещё раз.',
+        saving: 'Сохранение…',
+      },
       newTitle: {
         character: 'Новый персонаж',
         set: 'Новая декорация',

@@ -1,6 +1,6 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify'
 import { and, asc, eq, inArray } from 'drizzle-orm'
-import { CharacterLookSchema, CharacterSchema, SetSchema, PropSchema, WorldbuildingSettingSchema } from '@dreamloom/script-core'
+import { CharacterLookSchema, CharacterSchema, SetSchema, PropSchema, WorldbuildingSettingSchema, setImageSourceChanges } from '@dreamloom/script-core'
 import type { Character, EntityRelation, Set, Prop, WorldbuildingSetting } from '@dreamloom/script-core'
 import {
   assets,
@@ -492,11 +492,7 @@ export function entityRoutes(app: FastifyInstance) {
     )[0]
     const nextImageAssetId = l.imageAssetId ?? null
     const nextTopViewAssetId = l.topViewAssetId ?? null
-    const mainChanged = prior !== undefined && prior.imageAssetId !== nextImageAssetId
-    const topReplaced =
-      prior?.topViewAssetId != null &&
-      nextTopViewAssetId !== null &&
-      prior.topViewAssetId !== nextTopViewAssetId
+    const { mainChanged, topReplaced } = setImageSourceChanges(prior, l)
     const values = {
       id,
       dramaId,

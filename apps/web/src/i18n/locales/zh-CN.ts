@@ -593,6 +593,10 @@ export const zhCN = {
     /** 关系图谱画布(CharactersView 页签)的 svg 无障碍名称。 */
     relationGraph: '关系图谱',
     drawer: {
+      relationEditor: {
+        saveError: '有改动未保存，请重试',
+        saving: '保存中…',
+      },
       newTitle: {
         character: '新建角色',
         set: '新建布景',

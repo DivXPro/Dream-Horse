@@ -596,6 +596,10 @@ export const ja: typeof zhCN = {
     /** 关系图谱画布(CharactersView 页签)的 svg 无障碍名称。 */
     relationGraph: '関係グラフ',
     drawer: {
+      relationEditor: {
+        saveError: '一部の変更を保存できませんでした。もう一度お試しください。',
+        saving: '保存しています…',
+      },
       newTitle: {
         character: '新しいキャラクター',
         set: '新しいセット',

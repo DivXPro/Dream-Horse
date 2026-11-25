@@ -18,6 +18,7 @@ import { EntityListTable } from '../components/EntityListTable.js'
 import { useAppRuntime } from '../runtime.js'
 import { useTranslation } from '@/i18n/index.js'
 import { errorText } from '@/i18n/ui-error.js'
+import { useSetImageUpload } from '../entities/useSetImageUpload.js'
 import { useImageGenJobs } from '../imagegen/useImageGenJobs.js'
 
 /**
@@ -35,6 +36,7 @@ export function SetsView() {
   const [creating, setCreating] = useState(false)
   const [episodeFilter, setEpisodeFilter] = useState<EpisodeFilterValue>(ALL_EPISODES)
   const imageGenJobs = useImageGenJobs(imageGen ?? null)
+  const uploadSetImage = useSetImageUpload()
   const { stateForRef } = imageGenJobs
 
   // Version-counter subscription (same pattern as CharactersView): any
@@ -122,28 +124,12 @@ export function SetsView() {
     entityStore.upsertSet(next)
   }
 
-  const uploadTopView = async (set: Set, file: File) => {
-    const { assetId } = await assetStore.upload(file, 'set_image')
-    const current = entityStore.getSet(set.id)
-    if (!current) return
-    const next = { ...current, topViewAssetId: assetId }
-    delete next.multiViewAssetId
-    entityStore.upsertSet(next)
-  }
-
   const deleteMultiView = (set: Set) => {
     const current = entityStore.getSet(set.id)
     if (!current) return
     const next = { ...current }
     delete next.multiViewAssetId
     entityStore.upsertSet(next)
-  }
-
-  const uploadMultiView = async (set: Set, file: File) => {
-    const { assetId } = await assetStore.upload(file, 'set_image')
-    const current = entityStore.getSet(set.id)
-    if (!current) return
-    entityStore.upsertSet({ ...current, multiViewAssetId: assetId })
   }
 
   const items = useMemo<EntityCardItem[]>(
@@ -173,7 +159,7 @@ export function SetsView() {
                     ? { imageUrl: assetStore.url(set.topViewAssetId) }
                     : {}),
                   onGenerate: () => submitTopView(set),
-                  onUpload: (file) => uploadTopView(set, file),
+                  onUpload: (file) => uploadSetImage(set.id, 'top_view', file),
                   ...(set.topViewAssetId !== undefined
                     ? { onDelete: () => deleteTopView(set) }
                     : {}),
@@ -183,7 +169,7 @@ export function SetsView() {
                     ? { imageUrl: assetStore.url(set.multiViewAssetId) }
                     : {}),
                   onGenerate: () => submitMultiView(set),
-                  onUpload: (file) => uploadMultiView(set, file),
+                  onUpload: (file) => uploadSetImage(set.id, 'multi_view', file),
                   ...(set.multiViewAssetId !== undefined
                     ? { onDelete: () => deleteMultiView(set) }
                     : {}),
@@ -217,7 +203,7 @@ export function SetsView() {
             : {}),
         }
       }),
-    [visibleSets, stats, assetStore, imageGen, stateForRef, t],
+    [visibleSets, stats, assetStore, imageGen, stateForRef, uploadSetImage, t],
   )
 
   const createSet = () => {
@@ -228,16 +214,6 @@ export function SetsView() {
   const handleDrawerClose = () => {
     setEditingId(null)
     setCreating(false)
-  }
-
-  const uploadImage = async (item: EntityCardItem, file: File) => {
-    const { assetId } = await assetStore.upload(file, 'set_image')
-    const set = entityStore.getSet(item.id as SetId)
-    if (!set) return
-    const next = { ...set, imageAssetId: assetId }
-    delete next.topViewAssetId
-    delete next.multiViewAssetId
-    entityStore.upsertSet(next)
   }
 
   const deleteImage = (item: EntityCardItem) => {
@@ -299,7 +275,7 @@ export function SetsView() {
           <EntityCardGrid
             items={items}
             onEdit={(item) => setEditingId(item.id)}
-            onUpload={uploadImage}
+            onUpload={(item, file) => uploadSetImage(item.id as SetId, 'scout', file)}
             onDeleteImage={deleteImage}
           />
         )}

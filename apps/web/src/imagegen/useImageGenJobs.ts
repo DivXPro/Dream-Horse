@@ -135,7 +135,7 @@ export function useImageGenJobs(config: ImageGenClientConfig | null) {
     trackSubmission(body, async (c) => {
       if (options?.beforeSubmit) await options.beforeSubmit()
       const submit = options?.agent === false ? createImageJob : createAgentJob
-      const contentLanguage = c.contentLanguage?.()
+      const contentLanguage = body.contentLanguage ?? c.contentLanguage?.()
       return submit(
         c.baseUrl,
         c.dramaId,

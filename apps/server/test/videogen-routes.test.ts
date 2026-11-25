@@ -12,7 +12,7 @@ import { VideoGenError } from '../src/videogen/errors.js'
 import { createKlingVideoProvider } from '../src/videogen/providers/kling.js'
 import { registerTestDramas } from './fixtures/register-dramas.js'
 
-const DRAMA_IDS = ['w-degrade', 'w-list', 'w-nothing', 'w-roll', 'w-tier', 'w1', 'wf', 'wp', 'wr']
+const DRAMA_IDS = ['w-degrade', 'w-list', 'w-nothing', 'w-roll', 'w-tier', 'w-rejected-shoot', 'w1', 'wf', 'wp', 'wr']
 
 // Tiny mp4-ish payload (content doesn't matter; the service stores bytes as-is)
 const TINY_MP4 = Buffer.from('00000018667479706d703432', 'hex')
@@ -35,7 +35,7 @@ function fakeAsyncProvider(id = 'fake-vid') {
       durationRange: [4, 15],
       resolutions: ['480p', '720p', '1080p'],
       maxFrames: 2,
-      frameInput: 'url',
+      frameInput: 'bytes',
       supports: { seed: false, negativePrompt: false, watermark: false, audio: false, cameraFixed: false, lastFrame: true, keyframes: false },
       execution: 'async',
     },
@@ -96,6 +96,12 @@ function fakeReferenceProvider(id = 'fake-refs') {
         mixedReferences: true,
       },
       execution: 'async',
+    },
+    capabilitiesFor(model) {
+      if (model === 'portrait-hd') {
+        return { ...this.capabilities, resolutions: ['1080p'], durationRange: [8, 12], aspectRatios: ['9:16'] }
+      }
+      return this.capabilities
     },
     async generate(request) {
       requests.push(request)
@@ -354,6 +360,40 @@ describe('video-gen routes', () => {
     expect(r2.statusCode).toBe(400)
   })
 
+  test.each([
+    [{ resolution: '1080p' }, 'resolution'],
+    [{ durationSec: 16 }, '4–15s'],
+    [{ aspectRatio: '9:16' }, 'aspect ratio'],
+    [{ provider: 'fake-vid-fail' }, 'public asset URL'],
+  ])('first-frame preflight and submission reject unsupported settings %j before creating a job', async (overrides, message) => {
+    const dramaId = 'w-rejected-shoot'
+    const payload = {
+      ...jobBody, provider: 'fake-refs', mode: 'image_to_video',
+      firstFrameAssetId: await seedFrameAsset(app, dramaId),
+      ...overrides,
+    }
+    const base = `/api/dramas/${dramaId}/video-gen`
+    for (const endpoint of ['preflight', 'jobs']) {
+      const response = await app.inject({ method: 'POST', url: `${base}/${endpoint}`, payload })
+      expect(response.statusCode, response.body).toBe(400)
+      expect(response.json().error).toMatchObject({ code: 'INVALID_BODY', message: expect.stringContaining(message) })
+    }
+    expect((await app.inject({ method: 'GET', url: `${base}/jobs` })).json().jobs).toEqual([])
+  })
+
+  test('an omitted shoot setting uses a value supported by the selected model', async () => {
+    const payload = {
+      provider: 'fake-refs', model: 'portrait-hd', mode: 'image_to_video',
+      prompt: '码头', firstFrameAssetId: await seedFrameAsset(app, 'wp'),
+    }
+    const preflight = await app.inject({ method: 'POST', url: '/api/dramas/wp/video-gen/preflight', payload })
+    expect(preflight.statusCode, preflight.body).toBe(200)
+    const response = await app.inject({ method: 'POST', url: '/api/dramas/wp/video-gen/jobs', payload })
+    expect(response.statusCode, response.body).toBe(200)
+    expect(response.json().job.request).toMatchObject({ aspectRatio: '9:16', resolution: '1080p', durationSec: 8 })
+    expect(referenceProvider.requests.at(-1)).toMatchObject({ aspectRatio: '9:16', resolution: '1080p', durationSec: 8 })
+  })
+
   test('frames with text_to_video mode → INVALID_BODY', async () => {
     const res = await app.inject({
       method: 'POST',
@@ -378,7 +418,7 @@ describe('video-gen routes', () => {
     let seen: { hasFrame: boolean; url: string | undefined } | null = null
     const probing: VideoGenProvider = {
       id: 'probe',
-      capabilities: { ...fakeAsyncProvider().capabilities },
+      capabilities: { ...fakeAsyncProvider().capabilities, frameInput: 'url' },
       async generate(request) {
         seen = { hasFrame: !!request.firstFrame, url: request.frameUrls?.first }
         return { kind: 'pending', providerTaskId: 'pt_1' }
@@ -454,10 +494,13 @@ describe('video-gen routes', () => {
     await registerTestDramas(bytesApp, DRAMA_IDS)
     try {
       const frameId = await seedFrameAsset(bytesApp, 'wp')
+      const payload = { ...jobBody, mode: 'image_to_video', firstFrameAssetId: frameId }
+      const preflight = await bytesApp.inject({ method: 'POST', url: '/api/dramas/wp/video-gen/preflight', payload })
+      expect(preflight.statusCode, preflight.body).toBe(200)
       const res = await bytesApp.inject({
         method: 'POST',
         url: '/api/dramas/wp/video-gen/jobs',
-        payload: { ...jobBody, mode: 'image_to_video', firstFrameAssetId: frameId },
+        payload,
       })
       expect(res.statusCode).toBe(200)
       expect(seen).not.toBeNull()

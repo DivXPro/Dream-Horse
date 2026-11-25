@@ -45,8 +45,28 @@ test('renders current scene shots at grid positions, toolbar shows scene heading
   expect(screen.getByText(/1\./)).toBeInTheDocument()
 })
 
-test('分镜生图按 provider 上限截断布景与角色参考，并保留单画面说明', async () => {
+test.each([
+  {
+    language: 'zh-CN' as const,
+    references: [
+      '布景「旧货码头」堪景图',
+      '布景「旧货码头」多视角图(空间结构与机位关系参考)',
+      '角色「林萧」形象图',
+    ],
+    note: '布景多视角图仅作空间参考',
+  },
+  {
+    language: 'en' as const,
+    references: [
+      'Set scouting image for "旧货码头"',
+      'Multi-view image of "旧货码头" (spatial layout and camera positions)',
+      'Character portrait of "林萧"',
+    ],
+    note: 'Use the set multi-view image only as a spatial reference',
+  },
+])('分镜参考图按上限截断，并随剧本语言 $language 提交说明', async ({ language, references, note }) => {
   const runtime = createTestRuntime()
+  const screenplayLanguage = vi.spyOn(runtime.session, 'getContentLanguage').mockReturnValue(language)
   let finishSync!: () => void
   const sync = new Promise<void>((resolve) => { finishSync = resolve })
   runtime.persistence.flush = () => sync
@@ -101,7 +121,7 @@ test('分镜生图按 provider 上限截断布景与角色参考，并保留单�
     return new Response('{}', { status: 404, headers: { 'content-type': 'application/json' } })
   }) as typeof fetch
   render(
-    <AppRuntimeContext.Provider value={{ ...runtime, imageGen: { baseUrl: '/api', dramaId: 'dreamloom', fetchFn } }}>
+    <AppRuntimeContext.Provider value={{ ...runtime, imageGen: { baseUrl: '/api', dramaId: 'dreamloom', fetchFn, contentLanguage: () => runtime.session.getContentLanguage() } }}>
       <StoryboardCanvasView
         episodeId={'episode_001' as never}
         sceneId={'scene_001' as never}
@@ -124,17 +144,16 @@ test('分镜生图按 provider 上限截断布景与角色参考，并保留单�
   expect(screen.getByTestId('shot-image-gen')).toBeDisabled()
   expect(within(screen.getByTestId('image-area')).getByTestId('media-busy')).toHaveAttribute('data-busy', 'true')
   expect(posted).toHaveLength(0)
+  // The submitted language must still match the references composed before the flush.
+  screenplayLanguage.mockReturnValue('ja')
   finishSync()
   await waitFor(() => expect(posted).toHaveLength(1))
   expect(posted[0]).toMatchObject({
+    contentLanguage: language,
     referenceAssetIds: ['asset_loc', 'asset_multi', 'asset_avatar'],
     brief: {
-      references: [
-        '布景「旧货码头」堪景图',
-        '布景「旧货码头」多视角图(空间结构与机位关系参考)',
-        '角色「林萧」形象图',
-      ],
-      note: '布景多视角图仅作空间参考；输出一个单一镜头画面，不要生成多宫格或多视角拼图。',
+      references,
+      note: expect.stringContaining(note),
     },
   })
 })

@@ -15,7 +15,7 @@ import {
 } from '../src/db/schema.js'
 import { defaultLookId, readDefaultLook } from '../src/entities/looks.js'
 import { createEventBus } from '../src/realtime/event-bus.js'
-import { parseEntityImageBinding } from '../src/imagegen/binding.js'
+import { createEntityImageBindingApplier, parseEntityImageBinding } from '../src/imagegen/binding.js'
 import { ImageGenError } from '../src/imagegen/errors.js'
 import { ImageGenService } from '../src/imagegen/service.js'
 import type { ImageGenProvider } from '../src/imagegen/types.js'
@@ -412,6 +412,19 @@ describe('ImageGenService binding application', () => {
     expect((await db.select().from(assets).where(eq(assets.id, main!.assetId)))[0]).toBeDefined()
     expect((await db.select().from(assets).where(eq(assets.id, top!.assetId)))[0]).toBeUndefined()
     expect((await db.select().from(assets).where(eq(assets.id, multi!.assetId)))[0]).toBeUndefined()
+  })
+
+  test('applying the current top view leaves the set revision and its multi-view intact', async () => {
+    const { assetId } = await storeAsset({ db, storage }, {
+      dramaId: WS, type: 'set_image', buffer: TINY_PNG, mimeType: 'image/png',
+    })
+    const entityId = 'set_repeat_top'
+    await insertSet(entityId, 'scout', 'multi', assetId)
+    const apply = createEntityImageBindingApplier({ db, storage, events: bus })
+    const applied = await apply(WS, { entity: 'set', entityId, field: 'topViewAssetId' }, assetId, 'replacement')
+    expect(applied).toBe(true)
+    const [set] = await db.select().from(sets).where(eq(sets.id, entityId))
+    expect(set).toMatchObject({ imageAssetId: 'scout', topViewAssetId: assetId, multiViewAssetId: 'multi', updatedAt: 1 })
   })
 
   test('a prop binding fills imageAssetId, reaps the replaced asset and publishes ["props"]', async () => {

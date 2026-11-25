@@ -26,6 +26,7 @@ import type { EntityCardItem } from './EntityCardGrid.js'
 import { EntityEditDrawer } from './EntityEditDrawer.js'
 import { avatarPrompt } from './entityPrompts.js'
 import { useAppRuntime } from '../runtime.js'
+import { useSetImageUpload } from '../entities/useSetImageUpload.js'
 import { useImageGenJobs } from '../imagegen/useImageGenJobs.js'
 import { isThreeViewImageBinding } from '../imagegen/api.js'
 import { characterLookAssetId, saveCharacterStylingNote, updateCharacterLook } from '../entities/character-look.js'
@@ -100,6 +101,7 @@ export function EntityCardById(props: EntityCardByIdProps) {
   const { session, entityStore, assetStore, imageGen } = useAppRuntime()
   const ownImageGenJobs = useImageGenJobs(props.imageJobs === undefined ? (imageGen ?? null) : null)
   const imageGenJobs = props.imageJobs ?? ownImageGenJobs
+  const uploadSetImage = useSetImageUpload()
   const { stateForRef } = imageGenJobs
   const [editing, setEditing] = useState(false)
 
@@ -174,27 +176,12 @@ export function EntityCardById(props: EntityCardByIdProps) {
     })
   }
 
-  const uploadTopView = async (target: Set, file: File) => {
-    const { assetId } = await assetStore.upload(file, 'set_image')
-    const current = entityStore.getSet(target.id)
-    if (!current) return
-    const next = { ...current, topViewAssetId: assetId }
-    delete next.multiViewAssetId
-    entityStore.upsertSet(next)
-  }
-
   const deleteTopView = (target: Set) => {
     const current = entityStore.getSet(target.id)
     if (!current) return
     const next = { ...current }
     delete next.topViewAssetId
     entityStore.upsertSet(next)
-  }
-
-  const uploadMultiView = async (target: Set, file: File) => {
-    const { assetId } = await assetStore.upload(file, 'set_image')
-    const current = entityStore.getSet(target.id)
-    if (current) entityStore.upsertSet({ ...current, multiViewAssetId: assetId })
   }
 
   const deleteMultiView = (target: Set) => {
@@ -333,7 +320,7 @@ export function EntityCardById(props: EntityCardByIdProps) {
                   ? { imageUrl: assetStore.url(set.topViewAssetId) }
                   : {}),
                 onGenerate: () => submitTopView(set),
-                onUpload: (file: File) => uploadTopView(set, file),
+                onUpload: (file: File) => uploadSetImage(set.id, 'top_view', file),
                 ...(set.topViewAssetId !== undefined
                   ? { onDelete: () => deleteTopView(set) }
                   : {}),
@@ -343,7 +330,7 @@ export function EntityCardById(props: EntityCardByIdProps) {
                   ? { imageUrl: assetStore.url(set.multiViewAssetId) }
                   : {}),
                 onGenerate: () => submitMultiView(set),
-                onUpload: (file: File) => uploadMultiView(set, file),
+                onUpload: (file: File) => uploadSetImage(set.id, 'multi_view', file),
                 ...(set.multiViewAssetId !== undefined
                   ? { onDelete: () => deleteMultiView(set) }
                   : {}),
@@ -404,7 +391,7 @@ export function EntityCardById(props: EntityCardByIdProps) {
     }
     return null
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [kind, character, set, prop, stats, assetStore, imageGen, stateForRef, version, t, i18n.language])
+  }, [kind, character, set, prop, stats, assetStore, imageGen, stateForRef, uploadSetImage, version, t, i18n.language])
 
   if (item === null) {
     // 实体已删除(失效引用):只给名字快照,不提供操作。
@@ -434,14 +421,7 @@ export function EntityCardById(props: EntityCardByIdProps) {
       return
     }
     if (kind === 'set') {
-      const { assetId } = await assetStore.upload(file, 'set_image')
-      const current = entityStore.getSet(id as SetId)
-      if (!current) return
-      const next = { ...current, imageAssetId: assetId }
-      delete next.topViewAssetId
-      delete next.multiViewAssetId
-      entityStore.upsertSet(next)
-      return
+      return uploadSetImage(id as SetId, 'scout', file)
     }
     try {
       const { assetId } = await assetStore.upload(file, 'prop_image')

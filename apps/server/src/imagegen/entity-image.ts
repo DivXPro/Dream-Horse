@@ -1,5 +1,5 @@
 import { and, eq } from 'drizzle-orm'
-import { entityImageJobCommand } from '@dreamloom/script-core'
+import { entityImageJobCommand, setImageFields } from '@dreamloom/script-core'
 import type { SetImageKind } from '@dreamloom/script-core'
 import { composePromptLanguage, STORYBOARD_PROMPT_TEXT } from '@dreamloom/agent-runtime/i18n/content-prompt'
 import type { Db } from '../db/index.js'
@@ -8,12 +8,6 @@ import { readDramaSession } from '../storage/script.js'
 import { parseEntityImageBinding } from './binding.js'
 import { ImageGenError } from './errors.js'
 import type { ImageGenService } from './service.js'
-
-const setFields = {
-  scout: 'imageAssetId',
-  top_view: 'topViewAssetId',
-  multi_view: 'multiViewAssetId',
-} as const
 
 const setComposition = {
   'zh-CN': {
@@ -120,7 +114,7 @@ export async function createEntityImageJob(
     ...options,
     prompt: composeSetImagePrompt(set, kind, artStyle, chinese),
     targetAssetType: 'set_image',
-    binding: { entity: 'set', entityId, field: setFields[kind] },
+    binding: { entity: 'set', entityId, field: setImageFields[kind] },
     ...(referenceAssetIds.length > 0 ? { mode: 'image_to_image', referenceAssetIds, brief: { references } } : {}),
   })
 }

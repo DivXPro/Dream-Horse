@@ -65,6 +65,7 @@ async function generateProductionShotImage(
   )
   const shootSettings = rollShootSettings(roll, settings)
   const referenceMode = rollReferenceMode(roll)
+  const contentLanguage = session.getContentLanguage() ?? 'zh-CN'
   const {
     ids: referenceAssetIds,
     labels,
@@ -72,6 +73,7 @@ async function generateProductionShotImage(
     truncated,
     note,
   } = collectProductionShotReferences({
+    contentLanguage,
     extraImages,
     sets: references.sets,
     mentions: shot.mentions,
@@ -81,6 +83,7 @@ async function generateProductionShotImage(
   const aspectRatio = shootSettings.aspectRatio
   const createdJob = await imageGen.createJob({
     prompt,
+    contentLanguage,
     ...(referenceAssetIds.length > 0 ? { mode: 'image_to_image' as const, referenceAssetIds } : {}),
     referenceMissingPolicy: 'skip',
     referenceMode: 'manual',

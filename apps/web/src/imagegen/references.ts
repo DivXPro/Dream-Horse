@@ -1,65 +1,16 @@
-import { resolveInlineMentionText } from '@dreamloom/script-core'
-import type { Character, EntityDictionary, InlineMention, Set, Prop, Shot } from '@dreamloom/script-core'
+import { collectStoryboardReferences, composePromptLanguage, resolveInlineMentionText, STORYBOARD_PROMPT_TEXT } from '@dreamloom/script-core'
+import type { Character, DramaContentLanguage, EntityDictionary, InlineMention, Set, Prop, Shot } from '@dreamloom/script-core'
 import { characterLookAssetId } from '../entities/character-look.js'
+
+export { collectStoryboardReferences }
 
 function pushCharacterReferences(
   character: Character,
   push: (assetId: string | undefined, label: string) => void,
+  text: typeof STORYBOARD_PROMPT_TEXT[keyof typeof STORYBOARD_PROMPT_TEXT],
 ): void {
-  push(character.avatarAssetId, `角色「${character.name}」形象图`)
-  push(characterLookAssetId(character, 'reference'), `角色「${character.name}」定妆照`)
-}
-
-/**
- * 分镜类生图的参考图收集:布景主图 → 多视角图 → 俯视布局图,其后按出场顺序每角色形象图 → 定妆照;
- * labels 与 ids 严格同序(brief.references 的「参考图N」说明按此对齐)。
- * 超过 maxReferences 的候选按优先级丢弃(openai 只收 3 张,seedream/imagen 14)。
- */
-export function collectSetReferences(
-  set: Set | null,
-  maxReferences: number = Number.POSITIVE_INFINITY,
-): { ids: string[]; labels: string[]; note?: string } {
-  const ids: string[] = []
-  const labels: string[] = []
-  const push = (assetId: string | undefined, label: string) => {
-    if (assetId === undefined || ids.length >= maxReferences) return
-    ids.push(assetId)
-    labels.push(label)
-  }
-  if (set) push(set.imageAssetId, `布景「${set.name}」堪景图`)
-  let hasMultiViewReference = false
-  if (set) {
-    const previousCount = ids.length
-    push(set.multiViewAssetId, `布景「${set.name}」多视角图(空间结构与机位关系参考)`)
-    hasMultiViewReference = ids.length > previousCount
-  }
-  if (set) push(set.topViewAssetId, `布景「${set.name}」俯视布局图(平面结构与动线参考)`)
-  return {
-    ids,
-    labels,
-    ...(hasMultiViewReference
-      ? { note: '布景多视角图仅作空间参考；输出一个单一镜头画面，不要生成多宫格或多视角拼图。' }
-      : {}),
-  }
-}
-
-export function collectStoryboardReferences(
-  set: Set | null,
-  characters: readonly Character[],
-  maxReferences: number = Number.POSITIVE_INFINITY,
-): { ids: string[]; labels: string[]; note?: string } {
-  const setRefs = collectSetReferences(set, maxReferences)
-  const ids = [...setRefs.ids]
-  const labels = [...setRefs.labels]
-  const push = (assetId: string | undefined, label: string) => {
-    if (assetId === undefined || ids.length >= maxReferences) return
-    ids.push(assetId)
-    labels.push(label)
-  }
-  for (const character of characters) {
-    pushCharacterReferences(character, push)
-  }
-  return { ids, labels, ...(setRefs.note !== undefined ? { note: setRefs.note } : {}) }
+  push(character.avatarAssetId, text.avatar(character.name))
+  push(characterLookAssetId(character, 'reference'), text.styling(character.name))
 }
 
 /**
@@ -73,6 +24,7 @@ export function collectRollReferences(args: {
   extraImages?: readonly { assetId: string; label: string }[]
   maxReferences?: number
 }): { ids: string[]; labels: string[]; note?: string; truncated: boolean } {
+  const text = STORYBOARD_PROMPT_TEXT['zh-CN']
   const maxReferences = args.maxReferences ?? Number.POSITIVE_INFINITY
   const seen = new Set<string>()
   const ids: string[] = []
@@ -91,15 +43,15 @@ export function collectRollReferences(args: {
     if (multiView) hasMultiViewReference = true
   }
   for (const set of args.references.sets) {
-    push(set.imageAssetId, `布景「${set.name}」堪景图`)
-    push(set.multiViewAssetId, `布景「${set.name}」多视角图(空间结构与机位关系参考)`, true)
-    push(set.topViewAssetId, `布景「${set.name}」俯视布局图(平面结构与动线参考)`)
+    push(set.imageAssetId, text.set(set.name))
+    push(set.multiViewAssetId, text.multiView(set.name), true)
+    push(set.topViewAssetId, text.topView(set.name))
   }
   for (const character of args.references.characters) {
-    pushCharacterReferences(character, push)
+    pushCharacterReferences(character, push, text)
   }
   for (const prop of args.references.props) {
-    push(prop.imageAssetId, `道具「${prop.name}」设定图`)
+    push(prop.imageAssetId, text.prop(prop.name))
   }
   for (const extra of args.extraImages ?? []) {
     push(extra.assetId, extra.label)
@@ -107,9 +59,7 @@ export function collectRollReferences(args: {
   return {
     ids,
     labels,
-    ...(hasMultiViewReference
-      ? { note: '布景多视角图仅作空间参考；输出一个单一镜头画面，不要生成多宫格或多视角拼图。' }
-      : {}),
+    ...(hasMultiViewReference ? { note: text.multiViewNote } : {}),
     truncated,
   }
 }
@@ -119,6 +69,7 @@ export function collectRollReferences(args: {
  * 按 mention 顺序在后;按 assetId 去重,总计不超过模型上限。
  */
 export function collectProductionShotReferences(args: {
+  contentLanguage?: DramaContentLanguage | undefined
   extraImages?: readonly { assetId: string; label: string }[]
   sets: readonly Set[]
   mentions: readonly InlineMention[] | undefined
@@ -132,6 +83,7 @@ export function collectProductionShotReferences(args: {
   note?: string
 } {
   const { extraImages, sets, mentions, dictionary, maxReferences } = args
+  const text = STORYBOARD_PROMPT_TEXT[composePromptLanguage(args.contentLanguage)]
   const references = new Map<string, string>()
   const characters = new Map<string, string>()
   const multiViewAssetIds = new Set<string>()
@@ -144,15 +96,12 @@ export function collectProductionShotReferences(args: {
     push(image.assetId, image.label)
   }
   for (const set of sets) {
-    push(set.imageAssetId, `布景「${set.name}」堪景图`)
+    push(set.imageAssetId, text.set(set.name))
     if (set.multiViewAssetId !== undefined) {
       multiViewAssetIds.add(set.multiViewAssetId)
     }
-    push(
-      set.multiViewAssetId,
-      `布景「${set.name}」多视角图(空间结构与机位关系参考)`,
-    )
-    push(set.topViewAssetId, `布景「${set.name}」俯视布局图(平面结构与动线参考)`)
+    push(set.multiViewAssetId, text.multiView(set.name))
+    push(set.topViewAssetId, text.topView(set.name))
   }
   const ordered = [...(mentions ?? [])].sort((a, b) => a.index - b.index)
   for (const mention of ordered) {
@@ -161,10 +110,10 @@ export function collectProductionShotReferences(args: {
       const character = dictionary.getCharacter(mention.characterId)
       if (!character) continue
       characters.set(character.id, character.name)
-      pushCharacterReferences(character, push)
+      pushCharacterReferences(character, push, text)
     } else {
       const prop = dictionary.getProp(mention.propId)
-      if (prop) push(prop.imageAssetId, `道具「${prop.name}」设定图`)
+      if (prop) push(prop.imageAssetId, text.prop(prop.name))
     }
   }
   const selected = [...references].slice(0, maxReferences)
@@ -174,13 +123,12 @@ export function collectProductionShotReferences(args: {
     labels: selected.map(([, label]) => label),
     characters: [...characters.values()],
     truncated: references.size > maxReferences,
-    ...(hasMultiViewReference
-      ? { note: '布景多视角图仅作空间参考；输出一个单一镜头画面，不要生成多宫格或多视角拼图。' }
-      : {}),
+    ...(hasMultiViewReference ? { note: text.multiViewNote } : {}),
   }
 }
 
-/** 镜头的出场角色:按 mention 在描述里的出现顺序去重。 */export function shotMentionedCharacters(shot: Shot, dictionary: EntityDictionary): Character[] {
+/** 镜头的出场角色:按 mention 在描述里的出现顺序去重。 */
+export function shotMentionedCharacters(shot: Shot, dictionary: EntityDictionary): Character[] {
   const seen = new Set<string>()
   const ordered = [...(shot.mentions ?? [])].sort((a, b) => a.index - b.index)
   const characters: Character[] = []

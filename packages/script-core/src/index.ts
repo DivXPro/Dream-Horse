@@ -47,9 +47,11 @@ export type {
 } from './entity-stats.js'
 export {
   DRAMA_CONTENT_LANGUAGES,
+  composePromptLanguage,
   detectDramaContentLanguage,
   isDramaContentLanguage,
 } from './language.js'
+export { collectStoryboardReferences, STORYBOARD_PROMPT_TEXT } from './storyboard-references.js'
 export type { DramaContentLanguage } from './language.js'
 export {
   characterLookImageCommand,
@@ -57,7 +59,7 @@ export {
   characterLookJobRefId,
 } from './character-look-image.js'
 export type { CharacterLookImageCommand } from './character-look-image.js'
-export { entityImageJobCommand, replaceEntityImageCommand, setImageKinds } from './entity-image.js'
+export { entityImageJobCommand, replaceEntityImageCommand, setImageFields, setImageKinds, setImageSourceChanges } from './entity-image.js'
 export type { EntityImageJobCommand, ReplaceEntityImageCommand, SetImageKind } from './entity-image.js'
 export { COMPACTION_UPDATE_BYTES, COMPACTION_UPDATE_COUNT, shouldCompact } from './storage/compactor.js'
 export { DramaNotFoundError, DramaSnapshotInvalidError } from './errors.js'

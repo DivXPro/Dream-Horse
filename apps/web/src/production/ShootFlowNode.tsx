@@ -27,7 +27,7 @@ import { NodeMediaAction } from './NodeMediaAction.js'
 import { Popover, PopoverContent, PopoverTitle, PopoverTrigger } from '@/components/ui/popover'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { GenErrorAlert } from '../components/GenErrorAlert.js'
-import { collectRollReferences, collectSetReferences } from '../imagegen/references.js'
+import { collectRollReferences, collectStoryboardReferences } from '../imagegen/references.js'
 import {
   imageSizeForAspectRatio,
   productionPreviewWidth,
@@ -487,7 +487,7 @@ export function ShootFlowNode({ selected }: { selected?: boolean | undefined }) 
     setShooting(true)
     try {
       const useAgent = referenceMode === 'agent' || effectiveAspectRatio === 'adaptive'
-      const setReferences = collectSetReferences(connectedSet)
+      const setReferences = collectStoryboardReferences(connectedSet, [])
       // 以下 note 是 planner-note 协议串(写入 brief.note 送服务端,随任务
       // 持久化),不是 UI 文案:planner-note.ts 双语识别 zh/en 两种形态,客
       // 户端固定发 zh 形态,故不随界面语言 t() 化(i18n 批次约定:协议串不迁)。

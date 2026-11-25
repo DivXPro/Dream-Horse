@@ -97,6 +97,27 @@ test('抽屉内添加关系后显示在关系列表', async () => {
   expect(runtime.entityStore.getCharacterRelations()).toHaveLength(0)
 })
 
+test('布景保存等待写入，失败时保留名称，重试成功再关闭', async () => {
+  const onOpenChange = vi.fn()
+  const { runtime } = renderWithRuntime(
+    <EntityEditDrawer kind="set" entityId="set_001" open onOpenChange={onOpenChange} />,
+  )
+  let fail!: () => void
+  vi.spyOn(runtime.entityStore, 'upsertSet').mockImplementationOnce(() =>
+    new Promise<void>((_, reject) => { fail = () => reject(new Error('offline')) }),
+  )
+  const name = await screen.findByLabelText('布景名称')
+  fireEvent.change(name, { target: { value: '屋顶' } })
+  fireEvent.click(screen.getByRole('button', { name: '保存' }))
+  expect(onOpenChange).not.toHaveBeenCalled()
+  await act(async () => fail())
+  expect(await screen.findByRole('alert')).toHaveTextContent('有改动未保存，请重试')
+  expect(name).toHaveValue('屋顶')
+  fireEvent.click(screen.getByRole('button', { name: '保存' }))
+  await waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false))
+  expect(runtime.entityStore.getSet('set_001')?.name).toBe('屋顶')
+})
+
 test('档案字段与颜色保存；无出场角色删除退化为普通确认', async () => {
   const { runtime } = renderWithRuntime(<CharactersView />)
   // 第二张卡片是老周（0 场 0 句）
