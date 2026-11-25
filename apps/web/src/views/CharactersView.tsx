@@ -25,7 +25,7 @@ import { useAppRuntime } from '../runtime.js'
 import { useTranslation } from '../i18n/index.js'
 import { useImageGenJobs } from '../imagegen/useImageGenJobs.js'
 import { isThreeViewImageBinding } from '../imagegen/api.js'
-import { characterLookAssetId, updateCharacterLook } from '../entities/character-look.js'
+import { characterLookAssetId, saveCharacterStylingNote, updateCharacterLook } from '../entities/character-look.js'
 
 const FALLBACK_HEX = '#64748b'
 
@@ -161,9 +161,7 @@ export function CharactersView() {
           look: {
             ...(character.look?.stylingNote !== undefined ? { note: character.look.stylingNote } : {}),
             // 卡片上直接编辑服化道描述:停顿自动保存,语义与抽屉一致(空串删字段)。
-            onNoteChange: (note) => {
-              entityStore.upsertCharacter(updateCharacterLook(character, { stylingNote: note.trim() || null }))
-            },
+            onNoteChange: (note) => saveCharacterStylingNote(entityStore, character.id, note),
             ...(referenceAssetId !== undefined
               ? { imageUrl: assetStore.url(referenceAssetId) }
               : {}),

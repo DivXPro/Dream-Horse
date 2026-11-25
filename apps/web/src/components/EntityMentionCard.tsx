@@ -28,7 +28,7 @@ import { avatarPrompt } from './entityPrompts.js'
 import { useAppRuntime } from '../runtime.js'
 import { useImageGenJobs } from '../imagegen/useImageGenJobs.js'
 import { isThreeViewImageBinding } from '../imagegen/api.js'
-import { characterLookAssetId, updateCharacterLook } from '../entities/character-look.js'
+import { characterLookAssetId, saveCharacterStylingNote, updateCharacterLook } from '../entities/character-look.js'
 
 const FALLBACK_HEX = '#64748b'
 
@@ -254,11 +254,7 @@ export function EntityCardById(props: EntityCardByIdProps) {
         previewImages,
         look: {
           ...(character.look?.stylingNote !== undefined ? { note: character.look.stylingNote } : {}),
-          onNoteChange: (note) => {
-            const current = entityStore.getCharacter(character.id)
-            if (!current) return
-            entityStore.upsertCharacter(updateCharacterLook(current, { stylingNote: note.trim() || null }))
-          },
+          onNoteChange: (note) => saveCharacterStylingNote(entityStore, character.id, note),
           ...(referenceAssetId !== undefined
             ? { imageUrl: assetStore.url(referenceAssetId) }
             : {}),

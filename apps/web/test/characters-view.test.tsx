@@ -611,6 +611,33 @@ test('卡片服化道描述直接输入:停顿自动保存,清空后删除字段
   })
 })
 
+test('服化道备注延迟保存时保留期间更新的角色资料和定妆照', async () => {
+  const { runtime } = renderWithRuntime(<CharactersView />)
+  const card = await screen.findByTestId('entity-card-character_001')
+  fireEvent.click(within(card).getByRole('tab', { name: '服化道' }))
+  const character = runtime.entityStore.getCharacter('character_001')!
+  const assets = [{ assetId: 'asset_new_reference', role: 'reference' as const, sortOrder: 0 }]
+
+  vi.useFakeTimers()
+  try {
+    fireEvent.change(within(card).getByLabelText('服化道描述'), { target: { value: '青色长衫' } })
+    act(() => {
+      runtime.entityStore.upsertCharacter({
+        ...character,
+        bio: '刚刚更新的角色简介',
+        look: { id: 'look_new', name: '新造型', isDefault: true, assets },
+      })
+    })
+    act(() => { vi.advanceTimersByTime(1_000) })
+    expect(runtime.entityStore.getCharacter(character.id)).toMatchObject({
+      bio: '刚刚更新的角色简介',
+      look: { id: 'look_new', name: '新造型', stylingNote: '青色长衫', assets },
+    })
+  } finally {
+    vi.useRealTimers()
+  }
+})
+
 test('关系图谱 tab 渲染图谱,编辑按钮打开编辑抽屉', async () => {
   renderWithRuntime(<CharactersView />)
   await screen.findByText('林萧')

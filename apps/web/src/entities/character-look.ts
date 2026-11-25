@@ -1,7 +1,12 @@
-import type { Character, CharacterLookAsset } from '@dreamloom/script-core'
+import type { Character, CharacterId, CharacterLookAsset, EntityStore } from '@dreamloom/script-core'
 
 export function characterLookAssetId(character: Character, role: CharacterLookAsset['role']): string | undefined {
   return character.look?.assets.find((asset) => asset.role === role)?.assetId
+}
+
+export function saveCharacterStylingNote(store: EntityStore, characterId: CharacterId, note: string) {
+  const current = store.getCharacter(characterId)
+  if (current) return store.upsertCharacter(updateCharacterLook(current, { stylingNote: note.trim() || null }))
 }
 
 export function updateCharacterLook(
