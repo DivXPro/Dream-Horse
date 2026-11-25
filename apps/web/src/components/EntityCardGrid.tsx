@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import type { Icon as LucideIcon } from '@phosphor-icons/react'
-import { UploadSimple as ImageUp, CircleNotch as Loader2, ArrowsClockwise as RefreshCw, TShirt as Shirt, Sparkle as Sparkles, Trash as Trash2, UserCircleDashed, Users } from '@phosphor-icons/react'
+import { UploadSimple as ImageUp, CircleNotch as Loader2, ArrowsClockwise as RefreshCw, DotsThree, TShirt as Shirt, Sparkle as Sparkles, Trash as Trash2, UserCircleDashed, UsersThree } from '@phosphor-icons/react'
 import { cn } from '@/lib/utils'
 import {
   AlertDialog,
@@ -14,13 +14,19 @@ import {
 } from '@/components/ui/alert-dialog'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardFooter } from '@/components/ui/card'
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu'
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { IconTooltipButton } from '@/components/ui/icon-tooltip'
 import { ImageArea } from './ImageArea.js'
 import type { ImagePreviewItem } from './ImageArea.js'
 import { EntityMultiViewImage } from './EntityMultiViewImage.js'
 import { SetImagePlaceholder } from './SetImagePlaceholder.js'
-import { DitherField } from './DitherField.js'
+import { ImageGenerationOverlay } from './ImageGenerationOverlay.js'
 import type { RefImageState } from '../imagegen/useImageGenJobs.js'
 import { isThreeViewImageBinding, type EntityImageBinding } from '../imagegen/api.js'
 import { useTranslation } from '../i18n/index.js'
@@ -403,6 +409,11 @@ export function EntityCard({
   const externalFailure = !genRunning ? failedGen?.state.failedJob : null
   const statusSlot = bindingLabel((activeJob ?? externalFailure)?.request?.binding)
   const updatedMedia = useUpdatedMedia(item)
+  const mediaStatus = activeJob
+    ? [statusSlot ? t(statusSlot) : undefined, t(`generationQueue.status.${activeJob.status}`)].filter(Boolean).join(' · ')
+    : updatedMedia !== null && !externalFailure && !uploadRunning
+      ? [updatedMedia ? t(updatedMedia) : undefined, t('generationQueue.status.succeeded')].filter(Boolean).join(' · ')
+      : undefined
   // 配对展示:三视图与单人定妆照并存;三视图生成完成(从无到有)后自动
   // 切到三视图,被删除时退回单人定妆照。
   const hasThreeView = item.look?.threeViewImageUrl !== undefined
@@ -424,7 +435,7 @@ export function EntityCard({
     { name: item.name },
   )
   const hasImage = (lookActive ? lookImageUrl : item.imageUrl) !== undefined
-  // 三视图生成/重抽需二次确认(重抽会替换现有三视图)。
+  // 重抽会替换现有三视图，首次生成可直接提交。
   const [threeViewConfirm, setThreeViewConfirm] = useState(false)
   // 配对切换 pill(左上,hover 显现):与总览/关系图谱同一 Tabs 组件(自带
   // 滑动高亮 pill),样式维持黑底半透;经 ImageArea 的 badge 槽渲染。服化道
@@ -518,9 +529,9 @@ export function EntityCard({
               )}
               className="bg-black/50! text-white hover:bg-black/50! hover:text-white/60!"
               data-testid={`gen-three-view-${item.id}`}
-              onClick={() => setThreeViewConfirm(true)}
+              onClick={hasThreeView ? () => setThreeViewConfirm(true) : threeViewGen.onGenerate}
             >
-              {hasThreeView ? <RefreshCw /> : <Users />}
+              {hasThreeView ? <RefreshCw /> : <UsersThree />}
             </IconTooltipButton>
           )
         ) : (
@@ -540,9 +551,9 @@ export function EntityCard({
                 label={t('entity.cardGrid.generateThreeView')}
                 className="bg-black/50! text-white hover:bg-black/50! hover:text-white/60!"
                 data-testid={`gen-three-view-${item.id}`}
-                onClick={() => setThreeViewConfirm(true)}
+                onClick={threeViewGen.onGenerate}
               >
-                <Users />
+                <UsersThree />
               </IconTooltipButton>
             )}
           </>
@@ -747,39 +758,11 @@ export function EntityCard({
               </div>
             )}
             {/* 名字叠在色块/图片上(角色);虚线占位(布景)的名字在卡身 */}
-            {/* 生成/上传中:beui.dev image-generation 同款 dither 点阵占位
-                (见 DitherField),底层旧图 backdrop 失焦。wrapper 常驻、
-                data-busy 翻转 + opacity 过渡 → 完成时遮罩淡出、图片锐利
-                显现(beui 的 blur-to-sharp reveal);DOM 序在内容之后、
-                名字之前 → 名字不被遮盖。 */}
-            <div
-              data-testid="media-busy"
-              data-busy={genRunning || uploadRunning ? 'true' : 'false'}
-              aria-hidden
-              className={cn(
-                'pointer-events-none absolute inset-0 overflow-hidden rounded-2xl transition-opacity duration-500 ease-out',
-                genRunning || uploadRunning ? 'opacity-100' : 'opacity-0',
-              )}
-            >
-              <div className="dl-media-busy-surface absolute inset-0 bg-muted/85" />
-              {(genRunning || uploadRunning) && (
-                <DitherField className="absolute inset-0 h-full w-full text-foreground/70" />
-              )}
-            </div>
-            {(activeJob || (updatedMedia !== null && !externalFailure)) && (
-              <div
-                role="status"
-                data-testid="media-job-status"
-                className="pointer-events-none absolute inset-x-2 top-2 z-10 mx-auto flex w-fit max-w-full items-center gap-1.5 rounded-full bg-background/90 px-2.5 py-1 text-xs text-foreground shadow-sm"
-              >
-                {activeJob && <Loader2 aria-hidden="true" className="size-3.5 animate-spin" />}
-                <span className="truncate">
-                  {activeJob
-                    ? [statusSlot ? t(statusSlot) : undefined, t(`generationQueue.status.${activeJob.status}`)].filter(Boolean).join(' · ')
-                    : [updatedMedia ? t(updatedMedia) : undefined, t('generationQueue.status.succeeded')].filter(Boolean).join(' · ')}
-                </span>
-              </div>
-            )}
+            <ImageGenerationOverlay
+              busy={genRunning || uploadRunning}
+              status={mediaStatus}
+              statusTestId="media-job-status"
+            />
             {item.placeholderVariant !== 'dashed' && (
               <>
                 {/* 上传的照片明暗不可控,底部轻压暗保证白字可读;渐变占位本身够深 */}
@@ -863,57 +846,6 @@ export function EntityCard({
         >
           {lookActive ? (
             <div className="flex w-full gap-2">
-              {/* 服化道 tab:仅图片操作——无定妆照「上传」,有定妆照「上传/删除」,
-                  与生图按钮横向同排、均分卡宽。生图运行中上传类按钮禁用(互斥)。 */}
-              {item.look?.imageUrl !== undefined ? (
-                <>
-                  <Button
-                    variant="outline"
-                    size="xs"
-                    className="flex-1"
-                    aria-label={t('entity.cardGrid.uploadStylingNamed', { name: item.name })}
-                    disabled={genRunning || uploading === 'look'}
-                    {...(genRunning ? { title: t('entity.cardGrid.genRunningUploadBlocked') } : {})}
-                    onClick={() => lookInputRef.current?.click()}
-                  >
-                    {uploading === 'look' ? (
-                      <Loader2 data-icon="inline-start" className="animate-spin" />
-                    ) : (
-                      <ImageUp data-icon="inline-start" />
-                    )}
-                    {uploading === 'look' ? t('entity.cardGrid.uploading') : t('entity.cardGrid.upload')}
-                  </Button>
-                  {onDeleteLook !== undefined && (
-                    <Button
-                      variant="outline"
-                      size="xs"
-                      className="flex-1"
-                      aria-label={t('entity.cardGrid.deleteStylingNamed', { name: item.name })}
-                      onClick={() => onDeleteLook(item)}
-                    >
-                      <Trash2 data-icon="inline-start" />
-                      {t('common.delete')}
-                    </Button>
-                  )}
-                </>
-              ) : (
-                <Button
-                  variant="outline"
-                  size="xs"
-                  className="flex-1"
-                  aria-label={t('entity.cardGrid.uploadStylingNamed', { name: item.name })}
-                  disabled={genRunning || uploading === 'look'}
-                  {...(genRunning ? { title: t('entity.cardGrid.genRunningUploadBlocked') } : {})}
-                  onClick={() => lookInputRef.current?.click()}
-                >
-                  {uploading === 'look' ? (
-                    <Loader2 data-icon="inline-start" className="animate-spin" />
-                  ) : (
-                    <ImageUp data-icon="inline-start" />
-                  )}
-                  {uploading === 'look' ? t('entity.cardGrid.uploading') : t('entity.cardGrid.upload')}
-                </Button>
-              )}
               <GenButton
                 gen={item.look?.gen}
                 label={t('entity.cardGrid.generateImage')}
@@ -921,6 +853,34 @@ export function EntityCard({
                 testId={`gen-look-${item.id}`}
                 {...(uploadRunning ? { busyTitle: t('entity.cardGrid.uploadRunningGenBlocked') } : {})}
               />
+              <DropdownMenu>
+                <DropdownMenuTrigger
+                  render={<Button variant="outline" size="xs" className="w-6 px-0" aria-label={t('entity.listTable.actions')} />}
+                >
+                  <DotsThree weight="bold" className="size-4" />
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="end" className="w-max">
+                  <DropdownMenuItem
+                    aria-label={t('entity.cardGrid.uploadStylingNamed', { name: item.name })}
+                    disabled={genRunning || uploading === 'look'}
+                    {...(genRunning ? { title: t('entity.cardGrid.genRunningUploadBlocked') } : {})}
+                    onClick={() => lookInputRef.current?.click()}
+                  >
+                    {uploading === 'look' ? <Loader2 className="animate-spin" /> : <ImageUp />}
+                    {uploading === 'look' ? t('entity.cardGrid.uploading') : t('entity.cardGrid.upload')}
+                  </DropdownMenuItem>
+                  {item.look?.imageUrl !== undefined && onDeleteLook !== undefined && (
+                    <DropdownMenuItem
+                      aria-label={t('entity.cardGrid.deleteStylingNamed', { name: item.name })}
+                      className="hover:text-destructive! hover:[&_svg]:text-destructive!"
+                      onClick={() => onDeleteLook(item)}
+                    >
+                      <Trash2 />
+                      {t('common.delete')}
+                    </DropdownMenuItem>
+                  )}
+                </DropdownMenuContent>
+              </DropdownMenu>
             </div>
           ) : (
             <div className="flex w-full flex-col gap-2">
@@ -1021,20 +981,14 @@ export function EntityCard({
       {activeGen !== undefined && !activeGen.state.externalFailure && (
         <GenError gen={activeGen} testId={`entity-card-gen-error-${item.id}`} />
       )}
-      {/* 三视图生成/重抽的二次确认:生成消耗一次生图调用;重抽会替换现有
-          三视图(旧图回收)。 */}
       <AlertDialog open={threeViewConfirm} onOpenChange={setThreeViewConfirm}>
         <AlertDialogContent>
           <AlertDialogHeader>
             <AlertDialogTitle>
-              {hasThreeView
-                ? t('entity.cardGrid.confirmThreeViewRegen')
-                : t('entity.cardGrid.confirmThreeViewGenerate')}
+              {t('entity.cardGrid.confirmThreeViewRegen')}
             </AlertDialogTitle>
             <AlertDialogDescription>
-              {hasThreeView
-                ? t('entity.cardGrid.threeViewRegenDetail')
-                : t('entity.cardGrid.threeViewGenerateDetail')}
+              {t('entity.cardGrid.threeViewRegenDetail')}
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
@@ -1046,7 +1000,7 @@ export function EntityCard({
                 item.look?.threeViewGen?.onGenerate()
               }}
             >
-              {hasThreeView ? t('entity.cardGrid.confirmReroll') : t('entity.cardGrid.generate')}
+              {t('entity.cardGrid.confirmReroll')}
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>

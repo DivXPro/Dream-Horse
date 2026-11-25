@@ -134,7 +134,6 @@ describe('语言包漏翻走查', () => {
       'stage.editor.saveStatus.saving',
       'stage.material.fields.metalness',
       'stage.material.fields.opacity',
-      'storyboard.card.generate',
       'storyboard.card.generating',
       'storyboard.intExt.ext',
       'storyboard.intExt.extInt',

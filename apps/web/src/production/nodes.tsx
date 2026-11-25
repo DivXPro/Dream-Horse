@@ -3,7 +3,7 @@ import type { CSSProperties } from 'react'
 import type { TFunction } from 'i18next'
 import { Handle, NodeToolbar, Position, useNodeId, useUpdateNodeInternals } from '@xyflow/react'
 import { ArrowUp, At as AtSign, CaretDown, CaretLeft as ChevronLeft, Check, CaretRight as ChevronRight, FilmSlate as Clapperboard, Clock, Image as ImageIcon, Images, CircleNotch as Loader2, ChatText as MessageSquare, Package, PaintBrush, PaintBrushHousehold, Palette, Paperclip, Park, Play as PlayIcon, Plus, ArrowsOut as Expand, Sparkle as Sparkles, Stack, TextT, Trash as Trash2, UploadSimple as Upload, Users, VideoCamera, WarningCircle, X } from '@phosphor-icons/react'
-import { createId, resolveInlineMentionText, ROLL_MAX_SEC } from '@dreamloom/script-core'
+import { characterLookJobRefId, createId, resolveInlineMentionText, ROLL_MAX_SEC } from '@dreamloom/script-core'
 import type {
   CharacterId,
   InlineMention,
@@ -51,6 +51,7 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
 import { ImageArea } from '../components/ImageArea.js'
+import { ImageGenerationOverlay } from '../components/ImageGenerationOverlay.js'
 import {
   ProductionEntityCard,
   productionEntityMeta,
@@ -992,7 +993,8 @@ export function ImageFlowNode({
   const [imageCardRatio, setImageCardRatio] = useState<string | null>(null)
   const imagePreviewRef = useRef<React.ComponentRef<typeof ImageArea>>(null)
   const imageState = imageGen?.stateForRef(data.nodeId)
-  const busy = uploading || inpaint.submitting || imageState?.activeJob != null
+  const imageJob = imageState?.activeJob
+  const busy = uploading || inpaint.submitting || imageJob != null
   const supportsInpaint =
     !isCompositeNode &&
     imageGen?.supportsMask === true &&
@@ -1698,9 +1700,7 @@ export function ImageFlowNode({
           />
         )
       }
-      titleMeta={inpaintOpen
-        ? t('production.nodes.inpaint')
-        : imageState?.activeJob ? t(`generationQueue.status.${imageState.activeJob.status}`) : undefined}
+      titleMeta={inpaintOpen ? t('production.nodes.inpaint') : undefined}
       className="group/image w-80"
     >
       {node.sourceStageId && (
@@ -1730,7 +1730,7 @@ export function ImageFlowNode({
       <div className="flex flex-col gap-2">
         <div
           data-testid={`image-card-frame-${node.id}`}
-          className="relative w-full"
+          className="relative w-full rounded-[calc(1.5rem-1px)]"
           style={{ aspectRatio: imageCardRatio ?? '1 / 1' }}
         >
           {node.imageAssetId ? (
@@ -1745,7 +1745,7 @@ export function ImageFlowNode({
                   url: assetStore.url(assetId),
                   alt: t('production.nodes.imageVersion', { index: index + 1 }),
                 }))}
-                className="h-full w-full overflow-hidden rounded-[calc(1.5rem-1px)] bg-muted"
+                className="h-full w-full overflow-hidden rounded-[inherit] bg-muted"
               />
               {isCompositeNode && !busy && (
                 <NodeMediaAction
@@ -1963,6 +1963,11 @@ export function ImageFlowNode({
               }}
             />
           )}
+          <ImageGenerationOverlay
+            busy={imageJob != null}
+            status={imageJob ? t(`generationQueue.status.${imageJob.status}`) : undefined}
+            className="z-10"
+          />
         </div>
         {imageState?.failedJob && !imageState.activeJob && (
           <InlineGenError
@@ -2586,7 +2591,8 @@ function ShotCard({ shot, index }: { shot: ProductionShot; index: number }) {
   const { t } = useTranslation()
   const { session, entityStore, assetStore, imageGen } = flow
   const imageState = imageGen?.stateForRef(shot.id)
-  const busy = imageState?.activeJob != null
+  const imageJob = imageState?.activeJob
+  const busy = imageJob != null
   const hasImage = shot.imageAssetId !== undefined
   const generateLabel = t(hasImage ? 'production.nodes.regenShotImage' : 'production.nodes.genShotImage')
   const inputTypeLabel = t('production.nodes.imageInput')
@@ -2717,12 +2723,12 @@ function ShotCard({ shot, index }: { shot: ProductionShot; index: number }) {
         </span>
       </div>
       <div data-testid={`flow-shot-image-${shot.id}`} className="relative z-10 self-start">
-        <div className="relative">
+        <div className="relative rounded-lg">
           <ImageArea
             imageUrl={shot.imageAssetId !== undefined ? assetStore.url(shot.imageAssetId) : null}
             alt={t('production.nodes.shotImageAlt', { index })}
             placeholder={t('production.nodes.noImage')}
-            className="h-44 w-full overflow-hidden rounded-lg border border-dashed border-border"
+            className="h-44 w-full overflow-hidden rounded-[inherit] border border-dashed border-border"
             actions={
               <div
                 data-testid={`flow-shot-image-actions-${shot.id}`}
@@ -2764,15 +2770,11 @@ function ShotCard({ shot, index }: { shot: ProductionShot; index: number }) {
               </div>
             }
           />
-          {busy && (
-            <div
-              data-testid={`flow-shot-progress-${shot.id}`}
-              className="pointer-events-none absolute inset-0 flex items-center justify-center gap-1.5 rounded-lg bg-background/70 text-xs text-muted-foreground"
-            >
-              <Loader2 className="size-3.5 animate-spin" aria-hidden="true" />
-              {imageState?.activeJob && t(`generationQueue.status.${imageState.activeJob.status}`)}
-            </div>
-          )}
+          <ImageGenerationOverlay
+            busy={busy}
+            status={imageJob ? t(`generationQueue.status.${imageJob.status}`) : undefined}
+            statusTestId={`flow-shot-progress-${shot.id}`}
+          />
         </div>
         {imageState?.failedJob && !imageState.activeJob && (
           <InlineGenError
@@ -2835,7 +2837,7 @@ export function SetFlowNode({
   data: { setId: string }
   selected?: boolean | undefined
 }) {
-  const { entityStore, assetStore, scene, currentRoll, removeNode } = useProductionFlow()
+  const { entityStore, assetStore, scene, currentRoll, removeNode, imageGen } = useProductionFlow()
   const set = entityStore.getSet(data.setId)
   if (!set) return null
   return (
@@ -2858,6 +2860,7 @@ export function SetFlowNode({
         kind="set"
         entity={set}
         assetStore={assetStore}
+        generationStatus={imageGen?.stateForRef(set.id).activeJob?.status}
       />
     </EntityFlowNodeShell>
   )
@@ -2871,9 +2874,11 @@ export function CharacterFlowNode({
   data: { characterId: string }
   selected?: boolean | undefined
 }) {
-  const { entityStore, assetStore, scene, currentRoll, removeNode } = useProductionFlow()
+  const { entityStore, assetStore, scene, currentRoll, removeNode, imageGen } = useProductionFlow()
   const character = entityStore.getCharacter(data.characterId)
   if (!character) return null
+  const imageJob = imageGen?.stateForRef(character.id).activeJob
+    ?? imageGen?.stateForRef(characterLookJobRefId(character.id)).activeJob
   return (
     <EntityFlowNodeShell
       testId={`flow-character-${character.id}`}
@@ -2894,6 +2899,7 @@ export function CharacterFlowNode({
         kind="character"
         entity={character}
         assetStore={assetStore}
+        generationStatus={imageJob?.status}
       />
     </EntityFlowNodeShell>
   )
@@ -2907,7 +2913,7 @@ export function PropFlowNode({
   data: { propId: string }
   selected?: boolean | undefined
 }) {
-  const { entityStore, assetStore, scene, currentRoll, removeNode } = useProductionFlow()
+  const { entityStore, assetStore, scene, currentRoll, removeNode, imageGen } = useProductionFlow()
   const prop = entityStore.getProp(data.propId)
   if (!prop) return null
   return (
@@ -2930,6 +2936,7 @@ export function PropFlowNode({
         kind="prop"
         entity={prop}
         assetStore={assetStore}
+        generationStatus={imageGen?.stateForRef(prop.id).activeJob?.status}
       />
     </EntityFlowNodeShell>
   )

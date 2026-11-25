@@ -1546,7 +1546,7 @@ export const zhCN = {
       videoFailed: '视频生成失败',
       genComing: 'AI 生成即将上线',
       generating: '生成中…',
-      generate: '生成',
+      generate: '生图',
       more: '更多',
       removeImage: '移除图片',
       deleteCard: '删除卡片',

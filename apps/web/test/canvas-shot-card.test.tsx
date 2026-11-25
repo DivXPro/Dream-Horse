@@ -61,14 +61,19 @@ test('tags and description live inside the same bordered container', () => {
   expect(within(container).getByRole('textbox')).toBeInTheDocument()
 })
 
-test('the drag strip holds the shot number while settings and generation live in the toolbar', () => {
+test('the card footer exposes a labeled generation button and an icon-only menu', () => {
   renderCard()
   const handle = screen.getByTestId('canvas-card-handle')
-  const toolbar = screen.getByRole('toolbar', { name: '节点操作' })
-  expect(within(toolbar).getByRole('button', { name: '镜头设置' })).toBeInTheDocument()
-  expect(within(handle).queryByRole('button', { name: '镜头设置' })).not.toBeInTheDocument()
-  expect(within(handle).queryByText('镜头')).not.toBeInTheDocument()
-  expect(within(toolbar).getByRole('button', { name: '生成' })).toBeDisabled()
+  const footer = screen.getByRole('group', { name: '节点操作' })
+  expect(screen.getByTestId('shot-body-container').compareDocumentPosition(footer) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  const generate = within(footer).getByRole('button', { name: '生图' })
+  expect(generate).toHaveTextContent('生图')
+  expect(generate).toBeDisabled()
+  const more = within(footer).getByRole('button', { name: '更多' })
+  expect(more).toHaveTextContent(/^$/)
+  expect(more.querySelector('svg')).not.toBeNull()
+  expect(within(handle).getByRole('button', { name: '镜头设置' })).toBeInTheDocument()
+  expect(screen.queryByRole('toolbar', { name: '节点操作' })).not.toBeInTheDocument()
 })
 
 test('the image generation tooltip shows the short action name', async () => {
@@ -79,7 +84,7 @@ test('the image generation tooltip shows the short action name', async () => {
       generate: async () => {},
     },
   })
-  await user.hover(screen.getByRole('button', { name: '生成' }))
+  await user.hover(screen.getByRole('button', { name: '生图' }))
   expect(await screen.findByRole('tooltip')).toHaveTextContent(/^生成图片$/)
 })
 
@@ -103,7 +108,7 @@ test('choosing a file uploads straight onto the card', () => {
   expect(onUpload).toHaveBeenCalledTimes(1)
 })
 
-test('the empty image offers upload and an existing image can be replaced from the toolbar', () => {
+test('the empty image offers upload and an existing image keeps its preview button', () => {
   const { rerender } = renderCard()
   const imageArea = screen.getByTestId('image-area')
   expect(within(imageArea).getByRole('button', { name: '上传图片' })).toBeInTheDocument()
@@ -111,7 +116,6 @@ test('the empty image offers upload and an existing image can be replaced from t
   rerender({ shot: { ...shot, assetId: 'asset_1' }, imageUrl: '/api/assets/asset_1' })
   expect(within(imageArea).queryByRole('button', { name: '上传图片' })).not.toBeInTheDocument()
   expect(within(imageArea).getByRole('button', { name: '预览图片' })).toBeInTheDocument()
-  expect(within(screen.getByRole('toolbar', { name: '节点操作' })).getByRole('button', { name: '上传图片' })).toBeInTheDocument()
 })
 
 test('the title and image surface can start a drag while interactive targets stay still', () => {
@@ -122,6 +126,7 @@ test('the title and image surface can start a drag while interactive targets sta
   expect(onDragStart).toHaveBeenCalledTimes(2)
   onDragStart.mockClear()
   fireEvent.pointerDown(screen.getByRole('button', { name: '镜头设置' }), { button: 0 })
+  fireEvent.pointerDown(screen.getByRole('button', { name: '更多' }), { button: 0 })
   fireEvent.pointerDown(screen.getByRole('button', { name: '预览图片' }), { button: 0 })
   fireEvent.pointerDown(screen.getByRole('textbox'), { button: 0 })
   expect(onDragStart).not.toHaveBeenCalled()
@@ -184,32 +189,27 @@ test('selecting 未设置 clears a previously set value', async () => {
   expect((onUpdate.mock.calls[0]![0] as Shot).framing).toBeUndefined()
 })
 
-test('toolbar upload picks a replacement file via the hidden input', () => {
+test('the footer menu picks a replacement file via the hidden input', async () => {
   renderCard({ shot: { ...shot, assetId: 'asset_1' }, imageUrl: '/api/assets/asset_1' })
   const input = screen.getByTestId('shot-image-input')
   const pick = vi.spyOn(input, 'click').mockImplementation(() => {})
-  fireEvent.click(within(screen.getByRole('toolbar')).getByRole('button', { name: '上传图片' }))
+  fireEvent.click(screen.getByRole('button', { name: '更多' }))
+  fireEvent.click(await screen.findByRole('menuitem', { name: '上传图片' }))
   expect(pick).toHaveBeenCalledTimes(1)
 })
 
-test('the toolbar removes the shot image in one click and hides the action on empty shots', () => {
+test('the footer menu removes the shot image and hides the action on empty shots', async () => {
   const onUpdate = vi.fn()
   const withImage = { ...shot, assetId: 'asset_1' }
   const { rerender } = renderCard({ shot: withImage, imageUrl: '/api/assets/asset_1', onUpdate })
-  const toolbar = within(screen.getByRole('toolbar'))
-  fireEvent.click(toolbar.getByRole('button', { name: '移除图片' }))
+  fireEvent.click(screen.getByRole('button', { name: '更多' }))
+  fireEvent.click(await screen.findByRole('menuitem', { name: '移除图片' }))
   expect(onUpdate).toHaveBeenCalledExactlyOnceWith(shot)
 
   rerender({ onUpdate })
-  expect(toolbar.queryByRole('button', { name: '移除图片' })).not.toBeInTheDocument()
-})
-
-test('toolbar delete asks for confirmation then deletes', async () => {
-  const onDelete = vi.fn()
-  renderCard({ onDelete })
-  fireEvent.click(within(screen.getByRole('toolbar')).getByRole('button', { name: '删除卡片' }))
-  fireEvent.click(await screen.findByRole('button', { name: '确认删除' }))
-  expect(onDelete).toHaveBeenCalledTimes(1)
+  fireEvent.click(screen.getByRole('button', { name: '更多' }))
+  const menu = await screen.findByRole('menu')
+  expect(within(menu).queryByRole('menuitem', { name: '移除图片' })).not.toBeInTheDocument()
 })
 
 // ── 生成视频 ────────────────────────────────────────────────────────────────
@@ -250,9 +250,12 @@ const videoGenFor = (over: Partial<ShotVideoGen> = {}): ShotVideoGen => ({
 
 const shotWithImage: Shot = { ...shot, assetId: 'asset_1' }
 
-test('an image alone does not show a 更多 menu when video generation is unavailable', () => {
+test('the footer menu offers image actions when video generation is unavailable', async () => {
   renderCard({ shot: shotWithImage, imageUrl: '/api/assets/asset_1' })
-  expect(screen.queryByRole('button', { name: '更多' })).not.toBeInTheDocument()
+  fireEvent.click(screen.getByRole('button', { name: '更多' }))
+  const menu = await screen.findByRole('menu')
+  expect(within(menu).getByRole('menuitem', { name: '移除图片' })).toBeInTheDocument()
+  expect(within(menu).queryByRole('menuitem', { name: '生成视频' })).not.toBeInTheDocument()
 })
 
 test('生成视频 is never gated: opens the dialog even without an image (文生视频)', async () => {
@@ -304,7 +307,6 @@ test('生成视频 stays clickable while a job runs and with no providers config
     'aria-disabled',
     'true',
   )
-  expect(screen.queryByRole('menuitem', { name: '移除图片' })).not.toBeInTheDocument()
   fireEvent.keyDown(document, { key: 'Escape' })
 
   rerender({

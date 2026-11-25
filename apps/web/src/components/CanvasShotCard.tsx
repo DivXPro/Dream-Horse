@@ -20,9 +20,12 @@ import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
+  DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { ImageArea } from './ImageArea.js'
+import { ImageGenerationOverlay } from './ImageGenerationOverlay.js'
 import { shotSettingLabel } from './shot-settings-labels.js'
 import { GenErrorAlert } from './GenErrorAlert.js'
 import { ShotDescriptionEditor } from './ShotDescriptionEditor.js'
@@ -72,8 +75,6 @@ export type CanvasShotCardProps = {
   videoGen?: ShotVideoGen
 }
 
-const toolbarButtonClass = 'size-7 rounded-full [&_svg]:size-[18px]'
-
 /** A storyboard shot card with an editable description and image actions. */
 export function CanvasShotCard({
   shot,
@@ -95,6 +96,7 @@ export function CanvasShotCard({
 
   const videoState = videoGen?.state
   const imageState = imageGen?.state
+  const imageJob = imageState?.activeJob
   const retryImage = imageState?.failedJob?.request?.mode === 'edit'
     ? imageGen?.inpaint
     : () => void imageGen?.generate().catch(() => {})
@@ -152,84 +154,23 @@ export function CanvasShotCard({
       />
 
       <div
-        role="toolbar"
-        aria-label={t('production.nodes.nodeToolbar')}
-        data-testid="shot-actions"
-        className="nodrag pointer-events-none absolute bottom-full left-1/2 z-10 -translate-x-1/2 cursor-default pb-1 opacity-0 transition-opacity duration-150 ease-out group-hover/shot:pointer-events-auto group-hover/shot:opacity-100 focus-within:pointer-events-auto focus-within:opacity-100 has-[[aria-expanded=true]]:pointer-events-auto has-[[aria-expanded=true]]:opacity-100"
-      >
-        <div className="flex h-9 w-max items-center gap-0.5 rounded-full border border-border/60 bg-background/70 p-1 text-popover-foreground shadow-[0_8px_24px_-12px_rgba(0,0,0,0.75)] backdrop-blur-2xl">
-          {imageUrl && (
-            <IconTooltipButton
-              label={t('storyboard.card.uploadImage')}
-              className={toolbarButtonClass}
-              onClick={() => fileInputRef.current?.click()}
-            >
-              <ImageUp />
-            </IconTooltipButton>
-          )}
-          <IconTooltipButton
-            label={t(imageState?.activeJob ? 'storyboard.card.generating' : 'storyboard.card.generate')}
-            tooltip={t(imageGen ? 'production.nodes.generateImage' : 'storyboard.card.genComing')}
-            className={toolbarButtonClass}
-            disabled={!imageGen || imageState?.activeJob != null}
-            data-testid="shot-image-gen"
-            onClick={() => void imageGen?.generate().catch(() => {})}
-          >
-            {imageState?.activeJob ? <CircleNotch className="animate-spin" /> : <Sparkles />}
-          </IconTooltipButton>
-          <span aria-hidden="true" className="mx-0.5 h-5 w-px shrink-0 bg-border/80" />
-          <ShotSettingsPopover shot={shot} onSave={onUpdate}>
-            <Button
-              type="button"
-              variant="ghost"
-              size="icon-sm"
-              className={toolbarButtonClass}
-              aria-label={t('storyboard.card.settings')}
-              title={t('storyboard.card.settings')}
-            >
-              <Settings2 />
-            </Button>
-          </ShotSettingsPopover>
-          {shot.assetId && (
-            <IconTooltipButton
-              label={t('storyboard.card.removeImage')}
-              className={toolbarButtonClass}
-              onClick={removeImage}
-            >
-              <ImageOff />
-            </IconTooltipButton>
-          )}
-          {videoGen && (
-            <DropdownMenu>
-              <DropdownMenuTrigger render={<Button variant="ghost" size="icon-sm" className={toolbarButtonClass} aria-label={t('storyboard.card.more')} title={t('storyboard.card.more')} />}>
-                <MoreHorizontal />
-              </DropdownMenuTrigger>
-              <DropdownMenuContent>
-                {/* Without a frame, the dialog offers text-to-video. */}
-                <DropdownMenuItem onClick={() => setVideoOpen(true)}>
-                  <Clapperboard />
-                  {t('media.videoGen.title')}
-                </DropdownMenuItem>
-              </DropdownMenuContent>
-            </DropdownMenu>
-          )}
-          <span aria-hidden="true" className="mx-0.5 h-5 w-px shrink-0 bg-border/80" />
-          <IconTooltipButton
-            label={t('storyboard.card.deleteCard')}
-            className={cn(toolbarButtonClass, 'hover:text-destructive')}
-            onClick={() => setConfirmOpen(true)}
-          >
-            <Trash2 />
-          </IconTooltipButton>
-        </div>
-      </div>
-
-      <div
         data-testid="canvas-card-handle"
         className="mb-2 flex h-7 items-center gap-2 px-2 text-xs text-foreground"
       >
         <Clapperboard aria-hidden="true" className="size-3.5 text-muted-foreground" />
-        <span className="tabular-nums">SHOT {number}</span>
+        <span className="font-semibold tabular-nums">SHOT {number}</span>
+        <ShotSettingsPopover shot={shot} onSave={onUpdate}>
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon-sm"
+            className="pointer-events-none ml-auto opacity-0 transition-opacity duration-150 ease-out group-hover/shot:pointer-events-auto group-hover/shot:opacity-100 focus-visible:pointer-events-auto focus-visible:opacity-100 aria-expanded:pointer-events-auto aria-expanded:opacity-100 pointer-coarse:pointer-events-auto pointer-coarse:opacity-100"
+            aria-label={t('storyboard.card.settings')}
+            title={t('storyboard.card.settings')}
+          >
+            <Settings2 />
+          </Button>
+        </ShotSettingsPopover>
       </div>
 
       <div
@@ -242,41 +183,41 @@ export function CanvasShotCard({
           alt={`SHOT ${number}`}
           className={cn('h-44 overflow-hidden rounded-2xl', !imageUrl && 'border border-dashed border-border')}
           actions={
-            videoState?.activeJob ? (
-              <div
-                data-testid="shot-video-progress"
-                className="absolute inset-0 grid place-items-center bg-background/70 text-xs text-muted-foreground"
-              >
-                {t('storyboard.card.videoProgress')}
-              </div>
-            ) : imageState?.activeJob ? (
-              <div
-                data-testid="shot-image-progress"
-                className="absolute inset-0 grid place-items-center bg-background/70 text-xs text-muted-foreground"
-              >
-                {t('storyboard.card.imageProgress')}
-              </div>
-            ) : imageUrl ? (
-              imageGen?.inpaint && (
-                <IconTooltipButton
-                  label={t('production.nodes.inpaint')}
-                  className="absolute top-2 right-9 bg-black/50! text-white pointer-events-none opacity-0 transition-opacity hover:bg-black/50! hover:text-white/60! group-hover:pointer-events-auto group-hover:opacity-100 focus-visible:pointer-events-auto focus-visible:opacity-100"
-                  onClick={imageGen.inpaint}
+            <>
+              <ImageGenerationOverlay
+                busy={imageJob != null}
+                status={imageJob && !videoState?.activeJob ? t(`generationQueue.status.${imageJob.status}`) : undefined}
+                statusTestId="shot-image-progress"
+              />
+              {videoState?.activeJob ? (
+                <div
+                  data-testid="shot-video-progress"
+                  className="absolute inset-0 grid place-items-center bg-background/70 text-xs text-muted-foreground"
                 >
-                  <PaintBrush />
-                </IconTooltipButton>
-              )
-            ) : (
-              <Button
-                variant="ghost"
-                size="icon-xs"
-                aria-label={t('storyboard.card.uploadImage')}
-                className="absolute bottom-1.5 left-1.5 bg-black/50! text-white hover:bg-black/50! hover:text-white/60!"
-                onClick={() => fileInputRef.current?.click()}
-              >
-                <ImagePlus />
-              </Button>
-            )
+                  {t('storyboard.card.videoProgress')}
+                </div>
+              ) : !imageJob && (imageUrl ? (
+                imageGen?.inpaint && (
+                  <IconTooltipButton
+                    label={t('production.nodes.inpaint')}
+                    className="absolute top-2 right-9 bg-black/50! text-white pointer-events-none opacity-0 transition-opacity hover:bg-black/50! hover:text-white/60! group-hover:pointer-events-auto group-hover:opacity-100 focus-visible:pointer-events-auto focus-visible:opacity-100"
+                    onClick={imageGen.inpaint}
+                  >
+                    <PaintBrush />
+                  </IconTooltipButton>
+                )
+              ) : (
+                <Button
+                  variant="ghost"
+                  size="icon-xs"
+                  aria-label={t('storyboard.card.uploadImage')}
+                  className="absolute bottom-1.5 left-1.5 bg-black/50! text-white hover:bg-black/50! hover:text-white/60!"
+                  onClick={() => fileInputRef.current?.click()}
+                >
+                  <ImagePlus />
+                </Button>
+              ))}
+            </>
           }
         />
 
@@ -348,6 +289,67 @@ export function CanvasShotCard({
             )}
           </div>
         )}
+
+        <div
+          role="group"
+          aria-label={t('production.nodes.nodeToolbar')}
+          data-testid="shot-actions"
+          className="nodrag flex cursor-default items-center gap-2"
+        >
+          <Tooltip delay={150}>
+            <TooltipTrigger
+              render={
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  className="flex-1"
+                  data-testid="shot-image-gen"
+                  disabled={!imageGen || imageState?.activeJob != null}
+                  onClick={() => void imageGen?.generate().catch(() => {})}
+                >
+                  {imageState?.activeJob ? (
+                    <CircleNotch data-icon="inline-start" className="animate-spin" />
+                  ) : (
+                    <Sparkles data-icon="inline-start" />
+                  )}
+                  {t(imageState?.activeJob ? 'storyboard.card.generating' : 'storyboard.card.generate')}
+                </Button>
+              }
+            />
+            <TooltipContent>{t(imageGen ? 'production.nodes.generateImage' : 'storyboard.card.genComing')}</TooltipContent>
+          </Tooltip>
+          <DropdownMenu>
+            <DropdownMenuTrigger
+              render={<Button variant="outline" size="sm" className="w-7 px-0" aria-label={t('storyboard.card.more')} />}
+            >
+              <MoreHorizontal weight="bold" />
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end" className="w-max">
+              <DropdownMenuItem onClick={() => fileInputRef.current?.click()}>
+                <ImageUp />
+                {t('storyboard.card.uploadImage')}
+              </DropdownMenuItem>
+              {shot.assetId && (
+                <DropdownMenuItem onClick={removeImage}>
+                  <ImageOff />
+                  {t('storyboard.card.removeImage')}
+                </DropdownMenuItem>
+              )}
+              {videoGen && (
+                <DropdownMenuItem onClick={() => setVideoOpen(true)}>
+                  <Clapperboard />
+                  {t('media.videoGen.title')}
+                </DropdownMenuItem>
+              )}
+              <DropdownMenuSeparator />
+              <DropdownMenuItem className="text-destructive focus:text-destructive focus:**:text-destructive" onClick={() => setConfirmOpen(true)}>
+                <Trash2 />
+                {t('storyboard.card.deleteCard')}
+              </DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
+        </div>
       </div>
 
       {videoGen && (

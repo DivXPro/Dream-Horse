@@ -1,5 +1,8 @@
 import type { Shot } from '@dreamloom/script-core'
+import { useTranslation } from '@/i18n/index.js'
+import type { ImageGenJobStatus } from '../imagegen/api.js'
 import { ImageArea } from './ImageArea.js'
+import { ImageGenerationOverlay } from './ImageGenerationOverlay.js'
 
 export type ShotCardProps = {
   shot: Shot
@@ -7,16 +10,14 @@ export type ShotCardProps = {
   number: string
   /** Resolved image url, or null for the placeholder. */
   imageUrl: string | null
+  generationStatus?: ImageGenJobStatus | undefined
   /** Card click — opens the canvas focused on this shot. */
   onOpen?(): void
 }
 
-/**
- * A shot thumbnail on the storyboard board: the image with the number badge
- * overlaid, and nothing else. The board is the read-only overview — clicking
- * the card opens the canvas focused on this shot, where all editing happens.
- */
-export function ShotCard({ shot, number, imageUrl, onOpen }: ShotCardProps) {
+/** Read-only shot thumbnail with its number and generation status. */
+export function ShotCard({ shot, number, imageUrl, generationStatus, onOpen }: ShotCardProps) {
+  const { t } = useTranslation()
   const label = `SHOT ${number}`
 
   return (
@@ -31,11 +32,17 @@ export function ShotCard({ shot, number, imageUrl, onOpen }: ShotCardProps) {
       <ImageArea
         imageUrl={imageUrl}
         alt={label}
-        className="absolute inset-0"
+        className="absolute inset-0 rounded-[inherit]"
         badge={
-          <span className="absolute left-2 top-2 rounded-md bg-background/85 px-1.5 py-0.5 text-xs font-semibold tracking-wide">
+          <span className="absolute left-2 top-2 z-10 rounded-md bg-background/85 px-1.5 py-0.5 text-xs font-semibold tracking-wide">
             {label}
           </span>
+        }
+        actions={
+          <ImageGenerationOverlay
+            busy={generationStatus !== undefined}
+            status={generationStatus && t(`generationQueue.status.${generationStatus}`)}
+          />
         }
       />
     </div>

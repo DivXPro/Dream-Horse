@@ -122,6 +122,7 @@ test('分镜生图按 provider 上限截断布景与角色参考，并保留单�
   fireEvent.click(await screen.findByTestId('shot-image-gen'))
   expect(screen.queryByRole('dialog')).toBeNull()
   expect(screen.getByTestId('shot-image-gen')).toBeDisabled()
+  expect(within(screen.getByTestId('image-area')).getByTestId('media-busy')).toHaveAttribute('data-busy', 'true')
   expect(posted).toHaveLength(0)
   finishSync()
   await waitFor(() => expect(posted).toHaveLength(1))

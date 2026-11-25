@@ -8,6 +8,7 @@ import { useTranslation } from '@/i18n/index.js'
 import { requestAgentPrompt } from '../agent/prompt-request.js'
 import { useAppRuntime } from '../runtime.js'
 import { ShotCard } from '../components/ShotCard.js'
+import { useImageGenJobs } from '../imagegen/useImageGenJobs.js'
 import { buildAutoStoryboardRequestText } from './storyboard-prompt.js'
 
 const pad = (value: number) => String(value).padStart(2, '0')
@@ -38,7 +39,8 @@ export function StoryboardView({
   onOpenShot?: (sceneId: SceneId, shotId: ShotId) => void
   onOpenScene?: (sceneId: SceneId) => void
 }) {
-  const { session, entityStore, assetStore } = useAppRuntime()
+  const { session, entityStore, assetStore, imageGen } = useAppRuntime()
+  const { stateForRef } = useImageGenJobs(imageGen ?? null)
   const { t, i18n } = useTranslation()
   useScriptLanguage()
   const projection = useScriptProjection(session, entityStore, episodeId)
@@ -201,6 +203,7 @@ export function StoryboardView({
                         shot={shot}
                         number={shotNumber(scene.order, index)}
                         imageUrl={shot.assetId ? assetStore.url(shot.assetId) : null}
+                        generationStatus={stateForRef(shot.id).activeJob?.status}
                         {...(onOpenShot ? { onOpen: () => onOpenShot(scene.sceneId, shot.id) } : {})}
                       />
                     ))}

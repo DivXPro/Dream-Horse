@@ -9,8 +9,10 @@ import type { AssetStore, Character, Set, Prop } from '@dreamloom/script-core'
 import { cn } from '@/lib/utils'
 import { useTranslation } from '@/i18n'
 import { ImageArea } from '../components/ImageArea.js'
+import { ImageGenerationOverlay } from '../components/ImageGenerationOverlay.js'
 import { Tooltip, TooltipContent, TooltipTrigger } from '../components/ui/tooltip.js'
 import { characterLookAssetId } from '../entities/character-look.js'
+import type { ImageGenJobStatus } from '../imagegen/api.js'
 
 export type ProductionEntityKind = 'character' | 'set' | 'prop'
 
@@ -21,6 +23,7 @@ export type ProductionEntityRef =
 
 type ProductionEntityCardProps = ProductionEntityRef & {
   assetStore: AssetStore
+  generationStatus?: ImageGenJobStatus | undefined
 }
 
 type EntityImage = {
@@ -63,7 +66,7 @@ export function productionEntityMeta(
 }
 
 export function ProductionEntityCard(props: ProductionEntityCardProps) {
-  const { kind, assetStore } = props
+  const { kind, assetStore, generationStatus } = props
   const character = props.kind === 'character' ? props.entity : undefined
   const set = props.kind === 'set' ? props.entity : undefined
   const prop = props.kind === 'prop' ? props.entity : undefined
@@ -140,7 +143,7 @@ export function ProductionEntityCard(props: ProductionEntityCardProps) {
     >
       <div
         data-testid={`production-entity-media-${entityId}`}
-        className="relative size-full bg-muted"
+        className="relative size-full rounded-[inherit] bg-muted"
       >
         {activeImage !== undefined ? (
           <ImageArea
@@ -176,6 +179,11 @@ export function ProductionEntityCard(props: ProductionEntityCardProps) {
             </div>
           </div>
         )}
+
+        <ImageGenerationOverlay
+          busy={generationStatus !== undefined}
+          status={generationStatus && t(`generationQueue.status.${generationStatus}`)}
+        />
 
         {showOverlay && (
           <div

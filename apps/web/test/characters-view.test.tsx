@@ -239,7 +239,7 @@ test('服化道定妆照 hover 删除:清掉定妆照与配对三视图', async 
   expect(await within(card).findByText('尚无定妆照')).toBeInTheDocument()
 })
 
-test('服化道三视图:有定妆照后 hover 浮层确认并提交三视图命令', async () => {
+test.each(['定妆照', '三视图'])('服化道 %s 视图首次生成三视图直接提交', async (view) => {
   const posted: Record<string, unknown>[] = []
   let releaseJob!: () => void
   const jobGate = new Promise<void>((resolve) => { releaseJob = resolve })
@@ -258,26 +258,14 @@ test('服化道三视图:有定妆照后 hover 浮层确认并提交三视图命
       'asset_test',
     )
   })
-  // 点击后先弹二次确认;取消不发请求。
-  fireEvent.click(within(card).getByRole('button', { name: '生成三视图' }))
-  const dialog = await screen.findByRole('alertdialog')
-  fireEvent.click(within(dialog).getByRole('button', { name: '取消' }))
-  await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull())
-  expect(posted).toHaveLength(0)
-  // 确认后才发起生成。
-  fireEvent.click(within(card).getByRole('button', { name: '生成三视图' }))
-  fireEvent.click(
-    within(await screen.findByRole('alertdialog')).getByRole('button', { name: '生成' }),
-  )
-  await waitFor(() => expect(posted).toHaveLength(1))
-  // 弹窗应在生图请求完成前关闭。
+  fireEvent.click(within(card).getByRole('tab', { name: view }))
   try {
-    await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull())
+    fireEvent.click(within(card).getByRole('button', { name: '生成三视图' }))
+    expect(screen.queryByRole('alertdialog')).toBeNull()
+    await waitFor(() => expect(posted).toEqual([{ characterId: 'character_001', kind: 'three_view' }]))
   } finally {
     releaseJob()
   }
-  expect(posted[0]).toEqual({ characterId: 'character_001', kind: 'three_view' })
-  expect(screen.queryByRole('dialog')).toBeNull()
 })
 
 test('三视图任务失败后重试仍走三视图生成链，不覆盖单人定妆照', async () => {
@@ -394,7 +382,8 @@ test('服化道配对:三视图与单人定妆照并存切换,删除定妆照时
   fireEvent.click(within(galleryOverlay).getByRole('button', { name: '关闭预览' }))
   await waitFor(() => expect(screen.queryByTestId('image-preview-overlay')).toBeNull())
   // 删除定妆照:配对的三视图一并清除。
-  fireEvent.click(within(card).getByRole('button', { name: '删除林萧定妆照' }))
+  fireEvent.click(within(card).getByRole('button', { name: '操作' }))
+  fireEvent.click(await screen.findByRole('menuitem', { name: '删除林萧定妆照' }))
   await waitFor(() => {
     const next = runtime.entityStore.getCharacters().find((c) => c.id === 'character_001')
     expect(next?.look?.assets).toEqual([])
@@ -527,7 +516,7 @@ test('服化道 tab 定妆照也可全屏预览', async () => {
   expect(screen.getByRole('dialog', { name: '林萧定妆照预览' })).toBeInTheDocument()
 })
 
-test('卡片服化道 tab:切换展示描述,上传定妆照更新默认造型图片', async () => {
+test('卡片服化道 tab:生图与菜单并排,菜单可上传和删除定妆照', async () => {
   const { runtime } = renderWithRuntime(<CharactersView />)
   await screen.findByText('林萧')
 
@@ -541,42 +530,46 @@ test('卡片服化道 tab:切换展示描述,上传定妆照更新默认造型�
   expect(within(card).queryByText('2')).not.toBeInTheDocument()
   // 服化道 tab 只有图片操作:无「编辑」,「生图」为置灰占位
   expect(within(card).queryByRole('button', { name: '编辑' })).not.toBeInTheDocument()
-  expect(within(card).getByRole('button', { name: '生图' })).toBeDisabled()
-  expect(within(card).getByRole('button', { name: '上传林萧定妆照' })).toBeInTheDocument()
-  // 上传/生图 横向同排(共享同一个 flex 行容器,均分宽度)
-  const lookGenButton = within(card).getByTestId('gen-look-character_001')
+  const lookGenButton = within(card).getByRole('button', { name: '生图' })
+  expect(lookGenButton).toBeDisabled()
+  expect(lookGenButton).toHaveTextContent('生图')
   const lookRow = lookGenButton.parentElement!
-  expect(lookRow).not.toHaveClass('flex-col')
-  expect(within(lookRow as HTMLElement).getByRole('button', { name: '上传林萧定妆照' })).toBeInTheDocument()
+  const menuButton = within(lookRow).getByRole('button', { name: '操作' })
+  expect(menuButton).toHaveTextContent(/^$/)
+  expect(menuButton.querySelector('svg')).not.toBeNull()
+  expect(within(lookRow).getAllByRole('button')).toHaveLength(2)
 
   const uploadSpy = vi.spyOn(runtime.assetStore, 'upload')
+  const input = screen.getByTestId('styling-input-character_001')
+  const pickFile = vi.spyOn(input, 'click').mockImplementation(() => {})
+  fireEvent.click(menuButton)
+  const emptyMenu = await screen.findByRole('menu')
+  expect(within(emptyMenu).queryByRole('menuitem', { name: '删除林萧定妆照' })).not.toBeInTheDocument()
+  fireEvent.click(within(emptyMenu).getByRole('menuitem', { name: '上传林萧定妆照' }))
+  expect(pickFile).toHaveBeenCalledTimes(1)
+
   const file = new File(['png-bytes'], 'look.png', { type: 'image/png' })
-  fireEvent.change(screen.getByTestId('styling-input-character_001'), {
-    target: { files: [file] },
-  })
+  fireEvent.change(input, { target: { files: [file] } })
   await waitFor(() => {
     const linxiao = runtime.entityStore.getCharacters().find((c) => c.id === 'character_001')
     expect(linxiao?.look?.assets).toEqual([{ assetId: 'asset_test', role: 'reference', sortOrder: 0 }])
   })
   expect(uploadSpy).toHaveBeenCalledWith(file, 'character_styling')
-  // 定妆照立即出现在服化道 tab 的媒体区,操作变为「上传/删除」
+  // 定妆照立即出现在媒体区，已有图片时菜单提供删除。
   expect(await within(card).findByRole('img', { name: '林萧定妆照' })).toHaveAttribute(
     'src',
     '/api/assets/asset_test',
   )
-  expect(within(card).getByRole('button', { name: '上传林萧定妆照' })).toBeInTheDocument()
-  // 有定妆照时:上传/删除/生图 三个按钮也在同一横向行内
-  const lookRowWithImage = within(card).getByTestId('gen-look-character_001').parentElement!
-  expect(within(lookRowWithImage as HTMLElement).getByRole('button', { name: '上传林萧定妆照' })).toBeInTheDocument()
-  expect(within(lookRowWithImage as HTMLElement).getByRole('button', { name: '删除林萧定妆照' })).toBeInTheDocument()
-
-  // 删除定妆照:清掉默认造型图片,回到「上传」
-  fireEvent.click(within(card).getByRole('button', { name: '删除林萧定妆照' }))
+  fireEvent.click(menuButton)
+  const imageMenu = await screen.findByRole('menu')
+  expect(within(imageMenu).getByRole('menuitem', { name: '上传林萧定妆照' })).toBeInTheDocument()
+  expect(within(imageMenu).queryByRole('separator')).not.toBeInTheDocument()
+  fireEvent.click(within(imageMenu).getByRole('menuitem', { name: '删除林萧定妆照' }))
   await waitFor(() => {
     const linxiao = runtime.entityStore.getCharacters().find((c) => c.id === 'character_001')
     expect(linxiao?.look?.assets).toEqual([])
   })
-  expect(within(card).getByRole('button', { name: '上传林萧定妆照' })).toBeInTheDocument()
+  expect(within(card).getByText('尚无定妆照')).toBeInTheDocument()
 
   // 切回形象 tab 恢复统计与编辑
   fireEvent.click(within(card).getByRole('tab', { name: '形象' }))

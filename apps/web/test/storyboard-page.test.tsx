@@ -3,6 +3,8 @@ import { beforeEach, expect, test, vi } from 'vitest'
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { createId } from '@dreamloom/script-core'
 import type { SceneId, Shot } from '@dreamloom/script-core'
+import type { ImageGenJobDto } from '../src/imagegen/api.js'
+import { createImageJobStore, ImageJobStoreContext } from '../src/imagegen/imageJobStore.js'
 import { StoryboardPage } from '../src/views/StoryboardPage.js'
 import { AppRuntimeContext } from '../src/runtime.js'
 import { createTestRuntime, renderWithRuntime } from './helpers.js'
@@ -55,6 +57,40 @@ test('clicking a board shot jumps to the canvas focused on that card', async () 
   const card = screen.getByTestId(`canvas-card-${shot.id}`)
   expect(card).toHaveTextContent('镜头甲')
   expect(card).toHaveAttribute('data-highlighted', 'true')
+})
+
+test('board thumbnails follow image jobs from the shared workspace', () => {
+  const runtime = createTestRuntime()
+  const shot = seedShot(runtime, { sceneId: 'scene_001', order: 0, assetId: 'asset_original' })
+  const config = {
+    baseUrl: '/api', dramaId: runtime.dramaId,
+    fetchFn: async () => Response.json({ providers: [], defaultProvider: null }),
+  }
+  const store = createImageJobStore(config)
+  render(
+    <ImageJobStoreContext.Provider value={store}>
+      <AppRuntimeContext.Provider value={{ ...runtime, imageGen: config }}>
+        <StoryboardPage episodeId="episode_001" />
+      </AppRuntimeContext.Provider>
+    </ImageJobStoreContext.Provider>,
+  )
+  const card = within(screen.getByTestId(`shot-card-${shot.id}`))
+  const job: ImageGenJobDto = {
+    id: 'board_image_job', dramaId: runtime.dramaId, provider: 'fake', model: null, status: 'queued',
+    request: {
+      prompt: '开场', mode: 'text_to_image', size: { width: 1024, height: 1024 },
+      targetAssetType: 'storyboard_shot', refId: shot.id, referenceAssetIds: [], n: 1, options: {},
+    },
+    assetIds: null, error: null, createdAt: 1, updatedAt: 1,
+  }
+  act(() => store.put(job))
+  const overlay = card.getByTestId('media-busy')
+  expect(overlay).toHaveAttribute('data-busy', 'true')
+  expect(card.getByRole('status')).toHaveTextContent('排队中')
+  expect(card.getByRole('img')).toHaveAttribute('src', '/api/assets/asset_original')
+  act(() => store.put({ ...job, status: 'failed', updatedAt: 2 }))
+  expect(card.getByTestId('media-busy')).toBe(overlay)
+  expect(overlay).toHaveAttribute('data-busy', 'false')
 })
 
 test('clicking a table row jumps to the canvas highlighting the shot', () => {

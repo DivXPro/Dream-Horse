@@ -3961,10 +3961,24 @@ describe('ProductionView 图片节点', () => {
           binding: { entity: 'productionShot', entityId: shot.id, sceneId: 'scene_001' },
         },
       }
-      jobs = [queued, queuedShot]
+      const queuedSet: ImageGenJobDto = {
+        ...queued, id: 'set_realtime',
+        request: {
+          ...queued.request, targetAssetType: 'set_image',
+          binding: { entity: 'set', entityId: set.id, field: 'imageAssetId' },
+        },
+      }
+      jobs = [queued, queuedShot, queuedSet]
       act(() => events.emit('imageJobs'))
       expect(await within(image).findByText('排队中')).toBeInTheDocument()
       expect(await within(shotCard).findByText('排队中')).toBeInTheDocument()
+      const nodeMedia = within(within(image).getByTestId('image-card-frame-pimage_realtime'))
+      const shotMedia = within(within(shotCard).getByTestId(`flow-shot-image-${shot.id}`))
+      const setMedia = within(within(setCard).getByTestId('production-entity-media-set_001'))
+      for (const media of [nodeMedia, shotMedia, setMedia]) {
+        expect(media.getByTestId('media-busy')).toHaveAttribute('data-busy', 'true')
+        expect(media.getByTestId('media-busy').querySelector('canvas')).not.toBeNull()
+      }
       jobs = jobs.map((job) => ({ ...job, status: 'running', updatedAt: 6 }))
       act(() => events.emit('imageJobs'))
       expect(await within(image).findAllByText('生成中')).not.toHaveLength(0)
@@ -3979,10 +3993,14 @@ describe('ProductionView 图片节点', () => {
       jobs = [
         { ...queued, status: 'succeeded', assetIds: ['asset_node_live'], updatedAt: 7 },
         { ...queuedShot, status: 'succeeded', assetIds: ['asset_shot_live'], updatedAt: 7 },
+        { ...queuedSet, status: 'succeeded', assetIds: ['asset_set_live'], updatedAt: 7 },
       ]
       act(() => events.open())
       expect(await within(image).findByRole('img', { name: '图片节点参考图' })).toHaveAttribute('src', '/api/assets/asset_node_live')
       expect(await within(shotCard).findByRole('img', { name: '分镜 1 分镜图' })).toHaveAttribute('src', '/api/assets/asset_shot_live')
+      for (const media of [nodeMedia, shotMedia, setMedia]) {
+        expect(media.getByTestId('media-busy')).toHaveAttribute('data-busy', 'false')
+      }
       expect(api.calls.every((call) => call.body === undefined)).toBe(true)
     } finally {
       vi.unstubAllGlobals()
@@ -5589,6 +5607,8 @@ describe('ProductionView 图片节点', () => {
       lineCap: '',
       lineJoin: '',
       lineWidth: 0,
+      setTransform: vi.fn(),
+      clearRect: vi.fn(),
       fillRect: vi.fn(),
       beginPath: vi.fn(),
       arc: vi.fn(),
@@ -5666,6 +5686,7 @@ describe('ProductionView 图片节点', () => {
 
       await waitFor(() => expect(apply).toBeEnabled())
       fireEvent.click(apply)
+      expect(within(frame).getByTestId('media-busy')).toHaveAttribute('data-busy', 'false')
 
       await waitFor(() => expect(upload).toHaveBeenCalledWith(expect.any(Blob), 'production_image'))
       expect(context.arc).toHaveBeenCalledTimes(2)

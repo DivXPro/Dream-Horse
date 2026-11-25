@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, within } from '@testing-library/react'
+import { fireEvent, render, screen } from '@testing-library/react'
 import { expect, test, vi } from 'vitest'
 import { createMemoryEntityDictionary } from '@dreamloom/script-core'
 import type { Shot } from '@dreamloom/script-core'
@@ -36,23 +36,11 @@ function renderCard(onDelete = vi.fn()) {
   return onDelete
 }
 
-test('镜头设置、生成和删除收进卡片的悬浮工具栏', () => {
-  renderCard()
-
-  const actions = screen.getByRole('toolbar', { name: '节点操作' })
-  expect(within(actions).getByRole('button', { name: '生成' })).toBeDisabled()
-  expect(within(actions).getByRole('button', { name: '镜头设置' })).toBeInTheDocument()
-  const handle = screen.getByTestId('canvas-card-handle')
-  expect(within(handle).queryByRole('button')).not.toBeInTheDocument()
-  const remove = within(actions).getByRole('button', { name: '删除卡片' })
-  expect(remove).toHaveTextContent('')
-  expect(remove.querySelector('svg')).not.toBeNull()
-  expect(screen.queryByRole('button', { name: '更多' })).not.toBeInTheDocument()
-})
-
-test('顶部删除图标仍会先打开删除确认', () => {
+test('底部更多菜单中的删除卡片先打开删除确认', async () => {
   const onDelete = renderCard()
-  fireEvent.click(within(screen.getByRole('toolbar', { name: '节点操作' })).getByRole('button', { name: '删除卡片' }))
-  fireEvent.click(screen.getByRole('button', { name: '确认删除' }))
+  fireEvent.click(screen.getByRole('button', { name: '更多' }))
+  fireEvent.click(await screen.findByRole('menuitem', { name: '删除卡片' }))
+  expect(onDelete).not.toHaveBeenCalled()
+  fireEvent.click(await screen.findByRole('button', { name: '确认删除' }))
   expect(onDelete).toHaveBeenCalledTimes(1)
 })
