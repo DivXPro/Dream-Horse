@@ -47,8 +47,8 @@ export interface EntityStore extends EntityDictionary {
   deleteWorldbuildingSetting(id: WorldbuildingSettingId): void
   getCharacterRelations(): readonly EntityRelation[]
   getSetRelations(): readonly EntityRelation[]
-  upsertCharacterRelation(relation: EntityRelation): void
-  deleteCharacterRelation(id: string): void
+  upsertCharacterRelation(relation: EntityRelation): void | Promise<void>
+  deleteCharacterRelation(id: string): void | Promise<void>
   upsertSetRelation(relation: EntityRelation): void
   deleteSetRelation(id: string): void
   /**

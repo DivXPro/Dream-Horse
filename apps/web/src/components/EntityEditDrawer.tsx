@@ -11,7 +11,6 @@ import type {
   Character,
   CharacterGender,
   CharacterId,
-  EntityRelation,
   Set,
   SetId,
   Prop,
@@ -50,6 +49,7 @@ import { Textarea } from '@/components/ui/textarea'
 import { useTranslation } from '../i18n/index.js'
 import { characterLookAssetId } from '../entities/character-look.js'
 import { useAppRuntime } from '../runtime.js'
+import { CharacterRelationsEditor, type RelationEdits } from './CharacterRelationsEditor.js'
 import { CharacterVoice } from './CharacterVoice.js'
 
 export type EntityEditDrawerProps = {
@@ -89,8 +89,6 @@ type KindConfig = {
   hasProfile: boolean
   hasGroup: boolean
   groupLabel?: string
-  relationTargetLabel: string
-  relationTargetPlaceholder: string
   /** Sheet width class: Laper-style character editor is wider than set. */
   widthClass: string
 }
@@ -105,8 +103,6 @@ function kindConfig(kind: EntityEditDrawerProps['kind'], t: TFunction): KindConf
       hasColor: true,
       hasProfile: true,
       hasGroup: false,
-      relationTargetLabel: t('entity.drawer.relationTargetLabel.character'),
-      relationTargetPlaceholder: t('entity.drawer.relationTargetPlaceholder.character'),
       widthClass: 'sm:max-w-lg',
     }
   }
@@ -120,8 +116,6 @@ function kindConfig(kind: EntityEditDrawerProps['kind'], t: TFunction): KindConf
       hasProfile: false,
       hasGroup: true,
       groupLabel: t('entity.drawer.groupLabel'),
-      relationTargetLabel: t('entity.drawer.relationTargetLabel.set'),
-      relationTargetPlaceholder: t('entity.drawer.relationTargetPlaceholder.set'),
       widthClass: 'sm:max-w-md',
     }
   }
@@ -133,8 +127,6 @@ function kindConfig(kind: EntityEditDrawerProps['kind'], t: TFunction): KindConf
     hasColor: false,
     hasProfile: false,
     hasGroup: false,
-    relationTargetLabel: '',
-    relationTargetPlaceholder: '',
     widthClass: 'sm:max-w-md',
   }
 }
@@ -144,8 +136,8 @@ function kindConfig(kind: EntityEditDrawerProps['kind'], t: TFunction): KindConf
 const GENDER_UNSET = 'unset'
 
 /**
- * Shared entity edit drawer (Tasks 14 + 15): local form state committed by a
- * single upsert on 保存, palette color picker, fixed character profile fields
+ * Shared entity edit drawer: local form state committed on 保存,
+ * palette color picker, fixed character profile fields
  * (性别/年龄/职业·身份/形象描述), relation list/add/remove, and delete
  * protection. All store reads are live — the version-counter subscription
  * mirrors the pattern used by CharactersView.
@@ -229,23 +221,25 @@ export function EntityEditDrawer({
     })),
   ]
 
-  // ── Relation composer state ───────────────────────────────────────────────
-  const [relationTo, setRelationTo] = useState<string | null>(null)
-  const [relationLabel, setRelationLabel] = useState('')
-
+  const characterId = (entityId ?? newIdRef.current) as CharacterId
+  const [relationEdits, setRelationEdits] = useState<RelationEdits>(new Map())
+  const [editingRelation, setEditingRelation] = useState(false)
   const activeSave = useRef<symbol | null>(null)
   const [saving, setSaving] = useState(false)
+  const blockDismiss = saving && kind === 'character'
   const [saveError, setSaveError] = useState(false)
+  const relationWrites = [...relationEdits].filter(([, { before, after }]) => before || after)
+
   const [confirmOpen, setConfirmOpen] = useState(false)
 
   // Load the entity into the form whenever the drawer opens for a (new) id.
   useLayoutEffect(() => {
     if (!open) return
     setSaving(false)
-    setSaveError(false)
     setConfirmOpen(false)
-    setRelationTo(null)
-    setRelationLabel('')
+    setRelationEdits(new Map())
+    setEditingRelation(false)
+    setSaveError(false)
     if (kind === 'character') {
       const character = isNew ? undefined : entityStore.getCharacter(entityId as CharacterId)
       setName(character?.name ?? initialName ?? '')
@@ -291,61 +285,53 @@ export function EntityEditDrawer({
     // version invalidates session-derived data.
   }, [kind, entityId, session, version])
 
-  // 有向关系：当前抽屉只展示「当前角色 → 别人」的关系。
-  // 别人指向当前角色的关系需要到对方抽屉查看。
-  // 布景和道具无关系编辑器，关系卡片仅对角色渲染。
-  const relations: readonly EntityRelation[] =
-    kind === 'prop'
-      ? []
-      : (
-          kind === 'character'
-            ? entityStore.getCharacterRelations()
-            : entityStore.getSetRelations()
-        ).filter((relation) => relation.fromId === (entityId ?? newIdRef.current))
-
-  const peers: readonly (Character | Set)[] =
-    kind === 'prop'
-      ? []
-      : (kind === 'character' ? entityStore.getCharacters() : entityStore.getSets()).filter(
-          (peer) => peer.id !== entityId,
-        )
-
-  const peerName = (id: string): string =>
-    (kind === 'character'
-      ? entityStore.getCharacter(id as CharacterId)?.name
-      : entityStore.getSet(id as SetId)?.name) ?? t('entity.drawer.unknownPeer')
-
-  const persist = () => {
-    const id = entityId ?? newIdRef.current
-    if (kind === 'character') {
-      const current = entityStore.getCharacter(id as CharacterId)
-      const next: Character = {
-        ...(current ?? {
-          id: id as CharacterId,
-          name: '',
-          color: DEFAULT_CHARACTER_COLOR,
-          createdAt: Date.now(),
-        }),
-        name: name.trim() === '' ? (current?.name ?? t('entity.drawer.unnamed.character')) : name.trim(),
-        color: color === '' ? (current?.color ?? DEFAULT_CHARACTER_COLOR) : color,
+  const persistCharacter = async (attempt: symbol) => {
+    const current = entityStore.getCharacter(characterId)
+    const next: Character = {
+      ...(current ?? {
+        id: characterId,
+        name: '',
+        color: DEFAULT_CHARACTER_COLOR,
+        createdAt: Date.now(),
+      }),
+      name: name.trim() === '' ? (current?.name ?? t('entity.drawer.unnamed.character')) : name.trim(),
+      color: color === '' ? (current?.color ?? DEFAULT_CHARACTER_COLOR) : color,
+    }
+    if (bio.trim() === '') delete next.bio
+    else next.bio = bio
+    if (gender === GENDER_UNSET) delete next.gender
+    else next.gender = gender
+    const parsedAge = age.trim() === '' ? undefined : Number(age)
+    if (parsedAge === undefined || !Number.isFinite(parsedAge)) delete next.age
+    else next.age = parsedAge
+    if (occupation.trim() === '') delete next.occupation
+    else next.occupation = occupation.trim()
+    if (appearance.trim() === '') delete next.appearance
+    else next.appearance = appearance
+    // A new character must exist on the server before saving its edges.
+    await entityStore.upsertCharacter(next)
+    for (const [id, { before, after }] of relationWrites) {
+      if (activeSave.current !== attempt) return
+      if (after === null) await entityStore.deleteCharacterRelation(id)
+      else if (!before || entityStore.getCharacterRelations().some((relation) => relation.id === id)) {
+        await entityStore.upsertCharacterRelation(after)
       }
-      if (bio.trim() === '') delete next.bio
-      else next.bio = bio
-      if (gender === GENDER_UNSET) delete next.gender
-      else next.gender = gender
-      const parsedAge = age.trim() === '' ? undefined : Number(age)
-      if (parsedAge === undefined || !Number.isFinite(parsedAge)) delete next.age
-      else next.age = parsedAge
-      if (occupation.trim() === '') delete next.occupation
-      else next.occupation = occupation.trim()
-      if (appearance.trim() === '') delete next.appearance
-      else next.appearance = appearance
-      return entityStore.upsertCharacter(next)
-    } else if (kind === 'prop') {
-      const current = entityStore.getProp(id as PropId)
+      // Keep only uncommitted edits if a later write fails and is retried.
+      setRelationEdits((edits) => {
+        const remaining = new Map(edits)
+        remaining.delete(id)
+        return remaining
+      })
+    }
+  }
+
+  const persist = (attempt: symbol) => {
+    if (kind === 'character') return persistCharacter(attempt)
+    if (kind === 'prop') {
+      const current = entityStore.getProp(entityId as PropId)
       const next: Prop = {
         ...(current ?? {
-          id: id as PropId,
+          id: (entityId ?? newIdRef.current) as PropId,
           name: '',
           createdAt: Date.now(),
         }),
@@ -358,33 +344,32 @@ export function EntityEditDrawer({
       else next.category = categoryValue
       // 形象图(imageAssetId)不由本抽屉编辑,随 ...(current) 原样保留。
       return entityStore.upsertProp(next)
-    } else {
-      const current = entityStore.getSet(id as SetId)
-      const next: Set = {
-        ...(current ?? {
-          id: id as SetId,
-          name: '',
-          createdAt: Date.now(),
-        }),
-        name: name.trim() === '' ? (current?.name ?? t('entity.drawer.unnamed.set')) : name.trim(),
-      }
-      if (bio.trim() === '') delete next.description
-      else next.description = bio
-      const group = groupName.trim()
-      if (group === '') delete next.groupName
-      else next.groupName = group
-      return entityStore.upsertSet(next)
     }
+    const current = entityStore.getSet(entityId as SetId)
+    const next: Set = {
+      ...(current ?? {
+        id: (entityId ?? newIdRef.current) as SetId,
+        name: '',
+        createdAt: Date.now(),
+      }),
+      name: name.trim() === '' ? (current?.name ?? t('entity.drawer.unnamed.set')) : name.trim(),
+    }
+    if (bio.trim() === '') delete next.description
+    else next.description = bio
+    const group = groupName.trim()
+    if (group === '') delete next.groupName
+    else next.groupName = group
+    return entityStore.upsertSet(next)
   }
 
   const save = async () => {
-    if (activeSave.current) return
+    if (activeSave.current || editingRelation) return
     const attempt = Symbol()
     activeSave.current = attempt
     setSaving(true)
     setSaveError(false)
     try {
-      const pending = persist()
+      const pending = persist(attempt)
       if (pending) await pending
       if (activeSave.current !== attempt) return
       if (kind === 'prop') onSaved?.(entityId ?? newIdRef.current)
@@ -397,27 +382,6 @@ export function EntityEditDrawer({
         setSaving(false)
       }
     }
-  }
-
-  const addRelation = () => {
-    const label = relationLabel.trim()
-    if (relationTo === null || label === '') return
-    const relation: EntityRelation = {
-      id: createId('relation'),
-      fromId: entityId ?? newIdRef.current,
-      toId: relationTo,
-      label,
-      createdAt: Date.now(),
-    }
-    if (kind === 'character') entityStore.upsertCharacterRelation(relation)
-    else entityStore.upsertSetRelation(relation)
-    setRelationTo(null)
-    setRelationLabel('')
-  }
-
-  const removeRelation = (id: string) => {
-    if (kind === 'character') entityStore.deleteCharacterRelation(id)
-    else entityStore.deleteSetRelation(id)
   }
 
   const confirmDelete = () => {
@@ -452,14 +416,16 @@ export function EntityEditDrawer({
       <Sheet
         open={open}
         onOpenChange={(next) => {
+          if (blockDismiss) return
           if (!next) activeSave.current = null
           onOpenChange(next)
         }}
-        disablePointerDismissal={confirmOpen}
+        disablePointerDismissal={confirmOpen || blockDismiss}
       >
         <SheetContent
           className={`overflow-y-auto ${config.widthClass}`}
           data-testid="entity-edit-drawer"
+          showCloseButton={!blockDismiss}
           // 由 @mention tag 卡片打开时属于卡片会话:tag 卡片的外点关闭逻辑
           // 忽略 data-dl-mention-aux 内的交互(浮层 portal 在卡片 DOM 之外)。
           data-dl-mention-aux=""
@@ -640,86 +606,36 @@ export function EntityEditDrawer({
               </Card>
             )}
 
-            {/* ── 关系区块（仅角色） ── */}
-            {kind === 'character' && (
-              <Card>
-                <CardHeader>
-                  <CardTitle className="text-sm">{t('entity.drawer.relationsHeading')}</CardTitle>
-                </CardHeader>
-                <CardContent className="flex flex-col gap-3">
-                  {relations.map((relation) => {
-                    // 有向关系：列表里当前角色固定是 fromId，otherId 就是 toId。
-                    const otherId = relation.toId
-                    const otherName = peerName(otherId)
-                    return (
-                      <div
-                        key={relation.id}
-                        data-testid={`relation-row-${relation.id}`}
-                        className="flex items-center gap-2 text-sm"
-                      >
-                        <span className="font-medium">{otherName}</span>
-                        <span className="text-muted-foreground">·</span>
-                        <span>{relation.label}</span>
-                        <Button
-                          variant="ghost"
-                          size="xs"
-                          aria-label={t('entity.drawer.deleteRelationAria', { name: otherName })}
-                          className="ml-auto"
-                          onClick={() => removeRelation(relation.id)}
-                        >
-                          {t('common.delete')}
-                        </Button>
-                      </div>
-                    )
-                  })}
-                  <div className="flex items-center gap-2">
-                    <Select
-                      // Base UI 的 Select.Value 只从 items 解析 label;
-                      // 不传会把选中值原样显示成 character_002 这样的 id。
-                      items={peers.map((peer) => ({ value: peer.id, label: peer.name }))}
-                      value={relationTo}
-                      onValueChange={(value) => setRelationTo(value)}
-                    >                      <SelectTrigger aria-label={config.relationTargetLabel} className="w-36">
-                        <SelectValue placeholder={config.relationTargetPlaceholder} />
-                      </SelectTrigger>
-                      <SelectContent alignItemWithTrigger={false}>
-                        {peers.map((peer) => (
-                          <SelectItem key={peer.id} value={peer.id}>
-                            {peer.name}
-                          </SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
-                    <label htmlFor="relation-label-input" className="sr-only">
-                      {t('entity.drawer.relationLabelPlaceholder')}
-                    </label>
-                    <Input
-                      id="relation-label-input"
-                      placeholder={t('entity.drawer.relationLabelPlaceholder')}
-                      value={relationLabel}
-                      onChange={(event) => setRelationLabel(event.target.value)}
-                      {...NO_SUGGESTIONS}
-                    />
-                    <Button
-                      variant="outline"
-                      size="xs"
-                      disabled={relationTo === null || relationLabel.trim() === ''}
-                      onClick={addRelation}
-                    >
-                      {t('entity.drawer.addRelation')}
-                    </Button>
-                  </div>
-                </CardContent>
-              </Card>
+            {kind === 'character' && open && (
+              <CharacterRelationsEditor
+                key={characterId}
+                characterId={characterId}
+                characterName={name.trim() || characterEntity?.name || t('entity.drawer.unnamed.character')}
+                characters={entityStore.getCharacters()}
+                relations={entityStore.getCharacterRelations()}
+                edits={relationEdits}
+                saving={saving}
+                onEditsChange={setRelationEdits}
+                onEditingChange={setEditingRelation}
+              />
             )}
           </div>
 
-          <SheetFooter className="sticky bottom-0 z-10 flex-row flex-wrap justify-between border-t bg-popover">
+          <SheetFooter className="sticky bottom-0 z-10 flex-row flex-wrap items-center justify-between border-t bg-popover">
             {saveError && <p role="alert" className="w-full text-xs text-destructive">{t('entity.drawer.relationEditor.saveError')}</p>}
             <Button variant="destructive" disabled={saving} onClick={() => setConfirmOpen(true)}>
               {t('common.delete')}
             </Button>
-            <Button disabled={saving} onClick={save}>{t(saving ? 'entity.drawer.relationEditor.saving' : 'common.save')}</Button>
+            <div className="ms-auto flex items-center gap-2">
+              {relationWrites.length > 0 && !editingRelation && (
+                <Button variant="ghost" disabled={saving} onClick={() => { setRelationEdits(new Map()); setSaveError(false) }}>
+                  {t('entity.drawer.relationEditor.discard')}
+                </Button>
+              )}
+              <Button disabled={saving || editingRelation} onClick={save}>
+                {t(saving ? 'entity.drawer.relationEditor.saving' : 'common.save')}
+              </Button>
+            </div>
           </SheetFooter>
         </SheetContent>
       </Sheet>

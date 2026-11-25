@@ -593,10 +593,6 @@ export const fr: typeof zhCN = {
     /** svg accessible name of the relation graph canvas (CharactersView tab). */
     relationGraph: 'Carte des relations',
     drawer: {
-      relationEditor: {
-        saveError: 'Certaines modifications restent à enregistrer. Réessayez.',
-        saving: 'Enregistrement…',
-      },
       newTitle: {
         character: 'Nouveau personnage',
         set: 'Nouveau décor',
@@ -639,6 +635,32 @@ export const fr: typeof zhCN = {
       appearanceLabel: 'Apparence',
       appearanceHint: 'Aspect physique et attitude, à renseigner séparément de la biographie',
       relationsHeading: 'Relations',
+      relationEditor: {
+        searchLabel: 'Rechercher des relations existantes',
+        description: 'Description de la relation',
+        search: 'Rechercher un nom ou une description',
+        searchCharacters: 'Rechercher un nom de personnage',
+        total: '{{total}}',
+        matches: 'Résultats : {{total}}',
+        empty: 'Aucune relation pour le moment',
+        noMatches: 'Aucune relation ne correspond',
+        noCharacters: 'Aucun personnage ne correspond',
+        pending: 'Non enregistré',
+        edit: 'Modifier la relation',
+        rowLabel: 'Modifier la relation : {{from}} → {{to}}, {{label}}',
+        direction: 'Sens de la relation',
+        reverse: 'Inverser le sens',
+        addToList: 'Ajouter à la liste',
+        done: 'Terminé',
+        back: 'Retour',
+        remove: 'Retirer la relation',
+        removed: 'Relation retirée',
+        undo: 'Annuler',
+        recent: 'Ajout récent · hors du filtre actuel',
+        discard: 'Abandonner les modifications des relations',
+        saveError: 'Certaines modifications restent à enregistrer. Réessayez.',
+        saving: 'Enregistrement…',
+      },
       relationTargetLabel: {
         character: 'Autre personnage',
         set: 'Autre décor',

@@ -593,10 +593,6 @@ export const zhCN = {
     /** 关系图谱画布(CharactersView 页签)的 svg 无障碍名称。 */
     relationGraph: '关系图谱',
     drawer: {
-      relationEditor: {
-        saveError: '有改动未保存，请重试',
-        saving: '保存中…',
-      },
       newTitle: {
         character: '新建角色',
         set: '新建布景',
@@ -639,6 +635,32 @@ export const zhCN = {
       appearanceLabel: '形象描述',
       appearanceHint: '外貌、气质等外形设定,与角色小传相互独立',
       relationsHeading: '关系',
+      relationEditor: {
+        searchLabel: '搜索已有关系',
+        description: '关系描述',
+        search: '搜索姓名或关系描述',
+        searchCharacters: '搜索角色姓名',
+        total: '{{total}} 条',
+        matches: '匹配 {{total}} 条',
+        empty: '暂无角色关系',
+        noMatches: '没有匹配的关系',
+        noCharacters: '没有匹配的角色',
+        pending: '待保存',
+        edit: '编辑关系',
+        rowLabel: '编辑关系：{{from}} → {{to}}，{{label}}',
+        direction: '关系方向',
+        reverse: '换方向',
+        addToList: '添加到列表',
+        done: '完成',
+        back: '返回',
+        remove: '移除关系',
+        removed: '已移除关系',
+        undo: '撤销',
+        recent: '刚添加 · 当前筛选外',
+        discard: '取消关系修改',
+        saveError: '有改动未保存，请重试',
+        saving: '保存中…',
+      },
       relationTargetLabel: {
         character: '对方角色',
         set: '对方布景',

@@ -593,10 +593,6 @@ export const ko: typeof zhCN = {
     /** svg accessible name of the relation graph canvas (CharactersView tab). */
     relationGraph: '관계 그래프',
     drawer: {
-      relationEditor: {
-        saveError: '일부 변경 내용을 저장하지 못했습니다. 다시 시도하세요.',
-        saving: '저장 중…',
-      },
       newTitle: {
         character: '새 인물',
         set: '새 세트',
@@ -639,6 +635,32 @@ export const ko: typeof zhCN = {
       appearanceLabel: '외관',
       appearanceHint: '인물 소개와 별개로 외모와 분위기를 묘사하세요',
       relationsHeading: '관계',
+      relationEditor: {
+        searchLabel: '기존 관계 검색',
+        description: '관계 설명',
+        search: '이름 또는 관계 설명 검색',
+        searchCharacters: '인물 이름 검색',
+        total: '{{total}}개',
+        matches: '일치 {{total}}개',
+        empty: '등록된 관계가 없습니다',
+        noMatches: '일치하는 관계가 없습니다',
+        noCharacters: '일치하는 인물이 없습니다',
+        pending: '저장 대기',
+        edit: '관계 편집',
+        rowLabel: '관계 편집: {{from}} → {{to}}, {{label}}',
+        direction: '관계 방향',
+        reverse: '방향 바꾸기',
+        addToList: '목록에 추가',
+        done: '완료',
+        back: '뒤로',
+        remove: '관계 제거',
+        removed: '관계를 제거했습니다',
+        undo: '실행 취소',
+        recent: '방금 추가됨 · 현재 필터 범위 밖',
+        discard: '관계 변경 내용 취소',
+        saveError: '일부 변경 내용을 저장하지 못했습니다. 다시 시도하세요.',
+        saving: '저장 중…',
+      },
       relationTargetLabel: {
         character: '상대 인물',
         set: '연결할 세트',

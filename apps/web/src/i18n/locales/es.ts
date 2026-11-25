@@ -593,10 +593,6 @@ export const es: typeof zhCN = {
     /** svg accessible name of the relation graph canvas (CharactersView tab). */
     relationGraph: 'Mapa de relaciones',
     drawer: {
-      relationEditor: {
-        saveError: 'No se pudieron guardar algunos cambios. Inténtalo de nuevo.',
-        saving: 'Guardando…',
-      },
       newTitle: {
         character: 'Nuevo personaje',
         set: 'Nueva localización',
@@ -639,6 +635,32 @@ export const es: typeof zhCN = {
       appearanceLabel: 'Apariencia',
       appearanceHint: 'Describe el aspecto físico y la forma de comportarse. Este campo es independiente de la biografía.',
       relationsHeading: 'Relaciones',
+      relationEditor: {
+        searchLabel: 'Buscar relaciones existentes',
+        description: 'Descripción de la relación',
+        search: 'Buscar por nombre o descripción',
+        searchCharacters: 'Buscar nombres de personajes',
+        total: '{{total}}',
+        matches: 'Coincidencias: {{total}}',
+        empty: 'Aún no hay relaciones',
+        noMatches: 'No hay relaciones que coincidan',
+        noCharacters: 'No hay personajes que coincidan',
+        pending: 'Sin guardar',
+        edit: 'Editar relación',
+        rowLabel: 'Editar relación: {{from}} → {{to}}, {{label}}',
+        direction: 'Dirección',
+        reverse: 'Invertir dirección',
+        addToList: 'Añadir a la lista',
+        done: 'Listo',
+        back: 'Volver',
+        remove: 'Quitar relación',
+        removed: 'Relación quitada',
+        undo: 'Deshacer',
+        recent: 'Recién añadida · fuera del filtro actual',
+        discard: 'Descartar cambios de relaciones',
+        saveError: 'No se pudieron guardar algunos cambios. Inténtalo de nuevo.',
+        saving: 'Guardando…',
+      },
       relationTargetLabel: {
         character: 'Otro personaje',
         set: 'Otra localización',

@@ -61,40 +61,93 @@ test('编辑抽屉改名保存、删除有出场角色需确认', async () => {
   expect(runtime.entityStore.getCharacters()[0]?.name).toBe('老周')
 })
 
-test('抽屉内添加关系后显示在关系列表', async () => {
+test('新增关系以单行卡片显示，随角色资料一起保存', async () => {
   const { runtime } = renderWithRuntime(<CharactersView />)
   fireEvent.click((await screen.findAllByRole('button', { name: '编辑' }))[0]!)
   await screen.findByLabelText('角色名称')
 
-  // 选对方角色（林萧之外只剩老周）+ 输入标签「师徒」→ 添加 → 关系行可见
-  fireEvent.click(screen.getByRole('combobox', { name: '对方角色' }))
-  fireEvent.click(await screen.findByRole('option', { name: '老周' }))
-  // 选中后触发器显示角色名(label),不是 character_002 这样的 id(value)。
-  await waitFor(() =>
-    expect(screen.getByRole('combobox', { name: '对方角色' })).toHaveTextContent('老周'),
-  )
-  expect(screen.getByRole('combobox', { name: '对方角色' })).not.toHaveTextContent(
-    'character_002',
-  )
-  fireEvent.change(screen.getByLabelText('关系标签'), { target: { value: '师徒' } })
   fireEvent.click(screen.getByRole('button', { name: '添加关系' }))
+  const target = screen.getByRole('combobox', { name: '对方角色' })
+  fireEvent.input(target, { inputType: 'insertText', target: { value: '老' } })
+  fireEvent.click(await screen.findByRole('option', { name: '老周' }))
+  expect(screen.getByRole('combobox', { name: '对方角色' })).toHaveValue('老周')
+  fireEvent.change(screen.getByLabelText('关系描述'), { target: { value: '师从' } })
+  fireEvent.click(screen.getByRole('button', { name: '添加到列表' }))
 
-  const row = await screen.findByTestId(/^relation-row-/)
-  expect(within(row).getByText('老周')).toBeInTheDocument()
-  expect(within(row).getByText('师徒')).toBeInTheDocument()
+  const row = await screen.findByRole('button', { name: /林萧.*老周.*师从/ })
+  expect(within(row).getByText('待保存')).toBeInTheDocument()
+  expect(runtime.entityStore.getCharacterRelations()).toHaveLength(0)
+  fireEvent.click(screen.getByRole('button', { name: '保存', exact: true }))
 
+  await waitFor(() => expect(screen.queryByTestId('entity-edit-drawer')).not.toBeInTheDocument())
   const relations = runtime.entityStore.getCharacterRelations()
   expect(relations).toHaveLength(1)
   expect(relations[0]).toMatchObject({
     fromId: 'character_001',
     toId: 'character_002',
-    label: '师徒',
+    label: '师从',
   })
+})
 
-  // 删除关系行
-  fireEvent.click(within(row).getByRole('button', { name: '删除与老周的关系' }))
-  await waitFor(() => expect(screen.queryByTestId(/^relation-row-/)).not.toBeInTheDocument())
-  expect(runtime.entityStore.getCharacterRelations()).toHaveLength(0)
+test('关键词搜索包含来向关系，修改方向时保留关系 ID', async () => {
+  const { runtime } = renderWithRuntime(<EntityEditDrawer kind="character" entityId="character_001" open onOpenChange={() => {}} />)
+  act(() => {
+    runtime.entityStore.upsertCharacterRelation({ id: 'incoming', fromId: 'character_002', toId: 'character_001', label: '暗中保护', createdAt: 1 })
+    runtime.entityStore.upsertCharacterRelation({ id: 'outgoing', fromId: 'character_001', toId: 'character_002', label: '昔日搭档', createdAt: 2 })
+  })
+  fireEvent.change(await screen.findByRole('searchbox', { name: '搜索已有关系' }), { target: { value: '老周 暗中' } })
+  expect(screen.queryByRole('button', { name: /昔日搭档/ })).not.toBeInTheDocument()
+  fireEvent.click(screen.getByRole('button', { name: /老周.*林萧.*暗中保护/ }))
+  fireEvent.click(screen.getByRole('button', { name: '换方向' }))
+  fireEvent.click(screen.getByRole('button', { name: '完成', exact: true }))
+  expect(screen.getByRole('button', { name: /林萧.*老周.*暗中保护/ })).toBeInTheDocument()
+  expect(runtime.entityStore.getCharacterRelations().find((relation) => relation.id === 'incoming')?.fromId).toBe('character_002')
+  fireEvent.click(screen.getByRole('button', { name: '保存', exact: true }))
+  await waitFor(() => expect(runtime.entityStore.getCharacterRelations().find((relation) => relation.id === 'incoming')).toMatchObject({
+    fromId: 'character_001', toId: 'character_002', label: '暗中保护', createdAt: 1,
+  }))
+})
+
+test('移除关系可撤销，关闭抽屉会丢弃未保存的移除', async () => {
+  const { runtime } = renderWithRuntime(<CharactersView />)
+  act(() => runtime.entityStore.upsertCharacterRelation({ id: 'relation_existing', fromId: 'character_001', toId: 'character_002', label: '暗中保护', createdAt: 1 }))
+  const editCharacter = within(await screen.findByTestId('entity-card-character_001')).getByRole('button', { name: '编辑' })
+  fireEvent.click(editCharacter)
+  fireEvent.click(await screen.findByRole('button', { name: /暗中保护/ }))
+  fireEvent.click(screen.getByRole('button', { name: '移除关系' }))
+  expect(screen.queryByRole('button', { name: /暗中保护/ })).not.toBeInTheDocument()
+  expect(runtime.entityStore.getCharacterRelations()).toHaveLength(1)
+  fireEvent.click(screen.getByRole('button', { name: '撤销', exact: true }))
+  fireEvent.click(screen.getByRole('button', { name: /暗中保护/ }))
+  fireEvent.click(screen.getByRole('button', { name: '移除关系' }))
+  fireEvent.click(screen.getByRole('button', { name: 'Close' }))
+  await waitFor(() => expect(screen.queryByTestId('entity-edit-drawer')).not.toBeInTheDocument())
+  fireEvent.click(editCharacter)
+  fireEvent.click(await screen.findByRole('button', { name: /暗中保护/ }))
+  fireEvent.click(screen.getByRole('button', { name: '移除关系' }))
+  fireEvent.click(screen.getByRole('button', { name: '保存', exact: true }))
+  await waitFor(() => expect(runtime.entityStore.getCharacterRelations()).toHaveLength(0))
+})
+
+test('关系提交失败后保留草稿，可用原关系 ID 重试', async () => {
+  const onOpenChange = vi.fn()
+  const { runtime } = renderWithRuntime(<EntityEditDrawer kind="character" entityId="character_001" open onOpenChange={onOpenChange} />)
+  const upsert = vi.spyOn(runtime.entityStore, 'upsertCharacterRelation').mockRejectedValueOnce(new Error('offline'))
+  fireEvent.click(await screen.findByRole('button', { name: '添加关系' }))
+  const target = screen.getByRole('combobox', { name: '对方角色' })
+  fireEvent.input(target, { inputType: 'insertText', target: { value: '老' } })
+  fireEvent.click(await screen.findByRole('option', { name: '老周' }))
+  fireEvent.change(screen.getByLabelText('关系描述'), { target: { value: '师从' } })
+  fireEvent.click(screen.getByRole('button', { name: '添加到列表' }))
+  fireEvent.click(screen.getByRole('button', { name: '保存', exact: true }))
+
+  expect(await screen.findByRole('alert')).toHaveTextContent('有改动未保存，请重试')
+  expect(screen.getByRole('button', { name: /师从.*待保存/ })).toBeInTheDocument()
+  expect(onOpenChange).not.toHaveBeenCalled()
+  const firstAttempt = upsert.mock.calls[0]?.[0]
+  fireEvent.click(screen.getByRole('button', { name: '保存', exact: true }))
+  await waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false))
+  expect(runtime.entityStore.getCharacterRelations()).toEqual([firstAttempt])
 })
 
 test('布景保存等待写入，失败时保留名称，重试成功再关闭', async () => {

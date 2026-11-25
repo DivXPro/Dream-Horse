@@ -600,10 +600,6 @@ export const ru: typeof zhCN = {
     /** 关系图谱画布(CharactersView 页签)的 svg 无障碍名称。 */
     relationGraph: 'Граф связей',
     drawer: {
-      relationEditor: {
-        saveError: 'Часть изменений не сохранилась. Попробуйте ещё раз.',
-        saving: 'Сохранение…',
-      },
       newTitle: {
         character: 'Новый персонаж',
         set: 'Новая декорация',
@@ -646,6 +642,32 @@ export const ru: typeof zhCN = {
       appearanceLabel: 'Описание внешности',
       appearanceHint: 'Внешность и характер облика; не зависит от биографии',
       relationsHeading: 'Связи',
+      relationEditor: {
+        searchLabel: 'Поиск по существующим связям',
+        description: 'Описание связи',
+        search: 'Поиск по имени или описанию связи',
+        searchCharacters: 'Поиск по имени персонажа',
+        total: '{{total}}',
+        matches: 'Найдено: {{total}}',
+        empty: 'Связей пока нет',
+        noMatches: 'Подходящих связей нет',
+        noCharacters: 'Подходящих персонажей нет',
+        pending: 'Не сохранено',
+        edit: 'Изменить связь',
+        rowLabel: 'Изменить связь: {{from}} → {{to}}, {{label}}',
+        direction: 'Направление связи',
+        reverse: 'Изменить направление',
+        addToList: 'Добавить в список',
+        done: 'Готово',
+        back: 'Назад',
+        remove: 'Удалить связь',
+        removed: 'Связь удалена',
+        undo: 'Отменить',
+        recent: 'Только что добавлено · вне фильтра',
+        discard: 'Отменить изменения связей',
+        saveError: 'Часть изменений не сохранилась. Попробуйте ещё раз.',
+        saving: 'Сохранение…',
+      },
       relationTargetLabel: {
         character: 'Другой персонаж',
         set: 'Другая декорация',

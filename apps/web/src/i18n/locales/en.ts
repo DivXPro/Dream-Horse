@@ -595,10 +595,6 @@ export const en: typeof zhCN = {
     /** svg accessible name of the relation graph canvas (CharactersView tab). */
     relationGraph: 'Relation graph',
     drawer: {
-      relationEditor: {
-        saveError: 'Some changes could not be saved. Try again.',
-        saving: 'Saving…',
-      },
       newTitle: {
         character: 'New character',
         set: 'New set',
@@ -641,6 +637,32 @@ export const en: typeof zhCN = {
       appearanceLabel: 'Appearance',
       appearanceHint: 'Physical looks and demeanor, independent of the character bio',
       relationsHeading: 'Relationships',
+      relationEditor: {
+        searchLabel: 'Search existing relationships',
+        description: 'Relationship description',
+        search: 'Search names or relationship descriptions',
+        searchCharacters: 'Search character names',
+        total: '{{total}}',
+        matches: 'Matches: {{total}}',
+        empty: 'No relationships yet',
+        noMatches: 'No matching relationships',
+        noCharacters: 'No matching characters',
+        pending: 'Unsaved',
+        edit: 'Edit relationship',
+        rowLabel: 'Edit relationship: {{from}} → {{to}}, {{label}}',
+        direction: 'Direction',
+        reverse: 'Reverse direction',
+        addToList: 'Add to list',
+        done: 'Done',
+        back: 'Back',
+        remove: 'Remove relationship',
+        removed: 'Relationship removed',
+        undo: 'Undo',
+        recent: 'Just added · outside current filter',
+        discard: 'Discard relationship changes',
+        saveError: 'Some changes could not be saved. Try again.',
+        saving: 'Saving…',
+      },
       relationTargetLabel: {
         character: 'Other character',
         set: 'Other set',

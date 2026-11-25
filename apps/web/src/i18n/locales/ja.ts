@@ -596,10 +596,6 @@ export const ja: typeof zhCN = {
     /** 关系图谱画布(CharactersView 页签)的 svg 无障碍名称。 */
     relationGraph: '関係グラフ',
     drawer: {
-      relationEditor: {
-        saveError: '一部の変更を保存できませんでした。もう一度お試しください。',
-        saving: '保存しています…',
-      },
       newTitle: {
         character: '新しいキャラクター',
         set: '新しいセット',
@@ -642,6 +638,32 @@ export const ja: typeof zhCN = {
       appearanceLabel: 'ビジュアル描写',
       appearanceHint: '外見や雰囲気などの造形設定。人物紹介とは独立しています',
       relationsHeading: '関係',
+      relationEditor: {
+        searchLabel: '既存の関係を検索',
+        description: '関係の説明',
+        search: '名前や関係の説明で検索',
+        searchCharacters: '人物名を検索',
+        total: '{{total}} 件',
+        matches: '一致 {{total}} 件',
+        empty: '人物関係はまだありません',
+        noMatches: '一致する関係はありません',
+        noCharacters: '一致する人物はいません',
+        pending: '未保存',
+        edit: '関係を編集',
+        rowLabel: '関係を編集：{{from}} → {{to}}、{{label}}',
+        direction: '関係の向き',
+        reverse: '向きを反転',
+        addToList: '一覧に追加',
+        done: '完了',
+        back: '戻る',
+        remove: '関係を削除',
+        removed: '関係を削除しました',
+        undo: '元に戻す',
+        recent: '追加直後 · フィルター対象外',
+        discard: '関係の変更を破棄',
+        saveError: '一部の変更を保存できませんでした。もう一度お試しください。',
+        saving: '保存しています…',
+      },
       relationTargetLabel: {
         character: '相手のキャラクター',
         set: '相手のセット',
