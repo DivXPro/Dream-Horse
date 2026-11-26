@@ -29,13 +29,13 @@ export function EntityMultiViewImage({
   onUploadTop,
   onUploadMulti,
   history,
-  children,
+  renderOverlay,
 }: {
   entityId: string
   name: string
   mainImageUrl: string | undefined
   history: EntityCardItem['imageHistory']
-  children?: React.ReactNode
+  renderOverlay: (hasActiveImage: boolean) => React.ReactNode
   topView: EntityCardMultiView
   multiView: EntityCardMultiView
   busy: boolean
@@ -182,7 +182,7 @@ export function EntityMultiViewImage({
           badge={badge}
           {...(actions !== undefined ? { actions } : {})}
         />
-        {children}
+        {renderOverlay(imageUrl !== null)}
       </EntityImageHistory>
       <AlertDialog open={confirmView !== null} onOpenChange={(open) => {
         if (!open) setConfirmView(null)

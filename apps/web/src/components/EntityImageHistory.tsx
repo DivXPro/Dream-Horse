@@ -226,7 +226,7 @@ export function EntityImageHistory({ history, slot, alt, children }: {
   }
 
   return (
-    <div ref={frame} className={cn('group absolute inset-0', available && '[&_[data-image-preview]]:top-12 pointer-coarse:[&_[data-image-preview]]:top-15')}>
+    <div ref={frame} className={cn('group group/image-actions absolute inset-0', available && '[&_[data-image-preview]]:top-12 pointer-coarse:[&_[data-image-preview]]:top-15')}>
       {available && (
         <div data-testid="image-history-actions" className="nodrag absolute top-2 right-2 z-20 flex items-center gap-1">
           {preview && preview.assetId !== history.currentAssetId && (

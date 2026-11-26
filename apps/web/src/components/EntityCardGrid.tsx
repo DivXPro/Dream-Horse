@@ -366,6 +366,7 @@ function GenError({ gen, testId }: { gen: EntityCardGen; testId: string }) {
 
 export function EntityCard({
   item,
+  overlayImageDetails = false,
   onEdit,
   onUpload,
   onUploadLook,
@@ -373,6 +374,7 @@ export function EntityCard({
   onDeleteImage,
 }: {
   item: EntityCardItem
+  overlayImageDetails?: boolean
   onEdit: (item: EntityCardItem) => void
   onUpload: (item: EntityCardItem, file: File) => void
   onUploadLook?: (item: EntityCardItem, file: File) => void
@@ -617,24 +619,29 @@ export function EntityCard({
       : item.imageHistory?.set_scout ? 'set_scout' : 'character_avatar'
   const showSetViews = item.multiView !== undefined || item.topView !== undefined
     || hasImageHistory(item.imageHistory?.set_top_view) || hasImageHistory(item.imageHistory?.set_multi_view)
-  const mediaOverlay = (
+  const showNameOnImage = overlayImageDetails || item.placeholderVariant !== 'dashed'
+  const renderMediaOverlay = (hasActiveImage: boolean) => (
     <>
-      {/* 名字叠在色块/图片上(角色);虚线占位(布景)的名字在卡身 */}
       <ImageGenerationOverlay
         busy={genRunning || uploadRunning}
         status={mediaStatus}
         statusTestId="media-job-status"
       />
-      {item.placeholderVariant !== 'dashed' && (
+      {showNameOnImage && (
         <>
           {/* 上传的照片明暗不可控,底部轻压暗保证白字可读;渐变占位本身够深 */}
-          {hasImage && (
+          {hasActiveImage && (
             <div className="pointer-events-none absolute inset-x-0 bottom-0 h-1/2 bg-gradient-to-t from-black/45 to-transparent" />
           )}
           {/* 纯文本,不拦截指针:hover/点击留给图片与浮层按钮 */}
-          <div className="pointer-events-none absolute inset-x-0 bottom-0 flex flex-col gap-0.5 p-3.5">
-            <span className="truncate text-base font-semibold text-white">{item.name}</span>
-            {item.meta !== undefined && !lookActive && (
+          <div className={cn(
+            'pointer-events-none absolute inset-x-0 bottom-0 flex flex-col gap-0.5 p-3.5',
+            hasActiveImage || item.placeholderVariant !== 'dashed' ? 'text-white' : 'text-foreground',
+            overlayImageDetails && hasActiveImage &&
+              'group-hover/image-actions:opacity-0 motion-safe:transition-opacity motion-safe:duration-150 motion-safe:ease-out',
+          )}>
+            <span className="truncate text-base font-semibold">{item.name}</span>
+            {item.meta !== undefined && item.placeholderVariant !== 'dashed' && !lookActive && (
               <span className="truncate text-xs text-white/80">{item.meta}</span>
             )}
           </div>
@@ -728,6 +735,7 @@ export function EntityCard({
                 entityId={item.id}
                 name={item.name}
                 mainImageUrl={item.imageUrl}
+                renderOverlay={renderMediaOverlay}
                 topView={item.topView ?? (item.multiView?.onGenerate ? { onGenerate: item.multiView.onGenerate } : {})}
                 multiView={item.multiView ?? {}}
                 busy={genRunning || uploadRunning}
@@ -739,9 +747,7 @@ export function EntityCard({
                 {...(item.multiView?.onUpload !== undefined
                   ? { onUploadMulti: () => multiViewInputRef.current?.click() }
                   : {})}
-              >
-                {mediaOverlay}
-              </EntityMultiViewImage>
+              />
             ) : (
               <EntityImageHistory history={item.imageHistory?.[historySlot]} slot={historySlot} alt={lookActive ? lookImageAlt : item.name}>
                 {lookActive ? (
@@ -798,7 +804,7 @@ export function EntityCard({
                     <UserCircleDashed className="size-12 text-white/50" />
                   </div>
                 )}
-                {mediaOverlay}
+                {renderMediaOverlay(hasImage)}
               </EntityImageHistory>
             )}
           </div>
@@ -817,7 +823,7 @@ export function EntityCard({
               </Button>
             </div>
           )}
-          {item.placeholderVariant === 'dashed' && (
+          {!showNameOnImage && (
             <div className="truncate text-sm font-semibold">{item.name}</div>
           )}
           {lookActive ? (
@@ -1057,6 +1063,7 @@ export function EntityCardGrid({
         <EntityCard
           key={item.id}
           item={item}
+          overlayImageDetails
           onEdit={onEdit}
           onUpload={onUpload}
           {...(onUploadLook !== undefined ? { onUploadLook } : {})}
