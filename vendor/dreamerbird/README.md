@@ -2,13 +2,13 @@
 
 DreamLoom installs `@dreamerbird/camera-studio`, `@dreamerbird/core`,
 `@dreamerbird/r3f`, and `@dreamerbird/studio` from npm. All four are pinned
-at `1.4.1` in `apps/web/package.json`, with integrity checks in `pnpm-lock.yaml`.
-[Theatre v1.4.1 release source](https://github.com/DivXPro/theatre/tree/v1.4.1)
+at `1.4.3` in `apps/web/package.json`, with integrity checks in `pnpm-lock.yaml`.
+[Theatre v1.4.3 release source](https://github.com/DivXPro/theatre/tree/v1.4.3)
 
-The 1.4.1 release includes the shared Core and Studio runtime, Studio type
-files, the demo model, and `@dreamerbird/camera-studio/scene-sync`. It also
-initializes Studio after the host supplies its scene state and options.
-Vite consumes the published build directly.
+The published packages include the shared Core and Studio runtime, Studio type
+files, the demo model, and `@dreamerbird/camera-studio/scene-sync`. The host can
+supply its scene state and options before initializing Studio. Vite consumes the
+published build directly.
 
 ## Assets
 

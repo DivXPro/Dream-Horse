@@ -42,6 +42,7 @@ export function DesktopStageEditor({ sceneId, dramaId, libraryBaseUrl, ipc, retu
   const retry = useRef<() => Promise<void>>(async () => {})
   const [ready, setReady] = useState(false)
   const [status, setStatus] = useState<SaveStatus>('saved')
+  const hasSaveIssue = status === 'error' || status === 'conflict'
   const [error, setError] = useState<string>()
   const [openAttempt, setOpenAttempt] = useState(0)
 
@@ -248,14 +249,14 @@ export function DesktopStageEditor({ sceneId, dramaId, libraryBaseUrl, ipc, retu
       data-stage-editor={sceneId}
       data-testid="stage-editor"
     >
-      {(productionExportStatus || status !== 'saved') && (
+      {(productionExportStatus || hasSaveIssue) && (
         <div className="absolute top-2 right-2 z-30 flex items-center gap-2 rounded-md bg-background/90 px-3 py-1.5 text-xs shadow-sm">
           {productionExportStatus}
-          {status !== 'saved' && (
-            <span role="status" data-testid="stage-save-status" data-save-status={status}>{t(`stage.editor.saveStatus.${status}`)}</span>
-          )}
-          {(status === 'error' || status === 'conflict') && (
-            <Button size="sm" variant="outline" onClick={() => void retry.current().catch(() => {})}>{t('common.retry')}</Button>
+          {hasSaveIssue && (
+            <>
+              <span role="status" data-testid="stage-save-status" data-save-status={status}>{t(`stage.editor.saveStatus.${status}`)}</span>
+              <Button size="sm" variant="outline" onClick={() => void retry.current().catch(() => {})}>{t('common.retry')}</Button>
+            </>
           )}
         </div>
       )}

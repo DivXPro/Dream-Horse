@@ -385,6 +385,7 @@ test('publish waits for a slow scene-exit save before snapshotting', async () =>
     const write = camera.history[0]!.state.onStateChange({ scene: 'A-latest' })
     camera.flushState.mockReturnValueOnce(write)
   })
+  const saveStatusWhilePending = screen.queryByTestId('stage-save-status')
   view.rerender(<DramaStageView dramaId="w1" />)
   await requestPublish()
 
@@ -396,6 +397,7 @@ test('publish waits for a slow scene-exit save before snapshotting', async () =>
     { baseUrl: '', dramaId: 'w1' },
     'scene_A',
   ))
+  expect(saveStatusWhilePending).toBeNull()
 })
 
 test('reloads a remote scene only if the editor is still idle after fetching it', async () => {
@@ -434,6 +436,7 @@ test('ignores the in-flight commit echo and reuses its key after an ambiguous fa
     pendingSave.resolve(new Response(null, { status: 503 }))
     await expect(result).rejects.toThrow('503')
   })
+  expect(screen.getByTestId('stage-save-status')).toHaveAttribute('data-save-status', 'error')
   const original = fetchScene.mock.lastCall?.[1]
   await act(async () => { await write(content) })
   const retry = fetchScene.mock.lastCall?.[1]

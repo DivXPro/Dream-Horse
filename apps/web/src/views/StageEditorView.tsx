@@ -79,6 +79,7 @@ function StageEditorContent({
   const { scene, state } = session
   const sceneHash = location.hash
   const [status, setStatus] = useState<'saved' | 'saving' | 'error' | 'conflict'>('saved')
+  const hasSaveIssue = status === 'error' || status === 'conflict'
   const [remoteRevision, setRemoteRevision] = useState(0)
   const remoteChanged = remoteRevision > session.revision()
   const studioRef = useRef<CameraStudioHandle | null>(null)
@@ -188,10 +189,10 @@ function StageEditorContent({
   if (studio.error) throw studio.error
   return (
     <>
-      {(productionExportStatus || status !== 'saved' || remoteChanged) && (
+      {(productionExportStatus || hasSaveIssue || remoteChanged) && (
         <div className="absolute top-2 right-2 z-30 flex items-center gap-2 rounded-md bg-background/90 px-3 py-1.5 text-xs shadow-sm">
           {productionExportStatus}
-          {status !== 'saved' && (
+          {hasSaveIssue && (
             <span role="status" data-testid="stage-save-status" data-save-status={status}>{t(`stage.editor.saveStatus.${status}`)}</span>
           )}
           {remoteChanged && status !== 'conflict' && <span role="status">{t('stage.editor.remoteChanged')}</span>}
