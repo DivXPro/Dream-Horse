@@ -123,6 +123,10 @@ export function AppShell({ onSelectDrama, stageLoadingTiming }: {
   const [createOpen, setCreateOpen] = useState(false)
   const [stageChatLauncher, setStageChatLauncher] = useState<HTMLDivElement | null>(null)
   const desktopStage = route.name === 'stageEditor' && Boolean(window.dreamloomCamera)
+  const hideSidebarLogo =
+    Boolean(window.dreamloomCamera) &&
+    typeof navigator !== 'undefined' &&
+    /Mac|iPhone|iPad/.test(navigator.platform)
   useEffect(() => window.dreamloomCamera?.onOpenProductionStage(({ dramaId: targetDrama, sceneId, episodeId, scriptSceneId, rollId }) => {
     if (targetDrama !== dramaId) return
     location.hash = buildHash({
@@ -238,15 +242,19 @@ export function AppShell({ onSelectDrama, stageLoadingTiming }: {
   return (
     <div className="flex h-(--app-viewport-height) bg-background text-foreground">
       <aside className="flex w-(--app-sidebar-width) shrink-0 flex-col items-center border-r border-border bg-sidebar px-1.5 pt-1 pb-4">
-        <button
-          type="button"
-          onClick={() => navigate({ name: 'dramas' })}
-          className="mb-6 flex size-10 items-center justify-center rounded-lg text-left text-sm font-semibold text-muted-foreground"
-          aria-label={`${t('common.productName')} · ${t('shell.nav.dramas')}`}
-          title={t('common.productName')}
-        >
-          <img src="/brand/logo.svg" alt="" className="size-8 shrink-0 dark:invert" />
-        </button>
+        {hideSidebarLogo ? (
+          <div className="mb-6 size-10 shrink-0" aria-hidden="true" data-sidebar-logo-spacer />
+        ) : (
+          <button
+            type="button"
+            onClick={() => navigate({ name: 'dramas' })}
+            className="mb-6 flex size-10 items-center justify-center rounded-lg text-left text-sm font-semibold text-muted-foreground"
+            aria-label={`${t('common.productName')} · ${t('shell.nav.dramas')}`}
+            title={t('common.productName')}
+          >
+            <img src="/brand/logo.svg" alt="" className="size-8 shrink-0 dark:invert" />
+          </button>
+        )}
 
         <nav aria-label={t('shell.nav.dramasSection')} className="flex w-full flex-col items-center gap-2">
           <button

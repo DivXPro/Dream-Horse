@@ -110,6 +110,26 @@ test('DreamHorse 图标与返回箭头水平居中，hover 不改变背景', asy
   expect(logo).not.toHaveClass('hover:bg-sidebar-accent')
 })
 
+test('macOS 桌面端隐藏 logo 并为窗口按钮保留顶部空间', async () => {
+  const platform = vi.spyOn(navigator, 'platform', 'get').mockReturnValue('MacIntel')
+  Object.defineProperty(window, 'dreamloomCamera', {
+    configurable: true,
+    value: { onOpenProductionStage: () => () => {} },
+  })
+
+  try {
+    const runtime = createTestRuntime()
+    render(<AppRuntimeContext.Provider value={runtime}><AppShell /></AppRuntimeContext.Provider>)
+    await screen.findByRole('button', { name: '打开剧目 暗河' })
+
+    expect(screen.queryByRole('button', { name: '梦马 · 剧目库' })).not.toBeInTheDocument()
+    expect(document.querySelector('[data-sidebar-logo-spacer]')).toHaveClass('mb-6', 'size-10')
+  } finally {
+    delete (window as typeof window & { dreamloomCamera?: unknown }).dreamloomCamera
+    platform.mockRestore()
+  }
+})
+
 test('剧目选择器无边框,hover 仅背景高亮且宽度适应文字', async () => {
   location.hash = '#/dramas/dreamloom'
   const runtime = createTestRuntime()
