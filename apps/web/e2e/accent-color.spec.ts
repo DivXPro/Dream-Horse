@@ -1,0 +1,112 @@
+import { randomUUID } from 'node:crypto'
+import { expect, test as base, type Page } from '@playwright/test'
+import { attachPersistence, createDramaSession, createHttpDramaStore, seedFeatureFilm } from '@dreamloom/script-core'
+import { zhCN } from '../src/i18n/locales/zh-CN.js'
+
+const test = base.extend<{ drama: { id: string; name: string } }>({
+  drama: async ({ request, baseURL }, use) => {
+    const name = `重点色测试 ${randomUUID()}`
+    const created = await request.post('/api/dramas', { data: { name, medium: 'film' } })
+    expect(created.ok()).toBe(true)
+    const { id } = await created.json() as { id: string }
+    try {
+      const session = createDramaSession({ ...seedFeatureFilm(), dramaId: id })
+      const store = createHttpDramaStore(new URL('/api', baseURL).href, id, fetch)
+      await attachPersistence(session, store).flush()
+      await use({ id, name })
+    } finally {
+      await request.delete(`/api/dramas/${id}`)
+    }
+  },
+})
+
+async function choosePreference(page: Page, name: string, option: string) {
+  await page.getByRole('combobox', { name }).click()
+  await page.getByRole('option', { name: option, exact: true }).click()
+}
+
+const palettes = [
+  {
+    appearance: '浅色',
+    mode: 'light',
+    accent: '蓝色',
+    color: 'rgb(30, 64, 175)',
+    muted: 'rgb(233, 232, 230)',
+    neutral: 'rgb(33, 32, 28)',
+    destructive: 'oklch(0.577 0.245 27.325)',
+  },
+  {
+    appearance: '深色',
+    mode: 'dark',
+    accent: '紫色',
+    color: 'rgb(196, 165, 255)',
+    muted: 'rgb(42, 42, 40)',
+    neutral: 'rgb(238, 238, 236)',
+    destructive: 'oklch(0.704 0.191 22.216)',
+  },
+]
+
+for (const palette of palettes) {
+  test(`${palette.appearance}下重点色覆盖主操作、导航和画布选中态`, async ({ page, drama }) => {
+    await page.addInitScript(() => localStorage.setItem('dreamloom-language', 'zh-CN'))
+    await page.goto('/#/settings')
+    await choosePreference(page, '重点色', palette.accent)
+    await choosePreference(page, '外观', palette.appearance)
+    const accent = page.getByRole('combobox', { name: '重点色' })
+    await expect(accent).toContainText(palette.accent)
+    await page.reload()
+    await expect(accent).toContainText(palette.accent)
+    await expect(page.locator('html')).toHaveClass(palette.mode)
+
+    await page.goto('/#/dramas')
+    const catalog = page.getByRole('button', { name: '剧目库', exact: true })
+    await expect(catalog).toHaveAttribute('aria-current', 'page')
+    await expect(catalog).toHaveCSS('color', palette.color)
+    await page.getByRole('button', { name: '新建剧目' }).click()
+    const dialog = page.getByRole('dialog', { name: '新建剧目' })
+    const create = dialog.getByRole('button', { name: '创建并进入' })
+    const name = dialog.getByRole('textbox', { name: '剧目名称' })
+    await expect(create).toBeDisabled()
+    await name.press('Tab')
+    await page.keyboard.press('Shift+Tab')
+    await expect(name).toBeFocused()
+    await expect(name).toHaveCSS('border-top-color', palette.color)
+    await name.fill('重点色测试')
+    await expect(create).toBeEnabled()
+    await expect(create).toHaveCSS('background-color', palette.color)
+    await dialog.getByRole('button', { name: '取消' }).click()
+
+    await page.getByRole('button', { name: `剧目 ${drama.name} 操作` }).click()
+    await page.getByTestId('script-delete-item').click()
+    const deleteDialog = page.getByTestId('script-delete-dialog')
+    await expect(deleteDialog.getByTestId('script-delete-confirm')).toBeDisabled()
+    await expect(deleteDialog.getByTestId('script-delete-confirm')).toHaveCSS('color', palette.destructive)
+    await deleteDialog.getByRole('button', { name: '取消' }).click()
+
+    await page.goto(`/#/dramas/${drama.id}/script`)
+    const writing = page.getByRole('button', { name: '编剧', exact: true })
+    await expect(writing).toHaveAttribute('aria-current', 'page')
+    await expect.poll(() => writing.evaluate((node) => getComputedStyle(node, '::after').backgroundColor))
+      .toBe(palette.color)
+    await page.getByRole('button', { name: zhCN.agent.openChat, exact: true }).click()
+    const send = page.getByRole('button', { name: '发送' })
+    await expect(send).toBeDisabled()
+    await expect(send).toHaveCSS('background-color', palette.muted)
+    await page.getByTestId('pi-panel').getByRole('textbox').fill('重点色测试')
+    await expect(send).toBeEnabled()
+    await expect(send).toHaveCSS('background-color', palette.color)
+
+    await page.goto(`/#/dramas/${drama.id}/production`)
+    await page.getByTestId('production-no-roll').getByRole('button').click()
+    const node = page.getByTestId('production-flow').locator('.react-flow__node').first()
+    await node.press('Enter')
+    await expect(node).toHaveClass(/\bselected\b/)
+    await expect.poll(() => node.locator('.dl-flow-card').first().evaluate((card) => getComputedStyle(card).boxShadow))
+      .toContain(palette.color + ' 0px 0px 0px 2px')
+
+    await page.goto('/#/settings')
+    await choosePreference(page, '重点色', '默认')
+    await page.goto('/#/dramas')
+    await expect(catalog).toHaveCSS('color', palette.neutral)
+  })
+}

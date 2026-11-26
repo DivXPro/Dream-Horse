@@ -93,6 +93,12 @@ export const ja: typeof zhCN = {
     title: '設定',
     general: {
       title: '一般',
+      accentColor: {
+        label: 'アクセントカラー',
+        default: '既定',
+        blue: 'ブルー',
+        purple: 'パープル',
+      },
     },
     models: {
       title: 'プロバイダー',

@@ -88,6 +88,12 @@ export const pt: typeof zhCN = {
     title: 'Configurações',
     general: {
       title: 'Geral',
+      accentColor: {
+        label: 'Cor de destaque',
+        default: 'Padrão',
+        blue: 'Azul',
+        purple: 'Roxo',
+      },
     },
     models: {
       title: 'Provedores',

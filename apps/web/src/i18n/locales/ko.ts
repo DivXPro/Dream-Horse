@@ -88,6 +88,12 @@ export const ko: typeof zhCN = {
     title: '설정',
     general: {
       title: '일반',
+      accentColor: {
+        label: '강조 색상',
+        default: '기본값',
+        blue: '파란색',
+        purple: '보라색',
+      },
     },
     models: {
       title: '공급자',

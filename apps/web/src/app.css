@@ -38,6 +38,11 @@
     --color-muted-foreground: var(--muted-foreground);
     --color-accent: var(--accent);
     --color-accent-foreground: var(--accent-foreground);
+    --color-accent-action: var(--accent-action, var(--primary));
+    --color-accent-on-action: var(--accent-on-action, var(--primary-foreground));
+    --color-accent-ink: var(--accent-action, var(--foreground));
+    --color-accent-tint: var(--accent-tint, var(--sidebar-accent));
+    --color-accent-outline: var(--accent-action, var(--outline-active));
     --color-destructive: var(--destructive);
     --color-destructive-foreground: var(--destructive-foreground);
     --color-border: var(--border);
@@ -79,7 +84,7 @@
 /*
  * 暖中性色骨架(app.flora.ai 参考):
  * Light 页面底 #F0F0F0 + 白卡片;Dark 暖黑 #090908 + #191918 卡片。
- * 选中/聚焦不用品牌色,用 --outline-active 中性色;侧栏是半透明填充
+ * 选中/聚焦默认用 --outline-active 中性色;侧栏是半透明填充
  * (--sidebar),与内容同一背景体系,靠透明度分层。
  */
 :root {
@@ -233,6 +238,21 @@
     --shadow-flow-card: 0 0 0 0 rgb(0 0 0 / 0);
     /* Dark 下光痕用 screen 混合(见 .t-clear-glow),需要更高的峰值不透明度。 */
     --glow-opacity: 0.85;
+}
+
+/* 重点色只影响显式接入的控件。Shadcn 的 --accent 仍用于中性高亮。 */
+html[data-accent-color] {
+    --accent-on-action: #fff;
+    --accent-tint: color-mix(in srgb, var(--accent-action) 14%, transparent);
+}
+
+html[data-accent-color='blue'] { --accent-action: #1e40af; }
+html[data-accent-color='purple'] { --accent-action: #5b21b6; }
+html.dark[data-accent-color='blue'] { --accent-action: #93b5ff; }
+html.dark[data-accent-color='purple'] { --accent-action: #c4a5ff; }
+
+html.dark[data-accent-color] {
+    --accent-on-action: #111110;
 }
 
 @layer base {
@@ -413,8 +433,8 @@
 }
 
 /* 制片画布卡片(Flora 参考的中性卡片):统一底色/边框/圆角,Light 带柔和
- * 阴影,Dark 无阴影;hover 只提高边框对比。选中时叠加 2px 中性聚焦边线
- * (--outline-active),不占布局、不改底色、不用类型色/发光。 */
+ * 阴影,Dark 无阴影;hover 只提高边框对比。选中时叠加 2px 边线,
+ * 默认取 --outline-active。 */
 .dl-flow-card {
   background: var(--card);
   border: 1px solid var(--border);
@@ -433,7 +453,7 @@
  * 是全透明层,复合后只剩聚焦环。 */
 .react-flow__node.selected .dl-flow-card {
   box-shadow:
-    0 0 0 2px var(--outline-active),
+    0 0 0 2px var(--accent-action, var(--outline-active)),
     var(--shadow-flow-card);
 }
 

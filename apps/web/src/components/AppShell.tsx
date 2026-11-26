@@ -52,6 +52,7 @@ const modules = [
 ] as const
 
 const emptySubscribe = () => () => {}
+const portalNavButton = 'flex size-10 items-center justify-center rounded-lg text-muted-foreground transition-colors not-aria-[current=page]:hover:bg-sidebar-accent not-aria-[current=page]:hover:text-foreground aria-[current=page]:bg-accent-tint aria-[current=page]:text-accent-ink'
 
 function StageEditorSuspenseFallback({ onLoadingChange }: { onLoadingChange: (loading: boolean) => void }) {
   useLayoutEffect(() => onLoadingChange(true), [onLoadingChange])
@@ -247,10 +248,7 @@ export function AppShell({ onSelectDrama, stageLoadingTiming }: {
             aria-label={t('shell.nav.dramas')}
             aria-current={route.name === 'home' || route.name === 'dramas' || !isPortal ? 'page' : undefined}
             onClick={() => navigate({ name: 'dramas' })}
-            className={cn(
-              'flex size-10 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-sidebar-accent hover:text-foreground',
-              (route.name === 'home' || route.name === 'dramas' || !isPortal) && 'bg-sidebar-accent text-sidebar-accent-foreground',
-            )}
+            className={portalNavButton}
             title={t('shell.nav.dramas')}
           >
             <Folders
@@ -263,10 +261,7 @@ export function AppShell({ onSelectDrama, stageLoadingTiming }: {
             aria-label={t('shell.nav.media')}
             aria-current={route.name === 'media' ? 'page' : undefined}
             onClick={() => navigate({ name: 'media' })}
-            className={cn(
-              'flex size-10 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-sidebar-accent hover:text-foreground',
-              route.name === 'media' && 'bg-sidebar-accent text-sidebar-accent-foreground',
-            )}
+            className={portalNavButton}
             title={t('shell.nav.media')}
           >
             <Images className="size-6" weight={route.name === 'media' ? 'fill' : 'light'} />
@@ -276,10 +271,7 @@ export function AppShell({ onSelectDrama, stageLoadingTiming }: {
             aria-label={t('shell.nav.stage')}
             aria-current={route.name === 'stageGlobal' || route.name === 'stageEditor' ? 'page' : undefined}
             onClick={() => navigate({ name: 'stageGlobal' })}
-            className={cn(
-              'flex size-10 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-sidebar-accent hover:text-foreground',
-              (route.name === 'stageGlobal' || route.name === 'stageEditor') && 'bg-sidebar-accent text-sidebar-accent-foreground',
-            )}
+            className={portalNavButton}
             title={t('shell.nav.stage')}
           >
             <Box
@@ -391,7 +383,7 @@ export function AppShell({ onSelectDrama, stageLoadingTiming }: {
                         onClick={() => navigate(item.route as AppRoute)}
                         className={cn(
                           'relative flex h-full shrink-0 items-center gap-1.5 px-3 text-xs text-muted-foreground after:absolute after:right-3 after:bottom-0 after:left-3 after:h-0.5 after:rounded-full after:bg-transparent hover:text-foreground',
-                          active && 'font-medium text-foreground after:bg-foreground',
+                          active && 'font-medium text-foreground after:bg-accent-ink',
                         )}
                       >
                         <Icon className="size-6" weight={active ? 'fill' : 'light'} />

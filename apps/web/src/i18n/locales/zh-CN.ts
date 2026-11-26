@@ -86,6 +86,12 @@ export const zhCN = {
     title: '设置',
     general: {
       title: '通用',
+      accentColor: {
+        label: '重点色',
+        default: '默认',
+        blue: '蓝色',
+        purple: '紫色',
+      },
     },
     models: {
       title: '供应商',

@@ -866,7 +866,10 @@ function ChatSurface({
               aria-label={busy ? t('agent.chat.stop') : t('agent.chat.send')}
               disabled={!busy && (draftsBlocking || deletingKeys.size > 0 || (!input.trim() && readyDrafts.length === 0))}
               onClick={busy ? () => void chat.stop() : send}
-              className="col-start-3 row-start-2 flex size-7 shrink-0 items-center justify-center rounded-lg bg-foreground text-background transition-[background-color,color,transform] duration-200 enabled:active:scale-[0.94] disabled:bg-muted disabled:text-muted-foreground"
+              className={cn(
+                'col-start-3 row-start-2 flex size-7 shrink-0 items-center justify-center rounded-lg bg-foreground text-background transition-[background-color,color,transform] duration-200 enabled:active:scale-[0.94] disabled:bg-muted disabled:text-muted-foreground',
+                !busy && 'enabled:bg-[var(--accent-action,var(--foreground))] enabled:text-[color:var(--accent-on-action,var(--background))]',
+              )}
             >
               <span className="grid size-4 place-items-center">
                 <ArrowUp

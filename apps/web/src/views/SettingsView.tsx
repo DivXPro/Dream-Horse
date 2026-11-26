@@ -8,6 +8,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger } from '@/components/u
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { LANGUAGE_LABELS, SUPPORTED_LOCALES, useTranslation } from '@/i18n/index.js'
 import { errorText } from '@/i18n/ui-error.js'
+import { ACCENT_COLORS, getAccentColor, saveAccentColor } from '../settings/accent-color.js'
 import { ProviderSettingsPanel } from '../settings/ProviderSettingsPanel.js'
 import { getAppInfo, getProviderSettings, saveProviderSettings } from '../settings/api.js'
 import type { AppInfo, ProviderSettingsInput, ProviderSettingsResponse } from '../settings/api.js'
@@ -28,8 +29,10 @@ const preferenceRow = 'flex flex-wrap items-center justify-between gap-x-5 gap-y
 function GeneralSettings() {
   const { t, i18n } = useTranslation()
   const { theme = 'system', setTheme } = useTheme()
+  const [accentColor, setAccentColor] = useState(getAccentColor)
   const language = SUPPORTED_LOCALES.find((locale) => locale === i18n.language) ?? 'zh-CN'
   const themeLabel = t('shell.account.appearance')
+  const accentColorLabel = t('settings.general.accentColor.label')
   const languageLabel = t('shell.account.language')
 
   return (
@@ -43,6 +46,23 @@ function GeneralSettings() {
           <SelectContent align="end" alignItemWithTrigger={false} className="w-max min-w-40">
             {THEMES.map((value) => (
               <SelectItem key={value} value={value}>{t(`shell.account.theme.${value}`)}</SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+      </div>
+      <div className={preferenceRow}>
+        <span className="font-medium">{accentColorLabel}</span>
+        <Select value={accentColor} onValueChange={(value) => {
+          if (!value) return
+          saveAccentColor(value)
+          setAccentColor(value)
+        }}>
+          <SelectTrigger aria-label={accentColorLabel} className="w-40 max-w-full bg-card">
+            <span className="min-w-0 flex-1 truncate text-left">{t(`settings.general.accentColor.${accentColor}`)}</span>
+          </SelectTrigger>
+          <SelectContent align="end" alignItemWithTrigger={false} className="w-max min-w-40">
+            {ACCENT_COLORS.map((color) => (
+              <SelectItem key={color} value={color}>{t(`settings.general.accentColor.${color}`)}</SelectItem>
             ))}
           </SelectContent>
         </Select>

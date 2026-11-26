@@ -192,6 +192,7 @@ function mockFetch(
 
 afterEach(() => {
   vi.unstubAllGlobals()
+  delete document.documentElement.dataset.accentColor
 })
 
 describe('SettingsView', () => {
@@ -214,6 +215,48 @@ describe('SettingsView', () => {
     expect(await screen.findByRole('heading', { name: 'General' })).toBeInTheDocument()
     expect(screen.getByRole('combobox', { name: 'Language' })).toHaveTextContent('English')
     expect(localStorage.getItem('dreamloom-language')).toBe('en')
+  })
+
+  test('applies and remembers the accent color independently of the appearance', async () => {
+    const user = userEvent.setup()
+    mockFetch(fixture())
+    localStorage.setItem('theme', 'dark')
+    const settings = render(<SettingsView />)
+    const accent = () => screen.getByRole('combobox', { name: '重点色' })
+
+    expect(accent()).toHaveTextContent('默认')
+    await user.click(accent())
+    await user.click(await screen.findByRole('option', { name: '蓝色' }))
+    expect(document.documentElement).toHaveAttribute('data-accent-color', 'blue')
+    expect(localStorage.getItem('theme')).toBe('dark')
+
+    settings.unmount()
+    render(<SettingsView />)
+    expect(accent()).toHaveTextContent('蓝色')
+    await user.click(accent())
+    await user.click(await screen.findByRole('option', { name: '默认' }))
+    expect(document.documentElement).not.toHaveAttribute('data-accent-color')
+    expect(localStorage.getItem('dreamloom-accent-color')).toBe('default')
+  })
+
+  test('shows the applied color when the browser cannot save the preference', async () => {
+    const user = userEvent.setup()
+    mockFetch(fixture())
+    const storage = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+      throw new DOMException('Storage unavailable', 'QuotaExceededError')
+    })
+    try {
+      const settings = render(<SettingsView />)
+      const accent = () => screen.getByRole('combobox', { name: '重点色' })
+      await user.click(accent())
+      await user.click(await screen.findByRole('option', { name: '紫色' }))
+
+      settings.unmount()
+      await act(async () => { render(<SettingsView />) })
+      expect(accent()).toHaveTextContent('紫色')
+    } finally {
+      storage.mockRestore()
+    }
   })
 
   test('adds a provider from the branded picker only after confirming its configuration', async () => {

@@ -90,6 +90,12 @@ export const en: typeof zhCN = {
     title: 'Settings',
     general: {
       title: 'General',
+      accentColor: {
+        label: 'Accent color',
+        default: 'Default',
+        blue: 'Blue',
+        purple: 'Purple',
+      },
     },
     models: {
       title: 'Providers',

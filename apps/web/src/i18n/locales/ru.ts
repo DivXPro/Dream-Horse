@@ -93,6 +93,12 @@ export const ru: typeof zhCN = {
     title: 'Настройки',
     general: {
       title: 'Общие',
+      accentColor: {
+        label: 'Цвет акцента',
+        default: 'По умолчанию',
+        blue: 'Синий',
+        purple: 'Фиолетовый',
+      },
     },
     models: {
       title: 'Провайдеры',

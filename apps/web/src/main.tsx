@@ -10,6 +10,7 @@ import { renderFormatIcon } from './components/script-format-icons.js'
 import { initI18n } from './i18n/index.js'
 import { installLocaleFetchHook } from './i18n/fetch-locale.js'
 import { registerHostScriptLabels } from './script-labels.js'
+import { initializeAccentColor } from './settings/accent-color.js'
 import '@dreamloom/script-react/styles.css'
 import './app.css'
 
@@ -25,6 +26,7 @@ registerScriptComponents({
 // i18n 必须先于首帧 render 完成初始化(语言探测 + <html lang> 同步);
 // fetch 钩子同理要在任何 api 调用 / CRDT store / SSE transport 捕获裸 fetch 之前安装。
 async function bootstrap() {
+  initializeAccentColor()
   await initI18n()
   registerHostScriptLabels()
   installLocaleFetchHook()
