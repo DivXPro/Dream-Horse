@@ -19,6 +19,30 @@
     }
 }
 
+@utility entity-image-edge-shade {
+    &:has(> img)::before {
+        @apply pointer-events-none absolute inset-0 opacity-0 motion-safe:transition-opacity motion-safe:duration-150 motion-safe:ease-out;
+        content: "";
+        background-image: linear-gradient(
+            rgb(0 0 0 / 27%),
+            transparent min(28%, 68px),
+            transparent max(72%, calc(100% - 68px)),
+            rgb(0 0 0 / 16%)
+        );
+    }
+    @variant group-hover/image-actions {
+        &::before { opacity: 1; }
+    }
+    @variant group-has-focus-visible/image-actions {
+        &::before { opacity: 1; }
+    }
+    @media (hover: none) {
+        @variant group-focus-within/image-actions {
+            &::before { opacity: 1; }
+        }
+    }
+}
+
 @theme inline {
     --font-heading: var(--font-sans);
     --font-sans: var(--font-sans);
@@ -416,15 +440,35 @@ html.dark[data-accent-color] {
   }
 }
 
-/* 生图按钮的虚拟进度带:一条色带在按钮内从左向右持续扫过,
-   仅表示任务进行中,不反映真实百分比。 */
-@keyframes dl-gen-progress {
-  from {
-    transform: translateX(-110%);
+.dl-gen-dots {
+  --dot-rest: #87958f;
+  --dot-peak: #355872;
+  display: inline-flex;
+  gap: 2px;
+}
+
+.dark .dl-gen-dots {
+  --dot-rest: #77827f;
+  --dot-peak: #adc7de;
+}
+
+.dl-gen-dots > span {
+  width: 3px;
+  height: 3px;
+  border-radius: 50%;
+  background-color: var(--dot-rest);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .dl-gen-dots > span {
+    animation: dl-gen-dot-breathe 1.9s ease-in-out infinite;
   }
-  to {
-    transform: translateX(420%);
-  }
+  .dl-gen-dots > :nth-child(2) { animation-delay: 180ms; }
+  .dl-gen-dots > :nth-child(3) { animation-delay: 360ms; }
+}
+
+@keyframes dl-gen-dot-breathe {
+  50% { background-color: var(--dot-peak); }
 }
 
 /* 卡片媒体区「生成/上传中」占位(beui.dev image-generation 同款语义):

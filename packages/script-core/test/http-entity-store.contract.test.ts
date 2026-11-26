@@ -135,6 +135,13 @@ describe('HttpEntityStore refresh', () => {
     await store.replaceSetImage(original.id, 'top_view', secondTop)
     expect(store.getSet(original.id)).toMatchObject({ name: '屋顶', imageAssetId: 'scout', topViewAssetId: secondTop })
     expect(store.getSet(original.id)?.multiViewAssetId).toBeUndefined()
+
+    const history = await fetch(`${baseUrl}/dramas/${dramaId}/image-gen/entity-image-history?kind=set&entityId=${original.id}`)
+    expect((await history.json()).versions).toEqual(expect.arrayContaining([
+      { entityId: original.id, slot: 'set_top_view', assetId: firstTop },
+      { entityId: original.id, slot: 'set_top_view', assetId: secondTop },
+      { entityId: original.id, slot: 'set_multi_view', assetId: multi },
+    ]))
   })
 
   test('ready initially loads existing worldbuilding settings', async () => {

@@ -140,7 +140,7 @@ export function ProductionEntityCard(props: ProductionEntityCardProps) {
 
   return (
     <div
-      className="group/entity relative aspect-square w-full overflow-hidden rounded-[calc(1.5rem-1px)]"
+      className="group/entity relative aspect-square w-full overflow-hidden rounded-[calc(1.5rem-1px)] [clip-path:border-box]"
       data-testid={`production-entity-card-${entityId}`}
       data-entity-kind={kind}
     >

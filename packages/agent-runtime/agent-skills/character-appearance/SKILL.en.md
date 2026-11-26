@@ -1,6 +1,6 @@
 ---
 name: character-appearance
-description: Use when 用户要求生成、完善或重写角色形象描述/外貌设定（捏脸），或依据剧本、故事为角色定妆。从剧作取材，按九维度展开为具体、有辨识度、可稳定复现的视觉描述，并正确写入 appearance / look.stylingNote 等字段。 / Use when the user asks to generate, refine, or rewrite a character appearance description (facial design), or to establish a character's look from a screenplay or story. Draw from the drama, expand across nine dimensions into concrete, distinctive, reproducible visual descriptions, and write them correctly into fields such as appearance / look.stylingNote.
+description: Use when 用户要求生成、完善或重写角色形象描述/外貌设定（捏脸），依据剧本、故事为角色定妆，或生成、更新角色正面定妆照或三视图。从剧作取材，按九维度展开为具体、有辨识度、可稳定复现的视觉描述，并正确写入 appearance / look.stylingNote 等字段。 / Use when the user asks to generate, refine, or rewrite a character appearance description (facial design), establish a look from a screenplay or story, or generate or update a front costume reference or three-view sheet. Draw from the drama, expand across nine dimensions into concrete, distinctive, reproducible visual descriptions, and write them correctly into fields such as appearance / look.stylingNote.
 metadata:
   version: "1.0.0"
 ---
@@ -18,7 +18,7 @@ Turn the characters in a drama into concrete, filmable, reproducible visual imag
 3. Translate narrative information into visual decisions: personality and fate set the base of bone structure and presence; identity and occupation determine makeup and posture; era and region set the baseline for the face and hairstyle. Expand dimension by dimension; the quality bar is in dimensions.en.md.
 4. Before writing, read the [Fields and Tools Guide](references/system-operation.en.md) and map each dimension onto appearance / look.stylingNote / standalone fields according to the mapping. When drafting or rewriting `look.stylingNote`, check that every detail can be shown in a reference image of this character alone. Translate scene actions such as posing with others or leaning on a car into the character's own posture.
 5. Write with `upsert_character` and pass only the fields being changed. Preserve existing material when adding details. When the user requests a rewrite, replace only the requested content.
-6. Use `generate_character_image` only when the user explicitly asks for an image. Wardrobe and makeup images default to `slot: styling`, which creates a single full-body front costume reference. Use `slot: three_view` for explicit three-view requests once a front costume reference exists. The server composes the prompt from the saved character profile and applies the result.
+6. Use `generate_character_image` only when the user explicitly asks for an image. Wardrobe and makeup images default to `slot: styling`, which creates a single full-body front costume reference. Use `slot: three_view` for explicit three-view requests. If the front costume reference is being updated, wait for the new front to be applied before submitting the three-view request. Follow the [Fields and Tools Guide](references/system-operation.en.md) to check the prerequisite job and confirm its writeback.
 
 ## Quick Reference
 
@@ -27,7 +27,7 @@ Turn the characters in a drama into concrete, filmable, reproducible visual imag
 | Generate or rewrite a character appearance description | Both references |
 | Adjust only styling (makeup, wardrobe, posture, etc.) | `references/system-operation.en.md` + the Makeup and Posture dimensions in dimensions.en.md |
 | Local tweaks (add an identifying mark, change the hairstyle) | `references/system-operation.en.md`; dimension density per dimensions.en.md |
-| Generate a base image / character reference sheet | `references/system-operation.en.md` |
+| Generate a portrait, front costume reference, or three-view sheet | `references/system-operation.en.md` |
 
 ## Common Mistakes
 

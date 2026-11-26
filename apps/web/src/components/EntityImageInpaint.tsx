@@ -1,0 +1,131 @@
+import { useContext, useState } from 'react'
+import { PaintBrush } from '@phosphor-icons/react'
+import { characterLookJobRefId, type EntityStore } from '@dreamloom/script-core'
+import { ImageOverlayButton } from '@/components/ui/icon-tooltip'
+import { useTranslation } from '@/i18n'
+import { UiError } from '@/i18n/ui-error.js'
+import { characterLookAssetId } from '../entities/character-look.js'
+import type { ResourceImageBinding, ImageGenTargetType } from '../imagegen/api.js'
+import type { useImageGenJobs } from '../imagegen/useImageGenJobs.js'
+import { waitForImageJob } from '../imagegen/waitForImageJob.js'
+import { AppRuntimeContext } from '../runtime.js'
+import { ImageInpaintDialog, type ImageInpaintDialogSubmission } from './ImageInpaintDialog.js'
+
+export type EntityCardInpaintConfig = {
+  kind: ResourceImageBinding['entity']
+  jobs: Pick<ReturnType<typeof useImageGenJobs>, 'createJob' | 'providers' | 'defaultProvider'>
+}
+
+type ImageSlot = 'main' | 'reference' | 'three_view' | 'top' | 'multi'
+type InpaintTarget = {
+  slot: ImageSlot
+  assetId: string
+  binding: ResourceImageBinding
+  targetAssetType: ImageGenTargetType
+  refId: string
+}
+
+function readTarget(store: EntityStore, entity: ResourceImageBinding['entity'], entityId: string, slot: ImageSlot): InpaintTarget | undefined {
+  if (entity === 'character') {
+    const character = store.getCharacter(entityId)
+    if (!character) return undefined
+    if (slot === 'main') {
+      const assetId = character.avatarAssetId
+      if (!assetId) return undefined
+      return {
+        slot, assetId, targetAssetType: 'character_avatar', refId: entityId,
+        binding: { entity, entityId, field: 'avatarAssetId', expectedAssetId: assetId },
+      }
+    }
+    if (slot !== 'reference' && slot !== 'three_view') return undefined
+    const assetId = characterLookAssetId(character, slot)
+    if (!assetId) return undefined
+    return {
+      slot, assetId, targetAssetType: 'character_styling', refId: characterLookJobRefId(entityId),
+      binding: { entity, entityId, field: 'lookAsset', lookAssetRole: slot, expectedAssetId: assetId },
+    }
+  }
+  if (entity === 'set') {
+    const field = slot === 'top' ? 'topViewAssetId' : slot === 'multi' ? 'multiViewAssetId' : 'imageAssetId'
+    const assetId = store.getSet(entityId)?.[field]
+    if (!assetId) return undefined
+    return {
+      slot, assetId, targetAssetType: 'set_image', refId: entityId,
+      binding: { entity, entityId, field, expectedAssetId: assetId },
+    }
+  }
+  const assetId = store.getProp(entityId)?.imageAssetId
+  if (!assetId) return undefined
+  return {
+    slot, assetId, targetAssetType: 'prop_image', refId: entityId,
+    binding: { entity, entityId, field: 'imageAssetId', expectedAssetId: assetId },
+  }
+}
+
+const ENTITY_REFRESH_KIND = { character: 'characters', set: 'sets', prop: 'props' } as const
+
+export function useEntityImageInpaint(entityId: string, config: EntityCardInpaintConfig | undefined) {
+  const runtime = useContext(AppRuntimeContext)
+  const { t } = useTranslation()
+  const [target, setTarget] = useState<InpaintTarget | null>(null)
+  const imageGen = runtime?.imageGen
+  const capabilities = config?.jobs.providers.find((provider) => provider.id === config.jobs.defaultProvider)?.capabilities
+  const supported = capabilities?.supports.mask === true && capabilities.modes.includes('edit')
+
+  const renderButton = (slot: ImageSlot) => {
+    if (!runtime || !imageGen || !config) return null
+    const source = readTarget(runtime.entityStore, config.kind, entityId, slot)
+    if (!source) return null
+    return (
+      <ImageOverlayButton
+        label={t('production.nodes.inpaint')}
+        title={supported ? t('production.nodes.inpaint') : t('production.nodes.inpaintUnsupported')}
+        disabled={!supported}
+        onClick={(event) => {
+          event.stopPropagation()
+          setTarget(source)
+        }}
+      >
+        <PaintBrush />
+      </ImageOverlayButton>
+    )
+  }
+
+  const close = () => setTarget((current) => current === target ? null : current)
+  const apply = async ({ prompt, size, prepareBody }: ImageInpaintDialogSubmission) => {
+    if (!runtime || !imageGen || !config || !target || !supported) throw new UiError('production.nodes.inpaintUnsupported')
+    const { entityStore } = runtime
+    const { assetId, slot, binding, targetAssetType, refId } = target
+    const job = await config.jobs.createJob({
+      prompt, mode: 'edit', targetAssetType, refId, binding, referenceAssetIds: [assetId], size,
+    }, {
+      agent: false,
+      beforeSubmit: async () => {
+        await entityStore.waitForImageEntityWrites?.(binding.entity, entityId)
+        if (readTarget(entityStore, binding.entity, entityId, slot)?.assetId !== assetId) {
+          throw new UiError('production.nodes.inpaintFailed')
+        }
+      },
+      prepareBody,
+    })
+    const completed = await waitForImageJob(imageGen, job)
+    if (!completed.assetIds?.[0]) throw new UiError('production.nodes.inpaintFailed')
+    close()
+    void entityStore.refresh([ENTITY_REFRESH_KIND[binding.entity]]).catch(() => {})
+  }
+
+  return {
+    renderButton,
+    dialog: runtime && target && (
+      <ImageInpaintDialog
+        key={target.assetId}
+        id={entityId}
+        imageUrl={runtime.assetStore.url(target.assetId)}
+        assetStore={runtime.assetStore}
+        maxReferences={capabilities?.maxReferences ?? 1}
+        onClose={close}
+        onApply={apply}
+      />
+    ),
+  }
+}

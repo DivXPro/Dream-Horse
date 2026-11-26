@@ -1,11 +1,11 @@
-import { and, eq } from 'drizzle-orm'
+import { and, desc, eq, inArray } from 'drizzle-orm'
 import { characterLookImageCommand, characterLookJobRefId } from '@dreamloom/script-core'
 import {
   CHARACTER_PROFILE_LABELS,
   composePromptLanguage,
 } from '@dreamloom/agent-runtime/i18n/content-prompt'
 import type { Db } from '../db/index.js'
-import { assets, characters } from '../db/schema.js'
+import { assets, characters, imageGenJobs } from '../db/schema.js'
 import { readDefaultLook } from '../entities/looks.js'
 import type { EntityImageBinding } from './binding.js'
 import { ImageGenError } from './errors.js'
@@ -46,6 +46,25 @@ export function isCharacterLookBinding(binding: EntityImageBinding | undefined):
   return binding?.entity === 'character' && binding.field === 'lookAsset'
 }
 
+export async function assertFrontCostumeIdle(db: Db, dramaId: string, characterId: string): Promise<void> {
+  const jobs = await db.select({ id: imageGenJobs.id, request: imageGenJobs.requestJson }).from(imageGenJobs)
+    .where(and(eq(imageGenJobs.dramaId, dramaId), inArray(imageGenJobs.status, ['queued', 'running', 'finalizing'])))
+    .orderBy(desc(imageGenJobs.createdAt), desc(imageGenJobs.id))
+  const blockingJob = jobs.find(({ request }) => {
+    const binding = (request as { binding?: Record<string, unknown> } | null)?.binding
+    return binding?.entity === 'character' && binding.entityId === characterId && (
+      binding.field === 'stylingAssetId' || (binding.field === 'lookAsset' && binding.lookAssetRole === 'reference')
+    )
+  })
+  if (blockingJob) {
+    throw new ImageGenError(
+      'REFERENCE_IN_PROGRESS',
+      `Wait for front costume reference job ${blockingJob.id} to finish before generating a three-view sheet.`,
+      blockingJob.id,
+    )
+  }
+}
+
 export async function createCharacterLookJob(
   db: Db,
   imageGen: Pick<ImageGenService, 'createJob'>,
@@ -65,10 +84,16 @@ export async function createCharacterLookJob(
     ? look?.assets.find((asset) => asset.role === 'reference')?.assetId
     : character.avatarAssetId
   const referenceType = isThreeView ? 'a front costume reference' : 'a character portrait'
-  if (!referenceId) throw new ImageGenError('REFERENCE_REQUIRED', `Generate ${referenceType} first.`)
+  if (!referenceId) {
+    if (isThreeView) await assertFrontCostumeIdle(db, dramaId, characterId)
+    throw new ImageGenError('REFERENCE_REQUIRED', `Generate ${referenceType} first.`)
+  }
   const [reference] = await db.select({ id: assets.id }).from(assets)
     .where(and(eq(assets.dramaId, dramaId), eq(assets.id, referenceId)))
-  if (!reference) throw new ImageGenError('REFERENCE_REQUIRED', `The reference image is missing. Generate ${referenceType} first.`)
+  if (!reference) {
+    if (isThreeView) await assertFrontCostumeIdle(db, dramaId, characterId)
+    throw new ImageGenError('REFERENCE_REQUIRED', `The reference image is missing. Generate ${referenceType} first.`)
+  }
 
   const language = composePromptLanguage(contentLanguage)
   const labels = CHARACTER_PROFILE_LABELS[language]

@@ -1187,6 +1187,7 @@ export const zhCN = {
       inpaint: '局部重绘',
       inpaintPrompt: '局部重绘提示词',
       inpaintPromptPlaceholder: '描述要修改的内容（蒙版可选）…',
+      inpaintReferenceFormats: '请选择 PNG、JPEG 或 WebP 图片',
       inpaintResultName: '局部重绘 {{index}}',
       inpaintHint: '涂抹需要修改的区域',
       inpaintBrushSize: '笔刷大小',

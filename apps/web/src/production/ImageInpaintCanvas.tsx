@@ -9,7 +9,7 @@ export type ImageInpaintCanvasHandle = {
 
 type Point = { x: number; y: number }
 
-/** Visual-only brush color; exported masks stay pure black/white. */
+/** Visual-only brush color; the exported PNG uses transparency for the edit area. */
 const INPAINT_VISIBLE_STROKE = '#7fc46e'
 
 export type InpaintStroke = {
@@ -128,8 +128,7 @@ export const ImageInpaintCanvas = forwardRef<
       if (!ctx) return null
       ctx.fillStyle = '#000'
       ctx.fillRect(0, 0, canvas.width, canvas.height)
-      ctx.strokeStyle = '#fff'
-      ctx.fillStyle = '#fff'
+      ctx.globalCompositeOperation = 'destination-out'
       ctx.lineCap = 'round'
       ctx.lineJoin = 'round'
       for (const stroke of strokes) {

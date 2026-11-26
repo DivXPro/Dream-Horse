@@ -78,7 +78,7 @@ function makeImageGenFetch(
   }) as unknown as typeof fetch
 }
 
-test('形象生图点击直接生成:角色形象提示词、不弹窗、按钮渲染进行中的进度', async () => {
+test('形象生图点击直接生成，等待时按钮禁用并显示三点呼吸', async () => {
   const posted: Record<string, unknown>[] = []
   renderCharactersWithImageGen(makeImageGenFetch(posted))
   await screen.findByText('林萧')
@@ -92,8 +92,12 @@ test('形象生图点击直接生成:角色形象提示词、不弹窗、按钮�
     refId: 'character_001',
   })
   expect(screen.queryByRole('dialog')).toBeNull()
-  // 任务进行中:按钮内有持续进行的虚拟进度渲染层(不反映真实百分比)。
-  expect(await within(card).findByTestId('gen-progress')).toBeInTheDocument()
+  const waiting = await within(card).findByRole('button', { name: '生成中', busy: true })
+  expect(waiting).toBeDisabled()
+  expect(waiting.querySelectorAll('.dl-gen-dots > span')).toHaveLength(3)
+  expect(waiting.querySelector('svg')).toBeNull()
+  fireEvent.click(waiting)
+  expect(posted).toHaveLength(1)
 })
 
 test('服化道生图:有形象图后提交正面定妆照命令,不弹窗', async () => {

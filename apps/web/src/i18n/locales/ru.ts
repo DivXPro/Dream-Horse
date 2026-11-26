@@ -1254,6 +1254,7 @@ export const ru: typeof zhCN = {
       inpaint: 'Локальная правка',
       inpaintPrompt: 'Промпт локальной правки',
       inpaintPromptPlaceholder: 'Опишите правку (маска необязательна)…',
+      inpaintReferenceFormats: 'Выберите изображение в формате PNG, JPEG или WebP',
       inpaintResultName: 'Локальная правка {{index}}',
       inpaintHint: 'Закрасьте область для изменения',
       inpaintBrushSize: 'Размер кисти',

@@ -1,4 +1,3 @@
-import { CircleNotch } from '@phosphor-icons/react'
 import { cn } from '@/lib/utils'
 import { DitherField } from './DitherField.js'
 
@@ -28,10 +27,11 @@ export function ImageGenerationOverlay({ busy, status, statusTestId, className }
         <div
           role="status"
           data-testid={statusTestId}
-          className="pointer-events-none absolute inset-x-2 top-2 z-10 mx-auto flex w-fit max-w-full items-center gap-1.5 rounded-full bg-background/90 px-2.5 py-1 text-xs text-foreground shadow-sm"
+          className={busy
+            ? 'sr-only'
+            : 'pointer-events-none absolute inset-x-2 top-2 z-10 mx-auto w-fit max-w-full truncate rounded-full bg-background/90 px-2.5 py-1 text-xs text-foreground shadow-sm'}
         >
-          {busy && <CircleNotch aria-hidden="true" className="size-3.5 shrink-0 motion-safe:animate-spin" />}
-          <span className="truncate">{status}</span>
+          {status}
         </div>
       )}
     </>

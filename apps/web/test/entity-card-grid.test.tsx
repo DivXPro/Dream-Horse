@@ -132,6 +132,9 @@ describe('EntityCardGrid 生图/上传互斥', () => {
     expect(upload.disabled).toBe(true)
     expect(upload.title).toBe('生成中,暂不能上传')
     expect(container.querySelector('[data-testid="media-busy"]')?.getAttribute('data-busy')).toBe('true')
+    const status = screen.getByRole('status')
+    expect(status).toHaveTextContent('生成中')
+    expect(status).toHaveClass('sr-only')
 
     fireEvent.change(fileInputFor('character_1'), { target: { files: [png] } })
     expect(onUpload).not.toHaveBeenCalled()

@@ -18,6 +18,9 @@ function errorEnvelope(reply: FastifyReply, err: ImageGenError) {
       return reply.code(404).send({ error: { code: err.code, message: err.message } })
     case 'REFERENCE_REQUIRED':
       return reply.code(400).send({ error: { code: err.code, message: err.message } })
+    case 'REFERENCE_IN_PROGRESS':
+    case 'REFERENCE_CHANGED':
+      return reply.code(409).send({ error: { code: err.code, message: err.message, blockingJobId: err.blockingJobId } })
     case 'INVALID_REQUEST':
       return reply.code(400).send({ error: { code: 'INVALID_BODY', message: err.message } })
     default:

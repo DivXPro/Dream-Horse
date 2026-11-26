@@ -1,5 +1,5 @@
 import '@testing-library/jest-dom/vitest'
-import { beforeEach, expect, test, vi } from 'vitest'
+import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { createId } from '@dreamloom/script-core'
 import type { SceneId, Shot } from '@dreamloom/script-core'
@@ -12,6 +12,7 @@ import { createTestRuntime, renderWithRuntime } from './helpers.js'
 beforeEach(() => {
   location.hash = '#/dramas/dreamloom'
 })
+afterEach(() => vi.unstubAllGlobals())
 
 const seedShot = (
   runtime: ReturnType<typeof import('./helpers.js').createTestRuntime>,
@@ -146,9 +147,13 @@ test('a canvas deep link opens the canvas with the URL scene', () => {
 })
 
 test('the canvas deep link supports image inpainting and zoom in the same shot', async () => {
+  vi.stubGlobal('URL', class extends URL {
+    static createObjectURL() { return 'blob:lighting' }
+    static revokeObjectURL() {}
+  })
   const runtime = createTestRuntime()
   location.hash = '#/dramas/dreamloom/storyboard/episode_001/canvas/scene_002'
-  const upload = vi.spyOn(runtime.assetStore, 'upload')
+  const upload = vi.spyOn(runtime.assetStore, 'upload').mockResolvedValue({ assetId: 'asset_lighting' })
   const original = seedShot(runtime, {
     sceneId: 'scene_002', order: 0, assetId: 'asset_original', description: '开场',
   })
@@ -191,13 +196,15 @@ test('the canvas deep link supports image inpainting and zoom in the same shot',
   fireEvent.change(prompt, { target: { value: '  ' } })
   expect(apply).toBeDisabled()
   expect(within(editor).queryByRole('group', { name: '画布缩放' })).not.toBeInTheDocument()
-  const viewport = within(editor).getByTestId('storyboard-inpaint-viewport')
+  const viewport = within(editor).getByTestId('image-inpaint-viewport')
   const imagePlane = viewport.firstElementChild as HTMLElement
   expect(imagePlane.style.transform).toContain('scale(1)')
   fireEvent.wheel(viewport, { deltaY: -120 })
   const scale = imagePlane.style.transform.match(/scale\(([^)]+)\)/)?.[1]
   expect(Number(scale)).toBeGreaterThan(1)
   expect(editor).toBeInTheDocument()
+  const reference = new File(['light'], '傍晚光线.jpg', { type: 'image/jpeg' })
+  fireEvent.change(within(editor).getByLabelText('添加参考图', { selector: 'input' }), { target: { files: [reference] } })
   fireEvent.change(prompt, { target: { value: '  换成傍晚的光线  ' } })
   fireEvent.click(apply)
 
@@ -206,12 +213,12 @@ test('the canvas deep link supports image inpainting and zoom in the same shot',
   }))
   expect(editor).not.toBeInTheDocument()
   expect(submit).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
-    mode: 'edit', prompt: '换成傍晚的光线', referenceAssetIds: ['asset_original'],
+    mode: 'edit', prompt: '换成傍晚的光线', referenceAssetIds: ['asset_original', 'asset_lighting'],
     targetAssetType: 'storyboard_shot', refId: original.id,
     binding: { entity: 'shot', entityId: original.id, sceneId: 'scene_002', expectedAssetId: 'asset_original' },
   }))
   expect(submit.mock.calls[0]![0]).not.toHaveProperty('maskAssetId')
-  expect(upload).not.toHaveBeenCalled()
+  expect(upload).toHaveBeenCalledExactlyOnceWith(reference, 'production_image')
 })
 
 test('entering the canvas without a scene auto-selects the first scene', () => {

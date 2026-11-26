@@ -112,12 +112,14 @@ describe('useImageGenJobs', () => {
       assetId: 'asset_i1',
       succeededJobId: 'j_ok',
       failedJob: null,
+      externalFailure: false,
     })
     expect(result.current.stateForRef('set_001')).toEqual({
       activeJob: null,
       assetId: 'asset_other',
       succeededJobId: 'j_other',
       failedJob: null,
+      externalFailure: false,
     })
   })
 

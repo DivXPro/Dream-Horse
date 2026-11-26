@@ -204,6 +204,7 @@ function CharacterMentionView({ node, editor }: NodeViewProps) {
     const onScroll = (event: Event) => {
       const target = event.target
       if (target instanceof Node && cardRef.current?.contains(target)) return
+      if (target instanceof Element && target.closest('[data-dl-mention-aux]')) return
       close()
     }
     document.addEventListener('mousedown', onMouseDown, true)

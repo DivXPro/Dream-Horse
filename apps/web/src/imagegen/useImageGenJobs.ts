@@ -48,6 +48,12 @@ export type ImageGenClientConfig = {
   contentLanguage?: () => DramaContentLanguage | undefined
 }
 
+export type CreateImageJobOptions = {
+  agent?: boolean
+  beforeSubmit?: () => Promise<void>
+  prepareBody?: ((body: CreateImageJobBody) => Promise<CreateImageJobBody>) | undefined
+}
+
 type BeforeSubmit = () => Promise<void> | undefined
 
 /** View-specific submission and lookup over the workspace's shared image jobs. */
@@ -131,15 +137,16 @@ export function useImageGenJobs(config: ImageGenClientConfig | null) {
     }
   }, [store])
 
-  const createJob = useCallback((body: CreateImageJobBody, options?: { agent?: boolean; beforeSubmit?: () => Promise<void> }) =>
+  const createJob = useCallback((body: CreateImageJobBody, options?: CreateImageJobOptions) =>
     trackSubmission(body, async (c) => {
       if (options?.beforeSubmit) await options.beforeSubmit()
+      const preparedBody = options?.prepareBody ? await options.prepareBody(body) : body
       const submit = options?.agent === false ? createImageJob : createAgentJob
-      const contentLanguage = body.contentLanguage ?? c.contentLanguage?.()
+      const contentLanguage = preparedBody.contentLanguage ?? c.contentLanguage?.()
       return submit(
         c.baseUrl,
         c.dramaId,
-        contentLanguage ? { ...body, contentLanguage } : body,
+        contentLanguage ? { ...preparedBody, contentLanguage } : preparedBody,
         c.fetchFn ?? fetch,
       )
     }), [trackSubmission])

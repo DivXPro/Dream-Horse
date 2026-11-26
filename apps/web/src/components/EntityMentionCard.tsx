@@ -26,11 +26,11 @@ import type { EntityCardItem } from './EntityCardGrid.js'
 import { EntityEditDrawer } from './EntityEditDrawer.js'
 import { avatarPrompt } from './entityPrompts.js'
 import { useAppRuntime } from '../runtime.js'
-import { useSetImageUpload } from '../entities/useSetImageUpload.js'
 import { useImageGenJobs } from '../imagegen/useImageGenJobs.js'
 import { characterImageSlots, propImageSlots, setImageSlots, useEntityImageHistory } from '../imagegen/useEntityImageHistory.js'
 import { isThreeViewImageBinding } from '../imagegen/api.js'
 import { characterLookAssetId, saveCharacterStylingNote, updateCharacterLook } from '../entities/character-look.js'
+import { useSetImageUpload } from '../entities/useSetImageUpload.js'
 
 const FALLBACK_HEX = '#64748b'
 
@@ -60,7 +60,7 @@ export type EntityMentionCardProps =
 
 export type EntityCardImageJobs = Pick<
   ReturnType<typeof useImageGenJobs>,
-  'stateForRef' | 'createJob' | 'createLookJob' | 'createSetJob' | 'createEntityJob'
+  'stateForRef' | 'createJob' | 'createLookJob' | 'createSetJob' | 'createEntityJob' | 'providers' | 'defaultProvider'
 >
 
 export type EntityCardByIdProps = (
@@ -100,9 +100,9 @@ export function EntityCardById(props: EntityCardByIdProps) {
         ? (props as { setId: SetId }).setId
         : (props as { propId: PropId }).propId
   const { session, entityStore, assetStore, imageGen } = useAppRuntime()
+  const uploadSetImage = useSetImageUpload()
   const ownImageGenJobs = useImageGenJobs(props.imageJobs === undefined ? (imageGen ?? null) : null)
   const imageGenJobs = props.imageJobs ?? ownImageGenJobs
-  const uploadSetImage = useSetImageUpload()
   const { stateForRef } = imageGenJobs
   const [editing, setEditing] = useState(false)
 
@@ -486,6 +486,7 @@ export function EntityCardById(props: EntityCardByIdProps) {
     <div className={props.className} data-testid={props.testId}>
       <EntityCard
         item={imageHistory ? { ...item, imageHistory } : item}
+        inpaint={{ kind, jobs: imageGenJobs }}
         onEdit={() => setEditing(true)}
         onUpload={uploadMain}
         {...(kind === 'character'

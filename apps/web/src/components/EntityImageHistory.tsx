@@ -3,7 +3,7 @@ import { CaretLeft, CaretRight, Check, CircleNotch, ClockCounterClockwise, X } f
 import type { ReplaceEntityImageCommand } from '@dreamloom/script-core'
 import { Button } from '@/components/ui/button'
 import { IconSwap } from '@/components/ui/icon-swap'
-import { IconTooltipButton } from '@/components/ui/icon-tooltip'
+import { ImageOverlayButton } from '@/components/ui/icon-tooltip'
 import { useTranslation } from '@/i18n'
 import { errorText } from '@/i18n/ui-error.js'
 import { cn } from '@/lib/utils'
@@ -18,8 +18,6 @@ export type EntityCardImageHistory = {
 export function hasImageHistory(history: EntityCardImageHistory | undefined): history is EntityCardImageHistory {
   return !!history && history.versions.length >= (history.currentAssetId ? 2 : 1)
 }
-
-const pageButtonClass = 'h-(--thumb) w-full rounded-lg bg-transparent! text-white! hover:bg-white/15! disabled:opacity-25'
 
 function HistoryPhoto({ url, alt, attempt, onReady, onError }: {
   url: string
@@ -110,10 +108,10 @@ function HistoryReel({ history, previewId, saving, onPreview }: {
       style={{ gridTemplateColumns: pages > 1 ? 'var(--nav) minmax(0, 1fr) var(--nav)' : 'minmax(0, 1fr)' }}
     >
       {pages > 1 && (
-        <IconTooltipButton label={t('entity.imageHistory.newer')} aria-controls={stripId}
-          disabled={saving || page === 0} className={pageButtonClass} onClick={() => goToPage(page - 1)}>
+        <ImageOverlayButton label={t('entity.imageHistory.newer')} aria-controls={stripId}
+          disabled={saving || page === 0} className="justify-self-center" onClick={() => goToPage(page - 1)}>
           <CaretLeft />
-        </IconTooltipButton>
+        </ImageOverlayButton>
       )}
       <div id={stripId} className="grid min-w-0 justify-center gap-x-1"
         style={{ gridTemplateColumns: `repeat(${Math.min(pageSize, versions.length)}, minmax(0, var(--thumb)))` }}>
@@ -142,10 +140,10 @@ function HistoryReel({ history, previewId, saving, onPreview }: {
       </div>
       {pages > 1 && (
         <>
-          <IconTooltipButton label={t('entity.imageHistory.older')} aria-controls={stripId}
-            disabled={saving || page === pages - 1} className={pageButtonClass} onClick={() => goToPage(page + 1)}>
+          <ImageOverlayButton label={t('entity.imageHistory.older')} aria-controls={stripId}
+            disabled={saving || page === pages - 1} className="justify-self-center" onClick={() => goToPage(page + 1)}>
             <CaretRight />
-          </IconTooltipButton>
+          </ImageOverlayButton>
           <span role="status" className="col-span-full mt-0.5 text-center text-[10px] leading-3 font-medium text-white/90 tabular-nums">
             {page + 1} / {pages}
           </span>
@@ -226,22 +224,30 @@ export function EntityImageHistory({ history, slot, alt, children }: {
   }
 
   return (
-    <div ref={frame} className={cn('group group/image-actions absolute inset-0', available && '[&_[data-image-preview]]:top-12 pointer-coarse:[&_[data-image-preview]]:top-15')}>
+    <div ref={frame} tabIndex={available ? -1 : undefined} className={cn(
+      'group group/image-actions absolute inset-0 [--image-action-size:1.5rem] pointer-coarse:[--image-action-size:2.75rem]',
+      available && [
+        '[--image-action-step:calc(var(--image-action-size)+var(--spacing))]',
+        '[&_[role=tablist]]:max-w-[calc(100%-var(--spacing)*4-var(--image-action-step)*2)]',
+      ],
+    )}>
       {available && (
-        <div data-testid="image-history-actions" className="nodrag absolute top-2 right-2 z-20 flex items-center gap-1">
+        <div data-testid="image-history-actions" className={cn(
+          'nodrag absolute top-2 right-2 z-20 flex items-center gap-1',
+          !reviewing && 'image-hover-action group-has-[[data-image-preview]]/image-actions:right-[calc(var(--spacing)*2+var(--image-action-step))]',
+        )}>
           {preview && preview.assetId !== history.currentAssetId && (
-            <IconTooltipButton data-testid="image-history-apply" size="icon" side="bottom"
+            <ImageOverlayButton data-testid="image-history-apply" tone="confirm" side="bottom"
               label={t('entity.imageHistory.apply')} disabled={saving || !ready}
               aria-busy={saving || (!ready && !photoFailed)}
-              className="rounded-[9px] bg-white/95! text-neutral-900! shadow-sm hover:bg-white! pointer-coarse:size-11 motion-safe:animate-in motion-safe:fade-in motion-safe:duration-150"
+              className="motion-safe:animate-in motion-safe:fade-in motion-safe:duration-150"
               onClick={() => void apply()}>
               {saving ? <CircleNotch className="animate-spin" /> : <Check weight="bold" />}
-            </IconTooltipButton>
+            </ImageOverlayButton>
           )}
-          <IconTooltipButton data-testid="image-history-toggle" key="toggle" ref={trigger} size="icon"
-            label={t(reviewing ? 'common.cancel' : 'entity.imageHistory.open')} side={reviewing ? 'bottom' : 'left'}
+          <ImageOverlayButton data-testid="image-history-toggle" key="toggle" ref={trigger}
+            label={t(reviewing ? 'common.cancel' : 'entity.imageHistory.open')} side="bottom"
             aria-expanded={reviewing} aria-controls={reviewing ? id : undefined} disabled={saving} focusableWhenDisabled
-            className="rounded-[9px] border-white/20 bg-black/55! text-white! backdrop-blur-md hover:bg-black/75! pointer-coarse:size-11"
             onClick={() => {
               if (reviewing) setSelection(null)
               else {
@@ -250,7 +256,7 @@ export function EntityImageHistory({ history, slot, alt, children }: {
               }
             }}>
             <IconSwap state={reviewing ? 'b' : 'a'} iconA={<ClockCounterClockwise />} iconB={<X />} />
-          </IconTooltipButton>
+          </ImageOverlayButton>
         </div>
       )}
       {reviewing && preview ? (

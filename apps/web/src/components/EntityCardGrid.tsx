@@ -22,11 +22,12 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
-import { IconTooltipButton } from '@/components/ui/icon-tooltip'
+import { ImageOverlayButton } from '@/components/ui/icon-tooltip'
 import { ImageArea } from './ImageArea.js'
 import type { ImagePreviewItem } from './ImageArea.js'
 import { EntityImageHistory, hasImageHistory, type EntityCardImageHistory } from './EntityImageHistory.js'
 import { EntityMultiViewImage } from './EntityMultiViewImage.js'
+import { useEntityImageInpaint, type EntityCardInpaintConfig } from './EntityImageInpaint.js'
 import { ImageGenerationOverlay } from './ImageGenerationOverlay.js'
 import type { RefImageState } from '../imagegen/useImageGenJobs.js'
 import { isThreeViewImageBinding, type EntityImageBinding } from '../imagegen/api.js'
@@ -133,6 +134,7 @@ export type EntityCardItem = {
 
 export type EntityCardGridProps = {
   items: EntityCardItem[]
+  inpaint?: EntityCardInpaintConfig
   onEdit: (item: EntityCardItem) => void
   onUpload: (item: EntityCardItem, file: File) => void | Promise<void>
   /** Upload in the 服化道 tab (定妆照). Required for the tabs to render. */
@@ -269,7 +271,6 @@ function LookNoteEditor({
 }
 
 /** 生图 button: wired when the item carries a gen facet, placeholder otherwise.
- *  任务进行中,按钮背景渲染一条持续扫动的虚拟进度带(不反映真实百分比)。
  *  `busyTitle` 在生成未运行但被其他操作(上传)占用时禁用并给出原因。 */
 function GenButton({
   gen,
@@ -285,7 +286,8 @@ function GenButton({
   busyTitle?: string
 }) {
   const { t } = useTranslation()
-  const running = gen?.state.activeJob != null
+  const activeJob = gen?.state.activeJob
+  const running = activeJob != null
   const busy = busyTitle !== undefined
   const disabled = gen === undefined || running || busy || gen.disabledHint !== undefined
   const title =
@@ -298,29 +300,22 @@ function GenButton({
           : gen.disabledHint
   return (
     <Button
-      variant="outline"
+      variant={running ? 'secondary' : 'outline'}
       size="xs"
-      className={cn('relative overflow-hidden', className)}
+      className={cn(running && 'disabled:pointer-events-auto disabled:cursor-not-allowed disabled:bg-secondary disabled:opacity-100', className)}
       disabled={disabled}
+      aria-busy={running}
       {...(title !== undefined ? { title } : {})}
       data-testid={testId}
       onClick={gen !== undefined && !disabled ? gen.onGenerate : undefined}
     >
+      {!running && <Sparkles data-icon="inline-start" />}
+      {running ? t(`generationQueue.status.${activeJob.status}`) : label}
       {running && (
-        <span
-          aria-hidden
-          data-testid="gen-progress"
-          className="absolute inset-y-0 left-0 w-1/3 animate-[dl-gen-progress_1.4s_linear_infinite] bg-primary/20"
-        />
+        <span aria-hidden="true" className="dl-gen-dots">
+          <span /><span /><span />
+        </span>
       )}
-      <span className="relative z-10 inline-flex items-center gap-1">
-        {running ? (
-          <Loader2 data-icon="inline-start" className="animate-spin" />
-        ) : (
-          <Sparkles data-icon="inline-start" />
-        )}
-        {running ? t(`generationQueue.status.${gen!.state.activeJob!.status}`) : label}
-      </span>
     </Button>
   )
 }
@@ -330,7 +325,7 @@ function GenError({ gen, testId }: { gen: EntityCardGen; testId: string }) {
   const { t } = useTranslation()
   const [dismissedJobId, setDismissedJobId] = useState<string | null>(null)
   const failedJob = gen.state.failedJob
-  const open = failedJob !== null && gen.state.activeJob === null && dismissedJobId !== failedJob.id
+  const open = failedJob !== null && failedJob.request?.mode !== 'edit' && gen.state.activeJob === null && dismissedJobId !== failedJob.id
   const dismiss = () => {
     if (failedJob) setDismissedJobId(failedJob.id)
   }
@@ -368,6 +363,7 @@ function GenError({ gen, testId }: { gen: EntityCardGen; testId: string }) {
 export function EntityCard({
   item,
   overlayImageDetails = false,
+  inpaint,
   onEdit,
   onUpload,
   onUploadLook,
@@ -376,6 +372,7 @@ export function EntityCard({
 }: {
   item: EntityCardItem
   overlayImageDetails?: boolean
+  inpaint?: EntityCardInpaintConfig
   onEdit: (item: EntityCardItem) => void
   onUpload: (item: EntityCardItem, file: File) => void
   onUploadLook?: (item: EntityCardItem, file: File) => void
@@ -384,6 +381,7 @@ export function EntityCard({
   onDeleteImage?: (item: EntityCardItem) => void
 }) {
   const { t } = useTranslation()
+  const { renderButton: renderInpaint, dialog: inpaintDialog } = useEntityImageInpaint(item.id, inpaint)
   const fileInputRef = useRef<HTMLInputElement>(null)
   const lookInputRef = useRef<HTMLInputElement>(null)
   const multiViewInputRef = useRef<HTMLInputElement>(null)
@@ -413,7 +411,9 @@ export function EntityCard({
   }
   /** The active tab's 生图链 (look tab: 定妆照; main tab: 形象/堪景图). */
   const activeGen = lookActive ? item.look?.gen : item.gen
-  const failedGen = [activeGen, item.look?.gen, item.gen].find((gen) => gen?.state.externalFailure)
+  const failedGen = [activeGen, item.look?.gen, item.gen].find(
+    (gen) => gen?.state.externalFailure && gen.state.failedJob?.request?.mode !== 'edit',
+  )
   const externalFailure = !genRunning ? failedGen?.state.failedJob : null
   const statusSlot = bindingLabel((activeJob ?? externalFailure)?.request?.binding)
   const updatedMedia = useUpdatedMedia(item)
@@ -473,9 +473,10 @@ export function EntityCard({
               onClick={() => { selectedLookView.current = true }}
               aria-label={label}
               data-testid={`look-view-${value}-${item.id}`}
-              className="rounded-full px-1.5 py-0 text-[10px] leading-none text-white/80 hover:text-white data-active:text-black"
+              title={label}
+              className="min-w-0 rounded-full px-1.5 py-0 text-[10px] leading-none text-white/80 not-data-active:hover:text-white"
             >
-              {label}
+              <span className="truncate">{label}</span>
             </TabsTrigger>
           ))}
         </TabsList>
@@ -502,67 +503,64 @@ export function EntityCard({
       viewingThreeView && hasThreeView && look.onThreeViewDelete !== undefined
     const showStylingDelete =
       !viewingThreeView && look.imageUrl !== undefined && onDeleteLook !== undefined
-    if (!showThreeViewDelete && !showStylingDelete && !canReRollStyling && !canThreeView) {
+    const inpaintButton = lookImageUrl && renderInpaint(viewingThreeView ? 'three_view' : 'reference')
+    if (!inpaintButton && !showThreeViewDelete && !showStylingDelete && !canReRollStyling && !canThreeView) {
       return undefined
     }
     return (
-      <div className="nodrag absolute right-2 bottom-2 z-10 flex items-center gap-1 opacity-0 transition-opacity group-hover:opacity-100">
+      <div className="nodrag absolute right-2 bottom-2 z-10 flex items-center gap-1 opacity-0 transition-opacity focus-within:opacity-100 group-hover:opacity-100">
+        {inpaintButton}
         {showThreeViewDelete && (
-          <IconTooltipButton
+          <ImageOverlayButton
             label={t('entity.cardGrid.deleteThreeView')}
-            className="bg-black/50! text-white hover:bg-black/50! hover:text-white/60!"
             data-testid={`delete-three-view-${item.id}`}
             onClick={look.onThreeViewDelete}
           >
             <Trash2 />
-          </IconTooltipButton>
+          </ImageOverlayButton>
         )}
         {showStylingDelete && (
-          <IconTooltipButton
+          <ImageOverlayButton
             label={t('entity.cardGrid.deleteStyling')}
-            className="bg-black/50! text-white hover:bg-black/50! hover:text-white/60!"
             data-testid={`delete-styling-${item.id}`}
             onClick={() => onDeleteLook?.(item)}
           >
             <Trash2 />
-          </IconTooltipButton>
+          </ImageOverlayButton>
         )}
         {viewingThreeView ? (
           canThreeView && (
-            <IconTooltipButton
+            <ImageOverlayButton
               label={t(
                 hasThreeView
                   ? 'entity.cardGrid.rerollThreeView'
                   : 'entity.cardGrid.generateThreeView',
               )}
-              className="bg-black/50! text-white hover:bg-black/50! hover:text-white/60!"
               data-testid={`gen-three-view-${item.id}`}
               onClick={hasThreeView ? () => setThreeViewConfirm(true) : threeViewGen.onGenerate}
             >
               {hasThreeView ? <RefreshCw /> : <UsersThree />}
-            </IconTooltipButton>
+            </ImageOverlayButton>
           )
         ) : (
           <>
             {canReRollStyling && (
-              <IconTooltipButton
+              <ImageOverlayButton
                 label={t('entity.cardGrid.rerollStyling')}
-                className="bg-black/50! text-white hover:bg-black/50! hover:text-white/60!"
                 data-testid={`regen-styling-${item.id}`}
                 onClick={() => stylingGen.onGenerate()}
               >
                 <RefreshCw />
-              </IconTooltipButton>
+              </ImageOverlayButton>
             )}
             {!hasThreeView && canThreeView && (
-              <IconTooltipButton
+              <ImageOverlayButton
                 label={t('entity.cardGrid.generateThreeView')}
-                className="bg-black/50! text-white hover:bg-black/50! hover:text-white/60!"
                 data-testid={`gen-three-view-${item.id}`}
                 onClick={threeViewGen.onGenerate}
               >
                 <UsersThree />
-              </IconTooltipButton>
+              </ImageOverlayButton>
             )}
           </>
         )}
@@ -579,34 +577,34 @@ export function EntityCard({
     if (genRunning || uploadRunning) return undefined
     const mainGen = item.gen
     const canReRoll = mainGen !== undefined && mainGen.disabledHint === undefined
-    if (onDeleteImage === undefined && !canReRoll) return undefined
+    const inpaintButton = renderInpaint('main')
+    if (!inpaintButton && onDeleteImage === undefined && !canReRoll) return undefined
     return (
       <>
+        {inpaintButton}
         {onDeleteImage !== undefined && (
-          <IconTooltipButton
+          <ImageOverlayButton
             label={t('entity.cardGrid.deleteMainImage', { label: mainImageLabel })}
-            className="bg-black/50! text-white hover:bg-black/50! hover:text-white/60!"
             data-testid={`delete-image-${item.id}`}
             onClick={() => onDeleteImage(item)}
           >
             <Trash2 />
-          </IconTooltipButton>
+          </ImageOverlayButton>
         )}
         {canReRoll && (
-          <IconTooltipButton
+          <ImageOverlayButton
             label={t('entity.cardGrid.rerollMainImage', { label: mainImageLabel })}
-            className="bg-black/50! text-white hover:bg-black/50! hover:text-white/60!"
             data-testid={`regen-image-${item.id}`}
             onClick={() => mainGen!.onGenerate()}
           >
             <RefreshCw />
-          </IconTooltipButton>
+          </ImageOverlayButton>
         )}
       </>
     )
   })()
   const mainHoverActions = mainHoverActionButtons !== undefined ? (
-    <div className="nodrag absolute right-2 bottom-2 z-10 flex items-center gap-1 opacity-0 transition-opacity group-hover:opacity-100">
+    <div className="nodrag absolute right-2 bottom-2 z-10 flex items-center gap-1 opacity-0 transition-opacity focus-within:opacity-100 group-hover:opacity-100">
       {mainHoverActionButtons}
     </div>
   ) : undefined
@@ -622,6 +620,7 @@ export function EntityCard({
   const showSetViews = item.multiView !== undefined || item.topView !== undefined
     || hasImageHistory(item.imageHistory?.set_top_view) || hasImageHistory(item.imageHistory?.set_multi_view)
   const showNameOnImage = overlayImageDetails || item.placeholderVariant !== 'icon'
+  const imageClassName = cn('absolute inset-0', overlayImageDetails && 'entity-image-edge-shade')
   const renderMediaOverlay = (hasActiveImage: boolean) => (
     <>
       <ImageGenerationOverlay
@@ -729,19 +728,21 @@ export function EntityCard({
             : 'rounded-3xl shadow-sm transition-shadow hover:shadow-md',
         )}
       >
-        {/* 媒体区内嵌(Laper):四周留白 + 正方形 + rounded-2xl */}
+        {/* 在媒体区统一裁剪图片和 backdrop-filter，避免模糊层从圆角渗出。 */}
         <div className="p-2">
-          <div className="relative aspect-square w-full overflow-hidden rounded-2xl">
+          <div className="relative aspect-square w-full overflow-hidden rounded-2xl [clip-path:border-box]">
             {!lookActive && showSetViews ? (
               <EntityMultiViewImage
                 entityId={item.id}
                 name={item.name}
                 mainImageUrl={item.imageUrl}
+                imageClassName={imageClassName}
                 renderOverlay={renderMediaOverlay}
                 topView={item.topView ?? (item.multiView?.onGenerate ? { onGenerate: item.multiView.onGenerate } : {})}
                 multiView={item.multiView ?? {}}
                 busy={genRunning || uploadRunning}
                 mainActions={mainHoverActionButtons}
+                renderInpaint={renderInpaint}
                 history={item.imageHistory}
                 {...(item.topView?.onUpload !== undefined
                   ? { onUploadTop: () => topViewInputRef.current?.click() }
@@ -759,7 +760,7 @@ export function EntityCard({
                     <ImageArea
                       imageUrl={lookImageUrl ?? null}
                       alt={lookImageAlt}
-                      className="absolute inset-0"
+                      className={imageClassName}
                       {...(lookView === 'threeView'
                         ? { placeholder: t('entity.cardGrid.threeViewEmpty') }
                         : {})}
@@ -785,7 +786,7 @@ export function EntityCard({
                   <ImageArea
                     imageUrl={item.imageUrl}
                     alt={item.name}
-                    className="absolute inset-0"
+                    className={imageClassName}
                     {...(item.previewImages !== undefined
                       ? { previewImages: item.previewImages }
                       : {})}
@@ -1011,6 +1012,7 @@ export function EntityCard({
         </CardFooter>
       </Card>
       {/* 生图失败弹窗跟随当前 tab 的生成链(形象/定妆照/堪景图)。 */}
+      {inpaintDialog}
       {activeGen !== undefined && !activeGen.state.externalFailure && (
         <GenError gen={activeGen} testId={`entity-card-gen-error-${item.id}`} />
       )}
@@ -1052,6 +1054,7 @@ export function EntityCard({
  */
 export function EntityCardGrid({
   items,
+  inpaint,
   onEdit,
   onUpload,
   onUploadLook,
@@ -1068,6 +1071,7 @@ export function EntityCardGrid({
           key={item.id}
           item={item}
           overlayImageDetails
+          {...(inpaint !== undefined ? { inpaint } : {})}
           onEdit={onEdit}
           onUpload={onUpload}
           {...(onUploadLook !== undefined ? { onUploadLook } : {})}

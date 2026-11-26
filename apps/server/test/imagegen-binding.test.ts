@@ -38,7 +38,7 @@ function fakeProvider(): ImageGenProvider {
   return {
     id: 'fake',
     capabilities: {
-      modes: ['text_to_image'],
+      modes: ['text_to_image', 'edit'],
       sizeHandling: 'arbitrary',
       maxReferences: 4,
       supports: { seed: false, negativePrompt: false, watermark: false, mask: false, series: false },
@@ -265,6 +265,81 @@ describe('ImageGenService prompt composition', () => {
 })
 
 describe('ImageGenService binding application', () => {
+  test('inpainting a scout image updates that slot and keeps its derived views', async () => {
+    const source = await storeAsset({ db, storage }, { dramaId: WS, type: 'set_image', buffer: TINY_PNG, mimeType: 'image/png' })
+    await insertSet('set_inpaint', source.assetId, 'existing_multi', 'existing_top')
+
+    const job = await service.createJob(WS, {
+      prompt: '调整门的颜色', mode: 'edit', targetAssetType: 'set_image', referenceAssetIds: [source.assetId],
+      binding: { entity: 'set', entityId: 'set_inpaint', field: 'imageAssetId', expectedAssetId: source.assetId },
+    })
+
+    expect(job.status).toBe('succeeded')
+    expect((await db.select().from(sets).where(eq(sets.id, 'set_inpaint')))[0]).toMatchObject({
+      imageAssetId: job.assetIds?.[0], topViewAssetId: 'existing_top', multiViewAssetId: 'existing_multi',
+    })
+  })
+
+  test('a late inpaint result cannot overwrite a newer prop image', async () => {
+    const source = await storeAsset({ db, storage }, { dramaId: WS, type: 'prop_image', buffer: TINY_PNG, mimeType: 'image/png' })
+    await insertProp('prop_inpaint', source.assetId)
+    const queuedService = new ImageGenService({
+      db, storage, config: { providers: new Map([['fake', fakeProvider()]]), defaultProvider: 'fake' }, events: bus,
+    })
+    const job = await queuedService.createJob(WS, {
+      prompt: '调整表盘颜色', mode: 'edit', targetAssetType: 'prop_image', referenceAssetIds: [source.assetId],
+      binding: { entity: 'prop', entityId: 'prop_inpaint', field: 'imageAssetId', expectedAssetId: source.assetId },
+    })
+    await db.update(props).set({ imageAssetId: 'newer_prop_image' }).where(eq(props.id, 'prop_inpaint'))
+    await queuedService.advanceRunningJobs()
+
+    expect((await queuedService.getJob(WS, job.id))?.status).toBe('succeeded')
+    expect((await db.select().from(props).where(eq(props.id, 'prop_inpaint')))[0]?.imageAssetId).toBe('newer_prop_image')
+    expect(await versionsOf('prop_inpaint')).toEqual([])
+  })
+
+  test('inpainting a portrait keeps the local edit prompt', async () => {
+    const source = await storeAsset({ db, storage }, { dramaId: WS, type: 'character_avatar', buffer: TINY_PNG, mimeType: 'image/png' })
+    await insertCharacter('character_inpaint', source.assetId)
+
+    const job = await service.createJob(WS, {
+      prompt: '调整眼镜的颜色', mode: 'edit', targetAssetType: 'character_avatar', referenceAssetIds: [source.assetId],
+      binding: { entity: 'character', entityId: 'character_inpaint', field: 'avatarAssetId', expectedAssetId: source.assetId },
+    })
+
+    expect(job.status).toBe('succeeded')
+    expect(job.request).toMatchObject({ prompt: '调整眼镜的颜色' })
+    expect(job.request).not.toHaveProperty('composedPrompt')
+    expect((await db.select().from(characters).where(eq(characters.id, 'character_inpaint')))[0]?.avatarAssetId).toBe(job.assetIds?.[0])
+    expect(new Set(await versionsOf('character_inpaint'))).toEqual(new Set([
+      { slot: 'character_avatar', assetId: source.assetId },
+      { slot: 'character_avatar', assetId: job.assetIds?.[0] },
+    ]))
+  })
+
+  test('inpainting a costume reference leaves the other look assets and description intact', async () => {
+    const source = await storeAsset({ db, storage }, { dramaId: WS, type: 'character_styling', buffer: TINY_PNG, mimeType: 'image/png' })
+    const entityId = 'character_look_inpaint'
+    await insertCharacter(entityId, 'existing_portrait')
+    await syncDefaultLook(db, {
+      dramaId: WS, characterId: entityId, stylingNote: '旧外套',
+      referenceAssetId: source.assetId, threeViewAssetId: 'existing_three_view', createdAt: 1,
+    })
+
+    const job = await service.createJob(WS, {
+      prompt: '改纽扣颜色', mode: 'edit', targetAssetType: 'character_styling', referenceAssetIds: [source.assetId],
+      binding: { entity: 'character', entityId, field: 'lookAsset', lookAssetRole: 'reference', expectedAssetId: source.assetId },
+    })
+
+    expect(job.status).toBe('succeeded')
+    expect(await readDefaultLook(db, WS, entityId)).toMatchObject({
+      stylingNote: '旧外套', assets: [
+        { role: 'reference', assetId: job.assetIds?.[0] },
+        { role: 'three_view', assetId: 'existing_three_view' },
+      ],
+    })
+  })
+
   test('concurrent front generation and three-view replacement each apply their own image', async () => {
     const entityId = 'character_parallel_roles'
     await insertCharacter(entityId)

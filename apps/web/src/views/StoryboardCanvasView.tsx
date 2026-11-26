@@ -12,8 +12,7 @@ import { useAppRuntime } from '../runtime.js'
 import { CanvasShotCard } from '../components/CanvasShotCard.js'
 import { SceneScriptDialog } from '../components/SceneScriptDialog.js'
 import { StoryboardSketchSwitch } from '../components/StoryboardSketchSwitch.js'
-import { StoryboardInpaintDialog } from '../components/StoryboardInpaintDialog.js'
-import type { ImageInpaintSubmission } from '../components/ImageInpaintControls.js'
+import { ImageInpaintDialog, type ImageInpaintDialogSubmission } from '../components/ImageInpaintDialog.js'
 import { CARD_HEIGHT, CARD_WIDTH, panBy, shotCanvasPosition, zoomAt, type Viewport } from '../components/canvas-viewport.js'
 import { useImageGenJobs } from '../imagegen/useImageGenJobs.js'
 import { applyShotImageBinding } from '../imagegen/useShotBindingBackfill.js'
@@ -325,24 +324,15 @@ export function StoryboardCanvasView({
     })
   }
 
-  const applyInpaint = async (
-    { prompt, mask }: ImageInpaintSubmission,
-    imageSize: { width: number; height: number },
-  ) => {
+  const applyInpaint = async ({ prompt, size, prepareBody }: ImageInpaintDialogSubmission) => {
     if (!imageGen || !inpaintTarget || !inpaintShot || !canInpaint) return
     const { shotId, assetId } = inpaintTarget
-    const maskAssetId = mask ? (await assetStore.upload(mask.blob, 'production_image')).assetId : undefined
     const binding = { entity: 'shot' as const, entityId: shotId, sceneId: inpaintShot.sceneId, expectedAssetId: assetId }
-    const size = mask ?? imageSize
     const job = await imageJobs.createJob({
       prompt,
       mode: 'edit',
       referenceAssetIds: [assetId],
-      ...(maskAssetId !== undefined ? { maskAssetId } : {}),
-      size: {
-        width: Math.max(256, Math.min(4096, size.width)),
-        height: Math.max(256, Math.min(4096, size.height)),
-      },
+      size,
       targetAssetType: 'storyboard_shot',
       refId: shotId,
       binding,
@@ -356,6 +346,7 @@ export function StoryboardCanvasView({
           throw new UiError('production.nodes.inpaintFailed')
         }
       },
+      prepareBody,
     })
     const result = await waitForImageJob(imageGen, job)
     const resultAssetId = result.assetIds?.[0]
@@ -538,10 +529,12 @@ export function StoryboardCanvasView({
         </div>
       </div>
       {inpaintShot && inpaintTarget && (
-        <StoryboardInpaintDialog
+        <ImageInpaintDialog
           key={inpaintTarget.shotId}
-          shotId={inpaintTarget.shotId}
+          id={inpaintTarget.shotId}
           imageUrl={assetStore.url(inpaintTarget.assetId)}
+          assetStore={assetStore}
+          maxReferences={capabilities?.maxReferences ?? 1}
           onClose={closeInpaint}
           onApply={applyInpaint}
         />

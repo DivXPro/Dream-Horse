@@ -1264,6 +1264,7 @@ export const ko: typeof zhCN = {
       inpaint: '인페인팅',
       inpaintPrompt: '인페인팅 프롬프트',
       inpaintPromptPlaceholder: '수정할 내용을 입력하세요(마스크는 선택 사항)…',
+      inpaintReferenceFormats: 'PNG, JPEG 또는 WebP 이미지를 선택하세요',
       inpaintResultName: '인페인팅 {{index}}',
       inpaintHint: '수정할 영역을 칠하세요',
       inpaintBrushSize: '브러시 크기',

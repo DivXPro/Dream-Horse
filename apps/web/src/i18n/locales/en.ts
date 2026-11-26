@@ -1266,6 +1266,7 @@ export const en: typeof zhCN = {
       inpaint: 'Inpaint',
       inpaintPrompt: 'Inpaint prompt',
       inpaintPromptPlaceholder: 'Describe the edit (mask optional)…',
+      inpaintReferenceFormats: 'Choose a PNG, JPEG, or WebP image',
       inpaintResultName: 'Inpaint {{index}}',
       inpaintHint: 'Paint the area to change',
       inpaintBrushSize: 'Brush size',

@@ -1250,6 +1250,7 @@ export const ja: typeof zhCN = {
       inpaint: 'インペイント',
       inpaintPrompt: 'インペイントプロンプト',
       inpaintPromptPlaceholder: '変更内容を入力（マスクは任意）…',
+      inpaintReferenceFormats: 'PNG、JPEG、WebP の画像を選択してください',
       inpaintResultName: 'インペイント {{index}}',
       inpaintHint: '変更する範囲を塗ってください',
       inpaintBrushSize: 'ブラシサイズ',

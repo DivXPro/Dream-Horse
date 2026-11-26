@@ -18,9 +18,9 @@ import { EntityListTable } from '../components/EntityListTable.js'
 import { useAppRuntime } from '../runtime.js'
 import { useTranslation } from '@/i18n/index.js'
 import { errorText } from '@/i18n/ui-error.js'
-import { useSetImageUpload } from '../entities/useSetImageUpload.js'
 import { useImageGenJobs } from '../imagegen/useImageGenJobs.js'
 import { setImageSlots, useEntityImageHistory } from '../imagegen/useEntityImageHistory.js'
+import { useSetImageUpload } from '../entities/useSetImageUpload.js'
 
 /**
  * Sets overview + 清单: a field-mapped sibling of CharactersView. Sets have
@@ -278,6 +278,7 @@ export function SetsView() {
         ) : (
           <EntityCardGrid
             items={items}
+            inpaint={{ kind: 'set', jobs: imageGenJobs }}
             onEdit={(item) => setEditingId(item.id)}
             onUpload={(item, file) => uploadSetImage(item.id as SetId, 'scout', file)}
             onDeleteImage={deleteImage}

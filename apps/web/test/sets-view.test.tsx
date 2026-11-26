@@ -534,11 +534,9 @@ test.each([
   ['布景总览', <SetsView />],
   ['布景卡片', <EntityCardById kind="set" setId={'set_001' as SetId} />],
 ] as const)('%s 首次上传或重复选择同一俯视图保留多视角，更换俯视图后清除多视角', async (_label, view) => {
-  const runtime = createTestRuntime()
-  runtime.imageGen = { baseUrl: '/api', dramaId: runtime.dramaId, fetchFn: makeImageGenFetch([]) }
+  const { runtime } = renderWithRuntime(view)
   const set = runtime.entityStore.getSet('set_001')!
-  runtime.entityStore.upsertSet({ ...set, imageAssetId: 'scout', multiViewAssetId: 'multi' })
-  render(<AppRuntimeContext.Provider value={runtime}>{view}</AppRuntimeContext.Provider>)
+  act(() => runtime.entityStore.upsertSet({ ...set, imageAssetId: 'scout', multiViewAssetId: 'multi' }))
   const input = await screen.findByTestId('top-view-input-set_001')
   const upload = vi.spyOn(runtime.assetStore, 'upload')
   for (const [assetId, expectedMulti] of [['top', 'multi'], ['top', 'multi'], ['another-top', undefined]] as const) {

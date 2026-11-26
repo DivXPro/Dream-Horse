@@ -54,13 +54,15 @@ export function useImageInpaint(open: boolean) {
   return { prompt, setPrompt, brushPercent, setBrushPercent, hasMask, setHasMask, submitting, canvasRef, apply }
 }
 
-export function ImageInpaintControls({ id, editor, disabled, onApply, onCancel, className }: {
+export function ImageInpaintControls({ id, editor, disabled, onApply, onCancel, className, attachments, leadingAction }: {
   id: string
   editor: ReturnType<typeof useImageInpaint>
   disabled: boolean
   onApply: ApplyInpaint
   onCancel(): void
   className?: string
+  attachments?: React.ReactNode
+  leadingAction?: React.ReactNode
 }) {
   const { t } = useTranslation()
   const applyLabel = t('production.nodes.inpaintApply')
@@ -86,7 +88,9 @@ export function ImageInpaintControls({ id, editor, disabled, onApply, onCancel, 
         rows={1}
         onChange={(event) => editor.setPrompt(event.target.value)}
       />
+      {attachments}
       <div className="mt-0.5 flex h-9 items-center gap-0.5 px-0.5">
+        {leadingAction}
         <label title={brushLabel} className="flex h-7 items-center gap-2 px-2 text-muted-foreground">
           <span aria-hidden="true" className="flex size-5 shrink-0 items-center justify-center rounded-full border border-dashed border-border/80 bg-background/35">
             <span

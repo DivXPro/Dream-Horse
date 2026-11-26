@@ -1264,6 +1264,7 @@ export const pt: typeof zhCN = {
       inpaint: 'Retoque localizado',
       inpaintPrompt: 'Instrução de retoque',
       inpaintPromptPlaceholder: 'Descreva a alteração (máscara opcional)…',
+      inpaintReferenceFormats: 'Escolha uma imagem PNG, JPEG ou WebP',
       inpaintResultName: 'Retoque {{index}}',
       inpaintHint: 'Pinte a área que deseja alterar',
       inpaintBrushSize: 'Tamanho do pincel',

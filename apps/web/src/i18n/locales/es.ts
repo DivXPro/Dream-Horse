@@ -1264,6 +1264,7 @@ export const es: typeof zhCN = {
       inpaint: 'Retoque por zonas',
       inpaintPrompt: 'Instrucciones de retoque',
       inpaintPromptPlaceholder: 'Describe el cambio (máscara opcional)…',
+      inpaintReferenceFormats: 'Elige una imagen PNG, JPEG o WebP',
       inpaintResultName: 'Retoque {{index}}',
       inpaintHint: 'Pinta la zona que quieras cambiar',
       inpaintBrushSize: 'Tamaño del pincel',

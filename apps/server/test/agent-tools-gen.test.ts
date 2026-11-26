@@ -24,6 +24,7 @@ import { buildAgentTools } from '@dreamloom/agent-runtime/agent/tools/registry'
 import type { AgentToolContext } from '@dreamloom/agent-runtime/agent/tools/registry'
 import type { ImageGenProvider } from '../src/imagegen/types.js'
 import { ImageGenService } from '../src/imagegen/service.js'
+import { listEntityImageVersions } from '../src/imagegen/history.js'
 import type { VideoGenProvider, VideoGenRequest } from '../src/videogen/types.js'
 import {
   defaultLookId,
@@ -338,6 +339,154 @@ describe('generation / assets / preferences tools', () => {
     expect(result.json()).toMatchObject({ error: { code: 'REFERENCE_REQUIRED' } })
   })
 
+  test('three-view requests wait for the current front costume job to finish applying', async () => {
+    const characterId = 'character_gen_front_in_progress'
+    await insertCharacter(characterId)
+    await saveTestPortrait(characterId)
+    const oldFront = await storeAsset({ db: app.db, storage: app.storage }, {
+      dramaId: WS, type: 'character_styling', buffer: TINY_PNG, mimeType: 'image/png',
+    })
+    await insertDefaultLook(characterId, oldFront.assetId)
+    const { jobId } = await callTool('generate_character_image', { characterId, slot: 'styling' }) as { jobId: string }
+    const submit = (generic = false) => app.inject({
+      method: 'POST',
+      url: `/api/dramas/${WS}/image-gen/${generic ? 'jobs' : 'character-look-jobs'}`,
+      payload: generic ? {
+        prompt: '三视图', mode: 'image_to_image', targetAssetType: 'character_styling',
+        referenceAssetIds: [oldFront.assetId],
+        binding: { entity: 'character', entityId: characterId, field: 'lookAsset', lookAssetRole: 'three_view' },
+      } : { characterId, kind: 'three_view' },
+    })
+    const expectBlocked = async (response: Awaited<ReturnType<typeof submit>>) => {
+      expect(response.statusCode).toBe(409)
+      expect(response.json()).toMatchObject({ error: { code: 'REFERENCE_IN_PROGRESS', blockingJobId: jobId } })
+    }
+    await expectBlocked(await submit())
+    await expectBlocked(await submit(true))
+    await expect(callTool('generate_character_image', { characterId, slot: 'three_view' }))
+      .rejects.toThrow(jobId)
+
+    let finishGeneration!: () => void
+    let finishUpload!: () => void
+    const generation = new Promise<void>((resolve) => { finishGeneration = resolve })
+    const upload = new Promise<void>((resolve) => { finishUpload = resolve })
+    const provider = app.imageGen.providers.get('fake')!
+    const generate = provider.generate.bind(provider)
+    const providerSpy = vi.spyOn(provider, 'generate').mockImplementationOnce(async (request) => {
+      await generation
+      return generate(request)
+    })
+    const put = app.storage.put.bind(app.storage)
+    const storageSpy = vi.spyOn(app.storage, 'put').mockImplementationOnce(async (...args) => {
+      await upload
+      await put(...args)
+    })
+    const worker = advanceImages()
+    try {
+      await vi.waitFor(() => expect(providerSpy).toHaveBeenCalled())
+      expect((await imageService().getJob(WS, jobId))?.status).toBe('running')
+      await expectBlocked(await submit())
+
+      finishGeneration()
+      await vi.waitFor(() => expect(storageSpy).toHaveBeenCalled())
+      expect((await imageService().getJob(WS, jobId))?.status).toBe('finalizing')
+      await expectBlocked(await submit())
+    } finally {
+      finishGeneration()
+      finishUpload()
+      await worker
+      providerSpy.mockRestore()
+      storageSpy.mockRestore()
+    }
+
+    const finished = await imageService().getJob(WS, jobId)
+    expect(finished?.status).toBe('succeeded')
+    expect(finished?.assetIds?.[0]).not.toBe(oldFront.assetId)
+    const result = await submit()
+    expect(result.statusCode).toBe(200)
+    expect(result.json().job.request.referenceAssetIds).toEqual(finished?.assetIds)
+    await advanceImages()
+  })
+
+  test('a queued three-view never starts on the old front if a new front job is submitted', async () => {
+    const characterId = 'character_gen_queued_three_view'
+    await insertCharacter(characterId)
+    await saveTestPortrait(characterId)
+    const oldFront = await storeAsset({ db: app.db, storage: app.storage }, {
+      dramaId: WS, type: 'character_styling', buffer: TINY_PNG, mimeType: 'image/png',
+    })
+    await insertDefaultLook(characterId, oldFront.assetId)
+    const threeView = await callTool('generate_character_image', { characterId, slot: 'three_view' }) as { jobId: string }
+    await callTool('generate_character_image', { characterId, slot: 'styling' })
+    await advanceImages()
+
+    expect(await imageService().getJob(WS, threeView.jobId)).toMatchObject({
+      status: 'failed', error: { code: 'REFERENCE_IN_PROGRESS' },
+    })
+    expect((await readDefaultLook(app.db, WS, characterId))?.assets.map(({ role }) => role)).toEqual(['reference'])
+  })
+
+  test.each([
+    { phase: 'loading its reference', errorCode: 'REFERENCE_IN_PROGRESS' },
+    { phase: 'waiting on the provider', errorCode: 'REFERENCE_CHANGED' },
+  ])('a three-view cannot apply an old front after an update starts while $phase', async ({ phase, errorCode }) => {
+    const characterId = `character_gen_overlap_${errorCode.toLowerCase()}`
+    await insertCharacter(characterId)
+    await saveTestPortrait(characterId)
+    const oldFront = await storeAsset({ db: app.db, storage: app.storage }, {
+      dramaId: WS, type: 'character_styling', buffer: TINY_PNG, mimeType: 'image/png',
+    })
+    await insertDefaultLook(characterId, oldFront.assetId)
+    const threeView = await callTool('generate_character_image', { characterId, slot: 'three_view' }) as { jobId: string }
+
+    let releaseThreeView!: () => void
+    const paused = new Promise<void>((resolve) => { releaseThreeView = resolve })
+    const provider = app.imageGen.providers.get('fake')!
+    const generate = provider.generate.bind(provider)
+    const providerSpy = vi.spyOn(provider, 'generate')
+    const read = app.storage.get.bind(app.storage)
+    const storageSpy = vi.spyOn(app.storage, 'get')
+    if (phase === 'loading its reference') {
+      storageSpy.mockImplementationOnce(async (assetId) => {
+        const bytes = await read(assetId)
+        await paused
+        return bytes
+      })
+    } else {
+      providerSpy.mockImplementationOnce(async (request) => {
+        await paused
+        return generate(request)
+      })
+    }
+
+    const worker = advanceImages()
+    try {
+      if (phase === 'loading its reference') {
+        await vi.waitFor(() => expect(storageSpy).toHaveBeenCalled())
+      } else {
+        await vi.waitFor(() => expect(providerSpy).toHaveBeenCalled())
+      }
+      const styling = await callTool('generate_character_image', { characterId, slot: 'styling' }) as { jobId: string }
+      if (phase === 'waiting on the provider') {
+        await advanceImages()
+        expect((await imageService().getJob(WS, styling.jobId))?.status).toBe('succeeded')
+      }
+      releaseThreeView()
+      await worker
+      if (phase === 'loading its reference') expect(providerSpy).not.toHaveBeenCalled()
+      expect(await imageService().getJob(WS, threeView.jobId)).toMatchObject({
+        status: 'failed', error: { code: errorCode },
+      })
+      expect((await readDefaultLook(app.db, WS, characterId))?.assets.map(({ role }) => role)).toEqual(['reference'])
+    } finally {
+      releaseThreeView()
+      await worker
+      providerSpy.mockRestore()
+      storageSpy.mockRestore()
+      await advanceImages()
+    }
+  })
+
   test('generate_character_image(styling) without an avatar is rejected', async () => {
     await insertCharacter('character_gen_2')
     await expect(
@@ -383,7 +532,10 @@ describe('generation / assets / preferences tools', () => {
     const { assetId: scout } = await storeAsset({ db: app.db, storage: app.storage }, {
       dramaId: WS, type: 'set_image', mimeType: 'image/png', buffer: TINY_PNG,
     })
-    await app.db.update(sets).set({ imageAssetId: scout }).where(eq(sets.id, setId))
+    const { assetId: uploadedMulti } = await storeAsset({ db: app.db, storage: app.storage }, {
+      dramaId: WS, type: 'set_image', mimeType: 'image/png', buffer: TINY_PNG,
+    })
+    await app.db.update(sets).set({ imageAssetId: scout, multiViewAssetId: uploadedMulti }).where(eq(sets.id, setId))
     await expect(callTool('generate_set_image', { setId, slot: 'multi_view' })).rejects.toThrow(/俯视布局图/)
 
     const topJob = await callTool('generate_set_image', { setId, slot: 'top_view' }) as { jobId: string }
@@ -391,6 +543,7 @@ describe('generation / assets / preferences tools', () => {
     const [afterTop] = await app.db.select().from(sets).where(eq(sets.id, setId))
     const top = afterTop?.topViewAssetId
     expect(top).toMatch(/^asset_/)
+    expect(afterTop?.multiViewAssetId).toBe(uploadedMulti)
     const [submittedTop] = await app.db.select().from(imageGenJobs).where(eq(imageGenJobs.id, topJob.jobId))
     expect(submittedTop?.requestJson).toMatchObject({
       prompt: expect.stringContaining('正俯视'),
@@ -454,6 +607,11 @@ describe('generation / assets / preferences tools', () => {
       id: defaultThreeViewAssetRowId(characterId), dramaId: WS, lookId: defaultLookId(characterId),
       assetId: threeView.assetId, role: 'three_view', sortOrder: 1, createdAt: 1,
     })
+    const otherThreeView = await storeAsset(storage, { dramaId: WS, type: 'character_styling', mimeType: 'image/png', buffer: TINY_PNG })
+    await app.db.insert(characterLookAssets).values({
+      id: 'lookasset_extra_3v', dramaId: WS, lookId: defaultLookId(characterId),
+      assetId: otherThreeView.assetId, role: 'three_view', sortOrder: 2, createdAt: 1,
+    })
     const jobsBefore = await app.db.select({ id: imageGenJobs.id }).from(imageGenJobs)
     const command = { entityId: characterId, slot: 'character_styling', assetId: replacement.assetId }
     await expect(callTool('replace_entity_image', command)).resolves.toMatchObject({ assetId: replacement.assetId })
@@ -461,6 +619,9 @@ describe('generation / assets / preferences tools', () => {
     const look = await readDefaultLook(app.db, WS, characterId)
     expect(look?.stylingNote).toBe('黑色外套')
     expect(look?.assets).toEqual([{ assetId: replacement.assetId, role: 'reference', sortOrder: 0 }])
+    const versions = await listEntityImageVersions(app.db, WS, 'character', characterId)
+    expect(new Set(versions.filter((v) => v.slot === 'character_three_view').map((v) => v.assetId)))
+      .toEqual(new Set([threeView.assetId, otherThreeView.assetId]))
     expect(await app.db.select({ id: imageGenJobs.id }).from(imageGenJobs)).toEqual(jobsBefore)
   })
 

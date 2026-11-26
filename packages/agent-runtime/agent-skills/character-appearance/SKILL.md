@@ -1,6 +1,6 @@
 ---
 name: character-appearance
-description: Use when 用户要求生成、完善或重写角色形象描述/外貌设定（捏脸），或依据剧本、故事为角色定妆。从剧作取材，按九维度展开为具体、有辨识度、可稳定复现的视觉描述，并正确写入 appearance / look.stylingNote 等字段。
+description: Use when 用户要求生成、完善或重写角色形象描述/外貌设定（捏脸），依据剧本、故事为角色定妆，或生成、更新角色正面定妆照或三视图。从剧作取材，按九维度展开为具体、有辨识度、可稳定复现的视觉描述，并正确写入 appearance / look.stylingNote 等字段。
 metadata:
   version: "1.0.0"
 ---
@@ -18,7 +18,7 @@ metadata:
 3. 把叙事信息翻译成视觉决策：性格与命运决定骨相气质底盘，身份职业决定妆容姿态，时代地域决定面孔与发型基准；按九维度逐维展开，质量线见 dimensions.md。
 4. 写入前读取[字段与工具规范](references/system-operation.md)，按映射把各维度落到 appearance / look.stylingNote / 独立字段。生成或重写 `look.stylingNote` 时，检查每条描述是否能在该角色的单人定妆照中独立呈现。将合影、靠车等剧情动作提炼成角色自身的姿态。
 5. 用 `upsert_character` 只传要修改的字段。增补时保留已有内容，重写时只替换用户明确要求重写的内容。
-6. 用户明确提出生图时才用 `generate_character_image`。生成服化道图片默认选 `slot: styling`，生成单人正面全身定妆照。用户明确要求三视图时选 `slot: three_view`，先确保角色已有正面定妆照。服务端根据已保存的资料构图并自动回填。
+6. 用户明确提出生图时才用 `generate_character_image`。生成服化道图片默认选 `slot: styling`，生成单人正面全身定妆照。用户明确要求三视图时选 `slot: three_view`。三视图依赖当前正面定妆照，定妆照正在更新时先等回填，再提交三视图。按[生图工具规范](references/system-operation.md)查询前置任务并核对回填。
 
 ## Quick Reference
 
@@ -27,7 +27,7 @@ metadata:
 | 生成或重写角色形象描述 | 两份 references |
 | 只调整妆容/服装/姿态等服化道 | `references/system-operation.md` + dimensions.md 妆容/姿态两维 |
 | 局部微调（加识别标记、改发型） | `references/system-operation.md`；维度密度参考 dimensions.md |
-| 生形象图 / 定妆照 | `references/system-operation.md` |
+| 生形象图 / 定妆照 / 三视图 | `references/system-operation.md` |
 
 ## Common Mistakes
 

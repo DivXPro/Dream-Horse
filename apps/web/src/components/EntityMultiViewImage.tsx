@@ -12,7 +12,7 @@ import {
 } from '@/components/ui/alert-dialog'
 import { IconSwap } from '@/components/ui/icon-swap'
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
-import { IconTooltipButton } from '@/components/ui/icon-tooltip'
+import { ImageOverlayButton } from '@/components/ui/icon-tooltip'
 import { ImageArea } from './ImageArea.js'
 import { EntityImageHistory } from './EntityImageHistory.js'
 import type { EntityCardItem, EntityCardMultiView } from './EntityCardGrid.js'
@@ -22,24 +22,28 @@ export function EntityMultiViewImage({
   entityId,
   name,
   mainImageUrl,
+  imageClassName,
+  renderOverlay,
   topView,
   multiView,
   busy,
   mainActions,
+  renderInpaint,
   onUploadTop,
   onUploadMulti,
   history,
-  renderOverlay,
 }: {
   entityId: string
   name: string
   mainImageUrl: string | undefined
-  history: EntityCardItem['imageHistory']
+  imageClassName: string
   renderOverlay: (hasActiveImage: boolean) => React.ReactNode
+  history: EntityCardItem['imageHistory']
   topView: EntityCardMultiView
   multiView: EntityCardMultiView
   busy: boolean
   mainActions?: React.ReactNode
+  renderInpaint?: (slot: 'top' | 'multi') => React.ReactNode
   onUploadTop?: () => void
   onUploadMulti?: () => void
 }) {
@@ -106,9 +110,10 @@ export function EntityMultiViewImage({
             onClick={() => { selectedView.current = true }}
             aria-label={label}
             data-testid={testId}
-            className="rounded-full px-1.5 py-0 text-[10px] leading-none text-white/80 hover:text-white data-active:text-black"
+            title={label}
+            className="min-w-0 rounded-full px-1.5 py-0 text-[10px] leading-none text-white/80 not-data-active:hover:text-white"
           >
-            {label}
+            <span className="truncate">{label}</span>
           </TabsTrigger>
         ))}
       </TabsList>
@@ -132,39 +137,37 @@ export function EntityMultiViewImage({
   const actions = busy ? undefined : (
     <div className="nodrag absolute right-2 bottom-2 z-10 flex items-center gap-1 opacity-0 transition-opacity focus-within:opacity-100 group-hover:opacity-100">
       {view === 'main' && mainActions}
+      {view !== 'main' && activeHasImage && renderInpaint?.(activeKind)}
       {activeFacet !== undefined && activeHasImage && activeFacet.onDelete !== undefined && (
-        <IconTooltipButton
+        <ImageOverlayButton
           label={t('entity.multiView.deleteView', { label: activeLabel })}
-          className="bg-black/50! text-white hover:bg-black/50! hover:text-white/60!"
           data-testid={`delete-${activeKind}-view-${entityId}`}
           onClick={activeFacet.onDelete}
         >
           <Trash2 />
-        </IconTooltipButton>
+        </ImageOverlayButton>
       )}
       {activeFacet !== undefined && activeUpload !== undefined && (
-        <IconTooltipButton
+        <ImageOverlayButton
           label={t('entity.multiView.uploadView', { label: activeLabel })}
-          className="bg-black/50! text-white hover:bg-black/50! hover:text-white/60!"
           data-testid={`upload-${activeKind}-view-${entityId}`}
           onClick={activeUpload}
         >
           <ImageUp />
-        </IconTooltipButton>
+        </ImageOverlayButton>
       )}
       {activeFacet.onGenerate && (
-        <IconTooltipButton
+        <ImageOverlayButton
           label={
             activeHasImage
               ? t('entity.multiView.ariaRegenView', { label: activeLabel })
               : t('entity.multiView.ariaGenerateView', { label: activeLabel })
           }
-          className="bg-black/50! text-white hover:bg-black/50! hover:text-white/60!"
           data-testid={`gen-${activeKind}-view-${entityId}`}
           onClick={() => requestGenerate(activeKind!)}
         >
           <IconSwap state={activeHasImage ? 'a' : 'b'} iconA={<RefreshCw />} iconB={<Images />} />
-        </IconTooltipButton>
+        </ImageOverlayButton>
       )}
     </div>
   )
@@ -177,7 +180,7 @@ export function EntityMultiViewImage({
           imageUrl={imageUrl}
           alt={imageAlt}
           placeholder={t('entity.multiView.emptyView', { label: viewLabel })}
-          className="absolute inset-0"
+          className={imageClassName}
           previewImages={previewImages}
           collectionTitle={name}
           badge={badge}

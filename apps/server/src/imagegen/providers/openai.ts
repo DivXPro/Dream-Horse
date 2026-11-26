@@ -102,7 +102,7 @@ export function createOpenAIImageProvider(config: OpenAIImageProviderConfig): Im
         return { kind: 'completed', images: await readImages(body.data, fetchFn) }
       }
 
-      // Edits: multipart with image parts + optional mask (white = edit area).
+      // Edits: multipart with image parts + optional alpha mask (transparent = edit area).
       const form = new FormData()
       form.append('model', model)
       form.append('prompt', request.prompt)

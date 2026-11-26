@@ -1264,6 +1264,7 @@ export const fr: typeof zhCN = {
       inpaint: 'Retouche locale',
       inpaintPrompt: 'Consigne de retouche locale',
       inpaintPromptPlaceholder: 'Décrivez la retouche (masque facultatif)…',
+      inpaintReferenceFormats: 'Choisissez une image PNG, JPEG ou WebP',
       inpaintResultName: 'Retouche locale {{index}}',
       inpaintHint: 'Peignez la zone à modifier',
       inpaintBrushSize: 'Taille du pinceau',

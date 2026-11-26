@@ -382,6 +382,7 @@ export function CharactersView() {
         ) : (
           <EntityCardGrid
             items={items}
+            inpaint={{ kind: 'character', jobs: imageGenJobs }}
             onEdit={(item) => setEditingId(item.id)}
             onUpload={uploadAvatar}
             onUploadLook={uploadStyling}

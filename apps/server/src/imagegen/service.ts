@@ -2,6 +2,7 @@ import { and, asc, desc, eq, inArray, isNotNull, isNull, lte, or } from 'drizzle
 import { createId, isDramaContentLanguage } from '@dreamloom/script-core'
 import type { DramaContentLanguage } from '@dreamloom/script-core'
 import type { Db } from '../db/index.js'
+import { readDefaultLook } from '../entities/looks.js'
 import {
   AVATAR_COMPOSITION_NOTE,
   IMAGE_BRIEF_LABELS,
@@ -30,7 +31,7 @@ import {
 } from '../job-execution.js'
 import { createEntityImageBindingApplier, parseEntityImageBinding } from './binding.js'
 import type { EntityImageBinding } from './binding.js'
-import { CHARACTER_LOOK_SUBJECT_SCOPE, isCharacterLookBinding } from './character-look.js'
+import { assertFrontCostumeIdle, CHARACTER_LOOK_SUBJECT_SCOPE, isCharacterLookBinding } from './character-look.js'
 import { ImageGenError, isImageGenError } from './errors.js'
 import type { ImageGenEnvConfig } from './index.js'
 import type { ImageGenMode, ImageGenRequest, ImageGenResult } from './types.js'
@@ -201,8 +202,8 @@ const MODES: ImageGenMode[] = ['text_to_image', 'image_to_image', 'edit']
 export const IMAGE_GEN_MAX_RUNNING_PER_DRAMA = 2
 
 /**
- * 读取路由和后台 sweep 会各自新建 Service，但共享同一个 Db。按 Db 串行化
- * “查运行数 + 抢占排队任务”，避免同一进程内两路调度同时越过并发上限。
+ * 读取路由和后台 sweep 共享 Db。按 Db 串行化并发配额检查、角色造型任务的
+ * 提交，以及三视图开始生成和回填时的依赖校验。
  */
 const admissionLocks = new WeakMap<object, Promise<void>>()
 
@@ -267,6 +268,18 @@ export class ImageGenService implements GenJobAdvancer {
     return provider
   }
 
+  private async assertThreeViewSource(
+    dramaId: string, characterId: string, request: Pick<PersistedRequest, 'mode' | 'referenceAssetIds'>,
+  ): Promise<void> {
+    await assertFrontCostumeIdle(this.deps.db, dramaId, characterId)
+    if (request.mode !== 'image_to_image') return
+    const look = await readDefaultLook(this.deps.db, dramaId, characterId)
+    const front = look?.assets.find((asset) => asset.role === 'reference')
+    if (!front || front.assetId !== request.referenceAssetIds[0]) {
+      throw new ImageGenError('REFERENCE_CHANGED', 'The front costume reference changed. Submit the three-view request again using the current reference.')
+    }
+  }
+
   async createJob(dramaId: string, body: unknown): Promise<JobDto> {
     const b = body as Record<string, unknown>
     if (typeof b !== 'object' || b === null) throw new ImageGenError('INVALID_REQUEST', 'job body must be an object')
@@ -311,6 +324,14 @@ export class ImageGenService implements GenJobAdvancer {
     }
     let brief = b['brief'] !== undefined && b['brief'] !== null ? parseImageBrief(b['brief']) : undefined
     const binding = parseEntityImageBinding(b['binding'])
+    if (binding && 'field' in binding && binding.expectedAssetId !== undefined && (
+      mode !== 'edit' || referenceAssetIds[0] !== binding.expectedAssetId || referenceMissingPolicy !== undefined
+    )) {
+      throw new ImageGenError('INVALID_REQUEST', 'An image edit must use binding.expectedAssetId as its first reference')
+    }
+    if (isCharacterLookBinding(binding) && binding.lookAssetRole === 'three_view') {
+      await assertFrontCostumeIdle(this.deps.db, dramaId, binding.entityId)
+    }
     if (b['contentLanguage'] !== undefined && !isDramaContentLanguage(b['contentLanguage'])) {
       throw new ImageGenError('INVALID_REQUEST', 'contentLanguage must be a supported language')
     }
@@ -326,7 +347,7 @@ export class ImageGenService implements GenJobAdvancer {
     const keptReferenceIndexes: number[] = []
     let missingReferenceCount = 0
     for (const [index, assetId] of referenceAssetIds.entries()) {
-      const row = (await this.deps.db.select().from(assets).where(eq(assets.id, assetId)))[0]
+      const row = (await this.deps.db.select().from(assets).where(and(eq(assets.id, assetId), eq(assets.dramaId, dramaId))))[0]
       const data = row ? await this.deps.storage.get(assetId) : null
       if (!row || data === null) {
         if (referenceMissingPolicy !== 'skip') {
@@ -367,7 +388,7 @@ export class ImageGenService implements GenJobAdvancer {
 
     let composedPrompt = brief ? composeImageBrief(brief, rawPrompt, contentLanguage) : undefined
     const promptLanguage = composePromptLanguage(contentLanguage)
-    if (targetAssetType === 'character_avatar') {
+    if (targetAssetType === 'character_avatar' && mode !== 'edit') {
       composedPrompt = `${composedPrompt ?? rawPrompt.trim()}\n${AVATAR_COMPOSITION_NOTE[promptLanguage]}`
     } else if (targetAssetType === 'character_styling' && mode === 'image_to_image' && isCharacterLookBinding(binding)) {
       // Put the scope first so providers with shorter prompt limits keep it.
@@ -380,7 +401,7 @@ export class ImageGenService implements GenJobAdvancer {
     }
     let mask: { mimeType: string; data: Buffer } | undefined
     if (maskAssetId) {
-      const row = (await this.deps.db.select().from(assets).where(eq(assets.id, maskAssetId)))[0]
+      const row = (await this.deps.db.select().from(assets).where(and(eq(assets.id, maskAssetId), eq(assets.dramaId, dramaId))))[0]
       if (!row) throw new ImageGenError('INVALID_REQUEST', `mask asset not found: ${maskAssetId}`)
       const data = await this.deps.storage.get(maskAssetId)
       if (data === null) throw new ImageGenError('INVALID_REQUEST', `mask asset file missing: ${maskAssetId}`)
@@ -410,20 +431,27 @@ export class ImageGenService implements GenJobAdvancer {
       ...(binding ? { binding } : {}),
     }
 
-    const now = Date.now()
-    const jobId = createId('imgjob')
-    const created = await this.deps.db.insert(imageGenJobs).values({
-      id: jobId,
-      dramaId,
-      provider: provider.id,
-      model: model ?? null,
-      status: 'queued',
-      attempt: 0,
-      leaseUntil: now,
-      requestJson: persisted,
-      createdAt: now,
-      updatedAt: now,
-    }).returning()
+    const enqueue = async () => {
+      const now = Date.now()
+      return this.deps.db.insert(imageGenJobs).values({
+        id: createId('imgjob'),
+        dramaId,
+        provider: provider.id,
+        model: model ?? null,
+        status: 'queued',
+        attempt: 0,
+        leaseUntil: now,
+        requestJson: persisted,
+        createdAt: now,
+        updatedAt: now,
+      }).returning()
+    }
+    const created = isCharacterLookBinding(binding)
+      ? await withAdmissionLock(this.deps.db, async () => {
+          if (binding.lookAssetRole === 'three_view') await this.assertThreeViewSource(dramaId, binding.entityId, persisted)
+          return enqueue()
+        })
+      : await enqueue()
     this.publishChanges(created)
     return toDto(created[0]!)
   }
@@ -596,9 +624,16 @@ export class ImageGenService implements GenJobAdvancer {
       return (await this.getRow(row.dramaId, row.id)) ?? row
     }
 
+    const persisted = row.requestJson as PersistedRequest
     let request: ImageGenRequest
+    let threeViewCharacterId: string | undefined
     try {
-      request = await this.restoreRequest(row.dramaId, row.requestJson as PersistedRequest)
+      const binding = parseEntityImageBinding(persisted.binding)
+      if (isCharacterLookBinding(binding) && binding.lookAssetRole === 'three_view') {
+        threeViewCharacterId = binding.entityId
+        await assertFrontCostumeIdle(this.deps.db, row.dramaId, threeViewCharacterId)
+      }
+      request = await this.restoreRequest(row.dramaId, persisted)
     } catch (err) {
       await this.failRunningJob(
         row.id,
@@ -609,11 +644,17 @@ export class ImageGenService implements GenJobAdvancer {
     }
 
     try {
-      const result = await withTimeout(
-        provider.generate(request),
-        JOB_PROVIDER_TIMEOUT_MS,
-        `image provider "${row.provider}" timed out`,
-      )
+      const startProvider = () => ({ completion: withTimeout(
+        provider.generate(request), JOB_PROVIDER_TIMEOUT_MS, `image provider "${row.provider}" timed out`,
+      ) })
+      const { completion } = threeViewCharacterId === undefined
+        ? startProvider()
+        : await withAdmissionLock(this.deps.db, async () => {
+            await this.assertThreeViewSource(row.dramaId, threeViewCharacterId, persisted)
+            // Release the admission lock as soon as the provider call has started.
+            return startProvider()
+          })
+      const result = await completion
       if (result.kind === 'pending') {
         await this.deps.db
           .update(imageGenJobs)
@@ -810,7 +851,7 @@ export class ImageGenService implements GenJobAdvancer {
   private async restoreRequest(dramaId: string, persisted: PersistedRequest): Promise<ImageGenRequest> {
     const references: { mimeType: string; data: Buffer }[] = []
     for (const assetId of persisted.referenceAssetIds) {
-      const row = (await this.deps.db.select().from(assets).where(eq(assets.id, assetId)))[0]
+      const row = (await this.deps.db.select().from(assets).where(and(eq(assets.id, assetId), eq(assets.dramaId, dramaId))))[0]
       const data = row ? await this.deps.storage.get(assetId) : null
       if (!row || data === null) {
         throw new ImageGenError('INVALID_REQUEST', `reference asset unavailable: ${assetId}`)
@@ -820,7 +861,7 @@ export class ImageGenService implements GenJobAdvancer {
 
     let mask: { mimeType: string; data: Buffer } | undefined
     if (persisted.maskAssetId) {
-      const row = (await this.deps.db.select().from(assets).where(eq(assets.id, persisted.maskAssetId)))[0]
+      const row = (await this.deps.db.select().from(assets).where(and(eq(assets.id, persisted.maskAssetId), eq(assets.dramaId, dramaId))))[0]
       const data = row ? await this.deps.storage.get(persisted.maskAssetId) : null
       if (!row || data === null) {
         throw new ImageGenError('INVALID_REQUEST', `mask asset unavailable: ${persisted.maskAssetId}`)
@@ -893,7 +934,17 @@ export class ImageGenService implements GenJobAdvancer {
         }
       }
       const isLookImage = isCharacterLookBinding(binding)
-      if (isLookImage) await applyResultBinding()
+      if (isLookImage) {
+        if (binding.lookAssetRole === 'three_view') {
+          await withAdmissionLock(this.deps.db, async () => {
+            await this.assertThreeViewSource(row.dramaId, binding.entityId, persisted)
+            await applyResultBinding()
+          })
+        } else {
+          // Keep the front job finalizing until the new reference is visible to the three-view worker.
+          await applyResultBinding()
+        }
+      }
       const finished = await this.deps.db
         .update(imageGenJobs)
         .set({

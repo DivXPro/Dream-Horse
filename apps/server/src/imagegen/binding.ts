@@ -1,5 +1,5 @@
 import { setImageSourceChanges, type ReplaceEntityImageCommand } from '@dreamloom/script-core'
-import { and, asc, eq, exists, ne, notExists, or } from 'drizzle-orm'
+import { and, asc, eq, exists, inArray, ne, notExists, or } from 'drizzle-orm'
 import { writeDbBatch, type Db } from '../db/index.js'
 import { assets, characterLookAssets, characterLooks, characters, sets, props } from '../db/schema.js'
 import { LOCAL_USER_ID } from '../identity.js'
@@ -18,11 +18,12 @@ import { entityImageVersionQuery, recordEntityImageVersions } from './history.js
  * entities.changed(['assets']) 唤醒客户端,由客户端回填 shot.assetId。
  * productionShot 同理(制片分镜也在客户端 CRDT,回填 imageAssetId)。
  */
-type ResourceImageBinding =
+type ResourceImageBinding = (
   | { entity: 'character'; entityId: string; field: 'avatarAssetId' }
   | { entity: 'character'; entityId: string; field: 'lookAsset'; lookAssetRole: 'reference' | 'three_view' }
   | { entity: 'set'; entityId: string; field: 'imageAssetId' | 'topViewAssetId' | 'multiViewAssetId' }
   | { entity: 'prop'; entityId: string; field: 'imageAssetId' }
+) & { expectedAssetId?: string }
 
 export type EntityImageBinding =
   | ResourceImageBinding
@@ -53,16 +54,24 @@ export function parseEntityImageBinding(value: unknown): EntityImageBinding | un
   if (typeof entityId !== 'string' || entityId.length < 1 || entityId.length > 100) {
     throw new ImageGenError('INVALID_REQUEST', 'binding.entityId must be a string of 1..100 chars')
   }
+  const expectedAssetId = b['expectedAssetId']
+  if (expectedAssetId !== undefined && (
+    typeof expectedAssetId !== 'string' || expectedAssetId.length < 1 || expectedAssetId.length > 100
+  )) {
+    throw new ImageGenError('INVALID_REQUEST', 'binding.expectedAssetId must be a string of 1..100 chars')
+  }
+  const expected = expectedAssetId === undefined ? {} : { expectedAssetId }
   if (b['entity'] === 'character') {
-    if (b['field'] === 'avatarAssetId') return { entity: 'character', entityId, field: 'avatarAssetId' }
+    if (b['field'] === 'avatarAssetId') return { entity: 'character', entityId, field: 'avatarAssetId', ...expected }
     if (b['field'] === 'lookAsset' && (b['lookAssetRole'] === 'reference' || b['lookAssetRole'] === 'three_view')) {
-      return { entity: 'character', entityId, field: 'lookAsset', lookAssetRole: b['lookAssetRole'] }
+      return { entity: 'character', entityId, field: 'lookAsset', lookAssetRole: b['lookAssetRole'], ...expected }
     }
     // Only old persisted jobs may carry the retired aliases; all callers now use lookAsset.
     if (b['field'] === 'stylingAssetId' || b['field'] === 'stylingThreeViewAssetId') {
       return {
         entity: 'character', entityId, field: 'lookAsset',
         lookAssetRole: b['field'] === 'stylingAssetId' ? 'reference' : 'three_view',
+        ...expected,
       }
     }
   }
@@ -71,23 +80,18 @@ export function parseEntityImageBinding(value: unknown): EntityImageBinding | un
       entity: 'set',
       entityId,
       field: b['field'] as 'imageAssetId' | 'topViewAssetId' | 'multiViewAssetId',
+      ...expected,
     }
   }
   if (b['entity'] === 'prop' && typeof b['field'] === 'string' && PROP_FIELDS.has(b['field'])) {
-    return { entity: 'prop', entityId, field: 'imageAssetId' }
+    return { entity: 'prop', entityId, field: 'imageAssetId', ...expected }
   }
   if (b['entity'] === 'shot') {
     const sceneId = b['sceneId']
     if (typeof sceneId !== 'string' || sceneId.length < 1 || sceneId.length > 100) {
       throw new ImageGenError('INVALID_REQUEST', 'binding.sceneId must be a string of 1..100 chars')
     }
-    const expectedAssetId = b['expectedAssetId']
-    if (expectedAssetId !== undefined && (
-      typeof expectedAssetId !== 'string' || expectedAssetId.length < 1 || expectedAssetId.length > 100
-    )) {
-      throw new ImageGenError('INVALID_REQUEST', 'binding.expectedAssetId must be a string of 1..100 chars')
-    }
-    return { entity: 'shot', entityId, sceneId, ...(expectedAssetId !== undefined ? { expectedAssetId } : {}) }
+    return { entity: 'shot', entityId, sceneId, ...expected }
   }
   if (b['entity'] === 'productionShot') {
     const sceneId = b['sceneId']
@@ -121,6 +125,37 @@ export function parseEntityImageBinding(value: unknown): EntityImageBinding | un
   )
 }
 
+async function applyResourceImageEdit(db: Db, dramaId: string, binding: ResourceImageBinding & { expectedAssetId: string }, assetId: string) {
+  const { entityId, expectedAssetId } = binding
+  const updatedAt = Date.now()
+  if (binding.entity === 'character') {
+    if (binding.field === 'lookAsset') {
+      const defaultLook = db.select({ id: characterLooks.id }).from(characterLooks).where(and(
+        eq(characterLooks.dramaId, dramaId), eq(characterLooks.characterId, entityId), eq(characterLooks.isDefault, true),
+      ))
+      const slot = db.select({ id: characterLookAssets.id }).from(characterLookAssets).where(and(
+        eq(characterLookAssets.dramaId, dramaId),
+        inArray(characterLookAssets.lookId, defaultLook),
+        eq(characterLookAssets.role, binding.lookAssetRole),
+      )).orderBy(asc(characterLookAssets.sortOrder), asc(characterLookAssets.createdAt), asc(characterLookAssets.id)).limit(1)
+      return db.update(characterLookAssets).set({ assetId }).where(and(
+        inArray(characterLookAssets.id, slot), eq(characterLookAssets.assetId, expectedAssetId),
+      )).returning({ id: characterLookAssets.id })
+    }
+    return db.update(characters).set({ avatarAssetId: assetId, updatedAt }).where(and(
+      eq(characters.id, entityId), eq(characters.dramaId, dramaId), eq(characters.avatarAssetId, expectedAssetId),
+    )).returning({ id: characters.id })
+  }
+  if (binding.entity === 'prop') {
+    return db.update(props).set({ imageAssetId: assetId, updatedAt }).where(and(
+      eq(props.id, entityId), eq(props.dramaId, dramaId), eq(props.imageAssetId, expectedAssetId),
+    )).returning({ id: props.id })
+  }
+  return db.update(sets).set({ [binding.field]: assetId, updatedAt }).where(and(
+    eq(sets.id, entityId), eq(sets.dramaId, dramaId), eq(sets[binding.field], expectedAssetId),
+  )).returning({ id: sets.id })
+}
+
 const setImageSlots = {
   imageAssetId: 'set_scout',
   topViewAssetId: 'set_top_view',
@@ -142,8 +177,12 @@ async function applyResourceImage(
   db: Db, dramaId: string, binding: ResourceImageBinding, assetId: string, source: ImageSource,
   expectedFrontAssetId?: string,
 ): Promise<ImageVersion[] | null> {
-  const { entityId } = binding
+  const { entityId, expectedAssetId } = binding
   const slot = resourceImageSlot(binding)
+  if (expectedAssetId !== undefined) {
+    const updated = await applyResourceImageEdit(db, dramaId, { ...binding, expectedAssetId }, assetId)
+    return updated.length ? [{ slot, assetId: expectedAssetId }] : null
+  }
 
   const now = Date.now()
   const allowed = source === 'history'

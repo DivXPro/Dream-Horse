@@ -1,0 +1,192 @@
+import '@testing-library/jest-dom/vitest'
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { afterEach, expect, test, vi } from 'vitest'
+import { updateCharacterLook } from '../src/entities/character-look.js'
+import { AppRuntimeContext } from '../src/runtime.js'
+import { CharactersView } from '../src/views/CharactersView.js'
+import { PropsView } from '../src/views/PropsView.js'
+import { SetsView } from '../src/views/SetsView.js'
+import { createTestRuntime } from './helpers.js'
+
+function renderResource(View: typeof CharactersView, mask = true, maxReferences = 1) {
+  const runtime = createTestRuntime()
+  const character = runtime.entityStore.getCharacter('character_001')!
+  runtime.entityStore.upsertCharacter(updateCharacterLook(
+    updateCharacterLook({ ...character, avatarAssetId: 'avatar' }, { asset: { role: 'reference', assetId: 'styling' } }),
+    { asset: { role: 'three_view', assetId: 'three' } },
+  ))
+  runtime.entityStore.upsertSet({
+    ...runtime.entityStore.getSet('set_001')!, imageAssetId: 'scout', topViewAssetId: 'top', multiViewAssetId: 'multi',
+  })
+  runtime.entityStore.upsertProp({ ...runtime.entityStore.getProp('prop_001')!, imageAssetId: 'prop' })
+  const submit = vi.fn()
+  runtime.imageGen = {
+    baseUrl: '/api', dramaId: runtime.dramaId,
+    fetchFn: async (url, init) => {
+      if (String(url).endsWith('/providers')) {
+        return Response.json({
+          providers: [{ id: 'test', capabilities: { modes: ['edit'], maxReferences, supports: { mask } } }],
+          defaultProvider: 'test',
+        })
+      }
+      if (init?.method !== 'POST') return Response.json({ jobs: [] })
+      const request = JSON.parse(String(init.body))
+      submit(String(url), request)
+      return Response.json({ job: {
+        id: 'imgjob-edit', dramaId: runtime.dramaId, provider: 'test', model: null, request,
+        status: 'succeeded', assetIds: ['edited'], error: null, createdAt: 1, updatedAt: 2,
+      } })
+    },
+  }
+  render(<AppRuntimeContext.Provider value={runtime}><View /></AppRuntimeContext.Provider>)
+  return { runtime, submit }
+}
+
+afterEach(() => {
+  vi.restoreAllMocks()
+  vi.unstubAllGlobals()
+})
+
+function mockObjectUrls() {
+  vi.stubGlobal('URL', class extends URL {
+    static createObjectURL(file: Blob) { return `blob:${(file as File).name}` }
+    static revokeObjectURL() {}
+  })
+}
+
+const views = { character: CharactersView, set: SetsView, prop: PropsView }
+test.each([
+  ['角色形象图', 'character', 'character_001', [], 'avatar', 'character_avatar', 'avatarAssetId', undefined],
+  ['角色定妆照', 'character', 'character_001', ['服化道', '定妆照'], 'styling', 'character_styling', 'lookAsset', 'reference'],
+  ['角色三视图', 'character', 'character_001', ['服化道', '三视图'], 'three', 'character_styling', 'lookAsset', 'three_view'],
+  ['堪景图', 'set', 'set_001', ['multi-view-main-set_001'], 'scout', 'set_image', 'imageAssetId', undefined],
+  ['俯视图', 'set', 'set_001', ['top-view-derived-set_001'], 'top', 'set_image', 'topViewAssetId', undefined],
+  ['多视角图', 'set', 'set_001', ['multi-view-derived-set_001'], 'multi', 'set_image', 'multiViewAssetId', undefined],
+  ['道具设定图', 'prop', 'prop_001', [], 'prop', 'prop_image', 'imageAssetId', undefined],
+] as const)('局部重绘提交当前的%s', async (_label, entity, entityId, tabs, assetId, targetAssetType, field, lookAssetRole) => {
+  vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null)
+  const { submit } = renderResource(views[entity])
+  const card = within(screen.getByTestId(`entity-card-${entityId}`))
+  for (const tab of tabs) {
+    fireEvent.click(card.queryByTestId(tab) ?? card.getByRole('tab', { name: tab }))
+  }
+  const action = await card.findByRole('button', { name: '局部重绘' })
+  await waitFor(() => expect(action).toBeEnabled())
+  fireEvent.click(action)
+  const editor = await screen.findByRole('dialog', { name: '局部重绘' })
+  expect(within(editor).getByRole('img')).toHaveAttribute('src', `/api/assets/${assetId}`)
+  fireEvent.change(within(editor).getByRole('textbox', { name: '局部重绘提示词' }), { target: { value: '  调整指定区域的颜色  ' } })
+  fireEvent.click(within(editor).getByRole('button', { name: '应用局部重绘' }))
+
+  await waitFor(() => expect(editor).not.toBeInTheDocument())
+  expect(submit).toHaveBeenCalledExactlyOnceWith('/api/dramas/dreamloom/image-gen/jobs', expect.objectContaining({
+    mode: 'edit', prompt: '调整指定区域的颜色', targetAssetType, referenceAssetIds: [assetId],
+    refId: lookAssetRole ? 'character_001:styling' : entityId,
+    binding: { entity, entityId, field, expectedAssetId: assetId, ...(lookAssetRole ? { lookAssetRole } : {}) },
+  }))
+})
+
+test('图片模型不支持蒙版时，道具卡片的重绘按钮不可用', async () => {
+  renderResource(PropsView, false)
+  const card = within(screen.getByTestId('entity-card-prop_001'))
+  const action = await card.findByRole('button', { name: '局部重绘' })
+  expect(action).toBeDisabled()
+  fireEvent.click(action)
+  expect(screen.queryByRole('dialog', { name: '局部重绘' })).not.toBeInTheDocument()
+})
+
+test('道具重绘保留原图和蒙版，按顺序附上未移除的参考图', async () => {
+  const draws: string[] = []
+  const context = {
+    globalCompositeOperation: 'source-over',
+    fillRect: () => draws.push(context.globalCompositeOperation),
+    beginPath() {},
+    arc() {},
+    fill: () => draws.push(context.globalCompositeOperation),
+  } as unknown as CanvasRenderingContext2D
+  const blob = new Blob(['mask'], { type: 'image/png' })
+  vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockImplementation(function (this: HTMLCanvasElement) {
+    return this.width === 800 ? context : null
+  })
+  vi.spyOn(HTMLCanvasElement.prototype, 'toBlob').mockImplementation((callback) => callback(blob))
+  mockObjectUrls()
+  const { runtime, submit } = renderResource(PropsView, true, 3)
+  const upload = vi.spyOn(runtime.assetStore, 'upload').mockImplementation(async (file) => ({
+    assetId: file instanceof File ? `uploaded_${file.name}` : 'uploaded_mask',
+  }))
+
+  const action = await within(screen.getByTestId('entity-card-prop_001')).findByRole('button', { name: '局部重绘' })
+  await waitFor(() => expect(action).toBeEnabled())
+  fireEvent.click(action)
+  const editor = await screen.findByRole('dialog', { name: '局部重绘' })
+  const first = new File(['color'], '色样.png', { type: 'image/png' })
+  const removed = new File(['dial'], '旧表盘.jpg', { type: 'image/jpeg' })
+  const last = new File(['dial'], '新表盘.webp', { type: 'image/webp' })
+  const addReference = within(editor).getByRole('button', { name: '添加参考图' })
+  expect(addReference.textContent).toBe('')
+  expect(addReference.parentElement?.firstElementChild).toBe(addReference)
+  expect(addReference.parentElement).toContainElement(within(editor).getByRole('slider', { name: '笔刷大小' }))
+  const referenceInput = within(editor).getByLabelText('添加参考图', { selector: 'input' })
+  fireEvent.change(referenceInput, { target: { files: [first, removed, last] } })
+  expect(addReference).toBeDisabled()
+  expect(await within(editor).findByRole('img', { name: first.name })).toHaveAttribute('src', `blob:${first.name}`)
+  expect(within(editor).queryByRole('img', { name: last.name })).not.toBeInTheDocument()
+  fireEvent.click(within(editor).getByRole('button', { name: '移除参考图「旧表盘.jpg」' }))
+  expect(addReference).toBeEnabled()
+  fireEvent.change(referenceInput, { target: { files: [last] } })
+  expect(upload).not.toHaveBeenCalled()
+  const source = within(editor).getByTestId('inpaint-source-image')
+  Object.defineProperties(source, { naturalWidth: { value: 800 }, naturalHeight: { value: 500 } })
+  fireEvent.load(source)
+  const canvas = within(editor).getByTestId('inpaint-mask-canvas')
+  vi.spyOn(canvas, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 400, 250))
+  fireEvent.pointerDown(canvas, { clientX: 200, clientY: 125, button: 0, pointerId: 1 })
+  fireEvent.pointerUp(canvas, { clientX: 200, clientY: 125, pointerId: 1 })
+  fireEvent.change(within(editor).getByRole('textbox'), { target: { value: '调整表盘颜色' } })
+  fireEvent.click(within(editor).getByRole('button', { name: '应用局部重绘' }))
+
+  await waitFor(() => expect(editor).not.toBeInTheDocument())
+  expect(draws).toEqual(['source-over', 'destination-out'])
+  expect(upload).toHaveBeenCalledTimes(3)
+  expect(upload).toHaveBeenCalledWith(first, 'production_image')
+  expect(upload).toHaveBeenCalledWith(last, 'production_image')
+  expect(upload).toHaveBeenCalledWith(blob, 'production_image')
+  expect(submit).toHaveBeenCalledWith('/api/dramas/dreamloom/image-gen/jobs', expect.objectContaining({
+    maskAssetId: 'uploaded_mask', size: { width: 800, height: 500 },
+    referenceAssetIds: ['prop', 'uploaded_色样.png', 'uploaded_新表盘.webp'],
+  }))
+})
+
+test('参考图部分上传失败后可重试，已上传的图片直接复用', async () => {
+  mockObjectUrls()
+  vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null)
+  const { runtime, submit } = renderResource(PropsView, true, 3)
+  const first = new File(['color'], 'first.png', { type: 'image/png' })
+  const second = new File(['shape'], 'second.png', { type: 'image/png' })
+  const upload = vi.spyOn(runtime.assetStore, 'upload')
+    .mockResolvedValueOnce({ assetId: 'first_asset' })
+    .mockRejectedValueOnce(new Error('upload interrupted'))
+    .mockResolvedValueOnce({ assetId: 'second_asset' })
+
+  const action = within(screen.getByTestId('entity-card-prop_001')).getByRole('button', { name: '局部重绘' })
+  await waitFor(() => expect(action).toBeEnabled())
+  fireEvent.click(action)
+  const editor = await screen.findByRole('dialog', { name: '局部重绘' })
+  fireEvent.change(within(editor).getByLabelText('添加参考图', { selector: 'input' }), { target: { files: [first, second] } })
+  const prompt = within(editor).getByRole('textbox', { name: '局部重绘提示词' })
+  fireEvent.change(prompt, { target: { value: '按参考图调整表盘' } })
+  const apply = within(editor).getByRole('button', { name: '应用局部重绘' })
+  fireEvent.click(apply)
+
+  await waitFor(() => expect(upload).toHaveBeenCalledTimes(2))
+  await waitFor(() => expect(apply).toBeEnabled())
+  expect(submit).not.toHaveBeenCalled()
+  expect(prompt).toHaveValue('按参考图调整表盘')
+  fireEvent.click(apply)
+
+  await waitFor(() => expect(editor).not.toBeInTheDocument())
+  expect(upload.mock.calls.map(([file]) => file)).toEqual([first, second, second])
+  expect(submit).toHaveBeenCalledExactlyOnceWith('/api/dramas/dreamloom/image-gen/jobs', expect.objectContaining({
+    referenceAssetIds: ['prop', 'first_asset', 'second_asset'],
+  }))
+})

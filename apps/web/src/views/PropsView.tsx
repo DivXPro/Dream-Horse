@@ -140,6 +140,7 @@ export function PropsView() {
         ) : (
           <EntityCardGrid
             items={items}
+            inpaint={{ kind: 'prop', jobs: imageGenJobs }}
             onEdit={(item) => setEditingId(item.id)}
             onUpload={uploadImage}
           />

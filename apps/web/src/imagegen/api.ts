@@ -25,11 +25,12 @@ export type ImageGenTargetType =
  * 事件,由客户端回填监听(useShotBindingBackfill)写入 shot.assetId;
  * productionShot 同理(写入 productionShot.imageAssetId)。
  */
-export type ResourceImageBinding =
+export type ResourceImageBinding = (
   | { entity: 'character'; entityId: string; field: 'avatarAssetId' }
   | { entity: 'character'; entityId: string; field: 'lookAsset'; lookAssetRole: 'reference' | 'three_view' }
   | { entity: 'set'; entityId: string; field: 'imageAssetId' | 'topViewAssetId' | 'multiViewAssetId' }
   | { entity: 'prop'; entityId: string; field: 'imageAssetId' }
+) & { expectedAssetId?: string }
 
 export type EntityImageBinding =
   | ResourceImageBinding
