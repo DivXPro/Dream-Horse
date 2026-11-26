@@ -106,7 +106,7 @@ function TabsList({
   )
 }
 
-function TabsTrigger({ className, ...props }: TabsPrimitive.Tab.Props) {
+function TabsTrigger({ className, accent, ...props }: TabsPrimitive.Tab.Props & { accent?: boolean }) {
   return (
     <TabsPrimitive.Tab
       data-slot="tabs-trigger"
@@ -115,6 +115,7 @@ function TabsTrigger({ className, ...props }: TabsPrimitive.Tab.Props) {
         "group-data-[variant=line]/tabs-list:bg-transparent group-data-[variant=line]/tabs-list:data-active:bg-transparent dark:group-data-[variant=line]/tabs-list:data-active:border-transparent dark:group-data-[variant=line]/tabs-list:data-active:bg-transparent",
         "data-active:text-foreground dark:data-active:text-foreground",
         "after:absolute after:bg-foreground after:opacity-0 after:transition-opacity after:duration-250 after:ease-[cubic-bezier(0.22,1,0.36,1)] group-data-horizontal/tabs:after:inset-x-0 group-data-horizontal/tabs:after:bottom-[-5px] group-data-horizontal/tabs:after:h-0.5 group-data-vertical/tabs:after:inset-y-0 group-data-vertical/tabs:after:-right-1 group-data-vertical/tabs:after:w-0.5 group-data-[variant=line]/tabs-list:data-active:after:opacity-100",
+        accent && "data-active:text-accent-ink data-active:hover:text-accent-ink dark:data-active:text-accent-ink dark:data-active:hover:text-accent-ink group-data-[variant=line]/tabs-list:after:bg-accent-ink",
         className
       )}
       {...props}

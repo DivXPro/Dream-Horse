@@ -687,7 +687,7 @@ export function EntityCard({
               className={cn(
                 'group/tab flex flex-1 items-center justify-center gap-1.5 py-2 text-xs font-medium transition-colors',
                 tab === value
-                  ? 'bg-card text-foreground'
+                  ? 'bg-card text-accent-ink'
                   : cn(
                       'relative bg-muted/40 text-muted-foreground after:absolute after:top-full after:-mt-px after:h-3 after:w-3 after:border-t after:border-border/60 after:bg-card before:absolute before:inset-y-0 before:border-b before:border-border/60 hover:bg-muted/70 hover:text-foreground',
                       value === 'main'

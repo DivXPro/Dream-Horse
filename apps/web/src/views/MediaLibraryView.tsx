@@ -14,6 +14,7 @@ const gridClass = 'grid gap-x-4 gap-y-6 [grid-template-columns:repeat(auto-fit,m
 const cardClass = 'group min-w-0 rounded-xl text-left outline-none focus-visible:ring-2 focus-visible:ring-ring'
 const assetCoverClass = 'relative block aspect-[4/3] w-full overflow-hidden rounded-xl bg-muted'
 const directoryCoverClass = 'grid aspect-[4/3] w-full overflow-hidden rounded-xl bg-muted'
+const selectedMediaControl = 'text-[color:var(--accent-action,var(--secondary-foreground))]'
 
 function MediaPreview({ entry, onClose }: { entry: MediaEntry; onClose(): void }) {
   const { t } = useTranslation()
@@ -43,7 +44,7 @@ function MediaPreview({ entry, onClose }: { entry: MediaEntry; onClose(): void }
                 <button key={item.assetId} type="button" aria-pressed={active === index}
                   onClick={() => setActive(index)}
                   className={cn('grid w-20 shrink-0 gap-1 rounded-lg border bg-background p-1 text-xs first:ms-auto last:me-auto hover:bg-muted',
-                    active === index && 'border-foreground ring-1 ring-foreground')}>
+                    active === index && 'border-accent-ink ring-1 ring-accent-ink')}>
                   <img src={mediaImageUrl(entry.dramaId, item.assetId)} alt=""
                     className="aspect-[4/3] w-full rounded-sm bg-muted object-contain" />
                   <span className="truncate">{label}</span>
@@ -150,8 +151,10 @@ export function MediaLibraryView() {
         </div>
         <nav aria-label={t('media.library.title')} className="mb-4 flex gap-1.5 border-b pb-2">
           <Button variant={view === 'assets' ? 'secondary' : 'ghost'} aria-current={view === 'assets' ? 'page' : undefined}
+            className={view === 'assets' ? selectedMediaControl : undefined}
             onClick={() => switchView('assets')}>{t('media.library.allAssets')}</Button>
           <Button variant={view === 'directories' ? 'secondary' : 'ghost'} aria-current={view === 'directories' ? 'location' : undefined}
+            className={view === 'directories' ? selectedMediaControl : undefined}
             onClick={() => switchView('directories')}>{t('media.library.directories')}</Button>
         </nav>
         {!!error && (
@@ -174,6 +177,7 @@ export function MediaLibraryView() {
               <div className="flex gap-1.5" role="group" aria-label={t('media.library.format')}>
                 {(['all', 'single', 'set'] as const).map((item) => (
                   <Button key={item} size="sm" variant={filter === item ? 'secondary' : 'ghost'}
+                    className={filter === item ? selectedMediaControl : undefined}
                     aria-pressed={filter === item} onClick={() => setFilter(item)}>
                     {t(`media.library.filters.${item}`)}
                   </Button>

@@ -21,6 +21,7 @@ export function SegmentedTabs<T extends string>(props: {
   listClassName?: string
   triggerClassName?: string
   compact?: boolean
+  accent?: boolean
 }) {
   return (
     <Tabs className={cn('min-w-0', props.className)} value={props.value} onValueChange={(key) => props.onChange(key as T)}>
@@ -35,6 +36,7 @@ export function SegmentedTabs<T extends string>(props: {
           const Icon = item.icon
           return (
             <TabsTrigger
+              accent={props.accent === true}
               key={item.key}
               value={item.key}
               title={props.compact ? item.label : undefined}
