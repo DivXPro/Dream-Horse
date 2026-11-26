@@ -237,11 +237,11 @@ export function AppShell({ onSelectDrama, stageLoadingTiming }: {
 
   return (
     <div className="flex h-(--app-viewport-height) bg-background text-foreground">
-      <aside className="flex w-(--app-sidebar-width) shrink-0 flex-col items-center border-r border-border bg-sidebar px-1.5 py-4">
+      <aside className="flex w-(--app-sidebar-width) shrink-0 flex-col items-center border-r border-border bg-sidebar px-1.5 pt-1 pb-4">
         <button
           type="button"
           onClick={() => navigate({ name: 'dramas' })}
-          className="mb-6 flex size-10 items-center justify-center rounded-lg text-left text-sm font-semibold text-muted-foreground hover:bg-sidebar-accent hover:text-foreground"
+          className="mb-6 flex size-10 items-center justify-center rounded-lg text-left text-sm font-semibold text-muted-foreground"
           aria-label={`${t('common.productName')} · ${t('shell.nav.dramas')}`}
           title={t('common.productName')}
         >

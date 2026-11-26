@@ -99,16 +99,15 @@ test('rename updates the catalog and the drama selector from the same state', as
   expect(await screen.findByRole('button', { name: '新暗河' })).toBeInTheDocument()
 })
 
-test('DreamHorse 图标默认淡色并在 hover 时加深', async () => {
+test('DreamHorse 图标与返回箭头水平居中，hover 不改变背景', async () => {
   const runtime = createTestRuntime()
   render(<AppRuntimeContext.Provider value={runtime}><AppShell /></AppRuntimeContext.Provider>)
   await screen.findByRole('button', { name: '打开剧目 暗河' })
 
-  expect(screen.getByRole('button', { name: '梦马 · 剧目库' })).toHaveClass(
-    'text-muted-foreground',
-    'hover:text-foreground',
-    'hover:bg-sidebar-accent',
-  )
+  const logo = screen.getByRole('button', { name: '梦马 · 剧目库' })
+  expect(logo.parentElement).toHaveClass('pt-1')
+  expect(logo).toHaveClass('size-10')
+  expect(logo).not.toHaveClass('hover:bg-sidebar-accent')
 })
 
 test('剧目选择器无边框,hover 仅背景高亮且宽度适应文字', async () => {
