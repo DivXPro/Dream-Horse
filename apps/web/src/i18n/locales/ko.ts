@@ -1894,6 +1894,14 @@ export const ko: typeof zhCN = {
       creating: '만드는 중…',
       submit: '만들고 열기',
     },
+    dramaLanguage: {
+      label: '작품의 주 언어',
+      title: '작품의 주 언어 설정',
+      description: '에이전트가 새로 만드는 창작 콘텐츠, 대본의 장면 옵션과 새 에피소드의 기본 제목에 사용됩니다.',
+      placeholder: '언어 선택',
+      saving: '저장 중…',
+      saveFailed: '주 언어를 저장하지 못했습니다',
+    },
     renameDrama: {
       title: '작품 이름 바꾸기',
       description: '작품 이름을 바꿉니다. 각본 내용은 그대로 유지됩니다.',

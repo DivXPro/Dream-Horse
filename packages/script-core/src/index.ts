@@ -47,12 +47,14 @@ export type {
 } from './entity-stats.js'
 export {
   DRAMA_CONTENT_LANGUAGES,
+  DRAMA_PRIMARY_LANGUAGES,
   composePromptLanguage,
   detectDramaContentLanguage,
   isDramaContentLanguage,
+  isDramaPrimaryLanguage,
 } from './language.js'
 export { collectStoryboardReferences, STORYBOARD_PROMPT_TEXT } from './storyboard-references.js'
-export type { DramaContentLanguage } from './language.js'
+export type { DramaContentLanguage, DramaPrimaryLanguage } from './language.js'
 export {
   characterLookImageCommand,
   characterLookImageKinds,

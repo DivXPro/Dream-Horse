@@ -12,12 +12,12 @@ import type {
   DramaSession,
 } from '@dreamloom/script-core'
 import { setSceneOmitted } from '@dreamloom/script-core'
-import { deriveSceneNumber, parseHeadingFields, shortIntExt } from '../editor/format.js'
+import { deriveSceneNumber, parseHeadingFields } from '../editor/format.js'
 import type { SceneRef } from '../editor/format.js'
 import { applySceneHeadingFields } from './heading-editor/apply-fields.js'
 import type { HeadingSetRef } from './heading-editor/apply-fields.js'
 import {
-  intExtLabelKey,
+  intExtLabel,
   intExtOptions,
   presetTimeOfDayFor,
   timeOfDayLabel,
@@ -108,7 +108,7 @@ function resolveFields(node: PMNode, dictionary?: EntityDictionary) {
   const setText =
     parsed?.set ??
     (setId && dictionary ? (dictionary.getSet(setId)?.name ?? '') : '')
-  return { intExt, intExtLabel: shortIntExt(intExt), timeOfDay, setId, setText }
+  return { intExt, timeOfDay, setId, setText }
 }
 
 /**
@@ -126,6 +126,7 @@ export function SceneHeadingView({ node, getPos, editor }: NodeViewProps) {
   ]
   const session = bridge?.session
   const dictionary = bridge?.dictionary
+  const primaryLanguage = session?.primaryLanguage
 
   const wrapperRef = useRef<HTMLDivElement | null>(null)
   const overlayPressRef = useRef<{ x: number; y: number } | null>(null)
@@ -454,11 +455,12 @@ export function SceneHeadingView({ node, getPos, editor }: NodeViewProps) {
   // preset bucket (an agent's 「晨」 → MORNING) presents that preset as the
   // selection, so each bucket appears once; a value no bucket knows (「雨夜」)
   // gets its own row.
-  const presetTime = presetTimeOfDayFor(fields.timeOfDay)
-  const timeOptions =
-    fields.timeOfDay === '' || presetTime !== null
-      ? timeOfDayOptions()
-      : [...timeOfDayOptions(), { value: fields.timeOfDay, label: timeOfDayLabel(fields.timeOfDay) }]
+  const presetTime = presetTimeOfDayFor(fields.timeOfDay, primaryLanguage)
+  const timeLabel = timeOfDayLabel(presetTime ?? fields.timeOfDay, primaryLanguage)
+  const timeOptions = timeOfDayOptions(primaryLanguage)
+  if (fields.timeOfDay !== '' && presetTime === null) {
+    timeOptions.push({ value: fields.timeOfDay, label: timeLabel })
+  }
 
   const setRef: EntityRef | null = fields.setId
     ? { id: fields.setId }
@@ -598,13 +600,17 @@ export function SceneHeadingView({ node, getPos, editor }: NodeViewProps) {
                 {text}
               </span>
             )
+            const ioPlaceholder = tEditor('heading.intExt.placeholder', primaryLanguage)
+            const ioLabel = blank ? ioPlaceholder : intExtLabel(fields.intExt, primaryLanguage)
+            const setPlaceholder = tEditor('heading.set.placeholder', primaryLanguage)
+            const timePlaceholder = tEditor('heading.time.placeholder', primaryLanguage)
             const io =
               editingField === 'intExt' ? (
                 // A blank heading's I/O has no real choice yet — the attr's
                 // 'INT' default must not surface as the current value, so the
                 // trigger keeps the placeholder until the user picks.
                 <OptionSelectImpl
-                  options={intExtOptions()}
+                  options={intExtOptions(primaryLanguage)}
                   value={blank ? '' : fields.intExt}
                   ariaLabel={tEditor('heading.intExt.aria')}
                   onChange={(value) => {
@@ -617,14 +623,10 @@ export function SceneHeadingView({ node, getPos, editor }: NodeViewProps) {
                   {...(autoQueueRef.current !== null
                     ? { onTab: () => handleFieldTab(fieldGen) }
                     : {})}
-                  placeholder={tEditor('heading.intExt.placeholder')}
+                  placeholder={ioPlaceholder}
                 />
               ) : (
-                segment(
-                  blank,
-                  blank ? tEditor('heading.intExt.placeholder') : tEditor(intExtLabelKey(fields.intExt)),
-                  'intExt',
-                )
+                segment(blank, ioLabel, 'intExt')
               )
             const set =
               editingField === 'set' ? (
@@ -641,13 +643,13 @@ export function SceneHeadingView({ node, getPos, editor }: NodeViewProps) {
                   // only; in the continuous flow it cancels (draft discarded,
                   // the bare onClose ends the sequence).
                   commitOnOutsidePress={autoQueueRef.current === null}
-                  placeholder={tEditor('heading.set.placeholder')}
+                  placeholder={setPlaceholder}
                   defaultOpen
                 />
               ) : (
                 segment(
                   fields.setText === '',
-                  fields.setText || tEditor('heading.set.placeholder'),
+                  fields.setText || setPlaceholder,
                   'set',
                 )
               )
@@ -665,21 +667,20 @@ export function SceneHeadingView({ node, getPos, editor }: NodeViewProps) {
                   {...(autoQueueRef.current !== null
                     ? { onTab: () => handleFieldTab(fieldGen) }
                     : {})}
-                  placeholder={tEditor('heading.time.placeholder')}
+                  placeholder={timePlaceholder}
                 />
               ) : (
                 segment(
                   fields.timeOfDay === '',
-                  fields.timeOfDay === ''
-                    ? tEditor('heading.time.placeholder')
-                    : timeOfDayLabel(fields.timeOfDay),
+                  timeLabel || timePlaceholder,
                   'timeOfDay',
                 )
               )
             // The segment order and separators follow the presentation format.
             const hollywood = (session?.getPreferredFormat() ?? 'hollywood') === 'hollywood'
+            const ioSeparator = ioLabel.endsWith('.') ? ' ' : '. '
             const nodes = hollywood
-              ? [io, <span key="d1" className="dl-heading-sep">. </span>, set, <span key="d2" className="dl-heading-sep"> - </span>, time]
+              ? [io, <span key="d1" className="dl-heading-sep">{ioSeparator}</span>, set, <span key="d2" className="dl-heading-sep"> - </span>, time]
               : [set, <span key="d1" className="dl-heading-sep"> </span>, time, <span key="d2" className="dl-heading-sep"> </span>, io]
             return nodes.map((child, index) => <Fragment key={index}>{child}</Fragment>)
           })()}

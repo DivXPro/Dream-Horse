@@ -97,7 +97,7 @@ export function createHistoricalSession(
     episodes: {
       [episodeId]: { episodeId, title: session.getEpisodeTitle(episodeId) ?? '', blocks: nodes },
     },
-  })
+  }, session.primaryLanguage)
 }
 
 /**

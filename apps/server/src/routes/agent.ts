@@ -2,6 +2,7 @@ import { Readable } from 'node:stream'
 import { pipeline } from 'node:stream/promises'
 import { JsonToSseTransformStream, UI_MESSAGE_STREAM_HEADERS } from 'ai'
 import type { UIMessage } from 'ai'
+import { eq } from 'drizzle-orm'
 import type { FastifyInstance, FastifyReply } from 'fastify'
 import type { CameraAgentCapability } from '@dreamloom/script-core'
 import { AgentRequestError, createAgentRuntime } from '@dreamloom/agent-runtime'
@@ -15,6 +16,7 @@ import { invalidMcpRefresh, requireTenant } from '../tenancy.js'
 import type { Tenant } from '../tenancy.js'
 import { createInjectAgentApi } from '../agent/tools/api.js'
 import { createAssetCatalog } from '../agent/asset-catalog.js'
+import { dramas } from '../db/schema.js'
 import { isAssetType } from '../storage/assets.js'
 import type { createRemoteAgent } from '../agent/remote.js'
 import { agentMcpCredentialsRoute, agentMcpRefreshRoute, agentMcpRoute } from '../agent/delegated-routes.js'
@@ -291,8 +293,11 @@ export function agentRoutes(
     reply.raw.once('close', onClose)
     let started = false
     try {
-      const chat = parseAgentChatBody(request.body)
-      const { sessionId } = chat
+      const parsed = parseAgentChatBody(request.body)
+      const { sessionId } = parsed
+      const [drama] = await app.db.select({ primaryLanguage: dramas.primaryLanguage })
+        .from(dramas).where(eq(dramas.id, dramaId))
+      const chat = drama?.primaryLanguage ? { ...parsed, contentLanguage: drama.primaryLanguage } : parsed
       const language = request.headers['accept-language']
       if (remote) {
         if (!await sessions.get(dramaId, userId, sessionId)) throw sessionNotFound()

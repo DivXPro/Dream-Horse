@@ -2,6 +2,7 @@ import type { FastifyInstance, FastifyReply } from 'fastify'
 import { randomUUID } from 'node:crypto'
 import { and, asc, desc, eq, max, notExists, sql } from 'drizzle-orm'
 import { z } from 'zod'
+import { isDramaPrimaryLanguage } from '@dreamloom/script-core'
 import {
   agentAttachments,
   agentSessions,
@@ -92,6 +93,14 @@ const productionPositionBody = z.object({
   rollId: positionId.nullable(),
 })
 
+const dramaSummary = {
+  id: dramas.id,
+  name: dramas.name,
+  medium: dramas.medium,
+  primaryLanguage: dramas.primaryLanguage,
+  createdAt: dramas.createdAt,
+}
+
 export function dramaRoutes(app: FastifyInstance) {
   const db = app.db
   const appendInOrder = serialByKey()
@@ -100,12 +109,7 @@ export function dramaRoutes(app: FastifyInstance) {
   app.get('/api/dramas', async (request) => {
     const principal = requirePrincipal(request)
     const rows = await db
-      .select({
-        id: dramas.id,
-        name: dramas.name,
-        medium: dramas.medium,
-        createdAt: dramas.createdAt,
-      })
+      .select(dramaSummary)
       .from(dramas)
       .innerJoin(dramaMembers, eq(dramas.id, dramaMembers.dramaId))
       .where(eq(dramaMembers.userId, principal.userId))
@@ -117,12 +121,7 @@ export function dramaRoutes(app: FastifyInstance) {
     const { dramaId } = requireTenant(request)
     const row = (
       await db
-        .select({
-          id: dramas.id,
-          name: dramas.name,
-          medium: dramas.medium,
-          createdAt: dramas.createdAt,
-        })
+        .select(dramaSummary)
         .from(dramas)
         .where(eq(dramas.id, dramaId))
         .limit(1)
@@ -146,31 +145,38 @@ export function dramaRoutes(app: FastifyInstance) {
     if (medium !== 'film' && medium !== 'series') {
       return badRequest(reply, 'medium must be film or series')
     }
-    const drama = { id: randomUUID(), name: name.trim(), medium, createdAt: Date.now() }
-    await registerDrama(db, drama.id, drama.name, requirePrincipal(request).userId, medium)
+    const rawLanguage = (body as { primaryLanguage?: unknown }).primaryLanguage
+    if (rawLanguage !== undefined && !isDramaPrimaryLanguage(rawLanguage)) {
+      return badRequest(reply, 'unsupported drama primary language')
+    }
+    const primaryLanguage = rawLanguage ?? null
+    const drama = { id: randomUUID(), name: name.trim(), medium, primaryLanguage, createdAt: Date.now() }
+    await registerDrama(db, drama.id, drama.name, requirePrincipal(request).userId, medium, primaryLanguage)
     return reply.code(201).send(drama)
   })
 
   app.patch('/api/dramas/:dramaId', async (request, reply) => {
     const { dramaId } = requireTenant(request)
     const body = request.body
-    if (typeof body !== 'object' || body === null || !('name' in body)) {
-      return badRequest(reply, 'name is required')
+    if (typeof body !== 'object' || body === null) {
+      return badRequest(reply, 'name or primaryLanguage is required')
     }
-    const name = (body as { name: unknown }).name
-    if (typeof name !== 'string' || name.trim().length === 0 || name.trim().length > 120) {
+    const { name, primaryLanguage } = body as { name?: unknown; primaryLanguage?: unknown }
+    if (name === undefined && primaryLanguage === undefined) {
+      return badRequest(reply, 'name or primaryLanguage is required')
+    }
+    const trimmedName = typeof name === 'string' ? name.trim() : ''
+    if (name !== undefined && (trimmedName.length === 0 || trimmedName.length > 120)) {
       return badRequest(reply, 'name must be between 1 and 120 characters')
+    }
+    if (primaryLanguage !== undefined && !isDramaPrimaryLanguage(primaryLanguage)) {
+      return badRequest(reply, 'unsupported drama primary language')
     }
     const rows = await db
       .update(dramas)
-      .set({ name: name.trim() })
+      .set({ name: name === undefined ? undefined : trimmedName, primaryLanguage })
       .where(eq(dramas.id, dramaId))
-      .returning({
-        id: dramas.id,
-        name: dramas.name,
-        medium: dramas.medium,
-        createdAt: dramas.createdAt,
-      })
+      .returning(dramaSummary)
     if (!rows[0]) return notFound(reply, 'drama not found')
     return rows[0]
   })

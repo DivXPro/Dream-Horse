@@ -1858,6 +1858,14 @@ export const ja: typeof zhCN = {
       creating: '作成中…',
       submit: '作成して開く',
     },
+    dramaLanguage: {
+      label: '作品の主要言語',
+      title: '作品の主要言語を設定',
+      description: 'エージェントが新たに生成する創作内容、脚本のシーンの選択肢、新しいエピソードの既定のタイトルに使います。',
+      placeholder: '言語を選択',
+      saving: '保存しています…',
+      saveFailed: '主要言語を保存できませんでした',
+    },
     renameDrama: {
       title: 'ドラマ名を変更',
       description: 'ドラマ名を変更します。脚本の本文には影響しません。',

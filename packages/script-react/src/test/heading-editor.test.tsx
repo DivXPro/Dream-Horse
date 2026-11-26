@@ -10,7 +10,7 @@ import {
   seedFeatureFilm,
   seedFeatureFilmEntities,
 } from '@dreamloom/script-core'
-import type { CharacterId, SetId } from '@dreamloom/script-core'
+import type { CharacterId, DramaPrimaryLanguage, SetId } from '@dreamloom/script-core'
 import { createScriptEditor } from '../index.js'
 import { setScriptLanguage } from '../i18n/index.js'
 import { CharacterCueEditor } from '../extensions/heading-editor/CharacterCueEditor.js'
@@ -33,8 +33,8 @@ const popupInput = () =>
 const findPopupInput = () =>
   screen.findByLabelText(/搜索/) as Promise<HTMLInputElement>
 
-function createEditor() {
-  const session = createDramaSession(seedFeatureFilm())
+function createEditor(primaryLanguage?: DramaPrimaryLanguage) {
+  const session = createDramaSession(seedFeatureFilm(), primaryLanguage)
   const dictionary = createMemoryEntityStore(seedFeatureFilmEntities())
   const editor = createScriptEditor({
     session,
@@ -76,11 +76,11 @@ function collectCharacterCues(editor: Editor): { characterId: unknown; text: str
 }
 
 /** Mount an imperative editor and return its rendered scene-heading DOM node. */
-async function mountHeadingView() {
-  const { session, dictionary, editor } = createEditor()
+async function mountHeadingView(primaryLanguage?: DramaPrimaryLanguage) {
+  const { session, dictionary, editor } = createEditor(primaryLanguage)
   await nextTick()
   const heading = editor.view.dom.querySelector('.dl-scene-heading') as HTMLElement
-  return { dictionary, editor, heading }
+  return { session, dictionary, editor, heading }
 }
 
 describe('EntityCombobox', () => {
@@ -283,6 +283,43 @@ describe('picker Tab skip intent', () => {
 
 describe('SceneHeadingView segments', () => {
   afterEach(() => setScriptLanguage('zh-CN'))
+
+  it('keeps scene labels and options in the drama language when the editor UI changes', async () => {
+    setScriptLanguage('en')
+    const { editor, heading } = await mountHeadingView('fr')
+    try {
+      const segments = () => heading.querySelectorAll('.dl-heading-segment')
+      expect(segments()[0]!.textContent).toBe('INT.')
+      expect(segments()[2]!.textContent).toBe('NUIT')
+      expect(heading.querySelector('.dl-heading-sep')?.textContent).toBe(' ')
+
+      act(() => setScriptLanguage('zh-CN'))
+      act(() => fireEvent.click(segments()[0]!))
+      await nextTick()
+      expect(popupItems()).toEqual(['INT.', 'EXT.', 'INT./EXT.', 'EXT./INT.'])
+    } finally {
+      editor.destroy()
+    }
+  })
+
+  it('updates an open heading picker when the drama primary language changes', async () => {
+    const { session, editor, heading } = await mountHeadingView('zh-CN')
+    try {
+      const before = editor.state.doc.toJSON()
+      const segments = () => heading.querySelectorAll('.dl-heading-segment')
+      act(() => fireEvent.click(segments()[0]!))
+      await nextTick()
+      expect(popupItems()).toEqual(['内', '外', '内外', '外内'])
+
+      act(() => session.setPrimaryLanguage('en'))
+
+      expect(popupItems()).toEqual(['INT', 'EXT', 'INT/EXT', 'EXT/INT'])
+      expect(segments()[1]!.textContent).toBe('NIGHT')
+      expect(editor.state.doc.toJSON()).toEqual(before)
+    } finally {
+      editor.destroy()
+    }
+  })
 
   it('renders English time and I/O labels without changing stored values', async () => {
     setScriptLanguage('en')
@@ -612,8 +649,11 @@ describe('SceneHeadingView segments', () => {
 })
 
 describe('placeholder segments', () => {
-  it('renders a blank heading as three placeholder segments', async () => {
-    const { editor } = await mountHeadingView()
+  it.each([
+    [undefined, ['内/外', '布景', '时段']],
+    ['en', ['Int/Ext', 'Set', 'Time']],
+  ] as const)('renders blank heading placeholders for drama language %s', async (language, labels) => {
+    const { editor } = await mountHeadingView(language)
 
     act(() => {
       editor.commands.insertContentAt(0, { type: 'sceneHeading' })
@@ -622,11 +662,7 @@ describe('placeholder segments', () => {
 
     const blank = editor.view.dom.querySelector('.dl-scene-heading') as HTMLElement
     const segments = blank.querySelectorAll('.dl-heading-segment')
-    expect(Array.from(segments).map((segment) => segment.textContent)).toEqual([
-      '内/外',
-      '布景',
-      '时段',
-    ])
+    expect(Array.from(segments).map((segment) => segment.textContent)).toEqual(labels)
     segments.forEach((segment) => {
       expect(segment.classList.contains('dl-heading-segment-placeholder')).toBe(true)
     })

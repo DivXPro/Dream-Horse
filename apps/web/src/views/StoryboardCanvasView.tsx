@@ -369,7 +369,7 @@ export function StoryboardCanvasView({
           <ChevronLeft />
         </Button>
         <span className="text-sm font-semibold">
-          {scene.order + 1}. {scene.setName ?? scene.headingText} {timeOfDayLabel(scene.timeOfDay)}
+          {scene.order + 1}. {scene.setName ?? scene.headingText} {timeOfDayLabel(scene.timeOfDay, session.primaryLanguage)}
         </span>
         <Button variant="ghost" size="icon-xs" aria-label={t('storyboard.canvas.nextScene')} onClick={() => gotoScene(1)}>
           <ChevronRight />

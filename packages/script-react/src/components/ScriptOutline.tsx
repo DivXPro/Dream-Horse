@@ -1,6 +1,7 @@
 import type { Editor } from '@tiptap/core'
 import { useEditorState } from '@tiptap/react'
 import type {
+  DramaPrimaryLanguage,
   EpisodeProjection,
   SceneId,
   SceneProjection,
@@ -47,6 +48,7 @@ export function ScriptOutline({
       <OutlineSceneList
         projection={projection}
         config={config}
+        primaryLanguage={session.primaryLanguage}
         currentSceneId={selectedSceneId ?? null}
         {...(onSelectScene ? { onSelect: onSelectScene } : {})}
       />
@@ -57,6 +59,7 @@ export function ScriptOutline({
       editor={editor}
       projection={projection}
       config={config}
+      primaryLanguage={session.primaryLanguage}
     />
   )
 }
@@ -66,10 +69,12 @@ function CaretOutline({
   editor,
   projection,
   config,
+  primaryLanguage,
 }: {
   editor: Editor
   projection: EpisodeProjection
   config: ReturnType<typeof useScriptFormatConfig>
+  primaryLanguage: DramaPrimaryLanguage | undefined
 }) {
   const currentSceneId = useEditorState({
     editor,
@@ -79,6 +84,7 @@ function CaretOutline({
     <OutlineSceneList
       projection={projection}
       config={config}
+      primaryLanguage={primaryLanguage}
       currentSceneId={currentSceneId}
       onSelect={(sceneId) => locateScene(editor, sceneId)}
     />
@@ -88,14 +94,17 @@ function CaretOutline({
 function OutlineSceneList({
   projection,
   config,
+  primaryLanguage,
   currentSceneId,
   onSelect,
 }: {
   projection: EpisodeProjection
   config: ReturnType<typeof useScriptFormatConfig>
+  primaryLanguage: DramaPrimaryLanguage | undefined
   currentSceneId: SceneId | null
   onSelect?: (sceneId: SceneId) => void
 }) {
+  useScriptLanguage()
   let previous: SceneRef | null = null
   const numbers = new Map<string, number | null>()
   projection.scenes.forEach((scene, index) => {
@@ -126,7 +135,7 @@ function OutlineSceneList({
                         <span className="dl-outline-num">{number}.</span>{' '}
                       </>
                     )}
-                    <OutlineHeading scene={scene} omittedText={config.omittedText} />
+                    <OutlineHeading scene={scene} omittedText={config.omittedText} primaryLanguage={primaryLanguage} />
                   </HoverScrollText>
                 </button>
               </div>
@@ -146,13 +155,12 @@ function OutlineSceneList({
 function OutlineHeading({
   scene,
   omittedText,
+  primaryLanguage,
 }: {
   scene: SceneProjection
   omittedText: string
+  primaryLanguage: DramaPrimaryLanguage | undefined
 }) {
-  // Time-of-day and I/O are document values (stable Chinese tokens); the
-  // outline shows their language-aware display labels.
-  useScriptLanguage()
   if (scene.omitted) return <>{omittedText}</>
   const fields = parseHeadingFields(scene.headingText)
   if (!fields) return <>{scene.headingText}</>
@@ -160,7 +168,7 @@ function OutlineHeading({
     <>
       {fields.set}{' '}
       <span className="dl-outline-meta">
-        {timeOfDayLabel(fields.timeOfDay)} {intExtLabel(scene.intExt)}
+        {timeOfDayLabel(fields.timeOfDay, primaryLanguage)} {intExtLabel(scene.intExt, primaryLanguage)}
       </span>
     </>
   )

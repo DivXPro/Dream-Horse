@@ -12,6 +12,7 @@ import {
   INT_EXT_OPTIONS,
   TIME_OF_DAY_OPTIONS,
   intExtOptions,
+  presetTimeOfDayFor,
   timeOfDayLabel,
   timeOfDayOptions,
 } from '../extensions/heading-editor/constants.js'
@@ -99,6 +100,12 @@ describe('heading editing constants', () => {
     setScriptLanguage('en')
     expect(timeOfDayLabel('雨夜')).toBe('雨夜')
     expect(timeOfDayLabel('夜')).toBe('NIGHT')
+  })
+
+  it('recognizes a preset written in the drama language', () => {
+    setScriptLanguage('en')
+    expect(presetTimeOfDayFor('nuit', 'fr')).toBe('夜')
+    expect(presetTimeOfDayFor('nuit pluvieuse', 'fr')).toBeNull()
   })
 
   // 场次的时段是自由文本:编辑器预设只有十个,Agent 会写「晨/昏」,英文剧本

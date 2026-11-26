@@ -331,7 +331,7 @@ describe('agent routes', () => {
       const badLanguage = await local.inject({
         method: 'POST',
         url: `/api/dramas/${WS}/agent/chat`,
-        payload: { sessionId: session.id, messages, contentLanguage: 'fr' },
+        payload: { sessionId: session.id, messages, contentLanguage: 'de' },
       })
       expect(badLanguage.statusCode).toBe(400)
 
@@ -362,7 +362,7 @@ describe('agent routes', () => {
     }
   })
 
-  test('chat builds an English system prompt when Accept-Language requests en', async () => {
+  test('chat uses the interface language for replies and the latest saved drama language for writing', async () => {
     let capturedSystem = ''
     const capturing: AgentLlmProvider = {
       id: 'mock',
@@ -402,30 +402,44 @@ describe('agent routes', () => {
       assetStorage: createLocalObjectStorage(join(tmp, 'assets-locale')),
       agentLlm: { providers: new Map([['mock', capturing]]), defaultProvider: 'mock' },
     })
-    await registerTestDramas(local, [WS])
     try {
-      const created = await local.inject({ method: 'POST', url: `/api/dramas/${WS}/agent/sessions`, payload: {} })
+      const drama = await local.inject({
+        method: 'POST',
+        url: '/api/dramas',
+        payload: { name: 'Le train de nuit', primaryLanguage: 'fr' },
+      })
+      expect(drama.statusCode).toBe(201)
+      const dramaUrl = `/api/dramas/${drama.json().id}`
+      const agentUrl = `${dramaUrl}/agent`
+      const created = await local.inject({ method: 'POST', url: `${agentUrl}/sessions`, payload: {} })
       const { session } = created.json()
       const messages = [{ id: 'm1', role: 'user', parts: [{ type: 'text', text: 'hi' }] }]
 
       const en = await local.inject({
         method: 'POST',
-        url: `/api/dramas/${WS}/agent/chat`,
+        url: `${agentUrl}/chat`,
         headers: { 'accept-language': 'en-US' },
-        payload: { sessionId: session.id, messages, context: 'User is editing screenplay 《暗河》 in the writing view' },
+        payload: { sessionId: session.id, messages, context: 'User is editing the screenplay', contentLanguage: 'ja' },
       })
       expect(en.statusCode).toBe(200)
       expect(capturedSystem).toContain('Current user state')
       expect(capturedSystem).not.toContain('用户当前状态')
+      expect(capturedSystem).toContain('screenplay is written primarily in French')
+
+      const updated = await local.inject({
+        method: 'PATCH', url: dramaUrl, payload: { primaryLanguage: 'ja' },
+      })
+      expect(updated.statusCode).toBe(200)
 
       const zh = await local.inject({
         method: 'POST',
-        url: `/api/dramas/${WS}/agent/chat`,
-        payload: { sessionId: session.id, messages, context: '用户正在「写作」视图' },
+        url: `${agentUrl}/chat`,
+        payload: { sessionId: session.id, messages, context: '用户正在「写作」视图', contentLanguage: 'fr' },
       })
       expect(zh.statusCode).toBe(200)
       expect(capturedSystem).toContain('用户当前状态')
       expect(capturedSystem).not.toContain('Current user state')
+      expect(capturedSystem).toContain('主要语言是日文')
     } finally {
       await local.close()
     }

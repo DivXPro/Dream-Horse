@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { CaretDown as ChevronDown, CaretRight as ChevronRight, ImageBroken as ImageOff } from '@phosphor-icons/react'
 import { resolveInlineMentionText } from '@dreamloom/script-core'
-import type { EntityDictionary, EpisodeId, SceneId, ShotId, Shot } from '@dreamloom/script-core'
+import type { DramaPrimaryLanguage, EntityDictionary, EpisodeId, SceneId, ShotId, Shot } from '@dreamloom/script-core'
 import type { SceneProjection } from '@dreamloom/script-core'
 import { useScriptProjection, timeOfDayLabel, useScriptLanguage } from '@dreamloom/script-react'
 import { IconSwap } from '@/components/ui/icon-swap'
@@ -77,6 +77,7 @@ export function ShotTableView({
               key={scene.sceneId}
               scene={scene}
               shots={shots}
+              primaryLanguage={session.primaryLanguage}
               collapsed={collapsed[scene.sceneId] === true}
               onToggle={() =>
                 setCollapsed((prev) => ({ ...prev, [scene.sceneId]: !prev[scene.sceneId] }))
@@ -95,6 +96,7 @@ export function ShotTableView({
 function FragmentGroup({
   scene,
   shots,
+  primaryLanguage,
   collapsed,
   onToggle,
   dictionary,
@@ -103,6 +105,7 @@ function FragmentGroup({
 }: {
   scene: SceneProjection
   shots: Shot[]
+  primaryLanguage: DramaPrimaryLanguage | undefined
   collapsed: boolean
   onToggle(): void
   dictionary: EntityDictionary
@@ -113,12 +116,13 @@ function FragmentGroup({
   useScriptLanguage()
   const intExtLabel =
     scene.intExt === 'EXT'
-      ? t('storyboard.intExt.ext')
+      ? t('storyboard.intExt.ext', { lng: primaryLanguage })
       : scene.intExt === 'INT_EXT'
-        ? t('storyboard.intExt.intExt')
+        ? t('storyboard.intExt.intExt', { lng: primaryLanguage })
         : scene.intExt === 'EXT_INT'
-          ? t('storyboard.intExt.extInt')
-          : t('storyboard.intExt.int')
+          ? t('storyboard.intExt.extInt', { lng: primaryLanguage })
+          : t('storyboard.intExt.int', { lng: primaryLanguage })
+  const intExtMarker = intExtLabel.endsWith('.') ? intExtLabel : `${intExtLabel}.`
   return (
     <>
       <tr className="border-b border-border bg-muted/40">
@@ -134,8 +138,8 @@ function FragmentGroup({
               iconA={<ChevronRight className="size-3.5" />}
               iconB={<ChevronDown className="size-3.5" />}
             />
-            {pad(scene.order + 1)} - {intExtLabel}.{scene.setName ?? ''}{' '}
-            {timeOfDayLabel(scene.timeOfDay)} ({shots.length})
+            {pad(scene.order + 1)} - {intExtMarker}{scene.setName ?? ''}{' '}
+            {timeOfDayLabel(scene.timeOfDay, primaryLanguage)} ({shots.length})
           </button>
         </td>
       </tr>

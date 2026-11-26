@@ -3,11 +3,11 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { eq } from 'drizzle-orm'
-import { sqliteTable, text } from 'drizzle-orm/sqlite-core'
+import { integer, sqliteTable, text } from 'drizzle-orm/sqlite-core'
 import type { FastifyInstance } from 'fastify'
 import { afterEach, beforeEach, expect, test } from 'vitest'
 import { closeDb, createDb } from '../src/db/index.js'
-import { assets, characters, dramas, entityImageVersions, props, sets } from '../src/db/schema.js'
+import { assets, characters, entityImageVersions, props, sets } from '../src/db/schema.js'
 import { syncDefaultLook } from '../src/entities/looks.js'
 import { recordEntityImageVersions } from '../src/imagegen/history.js'
 import { buildServer } from '../src/server.js'
@@ -123,7 +123,10 @@ test('upgrading a database seeds the occupied image slots and skips invalid lega
   const db = createDb(path, legacy)
   try {
     const row = { dramaId: 'legacy', name: 'Test', createdAt: 1, updatedAt: 1 }
-    await db.insert(dramas).values({ id: 'legacy', userId: 'owner', name: 'Test', createdAt: 1 })
+    const legacyDramas = sqliteTable('dramas', {
+      id: text('id'), userId: text('userId'), name: text('name'), createdAt: integer('createdAt'),
+    })
+    await db.insert(legacyDramas).values({ id: 'legacy', userId: 'owner', name: 'Test', createdAt: 1 })
     await db.insert(assets).values(['avatar', 'look', 'three', 'scout', 'top', 'multi', 'prop', 'foreign'].map((id) => ({
       id, dramaId: id === 'foreign' ? 'other' : 'legacy', type: 'set_image' as const, mimeType: 'image/png', createdAt: 1,
     })))

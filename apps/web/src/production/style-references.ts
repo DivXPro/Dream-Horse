@@ -1,3 +1,4 @@
+import { composePromptLanguage } from '@dreamloom/script-core'
 import type { AssetStore, DramaContentLanguage } from '@dreamloom/script-core'
 import { getI18n, SUPPORTED_LOCALES } from '../i18n/index.js'
 import type { CreateImageJobBody } from '../imagegen/api.js'
@@ -41,10 +42,10 @@ const styleReferenceDescriptions = {
   ja: '色彩、照明、質感のスタイル参考画像。人物、場所、構図は今回の指示に従う。',
   ru: 'Референс стиля для цвета, света и фактуры. Персонажи, место и композиция по заданию.',
   ko: '색감, 조명, 질감의 스타일 참고 이미지. 인물, 장소, 구도는 이번 지시를 따른다.',
-} satisfies Record<Exclude<DramaContentLanguage, 'latin'>, string>
+} satisfies Record<ReturnType<typeof composePromptLanguage>, string>
 
 export function styleReferenceDescription(language: DramaContentLanguage | undefined): string {
-  return styleReferenceDescriptions[language === 'latin' ? 'en' : language ?? 'zh-CN']
+  return styleReferenceDescriptions[composePromptLanguage(language)]
 }
 
 // Each store belongs to one drama. Share the upload between preflight and batch image requests.

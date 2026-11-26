@@ -1,5 +1,6 @@
 import '@testing-library/jest-dom/vitest'
-import { act, fireEvent, render, screen } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import type { ReactNode } from 'react'
 import { beforeEach, describe, expect, test, vi } from 'vitest'
 import type { Shot } from '@dreamloom/script-core'
@@ -107,6 +108,7 @@ function renderPortal() {
       onNewDrama={() => {}}
       onRetry={() => {}}
       onDramaRenamed={() => {}}
+      onEditDramaLanguage={() => {}}
       onDramaDeleted={() => {}}
     />,
   )
@@ -128,6 +130,7 @@ describe('batch B6 misc i18n', () => {
     ).toBeInTheDocument()
     expect(screen.getByText('Drama name')).toBeInTheDocument()
     expect(screen.getByPlaceholderText('e.g. Rainy Night Convenience Store')).toBeInTheDocument()
+    expect(screen.getByRole('combobox', { name: 'Primary language' })).toHaveTextContent('English')
     expect(screen.getByRole('button', { name: 'Series' })).toHaveAttribute('aria-pressed', 'true')
     expect(screen.getByRole('button', { name: 'Film' })).toHaveAttribute('aria-pressed', 'false')
     expect(screen.getByRole('button', { name: 'Cancel' })).toBeInTheDocument()
@@ -141,9 +144,32 @@ describe('batch B6 misc i18n', () => {
     expect(screen.getByText('创建一部独立剧目，并选择电影或剧集形态。')).toBeInTheDocument()
     expect(screen.getByText('剧目名称')).toBeInTheDocument()
     expect(screen.getByPlaceholderText('例如：雨夜便利店')).toBeInTheDocument()
+    expect(screen.getByRole('combobox', { name: '剧目主语言' })).toHaveTextContent('简体中文')
     expect(screen.getByRole('button', { name: '剧集' })).toHaveAttribute('aria-pressed', 'true')
     expect(screen.getByRole('button', { name: '电影' })).toHaveAttribute('aria-pressed', 'false')
     expect(screen.getByRole('button', { name: '创建并进入' })).toBeInTheDocument()
+  })
+
+  test('CreateDramaDialog saves the chosen language independently of the interface', async () => {
+    await getI18n().changeLanguage('en')
+    const drama = { id: 'train', name: 'Le train de nuit', medium: 'series', primaryLanguage: 'fr', createdAt: 1 }
+    const fetchMock = vi.spyOn(globalThis, 'fetch')
+      .mockResolvedValue(new Response(JSON.stringify(drama), { status: 201 }))
+    try {
+      const user = userEvent.setup()
+      const onCreated = vi.fn()
+      render(<CreateDramaDialog open onOpenChange={() => {}} onCreated={onCreated} />)
+      await user.type(screen.getByRole('textbox', { name: 'Drama name' }), drama.name)
+      await user.click(screen.getByRole('combobox', { name: 'Primary language' }))
+      await user.click(await screen.findByRole('option', { name: 'Français' }))
+      await user.click(screen.getByRole('button', { name: 'Create & open' }))
+
+      await waitFor(() => expect(onCreated).toHaveBeenCalledWith(drama))
+      const [, request] = fetchMock.mock.calls[0]!
+      expect(JSON.parse(String(request?.body))).toMatchObject({ name: drama.name, primaryLanguage: 'fr' })
+    } finally {
+      fetchMock.mockRestore()
+    }
   })
 
   test('en:RenameDramaDialog 渲染英文', async () => {

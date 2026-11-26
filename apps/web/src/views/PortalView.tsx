@@ -1,4 +1,4 @@
-import { DotsThree as MoreHorizontal, Pencil, Plus, Trash as Trash2 } from '@phosphor-icons/react'
+import { DotsThree as MoreHorizontal, Pencil, Plus, Translate, Trash as Trash2 } from '@phosphor-icons/react'
 import { useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { MediumIcon } from '@/components/MediumIcon'
@@ -29,6 +29,7 @@ type PortalViewProps = {
   onNewDrama: () => void
   onRetry: () => void
   onDramaRenamed: (drama: DramaSummary) => void
+  onEditDramaLanguage: (drama: DramaSummary) => void
   onDramaDeleted: (dramaId: string) => void
 }
 
@@ -45,6 +46,7 @@ export function PortalView({
   onNewDrama,
   onRetry,
   onDramaRenamed,
+  onEditDramaLanguage,
   onDramaDeleted,
 }: PortalViewProps) {
   const [renameTarget, setRenameTarget] = useState<DramaSummary | null>(null)
@@ -140,6 +142,10 @@ export function PortalView({
                         <DropdownMenuItem onClick={() => setRenameTarget(drama)}>
                           <Pencil />
                           {t('media.portal.rename')}
+                        </DropdownMenuItem>
+                        <DropdownMenuItem onClick={() => onEditDramaLanguage(drama)}>
+                          <Translate />
+                          {t('dialogs.dramaLanguage.label')}
                         </DropdownMenuItem>
                         <DropdownMenuItem
                           data-testid="script-delete-item"

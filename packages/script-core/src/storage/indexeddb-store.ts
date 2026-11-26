@@ -2,6 +2,7 @@ import Dexie from 'dexie'
 import type { Table } from 'dexie'
 import { DramaSnapshotSchema, recoveredId } from '../schema.js'
 import { createDramaSession, DramaSession } from '../drama.js'
+import type { DramaPrimaryLanguage } from '../language.js'
 import type { RestoreWarning } from '../drama.js'
 import type { DramaId } from '../schema.js'
 import { shouldCompact } from './compactor.js'
@@ -249,14 +250,15 @@ export async function restoreDrama(
   store: Pick<DramaStore, 'readSnapshot' | 'readUpdates'>,
   dramaId: string,
   onRecoveryUpdate?: (bytes: Uint8Array) => void,
+  primaryLanguage?: DramaPrimaryLanguage,
 ): Promise<DramaSession> {
   const snapshot = await store.readSnapshot(dramaId)
   const updates = await store.readUpdates(dramaId)
 
   const parsed = snapshot ? parseSnapshot(snapshot.snapshotBytes) : undefined
   const session = parsed
-    ? createDramaSession(parsed.snapshot)
-    : new DramaSession(undefined, dramaId as DramaId)
+    ? createDramaSession(parsed.snapshot, primaryLanguage)
+    : new DramaSession(undefined, dramaId as DramaId, primaryLanguage)
 
   const warnings: RestoreWarning[] = (parsed?.repairs ?? []).map((message) => ({
     code: 'SNAPSHOT_REPAIRED',

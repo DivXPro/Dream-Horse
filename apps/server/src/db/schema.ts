@@ -1,6 +1,6 @@
 import { index, integer, primaryKey, sqliteTable, text, uniqueIndex } from 'drizzle-orm/sqlite-core'
 import { sql } from 'drizzle-orm'
-import type { DramaMedium, ReplaceEntityImageCommand, StageBlobRef } from '@dreamloom/script-core'
+import type { DramaMedium, DramaPrimaryLanguage, ReplaceEntityImageCommand, StageBlobRef } from '@dreamloom/script-core'
 import { LOCAL_USER_ID } from '../local-user.js'
 
 /** 用户表:单机版只有一行固定本地用户(种子见 src/identity.ts)。 */
@@ -16,6 +16,7 @@ export const dramas = sqliteTable('dramas', {
   userId: text('userId').notNull().default(LOCAL_USER_ID),
   name: text('name').notNull(),
   medium: text('medium', { enum: ['film', 'series'] }).$type<DramaMedium>().notNull().default('series'),
+  primaryLanguage: text('primaryLanguage').$type<DramaPrimaryLanguage>(),
   createdAt: integer('createdAt').notNull(),
 }, (t) => [index('dramas_user_idx').on(t.userId)])
 

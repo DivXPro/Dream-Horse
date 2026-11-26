@@ -74,11 +74,12 @@ export async function bootApp(
 
   const store = createHttpDramaStore(API_BASE, dramaId, fetchFn)
   const drama = await getDrama(dramaId, fetchFn)
+  const primaryLanguage = drama.primaryLanguage ?? undefined
   let snapshot = await store.readSnapshot(dramaId)
   if (!snapshot) {
     const t = translate ?? getI18n().t.bind(getI18n())
     const draft = createDramaSession({ dramaId, episodes: {} })
-    createEpisode(draft, { title: t('script.episode.newTitle', { n: 1 }) })
+    createEpisode(draft, { title: t('script.episode.newTitle', { n: 1, lng: primaryLanguage }) })
     await store.initializeSnapshot(snapshotRowFromSession(createDramaSession(draft.exportSnapshot())))
     snapshot = await store.readSnapshot(dramaId)
   }
@@ -91,7 +92,7 @@ export async function bootApp(
       lastSequence = updates.at(-1)?.sequence ?? 0
       return updates
     },
-  }, dramaId, (bytes) => { recoveryUpdate = bytes })
+  }, dramaId, (bytes) => { recoveryUpdate = bytes }, primaryLanguage)
 
   const entityStore = createHttpEntityStore(API_BASE, dramaId, fetchFn)
   await entityStore.ready

@@ -13,6 +13,9 @@ export const PROMPT_LANGUAGE_NAMES: Record<DramaContentLanguage, string> = {
   en: 'English',
   ja: 'Japanese',
   ru: 'Russian',
+  fr: 'French',
+  es: 'Spanish',
+  pt: 'Brazilian Portuguese',
   ko: 'Korean',
   latin: 'the same Latin-script language as the source screenplay',
 }

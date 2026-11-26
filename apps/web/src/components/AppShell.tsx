@@ -1,5 +1,5 @@
 import { lazy, Suspense, useCallback, useContext, useEffect, useLayoutEffect, useSyncExternalStore, useState } from 'react'
-import { ArrowLeft, Cube as Box, Check, FilmScript, FilmStrip, Folders, Globe as Earth, FolderOpen, Images, MaskHappy, Package, Park, Plus } from '@phosphor-icons/react'
+import { ArrowLeft, Cube as Box, Check, FilmScript, FilmStrip, Folders, Globe as Earth, FolderOpen, Images, MaskHappy, Package, Park, Plus, Translate } from '@phosphor-icons/react'
 import { Button } from '@/components/ui/button'
 import {
   DropdownMenu,
@@ -29,6 +29,7 @@ import { PortalView } from '../views/PortalView.js'
 import { StageGlobalView } from '../views/StageGlobalView.js'
 import { DramaStageView } from '../views/DramaStageView.js'
 import { CreateDramaDialog } from './CreateDramaDialog.js'
+import { DramaLanguageDialog } from './DramaLanguageDialog.js'
 import { PiChat } from '../agent/PiChat.js'
 import { Toaster } from './ui/sonner.js'
 import { AccountMenu } from './AccountMenu.js'
@@ -121,6 +122,7 @@ export function AppShell({ onSelectDrama, stageLoadingTiming }: {
   const [catalogLoading, setCatalogLoading] = useState(false)
   const [catalogError, setCatalogError] = useState<string | null>(null)
   const [createOpen, setCreateOpen] = useState(false)
+  const [languageTarget, setLanguageTarget] = useState<Pick<DramaSummary, 'id' | 'primaryLanguage'> | null>(null)
   const [stageChatLauncher, setStageChatLauncher] = useState<HTMLDivElement | null>(null)
   const desktopStage = route.name === 'stageEditor' && Boolean(window.dreamloomCamera)
   const hideSidebarLogo =
@@ -214,8 +216,11 @@ export function AppShell({ onSelectDrama, stageLoadingTiming }: {
     navigate({ name: 'start', dramaId: drama.id })
   }
 
-  const onDramaRenamed = (updated: DramaSummary) => {
+  const onDramaUpdated = (updated: DramaSummary) => {
     setDramas((current) => current.map((item) => item.id === updated.id ? updated : item))
+    if (runtime?.dramaId === updated.id && updated.primaryLanguage) {
+      runtime.session.setPrimaryLanguage(updated.primaryLanguage)
+    }
   }
 
   const onDramaDeleted = (deletedId: string) => {
@@ -321,7 +326,8 @@ export function AppShell({ onSelectDrama, stageLoadingTiming }: {
               onOpenDrama={openDrama}
               onNewDrama={() => setCreateOpen(true)}
               onRetry={() => void refreshDramas()}
-              onDramaRenamed={onDramaRenamed}
+              onDramaRenamed={onDramaUpdated}
+              onEditDramaLanguage={setLanguageTarget}
               onDramaDeleted={onDramaDeleted}
             />
           )
@@ -369,6 +375,14 @@ export function AppShell({ onSelectDrama, stageLoadingTiming }: {
                       ))}
                     </DropdownMenuGroup>
                     <DropdownMenuSeparator />
+                    {runtime && (
+                      <DropdownMenuItem onClick={() => setLanguageTarget({
+                        id: runtime.dramaId,
+                        primaryLanguage: runtime.session.primaryLanguage ?? null,
+                      })}>
+                        <Translate /> {t('dialogs.dramaLanguage.label')}
+                      </DropdownMenuItem>
+                    )}
                     <DropdownMenuItem onClick={() => setCreateOpen(true)}>
                       <Plus /> {t('shell.dramas.create')}
                     </DropdownMenuItem>
@@ -439,6 +453,7 @@ export function AppShell({ onSelectDrama, stageLoadingTiming }: {
       </div>
 
       <CreateDramaDialog open={createOpen} onOpenChange={setCreateOpen} onCreated={onCreated} />
+      <DramaLanguageDialog drama={languageTarget} onClose={() => setLanguageTarget(null)} onSaved={onDramaUpdated} />
       {runtime && <PiChat stageLauncher={desktopStage ? stageChatLauncher : undefined} />}
       <Toaster />
     </div>

@@ -1,7 +1,7 @@
 import { and, eq } from 'drizzle-orm'
 import type { FastifyInstance, FastifyRequest } from 'fastify'
 import type { AsyncLocalStorage } from 'node:async_hooks'
-import type { DramaMedium } from '@dreamloom/script-core'
+import type { DramaMedium, DramaPrimaryLanguage } from '@dreamloom/script-core'
 import { AGENT_DELEGATION_HEADER } from '@dreamloom/agent-runtime/delegation'
 import type { createAgentDelegationVerifier } from '@dreamloom/agent-runtime/delegation'
 import { agentMcpCredentialsRoute, agentMcpRefreshRoute, agentMcpRoute, isDelegatedAgentRoute } from './agent/delegated-routes.js'
@@ -21,8 +21,9 @@ export async function registerDrama(
   name = id,
   userId = LOCAL_USER_ID,
   medium: DramaMedium = 'series',
+  primaryLanguage: DramaPrimaryLanguage | null = null,
 ): Promise<void> {
-  const [created] = await db.insert(dramas).values({ id, userId, name, medium, createdAt: Date.now() })
+  const [created] = await db.insert(dramas).values({ id, userId, name, medium, primaryLanguage, createdAt: Date.now() })
     .onConflictDoNothing({ target: dramas.id })
     .returning({ id: dramas.id })
   if (!created) return

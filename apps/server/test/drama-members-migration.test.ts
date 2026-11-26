@@ -6,7 +6,7 @@ import Database from 'better-sqlite3'
 import { eq } from 'drizzle-orm'
 import { afterEach, beforeEach, expect, test } from 'vitest'
 import { closeDb, createDb } from '../src/db/index.js'
-import { dramaMembers } from '../src/db/schema.js'
+import { dramaMembers, dramas } from '../src/db/schema.js'
 
 const migrationsFolder = fileURLToPath(new URL('../drizzle', import.meta.url))
 let tmp: string
@@ -35,5 +35,7 @@ test('existing drama creators are backfilled as owners', async () => {
   const db = createDb(dbPath, migrationsFolder)
   expect(await db.select().from(dramaMembers).where(eq(dramaMembers.dramaId, 'legacy')))
     .toEqual([{ dramaId: 'legacy', userId: 'alice', role: 'owner', createdAt: 1 }])
+  expect(await db.select().from(dramas).where(eq(dramas.id, 'legacy')))
+    .toEqual([{ id: 'legacy', userId: 'alice', name: '旧剧目', medium: 'series', primaryLanguage: null, createdAt: 1 }])
   closeDb(db)
 })

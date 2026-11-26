@@ -1,6 +1,8 @@
 import '@testing-library/jest-dom/vitest'
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import { beforeEach, expect, test, vi } from 'vitest'
+import { createDramaSession } from '@dreamloom/script-core'
 import type { Prop, PropId } from '@dreamloom/script-core'
 import { AppShell } from './AppShell.js'
 import { AppRuntimeContext } from '../runtime.js'
@@ -14,7 +16,8 @@ import {
 } from '../dramas/api.js'
 import { initI18n } from '../i18n/index.js'
 
-vi.mock('../dramas/api.js', () => ({
+vi.mock('../dramas/api.js', async (importOriginal) => ({
+  ...await importOriginal<typeof import('../dramas/api.js')>(),
   listDramas: vi.fn(),
   renameDrama: vi.fn(),
   createDrama: vi.fn(),
@@ -58,7 +61,7 @@ test('新建剧目默认剧集，选择电影后携带形态创建并进入创�
   expect(screen.getByRole('button', { name: '电影' })).toHaveAttribute('aria-pressed', 'true')
   fireEvent.click(screen.getByRole('button', { name: '创建并进入' }))
 
-  await waitFor(() => expect(createDrama).toHaveBeenCalledWith('雾中列车', 'film'))
+  await waitFor(() => expect(createDrama).toHaveBeenCalledWith('雾中列车', 'film', 'zh-CN'))
   await waitFor(() => expect(location.hash).toBe('#/dramas/film_1/start'))
 })
 
@@ -97,6 +100,64 @@ test('rename updates the catalog and the drama selector from the same state', as
   fireEvent.click(screen.getByRole('button', { name: '保存' }))
   fireEvent.click(await screen.findByRole('button', { name: '打开剧目 新暗河' }))
   expect(await screen.findByRole('button', { name: '新暗河' })).toBeInTheDocument()
+})
+
+test('sets the primary language for a legacy drama from its catalog card', async () => {
+  render(<AppShell />)
+  const user = userEvent.setup()
+  const actions = await screen.findByRole('button', { name: '剧目 暗河 操作' })
+  const fetchMock = vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
+    new Response(JSON.stringify({ ...drama, primaryLanguage: 'fr' }), { status: 200 }),
+  )
+  try {
+    await user.click(actions)
+    await user.click(await screen.findByRole('menuitem', { name: '剧目主语言' }))
+    const picker = screen.getByRole('combobox', { name: '剧目主语言' })
+    expect(picker).toHaveTextContent('选择语言')
+    expect(screen.getByRole('button', { name: '保存' })).toBeDisabled()
+    await user.click(picker)
+    await user.click(await screen.findByRole('option', { name: 'Français' }))
+    await user.click(screen.getByRole('button', { name: '保存' }))
+
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+    expect(fetchMock).toHaveBeenCalledWith('/api/dramas/dreamloom', {
+      method: 'PATCH',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ primaryLanguage: 'fr' }),
+    })
+    await user.click(actions)
+    await user.click(await screen.findByRole('menuitem', { name: '剧目主语言' }))
+    expect(screen.getByRole('combobox', { name: '剧目主语言' })).toHaveTextContent('Français')
+  } finally {
+    fetchMock.mockRestore()
+  }
+})
+
+test('applying a new primary language in the workspace localizes the next episode title', async () => {
+  location.hash = '#/dramas/dreamloom/episodes/episode_001'
+  const runtime = createTestRuntime()
+  runtime.session = createDramaSession(runtime.session.exportSnapshot(), 'ja')
+  render(<AppRuntimeContext.Provider value={runtime}><AppShell /></AppRuntimeContext.Provider>)
+  const user = userEvent.setup()
+  const dramaSelector = await within(screen.getByRole('banner')).findByRole('button', { name: '暗河' })
+  const fetchMock = vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
+    new Response(JSON.stringify({ ...drama, primaryLanguage: 'fr' }), { status: 200 }),
+  )
+  try {
+    await user.click(dramaSelector)
+    await user.click(await screen.findByRole('menuitem', { name: '剧目主语言' }))
+    const picker = screen.getByRole('combobox', { name: '剧目主语言' })
+    expect(picker).toHaveTextContent('日本語')
+    await user.click(picker)
+    await user.click(await screen.findByRole('option', { name: 'Français' }))
+    await user.click(screen.getByRole('button', { name: '保存' }))
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+
+    await user.click(screen.getByTestId('episode-create'))
+    expect(await screen.findByText('Épisode 2')).toBeInTheDocument()
+  } finally {
+    fetchMock.mockRestore()
+  }
 })
 
 test('DreamHorse 图标与返回箭头水平居中，hover 不改变背景', async () => {

@@ -90,7 +90,7 @@ beforeAll(async () => {
       },
     },
   })
-  await registerDrama(system.db, 'shared', 'Shared', 'alice')
+  await registerDrama(system.db, 'shared', 'Shared', 'alice', 'series', 'fr')
   await registerDrama(system.db, 'other', 'Other', 'alice')
   await system.db.insert(dramaMembers).values({ dramaId: 'shared', userId: 'bob', role: 'editor', createdAt: 1 })
   await system.db.insert(dramaMembers).values({ dramaId: 'shared', userId: 'viewer', role: 'viewer', createdAt: 1 })
@@ -119,9 +119,10 @@ test('proxies remote providers, executes existing tools over HTTP and persists b
   expect(session).toMatchObject({ provider: 'remote-test', model: 'remote-model' })
   const response = await fetch(`${systemOrigin}${drama}/agent/chat`, {
     method: 'POST',
-    headers: { ...alice, 'content-type': 'application/json' },
+    headers: { ...alice, 'content-type': 'application/json', 'accept-language': 'en' },
     body: JSON.stringify({
       sessionId: session.id, userId: 'bob', messages: [userMessage('remote-turn')],
+      contentLanguage: 'ja',
     }),
   })
   expect(response.status).toBe(200)
@@ -132,6 +133,8 @@ test('proxies remote providers, executes existing tools over HTTP and persists b
   expect(stream).toContain('"type":"finish"')
   expect(stream).toContain('"assets":[]')
   expect(stream).toContain('"characters":[]')
+  const prompt = model.doStreamCalls.at(-1)?.prompt.find(({ role }) => role === 'system')?.content
+  expect(prompt).toContain('screenplay is written primarily in French')
   const messagesUrl = `${drama}/agent/sessions/${session.id}/messages`
   const saved = await system.inject({ url: messagesUrl, headers: alice })
   expect(saved.json().messages).toMatchObject([userMessage('remote-turn'), { role: 'assistant' }])

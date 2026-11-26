@@ -1904,6 +1904,14 @@ export const es: typeof zhCN = {
       creating: 'Creando…',
       submit: 'Crear y abrir',
     },
+    dramaLanguage: {
+      label: 'Idioma principal',
+      title: 'Configurar el idioma principal',
+      description: 'Se usa para el contenido nuevo generado por el agente, las opciones de escena del guion y los títulos predeterminados de los episodios nuevos.',
+      placeholder: 'Elegir un idioma',
+      saving: 'Guardando…',
+      saveFailed: 'No se pudo guardar el idioma principal',
+    },
     renameDrama: {
       title: 'Cambiar el nombre del proyecto',
       description: 'El contenido del guion se conserva al cambiar el nombre del proyecto.',

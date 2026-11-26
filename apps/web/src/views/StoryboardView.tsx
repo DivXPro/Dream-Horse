@@ -143,7 +143,7 @@ export function StoryboardView({
                           <dt className="text-[10px] font-medium uppercase tracking-widest text-muted-foreground">
                             D/N
                           </dt>
-                          <dd className="truncate text-sm font-semibold">{timeOfDayLabel(scene.timeOfDay)}</dd>
+                          <dd className="truncate text-sm font-semibold">{timeOfDayLabel(scene.timeOfDay, session.primaryLanguage)}</dd>
                         </div>
                       </dl>
                       <div className="mb-0 flex items-center gap-2">

@@ -21,6 +21,7 @@ function renderPortal(
   render(<PortalView mode="dramas" dramas={items} loading={false} error={null}
     onOpenDrama={onOpenDrama} onNewDrama={onNewDrama}
     onRetry={vi.fn()} onDramaRenamed={onDramaRenamed}
+    onEditDramaLanguage={vi.fn()}
     onDramaDeleted={onDramaDeleted} />)
   return { onOpenDrama, onNewDrama, onDramaRenamed, onDramaDeleted }
 }

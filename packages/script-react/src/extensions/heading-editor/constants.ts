@@ -1,4 +1,4 @@
-import type { IntExt } from '@dreamloom/script-core'
+import type { DramaPrimaryLanguage, IntExt } from '@dreamloom/script-core'
 import { tEditor } from '../../i18n/index.js'
 
 /** I/O marker values in presentation order. */
@@ -26,13 +26,13 @@ export const intExtLabelKey = (value: IntExt) =>
         : 'heading.intExt.int'
 
 /** Language-aware I/O marker label for read-only display. */
-export function intExtLabel(value: IntExt): string {
-  return tEditor(intExtLabelKey(value))
+export function intExtLabel(value: IntExt, language?: DramaPrimaryLanguage): string {
+  return tEditor(intExtLabelKey(value), language)
 }
 
 /** Language-aware I/O marker options for the heading picker. */
-export function intExtOptions(): { label: string; value: IntExt }[] {
-  return INT_EXT_VALUES.map((value) => ({ value, label: intExtLabel(value) }))
+export function intExtOptions(language?: DramaPrimaryLanguage): { label: string; value: IntExt }[] {
+  return INT_EXT_VALUES.map((value) => ({ value, label: intExtLabel(value, language) }))
 }
 
 /**
@@ -170,11 +170,13 @@ export const isPresetTimeOfDay = (value: string): boolean =>
  * (an agent's 「晨」 presents as 「清晨」). `null` when nothing matches — the
  * caller then offers the raw value as its own row.
  */
-export function presetTimeOfDayFor(value: string): string | null {
+export function presetTimeOfDayFor(value: string, language?: DramaPrimaryLanguage): string | null {
   if (isPresetTimeOfDay(value)) return value
   const bucket = timeOfDayBucket(value)
-  if (bucket === null) return null
-  return TIME_OF_DAY_OPTIONS.find((option) => timeOfDayBucket(option) === bucket) ?? null
+  if (bucket !== null) return TIME_OF_DAY_OPTIONS.find((option) => timeOfDayBucket(option) === bucket) ?? null
+  if (!language) return null
+  const normalized = normalizeTimeOfDay(value)
+  return TIME_OF_DAY_OPTIONS.find((option) => normalizeTimeOfDay(timeOfDayLabel(option, language)) === normalized) ?? null
 }
 
 /**
@@ -182,12 +184,12 @@ export function presetTimeOfDayFor(value: string): string | null {
  * spellings (presets, common Chinese synonyms, English screenplay tokens) are
  * translated; anything else is shown verbatim so custom wording stays truthful.
  */
-export function timeOfDayLabel(value: string): string {
+export function timeOfDayLabel(value: string, language?: DramaPrimaryLanguage): string {
   const bucket = timeOfDayBucket(value)
-  return bucket === null ? value : tEditor(`heading.timeOfDay.${bucket}`)
+  return bucket === null ? value : tEditor(`heading.timeOfDay.${bucket}`, language)
 }
 
 /** Language-aware time-of-day picker options; values stay canonical. */
-export function timeOfDayOptions(): { value: string; label: string }[] {
-  return TIME_OF_DAY_OPTIONS.map((value) => ({ value, label: timeOfDayLabel(value) }))
+export function timeOfDayOptions(language?: DramaPrimaryLanguage): { value: string; label: string }[] {
+  return TIME_OF_DAY_OPTIONS.map((value) => ({ value, label: timeOfDayLabel(value, language) }))
 }

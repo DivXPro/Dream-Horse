@@ -60,11 +60,16 @@ describe('detectDramaContentLanguage', () => {
 test('isDramaContentLanguage narrows the supported values', () => {
   expect(isDramaContentLanguage('en')).toBe(true)
   expect(isDramaContentLanguage('latin')).toBe(true)
-  expect(isDramaContentLanguage('fr')).toBe(false)
+  expect(isDramaContentLanguage('fr')).toBe(true)
   expect(isDramaContentLanguage(undefined)).toBe(false)
 })
 
 test('DramaSession derives one content language across the whole drama', () => {
   const session = createDramaSession(seedFeatureFilm())
   expect(session.getContentLanguage()).toBe('zh-CN')
+})
+
+test('the declared primary language takes precedence over existing screenplay text', () => {
+  const session = createDramaSession(seedFeatureFilm(), 'fr')
+  expect(session.getContentLanguage()).toBe('fr')
 })

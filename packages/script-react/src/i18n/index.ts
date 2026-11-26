@@ -1,5 +1,5 @@
 import { useSyncExternalStore } from 'react'
-import type { CharacterGender, TransitionKind } from '@dreamloom/script-core'
+import type { CharacterGender, DramaPrimaryLanguage, TransitionKind } from '@dreamloom/script-core'
 import { zhCN } from './locales/zh-CN.js'
 import { en } from './locales/en.js'
 import { es } from './locales/es.js'
@@ -28,7 +28,7 @@ import { ru } from './locales/ru.js'
  * at their next invocation.
  */
 
-export type ScriptLanguage = 'zh-CN' | 'en' | 'ja' | 'ru' | 'fr' | 'es' | 'pt' | 'ko'
+export type ScriptLanguage = DramaPrimaryLanguage
 
 /**
  * Host-injected domain enum translations, per language. The host typically
@@ -185,11 +185,10 @@ export function useScriptLanguage(): ScriptLanguage {
 }
 
 /**
- * Resolve an editor-chrome label for the current language. Unknown keys fall
- * back to the zh value (and fail type-checking at the call site).
+ * Resolve a label in the requested language, defaulting to the editor chrome.
  */
-export function tEditor<K extends EditorLabelKey>(key: K): EditorLabelValue<K> {
-  const value = FLAT[currentLanguage][key as string] ?? ZH_FLAT[key as string]
+export function tEditor<K extends EditorLabelKey>(key: K, language = currentLanguage): EditorLabelValue<K> {
+  const value = FLAT[language][key as string] ?? ZH_FLAT[key as string]
   return value as EditorLabelValue<K>
 }
 
@@ -201,9 +200,9 @@ export const tDomain = {
   gender(value: CharacterGender): string {
     return hostLabels[currentLanguage]?.gender[value] ?? ZH_DOMAIN_LABELS.gender[value] ?? value
   },
-  transitionDesc(kind: TransitionKind): string {
+  transitionDesc(kind: TransitionKind, language = currentLanguage): string {
     return (
-      hostLabels[currentLanguage]?.transitionDesc[kind] ??
+      hostLabels[language]?.transitionDesc[kind] ??
       ZH_DOMAIN_LABELS.transitionDesc[kind] ??
       kind
     )

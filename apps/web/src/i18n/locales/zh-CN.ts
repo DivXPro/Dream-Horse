@@ -1795,6 +1795,14 @@ export const zhCN = {
       creating: '创建中…',
       submit: '创建并进入',
     },
+    dramaLanguage: {
+      label: '剧目主语言',
+      title: '设置剧目主语言',
+      description: '用于 Agent 新生成的创作内容、剧本场景选项和新集的默认名称。',
+      placeholder: '选择语言',
+      saving: '保存中…',
+      saveFailed: '剧目主语言保存失败',
+    },
     renameDrama: {
       title: '重命名剧目',
       description: '修改剧目名称，剧本正文不受影响。',

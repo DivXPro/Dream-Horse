@@ -257,6 +257,39 @@ test('DELETE /preferences/:key removes the key', async () => {
   expect(res.statusCode).toBe(404)
 })
 
+test('persists the chosen primary language in the drama catalog', async () => {
+  const created = await app.inject({
+    method: 'POST',
+    url: '/api/dramas',
+    headers: { 'accept-language': 'en' },
+    payload: { name: 'Le train de nuit', medium: 'film', primaryLanguage: 'fr' },
+  })
+  expect(created.statusCode).toBe(201)
+  const { id } = created.json()
+  expect(created.json().primaryLanguage).toBe('fr')
+
+  const detail = await app.inject({ url: `/api/dramas/${id}`, headers: { 'accept-language': 'ja' } })
+  expect(detail.json().primaryLanguage).toBe('fr')
+  const renamed = await app.inject({
+    method: 'PATCH',
+    url: `/api/dramas/${id}`,
+    payload: { name: 'Le dernier train' },
+  })
+  expect(renamed.json().primaryLanguage).toBe('fr')
+  const catalog = await app.inject({ url: '/api/dramas' })
+  expect(catalog.json().dramas).toContainEqual(expect.objectContaining({ id, primaryLanguage: 'fr' }))
+})
+
+test('rejects the detection-only Latin bucket as a primary language', async () => {
+  const res = await app.inject({
+    method: 'POST',
+    url: '/api/dramas',
+    payload: { name: 'New drama', primaryLanguage: 'latin' },
+  })
+  expect(res.statusCode).toBe(400)
+  expect(res.json().error.code).toBe('BAD_REQUEST')
+})
+
 test('PATCH /api/dramas/:dramaId renames and persists the drama', async () => {
   const before = await app.inject({ method: 'GET', url: '/api/dramas' })
   const createdAt = before.json().dramas.find((item: { id: string }) => item.id === 'w1').createdAt
@@ -266,7 +299,7 @@ test('PATCH /api/dramas/:dramaId renames and persists the drama', async () => {
     payload: { name: '  雨夜便利店  ' },
   })
   expect(res.statusCode).toBe(200)
-  expect(res.json()).toEqual({ id: 'w1', name: '雨夜便利店', medium: 'series', createdAt })
+  expect(res.json()).toEqual({ id: 'w1', name: '雨夜便利店', medium: 'series', primaryLanguage: null, createdAt })
   const after = await app.inject({ method: 'GET', url: '/api/dramas' })
   expect(after.json().dramas.find((item: { id: string }) => item.id === 'w1').name).toBe('雨夜便利店')
 })
@@ -277,6 +310,36 @@ test('PATCH /api/dramas/:dramaId rejects invalid names', async () => {
     expect(res.statusCode).toBe(400)
     expect(res.json().error.code).toBe('BAD_REQUEST')
   }
+})
+
+test('PATCH sets and then changes the primary language of an existing drama', async () => {
+  const created = await app.inject({
+    method: 'POST', url: '/api/dramas', payload: { name: '老剧目', medium: 'film' },
+  })
+  const drama = created.json()
+  expect(drama.primaryLanguage).toBeNull()
+  const url = `/api/dramas/${drama.id}`
+
+  for (const primaryLanguage of ['en', 'ja']) {
+    const updated = await app.inject({ method: 'PATCH', url, payload: { primaryLanguage } })
+    expect(updated.statusCode).toBe(200)
+    expect(updated.json()).toEqual({ ...drama, primaryLanguage })
+    expect((await app.inject({ url })).json()).toEqual({ ...drama, primaryLanguage })
+  }
+
+  const catalog = await app.inject({ url: '/api/dramas' })
+  expect(catalog.json().dramas).toContainEqual({ ...drama, primaryLanguage: 'ja' })
+})
+
+test('PATCH rejects invalid drama language updates without applying other changes', async () => {
+  const url = '/api/dramas/empty'
+  const before = (await app.inject({ url })).json()
+  for (const payload of [{}, { primaryLanguage: null }, { name: '新名称', primaryLanguage: 'latin' }]) {
+    const updated = await app.inject({ method: 'PATCH', url, payload })
+    expect(updated.statusCode).toBe(400)
+    expect(updated.json().error.code).toBe('BAD_REQUEST')
+  }
+  expect((await app.inject({ url })).json()).toEqual(before)
 })
 
 test('PATCH /api/dramas/:dramaId returns 404 for an unknown drama', async () => {

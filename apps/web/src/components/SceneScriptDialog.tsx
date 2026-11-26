@@ -87,7 +87,7 @@ function SceneScriptPreview({ scene, previousScene, format }: SceneScriptProps &
     const readingSession = createDramaSession({
       dramaId: session.dramaId,
       episodes: { [episodeId]: { episodeId, title: session.getEpisodeTitle(episodeId) ?? '', blocks } },
-    })
+    }, session.primaryLanguage)
     readingSession.setFormatConfig({
       ...config,
       showSceneNumbers: config.showSceneNumbers && sceneNumber !== null,

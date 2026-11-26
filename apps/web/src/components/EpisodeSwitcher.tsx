@@ -47,7 +47,7 @@ export function useGoEpisode(target: 'script' | 'outline' = 'script') {
   }
 }
 
-/** 新建一集并跳过去;标题按当前集数顺延(第 N 集,随创建时界面语言)。 */
+/** 新建一集并跳过去，标题按当前集数顺延。 */
 export function createEpisodeAndGo(
   session: DramaSession,
   title: string,
@@ -123,7 +123,10 @@ export function EpisodeSwitcher({
           onClick={() =>
             createEpisodeAndGo(
               session,
-              t('script.episode.newTitle', { n: session.getEpisodeIds().length + 1 }),
+              t('script.episode.newTitle', {
+                n: session.getEpisodeIds().length + 1,
+                lng: session.primaryLanguage,
+              }),
               goEpisode,
             )
           }

@@ -3,7 +3,7 @@ import type { Editor, NodeViewProps } from '@tiptap/core'
 import { NodeViewContent, NodeViewWrapper } from '@tiptap/react'
 import { TextSelection } from '@tiptap/pm/state'
 import { TRANSITION_KINDS, renderTransitionText } from '@dreamloom/script-core'
-import type { TransitionKind } from '@dreamloom/script-core'
+import type { DramaSession, TransitionKind } from '@dreamloom/script-core'
 import { useScriptComponents } from '../component-registry.js'
 import { tDomain, tEditor, useScriptLanguage } from '../i18n/index.js'
 import { OptionSelect } from './heading-editor/OptionSelect.js'
@@ -35,6 +35,10 @@ const CLICK_DRAG_SLOP_PX = 4
  */
 export function TransitionView({ node, getPos, editor }: NodeViewProps) {
   useScriptLanguage()
+  const { scriptSessionBridge } = editor.extensionStorage as unknown as {
+    scriptSessionBridge?: { session?: DramaSession }
+  }
+  const primaryLanguage = scriptSessionBridge?.session?.primaryLanguage
   const wrapperRef = useRef<HTMLDivElement | null>(null)
   const overlayPressRef = useRef<{ x: number; y: number } | null>(null)
   const [editing, setEditing] = useState(false)
@@ -130,7 +134,7 @@ export function TransitionView({ node, getPos, editor }: NodeViewProps) {
   const options = TRANSITION_KINDS.map((item) => ({
     value: item.kind,
     label: item.en,
-    description: tDomain.transitionDesc(item.kind),
+    description: tDomain.transitionDesc(item.kind, primaryLanguage),
   }))
 
   /** Place the caret at the transition's end (block-level keys only; typing is

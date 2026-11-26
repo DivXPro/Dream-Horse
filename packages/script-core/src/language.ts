@@ -1,3 +1,6 @@
+export const DRAMA_PRIMARY_LANGUAGES = ['zh-CN', 'en', 'ja', 'ru', 'fr', 'es', 'pt', 'ko'] as const
+export type DramaPrimaryLanguage = (typeof DRAMA_PRIMARY_LANGUAGES)[number]
+
 /**
  * The language of a drama's creative content.
  *
@@ -5,20 +8,29 @@
  * further without a full language detector (for example English, French, or
  * Spanish). Creative output must then follow the screenplay text itself.
  */
-export const DRAMA_CONTENT_LANGUAGES = ['zh-CN', 'en', 'ja', 'ru', 'ko', 'latin'] as const
+export const DRAMA_CONTENT_LANGUAGES = [...DRAMA_PRIMARY_LANGUAGES, 'latin'] as const
 
 export type DramaContentLanguage = (typeof DRAMA_CONTENT_LANGUAGES)[number]
 
-/** Unspecified screenplays use Chinese scaffolding; unidentified Latin scripts use English. */
-export function composePromptLanguage(language?: DramaContentLanguage): Exclude<DramaContentLanguage, 'latin'> {
-  return language === 'latin' ? 'en' : language ?? 'zh-CN'
+/** Selects the language of the static image and video prompt templates. */
+export function composePromptLanguage(language?: DramaContentLanguage): Exclude<DramaContentLanguage, 'latin' | 'fr' | 'es' | 'pt'> {
+  switch (language) {
+    case 'latin':
+    case 'fr':
+    case 'es':
+    case 'pt':
+      return 'en'
+    default:
+      return language ?? 'zh-CN'
+  }
+}
+
+export function isDramaPrimaryLanguage(value: unknown): value is DramaPrimaryLanguage {
+  return typeof value === 'string' && (DRAMA_PRIMARY_LANGUAGES as readonly string[]).includes(value)
 }
 
 export function isDramaContentLanguage(value: unknown): value is DramaContentLanguage {
-  return (
-    typeof value === 'string' &&
-    (DRAMA_CONTENT_LANGUAGES as readonly string[]).includes(value)
-  )
+  return value === 'latin' || isDramaPrimaryLanguage(value)
 }
 
 const ENGLISH_STOPWORDS = new Set([

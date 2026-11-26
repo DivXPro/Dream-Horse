@@ -1,12 +1,13 @@
 import { appConfig } from '../config.js'
 import { UiError } from '../i18n/ui-error.js'
-import type { DramaMedium } from '@dreamloom/script-core'
+import type { DramaMedium, DramaPrimaryLanguage } from '@dreamloom/script-core'
 import { DramaNotFoundError } from '@dreamloom/script-core'
 
 export type DramaSummary = {
   id: string
   name: string
   medium?: DramaMedium
+  primaryLanguage?: DramaPrimaryLanguage | null
   createdAt: number
 }
 
@@ -39,12 +40,13 @@ export async function getDrama(
 export async function createDrama(
   name: string,
   medium: DramaMedium,
+  primaryLanguage: DramaPrimaryLanguage,
   fetchFn: typeof fetch = fetch,
 ): Promise<DramaSummary> {
   const response = await fetchFn(apiUrl('/dramas'), {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ name, medium }),
+    body: JSON.stringify({ name, medium, primaryLanguage }),
   })
   if (!response.ok) {
     const body = (await response.json().catch(() => null)) as
@@ -55,19 +57,36 @@ export async function createDrama(
   return (await response.json()) as DramaSummary
 }
 
-export async function renameDrama(
+export function renameDrama(
   id: string,
   name: string,
   fetchFn: typeof fetch = fetch,
 ): Promise<DramaSummary> {
+  return patchDrama(id, { name }, 'shell.dramas.renameFailed', fetchFn)
+}
+
+export function updateDramaPrimaryLanguage(
+  id: string,
+  primaryLanguage: DramaPrimaryLanguage,
+  fetchFn: typeof fetch = fetch,
+): Promise<DramaSummary> {
+  return patchDrama(id, { primaryLanguage }, 'dialogs.dramaLanguage.saveFailed', fetchFn)
+}
+
+async function patchDrama(
+  id: string,
+  updates: { name: string } | { primaryLanguage: DramaPrimaryLanguage },
+  errorKey: string,
+  fetchFn: typeof fetch,
+): Promise<DramaSummary> {
   const response = await fetchFn(apiUrl(`/dramas/${encodeURIComponent(id)}`), {
     method: 'PATCH',
     headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ name }),
+    body: JSON.stringify(updates),
   })
   if (!response.ok) {
     const body = (await response.json().catch(() => null)) as { error?: { message?: string } } | null
-    throw body?.error?.message ?? new UiError('shell.dramas.renameFailed')
+    throw body?.error?.message ?? new UiError(errorKey)
   }
   return (await response.json()) as DramaSummary
 }

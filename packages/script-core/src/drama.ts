@@ -44,7 +44,7 @@ import type {
   DramaStats,
 } from './projection.js'
 import { detectDramaContentLanguage } from './language.js'
-import type { DramaContentLanguage } from './language.js'
+import type { DramaContentLanguage, DramaPrimaryLanguage } from './language.js'
 import type { EntityDictionary } from './entity-dictionary.js'
 
 /**
@@ -332,9 +332,15 @@ export class DramaSession {
   private readonly doc: LoroDoc
   private readonly undoManager: UndoManager
   private readonly listeners = new Set<() => void>()
+  private language: DramaPrimaryLanguage | undefined
 
-  constructor(snapshot?: DramaSnapshot, dramaId?: DramaId) {
+  constructor(
+    snapshot?: DramaSnapshot,
+    dramaId?: DramaId,
+    primaryLanguage?: DramaPrimaryLanguage,
+  ) {
     this.dramaId = (dramaId ?? snapshot?.dramaId ?? 'local') as DramaId
+    this.language = primaryLanguage
     this.doc = new LoroDoc()
     if (snapshot) {
       const peerId = this.doc.peerIdStr
@@ -345,11 +351,17 @@ export class DramaSession {
     this.undoManager = new UndoManager(this.doc, { mergeInterval: 0 })
     // Never record seeding or remote import commits in the undo stack.
     this.undoManager.addExcludeOriginPrefix('sys:')
-    this.doc.subscribe(() => {
-      for (const listener of this.listeners) {
-        listener()
-      }
-    })
+    this.doc.subscribe(() => this.notifyListeners())
+  }
+
+  get primaryLanguage(): DramaPrimaryLanguage | undefined {
+    return this.language
+  }
+
+  setPrimaryLanguage(language: DramaPrimaryLanguage): void {
+    if (this.language === language) return
+    this.language = language
+    this.notifyListeners()
   }
 
   // ── lifecycle ──────────────────────────────────────────────────────────
@@ -357,6 +369,10 @@ export class DramaSession {
   subscribe(listener: () => void): () => void {
     this.listeners.add(listener)
     return () => this.listeners.delete(listener)
+  }
+
+  private notifyListeners(): void {
+    for (const listener of this.listeners) listener()
   }
 
   subscribeLocalUpdates(listener: (bytes: Uint8Array) => void): () => void {
@@ -934,12 +950,13 @@ export class DramaSession {
   }
 
   /**
-   * The dominant language of the drama's screenplay, derived from every
-   * episode so all creative output can stay in one language across the drama.
+   * Uses the declared primary language or detects one across all episodes
+   * for a drama created without a language setting.
    * Transition blocks and character cues are excluded: transition labels are
    * English by convention and character names are not prose.
    */
   getContentLanguage(): DramaContentLanguage | undefined {
+    if (this.primaryLanguage) return this.primaryLanguage
     const parts: string[] = []
     for (const episodeId of this.getEpisodeIds()) {
       parts.push(this.getEpisodeTitle(episodeId) ?? '')
@@ -1546,8 +1563,11 @@ export class DramaSession {
 
 // ─── factory helpers ────────────────────────────────────────────────────────
 
-export function createDramaSession(snapshot?: DramaSnapshot): DramaSession {
-  return new DramaSession(snapshot)
+export function createDramaSession(
+  snapshot?: DramaSnapshot,
+  primaryLanguage?: DramaPrimaryLanguage,
+): DramaSession {
+  return new DramaSession(snapshot, undefined, primaryLanguage)
 }
 
 export function exportDramaSnapshot(session: DramaSession): DramaSnapshot {

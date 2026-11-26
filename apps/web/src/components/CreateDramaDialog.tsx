@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import type { FormEvent } from 'react'
-import type { DramaMedium } from '@dreamloom/script-core'
+import { isDramaPrimaryLanguage } from '@dreamloom/script-core'
+import type { DramaMedium, DramaPrimaryLanguage } from '@dreamloom/script-core'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
@@ -10,6 +11,7 @@ import { createDrama } from '../dramas/api.js'
 import type { DramaSummary } from '../dramas/api.js'
 import { useTranslation } from '@/i18n/index.js'
 import { errorText } from '@/i18n/ui-error.js'
+import { DramaLanguageSelect } from './DramaLanguageSelect.js'
 
 type CreateDramaDialogProps = {
   open: boolean
@@ -20,9 +22,17 @@ type CreateDramaDialogProps = {
 export function CreateDramaDialog({ open, onOpenChange, onCreated }: CreateDramaDialogProps) {
   const [name, setName] = useState('')
   const [medium, setMedium] = useState<DramaMedium>('series')
+  const [selectedLanguage, setSelectedLanguage] = useState<DramaPrimaryLanguage | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [saving, setSaving] = useState(false)
-  const { t } = useTranslation()
+  const { t, i18n } = useTranslation()
+  const uiLanguage = i18n.resolvedLanguage ?? i18n.language
+  const primaryLanguage = selectedLanguage ?? (isDramaPrimaryLanguage(uiLanguage) ? uiLanguage : 'zh-CN')
+
+  const close = () => {
+    setSelectedLanguage(null)
+    onOpenChange(false)
+  }
 
   const submit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
@@ -34,10 +44,10 @@ export function CreateDramaDialog({ open, onOpenChange, onCreated }: CreateDrama
     setSaving(true)
     setError(null)
     try {
-      const drama = await createDrama(trimmed, medium)
+      const drama = await createDrama(trimmed, medium, primaryLanguage)
       setName('')
       onCreated(drama)
-      onOpenChange(false)
+      close()
     } catch (cause) {
       setError(errorText(cause, t))
     } finally {
@@ -49,7 +59,9 @@ export function CreateDramaDialog({ open, onOpenChange, onCreated }: CreateDrama
     <Dialog
       open={open}
       onOpenChange={(nextOpen) => {
-        if (!saving) onOpenChange(nextOpen)
+        if (saving) return
+        if (nextOpen) onOpenChange(true)
+        else close()
       }}
     >
       <DialogContent>
@@ -76,6 +88,7 @@ export function CreateDramaDialog({ open, onOpenChange, onCreated }: CreateDrama
               autoFocus
             />
           </div>
+          <DramaLanguageSelect value={primaryLanguage} onValueChange={setSelectedLanguage} disabled={saving} />
           <fieldset className="space-y-2">
             <legend className="text-sm font-medium">{t('dialogs.createDrama.mediumLabel')}</legend>
             <div className="grid grid-cols-2 gap-2">
@@ -115,7 +128,7 @@ export function CreateDramaDialog({ open, onOpenChange, onCreated }: CreateDrama
           </fieldset>
           {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
           <DialogFooter>
-            <Button type="button" variant="outline" onClick={() => onOpenChange(false)} disabled={saving}>
+            <Button type="button" variant="outline" onClick={close} disabled={saving}>
               {t('common.cancel')}
             </Button>
             <Button type="submit" variant="accent" disabled={saving || !name.trim()}>

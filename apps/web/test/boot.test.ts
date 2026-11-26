@@ -5,6 +5,7 @@ import { join } from 'node:path'
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import type { FastifyInstance } from 'fastify'
 import { createEpisode, updateBlockText } from '@dreamloom/script-core'
+import type { DramaPrimaryLanguage } from '@dreamloom/script-core'
 import i18next from 'i18next'
 import type { TFunction } from 'i18next'
 import { buildServer } from '@dreamloom/server/src/server.js'
@@ -60,11 +61,11 @@ async function serverCharacters(): Promise<{ characters: { name: string }[] }> {
   return (await res.json()) as { characters: { name: string }[] }
 }
 
-async function createDrama(name: string): Promise<string> {
+async function createDrama(name: string, primaryLanguage?: DramaPrimaryLanguage): Promise<string> {
   const created = await apiFetch('/api/dramas', {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ name }),
+    body: JSON.stringify({ name, primaryLanguage }),
   })
   expect(created.status).toBe(201)
   const body = (await created.json()) as { id: string }
@@ -119,6 +120,18 @@ test.each([
 
   expect(boot.session.getEpisodeTitle(firstEpisodeId!)).toBe(expectedTitle)
   boot.dispose()
+})
+
+test('boots a new drama and its first episode in the saved primary language', async () => {
+  const id = await createDrama('Boot 日本語', 'ja')
+  const boot = await bootApp(id, apiFetch, await translator('en'))
+  try {
+    const [episodeId] = boot.session.getEpisodeIds()
+    expect(boot.session.getEpisodeTitle(episodeId!)).toBe('第 1 話')
+    expect(boot.session.getContentLanguage()).toBe('ja')
+  } finally {
+    boot.dispose()
+  }
 })
 
 test('concurrent boots use one baseline and merge edits from both open documents', async () => {

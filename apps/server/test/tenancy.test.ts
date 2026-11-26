@@ -160,6 +160,11 @@ test('PrincipalProvider 决定身份；成员权限约束剧目目录与嵌套�
     await local.db.update(dramaMembers).set({ role: 'editor' }).where(eq(dramaMembers.userId, 'bob'))
     expect((await local.inject({ method: 'GET', url: `/api/dramas/${id}/episode-outlines` })).statusCode).toBe(200)
     expect((await local.inject({ method: 'PATCH', url: `/api/dramas/${id}`, payload: { name: '越权重命名' } })).json().error.code).toBe('DRAMA_OWNER_REQUIRED')
+    const deniedLanguage = await local.inject({
+      method: 'PATCH', url: `/api/dramas/${id}`, payload: { primaryLanguage: 'ja' },
+    })
+    expect(deniedLanguage.statusCode).toBe(403)
+    expect(deniedLanguage.json().error.code).toBe('DRAMA_OWNER_REQUIRED')
     expect((await local.inject({ method: 'DELETE', url: `/api/dramas/${id}` })).statusCode).toBe(403)
     const session = await local.inject({ method: 'POST', url: `/api/dramas/${id}/agent/sessions`, payload: {} })
     expect(session.statusCode).toBe(200)

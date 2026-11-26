@@ -1,0 +1,1 @@
+ALTER TABLE `dramas` ADD `primaryLanguage` text;
