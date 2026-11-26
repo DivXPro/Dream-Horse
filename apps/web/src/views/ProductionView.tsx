@@ -418,6 +418,7 @@ function ProductionWorkspace({ initialPosition }: { initialPosition: ProductionP
     currentInput?.rolls[0] ??
     null
   const selectedRollId = selectedRoll?.id ?? null
+  const selectedShots = selectedRoll ? rollShots.get(selectedRoll.id) : undefined
   const viewportKey = selectedRollId !== null && episodeId !== undefined && currentSceneId !== null
     ? `dreamloom:production-viewport:${JSON.stringify([dramaId, episodeId, currentSceneId])}`
     : undefined
@@ -456,7 +457,7 @@ function ProductionWorkspace({ initialPosition }: { initialPosition: ProductionP
     return {
       roll: selectedRoll,
       index: index + 1,
-      shots: rollShots.get(selectedRoll.id) ?? [],
+      shots: selectedShots ?? [],
       video: rollVideo.get(selectedRoll.id) ?? {
         activeJob: null,
         failedJob: null,
@@ -468,14 +469,13 @@ function ProductionWorkspace({ initialPosition }: { initialPosition: ProductionP
         : null,
       isFirstRoll: globalIndex <= 0,
     }
-  }, [currentInput, selectedRoll, rollSequence, rollVideo, rollShots])
+  }, [currentInput, selectedRoll, selectedShots, rollSequence, rollVideo])
 
   // 当前卷 @到的道具(参考素材列):mentions 并集,按出场顺序去重。
   const currentProps = useMemo(() => {
-    if (!currentRollModel) return []
     const seen = new Set<string>()
     const props: Prop[] = []
-    for (const shot of currentRollModel.shots) {
+    for (const shot of selectedShots ?? []) {
       for (const mention of shot.mentions ?? []) {
         if (!('propId' in mention) || seen.has(mention.propId)) continue
         seen.add(mention.propId)
@@ -484,7 +484,7 @@ function ProductionWorkspace({ initialPosition }: { initialPosition: ProductionP
       }
     }
     return props
-  }, [currentRollModel, entityStore, version])
+  }, [selectedShots, entityStore, version])
 
   // 工具条手动添加的素材实体:按 addedNodeIds 从字典解析,已删除的实体忽略。
   const addedEntities = useMemo(() => {
@@ -525,29 +525,74 @@ function ProductionWorkspace({ initialPosition }: { initialPosition: ProductionP
 
   // flow 节点/边(纯模型):只画当前选中卷。
   const flow = useMemo(() => {
-    if (!currentInput || !currentRollModel) return { nodes: [], edges: [] }
+    if (!currentInput || !selectedRoll) return { nodes: [], edges: [] }
     return buildSceneFlow({
       set: currentInput.set,
       characters: currentInput.characters,
       props: currentProps,
       added: addedEntities,
-      imageNodes: currentRollModel.roll.imageNodes,
-      textNodes: currentRollModel.roll.textNodes,
-      stageNodes: currentRollModel.roll.stageNodes,
-      videoNodes: currentRollModel.roll.videoNodes,
-      shootReferenceNodeIds: currentRollModel.roll.shootReferenceNodeIds,
-      shootExcludedNodeIds: currentRollModel.roll.shootExcludedNodeIds,
-      shots: currentRollModel.shots,
-      hiddenNodeIds: currentRollModel.roll.hiddenNodeIds,
+      imageNodes: selectedRoll.imageNodes,
+      textNodes: selectedRoll.textNodes,
+      stageNodes: selectedRoll.stageNodes,
+      videoNodes: selectedRoll.videoNodes,
+      shootReferenceNodeIds: selectedRoll.shootReferenceNodeIds,
+      shootExcludedNodeIds: selectedRoll.shootExcludedNodeIds,
+      shots: selectedShots ?? [],
+      hiddenNodeIds: selectedRoll.hiddenNodeIds,
       overrides: {
         // 旧场级坐标作为兼容基线,当前卷的拖动只覆盖自己的节点。
         ...currentInput.production.nodePositions,
-        ...currentRollModel.roll.nodePositions,
+        ...selectedRoll.nodePositions,
       },
     })
-  }, [currentInput, currentRollModel, currentProps])
+  }, [currentInput, selectedRoll, selectedShots, currentProps, addedEntities])
 
-  const [rfNodes, setRfNodes] = useState<Node[]>([])
+  const modelNodes = useMemo<Node[]>(() =>
+    flow.nodes.map((node) => ({
+      id: node.id,
+      type: node.kind,
+      position: { x: node.x, y: node.y },
+      deletable: node.kind !== 'roll' && node.kind !== 'shoot',
+      connectable:
+        node.kind === 'image' ||
+        node.kind === 'text' ||
+        node.kind === 'character' ||
+        node.kind === 'set' ||
+        node.kind === 'prop' ||
+        node.kind === 'roll' ||
+        node.kind === 'shoot',
+      data:
+        node.kind === 'set'
+          ? { setId: node.id.slice('set:'.length) }
+          : node.kind === 'character'
+            ? { characterId: node.character!.id }
+            : node.kind === 'prop'
+              ? { propId: node.prop!.id }
+              : node.kind === 'image'
+                ? { nodeId: node.image!.id }
+                : node.kind === 'text'
+                  ? { nodeId: node.text!.id }
+                  : {},
+    })),
+  [flow.nodes])
+  const [previousModel, setPreviousModel] = useState({ rollId: selectedRollId, nodes: modelNodes })
+  const [rfNodes, setRfNodes] = useState(modelNodes)
+  // 在提交前同步节点与连线，切卷时用新模型初始化 React Flow。
+  if (previousModel.rollId !== selectedRollId || previousModel.nodes !== modelNodes) {
+    setPreviousModel({ rollId: selectedRollId, nodes: modelNodes })
+    setRfNodes((previous) => {
+      if (previousModel.rollId !== selectedRollId) return modelNodes
+      const previousById = new Map(previous.map((node) => [node.id, node]))
+      return modelNodes.map((node) => {
+        const existing = previousById.get(node.id)
+        if (!existing || existing.type !== node.type) return node
+        // 同类节点的数据由 ID 决定，沿用 React Flow 的尺寸和交互状态。
+        const position = existing.dragging ? existing.position : node.position
+        if (position.x === existing.position.x && position.y === existing.position.y) return existing
+        return { ...existing, position }
+      })
+    })
+  }
   const [contextMenu, setContextMenu] = useState<CanvasMenuState | null>(null)
   const [entityPicker, setEntityPicker] = useState<EntityPickerState | null>(null)
   const [stagePicker, setStagePicker] = useState<{ rollId: string; position?: { x: number; y: number } } | null>(null)
@@ -697,39 +742,6 @@ function ProductionWorkspace({ initialPosition }: { initialPosition: ProductionP
     if (activeRollRef.current === rollId) setNodeReveal({ rollId, nodeId, force })
   }, [])
   const clearNodeReveal = useCallback(() => setNodeReveal(null), [])
-  useEffect(() => {
-    const nodes: Node[] = flow.nodes.map((node) => ({
-      id: node.id,
-      type: node.kind,
-      position: { x: node.x, y: node.y },
-      deletable: node.kind !== 'roll' && node.kind !== 'shoot',
-      connectable:
-        node.kind === 'image' ||
-        node.kind === 'text' ||
-        node.kind === 'character' ||
-        node.kind === 'set' ||
-        node.kind === 'prop' ||
-        node.kind === 'roll' ||
-        node.kind === 'shoot',
-      data:
-        node.kind === 'set'
-          ? { setId: node.id.slice('set:'.length) }
-          : node.kind === 'character'
-            ? { characterId: node.character!.id }
-            : node.kind === 'prop'
-              ? { propId: node.prop!.id }
-              : node.kind === 'image'
-                ? { nodeId: node.image!.id }
-                : node.kind === 'text'
-                  ? { nodeId: node.text!.id }
-                : {},
-    }))
-    setRfNodes((previous) => {
-      const selectedById = new Map(previous.map((node) => [node.id, node.selected]))
-      return nodes.map((node) => ({ ...node, selected: selectedById.get(node.id) ?? false }))
-    })
-  }, [flow])
-
   const selectedNodes = useMemo(() => rfNodes.filter((node) => node.selected), [rfNodes])
   const selectAllNodes = useCallback(() => {
     setRfNodes((nodes) =>

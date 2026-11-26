@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event'
 import { Group as KonvaGroup } from 'konva/lib/Group'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import { ThemeProvider } from 'next-themes'
-import type { Viewport } from '@xyflow/react'
+import type { Node, OnNodesChange, Viewport } from '@xyflow/react'
 import {
   createEpisode,
   createId,
@@ -39,6 +39,7 @@ const xyflowMocks = vi.hoisted(() => ({
   updateNodeInternals: vi.fn(),
   connectionHandlers: vi.fn(),
   viewportChangeHandler: vi.fn<(handler?: (viewport: Viewport) => void) => void>(),
+  canvasCommit: vi.fn<(nodes: Node[], onNodesChange?: OnNodesChange) => void>(),
   fitView: vi.fn(),
   zoomTo: vi.fn(),
 }))
@@ -131,17 +132,11 @@ vi.mock('react-konva', async () => {
 
 // jsdom 里 React Flow 真身无法布局(需要 ResizeObserver/DOM 测量),
 // 用渲染节点组件的桩替代;节点组件本身仍走完整逻辑。
-vi.mock('@xyflow/react', async () => {
+vi.mock('@xyflow/react', async (importOriginal) => {
   const React = await import('react')
+  const { applyNodeChanges } = await importOriginal<typeof import('@xyflow/react')>()
   const NodeIdContext = React.createContext<string | null>(null)
-  type MockFlowNode = {
-    id: string
-    type: string
-    data: unknown
-    position: { x: number; y: number }
-    selected?: boolean
-    connectable?: boolean
-  }
+  type MockFlowNode = Node & { type: string }
 
   return {
   ReactFlow: ({
@@ -193,7 +188,7 @@ vi.mock('@xyflow/react', async () => {
     }[]
     onNodeDragStop?: (event: unknown, node: MockFlowNode, draggedNodes: MockFlowNode[]) => void
     onNodesDelete?: (nodes: MockFlowNode[]) => void
-    onNodesChange?: (changes: unknown[]) => void
+    onNodesChange?: OnNodesChange
     onInit?: (instance: {
       screenToFlowPosition(position: { x: number; y: number }): { x: number; y: number }
       fitView(options?: unknown): void
@@ -230,6 +225,7 @@ vi.mock('@xyflow/react', async () => {
     children?: React.ReactNode
   }) => {
     const [initialView] = React.useState(() => ({ defaultViewport, fitView }))
+    React.useLayoutEffect(() => { xyflowMocks.canvasCommit(nodes, onNodesChange) })
     xyflowMocks.connectionHandlers({ onConnect, isValidConnection })
     xyflowMocks.viewportChangeHandler(onViewportChange)
     React.useEffect(() => {
@@ -521,11 +517,7 @@ vi.mock('@xyflow/react', async () => {
   MarkerType: { ArrowClosed: 'arrowclosed' },
   BackgroundVariant: { Dots: 'dots' },
   SelectionMode: { Full: 'full', Partial: 'partial' },
-  applyNodeChanges: (changes: { id: string; type: string; selected?: boolean }[], nodes: { id: string; selected?: boolean }[]) =>
-    nodes.map((node) => {
-      const change = changes.find((item) => item.id === node.id && item.type === 'select')
-      return change ? { ...node, selected: change.selected } : node
-    }),
+  applyNodeChanges,
   }
 })
 
@@ -534,6 +526,7 @@ afterEach(() => {
   konvaMocks.findOne.mockReset()
   konvaMocks.transformerNodes.mockClear()
   xyflowMocks.viewportChangeHandler.mockClear()
+  xyflowMocks.canvasCommit.mockClear()
   xyflowMocks.fitView.mockClear()
   xyflowMocks.zoomTo.mockClear()
   for (const key of Object.keys(localStorage)) {
@@ -6714,6 +6707,58 @@ describe('ProductionView 画布交互', () => {
     })
     return { session, entityStore, roll }
   }
+
+  test('成片列表加载完成时复用已测量的画布节点', async () => {
+    const { session, entityStore, roll } = readyCanvas()
+    const api = fakeApi(() => [sceneJob({})])
+    let release!: () => void
+    const pending = new Promise<void>((resolve) => { release = resolve })
+    const fetchFn: typeof fetch = async (...args) => {
+      if (String(args[0]).includes('/video-gen/jobs?')) await pending
+      return api.fetchFn(...args)
+    }
+    renderView(session, entityStore, { fetchFn })
+
+    const nodeId = 'image:pimage_a'
+    const dimensions = { width: 288, height: 240 }
+    const [, onNodesChange] = xyflowMocks.canvasCommit.mock.lastCall!
+    act(() => onNodesChange?.([{ id: nodeId, type: 'dimensions', dimensions }]))
+    const measured = xyflowMocks.canvasCommit.mock.lastCall![0].find((node) => node.id === nodeId)
+    expect(measured?.measured).toEqual(dimensions)
+    xyflowMocks.canvasCommit.mockClear()
+
+    await act(async () => { release() })
+    expect(await screen.findByTestId(`flow-video-${roll.id}`)).toBeInTheDocument()
+    for (const [nodes] of xyflowMocks.canvasCommit.mock.calls) {
+      expect(nodes.find((node) => node.id === nodeId)).toBe(measured)
+    }
+  })
+
+  test('卷内更新保留节点尺寸，换场时首帧只提交新场的节点', () => {
+    const { session, entityStore, roll } = readyCanvas()
+    const otherImage = { ...roll.imageNodes![0]!, id: 'pimage_other' as ProductionImageNode['id'] }
+    addRoll(session, { sceneId: 'scene_002' as SceneId, imageNodes: [otherImage] })
+    renderView(session, entityStore)
+
+    const nodeId = 'image:pimage_a'
+    const dimensions = { width: 288, height: 240 }
+    const [, onNodesChange] = xyflowMocks.canvasCommit.mock.lastCall!
+    act(() => onNodesChange?.([{ id: nodeId, type: 'dimensions', dimensions }]))
+    expect(xyflowMocks.canvasCommit.mock.lastCall![0].find((node) => node.id === nodeId)?.measured)
+      .toEqual(dimensions)
+
+    const extraImage = { ...otherImage, id: 'pimage_added' as ProductionImageNode['id'] }
+    act(() => session.upsertProductionRoll({ ...roll, imageNodes: [...roll.imageNodes!, extraImage] }))
+    expect(screen.getByTestId('rf-node-image:pimage_added')).toBeInTheDocument()
+    expect.soft(xyflowMocks.canvasCommit.mock.lastCall![0].find((node) => node.id === nodeId)?.measured)
+      .toEqual(dimensions)
+
+    xyflowMocks.canvasCommit.mockClear()
+    fireEvent.click(screen.getByTestId('scene-rail-item-scene_002'))
+    const firstNodes = xyflowMocks.canvasCommit.mock.calls[0]![0]
+    expect(firstNodes.filter((node) => node.type === 'image').map((node) => node.id))
+      .toEqual(['image:pimage_other'])
+  })
 
   test('左键拖拽框选、空格/中键平移,滚轮平移,捏合或 Ctrl/Cmd 滚轮缩放', async () => {
     const { session, entityStore } = readyCanvas()
