@@ -9,6 +9,8 @@ const buttonVariants = cva(
     variants: {
       variant: {
         default: "bg-primary text-primary-foreground hover:bg-primary/80",
+        accent:
+          "bg-primary text-primary-foreground enabled:bg-accent-action enabled:text-accent-on-action enabled:hover:bg-accent-action/80 focus-visible:border-accent-outline focus-visible:ring-accent-outline/50",
         outline:
           "border-border bg-background hover:bg-muted hover:text-foreground aria-expanded:bg-muted aria-expanded:text-foreground dark:border-input dark:bg-input/30 dark:hover:bg-input/50",
         secondary:
@@ -36,6 +38,7 @@ const buttonVariants = cva(
     },
     compoundVariants: [
       {
+        variant: ["default", "outline", "secondary", "ghost", "destructive", "link"],
         size: ["icon", "icon-xs", "icon-sm", "icon-lg", "icon-xl"],
         class:
           "border-transparent bg-transparent text-muted-foreground hover:bg-muted hover:text-foreground aria-expanded:bg-transparent aria-expanded:text-muted-foreground aria-expanded:hover:bg-muted aria-expanded:hover:text-foreground dark:border-transparent dark:bg-transparent dark:hover:bg-muted/50 dark:aria-expanded:bg-transparent dark:aria-expanded:hover:bg-muted/50",

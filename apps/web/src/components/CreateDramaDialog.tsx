@@ -118,11 +118,7 @@ export function CreateDramaDialog({ open, onOpenChange, onCreated }: CreateDrama
             <Button type="button" variant="outline" onClick={() => onOpenChange(false)} disabled={saving}>
               {t('common.cancel')}
             </Button>
-            <Button
-              type="submit"
-              className="enabled:bg-accent-action enabled:text-accent-on-action enabled:hover:bg-accent-action/80"
-              disabled={saving || !name.trim()}
-            >
+            <Button type="submit" variant="accent" disabled={saving || !name.trim()}>
               {saving ? t('dialogs.createDrama.creating') : t('dialogs.createDrama.submit')}
             </Button>
           </DialogFooter>

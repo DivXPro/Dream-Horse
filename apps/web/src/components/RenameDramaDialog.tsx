@@ -60,6 +60,7 @@ export function RenameDramaDialog({ drama, onOpenChange, onRenamed }: RenameDram
             <label htmlFor="rename-script-name" className="text-sm font-medium">{t('dialogs.renameDrama.nameLabel')}</label>
             <Input
               id="rename-script-name"
+              className="focus-visible:border-accent-outline"
               value={name}
               onChange={(event) => setName(event.target.value)}
               maxLength={120}
@@ -70,7 +71,7 @@ export function RenameDramaDialog({ drama, onOpenChange, onRenamed }: RenameDram
           {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
           <DialogFooter>
             <Button type="button" variant="outline" onClick={() => onOpenChange(false)} disabled={saving}>{t('common.cancel')}</Button>
-            <Button type="submit" disabled={saving || !name.trim()}>{saving ? t('dialogs.renameDrama.saving') : t('common.save')}</Button>
+            <Button type="submit" variant="accent" disabled={saving || !name.trim()}>{saving ? t('dialogs.renameDrama.saving') : t('common.save')}</Button>
           </DialogFooter>
         </form>
       </DialogContent>

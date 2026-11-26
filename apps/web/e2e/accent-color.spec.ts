@@ -31,6 +31,8 @@ const palettes = [
     mode: 'light',
     accent: '蓝色',
     color: 'rgb(30, 64, 175)',
+    alternateAccent: '紫色',
+    alternateColor: 'rgb(91, 33, 182)',
     muted: 'rgb(233, 232, 230)',
     neutral: 'rgb(33, 32, 28)',
     destructive: 'oklch(0.577 0.245 27.325)',
@@ -40,6 +42,8 @@ const palettes = [
     mode: 'dark',
     accent: '紫色',
     color: 'rgb(196, 165, 255)',
+    alternateAccent: '蓝色',
+    alternateColor: 'rgb(147, 181, 255)',
     muted: 'rgb(42, 42, 40)',
     neutral: 'rgb(238, 238, 236)',
     destructive: 'oklch(0.704 0.191 22.216)',
@@ -57,6 +61,20 @@ for (const palette of palettes) {
     await page.reload()
     await expect(accent).toContainText(palette.accent)
     await expect(page.locator('html')).toHaveClass(palette.mode)
+
+    const settingsNav = page.getByRole('navigation', { name: '设置' })
+    const general = settingsNav.getByRole('button', { name: '通用' })
+    const about = settingsNav.getByRole('button', { name: '关于' })
+    await expect(general).toHaveAttribute('aria-current', 'page')
+    await expect(general).toHaveCSS('color', palette.color)
+    await choosePreference(page, '重点色', palette.alternateAccent)
+    await expect(general).toHaveCSS('color', palette.alternateColor)
+    await choosePreference(page, '重点色', palette.accent)
+    await about.press('Enter')
+    await expect(about).toHaveAttribute('aria-current', 'page')
+    await expect(about).toHaveCSS('color', palette.color)
+    await expect(general).not.toHaveAttribute('aria-current')
+    await expect(general).not.toHaveCSS('color', palette.color)
 
     await page.goto('/#/dramas')
     const catalog = page.getByRole('button', { name: '剧目库', exact: true })
@@ -83,6 +101,24 @@ for (const palette of palettes) {
     await expect(deleteDialog.getByTestId('script-delete-confirm')).toHaveCSS('color', palette.destructive)
     await deleteDialog.getByRole('button', { name: '取消' }).click()
 
+    await page.getByRole('button', { name: `剧目 ${drama.name} 操作` }).click()
+    await page.getByRole('menuitem', { name: '重命名' }).click()
+    const rename = page.getByRole('dialog', { name: '重命名剧目' })
+    const renameInput = rename.getByRole('textbox', { name: '剧目名称' })
+    const save = rename.getByRole('button', { name: '保存' })
+    await renameInput.press('Tab')
+    await page.keyboard.press('Shift+Tab')
+    await expect(renameInput).toBeFocused()
+    await expect(renameInput).toHaveCSS('border-top-color', palette.color)
+    await renameInput.clear()
+    await expect(save).toBeDisabled()
+    await expect(save).toHaveCSS('background-color', palette.neutral)
+    const renamed = `${drama.name} 已重命名`
+    await renameInput.fill(renamed)
+    await expect(save).toHaveCSS('background-color', palette.color)
+    await renameInput.press('Enter')
+    await expect(page.getByRole('button', { name: `打开剧目 ${renamed}` })).toBeVisible()
+
     await page.goto(`/#/dramas/${drama.id}/script`)
     const writing = page.getByRole('button', { name: '编剧', exact: true })
     await expect(writing).toHaveAttribute('aria-current', 'page')
@@ -106,7 +142,13 @@ for (const palette of palettes) {
 
     await page.goto('/#/settings')
     await choosePreference(page, '重点色', '默认')
+    await expect(general).toHaveCSS('color', palette.neutral)
     await page.goto('/#/dramas')
     await expect(catalog).toHaveCSS('color', palette.neutral)
+    await page.getByRole('button', { name: `剧目 ${renamed} 操作` }).click()
+    await page.getByRole('menuitem', { name: '重命名' }).click()
+    await expect(save).toBeEnabled()
+    await expect(save).toHaveCSS('background-color', palette.neutral)
+    await rename.getByRole('button', { name: '取消' }).click()
   })
 }

@@ -25,6 +25,7 @@ const SAVE_ICONS = { saved: Check, pending: Clock, saving: CircleNotch, failed: 
 const THEMES = ['system', 'light', 'dark'] as const
 const AUTO_SAVE_MS = 500
 const preferenceRow = 'flex flex-wrap items-center justify-between gap-x-5 gap-y-2 py-4 text-sm'
+const preferenceSelect = 'w-40 max-w-full bg-card focus-visible:border-accent-outline'
 
 function GeneralSettings() {
   const { t, i18n } = useTranslation()
@@ -40,7 +41,7 @@ function GeneralSettings() {
       <div className={preferenceRow}>
         <span className="font-medium">{themeLabel}</span>
         <Select value={theme} onValueChange={(value) => { if (value) setTheme(value) }}>
-          <SelectTrigger aria-label={themeLabel} className="w-40 max-w-full bg-card">
+          <SelectTrigger aria-label={themeLabel} className={preferenceSelect}>
             <span className="min-w-0 flex-1 truncate text-left">{t(`shell.account.theme.${theme}`)}</span>
           </SelectTrigger>
           <SelectContent align="end" alignItemWithTrigger={false} className="w-max min-w-40">
@@ -57,7 +58,7 @@ function GeneralSettings() {
           saveAccentColor(value)
           setAccentColor(value)
         }}>
-          <SelectTrigger aria-label={accentColorLabel} className="w-40 max-w-full bg-card">
+          <SelectTrigger aria-label={accentColorLabel} className={preferenceSelect}>
             <span className="min-w-0 flex-1 truncate text-left">{t(`settings.general.accentColor.${accentColor}`)}</span>
           </SelectTrigger>
           <SelectContent align="end" alignItemWithTrigger={false} className="w-max min-w-40">
@@ -70,7 +71,7 @@ function GeneralSettings() {
       <div className={preferenceRow}>
         <span className="font-medium">{languageLabel}</span>
         <Select value={language} onValueChange={(value) => { if (value) void i18n.changeLanguage(value) }}>
-          <SelectTrigger aria-label={languageLabel} className="w-40 max-w-full bg-card">
+          <SelectTrigger aria-label={languageLabel} className={preferenceSelect}>
             <span lang={language} className="min-w-0 flex-1 truncate text-left">{LANGUAGE_LABELS[language]}</span>
           </SelectTrigger>
           <SelectContent align="end" alignItemWithTrigger={false} className="w-max min-w-40">
@@ -223,7 +224,7 @@ export function SettingsView() {
               key={key}
               variant="ghost"
               aria-current={section === key ? 'page' : undefined}
-              className="h-auto min-h-9 justify-start gap-2 px-2.5 py-2 text-left font-normal whitespace-normal text-muted-foreground aria-[current=page]:bg-fill-hover aria-[current=page]:font-medium aria-[current=page]:text-foreground"
+              className="h-auto min-h-9 justify-start gap-2 px-2.5 py-2 text-left font-normal whitespace-normal text-muted-foreground focus-visible:border-accent-outline focus-visible:ring-accent-outline/50 aria-[current=page]:bg-accent-tint aria-[current=page]:font-medium aria-[current=page]:text-accent-ink"
               onClick={() => setSection(key)}
             >
               <Icon aria-hidden="true" className="size-4 shrink-0" />
