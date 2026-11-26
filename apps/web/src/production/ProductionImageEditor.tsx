@@ -2163,7 +2163,7 @@ export function ProductionImageEditor({
                             cn(
                               'group/layer relative mb-1 flex min-h-12 select-none items-center gap-1 rounded-xl border border-transparent p-1 transition-[background-color,border-color,box-shadow,opacity] duration-150',
                               selectedLayerIdsSet.has(layer.id)
-                                ? 'border-border/70 bg-background text-foreground shadow-sm'
+                                ? 'border-border/70 bg-background text-accent-ink shadow-sm'
                                 : 'text-muted-foreground hover:bg-background/60 hover:text-foreground',
                               isDropTarget && 'border-[#72a7ff]/40 bg-[#72a7ff]/[0.09] shadow-[inset_0_0_0_1px_rgba(114,167,255,0.08)]',
                               isDragging && 'cursor-grabbing border-dashed border-[#72a7ff]/35 bg-[#72a7ff]/[0.04] [&>*]:invisible',
@@ -2796,7 +2796,7 @@ export function ProductionImageEditor({
                     className={cn(
                       'size-8 rounded-xl',
                       tool === 'select' && imageTool === null
-                        ? 'bg-muted! text-foreground! hover:bg-muted! hover:text-foreground!'
+                        ? 'bg-muted! text-accent-ink! hover:bg-muted! hover:text-accent-ink!'
                         : 'text-muted-foreground hover:bg-muted hover:text-foreground',
                     )}
                     aria-label={t('production.editor.select')}
@@ -2844,7 +2844,7 @@ export function ProductionImageEditor({
                     className={cn(
                       'size-8 rounded-xl',
                       tool === 'vector'
-                        ? 'bg-muted! text-foreground! hover:bg-muted! hover:text-foreground!'
+                        ? 'bg-muted! text-accent-ink! hover:bg-muted! hover:text-accent-ink!'
                         : 'text-muted-foreground hover:bg-muted hover:text-foreground',
                     )}
                     aria-label={t('production.editor.vector')}

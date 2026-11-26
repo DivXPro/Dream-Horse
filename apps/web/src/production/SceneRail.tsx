@@ -38,7 +38,9 @@ export function SceneRail({
             data-omitted={item.omitted ? 'true' : undefined}
             className={cn(
               'flex shrink-0 items-center gap-1 rounded-lg px-2 py-1 text-xs',
-              active ? 'bg-accent text-accent-foreground' : 'hover:bg-muted/50',
+              active
+                ? 'bg-[var(--accent-tint,var(--accent))] text-[color:var(--accent-action,var(--accent-foreground))]'
+                : 'hover:bg-muted/50',
               item.omitted && 'opacity-50',
             )}
           >

@@ -1036,7 +1036,7 @@ describe('ProductionView 场次导航与泳道', () => {
     const active = await screen.findByTestId(`roll-card-${rollA.id}`)
     const inactive = screen.getByTestId(`roll-card-${rollB.id}`)
     expect(active).toHaveAttribute('aria-current', 'true')
-    expect(active).toHaveClass('ring-2', 'ring-(--outline-active)')
+    expect(active).toHaveClass('ring-2', 'ring-accent-selection')
     expect(active).not.toHaveClass('opacity-70')
     expect(inactive).toHaveClass('opacity-70', 'hover:opacity-100')
 
@@ -1418,7 +1418,7 @@ describe('ProductionView 场次导航与泳道', () => {
         expect(within(toolbar).queryByTestId(`flow-shoot-${roll.id}`)).not.toBeInTheDocument()
         const previewAction = within(preview).getByTestId(`flow-shoot-${roll.id}`)
         expect(previewAction).toHaveAttribute('aria-label', '开机拍摄')
-        expect(previewAction).toHaveClass('size-9', 'rounded-full', 'bg-primary!')
+        expect(previewAction).toHaveClass('size-9', 'rounded-full', 'enabled:bg-accent-action')
         expect(previewAction.closest('.absolute')).toHaveClass('right-2', 'bottom-2')
         expect(previewAction.querySelector('svg')).not.toBeNull()
       }
@@ -2045,7 +2045,7 @@ describe('ProductionView 场次导航与泳道', () => {
     expect(chips.compareDocumentPosition(generateButton) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
     expect(chips).not.toContainElement(generateButton)
     expect(chips).toHaveClass('overflow-x-auto', 'nowheel')
-    expect(generateButton).toHaveClass('size-9', 'rounded-full', 'bg-primary!')
+    expect(generateButton).toHaveClass('size-9', 'rounded-full', 'enabled:bg-accent-action')
     expect(actions).toHaveClass(
       'absolute',
       'bottom-2',

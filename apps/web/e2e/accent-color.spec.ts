@@ -174,6 +174,11 @@ for (const palette of palettes) {
 
     await page.goto(`/#/dramas/${drama.id}/production`)
     await page.getByTestId('production-no-roll').getByRole('button').click()
+    const productionScene = page.getByTestId('scene-rail').locator('[aria-current="true"]')
+    await expect(productionScene).toHaveCSS('color', palette.color)
+    const roll = page.getByTestId('roll-strip').locator('[aria-current="true"]')
+    await expect.poll(() => roll.evaluate((frame) => getComputedStyle(frame).boxShadow))
+      .toContain(palette.color + ' 0px 0px 0px 2px')
     const node = page.getByTestId('production-flow').locator('.react-flow__node').first()
     await node.press('Enter')
     await expect(node).toHaveClass(/\bselected\b/)

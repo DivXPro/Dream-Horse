@@ -22,6 +22,7 @@ export function GenerateNodeButton({
   return (
     <Button
       type="button"
+      variant="accent"
       size="icon-sm"
       aria-label={label}
       title={title}
@@ -30,8 +31,8 @@ export function GenerateNodeButton({
       className={cn(
         'ml-auto size-9 rounded-full [&_svg]:size-4',
         glass
-          ? 'bg-white! text-black! shadow-[0_2px_12px_rgba(0,0,0,0.25)] hover:bg-white/90! disabled:bg-white/55!'
-          : 'bg-primary! text-primary-foreground! hover:bg-primary/85!',
+          ? 'bg-white! text-black! shadow-[0_2px_12px_rgba(0,0,0,0.25)] disabled:bg-white/55! enabled:bg-[var(--accent-action,white)]! enabled:text-[color:var(--accent-on-action,black)]! enabled:hover:bg-[color-mix(in_oklab,var(--accent-action,white)_90%,transparent)]!'
+          : 'enabled:hover:bg-accent-action/85',
       )}
       onClick={onClick}
     >
