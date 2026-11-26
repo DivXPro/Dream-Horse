@@ -330,7 +330,7 @@ test('集切换器:新建集并切换,删除后回退第一集,最后一集删�
   await screen.findByRole('button', { name: '暗河', current: 'page' })
   // 选中态由 HookSidebar 拐角导轨表达;标题按钮使用常规字重。
   expect(firstEpisode.closest('li')).not.toHaveClass('bg-accent', 'text-accent-foreground')
-  expect(firstEpisode).toHaveClass('font-normal', 'text-foreground')
+  expect(firstEpisode).toHaveClass('font-normal', 'text-accent-ink')
 
   // 两集时删除可用。
   fireEvent.click(currentEpisodeMenu())

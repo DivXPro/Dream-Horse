@@ -50,7 +50,7 @@ test('剧集列表用 HookSidebar 拐角导轨表达选中，不再使用整行�
   expect(row1.closest('li')).toHaveAttribute('data-hook-sidebar-item')
   expect(row1).toHaveAttribute('aria-current', 'page')
   expect(row1.closest('li')).not.toHaveClass('bg-accent', 'text-accent-foreground')
-  expect(row1).toHaveClass('font-normal', 'text-foreground')
+  expect(row1).toHaveClass('font-normal', 'text-accent-ink')
 
   const row2 = await screen.findByTestId(`episode-item-${episode2}`)
   expect(row2.closest('li')).toHaveAttribute('data-hook-sidebar-item')
