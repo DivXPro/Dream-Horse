@@ -1,0 +1,124 @@
+import type { CameraStudioApi } from '@dreamerbird/camera-studio'
+import { CameraAgentError, parseCameraAgentResult, type CameraAgentCommand } from '@dreamloom/script-core'
+import { assertCameraAgentActive } from './desktopCamera.js'
+
+type ListResources = Extract<CameraAgentCommand, { type: 'listResources' }>
+type EditStage = Extract<CameraAgentCommand, { type: 'editStage' }>
+
+export async function listCameraStageResources(api: CameraStudioApi, command: ListResources) {
+  const { sceneId, kind, rig, offset = 0 } = command
+  const query = command.query?.toLowerCase()
+  const matches = (...names: string[]) => !query || names.some((name) => name.toLowerCase().includes(query))
+  const entries = kind === 'path'
+    ? (await api.paths.listPresets())
+      .filter(({ id, name, en }) => matches(id, name, en))
+      .map(({ id, name, closed, durSeconds }) => ({ id, label: name.slice(0, 255), closed, durationSeconds: durSeconds }))
+    : (await api.assets.list({ kind })).flatMap((entry) => {
+      if (entry.kind !== kind || (rig && entry.rig !== rig)) return []
+      const aliases = entry.kind === 'animation' ? (entry.aliases ?? []).flatMap(({ id, name }) => [id, name]) : []
+      if (!matches(entry.id, entry.name, ...aliases)) return []
+      return [{
+        id: entry.id, label: entry.name.slice(0, 255), rig: entry.rig,
+        ...(entry.kind === 'animation' && { durationSeconds: entry.duration }),
+      }]
+    })
+  const page = entries.slice(offset, offset + 32)
+  const nextOffset = offset + page.length
+  return {
+    type: command.type, sceneId, kind, entries: page,
+    ...(nextOffset < entries.length && { nextOffset }),
+  }
+}
+
+async function runStageEdit(api: CameraStudioApi, { expectedRevision, operation }: EditStage, signal: AbortSignal) {
+  switch (operation.type) {
+    case 'placeModel': {
+      const { objectId, revision } = await api.models.create({
+        assetId: operation.assetId, position: operation.position, expectedRevision,
+      })
+      return { revision, operation: { ...operation, objectId } }
+    }
+    case 'placePrimitive': {
+      const { objectId, revision } = await api.primitives.create({
+        kind: operation.kind, position: operation.position, expectedRevision,
+      })
+      return { revision, operation: { ...operation, objectId } }
+    }
+    case 'transformModel': {
+      const { revision } = await api.objects.update({ objectId: operation.objectId, props: operation.transform, expectedRevision })
+      return { revision, operation }
+    }
+    case 'createPath': {
+      const { preset, center } = operation
+      const { pathId, revision } = await api.paths.createPreset({ preset, ...(center && { at: center }), expectedRevision })
+      return { revision, operation: { ...operation, pathId } }
+    }
+    case 'bindPath': {
+      const { objectId, pathId, orient } = operation
+      const deadline = performance.now() + 2_000
+      // Path creation commits its registry entry before the scene mounts the path.
+      // Wait for mounting while leaving the revision check at the actual write.
+      while (!(await api.objects.get({ objectId: pathId })).mounted) {
+        assertCameraAgentActive(signal)
+        if (performance.now() >= deadline) throw new CameraAgentError('STAGE_OBJECT_UNAVAILABLE')
+        await new Promise((resolve) => setTimeout(resolve, 16))
+      }
+      assertCameraAgentActive(signal)
+      const { revision } = await api.characterPaths.bind({ objectId, pathId, orient, expectedRevision })
+      return { revision, operation }
+    }
+    case 'setPathKeyframe': {
+      const { objectId, timeSeconds, progress } = operation
+      const [path, timeline] = await Promise.all([api.characterPaths.get({ objectId }), api.sequence.getState()])
+      assertCameraAgentActive(signal)
+      if (path.status !== 'active') throw new CameraAgentError('INVALID_STAGE_EDIT')
+      if (timeSeconds > timeline.length) throw new CameraAgentError('INVALID_STAGE_EDIT')
+      const { revision } = await api.keyframes.set({
+        objectId, propPath: ['characterPathProgress'], at: timeSeconds, value: progress, expectedRevision,
+      })
+      return { revision, operation }
+    }
+    case 'applyAnimation': {
+      const { objectId, assetId } = operation
+      const { revision } = await api.animations.apply({ objectId, assetId, expectedRevision })
+      return { revision, operation }
+    }
+    case 'extendTimeline': {
+      const timeline = await api.sequence.getState()
+      assertCameraAgentActive(signal)
+      if (operation.durationSeconds <= timeline.length) throw new CameraAgentError('INVALID_STAGE_EDIT')
+      const { revision } = await api.sequence.setLength({ length: operation.durationSeconds, expectedRevision })
+      return { revision, operation }
+    }
+    case 'seekTimeline': {
+      const [scene, timeline] = await Promise.all([api.scene.getSnapshot(), api.sequence.getState()])
+      assertCameraAgentActive(signal)
+      if (scene.revision !== expectedRevision) throw new CameraAgentError('REVISION_CONFLICT')
+      if (operation.timeSeconds > timeline.length) throw new CameraAgentError('INVALID_STAGE_EDIT')
+      await api.sequence.seek({ position: operation.timeSeconds })
+      return { revision: scene.revision, operation }
+    }
+  }
+}
+
+export async function editCameraStage(api: CameraStudioApi, command: EditStage, signal: AbortSignal) {
+  try {
+    const changes = await runStageEdit(api, command, signal)
+    assertCameraAgentActive(signal)
+    return parseCameraAgentResult({ type: command.type, sceneId: command.sceneId, ...changes })
+  } catch (cause) {
+    assertCameraAgentActive(signal)
+    const code = cause && typeof cause === 'object' && 'code' in cause ? cause.code : undefined
+    switch (code) {
+      case 'REVISION_CONFLICT': throw new CameraAgentError('REVISION_CONFLICT')
+      case 'API_NOT_READY':
+      case 'API_DISPOSED':
+      case 'SCENE_UNAVAILABLE': throw new CameraAgentError('EDITOR_UNAVAILABLE')
+      case 'INVALID_STATE':
+      case 'OBJECT_NOT_FOUND': throw new CameraAgentError('STAGE_OBJECT_UNAVAILABLE')
+      case 'INVALID_ARGUMENT':
+      case 'ASSET_NOT_FOUND': throw new CameraAgentError('INVALID_STAGE_EDIT')
+      default: throw cause
+    }
+  }
+}

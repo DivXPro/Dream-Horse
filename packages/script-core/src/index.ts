@@ -136,6 +136,7 @@ export {
   CameraAgentError,
   cameraAgentErrorCodes,
   cameraAgentInputs,
+  cameraPreviewLimits,
   parseCameraAgentCommand,
   parseCameraAgentResult,
 } from './camera-agent.js'

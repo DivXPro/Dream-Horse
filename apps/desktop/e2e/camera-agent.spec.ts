@@ -16,7 +16,8 @@ type ChatRequest = {
   tools?: { function: { name: string } }[]
   messages: (
     | { role: 'tool'; content: string; tool_call_id: string }
-    | { role: 'system' | 'user' | 'assistant' }
+    | { role: 'system' | 'assistant'; content: string }
+    | { role: 'user'; content: string | ({ type: 'text'; text: string } | { type: 'image_url'; image_url: { url: string } })[] }
   )[]
 }
 
@@ -64,7 +65,10 @@ function nextReply(previous: CameraAgentResult | undefined, cameraId: string | u
   }
 }
 
-async function startModelServer() {
+type ToolReply = ReturnType<typeof toolCall> | { content: string }
+type LastToolMessage = Extract<ChatRequest['messages'][number], { role: 'tool' }>
+
+async function startModelServer(script?: (last: LastToolMessage | undefined, messages: ChatRequest['messages']) => ToolReply) {
   const tools = new Set<string>()
   const results = new Map<string, CameraAgentResult>()
   const failures: string[] = []
@@ -89,10 +93,12 @@ async function startModelServer() {
 
     for (const tool of chat.tools ?? []) tools.add(tool.function.name)
     const last = chat.messages.filter((message) => message.role === 'tool').at(-1)
-    const previous = last ? parseCameraAgentResult(JSON.parse(last.content)) : undefined
-    if (last && previous) results.set(last.tool_call_id, previous)
-    const created = results.get('create')
-    const reply = nextReply(previous, created?.type === 'createCamera' ? created.objectId : undefined)
+    const reply = script ? script(last, chat.messages) : (() => {
+      const previous = last ? parseCameraAgentResult(JSON.parse(last.content)) : undefined
+      if (last && previous) results.set(last.tool_call_id, previous)
+      const created = results.get('create')
+      return nextReply(previous, created?.type === 'createCamera' ? created.objectId : undefined)
+    })()
     const finishReason = 'tool_calls' in reply ? 'tool_calls' : 'stop'
     response.writeHead(200, { 'content-type': 'text/event-stream' })
     const send = (delta: object, finish_reason: string | null) => response.write(`data: ${JSON.stringify({
@@ -230,6 +236,162 @@ test('PI Agent adjusts a camera and exports a still and video through desktop IP
       await exited
     }
     await model?.close()
+    await rm(workDir, { recursive: true, force: true })
+  }
+})
+
+test('Agent stages a character, animates a walk, and sees temporary frames around the closed path', async () => {
+  const workDir = await mkdtemp(join(tmpdir(), 'dreamloom-stage-walk-e2e-'))
+  const answer = 'The character has a walking animation and the sampled frames show it moving.'
+  const edits: Extract<CameraAgentResult, { type: 'editStage' }>[] = []
+  let actorId: string
+  let walkId: string
+  let rig: string | undefined
+  let revision: number
+  let app: ElectronApplication | undefined
+  const model = await startModelServer((last, messages) => {
+    if (!last) return toolCall('inspect', 'inspect_camera_studio', {})
+    if (last.tool_call_id === 'preview-motion') {
+      expect(JSON.parse(last.content)).toEqual({ sceneId: expect.any(String), cameraId: expect.any(String), timesMs: [0, 3000, 6000] })
+      const rendered = messages.flatMap((message) => message.role === 'user' && Array.isArray(message.content)
+        ? message.content.flatMap((part) => part.type === 'image_url' ? [part.image_url.url] : []) : [])
+      expect(rendered).toHaveLength(3)
+      expect(new Set(rendered).size).toBeGreaterThan(1)
+      for (const url of rendered) {
+        const png = Buffer.from(url.slice('data:image/png;base64,'.length), 'base64')
+        expect(url.startsWith('data:image/png;base64,')).toBe(true)
+        expect(png.subarray(0, 8).toString('hex')).toBe('89504e470d0a1a0a')
+        expect([png.readUInt32BE(16), png.readUInt32BE(20)]).toEqual([768, 432])
+      }
+      return { content: answer }
+    }
+    const response = JSON.parse(last.content)
+    if (response.error) throw new Error(`${last.tool_call_id}: ${JSON.stringify(response.error)}`)
+    const result = parseCameraAgentResult(response)
+    const list = (id: string, kind: string, query: string) => toolCall(id, 'list_camera_studio_resources', {
+      sceneId: result.sceneId, kind, query, ...(kind === 'animation' && { rig }),
+    })
+    const edit = (id: string, operation: object) => toolCall(id, 'edit_camera_studio_stage', {
+      sceneId: result.sceneId, expectedRevision: revision, operation,
+    })
+    if (result.type === 'inspect' && last.tool_call_id === 'inspect') {
+      revision = result.revision
+      return list('find-model', 'model', 'X Bot')
+    }
+    if (result.type === 'listResources') {
+      const [entry] = result.entries
+      if (!entry) throw new Error(`Missing Camera Studio ${result.kind} resource`)
+      if (result.kind === 'model') {
+        rig = entry.rig
+        return edit('place-model', { type: 'placeModel', assetId: entry.id, position: { x: 0, y: 0, z: 0 } })
+      }
+      if (result.kind === 'animation') {
+        walkId = entry.id
+        return edit('apply-walk', { type: 'applyAnimation', objectId: actorId, assetId: walkId })
+      }
+      return edit('create-path', { type: 'createPath', preset: entry.id, center: { x: 0, y: 0, z: 0 } })
+    }
+    if (result.type === 'editStage') {
+      edits.push(result)
+      revision = result.revision
+      const { operation } = result
+      if (operation.type === 'placeModel') {
+        actorId = operation.objectId
+        return list('find-walk', 'animation', 'Mixamo Walk In Place')
+      }
+      if (operation.type === 'applyAnimation') return list('find-path', 'path', 'circle')
+      if (operation.type === 'createPath') {
+        return edit('bind', { type: 'bindPath', objectId: actorId, pathId: operation.pathId, orient: true })
+      }
+      if (operation.type === 'bindPath') {
+        return edit('start', { type: 'setPathKeyframe', objectId: actorId, timeSeconds: 0, progress: 0 })
+      }
+      if (last.tool_call_id === 'start') {
+        return edit('end', { type: 'setPathKeyframe', objectId: actorId, timeSeconds: 6, progress: 100 })
+      }
+      if (last.tool_call_id === 'end') return edit('seek-middle', { type: 'seekTimeline', timeSeconds: 3 })
+      if (last.tool_call_id === 'seek-middle') return toolCall('verify', 'inspect_camera_studio', { sceneId: result.sceneId })
+      if (last.tool_call_id === 'seek-start') return toolCall('preview-camera', 'add_camera_studio_camera', {
+        sceneId: result.sceneId,
+        transform: { position: { x: 0, y: 9, z: 14 }, rotation: { x: -0.48, y: 0, z: 0 } },
+      })
+    }
+    if (result.type === 'createCamera') return toolCall('preview-motion', 'preview_camera_studio_frames', {
+      sceneId: result.sceneId, cameraId: result.objectId, timesMs: [0, 3000, 6000],
+    })
+    if (result.type === 'inspect') {
+      expect(result.timeline?.positionSeconds).toBe(3)
+      const actor = result.objects?.find(({ objectId }) => objectId === actorId)
+      expect(actor).toMatchObject({ kind: 'model', mounted: true, animationAssetId: walkId })
+      expect(actor?.pathProgress).toBeGreaterThan(0)
+      expect(actor?.pathProgress).toBeLessThan(100)
+      return edit('seek-start', { type: 'seekTimeline', timeSeconds: 0 })
+    }
+    throw new Error('Unexpected stage-edit reply')
+  })
+
+  try {
+    const { DREAMLOOM_WEB_DEV_URL: _devUrl, ...env } = process.env
+    app = await electron.launch({
+      args: ['.', `--user-data-dir=${join(workDir, 'profile')}`],
+      env: {
+        ...Object.fromEntries(Object.entries(env).filter((entry): entry is [string, string] => entry[1] !== undefined)),
+        DREAMLOOM_USER_DATA_DIR: workDir,
+        AGENT_LLM_DEFAULT_PROVIDER: 'openai',
+        OPENAI_API_KEY: 'camera-agent-test-key',
+        AGENT_OPENAI_BASE_URL: model.baseUrl,
+      },
+    })
+    await app.evaluate(({ dialog }) => {
+      dialog.showSaveDialog = async () => { throw new Error('Preview must not open the native save dialog') }
+    })
+    const page = await app.firstWindow()
+    await page.waitForLoadState('domcontentloaded')
+    const { dramaId, sceneId } = await page.evaluate(async () => {
+      async function create(url: string, name: string) {
+        const response = await fetch(url, {
+          method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ name }),
+        })
+        if (!response.ok) throw new Error(await response.text())
+        return response.json()
+      }
+      const drama = await create('/api/dramas', 'Stage editing drama')
+      const { scene } = await create(`/api/dramas/${drama.id}/scenes3d`, 'Stage editing scene')
+      localStorage.setItem('dreamloom-language', 'en')
+      return { dramaId: drama.id as string, sceneId: scene.id as string }
+    })
+    await page.reload()
+    await page.evaluate((id) => { location.hash = `#/stage/${id}` }, sceneId)
+    await expect(page.getByTestId('stage-editor').getByRole('button', { name: 'Add camera', exact: true }))
+      .toBeEnabled({ timeout: 25_000 })
+    await page.getByRole('button', { name: 'Dream Loom', exact: true }).click()
+    const panel = page.getByTestId('pi-panel')
+    await panel.getByRole('textbox').fill('Place X Bot on this stage, have it walk around a circular path, and inspect the rendered motion.')
+    await panel.getByRole('button', { name: 'Send', exact: true }).click()
+    await expect(panel.getByText(answer)).toBeVisible({ timeout: 60_000 })
+    expect(edits.map(({ operation }) => operation.type)).toEqual([
+      'placeModel', 'applyAnimation', 'createPath', 'bindPath', 'setPathKeyframe', 'setPathKeyframe', 'seekTimeline', 'seekTimeline',
+    ])
+    const placed = edits[0]?.operation
+    if (placed?.type !== 'placeModel') throw new Error('Character placement was not acknowledged')
+    await expect.poll(() => page.evaluate(async ({ dramaId, sceneId, actorId }) => {
+      const response = await fetch(`/api/dramas/${dramaId}/scenes3d/${sceneId}`)
+      if (!response.ok) throw new Error(await response.text())
+      const { scene } = await response.json()
+      const tracks = scene.state?.sheetsById.Scene.sequence?.tracksByObject[actorId.slice('model:'.length)]
+      const progressTrack = tracks?.trackData[tracks.trackIdByPropPath[JSON.stringify(['characterPathProgress'])]]
+      const keyframes: Record<string, { position: number; value: number }> = progressTrack?.keyframes.byId ?? {}
+      return Object.values(keyframes).map(({ position, value }) => ({ position, value }))
+        .sort((a, b) => a.position - b.position)
+    }, { dramaId, sceneId, actorId: placed.objectId }))
+      .toEqual([{ position: 0, value: 0 }, { position: 6, value: 100 }])
+    expect(model.failures).toEqual([])
+  } catch (error) {
+    if (model.failures.length) console.error('Scripted model errors', model.failures)
+    throw error
+  } finally {
+    await app?.close()
+    await model.close()
     await rm(workDir, { recursive: true, force: true })
   }
 })

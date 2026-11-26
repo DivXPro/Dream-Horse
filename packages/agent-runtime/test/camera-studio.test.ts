@@ -28,12 +28,29 @@ test('Camera Studio tools are assembled only when a desktop capability is suppli
 
   expect(Object.keys(desktop).filter((name) => !(name in headless))).toEqual([
     'inspect_camera_studio',
+    'list_camera_studio_resources',
+    'edit_camera_studio_stage',
     'add_camera_studio_camera',
     'update_camera_studio_camera',
     'activate_camera_studio_camera',
     'export_camera_studio_still',
     'export_camera_studio_video',
   ])
+})
+
+test('stage edits send one revision-guarded operation through the desktop capability', async () => {
+  const input = {
+    sceneId: 'scene-3d-1', expectedRevision: 5,
+    operation: { type: 'bindPath', objectId: 'model:Dancer', pathId: 'path:Orbit', orient: true },
+  } as const
+  const result = { type: 'editStage', sceneId: input.sceneId, operation: input.operation, revision: 6 } as const
+  const executor = vi.fn(async () => result)
+  const tools = buildAgentTools({ ...execution, cameraStudio: executor })
+
+  expect(await callTool(tools, 'edit_camera_studio_stage', input)).toEqual(result)
+  expect(executor).toHaveBeenCalledExactlyOnceWith({ type: 'editStage', ...input }, undefined)
+  expect(tools.edit_camera_studio_stage?.metadata).toMatchObject({ impact: 'write' })
+  expect(tools.list_camera_studio_resources?.metadata).toMatchObject({ impact: 'read' })
 })
 
 test('inspection can use the current scene and returns its identifiers', async () => {

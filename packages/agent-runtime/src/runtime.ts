@@ -13,6 +13,7 @@ import { ScriptCommandError } from './agent/script-commands.js'
 import { createScriptRunner } from './agent/script-runner.js'
 import { apiValue } from './agent/tools/api.js'
 import type { AgentApi } from './agent/tools/api.js'
+import { createCameraPreviewTurn } from './agent/tools/camera-preview.js'
 import { cameraStudioDirective } from './agent/tools/camera-studio.js'
 import { buildAgentTools } from './agent/tools/registry.js'
 import type { AssetCatalog } from './agent/tools/registry.js'
@@ -144,7 +145,12 @@ export function createAgentRuntime(options: AgentRuntimeOptions) {
 
       const agentMessageId = createId('message')
       const instruction = userMessage.parts.flatMap((part) => part.type === 'text' ? [part.text] : []).join('\n').trim()
-      const tools = createTools(input, agentMessageId, instruction, cameraStudio)
+      const cameraPreview = cameraStudio && provider.capabilities.nativeFileMediaTypes?.includes('image/png')
+        ? createCameraPreviewTurn(cameraStudio, locale) : undefined
+      const tools = {
+        ...createTools(input, agentMessageId, instruction, cameraStudio),
+        ...(cameraPreview && { preview_camera_studio_frames: cameraPreview.tool }),
+      }
       const controller = new AbortController()
       const signal = input.signal ? AbortSignal.any([input.signal, controller.signal]) : controller.signal
       const result = streamText({
@@ -154,15 +160,23 @@ export function createAgentRuntime(options: AgentRuntimeOptions) {
           buildAgentSystemPrompt(skillsDir, locale, profile.name),
           ...(context ? [`## ${contextSectionHeader(locale)}\n\n${context}`] : []),
           ...(contentLanguage ? [buildContentLanguageDirective(locale, contentLanguage)] : []),
-          ...(cameraStudio ? [cameraStudioDirective(locale)] : []),
+          ...(cameraStudio ? [cameraStudioDirective(locale, Boolean(cameraPreview))] : []),
         ].join('\n\n'),
         messages,
         tools,
-        stopWhen: stepCountIs(10),
+        ...(cameraPreview && {
+          include: { requestBody: false, requestMessages: false },
+          prepareStep: ({ initialMessages, responseMessages }) => {
+            const preview = cameraPreview.modelMessage()
+            if (preview) return { messages: [...initialMessages, ...responseMessages, preview] }
+          },
+        }),
+        stopWhen: stepCountIs(cameraStudio ? 16 : 10),
         abortSignal: signal,
         maxRetries: 2,
         streamRetries: 2,
-        onError: (event) => console.error('[agent] chat stream error:', event.error),
+        onError: ({ error }) => console.error('[agent] chat stream error:', cameraPreview?.hasFrames
+          ? (error instanceof Error ? error.name : 'Camera preview request failed') : error),
       })
       let commit: Promise<void> | undefined
       let committed = false
@@ -204,6 +218,7 @@ export function createAgentRuntime(options: AgentRuntimeOptions) {
         await consume(stream)
       } finally {
         controller.abort()
+        cameraPreview?.clear()
         await commit
       }
     })

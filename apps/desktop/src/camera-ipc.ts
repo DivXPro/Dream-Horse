@@ -257,6 +257,24 @@ export function attachCameraIpc(win: BrowserWindow, runtime: DesktopRuntime) {
           throw new CameraAgentError('COMMAND_FAILED')
         }
       }
+      if (command.type === 'listResources' && (result.type !== 'listResources' || result.kind !== command.kind)) {
+        throw new CameraAgentError('COMMAND_FAILED')
+      }
+      if (command.type === 'previewFrames') {
+        const times = command.timesMs
+        if (result.type !== 'previewFrames' || (command.cameraId && result.cameraId !== command.cameraId) ||
+          result.frames.length !== (times?.length ?? 1) ||
+          (times && result.frames.some(({ timeMs }, index) => Math.abs(times[index]! - timeMs) > 1e-6))) {
+          throw new CameraAgentError('COMMAND_FAILED')
+        }
+      }
+      if (command.type === 'editStage') {
+        const operation = command.operation
+        if (result.type !== 'editStage' || result.operation.type !== operation.type ||
+          ('objectId' in operation && (!('objectId' in result.operation) || result.operation.objectId !== operation.objectId))) {
+          throw new CameraAgentError('COMMAND_FAILED')
+        }
+      }
       if (isAgentExport(command.type)) {
         // The actual file receipt comes from the main process, after the
         // Electron save dialog and file write have completed.

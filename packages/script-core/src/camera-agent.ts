@@ -3,16 +3,70 @@ import { z } from 'zod'
 const sceneId = z.string().regex(/^[\w-]{1,128}$/)
 const cameraId = z.string().regex(/^camera:[^\u0000-\u001f\u007f]{1,248}$/)
   .transform((id) => id as `camera:${string}`)
+const modelId = z.string().regex(/^model:[^\u0000-\u001f\u007f]{1,248}$/)
+  .transform((id) => id as `model:${string}`)
+const pathId = z.string().regex(/^path:[^\u0000-\u001f\u007f]{1,248}$/)
+  .transform((id) => id as `path:${string}`)
+const objectId = z.union([cameraId, modelId, pathId, z.string().regex(/^anchor:[^\u0000-\u001f\u007f]{1,248}$/)])
 const revision = z.number().int().nonnegative().safe()
 const milliseconds = z.number().finite().min(0).max(Number.MAX_SAFE_INTEGER)
+const seconds = z.number().finite().nonnegative().max(Number.MAX_SAFE_INTEGER / 1000)
 const vector = z.object({ x: z.number().finite(), y: z.number().finite(), z: z.number().finite() }).strict()
+const resourceId = z.string().min(1).max(255).regex(/^[^\u0000-\u001f\u007f]+$/)
+const resourceKind = z.enum(['model', 'animation', 'path'])
+const progress = z.number().finite().min(0).max(100)
 const output = z.object({
   width: z.number().int().min(1).max(16_384),
   height: z.number().int().min(1).max(16_384),
 }).strict()
 
+export const cameraPreviewLimits = { width: 768, height: 432, framesPerCall: 4, bytesPerFrame: 1_500_000 } as const
+const previewTimes = z.array(milliseconds).min(1).max(cameraPreviewLimits.framesPerCall)
+  .refine((times) => times.every((time, index) => index === 0 || time > times[index - 1]!), {
+    message: 'Provide frame times in increasing order',
+  })
+const previewData = z.custom<ArrayBuffer>((data) => {
+  if (!(data instanceof ArrayBuffer) || data.byteLength < 24 || data.byteLength > cameraPreviewLimits.bytesPerFrame) return false
+  const header = new DataView(data)
+  const width = header.getUint32(16)
+  const height = header.getUint32(20)
+  return header.getUint32(0) === 0x89504e47 && header.getUint32(4) === 0x0d0a1a0a &&
+    header.getUint32(12) === 0x49484452 && width > 0 && width <= cameraPreviewLimits.width &&
+    height > 0 && height <= cameraPreviewLimits.height
+}, 'Expected a bounded PNG preview frame')
+const placeModel = z.object({ type: z.literal('placeModel'), assetId: resourceId, position: vector }).strict()
+const placePrimitive = z.object({
+  type: z.literal('placePrimitive'), kind: z.enum(['plane', 'box', 'sphere', 'cylinder']), position: vector,
+}).strict()
+const transformModel = z.object({
+  type: z.literal('transformModel'), objectId: modelId,
+  transform: z.object({
+    position: vector.optional(), rotation: vector.optional(),
+    scale: vector.refine(({ x, y, z }) => x > 0 && y > 0 && z > 0).optional(),
+  }).strict().refine(({ position, rotation, scale }) => Boolean(position || rotation || scale), {
+    message: 'Provide position, rotation, or scale',
+  }),
+}).strict()
+const createPath = z.object({
+  type: z.literal('createPath'), preset: resourceId, center: vector.optional(),
+}).strict()
+const bindPath = z.object({ type: z.literal('bindPath'), objectId: modelId, pathId, orient: z.boolean() }).strict()
+const setPathKeyframe = z.object({ type: z.literal('setPathKeyframe'), objectId: modelId, timeSeconds: seconds, progress }).strict()
+const applyAnimation = z.object({ type: z.literal('applyAnimation'), objectId: modelId, assetId: resourceId }).strict()
+const extendTimeline = z.object({ type: z.literal('extendTimeline'), durationSeconds: seconds.positive() }).strict()
+const seekTimeline = z.object({ type: z.literal('seekTimeline'), timeSeconds: seconds }).strict()
+
+const stageOperation = z.discriminatedUnion('type', [
+  placeModel, placePrimitive, transformModel, createPath, bindPath, setPathKeyframe, applyAnimation, extendTimeline, seekTimeline,
+])
+
 export const cameraAgentInputs = {
   inspect: z.object({ sceneId: sceneId.optional() }).strict(),
+  listResources: z.object({
+    sceneId, kind: resourceKind, query: z.string().trim().min(1).max(120).optional(),
+    rig: resourceId.optional(), offset: z.number().int().nonnegative().safe().optional(),
+  }).strict(),
+  editStage: z.object({ sceneId, expectedRevision: revision, operation: stageOperation }).strict(),
   createCamera: z.object({
     sceneId,
     transform: z.object({ position: vector, rotation: vector }).strict().optional(),
@@ -24,6 +78,7 @@ export const cameraAgentInputs = {
     expectedRevision: revision.optional(),
   }).strict(),
   activateCamera: z.object({ sceneId, objectId: cameraId }).strict(),
+  previewFrames: z.object({ sceneId, cameraId: cameraId.optional(), timesMs: previewTimes.optional() }).strict(),
   exportStill: z.object({
     sceneId, cameraId: cameraId.optional(), output: output.optional(), timeMs: milliseconds.optional(),
   }).strict(),
@@ -37,9 +92,12 @@ export const cameraAgentInputs = {
 
 const command = z.discriminatedUnion('type', [
   cameraAgentInputs.inspect.extend({ type: z.literal('inspect') }),
+  cameraAgentInputs.listResources.extend({ type: z.literal('listResources') }),
+  cameraAgentInputs.editStage.extend({ type: z.literal('editStage') }),
   cameraAgentInputs.createCamera.extend({ type: z.literal('createCamera') }),
   cameraAgentInputs.updateCamera.extend({ type: z.literal('updateCamera') }),
   cameraAgentInputs.activateCamera.extend({ type: z.literal('activateCamera') }),
+  cameraAgentInputs.previewFrames.extend({ type: z.literal('previewFrames') }),
   cameraAgentInputs.exportStill.extend({ type: z.literal('exportStill') }),
   cameraAgentInputs.exportVideo.extend({ type: z.literal('exportVideo') }),
 ]).refine((value) => value.type !== 'updateCamera' || value.position !== undefined || value.rotation !== undefined, {
@@ -63,11 +121,37 @@ const result = z.union([
       objectId: cameraId, label: z.string().max(255),
       position: vector.optional(), rotation: vector.optional(),
     }).strict()),
+    objects: z.array(z.object({
+      objectId, label: z.string().max(255), kind: z.enum(['model', 'path', 'anchor']), mounted: z.boolean(),
+      position: vector.optional(), rotation: vector.optional(), scale: vector.optional(),
+      animationAssetId: resourceId.optional(), pathProgress: progress.optional(),
+    }).strict()).optional(),
+    selectedObjectIds: z.array(objectId).optional(),
+    timeline: z.object({ positionSeconds: seconds, durationSeconds: seconds }).strict().optional(),
+  }).strict(),
+  z.object({
+    type: z.literal('listResources'), sceneId, kind: resourceKind,
+    entries: z.array(z.object({
+      id: resourceId, label: z.string().max(255), rig: resourceId.optional(),
+      durationSeconds: seconds.optional(), closed: z.boolean().optional(),
+    }).strict()).max(32),
+    nextOffset: z.number().int().nonnegative().safe().optional(),
+  }).strict(),
+  z.object({
+    type: z.literal('editStage'), sceneId, revision,
+    operation: z.discriminatedUnion('type', [
+      placeModel.extend({ objectId: modelId }), placePrimitive.extend({ objectId: modelId }),
+      transformModel, createPath.extend({ pathId }), bindPath, setPathKeyframe, applyAnimation, extendTimeline, seekTimeline,
+    ]),
   }).strict(),
   z.object({
     type: z.enum(['createCamera', 'updateCamera']), sceneId, objectId: cameraId, revision,
   }).strict(),
   z.object({ type: z.literal('activateCamera'), sceneId, objectId: cameraId }).strict(),
+  z.object({
+    type: z.literal('previewFrames'), sceneId, cameraId,
+    frames: z.array(z.object({ timeMs: milliseconds, data: previewData }).strict()).min(1).max(cameraPreviewLimits.framesPerCall),
+  }).strict(),
   z.object({
     type: z.enum(['exportStill', 'exportVideo']), sceneId, status: z.literal('canceled'),
   }).strict(),
@@ -84,6 +168,7 @@ export function parseCameraAgentResult(value: unknown): CameraAgentResult {
 
 export const cameraAgentErrorCodes = [
   'SCENE_NOT_OPEN', 'SCENE_MISMATCH', 'EDITOR_UNAVAILABLE', 'COMMAND_FAILED', 'REVISION_CONFLICT', 'ABORTED',
+  'STAGE_OBJECT_UNAVAILABLE', 'INVALID_STAGE_EDIT', 'PREVIEW_UNAVAILABLE',
 ] as const
 export type CameraAgentErrorCode = (typeof cameraAgentErrorCodes)[number]
 

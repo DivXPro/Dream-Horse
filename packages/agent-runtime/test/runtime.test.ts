@@ -1,8 +1,96 @@
 import { simulateReadableStream } from 'ai'
 import type { UIMessage, UIMessageChunk } from 'ai'
+import type { CameraAgentCapability, CameraAgentCommand } from '@dreamloom/script-core'
 import { MockLanguageModelV3 } from 'ai/test'
 import { expect, test, vi } from 'vitest'
 import { createAgentRuntime, createHttpAgentApi } from '../src/index.js'
+import { createCameraPreviewTurn } from '../src/agent/tools/camera-preview.js'
+
+const png = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jZ1sAAAAASUVORK5CYII='
+const previewFrame = (timeMs: number) => ({ timeMs, data: Uint8Array.from(Buffer.from(png, 'base64')).buffer })
+
+test('camera preview frames reach the vision model and only timestamps reach chat history', async () => {
+  const scope = { dramaId: 'drama-1', userId: 'user-1', sessionId: 'session-1' }
+  const message = { id: 'user-preview', role: 'user', parts: [{ type: 'text', text: '看看角色的动作' }] } as const
+  const sessions = { getMessages: vi.fn(async () => [] as UIMessage[]), putMessages: vi.fn(async () => true) }
+  const cameraStudio: CameraAgentCapability = () => async (command) => {
+    if (command.type !== 'previewFrames') throw new Error('Unexpected camera command')
+    return {
+      type: 'previewFrames', sceneId: command.sceneId, cameraId: 'camera:Main',
+      frames: [200, 700].map(previewFrame),
+    }
+  }
+  const usage = {
+    inputTokens: { total: 1, noCache: undefined, cacheRead: undefined, cacheWrite: undefined },
+    outputTokens: { total: 1, text: undefined, reasoning: undefined },
+  }
+  let step = 0
+  const model = new MockLanguageModelV3({
+    doStream: async ({ prompt, tools }) => {
+      const imageParts = prompt.flatMap((entry) => entry.role === 'user'
+        ? entry.content.filter((part) => part.type === 'file' && part.mediaType === 'image/png') : [])
+      if (step++ === 0) {
+        expect(tools).toContainEqual(expect.objectContaining({ name: 'preview_camera_studio_frames' }))
+        expect(imageParts).toHaveLength(0)
+        return { stream: simulateReadableStream({ chunks: [
+          { type: 'tool-call', toolCallId: 'preview', toolName: 'preview_camera_studio_frames', input: JSON.stringify({ sceneId: 'stage-1', timesMs: [200, 700] }) },
+          { type: 'finish', finishReason: { unified: 'tool-calls', raw: 'tool_calls' }, usage },
+        ] }) }
+      }
+      expect(imageParts).toHaveLength(2)
+      expect(JSON.stringify(prompt)).toContain('700 ms')
+      return { stream: simulateReadableStream({ chunks: [
+        { type: 'text-start', id: 'text' }, { type: 'text-delta', id: 'text', delta: '看到了两个动作画面。' },
+        { type: 'text-end', id: 'text' }, { type: 'finish', finishReason: { unified: 'stop', raw: 'stop' }, usage },
+      ] }) }
+    },
+  })
+  const runtime = createAgentRuntime({ providers: () => ({
+    defaultProvider: 'mock', providers: new Map([['mock', {
+      id: 'mock', capabilities: { models: ['mock'], toolCalling: true, nativeFileMediaTypes: ['image/png'] }, model: () => model,
+    }]]),
+  }) })
+  const chunks: UIMessageChunk[] = []
+  await runtime.runChat({
+    scope, sessions, cameraStudio, message, locale: 'zh-CN', listAssets: async () => [],
+    agentApi: createHttpAgentApi(scope.dramaId, new URL('http://application.example'), async () => Response.json({ preferences: [] })),
+  }, async (stream) => {
+    const reader = stream.getReader()
+    for (;;) {
+      const { value, done } = await reader.read()
+      if (done) break
+      chunks.push(value)
+    }
+  })
+
+  expect(step).toBe(2)
+  expect(chunks).toContainEqual(expect.objectContaining({
+    type: 'tool-output-available', output: { sceneId: 'stage-1', cameraId: 'camera:Main', timesMs: [200, 700] },
+  }))
+  expect(sessions.putMessages).toHaveBeenCalledTimes(1)
+  expect(JSON.stringify(sessions.putMessages.mock.calls)).not.toMatch(/base64|"frames"|"data"/)
+  expect(JSON.stringify(chunks)).not.toContain(png)
+})
+
+test('preview budget is reserved before rendering and cleared at the end of the turn', async () => {
+  const capture = vi.fn(async (command: CameraAgentCommand) => {
+    if (command.type !== 'previewFrames') throw new Error('Unexpected camera command')
+    return { type: 'previewFrames', sceneId: command.sceneId, cameraId: 'camera:Main', frames: (command.timesMs ?? [0]).map(previewFrame) } as const
+  })
+  const turn = createCameraPreviewTurn(capture, 'zh-CN')
+  const preview = (timesMs: number[], toolCallId: string) => turn.tool.execute!(
+    { sceneId: 'stage-1', timesMs }, { toolCallId, messages: [], context: {} },
+  )
+
+  const results = await Promise.all([
+    preview([0, 100, 200, 300], 'first'), preview([400, 500, 600, 700], 'second'), preview([800], 'over-limit'),
+  ])
+  expect(results[2]).toMatchObject({ error: { code: 'PREVIEW_LIMIT_REACHED' } })
+  expect(capture).toHaveBeenCalledTimes(2)
+  expect(turn.modelMessage()?.content).toHaveLength(16)
+  turn.clear()
+  expect(turn.modelMessage()).toBeUndefined()
+})
 
 test('runs and commits a chat without a system server', async () => {
   const scope = { dramaId: 'drama-1', userId: 'user-1', sessionId: 'session-1' }

@@ -10,8 +10,16 @@ import type { AgentToolMetadata } from './metadata.js'
 
 const DESCRIPTIONS = {
   inspect: {
-    'zh-CN': '查看已打开的摄影棚场景，返回场景 ID、名称、当前机位和所有机位。省略 sceneId 时查看当前剧目打开的摄影棚场景。',
-    en: 'Inspect the open Camera Studio scene and list its scene ID, name, active camera, and cameras. Omit sceneId to inspect the open scene for the current drama.',
+    'zh-CN': '查看当前摄影棚的场景 ID、版本、选中对象、已放置模型、路径、机位和时间轴。省略 sceneId 时查看本剧目当前打开的场景。',
+    en: 'Inspect the open Camera Studio scene, including its ID, revision, selection, placed models, paths, cameras, and timeline. Omit sceneId to inspect the open scene for the current drama.',
+  },
+  listResources: {
+    'zh-CN': '搜索此摄影棚的模型（model）、动作（animation）或路径预设（path）。用 query 按名称或 ID 搜索，已知骨架时可用 rig 筛选模型或动作。下一页使用返回的 nextOffset。',
+    en: 'Search this Camera Studio library for models, animations, or path presets. Query by name or ID, and optionally filter assets by a known rig. Continue with the returned nextOffset.',
+  },
+  editStage: {
+    'zh-CN': '编辑当前摄影棚，每次执行一项操作。sceneId 和 expectedRevision 从查看结果或上次修改回执取得。可摆放模型或基础几何体，修改模型变换，创建预设路径，将角色绑定到路径，设置路径进度关键帧，应用库动作，延长时间轴或定位播放头。路径进度为 0–100，时间单位为秒，旋转为 XYZ 欧拉角（弧度）。',
+    en: 'Make one edit to the open Camera Studio stage. Use the sceneId and expectedRevision from inspection or the last edit. Place a model or primitive, transform a model, create a preset path, bind a character to a path, keyframe path progress, apply a library animation, extend the timeline, or seek the playhead. Progress is 0–100, time is in seconds, and rotation is XYZ Euler angles in radians.',
   },
   createCamera: {
     'zh-CN': '在已打开的摄影棚场景中新增机位。sceneId 使用 inspect_camera_studio 返回的 3D 场景 ID。可选传入完整的机位位置和旋转，旋转使用 XYZ 欧拉角（弧度）。',
@@ -24,6 +32,10 @@ const DESCRIPTIONS = {
   activateCamera: {
     'zh-CN': '切换已打开的摄影棚场景的当前机位。sceneId 和 objectId 使用 inspect_camera_studio 返回的 ID。',
     en: 'Set the active camera in the open Camera Studio scene. Use the sceneId and objectId returned by inspect_camera_studio.',
+  },
+  previewFrames: {
+    'zh-CN': '查看摄影棚的临时渲染帧。省略 timesMs 查看当前播放头，或按时间顺序传入最多四个毫秒时间点检查动画。省略 cameraId 使用当前机位。图片会在本轮交给视觉模型，不会导出成文件。',
+    en: 'View temporary Camera Studio renders. Omit timesMs to inspect the playhead or pass up to four increasing times in milliseconds to inspect motion. Omit cameraId for the active camera. The images are sent to the vision model for this turn.',
   },
   exportStill: {
     'zh-CN': '从已打开的摄影棚场景导出静帧，由用户在桌面保存对话框中选择保存位置。sceneId 必填。省略 cameraId 时使用当前机位。',
@@ -53,27 +65,51 @@ const ERRORS = {
     en: 'The Camera Studio operation failed.',
   },
   REVISION_CONFLICT: {
-    'zh-CN': '摄影棚场景已更新。请重新查看场景和机位，再决定是否继续修改。',
-    en: 'The Camera Studio scene has changed. Inspect the scene and cameras again before editing.',
+    'zh-CN': '摄影棚场景已更新。请重新查看场景和相关对象，再决定是否继续修改。',
+    en: 'The Camera Studio scene has changed. Inspect the scene and its affected objects again before editing.',
   },
   ABORTED: {
     'zh-CN': '摄影棚操作已中断。',
     en: 'The Camera Studio operation was interrupted.',
   },
+  STAGE_OBJECT_UNAVAILABLE: {
+    'zh-CN': '目标对象尚未就绪、已移除，或当前状态不支持该操作。请重新查看场景及对象状态。',
+    en: 'The object is loading, has been removed, or its current state does not support this edit. Inspect the scene and object again.',
+  },
+  INVALID_STAGE_EDIT: {
+    'zh-CN': '摄影棚无法应用这项编辑。请检查资源 ID、动作与角色骨架的兼容性、已有轨道和时间范围。',
+    en: 'Camera Studio could not apply this edit. Check the resource ID, animation rig compatibility, existing tracks, and time range.',
+  },
+  PREVIEW_UNAVAILABLE: {
+    'zh-CN': '无法获取这组预览画面。请确认当前场景有可用机位、时间点在时间轴内，并等待正在进行的渲染完成。',
+    en: 'Could not capture these previews. Check that the scene has a usable camera, the times are on the timeline, and any running render has finished.',
+  },
 } satisfies Record<CameraAgentError['code'], LocalizedText>
 
 const STUDIO_DIRECTIVE = {
-  'zh-CN': '对于已打开的桌面摄影棚场景，先调用 inspect_camera_studio 获取当前 3D 场景和机位 ID。修改或导出时必须明确使用查询到的 sceneId。只有用户要求导出时才调用导出工具，按返回的 saved 或 canceled 如实报告结果。',
-  en: 'For an open desktop Camera Studio scene, call inspect_camera_studio first to obtain the current 3D scene and camera IDs. Use the observed sceneId for changes and exports. Call an export tool only when the user asks to export, and report the returned saved or canceled status.',
+  'zh-CN': '涉及摄影棚操作时读取 camera-studio-production Skill。先查看当前场景和选中对象，使用返回的 sceneId、对象 ID 和版本编辑。操作依赖前一步时逐项调用，使用上一条回执的 revision。只有用户要求导出时才导出，并根据回执说明保存结果和去向。',
+  en: 'Load the camera-studio-production skill for Camera Studio work. Inspect the open scene and selection first, then edit using its sceneId, object IDs and revision. Make dependent edits sequentially and use the revision from the last receipt. Export only when requested and report the result and destination from the receipt.',
 } satisfies LocalizedText
 
-export function cameraStudioDirective(locale: AgentLocale): string {
-  return pick(STUDIO_DIRECTIVE, locale)
+export function cameraStudioErrorResult(error: unknown, locale: AgentLocale) {
+  const code = error instanceof CameraAgentError ? error.code : 'COMMAND_FAILED'
+  return { error: { code, message: pick(ERRORS[code], locale) } }
+}
+
+export function cameraStudioDirective(locale: AgentLocale, previewAvailable: boolean): string {
+  const visualReview = previewAvailable ? {
+    'zh-CN': '用户要求看画面或检查动画时，用 preview_camera_studio_frames 获取实际渲染帧。图片只在本轮模型上下文中可见，跨轮复查时重新取样。',
+    en: 'Use preview_camera_studio_frames to see rendered images or review motion. Frames are available only within this model turn. Capture new samples on later turns when needed.',
+  } : {
+    'zh-CN': '当前模型未声明支持 PNG 图片输入，因此本轮没有视觉预览工具。需要直接看渲染画面时，说明需要使用支持图片输入的模型。',
+    en: 'The current model does not declare PNG input support and has no visual preview tool. Explain that direct visual review requires an image-capable model when relevant.',
+  }
+  return `${pick(STUDIO_DIRECTIVE, locale)}\n${pick(visualReview, locale)}`
 }
 
 export function cameraStudioTools(execute: CameraAgentExecutor, locale: AgentLocale): Record<string, Tool> {
   function cameraTool<Input extends object>(type: CameraAgentCommand['type'], inputSchema: ZodType<Input>) {
-    const metadata: AgentToolMetadata = { impact: type === 'inspect' ? 'read' : 'write', resource: 'camera-studio' }
+    const metadata: AgentToolMetadata = { impact: type === 'inspect' || type === 'listResources' ? 'read' : 'write', resource: 'camera-studio' }
     return tool({
       description: pick(DESCRIPTIONS[type], locale),
       inputSchema,
@@ -88,8 +124,7 @@ export function cameraStudioTools(execute: CameraAgentExecutor, locale: AgentLoc
           }
           return result
         } catch (error) {
-          const code = error instanceof CameraAgentError ? error.code : 'COMMAND_FAILED'
-          return { error: { code, message: pick(ERRORS[code], locale) } }
+          return cameraStudioErrorResult(error, locale)
         }
       },
     })
@@ -97,10 +132,16 @@ export function cameraStudioTools(execute: CameraAgentExecutor, locale: AgentLoc
 
   return {
     inspect_camera_studio: cameraTool('inspect', cameraAgentInputs.inspect),
+    list_camera_studio_resources: cameraTool('listResources', cameraAgentInputs.listResources),
+    edit_camera_studio_stage: cameraTool('editStage', cameraAgentInputs.editStage),
     add_camera_studio_camera: cameraTool('createCamera', cameraAgentInputs.createCamera),
     update_camera_studio_camera: cameraTool('updateCamera', cameraAgentInputs.updateCamera),
     activate_camera_studio_camera: cameraTool('activateCamera', cameraAgentInputs.activateCamera),
     export_camera_studio_still: cameraTool('exportStill', cameraAgentInputs.exportStill),
     export_camera_studio_video: cameraTool('exportVideo', cameraAgentInputs.exportVideo),
   }
+}
+
+export function cameraStudioPreviewDescription(locale: AgentLocale): string {
+  return pick(DESCRIPTIONS.previewFrames, locale)
 }
