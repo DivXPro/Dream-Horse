@@ -86,6 +86,20 @@ export const pt: typeof zhCN = {
     localPlan: 'Local',
   },
   settings: {
+    dataRoot: {
+      label: 'Pasta de dados',
+      description: 'O banco de dados e os arquivos de mídia ficam nesta pasta. Para alterá-la, escolha uma pasta vazia.',
+      pick: 'Escolher pasta',
+      current: 'Pasta atual: {{directory}}',
+      pending: 'Os dados serão movidos na próxima inicialização.',
+      cancel: 'Cancelar migração',
+      loadFailed: 'Não foi possível carregar a pasta de dados.',
+      pickFailed: 'Não foi possível abrir o seletor de pastas.',
+      invalid: 'Escolha uma pasta com permissão de gravação ou digite o caminho completo.',
+      chooseEmpty: 'Escolha uma pasta vazia que não se sobreponha às pastas de dados e de mídia existentes.',
+      saveFailed: 'Não foi possível salvar a pasta de dados.',
+      migrationFailed: 'A migração não foi concluída. Verifique o acesso às pastas de mídia anteriores e ao destino e reinicie.',
+    },
     title: 'Configurações',
     general: {
       title: 'Geral',

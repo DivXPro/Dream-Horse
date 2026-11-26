@@ -91,6 +91,20 @@ export const ja: typeof zhCN = {
     localPlan: 'ローカル版',
   },
   settings: {
+    dataRoot: {
+      label: 'データの保存先',
+      description: 'データベースとメディアはこのフォルダー内に保存されます。変更するには空のフォルダーを選んでください。',
+      pick: 'フォルダーを選択',
+      current: '現在のフォルダー：{{directory}}',
+      pending: '次回の起動時にデータを移行します。',
+      cancel: '移行をキャンセル',
+      loadFailed: 'データの保存先を読み込めませんでした。',
+      pickFailed: 'フォルダー選択画面を開けませんでした。',
+      invalid: '書き込み可能なフォルダーを選ぶか、完全なパスを入力してください。',
+      chooseEmpty: '既存のデータやメディアの保存先と重ならない空のフォルダーを選んでください。',
+      saveFailed: 'データの保存先を保存できませんでした。',
+      migrationFailed: '移行が完了しませんでした。以前のメディアフォルダーと移行先にアクセスできることを確認して再起動してください。',
+    },
     title: '設定',
     general: {
       title: '一般',

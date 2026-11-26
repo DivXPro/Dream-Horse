@@ -88,6 +88,20 @@ export const en: typeof zhCN = {
     localPlan: 'Local',
   },
   settings: {
+    dataRoot: {
+      label: 'Data root',
+      description: 'The database and media are stored under this folder. Choose an empty folder to change it.',
+      pick: 'Choose folder',
+      current: 'Current folder: {{directory}}',
+      pending: 'Data will move the next time the app starts.',
+      cancel: 'Cancel migration',
+      loadFailed: 'Could not load the data root.',
+      pickFailed: 'Could not open the folder picker.',
+      invalid: 'Choose a writable folder or enter its full path.',
+      chooseEmpty: 'Choose an empty folder outside the existing data and media folders.',
+      saveFailed: 'Could not save the data root.',
+      migrationFailed: 'Migration did not finish. Check that the old media folders and the destination are accessible, then restart.',
+    },
     title: 'Settings',
     general: {
       title: 'General',

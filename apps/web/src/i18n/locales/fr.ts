@@ -86,6 +86,20 @@ export const fr: typeof zhCN = {
     localPlan: 'Local',
   },
   settings: {
+    dataRoot: {
+      label: 'Dossier de données',
+      description: 'Ce dossier contient la base de données et les médias. Pour le changer, choisissez un dossier vide.',
+      pick: 'Choisir un dossier',
+      current: 'Dossier actuel : {{directory}}',
+      pending: 'Les données seront déplacées au prochain démarrage.',
+      cancel: 'Annuler la migration',
+      loadFailed: 'Impossible de charger le dossier de données.',
+      pickFailed: 'Impossible d’ouvrir le sélecteur de dossier.',
+      invalid: 'Choisissez un dossier accessible en écriture ou saisissez son chemin complet.',
+      chooseEmpty: 'Choisissez un dossier vide qui ne chevauche aucun dossier de données ou de médias existant.',
+      saveFailed: 'Impossible d’enregistrer le dossier de données.',
+      migrationFailed: 'La migration est incomplète. Vérifiez l’accès aux anciens dossiers de médias et à la destination, puis redémarrez.',
+    },
     title: 'Paramètres',
     general: {
       title: 'Général',

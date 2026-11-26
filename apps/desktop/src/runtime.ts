@@ -50,18 +50,16 @@ export function resolveNativeAsset(
 }
 
 /**
- * 桌面宿主的 OCR 环境变量:缓存目录固定,Windows 开启按需下载,
+ * 桌面宿主的 OCR 环境变量:Windows 开启按需下载,
  * macOS 仅使用随包 Vision,不下载 tesseract;
  * 原生 helper 仅在对应平台且文件确实存在时注入(缺文件不能给 server 一个假路径)。
  * 平台判断留在这个桌面适配层,server 只按 env 读取。
  */
 export function desktopOcrEnv(
-  userDataDir: string,
   pkgDir: string,
   platform: NodeJS.Platform,
 ): Record<string, string> {
   const env: Record<string, string> = {
-    OCR_CACHE_DIR: join(userDataDir, 'ocr'),
     OCR_AUTO_INSTALL: platform === 'darwin' ? '0' : '1',
   }
   if (platform === 'darwin') {
@@ -87,6 +85,7 @@ export type StartDesktopRuntimeOptions = {
   resourcesDir: string
   agentSkillsDir?: string
   cameraStudio?: CameraAgentCapability
+  pickDataDirectory?: (current: string) => Promise<string | null>
   /** web 构建产物目录:包含 index.html。 */
   webDistDir: string
   /** 额外环境变量(覆盖 process.env;如存储/Provider 配置)。 */
@@ -107,9 +106,6 @@ export async function startDesktopRuntime(
 ): Promise<DesktopRuntime> {
   const userDataDir = opts.userDataDir
   await mkdir(userDataDir, { recursive: true })
-  // local storage 是惰性建目录;桌面数据布局要确定(打包/卸载依赖),
-  // 启动时即建好 assets。
-  await mkdir(join(userDataDir, 'assets'), { recursive: true })
 
   // 桌面宿主(Electron)下注入 Electron ABI 的绑定路径;显式 env 优先。
   const nativeBinding = resolveNativeBinding()
@@ -124,15 +120,17 @@ export async function startDesktopRuntime(
     env: {
       ...process.env,
       // OCR 默认值在 opts.env 之前:调用方显式提供的同名键优先。
-      ...desktopOcrEnv(userDataDir, packageDir, process.platform),
+      ...desktopOcrEnv(packageDir, process.platform),
       MAGPIE_ENABLED: '1',
       ...opts.env,
       ASSET_STORAGE: 'local',
       ASSET_DIR: join(userDataDir, 'assets'),
+      ASSET_DIR_CONFIGURABLE: '1',
     },
     migrationsFolder: join(opts.resourcesDir, 'drizzle'),
     agentSkillsDir: pathToFileURL((opts.agentSkillsDir ?? join(opts.resourcesDir, 'agent-skills')) + '/'),
     localApiToken: token,
+    ...(opts.pickDataDirectory ? { pickDataDirectory: opts.pickDataDirectory } : {}),
     ...(opts.cameraStudio ? { cameraStudio: opts.cameraStudio } : {}),
     enableJobSweep: true,
     jobSweepIntervalMs: 2_000,

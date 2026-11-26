@@ -34,6 +34,14 @@ async function resolveRuntime(): Promise<DesktopRuntime> {
   return startDesktopRuntime({
     ...resolveDesktopPaths(app),
     cameraStudio: (scope) => bindCameraAgentSession(mainWindow, scope),
+    pickDataDirectory: async (current) => {
+      if (!mainWindow || mainWindow.isDestroyed()) return null
+      const result = await dialog.showOpenDialog(mainWindow, {
+        defaultPath: current,
+        properties: ['openDirectory', 'createDirectory'],
+      })
+      return result.canceled ? null : result.filePaths[0] ?? null
+    },
     // 关于页与 /api/app-info 读这里:打包版即 CI 从 tag 写入的版本。
     env: { APP_VERSION: app.getVersion(), APP_RUNTIME: 'desktop' },
   })

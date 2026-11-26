@@ -32,8 +32,9 @@ export function createObjectStorageFromEnv(opts: {
     Number(env['S3_PRESIGN_TTL_SECONDS']) || DEFAULT_PRESIGN_TTL_SECONDS
 
   if (kind === 'local') {
+    const directory = env['ASSET_DIR'] ?? defaultLocalDir
     return {
-      storage: createLocalObjectStorage(env['ASSET_DIR'] ?? defaultLocalDir),
+      storage: createLocalObjectStorage(directory),
       presignTtlSeconds,
     }
   }

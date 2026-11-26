@@ -1,4 +1,4 @@
-import { existsSync, mkdtempSync, rmSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, test, vi } from 'vitest'
@@ -64,6 +64,137 @@ describe('createServerRuntime:数据目录与存储', () => {
       expect.objectContaining({ dramaId: created.json().id, userId: 'runtime-user', role: 'owner' }),
     ])
   })
+
+  test('consolidates historical media and switches the database, key, and objects together on restart', async () => {
+    tmp = realpathSync(mkdtempSync(join(tmpdir(), 'dreamloom-runtime-')))
+    const dataDir = join(tmp, 'data')
+    const currentAssets = join(dataDir, 'assets')
+    const oldMedia = join(tmp, 'old media')
+    const otherMedia = join(tmp, 'other media')
+    const directory = join(tmp, '新数据')
+    for (const dir of [currentAssets, oldMedia, otherMedia, directory]) mkdirSync(dir, { recursive: true })
+    writeFileSync(join(dataDir, 'media-storage.json'), JSON.stringify([oldMedia, currentAssets, otherMedia]))
+    writeFileSync(join(currentAssets, 'duplicate.png'), 'older')
+    writeFileSync(join(oldMedia, 'duplicate.png'), 'preferred')
+    writeFileSync(join(otherMedia, 'old.png'), 'original')
+    const options = { dataDir, env: localCliEnv({}), enableJobSweep: false }
+    const url = '/api/settings/data-root'
+    const rt = await runtime(options)
+
+    expect((await rt.app.inject({ url: '/api/app-info' })).json().dataRoot).toBe(true)
+    expect((await rt.app.inject({ url })).json()).toMatchObject({ directory: dataDir, pendingDirectory: null })
+    expect(readFileSync(join(currentAssets, 'old.png'), 'utf8')).toBe('original')
+    expect(readFileSync(join(currentAssets, 'duplicate.png'), 'utf8')).toBe('preferred')
+    const created = await rt.app.inject({ method: 'POST', url: '/api/dramas', payload: { name: '迁移剧目' } })
+    expect(created.statusCode).toBe(201)
+    const settingsKey = readFileSync(join(dataDir, 'provider-settings.key'))
+
+    const saved = await rt.app.inject({ method: 'PUT', url, payload: { directory } })
+    expect(saved.statusCode).toBe(200)
+    expect(saved.json()).toMatchObject({ directory: dataDir, pendingDirectory: directory })
+    expect(existsSync(join(directory, 'app.db'))).toBe(false)
+    await rt.app.storage.put('after-save.png', Buffer.from('after'), 'image/png')
+    await rt.app.storage.delete('duplicate.png')
+    await rt.close()
+
+    const restarted = await runtime(options)
+    expect((await restarted.app.inject({ url })).json()).toMatchObject({ directory, pendingDirectory: null })
+    expect((await restarted.app.inject({ url: '/api/dramas' })).body).toContain(created.json().id)
+    expect(readFileSync(join(directory, 'provider-settings.key'))).toEqual(settingsKey)
+    expect(readFileSync(join(directory, 'assets', 'after-save.png'), 'utf8')).toBe('after')
+    expect(await restarted.app.storage.get('old.png')).toEqual(Buffer.from('original'))
+    expect(await restarted.app.storage.get('duplicate.png')).toBeNull()
+    expect(existsSync(join(dataDir, 'app.db'))).toBe(true)
+    await expect(createServerRuntime(options)).rejects.toThrow('already in use')
+    await expect(createServerRuntime({ ...options, dataDir: directory })).rejects.toThrow('already in use')
+    await restarted.close()
+
+    const networked = await runtime({ ...options, env: localCliEnv({ HOST: '0.0.0.0' }) })
+    expect((await networked.app.inject({ url })).statusCode).toBe(404)
+    expect(await networked.app.storage.get('old.png')).toEqual(Buffer.from('original'))
+  })
+
+  test('keeps using the source if the destination becomes populated before restart', async () => {
+    tmp = realpathSync(mkdtempSync(join(tmpdir(), 'dreamloom-runtime-')))
+    const options = { dataDir: join(tmp, 'data'), env: localCliEnv({}), enableJobSweep: false }
+    const directory = join(tmp, 'destination')
+    mkdirSync(directory)
+    const url = '/api/settings/data-root'
+    const rt = await runtime(options)
+    await rt.app.storage.put('still-here.png', Buffer.from('source'), 'image/png')
+    expect((await rt.app.inject({ method: 'PUT', url, payload: { directory } })).statusCode).toBe(200)
+    await rt.close()
+    writeFileSync(join(directory, 'keep.txt'), 'keep')
+
+    const restarted = await runtime(options)
+    expect((await restarted.app.inject({ url })).json()).toMatchObject({
+      directory: options.dataDir, pendingDirectory: directory, migrationFailed: true,
+    })
+    expect(await restarted.app.storage.get('still-here.png')).toEqual(Buffer.from('source'))
+    expect(readFileSync(join(directory, 'keep.txt'), 'utf8')).toBe('keep')
+    expect(existsSync(join(directory, 'app.db'))).toBe(false)
+    const cancelled = await restarted.app.inject({ method: 'PUT', url, payload: { directory: options.dataDir } })
+    expect(cancelled.json()).toMatchObject({ pendingDirectory: null, migrationFailed: false })
+  })
+
+  test('keeps the current root when legacy media is offline and retries when it returns', async () => {
+    tmp = realpathSync(mkdtempSync(join(tmpdir(), 'dreamloom-runtime-')))
+    const dataDir = join(tmp, 'data')
+    const offline = join(tmp, 'offline')
+    const destination = join(tmp, 'destination')
+    mkdirSync(dataDir)
+    mkdirSync(destination)
+    writeFileSync(join(dataDir, 'media-storage.json'), JSON.stringify([offline]))
+    const options = { dataDir, env: localCliEnv({}), enableJobSweep: false }
+    const url = '/api/settings/data-root'
+    const rt = await runtime(options)
+    expect((await rt.app.inject({ url })).json()).toMatchObject({ directory: dataDir, migrationFailed: true })
+    expect((await rt.app.inject({ method: 'PUT', url, payload: { directory: destination } })).statusCode).toBe(200)
+    await rt.close()
+
+    mkdirSync(offline)
+    writeFileSync(join(offline, 'restored.png'), 'restored')
+    const restarted = await runtime(options)
+    expect((await restarted.app.inject({ url })).json()).toMatchObject({
+      directory: destination, pendingDirectory: null, migrationFailed: false,
+    })
+    expect(readFileSync(join(destination, 'assets', 'restored.png'), 'utf8')).toBe('restored')
+  })
+
+  test('rejects populated and overlapping directories and cross-origin changes', async () => {
+    tmp = realpathSync(mkdtempSync(join(tmpdir(), 'dreamloom-runtime-')))
+    const dataDir = join(tmp, 'data')
+    const rt = await runtime({ dataDir, env: localCliEnv({}) })
+    const url = '/api/settings/data-root'
+    const directory = join(tmp, 'documents')
+    mkdirSync(directory)
+    writeFileSync(join(directory, 'keep.txt'), 'keep')
+    const headers = { host: 'localhost:5173' }
+    const invalid = await rt.app.inject({ method: 'PUT', url, headers, payload: { directory } })
+    expect(invalid.statusCode).toBe(400)
+    expect(invalid.json().error.code).toBe('DATA_ROOT_NOT_EMPTY')
+    expect((await rt.app.inject({ url, headers })).json().directory).toBe(dataDir)
+    expect(readFileSync(join(directory, 'keep.txt'), 'utf8')).toBe('keep')
+    const overlap = await rt.app.inject({ method: 'PUT', url, headers, payload: { directory: join(dataDir, 'assets') } })
+    expect(overlap.json().error.code).toBe('DATA_ROOT_OVERLAP')
+
+    const denied = await rt.app.inject({
+      method: 'PUT', url, headers: { ...headers, origin: 'https://example.com' }, payload: { directory },
+    })
+    expect(denied.statusCode).toBe(403)
+  })
+
+  test.each([{}, { ASSET_STORAGE: 's3', S3_BUCKET: 'hosted-assets', ASSET_DIR_CONFIGURABLE: '1' }])(
+    'does not expose root settings for unmanaged storage (%j)', async (env) => {
+      tmp = mkdtempSync(join(tmpdir(), 'dreamloom-runtime-'))
+      const rt = await runtime({ dataDir: join(tmp, 'data'), env })
+      expect((await rt.app.inject({ url: '/api/app-info' })).json()).not.toHaveProperty('dataRoot')
+      expect((await rt.app.inject({ url: '/api/settings/data-root' })).statusCode).toBe(404)
+      expect((await rt.app.inject({
+        method: 'PUT', url: '/api/settings/data-root', payload: { directory: tmp },
+      })).statusCode).toBe(404)
+    },
+  )
 
   test.each([true, false])('Camera Studio tools require the local API guard (guard: %s)', async (guarded) => {
     tmp = mkdtempSync(join(tmpdir(), 'dreamloom-runtime-'))

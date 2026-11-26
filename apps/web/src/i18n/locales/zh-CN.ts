@@ -84,6 +84,20 @@ export const zhCN = {
     localPlan: '本地版',
   },
   settings: {
+    dataRoot: {
+      label: '数据根目录',
+      description: '数据库和媒体都保存在这个目录下。更改时请选择空文件夹。',
+      pick: '选择文件夹',
+      current: '当前目录：{{directory}}',
+      pending: '将在下次启动时迁移数据。',
+      cancel: '取消迁移',
+      loadFailed: '无法读取数据根目录。',
+      pickFailed: '无法打开文件夹选择器。',
+      invalid: '请选择可读写的文件夹，或输入它的完整路径。',
+      chooseEmpty: '请选择一个空文件夹，并确保它与现有数据目录、媒体目录互不包含。',
+      saveFailed: '无法保存数据根目录。',
+      migrationFailed: '迁移未完成。请检查旧媒体目录及目标目录是否可访问，然后重启重试。',
+    },
     title: '设置',
     general: {
       title: '通用',

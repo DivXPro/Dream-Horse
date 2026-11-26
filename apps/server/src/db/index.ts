@@ -1,4 +1,4 @@
-import Database from 'better-sqlite3'
+import Database, { type Options } from 'better-sqlite3'
 import { drizzle } from 'drizzle-orm/better-sqlite3'
 import { migrate } from 'drizzle-orm/better-sqlite3/migrator'
 import * as schema from './schema.js'
@@ -6,6 +6,37 @@ import * as schema from './schema.js'
 /** `new URL(...).pathname` on Windows yields `/D:/path/...`; strip the drive prefix slash. */
 function normalizeMigrationsFolder(folder: string): string {
   return /^\/[A-Za-z]:[\\/]/.test(folder) ? folder.slice(1) : folder
+}
+
+function openSqlite(path: string, options?: Options) {
+  const nativeBinding = process.env.BETTER_SQLITE3_BINDING
+  return new Database(path, { ...options, ...(nativeBinding ? { nativeBinding } : {}) })
+}
+
+export async function backupSqlite(source: string, destination: string): Promise<void> {
+  const sqlite = openSqlite(source, { readonly: true, fileMustExist: true })
+  try {
+    await sqlite.backup(destination)
+  } finally {
+    sqlite.close()
+  }
+}
+
+// SQLite holds the exclusive lock until close and releases it on process exit,
+// including after a crash. The lock database lives beside the root selection.
+export function lockLocalDataRoot(path: string): () => void {
+  const sqlite = openSqlite(path, { timeout: 0 })
+  try {
+    sqlite.pragma('locking_mode = EXCLUSIVE')
+    sqlite.pragma('user_version = 1')
+  } catch (error) {
+    sqlite.close()
+    if ((error as { code?: string }).code === 'SQLITE_BUSY') {
+      throw new Error('The data root is already in use by another DreamHorse instance.', { cause: error })
+    }
+    throw error
+  }
+  return () => sqlite.close()
 }
 
 /**
@@ -23,10 +54,7 @@ export function createDb(dbPath: string, migrationsFolder: string) {
   // BETTER_SQLITE3_BINDING:指向为宿主 ABI 编译的 better_sqlite3.node 绝对路径。
   // 桌面宿主(Electron)与仓库内 Node 的 ABI 不同,宿主会预编译独立副本并经
   // 此环境变量注入;未设置时走 better-sqlite3 默认的绑定解析。
-  const nativeBinding = process.env.BETTER_SQLITE3_BINDING
-  const sqlite = nativeBinding
-    ? new Database(dbPath, { nativeBinding })
-    : new Database(dbPath)
+  const sqlite = openSqlite(dbPath)
   sqlite.pragma('journal_mode = WAL')
   // better-sqlite3 默认关闭外键;声明了 ON DELETE cascade 的表(如 agent_messages)依赖它。
   sqlite.pragma('foreign_keys = ON')

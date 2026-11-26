@@ -173,15 +173,12 @@
 
 ## 5. 用户数据与备份
 
-- **数据目录**(首次启动自动创建;运行前设 `DREAMLOOM_USER_DATA_DIR`
-  可整体迁移到自定义位置):
-  - macOS:`~/Library/Application Support/DreamLoom/`
-  - Windows:`%APPDATA%\DreamLoom\`
-- **目录内容**:`app.db`(sqlite,全部结构化数据)+ `assets/`(本地素材
-  对象存储)。备份 = 备份整个目录。
-- **备份步骤**:完全退出 App(菜单退出,确保后台无进程)→ 整体复制数据
-  目录到备份位置。建议每次大版本升级前备份。
-- **恢复步骤**:完全退出 App → 用备份目录整体替换数据目录 → 启动 App。
+- **默认数据根目录**(首次启动自动创建，可在「设置 → 通用」更改):
+  - macOS:`~/Library/Application Support/DreamHorse/`
+  - Windows:`%APPDATA%\DreamHorse\`
+- **目录内容**包括 `app.db`、`assets/` 和 `provider-settings.key`。
+- **备份步骤**为完全退出 App，从设置显示的位置复制整个数据根目录。更改过根目录时，也保留原应用目录中的 `data-root.json`，以便恢复路径选择。
+- **恢复步骤**为完全退出 App，将备份恢复到原数据根目录后启动 App。
   注意第 3 节的降级风险:备份只能恢复给**同等或更高版本**的 App。
 - **卸载不删数据**:卸载(或删除)App 后数据目录仍在,重装后原数据直接
   可用;想彻底清空需手动删除上述目录。

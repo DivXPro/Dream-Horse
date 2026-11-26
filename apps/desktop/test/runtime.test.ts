@@ -33,6 +33,7 @@ beforeAll(async () => {
     userDataDir,
     resourcesDir: serverResourcesDir,
     webDistDir,
+    pickDataDirectory: async () => join(workDir, 'selected data'),
     // 关闭自动安装:仍走 prefetch 路径,但 provisioning 立即返回,测试不发真实网络请求。
     env: { OCR_AUTO_INSTALL: '0' },
   })
@@ -88,6 +89,18 @@ describe('startDesktopRuntime', () => {
   it('rejects requests without the local token', async () => {
     const res = await fetch(runtime.origin + '/api/health')
     expect(res.status).toBe(401)
+  })
+
+  it('exposes the native data root picker through the guarded local API', async () => {
+    const url = runtime.origin + '/api/settings/data-root'
+    const headers = { 'x-dreamloom-local-token': runtime.token }
+    const settings = await fetch(url, { headers })
+    expect(settings.status).toBe(200)
+    expect((await settings.json()).canPick).toBe(true)
+    expect((await fetch(url + '/pick', { method: 'POST' })).status).toBe(401)
+    const picked = await fetch(url + '/pick', { method: 'POST', headers })
+    expect(picked.status).toBe(200)
+    expect(await picked.json()).toEqual({ directory: join(workDir, 'selected data') })
   })
 
   it('rejects requests with a non-loopback Host even when token is valid', async () => {
@@ -146,20 +159,19 @@ describe('desktop OCR wiring', () => {
       .toBe(join(asarPkg, 'app.asar.unpacked', 'native', 'vision-ocr'))
   })
 
-  it('desktopOcrEnv advertises helper paths, cache dir and auto install', async () => {
+  it('desktopOcrEnv advertises helper paths and auto install', async () => {
     const pkg = join(workDir, 'pkg-env')
     await mkdir(join(pkg, 'native'), { recursive: true })
     await writeFile(join(pkg, 'native', 'vision-ocr'), '')
-    const env = desktopOcrEnv('/data', pkg, 'darwin')
+    const env = desktopOcrEnv(pkg, 'darwin')
     expect(env['OCR_VISION_CMD']).toBe(join(pkg, 'native', 'vision-ocr'))
     expect(env['OCR_WINDOWS_SCRIPT']).toBeUndefined()
-    expect(env['OCR_CACHE_DIR']).toBe(join('/data', 'ocr'))
     expect(env['OCR_AUTO_INSTALL']).toBe('0')
   })
 
   it('does not download tesseract assets on macOS where Vision is bundled', () => {
-    expect(desktopOcrEnv('/data', '/missing-pkg', 'darwin')['OCR_AUTO_INSTALL']).toBe('0')
-    expect(desktopOcrEnv('/data', '/missing-pkg', 'win32')['OCR_AUTO_INSTALL']).toBe('1')
+    expect(desktopOcrEnv('/missing-pkg', 'darwin')['OCR_AUTO_INSTALL']).toBe('0')
+    expect(desktopOcrEnv('/missing-pkg', 'win32')['OCR_AUTO_INSTALL']).toBe('1')
   })
 })
 
@@ -213,7 +225,7 @@ describe('app-info through the embedded server', () => {
         headers: { 'x-dreamloom-local-token': rt.token },
       })
       expect(res.status).toBe(200)
-      expect(await res.json()).toEqual({ version: '2.0.0', runtime: 'desktop' })
+      expect(await res.json()).toEqual({ version: '2.0.0', runtime: 'desktop', dataRoot: true })
     } finally {
       await rt.close()
     }

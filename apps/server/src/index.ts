@@ -28,7 +28,7 @@ process.on('SIGTERM', () => void shutdown())
 const { host, port } = listenOptionsFromEnv(env)
 try {
   await app.listen({ host, port })
-  console.log(`@dreamloom/server listening on http://${host}:${port} (data: ${dataDir})`)
+  console.log(`@dreamloom/server listening on http://${host}:${port} (data: ${runtime.dataDir})`)
 } catch (err) {
   console.error(err)
   process.exit(1)

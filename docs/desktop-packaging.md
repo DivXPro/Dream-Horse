@@ -153,10 +153,9 @@ node apps/desktop/scripts/win-launch-smoke.mjs   # Windows 最小冒烟
 | 正式打包 app | 系统应用数据目录下的 `DreamHorse` |
 | dev shell / 本地未打包验证 | 同一位置的 `DreamHorse Dev` |
 
-机制:非打包启动时 `main.ts` 在首次读取 `getPath('userData')` 之前调用
-`app.setName('DreamLoom Dev')`,Electron 全部路径随即落到独立的 Dev 应用文件夹,
-测试数据不会混进正式数据目录。两边均可用 `DREAMLOOM_USER_DATA_DIR` 环境变量整体
-覆盖(测试隔离专用,见 `apps/desktop/test/paths.test.ts`)。
+升级时继续使用现有的 `DreamLoom`、`@dreamloom/desktop` 或独立的 `DreamLoom Dev` 应用目录。显式传入的 `--user-data-dir` 优先，`DREAMLOOM_USER_DATA_DIR` 可指定查找数据根目录设置的位置。
+
+「设置 → 通用 → 数据根目录」选择一个空文件夹。在下次启动时，数据库 `app.db`、媒体 `assets/` 和模型配置密钥会复制到新根目录。以前单独选择过的媒体目录会一并归入 `assets/`。复制成功后才启用新目录，原文件保留。应用目录下的 `data-root.json` 保存选中的位置。
 
 ## Windows E2E 范围(有意收窄)
 

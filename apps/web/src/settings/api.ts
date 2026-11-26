@@ -68,13 +68,13 @@ export class SettingsApiError extends Error {
   }
 }
 
-async function request<T>(method: string, body?: unknown, fetchFn: typeof fetch = fetch): Promise<T> {
+async function request<T>(path: string, method: string, body?: unknown, fetchFn: typeof fetch = fetch): Promise<T> {
   const init: RequestInit = { method }
   if (body !== undefined) {
     init.headers = { 'content-type': 'application/json' }
     init.body = JSON.stringify(body)
   }
-  const response = await fetchFn(`${appConfig.apiBase}/settings/providers`, init)
+  const response = await fetchFn(`${appConfig.apiBase}/settings/${path}`, init)
   const payload = (await response.json().catch(() => null)) as
     | ({ error?: { code?: string; message?: string } } & Record<string, unknown>)
     | null
@@ -89,14 +89,33 @@ async function request<T>(method: string, body?: unknown, fetchFn: typeof fetch 
 }
 
 export function getProviderSettings(fetchFn?: typeof fetch): Promise<ProviderSettingsResponse> {
-  return request<ProviderSettingsResponse>('GET', undefined, fetchFn)
+  return request<ProviderSettingsResponse>('providers', 'GET', undefined, fetchFn)
 }
 
 export function saveProviderSettings(
   input: ProviderSettingsInput,
   fetchFn?: typeof fetch,
 ): Promise<ProviderSettingsResponse> {
-  return request<ProviderSettingsResponse>('PUT', input, fetchFn)
+  return request<ProviderSettingsResponse>('providers', 'PUT', input, fetchFn)
+}
+
+export type DataRootSettings = {
+  directory: string
+  pendingDirectory: string | null
+  migrationFailed: boolean
+  canPick: boolean
+}
+
+export function getDataRootSettings() {
+  return request<DataRootSettings>('data-root', 'GET')
+}
+
+export function saveDataRootSettings(directory: string) {
+  return request<DataRootSettings>('data-root', 'PUT', { directory })
+}
+
+export function pickDataRootDirectory() {
+  return request<{ directory: string | null }>('data-root/pick', 'POST', {})
 }
 
 export type MagpieCatalog = {
@@ -153,6 +172,7 @@ export function getAgentProviderModels(id: string, input: { baseUrl: string; api
 export type AppInfo = {
   version: string
   runtime: 'desktop' | 'web'
+  dataRoot?: true
 }
 
 export async function getAppInfo(fetchFn: typeof fetch = fetch): Promise<AppInfo> {

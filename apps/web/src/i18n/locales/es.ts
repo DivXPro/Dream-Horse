@@ -86,6 +86,20 @@ export const es: typeof zhCN = {
     localPlan: 'Local',
   },
   settings: {
+    dataRoot: {
+      label: 'Carpeta de datos',
+      description: 'Esta carpeta contiene la base de datos y los archivos multimedia. Para cambiarla, elige una carpeta vacía.',
+      pick: 'Elegir carpeta',
+      current: 'Carpeta actual: {{directory}}',
+      pending: 'Los datos se trasladarán en el próximo inicio.',
+      cancel: 'Cancelar migración',
+      loadFailed: 'No se pudo cargar la carpeta de datos.',
+      pickFailed: 'No se pudo abrir el selector de carpetas.',
+      invalid: 'Elige una carpeta con permiso de escritura o introduce su ruta completa.',
+      chooseEmpty: 'Elige una carpeta vacía que no se solape con las carpetas de datos y multimedia existentes.',
+      saveFailed: 'No se pudo guardar la carpeta de datos.',
+      migrationFailed: 'La migración no se completó. Comprueba el acceso a las carpetas multimedia anteriores y al destino, y reinicia.',
+    },
     title: 'Ajustes',
     general: {
       title: 'General',

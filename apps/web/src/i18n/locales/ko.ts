@@ -86,6 +86,20 @@ export const ko: typeof zhCN = {
     localPlan: '로컬',
   },
   settings: {
+    dataRoot: {
+      label: '데이터 루트 폴더',
+      description: '데이터베이스와 미디어는 이 폴더에 저장됩니다. 변경하려면 빈 폴더를 선택하세요.',
+      pick: '폴더 선택',
+      current: '현재 폴더: {{directory}}',
+      pending: '다음 실행 시 데이터를 옮깁니다.',
+      cancel: '이전 취소',
+      loadFailed: '데이터 폴더를 불러오지 못했습니다.',
+      pickFailed: '폴더 선택기를 열지 못했습니다.',
+      invalid: '쓸 수 있는 폴더를 선택하거나 전체 경로를 입력하세요.',
+      chooseEmpty: '기존 데이터 및 미디어 폴더와 겹치지 않는 빈 폴더를 선택하세요.',
+      saveFailed: '데이터 폴더를 저장하지 못했습니다.',
+      migrationFailed: '데이터 이전을 완료하지 못했습니다. 기존 미디어 폴더와 대상 폴더에 접근할 수 있는지 확인한 뒤 다시 시작하세요.',
+    },
     title: '설정',
     general: {
       title: '일반',

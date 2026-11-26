@@ -259,6 +259,50 @@ describe('SettingsView', () => {
     }
   })
 
+  test('offers one data root picker and schedules migration only after saving', async () => {
+    const original = mockFetch(fixture()).fetchFn
+    const directory = '/storage/original'
+    let pendingDirectory: string | null = null
+    vi.stubGlobal('fetch', vi.fn(async (input: unknown, init?: RequestInit) => {
+      const url = String(input)
+      if (url.endsWith('/app-info')) return Response.json({ ...APP_INFO, dataRoot: true })
+      if (url.endsWith('/data-root/pick')) return Response.json({ directory: '/storage/new data' })
+      if (url.endsWith('/data-root')) {
+        if (init?.method === 'PUT') {
+          const next = JSON.parse(String(init.body)).directory
+          pendingDirectory = next === directory ? null : next
+        }
+        return Response.json({ directory, pendingDirectory, migrationFailed: false, canPick: true })
+      }
+      return original(input, init)
+    }))
+    const user = userEvent.setup()
+    render(<SettingsView />)
+
+    const path = await screen.findByRole('textbox', { name: '数据根目录' })
+    expect(path).toHaveValue(directory)
+    await user.click(screen.getByRole('button', { name: '选择文件夹' }))
+    expect(path).toHaveValue('/storage/new data')
+    expect(pendingDirectory).toBeNull()
+    await user.click(screen.getByRole('button', { name: '保存' }))
+    await waitFor(() => expect(pendingDirectory).toBe('/storage/new data'))
+    expect(await screen.findByText('将在下次启动时迁移数据。')).toBeInTheDocument()
+    expect(screen.getByText('当前目录：/storage/original')).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: '取消迁移' }))
+    await waitFor(() => expect(path).toHaveValue(directory))
+    expect(pendingDirectory).toBeNull()
+  })
+
+  test('hides the directory control when the host does not advertise it', async () => {
+    const { fetchFn } = mockFetch(fixture(), { version: '1.2.3', runtime: 'web' })
+    render(<SettingsView />)
+    fireEvent.click(screen.getByRole('button', { name: '关于' }))
+    expect(await screen.findByText('1.2.3')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: '通用' }))
+    expect(screen.queryByRole('textbox', { name: '数据根目录' })).not.toBeInTheDocument()
+    expect(fetchFn.mock.calls.some(([url]) => String(url).includes('/data-root'))).toBe(false)
+  })
+
   test('adds a provider from the branded picker only after confirming its configuration', async () => {
     const user = userEvent.setup()
     const initial = fixture({ added: false, hasKey: false, keySource: 'none', effectiveEnabled: false })

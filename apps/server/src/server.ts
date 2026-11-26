@@ -30,11 +30,13 @@ import type { OcrConfig } from '@dreamloom/agent-runtime/agent/attachments/ocr/t
 import { eventRoutes } from './routes/events.js'
 import { historyRoutes } from './routes/history.js'
 import { settingsRoutes } from './routes/settings.js'
+import { dataRootSettingsRoutes } from './routes/data-root-settings.js'
 import { accountRoutes } from './routes/account.js'
 import { createDramaEventBus, createEventBus } from './realtime/event-bus.js'
 import type { EventBus, StageSceneChangedEvent } from './realtime/event-bus.js'
 import { DEFAULT_PRESIGN_TTL_SECONDS } from './storage/index.js'
 import type { ObjectStorage } from './storage/types.js'
+import type { LocalDataRoot } from './storage/data-root.js'
 import { reconcileStageReferenceCaches } from './stage/blobs.js'
 import { loadSettingsKey } from './settings/crypto.js'
 import { ProviderSettingsService } from './settings/service.js'
@@ -58,6 +60,8 @@ import { registerMcpOAuthRoutes } from './routes/mcp-oauth.js'
 export type BuildServerOptions = {
   dbPath: string
   assetStorage: ObjectStorage
+  localDataRoot?: LocalDataRoot
+  pickDataDirectory?: (current: string) => Promise<string | null>
   migrationsFolder?: string
   /**
    * Presigned GET URL lifetime in seconds when the storage backend signs
@@ -232,7 +236,11 @@ export async function buildServer(opts: BuildServerOptions): Promise<FastifyInst
   // 宿主关闭(含 Electron main 退出)时同步释放 better-sqlite3 连接。
   app.addHook('onClose', async () => closeDb(db))
   app.get('/api/health', async () => ({ ok: true }))
-  app.get('/api/app-info', async () => ({ version: app.appVersion, runtime: app.appRuntime }))
+  app.get('/api/app-info', async () => ({
+    version: app.appVersion,
+    runtime: app.appRuntime,
+    ...(opts.localDataRoot ? { dataRoot: true } : {}),
+  }))
   // 剧目注册校验 + 身份挂载(对所有 /api/dramas/:dramaId 路由,
   // 含 AgentApi 的 inject 调用);须在业务路由注册之前挂上。
   registerTenancyHook(app, db, opts.principalProvider, verifyAgent, mcpCredentials, oauthOrigin)
@@ -268,6 +276,12 @@ export async function buildServer(opts: BuildServerOptions): Promise<FastifyInst
   })
   await app.register(scriptRewriteRoutes)
   await app.register(settingsRoutes)
+  if (opts.localDataRoot) {
+    await app.register(dataRootSettingsRoutes, {
+      root: opts.localDataRoot,
+      pickDirectory: opts.pickDataDirectory,
+    })
+  }
   await app.register(accountRoutes)
   await recoverStageCloneGroups(db)
   await reconcileStageReferenceCaches(db)

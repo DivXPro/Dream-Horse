@@ -10,6 +10,7 @@ import { LANGUAGE_LABELS, SUPPORTED_LOCALES, useTranslation } from '@/i18n/index
 import { errorText } from '@/i18n/ui-error.js'
 import { ACCENT_COLORS, getAccentColor, saveAccentColor, subscribeAccentColor } from '../settings/accent-color.js'
 import { ProviderSettingsPanel } from '../settings/ProviderSettingsPanel.js'
+import { DataRootSettingsPanel } from '../settings/DataRootSettingsPanel.js'
 import { getAppInfo, getProviderSettings, saveProviderSettings } from '../settings/api.js'
 import type { AppInfo, ProviderSettingsInput, ProviderSettingsResponse } from '../settings/api.js'
 import { buildInput, MODULES, reconcileSavedDraft, toDraft, type Draft } from '../settings/provider-draft.js'
@@ -27,7 +28,7 @@ const AUTO_SAVE_MS = 500
 const preferenceRow = 'flex flex-wrap items-center justify-between gap-x-5 gap-y-2 py-4 text-sm'
 const preferenceSelect = 'w-40 max-w-full bg-card focus-visible:border-accent-outline'
 
-function GeneralSettings() {
+function GeneralSettings({ dataRoot }: { dataRoot: boolean }) {
   const { t, i18n } = useTranslation()
   const { theme = 'system', setTheme } = useTheme()
   const accentColor = useSyncExternalStore(subscribeAccentColor, getAccentColor)
@@ -77,6 +78,7 @@ function GeneralSettings() {
           </SelectContent>
         </Select>
       </div>
+      {dataRoot && <DataRootSettingsPanel />}
     </div>
   )
 }
@@ -244,7 +246,7 @@ export function SettingsView() {
               <div data-testid="settings-save-status">{statusMessage}</div>
             )}
           </div>
-          {section === 'general' && <GeneralSettings />}
+          {section === 'general' && <GeneralSettings dataRoot={appInfo?.dataRoot === true} />}
           {section === 'about' && <AboutSettings info={appInfo} />}
           {section === 'models' && (
             <div className="space-y-4">

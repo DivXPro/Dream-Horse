@@ -5,6 +5,7 @@ import type { CameraAgentCapability } from '@dreamloom/script-core'
 import { buildServer } from './server.js'
 import type { PrincipalProvider } from './identity.js'
 import { createObjectStorageFromEnv } from './storage/index.js'
+import { openLocalDataRoot, type LocalDataRoot } from './storage/data-root.js'
 import { createImageGenProvidersFromEnv } from './imagegen/index.js'
 import { createVideoGenProvidersFromEnv } from './videogen/index.js'
 import { createAgentLlmProvidersFromEnv } from '@dreamloom/agent-runtime'
@@ -29,6 +30,7 @@ export type CreateServerRuntimeOptions = {
   migrationsFolder?: string
   agentSkillsDir?: URL
   localApiToken?: string
+  pickDataDirectory?: (current: string) => Promise<string | null>
   /** Camera Studio capability supplied by the trusted desktop host. */
   cameraStudio?: CameraAgentCapability
   /** 由宿主注入的可信身份解析器；缺省为本地固定用户。 */
@@ -50,39 +52,55 @@ export type CreateServerRuntimeOptions = {
 
 export type ServerRuntime = {
   app: FastifyInstance
+  dataDir: string
   /** 幂等:停止 sweep 并关闭 app(onClose 释放 sqlite);重复调用安全。 */
   close(): Promise<void>
 }
 
 /**
- * The CLI entry is the single-machine runtime: enable local-only provider
- * integrations unless the operator explicitly switches them off. The desktop
- * host enables them itself; createServerRuntime stays opt-in for hosted use.
+ * The CLI enables local integrations by default. Directory editing requires a
+ * loopback bind. Other binds continue using the selected data root.
  */
 export function localCliEnv(
   env: Record<string, string | undefined>,
 ): Record<string, string | undefined> {
   const magpie = env['MAGPIE_ENABLED']?.trim()
-  return { ...env, MAGPIE_ENABLED: magpie ? magpie : '1' }
+  const loopback = /^(?:127\.0\.0\.1|localhost|::1)$/.test(env['HOST'] ?? '127.0.0.1')
+  return {
+    ...env,
+    MAGPIE_ENABLED: magpie ? magpie : '1',
+    ASSET_DIR_CONFIGURABLE: loopback ? env['ASSET_DIR_CONFIGURABLE'] ?? '1' : '0',
+  }
 }
 
 export async function createServerRuntime(
   opts: CreateServerRuntimeOptions,
 ): Promise<ServerRuntime> {
   const env = opts.env ?? process.env
+  const localDirectorySettings = env['ASSET_DIR_CONFIGURABLE']
   const mcpOAuthOrigin = env['MCP_OAUTH_ORIGIN']?.trim()
-  const dataDir = resolve(opts.dataDir)
-  mkdirSync(dataDir, { recursive: true })
+  const base = resolve(opts.dataDir)
+  mkdirSync(base, { recursive: true })
 
   let app: FastifyInstance | undefined
+  let localDataRoot: LocalDataRoot | undefined
+  let dataDir = base
   try {
+    if (!opts.principalProvider && (env['ASSET_STORAGE'] ?? 'local') === 'local' &&
+      (localDirectorySettings === '1' || localDirectorySettings === '0')) {
+      const legacyAssets = env['ASSET_DIR']
+      localDataRoot = await openLocalDataRoot(base, legacyAssets ? resolve(legacyAssets) : undefined)
+      dataDir = localDataRoot.directory
+    }
     const { storage, presignTtlSeconds } = createObjectStorageFromEnv({
       env,
       defaultLocalDir: join(dataDir, 'assets'),
     })
     app = await buildServer({
       dbPath: join(dataDir, 'app.db'),
-      assetStorage: storage,
+      assetStorage: localDataRoot?.storage ?? storage,
+      ...(localDataRoot && localDirectorySettings === '1' ? { localDataRoot } : {}),
+      ...(opts.localApiToken && opts.pickDataDirectory ? { pickDataDirectory: opts.pickDataDirectory } : {}),
       presignTtlSeconds,
       imageGen: createImageGenProvidersFromEnv(env),
       videoGen: createVideoGenProvidersFromEnv(env),
@@ -106,6 +124,7 @@ export async function createServerRuntime(
     // 装配失败:尽力释放已建资源(如 buildServer 中途抛错时其 onClose
     // 会关 sqlite),再原样上抛。
     if (app) await app.close().catch(() => {})
+    localDataRoot?.close()
     throw err
   }
 
@@ -149,11 +168,16 @@ export async function createServerRuntime(
   let closed = false
   return {
     app,
+    dataDir,
     async close() {
       if (closed) return
       closed = true
       sweep.stop()
-      await app.close()
+      try {
+        await app.close()
+      } finally {
+        localDataRoot?.close()
+      }
     },
   }
 }
