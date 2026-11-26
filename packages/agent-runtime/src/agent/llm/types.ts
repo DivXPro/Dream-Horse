@@ -16,6 +16,7 @@ export type AgentLlmSessionScope = { dramaId: string; userId: string; sessionId:
 
 export type AgentLlmProvider = {
   id: string
+  label?: string
   capabilities: AgentLlmCapabilities
   /** Resolve an AI SDK model instance; defaults to capabilities.models[0]. */
   model(modelId?: string, scope?: AgentLlmSessionScope): LanguageModel

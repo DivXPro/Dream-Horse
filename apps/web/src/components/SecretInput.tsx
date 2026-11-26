@@ -12,6 +12,7 @@ export type SecretInputProps = {
   label: string
   className?: string
   autoComplete?: string
+  autoFocus?: boolean
   /** Called when Backspace/Delete is pressed while the field is empty. */
   onClearRequest?: () => void
   /** True when the value is a saved-key mask, not a key the user can reveal. */
@@ -26,6 +27,7 @@ export function SecretInput({
   label,
   className,
   autoComplete = 'off',
+  autoFocus,
   onClearRequest,
   masked = false,
 }: SecretInputProps) {
@@ -37,6 +39,7 @@ export function SecretInput({
       <Input
         type={visible ? 'text' : 'password'}
         autoComplete={autoComplete}
+        autoFocus={autoFocus}
         spellCheck={false}
         value={value}
         placeholder={placeholder}

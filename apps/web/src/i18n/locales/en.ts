@@ -88,7 +88,31 @@ export const en: typeof zhCN = {
   },
   settings: {
     title: 'Settings',
-    subtitle: 'API configuration for the Agent LLM, image generation, and video generation services. Changes save automatically; keys are write-only.',
+    general: {
+      title: 'General',
+    },
+    models: {
+      title: 'Model access',
+    },
+    providers: {
+      list: 'Providers',
+      empty: 'Add a provider to set up models for this module.',
+      add: 'Add provider',
+      addTitle: 'Add a model provider',
+      addDescription: 'Choose a provider to add to this module.',
+      available: 'Available providers',
+      remove: 'Remove',
+      removeTitle: 'Remove provider',
+      removeDescription: 'Removing {{label}} clears its saved settings for this module. You can add it again later.',
+      custom: 'Custom providers',
+      customOpenai: 'OpenAI-compatible',
+      customAnthropic: 'Anthropic-compatible',
+      customName: 'Provider name',
+      customOpenaiUrl: 'Enter the API base URL, for example https://example.com/v1.',
+      customAnthropicUrl: 'Enter the gateway root or the API base URL ending in /v1.',
+      customModelHint: 'Enter the model ID provided by the service.',
+      customKeyHint: 'Enter the provider’s API key.',
+    },
     modules: {
       agentLlm: {
         label: 'Agent LLM',
@@ -113,6 +137,7 @@ export const en: typeof zhCN = {
       model: 'Model',
     },
     provider: {
+      default: 'Default',
       enable: 'Enable {{label}}',
       notConfigured: '(Not configured)',
       keyHint: {
@@ -129,6 +154,24 @@ export const en: typeof zhCN = {
         keyConfigured: 'Key configured',
         unconfigured: 'Not configured',
       },
+    },
+    customProviderProbe: {
+      test: 'Test connection',
+      fetch: 'Fetch models',
+      pick: 'Choose a model from the list',
+      search: 'Search models',
+      noMatches: 'No matching models.',
+      testing: 'Testing connection…',
+      fetching: 'Fetching models…',
+      testReady: 'Connection successful. {{model}} responded.',
+      modelsReady: 'Models fetched ({{count}}).',
+      empty: 'The provider returned no models. You can enter a model ID manually.',
+      unauthorized: 'Authentication failed. Check the API key.',
+      unreachable: 'Could not connect to the provider. Check the Base URL or your network.',
+      unsupported: 'The provider does not list models. You can enter a model ID manually.',
+      needsModel: 'Enter or choose a model ID before testing the connection.',
+      keyRequired: 'Enter the API key again. A saved key can only be reused with its original Base URL.',
+      error: 'The request failed. Try again later.',
     },
     magpie: {
       checking: 'Checking for Magpie…',
@@ -149,6 +192,7 @@ export const en: typeof zhCN = {
       saved: 'All changes saved',
     },
     actions: {
+      done: 'Done',
       reload: 'Reload',
     },
     secret: {

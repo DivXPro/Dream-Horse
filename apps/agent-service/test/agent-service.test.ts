@@ -145,6 +145,82 @@ test('proxies remote providers, executes existing tools over HTTP and persists b
   expect(title.json().session.title).toBe('远程标题')
 })
 
+test('runs the selected custom provider in the remote worker and keeps credentials private', async () => {
+  const id = 'custom-11111111-1111-4111-8111-111111111111'
+  const settingsUrl = '/api/settings/providers'
+  const apiKey = 'custom-proxy-test-key'
+  const upstreamUrl = 'https://custom-proxy.example/v1/chat/completions'
+  const normalFetch = globalThis.fetch
+  const upstreamRequests: RequestInit[] = []
+  vi.stubGlobal('fetch', (input: Parameters<typeof fetch>[0], init?: RequestInit) => {
+    if (String(input) !== upstreamUrl) return normalFetch(input, init)
+    upstreamRequests.push(init ?? {})
+    if (!JSON.parse(String(init?.body)).stream) {
+      return Promise.resolve(Response.json({
+        id: 'title',
+        object: 'chat.completion',
+        created: 1,
+        model: 'custom-model',
+        choices: [{ index: 0, message: { role: 'assistant', content: '自定义标题' }, finish_reason: 'stop' }],
+      }))
+    }
+    const stream = [
+      { id: 'chat', choices: [{ index: 0, delta: { content: '自定义回复' }, finish_reason: null }] },
+      { id: 'chat', choices: [{ index: 0, delta: {}, finish_reason: 'stop' }] },
+    ].map((chunk) => `data: ${JSON.stringify(chunk)}\n\n`).join('')
+    return Promise.resolve(new Response(`${stream}data: [DONE]\n\n`, {
+      headers: { 'content-type': 'text/event-stream' },
+    }))
+  })
+
+  try {
+    const saved = await system.inject({
+      method: 'PUT',
+      url: settingsUrl,
+      headers: alice,
+      payload: { agentLlm: {
+        defaultProvider: id,
+        providers: { [id]: {
+          added: true, protocol: 'openai', label: 'Custom proxy',
+          baseUrl: 'https://custom-proxy.example/v1', apiKey, model: 'custom-model',
+        } },
+      } },
+    })
+    expect(saved.statusCode).toBe(200)
+    expect(saved.body).not.toContain(apiKey)
+    const catalog = await system.inject({ url: `${drama}/agent/providers`, headers: alice })
+    expect(catalog.json()).toMatchObject({
+      defaultProvider: id,
+      providers: expect.arrayContaining([expect.objectContaining({ id, label: 'Custom proxy', capabilities: { models: ['custom-model'], toolCalling: true } })]),
+    })
+    expect(catalog.body).not.toContain(apiKey)
+    const session = await createSession()
+    expect(session).toMatchObject({ provider: id, model: 'custom-model' })
+    const response = await fetch(`${systemOrigin}${drama}/agent/chat`, {
+      method: 'POST',
+      headers: { ...alice, 'content-type': 'application/json' },
+      body: JSON.stringify({ sessionId: session.id, messages: [userMessage('custom-turn')] }),
+    })
+    expect(response.status).toBe(200)
+    expect(await response.text()).toContain('自定义回复')
+    const title = await system.inject({ method: 'POST', url: `${drama}/agent/sessions/${session.id}/title`, headers: alice })
+    expect(title.json().session.title).toBe('自定义标题')
+    expect(upstreamRequests).toHaveLength(2)
+    for (const request of upstreamRequests) {
+      expect(new Headers(request.headers).get('authorization')).toBe(`Bearer ${apiKey}`)
+      expect(JSON.parse(String(request.body)).model).toBe('custom-model')
+    }
+  } finally {
+    vi.unstubAllGlobals()
+    await system.inject({
+      method: 'PUT',
+      url: settingsUrl,
+      headers: alice,
+      payload: { agentLlm: { providers: { [id]: { added: false } } } },
+    })
+  }
+})
+
 test('remote chat uses the latest saved Agent name in the same session', async () => {
   const session = await createSession()
   const preferenceUrl = `${drama}/preferences/agent%3Aprofile`

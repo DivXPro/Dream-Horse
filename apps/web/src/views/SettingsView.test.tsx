@@ -1,7 +1,9 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
-import { MASKED_KEY, SettingsView } from './SettingsView.js'
-import type { ProviderSettingsResponse } from '../settings/api.js'
+import { SettingsView } from './SettingsView.js'
+import { MASKED_KEY } from '../settings/provider-draft.js'
+import type { ProviderSettingsInput, ProviderSettingsResponse, ProviderSettingsView } from '../settings/api.js'
 import { getI18n, initI18n } from '../i18n/index.js'
 
 function fixture(overrides: Partial<ProviderSettingsResponse['modules']['agentLlm']['providers'][number]> = {}): ProviderSettingsResponse {
@@ -15,6 +17,7 @@ function fixture(overrides: Partial<ProviderSettingsResponse['modules']['agentLl
           {
             id: 'deepseek',
             label: 'DeepSeek',
+            added: true,
             envKey: 'DEEPSEEK_API_KEY',
             envKeyAliases: [],
             hasKey: true,
@@ -30,6 +33,7 @@ function fixture(overrides: Partial<ProviderSettingsResponse['modules']['agentLl
           {
             id: 'openai',
             label: 'OpenAI',
+            added: false,
             envKey: 'OPENAI_API_KEY',
             envKeyAliases: [],
             hasKey: false,
@@ -50,6 +54,7 @@ function fixture(overrides: Partial<ProviderSettingsResponse['modules']['agentLl
           {
             id: 'openai',
             label: 'OpenAI',
+            added: true,
             envKey: 'OPENAI_API_KEY',
             envKeyAliases: [],
             hasKey: true,
@@ -70,6 +75,7 @@ function fixture(overrides: Partial<ProviderSettingsResponse['modules']['agentLl
           {
             id: 'seedance',
             label: 'Seedance 2.5',
+            added: true,
             envKey: 'ARK_API_KEY',
             envKeyAliases: [],
             hasKey: false,
@@ -89,6 +95,16 @@ function fixture(overrides: Partial<ProviderSettingsResponse['modules']['agentLl
 
 const APP_INFO = { version: '1.2.3', runtime: 'desktop' as const }
 
+function openModelSettings() {
+  fireEvent.click(screen.getByRole('button', { name: '模型接入' }))
+}
+
+async function openProvider(id: string, name: string) {
+  openModelSettings()
+  fireEvent.click(await screen.findByTestId(`settings-provider-${id}`))
+  return screen.findByRole('dialog', { name })
+}
+
 function mockFetch(
   initial: ProviderSettingsResponse,
   appInfo: { version: string; runtime: 'desktop' | 'web' } = APP_INFO,
@@ -103,19 +119,60 @@ function mockFetch(
       })
     }
     if ((init?.method ?? 'GET') === 'PUT') {
-      const body = JSON.parse(String(init?.body))
+      const body = JSON.parse(String(init?.body)) as ProviderSettingsInput
       puts.push(body)
+      const agentLlm = current.modules.agentLlm
+      const agentProviders = agentLlm.providers.flatMap((provider): ProviderSettingsView[] => {
+        const override = body.agentLlm?.providers?.[provider.id]
+        if (!override) return [provider]
+        if (override.added === false && provider.protocol) return []
+        if (override.added === false) return [{
+          ...provider,
+          added: false,
+          enabled: true,
+          hasKey: false,
+          keySource: 'none' as const,
+          effectiveEnabled: false,
+          baseUrl: provider.defaultBaseUrl,
+          model: provider.defaultModel,
+        }]
+        return [{
+          ...provider,
+          ...(override.added ? { added: true } : {}),
+          ...(override.apiKey ? { hasKey: true, keySource: 'settings' as const, effectiveEnabled: true } : {}),
+          ...(override.label ? { label: override.label } : {}),
+          ...(override.baseUrl ? { baseUrl: override.baseUrl } : {}),
+          ...(override.model ? { model: override.model } : {}),
+        }]
+      })
+      for (const [id, override] of Object.entries(body.agentLlm?.providers ?? {})) {
+        if (!override.protocol || !override.label || agentProviders.some((provider) => provider.id === id)) continue
+        agentProviders.push({
+          id,
+          label: override.label,
+          protocol: override.protocol,
+          added: true,
+          enabled: true,
+          envKey: '',
+          envKeyAliases: [],
+          hasKey: Boolean(override.apiKey),
+          keySource: override.apiKey ? 'settings' : 'none',
+          effectiveEnabled: Boolean(override.apiKey),
+          baseUrl: override.baseUrl ?? null,
+          model: override.model ?? null,
+          defaultBaseUrl: null,
+          defaultModel: null,
+        })
+      }
       current = {
         ...current,
         modules: {
           ...current.modules,
           agentLlm: {
-            ...current.modules.agentLlm,
-            providers: current.modules.agentLlm.providers.map((provider) =>
-              provider.id === 'deepseek' && body.agentLlm?.providers?.deepseek?.apiKey
-                ? { ...provider, hasKey: true, keySource: 'settings' as const, effectiveEnabled: true }
-                : provider,
-            ),
+            ...agentLlm,
+            defaultProvider: agentProviders.find(({ id, added }) => id === agentLlm.defaultProvider && added)?.id ??
+              agentProviders.find(({ effectiveEnabled }) => effectiveEnabled)?.id ?? null,
+            providers: agentProviders,
           },
           imageGen: {
             ...current.modules.imageGen,
@@ -145,10 +202,278 @@ describe('SettingsView', () => {
     await initI18n()
   })
 
+  test('opens on General and lets users change the app language there', async () => {
+    const user = userEvent.setup()
+    mockFetch(fixture())
+    render(<SettingsView />)
+    expect(screen.getByRole('heading', { name: '通用' })).toBeInTheDocument()
+    expect(screen.getByRole('combobox', { name: '外观' })).toHaveTextContent('跟随系统')
+    expect(screen.queryByRole('tab', { name: 'Agent 大模型' })).not.toBeInTheDocument()
+    await user.click(screen.getByRole('combobox', { name: '语言' }))
+    await user.click(await screen.findByRole('option', { name: 'English' }))
+    expect(await screen.findByRole('heading', { name: 'General' })).toBeInTheDocument()
+    expect(screen.getByRole('combobox', { name: 'Language' })).toHaveTextContent('English')
+    expect(localStorage.getItem('dreamloom-language')).toBe('en')
+  })
+
+  test('adds a provider from the branded picker only after confirming its configuration', async () => {
+    const user = userEvent.setup()
+    const initial = fixture({ added: false, hasKey: false, keySource: 'none', effectiveEnabled: false })
+    initial.modules.agentLlm.defaultProvider = null
+    const { puts } = mockFetch(initial)
+    const settings = render(<SettingsView />)
+    openModelSettings()
+
+    const add = await screen.findByRole('button', { name: '添加服务商' })
+    const defaultProvider = screen.getByRole('combobox', { name: '默认服务商' })
+    expect(defaultProvider).toBeDisabled()
+    expect(screen.queryByTestId('settings-provider-openai')).not.toBeInTheDocument()
+    expect(screen.queryByTestId('settings-provider-deepseek')).not.toBeInTheDocument()
+
+    await user.click(add)
+    const picker = await screen.findByRole('dialog', { name: '添加模型服务商' })
+    const openai = within(picker).getByRole('button', { name: 'OpenAI' })
+    expect(openai.querySelector('img')).toHaveAttribute('src', '/provider-icons/openai.svg')
+    await user.click(openai)
+    let editor = await screen.findByRole('dialog', { name: 'OpenAI' })
+    await user.click(within(editor).getByRole('button', { name: '取消' }))
+    expect(screen.queryByTestId('settings-provider-openai')).not.toBeInTheDocument()
+    expect(puts).toEqual([])
+
+    await user.click(add)
+    await user.click(within(await screen.findByRole('dialog', { name: '添加模型服务商' })).getByRole('button', { name: 'OpenAI' }))
+    editor = await screen.findByRole('dialog', { name: 'OpenAI' })
+    expect(editor.querySelector('img')).toHaveAttribute('src', '/provider-icons/openai.svg')
+    await user.type(within(editor).getByLabelText('OpenAI API Key'), 'new-openai-key')
+    await user.click(within(editor).getByRole('button', { name: '添加服务商' }))
+
+    expect((await screen.findByTestId('settings-provider-openai')).querySelector('img'))
+      .toHaveAttribute('src', '/provider-icons/openai.svg')
+    await waitFor(() => expect(defaultProvider).toHaveTextContent('OpenAI'))
+    expect(defaultProvider.querySelector('img')).toHaveAttribute('src', '/provider-icons/openai.svg')
+    expect(puts).toEqual([{ agentLlm: { providers: { openai: { added: true, apiKey: 'new-openai-key' } } } }])
+
+    await user.click(add)
+    const reopened = await screen.findByRole('dialog', { name: '添加模型服务商' })
+    expect(within(reopened).getByRole('button', { name: 'DeepSeek' })).toBeInTheDocument()
+    expect(within(reopened).queryByRole('button', { name: 'OpenAI' })).not.toBeInTheDocument()
+
+    settings.unmount()
+    render(<SettingsView />)
+    openModelSettings()
+    expect(await screen.findByTestId('settings-provider-openai')).toBeInTheDocument()
+    expect(screen.queryByTestId('settings-provider-deepseek')).not.toBeInTheDocument()
+  })
+
+  test('adds both kinds of custom providers and edits a saved provider without replacing its key', async () => {
+    const user = userEvent.setup()
+    const { puts } = mockFetch(fixture())
+    const settings = render(<SettingsView />)
+    openModelSettings()
+
+    const cases = [
+      { option: 'OpenAI 兼容', protocol: 'openai', label: 'Lab Gateway', baseUrl: 'https://llm.example/v1', apiKey: 'openai-fixture', model: 'custom-gpt' },
+      { option: 'Anthropic 兼容', protocol: 'anthropic', label: 'Lab Messages', baseUrl: 'https://claude.example', apiKey: 'anthropic-fixture', model: 'custom-claude' },
+    ]
+    for (const [index, { option, ...config }] of cases.entries()) {
+      await user.click(await screen.findByRole('button', { name: '添加服务商' }))
+      const picker = await screen.findByRole('dialog', { name: '添加模型服务商' })
+      await user.click(within(picker).getByRole('button', { name: option }))
+      const editor = await screen.findByRole('dialog', { name: option })
+      const add = within(editor).getByRole('button', { name: '添加服务商' })
+      expect(add).toBeDisabled()
+      fireEvent.change(within(editor).getByLabelText('服务商名称'), { target: { value: config.label } })
+      fireEvent.change(within(editor).getByLabelText('Base URL'), { target: { value: config.baseUrl } })
+      fireEvent.change(within(editor).getByLabelText(`${option} API Key`), { target: { value: config.apiKey } })
+      fireEvent.change(within(editor).getByLabelText('模型'), { target: { value: config.model } })
+      await user.click(add)
+      await waitFor(() => expect(puts).toHaveLength(index + 1))
+      const saved = (puts[index] as ProviderSettingsInput).agentLlm!.providers!
+      expect(Object.keys(saved)).toEqual([expect.stringMatching(/^custom-[0-9a-f-]{36}$/)])
+      expect(Object.values(saved)).toEqual([{ added: true, ...config }])
+      expect(await screen.findByRole('button', { name: config.label })).toBeInTheDocument()
+    }
+
+    settings.unmount()
+    render(<SettingsView />)
+    openModelSettings()
+    await user.click(await screen.findByRole('button', { name: 'Lab Gateway' }))
+    const editor = await screen.findByRole('dialog', { name: 'Lab Gateway' })
+    expect(within(editor).getByLabelText('Lab Gateway API Key')).toHaveValue(MASKED_KEY)
+    fireEvent.change(within(editor).getByLabelText('服务商名称'), { target: { value: 'Renamed Gateway' } })
+    await user.click(within(editor).getByRole('button', { name: '完成' }))
+    const openaiId = Object.keys((puts[0] as ProviderSettingsInput).agentLlm!.providers!)[0]!
+    await waitFor(() => expect(puts[2]).toEqual({ agentLlm: { providers: { [openaiId]: { label: 'Renamed Gateway' } } } }))
+    expect(await screen.findByRole('button', { name: 'Renamed Gateway' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Lab Messages' })).toBeInTheDocument()
+  })
+
+  test('probes a custom provider draft, selects a discovered model and still accepts a manual ID', async () => {
+    const user = userEvent.setup()
+    const { fetchFn, puts } = mockFetch(fixture())
+    const settingsFetch = fetchFn.getMockImplementation()!
+    const requests: unknown[] = []
+    fetchFn.mockImplementation(async (url, init) => {
+      if (!String(url).endsWith('/custom/probe')) return settingsFetch(url, init)
+      const body = JSON.parse(String(init?.body))
+      requests.push(body)
+      if (body.action === 'test') return Response.json({ status: 'ready', model: 'alpha' })
+      return Response.json({ status: 'ready', models: [{ id: 'alpha', name: 'Alpha' }, { id: 'beta', name: 'Beta' }] })
+    })
+    render(<SettingsView />)
+    openModelSettings()
+    await user.click(await screen.findByRole('button', { name: '添加服务商' }))
+    await user.click(within(await screen.findByRole('dialog', { name: '添加模型服务商' })).getByRole('button', { name: 'OpenAI 兼容' }))
+    const editor = await screen.findByRole('dialog', { name: 'OpenAI 兼容' })
+    const testConnection = within(editor).getByRole('button', { name: '测试连接' })
+    const fetchModels = within(editor).getByRole('button', { name: '获取模型列表' })
+    const model = within(editor).getByLabelText('模型')
+    expect(testConnection).toBeDisabled()
+    expect(fetchModels).toBeDisabled()
+    fireEvent.change(within(editor).getByLabelText('Base URL'), { target: { value: 'https://relay.example/v1' } })
+    fireEvent.change(within(editor).getByLabelText('OpenAI 兼容 API Key'), { target: { value: 'draft-key' } })
+
+    await user.click(testConnection)
+    expect(await within(editor).findByText(/连接成功.*alpha/)).toBeInTheDocument()
+    expect(model).toHaveValue('')
+    await user.click(fetchModels)
+    const pick = await within(editor).findByRole('combobox', { name: '从列表选择模型' })
+    await user.click(pick)
+    await user.click(await screen.findByRole('option', { name: /Beta/ }))
+    expect(model).toHaveValue('beta')
+    fireEvent.change(model, { target: { value: 'manual-model' } })
+    expect(model).toHaveValue('manual-model')
+    expect(requests).toEqual([
+      { action: 'test', protocol: 'openai', baseUrl: 'https://relay.example/v1', apiKey: 'draft-key' },
+      { action: 'models', protocol: 'openai', baseUrl: 'https://relay.example/v1', apiKey: 'draft-key' },
+    ])
+    expect(puts).toEqual([])
+  })
+
+  test('uses the saved key without sending its mask and tests a manual model if discovery is unsupported', async () => {
+    const user = userEvent.setup()
+    const id = 'custom-51b159cd-7ce0-4f84-9c95-aac210d57336'
+    const baseUrl = 'https://claude.example'
+    const initial = fixture()
+    initial.modules.agentLlm.providers.push({
+      id, protocol: 'anthropic', label: 'Messages gateway', envKey: '', envKeyAliases: [],
+      added: true, enabled: true, effectiveEnabled: true, hasKey: true, keySource: 'settings',
+      baseUrl, model: 'claude-relay', defaultBaseUrl: null, defaultModel: null,
+    })
+    const { fetchFn, puts } = mockFetch(initial)
+    const settingsFetch = fetchFn.getMockImplementation()!
+    const requests: unknown[] = []
+    fetchFn.mockImplementation(async (url, init) => {
+      if (!String(url).endsWith('/custom/probe')) return settingsFetch(url, init)
+      const body = JSON.parse(String(init?.body))
+      requests.push(body)
+      return body.action === 'models'
+        ? Response.json({ status: 'unsupported' })
+        : Response.json({ status: 'ready', model: body.model })
+    })
+    render(<SettingsView />)
+    const editor = await openProvider(id, 'Messages gateway')
+    expect(within(editor).getByLabelText('Messages gateway API Key')).toHaveValue(MASKED_KEY)
+    await user.click(within(editor).getByRole('button', { name: '获取模型列表' }))
+    await within(editor).findByText(/不支持获取模型列表/)
+    const model = within(editor).getByLabelText('模型')
+    fireEvent.change(model, { target: { value: 'manual-claude' } })
+    await user.click(within(editor).getByRole('button', { name: '测试连接' }))
+    expect(await within(editor).findByText(/连接成功.*manual-claude/)).toBeInTheDocument()
+    expect(requests).toEqual([
+      { action: 'models', protocol: 'anthropic', baseUrl, providerId: id },
+      { action: 'test', protocol: 'anthropic', baseUrl, providerId: id, model: 'manual-claude' },
+    ])
+    expect(puts).toEqual([])
+  })
+
+  test('confirms removal and lets users add the provider again with fresh defaults', async () => {
+    const user = userEvent.setup()
+    const initial = fixture({ keySource: 'settings', baseUrl: 'https://custom.example/v1', model: 'custom-model' })
+    const openai = initial.modules.agentLlm.providers[1]!
+    Object.assign(openai, { added: true, hasKey: true, keySource: 'settings', effectiveEnabled: true })
+    const { puts } = mockFetch(initial)
+    render(<SettingsView />)
+
+    const editor = await openProvider('deepseek', 'DeepSeek')
+    const remove = within(editor).getByRole('button', { name: '移除' })
+    await user.click(remove)
+    let confirmation = await screen.findByRole('alertdialog', { name: '移除服务商' })
+    expect(confirmation).toHaveTextContent('DeepSeek')
+    await user.click(within(confirmation).getByRole('button', { name: '取消' }))
+    expect(editor).toBeInTheDocument()
+    expect(puts).toEqual([])
+
+    await user.click(remove)
+    confirmation = await screen.findByRole('alertdialog', { name: '移除服务商' })
+    await user.click(within(confirmation).getByRole('button', { name: '移除' }))
+    await waitFor(() => expect(screen.queryByTestId('settings-provider-deepseek')).not.toBeInTheDocument())
+    expect(screen.queryByRole('dialog', { name: 'DeepSeek' })).not.toBeInTheDocument()
+    expect(screen.getByRole('combobox', { name: '默认服务商' })).toHaveTextContent('OpenAI')
+    expect(puts).toEqual([{ agentLlm: { providers: { deepseek: { added: false } } } }])
+
+    await user.click(screen.getByRole('button', { name: '添加服务商' }))
+    const picker = await screen.findByRole('dialog', { name: '添加模型服务商' })
+    await user.click(within(picker).getByRole('button', { name: 'DeepSeek' }))
+    const addEditor = await screen.findByRole('dialog', { name: 'DeepSeek' })
+    expect(within(addEditor).getByLabelText('DeepSeek API Key')).toHaveValue('')
+    expect(within(addEditor).getByLabelText('Base URL')).toHaveValue('https://api.deepseek.com/v1')
+    expect(within(addEditor).getByLabelText('模型')).toHaveValue('deepseek-flash')
+    await user.click(within(addEditor).getByRole('button', { name: '添加服务商' }))
+    expect(await screen.findByTestId('settings-provider-deepseek')).toBeInTheDocument()
+    await waitFor(() => expect(puts[1]).toEqual({ agentLlm: { providers: { deepseek: { added: true } } } }))
+  })
+
+  test('keeps the provider editor open when removal fails and lets users retry', async () => {
+    const user = userEvent.setup()
+    const { fetchFn } = mockFetch(fixture())
+    const fetchSettings = fetchFn.getMockImplementation()!
+    let failed = false
+    fetchFn.mockImplementation((url, init) => {
+      if (init?.method !== 'PUT' || failed) return fetchSettings(url, init)
+      failed = true
+      return Promise.resolve(Response.json({ error: { message: '暂时无法移除服务商' } }, { status: 500 }))
+    })
+    render(<SettingsView />)
+
+    const editor = await openProvider('deepseek', 'DeepSeek')
+    await user.click(within(editor).getByRole('button', { name: '移除' }))
+    const confirmation = await screen.findByRole('alertdialog', { name: '移除服务商' })
+    await user.click(within(confirmation).getByRole('button', { name: '移除' }))
+
+    expect(await within(editor).findByRole('alert')).toHaveTextContent('暂时无法移除服务商')
+    await user.click(within(editor).getByRole('button', { name: '重试' }))
+    await waitFor(() => expect(screen.queryByTestId('settings-provider-deepseek')).not.toBeInTheDocument())
+    expect(screen.queryByRole('dialog', { name: 'DeepSeek' })).not.toBeInTheDocument()
+  })
+
+  test('lists providers without forms and saves edits after closing the provider editor', async () => {
+    const { puts } = mockFetch(fixture())
+    render(<SettingsView />)
+    openModelSettings()
+
+    const row = await screen.findByTestId('settings-provider-deepseek')
+    expect(row).toHaveTextContent('api.deepseek.com')
+    expect(row).toHaveTextContent('默认')
+    expect(screen.queryByLabelText('DeepSeek API Key')).not.toBeInTheDocument()
+
+    fireEvent.click(row)
+    const dialog = await screen.findByRole('dialog', { name: 'DeepSeek' })
+    expect(within(dialog).queryByLabelText('OpenAI API Key')).not.toBeInTheDocument()
+    fireEvent.change(within(dialog).getByLabelText('DeepSeek API Key'), { target: { value: 'sk-new-key' } })
+    fireEvent.click(within(dialog).getByRole('button', { name: '完成' }))
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: '关于' }))
+
+    await waitFor(() => expect(puts).toEqual([
+      { agentLlm: { providers: { deepseek: { apiKey: 'sk-new-key' } } } },
+    ]))
+  })
+
   test('renders env-backed providers without exposing the key', async () => {
     mockFetch(fixture())
     render(<SettingsView />)
-    const card = await screen.findByTestId('settings-provider-deepseek')
+    const card = await openProvider('deepseek', 'DeepSeek')
     const input = within(card).getByLabelText('DeepSeek API Key')
     expect(input).toHaveValue(MASKED_KEY)
     expect(input).toHaveAttribute('type', 'password')
@@ -162,6 +487,7 @@ describe('SettingsView', () => {
     initial.modules.agentLlm.providers.push({
       id: 'magpie',
       label: 'Magpie',
+      added: true,
       envKey: 'MAGPIE_API_KEY',
       envKeyAliases: [],
       hasKey: false,
@@ -186,7 +512,7 @@ describe('SettingsView', () => {
     })
     render(<SettingsView />)
 
-    const card = await screen.findByTestId('settings-provider-magpie')
+    const card = await openProvider('magpie', 'Magpie')
     expect(await within(card).findByText('已检测到 Magpie 网关')).toBeInTheDocument()
     fireEvent.click(within(card).getByRole('combobox', { name: '选择 Magpie 模型或路由组' }))
     expect(await screen.findByRole('option', { name: 'deepseek/deepseek-flash' })).toBeInTheDocument()
@@ -201,6 +527,7 @@ describe('SettingsView', () => {
     initial.modules.agentLlm.providers.push({
       id: 'magpie',
       label: 'Magpie',
+      added: true,
       envKey: 'MAGPIE_API_KEY',
       envKeyAliases: [],
       hasKey: false,
@@ -216,8 +543,10 @@ describe('SettingsView', () => {
     mockFetch(initial)
     render(<SettingsView />)
 
-    const card = await screen.findByTestId('settings-provider-magpie')
-    expect(within(card).getByText('已启用')).toBeInTheDocument()
+    openModelSettings()
+    expect(await screen.findByRole('switch', { name: '启用 Magpie' })).toBeChecked()
+    fireEvent.click(screen.getByTestId('settings-provider-magpie'))
+    const card = await screen.findByRole('dialog', { name: 'Magpie' })
     expect(within(card).getByLabelText('Magpie API Key')).toHaveAttribute(
       'placeholder',
       '本机 Magpie 不需要 API Key，跨主机连接时填写网关密钥',
@@ -227,7 +556,7 @@ describe('SettingsView', () => {
   test('toggles API key visibility', async () => {
     mockFetch(fixture())
     render(<SettingsView />)
-    const card = await screen.findByTestId('settings-provider-deepseek')
+    const card = await openProvider('deepseek', 'DeepSeek')
     const input = within(card).getByLabelText('DeepSeek API Key')
     expect(input).toHaveValue(MASKED_KEY)
     expect(input).toHaveAttribute('type', 'password')
@@ -245,7 +574,7 @@ describe('SettingsView', () => {
   test('saves an API key override and refreshes the source badge', async () => {
     const { puts } = mockFetch(fixture())
     render(<SettingsView />)
-    const card = await screen.findByTestId('settings-provider-deepseek')
+    const card = await openProvider('deepseek', 'DeepSeek')
     const input = within(card).getByLabelText('DeepSeek API Key')
     fireEvent.change(input, { target: { value: 'sk-new-key' } })
 
@@ -260,16 +589,18 @@ describe('SettingsView', () => {
   test('shows the app version and runtime in the about section', async () => {
     mockFetch(fixture())
     render(<SettingsView />)
+    fireEvent.click(screen.getByRole('button', { name: '关于' }))
     const about = await screen.findByTestId('settings-about')
-    expect(within(about).getByText('1.2.3')).toBeInTheDocument()
+    expect(await within(about).findByText('1.2.3')).toBeInTheDocument()
     expect(within(about).getByText('桌面版')).toBeInTheDocument()
   })
 
   test('labels a 0.0.0 build as a development build', async () => {
     mockFetch(fixture(), { version: '0.0.0', runtime: 'web' as const })
     render(<SettingsView />)
+    fireEvent.click(screen.getByRole('button', { name: '关于' }))
     const about = await screen.findByTestId('settings-about')
-    expect(within(about).getByText('0.0.0')).toBeInTheDocument()
+    expect(await within(about).findByText('0.0.0')).toBeInTheDocument()
     expect(within(about).getByText('开发版')).toBeInTheDocument()
     expect(within(about).getByText('网页版')).toBeInTheDocument()
   })
@@ -277,7 +608,7 @@ describe('SettingsView', () => {
   test('does not auto-save in a loop when the server normalizes a trailing slash', async () => {
     const { puts } = mockFetch(fixture())
     render(<SettingsView />)
-    const card = await screen.findByTestId('settings-provider-deepseek')
+    const card = await openProvider('deepseek', 'DeepSeek')
     const input = within(card).getByDisplayValue('https://api.deepseek.com/v1')
     fireEvent.change(input, { target: { value: 'https://api.deepseek.com/v1/' } })
 
@@ -288,7 +619,7 @@ describe('SettingsView', () => {
   test('clears a saved key by deleting the whole value, no clear button', async () => {
     const { puts } = mockFetch(fixture())
     render(<SettingsView />)
-    const card = await screen.findByTestId('settings-provider-deepseek')
+    const card = await openProvider('deepseek', 'DeepSeek')
     const input = within(card).getByLabelText('DeepSeek API Key')
     expect(within(card).queryByRole('button', { name: '清除' })).not.toBeInTheDocument()
 
@@ -303,8 +634,11 @@ describe('SettingsView', () => {
   test('sends enabled=false when a provider is toggled off', async () => {
     const { puts } = mockFetch(fixture())
     render(<SettingsView />)
-    const toggle = await screen.findByLabelText('启用 DeepSeek')
+    openModelSettings()
+    const toggle = await screen.findByRole('switch', { name: '启用 DeepSeek' })
     fireEvent.click(toggle)
+    expect(toggle).not.toBeChecked()
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
 
     await waitFor(() => expect(puts).toHaveLength(1), { timeout: 2500 })
     expect(puts[0]).toMatchObject({
@@ -317,6 +651,7 @@ describe('SettingsView', () => {
   test('renders module copy from the locale and brand-only provider labels', async () => {
     mockFetch(fixture())
     render(<SettingsView />)
+    openModelSettings()
 
     fireEvent.click(await screen.findByRole('tab', { name: '视频生成' }))
     expect(await screen.findByText('Seedance 2.5')).toBeInTheDocument()
@@ -340,6 +675,7 @@ describe('SettingsView', () => {
   test('renders a module with no default provider', async () => {
     mockFetch(fixture())
     render(<SettingsView />)
+    openModelSettings()
     fireEvent.click(await screen.findByRole('tab', { name: '视频生成' }))
     expect(await screen.findByTestId('settings-provider-seedance')).toBeInTheDocument()
     expect(screen.getByText('未选择')).toBeInTheDocument()
@@ -348,6 +684,7 @@ describe('SettingsView', () => {
   test('saves the image public base URL', async () => {
     const { puts } = mockFetch(fixture())
     render(<SettingsView />)
+    openModelSettings()
     fireEvent.click(await screen.findByRole('tab', { name: '图片生成' }))
     const input = await screen.findByPlaceholderText('https://your-domain.example')
     fireEvent.change(input, { target: { value: 'https://assets.example.com' } })

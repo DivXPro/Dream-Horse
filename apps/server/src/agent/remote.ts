@@ -2,6 +2,7 @@ import { createPrivateKey } from 'node:crypto'
 import type { KeyObject } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { AgentRequestError } from '@dreamloom/agent-runtime'
+import type { CustomAgentLlmProviderConfig } from '@dreamloom/agent-runtime'
 import type { parseAgentChatBody } from '@dreamloom/agent-runtime/chat-body'
 import {
   AGENT_API_DELEGATION_HEADER,
@@ -72,9 +73,11 @@ export function createRemoteAgent(options: RemoteAgentOptions) {
         throw unavailable()
       }
     },
-    async title(tenant: Tenant, sessionId: string, language?: string): Promise<string | null> {
+    async title(tenant: Tenant, sessionId: string, language?: string, customProvider?: CustomAgentLlmProviderConfig): Promise<string | null> {
       const response = await send('title', tenant, {
-        sessionId, body: { sessionId }, ...(language ? { headers: new Headers({ 'accept-language': language }) } : {}),
+        sessionId,
+        body: { sessionId, ...(customProvider ? { customProvider } : {}) },
+        ...(language ? { headers: new Headers({ 'accept-language': language }) } : {}),
       })
       if (!response.ok) {
         await response.body?.cancel()
@@ -82,7 +85,13 @@ export function createRemoteAgent(options: RemoteAgentOptions) {
       }
       return (await response.json() as { title: string | null }).title
     },
-    async chat(tenant: Tenant, chat: ReturnType<typeof parseAgentChatBody>, language: string | undefined, signal: AbortSignal) {
+    async chat(
+      tenant: Tenant,
+      chat: ReturnType<typeof parseAgentChatBody>,
+      language: string | undefined,
+      signal: AbortSignal,
+      customProvider?: CustomAgentLlmProviderConfig,
+    ) {
       const { sessionId, message, regenerate, context, contentLanguage } = chat
       const response = await send('chat', tenant, {
         sessionId,
@@ -92,6 +101,7 @@ export function createRemoteAgent(options: RemoteAgentOptions) {
           ...(regenerate ? { trigger: 'regenerate-message' } : {}),
           ...(context ? { context } : {}),
           ...(contentLanguage ? { contentLanguage } : {}),
+          ...(customProvider ? { customProvider } : {}),
         },
         ...(language ? { headers: new Headers({ 'accept-language': language }) } : {}),
       }, signal)

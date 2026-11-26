@@ -86,7 +86,31 @@ export const pt: typeof zhCN = {
   },
   settings: {
     title: 'Configurações',
-    subtitle: 'Configure as APIs do modelo do agente e dos serviços de geração de imagens e vídeos. As alterações são salvas automaticamente e as chaves ficam ocultas após serem salvas.',
+    general: {
+      title: 'Geral',
+    },
+    models: {
+      title: 'Acesso a modelos',
+    },
+    providers: {
+      list: 'Provedores',
+      empty: 'Adicione um provedor para configurar os modelos deste módulo.',
+      add: 'Adicionar provedor',
+      addTitle: 'Adicionar um provedor de modelos',
+      addDescription: 'Escolha um provedor para adicionar a este módulo.',
+      available: 'Provedores disponíveis',
+      remove: 'Remover',
+      removeTitle: 'Remover provedor',
+      removeDescription: 'Ao remover {{label}}, as configurações salvas para esse provedor neste módulo serão apagadas. Você poderá adicioná-lo novamente.',
+      custom: 'Provedores personalizados',
+      customOpenai: 'Compatível com OpenAI',
+      customAnthropic: 'Compatível com Anthropic',
+      customName: 'Nome do provedor',
+      customOpenaiUrl: 'Insira a URL base da API, por exemplo, https://example.com/v1.',
+      customAnthropicUrl: 'Insira a URL raiz do gateway ou a URL base da API que termina em /v1.',
+      customModelHint: 'Insira o ID do modelo fornecido pelo provedor.',
+      customKeyHint: 'Insira a chave de API do provedor.',
+    },
     modules: {
       agentLlm: {
         label: 'Modelo de linguagem do agente',
@@ -111,6 +135,7 @@ export const pt: typeof zhCN = {
       model: 'Modelo',
     },
     provider: {
+      default: 'Padrão',
       enable: 'Ativar {{label}}',
       notConfigured: '(Sem configuração)',
       keyHint: {
@@ -127,6 +152,24 @@ export const pt: typeof zhCN = {
         keyConfigured: 'Chave configurada',
         unconfigured: 'Sem configuração',
       },
+    },
+    customProviderProbe: {
+      test: 'Testar conexão',
+      fetch: 'Buscar lista de modelos',
+      pick: 'Escolher um modelo da lista',
+      search: 'Pesquisar modelos',
+      noMatches: 'Nenhum modelo encontrado.',
+      testing: 'Testando a conexão…',
+      fetching: 'Buscando a lista de modelos…',
+      testReady: 'Conexão bem-sucedida. {{model}} respondeu.',
+      modelsReady: 'Modelos encontrados ({{count}}).',
+      empty: 'O provedor não retornou modelos. Você pode inserir um ID de modelo manualmente.',
+      unauthorized: 'Falha na autenticação. Verifique a chave de API.',
+      unreachable: 'Não foi possível conectar ao provedor. Verifique a URL base ou a rede.',
+      unsupported: 'O provedor não oferece uma lista de modelos. Você pode inserir um ID de modelo manualmente.',
+      needsModel: 'Insira ou escolha um ID de modelo antes de testar a conexão.',
+      keyRequired: 'Insira a chave de API novamente. Uma chave salva só pode ser usada com a URL base original.',
+      error: 'A solicitação falhou. Tente novamente mais tarde.',
     },
     magpie: {
       checking: 'Procurando o Magpie…',
@@ -147,6 +190,7 @@ export const pt: typeof zhCN = {
       saved: 'Todas as alterações foram salvas',
     },
     actions: {
+      done: 'Concluir',
       reload: 'Recarregar',
     },
     secret: {

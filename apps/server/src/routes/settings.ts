@@ -28,6 +28,20 @@ export function settingsRoutes(app: FastifyInstance) {
     })
   }
 
+  app.post('/api/settings/providers/custom/probe', { bodyLimit: 16 * 1024 }, async (request, reply) => {
+    reply.header('cache-control', 'no-store')
+    const controller = new AbortController()
+    const onClose = () => controller.abort()
+    reply.raw.once('close', onClose)
+    try {
+      return await app.providerSettings.customProviderProbe(request.body, controller.signal)
+    } catch (err) {
+      return errorEnvelope(reply, err)
+    } finally {
+      reply.raw.off('close', onClose)
+    }
+  })
+
   app.put('/api/settings/providers', async (request, reply) => {
     const locale = resolveAgentLocale(request.headers['accept-language'])
     try {

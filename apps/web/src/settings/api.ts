@@ -1,12 +1,15 @@
 import { appConfig } from '../config.js'
 
 export type ProviderKeySource = 'settings' | 'env' | 'none'
+export type CustomProviderProtocol = 'openai' | 'anthropic'
 
 export type ProviderSettingsView = {
   id: string
   label: string
+  protocol?: CustomProviderProtocol
   envKey: string
   envKeyAliases: string[]
+  added: boolean
   hasKey: boolean
   keySource: ProviderKeySource
   authOptional?: boolean
@@ -32,6 +35,9 @@ export type ProviderSettingsResponse = {
 }
 
 export type ProviderOverrideInput = {
+  added?: boolean
+  protocol?: CustomProviderProtocol
+  label?: string
   enabled?: boolean | null
   apiKey?: string | null
   baseUrl?: string | null
@@ -101,6 +107,37 @@ export async function getMagpieCatalog(signal: AbortSignal): Promise<MagpieCatal
   const response = await fetch(`${appConfig.apiBase}/settings/providers/magpie/catalog`, { signal })
   if (!response.ok) throw new Error(`Magpie catalog request failed with status ${response.status}`)
   return (await response.json()) as MagpieCatalog
+}
+
+export type CustomProviderProbeAction = 'test' | 'models'
+
+export type CustomProviderProbeInput = {
+  action: CustomProviderProbeAction
+  protocol: CustomProviderProtocol
+  baseUrl: string
+  apiKey?: string
+  providerId?: string
+  model?: string
+}
+
+export type CustomProviderModel = { id: string; name: string }
+
+export type CustomProviderProbeResult = {
+  status: 'ready' | 'unauthorized' | 'unreachable' | 'unsupported' | 'needsModel' | 'keyRequired' | 'error'
+  models?: CustomProviderModel[]
+  model?: string
+}
+
+export async function probeCustomProvider(input: CustomProviderProbeInput, signal: AbortSignal): Promise<CustomProviderProbeResult> {
+  const response = await fetch(`${appConfig.apiBase}/settings/providers/custom/probe`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify(input),
+    signal,
+    redirect: 'error',
+  })
+  if (!response.ok) throw new Error(`Custom provider probe failed with status ${response.status}`)
+  return (await response.json()) as CustomProviderProbeResult
 }
 
 /** App version and form, served by `/api/app-info` for the About block. */

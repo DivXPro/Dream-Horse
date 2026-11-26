@@ -4,6 +4,7 @@ import { MAGPIE_DEFAULT_BASE_URL, MAGPIE_DEFAULT_MODEL } from '@dreamloom/agent-
 import { OPENCODE_GO_DEFAULT_BASE_URL, OPENCODE_GO_DEFAULT_MODEL } from '@dreamloom/agent-runtime/agent/llm/opencode-go'
 
 export type ProviderModuleKey = 'agentLlm' | 'imageGen' | 'videoGen'
+export type CustomProviderProtocol = 'openai' | 'anthropic'
 
 /**
  * Module name per language: the settings UI renders its own copy (so a language
@@ -36,6 +37,10 @@ export type ProviderModuleCatalog = {
 
 /** Operator-editable overrides. Absent means "inherit env/default". */
 export type ProviderOverride = {
+  /** Explicit membership in the settings list. False removes the provider and clears its overrides. */
+  added?: boolean
+  protocol?: CustomProviderProtocol
+  label?: string
   enabled?: boolean
   apiKey?: string | null
   baseUrl?: string | null
@@ -59,8 +64,11 @@ export type ProviderKeySource = 'settings' | 'env' | 'none'
 export type ProviderSettingsView = {
   id: string
   label: string
+  protocol?: CustomProviderProtocol
   envKey: string
   envKeyAliases: string[]
+  /** Whether this provider belongs to the operator's settings list. */
+  added: boolean
   hasKey: boolean
   keySource: ProviderKeySource
   /** This provider can run without a credential on this machine. */

@@ -28,7 +28,9 @@ export function createDelegatedFetch(origin: URL, token: string, defaultSignal?:
 
 export function agentProviderCatalog(config: AgentLlmEnvConfig) {
   return {
-    providers: [...config.providers.values()].map(({ id, capabilities }) => ({ id, capabilities })),
+    providers: [...config.providers.values()].map(({ id, label, capabilities }) => ({
+      id, ...(label ? { label } : {}), capabilities,
+    })),
     defaultProvider: config.defaultProvider ?? null,
   }
 }

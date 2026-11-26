@@ -8,10 +8,12 @@ export function createAnthropicLlmProvider(opts: {
   apiKey: string
   baseUrl?: string
   defaultModel?: string
+  fetch?: typeof fetch
 }): AgentLlmProvider {
   const factory = createAnthropic({
     apiKey: opts.apiKey,
     ...(opts.baseUrl ? { baseURL: opts.baseUrl } : {}),
+    ...(opts.fetch ? { fetch: opts.fetch } : {}),
   })
   const defaultModel = opts.defaultModel ?? ANTHROPIC_DEFAULT_MODEL
   return {

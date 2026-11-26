@@ -12,6 +12,7 @@ import { AgentSessionsStore } from '../agent/sessions.js'
 import type { AgentSessionPatch } from '../agent/sessions.js'
 import { generateSessionTitle } from '@dreamloom/agent-runtime/agent/session-title'
 import { invalidMcpRefresh, requireTenant } from '../tenancy.js'
+import type { Tenant } from '../tenancy.js'
 import { createInjectAgentApi } from '../agent/tools/api.js'
 import { createAssetCatalog } from '../agent/asset-catalog.js'
 import { isAssetType } from '../storage/assets.js'
@@ -45,10 +46,25 @@ export function agentRoutes(
     ocr: app.ocr,
   })
 
+  async function providerCatalog(tenant: Tenant) {
+    if (!remote) return agentProviderCatalog(app.agentLlm)
+    const catalog = await remote.providers(tenant)
+    const custom = app.providerSettings.defaultCustomAgentProvider()
+    if (!custom) return catalog
+    const local = agentProviderCatalog(app.agentLlm)
+    return {
+      defaultProvider: custom.id,
+      providers: [
+        ...catalog.providers.filter(({ id }) => id !== custom.id),
+        ...local.providers.filter(({ id }) => id === custom.id),
+      ],
+    }
+  }
+
   // GET /api/dramas/:dramaId/agent/providers
   app.get('/api/dramas/:dramaId/agent/providers', async (request, reply) => {
     try {
-      return remote ? await remote.providers(requireTenant(request)) : agentProviderCatalog(app.agentLlm)
+      return await providerCatalog(requireTenant(request))
     } catch (error) {
       return agentRequestError(reply, error)
     }
@@ -136,7 +152,7 @@ export function agentRoutes(
     const tenant = requireTenant(request)
     let catalog
     try {
-      catalog = remote ? await remote.providers(tenant) : agentProviderCatalog(app.agentLlm)
+      catalog = await providerCatalog(tenant)
     } catch (error) {
       return agentRequestError(reply, error)
     }
@@ -193,7 +209,9 @@ export function agentRoutes(
     }
     if (remote) {
       try {
-        const title = await remote.title(tenant, sessionId, request.headers['accept-language'])
+        const title = await remote.title(
+          tenant, sessionId, request.headers['accept-language'], app.providerSettings.defaultCustomAgentProvider(),
+        )
         return { session: title ? (await sessions.setTitle(tenant.dramaId, tenant.userId, sessionId, title)) ?? session : session }
       } catch (error) {
         request.log.error({ err: error }, 'Remote Agent title generation failed')
@@ -278,7 +296,7 @@ export function agentRoutes(
       const language = request.headers['accept-language']
       if (remote) {
         if (!await sessions.get(dramaId, userId, sessionId)) throw sessionNotFound()
-        const response = await remote.chat(tenant, chat, language, abort.signal)
+        const response = await remote.chat(tenant, chat, language, abort.signal, app.providerSettings.defaultCustomAgentProvider())
         if (!response.ok) return reply.code(response.status).send(await response.json())
         if (!response.body || !response.headers.get('content-type')?.startsWith('text/event-stream')) {
           await response.body?.cancel()

@@ -1,4 +1,6 @@
 import { createAnthropicLlmProvider } from './anthropic.js'
+import { createCustomAgentLlmProvider } from './custom.js'
+import type { CustomAgentLlmProviderConfig } from './custom.js'
 import { createDeepSeekLlmProvider } from './deepseek.js'
 import { createKimiLlmProvider } from './kimi.js'
 import {
@@ -30,6 +32,7 @@ export type { AgentLlmEnvConfig, AgentLlmProvider } from './types.js'
  */
 export function createAgentLlmProvidersFromEnv(
   env: Record<string, string | undefined>,
+  customProviders: readonly CustomAgentLlmProviderConfig[] = [],
 ): AgentLlmEnvConfig {
   const providers = new Map<string, AgentLlmProvider>()
 
@@ -69,6 +72,9 @@ export function createAgentLlmProvidersFromEnv(
       ...(env['OPENCODE_GO_BASE_URL'] ? { baseUrl: env['OPENCODE_GO_BASE_URL'] } : {}),
       ...(env['AGENT_OPENCODE_GO_MODEL'] ? { defaultModel: env['AGENT_OPENCODE_GO_MODEL'] } : {}),
     }))
+  }
+  for (const config of customProviders) {
+    providers.set(config.id, createCustomAgentLlmProvider(config))
   }
   const magpieBaseUrl = env['MAGPIE_BASE_URL']
   const magpieApiKey = magpieApiKeyFor(magpieBaseUrl, env['MAGPIE_API_KEY'])

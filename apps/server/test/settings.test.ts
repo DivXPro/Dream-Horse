@@ -49,7 +49,483 @@ afterEach(() => {
   for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true })
 })
 
+describe('custom provider probes', () => {
+  const url = '/api/settings/providers/custom/probe'
+  const providerId = 'custom-4e827889-e987-4235-a351-059852ccd180'
+
+  test('lists OpenAI-compatible models using draft credentials without saving the configuration', async () => {
+    const app = await makeApp({ env: {} })
+    const upstream = vi.fn(async (_url: string, _init?: RequestInit) => Response.json({ data: [
+      { id: 'chat-one' }, { id: 'chat-two', name: 'Chat Two' }, { id: 'chat-one' }, { id: false },
+    ] }))
+    vi.stubGlobal('fetch', upstream)
+    try {
+      const result = await app.inject({ method: 'POST', url, payload: {
+        action: 'models', protocol: 'openai', baseUrl: 'https://proxy.example/openai/v1/', apiKey: 'draft-openai-key',
+      } })
+      expect(result.statusCode).toBe(200)
+      expect(result.headers['cache-control']).toBe('no-store')
+      expect(result.json()).toEqual({ status: 'ready', models: [
+        { id: 'chat-one', name: 'chat-one' }, { id: 'chat-two', name: 'Chat Two' },
+      ] })
+      expect(upstream).toHaveBeenCalledTimes(1)
+      expect(upstream).toHaveBeenCalledWith('https://proxy.example/openai/v1/models', expect.objectContaining({
+        method: 'GET', redirect: 'error',
+      }))
+      expect(new Headers(upstream.mock.calls[0]?.[1]?.headers).get('authorization')).toBe('Bearer draft-openai-key')
+      expect(result.body).not.toContain('draft-openai-key')
+      expect(await app.db.select().from(providerSettings)).toEqual([])
+    } finally {
+      vi.unstubAllGlobals()
+      await app.close()
+    }
+  })
+
+  test('discovers Anthropic models using pagination and tests the first model in the absence of a model ID', async () => {
+    const app = await makeApp({ env: {} })
+    const upstream = vi.fn(async (target: string, _init?: RequestInit) => {
+      const request = new URL(target)
+      if (request.pathname.endsWith('/messages')) {
+        return Response.json({ type: 'message', content: [{ type: 'text', text: 'OK' }] })
+      }
+      if (request.searchParams.get('after_id') === 'claude-one') {
+        return Response.json({ data: [{ id: 'claude-two', display_name: 'Claude Two' }], has_more: false })
+      }
+      return Response.json({ data: [{ id: 'claude-one', display_name: 'Claude One' }], has_more: true, last_id: 'claude-one' })
+    })
+    vi.stubGlobal('fetch', upstream)
+    try {
+      const result = await app.inject({ method: 'POST', url, payload: {
+        action: 'test', protocol: 'anthropic', baseUrl: 'https://proxy.example/claude/', apiKey: 'draft-anthropic-key',
+      } })
+      expect(result.statusCode).toBe(200)
+      expect(result.json()).toEqual({ status: 'ready', model: 'claude-one', models: [
+        { id: 'claude-one', name: 'Claude One' }, { id: 'claude-two', name: 'Claude Two' },
+      ] })
+      expect(upstream.mock.calls.map(([target, init]) => [target, init?.method])).toEqual([
+        ['https://proxy.example/claude/v1/models', 'GET'],
+        ['https://proxy.example/claude/v1/models?after_id=claude-one', 'GET'],
+        ['https://proxy.example/claude/v1/messages', 'POST'],
+      ])
+      for (const [, init] of upstream.mock.calls) {
+        const headers = new Headers(init?.headers)
+        expect(headers.get('x-api-key')).toBe('draft-anthropic-key')
+        expect(headers.get('anthropic-version')).toBe('2023-06-01')
+        expect(init?.redirect).toBe('error')
+      }
+      expect(JSON.parse(String(upstream.mock.calls[2]?.[1]?.body))).toMatchObject({ model: 'claude-one', max_tokens: 16 })
+
+      upstream
+        .mockResolvedValueOnce(Response.json({ data: [{ id: 'unavailable' }, { id: 'claude-two' }] }))
+        .mockResolvedValueOnce(new Response(null, { status: 404 }))
+      const failedTest = await app.inject({ method: 'POST', url, payload: {
+        action: 'test', protocol: 'anthropic', baseUrl: 'https://proxy.example/claude', apiKey: 'draft-anthropic-key',
+      } })
+      expect(failedTest.json()).toEqual({ status: 'error', models: [
+        { id: 'unavailable', name: 'unavailable' }, { id: 'claude-two', name: 'claude-two' },
+      ] })
+      expect(await app.db.select().from(providerSettings)).toEqual([])
+    } finally {
+      vi.unstubAllGlobals()
+      await app.close()
+    }
+  })
+
+  test('tests a manual model without a catalog and distinguishes catalog and connection errors', async () => {
+    const app = await makeApp({ env: {} })
+    const upstream = vi.fn(async (target: string, init?: RequestInit) => {
+      if (new Headers(init?.headers).get('authorization') === 'Bearer rejected-key') {
+        return new Response('rejected-key must not leak in the response', { status: 401 })
+      }
+      if (target.endsWith('/models')) return new Response(null, { status: 404 })
+      return Response.json({ choices: [{ message: { content: 'OK' } }] })
+    })
+    vi.stubGlobal('fetch', upstream)
+    try {
+      const draft = { protocol: 'openai', baseUrl: 'https://proxy.example/v1', apiKey: 'draft-key' }
+      const result = await app.inject({ method: 'POST', url, payload: { ...draft, action: 'test', model: 'unlisted-model' } })
+      expect(result.json()).toEqual({ status: 'ready', model: 'unlisted-model' })
+      expect(upstream).toHaveBeenCalledTimes(1)
+      expect(upstream.mock.calls[0]?.[0]).toBe('https://proxy.example/v1/chat/completions')
+      expect((await app.inject({ method: 'POST', url, payload: { ...draft, action: 'models' } })).json())
+        .toEqual({ status: 'unsupported' })
+      expect((await app.inject({ method: 'POST', url, payload: { ...draft, action: 'test' } })).json())
+        .toEqual({ status: 'needsModel' })
+
+      const unauthorized = await app.inject({ method: 'POST', url, payload: { ...draft, action: 'models', apiKey: 'rejected-key' } })
+      expect(unauthorized.json()).toEqual({ status: 'unauthorized' })
+      expect(unauthorized.body).not.toContain('rejected-key')
+      upstream.mockRejectedValueOnce(new Error('private upstream error'))
+      const unreachable = await app.inject({ method: 'POST', url, payload: { ...draft, action: 'models' } })
+      expect(unreachable.json()).toEqual({ status: 'unreachable' })
+    } finally {
+      vi.unstubAllGlobals()
+      await app.close()
+    }
+  })
+
+  test('reuses a saved key only for its matching protocol and normalized Base URL', async () => {
+    const app = await makeApp({ env: {} })
+    const upstream = vi.fn(async (_url: string, _init?: RequestInit) => Response.json({ data: [{ id: 'claude-one' }] }))
+    vi.stubGlobal('fetch', upstream)
+    try {
+      const saved = await app.inject({ method: 'PUT', url: '/api/settings/providers', payload: {
+        agentLlm: { providers: { [providerId]: {
+          added: true, label: 'Local Anthropic', protocol: 'anthropic', baseUrl: 'http://localhost:8000/api/v1/',
+          model: 'claude-one', apiKey: 'saved-anthropic-key',
+        } } },
+      } })
+      expect(saved.statusCode).toBe(200)
+      const draft = { action: 'models', protocol: 'anthropic', baseUrl: 'http://localhost:8000/api', providerId }
+      const reused = await app.inject({ method: 'POST', url, payload: draft })
+      expect(reused.json()).toMatchObject({ status: 'ready' })
+      expect(reused.body).not.toContain('saved-anthropic-key')
+      expect(new Headers(upstream.mock.calls[0]?.[1]?.headers).get('x-api-key')).toBe('saved-anthropic-key')
+      for (const edit of [{ baseUrl: 'http://localhost:8000/other' }, { baseUrl: 'https://new.example/api' }, { protocol: 'openai' }]) {
+        const rejected = await app.inject({ method: 'POST', url, payload: { ...draft, ...edit } })
+        expect(rejected.json()).toEqual({ status: 'keyRequired' })
+      }
+      expect(upstream).toHaveBeenCalledTimes(1)
+      const changed = await app.inject({ method: 'POST', url, payload: { ...draft, baseUrl: 'https://new.example/api', apiKey: 'new-key' } })
+      expect(changed.json()).toMatchObject({ status: 'ready' })
+      expect(new Headers(upstream.mock.calls[1]?.[1]?.headers).get('x-api-key')).toBe('new-key')
+      expect((await app.inject({ method: 'POST', url, payload: { ...draft, apiKey: '••••••••••••' } })).statusCode).toBe(400)
+      expect((await app.inject({ method: 'POST', url, payload: { ...draft, baseUrl: 'https://user:pass@proxy.example/v1' } })).statusCode).toBe(400)
+      expect(upstream).toHaveBeenCalledTimes(2)
+      expect(await app.db.select().from(providerSettings)).toHaveLength(1)
+    } finally {
+      vi.unstubAllGlobals()
+      await app.close()
+    }
+  })
+})
+
 describe('provider settings', () => {
+  test('keeps untouched presets unadded and persists explicitly added providers without credentials', async () => {
+    const dir = tempDir()
+    const dbPath = join(dir, 'app.db')
+    const options = { dir, dbPath, env: { MAGPIE_ENABLED: '1' } }
+    const url = '/api/settings/providers'
+    const first = await makeApp(options)
+    try {
+      const initial = await first.inject({ url })
+      expect(initial.statusCode).toBe(200)
+      expect(initial.json().modules.agentLlm.defaultProvider).toBe('magpie')
+      for (const module of Object.values(initial.json().modules) as { providers: unknown[] }[]) {
+        expect(module.providers).not.toHaveLength(0)
+        for (const provider of module.providers) expect(provider).toMatchObject({ added: false })
+      }
+
+      const saved = await first.inject({
+        method: 'PUT',
+        url,
+        payload: { imageGen: { providers: { openai: { added: true } } } },
+      })
+      expect(saved.statusCode).toBe(200)
+      expect(saved.json().modules.imageGen.providers).toContainEqual(expect.objectContaining({
+        id: 'openai', added: true, hasKey: false, effectiveEnabled: false,
+      }))
+      expect(first.imageGen.providers.has('openai')).toBe(false)
+    } finally {
+      await first.close()
+    }
+
+    const second = await makeApp(options)
+    try {
+      const restored = await second.inject({ url })
+      expect(restored.statusCode).toBe(200)
+      expect(restored.json().modules.imageGen.providers).toContainEqual(expect.objectContaining({
+        id: 'openai', added: true, hasKey: false, effectiveEnabled: false,
+      }))
+      expect(restored.json().modules.agentLlm.providers).toContainEqual(expect.objectContaining({
+        id: 'openai', added: false,
+      }))
+      expect(second.imageGen.providers.has('openai')).toBe(false)
+    } finally {
+      await second.close()
+    }
+  })
+
+  test('rejects an invalid provider addition marker', async () => {
+    const app = await makeApp({ env: {} })
+    try {
+      const res = await app.inject({
+        method: 'PUT',
+        url: '/api/settings/providers',
+        payload: { agentLlm: { providers: { deepseek: { added: 'false' } } } },
+      })
+      expect(res.statusCode).toBe(400)
+      expect(res.json().error.code).toBe('INVALID_SETTINGS')
+    } finally {
+      await app.close()
+    }
+  })
+
+  test('adds, edits, disables, reloads, and removes independent custom Agent providers', async () => {
+    const dir = tempDir()
+    const options = { dir, dbPath: join(dir, 'app.db'), env: env() }
+    const url = '/api/settings/providers'
+    const openai = 'custom-11111111-1111-4111-8111-111111111111'
+    const anthropic = 'custom-22222222-2222-4222-8222-222222222222'
+
+    const first = await makeApp(options)
+    try {
+      const save = (providers: Record<string, unknown>, defaultProvider?: string) => first.inject({
+        method: 'PUT', url, payload: { agentLlm: { providers, defaultProvider } },
+      })
+      const added = await save({
+        [openai]: {
+          added: true, protocol: 'openai', label: 'Custom Chat',
+          baseUrl: 'http://localhost:7654/custom/v1/', model: 'local-chat',
+        },
+        [anthropic]: {
+          added: true, protocol: 'anthropic', label: 'Custom Messages',
+          baseUrl: 'https://custom.example/v1', model: 'custom-messages', apiKey: 'private-custom-key',
+        },
+      }, anthropic)
+      expect(added.statusCode).toBe(200)
+      expect(added.body).not.toContain('private-custom-key')
+      expect(added.json().modules.agentLlm.providers).toEqual(expect.arrayContaining([
+        expect.objectContaining({
+          id: openai, protocol: 'openai', label: 'Custom Chat',
+          baseUrl: 'http://localhost:7654/custom/v1', hasKey: false, keySource: 'none',
+          added: true, enabled: true, effectiveEnabled: false,
+        }),
+        expect.objectContaining({
+          id: anthropic, protocol: 'anthropic', label: 'Custom Messages', model: 'custom-messages',
+          envKey: '', hasKey: true, keySource: 'settings', added: true, effectiveEnabled: true,
+        }),
+      ]))
+      expect(first.agentLlm.providers.has(openai)).toBe(false)
+      expect(first.agentLlm.defaultProvider).toBe(anthropic)
+      expect((await save({}, openai)).statusCode).toBe(400)
+
+      const edited = await save({
+        [openai]: { apiKey: 'another-private-key', label: 'Local Chat' },
+        [anthropic]: { enabled: false },
+      }, openai)
+      expect(edited.statusCode).toBe(200)
+      expect(first.agentLlm.defaultProvider).toBe(openai)
+      expect(first.agentLlm.providers.get(openai)?.capabilities.models).toEqual(['local-chat'])
+      expect(first.agentLlm.providers.has(anthropic)).toBe(false)
+
+      const rows = await first.db.select().from(providerSettings)
+      expect(rows[0]!.payload).not.toContain('another-private-key')
+      expect(decryptSettings(KEY, rows[0]!.payload)).toHaveProperty(`agentLlm.providers.${openai}`, {
+        added: true, protocol: 'openai', label: 'Local Chat',
+        baseUrl: 'http://localhost:7654/custom/v1', model: 'local-chat', apiKey: 'another-private-key',
+      })
+    } finally {
+      await first.close()
+    }
+
+    const second = await makeApp(options)
+    try {
+      const restored = await second.inject({ url })
+      expect(restored.json().warnings).toEqual([])
+      expect(restored.json().modules.agentLlm.defaultProvider).toBe(openai)
+      expect(second.providerSettings.defaultCustomAgentProvider()).toMatchObject({
+        id: openai, protocol: 'openai', apiKey: 'another-private-key',
+      })
+      const removed = await second.inject({
+        method: 'PUT', url, payload: { agentLlm: { providers: { [openai]: { added: false } } } },
+      })
+      expect(removed.statusCode).toBe(200)
+      expect(removed.json().modules.agentLlm.providers).not.toContainEqual(expect.objectContaining({ id: openai }))
+      expect(second.agentLlm.providers.has(openai)).toBe(false)
+      expect(second.agentLlm.defaultProvider).toBe('openai')
+      expect(second.providerSettings.defaultCustomAgentProvider()).toBeUndefined()
+      const rows = await second.db.select().from(providerSettings)
+      expect(decryptSettings(KEY, rows[0]!.payload)).not.toHaveProperty(`agentLlm.providers.${openai}`)
+      const stale = await second.inject({
+        method: 'PUT', url, payload: { agentLlm: { providers: { [openai]: { apiKey: 'stale-key' } } } },
+      })
+      expect(stale.statusCode).toBe(400)
+    } finally {
+      await second.close()
+    }
+  })
+
+  test('rejects invalid custom provider definitions and protocol changes without saving them', async () => {
+    const app = await makeApp({ env: {} })
+    const url = '/api/settings/providers'
+    const id = 'custom-11111111-1111-4111-8111-111111111111'
+    const valid = {
+      added: true, protocol: 'openai', label: 'Custom Chat',
+      baseUrl: 'https://custom.example/v1', model: 'custom-chat', apiKey: 'private-custom-key',
+    }
+    try {
+      for (const payload of [
+        { imageGen: { providers: { [id]: valid } } },
+        { agentLlm: { providers: { 'custom-bad': valid } } },
+        { agentLlm: { providers: { [id]: { ...valid, label: '' } } } },
+        { agentLlm: { providers: { [id]: { ...valid, protocol: 'other' } } } },
+        { agentLlm: { providers: { [id]: { ...valid, model: null } } } },
+        { agentLlm: { providers: { [id]: { ...valid, baseUrl: 'ftp://custom.example/v1' } } } },
+        { agentLlm: { providers: { [id]: { ...valid, baseUrl: 'https://user:secret@custom.example/v1' } } } },
+        { agentLlm: { providers: { [id]: { ...valid, baseUrl: 'https://custom.example/v1?token=x' } } } },
+        { agentLlm: { providers: { [id]: { ...valid, baseUrl: 'https://custom.example/v1#x' } } } },
+        { agentLlm: { providers: { [id]: { ...valid, baseUrl: 'https://custom.example/v1\n' } } } },
+      ]) {
+        expect((await app.inject({ method: 'PUT', url, payload })).statusCode).toBe(400)
+      }
+      expect(await app.db.select().from(providerSettings)).toEqual([])
+      expect((await app.inject({ method: 'PUT', url, payload: { agentLlm: { providers: { [id]: valid } } } })).statusCode)
+        .toBe(200)
+      const changed = await app.inject({
+        method: 'PUT', url, payload: { agentLlm: { providers: { [id]: { protocol: 'anthropic' } } } },
+      })
+      expect(changed.statusCode).toBe(400)
+      expect(app.providerSettings.defaultCustomAgentProvider()?.protocol).toBe('openai')
+    } finally {
+      await app.close()
+    }
+  })
+
+  test('removes a saved default provider and offers a clean preset after restart', async () => {
+    const dir = tempDir()
+    const options = { dir, dbPath: join(dir, 'app.db'), env: env() }
+    const url = '/api/settings/providers'
+    const first = await makeApp(options)
+    try {
+      const configured = await first.inject({
+        method: 'PUT',
+        url,
+        payload: {
+          agentLlm: {
+            defaultProvider: 'anthropic',
+            providers: {
+              anthropic: {
+                added: true,
+                apiKey: 'test-key',
+                baseUrl: 'https://custom.example/v1',
+                model: 'custom-model',
+              },
+            },
+          },
+        },
+      })
+      expect(configured.statusCode).toBe(200)
+      expect(first.agentLlm.defaultProvider).toBe('anthropic')
+
+      const removed = await first.inject({
+        method: 'PUT',
+        url,
+        payload: { agentLlm: { providers: { anthropic: { added: false } } } },
+      })
+      expect(removed.statusCode).toBe(200)
+      expect(first.agentLlm.providers.has('anthropic')).toBe(false)
+      expect(first.agentLlm.defaultProvider).toBe('openai')
+      const rows = await first.db.select().from(providerSettings)
+      const payload = decryptSettings(KEY, rows[0]!.payload)
+      expect(payload).toHaveProperty('agentLlm.providers.anthropic', { added: false })
+    } finally {
+      await first.close()
+    }
+
+    const second = await makeApp(options)
+    try {
+      const restored = await second.inject({ url })
+      expect(restored.json().warnings).toEqual([])
+      expect(restored.json().modules.agentLlm.providers).toContainEqual(expect.objectContaining({
+        id: 'anthropic', added: false, hasKey: false, baseUrl: null, model: 'claude-sonnet-5',
+      }))
+      expect(second.agentLlm.defaultProvider).toBe('openai')
+
+      const stale = await second.inject({
+        method: 'PUT',
+        url,
+        payload: { agentLlm: { providers: { anthropic: { apiKey: 'stale-key' } } } },
+      })
+      expect(stale.statusCode).toBe(400)
+
+      const readded = await second.inject({
+        method: 'PUT',
+        url,
+        payload: { agentLlm: { providers: { anthropic: { added: true } } } },
+      })
+      expect(readded.statusCode).toBe(200)
+      expect(readded.json().modules.agentLlm.providers).toContainEqual(expect.objectContaining({
+        id: 'anthropic', added: true, hasKey: false, baseUrl: null, model: 'claude-sonnet-5',
+      }))
+      expect(second.agentLlm.providers.has('anthropic')).toBe(false)
+    } finally {
+      await second.close()
+    }
+  })
+
+  test('removes an environment-backed provider only from the selected module', async () => {
+    const app = await makeApp({ env: env({ ARK_API_KEY: 'env-ark-key' }) })
+    const url = '/api/settings/providers'
+    try {
+      const removed = await app.inject({
+        method: 'PUT',
+        url,
+        payload: { imageGen: { providers: { openai: { added: false } } } },
+      })
+      expect(removed.statusCode).toBe(200)
+      expect(removed.json().modules.imageGen.providers).toContainEqual(expect.objectContaining({
+        id: 'openai', added: false, keySource: 'env', effectiveEnabled: false,
+      }))
+      expect(app.imageGen.providers.has('openai')).toBe(false)
+      expect(app.imageGen.defaultProvider).toBe('seedream')
+      expect(app.agentLlm.providers.has('openai')).toBe(true)
+
+      const readded = await app.inject({
+        method: 'PUT',
+        url,
+        payload: { imageGen: { providers: { openai: { added: true } } } },
+      })
+      expect(readded.statusCode).toBe(200)
+      expect(app.imageGen.providers.has('openai')).toBe(true)
+      expect(app.imageGen.defaultProvider).toBe('openai')
+    } finally {
+      await app.close()
+    }
+  })
+
+  test.each([
+    { id: 'kimi', env: { MOONSHOT_API_KEY: 'kimi-key' } },
+    { id: 'magpie', env: { MAGPIE_ENABLED: '1' } },
+  ])('removes $id from the runtime when it works without a primary API key', async ({ id, env }) => {
+    const providerEnv: Record<string, string> = { AGENT_LLM_DEFAULT_PROVIDER: id }
+    Object.assign(providerEnv, env)
+    const app = await makeApp({ env: providerEnv })
+    try {
+      const removed = await app.inject({
+        method: 'PUT',
+        url: '/api/settings/providers',
+        payload: { agentLlm: { providers: { [id]: { added: false } } } },
+      })
+      expect(removed.statusCode).toBe(200)
+      expect(removed.json().modules.agentLlm.defaultProvider).toBeNull()
+      expect(app.agentLlm.providers.has(id)).toBe(false)
+    } finally {
+      await app.close()
+    }
+  })
+
+  test('preserves both concurrent additions when a queued update is rejected', async () => {
+    const app = await makeApp({ env: {} })
+    try {
+      const updates = await Promise.allSettled([
+        app.providerSettings.update({ agentLlm: { providers: { deepseek: { added: true } } } }),
+        app.providerSettings.update({ agentLlm: { providers: { openai: { added: 'false' } } } }),
+        app.providerSettings.update({ imageGen: { providers: { seedream: { added: true } } } }),
+      ])
+      expect(updates.map(({ status }) => status)).toEqual(['fulfilled', 'rejected', 'fulfilled'])
+
+      const res = await app.inject({ url: '/api/settings/providers' })
+      expect(res.statusCode).toBe(200)
+      const { modules } = res.json()
+      expect(modules.agentLlm.providers).toContainEqual(expect.objectContaining({ id: 'deepseek', added: true }))
+      expect(modules.agentLlm.providers).toContainEqual(expect.objectContaining({ id: 'openai', added: false }))
+      expect(modules.imageGen.providers).toContainEqual(expect.objectContaining({ id: 'seedream', added: true }))
+    } finally {
+      await app.close()
+    }
+  })
+
   test('GET masks keys and reports the env fallback', async () => {
     const app = await makeApp()
     try {
@@ -58,7 +534,7 @@ describe('provider settings', () => {
       expect(res.body).not.toContain('env-openai-key')
       const body = res.json()
       const openai = body.modules.imageGen.providers.find((p: { id: string }) => p.id === 'openai')
-      expect(openai).toMatchObject({ hasKey: true, keySource: 'env', effectiveEnabled: true })
+      expect(openai).toMatchObject({ added: true, hasKey: true, keySource: 'env', effectiveEnabled: true })
       expect(body.modules.imageGen.defaultProvider).toBe('openai')
     } finally {
       await app.close()
@@ -144,6 +620,32 @@ describe('provider settings', () => {
         imageGen: { providers: { seedream: { apiKey: string } } }
       }
       expect(decrypted.imageGen.providers.seedream.apiKey).toBe('new-ark-key')
+    } finally {
+      await app.close()
+    }
+  })
+
+  test('clearing the sole key override keeps a legacy provider in the settings list', async () => {
+    const app = await makeApp()
+    const url = '/api/settings/providers'
+    try {
+      const saved = await app.inject({
+        method: 'PUT',
+        url,
+        payload: { imageGen: { providers: { seedream: { apiKey: 'saved-ark-key' } } } },
+      })
+      expect(saved.statusCode).toBe(200)
+
+      const cleared = await app.inject({
+        method: 'PUT',
+        url,
+        payload: { imageGen: { providers: { seedream: { apiKey: null } } } },
+      })
+      expect(cleared.statusCode).toBe(200)
+      expect(cleared.json().modules.imageGen.providers).toContainEqual(expect.objectContaining({
+        id: 'seedream', added: true, hasKey: false, effectiveEnabled: false,
+      }))
+      expect(app.imageGen.providers.has('seedream')).toBe(false)
     } finally {
       await app.close()
     }
@@ -356,6 +858,7 @@ describe('provider settings', () => {
       const initial = await app.inject({ url: settingsUrl })
       expect(initial.json().modules.agentLlm.providers).toContainEqual(expect.objectContaining({
         id: 'magpie',
+        added: false,
         hasKey: false,
         keySource: 'none',
         effectiveEnabled: true,
@@ -370,6 +873,9 @@ describe('provider settings', () => {
       })
       expect(saved.statusCode).toBe(200)
       expect(saved.json().modules.agentLlm.defaultProvider).toBe('magpie')
+      expect(saved.json().modules.agentLlm.providers).toContainEqual(expect.objectContaining({
+        id: 'magpie', added: true,
+      }))
       expect(app.agentLlm.defaultProvider).toBe('magpie')
       expect(app.agentLlm.providers.has('magpie')).toBe(true)
 
@@ -501,7 +1007,7 @@ describe('provider settings', () => {
       const seedream = res
         .json()
         .modules.imageGen.providers.find((p: { id: string }) => p.id === 'seedream')
-      expect(seedream).toMatchObject({ hasKey: true, keySource: 'settings' })
+      expect(seedream).toMatchObject({ added: true, hasKey: true, keySource: 'settings' })
     } finally {
       await second.close()
     }

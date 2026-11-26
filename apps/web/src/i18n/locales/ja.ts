@@ -91,7 +91,31 @@ export const ja: typeof zhCN = {
   },
   settings: {
     title: '設定',
-    subtitle: 'Agent モデル、画像生成、動画生成サービスの API 設定です。変更は自動保存され、キーは書き込み専用です。',
+    general: {
+      title: '一般',
+    },
+    models: {
+      title: 'モデル接続',
+    },
+    providers: {
+      list: 'プロバイダー',
+      empty: 'このモジュールのモデルを設定するには、プロバイダーを追加してください。',
+      add: 'プロバイダーを追加',
+      addTitle: 'モデルプロバイダーを追加',
+      addDescription: 'このモジュールに追加するプロバイダーを選択してください。',
+      available: '追加できるプロバイダー',
+      remove: '削除',
+      removeTitle: 'プロバイダーを削除',
+      removeDescription: '{{label}} を削除すると、このモジュールに保存された設定も削除されます。後から再度追加できます。',
+      custom: 'カスタムプロバイダー',
+      customOpenai: 'OpenAI 互換',
+      customAnthropic: 'Anthropic 互換',
+      customName: 'プロバイダー名',
+      customOpenaiUrl: 'API のベース URL を入力してください（例 https://example.com/v1）。',
+      customAnthropicUrl: 'ゲートウェイのルート URL、または /v1 で終わる API のベース URL を入力してください。',
+      customModelHint: 'プロバイダーが指定するモデル ID を入力してください。',
+      customKeyHint: 'プロバイダーの API キーを入力してください。',
+    },
     modules: {
       agentLlm: {
         label: 'Agent モデル',
@@ -114,6 +138,7 @@ export const ja: typeof zhCN = {
       model: 'モデル',
     },
     provider: {
+      default: '既定',
       enable: '{{label}} を有効化',
       notConfigured: '（未設定）',
       keyHint: {
@@ -130,6 +155,24 @@ export const ja: typeof zhCN = {
         keyConfigured: 'キー設定済み',
         unconfigured: '未設定',
       },
+    },
+    customProviderProbe: {
+      test: '接続をテスト',
+      fetch: 'モデル一覧を取得',
+      pick: '一覧からモデルを選択',
+      search: 'モデルを検索',
+      noMatches: '一致するモデルがありません。',
+      testing: '接続をテストしています…',
+      fetching: 'モデル一覧を取得しています…',
+      testReady: '接続に成功しました。{{model}} が応答しました。',
+      modelsReady: '{{count}} 件のモデルを取得しました。',
+      empty: 'モデルが返されませんでした。モデル ID を手入力できます。',
+      unauthorized: '認証に失敗しました。API キーを確認してください。',
+      unreachable: 'プロバイダーに接続できません。ベース URL またはネットワークを確認してください。',
+      unsupported: 'このプロバイダーはモデル一覧に対応していません。モデル ID を手入力できます。',
+      needsModel: '接続をテストする前に、モデル ID を入力するか一覧から選択してください。',
+      keyRequired: 'API キーを入力し直してください。保存済みのキーは元のベース URL でのみ再利用できます。',
+      error: 'リクエストに失敗しました。時間をおいて再試行してください。',
     },
     magpie: {
       checking: 'Magpie ゲートウェイを確認しています…',
@@ -150,6 +193,7 @@ export const ja: typeof zhCN = {
       saved: '自動保存しました',
     },
     actions: {
+      done: '完了',
       reload: '再読み込み',
     },
     secret: {

@@ -84,7 +84,31 @@ export const zhCN = {
   },
   settings: {
     title: '设置',
-    subtitle: 'Agent 大模型、图片生成和视频生成服务的 API 配置。修改会自动保存；密钥只写不读。',
+    general: {
+      title: '通用',
+    },
+    models: {
+      title: '模型接入',
+    },
+    providers: {
+      list: '供应商',
+      empty: '添加服务商后即可为此模块配置模型。',
+      add: '添加服务商',
+      addTitle: '添加模型服务商',
+      addDescription: '选择要接入当前模块的服务商。',
+      available: '可添加的服务商',
+      remove: '移除',
+      removeTitle: '移除服务商',
+      removeDescription: '将移除 {{label}}，并清除它在当前模块中保存的配置。之后可以重新添加。',
+      custom: '自定义服务商',
+      customOpenai: 'OpenAI 兼容',
+      customAnthropic: 'Anthropic 兼容',
+      customName: '服务商名称',
+      customOpenaiUrl: 'API 基址，例如 https://example.com/v1。',
+      customAnthropicUrl: '填写网关根地址或以 /v1 结尾的 API 基址。',
+      customModelHint: '填写服务商提供的模型 ID。',
+      customKeyHint: '填写服务商的 API Key。',
+    },
     modules: {
       agentLlm: {
         label: 'Agent 大模型',
@@ -107,6 +131,7 @@ export const zhCN = {
       model: '模型',
     },
     provider: {
+      default: '默认',
       enable: '启用 {{label}}',
       notConfigured: '（未配置）',
       keyHint: {
@@ -123,6 +148,24 @@ export const zhCN = {
         keyConfigured: 'Key 已配置',
         unconfigured: '未配置',
       },
+    },
+    customProviderProbe: {
+      test: '测试连接',
+      fetch: '获取模型列表',
+      pick: '从列表选择模型',
+      search: '搜索模型',
+      noMatches: '没有匹配的模型。',
+      testing: '正在测试连接…',
+      fetching: '正在获取模型列表…',
+      testReady: '连接成功，{{model}} 已响应。',
+      modelsReady: '已获取 {{count}} 个模型。',
+      empty: '服务商未返回模型，可手动填写模型 ID。',
+      unauthorized: '认证失败，请检查 API Key。',
+      unreachable: '无法连接服务商，请检查 Base URL 或网络。',
+      unsupported: '服务商不支持获取模型列表，可手动填写模型 ID。',
+      needsModel: '请先填写或选择模型 ID，再测试连接。',
+      keyRequired: '请重新填写 API Key。已保存的密钥仅可用于原 Base URL。',
+      error: '请求失败，请稍后重试。',
     },
     magpie: {
       checking: '正在检测 Magpie 网关…',
@@ -143,6 +186,7 @@ export const zhCN = {
       saved: '已自动保存',
     },
     actions: {
+      done: '完成',
       reload: '重新加载',
     },
     secret: {

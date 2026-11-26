@@ -86,7 +86,31 @@ export const ko: typeof zhCN = {
   },
   settings: {
     title: '설정',
-    subtitle: '에이전트 LLM, 이미지 생성, 영상 생성 서비스의 API를 설정합니다. 변경 사항은 자동 저장되며, 키는 입력만 할 수 있습니다.',
+    general: {
+      title: '일반',
+    },
+    models: {
+      title: '모델 연결',
+    },
+    providers: {
+      list: '공급자',
+      empty: '이 모듈의 모델을 설정하려면 공급자를 추가하세요.',
+      add: '공급자 추가',
+      addTitle: '모델 공급자 추가',
+      addDescription: '이 모듈에 추가할 공급자를 선택하세요.',
+      available: '추가할 수 있는 공급자',
+      remove: '제거',
+      removeTitle: '공급자 제거',
+      removeDescription: '{{label}} 공급자를 제거하면 이 모듈에 저장된 설정도 삭제됩니다. 나중에 다시 추가할 수 있습니다.',
+      custom: '사용자 지정 공급자',
+      customOpenai: 'OpenAI 호환',
+      customAnthropic: 'Anthropic 호환',
+      customName: '공급자 이름',
+      customOpenaiUrl: 'API 기본 URL을 입력하세요. 예를 들어 https://example.com/v1을 입력할 수 있습니다.',
+      customAnthropicUrl: '게이트웨이의 루트 URL 또는 /v1로 끝나는 API 기본 URL을 입력하세요.',
+      customModelHint: '공급자가 제공하는 모델 ID를 입력하세요.',
+      customKeyHint: '공급자의 API 키를 입력하세요.',
+    },
     modules: {
       agentLlm: {
         label: '에이전트 LLM',
@@ -111,6 +135,7 @@ export const ko: typeof zhCN = {
       model: '모델',
     },
     provider: {
+      default: '기본값',
       enable: '{{label}} 활성화',
       notConfigured: '(설정 안 됨)',
       keyHint: {
@@ -127,6 +152,24 @@ export const ko: typeof zhCN = {
         keyConfigured: '키 설정됨',
         unconfigured: '설정 안 됨',
       },
+    },
+    customProviderProbe: {
+      test: '연결 테스트',
+      fetch: '모델 목록 가져오기',
+      pick: '목록에서 모델 선택',
+      search: '모델 검색',
+      noMatches: '일치하는 모델이 없습니다.',
+      testing: '연결을 테스트하는 중…',
+      fetching: '모델 목록을 가져오는 중…',
+      testReady: '연결에 성공했습니다. {{model}} 모델이 응답했습니다.',
+      modelsReady: '모델 {{count}}개를 가져왔습니다.',
+      empty: '공급자가 반환한 모델이 없습니다. 모델 ID를 직접 입력할 수 있습니다.',
+      unauthorized: '인증에 실패했습니다. API 키를 확인하세요.',
+      unreachable: '공급자에 연결할 수 없습니다. 기본 URL 또는 네트워크를 확인하세요.',
+      unsupported: '공급자가 모델 목록을 제공하지 않습니다. 모델 ID를 직접 입력할 수 있습니다.',
+      needsModel: '연결을 테스트하기 전에 모델 ID를 입력하거나 목록에서 선택하세요.',
+      keyRequired: 'API 키를 다시 입력하세요. 저장된 키는 기존 기본 URL에서만 재사용할 수 있습니다.',
+      error: '요청에 실패했습니다. 나중에 다시 시도하세요.',
     },
     magpie: {
       checking: 'Magpie를 확인하는 중…',
@@ -147,6 +190,7 @@ export const ko: typeof zhCN = {
       saved: '모든 변경 사항을 저장했습니다',
     },
     actions: {
+      done: '완료',
       reload: '다시 불러오기',
     },
     secret: {

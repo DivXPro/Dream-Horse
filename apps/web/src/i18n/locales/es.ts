@@ -86,7 +86,31 @@ export const es: typeof zhCN = {
   },
   settings: {
     title: 'Ajustes',
-    subtitle: 'Configura las API del modelo del agente y de los servicios de generación de imágenes y video. Los cambios se guardan automáticamente y las claves se ocultan al guardar.',
+    general: {
+      title: 'General',
+    },
+    models: {
+      title: 'Acceso a modelos',
+    },
+    providers: {
+      list: 'Proveedores',
+      empty: 'Añade un proveedor para configurar los modelos de este módulo.',
+      add: 'Añadir proveedor',
+      addTitle: 'Añadir un proveedor de modelos',
+      addDescription: 'Elige un proveedor para añadirlo a este módulo.',
+      available: 'Proveedores disponibles',
+      remove: 'Quitar',
+      removeTitle: 'Quitar proveedor',
+      removeDescription: 'Al quitar {{label}}, se borrará su configuración guardada en este módulo. Podrás añadirlo de nuevo más adelante.',
+      custom: 'Proveedores personalizados',
+      customOpenai: 'Compatible con OpenAI',
+      customAnthropic: 'Compatible con Anthropic',
+      customName: 'Nombre del proveedor',
+      customOpenaiUrl: 'Introduce la URL base de la API, por ejemplo, https://example.com/v1.',
+      customAnthropicUrl: 'Introduce la URL raíz de la puerta de enlace o la URL base de la API que termina en /v1.',
+      customModelHint: 'Introduce el ID del modelo que ofrece el proveedor.',
+      customKeyHint: 'Introduce la clave de API del proveedor.',
+    },
     modules: {
       agentLlm: {
         label: 'Modelo del agente (LLM)',
@@ -111,6 +135,7 @@ export const es: typeof zhCN = {
       model: 'Modelo',
     },
     provider: {
+      default: 'Predeterminado',
       enable: 'Activar {{label}}',
       notConfigured: '(Sin configurar)',
       keyHint: {
@@ -127,6 +152,24 @@ export const es: typeof zhCN = {
         keyConfigured: 'Clave configurada',
         unconfigured: 'Sin configurar',
       },
+    },
+    customProviderProbe: {
+      test: 'Probar conexión',
+      fetch: 'Obtener lista de modelos',
+      pick: 'Elegir un modelo de la lista',
+      search: 'Buscar modelos',
+      noMatches: 'No hay modelos que coincidan.',
+      testing: 'Probando la conexión…',
+      fetching: 'Obteniendo la lista de modelos…',
+      testReady: 'Conexión correcta. {{model}} ha respondido.',
+      modelsReady: 'Modelos obtenidos ({{count}}).',
+      empty: 'El proveedor no ha devuelto modelos. Puedes introducir un ID de modelo manualmente.',
+      unauthorized: 'Error de autenticación. Comprueba la clave de API.',
+      unreachable: 'No se ha podido conectar con el proveedor. Comprueba la URL base o la red.',
+      unsupported: 'El proveedor no ofrece una lista de modelos. Puedes introducir un ID de modelo manualmente.',
+      needsModel: 'Introduce o elige un ID de modelo antes de probar la conexión.',
+      keyRequired: 'Vuelve a introducir la clave de API. Una clave guardada solo se puede usar con su URL base original.',
+      error: 'La solicitud ha fallado. Inténtalo más tarde.',
     },
     magpie: {
       checking: 'Buscando Magpie…',
@@ -147,6 +190,7 @@ export const es: typeof zhCN = {
       saved: 'Se guardaron todos los cambios',
     },
     actions: {
+      done: 'Listo',
       reload: 'Recargar',
     },
     secret: {

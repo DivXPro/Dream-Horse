@@ -86,7 +86,31 @@ export const fr: typeof zhCN = {
   },
   settings: {
     title: 'Paramètres',
-    subtitle: 'Configuration des API de l’agent et des services de génération d’images et de vidéos. Les modifications sont enregistrées automatiquement. Les clés restent masquées après enregistrement.',
+    general: {
+      title: 'Général',
+    },
+    models: {
+      title: 'Accès aux modèles',
+    },
+    providers: {
+      list: 'Fournisseurs',
+      empty: 'Ajoutez un fournisseur pour configurer les modèles de ce module.',
+      add: 'Ajouter un fournisseur',
+      addTitle: 'Ajouter un fournisseur de modèles',
+      addDescription: 'Choisissez un fournisseur à ajouter à ce module.',
+      available: 'Fournisseurs disponibles',
+      remove: 'Retirer',
+      removeTitle: 'Retirer le fournisseur',
+      removeDescription: 'Le retrait de {{label}} efface ses paramètres enregistrés pour ce module. Vous pourrez l’ajouter de nouveau plus tard.',
+      custom: 'Fournisseurs personnalisés',
+      customOpenai: 'Compatible avec OpenAI',
+      customAnthropic: 'Compatible avec Anthropic',
+      customName: 'Nom du fournisseur',
+      customOpenaiUrl: 'Saisissez l’URL de base de l’API, par exemple https://example.com/v1.',
+      customAnthropicUrl: 'Saisissez l’URL racine de la passerelle ou l’URL de base de l’API se terminant par /v1.',
+      customModelHint: 'Saisissez l’identifiant du modèle indiqué par le fournisseur.',
+      customKeyHint: 'Saisissez la clé API du fournisseur.',
+    },
     modules: {
       agentLlm: {
         label: 'Modèle de langage de l’agent',
@@ -111,6 +135,7 @@ export const fr: typeof zhCN = {
       model: 'Modèle',
     },
     provider: {
+      default: 'Par défaut',
       enable: 'Activer {{label}}',
       notConfigured: '(Non configuré)',
       keyHint: {
@@ -127,6 +152,24 @@ export const fr: typeof zhCN = {
         keyConfigured: 'Clé configurée',
         unconfigured: 'Non configuré',
       },
+    },
+    customProviderProbe: {
+      test: 'Tester la connexion',
+      fetch: 'Récupérer la liste des modèles',
+      pick: 'Choisir un modèle dans la liste',
+      search: 'Rechercher un modèle',
+      noMatches: 'Aucun modèle correspondant.',
+      testing: 'Test de la connexion…',
+      fetching: 'Récupération des modèles…',
+      testReady: 'Connexion réussie. {{model}} a répondu.',
+      modelsReady: 'Modèles récupérés ({{count}}).',
+      empty: 'Le fournisseur n’a renvoyé aucun modèle. Vous pouvez saisir un identifiant manuellement.',
+      unauthorized: 'Échec de l’authentification. Vérifiez la clé API.',
+      unreachable: 'Impossible de joindre le fournisseur. Vérifiez l’URL de base ou votre réseau.',
+      unsupported: 'Le fournisseur ne propose pas de liste de modèles. Vous pouvez saisir un identifiant manuellement.',
+      needsModel: 'Saisissez ou choisissez un identifiant de modèle avant de tester la connexion.',
+      keyRequired: 'Saisissez à nouveau la clé API. Une clé enregistrée ne peut être réutilisée qu’avec son URL de base d’origine.',
+      error: 'La requête a échoué. Réessayez plus tard.',
     },
     magpie: {
       checking: 'Recherche de Magpie…',
@@ -147,6 +190,7 @@ export const fr: typeof zhCN = {
       saved: 'Toutes les modifications sont enregistrées',
     },
     actions: {
+      done: 'Terminé',
       reload: 'Recharger',
     },
     secret: {

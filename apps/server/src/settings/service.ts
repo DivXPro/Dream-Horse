@@ -4,7 +4,8 @@ import { LOCAL_USER_ID } from '../identity.js'
 import type { Db } from '../db/index.js'
 import { providerSettings } from '../db/schema.js'
 import { createAgentLlmProvidersFromEnv } from '@dreamloom/agent-runtime'
-import type { AgentLlmEnvConfig } from '@dreamloom/agent-runtime'
+import type { AgentLlmEnvConfig, CustomAgentLlmProviderConfig } from '@dreamloom/agent-runtime'
+import { normalizeCustomAgentBaseUrl } from '@dreamloom/agent-runtime/agent/llm/custom'
 import {
   isMagpieEnabled,
   isMagpieLoopbackBaseUrl,
@@ -15,6 +16,7 @@ import type { ImageGenEnvConfig } from '../imagegen/index.js'
 import { createVideoGenProvidersFromEnv } from '../videogen/index.js'
 import type { VideoGenEnvConfig } from '../videogen/index.js'
 import { decryptSettings, encryptSettings } from './crypto.js'
+import { probeCustomProvider, type CustomProviderProbe } from './custom-probe.js'
 import { discoverMagpie } from './magpie.js'
 import type { AgentLocale } from '@dreamloom/agent-runtime/i18n/locale'
 import { pick } from '@dreamloom/agent-runtime/i18n/localized'
@@ -22,6 +24,7 @@ import {
   PROVIDER_CATALOG,
   PROVIDER_MODULES,
   catalogEntry,
+  type CustomProviderProtocol,
   type ProviderCatalogEntry,
   type ProviderKeySource,
   type ProviderModuleKey,
@@ -35,6 +38,7 @@ import {
 
 const SETTINGS_ID = 'global'
 const SETTINGS_DRAMA_ID = 'local'
+const CUSTOM_PROVIDER_ID = /^custom-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 
 /** Structured warning: the route renders it in the request's language. */
 type SettingsWarning = { code: 'unreadableSavedSettings'; detail: string }
@@ -95,12 +99,15 @@ function optionalText(value: unknown, label: string, max: number): string | null
   return trimmed
 }
 
-function httpUrl(value: unknown, label: string): string | null | undefined {
+function httpUrl(value: unknown, label: string, custom = false): string | null | undefined {
   if (value === undefined) return undefined
   if (value === null) return null
   if (typeof value !== 'string') throw new ProviderSettingsError(`${label} must be a URL or null`)
   const trimmed = value.trim()
   if (trimmed === '') throw new ProviderSettingsError(`${label} must not be empty (use null to clear)`)
+  if (custom && (trimmed.length > 2048 || /[\u0000-\u001f\u007f]/.test(value))) {
+    throw new ProviderSettingsError(`${label} exceeds 2048 characters or contains control characters`)
+  }
   let parsed: URL
   try {
     parsed = new URL(trimmed)
@@ -110,7 +117,17 @@ function httpUrl(value: unknown, label: string): string | null | undefined {
   if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
     throw new ProviderSettingsError(`${label} must use http(s)`)
   }
+  if (custom) {
+    const authority = /^https?:\/\/([^/?#]+)/i.exec(trimmed)?.[1]
+    if (!authority || authority.includes('@') || /[?#\\]/.test(trimmed)) {
+      throw new ProviderSettingsError(`${label} must be a base URL without credentials, a query, or a fragment`)
+    }
+  }
   return trimmed.replace(/\/+$/, '')
+}
+
+function isCustomProvider(module: ProviderModuleKey, id: string): boolean {
+  return module === 'agentLlm' && CUSTOM_PROVIDER_ID.test(id)
 }
 
 function validateModuleInput(
@@ -127,7 +144,7 @@ function validateModuleInput(
       result.defaultProvider = null
     } else if (typeof raw === 'string' && raw.trim() !== '') {
       const id = raw.trim()
-      if (!catalog.providers.some((entry) => entry.id === id)) {
+      if (!isCustomProvider(module, id) && !catalog.providers.some((entry) => entry.id === id)) {
         throw new ProviderSettingsError(`${module}.defaultProvider is not a known provider: ${id}`)
       }
       result.defaultProvider = id
@@ -147,11 +164,29 @@ function validateModuleInput(
     if (!isRecord(value['providers'])) throw new ProviderSettingsError(`${module}.providers must be an object`)
     const providers: Record<string, ProviderOverride> = {}
     for (const [id, raw] of Object.entries(value['providers'])) {
-      if (!catalog.providers.some((entry) => entry.id === id)) {
+      const custom = isCustomProvider(module, id)
+      if (!custom && !catalog.providers.some((entry) => entry.id === id)) {
         throw new ProviderSettingsError(`${module}.providers has an unknown provider: ${id}`)
       }
       if (!isRecord(raw)) throw new ProviderSettingsError(`${module}.providers.${id} must be an object`)
       const override: ProviderOverride = {}
+      if ('added' in raw) {
+        if (typeof raw['added'] !== 'boolean') {
+          throw new ProviderSettingsError(`${module}.providers.${id}.added must be a boolean`)
+        }
+        override.added = raw['added']
+      }
+      if ('protocol' in raw) {
+        if (!custom || (raw['protocol'] !== 'openai' && raw['protocol'] !== 'anthropic')) {
+          throw new ProviderSettingsError(`${module}.providers.${id}.protocol must be openai or anthropic for a custom provider`)
+        }
+        override.protocol = raw['protocol']
+      }
+      if ('label' in raw) {
+        const name = optionalText(raw['label'], `${module}.providers.${id}.label`, 80)
+        if (!custom || !name) throw new ProviderSettingsError(`${module}.providers.${id}.label must be a name for a custom provider`)
+        override.label = name
+      }
       if ('enabled' in raw) {
         if (raw['enabled'] === null) {
           // null clears the override
@@ -166,7 +201,7 @@ function validateModuleInput(
         if (key !== undefined) override.apiKey = key
       }
       if ('baseUrl' in raw) {
-        const base = httpUrl(raw['baseUrl'], `${module}.providers.${id}.baseUrl`)
+        const base = httpUrl(raw['baseUrl'], `${module}.providers.${id}.baseUrl`, custom)
         if (base !== undefined) override.baseUrl = base
       }
       if ('model' in raw) {
@@ -185,14 +220,28 @@ function mergeModule(
   current: ProviderModuleSettings | undefined,
   input: ProviderModuleSettings,
 ): ProviderModuleSettings {
+  const providers = { ...current?.providers }
   const next: ProviderModuleSettings = {
     ...(current ?? {}),
-    providers: { ...(current?.providers ?? {}) },
+    providers,
   }
   if (input.defaultProvider !== undefined) next.defaultProvider = input.defaultProvider
   if (input.publicBaseUrl !== undefined) next.publicBaseUrl = input.publicBaseUrl
   for (const [id, override] of Object.entries(input.providers ?? {})) {
-    const existing: ProviderOverride = { ...(next.providers?.[id] ?? {}) }
+    const custom = CUSTOM_PROVIDER_ID.test(id)
+    if (override.added === false) {
+      if (custom) delete providers[id]
+      // A catalog provider needs a removal marker so env credentials cannot re-enable it.
+      else providers[id] = { added: false }
+      if (input.defaultProvider === undefined && next.defaultProvider === id) delete next.defaultProvider
+      continue
+    }
+    const previous = providers[id]
+    const existing: ProviderOverride = { ...previous }
+    if ((existing.added === false || (custom && !previous)) && override.added !== true) {
+      throw new ProviderSettingsError(`Provider "${id}" must be added again before updating its configuration`)
+    }
+    if (override.added || Object.keys(existing).length > 0) existing.added = true
     if ('enabled' in override) {
       if (override.enabled === undefined) delete existing.enabled
       else existing.enabled = override.enabled
@@ -209,9 +258,63 @@ function mergeModule(
       if (override.model === null) delete existing.model
       else if (override.model !== undefined) existing.model = override.model
     }
-    next.providers![id] = existing
+    if (custom) {
+      if (existing.protocol && override.protocol && existing.protocol !== override.protocol) {
+        throw new ProviderSettingsError(`The protocol of custom provider "${id}" cannot be changed`)
+      }
+      if (override.protocol !== undefined) existing.protocol = override.protocol
+      if (override.label !== undefined) existing.label = override.label
+      if (!existing.protocol || !existing.label || !existing.baseUrl || !existing.model) {
+        throw new ProviderSettingsError(`Custom provider "${id}" requires a protocol, name, Base URL, and model`)
+      }
+    }
+    providers[id] = existing
   }
   return next
+}
+
+type CustomProviderDefinition = ProviderOverride & {
+  added: true
+  protocol: CustomProviderProtocol
+  label: string
+  baseUrl: string
+  model: string
+}
+
+function isCustomProviderDefinition(id: string, candidate: ProviderOverride | undefined): candidate is CustomProviderDefinition {
+  return CUSTOM_PROVIDER_ID.test(id) && candidate?.added === true &&
+    Boolean(candidate.protocol && candidate.label && candidate.baseUrl && candidate.model)
+}
+
+function customProviderConfig(
+  id: string,
+  candidate: ProviderOverride | undefined,
+): CustomAgentLlmProviderConfig | undefined {
+  if (!isCustomProviderDefinition(id, candidate) || candidate.enabled === false || !candidate.apiKey) return undefined
+  const { protocol, label, baseUrl, model, apiKey } = candidate
+  return { id, protocol, label, baseUrl, model, apiKey }
+}
+
+function customProviderViews(settings: ProviderModuleSettings | undefined, registry: AgentLlmEnvConfig): ProviderSettingsView[] {
+  return Object.entries(settings?.providers ?? {}).flatMap<ProviderSettingsView>(([id, provider]) => {
+    if (!isCustomProviderDefinition(id, provider)) return []
+    return [{
+      id,
+      label: provider.label,
+      protocol: provider.protocol,
+      envKey: '',
+      envKeyAliases: [],
+      added: true,
+      hasKey: Boolean(provider.apiKey),
+      keySource: provider.apiKey ? 'settings' : 'none',
+      enabled: provider.enabled !== false,
+      effectiveEnabled: registry.providers.has(id),
+      baseUrl: provider.baseUrl,
+      model: provider.model,
+      defaultBaseUrl: null,
+      defaultModel: null,
+    }]
+  })
 }
 
 function moduleEnv(
@@ -225,7 +328,7 @@ function moduleEnv(
     const override = settings?.providers?.[entry.id]
     if (!override) continue
     const credentialKeys = credentialEnvKeys(entry)
-    if (override.enabled === false) {
+    if (override.added === false || override.enabled === false) {
       for (const key of credentialKeys) delete env[key]
       if (entry.id === 'magpie') env['MAGPIE_ENABLED'] = '0'
       continue
@@ -242,6 +345,10 @@ function moduleEnv(
       if (override.model === null) delete env[entry.envModel]
       else env[entry.envModel] = override.model
     }
+  }
+  const inheritedDefault = env[catalog.defaultProviderEnv]
+  if (inheritedDefault && settings?.providers?.[inheritedDefault]?.added === false) {
+    delete env[catalog.defaultProviderEnv]
   }
   if (settings?.defaultProvider !== undefined) {
     if (settings.defaultProvider === null) delete env[catalog.defaultProviderEnv]
@@ -286,6 +393,10 @@ function unavailableDefaultProvider(
     const env = moduleEnv(base, module, next[module])
     const requested = env[PROVIDER_CATALOG[module].defaultProviderEnv]
     if (requested === undefined || requested === '') continue
+    if (isCustomProvider(module, requested)) {
+      if (!customProviderConfig(requested, next[module]?.providers?.[requested])) return { module, requested }
+      continue
+    }
     const entry = catalogEntry(module, requested)
     if (!entry) return { module, requested }
     const hasCredential = credentialEnvKeys(entry).some((key) => Boolean(env[key]))
@@ -330,6 +441,7 @@ export class ProviderSettingsService {
   private settings: ProviderSettings = {}
   private current: ProviderConfigSet
   private warnings: SettingsWarning[] = []
+  private updates: Promise<void> = Promise.resolve()
 
   constructor(private readonly options: ProviderSettingsServiceOptions) {
     this.current = options.initial
@@ -339,10 +451,47 @@ export class ProviderSettingsService {
     return isMagpieEnabled(this.options.env)
   }
 
+  defaultCustomAgentProvider(): CustomAgentLlmProviderConfig | undefined {
+    const { defaultProvider } = this.current.agentLlm
+    if (defaultProvider === undefined) return undefined
+    return customProviderConfig(defaultProvider, this.settings.agentLlm?.providers?.[defaultProvider])
+  }
+
   magpieCatalog() {
     const override = this.settings.agentLlm?.providers?.['magpie']
     const baseUrl = override?.baseUrl || this.options.env['MAGPIE_BASE_URL'] || MAGPIE_DEFAULT_BASE_URL
     return discoverMagpie(baseUrl, override?.apiKey || this.options.env['MAGPIE_API_KEY'])
+  }
+
+  async customProviderProbe(input: unknown, signal: AbortSignal): Promise<CustomProviderProbe> {
+    if (!isRecord(input)) throw new ProviderSettingsError('probe must be an object')
+    const { action, protocol, providerId } = input
+    if (action !== 'test' && action !== 'models') throw new ProviderSettingsError('action must be test or models')
+    if (protocol !== 'openai' && protocol !== 'anthropic') {
+      throw new ProviderSettingsError('protocol must be openai or anthropic')
+    }
+    if (providerId !== undefined && (typeof providerId !== 'string' || !CUSTOM_PROVIDER_ID.test(providerId))) {
+      throw new ProviderSettingsError('providerId must be a custom provider id')
+    }
+    const rawBase = httpUrl(input['baseUrl'], 'baseUrl', true)
+    if (!rawBase) throw new ProviderSettingsError('baseUrl is required')
+    const baseUrl = normalizeCustomAgentBaseUrl({ baseUrl: rawBase, protocol })
+    let apiKey = optionalText(input['apiKey'], 'apiKey', 500)
+    if (apiKey === null || (apiKey && /^•+$/.test(apiKey))) {
+      throw new ProviderSettingsError('apiKey must be a credential string')
+    }
+    const model = optionalText(input['model'], 'model', 200) ?? undefined
+
+    if (!apiKey && providerId) {
+      const saved = this.settings.agentLlm?.providers?.[providerId]
+      // A changed draft endpoint must never receive a credential from storage.
+      if (isCustomProviderDefinition(providerId, saved) && saved.protocol === protocol &&
+        normalizeCustomAgentBaseUrl(saved) === baseUrl) {
+        apiKey = saved.apiKey ?? undefined
+      }
+    }
+    if (!apiKey) return { status: 'keyRequired' }
+    return probeCustomProvider({ protocol, baseUrl, apiKey }, action, signal, model)
   }
 
   private catalog(module: ProviderModuleKey) {
@@ -402,6 +551,7 @@ export class ProviderSettingsService {
           const source = keySource(override, this.options.env, entry)
           const enabled = override?.enabled ?? true
           const envBase = entry.envBase ? this.options.env[entry.envBase] : undefined
+          const envModel = entry.envModel ? this.options.env[entry.envModel] : undefined
           const fallbackBase = entry.envBaseFallbacks
             ?.map((key) => this.options.env[key])
             .find((value): value is string => Boolean(value))
@@ -409,33 +559,44 @@ export class ProviderSettingsService {
             override?.baseUrl ?? (entry.id === 'magpie' ? envBase || undefined : envBase) ??
             fallbackBase ?? entry.defaultBaseUrl ?? null
           const authOptional = magpieAuthOptional(entry, this.options.env, configuredBase)
-          const configuredModel =
-            override?.model ??
-            (entry.envModel ? this.options.env[entry.envModel] : undefined) ??
-            entry.defaultModel ??
-            null
+          // The runtime enables loopback Magpie by default. Only explicit setup adds it to the UI.
+          const explicitlyConfigured = entry.id === 'magpie'
+            ? Boolean(envBase?.trim() || envModel?.trim() || this.options.env[catalog.defaultProviderEnv] === entry.id)
+            : configured.providers.has(entry.id)
+          const hasOverrides = override !== undefined && Object.keys(override).length > 0
+          const added = override?.added ?? (
+            explicitlyConfigured || source !== 'none' || settings?.defaultProvider === entry.id || hasOverrides
+          )
           return {
             id: entry.id,
             label: entry.label,
             envKey: entry.envKey,
             envKeyAliases: entry.envKeyAliases ?? [],
+            added,
             hasKey: source !== 'none',
             keySource: source,
             enabled,
-            effectiveEnabled: enabled && (source !== 'none' || authOptional),
+            effectiveEnabled: override?.added !== false && enabled && (source !== 'none' || authOptional),
             ...(authOptional ? { authOptional } : {}),
             baseUrl: configuredBase,
-            model: configuredModel,
+            model: override?.model ?? envModel ?? entry.defaultModel ?? null,
             defaultBaseUrl: entry.defaultBaseUrl ?? null,
             defaultModel: entry.defaultModel ?? null,
           }
-        }),
+        }).concat(module === 'agentLlm' ? customProviderViews(settings, this.current.agentLlm) : []),
       }
     }
     return { modules, warnings: this.warnings.map((warning) => warningText(warning, locale)) }
   }
 
-  async update(input: unknown, locale: AgentLocale = 'zh-CN'): Promise<ProviderSettingsResponse> {
+  update(input: unknown, locale: AgentLocale = 'zh-CN'): Promise<ProviderSettingsResponse> {
+    // Each patch merges into the settings committed by the preceding update.
+    const pending = this.updates.then(() => this.persistUpdate(input, locale))
+    this.updates = pending.then(() => undefined, () => undefined)
+    return pending
+  }
+
+  private async persistUpdate(input: unknown, locale: AgentLocale): Promise<ProviderSettingsResponse> {
     if (!isRecord(input)) throw new ProviderSettingsError('body must be an object')
     const next: ProviderSettings = {
       ...this.settings,
@@ -479,8 +640,12 @@ export class ProviderSettingsService {
 
   private buildConfigs(settings: ProviderSettings): ProviderConfigSet {
     try {
+      const customProviders = Object.entries(settings.agentLlm?.providers ?? {}).flatMap(([id, override]) => {
+        const provider = customProviderConfig(id, override)
+        return provider ? [provider] : []
+      })
       return {
-        agentLlm: createAgentLlmProvidersFromEnv(moduleEnv(this.options.env, 'agentLlm', settings.agentLlm)),
+        agentLlm: createAgentLlmProvidersFromEnv(moduleEnv(this.options.env, 'agentLlm', settings.agentLlm), customProviders),
         imageGen: createImageGenProvidersFromEnv(moduleEnv(this.options.env, 'imageGen', settings.imageGen)),
         videoGen: createVideoGenProvidersFromEnv(moduleEnv(this.options.env, 'videoGen', settings.videoGen)),
       }

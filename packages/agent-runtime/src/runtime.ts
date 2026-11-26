@@ -6,7 +6,7 @@ import { resolveAgentAttachmentMessages } from './agent/attachments/message-conv
 import type { OcrManager } from './agent/attachments/ocr/manager.js'
 import { AgentAttachmentError } from './agent/attachments/types.js'
 import type { AgentAttachmentLimits, AttachmentScope } from './agent/attachments/types.js'
-import type { AgentLlmEnvConfig } from './agent/llm/types.js'
+import type { AgentLlmEnvConfig, AgentLlmProvider } from './agent/llm/types.js'
 import { buildAgentSystemPrompt, buildContentLanguageDirective, contextSectionHeader } from './agent/prompt.js'
 import { injectAgentReferences } from './agent/references.js'
 import { ScriptCommandError } from './agent/script-commands.js'
@@ -49,6 +49,8 @@ export type AgentChatInput = AgentExecutionContext & {
   regenerate?: boolean
   context?: string
   signal?: AbortSignal
+  /** Model selected by the authenticated host for this request. */
+  modelProvider?: AgentLlmProvider
   /** Supplied by the desktop host for an authorized chat request. */
   cameraStudio?: CameraAgentCapability
 }
@@ -104,7 +106,7 @@ export function createAgentRuntime(options: AgentRuntimeOptions) {
       if (transcript === null) throw new AgentRequestError(404, 'SESSION_NOT_FOUND', 'agent session not found')
 
       const { defaultProvider, providers: registry } = providers()
-      const provider = defaultProvider ? registry.get(defaultProvider) : undefined
+      const provider = input.modelProvider ?? (defaultProvider ? registry.get(defaultProvider) : undefined)
       if (!provider) {
         throw new AgentRequestError(400, 'PROVIDER_NOT_CONFIGURED', 'no agent LLM provider is configured (set DEEPSEEK_API_KEY, OPENAI_API_KEY, ANTHROPIC_API_KEY, KIMI_API_KEY, OPENCODE_GO_API_KEY or MAGPIE_API_KEY)')
       }
