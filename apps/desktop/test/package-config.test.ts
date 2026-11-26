@@ -1,6 +1,9 @@
 import { existsSync, readFileSync } from 'node:fs'
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
-import { fileURLToPath } from 'node:url'
+import { fileURLToPath, pathToFileURL } from 'node:url'
+import { createPackage } from '@electron/asar'
 import { describe, expect, it } from 'vitest'
 import type { App } from 'electron'
 import { parse } from 'yaml'
@@ -97,6 +100,46 @@ describe('electron-builder config', () => {
   })
 })
 
+describe('packaged content audit', () => {
+  async function auditPackage(location: 'asar' | 'loose', path: string) {
+    const hook = builder.afterPack
+    expect(hook).toBeTypeOf('string')
+    const { default: afterPack } = await import(pathToFileURL(join(desktopDir, hook as string)).href)
+    const scratch = await mkdtemp(join(tmpdir(), 'desktop-package-audit-'))
+    try {
+      const source = join(scratch, 'asar-source')
+      const appOutDir = join(scratch, 'app-out')
+      const resources = join(appOutDir, 'resources')
+      const fixture = join(location === 'asar' ? source : resources, path)
+      await mkdir(dirname(fixture), { recursive: true })
+      await mkdir(source, { recursive: true })
+      await mkdir(resources, { recursive: true })
+      await writeFile(join(source, 'package.json'), '{}')
+      await writeFile(fixture, 'test fixture')
+      await createPackage(source, join(resources, 'app.asar'))
+      await afterPack({ appOutDir, packager: { getResourcesDir: () => resources } })
+    } finally {
+      await rm(scratch, { recursive: true, force: true })
+    }
+  }
+
+  it.each([
+    ['asar', 'node_modules/@dreamloom/server/data/assets/local.png'],
+    ['asar', 'node_modules/another-package/.env'],
+    ['asar', 'native/app.db'],
+    ['loose', 'app.asar.unpacked/native/app.db-wal'],
+    ['loose', 'server-resources/assets/local.png'],
+    ['loose', 'web/.env.production.local'],
+  ] as const)('stops packaging when %s contains %s', async (location, path) => {
+    await expect(auditPackage(location, path)).rejects.toThrow(/Unexpected file in desktop package/)
+  })
+
+  it('keeps the shipped web media and migration resources', async () => {
+    await expect(auditPackage('loose', 'web/assets/logo.png')).resolves.toBeUndefined()
+    await expect(auditPackage('loose', 'server-resources/drizzle/0001_schema.sql')).resolves.toBeUndefined()
+  })
+})
+
 describe('esbuild main bundle externals', () => {
   it('keeps electron and native/wasm packages external', () => {
     for (const mod of [
@@ -119,6 +162,10 @@ describe('esbuild main bundle externals', () => {
 })
 
 describe('dependency hygiene', () => {
+  it('keeps workspace source packages out of the packaged dependency tree', () => {
+    expect(Object.keys(pkg.dependencies).filter((name) => name.startsWith('@dreamloom/'))).toEqual([])
+  })
+
   it('does not depend on tsx or vite dev servers', () => {
     for (const key of Object.keys(pkg.dependencies)) {
       expect(['tsx', 'vite']).not.toContain(key)

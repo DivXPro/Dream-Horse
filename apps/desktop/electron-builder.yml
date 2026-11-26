@@ -13,14 +13,15 @@ publish:
 directories:
   output: release
 
-# 只打 main bundle、清单、原生影子副本与生产 node_modules(@dreamloom/server
-# 已内联进 dist/main.cjs;external 运行时依赖见下方 esbuild external 白名单测试)。
+# 工作区包已由 esbuild 内联，在 package.json 中仅作为构建依赖。
 files:
   - dist/main.cjs
   - dist/camera-preload.cjs
   - package.json
   - native/**
   - node_modules/**
+
+afterPack: ./scripts/check-package-contents.mjs
 
 # asar 内无法 dlopen / 安全读取 wasm 与 pdfjs 字体:
 # 统一 unpack,运行期 require/读文件经 app.asar.unpacked 透明重定向。
