@@ -1096,7 +1096,11 @@ export class VideoGenService implements GenJobAdvancer {
     }
 
     for (const assetId of keyframeAssetIds) await loadAssetRow(assetId, 'image')
-    for (const assetId of referenceImageAssetIds) await loadAssetRow(assetId, 'image')
+    const styleReferenceIds = new Set<string>()
+    for (const assetId of referenceImageAssetIds) {
+      const row = await loadAssetRow(assetId, 'image')
+      if (row.type === 'production_style_reference') styleReferenceIds.add(assetId)
+    }
     for (const assetId of referenceVideoAssetIds) await loadAssetRow(assetId, 'video')
     for (const assetId of audioAssetIds) await loadAssetRow(assetId, 'audio')
     if (baseVideoAssetId) await loadAssetRow(baseVideoAssetId, 'video')
@@ -1166,9 +1170,16 @@ export class VideoGenService implements GenJobAdvancer {
         label: binding.label,
       }
     })
-    const referenceImageUsages = referenceImageAssetIds.map((assetId) => {
+    const referenceImageUsages = referenceImageAssetIds.map((assetId, index) => {
       if (assetId === persisted.storyboardReferenceAssetId) {
         return { purpose: '分镜构图与动作参考', scope: '对应编号的分镜' }
+      }
+      if (styleReferenceIds.has(assetId)) {
+        return {
+          kind: 'style' as const,
+          purpose: persisted.brief?.references?.[index] ?? '仅参考画面色彩、光线、质感与表现手法',
+          scope: '全片',
+        }
       }
       const usage = persisted.brief?.materialUsages?.find((item) => item.assetId === assetId)
       return usage

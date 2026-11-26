@@ -6,8 +6,10 @@ import type { ObjectStorage } from './types.js'
 
 // The drama document and production jobs hold references outside the entity tables.
 const documentAssetTypes: AssetType[] = ['storyboard_shot', 'production_shot', 'production_image', 'production_video']
+const protectedTypes: AssetType[] = [...documentAssetTypes, 'production_style_reference']
 
 export function assetRetentionMessage(type: AssetType): string {
+  if (type === 'production_style_reference') return 'style references are reused by production jobs'
   if (documentAssetTypes.includes(type)) return 'production and storyboard assets are owned by the drama document and cannot be deleted here'
   return 'asset is still referenced by a character, set, prop or media library entry'
 }
@@ -19,7 +21,7 @@ export function assetRetentionMessage(type: AssetType): string {
 export async function deleteUnreferencedAsset(db: Db, assetId: string, dramaId?: string): Promise<boolean> {
   const deleted = await db.delete(assets).where(and(
     eq(assets.id, assetId), dramaId === undefined ? undefined : eq(assets.dramaId, dramaId),
-    notInArray(assets.type, documentAssetTypes),
+    notInArray(assets.type, protectedTypes),
     notExists(db.select({ id: characters.id }).from(characters).where(eq(characters.avatarAssetId, assetId))),
     notExists(db.select({ id: sets.id }).from(sets).where(or(
       eq(sets.imageAssetId, assetId), eq(sets.topViewAssetId, assetId), eq(sets.multiViewAssetId, assetId),

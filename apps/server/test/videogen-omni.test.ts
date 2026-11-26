@@ -9,6 +9,7 @@ import { buildServer } from '../src/server.js'
 import { createLocalObjectStorage } from '../src/storage/local.js'
 import { characters, videoProviderResources } from '../src/db/schema.js'
 import type { VideoGenCapabilities, VideoGenProvider, VideoGenRequest } from '../src/videogen/types.js'
+import { createSeedanceVideoProvider } from '../src/videogen/providers/seedance.js'
 import { registerTestDramas } from './fixtures/register-dramas.js'
 
 const DRAMA_IDS = ['w-kf', 'w-ref', 'w-omni', 'w-meta', 'w-limit', 'w-other']
@@ -112,6 +113,14 @@ describe('video-gen advanced inputs (keyframes / omni refs)', () => {
   let app: FastifyInstance
   let dir: string
   const recorder = recordingProvider()
+  const seedanceRequests: { content: { type: string; text?: string; image_url?: { url: string }; role?: string }[] }[] = []
+  const seedance = createSeedanceVideoProvider({
+    apiKey: 'test',
+    fetchFn: async (_url, init) => {
+      seedanceRequests.push(JSON.parse(String(init?.body)))
+      return Response.json({ id: 'style-task' })
+    },
+  })
   const mixedProvider: VideoGenProvider = {
     id: 'kmixed',
     capabilities: {
@@ -136,6 +145,7 @@ describe('video-gen advanced inputs (keyframes / omni refs)', () => {
           [recorder.provider.id, recorder.provider],
           [mixedProvider.id, mixedProvider],
           [compactProvider.id, compactProvider],
+          [seedance.id, seedance],
         ]),
         defaultProvider: recorder.provider.id,
         publicBaseUrl: 'https://my.host',
@@ -205,6 +215,40 @@ describe('video-gen advanced inputs (keyframes / omni refs)', () => {
     expect(response.statusCode).toBe(400)
     expect(response.json().error.message).toContain('Storyboard image 2')
     expect(recorder.requests).toHaveLength(0)
+  })
+
+  test('Seedance 将分镜拼图与风格图分开编号，并保留风格图用途', async () => {
+    const dramaId = 'w-omni'
+    const canvas = createCanvas(640, 360)
+    const panel = await uploadAsset(app, dramaId, 'production_shot', canvas.toBuffer('image/png'), 'image/png', 'panel.png')
+    const style = await uploadAsset(app, dramaId, 'production_style_reference', canvas.toBuffer('image/webp'), 'image/webp', 'style.webp')
+    const description = '风格参考图，仅参考色彩、光线和质感，构图遵循分镜'
+    const response = await app.inject({
+      method: 'POST',
+      url: `/api/dramas/${dramaId}/video-gen/jobs`,
+      payload: {
+        ...jobBody,
+        provider: seedance.id,
+        mode: 'image_to_video',
+        normalizedPrompt: '海边灯塔亮起。',
+        storyboardAssetIds: [panel],
+        referenceImageAssetIds: [style],
+        timeline: [{ text: '海边灯塔亮起', durationSec: 5 }],
+        brief: {
+          artStyle: '复古胶片', shotDescription: '海边灯塔亮起', camera: {}, characters: [], set: null,
+          references: [description],
+        },
+      },
+    })
+    expect(response.statusCode, response.body).toBe(200)
+    const [storyboard, styleReference] = response.json().job.request.referenceImageAssetIds
+    expect(styleReference).toBe(style)
+    const content = seedanceRequests.at(-1)?.content
+    expect(content?.[0]?.text).toContain(`画面风格：@图片2 ${description}`)
+    expect(content?.slice(1)).toEqual([
+      { type: 'image_url', role: 'reference_image', image_url: { url: `https://my.host/api/dramas/${dramaId}/assets/${storyboard}` } },
+      { type: 'image_url', role: 'reference_image', image_url: { url: `https://my.host/api/dramas/${dramaId}/assets/${style}` } },
+    ])
   })
 
   test.each([

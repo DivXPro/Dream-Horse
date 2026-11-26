@@ -17,6 +17,7 @@ export interface AssetStore {
       | 'set_image'
       | 'storyboard_shot'
       | 'production_image'
+      | 'production_style_reference'
       | 'production_video'
       | 'prop_image'
       | 'reference_audio',

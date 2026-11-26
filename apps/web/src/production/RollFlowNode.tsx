@@ -31,6 +31,7 @@ import { productionImageReferences } from './image-nodes.js'
 import { imageNodeDisplayName } from './node-references.js'
 import { GenerateNodeButton } from '../components/GenerateNodeButton.js'
 import { noteKind } from './planner-note.js'
+import { artStylePreset, prepareStyleImageJob } from './style-references.js'
 import {
   SEGMENT_MIN_SEC,
   rollBudgetSec,
@@ -54,7 +55,7 @@ async function generateProductionShotImage(
   shot: ProductionShot,
   t: TFunction,
 ): Promise<void> {
-  const { session, entityStore, settings, set, imageGen, scene, currentRoll, references } = flow
+  const { session, entityStore, assetStore, settings, set, imageGen, scene, currentRoll, references } = flow
   if (!imageGen?.capabilitiesReady) return
   const prompt = resolveInlineMentionText(shot.text, shot.mentions, entityStore, {
     missingCharacter: 'skip',
@@ -64,6 +65,7 @@ async function generateProductionShotImage(
     ({ assetId, label }) => ({ assetId, label: t(label.key, label.params ?? {}) }),
   )
   const shootSettings = rollShootSettings(roll, settings)
+  const stylePreset = imageGen.maxReferences > 0 ? artStylePreset(shootSettings.artStyle) : undefined
   const referenceMode = rollReferenceMode(roll)
   const contentLanguage = session.getContentLanguage() ?? 'zh-CN'
   const {
@@ -78,7 +80,7 @@ async function generateProductionShotImage(
     sets: references.sets,
     mentions: shot.mentions,
     dictionary: entityStore,
-    maxReferences: imageGen.maxReferences,
+    maxReferences: imageGen.maxReferences - (stylePreset ? 1 : 0),
   })
   const aspectRatio = shootSettings.aspectRatio
   const createdJob = await imageGen.createJob({
@@ -101,7 +103,10 @@ async function generateProductionShotImage(
       ...(labels.length > 0 ? { references: labels } : {}),
       ...(note !== undefined ? { note } : {}),
     },
-  }, { agent: referenceMode === 'agent' || aspectRatio === 'adaptive' })
+  }, {
+    agent: referenceMode === 'agent' || aspectRatio === 'adaptive',
+    prepareBody: prepareStyleImageJob(assetStore, stylePreset, contentLanguage),
+  })
   const actualReferences = createdJob.request.referenceAssetIds ?? []
   const planningNote = createdJob.request.brief?.note
   if (truncated) {

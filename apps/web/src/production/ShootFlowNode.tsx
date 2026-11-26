@@ -39,6 +39,7 @@ import { productionImageReferences } from './image-nodes.js'
 import { GenerateNodeButton } from '../components/GenerateNodeButton.js'
 import { noteKind } from './planner-note.js'
 import { productionShootPromptText } from './shoot-references.js'
+import { artStylePreset, styleReferenceDescription, uploadStyleReference } from './style-references.js'
 import {
   ShootAspectRatioControl,
   ShootModeControl,
@@ -221,7 +222,9 @@ export function ShootFlowNode({ selected }: { selected?: boolean | undefined }) 
   const { t } = useTranslation()
   const { session, entityStore, assetStore, settings, scene, characters, set, currentRoll, videoGen } = flow
   const [shooting, setShooting] = useState(false)
-  const [preflight, setPreflight] = useState<{ key: string; error: string | null } | null>(null)
+  const [preflight, setPreflight] = useState<
+    { key: string; body: VideoPreflightBody } | { key: string; error: string } | null
+  >(null)
   const [preflightAttempt, setPreflightAttempt] = useState(0)
   const submittingRef = useRef(false)
   const [shootError, setShootError] = useState<string | null>(null)
@@ -381,11 +384,22 @@ export function ShootFlowNode({ selected }: { selected?: boolean | undefined }) 
       ? []
       : [{ assetId, label: explicitReferences.labels[index]! }],
   )
-  const referenceLimit = Math.max(
-    0,
-    referenceSlots - (useStoryboardReference || firstFrameAssetId ? 1 : 0),
-  )
-  const actualReferences = desiredReferences.slice(0, referenceLimit)
+  const referenceLimit = useStoryboardReference
+    ? referenceSlots - 1
+    : firstFrameAssetId && capabilities?.supports.mixedReferences
+      ? Math.max(0, Math.min(
+        capabilities.maxReferenceImages ?? 0,
+        (capabilities.maxTotalImages ?? Infinity) - 1,
+        (capabilities.maxTotalReferences ?? Infinity) - 1,
+        16,
+      ))
+      : 0
+  const allowedReferenceMimeTypes = capabilities?.referenceImageConstraint?.mimeTypes
+  const stylePreset = referenceLimit > 0 && (!allowedReferenceMimeTypes || allowedReferenceMimeTypes.includes('image/webp'))
+    ? artStylePreset(shootSettings.artStyle)
+    : undefined
+  const styleDescription = stylePreset ? styleReferenceDescription(session.getContentLanguage()) : undefined
+  const actualReferences = desiredReferences.slice(0, referenceLimit - (stylePreset ? 1 : 0))
   const droppedReferences = desiredReferences.length - actualReferences.length
   const referenceMode = rollReferenceMode(roll)
   const promptText = productionShootPromptText(roll)
@@ -421,7 +435,7 @@ export function ShootFlowNode({ selected }: { selected?: boolean | undefined }) 
     }),
     references: actualReferences.map((asset) => asset.label),
   }
-  const preflightBody: VideoPreflightBody = {
+  const preflightBody = {
     ...(provider ? { provider: provider.id } : {}),
     ...(selectedMode?.model ? { model: selectedMode.model } : {}),
     ...(!selectedMode?.model && selectedMode?.id === 'pro' ? { productionLevel: 'ultra' as const } : {}),
@@ -435,29 +449,46 @@ export function ShootFlowNode({ selected }: { selected?: boolean | undefined }) 
     ...(firstFrameAssetId ? { firstFrameAssetId } : {}),
     ...(useStoryboardReference ? { storyboardAssetIds: storyboardAssets } : {}),
     referenceImageAssetIds: actualReferences.map((asset) => asset.assetId),
-  }
+  } satisfies VideoPreflightBody
   const checkPreflight = videoGen?.checkPreflight
   const preflightKey = checkPreflight && missing.length === 0 && capabilitiesReady
-    ? JSON.stringify(preflightBody)
+    ? JSON.stringify({ body: preflightBody, stylePreset, styleDescription })
     : null
   useEffect(() => {
     if (!preflightKey || !checkPreflight) return
     let cancelled = false
+    const prepare = async (): Promise<VideoPreflightBody> => {
+      const input = JSON.parse(preflightKey) as {
+        body: typeof preflightBody
+        stylePreset?: typeof stylePreset
+        styleDescription?: string
+      }
+      const { body } = input
+      if (!input.stylePreset || !input.styleDescription) return body
+      const styleAssetId = await uploadStyleReference(assetStore, input.stylePreset)
+      return {
+        ...body,
+        referenceImageAssetIds: [styleAssetId, ...body.referenceImageAssetIds],
+        brief: { ...body.brief, references: [input.styleDescription, ...body.brief.references] },
+      }
+    }
     const timer = window.setTimeout(() => {
-      void checkPreflight(JSON.parse(preflightKey) as VideoPreflightBody).then(
-        () => { if (!cancelled) setPreflight({ key: preflightKey, error: null }) },
-        (error: unknown) => {
-          if (!cancelled) setPreflight({ key: preflightKey, error: error instanceof Error ? error.message : String(error) })
-        },
-      )
+      void prepare().then(async (body) => {
+        if (cancelled) return
+        await checkPreflight(body)
+        if (!cancelled) setPreflight({ key: preflightKey, body })
+      }).catch((error: unknown) => {
+        if (!cancelled) setPreflight({ key: preflightKey, error: error instanceof Error ? error.message : String(error) })
+      })
     }, 150)
     return () => {
       window.clearTimeout(timer)
       cancelled = true
     }
-  }, [checkPreflight, preflightAttempt, preflightKey])
-  const checking = providerLoading || (preflightKey !== null && preflight?.key !== preflightKey)
-  const preflightError = preflightKey !== null && preflight?.key === preflightKey ? preflight.error : null
+  }, [assetStore, checkPreflight, preflightAttempt, preflightKey])
+  const currentPreflight = preflightKey !== null && preflight?.key === preflightKey ? preflight : null
+  const checking = providerLoading || (preflightKey !== null && currentPreflight === null)
+  const preflightError = currentPreflight && 'error' in currentPreflight ? currentPreflight.error : null
   if (preflightError !== null) missing.push({ key: 'production.prereq.assetCheck', params: { message: preflightError } })
   const canShoot = missing.length === 0 && !checking
 
@@ -491,7 +522,7 @@ export function ShootFlowNode({ selected }: { selected?: boolean | undefined }) 
       // 以下 note 是 planner-note 协议串(写入 brief.note 送服务端,随任务
       // 持久化),不是 UI 文案:planner-note.ts 双语识别 zh/en 两种形态,客
       // 户端固定发 zh 形态,故不随界面语言 t() 化(i18n 批次约定:协议串不迁)。
-      const capabilityNote = !storyboardReferenceSupported && desiredReferences.length > 0
+      const capabilityNote = referenceLimit === 0 && desiredReferences.length > 0
         ? '当前模型不支持参考图,已继续生成'
         : undefined
       const missingSetReference =
@@ -505,9 +536,11 @@ export function ShootFlowNode({ selected }: { selected?: boolean | undefined }) 
           : []),
         ...(missingSetReference ? ['缺少参考图:当前布景没有可用图片'] : []),
       ].filter(Boolean).join(';') || undefined
+      const preparedBody = currentPreflight && 'body' in currentPreflight ? currentPreflight.body : preflightBody
+      const preparedBrief = preparedBody.brief ?? brief
       const job = await videoGen.createJob({
-        ...preflightBody,
-        brief: planningNote ? { ...brief, note: planningNote } : brief,
+        ...preparedBody,
+        brief: planningNote ? { ...preparedBrief, note: planningNote } : preparedBrief,
         sceneId: scene.sceneId,
         rollId: roll.id,
         ...(shootSettings.artStyle !== undefined && shootSettings.artStyle !== ''

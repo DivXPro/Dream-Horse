@@ -1,5 +1,7 @@
+import { createHash } from 'node:crypto'
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify'
 import { and, eq } from 'drizzle-orm'
+import { imageSize } from 'image-size'
 import { assets } from '../db/schema.js'
 import { assetRetentionMessage, deleteUnreferencedAsset } from '../storage/reap.js'
 import {
@@ -86,11 +88,24 @@ export function assetRoutes(app: FastifyInstance, opts: { maxUploadBytes?: numbe
       return badRequest(reply, 'INVALID_VIDEO', 'upload must contain a video file')
     }
 
+    let styleAssetId: string | undefined
+    if (type === 'production_style_reference') {
+      try {
+        if (file.mimetype !== 'image/webp' || imageSize(buffer).type !== 'webp') {
+          return badRequest(reply, 'INVALID_IMAGE', 'style reference must be a WebP image')
+        }
+      } catch {
+        return badRequest(reply, 'INVALID_IMAGE', 'style reference must be a WebP image')
+      }
+      const digest = createHash('sha256').update(dramaId).update('\0').update(buffer).digest('hex')
+      styleAssetId = `asset_style_${digest}`
+    }
     const { assetId } = await storeAsset({ db, storage }, {
       dramaId,
       type,
       buffer,
       mimeType: file.mimetype,
+      ...(styleAssetId ? { assetId: styleAssetId } : {}),
     })
     publishChanged(request)
     return reply.code(201).send({ assetId })

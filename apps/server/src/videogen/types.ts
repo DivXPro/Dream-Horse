@@ -132,7 +132,7 @@ export interface VideoGenRequest {
   referenceImageUrls?: string[]
   referenceImageLabels?: string[]
   /** Purpose/scope parallel to reference images (Agent- or template-derived). */
-  referenceImageUsages?: { purpose: string; scope: string }[]
+  referenceImageUsages?: { purpose: string; scope: string; kind?: 'style' }[]
   /** feature_video / base_video references (URL-only). */
   referenceVideos?: { url: string; label?: string; role: 'feature' | 'edit' }[]
   /** Reference audio (Seedance 2.5); URL and/or raw bytes. */

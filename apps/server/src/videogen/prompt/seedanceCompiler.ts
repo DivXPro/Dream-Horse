@@ -1,7 +1,7 @@
 import { VideoGenError } from '../errors.js'
-import type { VideoGenCompiledPrompt } from '../types.js'
+import type { VideoGenCompiledPrompt, VideoGenRequest } from '../types.js'
 
-export type SeedanceReferenceGroupKind = 'character' | 'set' | 'prop' | 'other'
+export type SeedanceReferenceGroupKind = 'character' | 'set' | 'prop' | 'style' | 'other'
 
 export type SeedanceReferenceGroup = {
   kind: SeedanceReferenceGroupKind
@@ -11,7 +11,7 @@ export type SeedanceReferenceGroup = {
   audioIndexes: number[]
 }
 
-type Owner = { kind: Exclude<SeedanceReferenceGroupKind, 'other'>; name: string }
+type Owner = { kind: 'character' | 'set' | 'prop'; name: string }
 
 const OWNER_PATTERNS: { kind: Owner['kind']; pattern: RegExp }[] = [
   { kind: 'character', pattern: /角色「([^」]+)」/g },
@@ -45,6 +45,7 @@ function ownersOf(label: string | undefined): Owner[] {
  */
 export function groupSeedanceReferences(input: {
   imageLabels?: string[]
+  imageUsages?: VideoGenRequest['referenceImageUsages']
   videoLabels?: string[]
   audioLabels?: string[]
 }): SeedanceReferenceGroup[] {
@@ -82,7 +83,11 @@ export function groupSeedanceReferences(input: {
     for (const owner of owners) add(owner.kind, owner.name, field, index)
   }
 
-  input.imageLabels?.forEach((label, index) => addLabel(label, 'imageIndexes', index))
+  input.imageLabels?.forEach((label, index) => {
+    const usage = input.imageUsages?.[index]
+    if (usage?.kind === 'style') add('style', usage.purpose, 'imageIndexes', index)
+    else addLabel(label, 'imageIndexes', index)
+  })
   input.videoLabels?.forEach((label, index) => addLabel(label, 'videoIndexes', index))
   input.audioLabels?.forEach((label, index) => addLabel(label, 'audioIndexes', index))
 
@@ -90,7 +95,8 @@ export function groupSeedanceReferences(input: {
     character: 0,
     set: 1,
     prop: 2,
-    other: 3,
+    style: 3,
+    other: 4,
   }
   return [...groups.entries()]
     .sort(([leftKey, left], [rightKey, right]) => {
@@ -131,12 +137,17 @@ function groupLabel(group: SeedanceReferenceGroup): string {
       return `布景「${group.name}」`
     case 'prop':
       return `道具「${group.name}」`
+    case 'style':
+      return '画面风格'
     case 'other':
       return '其他参考素材'
   }
 }
 
 function mappingLine(group: SeedanceReferenceGroup): string | undefined {
+  if (group.kind === 'style') {
+    return `${groupLabel(group)}：@图片${formatReferenceIndexes(group.imageIndexes)} ${group.name}`
+  }
   const parts: string[] = []
   const imagePurpose =
     group.kind === 'character'
@@ -211,6 +222,7 @@ function validateReferenceTokens(prompt: string, counts: { images: number; video
 export function compileSeedancePrompt(input: {
   prompt: string
   imageLabels?: string[]
+  imageUsages?: VideoGenRequest['referenceImageUsages']
   videoLabels?: string[]
   videoRoles?: ('feature' | 'edit')[]
   audioLabels?: string[]
@@ -219,7 +231,7 @@ export function compileSeedancePrompt(input: {
   const imageLabels = input.imageLabels ?? []
   const videoLabels = input.videoLabels ?? []
   const audioLabels = input.audioLabels ?? []
-  const groups = groupSeedanceReferences({ imageLabels, videoLabels, audioLabels })
+  const groups = groupSeedanceReferences({ imageLabels, imageUsages: input.imageUsages, videoLabels, audioLabels })
   const mapping = formatSeedanceReferenceMapping(groups)
   const hasReferences = imageLabels.length + videoLabels.length + audioLabels.length > 0
 
@@ -244,8 +256,8 @@ export function compileSeedancePrompt(input: {
       index: index + 1,
       id: `image_${index + 1}`,
       label,
-      purpose: '外观参考',
-      scope: '全片',
+      purpose: input.imageUsages?.[index]?.purpose ?? '外观参考',
+      scope: input.imageUsages?.[index]?.scope ?? '全片',
     })),
     videos: videoLabels.map((label, index) => ({
       index: index + 1,

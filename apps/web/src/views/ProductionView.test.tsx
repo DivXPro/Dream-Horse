@@ -523,6 +523,7 @@ vi.mock('@xyflow/react', async (importOriginal) => {
 
 afterEach(cleanup)
 afterEach(() => {
+  vi.unstubAllGlobals()
   konvaMocks.findOne.mockReset()
   konvaMocks.transformerNodes.mockClear()
   xyflowMocks.viewportChangeHandler.mockClear()
@@ -3092,14 +3093,19 @@ describe('ProductionView 开拍链路(按卷)', () => {
       imageAssetId: 'asset_sb_roll_b',
       text: 'B 卷画面',
     })
-    const providers = structuredClone(VIDEO_PROVIDERS)
+    const providers = videoProvidersWithReferences({ mixedReferences: false })
     providers.providers[0]!.modelModes[1] = {
       ...providers.providers[0]!.modelModes[1]!,
       model: 'seedance-pro-v1',
       available: true,
     }
     const { fetchFn, calls } = fakeApi(() => [], providers)
-    renderView(session, entityStore, { fetchFn })
+    const fetchStyle = vi.fn(async () => new Response('retro preview', {
+      headers: { 'content-type': 'image/webp' },
+    }))
+    vi.stubGlobal('fetch', fetchStyle)
+    const upload = vi.fn(async () => ({ assetId: 'asset_retro_style' }))
+    renderView(session, entityStore, { fetchFn, upload })
 
     expect(await screen.findByTestId(`flow-shoot-ready-${rollA.id}`)).toBeInTheDocument()
     fireEvent.click(screen.getByTestId(`flow-shot-gen-${shotA.id}`))
@@ -3124,6 +3130,8 @@ describe('ProductionView 开拍链路(按卷)', () => {
       size: { width: 1080, height: 1920 },
       brief: { artStyle: '复古胶片' },
     })
+    expect(imageA.referenceAssetIds).toEqual(expect.arrayContaining(['asset_retro_style']))
+    expect((imageA.brief as { references: string[] }).references[0]).toMatch(/风格参考图.*色彩/)
     const videoA = calls.find((call) => call.body?.rollId === rollA.id)!.body!
     expect(videoA).toMatchObject({
       aspectRatio: '9:16',
@@ -3133,6 +3141,14 @@ describe('ProductionView 开拍链路(按卷)', () => {
       brief: { artStyle: '复古胶片' },
     })
     expect(videoA.prompt).toContain('复古胶片风格')
+    expect(videoA.storyboardAssetIds).toEqual(['asset_sb_roll_a'])
+    expect((videoA.referenceImageAssetIds as string[])[0]).toBe('asset_retro_style')
+    expect((videoA.brief as { references: string[] }).references[0]).toMatch(/风格参考图.*色彩/)
+    const preflightA = calls.find((call) => call.url.endsWith('/video-gen/preflight') &&
+      (call.body?.storyboardAssetIds as string[] | undefined)?.[0] === 'asset_sb_roll_a')!.body!
+    expect(preflightA.referenceImageAssetIds).toEqual(videoA.referenceImageAssetIds)
+    expect(fetchStyle).toHaveBeenCalledExactlyOnceWith('/production/styles/retro.webp')
+    expect(upload).toHaveBeenCalledTimes(1)
 
     const imageB = calls.find((call) => call.body?.refId === shotB.id)!.body!
     expect(imageB).toMatchObject({
@@ -3150,6 +3166,8 @@ describe('ProductionView 开拍链路(按卷)', () => {
     expect(videoB).not.toHaveProperty('artStyle')
     expect(videoB.brief).not.toHaveProperty('artStyle')
     expect(videoB.prompt).not.toContain('写实电影')
+    expect(imageB.referenceAssetIds ?? []).not.toContain('asset_retro_style')
+    expect(videoB.referenceImageAssetIds).not.toContain('asset_retro_style')
   })
 
   test('拍摄节点设置画幅后,开拍携带 aspectRatio', async () => {
@@ -3286,6 +3304,7 @@ describe('ProductionView 开拍链路(按卷)', () => {
     const body = calls.find((call) => (call.url.includes('/video-gen/jobs') || call.url.includes('/video-gen/agent-jobs')) && call.body)!.body!
     expect(body.artStyle).toBe('国风三维动画')
     expect((body.brief as { artStyle?: string }).artStyle).toBe('国风三维动画')
+    expect(body.referenceImageAssetIds).toEqual([])
   })
 
   test('Provider 配置 Pro 后可选择,开拍提交显式模型 ID', async () => {
@@ -5208,6 +5227,32 @@ describe('ProductionView 图片节点', () => {
       targetAssetType: 'production_image',
       refId: 'pimage_1',
     })
+  })
+
+  test('生图卡片使用胶片风格参考图和已连接的图片', async () => {
+    const { session, entityStore } = makeWorld()
+    addRoll(session, {
+      sceneId: 'scene_001' as SceneId,
+      artStyle: '复古胶片',
+      imageNodes: [
+        imageNode('pimage_style', { prompt: '雨中的红伞', referenceNodeIds: ['image:pimage_ref'] }),
+        imageNode('pimage_ref', { imageAssetId: 'asset_umbrella' }),
+      ],
+    })
+    const api = fakeApi(() => [])
+    vi.stubGlobal('fetch', vi.fn(async () => new Response('retro preview', {
+      headers: { 'content-type': 'image/webp' },
+    })))
+    renderView(session, entityStore, { ...api, upload: async () => ({ assetId: 'asset_retro_style' }) })
+
+    const target = await screen.findByTestId('flow-image-node-pimage_style')
+    fireEvent.keyDown(within(target).getByRole('textbox', { name: '图片提示词' }), { key: 'Enter' })
+    await waitFor(() => expect(api.calls.find((call) => call.url.endsWith('/image-gen/jobs'))?.body).toMatchObject({
+      prompt: '雨中的红伞',
+      mode: 'image_to_image',
+      referenceAssetIds: ['asset_retro_style', 'asset_umbrella'],
+      brief: { artStyle: '复古胶片', references: [expect.stringMatching(/风格参考图.*色彩/)] },
+    }))
   })
 
   test('历史版本在图片下方切换,不触发重新生成', async () => {

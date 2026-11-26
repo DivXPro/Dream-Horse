@@ -95,6 +95,27 @@ test('GET returns the uploaded bytes with the stored content-type', async () => 
   expect(res.rawPayload.equals(tinyPng)).toBe(true)
 })
 
+test('风格参考图在剧目内重复上传共用素材，不在剧目间共享', async () => {
+  const image = readFileSync(new URL('../../web/public/production/styles/retro.webp', import.meta.url))
+  const { body, contentType } = multipartPayload('retro.webp', 'image/webp', image)
+  const uploadStyle = (dramaId: string) => app.inject({
+    method: 'POST',
+    url: `/api/dramas/${dramaId}/assets?type=production_style_reference`,
+    headers: { 'content-type': contentType },
+    payload: body,
+  })
+  const [first, repeated, other] = await Promise.all([uploadStyle('w1'), uploadStyle('w1'), uploadStyle('w-other')])
+  expect(first.statusCode).toBe(201)
+  expect(repeated.json()).toEqual(first.json())
+  expect(other.statusCode).toBe(201)
+  expect(other.json().assetId).not.toBe(first.json().assetId)
+  const assetUrl = `/api/dramas/w1/assets/${first.json().assetId}`
+  const fetched = await app.inject({ method: 'GET', url: assetUrl })
+  expect(fetched.headers['content-type']).toBe('image/webp')
+  expect(fetched.rawPayload.equals(image)).toBe(true)
+  expect((await app.inject({ method: 'GET', url: `/api/dramas/w-other/assets/${first.json().assetId}` })).statusCode).toBe(404)
+})
+
 test('production videos are playable assets with byte range support and drama isolation', async () => {
   const video = Buffer.from('test-video-data')
   const { body, contentType } = multipartPayload('take.webm', 'video/webm', video)

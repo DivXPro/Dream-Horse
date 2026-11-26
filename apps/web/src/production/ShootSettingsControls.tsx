@@ -23,6 +23,7 @@ import type {
   VideoGenModelModeDto,
   VideoGenProviderDto,
 } from '../videogen/api.js'
+import { ART_STYLE_PRESETS, artStyleImageUrl, artStylePreset } from './style-references.js'
 
 export type ShootSettingsPatch = Partial<
   Pick<ProductionSettings, 'artStyle' | 'aspectRatio' | 'resolution' | 'model' | 'productionLevel'>
@@ -38,28 +39,6 @@ type ShootToolbarControlProps = ShootSettingsControlProps & {
   provider: VideoGenProviderDto | undefined
   collisionBoundary?: HTMLElement | undefined
 }
-
-/**
- * 美术风格预设。ID 对应缩略图文件名，本地化名称作为存储和提交的 artStyle。
- * 空串表示本卷显式选择「无风格」。
- */
-const ART_STYLE_PRESETS = [
-  'realist',
-  'fresh',
-  'retro',
-  'medieval',
-  'candlelight',
-  'symmetry',
-  'hongkong',
-  'noir',
-  'coldthriller',
-  'cyberpunk',
-  'mingperiod',
-  'wasteland',
-  'anime2d',
-  'uscomic',
-  'tang3d',
-] as const
 
 /** ASPECT_RATIOS 的 direction 只是展示标签,不是存值。 */
 const ASPECT_DIRECTION_LABEL_KEYS: Record<string, string> = {
@@ -399,6 +378,7 @@ export function ShootStyleGrid({
 }: ShootSettingsControlProps & { heading: ReactNode }) {
   const { t } = useTranslation()
   const activeStyle = settings.artStyle ?? ''
+  const activePreset = artStylePreset(activeStyle)
   const noStyle = t('production.shootSettings.styles.none.name')
   const presets = ART_STYLE_PRESETS.map((id) => ({
     id,
@@ -406,7 +386,7 @@ export function ShootStyleGrid({
     description: t(`production.shootSettings.styles.${id}.description`),
     film: t(`production.shootSettings.styles.${id}.film`),
   }))
-  const showSavedStyle = activeStyle !== '' && !presets.some(({ name }) => name === activeStyle)
+  const showSavedStyle = activeStyle !== '' && activePreset === undefined
   return (
     <div className="@container flex min-h-0 min-w-0 flex-col">
       <div className="flex shrink-0 items-center justify-between gap-3 border-b border-border/60 px-4 py-2.5">
@@ -434,7 +414,7 @@ export function ShootStyleGrid({
       </div>
       <div className="grid min-h-0 auto-rows-max grid-cols-2 gap-3 overflow-y-auto overscroll-contain scroll-p-3 p-3 @min-[40rem]:grid-cols-3">
         {presets.map(({ id, name, description, film }) => {
-          const selected = activeStyle === name
+          const selected = activePreset === id
           return (
             <button
               key={id}
@@ -447,7 +427,7 @@ export function ShootStyleGrid({
               <span className="relative block w-full bg-muted">
                 <img
                   alt=""
-                  src={`${import.meta.env.BASE_URL}production/styles/${id}.webp`}
+                  src={artStyleImageUrl(id)}
                   width={640}
                   height={360}
                   decoding="async"

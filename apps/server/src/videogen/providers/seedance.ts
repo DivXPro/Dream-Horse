@@ -212,6 +212,7 @@ export function createSeedanceVideoProvider(config: SeedanceProviderConfig): Vid
       imageLabels: referenceImageInputs(request).map(
         (_, index) => request.referenceImageLabels?.[index] ?? `参考图 ${index + 1}`,
       ),
+      imageUsages: request.referenceImageUsages,
       videoLabels: (request.referenceVideos ?? []).map(
         (video, index) => video.label ?? (video.role === 'edit' ? '待编辑视频' : `参考视频 ${index + 1}`),
       ),
