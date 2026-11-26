@@ -237,8 +237,7 @@ export function AppShell({ onSelectDrama, stageLoadingTiming }: {
 
   return (
     <div className="flex h-(--app-viewport-height) bg-background text-foreground">
-      {/* --sidebar 是半透明填充(Flora 式),靠 backdrop blur 与内容区分层。 */}
-      <aside className="flex w-(--app-sidebar-width) shrink-0 flex-col items-center border-r border-border bg-sidebar px-1.5 py-4 backdrop-blur-xl">
+      <aside className="flex w-(--app-sidebar-width) shrink-0 flex-col items-center border-r border-border bg-sidebar px-1.5 py-4">
         <button
           type="button"
           onClick={() => navigate({ name: 'dramas' })}
@@ -296,7 +295,10 @@ export function AppShell({ onSelectDrama, stageLoadingTiming }: {
         </div>
       </aside>
 
-      <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
+      <div className={cn(
+        'flex min-w-0 flex-1 flex-col overflow-hidden',
+        isPortal && 'bg-sidebar',
+      )}>
         {isPortal ? (
           route.name === 'settings' ? (
             <SettingsView />

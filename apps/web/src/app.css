@@ -295,7 +295,8 @@ html.dark[data-accent-color] {
 
 #root {
   --app-viewport-height: calc(100dvh - var(--window-titlebar-height, 0px));
-  padding-top: var(--window-titlebar-height, 0px);
+  /* Paint the titlebar inset with the same overlay as the navigation rail. */
+  border-top: var(--window-titlebar-height, 0px) solid var(--sidebar);
 }
 
 .shot-description-editor {
