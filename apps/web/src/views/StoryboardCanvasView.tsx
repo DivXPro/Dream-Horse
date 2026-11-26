@@ -396,6 +396,7 @@ export function StoryboardCanvasView({
             <LayoutGrid className="size-[18px]" />
           </IconTooltipButton>
           <Button
+            variant="accent"
             size="lg"
             onClick={() =>
               session.upsertShot({

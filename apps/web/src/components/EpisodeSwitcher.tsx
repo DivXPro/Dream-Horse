@@ -173,7 +173,7 @@ export function EpisodeSwitcher({
                     setRenamingId(id)
                   }}
                   className={`min-w-0 flex-1 rounded-lg py-1.5 pl-5 pr-2 text-left text-sm font-normal transition-colors duration-150 motion-reduce:transition-none ${
-                    current ? 'text-foreground' : 'text-muted-foreground hover:text-foreground'
+                    current ? 'text-accent-ink' : 'text-muted-foreground hover:text-foreground'
                   }`}
                 >
                   <HoverScrollText>{session.getEpisodeTitle(id) ?? id}</HoverScrollText>

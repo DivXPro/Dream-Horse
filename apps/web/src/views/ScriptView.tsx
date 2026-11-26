@@ -1066,7 +1066,7 @@ export function ScriptView() {
           <SegmentedTabs
             compact
             listClassName="w-full min-w-0"
-            triggerClassName="font-normal"
+            triggerClassName="font-normal data-active:text-accent-ink dark:data-active:text-accent-ink"
             options={subNav}
             value={subView}
             onChange={(key) => {

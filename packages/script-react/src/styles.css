@@ -109,7 +109,7 @@
 }
 
 .dl-outline button.dl-outline-current {
-  color: var(--foreground, #171a19);
+  color: var(--accent-action, var(--foreground, #171a19));
 }
 
 @media (prefers-reduced-motion: reduce) {

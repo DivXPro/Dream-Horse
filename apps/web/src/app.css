@@ -43,6 +43,7 @@
     --color-accent-ink: var(--accent-action, var(--foreground));
     --color-accent-tint: var(--accent-tint, var(--sidebar-accent));
     --color-accent-outline: var(--accent-action, var(--ring));
+    --color-accent-selection: var(--accent-action, var(--outline-active));
     --color-destructive: var(--destructive);
     --color-destructive-foreground: var(--destructive-foreground);
     --color-border: var(--border);

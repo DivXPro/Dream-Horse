@@ -57,6 +57,7 @@ test('clicking a board shot jumps to the canvas focused on that card', async () 
   const card = screen.getByTestId(`canvas-card-${shot.id}`)
   expect(card).toHaveTextContent('镜头甲')
   expect(card).toHaveAttribute('data-highlighted', 'true')
+  expect(card.querySelector('[data-shot-surface]')).toHaveClass('outline-accent-selection')
 })
 
 test('board thumbnails follow image jobs from the shared workspace', () => {

@@ -58,7 +58,11 @@ export function StoryboardPage({ episodeId }: { episodeId: EpisodeId }) {
         <Tabs value={tab} onValueChange={(key) => goTab(key as StoryboardTab)}>
           <TabsList className="h-11 rounded-lg p-0.5">
             {TABS.map((item) => (
-              <TabsTrigger key={item.key} value={item.key} className="rounded-md px-5 py-1 text-sm">
+              <TabsTrigger
+                key={item.key}
+                value={item.key}
+                className="rounded-md px-5 py-1 text-sm data-active:text-accent-ink dark:data-active:text-accent-ink"
+              >
                 {t(item.labelKey)}
               </TabsTrigger>
             ))}
