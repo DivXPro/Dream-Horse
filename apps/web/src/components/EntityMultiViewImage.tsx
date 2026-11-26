@@ -72,10 +72,10 @@ export function EntityMultiViewImage({
       ? t('entity.multiView.altTopView', { name })
       : name
   const previewImages = [
-    ...(mainImageUrl ? [{ url: mainImageUrl, alt: name }] : []),
-    ...(hasTopView ? [{ url: topView.imageUrl!, alt: t('entity.multiView.altTopView', { name }) }] : []),
+    ...(mainImageUrl ? [{ url: mainImageUrl, alt: name, role: 'main' as const }] : []),
+    ...(hasTopView ? [{ url: topView.imageUrl!, alt: t('entity.multiView.altTopView', { name }), role: 'top_view' as const }] : []),
     ...(hasMultiView
-      ? [{ url: multiView.imageUrl!, alt: t('entity.multiView.altMultiView', { name }) }]
+      ? [{ url: multiView.imageUrl!, alt: t('entity.multiView.altMultiView', { name }), role: 'multi_view' as const }]
       : []),
   ]
   const requestGenerate = (kind: 'top' | 'multi') => {
@@ -179,6 +179,7 @@ export function EntityMultiViewImage({
           placeholder={t('entity.multiView.emptyView', { label: viewLabel })}
           className="absolute inset-0"
           previewImages={previewImages}
+          collectionTitle={name}
           badge={badge}
           {...(actions !== undefined ? { actions } : {})}
         />

@@ -311,7 +311,6 @@ export function AppShell({ onSelectDrama, stageLoadingTiming }: {
               error={catalogError}
               onOpenDrama={openDrama}
               onNewDrama={() => setCreateOpen(true)}
-              onBackToDramas={() => navigate({ name: 'dramas' })}
               onRetry={() => void refreshDramas()}
               onDramaRenamed={onDramaRenamed}
               onDramaDeleted={onDramaDeleted}

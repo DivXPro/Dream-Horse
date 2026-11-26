@@ -8,7 +8,7 @@ import {
 import type { AssetStore, Character, Set, Prop } from '@dreamloom/script-core'
 import { cn } from '@/lib/utils'
 import { useTranslation } from '@/i18n'
-import { ImageArea } from '../components/ImageArea.js'
+import { ImageArea, type ImagePreviewItem } from '../components/ImageArea.js'
 import { ImageGenerationOverlay } from '../components/ImageGenerationOverlay.js'
 import { Tooltip, TooltipContent, TooltipTrigger } from '../components/ui/tooltip.js'
 import { characterLookAssetId } from '../entities/character-look.js'
@@ -26,11 +26,9 @@ type ProductionEntityCardProps = ProductionEntityRef & {
   generationStatus?: ImageGenJobStatus | undefined
 }
 
-type EntityImage = {
+type EntityImage = ImagePreviewItem & {
   assetId: string
-  url: string
   label: string
-  alt: string
 }
 
 const FALLBACK_ACCENT = '#7c7a73'
@@ -80,38 +78,43 @@ export function ProductionEntityCard(props: ProductionEntityCardProps) {
   }, [kind, entityId])
 
   const images: EntityImage[] = []
-  const addImage = (assetId: string | undefined, label: string, alt: string) => {
+  const addImage = (assetId: string | undefined, label: string, alt: string, role?: ImagePreviewItem['role']) => {
     if (assetId === undefined || images.some((image) => image.assetId === assetId)) return
-    images.push({ assetId, url: assetStore.url(assetId), label, alt })
+    images.push({ assetId, url: assetStore.url(assetId), label, alt, ...(role ? { role } : {}) })
   }
 
   if (character !== undefined) {
-    addImage(character.avatarAssetId, t('entity.cardGrid.mainImage.portrait'), character.name)
+    addImage(character.avatarAssetId, t('entity.cardGrid.mainImage.portrait'), character.name, 'frontal')
     addImage(
       characterLookAssetId(character, 'reference'),
       t('entity.cardGrid.stylingTab'),
       t('script.mentionCard.stylingAlt', { name: character.name }),
+      'reference',
     )
     addImage(
       characterLookAssetId(character, 'three_view'),
       t('entity.cardGrid.threeViewTab'),
       t('script.mentionCard.threeViewAlt', { name: character.name }),
+      'three_view',
     )
   } else if (set !== undefined) {
     addImage(
       set.imageAssetId,
       t('entity.cardGrid.mainImage.scout'),
       t('script.mentionCard.scoutRef', { name: set.name }),
+      'main',
     )
     addImage(
       set.topViewAssetId,
       t('entity.multiView.topViewTab'),
       t('entity.multiView.altTopView', { name: set.name }),
+      'top_view',
     )
     addImage(
       set.multiViewAssetId,
       t('entity.multiView.multiViewTab'),
       t('entity.multiView.altMultiView', { name: set.name }),
+      'multi_view',
     )
   } else if (prop !== undefined) {
     addImage(prop.imageAssetId, t('production.toolbar.kind.prop'), prop.name)
@@ -149,7 +152,8 @@ export function ProductionEntityCard(props: ProductionEntityCardProps) {
           <ImageArea
             imageUrl={activeImage.url}
             alt={activeImage.alt}
-            previewImages={images.map((image) => ({ url: image.url, alt: image.alt }))}
+            previewImages={images}
+            collectionTitle={character?.look?.name ? `${entityName} · ${character.look.name}` : entityName}
             className="h-full w-full bg-muted"
           />
         ) : (

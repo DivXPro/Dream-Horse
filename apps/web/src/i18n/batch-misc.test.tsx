@@ -105,7 +105,6 @@ function renderPortal() {
       error={null}
       onOpenDrama={() => {}}
       onNewDrama={() => {}}
-      onBackToDramas={() => {}}
       onRetry={() => {}}
       onDramaRenamed={() => {}}
       onDramaDeleted={() => {}}

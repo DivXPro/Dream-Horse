@@ -243,7 +243,7 @@ export function StageGlobalView({ dramas, fetchFn }: StageGlobalViewProps) {
 
   return (
     <div className="h-full overflow-auto">
-      <div className="mx-auto w-full max-w-6xl px-6 py-8 sm:px-10">
+      <div className="w-full px-6 py-8 sm:px-8 xl:px-12">
         <div className="mb-7">
           <p className="text-xs font-medium tracking-widest text-muted-foreground uppercase">DREAMLOOM STAGE</p>
           <h1 className="mt-2 text-2xl font-semibold tracking-tight">{t('stage.views.global.title')}</h1>
@@ -267,9 +267,13 @@ export function StageGlobalView({ dramas, fetchFn }: StageGlobalViewProps) {
             ) : scenes.length === 0 ? (
               <EmptyCatalog title={t('stage.views.global.noGlobalScenesTitle')} description={t('stage.views.global.noGlobalScenesDesc')} />
             ) : (
-              <div role="list" aria-label={t('stage.views.global.sceneListAria')} className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+              <div
+                role="list"
+                aria-label={t('stage.views.global.sceneListAria')}
+                className="grid gap-4 [grid-template-columns:repeat(auto-fit,minmax(min(100%,18rem),1fr))]"
+              >
                 {scenes.map((scene) => (
-                  <article key={scene.id} role="listitem" className="rounded-xl border bg-card p-5 shadow-sm">
+                  <article key={scene.id} role="listitem" className="min-w-0 rounded-xl border bg-card p-5 shadow-sm">
                     <div className="flex aspect-video items-center justify-center rounded-lg border bg-gradient-to-br from-muted to-background">
                       <Box className="size-9 text-muted-foreground" />
                     </div>
@@ -311,9 +315,13 @@ export function StageGlobalView({ dramas, fetchFn }: StageGlobalViewProps) {
                   {globalModels.length === 0 ? (
                     <EmptyCatalog title={t('stage.views.global.noGlobalModelsTitle')} description={t('stage.views.global.noGlobalModelsDesc')} />
                   ) : (
-                    <div role="list" aria-label={t('stage.views.global.modelListAria')} className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+                    <div
+                      role="list"
+                      aria-label={t('stage.views.global.modelListAria')}
+                      className="grid gap-3 [grid-template-columns:repeat(auto-fit,minmax(min(100%,18rem),1fr))]"
+                    >
                       {globalModels.map((entry) => (
-                        <article key={entry.id} role="listitem" className="rounded-xl border bg-card p-4">
+                        <article key={entry.id} role="listitem" className="min-w-0 rounded-xl border bg-card p-4">
                           <Package className="size-5 text-muted-foreground" />
                           <h3 className="mt-3 truncate font-medium">{entry.name}</h3>
                           <Button
@@ -338,9 +346,13 @@ export function StageGlobalView({ dramas, fetchFn }: StageGlobalViewProps) {
                   ) : ownedDramaModels.length === 0 ? (
                     <EmptyCatalog title={t('stage.views.global.noDramaModelsTitle')} description={t('stage.views.global.noDramaModelsDesc')} />
                   ) : (
-                    <div role="list" aria-label={t('stage.views.global.dramaModelListAria')} className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+                    <div
+                      role="list"
+                      aria-label={t('stage.views.global.dramaModelListAria')}
+                      className="grid gap-3 [grid-template-columns:repeat(auto-fit,minmax(min(100%,18rem),1fr))]"
+                    >
                       {ownedDramaModels.map((entry) => (
-                        <article key={entry.id} role="listitem" className="rounded-xl border bg-card p-4">
+                        <article key={entry.id} role="listitem" className="min-w-0 rounded-xl border bg-card p-4">
                           <Package className="size-5 text-muted-foreground" />
                           <h3 className="mt-3 truncate font-medium">{entry.name}</h3>
                           <Button

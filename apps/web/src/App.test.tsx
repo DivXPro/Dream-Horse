@@ -186,8 +186,44 @@ test('从工作区点击媒体集后停留在对应门户', async () => {
   fireEvent.click(await screen.findByRole('button', { name: '媒体集' }))
 
   await waitFor(() => expect(location.hash).toBe('#/media'))
-  expect(await screen.findByRole('heading', { name: '媒体集即将上线', level: 1 })).toBeInTheDocument()
+  expect(await screen.findByRole('heading', { name: '媒体集', level: 1 })).toBeInTheDocument()
+  expect(screen.getByRole('button', { name: '目录' })).toBeInTheDocument()
   expect(screen.queryByRole('heading', { name: '所有剧目', level: 1 })).not.toBeInTheDocument()
+})
+
+test('媒体集通过平铺目录打开套图并切换预览', async () => {
+  vi.stubGlobal('fetch', vi.fn(async (input: string) => {
+    if (input === '/api/media-library') return Response.json({
+      directories: [{ id: 'sets', name: null }],
+      entries: [
+        { id: 'single', title: '港口雨巷', dramaId: 'harbor', dramaName: '雾港', directoryIds: [],
+          members: [{ assetId: 'alley', role: null }] },
+        { id: 'kit', title: '旧车站', dramaId: 'harbor', dramaName: '雾港', directoryIds: ['sets'],
+          members: [{ assetId: 'station', role: 'main' }, { assetId: 'top', role: 'top_view' }] },
+      ],
+    })
+    return new Response(null, { status: 404 })
+  }))
+  try {
+    location.hash = '#/media'
+    render(<App />)
+    const singleAsset = await screen.findByRole('button', { name: '港口雨巷' })
+    expect(singleAsset.parentElement).toHaveClass(
+      'grid',
+      '[grid-template-columns:repeat(auto-fit,minmax(min(100%,15rem),1fr))]',
+    )
+    fireEvent.click(screen.getByRole('button', { name: '目录' }))
+    fireEvent.click(screen.getByRole('button', { name: /场景与道具/ }))
+    expect(screen.getByRole('heading', { name: '场景与道具' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '港口雨巷' })).not.toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: /旧车站/ }))
+    const preview = screen.getByRole('dialog', { name: '旧车站' })
+    const strip = within(preview).getByRole('group', { name: '套组图片' })
+    fireEvent.click(within(strip).getByRole('button', { name: '俯视图' }))
+    expect(within(preview).getByRole('img', { name: '俯视图' })).toHaveAttribute('src', '/api/dramas/harbor/assets/top')
+  } finally {
+    vi.unstubAllGlobals()
+  }
 })
 
 test('点击角色切换到角色区', async () => {

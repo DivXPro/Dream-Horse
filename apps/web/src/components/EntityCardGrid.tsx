@@ -116,6 +116,7 @@ export type EntityCardItem = {
   placeholderIcon?: LucideIcon
   imageUrl?: string
   previewImages?: readonly ImagePreviewItem[]
+  collectionTitle?: string
   imageHistory?: Partial<Record<ReplaceEntityImageCommand['slot'], EntityCardImageHistory>>
   look?: EntityCardLook
   topView?: EntityCardMultiView
@@ -765,6 +766,7 @@ export function EntityCard({
                       {...(item.previewImages !== undefined
                         ? { previewImages: item.previewImages }
                         : {})}
+                      {...(item.collectionTitle !== undefined ? { collectionTitle: item.collectionTitle } : {})}
                       {...(lookViewSwitcher !== undefined ? { badge: lookViewSwitcher } : {})}
                       {...(lookHoverActions !== undefined ? { actions: lookHoverActions } : {})}
                     />
@@ -787,6 +789,7 @@ export function EntityCard({
                     {...(item.previewImages !== undefined
                       ? { previewImages: item.previewImages }
                       : {})}
+                    {...(item.collectionTitle !== undefined ? { collectionTitle: item.collectionTitle } : {})}
                     {...(mainHoverActions !== undefined ? { actions: mainHoverActions } : {})}
                   />
                 ) : item.placeholderVariant === 'icon' ? (

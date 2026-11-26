@@ -1,4 +1,5 @@
 import type { ComponentProps, ReactNode } from 'react'
+import { cn } from '@/lib/utils'
 
 import { Button } from './button'
 import { Tooltip, TooltipContent, TooltipTrigger } from './tooltip'
@@ -35,6 +36,27 @@ function IconTooltipButton({
   )
 }
 
+function ImageOverlayButton({
+  tone = 'default',
+  className,
+  ...props
+}: Omit<IconTooltipButtonProps, 'size' | 'variant'> & { tone?: 'default' | 'confirm' }) {
+  return (
+    <IconTooltipButton
+      {...props}
+      size="icon-xs"
+      className={cn(
+        "size-[var(--image-action-size,1.5rem)] rounded-lg shadow-sm shadow-black/30 [&_svg:not([class*='size-'])]:size-3.5",
+        'focus-visible:ring-2 focus-visible:ring-white focus-visible:outline-1 focus-visible:outline-offset-2 focus-visible:outline-black',
+        tone === 'confirm'
+          ? 'border-black/30! bg-white/95! text-neutral-950! hover:bg-white!'
+          : 'border-0 bg-neutral-950/70! text-white! hover:bg-neutral-950/85!',
+        className,
+      )}
+    />
+  )
+}
+
 type IconTooltipLinkProps = Omit<ComponentProps<'a'>, 'aria-label' | 'children'> & {
   label: string
   tooltip?: ReactNode
@@ -63,4 +85,4 @@ function IconTooltipLink({
   )
 }
 
-export { IconTooltipButton, IconTooltipLink }
+export { IconTooltipButton, IconTooltipLink, ImageOverlayButton }

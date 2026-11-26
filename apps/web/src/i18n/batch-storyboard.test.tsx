@@ -243,7 +243,7 @@ describe('batch B5c storyboard/media i18n', () => {
     expect(screen.getByRole('tab', { name: 'Shot Table' })).toBeInTheDocument()
   })
 
-  test('en:PortalView 媒体集占位区块渲染英文', async () => {
+  test('en:PortalView 媒体集渲染英文', async () => {
     await getI18n().changeLanguage('en')
     render(
       <PortalView
@@ -253,17 +253,14 @@ describe('batch B5c storyboard/media i18n', () => {
         error={null}
         onOpenDrama={() => {}}
         onNewDrama={() => {}}
-        onBackToDramas={() => {}}
         onRetry={() => {}}
         onDramaRenamed={() => {}}
         onDramaDeleted={() => {}}
       />,
     )
-    expect(screen.getByText('Media library coming soon')).toBeInTheDocument()
-    expect(screen.getByText('Images')).toBeInTheDocument()
-    expect(screen.getByText('Video')).toBeInTheDocument()
-    expect(screen.getByText('Audio')).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'Back to all dramas' })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: 'Media Library' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'All assets' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Directories' })).toBeInTheDocument()
   })
 
   test('en 语言包模板插值变量集合与 zh 完全一致(storyboard/media)', () => {

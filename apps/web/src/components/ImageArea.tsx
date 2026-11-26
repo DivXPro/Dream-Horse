@@ -1,12 +1,14 @@
 import { useEffect, useImperativeHandle, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { CaretLeft as ChevronLeft, CaretRight as ChevronRight, DownloadSimple as Download, ArrowsOut as Expand, ImageBroken as ImageOff, X } from '@phosphor-icons/react'
+import { BookmarkSimple, CaretLeft as ChevronLeft, CaretRight as ChevronRight, DownloadSimple as Download, ArrowsOut as Expand, ImageBroken as ImageOff, X } from '@phosphor-icons/react'
 import { buttonVariants } from '@/components/ui/button'
-import { IconTooltipButton, IconTooltipLink } from '@/components/ui/icon-tooltip'
+import { IconTooltipButton, IconTooltipLink, ImageOverlayButton } from '@/components/ui/icon-tooltip'
 import { cn } from '@/lib/utils'
 import { useTranslation } from '@/i18n/index.js'
+import { dramaImageSource, type MediaRole } from '../media-library/api.js'
+import { CollectMediaDialog, type MediaCollection } from '../media-library/CollectMediaDialog.js'
 
-export type ImagePreviewItem = { url: string; alt: string }
+export type ImagePreviewItem = { url: string; alt: string; role?: MediaRole }
 
 /**
  * 预览浮层里的控件底色。遮罩恒为黑色,所以这里用白色透明层而不是 `background`
@@ -42,6 +44,8 @@ export type ImageAreaProps = {
   alt: string
   /** Optional ordered gallery used only by the lightbox. */
   previewImages?: readonly ImagePreviewItem[]
+  /** Identifies a related set, rather than a reel of alternate image versions. */
+  collectionTitle?: string
   showPreviewButton?: boolean
   /** Placeholder hint text; falls back to a built-in per-locale default. */
   placeholder?: string
@@ -78,6 +82,7 @@ export function ImageArea({
   actions,
   onImageLoad,
   previewImages,
+  collectionTitle,
   showPreviewButton = true,
 }: ImageAreaProps) {
   const { t } = useTranslation()
@@ -88,6 +93,7 @@ export function ImageArea({
   const [previewUrl, setPreviewUrl] = useState<string | null>(null)
   const [previewOpen, setPreviewOpen] = useState(false)
   const [closing, setClosing] = useState(false)
+  const [collection, setCollection] = useState<MediaCollection | null>(null)
   const imageRef = useRef<HTMLImageElement>(null)
   const overlayImgRef = useRef<HTMLImageElement>(null)
   const originRectRef = useRef<DOMRect | null>(null)
@@ -114,6 +120,30 @@ export function ImageArea({
 
   const previewIndex = resolveGalleryIndex(gallery, previewUrl)
   const currentPreview = gallery[previewIndex] ?? gallery[0]!
+  const source = previewOpen ? dramaImageSource(currentPreview.url) : null
+  const openCollection = () => {
+    if (!source) return
+    const members = new Map<string, { assetId: string; role?: MediaRole }>()
+    if (collectionTitle) {
+      for (const item of gallery) {
+        const member = dramaImageSource(item.url)
+        if (member?.dramaId === source.dramaId && !members.has(member.assetId)) {
+          members.set(member.assetId, { assetId: member.assetId, ...(item.role ? { role: item.role } : {}) })
+        }
+      }
+    }
+    setCollection({
+      dramaId: source.dramaId,
+      current: {
+        assetId: source.assetId,
+        title: currentPreview.alt.trim() || alt.trim() || t('media.library.untitled'),
+        ...(currentPreview.role ? { role: currentPreview.role } : {}),
+      },
+      ...(collectionTitle && members.size > 1
+        ? { set: { title: collectionTitle, members: Array.from(members.values()) } }
+        : {}),
+    })
+  }
   const hasGallery = gallery.length > 1
 
   const openPreview = () => {
@@ -154,7 +184,7 @@ export function ImageArea({
 
   // Escape closes the lightbox.
   useEffect(() => {
-    if (!previewOpen) return
+    if (!previewOpen || collection) return
     const onKey = (event: KeyboardEvent) => {
       if (event.key === 'Escape') requestClose()
       if (event.key === 'ArrowLeft') goPrevious()
@@ -162,7 +192,7 @@ export function ImageArea({
     }
     document.addEventListener('keydown', onKey)
     return () => document.removeEventListener('keydown', onKey)
-  }, [previewOpen, closing])
+  }, [previewOpen, closing, collection])
 
   // FLIP: on open, pin the lightbox image back onto the card image's rect,
   // then release it to its centered layout with a transform transition. The
@@ -233,7 +263,8 @@ export function ImageArea({
   return (
     <div
       data-testid="image-area"
-      className={cn('group relative flex items-center justify-center bg-muted', className)}
+      tabIndex={imageUrl && showPreviewButton ? -1 : undefined}
+      className={cn('group group/image-actions relative flex items-center justify-center bg-muted', className)}
       onClick={onClick}
     >
       {badge}
@@ -259,17 +290,17 @@ export function ImageArea({
       )}
       {actions}
       {imageUrl && showPreviewButton && (
-        <IconTooltipButton
+        <ImageOverlayButton
           data-image-preview=""
           label={t('media.imageArea.preview')}
-          className="nodrag absolute right-2 top-2 bg-black/50! text-white opacity-0 transition-opacity hover:bg-black/50! hover:text-white/60! group-hover:opacity-100 focus-visible:opacity-100"
+          className="nodrag image-hover-action absolute right-2 top-2"
           onClick={(event) => {
             event.stopPropagation()
             openPreview()
           }}
         >
           <Expand />
-        </IconTooltipButton>
+        </ImageOverlayButton>
       )}
 
       {previewOpen &&
@@ -311,6 +342,16 @@ export function ImageArea({
                 )}
               />
               <div className="flex shrink-0 flex-col gap-2">
+                {source && (
+                  <IconTooltipButton
+                    size="icon-xl"
+                    label={t('media.library.collect')}
+                    className={cn(previewControlClass, 'pointer-events-auto')}
+                    onClick={openCollection}
+                  >
+                    <BookmarkSimple />
+                  </IconTooltipButton>
+                )}
                 <IconTooltipLink
                   label={t('media.imageArea.download')}
                   className={cn(
@@ -361,6 +402,7 @@ export function ImageArea({
                 </IconTooltipButton>
               </>
             )}
+            {collection && <CollectMediaDialog collection={collection} onClose={() => setCollection(null)} />}
           </div>,
           document.body,
         )}

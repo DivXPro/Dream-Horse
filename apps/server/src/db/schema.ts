@@ -251,6 +251,45 @@ export const entityImageVersions = sqliteTable('entity_image_versions', {
   index('entity_image_versions_asset_idx').on(t.assetId),
 ])
 
+export const mediaDirectories = sqliteTable('media_directories', {
+  dramaId: text('dramaId').notNull(),
+  userId: text('userId').notNull(),
+  id: text('id').notNull(),
+  name: text('name').notNull(),
+  archived: integer('archived', { mode: 'boolean' }).notNull().default(false),
+  createdAt: integer('createdAt').notNull(),
+}, (t) => [primaryKey({ columns: [t.dramaId, t.userId, t.id] })])
+
+export const mediaEntries = sqliteTable('media_entries', {
+  id: text('id').primaryKey(),
+  dramaId: text('dramaId').notNull().references(() => dramas.id, { onDelete: 'cascade' }),
+  userId: text('userId').notNull(),
+  title: text('title').notNull(),
+  createdAt: integer('createdAt').notNull(),
+}, (t) => [index('media_entries_user_idx').on(t.userId, t.createdAt), index('media_entries_drama_idx').on(t.dramaId)])
+
+export const mediaEntryAssets = sqliteTable('media_entry_assets', {
+  dramaId: text('dramaId').notNull(),
+  userId: text('userId').notNull(),
+  entryId: text('entryId').notNull().references(() => mediaEntries.id, { onDelete: 'cascade' }),
+  assetId: text('assetId').notNull().references(() => assets.id, { onDelete: 'cascade' }),
+  role: text('role', { enum: ['frontal', 'reference', 'three_view', 'main', 'top_view', 'multi_view'] }),
+  position: integer('position').notNull(),
+}, (t) => [
+  primaryKey({ columns: [t.entryId, t.assetId] }),
+  index('media_entry_assets_asset_idx').on(t.assetId),
+])
+
+export const mediaDirectoryEntries = sqliteTable('media_directory_entries', {
+  dramaId: text('dramaId').notNull(),
+  userId: text('userId').notNull(),
+  directoryId: text('directoryId').notNull(),
+  entryId: text('entryId').notNull().references(() => mediaEntries.id, { onDelete: 'cascade' }),
+}, (t) => [
+  primaryKey({ columns: [t.entryId, t.directoryId] }),
+  index('media_directory_entries_user_idx').on(t.userId, t.directoryId),
+])
+
 export const VIDEO_GEN_JOB_STATUSES = [
   'queued',
   'preparing_subject',

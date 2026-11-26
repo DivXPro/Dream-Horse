@@ -4,6 +4,21 @@
 
 @custom-variant dark (&:is(.dark *));
 
+@utility image-hover-action {
+    @apply pointer-events-none opacity-0 transition-opacity;
+    @variant group-hover/image-actions {
+        @apply pointer-events-auto opacity-100;
+    }
+    @variant group-has-focus-visible/image-actions {
+        @apply pointer-events-auto opacity-100;
+    }
+    @media (hover: none) {
+        @variant group-focus-within/image-actions {
+            @apply pointer-events-auto opacity-100;
+        }
+    }
+}
+
 @theme inline {
     --font-heading: var(--font-sans);
     --font-sans: var(--font-sans);

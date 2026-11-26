@@ -7,6 +7,100 @@ import { ImageArea } from '../src/components/ImageArea.js'
 const renderArea = (over: Partial<Parameters<typeof ImageArea>[0]> = {}) =>
   render(<ImageArea imageUrl={null} alt="SHOT 01" {...over} />)
 
+test('从图片预览把当前套图放进媒体集目录', async () => {
+  const user = userEvent.setup()
+  const fetch = vi.fn(async (_url: string, _init?: RequestInit) => new Response(JSON.stringify({
+    directories: [{ id: 'rain', name: '雨夜' }, { id: 'sets', name: '布景' }],
+  }), { status: 201 }))
+  vi.stubGlobal('fetch', fetch)
+  try {
+    const source = '/api/dramas/harbor/assets/'
+    renderArea({
+      imageUrl: source + 'front',
+      collectionTitle: '雨衣造型',
+      previewImages: [
+        { url: source + 'front', alt: '正面照', role: 'frontal' },
+        { url: source + 'turn', alt: '三视图', role: 'three_view' },
+      ],
+    })
+    fireEvent.click(screen.getByRole('button', { name: '预览图片' }))
+    fireEvent.click(screen.getByRole('button', { name: '加入媒体集' }))
+    const dialog = screen.getByRole('dialog', { name: '加入媒体集' })
+    expect(dialog.querySelector('select')).toBeNull()
+    await user.click(within(dialog).getByRole('button', { name: '整套图片' }))
+    const search = within(dialog).getByRole('searchbox', { name: '搜索目录' })
+    await user.type(search, '雨')
+    await user.click(await within(dialog).findByRole('button', { name: '雨夜' }))
+    expect(within(dialog).queryByRole('button', { name: '布景' })).not.toBeInTheDocument()
+    await user.clear(search)
+    await user.click(within(dialog).getByRole('button', { name: '布景' }))
+    expect(within(dialog).getByRole('button', { name: '雨夜' })).toHaveAttribute('aria-pressed', 'true')
+    fireEvent.click(within(dialog).getByRole('button', { name: '确认收录' }))
+    await waitFor(() => expect(fetch).toHaveBeenCalledWith('/api/dramas/harbor/media-library', expect.objectContaining({
+      method: 'POST',
+      body: JSON.stringify({
+        title: '雨衣造型',
+        members: [{ assetId: 'front', role: 'frontal' }, { assetId: 'turn', role: 'three_view' }],
+        directoryIds: ['rain', 'sets'],
+      }),
+    })))
+  } finally {
+    vi.unstubAllGlobals()
+  }
+})
+
+test('图片版本预览只收录当前显示的素材', async () => {
+  const fetch = vi.fn(async () => Response.json({ directories: [] }))
+  vi.stubGlobal('fetch', fetch)
+  try {
+    const source = '/api/dramas/harbor/assets/'
+    renderArea({
+      imageUrl: source + 'v1',
+      previewImages: [{ url: source + 'v1', alt: '版本 1' }, { url: source + 'v2', alt: '版本 2' }],
+    })
+    fireEvent.click(screen.getByRole('button', { name: '预览图片' }))
+    fireEvent.keyDown(document, { key: 'ArrowRight' })
+    fireEvent.click(screen.getByRole('button', { name: '加入媒体集' }))
+    const dialog = screen.getByRole('dialog', { name: '加入媒体集' })
+    const submit = within(dialog).getByRole('button', { name: '确认收录' })
+    await waitFor(() => expect(submit).toBeEnabled())
+    expect(within(dialog).queryByLabelText('收录范围')).not.toBeInTheDocument()
+    fireEvent.click(submit)
+    await waitFor(() => expect(fetch).toHaveBeenCalledWith('/api/dramas/harbor/media-library', expect.objectContaining({
+      body: JSON.stringify({ title: '版本 2', members: [{ assetId: 'v2' }] }),
+    })))
+  } finally {
+    vi.unstubAllGlobals()
+  }
+})
+
+test('新建目录后在收录弹窗中自动选中该目录', async () => {
+  const user = userEvent.setup()
+  const fetch = vi.fn(async (_url: string, init?: RequestInit) => init?.method === 'POST'
+    ? Response.json({ id: 'new-folder', name: '雨巷' })
+    : Response.json({ directories: [] }))
+  vi.stubGlobal('fetch', fetch)
+  try {
+    renderArea({ imageUrl: '/api/dramas/harbor/assets/alley' })
+    await user.click(screen.getByRole('button', { name: '预览图片' }))
+    await user.click(screen.getByRole('button', { name: '加入媒体集' }))
+    const dialog = within(screen.getByRole('dialog', { name: '加入媒体集' }))
+    const create = dialog.getByRole('button', { name: '新建目录' })
+    await waitFor(() => expect(create).toBeEnabled())
+    await user.click(create)
+    await user.type(dialog.getByLabelText('目录名称'), '雨巷')
+    await user.click(dialog.getByRole('button', { name: '保存' }))
+    const directory = await dialog.findByRole('button', { name: '雨巷' })
+    expect(directory).toHaveAttribute('aria-pressed', 'true')
+    await user.click(dialog.getByRole('button', { name: '确认收录' }))
+    expect(fetch).toHaveBeenCalledWith('/api/dramas/harbor/media-library', expect.objectContaining({
+      body: JSON.stringify({ title: 'SHOT 01', members: [{ assetId: 'alley' }], directoryIds: ['new-folder'] }),
+    }))
+  } finally {
+    vi.unstubAllGlobals()
+  }
+})
+
 test('placeholder shows when there is no image; default and custom text', () => {
   const { rerender } = renderArea()
   expect(screen.getByText('尚无分镜图')).toBeInTheDocument()
@@ -56,13 +150,10 @@ test('preview button only appears when an image exists', () => {
   expect(screen.getByRole('button', { name: '预览图片' })).toBeInTheDocument()
 })
 
-test('preview button is hover-only: hidden until the area is hovered', () => {
+test('preview uses the image area as its hover and focus surface', () => {
   renderArea({ imageUrl: '/api/assets/asset_1' })
-  expect(screen.getByTestId('image-area')).toHaveClass('group')
-  expect(screen.getByRole('button', { name: '预览图片' })).toHaveClass(
-    'opacity-0',
-    'group-hover:opacity-100',
-  )
+  expect(screen.getByTestId('image-area')).toHaveClass('group/image-actions')
+  expect(screen.getByRole('button', { name: '预览图片' })).toHaveClass('image-hover-action')
 })
 
 test('preview button shows its action-name tooltip on hover', async () => {

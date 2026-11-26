@@ -1,6 +1,6 @@
 import { and, eq, notInArray, notExists, or } from 'drizzle-orm'
 import type { Db } from '../db/index.js'
-import { assets, characterLookAssets, characters, entityImageVersions, sets, props } from '../db/schema.js'
+import { assets, characterLookAssets, characters, entityImageVersions, mediaEntryAssets, sets, props } from '../db/schema.js'
 import type { AssetType } from './assets.js'
 import type { ObjectStorage } from './types.js'
 
@@ -9,7 +9,7 @@ const documentAssetTypes: AssetType[] = ['storyboard_shot', 'production_shot', '
 
 export function assetRetentionMessage(type: AssetType): string {
   if (documentAssetTypes.includes(type)) return 'production and storyboard assets are owned by the drama document and cannot be deleted here'
-  return 'asset is still referenced by a character, set or prop'
+  return 'asset is still referenced by a character, set, prop or media library entry'
 }
 
 /**
@@ -27,6 +27,7 @@ export async function deleteUnreferencedAsset(db: Db, assetId: string, dramaId?:
     notExists(db.select({ id: props.id }).from(props).where(eq(props.imageAssetId, assetId))),
     notExists(db.select({ id: characterLookAssets.id }).from(characterLookAssets).where(eq(characterLookAssets.assetId, assetId))),
     notExists(db.select({ id: entityImageVersions.assetId }).from(entityImageVersions).where(eq(entityImageVersions.assetId, assetId))),
+    notExists(db.select({ id: mediaEntryAssets.assetId }).from(mediaEntryAssets).where(eq(mediaEntryAssets.assetId, assetId))),
   )).returning({ id: assets.id })
   return deleted.length > 0
 }

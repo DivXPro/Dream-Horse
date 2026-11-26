@@ -169,7 +169,12 @@ describe('StageGlobalView', () => {
     vi.mocked(importStageScene).mockResolvedValue(sceneDocument(scene))
     render(<StageGlobalView dramas={dramas} />)
 
-    fireEvent.click(await screen.findByRole('button', { name: '导入场景 公共码头' }))
+    const importButton = await screen.findByRole('button', { name: '导入场景 公共码头' })
+    expect(screen.getByRole('list', { name: '全局场景列表' })).toHaveClass(
+      'grid',
+      '[grid-template-columns:repeat(auto-fit,minmax(min(100%,18rem),1fr))]',
+    )
+    fireEvent.click(importButton)
     const dialog = await screen.findByRole('dialog', { name: '导入场景到剧目' })
     fireEvent.click(within(dialog).getByRole('combobox', { name: '目标剧目' }))
     const option = await screen.findByRole('option', { name: '剧本二' })
@@ -192,6 +197,10 @@ describe('StageGlobalView', () => {
 
     fireEvent.click(await screen.findByRole('tab', { name: '模型' }))
     fireEvent.click(await screen.findByRole('button', { name: '导入模型 公共椅子' }))
+    expect(screen.getByRole('list', { name: '全局模型列表' })).toHaveClass(
+      'grid',
+      '[grid-template-columns:repeat(auto-fit,minmax(min(100%,18rem),1fr))]',
+    )
     await waitFor(() => expect(importStageLibraryEntry).toHaveBeenCalledWith(
       expect.objectContaining({ dramaId: 'w1' }),
       'global_model',

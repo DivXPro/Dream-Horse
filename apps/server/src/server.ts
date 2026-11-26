@@ -13,6 +13,7 @@ import { stageRoutes } from './routes/stage.js'
 import { stageLibraryRoutes } from './routes/stageLibrary.js'
 import { entityRoutes } from './routes/entities.js'
 import { assetRoutes } from './routes/assets.js'
+import { mediaLibraryRoutes } from './routes/media-library.js'
 import { imageGenRoutes } from './routes/imagegen.js'
 import { videoGenRoutes } from './routes/videogen.js'
 import { generationJobRoutes } from './routes/generationJobs.js'
@@ -247,6 +248,7 @@ export async function buildServer(opts: BuildServerOptions): Promise<FastifyInst
   await app.register(stageLibraryRoutes)
   await app.register(entityRoutes)
   await app.register(assetRoutes, { maxUploadBytes: opts.maxUploadBytes })
+  await app.register(mediaLibraryRoutes)
   await app.register(eventRoutes)
   await app.register(historyRoutes)
   await app.register(imageGenRoutes)

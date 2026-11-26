@@ -19,7 +19,7 @@ function renderPortal(
   const onOpenDrama = vi.fn()
   const onNewDrama = vi.fn()
   render(<PortalView mode="dramas" dramas={items} loading={false} error={null}
-    onOpenDrama={onOpenDrama} onNewDrama={onNewDrama} onBackToDramas={vi.fn()}
+    onOpenDrama={onOpenDrama} onNewDrama={onNewDrama}
     onRetry={vi.fn()} onDramaRenamed={onDramaRenamed}
     onDramaDeleted={onDramaDeleted} />)
   return { onOpenDrama, onNewDrama, onDramaRenamed, onDramaDeleted }
@@ -57,10 +57,13 @@ test('labels each card with its medium at the top', () => {
   expect(screen.getByText('电影')).toBeInTheDocument()
 })
 
-test('renders a book-card grid and opens a script only from the card body', async () => {
+test('renders a full-width elastic card grid and opens a script only from the card body', async () => {
   const { onOpenDrama } = renderPortal()
   const grid = screen.getByRole('list', { name: '剧目卡片列表' })
-  expect(grid).toHaveClass('grid', 'grid-cols-2')
+  expect(grid).toHaveClass(
+    'grid',
+    '[grid-template-columns:repeat(auto-fit,minmax(min(100%,14rem),1fr))]',
+  )
   fireEvent.click(screen.getByRole('button', { name: '打开剧目 暗河' }))
   expect(onOpenDrama).toHaveBeenCalledWith('w1')
   fireEvent.click(screen.getByRole('button', { name: '剧目 暗河 操作' }))

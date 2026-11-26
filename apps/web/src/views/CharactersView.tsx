@@ -136,13 +136,13 @@ export function CharactersView() {
         const threeViewAssetId = characterLookAssetId(character, 'three_view')
         const previewImages = [
           ...(character.avatarAssetId !== undefined
-            ? [{ url: assetStore.url(character.avatarAssetId), alt: character.name }]
+            ? [{ url: assetStore.url(character.avatarAssetId), alt: character.name, role: 'frontal' as const }]
             : []),
           ...(referenceAssetId !== undefined
-            ? [{ url: assetStore.url(referenceAssetId), alt: t('script.mentionCard.stylingAlt', { name: character.name }) }]
+            ? [{ url: assetStore.url(referenceAssetId), alt: t('script.mentionCard.stylingAlt', { name: character.name }), role: 'reference' as const }]
             : []),
           ...(threeViewAssetId !== undefined
-            ? [{ url: assetStore.url(threeViewAssetId), alt: t('script.mentionCard.threeViewAlt', { name: character.name }) }]
+            ? [{ url: assetStore.url(threeViewAssetId), alt: t('script.mentionCard.threeViewAlt', { name: character.name }), role: 'three_view' as const }]
             : []),
         ]
         return {
@@ -161,6 +161,7 @@ export function CharactersView() {
           ],
           placeholderColor: presetHex(character.color),
           previewImages,
+          collectionTitle: character.look?.name ? `${character.name} · ${character.look.name}` : character.name,
           look: {
             ...(character.look?.stylingNote !== undefined ? { note: character.look.stylingNote } : {}),
             // 卡片上直接编辑服化道描述:停顿自动保存,语义与抽屉一致(空串删字段)。
