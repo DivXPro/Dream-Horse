@@ -4,6 +4,15 @@
 
 @custom-variant dark (&:is(.dark *));
 
+@utility catalog-card-grid {
+    --catalog-card-gap: 1rem;
+    display: grid;
+    gap: var(--catalog-card-gap);
+    min-width: calc(40rem + 3 * var(--catalog-card-gap));
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    grid-template-columns: repeat(auto-fill, minmax(min(14rem, calc((100% - 3 * var(--catalog-card-gap)) / 4)), 1fr));
+}
+
 @utility image-hover-action {
     @apply pointer-events-none opacity-0 transition-opacity;
     @variant group-hover/image-actions {

@@ -61,10 +61,12 @@ function errorMessage(error: unknown, t: TFunction): string {
 
 function EmptyCatalog({ title, description }: { title: string; description: string }) {
   return (
-    <div className="rounded-xl border border-dashed bg-card/50 px-5 py-12 text-center">
-      <Package className="mx-auto size-7 text-muted-foreground" />
-      <p className="mt-3 text-sm font-medium">{title}</p>
-      <p className="mt-1 text-xs text-muted-foreground">{description}</p>
+    <div className="catalog-card-grid">
+      <div className="rounded-xl border border-dashed bg-card/50 px-5 py-12 text-center">
+        <Package className="mx-auto size-7 text-muted-foreground" />
+        <p className="mt-3 text-sm font-medium">{title}</p>
+        <p className="mt-1 text-xs text-muted-foreground">{description}</p>
+      </div>
     </div>
   )
 }
@@ -270,7 +272,7 @@ export function StageGlobalView({ dramas, fetchFn }: StageGlobalViewProps) {
               <div
                 role="list"
                 aria-label={t('stage.views.global.sceneListAria')}
-                className="grid gap-4 [grid-template-columns:repeat(auto-fit,minmax(min(100%,18rem),1fr))]"
+                className="catalog-card-grid"
               >
                 {scenes.map((scene) => (
                   <article key={scene.id} role="listitem" className="min-w-0 rounded-xl border bg-card p-5 shadow-sm">
@@ -318,7 +320,7 @@ export function StageGlobalView({ dramas, fetchFn }: StageGlobalViewProps) {
                     <div
                       role="list"
                       aria-label={t('stage.views.global.modelListAria')}
-                      className="grid gap-3 [grid-template-columns:repeat(auto-fit,minmax(min(100%,18rem),1fr))]"
+                      className="catalog-card-grid"
                     >
                       {globalModels.map((entry) => (
                         <article key={entry.id} role="listitem" className="min-w-0 rounded-xl border bg-card p-4">
@@ -349,7 +351,7 @@ export function StageGlobalView({ dramas, fetchFn }: StageGlobalViewProps) {
                     <div
                       role="list"
                       aria-label={t('stage.views.global.dramaModelListAria')}
-                      className="grid gap-3 [grid-template-columns:repeat(auto-fit,minmax(min(100%,18rem),1fr))]"
+                      className="catalog-card-grid"
                     >
                       {ownedDramaModels.map((entry) => (
                         <article key={entry.id} role="listitem" className="min-w-0 rounded-xl border bg-card p-4">

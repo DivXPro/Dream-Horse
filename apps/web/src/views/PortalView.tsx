@@ -105,7 +105,7 @@ export function PortalView({
             <div
               role="list"
               aria-label={t('media.portal.listAria')}
-              className="grid gap-4 [grid-template-columns:repeat(auto-fit,minmax(min(100%,14rem),1fr))]"
+              className="catalog-card-grid"
             >
               <article role="listitem" className="min-w-0">
                 <button

@@ -45,8 +45,10 @@ test('removes search and creates a script from the empty card', () => {
 
 test('shows the create card when there are no scripts', () => {
   renderPortal(vi.fn(), [])
-  expect(screen.getByRole('list', { name: '剧目卡片列表' })).toBeInTheDocument()
-  expect(screen.getByRole('button', { name: '新建剧目' })).toBeInTheDocument()
+  const grid = screen.getByRole('list', { name: '剧目卡片列表' })
+  expect(grid).toHaveClass('catalog-card-grid')
+  expect(within(grid).getAllByRole('listitem')).toHaveLength(1)
+  expect(within(grid).getByRole('button', { name: '新建剧目' })).toBeInTheDocument()
 })
 
 test('labels each card with its medium at the top', () => {
@@ -58,13 +60,18 @@ test('labels each card with its medium at the top', () => {
   expect(screen.getByText('电影')).toBeInTheDocument()
 })
 
-test('renders a full-width elastic card grid and opens a script only from the card body', async () => {
-  const { onOpenDrama } = renderPortal()
+test('keeps four card slots with only three cards', () => {
+  renderPortal(vi.fn(), [
+    ...dramas,
+    { id: 'w2', name: '长夜', createdAt: 2 },
+  ])
   const grid = screen.getByRole('list', { name: '剧目卡片列表' })
-  expect(grid).toHaveClass(
-    'grid',
-    '[grid-template-columns:repeat(auto-fit,minmax(min(100%,14rem),1fr))]',
-  )
+  expect(within(grid).getAllByRole('listitem')).toHaveLength(3)
+  expect(grid).toHaveClass('catalog-card-grid')
+})
+
+test('opens a script only from the card body', async () => {
+  const { onOpenDrama } = renderPortal()
   fireEvent.click(screen.getByRole('button', { name: '打开剧目 暗河' }))
   expect(onOpenDrama).toHaveBeenCalledWith('w1')
   fireEvent.click(screen.getByRole('button', { name: '剧目 暗河 操作' }))

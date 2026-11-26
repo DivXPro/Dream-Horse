@@ -170,10 +170,7 @@ describe('StageGlobalView', () => {
     render(<StageGlobalView dramas={dramas} />)
 
     const importButton = await screen.findByRole('button', { name: '导入场景 公共码头' })
-    expect(screen.getByRole('list', { name: '全局场景列表' })).toHaveClass(
-      'grid',
-      '[grid-template-columns:repeat(auto-fit,minmax(min(100%,18rem),1fr))]',
-    )
+    expect(screen.getByRole('list', { name: '全局场景列表' })).toHaveClass('catalog-card-grid')
     fireEvent.click(importButton)
     const dialog = await screen.findByRole('dialog', { name: '导入场景到剧目' })
     fireEvent.click(within(dialog).getByRole('combobox', { name: '目标剧目' }))
@@ -197,10 +194,11 @@ describe('StageGlobalView', () => {
 
     fireEvent.click(await screen.findByRole('tab', { name: '模型' }))
     fireEvent.click(await screen.findByRole('button', { name: '导入模型 公共椅子' }))
-    expect(screen.getByRole('list', { name: '全局模型列表' })).toHaveClass(
-      'grid',
-      '[grid-template-columns:repeat(auto-fit,minmax(min(100%,18rem),1fr))]',
-    )
+    for (const name of ['全局模型列表', '剧目模型列表']) {
+      const grid = await screen.findByRole('list', { name })
+      expect(grid).toHaveClass('catalog-card-grid')
+      expect(within(grid).getAllByRole('listitem')).toHaveLength(1)
+    }
     await waitFor(() => expect(importStageLibraryEntry).toHaveBeenCalledWith(
       expect.objectContaining({ dramaId: 'w1' }),
       'global_model',
@@ -213,6 +211,19 @@ describe('StageGlobalView', () => {
       expect.objectContaining({ dramaId: 'w1' }),
       'local_model',
     ))
+  })
+
+  test('keeps empty model states in a single catalog slot', async () => {
+    vi.mocked(createHttpLibrarySource).mockReturnValue({
+      listEntries: vi.fn().mockResolvedValue([]),
+    } as never)
+    render(<StageGlobalView dramas={dramas} />)
+
+    fireEvent.click(await screen.findByRole('tab', { name: '模型' }))
+    for (const title of ['还没有全局模型', '当前剧目还没有模型']) {
+      const empty = await screen.findByText(title)
+      expect(empty.closest('.catalog-card-grid')?.childElementCount).toBe(1)
+    }
   })
 
   test('filters global entries out of mixed aggregated drama responses', async () => {
