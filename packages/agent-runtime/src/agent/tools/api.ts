@@ -61,7 +61,7 @@ export interface AgentApi {
   getImageJob(id: string): Promise<ApiResult<GenerationJob>>
   getVideoJob(id: string): Promise<ApiResult<GenerationJob>>
   listAttachments(sessionId: string): Promise<ApiResult<AttachmentMetadata[]>>
-  readAttachmentContent(sessionId: string, id: string): Promise<ApiResult<AttachmentContent>>
+  readAttachmentContent(sessionId: string, id: string, signal?: AbortSignal): Promise<ApiResult<AttachmentContent>>
 }
 
 /** 工具返回给模型的统一错误文案(模型拿着它自我纠正)。 */
@@ -189,8 +189,11 @@ export function createAgentApi(dramaId: string, fetchRoute: (path: string, init?
       mapOk(await call<{ attachments: AttachmentMetadata[] }>(
         'GET', `/agent/sessions/${encodeURIComponent(sessionId)}/attachments`,
       ), (value) => value.attachments),
-    readAttachmentContent: async (sessionId, id) => {
-      const response = await fetchRoute(attachmentPath({ dramaId, sessionId }, id), { method: 'GET' })
+    readAttachmentContent: async (sessionId, id, signal) => {
+      const response = await fetchRoute(attachmentPath({ dramaId, sessionId }, id), {
+        method: 'GET',
+        ...(signal ? { signal } : {}),
+      })
       if (!response.ok) return failure(response)
       const disposition = response.headers.get('content-disposition')
       const filename = disposition ? /filename\*=UTF-8''([^;]*)/i.exec(disposition)?.[1] : undefined

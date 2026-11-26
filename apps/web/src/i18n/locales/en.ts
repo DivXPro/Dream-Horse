@@ -506,6 +506,8 @@ export const en: typeof zhCN = {
     attachment: {
       fallbackName: 'Attachment',
       uploading: 'Uploading',
+      pdfReading: 'Reading PDF…',
+      pdfRecognizing: 'Recognizing PDF pages {{pages}} / {{total}}',
       retry: 'Retry {{name}}',
       remove: 'Remove {{name}}',
     },

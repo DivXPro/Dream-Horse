@@ -1,9 +1,10 @@
 import { createId } from '@dreamloom/script-core'
 import type { CameraAgentCapability, CameraAgentExecutor, DramaContentLanguage } from '@dreamloom/script-core'
-import { convertToModelMessages, safeValidateUIMessages, stepCountIs, streamText, toUIMessageStream } from 'ai'
+import { convertToModelMessages, createUIMessageStream, safeValidateUIMessages, stepCountIs, streamText, toUIMessageStream } from 'ai'
 import type { UIMessage, UIMessageChunk } from 'ai'
 import { resolveAgentAttachmentMessages } from './agent/attachments/message-conversion.js'
 import type { OcrManager } from './agent/attachments/ocr/manager.js'
+import type { PdfProgress } from './agent/attachments/pdf.js'
 import { AgentAttachmentError } from './agent/attachments/types.js'
 import type { AgentAttachmentLimits, AttachmentScope } from './agent/attachments/types.js'
 import type { AgentLlmEnvConfig, AgentLlmProvider } from './agent/llm/types.js'
@@ -72,7 +73,13 @@ export function createAgentRuntime(options: AgentRuntimeOptions) {
   const writeSession = serialByKey()
   const scopeKey = ({ dramaId, userId, sessionId }: AgentSessionScope) => JSON.stringify([dramaId, userId, sessionId])
 
-  function createTools(input: AgentExecutionContext, agentMessageId: string, instruction?: string, cameraStudio?: CameraAgentExecutor) {
+  function createTools(
+    input: AgentExecutionContext,
+    agentMessageId: string,
+    instruction?: string,
+    cameraStudio?: CameraAgentExecutor,
+    onPdfProgress?: (progress: PdfProgress) => void,
+  ) {
     const { scope, agentApi, listAssets, locale, contentLanguage } = input
     return buildAgentTools({
       agentApi,
@@ -80,7 +87,11 @@ export function createAgentRuntime(options: AgentRuntimeOptions) {
       locale,
       ...(contentLanguage ? { contentLanguage } : {}),
       ...(skillsDir ? { agentSkillsDir: skillsDir } : {}),
-      ...(ocr ? { attachmentContext: { sessionId: scope.sessionId, ocr } } : {}),
+      ...(ocr ? {
+        attachmentContext: {
+          sessionId: scope.sessionId, ocr, ...(onPdfProgress ? { onPdfProgress } : {}),
+        },
+      } : {}),
       ...(cameraStudio ? { cameraStudio } : {}),
       executeScript: bindScriptTools({
         dramaId: scope.dramaId,
@@ -147,8 +158,9 @@ export function createAgentRuntime(options: AgentRuntimeOptions) {
       const instruction = userMessage.parts.flatMap((part) => part.type === 'text' ? [part.text] : []).join('\n').trim()
       const cameraPreview = cameraStudio && provider.capabilities.nativeFileMediaTypes?.includes('image/png')
         ? createCameraPreviewTurn(cameraStudio, locale) : undefined
+      let reportPdfProgress: ((progress: PdfProgress) => void) | undefined
       const tools = {
-        ...createTools(input, agentMessageId, instruction, cameraStudio),
+        ...createTools(input, agentMessageId, instruction, cameraStudio, (progress) => reportPdfProgress?.(progress)),
         ...(cameraPreview && { preview_camera_studio_frames: cameraPreview.tool }),
       }
       const controller = new AbortController()
@@ -215,7 +227,15 @@ export function createAgentRuntime(options: AgentRuntimeOptions) {
         },
       }))
       try {
-        await consume(stream)
+        await consume(createUIMessageStream({
+          execute({ writer }) {
+            reportPdfProgress = (progress) => {
+              if (!signal.aborted) writer.write({ type: 'data-pdf-progress', data: progress, transient: true })
+            }
+            writer.merge(stream)
+          },
+          onError: () => 'An error occurred.',
+        }))
       } finally {
         controller.abort()
         cameraPreview?.clear()

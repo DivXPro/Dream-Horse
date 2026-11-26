@@ -17,6 +17,7 @@ function recognizePage(
   timeoutMs: number,
   png: Buffer,
   spawnImpl: SpawnImpl,
+  signal?: AbortSignal,
 ): Promise<string | null> {
   return new Promise((resolve, reject) => {
     let settled = false
@@ -36,6 +37,7 @@ function recognizePage(
       child = spawnImpl(command, args, {
         timeout: timeoutMs,
         stdio: ['pipe', 'pipe', 'pipe'],
+        ...(signal ? { signal, killSignal: 'SIGKILL' as const } : {}),
       })
     } catch (error) {
       fail(error)
@@ -47,7 +49,9 @@ function recognizePage(
     child.stdout?.on('data', (chunk: string | Buffer) => {
       output += chunk.toString()
     })
-    child.on('error', fail)
+    child.on('error', (error) => {
+      if (!signal?.aborted) fail(error)
+    })
     child.on('close', (code) => {
       finish(code === 0 ? output : null)
     })
@@ -73,11 +77,13 @@ export function createVisionEngine(opts: {
 
   return {
     id: 'vision',
-    async recognize(pages: OcrPage[]): Promise<(string | null)[]> {
+    async recognize(pages: OcrPage[], signal?: AbortSignal): Promise<(string | null)[]> {
       const results: (string | null)[] = []
       for (const page of pages) {
-        results.push(await recognizePage(opts.command, args, timeoutMs, page.png, spawnImpl))
+        signal?.throwIfAborted()
+        results.push(await recognizePage(opts.command, args, timeoutMs, page.png, spawnImpl, signal))
       }
+      signal?.throwIfAborted()
       return results
     },
   }

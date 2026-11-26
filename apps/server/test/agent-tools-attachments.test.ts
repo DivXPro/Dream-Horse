@@ -1,10 +1,13 @@
 import { afterAll, beforeAll, expect, test, vi } from 'vitest'
-import type { Tool } from 'ai'
+import { simulateReadableStream } from 'ai'
+import type { Tool, UIMessageChunk } from 'ai'
+import { MockLanguageModelV3 } from 'ai/test'
 import type { FastifyInstance } from 'fastify'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { AgentSessionsStore } from '../src/agent/sessions.js'
+import { createAgentRuntime } from '@dreamloom/agent-runtime'
 import { OcrManager } from '@dreamloom/agent-runtime/agent/attachments/ocr/manager'
 import { attachmentTools } from '@dreamloom/agent-runtime/agent/tools/attachments'
 import { buildAgentTools } from '@dreamloom/agent-runtime/agent/tools/registry'
@@ -53,6 +56,60 @@ function executable(tools: Record<string, Tool>, name: string) {
   if (!found?.execute) throw new Error(`tool ${name} has no execute`)
   return found.execute
 }
+
+test('streams real OCR page progress to chat without storing progress in the transcript', async () => {
+  const { agentApi, sessionId, row } = await uploadedFixture('progress.pdf', 'application/pdf', pdfPages(['', '']))
+  const usage = {
+    inputTokens: { total: 1, noCache: undefined, cacheRead: undefined, cacheWrite: undefined },
+    outputTokens: { total: 1, text: undefined, reasoning: undefined },
+  }
+  let step = 0
+  const model = new MockLanguageModelV3({
+    doStream: async () => ({
+      stream: simulateReadableStream({ chunks: step++ === 0 ? [
+        { type: 'tool-call', toolCallId: 'read-pdf', toolName: 'read_attachment', input: JSON.stringify({ attachmentId: row.id }) },
+        { type: 'finish', finishReason: { unified: 'tool-calls', raw: 'tool_calls' }, usage },
+      ] : [
+        { type: 'text-start', id: 'text' },
+        { type: 'text-delta', id: 'text', delta: 'Read both pages.' },
+        { type: 'text-end', id: 'text' },
+        { type: 'finish', finishReason: { unified: 'stop', raw: 'stop' }, usage },
+      ] }),
+    }),
+  })
+  const ocr = { engines: async () => [{ id: 'vision', async recognize() { return ['First', 'Second'] } }] } as unknown as OcrManager
+  const runtime = createAgentRuntime({
+    ocr,
+    providers: () => ({
+      defaultProvider: 'mock',
+      providers: new Map([['mock', { id: 'mock', capabilities: { models: ['mock'], toolCalling: true }, model: () => model }]]),
+    }),
+  })
+  const sessions = new AgentSessionsStore(app.db)
+  const chunks: UIMessageChunk[] = []
+  await runtime.runChat({
+    scope: { dramaId: DRAMA_ID, userId: LOCAL_USER_ID, sessionId },
+    sessions, agentApi, locale: 'en', listAssets: async () => [],
+    message: { id: 'scan-request', role: 'user', parts: [{ type: 'text', text: 'Read the scan' }] },
+  }, async (stream) => {
+    const reader = stream.getReader()
+    for (;;) {
+      const { value, done } = await reader.read()
+      if (done) break
+      chunks.push(value)
+    }
+  })
+
+  expect(chunks.filter(({ type }) => type === 'data-pdf-progress')).toEqual([
+    { type: 'data-pdf-progress', data: { stage: 'reading' }, transient: true },
+    { type: 'data-pdf-progress', data: { stage: 'recognizing', firstPage: 1, lastPage: 2, totalPages: 2 }, transient: true },
+    { type: 'data-pdf-progress', data: { stage: 'complete' }, transient: true },
+  ])
+  expect(chunks.at(-1)).toMatchObject({ type: 'finish' })
+  const transcript = await sessions.getMessages(DRAMA_ID, LOCAL_USER_ID, sessionId)
+  expect(JSON.stringify(transcript)).toContain('Read both pages.')
+  expect(JSON.stringify(transcript)).not.toContain('data-pdf-progress')
+})
 
 test('lists metadata and reads Unicode text by code-point range', async () => {
   const { agentApi, sessionId, row } = await uploadedFixture('剧本笔记;.txt', 'application/octet-stream', Buffer.from('甲🙂乙'))

@@ -1,4 +1,4 @@
-export function pdfPages(texts: string[]): Buffer {
+export function pdfPages(texts: string[], { width = 612, height = 792 } = {}): Buffer {
   const fontId = 3
   const objects: string[] = [
     '<< /Type /Catalog /Pages 2 0 R >>',
@@ -13,7 +13,7 @@ export function pdfPages(texts: string[]): Buffer {
     const contentId = pageId + 1
     pageIds.push(pageId)
     objects.push(
-      `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 ${fontId} 0 R >> >> /Contents ${contentId} 0 R >>`,
+      `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${width} ${height}] /Resources << /Font << /F1 ${fontId} 0 R >> >> /Contents ${contentId} 0 R >>`,
     )
     objects.push(`<< /Length ${Buffer.byteLength(stream, 'latin1')} >>\nstream\n${stream}\nendstream`)
   }

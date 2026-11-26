@@ -153,6 +153,38 @@ function typeAndSend(text: string) {
 }
 
 describe('ChatPanel', () => {
+  test('shows the current scan pages and clears them when the user stops the request', async () => {
+    let requestSignal: AbortSignal | null | undefined
+    const fetchFn: typeof fetch = async (input, init) => {
+      const url = String(input)
+      if (url.endsWith('/messages')) return jsonResponse({ messages: [] })
+      if (url.endsWith('/attachments')) return jsonResponse({ attachments: [] })
+      if (!url.endsWith('/agent/chat')) return jsonResponse({}, 404)
+      requestSignal = init?.signal
+      return createUIMessageStreamResponse({
+        stream: new ReadableStream<UIMessageChunk>({
+          start(controller) {
+            controller.enqueue({ type: 'start', messageId: 'scan-response' })
+            controller.enqueue({
+              type: 'data-pdf-progress',
+              data: { stage: 'recognizing', firstPage: 9, lastPage: 12, totalPages: 12 },
+              transient: true,
+            })
+            requestSignal?.addEventListener('abort', () => controller.error(requestSignal?.reason), { once: true })
+          },
+        }),
+      })
+    }
+    renderPanel(fetchFn)
+    await screen.findByPlaceholderText(/梳理故事与分镜/)
+    typeAndSend('读取扫描附件')
+
+    expect(await screen.findByText('正在识别 PDF 第 9–12 / 12 页')).toHaveAttribute('role', 'status')
+    fireEvent.click(screen.getByRole('button', { name: '停止' }))
+    await waitFor(() => expect(screen.queryByText('正在识别 PDF 第 9–12 / 12 页')).not.toBeInTheDocument())
+    expect(requestSignal?.aborted).toBe(true)
+  })
+
   test('chat 请求携带从剧本推导出的内容语言', async () => {
     let chatBody: Record<string, unknown> | null = null
     const fetchFn = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {

@@ -37,6 +37,10 @@ import { buildAgentContext } from './context.js'
 
 /** Stable empty snapshot: the strip renders nothing while no batch exists. */
 const NO_RECENT_BATCHES: readonly HistoryBatchSummary[] = []
+
+type PdfProgress =
+  | { stage: 'reading' }
+  | { stage: 'recognizing'; firstPage: number; lastPage: number; totalPages: number }
 /**
  * Agent edits and their reverts get a card in the transcript. Raw typing and
  * confirmed quick actions stay out: the former belongs to the user's own hands,
@@ -192,6 +196,7 @@ function ChatSurface({
   const needsAiTitle = useRef(autoTitle)
   const [sessionChangeBatches, setSessionChangeBatches] = useState(initialChangeBatches)
   const [scriptRevision, setScriptRevision] = useState(0)
+  const [pdfProgress, setPdfProgress] = useState<PdfProgress | null>(null)
   const chat = useChat({
     messages: initialMessages,
     transport: new DefaultChatTransport({
@@ -234,10 +239,24 @@ function ChatSurface({
         }
       },
     }),
+    onData: ({ type, data }) => {
+      if (type !== 'data-pdf-progress' || !data || typeof data !== 'object' || !('stage' in data)) return
+      if (data.stage === 'reading') setPdfProgress({ stage: 'reading' })
+      if (data.stage === 'complete') setPdfProgress(null)
+      if (data.stage === 'recognizing' &&
+        'firstPage' in data && typeof data.firstPage === 'number' &&
+        'lastPage' in data && typeof data.lastPage === 'number' &&
+        'totalPages' in data && typeof data.totalPages === 'number') {
+        setPdfProgress({
+          stage: 'recognizing', firstPage: data.firstPage, lastPage: data.lastPage, totalPages: data.totalPages,
+        })
+      }
+    },
     onError: (error) => {
       if (error.message === 'AGENT_TRANSCRIPT_SAVE_FAILED') toast.error(t('agent.chat.saveFailed'))
     },
     onFinish: async ({ message, finishReason, isAbort, isError }) => {
+      setPdfProgress(null)
       if (runtime.syncScript) {
         try {
           await runtime.syncScript()
@@ -825,6 +844,16 @@ function ChatSurface({
             dragActive && 'border-ring ring-2 ring-ring/20',
           )}
         >
+          {busy && pdfProgress && (
+            <p role="status" className="px-1.5 pt-1 text-xs text-muted-foreground">
+              {pdfProgress.stage === 'reading' ? t('agent.attachment.pdfReading') : t('agent.attachment.pdfRecognizing', {
+                pages: pdfProgress.firstPage === pdfProgress.lastPage
+                  ? String(pdfProgress.firstPage)
+                  : `${pdfProgress.firstPage}–${pdfProgress.lastPage}`,
+                total: pdfProgress.totalPages,
+              })}
+            </p>
+          )}
           {(selectionContext !== null || drafts.length > 0) && (
             <AttachmentChips items={drafts} onRemove={removeDraft} onRetry={retryDraft} onShowPastedText={showPastedText}>
               {selectionContext !== null && (

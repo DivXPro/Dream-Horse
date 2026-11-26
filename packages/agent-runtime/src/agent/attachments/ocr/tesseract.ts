@@ -44,7 +44,9 @@ export function tesseractEnv(
 export async function tesseractLanguages(
   command: string,
   timeoutMs: number = LANGUAGES_TIMEOUT_MS,
+  signal?: AbortSignal,
 ): Promise<string[]> {
+  signal?.throwIfAborted()
   return new Promise((resolve) => {
     let settled = false
     const finish = (langs: string[]) => {
@@ -58,6 +60,7 @@ export async function tesseractLanguages(
         stdio: ['ignore', 'pipe', 'pipe'],
         timeout: timeoutMs,
         windowsHide: true,
+        ...(signal ? { signal, killSignal: 'SIGKILL' as const } : {}),
       })
       let output = ''
       child.stdout?.setEncoding('utf8')
@@ -84,7 +87,7 @@ type SpawnImpl = typeof spawn
 function recognizePage(
   bin: string,
   args: string[],
-  options: { timeout: number; env: NodeJS.ProcessEnv },
+  options: { timeout: number; env: NodeJS.ProcessEnv; signal: AbortSignal | undefined },
   png: Buffer,
   spawnImpl: SpawnImpl,
 ): Promise<string | null> {
@@ -107,6 +110,7 @@ function recognizePage(
         timeout: options.timeout,
         env: options.env,
         stdio: ['pipe', 'pipe', 'pipe'],
+        ...(options.signal ? { signal: options.signal, killSignal: 'SIGKILL' as const } : {}),
       })
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code === 'ENOENT') fail(error)
@@ -120,6 +124,7 @@ function recognizePage(
       output += chunk.toString()
     })
     child.on('error', (error) => {
+      if (options.signal?.aborted) return
       // 可执行文件不存在属于引擎级故障,整篇文档交给链上的下一个引擎。
       if ((error as NodeJS.ErrnoException).code === 'ENOENT') fail(error)
       else finish(null)
@@ -147,19 +152,21 @@ export function createTesseractEngine(opts: {
 
   return {
     id: 'tesseract',
-    async recognize(pages: OcrPage[]): Promise<(string | null)[]> {
+    async recognize(pages: OcrPage[], signal?: AbortSignal): Promise<(string | null)[]> {
       const results: (string | null)[] = []
       for (const page of pages) {
+        signal?.throwIfAborted()
         results.push(
           await recognizePage(
             opts.install.bin,
             ['stdin', 'stdout', '-l', opts.lang],
-            { timeout, env: tesseractEnv(opts.install, process.env) },
+            { timeout, env: tesseractEnv(opts.install, process.env), signal },
             page.png,
             spawnImpl,
           ),
         )
       }
+      signal?.throwIfAborted()
       return results
     },
   }

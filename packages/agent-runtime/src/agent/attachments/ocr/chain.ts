@@ -1,3 +1,4 @@
+import { waitForOcrOperation } from './abort.js'
 import { OcrEngineUnavailableError } from './types.js'
 import type { OcrChainResult, OcrEngine, OcrPage } from './types.js'
 
@@ -8,7 +9,7 @@ import type { OcrChainResult, OcrEngine, OcrPage } from './types.js'
 export async function runOcrChain(
   engines: OcrEngine[],
   pages: OcrPage[],
-  opts: { deadline?: number } = {},
+  opts: { deadline?: number; signal?: AbortSignal } = {},
 ): Promise<OcrChainResult> {
   if (engines.length === 0) throw new OcrEngineUnavailableError('no OCR engine produced text')
 
@@ -17,12 +18,14 @@ export async function runOcrChain(
 
   for (const engine of engines) {
     if (pending.length === 0) break
+    opts.signal?.throwIfAborted()
     if (opts.deadline !== undefined && Date.now() >= opts.deadline) break
 
     let results: (string | null)[]
     try {
-      results = await engine.recognize(pending)
+      results = await waitForOcrOperation(engine.recognize(pending, opts.signal), opts.signal)
     } catch (error) {
+      opts.signal?.throwIfAborted()
       console.error('[agent-ocr] engine failed', { engine: engine.id, error })
       continue
     }
@@ -37,6 +40,7 @@ export async function runOcrChain(
     pending = next
   }
 
+  opts.signal?.throwIfAborted()
   if (texts.size === 0) throw new OcrEngineUnavailableError('no OCR engine produced text')
 
   return { texts, failedPages: pending.map((page) => page.pageNumber) }

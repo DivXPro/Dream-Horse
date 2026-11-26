@@ -1,4 +1,5 @@
 import { accessSync, constants, existsSync } from 'node:fs'
+import { waitForOcrOperation } from './abort.js'
 import { runOcrChain } from './chain.js'
 import { commonTesseractCandidates, findExecutable, resolveTesseractLang } from './discovery.js'
 import { provisionerFor, cachedProvisioned } from './provision.js'
@@ -54,26 +55,18 @@ export function langToWindowsLang(lang: string | undefined): string | undefined 
  * 在给定时限内等待供给结果;超时按下载失败处理(工具层映射
  * `OCR_DOWNLOAD_FAILED`),底层 promise 异常则原样上抛。
  */
-function provisionWithin(
+async function provisionWithin(
   pending: Promise<OcrProvisioned | null>,
   timeoutMs: number,
+  signal?: AbortSignal,
 ): Promise<OcrProvisioned | null> {
-  return new Promise((resolve, reject) => {
-    const timer = setTimeout(
-      () => reject(new OcrDownloadError('timed out waiting for the OCR download')),
-      timeoutMs,
-    )
-    pending.then(
-      (value) => {
-        clearTimeout(timer)
-        resolve(value)
-      },
-      (error) => {
-        clearTimeout(timer)
-        reject(error)
-      },
-    )
-  })
+  const timeout = new AbortController()
+  const timer = setTimeout(() => timeout.abort(new OcrDownloadError('timed out waiting for the OCR download')), timeoutMs)
+  try {
+    return await waitForOcrOperation(pending, signal ? AbortSignal.any([signal, timeout.signal]) : timeout.signal)
+  } finally {
+    clearTimeout(timer)
+  }
 }
 
 /** 一次供给尝试;`background` 区分启动预热与按需下载的错误语义。 */
@@ -104,7 +97,8 @@ export class OcrManager {
     void this.startProvisioning(true).promise.catch(() => {})
   }
 
-  async engines(): Promise<OcrEngine[]> {
+  async engines(signal?: AbortSignal): Promise<OcrEngine[]> {
+    signal?.throwIfAborted()
     const config = this.config
     const engines: OcrEngine[] = []
 
@@ -135,7 +129,9 @@ export class OcrManager {
 
     if (tesseractBin) {
       tesseractSeen = true
-      const lang = resolveTesseractLang(await tesseractLanguages(tesseractBin), config.lang)
+      const languages = await tesseractLanguages(tesseractBin, undefined, signal)
+      signal?.throwIfAborted()
+      const lang = resolveTesseractLang(languages, config.lang)
       if (lang) engines.push(createTesseractEngine({ install: { bin: tesseractBin }, lang }))
       else languageMissing = true
     }
@@ -155,8 +151,10 @@ export class OcrManager {
           installed = await provisionWithin(
             attempt.promise,
             config.provisionWaitMs ?? DEFAULT_PROVISION_WAIT_MS,
+            signal,
           )
         } catch (error) {
+          signal?.throwIfAborted()
           // 后台预热失败在本次读取里按「没有引擎」处理(已记日志);
           // 按需下载失败要如实上抛,工具层才能映射 OCR_DOWNLOAD_FAILED。
           if (!attempt.background && error instanceof OcrDownloadError) throw error

@@ -7,7 +7,7 @@ export type OcrPage = { pageNumber: number; png: Buffer }
 /** 平台无关的 OCR 引擎适配器;无法识别的页返回 null。 */
 export type OcrEngine = {
   readonly id: OcrEngineId
-  recognize(pages: OcrPage[]): Promise<(string | null)[]>
+  recognize(pages: OcrPage[], signal?: AbortSignal): Promise<(string | null)[]>
 }
 
 /** 整条链的结果:已识别页码 → 文本,以及最终仍失败的页码(输入顺序)。 */
@@ -57,5 +57,12 @@ export class OcrLanguageMissingError extends Error {
   constructor(message: string) {
     super(message)
     this.name = 'OcrLanguageMissingError'
+  }
+}
+
+export class OcrTimeoutError extends Error {
+  constructor() {
+    super('PDF processing exceeded its time budget')
+    this.name = 'OcrTimeoutError'
   }
 }

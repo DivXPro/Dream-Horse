@@ -20,6 +20,7 @@ function runScript(
   lang: string | undefined,
   timeoutMs: number,
   spawnImpl: SpawnImpl,
+  signal?: AbortSignal,
 ): Promise<ScriptRun> {
   return new Promise((resolve, reject) => {
     let settled = false
@@ -53,6 +54,7 @@ function runScript(
         stdio: ['ignore', 'pipe', 'pipe'],
         // 桌面宿主是 GUI 进程:不隐藏控制台会闪出 PowerShell 窗口。
         windowsHide: true,
+        ...(signal ? { signal, killSignal: 'SIGKILL' as const } : {}),
       })
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code === 'ENOENT') fail(error)
@@ -66,6 +68,7 @@ function runScript(
       output += chunk.toString()
     })
     child.on('error', (error) => {
+      if (signal?.aborted) return
       // 可执行文件不存在属于引擎级故障,整篇文档交给链上的下一个引擎。
       if ((error as NodeJS.ErrnoException).code === 'ENOENT') fail(error)
       else finish({ code: null, stdout: '' })
@@ -101,7 +104,8 @@ export function createWindowsOcrEngine(opts: {
 
   return {
     id: 'windows',
-    async recognize(pages: OcrPage[]): Promise<(string | null)[]> {
+    async recognize(pages: OcrPage[], signal?: AbortSignal): Promise<(string | null)[]> {
+      signal?.throwIfAborted()
       if (pages.length === 0) return []
 
       const dir = await mkdtemp(join(opts.tmpRoot ?? tmpdir(), 'dreamloom-ocr-'))
@@ -113,7 +117,9 @@ export function createWindowsOcrEngine(opts: {
           ),
         )
 
-        const run = await runScript(opts.script, dir, opts.lang, timeoutMs, spawnImpl)
+        signal?.throwIfAborted()
+        const run = await runScript(opts.script, dir, opts.lang, timeoutMs, spawnImpl, signal)
+        signal?.throwIfAborted()
         if (run.code !== 0) return pages.map(() => null)
 
         const texts = splitPages(run.stdout)

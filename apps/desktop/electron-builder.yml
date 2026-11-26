@@ -17,6 +17,7 @@ directories:
 files:
   - dist/main.cjs
   - dist/camera-preload.cjs
+  - dist/pdf-worker.cjs
   - package.json
   - native/**
   - node_modules/**
@@ -31,8 +32,10 @@ afterPack: ./scripts/check-package-contents.mjs
 asarUnpack:
   - dist/main.cjs
   - dist/camera-preload.cjs
+  - dist/pdf-worker.cjs
   - native/**
   - "**/*.node"
+  - "**/@napi-rs/canvas*/**"
   - "**/pdfjs-dist/**"
   - "**/loro-crdt/**"
   - "**/standard_fonts/**"

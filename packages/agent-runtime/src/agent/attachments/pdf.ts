@@ -1,171 +1,166 @@
 import { createHash } from 'node:crypto'
+import { on } from 'node:events'
 import { createRequire } from 'node:module'
 import { dirname, join } from 'node:path'
-import { pathToFileURL } from 'node:url'
-import { createCanvas } from '@napi-rs/canvas'
-import { getDocument } from 'pdfjs-dist/legacy/build/pdf.mjs'
-import type { PDFPageProxy } from 'pdfjs-dist'
+import { fileURLToPath, pathToFileURL } from 'node:url'
+import { Worker } from 'node:worker_threads'
+import { waitForOcrOperation } from './ocr/abort.js'
 import { runOcrChain } from './ocr/chain.js'
 import { DEFAULT_PDF_BUDGET_MS } from './ocr/manager.js'
 import type { OcrManager } from './ocr/manager.js'
-import { OcrEngineUnavailableError } from './ocr/types.js'
-import type { OcrEngine, OcrPage } from './ocr/types.js'
+import { OcrEngineUnavailableError, OcrTimeoutError } from './ocr/types.js'
+import type { OcrEngine } from './ocr/types.js'
 
-// 惰性解析 pdfjs 资源路径:顶层 createRequire 会让桌面宿主在模块加载时就崩。
-// ESM(tsx/vitest)下 import.meta.url 可用;esbuild CJS bundle 把 import.meta
-// 编译成 {},url 为 undefined,此时退回 CJS 的 __filename(bundle 路径,从包根部
-// 解析 pdfjs-dist——bundle 里 pdfjs-dist 是 external,走 node_modules 正常加载)。
+const moduleUrl = (import.meta as { url?: string }).url
+
 export function resolvePdfjsRoot(cjsFilename?: string): string {
-  const metaUrl = (import.meta as { url?: string }).url
-  const baseUrl = metaUrl ?? pathToFileURL(cjsFilename ?? __filename).href
+  const baseUrl = cjsFilename ? pathToFileURL(cjsFilename) : moduleUrl ?? pathToFileURL(__filename)
   const require = createRequire(baseUrl)
   return join(dirname(require.resolve('pdfjs-dist/legacy/build/pdf.mjs')), '../..')
 }
 
-let cachedPdfjsAssetUrls: { standardFontDataUrl: string; wasmUrl: string } | null = null
-function pdfjsAssetUrls(): { standardFontDataUrl: string; wasmUrl: string } {
-  if (!cachedPdfjsAssetUrls) {
-    const pdfjsRoot = resolvePdfjsRoot()
-    cachedPdfjsAssetUrls = {
-      standardFontDataUrl: `${join(pdfjsRoot, 'standard_fonts')}/`,
-      wasmUrl: `${join(pdfjsRoot, 'wasm')}/`,
-    }
-  }
-  return cachedPdfjsAssetUrls
+function pdfWorkerFilename(): string {
+  const filename = moduleUrl
+    ? fileURLToPath(new URL('./pdf-worker.cjs', moduleUrl))
+    : join(__dirname, 'pdf-worker.cjs')
+  return filename.replace(/([\\/])app\.asar(?=[\\/])/, '$1app.asar.unpacked')
 }
 
-/** 每次渲染并送检的页数上限:限制同时驻留内存的 PNG 数量。 */
 export const OCR_PAGE_CHUNK_SIZE = 8
 
-/** PDF 提取结果:合并后的文本,以及 OCR 链最终未能识别的页码(升序)。 */
+export type PdfProgress =
+  | { stage: 'reading' }
+  | { stage: 'recognizing'; firstPage: number; lastPage: number; totalPages: number }
+  | { stage: 'complete' }
+
 export type ExtractedPdfText = { text: string; failedPages: number[] }
 
-const textCache = new Map<string, Promise<ExtractedPdfText>>()
-
-async function renderPagePng(page: PDFPageProxy, scale: number): Promise<Buffer> {
-  const viewport = page.getViewport({ scale })
-  const canvas = createCanvas(Math.ceil(viewport.width), Math.ceil(viewport.height))
-  const context = canvas.getContext('2d')
-  context.fillStyle = '#ffffff'
-  context.fillRect(0, 0, canvas.width, canvas.height)
-  await page.render({ canvas: canvas as never, viewport, background: '#ffffff' }).promise
-  return canvas.toBuffer('image/png')
+export type PdfExtractOptions = {
+  engines?: OcrEngine[]
+  ocr?: OcrManager
+  signal?: AbortSignal
+  onProgress?: (progress: PdfProgress) => void
 }
 
-/** 把指定页码渲染为 PNG;每次调用自行加载并释放 PDF 文档,仅保留本批次位图。 */
-export async function renderPdfPages(data: Buffer, pages: number[], scale = 2): Promise<OcrPage[]> {
-  const loadingTask = getDocument({
-    data: new Uint8Array(data),
-    disableFontFace: true,
-    ...pdfjsAssetUrls(),
-  })
-  const document = await loadingTask.promise
+type WorkerReply =
+  | { type: 'document'; numPages: number; text: string | null }
+  | { type: 'pages'; pages: { pageNumber: number; png: Uint8Array }[] }
+  | { type: 'error'; message: string }
+
+const textCache = new Map<string, { ocr: OcrManager | undefined; result: ExtractedPdfText }>()
+let activeJob: Promise<void> | undefined
+
+async function runPdfJob<Result>(signal: AbortSignal, run: () => Promise<Result>): Promise<Result> {
+  while (activeJob) await waitForOcrOperation(activeJob, signal)
+  signal.throwIfAborted()
+  let release!: () => void
+  activeJob = new Promise<void>((resolve) => { release = resolve })
   try {
-    const rendered: OcrPage[] = []
-    for (const pageNumber of pages) {
-      const page = await document.getPage(pageNumber)
-      rendered.push({ pageNumber, png: await renderPagePng(page, scale) })
-    }
-    return rendered
+    return await run()
   } finally {
-    await loadingTask.destroy()
+    activeJob = undefined
+    release()
   }
 }
 
 async function extractUncached(
   data: Buffer,
-  options: { engines?: OcrEngine[]; ocr?: OcrManager },
+  options: PdfExtractOptions,
+  signal: AbortSignal,
+  budget: AbortSignal,
 ): Promise<ExtractedPdfText> {
-  const loadingTask = getDocument({
-    data: new Uint8Array(data),
-    disableFontFace: true,
-    ...pdfjsAssetUrls(),
+  const filename = pdfWorkerFilename()
+  const bytes = Uint8Array.from(data)
+  const worker = new Worker(filename, {
+    execArgv: [],
+    workerData: { bytes, pdfjsRoot: resolvePdfjsRoot(filename) },
+    transferList: [bytes.buffer],
   })
-  const document = await loadingTask.promise
-  let numPages: number
-  try {
-    numPages = document.numPages
-    const pages: string[] = []
-    for (let pageNumber = 1; pageNumber <= numPages; pageNumber += 1) {
-      const page = await document.getPage(pageNumber)
-      const content = await page.getTextContent()
-      let text = ''
-      for (const item of content.items) {
-        if (!('str' in item)) continue
-        text += item.str
-        text += 'hasEOL' in item && item.hasEOL ? '\n' : ' '
-      }
-      pages.push(text.trim())
-    }
-    const textPages = pages.filter((page) => page.replace(/\s/g, '').length >= 20).length
-    if (textPages * 2 >= numPages) return { text: pages.join('\n\n').trim(), failedPages: [] }
-  } finally {
-    await loadingTask.destroy()
+  const replies = on(worker, 'message', { close: ['exit'] })
+  const receive = async (): Promise<Exclude<WorkerReply, { type: 'error' }>> => {
+    const event = await waitForOcrOperation(replies.next(), signal)
+    if (event.done) throw new Error('PDF worker exited before returning a result')
+    const reply = event.value[0] as WorkerReply
+    if (reply.type === 'error') throw new Error(reply.message)
+    return reply
   }
 
-  // 引擎只在确认需要 OCR 后才解析:文字层 PDF 与解析失败的 PDF 都不触发下载/探测。
-  const engines = options.engines ?? (options.ocr ? await options.ocr.engines() : [])
-  if (engines.length === 0) throw new OcrEngineUnavailableError('no OCR engine produced text')
-
-  // 整份 PDF 共享一个预算;渲染与识别都计入,超时后的分块直接记为失败页。
-  const deadline = Date.now() + (options.ocr?.budgetMs ?? DEFAULT_PDF_BUDGET_MS)
+  let numPages = 0
   const texts = new Map<number, string>()
-  const failedPages: number[] = []
-  for (let start = 1; start <= numPages; start += OCR_PAGE_CHUNK_SIZE) {
-    const pageNumbers: number[] = []
-    for (let pageNumber = start; pageNumber < Math.min(start + OCR_PAGE_CHUNK_SIZE, numPages + 1); pageNumber += 1) {
-      pageNumbers.push(pageNumber)
+  try {
+    const document = await receive()
+    if (document.type !== 'document') throw new Error('Invalid PDF worker response')
+    if (document.text !== null) return { text: document.text, failedPages: [] }
+    numPages = document.numPages
+
+    const engines = options.engines ?? (options.ocr ? await waitForOcrOperation(options.ocr.engines(signal), signal) : [])
+    if (engines.length === 0) throw new OcrEngineUnavailableError('no OCR engine produced text')
+
+    for (let firstPage = 1; firstPage <= numPages; firstPage += OCR_PAGE_CHUNK_SIZE) {
+      signal.throwIfAborted()
+      const lastPage = Math.min(firstPage + OCR_PAGE_CHUNK_SIZE - 1, numPages)
+      options.onProgress?.({ stage: 'recognizing', firstPage, lastPage, totalPages: numPages })
+      worker.postMessage({ firstPage, lastPage })
+      const rendered = await receive()
+      if (rendered.type !== 'pages') throw new Error('Invalid PDF worker response')
+      if (rendered.pages.length === 0) continue
+      const pages = rendered.pages.map(({ pageNumber, png }) => ({
+        pageNumber,
+        png: Buffer.from(png.buffer, png.byteOffset, png.byteLength),
+      }))
+      try {
+        const result = await runOcrChain(engines, pages, { signal })
+        for (const [pageNumber, text] of result.texts) texts.set(pageNumber, text)
+      } catch (error) {
+        if (!(error instanceof OcrEngineUnavailableError)) throw error
+      }
     }
-    if (Date.now() >= deadline) {
-      failedPages.push(...pageNumbers)
-      continue
-    }
-    let chunk: OcrPage[]
-    try {
-      chunk = await renderPdfPages(data, pageNumbers)
-    } catch (error) {
-      // 单块渲染失败不应中断整篇:记失败页,继续处理后续分块,保留已有文本。
-      console.error('[agent-ocr] failed to render PDF pages', { pages: pageNumbers, error })
-      failedPages.push(...pageNumbers)
-      continue
-    }
-    try {
-      const result = await runOcrChain(engines, chunk, { deadline })
-      for (const [pageNumber, text] of result.texts) texts.set(pageNumber, text)
-      failedPages.push(...result.failedPages)
-    } catch (error) {
-      // 单个分块全军覆没不代表整篇失败:记下本批页码,继续处理后续分块。
-      if (!(error instanceof OcrEngineUnavailableError)) throw error
-      failedPages.push(...pageNumbers)
-    }
+  } catch (error) {
+    if (!budget.aborted || options.signal?.aborted || texts.size === 0) throw error
+  } finally {
+    await worker.terminate()
+    await replies.return?.()
   }
 
   if (texts.size === 0) throw new OcrEngineUnavailableError('no OCR engine produced text')
-
-  // 无文本(含识别失败)的页占位为空串,保证页序与页数不变。
-  const joined = Array.from({ length: numPages }, (_, index) => texts.get(index + 1) ?? '')
-  return { text: joined.join('\n\n').trim(), failedPages }
+  const pages = Array.from({ length: numPages }, (_, index) => index + 1)
+  return {
+    text: pages.map((pageNumber) => texts.get(pageNumber) ?? '').join('\n\n').trim(),
+    failedPages: pages.filter((pageNumber) => !texts.has(pageNumber)),
+  }
 }
 
-/** 显式 `engines` 是测试/上层注入;`ocr` 由 manager 统一调度(仅在需要 OCR 时解析)。 */
-export type PdfExtractOptions = { engines?: OcrEngine[]; ocr?: OcrManager }
+export async function extractPdfText(data: Buffer, options: PdfExtractOptions = {}): Promise<ExtractedPdfText> {
+  options.signal?.throwIfAborted()
+  const budgetMs = options.ocr?.budgetMs ?? DEFAULT_PDF_BUDGET_MS
+  if (budgetMs <= 0) throw new OcrTimeoutError()
+  const budget = AbortSignal.timeout(Math.min(budgetMs, 2_147_483_647))
+  const signal = options.signal ? AbortSignal.any([options.signal, budget]) : budget
 
-export async function extractPdfText(
-  data: Buffer,
-  options: PdfExtractOptions = {},
-): Promise<ExtractedPdfText> {
-  // 注入 engines(上层显式调度/测试)时绕过缓存,保证结果只取决于本次引擎。
-  if (options.engines !== undefined) return extractUncached(data, { engines: options.engines })
-  const key = createHash('sha256').update(data).digest('hex')
-  const cached = textCache.get(key)
-  if (cached) return cached
-  const pending = extractUncached(data, options)
-  if (textCache.size >= 4) textCache.delete(textCache.keys().next().value!)
-  textCache.set(key, pending)
+  const key = options.engines === undefined ? createHash('sha256').update(data).digest('hex') : undefined
+  const cached = key === undefined ? undefined : textCache.get(key)
+  if (cached && cached.ocr === options.ocr) return cached.result
+
   try {
-    return await pending
+    return await runPdfJob(signal, async () => {
+      const cached = key === undefined ? undefined : textCache.get(key)
+      if (cached && cached.ocr === options.ocr) return cached.result
+      options.onProgress?.({ stage: 'reading' })
+      try {
+        const result = await extractUncached(data, options, signal, budget)
+        options.signal?.throwIfAborted()
+        if (key !== undefined && !budget.aborted) {
+          if (textCache.size >= 4) textCache.delete(textCache.keys().next().value!)
+          textCache.set(key, { ocr: options.ocr, result })
+        }
+        return result
+      } finally {
+        options.onProgress?.({ stage: 'complete' })
+      }
+    })
   } catch (error) {
-    textCache.delete(key)
+    options.signal?.throwIfAborted()
+    if (budget.aborted) throw new OcrTimeoutError()
     throw error
   }
 }

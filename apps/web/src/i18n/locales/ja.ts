@@ -507,6 +507,8 @@ export const ja: typeof zhCN = {
     attachment: {
       fallbackName: '添付ファイル',
       uploading: 'アップロード中',
+      pdfReading: 'PDF を読み込み中…',
+      pdfRecognizing: 'PDF の文字を認識中（{{pages}} / {{total}} ページ）',
       retry: '{{name}}を再試行',
       remove: '{{name}}を削除',
     },

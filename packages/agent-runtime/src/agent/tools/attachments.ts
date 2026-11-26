@@ -4,6 +4,7 @@ import { z } from 'zod'
 import { decodeUtf8Attachment, hasValidImageSignature } from '../attachments/content.js'
 import type { OcrManager } from '../attachments/ocr/manager.js'
 import { extractPdfText } from '../attachments/pdf.js'
+import type { PdfProgress } from '../attachments/pdf.js'
 import type { AgentLocale } from '../../i18n/locale.js'
 import { pick } from '../../i18n/localized.js'
 import type { LocalizedText } from '../../i18n/localized.js'
@@ -38,6 +39,12 @@ function ocrErrorResults(locale: AgentLocale): Record<string, { code: string; me
           ? 'OCR component download failed; check your network and try again.'
           : 'OCR 组件下载失败,请检查网络后重试。',
     },
+    OcrTimeoutError: {
+      code: 'OCR_TIMEOUT',
+      message: locale === 'zh-CN'
+        ? '处理 PDF 超时。可以拆成几份较短的 PDF 后重试。'
+        : 'PDF processing timed out. Try splitting the PDF into shorter files.',
+    },
   }
 }
 
@@ -53,6 +60,7 @@ export function attachmentTools(ctx: {
   agentApi: Pick<AgentApi, 'listAttachments' | 'readAttachmentContent'>
   sessionId: string
   ocr: OcrManager
+  onPdfProgress?: (progress: PdfProgress) => void
   /** 工具文案语言;缺省 zh-CN(测试直连本工厂时省略)。 */
   locale?: AgentLocale
 }): Record<string, Tool> {
@@ -90,17 +98,23 @@ export function attachmentTools(ctx: {
         offset: z.number().int().min(0).default(0),
         length: z.number().int().min(1).max(32000).default(12000),
       }),
-      execute: async ({ attachmentId, offset, length }) => {
-        const attachment = apiValue(await ctx.agentApi.readAttachmentContent(ctx.sessionId, attachmentId), locale)
+      execute: async ({ attachmentId, offset, length }, { abortSignal }) => {
+        const attachment = apiValue(await ctx.agentApi.readAttachmentContent(ctx.sessionId, attachmentId, abortSignal), locale)
+        abortSignal?.throwIfAborted()
         const { data } = attachment
         let decoded = decodeUtf8Attachment(attachment, data)
         let failedPages: number[] | undefined
         if (decoded === null && attachment.mimeType === 'application/pdf') {
           try {
-            const extracted = await extractPdfText(data, { ocr: ctx.ocr })
+            const extracted = await extractPdfText(data, {
+              ocr: ctx.ocr,
+              ...(abortSignal ? { signal: abortSignal } : {}),
+              ...(ctx.onPdfProgress ? { onProgress: ctx.onPdfProgress } : {}),
+            })
             decoded = extracted.text
             failedPages = extracted.failedPages
           } catch (error) {
+            abortSignal?.throwIfAborted()
             const ocrFailure = ocrErrorResult(error, locale)
             if (ocrFailure) return ocrFailure
             console.error('[agent-attachments] PDF text extraction failed', { attachmentId, error })

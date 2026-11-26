@@ -1,3 +1,4 @@
+import { spawn } from 'node:child_process'
 import { EventEmitter } from 'node:events'
 import { expect, test, vi } from 'vitest'
 import { createVisionEngine } from '@dreamloom/agent-runtime/agent/attachments/ocr/vision'
@@ -35,4 +36,18 @@ test('returns null for a non-zero exit and rejects on ENOENT', async () => {
   })
   const missing = createVisionEngine({ command: '/missing', spawnImpl: missingSpawn as never })
   await expect(missing.recognize([{ pageNumber: 1, png: Buffer.from('x') }])).rejects.toThrow('spawn ENOENT')
+})
+
+test('cancels a Vision helper that has already started', async () => {
+  const controller = new AbortController()
+  const engine = createVisionEngine({
+    command: process.execPath,
+    spawnImpl: ((_command: string, _args: string[], options: import('node:child_process').SpawnOptions) => {
+      const child = spawn(process.execPath, ['-e', 'setTimeout(() => console.log("too late"), 600)'], options)
+      child.once('spawn', () => controller.abort())
+      return child
+    }) as typeof spawn,
+  })
+  await expect(engine.recognize([{ pageNumber: 1, png: Buffer.from('png') }], controller.signal))
+    .rejects.toMatchObject({ name: 'AbortError' })
 })

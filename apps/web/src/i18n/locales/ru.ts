@@ -507,6 +507,8 @@ export const ru: typeof zhCN = {
     attachment: {
       fallbackName: 'Вложение',
       uploading: 'Загрузка',
+      pdfReading: 'Чтение PDF…',
+      pdfRecognizing: 'Распознавание страниц PDF {{pages}} / {{total}}',
       retry: 'Повторить {{name}}',
       remove: 'Удалить {{name}}',
     },

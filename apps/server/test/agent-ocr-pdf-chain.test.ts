@@ -1,4 +1,6 @@
-import { expect, test } from 'vitest'
+import { setTimeout as delay } from 'node:timers/promises'
+import { createCanvas } from '@napi-rs/canvas'
+import { expect, test, vi } from 'vitest'
 import { extractPdfText, OCR_PAGE_CHUNK_SIZE } from '@dreamloom/agent-runtime/agent/attachments/pdf'
 import type { OcrManager } from '@dreamloom/agent-runtime/agent/attachments/ocr/manager'
 import type { OcrEngine, OcrPage } from '@dreamloom/agent-runtime/agent/attachments/ocr/types'
@@ -57,10 +59,72 @@ test('stops rendering and marks pages failed once the PDF budget is exhausted', 
   const engine = echoEngine('vision', (page) => `page ${page}`)
   const ocr = { engines: async () => [engine], budgetMs: -1 } as unknown as OcrManager
   await expect(extractPdfText(scannedPdf(10), { ocr }))
-    .rejects.toMatchObject({ name: 'OcrEngineUnavailableError' })
+    .rejects.toMatchObject({ name: 'OcrTimeoutError' })
 }, 20_000)
 
 test('exposes a bounded chunk size for rendering', () => {
   expect(OCR_PAGE_CHUNK_SIZE).toBeGreaterThanOrEqual(4)
   expect(OCR_PAGE_CHUNK_SIZE).toBeLessThanOrEqual(16)
+})
+
+test('bounds the number of pixels sent to OCR for an oversized page', async () => {
+  let renderedPixels = 0
+  const engine: OcrEngine = { id: 'vision', async recognize([page]) {
+    renderedPixels = page!.png.readUInt32BE(16) * page!.png.readUInt32BE(20)
+    return ['Oversized page']
+  } }
+  const result = await extractPdfText(pdfPages([''], { width: 2400, height: 2400 }), { engines: [engine] })
+  expect(result.text).toBe('Oversized page')
+  expect(renderedPixels).toBeGreaterThan(0)
+  expect(renderedPixels).toBeLessThanOrEqual(4_000_000)
+})
+
+test('renders a scan without encoding PNGs on the host thread', async () => {
+  const canvas = createCanvas(1, 1)
+  const encode = vi.spyOn(Object.getPrototypeOf(canvas) as typeof canvas, 'toBuffer')
+  try {
+    const result = await extractPdfText(scannedPdf(1), { engines: [echoEngine('vision', () => 'Scan text')] })
+    expect(result.text).toBe('Scan text')
+    expect(encode).not.toHaveBeenCalled()
+  } finally {
+    encode.mockRestore()
+  }
+})
+
+test('an aborted queued PDF settles while the active PDF still owns the worker slot', async () => {
+  const entered = Promise.withResolvers<void>()
+  const release = Promise.withResolvers<void>()
+  const first = extractPdfText(scannedPdf(1), { engines: [{
+    id: 'vision',
+    async recognize() {
+      entered.resolve()
+      await release.promise
+      return ['First scan']
+    },
+  }] })
+  await entered.promise
+
+  const controller = new AbortController()
+  const recognize = vi.fn(async () => ['Queued scan'])
+  const queued = extractPdfText(scannedPdf(1), { engines: [{ id: 'vision', recognize }], signal: controller.signal })
+  try {
+    controller.abort()
+    await expect(queued).rejects.toMatchObject({ name: 'AbortError' })
+    expect(recognize).not.toHaveBeenCalled()
+  } finally {
+    release.resolve()
+    await first
+  }
+})
+
+test('the PDF budget cancels an OCR engine already in progress', async () => {
+  let started = false
+  const engine: OcrEngine = { id: 'vision', async recognize(_pages, signal?: AbortSignal) {
+    started = true
+    return delay(2_600, ['Too late'], { signal })
+  } }
+  const ocr = { engines: async () => [engine], budgetMs: 1_800 } as unknown as OcrManager
+  await expect(extractPdfText(pdfPages([''], { width: 160, height: 160 }), { ocr }))
+    .rejects.toMatchObject({ name: 'OcrTimeoutError' })
+  expect(started).toBe(true)
 })

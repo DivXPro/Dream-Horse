@@ -504,6 +504,8 @@ export const ko: typeof zhCN = {
     attachment: {
       fallbackName: '첨부 파일',
       uploading: '업로드 중',
+      pdfReading: 'PDF 읽는 중…',
+      pdfRecognizing: 'PDF 문자 인식 중 ({{pages}} / {{total}}페이지)',
       retry: '{{name}} 다시 시도',
       remove: '{{name}} 제거',
     },

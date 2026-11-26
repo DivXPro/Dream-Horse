@@ -500,6 +500,8 @@ export const zhCN = {
     attachment: {
       fallbackName: '附件',
       uploading: '上传中',
+      pdfReading: '正在读取 PDF…',
+      pdfRecognizing: '正在识别 PDF 第 {{pages}} / {{total}} 页',
       retry: '重试 {{name}}',
       remove: '移除 {{name}}',
     },
