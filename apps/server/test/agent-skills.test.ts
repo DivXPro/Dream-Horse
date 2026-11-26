@@ -125,6 +125,27 @@ describe('load_agent_skill', () => {
     expect(operations.content).toContain('Rack Focus')
   })
 
+  test('loads the built-in Camera Studio workflow and its layout and animation references', async () => {
+    const realDir = defaultAgentSkillsDir()
+    const skillId = 'camera-studio-production'
+    const paths = ['references/scene-layout.md', 'references/animation-review.md']
+    const main = await callSkillTool(realDir, { skillId })
+
+    expect(discoverAgentSkills(realDir)).toContainEqual({
+      id: skillId, version: main.version, description: expect.any(String),
+    })
+    expect(main).toMatchObject({
+      skillId, path: 'SKILL.md', references: expect.arrayContaining(paths),
+    })
+    for (const path of paths) {
+      const reference = await callSkillTool(realDir, { skillId, path })
+      expect(reference).toMatchObject({
+        skillId, path, version: main.version, content: expect.any(String),
+      })
+      expect(reference.content?.trim()).toBeTruthy()
+    }
+  })
+
   test('discovers and loads the video-generation, kling-video and seedance-video skill packages', async () => {
     const realDir = defaultAgentSkillsDir()
     expect(discoverAgentSkills(realDir).map((skill) => skill.id)).toEqual(

@@ -1,14 +1,21 @@
 import { CameraAgentError, cameraAgentInputs, parseCameraAgentCommand, parseCameraAgentResult } from '@dreamloom/script-core'
-import type { CameraAgentCommand, CameraAgentExecutor } from '@dreamloom/script-core'
+import type { CameraAgentCommand, CameraAgentExecutor, CameraProductionReceipt, SaveCameraProductionExport } from '@dreamloom/script-core'
 import { tool } from 'ai'
 import type { Tool } from 'ai'
+import { z } from 'zod'
 import type { ZodType } from 'zod'
 import type { AgentLocale } from '../../i18n/locale.js'
 import { pick } from '../../i18n/localized.js'
 import type { LocalizedText } from '../../i18n/localized.js'
 import type { AgentToolMetadata } from './metadata.js'
+import { apiValue, type AgentApi } from './api.js'
+import type { ScriptToolExecutor } from './script.js'
 
 const DESCRIPTIONS = {
+  openProductionStage: {
+    'zh-CN': '把本剧目已有的摄影棚场景挂接到指定制片胶片并打开编辑器。sceneId 从 list_camera_studio_scenes 获取，rollId 使用用户指定或制片查询确认的胶片 ID。',
+    en: 'Attach an existing stage to the specified production roll and open its editor. Use a sceneId from list_camera_studio_scenes and the rollId specified by the user or found in production.',
+  },
   inspect: {
     'zh-CN': '查看当前摄影棚的场景 ID、版本、选中对象、已放置模型、路径、机位和时间轴。省略 sceneId 时查看本剧目当前打开的场景。',
     en: 'Inspect the open Camera Studio scene, including its ID, revision, selection, placed models, paths, cameras, and timeline. Omit sceneId to inspect the open scene for the current drama.',
@@ -38,12 +45,12 @@ const DESCRIPTIONS = {
     en: 'View temporary Camera Studio renders. Omit timesMs to inspect the playhead or pass up to four increasing times in milliseconds to inspect motion. Omit cameraId for the active camera. The images are sent to the vision model for this turn.',
   },
   exportStill: {
-    'zh-CN': '从已打开的摄影棚场景导出静帧，由用户在桌面保存对话框中选择保存位置。sceneId 必填。省略 cameraId 时使用当前机位。',
-    en: 'Export a still from the open Camera Studio scene. The user chooses where to save it in the desktop save dialog. Provide sceneId. Omit cameraId to use the active camera.',
+    'zh-CN': '从已打开的摄影棚场景导出静帧。传入打开摄影棚时确认的 rollId 可以直接回存到这卷胶片，省略 rollId 则打开桌面保存对话框。省略 cameraId 时使用当前机位。',
+    en: 'Export a still from the open Camera Studio scene. Pass the rollId confirmed when opening the stage to save directly to the production roll. Omit rollId to show the desktop save dialog. Omit cameraId to use the active camera.',
   },
   exportVideo: {
-    'zh-CN': '从已打开的摄影棚场景导出视频，由用户在桌面保存对话框中选择保存位置。sceneId 必填。省略 cameraId 时使用当前机位。',
-    en: 'Export a video from the open Camera Studio scene. The user chooses where to save it in the desktop save dialog. Provide sceneId. Omit cameraId to use the active camera.',
+    'zh-CN': '从已打开的摄影棚场景导出视频。传入打开摄影棚时确认的 rollId 可以直接回存到这卷胶片，省略 rollId 则打开桌面保存对话框。省略 cameraId 时使用当前机位。',
+    en: 'Export a video from the open Camera Studio scene. Pass the rollId confirmed when opening the stage to save directly to the production roll. Omit rollId to show the desktop save dialog. Omit cameraId to use the active camera.',
   },
 } satisfies Record<CameraAgentCommand['type'], LocalizedText>
 
@@ -71,6 +78,10 @@ const ERRORS = {
   ABORTED: {
     'zh-CN': '摄影棚操作已中断。',
     en: 'The Camera Studio operation was interrupted.',
+  },
+  PRODUCTION_DESTINATION_UNAVAILABLE: {
+    'zh-CN': '目标胶片不存在，或它与当前摄影棚场景的挂接已变化。请重新确认场景和胶片。',
+    en: 'The destination roll is missing or its link to the current stage has changed. Confirm the stage and roll again.',
   },
   STAGE_OBJECT_UNAVAILABLE: {
     'zh-CN': '目标对象尚未就绪、已移除，或当前状态不支持该操作。请重新查看场景及对象状态。',
@@ -107,7 +118,20 @@ export function cameraStudioDirective(locale: AgentLocale, previewAvailable: boo
   return `${pick(STUDIO_DIRECTIVE, locale)}\n${pick(visualReview, locale)}`
 }
 
-export function cameraStudioTools(execute: CameraAgentExecutor, locale: AgentLocale): Record<string, Tool> {
+export function cameraStudioTools(
+  execute: CameraAgentExecutor, locale: AgentLocale,
+  production?: { agentApi: AgentApi; executeScript: ScriptToolExecutor },
+): Record<string, Tool> {
+  const toolError = (error: unknown) => cameraStudioErrorResult(error, locale)
+  const saveProductionExport: SaveCameraProductionExport | undefined = production && (async (target, output, signal) => {
+    await production.executeScript('check_production_stage', target)
+    if (signal.aborted) throw new CameraAgentError('ABORTED')
+    const { assetId } = apiValue(await production.agentApi.uploadProductionExport(output, signal), locale)
+    return await production.executeScript('append_production_stage_export', {
+      target, kind: output.kind, assetId, name: output.fileName, signal,
+    }) as CameraProductionReceipt
+  })
+
   function cameraTool<Input extends object>(type: CameraAgentCommand['type'], inputSchema: ZodType<Input>) {
     const metadata: AgentToolMetadata = { impact: type === 'inspect' || type === 'listResources' ? 'read' : 'write', resource: 'camera-studio' }
     return tool({
@@ -118,19 +142,63 @@ export function cameraStudioTools(execute: CameraAgentExecutor, locale: AgentLoc
         const command = parseCameraAgentCommand({ ...input, type })
         try {
           if (abortSignal?.aborted) throw new CameraAgentError('ABORTED')
-          const result = parseCameraAgentResult(await execute(command, abortSignal))
+          const exportToRoll = (command.type === 'exportStill' || command.type === 'exportVideo') && command.rollId
+          const result = parseCameraAgentResult(await (exportToRoll
+            ? execute(command, abortSignal, saveProductionExport)
+            : execute(command, abortSignal)))
           if (result.type !== command.type || (command.sceneId !== undefined && result.sceneId !== command.sceneId)) {
             throw new CameraAgentError('COMMAND_FAILED')
           }
+          if (exportToRoll && 'status' in result && result.status === 'saved' && result.production?.rollId !== exportToRoll) {
+            throw new CameraAgentError('PRODUCTION_DESTINATION_UNAVAILABLE')
+          }
           return result
         } catch (error) {
-          return cameraStudioErrorResult(error, locale)
+          return toolError(error)
         }
       },
     })
   }
 
   return {
+    ...(production && {
+      list_camera_studio_scenes: tool({
+        description: pick({
+          'zh-CN': '列出当前剧目已有的 3D 摄影棚场景，返回每个场景的 ID 和名称。',
+          en: 'List existing Camera Studio scenes in the current drama with their IDs and names.',
+        }, locale),
+        inputSchema: z.object({}).strict(),
+        metadata: { impact: 'read', resource: 'camera-studio' } satisfies AgentToolMetadata,
+        async execute() {
+          try {
+            const scenes = apiValue(await production.agentApi.listStageScenes(), locale)
+            return { scenes: scenes.map(({ id, name }) => ({ sceneId: id, name })) }
+          } catch (error) { return toolError(error) }
+        },
+      }),
+      open_camera_studio_for_roll: tool({
+        description: pick(DESCRIPTIONS.openProductionStage, locale),
+        inputSchema: cameraAgentInputs.openProductionStage.pick({ sceneId: true, rollId: true }),
+        metadata: { impact: 'write', resource: 'camera-studio' } satisfies AgentToolMetadata,
+        async execute({ sceneId, rollId }, { abortSignal }) {
+          try {
+            const stage = apiValue(await production.agentApi.listStageScenes(), locale).find(({ id }) => id === sceneId)
+            if (!stage) throw new CameraAgentError('PRODUCTION_DESTINATION_UNAVAILABLE')
+            if (abortSignal?.aborted) throw new CameraAgentError('ABORTED')
+            const target = await production.executeScript('attach_production_stage', {
+              rollId, stage: { id: stage.id, name: stage.name },
+              ...(abortSignal ? { signal: abortSignal } : {}),
+            })
+            const command = parseCameraAgentCommand({ ...cameraAgentInputs.openProductionStage.parse(target), type: 'openProductionStage' })
+            const result = parseCameraAgentResult(await execute(command, abortSignal))
+            if (result.type !== 'openProductionStage' || result.sceneId !== sceneId || result.rollId !== rollId) {
+              throw new CameraAgentError('SCENE_MISMATCH')
+            }
+            return result
+          } catch (error) { return toolError(error) }
+        },
+      }),
+    }),
     inspect_camera_studio: cameraTool('inspect', cameraAgentInputs.inspect),
     list_camera_studio_resources: cameraTool('listResources', cameraAgentInputs.listResources),
     edit_camera_studio_stage: cameraTool('editStage', cameraAgentInputs.editStage),

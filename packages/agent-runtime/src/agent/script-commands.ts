@@ -1,5 +1,7 @@
 import {
   appendBlocks,
+  appendProductionMedia,
+  CameraAgentError,
   canonicalShotSetting,
   createCharacterAndAssignCue,
   createId,
@@ -17,6 +19,7 @@ import {
 import type {
   AppendBlockInput,
   BlockId,
+  CameraProductionDestination,
   DramaSession,
   EpisodeId,
   EntityDictionary,
@@ -31,7 +34,7 @@ import type {
 } from '@dreamloom/script-core'
 import type { AgentLocale } from '../i18n/locale.js'
 import { pick } from '../i18n/localized.js'
-import type { ScriptToolName } from './tools/script.js'
+import type { ScriptCommandName } from './tools/script.js'
 
 type Ctx = { session: DramaSession; dictionary: EntityDictionary; locale: AgentLocale }
 
@@ -141,7 +144,45 @@ type StoryboardShotInput = {
   durationMs?: number
 }
 
-const executors: Record<ScriptToolName, (ctx: Ctx, input: never) => unknown> = {
+function productionRoll(ctx: Ctx, rollId: ProductionRollId) {
+  const roll = ctx.session.getProductionRoll(rollId)
+  if (!roll || ctx.session.getScene(roll.sceneId)?.episodeId !== roll.episodeId) {
+    throw new CameraAgentError('PRODUCTION_DESTINATION_UNAVAILABLE')
+  }
+  return roll
+}
+
+function linkedProductionRoll(ctx: Ctx, target: CameraProductionDestination) {
+  const roll = productionRoll(ctx, target.rollId)
+  if (roll.episodeId !== target.episodeId || roll.sceneId !== target.scriptSceneId ||
+      !roll.stageNodes?.some((stage) => stage.id === target.sceneId)) {
+    throw new CameraAgentError('PRODUCTION_DESTINATION_UNAVAILABLE')
+  }
+  return roll
+}
+
+const executors: Record<ScriptCommandName, (ctx: Ctx, input: never) => unknown> = {
+  attach_production_stage: (ctx, { rollId, stage, signal }: {
+    rollId: string; stage: { id: string; name: string }; signal?: AbortSignal
+  }) => {
+    if (signal?.aborted) throw new CameraAgentError('ABORTED')
+    const roll = productionRoll(ctx, rollId)
+    if (!roll.stageNodes?.some(({ id }) => id === stage.id)) {
+      ctx.session.upsertProductionRoll({ ...roll, stageNodes: [...(roll.stageNodes ?? []), { ...stage, createdAt: Date.now() }] })
+    }
+    return { rollId, episodeId: roll.episodeId, scriptSceneId: roll.sceneId, sceneId: stage.id, name: stage.name }
+  },
+  check_production_stage: (ctx, target: CameraProductionDestination) => { linkedProductionRoll(ctx, target) },
+  append_production_stage_export: (ctx, input: {
+    target: CameraProductionDestination; kind: 'image' | 'video'; assetId: string; name: string; signal: AbortSignal
+  }) => {
+    if (input.signal.aborted) throw new CameraAgentError('ABORTED')
+    const roll = linkedProductionRoll(ctx, input.target)
+    return {
+      rollId: roll.id, assetId: input.assetId,
+      nodeId: appendProductionMedia(ctx.session, roll, { ...input, sourceStageId: input.target.sceneId }),
+    }
+  },
   read_script: (ctx, input: { episodeId?: string }) => readScript(ctx, input.episodeId),
 
   create_scene: (ctx, input: { episodeId: string; afterSceneId?: string; intExt: IntExt; timeOfDay: string; set?: string }) => {
@@ -261,6 +302,7 @@ const executors: Record<ScriptToolName, (ctx: Ctx, input: never) => unknown> = {
         name: roll.name,
         order: roll.order,
         budgetSec: roll.budgetSec ?? ROLL_MAX_SEC,
+        ...(roll.stageNodes?.length ? { stageNodes: roll.stageNodes } : {}),
         shots: ctx.session.getProductionShotsByRoll(roll.id),
       })),
     }
@@ -385,6 +427,6 @@ const executors: Record<ScriptToolName, (ctx: Ctx, input: never) => unknown> = {
   },
 }
 
-export function executeScriptCommand(ctx: Ctx, name: ScriptToolName, input: unknown): unknown {
+export function executeScriptCommand(ctx: Ctx, name: ScriptCommandName, input: unknown): unknown {
   return executors[name](ctx, input as never)
 }

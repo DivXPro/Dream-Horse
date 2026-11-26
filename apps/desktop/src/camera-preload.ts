@@ -1,6 +1,6 @@
 import { contextBridge, ipcRenderer } from 'electron'
 import { parseCameraAgentResult } from '@dreamloom/script-core/camera-agent'
-import { cameraAgentFailureCode, cameraChannels, parseCameraAgentRequest, parseCameraCommand, type CameraIpc } from './camera-protocol.js'
+import { cameraAgentFailureCode, cameraChannels, parseCameraAgentRequest, parseCameraCommand, parseProductionStageNavigation, type CameraIpc } from './camera-protocol.js'
 
 const api: CameraIpc = {
   loadScene: (address) => ipcRenderer.invoke(cameraChannels.loadScene, address),
@@ -28,6 +28,12 @@ const api: CameraIpc = {
     ipcRenderer.on(cameraChannels.agentCancel, receive)
     return () => ipcRenderer.removeListener(cameraChannels.agentCancel, receive)
   },
+  onOpenProductionStage(handler) {
+    const receive = (_event: Electron.IpcRendererEvent, input: unknown) => handler(parseProductionStageNavigation(input))
+    ipcRenderer.on(cameraChannels.openProductionStage, receive)
+    return () => ipcRenderer.removeListener(cameraChannels.openProductionStage, receive)
+  },
+  sceneReady: (input) => ipcRenderer.invoke(cameraChannels.sceneReady, input),
   sceneClosed: (scene) => ipcRenderer.invoke(cameraChannels.sceneClosed, scene),
   onCommand(handler) {
     const receive = async (_event: Electron.IpcRendererEvent, requestId: number, input: unknown) => {

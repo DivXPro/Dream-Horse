@@ -131,6 +131,10 @@ function sceneHeadingText(runtime: AppRuntime, episodeId: string, sceneId: strin
  */
 export function buildAgentContext(runtime: AppRuntime, route: AppRoute, language: AppLanguage): string {
   const text = language === 'zh-CN' ? ZH_TEXT : EN_TEXT
+  if (route.name === 'stageEditor' && route.productionOrigin) {
+    const { episodeId, sceneId, rollId } = route.productionOrigin
+    return `${text.fallback.stageEditor} (stageSceneId=${route.sceneId}, episodeId=${episodeId}, scriptSceneId=${sceneId}, rollId=${rollId})`
+  }
   const episodeId =
     route.name === 'script' ||
     route.name === 'storyboard' ||
@@ -163,8 +167,11 @@ export function buildAgentContext(runtime: AppRuntime, route: AppRoute, language
     }
   } else if (route.name === 'outline') {
     segments.push(`撰写剧集《${title}》的剧情大纲`)
-  } else {
+  } else if (route.name === 'production') {
     segments.push(`处理剧集《${title}》`)
+    segments.push(`episodeId=${episodeId}`)
+    if (route.sceneId) segments.push(`sceneId=${route.sceneId}`)
+    if (route.rollId) segments.push(`rollId=${route.rollId}`)
   }
   return segments.join(',')
 }
@@ -194,8 +201,11 @@ function buildEnContext(
     }
   } else if (route.name === 'outline') {
     segments.push(`writing the story outline for episode "${title}"`)
-  } else {
+  } else if (route.name === 'production') {
     segments.push(`working on episode "${title}"`)
+    segments.push(`episodeId=${episodeId}`)
+    if (route.sceneId) segments.push(`sceneId=${route.sceneId}`)
+    if (route.rollId) segments.push(`rollId=${route.rollId}`)
   }
   return segments.join(', ')
 }

@@ -97,7 +97,8 @@ const DESCRIPTIONS = {
 } satisfies Record<string, LocalizedText>
 
 export type ScriptToolName = keyof typeof DESCRIPTIONS
-export type ScriptToolExecutor = (name: ScriptToolName, input: unknown) => Promise<unknown>
+export type ScriptCommandName = ScriptToolName | 'attach_production_stage' | 'check_production_stage' | 'append_production_stage_export'
+export type ScriptToolExecutor = (name: ScriptCommandName, input: unknown) => Promise<unknown>
 
 const desc = (name: keyof typeof DESCRIPTIONS, locale: AgentLocale) => pick(DESCRIPTIONS[name], locale)
 

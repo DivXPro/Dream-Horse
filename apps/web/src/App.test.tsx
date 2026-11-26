@@ -427,6 +427,21 @@ test('场景编辑器先通过元数据解析 drama，再启动对应运行时',
   expect(metadataCall).toBeLessThan(bootCall)
 })
 
+test('从全局摄影棚入口转到同剧目的制片时复用正在聊天的运行时', async () => {
+  location.hash = '#/stage/scene_1'
+  vi.mocked(getStageSceneMetadata).mockResolvedValue({
+    id: 'scene_1', dramaId: 'w1', name: 'Scene One', scope: 'drama', revision: 3, createdAt: 100, updatedAt: 200,
+  })
+  await act(async () => { render(<App />) })
+  await waitFor(() => expect(bootApp).toHaveBeenCalledWith('w1', fetch))
+  await act(async () => {
+    location.hash = '#/dramas/w1/production/episode_001/scene_001'
+    window.dispatchEvent(new HashChangeEvent('hashchange'))
+  })
+  expect(await screen.findByRole('navigation', { name: '剧目模块导航' })).toBeInTheDocument()
+  expect(bootApp).toHaveBeenCalledTimes(1)
+})
+
 test('未知场景 ID 显示未找到错误而不是全局场景目录', async () => {
   location.hash = '#/stage/scene_missing'
   vi.mocked(getStageSceneMetadata).mockRejectedValue(

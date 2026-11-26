@@ -71,6 +71,22 @@ test('inspection can use the current scene and returns its identifiers', async (
   expect(tools.inspect_camera_studio?.metadata).toMatchObject({ impact: 'read' })
 })
 
+test('a desktop agent finds an existing stage in the drama and opens it for the requested roll', async () => {
+  const sceneId = 'stage_farm'
+  const rollId = 'proll_farm'
+  const target = { sceneId, rollId, episodeId: 'episode_farm', scriptSceneId: 'scene_farm', name: 'Farmyard' }
+  const fetchRoute = vi.fn(async () => Response.json({ scenes: [{ id: sceneId, name: target.name, revision: 1 }] }))
+  const executeScript = vi.fn(async () => target)
+  const cameraStudio = vi.fn(async () => ({ type: 'openProductionStage' as const, ...target }))
+  const tools = buildAgentTools({ ...execution, agentApi: createAgentApi('drama-1', fetchRoute), executeScript, cameraStudio })
+
+  expect(await callTool(tools, 'list_camera_studio_scenes', {})).toMatchObject({ scenes: [{ sceneId, name: target.name }] })
+  expect(await callTool(tools, 'open_camera_studio_for_roll', { sceneId, rollId })).toMatchObject(target)
+  expect(fetchRoute).toHaveBeenCalledWith('/api/dramas/drama-1/scenes3d', { method: 'GET' })
+  expect(executeScript).toHaveBeenCalledWith('attach_production_stage', { rollId, stage: { id: sceneId, name: target.name } })
+  expect(cameraStudio).toHaveBeenCalledWith({ type: 'openProductionStage', ...target }, undefined)
+})
+
 test.each([
   ['add_camera_studio_camera', {}],
   ['update_camera_studio_camera', { objectId: 'camera:1', position: { x: 1, y: 2, z: 3 } }],

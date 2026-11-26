@@ -140,6 +140,9 @@ export {
   parseCameraAgentCommand,
   parseCameraAgentResult,
 } from './camera-agent.js'
+export { cameraProductionDestinationSchema } from './camera-agent.js'
+export type { CameraProductionDestination, CameraProductionExport, CameraProductionReceipt, SaveCameraProductionExport } from './camera-agent.js'
+export { appendProductionMedia } from './production-media.js'
 export type {
   CameraAgentCapability,
   CameraAgentCommand,

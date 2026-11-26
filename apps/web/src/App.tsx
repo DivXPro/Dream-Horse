@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { DramaNotFoundError, DramaSnapshotInvalidError } from '@dreamloom/script-core'
 import { bootApp } from './boot.js'
 import type { AppBoot } from './boot.js'
@@ -57,6 +57,8 @@ export function App() {
   const openingWorkspace = Boolean(dramaId || stageSceneId)
   const openingStageEditor = parseHash(location.hash).name === 'stageEditor'
   const currentBoot = boot && boot.dramaId === activeDramaId && bootResult?.stageSceneId === stageSceneId ? boot : null
+  const loadedDrama = useRef<string | null>(null)
+  useLayoutEffect(() => { loadedDrama.current = currentBoot?.dramaId ?? null }, [currentBoot])
   const loadingTiming = useMemo<WorkspaceLoadingTiming>(() => ({}), [dramaId, stageSceneId, bootAttempt])
   const showLoading = useMinimumLoading(openingWorkspace && !currentBoot && !bootError, loadingTiming)
 
@@ -79,6 +81,11 @@ export function App() {
         return
       }
       const nextDramaId = dramaIdFromHash()
+      // A globally addressed stage already resolved this drama. Keep its chat and document mounted.
+      if (nextDramaId && nextDramaId === loadedDrama.current) {
+        const nextRoute = parseHash()
+        if (nextRoute.name === 'production' || (nextRoute.name === 'stageEditor' && nextRoute.productionOrigin)) return
+      }
       const stageMatch = /^#\/stage\/([^/]+)$/.exec(path)
       const isDramaFreeRoute =
         ['', '#', '#/', '#/dramas', '#/media', '#/stage', '#/settings'].includes(path) ||

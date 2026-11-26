@@ -1,10 +1,13 @@
 import {
   CameraAgentError,
   cameraAgentErrorCodes,
+  cameraProductionDestinationSchema,
   parseCameraAgentCommand,
   type CameraAgentCommand,
   type CameraAgentErrorCode,
   type CameraAgentResult,
+  type CameraProductionDestination,
+  type CameraProductionReceipt,
 } from '@dreamloom/script-core/camera-agent'
 
 export type SceneAddress = { dramaId: string; projectId: string }
@@ -34,7 +37,8 @@ export type CameraAgentRequest = {
   command: CameraAgentCommand
 }
 
-export type CameraExportReceipt = { status: 'canceled' } | { status: 'saved'; fileName?: string }
+export type CameraExportReceipt = { status: 'canceled' } | { status: 'saved'; fileName?: string; production?: CameraProductionReceipt }
+export type ProductionStageNavigation = CameraProductionDestination & { dramaId: string }
 
 export type CameraIpc = {
   loadScene(address: SceneAddress): Promise<CameraSceneSnapshot>
@@ -43,6 +47,8 @@ export type CameraIpc = {
   saveAgentExport(id: number, output: CameraExport): Promise<CameraExportReceipt>
   onAgentCommand(handler: (request: CameraAgentRequest) => Promise<CameraAgentResult>): () => void
   onAgentCancel(handler: (id: number) => void): () => void
+  onOpenProductionStage(handler: (target: ProductionStageNavigation) => void): () => void
+  sceneReady(input: { projectId: string; destination: CameraProductionDestination }): Promise<void>
   sceneClosed(scene: { projectId: string }): Promise<void>
   onCommand(handler: (command: CameraCommand) => Promise<void>): () => void
 }
@@ -58,6 +64,8 @@ export const cameraChannels = {
   agentResult: 'camera-studio:agent-result',
   agentCancel: 'camera-studio:agent-cancel',
   saveAgentExport: 'camera-studio:save-agent-export',
+  openProductionStage: 'camera-studio:open-production-stage',
+  sceneReady: 'camera-studio:scene-ready',
 } as const
 
 function isPlainRecord(value: unknown): value is Record<string, unknown> {
@@ -73,6 +81,17 @@ function record(value: unknown, keys: readonly string[]): Record<string, unknown
 
 const idPattern = /^[\w-]{1,128}$/
 
+export function parseProductionStageNavigation(value: unknown): ProductionStageNavigation {
+  const { dramaId, ...target } = record(value, ['dramaId', 'sceneId', 'rollId', 'episodeId', 'scriptSceneId'])
+  if (typeof dramaId !== 'string' || !idPattern.test(dramaId)) throw new Error('Invalid drama ID')
+  return { dramaId, ...cameraProductionDestinationSchema.parse(target) }
+}
+
+export function parseProductionStageReady(value: unknown) {
+  const { projectId, destination } = record(value, ['projectId', 'destination'])
+  return { projectId: parseProjectId(projectId), destination: cameraProductionDestinationSchema.parse(destination) }
+}
+
 export function parseCameraAgentRequest(input: unknown): CameraAgentRequest {
   const { id, dramaId, sceneId, command } = record(input, ['id', 'dramaId', 'sceneId', 'command'])
   if (typeof id !== 'number' || !Number.isSafeInteger(id) || id < 1 ||
@@ -81,6 +100,7 @@ export function parseCameraAgentRequest(input: unknown): CameraAgentRequest {
     throw new CameraAgentError('COMMAND_FAILED')
   }
   const parsed = parseCameraAgentCommand(command)
+  if (parsed.type === 'openProductionStage') throw new CameraAgentError('COMMAND_FAILED')
   if (parsed.sceneId !== undefined && parsed.sceneId !== sceneId) {
     throw new CameraAgentError('SCENE_MISMATCH')
   }

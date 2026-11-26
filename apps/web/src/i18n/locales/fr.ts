@@ -465,6 +465,8 @@ export const fr: typeof zhCN = {
       listSessionAttachments: 'Lister les pièces jointes',
       readAttachment: 'Lire la pièce jointe',
       loadAgentSkill: 'Charger la compétence',
+      cameraStudioListScenes: 'Rechercher des scènes du studio de tournage',
+      cameraStudioOpenForRoll: 'Ouvrir le studio de tournage pour la séquence',
       cameraStudioInspect: 'Examiner la scène 3D',
       cameraStudioListResources: 'Rechercher des ressources du studio 3D',
       cameraStudioEditStage: 'Modifier le décor 3D',

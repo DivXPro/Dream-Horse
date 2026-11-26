@@ -8,6 +8,7 @@ import {
   type CameraStudioDesktop,
 } from '@dreamerbird/camera-studio'
 import { CameraAgentError } from '@dreamloom/script-core'
+import type { CameraProductionDestination } from '@dreamloom/script-core'
 import type { CameraCommand, CameraIpc, CameraSave } from '../../../desktop/src/camera-protocol.js'
 import { Button } from '@/components/ui/button'
 import { getI18n, useTranslation } from '@/i18n'
@@ -27,13 +28,14 @@ type Props = {
   libraryBaseUrl: string
   ipc: CameraIpc
   returnHash?: string
+  destination?: CameraProductionDestination
   productionExportStatus?: ReactNode
   saveProductionExport?: (output: ProductionMediaInput) => Promise<void>
   onLoadingChange?: ((loading: boolean) => void) | undefined
 }
 type SaveStatus = 'saved' | 'saving' | 'error' | 'conflict'
 
-export function DesktopStageEditor({ sceneId, dramaId, libraryBaseUrl, ipc, returnHash, productionExportStatus, saveProductionExport, onLoadingChange }: Props) {
+export function DesktopStageEditor({ sceneId, dramaId, libraryBaseUrl, ipc, returnHash, destination, productionExportStatus, saveProductionExport, onLoadingChange }: Props) {
   const { t } = useTranslation()
   const { resolvedTheme } = useTheme()
   const i18n = getI18n()
@@ -148,6 +150,7 @@ export function DesktopStageEditor({ sceneId, dramaId, libraryBaseUrl, ipc, retu
       await editor.openScene({ projectId, initialState })
       sceneName = name
       opened = true
+      if (active && destination) await ipc.sceneReady({ projectId, destination })
       if (active) setReady(true)
     })().catch(async (cause: unknown) => {
       if (loaded) {
@@ -239,7 +242,7 @@ export function DesktopStageEditor({ sceneId, dramaId, libraryBaseUrl, ipc, retu
       unregisterModelPicker()
       void (opened ? close(true) : opening.then(() => editor?.dispose())).catch(() => {})
     }
-  }, [sceneId, dramaId, libraryBaseUrl, ipc, i18n, openAttempt, returnHash, saveProductionExport])
+  }, [sceneId, dramaId, libraryBaseUrl, ipc, i18n, openAttempt, returnHash, destination, saveProductionExport])
 
   return (
     <main

@@ -1,6 +1,6 @@
 import { createHttpDramaStore } from '@dreamloom/script-core'
 import type { CharacterLookImageCommand, EntityImageJobCommand, ReplaceEntityImageCommand } from '@dreamloom/script-core'
-import type { Character, DramaStore, EntityRelation, Set, Prop, WorldbuildingSetting } from '@dreamloom/script-core'
+import type { CameraProductionExport, Character, DramaStore, EntityRelation, Set, Prop, StageSceneSummary, WorldbuildingSetting } from '@dreamloom/script-core'
 import type { AgentLocale } from '../../i18n/locale.js'
 import { attachmentPath } from '../attachments/references.js'
 
@@ -29,6 +29,8 @@ type GenerationJob = {
 export interface AgentApi {
   scriptStore: Pick<DramaStore, 'readSnapshot' | 'readUpdates' | 'appendUpdates'>
   postScriptHistory(batches: unknown[]): Promise<ApiResult<null>>
+  listStageScenes(): Promise<ApiResult<StageSceneSummary[]>>
+  uploadProductionExport(output: CameraProductionExport, signal: AbortSignal): Promise<ApiResult<{ assetId: string }>>
   listCharacters(): Promise<ApiResult<Character[]>>
   listSets(): Promise<ApiResult<Set[]>>
   upsertCharacter(character: Character): Promise<ApiResult<null>>
@@ -122,6 +124,13 @@ export function createAgentApi(dramaId: string, fetchRoute: (path: string, init?
       },
     },
     postScriptHistory: (batches) => call('POST', '/history/batches', { batches }),
+    listStageScenes: async () => mapOk(await call<{ scenes: StageSceneSummary[] }>('GET', '/scenes3d'), (v) => v.scenes),
+    async uploadProductionExport({ kind, data, mimeType, fileName }, signal) {
+      const form = new FormData()
+      form.append('file', new Blob([data], { type: mimeType.split(';', 1)[0] ?? '' }), fileName)
+      const response = await fetchRoute(`${base}/assets?type=production_${kind}`, { method: 'POST', body: form, signal })
+      return response.ok ? { ok: true, value: await response.json() as { assetId: string } } : failure(response)
+    },
     listCharacters: async () =>
       mapOk(await call<{ characters: Character[] }>('GET', '/characters'), (v) => v.characters),
     listSets: async () =>

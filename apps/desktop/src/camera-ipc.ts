@@ -7,6 +7,8 @@ import {
   type CameraAgentExecutor,
   type CameraAgentResult,
   type CameraAgentScope,
+  type CameraProductionDestination,
+  type SaveCameraProductionExport,
 } from '@dreamloom/script-core/camera-agent'
 import { randomUUID } from 'node:crypto'
 import { rename, rm, writeFile } from 'node:fs/promises'
@@ -20,6 +22,7 @@ import {
   parseCameraCommand,
   parseCameraExport,
   parseCameraSave,
+  parseProductionStageReady,
   parseSceneAddress,
   parseSceneClosed,
   type CameraCommand,
@@ -29,7 +32,7 @@ import type { DesktopRuntime } from './runtime.js'
 
 type StoredScene = { id: string; dramaId: string; name: string; state: unknown; revision: number }
 type SceneCommit = { id: string; snapshot: string }
-type Session = { address: SceneAddress; scene: StoredScene; pending?: SceneCommit }
+type Session = { address: SceneAddress; scene: StoredScene; pending?: SceneCommit; destination?: CameraProductionDestination }
 type CameraWindow = {
   hasScene(): boolean
   command(command: CameraCommand): Promise<void>
@@ -40,8 +43,21 @@ type PendingAgentCommand = {
   request: CameraAgentRequest
   session: Session
   startedSave: boolean
+  saveProductionExport?: SaveCameraProductionExport
+  controller: AbortController
   receipt?: CameraExportReceipt
   finish(outcome: CameraAgentResult | CameraAgentError): void
+}
+
+type PendingProductionOpen = {
+  dramaId: string
+  destination: CameraProductionDestination
+  finish(outcome: Session | CameraAgentError): void
+}
+
+function sameDestination(left: CameraProductionDestination | undefined, right: CameraProductionDestination) {
+  return left?.sceneId === right.sceneId && left.rollId === right.rollId &&
+    left.episodeId === right.episodeId && left.scriptSceneId === right.scriptSceneId
 }
 
 function isAgentExport(type: CameraAgentCommand['type']): type is 'exportStill' | 'exportVideo' {
@@ -82,6 +98,7 @@ export function attachCameraIpc(win: BrowserWindow, runtime: DesktopRuntime) {
   let rendererGeneration = 0
   let writes = Promise.resolve()
   let requestId = 0
+  let productionOpen: PendingProductionOpen | undefined
   let disposing: Promise<void> | undefined
   let allowClose = false
   const pending = new Map<number, (error?: string) => void>()
@@ -122,6 +139,43 @@ export function attachCameraIpc(win: BrowserWindow, runtime: DesktopRuntime) {
       if (generation === rendererGeneration) loading = false
     }
   })
+
+  handle(cameraChannels.sceneReady, (value) => {
+    const { projectId, destination } = parseProductionStageReady(value)
+    const session = requireScene(projectId)
+    if (session.scene.id !== destination.sceneId) throw new CameraAgentError('SCENE_MISMATCH')
+    session.destination = destination
+    if (productionOpen?.dramaId === session.address.dramaId && sameDestination(destination, productionOpen.destination)) {
+      productionOpen.finish(session)
+    }
+  })
+
+  function openProductionStage(dramaId: string, destination: CameraProductionDestination, signal?: AbortSignal): Promise<Session> {
+    if (signal?.aborted) throw new CameraAgentError('ABORTED')
+    if (productionOpen || disposing) throw new CameraAgentError('EDITOR_UNAVAILABLE')
+    if (active?.address.dramaId === dramaId && sameDestination(active.destination, destination)) return Promise.resolve(active)
+    return new Promise((resolve, reject) => {
+      const abort = () => opening.finish(new CameraAgentError('ABORTED'))
+      const timer = setTimeout(() => opening.finish(new CameraAgentError('EDITOR_UNAVAILABLE')), 30_000)
+      const opening: PendingProductionOpen = {
+        dramaId, destination,
+        finish(outcome) {
+          clearTimeout(timer)
+          signal?.removeEventListener('abort', abort)
+          if (productionOpen === opening) productionOpen = undefined
+          if (outcome instanceof CameraAgentError) reject(outcome)
+          else resolve(outcome)
+        },
+      }
+      productionOpen = opening
+      signal?.addEventListener('abort', abort, { once: true })
+      try {
+        win.webContents.send(cameraChannels.openProductionStage, { dramaId, ...destination })
+      } catch {
+        opening.finish(new CameraAgentError('EDITOR_UNAVAILABLE'))
+      }
+    })
+  }
 
   async function commitSnapshot(session: Session, commit: SceneCommit) {
     const { address, scene } = session
@@ -207,6 +261,16 @@ export function attachCameraIpc(win: BrowserWindow, runtime: DesktopRuntime) {
       throw new CameraAgentError('SCENE_MISMATCH')
     }
     command.startedSave = true
+    const destination = command.session.destination
+    const { command: exportCommand } = command.request
+    if ('rollId' in exportCommand && exportCommand.rollId) {
+      if (!destination || destination.rollId !== exportCommand.rollId || !command.saveProductionExport) {
+        throw new CameraAgentError('PRODUCTION_DESTINATION_UNAVAILABLE')
+      }
+      const production = await command.saveProductionExport(destination, output, command.controller.signal)
+      command.receipt = { status: 'saved', fileName: output.fileName, production }
+      return command.receipt
+    }
     const receipt = await saveExport(output, () => {
       if (agentCommands.get(command.request.id) !== command || active !== command.session) {
         throw new CameraAgentError('ABORTED')
@@ -276,8 +340,7 @@ export function attachCameraIpc(win: BrowserWindow, runtime: DesktopRuntime) {
         }
       }
       if (isAgentExport(command.type)) {
-        // The actual file receipt comes from the main process, after the
-        // Electron save dialog and file write have completed.
+        // Main returns the receipt only after the file or production node is saved.
         if (!pending.receipt) throw new CameraAgentError('COMMAND_FAILED')
         pending.finish(parseCameraAgentResult({ type: command.type, sceneId, ...pending.receipt }))
       } else {
@@ -293,6 +356,7 @@ export function attachCameraIpc(win: BrowserWindow, runtime: DesktopRuntime) {
     scope: CameraAgentScope,
     command: CameraAgentCommand,
     signal?: AbortSignal,
+    saveProductionExport?: SaveCameraProductionExport,
   ): Promise<CameraAgentResult> {
     if (signal?.aborted) throw new CameraAgentError('ABORTED')
     if (!session || !active || disposing || session.address.dramaId !== scope.dramaId) {
@@ -301,6 +365,10 @@ export function attachCameraIpc(win: BrowserWindow, runtime: DesktopRuntime) {
     const { id: sceneId } = session.scene
     if (active !== session || (command.sceneId !== undefined && command.sceneId !== sceneId)) {
       throw new CameraAgentError('SCENE_MISMATCH')
+    }
+    if (isAgentExport(command.type) && 'rollId' in command && command.rollId &&
+        (session.destination?.rollId !== command.rollId || !saveProductionExport)) {
+      throw new CameraAgentError('PRODUCTION_DESTINATION_UNAVAILABLE')
     }
     const id = ++requestId
     return new Promise((resolve, reject) => {
@@ -311,11 +379,16 @@ export function attachCameraIpc(win: BrowserWindow, runtime: DesktopRuntime) {
         request: { id, dramaId: scope.dramaId, sceneId, command },
         session,
         startedSave: false,
+        controller: new AbortController(),
+        ...(saveProductionExport ? { saveProductionExport } : {}),
         finish(outcome) {
           clearTimeout(timer)
           signal?.removeEventListener('abort', onAbort)
           agentCommands.delete(id)
-          if (outcome instanceof CameraAgentError) reject(outcome)
+          if (outcome instanceof CameraAgentError) {
+            pending.controller.abort()
+            reject(outcome)
+          }
           else resolve(outcome)
         },
       }
@@ -359,8 +432,15 @@ export function attachCameraIpc(win: BrowserWindow, runtime: DesktopRuntime) {
 
   const camera: CameraWindow = {
     bindAgent(scope) {
-      const session = active
-      return (command, signal) => executeAgent(session, scope, parseCameraAgentCommand(command), signal)
+      let session = active
+      return async (input, signal, saveProductionExport) => {
+        const command = parseCameraAgentCommand(input)
+        if (command.type !== 'openProductionStage') return executeAgent(session, scope, command, signal, saveProductionExport)
+        const { type, name: _name, ...destination } = command
+        session = await openProductionStage(scope.dramaId, destination, signal)
+        if (signal?.aborted) throw new CameraAgentError('ABORTED')
+        return { type, name: session.scene.name, ...destination }
+      }
     },
     hasScene: () => loading || active !== undefined || disposing !== undefined,
     command(command) {
@@ -387,6 +467,7 @@ export function attachCameraIpc(win: BrowserWindow, runtime: DesktopRuntime) {
     rendererGeneration++
     loading = false
     active = undefined
+    productionOpen?.finish(new CameraAgentError('EDITOR_UNAVAILABLE'))
     for (const complete of pending.values()) complete('Camera Studio renderer disconnected')
     for (const pending of agentCommands.values()) pending.finish(new CameraAgentError('EDITOR_UNAVAILABLE'))
   }

@@ -13,7 +13,7 @@ import {
 import { cn } from '@/lib/utils'
 import { useTranslation } from '@/i18n/index.js'
 import { errorText } from '@/i18n/ui-error.js'
-import { useHashRoute } from '../router.js'
+import { buildHash, useHashRoute } from '../router.js'
 import type { AppRoute } from '../router.js'
 import { AppRuntimeContext } from '../runtime.js'
 import { getWritingEntry, listDramas } from '../dramas/api.js'
@@ -123,6 +123,13 @@ export function AppShell({ onSelectDrama, stageLoadingTiming }: {
   const [createOpen, setCreateOpen] = useState(false)
   const [stageChatLauncher, setStageChatLauncher] = useState<HTMLDivElement | null>(null)
   const desktopStage = route.name === 'stageEditor' && Boolean(window.dreamloomCamera)
+  useEffect(() => window.dreamloomCamera?.onOpenProductionStage(({ dramaId: targetDrama, sceneId, episodeId, scriptSceneId, rollId }) => {
+    if (targetDrama !== dramaId) return
+    location.hash = buildHash({
+      name: 'stageEditor', dramaId: targetDrama, sceneId,
+      productionOrigin: { episodeId, sceneId: scriptSceneId, rollId },
+    })
+  }), [dramaId])
   const isPortal =
     route.name === 'home' ||
     route.name === 'dramas' ||

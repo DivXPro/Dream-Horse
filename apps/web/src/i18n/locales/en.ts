@@ -467,6 +467,8 @@ export const en: typeof zhCN = {
       listSessionAttachments: 'List attachments',
       readAttachment: 'Read attachment',
       loadAgentSkill: 'Load skill',
+      cameraStudioListScenes: 'Find Camera Studio scenes',
+      cameraStudioOpenForRoll: 'Open Camera Studio for roll',
       cameraStudioInspect: 'Inspect 3D scene',
       cameraStudioListResources: 'Find Camera Studio resources',
       cameraStudioEditStage: 'Edit 3D stage',

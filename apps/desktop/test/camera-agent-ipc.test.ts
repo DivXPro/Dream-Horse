@@ -120,6 +120,30 @@ describe('Agent IPC for the active Camera Studio scene', () => {
     await expect(response).rejects.toMatchObject({ code: 'COMMAND_FAILED' })
   })
 
+  it('waits for the requested linked editor and saves an export to its roll without a dialog', async () => {
+    const target = { sceneId: 'stage_1', rollId: 'proll_1', episodeId: 'episode_1', scriptSceneId: 'scene_1', name: 'Studio' }
+    const { name: _name, ...destination } = target
+    const execute = bindCameraAgentSession(win, scope)
+    const open = execute({ type: 'openProductionStage', ...target })
+    expect(webContents.send).toHaveBeenLastCalledWith(cameraChannels.openProductionStage, { ...destination, dramaId: scope.dramaId })
+    await invoke(cameraChannels.sceneReady, { projectId: address.projectId, destination })
+    await expect(open).resolves.toEqual({ type: 'openProductionStage', ...target })
+
+    const production = { rollId: target.rollId, assetId: 'asset_1', nodeId: 'image:pimage_1' }
+    const save = vi.fn(async () => production)
+    await expect(execute({ type: 'exportStill', sceneId: target.sceneId, rollId: 'other' }, undefined, save))
+      .rejects.toMatchObject({ code: 'PRODUCTION_DESTINATION_UNAVAILABLE' })
+    const response = execute({ type: 'exportStill', sceneId: target.sceneId, rollId: target.rollId }, undefined, save)
+    const [, request] = webContents.send.mock.lastCall!
+    const output = { projectId: address.projectId, kind: 'image', mimeType: 'image/png', fileName: 'farm.png', data: new ArrayBuffer(4) }
+    const receipt = await invoke(cameraChannels.saveAgentExport, { id: request.id, output })
+    expect(save).toHaveBeenCalledWith(destination, expect.objectContaining(output), expect.any(AbortSignal))
+    expect(receipt).toEqual({ status: 'saved', fileName: output.fileName, production })
+    expect(electron.showSaveDialog).not.toHaveBeenCalled()
+    ipcMain.emit(cameraChannels.agentResult, sender, request.id, { ok: true, result: { type: 'exportStill', sceneId: target.sceneId, ...receipt as object } })
+    await expect(response).resolves.toMatchObject({ production })
+  })
+
   it('cancels a pending request and refuses a late export', async () => {
     const controller = new AbortController()
     const response = bindCameraAgentSession(win, scope)({ type: 'exportVideo', sceneId: 'stage_1' }, controller.signal)

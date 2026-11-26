@@ -8,6 +8,7 @@ import {
 } from '@dreamloom/script-core'
 import type { ProductionRoll, StageSceneDocument } from '@dreamloom/script-core'
 import type { CameraSceneProps, CameraStudioExport, CameraStudioTheme } from '@dreamerbird/camera-studio'
+import { setCameraStudioLocale } from '@dreamerbird/camera-studio'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { LOCAL_ACCOUNT } from '../account/api.js'
 import { AppShell } from '../components/AppShell.js'
@@ -21,7 +22,7 @@ import { DramaStageView } from './DramaStageView.js'
 
 type StudioConfig = {
   project: string
-  ui: { portalContainer: HTMLElement; theme?: CameraStudioTheme }
+  ui: { locale: string; portalContainer: HTMLElement; theme?: CameraStudioTheme }
   state: { initialState: unknown; onStateChange: (content: unknown) => Promise<void> }
   onSaveExport?: (output: CameraStudioExport) => Promise<void>
   onSceneClosed?: (event: { projectId: string }) => void
@@ -198,6 +199,21 @@ test('the stage applies the host theme before boot and updates the open editor',
     view.unmount()
     localStorage.removeItem(storageKey)
     document.documentElement.removeAttribute('data-test-theme')
+  }
+})
+
+test('the stage opens in the app language and follows language changes', async () => {
+  const i18n = getI18n()
+  const previous = i18n.language
+  try {
+    await i18n.changeLanguage('ja')
+    render(editor('scene_A'))
+    await screen.findByTestId('camera-scene')
+    expect(camera.boot?.ui.locale).toBe('ja')
+    await act(async () => { await i18n.changeLanguage('fr') })
+    expect(setCameraStudioLocale).toHaveBeenLastCalledWith('fr')
+  } finally {
+    await act(async () => { await i18n.changeLanguage(previous) })
   }
 })
 

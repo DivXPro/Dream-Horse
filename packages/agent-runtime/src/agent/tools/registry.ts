@@ -50,6 +50,8 @@ export function buildAgentTools(ctx: AgentToolContext): Record<string, Tool> {
     ...(ctx.attachmentContext
       ? attachmentTools({ ...ctx.attachmentContext, agentApi: ctx.agentApi, locale: ctx.locale })
       : {}),
-    ...(ctx.cameraStudio ? cameraStudioTools(ctx.cameraStudio, ctx.locale) : {}),
+    ...(ctx.cameraStudio ? cameraStudioTools(ctx.cameraStudio, ctx.locale, ctx.executeScript && {
+      agentApi: ctx.agentApi, executeScript: ctx.executeScript,
+    }) : {}),
   })
 }

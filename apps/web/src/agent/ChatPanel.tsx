@@ -9,7 +9,7 @@ import { useTranslation } from '@/i18n/index.js'
 import { cn } from '@/lib/utils'
 import { parseDramaResourceRefPart, resourceRefFromProductionNode } from '@dreamloom/script-core'
 import type { DramaResourceTarget, EpisodeId } from '@dreamloom/script-core'
-import { useHashRoute } from '../router.js'
+import { parseHash, useHashRoute } from '../router.js'
 import { useAppRuntime } from '../runtime.js'
 import { generateAgentSessionTitle, getAgentMessages } from './api.js'
 import type { AgentClientConfig, AgentSessionDto } from './api.js'
@@ -33,6 +33,7 @@ import { clearSelectionContext, useSelectionContext } from './selection-context.
 import { requestSelectionRange } from '../views/selection-request.js'
 import { pastedTextData, shouldConvertPastedText } from './pasted-text.js'
 import { withToolResourceRefParts } from './resource-ref.js'
+import { buildAgentContext } from './context.js'
 
 /** Stable empty snapshot: the strip renders nothing while no batch exists. */
 const NO_RECENT_BATCHES: readonly HistoryBatchSummary[] = []
@@ -208,6 +209,18 @@ function ChatSurface({
         // 剧本语言是剧目的创作语言基准:每次发送都从当前 CRDT 现算,
         // 不缓存,避免剧本改语言后还沿用旧值。
         const contentLanguage = runtime.session?.getContentLanguage?.()
+        const route = parseHash()
+        let currentContext = contextText
+        if (route.name === 'production' && route.dramaId === agent.dramaId) {
+          const position = await runtime.productionPosition?.load()
+          const matches = position && (!route.episodeId || position.episodeId === route.episodeId) &&
+            (!route.sceneId || position.sceneId === route.sceneId)
+          currentContext = buildAgentContext(runtime, {
+            ...route,
+            ...(matches ? { episodeId: position.episodeId, sceneId: position.sceneId } : {}),
+            ...(matches && position.rollId && !route.rollId ? { rollId: position.rollId } : {}),
+          }, i18n.resolvedLanguage === 'zh-CN' ? 'zh-CN' : 'en')
+        }
         return {
           body: {
             ...body,
@@ -215,7 +228,7 @@ function ChatSurface({
             messages: messages.slice(-1),
             trigger,
             // 用户当前操作状态(编辑哪个剧目/场景/视图),服务端拼入 system prompt。
-            ...(contextText ? { context: contextText } : {}),
+            ...(currentContext ? { context: currentContext } : {}),
             ...(contentLanguage ? { contentLanguage } : {}),
           },
         }

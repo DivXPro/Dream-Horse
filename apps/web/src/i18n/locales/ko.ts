@@ -465,6 +465,8 @@ export const ko: typeof zhCN = {
       listSessionAttachments: '첨부 파일 목록 조회',
       readAttachment: '첨부 파일 읽기',
       loadAgentSkill: '스킬 불러오기',
+      cameraStudioListScenes: 'Camera Studio 장면 찾기',
+      cameraStudioOpenForRoll: '롤의 Camera Studio 열기',
       cameraStudioInspect: '3D 장면 확인',
       cameraStudioListResources: '3D 스튜디오 리소스 찾기',
       cameraStudioEditStage: '3D 무대 편집',

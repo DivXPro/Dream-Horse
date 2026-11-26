@@ -282,6 +282,38 @@ test('the agent receives the final native save name without file bytes', async (
   })
 })
 
+test('production stills wait for placed models and their animations to load', async () => {
+  const character = { id: 'model:Farmhand', kind: 'model', key: 'Farmhand' } as const
+  const mounted = { ...character, mounted: true, props: { animation: 'seed-animation-watering' } }
+  const getSnapshot = vi.fn()
+    .mockResolvedValueOnce({ revision: 1, objects: [{ ...character, mounted: false, props: null }] })
+    .mockResolvedValue({ revision: 1, objects: [mounted] })
+  const getStatus = vi.fn()
+    .mockResolvedValueOnce({ assetId: mounted.props.animation, loaded: false })
+    .mockResolvedValue({ assetId: mounted.props.animation, loaded: true })
+  const captureStill = vi.fn(async () => {
+    expect(getSnapshot).toHaveBeenCalledTimes(3)
+    expect(getStatus).toHaveBeenCalledTimes(2)
+    return { jobId: 'still' }
+  })
+  const { execute } = setup({
+    scene: { getSnapshot },
+    animations: { getStatus } as unknown as CameraStudioApi['animations'],
+    exports: { captureStill } as unknown as CameraStudioApi['exports'],
+    jobs: {
+      cancel: vi.fn(),
+      get: async () => ({
+        jobId: 'still', kind: 'still', state: 'succeeded', progress: 1, phase: 'loaded', cancelable: false,
+        result: { blob: new Blob(['png']), fileName: 'farm.png', mimeType: 'image/png' },
+      }),
+    },
+  })
+
+  await expect(execute({ type: 'exportStill', sceneId: scene.sceneId, rollId: 'proll_farm' }))
+    .resolves.toMatchObject({ status: 'saved' })
+  expect(getStatus).toHaveBeenCalledWith({ objectId: character.id })
+})
+
 test('aborting while an export job starts cancels it before native save', async () => {
   const cancel = vi.fn().mockResolvedValue(undefined)
   const get = vi.fn()

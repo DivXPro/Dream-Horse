@@ -10,14 +10,24 @@ export function createInjectAgentApi(
 ): AgentApi {
   const { principal, host, localApiToken } = access ?? {}
   return createAgentApi(dramaId, async (url, request) => {
+    request?.signal?.throwIfAborted()
     const headers = new Headers(request?.headers)
     if (host !== undefined) headers.set('host', host)
     if (localApiToken !== undefined) headers.set('x-dreamloom-local-token', localApiToken)
+    let payload: string | Buffer | undefined
+    if (request?.body instanceof FormData) {
+      const multipart = new Response(request.body)
+      headers.set('content-type', multipart.headers.get('content-type')!)
+      payload = Buffer.from(await multipart.arrayBuffer())
+    } else if (typeof request?.body === 'string') {
+      payload = request.body
+    }
+    request?.signal?.throwIfAborted()
     const init: InjectOptions = {
       method: (request?.method ?? 'GET') as NonNullable<InjectOptions['method']>,
       url,
       headers: Object.fromEntries(headers),
-      ...(typeof request?.body === 'string' ? { payload: request.body } : {}),
+      ...(payload === undefined ? {} : { payload }),
     }
     const response = await (principal
       ? app.principalDelegation.run(principal, async () => app.inject(init))

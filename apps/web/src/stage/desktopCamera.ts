@@ -18,8 +18,8 @@ declare global {
 
 export const CAMERA_CATALOG_URL = '/camera-studio-catalog/'
 
-export function studioLocale(locale: string): 'zh-CN' | 'en' {
-  return locale.toLowerCase().startsWith('zh') ? 'zh-CN' : 'en'
+export function studioLocale(locale: string): string {
+  return locale.toLowerCase().startsWith('zh') ? 'zh-CN' : locale
 }
 
 function exportOutput(result: unknown, type: 'captureStill' | 'startVideo'): CameraStudioExport {

@@ -240,6 +240,9 @@ export function StageEditorView({ sceneId, productionOrigin, onLoadingChange }: 
   const { dramaId, session, assetStore, persistence } = useAppRuntime()
   const [savingExports, setSavingExports] = useState(0)
   const { episodeId, sceneId: scriptSceneId, rollId } = productionOrigin ?? {}
+  const destination = useMemo(() => episodeId && scriptSceneId && rollId
+    ? { sceneId, episodeId, scriptSceneId, rollId }
+    : undefined, [sceneId, episodeId, scriptSceneId, rollId])
   const saveProductionExport = useCallback(async (output: ProductionMediaInput) => {
     setSavingExports((count) => count + 1)
     try {
@@ -277,6 +280,7 @@ export function StageEditorView({ sceneId, productionOrigin, onLoadingChange }: 
         ipc={window.dreamloomCamera}
         onLoadingChange={onLoadingChange}
         {...(returnHash ? { returnHash, saveProductionExport, productionExportStatus } : {})}
+        {...(destination ? { destination } : {})}
       />
     )
   }

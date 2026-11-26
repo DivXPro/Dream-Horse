@@ -76,6 +76,8 @@ export async function runCameraAgentCommand(
   if (!api) throw new CameraAgentError('EDITOR_UNAVAILABLE')
 
   switch (command.type) {
+    case 'openProductionStage':
+      throw new CameraAgentError('COMMAND_FAILED')
     case 'inspect': {
       const [{ revision, objects }, { activeCameraKey }, selection, sequence] = await Promise.all([
         api.scene.getSnapshot(),
@@ -212,6 +214,7 @@ export async function runCameraAgentCommand(
     case 'exportStill':
     case 'exportVideo': {
       const { cameraId, output } = command
+      if (command.rollId) await waitForCameraModels(api, signal)
       const options = { ...(cameraId && { cameraId }), ...(output && { output }) }
       const { blob, kind, fileName, mimeType } = await renderCameraExport(editor, command.type === 'exportStill'
         ? { type: 'captureStill', args: { ...options, ...(command.timeMs !== undefined && { timeMs: command.timeMs }) } }
@@ -224,9 +227,7 @@ export async function runCameraAgentCommand(
       assertCameraAgentActive(signal)
       const saved = await saveExport(request.id, { projectId: `stage:${sceneId}`, kind, fileName, mimeType, data })
       assertCameraAgentActive(signal)
-      return saved.status === 'saved'
-        ? { type: command.type, sceneId, status: saved.status, fileName: saved.fileName }
-        : { type: command.type, sceneId, status: saved.status }
+      return { type: command.type, sceneId, ...saved }
     }
   }
 }

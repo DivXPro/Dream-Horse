@@ -1,10 +1,14 @@
 import { expect, test, _electron as electron, type ElectronApplication } from '@playwright/test'
 import { once } from 'node:events'
-import { mkdtemp, readFile, rm } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { parseCameraAgentResult, type CameraAgentResult } from '@dreamloom/script-core'
+import {
+  bytesToBase64, createDramaSession, createHttpDramaStore, parseCameraAgentResult, restoreDrama, seedFeatureFilm,
+  snapshotRowFromSession, type CameraAgentResult,
+} from '@dreamloom/script-core'
+import { farmyardCatalogFiles, farmyardStage } from './fixtures/farmyard-stage.js'
 
 const answer = 'The new camera is active and the still image and video are saved.'
 const output = { width: 640, height: 360 }
@@ -391,6 +395,213 @@ test('Agent stages a character, animates a walk, and sees temporary frames aroun
     throw error
   } finally {
     await app?.close()
+    await model.close()
+    await rm(workDir, { recursive: true, force: true })
+  }
+})
+
+test('Agent links the farmyard, opens it and returns both exports to the selected roll', async ({}, testInfo) => {
+  const workDir = await mkdtemp(join(tmpdir(), 'dreamloom-farmyard-e2e-'))
+  const episodeId = 'episode_001'
+  const scriptSceneId = 'scene_001'
+  const rollId = 'proll_farmyard'
+  const otherRollId = 'proll_other'
+  const name = 'Farmhouse Yard'
+  const answer = 'The farmyard still and video are on the selected production roll.'
+  const output = { width: 1024, height: 576 }
+  const position = { x: 2.8, y: 6.7, z: 14.6 }
+  const rotation = { x: -0.35, y: 0.19, z: 0.05 }
+  let stageId: string
+  let cameraId: string
+  let app: ElectronApplication | undefined
+  let child: ReturnType<ElectronApplication['process']> | undefined
+  const model = await startModelServer((last, messages) => {
+    const result = last ? JSON.parse(last.content) : undefined
+    switch (last?.tool_call_id) {
+      case undefined:
+        expect(messages.some((message) => message.role === 'system' && message.content.includes(`rollId=${rollId}`))).toBe(true)
+        return toolCall('skill', 'load_agent_skill', { skillId: 'camera-studio-production' })
+      case 'skill':
+        expect(result.content).toContain('open_camera_studio_for_roll')
+        return toolCall('list', 'list_camera_studio_scenes', {})
+      case 'list':
+        expect(result.scenes).toContainEqual({ sceneId: stageId, name })
+        return toolCall('open', 'open_camera_studio_for_roll', { sceneId: stageId, rollId })
+      case 'open':
+        expect(result).toEqual({ type: 'openProductionStage', sceneId: stageId, episodeId, scriptSceneId, rollId, name })
+        return toolCall('inspect', 'inspect_camera_studio', { sceneId: stageId })
+      case 'inspect':
+        expect(result).toMatchObject({ type: 'inspect', sceneId: stageId })
+        return toolCall('create', 'add_camera_studio_camera', {
+          sceneId: stageId, transform: { position: { ...position, z: position.z + 1 }, rotation },
+        })
+      case 'create':
+        expect(result).toMatchObject({ type: 'createCamera', sceneId: stageId })
+        cameraId = result.objectId
+        return toolCall('adjust', 'update_camera_studio_camera', {
+          sceneId: stageId, objectId: cameraId, expectedRevision: result.revision, position, rotation,
+        })
+      case 'adjust':
+        expect(result).toMatchObject({ type: 'updateCamera', objectId: cameraId })
+        return toolCall('active', 'activate_camera_studio_camera', { sceneId: stageId, objectId: cameraId })
+      case 'active':
+        expect(result).toMatchObject({ type: 'activateCamera', objectId: cameraId })
+        return toolCall('still', 'export_camera_studio_still', { sceneId: stageId, rollId, cameraId, output, timeMs: 1000 })
+      case 'still':
+        expect(result).toMatchObject({ status: 'saved', production: { rollId, nodeId: expect.stringMatching(/^image:/) } })
+        return toolCall('video', 'export_camera_studio_video', {
+          sceneId: stageId, rollId, cameraId, output, range: { startMs: 1000, endMs: 2000 }, fps: 12,
+        })
+      case 'video':
+        expect(result).toMatchObject({ status: 'saved', production: { rollId, nodeId: expect.stringMatching(/^video:/) } })
+        return { content: answer }
+      default:
+        throw new Error('Unexpected farmyard tool response')
+    }
+  })
+
+  try {
+    const { DREAMLOOM_WEB_DEV_URL: _devUrl, ...env } = process.env
+    app = await electron.launch({
+      args: ['.', `--user-data-dir=${join(workDir, 'profile')}`],
+      env: {
+        ...Object.fromEntries(Object.entries(env).filter((entry): entry is [string, string] => entry[1] !== undefined)),
+        DREAMLOOM_USER_DATA_DIR: workDir,
+        AGENT_LLM_DEFAULT_PROVIDER: 'openai',
+        OPENAI_API_KEY: 'camera-agent-test-key',
+        AGENT_OPENAI_BASE_URL: model.baseUrl,
+      },
+    })
+    child = app.process()
+    await app.evaluate(({ dialog }) => {
+      dialog.showSaveDialog = async () => { throw new Error('Production exports must skip the native dialog') }
+    })
+    const page = await app.firstWindow()
+    page.setDefaultTimeout(20_000)
+    await page.waitForLoadState('domcontentloaded')
+    const loadedCatalogFiles = new Set<string>()
+    page.on('response', (response) => {
+      const path = new URL(response.url()).pathname
+      if (response.ok() && path.startsWith('/camera-studio-catalog/')) {
+        loadedCatalogFiles.add(decodeURIComponent(path.slice(path.lastIndexOf('/') + 1)))
+      }
+    })
+    const dramaId = await page.evaluate(async () => {
+      localStorage.setItem('dreamloom-language', 'en')
+      const response = await fetch('/api/dramas', {
+        method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ name: 'Farmyard verification' }),
+      })
+      if (!response.ok) throw new Error(await response.text())
+      return (await response.json()).id as string
+    })
+    const session = createDramaSession({ ...seedFeatureFilm(), dramaId })
+    session.upsertProductionRoll({ id: rollId, name: 'Farmyard roll', episodeId, sceneId: scriptSceneId, order: 0, createdAt: 1 })
+    session.upsertProductionRoll({ id: otherRollId, name: 'Control roll', episodeId, sceneId: scriptSceneId, order: 1, createdAt: 1 })
+    const snapshot = snapshotRowFromSession(session)
+    const snapshotDto = { ...snapshot, snapshotBytes: bytesToBase64(snapshot.snapshotBytes), version: bytesToBase64(snapshot.version) }
+    stageId = await page.evaluate(async ({ dramaId, snapshotDto, name, state }) => {
+      const base = `/api/dramas/${dramaId}`
+      const headers = { 'content-type': 'application/json' }
+      async function ok(response: Response) {
+        if (!response.ok) throw new Error(await response.text())
+        return response
+      }
+      const snapshot = await fetch(`${base}/snapshot`, { method: 'PUT', headers, body: JSON.stringify(snapshotDto) })
+      await ok(snapshot)
+      const response = await ok(await fetch(`${base}/scenes3d`, { method: 'POST', headers, body: JSON.stringify({ name }) }))
+      const { scene } = await response.json() as { scene: { id: string; revision: number } }
+      await ok(await fetch(`${base}/scenes3d/${scene.id}`, {
+        method: 'PUT', headers,
+        body: JSON.stringify({ name, expectedRevision: scene.revision, state }),
+      }))
+      return scene.id
+    }, { dramaId, snapshotDto, name, state: farmyardStage })
+
+    const stageHash = `#/dramas/${dramaId}/stage/${stageId}`
+    const rollHash = `#/dramas/${dramaId}/production/${episodeId}/${scriptSceneId}?roll=${rollId}`
+    const linkedStageHash = `${stageHash}?episode=${episodeId}&scene=${scriptSceneId}&roll=${rollId}`
+    await page.reload()
+    await page.evaluate((hash) => { location.hash = hash }, rollHash)
+    const editor = page.getByTestId('stage-editor')
+    await expect(editor).toHaveCount(0)
+
+    await page.getByRole('button', { name: 'DreamHorse', exact: true }).click()
+    const panel = page.getByTestId('pi-panel')
+    await panel.getByRole('textbox').fill('Attach and open Farmhouse Yard for this roll, frame the farmhouse, farmer and garden, then save a still and a short video to this roll.')
+    await panel.getByRole('button', { name: 'Send', exact: true }).click()
+    await expect(panel.getByText(answer)).toBeVisible({ timeout: 80_000 })
+    expect(model.failures).toEqual([])
+    expect([...loadedCatalogFiles]).toEqual(expect.arrayContaining(farmyardCatalogFiles))
+    const library = await page.evaluate(async (id) => {
+      const response = await fetch(`/api/dramas/${id}/stage-library/entries`)
+      if (!response.ok) throw new Error(await response.text())
+      return response.json()
+    }, dramaId)
+    expect(library.entries).toEqual([])
+    expect(new URL(page.url()).hash).toBe(linkedStageHash)
+    await panel.getByRole('button', { name: 'Close', exact: true }).click()
+    await expect(editor.getByRole('button', { name: 'Back to production canvas' })).toHaveCount(0)
+    await editor.getByRole('button', { name: 'Close scene', exact: true }).click()
+    await expect.poll(() => new URL(page.url()).hash).toBe(rollHash)
+    await expect(page.getByTestId(`flow-stage-node-${stageId}`)).toBeVisible()
+
+    const remote = createHttpDramaStore('/api', dramaId, async (input) => {
+      const { status, text } = await page.evaluate(async (url) => {
+        const response = await fetch(url)
+        return { status: response.status, text: await response.text() }
+      }, String(input))
+      return new Response(text, { status })
+    })
+    const saved = await restoreDrama(remote, dramaId)
+    const roll = saved.getProductionRoll(rollId)
+    expect(roll?.stageNodes).toMatchObject([{ id: stageId, name }])
+    expect(roll?.imageNodes).toHaveLength(1)
+    expect(roll?.videoNodes).toHaveLength(1)
+    const still = roll?.imageNodes?.[0]
+    const video = roll?.videoNodes?.[0]
+    expect(still).toMatchObject({ sourceStageId: stageId })
+    expect(video).toMatchObject({ sourceStageId: stageId })
+    expect(saved.getProductionRoll(otherRollId)).not.toHaveProperty('stageNodes')
+    expect(saved.getProductionRoll(otherRollId)).not.toHaveProperty('imageNodes')
+    expect(saved.getProductionRoll(otherRollId)).not.toHaveProperty('videoNodes')
+    await expect(page.getByTestId(`flow-image-node-${still?.id}`)).toBeVisible()
+    await expect(page.getByTestId(`flow-video-node-${video?.id}`)).toBeVisible()
+
+    const download = async (assetId: string) => Buffer.from(await page.evaluate(async (url) => {
+      const response = await fetch(url)
+      if (!response.ok) throw new Error(await response.text())
+      return [...new Uint8Array(await response.arrayBuffer())]
+    }, `/api/dramas/${dramaId}/assets/${assetId}`))
+    if (!still?.imageAssetId || !video?.assetId) throw new Error('Farmyard exports have no stored assets')
+    const png = await download(still.imageAssetId)
+    expect(png.subarray(0, 8).toString('hex')).toBe('89504e470d0a1a0a')
+    expect(png.readUInt32BE(16)).toBe(output.width)
+    expect(png.readUInt32BE(20)).toBe(output.height)
+    expect(png.byteLength).toBeGreaterThan(15_000)
+    const clip = await download(video.assetId)
+    expect(clip.byteLength).toBeGreaterThan(2_000)
+    const extension = clip.subarray(4, 8).toString() === 'ftyp' ? 'mp4' : 'webm'
+    if (extension === 'webm') expect(clip.subarray(0, 4).toString('hex')).toBe('1a45dfa3')
+    const pngPath = testInfo.outputPath('farmyard.png')
+    const videoPath = testInfo.outputPath(`farmyard.${extension}`)
+    await mkdir(testInfo.outputDir, { recursive: true })
+    await writeFile(pngPath, png)
+    await writeFile(videoPath, clip)
+    await testInfo.attach('Farmyard still from production', { path: pngPath, contentType: 'image/png' })
+    await testInfo.attach('Farmyard video from production', { path: videoPath, contentType: `video/${extension}` })
+    // Leaving the workspace closes its EventSource before Electron shuts down the local server.
+    await page.evaluate(() => { location.hash = '#/dramas' })
+    await expect(page.getByRole('button', { name: 'DreamHorse', exact: true })).toHaveCount(0)
+    await app.close()
+  } catch (error) {
+    if (model.failures.length) console.error('Farmyard scripted model errors', model.failures)
+    throw error
+  } finally {
+    if (child && child.exitCode === null && child.signalCode === null) {
+      const exited = once(child, 'exit')
+      child.kill('SIGKILL')
+      await exited
+    }
     await model.close()
     await rm(workDir, { recursive: true, force: true })
   }

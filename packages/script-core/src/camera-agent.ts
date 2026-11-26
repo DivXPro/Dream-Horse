@@ -19,6 +19,7 @@ const output = z.object({
   width: z.number().int().min(1).max(16_384),
   height: z.number().int().min(1).max(16_384),
 }).strict()
+const stageName = z.string().min(1).max(120)
 
 export const cameraPreviewLimits = { width: 768, height: 432, framesPerCall: 4, bytesPerFrame: 1_500_000 } as const
 const previewTimes = z.array(milliseconds).min(1).max(cameraPreviewLimits.framesPerCall)
@@ -34,6 +35,14 @@ const previewData = z.custom<ArrayBuffer>((data) => {
     header.getUint32(12) === 0x49484452 && width > 0 && width <= cameraPreviewLimits.width &&
     height > 0 && height <= cameraPreviewLimits.height
 }, 'Expected a bounded PNG preview frame')
+export const cameraProductionDestinationSchema = z.object({
+  sceneId, rollId: sceneId, episodeId: sceneId, scriptSceneId: sceneId,
+}).strict()
+export type CameraProductionDestination = z.infer<typeof cameraProductionDestinationSchema>
+
+const productionReceipt = z.object({ rollId: sceneId, assetId: sceneId, nodeId: z.string().max(150) }).strict()
+export type CameraProductionReceipt = z.infer<typeof productionReceipt>
+
 const placeModel = z.object({ type: z.literal('placeModel'), assetId: resourceId, position: vector }).strict()
 const placePrimitive = z.object({
   type: z.literal('placePrimitive'), kind: z.enum(['plane', 'box', 'sphere', 'cylinder']), position: vector,
@@ -67,6 +76,7 @@ export const cameraAgentInputs = {
     rig: resourceId.optional(), offset: z.number().int().nonnegative().safe().optional(),
   }).strict(),
   editStage: z.object({ sceneId, expectedRevision: revision, operation: stageOperation }).strict(),
+  openProductionStage: cameraProductionDestinationSchema.extend({ name: stageName }),
   createCamera: z.object({
     sceneId,
     transform: z.object({ position: vector, rotation: vector }).strict().optional(),
@@ -80,10 +90,10 @@ export const cameraAgentInputs = {
   activateCamera: z.object({ sceneId, objectId: cameraId }).strict(),
   previewFrames: z.object({ sceneId, cameraId: cameraId.optional(), timesMs: previewTimes.optional() }).strict(),
   exportStill: z.object({
-    sceneId, cameraId: cameraId.optional(), output: output.optional(), timeMs: milliseconds.optional(),
+    sceneId, rollId: sceneId.optional(), cameraId: cameraId.optional(), output: output.optional(), timeMs: milliseconds.optional(),
   }).strict(),
   exportVideo: z.object({
-    sceneId, cameraId: cameraId.optional(), output: output.optional(),
+    sceneId, rollId: sceneId.optional(), cameraId: cameraId.optional(), output: output.optional(),
     range: z.object({ startMs: milliseconds, endMs: milliseconds }).strict()
       .refine(({ startMs, endMs }) => endMs > startMs, { message: 'endMs must exceed startMs' }).optional(),
     fps: z.number().int().min(1).max(60).optional(),
@@ -94,6 +104,7 @@ const command = z.discriminatedUnion('type', [
   cameraAgentInputs.inspect.extend({ type: z.literal('inspect') }),
   cameraAgentInputs.listResources.extend({ type: z.literal('listResources') }),
   cameraAgentInputs.editStage.extend({ type: z.literal('editStage') }),
+  cameraAgentInputs.openProductionStage.extend({ type: z.literal('openProductionStage') }),
   cameraAgentInputs.createCamera.extend({ type: z.literal('createCamera') }),
   cameraAgentInputs.updateCamera.extend({ type: z.literal('updateCamera') }),
   cameraAgentInputs.activateCamera.extend({ type: z.literal('activateCamera') }),
@@ -114,6 +125,7 @@ const fileName = z.string().min(1).max(255)
   .regex(/^[^/\\\u0000-\u001f\u007f]+$/).refine((name) => name !== '.' && name !== '..')
 
 const result = z.union([
+  cameraAgentInputs.openProductionStage.extend({ type: z.literal('openProductionStage') }),
   z.object({
     type: z.literal('inspect'), sceneId, name: z.string().min(1).max(120),
     revision, activeCameraId: cameraId.nullable(),
@@ -156,7 +168,8 @@ const result = z.union([
     type: z.enum(['exportStill', 'exportVideo']), sceneId, status: z.literal('canceled'),
   }).strict(),
   z.object({
-    type: z.enum(['exportStill', 'exportVideo']), sceneId, status: z.literal('saved'), fileName: fileName.optional(),
+    type: z.enum(['exportStill', 'exportVideo']), sceneId, status: z.literal('saved'),
+    fileName: fileName.optional(), production: productionReceipt.optional(),
   }).strict(),
 ])
 
@@ -168,7 +181,7 @@ export function parseCameraAgentResult(value: unknown): CameraAgentResult {
 
 export const cameraAgentErrorCodes = [
   'SCENE_NOT_OPEN', 'SCENE_MISMATCH', 'EDITOR_UNAVAILABLE', 'COMMAND_FAILED', 'REVISION_CONFLICT', 'ABORTED',
-  'STAGE_OBJECT_UNAVAILABLE', 'INVALID_STAGE_EDIT', 'PREVIEW_UNAVAILABLE',
+  'PRODUCTION_DESTINATION_UNAVAILABLE', 'STAGE_OBJECT_UNAVAILABLE', 'INVALID_STAGE_EDIT', 'PREVIEW_UNAVAILABLE',
 ] as const
 export type CameraAgentErrorCode = (typeof cameraAgentErrorCodes)[number]
 
@@ -180,6 +193,12 @@ export class CameraAgentError extends Error {
 }
 
 export type CameraAgentScope = { dramaId: string; userId: string; sessionId: string }
-export type CameraAgentExecutor = (command: CameraAgentCommand, signal?: AbortSignal) => Promise<CameraAgentResult>
+export type CameraProductionExport = { kind: 'image' | 'video'; fileName: string; mimeType: string; data: ArrayBuffer }
+export type SaveCameraProductionExport = (
+  target: CameraProductionDestination, output: CameraProductionExport, signal: AbortSignal,
+) => Promise<CameraProductionReceipt>
+export type CameraAgentExecutor = (
+  command: CameraAgentCommand, signal?: AbortSignal, saveProductionExport?: SaveCameraProductionExport,
+) => Promise<CameraAgentResult>
 /** Capture the current editor for this authorized chat turn before the model runs. */
 export type CameraAgentCapability = (scope: CameraAgentScope) => CameraAgentExecutor

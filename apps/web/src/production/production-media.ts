@@ -1,5 +1,5 @@
-import { createId } from '@dreamloom/script-core'
-import type { AssetStore, DramaSession, ProductionImageNodeId, ProductionRoll, ProductionRollId } from '@dreamloom/script-core'
+import { appendProductionMedia } from '@dreamloom/script-core'
+import type { AssetStore, DramaSession, ProductionRoll, ProductionRollId } from '@dreamloom/script-core'
 import { UiError } from '../i18n/ui-error.js'
 import type { CanvasPoint } from './card-placement.js'
 
@@ -28,40 +28,10 @@ export async function addProductionMedia(
   const roll = requireRoll()
   const name = options.nameForRoll?.(roll) ?? fileName
   const createdAt = Date.now()
-  const id = createId(kind === 'image' ? 'pimage' : 'pvideo')
-  const nodeId = `${kind}:${id}`
   const position = options.positionForRoll?.(roll)
-  const positionedRoll = position ? {
-    ...roll,
-    nodePositions: { ...roll.nodePositions, [nodeId]: position },
-  } : roll
-  const source = options.sourceStageId ? { sourceStageId: options.sourceStageId } : {}
-  if (kind === 'image') {
-    session.upsertProductionRoll({
-      ...positionedRoll,
-      imageNodes: [...(roll.imageNodes ?? []), {
-        id: id as ProductionImageNodeId,
-        name,
-        kind: 'upload',
-        prompt: '',
-        imageAssetId: assetId,
-        imageVersionAssetIds: [assetId],
-        ...source,
-        createdAt,
-        updatedAt: createdAt,
-      }],
-    })
-  } else {
-    session.upsertProductionRoll({
-      ...positionedRoll,
-      videoNodes: [...(roll.videoNodes ?? []), {
-        id,
-        name,
-        assetId,
-        ...source,
-        createdAt,
-      }],
-    })
-  }
-  return nodeId
+  return appendProductionMedia(session, roll, {
+    kind, name, assetId,
+    ...(position ? { position } : {}),
+    ...(options.sourceStageId ? { sourceStageId: options.sourceStageId } : {}),
+  })
 }

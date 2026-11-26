@@ -461,6 +461,8 @@ export const zhCN = {
       listSessionAttachments: '查询附件',
       readAttachment: '读取附件',
       loadAgentSkill: '读取技能',
+      cameraStudioListScenes: '查找摄影棚场景',
+      cameraStudioOpenForRoll: '为胶片打开摄影棚',
       cameraStudioInspect: '查看 3D 场景',
       cameraStudioListResources: '查找摄影棚资源',
       cameraStudioEditStage: '编辑 3D 布景台',
