@@ -30,7 +30,7 @@ export async function discoverMagpie(baseUrl: string, apiKey?: string): Promise<
     const response = await fetch(modelsUrl.toString(), {
       ...init,
       headers: {
-        'user-agent': 'DreamLoom',
+        'user-agent': 'DreamHorse',
         ...(key ? { authorization: `Bearer ${key}` } : {}),
       },
     })

@@ -7,6 +7,7 @@ import type { zhCN } from './zh-CN.js'
  */
 export const ru: typeof zhCN = {
   common: {
+    productName: 'DreamHorse',
     loading: 'Загрузка…',
     error: 'Не удалось выполнить',
     retry: 'Повторить',
@@ -125,7 +126,7 @@ export const ru: typeof zhCN = {
     modules: {
       agentLlm: {
         label: 'Модель Agent',
-        description: 'Модель, на которой работают диалоги Dream Loom, планирование раскадровки и агенты изображений и видео.',
+        description: 'Модель, на которой работают диалоги DreamHorse, планирование раскадровки и агенты изображений и видео.',
       },
       imageGen: {
         label: 'Генерация изображений',
@@ -215,7 +216,7 @@ export const ru: typeof zhCN = {
     loading: 'Загрузка настроек…',
     about: {
       title: 'О приложении',
-      description: 'Версия DreamLoom',
+      description: 'Версия DreamHorse',
       version: 'Версия',
       dev: 'Сборка для разработки',
       runtime: 'Формат',
@@ -247,7 +248,7 @@ export const ru: typeof zhCN = {
     },
   },
   agent: {
-    openChat: 'Dream Loom',
+    openChat: 'DreamHorse',
     profile: {
       title: 'Настройка Agent',
       description: 'Выберите встроенный аватар и дайте имя творческому помощнику.',
@@ -263,7 +264,7 @@ export const ru: typeof zhCN = {
       saveFailed: 'Не удалось сохранить настройки Agent. Повторите попытку.',
     },
     chat: {
-      greeting: 'Я Dream Loom — ваш творческий партнёр. Вместе разберём сюжет, доработаем персонажей, поправим сцены и диалоги, придумаем раскадровку и кадры.',
+      greeting: 'Я DreamHorse — ваш творческий партнёр. Вместе разберём сюжет, доработаем персонажей, поправим сцены и диалоги, придумаем раскадровку и кадры.',
       connectionError: 'Соединение прервано. Повторите попытку.',
       attachmentFallback: 'Вложение',
       loadSession: 'Загрузка диалога…',
@@ -271,7 +272,7 @@ export const ru: typeof zhCN = {
       saveFailed: 'Не удалось сохранить этот обмен сообщениями. Повторите попытку.',
       scriptSyncFailed: 'Не удалось синхронизировать сценарий. Повторите попытку.',
       attachmentDeleteFailed: 'Не удалось удалить вложение. Повторите попытку',
-      placeholder: 'Попросите Dream Loom о сюжете…',
+      placeholder: 'Попросите DreamHorse о сюжете…',
       pickAttachment: 'Выбрать вложение',
       attachments: 'Вложения',
       attachmentUploadFailed: 'Не удалось загрузить вложение. Повторите попытку.',
@@ -298,8 +299,8 @@ export const ru: typeof zhCN = {
       showInComposer: 'Показать в текстовом поле',
     },
     thinking: {
-      label: 'Dream Loom думает',
-      sr: 'Dream Loom думает…',
+      label: 'DreamHorse думает',
+      sr: 'DreamHorse думает…',
       running: 'Думает…',
       done: 'Ход рассуждений',
       doneWithDuration: 'Ход рассуждений · {{seconds}} с',
@@ -323,7 +324,7 @@ export const ru: typeof zhCN = {
     },
     unconfigured: {
       title: 'Модель не настроена',
-      detail: 'Настройте модель Agent на странице настроек или задайте DEEPSEEK_API_KEY / OPENAI_API_KEY / ANTHROPIC_API_KEY / KIMI_API_KEY / OPENCODE_GO_API_KEY / MAGPIE_API_KEY в .env сервера — и Dream Loom будет доступен.',
+      detail: 'Настройте модель Agent на странице настроек или задайте DEEPSEEK_API_KEY / OPENAI_API_KEY / ANTHROPIC_API_KEY / KIMI_API_KEY / OPENCODE_GO_API_KEY / MAGPIE_API_KEY в .env сервера — и DreamHorse будет доступен.',
     },
     sessions: {
       today: 'Сегодня',
@@ -1662,7 +1663,7 @@ export const ru: typeof zhCN = {
     board: {
       open: 'Открыть',
       autoStoryboard: 'Автораскадровка',
-      autoStoryboardTitle: 'Попросить Dream Loom сделать раскадровку этой сцены',
+      autoStoryboardTitle: 'Попросить DreamHorse сделать раскадровку этой сцены',
       addShot: 'Добавить кадр',
     },
     agent: {

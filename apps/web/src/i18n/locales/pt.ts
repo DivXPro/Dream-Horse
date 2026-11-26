@@ -2,6 +2,7 @@ import type { zhCN } from './zh-CN.js'
 
 export const pt: typeof zhCN = {
   common: {
+    productName: 'DreamHorse',
     loading: 'Carregando…',
     error: 'Falha na operação',
     retry: 'Tentar novamente',
@@ -121,7 +122,7 @@ export const pt: typeof zhCN = {
       agentLlm: {
         label: 'Modelo de linguagem do agente',
         description:
-          'Modelo usado nas conversas com o Dream Loom, no planejamento de storyboards e pelos agentes de imagem e vídeo.',
+          'Modelo usado nas conversas com o DreamHorse, no planejamento de storyboards e pelos agentes de imagem e vídeo.',
       },
       imageGen: {
         label: 'Geração de imagens',
@@ -212,7 +213,7 @@ export const pt: typeof zhCN = {
     loading: 'Carregando configurações…',
     about: {
       title: 'Sobre',
-      description: 'Informações sobre a versão do DreamLoom',
+      description: 'Informações sobre a versão do DreamHorse',
       version: 'Versão',
       dev: 'Desenvolvimento',
       runtime: 'Ambiente de execução',
@@ -244,7 +245,7 @@ export const pt: typeof zhCN = {
     },
   },
   agent: {
-    openChat: 'Dream Loom',
+    openChat: 'DreamHorse',
     profile: {
       title: 'Personalizar agente',
       description: 'Escolha um dos avatares disponíveis e dê um nome ao seu parceiro criativo.',
@@ -260,7 +261,7 @@ export const pt: typeof zhCN = {
       saveFailed: 'Não foi possível salvar a personalização do agente. Tente novamente.',
     },
     chat: {
-      greeting: 'Sou o Dream Loom, seu parceiro criativo. Podemos desenvolver histórias, aprofundar personagens, revisar cenas e diálogos e planejar storyboards e planos.',
+      greeting: 'Sou o DreamHorse, seu parceiro criativo. Podemos desenvolver histórias, aprofundar personagens, revisar cenas e diálogos e planejar storyboards e planos.',
       connectionError: 'A conexão foi interrompida. Tente novamente.',
       attachmentFallback: 'Anexo',
       loadSession: 'Carregando conversa…',
@@ -268,7 +269,7 @@ export const pt: typeof zhCN = {
       saveFailed: 'Não foi possível salvar esta interação. Tente novamente.',
       scriptSyncFailed: 'Não foi possível sincronizar o roteiro. Tente novamente.',
       attachmentDeleteFailed: 'Não foi possível excluir o anexo. Tente novamente.',
-      placeholder: 'Peça ao Dream Loom para desenvolver sua história…',
+      placeholder: 'Peça ao DreamHorse para desenvolver sua história…',
       pickAttachment: 'Selecionar anexos',
       attachments: 'Anexos',
       attachmentUploadFailed: 'Não foi possível enviar o anexo. Tente novamente.',
@@ -295,8 +296,8 @@ export const pt: typeof zhCN = {
       showInComposer: 'Mostrar na caixa de texto',
     },
     thinking: {
-      label: 'Dream Loom está pensando',
-      sr: 'Dream Loom está pensando…',
+      label: 'DreamHorse está pensando',
+      sr: 'DreamHorse está pensando…',
       running: 'Pensando…',
       done: 'Raciocínio',
       doneWithDuration: 'Raciocínio · {{seconds}} s',
@@ -320,7 +321,7 @@ export const pt: typeof zhCN = {
     },
     unconfigured: {
       title: 'Nenhum modelo configurado',
-      detail: 'Configure um modelo de linguagem para o agente em Configurações ou defina DEEPSEEK_API_KEY / OPENAI_API_KEY / ANTHROPIC_API_KEY / KIMI_API_KEY / OPENCODE_GO_API_KEY / MAGPIE_API_KEY no arquivo .env do servidor para começar a usar o Dream Loom.',
+      detail: 'Configure um modelo de linguagem para o agente em Configurações ou defina DEEPSEEK_API_KEY / OPENAI_API_KEY / ANTHROPIC_API_KEY / KIMI_API_KEY / OPENCODE_GO_API_KEY / MAGPIE_API_KEY no arquivo .env do servidor para começar a usar o DreamHorse.',
     },
     sessions: {
       today: 'Hoje',
@@ -1678,7 +1679,7 @@ export const pt: typeof zhCN = {
     board: {
       open: 'Abrir',
       autoStoryboard: 'Storyboard automático',
-      autoStoryboardTitle: 'Peça ao Dream Loom para montar automaticamente o storyboard desta cena',
+      autoStoryboardTitle: 'Peça ao DreamHorse para montar automaticamente o storyboard desta cena',
       addShot: 'Adicionar plano',
     },
     agent: {

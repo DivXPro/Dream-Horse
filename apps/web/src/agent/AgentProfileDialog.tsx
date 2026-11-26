@@ -7,7 +7,7 @@ import { Button } from '../components/ui/button.js'
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle } from '../components/ui/dialog.js'
 import { Input } from '../components/ui/input.js'
 import { AgentAvatar } from './AgentAvatar.js'
-import { AGENT_AVATAR_IDS, DEFAULT_AGENT_PROFILE } from './profile.js'
+import { agentDisplayName, AGENT_AVATAR_IDS, DEFAULT_AGENT_PROFILE } from './profile.js'
 import type { AgentProfile } from './profile.js'
 
 export function AgentProfileDialog({ open, profile, onOpenChange, onSave }: {
@@ -16,10 +16,13 @@ export function AgentProfileDialog({ open, profile, onOpenChange, onSave }: {
   onOpenChange: (open: boolean) => void
   onSave: (profile: AgentProfile) => Promise<void>
 }) {
-  const { t } = useTranslation()
+  const { t, i18n } = useTranslation()
+  const defaultName = agentDisplayName(DEFAULT_AGENT_PROFILE.name, i18n.language)
   const [draft, setDraft] = useState(profile)
   const [saving, setSaving] = useState(false)
-  useEffect(() => { if (open) setDraft(profile) }, [open, profile])
+  useEffect(() => {
+    if (open) setDraft({ ...profile, name: agentDisplayName(profile.name, i18n.language) })
+  }, [open, profile, i18n.language])
   const index = AGENT_AVATAR_IDS.indexOf(draft.avatarId)
   const cycle = (offset: number) => setDraft((current) => ({
     ...current,
@@ -48,10 +51,11 @@ export function AgentProfileDialog({ open, profile, onOpenChange, onSave }: {
           </div>
         </div>
         <div className="flex justify-end gap-2">
-          <Button variant="ghost" disabled={saving} onClick={() => setDraft(DEFAULT_AGENT_PROFILE)}>{t('agent.profile.reset')}</Button>
+          <Button variant="ghost" disabled={saving} onClick={() => setDraft({ ...DEFAULT_AGENT_PROFILE, name: defaultName })}>{t('agent.profile.reset')}</Button>
           <Button disabled={saving || !draft.name.trim()} onClick={async () => {
             setSaving(true)
-            try { await onSave({ name: draft.name.trim(), avatarId: draft.avatarId }); onOpenChange(false) }
+            const name = draft.name.trim()
+            try { await onSave({ name: name === defaultName ? DEFAULT_AGENT_PROFILE.name : name, avatarId: draft.avatarId }); onOpenChange(false) }
             catch { toast.error(t('agent.profile.saveFailed')) }
             finally { setSaving(false) }
           }}>{saving ? t('agent.profile.saving') : t('agent.profile.done')}</Button>

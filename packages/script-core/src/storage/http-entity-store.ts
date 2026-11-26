@@ -4,7 +4,7 @@ import { throwIfDramaMissing } from '../errors.js'
 import type { Character, Set as DramaSet, Prop, WorldbuildingSetting } from '../schema.js'
 
 /**
- * Asset store backed by the DreamLoom server's asset routes
+ * Asset store backed by the DreamHorse server's asset routes
  * (`<baseUrl>/dramas/<dramaId>/assets`). `url()` is a pure local
  * string concat — asset bytes are fetched by the browser/<img> directly.
  */
@@ -25,7 +25,7 @@ export interface AssetStore {
 }
 
 /**
- * EntityStore backed by the DreamLoom server's entity routes
+ * EntityStore backed by the DreamHorse server's entity routes
  * (`<baseUrl>/dramas/<dramaId>/characters|sets|props[/relations]|worldbuilding-settings`).
  *
  * Write-through semantics (pinned by the EntityStore contract): upserts and

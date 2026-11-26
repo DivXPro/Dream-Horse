@@ -1,4 +1,4 @@
-# DreamLoom：电影制片装配机
+# DreamHorse：电影制片装配机
 
 独立、可交互的 Anatomy 图解。打开 `index.html` 查看深色版，或打开 `script-to-video-light.html` 查看浅色版；页面内也可直接切换主题。HTML 已内联全部运行代码，无需安装依赖或启动应用。
 

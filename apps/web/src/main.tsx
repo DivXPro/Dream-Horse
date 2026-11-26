@@ -1,6 +1,6 @@
-import { createElement } from 'react'
+import { createElement, useEffect } from 'react'
 import { createRoot } from 'react-dom/client'
-import { ThemeProvider } from 'next-themes'
+import { ThemeProvider, useTheme } from 'next-themes'
 import { IconContext } from '@phosphor-icons/react'
 import { registerScriptComponents } from '@dreamloom/script-react'
 import { App } from './App.js'
@@ -23,6 +23,16 @@ registerScriptComponents({
   propCard: (props) => createElement(EntityMentionCard, { kind: 'prop', ...props }),
 })
 
+function DesktopLaunchTheme() {
+  const { theme } = useTheme()
+  useEffect(() => {
+    if (window.dreamloomCamera && (theme === 'light' || theme === 'dark' || theme === 'system')) {
+      document.cookie = `dreamhorse_theme=${theme}; Path=/; Max-Age=31536000; SameSite=Strict`
+    }
+  }, [theme])
+  return null
+}
+
 // i18n 必须先于首帧 render 完成初始化(语言探测 + <html lang> 同步);
 // fetch 钩子同理要在任何 api 调用 / CRDT store / SSE transport 捕获裸 fetch 之前安装。
 async function bootstrap() {
@@ -34,6 +44,7 @@ async function bootstrap() {
   createRoot(document.getElementById('root')!).render(
     // attribute="class" 驱动 app.css 的 `.dark` token 覆盖;默认跟随系统。
     <ThemeProvider attribute="class" defaultTheme="system" enableSystem disableTransitionOnChange>
+      <DesktopLaunchTheme />
       {/* 全站图标默认使用 Phosphor Light;需要强调时用 weight 单独覆盖。 */}
       <IconContext.Provider value={{ weight: 'light', size: '1em' }}>
         <App />

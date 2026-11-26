@@ -2,7 +2,7 @@
 
 > 调研日期：2026-08-06  
 > 入口：已登录项目的 `…/project/{projectId}/{episodeKey}/script` 页面。  
-> 目的：为 DreamLoom 复刻类似 SaaS 时提供产品边界、领域模型和实现优先级参考。
+> 目的：为 DreamHorse 复刻类似 SaaS 时提供产品边界、领域模型和实现优先级参考。
 
 ## 结论
 

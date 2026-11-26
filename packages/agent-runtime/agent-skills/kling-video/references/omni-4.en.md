@@ -30,5 +30,5 @@
 
 ## settings
 
-- `resolution` and `duration` are normalized by DreamLoom. Use a concrete `aspect_ratio` for text or explicit ratios, and `adaptive` for keyframes with adaptive framing.
+- `resolution` and `duration` are normalized by DreamHorse. Use a concrete `aspect_ratio` for text or explicit ratios, and `adaptive` for keyframes with adaptive framing.
 - `watermark_info.enabled` defaults to false.

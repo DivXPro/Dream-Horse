@@ -22,7 +22,7 @@ describe('AgentProfileDialog', () => {
     const onSave = vi.fn()
     render(<AgentProfileDialog open profile={{ name: '旧名字', avatarId: 'agent-13' }} onOpenChange={() => {}} onSave={onSave} />)
     fireEvent.click(screen.getByRole('button', { name: '重置' }))
-    expect(screen.getByRole('textbox', { name: 'Agent 名称' })).toHaveValue(DEFAULT_AGENT_PROFILE.name)
+    expect(screen.getByRole('textbox', { name: 'Agent 名称' })).toHaveValue('梦马')
     expect(screen.getByTestId('agent-profile-preview')).toHaveAttribute('data-avatar-id', DEFAULT_AGENT_PROFILE.avatarId)
     expect(onSave).not.toHaveBeenCalled()
   })

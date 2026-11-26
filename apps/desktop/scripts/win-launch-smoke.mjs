@@ -14,7 +14,7 @@ import { fileURLToPath } from 'node:url'
 
 const desktopDir = join(dirname(fileURLToPath(import.meta.url)), '..')
 // 布局与 e2e/executable.ts 的 win32/x64 条目保持一致。
-const exe = join(desktopDir, 'release', 'win-unpacked', 'DreamLoom.exe')
+const exe = join(desktopDir, 'release', 'win-unpacked', 'DreamHorse.exe')
 
 if (!existsSync(exe)) {
   console.error(`[win-smoke] packaged executable not found: ${exe}`)
@@ -39,7 +39,7 @@ try {
   const deadline = Date.now() + 60_000
   while (!existsSync(dbFile)) {
     if (child.exitCode !== null) {
-      throw new Error(`DreamLoom.exe exited during startup, code ${child.exitCode}`)
+      throw new Error(`DreamHorse.exe exited during startup, code ${child.exitCode}`)
     }
     if (Date.now() > deadline) {
       throw new Error(`timed out waiting for ${dbFile} — embedded runtime did not initialise`)
@@ -49,7 +49,7 @@ try {
   // 库文件出现后仍须存活(runtime 初始化完成不代表窗口/服务没崩)。
   await new Promise((resolve) => setTimeout(resolve, 5_000))
   if (child.exitCode !== null) {
-    throw new Error(`DreamLoom.exe exited after init, code ${child.exitCode}`)
+    throw new Error(`DreamHorse.exe exited after init, code ${child.exitCode}`)
   }
   console.log(`[win-smoke] OK: started ${exe}, ${dbFile} created, process still alive`)
 } catch (err) {

@@ -55,9 +55,9 @@ function consentPage(ticket: string, client: string, callback: string, dramaId: 
   const access = role === 'viewer' ? 'read access' : 'read and write access'
   return `<!doctype html>
 <html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width">
-<title>Connect to DreamLoom</title>
-<main><h1>Connect to DreamLoom</h1>
-<p><strong>${escapeHtml(client)}</strong> requests access to DreamLoom tools for this session.
+<title>Connect to DreamHorse</title>
+<main><h1>Connect to DreamHorse</h1>
+<p><strong>${escapeHtml(client)}</strong> requests access to DreamHorse tools for this session.
 Your current drama role allows ${access}. Tool permissions follow your drama role.</p>
 <dl><dt>Drama</dt><dd>${escapeHtml(dramaId)}</dd>
 <dt>Session</dt><dd>${escapeHtml(sessionId)}</dd>

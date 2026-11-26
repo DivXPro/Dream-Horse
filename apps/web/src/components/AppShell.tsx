@@ -1,5 +1,5 @@
 import { lazy, Suspense, useCallback, useContext, useEffect, useLayoutEffect, useSyncExternalStore, useState } from 'react'
-import { ArrowLeft, Cube as Box, BookOpenText, Check, FilmScript, FilmStrip, Folders, Globe as Earth, FolderOpen, Images, MaskHappy, Package, Park, Plus } from '@phosphor-icons/react'
+import { ArrowLeft, Cube as Box, Check, FilmScript, FilmStrip, Folders, Globe as Earth, FolderOpen, Images, MaskHappy, Package, Park, Plus } from '@phosphor-icons/react'
 import { Button } from '@/components/ui/button'
 import {
   DropdownMenu,
@@ -229,17 +229,17 @@ export function AppShell({ onSelectDrama, stageLoadingTiming }: {
   }))
 
   return (
-    <div className="flex h-screen bg-background text-foreground">
+    <div className="flex h-(--app-viewport-height) bg-background text-foreground">
       {/* --sidebar 是半透明填充(Flora 式),靠 backdrop blur 与内容区分层。 */}
-      <aside className="flex w-14 shrink-0 flex-col items-center border-r border-border bg-sidebar px-1.5 py-4 backdrop-blur-xl">
+      <aside className="flex w-(--app-sidebar-width) shrink-0 flex-col items-center border-r border-border bg-sidebar px-1.5 py-4 backdrop-blur-xl">
         <button
           type="button"
           onClick={() => navigate({ name: 'dramas' })}
           className="mb-6 flex size-10 items-center justify-center rounded-lg text-left text-sm font-semibold text-muted-foreground hover:bg-sidebar-accent hover:text-foreground"
-          aria-label="DreamLoom"
-          title="DreamLoom"
+          aria-label={`${t('common.productName')} · ${t('shell.nav.dramas')}`}
+          title={t('common.productName')}
         >
-          <BookOpenText className="size-4 shrink-0" />
+          <img src="/brand/logo.svg" alt="" className="size-8 shrink-0 dark:invert" />
         </button>
 
         <nav aria-label={t('shell.nav.dramasSection')} className="flex w-full flex-col items-center gap-2">

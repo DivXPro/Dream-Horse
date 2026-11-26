@@ -163,14 +163,14 @@ jobs:
         if: runner.os == 'macOS'
         shell: bash
         working-directory: apps/desktop/release
-        run: shasum -a 256 DreamLoom-* > "SHA256SUMS-${{ matrix.slug }}.txt"
+        run: shasum -a 256 DreamHorse-* > "SHA256SUMS-${{ matrix.slug }}.txt"
 
       - name: Generate checksums (Windows)
         if: runner.os == 'Windows'
         shell: pwsh
         run: |
           $release = 'apps/desktop/release'
-          $lines = Get-ChildItem $release -File -Filter 'DreamLoom-*' | ForEach-Object {
+          $lines = Get-ChildItem $release -File -Filter 'DreamHorse-*' | ForEach-Object {
             $hash = (Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLower()
             "$hash  $($_.Name)"
           }

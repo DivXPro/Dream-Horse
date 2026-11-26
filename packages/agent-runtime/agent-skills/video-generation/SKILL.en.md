@@ -1,6 +1,6 @@
 ---
 name: video-generation
-description: Use when planning, normalizing, or submitting a DreamLoom video generation task. Covers creative prompt normalization, structured materials, shot timelines, reference purposes/scopes, and the one-submit task contract shared by all video providers.
+description: Use when planning, normalizing, or submitting a DreamHorse video generation task. Covers creative prompt normalization, structured materials, shot timelines, reference purposes/scopes, and the one-submit task contract shared by all video providers.
 metadata:
   version: "1.0.0"
 ---
@@ -23,7 +23,7 @@ This skill is provider-neutral. Model fields, reference syntax and material limi
 - Scene: set name plus the light/time/weather explicitly present in the script.
 - Camera: framing, angle, movement and lens in timeline order.
 - Materials: every reference states a purpose and scope; omit materials with no purpose.
-- Constraints: do not write model settings (resolution, duration, seed); DreamLoom injects them from the original request.
+- Constraints: do not write model settings (resolution, duration, seed); DreamHorse injects them from the original request.
 
 ## Fallbacks
 

@@ -75,7 +75,7 @@ describe('electron-builder config', () => {
 
   it('declares app metadata, artifact naming and release output dir', () => {
     expect(builder.appId).toBe('com.dreamloom.app')
-    expect(builder.productName).toBe('DreamLoom')
+    expect(builder.productName).toBe('DreamHorse')
     expect(builder.artifactName).toContain('${os}-${arch}')
     expect(builder.directories).toEqual({ output: 'release' })
     expect(builder.npmRebuild).toBe(false)

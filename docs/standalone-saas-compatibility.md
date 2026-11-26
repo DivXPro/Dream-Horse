@@ -30,7 +30,7 @@
 | 身份 | 隐式单用户(固定 user) | 认证 + userId 归属 | ⚠️ 身份适配器、成员权限与 Agent 透传已完成;真实认证待接入 |
 | 文档同步 | HTTP 推拉 Loro 增量 + SSE 变更通知 | 跨实例广播与协作实时通道 | 已支持浏览器合并服务端写入 |
 | 生成任务 | 持久化任务 + DB lease + 默认后台 sweep | 外置 worker 消费同一张 jobs 表 | ✅ 执行器已落地,SaaS 差独立 worker 入口 |
-| Dream Loom agent | runtime 由系统 Server 内嵌，`AgentApi` 走 inject | `apps/agent-service` 独立运行，`AgentApi` 走 HTTP | ✅ 双形态可启动 |
+| DreamHorse agent | runtime 由系统 Server 内嵌，`AgentApi` 走 inject | `apps/agent-service` 独立运行，`AgentApi` 走 HTTP | ✅ 双形态可启动 |
 | LLM 配置 | 本机 env key | 按租户配额/自带 key | ✅ env 机制两态通用 |
 | 前端 | 打进单机包 | 托管 | ⚠️ dramaId 写死,需登录态 |
 
@@ -145,7 +145,7 @@ MCP 工具交给独立进程，设置 `AGENT_MCP_SERVICE_URL=http://127.0.0.1:87
 
 ### 使用现有认证自动签发和刷新
 
-先在 DreamLoom 中创建会话。宿主为系统 Server 注入经过认证的 `PrincipalProvider` 并启用 MCP 后，
+先在 DreamHorse 中创建会话。宿主为系统 Server 注入经过认证的 `PrincipalProvider` 并启用 MCP 后，
 可在 MCP 地址下调用以下两个端点：
 
 | 方法与路径后缀 | 认证 | 用途 |
@@ -223,7 +223,7 @@ URL 中的会话用于限定调用和附件归属，工具结果返回给外部�
 
 1. **真实用户认证**:已有 users 表、身份适配器、`drama_members` 和路由鉴权;仍需接入
    token/OAuth、匿名请求拒绝策略、用户/成员管理接口与 scope 校验
-2. **Dream Loom session 归属**:会话已按 `dramaId + userId` 隔离,Agent 工具也保留当前
+2. **DreamHorse session 归属**:会话已按 `dramaId + userId` 隔离,Agent 工具也保留当前
    principal;共享剧目内不同用户的聊天互不可见。远程 transcript 已支持事务内条件提交。
    同一会话的整轮执行仍在单个 Agent 进程内串行，跨实例的工具副作用需要单独协调
 3. **前端单工作区写死**:`apps/web/src/boot.ts` 的 `WEB_WORKSPACE_ID` 常量;需登录态 + 工作区列表/切换

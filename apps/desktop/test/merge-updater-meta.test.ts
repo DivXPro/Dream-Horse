@@ -15,24 +15,24 @@ const SCRIPT = join(fileURLToPath(import.meta.url), '..', '..', 'scripts', 'merg
 
 const ARM64_YML = `version: 1.2.3
 files:
-  - url: DreamLoom-1.2.3-mac-arm64.zip
+  - url: DreamHorse-1.2.3-mac-arm64.zip
     sha512: arm64zipsha512
     size: 100
     blockMapSize: 10
-  - url: DreamLoom-1.2.3-mac-arm64.dmg
+  - url: DreamHorse-1.2.3-mac-arm64.dmg
     sha512: arm64dmgsha512
     size: 200
-path: DreamLoom-1.2.3-mac-arm64.zip
+path: DreamHorse-1.2.3-mac-arm64.zip
 sha512: arm64zipsha512
 releaseDate: '2026-11-07T02:00:00.000Z'
 `
 
 const X64_YML = `version: 1.2.3
 files:
-  - url: DreamLoom-1.2.3-mac-x64.zip
+  - url: DreamHorse-1.2.3-mac-x64.zip
     sha512: x64zipsha512
     size: 110
-path: DreamLoom-1.2.3-mac-x64.zip
+path: DreamHorse-1.2.3-mac-x64.zip
 sha512: x64zipsha512
 releaseDate: '2026-11-07T04:30:00.000Z'
 `
@@ -66,14 +66,14 @@ describe('mergeUpdateInfoSources', () => {
     )
 
     const urls = files.map((f) => f.url)
-    expect(urls).toContain('DreamLoom-1.2.3-mac-arm64.zip')
-    expect(urls).toContain('DreamLoom-1.2.3-mac-x64.zip')
+    expect(urls).toContain('DreamHorse-1.2.3-mac-arm64.zip')
+    expect(urls).toContain('DreamHorse-1.2.3-mac-x64.zip')
     expect(urls).toHaveLength(3)
     // zip 条目排在 dmg 之前,与 electron-builder 的排序约定一致。
-    expect(urls[0]).toBe('DreamLoom-1.2.3-mac-arm64.zip')
+    expect(urls[0]).toBe('DreamHorse-1.2.3-mac-arm64.zip')
     expect(merged.version).toBe('1.2.3')
     // 1.x 兼容字段指向第一个 zip 条目。
-    expect(merged.path).toBe('DreamLoom-1.2.3-mac-arm64.zip')
+    expect(merged.path).toBe('DreamHorse-1.2.3-mac-arm64.zip')
     // releaseDate 取各来源中最新的一份。
     expect(merged.releaseDate).toBe('2026-11-07T04:30:00.000Z')
     // 序列化后仍是标准 YAML:重新 parse 结构不变(electron-updater 用 js-yaml 读)。
@@ -115,7 +115,7 @@ describe('mergeUpdateInfoSources', () => {
       [],
     )
     expect(merged.files).toHaveLength(1)
-    expect(merged.path).toBe('DreamLoom-1.2.3-win-x64.zip')
+    expect(merged.path).toBe('DreamHorse-1.2.3-win-x64.zip')
   })
 })
 
@@ -137,9 +137,9 @@ describe('merge-updater-meta end-to-end', () => {
       files: { url: string }[]
     }
     const urls = mergedMac.files.map((f) => f.url)
-    expect(urls).toContain('DreamLoom-1.2.3-mac-arm64.zip')
-    expect(urls).toContain('DreamLoom-1.2.3-mac-x64.zip')
-    expect(readFileSync(join(out, 'latest.yml'), 'utf8')).toContain('DreamLoom-1.2.3-win-x64.zip')
+    expect(urls).toContain('DreamHorse-1.2.3-mac-arm64.zip')
+    expect(urls).toContain('DreamHorse-1.2.3-mac-x64.zip')
+    expect(readFileSync(join(out, 'latest.yml'), 'utf8')).toContain('DreamHorse-1.2.3-win-x64.zip')
   })
 
   it('exits non-zero when a required arch zip is missing', () => {

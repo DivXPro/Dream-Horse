@@ -41,7 +41,7 @@ export function createMagpieLlmProvider(options: {
         ...(scope ? { headers: { 'x-magpie-session': llmSessionId(scope) } } : {}),
         fetch: (input, init) => {
           const headers = new Headers(init?.headers)
-          headers.set('user-agent', 'DreamLoom')
+          headers.set('user-agent', 'DreamHorse')
           return fetch(input, { ...init, headers })
         },
       }).chatModel(modelId)

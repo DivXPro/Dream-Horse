@@ -1,6 +1,6 @@
 # System Operations Guide
 
-DreamLoom is a local-first film and television creation system: a drama is the container, and the screenplay is its main text.
+DreamHorse is a local-first film and television creation system: a drama is the container, and the screenplay is its main text.
 
 ## View Map
 

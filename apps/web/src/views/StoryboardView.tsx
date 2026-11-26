@@ -23,7 +23,7 @@ function shotNumber(sceneOrder: number, shotOrder: number): string {
  * panel's shots in a horizontal scrollable row.
  * Layout follows Laper's board — a clapper-stripe-topped header holding the
  * scene's SCENE/I/E/SET/D·N label grid and header actions
- * (打开 jumps to the canvas, 自动分镜 asks Dream Loom to storyboard the scene) — rotated
+ * (打开 jumps to the canvas, 自动分镜 asks DreamHorse to storyboard the scene) — rotated
  * so shots run horizontally. The board is an overview: cards don't
  * edit here, clicking one opens the canvas focused on that shot, and 新增
  * creates the shot immediately then jumps there the same way. Shot metadata

@@ -126,17 +126,17 @@ describe('native binding cache metadata', () => {
 describe('release intermediate cleanup', () => {
   it('keeps only the Windows installer and checksum', () => {
     const names = [
-      'DreamLoom-0.0.0-win-x64.exe',
-      'DreamLoom-0.0.0-win-x64.exe.blockmap',
-      'DreamLoom-0.0.0-win-x64.exe.zip',
+      'DreamHorse-0.0.0-win-x64.exe',
+      'DreamHorse-0.0.0-win-x64.exe.blockmap',
+      'DreamHorse-0.0.0-win-x64.exe.zip',
       'win-unpacked',
       'latest.yml',
       'builder-debug.yml',
       'SHA256SUMS-local-win-x64.txt',
     ]
     expect(listReleaseIntermediates(names)).toEqual([
-      'DreamLoom-0.0.0-win-x64.exe.blockmap',
-      'DreamLoom-0.0.0-win-x64.exe.zip',
+      'DreamHorse-0.0.0-win-x64.exe.blockmap',
+      'DreamHorse-0.0.0-win-x64.exe.zip',
       'win-unpacked',
       'latest.yml',
       'builder-debug.yml',
@@ -145,18 +145,18 @@ describe('release intermediate cleanup', () => {
 
   it('keeps macOS dmg/zip installers and removes unpacked dirs and blockmaps', () => {
     const names = [
-      'DreamLoom-0.0.0-mac-arm64.dmg',
-      'DreamLoom-0.0.0-mac-arm64.zip',
-      'DreamLoom-0.0.0-mac-arm64.dmg.blockmap',
-      'DreamLoom-0.0.0-mac-arm64.zip.blockmap',
+      'DreamHorse-0.0.0-mac-arm64.dmg',
+      'DreamHorse-0.0.0-mac-arm64.zip',
+      'DreamHorse-0.0.0-mac-arm64.dmg.blockmap',
+      'DreamHorse-0.0.0-mac-arm64.zip.blockmap',
       'mac-arm64',
       'latest-mac.yml',
       'builder-debug.yml',
       'SHA256SUMS-local-mac-arm64.txt',
     ]
     expect(listReleaseIntermediates(names)).toEqual([
-      'DreamLoom-0.0.0-mac-arm64.dmg.blockmap',
-      'DreamLoom-0.0.0-mac-arm64.zip.blockmap',
+      'DreamHorse-0.0.0-mac-arm64.dmg.blockmap',
+      'DreamHorse-0.0.0-mac-arm64.zip.blockmap',
       'mac-arm64',
       'latest-mac.yml',
       'builder-debug.yml',

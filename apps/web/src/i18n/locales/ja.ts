@@ -7,6 +7,7 @@ import type { zhCN } from './zh-CN.js'
  */
 export const ja: typeof zhCN = {
   common: {
+    productName: 'DreamHorse',
     loading: '読み込み中…',
     error: '操作に失敗しました',
     retry: '再試行',
@@ -125,7 +126,7 @@ export const ja: typeof zhCN = {
     modules: {
       agentLlm: {
         label: 'Agent モデル',
-        description: 'Dream Loom の対話、絵コンテ設計、画像・動画 Agent が使うモデルです。',
+        description: 'DreamHorse の対話、絵コンテ設計、画像・動画 Agent が使うモデルです。',
       },
       imageGen: {
         label: '画像生成',
@@ -215,7 +216,7 @@ export const ja: typeof zhCN = {
     loading: '設定を読み込み中…',
     about: {
       title: 'このアプリについて',
-      description: 'DreamLoom のバージョン情報',
+      description: 'DreamHorse のバージョン情報',
       version: 'バージョン',
       dev: '開発版',
       runtime: '形態',
@@ -247,7 +248,7 @@ export const ja: typeof zhCN = {
     },
   },
   agent: {
-    openChat: 'Dream Loom',
+    openChat: 'DreamHorse',
     profile: {
       title: 'Agent をカスタマイズ',
       description: '内蔵アバターを選び、創作パートナーに名前を付けます。',
@@ -263,7 +264,7 @@ export const ja: typeof zhCN = {
       saveFailed: 'Agent のカスタマイズを保存できませんでした。もう一度お試しください。',
     },
     chat: {
-      greeting: 'Dream Loom です。創作パートナーとして、物語の整理、キャラクターの造形、シーンや台詞の修正、絵コンテやカット設計まで一緒に進められます。',
+      greeting: 'DreamHorse です。創作パートナーとして、物語の整理、キャラクターの造形、シーンや台詞の修正、絵コンテやカット設計まで一緒に進められます。',
       connectionError: '接続が切れました。再試行してください。',
       attachmentFallback: '添付ファイル',
       loadSession: '会話を読み込み中…',
@@ -271,7 +272,7 @@ export const ja: typeof zhCN = {
       saveFailed: '今回のやり取りを保存できませんでした。もう一度お試しください。',
       scriptSyncFailed: '脚本を同期できませんでした。もう一度お試しください。',
       attachmentDeleteFailed: '添付ファイルを削除できませんでした。再試行してください',
-      placeholder: 'Dream Loom と物語を整理する…',
+      placeholder: 'DreamHorse と物語を整理する…',
       pickAttachment: '添付ファイルを選択',
       attachments: '添付ファイル',
       attachmentUploadFailed: '添付ファイルのアップロードに失敗しました。もう一度お試しください。',
@@ -298,8 +299,8 @@ export const ja: typeof zhCN = {
       showInComposer: 'テキストボックスに表示',
     },
     thinking: {
-      label: 'Dream Loom が考えています',
-      sr: 'Dream Loom が考えています…',
+      label: 'DreamHorse が考えています',
+      sr: 'DreamHorse が考えています…',
       running: '考えています…',
       done: '思考プロセス',
       doneWithDuration: '思考プロセス · {{seconds}} 秒',
@@ -323,7 +324,7 @@ export const ja: typeof zhCN = {
     },
     unconfigured: {
       title: 'モデルが未設定です',
-      detail: '設定ページで Agent モデルを設定するか、サーバーの .env に DEEPSEEK_API_KEY / OPENAI_API_KEY / ANTHROPIC_API_KEY / KIMI_API_KEY / OPENCODE_GO_API_KEY / MAGPIE_API_KEY を設定すると Dream Loom を使えます。',
+      detail: '設定ページで Agent モデルを設定するか、サーバーの .env に DEEPSEEK_API_KEY / OPENAI_API_KEY / ANTHROPIC_API_KEY / KIMI_API_KEY / OPENCODE_GO_API_KEY / MAGPIE_API_KEY を設定すると DreamHorse を使えます。',
     },
     sessions: {
       today: '今日',
@@ -1658,7 +1659,7 @@ export const ja: typeof zhCN = {
     board: {
       open: '開く',
       autoStoryboard: '自動絵コンテ',
-      autoStoryboardTitle: 'Dream Loom にこのシーンの絵コンテを作らせる',
+      autoStoryboardTitle: 'DreamHorse にこのシーンの絵コンテを作らせる',
       addShot: 'カットを追加',
     },
     agent: {

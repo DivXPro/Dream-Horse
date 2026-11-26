@@ -86,6 +86,7 @@ export async function initI18n(): Promise<typeof i18next> {
 
   const syncDocumentLang = () => {
     document.documentElement.lang = i18n.language
+    document.title = i18n.t('common.productName')
   }
   i18n.on('languageChanged', syncDocumentLang)
   syncDocumentLang()

@@ -857,7 +857,7 @@ describe('provider settings', () => {
         })
         const headers = new Headers(init?.headers)
         expect(headers.get('authorization')).toBe('Bearer saved-go-key')
-        expect(headers.get('user-agent')).toMatch(/DreamLoom/)
+        expect(headers.get('user-agent')).toMatch(/DreamHorse/)
         return headers.get('x-opencode-session')
       })
       expect(sessionHeaders[0]).toMatch(/^ses_/)
@@ -918,7 +918,7 @@ describe('provider settings', () => {
       expect(JSON.parse(String(init?.body))).toMatchObject({ model: 'group/deepseek-flash' })
       const headers = new Headers(init?.headers)
       expect(headers.get('authorization')).toBe('Bearer test-gateway-key')
-      expect(headers.get('user-agent')).toMatch(/^DreamLoom\b/)
+      expect(headers.get('user-agent')).toMatch(/^DreamHorse\b/)
       expect(headers.get('x-magpie-session')).toMatch(/^[0-9a-f]{64}$/)
     } finally {
       vi.unstubAllGlobals()

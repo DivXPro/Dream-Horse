@@ -148,7 +148,7 @@ function renderPanel(
 }
 
 function typeAndSend(text: string) {
-  fireEvent.change(screen.getByPlaceholderText(/让 Dream Loom 帮你/), { target: { value: text } })
+  fireEvent.change(screen.getByPlaceholderText(/让梦马帮你/), { target: { value: text } })
   fireEvent.click(screen.getByRole('button', { name: '发送' }))
 }
 
@@ -196,7 +196,7 @@ describe('ChatPanel', () => {
       return jsonResponse({}, 404)
     }) as unknown as typeof fetch
     renderPanel(fetchFn)
-    await screen.findByText(/我是 Dream Loom（织梦机）/)
+    await screen.findByText(/我是梦马/)
     typeAndSend('hi')
     const retry = await screen.findByRole('button', { name: '重试' })
     expect(chatCalls).toBe(1)
@@ -218,7 +218,7 @@ describe('ChatPanel', () => {
       return jsonResponse({}, 404)
     }) as unknown as typeof fetch
     renderPanel(fetchFn)
-    await screen.findByText(/我是 Dream Loom（织梦机）/)
+    await screen.findByText(/我是梦马/)
     typeAndSend('自动分镜')
     await findAssistantText('分镜完成')
     await new Promise((resolve) => setTimeout(resolve, 100))
@@ -238,7 +238,7 @@ describe('ChatPanel', () => {
       return jsonResponse({}, 404)
     }) as unknown as typeof fetch
     renderPanel(fetchFn)
-    await screen.findByText(/我是 Dream Loom（织梦机）/)
+    await screen.findByText(/我是梦马/)
     typeAndSend('hi')
     await findAssistantText('你好')
     expect(chatBodies).toHaveLength(1)
@@ -269,7 +269,7 @@ describe('ChatPanel', () => {
       return jsonResponse({}, 404)
     })
     const { activateSession } = renderPanel(fetchFn as unknown as typeof fetch, null)
-    await screen.findByText(/我是 Dream Loom（织梦机）/)
+    await screen.findByText(/我是梦马/)
     typeAndSend('hi')
     await screen.findByRole('button', { name: '重试' })
     expect(toast.error).toHaveBeenCalledWith('本轮对话保存失败，请重试')
@@ -284,7 +284,7 @@ describe('ChatPanel', () => {
       return jsonResponse({}, 404)
     })
     const { activateSession } = renderPanel(fetchFn as unknown as typeof fetch, null)
-    await screen.findByText(/我是 Dream Loom（织梦机）/)
+    await screen.findByText(/我是梦马/)
     typeAndSend('hi')
     await findAssistantText('你好')
     await waitFor(() => expect(activateSession).toHaveBeenCalledWith('s1'))
@@ -331,7 +331,7 @@ describe('ChatPanel', () => {
         />
       </AppRuntimeContext.Provider>,
     )
-    await screen.findByText(/我是 Dream Loom（织梦机）/)
+    await screen.findByText(/我是梦马/)
     typeAndSend('hi')
     await findAssistantText('你好')
     await waitFor(() =>
@@ -349,7 +349,7 @@ describe('ChatPanel', () => {
       return jsonResponse({}, 404)
     }) as unknown as typeof fetch
     renderPanel(fetchFn)
-    await screen.findByText(/我是 Dream Loom（织梦机）/)
+    await screen.findByText(/我是梦马/)
 
     // 整体为一张紧凑圆角卡片容器。
     const composer = screen.getByTestId('pi-composer')
@@ -358,7 +358,7 @@ describe('ChatPanel', () => {
     // 左侧:加号用于添加附件,点击唤起隐藏的文件选择 input;
     // 它在 DOM 上先于发送按钮(左→右顺序)。
     const attach = screen.getByRole('button', { name: '附件' })
-    const textarea = screen.getByPlaceholderText(/让 Dream Loom 帮你/)
+    const textarea = screen.getByPlaceholderText(/让梦马帮你/)
     expect(attach.compareDocumentPosition(screen.getByRole('button', { name: '发送' })) &
       Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
     // 文本输入独占上排;附件与发送按钮在它下方。
@@ -384,9 +384,9 @@ describe('ChatPanel', () => {
       return jsonResponse({}, 404)
     }) as unknown as typeof fetch
     renderPanel(fetchFn)
-    await screen.findByText(/我是 Dream Loom（织梦机）/)
+    await screen.findByText(/我是梦马/)
 
-    const textarea = screen.getByPlaceholderText(/让 Dream Loom 帮你/)
+    const textarea = screen.getByPlaceholderText(/让梦马帮你/)
     const attach = screen.getByRole('button', { name: '附件' })
     expect(textarea).toHaveClass('col-span-full', 'row-start-1')
     expect(attach).toHaveClass('row-start-2')
@@ -408,8 +408,8 @@ describe('ChatPanel', () => {
         return jsonResponse({}, 404)
       }) as unknown as typeof fetch
       renderPanel(fetchFn)
-      await screen.findByText(/我是 Dream Loom（织梦机）/)
-      const textarea = screen.getByPlaceholderText(/让 Dream Loom 帮你/)
+      await screen.findByText(/我是梦马/)
+      const textarea = screen.getByPlaceholderText(/让梦马帮你/)
       const emptyHeight = textarea.style.height
       fireEvent.change(textarea, { target: { value: '测' } })
       expect(textarea.style.height).toBe(emptyHeight)
@@ -430,7 +430,7 @@ describe('ChatPanel', () => {
       return jsonResponse({}, 404)
     }) as unknown as typeof fetch
     const panel = renderPanel(fetchFn, null)
-    await screen.findByText(/我是 Dream Loom（织梦机）/)
+    await screen.findByText(/我是梦马/)
     fireEvent.change(screen.getByLabelText('选择附件'), { target: { files: [new File(['hello'], 'note.txt', { type: 'text/plain' })] } })
     await screen.findByText('note.txt')
     await waitFor(() => expect(screen.getByRole('button', { name: '发送' })).toBeEnabled())
@@ -460,7 +460,7 @@ describe('ChatPanel', () => {
     }) as unknown as typeof fetch
     renderPanel(fetchFn)
     const title = pastedTextData(pasted).name
-    const textarea = await screen.findByPlaceholderText(/让 Dream Loom 帮你/)
+    const textarea = await screen.findByPlaceholderText(/让梦马帮你/)
     fireEvent.change(textarea, { target: { value: '请总结这份材料' } })
     const pasteEvent = new Event('paste', { bubbles: true, cancelable: true })
     Object.defineProperty(pasteEvent, 'clipboardData', {
@@ -494,7 +494,7 @@ describe('ChatPanel', () => {
       return jsonResponse({}, 404)
     }) as unknown as typeof fetch
     renderPanel(fetchFn)
-    const textarea = await screen.findByPlaceholderText(/让 Dream Loom 帮你/)
+    const textarea = await screen.findByPlaceholderText(/让梦马帮你/)
     const paste = (text: string, files: File[] = []) => {
       const event = new Event('paste', { bubbles: true, cancelable: true })
       Object.defineProperty(event, 'clipboardData', {
@@ -519,7 +519,7 @@ describe('ChatPanel', () => {
     }) as unknown as typeof fetch
     renderPanel(fetchFn, null)
     const title = pastedTextData(pasted).name
-    const textarea = await screen.findByPlaceholderText(/让 Dream Loom 帮你/)
+    const textarea = await screen.findByPlaceholderText(/让梦马帮你/)
     const paste = () => {
       const event = new Event('paste', { bubbles: true, cancelable: true })
       Object.defineProperty(event, 'clipboardData', {
@@ -564,7 +564,7 @@ describe('ChatPanel', () => {
       return jsonResponse({}, 404)
     }) as unknown as typeof fetch
     const panel = renderPanel(fetchFn, null)
-    await screen.findByText(/我是 Dream Loom（织梦机）/)
+    await screen.findByText(/我是梦马/)
 
     const composer = screen.getByTestId('pi-composer')
     const file = new File(['dropped'], 'dropped.txt', { type: 'text/plain' })
@@ -591,12 +591,12 @@ describe('ChatPanel', () => {
       return jsonResponse({}, 404)
     }) as unknown as typeof fetch
     renderPanel(fetchFn)
-    await screen.findByText(/我是 Dream Loom（织梦机）/)
+    await screen.findByText(/我是梦马/)
     fireEvent.change(screen.getByLabelText('选择附件'), { target: { files: [new File(['x'], 'bad.txt', { type: 'text/plain' })] } })
     await waitFor(() => expect(screen.getByRole('button', { name: '发送' })).toBeDisabled())
     resolveUpload(new Response('failed', { status: 500 }))
     await screen.findByRole('button', { name: '重试 bad.txt' })
-    fireEvent.change(screen.getByPlaceholderText(/让 Dream Loom 帮你/), { target: { value: 'hello' } })
+    fireEvent.change(screen.getByPlaceholderText(/让梦马帮你/), { target: { value: 'hello' } })
     expect(screen.getByRole('button', { name: '发送' })).toBeDisabled()
     fireEvent.click(screen.getByRole('button', { name: '移除 bad.txt' }))
     expect(screen.getByRole('button', { name: '发送' })).toBeEnabled()
@@ -617,8 +617,8 @@ describe('ChatPanel', () => {
     })
     const fetchFn = mockFetch as unknown as typeof fetch
     renderPanel(fetchFn, null, ensureSession)
-    await screen.findByText(/我是 Dream Loom（织梦机）/)
-    fireEvent.change(screen.getByPlaceholderText(/让 Dream Loom 帮你/), { target: { value: 'hi' } })
+    await screen.findByText(/我是梦马/)
+    fireEvent.change(screen.getByPlaceholderText(/让梦马帮你/), { target: { value: 'hi' } })
     expect(screen.getByRole('button', { name: '发送' })).toBeEnabled()
     fireEvent.change(screen.getByLabelText('选择附件'), { target: { files: [new File(['hello'], 'note.txt', { type: 'text/plain' })] } })
     // 会话创建尚未完成,但上传中草稿已同步注册:即使有文本也禁止发送。
@@ -649,7 +649,7 @@ describe('ChatPanel', () => {
       return jsonResponse({}, 404)
     }) as unknown as typeof fetch
     renderPanel(fetchFn, null, ensureSession)
-    await screen.findByText(/我是 Dream Loom（织梦机）/)
+    await screen.findByText(/我是梦马/)
     fireEvent.change(screen.getByLabelText('选择附件'), { target: { files: [new File(['hello'], 'note.txt', { type: 'text/plain' })] } })
     await screen.findByText('note.txt')
     rejectSession(new Error('create failed'))
@@ -676,7 +676,7 @@ describe('ChatPanel', () => {
       return jsonResponse({}, 404)
     }) as unknown as typeof fetch
     renderPanel(fetchFn, null, ensureSession)
-    await screen.findByText(/我是 Dream Loom（织梦机）/)
+    await screen.findByText(/我是梦马/)
     fireEvent.change(screen.getByLabelText('选择附件'), { target: { files: [new File(['hello'], 'note.txt', { type: 'text/plain' })] } })
     await screen.findByRole('button', { name: '重试 note.txt' })
     expect(screen.getByText('session failed')).toBeDefined()
@@ -708,10 +708,10 @@ describe('ChatPanel', () => {
       return jsonResponse({}, 404)
     }) as unknown as typeof fetch
     renderPanel(fetchFn)
-    await screen.findByText(/我是 Dream Loom（织梦机）/)
+    await screen.findByText(/我是梦马/)
     fireEvent.change(screen.getByLabelText('选择附件'), { target: { files: [new File(['hello'], 'note.txt', { type: 'text/plain' })] } })
     await waitFor(() => expect(screen.getByRole('button', { name: '发送' })).toBeEnabled())
-    fireEvent.change(screen.getByPlaceholderText(/让 Dream Loom 帮你/), { target: { value: 'hi' } })
+    fireEvent.change(screen.getByPlaceholderText(/让梦马帮你/), { target: { value: 'hi' } })
     // 点击移除后 DELETE 挂起:草稿仍在,但发送被阻塞;重复点击只发一次 DELETE。
     fireEvent.click(screen.getByRole('button', { name: '移除 note.txt' }))
     expect(screen.getByRole('button', { name: '发送' })).toBeDisabled()
@@ -759,7 +759,7 @@ describe('ChatPanel', () => {
         />
       </AppRuntimeContext.Provider>,
     )
-    await screen.findByText(/我是 Dream Loom（织梦机）/)
+    await screen.findByText(/我是梦马/)
     typeAndSend('hi')
     await findAssistantText('你好')
     await waitFor(() =>
@@ -1029,10 +1029,10 @@ describe('ChatPanel', () => {
       </AppRuntimeContext.Provider>
     )
     const view = render(panel())
-    await screen.findByText(/我是 Dream Loom（织梦机）/)
+    await screen.findByText(/我是梦马/)
     typeAndSend('先处理这条')
     await waitFor(() => expect(chatBodies).toHaveLength(1))
-    fireEvent.change(screen.getByPlaceholderText(/让 Dream Loom 帮你/), { target: { value: '保留这条草稿' } })
+    fireEvent.change(screen.getByPlaceholderText(/让梦马帮你/), { target: { value: '保留这条草稿' } })
 
     view.rerender(panel(prompt))
     await act(async () => {
@@ -1050,7 +1050,7 @@ describe('ChatPanel', () => {
       parts: Array<{ type: string; text?: string }>
     }>
     expect(messages.at(-1)).toMatchObject({ role: 'user', parts: [{ type: 'text', text: prompt }] })
-    expect(screen.getByPlaceholderText(/让 Dream Loom 帮你/)).toHaveValue('保留这条草稿')
+    expect(screen.getByPlaceholderText(/让梦马帮你/)).toHaveValue('保留这条草稿')
     expect(onPendingPromptSent).toHaveBeenCalledTimes(1)
   })
 })
@@ -1529,7 +1529,7 @@ describe('ChatPanel 剧本选区待发卡', () => {
 
   test('发布中的选区显示在输入框内,移除后消失', async () => {
     renderWithSelection()
-    await screen.findByPlaceholderText(/让 Dream Loom 帮你/)
+    await screen.findByPlaceholderText(/让梦马帮你/)
     expect(screen.queryByTestId('dl-selection-card')).toBeNull()
 
     act(() => publishSelectionContext(selection))
@@ -1549,7 +1549,7 @@ describe('ChatPanel 剧本选区待发卡', () => {
 
   test('点击待发卡片请求在剧本里选中这段范围', async () => {
     renderWithSelection()
-    await screen.findByPlaceholderText(/让 Dream Loom 帮你/)
+    await screen.findByPlaceholderText(/让梦马帮你/)
     act(() => publishSelectionContext(selection))
     // 请求探针跟随面板渲染,读模块级 store 的当前值。
     render(<SelectionRequestProbe />)
@@ -1565,7 +1565,7 @@ describe('ChatPanel 剧本选区待发卡', () => {
 
   test('发送消息会清掉待发选区', async () => {
     renderWithSelection()
-    await screen.findByPlaceholderText(/让 Dream Loom 帮你/)
+    await screen.findByPlaceholderText(/让梦马帮你/)
     act(() => publishSelectionContext(selection))
     expect(await screen.findByTestId('dl-selection-card')).toBeInTheDocument()
 
@@ -1588,7 +1588,7 @@ describe('ChatPanel 剧本选区待发卡', () => {
       return jsonResponse({}, 404)
     }) as unknown as typeof fetch
     renderPanel(fetchFn)
-    await screen.findByPlaceholderText(/让 Dream Loom 帮你/)
+    await screen.findByPlaceholderText(/让梦马帮你/)
     act(() => publishSelectionContext(selection))
 
     typeAndSend('按这个范围改')
@@ -1727,7 +1727,7 @@ describe('ChatPanel 资源结果标签', () => {
     const fetchFn = storyboardResourceFetch()
     location.hash = '#/dramas/dreamloom/script'
     renderResourcePanel(fetchFn)
-    await screen.findByText(/我是 Dream Loom（织梦机）/)
+    await screen.findByText(/我是梦马/)
     typeAndSend('自动分镜')
     await findAssistantText('分镜已生成')
 
@@ -1742,7 +1742,7 @@ describe('ChatPanel 资源结果标签', () => {
   test('失败的 create_storyboard_shots 不产生资源标签', async () => {
     const fetchFn = storyboardResourceFetch({ failTool: true })
     renderResourcePanel(fetchFn)
-    await screen.findByText(/我是 Dream Loom（织梦机）/)
+    await screen.findByText(/我是梦马/)
     typeAndSend('自动分镜')
     await findAssistantText('分镜已生成')
 

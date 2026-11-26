@@ -1,6 +1,6 @@
-# Theatre packages in DreamLoom
+# Theatre packages in DreamHorse
 
-DreamLoom installs `@dreamerbird/camera-studio`, `@dreamerbird/core`,
+DreamHorse installs `@dreamerbird/camera-studio`, `@dreamerbird/core`,
 `@dreamerbird/r3f`, and `@dreamerbird/studio` from npm. All four are pinned
 at `1.4.3` in `apps/web/package.json`, with integrity checks in `pnpm-lock.yaml`.
 [Theatre v1.4.3 release source](https://github.com/DivXPro/theatre/tree/v1.4.3)
@@ -30,6 +30,6 @@ WASM files supplied by `draco3dgltf`.
 
 ## License notes
 
-`@dreamerbird/studio` is licensed under AGPL-3.0-only. DreamLoom's desktop and
+`@dreamerbird/studio` is licensed under AGPL-3.0-only. DreamHorse's desktop and
 web distribution must carry the applicable license notices and source offer.
 Retain the license files accompanying the distributed packages.

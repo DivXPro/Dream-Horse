@@ -47,7 +47,7 @@ async function promptInstallRestart(win: BrowserWindow | null, version: string):
   const options = {
     type: 'info' as const,
     title: '发现新版本',
-    message: `DreamLoom ${version} 已下载完成`,
+    message: `梦马 ${version} 已下载完成`,
     detail: '立即重启安装更新,或稍后手动重启。',
     buttons: ['立即重启安装', '稍后'],
     defaultId: CONFIRM_RESTART,

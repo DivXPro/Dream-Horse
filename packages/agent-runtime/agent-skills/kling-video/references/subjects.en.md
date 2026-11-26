@@ -13,7 +13,7 @@
 - Poll: `GET /v1/general/custom-voices/{taskId}`; on success read `task_result.voices[0].voice_id`.
 - Only succeeded default voices may be auto-bound; this phase never auto-creates voices.
 
-## DreamLoom rules
+## DreamHorse rules
 
 - Saving characters/looks/images never registers a subject; the first shoot registers by content fingerprint.
 - The fingerprint contains only identity/look images and their order — not names, bios, occupations or voices.

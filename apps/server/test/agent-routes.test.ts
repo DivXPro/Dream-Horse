@@ -37,7 +37,7 @@ function mockProvider(): AgentLlmProvider {
           stream: simulateReadableStream({
             chunks: [
               { type: 'text-start', id: 't1' },
-              { type: 'text-delta', id: 't1', delta: '你好,我是 Dream Loom（织梦机）' },
+              { type: 'text-delta', id: 't1', delta: '你好,我是梦马' },
               { type: 'text-end', id: 't1' },
               {
                 type: 'finish',
@@ -171,7 +171,7 @@ describe('agent routes', () => {
     expect(res.statusCode).toBe(200)
     expect(res.headers['content-type']).toContain('text/event-stream')
     expect(res.body).toContain('data:')
-    expect(res.body).toContain('你好,我是 Dream Loom（织梦机）')
+    expect(res.body).toContain('你好,我是梦马')
     const saved = await app.inject({ url: `/api/dramas/${WS}/agent/sessions/${session.id}/messages` })
     const assistantId = /"type":"start","messageId":"([^"]+)"/.exec(res.body)?.[1]
     expect(assistantId).toBeTruthy()
@@ -180,7 +180,7 @@ describe('agent routes', () => {
       expect.objectContaining({
         id: assistantId,
         role: 'assistant',
-        parts: expect.arrayContaining([expect.objectContaining({ type: 'text', text: '你好,我是 Dream Loom（织梦机）' })]),
+        parts: expect.arrayContaining([expect.objectContaining({ type: 'text', text: '你好,我是梦马' })]),
       }),
     ])
     const sessions = (await app.inject({ url: `/api/dramas/${WS}/agent/sessions` })).json().sessions
@@ -354,7 +354,7 @@ describe('agent routes', () => {
         expect(answer.body).toContain('"type":"finish"')
         expect(capturedSystem).toContain(`你是 "${name}"`)
         expect(capturedSystem).toContain('用当前名称自我介绍')
-        expect(capturedSystem).not.toContain('你是 Dream Loom')
+        expect(capturedSystem).not.toContain('你是梦马')
         if (name === '小镜') expect(capturedSystem).not.toContain('小织')
       }
     } finally {

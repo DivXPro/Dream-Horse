@@ -22,7 +22,7 @@ export function createOpenCodeGoLlmProvider(options: {
         apiKey: options.apiKey,
         baseURL: options.baseUrl ?? OPENCODE_GO_DEFAULT_BASE_URL,
         headers: {
-          'user-agent': 'DreamLoom',
+          'user-agent': 'DreamHorse',
           'x-opencode-session': `ses_${sessionId}`,
         },
       }).chatModel(modelId)

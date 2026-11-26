@@ -129,7 +129,7 @@ describe('PiChat', () => {
       expect(screen.queryByRole('button', { name: /生成任务队列/ })).toBeNull()
       jobs = [image, video]
       await act(async () => { await vi.advanceTimersByTimeAsync(2_000) })
-      const launcher = screen.getByRole('button', { name: 'Dream Loom（织梦机）' })
+      const launcher = screen.getByRole('button', { name: '梦马' })
       const trigger = screen.getByRole('button', { name: /生成任务队列.*2/ })
       expect(launcher).not.toContainElement(trigger)
       // 收起时队列气泡锚定在悬浮头像的右上角。
@@ -201,7 +201,7 @@ describe('PiChat', () => {
     }) as unknown as typeof fetch
     render(<AppRuntimeContext.Provider value={makeRuntime(fetchFn)}><PiChat /></AppRuntimeContext.Provider>)
     await waitFor(() => expect(screen.getByTestId('agent-chat-avatar')).toHaveAttribute('data-avatar-id', 'agent-13'))
-    fireEvent.click(screen.getByRole('button', { name: /Dream Loom（织梦机）/ }))
+    fireEvent.click(screen.getByRole('button', { name: /梦马/ }))
     await screen.findByRole('button', { name: '个性化 Agent' })
     const header = screen.getByTestId('pi-chat-header')
     expect(header.children[0]).toHaveAttribute('aria-label', '个性化 Agent')
@@ -227,7 +227,7 @@ describe('PiChat', () => {
     }) as unknown as typeof fetch
     render(<AppRuntimeContext.Provider value={makeRuntime(fetchFn)}><PiChat /></AppRuntimeContext.Provider>)
     await waitFor(() => expect(screen.getByTestId('agent-chat-avatar')).toHaveAttribute('data-avatar-id', 'agent-13'))
-    fireEvent.click(screen.getByRole('button', { name: /Dream Loom（织梦机）/ }))
+    fireEvent.click(screen.getByRole('button', { name: /梦马/ }))
     fireEvent.click(await screen.findByRole('button', { name: '个性化 Agent' }))
     fireEvent.click(screen.getByRole('button', { name: '选择头像 5' }))
     fireEvent.click(screen.getByRole('button', { name: '完成' }))
@@ -248,10 +248,10 @@ describe('PiChat', () => {
       </AppRuntimeContext.Provider>,
     )
     expect(screen.queryByTestId('pi-panel')).toBeNull()
-    fireEvent.click(screen.getByRole('button', { name: /Dream Loom（织梦机）/ }))
+    fireEvent.click(screen.getByRole('button', { name: /梦马/ }))
     expect(screen.getByTestId('pi-panel')).toBeDefined()
-    // 面板展开时浮动入口隐藏,避免两个 Dream Loom（织梦机）入口同屏。
-    expect(screen.queryByRole('button', { name: 'Dream Loom（织梦机）' })).toBeNull()
+    // 面板展开时浮动入口隐藏,避免两个梦马入口同屏。
+    expect(screen.queryByRole('button', { name: '梦马' })).toBeNull()
     // 无历史会话时历史按钮仍可用,展开侧栏显示空态。
     // 侧栏常驻挂载,收起时仍在 DOM(data-state=closed,透明且不响应交互)。
     expect(screen.getByTestId('pi-session-list')).toHaveAttribute('data-state', 'closed')
@@ -265,7 +265,7 @@ describe('PiChat', () => {
     fireEvent.keyDown(document, { key: 'Escape' })
     await waitFor(() => expect(screen.queryByTestId('pi-panel')).not.toBeVisible())
     // 面板关闭后浮动入口恢复。
-    expect(screen.getByRole('button', { name: 'Dream Loom（织梦机）' })).toBeDefined()
+    expect(screen.getByRole('button', { name: '梦马' })).toBeDefined()
   })
 
   test('历史列表列出会话,选择后切换 active 会话并收起', async () => {
@@ -279,7 +279,7 @@ describe('PiChat', () => {
         <PiChat />
       </AppRuntimeContext.Provider>,
     )
-    fireEvent.click(screen.getByRole('button', { name: /Dream Loom（织梦机）/ }))
+    fireEvent.click(screen.getByRole('button', { name: /梦马/ }))
     // 默认激活第一个会话,其历史消息已被拉取。
     await waitFor(() =>
       expect(fetchFn).toHaveBeenCalledWith(expect.stringContaining('/sessions/s1/messages'), undefined),
@@ -316,7 +316,7 @@ describe('PiChat', () => {
         <PiChat />
       </AppRuntimeContext.Provider>,
     )
-    fireEvent.click(screen.getByRole('button', { name: /Dream Loom（织梦机）/ }))
+    fireEvent.click(screen.getByRole('button', { name: /梦马/ }))
     await waitFor(() => expect(screen.getByTestId('pi-chat-title').textContent).toBe('剧本讨论'))
     fireEvent.click(screen.getByRole('button', { name: '会话历史' }))
     fireEvent.click(
@@ -333,7 +333,7 @@ describe('PiChat', () => {
         <PiChat />
       </AppRuntimeContext.Provider>,
     )
-    fireEvent.click(screen.getByRole('button', { name: /Dream Loom（织梦机）/ }))
+    fireEvent.click(screen.getByRole('button', { name: /梦马/ }))
     await waitFor(() => expect(screen.getByTestId('pi-chat-title').textContent).toBe('剧本讨论'))
     fireEvent.click(screen.getByRole('button', { name: '新会话' }))
     await waitFor(() => expect(screen.getByTestId('pi-chat-title').textContent).toBe('新会话'))
@@ -356,7 +356,7 @@ describe('PiChat', () => {
         <PiChat />
       </AppRuntimeContext.Provider>,
     )
-    fireEvent.click(screen.getByRole('button', { name: /Dream Loom（织梦机）/ }))
+    fireEvent.click(screen.getByRole('button', { name: /梦马/ }))
     fireEvent.click(screen.getByRole('button', { name: '会话历史' }))
     // 组标题:今天/昨天/7 天内 + 更早的月份组;30 天内为空不产出。
     await screen.findByText('今天')
@@ -391,7 +391,7 @@ describe('PiChat', () => {
         <PiChat />
       </AppRuntimeContext.Provider>,
     )
-    fireEvent.click(screen.getByRole('button', { name: /Dream Loom（织梦机）/ }))
+    fireEvent.click(screen.getByRole('button', { name: /梦马/ }))
     await waitFor(() =>
       expect(fetchFn).toHaveBeenCalledWith(expect.stringContaining('/sessions/s1/messages'), undefined),
     )
@@ -425,7 +425,7 @@ describe('PiChat', () => {
         <PiChat />
       </AppRuntimeContext.Provider>,
     )
-    fireEvent.click(screen.getByRole('button', { name: /Dream Loom（织梦机）/ }))
+    fireEvent.click(screen.getByRole('button', { name: /梦马/ }))
     await waitFor(() =>
       expect(fetchFn).toHaveBeenCalledWith(expect.stringContaining('/sessions/s1/messages'), undefined),
     )
@@ -460,7 +460,7 @@ describe('PiChat', () => {
         <PiChat />
       </AppRuntimeContext.Provider>,
     )
-    fireEvent.click(screen.getByRole('button', { name: /Dream Loom（织梦机）/ }))
+    fireEvent.click(screen.getByRole('button', { name: /梦马/ }))
     await waitFor(() =>
       expect(fetchFn).toHaveBeenCalledWith(expect.stringContaining('/sessions/s1/messages'), undefined),
     )
@@ -496,7 +496,7 @@ describe('PiChat', () => {
         <PiChat />
       </AppRuntimeContext.Provider>,
     )
-    fireEvent.click(screen.getByRole('button', { name: /Dream Loom（织梦机）/ }))
+    fireEvent.click(screen.getByRole('button', { name: /梦马/ }))
     await waitFor(() =>
       expect(fetchFn).toHaveBeenCalledWith(expect.stringContaining('/sessions/s1/messages'), undefined),
     )
@@ -521,7 +521,7 @@ describe('PiChat', () => {
         <PiChat />
       </AppRuntimeContext.Provider>,
     )
-    fireEvent.click(screen.getByRole('button', { name: /Dream Loom（织梦机）/ }))
+    fireEvent.click(screen.getByRole('button', { name: /梦马/ }))
     await waitFor(() =>
       expect(fetchFn).toHaveBeenCalledWith(expect.stringContaining('/sessions/s1/messages'), undefined),
     )
@@ -549,7 +549,7 @@ describe('PiChat', () => {
         <PiChat />
       </AppRuntimeContext.Provider>,
     )
-    fireEvent.click(screen.getByRole('button', { name: /Dream Loom（织梦机）/ }))
+    fireEvent.click(screen.getByRole('button', { name: /梦马/ }))
     await waitFor(() => expect(screen.getByText(/未配置模型/).id).toBeDefined())
     expect(screen.getByText(/DEEPSEEK_API_KEY \/ OPENAI_API_KEY \/ ANTHROPIC_API_KEY \/ KIMI_API_KEY/)).toBeDefined()
   })
@@ -645,7 +645,7 @@ describe('PiChat', () => {
       stream.enqueue({ type: 'text-start', id: 'reply' })
       stream.enqueue({ type: 'text-delta', id: 'reply', delta: '已梳理镜头。' })
     })
-    fireEvent.click(screen.getByRole('button', { name: /Dream Loom（织梦机）/ }))
+    fireEvent.click(screen.getByRole('button', { name: /梦马/ }))
     expect(screen.getByText(prompt)).toBeVisible()
     expect(await screen.findByText('已梳理镜头。')).toBeVisible()
     fireEvent.click(screen.getByRole('button', { name: '展开思考过程' }))
@@ -664,7 +664,7 @@ describe('PiChat', () => {
       expect.stringContaining('/sessions/s-storyboard/messages'),
       undefined,
     ))
-    fireEvent.click(screen.getByRole('button', { name: /Dream Loom（织梦机）/ }))
+    fireEvent.click(screen.getByRole('button', { name: /梦马/ }))
     expect(await screen.findByText('已梳理镜头。分镜已完成。')).toBeVisible()
     expect(screen.queryByRole('button', { name: '停止' })).toBeNull()
     expect(fetchFn.mock.calls.filter(([input]) => String(input).endsWith('/agent/chat'))).toHaveLength(1)
@@ -857,7 +857,7 @@ describe('PiChat', () => {
         <PiChat />
       </AppRuntimeContext.Provider>,
     )
-    fireEvent.click(screen.getByRole('button', { name: /Dream Loom（织梦机）/ }))
+    fireEvent.click(screen.getByRole('button', { name: /梦马/ }))
     await screen.findByPlaceholderText(/梳理故事与分镜/)
     fireEvent.change(screen.getByPlaceholderText(/梳理故事与分镜/), {
       target: { value: '读一下剧本' },

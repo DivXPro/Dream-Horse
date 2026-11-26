@@ -14,7 +14,7 @@ function mcpEndpoint(value: URL | string): URL {
   const url = new URL(value)
   if (!['https:', 'http:'].includes(url.protocol) || url.username || url.password || url.search || url.hash
     || !url.pathname.endsWith('/mcp')) {
-    throw new Error('Expected a DreamLoom MCP endpoint URL')
+    throw new Error('Expected a DreamHorse MCP endpoint URL')
   }
   return url
 }

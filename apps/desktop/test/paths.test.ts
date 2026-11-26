@@ -1,5 +1,8 @@
 import { afterEach, describe, expect, it } from 'vitest'
-import { resolveDesktopPaths } from '../src/paths.js'
+import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { configureDesktopIdentity, resolveDesktopPaths } from '../src/paths.js'
 
 function fakeApp(overrides: { isPackaged: boolean; userData?: string }) {
   return {
@@ -44,5 +47,51 @@ describe('resolveDesktopPaths data-dir isolation', () => {
     process.env.DREAMLOOM_USER_DATA_DIR = '/tmp/隔离 测试目录'
     expect(resolveDesktopPaths(fakeApp({ isPackaged: false })).userDataDir).toBe('/tmp/隔离 测试目录')
     expect(resolveDesktopPaths(fakeApp({ isPackaged: true })).userDataDir).toBe('/tmp/隔离 测试目录')
+  })
+})
+
+describe('desktop identity', () => {
+  it('uses the saved selection even after the old database is removed', () => {
+    const parent = mkdtempSync(join(tmpdir(), 'identity-test-'))
+    const profile = join(parent, 'DreamHorse')
+    try {
+      mkdirSync(profile)
+      mkdirSync(join(parent, 'DreamLoom'))
+      writeFileSync(join(profile, 'data-root.json'), JSON.stringify({ directory: '/mounted/DreamHorse' }))
+      writeFileSync(join(parent, 'DreamLoom', 'app.db'), '')
+      const paths = new Map<string, string>()
+      configureDesktopIdentity({
+        isPackaged: true, commandLine: { getSwitchValue: () => '' }, getPath: () => parent,
+        setPath: (key: string, value: string) => paths.set(key, value), setName: () => {},
+      } as never)
+      expect(paths.get('userData')).toBe(profile)
+    } finally {
+      rmSync(parent, { recursive: true, force: true })
+    }
+  })
+
+  it.each([
+    [true, 'DreamLoom', 'DreamHorse'],
+    [true, '@dreamloom/desktop', 'DreamHorse'],
+    [false, 'DreamLoom Dev', 'DreamHorse Dev'],
+  ] as const)('reuses existing profile %s / %s', (isPackaged, previous, name) => {
+    const parent = mkdtempSync(join(tmpdir(), 'identity-test-'))
+    const profile = join(parent, previous)
+    try {
+      mkdirSync(profile, { recursive: true })
+      writeFileSync(join(profile, 'app.db'), '')
+      const paths = new Map<string, string>()
+      let displayName = ''
+      configureDesktopIdentity({
+        isPackaged, commandLine: { getSwitchValue: () => '' }, getPath: () => parent,
+        setPath: (key: string, value: string) => paths.set(key, value),
+        setName: (value: string) => { displayName = value },
+      } as never)
+      expect(displayName).toBe(name)
+      expect(paths.get('userData')).toBe(profile)
+      expect(paths.get('sessionData')).toBe(profile)
+    } finally {
+      rmSync(parent, { recursive: true, force: true })
+    }
   })
 })

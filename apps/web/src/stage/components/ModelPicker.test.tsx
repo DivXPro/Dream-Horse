@@ -31,7 +31,7 @@ function renderPicker(overrides: Partial<ComponentProps<typeof DreamLoomModelPic
 }
 
 describe('DreamLoomModelPicker', () => {
-  test('uses DreamLoom dialog and cards to place a model', () => {
+  test('uses DreamHorse dialog and cards to place a model', () => {
     const props = renderPicker()
 
     expect(screen.getByRole('dialog')).toHaveAttribute('data-slot', 'dialog-content')

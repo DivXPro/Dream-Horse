@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useState } from 'react'
 import { DramaNotFoundError, DramaSnapshotInvalidError } from '@dreamloom/script-core'
 import { bootApp } from './boot.js'
 import type { AppBoot } from './boot.js'
@@ -59,6 +59,15 @@ export function App() {
   const currentBoot = boot && boot.dramaId === activeDramaId && bootResult?.stageSceneId === stageSceneId ? boot : null
   const loadingTiming = useMemo<WorkspaceLoadingTiming>(() => ({}), [dramaId, stageSceneId, bootAttempt])
   const showLoading = useMinimumLoading(openingWorkspace && !currentBoot && !bootError, loadingTiming)
+
+  // Keep the initial brand screen across the first workspace boot, including deep links.
+  // Later navigations use the usual in-app loading states.
+  useLayoutEffect(() => {
+    const startup = document.getElementById('startup-screen')
+    if (!startup || (openingWorkspace && showLoading && !bootError)) return
+    document.getElementById('root')?.removeAttribute('inert')
+    startup.remove()
+  }, [openingWorkspace, showLoading, bootError])
 
   useEffect(() => {
     const onHashChange = () => {
@@ -134,14 +143,14 @@ export function App() {
     return (
       <WorkspaceLoading
         label={t(openingStageEditor ? 'stage.editor.sceneLoading' : 'media.portal.loading')}
-        className="min-h-dvh"
+        className="min-h-(--app-viewport-height)"
       />
     )
   }
 
   if (bootError instanceof LibraryError && bootError.code === 'not-found') {
     return (
-      <main className="flex min-h-screen flex-col items-center justify-center gap-3 p-6 text-center">
+      <main className="flex min-h-(--app-viewport-height) flex-col items-center justify-center gap-3 p-6 text-center">
         <h1 className="text-xl font-semibold">{t('shell.error.stageNotFound')}</h1>
         <p className="text-sm text-muted-foreground">{bootError.message}</p>
         <button type="button" className="text-sm underline" onClick={() => { location.hash = '#/stage' }}>
@@ -154,7 +163,7 @@ export function App() {
   if (bootError) {
     const { titleKey, detailKey, retryable } = describeBootError(bootError)
     return (
-      <div className="flex min-h-screen flex-col items-center justify-center gap-3 p-6 text-center">
+      <div className="flex min-h-(--app-viewport-height) flex-col items-center justify-center gap-3 p-6 text-center">
         <div className="space-y-1">
           <p className="text-sm font-medium text-destructive">{t(titleKey)}</p>
           <p className="text-xs text-muted-foreground">{t(detailKey)}</p>

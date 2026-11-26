@@ -43,11 +43,16 @@ describe('AccountMenu', () => {
   })
 
   test('shows the local user/plan and opens settings from the menu', async () => {
-    mockAccount(LOCAL_ACCOUNT)
+    mockAccount({ ...LOCAL_ACCOUNT, user: { ...LOCAL_ACCOUNT.user, name: '本地用户' } })
     const onOpenSettings = renderMenu()
-    fireEvent.click(screen.getByTestId('account-menu-trigger'))
+    const trigger = screen.getByTestId('account-menu-trigger')
+    expect(trigger.querySelector('svg')).toBeInTheDocument()
+    fireEvent.click(trigger)
 
-    expect(await screen.findByText('本地用户')).toBeInTheDocument()
+    const userName = await screen.findByText('本地用户')
+    const label = userName.closest('[data-slot="dropdown-menu-label"]')
+    expect(label?.querySelector('svg')).toBeInTheDocument()
+    expect(screen.queryByText('本')).not.toBeInTheDocument()
     expect(screen.getAllByText('本地版').length).toBeGreaterThan(0)
     fireEvent.click(screen.getByRole('menuitem', { name: /设置/ }))
     expect(onOpenSettings).toHaveBeenCalledTimes(1)

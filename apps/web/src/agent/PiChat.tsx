@@ -24,7 +24,7 @@ import type { AgentProfile } from './profile.js'
 import { GenerationQueue } from '../components/GenerationQueue.js'
 
 /**
- * Dream Loom（织梦机） is mounted once in AppShell and docks beside Camera Studio on desktop.
+ * 梦马 is mounted once in AppShell and docks beside Camera Studio on desktop.
  */
 export function PiChat({ stageLauncher }: { stageLauncher?: HTMLElement | null | undefined } = {}) {
   const runtime = useAppRuntime()

@@ -1,6 +1,6 @@
 ---
 name: video-generation
-description: Use when planning, normalizing, or submitting a DreamLoom video generation task. Covers creative prompt normalization, structured materials, shot timelines, reference purposes/scopes, and the one-submit task contract shared by all video providers.
+description: Use when planning, normalizing, or submitting a DreamHorse video generation task. Covers creative prompt normalization, structured materials, shot timelines, reference purposes/scopes, and the one-submit task contract shared by all video providers.
 metadata:
   version: "1.0.0"
 ---
@@ -23,7 +23,7 @@ metadata:
 - 场景:布景名 + 光线/时间/天气中明确出现的部分。
 - 镜头:景别、机位、运镜、焦距,按时间轴顺序排列。
 - 素材:每条参考素材都说明用途与作用范围;没有用途的素材不要提交。
-- 约束:不写模型参数(分辨率、时长、seed),这些由 DreamLoom 从原请求注入。
+- 约束:不写模型参数(分辨率、时长、seed),这些由梦马从原请求注入。
 
 ## 降级约定
 

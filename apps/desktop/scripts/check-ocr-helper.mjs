@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// 打包产物 OCR smoke:<DreamLoom.app> 内的 Vision helper 必须真实可用。
+// 打包产物 OCR smoke:<DreamHorse.app> 内的 Vision helper 必须真实可用。
 //
 // 断言(与 native-src/vision-ocr.swift 的契约一致:stdin 读 PNG、stdout 出文本行、exit 0):
 // 1. Contents/Resources/app.asar.unpacked/native/vision-ocr 存在、是普通文件且可执行
@@ -7,7 +7,7 @@
 // 2. 用 @napi-rs/canvas 生成含「内景 火车车厢」的 PNG,管道送入 helper,断言中文文本返回;
 // 3. 已签名构建 `codesign --verify --deep --strict` 通过;未签名构建明确跳过。
 //
-// 用法:node check-ocr-helper.mjs <DreamLoom.app>
+// 用法:node check-ocr-helper.mjs <DreamHorse.app>
 import { spawnSync } from 'node:child_process'
 import {
   accessSync,
@@ -119,7 +119,7 @@ async function renderSample(dir) {
 
 const app = process.argv[2]
 if (!app) {
-  console.error('usage: node check-ocr-helper.mjs <DreamLoom.app>')
+  console.error('usage: node check-ocr-helper.mjs <DreamHorse.app>')
   process.exit(2)
 }
 

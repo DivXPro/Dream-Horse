@@ -70,7 +70,7 @@ function countMatches(text: string, pattern: RegExp): number {
 }
 
 /**
- * A deliberately lightweight detector for the scripts DreamLoom supports.
+ * A deliberately lightweight detector for the scripts DreamHorse supports.
  * It looks at the whole drama text, not at a single scene, so one odd line
  * cannot flip the output language. Unknown scripts return `undefined` and
  * callers keep their existing locale behaviour.

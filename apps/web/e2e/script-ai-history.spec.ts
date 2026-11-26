@@ -298,7 +298,7 @@ test.describe('script AI editing and history', () => {
     )
     await openScript(page)
     // 信息流开着,变更卡就长在它里面。
-    await page.getByRole('button', { name: /Dream Loom/ }).click()
+    await page.getByRole('button', { name: /^(梦马|DreamHorse)$/ }).click()
     await expect(page.getByTestId('pi-panel')).toBeVisible()
 
     const action = proseBlock(page, 'action')
@@ -342,7 +342,7 @@ test.describe('script AI editing and history', () => {
       'needs a configured LLM provider: POST /script/rewrite answers PROVIDER_NOT_CONFIGURED without one',
     )
     await openScript(page)
-    await page.getByRole('button', { name: /Dream Loom/ }).click()
+    await page.getByRole('button', { name: /^(梦马|DreamHorse)$/ }).click()
     await expect(page.getByTestId('pi-panel')).toBeVisible()
 
     const action = proseBlock(page, 'action')

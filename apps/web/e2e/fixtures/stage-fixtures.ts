@@ -10,7 +10,7 @@ export type StageFixtures = {
 
 function triangleGltf(bufferUri?: string) {
   return {
-    asset: { version: '2.0', generator: 'DreamLoom Stage E2E' },
+    asset: { version: '2.0', generator: 'DreamHorse Stage E2E' },
     scene: 0,
     scenes: [{ nodes: [0] }],
     nodes: [{ name: 'Triangle', mesh: 0 }],

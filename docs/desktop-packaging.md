@@ -1,4 +1,4 @@
-# DreamLoom 桌面端打包与发布
+# DreamHorse 桌面端打包与发布
 
 本文档覆盖桌面版(Electron)的 CI 构建、签名/notarization、发布流程与故障排查。
 实现细节见 Task 1–8(`.superpowers/sdd/2026-11-07-desktop-release/`)。
@@ -11,9 +11,9 @@
 
 | Job | Runner | 产物 |
 |---|---|---|
-| `mac-arm64` | `macos-15` | `DreamLoom-<version>-mac-arm64.dmg` / `.zip` |
-| `mac-x64` | `macos-15-intel` | `DreamLoom-<version>-mac-x64.dmg` / `.zip` |
-| `win-x64` | `windows-latest` | `DreamLoom-<version>-win-x64.exe`(NSIS) |
+| `mac-arm64` | `macos-15` | `DreamHorse-<version>-mac-arm64.dmg` / `.zip` |
+| `mac-x64` | `macos-15-intel` | `DreamHorse-<version>-mac-x64.dmg` / `.zip` |
+| `win-x64` | `windows-latest` | `DreamHorse-<version>-win-x64.exe`(NSIS) |
 
 触发方式:
 
@@ -61,7 +61,7 @@ base64 -i DeveloperID.p12 | pbcopy
 
 > **版本号以 git tag 为唯一真源**:CI 在 tag 构建时执行
 > `node apps/desktop/scripts/set-release-version.mjs vX.Y.Z`,把 tag 写入
-> `apps/desktop/package.json`。产物名(`DreamLoom-<version>-...`)、
+> `apps/desktop/package.json`。产物名(`DreamHorse-<version>-...`)、
 > `latest-*.yml`、运行期 `app.getVersion()` 与设置页「关于」区块因此自动一致,
 > **不需要**手动改 package.json。只接受稳定的 `vX.Y.Z`;预发布或非法 tag
 > 会在构建开始前失败。PR / 未打 tag 的构建使用仓库当前的版本号。
@@ -110,7 +110,7 @@ pnpm --filter @dreamloom/desktop test:packaged   # 产物缺失时整体 skip
 node apps/desktop/scripts/win-launch-smoke.mjs   # Windows 最小冒烟
 ```
 
-> 本地跑 `test:packaged` 前需退出已安装运行的 DreamLoom:单实例锁在
+> 本地跑 `test:packaged` 前需退出已安装运行的 DreamHorse:单实例锁在
 > `DREAMLOOM_USER_DATA_DIR` 生效之前获取,同机已有实例会让临时副本立即退出。
 > CI runner 上没有这个冲突。
 
@@ -134,7 +134,7 @@ node apps/desktop/scripts/win-launch-smoke.mjs   # Windows 最小冒烟
   `docs/desktop-release-checklist.md` 第 4 节的行为说明)。
 - 签名构建中 helper 位于 App bundle 内,electron-builder 会随嵌套二进制一起
   签名;`codesign --verify --deep --strict` 覆盖它。签名/公证配置见下文。
-- 打包冒烟:`apps/desktop/scripts/check-ocr-helper.mjs <DreamLoom.app>` 断言
+- 打包冒烟:`apps/desktop/scripts/check-ocr-helper.mjs <DreamHorse.app>` 断言
   unpacked helper 存在且可执行、用 `@napi-rs/canvas` 生成含「内景 火车车厢」
   的 PNG 送入 helper 并校验中文返回、已签名构建验签通过(未签名明确跳过)。
   `smoke-packaged.sh` 在给临时副本改 bundle/重签**之前**调用它,并默认使用
@@ -142,7 +142,7 @@ node apps/desktop/scripts/win-launch-smoke.mjs   # Windows 最小冒烟
 
   ```bash
   cd apps/desktop
-  node scripts/check-ocr-helper.mjs /path/to/DreamLoom.app   # 单独校验
+  node scripts/check-ocr-helper.mjs /path/to/DreamHorse.app   # 单独校验
   bash scripts/smoke-packaged.sh                              # 解包 + 应用启动冒烟
   ```
 
@@ -150,8 +150,8 @@ node apps/desktop/scripts/win-launch-smoke.mjs   # Windows 最小冒烟
 
 | 形态 | 应用文件夹 |
 |------|-----------|
-| 正式打包 app | macOS `~/Library/Application Support/DreamLoom`;Windows `%APPDATA%\DreamLoom` |
-| dev shell / 本地未打包验证 | 同名位置的 `DreamLoom Dev` 文件夹(与正式文件夹并列) |
+| 正式打包 app | 系统应用数据目录下的 `DreamHorse` |
+| dev shell / 本地未打包验证 | 同一位置的 `DreamHorse Dev` |
 
 机制:非打包启动时 `main.ts` 在首次读取 `getPath('userData')` 之前调用
 `app.setName('DreamLoom Dev')`,Electron 全部路径随即落到独立的 Dev 应用文件夹,
@@ -160,7 +160,7 @@ node apps/desktop/scripts/win-launch-smoke.mjs   # Windows 最小冒烟
 
 ## Windows E2E 范围(有意收窄)
 
-mac 两个 job 跑完整 packaged Playwright 规格(4 个测试:中文路径持久化、令牌隔离、单实例、Stage 路由无未捕获异常,见 Task 7)。Windows job 只跑 `scripts/win-launch-smoke.mjs`:启动 `win-unpacked/DreamLoom.exe` → 等待 userData 目录内 `app.db` 出现(证明 Electron ABI 的 better-sqlite3 绑定与迁移成功)→ 确认进程存活 → 结束。
+mac 两个 job 跑完整 packaged Playwright 规格(4 个测试:中文路径持久化、令牌隔离、单实例、Stage 路由无未捕获异常,见 Task 7)。Windows job 只跑 `scripts/win-launch-smoke.mjs`:启动 `win-unpacked/DreamHorse.exe` → 等待 userData 目录内 `app.db` 出现(证明 Electron ABI 的 better-sqlite3 绑定与迁移成功)→ 确认进程存活 → 结束。
 
 原因:Task 7 的启动策略中「去 quarantine + ad-hoc 重签」是 mac 专属;`_electron.launch` 驱动在 Windows runner 上未经真实验证。**这是有记录的缺口**,不是遗漏——未来在 Windows runner 上验证通过后,把 Windows job 的 E2E 步骤换成 `pnpm --filter @dreamloom/desktop test:packaged`(布局表 `e2e/executable.ts` 已含 `win32/x64` 条目)。
 

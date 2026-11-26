@@ -40,7 +40,7 @@ function isSuggestionValue(value: unknown): value is SuggestionValue {
 }
 
 /**
- * DramaStore backed by the DreamLoom server's drama routes
+ * DramaStore backed by the DreamHorse server's drama routes
  * (`<baseUrl>/dramas/<dramaId>/...`). Binary fields travel as base64
  * via `http-protocol.ts`.
  *

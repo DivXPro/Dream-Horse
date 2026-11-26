@@ -139,7 +139,7 @@ test('reports a corrupt PDF as unsupported without resolving OCR engines', async
 })
 
 test('reads a text-layer PDF end to end with a real manager that has no engine', async () => {
-  const { agentApi, sessionId, row } = await uploadedFixture('real.pdf', 'application/pdf', pdfWithText('DreamLoom real manager text'))
+  const { agentApi, sessionId, row } = await uploadedFixture('real.pdf', 'application/pdf', pdfWithText('DreamHorse real manager text'))
   const ocr = new OcrManager({
     platform: process.platform,
     arch: process.arch,
@@ -151,7 +151,7 @@ test('reads a text-layer PDF end to end with a real manager that has no engine',
   const tools = attachmentTools({ agentApi, sessionId, ocr })
   const result = await executable(tools, 'read_attachment')({ attachmentId: row.id, offset: 0, length: 100 }, toolOptions)
   expect(result).toMatchObject({ failedPages: [] })
-  expect(String(result.content)).toContain('DreamLoom real manager text')
+  expect(String(result.content)).toContain('DreamHorse real manager text')
 })
 
 test('maps a missing OCR engine to a distinct error code', async () => {

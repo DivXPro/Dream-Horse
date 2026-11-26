@@ -11,6 +11,11 @@ describe('agent profile persistence', () => {
     expect(fetchFn).toHaveBeenCalledWith('/api/dramas/drama%201/preferences/agent%3Aprofile')
   })
 
+  test('renames a saved default agent and retains its selected avatar', async () => {
+    const fetchFn = vi.fn().mockResolvedValue(new Response(JSON.stringify({ value: { name: 'Dream Loom', avatarId: 'agent-13' } })))
+    await expect(getAgentProfile({ ...config, fetchFn })).resolves.toEqual({ name: 'DreamHorse', avatarId: 'agent-13' })
+  })
+
   test('falls back when no profile exists or the avatar is not built in', async () => {
     const missing = vi.fn().mockResolvedValue(new Response(null, { status: 404 }))
     await expect(getAgentProfile({ ...config, fetchFn: missing })).resolves.toEqual(DEFAULT_AGENT_PROFILE)

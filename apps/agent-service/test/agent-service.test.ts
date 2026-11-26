@@ -243,7 +243,7 @@ test('remote chat uses the latest saved Agent name in the same session', async (
       expect(await response.text()).toContain('"type":"finish"')
       const prompt = model.doStreamCalls.at(-1)?.prompt.find(({ role }) => role === 'system')?.content
       expect(prompt).toContain(`You are "${name}"`)
-      expect(prompt).not.toContain('You are Dream Loom')
+      expect(prompt).not.toContain('You are DreamHorse')
       if (name === 'Indigo') expect(prompt).not.toContain('Nova')
     }
   } finally {
@@ -436,7 +436,7 @@ test('an MCP SDK client discovers OAuth, confirms a session, and refreshes befor
   const authProvider: OAuthClientProvider = {
     redirectUrl,
     clientMetadata: {
-      client_name: 'DreamLoom integration test',
+      client_name: 'DreamHorse integration test',
       redirect_uris: [redirectUrl],
       grant_types: ['authorization_code', 'refresh_token'],
       token_endpoint_auth_method: 'none',

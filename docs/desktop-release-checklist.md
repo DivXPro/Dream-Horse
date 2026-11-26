@@ -1,4 +1,4 @@
-# DreamLoom 桌面端发布检查单(runbook)
+# DreamHorse 桌面端发布检查单(runbook)
 
 本文档是桌面版(Electron)首个**手动下载**发行版的发布 runbook:发布前门禁、
 发布流程、回滚步骤、首版已知限制,以及用户数据/备份说明。构建、签名与 CI
@@ -15,7 +15,7 @@
 
 - [ ] **版本号已提升**:`apps/desktop/package.json` 的 `version` 当前是
       **`0.0.12`**。Workflow 不会代做版本提升;产物文件名
-      (`DreamLoom-<version>-...`)、GitHub Release tag 都以它为准。打正式
+      (`DreamHorse-<version>-...`)、GitHub Release tag 都以它为准。打正式
       tag 前必须改成真实的 `X.Y.Z`。
 - [ ] **干净机器人工验收**(Task 9 评审 deferred Minor,逐目标平台执行):
       在**未装 Node/pnpm/Tesseract**、未跑过本项目的干净机器(或等价干净
@@ -67,7 +67,7 @@
    Windows 启动冒烟)→ 生成 `SHA256SUMS-<slug>.txt` → 上传产物。三目标
    全部成功后,`release` job 汇总产物创建/更新 **GitHub Release**。
 3. **产物落点**:GitHub Release 资产,命名
-   `DreamLoom-<version>-mac-arm64.dmg` / `-mac-x64.dmg` /
+   `DreamHorse-<version>-mac-arm64.dmg` / `-mac-x64.dmg` /
    `-win-x64.exe`(NSIS)+ 各平台 zip、`SHA256SUMS-*.txt`,以及 updater
    元数据 `latest-mac.yml`(mac,含 blockmap)与 `latest.yml`(Windows)。
    元数据只由正式 tag 构建经 CI 上传(tag-only 步骤),PR/未签名构建的
@@ -89,12 +89,12 @@
    ```bash
    # macOS / Linux:在下载目录执行
    shasum -a 256 -c SHA256SUMS-mac-arm64.txt   # 或手动比对单文件:
-   shasum -a 256 DreamLoom-<version>-mac-arm64.dmg
+   shasum -a 256 DreamHorse-<version>-mac-arm64.dmg
    ```
 
    ```powershell
    # Windows PowerShell
-   Get-FileHash .\DreamLoom-<version>-win-x64.exe -Algorithm SHA256
+   Get-FileHash .\DreamHorse-<version>-win-x64.exe -Algorithm SHA256
    ```
 
 ## 3. 回滚
@@ -142,7 +142,7 @@
     已缓存时也不受影响。离线 + 系统 OCR 不可用 + 无缓存时,会先尝试下载并
     按失败环节返回上述错误码之一(不会静默成功或崩溃)。
   - **Windows 手工 smoke(发布前在干净 Windows x64 机器执行)**:
-    - 说明:桌面启动会**创建** `%APPDATA%\DreamLoom\ocr\` 并在后台预热下载
+    - 说明:桌面启动会**创建** `%APPDATA%\DreamHorse\ocr\` 并在后台预热下载
       tesseract(成功时落在 `ocr\tesseract\1\win32-x64\`)。目录存在本身不再
       能证明「本次读取走了系统 OCR / 没有下载」,按下面两轮的**返回文本与是否
       阻塞**判断。
@@ -156,7 +156,7 @@
       `OCR_LANG=chi_sim` 强制请求中文;断网启动后读取同一附件 → 不得崩溃或
       卡住,应返回明确错误码(`OCR_ENGINE_UNAVAILABLE` 或
       `OCR_DOWNLOAD_FAILED`,取决于下载是否已进行到可映射的失败);恢复联网,
-      等后台预热完成后再次读取 → 应命中 `%APPDATA%\DreamLoom\ocr\tesseract\`
+      等后台预热完成后再次读取 → 应命中 `%APPDATA%\DreamHorse\ocr\tesseract\`
       下的 tesseract 并成功识别(之后断网仍可用)。
     - 两轮都确认 App 其余功能(新建剧目、文本型 PDF、Provider 配置)不受
       影响;把结果与错误码记入发布记录。

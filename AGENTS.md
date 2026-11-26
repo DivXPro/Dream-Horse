@@ -1,4 +1,4 @@
-# DreamLoom Agent Guide
+# DreamHorse Agent Guide
 
 ## 技术栈约定
 

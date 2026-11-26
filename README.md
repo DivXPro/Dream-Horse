@@ -1,4 +1,4 @@
-# DreamLoom
+# 梦马（DreamHorse）
 
 Local-first drama creation system: one drama carries its episodes, script,
 characters, sets and props all the way through storyboard and video

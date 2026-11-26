@@ -85,7 +85,10 @@ function AboutSettings({ info }: { info: AppInfo | null }) {
   const { t } = useTranslation()
   return (
     <div data-testid="settings-about">
-      <p className="mb-5 text-sm text-muted-foreground">{t('settings.about.description')}</p>
+      <div className="mb-5 flex items-center gap-3">
+        <img src="/brand/logo.svg" alt="" className="size-11 shrink-0 dark:invert" />
+        <p className="text-sm text-muted-foreground">{t('settings.about.description')}</p>
+      </div>
       <dl className="divide-y divide-border/60 border-y border-border/60">
         <div className={preferenceRow}>
           <dt className="font-medium">{t('settings.about.version')}</dt>

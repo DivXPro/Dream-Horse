@@ -13,7 +13,7 @@ const pocketWatch: Prop = {
 }
 
 /**
- * Response-router fixture standing in for the DreamLoom server: records every
+ * Response-router fixture standing in for the DreamHorse server: records every
  * request and serves a tiny in-memory prop list (all other entity lists are
  * empty). The mutable `state.props` plays the role of the server-side table,
  * so tests can rewrite "server" data between refresh calls.

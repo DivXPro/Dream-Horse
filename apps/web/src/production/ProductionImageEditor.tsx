@@ -2022,7 +2022,7 @@ export function ProductionImageEditor({
         ref={overlayRef}
         tabIndex={-1}
         aria-label={t('production.editor.title')}
-        className="fixed inset-0 z-50 flex flex-col bg-neutral-950 p-3 text-foreground outline-none sm:p-4"
+        className="fixed inset-y-0 right-0 left-(--app-sidebar-width) z-50 flex flex-col bg-neutral-950 p-3 text-foreground outline-none sm:p-4"
         data-testid="production-image-editor"
         onClick={(event) => event.stopPropagation()}
         onFocusCapture={(event) => {

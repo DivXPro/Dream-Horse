@@ -31,7 +31,7 @@ test('chat shell uses concentric corners, compact header, and unframed bubble', 
   }) as unknown as typeof fetch
   runtime.agent = { ...runtime.agent!, fetchFn }
   render(<AppRuntimeContext.Provider value={runtime}><PiChat /></AppRuntimeContext.Provider>)
-  const bubble = screen.getByRole('button', { name: /Dream Loom（织梦机）/ })
+  const bubble = screen.getByRole('button', { name: /梦马/ })
   expect(bubble.tagName).toBe('BUTTON')
   expect(bubble).toHaveClass('bg-transparent', 'border-0', 'p-0', 'size-16')
   expect(bubble).not.toHaveClass('bg-card', 'shadow-lg')
@@ -66,7 +66,7 @@ test('the desktop stage opens the owning drama’s docked chat without remountin
   expect(trigger).not.toBeNull()
   fireEvent.click(trigger)
 
-  const pane = screen.getByRole('complementary', { name: /Dream Loom（织梦机）/ })
+  const pane = screen.getByRole('complementary', { name: /梦马/ })
   expect(pane.contains(screen.getByTestId('pi-panel'))).toBe(true)
   expect(screen.getByTestId('mounted-stage')).toBe(canvas)
   await screen.findByText('未配置模型')

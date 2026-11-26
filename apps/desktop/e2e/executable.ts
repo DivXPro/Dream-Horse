@@ -18,19 +18,19 @@ const PACKAGED_LAYOUTS: Partial<Record<NodeJS.Platform, Partial<Record<string, P
   darwin: {
     arm64: {
       unpackedDir: 'mac-arm64',
-      binary: 'DreamLoom.app/Contents/MacOS/DreamLoom',
+      binary: 'DreamHorse.app/Contents/MacOS/DreamHorse',
       buildHint: 'pnpm --filter @dreamloom/desktop package:mac',
     },
     x64: {
       unpackedDir: 'mac',
-      binary: 'DreamLoom.app/Contents/MacOS/DreamLoom',
+      binary: 'DreamHorse.app/Contents/MacOS/DreamHorse',
       buildHint: 'pnpm --filter @dreamloom/desktop package:mac',
     },
   },
   win32: {
     x64: {
       unpackedDir: 'win-unpacked',
-      binary: 'DreamLoom.exe',
+      binary: 'DreamHorse.exe',
       buildHint: 'pnpm --filter @dreamloom/desktop package:win',
     },
   },
@@ -70,7 +70,7 @@ export function findPackagedExecutable(): string {
 export function findPackagedAppDir(): string {
   const executable = findPackagedExecutable()
   if (process.platform === 'darwin') {
-    // .../DreamLoom.app/Contents/MacOS/DreamLoom → .../DreamLoom.app
+    // .../DreamHorse.app/Contents/MacOS/DreamHorse → .../DreamHorse.app
     return join(dirname(executable), '..', '..')
   }
   return dirname(executable)

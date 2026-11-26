@@ -1,9 +1,10 @@
+import { join } from 'node:path'
 import { BrowserWindow, app, dialog } from 'electron'
 import { bindCameraAgentSession, disposeCameraWindow, installCameraMenu } from './camera-ipc.js'
-import { resolveDesktopPaths } from './paths.js'
+import { configureDesktopIdentity, resolveDesktopPaths } from './paths.js'
 import { startDesktopRuntime, type DesktopRuntime } from './runtime.js'
 import { startAutoUpdates } from './updater.js'
-import { createMainWindow } from './window.js'
+import { createMainWindow, createStartupWindow } from './window.js'
 
 let mainWindow: BrowserWindow | null = null
 let runtime: DesktopRuntime | null = null
@@ -44,12 +45,8 @@ export async function bootstrap(): Promise<void> {
     return
   }
 
-  // 数据目录隔离:非打包(dev shell / 本地内嵌验证)把 Electron 应用名改为
-  // 'DreamLoom Dev',使 userData 落到独立的 DreamLoom Dev 应用文件夹,与正式
-  // 发布的 DreamLoom 文件夹并列,避免测试数据混进正式数据目录。
-  // 必须在首次读取 getPath('userData')(下方的 resolveDesktopPaths)之前调用。
   if (!app.isPackaged) {
-    app.setName('DreamLoom Dev')
+    app.dock?.setIcon(join(app.getAppPath(), 'build', 'icon.png'))
   }
 
   app.on('second-instance', () => {
@@ -95,8 +92,10 @@ export async function bootstrap(): Promise<void> {
   })
 
   try {
+    mainWindow = await createStartupWindow(parseWebDevUrl(process.env.DREAMLOOM_WEB_DEV_URL) ?? 'http://127.0.0.1')
     runtime = await resolveRuntime()
-    mainWindow = await createMainWindow(runtime)
+    if (mainWindow.isDestroyed()) return
+    mainWindow = await createMainWindow(runtime, mainWindow)
     installCameraMenu()
     try {
       startAutoUpdates(mainWindow)
@@ -105,18 +104,19 @@ export async function bootstrap(): Promise<void> {
       console.error('[updater] startAutoUpdates failed:', err)
     }
   } catch (err) {
-    dialog.showErrorBox('DreamLoom 启动失败', err instanceof Error ? err.message : String(err))
+    dialog.showErrorBox('梦马启动失败', err instanceof Error ? err.message : String(err))
     app.exit(1)
   }
 }
 
 // vitest 下(VITEST=true)不自动启动,由测试显式调用 bootstrap()。
 if (process.env.VITEST !== 'true') {
+  configureDesktopIdentity(app)
   app
     .whenReady()
     .then(bootstrap)
     .catch((err: unknown) => {
-      dialog.showErrorBox('DreamLoom 启动失败', err instanceof Error ? err.message : String(err))
+      dialog.showErrorBox('梦马启动失败', err instanceof Error ? err.message : String(err))
       app.exit(1)
     })
 }

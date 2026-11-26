@@ -2,6 +2,7 @@ import type { zhCN } from './zh-CN.js'
 
 export const ko: typeof zhCN = {
   common: {
+    productName: 'DreamHorse',
     loading: '불러오는 중…',
     error: '작업 실패',
     retry: '다시 시도',
@@ -121,7 +122,7 @@ export const ko: typeof zhCN = {
       agentLlm: {
         label: '에이전트 LLM',
         description:
-          'Dream Loom 대화, 스토리보드 기획, 이미지 및 영상 에이전트에 사용하는 모델입니다.',
+          'DreamHorse 대화, 스토리보드 기획, 이미지 및 영상 에이전트에 사용하는 모델입니다.',
       },
       imageGen: {
         label: '이미지 생성',
@@ -212,7 +213,7 @@ export const ko: typeof zhCN = {
     loading: '설정을 불러오는 중…',
     about: {
       title: '앱 정보',
-      description: 'DreamLoom 버전 정보',
+      description: 'DreamHorse 버전 정보',
       version: '버전',
       dev: '개발',
       runtime: '실행 환경',
@@ -244,7 +245,7 @@ export const ko: typeof zhCN = {
     },
   },
   agent: {
-    openChat: 'Dream Loom',
+    openChat: 'DreamHorse',
     profile: {
       title: '에이전트 꾸미기',
       description: '기본 아바타를 선택하고 창작 파트너의 이름을 정하세요.',
@@ -260,7 +261,7 @@ export const ko: typeof zhCN = {
       saveFailed: '에이전트 설정을 저장하지 못했습니다. 다시 시도하세요.',
     },
     chat: {
-      greeting: '창작 파트너 Dream Loom입니다. 함께 이야기를 구상하고 인물을 다듬으며, 장면과 대사를 고치고 스토리보드와 쇼트를 설계할 수 있습니다.',
+      greeting: '창작 파트너 DreamHorse입니다. 함께 이야기를 구상하고 인물을 다듬으며, 장면과 대사를 고치고 스토리보드와 쇼트를 설계할 수 있습니다.',
       connectionError: '연결이 끊겼습니다. 다시 시도하세요.',
       attachmentFallback: '첨부 파일',
       loadSession: '대화를 불러오는 중…',
@@ -268,7 +269,7 @@ export const ko: typeof zhCN = {
       saveFailed: '이번 대화를 저장하지 못했습니다. 다시 시도하세요.',
       scriptSyncFailed: '각본을 동기화하지 못했습니다. 다시 시도하세요.',
       attachmentDeleteFailed: '첨부 파일을 삭제하지 못했습니다. 다시 시도하세요.',
-      placeholder: 'Dream Loom에게 이야기 구상을 부탁해 보세요…',
+      placeholder: 'DreamHorse에게 이야기 구상을 부탁해 보세요…',
       pickAttachment: '첨부 파일 선택',
       attachments: '첨부 파일',
       attachmentUploadFailed: '첨부 파일을 업로드하지 못했습니다. 다시 시도하세요.',
@@ -295,8 +296,8 @@ export const ko: typeof zhCN = {
       showInComposer: '입력란에 표시',
     },
     thinking: {
-      label: 'Dream Loom이 생각 중입니다',
-      sr: 'Dream Loom이 생각 중입니다…',
+      label: 'DreamHorse이 생각 중입니다',
+      sr: 'DreamHorse이 생각 중입니다…',
       running: '생각 중…',
       done: '사고 과정',
       doneWithDuration: '사고 과정 · {{seconds}}초',
@@ -320,7 +321,7 @@ export const ko: typeof zhCN = {
     },
     unconfigured: {
       title: '설정된 모델이 없습니다',
-      detail: '설정에서 에이전트 LLM을 구성하거나 서버의 .env에 DEEPSEEK_API_KEY / OPENAI_API_KEY / ANTHROPIC_API_KEY / KIMI_API_KEY / OPENCODE_GO_API_KEY / MAGPIE_API_KEY를 설정하면 Dream Loom을 사용할 수 있습니다.',
+      detail: '설정에서 에이전트 LLM을 구성하거나 서버의 .env에 DEEPSEEK_API_KEY / OPENAI_API_KEY / ANTHROPIC_API_KEY / KIMI_API_KEY / OPENCODE_GO_API_KEY / MAGPIE_API_KEY를 설정하면 DreamHorse을 사용할 수 있습니다.',
     },
     sessions: {
       today: '오늘',
@@ -1678,7 +1679,7 @@ export const ko: typeof zhCN = {
     board: {
       open: '열기',
       autoStoryboard: '스토리보드 자동 작성',
-      autoStoryboardTitle: 'Dream Loom이 이 장면의 스토리보드를 자동으로 작성합니다',
+      autoStoryboardTitle: 'DreamHorse이 이 장면의 스토리보드를 자동으로 작성합니다',
       addShot: '쇼트 추가',
     },
     agent: {

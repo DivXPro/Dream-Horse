@@ -2,6 +2,7 @@ import type { zhCN } from './zh-CN.js'
 
 export const es: typeof zhCN = {
   common: {
+    productName: 'DreamHorse',
     loading: 'Cargando…',
     error: 'Error en la operación',
     retry: 'Reintentar',
@@ -121,7 +122,7 @@ export const es: typeof zhCN = {
       agentLlm: {
         label: 'Modelo del agente (LLM)',
         description:
-          'Modelo que usa Dream Loom para conversar y planificar guiones gráficos. También lo usan los agentes de generación de imágenes y video.',
+          'Modelo que usa DreamHorse para conversar y planificar guiones gráficos. También lo usan los agentes de generación de imágenes y video.',
       },
       imageGen: {
         label: 'Generación de imágenes',
@@ -212,7 +213,7 @@ export const es: typeof zhCN = {
     loading: 'Cargando los ajustes…',
     about: {
       title: 'Acerca de',
-      description: 'Información de la versión de DreamLoom',
+      description: 'Información de la versión de DreamHorse',
       version: 'Versión',
       dev: 'Desarrollo',
       runtime: 'Entorno de ejecución',
@@ -244,7 +245,7 @@ export const es: typeof zhCN = {
     },
   },
   agent: {
-    openChat: 'Dream Loom',
+    openChat: 'DreamHorse',
     profile: {
       title: 'Personalizar agente',
       description: 'Elige un avatar y ponle un nombre a tu asistente creativo.',
@@ -260,7 +261,7 @@ export const es: typeof zhCN = {
       saveFailed: 'No se pudo guardar la personalización del agente. Vuelve a intentarlo.',
     },
     chat: {
-      greeting: 'Soy Dream Loom, tu asistente creativo. Podemos desarrollar historias, darles forma a los personajes, revisar escenas y diálogos, y planificar guiones gráficos y planos.',
+      greeting: 'Soy DreamHorse, tu asistente creativo. Podemos desarrollar historias, darles forma a los personajes, revisar escenas y diálogos, y planificar guiones gráficos y planos.',
       connectionError: 'Se interrumpió la conexión. Vuelve a intentarlo.',
       attachmentFallback: 'Archivo adjunto',
       loadSession: 'Cargando la conversación…',
@@ -268,7 +269,7 @@ export const es: typeof zhCN = {
       saveFailed: 'No se pudo guardar este intercambio. Vuelve a intentarlo.',
       scriptSyncFailed: 'No se pudo sincronizar el guion. Vuelve a intentarlo.',
       attachmentDeleteFailed: 'No se pudo eliminar el archivo adjunto. Vuelve a intentarlo.',
-      placeholder: 'Pídele a Dream Loom que te ayude a dar forma a tu historia…',
+      placeholder: 'Pídele a DreamHorse que te ayude a dar forma a tu historia…',
       pickAttachment: 'Elegir archivos adjuntos',
       attachments: 'Archivos adjuntos',
       attachmentUploadFailed: 'No se pudo subir el archivo adjunto. Vuelve a intentarlo.',
@@ -295,8 +296,8 @@ export const es: typeof zhCN = {
       showInComposer: 'Mostrar en el campo de texto',
     },
     thinking: {
-      label: 'Dream Loom está pensando',
-      sr: 'Dream Loom está pensando…',
+      label: 'DreamHorse está pensando',
+      sr: 'DreamHorse está pensando…',
       running: 'Pensando…',
       done: 'Proceso de razonamiento',
       doneWithDuration: 'Proceso de razonamiento · {{seconds}} s',
@@ -320,7 +321,7 @@ export const es: typeof zhCN = {
     },
     unconfigured: {
       title: 'No hay ningún modelo configurado',
-      detail: 'Para usar Dream Loom, configura el modelo del agente en Ajustes o define DEEPSEEK_API_KEY / OPENAI_API_KEY / ANTHROPIC_API_KEY / KIMI_API_KEY / OPENCODE_GO_API_KEY / MAGPIE_API_KEY en el archivo .env del servidor.',
+      detail: 'Para usar DreamHorse, configura el modelo del agente en Ajustes o define DEEPSEEK_API_KEY / OPENAI_API_KEY / ANTHROPIC_API_KEY / KIMI_API_KEY / OPENCODE_GO_API_KEY / MAGPIE_API_KEY en el archivo .env del servidor.',
     },
     sessions: {
       today: 'Hoy',
@@ -1678,7 +1679,7 @@ export const es: typeof zhCN = {
     board: {
       open: 'Abrir',
       autoStoryboard: 'Guion gráfico automático',
-      autoStoryboardTitle: 'Deja que Dream Loom genere el guion gráfico de esta escena',
+      autoStoryboardTitle: 'Deja que DreamHorse genere el guion gráfico de esta escena',
       addShot: 'Añadir plano',
     },
     agent: {

@@ -1,5 +1,5 @@
 /**
- * Client for the server's Dream Loom agent API
+ * Client for the server's DreamHorse agent API
  * (`<baseUrl>/dramas/<dramaId>/agent/...`). Mirrors the imageGen/videoGen
  * client: baseUrl is the API root ('/api' in the browser, absolute in tests),
  * dramaId is path-encoded.

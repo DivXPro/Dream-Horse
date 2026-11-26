@@ -154,7 +154,7 @@ function buildBase() {
   const label = { x: -28, y: 53, w: 64, d: 9, r: 1.2 };
   box("stand.label", label, 0, 0.9, { tone: "lo", crease: "none" }, {
     extra: L(k.planOutline(k.insetPlan(label, 1.4), 0.9, P), { tone: "faint" }) +
-      k.faceTextSvg(k.topMatrix([-24, 58], 0.9, P, "x"), "DREAMLOOM", { size: 3.1, tone: "mid" }) +
+      k.faceTextSvg(k.topMatrix([-24, 58], 0.9, P, "x"), "DREAMHORSE", { size: 3.1, tone: "mid" }) +
       D([at([33, 57.5, 0.9])], { size: 0.45 }),
   });
   for (const [index, [x, y]] of byDepth(k.corners(BASE, 5)).entries()) cylinder(`stand.guard${index}`, x, y, 2.7, 0, 3, { tone: "lo" }, { steps: 20 });
@@ -493,14 +493,14 @@ const halo = `<path class="iso-halo" d="${k.haloOf(BASE, -21, 14, P)}"/>`;
 const svg = k.figureSvg({
   width: W,
   height: H,
-  label: "DreamLoom 电影制片装配机。剧本页进入后，两男两女在选角转台生成，房屋树木在布景台生成，提灯书本雨伞在道具台生成；三路素材由台车送入镜头装配位，经摄影机拍摄与放映机收卷成为一卷影片。",
+  label: "DreamHorse 电影制片装配机。剧本页进入后，两男两女在选角转台生成，房屋树木在布景台生成，提灯书本雨伞在道具台生成；三路素材由台车送入镜头装配位，经摄影机拍摄与放映机收卷成为一卷影片。",
   body: [halo, ...R.items.map((item) => item.svg)],
 });
 
 const initial = frameAt(1, 0);
 const body = k.plateHtml({
   fig: "FIG 01",
-  title: "DreamLoom · 电影制片装配机",
+  title: "DreamHorse · 电影制片装配机",
   hint: "点步骤或用 ← → · 空格重放",
   readout: initial.readout,
   keys: [
@@ -580,7 +580,7 @@ new IntersectionObserver(entries=>{visible=entries[entries.length-1].isIntersect
 reduced.addEventListener('change',()=>{if(reduced.matches){touring=false;elapsed=MODEL.phases[current].seconds;if(frame){cancelAnimationFrame(frame);frame=0}syncPhase();render()}});
 syncPhase();render();
 `;
-const html = k.pageHtml({ title: "DreamLoom：电影制片装配机", theme: THEME, body, script: kitScript() + live, width: 1120 })
+const html = k.pageHtml({ title: "DreamHorse：电影制片装配机", theme: THEME, body, script: kitScript() + live, width: 1120 })
   .replace('<html lang="en">', '<html lang="zh-CN">')
   .replace('</head>', `${extraCss}</head>`);
 const target = join(HERE, THEME === "light" ? "script-to-video-light.html" : "index.html");

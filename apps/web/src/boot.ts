@@ -53,7 +53,7 @@ const API_BASE = appConfig.apiBase
 // Dexie database used by the pre-HTTP app; dropped once on boot.
 const LEGACY_DB = 'dreamloom-web'
 /**
- * Boots the explicitly selected DreamLoom drama against the server.
+ * Boots the explicitly selected DreamHorse drama against the server.
  *
  * `fetchFn` is injectable for integration tests (node fetch needs absolute
  * URLs); the browser default is the ambient fetch. `translate` is injectable

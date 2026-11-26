@@ -7,7 +7,7 @@ metadata:
 
 # Kling 4.0 视频
 
-依据 Kling AI Skill `2.0.3` 与官方 API 文档整理;只保留 DreamLoom 生成链路需要的规则。官方升级时单独更新本 Skill。
+依据 Kling AI Skill `2.0.3` 与官方 API 文档整理;只保留梦马生成链路需要的规则。官方升级时单独更新本 Skill。
 
 ## 引用语法
 

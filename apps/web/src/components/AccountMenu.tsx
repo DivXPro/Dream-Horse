@@ -1,4 +1,4 @@
-import { Question as CircleHelp, Gauge, Translate as Languages, SignOut as LogOut, Palette, Gear as Settings, Sun, Moon, Monitor } from '@phosphor-icons/react'
+import { Question as CircleHelp, Gauge, Translate as Languages, SignOut as LogOut, Palette, Gear as Settings, Sun, Moon, Monitor, User } from '@phosphor-icons/react'
 import { useTheme } from 'next-themes'
 import { Button } from '@/components/ui/button'
 import {
@@ -18,6 +18,7 @@ import {
 } from '@/components/ui/dropdown-menu'
 import { useAccount } from '../account/useAccount.js'
 import type { AccountInfo } from '../account/api.js'
+import { cn } from '@/lib/utils'
 import {
   LANGUAGE_FLAGS,
   LANGUAGE_LABELS,
@@ -41,12 +42,19 @@ function AccountAvatar({ account, size = 'sm' }: { account: AccountInfo; size?: 
       />
     )
   }
+  const isLocal = account.mode === 'local'
   return (
     <span
       aria-hidden="true"
-      className={`${className} flex shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-amber-400 to-rose-500 font-semibold text-white`}
+      className={cn(
+        className,
+        'flex shrink-0 items-center justify-center rounded-full',
+        isLocal
+          ? 'bg-sidebar-accent text-sidebar-foreground'
+          : 'bg-gradient-to-br from-amber-400 to-rose-500 font-semibold text-white',
+      )}
     >
-      {initialOf(account.user.name)}
+      {isLocal ? <User className={size === 'md' ? 'size-5' : 'size-4'} /> : initialOf(account.user.name)}
     </span>
   )
 }

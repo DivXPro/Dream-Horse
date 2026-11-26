@@ -93,7 +93,7 @@ const unpackedDir = isMac
   ? join(releaseDir, plan.arch === 'arm64' ? 'mac-arm64' : 'mac')
   : join(releaseDir, 'win-unpacked')
 const resourcesDir = isMac
-  ? join(unpackedDir, 'DreamLoom.app/Contents/Resources')
+  ? join(unpackedDir, 'DreamHorse.app/Contents/Resources')
   : join(unpackedDir, 'resources')
 const unpackedNativeDir = join(resourcesDir, 'app.asar.unpacked')
 
@@ -108,7 +108,7 @@ for (const path of [
 }
 
 if (plan.target === 'win') {
-  const executable = join(unpackedDir, 'DreamLoom.exe')
+  const executable = join(unpackedDir, 'DreamHorse.exe')
   const sqlite = join(unpackedNativeDir, 'native/better_sqlite3.node')
   const canvas = join(
     unpackedNativeDir,
@@ -121,7 +121,7 @@ if (plan.target === 'win') {
     }
   }
 } else {
-  const executable = join(unpackedDir, 'DreamLoom.app/Contents/MacOS/DreamLoom')
+  const executable = join(unpackedDir, 'DreamHorse.app/Contents/MacOS/DreamHorse')
   const sqlite = join(unpackedNativeDir, 'native/better_sqlite3.node')
   const canvas = join(
     unpackedNativeDir,
@@ -137,9 +137,9 @@ if (plan.target === 'win') {
 
 const artifacts = isMac
   ? ['dmg', 'zip'].map((ext) =>
-      join(releaseDir, `DreamLoom-${version}-mac-${plan.arch}.${ext}`),
+      join(releaseDir, `DreamHorse-${version}-mac-${plan.arch}.${ext}`),
     )
-  : [join(releaseDir, `DreamLoom-${version}-win-x64.exe`)]
+  : [join(releaseDir, `DreamHorse-${version}-win-x64.exe`)]
 for (const artifact of artifacts) requireFile(artifact)
 
 const checksumPath = join(releaseDir, `SHA256SUMS-local-${plan.target}-${plan.arch}.txt`)

@@ -7,7 +7,7 @@ metadata:
 
 # Kling 4.0 video
 
-Based on Kling AI Skill `2.0.3` and the official API docs; only the rules used by DreamLoom's generation pipeline are kept. Update this skill separately when the provider upgrades.
+Based on Kling AI Skill `2.0.3` and the official API docs; only the rules used by DreamHorse's generation pipeline are kept. Update this skill separately when the provider upgrades.
 
 ## Reference syntax
 

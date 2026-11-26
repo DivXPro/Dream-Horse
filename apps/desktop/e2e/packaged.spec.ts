@@ -69,8 +69,8 @@ test.beforeAll(async () => {
   workDirs.push(workDir)
 
   if (process.platform === 'darwin') {
-    preparedAppPath = join(workDir, 'DreamLoom.app')
-    preparedBinaryPath = join(preparedAppPath, 'Contents', 'MacOS', 'DreamLoom')
+    preparedAppPath = join(workDir, 'DreamHorse.app')
+    preparedBinaryPath = join(preparedAppPath, 'Contents', 'MacOS', 'DreamHorse')
     // verbatimSymlinks:解引用符号链接会破坏 framework bundle 的 sealed layout,codesign 会拒签。
     await cp(sourceApp, preparedAppPath, { recursive: true, verbatimSymlinks: true })
     try {

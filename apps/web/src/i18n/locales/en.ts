@@ -4,6 +4,7 @@ import type { zhCN } from './zh-CN.js'
 // type source for all locale bundles.
 export const en: typeof zhCN = {
   common: {
+    productName: 'DreamHorse',
     loading: 'Loading…',
     error: 'Operation failed',
     retry: 'Retry',
@@ -123,7 +124,7 @@ export const en: typeof zhCN = {
       agentLlm: {
         label: 'Agent LLM',
         description:
-          'The model behind Dream Loom conversations, storyboard planning, and the image and video agents.',
+          'The model behind DreamHorse conversations, storyboard planning, and the image and video agents.',
       },
       imageGen: {
         label: 'Image Generation',
@@ -214,7 +215,7 @@ export const en: typeof zhCN = {
     loading: 'Loading settings…',
     about: {
       title: 'About',
-      description: 'DreamLoom version information',
+      description: 'DreamHorse version information',
       version: 'Version',
       dev: 'Dev',
       runtime: 'Runtime',
@@ -246,7 +247,7 @@ export const en: typeof zhCN = {
     },
   },
   agent: {
-    openChat: 'Dream Loom',
+    openChat: 'DreamHorse',
     profile: {
       title: 'Personalize Agent',
       description: 'Choose a built-in avatar and name your creative partner.',
@@ -262,7 +263,7 @@ export const en: typeof zhCN = {
       saveFailed: 'Failed to save Agent personalization. Please retry.',
     },
     chat: {
-      greeting: "I'm Dream Loom, your creative partner. We can flesh out stories together, refine characters, revise scenes and dialogue, and design storyboards and shots.",
+      greeting: "I'm DreamHorse, your creative partner. We can flesh out stories together, refine characters, revise scenes and dialogue, and design storyboards and shots.",
       connectionError: 'Connection interrupted, please retry.',
       attachmentFallback: 'Attachment',
       loadSession: 'Loading conversation…',
@@ -270,7 +271,7 @@ export const en: typeof zhCN = {
       saveFailed: 'Could not save this turn. Please retry.',
       scriptSyncFailed: 'Could not sync the script. Please retry.',
       attachmentDeleteFailed: 'Failed to delete the attachment, please retry',
-      placeholder: 'Ask Dream Loom to shape your story…',
+      placeholder: 'Ask DreamHorse to shape your story…',
       pickAttachment: 'Choose attachments',
       attachments: 'Attachments',
       attachmentUploadFailed: 'Attachment upload failed. Please try again.',
@@ -297,8 +298,8 @@ export const en: typeof zhCN = {
       showInComposer: 'Show in text box',
     },
     thinking: {
-      label: 'Dream Loom is thinking',
-      sr: 'Dream Loom is thinking…',
+      label: 'DreamHorse is thinking',
+      sr: 'DreamHorse is thinking…',
       running: 'Thinking…',
       done: 'Thought process',
       doneWithDuration: 'Thought process · {{seconds}}s',
@@ -322,7 +323,7 @@ export const en: typeof zhCN = {
     },
     unconfigured: {
       title: 'No model configured',
-      detail: 'Configure an Agent LLM on the Settings page, or set DEEPSEEK_API_KEY / OPENAI_API_KEY / ANTHROPIC_API_KEY / KIMI_API_KEY / OPENCODE_GO_API_KEY / MAGPIE_API_KEY in the server .env, and Dream Loom will be ready to use.',
+      detail: 'Configure an Agent LLM on the Settings page, or set DEEPSEEK_API_KEY / OPENAI_API_KEY / ANTHROPIC_API_KEY / KIMI_API_KEY / OPENCODE_GO_API_KEY / MAGPIE_API_KEY in the server .env, and DreamHorse will be ready to use.',
     },
     sessions: {
       today: 'Today',
@@ -1680,7 +1681,7 @@ export const en: typeof zhCN = {
     board: {
       open: 'Open',
       autoStoryboard: 'Auto storyboard',
-      autoStoryboardTitle: 'Let Dream Loom storyboard this scene automatically',
+      autoStoryboardTitle: 'Let DreamHorse storyboard this scene automatically',
       addShot: 'Add shot',
     },
     agent: {

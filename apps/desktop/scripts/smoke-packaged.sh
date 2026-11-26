@@ -12,10 +12,10 @@ if [ "$#" -ge 1 ]; then
   SRC_ZIP="$1"
 else
   shopt -s nullglob
-  CANDIDATES=("$SCRIPT_DIR/../release"/DreamLoom-*-mac-*.zip)
+  CANDIDATES=("$SCRIPT_DIR/../release"/DreamHorse-*-mac-*.zip)
   shopt -u nullglob
   if [ "${#CANDIDATES[@]}" -ne 1 ]; then
-    echo "usage: bash scripts/smoke-packaged.sh <DreamLoom-*-mac-*.zip>" >&2
+    echo "usage: bash scripts/smoke-packaged.sh <DreamHorse-*-mac-*.zip>" >&2
     echo "found ${#CANDIDATES[@]} matching archives in apps/desktop/release (need exactly 1)" >&2
     exit 2
   fi
@@ -24,11 +24,11 @@ fi
 test -f "$SRC_ZIP" || { echo "FAIL: package not found: $SRC_ZIP" >&2; exit 1; }
 
 WORK="$(mktemp -d /tmp/dreamloom-smoke.XXXXXX)"
-trap 'pkill -f "$WORK/DreamLoom.app/Contents/MacOS" 2>/dev/null || true; rm -rf "$WORK"' EXIT
+trap 'pkill -f "$WORK/DreamHorse.app/Contents/MacOS" 2>/dev/null || true; rm -rf "$WORK"' EXIT
 
 ditto -x -k "$SRC_ZIP" "$WORK"
-APP="$WORK/DreamLoom.app"
-BIN="$APP/Contents/MacOS/DreamLoom"
+APP="$WORK/DreamHorse.app"
+BIN="$APP/Contents/MacOS/DreamHorse"
 MAIN_CJS="$APP/Contents/Resources/app.asar.unpacked/dist/main.cjs"
 
 test -x "$BIN" || { echo "FAIL: binary missing"; exit 1; }
@@ -45,7 +45,7 @@ node -e '
   let src = fs.readFileSync(f, "utf8");
   const probe = "console.log(\"SMOKE_RUNTIME\", runtime.origin, runtime.token);";
   if (!src.includes(probe)) {
-    const anchor = "mainWindow = await createMainWindow(runtime)";
+    const anchor = "mainWindow = await createMainWindow(runtime, mainWindow)";
     if (!src.includes(anchor)) throw new Error("anchor not found in bundle");
     src = src.replace(anchor, probe + anchor);
     fs.writeFileSync(f, src);
@@ -58,7 +58,7 @@ codesign --force --deep --sign - "$APP"
 xattr -dr com.apple.quarantine "$APP" 2>/dev/null || true
 
 export DREAMLOOM_USER_DATA_DIR="$WORK/userdata"
-# --user-data-dir 让单实例锁也落在隔离目录:同机已安装的 DreamLoom 正在运行时,
+# --user-data-dir 让单实例锁也落在隔离目录:同机已安装的 DreamHorse 正在运行时,
 # 临时副本不会因共享默认 userData 而立刻退出(锁在 env 覆盖生效前获取)。
 "$BIN" --user-data-dir="$WORK/userdata" >"$WORK/app.log" 2>&1 &
 APP_PID=$!

@@ -1,6 +1,7 @@
 {
   "name": "@dreamloom/desktop",
   "version": "0.0.12",
+  "productName": "DreamHorse",
   "private": true,
   "type": "module",
   "main": "dist/main.cjs",

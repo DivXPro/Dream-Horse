@@ -1,5 +1,6 @@
 export const zhCN = {
   common: {
+    productName: '梦马',
     loading: '加载中…',
     error: '操作失败',
     retry: '重试',
@@ -118,7 +119,7 @@ export const zhCN = {
     modules: {
       agentLlm: {
         label: 'Agent 大模型',
-        description: 'Dream Loom（织梦机）对话、分镜规划和图片/视频 Agent 使用的大模型。',
+        description: '梦马对话、分镜规划和图片/视频 Agent 使用的大模型。',
       },
       imageGen: {
         label: '图片生成',
@@ -208,7 +209,7 @@ export const zhCN = {
     loading: '正在加载设置…',
     about: {
       title: '关于',
-      description: 'DreamLoom 版本信息',
+      description: '梦马版本信息',
       version: '版本',
       dev: '开发版',
       runtime: '形态',
@@ -240,7 +241,7 @@ export const zhCN = {
     },
   },
   agent: {
-    openChat: 'Dream Loom（织梦机）',
+    openChat: '梦马',
     profile: {
       title: '个性化 Agent',
       description: '选择内置头像并为你的创作搭档命名。',
@@ -256,7 +257,7 @@ export const zhCN = {
       saveFailed: 'Agent 个性化保存失败，请重试',
     },
     chat: {
-      greeting: '我是 Dream Loom（织梦机）,你的创作搭档。可以一起梳理故事、打磨角色、修改场景和对白,也能设计分镜和镜头。',
+      greeting: '我是梦马，你的创作搭档。可以一起梳理故事、打磨角色、修改场景和对白,也能设计分镜和镜头。',
       connectionError: '连接中断,请重试。',
       attachmentFallback: '附件',
       loadSession: '加载会话…',
@@ -265,7 +266,7 @@ export const zhCN = {
       scriptSyncFailed: '剧本同步失败，请重试',
       attachmentDeleteFailed: '附件删除失败,请重试',
       attachmentUploadFailed: '附件上传失败，请重试',
-      placeholder: '让 Dream Loom 帮你梳理故事与分镜…',
+      placeholder: '让梦马帮你梳理故事与分镜…',
       pickAttachment: '选择附件',
       attachments: '附件',
       stop: '停止',
@@ -291,8 +292,8 @@ export const zhCN = {
       showInComposer: '在文本框中显示',
     },
     thinking: {
-      label: 'Dream Loom（织梦机）正在思考',
-      sr: 'Dream Loom（织梦机）正在思考…',
+      label: '梦马正在思考',
+      sr: '梦马正在思考…',
       running: '正在思考…',
       done: '思考过程',
       doneWithDuration: '思考过程 · {{seconds}} 秒',
@@ -316,7 +317,7 @@ export const zhCN = {
     },
     unconfigured: {
       title: '未配置模型',
-      detail: '在设置页配置 Agent 大模型，或在服务端 .env 中设置 DEEPSEEK_API_KEY / OPENAI_API_KEY / ANTHROPIC_API_KEY / KIMI_API_KEY / OPENCODE_GO_API_KEY / MAGPIE_API_KEY，Dream Loom（织梦机）即可使用。',
+      detail: '在设置页配置 Agent 大模型，或在服务端 .env 中设置 DEEPSEEK_API_KEY / OPENAI_API_KEY / ANTHROPIC_API_KEY / KIMI_API_KEY / OPENCODE_GO_API_KEY / MAGPIE_API_KEY，梦马即可使用。',
     },
     sessions: {
       today: '今天',
@@ -1595,7 +1596,7 @@ export const zhCN = {
     board: {
       open: '打开',
       autoStoryboard: '自动分镜',
-      autoStoryboardTitle: '让 Dream Loom（织梦机）为此场景自动分镜',
+      autoStoryboardTitle: '让梦马为此场景自动分镜',
       addShot: '新增镜头',
     },
     agent: {

@@ -7,8 +7,8 @@ import { buildAgentSystemPrompt, buildContentLanguageDirective } from '@dreamloo
 describe('buildAgentSystemPrompt', () => {
   test('real skills dir: persona + two guides + storyboarding metadata only', () => {
     const prompt = buildAgentSystemPrompt()
-    expect(prompt).toContain('DreamLoom')
-    expect(prompt).toContain('你是 "Dream Loom"')
+    expect(prompt).toContain('DreamHorse')
+    expect(prompt).toContain('你是 "梦马"')
     expect(prompt).toContain('必须先调用 list_worldbuilding_settings')
     expect(prompt).toContain('同一创作任务只需读取一次')
     expect(prompt).toContain('道具')
@@ -76,7 +76,7 @@ describe('localized agent prompts', () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
     try {
       const prompt = buildAgentSystemPrompt(skillsDir, 'en')
-      expect(prompt).toContain('You are "Dream Loom"')
+      expect(prompt).toContain('You are "DreamHorse"')
       expect(prompt).toContain('match the language of the existing screenplay')
       expect(prompt).toContain('reply with only one short result receipt')
       expect(prompt).toContain('ask a follow-up question')
@@ -125,7 +125,7 @@ describe('localized agent prompts', () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
     try {
       const prompt = buildAgentSystemPrompt(skillsDir, 'ja')
-      expect(prompt).toContain('あなたは "Dream Loom"')
+      expect(prompt).toContain('あなたは "DreamHorse"')
       expect(prompt).toContain('日本語で対話する')
       expect(prompt).toContain('短い結果報告を一文だけ返す')
       expect(prompt).toContain('## System Operations Guide')
@@ -139,7 +139,7 @@ describe('localized agent prompts', () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
     try {
       const prompt = buildAgentSystemPrompt(skillsDir, 'ru')
-      expect(prompt).toContain('Вы — "Dream Loom"')
+      expect(prompt).toContain('Вы — "DreamHorse"')
       expect(prompt).toContain('Общайтесь по-русски')
       expect(prompt).toContain('короткую квитанцию результата одним предложением')
       expect(prompt).toContain('## Screenwriting Principles')

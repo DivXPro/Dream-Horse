@@ -193,7 +193,7 @@ jobs:
           target_commitish: ${{ github.sha }}
           name: OCR runtime assets v${{ steps.version.outputs.version }}
           body: |
-            Native Tesseract OCR runtime bundles consumed by DreamLoom's on-demand OCR installer.
+            Native Tesseract OCR runtime bundles consumed by DreamHorse's on-demand OCR installer.
             Do not edit these assets by hand; see docs/desktop-ocr-assets.md.
           files: |
             dist/ocr-assets-*/*.zip

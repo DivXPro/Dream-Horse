@@ -2,7 +2,7 @@ import { AGENT_PROFILE_PREFERENCE_KEY, DEFAULT_AGENT_PROFILE, parseAgentProfile 
 import type { AgentProfile } from '@dreamloom/agent-runtime/profile'
 import type { AgentClientConfig } from './api.js'
 
-export { AGENT_AVATAR_IDS, DEFAULT_AGENT_PROFILE, parseAgentProfile } from '@dreamloom/agent-runtime/profile'
+export { agentDisplayName, AGENT_AVATAR_IDS, DEFAULT_AGENT_PROFILE, parseAgentProfile } from '@dreamloom/agent-runtime/profile'
 export type { AgentProfile } from '@dreamloom/agent-runtime/profile'
 
 function profileUrl(config: AgentClientConfig): string {

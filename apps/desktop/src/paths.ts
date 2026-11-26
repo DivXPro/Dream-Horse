@@ -1,3 +1,4 @@
+import { existsSync, mkdirSync } from 'node:fs'
 import { join, dirname } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import type { App } from 'electron'
@@ -21,11 +22,25 @@ const pkgDir =
     : __dirname
 const repoRoot = join(pkgDir, '..', '..', '..')
 
+/** Resolve the profile before Electron opens Chromium storage or takes the singleton lock. */
+export function configureDesktopIdentity(app: App): void {
+  const name = app.isPackaged ? 'DreamHorse' : 'DreamHorse Dev'
+  const parent = app.getPath('appData')
+  const legacy = app.isPackaged ? ['DreamLoom', '@dreamloom/desktop'] : ['DreamLoom Dev']
+  const candidates = [name, ...legacy].map((folder) => join(parent, folder))
+  const explicit = app.commandLine.getSwitchValue('user-data-dir')
+  const profile = explicit || candidates.find((dir) => existsSync(join(dir, 'data-root.json')))
+    || candidates.find((dir) => existsSync(join(dir, 'app.db')))
+    || candidates.find((dir) => existsSync(dir)) || join(parent, name)
+  mkdirSync(profile, { recursive: true })
+  app.setPath('userData', profile)
+  app.setPath('sessionData', profile)
+  app.setName(name)
+}
+
 /**
  * 桌面数据/资源路径解析。
- * - dev(未打包):数据目录直接用 getPath('userData')——main.ts 在非打包时已把
- *   应用名设为 'DreamLoom Dev',因此落在独立的 DreamLoom Dev 应用文件夹,
- *   与正式发布应用的 DreamLoom 文件夹并列隔离;资源复用仓库内的迁移、Skills 和 Web 构建。
+ * - dev: 使用启动时选定的独立 profile，复用仓库内的迁移、Skills 和 Web 构建。
  * - packaged(Task 6 布局):资源由 process.resourcesPath 提供。
  */
 export function resolveDesktopPaths(app: App): DesktopPaths {

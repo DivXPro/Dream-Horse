@@ -10,7 +10,7 @@ import { ScriptCommandError } from '@dreamloom/agent-runtime/agent/script-comman
 const toolError = (text: string) => ({ isError: true, content: [{ type: 'text' as const, text }] })
 
 export async function handleMcp(request: Request, body: unknown, tools: Record<string, Tool>, signal: AbortSignal) {
-  const server = new Server({ name: 'DreamLoom', version: '0.0.0' }, { capabilities: { tools: {} } })
+  const server = new Server({ name: 'DreamHorse', version: '0.0.0' }, { capabilities: { tools: {} } })
   const transport = new WebStandardStreamableHTTPServerTransport({ enableJsonResponse: true })
 
   server.setRequestHandler(ListToolsRequestSchema, async () => ({
@@ -31,7 +31,7 @@ export async function handleMcp(request: Request, body: unknown, tools: Record<s
 
   server.setRequestHandler(CallToolRequestSchema, async ({ params }, context) => {
     const tool = Object.hasOwn(tools, params.name) ? tools[params.name] : undefined
-    if (!tool?.execute) throw new McpError(ErrorCode.InvalidParams, 'Unknown DreamLoom tool')
+    if (!tool?.execute) throw new McpError(ErrorCode.InvalidParams, 'Unknown DreamHorse tool')
     const input = params.arguments ?? {}
     const validation = await asSchema(tool.inputSchema).validate?.(input)
     if (validation?.success === false) return toolError(validation.error.message)
@@ -53,7 +53,7 @@ export async function handleMcp(request: Request, body: unknown, tools: Record<s
         ...(result['error'] ? { isError: true } : {}),
       }
     } catch (error) {
-      return toolError(error instanceof ScriptCommandError ? error.message : 'DreamLoom tool execution failed')
+      return toolError(error instanceof ScriptCommandError ? error.message : 'DreamHorse tool execution failed')
     }
   })
 

@@ -16,7 +16,7 @@ export function WorkspaceLoading({ label, className }: { label: string; classNam
         <div aria-hidden="true" className="size-24 select-none sm:size-28">
           <AgentAvatar profile={{ ...DEFAULT_AGENT_PROFILE, avatarId }} />
         </div>
-        <span aria-hidden="true" className="workspace-loading__word text-[clamp(2.5rem,8vw,4rem)] leading-none font-semibold tracking-[-0.06em]">
+        <span aria-hidden="true" className="workspace-loading__word text-[clamp(2.5rem,8vw,4rem)] leading-tight font-semibold tracking-[-0.06em]">
           Loading
         </span>
         <span className="sr-only">{label}</span>

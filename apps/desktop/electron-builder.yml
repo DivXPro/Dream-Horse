@@ -1,5 +1,5 @@
 appId: com.dreamloom.app
-productName: DreamLoom
+productName: DreamHorse
 artifactName: ${productName}-${version}-${os}-${arch}.${ext}
 
 # electron-updater 通道:存在 publish 配置时,signed 构建会随产物一起生成
@@ -53,6 +53,10 @@ npmRebuild: false
 nodeGypRebuild: false
 
 mac:
+  icon: build/icon.icns
+  extraResources:
+    - from: build/zh-Hans.lproj/InfoPlist.strings
+      to: zh-Hans.lproj/InfoPlist.strings
   category: public.app-category.productivity
   hardenedRuntime: true
   entitlements: build/entitlements.mac.plist
@@ -65,6 +69,7 @@ mac:
     - zip
 
 win:
+  icon: build/icon.ico
   target:
     - target: nsis
       arch: [x64]

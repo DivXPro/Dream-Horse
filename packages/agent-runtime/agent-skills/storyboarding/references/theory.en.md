@@ -1,6 +1,6 @@
 # Film Storyboarding Theory and Creative Principles
 
-When transforming a literary screenplay into shot language, proceed in order through directorial intent retrieval, narrative beat breakdown, visual style setting, spatial staging, shot coverage, and visual delivery. This document uses full film-industry terminology; when writing into DreamLoom, you must map fields and vocabulary according to the system operations guide.
+When transforming a literary screenplay into shot language, proceed in order through directorial intent retrieval, narrative beat breakdown, visual style setting, spatial staging, shot coverage, and visual delivery. This document uses full film-industry terminology; when writing into DreamHorse, you must map fields and vocabulary according to the system operations guide.
 
 ## 1. Three-Dimensional Retrieval Thinking for Directorial Intent
 

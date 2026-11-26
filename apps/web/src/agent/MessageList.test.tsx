@@ -44,7 +44,7 @@ describe('MessageList error & edit interactions', () => {
     fireEvent.click(screen.getByRole('button', { name: '重试' }))
     expect(onRetry).toHaveBeenCalledTimes(1)
     // error 态不再显示思考点
-    expect(screen.queryByRole('status', { name: 'Dream Loom（织梦机）正在思考' })).toBeNull()
+    expect(screen.queryByRole('status', { name: '梦马正在思考' })).toBeNull()
   })
 
   test('pencil opens the inline editor with the full text; 发送 submits the edit', () => {
@@ -274,7 +274,7 @@ describe('MessageList', () => {
   test('streaming status shows the 16-dot matrix thinking loader', () => {
     const messages: UIMessage[] = []
     const { container } = render(<MessageList messages={messages} status="streaming" />)
-    const loader = screen.getByRole('status', { name: 'Dream Loom（织梦机）正在思考' })
+    const loader = screen.getByRole('status', { name: '梦马正在思考' })
     expect(loader.querySelectorAll('.pi-thinking-dot')).toHaveLength(16)
     // 内圈 4 点(索引 5,6,9,10)先亮,外圈延迟 192ms 跟进
     const inner = [5, 6, 9, 10]
@@ -751,15 +751,15 @@ describe('activity feed', () => {
 
   test('the dots loader only appears before any visible activity', () => {
     const { rerender } = render(<MessageList messages={[]} status="submitted" />)
-    expect(screen.getByRole('status', { name: 'Dream Loom（织梦机）正在思考' })).toBeInTheDocument()
+    expect(screen.getByRole('status', { name: '梦马正在思考' })).toBeInTheDocument()
 
     rerender(
       <MessageList messages={[assistant([{ type: 'text', text: '开始处理' }])]} status="streaming" />,
     )
-    expect(screen.queryByRole('status', { name: 'Dream Loom（织梦机）正在思考' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('status', { name: '梦马正在思考' })).not.toBeInTheDocument()
 
     rerender(<MessageList messages={[assistant([readTool('t1', 'list_characters') as never])]} status="streaming" />)
-    expect(screen.queryByRole('status', { name: 'Dream Loom（织梦机）正在思考' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('status', { name: '梦马正在思考' })).not.toBeInTheDocument()
   })
 })
 

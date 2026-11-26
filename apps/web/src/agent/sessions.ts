@@ -64,7 +64,7 @@ export function groupSessionsByRecency(
   return groups
 }
 
-/** Session list + active selection for the Dream Loom chat panel. */
+/** Session list + active selection for the DreamHorse chat panel. */
 export function useAgentSessions(cfg: AgentClientConfig) {
   const { t } = useTranslation()
   const [sessions, setSessions] = useState<AgentSessionDto[]>([])

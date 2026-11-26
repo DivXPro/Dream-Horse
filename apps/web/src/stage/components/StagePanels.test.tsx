@@ -253,7 +253,7 @@ describe('SceneTreePanel and PrimitiveToolbar', () => {
 })
 
 describe('ModelLibraryDialog', () => {
-  test('renders a DreamLoom dialog and imports multiple selected files with job progress', async () => {
+  test('renders a DreamHorse dialog and imports multiple selected files with job progress', async () => {
     const api = createApi()
     const { onRefresh } = renderLibrary(api)
     expect(screen.getByRole('dialog')).toHaveAttribute('data-slot', 'dialog-content')

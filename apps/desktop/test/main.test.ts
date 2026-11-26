@@ -31,6 +31,7 @@ const mocks = vi.hoisted(() => {
       whenReady: vi.fn(() => Promise.resolve()),
     },
     dialog: { showErrorBox: vi.fn() },
+    createStartupWindow: vi.fn(async () => win),
     createMainWindow: vi.fn((runtime: unknown) => {
       void runtime
       return Promise.resolve(win)
@@ -51,7 +52,7 @@ vi.mock('electron', () => ({
   dialog: mocks.dialog,
   BrowserWindow: { getAllWindows: vi.fn(() => []) },
 }))
-vi.mock('../src/window.js', () => ({ createMainWindow: mocks.createMainWindow }))
+vi.mock('../src/window.js', () => ({ createMainWindow: mocks.createMainWindow, createStartupWindow: mocks.createStartupWindow }))
 vi.mock('../src/runtime.js', () => ({ startDesktopRuntime: mocks.startDesktopRuntime }))
 vi.mock('../src/paths.js', () => ({ resolveDesktopPaths: mocks.resolveDesktopPaths }))
 vi.mock('../src/camera-ipc.js', () => ({ disposeCameraWindow: vi.fn(), installCameraMenu: vi.fn() }))
@@ -92,24 +93,11 @@ describe('bootstrap single-instance semantics', () => {
         env: { APP_VERSION: '0.0.0', APP_RUNTIME: 'desktop' },
       }),
     )
-    expect(mocks.createMainWindow).toHaveBeenCalledTimes(1)
+    expect(mocks.createStartupWindow).toHaveBeenCalledBefore(mocks.startDesktopRuntime)
+    expect(mocks.createMainWindow).toHaveBeenCalledWith(mocks.embeddedRuntime, mocks.win)
     expect(mocks.resolveDesktopPaths).toHaveBeenCalledWith(mocks.app)
     expect(mocks.startAutoUpdates).toHaveBeenCalledTimes(1)
     expect(mocks.startAutoUpdates).toHaveBeenCalledWith(mocks.win)
-  })
-
-  it('sets the dev app name so data lands in the DreamLoom Dev folder', async () => {
-    const { bootstrap } = await importMain()
-    await bootstrap()
-    expect(mocks.app.setName).toHaveBeenCalledWith('DreamLoom Dev')
-  })
-
-  it('keeps the production app name when packaged', async () => {
-    mocks.app.isPackaged = true
-    const { bootstrap } = await importMain()
-    await bootstrap()
-    expect(mocks.app.setName).not.toHaveBeenCalled()
-    mocks.app.isPackaged = false
   })
 
   it('quits immediately when the single-instance lock is denied', async () => {

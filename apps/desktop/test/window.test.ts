@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 const mocks = vi.hoisted(() => {
   const listeners: Record<string, ((...args: unknown[]) => void)[]> = {}
@@ -66,7 +66,19 @@ beforeEach(() => {
   vi.clearAllMocks()
 })
 
+afterEach(() => vi.unstubAllGlobals())
+
 describe('createMainWindow', () => {
+  it.each([
+    ['darwin', { titleBarStyle: 'hidden', titleBarOverlay: true, autoHideMenuBar: true }],
+    ['win32', { autoHideMenuBar: false }],
+    ['linux', { autoHideMenuBar: true }],
+  ])('uses platform window chrome on %s', async (platform, options) => {
+    vi.stubGlobal('process', Object.create(process, { platform: { value: platform } }))
+    await createMainWindow(runtime)
+    expect(lastWindowOptions()).toMatchObject(options)
+  })
+
   it('creates BrowserWindow with hardened webPreferences only', async () => {
     await createMainWindow(runtime)
     expect(mocks.FakeBrowserWindow.instances).toHaveLength(1)

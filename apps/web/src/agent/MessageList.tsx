@@ -387,7 +387,7 @@ function UserMessageEditor({
   )
 }
 
-/** The scrollable transcript: user right / Dream Loom left, tool calls inline. */
+/** The scrollable transcript: user right / DreamHorse left, tool calls inline. */
 export function MessageList({
   messages,
   attachments,

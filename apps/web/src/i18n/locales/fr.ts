@@ -2,6 +2,7 @@ import type { zhCN } from './zh-CN.js'
 
 export const fr: typeof zhCN = {
   common: {
+    productName: 'DreamHorse',
     loading: 'Chargement…',
     error: 'L’opération a échoué',
     retry: 'Réessayer',
@@ -121,7 +122,7 @@ export const fr: typeof zhCN = {
       agentLlm: {
         label: 'Modèle de langage de l’agent',
         description:
-          'Le modèle qui alimente les conversations Dream Loom, la préparation des storyboards et les agents d’image et de vidéo.',
+          'Le modèle qui alimente les conversations DreamHorse, la préparation des storyboards et les agents d’image et de vidéo.',
       },
       imageGen: {
         label: 'Génération d’images',
@@ -212,7 +213,7 @@ export const fr: typeof zhCN = {
     loading: 'Chargement des paramètres…',
     about: {
       title: 'À propos',
-      description: 'Informations sur la version de DreamLoom',
+      description: 'Informations sur la version de DreamHorse',
       version: 'Version',
       dev: 'Développement',
       runtime: 'Environnement d’exécution',
@@ -244,7 +245,7 @@ export const fr: typeof zhCN = {
     },
   },
   agent: {
-    openChat: 'Dream Loom',
+    openChat: 'DreamHorse',
     profile: {
       title: 'Personnaliser l’agent',
       description: 'Choisissez un avatar et donnez un nom à votre partenaire de création.',
@@ -260,7 +261,7 @@ export const fr: typeof zhCN = {
       saveFailed: 'Impossible d’enregistrer la personnalisation de l’agent. Réessayez.',
     },
     chat: {
-      greeting: 'Je suis Dream Loom, votre partenaire de création. Ensemble, nous pouvons étoffer vos histoires, affiner les personnages, retravailler les scènes et les dialogues et concevoir les storyboards et les plans.',
+      greeting: 'Je suis DreamHorse, votre partenaire de création. Ensemble, nous pouvons étoffer vos histoires, affiner les personnages, retravailler les scènes et les dialogues et concevoir les storyboards et les plans.',
       connectionError: 'Connexion interrompue. Réessayez.',
       attachmentFallback: 'Pièce jointe',
       loadSession: 'Chargement de la conversation…',
@@ -268,7 +269,7 @@ export const fr: typeof zhCN = {
       saveFailed: 'Impossible d’enregistrer cet échange. Réessayez.',
       scriptSyncFailed: 'Impossible de synchroniser le scénario. Réessayez.',
       attachmentDeleteFailed: 'Impossible de supprimer la pièce jointe. Réessayez.',
-      placeholder: 'Demandez à Dream Loom de façonner votre histoire…',
+      placeholder: 'Demandez à DreamHorse de façonner votre histoire…',
       pickAttachment: 'Choisir des pièces jointes',
       attachments: 'Pièces jointes',
       attachmentUploadFailed: 'Échec de l’ajout de la pièce jointe. Réessayez.',
@@ -295,8 +296,8 @@ export const fr: typeof zhCN = {
       showInComposer: 'Afficher dans la zone de saisie',
     },
     thinking: {
-      label: 'Dream Loom réfléchit',
-      sr: 'Dream Loom réfléchit…',
+      label: 'DreamHorse réfléchit',
+      sr: 'DreamHorse réfléchit…',
       running: 'Réflexion…',
       done: 'Raisonnement',
       doneWithDuration: 'Raisonnement · {{seconds}} s',
@@ -320,7 +321,7 @@ export const fr: typeof zhCN = {
     },
     unconfigured: {
       title: 'Aucun modèle configuré',
-      detail: 'Configurez le modèle de langage de l’agent dans les paramètres ou définissez DEEPSEEK_API_KEY / OPENAI_API_KEY / ANTHROPIC_API_KEY / KIMI_API_KEY / OPENCODE_GO_API_KEY / MAGPIE_API_KEY dans le fichier .env du serveur pour utiliser Dream Loom.',
+      detail: 'Configurez le modèle de langage de l’agent dans les paramètres ou définissez DEEPSEEK_API_KEY / OPENAI_API_KEY / ANTHROPIC_API_KEY / KIMI_API_KEY / OPENCODE_GO_API_KEY / MAGPIE_API_KEY dans le fichier .env du serveur pour utiliser DreamHorse.',
     },
     sessions: {
       today: 'Aujourd’hui',
@@ -1678,7 +1679,7 @@ export const fr: typeof zhCN = {
     board: {
       open: 'Ouvrir',
       autoStoryboard: 'Storyboard automatique',
-      autoStoryboardTitle: 'Laisser Dream Loom réaliser le storyboard de cette scène',
+      autoStoryboardTitle: 'Laisser DreamHorse réaliser le storyboard de cette scène',
       addShot: 'Ajouter un plan',
     },
     agent: {

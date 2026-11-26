@@ -2263,7 +2263,7 @@ describe('ProductionView 场次导航与泳道', () => {
     expect(within(toolbar).getByTestId(`flow-roll-generate-images-${roll.id}`)).toBeDisabled()
   })
 
-  test('「智能分镜」向 Dream Loom（织梦机）发送当前胶片与时长预算的创作意图', async () => {
+  test('「智能分镜」向梦马发送当前胶片与时长预算的创作意图', async () => {
     const { session, entityStore } = makeWorld()
     const roll = addRoll(session, {
       sceneId: 'scene_001' as SceneId,

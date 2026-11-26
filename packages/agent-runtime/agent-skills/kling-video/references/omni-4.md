@@ -30,5 +30,5 @@
 
 ## settings
 
-- `resolution`、`duration` 由 DreamLoom 规范化;`aspect_ratio` 在显式画幅或纯文本时使用具体比例,关键帧 + 自适应时用 `adaptive`。
+- `resolution`、`duration` 由梦马规范化;`aspect_ratio` 在显式画幅或纯文本时使用具体比例,关键帧 + 自适应时用 `adaptive`。
 - `watermark_info.enabled` 默认 false。
