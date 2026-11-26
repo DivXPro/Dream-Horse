@@ -1,8 +1,8 @@
 ---
 name: storyboarding
-description: Use when 用户要求自动分镜、设计或修改剧作场次镜头、管理制片胶片分镜、撰写或润色制片分镜提示词、场间转场、评审镜头语言，或准备镜头级分镜图。
+description: Use when 用户要求自动分镜、设计或修改剧作场次镜头、管理制片胶片分镜、撰写或润色制片分镜提示词、设计动态运镜或场间转场、估算分镜时长、评审镜头语言，或准备镜头级分镜图。
 metadata:
-  version: "1.7.0"
+  version: "1.9.0"
 ---
 
 # 自动分镜
@@ -13,9 +13,9 @@ metadata:
 
 ## 工作流程
 
-1. 设计、修改或评审镜头前，读取[分镜理论与创作原则](references/theory.md)。
+1. 设计、修改或评审镜头前，读取[分镜理论与创作原则](references/theory.md)。涉及摄影机运动时，读取[动态运镜写法](references/camera-movement.md)，按起幅、触发、路径、速度、落幅写成可拍的描述。
 2. 自动分镜必须先 `read_script`；向制片胶片拆分时，还须用 `get_shots_by_scene` 读取已有剧本分镜作为基准，用 `get_production_rolls_by_scene` 查目标胶片的镜头和预算。然后依次确定情绪、视点、节奏，并按目标变化、权力反转或情绪转折划分叙事节拍。
-3. 将节拍映射为镜头，确定景别、角度、运动、焦段、画面和时长；检查轴线、视线、机位夹角与角色位置；场景衔接处按理论决定转场方式（默认硬切，每场至多一个记忆点转场）。对白归属优先：同一角色的对白尽量完整落在同一胶片内，不在胶片边界切断台词；单条对白超出时长约束时在同卷内拆成两段（按语气转折或动作衔接切分），不跨卷切断。
+3. 将节拍映射为镜头，确定景别、角度、运动、焦段和画面。估算或调整时长时，读取[分镜时长估算](references/shot-timing.md)，在同一时间轴上安排动作、对白、停顿与反应，用画面切点定时长。检查轴线、视线、机位夹角与角色位置。场景衔接按理论决定转场方式（默认硬切，每场至多一个记忆点转场）。制片分镜先给整条对白安排足够的卷内时间，再定卷内切点。
 4. 查询、创建、修改、删除镜头或生成镜头图前，必须读取[分镜系统操作规范](references/system-operation.md)，以其中的字段映射和工具约束为准。
 5. 撰写有人物表演的制片镜头 `description` 时，应用下文的写法。人物表演是镜头重点时，先读取[制片分镜表演写法](references/acting-performance.md)，其中包括潜台词、台词怎么说、对手反应、无对白表演和跨镜延续的动作。提示词单独交付时也按此处理。
 6. 写入后按工具回执核对结果，保留用户已有的实质镜头，除非用户明确要求整场重分。
@@ -36,8 +36,10 @@ metadata:
 | 任务 | 必须读取 |
 | --- | --- |
 | 讨论镜头语言、评审或设计分镜 | `references/theory.md` |
+| 设计、撰写或评审动态运镜 | `references/camera-movement.md` |
 | 设计场间转场、镜头衔接方式 | `references/theory.md` 转场章节 + `references/system-operation.md` 转场的写法 |
-| 自动拆分整场或局部镜头 | `references/theory.md` + `references/system-operation.md` |
+| 自动拆分整场或局部镜头 | `references/theory.md` + `references/system-operation.md` + `references/shot-timing.md` |
+| 估算、调整或评审镜头时长 | `references/shot-timing.md` |
 | 撰写、润色以人物表演为重点的制片分镜提示词 | `references/acting-performance.md` |
 | 修改、删除、查询镜头 | `references/system-operation.md`；创作判断同时参考理论 |
 | 生成镜头级分镜图 | `references/theory.md` + `references/system-operation.md` |
@@ -48,7 +50,7 @@ metadata:
 - 把理论缩写直接当作系统词表：按操作规范映射。
 - 先写镜头再补读剧本：顺序相反，必须先读剧本。
 - 制片智能分镜绕开已有剧本分镜纯按文本重拆：先 `get_shots_by_scene`，以已有镜头为基准映射。
-- 在胶片边界切断角色对白：要么整条落入本卷，要么整体留给下一卷；超长对白在同卷内拆两段。
+- 台词在卷尾放不下时，先核对本卷剩余时长，把整条安排在有足够预算的同一卷内。
 - 为追求理论中的覆盖完整而超过系统镜头数约束：合并信息点，不突破操作规范。
 - 给每个镜头堆转场效果：硬切是默认，每场至多一个记忆点转场，转场名词必须落成可拍/可剪的具体画面。
 - 镜头 description 重复标注剧本 transition 块已表达的转场：分镜只补充声画桥接、匹配与声音设计。
