@@ -26,6 +26,7 @@ export type ProviderCatalogEntry = {
   envModel?: string
   defaultBaseUrl?: string
   defaultModel?: string
+  modelCatalog?: { protocol: CustomProviderProtocol; officialBaseUrl?: string }
 }
 
 export type ProviderModuleCatalog = {
@@ -67,6 +68,7 @@ export type ProviderSettingsView = {
   protocol?: CustomProviderProtocol
   envKey: string
   envKeyAliases: string[]
+  modelCatalog?: true
   /** Whether this provider belongs to the operator's settings list. */
   added: boolean
   hasKey: boolean
@@ -107,6 +109,7 @@ export const PROVIDER_CATALOG: Record<ProviderModuleKey, ProviderModuleCatalog> 
         envModel: 'AGENT_DEEPSEEK_MODEL',
         defaultBaseUrl: 'https://api.deepseek.com/v1',
         defaultModel: 'deepseek-flash',
+        modelCatalog: { protocol: 'openai' },
       },
       {
         id: 'openai',
@@ -116,6 +119,7 @@ export const PROVIDER_CATALOG: Record<ProviderModuleKey, ProviderModuleCatalog> 
         envModel: 'AGENT_OPENAI_MODEL',
         defaultBaseUrl: 'https://api.openai.com/v1',
         defaultModel: 'gpt-5',
+        modelCatalog: { protocol: 'openai' },
       },
       {
         id: 'anthropic',
@@ -123,7 +127,9 @@ export const PROVIDER_CATALOG: Record<ProviderModuleKey, ProviderModuleCatalog> 
         envKey: 'ANTHROPIC_API_KEY',
         envBase: 'ANTHROPIC_BASE_URL',
         envModel: 'AGENT_ANTHROPIC_MODEL',
+        defaultBaseUrl: 'https://api.anthropic.com/v1',
         defaultModel: 'claude-sonnet-5',
+        modelCatalog: { protocol: 'anthropic' },
       },
       {
         id: 'kimi',
@@ -134,6 +140,7 @@ export const PROVIDER_CATALOG: Record<ProviderModuleKey, ProviderModuleCatalog> 
         envModel: 'AGENT_KIMI_MODEL',
         defaultBaseUrl: 'https://api.kimi.com/coding',
         defaultModel: 'k3.1-pro',
+        modelCatalog: { protocol: 'openai' },
       },
       {
         id: 'opencode-go',
@@ -143,6 +150,7 @@ export const PROVIDER_CATALOG: Record<ProviderModuleKey, ProviderModuleCatalog> 
         envModel: 'AGENT_OPENCODE_GO_MODEL',
         defaultBaseUrl: OPENCODE_GO_DEFAULT_BASE_URL,
         defaultModel: OPENCODE_GO_DEFAULT_MODEL,
+        modelCatalog: { protocol: 'openai', officialBaseUrl: 'https://opencode.ai/inference/go/v1' },
       },
       {
         id: 'magpie',

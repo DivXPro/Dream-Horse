@@ -90,7 +90,7 @@ export const ko: typeof zhCN = {
       title: '일반',
     },
     models: {
-      title: '모델 연결',
+      title: '공급자',
     },
     providers: {
       list: '공급자',
@@ -167,6 +167,7 @@ export const ko: typeof zhCN = {
       unauthorized: '인증에 실패했습니다. API 키를 확인하세요.',
       unreachable: '공급자에 연결할 수 없습니다. 기본 URL 또는 네트워크를 확인하세요.',
       unsupported: '공급자가 모델 목록을 제공하지 않습니다. 모델 ID를 직접 입력할 수 있습니다.',
+      incomplete: '전체 모델 목록을 가져오지 못했습니다. 다시 시도하거나 모델 ID를 직접 입력하세요.',
       needsModel: '연결을 테스트하기 전에 모델 ID를 입력하거나 목록에서 선택하세요.',
       keyRequired: 'API 키를 다시 입력하세요. 저장된 키는 기존 기본 URL에서만 재사용할 수 있습니다.',
       error: '요청에 실패했습니다. 나중에 다시 시도하세요.',

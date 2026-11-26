@@ -4,10 +4,11 @@ import { CaretDown } from '@phosphor-icons/react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { useTranslation } from '@/i18n/index.js'
-import { probeCustomProvider } from './api.js'
+import { getAgentProviderModels, probeCustomProvider } from './api.js'
 import type { CustomProviderModel, CustomProviderProbeAction, CustomProviderProbeResult, CustomProviderProtocol } from './api.js'
 
 type ProbeFeedback = { action: CustomProviderProbeAction; result: CustomProviderProbeResult | null }
+type ProbeTarget = { protocol: CustomProviderProtocol; savedProviderId: string | null } | { providerId: string }
 
 function modelLabel({ id, name }: CustomProviderModel) {
   return id === name ? id : `${name} (${id})`
@@ -65,11 +66,10 @@ function ModelPicker({ models, value, onSelect }: {
   )
 }
 
-export function CustomProviderProbe({ protocol, baseUrl, apiKey, savedProviderId, canProbe, value, onSelect }: {
-  protocol: CustomProviderProtocol
+export function ProviderModelTools({ target, baseUrl, apiKey, canProbe, value, onSelect }: {
+  target: ProbeTarget
   baseUrl: string
   apiKey: string | null
-  savedProviderId: string | null
   canProbe: boolean
   value: string
   onSelect: (model: string) => void
@@ -78,6 +78,8 @@ export function CustomProviderProbe({ protocol, baseUrl, apiKey, savedProviderId
   const url = baseUrl.trim()
   const key = apiKey?.trim()
   const model = value.trim()
+  const protocol = 'protocol' in target ? target.protocol : undefined
+  const providerId = 'providerId' in target ? target.providerId : target.savedProviderId
   const [feedback, setFeedback] = useState<ProbeFeedback | null>(null)
   const [models, setModels] = useState<CustomProviderModel[]>([])
   const active = useRef<{ action: CustomProviderProbeAction; controller: AbortController } | null>(null)
@@ -89,7 +91,7 @@ export function CustomProviderProbe({ protocol, baseUrl, apiKey, savedProviderId
       active.current?.controller.abort()
       active.current = null
     }
-  }, [canProbe, key, protocol, savedProviderId, url])
+  }, [canProbe, key, protocol, providerId, url])
 
   useEffect(() => {
     if (active.current?.action === 'test') {
@@ -105,13 +107,16 @@ export function CustomProviderProbe({ protocol, baseUrl, apiKey, savedProviderId
     active.current = { action, controller }
     setFeedback({ action, result: null })
     try {
-      const result = await probeCustomProvider({
-        action,
-        protocol,
-        baseUrl: url,
-        ...(key ? { apiKey: key } : savedProviderId ? { providerId: savedProviderId } : {}),
-        ...(action === 'test' && model ? { model } : {}),
-      }, controller.signal)
+      const input = { baseUrl: url, ...(key ? { apiKey: key } : {}) }
+      const result = 'protocol' in target
+        ? await probeCustomProvider({
+          ...input,
+          action,
+          protocol: target.protocol,
+          ...(!key && target.savedProviderId ? { providerId: target.savedProviderId } : {}),
+          ...(action === 'test' && model ? { model } : {}),
+        }, controller.signal)
+        : await getAgentProviderModels(target.providerId, input, controller.signal)
       if (controller.signal.aborted) return
       if (result.models) setModels(result.models)
       setFeedback({ action, result })
@@ -136,9 +141,11 @@ export function CustomProviderProbe({ protocol, baseUrl, apiKey, savedProviderId
   return (
     <div>
       <div className="flex flex-wrap items-center gap-2">
-        <Button type="button" size="sm" variant="outline" disabled={!canProbe || loading} onClick={() => void run('test')}>
-          {t('settings.customProviderProbe.test')}
-        </Button>
+        {protocol && (
+          <Button type="button" size="sm" variant="outline" disabled={!canProbe || loading} onClick={() => void run('test')}>
+            {t('settings.customProviderProbe.test')}
+          </Button>
+        )}
         <Button type="button" size="sm" variant="outline" disabled={!canProbe || loading} onClick={() => void run('models')}>
           {t('settings.customProviderProbe.fetch')}
         </Button>

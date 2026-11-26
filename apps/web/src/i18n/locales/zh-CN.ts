@@ -88,7 +88,7 @@ export const zhCN = {
       title: '通用',
     },
     models: {
-      title: '模型接入',
+      title: '供应商',
     },
     providers: {
       list: '供应商',
@@ -163,6 +163,7 @@ export const zhCN = {
       unauthorized: '认证失败，请检查 API Key。',
       unreachable: '无法连接服务商，请检查 Base URL 或网络。',
       unsupported: '服务商不支持获取模型列表，可手动填写模型 ID。',
+      incomplete: '模型列表未完整返回。可以重试或手动填写模型 ID。',
       needsModel: '请先填写或选择模型 ID，再测试连接。',
       keyRequired: '请重新填写 API Key。已保存的密钥仅可用于原 Base URL。',
       error: '请求失败，请稍后重试。',

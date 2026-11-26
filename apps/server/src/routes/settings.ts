@@ -9,6 +9,20 @@ function errorEnvelope(reply: FastifyReply, err: unknown) {
   throw err
 }
 
+async function providerProbe(reply: FastifyReply, run: (signal: AbortSignal) => Promise<unknown>) {
+  reply.header('cache-control', 'no-store')
+  const controller = new AbortController()
+  const onClose = () => controller.abort()
+  reply.raw.once('close', onClose)
+  try {
+    return await run(controller.signal)
+  } catch (err) {
+    return errorEnvelope(reply, err)
+  } finally {
+    reply.raw.off('close', onClose)
+  }
+}
+
 /**
  * Global provider/API settings; not scoped to a drama. Module labels,
  * descriptions and warnings are localized server-side from the request's
@@ -28,19 +42,12 @@ export function settingsRoutes(app: FastifyInstance) {
     })
   }
 
-  app.post('/api/settings/providers/custom/probe', { bodyLimit: 16 * 1024 }, async (request, reply) => {
-    reply.header('cache-control', 'no-store')
-    const controller = new AbortController()
-    const onClose = () => controller.abort()
-    reply.raw.once('close', onClose)
-    try {
-      return await app.providerSettings.customProviderProbe(request.body, controller.signal)
-    } catch (err) {
-      return errorEnvelope(reply, err)
-    } finally {
-      reply.raw.off('close', onClose)
-    }
-  })
+  app.post('/api/settings/providers/custom/probe', { bodyLimit: 16 * 1024 }, async (request, reply) =>
+    providerProbe(reply, (signal) => app.providerSettings.customProviderProbe(request.body, signal)),
+  )
+  app.post<{ Params: { id: string } }>('/api/settings/providers/agent-llm/:id/catalog', { bodyLimit: 16 * 1024 }, async (request, reply) =>
+    providerProbe(reply, (signal) => app.providerSettings.agentProviderModelCatalog(request.params.id, request.body, signal)),
+  )
 
   app.put('/api/settings/providers', async (request, reply) => {
     const locale = resolveAgentLocale(request.headers['accept-language'])

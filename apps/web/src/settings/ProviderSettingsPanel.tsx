@@ -27,8 +27,8 @@ import { Select, SelectContent, SelectItem, SelectTrigger } from '@/components/u
 import { Switch } from '@/components/ui/switch'
 import { useTranslation } from '@/i18n/index.js'
 import { cn } from '@/lib/utils'
-import { CustomProviderProbe } from './CustomProviderProbe.js'
 import { MagpieCatalogPicker } from './MagpieCatalogPicker.js'
+import { ProviderModelTools } from './ProviderModelTools.js'
 import type { CustomProviderProtocol, ProviderModuleKey, ProviderModuleView, ProviderSettingsView } from './api.js'
 import { MASKED_KEY, newCustomProviderDraft, type DraftModule, type DraftProvider } from './provider-draft.js'
 
@@ -280,8 +280,9 @@ function ProviderEditor({
   const { t } = useTranslation()
   const custom = local.custom
   const keyMasked = local.keyMasked && local.apiKey === MASKED_KEY
-  const savedProviderId = custom && provider.added && provider.hasKey && !local.keyDirty ? provider.id : null
+  const savedProviderId = provider.hasKey && !local.keyDirty && (!custom || provider.added) ? provider.id : null
   const probeKey = !savedProviderId && !keyMasked ? local.apiKey.trim() || null : null
+  const probeBaseUrl = local.baseUrl.trim() || (provider.modelCatalog ? provider.defaultBaseUrl ?? '' : '')
   const keyHint = custom && provider.keySource === 'none' ? t('settings.providers.customKeyHint') : t(`settings.provider.keyHint.${
     provider.keySource === 'settings'
       ? 'fromSettings'
@@ -289,7 +290,7 @@ function ProviderEditor({
         ? 'fromEnv'
         : provider.authOptional ? 'optional' : 'empty'
   }`, { names: [provider.envKey, ...provider.envKeyAliases].join(' / ') })
-  const validBaseUrl = custom ? validCustomBaseUrl(local.baseUrl) : false
+  const validBaseUrl = Boolean(custom || provider.modelCatalog) && validCustomBaseUrl(probeBaseUrl)
   const canSubmit = !custom || Boolean(custom.label.trim() && local.model.trim() && validBaseUrl)
   const baseUrlField = (
     <div className="space-y-1">
@@ -369,12 +370,11 @@ function ProviderEditor({
             {custom && <p className={hintClass}>{t('settings.providers.customModelHint')}</p>}
           </div>
         )}
-        {custom && (
-          <CustomProviderProbe
-            protocol={custom.protocol}
-            baseUrl={local.baseUrl.trim()}
+        {(custom || provider.modelCatalog) && (
+          <ProviderModelTools
+            target={custom ? { protocol: custom.protocol, savedProviderId } : { providerId: provider.id }}
+            baseUrl={probeBaseUrl}
             apiKey={probeKey}
-            savedProviderId={savedProviderId}
             canProbe={validBaseUrl && Boolean(savedProviderId || probeKey) && (!onRemove || local.added)}
             value={local.model}
             onSelect={(model) => onChange({ model })}

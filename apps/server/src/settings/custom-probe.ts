@@ -1,7 +1,7 @@
 import type { CustomProviderProtocol } from './types.js'
 
 type Model = { id: string; name: string }
-type Status = 'ready' | 'unauthorized' | 'unreachable' | 'unsupported' | 'needsModel' | 'keyRequired' | 'error'
+type Status = 'ready' | 'unauthorized' | 'unreachable' | 'unsupported' | 'incomplete' | 'needsModel' | 'keyRequired' | 'error'
 
 export type CustomProviderProbe = {
   status: Status
@@ -16,12 +16,12 @@ type Upstream = {
 }
 
 type ResponseResult =
-  | { status: 'ready'; body: Record<string, unknown> }
+  | { status: 'ready'; body: Record<string, unknown> | unknown[] }
   | { status: 'unauthorized' | 'unreachable' | 'unsupported' | 'error' }
 
 const MAX_RESPONSE_BYTES = 2 * 1024 * 1024
-const MAX_PAGES = 5
-const MAX_MODELS = 500
+const MAX_PAGES = 20
+const MAX_MODELS = 5_000
 
 function objectValue(value: unknown): Record<string, unknown> | undefined {
   return value !== null && typeof value === 'object' && !Array.isArray(value)
@@ -29,7 +29,7 @@ function objectValue(value: unknown): Record<string, unknown> | undefined {
     : undefined
 }
 
-async function readJson(response: Response): Promise<Record<string, unknown> | undefined> {
+async function readJson(response: Response): Promise<unknown> {
   const reader = response.body?.getReader()
   if (!reader) return undefined
   const decoder = new TextDecoder()
@@ -38,7 +38,7 @@ async function readJson(response: Response): Promise<Record<string, unknown> | u
   try {
     while (true) {
       const chunk = await reader.read()
-      if (chunk.done) return objectValue(JSON.parse(json + decoder.decode()))
+      if (chunk.done) return JSON.parse(json + decoder.decode()) as unknown
       size += chunk.value.byteLength
       if (size > MAX_RESPONSE_BYTES) {
         void reader.cancel().catch(() => {})
@@ -84,7 +84,9 @@ async function request(
   }
   const json = await readJson(response)
   if (signal.aborted) return { status: 'unreachable' }
-  return json && !json['error'] ? { status: 'ready', body: json } : { status: 'error' }
+  if (!body && Array.isArray(json)) return { status: 'ready', body: json }
+  const record = objectValue(json)
+  return record && !record['error'] ? { status: 'ready', body: record } : { status: 'error' }
 }
 
 function modelText(value: unknown): string | undefined {
@@ -93,29 +95,46 @@ function modelText(value: unknown): string | undefined {
   return text && text.length <= 200 ? text : undefined
 }
 
+function catalogEntries(body: Record<string, unknown> | unknown[]): unknown[] | undefined {
+  if (Array.isArray(body)) return body
+  const { data, models } = body
+  if (Array.isArray(models) && (!Array.isArray(data) || data.length === 0)) return models
+  return Array.isArray(data) ? data : undefined
+}
+
 async function listModels(upstream: Upstream, signal: AbortSignal): Promise<CustomProviderProbe> {
   const url = new URL(`${upstream.baseUrl}/models`)
   const models = new Map<string, Model>()
   const cursors = new Set<string>()
-  for (let page = 0; page < MAX_PAGES && models.size < MAX_MODELS; page += 1) {
-    const result = await request(upstream, url, signal)
-    if (result.status !== 'ready') return { status: result.status }
-    const items = result.body['data']
-    if (!Array.isArray(items)) return { status: 'error' }
+  for (let page = 0; page < MAX_PAGES; page += 1) {
+    let result = await request(upstream, url, signal)
+    if (page === 0 && result.status === 'unsupported' && upstream.protocol === 'openai' &&
+      !/\/v\d/i.test(url.pathname)) {
+      url.pathname = `${url.pathname.slice(0, -'/models'.length)}/v1/models`
+      result = await request(upstream, url, signal)
+    }
+    if (result.status !== 'ready') return { status: page === 0 ? result.status : 'incomplete' }
+    const items = catalogEntries(result.body)
+    if (!items) return { status: page === 0 ? 'error' : 'incomplete' }
     for (const item of items) {
       const entry = objectValue(item)
-      const id = modelText(entry?.['id'])
+      const id = modelText(entry?.['id']) ?? modelText(entry?.['name']) ?? modelText(entry?.['slug'])
       if (!id || id === upstream.apiKey || models.has(id)) continue
+      if (models.size === MAX_MODELS) return { status: 'incomplete' }
       const label = modelText(entry?.['display_name']) ?? modelText(entry?.['name'])
       models.set(id, { id, name: label && label !== upstream.apiKey ? label : id })
-      if (models.size === MAX_MODELS) break
     }
-    const cursor = modelText(result.body['last_id'])
-    if (upstream.protocol !== 'anthropic' || result.body['has_more'] !== true || !cursor || cursors.has(cursor)) break
+    const metadata = objectValue(result.body)
+    if (metadata?.['has_more'] !== true) return { status: 'ready', models: [...models.values()] }
+    const cursor = modelText(metadata['last_id'])
+    if (!cursor || cursor === upstream.apiKey || cursors.has(cursor) || models.size === MAX_MODELS) {
+      return { status: 'incomplete' }
+    }
     cursors.add(cursor)
     url.searchParams.set('after_id', cursor)
+    url.searchParams.set('limit', '100')
   }
-  return { status: 'ready', models: [...models.values()] }
+  return { status: 'incomplete' }
 }
 
 async function testConnection(upstream: Upstream, signal: AbortSignal, requestedModel?: string): Promise<CustomProviderProbe> {
@@ -141,7 +160,7 @@ async function testConnection(upstream: Upstream, signal: AbortSignal, requested
   })
   const discovered = models ? { models } : {}
   if (result.status !== 'ready') return { status: result.status, ...discovered }
-  const responseParts = result.body[anthropic ? 'content' : 'choices']
+  const responseParts = objectValue(result.body)?.[anthropic ? 'content' : 'choices']
   if (!Array.isArray(responseParts) || (!anthropic && !objectValue(objectValue(responseParts[0])?.['message']))) {
     return { status: 'error', ...discovered }
   }

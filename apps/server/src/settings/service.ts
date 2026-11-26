@@ -6,6 +6,7 @@ import { providerSettings } from '../db/schema.js'
 import { createAgentLlmProvidersFromEnv } from '@dreamloom/agent-runtime'
 import type { AgentLlmEnvConfig, CustomAgentLlmProviderConfig } from '@dreamloom/agent-runtime'
 import { normalizeCustomAgentBaseUrl } from '@dreamloom/agent-runtime/agent/llm/custom'
+import { normalizeKimiBaseUrl } from '@dreamloom/agent-runtime/agent/llm/kimi'
 import {
   isMagpieEnabled,
   isMagpieLoopbackBaseUrl,
@@ -374,6 +375,21 @@ function keySource(override: ProviderOverride | undefined, env: Record<string, s
   return 'none'
 }
 
+function configuredProviderBaseUrl(entry: ProviderCatalogEntry, override: ProviderOverride | undefined, env: Record<string, string | undefined>) {
+  const envBase = entry.envBase ? env[entry.envBase] : undefined
+  const fallbackBase = entry.envBaseFallbacks?.map((key) => env[key]).find(Boolean)
+  return override?.baseUrl ?? (entry.id === 'magpie' ? envBase || undefined : envBase) ??
+    fallbackBase ?? entry.defaultBaseUrl ?? null
+}
+
+function probeApiKey(value: unknown): string | undefined {
+  const apiKey = optionalText(value, 'apiKey', 500)
+  if (apiKey === null || (apiKey && /^•+$/.test(apiKey))) {
+    throw new ProviderSettingsError('apiKey must be a credential string')
+  }
+  return apiKey
+}
+
 function magpieAuthOptional(
   entry: ProviderCatalogEntry,
   env: Record<string, string | undefined>,
@@ -476,10 +492,7 @@ export class ProviderSettingsService {
     const rawBase = httpUrl(input['baseUrl'], 'baseUrl', true)
     if (!rawBase) throw new ProviderSettingsError('baseUrl is required')
     const baseUrl = normalizeCustomAgentBaseUrl({ baseUrl: rawBase, protocol })
-    let apiKey = optionalText(input['apiKey'], 'apiKey', 500)
-    if (apiKey === null || (apiKey && /^•+$/.test(apiKey))) {
-      throw new ProviderSettingsError('apiKey must be a credential string')
-    }
+    let apiKey = probeApiKey(input['apiKey'])
     const model = optionalText(input['model'], 'model', 200) ?? undefined
 
     if (!apiKey && providerId) {
@@ -492,6 +505,34 @@ export class ProviderSettingsService {
     }
     if (!apiKey) return { status: 'keyRequired' }
     return probeCustomProvider({ protocol, baseUrl, apiKey }, action, signal, model)
+  }
+
+  async agentProviderModelCatalog(providerId: string, input: unknown, signal: AbortSignal): Promise<CustomProviderProbe> {
+    const entry = catalogEntry('agentLlm', providerId)
+    if (!entry?.modelCatalog) throw new ProviderSettingsError('provider does not have a model catalog')
+    if (!isRecord(input)) throw new ProviderSettingsError('catalog request must be an object')
+    const { protocol, officialBaseUrl } = entry.modelCatalog
+    const rawBase = httpUrl(input['baseUrl'], 'baseUrl', true)
+    if (!rawBase) throw new ProviderSettingsError('baseUrl is required')
+    const normalizeBase = (baseUrl: string) => normalizeCustomAgentBaseUrl({
+      protocol,
+      baseUrl: entry.id === 'kimi' ? normalizeKimiBaseUrl(baseUrl) : baseUrl,
+    })
+    const baseUrl = normalizeBase(rawBase)
+    let apiKey = probeApiKey(input['apiKey'])
+    if (!apiKey) {
+      const override = this.settings.agentLlm?.providers?.[entry.id]
+      const configuredBase = configuredProviderBaseUrl(entry, override, this.options.env)
+      if (configuredBase && normalizeBase(configuredBase) === baseUrl) {
+        apiKey = override?.apiKey ?? credentialEnvKeys(entry).map((key) => this.options.env[key]).find(Boolean)
+      }
+    }
+    if (!apiKey) return { status: 'keyRequired' }
+    // The official OpenCode Go directory has its own prefix on the same host.
+    const catalogBase = officialBaseUrl && entry.defaultBaseUrl && baseUrl === normalizeBase(entry.defaultBaseUrl)
+      ? officialBaseUrl
+      : baseUrl
+    return probeCustomProvider({ protocol, baseUrl: catalogBase, apiKey }, 'models', signal)
   }
 
   private catalog(module: ProviderModuleKey) {
@@ -552,12 +593,7 @@ export class ProviderSettingsService {
           const enabled = override?.enabled ?? true
           const envBase = entry.envBase ? this.options.env[entry.envBase] : undefined
           const envModel = entry.envModel ? this.options.env[entry.envModel] : undefined
-          const fallbackBase = entry.envBaseFallbacks
-            ?.map((key) => this.options.env[key])
-            .find((value): value is string => Boolean(value))
-          const configuredBase =
-            override?.baseUrl ?? (entry.id === 'magpie' ? envBase || undefined : envBase) ??
-            fallbackBase ?? entry.defaultBaseUrl ?? null
+          const configuredBase = configuredProviderBaseUrl(entry, override, this.options.env)
           const authOptional = magpieAuthOptional(entry, this.options.env, configuredBase)
           // The runtime enables loopback Magpie by default. Only explicit setup adds it to the UI.
           const explicitlyConfigured = entry.id === 'magpie'
@@ -572,6 +608,7 @@ export class ProviderSettingsService {
             label: entry.label,
             envKey: entry.envKey,
             envKeyAliases: entry.envKeyAliases ?? [],
+            ...(entry.modelCatalog ? { modelCatalog: true } : {}),
             added,
             hasKey: source !== 'none',
             keySource: source,

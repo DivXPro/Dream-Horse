@@ -95,7 +95,7 @@ export const ja: typeof zhCN = {
       title: '一般',
     },
     models: {
-      title: 'モデル接続',
+      title: 'プロバイダー',
     },
     providers: {
       list: 'プロバイダー',
@@ -170,6 +170,7 @@ export const ja: typeof zhCN = {
       unauthorized: '認証に失敗しました。API キーを確認してください。',
       unreachable: 'プロバイダーに接続できません。ベース URL またはネットワークを確認してください。',
       unsupported: 'このプロバイダーはモデル一覧に対応していません。モデル ID を手入力できます。',
+      incomplete: 'モデル一覧を最後まで取得できませんでした。再試行するか、モデル ID を手入力してください。',
       needsModel: '接続をテストする前に、モデル ID を入力するか一覧から選択してください。',
       keyRequired: 'API キーを入力し直してください。保存済みのキーは元のベース URL でのみ再利用できます。',
       error: 'リクエストに失敗しました。時間をおいて再試行してください。',

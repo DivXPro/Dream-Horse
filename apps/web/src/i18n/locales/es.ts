@@ -90,7 +90,7 @@ export const es: typeof zhCN = {
       title: 'General',
     },
     models: {
-      title: 'Acceso a modelos',
+      title: 'Proveedores',
     },
     providers: {
       list: 'Proveedores',
@@ -167,6 +167,7 @@ export const es: typeof zhCN = {
       unauthorized: 'Error de autenticación. Comprueba la clave de API.',
       unreachable: 'No se ha podido conectar con el proveedor. Comprueba la URL base o la red.',
       unsupported: 'El proveedor no ofrece una lista de modelos. Puedes introducir un ID de modelo manualmente.',
+      incomplete: 'No se pudo cargar la lista completa de modelos. Reintenta o escribe el ID del modelo.',
       needsModel: 'Introduce o elige un ID de modelo antes de probar la conexión.',
       keyRequired: 'Vuelve a introducir la clave de API. Una clave guardada solo se puede usar con su URL base original.',
       error: 'La solicitud ha fallado. Inténtalo más tarde.',

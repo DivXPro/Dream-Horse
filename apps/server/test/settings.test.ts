@@ -81,6 +81,53 @@ describe('custom provider probes', () => {
     }
   })
 
+  test('follows OpenAI-compatible cursors past five pages and reads alternate catalog formats', async () => {
+    const app = await makeApp({ env: {} })
+    const upstream = vi.fn(async (target: string) => {
+      const cursor = new URL(target).searchParams.get('after_id')
+      const page = cursor ? Number(cursor.split('-')[1]) + 1 : 1
+      if (page === 7) return Response.json([{ id: 'model-7', display_name: 'Seventh' }])
+      return Response.json({ models: [{ name: `model-${page}` }], has_more: true, last_id: `model-${page}` })
+    })
+    vi.stubGlobal('fetch', upstream)
+    try {
+      const result = await app.inject({ method: 'POST', url, payload: {
+        action: 'models', protocol: 'openai', baseUrl: 'https://proxy.example/v1', apiKey: 'draft-key',
+      } })
+      expect(result.json()).toEqual({ status: 'ready', models: [
+        ...Array.from({ length: 6 }, (_, i) => ({ id: `model-${i + 1}`, name: `model-${i + 1}` })),
+        { id: 'model-7', name: 'Seventh' },
+      ] })
+      expect(upstream).toHaveBeenCalledTimes(7)
+    } finally {
+      vi.unstubAllGlobals()
+      await app.close()
+    }
+  })
+
+  test('tries the versioned catalog for a bare gateway and flags broken pagination', async () => {
+    const app = await makeApp({ env: {} })
+    const upstream = vi.fn(async (target: string) => {
+      if (target === 'https://proxy.example/models') return new Response(null, { status: 404 })
+      return Response.json({ data: [{ id: 'first' }], has_more: true, last_id: 'first' })
+    })
+    vi.stubGlobal('fetch', upstream)
+    try {
+      const result = await app.inject({ method: 'POST', url, payload: {
+        action: 'models', protocol: 'openai', baseUrl: 'https://proxy.example', apiKey: 'draft-key',
+      } })
+      expect(result.json()).toEqual({ status: 'incomplete' })
+      expect(upstream.mock.calls.map(([target]) => target)).toEqual([
+        'https://proxy.example/models',
+        'https://proxy.example/v1/models',
+        'https://proxy.example/v1/models?after_id=first&limit=100',
+      ])
+    } finally {
+      vi.unstubAllGlobals()
+      await app.close()
+    }
+  })
+
   test('discovers Anthropic models using pagination and tests the first model in the absence of a model ID', async () => {
     const app = await makeApp({ env: {} })
     const upstream = vi.fn(async (target: string, _init?: RequestInit) => {
@@ -104,7 +151,7 @@ describe('custom provider probes', () => {
       ] })
       expect(upstream.mock.calls.map(([target, init]) => [target, init?.method])).toEqual([
         ['https://proxy.example/claude/v1/models', 'GET'],
-        ['https://proxy.example/claude/v1/models?after_id=claude-one', 'GET'],
+        ['https://proxy.example/claude/v1/models?after_id=claude-one&limit=100', 'GET'],
         ['https://proxy.example/claude/v1/messages', 'POST'],
       ])
       for (const [, init] of upstream.mock.calls) {
@@ -193,6 +240,39 @@ describe('custom provider probes', () => {
       expect((await app.inject({ method: 'POST', url, payload: { ...draft, baseUrl: 'https://user:pass@proxy.example/v1' } })).statusCode).toBe(400)
       expect(upstream).toHaveBeenCalledTimes(2)
       expect(await app.db.select().from(providerSettings)).toHaveLength(1)
+    } finally {
+      vi.unstubAllGlobals()
+      await app.close()
+    }
+  })
+})
+
+describe('built-in Agent provider catalogs', () => {
+  test.each([
+    ['kimi', 'KIMI_CODE_API_KEY', 'https://api.kimi.com/coding/v1/models', 'authorization', 'Bearer catalog-key'],
+    ['deepseek', 'DEEPSEEK_API_KEY', 'https://api.deepseek.com/v1/models', 'authorization', 'Bearer catalog-key'],
+    ['openai', 'OPENAI_API_KEY', 'https://api.openai.com/v1/models', 'authorization', 'Bearer catalog-key'],
+    ['anthropic', 'ANTHROPIC_API_KEY', 'https://api.anthropic.com/v1/models', 'x-api-key', 'catalog-key'],
+    ['opencode-go', 'OPENCODE_GO_API_KEY', 'https://opencode.ai/inference/go/v1/models', 'authorization', 'Bearer catalog-key'],
+  ])('lists %s models with its configured credential and provider endpoint', async (id, keyName, endpoint, header, auth) => {
+    const app = await makeApp({ env: { [keyName]: 'catalog-key' } })
+    const upstream = vi.fn(async (_target: string, _init?: RequestInit) => Response.json({ data: [{ id: 'chat-model' }] }))
+    vi.stubGlobal('fetch', upstream)
+    try {
+      const settings = await app.inject({ url: '/api/settings/providers' })
+      const provider = settings.json().modules.agentLlm.providers.find((entry: { id: string }) => entry.id === id)
+      expect(provider.modelCatalog).toBe(true)
+      const url = `/api/settings/providers/agent-llm/${id}/catalog`
+      const request = (payload: object) => app.inject({ method: 'POST', url, payload })
+      const result = await request({ baseUrl: provider.baseUrl })
+      expect(result.json()).toEqual({ status: 'ready', models: [{ id: 'chat-model', name: 'chat-model' }] })
+      expect(upstream.mock.calls[0]?.[0]).toBe(endpoint)
+      expect(new Headers(upstream.mock.calls[0]?.[1]?.headers).get(header)).toBe(auth)
+      expect((await request({ baseUrl: 'https://other.example/v1' })).json()).toEqual({ status: 'keyRequired' })
+      expect(upstream).toHaveBeenCalledTimes(1)
+      expect((await request({ baseUrl: 'https://other.example/v1', apiKey: 'draft-key' })).json()).toMatchObject({ status: 'ready' })
+      expect(upstream.mock.calls[1]?.[0]).toBe('https://other.example/v1/models')
+      expect(await app.db.select().from(providerSettings)).toEqual([])
     } finally {
       vi.unstubAllGlobals()
       await app.close()
@@ -428,7 +508,7 @@ describe('provider settings', () => {
       const restored = await second.inject({ url })
       expect(restored.json().warnings).toEqual([])
       expect(restored.json().modules.agentLlm.providers).toContainEqual(expect.objectContaining({
-        id: 'anthropic', added: false, hasKey: false, baseUrl: null, model: 'claude-sonnet-5',
+        id: 'anthropic', added: false, hasKey: false, baseUrl: 'https://api.anthropic.com/v1', model: 'claude-sonnet-5',
       }))
       expect(second.agentLlm.defaultProvider).toBe('openai')
 
@@ -446,7 +526,7 @@ describe('provider settings', () => {
       })
       expect(readded.statusCode).toBe(200)
       expect(readded.json().modules.agentLlm.providers).toContainEqual(expect.objectContaining({
-        id: 'anthropic', added: true, hasKey: false, baseUrl: null, model: 'claude-sonnet-5',
+        id: 'anthropic', added: true, hasKey: false, baseUrl: 'https://api.anthropic.com/v1', model: 'claude-sonnet-5',
       }))
       expect(second.agentLlm.providers.has('anthropic')).toBe(false)
     } finally {

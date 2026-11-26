@@ -90,7 +90,7 @@ export const fr: typeof zhCN = {
       title: 'Général',
     },
     models: {
-      title: 'Accès aux modèles',
+      title: 'Fournisseurs',
     },
     providers: {
       list: 'Fournisseurs',
@@ -167,6 +167,7 @@ export const fr: typeof zhCN = {
       unauthorized: 'Échec de l’authentification. Vérifiez la clé API.',
       unreachable: 'Impossible de joindre le fournisseur. Vérifiez l’URL de base ou votre réseau.',
       unsupported: 'Le fournisseur ne propose pas de liste de modèles. Vous pouvez saisir un identifiant manuellement.',
+      incomplete: 'La liste complète des modèles n’a pas pu être chargée. Réessayez ou saisissez un ID de modèle.',
       needsModel: 'Saisissez ou choisissez un identifiant de modèle avant de tester la connexion.',
       keyRequired: 'Saisissez à nouveau la clé API. Une clé enregistrée ne peut être réutilisée qu’avec son URL de base d’origine.',
       error: 'La requête a échoué. Réessayez plus tard.',

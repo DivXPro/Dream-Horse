@@ -92,7 +92,7 @@ export const en: typeof zhCN = {
       title: 'General',
     },
     models: {
-      title: 'Model access',
+      title: 'Providers',
     },
     providers: {
       list: 'Providers',
@@ -169,6 +169,7 @@ export const en: typeof zhCN = {
       unauthorized: 'Authentication failed. Check the API key.',
       unreachable: 'Could not connect to the provider. Check the Base URL or your network.',
       unsupported: 'The provider does not list models. You can enter a model ID manually.',
+      incomplete: 'The full model list could not be loaded. Retry or enter a model ID manually.',
       needsModel: 'Enter or choose a model ID before testing the connection.',
       keyRequired: 'Enter the API key again. A saved key can only be reused with its original Base URL.',
       error: 'The request failed. Try again later.',

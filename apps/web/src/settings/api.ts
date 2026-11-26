@@ -9,6 +9,7 @@ export type ProviderSettingsView = {
   protocol?: CustomProviderProtocol
   envKey: string
   envKeyAliases: string[]
+  modelCatalog?: true
   added: boolean
   hasKey: boolean
   keySource: ProviderKeySource
@@ -123,21 +124,29 @@ export type CustomProviderProbeInput = {
 export type CustomProviderModel = { id: string; name: string }
 
 export type CustomProviderProbeResult = {
-  status: 'ready' | 'unauthorized' | 'unreachable' | 'unsupported' | 'needsModel' | 'keyRequired' | 'error'
+  status: 'ready' | 'unauthorized' | 'unreachable' | 'unsupported' | 'incomplete' | 'needsModel' | 'keyRequired' | 'error'
   models?: CustomProviderModel[]
   model?: string
 }
 
-export async function probeCustomProvider(input: CustomProviderProbeInput, signal: AbortSignal): Promise<CustomProviderProbeResult> {
-  const response = await fetch(`${appConfig.apiBase}/settings/providers/custom/probe`, {
+async function postProviderProbe(path: string, input: unknown, signal: AbortSignal): Promise<CustomProviderProbeResult> {
+  const response = await fetch(`${appConfig.apiBase}/settings/providers/${path}`, {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify(input),
     signal,
     redirect: 'error',
   })
-  if (!response.ok) throw new Error(`Custom provider probe failed with status ${response.status}`)
+  if (!response.ok) throw new Error(`Provider probe failed with status ${response.status}`)
   return (await response.json()) as CustomProviderProbeResult
+}
+
+export function probeCustomProvider(input: CustomProviderProbeInput, signal: AbortSignal): Promise<CustomProviderProbeResult> {
+  return postProviderProbe('custom/probe', input, signal)
+}
+
+export function getAgentProviderModels(id: string, input: { baseUrl: string; apiKey?: string }, signal: AbortSignal): Promise<CustomProviderProbeResult> {
+  return postProviderProbe(`agent-llm/${encodeURIComponent(id)}/catalog`, input, signal)
 }
 
 /** App version and form, served by `/api/app-info` for the About block. */

@@ -96,7 +96,7 @@ function fixture(overrides: Partial<ProviderSettingsResponse['modules']['agentLl
 const APP_INFO = { version: '1.2.3', runtime: 'desktop' as const }
 
 function openModelSettings() {
-  fireEvent.click(screen.getByRole('button', { name: '模型接入' }))
+  fireEvent.click(screen.getByRole('button', { name: '供应商' }))
 }
 
 async function openProvider(id: string, name: string) {
@@ -348,6 +348,32 @@ describe('SettingsView', () => {
       { action: 'models', protocol: 'openai', baseUrl: 'https://relay.example/v1', apiKey: 'draft-key' },
     ])
     expect(puts).toEqual([])
+  })
+
+  test('selects a live model for the built-in Kimi Code provider using its configured key', async () => {
+    const user = userEvent.setup()
+    const initial = fixture()
+    initial.modules.agentLlm.providers.push({
+      id: 'kimi', label: 'Kimi Code', envKey: 'KIMI_API_KEY', envKeyAliases: ['KIMI_CODE_API_KEY'],
+      added: true, enabled: true, effectiveEnabled: true, hasKey: true, keySource: 'env', modelCatalog: true,
+      baseUrl: 'https://api.kimi.com/coding', model: 'k3.1-pro', defaultBaseUrl: 'https://api.kimi.com/coding', defaultModel: 'k3.1-pro',
+    })
+    const { fetchFn, puts } = mockFetch(initial)
+    const settingsFetch = fetchFn.getMockImplementation()!
+    const catalog = vi.fn(async (_body: unknown) => Response.json({ status: 'ready', models: [{ id: 'k3-256k', name: 'K3 256K' }] }))
+    fetchFn.mockImplementation((url, init) => String(url).endsWith('/agent-llm/kimi/catalog')
+      ? catalog(JSON.parse(String(init?.body)))
+      : settingsFetch(url, init))
+    render(<SettingsView />)
+
+    const editor = await openProvider('kimi', 'Kimi Code')
+    await user.click(within(editor).getByRole('button', { name: '获取模型列表' }))
+    expect(catalog).toHaveBeenCalledWith({ baseUrl: 'https://api.kimi.com/coding' })
+    expect(puts).toEqual([])
+    await user.click(await within(editor).findByRole('combobox', { name: '从列表选择模型' }))
+    await user.click(await screen.findByRole('option', { name: /K3 256K/ }))
+    expect(within(editor).getByLabelText('模型')).toHaveValue('k3-256k')
+    await waitFor(() => expect(puts[0]).toEqual({ agentLlm: { providers: { kimi: { model: 'k3-256k' } } } }))
   })
 
   test('uses the saved key without sending its mask and tests a manual model if discovery is unsupported', async () => {
