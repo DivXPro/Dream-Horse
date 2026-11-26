@@ -53,6 +53,16 @@ const palettes = [
 for (const palette of palettes) {
   test(`${palette.appearance}下重点色覆盖主操作、导航和画布选中态`, async ({ page, drama }) => {
     await page.addInitScript(() => localStorage.setItem('dreamloom-language', 'zh-CN'))
+    const agentPath = `**/api/dramas/${drama.id}/agent`
+    const sessions = ['剧情讨论', '镜头讨论'].map((title, index) => ({
+      id: `accent-session-${index}`, dramaId: drama.id, title, provider: 'mock', model: 'mock',
+      pinnedAt: null, archivedAt: null, createdAt: index + 1, updatedAt: index + 1,
+    }))
+    await page.route(`${agentPath}/providers`, (route) => route.fulfill({
+      json: { providers: [{ id: 'mock', capabilities: { models: ['mock'], toolCalling: true } }], defaultProvider: 'mock' },
+    }))
+    await page.route(`${agentPath}/sessions`, (route) => route.fulfill({ json: { sessions } }))
+    await page.route(`${agentPath}/sessions/*/messages`, (route) => route.fulfill({ json: { messages: [] } }))
     await page.goto('/#/settings')
     await choosePreference(page, '重点色', palette.accent)
     await choosePreference(page, '外观', palette.appearance)
@@ -149,6 +159,37 @@ for (const palette of palettes) {
     await page.getByTestId('pi-panel').getByRole('textbox').fill('重点色测试')
     await expect(send).toBeEnabled()
     await expect(send).toHaveCSS('background-color', palette.color)
+    const releaseChat = Promise.withResolvers<void>()
+    await page.route(`${agentPath}/chat`, async (route) => {
+      await releaseChat.promise
+      const chunks = [
+        { type: 'start', messageId: 'accent-answer' }, { type: 'text-start', id: 'text' },
+        { type: 'text-delta', id: 'text', delta: '已收到' }, { type: 'text-end', id: 'text' },
+        { type: 'finish', finishReason: 'stop' },
+      ]
+      await route.fulfill({
+        headers: { 'content-type': 'text/event-stream', 'x-vercel-ai-ui-message-stream': 'v1' },
+        body: chunks.map((chunk) => `data: ${JSON.stringify(chunk)}\n\n`).join(''),
+      })
+    })
+    try {
+      await send.click()
+      await expect(page.getByRole('button', { name: '停止' })).toHaveCSS('background-color', palette.neutral)
+    } finally {
+      releaseChat.resolve()
+    }
+    await expect(send).toBeDisabled()
+
+    const history = page.getByRole('button', { name: zhCN.agent.history.toggle })
+    await history.click()
+    const activeSession = page.getByTestId('pi-session-list').locator('[aria-current="true"]')
+    await expect(activeSession).toHaveCSS('color', palette.color)
+    const otherSession = page.getByTestId('pi-session-accent-session-1')
+    await otherSession.getByRole('button', { name: '镜头讨论', exact: true }).click()
+    await history.click()
+    await expect(otherSession).toHaveAttribute('aria-current', 'true')
+    await expect(otherSession).toHaveCSS('color', palette.color)
+    await history.click()
 
     await page.goto(`/#/dramas/${drama.id}/characters`)
     const newCharacter = page.getByTestId('characters-view').getByRole('button', { name: '新建角色' }).first()

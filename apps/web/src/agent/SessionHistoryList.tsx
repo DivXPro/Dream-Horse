@@ -87,7 +87,7 @@ export function SessionHistoryList({
         aria-current={active ? 'true' : undefined}
         className={cn(
           'group flex items-center gap-1 rounded-md px-1.5 py-1.5 text-sm select-none',
-          active ? 'bg-accent' : 'hover:bg-accent/60',
+          active ? 'bg-[var(--accent-tint,var(--accent))] text-accent-ink' : 'hover:bg-accent/60',
           archived && 'opacity-70',
         )}
       >
@@ -128,7 +128,7 @@ export function SessionHistoryList({
           <button
             type="button"
             onClick={() => onSelect(session.id)}
-            className="min-w-0 flex-1 cursor-pointer truncate text-left"
+            className="min-w-0 flex-1 cursor-pointer truncate rounded-sm text-left focus-visible:outline-2 focus-visible:outline-accent-outline"
           >
             {title}
           </button>

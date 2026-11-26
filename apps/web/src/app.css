@@ -1428,14 +1428,15 @@ html.dark[data-accent-color] {
 }
 
 .dl-change-action-apply {
-  border-color: color-mix(in oklab, var(--dl-notion-blue) 16%, transparent);
-  background: var(--dl-notion-blue-tint);
-  color: var(--dl-notion-blue);
+  --rewrite-apply-color: var(--accent-action, var(--dl-notion-blue));
+  border-color: color-mix(in oklab, var(--rewrite-apply-color) 16%, transparent);
+  background: var(--accent-tint, var(--dl-notion-blue-tint));
+  color: var(--rewrite-apply-color);
 }
 
 .dl-change-action-apply:hover {
-  background: color-mix(in oklab, var(--dl-notion-blue) 18%, var(--background));
-  color: var(--dl-notion-blue);
+  background: color-mix(in oklab, var(--rewrite-apply-color) 18%, var(--background));
+  color: var(--rewrite-apply-color);
 }
 
 .dl-change-action-exit {

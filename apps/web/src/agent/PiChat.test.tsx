@@ -293,7 +293,9 @@ describe('PiChat', () => {
     expect(second.textContent).toContain('自动分镜')
     // 当前项高亮并勾选。
     expect(first).toHaveAttribute('aria-current', 'true')
+    expect(first).toHaveClass('text-accent-ink')
     expect(second).not.toHaveAttribute('aria-current')
+    expect(second).not.toHaveClass('text-accent-ink')
     // 选择另一会话:ChatPanel 按 key remount,改为拉取新会话的消息;侧栏收起。
     fireEvent.click(within(second).getByRole('button', { name: '自动分镜' }))
     await waitFor(() =>
