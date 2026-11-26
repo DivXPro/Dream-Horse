@@ -238,3 +238,43 @@ for (const palette of palettes) {
     await rename.getByRole('button', { name: '取消' }).click()
   })
 }
+
+test('摄影棚同步另一页面设置的重点色并保持数值输入颜色', async ({ context, page, request, drama }) => {
+  await context.addInitScript(() => localStorage.setItem('dreamloom-language', 'zh-CN'))
+  await page.emulateMedia({ colorScheme: 'dark' })
+  const created = await request.post(`/api/dramas/${drama.id}/scenes3d`, { data: { name: '重点色摄影棚' } })
+  expect(created.ok()).toBe(true)
+  const { scene } = await created.json() as { scene: { id: string } }
+  await page.goto(`/#/dramas/${drama.id}/stage/${scene.id}`)
+  const editor = page.getByTestId('stage-editor')
+  await expect(editor.getByRole('button', { name: '添加相机', exact: true })).toBeVisible()
+  const getStudioColor = (name: string) => editor.evaluate(
+    (node, property) => getComputedStyle(node).getPropertyValue(property).trim(), name,
+  )
+  await expect.poll(() => getStudioColor('--cs-theme-accent')).toBe('#eeeeec')
+  const neutralNumericColor = await getStudioColor('--cs-theme-selected-border')
+
+  const settings = await context.newPage()
+  await settings.goto('/#/settings')
+  await choosePreference(settings, '重点色', '蓝色')
+  await expect.poll(() => getStudioColor('--cs-theme-accent')).toBe('#93b5ff')
+  expect(await getStudioColor('--cs-theme-selected-border')).toBe(neutralNumericColor)
+  await editor.getByRole('button', { name: '添加模型', exact: true }).click()
+  await page.getByTestId('native-model-file-input').setInputFiles({
+    name: 'accent-check.gltf', mimeType: 'model/gltf+json', buffer: Buffer.from('{"asset":{"version":"2.0"}}'),
+  })
+  const picker = page.getByRole('dialog', { name: zhCN.stage.modelPicker.title })
+  await expect(picker.getByRole('button', { name: zhCN.stage.modelPicker.importModel })).toHaveCSS('background-color', 'rgb(147, 181, 255)')
+  await page.keyboard.press('Escape')
+  await editor.getByRole('button', { name: '添加相机', exact: true }).click()
+  await expect(editor.getByRole('region', { name: '场景对象', exact: true }).getByRole('listitem').last()).toBeVisible()
+
+  await page.reload()
+  await expect(editor.getByRole('button', { name: '添加相机', exact: true })).toBeVisible()
+  await expect.poll(() => getStudioColor('--cs-theme-accent')).toBe('#93b5ff')
+  await choosePreference(settings, '重点色', '默认')
+  await expect.poll(() => getStudioColor('--cs-theme-accent')).toBe('#eeeeec')
+  await page.goto('/#/settings')
+  await choosePreference(settings, '重点色', '紫色')
+  await expect(page.getByRole('combobox', { name: '重点色' })).toContainText('紫色')
+})

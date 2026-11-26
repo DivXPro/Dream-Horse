@@ -10,9 +10,9 @@ export const stageTheme: CameraStudioTheme = {
   text: 'var(--foreground)',
   secondaryText: 'var(--secondary-foreground)',
   mutedText: 'var(--muted-foreground)',
-  accent: 'var(--primary)',
+  accent: 'var(--accent-action, var(--primary))',
   hoverBackground: 'var(--fill-hover)',
-  selectedBackground: 'var(--fill-selected)',
+  selectedBackground: 'var(--accent-tint, var(--fill-selected))',
   // Studio also uses this color behind the text of draggable number inputs.
   selectedBorder: 'color-mix(in srgb, var(--outline-active) 45%, var(--card))',
 }

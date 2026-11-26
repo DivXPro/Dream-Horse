@@ -34,7 +34,7 @@ test('Camera Studio desktop restores snapshots, exports files and retries a fail
     const page = inspectedPage = await app.firstWindow()
     page.setDefaultTimeout(25_000)
     page.on('pageerror', (error) => browserErrors.push(error.message))
-    await page.waitForLoadState('domcontentloaded')
+    await expect(page.locator('#root nav').first()).toBeVisible()
     const { dramaId, sceneId, nextSceneId } = await page.evaluate(async () => {
       async function create(url: string, name: string) {
         const res = await fetch(url, {
@@ -48,6 +48,8 @@ test('Camera Studio desktop restores snapshots, exports files and retries a fail
       const nextDrama = await create('/api/dramas', 'Second IPC drama')
       const next = await create(`/api/dramas/${nextDrama.id}/scenes3d`, 'Second IPC scene')
       localStorage.setItem('dreamloom-language', 'en')
+      localStorage.setItem('theme', 'dark')
+      localStorage.setItem('dreamloom-accent-color', 'purple')
       return { dramaId: drama.id as string, sceneId: scene.id as string, nextSceneId: next.scene.id as string }
     })
     const scenePath = `/api/dramas/${dramaId}/scenes3d/${sceneId}`
@@ -66,6 +68,11 @@ test('Camera Studio desktop restores snapshots, exports files and retries a fail
     await page.reload()
     await page.evaluate((hash) => { location.hash = hash }, stageHash)
 
+    await expect(studioButton(page, 'Add camera')).toBeVisible()
+    const studioAccent = () => page.getByTestId('stage-editor').evaluate(
+      (editor) => getComputedStyle(editor).getPropertyValue('--cs-theme-accent').trim(),
+    )
+    await expect.poll(studioAccent).toBe('#c4a5ff')
     await studioButton(page, 'Add camera').click()
     await expect.poll(async () => (await readScene()).revision).toBeGreaterThan(1)
     const original = await readScene()
@@ -75,6 +82,7 @@ test('Camera Studio desktop restores snapshots, exports files and retries a fail
 
     await page.evaluate((hash) => { location.hash = hash }, stageHash)
     await expect(studioButton(page, 'Export image')).toBeEnabled()
+    await expect.poll(studioAccent).toBe('#c4a5ff')
     expect((await readScene()).state).toEqual(original.state)
     await clickNativeMenu(app, 'camera-locale-zh')
     await expect(studioButton(page, '添加相机')).toBeVisible()
