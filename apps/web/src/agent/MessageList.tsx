@@ -31,6 +31,8 @@ import { groupDramaResourceRefParts } from './resource-ref.js'
 import { parseDramaResourceRefPart } from '@dreamloom/script-core'
 
 type ChatStatus = 'submitted' | 'streaming' | 'ready' | 'error'
+type FilePart = Extract<UIMessage['parts'][number], { type: 'file' }>
+type RenderFileCard = (part: FilePart, key: string, className?: string) => ReactNode
 
 // No @tailwindcss/typography in this repo — style markdown elements inline.
 // remark-gfm covers tables/strikethrough/task lists, which the models emit often.
@@ -88,7 +90,7 @@ const AssistantActivity = memo(function AssistantActivity({
 }: {
   message: UIMessage
   streaming: boolean
-  fileCard: (part: Extract<UIMessage['parts'][number], { type: 'file' }>, key: string) => ReactNode
+  fileCard: RenderFileCard
   onContentChange: () => void
   onResourceNavigate: (target: DramaResourceTarget) => void
 }) {
@@ -169,36 +171,21 @@ function UserMessageBody({
   onResourceNavigate,
 }: {
   message: UIMessage
-  fileCard: (part: Extract<UIMessage['parts'][number], { type: 'file' }>, key: string) => ReactNode
+  fileCard: RenderFileCard
   onResourceNavigate: (target: DramaResourceTarget) => void
 }) {
-  const body: ReactNode[] = []
-  let chips: ReactNode[] = []
+  const chips: ReactNode[] = []
+  const textBubbles: ReactNode[] = []
   let inline: UserInlineNode[] = []
   let inlineTextLength = 0
-  const flush = (partIndex: number) => {
-    if (chips.length > 0) {
-      body.push(
-        <div key={`chips:${partIndex}`} data-testid="dl-message-chips" className="mb-1.5 flex max-w-[85%] flex-wrap justify-end gap-2">
-          {chips}
-        </div>,
-      )
-      chips = []
-    }
-    if (inline.length > 0) {
-      body.push(
-        <div key={`text:${partIndex}`} data-testid="dl-user-text" className="max-w-[85%] rounded-xl bg-muted/55 px-3 py-2 text-sm text-foreground">
-          <UserInlineContent nodes={inline} textLength={inlineTextLength} />
-        </div>,
-      )
-      inline = []
-      inlineTextLength = 0
-    }
-  }
   const flushTexts = (partIndex: number) => {
     if (inline.length === 0) return
-    body.push(
-      <div key={`text:${partIndex}`} data-testid="dl-user-text" className="max-w-[85%] rounded-xl bg-muted/55 px-3 py-2 text-sm text-foreground">
+    textBubbles.push(
+      <div
+        key={`text:${partIndex}`}
+        data-testid="dl-user-text"
+        className={cn('max-w-[85%] rounded-xl bg-muted/55 px-3 py-2 text-sm text-foreground', textBubbles.length > 0 && 'mt-2')}
+      >
         <UserInlineContent nodes={inline} textLength={inlineTextLength} />
       </div>,
     )
@@ -231,7 +218,7 @@ function UserMessageBody({
       inlineTextLength += part.text.length
     } else if (part.type === 'file') {
       flushTexts(index)
-      chips.push(fileCard(part, String(index)))
+      chips.push(fileCard(part, String(index), 'bg-muted/55 p-2 hover:bg-muted'))
     } else {
       const pastedText = pastedTextOfPart(part)
       const selection = selectionOfPart(part)
@@ -249,8 +236,20 @@ function UserMessageBody({
     }
     index += 1
   }
-  flush(message.parts.length)
-  return <>{body}</>
+  flushTexts(message.parts.length)
+  return (
+    <>
+      {chips.length > 0 && (
+        <div
+          data-testid="dl-message-chips"
+          className={cn('flex max-w-[85%] flex-wrap justify-end gap-2', textBubbles.length > 0 && 'mb-2')}
+        >
+          {chips}
+        </div>
+      )}
+      {textBubbles}
+    </>
+  )
 }
 
 /**
@@ -576,7 +575,7 @@ export function MessageList({
       return undefined
     }
   }, [attachmentByPath])
-  const fileCard = useCallback((part: Extract<UIMessage['parts'][number], { type: 'file' }>, key: string) => {
+  const fileCard = useCallback<RenderFileCard>((part, key, className) => {
     const known = attachmentMetadata(part.url)
     return (
       <FileAttachmentCard
@@ -585,6 +584,7 @@ export function MessageList({
         name={part.filename ?? known?.originalName ?? t('agent.chat.attachmentFallback')}
         mediaType={known?.mimeType ?? part.mediaType}
         sizeBytes={known?.sizeBytes}
+        className={className}
       />
     )
   }, [attachmentMetadata, t])

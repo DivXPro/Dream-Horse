@@ -199,7 +199,7 @@ describe('MessageList', () => {
     expect(activity.compareDocumentPosition(nextQuestion) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
   })
 
-  test('selection and attachment chips render outside the text bubble in original part order', () => {
+  test('selection and attachment chips render above the text bubble', () => {
     const messages: UIMessage[] = [
       {
         id: 'm1',
@@ -236,14 +236,16 @@ describe('MessageList', () => {
     expect(card).toHaveTextContent('她轻轻推开窗。')
     // 标签只保留摘要,不显示块类型。
     expect(card).not.toHaveTextContent('台词')
-    // 附件与选区标签在文本气泡外,且按消息 part 顺序排在正文之后。
     const chips = screen.getByTestId('dl-message-chips')
     const textBubble = screen.getByTestId('dl-user-text')
+    const file = screen.getByRole('link', { name: /note.txt/ })
     expect(textBubble).toHaveClass('bg-muted/55', 'text-foreground')
     expect(textBubble).not.toHaveClass('bg-primary')
     expect(chips.contains(card)).toBe(true)
-    expect(chips.contains(screen.getByRole('link', { name: /note.txt/ }))).toBe(true)
-    expect(textBubble.compareDocumentPosition(chips) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(chips).toContainElement(file)
+    expect(chips).toHaveClass('mb-2')
+    expect(file).toHaveClass('rounded-xl', 'bg-muted/55', 'p-2')
+    expect(chips.compareDocumentPosition(textBubble) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
     expect(textBubble.contains(screen.getByText('精简一下'))).toBe(true)
     expect(textBubble.contains(card)).toBe(false)
     expect(card.closest('[data-role="user"]')).not.toBeNull()
@@ -827,11 +829,10 @@ describe('resource refs', () => {
     const user = tag.closest('[data-role="user"]')!
     const renderedParts = [...user.querySelectorAll('[data-testid="dl-user-text"], [data-testid="dl-message-chips"]')]
       .filter((element) => !element.parentElement?.closest('[data-testid="dl-message-chips"]'))
-    expect(renderedParts[0]).toHaveTextContent('文本 A')
-    expect(renderedParts[0]).toContainElement(tag)
-    expect(renderedParts[0]).toHaveTextContent('文本 B')
-    expect(renderedParts[1]).toHaveTextContent('note.txt')
-    expect(renderedParts[1]).toHaveTextContent('她轻轻推开窗。')
+    expect(renderedParts[0]).toHaveTextContent('note.txt')
+    expect(renderedParts[0]).toHaveTextContent('她轻轻推开窗。')
+    expect(renderedParts[1]).toHaveTextContent('文本 A胶片 1文本 B')
+    expect(renderedParts[1]).toContainElement(tag)
     fireEvent.click(tag)
     expect(onNavigate).toHaveBeenCalledWith({
       view: 'production', episodeId, sceneId: scene.sceneId, focusId: 'proll_001',
@@ -859,7 +860,7 @@ describe('resource refs', () => {
     expect(consoleError).not.toHaveBeenCalled()
   })
 
-  test('keeps an attachment between text parts in its original position', () => {
+  test('places interleaved attachments above all text parts and preserves text order', () => {
     const messages: UIMessage[] = [{
       id: 'ordered-file', role: 'user',
       parts: [
@@ -872,8 +873,8 @@ describe('resource refs', () => {
     const user = document.querySelector('[data-role="user"]')!
     const rendered = [...user.querySelectorAll('[data-testid="dl-user-text"], [data-testid="dl-message-chips"]')]
     expect(rendered).toHaveLength(3)
-    expect(rendered[0]).toHaveTextContent('前文')
-    expect(rendered[1]).toHaveTextContent('note.txt')
+    expect(rendered[0]).toHaveTextContent('note.txt')
+    expect(rendered[1]).toHaveTextContent('前文')
     expect(rendered[2]).toHaveTextContent('后文')
   })
 
