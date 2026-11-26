@@ -834,10 +834,6 @@ export const fr: typeof zhCN = {
       actions: 'Actions',
       editName: 'Modifier {{name}}',
     },
-    setPlaceholder: {
-      aria: 'Illustration de décor par défaut',
-      upload: 'Importer une image de repérage',
-    },
     views: {
       tabs: {
         overview: 'Vue d’ensemble',

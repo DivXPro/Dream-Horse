@@ -836,10 +836,6 @@ export const en: typeof zhCN = {
       actions: 'Actions',
       editName: 'Edit {{name}}',
     },
-    setPlaceholder: {
-      aria: 'Default set illustration',
-      upload: 'Upload scout image',
-    },
     views: {
       tabs: {
         overview: 'Overview',

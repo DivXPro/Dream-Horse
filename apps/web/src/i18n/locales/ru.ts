@@ -835,10 +835,6 @@ export const ru: typeof zhCN = {
       actions: 'Действия',
       editName: 'Редактировать {{name}}',
     },
-    setPlaceholder: {
-      aria: 'Иллюстрация декорации по умолчанию',
-      upload: 'Загрузить фото декорации',
-    },
     views: {
       tabs: {
         overview: 'Обзор',

@@ -24,7 +24,7 @@ import { setImageSlots, useEntityImageHistory } from '../imagegen/useEntityImage
 
 /**
  * Sets overview + 清单: a field-mapped sibling of CharactersView. Sets have
- * no color, so cards use the grid's dashed placeholder variant; stats come
+ * no color, so cards use the grid's icon placeholder; stats come
  * from setStats (场数/人数,纯数字徽章). Prop-less by contract — everything comes from
  * AppRuntimeContext. The 布景清单 tab renders a semantic table over the same
  * store data (groupName → 分组, empty → 未分组); edit actions reuse the
@@ -151,7 +151,8 @@ export function SetsView() {
             { icon: Clapperboard, text: `${setStats?.sceneCount ?? 0}` },
             { icon: Users, text: `${setStats?.characterCount ?? 0}` },
           ],
-          placeholderVariant: 'dashed',
+          placeholderVariant: 'icon',
+          placeholderIcon: Park,
           ...(set.imageAssetId !== undefined
             ? { imageUrl: assetStore.url(set.imageAssetId) }
             : {}),

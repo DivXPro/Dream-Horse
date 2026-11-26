@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import type { ReplaceEntityImageCommand } from '@dreamloom/script-core'
 import type { Icon as LucideIcon } from '@phosphor-icons/react'
-import { UploadSimple as ImageUp, CircleNotch as Loader2, ArrowsClockwise as RefreshCw, DotsThree, TShirt as Shirt, Sparkle as Sparkles, Trash as Trash2, UserCircleDashed, UsersThree } from '@phosphor-icons/react'
+import { UploadSimple as ImageUp, CircleNotch as Loader2, ArrowsClockwise as RefreshCw, DotsThree, ImageSquare, TShirt as Shirt, Sparkle as Sparkles, Trash as Trash2, UserCircleDashed, UsersThree } from '@phosphor-icons/react'
 import { cn } from '@/lib/utils'
 import {
   AlertDialog,
@@ -27,7 +27,6 @@ import { ImageArea } from './ImageArea.js'
 import type { ImagePreviewItem } from './ImageArea.js'
 import { EntityImageHistory, hasImageHistory, type EntityCardImageHistory } from './EntityImageHistory.js'
 import { EntityMultiViewImage } from './EntityMultiViewImage.js'
-import { SetImagePlaceholder } from './SetImagePlaceholder.js'
 import { ImageGenerationOverlay } from './ImageGenerationOverlay.js'
 import type { RefImageState } from '../imagegen/useImageGenJobs.js'
 import { isThreeViewImageBinding, type EntityImageBinding } from '../imagegen/api.js'
@@ -110,10 +109,11 @@ export type EntityCardItem = {
   /**
    * Placeholder treatment when no image is uploaded: 'gradient' (default,
    * solid character color + person icon) for colored entities like characters;
-   * 'dashed' (neutral dashed border + centered hint) for color-less entities
-   * like sets.
+   * 'icon' (centered icon) for sets and props.
    */
-  placeholderVariant?: 'gradient' | 'dashed'
+  placeholderVariant?: 'gradient' | 'icon'
+  /** Icon shown in the icon placeholder, defaulting to an image icon. */
+  placeholderIcon?: LucideIcon
   imageUrl?: string
   previewImages?: readonly ImagePreviewItem[]
   imageHistory?: Partial<Record<ReplaceEntityImageCommand['slot'], EntityCardImageHistory>>
@@ -569,7 +569,7 @@ export function EntityCard({
     )
   })()
   // 形象/堪景图 hover 按钮。多视角卡片在主图视图复用同一组按钮。
-  const isSetCard = item.placeholderVariant === 'dashed'
+  const isSetCard = item.placeholderVariant === 'icon'
   const mainImageLabel = t(
     isSetCard ? 'entity.cardGrid.mainImage.scout' : 'entity.cardGrid.mainImage.portrait',
   )
@@ -612,6 +612,7 @@ export function EntityCard({
   // Laper 式双色渐变:角色色 → 加深 68%,底部足够深,白字无需黑纱。
   const gradientColor = item.placeholderColor ?? '#64748b'
   const gradient = `linear-gradient(${gradientColor} 0%, color-mix(in srgb, ${gradientColor} 68%, black) 100%)`
+  const PlaceholderIcon = item.placeholderIcon ?? ImageSquare
 
   const historySlot = lookActive
     ? (viewingThreeView ? 'character_three_view' : 'character_styling')
@@ -619,7 +620,7 @@ export function EntityCard({
       : item.imageHistory?.set_scout ? 'set_scout' : 'character_avatar'
   const showSetViews = item.multiView !== undefined || item.topView !== undefined
     || hasImageHistory(item.imageHistory?.set_top_view) || hasImageHistory(item.imageHistory?.set_multi_view)
-  const showNameOnImage = overlayImageDetails || item.placeholderVariant !== 'dashed'
+  const showNameOnImage = overlayImageDetails || item.placeholderVariant !== 'icon'
   const renderMediaOverlay = (hasActiveImage: boolean) => (
     <>
       <ImageGenerationOverlay
@@ -636,12 +637,12 @@ export function EntityCard({
           {/* 纯文本,不拦截指针:hover/点击留给图片与浮层按钮 */}
           <div className={cn(
             'pointer-events-none absolute inset-x-0 bottom-0 flex flex-col gap-0.5 p-3.5',
-            hasActiveImage || item.placeholderVariant !== 'dashed' ? 'text-white' : 'text-foreground',
+            hasActiveImage || item.placeholderVariant !== 'icon' ? 'text-white' : 'text-foreground',
             overlayImageDetails && hasActiveImage &&
               'group-hover/image-actions:opacity-0 motion-safe:transition-opacity motion-safe:duration-150 motion-safe:ease-out',
           )}>
             <span className="truncate text-base font-semibold">{item.name}</span>
-            {item.meta !== undefined && item.placeholderVariant !== 'dashed' && !lookActive && (
+            {item.meta !== undefined && item.placeholderVariant !== 'icon' && !lookActive && (
               <span className="truncate text-xs text-white/80">{item.meta}</span>
             )}
           </div>
@@ -788,12 +789,12 @@ export function EntityCard({
                       : {})}
                     {...(mainHoverActions !== undefined ? { actions: mainHoverActions } : {})}
                   />
-                ) : item.placeholderVariant === 'dashed' ? (
+                ) : item.placeholderVariant === 'icon' ? (
                   <div
-                    data-placeholder-variant="dashed"
-                    className="relative h-full w-full overflow-hidden rounded-xl border-2 border-dashed border-border bg-muted/40"
+                    data-placeholder-variant="icon"
+                    className="grid h-full w-full place-items-center"
                   >
-                    <SetImagePlaceholder />
+                    <PlaceholderIcon aria-hidden="true" weight="duotone" className="size-12 text-muted-foreground/70" />
                   </div>
                 ) : (
                   <div

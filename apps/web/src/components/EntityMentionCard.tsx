@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { FilmSlate as Clapperboard, ChatText as MessageSquare, Package, Users } from '@phosphor-icons/react'
+import { FilmSlate as Clapperboard, ChatText as MessageSquare, Package, Park, Users } from '@phosphor-icons/react'
 import {
   CHARACTER_GENDER_OPTIONS,
   characterColorHex,
@@ -317,7 +317,8 @@ export function EntityCardById(props: EntityCardByIdProps) {
           { icon: Clapperboard, text: `${setStats?.sceneCount ?? 0}` },
           { icon: Users, text: `${setStats?.characterCount ?? 0}` },
         ],
-        placeholderVariant: 'dashed',
+        placeholderVariant: 'icon',
+        placeholderIcon: Park,
         ...(set.imageAssetId !== undefined
           ? { imageUrl: assetStore.url(set.imageAssetId) }
           : {}),
@@ -382,7 +383,8 @@ export function EntityCardById(props: EntityCardByIdProps) {
             ? prop.description
             : t('script.mentionCard.descriptionFallback'),
         stats: [{ icon: Package, text: prop.category || t('script.mentionCard.uncategorized') }],
-        placeholderVariant: 'dashed',
+        placeholderVariant: 'icon',
+        placeholderIcon: Package,
         ...(prop.imageAssetId !== undefined ? { imageUrl: assetStore.url(prop.imageAssetId) } : {}),
         // 设定图链:点击直接生成,无弹窗(与 PropsView 一致)。未配置
         // imageGen 时显式隐藏生图按钮。

@@ -834,10 +834,6 @@ export const es: typeof zhCN = {
       actions: 'Acciones',
       editName: 'Editar {{name}}',
     },
-    setPlaceholder: {
-      aria: 'Ilustración predeterminada de la localización',
-      upload: 'Subir imagen de reconocimiento',
-    },
     views: {
       tabs: {
         overview: 'Vista general',

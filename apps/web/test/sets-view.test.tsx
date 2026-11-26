@@ -683,9 +683,11 @@ test('总览展示布景卡片与统计徽章，新建布景保存后才出现�
   expect(within(teaCard).getAllByText('0')).toHaveLength(1)
   // 描述兜底文案
   expect(screen.getAllByText('暂无布景描述…').length).toBeGreaterThan(0)
-  // 布景无颜色：占位区用虚线边框而非渐变。
+  // 布景空图占位不显示边框。
   const card = screen.getByTestId('entity-card-set_001')
-  expect(card.querySelector('[data-placeholder-variant="dashed"]')).toBeInTheDocument()
+  const placeholder = card.querySelector('[data-placeholder-variant="icon"]')
+  expect(placeholder).toBeInTheDocument()
+  expect(placeholder).not.toHaveClass('border-dashed')
 
   fireEvent.click(screen.getByRole('button', { name: '新建布景' }))
   const drawer = await screen.findByTestId('entity-edit-drawer')
@@ -715,15 +717,12 @@ test('取消新建布景不会创建空白卡片', async () => {
   expect(container.querySelectorAll('[data-testid^="entity-card-"]')).toHaveLength(2)
 })
 
-test('无图布景显示默认 SVG 场景插画，上传主图后自动替换', async () => {
+test('无图布景显示占位图标，上传主图后自动替换', async () => {
   const { runtime } = renderWithRuntime(<SetsView />)
   await screen.findByText('旧货码头')
   const card = screen.getByTestId('entity-card-set_001')
-  const placeholder = within(card).getByRole('img', { name: '默认布景场景插画' })
-  expect(placeholder.tagName.toLowerCase()).toBe('svg')
-  expect(placeholder.querySelector('path[d^="M160 116"]')).toBeNull()
-  expect(placeholder.querySelector('circle[cx="160"][cy="148"]')).toBeNull()
-  expect(within(card).getByText('上传堪景图')).toBeInTheDocument()
+  expect(card.querySelector('[data-placeholder-variant="icon"] svg[aria-hidden="true"]')).toBeInTheDocument()
+  expect(within(card).queryByText('上传堪景图')).not.toBeInTheDocument()
 
   fireEvent.change(screen.getByTestId('avatar-input-set_001'), {
     target: { files: [new File(['x'], 'dock.png', { type: 'image/png' })] },
@@ -731,7 +730,7 @@ test('无图布景显示默认 SVG 场景插画，上传主图后自动替换', 
   await waitFor(() => {
     expect(runtime.entityStore.getSet('set_001')?.imageAssetId).toBe('asset_test')
   })
-  expect(within(card).queryByRole('img', { name: '默认布景场景插画' })).toBeNull()
+  expect(card.querySelector('[data-placeholder-variant="icon"]')).not.toBeInTheDocument()
   expect(await within(card).findByRole('img', { name: '旧货码头' })).toHaveAttribute(
     'src',
     '/api/assets/asset_test',
@@ -764,10 +763,10 @@ test('上传替换布景主图时清除旧俯视图与多视角', async () => {
   expect(uploadSpy).toHaveBeenCalledWith(file, 'set_image')
   const image = await screen.findByRole('img', { name: '旧货码头' })
   expect(image).toHaveAttribute('src', '/api/assets/asset_test')
-  // 未上传的茶馆后门仍是虚线占位与默认 SVG，没有实际布景图。
+  // 未上传的茶馆后门仍显示占位图标。
   const chaguanCard = screen.getByTestId('entity-card-set_002')
   expect(within(chaguanCard).queryByRole('img', { name: '茶馆后门' })).not.toBeInTheDocument()
-  expect(within(chaguanCard).getByRole('img', { name: '默认布景场景插画' })).toBeInTheDocument()
+  expect(chaguanCard.querySelector('[data-placeholder-variant="icon"] svg[aria-hidden="true"]')).toBeInTheDocument()
 })
 
 test('编辑按钮打开布景抽屉，分组字段可编辑并保存', async () => {

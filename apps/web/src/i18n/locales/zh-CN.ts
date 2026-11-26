@@ -828,10 +828,6 @@ export const zhCN = {
       actions: '操作',
       editName: '编辑{{name}}',
     },
-    setPlaceholder: {
-      aria: '默认布景场景插画',
-      upload: '上传堪景图',
-    },
     views: {
       tabs: {
         overview: '总览',

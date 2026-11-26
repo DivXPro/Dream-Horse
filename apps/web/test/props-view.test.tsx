@@ -86,9 +86,12 @@ test('总览展示道具卡片与分类徽章，道具清单渲染语义表格',
   expect(screen.getByText('旧怀表')).toBeInTheDocument()
   expect(screen.getByText('随身物品')).toBeInTheDocument()
   expect(screen.getByRole('img', { name: '旧怀表' })).toHaveAttribute('src', '/api/assets/asset_watch')
-  // 无图道具:虚线占位 + 分类/描述兜底。
+  // 无图道具显示无边框的占位图标和分类、描述兜底。
   const ticketCard = screen.getByTestId('entity-card-prop_ticket')
-  expect(ticketCard.querySelector('[data-placeholder-variant="dashed"]')).toBeInTheDocument()
+  const placeholder = ticketCard.querySelector('[data-placeholder-variant="icon"]')
+  expect(placeholder?.querySelector('svg[aria-hidden="true"]')).toBeInTheDocument()
+  expect(placeholder).not.toHaveClass('border-dashed')
+  expect(within(ticketCard).queryByText('上传堪景图')).not.toBeInTheDocument()
   expect(within(ticketCard).getByText('未分类')).toBeInTheDocument()
   expect(within(ticketCard).getByText('暂无描述…')).toBeInTheDocument()
   // 无 imageGen 时生图按钮整体不渲染(显式隐藏,非禁用占位)。

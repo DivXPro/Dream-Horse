@@ -16,7 +16,7 @@ import { propImageSlots, useEntityImageHistory } from '../imagegen/useEntityImag
 
 /**
  * Props overview + 清单: a field-mapped sibling of SetsView. Props have
- * no color/stats, so cards use the grid's dashed placeholder variant and the
+ * no color/stats, so cards use the grid's icon placeholder and the
  * category rides the icon stat badge; the 道具清单 tab renders a semantic
  * table over the same store data. Create/edit go through the shared
  * EntityEditDrawer (kind='prop'); 设定图生成 clicks straight to a job with
@@ -66,7 +66,8 @@ export function PropsView() {
             : t('script.mentionCard.descriptionFallback'),
         // 道具无场次统计:分类是唯一徽章(Package 图标表达道具语义)。
         stats: [{ icon: Package, text: prop.category || t('script.mentionCard.uncategorized') }],
-        placeholderVariant: 'dashed',
+        placeholderVariant: 'icon',
+        placeholderIcon: Package,
         ...(prop.imageAssetId !== undefined
           ? { imageUrl: assetStore.url(prop.imageAssetId) }
           : {}),

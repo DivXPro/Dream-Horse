@@ -831,10 +831,6 @@ export const ja: typeof zhCN = {
       actions: '操作',
       editName: '{{name}}を編集',
     },
-    setPlaceholder: {
-      aria: '既定のセットイラスト',
-      upload: 'ロケハン写真をアップロード',
-    },
     views: {
       tabs: {
         overview: '概要',

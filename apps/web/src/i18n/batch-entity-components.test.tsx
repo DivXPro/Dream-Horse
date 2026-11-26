@@ -64,7 +64,7 @@ describe('batch B4a entity editing components i18n', () => {
     expect(screen.getByRole('combobox', { name: '性别' })).toBeInTheDocument()
   })
 
-  test('en:EntityCardGrid 空态与占位文案渲染英文且无中文残留', async () => {
+  test('en:EntityCardGrid 空态与卡片操作文案渲染英文且无中文残留', async () => {
     await getI18n().changeLanguage('en')
     const empty = renderWithRuntime(
       <EntityCardGrid items={[]} onEdit={() => {}} onUpload={() => {}} />,
@@ -73,25 +73,25 @@ describe('batch B4a entity editing components i18n', () => {
 
     const { baseElement } = renderWithRuntime(
       <EntityCardGrid
-        items={[{ id: 'loc-1', name: 'Tea house', stats: [], placeholderVariant: 'dashed' }]}
+        items={[{ id: 'loc-1', name: 'Tea house', stats: [], placeholderVariant: 'icon' }]}
         onEdit={() => {}}
         onUpload={() => {}}
       />,
     )
-    expect(screen.getByText('Upload scout image')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Upload portrait of Tea house' })).toBeInTheDocument()
     expect(baseElement.textContent ?? '').not.toMatch(/[一-鿿]/)
   })
 
-  test('zh-CN:EntityCardGrid 布景占位文案回验原中文', async () => {
+  test('zh-CN:EntityCardGrid 上传按钮使用中文无障碍名称', async () => {
     await getI18n().changeLanguage('zh-CN')
     renderWithRuntime(
       <EntityCardGrid
-        items={[{ id: 'loc-1', name: '茶馆', stats: [], placeholderVariant: 'dashed' }]}
+        items={[{ id: 'loc-1', name: '茶馆', stats: [], placeholderVariant: 'icon' }]}
         onEdit={() => {}}
         onUpload={() => {}}
       />,
     )
-    expect(screen.getByText('上传堪景图')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '上传茶馆形象' })).toBeInTheDocument()
   })
 
   test('en:EntityListTable 表头渲染英文', async () => {

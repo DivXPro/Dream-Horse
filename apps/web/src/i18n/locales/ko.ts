@@ -834,10 +834,6 @@ export const ko: typeof zhCN = {
       actions: '작업',
       editName: '{{name}} 편집',
     },
-    setPlaceholder: {
-      aria: '기본 세트 일러스트',
-      upload: '로케이션 참고 이미지 업로드',
-    },
     views: {
       tabs: {
         overview: '개요',
