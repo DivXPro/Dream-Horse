@@ -332,6 +332,8 @@ export class DramaSession {
   private readonly doc: LoroDoc
   private readonly undoManager: UndoManager
   private readonly listeners = new Set<() => void>()
+  private readonly sceneDisplays = new Map<SceneId, SceneDisplay | undefined>()
+  private sceneDisplayFrontiers: ReturnType<LoroDoc['frontiers']> = []
   private language: DramaPrimaryLanguage | undefined
 
   constructor(
@@ -576,6 +578,23 @@ export class DramaSession {
   }
 
   getSceneDisplay(sceneId: SceneId): SceneDisplay | undefined {
+    const frontiers = this.doc.frontiers()
+    const previous = this.sceneDisplayFrontiers
+    if (frontiers.length !== previous.length || frontiers.some(({ peer, counter }, index) =>
+      peer !== previous[index]?.peer || counter !== previous[index]?.counter
+    )) {
+      this.sceneDisplays.clear()
+      this.sceneDisplayFrontiers = frontiers
+    }
+
+    if (!this.sceneDisplays.has(sceneId)) {
+      this.sceneDisplays.set(sceneId, this.readSceneDisplay(sceneId))
+    }
+    const display = this.sceneDisplays.get(sceneId)
+    return display ? { ...display } : undefined
+  }
+
+  private readSceneDisplay(sceneId: SceneId): SceneDisplay | undefined {
     for (const episodeId of this.getEpisodeIds()) {
       const children = getScriptChildren(getScriptMap(this.doc, episodeId))
       let order = 0
