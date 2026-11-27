@@ -1,6 +1,7 @@
 import { and, asc, desc, eq } from 'drizzle-orm'
 import { createId } from '@dreamloom/script-core'
 import type { UIMessage } from 'ai'
+import type { AgentModelSelection } from '@dreamloom/agent-runtime'
 import { writeDbBatch, type Db } from '../db/index.js'
 import { agentMessages, agentSessions } from '../db/schema.js'
 import { SESSION_TITLE_MAX } from '@dreamloom/agent-runtime/agent/session-title'
@@ -11,6 +12,7 @@ export type AgentSessionDto = {
   title: string
   provider: string | null
   model: string | null
+  modelSelection: AgentModelSelection | null
   pinnedAt: number | null
   archivedAt: number | null
   createdAt: number
@@ -21,6 +23,7 @@ export type AgentSessionPatch = {
   title?: string
   pinned?: boolean
   archived?: boolean
+  modelSelection?: AgentModelSelection | null
 }
 
 type SessionRow = typeof agentSessions.$inferSelect
@@ -32,6 +35,9 @@ function toDto(row: SessionRow): AgentSessionDto {
     title: row.title,
     provider: row.provider,
     model: row.model,
+    modelSelection: row.modelOverride && row.provider && row.model
+      ? { provider: row.provider, model: row.model }
+      : null,
     pinnedAt: row.pinnedAt,
     archivedAt: row.archivedAt,
     createdAt: row.createdAt,
@@ -65,7 +71,7 @@ export class AgentSessionsStore {
   async create(
     dramaId: string,
     userId: string,
-    opts: { provider?: string; model?: string } = {},
+    opts: { provider?: string; model?: string; modelSelection?: AgentModelSelection | null } = {},
   ): Promise<AgentSessionDto> {
     const now = this.now()
     const row: SessionRow = {
@@ -73,8 +79,9 @@ export class AgentSessionsStore {
       dramaId,
       userId,
       title: '',
-      provider: opts.provider ?? null,
-      model: opts.model ?? null,
+      provider: opts.modelSelection?.provider ?? opts.provider ?? null,
+      model: opts.modelSelection?.model ?? opts.model ?? null,
+      modelOverride: Boolean(opts.modelSelection),
       pinnedAt: null,
       archivedAt: null,
       createdAt: now,
@@ -132,7 +139,6 @@ export class AgentSessionsStore {
     return { ...toDto(session), title: normalized }
   }
 
-  /** Rename, pin/unpin, or archive/unarchive a session. */
   async update(
     dramaId: string,
     userId: string,
@@ -148,6 +154,11 @@ export class AgentSessionsStore {
         ...(patch.title !== undefined ? { title: patch.title.slice(0, SESSION_TITLE_MAX) } : {}),
         ...(patch.pinned !== undefined ? { pinnedAt: patch.pinned ? now : null } : {}),
         ...(patch.archived !== undefined ? { archivedAt: patch.archived ? now : null } : {}),
+        ...(patch.modelSelection !== undefined ? {
+          provider: patch.modelSelection?.provider ?? null,
+          model: patch.modelSelection?.model ?? null,
+          modelOverride: patch.modelSelection !== null,
+        } : {}),
       }
       if (Object.keys(next).length === 0) return toDto(session)
       const [updated] = await this.db.update(agentSessions).set(next)

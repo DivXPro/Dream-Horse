@@ -71,9 +71,27 @@ beforeAll(async () => {
     delegationPublicKey: keys.publicKey,
     providers: () => ({
       defaultProvider: 'remote-test',
-      providers: new Map([['remote-test', {
-        id: 'remote-test', capabilities: { models: ['remote-model'], toolCalling: true }, model: () => model,
-      }]]),
+      providers: new Map([
+        ['remote-test', {
+          id: 'remote-test', capabilities: { models: ['remote-model'], toolCalling: true }, model: () => model,
+        }],
+        ['remote-alternate', {
+          id: 'remote-alternate',
+          capabilities: { models: ['first-model', 'second-model'], toolCalling: true },
+          model: (modelId = 'first-model') => new MockLanguageModelV3({
+            doStream: async () => ({
+              stream: simulateReadableStream<StreamPart>({
+                chunks: [
+                  { type: 'text-start', id: 'text' },
+                  { type: 'text-delta', id: 'text', delta: `remote-alternate/${modelId}` },
+                  { type: 'text-end', id: 'text' },
+                  { type: 'finish', finishReason: { unified: 'stop', raw: 'stop' }, usage },
+                ],
+              }),
+            }),
+          }),
+        }],
+      ]),
     }),
   })
   workerOrigin = await worker.listen({ port: 0, host: '127.0.0.1' })
@@ -146,6 +164,26 @@ test('proxies remote providers, executes existing tools over HTTP and persists b
   expect((await system.inject({ url: `${drama}/agent/asset-catalog`, headers: alice })).statusCode).toBe(404)
   const title = await system.inject({ method: 'POST', url: `${drama}/agent/sessions/${session.id}/title`, headers: alice })
   expect(title.json().session.title).toBe('远程标题')
+})
+
+test('uses the session model from the independent Agent registry', async () => {
+  const modelSelection = { provider: 'remote-alternate', model: 'second-model' }
+  const created = await system.inject({
+    method: 'POST', url: `${drama}/agent/sessions`, headers: alice, payload: { modelSelection },
+  })
+  expect(created.statusCode).toBe(200)
+  const { session } = created.json()
+  expect(session).toMatchObject({ ...modelSelection, modelSelection })
+  const response = await fetch(`${systemOrigin}${drama}/agent/chat`, {
+    method: 'POST',
+    headers: { ...alice, 'content-type': 'application/json' },
+    body: JSON.stringify({
+      sessionId: session.id, messages: [userMessage('alternate-model-turn')],
+      modelSelection: { provider: 'remote-test', model: 'remote-model' },
+    }),
+  })
+  expect(response.status).toBe(200)
+  expect(await response.text()).toContain('remote-alternate/second-model')
 })
 
 test('runs the selected custom provider in the remote worker and keeps credentials private', async () => {

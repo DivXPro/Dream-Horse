@@ -14,6 +14,8 @@ export type AgentLlmCapabilities = {
 
 export type AgentLlmSessionScope = { dramaId: string; userId: string; sessionId: string }
 
+export type AgentModelSelection = { provider: string; model: string }
+
 export type AgentLlmProvider = {
   id: string
   label?: string

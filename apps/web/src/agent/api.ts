@@ -15,8 +15,12 @@ export type AgentClientConfig = {
 
 export type AgentProviderDto = {
   id: string
+  label?: string
   capabilities: { models: string[]; toolCalling: boolean }
 }
+
+export type AgentProviderCatalog = { providers: AgentProviderDto[]; defaultProvider: string | null }
+export type AgentModelSelection = { provider: string; model: string }
 
 export type AgentSessionDto = {
   id: string
@@ -24,17 +28,18 @@ export type AgentSessionDto = {
   title: string
   provider: string | null
   model: string | null
+  modelSelection?: AgentModelSelection | null
   pinnedAt: number | null
   archivedAt: number | null
   createdAt: number
   updatedAt: number
 }
 
-/** Rename, pin/unpin, or archive/unarchive a session. */
 export type AgentSessionPatch = {
   title?: string
   pinned?: boolean
   archived?: boolean
+  modelSelection?: AgentModelSelection | null
 }
 
 function agentUrl(cfg: AgentClientConfig, path: string): string {
@@ -59,15 +64,19 @@ export async function request<T>(cfg: AgentClientConfig, path: string, init?: Re
 }
 
 export async function listAgentProviders(cfg: AgentClientConfig) {
-  return request<{ providers: AgentProviderDto[]; defaultProvider: string | null }>(cfg, '/providers')
+  return request<AgentProviderCatalog>(cfg, '/providers')
 }
 
 export async function listAgentSessions(cfg: AgentClientConfig) {
   return request<{ sessions: AgentSessionDto[] }>(cfg, '/sessions')
 }
 
-export async function createAgentSession(cfg: AgentClientConfig) {
-  return request<{ session: AgentSessionDto }>(cfg, '/sessions', { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' })
+export async function createAgentSession(cfg: AgentClientConfig, modelSelection?: AgentModelSelection) {
+  return request<{ session: AgentSessionDto }>(cfg, '/sessions', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ modelSelection }),
+  })
 }
 
 export async function updateAgentSession(

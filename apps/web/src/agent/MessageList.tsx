@@ -391,6 +391,7 @@ export function MessageList({
   messages,
   attachments,
   status,
+  errorMessage,
   onRetry,
   onEditMessage,
   renderAfterMessage,
@@ -401,6 +402,7 @@ export function MessageList({
   /** Uploaded metadata keyed by content URL, used to show each file's real size. */
   attachments?: readonly AgentAttachmentDto[] | undefined
   status: ChatStatus
+  errorMessage?: string | undefined
   /** 失败轮次末尾的重试入口(ChatGPT 式,附着在消息流而非输入条)。 */
   onRetry?: () => void
   /** 用户消息再编辑重发:截断该消息之后的内容,以新文本重跑。 */
@@ -664,7 +666,7 @@ export function MessageList({
           {status === 'error' && (
             <div className="flex items-center gap-2 rounded-lg border border-destructive/30 bg-destructive/5 px-3 py-2">
               <TriangleAlert className="size-4 shrink-0 text-destructive" />
-              <p className="min-w-0 flex-1 text-xs text-destructive">{t('agent.chat.connectionError')}</p>
+              <p role="alert" className="min-w-0 flex-1 text-xs text-destructive">{errorMessage ?? t('agent.chat.connectionError')}</p>
               {onRetry !== undefined && (
                 <Button type="button" variant="outline" size="sm" aria-label={t('common.retry')} onClick={onRetry}>
                   <RotateCcw className="size-3.5" />

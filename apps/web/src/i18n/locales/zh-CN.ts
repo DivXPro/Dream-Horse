@@ -273,6 +273,9 @@ export const zhCN = {
     chat: {
       greeting: '我是梦马，你的创作搭档。可以一起梳理故事、打磨角色、修改场景和对白,也能设计分镜和镜头。',
       connectionError: '连接中断,请重试。',
+      chooseModel: '选择模型',
+      modelUnavailable: '当前模型已不可用，请重新选择。',
+      modelUpdateFailed: '保存模型选择失败，请重试。',
       attachmentFallback: '附件',
       loadSession: '加载会话…',
       newConversation: '新会话',

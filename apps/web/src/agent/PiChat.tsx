@@ -11,6 +11,7 @@ import { useAppRuntime } from '../runtime.js'
 import { useHashRoute } from '../router.js'
 import { appConfig } from '../config.js'
 import { listAgentProviders } from './api.js'
+import type { AgentProviderCatalog } from './api.js'
 import { buildAgentContext } from './context.js'
 import { useAgentSessions } from './sessions.js'
 import { SessionHistoryList } from './SessionHistoryList.js'
@@ -36,7 +37,8 @@ export function PiChat({ stageLauncher }: { stageLauncher?: HTMLElement | null |
   const [panelVisibility, setPanelVisibility] = useState<'unopened' | 'open' | 'minimized'>('unopened')
   const open = panelVisibility === 'open'
   const [historyOpen, setHistoryOpen] = useState(false)
-  const [configured, setConfigured] = useState<boolean | null>(null)
+  const [providerCatalog, setProviderCatalog] = useState<AgentProviderCatalog | null>(null)
+  const configured = providerCatalog?.providers.some(({ capabilities }) => capabilities.models.length > 0)
   const [pendingPrompt, setPendingPrompt] = useState<AgentPromptRequest | null>(null)
   const [profile, setProfile] = useState<AgentProfile>(DEFAULT_AGENT_PROFILE)
   const [profileOpen, setProfileOpen] = useState(false)
@@ -96,11 +98,11 @@ export function PiChat({ stageLauncher }: { stageLauncher?: HTMLElement | null |
     if (!open || !agent) return
     let cancelled = false
     listAgentProviders(agent)
-      .then(({ providers }) => {
-        if (!cancelled) setConfigured(providers.length > 0)
+      .then((catalog) => {
+        if (!cancelled) setProviderCatalog(catalog)
       })
       .catch(() => {
-        if (!cancelled) setConfigured(false)
+        if (!cancelled) setProviderCatalog({ providers: [], defaultProvider: null })
       })
     return () => {
       cancelled = true
@@ -251,19 +253,21 @@ export function PiChat({ stageLauncher }: { stageLauncher?: HTMLElement | null |
                   <p className="font-medium text-foreground">{t('agent.unconfigured.title')}</p>
                   <p>{t('agent.unconfigured.detail')}</p>
                 </div>
-              ) : configured === true && agent ? (
+              ) : configured === true && agent && providerCatalog ? (
                 <ChatPanel
                   // 只有显式导航才换 key 重建面板;activate(首回合后把会话设为
                   // active)只更历史高亮,不能 remount 正在自动续跑的对话。
                   key={sessions.panelKey}
                   agent={agent}
                   sessionId={sessions.panelSessionId}
+                  providerCatalog={providerCatalog}
+                  sessionModel={currentSession?.modelSelection ?? null}
                   ensureSession={sessions.materialize}
                   activateSession={sessions.activate}
                   contextText={contextText}
                   pendingPrompt={pendingPrompt ?? undefined}
                   onPendingPromptSent={() => setPendingPrompt(null)}
-                  onSessionUpdated={sessions.upsert}
+                  onSessionUpdated={(session, fields) => sessions.upsert(session, fields ?? { title: session.title })}
                 />
               ) : (
                 <div className="flex flex-1 items-center justify-center text-sm text-muted-foreground">{t('common.loading')}</div>

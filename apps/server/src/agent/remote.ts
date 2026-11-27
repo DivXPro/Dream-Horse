@@ -2,7 +2,7 @@ import { createPrivateKey } from 'node:crypto'
 import type { KeyObject } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { AgentRequestError } from '@dreamloom/agent-runtime'
-import type { CustomAgentLlmProviderConfig } from '@dreamloom/agent-runtime'
+import type { AgentModelSelection, CustomAgentLlmProviderConfig } from '@dreamloom/agent-runtime'
 import type { parseAgentChatBody } from '@dreamloom/agent-runtime/chat-body'
 import {
   AGENT_API_DELEGATION_HEADER,
@@ -14,6 +14,11 @@ import type { agentProviderCatalog } from '@dreamloom/agent-runtime/http'
 import type { Tenant } from '../tenancy.js'
 
 export type RemoteAgentOptions = { origin: URL; privateKey: KeyObject; mcpOnly?: boolean }
+
+type RemoteModel = {
+  selection: AgentModelSelection | null
+  provider: CustomAgentLlmProviderConfig | undefined
+}
 
 export function remoteAgentFromEnv(env: Record<string, string | undefined>): RemoteAgentOptions | undefined {
   const origin = env['AGENT_SERVICE_URL'] || env['AGENT_MCP_SERVICE_URL']
@@ -29,6 +34,11 @@ export function createRemoteAgent(options: RemoteAgentOptions) {
   const origin = parseAgentOrigin(options.origin.href)
   const sign = createAgentDelegationSigner(options.privateKey)
   const unavailable = () => new AgentRequestError(502, 'AGENT_SERVICE_UNAVAILABLE', 'Agent service is unavailable')
+
+  function modelProviderBody({ selection, provider: config }: RemoteModel) {
+    if (!config) return selection ? { modelSelection: selection } : {}
+    return { customProvider: selection ? { ...config, model: selection.model } : config }
+  }
 
   async function send(
     purpose: 'providers' | 'chat' | 'title' | 'mcp',
@@ -73,10 +83,10 @@ export function createRemoteAgent(options: RemoteAgentOptions) {
         throw unavailable()
       }
     },
-    async title(tenant: Tenant, sessionId: string, language?: string, customProvider?: CustomAgentLlmProviderConfig): Promise<string | null> {
+    async title(tenant: Tenant, sessionId: string, language: string | undefined, model: RemoteModel): Promise<string | null> {
       const response = await send('title', tenant, {
         sessionId,
-        body: { sessionId, ...(customProvider ? { customProvider } : {}) },
+        body: { sessionId, ...modelProviderBody(model) },
         ...(language ? { headers: new Headers({ 'accept-language': language }) } : {}),
       })
       if (!response.ok) {
@@ -90,7 +100,7 @@ export function createRemoteAgent(options: RemoteAgentOptions) {
       chat: ReturnType<typeof parseAgentChatBody>,
       language: string | undefined,
       signal: AbortSignal,
-      customProvider?: CustomAgentLlmProviderConfig,
+      model: RemoteModel,
     ) {
       const { sessionId, message, regenerate, context, contentLanguage } = chat
       const response = await send('chat', tenant, {
@@ -101,7 +111,7 @@ export function createRemoteAgent(options: RemoteAgentOptions) {
           ...(regenerate ? { trigger: 'regenerate-message' } : {}),
           ...(context ? { context } : {}),
           ...(contentLanguage ? { contentLanguage } : {}),
-          ...(customProvider ? { customProvider } : {}),
+          ...modelProviderBody(model),
         },
         ...(language ? { headers: new Headers({ 'accept-language': language }) } : {}),
       }, signal)

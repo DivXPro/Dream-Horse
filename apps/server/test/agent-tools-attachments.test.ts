@@ -20,6 +20,10 @@ import { createLocalObjectStorage } from '../src/storage/local.js'
 import { pdfPages, pdfWithText } from './fixtures/pdf.js'
 import { registerTestDramas } from './fixtures/register-dramas.js'
 
+type V3StreamPart = Awaited<ReturnType<MockLanguageModelV3['doStream']>>['stream'] extends ReadableStream<infer Part>
+  ? Part
+  : never
+
 /** 不参与 OCR 的用例只需要满足类型的最小 manager 替身。 */
 function fakeOcr() {
   return { engines: async () => [] } as never
@@ -66,7 +70,7 @@ test('streams real OCR page progress to chat without storing progress in the tra
   let step = 0
   const model = new MockLanguageModelV3({
     doStream: async () => ({
-      stream: simulateReadableStream({ chunks: step++ === 0 ? [
+      stream: simulateReadableStream<V3StreamPart>({ chunks: step++ === 0 ? [
         { type: 'tool-call', toolCallId: 'read-pdf', toolName: 'read_attachment', input: JSON.stringify({ attachmentId: row.id }) },
         { type: 'finish', finishReason: { unified: 'tool-calls', raw: 'tool_calls' }, usage },
       ] : [

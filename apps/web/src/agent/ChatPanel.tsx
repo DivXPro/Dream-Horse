@@ -5,14 +5,15 @@ import { DefaultChatTransport } from 'ai'
 import type { UIMessage } from 'ai'
 import { ArrowUp, Plus, Square } from '@phosphor-icons/react'
 import { toast } from 'sonner'
+import { Select, SelectContent, SelectGroup, SelectItem, SelectLabel, SelectTrigger } from '@/components/ui/select'
 import { useTranslation } from '@/i18n/index.js'
 import { cn } from '@/lib/utils'
 import { parseDramaResourceRefPart, resourceRefFromProductionNode } from '@dreamloom/script-core'
 import type { DramaResourceTarget, EpisodeId } from '@dreamloom/script-core'
 import { parseHash, useHashRoute } from '../router.js'
 import { useAppRuntime } from '../runtime.js'
-import { generateAgentSessionTitle, getAgentMessages } from './api.js'
-import type { AgentClientConfig, AgentSessionDto } from './api.js'
+import { generateAgentSessionTitle, getAgentMessages, updateAgentSession } from './api.js'
+import type { AgentClientConfig, AgentModelSelection, AgentProviderCatalog, AgentSessionDto } from './api.js'
 import { deleteAgentAttachment, listAgentAttachments, uploadAgentAttachment } from './attachment-api.js'
 import type { AgentAttachmentDto, DraftAttachment } from './attachment-api.js'
 import { AttachmentChips } from './AttachmentChips.js'
@@ -38,6 +39,10 @@ import { buildAgentContext } from './context.js'
 /** Stable empty snapshot: the strip renders nothing while no batch exists. */
 const NO_RECENT_BATCHES: readonly HistoryBatchSummary[] = []
 
+function modelOptionValue(provider: string, model: string) {
+  return JSON.stringify([provider, model])
+}
+
 type PdfProgress =
   | { stage: 'reading' }
   | { stage: 'recognizing'; firstPage: number; lastPage: number; totalPages: number }
@@ -54,12 +59,25 @@ function noopSubscribe(): () => void {
   return () => {}
 }
 
+function chatErrorKey(message: string) {
+  if (message.startsWith('{')) {
+    try {
+      const body = JSON.parse(message) as { error?: { code?: string } }
+      if (body?.error?.code === 'PROVIDER_NOT_CONFIGURED') return 'agent.unconfigured.detail'
+      if (body?.error?.code === 'AGENT_MODEL_UNAVAILABLE') return 'agent.chat.modelUnavailable'
+    } catch {}
+  }
+  return 'agent.chat.connectionError'
+}
+
 /**
  * The live chat surface and saved session history.
  */
 export function ChatPanel({
   agent,
   sessionId,
+  providerCatalog,
+  sessionModel,
   ensureSession,
   activateSession,
   contextText,
@@ -69,15 +87,16 @@ export function ChatPanel({
 }: {
   agent: AgentClientConfig
   sessionId: string | null
-  ensureSession: () => Promise<{ id: string }>
+  providerCatalog?: AgentProviderCatalog
+  sessionModel?: AgentModelSelection | null
+  ensureSession: (modelSelection?: AgentModelSelection) => Promise<{ id: string }>
   /** Activate a session materialized by ensureSession. */
   activateSession: (sessionId: string) => void
   /** 用户当前操作状态(背景提示),随每次请求提交给服务端拼入 system prompt。 */
   contextText?: string
   pendingPrompt?: AgentPromptRequest | string | undefined
   onPendingPromptSent?: (() => void) | undefined
-  /** Receives the server-updated session after an AI title is generated. */
-  onSessionUpdated?: ((session: AgentSessionDto) => void) | undefined
+  onSessionUpdated?: ((session: AgentSessionDto, fields?: Partial<AgentSessionDto>) => void) | undefined
 }) {
   const { t } = useTranslation()
   const runtime = useAppRuntime()
@@ -87,6 +106,48 @@ export function ChatPanel({
     changeBatches: HistoryBatchSummary[]
   } | null>(null)
   const sessionIdRef = useRef<string | null>(sessionId)
+  const materializing = useRef<Promise<{ id: string }> | null>(null)
+  const savingModel = useRef<Promise<void> | null>(null)
+  const draftModelRef = useRef<AgentModelSelection | null>(null)
+  const [draftModel, setDraftModel] = useState<AgentModelSelection | null>(null)
+  const [modelSaving, setModelSaving] = useState(false)
+
+  const getSessionId = useCallback(async () => {
+    if (savingModel.current) await savingModel.current
+    if (sessionIdRef.current) return sessionIdRef.current
+    const pending = materializing.current ??= ensureSession(draftModelRef.current ?? undefined)
+    try {
+      const session = await pending
+      sessionIdRef.current = session.id
+      return session.id
+    } finally {
+      if (materializing.current === pending) materializing.current = null
+    }
+  }, [ensureSession])
+
+  function chooseModel(selection: AgentModelSelection | null) {
+    if (savingModel.current) return
+    const target = sessionIdRef.current ?? materializing.current
+    if (!target) {
+      draftModelRef.current = selection
+      setDraftModel(selection)
+      return
+    }
+    setModelSaving(true)
+    savingModel.current = (async () => {
+      const id = typeof target === 'string' ? target : (await target).id
+      const { session } = await updateAgentSession(agent, id, { modelSelection: selection })
+      const modelSelection = session.modelSelection ?? null
+      draftModelRef.current = modelSelection
+      setDraftModel(modelSelection)
+      onSessionUpdated?.(session, { provider: session.provider, model: session.model, modelSelection })
+    })().catch(() => {
+      toast.error(t('agent.chat.modelUpdateFailed'))
+    }).finally(() => {
+      savingModel.current = null
+      setModelSaving(false)
+    })
+  }
 
   useEffect(() => {
     sessionIdRef.current = sessionId
@@ -133,13 +194,12 @@ export function ChatPanel({
       pendingPrompt={pendingPrompt}
       onPendingPromptSent={onPendingPromptSent}
       onSessionUpdated={onSessionUpdated}
+      providerCatalog={providerCatalog}
+      modelSelection={sessionId ? sessionModel ?? null : draftModel}
+      modelSaving={modelSaving}
+      chooseModel={chooseModel}
       autoTitle={sessionId === null}
-      getSessionId={async () => {
-        if (sessionIdRef.current) return sessionIdRef.current
-        const session = await ensureSession()
-        sessionIdRef.current = session.id
-        return session.id
-      }}
+      getSessionId={getSessionId}
     />
   )
 }
@@ -156,6 +216,10 @@ function ChatSurface({
   pendingPrompt,
   onPendingPromptSent,
   onSessionUpdated,
+  providerCatalog,
+  modelSelection,
+  modelSaving,
+  chooseModel,
   autoTitle,
 }: {
   agent: AgentClientConfig
@@ -168,7 +232,11 @@ function ChatSurface({
   contextText?: string | undefined
   pendingPrompt: AgentPromptRequest | string | undefined
   onPendingPromptSent: (() => void) | undefined
-  onSessionUpdated: ((session: AgentSessionDto) => void) | undefined
+  onSessionUpdated: ((session: AgentSessionDto, fields?: Partial<AgentSessionDto>) => void) | undefined
+  providerCatalog: AgentProviderCatalog | undefined
+  modelSelection: AgentModelSelection | null
+  modelSaving: boolean
+  chooseModel: (selection: AgentModelSelection | null) => void
   /** A freshly materialized session gets a one-shot AI title after its first turn. */
   autoTitle: boolean
 }) {
@@ -281,6 +349,19 @@ function ChatSurface({
   })
 
   const busy = chat.status === 'submitted' || chat.status === 'streaming'
+  const defaultProvider = providerCatalog?.providers.find(({ id }) => id === providerCatalog.defaultProvider)
+  const defaultModel = defaultProvider?.capabilities.models[0]
+  const selectedProvider = modelSelection
+    ? providerCatalog?.providers.find(({ id }) => id === modelSelection.provider)
+    : defaultProvider
+  const selectedModel = modelSelection?.model ?? defaultModel
+  const modelValue = selectedProvider && selectedModel && selectedProvider.capabilities.models.includes(selectedModel)
+    ? modelOptionValue(selectedProvider.id, selectedModel)
+    : null
+  const modelBlocked = modelSaving || Boolean(providerCatalog && modelValue === null)
+  const modelLabel = modelValue !== null && selectedProvider
+    ? `${selectedModel} · ${selectedProvider.label ?? selectedProvider.id}`
+    : t(modelSelection ? 'agent.chat.modelUnavailable' : 'agent.chat.chooseModel')
   // 成功工具调用后派生结果 ref(幂等),
   // 不在渲染期 setMessages、也不会随每个 delta 递归追加。
   const displayedMessages = useMemo(
@@ -544,7 +625,7 @@ function ChatSurface({
       sentPendingPrompt.current = null
       return
     }
-    if (busy || sentPendingPrompt.current === pendingPrompt) return
+    if (busy || modelBlocked || sentPendingPrompt.current === pendingPrompt) return
     sentPendingPrompt.current = pendingPrompt
     const request = typeof pendingPrompt === 'string' ? { text: pendingPrompt } : pendingPrompt
     // 结构化上下文按 `data-<key>` part 随消息发出:选区等保留隐性展示,
@@ -602,7 +683,7 @@ function ChatSurface({
         console.error('Pending prompt attachment upload failed', err)
       }
     })()
-  }, [agent, busy, chat, getSessionId, pendingPrompt, onPendingPromptSent, t])
+  }, [agent, busy, modelBlocked, chat, getSessionId, pendingPrompt, onPendingPromptSent, t])
 
   // 上传单个草稿:成功后替换为 ready DTO;失败保留 File 与 error 供重试复用。
   const postDraft = useCallback(
@@ -758,7 +839,7 @@ function ChatSurface({
     const text = input.trim()
     const ready = drafts.filter((d) => d.status === 'ready' && d.attachment)
     const pasted = drafts.flatMap((d) => d.pastedText ? [d.pastedText] : [])
-    const blocked = busy || drafts.some((d) => d.status !== 'ready') || deletingKeys.size > 0
+    const blocked = busy || modelBlocked || drafts.some((d) => d.status !== 'ready') || deletingKeys.size > 0
     if (blocked || (!text && ready.length === 0 && pasted.length === 0)) return
     const parts: UIMessage['parts'] = [
       ...(text ? [{ type: 'text' as const, text }] : []),
@@ -780,7 +861,7 @@ function ChatSurface({
     setDrafts([])
     clearSelectionContext()
     void chat.sendMessage({ parts })
-  }, [input, drafts, busy, deletingKeys, selectionContext, chat])
+  }, [input, drafts, busy, modelBlocked, deletingKeys, selectionContext, chat])
 
   // ChatGPT 式再编辑重发:截断该消息之后的全部分支,替换文本后重跑;
   // 服务端在本轮完成后保存新分支。非文本 parts(file 等)
@@ -819,8 +900,8 @@ function ChatSurface({
         messages={displayedMessages}
         attachments={knownAttachments}
         status={chat.status}
-        onRetry={() => void chat.regenerate()}
-        onEditMessage={editMessage}
+        errorMessage={chat.error && t(chatErrorKey(chat.error.message))}
+        {...(!modelBlocked && { onRetry: () => void chat.regenerate(), onEditMessage: editMessage })}
         onResourceNavigate={onResourceNavigate}
         renderAfterMessage={(message) => {
           const batches = changeFeeds.byMessageId.get(message.id)
@@ -887,6 +968,43 @@ function ChatSurface({
             >
               <Plus className="size-4" />
             </button>
+            {providerCatalog && (
+              <Select
+                value={modelValue}
+                disabled={busy || modelSaving}
+                onValueChange={(value) => {
+                  for (const { id, capabilities } of providerCatalog.providers) {
+                    const model = capabilities.models.find((model) => modelOptionValue(id, model) === value)
+                    if (model) {
+                      chooseModel(id === defaultProvider?.id && model === defaultModel ? null : { provider: id, model })
+                      return
+                    }
+                  }
+                }}
+              >
+                <SelectTrigger
+                  size="sm"
+                  aria-label={t('agent.chat.chooseModel')}
+                  aria-invalid={!!modelSelection && modelValue === null}
+                  title={modelLabel}
+                  className="col-start-2 row-start-2 max-w-full min-w-0 justify-self-start border-transparent bg-transparent px-1.5 text-xs text-muted-foreground hover:bg-muted hover:text-foreground dark:bg-transparent"
+                >
+                  <span className="min-w-0 truncate">{modelLabel}</span>
+                </SelectTrigger>
+                <SelectContent side="top" align="start" alignItemWithTrigger={false} className="w-max max-w-[min(20rem,var(--available-width))]">
+                  {providerCatalog.providers.filter(({ capabilities }) => capabilities.models.length).map(({ id, label, capabilities }) => (
+                    <SelectGroup key={id}>
+                      <SelectLabel className="truncate">{label ?? id}</SelectLabel>
+                      {capabilities.models.map((model) => (
+                        <SelectItem key={model} value={modelOptionValue(id, model)}>
+                          <span className="truncate" title={model}>{model}</span>
+                        </SelectItem>
+                      ))}
+                    </SelectGroup>
+                  ))}
+                </SelectContent>
+              </Select>
+            )}
             <textarea
               ref={textareaRef}
               value={input}
@@ -906,7 +1024,7 @@ function ChatSurface({
               type="button"
               data-testid="pi-send"
               aria-label={busy ? t('agent.chat.stop') : t('agent.chat.send')}
-              disabled={!busy && (draftsBlocking || deletingKeys.size > 0 || (!input.trim() && readyDrafts.length === 0))}
+              disabled={!busy && (modelBlocked || draftsBlocking || deletingKeys.size > 0 || (!input.trim() && readyDrafts.length === 0))}
               onClick={busy ? () => void chat.stop() : send}
               className={cn(
                 'col-start-3 row-start-2 flex size-7 shrink-0 items-center justify-center rounded-lg bg-foreground text-background transition-[background-color,color,transform] duration-200 enabled:active:scale-[0.94] disabled:bg-muted disabled:text-muted-foreground',

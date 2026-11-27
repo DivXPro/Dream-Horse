@@ -5,9 +5,9 @@ import type { KeyObject } from 'node:crypto'
 import Fastify from 'fastify'
 import type { FastifyRequest } from 'fastify'
 import { JsonToSseTransformStream, UI_MESSAGE_STREAM_HEADERS } from 'ai'
-import { AgentRequestError, createAgentRuntime, createCustomAgentLlmProvider, createHttpAgentApi } from '@dreamloom/agent-runtime'
+import { AgentRequestError, createAgentRuntime, createCustomAgentLlmProvider, createHttpAgentApi, selectAgentModel } from '@dreamloom/agent-runtime'
 import type { AgentRuntimeOptions, AgentSessionScope } from '@dreamloom/agent-runtime'
-import { parseAgentChatBody } from '@dreamloom/agent-runtime/chat-body'
+import { parseAgentChatBody, parseAgentModelSelection } from '@dreamloom/agent-runtime/chat-body'
 import { customAgentLlmProviderSchema } from '@dreamloom/agent-runtime/agent/llm/custom'
 import {
   AGENT_API_DELEGATION_HEADER,
@@ -75,7 +75,7 @@ export function buildAgentService(options: AgentServiceOptions) {
     if (!verify(request.headers[AGENT_DELEGATION_HEADER], 'providers')) {
       throw new AgentRequestError(401, 'INVALID_AGENT_DELEGATION', 'valid Agent delegation is required')
     }
-    return agentProviderCatalog(options.providers())
+    return agentProviderCatalog(await options.providers())
   })
 
   app.post('/internal/agent/mcp', async (request, reply) => {
@@ -109,20 +109,23 @@ export function buildAgentService(options: AgentServiceOptions) {
   })
 
   app.post('/internal/agent/title', async (request) => {
-    const { sessionId } = (request.body ?? {}) as { sessionId?: unknown }
+    const { sessionId, modelSelection } = (request.body ?? {}) as { sessionId?: unknown; modelSelection?: unknown }
     const { scope, apiToken } = authorize(request, 'title', typeof sessionId === 'string' ? sessionId : '')
     const modelProvider = requestModelProvider(request.body)
     const { sessions } = connect(scope, apiToken, AbortSignal.timeout(30_000))
     const messages = await sessions.getMessages(scope.dramaId, scope.userId, scope.sessionId)
     if (messages === null) throw new AgentRequestError(404, 'SESSION_NOT_FOUND', 'agent session not found')
-    const { defaultProvider, providers } = options.providers()
-    const provider = modelProvider ?? (defaultProvider ? providers.get(defaultProvider) : undefined)
+    const selected = modelProvider
+      ? { provider: modelProvider, modelId: undefined }
+      : selectAgentModel(await options.providers(), parseAgentModelSelection(modelSelection))
     const locale = resolveAgentLocale(request.headers['accept-language'])
-    return { title: provider ? await generateSessionTitle({ model: provider.model(undefined, scope), messages, locale }) : null }
+    return { title: selected
+      ? await generateSessionTitle({ model: selected.provider.model(selected.modelId, scope), messages, locale })
+      : null }
   })
 
   app.post('/internal/agent/chat', async (request, reply) => {
-    const sessionId = (request.body as { sessionId?: unknown } | null)?.sessionId
+    const { sessionId, modelSelection } = (request.body ?? {}) as { sessionId?: unknown; modelSelection?: unknown }
     const { scope, apiToken } = authorize(request, 'chat', typeof sessionId === 'string' ? sessionId : '')
     const chat = parseAgentChatBody(request.body)
     const modelProvider = requestModelProvider(request.body)
@@ -134,6 +137,7 @@ export function buildAgentService(options: AgentServiceOptions) {
       await runtime.runChat({
         ...chat,
         ...(modelProvider ? { modelProvider } : {}),
+        modelSelection: parseAgentModelSelection(modelSelection) ?? null,
         scope,
         ...connect(scope, apiToken, abort.signal),
         locale: resolveAgentLocale(request.headers['accept-language']),

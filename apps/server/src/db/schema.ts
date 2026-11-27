@@ -437,6 +437,7 @@ export const agentSessions = sqliteTable(
     title: text('title').notNull(),
     provider: text('provider'),
     model: text('model'),
+    modelOverride: integer('modelOverride', { mode: 'boolean' }).notNull().default(false),
     /** Non-null when the session is pinned; newer pinned sessions sort first. */
     pinnedAt: integer('pinnedAt'),
     /** Non-null when archived: hidden from the active history list. */

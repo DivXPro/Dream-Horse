@@ -5,8 +5,9 @@ import type { UIMessage } from 'ai'
 import { eq } from 'drizzle-orm'
 import type { FastifyInstance, FastifyReply } from 'fastify'
 import type { CameraAgentCapability } from '@dreamloom/script-core'
-import { AgentRequestError, createAgentRuntime } from '@dreamloom/agent-runtime'
-import { parseAgentChatBody } from '@dreamloom/agent-runtime/chat-body'
+import { AgentRequestError, agentModelUnavailable, createAgentRuntime, selectAgentModel } from '@dreamloom/agent-runtime'
+import type { AgentModelSelection } from '@dreamloom/agent-runtime'
+import { parseAgentChatBody, parseAgentModelSelection } from '@dreamloom/agent-runtime/chat-body'
 import { agentProviderCatalog } from '@dreamloom/agent-runtime/http'
 import { resolveAgentLocale } from '@dreamloom/agent-runtime/i18n/locale'
 import { AgentSessionsStore } from '../agent/sessions.js'
@@ -41,26 +42,38 @@ export function agentRoutes(
   cameraStudio?: CameraAgentCapability,
 ) {
   const sessions = new AgentSessionsStore(app.db)
+  const agentChatProviders = () => app.providerSettings.agentChatProviders(app.agentLlm)
   const runtime = createAgentRuntime({
-    providers: () => app.agentLlm,
+    providers: agentChatProviders,
     skillsDir: app.agentSkillsDir,
     attachmentLimits: app.agentAttachments.limits,
     ocr: app.ocr,
   })
 
   async function providerCatalog(tenant: Tenant) {
-    if (!remote) return agentProviderCatalog(app.agentLlm)
+    if (!remote) return agentProviderCatalog(await agentChatProviders())
     const catalog = await remote.providers(tenant)
-    const custom = app.providerSettings.defaultCustomAgentProvider()
-    if (!custom) return catalog
-    const local = agentProviderCatalog(app.agentLlm)
+    const local = agentProviderCatalog(app.agentLlm).providers.filter(({ id }) => app.providerSettings.customAgentProvider(id))
+    const localIds = new Set(local.map(({ id }) => id))
+    const defaultCustom = app.providerSettings.defaultCustomAgentProvider()
     return {
-      defaultProvider: custom.id,
-      providers: [
-        ...catalog.providers.filter(({ id }) => id !== custom.id),
-        ...local.providers.filter(({ id }) => id === custom.id),
-      ],
+      defaultProvider: defaultCustom?.id ?? catalog.defaultProvider,
+      providers: [...catalog.providers.filter(({ id }) => !localIds.has(id)), ...local],
     }
+  }
+
+  function validateModelSelection(catalog: ReturnType<typeof agentProviderCatalog>, selection: AgentModelSelection) {
+    const provider = catalog.providers.find(({ id }) => id === selection.provider)
+    if (!provider?.capabilities.models.includes(selection.model)) throw agentModelUnavailable()
+  }
+
+  function remoteModel(selection: AgentModelSelection | null) {
+    const { providerSettings } = app
+    const provider = selection
+      ? providerSettings.customAgentProvider(selection.provider)
+      : providerSettings.defaultCustomAgentProvider()
+    if (selection && provider) selectAgentModel(app.agentLlm, selection)
+    return { selection, provider }
   }
 
   // GET /api/dramas/:dramaId/agent/providers
@@ -152,28 +165,29 @@ export function agentRoutes(
   // POST /api/dramas/:dramaId/agent/sessions
   app.post('/api/dramas/:dramaId/agent/sessions', async (request, reply) => {
     const tenant = requireTenant(request)
-    let catalog
     try {
-      catalog = await providerCatalog(tenant)
+      const modelSelection = parseAgentModelSelection((request.body as { modelSelection?: unknown } | null)?.modelSelection)
+      const catalog = await providerCatalog(tenant)
+      if (modelSelection) validateModelSelection(catalog, modelSelection)
+      const providerId = catalog.defaultProvider
+      const model = catalog.providers.find(({ id }) => id === providerId)?.capabilities.models[0]
+      return {
+        session: await sessions.create(tenant.dramaId, tenant.userId, {
+          ...(providerId ? { provider: providerId } : {}),
+          ...(model ? { model } : {}),
+          ...(modelSelection ? { modelSelection } : {}),
+        }),
+      }
     } catch (error) {
       return agentRequestError(reply, error)
-    }
-    const providerId = catalog.defaultProvider
-    const provider = catalog.providers.find(({ id }) => id === providerId)
-    return {
-      session: await sessions.create(tenant.dramaId, tenant.userId, {
-        ...(providerId ? { provider: providerId } : {}),
-        ...(provider ? { model: provider.capabilities.models[0] } : {}),
-      }),
     }
   })
 
   // PATCH /api/dramas/:dramaId/agent/sessions/:sessionId
-  // Rename, pin/unpin, or archive/unarchive. Sessions are never deleted.
   app.patch('/api/dramas/:dramaId/agent/sessions/:sessionId', async (request, reply) => {
     const tenant = requireTenant(request)
     const { sessionId } = request.params as { sessionId: string }
-    const body = request.body as { title?: unknown; pinned?: unknown; archived?: unknown } | null
+    const body = request.body as { title?: unknown; pinned?: unknown; archived?: unknown; modelSelection?: unknown } | null
     if (!body || typeof body !== 'object') return invalidBody(reply, 'patch body is required')
     const patch: AgentSessionPatch = {}
     if (body.title !== undefined) {
@@ -190,12 +204,22 @@ export function agentRoutes(
       if (typeof body.archived !== 'boolean') return invalidBody(reply, 'archived must be a boolean')
       patch.archived = body.archived
     }
-    if (Object.keys(patch).length === 0) return invalidBody(reply, 'no supported fields')
-    const session = await sessions.update(tenant.dramaId, tenant.userId, sessionId, patch)
-    if (!session) {
-      return reply.code(404).send({ error: { code: 'SESSION_NOT_FOUND', message: 'agent session not found' } })
+    try {
+      const modelSelection = parseAgentModelSelection(body.modelSelection)
+      if (modelSelection !== undefined) {
+        if (modelSelection) {
+          if (!await sessions.get(tenant.dramaId, tenant.userId, sessionId)) throw sessionNotFound()
+          validateModelSelection(await providerCatalog(tenant), modelSelection)
+        }
+        patch.modelSelection = modelSelection
+      }
+      if (Object.keys(patch).length === 0) return invalidBody(reply, 'no supported fields')
+      const session = await sessions.update(tenant.dramaId, tenant.userId, sessionId, patch)
+      if (!session) throw sessionNotFound()
+      return { session }
+    } catch (error) {
+      return agentRequestError(reply, error)
     }
-    return { session }
   })
 
   // POST /api/dramas/:dramaId/agent/sessions/:sessionId/title
@@ -212,7 +236,7 @@ export function agentRoutes(
     if (remote) {
       try {
         const title = await remote.title(
-          tenant, sessionId, request.headers['accept-language'], app.providerSettings.defaultCustomAgentProvider(),
+          tenant, sessionId, request.headers['accept-language'], remoteModel(session.modelSelection),
         )
         return { session: title ? (await sessions.setTitle(tenant.dramaId, tenant.userId, sessionId, title)) ?? session : session }
       } catch (error) {
@@ -224,12 +248,11 @@ export function agentRoutes(
     if (!messages) {
       return reply.code(404).send({ error: { code: 'SESSION_NOT_FOUND', message: 'agent session not found' } })
     }
-    const providerId = app.agentLlm.defaultProvider
-    const provider = providerId ? app.agentLlm.providers.get(providerId) : undefined
-    if (!provider) return { session }
     try {
+      const selected = selectAgentModel(await agentChatProviders(), session.modelSelection)
+      if (!selected) return { session }
       const title = await generateSessionTitle({
-        model: provider.model(undefined, { dramaId: tenant.dramaId, userId: tenant.userId, sessionId }),
+        model: selected.provider.model(selected.modelId, { dramaId: tenant.dramaId, userId: tenant.userId, sessionId }),
         messages,
         locale: resolveAgentLocale(request.headers['accept-language']),
       })
@@ -295,13 +318,15 @@ export function agentRoutes(
     try {
       const parsed = parseAgentChatBody(request.body)
       const { sessionId } = parsed
+      const session = await sessions.get(dramaId, userId, sessionId)
+      if (!session) throw sessionNotFound()
       const [drama] = await app.db.select({ primaryLanguage: dramas.primaryLanguage })
         .from(dramas).where(eq(dramas.id, dramaId))
       const chat = drama?.primaryLanguage ? { ...parsed, contentLanguage: drama.primaryLanguage } : parsed
       const language = request.headers['accept-language']
       if (remote) {
-        if (!await sessions.get(dramaId, userId, sessionId)) throw sessionNotFound()
-        const response = await remote.chat(tenant, chat, language, abort.signal, app.providerSettings.defaultCustomAgentProvider())
+        if (abort.signal.aborted) return
+        const response = await remote.chat(tenant, chat, language, abort.signal, remoteModel(session.modelSelection))
         if (!response.ok) return reply.code(response.status).send(await response.json())
         if (!response.body || !response.headers.get('content-type')?.startsWith('text/event-stream')) {
           await response.body?.cancel()
@@ -322,6 +347,7 @@ export function agentRoutes(
       await runtime.runChat({
         ...chat,
         scope: { dramaId, userId, sessionId },
+        modelSelection: session.modelSelection,
         sessions,
         agentApi,
         listAssets: createAssetCatalog(app.db, dramaId, userId),

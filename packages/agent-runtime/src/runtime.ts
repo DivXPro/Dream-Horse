@@ -7,7 +7,7 @@ import type { OcrManager } from './agent/attachments/ocr/manager.js'
 import type { PdfProgress } from './agent/attachments/pdf.js'
 import { AgentAttachmentError } from './agent/attachments/types.js'
 import type { AgentAttachmentLimits, AttachmentScope } from './agent/attachments/types.js'
-import type { AgentLlmEnvConfig, AgentLlmProvider } from './agent/llm/types.js'
+import type { AgentLlmEnvConfig, AgentLlmProvider, AgentModelSelection } from './agent/llm/types.js'
 import { buildAgentSystemPrompt, buildContentLanguageDirective, contextSectionHeader } from './agent/prompt.js'
 import { injectAgentReferences, isAutoStoryboardRequest } from './agent/references.js'
 import { loadAgentSkillDocument } from './agent/skills.js'
@@ -32,7 +32,7 @@ export interface AgentTranscriptStore {
 }
 
 export type AgentRuntimeOptions = {
-  providers: () => AgentLlmEnvConfig
+  providers: () => AgentLlmEnvConfig | Promise<AgentLlmEnvConfig>
   skillsDir?: URL
   attachmentLimits?: Pick<AgentAttachmentLimits, 'maxPerMessage' | 'textInlineMaxBytes'>
   ocr?: OcrManager
@@ -55,6 +55,7 @@ export type AgentChatInput = AgentExecutionContext & {
   signal?: AbortSignal
   /** Model selected by the authenticated host for this request. */
   modelProvider?: AgentLlmProvider
+  modelSelection?: AgentModelSelection | null
   /** Supplied by the desktop host for an authorized chat request. */
   cameraStudio?: CameraAgentCapability
 }
@@ -64,6 +65,19 @@ export class AgentRequestError extends Error {
     super(message)
     this.name = 'AgentRequestError'
   }
+}
+
+export const agentModelUnavailable = () =>
+  new AgentRequestError(400, 'AGENT_MODEL_UNAVAILABLE', 'the selected Agent model is unavailable')
+
+export function selectAgentModel(config: AgentLlmEnvConfig, selection?: AgentModelSelection | null) {
+  if (selection) {
+    const provider = config.providers.get(selection.provider)
+    if (!provider?.capabilities.models.includes(selection.model)) throw agentModelUnavailable()
+    return { provider, modelId: selection.model }
+  }
+  const provider = config.defaultProvider ? config.providers.get(config.defaultProvider) : undefined
+  return provider ? { provider, modelId: undefined } : undefined
 }
 
 const invalidMessage = (message: string) => new AgentRequestError(400, 'INVALID_BODY', message)
@@ -76,7 +90,7 @@ export function createAgentRuntime(options: AgentRuntimeOptions) {
   const scopeKey = ({ dramaId, userId, sessionId }: AgentSessionScope) => JSON.stringify([dramaId, userId, sessionId])
 
   function createTools(
-    input: AgentExecutionContext & { storyboardReview?: { provider: AgentLlmProvider; signal: AbortSignal } },
+    input: AgentExecutionContext & { storyboardReview?: { provider: AgentLlmProvider; modelId: string | undefined; signal: AbortSignal } },
     agentMessageId: string,
     instruction?: string,
     cameraStudio?: CameraAgentExecutor,
@@ -105,7 +119,9 @@ export function createAgentRuntime(options: AgentRuntimeOptions) {
       } : {}),
       ...(cameraStudio ? { cameraStudio } : {}),
       executeScript: input.storyboardReview
-        ? withStoryboardLightingReview(execute, input.storyboardReview.provider, scope, input.storyboardReview.signal)
+        ? withStoryboardLightingReview(
+            execute, input.storyboardReview.provider, scope, input.storyboardReview.signal, input.storyboardReview.modelId,
+          )
         : execute,
     })
   }
@@ -123,11 +139,14 @@ export function createAgentRuntime(options: AgentRuntimeOptions) {
       const transcript = await sessions.getMessages(dramaId, userId, sessionId)
       if (transcript === null) throw new AgentRequestError(404, 'SESSION_NOT_FOUND', 'agent session not found')
 
-      const { defaultProvider, providers: registry } = providers()
-      const provider = input.modelProvider ?? (defaultProvider ? registry.get(defaultProvider) : undefined)
-      if (!provider) {
+      const selected = input.modelProvider
+        ? { provider: input.modelProvider, modelId: undefined }
+        : selectAgentModel(await providers(), input.modelSelection)
+      if (input.signal?.aborted) return
+      if (!selected) {
         throw new AgentRequestError(400, 'PROVIDER_NOT_CONFIGURED', 'no agent LLM provider is configured (set DEEPSEEK_API_KEY, OPENAI_API_KEY, ANTHROPIC_API_KEY, KIMI_API_KEY, OPENCODE_GO_API_KEY or MAGPIE_API_KEY)')
       }
+      const { provider, modelId } = selected
       const validation = await safeValidateUIMessages({ messages: [input.message] })
       const userMessage = validation.success ? validation.data[0] : undefined
       if (!userMessage?.id || userMessage.role !== 'user') throw invalidMessage('a valid user message is required')
@@ -169,7 +188,7 @@ export function createAgentRuntime(options: AgentRuntimeOptions) {
       const controller = new AbortController()
       const signal = input.signal ? AbortSignal.any([input.signal, controller.signal]) : controller.signal
       const tools = {
-        ...createTools({ ...input, ...(autoStoryboard && { storyboardReview: { provider, signal } }) }, agentMessageId, instruction, cameraStudio, (progress) => reportPdfProgress?.(progress)),
+        ...createTools({ ...input, ...(autoStoryboard && { storyboardReview: { provider, modelId, signal } }) }, agentMessageId, instruction, cameraStudio, (progress) => reportPdfProgress?.(progress)),
         ...(cameraPreview && { preview_camera_studio_frames: cameraPreview.tool }),
       }
       // Supply the packaged instructions before the first model step, including on retry.
@@ -180,7 +199,7 @@ export function createAgentRuntime(options: AgentRuntimeOptions) {
           })
         : []
       const result = streamText({
-        model: provider.model(undefined, scope),
+        model: provider.model(modelId, scope),
         ...(provider.providerOptions ? { providerOptions: provider.providerOptions } : {}),
         system: [
           buildAgentSystemPrompt(skillsDir, locale, profile.name),

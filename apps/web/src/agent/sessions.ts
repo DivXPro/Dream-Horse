@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { toast } from 'sonner'
 import { useTranslation } from '@/i18n/index.js'
-import type { AgentClientConfig, AgentSessionDto, AgentSessionPatch } from './api.js'
+import type { AgentClientConfig, AgentModelSelection, AgentSessionDto, AgentSessionPatch } from './api.js'
 import { createAgentSession, listAgentSessions, updateAgentSession } from './api.js'
 
 /**
@@ -107,8 +107,8 @@ export function useAgentSessions(cfg: AgentClientConfig) {
   // Materialize a session WITHOUT activating it. ChatPanel calls this when the
   // first message of a fresh chat is sent; switching the panel here would
   // remount it mid-stream and abort the request.
-  const materialize = useCallback(async () => {
-    const { session } = await createAgentSession(cfg)
+  const materialize = useCallback(async (modelSelection?: AgentModelSelection) => {
+    const { session } = await createAgentSession(cfg, modelSelection)
     setSessions((prev) => [session, ...prev])
     return session
   }, [cfg])
@@ -131,13 +131,12 @@ export function useAgentSessions(cfg: AgentClientConfig) {
     )
   }, [])
 
-  /** Merge a server-updated session (e.g. an AI title) without disturbing order. */
-  const upsert = useCallback((session: AgentSessionDto) => {
+  const upsert = useCallback((session: AgentSessionDto, fields: Partial<AgentSessionDto>) => {
     setSessions((prev) => {
       const index = prev.findIndex((item) => item.id === session.id)
       if (index === -1) return [session, ...prev]
       const next = prev.slice()
-      next[index] = session
+      next[index] = { ...prev[index]!, ...fields }
       return next
     })
   }, [])
@@ -162,7 +161,11 @@ export function useAgentSessions(cfg: AgentClientConfig) {
       )
       try {
         const { session } = await updateAgentSession(cfg, sessionId, patch)
-        upsert(session)
+        upsert(session, {
+          ...(patch.title !== undefined ? { title: session.title } : {}),
+          ...(patch.pinned !== undefined ? { pinnedAt: session.pinnedAt } : {}),
+          ...(patch.archived !== undefined ? { archivedAt: session.archivedAt } : {}),
+        })
         // Only leave the transcript after the server confirms the archive:
         // a failed request should not strand the user on a blank conversation.
         if (patch.archived === true && (panel.id === sessionId || activeId === sessionId)) {

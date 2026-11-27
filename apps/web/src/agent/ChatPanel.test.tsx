@@ -237,6 +237,26 @@ describe('ChatPanel', () => {
     expect(chatCalls).toBe(2)
   })
 
+  test.each([
+    {
+      name: 'missing provider',
+      response: () => jsonResponse({ error: { code: 'PROVIDER_NOT_CONFIGURED', message: 'no provider configured' } }, 400),
+      message: /在设置页配置 Agent 大模型/,
+    },
+  ])('explains a chat failure caused by $name', async ({ response, message }) => {
+    renderPanel(async (input) => {
+      const url = String(input)
+      if (url.endsWith('/agent/chat')) return response()
+      if (url.endsWith('/messages')) return jsonResponse({ messages: [] })
+      if (url.endsWith('/attachments')) return jsonResponse({ attachments: [] })
+      return jsonResponse({}, 404)
+    })
+    await screen.findByText(/我是梦马/)
+    typeAndSend('你好')
+    expect(await screen.findByText(message)).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '重试' })).toBeInTheDocument()
+  })
+
   test('服务端工具和最终文本在同一次请求完成', async () => {
     let chatCalls = 0
     const fetchFn = vi.fn(async (input: RequestInfo | URL) => {

@@ -10,6 +10,14 @@ function echoEngine(id: OcrEngine['id'], text: (page: number) => string | null):
   return { id, async recognize(pages: OcrPage[]) { return pages.map((p) => text(p.pageNumber)) } }
 }
 
+function deferred() {
+  let resolve!: () => void
+  const promise = new Promise<void>((done) => {
+    resolve = done
+  })
+  return { promise, resolve }
+}
+
 test('returns the text layer without invoking OCR', async () => {
   const engine = echoEngine('vision', () => 'SHOULD NOT RUN')
   const result = await extractPdfText(pdfWithText('Titanic by James Cameron'), { engines: [engine] })
@@ -92,8 +100,8 @@ test('renders a scan without encoding PNGs on the host thread', async () => {
 })
 
 test('an aborted queued PDF settles while the active PDF still owns the worker slot', async () => {
-  const entered = Promise.withResolvers<void>()
-  const release = Promise.withResolvers<void>()
+  const entered = deferred()
+  const release = deferred()
   const first = extractPdfText(scannedPdf(1), { engines: [{
     id: 'vision',
     async recognize() {

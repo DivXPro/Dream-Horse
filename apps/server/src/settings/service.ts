@@ -467,16 +467,46 @@ export class ProviderSettingsService {
     return isMagpieEnabled(this.options.env)
   }
 
+  async agentChatProviders(config: AgentLlmEnvConfig): Promise<AgentLlmEnvConfig> {
+    const { providers } = config
+    const magpie = providers.get('magpie')
+    if (!magpie || !this.magpieEnabled || this.isMagpieAdded()) return config
+    const defaultModel = magpie.capabilities.models[0]
+    const { models } = await this.magpieCatalog()
+    if (config.providers !== providers || models.some(({ id }) => id === defaultModel)) {
+      return config
+    }
+    const available = new Map(providers)
+    available.delete('magpie')
+    const defaultProvider = config.defaultProvider === 'magpie' ? available.keys().next().value : config.defaultProvider
+    return { providers: available, ...(defaultProvider ? { defaultProvider } : {}) }
+  }
+
   defaultCustomAgentProvider(): CustomAgentLlmProviderConfig | undefined {
     const { defaultProvider } = this.current.agentLlm
-    if (defaultProvider === undefined) return undefined
-    return customProviderConfig(defaultProvider, this.settings.agentLlm?.providers?.[defaultProvider])
+    return defaultProvider ? this.customAgentProvider(defaultProvider) : undefined
+  }
+
+  customAgentProvider(id: string): CustomAgentLlmProviderConfig | undefined {
+    if (!this.current.agentLlm.providers.has(id)) return undefined
+    return customProviderConfig(id, this.settings.agentLlm?.providers?.[id])
   }
 
   magpieCatalog() {
     const override = this.settings.agentLlm?.providers?.['magpie']
     const baseUrl = override?.baseUrl || this.options.env['MAGPIE_BASE_URL'] || MAGPIE_DEFAULT_BASE_URL
     return discoverMagpie(baseUrl, override?.apiKey || this.options.env['MAGPIE_API_KEY'])
+  }
+
+  private isMagpieAdded(): boolean {
+    const { env } = this.options
+    const settings = this.settings.agentLlm
+    const override = settings?.providers?.['magpie']
+    return override?.added ?? Boolean(
+      env['MAGPIE_API_KEY'] || env['MAGPIE_BASE_URL']?.trim() || env['AGENT_MAGPIE_MODEL']?.trim() ||
+      env['AGENT_LLM_DEFAULT_PROVIDER'] === 'magpie' || settings?.defaultProvider === 'magpie' ||
+      (override && Object.keys(override).length > 0)
+    )
   }
 
   async customProviderProbe(input: unknown, signal: AbortSignal): Promise<CustomProviderProbe> {

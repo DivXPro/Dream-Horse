@@ -12,6 +12,7 @@ export function withStoryboardLightingReview(
   provider: AgentLlmProvider,
   scope: AgentLlmSessionScope,
   signal: AbortSignal,
+  modelId?: string,
 ): ScriptToolExecutor {
   return async (name, input) => {
     if (name !== 'create_storyboard_shots') return execute(name, input)
@@ -21,7 +22,7 @@ export function withStoryboardLightingReview(
     if (!scene) throw new Error('Storyboard review: scene not found in episode')
     const existing = await execute('get_shots_by_scene', { sceneId }) as { shots: Shot[] }
     const review = await generateText({
-      model: provider.model(undefined, scope),
+      model: provider.model(modelId, scope),
       ...(provider.providerOptions && { providerOptions: provider.providerOptions }),
       system: reviewInstruction,
       prompt: JSON.stringify({ scene, precedingShot: existing.shots.at(-1)?.description, proposedShots: shots }),

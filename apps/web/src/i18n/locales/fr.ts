@@ -277,6 +277,9 @@ export const fr: typeof zhCN = {
     chat: {
       greeting: 'Je suis DreamHorse, votre partenaire de création. Ensemble, nous pouvons étoffer vos histoires, affiner les personnages, retravailler les scènes et les dialogues et concevoir les storyboards et les plans.',
       connectionError: 'Connexion interrompue. Réessayez.',
+      chooseModel: 'Choisir un modèle',
+      modelUnavailable: 'Ce modèle est indisponible. Choisissez-en un autre.',
+      modelUpdateFailed: 'Impossible d’enregistrer le modèle choisi. Réessayez.',
       attachmentFallback: 'Pièce jointe',
       loadSession: 'Chargement de la conversation…',
       newConversation: 'Nouvelle conversation',

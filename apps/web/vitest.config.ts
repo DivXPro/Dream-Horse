@@ -6,6 +6,9 @@ export default defineConfig({
     dedupe: ['react', 'react-dom', 'three', '@react-three/fiber', '@dreamerbird/core'],
     alias: {
       '@': fileURLToPath(new URL('./src', import.meta.url)),
+      '@dreamloom/script-core/camera-agent': fileURLToPath(
+        new URL('../../packages/script-core/src/camera-agent.ts', import.meta.url),
+      ),
       '@dreamloom/script-core': fileURLToPath(
         new URL('../../packages/script-core/src/index.ts', import.meta.url),
       ),

@@ -1,4 +1,5 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import { createUIMessageStreamResponse } from 'ai'
 import type { UIMessageChunk } from 'ai'
@@ -552,6 +553,74 @@ describe('PiChat', () => {
     fireEvent.click(screen.getByRole('button', { name: /梦马/ }))
     await waitFor(() => expect(screen.getByText(/未配置模型/).id).toBeDefined())
     expect(screen.getByText(/DEEPSEEK_API_KEY \/ OPENAI_API_KEY \/ ANTHROPIC_API_KEY \/ KIMI_API_KEY/)).toBeDefined()
+  })
+
+  test('remembers the model picked before the first message and lets the user switch it afterward', async () => {
+    const user = userEvent.setup()
+    const baseSession = makeSession('model-session', '模型会话', Date.now())
+    let savedSession: AgentSessionDto | undefined
+    const fetchFn = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input)
+      if (url.endsWith('/providers')) return jsonResponse({
+        defaultProvider: 'default',
+        providers: [
+          { id: 'alternate', label: 'Alternate provider', capabilities: { models: ['alternate-model'], toolCalling: true } },
+          { id: 'default', label: 'Default provider', capabilities: { models: ['default-model', 'secondary-model'], toolCalling: true } },
+        ],
+      })
+      if (url.endsWith('/sessions') && init?.method !== 'POST') {
+        return jsonResponse({ sessions: savedSession ? [savedSession] : [] })
+      }
+      if (init?.method && (url.endsWith('/sessions') || url.endsWith('/sessions/model-session'))) {
+        const { modelSelection } = JSON.parse(String(init.body))
+        savedSession = { ...baseSession, ...modelSelection, modelSelection }
+        return jsonResponse({ session: savedSession })
+      }
+      if (url.endsWith('/agent/chat')) return sseResponse([{ type: 'finish', finishReason: 'stop' }])
+      if (url.endsWith('/messages')) return jsonResponse({ messages: [] })
+      if (url.endsWith('/attachments')) return jsonResponse({ attachments: [] })
+      return jsonResponse({}, 404)
+    })
+    const panel = (
+      <AppRuntimeContext.Provider value={makeRuntime(fetchFn)}>
+        <PiChat />
+      </AppRuntimeContext.Provider>
+    )
+    const { unmount } = render(panel)
+    fireEvent.click(screen.getByRole('button', { name: '梦马' }))
+    const picker = await screen.findByRole('combobox', { name: '选择模型' })
+    expect(picker).toHaveTextContent('default-model')
+    await user.click(picker)
+    expect(await screen.findByRole('option', { name: 'default-model' })).toHaveAttribute('aria-selected', 'true')
+    expect(screen.queryByRole('option', { name: '使用默认模型' })).not.toBeInTheDocument()
+    await user.click(await screen.findByRole('option', { name: 'alternate-model' }))
+    expect(picker).toHaveTextContent('alternate-model')
+    expect(fetchFn.mock.calls.some(([, init]) => init?.method === 'POST')).toBe(false)
+
+    fireEvent.change(screen.getByPlaceholderText(/让梦马帮你/), { target: { value: '写一场戏' } })
+    fireEvent.click(screen.getByRole('button', { name: '发送' }))
+    await waitFor(() => expect(fetchFn).toHaveBeenCalledWith(
+      '/api/dramas/dreamloom/agent/sessions',
+      expect.objectContaining({ method: 'POST', body: '{"modelSelection":{"provider":"alternate","model":"alternate-model"}}' }),
+    ))
+    await screen.findByRole('button', { name: '发送' })
+    expect(picker).toHaveTextContent('alternate-model')
+    await user.click(picker)
+    expect(await screen.findByRole('option', { name: 'alternate-model' })).toHaveAttribute('aria-selected', 'true')
+    const defaultOption = screen.getByRole('option', { name: 'default-model' })
+    expect(defaultOption).toHaveAttribute('aria-selected', 'false')
+    await user.click(defaultOption)
+    await waitFor(() => expect(picker).toHaveTextContent('default-model'))
+    expect(fetchFn).toHaveBeenCalledWith(
+      '/api/dramas/dreamloom/agent/sessions/model-session',
+      expect.objectContaining({ method: 'PATCH', body: '{"modelSelection":null}' }),
+    )
+    unmount()
+    render(panel)
+    fireEvent.click(screen.getByRole('button', { name: '梦马' }))
+    const restored = await screen.findByRole('combobox', { name: '选择模型' })
+    await user.click(restored)
+    expect(await screen.findByRole('option', { name: 'default-model' })).toHaveAttribute('aria-selected', 'true')
   })
 
   test('收到自动提示词后展开面板并通过当前会话发送', async () => {

@@ -280,6 +280,9 @@ export const ru: typeof zhCN = {
     chat: {
       greeting: 'Я DreamHorse — ваш творческий партнёр. Вместе разберём сюжет, доработаем персонажей, поправим сцены и диалоги, придумаем раскадровку и кадры.',
       connectionError: 'Соединение прервано. Повторите попытку.',
+      chooseModel: 'Выбрать модель',
+      modelUnavailable: 'Эта модель недоступна. Выберите другую модель.',
+      modelUpdateFailed: 'Не удалось сохранить выбор модели. Повторите попытку.',
       attachmentFallback: 'Вложение',
       loadSession: 'Загрузка диалога…',
       newConversation: 'Новый диалог',

@@ -18,11 +18,11 @@ type V3StreamPart = Awaited<ReturnType<MockLanguageModelV3['doStream']>>['stream
 let app: FastifyInstance
 let tmp: string
 
-function mockProvider(): AgentLlmProvider {
+function mockProvider(id = 'mock', models = ['mock-1']): AgentLlmProvider {
   return {
-    id: 'mock',
-    capabilities: { models: ['mock-1'], toolCalling: true },
-    model: () =>
+    id,
+    capabilities: { models, toolCalling: true },
+    model: (modelId = models[0]) =>
       new MockLanguageModelV3({
         doGenerate: async () => ({
           content: [{ type: 'text', text: '第二集自动分镜' }],
@@ -37,7 +37,7 @@ function mockProvider(): AgentLlmProvider {
           stream: simulateReadableStream({
             chunks: [
               { type: 'text-start', id: 't1' },
-              { type: 'text-delta', id: 't1', delta: '你好,我是梦马' },
+              { type: 'text-delta', id: 't1', delta: modelId === 'mock-1' ? '你好,我是梦马' : `${id}/${modelId}` },
               { type: 'text-end', id: 't1' },
               {
                 type: 'finish',
@@ -59,7 +59,13 @@ beforeAll(async () => {
   app = await buildServer({
     dbPath: join(tmp, 'app.db'),
     assetStorage: createLocalObjectStorage(join(tmp, 'assets')),
-    agentLlm: { providers: new Map([['mock', mockProvider()]]), defaultProvider: 'mock' },
+    agentLlm: {
+      providers: new Map([
+        ['mock', mockProvider()],
+        ['alternate', mockProvider('alternate', ['first-model', 'second-model'])],
+      ]),
+      defaultProvider: 'mock',
+    },
   })
   await registerTestDramas(app, [WS])
 })
@@ -74,6 +80,34 @@ describe('agent routes', () => {
     expect(res.statusCode).toBe(200)
     expect(res.json().defaultProvider).toBe('mock')
     expect(res.json().providers[0].capabilities.toolCalling).toBe(true)
+  })
+
+  test('uses a session model selection and returns to the default when cleared', async () => {
+    const agentUrl = `/api/dramas/${WS}/agent`
+    const created = await app.inject({ method: 'POST', url: `${agentUrl}/sessions` })
+    const { session } = created.json()
+    const sessionUrl = `${agentUrl}/sessions/${session.id}`
+    const selectModel = (modelSelection: { provider: string; model: string } | null) =>
+      app.inject({ method: 'PATCH', url: sessionUrl, payload: { modelSelection } })
+    const chat = (id: string) => app.inject({
+      method: 'POST', url: `${agentUrl}/chat`,
+      payload: { sessionId: session.id, messages: [{ id, role: 'user', parts: [{ type: 'text', text: '你好' }] }] },
+    })
+
+    const selection = { provider: 'alternate', model: 'second-model' }
+    const updated = await selectModel(selection)
+    expect(updated.statusCode).toBe(200)
+    expect(updated.json().session).toMatchObject({ ...selection, modelSelection: selection })
+    const invalid = await selectModel({ provider: 'mock', model: 'second-model' })
+    expect(invalid.statusCode).toBe(400)
+    expect(invalid.json().error.code).toBe('AGENT_MODEL_UNAVAILABLE')
+    const turn = await chat('chosen-model')
+    expect(turn.statusCode).toBe(200)
+    expect(turn.body).toContain('alternate/second-model')
+
+    const reset = await selectModel(null)
+    expect(reset.json().session.modelSelection).toBeNull()
+    expect((await chat('default-model')).body).toContain('你好,我是梦马')
   })
 
   test('session lifecycle: create → put/get messages → rename/pin/archive', async () => {

@@ -1,5 +1,16 @@
 import { isDramaContentLanguage } from '@dreamloom/script-core'
+import { z } from 'zod'
 import { AgentRequestError } from './runtime.js'
+
+const modelSelectionSchema = z.object({ provider: z.string().min(1), model: z.string().min(1) }).nullish()
+
+export function parseAgentModelSelection(value: unknown) {
+  const result = modelSelectionSchema.safeParse(value)
+  if (!result.success) {
+    throw new AgentRequestError(400, 'INVALID_BODY', 'modelSelection must contain a provider and model')
+  }
+  return result.data
+}
 
 export function parseAgentChatBody(payload: unknown) {
   const body = payload as {
