@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { createId } from '@dreamloom/script-core'
+import { autoStoryboardGroupId, createId } from '@dreamloom/script-core'
 import { ArrowsOut as Maximize2, Plus, Sparkle as Sparkles } from '@phosphor-icons/react'
 import type { EpisodeId, SceneId, ShotId } from '@dreamloom/script-core'
 import { useScriptProjection, timeOfDayLabel, useScriptLanguage } from '@dreamloom/script-react'
@@ -173,7 +173,7 @@ export function StoryboardView({
                                     type: 'data-resource-ref',
                                     data: {
                                       role: 'context',
-                                      groupId: `auto-storyboard:${scene.sceneId}`,
+                                      groupId: autoStoryboardGroupId(scene.sceneId),
                                       ref: {
                                         v: 1,
                                         kind: 'storyboard',

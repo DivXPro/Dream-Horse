@@ -1,8 +1,8 @@
 ---
 name: storyboarding
-description: Use when 用户要求自动分镜、设计或修改剧作场次镜头、管理制片胶片分镜、撰写或润色制片分镜提示词、设计动态运镜或场间转场、估算分镜时长、评审镜头语言，或准备镜头级分镜图。 / Use for automatic storyboarding, screenplay shot design or revision, production roll shot management, production storyboard prompt writing or refinement, camera movement design, transitions, shot duration estimates, shot review, or shot-level storyboard images.
+description: Use when 用户要求自动分镜、设计或修改剧作场次镜头、管理制片胶片分镜、撰写或润色制片分镜提示词、设计分镜光影、动态运镜或场间转场、估算分镜时长、评审镜头语言，或准备镜头级分镜图。 / Use for automatic storyboarding, screenplay shot design or revision, production roll shot management, production storyboard prompt writing or refinement, lighting design for shots, camera movement design, transitions, shot duration estimates, shot review, or shot-level storyboard images.
 metadata:
-  version: "1.9.0"
+  version: "1.13.0"
 ---
 
 # Automatic Storyboarding
@@ -15,7 +15,8 @@ Turn screenplay scenes into shootable, continuous, story-serving shots. Understa
 
 1. Before designing, revising, or reviewing shots, read [Storyboard Theory and Creative Principles](references/theory.en.md). For moving shots, read [Writing Camera Movement](references/camera-movement.en.md) and describe the opening frame, cue, path, pace, and closing frame in shootable terms.
 2. Start automatic storyboarding with `read_script`. For production, also read the scene’s existing screenplay storyboard as the baseline with `get_shots_by_scene` and inspect the target roll’s current shots and budget with `get_production_rolls_by_scene`. Then determine emotion, perspective, and pacing, and divide narrative beats by objective changes, power reversals, or emotional turns.
-3. Map beats to shots and determine framing, angle, movement, lens, and image. When estimating or adjusting durations, read [Estimating Shot Duration](references/shot-timing.en.md). Place actions, dialogue, pauses, and reactions on one timeline and use the picture cut points to set durations. Check the axis, eyelines, camera-angle separation, and character positions. Choose scene transitions per theory (hard cut by default, with at most one memorable transition per scene). For production rolls, budget for the whole line in one roll before choosing cuts within that roll.
+   When establishing scene lighting, choosing a treatment for a genre or visual style, or revising a shot's light, read [Choosing Light for a Storyboard](references/lighting.en.md). Establish the source, the distribution of light, and what must stay readable across the scene. Refine by beat, framing, and style, and write the visible effect into the shot's `description`.
+3. Map beats to shots and determine framing, angle, movement, lens, and image. When estimating or adjusting durations, read [Estimating Shot Duration](references/shot-timing.en.md). Place actions, dialogue, pauses, and reactions on one timeline and use the picture cut points to set durations. Check the axis, eyelines, camera-angle separation, and character positions. Before writing, check the source position, blocking, facing, and lit side across each cut and correct any conflicts. Choose scene transitions per theory (hard cut by default, with at most one memorable transition per scene). For production rolls, budget for the whole line in one roll before choosing cuts within that roll.
 4. Before querying, creating, revising, or deleting shots, or generating shot images, you must read [Storyboard System Operations Guide](references/system-operation.en.md); its field mappings and tool constraints are authoritative.
 5. Use the guidance below when writing a production shot's `description` for a performance or delivering its prompt as text. When the performance is central to the shot, first read [Writing Performances for Production Storyboards](references/acting-performance.en.md), especially for subtext, line delivery, reactions, silent acting, and action carried across a cut.
 6. After writing, verify results against the tool responses; preserve the user's existing substantive shots unless the user explicitly asks for a full-scene re-breakdown.
@@ -37,6 +38,7 @@ Adapted from the acting principles and performance grammar in `ai-acting-directo
 | --- | --- |
 | Discussing shot language, reviewing or designing storyboards | `references/theory.en.md` |
 | Designing, writing, or reviewing moving shots | `references/camera-movement.en.md` |
+| Choosing scene lighting during a breakdown, revising or reviewing shot lighting | `references/lighting.en.md` |
 | Designing scene transitions or shot join methods | Transition chapter of `references/theory.en.md` + "Writing Transitions" in `references/system-operation.en.md` |
 | Automatically splitting shots for a whole scene or part of one | `references/theory.en.md` + `references/system-operation.en.md` + `references/shot-timing.en.md` |
 | Estimating, adjusting, or reviewing shot durations | `references/shot-timing.en.md` |

@@ -34,6 +34,7 @@ export type AgentToolContext = {
   agentApi: AgentApi
   listAssets: AssetCatalog
   executeScript?: ScriptToolExecutor
+  autoStoryboard?: boolean
   cameraStudio?: CameraAgentExecutor
   attachmentContext?: { sessionId: string; ocr: OcrManager; onPdfProgress?: (progress: PdfProgress) => void }
   agentSkillsDir?: URL
@@ -47,7 +48,7 @@ export function buildAgentTools(ctx: AgentToolContext): Record<string, Tool> {
     ...preferenceTools(ctx),
     ...relationTools(ctx),
     ...skillTools(ctx.agentSkillsDir, ctx.locale),
-    ...(ctx.executeScript ? scriptTools(ctx.executeScript, ctx.locale) : {}),
+    ...(ctx.executeScript ? scriptTools(ctx.executeScript, ctx.locale, ctx.autoStoryboard) : {}),
     ...(ctx.attachmentContext
       ? attachmentTools({ ...ctx.attachmentContext, agentApi: ctx.agentApi, locale: ctx.locale })
       : {}),

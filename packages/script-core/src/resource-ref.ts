@@ -107,6 +107,10 @@ export const dramaResourceRefPartSchema = z
 
 export type DramaResourceRefPart = z.infer<typeof dramaResourceRefPartSchema>
 
+export function autoStoryboardGroupId(sceneId: string): string {
+  return `auto-storyboard:${sceneId}`
+}
+
 export function parseDramaResourceRefPart(part: unknown): DramaResourceRefPart | null {
   const parsed = dramaResourceRefPartSchema.safeParse(part)
   return parsed.success ? parsed.data : null

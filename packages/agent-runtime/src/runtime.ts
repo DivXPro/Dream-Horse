@@ -9,9 +9,11 @@ import { AgentAttachmentError } from './agent/attachments/types.js'
 import type { AgentAttachmentLimits, AttachmentScope } from './agent/attachments/types.js'
 import type { AgentLlmEnvConfig, AgentLlmProvider } from './agent/llm/types.js'
 import { buildAgentSystemPrompt, buildContentLanguageDirective, contextSectionHeader } from './agent/prompt.js'
-import { injectAgentReferences } from './agent/references.js'
+import { injectAgentReferences, isAutoStoryboardRequest } from './agent/references.js'
+import { loadAgentSkillDocument } from './agent/skills.js'
 import { ScriptCommandError } from './agent/script-commands.js'
 import { createScriptRunner } from './agent/script-runner.js'
+import { withStoryboardLightingReview } from './agent/storyboard-lighting-review.js'
 import { apiValue } from './agent/tools/api.js'
 import type { AgentApi } from './agent/tools/api.js'
 import { createCameraPreviewTurn } from './agent/tools/camera-preview.js'
@@ -74,17 +76,26 @@ export function createAgentRuntime(options: AgentRuntimeOptions) {
   const scopeKey = ({ dramaId, userId, sessionId }: AgentSessionScope) => JSON.stringify([dramaId, userId, sessionId])
 
   function createTools(
-    input: AgentExecutionContext,
+    input: AgentExecutionContext & { storyboardReview?: { provider: AgentLlmProvider; signal: AbortSignal } },
     agentMessageId: string,
     instruction?: string,
     cameraStudio?: CameraAgentExecutor,
     onPdfProgress?: (progress: PdfProgress) => void,
   ) {
     const { scope, agentApi, listAssets, locale, contentLanguage } = input
+    const execute = bindScriptTools({
+      dramaId: scope.dramaId,
+      agentApi,
+      locale,
+      agentMessageId,
+      ...(instruction ? { instruction } : {}),
+      onHistoryError: input.onHistoryError ?? ((error) => console.error('[agent] script history commit failed:', error)),
+    })
     return buildAgentTools({
       agentApi,
       listAssets,
       locale,
+      ...(input.storyboardReview && { autoStoryboard: true }),
       ...(contentLanguage ? { contentLanguage } : {}),
       ...(skillsDir ? { agentSkillsDir: skillsDir } : {}),
       ...(ocr ? {
@@ -93,14 +104,9 @@ export function createAgentRuntime(options: AgentRuntimeOptions) {
         },
       } : {}),
       ...(cameraStudio ? { cameraStudio } : {}),
-      executeScript: bindScriptTools({
-        dramaId: scope.dramaId,
-        agentApi,
-        locale,
-        agentMessageId,
-        ...(instruction ? { instruction } : {}),
-        onHistoryError: input.onHistoryError ?? ((error) => console.error('[agent] script history commit failed:', error)),
-      }),
+      executeScript: input.storyboardReview
+        ? withStoryboardLightingReview(execute, input.storyboardReview.provider, scope, input.storyboardReview.signal)
+        : execute,
     })
   }
 
@@ -159,17 +165,26 @@ export function createAgentRuntime(options: AgentRuntimeOptions) {
       const cameraPreview = cameraStudio && provider.capabilities.nativeFileMediaTypes?.includes('image/png')
         ? createCameraPreviewTurn(cameraStudio, locale) : undefined
       let reportPdfProgress: ((progress: PdfProgress) => void) | undefined
-      const tools = {
-        ...createTools(input, agentMessageId, instruction, cameraStudio, (progress) => reportPdfProgress?.(progress)),
-        ...(cameraPreview && { preview_camera_studio_frames: cameraPreview.tool }),
-      }
+      const autoStoryboard = isAutoStoryboardRequest(userMessage.parts)
       const controller = new AbortController()
       const signal = input.signal ? AbortSignal.any([input.signal, controller.signal]) : controller.signal
+      const tools = {
+        ...createTools({ ...input, ...(autoStoryboard && { storyboardReview: { provider, signal } }) }, agentMessageId, instruction, cameraStudio, (progress) => reportPdfProgress?.(progress)),
+        ...(cameraPreview && { preview_camera_studio_frames: cameraPreview.tool }),
+      }
+      // Supply the packaged instructions before the first model step, including on retry.
+      const storyboardGuides = autoStoryboard
+        ? ['SKILL.md', 'references/lighting.md'].map((path) => {
+            const doc = loadAgentSkillDocument('storyboarding', path, skillsDir, locale)
+            return `## storyboarding/${doc.path} (v${doc.version})\n\n${doc.content}`
+          })
+        : []
       const result = streamText({
         model: provider.model(undefined, scope),
         ...(provider.providerOptions ? { providerOptions: provider.providerOptions } : {}),
         system: [
           buildAgentSystemPrompt(skillsDir, locale, profile.name),
+          ...storyboardGuides,
           ...(context ? [`## ${contextSectionHeader(locale)}\n\n${context}`] : []),
           ...(contentLanguage ? [buildContentLanguageDirective(locale, contentLanguage)] : []),
           ...(cameraStudio ? [cameraStudioDirective(locale, Boolean(cameraPreview))] : []),
@@ -183,7 +198,7 @@ export function createAgentRuntime(options: AgentRuntimeOptions) {
             if (preview) return { messages: [...initialMessages, ...responseMessages, preview] }
           },
         }),
-        stopWhen: stepCountIs(cameraStudio ? 16 : 10),
+        stopWhen: stepCountIs(cameraStudio || autoStoryboard ? 16 : 10),
         abortSignal: signal,
         maxRetries: 2,
         streamRetries: 2,

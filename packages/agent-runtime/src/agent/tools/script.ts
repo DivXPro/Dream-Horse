@@ -102,7 +102,7 @@ export type ScriptToolExecutor = (name: ScriptCommandName, input: unknown) => Pr
 
 const desc = (name: keyof typeof DESCRIPTIONS, locale: AgentLocale) => pick(DESCRIPTIONS[name], locale)
 
-export function scriptTools(execute: ScriptToolExecutor, locale: AgentLocale): Record<ScriptToolName, Tool> {
+export function scriptTools(execute: ScriptToolExecutor, locale: AgentLocale, autoStoryboard = false): Record<ScriptToolName, Tool> {
   function scriptTool<Input>(name: ScriptToolName, options: { description: string; inputSchema: z.ZodType<Input> }) {
     return tool<Input, unknown, any>({
       ...options,
@@ -283,6 +283,26 @@ export function scriptTools(execute: ScriptToolExecutor, locale: AgentLocale): R
         episodeId: z.string(),
         sceneId: z.string(),
         shots: z.array(z.object({
+          ...(autoStoryboard && {
+            continuity: z.string().trim().min(1).describe(pick({
+              'zh-CN': '场记短注。首镜按场内地标定主光、各人位置和朝向，推得实际受光侧；后镜记录承接上镜的位置、姿态、受光侧及变化的依据。用场内方位。漫射光、空镜按实际情况记。',
+              en: 'A brief continuity note. Establish the source, blocking, facing and lit sides relative to a fixed landmark in the first shot. For each cut record the positions, poses and lit sides carried forward, and what motivates any change. Account for diffuse light or an empty set as appropriate.',
+            }, locale)),
+            lightPath: z.object({
+              litSurface: z.string().trim().min(1).describe(pick({
+                'zh-CN': '按场内位置，从实际光源看，光到达主体哪一面；漫射光或遮挡按实记录。',
+                en: 'From the source, which surface receives light? Account for diffuse light and occlusion.',
+              }, locale)),
+              visibleSurface: z.string().trim().min(1).describe(pick({
+                'zh-CN': '按机位和拍摄方向，实际看见主体哪一面？描述只写入镜的受光效果。',
+                en: 'Give the camera position, view direction and visible surface. Describe only lighting visible in frame.',
+              }, locale)),
+              reflections: z.array(z.string().trim().min(1)).describe(pick({
+                'zh-CN': '每个眼神光、水面反光或反射补光各记一条实际路径：光源、反射面、到镜头或被照面的方向。无则填 []。依据不足就删去对应亮点。',
+                en: 'For each catchlight, water reflection or bounced fill, trace the source, reflecting surface and path to the lens or receiving surface. Use [] when absent. Omit unsupported highlights.',
+              }, locale)),
+            }),
+          }),
           description: z.string().min(1).describe(pick({
             'zh-CN': '可拍的画面描述;角色用 @真名 标记(角色须已在字典中),引用台词用弯引号',
             en: 'Shootable visual description; tag people with @RealName (must exist in the dictionary) and quote dialogue with curly quotes.',

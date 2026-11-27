@@ -114,6 +114,8 @@ type SceneDigest = {
   blocks: { blockId: string; type: string; text: string }[]
 }
 
+export type ReadScriptResult = ReturnType<typeof readScript>
+
 function projectScenes(ctx: Ctx, episodeId: EpisodeId): SceneDigest[] {
   const scenes: SceneDigest[] = []
   for (const node of ctx.session.getEpisodeBlocks(episodeId)) {

@@ -1,6 +1,15 @@
 import { z } from 'zod'
 import type { UIMessage } from 'ai'
-import { parseDramaResourceRefPart } from '@dreamloom/script-core'
+import { autoStoryboardGroupId, parseDramaResourceRefPart } from '@dreamloom/script-core'
+
+export function isAutoStoryboardRequest(parts: UIMessage['parts']): boolean {
+  return parts.some((part) => {
+    if (part.type !== 'data-resource-ref') return false
+    const data = parseDramaResourceRefPart(part)?.data
+    return data?.role === 'context' && data.ref.kind === 'storyboard'
+      && data.groupId === autoStoryboardGroupId(data.ref.id)
+  })
+}
 
 const productionNodeReferenceSchema = z.object({
   type: z.literal('production-node'),
