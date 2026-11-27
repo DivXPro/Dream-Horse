@@ -51,13 +51,15 @@ test('shows the create card when there are no scripts', () => {
   expect(within(grid).getByRole('button', { name: '新建剧目' })).toBeInTheDocument()
 })
 
-test('labels each card with its medium at the top', () => {
+test('labels each card with its medium and language at the top', () => {
   renderPortal(vi.fn(), [
-    { id: 's1', name: '长夜', medium: 'series', createdAt: 1 },
-    { id: 'f1', name: '雾中列车', medium: 'film', createdAt: 2 },
+    { id: 's1', name: '长夜', medium: 'series', primaryLanguage: 'zh-CN', createdAt: 1 },
+    { id: 'f1', name: '雾中列车', medium: 'film', primaryLanguage: 'fr', createdAt: 2 },
   ])
   expect(screen.getByText('剧集')).toBeInTheDocument()
   expect(screen.getByText('电影')).toBeInTheDocument()
+  expect(screen.getByText('简体中文')).toBeInTheDocument()
+  expect(screen.getByText('Français')).toBeInTheDocument()
 })
 
 test('keeps four card slots with only three cards', () => {
@@ -76,6 +78,7 @@ test('opens a script only from the card body', async () => {
   expect(onOpenDrama).toHaveBeenCalledWith('w1')
   fireEvent.click(screen.getByRole('button', { name: '剧目 暗河 操作' }))
   expect(await screen.findByRole('menuitem', { name: '重命名' })).toBeInTheDocument()
+  expect(screen.getByRole('menuitem', { name: '修改语言' })).toBeInTheDocument()
   expect(onOpenDrama).toHaveBeenCalledTimes(1)
 })
 

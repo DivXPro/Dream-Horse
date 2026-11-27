@@ -16,7 +16,7 @@ import {
 } from '@/components/ui/alert-dialog'
 import { deleteDrama, type DramaSummary } from '../dramas/api.js'
 import { RenameDramaDialog } from '../components/RenameDramaDialog.js'
-import { useTranslation } from '@/i18n/index.js'
+import { LANGUAGE_LABELS, useTranslation } from '@/i18n/index.js'
 import { errorText } from '@/i18n/ui-error.js'
 import { MediaLibraryView } from './MediaLibraryView.js'
 
@@ -123,14 +123,22 @@ export function PortalView({
                 <article key={drama.id} role="listitem" className="relative aspect-[3/4] min-w-0 overflow-hidden rounded-l-sm rounded-r-lg border bg-gradient-to-br from-card to-muted shadow-md transition-transform hover:-translate-y-0.5 hover:shadow-lg">
                   <button type="button" aria-label={t('media.portal.openAria', { name: drama.name })} onClick={() => onOpenDrama(drama.id)} className="flex h-full w-full flex-col p-5 text-left">
                     <span aria-hidden="true" className="absolute inset-y-0 left-0 w-1.5 bg-primary/25" />
-                    <span className="flex items-center gap-2 text-muted-foreground">
+                    <span className="flex min-w-0 items-center gap-2 text-muted-foreground">
                       <MediumIcon
                         medium={drama.medium ?? 'series'}
                         className="size-5 shrink-0"
                       />
-                      <span className="text-xs font-medium">
+                      <span className="shrink-0 text-xs font-medium">
                         {(drama.medium ?? 'series') === 'film' ? t('shell.dramas.film') : t('shell.dramas.series')}
                       </span>
+                      {drama.primaryLanguage && (
+                        <>
+                          <span aria-hidden="true" className="h-3 w-px shrink-0 bg-border" />
+                          <span lang={drama.primaryLanguage} className="truncate text-xs font-medium">
+                            {LANGUAGE_LABELS[drama.primaryLanguage]}
+                          </span>
+                        </>
+                      )}
                     </span>
                     <span className="mt-auto pt-8 line-clamp-3 text-lg font-semibold tracking-wide">{drama.name}</span>
                     <span className="mt-2 text-xs text-muted-foreground">{t('media.portal.createdAt', { date: formatCreatedAt(drama.createdAt, i18n.language) })}</span>
@@ -145,7 +153,7 @@ export function PortalView({
                         </DropdownMenuItem>
                         <DropdownMenuItem onClick={() => onEditDramaLanguage(drama)}>
                           <Translate />
-                          {t('dialogs.dramaLanguage.label')}
+                          {t('media.portal.editLanguage')}
                         </DropdownMenuItem>
                         <DropdownMenuItem
                           data-testid="script-delete-item"

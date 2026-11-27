@@ -1864,12 +1864,12 @@ export const ja: typeof zhCN = {
       submit: '作成して開く',
     },
     dramaLanguage: {
-      label: '作品の主要言語',
-      title: '作品の主要言語を設定',
+      label: '言語',
+      title: '言語を設定',
       description: 'エージェントが新たに生成する創作内容、脚本のシーンの選択肢、新しいエピソードの既定のタイトルに使います。',
       placeholder: '言語を選択',
       saving: '保存しています…',
-      saveFailed: '主要言語を保存できませんでした',
+      saveFailed: '言語を保存できませんでした',
     },
     renameDrama: {
       title: 'ドラマ名を変更',
@@ -1941,6 +1941,7 @@ export const ja: typeof zhCN = {
       openAria: 'ドラマ {{name}} を開く',
       actionsAria: 'ドラマ {{name}} の操作',
       rename: '名前を変更',
+      editLanguage: '言語を変更',
       deleteEntry: 'ドラマを削除',
       deleteTitle: 'ドラマを削除',
       deleteDescription:

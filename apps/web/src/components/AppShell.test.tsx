@@ -102,7 +102,7 @@ test('rename updates the catalog and the drama selector from the same state', as
   expect(await screen.findByRole('button', { name: '新暗河' })).toBeInTheDocument()
 })
 
-test('sets the primary language for a legacy drama from its catalog card', async () => {
+test('sets the language for a legacy drama from its catalog card', async () => {
   render(<AppShell />)
   const user = userEvent.setup()
   const actions = await screen.findByRole('button', { name: '剧目 暗河 操作' })
@@ -111,8 +111,8 @@ test('sets the primary language for a legacy drama from its catalog card', async
   )
   try {
     await user.click(actions)
-    await user.click(await screen.findByRole('menuitem', { name: '剧目主语言' }))
-    const picker = screen.getByRole('combobox', { name: '剧目主语言' })
+    await user.click(await screen.findByRole('menuitem', { name: '修改语言' }))
+    const picker = screen.getByRole('combobox', { name: '语言' })
     expect(picker).toHaveTextContent('选择语言')
     expect(screen.getByRole('button', { name: '保存' })).toBeDisabled()
     await user.click(picker)
@@ -126,14 +126,14 @@ test('sets the primary language for a legacy drama from its catalog card', async
       body: JSON.stringify({ primaryLanguage: 'fr' }),
     })
     await user.click(actions)
-    await user.click(await screen.findByRole('menuitem', { name: '剧目主语言' }))
-    expect(screen.getByRole('combobox', { name: '剧目主语言' })).toHaveTextContent('Français')
+    await user.click(await screen.findByRole('menuitem', { name: '修改语言' }))
+    expect(screen.getByRole('combobox', { name: '语言' })).toHaveTextContent('Français')
   } finally {
     fetchMock.mockRestore()
   }
 })
 
-test('applying a new primary language in the workspace localizes the next episode title', async () => {
+test('applying a new language in the workspace localizes the next episode title', async () => {
   location.hash = '#/dramas/dreamloom/episodes/episode_001'
   const runtime = createTestRuntime()
   runtime.session = createDramaSession(runtime.session.exportSnapshot(), 'ja')
@@ -145,8 +145,8 @@ test('applying a new primary language in the workspace localizes the next episod
   )
   try {
     await user.click(dramaSelector)
-    await user.click(await screen.findByRole('menuitem', { name: '剧目主语言' }))
-    const picker = screen.getByRole('combobox', { name: '剧目主语言' })
+    await user.click(await screen.findByRole('menuitem', { name: '语言' }))
+    const picker = screen.getByRole('combobox', { name: '语言' })
     expect(picker).toHaveTextContent('日本語')
     await user.click(picker)
     await user.click(await screen.findByRole('option', { name: 'Français' }))

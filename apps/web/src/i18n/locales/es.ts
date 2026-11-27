@@ -1910,12 +1910,12 @@ export const es: typeof zhCN = {
       submit: 'Crear y abrir',
     },
     dramaLanguage: {
-      label: 'Idioma principal',
-      title: 'Configurar el idioma principal',
+      label: 'Idioma',
+      title: 'Configurar el idioma',
       description: 'Se usa para el contenido nuevo generado por el agente, las opciones de escena del guion y los títulos predeterminados de los episodios nuevos.',
       placeholder: 'Elegir un idioma',
       saving: 'Guardando…',
-      saveFailed: 'No se pudo guardar el idioma principal',
+      saveFailed: 'No se pudo guardar el idioma',
     },
     renameDrama: {
       title: 'Cambiar el nombre del proyecto',
@@ -1987,6 +1987,7 @@ export const es: typeof zhCN = {
       openAria: 'Abrir el proyecto {{name}}',
       actionsAria: 'Acciones del proyecto {{name}}',
       rename: 'Cambiar nombre',
+      editLanguage: 'Cambiar idioma',
       deleteEntry: 'Eliminar proyecto',
       deleteTitle: 'Eliminar proyecto',
       deleteDescription:

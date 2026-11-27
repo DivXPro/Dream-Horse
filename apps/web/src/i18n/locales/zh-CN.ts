@@ -1801,12 +1801,12 @@ export const zhCN = {
       submit: '创建并进入',
     },
     dramaLanguage: {
-      label: '剧目主语言',
-      title: '设置剧目主语言',
+      label: '语言',
+      title: '设置语言',
       description: '用于 Agent 新生成的创作内容、剧本场景选项和新集的默认名称。',
       placeholder: '选择语言',
       saving: '保存中…',
-      saveFailed: '剧目主语言保存失败',
+      saveFailed: '语言保存失败',
     },
     renameDrama: {
       title: '重命名剧目',
@@ -1878,6 +1878,7 @@ export const zhCN = {
       openAria: '打开剧目 {{name}}',
       actionsAria: '剧目 {{name}} 操作',
       rename: '重命名',
+      editLanguage: '修改语言',
       deleteEntry: '删除剧目',
       deleteTitle: '删除剧目',
       deleteDescription:

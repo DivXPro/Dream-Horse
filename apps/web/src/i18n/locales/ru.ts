@@ -1868,12 +1868,12 @@ export const ru: typeof zhCN = {
       submit: 'Создать и открыть',
     },
     dramaLanguage: {
-      label: 'Основной язык',
-      title: 'Установить основной язык',
+      label: 'Язык',
+      title: 'Установить язык',
       description: 'Этот язык используется для новых материалов агента, параметров сцен сценария и названий новых эпизодов по умолчанию.',
       placeholder: 'Выберите язык',
       saving: 'Сохранение…',
-      saveFailed: 'Не удалось сохранить основной язык',
+      saveFailed: 'Не удалось сохранить язык',
     },
     renameDrama: {
       title: 'Переименовать драму',
@@ -1945,6 +1945,7 @@ export const ru: typeof zhCN = {
       openAria: 'Открыть драму {{name}}',
       actionsAria: 'Действия с драмой {{name}}',
       rename: 'Переименовать',
+      editLanguage: 'Изменить язык',
       deleteEntry: 'Удалить драму',
       deleteTitle: 'Удалить драму',
       deleteDescription:

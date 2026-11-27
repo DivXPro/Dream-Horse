@@ -9,5 +9,5 @@
 - 新增语言时要同时补:语言包 `locales/<lang>.ts`(`typeof zhCN` 卡结构)、
   `SUPPORTED_LOCALES`、`LANGUAGE_LABELS`/`LANGUAGE_FLAGS`、`script-react` 的编辑器
   字典与枚举域文案、以及 `locales/all-locales.test.ts`(结构/插值/数组长度/漏翻走查)。
-- Agent 通过 `Accept-Language` 识别界面语言，按该语言交流并生成会话标题。新建剧目时以界面语言预选剧目主语言，保存后的主语言用于创作产物、默认集名和场标题选项。旧剧目的创作语言仍可通过剧本文本识别。模型使用的指南和工具描述可回落到英文，技能文档沿用原文。
+- Agent 通过 `Accept-Language` 识别界面语言，按该语言交流并生成会话标题。新建剧目时以界面语言预选语言，保存后的语言用于创作产物、默认集名和场标题选项。旧剧目的创作语言仍可通过剧本文本识别。模型使用的指南和工具描述可回落到英文，技能文档沿用原文。
 - 组件侧统一从 `@/i18n` 取 `useTranslation` / `Trans`,不要直接依赖 `react-i18next` 的全局默认实例。
