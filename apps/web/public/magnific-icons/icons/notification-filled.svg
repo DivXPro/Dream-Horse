@@ -1,0 +1,3 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 24 24" width="24" height="24" fill="currentColor" aria-hidden="true" data-icon-name="notification-filled">
+<g clip-path="url(#notification-filled_a)"><path fill="currentColor" d="M21.99 13.453c-.84-1.06-1.506-1.894-1.506-3.703v-.066c0-2.273-.88-4.41-2.484-6.014a8.4 8.4 0 0 0-4.828-2.41v-.088a1.172 1.172 0 0 0-2.344 0v.084c-4.125.577-7.312 4.167-7.312 8.494 0 1.805-.666 2.644-1.505 3.703C1.069 14.64 0 15.984 0 18.61v.061a3.053 3.053 0 0 0 3.047 2.986h6.61a2.345 2.345 0 0 0 4.687 0h6.61A3.053 3.053 0 0 0 24 18.67v-.06c0-2.626-1.069-3.97-2.01-5.157"/></g><defs><clipPath id="notification-filled_a"><path fill="currentColor" d="M0 0h24v24H0z"/></clipPath></defs>
+</svg>

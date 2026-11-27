@@ -1,0 +1,3 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 24 24" width="24" height="24" fill="currentColor" aria-hidden="true" data-icon-name="collapse">
+<g fill="currentColor" clip-path="url(#collapse_a)"><path d="M21.656 1.172a1.172 1.172 0 0 1 2.344 0v21.656a1.172 1.172 0 0 1-2.344 0zM4.003 10.828h13.669a1.172 1.172 0 0 1 0 2.344H4.003l1.978 1.978a1.171 1.171 0 0 1-.83 2.001c-.3 0-.6-.112-.83-.342L.343 12.83a1.17 1.17 0 0 1 0-1.659l3.98-3.98a1.173 1.173 0 1 1 1.66 1.66z"/></g><defs><clipPath id="collapse_a"><path fill="currentColor" d="M0 0h24v24H0z"/></clipPath></defs>
+</svg>
