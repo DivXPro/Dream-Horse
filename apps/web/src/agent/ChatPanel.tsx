@@ -8,7 +8,7 @@ import { toast } from 'sonner'
 import { Select, SelectContent, SelectGroup, SelectItem, SelectLabel, SelectTrigger } from '@/components/ui/select'
 import { useTranslation } from '@/i18n/index.js'
 import { cn } from '@/lib/utils'
-import { parseDramaResourceRefPart, resourceRefFromProductionNode } from '@dreamloom/script-core'
+import { parseDramaResourceRefPart, parseScriptTaskPart, resourceRefFromProductionNode } from '@dreamloom/script-core'
 import type { DramaResourceTarget, EpisodeId } from '@dreamloom/script-core'
 import { parseHash, useHashRoute } from '../router.js'
 import { useAppRuntime } from '../runtime.js'
@@ -19,6 +19,7 @@ import type { AgentAttachmentDto, DraftAttachment } from './attachment-api.js'
 import { AttachmentChips } from './AttachmentChips.js'
 import { ChangeCard } from './activity/ChangeCard.js'
 import { ChangeCardGroup } from './activity/ChangeCardGroup.js'
+import type { ScriptTaskInterruption } from './activity/ScriptTaskCard.js'
 import {
   requestDiff,
   requestHideDiff,
@@ -266,6 +267,7 @@ function ChatSurface({
   const [sessionChangeBatches, setSessionChangeBatches] = useState(initialChangeBatches)
   const [scriptRevision, setScriptRevision] = useState(0)
   const [pdfProgress, setPdfProgress] = useState<PdfProgress | null>(null)
+  const [taskInterruptions, setTaskInterruptions] = useState<ReadonlyMap<string, ScriptTaskInterruption>>(() => new Map())
   const chat = useChat({
     messages: initialMessages,
     transport: new DefaultChatTransport({
@@ -324,8 +326,11 @@ function ChatSurface({
     onError: (error) => {
       if (error.message === 'AGENT_TRANSCRIPT_SAVE_FAILED') toast.error(t('agent.chat.saveFailed'))
     },
-    onFinish: async ({ message, finishReason, isAbort, isError }) => {
+    onFinish: async ({ message, finishReason, isAbort, isError, isDisconnect }) => {
       setPdfProgress(null)
+      if ((isAbort || isDisconnect) && message.parts.some((part) => part.type === 'data-script-task')) {
+        setTaskInterruptions((previous) => new Map(previous).set(message.id, isAbort ? 'stopped' : 'disconnected'))
+      }
       if (runtime.syncScript) {
         try {
           await runtime.syncScript()
@@ -350,6 +355,9 @@ function ChatSurface({
   })
 
   const busy = chat.status === 'submitted' || chat.status === 'streaming'
+  const scriptTaskRunning = busy && chat.messages.at(-1)?.parts.some(
+    (part) => part.type === 'data-script-task' && parseScriptTaskPart(part)?.data.status === 'running',
+  )
   const defaultProvider = providerCatalog?.providers.find(({ id }) => id === providerCatalog.defaultProvider)
   const defaultModel = defaultProvider?.capabilities.models[0]
   const selectedProvider = modelSelection
@@ -902,6 +910,7 @@ function ChatSurface({
         attachments={knownAttachments}
         status={chat.status}
         errorMessage={chat.error && t(chatErrorKey(chat.error.message))}
+        taskInterruptions={taskInterruptions}
         {...(!modelBlocked && { onRetry: () => void chat.regenerate(), onEditMessage: editMessage })}
         onResourceNavigate={onResourceNavigate}
         renderAfterMessage={(message) => {
@@ -926,7 +935,7 @@ function ChatSurface({
             dragActive && 'border-ring ring-2 ring-ring/20',
           )}
         >
-          {busy && pdfProgress && (
+          {busy && pdfProgress && !scriptTaskRunning && (
             <p role="status" className="px-1.5 pt-1 text-xs text-muted-foreground">
               {pdfProgress.stage === 'reading' ? t('agent.attachment.pdfReading') : t('agent.attachment.pdfRecognizing', {
                 pages: pdfProgress.firstPage === pdfProgress.lastPage

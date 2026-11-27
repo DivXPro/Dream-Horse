@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'vitest'
 import type { UIMessage } from 'ai'
+import { emptyScriptTaskCounts } from '@dreamloom/script-core'
 import { groupAssistantParts } from './message-activity.js'
 import type { ToolPart } from './tool-presentation.js'
 
@@ -116,6 +117,41 @@ describe('groupAssistantParts', () => {
   test('a lone script import call keeps its normal change row', () => {
     const nodes = groupAssistantParts(message([writePart('scene-1', 'create_scene') as never]))
     expect(nodes.map((node) => node.kind)).toEqual(['write-tool'])
+  })
+
+  test('folds consecutive legacy block moves and rewrites across model steps', () => {
+    const nodes = groupAssistantParts(message([
+      writePart('move', 'move_block') as never,
+      { type: 'step-start' },
+      writePart('rewrite', 'update_block_range') as never,
+    ]))
+    expect(nodes).toMatchObject([{ kind: 'script-write-tools', parts: [
+      { toolCallId: 'move' }, { toolCallId: 'rewrite' },
+    ] }])
+  })
+
+  test('keeps task-linked scene result tags in the task details', () => {
+    const sceneRef = {
+      type: 'data-resource-ref',
+      data: { role: 'result', groupId: 'tool-result:scene', ref: {
+        v: 1, kind: 'scene', id: 'scene_1', episodeId: 'episode_1', snapshot: { label: '仓库' },
+      } },
+    } as const
+    const nodes = groupAssistantParts(message([
+      writePart('start', 'manage_script_task') as never,
+      { type: 'data-script-task', id: 'task', data: {
+        kind: 'import', startToolCallId: 'start', status: 'completed', activeCount: 0,
+        counts: emptyScriptTaskCounts(),
+      } },
+      { type: 'data-script-task-tool', id: 'scene', data: { taskId: 'task' } },
+      writePart('scene', 'create_scene') as never,
+      sceneRef,
+      { type: 'text', text: '已录入。' },
+    ]))
+    expect(nodes.map((node) => node.kind)).toEqual(['script-task', 'text'])
+    const [task] = nodes
+    if (task?.kind !== 'script-task') throw new Error('expected a task')
+    expect(task.refsByCall.get('scene')).toEqual([sceneRef])
   })
 
   test('preserves the original relative order of nodes', () => {

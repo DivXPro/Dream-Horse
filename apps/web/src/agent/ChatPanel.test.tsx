@@ -185,6 +185,51 @@ describe('ChatPanel', () => {
     expect(requestSignal?.aborted).toBe(true)
   })
 
+  test.each(['已停止', '连接中断'])('labels a script task %s and keeps its confirmed progress', async (label) => {
+    let requestSignal: AbortSignal | null | undefined
+    let disconnect: (() => void) | undefined
+    const fetchFn: typeof fetch = async (input, init) => {
+      const url = String(input)
+      if (url.endsWith('/messages')) return jsonResponse({ messages: [] })
+      if (url.endsWith('/attachments')) return jsonResponse({ attachments: [] })
+      if (!url.endsWith('/agent/chat')) return jsonResponse({}, 404)
+      requestSignal = init?.signal
+      return createUIMessageStreamResponse({
+        stream: new ReadableStream<UIMessageChunk>({
+          start(controller) {
+            controller.enqueue({ type: 'start', messageId: 'task-response' })
+            controller.enqueue({ type: 'start-step' })
+            controller.enqueue({ type: 'tool-input-available', toolCallId: 'task-start', toolName: 'manage_script_task', input: { action: 'start', kind: 'reorganize' } })
+            controller.enqueue({ type: 'tool-output-available', toolCallId: 'task-start', output: { taskId: 'task-1' } })
+            controller.enqueue({
+              type: 'data-script-task',
+              id: 'task-1',
+              data: {
+                kind: 'reorganize', startToolCallId: 'task-start', status: 'running',
+                currentTool: 'move_block', activeCount: 1,
+                counts: {
+                  scenes: 0, appendedBlocks: 0, moveOperations: 7, rewriteOperations: 0,
+                  deleteOperations: 0, failedCalls: 0, failedWriteCalls: 0,
+                },
+              },
+            })
+            requestSignal?.addEventListener('abort', () => controller.error(requestSignal?.reason), { once: true })
+            disconnect = () => controller.error(new TypeError('network connection lost'))
+          },
+        }),
+      })
+    }
+    renderPanel(fetchFn)
+    await screen.findByPlaceholderText(/梳理故事与分镜/)
+    typeAndSend('后续都接在第 1 集')
+
+    expect(await screen.findByText('正在移动剧本块 · 移动 7 块')).toBeInTheDocument()
+    if (label === '已停止') fireEvent.click(screen.getByRole('button', { name: '停止' }))
+    else disconnect?.()
+    expect(await screen.findByRole('button', { name: `整理剧本 · ${label} · 移动 7 块` })).toHaveAttribute('aria-expanded', 'false')
+    expect(screen.queryByText(/正在移动剧本块/)).not.toBeInTheDocument()
+  })
+
   test('chat 请求携带从剧本推导出的内容语言', async () => {
     let chatBody: Record<string, unknown> | null = null
     const fetchFn = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {

@@ -1,7 +1,7 @@
 import type { FileUIPart, ReasoningUIPart, TextUIPart, UIMessage } from 'ai'
 import type { UIMessagePart } from 'ai'
-import { parseDramaResourceRefPart } from '@dreamloom/script-core'
-import type { DramaResourceRefPart } from '@dreamloom/script-core'
+import { isScriptTaskActivity, parseDramaResourceRefPart, parseScriptTaskPart, parseScriptTaskToolPart, SCRIPT_TASK_CONTROL_TOOL } from '@dreamloom/script-core'
+import type { DramaResourceRefPart, ScriptTaskPart } from '@dreamloom/script-core'
 import { toolImpactOf, toolNameOf, type ToolPart } from './tool-presentation.js'
 
 export type ActivityNode =
@@ -10,6 +10,7 @@ export type ActivityNode =
   | { kind: 'reasoning'; key: string; parts: ReasoningUIPart[] }
   | { kind: 'read-tools'; key: string; parts: ToolPart[] }
   | { kind: 'script-write-tools'; key: string; parts: ToolPart[] }
+  | { kind: 'script-task'; key: string; task: ScriptTaskPart; parts: ToolPart[]; refsByCall: Map<string, DramaResourceRefPart[]> }
   | { kind: 'write-tool'; key: string; part: ToolPart }
   | { kind: 'unknown-tool'; key: string; part: ToolPart }
   | { kind: 'resource-refs'; key: string; parts: DramaResourceRefPart[] }
@@ -19,9 +20,10 @@ function isToolPart(part: UIMessage['parts'][number]): boolean {
   return part.type.startsWith('tool-') || part.type === 'dynamic-tool'
 }
 
-function isScriptWriteTool(part: ToolPart): boolean {
-  const name = toolNameOf(part)
-  return name === 'create_scene' || name === 'append_blocks'
+function scriptWriteKind(name: string) {
+  if (name === 'create_scene' || name === 'append_blocks') return 'import'
+  if (name === 'move_block' || name === 'update_block' || name === 'update_block_range') return 'edit'
+  return undefined
 }
 
 /**
@@ -32,11 +34,34 @@ function isScriptWriteTool(part: ToolPart): boolean {
  */
 export function groupAssistantParts(message: UIMessage): ActivityNode[] {
   const nodes: ActivityNode[] = []
+  const tasks = new Map<string, Extract<ActivityNode, { kind: 'script-task' }>>()
+  const taskLinks = new Map<string, string>()
+  const toolNames = new Map<string, string>()
+  for (const part of message.parts) {
+    if (part.type === 'data-script-task') {
+      const task = parseScriptTaskPart(part)
+      if (task) tasks.set(task.id, { kind: 'script-task', key: `${message.id}:task:${task.id}`, task, parts: [], refsByCall: new Map() })
+    } else if (part.type === 'data-script-task-tool') {
+      const link = parseScriptTaskToolPart(part)
+      if (link) taskLinks.set(link.id, link.data.taskId)
+    } else if (isToolPart(part)) {
+      const tool = part as unknown as ToolPart
+      toolNames.set(tool.toolCallId, toolNameOf(tool))
+    }
+  }
+  const taskAnchors = new Map([...tasks.values()].map((node) => [node.task.data.startToolCallId, node]))
+  const shownTasks = new Set<string>()
+  const taskForCall = (toolCallId: string) => {
+    const taskId = taskLinks.get(toolCallId)
+    const toolName = toolNames.get(toolCallId)
+    return taskId && toolName && isScriptTaskActivity(toolName) ? tasks.get(taskId) : undefined
+  }
   let reasoning: ReasoningUIPart[] = []
   let reasoningStart = -1
   let reads: ToolPart[] = []
   let readsStart = -1
   let scriptGroupIndex = -1
+  let scriptGroupKind: ReturnType<typeof scriptWriteKind>
   let refs: DramaResourceRefPart[] = []
   let refsGroupId: string | null = null
   let refsRole: DramaResourceRefPart['data']['role'] | null = null
@@ -74,6 +99,7 @@ export function groupAssistantParts(message: UIMessage): ActivityNode[] {
       nodes[scriptGroupIndex] = { kind: 'write-tool', key: `${message.id}:tool:${part.toolCallId}`, part }
     }
     scriptGroupIndex = -1
+    scriptGroupKind = undefined
   }
   const flushAll = () => {
     flushReasoning()
@@ -81,8 +107,20 @@ export function groupAssistantParts(message: UIMessage): ActivityNode[] {
     closeScriptGroup()
     flushRefs()
   }
+  const placeTask = (node: Extract<ActivityNode, { kind: 'script-task' }>) => {
+    if (shownTasks.has(node.task.id)) return
+    shownTasks.add(node.task.id)
+    flushAll()
+    nodes.push(node)
+  }
 
   message.parts.forEach((part, index) => {
+    if (part.type === 'data-script-task') {
+      const node = part.id ? tasks.get(part.id) : undefined
+      if (node && toolNames.get(node.task.data.startToolCallId) !== SCRIPT_TASK_CONTROL_TOOL) placeTask(node)
+      return
+    }
+    if (part.type === 'data-script-task-tool') return
     if (part.type === 'reasoning') {
       flushReads()
       flushRefs()
@@ -107,10 +145,18 @@ export function groupAssistantParts(message: UIMessage): ActivityNode[] {
     if (part.type === 'data-resource-ref') {
       const parsed = parseDramaResourceRefPart(part)
       if (parsed) {
+        const { groupId, role } = parsed.data
+        const origin = role === 'result' && groupId.startsWith('tool-result:') ? groupId.slice('tool-result:'.length) : undefined
+        const taskNode = origin ? taskForCall(origin) : undefined
+        if (taskNode && origin) {
+          const taskRefs = taskNode.refsByCall.get(origin)
+          if (taskRefs) taskRefs.push(parsed)
+          else taskNode.refsByCall.set(origin, [parsed])
+          return
+        }
         flushReasoning()
         flushReads()
         closeScriptGroup()
-        const { groupId, role } = parsed.data
         if (refs.length > 0 && refsGroupId === groupId && refsRole === role) {
           refs.push(parsed)
         } else {
@@ -125,7 +171,20 @@ export function groupAssistantParts(message: UIMessage): ActivityNode[] {
     }
     if (isToolPart(part)) {
       const tool = part as unknown as ToolPart
-      if (isScriptWriteTool(tool)) {
+      const name = toolNameOf(tool)
+      if (name === SCRIPT_TASK_CONTROL_TOOL) {
+        const node = taskAnchors.get(tool.toolCallId)
+        if (node) placeTask(node)
+        return
+      }
+      const taskNode = taskForCall(tool.toolCallId)
+      if (taskNode) {
+        taskNode.parts.push(tool)
+        return
+      }
+      const writeKind = scriptWriteKind(name)
+      if (writeKind) {
+        if (scriptGroupKind !== writeKind) closeScriptGroup()
         const existing = nodes[scriptGroupIndex]
         if (existing?.kind === 'script-write-tools') {
           existing.parts.push(tool)
@@ -134,6 +193,7 @@ export function groupAssistantParts(message: UIMessage): ActivityNode[] {
           flushReads()
           flushRefs()
           scriptGroupIndex = nodes.length
+          scriptGroupKind = writeKind
           nodes.push({ kind: 'script-write-tools', key: `${message.id}:script-write:${tool.toolCallId}`, parts: [tool] })
         }
         return

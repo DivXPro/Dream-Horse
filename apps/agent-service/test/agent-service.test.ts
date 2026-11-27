@@ -492,12 +492,14 @@ test('MCP lists registered tools and executes validated writes through the exist
   })
   await client.connect(transport)
   try {
-    expect((await client.listTools()).tools).toEqual(expect.arrayContaining([
+    const tools = (await client.listTools()).tools
+    expect(tools).toEqual(expect.arrayContaining([
       expect.objectContaining({ name: 'list_props', annotations: { readOnlyHint: true } }),
       expect.objectContaining({ name: 'upsert_prop', inputSchema: expect.objectContaining({ type: 'object' }) }),
       expect.objectContaining({ name: 'replace_entity_image', annotations: { readOnlyHint: false } }),
       expect.objectContaining({ name: 'read_script' }),
     ]))
+    expect(tools.map(({ name }) => name)).not.toContain('manage_script_task')
     expect(await client.callTool({ name: 'upsert_prop', arguments: { name: 42 } })).toMatchObject({ isError: true })
     const created = await client.callTool({ name: 'upsert_prop', arguments: { name: 'MCP lantern' } })
     expect(created).toMatchObject({ structuredContent: { prop: { id: expect.any(String), name: 'MCP lantern' } } })

@@ -1,6 +1,7 @@
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import type { UIMessage } from 'ai'
+import { emptyScriptTaskCounts } from '@dreamloom/script-core'
 import { initI18n } from '../i18n/index.js'
 import { MessageList } from './MessageList.js'
 import {
@@ -34,6 +35,45 @@ const userMsg = (id: string, text: string): UIMessage => ({
   id,
   role: 'user',
   parts: [{ type: 'text', text }],
+})
+
+test('one script task keeps a live activity line and preserves expanded details across updates', async () => {
+  const reply = (moves: number, completed = false): UIMessage => ({
+    id: 'task-reply',
+    role: 'assistant',
+    parts: [
+      { type: 'text', text: '后续都接在第 1 集。' },
+      { type: 'data-script-task', id: 'script-task', data: {
+        kind: 'reorganize', startToolCallId: 'start', episodeLabel: '第 1 集',
+        status: completed ? 'completed' : 'running',
+        activeCount: completed ? 0 : 2,
+        ...(!completed && { currentTool: 'move_block' }),
+        counts: { ...emptyScriptTaskCounts(), moveOperations: moves },
+      } },
+      ...Array.from({ length: moves }, (_, index): UIMessage['parts'] => [
+        { type: 'data-script-task-tool', id: `move-${index}`, data: { taskId: 'script-task' } },
+        { type: 'tool-move_block', toolCallId: `move-${index}`, state: 'output-available', input: {}, output: { moved: true } },
+      ]).flat(),
+      { type: 'text', text: '继续处理译文。' },
+    ],
+  })
+  const { rerender } = render(<MessageList messages={[reply(7)]} status="streaming" />)
+  const toggle = screen.getByRole('button', { name: '整理剧本 · 第 1 集' })
+  expect(toggle).toHaveAttribute('aria-expanded', 'false')
+  expect(screen.getByText('正在移动剧本块 · 另有 1 项进行中 · 移动 7 块')).toBeInTheDocument()
+  expect(screen.queryByText('移动剧本块')).not.toBeInTheDocument()
+  expect(await screen.findByText('继续处理译文。')).toBeInTheDocument()
+
+  fireEvent.click(toggle)
+  expect(screen.getAllByText('移动剧本块')).toHaveLength(7)
+  rerender(<MessageList messages={[reply(8, true)]} status="ready" />)
+  expect(screen.getByRole('button', { name: '整理剧本 · 第 1 集 · 已完成 · 移动 8 块' })).toHaveAttribute('aria-expanded', 'true')
+  expect(screen.queryByText(/正在移动剧本块/)).not.toBeInTheDocument()
+  expect(screen.getAllByText('移动剧本块')).toHaveLength(8)
+  fireEvent.click(screen.getByRole('button', { name: /整理剧本.*已完成/ }))
+  rerender(<MessageList messages={[reply(100, true)]} status="ready" />)
+  expect(screen.getByRole('button', { name: /整理剧本.*移动 100 块/ })).toHaveAttribute('aria-expanded', 'false')
+  expect(screen.queryByText('移动剧本块')).not.toBeInTheDocument()
 })
 
 describe('MessageList error & edit interactions', () => {

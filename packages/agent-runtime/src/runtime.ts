@@ -1,6 +1,6 @@
-import { createId } from '@dreamloom/script-core'
+import { createId, SCRIPT_TASK_CONTROL_TOOL } from '@dreamloom/script-core'
 import type { CameraAgentCapability, CameraAgentExecutor, DramaContentLanguage } from '@dreamloom/script-core'
-import { convertToModelMessages, createUIMessageStream, safeValidateUIMessages, stepCountIs, streamText, toUIMessageStream } from 'ai'
+import { convertToModelMessages, createUIMessageStream, safeValidateUIMessages, streamText, toUIMessageStream } from 'ai'
 import type { UIMessage, UIMessageChunk } from 'ai'
 import { resolveAgentAttachmentMessages } from './agent/attachments/message-conversion.js'
 import type { OcrManager } from './agent/attachments/ocr/manager.js'
@@ -13,6 +13,7 @@ import { injectAgentReferences, isAutoStoryboardRequest } from './agent/referenc
 import { loadAgentSkillDocument } from './agent/skills.js'
 import { ScriptCommandError } from './agent/script-commands.js'
 import { createScriptRunner } from './agent/script-runner.js'
+import { attachScriptTaskToTranscript, createScriptTaskTurn } from './agent/script-task.js'
 import { withStoryboardLightingReview } from './agent/storyboard-lighting-review.js'
 import { apiValue } from './agent/tools/api.js'
 import type { AgentApi } from './agent/tools/api.js'
@@ -201,9 +202,12 @@ export function createAgentRuntime(options: AgentRuntimeOptions) {
         clearTimeout(modelTimer)
         modelTimer = setTimeout(() => controller.abort(modelTimeout), MODEL_RESPONSE_TIMEOUT_MS)
       }
+      const scriptTask = createScriptTaskTurn(locale)
+      const stepLimit = cameraStudio || autoStoryboard ? 16 : 10
       const tools = {
         ...createTools({ ...input, ...(autoStoryboard && { storyboardReview: { provider, modelId, signal } }) }, agentMessageId, instruction, cameraStudio, (progress) => reportPdfProgress?.(progress)),
         ...(cameraPreview && { preview_camera_studio_frames: cameraPreview.tool }),
+        [SCRIPT_TASK_CONTROL_TOOL]: scriptTask.tool,
       }
       // Supply the packaged instructions before the first model step, including on retry.
       const storyboardGuides = autoStoryboard
@@ -231,7 +235,7 @@ export function createAgentRuntime(options: AgentRuntimeOptions) {
             if (preview) return { messages: [...initialMessages, ...responseMessages, preview] }
           },
         }),
-        stopWhen: stepCountIs(cameraStudio || autoStoryboard ? 16 : 10),
+        stopWhen: ({ steps }) => steps.length >= stepLimit + (scriptTask.started() ? 2 : 0),
         abortSignal: signal,
         maxRetries: 2,
         streamRetries: 2,
@@ -244,8 +248,7 @@ export function createAgentRuntime(options: AgentRuntimeOptions) {
           ? (error instanceof Error ? error.name : 'Camera preview request failed') : error),
       })
       let commit: Promise<void> | undefined
-      let committed = false
-      let saveFailed = false
+      let completedMessages: UIMessage[] | undefined
       let interrupted = false
       let finish: Extract<UIMessageChunk, { type: 'finish' }> | undefined
       const stream = toUIMessageStream({
@@ -256,29 +259,42 @@ export function createAgentRuntime(options: AgentRuntimeOptions) {
         onError: (error) => error instanceof ScriptCommandError ? error.message : 'An error occurred.',
         onEnd: ({ messages, outcome, finishReason, isAborted }) => {
           if (signal.aborted || isAborted || outcome.status !== 'completed' || finishReason === 'error') return
-          commit = sessions.putMessages(dramaId, userId, sessionId, messages).then((saved) => {
-            if (!saved) throw new Error('Agent transcript is no longer available at the loaded version')
-            committed = true
-          }).catch((error: unknown) => {
-            saveFailed = true
-            console.error('[agent] transcript commit failed:', sessionId, error instanceof Error ? error.cause ?? error : error)
-          })
-          return commit
+          completedMessages = messages
         },
       }).pipeThrough(new TransformStream<UIMessageChunk, UIMessageChunk>({
         transform(chunk, output) {
           if (modelTimedOut()) return
           if (chunk.type === 'finish') finish = chunk
           else {
-            if (chunk.type === 'error' || chunk.type === 'abort') interrupted = true
+            if (chunk.type === 'error' || chunk.type === 'abort') {
+              interrupted = true
+              for (const part of scriptTask.interrupt()) output.enqueue(part)
+            }
+            const activity = scriptTask.observe(chunk)
+            for (const part of activity) if (part.type === 'data-script-task-tool') output.enqueue(part)
             output.enqueue(chunk)
+            for (const part of activity) if (part.type === 'data-script-task') output.enqueue(part)
           }
         },
         flush(output) {
-          if (modelTimedOut()) output.enqueue(MODEL_TIMEOUT_CHUNK)
-          else if (committed && finish) output.enqueue(finish)
-          else if (saveFailed) output.enqueue({ type: 'error', errorText: 'AGENT_TRANSCRIPT_SAVE_FAILED' })
-          else if (!interrupted && !signal.aborted) output.enqueue({ type: 'error', errorText: 'An error occurred.' })
+          for (const part of scriptTask.interrupt()) output.enqueue(part)
+          if (modelTimedOut()) {
+            output.enqueue(MODEL_TIMEOUT_CHUNK)
+            return
+          }
+          if (completedMessages && finish && !signal.aborted) {
+            const finishChunk = finish
+            const messages = attachScriptTaskToTranscript(completedMessages, agentMessageId, scriptTask.transcriptParts())
+            commit = sessions.putMessages(dramaId, userId, sessionId, messages).then((saved) => {
+              if (!saved) throw new Error('Agent transcript is no longer available at the loaded version')
+              output.enqueue(finishChunk)
+            }).catch((error: unknown) => {
+              console.error('[agent] transcript commit failed:', sessionId, error instanceof Error ? error.cause ?? error : error)
+              if (!signal.aborted) output.enqueue({ type: 'error', errorText: 'AGENT_TRANSCRIPT_SAVE_FAILED' })
+            })
+            return commit
+          }
+          if (!interrupted && !signal.aborted) output.enqueue({ type: 'error', errorText: 'An error occurred.' })
         },
       }))
       try {

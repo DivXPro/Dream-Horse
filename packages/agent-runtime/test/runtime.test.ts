@@ -1,6 +1,7 @@
 import { simulateReadableStream } from 'ai'
 import type { UIMessage, UIMessageChunk } from 'ai'
-import type { CameraAgentCapability, CameraAgentCommand } from '@dreamloom/script-core'
+import { appendBlocks, createDramaSession, createEpisode, createMemoryEntityDictionary, createScene, restoreDrama, snapshotRowFromSession } from '@dreamloom/script-core'
+import type { CameraAgentCapability, CameraAgentCommand, ScriptTaskPart, ScriptTaskToolPart, UpdateRow } from '@dreamloom/script-core'
 import { MockLanguageModelV3 } from 'ai/test'
 import { expect, test, vi } from 'vitest'
 import { createAgentRuntime, createHttpAgentApi } from '../src/index.js'
@@ -165,6 +166,119 @@ test('runs and commits a chat without a system server', async () => {
     new URL('http://application.example/api/dramas/drama-1/preferences?prefix=agent%3Aprofile'),
     expect.objectContaining({ method: 'GET' }),
   )
+})
+
+test.each(['completed', 'missing finish', 'step limit'] as const)('streams and persists seven real script moves (%s)', async (outcome) => {
+  const scope = { dramaId: 'drama-1', userId: 'user-1', sessionId: 'session-1' }
+  const draft = createDramaSession({ dramaId: scope.dramaId, episodes: {} })
+  const episodeId = createEpisode(draft, { title: '第 1 集' })
+  const source = createScene(draft, { episodeId, heading: { intExt: 'INT', timeOfDay: '日' } })
+  const target = createScene(draft, { episodeId, heading: { intExt: 'EXT', timeOfDay: '夜' } })
+  if (!source.ok || !target.ok) throw new Error('Could not create test scenes')
+  const original = appendBlocks(draft, createMemoryEntityDictionary(), {
+    sceneId: source.value,
+    blocks: Array.from({ length: 7 }, (_, index) => ({ type: 'action', text: `第 ${index} 行` })),
+  })
+  if (!original.ok) throw new Error('Could not create test blocks')
+  const snapshot = snapshotRowFromSession(draft)
+  const updates: UpdateRow[] = []
+  const agentApi = {
+    ...createHttpAgentApi(scope.dramaId, new URL('http://application.example'), async () => Response.json({ preferences: [] })),
+    scriptStore: {
+      readSnapshot: async () => snapshot,
+      readUpdates: async () => [...updates],
+      appendUpdates: async (_dramaId: string, incoming: UpdateRow[]) => { updates.push(...incoming) },
+    },
+    listCharacters: async () => ({ ok: true as const, value: [] }),
+    listProps: async () => ({ ok: true as const, value: [] }),
+    postScriptHistory: async () => ({ ok: true as const, value: null }),
+  }
+  const usage = {
+    inputTokens: { total: 1, noCache: undefined, cacheRead: undefined, cacheWrite: undefined },
+    outputTokens: { total: 1, text: undefined, reasoning: undefined },
+  }
+  const scriptToolCall = (toolCallId: string, toolName: string, input: unknown) =>
+    ({ type: 'tool-call', toolCallId, toolName, input: JSON.stringify(input) }) as const
+  const scriptCalls = [
+    scriptToolCall('task-start', 'manage_script_task', { action: 'start', kind: 'continue_translation', episodeLabel: '第 1 集' }),
+    scriptToolCall('read', 'read_script', { episodeId }),
+    ...original.value.blockIds.map((blockId, index) => scriptToolCall(`move-${index}`, 'move_block', {
+      blockId, fromSceneId: source.value, toSceneId: target.value,
+    })),
+    scriptToolCall('append', 'append_blocks', { sceneId: target.value, blocks: [{ type: 'action', text: '译文' }] }),
+  ]
+  const calls: number[] = []
+  const model = new MockLanguageModelV3({
+    doStream: async ({ prompt }) => {
+      const index = calls.length
+      calls.push(index)
+      let call = scriptCalls[index]
+      if (outcome === 'completed' && index === scriptCalls.length) {
+        const startResult = prompt.flatMap((entry) => entry.role === 'tool' ? entry.content : [])
+          .find((part) => part.type === 'tool-result' && part.toolCallId === 'task-start')
+        if (!startResult || startResult.type !== 'tool-result' || startResult.output.type !== 'json') throw new Error('Task ID missing')
+        call = scriptToolCall('task-finish', 'manage_script_task', { action: 'finish', ...(startResult.output.value as object) })
+      }
+      if (!call && outcome === 'step limit') call = scriptToolCall(`review-${index}`, 'read_script', { episodeId })
+      const unified = call ? 'tool-calls' : 'stop'
+      return { stream: simulateReadableStream({ chunks: [
+        ...(index === 5 || !call ? [
+          { type: 'text-start' as const, id: 'prose' }, { type: 'text-delta' as const, id: 'prose', delta: '按原稿顺序继续。' },
+          { type: 'text-end' as const, id: 'prose' },
+        ] : []),
+        ...(call ? [call] : []),
+        { type: 'finish', finishReason: { unified, raw: unified }, usage },
+      ] }) }
+    },
+  })
+  const runtime = createAgentRuntime({ providers: () => ({
+    defaultProvider: 'mock', providers: new Map([['mock', { id: 'mock', capabilities: { models: ['mock'], toolCalling: true }, model: () => model }]]),
+  }) })
+  expect(runtime.createTools({ scope, agentApi, listAssets: async () => [], locale: 'zh-CN' }, 'mcp-call')).not.toHaveProperty('manage_script_task')
+  const sessions = {
+    getMessages: async () => [] as UIMessage[],
+    putMessages: vi.fn(async (_dramaId: string, _userId: string, _sessionId: string, _messages: UIMessage[]) => true),
+  }
+  const chunks: UIMessageChunk[] = []
+  await runtime.runChat({
+    scope, agentApi, sessions, locale: 'zh-CN', listAssets: async () => [],
+    message: { id: 'user-message', role: 'user', parts: [{ type: 'text', text: '都接到第 1 集，按照顺序继续翻译' }] },
+  }, async (stream) => {
+    await stream.pipeTo(new WritableStream<UIMessageChunk>({
+      write(chunk) {
+        if (chunk.type === 'finish') expect(sessions.putMessages).toHaveBeenCalledTimes(1)
+        chunks.push(chunk)
+      },
+    }))
+  })
+  expect(calls).toHaveLength(outcome === 'missing finish' ? 11 : 12)
+  expect(chunks.at(-1)).toMatchObject({ type: 'finish' })
+  const live: ScriptTaskPart[] = []
+  const links: ScriptTaskToolPart[] = []
+  for (const chunk of chunks) {
+    if (chunk.type === 'data-script-task') live.push(chunk as ScriptTaskPart)
+    if (chunk.type === 'data-script-task-tool') links.push(chunk as ScriptTaskToolPart)
+  }
+  const task = live.at(-1)
+  expect(live[0]).toMatchObject({ data: { status: 'running', activeCount: 0 } })
+  expect(task).toMatchObject({
+    id: live[0]?.id,
+    data: { status: outcome === 'completed' ? 'completed' : 'incomplete', counts: { moveOperations: 7, appendedBlocks: 1, failedCalls: 0 } },
+  })
+  expect(links.map(({ id }) => id)).toEqual([
+    'read', ...original.value.blockIds.map((_, index) => `move-${index}`), 'append',
+    ...(outcome === 'step limit' ? ['review-10', 'review-11'] : []),
+  ])
+  expect(chunks.findIndex((part) => part.type === 'data-script-task-tool' && part.id === 'move-0')).toBeLessThan(
+    chunks.findIndex((part) => part.type === 'tool-input-available' && part.toolCallId === 'move-0'),
+  )
+  expect(sessions.putMessages.mock.calls[0]?.[3].at(-1)?.parts).toEqual(expect.arrayContaining([task, ...links]))
+  const restored = await restoreDrama(agentApi.scriptStore, scope.dramaId)
+  const episodeBlocks = restored.getEpisodeBlocks(episodeId)
+  const targetIndex = episodeBlocks.findIndex((block) => block.type === 'sceneHeading' && block.sceneId === target.value)
+  for (const blockId of original.value.blockIds) {
+    expect(episodeBlocks.findIndex((block) => block.blockId === blockId)).toBeGreaterThan(targetIndex)
+  }
 })
 
 test.each(['response headers', 'the first token'] as const)('reports a timeout waiting for %s', async (waitingFor) => {

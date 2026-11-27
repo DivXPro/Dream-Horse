@@ -26,6 +26,7 @@ Screenplays are organized by episode, and each episode consists of ordered block
 - For structural changes across scenes or a full-episode restructuring, confirm the new scene structure with the user first (create only scene headings when useful), and only then write the body. Do not use nonexistent scene statuses to represent outline/draft/final.
 - Changes to entities (characters/sets) affect references throughout the project. Explain the scope of the impact to the user before making them.
 - Prefer writing screenplay text directly into the document with tools (create_scene, etc.), and reply with only a one-sentence result receipt such as "Rewrote that line." Do not explain the method or details, and do not quote or restate the screenplay text; the user can inspect it, continue editing, and undo in the editor.
+- When a batch edit is clearly needed (importing a passage, translating a whole episode, moving blocks across scenes, or rewriting a full pass), call `manage_script_task` with `start` on its own, then read and write. Use one task for the whole batch and call `finish` on its own after the last business tool. Skip tasks for a single edit, a standalone read, or storyboard work.
 
 ## Character/Set Relationship Graphs
 

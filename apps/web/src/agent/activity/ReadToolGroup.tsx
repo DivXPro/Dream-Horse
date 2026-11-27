@@ -5,6 +5,25 @@ import { cn } from '@/lib/utils'
 import { summarizeTool, toolHasFailed, toolLabelKey, toolNameOf, type ToolPart } from '../tool-presentation.js'
 import { ToolChipLine } from './ToolChipRow.js'
 
+export function ReadToolRow({ part }: { part: ToolPart }) {
+  const { t } = useTranslation()
+  const name = toolNameOf(part)
+  const labelKey = toolLabelKey(name)
+  const summary = part.state === 'output-available' ? summarizeTool(part) : null
+  const failed = toolHasFailed(part)
+  const running = part.state === 'input-streaming' || part.state === 'input-available'
+  const summaryText = summary ? t(summary.key, summary.params ?? {}) : undefined
+  const chip = running ? t('agent.toolRunning') : failed ? (part.errorText ?? summaryText) : summaryText
+  return (
+    <ToolChipLine
+      icon={running ? <Loader2 className="size-3.5 animate-spin" /> : <FileText className="size-3.5" />}
+      label={labelKey ? t(labelKey) : name}
+      chip={chip}
+      failed={failed}
+    />
+  )
+}
+
 /**
  * Adjacent read-only tool calls collapsed into one row. Collapsed by default,
  * including while running. A group containing failures starts expanded once;
@@ -42,28 +61,7 @@ export function ReadToolGroup({ parts }: { parts: ToolPart[] }) {
 
       {expanded && (
         <div className="mt-1 flex flex-col gap-0.5">
-          {parts.map((part) => {
-            const name = toolNameOf(part)
-            const labelKey = toolLabelKey(name)
-            const summary = part.state === 'output-available' ? summarizeTool(part) : null
-            const failed = toolHasFailed(part)
-            const stillRunning = part.state === 'input-streaming' || part.state === 'input-available'
-            const summaryText = summary ? t(summary.key, summary.params ?? {}) : undefined
-            const chip = stillRunning
-              ? t('agent.toolRunning')
-              : failed
-                ? (part.errorText ?? summaryText)
-                : summaryText
-            return (
-              <ToolChipLine
-                key={part.toolCallId}
-                icon={stillRunning ? <Loader2 className="size-3.5 animate-spin" /> : <FileText className="size-3.5" />}
-                label={labelKey ? t(labelKey) : name}
-                chip={chip}
-                failed={failed}
-              />
-            )
-          })}
+          {parts.map((part) => <ReadToolRow key={part.toolCallId} part={part} />)}
         </div>
       )}
     </div>

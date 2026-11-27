@@ -20,6 +20,15 @@ export function ScriptWriteToolGroup({ parts }: { parts: ToolPart[] }) {
   const failures = parts.filter(toolHasFailed).length
   const scenes = parts.filter((part) => toolNameOf(part) === 'create_scene' && part.state === 'output-available' && !toolHasFailed(part)).length
   const blocks = parts.filter((part) => toolNameOf(part) === 'append_blocks').reduce((sum, part) => sum + successfulBlockCount(part), 0)
+  const editing = parts.some((part) => ['move_block', 'update_block', 'update_block_range'].includes(toolNameOf(part)))
+  const savedEdits = parts.filter((part) => part.state === 'output-available' && !toolHasFailed(part))
+  const moves = savedEdits.filter((part) => toolNameOf(part) === 'move_block').length
+  const rewrites = savedEdits.filter((part) => ['update_block', 'update_block_range'].includes(toolNameOf(part))).length
+  const editSummary = [
+    t('agent.scriptTask.reorganize'),
+    ...(moves > 0 ? [t('agent.scriptTask.moveOperations', { count: moves })] : []),
+    ...(rewrites > 0 ? [t('agent.scriptTask.rewriteOperations', { count: rewrites })] : []),
+  ].join(' · ')
   const expanded = userExpanded ?? false
 
   return (
@@ -35,7 +44,7 @@ export function ScriptWriteToolGroup({ parts }: { parts: ToolPart[] }) {
         <span>
           {running
             ? t('agent.scriptWriteGroup.running', { completed, total: parts.length })
-            : t('agent.scriptWriteGroup.summary', { scenes, blocks })}
+            : editing ? editSummary : t('agent.scriptWriteGroup.summary', { scenes, blocks })}
         </span>
         {failures > 0 && (
           <span className="shrink-0 text-destructive">· {t('agent.scriptWriteGroup.failed', { count: failures })}</span>

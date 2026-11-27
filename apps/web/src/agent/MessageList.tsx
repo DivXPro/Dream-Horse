@@ -16,6 +16,8 @@ import type { ActivityNode } from './message-activity.js'
 import { ThinkingActivity } from './activity/ThinkingActivity.js'
 import { ReadToolGroup } from './activity/ReadToolGroup.js'
 import { ResourceChangeCard } from './activity/ResourceChangeCard.js'
+import { ScriptTaskCard } from './activity/ScriptTaskCard.js'
+import type { ScriptTaskInterruption } from './activity/ScriptTaskCard.js'
 import { ScriptWriteToolGroup } from './activity/ScriptWriteToolGroup.js'
 import { DramaResourceTagGroup } from './DramaResourceTag.js'
 import { FileAttachmentCard } from './FileAttachmentCard.js'
@@ -84,12 +86,14 @@ const MarkdownBlock = memo(function MarkdownBlock({ text }: { text: string }) {
 const AssistantActivity = memo(function AssistantActivity({
   message,
   streaming,
+  taskInterruption,
   fileCard,
   onContentChange,
   onResourceNavigate,
 }: {
   message: UIMessage
   streaming: boolean
+  taskInterruption: ScriptTaskInterruption | undefined
   fileCard: RenderFileCard
   onContentChange: () => void
   onResourceNavigate: (target: DramaResourceTarget) => void
@@ -115,6 +119,17 @@ const AssistantActivity = memo(function AssistantActivity({
         return <ReadToolGroup key={node.key} parts={node.parts} />
       case 'script-write-tools':
         return <ScriptWriteToolGroup key={node.key} parts={node.parts} />
+      case 'script-task':
+        return <ScriptTaskCard
+          key={node.key}
+          task={node.task}
+          parts={node.parts}
+          refsByCall={node.refsByCall}
+          messageId={message.id}
+          onResourceNavigate={onResourceNavigate}
+          streaming={streaming}
+          interruption={taskInterruption}
+        />
       case 'write-tool':
         return <ResourceChangeCard key={node.key} part={node.part} />
       case 'unknown-tool':
@@ -392,6 +407,7 @@ export function MessageList({
   attachments,
   status,
   errorMessage,
+  taskInterruptions,
   onRetry,
   onEditMessage,
   renderAfterMessage,
@@ -403,6 +419,7 @@ export function MessageList({
   attachments?: readonly AgentAttachmentDto[] | undefined
   status: ChatStatus
   errorMessage?: string | undefined
+  taskInterruptions?: ReadonlyMap<string, ScriptTaskInterruption>
   /** 失败轮次末尾的重试入口(ChatGPT 式,附着在消息流而非输入条)。 */
   onRetry?: () => void
   /** 用户消息再编辑重发:截断该消息之后的内容,以新文本重跑。 */
@@ -555,6 +572,7 @@ export function MessageList({
       (part) =>
         part.type === 'text' ||
         part.type === 'reasoning' ||
+        part.type === 'data-script-task' ||
         part.type.startsWith('tool-') ||
         part.type === 'dynamic-tool',
     )
@@ -616,6 +634,7 @@ export function MessageList({
               <AssistantActivity
                 message={m}
                 streaming={m.id === streamingTailId}
+                taskInterruption={taskInterruptions?.get(m.id)}
                 fileCard={fileCard}
                 onContentChange={pinIfStuck}
                 onResourceNavigate={handleResourceNavigate}
