@@ -125,7 +125,6 @@ export function DreamLoomModelPicker({
                     </CardContent>
                     <CardFooter>
                       <Button
-                        variant="accent"
                         className="w-full"
                         size="sm"
                         disabled={pending}

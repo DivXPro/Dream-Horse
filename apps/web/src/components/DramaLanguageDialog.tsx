@@ -55,7 +55,7 @@ export function DramaLanguageDialog({ drama, onClose, onSaved }: DramaLanguageDi
             <Button type="button" variant="outline" onClick={onClose} disabled={saving}>
               {t('common.cancel')}
             </Button>
-            <Button type="submit" variant="accent" disabled={!canSave}>
+            <Button type="submit" disabled={!canSave}>
               {saving ? t('dialogs.dramaLanguage.saving') : t('common.save')}
             </Button>
           </DialogFooter>

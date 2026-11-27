@@ -135,7 +135,7 @@ function VideoVersionStrip({
                     className={cn(
                       'relative shrink-0 overflow-hidden rounded-md border bg-neutral-900 transition-[width,height,opacity,box-shadow,border-color] duration-200 ease-out focus-visible:ring-2 focus-visible:ring-foreground/70 focus-visible:ring-offset-1 focus-visible:ring-offset-background focus-visible:outline-none motion-reduce:transition-none',
                       selected
-                        ? 'h-7 w-10 border-[color:var(--accent-action,color-mix(in_oklab,var(--foreground)_80%,transparent))] opacity-100 shadow-[0_0_0_1px_rgba(255,255,255,0.16)]'
+                        ? 'h-7 w-10 border-foreground/80 opacity-100 shadow-[0_0_0_1px_rgba(255,255,255,0.16)]'
                         : 'h-5 w-7 border-border/70 opacity-55 hover:opacity-100',
                     )}
                     onClick={() => onSelect(version.videoAssetId)}

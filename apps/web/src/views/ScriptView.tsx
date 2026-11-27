@@ -1064,7 +1064,6 @@ export function ScriptView() {
       <aside className="flex w-64 shrink-0 flex-col border-r border-border bg-sidebar backdrop-blur-xl">
         <nav aria-label={t('script.view.writingMode')} className="shrink-0 px-2 pt-2" data-testid="script-subnav">
           <SegmentedTabs
-            accent
             compact
             listClassName="w-full min-w-0"
             triggerClassName="font-normal"

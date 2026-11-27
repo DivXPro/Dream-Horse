@@ -175,7 +175,7 @@ export function CanvasShotCard({
 
       <div
         data-shot-surface={shot.id}
-        className={cn('dl-flow-card flex flex-col gap-2 overflow-hidden p-2', highlighted && 'outline-2 outline-accent-selection')}
+        className={cn('dl-flow-card flex flex-col gap-2 overflow-hidden p-2', highlighted && 'outline-2 outline-outline-active')}
       >
         {/* Image actions appear on hover. Empty cards offer upload. */}
         <ImageArea

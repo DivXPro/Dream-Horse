@@ -73,10 +73,6 @@
     --color-accent-foreground: var(--accent-foreground);
     --color-accent-action: var(--accent-action, var(--primary));
     --color-accent-on-action: var(--accent-on-action, var(--primary-foreground));
-    --color-accent-ink: var(--accent-action, var(--foreground));
-    --color-accent-tint: var(--accent-tint, var(--sidebar-accent));
-    --color-accent-outline: var(--accent-action, var(--ring));
-    --color-accent-selection: var(--accent-action, var(--outline-active));
     --color-destructive: var(--destructive);
     --color-destructive-foreground: var(--destructive-foreground);
     --color-border: var(--border);
@@ -275,7 +271,7 @@
     --glow-opacity: 0.85;
 }
 
-/* 重点色只影响显式接入的控件。Shadcn 的 --accent 仍用于中性高亮。 */
+/* 重点色用于关键操作和提醒图标。Shadcn 的 --accent 用于中性高亮。 */
 html[data-accent-color] {
     --accent-on-action: #fff;
     --accent-tint: color-mix(in srgb, var(--accent-action) 14%, transparent);
@@ -546,7 +542,7 @@ html.dark[data-accent-color] {
  * 是全透明层,复合后只剩聚焦环。 */
 .react-flow__node.selected .dl-flow-card {
   box-shadow:
-    0 0 0 2px var(--accent-action, var(--outline-active)),
+    0 0 0 2px var(--outline-active),
     var(--shadow-flow-card);
 }
 

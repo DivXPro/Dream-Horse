@@ -321,16 +321,14 @@ test('集切换器:新建集并切换,删除后回退第一集,最后一集删�
   expect(location.hash).toMatch(/^#\/dramas\/dreamloom\/episodes\/episode_/)
   expect(location.hash).not.toBe('#/dramas/dreamloom/episodes/episode_001')
 
-  // 集名称以列表行呈现;点击行切换回第一集,该行带选中态(参照「剧本/分镜」
-  // 子导航:accent 底色高亮)。App 层路由经 hashchange 事件(macrotask)刷新:
-  // 等待选中态落地再操作菜单。
+  // 点击行切换回第一集，等待 hashchange 更新选中态后再操作菜单。
   const firstEpisode = screen.getByRole('button', { name: '暗河' })
   fireEvent.click(firstEpisode)
   expect(location.hash).toBe('#/dramas/dreamloom/episodes/episode_001')
   await screen.findByRole('button', { name: '暗河', current: 'page' })
   // 选中态由 HookSidebar 拐角导轨表达;标题按钮使用常规字重。
   expect(firstEpisode.closest('li')).not.toHaveClass('bg-accent', 'text-accent-foreground')
-  expect(firstEpisode).toHaveClass('font-normal', 'text-accent-ink')
+  expect(firstEpisode).toHaveClass('font-normal', 'text-foreground')
 
   // 两集时删除可用。
   fireEvent.click(currentEpisodeMenu())

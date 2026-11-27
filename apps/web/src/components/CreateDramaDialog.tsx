@@ -76,7 +76,6 @@ export function CreateDramaDialog({ open, onOpenChange, onCreated }: CreateDrama
             </label>
             <Input
               id="new-script-name"
-              className="focus-visible:border-accent-outline"
               value={name}
               onChange={(event) => setName(event.target.value)}
               placeholder={t('dialogs.createDrama.namePlaceholder')}

@@ -49,7 +49,7 @@ test('剧集列表选中与未选中项通过文字颜色区分', async () => {
 
   const selected = await screen.findByRole('button', { name: '第 2 集', current: 'page' })
   const unselected = screen.getByRole('button', { name: '暗河' })
-  expect(selected).toHaveClass('font-normal', 'text-accent-ink')
+  expect(selected).toHaveClass('font-normal', 'text-foreground')
   expect(unselected).toHaveClass('font-normal', 'text-muted-foreground')
   expect(selected.closest('li')).toHaveAttribute('data-hook-sidebar-item')
   expect(unselected.closest('li')).toHaveAttribute('data-hook-sidebar-item')

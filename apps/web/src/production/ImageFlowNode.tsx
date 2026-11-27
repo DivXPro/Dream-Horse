@@ -906,7 +906,7 @@ export function ImageFlowNode({
                             className={cn(
                               'size-6 overflow-hidden rounded-lg border border-border/70 transition-[opacity,box-shadow,transform] duration-150 hover:scale-105 disabled:opacity-40',
                               assetId === node.imageAssetId
-                                ? 'opacity-100 ring-2 ring-[color:var(--accent-action,color-mix(in_oklab,var(--foreground)_70%,transparent))] ring-offset-2 ring-offset-card'
+                                ? 'opacity-100 ring-2 ring-foreground/70 ring-offset-2 ring-offset-card'
                                 : 'opacity-55 hover:opacity-100',
                             )}
                             onClick={() => selectVersion(assetId)}

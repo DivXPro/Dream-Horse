@@ -54,7 +54,7 @@ const modules = [
 ] as const
 
 const emptySubscribe = () => () => {}
-const portalNavButton = 'flex size-10 items-center justify-center rounded-lg text-muted-foreground transition-colors not-aria-[current=page]:hover:bg-sidebar-accent not-aria-[current=page]:hover:text-foreground aria-[current=page]:bg-accent-tint aria-[current=page]:text-accent-ink'
+const portalNavButton = 'flex size-10 items-center justify-center rounded-lg text-muted-foreground transition-colors not-aria-[current=page]:hover:bg-sidebar-accent not-aria-[current=page]:hover:text-foreground aria-[current=page]:bg-sidebar-accent aria-[current=page]:text-sidebar-accent-foreground'
 
 function StageEditorSuspenseFallback({ onLoadingChange }: { onLoadingChange: (loading: boolean) => void }) {
   useLayoutEffect(() => onLoadingChange(true), [onLoadingChange])
@@ -434,7 +434,7 @@ export function AppShell({ onSelectDrama, stageLoadingTiming }: {
                         onClick={() => navigate(item.route as AppRoute)}
                         className={cn(
                           'relative flex h-full shrink-0 items-center gap-1.5 px-3 text-xs text-muted-foreground after:absolute after:right-3 after:bottom-0 after:left-3 after:h-0.5 after:rounded-full after:bg-transparent hover:text-foreground',
-                          active && 'font-medium text-foreground after:bg-accent-ink',
+                          active && 'font-medium text-foreground after:bg-foreground',
                         )}
                       >
                         <Icon className="size-6" weight={active ? 'fill' : 'light'} />

@@ -1030,7 +1030,7 @@ describe('ProductionView 场次导航与泳道', () => {
     const active = await screen.findByTestId(`roll-card-${rollA.id}`)
     const inactive = screen.getByTestId(`roll-card-${rollB.id}`)
     expect(active).toHaveAttribute('aria-current', 'true')
-    expect(active).toHaveClass('ring-2', 'ring-accent-selection')
+    expect(active).toHaveClass('ring-2', 'ring-outline-active')
     expect(active).not.toHaveClass('opacity-70')
     expect(inactive).toHaveClass('opacity-70', 'hover:opacity-100')
 

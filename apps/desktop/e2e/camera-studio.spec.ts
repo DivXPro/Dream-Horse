@@ -72,7 +72,7 @@ test('Camera Studio desktop restores snapshots, exports files and retries a fail
     const studioAccent = () => page.getByTestId('stage-editor').evaluate(
       (editor) => getComputedStyle(editor).getPropertyValue('--cs-theme-accent').trim(),
     )
-    await expect.poll(studioAccent).toBe('#c4a5ff')
+    await expect.poll(studioAccent).toBe('#eeeeec')
     await studioButton(page, 'Add camera').click()
     await expect.poll(async () => (await readScene()).revision).toBeGreaterThan(1)
     const original = await readScene()
@@ -82,7 +82,7 @@ test('Camera Studio desktop restores snapshots, exports files and retries a fail
 
     await page.evaluate((hash) => { location.hash = hash }, stageHash)
     await expect(studioButton(page, 'Export image')).toBeEnabled()
-    await expect.poll(studioAccent).toBe('#c4a5ff')
+    await expect.poll(studioAccent).toBe('#eeeeec')
     expect((await readScene()).state).toEqual(original.state)
     await clickNativeMenu(app, 'camera-locale-zh')
     await expect(studioButton(page, '添加相机')).toBeVisible()

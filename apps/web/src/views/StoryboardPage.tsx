@@ -59,7 +59,6 @@ export function StoryboardPage({ episodeId }: { episodeId: EpisodeId }) {
           <TabsList className="h-11 rounded-lg p-0.5">
             {TABS.map((item) => (
               <TabsTrigger
-                accent
                 key={item.key}
                 value={item.key}
                 className="rounded-md px-5 py-1 text-sm"

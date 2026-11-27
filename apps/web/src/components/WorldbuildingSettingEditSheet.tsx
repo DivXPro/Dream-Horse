@@ -65,7 +65,7 @@ export function WorldbuildingSettingEditSheet({ open, onOpenChange }: {
           <Button variant="outline" onClick={() => onOpenChange(false)}>
             {t('common.cancel')}
           </Button>
-          <Button variant="accent" disabled={!valid} onClick={save}>
+          <Button disabled={!valid} onClick={save}>
             {t('common.save')}
           </Button>
         </SheetFooter>

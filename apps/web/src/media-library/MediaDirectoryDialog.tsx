@@ -88,7 +88,7 @@ export function MediaDirectoryDialog({ directory, entries, onClose, onSaved }: {
                 </Button>
               )}
               <Button type="button" variant="outline" disabled={saving} onClick={onClose}>{t('common.cancel')}</Button>
-              <Button type="submit" variant="accent" disabled={saving || !name.trim()}>{t('common.save')}</Button>
+              <Button type="submit" disabled={saving || !name.trim()}>{t('common.save')}</Button>
             </DialogFooter>
           </form>
         )}

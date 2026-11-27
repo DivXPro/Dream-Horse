@@ -26,7 +26,7 @@ const SAVE_ICONS = { saved: Check, pending: Clock, saving: CircleNotch, failed: 
 const THEMES = ['system', 'light', 'dark'] as const
 const AUTO_SAVE_MS = 500
 const preferenceRow = 'flex flex-wrap items-center justify-between gap-x-5 gap-y-2 py-4 text-sm'
-const preferenceSelect = 'w-40 max-w-full bg-card focus-visible:border-accent-outline'
+const preferenceSelect = 'w-40 max-w-full bg-card'
 
 function GeneralSettings({ dataRoot }: { dataRoot: boolean }) {
   const { t, i18n } = useTranslation()
@@ -225,7 +225,7 @@ export function SettingsView() {
               key={key}
               variant="ghost"
               aria-current={section === key ? 'page' : undefined}
-              className="h-auto min-h-9 justify-start gap-2 px-2.5 py-2 text-left font-normal whitespace-normal text-muted-foreground focus-visible:border-accent-outline focus-visible:ring-accent-outline/50 aria-[current=page]:bg-accent-tint aria-[current=page]:font-medium aria-[current=page]:text-accent-ink"
+              className="h-auto min-h-9 justify-start gap-2 px-2.5 py-2 text-left font-normal whitespace-normal text-muted-foreground aria-[current=page]:bg-fill-hover aria-[current=page]:font-medium aria-[current=page]:text-foreground"
               onClick={() => setSection(key)}
             >
               <Icon aria-hidden="true" className="size-4 shrink-0" />

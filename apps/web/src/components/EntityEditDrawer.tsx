@@ -632,7 +632,7 @@ export function EntityEditDrawer({
                   {t('entity.drawer.relationEditor.discard')}
                 </Button>
               )}
-              <Button variant="accent" disabled={saving || editingRelation} onClick={save}>
+              <Button disabled={saving || editingRelation} onClick={save}>
                 {t(saving ? 'entity.drawer.relationEditor.saving' : 'common.save')}
               </Button>
             </div>

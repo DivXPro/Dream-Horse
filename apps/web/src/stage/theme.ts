@@ -1,6 +1,6 @@
 import type { CameraStudioTheme } from '@dreamerbird/camera-studio'
 
-// Camera Studio reads this config at boot. CSS variables keep an open editor in sync.
+// Camera Studio reads this config at boot. CSS variables follow the host appearance.
 export const stageTheme: CameraStudioTheme = {
   surface: 'var(--card)',
   raisedSurface: 'var(--popover)',
@@ -10,9 +10,9 @@ export const stageTheme: CameraStudioTheme = {
   text: 'var(--foreground)',
   secondaryText: 'var(--secondary-foreground)',
   mutedText: 'var(--muted-foreground)',
-  accent: 'var(--accent-action, var(--primary))',
+  accent: 'var(--primary)',
   hoverBackground: 'var(--fill-hover)',
-  selectedBackground: 'var(--accent-tint, var(--fill-selected))',
+  selectedBackground: 'var(--fill-selected)',
   // Studio also uses this color behind the text of draggable number inputs.
   selectedBorder: 'color-mix(in srgb, var(--outline-active) 45%, var(--card))',
 }
