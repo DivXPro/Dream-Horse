@@ -432,10 +432,13 @@ export function attachCameraIpc(win: BrowserWindow, runtime: DesktopRuntime) {
 
   const camera: CameraWindow = {
     bindAgent(scope) {
+      const generation = rendererGeneration
       let session = active
       return async (input, signal, saveProductionExport) => {
+        if (generation !== rendererGeneration) throw new CameraAgentError('EDITOR_UNAVAILABLE')
         const command = parseCameraAgentCommand(input)
         if (command.type !== 'openProductionStage') return executeAgent(session, scope, command, signal, saveProductionExport)
+        if (active !== session) throw new CameraAgentError('SCENE_MISMATCH')
         const { type, name: _name, ...destination } = command
         session = await openProductionStage(scope.dramaId, destination, signal)
         if (signal?.aborted) throw new CameraAgentError('ABORTED')

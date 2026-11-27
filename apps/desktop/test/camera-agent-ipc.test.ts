@@ -84,6 +84,25 @@ describe('Agent IPC for the active Camera Studio scene', () => {
     expect(webContents.send).not.toHaveBeenCalled()
   })
 
+  it.each(['reopened scene', 'reloaded window'])('rejects delayed production navigation after a %s', async (change) => {
+    const target = { sceneId: 'stage_1', rollId: 'roll_1', episodeId: 'episode_1', scriptSceneId: 'scene_1' }
+    const closing = { projectId: address.projectId }
+    if (change === 'reloaded window') await invoke(cameraChannels.sceneClosed, closing)
+    const execute = bindCameraAgentSession(win, scope)
+    if (change === 'reopened scene') {
+      await invoke(cameraChannels.sceneClosed, closing)
+      await invoke(cameraChannels.loadScene, address)
+    } else {
+      webContents.emit('did-navigate')
+    }
+    const rejected = expect(execute({ type: 'openProductionStage', name: 'Studio', ...target }))
+      .rejects.toMatchObject({ code: change === 'reopened scene' ? 'SCENE_MISMATCH' : 'EDITOR_UNAVAILABLE' })
+    if (change === 'reloaded window') await invoke(cameraChannels.loadScene, address)
+    await invoke(cameraChannels.sceneReady, { projectId: address.projectId, destination: target })
+    await rejected
+    expect(webContents.send).not.toHaveBeenCalled()
+  })
+
   it('returns a receipt only after writing the requested export', async () => {
     const directory = await mkdtemp(join(tmpdir(), 'dreamloom-camera-ipc-test-'))
     try {

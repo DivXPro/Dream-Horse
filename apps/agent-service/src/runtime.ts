@@ -6,7 +6,7 @@ import Fastify from 'fastify'
 import type { FastifyRequest } from 'fastify'
 import { JsonToSseTransformStream, UI_MESSAGE_STREAM_HEADERS } from 'ai'
 import { AgentRequestError, createAgentRuntime, createCustomAgentLlmProvider, createHttpAgentApi, selectAgentModel } from '@dreamloom/agent-runtime'
-import type { AgentRuntimeOptions, AgentSessionScope } from '@dreamloom/agent-runtime'
+import type { AgentChatInput, AgentRuntimeOptions, AgentSessionScope } from '@dreamloom/agent-runtime'
 import { parseAgentChatBody, parseAgentModelSelection } from '@dreamloom/agent-runtime/chat-body'
 import { customAgentLlmProviderSchema } from '@dreamloom/agent-runtime/agent/llm/custom'
 import { builtinAgentLlmProviderSchema, createBuiltinAgentLlmProvider } from '@dreamloom/agent-runtime/agent/llm/index'
@@ -25,6 +25,7 @@ type AgentServiceOptions = Omit<AgentRuntimeOptions, 'providers'> & {
   providers: AgentRuntimeOptions['providers'] | 'system'
   systemOrigin: () => URL
   delegationPublicKey: KeyObject
+  cameraStudioForTurn?: (id: string) => NonNullable<AgentChatInput['cameraStudio']>
 }
 
 function requestModelProvider(body: unknown, useSystemProviders: boolean) {
@@ -70,7 +71,7 @@ export function buildAgentService(options: AgentServiceOptions) {
       || apiGrant.dramaId !== grant.dramaId || apiGrant.userId !== grant.userId || apiGrant.cameraTurnId !== grant.cameraTurnId) {
       throw new AgentRequestError(401, 'INVALID_AGENT_DELEGATION', 'valid Agent delegation is required')
     }
-    return { scope: { dramaId: grant.dramaId, userId: grant.userId, sessionId: grant.sessionId }, apiToken }
+    return { scope: { dramaId: grant.dramaId, userId: grant.userId, sessionId: grant.sessionId }, apiToken, cameraTurnId: grant.cameraTurnId }
   }
 
   function connect(scope: AgentSessionScope, token: string, signal?: AbortSignal) {
@@ -138,7 +139,7 @@ export function buildAgentService(options: AgentServiceOptions) {
 
   app.post('/internal/agent/chat', async (request, reply) => {
     const { sessionId, modelSelection } = (request.body ?? {}) as { sessionId?: unknown; modelSelection?: unknown }
-    const { scope, apiToken } = authorize(request, 'chat', typeof sessionId === 'string' ? sessionId : '')
+    const { scope, apiToken, cameraTurnId } = authorize(request, 'chat', typeof sessionId === 'string' ? sessionId : '')
     const chat = parseAgentChatBody(request.body)
     const modelProvider = requestModelProvider(request.body, useSystemProviders)
     const abort = new AbortController()
@@ -148,6 +149,7 @@ export function buildAgentService(options: AgentServiceOptions) {
     try {
       await runtime.runChat({
         ...chat,
+        ...(cameraTurnId && options.cameraStudioForTurn ? { cameraStudio: options.cameraStudioForTurn(cameraTurnId) } : {}),
         ...(modelProvider ? { modelProvider } : {}),
         modelSelection: parseAgentModelSelection(modelSelection) ?? null,
         scope,

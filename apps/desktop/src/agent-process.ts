@@ -1,5 +1,7 @@
 import { generateKeyPairSync } from 'node:crypto'
 import { setTimeout as delay } from 'node:timers/promises'
+import type { CameraAgentExecutor, CameraAgentScope } from '@dreamloom/script-core/camera-agent'
+import { createCameraProcessHost, type CameraProcessMessage } from './agent-camera-process.js'
 
 export type AgentProcessSetup = {
   systemOrigin: string
@@ -13,7 +15,7 @@ type AgentChild = {
   once(event: 'exit', listener: (code: number) => void): unknown
   on(event: 'error', listener: () => void): unknown
   on(event: 'message', listener: (message: unknown) => void): unknown
-  postMessage(message: AgentProcessSetup): void
+  postMessage(message: AgentProcessSetup | CameraProcessMessage): void
   kill(): boolean
 }
 
@@ -26,7 +28,7 @@ const RESTART_DELAY_MS = 500
 
 export function createDesktopAgentProcess(fork: () => AgentChild) {
   const { privateKey, publicKey } = generateKeyPairSync('ed25519')
-  let running: { stop(): void; exited: Promise<void> } | undefined
+  let running: { stop(): void; exited: Promise<void>; camera: ReturnType<typeof createCameraProcessHost> } | undefined
   let origin: Promise<URL | undefined> | undefined
   let restartTimer: ReturnType<typeof setTimeout> | undefined
   let restarts = 0
@@ -54,6 +56,7 @@ export function createDesktopAgentProcess(fork: () => AgentChild) {
     let resolveExit!: () => void
     origin = new Promise((resolve) => { resolveOrigin = resolve })
     const exited = new Promise<void>((resolve) => { resolveExit = resolve })
+    const camera = createCameraProcessHost((message) => child.postMessage(message))
     let stopping = false
     const startupTimer = setTimeout(() => {
       console.error('[desktop-agent] Agent process did not report readiness')
@@ -62,6 +65,7 @@ export function createDesktopAgentProcess(fork: () => AgentChild) {
 
     function unpublish() {
       clearTimeout(startupTimer)
+      camera.close()
       origin = undefined
       resolveOrigin(undefined)
     }
@@ -73,14 +77,17 @@ export function createDesktopAgentProcess(fork: () => AgentChild) {
       child.kill()
     }
 
-    running = { stop, exited }
+    running = { stop, exited, camera }
     child.once('spawn', () => {
       if (stopping) child.kill()
       else child.postMessage(setup)
     })
     child.on('message', (message) => {
       if (stopping || !message || typeof message !== 'object') return
-      if (!('port' in message)) return
+      if (!('port' in message)) {
+        void camera.receive(message).catch(stop)
+        return
+      }
       const { port } = message
       if (typeof port !== 'number' || !Number.isInteger(port) || port < 1 || port > 65535) return
       clearTimeout(startupTimer)
@@ -112,6 +119,8 @@ export function createDesktopAgentProcess(fork: () => AgentChild) {
       origin: () => origin,
       privateKey,
       useSystemProviders: true,
+      openCameraTurn: (scope: CameraAgentScope, execute: CameraAgentExecutor) => running?.camera.openCameraTurn(scope, execute),
+      isCameraTurnActive: (id: string, scope: CameraAgentScope) => running?.camera.isCameraTurnActive(id, scope) ?? false,
     },
     start(setup: Omit<AgentProcessSetup, 'delegationPublicKey'>) {
       launch({ ...setup, delegationPublicKey: publicKey.export({ type: 'spki', format: 'pem' }).toString() })

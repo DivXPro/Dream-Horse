@@ -1,7 +1,7 @@
 import { createPrivateKey } from 'node:crypto'
 import type { KeyObject } from 'node:crypto'
 import { readFileSync } from 'node:fs'
-import type { CameraAgentScope } from '@dreamloom/script-core/camera-agent'
+import type { CameraAgentExecutor, CameraAgentScope } from '@dreamloom/script-core/camera-agent'
 import { AgentRequestError } from '@dreamloom/agent-runtime'
 import type { AgentModelSelection, CustomAgentLlmProviderConfig } from '@dreamloom/agent-runtime'
 import type { BuiltinAgentLlmProviderConfig } from '@dreamloom/agent-runtime/agent/llm/index'
@@ -20,6 +20,7 @@ export type RemoteAgentOptions = {
   privateKey: KeyObject
   mcpOnly?: boolean
   useSystemProviders?: boolean
+  openCameraTurn?: (scope: CameraAgentScope, execute: CameraAgentExecutor) => { id: string; close(): void } | undefined
   isCameraTurnActive?: (id: string, scope: CameraAgentScope) => boolean
 }
 
@@ -57,7 +58,7 @@ export function createRemoteAgent(options: RemoteAgentOptions) {
   async function send(
     purpose: 'providers' | 'chat' | 'title' | 'mcp',
     tenant: Tenant,
-    input?: { sessionId: string; body: unknown; headers?: Headers },
+    input?: { sessionId: string; body: unknown; headers?: Headers; cameraTurnId?: string },
     signal?: AbortSignal,
   ) {
     const scope: AgentDelegationScope = {
@@ -65,6 +66,7 @@ export function createRemoteAgent(options: RemoteAgentOptions) {
       userId: tenant.userId,
       scopes: tenant.principal.scopes,
       ...(input ? { sessionId: input.sessionId } : {}),
+      ...(input?.cameraTurnId ? { cameraTurnId: input.cameraTurnId } : {}),
     }
     try {
       const target = typeof origin === 'function' ? await origin() : fixedOrigin
@@ -90,6 +92,7 @@ export function createRemoteAgent(options: RemoteAgentOptions) {
 
   return {
     useSystemProviders,
+    openCameraTurn: options.openCameraTurn,
     async providers(tenant: Tenant): Promise<ReturnType<typeof agentProviderCatalog>> {
       const response = await send('providers', tenant)
       if (!response.ok) {
@@ -120,10 +123,12 @@ export function createRemoteAgent(options: RemoteAgentOptions) {
       language: string | undefined,
       signal: AbortSignal,
       model: RemoteModel,
+      cameraTurnId?: string,
     ) {
       const { sessionId, message, regenerate, context, contentLanguage } = chat
       const response = await send('chat', tenant, {
         sessionId,
+        ...(cameraTurnId && { cameraTurnId }),
         body: {
           sessionId,
           messages: [message],

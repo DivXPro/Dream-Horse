@@ -60,6 +60,10 @@ export function agentRoutes(
     }
   })
 
+  function openCameraTurn(scope: CameraAgentScope) {
+    if (bindCameraStudio) return remote?.openCameraTurn?.(scope, bindCameraStudio(scope))
+  }
+
   async function providerCatalog(tenant: Tenant) {
     if (!remote || remote.useSystemProviders) return agentProviderCatalog(await agentChatProviders())
     const catalog = await remote.providers(tenant)
@@ -331,7 +335,11 @@ export function agentRoutes(
     const { dramaId, userId, principal } = tenant
     const abort = new AbortController()
     if (reply.raw.destroyed) return
-    const onClose = () => abort.abort()
+    let cameraTurn: ReturnType<typeof openCameraTurn>
+    const onClose = () => {
+      abort.abort()
+      cameraTurn?.close()
+    }
     reply.raw.once('close', onClose)
     let started = false
     try {
@@ -346,7 +354,10 @@ export function agentRoutes(
       if (remote) {
         const model = await remoteModel(session.modelSelection)
         if (abort.signal.aborted) return
-        const response = await remote.chat(tenant, chat, language, abort.signal, model)
+        if (principal.actorType === 'user') cameraTurn = openCameraTurn({ dramaId, userId, sessionId })
+        const response = await remote.chat(
+          tenant, chat, language, abort.signal, model, cameraTurn?.id,
+        )
         if (!response.ok) return reply.code(response.status).send(await response.json())
         if (!response.body || !response.headers.get('content-type')?.startsWith('text/event-stream')) {
           await response.body?.cancel()
@@ -388,6 +399,7 @@ export function agentRoutes(
       request.log.error({ err: error }, 'Agent chat stream failed')
       reply.raw.destroy()
     } finally {
+      cameraTurn?.close()
       reply.raw.off('close', onClose)
     }
   })

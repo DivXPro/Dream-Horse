@@ -141,7 +141,7 @@ function launchCameraApp(workDir: string, baseUrl: string, extraEnv: Record<stri
     env: {
       ...Object.fromEntries(Object.entries(env).filter((entry): entry is [string, string] => entry[1] !== undefined)),
       DREAMLOOM_USER_DATA_DIR: workDir,
-      DREAMLOOM_DESKTOP_AGENT_MODE: 'subprocess',
+      DREAMLOOM_DESKTOP_AGENT_MODE: test.info().project.name === 'camera-subprocess' ? 'subprocess' : 'embedded',
       AGENT_LLM_DEFAULT_PROVIDER: 'openai',
       OPENAI_API_KEY: 'camera-agent-test-key',
       AGENT_OPENAI_BASE_URL: baseUrl,
@@ -209,17 +209,7 @@ test('PI Agent adjusts a camera and exports a still and video through desktop IP
   let child: ReturnType<ElectronApplication['process']> | undefined
   try {
     model = await startModelServer()
-    const { DREAMLOOM_WEB_DEV_URL: _devUrl, ...env } = process.env
-    const app = await electron.launch({
-      args: ['.', `--user-data-dir=${join(workDir, 'profile')}`],
-      env: {
-        ...Object.fromEntries(Object.entries(env).filter((entry): entry is [string, string] => entry[1] !== undefined)),
-        DREAMLOOM_USER_DATA_DIR: workDir,
-        AGENT_LLM_DEFAULT_PROVIDER: 'openai',
-        OPENAI_API_KEY: 'camera-agent-test-key',
-        AGENT_OPENAI_BASE_URL: model.baseUrl,
-      },
-    })
+    const app = await launchCameraApp(workDir, model.baseUrl)
     child = app.process()
     const pngPath = join(workDir, 'camera-agent.png')
     await app.evaluate(({ dialog }, directory) => {
@@ -230,7 +220,7 @@ test('PI Agent adjusts a camera and exports a still and video through desktop IP
       }
     }, workDir)
     const page = await app.firstWindow()
-    await page.waitForLoadState('domcontentloaded')
+    await page.waitForURL(/^http:\/\/127\.0\.0\.1:\d+\//)
     const { dramaId, sceneId, initialRevision } = await page.evaluate(async () => {
       async function create(url: string, name: string) {
         const response = await fetch(url, {
@@ -404,22 +394,12 @@ test('Agent stages a character, animates a walk, and sees temporary frames aroun
   })
 
   try {
-    const { DREAMLOOM_WEB_DEV_URL: _devUrl, ...env } = process.env
-    app = await electron.launch({
-      args: ['.', `--user-data-dir=${join(workDir, 'profile')}`],
-      env: {
-        ...Object.fromEntries(Object.entries(env).filter((entry): entry is [string, string] => entry[1] !== undefined)),
-        DREAMLOOM_USER_DATA_DIR: workDir,
-        AGENT_LLM_DEFAULT_PROVIDER: 'openai',
-        OPENAI_API_KEY: 'camera-agent-test-key',
-        AGENT_OPENAI_BASE_URL: model.baseUrl,
-      },
-    })
+    app = await launchCameraApp(workDir, model.baseUrl)
     await app.evaluate(({ dialog }) => {
       dialog.showSaveDialog = async () => { throw new Error('Preview must not open the native save dialog') }
     })
     const page = await app.firstWindow()
-    await page.waitForLoadState('domcontentloaded')
+    await page.waitForURL(/^http:\/\/127\.0\.0\.1:\d+\//)
     const { dramaId, sceneId } = await page.evaluate(async () => {
       async function create(url: string, name: string) {
         const response = await fetch(url, {
@@ -459,6 +439,10 @@ test('Agent stages a character, animates a walk, and sees temporary frames aroun
     }, { dramaId, sceneId, actorId: placed.objectId }))
       .toEqual([{ position: 0, value: 0 }, { position: 6, value: 100 }])
     expect(model.failures).toEqual([])
+    await panel.getByRole('button', { name: 'Close', exact: true }).click()
+    await page.getByRole('button', { name: 'Close scene', exact: true }).click()
+    await page.evaluate(() => { location.hash = '#/dramas' })
+    await expect(page.getByRole('button', { name: 'DreamHorse', exact: true })).toHaveCount(0)
   } catch (error) {
     if (model.failures.length) console.error('Scripted model errors', model.failures)
     throw error
@@ -530,24 +514,14 @@ test('Agent links the farmyard, opens it and returns both exports to the selecte
   })
 
   try {
-    const { DREAMLOOM_WEB_DEV_URL: _devUrl, ...env } = process.env
-    app = await electron.launch({
-      args: ['.', `--user-data-dir=${join(workDir, 'profile')}`],
-      env: {
-        ...Object.fromEntries(Object.entries(env).filter((entry): entry is [string, string] => entry[1] !== undefined)),
-        DREAMLOOM_USER_DATA_DIR: workDir,
-        AGENT_LLM_DEFAULT_PROVIDER: 'openai',
-        OPENAI_API_KEY: 'camera-agent-test-key',
-        AGENT_OPENAI_BASE_URL: model.baseUrl,
-      },
-    })
+    app = await launchCameraApp(workDir, model.baseUrl)
     child = app.process()
     await app.evaluate(({ dialog }) => {
       dialog.showSaveDialog = async () => { throw new Error('Production exports must skip the native dialog') }
     })
     const page = await app.firstWindow()
     page.setDefaultTimeout(20_000)
-    await page.waitForLoadState('domcontentloaded')
+    await page.waitForURL(/^http:\/\/127\.0\.0\.1:\d+\//)
     const loadedCatalogFiles = new Set<string>()
     page.on('response', (response) => {
       const path = new URL(response.url()).pathname

@@ -3,6 +3,7 @@ import { buildAgentService } from '@dreamloom/agent-service/runtime'
 import { agentAttachmentLimitsFromEnv } from '@dreamloom/agent-runtime/agent/attachments/config'
 import { ocrConfigFromEnv } from '@dreamloom/agent-runtime/agent/attachments/ocr/config'
 import { OcrManager } from '@dreamloom/agent-runtime/agent/attachments/ocr/manager'
+import { createCameraWorkerClient } from './agent-camera-process.js'
 import type { AgentProcessSetup } from './agent-process.js'
 
 const parentPort = process.parentPort
@@ -12,9 +13,12 @@ async function startAgent(setup: AgentProcessSetup, port: typeof parentPort) {
   const env = process.env
   const ocr = new OcrManager(ocrConfigFromEnv(env, setup.dataDir))
   const systemOrigin = new URL(setup.systemOrigin)
+  const camera = createCameraWorkerClient((message) => port.postMessage(message))
+  port.on('message', ({ data }) => { void camera.receive(data) })
   const app = buildAgentService({
     systemOrigin: () => systemOrigin,
     delegationPublicKey: createPublicKey(setup.delegationPublicKey),
+    cameraStudioForTurn: camera.forTurn,
     providers: 'system',
     skillsDir: new URL(setup.skillsDir),
     attachmentLimits: agentAttachmentLimitsFromEnv(env),

@@ -40,8 +40,8 @@ export const cameraProductionDestinationSchema = z.object({
 }).strict()
 export type CameraProductionDestination = z.infer<typeof cameraProductionDestinationSchema>
 
-const productionReceipt = z.object({ rollId: sceneId, assetId: sceneId, nodeId: z.string().max(150) }).strict()
-export type CameraProductionReceipt = z.infer<typeof productionReceipt>
+export const cameraProductionReceiptSchema = z.object({ rollId: sceneId, assetId: sceneId, nodeId: z.string().max(150) }).strict()
+export type CameraProductionReceipt = z.infer<typeof cameraProductionReceiptSchema>
 
 const placeModel = z.object({ type: z.literal('placeModel'), assetId: resourceId, position: vector }).strict()
 const placePrimitive = z.object({
@@ -169,7 +169,7 @@ const result = z.union([
   }).strict(),
   z.object({
     type: z.enum(['exportStill', 'exportVideo']), sceneId, status: z.literal('saved'),
-    fileName: fileName.optional(), production: productionReceipt.optional(),
+    fileName: fileName.optional(), production: cameraProductionReceiptSchema.optional(),
   }).strict(),
 ])
 
