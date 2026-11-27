@@ -60,6 +60,7 @@ function noopSubscribe(): () => void {
 }
 
 function chatErrorKey(message: string) {
+  if (message === 'AGENT_MODEL_TIMEOUT') return 'agent.chat.modelTimeout'
   if (message.startsWith('{')) {
     try {
       const body = JSON.parse(message) as { error?: { code?: string } }

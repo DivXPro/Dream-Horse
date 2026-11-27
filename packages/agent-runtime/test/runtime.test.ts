@@ -167,6 +167,63 @@ test('runs and commits a chat without a system server', async () => {
   )
 })
 
+test.each(['response headers', 'the first token'] as const)('reports a timeout waiting for %s', async (waitingFor) => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+  const stop = new AbortController()
+  let markStarted!: () => void
+  const started = new Promise<void>((resolve) => { markStarted = resolve })
+  const scope = { dramaId: 'drama-1', userId: 'user-1', sessionId: 'session-1' }
+  const sessions = { getMessages: vi.fn(async () => [] as UIMessage[]), putMessages: vi.fn(async () => true) }
+  const model = new MockLanguageModelV3({
+    doStream: async ({ abortSignal }) => {
+      markStarted()
+      if (waitingFor === 'response headers') {
+        return new Promise((_, reject) => {
+          abortSignal!.addEventListener('abort', () => reject(abortSignal!.reason), { once: true })
+        })
+      }
+      return {
+        stream: new ReadableStream({
+          start(output) {
+            abortSignal!.addEventListener('abort', () => output.error(abortSignal!.reason), { once: true })
+          },
+        }),
+      }
+    },
+  })
+  const runtime = createAgentRuntime({
+    providers: () => ({
+      defaultProvider: 'mock',
+      providers: new Map([['mock', { id: 'mock', capabilities: { models: ['mock'], toolCalling: true }, model: () => model }]]),
+    }),
+  })
+  const chunks: UIMessageChunk[] = []
+  const turn = runtime.runChat({
+    scope,
+    sessions,
+    message: { id: 'user-message', role: 'user', parts: [{ type: 'text', text: 'Hi' }] },
+    locale: 'zh-CN',
+    listAssets: async () => [],
+    agentApi: createHttpAgentApi(scope.dramaId, new URL('http://application.example'), async () => Response.json({ preferences: [] })),
+    signal: stop.signal,
+  }, async (stream) => {
+    await stream.pipeTo(new WritableStream<UIMessageChunk>({
+      write(chunk) { chunks.push(chunk) },
+    }))
+  })
+  try {
+    await Promise.race([started, turn])
+    await vi.advanceTimersByTimeAsync(60_001)
+    expect(chunks.at(-1)).toEqual({ type: 'error', errorText: 'AGENT_MODEL_TIMEOUT' })
+    await turn
+    expect(sessions.putMessages).not.toHaveBeenCalled()
+  } finally {
+    stop.abort()
+    vi.useRealTimers()
+    await turn
+  }
+})
+
 test('HTTP AgentApi calls only the scoped application endpoints with the provided transport', async () => {
   const fetchFn = vi.fn<typeof fetch>()
     .mockResolvedValueOnce(Response.json({ characters: [{ id: 'character-1' }] }))

@@ -279,6 +279,7 @@ export const en: typeof zhCN = {
     chat: {
       greeting: "I'm DreamHorse, your creative partner. We can flesh out stories together, refine characters, revise scenes and dialogue, and design storyboards and shots.",
       connectionError: 'Connection interrupted, please retry.',
+      modelTimeout: 'The model took too long to respond. Check the model service and try again.',
       chooseModel: 'Choose model',
       modelUnavailable: 'This model is unavailable. Choose another model.',
       modelUpdateFailed: 'Could not save the model choice. Try again.',

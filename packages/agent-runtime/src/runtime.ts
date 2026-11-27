@@ -81,6 +81,8 @@ export function selectAgentModel(config: AgentLlmEnvConfig, selection?: AgentMod
 }
 
 const invalidMessage = (message: string) => new AgentRequestError(400, 'INVALID_BODY', message)
+const MODEL_RESPONSE_TIMEOUT_MS = 60_000
+const MODEL_TIMEOUT_CHUNK = { type: 'error', errorText: 'AGENT_MODEL_TIMEOUT' } as const
 
 /** The host resolves and authorizes the scope before invoking the runtime. */
 export function createAgentRuntime(options: AgentRuntimeOptions) {
@@ -187,6 +189,18 @@ export function createAgentRuntime(options: AgentRuntimeOptions) {
       const autoStoryboard = isAutoStoryboardRequest(userMessage.parts)
       const controller = new AbortController()
       const signal = input.signal ? AbortSignal.any([input.signal, controller.signal]) : controller.signal
+      const modelTimeout = new DOMException('Agent model response timed out', 'TimeoutError')
+      const modelTimedOut = () => controller.signal.reason === modelTimeout
+      let modelTimer: ReturnType<typeof setTimeout> | undefined
+      const clearModelTimer = () => {
+        clearTimeout(modelTimer)
+        modelTimer = undefined
+      }
+      const refreshModelTimer = () => {
+        if (signal.aborted) return
+        clearTimeout(modelTimer)
+        modelTimer = setTimeout(() => controller.abort(modelTimeout), MODEL_RESPONSE_TIMEOUT_MS)
+      }
       const tools = {
         ...createTools({ ...input, ...(autoStoryboard && { storyboardReview: { provider, modelId, signal } }) }, agentMessageId, instruction, cameraStudio, (progress) => reportPdfProgress?.(progress)),
         ...(cameraPreview && { preview_camera_studio_frames: cameraPreview.tool }),
@@ -221,6 +235,11 @@ export function createAgentRuntime(options: AgentRuntimeOptions) {
         abortSignal: signal,
         maxRetries: 2,
         streamRetries: 2,
+        onLanguageModelCallStart: refreshModelTimer,
+        onLanguageModelCallEnd: clearModelTimer,
+        onChunk: ({ chunk }) => {
+          if (modelTimer !== undefined && chunk.type.endsWith('-delta')) refreshModelTimer()
+        },
         onError: ({ error }) => console.error('[agent] chat stream error:', cameraPreview?.hasFrames
           ? (error instanceof Error ? error.name : 'Camera preview request failed') : error),
       })
@@ -248,6 +267,7 @@ export function createAgentRuntime(options: AgentRuntimeOptions) {
         },
       }).pipeThrough(new TransformStream<UIMessageChunk, UIMessageChunk>({
         transform(chunk, output) {
+          if (modelTimedOut()) return
           if (chunk.type === 'finish') finish = chunk
           else {
             if (chunk.type === 'error' || chunk.type === 'abort') interrupted = true
@@ -255,7 +275,8 @@ export function createAgentRuntime(options: AgentRuntimeOptions) {
           }
         },
         flush(output) {
-          if (committed && finish) output.enqueue(finish)
+          if (modelTimedOut()) output.enqueue(MODEL_TIMEOUT_CHUNK)
+          else if (committed && finish) output.enqueue(finish)
           else if (saveFailed) output.enqueue({ type: 'error', errorText: 'AGENT_TRANSCRIPT_SAVE_FAILED' })
           else if (!interrupted && !signal.aborted) output.enqueue({ type: 'error', errorText: 'An error occurred.' })
         },
@@ -268,9 +289,10 @@ export function createAgentRuntime(options: AgentRuntimeOptions) {
             }
             writer.merge(stream)
           },
-          onError: () => 'An error occurred.',
+          onError: () => modelTimedOut() ? MODEL_TIMEOUT_CHUNK.errorText : 'An error occurred.',
         }))
       } finally {
+        clearModelTimer()
         controller.abort()
         cameraPreview?.clear()
         await commit

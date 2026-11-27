@@ -280,6 +280,7 @@ export const ja: typeof zhCN = {
     chat: {
       greeting: 'DreamHorse です。創作パートナーとして、物語の整理、キャラクターの造形、シーンや台詞の修正、絵コンテやカット設計まで一緒に進められます。',
       connectionError: '接続が切れました。再試行してください。',
+      modelTimeout: 'モデルの応答がタイムアウトしました。モデルサービスを確認してから再試行してください。',
       chooseModel: 'モデルを選択',
       modelUnavailable: 'このモデルは利用できません。別のモデルを選択してください。',
       modelUpdateFailed: 'モデルの選択を保存できませんでした。再試行してください。',

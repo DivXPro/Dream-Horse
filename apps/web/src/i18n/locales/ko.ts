@@ -277,6 +277,7 @@ export const ko: typeof zhCN = {
     chat: {
       greeting: '창작 파트너 DreamHorse입니다. 함께 이야기를 구상하고 인물을 다듬으며, 장면과 대사를 고치고 스토리보드와 쇼트를 설계할 수 있습니다.',
       connectionError: '연결이 끊겼습니다. 다시 시도하세요.',
+      modelTimeout: '모델 응답 시간이 초과되었습니다. 모델 서비스를 확인한 후 다시 시도하세요.',
       chooseModel: '모델 선택',
       modelUnavailable: '이 모델을 사용할 수 없습니다. 다른 모델을 선택하세요.',
       modelUpdateFailed: '모델 선택을 저장하지 못했습니다. 다시 시도하세요.',

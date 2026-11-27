@@ -277,6 +277,7 @@ export const es: typeof zhCN = {
     chat: {
       greeting: 'Soy DreamHorse, tu asistente creativo. Podemos desarrollar historias, darles forma a los personajes, revisar escenas y diálogos, y planificar guiones gráficos y planos.',
       connectionError: 'Se interrumpió la conexión. Vuelve a intentarlo.',
+      modelTimeout: 'El modelo tardó demasiado en responder. Comprueba el servicio del modelo y vuelve a intentarlo.',
       chooseModel: 'Elegir modelo',
       modelUnavailable: 'Este modelo no está disponible. Elige otro.',
       modelUpdateFailed: 'No se pudo guardar el modelo elegido. Vuelve a intentarlo.',

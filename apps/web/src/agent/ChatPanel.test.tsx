@@ -243,6 +243,11 @@ describe('ChatPanel', () => {
       response: () => jsonResponse({ error: { code: 'PROVIDER_NOT_CONFIGURED', message: 'no provider configured' } }, 400),
       message: /在设置页配置 Agent 大模型/,
     },
+    {
+      name: 'model timeout',
+      response: () => sseResponse([{ type: 'error', errorText: 'AGENT_MODEL_TIMEOUT' }]),
+      message: /模型响应超时/,
+    },
   ])('explains a chat failure caused by $name', async ({ response, message }) => {
     renderPanel(async (input) => {
       const url = String(input)
