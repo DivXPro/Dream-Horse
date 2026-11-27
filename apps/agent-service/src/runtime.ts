@@ -9,6 +9,7 @@ import { AgentRequestError, createAgentRuntime, createCustomAgentLlmProvider, cr
 import type { AgentRuntimeOptions, AgentSessionScope } from '@dreamloom/agent-runtime'
 import { parseAgentChatBody, parseAgentModelSelection } from '@dreamloom/agent-runtime/chat-body'
 import { customAgentLlmProviderSchema } from '@dreamloom/agent-runtime/agent/llm/custom'
+import { builtinAgentLlmProviderSchema, createBuiltinAgentLlmProvider } from '@dreamloom/agent-runtime/agent/llm/index'
 import {
   AGENT_API_DELEGATION_HEADER,
   AGENT_DELEGATION_HEADER,
@@ -20,13 +21,21 @@ import { generateSessionTitle } from '@dreamloom/agent-runtime/agent/session-tit
 import { resolveAgentLocale } from '@dreamloom/agent-runtime/i18n/locale'
 import { handleMcp } from './mcp.js'
 
-type AgentServiceOptions = AgentRuntimeOptions & {
+type AgentServiceOptions = Omit<AgentRuntimeOptions, 'providers'> & {
+  providers: AgentRuntimeOptions['providers'] | 'system'
   systemOrigin: () => URL
   delegationPublicKey: KeyObject
 }
 
-function requestModelProvider(body: unknown) {
-  const customProvider = (body as { customProvider?: unknown } | null)?.customProvider
+function requestModelProvider(body: unknown, useSystemProviders: boolean) {
+  const { builtinProvider, customProvider } = (body ?? {}) as { builtinProvider?: unknown; customProvider?: unknown }
+  if (useSystemProviders && builtinProvider !== undefined) {
+    try {
+      return createBuiltinAgentLlmProvider(builtinAgentLlmProviderSchema.parse(builtinProvider))
+    } catch {
+      throw new AgentRequestError(400, 'INVALID_AGENT_PROVIDER', 'invalid built-in Agent provider configuration')
+    }
+  }
   if (customProvider === undefined) return undefined
   try {
     return createCustomAgentLlmProvider(customAgentLlmProviderSchema.parse(customProvider))
@@ -37,7 +46,10 @@ function requestModelProvider(body: unknown) {
 
 export function buildAgentService(options: AgentServiceOptions) {
   const verify = createAgentDelegationVerifier(options.delegationPublicKey)
-  const runtime = createAgentRuntime(options)
+  const { providers } = options
+  const useSystemProviders = providers === 'system'
+  const providerRegistry: AgentRuntimeOptions['providers'] = useSystemProviders ? () => ({ providers: new Map() }) : providers
+  const runtime = createAgentRuntime({ ...options, providers: providerRegistry })
   const app = Fastify({ logger: false, bodyLimit: 10 * 1024 * 1024 })
   app.setErrorHandler((error, request, reply) => {
     if (error instanceof AgentRequestError) {
@@ -75,7 +87,7 @@ export function buildAgentService(options: AgentServiceOptions) {
     if (!verify(request.headers[AGENT_DELEGATION_HEADER], 'providers')) {
       throw new AgentRequestError(401, 'INVALID_AGENT_DELEGATION', 'valid Agent delegation is required')
     }
-    return agentProviderCatalog(await options.providers())
+    return agentProviderCatalog(await providerRegistry())
   })
 
   app.post('/internal/agent/mcp', async (request, reply) => {
@@ -111,13 +123,13 @@ export function buildAgentService(options: AgentServiceOptions) {
   app.post('/internal/agent/title', async (request) => {
     const { sessionId, modelSelection } = (request.body ?? {}) as { sessionId?: unknown; modelSelection?: unknown }
     const { scope, apiToken } = authorize(request, 'title', typeof sessionId === 'string' ? sessionId : '')
-    const modelProvider = requestModelProvider(request.body)
+    const modelProvider = requestModelProvider(request.body, useSystemProviders)
     const { sessions } = connect(scope, apiToken, AbortSignal.timeout(30_000))
     const messages = await sessions.getMessages(scope.dramaId, scope.userId, scope.sessionId)
     if (messages === null) throw new AgentRequestError(404, 'SESSION_NOT_FOUND', 'agent session not found')
     const selected = modelProvider
       ? { provider: modelProvider, modelId: undefined }
-      : selectAgentModel(await options.providers(), parseAgentModelSelection(modelSelection))
+      : selectAgentModel(await providerRegistry(), parseAgentModelSelection(modelSelection))
     const locale = resolveAgentLocale(request.headers['accept-language'])
     return { title: selected
       ? await generateSessionTitle({ model: selected.provider.model(selected.modelId, scope), messages, locale })
@@ -128,7 +140,7 @@ export function buildAgentService(options: AgentServiceOptions) {
     const { sessionId, modelSelection } = (request.body ?? {}) as { sessionId?: unknown; modelSelection?: unknown }
     const { scope, apiToken } = authorize(request, 'chat', typeof sessionId === 'string' ? sessionId : '')
     const chat = parseAgentChatBody(request.body)
-    const modelProvider = requestModelProvider(request.body)
+    const modelProvider = requestModelProvider(request.body, useSystemProviders)
     const abort = new AbortController()
     if (reply.raw.destroyed) return
     const onClose = () => abort.abort()

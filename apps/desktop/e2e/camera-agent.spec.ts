@@ -134,6 +134,75 @@ async function startModelServer(script?: (last: LastToolMessage | undefined, mes
   }
 }
 
+function launchCameraApp(workDir: string, baseUrl: string, extraEnv: Record<string, string> = {}) {
+  const { DREAMLOOM_WEB_DEV_URL: _devUrl, ...env } = process.env
+  return electron.launch({
+    args: ['.', `--user-data-dir=${join(workDir, 'profile')}`],
+    env: {
+      ...Object.fromEntries(Object.entries(env).filter((entry): entry is [string, string] => entry[1] !== undefined)),
+      DREAMLOOM_USER_DATA_DIR: workDir,
+      DREAMLOOM_DESKTOP_AGENT_MODE: 'subprocess',
+      AGENT_LLM_DEFAULT_PROVIDER: 'openai',
+      OPENAI_API_KEY: 'camera-agent-test-key',
+      AGENT_OPENAI_BASE_URL: baseUrl,
+      ...extraEnv,
+    },
+  })
+}
+
+test('switching the default provider in Settings changes the next reply in the same chat', async () => {
+  const workDir = await mkdtemp(join(tmpdir(), 'dreamloom-provider-switch-e2e-'))
+  const first = await startModelServer(() => ({ content: 'Reply from the first provider' }))
+  const second = await startModelServer(() => ({ content: 'Reply from the second provider' }))
+  let app: ElectronApplication | undefined
+  try {
+    app = await launchCameraApp(workDir, first.baseUrl, {
+      DEEPSEEK_API_KEY: 'local-deepseek-test-key', DEEPSEEK_BASE_URL: second.baseUrl,
+    })
+    const page = await app.firstWindow()
+    await page.waitForURL(/^http:\/\/127\.0\.0\.1:\d+\//)
+    const session = await page.evaluate(async () => {
+      const created = await fetch('/api/dramas', {
+        method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ name: 'Provider switch' }),
+      })
+      if (!created.ok) throw new Error(await created.text())
+      const { id } = await created.json()
+      const base = `/api/dramas/${id}/agent`
+      const response = await fetch(`${base}/sessions`, { method: 'POST' })
+      if (!response.ok) throw new Error(await response.text())
+      localStorage.setItem('dreamloom-language', 'en')
+      location.hash = '#/settings'
+      return { base, id: (await response.json()).session.id as string }
+    })
+    await page.reload()
+    const chat = (id: string) => page.evaluate(async ({ session, id }) => {
+      const response = await fetch(`${session.base}/chat`, {
+        method: 'POST', headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({
+          sessionId: session.id, messages: [{ id, role: 'user', parts: [{ type: 'text', text: 'Continue the scene' }] }],
+        }),
+      })
+      if (!response.ok) throw new Error(await response.text())
+      return response.text()
+    }, { session, id })
+    expect(await chat('first')).toContain('Reply from the first provider')
+    await page.getByRole('button', { name: 'Providers', exact: true }).click()
+    const selector = page.getByRole('combobox', { name: 'Default provider' })
+    await expect(selector).toContainText('OpenAI')
+    await selector.click()
+    const [saved] = await Promise.all([
+      page.waitForResponse((res) => res.url().endsWith('/api/settings/providers') && res.request().method() === 'PUT'),
+      page.getByRole('option', { name: 'DeepSeek' }).click(),
+    ])
+    expect(saved.ok()).toBe(true)
+    expect(await chat('second')).toContain('Reply from the second provider')
+  } finally {
+    await app?.close()
+    await Promise.all([first.close(), second.close()])
+    await rm(workDir, { recursive: true, force: true })
+  }
+})
+
 test('PI Agent adjusts a camera and exports a still and video through desktop IPC', async () => {
   const workDir = await mkdtemp(join(tmpdir(), 'dreamloom-camera-agent-e2e-'))
   let model: Awaited<ReturnType<typeof startModelServer>> | undefined

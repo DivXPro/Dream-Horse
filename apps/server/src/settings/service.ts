@@ -5,6 +5,7 @@ import type { Db } from '../db/index.js'
 import { providerSettings } from '../db/schema.js'
 import { createAgentLlmProvidersFromEnv } from '@dreamloom/agent-runtime'
 import type { AgentLlmEnvConfig, CustomAgentLlmProviderConfig } from '@dreamloom/agent-runtime'
+import { builtinAgentLlmProviderConfigFromEnv } from '@dreamloom/agent-runtime/agent/llm/index'
 import { normalizeCustomAgentBaseUrl } from '@dreamloom/agent-runtime/agent/llm/custom'
 import { normalizeKimiBaseUrl } from '@dreamloom/agent-runtime/agent/llm/kimi'
 import {
@@ -490,6 +491,10 @@ export class ProviderSettingsService {
   customAgentProvider(id: string): CustomAgentLlmProviderConfig | undefined {
     if (!this.current.agentLlm.providers.has(id)) return undefined
     return customProviderConfig(id, this.settings.agentLlm?.providers?.[id])
+  }
+
+  builtinAgentProvider(id: string) {
+    return builtinAgentLlmProviderConfigFromEnv(id, moduleEnv(this.options.env, 'agentLlm', this.settings.agentLlm))
   }
 
   magpieCatalog() {

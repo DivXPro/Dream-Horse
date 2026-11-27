@@ -3,6 +3,7 @@ import type { KeyObject } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { AgentRequestError } from '@dreamloom/agent-runtime'
 import type { AgentModelSelection, CustomAgentLlmProviderConfig } from '@dreamloom/agent-runtime'
+import type { BuiltinAgentLlmProviderConfig } from '@dreamloom/agent-runtime/agent/llm/index'
 import type { parseAgentChatBody } from '@dreamloom/agent-runtime/chat-body'
 import {
   AGENT_API_DELEGATION_HEADER,
@@ -17,11 +18,14 @@ export type RemoteAgentOptions = {
   origin: URL | (() => URL | undefined | Promise<URL | undefined>)
   privateKey: KeyObject
   mcpOnly?: boolean
+  useSystemProviders?: boolean
 }
+
+type RemoteModelProvider = BuiltinAgentLlmProviderConfig | CustomAgentLlmProviderConfig
 
 type RemoteModel = {
   selection: AgentModelSelection | null
-  provider: CustomAgentLlmProviderConfig | undefined
+  provider: RemoteModelProvider | undefined
 }
 
 export function remoteAgentFromEnv(env: Record<string, string | undefined>): RemoteAgentOptions | undefined {
@@ -36,13 +40,16 @@ export function remoteAgentFromEnv(env: Record<string, string | undefined>): Rem
 
 export function createRemoteAgent(options: RemoteAgentOptions) {
   const { origin } = options
+  const useSystemProviders = options.useSystemProviders === true
   const fixedOrigin = typeof origin === 'function' ? undefined : parseAgentOrigin(origin.href)
   const sign = createAgentDelegationSigner(options.privateKey)
   const unavailable = () => new AgentRequestError(502, 'AGENT_SERVICE_UNAVAILABLE', 'Agent service is unavailable')
 
   function modelProviderBody({ selection, provider: config }: RemoteModel) {
     if (!config) return selection ? { modelSelection: selection } : {}
-    return { customProvider: selection ? { ...config, model: selection.model } : config }
+    const provider = selection ? { ...config, model: selection.model } : config
+    if ('protocol' in provider) return { customProvider: provider }
+    return useSystemProviders ? { builtinProvider: provider } : {}
   }
 
   async function send(
@@ -59,7 +66,7 @@ export function createRemoteAgent(options: RemoteAgentOptions) {
     }
     try {
       const target = typeof origin === 'function' ? await origin() : fixedOrigin
-      if (!target) throw unavailable()
+      if (!target || (useSystemProviders && target.hostname !== '127.0.0.1')) throw unavailable()
       const timeout = AbortSignal.timeout(purpose === 'chat' ? 10 * 60 * 1000 : 30_000)
       const requestSignal = signal ? AbortSignal.any([signal, timeout]) : timeout
       requestSignal.throwIfAborted()
@@ -80,6 +87,7 @@ export function createRemoteAgent(options: RemoteAgentOptions) {
   }
 
   return {
+    useSystemProviders,
     async providers(tenant: Tenant): Promise<ReturnType<typeof agentProviderCatalog>> {
       const response = await send('providers', tenant)
       if (!response.ok) {

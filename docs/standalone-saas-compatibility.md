@@ -130,7 +130,10 @@ pnpm --filter @dreamloom/agent-service start
 浏览器仍访问系统 Server，模型列表、会话标题和聊天 SSE 由系统转发。系统通过现有 `DATA_DIR`
 持久化会话，独立 Agent 的 `AGENT_DATA_DIR` 用于 OCR 等本地运行资源。
 跨主机部署时使用受保护的服务网络或 HTTPS，并在对外的系统 Server 注入经过认证的
-`PrincipalProvider`。未设置 `AGENT_SERVICE_URL` 时沿用内嵌模式，桌面本地令牌守卫使用内嵌模式。
+`PrincipalProvider`。CLI 未设置 `AGENT_SERVICE_URL` 时沿用内嵌模式。桌面也默认内嵌，
+可通过[桌面 Agent 子进程](desktop-packaging.md#桌面-agent-子进程)的启动开关试用独立模式。
+桌面宿主按请求交给子进程当前选中的模型配置。
+独立部署的 Agent Service 从自己的环境加载内置供应商，系统可随聊天或标题请求传入默认自定义供应商。
 
 ## 外部 Agent 通过 MCP 调用工具
 

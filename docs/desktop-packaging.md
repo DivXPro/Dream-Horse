@@ -114,6 +114,28 @@ node apps/desktop/scripts/win-launch-smoke.mjs   # Windows 最小冒烟
 > `DREAMLOOM_USER_DATA_DIR` 生效之前获取,同机已有实例会让临时副本立即退出。
 > CI runner 上没有这个冲突。
 
+## 桌面 Agent 子进程
+
+桌面端默认使用内嵌 Agent。设置 `DREAMLOOM_DESKTOP_AGENT_MODE=subprocess` 后启动应用，
+可试用独立 Agent 进程。已有桌面实例需先退出，切回内嵌模式时移除该环境变量或设为 `embedded`。
+从仓库启动时，先构建 Web，再运行桌面程序。
+
+```sh
+pnpm --filter @dreamloom/web build
+DREAMLOOM_DESKTOP_AGENT_MODE=subprocess pnpm --filter @dreamloom/desktop start:embedded
+```
+
+每个桌面实例共用一个 Agent 子进程。子进程退出时，当前聊天请求会中断，系统 Server 继续提供编辑
+和保存功能。每次启动应用后最多自动重启 Agent 两次，新请求会连接到新进程。
+
+桌面窗口通过 `x-dreamloom-local-token` 访问回环 API。Agent 子进程通过系统 Server 签发的
+15 分钟 Ed25519 `app-api` 凭证回调。凭证绑定剧目、用户和会话，签名私钥保留在主进程。
+系统 Server 按 HTTP 方法和路由白名单放行，每次都核验实际会话归属和用户当前的剧目成员权限。
+
+两种模式都从系统 Server 获取当前模型设置。在设置页切换内置或自定义供应商并保存后，
+同一会话的下一轮聊天和下次生成会话标题都会使用新配置。正在生成的回复用本轮开始时的配置完成。
+系统 Server 按请求向桌面子进程传递选中供应商的连接参数和密钥。
+
 ## 原生 OCR helper
 
 扫描版 PDF 的 OCR 引擎按平台分发,相关源文件在 `apps/desktop/native-src/`:

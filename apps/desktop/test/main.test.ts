@@ -23,6 +23,7 @@ const mocks = vi.hoisted(() => {
       exit: vi.fn(),
       setName: vi.fn(),
       getPath: vi.fn(() => '/mock/user-data'),
+      getAppPath: vi.fn(() => '/mock/desktop'),
       getVersion: vi.fn(() => '0.0.0'),
       isPackaged: false,
       on: vi.fn((event: string, cb: (...args: unknown[]) => void) => {
@@ -31,12 +32,13 @@ const mocks = vi.hoisted(() => {
       whenReady: vi.fn(() => Promise.resolve()),
     },
     dialog: { showErrorBox: vi.fn() },
+    forkAgent: vi.fn(),
     createStartupWindow: vi.fn(async () => win),
     createMainWindow: vi.fn((runtime: unknown) => {
       void runtime
       return Promise.resolve(win)
     }),
-    startDesktopRuntime: vi.fn(() => Promise.resolve(embeddedRuntime)),
+    startDesktopRuntime: vi.fn((_options: StartDesktopRuntimeOptions) => Promise.resolve(embeddedRuntime)),
     resolveDesktopPaths: vi.fn(() => ({
       userDataDir: '/mock/user-data',
       resourcesDir: '/mock/resources',
@@ -50,6 +52,7 @@ const mocks = vi.hoisted(() => {
 vi.mock('electron', () => ({
   app: mocks.app,
   dialog: mocks.dialog,
+  utilityProcess: { fork: mocks.forkAgent },
   BrowserWindow: { getAllWindows: vi.fn(() => []) },
 }))
 vi.mock('../src/window.js', () => ({ createMainWindow: mocks.createMainWindow, createStartupWindow: mocks.createStartupWindow }))
@@ -58,7 +61,7 @@ vi.mock('../src/paths.js', () => ({ resolveDesktopPaths: mocks.resolveDesktopPat
 vi.mock('../src/camera-ipc.js', () => ({ disposeCameraWindow: vi.fn(), installCameraMenu: vi.fn() }))
 vi.mock('../src/updater.js', () => ({ startAutoUpdates: mocks.startAutoUpdates }))
 
-import type { DesktopRuntime } from '../src/runtime.js'
+import type { DesktopRuntime, StartDesktopRuntimeOptions } from '../src/runtime.js'
 
 let savedDevUrl: string | undefined
 
@@ -69,9 +72,11 @@ beforeEach(() => {
   mocks.app.requestSingleInstanceLock.mockReturnValue(true)
   savedDevUrl = process.env.DREAMLOOM_WEB_DEV_URL
   delete process.env.DREAMLOOM_WEB_DEV_URL
+  vi.stubEnv('DREAMLOOM_DESKTOP_AGENT_MODE', undefined)
 })
 
 afterEach(() => {
+  vi.unstubAllEnvs()
   if (savedDevUrl === undefined) delete process.env.DREAMLOOM_WEB_DEV_URL
   else process.env.DREAMLOOM_WEB_DEV_URL = savedDevUrl
 })
@@ -86,6 +91,7 @@ describe('bootstrap single-instance semantics', () => {
     await bootstrap()
     expect(mocks.app.quit).not.toHaveBeenCalled()
     expect(mocks.startDesktopRuntime).toHaveBeenCalledTimes(1)
+    expect(mocks.startDesktopRuntime.mock.calls[0]?.[0]).not.toHaveProperty('forkAgent')
     // 关于页/更新版本来自 Electron 的 app.getVersion(),随包内 package.json。
     expect(mocks.startDesktopRuntime).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -98,6 +104,20 @@ describe('bootstrap single-instance semantics', () => {
     expect(mocks.resolveDesktopPaths).toHaveBeenCalledWith(mocks.app)
     expect(mocks.startAutoUpdates).toHaveBeenCalledTimes(1)
     expect(mocks.startAutoUpdates).toHaveBeenCalledWith(mocks.win)
+  })
+
+  it('opts into an Electron utility process when requested', async () => {
+    vi.stubEnv('DREAMLOOM_DESKTOP_AGENT_MODE', 'subprocess')
+    const { bootstrap } = await importMain()
+    await bootstrap()
+    const options = mocks.startDesktopRuntime.mock.calls[0]?.[0]
+    expect(options).toHaveProperty('forkAgent', expect.any(Function))
+    options?.forkAgent?.({ OCR_AUTO_INSTALL: '0' })
+    expect(mocks.forkAgent).toHaveBeenCalledWith(
+      expect.stringMatching(/[/\\]dist[/\\]agent-worker\.cjs$/),
+      [],
+      { env: { OCR_AUTO_INSTALL: '0' }, serviceName: 'DreamHorse Agent' },
+    )
   })
 
   it('quits immediately when the single-instance lock is denied', async () => {

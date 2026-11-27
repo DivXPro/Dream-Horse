@@ -102,6 +102,7 @@ for (const path of [
   join(resourcesDir, 'server-resources/drizzle'),
   join(resourcesDir, 'server-resources/agent-skills'),
   join(unpackedNativeDir, 'dist/main.cjs'),
+  join(unpackedNativeDir, 'dist/agent-worker.cjs'),
   join(unpackedNativeDir, 'native/better_sqlite3.node'),
 ]) {
   requireFile(path)

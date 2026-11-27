@@ -1,3 +1,4 @@
+import { z } from 'zod'
 import { createAnthropicLlmProvider } from './anthropic.js'
 import { createCustomAgentLlmProvider } from './custom.js'
 import type { CustomAgentLlmProviderConfig } from './custom.js'
@@ -13,6 +14,70 @@ import { createOpenAILlmProvider } from './openai.js'
 import type { AgentLlmEnvConfig, AgentLlmProvider } from './types.js'
 
 export type { AgentLlmEnvConfig, AgentLlmProvider } from './types.js'
+
+const primaryBuiltinIds = ['deepseek', 'openai', 'anthropic', 'kimi', 'opencode-go'] as const
+const builtinIdSchema = z.enum([...primaryBuiltinIds, 'magpie'])
+export const builtinAgentLlmProviderSchema = z.object({
+  id: builtinIdSchema,
+  apiKey: z.string().min(1),
+  baseUrl: z.string().min(1).optional(),
+  model: z.string().min(1).optional(),
+})
+export type BuiltinAgentLlmProviderConfig = z.infer<typeof builtinAgentLlmProviderSchema>
+
+const builtins = {
+  deepseek: {
+    create: createDeepSeekLlmProvider,
+    apiKeyEnv: 'DEEPSEEK_API_KEY', baseUrlEnv: 'DEEPSEEK_BASE_URL', modelEnv: 'AGENT_DEEPSEEK_MODEL',
+  },
+  openai: {
+    create: createOpenAILlmProvider,
+    apiKeyEnv: 'OPENAI_API_KEY', baseUrlEnv: 'AGENT_OPENAI_BASE_URL', modelEnv: 'AGENT_OPENAI_MODEL',
+  },
+  anthropic: {
+    create: createAnthropicLlmProvider,
+    apiKeyEnv: 'ANTHROPIC_API_KEY', baseUrlEnv: 'ANTHROPIC_BASE_URL', modelEnv: 'AGENT_ANTHROPIC_MODEL',
+  },
+  kimi: {
+    create: createKimiLlmProvider,
+    apiKeyEnv: 'KIMI_API_KEY', baseUrlEnv: 'KIMI_BASE_URL', modelEnv: 'AGENT_KIMI_MODEL',
+  },
+  'opencode-go': {
+    create: createOpenCodeGoLlmProvider,
+    apiKeyEnv: 'OPENCODE_GO_API_KEY', baseUrlEnv: 'OPENCODE_GO_BASE_URL', modelEnv: 'AGENT_OPENCODE_GO_MODEL',
+  },
+  magpie: {
+    create: createMagpieLlmProvider,
+    apiKeyEnv: 'MAGPIE_API_KEY', baseUrlEnv: 'MAGPIE_BASE_URL', modelEnv: 'AGENT_MAGPIE_MODEL',
+  },
+}
+
+export function builtinAgentLlmProviderConfigFromEnv(
+  id: string,
+  env: Record<string, string | undefined>,
+): BuiltinAgentLlmProviderConfig | undefined {
+  const builtin = builtinIdSchema.safeParse(id)
+  if (!builtin.success) return undefined
+  const entry = builtins[builtin.data]
+  const baseUrl = env[entry.baseUrlEnv]
+  const model = env[entry.modelEnv]
+  let apiKey = env[entry.apiKeyEnv]
+  if (id === 'kimi') apiKey ??= env['KIMI_CODE_API_KEY'] ?? env['MOONSHOT_API_KEY']
+  if (id === 'magpie') {
+    if (!isMagpieEnabled(env)) return undefined
+    apiKey = magpieApiKeyFor(baseUrl, apiKey)
+  }
+  if (!apiKey) return undefined
+  return { id: builtin.data, apiKey, ...(baseUrl ? { baseUrl } : {}), ...(model ? { model } : {}) }
+}
+
+export function createBuiltinAgentLlmProvider(config: BuiltinAgentLlmProviderConfig): AgentLlmProvider {
+  return builtins[config.id].create({
+    apiKey: config.apiKey,
+    ...(config.baseUrl ? { baseUrl: config.baseUrl } : {}),
+    ...(config.model ? { defaultModel: config.model } : {}),
+  })
+}
 
 /**
  * Enable agent LLM providers from env. Providers require an API key, except
@@ -36,55 +101,16 @@ export function createAgentLlmProvidersFromEnv(
 ): AgentLlmEnvConfig {
   const providers = new Map<string, AgentLlmProvider>()
 
-  if (env['DEEPSEEK_API_KEY']) {
-    providers.set('deepseek', createDeepSeekLlmProvider({
-      apiKey: env['DEEPSEEK_API_KEY'],
-      ...(env['DEEPSEEK_BASE_URL'] ? { baseUrl: env['DEEPSEEK_BASE_URL'] } : {}),
-      ...(env['AGENT_DEEPSEEK_MODEL'] ? { defaultModel: env['AGENT_DEEPSEEK_MODEL'] } : {}),
-    }))
+  function registerBuiltin(id: BuiltinAgentLlmProviderConfig['id']) {
+    const config = builtinAgentLlmProviderConfigFromEnv(id, env)
+    if (config) providers.set(id, createBuiltinAgentLlmProvider(config))
   }
-  const openaiBase = env['AGENT_OPENAI_BASE_URL']
-  if (env['OPENAI_API_KEY']) {
-    providers.set('openai', createOpenAILlmProvider({
-      apiKey: env['OPENAI_API_KEY'],
-      ...(openaiBase ? { baseUrl: openaiBase } : {}),
-      ...(env['AGENT_OPENAI_MODEL'] ? { defaultModel: env['AGENT_OPENAI_MODEL'] } : {}),
-    }))
-  }
-  if (env['ANTHROPIC_API_KEY']) {
-    providers.set('anthropic', createAnthropicLlmProvider({
-      apiKey: env['ANTHROPIC_API_KEY'],
-      ...(env['ANTHROPIC_BASE_URL'] ? { baseUrl: env['ANTHROPIC_BASE_URL'] } : {}),
-      ...(env['AGENT_ANTHROPIC_MODEL'] ? { defaultModel: env['AGENT_ANTHROPIC_MODEL'] } : {}),
-    }))
-  }
-  const kimiKey = env['KIMI_API_KEY'] ?? env['KIMI_CODE_API_KEY'] ?? env['MOONSHOT_API_KEY']
-  if (kimiKey) {
-    providers.set('kimi', createKimiLlmProvider({
-      apiKey: kimiKey,
-      ...(env['KIMI_BASE_URL'] ? { baseUrl: env['KIMI_BASE_URL'] } : {}),
-      ...(env['AGENT_KIMI_MODEL'] ? { defaultModel: env['AGENT_KIMI_MODEL'] } : {}),
-    }))
-  }
-  if (env['OPENCODE_GO_API_KEY']) {
-    providers.set('opencode-go', createOpenCodeGoLlmProvider({
-      apiKey: env['OPENCODE_GO_API_KEY'],
-      ...(env['OPENCODE_GO_BASE_URL'] ? { baseUrl: env['OPENCODE_GO_BASE_URL'] } : {}),
-      ...(env['AGENT_OPENCODE_GO_MODEL'] ? { defaultModel: env['AGENT_OPENCODE_GO_MODEL'] } : {}),
-    }))
-  }
+
+  for (const id of primaryBuiltinIds) registerBuiltin(id)
   for (const config of customProviders) {
     providers.set(config.id, createCustomAgentLlmProvider(config))
   }
-  const magpieBaseUrl = env['MAGPIE_BASE_URL']
-  const magpieApiKey = magpieApiKeyFor(magpieBaseUrl, env['MAGPIE_API_KEY'])
-  if (isMagpieEnabled(env) && magpieApiKey) {
-    providers.set('magpie', createMagpieLlmProvider({
-      apiKey: magpieApiKey,
-      ...(magpieBaseUrl ? { baseUrl: magpieBaseUrl } : {}),
-      ...(env['AGENT_MAGPIE_MODEL'] ? { defaultModel: env['AGENT_MAGPIE_MODEL'] } : {}),
-    }))
-  }
+  registerBuiltin('magpie')
 
   const defaultProvider = env['AGENT_LLM_DEFAULT_PROVIDER']
   if (defaultProvider !== undefined && defaultProvider !== '') {

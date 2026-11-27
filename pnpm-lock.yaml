@@ -118,6 +118,12 @@ importers:
         specifier: ^6.4.299
         version: 6.4.299
     devDependencies:
+      '@dreamloom/agent-runtime':
+        specifier: workspace:*
+        version: link:../../packages/agent-runtime
+      '@dreamloom/agent-service':
+        specifier: workspace:*
+        version: link:../agent-service
       '@dreamloom/script-core':
         specifier: workspace:*
         version: link:../../packages/script-core

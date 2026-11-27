@@ -1,5 +1,5 @@
 import { join } from 'node:path'
-import { BrowserWindow, app, dialog } from 'electron'
+import { BrowserWindow, app, dialog, utilityProcess } from 'electron'
 import { bindCameraAgentSession, disposeCameraWindow, installCameraMenu } from './camera-ipc.js'
 import { configureDesktopIdentity, resolveDesktopPaths } from './paths.js'
 import { startDesktopRuntime, type DesktopRuntime } from './runtime.js'
@@ -33,6 +33,12 @@ async function resolveRuntime(): Promise<DesktopRuntime> {
   }
   return startDesktopRuntime({
     ...resolveDesktopPaths(app),
+    ...(process.env.DREAMLOOM_DESKTOP_AGENT_MODE === 'subprocess' ? {
+      forkAgent: (env) => utilityProcess.fork(join(app.getAppPath(), 'dist', 'agent-worker.cjs'), [], {
+        env,
+        serviceName: 'DreamHorse Agent',
+      }),
+    } : {}),
     cameraStudio: (scope) => bindCameraAgentSession(mainWindow, scope),
     pickDataDirectory: async (current) => {
       if (!mainWindow || mainWindow.isDestroyed()) return null

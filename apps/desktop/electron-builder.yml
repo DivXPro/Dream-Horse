@@ -16,6 +16,7 @@ directories:
 # 工作区包已由 esbuild 内联，在 package.json 中仅作为构建依赖。
 files:
   - dist/main.cjs
+  - dist/agent-worker.cjs
   - dist/camera-preload.cjs
   - dist/pdf-worker.cjs
   - package.json
@@ -31,6 +32,7 @@ afterPack: ./scripts/check-package-contents.mjs
 # Electron 的 ESM loader 永久阻塞(见 scripts/smoke-packaged.sh)。
 asarUnpack:
   - dist/main.cjs
+  - dist/agent-worker.cjs
   - dist/camera-preload.cjs
   - dist/pdf-worker.cjs
   - native/**

@@ -51,7 +51,7 @@ export function agentRoutes(
   })
 
   async function providerCatalog(tenant: Tenant) {
-    if (!remote) return agentProviderCatalog(await agentChatProviders())
+    if (!remote || remote.useSystemProviders) return agentProviderCatalog(await agentChatProviders())
     const catalog = await remote.providers(tenant)
     const local = agentProviderCatalog(app.agentLlm).providers.filter(({ id }) => app.providerSettings.customAgentProvider(id))
     const localIds = new Set(local.map(({ id }) => id))
@@ -67,8 +67,15 @@ export function agentRoutes(
     if (!provider?.capabilities.models.includes(selection.model)) throw agentModelUnavailable()
   }
 
-  function remoteModel(selection: AgentModelSelection | null) {
+  async function remoteModel(selection: AgentModelSelection | null) {
     const { providerSettings } = app
+    if (remote?.useSystemProviders) {
+      const selected = selectAgentModel(await agentChatProviders(), selection)
+      const provider = selected && (providerSettings.customAgentProvider(selected.provider.id)
+        ?? providerSettings.builtinAgentProvider(selected.provider.id))
+      if (!provider) throw new AgentRequestError(400, 'PROVIDER_NOT_CONFIGURED', 'no agent LLM provider is configured')
+      return { selection, provider }
+    }
     const provider = selection
       ? providerSettings.customAgentProvider(selection.provider)
       : providerSettings.defaultCustomAgentProvider()
@@ -238,7 +245,7 @@ export function agentRoutes(
     if (remote) {
       try {
         const title = await remote.title(
-          tenant, sessionId, request.headers['accept-language'], remoteModel(session.modelSelection),
+          tenant, sessionId, request.headers['accept-language'], await remoteModel(session.modelSelection),
         )
         return { session: title ? (await sessions.setTitle(tenant.dramaId, tenant.userId, sessionId, title)) ?? session : session }
       } catch (error) {
@@ -327,8 +334,9 @@ export function agentRoutes(
       const chat = drama?.primaryLanguage ? { ...parsed, contentLanguage: drama.primaryLanguage } : parsed
       const language = request.headers['accept-language']
       if (remote) {
+        const model = await remoteModel(session.modelSelection)
         if (abort.signal.aborted) return
-        const response = await remote.chat(tenant, chat, language, abort.signal, remoteModel(session.modelSelection))
+        const response = await remote.chat(tenant, chat, language, abort.signal, model)
         if (!response.ok) return reply.code(response.status).send(await response.json())
         if (!response.body || !response.headers.get('content-type')?.startsWith('text/event-stream')) {
           await response.body?.cancel()

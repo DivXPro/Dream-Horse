@@ -186,6 +186,65 @@ test('uses the session model from the independent Agent registry', async () => {
   expect(await response.text()).toContain('remote-alternate/second-model')
 })
 
+test('desktop chat uses a late-bound Agent without sharing the window token', async () => {
+  const token = 'desktop-test-token'
+  const desktopDrama = '/api/dramas/desktop'
+  let agentOrigin: URL | undefined
+  const desktop = await buildServer({
+    dbPath: ':memory:',
+    assetStorage: createLocalObjectStorage(directory),
+    localApiToken: token,
+    remoteAgent: { origin: () => agentOrigin, privateKey: keys.privateKey },
+  })
+  const agent = buildAgentService({
+    systemOrigin: () => new URL(desktopOrigin),
+    delegationPublicKey: keys.publicKey,
+    providers: () => ({
+      defaultProvider: 'desktop-test',
+      providers: new Map([['desktop-test', {
+        id: 'desktop-test', capabilities: { models: ['desktop-model'], toolCalling: true }, model: () => model,
+      }]]),
+    }),
+  })
+
+  let desktopOrigin: string
+  try {
+    await registerDrama(desktop.db, 'desktop')
+    desktopOrigin = await desktop.listen({ port: 0, host: '127.0.0.1' })
+    const headers = { 'x-dreamloom-local-token': token }
+    const providersUrl = `${desktopOrigin}${desktopDrama}/agent/providers`
+    expect((await fetch(providersUrl, { headers })).status).toBe(502)
+    expect((await fetch(`${desktopOrigin}/api/health`, { headers })).status).toBe(200)
+    agentOrigin = new URL(await agent.listen({ port: 0, host: '127.0.0.1' }))
+    expect(await (await fetch(providersUrl, { headers })).json()).toMatchObject({
+      defaultProvider: 'desktop-test',
+    })
+
+    const sessionUrl = `${desktopOrigin}${desktopDrama}/agent/sessions`
+    const created = await fetch(sessionUrl, { method: 'POST', headers })
+    expect(created.status).toBe(200)
+    const { session } = await created.json()
+    const messagesUrl = `${sessionUrl}/${session.id}/messages`
+    expect((await fetch(messagesUrl)).status).toBe(401)
+    const response = await fetch(`${desktopOrigin}${desktopDrama}/agent/chat`, {
+      method: 'POST',
+      headers: { ...headers, 'content-type': 'application/json' },
+      body: JSON.stringify({ sessionId: session.id, messages: [userMessage('desktop-turn')] }),
+    })
+    const stream = await response.text()
+    expect(response.status).toBe(200)
+    expect(stream).toContain('"assets":[]')
+    expect(stream).toContain('"characters":[]')
+    expect(stream).toContain('"type":"finish"')
+    expect(await (await fetch(messagesUrl, { headers })).json()).toMatchObject({
+      messages: [userMessage('desktop-turn'), { role: 'assistant' }],
+    })
+    expect((await fetch(`${sessionUrl}/${session.id}/mcp`, { method: 'POST', headers })).status).toBe(404)
+  } finally {
+    await Promise.all([desktop.close(), agent.close()])
+  }
+})
+
 test('runs the selected custom provider in the remote worker and keeps credentials private', async () => {
   const id = 'custom-11111111-1111-4111-8111-111111111111'
   const settingsUrl = '/api/settings/providers'
@@ -258,6 +317,55 @@ test('runs the selected custom provider in the remote worker and keeps credentia
       url: settingsUrl,
       headers: alice,
       payload: { agentLlm: { providers: { [id]: { added: false } } } },
+    })
+  }
+})
+
+test('keeps the standalone Agent model when the system selects a built-in provider', async () => {
+  const settingsUrl = '/api/settings/providers'
+  const systemOnlyKey = 'system-only-openai-key'
+  const normalFetch = globalThis.fetch
+  const forwardedBodies: string[] = []
+  vi.stubGlobal('fetch', (input: Parameters<typeof fetch>[0], init?: RequestInit) => {
+    if (String(input).startsWith(`${workerOrigin}/internal/agent/`) && init?.body) {
+      forwardedBodies.push(String(init.body))
+    }
+    return normalFetch(input, init)
+  })
+  try {
+    const saved = await system.inject({
+      method: 'PUT',
+      url: settingsUrl,
+      headers: alice,
+      payload: { agentLlm: {
+        defaultProvider: 'openai',
+        providers: { openai: { apiKey: systemOnlyKey, baseUrl: 'https://system-only.example/v1', model: 'system-only-model' } },
+      } },
+    })
+    expect(saved.statusCode).toBe(200)
+
+    const catalog = await system.inject({ url: `${drama}/agent/providers`, headers: alice })
+    expect(catalog.json()).toMatchObject({ defaultProvider: 'remote-test' })
+    const session = await createSession()
+    expect(session).toMatchObject({ provider: 'remote-test', model: 'remote-model' })
+    const chat = await fetch(`${systemOrigin}${drama}/agent/chat`, {
+      method: 'POST',
+      headers: { ...alice, 'content-type': 'application/json' },
+      body: JSON.stringify({ sessionId: session.id, messages: [userMessage('standalone-provider-turn')] }),
+    })
+    expect(chat.status).toBe(200)
+    expect(await chat.text()).toContain('远程回复')
+    const title = await system.inject({ method: 'POST', url: `${drama}/agent/sessions/${session.id}/title`, headers: alice })
+    expect(title.json().session.title).toBe('远程标题')
+    expect(forwardedBodies).toHaveLength(2)
+    expect(forwardedBodies.join('\n')).not.toContain(systemOnlyKey)
+  } finally {
+    vi.unstubAllGlobals()
+    await system.inject({
+      method: 'PUT',
+      url: settingsUrl,
+      headers: alice,
+      payload: { agentLlm: { providers: { openai: { added: false } } } },
     })
   }
 })

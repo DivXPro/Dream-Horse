@@ -10,7 +10,7 @@ const electronPkgDir = dirname(require.resolve('electron/package.json'))
 const hasElectronBinary =
   process.platform === 'darwin'
     ? existsSync(join(electronPkgDir, 'dist', 'Electron.app'))
-    : existsSync(join(electronPkgDir, 'dist', 'electron'))
+    : existsSync(join(electronPkgDir, 'dist', process.platform === 'win32' ? 'electron.exe' : 'electron'))
 
 // Electron 二进制由 postinstall 下载;缺失时(如离线安装)跳过而非失败。
 test.skip(!hasElectronBinary, 'Electron binary not downloaded — run node node_modules/electron/install.js')
@@ -21,6 +21,7 @@ function cleanEnv(extra: Record<string, string>): Record<string, string> {
     if (value !== undefined) env[key] = value
   }
   delete env.DREAMLOOM_WEB_DEV_URL
+  delete env.DREAMLOOM_DESKTOP_AGENT_MODE
   return { ...env, ...extra }
 }
 
@@ -54,6 +55,62 @@ test('desktop shell smoke: app renders, /api/health 200, single instance enforce
       })
     })
     expect(secondExit).toBe(0)
+  } finally {
+    await app.close().catch(() => {})
+    await rm(userDataDir, { recursive: true, force: true })
+  }
+})
+
+test('desktop subprocess mode replaces a crashed Agent without restarting the server', async () => {
+  const userDataDir = await mkdtemp(join(tmpdir(), 'dreamloom-desktop-agent-e2e-'))
+  const app = await electron.launch({
+    args: ['.', `--user-data-dir=${userDataDir}`],
+    env: cleanEnv({
+      DREAMLOOM_USER_DATA_DIR: userDataDir,
+      DREAMLOOM_DESKTOP_AGENT_MODE: 'subprocess',
+      OCR_AUTO_INSTALL: '0',
+      AGENT_LLM_DEFAULT_PROVIDER: 'openai',
+      OPENAI_API_KEY: 'desktop-agent-test-key',
+    }),
+  })
+  const agentPids = () => app.evaluate(({ app }) =>
+    app.getAppMetrics().filter(({ name }) => name === 'DreamHorse Agent').map(({ pid }) => pid),
+  )
+  try {
+    const window = await app.firstWindow()
+    await window.waitForURL(/^http:\/\/127\.0\.0\.1:\d+\//)
+    const dramaId = await window.evaluate(async () => {
+      const response = await fetch('/api/dramas', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ name: 'Agent subprocess smoke' }),
+      })
+      if (response.status !== 201) throw new Error(`Creating a drama returned ${response.status}`)
+      const { id } = await response.json()
+      return id as string
+    })
+    const defaultProvider = () => window.evaluate(async (id) => {
+      const response = await fetch(`/api/dramas/${id}/agent/providers`)
+      return response.ok ? (await response.json()).defaultProvider : response.status
+    }, dramaId)
+    await expect.poll(defaultProvider, { timeout: 15_000 }).toBe('openai')
+    const [agentPid] = await agentPids()
+    expect(agentPid).toBeGreaterThan(0)
+
+    await app.evaluate((_electron, pid) => process.kill(pid), agentPid!)
+    const saved = await window.evaluate(async (id) => {
+      const response = await fetch(`/api/dramas/${id}`, {
+        method: 'PATCH',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ name: 'Saved after Agent exit' }),
+      })
+      return { status: response.status, drama: await response.json() }
+    }, dramaId)
+    expect(saved).toMatchObject({ status: 200, drama: { name: 'Saved after Agent exit' } })
+    await expect.poll(async () => (await agentPids()).filter((pid) => pid !== agentPid), {
+      timeout: 15_000,
+    }).toHaveLength(1)
+    await expect.poll(defaultProvider, { timeout: 15_000 }).toBe('openai')
   } finally {
     await app.close().catch(() => {})
     await rm(userDataDir, { recursive: true, force: true })

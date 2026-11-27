@@ -6,6 +6,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url'
 import type { CameraAgentCapability } from '@dreamloom/script-core'
 import { createServerRuntime } from '@dreamloom/server/runtime'
 import fastifyStatic from '@fastify/static'
+import { createDesktopAgentProcess, type ForkDesktopAgent } from './agent-process.js'
 
 // Electron 的 ABI 与仓库内 Node 不同:better-sqlite3 需要独立的预编译副本
 // (scripts/ensure-electron-native.mjs 产物,落在 <pkg>/native/)。
@@ -31,6 +32,16 @@ const packageDir =
   typeof __dirname === 'undefined'
     ? join(dirname(fileURLToPath(import.meta.url)), '..')
     : join(__dirname, '..')
+
+const agentProcessEnvKeys = new Set([
+  'PATH', 'PATHEXT', 'HOME', 'USERPROFILE', 'APPDATA', 'LOCALAPPDATA',
+  'SYSTEMROOT', 'SYSTEMDRIVE', 'WINDIR', 'COMSPEC', 'PROGRAMDATA', 'PSMODULEPATH',
+  'PROGRAMFILES', 'PROGRAMFILES(X86)', 'COMMONPROGRAMFILES', 'COMMONPROGRAMFILES(X86)',
+  'HOMEDRIVE', 'HOMEPATH', 'TMPDIR', 'TMP', 'TEMP', 'LANG', 'LANGUAGE',
+  'LD_LIBRARY_PATH', 'DYLD_LIBRARY_PATH', 'DYLD_FALLBACK_LIBRARY_PATH', 'TESSDATA_PREFIX',
+  'HTTP_PROXY', 'HTTPS_PROXY', 'NO_PROXY', 'NODE_USE_ENV_PROXY',
+  'NODE_EXTRA_CA_CERTS', 'NODE_USE_SYSTEM_CA', 'SSL_CERT_DIR', 'SSL_CERT_FILE',
+])
 
 /**
  * 解析随包分发的原生 OCR helper(<pkg>/native/<name>)。
@@ -84,6 +95,7 @@ export type StartDesktopRuntimeOptions = {
   /** 资源目录，包含 drizzle/ 子目录。 */
   resourcesDir: string
   agentSkillsDir?: string
+  forkAgent?: ForkDesktopAgent
   cameraStudio?: CameraAgentCapability
   pickDataDirectory?: (current: string) => Promise<string | null>
   /** web 构建产物目录:包含 index.html。 */
@@ -114,28 +126,42 @@ export async function startDesktopRuntime(
   }
 
   const token = randomBytes(32).toString('base64url')
+  const env = {
+    ...process.env,
+    ...desktopOcrEnv(packageDir, process.platform),
+    MAGPIE_ENABLED: '1',
+    ...opts.env,
+    ASSET_STORAGE: 'local',
+    ASSET_DIR: join(userDataDir, 'assets'),
+    ASSET_DIR_CONFIGURABLE: '1',
+  }
+  const agentSkillsDir = pathToFileURL((opts.agentSkillsDir ?? join(opts.resourcesDir, 'agent-skills')) + '/')
+  const { forkAgent } = opts
+  const agent = forkAgent ? createDesktopAgentProcess(() => {
+    const childEnv = Object.fromEntries(
+      Object.entries(env).filter((entry): entry is [string, string] => {
+        const key = entry[0].toUpperCase()
+        return entry[1] !== undefined && (
+          agentProcessEnvKeys.has(key) || /^(OCR_|TESSERACT_|AGENT_ATTACHMENT_|LC_)/.test(key)
+        )
+      }),
+    )
+    return forkAgent(childEnv)
+  }) : undefined
 
   const runtime = await createServerRuntime({
     dataDir: userDataDir,
-    env: {
-      ...process.env,
-      // OCR 默认值在 opts.env 之前:调用方显式提供的同名键优先。
-      ...desktopOcrEnv(packageDir, process.platform),
-      MAGPIE_ENABLED: '1',
-      ...opts.env,
-      ASSET_STORAGE: 'local',
-      ASSET_DIR: join(userDataDir, 'assets'),
-      ASSET_DIR_CONFIGURABLE: '1',
-    },
+    env,
     migrationsFolder: join(opts.resourcesDir, 'drizzle'),
-    agentSkillsDir: pathToFileURL((opts.agentSkillsDir ?? join(opts.resourcesDir, 'agent-skills')) + '/'),
+    agentSkillsDir,
     localApiToken: token,
+    ...(agent ? { remoteAgent: agent.remoteAgent } : {}),
     ...(opts.pickDataDirectory ? { pickDataDirectory: opts.pickDataDirectory } : {}),
     ...(opts.cameraStudio ? { cameraStudio: opts.cameraStudio } : {}),
     enableJobSweep: true,
     jobSweepIntervalMs: 2_000,
     // 桌面启动即预热 OCR 原生资产:首次导入附件时无需等待下载。
-    enableOcrPrefetch: true,
+    enableOcrPrefetch: !agent,
   })
 
   try {
@@ -155,15 +181,20 @@ export async function startDesktopRuntime(
     throw new Error(`unexpected server address: ${JSON.stringify(address)}`)
   }
   const origin = `http://127.0.0.1:${address.port}`
+  agent?.start({ systemOrigin: origin, dataDir: runtime.dataDir, skillsDir: agentSkillsDir.href })
 
-  let closed = false
+  let closing: Promise<void> | undefined
   return {
     origin,
     token,
-    async close() {
-      if (closed) return
-      closed = true
-      await runtime.close()
+    close() {
+      return closing ??= (async () => {
+        try {
+          await agent?.close()
+        } finally {
+          await runtime.close()
+        }
+      })()
     },
   }
 }
