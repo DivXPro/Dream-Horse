@@ -18,9 +18,10 @@ export function assetRetentionMessage(type: AssetType): string {
  * Asset IDs are global. Include references from any drama and guard the
  * deletion itself so a concurrent write cannot lose its saved image.
  */
-export async function deleteUnreferencedAsset(db: Db, assetId: string, dramaId?: string): Promise<boolean> {
+export async function deleteUnreferencedAsset(db: Db, assetId: string, dramaId: string): Promise<boolean> {
   const deleted = await db.delete(assets).where(and(
-    eq(assets.id, assetId), dramaId === undefined ? undefined : eq(assets.dramaId, dramaId),
+    eq(assets.id, assetId),
+    eq(assets.dramaId, dramaId),
     notInArray(assets.type, protectedTypes),
     notExists(db.select({ id: characters.id }).from(characters).where(eq(characters.avatarAssetId, assetId))),
     notExists(db.select({ id: sets.id }).from(sets).where(or(
@@ -43,8 +44,8 @@ export async function deleteUnreferencedAsset(db: Db, assetId: string, dramaId?:
  * store would then roll back its cache while the row has already changed).
  */
 export function createAssetReaper(db: Db, storage: ObjectStorage) {
-  return async function reapAssetIfOrphan(assetId: string | null | undefined): Promise<void> {
-    if (!assetId || !await deleteUnreferencedAsset(db, assetId)) return
+  return async function reapAssetIfOrphan(assetId: string | null | undefined, dramaId: string): Promise<void> {
+    if (!assetId || !await deleteUnreferencedAsset(db, assetId, dramaId)) return
     try {
       await storage.delete(assetId)
     } catch {

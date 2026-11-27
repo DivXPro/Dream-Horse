@@ -202,7 +202,7 @@ export function entityRoutes(app: FastifyInstance) {
     for (const { slot, previous, current, keepWhenCleared } of changes) {
       if (previous && !current && !keepWhenCleared) {
         await removeEntityImageVersion(db, dramaId, entityId, slot, previous)
-        await reaper(previous)
+        await reaper(previous, dramaId)
       }
     }
   }
@@ -211,7 +211,7 @@ export function entityRoutes(app: FastifyInstance) {
     dramaId: string, kind: 'character' | 'set' | 'prop', entityId: string, current: (string | null)[],
   ) {
     const history = await removeEntityImageHistory(db, dramaId, kind, entityId)
-    for (const assetId of new globalThis.Set([...current, ...history])) await reaper(assetId)
+    for (const assetId of new globalThis.Set([...current, ...history])) await reaper(assetId, dramaId)
   }
 
   // 写成功后广播「哪些类别脏了」;Agent 工具经 inject 走同批路由,一并覆盖。
@@ -250,13 +250,16 @@ export function entityRoutes(app: FastifyInstance) {
     const { dramaId, id } = request.params as { dramaId: string; id: string }
     if (!isEntityRelationDto(request.body)) return invalidBody(reply, 'invalid relation body')
     const row = relationToRow(dramaId, request.body, 'character')
-    await db
+    const written = await db
       .insert(characterRelations)
       .values({ ...row, id })
       .onConflictDoUpdate({
         target: characterRelations.id,
         set: { ...row, id },
+        setWhere: eq(characterRelations.dramaId, dramaId),
       })
+      .returning({ id: characterRelations.id })
+    if (written.length === 0) return reply.code(404).send({ error: { code: 'NOT_FOUND', message: 'relation not found' } })
     publishChanged(request, ['characterRelations'])
     return reply.code(204).send()
   })
@@ -504,13 +507,16 @@ export function entityRoutes(app: FastifyInstance) {
     const { dramaId, id } = request.params as { dramaId: string; id: string }
     if (!isEntityRelationDto(request.body)) return invalidBody(reply, 'invalid relation body')
     const row = relationToRow(dramaId, request.body, 'set')
-    await db
+    const written = await db
       .insert(setRelations)
       .values({ ...row, id })
       .onConflictDoUpdate({
         target: setRelations.id,
         set: { ...row, id },
+        setWhere: eq(setRelations.dramaId, dramaId),
       })
+      .returning({ id: setRelations.id })
+    if (written.length === 0) return reply.code(404).send({ error: { code: 'NOT_FOUND', message: 'relation not found' } })
     publishChanged(request, ['setRelations'])
     return reply.code(204).send()
   })

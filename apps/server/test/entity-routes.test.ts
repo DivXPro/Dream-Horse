@@ -576,6 +576,20 @@ function putProp(dramaId: string, body: Record<string, unknown>) {
   return app.inject({ method: 'PUT', url: `/api/dramas/${dramaId}/props/${body.id}`, payload: body })
 }
 
+test('deleting a character preserves a legacy image owned by another drama', async () => {
+  const assetId = 'legacy_foreign_avatar'
+  const characterId = 'character_with_legacy_avatar'
+  await seedAsset(assetId, 'character_avatar', 'w-iso')
+  await app.db.insert(characters).values({
+    id: characterId, dramaId: 'w-other', name: '角色', color: 'slate', avatarAssetId: assetId, createdAt: 1, updatedAt: 1,
+  })
+
+  const deleted = await app.inject({ method: 'DELETE', url: `/api/dramas/w-other/characters/${characterId}` })
+  expect(deleted.statusCode).toBe(204)
+  expect((await assetRow(assetId))?.dramaId).toBe('w-iso')
+  expect(existsSync(join(assetsDir, assetId))).toBe(true)
+})
+
 test('replacing a character avatar retains the old image bytes', async () => {
   await seedAsset('reap_a', 'character_avatar')
   await seedAsset('reap_b', 'character_avatar')
