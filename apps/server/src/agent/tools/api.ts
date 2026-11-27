@@ -3,12 +3,14 @@ import { createAgentApi } from '@dreamloom/agent-runtime'
 import type { AgentApi } from '@dreamloom/agent-runtime'
 import type { Principal } from '../../identity.js'
 
+export type InjectedAgentRequest = { principal: Principal; sessionId?: string; signal?: AbortSignal }
+
 export function createInjectAgentApi(
   app: FastifyInstance,
   dramaId: string,
-  access?: { principal?: Principal; host?: string; localApiToken?: string },
+  access?: { principal?: Principal; sessionId?: string; host?: string; localApiToken?: string },
 ): AgentApi {
-  const { principal, host, localApiToken } = access ?? {}
+  const { principal, sessionId, host, localApiToken } = access ?? {}
   return createAgentApi(dramaId, async (url, request) => {
     request?.signal?.throwIfAborted()
     const headers = new Headers(request?.headers)
@@ -27,10 +29,13 @@ export function createInjectAgentApi(
       method: (request?.method ?? 'GET') as NonNullable<InjectOptions['method']>,
       url,
       headers: Object.fromEntries(headers),
+      ...(request?.signal ? { signal: request.signal } : {}),
       ...(payload === undefined ? {} : { payload }),
     }
     const response = await (principal
-      ? app.principalDelegation.run(principal, async () => app.inject(init))
+      ? app.principalDelegation.run({
+        principal, ...(sessionId && { sessionId }), ...(request?.signal && { signal: request.signal }),
+      }, async () => app.inject(init))
       : app.inject(init))
     const responseHeaders = new Headers()
     for (const [name, value] of Object.entries(response.headers)) {

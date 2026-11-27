@@ -15,6 +15,21 @@ export function isAssetType(value: unknown): value is AssetType {
   return typeof value === 'string' && (ASSET_TYPES as readonly string[]).includes(value)
 }
 
+export function cameraExportDimensions(kind: 'image' | 'video', mimeType: string, data: Buffer) {
+  if (kind === 'image') {
+    if (mimeType !== 'image/png') return null
+    try {
+      const { type, width, height } = imageSize(data)
+      return type === 'png' && width > 0 && height > 0 ? { width, height } : null
+    } catch {
+      return null
+    }
+  }
+  const webm = mimeType === 'video/webm' && data.length >= 4 && data.readUInt32BE() === 0x1a45dfa3
+  const mp4 = mimeType === 'video/mp4' && data.length >= 12 && data.toString('latin1', 4, 8) === 'ftyp'
+  return webm || mp4 ? { width: null, height: null } : null
+}
+
 /**
  * Store one image under a fresh asset id and record its row. The object key is
  * the asset id itself. Shared by the upload route and the image-generation

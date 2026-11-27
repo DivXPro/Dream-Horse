@@ -4,7 +4,7 @@ import { JsonToSseTransformStream, UI_MESSAGE_STREAM_HEADERS } from 'ai'
 import type { UIMessage } from 'ai'
 import { eq } from 'drizzle-orm'
 import type { FastifyInstance, FastifyReply } from 'fastify'
-import type { CameraAgentCapability } from '@dreamloom/script-core'
+import { CameraAgentError, type CameraAgentCapability, type CameraAgentExecutor, type CameraAgentScope } from '@dreamloom/script-core/camera-agent'
 import { AgentRequestError, agentModelUnavailable, createAgentRuntime, selectAgentModel } from '@dreamloom/agent-runtime'
 import type { AgentModelSelection } from '@dreamloom/agent-runtime'
 import { parseAgentChatBody, parseAgentModelSelection } from '@dreamloom/agent-runtime/chat-body'
@@ -13,7 +13,7 @@ import { resolveAgentLocale } from '@dreamloom/agent-runtime/i18n/locale'
 import { AgentSessionsStore } from '../agent/sessions.js'
 import type { AgentSessionPatch } from '../agent/sessions.js'
 import { generateSessionTitle } from '@dreamloom/agent-runtime/agent/session-title'
-import { invalidMcpRefresh, requireTenant } from '../tenancy.js'
+import { canEditCameraSession, invalidMcpRefresh, requireTenant } from '../tenancy.js'
 import type { Tenant } from '../tenancy.js'
 import { createInjectAgentApi } from '../agent/tools/api.js'
 import { createAssetCatalog } from '../agent/asset-catalog.js'
@@ -48,6 +48,16 @@ export function agentRoutes(
     skillsDir: app.agentSkillsDir,
     attachmentLimits: app.agentAttachments.limits,
     ocr: app.ocr,
+  })
+
+  const bindCameraStudio = cameraStudio && ((scope: CameraAgentScope): CameraAgentExecutor => {
+    const execute = cameraStudio(scope)
+    return async (command, signal, ...exportHandler) => {
+      const authorized = await canEditCameraSession(app.db, sessions, scope)
+      if (signal?.aborted) throw new CameraAgentError('ABORTED')
+      if (!authorized) throw new CameraAgentError('EDITOR_UNAVAILABLE')
+      return execute(command, signal, ...exportHandler)
+    }
   })
 
   async function providerCatalog(tenant: Tenant) {
@@ -350,7 +360,7 @@ export function agentRoutes(
       }
       const localApiToken = request.headers['x-dreamloom-local-token']
       const agentApi = createInjectAgentApi(app, dramaId, {
-        principal,
+        principal, sessionId,
         ...(request.headers.host !== undefined ? { host: request.headers.host } : {}),
         ...(typeof localApiToken === 'string' ? { localApiToken } : {}),
       })
@@ -363,7 +373,7 @@ export function agentRoutes(
         listAssets: createAssetCatalog(app.db, dramaId, userId),
         locale: resolveAgentLocale(language),
         signal: abort.signal,
-        ...(cameraStudio && principal.actorType === 'user' ? { cameraStudio } : {}),
+        ...(bindCameraStudio && principal.actorType === 'user' ? { cameraStudio: bindCameraStudio } : {}),
         onHistoryError: (error) => request.log.error({ err: error }, 'Failed to record Agent script history'),
       }, async (stream) => {
         reply.hijack()

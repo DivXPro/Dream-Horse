@@ -1,6 +1,7 @@
 import { createPrivateKey } from 'node:crypto'
 import type { KeyObject } from 'node:crypto'
 import { readFileSync } from 'node:fs'
+import type { CameraAgentScope } from '@dreamloom/script-core/camera-agent'
 import { AgentRequestError } from '@dreamloom/agent-runtime'
 import type { AgentModelSelection, CustomAgentLlmProviderConfig } from '@dreamloom/agent-runtime'
 import type { BuiltinAgentLlmProviderConfig } from '@dreamloom/agent-runtime/agent/llm/index'
@@ -19,6 +20,7 @@ export type RemoteAgentOptions = {
   privateKey: KeyObject
   mcpOnly?: boolean
   useSystemProviders?: boolean
+  isCameraTurnActive?: (id: string, scope: CameraAgentScope) => boolean
 }
 
 type RemoteModelProvider = BuiltinAgentLlmProviderConfig | CustomAgentLlmProviderConfig

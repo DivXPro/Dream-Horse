@@ -20,6 +20,7 @@ import type {
   AppendBlockInput,
   BlockId,
   CameraProductionDestination,
+  CameraProductionReceipt,
   DramaSession,
   EpisodeId,
   EntityDictionary,
@@ -146,7 +147,7 @@ type StoryboardShotInput = {
   durationMs?: number
 }
 
-function productionRoll(ctx: Ctx, rollId: ProductionRollId) {
+function productionRoll(ctx: Pick<Ctx, 'session'>, rollId: ProductionRollId) {
   const roll = ctx.session.getProductionRoll(rollId)
   if (!roll || ctx.session.getScene(roll.sceneId)?.episodeId !== roll.episodeId) {
     throw new CameraAgentError('PRODUCTION_DESTINATION_UNAVAILABLE')
@@ -154,13 +155,24 @@ function productionRoll(ctx: Ctx, rollId: ProductionRollId) {
   return roll
 }
 
-function linkedProductionRoll(ctx: Ctx, target: CameraProductionDestination) {
+function linkedProductionRoll(ctx: Pick<Ctx, 'session'>, target: CameraProductionDestination) {
   const roll = productionRoll(ctx, target.rollId)
   if (roll.episodeId !== target.episodeId || roll.sceneId !== target.scriptSceneId ||
       !roll.stageNodes?.some((stage) => stage.id === target.sceneId)) {
     throw new CameraAgentError('PRODUCTION_DESTINATION_UNAVAILABLE')
   }
   return roll
+}
+
+export function appendCameraProductionExport(session: DramaSession, input: {
+  target: CameraProductionDestination; kind: 'image' | 'video'; assetId: string; name: string; signal: AbortSignal
+}): CameraProductionReceipt {
+  if (input.signal.aborted) throw new CameraAgentError('ABORTED')
+  const roll = linkedProductionRoll({ session }, input.target)
+  return {
+    rollId: roll.id, assetId: input.assetId,
+    nodeId: appendProductionMedia(session, roll, { ...input, sourceStageId: input.target.sceneId }),
+  }
 }
 
 const executors: Record<ScriptCommandName, (ctx: Ctx, input: never) => unknown> = {
@@ -175,16 +187,7 @@ const executors: Record<ScriptCommandName, (ctx: Ctx, input: never) => unknown> 
     return { rollId, episodeId: roll.episodeId, scriptSceneId: roll.sceneId, sceneId: stage.id, name: stage.name }
   },
   check_production_stage: (ctx, target: CameraProductionDestination) => { linkedProductionRoll(ctx, target) },
-  append_production_stage_export: (ctx, input: {
-    target: CameraProductionDestination; kind: 'image' | 'video'; assetId: string; name: string; signal: AbortSignal
-  }) => {
-    if (input.signal.aborted) throw new CameraAgentError('ABORTED')
-    const roll = linkedProductionRoll(ctx, input.target)
-    return {
-      rollId: roll.id, assetId: input.assetId,
-      nodeId: appendProductionMedia(ctx.session, roll, { ...input, sourceStageId: input.target.sceneId }),
-    }
-  },
+  append_production_stage_export: (ctx, input) => appendCameraProductionExport(ctx.session, input),
   read_script: (ctx, input: { episodeId?: string }) => readScript(ctx, input.episodeId),
 
   create_scene: (ctx, input: { episodeId: string; afterSceneId?: string; intExt: IntExt; timeOfDay: string; set?: string }) => {

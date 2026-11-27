@@ -1,5 +1,6 @@
 import { createPublicKey, sign, verify } from 'node:crypto'
 import type { KeyObject } from 'node:crypto'
+import { z } from 'zod'
 
 export const AGENT_DELEGATION_HEADER = 'x-dreamloom-agent-delegation'
 export const AGENT_API_DELEGATION_HEADER = 'x-dreamloom-agent-api-delegation'
@@ -10,12 +11,14 @@ export type AgentDelegationScope = {
   dramaId: string
   userId: string
   sessionId?: string
+  cameraTurnId?: string
   scopes?: string[]
   resource?: string
 }
 
 export const AGENT_DELEGATION_TTL_MS = 15 * 60 * 1000
 const prefix = 'dreamloom-agent-delegation-v1.'
+const cameraTurnIdSchema = z.string().uuid()
 
 export function createAgentDelegationSigner(privateKey: KeyObject) {
   if (privateKey.type !== 'private' || privateKey.asymmetricKeyType !== 'ed25519') {
@@ -49,6 +52,9 @@ export function createAgentDelegationVerifier(key: KeyObject) {
         || claims.expiresAt <= Date.now() || typeof claims.dramaId !== 'string' || !claims.dramaId
         || typeof claims.userId !== 'string' || !claims.userId
         || (purpose !== 'providers' && (typeof claims.sessionId !== 'string' || !claims.sessionId))
+        || (claims.cameraTurnId !== undefined && (
+          (purpose !== 'chat' && purpose !== 'app-api') || !cameraTurnIdSchema.safeParse(claims.cameraTurnId).success
+        ))
         || (claims.resource !== undefined && (purpose !== 'mcp-client' || typeof claims.resource !== 'string'))
         || (claims.scopes !== undefined && (!Array.isArray(claims.scopes) || claims.scopes.some((scope) => typeof scope !== 'string')))) return null
       return claims as AgentDelegationScope

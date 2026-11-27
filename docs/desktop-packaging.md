@@ -136,6 +136,10 @@ DREAMLOOM_DESKTOP_AGENT_MODE=subprocess pnpm --filter @dreamloom/desktop start:e
 同一会话的下一轮聊天和下次生成会话标题都会使用新配置。正在生成的回复用本轮开始时的配置完成。
 系统 Server 按请求向桌面子进程传递选中供应商的连接参数和密钥。
 
+导出到文件时由桌面显示保存对话框，取消会返回取消回执。指定胶片时，媒体上传期间可以继续编辑剧目。
+系统 Server 在提交前核验当前会话、成员权限和胶片挂接，在同一事务中登记媒体资产并写入胶片节点，
+再返回保存回执。提交前取消导出或解除挂接会清理本次暂存的媒体。
+
 ## 原生 OCR helper
 
 扫描版 PDF 的 OCR 引擎按平台分发,相关源文件在 `apps/desktop/native-src/`:

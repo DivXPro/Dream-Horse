@@ -1,5 +1,5 @@
 import { CameraAgentError, cameraAgentInputs, parseCameraAgentCommand, parseCameraAgentResult } from '@dreamloom/script-core'
-import type { CameraAgentCommand, CameraAgentExecutor, CameraProductionReceipt, SaveCameraProductionExport } from '@dreamloom/script-core'
+import type { CameraAgentCommand, CameraAgentExecutor, SaveCameraProductionExport } from '@dreamloom/script-core'
 import { tool } from 'ai'
 import type { Tool } from 'ai'
 import { z } from 'zod'
@@ -124,12 +124,10 @@ export function cameraStudioTools(
 ): Record<string, Tool> {
   const toolError = (error: unknown) => cameraStudioErrorResult(error, locale)
   const saveProductionExport: SaveCameraProductionExport | undefined = production && (async (target, output, signal) => {
-    await production.executeScript('check_production_stage', target)
     if (signal.aborted) throw new CameraAgentError('ABORTED')
-    const { assetId } = apiValue(await production.agentApi.uploadProductionExport(output, signal), locale)
-    return await production.executeScript('append_production_stage_export', {
-      target, kind: output.kind, assetId, name: output.fileName, signal,
-    }) as CameraProductionReceipt
+    const result = await production.agentApi.saveProductionExport(target, output, signal)
+    if (!result.ok && result.code === 'PRODUCTION_DESTINATION_UNAVAILABLE') throw new CameraAgentError(result.code)
+    return apiValue(result, locale)
   })
 
   function cameraTool<Input extends object>(type: CameraAgentCommand['type'], inputSchema: ZodType<Input>) {

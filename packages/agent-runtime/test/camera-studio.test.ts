@@ -87,6 +87,30 @@ test('a desktop agent finds an existing stage in the drama and opens it for the 
   expect(cameraStudio).toHaveBeenCalledWith({ type: 'openProductionStage', ...target }, undefined)
 })
 
+test('saves the rendered file and its roll attachment in a single scoped business request', async () => {
+  const target = { sceneId: 'stage', rollId: 'roll', episodeId: 'episode', scriptSceneId: 'scene' }
+  const receipt = { rollId: 'roll', assetId: 'asset', nodeId: 'image:still' }
+  const signal = new AbortController().signal
+  const fetchRoute = vi.fn(async (_path: string, _init?: RequestInit) => Response.json(receipt))
+  const tools = buildAgentTools({
+    ...execution, agentApi: createAgentApi('drama-1', fetchRoute),
+    executeScript: async () => { throw new Error('The export must reach the server in one piece') },
+    cameraStudio: async (_command, _signal, save) => ({
+      type: 'exportStill', status: 'saved', sceneId: target.sceneId,
+      production: await save!(target, { kind: 'image', fileName: 'still.png', mimeType: 'image/png', data: new ArrayBuffer(4) }, signal),
+    }),
+  })
+  expect(await callTool(tools, 'export_camera_studio_still', { sceneId: 'stage', rollId: 'roll' }))
+    .toMatchObject({ status: 'saved', production: receipt })
+  expect(fetchRoute).toHaveBeenCalledTimes(1)
+  const [path, init] = fetchRoute.mock.calls[0]!
+  const url = new URL(path, 'http://system.local')
+  expect(url.pathname).toBe('/api/dramas/drama-1/agent/camera-exports')
+  expect(Object.fromEntries(url.searchParams)).toEqual({ ...target, kind: 'image' })
+  expect(init).toMatchObject({ method: 'POST', signal })
+  expect((init?.body as FormData).get('file')).toMatchObject({ name: 'still.png', size: 4 })
+})
+
 test.each([
   ['add_camera_studio_camera', {}],
   ['update_camera_studio_camera', { objectId: 'camera:1', position: { x: 1, y: 2, z: 3 } }],

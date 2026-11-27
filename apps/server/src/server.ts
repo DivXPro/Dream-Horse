@@ -13,6 +13,7 @@ import { stageRoutes } from './routes/stage.js'
 import { stageLibraryRoutes } from './routes/stageLibrary.js'
 import { entityRoutes } from './routes/entities.js'
 import { assetRoutes } from './routes/assets.js'
+import { cameraExportRoutes } from './routes/camera-exports.js'
 import { mediaLibraryRoutes } from './routes/media-library.js'
 import { imageGenRoutes } from './routes/imagegen.js'
 import { videoGenRoutes } from './routes/videogen.js'
@@ -48,7 +49,8 @@ import { dirname, join } from 'node:path'
 import { createHash, timingSafeEqual } from 'node:crypto'
 import { AsyncLocalStorage } from 'node:async_hooks'
 import { defaultAgentSkillsDir } from '@dreamloom/agent-runtime/agent/skills'
-import type { Principal, PrincipalProvider } from './identity.js'
+import type { PrincipalProvider } from './identity.js'
+import type { InjectedAgentRequest } from './agent/tools/api.js'
 import { registerTenancyHook } from './tenancy.js'
 import { AGENT_DELEGATION_HEADER, createAgentDelegationVerifier } from '@dreamloom/agent-runtime/delegation'
 import { createRemoteAgent } from './agent/remote.js'
@@ -240,10 +242,13 @@ export async function buildServer(opts: BuildServerOptions): Promise<FastifyInst
   providerSettings.applyTo(app)
   app.decorate('providerSettings', providerSettings)
   app.decorate('agentSkillsDir', opts.agentSkillsDir ?? defaultAgentSkillsDir())
-  app.decorate('principalDelegation', new AsyncLocalStorage<Principal>())
+  app.decorate('principalDelegation', new AsyncLocalStorage<InjectedAgentRequest>())
   if (opts.localApiToken) registerLocalApiGuard(app, opts.localApiToken, verifyAgent)
   // 统一授权 Agent 回调，并为业务路由和 AgentApi inject 挂载租户身份。
-  registerTenancyHook(app, db, opts.principalProvider, verifyAgent, mcpCredentials, oauthOrigin)
+  registerTenancyHook(
+    app, db, opts.principalProvider, verifyAgent, mcpCredentials, oauthOrigin,
+    cameraStudio ? opts.remoteAgent?.isCameraTurnActive : undefined,
+  )
   // 宿主关闭(含 Electron main 退出)时同步释放 better-sqlite3 连接。
   app.addHook('onClose', async () => closeDb(db))
   app.get('/api/health', async () => ({ ok: true }))
@@ -265,6 +270,9 @@ export async function buildServer(opts: BuildServerOptions): Promise<FastifyInst
   await app.register(stageLibraryRoutes)
   await app.register(entityRoutes)
   await app.register(assetRoutes, { maxUploadBytes: opts.maxUploadBytes })
+  if (opts.localApiToken && cameraStudio) {
+    await app.register(cameraExportRoutes, { maxUploadBytes: opts.maxUploadBytes })
+  }
   await app.register(mediaLibraryRoutes)
   await app.register(eventRoutes)
   await app.register(historyRoutes)

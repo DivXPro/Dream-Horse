@@ -38,8 +38,7 @@ import {
   worldbuildingSettings,
 } from '../db/schema.js'
 import { productionPositionRoute, registerDrama, requirePrincipal, requireTenant } from '../tenancy.js'
-import { serialByKey } from '@dreamloom/agent-runtime/serial-by-key'
-import { readDramaSnapshot, readDramaUpdates } from '../storage/script.js'
+import { readDramaSnapshot, readDramaUpdates, sequenceDramaUpdates, withDramaScriptLock } from '../storage/script.js'
 
 function escapeLikePattern(value: string): string {
   return value.replace(/[\\%_]/g, (ch) => `\\${ch}`)
@@ -103,7 +102,6 @@ const dramaSummary = {
 
 export function dramaRoutes(app: FastifyInstance) {
   const db = app.db
-  const appendInOrder = serialByKey()
 
   // GET /api/dramas: list the current user's drama catalog.
   app.get('/api/dramas', async (request) => {
@@ -295,38 +293,40 @@ export function dramaRoutes(app: FastifyInstance) {
 
   // PUT /api/dramas/:dramaId/snapshot
   app.put('/api/dramas/:dramaId/snapshot', async (request, reply) => {
-    const { dramaId } = request.params as { dramaId: string }
+    const { dramaId } = requireTenant(request)
     const body = request.body
     if (!isSnapshotDto(body)) return badRequest(reply, 'invalid snapshot body')
-    if (request.headers['if-none-match'] === '*') {
-      const [created] = await db.insert(dramaSnapshot).values({
-        dramaId,
-        snapshotBytes: body.snapshotBytes,
-        frontier: body.frontier,
-        version: body.version,
-        createdAt: body.createdAt,
-      }).onConflictDoNothing({ target: dramaSnapshot.dramaId }).returning({ dramaId: dramaSnapshot.dramaId })
-      return reply.code(created ? 204 : 412).send()
-    }
-    await db
-      .insert(dramaSnapshot)
-      .values({
-        dramaId,
-        snapshotBytes: body.snapshotBytes,
-        frontier: body.frontier,
-        version: body.version,
-        createdAt: body.createdAt,
-      })
-      .onConflictDoUpdate({
-        target: dramaSnapshot.dramaId,
-        set: {
+    return withDramaScriptLock(dramaId, async () => {
+      if (request.headers['if-none-match'] === '*') {
+        const [created] = await db.insert(dramaSnapshot).values({
+          dramaId,
           snapshotBytes: body.snapshotBytes,
           frontier: body.frontier,
           version: body.version,
           createdAt: body.createdAt,
-        },
-      })
-    return reply.code(204).send()
+        }).onConflictDoNothing({ target: dramaSnapshot.dramaId }).returning({ dramaId: dramaSnapshot.dramaId })
+        return reply.code(created ? 204 : 412).send()
+      }
+      await db
+        .insert(dramaSnapshot)
+        .values({
+          dramaId,
+          snapshotBytes: body.snapshotBytes,
+          frontier: body.frontier,
+          version: body.version,
+          createdAt: body.createdAt,
+        })
+        .onConflictDoUpdate({
+          target: dramaSnapshot.dramaId,
+          set: {
+            snapshotBytes: body.snapshotBytes,
+            frontier: body.frontier,
+            version: body.version,
+            createdAt: body.createdAt,
+          },
+        })
+      return reply.code(204).send()
+    })
   })
 
   // GET /api/dramas/:dramaId/updates?since=<seq>
@@ -344,18 +344,8 @@ export function dramaRoutes(app: FastifyInstance) {
     const updates = parseUpdatesBody(request.body)
     if (!updates) return badRequest(reply, 'invalid updates body')
     if (updates.length === 0) return { sequences: [] }
-    return appendInOrder(dramaId, async () => {
-      const [row] = await db
-        .select({ maxSequence: max(dramaUpdates.sequence) })
-        .from(dramaUpdates)
-        .where(eq(dramaUpdates.dramaId, dramaId))
-      const base = (row?.maxSequence ?? 0) + 1
-      const rows = updates.map(({ bytes, createdAt }, index) => ({
-        dramaId,
-        sequence: base + index,
-        bytes,
-        createdAt,
-      }))
+    return withDramaScriptLock(dramaId, async () => {
+      const rows = await sequenceDramaUpdates(db, dramaId, updates)
       await db.insert(dramaUpdates).values(rows)
       app.events.publish({ type: 'entities.changed', dramaId, kinds: ['script'], sourceUserId: userId })
       return { sequences: rows.map(({ sequence }) => sequence) }
@@ -384,9 +374,11 @@ export function dramaRoutes(app: FastifyInstance) {
 
   // DELETE /api/dramas/:dramaId/updates
   app.delete('/api/dramas/:dramaId/updates', async (request, reply) => {
-    const { dramaId } = request.params as { dramaId: string }
-    await db.delete(dramaUpdates).where(eq(dramaUpdates.dramaId, dramaId))
-    return reply.code(204).send()
+    const { dramaId } = requireTenant(request)
+    return withDramaScriptLock(dramaId, async () => {
+      await db.delete(dramaUpdates).where(eq(dramaUpdates.dramaId, dramaId))
+      return reply.code(204).send()
+    })
   })
 
   app.get(productionPositionRoute, async (request, reply) => {

@@ -67,7 +67,7 @@ export function buildAgentService(options: AgentServiceOptions) {
     const apiGrant = verify(apiToken, purpose === 'mcp' ? 'mcp-app-api' : 'app-api')
     if (!grant?.sessionId || !apiGrant || typeof apiToken !== 'string'
       || (sessionId !== undefined && grant.sessionId !== sessionId) || apiGrant.sessionId !== grant.sessionId
-      || apiGrant.dramaId !== grant.dramaId || apiGrant.userId !== grant.userId) {
+      || apiGrant.dramaId !== grant.dramaId || apiGrant.userId !== grant.userId || apiGrant.cameraTurnId !== grant.cameraTurnId) {
       throw new AgentRequestError(401, 'INVALID_AGENT_DELEGATION', 'valid Agent delegation is required')
     }
     return { scope: { dramaId: grant.dramaId, userId: grant.userId, sessionId: grant.sessionId }, apiToken }

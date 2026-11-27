@@ -11,7 +11,7 @@ import { UnauthorizedError } from '@modelcontextprotocol/sdk/client/auth.js'
 import type { OAuthClientProvider } from '@modelcontextprotocol/sdk/client/auth.js'
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js'
 import type { OAuthClientInformationMixed, OAuthTokens } from '@modelcontextprotocol/sdk/shared/auth.js'
-import { AGENT_DELEGATION_HEADER, createAgentDelegationSigner } from '@dreamloom/agent-runtime/delegation'
+import { AGENT_API_DELEGATION_HEADER, AGENT_DELEGATION_HEADER, createAgentDelegationSigner } from '@dreamloom/agent-runtime/delegation'
 import { createMcpCredentialFetch, issueMcpCredentials } from '@dreamloom/agent-runtime/mcp-credentials'
 import type { McpCredentials } from '@dreamloom/agent-runtime/mcp-credentials'
 import { AgentSessionsStore } from '@dreamloom/server/src/agent/sessions.js'
@@ -242,6 +242,25 @@ test('desktop chat uses a late-bound Agent without sharing the window token', as
     expect((await fetch(`${sessionUrl}/${session.id}/mcp`, { method: 'POST', headers })).status).toBe(404)
   } finally {
     await Promise.all([desktop.close(), agent.close()])
+  }
+})
+
+test('a Camera Studio chat and its callback credential must authorize the same turn', async () => {
+  const session = await createSession()
+  const scope = { dramaId: 'shared', userId: 'alice', sessionId: session.id }
+  const cameraTurnId = '8074446d-4595-41d2-a316-33dbb457e824'
+  const otherTurn = '785bfe92-46d5-4525-97b2-3dbd787e3a69'
+  for (const callbackScope of [scope, { ...scope, cameraTurnId: otherTurn }]) {
+    const response = await worker.inject({
+      method: 'POST', url: '/internal/agent/chat',
+      headers: {
+        [AGENT_DELEGATION_HEADER]: sign('chat', { ...scope, cameraTurnId }),
+        [AGENT_API_DELEGATION_HEADER]: sign('app-api', callbackScope),
+      },
+      payload: { sessionId: session.id, messages: [userMessage('camera-turn')] },
+    })
+    expect(response.statusCode).toBe(401)
+    expect(response.json().error.code).toBe('INVALID_AGENT_DELEGATION')
   }
 })
 

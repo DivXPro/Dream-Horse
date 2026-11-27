@@ -2,6 +2,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync,
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, test, vi } from 'vitest'
+import { eq } from 'drizzle-orm'
 import { simulateReadableStream } from 'ai'
 import { MockLanguageModelV3 } from 'ai/test'
 import type { CameraAgentCapability, CameraAgentExecutor } from '@dreamloom/script-core'
@@ -196,7 +197,9 @@ describe('createServerRuntime:数据目录与存储', () => {
     },
   )
 
-  test.each([true, false])('Camera Studio tools require the local API guard (guard: %s)', async (guarded) => {
+  test.each([
+    { guarded: true, revoke: false }, { guarded: false, revoke: false }, { guarded: true, revoke: true },
+  ])('Camera Studio requires a guarded window and current editor access (guarded: $guarded, revoked: $revoke)', async ({ guarded, revoke }) => {
     tmp = mkdtempSync(join(tmpdir(), 'dreamloom-runtime-'))
     const executeCameraCommand = vi.fn<CameraAgentExecutor>(async () => ({
       type: 'inspect',
@@ -218,6 +221,9 @@ describe('createServerRuntime:数据目录与存储', () => {
       doStream: async ({ prompt, tools }) => {
         const inspectTool = tools?.some((tool) => tool.name === 'inspect_camera_studio')
           && !prompt.some(({ role }) => role === 'tool')
+        if (inspectTool && revoke) {
+          await rt.app.db.update(dramaMembers).set({ role: 'viewer' }).where(eq(dramaMembers.dramaId, dramaId))
+        }
         return {
           stream: simulateReadableStream({
             chunks: [
@@ -269,6 +275,11 @@ describe('createServerRuntime:数据目录与存储', () => {
       expect(cameraStudio).toHaveBeenCalledExactlyOnceWith(
         { dramaId, userId: LOCAL_USER_ID, sessionId },
       )
+      if (revoke) {
+        expect(executeCameraCommand).not.toHaveBeenCalled()
+        expect(chat.body).toContain('EDITOR_UNAVAILABLE')
+        return
+      }
       expect(executeCameraCommand).toHaveBeenCalledExactlyOnceWith(
         { type: 'inspect' },
         expect.any(AbortSignal),

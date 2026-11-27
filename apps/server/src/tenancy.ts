@@ -1,10 +1,13 @@
 import { and, eq } from 'drizzle-orm'
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify'
 import type { AsyncLocalStorage } from 'node:async_hooks'
-import type { DramaMedium, DramaPrimaryLanguage } from '@dreamloom/script-core'
+import type { CameraAgentScope, DramaMedium, DramaPrimaryLanguage } from '@dreamloom/script-core'
 import { AGENT_DELEGATION_HEADER } from '@dreamloom/agent-runtime/delegation'
 import type { createAgentDelegationVerifier } from '@dreamloom/agent-runtime/delegation'
-import { agentMcpCredentialsRoute, agentMcpRefreshRoute, agentMcpRoute, isDelegatedAgentRoute } from './agent/delegated-routes.js'
+import {
+  agentMcpCredentialsRoute, agentMcpRefreshRoute, agentMcpRoute, cameraExportRoute, isDelegatedAgentRoute, isDelegatedCameraStudioRoute,
+} from './agent/delegated-routes.js'
+import type { InjectedAgentRequest } from './agent/tools/api.js'
 import type { McpCredentialStore } from './agent/mcp-credentials.js'
 import { mcpOAuthScope, mcpResourceMetadataPrefix, mcpResourcePath } from './agent/mcp-oauth.js'
 import { AgentSessionsStore } from './agent/sessions.js'
@@ -42,11 +45,12 @@ export type Tenant = RequestContext & { userId: string }
 
 declare module 'fastify' {
   interface FastifyInstance {
-    principalDelegation: AsyncLocalStorage<Principal>
+    principalDelegation: AsyncLocalStorage<InjectedAgentRequest>
   }
   interface FastifyRequest {
     principal: Principal | null
     agentDelegated: boolean
+    cameraTurnIsActive: (() => Promise<boolean>) | null
     mcpRefreshGrant: Awaited<ReturnType<McpCredentialStore['findRefreshGrant']>>
     /** 由 tenancy 钩子挂载;不带 :dramaId 的路由(如 /api/health)为 null。 */
     tenant: Tenant | null
@@ -64,6 +68,14 @@ export async function dramaRoleFor(db: Db, dramaId: string, userId: string): Pro
     .where(and(eq(dramaMembers.dramaId, dramaId), eq(dramaMembers.userId, userId)))
   const role = member?.role
   return role === 'owner' || role === 'editor' || role === 'viewer' ? role : null
+}
+
+export async function canEditCameraSession(db: Db, sessions: AgentSessionsStore, scope: CameraAgentScope): Promise<boolean> {
+  const [role, session] = await Promise.all([
+    dramaRoleFor(db, scope.dramaId, scope.userId),
+    sessions.get(scope.dramaId, scope.userId, scope.sessionId),
+  ])
+  return !!session && (role === 'owner' || role === 'editor')
 }
 
 /** 读取当前请求的租户;/api/dramas/:dramaId/** 路由以外调用是程序错误。 */
@@ -91,11 +103,13 @@ export function registerTenancyHook(
   verifyAgent?: ReturnType<typeof createAgentDelegationVerifier>,
   mcpCredentials?: McpCredentialStore,
   oauthOrigin?: string,
+  isCameraTurnActive?: (turnId: string, scope: CameraAgentScope) => boolean,
 ): void {
   const sessions = new AgentSessionsStore(db)
   app.decorateRequest('principal', null)
   app.decorateRequest('tenant', null)
   app.decorateRequest('agentDelegated', false)
+  app.decorateRequest('cameraTurnIsActive', null)
   app.decorateRequest('mcpRefreshGrant', null)
   app.addHook('preHandler', async (request, reply) => {
     if (request.routeOptions.config.mcpOAuth) return
@@ -106,6 +120,7 @@ export function registerTenancyHook(
     if (isMcpCredentials) reply.header('cache-control', 'no-store')
     let principal: Principal
     let delegatedSessionId: string | undefined
+    let cameraTurnId: string | undefined
     if (route === agentMcpRefreshRoute) {
       const bearer = /^Bearer (\S+)$/i.exec(request.headers.authorization ?? '')?.[1]
       const grant = await mcpCredentials?.findRefreshGrant(bearer, dramaId, sessionId)
@@ -135,19 +150,30 @@ export function registerTenancyHook(
       if (!grant?.sessionId) {
         return reply.code(401).send({ error: { code: 'INVALID_AGENT_DELEGATION', message: 'valid Agent delegation is required' } })
       }
-      if (grant.dramaId !== dramaId || (sessionId !== undefined && grant.sessionId !== sessionId)
-        || !isDelegatedAgentRoute(request.method, route, !!mcpGrant)) {
+      if (grant.dramaId !== dramaId || (sessionId !== undefined && grant.sessionId !== sessionId)) {
         return forbiddenAgentScope(reply)
+      }
+      if (!isDelegatedAgentRoute(request.method, route, !!mcpGrant)) {
+        if (!chatGrant?.cameraTurnId || !isCameraTurnActive || !isDelegatedCameraStudioRoute(request.method, route)) {
+          return forbiddenAgentScope(reply)
+        }
+        cameraTurnId = chatGrant.cameraTurnId
       }
       delegatedSessionId = grant.sessionId
       principal = { userId: grant.userId, actorType: 'agent', scopes: grant.scopes ?? [] }
     } else {
-      principal = app.principalDelegation.getStore() ?? await principalProvider.resolve(request)
+      const injected = app.principalDelegation.getStore()
+      principal = injected?.principal ?? await principalProvider.resolve(request)
+      if (route === cameraExportRoute && dramaId && injected?.sessionId) {
+        const scope = { dramaId, userId: principal.userId, sessionId: injected.sessionId }
+        request.cameraTurnIsActive = async () => await canEditCameraSession(db, sessions, scope) && !injected.signal?.aborted
+      }
     }
     request.principal = principal
     if (dramaId === undefined) return
     const isRead = request.method === 'GET' || request.method === 'HEAD'
-    const isGlobalStageRead = dramaId === 'global'
+    const isGlobalStageRead = cameraTurnId === undefined
+      && dramaId === 'global'
       && isRead
       && /^\/api\/dramas\/:dramaId\/(?:scenes3d|stage-library)(?:\/|$)/.test(route ?? '')
     const role = isGlobalStageRead ? 'viewer' : await dramaRoleFor(db, dramaId, principal.userId)
@@ -170,6 +196,15 @@ export function registerTenancyHook(
     if (delegatedSessionId !== undefined) {
       if (!await sessions.get(dramaId, principal.userId, delegatedSessionId)) {
         return reply.code(404).send({ error: { code: 'SESSION_NOT_FOUND', message: 'agent session not found' } })
+      }
+      if (cameraTurnId !== undefined) {
+        const id = cameraTurnId
+        const scope = { dramaId, userId: principal.userId, sessionId: delegatedSessionId }
+        if (!isCameraTurnActive?.(id, scope)) return forbiddenAgentScope(reply)
+        if (!isRead) {
+          request.cameraTurnIsActive = async () => await canEditCameraSession(db, sessions, scope)
+            && !!verifyAgent?.(token, 'app-api') && isCameraTurnActive(id, scope)
+        }
       }
       request.agentDelegated = true
     }

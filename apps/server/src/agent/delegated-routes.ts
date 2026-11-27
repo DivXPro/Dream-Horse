@@ -23,13 +23,20 @@ const methods: Record<string, ReadonlySet<string>> = {
   POST: new Set(['/updates', '/history/batches', '/image-gen/jobs', '/image-gen/character-look-jobs', '/image-gen/entity-image-jobs', '/video-gen/jobs']),
 }
 
-export const agentMcpRoute = '/api/dramas/:dramaId/agent/sessions/:sessionId/mcp'
+const dramaPrefix = '/api/dramas/:dramaId'
+
+export const agentMcpRoute = `${dramaPrefix}/agent/sessions/:sessionId/mcp`
+export const cameraExportRoute = `${dramaPrefix}/agent/camera-exports`
 export const agentMcpCredentialsRoute = `${agentMcpRoute}/credentials`
 export const agentMcpRefreshRoute = `${agentMcpCredentialsRoute}/refresh`
 
 export function isDelegatedAgentRoute(method: string, route: string | undefined, mcp = false): boolean {
-  const prefix = '/api/dramas/:dramaId'
-  return !!route?.startsWith(`${prefix}/`)
-    && (!mcp || route !== `${prefix}/agent/sessions/:sessionId/messages`)
-    && (methods[method]?.has(route.slice(prefix.length)) ?? false)
+  return !!route?.startsWith(`${dramaPrefix}/`)
+    && (!mcp || route !== `${dramaPrefix}/agent/sessions/:sessionId/messages`)
+    && (methods[method]?.has(route.slice(dramaPrefix.length)) ?? false)
+}
+
+export function isDelegatedCameraStudioRoute(method: string, route: string | undefined): boolean {
+  return (method === 'GET' && route === `${dramaPrefix}/scenes3d`)
+    || (method === 'POST' && route === cameraExportRoute)
 }
