@@ -13,7 +13,7 @@ import {
 import { randomUUID } from 'node:crypto'
 import { rename, rm, writeFile } from 'node:fs/promises'
 import { basename, extname } from 'node:path'
-import { BrowserWindow, dialog, ipcMain, Menu, MenuItem, type BaseWindow, type IpcMainEvent, type IpcMainInvokeEvent } from 'electron'
+import { BrowserWindow, dialog, ipcMain, MenuItem, type BaseWindow, type IpcMainEvent, type IpcMainInvokeEvent } from 'electron'
 import {
   cameraAgentFailureCode,
   cameraChannels,
@@ -65,9 +65,9 @@ function isAgentExport(type: CameraAgentCommand['type']): type is 'exportStill' 
 }
 const windows = new WeakMap<BrowserWindow, CameraWindow>()
 
-export function disposeCameraWindow(win: BrowserWindow): Promise<void> {
+export function disposeCameraWindow(win: BrowserWindow): Promise<void> | undefined {
   const camera = windows.get(win)
-  return camera?.hasScene() ? camera.command({ type: 'dispose' }) : Promise.resolve()
+  if (camera?.hasScene()) return camera.command({ type: 'dispose' })
 }
 
 export function bindCameraAgentSession(win: BrowserWindow | null, scope: CameraAgentScope): CameraAgentExecutor {
@@ -460,7 +460,7 @@ export function attachCameraIpc(win: BrowserWindow, runtime: DesktopRuntime) {
     if (allowClose || !camera.hasScene()) return
     event.preventDefault()
     if (disposing) return
-    void disposeCameraWindow(win).then(() => {
+    void camera.command({ type: 'dispose' }).then(() => {
       allowClose = true
       win.close()
     }).catch((error: unknown) => console.error('[camera-studio] window close failed:', error))
@@ -485,12 +485,7 @@ export function attachCameraIpc(win: BrowserWindow, runtime: DesktopRuntime) {
   })
 }
 
-export function installCameraMenu() {
-  const menu = Menu.getApplicationMenu() ?? Menu.buildFromTemplate([
-    ...(process.platform === 'darwin' ? [{ role: 'appMenu' } as const] : []),
-    { role: 'fileMenu' }, { role: 'editMenu' }, { role: 'viewMenu' }, { role: 'windowMenu' },
-  ])
-  if (menu.getMenuItemById('camera-studio')) return
+export function createCameraMenuItem() {
   // Native commands only address the active scene in the focused window.
   function action(command: CameraCommand) {
     return (_item: MenuItem, win?: BaseWindow) => {
@@ -499,7 +494,7 @@ export function installCameraMenu() {
       void camera.command(command).catch((error: unknown) => console.error('[camera-studio] command failed:', error))
     }
   }
-  menu.append(new MenuItem({
+  return new MenuItem({
     id: 'camera-studio',
     label: 'Camera Studio',
     submenu: [
@@ -510,6 +505,5 @@ export function installCameraMenu() {
       { id: 'camera-locale-zh', label: '简体中文', click: action({ type: 'setLocale', locale: 'zh-CN' }) },
       { id: 'camera-locale-en', label: 'English', click: action({ type: 'setLocale', locale: 'en' }) },
     ],
-  }))
-  Menu.setApplicationMenu(menu)
+  })
 }

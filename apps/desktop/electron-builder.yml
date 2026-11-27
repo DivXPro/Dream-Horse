@@ -61,6 +61,8 @@ nodeGypRebuild: false
 mac:
   icon: build/icon.icns
   extraResources:
+    - from: dist/hold-to-quit.node
+      to: native/hold-to-quit.node
     - from: build/zh-Hans.lproj/InfoPlist.strings
       to: zh-Hans.lproj/InfoPlist.strings
   category: public.app-category.productivity

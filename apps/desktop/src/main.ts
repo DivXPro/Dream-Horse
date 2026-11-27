@@ -1,6 +1,7 @@
 import { join } from 'node:path'
 import { BrowserWindow, app, dialog, utilityProcess } from 'electron'
-import { bindCameraAgentSession, disposeCameraWindow, installCameraMenu } from './camera-ipc.js'
+import { installApplicationMenu } from './application-menu.js'
+import { bindCameraAgentSession, disposeCameraWindow } from './camera-ipc.js'
 import { configureDesktopIdentity, resolveDesktopPaths } from './paths.js'
 import { startDesktopRuntime, type DesktopRuntime } from './runtime.js'
 import { startAutoUpdates } from './updater.js'
@@ -82,18 +83,28 @@ export async function bootstrap(): Promise<void> {
   })
 
   // 场景先保存和卸载，runtime 仍可为它写入 SQLite。保存失败时保持窗口开启。
+  let savingScene = false
   app.on('before-quit', (event) => {
+    if (savingScene) {
+      event.preventDefault()
+      return
+    }
+    const save = mainWindow && !mainWindow.isDestroyed() && disposeCameraWindow(mainWindow)
+    if (!save) return
+    event.preventDefault()
+    savingScene = true
+    void save.then(() => {
+      savingScene = false
+      app.quit()
+    }, (error: unknown) => {
+      savingScene = false
+      console.error('[main] Camera Studio could not close:', error)
+    })
+  })
+
+  app.on('will-quit', (event) => {
     event.preventDefault()
     runtimeCloseStarted ??= (async () => {
-      if (mainWindow && !mainWindow.isDestroyed()) {
-        try {
-          await disposeCameraWindow(mainWindow)
-        } catch (error) {
-          console.error('[main] Camera Studio could not close:', error)
-          runtimeCloseStarted = null
-          return
-        }
-      }
       try {
         await runtime?.close()
         app.exit(0)
@@ -106,10 +117,10 @@ export async function bootstrap(): Promise<void> {
   })
 
   try {
+    installApplicationMenu()
     mainWindow = await createStartupWindow(parseWebDevUrl(process.env.DREAMLOOM_WEB_DEV_URL) ?? 'http://127.0.0.1')
     runtime = await resolveRuntime()
     if (mainWindow.isDestroyed()) return
-    installCameraMenu()
     mainWindow = await createMainWindow(runtime, mainWindow)
     try {
       startAutoUpdates(mainWindow)

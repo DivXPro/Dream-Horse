@@ -5,6 +5,7 @@ import {
   existsSync,
   mkdirSync,
   mkdtempSync,
+  realpathSync,
   rmSync,
 } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -116,6 +117,14 @@ function main() {
   if (plan.vision) {
     buildVisionHelper(plan.vision)
     console.log(`[native-helpers] built ${plan.vision.output}`)
+    const distDir = join(pkgDir, 'dist')
+    mkdirSync(distDir, { recursive: true })
+    execFileSync('xcrun', [
+      '--sdk', 'macosx', 'clang', '-bundle', '-arch', 'arm64', '-arch', 'x86_64',
+      '-mmacosx-version-min=11.0', '-fobjc-arc', '-undefined', 'dynamic_lookup', '-framework', 'AppKit',
+      '-I', join(dirname(realpathSync(process.execPath)), '../include/node'),
+      join(pkgDir, 'native-src', 'hold-to-quit.m'), '-o', join(distDir, 'hold-to-quit.node'),
+    ], { stdio: 'inherit' })
   }
 }
 

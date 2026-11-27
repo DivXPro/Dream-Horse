@@ -45,6 +45,7 @@ const mocks = vi.hoisted(() => {
       agentSkillsDir: '/mock/agent-skills',
       webDistDir: '/mock/web-dist',
     })),
+    disposeCameraWindow: vi.fn<() => Promise<void> | undefined>(),
     startAutoUpdates: vi.fn(),
   }
 })
@@ -58,7 +59,8 @@ vi.mock('electron', () => ({
 vi.mock('../src/window.js', () => ({ createMainWindow: mocks.createMainWindow, createStartupWindow: mocks.createStartupWindow }))
 vi.mock('../src/runtime.js', () => ({ startDesktopRuntime: mocks.startDesktopRuntime }))
 vi.mock('../src/paths.js', () => ({ resolveDesktopPaths: mocks.resolveDesktopPaths }))
-vi.mock('../src/camera-ipc.js', () => ({ disposeCameraWindow: vi.fn(), installCameraMenu: vi.fn() }))
+vi.mock('../src/application-menu.js', () => ({ installApplicationMenu: vi.fn() }))
+vi.mock('../src/camera-ipc.js', () => ({ disposeCameraWindow: mocks.disposeCameraWindow }))
 vi.mock('../src/updater.js', () => ({ startAutoUpdates: mocks.startAutoUpdates }))
 
 import type { DesktopRuntime, StartDesktopRuntimeOptions } from '../src/runtime.js'
@@ -141,15 +143,19 @@ describe('bootstrap single-instance semantics', () => {
 })
 
 describe('bootstrap shutdown semantics', () => {
-  it('closes the runtime exactly once across double before-quit', async () => {
+  it('drains the runtime only after Electron closes the windows and their live connections', async () => {
     const { bootstrap } = await importMain()
     await bootstrap()
     const runtime = mocks.createMainWindow.mock.calls[0]![0] as DesktopRuntime & {
       close: ReturnType<typeof vi.fn>
     }
-    const handlers = mocks.handlers['before-quit']
-    expect(handlers).toHaveLength(1)
+    const request = { preventDefault: vi.fn() }
+    mocks.handlers['before-quit']![0]!(request)
+    expect(request.preventDefault).not.toHaveBeenCalled()
+    expect(runtime.close).not.toHaveBeenCalled()
 
+    const handlers = mocks.handlers['will-quit']
+    expect(handlers).toHaveLength(1)
     const firstEvent = { preventDefault: vi.fn() }
     handlers![0]!(firstEvent)
     handlers![0]!({ preventDefault: vi.fn() })
@@ -160,6 +166,26 @@ describe('bootstrap shutdown semantics', () => {
     expect(mocks.app.exit).toHaveBeenCalledWith(0)
   })
 
+  it('keeps the window open after a failed scene save and resumes quit on a successful retry', async () => {
+    const { bootstrap } = await importMain()
+    await bootstrap()
+    const quit = mocks.handlers['before-quit']![0]!
+    const event = { preventDefault: vi.fn() }
+    mocks.disposeCameraWindow.mockRejectedValueOnce(new Error('save failed'))
+    quit(event)
+    await new Promise((resolve) => setImmediate(resolve))
+    expect(event.preventDefault).toHaveBeenCalledOnce()
+    expect(mocks.app.quit).not.toHaveBeenCalled()
+    expect(mocks.embeddedRuntime.close).not.toHaveBeenCalled()
+
+    mocks.disposeCameraWindow.mockResolvedValueOnce(undefined)
+    quit(event)
+    quit(event)
+    await new Promise((resolve) => setImmediate(resolve))
+    expect(event.preventDefault).toHaveBeenCalledTimes(3)
+    expect(mocks.disposeCameraWindow).toHaveBeenCalledTimes(2)
+    expect(mocks.app.quit).toHaveBeenCalledOnce()
+  })
   it('shows an error box and exits 1 when startup fails', async () => {
     mocks.startDesktopRuntime.mockRejectedValueOnce(new Error('db locked'))
     const { bootstrap } = await importMain()
