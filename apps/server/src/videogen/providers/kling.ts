@@ -9,6 +9,7 @@ import type {
   VideoGenProvider,
   VideoGenRequest,
   VideoGenResult,
+  VideoGenVideoRef,
 } from '../types.js'
 
 const CAPABILITIES: VideoGenCapabilities = {
@@ -17,8 +18,11 @@ const CAPABILITIES: VideoGenCapabilities = {
   durationRange: [3, 30],
   resolutions: ['720p', '1080p'],
   maxFrames: 2,
-  // Prefer public URLs when configured; fall back to inline Base64.
+  // Kling accepts raw Base64; this provider always prefers it for images.
   frameInput: 'bytes',
+  preferInlineImages: true,
+  // Kling 4.0 Omni accepts video references as URL or raw Base64.
+  referenceVideoInput: 'bytes',
   supports: {
     seed: false,
     negativePrompt: false,
@@ -117,9 +121,8 @@ function isOk(code: number | undefined): boolean {
  *   GET  /tasks?task_ids=<id>              → data[] with status and outputs
  *   succeeded → outputs[type=video].url (30-day retention, downloaded at once)
  *
- * Images travel as public URLs when VIDEO_GEN_PUBLIC_BASE_URL is set, and
- * fall back to inline raw Base64 otherwise (Kling: no data: prefix).
- * Reference videos still require public URLs.
+ * Images, frames and 4.0 Omni video references always prefer inline raw
+ * Base64 (Kling: no data: prefix); public URLs remain only as a fallback.
  *
  * The adapter chooses the endpoint from the neutral request:
  *   any Omni material → /omni-video; frames only → /image-to-video; else text.
@@ -152,11 +155,11 @@ export function createKlingVideoProvider(config: KlingVideoProviderConfig): Vide
 
   /**
    * Kling accepts an image as a public URL or as raw Base64 (no data: prefix).
-   * URLs are preferred when the deployment has VIDEO_GEN_PUBLIC_BASE_URL.
+   * Inline bytes win so image inputs never depend on a public URL.
    */
   function imageValue(input: { url?: string; frame?: VideoGenFrameRef }): string {
-    if (input.url) return input.url
     if (input.frame) return input.frame.data.toString('base64')
+    if (input.url) return input.url
     throw new VideoGenError('PROVIDER_ERROR', 'kling image input requires bytes or a reachable URL')
   }
 
@@ -168,6 +171,17 @@ export function createKlingVideoProvider(config: KlingVideoProviderConfig): Vide
       ...(urls[index] ? { url: urls[index] } : {}),
       ...(frames[index] ? { frame: frames[index] } : {}),
     }))
+  }
+
+  /**
+   * Kling 4.0 Omni accepts a video as a public URL or as raw Base64 (no
+   * data: prefix). Reference videos are small enough to inline, so bytes win
+   * and URLs remain only as a fallback.
+   */
+  function videoValue(video: VideoGenVideoRef): string {
+    if (video.data) return video.data.toString('base64')
+    if (video.url) return video.url
+    throw new VideoGenError('PROVIDER_ERROR', 'kling reference video requires bytes or a reachable URL')
   }
 
   function buildPrompt(request: VideoGenRequest): string {
@@ -222,10 +236,10 @@ export function createKlingVideoProvider(config: KlingVideoProviderConfig): Vide
     let featureIndex = 0
     for (const video of request.referenceVideos ?? []) {
       if (video.role === 'edit') {
-        contents.push({ type: 'base_video', url: video.url, id: 'base_1' })
+        contents.push({ type: 'base_video', url: videoValue(video), id: 'base_1' })
       } else {
         featureIndex += 1
-        contents.push({ type: 'feature_video', url: video.url, id: `video_${featureIndex}` })
+        contents.push({ type: 'feature_video', url: videoValue(video), id: `video_${featureIndex}` })
       }
     }
 

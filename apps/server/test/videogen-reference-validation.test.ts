@@ -8,10 +8,11 @@ import { buildServer } from '../src/server.js'
 import { assets } from '../src/db/schema.js'
 import { createLocalObjectStorage } from '../src/storage/local.js'
 import type { VideoGenMediaProbe, VideoGenMediaMetadata } from '../src/videogen/media.js'
-import type { VideoGenProvider } from '../src/videogen/types.js'
+import type { VideoGenProvider, VideoGenRequest } from '../src/videogen/types.js'
 import { registerTestDramas } from './fixtures/register-dramas.js'
 
 const DRAMA = 'w-reference-validation'
+const generatedRequests: VideoGenRequest[] = []
 
 function validationProvider(options: { maxRequestBytes?: number } = {}): VideoGenProvider {
   return {
@@ -23,6 +24,7 @@ function validationProvider(options: { maxRequestBytes?: number } = {}): VideoGe
       resolutions: ['720p'],
       maxFrames: 2,
       frameInput: 'bytes',
+      referenceVideoInput: 'bytes',
       referenceAudioInput: 'bytes',
       supports: {
         seed: false,
@@ -32,6 +34,7 @@ function validationProvider(options: { maxRequestBytes?: number } = {}): VideoGe
         cameraFixed: false,
         lastFrame: true,
         keyframes: false,
+        videoEdit: true,
         mixedReferences: true,
       },
       execution: 'async',
@@ -76,7 +79,8 @@ function validationProvider(options: { maxRequestBytes?: number } = {}): VideoGe
       },
       ...(options.maxRequestBytes !== undefined ? { maxRequestBytes: options.maxRequestBytes } : {}),
     },
-    async generate() {
+    async generate(request) {
+      generatedRequests.push(request)
       return { kind: 'pending', providerTaskId: 'validation-task' }
     },
     async checkTask(taskId) {
@@ -220,6 +224,46 @@ describe('video-gen reference media constraints', () => {
     const res = await createJob({ referenceVideoAssetIds: [video] })
     expect(res.statusCode).toBe(400)
     expect(res.json().error.message).toContain('frame rate 12.00fps is outside 24..60fps')
+  })
+
+  test('passes reference video bytes to providers that accept inline video', async () => {
+    const video = await seedAsset({
+      type: 'shot_video',
+      mimeType: 'video/mp4',
+      data: Buffer.from(
+        JSON.stringify({ durationSec: 5, width: 1920, height: 1080, frameRate: 30 }),
+      ),
+    })
+    generatedRequests.length = 0
+    const res = await createJob({ referenceVideoAssetIds: [video] })
+    expect(res.statusCode).toBe(200)
+    expect(generatedRequests[0]!.referenceVideos?.[0]).toMatchObject({
+      mimeType: 'video/mp4',
+      role: 'feature',
+      data: expect.any(Buffer),
+    })
+    expect(generatedRequests[0]!.referenceVideos?.[0]?.url).toBeUndefined()
+  })
+
+  test('passes base video bytes for edit jobs', async () => {
+    const base = await seedAsset({
+      type: 'shot_video',
+      mimeType: 'video/mp4',
+      data: Buffer.from(
+        JSON.stringify({ durationSec: 5, width: 1920, height: 1080, frameRate: 30 }),
+      ),
+    })
+    generatedRequests.length = 0
+    const res = await createJob({ baseVideoAssetId: base })
+    expect(res.statusCode).toBe(200)
+    expect(generatedRequests[0]!.referenceVideos).toEqual([
+      expect.objectContaining({
+        mimeType: 'video/mp4',
+        role: 'edit',
+        label: '待编辑视频',
+        data: expect.any(Buffer),
+      }),
+    ])
   })
 
   test('rejects an inline request body that would exceed the provider cap', async () => {

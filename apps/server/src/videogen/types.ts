@@ -38,6 +38,8 @@ export interface VideoGenCapabilities {
   maxFrames: 0 | 1 | 2
   /** Whether frames travel as raw bytes (base64) or public URLs. */
   frameInput: 'bytes' | 'url'
+  /** Prefer inline Base64 for frames/reference images even when URLs exist. */
+  preferInlineImages?: boolean
   supports: {
     seed: boolean
     negativePrompt: boolean
@@ -56,6 +58,8 @@ export interface VideoGenCapabilities {
     mixedReferences?: boolean
   }
   execution: 'async'
+  /** Reference video transport; 'bytes' means the adapter prefers inline Base64. */
+  referenceVideoInput?: 'url' | 'bytes'
   /** Reference audio transport; omitted means URL-only. */
   referenceAudioInput?: 'url' | 'bytes'
   /** Per-file audio limit for providers that accept reference audio. */
@@ -95,6 +99,16 @@ export interface VideoGenFrameRef {
   data: Buffer
 }
 
+/** Reference video passed to adapters as a URL, raw bytes, or both. */
+export interface VideoGenVideoRef {
+  assetId?: string
+  url?: string
+  mimeType?: string
+  data?: Buffer
+  label?: string
+  role: 'feature' | 'edit'
+}
+
 /** Canonical service-level request. Adapters map it to provider vocabulary. */
 export interface VideoGenRequest {
   model?: string
@@ -117,7 +131,7 @@ export interface VideoGenRequest {
   /**
    * Absolute URLs for first/last frames (built by the service from
    * VIDEO_GEN_PUBLIC_BASE_URL / IMAGE_GEN_PUBLIC_BASE_URL), in the order
-   * [firstFrame?, lastFrame?]. URL-only providers (Kling, MiniMax, Seedance)
+   * [firstFrame?, lastFrame?]. URL-only frame providers (MiniMax, Seedance)
    * read these and must throw PROVIDER_ERROR when frames exist but URLs are
    * absent.
    */
@@ -133,8 +147,8 @@ export interface VideoGenRequest {
   referenceImageLabels?: string[]
   /** Purpose/scope parallel to reference images (Agent- or template-derived). */
   referenceImageUsages?: { purpose: string; scope: string; kind?: 'style' }[]
-  /** feature_video / base_video references (URL-only). */
-  referenceVideos?: { url: string; label?: string; role: 'feature' | 'edit' }[]
+  /** feature_video / base_video references (URL and/or raw bytes). */
+  referenceVideos?: VideoGenVideoRef[]
   /** Reference audio (Seedance 2.5); URL and/or raw bytes. */
   referenceAudios?: { assetId?: string; url?: string; mimeType?: string; data?: Buffer; label?: string }[]
   /** Video task intent; adapters map it to their own task-type switches. */

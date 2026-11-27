@@ -247,6 +247,9 @@ export function createSeedanceVideoProvider(config: SeedanceProviderConfig): Vid
         content.push({ type: 'image_url', image_url: { url: imageValue(input) }, role: 'reference_image' })
       })
       ;(request.referenceVideos ?? []).forEach((video) => {
+        if (!video.url) {
+          throw new VideoGenError('PROVIDER_ERROR', 'seedance reference video requires a reachable URL')
+        }
         content.push({ type: 'video_url', video_url: { url: video.url }, role: 'reference_video' })
       })
       ;(request.referenceAudios ?? []).forEach((audio) => {

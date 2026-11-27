@@ -9,6 +9,8 @@
 
 ## contents
 
+`contents[].url` 可为公网 URL 或原始 Base64；服务端对 Kling 的参考图、首尾帧和参考视频始终优先内联 Base64。
+
 ```json
 [
   { "type": "prompt", "text": "……@element_1……@1……" },

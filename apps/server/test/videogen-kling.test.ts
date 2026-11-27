@@ -86,7 +86,7 @@ describe('kling video provider (4 Flash / 4.0)', () => {
     expect(calls[0]!.url).toBe('https://api-singapore.klingai.com/text-to-video/kling-4.0-flash')
   })
 
-  test('image-to-video sends first/last frames as contents without aspect_ratio', async () => {
+  test('image-to-video sends first/last frames as inline base64 without aspect_ratio', async () => {
     const { fetchFn, calls } = fakeFetch(subOk)
     const p = createKlingVideoProvider({ apiKey: 'k', fetchFn })
     await p.generate(
@@ -103,8 +103,8 @@ describe('kling video provider (4 Flash / 4.0)', () => {
     expect(body.settings).toEqual({ resolution: '1080p', duration: 5 })
     expect(body.contents).toEqual([
       { type: 'prompt', text: '雨夜码头，镜头缓慢推近' },
-      { type: 'first_frame', url: 'https://my.host/a1', id: 'kf_1' },
-      { type: 'last_frame', url: 'https://my.host/a2', id: 'kf_2' },
+      { type: 'first_frame', url: Buffer.from('f').toString('base64'), id: 'kf_1' },
+      { type: 'last_frame', url: Buffer.from('l').toString('base64'), id: 'kf_2' },
     ])
   })
 
@@ -125,9 +125,9 @@ describe('kling video provider (4 Flash / 4.0)', () => {
     )
     const body = JSON.parse(String(calls[0]!.init.body))
     expect(body.contents.slice(1)).toEqual([
-      { type: 'first_frame', url: 'https://my.host/k1', id: 'kf_1' },
-      { type: 'middle_frame', url: 'https://my.host/k2', id: 'kf_2' },
-      { type: 'last_frame', url: 'https://my.host/k3', id: 'kf_3' },
+      { type: 'first_frame', url: Buffer.from('1').toString('base64'), id: 'kf_1' },
+      { type: 'middle_frame', url: Buffer.from('2').toString('base64'), id: 'kf_2' },
+      { type: 'last_frame', url: Buffer.from('3').toString('base64'), id: 'kf_3' },
     ])
   })
 
@@ -174,7 +174,11 @@ describe('kling video provider (4 Flash / 4.0)', () => {
       'element',
       'voice',
     ])
-    expect(body.contents[2]).toEqual({ type: 'refer_image', url: 'https://my.host/ref1', id: 'image_1' })
+    expect(body.contents[2]).toEqual({
+      type: 'refer_image',
+      url: Buffer.from('r').toString('base64'),
+      id: 'image_1',
+    })
     expect(body.contents[3]).toEqual({ type: 'feature_video', url: 'https://my.host/feat', id: 'video_1' })
     expect(body.contents[4]).toEqual({ type: 'base_video', url: 'https://my.host/base', id: 'base_1' })
     expect(body.contents[5]).toEqual({ type: 'element', element_id: 'el_1', id: 'element_1' })
@@ -278,6 +282,71 @@ describe('kling video provider (4 Flash / 4.0)', () => {
       id: 'image_1',
     })
     expect(body.contents[0].text).toContain('@image_1=角色「林萧」形象图')
+  })
+
+  test('omni reference videos fall back to raw base64 when no URLs exist', async () => {
+    const { fetchFn, calls } = fakeFetch(subOk)
+    const p = createKlingVideoProvider({ apiKey: 'k', fetchFn })
+    await p.generate(
+      baseRequest({
+        model: 'kling-4.0',
+        referenceVideos: [
+          {
+            mimeType: 'video/mp4',
+            data: Buffer.from('feature-video'),
+            label: '参考视频 1',
+            role: 'feature',
+          },
+          {
+            mimeType: 'video/mp4',
+            data: Buffer.from('base-video'),
+            label: '待编辑视频',
+            role: 'edit',
+          },
+        ],
+      }),
+    )
+    expect(calls[0]!.url).toBe('https://api-beijing.klingai.com/omni-video/kling-4.0')
+    const body = JSON.parse(String(calls[0]!.init.body))
+    expect(body.contents[1]).toEqual({
+      type: 'feature_video',
+      url: Buffer.from('feature-video').toString('base64'),
+      id: 'video_1',
+    })
+    expect(body.contents[2]).toEqual({
+      type: 'base_video',
+      url: Buffer.from('base-video').toString('base64'),
+      id: 'base_1',
+    })
+  })
+
+  test('omni reference videos prefer inline base64 over available URLs', async () => {
+    const { fetchFn, calls } = fakeFetch(subOk)
+    const p = createKlingVideoProvider({ apiKey: 'k', fetchFn })
+    await p.generate(
+      baseRequest({
+        model: 'kling-4.0',
+        referenceVideos: [
+          {
+            url: 'https://my.host/feature.mp4',
+            mimeType: 'video/mp4',
+            data: Buffer.from('inline-feature'),
+            label: '参考视频 1',
+            role: 'feature',
+          },
+          {
+            url: 'https://my.host/base.mp4',
+            mimeType: 'video/mp4',
+            data: Buffer.from('inline-base'),
+            label: '待编辑视频',
+            role: 'edit',
+          },
+        ],
+      }),
+    )
+    const body = JSON.parse(String(calls[0]!.init.body))
+    expect(body.contents[1].url).toBe(Buffer.from('inline-feature').toString('base64'))
+    expect(body.contents[2].url).toBe(Buffer.from('inline-base').toString('base64'))
   })
 
   test('submit code != 0 throws PROVIDER_ERROR with the provider message', async () => {

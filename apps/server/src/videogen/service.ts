@@ -640,7 +640,9 @@ export class VideoGenService implements GenJobAdvancer {
     media: { images: boolean; videos?: boolean; audios?: boolean },
   ) {
     if (!this.deps.config.publicBaseUrl && (
-      (media.images && caps.frameInput === 'url') || media.videos || (media.audios && caps.referenceAudioInput !== 'bytes')
+      (media.images && caps.frameInput === 'url') ||
+      (media.videos && caps.referenceVideoInput !== 'bytes') ||
+      (media.audios && caps.referenceAudioInput !== 'bytes')
     )) {
       throw new VideoGenError('INVALID_REQUEST', 'This video model requires a public asset URL in video settings')
     }
@@ -875,15 +877,22 @@ export class VideoGenService implements GenJobAdvancer {
     mediaBytes: Map<string, number>,
     imageIds: string[],
     audioIds: string[],
+    videoIds: string[] = [],
   ): void {
-    if (caps.maxRequestBytes === undefined || this.deps.config.publicBaseUrl !== undefined) return
+    if (caps.maxRequestBytes === undefined) return
+    const publicBaseUrl = this.deps.config.publicBaseUrl
     let inlineBytes = 0
-    if (caps.frameInput === 'bytes') {
+    if (caps.frameInput === 'bytes' && (caps.preferInlineImages === true || publicBaseUrl === undefined)) {
       for (const id of new Set(imageIds)) inlineBytes += mediaBytes.get(id) ?? 0
     }
-    if (caps.referenceAudioInput === 'bytes') {
+    // referenceVideoInput === 'bytes' always inlines video, even when URLs exist.
+    if (caps.referenceVideoInput === 'bytes') {
+      for (const id of new Set(videoIds)) inlineBytes += mediaBytes.get(id) ?? 0
+    }
+    if (caps.referenceAudioInput === 'bytes' && publicBaseUrl === undefined) {
       for (const id of new Set(audioIds)) inlineBytes += mediaBytes.get(id) ?? 0
     }
+    if (inlineBytes === 0) return
     const base64Bytes = Math.ceil(inlineBytes / 3) * 4
     const estimated = Buffer.byteLength(prompt) + base64Bytes + 4096
     if (estimated > caps.maxRequestBytes) {
@@ -1141,6 +1150,23 @@ export class VideoGenService implements GenJobAdvancer {
     const audioDataById = new Map(
       audioAssetIds.map((assetId, index) => [assetId, referenceAudioData?.[index]] as const),
     )
+    const videoAssetIds = [
+      ...referenceVideoAssetIds,
+      ...(baseVideoAssetId ? [baseVideoAssetId] : []),
+    ]
+    const loadVideo = async (assetId: string) => {
+      const row = await loadAssetRow(assetId, 'video')
+      const data = await this.deps.storage.get(assetId)
+      if (data === null) throw new VideoGenError('INVALID_REQUEST', `video asset file missing: ${assetId}`)
+      return { mimeType: row.mimeType, data }
+    }
+    const referenceVideoData =
+      caps.referenceVideoInput === 'bytes' && videoAssetIds.length > 0
+        ? await Promise.all(videoAssetIds.map((assetId) => loadVideo(assetId)))
+        : undefined
+    const videoDataById = new Map(
+      videoAssetIds.map((assetId, index) => [assetId, referenceVideoData?.[index]] as const),
+    )
 
     const frameUrls = publicBaseUrl
       ? {
@@ -1151,14 +1177,21 @@ export class VideoGenService implements GenJobAdvancer {
     const keyframeUrls = publicBaseUrl && keyframeAssetIds.length > 0 ? keyframeAssetIds.map(assetUrl) : undefined
     const referenceImageUrls =
       publicBaseUrl && referenceImageAssetIds.length > 0 ? referenceImageAssetIds.map(assetUrl) : undefined
+    const videoFields = (assetId: string) => {
+      const data = videoDataById.get(assetId)
+      return {
+        ...(publicBaseUrl ? { url: assetUrl(assetId) } : {}),
+        ...(data ? { mimeType: data.mimeType, data: data.data } : {}),
+      }
+    }
     const referenceVideos = [
       ...referenceVideoAssetIds.map((assetId, index) => ({
-        url: assetUrl(assetId),
+        ...videoFields(assetId),
         label: `参考视频 ${index + 1}`,
         role: 'feature' as const,
       })),
       ...(baseVideoAssetId
-        ? [{ url: assetUrl(baseVideoAssetId), label: '待编辑视频', role: 'edit' as const }]
+        ? [{ ...videoFields(baseVideoAssetId), label: '待编辑视频', role: 'edit' as const }]
         : []),
     ]
     const referenceAudios = audioBindings.map((binding) => {
@@ -1981,6 +2014,7 @@ export class VideoGenService implements GenJobAdvancer {
       mediaBytes,
       imageAssetIds,
       allAudioAssetIds,
+      videoAssetIds,
     )
     if (storyboardId && storyboardImage) {
       await storeAsset(this.deps, {

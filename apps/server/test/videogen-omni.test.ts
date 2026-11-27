@@ -77,6 +77,19 @@ const compactProvider: VideoGenProvider = {
   },
 }
 
+const byteVideoRequests: VideoGenRequest[] = []
+const byteVideoProvider: VideoGenProvider = {
+  id: 'kbytes',
+  capabilities: { ...CAPABILITIES, referenceVideoInput: 'bytes' },
+  async generate(request) {
+    byteVideoRequests.push(request)
+    return { kind: 'pending', providerTaskId: 'bytes_task' }
+  },
+  async checkTask(taskId) {
+    return { kind: 'pending', providerTaskId: taskId }
+  },
+}
+
 async function uploadAsset(
   app: FastifyInstance,
   dramaId: string,
@@ -145,6 +158,7 @@ describe('video-gen advanced inputs (keyframes / omni refs)', () => {
           [recorder.provider.id, recorder.provider],
           [mixedProvider.id, mixedProvider],
           [compactProvider.id, compactProvider],
+          [byteVideoProvider.id, byteVideoProvider],
           [seedance.id, seedance],
         ]),
         defaultProvider: recorder.provider.id,
@@ -158,6 +172,7 @@ describe('video-gen advanced inputs (keyframes / omni refs)', () => {
   beforeEach(() => {
     recorder.requests.length = 0
     compactRequests.length = 0
+    byteVideoRequests.length = 0
   })
 
   test('roll storyboard panels occupy one reference slot on the Agent path', async () => {
@@ -485,6 +500,26 @@ describe('video-gen advanced inputs (keyframes / omni refs)', () => {
     expect(request.referenceVideos?.[0]?.url).toBe(`https://my.host/api/dramas/w-meta/assets/${feature}`)
     expect(res.json().job.request.referenceVideoAssetIds).toEqual([feature])
     expect(res.json().job.request.baseVideoAssetId).toBe(base)
+  })
+
+  test('inline-video providers receive bytes even when a public base URL exists', async () => {
+    const feature = await uploadAsset(app, 'w-meta', 'shot_video', TINY_MP4, 'video/mp4', 'inline.mp4')
+    const res = await app.inject({
+      method: 'POST',
+      url: '/api/dramas/w-meta/video-gen/jobs',
+      payload: {
+        ...jobBody,
+        provider: byteVideoProvider.id,
+        referenceVideoAssetIds: [feature],
+      },
+    })
+    expect(res.statusCode).toBe(200)
+    expect(byteVideoRequests[0]!.referenceVideos?.[0]).toMatchObject({
+      mimeType: 'video/mp4',
+      role: 'feature',
+      data: expect.any(Buffer),
+    })
+    expect(byteVideoRequests[0]!.referenceVideos?.[0]?.url).toBe(`https://my.host/api/dramas/w-meta/assets/${feature}`)
   })
 
   test('subjects and voices pass through as provider-managed ids', async () => {
