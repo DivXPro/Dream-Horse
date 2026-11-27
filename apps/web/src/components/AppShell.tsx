@@ -37,6 +37,7 @@ import { WorkspaceLoading } from './WorkspaceLoading.js'
 import { useMinimumLoading, type WorkspaceLoadingTiming } from './useMinimumLoading.js'
 import { StageEditorErrorBoundary } from '../stage/StageEditorErrorBoundary.js'
 import { WritingStartView } from '../views/WritingStartView.js'
+import { MacWindowControls } from './MacWindowControls.js'
 
 const StageEditorView = lazy(() => import('../views/StageEditorView.js').then((module) => ({
   default: module.StageEditorView,
@@ -125,10 +126,7 @@ export function AppShell({ onSelectDrama, stageLoadingTiming }: {
   const [languageTarget, setLanguageTarget] = useState<Pick<DramaSummary, 'id' | 'primaryLanguage'> | null>(null)
   const [stageChatLauncher, setStageChatLauncher] = useState<HTMLDivElement | null>(null)
   const desktopStage = route.name === 'stageEditor' && Boolean(window.dreamloomCamera)
-  const hideSidebarLogo =
-    Boolean(window.dreamloomCamera) &&
-    typeof navigator !== 'undefined' &&
-    /Mac|iPhone|iPad/.test(navigator.platform)
+  const macWindowControls = window.dreamloomMacWindowControls
   useEffect(() => window.dreamloomCamera?.onOpenProductionStage(({ dramaId: targetDrama, sceneId, episodeId, scriptSceneId, rollId }) => {
     if (targetDrama !== dramaId) return
     location.hash = buildHash({
@@ -245,10 +243,22 @@ export function AppShell({ onSelectDrama, stageLoadingTiming }: {
   }))
 
   return (
-    <div className="flex h-(--app-viewport-height) bg-background text-foreground">
-      <aside className="flex w-(--app-sidebar-width) shrink-0 flex-col items-center border-r border-border bg-sidebar px-1.5 pt-1 pb-4">
-        {hideSidebarLogo ? (
-          <div className="mb-6 size-10 shrink-0" aria-hidden="true" data-sidebar-logo-spacer />
+    <div
+      className={cn(
+        'flex h-(--app-viewport-height) bg-background text-foreground',
+        macWindowControls && '[--app-sidebar-width:68px]',
+      )}
+      data-app-shell
+    >
+      <aside
+        className={cn(
+          'flex w-(--app-sidebar-width) shrink-0 flex-col items-center border-r border-border bg-sidebar px-1.5 pt-1 pb-4',
+          macWindowControls && 'window-drag-region',
+        )}
+        data-app-sidebar
+      >
+        {macWindowControls ? (
+          <MacWindowControls controls={macWindowControls} />
         ) : (
           <button
             type="button"
@@ -309,9 +319,16 @@ export function AppShell({ onSelectDrama, stageLoadingTiming }: {
       </aside>
 
       <div className={cn(
-        'flex min-w-0 flex-1 flex-col overflow-hidden',
+        'relative flex min-w-0 flex-1 flex-col overflow-hidden',
         isPortal && 'bg-sidebar',
       )}>
+        {macWindowControls && (
+          <div
+            aria-hidden="true"
+            className="window-drag-region pointer-events-none absolute inset-x-0 top-0 h-7"
+            data-window-drag-strip
+          />
+        )}
         {isPortal ? (
           route.name === 'settings' ? (
             <SettingsView />
@@ -342,7 +359,10 @@ export function AppShell({ onSelectDrama, stageLoadingTiming }: {
           <p role="status" className="p-6 text-sm text-muted-foreground">{t('media.portal.loading')}</p>
         ) : (
           <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
-            <header className="flex h-12 shrink-0 items-center border-b border-border bg-sidebar backdrop-blur-xl">
+            <header className={cn(
+              'flex h-12 shrink-0 items-center border-b border-border bg-sidebar backdrop-blur-xl',
+              macWindowControls && 'mac-window-drag-region',
+            )}>
               <div className="flex h-full w-64 shrink-0 items-center gap-1 border-r border-border px-3">
                 <Button
                   variant="ghost"

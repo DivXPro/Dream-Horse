@@ -5,6 +5,7 @@ import { IconContext } from '@phosphor-icons/react'
 import { registerScriptComponents } from '@dreamloom/script-react'
 import { App } from './App.js'
 import { ScriptFormatPanel } from './components/ScriptFormatPanel.js'
+import { DesktopMenuBar } from './components/DesktopMenuBar.js'
 import { EntityMentionCard } from './components/EntityMentionCard.js'
 import { renderFormatIcon } from './components/script-format-icons.js'
 import { initI18n } from './i18n/index.js'
@@ -26,9 +27,11 @@ registerScriptComponents({
 function DesktopLaunchTheme() {
   const { theme } = useTheme()
   useEffect(() => {
-    if (window.dreamloomCamera && (theme === 'light' || theme === 'dark' || theme === 'system')) {
+    if (theme !== 'light' && theme !== 'dark' && theme !== 'system') return
+    if (window.dreamloomCamera) {
       document.cookie = `dreamhorse_theme=${theme}; Path=/; Max-Age=31536000; SameSite=Strict`
     }
+    void window.dreamloomWindowChrome?.setTheme(theme).catch(() => {})
   }, [theme])
   return null
 }
@@ -45,6 +48,7 @@ async function bootstrap() {
     // attribute="class" 驱动 app.css 的 `.dark` token 覆盖;默认跟随系统。
     <ThemeProvider attribute="class" defaultTheme="system" enableSystem disableTransitionOnChange>
       <DesktopLaunchTheme />
+      {window.dreamloomWindowChrome && <DesktopMenuBar chrome={window.dreamloomWindowChrome} />}
       {/* 全站图标默认使用 Phosphor Light;需要强调时用 weight 单独覆盖。 */}
       <IconContext.Provider value={{ weight: 'light', size: '1em' }}>
         <App />

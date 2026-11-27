@@ -3,6 +3,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 const mocks = vi.hoisted(() => {
   const listeners: Record<string, ((...args: unknown[]) => void)[]> = {}
   const webContents = {
+    ipc: { handle: vi.fn<(channel: string, handler: (...args: unknown[]) => unknown) => void>() },
+    getZoomFactor: vi.fn(() => 1),
     session: {
       webRequest: {
         onBeforeSendHeaders: vi.fn(),
@@ -18,6 +20,13 @@ const mocks = vi.hoisted(() => {
     static instances: FakeBrowserWindow[] = []
     readonly webContents = webContents
     readonly once = vi.fn()
+    readonly setTitleBarOverlay = vi.fn()
+    readonly setWindowButtonVisibility = vi.fn()
+    readonly setFullScreen = vi.fn()
+    readonly isFullScreen = vi.fn(() => false)
+    readonly minimize = vi.fn()
+    readonly close = vi.fn()
+    readonly getContentBounds = vi.fn(() => ({ width: 1280, height: 800 }))
     readonly loadURL = vi.fn(() => Promise.resolve())
     constructor(public readonly options: unknown) {
       FakeBrowserWindow.instances.push(this)
@@ -28,17 +37,22 @@ const mocks = vi.hoisted(() => {
     listeners,
     webContents,
     shell: { openExternal: vi.fn(() => Promise.resolve()) },
+    nativeTheme: { shouldUseDarkColors: false, themeSource: 'system', on: vi.fn(), off: vi.fn() },
+    menu: { getApplicationMenu: vi.fn() },
   }
 })
 
 vi.mock('electron', () => ({
   BrowserWindow: mocks.FakeBrowserWindow,
   shell: mocks.shell,
+  nativeTheme: mocks.nativeTheme,
+  Menu: mocks.menu,
 }))
 
 vi.mock('../src/camera-ipc.js', () => ({ attachCameraIpc: vi.fn() }))
 
 import { createMainWindow } from '../src/window.js'
+import { macWindowControlChannels } from '../src/window-chrome-protocol.js'
 import type { DesktopRuntime } from '../src/runtime.js'
 
 const runtime: DesktopRuntime = {
@@ -70,13 +84,50 @@ afterEach(() => vi.unstubAllGlobals())
 
 describe('createMainWindow', () => {
   it.each([
-    ['darwin', { titleBarStyle: 'hidden', titleBarOverlay: true, autoHideMenuBar: true }],
-    ['win32', { autoHideMenuBar: false }],
+    ['darwin', { titleBarStyle: 'hidden', autoHideMenuBar: true }],
+    ['win32', { titleBarStyle: 'hidden', titleBarOverlay: { color: '#00000000' }, autoHideMenuBar: true }],
     ['linux', { autoHideMenuBar: true }],
   ])('uses platform window chrome on %s', async (platform, options) => {
     vi.stubGlobal('process', Object.create(process, { platform: { value: platform } }))
     await createMainWindow(runtime)
     expect(lastWindowOptions()).toMatchObject(options)
+  })
+
+  it('uses compact custom window controls on macOS', async () => {
+    vi.stubGlobal('process', Object.create(process, { platform: { value: 'darwin' } }))
+    await createMainWindow(runtime)
+    const win = lastWindowFake()!
+    expect(win.setWindowButtonVisibility).toHaveBeenCalledWith(false)
+
+    const event = { senderFrame: { parent: null, url: `${runtime.origin}/` } }
+    const handler = (channel: string) => mocks.webContents.ipc.handle.mock.calls.find(([name]) => name === channel)![1]
+    handler(macWindowControlChannels.minimize)(event)
+    handler(macWindowControlChannels.toggleFullScreen)(event)
+    handler(macWindowControlChannels.close)(event)
+    expect(win.minimize).toHaveBeenCalledTimes(1)
+    expect(win.setFullScreen).toHaveBeenCalledWith(true)
+    expect(win.close).toHaveBeenCalledTimes(1)
+
+    expect(() => handler(macWindowControlChannels.minimize)({
+      senderFrame: { parent: null, url: 'https://example.com/' },
+    })).toThrow()
+    expect(win.minimize).toHaveBeenCalledTimes(1)
+  })
+
+  it('opens the existing Windows application submenu at the renderer button', async () => {
+    vi.stubGlobal('process', Object.create(process, { platform: { value: 'win32' } }))
+    const popup = vi.fn()
+    mocks.menu.getApplicationMenu.mockReturnValue({
+      items: [{ label: '&File', enabled: true, visible: true, submenu: { popup } }],
+    })
+    await createMainWindow(runtime)
+    const event = { senderFrame: { parent: null, url: `${runtime.origin}/` } }
+    const handler = (channel: string) => mocks.webContents.ipc.handle.mock.calls.find(([name]) => name === channel)![1]
+    expect(handler('desktop-chrome:list-menu')(event)).toEqual([{ index: 0, label: 'File' }])
+    handler('desktop-chrome:open-menu')(event, 0, 10, 32)
+    expect(popup).toHaveBeenCalledWith({ window: lastWindowFake(), x: 10, y: 32 })
+    expect(() => handler('desktop-chrome:open-menu')({ senderFrame: { parent: null, url: 'https://example.com/' } }, 0, 10, 32)).toThrow()
+    expect(popup).toHaveBeenCalledTimes(1)
   })
 
   it('creates BrowserWindow with hardened webPreferences only', async () => {

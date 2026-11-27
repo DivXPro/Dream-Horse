@@ -3,7 +3,7 @@
   --window-titlebar-height: env(titlebar-area-height, 0px);
 }
 
-/* Electron reports the draggable space beside the native macOS window buttons. */
+/* Electron reports the draggable space beside the native window buttons. */
 body::before {
   content: '';
   position: fixed;

@@ -1,6 +1,12 @@
 import { contextBridge, ipcRenderer } from 'electron'
 import { parseCameraAgentResult } from '@dreamloom/script-core/camera-agent'
 import { cameraAgentFailureCode, cameraChannels, parseCameraAgentRequest, parseCameraCommand, parseProductionStageNavigation, type CameraIpc } from './camera-protocol.js'
+import {
+  macWindowControlChannels,
+  windowChromeChannels,
+  type MacWindowControls,
+  type WindowChrome,
+} from './window-chrome-protocol.js'
 
 const api: CameraIpc = {
   loadScene: (address) => ipcRenderer.invoke(cameraChannels.loadScene, address),
@@ -50,4 +56,22 @@ const api: CameraIpc = {
   },
 }
 
-if (process.isMainFrame) contextBridge.exposeInMainWorld('dreamloomCamera', api)
+if (process.isMainFrame) {
+  contextBridge.exposeInMainWorld('dreamloomCamera', api)
+  if (process.platform === 'darwin') {
+    const macWindowControls: MacWindowControls = {
+      minimize: () => ipcRenderer.invoke(macWindowControlChannels.minimize),
+      toggleFullScreen: () => ipcRenderer.invoke(macWindowControlChannels.toggleFullScreen),
+      close: () => ipcRenderer.invoke(macWindowControlChannels.close),
+    }
+    contextBridge.exposeInMainWorld('dreamloomMacWindowControls', macWindowControls)
+  }
+  if (process.platform === 'win32') {
+    const windowChrome: WindowChrome = {
+      listMenu: () => ipcRenderer.invoke(windowChromeChannels.listMenu),
+      openMenu: (index, x, y) => ipcRenderer.invoke(windowChromeChannels.openMenu, index, x, y),
+      setTheme: (theme) => ipcRenderer.invoke(windowChromeChannels.setTheme, theme),
+    }
+    contextBridge.exposeInMainWorld('dreamloomWindowChrome', windowChrome)
+  }
+}

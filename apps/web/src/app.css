@@ -308,6 +308,38 @@ html.dark[data-accent-color] {
   border-top: var(--window-titlebar-height, 0px) solid var(--sidebar);
 }
 
+.desktop-menu-bar {
+  position: fixed;
+  z-index: 102;
+  top: 0;
+  left: env(titlebar-area-x, 0px);
+  width: env(titlebar-area-width, 0px);
+  height: var(--window-titlebar-height);
+  display: flex;
+  overflow: hidden;
+  app-region: drag;
+  user-select: none;
+}
+
+.desktop-menu-bar button {
+  app-region: no-drag;
+}
+
+.window-drag-region,
+.mac-window-drag-region {
+  app-region: drag;
+  -webkit-app-region: drag;
+  user-select: none;
+}
+
+.window-drag-region :is(a, button, input, select, textarea, [role='button'], [contenteditable='true']),
+[data-app-shell] :is(a, button, input, select, textarea, [role='button'], [contenteditable='true']),
+.mac-window-drag-region button,
+.mac-window-drag-region [role='button'] {
+  app-region: no-drag;
+  -webkit-app-region: no-drag;
+}
+
 .shot-description-editor {
   outline: none;
   min-height: 5rem;

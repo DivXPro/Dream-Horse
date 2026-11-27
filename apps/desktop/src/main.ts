@@ -109,8 +109,8 @@ export async function bootstrap(): Promise<void> {
     mainWindow = await createStartupWindow(parseWebDevUrl(process.env.DREAMLOOM_WEB_DEV_URL) ?? 'http://127.0.0.1')
     runtime = await resolveRuntime()
     if (mainWindow.isDestroyed()) return
-    mainWindow = await createMainWindow(runtime, mainWindow)
     installCameraMenu()
+    mainWindow = await createMainWindow(runtime, mainWindow)
     try {
       startAutoUpdates(mainWindow)
     } catch (err) {
