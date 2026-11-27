@@ -2,7 +2,7 @@ import { mkdtempSync, rmSync } from 'node:fs'
 import { createHash } from 'node:crypto'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { afterAll, beforeAll, expect, test } from 'vitest'
+import { afterAll, beforeAll, expect, test, vi } from 'vitest'
 import type { FastifyInstance } from 'fastify'
 import { buildServer } from '../src/server.js'
 import { createLocalObjectStorage } from '../src/storage/local.js'
@@ -278,6 +278,21 @@ test('persists the chosen primary language in the drama catalog', async () => {
   expect(renamed.json().primaryLanguage).toBe('fr')
   const catalog = await app.inject({ url: '/api/dramas' })
   expect(catalog.json().dramas).toContainEqual(expect.objectContaining({ id, primaryLanguage: 'fr' }))
+})
+
+test('POST returns the createdAt persisted with the drama', async () => {
+  let now = 1_700_000_000_000
+  const clock = vi.spyOn(Date, 'now').mockImplementation(() => ++now)
+  const created = await app.inject({
+    method: 'POST',
+    url: '/api/dramas',
+    payload: { name: '时间戳一致', medium: 'film' },
+  })
+  clock.mockRestore()
+  expect(created.statusCode).toBe(201)
+  const drama = created.json()
+  const persisted = await app.inject({ url: `/api/dramas/${drama.id}` })
+  expect(persisted.json().createdAt).toBe(drama.createdAt)
 })
 
 test('rejects the detection-only Latin bucket as a primary language', async () => {

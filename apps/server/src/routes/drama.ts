@@ -151,7 +151,9 @@ export function dramaRoutes(app: FastifyInstance) {
     }
     const primaryLanguage = rawLanguage ?? null
     const drama = { id: randomUUID(), name: name.trim(), medium, primaryLanguage, createdAt: Date.now() }
-    await registerDrama(db, drama.id, drama.name, requirePrincipal(request).userId, medium, primaryLanguage)
+    await registerDrama(
+      db, drama.id, drama.name, requirePrincipal(request).userId, medium, primaryLanguage, drama.createdAt,
+    )
     return reply.code(201).send(drama)
   })
 

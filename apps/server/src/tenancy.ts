@@ -22,8 +22,9 @@ export async function registerDrama(
   userId = LOCAL_USER_ID,
   medium: DramaMedium = 'series',
   primaryLanguage: DramaPrimaryLanguage | null = null,
+  createdAt = Date.now(),
 ): Promise<void> {
-  const [created] = await db.insert(dramas).values({ id, userId, name, medium, primaryLanguage, createdAt: Date.now() })
+  const [created] = await db.insert(dramas).values({ id, userId, name, medium, primaryLanguage, createdAt })
     .onConflictDoNothing({ target: dramas.id })
     .returning({ id: dramas.id })
   if (!created) return
