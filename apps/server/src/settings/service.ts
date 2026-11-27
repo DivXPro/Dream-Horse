@@ -621,18 +621,15 @@ export class ProviderSettingsService {
           const override = settings?.providers?.[entry.id]
           const source = keySource(override, this.options.env, entry)
           const enabled = override?.enabled ?? true
-          const envBase = entry.envBase ? this.options.env[entry.envBase] : undefined
           const envModel = entry.envModel ? this.options.env[entry.envModel] : undefined
           const configuredBase = configuredProviderBaseUrl(entry, override, this.options.env)
           const authOptional = magpieAuthOptional(entry, this.options.env, configuredBase)
-          // The runtime enables loopback Magpie by default. Only explicit setup adds it to the UI.
-          const explicitlyConfigured = entry.id === 'magpie'
-            ? Boolean(envBase?.trim() || envModel?.trim() || this.options.env[catalog.defaultProviderEnv] === entry.id)
-            : configured.providers.has(entry.id)
           const hasOverrides = override !== undefined && Object.keys(override).length > 0
-          const added = override?.added ?? (
-            explicitlyConfigured || source !== 'none' || settings?.defaultProvider === entry.id || hasOverrides
-          )
+          const added = entry.id === 'magpie'
+            ? this.isMagpieAdded()
+            : override?.added ?? (
+              configured.providers.has(entry.id) || source !== 'none' || settings?.defaultProvider === entry.id || hasOverrides
+            )
           return {
             id: entry.id,
             label: entry.label,

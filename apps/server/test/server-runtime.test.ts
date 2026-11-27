@@ -385,6 +385,56 @@ describe('localCliEnv', () => {
       defaultModel: 'group/deepseek-flash',
     }))
   })
+
+  test('offers the implicit Magpie provider only when its default model is available', async () => {
+    tmp = mkdtempSync(join(tmpdir(), 'dreamloom-runtime-'))
+    const { app } = await runtime({ dataDir: join(tmp, 'data'), env: localCliEnv({}) })
+    await registerTestDramas(app, ['dreamloom'])
+    const agentUrl = '/api/dramas/dreamloom/agent'
+    let gatewayOnline = false
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      if (gatewayOnline && String(input) === 'http://127.0.0.1:3425/api/hello') {
+        return Response.json({ name: 'magpie' })
+      }
+      if (gatewayOnline && String(input) === 'http://127.0.0.1:3425/v1/models') {
+        return Response.json({ data: [{ id: 'group/deepseek-flash' }] })
+      }
+      return new Response(null, { status: 404 })
+    })
+
+    const offline = await app.inject({ url: `${agentUrl}/providers` })
+    expect.soft(offline.json()).toEqual({ providers: [], defaultProvider: null })
+    const { session } = (await app.inject({ method: 'POST', url: `${agentUrl}/sessions` })).json()
+    const chat = await app.inject({
+      method: 'POST',
+      url: `${agentUrl}/chat`,
+      payload: { sessionId: session.id, messages: [{ id: 'hello', role: 'user', parts: [{ type: 'text', text: 'hello' }] }] },
+    })
+    expect(chat.statusCode).toBe(400)
+    expect(chat.json()).toMatchObject({ error: { code: 'PROVIDER_NOT_CONFIGURED' } })
+
+    gatewayOnline = true
+    const online = await app.inject({ url: `${agentUrl}/providers` })
+    expect(online.json()).toMatchObject({
+      providers: [expect.objectContaining({ id: 'magpie' })],
+      defaultProvider: 'magpie',
+    })
+
+    gatewayOnline = false
+    const saved = await app.inject({
+      method: 'PUT', url: '/api/settings/providers',
+      payload: { agentLlm: { providers: { openai: { apiKey: 'openai-test-key' } } } },
+    })
+    expect(saved.statusCode).toBe(200)
+    const withOpenAI = await app.inject({ url: `${agentUrl}/providers` })
+    expect(withOpenAI.json().providers.map(({ id }: { id: string }) => id)).toEqual(['openai'])
+    const selection = await app.inject({
+      method: 'PATCH', url: `${agentUrl}/sessions/${session.id}`,
+      payload: { modelSelection: { provider: 'magpie', model: 'group/deepseek-flash' } },
+    })
+    expect(selection.statusCode).toBe(400)
+    expect(selection.json().error.code).toBe('AGENT_MODEL_UNAVAILABLE')
+  })
 })
 
 describe('createServerRuntime:应用版本信息', () => {
