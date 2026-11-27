@@ -142,7 +142,9 @@ export function agentRoutes(
         }
       },
     })
+  }
 
+  if (remote || mcp) {
     app.get('/api/dramas/:dramaId/agent/asset-catalog', async (request, reply) => {
       if (!request.agentDelegated) return reply.code(404).send()
       const { dramaId, userId } = requireTenant(request)

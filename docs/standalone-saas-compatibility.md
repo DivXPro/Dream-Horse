@@ -64,7 +64,8 @@
 - 每个剧目请求挂载 `RequestContext { principal, dramaId, role, requestId }`。Agent 的
   `AgentApi` inject 调用通过进程内异步上下文传递当前 principal。下游路由仍检查成员权限。
   浏览器请求由 `PrincipalProvider` 解析身份。独立 Agent 使用系统 Server 签发的 Ed25519
-  短期凭证；系统校验用途、剧目、会话及允许的路由，并重新核验成员权限。
+  短期凭证。系统校验用途、剧目和路由白名单，并在每次回调时按 `dramaId + userId + sessionId`
+  核验数据库中的会话归属和当前成员权限。没有会话路径参数的剧目级路由也执行这两项核验。
 - `Principal.scopes` 已随上下文透传,但尚未独立执行 scope 授权;当前写权限由成员角色决定。
   邀请、成员管理、OAuth 和登录 UI 属于 SaaS 接入工作。
 

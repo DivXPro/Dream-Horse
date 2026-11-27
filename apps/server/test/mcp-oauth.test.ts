@@ -5,7 +5,7 @@ import { join } from 'node:path'
 import { and, eq } from 'drizzle-orm'
 import type { FastifyInstance } from 'fastify'
 import { afterAll, beforeAll, beforeEach, expect, test, vi } from 'vitest'
-import { createAgentDelegationSigner } from '@dreamloom/agent-runtime/delegation'
+import { AGENT_DELEGATION_HEADER, createAgentDelegationSigner } from '@dreamloom/agent-runtime/delegation'
 import { AgentSessionsStore } from '../src/agent/sessions.js'
 import { dramaMembers } from '../src/db/schema.js'
 import { buildServer } from '../src/server.js'
@@ -120,7 +120,10 @@ test('advertises canonical session discovery and registers a public client witho
   expect((await system.inject(metadataPath)).json()).toMatchObject({
     resource: `${origin}${path}`, authorization_servers: [origin],
   })
-  expect((await system.inject('/.well-known/oauth-authorization-server')).json()).toMatchObject({
+  const issuer = await system.inject({
+    url: '/.well-known/oauth-authorization-server', headers: { [AGENT_DELEGATION_HEADER]: 'unused' },
+  })
+  expect(issuer.json()).toMatchObject({
     issuer: origin, authorization_endpoint: `${origin}/oauth/authorize`, token_endpoint: `${origin}/oauth/token`,
     registration_endpoint: `${origin}/oauth/register`, code_challenge_methods_supported: ['S256'],
   })

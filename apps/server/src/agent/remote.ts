@@ -13,7 +13,11 @@ import { createDelegatedFetch, parseAgentOrigin } from '@dreamloom/agent-runtime
 import type { agentProviderCatalog } from '@dreamloom/agent-runtime/http'
 import type { Tenant } from '../tenancy.js'
 
-export type RemoteAgentOptions = { origin: URL; privateKey: KeyObject; mcpOnly?: boolean }
+export type RemoteAgentOptions = {
+  origin: URL | (() => URL | undefined | Promise<URL | undefined>)
+  privateKey: KeyObject
+  mcpOnly?: boolean
+}
 
 type RemoteModel = {
   selection: AgentModelSelection | null
@@ -31,7 +35,8 @@ export function remoteAgentFromEnv(env: Record<string, string | undefined>): Rem
 }
 
 export function createRemoteAgent(options: RemoteAgentOptions) {
-  const origin = parseAgentOrigin(options.origin.href)
+  const { origin } = options
+  const fixedOrigin = typeof origin === 'function' ? undefined : parseAgentOrigin(origin.href)
   const sign = createAgentDelegationSigner(options.privateKey)
   const unavailable = () => new AgentRequestError(502, 'AGENT_SERVICE_UNAVAILABLE', 'Agent service is unavailable')
 
@@ -52,15 +57,19 @@ export function createRemoteAgent(options: RemoteAgentOptions) {
       scopes: tenant.principal.scopes,
       ...(input ? { sessionId: input.sessionId } : {}),
     }
-    const timeout = AbortSignal.timeout(purpose === 'chat' ? 10 * 60 * 1000 : 30_000)
-    const authorizedFetch = createDelegatedFetch(origin, sign(purpose, scope), signal ? AbortSignal.any([signal, timeout]) : timeout)
-    const headers = new Headers(input?.headers)
-    if (input) {
-      headers.set('content-type', 'application/json')
-      headers.set(AGENT_API_DELEGATION_HEADER, sign(purpose === 'mcp' ? 'mcp-app-api' : 'app-api', scope))
-    }
     try {
-      return await authorizedFetch(new URL(`/internal/agent/${purpose}`, origin), input ? {
+      const target = typeof origin === 'function' ? await origin() : fixedOrigin
+      if (!target) throw unavailable()
+      const timeout = AbortSignal.timeout(purpose === 'chat' ? 10 * 60 * 1000 : 30_000)
+      const requestSignal = signal ? AbortSignal.any([signal, timeout]) : timeout
+      requestSignal.throwIfAborted()
+      const authorizedFetch = createDelegatedFetch(target, sign(purpose, scope), requestSignal)
+      const headers = new Headers(input?.headers)
+      if (input) {
+        headers.set('content-type', 'application/json')
+        headers.set(AGENT_API_DELEGATION_HEADER, sign(purpose === 'mcp' ? 'mcp-app-api' : 'app-api', scope))
+      }
+      return await authorizedFetch(new URL(`/internal/agent/${purpose}`, target), input ? {
         method: 'POST',
         headers,
         body: JSON.stringify(input.body),

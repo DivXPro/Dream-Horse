@@ -1,5 +1,5 @@
 import { and, eq } from 'drizzle-orm'
-import type { FastifyInstance, FastifyRequest } from 'fastify'
+import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify'
 import type { AsyncLocalStorage } from 'node:async_hooks'
 import type { DramaMedium, DramaPrimaryLanguage } from '@dreamloom/script-core'
 import { AGENT_DELEGATION_HEADER } from '@dreamloom/agent-runtime/delegation'
@@ -7,6 +7,7 @@ import type { createAgentDelegationVerifier } from '@dreamloom/agent-runtime/del
 import { agentMcpCredentialsRoute, agentMcpRefreshRoute, agentMcpRoute, isDelegatedAgentRoute } from './agent/delegated-routes.js'
 import type { McpCredentialStore } from './agent/mcp-credentials.js'
 import { mcpOAuthScope, mcpResourceMetadataPrefix, mcpResourcePath } from './agent/mcp-oauth.js'
+import { AgentSessionsStore } from './agent/sessions.js'
 import type { Db } from './db/index.js'
 import { dramaMembers, dramas } from './db/schema.js'
 import { createLocalPrincipalProvider, LOCAL_USER_ID, requestIdFrom } from './identity.js'
@@ -73,6 +74,10 @@ export function requireTenant(request: FastifyRequest): Tenant {
   return request.tenant
 }
 
+function forbiddenAgentScope(reply: FastifyReply) {
+  return reply.code(403).send({ error: { code: 'AGENT_SCOPE_FORBIDDEN', message: 'request is outside the delegated Agent scope' } })
+}
+
 /**
  * 统一的剧目校验 + 身份挂载钩子(preHandler,对 inject 调用同样生效):
  * 未注册的 :dramaId 返回 404 DRAMA_NOT_FOUND;合法请求挂载 tenant。
@@ -87,6 +92,7 @@ export function registerTenancyHook(
   mcpCredentials?: McpCredentialStore,
   oauthOrigin?: string,
 ): void {
+  const sessions = new AgentSessionsStore(db)
   app.decorateRequest('principal', null)
   app.decorateRequest('tenant', null)
   app.decorateRequest('agentDelegated', false)
@@ -99,6 +105,7 @@ export function registerTenancyHook(
     const isMcpCredentials = route === agentMcpCredentialsRoute || route === agentMcpRefreshRoute
     if (isMcpCredentials) reply.header('cache-control', 'no-store')
     let principal: Principal
+    let delegatedSessionId: string | undefined
     if (route === agentMcpRefreshRoute) {
       const bearer = /^Bearer (\S+)$/i.exec(request.headers.authorization ?? '')?.[1]
       const grant = await mcpCredentials?.findRefreshGrant(bearer, dramaId, sessionId)
@@ -118,21 +125,21 @@ export function registerTenancyHook(
           .send({ error: { code: 'INVALID_MCP_DELEGATION', message: 'valid MCP bearer token is required' } })
       }
       if (grant.dramaId !== dramaId || grant.sessionId !== sessionId) {
-        return reply.code(403).send({ error: { code: 'AGENT_SCOPE_FORBIDDEN', message: 'request is outside the delegated Agent scope' } })
+        return forbiddenAgentScope(reply)
       }
       principal = { userId: grant.userId, actorType: 'agent', scopes: grant.scopes ?? [] }
     } else if (token !== undefined) {
       const chatGrant = verifyAgent?.(token, 'app-api')
       const mcpGrant = chatGrant ? null : verifyAgent?.(token, 'mcp-app-api')
       const grant = chatGrant ?? mcpGrant
-      if (!grant) {
+      if (!grant?.sessionId) {
         return reply.code(401).send({ error: { code: 'INVALID_AGENT_DELEGATION', message: 'valid Agent delegation is required' } })
       }
       if (grant.dramaId !== dramaId || (sessionId !== undefined && grant.sessionId !== sessionId)
         || !isDelegatedAgentRoute(request.method, route, !!mcpGrant)) {
-        return reply.code(403).send({ error: { code: 'AGENT_SCOPE_FORBIDDEN', message: 'request is outside the delegated Agent scope' } })
+        return forbiddenAgentScope(reply)
       }
-      request.agentDelegated = true
+      delegatedSessionId = grant.sessionId
       principal = { userId: grant.userId, actorType: 'agent', scopes: grant.scopes ?? [] }
     } else {
       principal = app.principalDelegation.getStore() ?? await principalProvider.resolve(request)
@@ -159,6 +166,12 @@ export function registerTenancyHook(
       return reply.code(403).send({
         error: { code: 'DRAMA_OWNER_REQUIRED', message: 'drama owner role is required' },
       })
+    }
+    if (delegatedSessionId !== undefined) {
+      if (!await sessions.get(dramaId, principal.userId, delegatedSessionId)) {
+        return reply.code(404).send({ error: { code: 'SESSION_NOT_FOUND', message: 'agent session not found' } })
+      }
+      request.agentDelegated = true
     }
     request.tenant = {
       principal,

@@ -98,6 +98,21 @@ test('issues credentials only to the authenticated session owner with current me
   }
 })
 
+test('authenticates MCP endpoints with their bearer credentials when a callback header is present', async () => {
+  const issued = await issue('alice')
+  expect(issued.statusCode).toBe(200)
+  const { accessToken, refreshToken } = issued.json()
+  const sign = createAgentDelegationSigner(privateKey)
+  const headers = { [AGENT_DELEGATION_HEADER]: sign('app-api', { dramaId: 'shared', userId: 'alice', sessionId }) }
+  const access = await system.inject({ url: endpoint(), headers: { ...headers, authorization: `Bearer ${accessToken}` } })
+  expect(access.statusCode).toBe(405)
+  const rotated = await system.inject({
+    method: 'POST', url: `${endpoint()}/credentials/refresh`,
+    headers: { ...headers, authorization: `Bearer ${refreshToken}` },
+  })
+  expect(rotated.statusCode).toBe(200)
+})
+
 test('rotates once across concurrent requests after the access token expires', async () => {
   const replica = await buildServer({
     dbPath: join(directory, 'app.db'), assetStorage: createLocalObjectStorage(directory), remoteAgent, principalProvider,

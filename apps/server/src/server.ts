@@ -50,7 +50,7 @@ import { AsyncLocalStorage } from 'node:async_hooks'
 import { defaultAgentSkillsDir } from '@dreamloom/agent-runtime/agent/skills'
 import type { Principal, PrincipalProvider } from './identity.js'
 import { registerTenancyHook } from './tenancy.js'
-import { createAgentDelegationVerifier } from '@dreamloom/agent-runtime/delegation'
+import { AGENT_DELEGATION_HEADER, createAgentDelegationVerifier } from '@dreamloom/agent-runtime/delegation'
 import { createRemoteAgent } from './agent/remote.js'
 import type { RemoteAgentOptions } from './agent/remote.js'
 import { McpCredentialStore } from './agent/mcp-credentials.js'
@@ -107,9 +107,8 @@ export type BuildServerOptions = {
    */
   agentSkillsDir?: URL
   /**
-   * 本地 API 访问令牌:桌面宿主(Electron main)内嵌 buildServer 时注入,
-   * 仅接受 127.0.0.1 回环 + `x-dreamloom-local-token` 头(常量时间比较)。
-   * 未设置时不注册任何守卫——既有 dev/测试行为不变。
+   * 桌面宿主注入的窗口 API 令牌，使用 `x-dreamloom-local-token` 请求头。
+   * Agent 回调使用独立的 app-api 签名凭证。未配置时不启用本地守卫。
    */
   localApiToken?: string
   /** Optional desktop host capability exposed through local Agent chat. */
@@ -156,10 +155,14 @@ function localTokenMatches(provided: string, expected: string): boolean {
  * Host 必须指向本机回环——已 listen 时精确匹配绑定的 127.0.0.1:<port>;
  * 未 listen 的 inject 场景 address() 为 null,退化为接受任意 127.0.0.1:<port>。
  */
-function registerLocalApiGuard(app: FastifyInstance, localApiToken: string): void {
+function registerLocalApiGuard(
+  app: FastifyInstance,
+  localApiToken: string,
+  verifyAgent?: ReturnType<typeof createAgentDelegationVerifier>,
+): void {
   const unauthorized = (reply: import('fastify').FastifyReply) =>
     reply.code(401).send({
-      error: { code: 'UNAUTHORIZED_LOCAL_ACCESS', message: 'missing or invalid local token, or non-loopback host' },
+      error: { code: 'UNAUTHORIZED_LOCAL_ACCESS', message: 'missing or invalid desktop credentials, or non-loopback host' },
     })
   app.addHook('onRequest', async (request, reply) => {
     const host = request.headers.host
@@ -167,24 +170,30 @@ function registerLocalApiGuard(app: FastifyInstance, localApiToken: string): voi
     const bound = typeof address === 'object' && address !== null ? address.port : null
     const hostOk = typeof host === 'string' && (bound !== null ? host === `127.0.0.1:${bound}` : LOOPBACK_HOST.test(host))
     if (!hostOk) return unauthorized(reply)
-    const provided = request.headers[LOCAL_TOKEN_HEADER]
-    if (typeof provided !== 'string' || !localTokenMatches(provided, localApiToken)) {
+
+    const delegation = request.headers[AGENT_DELEGATION_HEADER]
+    if (delegation !== undefined) {
+      if (verifyAgent?.(delegation, 'app-api')) return
       return unauthorized(reply)
     }
+    const provided = request.headers[LOCAL_TOKEN_HEADER]
+    if (typeof provided === 'string' && localTokenMatches(provided, localApiToken)) return
+    return unauthorized(reply)
   })
 }
 
 export async function buildServer(opts: BuildServerOptions): Promise<FastifyInstance> {
-  if (opts.localApiToken && opts.remoteAgent) throw new Error('The desktop local API guard requires embedded Agent mode')
-  const oauthOrigin = opts.remoteAgent && opts.principalProvider && opts.mcpOAuthOrigin
+  const mcpOptions = opts.localApiToken ? undefined : opts.remoteAgent
+  const cameraStudio = opts.localApiToken ? opts.cameraStudio : undefined
+  const oauthOrigin = mcpOptions && opts.principalProvider && opts.mcpOAuthOrigin
     ? normalizeMcpOAuthOrigin(opts.mcpOAuthOrigin) : undefined
   const remoteAgent = opts.remoteAgent ? createRemoteAgent(opts.remoteAgent) : undefined
   const verifyAgent = opts.remoteAgent ? createAgentDelegationVerifier(opts.remoteAgent.privateKey) : undefined
   const migrationsFolder =
     opts.migrationsFolder ?? fileURLToPath(new URL('../drizzle', import.meta.url))
   const db = createDb(opts.dbPath, migrationsFolder)
-  const mcpCredentials = opts.remoteAgent && opts.principalProvider
-    ? new McpCredentialStore(db, opts.remoteAgent.privateKey)
+  const mcpCredentials = mcpOptions && opts.principalProvider
+    ? new McpCredentialStore(db, mcpOptions.privateKey)
     : undefined
   // 单机形态的隐式身份:所有剧目归属列落固定本地用户。
   await ensureLocalUser(db)
@@ -232,7 +241,9 @@ export async function buildServer(opts: BuildServerOptions): Promise<FastifyInst
   app.decorate('providerSettings', providerSettings)
   app.decorate('agentSkillsDir', opts.agentSkillsDir ?? defaultAgentSkillsDir())
   app.decorate('principalDelegation', new AsyncLocalStorage<Principal>())
-  if (opts.localApiToken) registerLocalApiGuard(app, opts.localApiToken)
+  if (opts.localApiToken) registerLocalApiGuard(app, opts.localApiToken, verifyAgent)
+  // 统一授权 Agent 回调，并为业务路由和 AgentApi inject 挂载租户身份。
+  registerTenancyHook(app, db, opts.principalProvider, verifyAgent, mcpCredentials, oauthOrigin)
   // 宿主关闭(含 Electron main 退出)时同步释放 better-sqlite3 连接。
   app.addHook('onClose', async () => closeDb(db))
   app.get('/api/health', async () => ({ ok: true }))
@@ -241,11 +252,9 @@ export async function buildServer(opts: BuildServerOptions): Promise<FastifyInst
     runtime: app.appRuntime,
     ...(opts.localDataRoot ? { dataRoot: true } : {}),
   }))
-  // 剧目注册校验 + 身份挂载(对所有 /api/dramas/:dramaId 路由,
-  // 含 AgentApi 的 inject 调用);须在业务路由注册之前挂上。
-  registerTenancyHook(app, db, opts.principalProvider, verifyAgent, mcpCredentials, oauthOrigin)
-  if (oauthOrigin && opts.principalProvider && opts.remoteAgent && mcpCredentials) {
-    const { principalProvider, remoteAgent: { privateKey } } = opts
+  if (oauthOrigin && opts.principalProvider && mcpOptions && mcpCredentials) {
+    const { principalProvider } = opts
+    const { privateKey } = mcpOptions
     await app.register(async (instance) => {
       registerMcpOAuthRoutes(instance, oauthOrigin, principalProvider, mcpCredentials, privateKey)
     })
@@ -268,9 +277,9 @@ export async function buildServer(opts: BuildServerOptions): Promise<FastifyInst
     agentRoutes(
       instance,
       opts.remoteAgent?.mcpOnly ? undefined : remoteAgent,
-      remoteAgent,
+      mcpOptions ? remoteAgent : undefined,
       mcpCredentials,
-      opts.localApiToken ? opts.cameraStudio : undefined,
+      cameraStudio,
     )
     done()
   })
