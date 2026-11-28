@@ -150,7 +150,7 @@ describe('batch B6 misc i18n', () => {
     expect(screen.getByRole('button', { name: '创建并进入' })).toBeInTheDocument()
   })
 
-  test('CreateDramaDialog saves the chosen language independently of the interface', async () => {
+  test('CreateDramaDialog saves the chosen language and default style', async () => {
     await getI18n().changeLanguage('en')
     const drama = { id: 'train', name: 'Le train de nuit', medium: 'series', primaryLanguage: 'fr', createdAt: 1 }
     const fetchMock = vi.spyOn(globalThis, 'fetch')
@@ -162,11 +162,17 @@ describe('batch B6 misc i18n', () => {
       await user.type(screen.getByRole('textbox', { name: 'Drama name' }), drama.name)
       await user.click(screen.getByRole('combobox', { name: 'Language' }))
       await user.click(await screen.findByRole('option', { name: 'Français' }))
+      const styleSelect = screen.getByRole('combobox', { name: 'Default visual style' })
+      expect(styleSelect).toHaveTextContent('No style')
+      await user.click(styleSelect)
+      await user.click(await screen.findByRole('option', { name: 'Cinematic realism' }))
       await user.click(screen.getByRole('button', { name: 'Create & open' }))
 
       await waitFor(() => expect(onCreated).toHaveBeenCalledWith(drama))
       const [, request] = fetchMock.mock.calls[0]!
-      expect(JSON.parse(String(request?.body))).toMatchObject({ name: drama.name, primaryLanguage: 'fr' })
+      expect(JSON.parse(String(request?.body))).toMatchObject({
+        name: drama.name, primaryLanguage: 'fr', artStyle: 'Réalisme cinématographique', initialEpisodeTitle: 'Épisode 1',
+      })
     } finally {
       fetchMock.mockRestore()
     }

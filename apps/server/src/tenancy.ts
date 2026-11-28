@@ -12,7 +12,8 @@ import type { McpCredentialStore } from './agent/mcp-credentials.js'
 import { mcpOAuthScope, mcpResourceMetadataPrefix, mcpResourcePath } from './agent/mcp-oauth.js'
 import { AgentSessionsStore } from './agent/sessions.js'
 import type { Db } from './db/index.js'
-import { dramaMembers, dramas } from './db/schema.js'
+import { writeDbBatch } from './db/index.js'
+import { dramaMembers, dramaSnapshot, dramas } from './db/schema.js'
 import { createLocalPrincipalProvider, LOCAL_USER_ID, requestIdFrom } from './identity.js'
 import type { Principal, PrincipalProvider, RequestContext } from './identity.js'
 
@@ -27,17 +28,15 @@ export async function registerDrama(
   medium: DramaMedium = 'series',
   primaryLanguage: DramaPrimaryLanguage | null = null,
   createdAt = Date.now(),
+  initialSnapshot?: Omit<typeof dramaSnapshot.$inferInsert, 'dramaId'>,
 ): Promise<void> {
-  const [created] = await db.insert(dramas).values({ id, userId, name, medium, primaryLanguage, createdAt })
+  const create = db.insert(dramas).values({ id, userId, name, medium, primaryLanguage, createdAt })
     .onConflictDoNothing({ target: dramas.id })
     .returning({ id: dramas.id })
-  if (!created) return
-  try {
-    await db.insert(dramaMembers).values({ dramaId: id, userId, role: 'owner', createdAt: Date.now() })
-  } catch (error) {
-    await db.delete(dramas).where(eq(dramas.id, id))
-    throw error
-  }
+  await writeDbBatch(db, create, [
+    db.insert(dramaMembers).values({ dramaId: id, userId, role: 'owner', createdAt: Date.now() }),
+    ...(initialSnapshot ? [db.insert(dramaSnapshot).values({ ...initialSnapshot, dramaId: id })] : []),
+  ])
 }
 
 /** 当前请求的租户上下文:已校验的剧目 + 当前身份(单机=固定本地用户)。 */

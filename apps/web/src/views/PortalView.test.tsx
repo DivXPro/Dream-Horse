@@ -62,6 +62,15 @@ test('labels each card with its medium and language at the top', () => {
   expect(screen.getByText('Français')).toBeInTheDocument()
 })
 
+test('shows the default visual style on drama cards even for a retired preset', () => {
+  renderPortal(vi.fn(), [
+    { id: 'legacy', name: '泰坦尼克', artStyle: '赛璐珞动画', createdAt: 1 },
+    { id: 'plain', name: '暗河', createdAt: 2 },
+  ])
+  expect(within(screen.getByRole('button', { name: '打开剧目 泰坦尼克' })).getByText('赛璐珞动画')).toBeInTheDocument()
+  expect(within(screen.getByRole('button', { name: '打开剧目 暗河' })).getByText('无风格')).toBeInTheDocument()
+})
+
 test('keeps four card slots with only three cards', () => {
   renderPortal(vi.fn(), [
     ...dramas,

@@ -543,11 +543,12 @@ const VIDEO_PLANNER_SYSTEM_ZH = [
   '- 只选提示词或时间轴明确出现、或指代能唯一对应的实体;没有把握就不选。',
   '- 不存在的实体不要编造;实体缺少图片时仍提交,由系统记录缺少参考图。',
   '- 把用户提示词规范化为一段连贯的创作提示词:保留角色姓名、外观/造型要点、运镜与时间轴顺序;不新增剧本外事件。',
+  '- 保留原提示词或时间轴明确指定的美术风格。没有指定时省略风格描述,不要自行添加或推断画风、渲染媒介、调色或风格参考。',
   '- 为引用的素材写明用途与作用范围;提交相关实体 id、造型意图和素材用途。',
   '- 不要改写时间轴、首帧、尾帧或关键帧;不要输出 Provider JSON 或模型参数;一次任务只调用一次 submit_video_job。',
 ].join('\n')
 
-test('locale=zh-CN 时系统提示、用户提示与提交工具描述保持迁移前原文', async () => {
+test('locale=zh-CN 时规划器按原始内容规划，不自行指定风格', async () => {
   const { model, calls } = captureModel([toolCallStep({}), textStep('ok')])
   const plan = new AgentVideoPlanner({
     db,
@@ -571,8 +572,8 @@ test('locale=zh-CN 时系统提示、用户提示与提交工具描述保持迁�
   expect(submit?.description).toBe('提交视频任务:选择相关实体、给出规范化创作提示词、造型意图与素材用途;adaptive 请求另选画幅。其他参数由系统注入。')
 })
 
-test('locale=en 时规划器面向模型的输出(系统提示/用户提示/工具描述)无中文', async () => {
-  const anchor = await seedEntityImage('character', 'video_anchor_en', 'Lin Xiao')
+test.each(['en', 'ja'] as const)('locale=%s uses the English planning and style rules', async (locale) => {
+  const anchor = await seedEntityImage('character', `video_anchor_${locale}`, 'Lin Xiao')
   const { model, calls } = captureModel([toolCallStep({ aspectRatio: '9:16' }), textStep('ok')])
   const plan = new AgentVideoPlanner({
     db,
@@ -602,8 +603,9 @@ test('locale=en 时规划器面向模型的输出(系统提示/用户提示/工�
       references: ['Character "Lin Xiao" portrait'],
     },
     referenceImageAssetIds: [anchor],
-  }, 'en')
+  }, locale)
   expect(calls.length).toBeGreaterThan(0)
+  expect(messageTexts(calls[0]!.prompt, 'system')).toContain('If no style is specified, omit style directions')
   for (const call of calls) expect(capturedModelText(call)).not.toMatch(CJK)
 })
 

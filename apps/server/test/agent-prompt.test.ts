@@ -40,6 +40,18 @@ describe('buildAgentSystemPrompt', () => {
     expect(prompt).toContain('建了几个场景、新建了哪些角色')
   })
 
+  test('leaves visual style unspecified unless it is selected or explicitly requested', () => {
+    const chinese = buildAgentSystemPrompt(undefined, 'zh-CN')
+    const english = buildAgentSystemPrompt(undefined, 'en')
+
+    expect(chinese).toContain('未选择且用户未明确指定风格时')
+    expect(chinese).toContain('不要从题材、参考图或用户偏好推断风格')
+    expect(chinese).not.toContain('先调用 get_preferences 或询问')
+    expect(english).toContain('If no visual style is selected or explicitly requested')
+    expect(english).toContain('do not infer a style from the genre, reference images, or user preferences')
+    expect(english).not.toContain('call get_preferences or ask first')
+  })
+
   const tmp = mkdtempSync(join(tmpdir(), 'pi-prompt-'))
   afterAll(() => rmSync(tmp, { recursive: true, force: true }))
 

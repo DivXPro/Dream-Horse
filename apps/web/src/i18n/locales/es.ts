@@ -1932,6 +1932,7 @@ export const es: typeof zhCN = {
   dialogs: {
     createDrama: {
       title: 'Nuevo proyecto',
+      defaultStyle: 'Estilo visual predeterminado',
       description: 'Crea un proyecto independiente y elige si será una película o una serie.',
       nameLabel: 'Nombre del proyecto',
       namePlaceholder: 'Por ejemplo, La tienda en una noche de lluvia',

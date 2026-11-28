@@ -1890,6 +1890,7 @@ export const ru: typeof zhCN = {
   dialogs: {
     createDrama: {
       title: 'Новая драма',
+      defaultStyle: 'Визуальный стиль по умолчанию',
       description: 'Создайте отдельную драму и выберите форму: фильм или сериал.',
       nameLabel: 'Название драмы',
       namePlaceholder: 'Например: круглосуточный магазин в дождь',

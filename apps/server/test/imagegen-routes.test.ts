@@ -13,6 +13,7 @@ import { isAssetType } from '../src/storage/assets.js'
 import type { ImageGenProvider } from '../src/imagegen/types.js'
 import { ImageGenError } from '../src/imagegen/errors.js'
 import { ImageGenService } from '../src/imagegen/service.js'
+import { readDramaSession } from '../src/storage/script.js'
 import { registerTestDramas } from './fixtures/register-dramas.js'
 
 const DRAMA_IDS = ['w-list', 'w-nothing', 'w1', 'wp', 'wr', 'w-count', 'w-count-other', 'w-sketch', 'w-events']
@@ -181,6 +182,54 @@ describe('image-gen routes', () => {
   afterAll(async () => {
     await app.close()
     rmSync(dir, { recursive: true, force: true })
+  })
+
+  test('a drama created with a default style uses it for set image jobs', async () => {
+    const created = await app.inject({
+      method: 'POST',
+      url: '/api/dramas',
+      payload: { name: '夜港', primaryLanguage: 'zh-CN', artStyle: '写实电影', initialEpisodeTitle: '第 1 集' },
+    })
+    expect(created.statusCode, created.body).toBe(201)
+    const { id: dramaId } = created.json()
+    const session = await readDramaSession(app.db, dramaId)
+    expect(session.getEpisodeIds().map((id) => session.getEpisodeTitle(id))).toEqual(['第 1 集'])
+
+    const setId = 'set_harbor'
+    await app.db.insert(sets).values({ id: setId, dramaId, name: '码头', createdAt: 1, updatedAt: 1 })
+    const response = await app.inject({
+      method: 'POST',
+      url: `/api/dramas/${dramaId}/image-gen/entity-image-jobs`,
+      payload: { entityId: setId, kind: 'scout', contentLanguage: 'zh-CN' },
+    })
+    expect(response.statusCode, response.body).toBe(200)
+    expect(response.json().job.request.prompt).toMatch(/\n写实电影风格$/)
+  })
+
+  test('a drama without a default style sends only the set details and scouting instructions', async () => {
+    const created = await app.inject({
+      method: 'POST',
+      url: '/api/dramas',
+      payload: { name: '灯塔', primaryLanguage: 'zh-CN' },
+    })
+    expect(created.statusCode, created.body).toBe(201)
+    const { id: dramaId } = created.json()
+    const setId = 'set_lighthouse'
+    const description = '阴天，石墙外有两盏煤油灯。'
+    await app.db.insert(sets).values({ id: setId, dramaId, name: '灯塔', description, createdAt: 1, updatedAt: 1 })
+
+    const response = await app.inject({
+      method: 'POST',
+      url: `/api/dramas/${dramaId}/image-gen/entity-image-jobs`,
+      payload: { entityId: setId, kind: 'scout', contentLanguage: 'zh-CN' },
+    })
+    expect(response.statusCode, response.body).toBe(200)
+    expect(response.json().job.request.prompt.split('\n')).toEqual([
+      '灯塔',
+      expect.stringContaining('布景堪景空镜'),
+      expect.stringContaining('画面中不出现任何角色'),
+      description,
+    ])
   })
 
   test('bound jobs publish status changes for existing viewers, including failure and completed binding', async () => {

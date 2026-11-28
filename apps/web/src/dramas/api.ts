@@ -8,6 +8,7 @@ export type DramaSummary = {
   name: string
   medium?: DramaMedium
   primaryLanguage?: DramaPrimaryLanguage | null
+  artStyle?: string
   createdAt: number
 }
 
@@ -41,12 +42,13 @@ export async function createDrama(
   name: string,
   medium: DramaMedium,
   primaryLanguage: DramaPrimaryLanguage,
+  style?: { artStyle: string; initialEpisodeTitle: string },
   fetchFn: typeof fetch = fetch,
 ): Promise<DramaSummary> {
   const response = await fetchFn(apiUrl('/dramas'), {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ name, medium, primaryLanguage }),
+    body: JSON.stringify({ name, medium, primaryLanguage, ...style }),
   })
   if (!response.ok) {
     const body = (await response.json().catch(() => null)) as

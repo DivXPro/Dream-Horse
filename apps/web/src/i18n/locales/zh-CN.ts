@@ -1823,6 +1823,7 @@ export const zhCN = {
   dialogs: {
     createDrama: {
       title: '新建剧目',
+      defaultStyle: '默认画面风格',
       description: '创建一部独立剧目，并选择电影或剧集形态。',
       nameLabel: '剧目名称',
       namePlaceholder: '例如：雨夜便利店',

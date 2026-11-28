@@ -188,11 +188,13 @@ describe('load_agent_skill', () => {
     expect(kling.content).toContain('2.0.3')
     expect(seedance).toMatchObject({ skillId: 'seedance-video', path: 'SKILL.md' })
     expect(seedance.content).toContain('@图片1')
+    expect(seedance.content).toContain('【生成目标】主体 + 场景 + 事件\n')
     const contract = await callSkillTool(realDir, {
       skillId: 'seedance-video',
       path: 'references/prompt-contract.md',
     })
     expect(contract).toMatchObject({ path: 'references/prompt-contract.md' })
     expect(String(contract.content)).toContain('【参考素材映射】')
+    expect(contract.content).toContain('未选择且用户未明确指定风格时')
   })
 })

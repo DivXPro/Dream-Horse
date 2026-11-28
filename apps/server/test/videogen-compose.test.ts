@@ -162,6 +162,22 @@ describe('createMiniMaxChatComposer', () => {
       })) as typeof fetch
   }
 
+  it.each(['seedance', 'kling'])('tells the %s composer to use only explicit visual style', async (provider) => {
+    let messages: { role: string; content: string }[] = []
+    const composer = createMiniMaxChatComposer({
+      apiKey: 'k',
+      fetchFn: async (_url, init) => {
+        messages = JSON.parse(String(init?.body)).messages
+        return new Response(JSON.stringify({ choices: [{ message: { content: '林晚摔文件' } }] }))
+      },
+    })
+    await composer.compose({ ...input, provider })
+
+    expect(messages[0]?.content).toContain('没有选定或明确指定的美术风格时')
+    expect(messages[0]?.content).not.toContain('以"主体+场景+事件+风格"开头')
+    expect(JSON.parse(messages[1]!.content)['草稿']).not.toContain('美术风格:')
+  })
+
   it('posts an OpenAI-compatible chat request with materials + draft', async () => {
     let seen: { url: string; init: RequestInit } | null = null
     const fetchFn = (async (url: unknown, init?: RequestInit) => {

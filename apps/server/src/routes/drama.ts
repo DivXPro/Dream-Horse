@@ -2,7 +2,10 @@ import type { FastifyInstance, FastifyReply } from 'fastify'
 import { randomUUID } from 'node:crypto'
 import { and, asc, desc, eq, max, notExists, sql } from 'drizzle-orm'
 import { z } from 'zod'
-import { isDramaPrimaryLanguage } from '@dreamloom/script-core'
+import {
+  bytesToBase64, createDramaSession, createEpisode, DEFAULT_PRODUCTION_SETTINGS, DramaSnapshotInvalidError,
+  isDramaPrimaryLanguage, snapshotRowFromSession,
+} from '@dreamloom/script-core'
 import {
   agentAttachments,
   agentSessions,
@@ -38,7 +41,7 @@ import {
   worldbuildingSettings,
 } from '../db/schema.js'
 import { productionPositionRoute, registerDrama, requirePrincipal, requireTenant } from '../tenancy.js'
-import { readDramaSnapshot, readDramaUpdates, sequenceDramaUpdates, withDramaScriptLock } from '../storage/script.js'
+import { readDramaSession, readDramaSnapshot, readDramaUpdates, sequenceDramaUpdates, withDramaScriptLock } from '../storage/script.js'
 
 function escapeLikePattern(value: string): string {
   return value.replace(/[\\%_]/g, (ch) => `\\${ch}`)
@@ -91,6 +94,10 @@ const productionPositionBody = z.object({
   sceneId: positionId,
   rollId: positionId.nullable(),
 })
+const createDramaStyle = z.object({
+  artStyle: z.string().trim().max(100).optional(),
+  initialEpisodeTitle: z.string().trim().min(1).max(120).optional(),
+})
 
 const dramaSummary = {
   id: dramas.id,
@@ -103,6 +110,16 @@ const dramaSummary = {
 export function dramaRoutes(app: FastifyInstance) {
   const db = app.db
 
+  async function withDefaultStyle(summary: Pick<typeof dramas.$inferSelect, keyof typeof dramaSummary>) {
+    try {
+      const { artStyle } = (await readDramaSession(db, summary.id)).getProductionSettings()
+      return artStyle ? { ...summary, artStyle } : summary
+    } catch (error) {
+      if (error instanceof DramaSnapshotInvalidError) return summary
+      throw error
+    }
+  }
+
   // GET /api/dramas: list the current user's drama catalog.
   app.get('/api/dramas', async (request) => {
     const principal = requirePrincipal(request)
@@ -112,7 +129,7 @@ export function dramaRoutes(app: FastifyInstance) {
       .innerJoin(dramaMembers, eq(dramas.id, dramaMembers.dramaId))
       .where(eq(dramaMembers.userId, principal.userId))
       .orderBy(desc(dramas.createdAt))
-    return { dramas: rows }
+    return { dramas: await Promise.all(rows.map(withDefaultStyle)) }
   })
 
   app.get('/api/dramas/:dramaId', async (request, reply) => {
@@ -125,7 +142,7 @@ export function dramaRoutes(app: FastifyInstance) {
         .limit(1)
     )[0]
     if (!row) return notFound(reply, 'drama not found')
-    return row
+    return withDefaultStyle(row)
   })
 
   // POST /api/dramas: create a script drama without fixture data.
@@ -147,12 +164,31 @@ export function dramaRoutes(app: FastifyInstance) {
     if (rawLanguage !== undefined && !isDramaPrimaryLanguage(rawLanguage)) {
       return badRequest(reply, 'unsupported drama primary language')
     }
+    const style = createDramaStyle.safeParse(body)
+    if (!style.success) return badRequest(reply, 'invalid default art style or initial episode title')
+    const { artStyle, initialEpisodeTitle } = style.data
     const primaryLanguage = rawLanguage ?? null
     const drama = { id: randomUUID(), name: name.trim(), medium, primaryLanguage, createdAt: Date.now() }
+    let initialSnapshot
+    if (artStyle) {
+      const draft = createDramaSession({
+        dramaId: drama.id,
+        episodes: {},
+        productionSettings: { ...DEFAULT_PRODUCTION_SETTINGS, artStyle },
+      })
+      createEpisode(draft, { title: initialEpisodeTitle ?? 'Episode 1' })
+      const snapshot = snapshotRowFromSession(createDramaSession(draft.exportSnapshot()))
+      initialSnapshot = {
+        snapshotBytes: bytesToBase64(snapshot.snapshotBytes),
+        frontier: snapshot.frontier,
+        version: bytesToBase64(snapshot.version),
+        createdAt: snapshot.createdAt,
+      }
+    }
     await registerDrama(
-      db, drama.id, drama.name, requirePrincipal(request).userId, medium, primaryLanguage, drama.createdAt,
+      db, drama.id, drama.name, requirePrincipal(request).userId, medium, primaryLanguage, drama.createdAt, initialSnapshot,
     )
-    return reply.code(201).send(drama)
+    return reply.code(201).send(artStyle ? { ...drama, artStyle } : drama)
   })
 
   app.patch('/api/dramas/:dramaId', async (request, reply) => {
@@ -178,7 +214,7 @@ export function dramaRoutes(app: FastifyInstance) {
       .where(eq(dramas.id, dramaId))
       .returning(dramaSummary)
     if (!rows[0]) return notFound(reply, 'drama not found')
-    return rows[0]
+    return withDefaultStyle(rows[0])
   })
 
   // DELETE /api/dramas/:dramaId: permanently delete a script and every

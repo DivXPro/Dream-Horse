@@ -1886,6 +1886,7 @@ export const ja: typeof zhCN = {
   dialogs: {
     createDrama: {
       title: '新しいドラマ',
+      defaultStyle: '既定の映像スタイル',
       description: '独立したドラマを作成し、映画かシリーズかを選びます。',
       nameLabel: 'ドラマ名',
       namePlaceholder: '例:雨の夜のコンビニ',

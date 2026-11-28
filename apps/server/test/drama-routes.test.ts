@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterAll, beforeAll, expect, test, vi } from 'vitest'
 import type { FastifyInstance } from 'fastify'
+import { createDramaSession, createHttpDramaStore, snapshotRowFromSession } from '@dreamloom/script-core'
 import { buildServer } from '../src/server.js'
 import { createLocalObjectStorage } from '../src/storage/local.js'
 import { storeAsset } from '../src/storage/assets.js'
@@ -293,6 +294,22 @@ test('POST returns the createdAt persisted with the drama', async () => {
   const drama = created.json()
   const persisted = await app.inject({ url: `/api/dramas/${drama.id}` })
   expect(persisted.json().createdAt).toBe(drama.createdAt)
+})
+
+test('the catalog and drama details show the style stored in a legacy script snapshot', async () => {
+  const created = await app.inject({ method: 'POST', url: '/api/dramas', payload: { name: '旧剧目风格' } })
+  const { id } = created.json()
+  const store = createHttpDramaStore('/api', id, async (input, init) => {
+    const response = await app.inject({
+      url: String(input), method: 'PUT', headers: init?.headers as Record<string, string>, payload: String(init?.body),
+    })
+    return new Response(null, { status: response.statusCode })
+  })
+  const session = createDramaSession({ dramaId: id, episodes: {}, productionSettings: { budgetSec: 15, artStyle: '赛璐珞动画' } })
+  await store.initializeSnapshot(snapshotRowFromSession(session))
+
+  expect((await app.inject(`/api/dramas/${id}`)).json().artStyle).toBe('赛璐珞动画')
+  expect((await app.inject('/api/dramas')).json().dramas).toContainEqual(expect.objectContaining({ id, artStyle: '赛璐珞动画' }))
 })
 
 test('rejects the detection-only Latin bucket as a primary language', async () => {

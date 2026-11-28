@@ -1924,6 +1924,7 @@ export const en: typeof zhCN = {
   dialogs: {
     createDrama: {
       title: 'New drama',
+      defaultStyle: 'Default visual style',
       description: 'Create a standalone drama and choose the film or series form.',
       nameLabel: 'Drama name',
       namePlaceholder: 'e.g. Rainy Night Convenience Store',

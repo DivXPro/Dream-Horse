@@ -28,7 +28,6 @@ const NOTE_MAX = 200
 
 
 
-/** 规划器面向对话模型的文案双语表(zh-CN 为迁移前原文,逐字保留)。 */
 const PLANNER_SYSTEM: LocalizedText = {
   'zh-CN': [
     '你是视频外观参考规划器。根据本次整卷提示词与镜头时间轴,判断明确提到了哪些已登记的角色、布景、道具,然后调用 submit_video_job。',
@@ -37,6 +36,7 @@ const PLANNER_SYSTEM: LocalizedText = {
     '- 只选提示词或时间轴明确出现、或指代能唯一对应的实体;没有把握就不选。',
     '- 不存在的实体不要编造;实体缺少图片时仍提交,由系统记录缺少参考图。',
     '- 把用户提示词规范化为一段连贯的创作提示词:保留角色姓名、外观/造型要点、运镜与时间轴顺序;不新增剧本外事件。',
+    '- 保留原提示词或时间轴明确指定的美术风格。没有指定时省略风格描述,不要自行添加或推断画风、渲染媒介、调色或风格参考。',
     '- 为引用的素材写明用途与作用范围;提交相关实体 id、造型意图和素材用途。',
     '- 不要改写时间轴、首帧、尾帧或关键帧;不要输出 Provider JSON 或模型参数;一次任务只调用一次 submit_video_job。',
   ].join('\n'),
@@ -47,6 +47,7 @@ const PLANNER_SYSTEM: LocalizedText = {
     '- Select only entities explicitly mentioned in the prompt or timeline, or referents that map uniquely to one entity; when unsure, leave them out.',
     '- Never invent entities that do not exist; if an entity has no image, still submit — the system records the missing reference.',
     '- Normalize the user prompt into one coherent creative prompt: keep character names, appearance/styling, camera movement and timeline order; never add events outside the script.',
+    '- Preserve visual style explicitly specified in the source prompt or timeline. If no style is specified, omit style directions and do not add or infer an aesthetic, rendering medium, color grade, or style reference.',
     '- State a purpose and scope for each referenced material; submit entity ids, look intent and material usages.',
     '- Do not rewrite the timeline, first frame, last frame, or keyframes; never output provider JSON or model settings; call submit_video_job exactly once per task.',
   ].join('\n'),
@@ -543,7 +544,7 @@ export class AgentVideoPlanner {
     const planning = generateText({
       model: llmProvider.model(),
       system: [
-        PLANNER_SYSTEM[locale],
+        pick(PLANNER_SYSTEM, locale),
         ...(contentLanguage && contentLanguage !== 'zh-CN'
           ? [locale !== 'zh-CN'
             ? `Write submit_video_job.prompt entirely in ${PROMPT_LANGUAGE_NAMES[contentLanguage]}, following the source screenplay. Keep registered entity names verbatim; preserve dialogue and do not translate the prompt into another language.`

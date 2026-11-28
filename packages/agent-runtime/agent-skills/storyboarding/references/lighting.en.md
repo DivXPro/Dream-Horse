@@ -40,7 +40,7 @@ In a screenplay shot, production shot `description`, or standalone prompt, tie t
 
 ## How genre and style influence the choice
 
-The middle column applies beyond the example. For comparison, each version uses the same daytime interior with a side window, a gap in the sheer curtain, and a pale wall opposite. In a locked medium two-shot, @Lin slides the paper across and @Shen stops the pen and looks up.
+Use stylized lighting only when the visual style is selected or explicitly requested. For comparison, each version uses the same daytime interior with a side window, a gap in the sheer curtain, and a pale wall opposite. In a locked medium two-shot, @Lin slides the paper across and @Shen stops the pen and looks up.
 
 | Genre or style | A choice that transfers to other scenes | Signing scene description |
 | --- | --- | --- |

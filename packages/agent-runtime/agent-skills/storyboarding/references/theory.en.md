@@ -1,12 +1,12 @@
 # Film Storyboarding Theory and Creative Principles
 
-When transforming a literary screenplay into shot language, proceed in order through directorial intent retrieval, narrative beat breakdown, visual style setting, spatial staging, shot coverage, and visual delivery. This document uses full film-industry terminology; when writing into DreamHorse, you must map fields and vocabulary according to the system operations guide.
+When turning a screenplay into shots, review the directorial intent, break down the narrative beats, plan framing and lighting, stage the action, choose coverage, and deliver the storyboard. This document uses full film-industry terminology; when writing into DreamHorse, you must map fields and vocabulary according to the system operations guide.
 
 ## 1. Three-Dimensional Retrieval Thinking for Directorial Intent
 
 Before writing, answer three questions in order:
 
-1. **Set the emotion (Emotion)**: What is the core emotional tension of this scene—oppression, loneliness, shock, anxiety, or ease? It determines the overall color palette, lighting, and baseline framing.
+1. **Set the emotion (Emotion)**: What is the core emotional tension of this scene—oppression, loneliness, shock, anxiety, or ease? Use it to decide which actions, reactions, and spatial relationships the audience needs to see.
 2. **Set the perspective (Perspective & Power)**: Whose viewpoint should the audience inhabit at this moment, and who holds power in the scene? It determines camera height and the assignment of subjective POV shots and over-the-shoulder (OTS) shots.
 3. **Set the pacing (Pacing & Dynamics)**: Do you need long takes to let the emotion settle, or fast cuts to erupt the conflict? It determines camera movement and the span between framings.
 
@@ -21,12 +21,12 @@ Before writing, answer three questions in order:
 
 Determine each scene's core dramatic task: who drives the plot, who obstructs it, and at which instant the core information or conflict erupts. Shot coverage should highlight these turns rather than distribute the screenplay text evenly.
 
-## 3. Visual Style and Aesthetic Tone
+## 3. Lighting, Color, and Focal Length
 
 ### 1. Color and lighting strategy
 
-- **Color palette**: Establish primary and supporting colors; map warm/cool contrast onto character psychology.
-- **Lighting structure**: Determine the lighting ratio, the proportion of hard to soft light, and shadow gradation, so that light serves emotion and power relations.
+- **Color**: Use colors visible in objects and light sources in the scene. Set an overall color treatment only when the user selects or explicitly requests a visual style.
+- **Lighting**: Describe how light and shadow fall on people and objects given the setting, time of day, weather, and available light sources.
 
 ### 2. Perspective and focal-length strategy
 

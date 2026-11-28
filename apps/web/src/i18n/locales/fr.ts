@@ -1922,6 +1922,7 @@ export const fr: typeof zhCN = {
   dialogs: {
     createDrama: {
       title: 'Nouveau projet',
+      defaultStyle: 'Style visuel par défaut',
       description: 'Créez un projet indépendant au format film ou série.',
       nameLabel: 'Nom du projet',
       namePlaceholder: 'Ex. La supérette sous la pluie',

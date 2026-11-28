@@ -19,6 +19,7 @@ import { RenameDramaDialog } from '../components/RenameDramaDialog.js'
 import { LANGUAGE_LABELS, useTranslation } from '@/i18n/index.js'
 import { errorText } from '@/i18n/ui-error.js'
 import { MediaLibraryView } from './MediaLibraryView.js'
+import { artStylePreset } from '../production/style-references.js'
 
 type PortalViewProps = {
   mode: 'dramas' | 'media'
@@ -119,9 +120,19 @@ export function PortalView({
                   <span className="text-sm font-medium">{t('shell.dramas.create')}</span>
                 </button>
               </article>
-              {dramas.map((drama) => (
-                <article key={drama.id} role="listitem" className="relative aspect-[3/4] min-w-0 overflow-hidden rounded-l-sm rounded-r-lg border bg-gradient-to-br from-card to-muted shadow-md transition-transform hover:-translate-y-0.5 hover:shadow-lg">
-                  <button type="button" aria-label={t('media.portal.openAria', { name: drama.name })} onClick={() => onOpenDrama(drama.id)} className="flex h-full w-full flex-col p-5 text-left">
+              {dramas.map((drama) => {
+                const preset = artStylePreset(drama.artStyle)
+                const styleLabel = preset
+                  ? t(`production.shootSettings.styles.${preset}.name`)
+                  : drama.artStyle || t('production.shootSettings.styles.none.name')
+                return <article key={drama.id} role="listitem" className="relative aspect-[3/4] min-w-0 overflow-hidden rounded-l-sm rounded-r-lg border bg-gradient-to-br from-card to-muted shadow-md transition-transform hover:-translate-y-0.5 hover:shadow-lg">
+                  <button
+                    type="button"
+                    aria-label={t('media.portal.openAria', { name: drama.name })}
+                    aria-describedby={`drama-default-style-${drama.id}`}
+                    onClick={() => onOpenDrama(drama.id)}
+                    className="flex h-full w-full flex-col p-5 text-left"
+                  >
                     <span aria-hidden="true" className="absolute inset-y-0 left-0 w-1.5 bg-primary/25" />
                     <span className="flex min-w-0 items-center gap-2 text-muted-foreground">
                       <MediumIcon
@@ -139,6 +150,12 @@ export function PortalView({
                           </span>
                         </>
                       )}
+                    </span>
+                    <span id={`drama-default-style-${drama.id}`} className="mt-2 flex min-w-0 flex-wrap gap-x-1 text-xs text-muted-foreground">
+                      <span>{t('dialogs.createDrama.defaultStyle')}</span>
+                      <span className="min-w-0 truncate font-medium" title={styleLabel}>
+                        {styleLabel}
+                      </span>
                     </span>
                     <span className="mt-auto pt-8 line-clamp-3 text-lg font-semibold tracking-wide">{drama.name}</span>
                     <span className="mt-2 text-xs text-muted-foreground">{t('media.portal.createdAt', { date: formatCreatedAt(drama.createdAt, i18n.language) })}</span>
@@ -167,7 +184,7 @@ export function PortalView({
                     </DropdownMenu>
                   </div>
                 </article>
-              ))}
+              })}
             </div>
           )}
         </section>

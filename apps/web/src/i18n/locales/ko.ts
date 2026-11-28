@@ -1922,6 +1922,7 @@ export const ko: typeof zhCN = {
   dialogs: {
     createDrama: {
       title: '새 작품',
+      defaultStyle: '기본 영상 스타일',
       description: '독립된 작품을 만들고 영화 또는 시리즈 형식을 선택하세요.',
       nameLabel: '작품 이름',
       namePlaceholder: '예: 비 오는 밤의 편의점',

@@ -5,7 +5,7 @@ test('createDrama sends the selected medium and primary language', async () => {
   const drama = { id: 'film_1', name: '雾中列车', medium: 'film', primaryLanguage: 'ja', createdAt: 9 }
   const fetchFn = vi.fn().mockResolvedValue(new Response(JSON.stringify(drama), { status: 201 }))
 
-  await expect(createDrama('雾中列车', 'film', 'ja', fetchFn)).resolves.toEqual(drama)
+  await expect(createDrama('雾中列车', 'film', 'ja', undefined, fetchFn)).resolves.toEqual(drama)
   expect(fetchFn).toHaveBeenCalledWith('/api/dramas', {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
