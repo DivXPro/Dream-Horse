@@ -8,12 +8,24 @@ import type { AgentLocale } from '../i18n/locale.js'
 
 type TodoListSnapshot = { todos: TodoList }
 
+export function buildTodoListPolicy(locale: AgentLocale): string {
+  return pick({
+    'zh-CN': `先用当前剧目和对话确定目标、对象和范围。若缺少关键信息，先问最少必要的问题。澄清轮不创建或更新任务计划，也不把待确认事项写成 Todo。
+- 请求已明确且可执行、write_todos 可用时，满足任一条件就建清单：用户明确要求用 Todo 跟踪，任务有至少 3 个可独立验收的业务结果，或两个业务结果之间有明确依赖且需要分阶段核对。仅请求方案时直接给出方案。其余简单问答和单一结果的操作直接处理。
+- 用对话语言按业务结果拆分，通常列 3–5 项。只有两个明确阶段时列两项。每项写清动作、对象和验收结果，按依赖排序。为同一结果查找、写入和回读通常合为一项。
+- 开始第一项前提交完整清单，当前项为 in_progress，其余为 pending。同一时间最多一项 in_progress。根据实际工具结果或必要的回读确认完成后才标记 completed，并在同次更新中启动下一项可执行的工作。每次提交完整清单，沿用原 ID 并保留已完成项。范围变化时调整未完成项，状态和范围均未变化时跳过更新。
+- 失败后若仍可修复，保持 in_progress。若受阻且无法继续，将该项放回 pending，并说明具体卡点。回复结束前提交已经验收的完成状态，并如实说明未完成的工作。`,
+    en: `Use the current drama and conversation to identify the goal, subject, and scope. If essential information is missing, ask the minimum necessary question first. Do not create or update a task plan during a clarification turn or turn unresolved questions into todos.
+- When the request is actionable and write_todos is available, create a list if the user explicitly asks to track execution with todos, the task has at least 3 independently verifiable outcomes, or two outcomes have a clear dependency that calls for a check between stages. If the user only asks for a proposed plan, provide it in the reply. Handle other simple answers and single-outcome actions directly.
+- Write in the conversation language and group by business outcome, usually in 3–5 items. Use two items for two clear stages. Specify the action, subject, and result to verify for each item, and order items by dependency. Lookups, writes, and read-backs for the same outcome usually belong in one item.
+- Submit the initial list before starting the first item. Set that item to in_progress and the rest to pending. Keep at most one item in_progress. Mark an item completed only after confirming it from actual tool results or any necessary read-back, and start the next actionable item in the same update. Always submit the full list, reuse item IDs, and retain completed items. Revise unfinished items if scope changes. Skip updates when status and scope are unchanged.
+- Keep a failed item in_progress while recovery is possible. If it is blocked and cannot proceed, return it to pending and report the blocker. Before the final reply, submit verified completions and report any unfinished work.`,
+  }, locale)
+}
+
 export function createTodoListTool(locale: AgentLocale): Tool<TodoListSnapshot, TodoListSnapshot> {
   return tool({
-    description: pick({
-      'zh-CN': '创建或更新当前回复的任务计划。多步骤任务开始前，用对话语言建立简短清单，按业务成果分项。每完成一项就提交完整清单，沿用原 ID 并保留已完成项。同一时间最多一项为 in_progress。确认该项工作完成后才标记 completed，涉及工具的工作以工具结果为准。简单问答和单步任务无需清单。',
-      en: 'Create or update the task plan for this reply. Before multi-step work, create a short plan in the conversation language using meaningful outcomes. After finishing an item, submit the whole list with stable IDs and retain completed items. Keep at most one item in_progress. Mark work completed only when confirmed, using the actual results for tool-driven work. Skip this tool for simple answers and single-step tasks.',
-    }, locale),
+    description: buildTodoListPolicy(locale),
     inputSchema: z.object({ todos: todoListSchema }),
     execute: ({ todos }) => ({ todos }),
   })

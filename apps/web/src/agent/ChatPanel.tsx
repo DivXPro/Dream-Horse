@@ -967,7 +967,7 @@ function ChatSurface({
       />
       {/* Beautiful UI Prompt Bar:输入区在上,附件/发送控制行在下。 */}
       <div className="p-2">
-        {todoList && (
+        {todoList?.some(({ status }) => status !== 'completed') && (
           <TodoListCard
             todos={todoList}
             streaming={chat.status === 'submitted' || chat.status === 'streaming'}

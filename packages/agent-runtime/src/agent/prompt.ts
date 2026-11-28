@@ -3,6 +3,7 @@ import type { AgentLocale } from '../i18n/locale.js'
 import type { DramaContentLanguage } from '@dreamloom/script-core'
 import { agentDisplayName, DEFAULT_AGENT_PROFILE } from '../profile.js'
 import { defaultAgentSkillsDir, discoverAgentSkills } from './skills.js'
+import { buildTodoListPolicy } from './todo-list.js'
 import * as en from './prompts/en.js'
 import * as ja from './prompts/ja.js'
 import * as ru from './prompts/ru.js'
@@ -28,6 +29,11 @@ const REPLY_LANGUAGES: Partial<Record<AgentLocale, string>> = {
   es: 'Spanish',
   pt: 'Brazilian Portuguese',
   ko: 'Korean',
+}
+
+const TODO_SECTION_HEADERS: Partial<Record<AgentLocale, string>> = {
+  'zh-CN': '任务计划',
+  en: 'Task plan',
 }
 
 const CONTENT_LANGUAGE_NAMES: Partial<Record<
@@ -149,6 +155,7 @@ export function buildAgentSystemPrompt(
 ): string {
   const copy = PROMPTS[locale] ?? en
   const sections = [copy.buildPersona(JSON.stringify(agentDisplayName(agentName, locale)), REPLY_LANGUAGES[locale])]
+  sections.push(`## ${TODO_SECTION_HEADERS[locale] ?? TODO_SECTION_HEADERS.en}\n\n${buildTodoListPolicy(locale)}`)
   for (const [file, title] of copy.GUIDE_FILES) {
     const body = readGuide(file, skillsDir)
     if (body !== undefined) sections.push(`## ${title}\n\n${body}`)

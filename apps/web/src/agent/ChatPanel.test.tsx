@@ -153,7 +153,7 @@ function typeAndSend(text: string) {
 }
 
 describe('ChatPanel', () => {
-  test('stops the embedded server turn and restores the saved reply and Todo List', async () => {
+  test('hides the completed Todo List and restores the saved incomplete list when stopped', async () => {
     const confirmedTodos = [
       { id: 'read', content: '读取原稿', status: 'completed' },
       { id: 'translate', content: '翻译下一场', status: 'in_progress' },
@@ -169,6 +169,9 @@ describe('ChatPanel', () => {
         },
       ] },
     ]
+    let completeTodoList: () => void = () => {
+      throw new Error('Expected an active chat stream')
+    }
     let stopped = false
     const fetchFn: typeof fetch = async (input, init) => {
       const url = String(input)
@@ -186,8 +189,12 @@ describe('ChatPanel', () => {
             controller.enqueue({ type: 'start', messageId: 'assistant' })
             controller.enqueue({ type: 'text-start', id: 'partial' })
             controller.enqueue({ type: 'text-delta', id: 'partial', delta: '还在执行第二步' })
-            controller.enqueue({ type: 'tool-input-available', toolCallId: 'provisional-plan', toolName: 'write_todos', input: { todos: provisionalTodos } })
-            controller.enqueue({ type: 'tool-output-available', toolCallId: 'provisional-plan', output: { todos: provisionalTodos } })
+            controller.enqueue({ type: 'tool-input-available', toolCallId: 'active-plan', toolName: 'write_todos', input: { todos: confirmedTodos } })
+            controller.enqueue({ type: 'tool-output-available', toolCallId: 'active-plan', output: { todos: confirmedTodos } })
+            completeTodoList = () => {
+              controller.enqueue({ type: 'tool-input-available', toolCallId: 'provisional-plan', toolName: 'write_todos', input: { todos: provisionalTodos } })
+              controller.enqueue({ type: 'tool-output-available', toolCallId: 'provisional-plan', output: { todos: provisionalTodos } })
+            }
             init?.signal?.addEventListener('abort', () => controller.error(init.signal?.reason), { once: true })
           },
         }),
@@ -198,20 +205,40 @@ describe('ChatPanel', () => {
     typeAndSend('处理这份剧本')
 
     await findAssistantText('还在执行第二步')
-    const todo = await screen.findByRole('button', { name: '任务计划 2 / 2 已完成' })
-    const todoCard = todo.closest('section')
+    const todo = await screen.findByRole('button', { name: '任务计划 1 / 2 已完成' })
     const composer = screen.getByTestId('pi-composer')
-    expect(todoCard).not.toBeNull()
-    expect(screen.getByTestId('dl-message-scroll')).not.toContainElement(todoCard)
-    expect(todoCard!.compareDocumentPosition(composer) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(screen.getByTestId('dl-message-scroll')).not.toContainElement(todo)
+    expect(todo.compareDocumentPosition(composer) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    await act(async () => completeTodoList())
+    await waitFor(() => expect(screen.queryByRole('button', { name: /任务计划/ })).not.toBeInTheDocument())
+
     fireEvent.click(screen.getByRole('button', { name: '停止' }))
     expect(await findAssistantText('首步已完成')).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: '任务计划 1 / 2 已完成' })).toBe(todo)
-    expect(screen.getByTestId('dl-message-scroll')).not.toContainElement(todoCard)
-    expect(todoCard!.compareDocumentPosition(composer) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    const restoredTodo = screen.getByRole('button', { name: '任务计划 1 / 2 已完成' })
+    expect(screen.getByTestId('dl-message-scroll')).not.toContainElement(restoredTodo)
+    expect(restoredTodo.compareDocumentPosition(composer) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
     expect(screen.getByText('读取原稿').closest('li')).toHaveTextContent('已完成')
     expect(screen.getByText('翻译下一场').closest('li')).toHaveTextContent('未完成')
     expect(screen.queryByText('还在执行第二步')).not.toBeInTheDocument()
+  })
+
+  test('keeps a finished Todo List hidden when loading the conversation', async () => {
+    const pending = [{ id: 'review', content: '检查译文', status: 'pending' }]
+    const completed = [{ id: 'review', content: '检查译文', status: 'completed' }]
+    const messages: UIMessage[] = [
+      { id: 'user', role: 'user', parts: [{ type: 'text', text: '检查译文' }] },
+      { id: 'assistant', role: 'assistant', parts: [
+        { type: 'tool-write_todos', toolCallId: 'start-plan', state: 'output-available', input: { todos: pending }, output: { todos: pending } },
+        { type: 'tool-write_todos', toolCallId: 'finish-plan', state: 'output-available', input: { todos: completed }, output: { todos: completed } },
+        { type: 'text', text: '译文已检查' },
+      ] },
+    ]
+    renderPanel(async (input) => jsonResponse(
+      String(input).endsWith('/messages') ? { messages } : { attachments: [] },
+    ))
+
+    expect(await findAssistantText('译文已检查')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /任务计划/ })).not.toBeInTheDocument()
   })
 
   test('shows the current scan pages and clears them when the user stops the request', async () => {
