@@ -374,6 +374,14 @@ export const zhCN = {
       failedWrites: '{{count}} 次写入失败',
       failedReads: '{{count}} 次读取失败',
     },
+    todoList: {
+      title: '任务计划',
+      progress: '{{completed}} / {{total}} 已完成',
+      pending: '待执行',
+      in_progress: '进行中',
+      completed: '已完成',
+      incomplete: '未完成',
+    },
     scriptWriteGroup: {
       running: '正在录入剧本 · 已完成 {{completed}}/{{total}} 项',
       summary: '已录入剧本 · {{scenes}} 场 · {{blocks}} 个正文块',

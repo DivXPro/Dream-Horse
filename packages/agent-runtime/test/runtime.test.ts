@@ -10,6 +10,48 @@ import { createCameraPreviewTurn } from '../src/agent/tools/camera-preview.js'
 const png = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jZ1sAAAAASUVORK5CYII='
 const previewFrame = (timeMs: number) => ({ timeMs, data: Uint8Array.from(Buffer.from(png, 'base64')).buffer })
 
+test('Todo List updates have a bounded allowance outside the work step budget', async () => {
+  const scope = { dramaId: 'drama-1', userId: 'user-1', sessionId: 'session-1' }
+  const usage = {
+    inputTokens: { total: 1, noCache: undefined, cacheRead: undefined, cacheWrite: undefined },
+    outputTokens: { total: 1, text: undefined, reasoning: undefined },
+  }
+  let step = 0
+  const model = new MockLanguageModelV3({
+    doStream: async ({ tools }) => {
+      expect(tools).toContainEqual(expect.objectContaining({ name: 'write_todos' }))
+      step++
+      return { stream: simulateReadableStream({ chunks: [
+        {
+          type: 'tool-call', toolCallId: `todo-${step}`, toolName: 'write_todos',
+          input: JSON.stringify({ todos: [{ id: 'read', content: 'Read the episode', status: 'in_progress' }] }),
+        },
+        { type: 'finish', finishReason: { unified: 'tool-calls', raw: 'tool_calls' }, usage },
+      ] }) }
+    },
+  })
+  const runtime = createAgentRuntime({ providers: () => ({
+    defaultProvider: 'mock', providers: new Map([['mock', {
+      id: 'mock', capabilities: { models: ['mock'], toolCalling: true }, model: () => model,
+    }]]),
+  }) })
+  const sessions = {
+    getMessages: async () => [] as UIMessage[],
+    putMessages: async () => true,
+    updateAssistantMessage: vi.fn(async () => true),
+  }
+  await runtime.runChat({
+    scope, sessions, locale: 'en', listAssets: async () => [],
+    message: { id: 'user-message', role: 'user', parts: [{ type: 'text', text: 'Read the episode' }] },
+    agentApi: createHttpAgentApi(scope.dramaId, new URL('http://application.example'), async () => Response.json({ preferences: [] })),
+  }, async (stream) => {
+    await stream.pipeTo(new WritableStream<UIMessageChunk>())
+  })
+
+  expect(step).toBe(20)
+  expect(sessions.updateAssistantMessage).toHaveBeenCalledTimes(19)
+})
+
 test('camera preview frames reach the vision model and only timestamps reach chat history', async () => {
   const scope = { dramaId: 'drama-1', userId: 'user-1', sessionId: 'session-1' }
   const message = { id: 'user-preview', role: 'user', parts: [{ type: 'text', text: '看看角色的动作' }] } as const
@@ -32,6 +74,7 @@ test('camera preview frames reach the vision model and only timestamps reach cha
         ? entry.content.filter((part) => part.type === 'file' && part.mediaType === 'image/png') : [])
       if (step++ === 0) {
         expect(tools).toContainEqual(expect.objectContaining({ name: 'preview_camera_studio_frames' }))
+        expect(tools).not.toContainEqual(expect.objectContaining({ name: 'write_todos' }))
         expect(imageParts).toHaveLength(0)
         return { stream: simulateReadableStream({ chunks: [
           { type: 'tool-call', toolCallId: 'preview', toolName: 'preview_camera_studio_frames', input: JSON.stringify({ sceneId: 'stage-1', timesMs: [200, 700] }) },
@@ -235,6 +278,7 @@ test.each(['completed', 'missing finish', 'step limit'] as const)('streams and p
     defaultProvider: 'mock', providers: new Map([['mock', { id: 'mock', capabilities: { models: ['mock'], toolCalling: true }, model: () => model }]]),
   }) })
   expect(runtime.createTools({ scope, agentApi, listAssets: async () => [], locale: 'zh-CN' }, 'mcp-call')).not.toHaveProperty('manage_script_task')
+  expect(runtime.createTools({ scope, agentApi, listAssets: async () => [], locale: 'zh-CN' }, 'mcp-call')).not.toHaveProperty('write_todos')
   const sessions = {
     getMessages: async () => [] as UIMessage[],
     putMessages: vi.fn(async (_dramaId: string, _userId: string, _sessionId: string, _messages: UIMessage[]) => true),

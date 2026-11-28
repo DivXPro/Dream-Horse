@@ -1,7 +1,7 @@
 import type { FileUIPart, ReasoningUIPart, TextUIPart, UIMessage } from 'ai'
 import type { UIMessagePart } from 'ai'
-import { isScriptTaskActivity, parseDramaResourceRefPart, parseScriptTaskPart, parseScriptTaskToolPart, SCRIPT_TASK_CONTROL_TOOL } from '@dreamloom/script-core'
-import type { DramaResourceRefPart, ScriptTaskPart } from '@dreamloom/script-core'
+import { isScriptTaskActivity, parseDramaResourceRefPart, parseScriptTaskPart, parseScriptTaskToolPart, parseTodoListSnapshot, SCRIPT_TASK_CONTROL_TOOL, TODO_LIST_TOOL } from '@dreamloom/script-core'
+import type { DramaResourceRefPart, ScriptTaskPart, TodoList } from '@dreamloom/script-core'
 import { toolImpactOf, toolNameOf, type ToolPart } from './tool-presentation.js'
 
 export type ActivityNode =
@@ -27,6 +27,27 @@ function scriptWriteKind(name: string) {
 }
 
 /**
+ * The composer owns the current Todo List rather than the transcript. Read the
+ * newest successful snapshot across the whole conversation so a fresh step
+ * replaces older cards and failed attempts never clear the committed plan.
+ */
+export function latestTodoListSnapshot(messages: readonly UIMessage[]): TodoList | undefined {
+  for (let messageIndex = messages.length - 1; messageIndex >= 0; messageIndex -= 1) {
+    const message = messages[messageIndex]
+    if (!message) continue
+    for (let partIndex = message.parts.length - 1; partIndex >= 0; partIndex -= 1) {
+      const part = message.parts[partIndex]
+      if (!part || !isToolPart(part)) continue
+      const tool = part as unknown as ToolPart
+      if (toolNameOf(tool) !== TODO_LIST_TOOL || tool.state !== 'output-available') continue
+      const snapshot = parseTodoListSnapshot(tool.output)
+      if (snapshot) return snapshot
+    }
+  }
+  return undefined
+}
+
+/**
  * Turn one assistant message's parts into activity nodes without reordering.
  * Adjacent reasoning/read parts merge. Script import writes additionally merge
  * across step boundaries and intermediate reasoning; text, files, reads and
@@ -46,7 +67,8 @@ export function groupAssistantParts(message: UIMessage): ActivityNode[] {
       if (link) taskLinks.set(link.id, link.data.taskId)
     } else if (isToolPart(part)) {
       const tool = part as unknown as ToolPart
-      toolNames.set(tool.toolCallId, toolNameOf(tool))
+      const name = toolNameOf(tool)
+      toolNames.set(tool.toolCallId, name)
     }
   }
   const taskAnchors = new Map([...tasks.values()].map((node) => [node.task.data.startToolCallId, node]))
@@ -172,6 +194,7 @@ export function groupAssistantParts(message: UIMessage): ActivityNode[] {
     if (isToolPart(part)) {
       const tool = part as unknown as ToolPart
       const name = toolNameOf(tool)
+      if (name === TODO_LIST_TOOL) return
       if (name === SCRIPT_TASK_CONTROL_TOOL) {
         const node = taskAnchors.get(tool.toolCallId)
         if (node) placeTask(node)

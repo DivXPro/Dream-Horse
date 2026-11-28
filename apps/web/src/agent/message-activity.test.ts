@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'vitest'
 import type { UIMessage } from 'ai'
 import { emptyScriptTaskCounts } from '@dreamloom/script-core'
-import { groupAssistantParts } from './message-activity.js'
+import { groupAssistantParts, latestTodoListSnapshot } from './message-activity.js'
 import type { ToolPart } from './tool-presentation.js'
 
 const message = (parts: UIMessage['parts']): UIMessage => ({ id: 'm1', role: 'assistant', parts })
@@ -27,6 +27,46 @@ const writePart = (toolCallId: string, name = 'upsert_character'): ToolPart =>
 const reasoning = (text: string, state: 'streaming' | 'done' = 'done') => ({ type: 'reasoning' as const, text, state })
 
 describe('groupAssistantParts', () => {
+  test('keeps Todo List tools out of transcript activity', () => {
+    const todos = [
+      { id: 'read', content: '读原文', status: 'completed' as const },
+      { id: 'translate', content: '续译第 7–9 场', status: 'in_progress' as const },
+    ]
+    const nodes = groupAssistantParts(message([
+      { type: 'text', text: '继续处理。' },
+      { type: 'tool-write_todos', toolCallId: 'plan', state: 'output-available', input: { todos }, output: { todos } },
+      { type: 'text', text: '下一步继续。' },
+    ]))
+    expect(nodes.map((node) => node.kind)).toEqual(['text', 'text'])
+  })
+
+  test('uses the latest successful Todo snapshot and ignores failed or malformed updates', () => {
+    const first = [
+      { id: 'read', content: '读原文', status: 'completed' as const },
+      { id: 'translate', content: '续译第 7–9 场', status: 'in_progress' as const },
+      { id: 'review', content: '检查译文', status: 'pending' as const },
+    ]
+    const updated = first.map((todo) => ({
+      ...todo,
+      status: todo.id === 'review' ? 'in_progress' as const : 'completed' as const,
+    }))
+    const todoPart = (id: string, todos: typeof first): UIMessage['parts'][number] => ({
+      type: 'tool-write_todos', toolCallId: id, state: 'output-available', input: { todos }, output: { todos },
+    })
+
+    expect(latestTodoListSnapshot([
+      { id: 'a1', role: 'assistant', parts: [todoPart('create', first)] },
+      {
+        id: 'a2',
+        role: 'assistant',
+        parts: [
+          todoPart('update', updated),
+          { type: 'tool-write_todos', toolCallId: 'failed', state: 'output-error', input: {}, errorText: 'failed' },
+        ],
+      },
+    ])).toEqual(updated)
+  })
+
   test('merges adjacent reasoning parts and splits on text', () => {
     const nodes = groupAssistantParts(
       message([reasoning('a'), reasoning('b'), { type: 'text', text: '正文' }, reasoning('c')]),

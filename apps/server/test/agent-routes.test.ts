@@ -1,6 +1,7 @@
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { Readable } from 'node:stream'
 import { afterAll, beforeAll, describe, expect, test } from 'vitest'
 import type { FastifyInstance } from 'fastify'
 import { simulateReadableStream } from 'ai'
@@ -74,7 +75,263 @@ afterAll(async () => {
   rmSync(tmp, { recursive: true, force: true })
 })
 
+const firstTodos = [
+  { id: 'read', content: 'Read the source', status: 'completed' },
+  { id: 'translate', content: 'Translate the next scenes', status: 'in_progress' },
+  { id: 'verify', content: 'Review the translation', status: 'pending' },
+]
+const updatedTodos = [
+  firstTodos[0]!,
+  { ...firstTodos[1]!, status: 'completed' },
+  { ...firstTodos[2]!, status: 'in_progress' },
+]
+
+async function openTwoStepChat(mode: 'plain' | 'script' | 'todo' = 'plain') {
+  const usage = {
+    inputTokens: { total: 1, noCache: undefined, cacheRead: undefined, cacheWrite: undefined },
+    outputTokens: { total: 1, text: undefined, reasoning: undefined },
+  }
+  let step = 0
+  let finishSecondStep: (reason?: 'stop' | 'error') => void = () => {}
+  let secondStepSignal: AbortSignal | undefined
+  const model = new MockLanguageModelV3({
+    doStream: async ({ abortSignal }) => {
+      const currentStep = step++
+      if (currentStep === 0) {
+        return { stream: simulateReadableStream({ chunks: [
+          { type: 'text-start', id: 'first' },
+          { type: 'text-delta', id: 'first', delta: 'first step' },
+          { type: 'text-end', id: 'first' },
+          mode === 'script'
+            ? { type: 'tool-call', toolCallId: 'task-start', toolName: 'manage_script_task', input: '{"action":"start","kind":"reorganize"}' }
+            : mode === 'todo'
+              ? { type: 'tool-call', toolCallId: 'todo-create', toolName: 'write_todos', input: JSON.stringify({ todos: firstTodos }) }
+              : { type: 'tool-call', toolCallId: 'characters', toolName: 'list_characters', input: '{}' },
+          { type: 'finish', finishReason: { unified: 'tool-calls', raw: 'tool_calls' }, usage },
+        ] as V3StreamPart[] }) }
+      }
+      if (mode === 'todo' && currentStep > 1) {
+        return { stream: simulateReadableStream<V3StreamPart>({ chunks: [
+          { type: 'finish', finishReason: { unified: 'stop', raw: 'stop' }, usage },
+        ] }) }
+      }
+      secondStepSignal = abortSignal
+      return { stream: new ReadableStream<V3StreamPart>({
+        start(controller) {
+          controller.enqueue({ type: 'text-start', id: 'second' })
+          controller.enqueue({ type: 'text-delta', id: 'second', delta: 'second step' })
+          if (mode === 'todo') {
+            controller.enqueue({
+              type: 'tool-call', toolCallId: 'todo-update', toolName: 'write_todos', input: JSON.stringify({ todos: updatedTodos }),
+            })
+          }
+          const abort = () => controller.error(abortSignal?.reason)
+          abortSignal?.addEventListener('abort', abort, { once: true })
+          finishSecondStep = (reason = 'stop') => {
+            abortSignal?.removeEventListener('abort', abort)
+            if (abortSignal?.aborted) return
+            controller.enqueue({ type: 'text-end', id: 'second' })
+            const finishReason = mode === 'todo' && reason === 'stop' ? 'tool-calls' : reason
+            controller.enqueue({ type: 'finish', finishReason: { unified: finishReason, raw: finishReason }, usage })
+            controller.close()
+          }
+        },
+      }) }
+    },
+  })
+  const local = await buildServer({
+    dbPath: ':memory:',
+    assetStorage: createLocalObjectStorage(join(tmp, 'checkpoint-assets')),
+    agentLlm: { defaultProvider: 'mock', providers: new Map([['mock', {
+      id: 'mock', capabilities: { models: ['mock-1'], toolCalling: true }, model: () => model,
+    }]]) },
+  })
+  await registerTestDramas(local, [WS])
+  const base = `/api/dramas/${WS}/agent`
+  const connectionClosed = new Promise<void>((resolve) => {
+    local.addHook('onRequest', async (request, reply) => {
+      if (request.url === `${base}/chat`) reply.raw.once('close', resolve)
+    })
+  })
+  const origin = mode === 'todo' ? undefined : await local.listen({ host: '127.0.0.1', port: 0 })
+  const { session } = (await local.inject({ method: 'POST', url: `${base}/sessions`, payload: {} })).json()
+  const payload = {
+    sessionId: session.id,
+    messages: [{ id: 'checkpoint-user', role: 'user', parts: [{ type: 'text', text: 'Run a multi-step task' }] }],
+  }
+  const connection = origin
+    ? await (async () => {
+        const transport = new AbortController()
+        const response = await fetch(`${origin}${base}/chat`, {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify(payload),
+          signal: transport.signal,
+        })
+        return {
+          reader: response.body!.getReader(),
+          turnId: response.headers.get('x-dreamloom-agent-turn'),
+          disconnect: () => transport.abort(),
+        }
+      })()
+    : await (async () => {
+        const response = await local.inject({ method: 'POST', url: `${base}/chat`, payload, payloadAsStream: true })
+        return {
+          reader: (Readable.toWeb(response.stream()) as ReadableStream<Uint8Array>).getReader(),
+          turnId: response.headers['x-dreamloom-agent-turn'],
+          disconnect: () => response.raw.res.destroy(),
+        }
+      })()
+  let events = ''
+  return {
+    async readUntil(marker: string) {
+      while (!events.includes(marker)) {
+        const { done, value } = await connection.reader.read()
+        if (done) break
+        events += Buffer.from(value).toString()
+      }
+      expect(events).toContain(marker)
+    },
+    async messages(): Promise<UIMessage[]> {
+      return (await local.inject({ url: `${base}/sessions/${session.id}/messages` })).json().messages
+    },
+    async stop(turnId = connection.turnId) {
+      expect(turnId).toBeTruthy()
+      return local.inject({ method: 'DELETE', url: `${base}/sessions/${session.id}/turns/${turnId}` })
+    },
+    async disconnect() {
+      connection.disconnect()
+      await connectionClosed
+    },
+    secondStepAborted: () => secondStepSignal?.aborted === true,
+    finish: (reason?: 'stop' | 'error') => finishSecondStep(reason),
+    shutdown: () => local.close(),
+    async close() {
+      connection.disconnect()
+      finishSecondStep()
+      await local.close()
+    },
+  }
+}
+
 describe('agent routes', () => {
+  test('keeps running after the HTTP client disconnects and persists both completed steps in one reply', async () => {
+    const chat = await openTwoStepChat()
+    try {
+      await chat.readUntil('second step')
+      const completed = await chat.messages()
+      expect(completed.map(({ role }) => role)).toEqual(['user', 'assistant'])
+      expect(completed[1]?.parts).toEqual(expect.arrayContaining([
+        expect.objectContaining({ type: 'text', text: 'first step' }),
+        expect.objectContaining({ type: 'tool-list_characters', toolCallId: 'characters', state: 'output-available' }),
+      ]))
+      expect(JSON.stringify(completed)).not.toContain('second step')
+
+      await chat.disconnect()
+      chat.finish()
+
+      await expect.poll(async () => {
+        const messages = await chat.messages()
+        expect(messages.map(({ id }) => id)).toEqual(completed.map(({ id }) => id))
+        return messages[1]?.parts
+      }).toEqual(expect.arrayContaining([expect.objectContaining({ type: 'text', text: 'second step' })]))
+    } finally {
+      await chat.close()
+    }
+  })
+
+  test('explicit stop cancels the in-flight step and preserves the completed checkpoint', async () => {
+    const chat = await openTwoStepChat('script')
+    try {
+      await chat.readUntil('second step')
+      const checkpoint = await chat.messages()
+      expect(checkpoint[1]?.parts).toContainEqual(expect.objectContaining({
+        type: 'data-script-task', data: expect.objectContaining({ status: 'running' }),
+      }))
+      expect((await chat.stop('outdated-turn')).statusCode).toBe(204)
+      expect(chat.secondStepAborted()).toBe(false)
+      expect((await chat.stop()).statusCode).toBe(204)
+      expect(chat.secondStepAborted()).toBe(true)
+      await chat.readUntil('"type":"abort"')
+      const messages = await chat.messages()
+      expect(messages.map(({ role }) => role)).toEqual(['user', 'assistant'])
+      expect(JSON.stringify(messages)).toContain('first step')
+      expect(messages[1]?.parts).toContainEqual(expect.objectContaining({
+        type: 'data-script-task', data: expect.objectContaining({ status: 'incomplete', activeCount: 0 }),
+      }))
+      expect(JSON.stringify(messages)).not.toContain('second step')
+    } finally {
+      await chat.close()
+    }
+  })
+
+  test('persists a Todo List update at the end of the step even after the client disconnects', async () => {
+    const chat = await openTwoStepChat('todo')
+    try {
+      await chat.readUntil('second step')
+      const checkpoint = await chat.messages()
+      expect(checkpoint[1]?.parts).toContainEqual(expect.objectContaining({
+        type: 'tool-write_todos', toolCallId: 'todo-create', state: 'output-available', output: { todos: firstTodos },
+      }))
+      expect(checkpoint[1]?.parts).not.toContainEqual(expect.objectContaining({ toolCallId: 'todo-update' }))
+
+      await chat.disconnect()
+      expect(chat.secondStepAborted()).toBe(false)
+      chat.finish()
+
+      await expect.poll(async () => {
+        const messages = await chat.messages()
+        expect(messages.map(({ id }) => id)).toEqual(checkpoint.map(({ id }) => id))
+        return messages[1]?.parts
+      }).toContainEqual(expect.objectContaining({
+        type: 'tool-write_todos', toolCallId: 'todo-update', state: 'output-available', output: { todos: updatedTodos },
+      }))
+    } finally {
+      await chat.close()
+    }
+  })
+
+  test('stopping an unfinished Todo List update retains the last committed statuses', async () => {
+    const chat = await openTwoStepChat('todo')
+    try {
+      await chat.readUntil('second step')
+      expect((await chat.stop()).statusCode).toBe(204)
+      expect(chat.secondStepAborted()).toBe(true)
+      const messages = await chat.messages()
+      const todoParts = messages[1]?.parts.filter(({ type }) => type === 'tool-write_todos')
+      expect(todoParts).toEqual([expect.objectContaining({
+        toolCallId: 'todo-create', state: 'output-available', output: { todos: firstTodos },
+      })])
+    } finally {
+      await chat.close()
+    }
+  })
+
+  test('server shutdown cancels an embedded turn after its HTTP client has left', async () => {
+    const chat = await openTwoStepChat()
+    try {
+      await chat.readUntil('second step')
+      await chat.disconnect()
+      await chat.shutdown()
+      expect(chat.secondStepAborted()).toBe(true)
+    } finally {
+      await chat.close()
+    }
+  })
+
+  test('a provider step that finishes with an error leaves the previous checkpoint intact', async () => {
+    const chat = await openTwoStepChat()
+    try {
+      await chat.readUntil('second step')
+      const checkpoint = await chat.messages()
+      chat.finish('error')
+      await chat.readUntil('"type":"error"')
+      expect(await chat.messages()).toEqual(checkpoint)
+    } finally {
+      await chat.close()
+    }
+  })
+
   test('providers advertises the configured registry', async () => {
     const res = await app.inject({ method: 'GET', url: `/api/dramas/${WS}/agent/providers` })
     expect(res.statusCode).toBe(200)

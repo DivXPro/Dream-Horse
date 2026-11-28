@@ -153,6 +153,67 @@ function typeAndSend(text: string) {
 }
 
 describe('ChatPanel', () => {
+  test('stops the embedded server turn and restores the saved reply and Todo List', async () => {
+    const confirmedTodos = [
+      { id: 'read', content: '读取原稿', status: 'completed' },
+      { id: 'translate', content: '翻译下一场', status: 'in_progress' },
+    ]
+    const provisionalTodos = confirmedTodos.map((todo) => ({ ...todo, status: 'completed' }))
+    const saved: UIMessage[] = [
+      { id: 'user', role: 'user', parts: [{ type: 'text', text: '处理这份剧本' }] },
+      { id: 'assistant', role: 'assistant', parts: [
+        { type: 'text', text: '首步已完成' },
+        {
+          type: 'tool-write_todos', toolCallId: 'confirmed-plan', state: 'output-available',
+          input: { todos: confirmedTodos }, output: { todos: confirmedTodos },
+        },
+      ] },
+    ]
+    let stopped = false
+    const fetchFn: typeof fetch = async (input, init) => {
+      const url = String(input)
+      if (url.endsWith('/messages')) return jsonResponse({ messages: stopped ? saved : [] })
+      if (url.endsWith('/attachments')) return jsonResponse({ attachments: [] })
+      if (url.endsWith('/sessions/s1/turns/turn-1') && init?.method === 'DELETE') {
+        stopped = true
+        return new Response(null, { status: 204 })
+      }
+      if (!url.endsWith('/agent/chat')) return jsonResponse({}, 404)
+      return createUIMessageStreamResponse({
+        headers: { 'x-dreamloom-agent-turn': 'turn-1' },
+        stream: new ReadableStream<UIMessageChunk>({
+          start(controller) {
+            controller.enqueue({ type: 'start', messageId: 'assistant' })
+            controller.enqueue({ type: 'text-start', id: 'partial' })
+            controller.enqueue({ type: 'text-delta', id: 'partial', delta: '还在执行第二步' })
+            controller.enqueue({ type: 'tool-input-available', toolCallId: 'provisional-plan', toolName: 'write_todos', input: { todos: provisionalTodos } })
+            controller.enqueue({ type: 'tool-output-available', toolCallId: 'provisional-plan', output: { todos: provisionalTodos } })
+            init?.signal?.addEventListener('abort', () => controller.error(init.signal?.reason), { once: true })
+          },
+        }),
+      })
+    }
+    renderPanel(fetchFn)
+    await screen.findByPlaceholderText(/梳理故事与分镜/)
+    typeAndSend('处理这份剧本')
+
+    await findAssistantText('还在执行第二步')
+    const todo = await screen.findByRole('button', { name: '任务计划 2 / 2 已完成' })
+    const todoCard = todo.closest('section')
+    const composer = screen.getByTestId('pi-composer')
+    expect(todoCard).not.toBeNull()
+    expect(screen.getByTestId('dl-message-scroll')).not.toContainElement(todoCard)
+    expect(todoCard!.compareDocumentPosition(composer) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: '停止' }))
+    expect(await findAssistantText('首步已完成')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '任务计划 1 / 2 已完成' })).toBe(todo)
+    expect(screen.getByTestId('dl-message-scroll')).not.toContainElement(todoCard)
+    expect(todoCard!.compareDocumentPosition(composer) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(screen.getByText('读取原稿').closest('li')).toHaveTextContent('已完成')
+    expect(screen.getByText('翻译下一场').closest('li')).toHaveTextContent('未完成')
+    expect(screen.queryByText('还在执行第二步')).not.toBeInTheDocument()
+  })
+
   test('shows the current scan pages and clears them when the user stops the request', async () => {
     let requestSignal: AbortSignal | null | undefined
     const fetchFn: typeof fetch = async (input, init) => {

@@ -381,6 +381,14 @@ export const ru: typeof zhCN = {
       failedWrites: 'Ошибок записи: {{count}}',
       failedReads: 'Ошибок чтения: {{count}}',
     },
+    todoList: {
+      title: 'План задачи',
+      progress: 'Выполнено {{completed}} / {{total}}',
+      pending: 'Ожидает выполнения',
+      in_progress: 'В работе',
+      completed: 'Выполнено',
+      incomplete: 'Не завершено',
+    },
     scriptWriteGroup: {
       running: 'Запись сценария · завершено {{completed}}/{{total}}',
       summary: 'Сценарий записан · сцен: {{scenes}} · блоков: {{blocks}}',
