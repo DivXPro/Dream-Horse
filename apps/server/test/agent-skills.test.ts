@@ -125,6 +125,33 @@ describe('load_agent_skill', () => {
     expect(operations.content).toContain('Rack Focus')
   })
 
+  test('ships character appearance guidance with sourced nationality and era dimensions', async () => {
+    const realDir = defaultAgentSkillsDir()
+    const main = await callSkillTool(realDir, { skillId: 'character-appearance' })
+    const dimensions = await callSkillTool(realDir, {
+      skillId: 'character-appearance',
+      path: 'references/dimensions.md',
+    })
+    const operations = await callSkillTool(realDir, {
+      skillId: 'character-appearance',
+      path: 'references/system-operation.md',
+    })
+
+    expect(main).toMatchObject({ skillId: 'character-appearance', path: 'SKILL.md', version: '1.1.0' })
+    expect(main.content).toContain('十维度')
+    expect(main.content).toContain('国籍/族裔')
+    expect(main.content).toContain('时代')
+    expect(main.content).toContain('剧本')
+    expect(main.content).toContain('小传')
+    expect(dimensions.content).toContain('### [国籍/族裔]')
+    expect(dimensions.content).toContain('### [时代]')
+    expect(dimensions.content).toContain('角色小传')
+    expect(operations.content).toContain('appearance')
+    expect(operations.content).toContain('avatar')
+    expect(operations.content).toContain('国籍/族裔')
+    expect(operations.content).toContain('时代')
+  })
+
   test('loads the built-in Camera Studio workflow and its layout and animation references', async () => {
     const realDir = defaultAgentSkillsDir()
     const skillId = 'camera-studio-production'
