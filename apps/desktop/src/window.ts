@@ -3,7 +3,7 @@ import { fileURLToPath } from 'node:url'
 import { app, BrowserWindow, Menu, nativeTheme, shell, type IpcMainInvokeEvent } from 'electron'
 import { attachCameraIpc } from './camera-ipc.js'
 import type { DesktopRuntime } from './runtime.js'
-import { macWindowControlChannels, windowChromeChannels } from './window-chrome-protocol.js'
+import { windowChromeChannels } from './window-chrome-protocol.js'
 
 const TOKEN_HEADER = 'X-DreamLoom-Local-Token'
 
@@ -55,39 +55,16 @@ function attachWindowsChrome(win: BrowserWindow, origin: string) {
   })
 }
 
-function attachMacWindowControls(win: BrowserWindow, origin: string) {
-  const { ipc } = win.webContents
-
-  function requireMainFrame(event: IpcMainInvokeEvent) {
-    const frame = event.senderFrame
-    if (frame?.parent !== null || URL.parse(frame.url)?.origin !== origin) {
-      throw new Error('Unknown window chrome renderer')
-    }
-  }
-
-  ipc.handle(macWindowControlChannels.minimize, (event) => {
-    requireMainFrame(event)
-    win.minimize()
-  })
-  ipc.handle(macWindowControlChannels.toggleFullScreen, (event) => {
-    requireMainFrame(event)
-    win.setFullScreen(!win.isFullScreen())
-  })
-  ipc.handle(macWindowControlChannels.close, (event) => {
-    requireMainFrame(event)
-    win.close()
-  })
-}
-
 function newMainWindow(): BrowserWindow {
+  const isMac = process.platform === 'darwin'
   const win = new BrowserWindow({
     width: 1280,
     height: 800,
-    minWidth: 960,
-    minHeight: 600,
+    minWidth: isMac ? 600 : 960,
+    minHeight: isMac ? 360 : 600,
     show: false,
     autoHideMenuBar: true,
-    ...(process.platform === 'darwin' ? { titleBarStyle: 'hidden' } : {}),
+    ...(isMac ? { titleBarStyle: 'hidden', titleBarOverlay: true } : {}),
     ...(process.platform === 'win32' ? { titleBarStyle: 'hidden', titleBarOverlay: windowsTitleBarOverlay() } : {}),
     webPreferences: {
       nodeIntegration: false,
@@ -159,10 +136,6 @@ export async function createMainWindow(runtime: DesktopRuntime, win = newMainWin
   })
 
   attachCameraIpc(win, runtime)
-  if (process.platform === 'darwin') {
-    win.setWindowButtonVisibility(false)
-    attachMacWindowControls(win, runtime.origin)
-  }
   if (process.platform === 'win32') attachWindowsChrome(win, runtime.origin)
   await win.loadURL(runtime.origin)
   return win

@@ -169,44 +169,6 @@ test('DreamHorse 图标与返回箭头水平居中，hover 不改变背景', asy
   expect(logo.parentElement).toHaveClass('pt-1')
   expect(logo).toHaveClass('size-10')
   expect(logo).not.toHaveClass('hover:bg-sidebar-accent')
-  expect(document.querySelector('[data-window-drag-strip]')).not.toBeInTheDocument()
-})
-
-test('macOS 桌面端使用紧凑窗口按钮并隐藏 logo', async () => {
-  const controls = {
-    minimize: vi.fn(async () => {}),
-    toggleFullScreen: vi.fn(async () => {}),
-    close: vi.fn(async () => {}),
-  }
-  Object.defineProperty(window, 'dreamloomMacWindowControls', {
-    configurable: true,
-    value: controls,
-  })
-
-  try {
-    const runtime = createTestRuntime()
-    render(<AppRuntimeContext.Provider value={runtime}><AppShell /></AppRuntimeContext.Provider>)
-    await screen.findByRole('button', { name: '打开剧目 暗河' })
-
-    expect(screen.queryByRole('button', { name: '梦马 · 剧目库' })).not.toBeInTheDocument()
-    const group = screen.getByRole('group', { name: 'Window controls' })
-    expect(group).toHaveClass('w-11', 'gap-1.5')
-    expect(document.querySelector('[data-app-shell]')).toHaveClass('[--app-sidebar-width:68px]')
-    expect(document.querySelector('[data-app-sidebar]')).toHaveClass('window-drag-region')
-    expect(document.querySelector('[data-window-drag-strip]')).toHaveClass(
-      'window-drag-region',
-      'pointer-events-none',
-      'absolute',
-      'top-0',
-      'h-7',
-    )
-    const close = within(group).getByRole('button', { name: 'Close window' })
-    expect(close).toHaveClass('size-2.5')
-    fireEvent.click(close)
-    expect(controls.close).toHaveBeenCalledTimes(1)
-  } finally {
-    delete (window as typeof window & { dreamloomMacWindowControls?: unknown }).dreamloomMacWindowControls
-  }
 })
 
 test('剧目选择器无边框,hover 仅背景高亮且宽度适应文字', async () => {

@@ -321,21 +321,6 @@ html.dark[data-accent-color] {
   app-region: no-drag;
 }
 
-.window-drag-region,
-.mac-window-drag-region {
-  app-region: drag;
-  -webkit-app-region: drag;
-  user-select: none;
-}
-
-.window-drag-region :is(a, button, input, select, textarea, [role='button'], [contenteditable='true']),
-[data-app-shell] :is(a, button, input, select, textarea, [role='button'], [contenteditable='true']),
-.mac-window-drag-region button,
-.mac-window-drag-region [role='button'] {
-  app-region: no-drag;
-  -webkit-app-region: no-drag;
-}
-
 .shot-description-editor {
   outline: none;
   min-height: 5rem;
