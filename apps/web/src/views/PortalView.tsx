@@ -1,5 +1,6 @@
 import { DotsThree as MoreHorizontal, Pencil, Plus, Translate, Trash as Trash2 } from '@phosphor-icons/react'
 import { useState } from 'react'
+import { artStyleDisplayName, BUILT_IN_ART_STYLES, findArtStyle } from '@dreamloom/script-core'
 import { Button } from '@/components/ui/button'
 import { MediumIcon } from '@/components/MediumIcon'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
@@ -19,7 +20,6 @@ import { RenameDramaDialog } from '../components/RenameDramaDialog.js'
 import { LANGUAGE_LABELS, useTranslation } from '@/i18n/index.js'
 import { errorText } from '@/i18n/ui-error.js'
 import { MediaLibraryView } from './MediaLibraryView.js'
-import { artStylePreset } from '../production/style-references.js'
 
 type PortalViewProps = {
   mode: 'dramas' | 'media'
@@ -121,10 +121,10 @@ export function PortalView({
                 </button>
               </article>
               {dramas.map((drama) => {
-                const preset = artStylePreset(drama.artStyle)
-                const styleLabel = preset
-                  ? t(`production.shootSettings.styles.${preset}.name`)
-                  : drama.artStyle || t('production.shootSettings.styles.none.name')
+                const preset = findArtStyle(BUILT_IN_ART_STYLES, drama.artStyle)
+                const styleLabel = drama.artStyleName ?? (preset
+                  ? artStyleDisplayName(preset, i18n.language)
+                  : drama.artStyle || t('production.shootSettings.styles.none.name'))
                 return <article key={drama.id} role="listitem" className="relative aspect-[3/4] min-w-0 overflow-hidden rounded-l-sm rounded-r-lg border bg-gradient-to-br from-card to-muted shadow-md transition-transform hover:-translate-y-0.5 hover:shadow-lg">
                   <button
                     type="button"
@@ -151,11 +151,8 @@ export function PortalView({
                         </>
                       )}
                     </span>
-                    <span id={`drama-default-style-${drama.id}`} className="mt-2 flex min-w-0 flex-wrap gap-x-1 text-xs text-muted-foreground">
-                      <span>{t('dialogs.createDrama.defaultStyle')}</span>
-                      <span className="min-w-0 truncate font-medium" title={styleLabel}>
-                        {styleLabel}
-                      </span>
+                    <span id={`drama-default-style-${drama.id}`} className="mt-2 min-w-0 truncate text-xs font-medium text-muted-foreground">
+                      <span title={styleLabel}>{styleLabel}</span>
                     </span>
                     <span className="mt-auto pt-8 line-clamp-3 text-lg font-semibold tracking-wide">{drama.name}</span>
                     <span className="mt-2 text-xs text-muted-foreground">{t('media.portal.createdAt', { date: formatCreatedAt(drama.createdAt, i18n.language) })}</span>

@@ -3,6 +3,7 @@ export * from './resource-ref.js'
 export * from './script-task.js'
 export * from './todo-list.js'
 export * from './stage.js'
+export * from './art-styles.js'
 export { seedFeatureFilm, seedFeatureFilmEntities } from './fixtures.js'
 export {
   DramaSession,

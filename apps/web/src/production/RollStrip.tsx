@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { DotsThree as Ellipsis, FilmStrip as Film, Pencil, Plus, SlidersHorizontal as Settings2, Trash as Trash2 } from '@phosphor-icons/react'
-import type { ProductionRoll, ProductionSettings, ProductionShot, DramaSession } from '@dreamloom/script-core'
+import type { ArtStyle, ProductionRoll, ProductionSettings, ProductionShot, DramaSession } from '@dreamloom/script-core'
 import { toast } from 'sonner'
 import { cn } from '@/lib/utils'
 import {
@@ -63,6 +63,7 @@ export function RollStrip({
   activeRollId,
   session,
   settings,
+  artStyles,
   provider,
   onSelect,
   onAdd,
@@ -71,6 +72,7 @@ export function RollStrip({
   activeRollId: string | null
   session: DramaSession
   settings: ProductionSettings
+  artStyles: readonly ArtStyle[]
   provider: VideoGenProviderDto | undefined
   onSelect(rollId: string): void
   onAdd(): void
@@ -104,7 +106,10 @@ export function RollStrip({
 
   const patchShootSettings = (rollId: ProductionRoll['id'], patch: ShootSettingsPatch) => {
     const latest = session.getProductionRoll(rollId)
-    if (latest) session.upsertProductionRoll({ ...latest, ...patch })
+    if (!latest) return
+    const updated = { ...latest, ...patch }
+    if (updated.artStyle === undefined) delete updated.artStyle
+    session.upsertProductionRoll(updated)
   }
 
   const remove = (item: RollStripItem) => {
@@ -292,6 +297,8 @@ export function RollStrip({
                 heading={<h3 className="text-sm font-medium">{t('production.shootSettings.styleHeading')}</h3>}
                 rollId={shootSettingsItem.roll.id}
                 settings={effectiveShootSettings}
+                artStyles={artStyles}
+                inherited={shootSettingsItem.roll.artStyle === undefined}
                 onChange={(patch) => patchShootSettings(shootSettingsItem.roll.id, patch)}
               />
             </section>

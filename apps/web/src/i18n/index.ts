@@ -1,6 +1,7 @@
 import i18next from 'i18next'
 import LanguageDetector from 'i18next-browser-languagedetector'
 import { initReactI18next } from 'react-i18next'
+import { artStyleMessages } from './art-styles.js'
 import { en } from './locales/en.js'
 import { es } from './locales/es.js'
 import { fr } from './locales/fr.js'
@@ -83,6 +84,9 @@ export async function initI18n(): Promise<typeof i18next> {
     },
     interpolation: { escapeValue: false },
   })
+  for (const language of SUPPORTED_LOCALES) {
+    i18n.addResourceBundle(language, 'artStyles', artStyleMessages[language])
+  }
 
   const syncDocumentLang = () => {
     document.documentElement.lang = i18n.language

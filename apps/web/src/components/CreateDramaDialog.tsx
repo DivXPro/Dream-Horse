@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import type { FormEvent } from 'react'
-import { isDramaPrimaryLanguage } from '@dreamloom/script-core'
+import { artStyleDisplayName, isDramaPrimaryLanguage } from '@dreamloom/script-core'
 import type { DramaMedium, DramaPrimaryLanguage } from '@dreamloom/script-core'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
@@ -13,10 +13,7 @@ import type { DramaSummary } from '../dramas/api.js'
 import { useTranslation } from '@/i18n/index.js'
 import { errorText } from '@/i18n/ui-error.js'
 import { DramaLanguageSelect } from './DramaLanguageSelect.js'
-import { ART_STYLE_PRESETS } from '../production/style-references.js'
-
-const styleOptions = ['none', ...ART_STYLE_PRESETS] as const
-type StyleOption = (typeof styleOptions)[number]
+import { useArtStyles } from '../production/art-styles.js'
 
 type CreateDramaDialogProps = {
   open: boolean
@@ -28,15 +25,19 @@ export function CreateDramaDialog({ open, onOpenChange, onCreated }: CreateDrama
   const [name, setName] = useState('')
   const [medium, setMedium] = useState<DramaMedium>('series')
   const [selectedLanguage, setSelectedLanguage] = useState<DramaPrimaryLanguage | null>(null)
-  const [style, setStyle] = useState<StyleOption>('none')
+  const [style, setStyle] = useState('none')
   const [error, setError] = useState<string | null>(null)
   const [saving, setSaving] = useState(false)
   const { t, i18n } = useTranslation()
   const uiLanguage = i18n.resolvedLanguage ?? i18n.language
   const primaryLanguage = selectedLanguage ?? (isDramaPrimaryLanguage(uiLanguage) ? uiLanguage : 'zh-CN')
-  const styleItems = styleOptions.map((value) => ({
-    value, label: t(`production.shootSettings.styles.${value}.name`),
-  }))
+  const artStyles = useArtStyles(undefined, open)
+  const styleItems = [
+    { value: 'none', label: t('production.shootSettings.styles.none.name') },
+    ...artStyles.filter(({ archived }) => !archived).map((item) => ({
+      value: item.id, label: artStyleDisplayName(item, uiLanguage),
+    })),
+  ]
 
   const close = () => {
     setSelectedLanguage(null)
@@ -54,10 +55,10 @@ export function CreateDramaDialog({ open, onOpenChange, onCreated }: CreateDrama
     setSaving(true)
     setError(null)
     try {
-      const drama = style === 'none'
+      const drama = !styleItems.some(({ value }) => value === style && value !== 'none')
         ? await createDrama(trimmed, medium, primaryLanguage)
         : await createDrama(trimmed, medium, primaryLanguage, {
-          artStyle: t(`production.shootSettings.styles.${style}.name`, { lng: primaryLanguage }),
+          artStyle: style,
           initialEpisodeTitle: t('script.episode.newTitle', { n: 1, lng: primaryLanguage }),
         })
       setName('')
@@ -107,7 +108,7 @@ export function CreateDramaDialog({ open, onOpenChange, onCreated }: CreateDrama
             <label id="new-script-style-label" htmlFor="new-script-style" className="text-sm font-medium">
               {t('dialogs.createDrama.defaultStyle')}
             </label>
-            <Select<StyleOption> items={styleItems} value={style} onValueChange={(value) => setStyle(value ?? 'none')} disabled={saving}>
+            <Select<string> items={styleItems} value={style} onValueChange={(value) => setStyle(value ?? 'none')} disabled={saving}>
               <SelectTrigger id="new-script-style" aria-labelledby="new-script-style-label" className="w-full">
                 <SelectValue />
               </SelectTrigger>

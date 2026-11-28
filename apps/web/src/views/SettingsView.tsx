@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
-import { Check, CircleNotch, Clock, Cpu, Gear, Image, Info, VideoCamera, WarningCircle } from '@phosphor-icons/react'
+import { Check, CircleNotch, Clock, Cpu, Gear, Image, Info, Palette, VideoCamera, WarningCircle } from '@phosphor-icons/react'
 import { useTheme } from 'next-themes'
 import { toast } from 'sonner'
 import { Badge } from '@/components/ui/badge'
@@ -11,6 +11,7 @@ import { errorText } from '@/i18n/ui-error.js'
 import { ACCENT_COLORS, getAccentColor, saveAccentColor, subscribeAccentColor } from '../settings/accent-color.js'
 import { ProviderSettingsPanel } from '../settings/ProviderSettingsPanel.js'
 import { DataRootSettingsPanel } from '../settings/DataRootSettingsPanel.js'
+import { ArtStylesPanel } from '../settings/ArtStylesPanel.js'
 import { getAppInfo, getProviderSettings, saveProviderSettings } from '../settings/api.js'
 import type { AppInfo, ProviderSettingsInput, ProviderSettingsResponse } from '../settings/api.js'
 import { buildInput, MODULES, reconcileSavedDraft, toDraft, type Draft } from '../settings/provider-draft.js'
@@ -18,6 +19,7 @@ import { buildInput, MODULES, reconcileSavedDraft, toDraft, type Draft } from '.
 const SECTIONS = [
   { key: 'general', labelKey: 'settings.general.title', icon: Gear },
   { key: 'models', labelKey: 'settings.models.title', icon: Cpu },
+  { key: 'artStyles', labelKey: 'artStyles:title', icon: Palette },
   { key: 'about', labelKey: 'settings.about.title', icon: Info },
 ] as const
 
@@ -108,7 +110,7 @@ function AboutSettings({ info }: { info: AppInfo | null }) {
   )
 }
 
-export function SettingsView() {
+export function SettingsView({ onArtStylesChanged }: { onArtStylesChanged?: () => void } = {}) {
   const { t } = useTranslation()
   const [section, setSection] = useState<(typeof SECTIONS)[number]['key']>('general')
   const [moduleKey, setModuleKey] = useState<(typeof MODULES)[number]>('agentLlm')
@@ -247,6 +249,7 @@ export function SettingsView() {
             )}
           </div>
           {section === 'general' && <GeneralSettings dataRoot={appInfo?.dataRoot === true} />}
+          {section === 'artStyles' && <ArtStylesPanel onChange={onArtStylesChanged} />}
           {section === 'about' && <AboutSettings info={appInfo} />}
           {section === 'models' && (
             <div className="space-y-4">

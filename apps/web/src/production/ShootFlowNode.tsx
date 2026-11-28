@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import type { CSSProperties } from 'react'
 import { Handle, Position } from '@xyflow/react'
+import { artStyleDisplayName, findArtStyle } from '@dreamloom/script-core'
 import {
   Check,
   FilmSlate as Clapperboard,
@@ -39,7 +40,7 @@ import { productionImageReferences } from './image-nodes.js'
 import { GenerateNodeButton } from '../components/GenerateNodeButton.js'
 import { noteKind } from './planner-note.js'
 import { productionShootPromptText } from './shoot-references.js'
-import { artStylePreset, styleReferenceDescription, uploadStyleReference } from './style-references.js'
+import { artStyleReferenceMimeType, styleReferenceDescription, uploadStyleReference } from './style-references.js'
 import {
   ShootAspectRatioControl,
   ShootModeControl,
@@ -219,8 +220,8 @@ function VideoPreviewOverlay({
 
 export function ShootFlowNode({ selected }: { selected?: boolean | undefined }) {
   const flow = useProductionFlow()
-  const { t } = useTranslation()
-  const { session, entityStore, assetStore, settings, scene, characters, set, currentRoll, videoGen } = flow
+  const { t, i18n } = useTranslation()
+  const { session, entityStore, assetStore, settings, artStyles, scene, characters, set, currentRoll, videoGen } = flow
   const [shooting, setShooting] = useState(false)
   const [preflight, setPreflight] = useState<
     { key: string; body: VideoPreflightBody } | { key: string; error: string } | null
@@ -395,16 +396,21 @@ export function ShootFlowNode({ selected }: { selected?: boolean | undefined }) 
       ))
       : 0
   const allowedReferenceMimeTypes = capabilities?.referenceImageConstraint?.mimeTypes
-  const stylePreset = referenceLimit > 0 && (!allowedReferenceMimeTypes || allowedReferenceMimeTypes.includes('image/webp'))
-    ? artStylePreset(shootSettings.artStyle)
+  const selectedStyle = findArtStyle(artStyles, shootSettings.artStyle)
+  const selectedStyleImage = selectedStyle?.referenceImage
+  const styleMimeType = selectedStyleImage && artStyleReferenceMimeType(selectedStyleImage)
+  const styleReference = referenceLimit > 0 && selectedStyleImage &&
+    (!allowedReferenceMimeTypes || (styleMimeType && allowedReferenceMimeTypes.includes(styleMimeType)))
+    ? selectedStyleImage
     : undefined
-  const styleDescription = stylePreset ? styleReferenceDescription(session.getContentLanguage()) : undefined
-  const actualReferences = desiredReferences.slice(0, referenceLimit - (stylePreset ? 1 : 0))
+  const styleDescription = styleReference ? styleReferenceDescription(session.getContentLanguage()) : undefined
+  const actualReferences = desiredReferences.slice(0, referenceLimit - (styleReference ? 1 : 0))
   const droppedReferences = desiredReferences.length - actualReferences.length
   const referenceMode = rollReferenceMode(roll)
   const promptText = productionShootPromptText(roll)
-  const basePrompt = shootSettings.artStyle
-    ? t('production.shootPrompt.withStyle', { heading: scene.headingText, duration: durationSec, style: shootSettings.artStyle })
+  const styleName = selectedStyle ? artStyleDisplayName(selectedStyle, i18n.language) : shootSettings.artStyle
+  const basePrompt = styleName
+    ? t('production.shootPrompt.withStyle', { heading: scene.headingText, duration: durationSec, style: styleName })
     : t('production.shootPrompt.default', { heading: scene.headingText, duration: durationSec })
   const prompt = promptText ? `${basePrompt}\n\n${promptText}` : basePrompt
   const providerLoading = videoGen !== undefined && !videoGen.providersLoaded && !capabilitiesReady
@@ -452,7 +458,7 @@ export function ShootFlowNode({ selected }: { selected?: boolean | undefined }) 
   } satisfies VideoPreflightBody
   const checkPreflight = videoGen?.checkPreflight
   const preflightKey = checkPreflight && missing.length === 0 && capabilitiesReady
-    ? JSON.stringify({ body: preflightBody, stylePreset, styleDescription })
+    ? JSON.stringify({ body: preflightBody, styleReference, styleDescription })
     : null
   useEffect(() => {
     if (!preflightKey || !checkPreflight) return
@@ -460,12 +466,12 @@ export function ShootFlowNode({ selected }: { selected?: boolean | undefined }) 
     const prepare = async (): Promise<VideoPreflightBody> => {
       const input = JSON.parse(preflightKey) as {
         body: typeof preflightBody
-        stylePreset?: typeof stylePreset
+        styleReference?: string
         styleDescription?: string
       }
       const { body } = input
-      if (!input.stylePreset || !input.styleDescription) return body
-      const styleAssetId = await uploadStyleReference(assetStore, input.stylePreset)
+      if (!input.styleReference || !input.styleDescription) return body
+      const styleAssetId = await uploadStyleReference(assetStore, input.styleReference)
       return {
         ...body,
         referenceImageAssetIds: [styleAssetId, ...body.referenceImageAssetIds],
@@ -508,7 +514,10 @@ export function ShootFlowNode({ selected }: { selected?: boolean | undefined }) 
 
   const patchRoll = (patch: Partial<Omit<typeof roll, 'id' | 'episodeId' | 'sceneId'>>) => {
     const latest = session.getProductionRoll(roll.id)
-    if (latest) session.upsertProductionRoll({ ...latest, ...patch })
+    if (!latest) return
+    const updated = { ...latest, ...patch }
+    if (updated.artStyle === undefined) delete updated.artStyle
+    session.upsertProductionRoll(updated)
   }
 
   const shoot = async () => {
@@ -543,7 +552,7 @@ export function ShootFlowNode({ selected }: { selected?: boolean | undefined }) 
         brief: planningNote ? { ...preparedBrief, note: planningNote } : preparedBrief,
         sceneId: scene.sceneId,
         rollId: roll.id,
-        ...(shootSettings.artStyle !== undefined && shootSettings.artStyle !== ''
+        ...(shootSettings.artStyle !== undefined
           ? { artStyle: shootSettings.artStyle }
           : {}),
         referenceMode,
@@ -764,6 +773,8 @@ export function ShootFlowNode({ selected }: { selected?: boolean | undefined }) 
             heading={<PopoverTitle>{t('production.shootSettings.styleHeading')}</PopoverTitle>}
             rollId={roll.id}
             settings={shootSettings}
+            artStyles={artStyles}
+            inherited={roll.artStyle === undefined}
             onChange={patchRoll}
           />
         </PopoverContent>

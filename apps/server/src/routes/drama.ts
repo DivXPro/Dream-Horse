@@ -3,9 +3,10 @@ import { randomUUID } from 'node:crypto'
 import { and, asc, desc, eq, max, notExists, sql } from 'drizzle-orm'
 import { z } from 'zod'
 import {
-  bytesToBase64, createDramaSession, createEpisode, DEFAULT_PRODUCTION_SETTINGS, DramaSnapshotInvalidError,
-  isDramaPrimaryLanguage, snapshotRowFromSession,
+  BUILT_IN_ART_STYLES, bytesToBase64, createDramaSession, createEpisode, DEFAULT_PRODUCTION_SETTINGS,
+  DramaSnapshotInvalidError, findArtStyle, isDramaPrimaryLanguage, snapshotRowFromSession,
 } from '@dreamloom/script-core'
+import { listDramaArtStyles } from '../art-styles.js'
 import {
   agentAttachments,
   agentSessions,
@@ -110,10 +111,18 @@ const dramaSummary = {
 export function dramaRoutes(app: FastifyInstance) {
   const db = app.db
 
+  async function styleSummary(dramaId: string, artStyle: string) {
+    const style = findArtStyle(await listDramaArtStyles(db, dramaId), artStyle)
+    const seed = findArtStyle(BUILT_IN_ART_STYLES, artStyle)
+    return style && style.name !== seed?.name
+      ? { artStyle, artStyleName: style.name }
+      : { artStyle }
+  }
+
   async function withDefaultStyle(summary: Pick<typeof dramas.$inferSelect, keyof typeof dramaSummary>) {
     try {
       const { artStyle } = (await readDramaSession(db, summary.id)).getProductionSettings()
-      return artStyle ? { ...summary, artStyle } : summary
+      return artStyle ? { ...summary, ...await styleSummary(summary.id, artStyle) } : summary
     } catch (error) {
       if (error instanceof DramaSnapshotInvalidError) return summary
       throw error
@@ -188,7 +197,7 @@ export function dramaRoutes(app: FastifyInstance) {
     await registerDrama(
       db, drama.id, drama.name, requirePrincipal(request).userId, medium, primaryLanguage, drama.createdAt, initialSnapshot,
     )
-    return reply.code(201).send(artStyle ? { ...drama, artStyle } : drama)
+    return reply.code(201).send(artStyle ? { ...drama, ...await styleSummary(drama.id, artStyle) } : drama)
   })
 
   app.patch('/api/dramas/:dramaId', async (request, reply) => {

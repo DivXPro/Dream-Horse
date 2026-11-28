@@ -312,7 +312,7 @@ export function AppShell({ onSelectDrama, stageLoadingTiming }: {
       )}>
         {isPortal ? (
           route.name === 'settings' ? (
-            <SettingsView />
+            <SettingsView onArtStylesChanged={() => void refreshDramas()} />
           ) : route.name === 'stageGlobal' ? (
             <StageGlobalView dramas={dramas} />
           ) : (

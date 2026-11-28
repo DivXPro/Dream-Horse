@@ -9,6 +9,7 @@ export type DramaSummary = {
   medium?: DramaMedium
   primaryLanguage?: DramaPrimaryLanguage | null
   artStyle?: string
+  artStyleName?: string
   createdAt: number
 }
 

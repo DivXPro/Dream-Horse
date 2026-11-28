@@ -2,7 +2,8 @@ import { createHash } from 'node:crypto'
 import { and, desc, eq, inArray, isNotNull, isNull, lte, or } from 'drizzle-orm'
 import { createId, isDramaContentLanguage } from '@dreamloom/script-core'
 import type { DramaContentLanguage } from '@dreamloom/script-core'
-import { composePromptLanguage } from '@dreamloom/agent-runtime/i18n/content-prompt'
+import { composePromptLanguage, VIDEO_BRIEF_LABELS } from '@dreamloom/agent-runtime/i18n/content-prompt'
+import { resolveGenerationArtStyle } from '../art-styles.js'
 import type { Db } from '../db/index.js'
 import { assets, characters, videoGenJobs, videoProviderResources } from '../db/schema.js'
 import { derivedAssetId, storeAsset } from '../storage/assets.js'
@@ -1971,23 +1972,17 @@ export class VideoGenService implements GenJobAdvancer {
       throw new VideoGenError('INVALID_REQUEST', 'normalizedPrompt must be a string of 1..2500 chars')
     }
     const normalizedPrompt = typeof rawNormalizedPrompt === 'string' ? rawNormalizedPrompt.trim() : undefined
-    let effectiveBrief = brief
-    if (effectiveBrief && (artStyleBody || timeline)) {
-      effectiveBrief = {
-        ...effectiveBrief,
-        ...(effectiveBrief.artStyle === undefined && artStyleBody ? { artStyle: artStyleBody } : {}),
-        ...(effectiveBrief.shots === undefined && timeline ? { shots: timeline } : {}),
-      }
-    } else if (!effectiveBrief && (artStyleBody || timeline)) {
-      effectiveBrief = {
-        shotDescription: rawPrompt,
-        camera: {},
-        characters: [],
-        set: null,
-        ...(artStyleBody ? { artStyle: artStyleBody } : {}),
-        ...(timeline ? { shots: timeline } : {}),
-      }
-    }
+    const requestedStyle = brief?.artStyle ?? artStyleBody
+    const artStyle = videoOperation === 'generate' || requestedStyle !== undefined
+      ? await resolveGenerationArtStyle(this.deps.db, dramaId, 'video', {
+        value: requestedStyle, rollId, language: contentLanguage,
+      })
+      : undefined
+    const effectiveBrief = brief || artStyle || timeline ? {
+      ...(brief ?? { shotDescription: rawPrompt, camera: {}, characters: [], set: null }),
+      ...(artStyle ? { artStyle: artStyle.name } : {}),
+      ...(timeline && !brief?.shots ? { shots: timeline } : {}),
+    } : undefined
     let composedPrompt: string | undefined
     let composerEngine: string | undefined
     if (normalizedPrompt !== undefined) {
@@ -2006,6 +2001,14 @@ export class VideoGenService implements GenJobAdvancer {
       })
       composedPrompt = composed.prompt
       composerEngine = composed.engine
+    }
+    const styleInstruction = artStyle?.prompt ?? (normalizedPrompt && artStyle
+      ? `${VIDEO_BRIEF_LABELS[composePromptLanguage(contentLanguage)].artStyle}: ${artStyle.name}`
+      : undefined)
+    if (styleInstruction) {
+      const narrative = composedPrompt ?? rawPrompt
+      const maxNarrativeLength = 2500 - styleInstruction.length - 2
+      composedPrompt = `${narrative.slice(0, maxNarrativeLength).trimEnd()}\n\n${styleInstruction}`
     }
     if (storyboardId) composedPrompt = `${composedPrompt ?? rawPrompt}\n\n${storyboardText.label}. ${storyboardText.instruction}`
     this.assertInlineRequestSize(
@@ -2069,7 +2072,7 @@ export class VideoGenService implements GenJobAdvancer {
       ...(timeline ? { timeline } : {}),
       ...(keyframeDegraded ? { keyframeDegraded } : {}),
       ...(keyframesTruncated ? { keyframesTruncated, keyframesKept: keyframeAssetIds.length } : {}),
-      ...(artStyleBody ? { artStyle: artStyleBody } : {}),
+      ...(artStyle ? { artStyle: artStyle.value } : {}),
       ...(productionLevel ? { productionLevel } : {}),
       ...(composedPrompt !== undefined ? { composedPrompt } : {}),
       ...(composerEngine !== undefined ? { composerEngine } : {}),

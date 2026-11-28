@@ -68,6 +68,7 @@ import {
 } from '../production/flow-model.js'
 import { findCardPosition, productionCardSizes, type CanvasPoint } from '../production/card-placement.js'
 import { addProductionMedia } from '../production/production-media.js'
+import { useArtStyles } from '../production/art-styles.js'
 import {
   productionImageNextDefaultName,
   setProductionImageReferenceNode,
@@ -265,6 +266,7 @@ export function ProductionView() {
 function ProductionWorkspace({ initialPosition }: { initialPosition: ProductionPosition | null }) {
   const { t } = useTranslation()
   const { dramaId, session, entityStore, assetStore, imageGen, videoGen, productionPosition } = useAppRuntime()
+  const artStyles = useArtStyles(dramaId, true, imageGen?.fetchFn ?? videoGen?.fetchFn)
   const { route, navigate } = useHashRoute()
   const [position, setPosition] = useState(initialPosition)
   const routeEpisodeId = route.name === 'production' ? route.episodeId : undefined
@@ -1552,6 +1554,7 @@ function ProductionWorkspace({ initialPosition }: { initialPosition: ProductionP
       entityStore,
       assetStore,
       settings,
+      artStyles,
       scene: currentInput.scene,
       set: currentInput.set,
       characters: currentInput.characters,
@@ -1613,6 +1616,7 @@ function ProductionWorkspace({ initialPosition }: { initialPosition: ProductionP
     entityStore,
     assetStore,
     settings,
+    artStyles,
     stateForRef,
     imageGen,
     videoGen,
@@ -1731,6 +1735,7 @@ function ProductionWorkspace({ initialPosition }: { initialPosition: ProductionP
               activeRollId={selectedRoll?.id ?? null}
               session={session}
               settings={settings}
+              artStyles={artStyles}
               provider={
                 videoJobs.providers.find((provider) => provider.id === videoJobs.defaultProvider) ??
                 videoJobs.providers[0]

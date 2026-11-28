@@ -10,7 +10,7 @@ import {
   Stack,
   UploadSimple as Upload,
 } from '@phosphor-icons/react'
-import { createId } from '@dreamloom/script-core'
+import { createId, findArtStyle } from '@dreamloom/script-core'
 import type {
   ProductionImageNode,
   ProductionImageNodeId,
@@ -47,7 +47,7 @@ import {
   useImageInpaint,
   type ImageInpaintSubmission,
 } from '../components/ImageInpaintControls.js'
-import { artStylePreset, prepareStyleImageJob } from './style-references.js'
+import { prepareStyleImageJob } from './style-references.js'
 import { STAGE_EXPORT_HANDLE } from './flow-model.js'
 import { useProductionFlow } from './flow-context.js'
 import { FlowNodeFrame, titleTextUnits } from './FlowNodeFrame.js'
@@ -392,13 +392,13 @@ export function ImageFlowNode({
     const expectedOperationId = touchedNode?.operationId
     if (expectedOperationId === undefined) return
     const { artStyle } = rollShootSettings(latest, settings)
-    const stylePreset = maxReferences > 0 ? artStylePreset(artStyle) : undefined
+    const styleReference = maxReferences > 0 ? findArtStyle(flow.artStyles, artStyle)?.referenceImage : undefined
     const explicitReferenceAssetIds = [
       ...new Set([
         ...connectedAssetIds,
         ...(touchedNode?.referenceAssetIds ?? []),
       ]),
-    ].slice(0, Math.max(0, maxReferences - (stylePreset ? 1 : 0)))
+    ].slice(0, Math.max(0, maxReferences - (styleReference ? 1 : 0)))
     session.upsertProductionRoll(touched)
     draftDirty.current = false
     try {
@@ -407,7 +407,7 @@ export function ImageFlowNode({
         ...(explicitReferenceAssetIds.length > 0
           ? { mode: 'image_to_image' as const, referenceAssetIds: explicitReferenceAssetIds }
           : { mode: 'text_to_image' as const }),
-        ...(artStyle ? { brief: { artStyle } } : {}),
+        ...(artStyle !== undefined ? { brief: { artStyle } } : {}),
         size: imageSizeForAspectRatio(aspectRatio),
         targetAssetType: 'production_image',
         refId: node.id,
@@ -420,7 +420,7 @@ export function ImageFlowNode({
         },
       }, {
         agent: false,
-        prepareBody: prepareStyleImageJob(assetStore, stylePreset, session.getContentLanguage()),
+        prepareBody: prepareStyleImageJob(assetStore, styleReference, session.getContentLanguage()),
       })
       const assetId = job.assetIds?.[0]
       if (job.status !== 'succeeded' || assetId === undefined) return

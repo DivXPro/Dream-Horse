@@ -203,6 +203,36 @@ describe('SettingsView', () => {
     await initI18n()
   })
 
+  test('creates a style with separate prompts and archives it through settings', async () => {
+    const user = userEvent.setup()
+    const fetchSettings = mockFetch(fixture()).fetchFn.getMockImplementation()!
+    const writes: unknown[] = []
+    vi.stubGlobal('fetch', vi.fn(async (url: unknown, init?: RequestInit) => {
+      if (!String(url).includes('/art-styles')) return fetchSettings(url, init)
+      if (!init?.body) return Response.json({ styles: [] })
+      const body = JSON.parse(String(init.body))
+      writes.push(body)
+      return Response.json({
+        style: { id: 'style-test', name: '水墨印画', description: '', film: '', referenceImage: null,
+          imagePrompt: '湿墨边缘', videoPrompt: '墨色逐帧扩散', archived: false, ...body },
+      })
+    }))
+    render(<SettingsView />)
+    await user.click(screen.getByRole('button', { name: '美术风格' }))
+    await user.click(await screen.findByRole('button', { name: '新增风格' }))
+    await user.type(screen.getByRole('textbox', { name: '风格名称' }), '水墨印画')
+    await user.type(screen.getByRole('textbox', { name: '生图提示词' }), '湿墨边缘')
+    await user.type(screen.getByRole('textbox', { name: '生视频提示词' }), '墨色逐帧扩散')
+    await user.click(screen.getByRole('button', { name: '保存' }))
+    expect(await screen.findByText('水墨印画')).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: '归档风格 水墨印画' }))
+    expect(await screen.findByRole('button', { name: '恢复风格 水墨印画' })).toBeInTheDocument()
+    expect(writes).toEqual([
+      { name: '水墨印画', description: '', film: '', referenceImage: null, imagePrompt: '湿墨边缘', videoPrompt: '墨色逐帧扩散' },
+      { archived: true },
+    ])
+  })
+
   test('opens on General and lets users change the app language there', async () => {
     const user = userEvent.setup()
     mockFetch(fixture())

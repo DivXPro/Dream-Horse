@@ -1,5 +1,6 @@
 import { createContext, useContext } from 'react'
 import type {
+  ArtStyle,
   AssetStore,
   Character,
   EntityStore,
@@ -40,6 +41,7 @@ export type ProductionFlowContextValue = {
   entityStore: EntityStore
   assetStore: AssetStore
   settings: ProductionSettings
+  artStyles: readonly ArtStyle[]
   scene: SceneProjection
   set: Set | null
   /** 出场角色(本场剧本分镜 mentions 并集,按出场顺序去重)。 */

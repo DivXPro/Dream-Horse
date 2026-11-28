@@ -31,6 +31,7 @@ import type { OcrConfig } from '@dreamloom/agent-runtime/agent/attachments/ocr/t
 import { eventRoutes } from './routes/events.js'
 import { historyRoutes } from './routes/history.js'
 import { settingsRoutes } from './routes/settings.js'
+import { artStyleRoutes } from './routes/art-styles.js'
 import { dataRootSettingsRoutes } from './routes/data-root-settings.js'
 import { accountRoutes } from './routes/account.js'
 import { createDramaEventBus, createEventBus } from './realtime/event-bus.js'
@@ -293,6 +294,7 @@ export async function buildServer(opts: BuildServerOptions): Promise<FastifyInst
   })
   await app.register(scriptRewriteRoutes)
   await app.register(settingsRoutes)
+  await app.register(artStyleRoutes)
   if (opts.localDataRoot) {
     await app.register(dataRootSettingsRoutes, {
       root: opts.localDataRoot,

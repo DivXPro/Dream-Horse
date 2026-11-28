@@ -1,13 +1,15 @@
 import {
   CaretDown,
   Check,
+  Palette,
   Prohibit,
   Rectangle as RectangleHorizontal,
   Rectangle as RectangleVertical,
   Square,
 } from '@phosphor-icons/react'
 import type { ReactNode } from 'react'
-import type { ProductionSettings } from '@dreamloom/script-core'
+import { artStyleDisplayName, BUILT_IN_ART_STYLES, findArtStyle } from '@dreamloom/script-core'
+import type { ArtStyle, ProductionSettings } from '@dreamloom/script-core'
 import { cn } from '@/lib/utils'
 import { useTranslation } from '@/i18n'
 import { Button } from '@/components/ui/button'
@@ -23,7 +25,7 @@ import type {
   VideoGenModelModeDto,
   VideoGenProviderDto,
 } from '../videogen/api.js'
-import { ART_STYLE_PRESETS, artStyleImageUrl, artStylePreset } from './style-references.js'
+import { artStyleImageUrl } from './style-references.js'
 
 export type ShootSettingsPatch = Partial<
   Pick<ProductionSettings, 'artStyle' | 'aspectRatio' | 'resolution' | 'model' | 'productionLevel'>
@@ -375,46 +377,67 @@ export function ShootStyleGrid({
   rollId,
   settings,
   onChange,
-}: ShootSettingsControlProps & { heading: ReactNode }) {
-  const { t } = useTranslation()
+  artStyles,
+  inherited,
+}: ShootSettingsControlProps & { heading: ReactNode; artStyles: readonly ArtStyle[]; inherited: boolean }) {
+  const { t, i18n } = useTranslation()
   const activeStyle = settings.artStyle ?? ''
-  const activePreset = artStylePreset(activeStyle)
+  const activePreset = findArtStyle(artStyles, activeStyle)
   const noStyle = t('production.shootSettings.styles.none.name')
-  const presets = ART_STYLE_PRESETS.map((id) => ({
-    id,
-    name: t(`production.shootSettings.styles.${id}.name`),
-    description: t(`production.shootSettings.styles.${id}.description`),
-    film: t(`production.shootSettings.styles.${id}.film`),
-  }))
-  const showSavedStyle = activeStyle !== '' && activePreset === undefined
+  const presets = artStyles.filter(({ archived }) => !archived).map((style) => {
+    const { id, description, film } = style
+    const seed = BUILT_IN_ART_STYLES.find((builtin) => builtin.id === id)
+    return {
+      id,
+      name: artStyleDisplayName(style, i18n.language),
+      description: seed?.description === description ? t(`production.shootSettings.styles.${id}.description`, { defaultValue: description }) : description,
+      film: seed?.film === film ? t(`production.shootSettings.styles.${id}.film`, { defaultValue: film }) : film,
+      imageUrl: artStyleImageUrl(style.referenceImage),
+    }
+  })
+  const showSavedStyle = activeStyle !== '' && (!activePreset || activePreset.archived)
   return (
     <div className="@container flex min-h-0 min-w-0 flex-col">
       <div className="flex shrink-0 items-center justify-between gap-3 border-b border-border/60 px-4 py-2.5">
         <div className="min-w-0">
           {heading}
           {showSavedStyle && (
-            <span className="mt-0.5 block truncate text-xs text-muted-foreground" title={activeStyle}>
-              {t('production.shootSettings.currentStyle', { style: activeStyle })}
+            <span className="mt-0.5 block truncate text-xs text-muted-foreground">
+              {t('production.shootSettings.currentStyle', {
+                style: activePreset ? artStyleDisplayName(activePreset, i18n.language) : activeStyle,
+              })}
             </span>
           )}
         </div>
-        <Button
-          type="button"
-          variant="ghost"
-          size="sm"
-          aria-pressed={activeStyle === ''}
-          title={t('production.shootSettings.styles.none.description')}
-          data-testid={`flow-shoot-style-${rollId}-${noStyle}`}
-          className="shrink-0 rounded-full text-xs text-muted-foreground aria-pressed:bg-fill-selected aria-pressed:text-foreground"
-          onClick={() => onChange({ artStyle: '' })}
-        >
-          <Prohibit aria-hidden="true" />
-          {noStyle}
-        </Button>
+        <div className="flex shrink-0 gap-1">
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            aria-pressed={inherited}
+            className="rounded-full text-xs text-muted-foreground aria-pressed:bg-fill-selected aria-pressed:text-foreground"
+            onClick={() => onChange({ artStyle: undefined })}
+          >
+            {t('artStyles:inherit')}
+          </Button>
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            aria-pressed={!inherited && activeStyle === ''}
+            title={t('production.shootSettings.styles.none.description')}
+            data-testid={`flow-shoot-style-${rollId}-${noStyle}`}
+            className="rounded-full text-xs text-muted-foreground aria-pressed:bg-fill-selected aria-pressed:text-foreground"
+            onClick={() => onChange({ artStyle: '' })}
+          >
+            <Prohibit aria-hidden="true" />
+            {noStyle}
+          </Button>
+        </div>
       </div>
       <div className="grid min-h-0 auto-rows-max grid-cols-2 gap-3 overflow-y-auto overscroll-contain scroll-p-3 p-3 @min-[40rem]:grid-cols-3">
-        {presets.map(({ id, name, description, film }) => {
-          const selected = activePreset === id
+        {presets.map(({ id, name, description, film, imageUrl }) => {
+          const selected = activePreset?.id === id
           return (
             <button
               key={id}
@@ -422,19 +445,23 @@ export function ShootStyleGrid({
               aria-pressed={selected}
               data-testid={`flow-shoot-style-${rollId}-${name}`}
               className="flex min-w-0 flex-col overflow-hidden rounded-lg border border-border/60 bg-card text-left text-card-foreground outline-none transition-colors duration-150 hover:border-foreground/40 hover:bg-fill-hover focus-visible:ring-2 focus-visible:ring-ring aria-pressed:border-outline-active aria-pressed:bg-fill-selected aria-pressed:ring-1 aria-pressed:ring-outline-active motion-reduce:transition-none"
-              onClick={() => onChange({ artStyle: name })}
+              onClick={() => onChange({ artStyle: id })}
             >
               <span className="relative block w-full bg-muted">
-                <img
+                {imageUrl ? <img
                   alt=""
-                  src={artStyleImageUrl(id)}
+                  src={imageUrl}
                   width={640}
                   height={360}
                   decoding="async"
                   draggable={false}
                   data-testid={`flow-style-thumb-${rollId}-${name}`}
                   className="aspect-video h-auto w-full object-cover"
-                />
+                /> : (
+                  <span className="flex aspect-video items-center justify-center text-muted-foreground" aria-hidden="true">
+                    <Palette className="size-5" />
+                  </span>
+                )}
                 <span className="absolute inset-x-0 bottom-0 block bg-linear-to-t from-black/85 via-black/65 via-55% to-transparent px-3 pt-6 pb-2.5 text-sm leading-tight font-semibold text-white text-shadow-sm">
                   {name}
                 </span>
@@ -444,12 +471,14 @@ export function ShootStyleGrid({
                   </span>
                 )}
               </span>
-              <span className="flex w-full flex-col gap-1 px-3 py-2.5 leading-snug">
-                <span className="text-xs text-card-foreground/85">{description}</span>
-                <span className="text-[11px] text-muted-foreground">
-                  {t('production.shootSettings.filmReference', { film })}
+              {(description || film) && (
+                <span className="flex w-full flex-col gap-1 px-3 py-2.5 leading-snug">
+                  {description && <span className="text-xs text-card-foreground/85">{description}</span>}
+                  {film && <span className="text-[11px] text-muted-foreground">
+                    {t('production.shootSettings.filmReference', { film })}
+                  </span>}
                 </span>
-              </span>
+              )}
             </button>
           )
         })}

@@ -1,39 +1,16 @@
 import { composePromptLanguage } from '@dreamloom/script-core'
 import type { AssetStore, DramaContentLanguage } from '@dreamloom/script-core'
-import { getI18n, SUPPORTED_LOCALES } from '../i18n/index.js'
 import type { CreateImageJobBody } from '../imagegen/api.js'
 
-export const ART_STYLE_PRESETS = [
-  'realist',
-  'fresh',
-  'retro',
-  'medieval',
-  'candlelight',
-  'symmetry',
-  'hongkong',
-  'noir',
-  'coldthriller',
-  'cyberpunk',
-  'mingperiod',
-  'wasteland',
-  'anime2d',
-  'uscomic',
-  'tang3d',
-] as const
-
-type ArtStylePreset = (typeof ART_STYLE_PRESETS)[number]
-
-/** Saved rolls store a localized name, which can predate a UI language change. */
-export function artStylePreset(artStyle: string | undefined): ArtStylePreset | undefined {
-  if (!artStyle) return undefined
-  const i18n = getI18n()
-  return ART_STYLE_PRESETS.find((id) => SUPPORTED_LOCALES.some((locale) =>
-    i18n.getResource(locale, 'translation', `production.shootSettings.styles.${id}.name`) === artStyle,
-  ))
+export function artStyleImageUrl(reference: string | null | undefined): string | undefined {
+  if (!reference) return undefined
+  return /^(?:https:|data:)/.test(reference) ? reference : `${import.meta.env.BASE_URL}${reference}`
 }
 
-export function artStyleImageUrl(id: ArtStylePreset): string {
-  return `${import.meta.env.BASE_URL}production/styles/${id}.webp`
+export function artStyleReferenceMimeType(reference: string): string | undefined {
+  if (reference.startsWith('data:')) return reference.slice(5, reference.indexOf(';'))
+  const extension = /\.(webp|png|jpe?g)(?:[?#]|$)/i.exec(reference)?.[1]?.toLowerCase()
+  return extension && `image/${extension === 'jpg' ? 'jpeg' : extension}`
 }
 
 const styleReferenceDescriptions = {
@@ -49,37 +26,41 @@ export function styleReferenceDescription(language: DramaContentLanguage | undef
 }
 
 // Each store belongs to one drama. Share the upload between preflight and batch image requests.
-const styleUploads = new WeakMap<AssetStore, Map<ArtStylePreset, Promise<string>>>()
+const styleUploads = new WeakMap<AssetStore, Map<string, Promise<string>>>()
 
-export function uploadStyleReference(assetStore: AssetStore, id: ArtStylePreset): Promise<string> {
+export function uploadStyleReference(assetStore: AssetStore, reference: string): Promise<string> {
   let uploads = styleUploads.get(assetStore)
   if (uploads === undefined) {
     uploads = new Map()
     styleUploads.set(assetStore, uploads)
   }
-  const cached = uploads.get(id)
+  const cached = uploads.get(reference)
   if (cached) return cached
-  const pending = fetch(artStyleImageUrl(id)).then(async (response) => {
+  const pending = fetch(artStyleImageUrl(reference)!).then(async (response) => {
     if (!response.ok) throw new Error(`Style reference image: HTTP ${response.status}`)
-    const image = new Blob([await response.arrayBuffer()], { type: 'image/webp' })
+    const type = artStyleReferenceMimeType(reference) ?? response.headers.get('content-type')?.split(';')[0]
+    if (!type || !['image/png', 'image/jpeg', 'image/webp'].includes(type)) {
+      throw new Error('Style reference image must be a PNG, JPEG or WebP')
+    }
+    const image = new Blob([await response.arrayBuffer()], { type })
     const { assetId } = await assetStore.upload(image, 'production_style_reference')
     return assetId
   }).catch((error: unknown) => {
-    uploads.delete(id)
+    uploads.delete(reference)
     throw error
   })
-  uploads.set(id, pending)
+  uploads.set(reference, pending)
   return pending
 }
 
 export function prepareStyleImageJob(
   assetStore: AssetStore,
-  id: ArtStylePreset | undefined,
+  reference: string | null | undefined,
   language: DramaContentLanguage | undefined,
 ) {
-  if (!id) return undefined
+  if (!reference) return undefined
   return async (body: CreateImageJobBody): Promise<CreateImageJobBody> => {
-    const assetId = await uploadStyleReference(assetStore, id)
+    const assetId = await uploadStyleReference(assetStore, reference)
     const referenceAssetIds = body.referenceAssetIds ?? []
     const labels = body.brief?.references ?? []
     return {

@@ -1,0 +1,152 @@
+[
+  {
+    "id": "realist",
+    "names": {"zh-CN":"写实电影","en":"Cinematic realism","ja":"リアルな映画","ko":"영화적 사실주의","ru":"Реалистичное кино","es":"Realismo cinematográfico","fr":"Réalisme cinématographique","pt":"Realismo cinematográfico"},
+    "description": "自然窗光、真实肤色与现场质感",
+    "film": "无依之地",
+    "imagePrompt": "写实电影剧照。用可信的现场光源塑造柔和高光和有层次的阴影，采用低饱和大地色与自然肤色。保留皮肤、织物和置景的细微磨损，加入细胶片颗粒。景深克制，场景空间清楚可辨。主体、时代和构图服从当前画面要求。",
+    "videoPrompt": "写实电影观感。保持现场光源方向、自然肤色和低饱和大地色连贯，细胶片颗粒随帧自然变化。人物运动符合真实重力和惯性，跟拍具有克制的真人摄影质感。保留同一人物造型、空间和光位，按分镜执行动作和运镜。",
+    "imageEn": "Cinematic live-action still. Natural motivated light, soft highlights, layered shadows, subdued earth tones and believable skin tones. Retain skin, fabric and location wear with fine film grain. Keep depth of field restrained and the setting readable. Follow the brief for subject, era and framing.",
+    "videoEn": "Natural live-action cinematography with coherent practical light, believable skin tones and subdued earth colors. Fine grain varies organically over time. Movement has realistic weight and inertia. Follow the specified camera and actions while preserving character design, spatial layout and light direction."
+  },
+  {
+    "id": "fresh",
+    "names": {"zh-CN":"日系清新","en":"Japanese minimal","ja":"日本風クリア","ko":"일본식 미니멀리즘","ru":"Светлый японский","es":"Minimalismo japonés","fr":"Minimalisme japonais","pt":"Minimalismo japonês"},
+    "description": "通透漫射光、淡色置景与柔和反差",
+    "film": "完美的日子",
+    "imagePrompt": "日系清新电影剧照。用大面积漫射日光、低反差和留白营造通透感。奶油白、浅木色、淡蓝绿形成浅色层次，玻璃、水面和织物只有细微反光。肤色自然，亮部保留细节，构图依照当前画面要求。",
+    "videoPrompt": "日系清新电影观感。浅色调与柔和日光在整个镜头中保持通透，曝光平稳。细微的自然动态体现在原有织物、枝叶或反光中。沿用分镜指定的运镜与动作节奏，保持角色和置景连续。",
+    "imageEn": "Airy Japanese-minimal live-action still. Broad diffuse daylight, gentle contrast and clean negative space. Layer cream white, pale wood and soft blue-greens. Keep skin natural and highlights readable, with restrained reflections on existing glass, water or fabric.",
+    "videoEn": "Airy Japanese-minimal cinematography. Keep diffuse light, pale colors and soft contrast steady across the shot. Let subtle existing reflections and fabrics respond naturally. Maintain stable exposure and designs through the movement and camera path specified by the storyboard."
+  },
+  {
+    "id": "retro",
+    "names": {"zh-CN":"复古胶片","en":"Retro film","ja":"レトロフィルム","ko":"복고풍 필름","ru":"Ретро-плёнка","es":"Película retro","fr":"Pellicule rétro","pt":"Película retrô"},
+    "description": "柔化高光、胶片颗粒与泛暖色彩",
+    "film": "留校联盟",
+    "imagePrompt": "复古彩色胶片剧照。高光边缘柔化并带轻微暖色晕染，暗部略微抬起，保留细颗粒。采用琥珀、奶油、橄榄绿与旧木色，利用现有实景灯获得温暖色偏。突出织物、漆面和纸张的年代质感，原有服装与道具按画面要求呈现。",
+    "videoPrompt": "复古彩色胶片观感。暖色高光柔和滚降，亮边带轻微晕染，暗部保留褪色胶片层次。细颗粒随帧自然更新，极轻的片门漂移贯穿镜头，主体和背景的运动稳定连贯。沿用分镜动作与运镜。",
+    "imageEn": "Retro color-film still. Let highlight edges bloom softly into warm halation, gently lift the blacks and retain fine grain. Use amber, cream, olive and aged wood tones with motivated warm light. Bring out fabric, painted surfaces and paper without changing supplied wardrobe, objects or period.",
+    "videoEn": "Retro color-film photography. Maintain warm halation, soft highlight roll-off and slightly faded shadows. Fine grain evolves naturally with very subtle gate weave. Keep movement and spatial relationships coherent. Follow the storyboard for action, duration and camera movement."
+  },
+  {
+    "id": "medieval",
+    "names": {"zh-CN":"中世纪史诗","en":"Medieval epic","ja":"中世ヨーロッパ史劇","ko":"중세 서사극","ru":"Средневековый эпос","es":"Épica medieval","fr":"Épopée médiévale","pt":"Épico medieval"},
+    "description": "石砌港门、贵族披风与阴天天光",
+    "film": "天国王朝",
+    "imagePrompt": "中世纪历史史诗剧照。用阴天天光和指定的局部暖光塑造体积，色彩以石灰、铁灰、羊毛棕与暗红为主。突出石材、粗布、皮革和锻铁的磨损与重量。以人物和环境的比例体现尺度，时代、人物和陈设以剧本为准。",
+    "videoPrompt": "中世纪历史史诗观感。空间层次与阴天天光贯穿全镜，局部暖光位置稳定。原有粗布、披风和金属表现真实重量，人物或队列移动保持空间方向，按分镜呈现景别和规模，保持时代细节一致。",
+    "imageEn": "Grounded medieval epic still with overcast daylight and motivated warm accents. Build the palette from limestone, iron gray, wool brown and muted red. Render convincing age, texture and weight in stone, cloth, leather and forged metal. Preserve scripted period, subjects and set details.",
+    "videoEn": "Grounded medieval epic cinematography. Hold the overcast light, warm practicals and environmental scale across shots. Existing fabric, metal and props move with convincing weight. Preserve spatial direction, period details and character designs throughout the storyboard action."
+  },
+  {
+    "id": "candlelight",
+    "names": {"zh-CN":"烛光古典","en":"Period candlelight","ja":"燭光の時代劇","ko":"시대극의 촛불","ru":"Свечи и классика","es":"Luz de velas de época","fr":"Éclairage d’époque à la bougie","pt":"Época à luz de velas"},
+    "description": "近处烛火、深暗部与浅景深",
+    "film": "巴里·林登",
+    "imagePrompt": "烛光古典电影剧照。用近处暖金低位实景光塑造油画式明暗，背景落入深褐色暗部，仍可辨认轮廓。琥珀、深棕、酒红和象牙白，柔和焦外和浅景深，保留亚麻、木器与皮肤纹理。以当前场景已有光源为依据。",
+    "videoPrompt": "烛光古典观感。暖光随原有火焰微弱起伏，照明距离、方向与衰减始终可信，深暗部保留轮廓。浅焦转换平稳，人物和织物保持正确信息，依照分镜调度，避免曝光忽明忽暗。",
+    "imageEn": "Classical candlelit drama still. Warm, close practical light creates painterly chiaroscuro against deep brown shadows with readable silhouettes. Use amber, burgundy and ivory, soft bokeh and shallow depth where the framing allows. Retain fabric, wood and skin detail.",
+    "videoEn": "Classical candlelit cinematography. Let existing flame light flutter subtly while its direction, reach and falloff stay coherent. Keep silhouettes readable in deep brown shadows. Focus transitions are gentle, with steady exposure and preserved character and costume continuity."
+  },
+  {
+    "id": "symmetry",
+    "names": {"zh-CN":"粉彩对称","en":"Pastel symmetry","ja":"パステルの対称構図","ko":"파스텔 대칭","ru":"Пастельная симметрия","es":"Simetría en tonos pastel","fr":"Symétrie pastel","pt":"Simetria em tons pastéis"},
+    "description": "中轴构图、粉彩置景与均匀柔光",
+    "film": "布达佩斯大饭店",
+    "imagePrompt": "粉彩对称电影剧照。允许时采用正面中轴或均衡几何构图，保持原有空间与主体位置要求。奶油白、薄荷绿、浅粉色和少量暗红形成干净色块。均匀柔光、清晰轮廓、可辨识的前后景，陈设呈精致舞台质感。",
+    "videoPrompt": "粉彩对称电影观感。柔光、粉彩色块和空间几何贯穿镜头。分镜允许时，沿既定轴线平稳推进或平移，保持固定构件、平行线和主体比例，维持工整的视觉节奏。",
+    "imageEn": "Pastel symmetrical film still. Favor frontal balance or centered geometry where framing allows. Arrange cream, mint, pale pink and restrained burgundy into crisp blocks under even soft light. Keep layered surroundings legible with the finish of a carefully made set.",
+    "videoEn": "Pastel symmetrical cinematography. Keep even soft lighting, pastel blocks and architectural geometry stable. Where compatible with the shot, use clean axial or lateral movement. Preserve straight lines, scale and orderly staging throughout the established camera motion."
+  },
+  {
+    "id": "hongkong",
+    "names": {"zh-CN":"港式夜戏","en":"Hong Kong night","ja":"香港の夜景","ko":"홍콩의 밤","ru":"Гонконгская ночь","es":"Noche en Hong Kong","fr":"Hong Kong de nuit","pt":"Hong Kong à noite"},
+    "description": "暖灯与墨绿混光、前景遮挡",
+    "film": "花样年华",
+    "imagePrompt": "港式夜戏电影剧照。暖钨丝光与墨绿环境光交叠，点缀暗红、琥珀和靛蓝。利用已有门框、帘幕或玻璃形成分层前景，软焦光斑与湿面反光克制，肤色和织物仍可辨识。构图服从当前视点，保留年代与场景细节。",
+    "videoPrompt": "港式夜戏观感。暖钨丝灯、墨绿环境光与暗红色点保持空间关系。移动中的前景遮挡、景深和反光自然交替，反射随视点变化，保持主体脸部和造型一致。按分镜动作和运镜维持抒情节奏。",
+    "imageEn": "Hong Kong night-drama still. Mix warm tungsten with deep green ambient light, accented with dark red, amber and indigo. Use existing doorframes, curtains or glass for layered foregrounds. Keep bokeh and damp reflections restrained, with readable skin and fabric texture.",
+    "videoEn": "Hong Kong night-drama cinematography. Keep tungsten, green ambient light and dark red accents spatially consistent. Existing foreground occlusion, shallow focus and reflections evolve naturally with the camera. Preserve subject identity and the storyboard's action and pace."
+  },
+  {
+    "id": "noir",
+    "names": {"zh-CN":"黑色电影","en":"Film noir","ja":"フィルム・ノワール","ko":"필름 누아르","ru":"Нуар","es":"Cine negro","fr":"Film noir","pt":"Cinema noir"},
+    "description": "黑白硬光、斜切阴影与剪影",
+    "film": "双重赔偿",
+    "imagePrompt": "经典黑白黑色电影剧照。以单向硬侧光或顶光构造高反差灰阶，使用已有建筑结构形成斜切影线。剪影轮廓与关键细节保持清楚，黑位深而高光干净，原有光滑材质带锐利反射。保留指定人物、服装和空间。",
+    "videoPrompt": "黑白黑色电影观感。全镜使用稳定的高反差灰阶、锐利剪影和有方向的硬光。阴影随人物与机位移动自然滑过原有表面，投影结构稳定。沿用分镜节奏、动作和视点。",
+    "imageEn": "Classic black-and-white film noir still. Directional hard light creates high-contrast grayscale, slanted shadow geometry and clear silhouettes. Keep crucial details visible in deep blacks and crisp highlights. Follow the brief for characters, wardrobe and space.",
+    "videoEn": "Classic monochrome film noir cinematography. Keep directional hard light, deep blacks, crisp highlights and readable silhouettes consistent. Shadows move naturally over existing surfaces as the subjects and camera move. Preserve the scripted action, viewpoint and rhythm."
+  },
+  {
+    "id": "coldthriller",
+    "names": {"zh-CN":"冷调悬疑","en":"Cold thriller","ja":"寒色のサスペンス","ko":"차가운 스릴러","ru":"Холодный триллер","es":"Suspenso de tonos fríos","fr":"Thriller froid","pt":"Suspense em tons frios"},
+    "description": "钢蓝低饱和、冷顶光与深暗部",
+    "film": "龙纹身的女孩",
+    "imagePrompt": "冷调悬疑电影剧照。采用低饱和钢蓝、冷灰和墨黑，可信的冷顶光与深暗部强化空间结构。利用留白与远近尺度形成疏离感，表面冷硬、细节锐利，肤色仍可辨认。悬疑来自光位和构图，主体和陈设服从画面要求。",
+    "videoPrompt": "冷调悬疑观感。低饱和钢蓝、冷顶光与深暗部随镜头保持一致，阴影和反射跟随真实光源。保留分镜留出的空白与停顿，以克制的摄影呈现既定动作，确保人物造型和空间方位连续。",
+    "imageEn": "Cold thriller still. Use subdued steel blue, cool gray and ink black, with motivated cool overhead light and deep shadows. Preserve negative space, cool hard surfaces and precise details. Keep skin readable and derive tension from framing and light.",
+    "videoEn": "Cold thriller cinematography. Maintain steel-blue desaturation, cool overhead light and deep shadows through the shot. Reflections and shadows respect their sources. Use controlled photography and the pauses specified by the storyboard while keeping spatial orientation and character design consistent."
+  },
+  {
+    "id": "cyberpunk",
+    "names": {"zh-CN":"赛博朋克","en":"Cyberpunk","ja":"サイバーパンク","ko":"사이버펑크","ru":"Киберпанк","es":"Ciberpunk","fr":"Cyberpunk","pt":"Cyberpunk"},
+    "description": "近未来设备、冷调空间与低亮实景灯",
+    "film": "银翼杀手 2049",
+    "imagePrompt": "近未来赛博朋克电影剧照。使用低亮实景灯，冷青环境光与琥珀或品红小面积发光形成对照。保留混凝土、金属和湿表面的使用痕迹，适度体积雾强化空间层次。暗部厚重，发光范围受实际灯具约束，设备与时代信息服从场景。",
+    "videoPrompt": "近未来赛博朋克观感。冷青环境光与局部琥珀或品红发光保持可追踪的光位，薄雾按空间分层，反射随视角有连贯变化。已有屏幕和设备稳定发光，动作、运镜和道具遵循分镜。",
+    "imageEn": "Near-future cyberpunk still. Low-level practicals mix cool cyan ambient light with selective amber or magenta emission. Weathered concrete, metal and wet surfaces stay tactile and readable. Use restrained volumetric haze and deep shadows, with luminous areas tied to existing set sources.",
+    "videoEn": "Near-future cyberpunk cinematography. Keep cold cyan ambient light and localized amber or magenta practicals stable in space. Layer haze and let reflections shift coherently with the camera. Existing equipment remains consistent and visible through the specified scene and action."
+  },
+  {
+    "id": "mingperiod",
+    "names": {"zh-CN":"明代古装","en":"Ming period drama","ja":"明代の時代劇","ko":"명나라 시대극","ru":"Историческое кино эпохи Мин","es":"Drama de época de la dinastía Ming","fr":"Fiction historique sous les Ming","pt":"Drama de época da dinastia Ming"},
+    "description": "明式服饰、木构渡口与暮色侧光",
+    "film": "绣春刀",
+    "imagePrompt": "明代古装写实电影剧照。现有衣冠、器物和木构置景保留明式形制及设定细节。暮色侧光形成暖灰过渡，墨青、赭石、暗红与旧木色控制饱和度，丝绸、棉麻、石材和铸铁具有真实纹理。保持人物身份、地点和构图要求。",
+    "videoPrompt": "明代历史电影观感。暮色侧光与已有灯火在镜头间保持方向和色温一致，衣摆、发丝与水面依真实物理变化。同一角色的衣冠、器物和空间尺度连续，依分镜执行动作与机位。",
+    "imageEn": "Grounded Ming-period drama still. Preserve the supplied Ming silhouettes, timber construction and objects. Low dusk side light gives warm-to-cool gray transitions, with ink-green, ochre, dark red and aged wood. Show convincing silk, linen, stone and iron texture.",
+    "videoEn": "Grounded Ming-period cinematography. Keep dusk side light and existing lanterns consistent in direction and color. Cloth, water and hair respond naturally to movement. Preserve period costume forms, props, spatial scale and the camera and action defined by the storyboard."
+  },
+  {
+    "id": "wasteland",
+    "names": {"zh-CN":"末世烈日","en":"Scorched wasteland","ja":"荒廃した世界の烈日","ko":"불탄 황무지","ru":"Выжженная пустошь","es":"Páramo abrasado","fr":"Terres dévastées","pt":"Terra arrasada"},
+    "description": "坍塌基地、旧皮革与武装重卡",
+    "film": "疯狂的麦克斯：狂暴之路",
+    "imagePrompt": "末世烈日电影剧照。用正午硬光、短投影、沙尘与远处热扰动表现干燥环境，橙沙、铁锈、焦黑和少量冷蓝形成强对比。突出原有物件的旧皮革、焊接铁板和油污磨损。保持剧本指定的载具、陈设和人物，构图强调实景尺度。",
+    "videoPrompt": "末世烈日电影观感。硬光方向与短影在镜头切换后保持一致，沙尘和热浪随风与既有动作变化。原有载具、皮革和铁件表现出惯性和重量。动作、速度与机位依分镜，材质磨损与空间方向保持连贯。",
+    "imageEn": "Scorched wasteland still. Hard midday sun, short shadows, dust and distant heat shimmer. Balance orange sand, rust and char with sparse cool blue. Emphasize wear on existing leather, welded steel and oil-stained surfaces. Keep the specified vehicles, dressing and characters.",
+    "videoEn": "Scorched wasteland cinematography. Keep harsh sun and short shadows directionally consistent. Dust and heat distortion respond to the depicted motion and wind. Existing vehicles, leather and steel feel weighty. Preserve the scripted action, camera speed and spatial direction."
+  },
+  {
+    "id": "anime2d",
+    "names": {"zh-CN":"日式手绘动画","en":"Japanese hand-drawn animation","ja":"日本の手描きアニメ","ko":"일본풍 손그림 애니메이션","ru":"Японская рисованная анимация","es":"Animación japonesa dibujada a mano","fr":"Animation japonaise dessinée à la main","pt":"Animação japonesa desenhada à mão"},
+    "description": "手绘布景、雨后水面与暖灯",
+    "film": "千与千寻",
+    "imagePrompt": "日式二维手绘动画单帧。水彩或水粉背景保留纸面与层叠笔触，人物轮廓细净，单层或双层赛璐珞阴影形成干净色块。冷环境色衬托暖色灯光，原有水面和玻璃反光柔和。保持主体造型、场景结构与指定构图。",
+    "videoPrompt": "日式二维手绘动画。保持人物轮廓、线宽、配色和赛璐珞阴影稳定，手绘背景分层形成轻微视差。原有发丝、布料、波纹和光斑以细小、有节奏的二次动作延续，依分镜移动和切换，保持二维绘制质感。",
+    "imageEn": "Japanese hand-drawn 2D animation frame. Layered watercolor or gouache backgrounds retain paper texture. Fine clean outlines and one or two layers of cel shading define flat color shapes. Cool ambient tones balance warm practical light and gentle reflections on existing details.",
+    "videoEn": "Japanese hand-drawn 2D animation. Preserve contours, line weight, character palettes and cel shading across frames. Painted multiplane backgrounds give subtle parallax. Secondary movement in existing hair, cloth, water and light follows the timed storyboard action."
+  },
+  {
+    "id": "uscomic",
+    "names": {"zh-CN":"美式漫画动画","en":"American comic-book animation","ja":"アメリカンコミック風アニメ","ko":"미국 코믹북 애니메이션","ru":"Американская комикс-анимация","es":"Animación de cómic estadounidense","fr":"Animation inspirée des comics américains","pt":"Animação no estilo dos quadrinhos americanos"},
+    "description": "网点阴影、墨线轮廓与撞色光",
+    "film": "蜘蛛侠：平行宇宙",
+    "imagePrompt": "美式印刷漫画质感的动画单帧。以有粗细变化的墨线锁定轮廓，网点和排线建立阴影，洋红、青蓝、亮黄和深紫以有控制的撞色出现。加入轻微套色偏移和纸张颗粒，重点形体清楚，保留单帧构图和原有主体设计。",
+    "videoPrompt": "美式漫画动画。墨线、网点密度和印刷色块在运动中保持稳定，关键姿势清晰。既有快速运动可用短暂套色偏移或图形拖影强调，静处纹理平稳，遵循分镜提供的动作、视点和镜头节奏。",
+    "imageEn": "American printed comic-book animation frame. Define forms with varied ink line weight, halftone and hatching. Use controlled collision of magenta, cyan, yellow and deep violet. Add subtle registration offset and paper grain while keeping subjects legible and framing as specified.",
+    "videoEn": "American comic-book animation. Maintain consistent ink contours, halftone density and bold printed shapes throughout the action. Favor readable key poses. Existing fast movement can take brief graphic smears or registration shifts. Preserve the storyboard camera, poses and timing."
+  },
+  {
+    "id": "tang3d",
+    "names": {"zh-CN":"国风三维动画","en":"Tang-inspired 3D animation","ja":"唐風3Dアニメ","ko":"당나라풍 3D 애니메이션","ru":"3D-анимация в стиле эпохи Тан","es":"Animación 3D inspirada en la dinastía Tang","fr":"Animation 3D inspirée des Tang","pt":"Animação 3D inspirada na dinastia Tang"},
+    "description": "唐风置景、立体光影与江雾",
+    "film": "长安三万里",
+    "imagePrompt": "唐风国风三维动画电影单帧。人物和置景以风格化立体造型、带绘画感的木石丝织材质呈现，保留设定中的形制。朱红、石青、玉绿与鎏金点缀，暖实景光与冷环境光勾勒体积，分层薄雾加强楼阁或山水纵深。",
+    "videoPrompt": "唐风国风三维动画。保持角色面部、衣冠、木石材质与楼阁尺度连续。克制的体积雾通过虚拟摄影机自然产生纵深变化，已有衣袂和发丝运动有重量，暖实景光与冷环境光位置连贯。动作与运镜按分镜执行。",
+    "imageEn": "Tang-inspired stylized 3D animation frame. Preserve the specified forms in characters and sets, with painterly wood, stone and silk materials. Use vermilion, mineral blue, jade and small gilt accents. Warm practicals and cool ambient light shape the volume with layered, restrained haze.",
+    "videoEn": "Tang-inspired stylized 3D animation. Preserve facial design, costume silhouettes, material shading and architectural scale between shots. Atmospheric depth shifts naturally with the virtual camera. Existing hair and cloth have believable weight. Keep practical and ambient light coherent across the storyboard action."
+  }
+]

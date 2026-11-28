@@ -2,6 +2,7 @@ import { and, asc, desc, eq, inArray, isNotNull, isNull, lte, or } from 'drizzle
 import { composeCharacterAvatarPrompt, createId, isDramaContentLanguage } from '@dreamloom/script-core'
 import type { DramaContentLanguage } from '@dreamloom/script-core'
 import type { Db } from '../db/index.js'
+import { resolveGenerationArtStyle, type ResolvedArtStyle } from '../art-styles.js'
 import { readDefaultLook } from '../entities/looks.js'
 import {
   AVATAR_COMPOSITION_NOTE,
@@ -281,7 +282,7 @@ export class ImageGenService implements GenJobAdvancer {
     }
   }
 
-  async createJob(dramaId: string, body: unknown): Promise<JobDto> {
+  async createJob(dramaId: string, body: unknown, setImageStyle?: ResolvedArtStyle | null): Promise<JobDto> {
     const b = body as Record<string, unknown>
     if (typeof b !== 'object' || b === null) throw new ImageGenError('INVALID_REQUEST', 'job body must be an object')
     if (typeof b['prompt'] !== 'string' || b['prompt'].length < 1 || b['prompt'].length > 4000) {
@@ -407,7 +408,21 @@ export class ImageGenService implements GenJobAdvancer {
       throw new ImageGenError('INVALID_REQUEST', `provider "${provider.id}" does not support masks`)
     }
 
-    let composedPrompt = brief ? composeImageBrief(brief, rawPrompt, contentLanguage) : undefined
+    const artStyle = setImageStyle !== undefined
+      ? setImageStyle
+      : mode !== 'edit' || brief?.artStyle !== undefined
+        ? await resolveGenerationArtStyle(this.deps.db, dramaId, 'image', {
+          value: brief?.artStyle,
+          rollId: binding?.entity === 'productionImage' ? binding.rollId : undefined,
+          productionShotId: binding?.entity === 'productionShot' ? binding.entityId : undefined,
+          language: contentLanguage,
+        })
+        : undefined
+    const compositionBrief = artStyle && setImageStyle === undefined
+      ? { ...brief, artStyle: artStyle.name }
+      : brief
+    let composedPrompt = compositionBrief ? composeImageBrief(compositionBrief, rawPrompt, contentLanguage) : undefined
+    if (artStyle?.prompt) composedPrompt = `${composedPrompt ?? rawPrompt.trim()}\n${artStyle.prompt}`
     const promptLanguage = composePromptLanguage(contentLanguage)
     if (targetAssetType === 'character_avatar' && mode !== 'edit') {
       composedPrompt = `${composedPrompt ?? rawPrompt.trim()}\n${AVATAR_COMPOSITION_NOTE[promptLanguage]}`

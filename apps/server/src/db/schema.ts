@@ -402,6 +402,20 @@ export const providerSettings = sqliteTable(
   (t) => [index('provider_settings_drama_idx').on(t.dramaId)],
 )
 
+export const artStyles = sqliteTable('art_styles', {
+  id: text('id').notNull(),
+  dramaId: text('dramaId').notNull(),
+  userId: text('userId').notNull(),
+  name: text('name').notNull(),
+  description: text('description').notNull(),
+  film: text('film').notNull(),
+  imagePrompt: text('imagePrompt').notNull(),
+  videoPrompt: text('videoPrompt').notNull(),
+  referenceImage: text('referenceImage'),
+  archived: integer('archived', { mode: 'boolean' }).notNull(),
+  createdAt: integer('createdAt').notNull(),
+}, (table) => [primaryKey({ columns: [table.dramaId, table.userId, table.id] })])
+
 export const IMAGE_GEN_JOB_STATUSES = ['queued', 'running', 'finalizing', 'succeeded', 'failed'] as const
 export type ImageGenJobStatus = (typeof IMAGE_GEN_JOB_STATUSES)[number]
 

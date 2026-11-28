@@ -3,8 +3,8 @@ import { entityImageJobCommand, setImageFields } from '@dreamloom/script-core'
 import type { SetImageKind } from '@dreamloom/script-core'
 import { composePromptLanguage, STORYBOARD_PROMPT_TEXT } from '@dreamloom/agent-runtime/i18n/content-prompt'
 import type { Db } from '../db/index.js'
+import { resolveGenerationArtStyle } from '../art-styles.js'
 import { assets, imageGenJobs, props, sets } from '../db/schema.js'
-import { readDramaSession } from '../storage/script.js'
 import { parseEntityImageBinding } from './binding.js'
 import { ImageGenError } from './errors.js'
 import type { ImageGenService } from './service.js'
@@ -109,12 +109,12 @@ export async function createEntityImageJob(
     }
   }
 
-  const artStyle = (await readDramaSession(db, dramaId)).getProductionSettings().artStyle
+  const artStyle = await resolveGenerationArtStyle(db, dramaId, 'image', { language: contentLanguage })
   return imageGen.createJob(dramaId, {
     ...options,
-    prompt: composeSetImagePrompt(set, kind, artStyle, chinese),
+    prompt: composeSetImagePrompt(set, kind, artStyle?.name, chinese),
     targetAssetType: 'set_image',
     binding: { entity: 'set', entityId, field: setImageFields[kind] },
     ...(referenceAssetIds.length > 0 ? { mode: 'image_to_image', referenceAssetIds, brief: { references } } : {}),
-  })
+  }, artStyle ?? null)
 }
