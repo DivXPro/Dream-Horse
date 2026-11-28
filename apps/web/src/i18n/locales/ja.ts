@@ -381,6 +381,14 @@ export const ja: typeof zhCN = {
       failedWrites: '書き込み失敗 {{count}} 件',
       failedReads: '読み込み失敗 {{count}} 件',
     },
+    todoList: {
+      title: 'タスク計画',
+      progress: '{{completed}} / {{total}} 完了',
+      pending: '未着手',
+      in_progress: '進行中',
+      completed: '完了',
+      incomplete: '未完了',
+    },
     scriptWriteGroup: {
       running: '脚本を入力中 · {{completed}}/{{total}} 件完了',
       summary: '脚本を入力しました · {{scenes}} 場 · {{blocks}} ブロック',

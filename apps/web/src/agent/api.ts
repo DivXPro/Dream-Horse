@@ -95,6 +95,10 @@ export async function getAgentMessages(cfg: AgentClientConfig, sessionId: string
   return request<{ messages: UIMessage[] }>(cfg, `/sessions/${encodeURIComponent(sessionId)}/messages`)
 }
 
+export async function stopAgentTurn(cfg: AgentClientConfig, sessionId: string, turnId: string) {
+  await request<void>(cfg, `/sessions/${encodeURIComponent(sessionId)}/turns/${encodeURIComponent(turnId)}`, { method: 'DELETE' })
+}
+
 /** Ask the server to summarize the stored transcript into a short AI title. */
 export async function generateAgentSessionTitle(cfg: AgentClientConfig, sessionId: string) {
   return request<{ session: AgentSessionDto }>(

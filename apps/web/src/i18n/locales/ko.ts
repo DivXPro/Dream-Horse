@@ -378,6 +378,14 @@ export const ko: typeof zhCN = {
       failedWrites: '쓰기 실패 {{count}}건',
       failedReads: '읽기 실패 {{count}}건',
     },
+    todoList: {
+      title: '작업 계획',
+      progress: '{{completed}} / {{total}} 완료',
+      pending: '대기 중',
+      in_progress: '진행 중',
+      completed: '완료',
+      incomplete: '미완료',
+    },
     scriptWriteGroup: {
       running: '각본 작성 중 · 호출 {{completed}}/{{total}}회 완료',
       summary: '각본 작성 완료 · 장면 {{scenes}}개 · 블록 {{blocks}}개',

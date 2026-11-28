@@ -37,6 +37,27 @@ const userMsg = (id: string, text: string): UIMessage => ({
   parts: [{ type: 'text', text }],
 })
 
+test('Todo List tool results stay out of the transcript', () => {
+  const todos = [
+    { id: 'read', content: '读原文', status: 'completed' },
+    { id: 'translate', content: '续译第 7–9 场', status: 'in_progress' },
+  ]
+  const reply: UIMessage = {
+    id: 'todo-reply',
+    role: 'assistant',
+    parts: [
+      { type: 'text', text: '正在翻译。' },
+      {
+        type: 'tool-write_todos', toolCallId: 'create', state: 'output-available',
+        input: { todos }, output: { todos },
+      },
+    ],
+  }
+  render(<MessageList messages={[reply]} status="ready" />)
+  expect(screen.getByText('正在翻译。')).toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: /任务计划/ })).not.toBeInTheDocument()
+})
+
 test('one script task keeps a live activity line and preserves expanded details across updates', async () => {
   const reply = (moves: number, completed = false): UIMessage => ({
     id: 'task-reply',

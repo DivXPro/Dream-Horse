@@ -12,7 +12,7 @@ import { parseDramaResourceRefPart, parseScriptTaskPart, resourceRefFromProducti
 import type { DramaResourceTarget, EpisodeId } from '@dreamloom/script-core'
 import { parseHash, useHashRoute } from '../router.js'
 import { useAppRuntime } from '../runtime.js'
-import { generateAgentSessionTitle, getAgentMessages, updateAgentSession } from './api.js'
+import { generateAgentSessionTitle, getAgentMessages, stopAgentTurn, updateAgentSession } from './api.js'
 import type { AgentClientConfig, AgentModelSelection, AgentProviderCatalog, AgentSessionDto } from './api.js'
 import { deleteAgentAttachment, listAgentAttachments, uploadAgentAttachment } from './attachment-api.js'
 import type { AgentAttachmentDto, DraftAttachment } from './attachment-api.js'
@@ -20,6 +20,7 @@ import { AttachmentChips } from './AttachmentChips.js'
 import { ChangeCard } from './activity/ChangeCard.js'
 import { ChangeCardGroup } from './activity/ChangeCardGroup.js'
 import type { ScriptTaskInterruption } from './activity/ScriptTaskCard.js'
+import { TodoListCard } from './activity/TodoListCard.js'
 import {
   requestDiff,
   requestHideDiff,
@@ -29,6 +30,7 @@ import { listSessionHistoryBatches } from './history/api.js'
 import type { HistoryBatchSummary } from './history/api.js'
 import { revertBatch } from './history/revert.js'
 import { MessageList } from './MessageList.js'
+import { latestTodoListSnapshot } from './message-activity.js'
 import type { AgentPromptRequest } from './prompt-request.js'
 import { SelectionCard } from './SelectionCard.js'
 import { clearSelectionContext, useSelectionContext } from './selection-context.js'
@@ -268,11 +270,18 @@ function ChatSurface({
   const [scriptRevision, setScriptRevision] = useState(0)
   const [pdfProgress, setPdfProgress] = useState<PdfProgress | null>(null)
   const [taskInterruptions, setTaskInterruptions] = useState<ReadonlyMap<string, ScriptTaskInterruption>>(() => new Map())
+  const activeChatRequest = useRef<Promise<Response> | null>(null)
+  const [stopping, setStopping] = useState(false)
   const chat = useChat({
     messages: initialMessages,
     transport: new DefaultChatTransport({
       api: `${agent.baseUrl}/dramas/${encodeURIComponent(agent.dramaId)}/agent/chat`,
-      fetch: agent.fetchFn as typeof globalThis.fetch,
+      fetch: (input, init) => {
+        const { fetchFn } = agent
+        const response = fetchFn(input, init)
+        activeChatRequest.current = response
+        return response
+      },
       headers: { 'accept-language': i18n.resolvedLanguage ?? i18n.language },
       // ai v7: the return type is `{ body, headers?, credentials?, api? }` and
       // this repo enables exactOptionalPropertyTypes, so spreading the input
@@ -327,6 +336,7 @@ function ChatSurface({
       if (error.message === 'AGENT_TRANSCRIPT_SAVE_FAILED') toast.error(t('agent.chat.saveFailed'))
     },
     onFinish: async ({ message, finishReason, isAbort, isError, isDisconnect }) => {
+      activeChatRequest.current = null
       setPdfProgress(null)
       if ((isAbort || isDisconnect) && message.parts.some((part) => part.type === 'data-script-task')) {
         setTaskInterruptions((previous) => new Map(previous).set(message.id, isAbort ? 'stopped' : 'disconnected'))
@@ -354,7 +364,40 @@ function ChatSurface({
     },
   })
 
-  const busy = chat.status === 'submitted' || chat.status === 'streaming'
+  async function stop() {
+    const pending = activeChatRequest.current
+    if (!pending) {
+      await chat.stop()
+      return
+    }
+    setStopping(true)
+    try {
+      const response = await pending
+      if (activeChatRequest.current !== pending) return
+      const turnId = response.headers.get('x-dreamloom-agent-turn')
+      if (!turnId) {
+        await chat.stop()
+        return
+      }
+      const sessionId = await getSessionId()
+      await stopAgentTurn(agent, sessionId, turnId)
+      await chat.stop()
+      const { messages } = await getAgentMessages(agent, sessionId)
+      chat.setMessages(messages)
+      const last = messages.at(-1)
+      if (last?.role === 'assistant') {
+        activateSession(sessionId)
+        setTaskInterruptions((previous) => new Map(previous).set(last.id, 'stopped'))
+        void listSessionHistoryBatches(agent, agent.dramaId, sessionId).then(setSessionChangeBatches, () => {})
+      }
+    } catch {
+      toast.error(t('agent.chat.connectionError'))
+    } finally {
+      setStopping(false)
+    }
+  }
+
+  const busy = stopping || chat.status === 'submitted' || chat.status === 'streaming'
   const scriptTaskRunning = busy && chat.messages.at(-1)?.parts.some(
     (part) => part.type === 'data-script-task' && parseScriptTaskPart(part)?.data.status === 'running',
   )
@@ -377,6 +420,7 @@ function ChatSurface({
     () => chat.messages.map((message) => withToolResourceRefParts(message, runtime, t, scriptRevision)),
     [chat.messages, runtime, t, scriptRevision],
   )
+  const todoList = useMemo(() => latestTodoListSnapshot(displayedMessages), [displayedMessages])
 
   // ---- 剧本变更卡 ----
   // 变更批次不随消息 part 落库:当前会话先读服务端按 agentMessageId 关联出的
@@ -923,6 +967,13 @@ function ChatSurface({
       />
       {/* Beautiful UI Prompt Bar:输入区在上,附件/发送控制行在下。 */}
       <div className="p-2">
+        {todoList && (
+          <TodoListCard
+            todos={todoList}
+            streaming={chat.status === 'submitted' || chat.status === 'streaming'}
+            className="mb-2"
+          />
+        )}
         <div
           data-testid="pi-composer"
           data-dragging={dragActive ? 'true' : undefined}
@@ -1034,8 +1085,8 @@ function ChatSurface({
               type="button"
               data-testid="pi-send"
               aria-label={busy ? t('agent.chat.stop') : t('agent.chat.send')}
-              disabled={!busy && (modelBlocked || draftsBlocking || deletingKeys.size > 0 || (!input.trim() && readyDrafts.length === 0))}
-              onClick={busy ? () => void chat.stop() : send}
+              disabled={stopping || (!busy && (modelBlocked || draftsBlocking || deletingKeys.size > 0 || (!input.trim() && readyDrafts.length === 0)))}
+              onClick={busy ? () => void stop() : send}
               className={cn(
                 'col-start-3 row-start-2 flex size-7 shrink-0 items-center justify-center rounded-lg bg-foreground text-background transition-[background-color,color,transform] duration-200 enabled:active:scale-[0.94] disabled:bg-muted disabled:text-muted-foreground',
                 !busy && 'enabled:bg-[var(--accent-action,var(--foreground))] enabled:text-[color:var(--accent-on-action,var(--background))]',

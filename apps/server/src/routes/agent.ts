@@ -1,7 +1,9 @@
+import { randomUUID } from 'node:crypto'
+import { once } from 'node:events'
 import { Readable } from 'node:stream'
 import { pipeline } from 'node:stream/promises'
 import { JsonToSseTransformStream, UI_MESSAGE_STREAM_HEADERS } from 'ai'
-import type { UIMessage } from 'ai'
+import type { UIMessage, UIMessageChunk } from 'ai'
 import { eq } from 'drizzle-orm'
 import type { FastifyInstance, FastifyReply } from 'fastify'
 import { CameraAgentError, type CameraAgentCapability, type CameraAgentExecutor, type CameraAgentScope } from '@dreamloom/script-core/camera-agent'
@@ -33,6 +35,23 @@ function agentRequestError(reply: FastifyReply, error: unknown) {
 }
 
 const sessionNotFound = () => new AgentRequestError(404, 'SESSION_NOT_FOUND', 'agent session not found')
+const turnKey = (dramaId: string, userId: string, sessionId: string, turnId: string) =>
+  JSON.stringify([dramaId, userId, sessionId, turnId])
+
+async function deliverEmbeddedStream(reply: FastifyReply, stream: ReadableStream<UIMessageChunk>, disconnected: AbortSignal) {
+  const sse = stream.pipeThrough(new JsonToSseTransformStream())
+  const raw = reply.raw
+  const connected = () => !disconnected.aborted && !raw.destroyed && !raw.writableEnded
+  for await (const chunk of Readable.fromWeb(sse as Parameters<typeof Readable.fromWeb>[0])) {
+    if (!connected() || raw.write(chunk)) continue
+    try {
+      await once(raw, 'drain', { signal: disconnected })
+    } catch (error) {
+      if (connected()) throw error
+    }
+  }
+  if (connected()) raw.end()
+}
 
 export function agentRoutes(
   app: FastifyInstance,
@@ -48,6 +67,17 @@ export function agentRoutes(
     skillsDir: app.agentSkillsDir,
     attachmentLimits: app.agentAttachments.limits,
     ocr: app.ocr,
+  })
+  const embeddedTurns = new Map<string, { stop(): void; disconnect(): void; done: Promise<void> }>()
+  let closing = false
+  app.addHook('preClose', async () => {
+    closing = true
+    const active = [...embeddedTurns.values()]
+    for (const turn of active) {
+      turn.disconnect()
+      turn.stop()
+    }
+    await Promise.allSettled(active.map(({ done }) => done))
   })
 
   const bindCameraStudio = cameraStudio && ((scope: CameraAgentScope): CameraAgentExecutor => {
@@ -326,6 +356,19 @@ export function agentRoutes(
     return reply.code(204).send()
   })
 
+  app.delete<{ Params: { sessionId: string; turnId: string } }>(
+    '/api/dramas/:dramaId/agent/sessions/:sessionId/turns/:turnId',
+    async (request, reply) => {
+      const { dramaId, userId } = requireTenant(request)
+      const { sessionId, turnId } = request.params
+      if (!await sessions.get(dramaId, userId, sessionId)) return agentRequestError(reply, sessionNotFound())
+      const turn = embeddedTurns.get(turnKey(dramaId, userId, sessionId, turnId))
+      turn?.stop()
+      if (turn) await Promise.allSettled([turn.done])
+      return reply.code(204).send()
+    },
+  )
+
   // POST /api/dramas/:dramaId/agent/chat
   // The system's first streaming endpoint: AI SDK UI message stream (SSE).
   // body.context (optional, ≤2000 chars): 前端上报的用户当前操作状态
@@ -375,7 +418,12 @@ export function agentRoutes(
         ...(request.headers.host !== undefined ? { host: request.headers.host } : {}),
         ...(typeof localApiToken === 'string' ? { localApiToken } : {}),
       })
-      await runtime.runChat({
+      if (abort.signal.aborted) return
+      if (closing) return reply.code(503).send()
+      const turnId = randomUUID()
+      const key = turnKey(dramaId, userId, sessionId, turnId)
+      const execution = new AbortController()
+      const done = runtime.runChat({
         ...chat,
         scope: { dramaId, userId, sessionId },
         modelSelection: session.modelSelection,
@@ -383,16 +431,28 @@ export function agentRoutes(
         agentApi,
         listAssets: createAssetCatalog(app.db, dramaId, userId),
         locale: resolveAgentLocale(language),
-        signal: abort.signal,
+        signal: execution.signal,
         ...(bindCameraStudio && principal.actorType === 'user' ? { cameraStudio: bindCameraStudio } : {}),
         onHistoryError: (error) => request.log.error({ err: error }, 'Failed to record Agent script history'),
       }, async (stream) => {
         reply.hijack()
-        reply.raw.writeHead(200, UI_MESSAGE_STREAM_HEADERS)
         started = true
-        const sse = stream.pipeThrough(new JsonToSseTransformStream())
-        await pipeline(Readable.fromWeb(sse as Parameters<typeof Readable.fromWeb>[0]), reply.raw)
+        if (!abort.signal.aborted && !reply.raw.destroyed) {
+          reply.raw.writeHead(200, { ...UI_MESSAGE_STREAM_HEADERS, 'x-dreamloom-agent-turn': turnId })
+          reply.raw.flushHeaders()
+        }
+        await deliverEmbeddedStream(reply, stream, abort.signal)
       })
+      embeddedTurns.set(key, {
+        stop: () => execution.abort(),
+        disconnect: () => reply.raw.destroy(),
+        done,
+      })
+      try {
+        await done
+      } finally {
+        embeddedTurns.delete(key)
+      }
     } catch (error) {
       if (abort.signal.aborted) return
       if (!started) return agentRequestError(reply, error)

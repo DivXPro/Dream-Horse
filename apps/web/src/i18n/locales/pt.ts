@@ -378,6 +378,14 @@ export const pt: typeof zhCN = {
       failedWrites: 'Falhas de gravação: {{count}}',
       failedReads: 'Falhas de leitura: {{count}}',
     },
+    todoList: {
+      title: 'Plano de tarefas',
+      progress: '{{completed}} / {{total}} concluídas',
+      pending: 'Pendente',
+      in_progress: 'Em andamento',
+      completed: 'Concluída',
+      incomplete: 'Incompleta',
+    },
     scriptWriteGroup: {
       running: 'Escrevendo roteiro · {{completed}}/{{total}} chamadas concluídas',
       summary: 'Roteiro escrito · {{scenes}} cenas · {{blocks}} blocos',

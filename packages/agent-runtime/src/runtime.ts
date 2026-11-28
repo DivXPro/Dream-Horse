@@ -1,7 +1,8 @@
-import { createId, SCRIPT_TASK_CONTROL_TOOL } from '@dreamloom/script-core'
+import { isDeepStrictEqual } from 'node:util'
+import { createId, parseScriptTaskPart, SCRIPT_TASK_CONTROL_TOOL, TODO_LIST_TOOL } from '@dreamloom/script-core'
 import type { CameraAgentCapability, CameraAgentExecutor, DramaContentLanguage } from '@dreamloom/script-core'
 import { convertToModelMessages, createUIMessageStream, safeValidateUIMessages, streamText, toUIMessageStream } from 'ai'
-import type { UIMessage, UIMessageChunk } from 'ai'
+import type { TextStreamPart, ToolSet, UIMessage, UIMessageChunk } from 'ai'
 import { resolveAgentAttachmentMessages } from './agent/attachments/message-conversion.js'
 import type { OcrManager } from './agent/attachments/ocr/manager.js'
 import type { PdfProgress } from './agent/attachments/pdf.js'
@@ -14,6 +15,7 @@ import { loadAgentSkillDocument } from './agent/skills.js'
 import { ScriptCommandError } from './agent/script-commands.js'
 import { createScriptRunner } from './agent/script-runner.js'
 import { attachScriptTaskToTranscript, createScriptTaskTurn } from './agent/script-task.js'
+import { createTodoListTool } from './agent/todo-list.js'
 import { withStoryboardLightingReview } from './agent/storyboard-lighting-review.js'
 import { apiValue } from './agent/tools/api.js'
 import type { AgentApi } from './agent/tools/api.js'
@@ -30,6 +32,7 @@ export type AgentSessionScope = AttachmentScope
 export interface AgentTranscriptStore {
   getMessages(dramaId: string, userId: string, sessionId: string): Promise<UIMessage[] | null>
   putMessages(dramaId: string, userId: string, sessionId: string, messages: UIMessage[]): Promise<boolean>
+  updateAssistantMessage?(dramaId: string, userId: string, sessionId: string, message: UIMessage): Promise<boolean>
 }
 
 export type AgentRuntimeOptions = {
@@ -84,6 +87,23 @@ export function selectAgentModel(config: AgentLlmEnvConfig, selection?: AgentMod
 const invalidMessage = (message: string) => new AgentRequestError(400, 'INVALID_BODY', message)
 const MODEL_RESPONSE_TIMEOUT_MS = 60_000
 const MODEL_TIMEOUT_CHUNK = { type: 'error', errorText: 'AGENT_MODEL_TIMEOUT' } as const
+const TRANSCRIPT_SAVE_ERROR = { type: 'error', errorText: 'AGENT_TRANSCRIPT_SAVE_FAILED' } as const
+
+function stepCheckpoint() {
+  let release!: () => void
+  const saved = new Promise<void>((resolve) => { release = resolve })
+  return { saved, release }
+}
+
+function interruptSavedScriptTask(message: UIMessage) {
+  const index = message.parts.findIndex((part) => parseScriptTaskPart(part)?.data.status === 'running')
+  const task = parseScriptTaskPart(message.parts[index])
+  if (!task) return undefined
+  const { currentTool: _currentTool, ...data } = task.data
+  const parts = message.parts.slice()
+  parts[index] = { ...task, data: { ...data, status: 'incomplete', activeCount: 0 } }
+  return { ...message, parts }
+}
 
 /** The host resolves and authorizes the scope before invoking the runtime. */
 export function createAgentRuntime(options: AgentRuntimeOptions) {
@@ -190,6 +210,24 @@ export function createAgentRuntime(options: AgentRuntimeOptions) {
       const autoStoryboard = isAutoStoryboardRequest(userMessage.parts)
       const controller = new AbortController()
       const signal = input.signal ? AbortSignal.any([input.signal, controller.signal]) : controller.signal
+      let checkpoint = sessions.updateAssistantMessage ? stepCheckpoint() : undefined
+      if (checkpoint) signal.addEventListener('abort', () => checkpoint?.release(), { once: true })
+      let lastCheckpoint: UIMessage | undefined
+      let saveFailed = false
+      async function persist(messages: UIMessage[]) {
+        const response = messages.at(-1)!
+        if (lastCheckpoint && isDeepStrictEqual(lastCheckpoint, response)) return
+        const saved = lastCheckpoint && sessions.updateAssistantMessage
+          ? await sessions.updateAssistantMessage(dramaId, userId, sessionId, response)
+          : await sessions.putMessages(dramaId, userId, sessionId, messages)
+        if (!saved) throw new Error('Agent transcript is no longer available at the loaded version')
+        if (sessions.updateAssistantMessage) lastCheckpoint = response
+      }
+      function failSave(error: unknown) {
+        saveFailed = true
+        console.error('[agent] transcript commit failed:', sessionId, error instanceof Error ? error.cause ?? error : error)
+        controller.abort()
+      }
       const modelTimeout = new DOMException('Agent model response timed out', 'TimeoutError')
       const modelTimedOut = () => controller.signal.reason === modelTimeout
       let modelTimer: ReturnType<typeof setTimeout> | undefined
@@ -208,6 +246,7 @@ export function createAgentRuntime(options: AgentRuntimeOptions) {
         ...createTools({ ...input, ...(autoStoryboard && { storyboardReview: { provider, modelId, signal } }) }, agentMessageId, instruction, cameraStudio, (progress) => reportPdfProgress?.(progress)),
         ...(cameraPreview && { preview_camera_studio_frames: cameraPreview.tool }),
         [SCRIPT_TASK_CONTROL_TOOL]: scriptTask.tool,
+        ...(checkpoint && { [TODO_LIST_TOOL]: createTodoListTool(locale) }),
       }
       // Supply the packaged instructions before the first model step, including on retry.
       const storyboardGuides = autoStoryboard
@@ -235,10 +274,22 @@ export function createAgentRuntime(options: AgentRuntimeOptions) {
             if (preview) return { messages: [...initialMessages, ...responseMessages, preview] }
           },
         }),
-        stopWhen: ({ steps }) => steps.length >= stepLimit + (scriptTask.started() ? 2 : 0),
+        stopWhen: ({ steps }) => {
+          const todoSteps = steps.filter(({ toolCalls }) =>
+            toolCalls.length > 0 && toolCalls.every(({ toolName }) => toolName === TODO_LIST_TOOL),
+          ).length
+          return steps.length >= stepLimit + (scriptTask.started() ? 2 : 0) + Math.min(todoSteps, stepLimit)
+        },
         abortSignal: signal,
         maxRetries: 2,
         streamRetries: 2,
+        ...(checkpoint && {
+          onStepEnd: async () => {
+            if (signal.aborted) return
+            await checkpoint?.saved
+            if (!signal.aborted) checkpoint = stepCheckpoint()
+          },
+        }),
         onLanguageModelCallStart: refreshModelTimer,
         onLanguageModelCallEnd: clearModelTimer,
         onChunk: ({ chunk }) => {
@@ -247,12 +298,19 @@ export function createAgentRuntime(options: AgentRuntimeOptions) {
         onError: ({ error }) => console.error('[agent] chat stream error:', cameraPreview?.hasFrames
           ? (error instanceof Error ? error.name : 'Camera preview request failed') : error),
       })
-      let commit: Promise<void> | undefined
       let completedMessages: UIMessage[] | undefined
       let interrupted = false
+      let abortForwarded = false
       let finish: Extract<UIMessageChunk, { type: 'finish' }> | undefined
+      type ModelPart = TextStreamPart<ToolSet>
+      const modelStream = checkpoint ? result.stream.pipeThrough(new TransformStream<ModelPart, ModelPart>({
+        transform(part, output) {
+          if (part.type === 'finish-step' && part.finishReason === 'error') checkpoint?.release()
+          else output.enqueue(part)
+        },
+      })) : result.stream
       const stream = toUIMessageStream({
-        stream: result.stream,
+        stream: modelStream,
         tools,
         originalMessages: turn,
         generateMessageId: () => agentMessageId,
@@ -263,55 +321,87 @@ export function createAgentRuntime(options: AgentRuntimeOptions) {
         },
       }).pipeThrough(new TransformStream<UIMessageChunk, UIMessageChunk>({
         transform(chunk, output) {
-          if (modelTimedOut()) return
+          if (modelTimedOut() || saveFailed) return
           if (chunk.type === 'finish') finish = chunk
           else {
             if (chunk.type === 'error' || chunk.type === 'abort') {
               interrupted = true
               for (const part of scriptTask.interrupt()) output.enqueue(part)
             }
+            if (checkpoint && chunk.type === 'error' && input.signal?.aborted) return
+            if (chunk.type === 'abort') abortForwarded = true
+            const stepBoundary = checkpoint !== undefined && chunk.type === 'finish-step'
+            if (stepBoundary && interrupted) {
+              checkpoint?.release()
+              return
+            }
             const activity = scriptTask.observe(chunk)
-            for (const part of activity) if (part.type === 'data-script-task-tool') output.enqueue(part)
+            for (const part of activity) if (part.type === 'data-script-task-tool' || stepBoundary) output.enqueue(part)
             output.enqueue(chunk)
-            for (const part of activity) if (part.type === 'data-script-task') output.enqueue(part)
+            if (!stepBoundary) for (const part of activity) if (part.type === 'data-script-task') output.enqueue(part)
           }
         },
         flush(output) {
           for (const part of scriptTask.interrupt()) output.enqueue(part)
-          if (modelTimedOut()) {
-            output.enqueue(MODEL_TIMEOUT_CHUNK)
-            return
-          }
-          if (completedMessages && finish && !signal.aborted) {
-            const finishChunk = finish
-            const messages = attachScriptTaskToTranscript(completedMessages, agentMessageId, scriptTask.transcriptParts())
-            commit = sessions.putMessages(dramaId, userId, sessionId, messages).then((saved) => {
-              if (!saved) throw new Error('Agent transcript is no longer available at the loaded version')
-              output.enqueue(finishChunk)
-            }).catch((error: unknown) => {
-              console.error('[agent] transcript commit failed:', sessionId, error instanceof Error ? error.cause ?? error : error)
-              if (!signal.aborted) output.enqueue({ type: 'error', errorText: 'AGENT_TRANSCRIPT_SAVE_FAILED' })
-            })
-            return commit
-          }
-          if (!interrupted && !signal.aborted) output.enqueue({ type: 'error', errorText: 'An error occurred.' })
         },
       }))
-      try {
-        await consume(createUIMessageStream({
-          execute({ writer }) {
-            reportPdfProgress = (progress) => {
-              if (!signal.aborted) writer.write({ type: 'data-pdf-progress', data: progress, transient: true })
+      const uiStream = createUIMessageStream({
+        execute({ writer }) {
+          reportPdfProgress = (progress) => {
+            if (!signal.aborted) writer.write({ type: 'data-pdf-progress', data: progress, transient: true })
+          }
+          writer.merge(stream)
+        },
+        ...(checkpoint && {
+          originalMessages: turn,
+          generateId: () => agentMessageId,
+          async onStepEnd({ messages }) {
+            try {
+              if (!saveFailed) await persist(messages)
+            } catch (error) {
+              failSave(error)
+            } finally {
+              checkpoint?.release()
             }
-            writer.merge(stream)
           },
-          onError: () => modelTimedOut() ? MODEL_TIMEOUT_CHUNK.errorText : 'An error occurred.',
-        }))
+        }),
+        onError: () => modelTimedOut() ? MODEL_TIMEOUT_CHUNK.errorText : 'An error occurred.',
+      })
+      try {
+        await consume(uiStream.pipeThrough(new TransformStream<UIMessageChunk, UIMessageChunk>({
+          transform(chunk, output) {
+            if (!saveFailed) output.enqueue(chunk)
+          },
+          async flush(output) {
+            if (completedMessages && finish && !signal.aborted) {
+              try {
+                await persist(attachScriptTaskToTranscript(completedMessages, agentMessageId, scriptTask.transcriptParts()))
+                output.enqueue(finish)
+                return
+              } catch (error) {
+                failSave(error)
+              }
+            } else if (lastCheckpoint && sessions.updateAssistantMessage && !saveFailed) {
+              const incomplete = interruptSavedScriptTask(lastCheckpoint)
+              if (incomplete) {
+                try {
+                  const saved = await sessions.updateAssistantMessage(dramaId, userId, sessionId, incomplete)
+                  if (!saved) throw new Error('Agent checkpoint is no longer available')
+                } catch (error) {
+                  failSave(error)
+                }
+              }
+            }
+            if (saveFailed) output.enqueue(TRANSCRIPT_SAVE_ERROR)
+            else if (modelTimedOut()) output.enqueue(MODEL_TIMEOUT_CHUNK)
+            else if (checkpoint && input.signal?.aborted && !abortForwarded) output.enqueue({ type: 'abort' })
+            else if (!interrupted && !signal.aborted) output.enqueue({ type: 'error', errorText: 'An error occurred.' })
+          },
+        })))
       } finally {
         clearModelTimer()
         controller.abort()
         cameraPreview?.clear()
-        await commit
       }
     })
   }

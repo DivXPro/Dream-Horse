@@ -380,6 +380,14 @@ export const en: typeof zhCN = {
       failedWrites: 'Failed writes: {{count}}',
       failedReads: 'Failed reads: {{count}}',
     },
+    todoList: {
+      title: 'Task plan',
+      progress: '{{completed}} / {{total}} completed',
+      pending: 'Pending',
+      in_progress: 'In progress',
+      completed: 'Completed',
+      incomplete: 'Incomplete',
+    },
     scriptWriteGroup: {
       running: 'Writing script · {{completed}}/{{total}} calls completed',
       summary: 'Script written · {{scenes}} scenes · {{blocks}} blocks',

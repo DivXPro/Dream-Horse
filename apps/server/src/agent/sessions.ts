@@ -1,4 +1,4 @@
-import { and, asc, desc, eq } from 'drizzle-orm'
+import { and, asc, desc, eq, exists } from 'drizzle-orm'
 import { createId } from '@dreamloom/script-core'
 import type { UIMessage } from 'ai'
 import type { AgentModelSelection } from '@dreamloom/agent-runtime'
@@ -221,6 +221,27 @@ export class AgentSessionsStore {
       ])
       if (saved || version !== undefined) return saved
     }
+  }
+
+  async updateAssistantMessage(dramaId: string, userId: string, sessionId: string, message: UIMessage): Promise<boolean> {
+    const session = await this.getRow(dramaId, userId, sessionId)
+    if (!session || message.role !== 'assistant') return false
+    const messageScope = and(
+      eq(agentMessages.id, message.id),
+      eq(agentMessages.sessionId, sessionId),
+      eq(agentMessages.role, 'assistant'),
+    )
+    const updateVersion = this.db.update(agentSessions)
+      .set({ updatedAt: Math.max(this.now(), session.updatedAt + 1) })
+      .where(and(
+        this.sessionScope(dramaId, userId, sessionId),
+        eq(agentSessions.updatedAt, session.updatedAt),
+        exists(this.db.select({ id: agentMessages.id }).from(agentMessages).where(messageScope)),
+      ))
+      .returning({ id: agentSessions.id })
+    return writeDbBatch(this.db, updateVersion, [
+      this.db.update(agentMessages).set({ partsJson: message.parts, metadataJson: message.metadata ?? null }).where(messageScope),
+    ])
   }
 
   private sessionScope(dramaId: string, userId: string, sessionId: string) {
