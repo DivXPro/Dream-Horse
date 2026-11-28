@@ -43,6 +43,8 @@ describe('WorldbuildingSettingCard 只读卡片与弹窗编辑', () => {
     expect(trigger).toHaveTextContent('大陆编年史')
     expect(trigger).toHaveTextContent('短内容')
     expect(trigger).toHaveAttribute('aria-haspopup', 'dialog')
+    expect(screen.getByText('短内容')).toHaveClass('line-clamp-5')
+    expect(screen.getByText('短内容')).toHaveClass('min-h-25')
     expect(screen.queryByLabelText('设定内容')).not.toBeInTheDocument()
   })
 

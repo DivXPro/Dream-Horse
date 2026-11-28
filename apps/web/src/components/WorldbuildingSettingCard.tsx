@@ -31,7 +31,7 @@ export function WorldbuildingSettingPreview({ name, content }: Pick<Worldbuildin
         <span className="truncate font-heading text-[15px] leading-5 font-semibold">{name}</span>
         <CaretRight aria-hidden="true" className="size-3.5 shrink-0 text-muted-foreground group-hover/open:text-foreground group-focus-visible/open:text-foreground rtl:rotate-180" />
       </span>
-      <span className="line-clamp-3 text-[13px] leading-5 wrap-anywhere whitespace-pre-wrap text-muted-foreground">
+      <span className="line-clamp-5 min-h-25 text-[13px] leading-5 wrap-anywhere whitespace-pre-wrap text-muted-foreground">
         {preview || t('worldbuilding.card.placeholder')}
       </span>
     </span>
