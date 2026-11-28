@@ -241,17 +241,31 @@ describe('ResourceChangeCard', () => {
     expect(screen.getByText('没有可清空的分镜')).toBeInTheDocument()
   })
 
-  test('a failed job surfaces the server error with destructive styling', () => {
+  test('a failed image job overrides a legacy video resource label', () => {
     render(
       <ResourceChangeCard
         part={write('get_job_status', {
+          input: { kind: 'image', jobId: 'imgjob_1' },
           output: { found: true, status: 'failed', error: { code: 'E_GPU', message: 'GPU quota exhausted' } },
           toolMetadata: { impact: 'write', resource: 'video-job' },
         })}
       />,
     )
-    expect(screen.getByText('视频操作失败')).toBeInTheDocument()
+    expect(screen.getByText('图片操作失败')).toBeInTheDocument()
     expect(screen.getByText('错误:GPU quota exhausted')).toBeInTheDocument()
     expect(screen.getByRole('button').className).toContain('text-destructive')
+  })
+
+  test('a failed video job uses the video resource', () => {
+    render(
+      <ResourceChangeCard
+        part={write('get_job_status', {
+          input: { kind: 'video', jobId: 'vidjob_1' },
+          output: { found: true, status: 'failed', error: { code: 'E_VIDEO', message: 'render failed' } },
+          toolMetadata: { impact: 'write' },
+        })}
+      />,
+    )
+    expect(screen.getByText('视频操作失败')).toBeInTheDocument()
   })
 })

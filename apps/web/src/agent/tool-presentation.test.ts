@@ -131,10 +131,17 @@ describe('tool summaries', () => {
     })
   })
 
-  test('attachment read reports the total character count', () => {
-    expect(summarizeTool(part({ type: 'tool-read_attachment', output: { content: '正文', totalChars: 42 } }))).toEqual({
+  test('attachment read reports the returned and total character counts', () => {
+    expect(summarizeTool(part({ type: 'tool-read_attachment', output: { content: '正文', returnedChars: 2, totalChars: 42 } }))).toEqual({
       key: 'agent.toolSummary.attachmentRead',
-      params: { count: 42 },
+      params: { count: 2, total: 42 },
+    })
+  })
+
+  test('counts Unicode characters in earlier attachment results', () => {
+    expect(summarizeTool(part({ type: 'tool-read_attachment', output: { content: '甲🙂', totalChars: 42 } }))).toEqual({
+      key: 'agent.toolSummary.attachmentRead',
+      params: { count: 2, total: 42 },
     })
   })
 

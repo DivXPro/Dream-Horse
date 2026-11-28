@@ -47,6 +47,8 @@ Maintain relationship graph edges directly with tools: upsert_character_relation
 
 ## Importing Plain-Text Screenplays
 
+For a full screenplay import from a PDF or a text attachment that needs chunked reads, start an `import` task with `manage_script_task` before calling `read_attachment` by attachment ID. Process each chunk and continue until `nextOffset` is `null` for every source attachment. Carry any unfinished scene or line into the next chunk and preserve the full text in order. If a read fails or the task is interrupted, report the imported range and what remains. Call `finish` once the sources are fully read and the writes are complete.
+
 When a user pastes a plain-text screenplay and asks to convert it into the system format:
 
 1. **Read the entire screenplay before acting**: Split scenes by their headings (interior/exterior + set + time), and identify each line's role—action, character name, parenthetical, dialogue, or transition. If the formatting is confusing, confirm uncertainties with the user first rather than guessing.

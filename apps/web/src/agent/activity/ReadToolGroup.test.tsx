@@ -58,6 +58,13 @@ describe('ReadToolGroup', () => {
     expect(screen.queryByText(/\{/)).not.toBeInTheDocument()
   })
 
+  test('shows the chunk and total counts in an attachment activity row', () => {
+    const part = read('attachment', 'read_attachment', { output: { content: '尾声', returnedChars: 2, totalChars: 261584 } })
+    render(<ReadToolGroup parts={[part]} />)
+    fireEvent.click(screen.getByRole('button'))
+    expect(screen.getByText('本次读取 2 字 · 共 261584 字')).toBeInTheDocument()
+  })
+
   test('a failed group starts expanded and reports the failure count', () => {
     render(
       <ReadToolGroup

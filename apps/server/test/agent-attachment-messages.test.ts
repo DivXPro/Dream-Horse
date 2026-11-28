@@ -125,6 +125,7 @@ test('native conversion uses the database MIME and verifies PDF signatures', asy
   const pdf = await uploadedFixture('doc.pdf', 'application/pdf', Buffer.from('%PDF-1.4\n1 0 obj\n<<>>\nendobj\n%%EOF'))
   const pdfResult = await resolveAgentAttachmentMessages(pdf.messages, { ...pdf.options, nativeFileMediaTypes: ['application/pdf'] })
   expect(pdfResult[0]?.parts[0]).toMatchObject({ type: 'file', mediaType: 'application/pdf', url: expect.stringMatching(/^data:application\/pdf;base64,/) })
+  expect(pdfResult[0]?.parts[1]).toMatchObject({ type: 'text', text: expect.stringContaining(pdf.row.id) })
 
   const badPdf = await uploadedFixture('fake.pdf', 'application/pdf', Buffer.from('not a pdf'))
   await expect(resolveAgentAttachmentMessages(badPdf.messages, { ...badPdf.options, nativeFileMediaTypes: ['application/pdf'] })).rejects.toMatchObject({ code: 'ATTACHMENT_INVALID_CONTENT' })

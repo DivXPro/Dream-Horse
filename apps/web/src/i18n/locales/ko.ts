@@ -517,7 +517,7 @@ export const ko: typeof zhCN = {
       worldbuildingSettings: '세계관 설정 {{count}}개',
       assets: '에셋 {{count}}개',
       attachments: '첨부 파일 {{count}}개',
-      attachmentRead: '{{count}}자 읽음',
+      attachmentRead: '이번에 {{count}}자 읽음 · 총 {{total}}자',
       preferencesRead: '환경설정 {{count}}개 읽음',
       jobSubmitted: '작업 제출 완료 · {{jobId}}',
       jobSubmittedWithStatus: '작업 제출 완료 · {{jobId}} ({{status}})',
@@ -1015,7 +1015,7 @@ export const ko: typeof zhCN = {
     card: {
       deleteAria: '{{name}} 삭제',
       openAria: '{{name}} 보기',
-      open: '전체 설정 보기',
+      reorderAria: '{{name}}을 끌어서 순서 변경',
       contentAria: '설정 내용',
       placeholder: '세계관 설정의 세부 내용을 추가하세요…',
       eyebrow: '세계관 메모',

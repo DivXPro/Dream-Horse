@@ -517,7 +517,7 @@ export const pt: typeof zhCN = {
       worldbuildingSettings: '{{count}} elementos de construção de mundo',
       assets: '{{count}} arquivos',
       attachments: '{{count}} anexos',
-      attachmentRead: 'Leu {{count}} caracteres',
+      attachmentRead: 'Leu {{count}} caracteres · {{total}} no total',
       preferencesRead: 'Leu {{count}} preferências',
       jobSubmitted: 'Enviou a tarefa {{jobId}}',
       jobSubmittedWithStatus: 'Enviou a tarefa {{jobId}} ({{status}})',
@@ -1015,7 +1015,7 @@ export const pt: typeof zhCN = {
     card: {
       deleteAria: 'Excluir {{name}}',
       openAria: 'Ver {{name}}',
-      open: 'Ver elemento completo',
+      reorderAria: 'Arraste para reordenar {{name}}',
       contentAria: 'Conteúdo do elemento',
       placeholder: 'Adicione detalhes sobre este elemento do mundo…',
       eyebrow: 'NOTA SOBRE O MUNDO',

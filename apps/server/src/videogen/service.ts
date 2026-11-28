@@ -63,6 +63,7 @@ export type JobDto = {
 }
 
 function toDto(row: JobRow): JobDto {
+  const failed = row.status === 'failed'
   return {
     id: row.id,
     dramaId: row.dramaId,
@@ -72,7 +73,7 @@ function toDto(row: JobRow): JobDto {
     request: row.requestJson,
     assetIds: (row.assetIdsJson as string[] | null) ?? null,
     lastFrameAssetId: row.lastFrameAssetId ?? null,
-    error: row.errorCode ? { code: row.errorCode, message: row.errorMessage ?? '' } : null,
+    error: failed && row.errorCode ? { code: row.errorCode, message: row.errorMessage ?? '' } : null,
     createdAt: row.createdAt,
     updatedAt: row.updatedAt,
   }

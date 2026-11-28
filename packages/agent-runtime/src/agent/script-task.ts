@@ -13,11 +13,14 @@ import { z } from 'zod'
 import { pick } from '../i18n/localized.js'
 import type { AgentLocale } from '../i18n/locale.js'
 import { ScriptCommandError } from './script-commands.js'
+import { DEFAULT_ATTACHMENT_READ_LENGTH } from './tools/attachments.js'
+import type { AttachmentReadProgress } from './tools/attachments.js'
 
 const inputSchema = z.object({
   action: z.enum(['start', 'finish']),
   kind: scriptTaskKindSchema.optional(),
   episodeLabel: scriptTaskEpisodeLabelSchema.optional(),
+  sourceAttachmentIds: z.array(z.string().min(1)).min(1).optional(),
   taskId: z.string().min(1).optional(),
 })
 
@@ -26,6 +29,8 @@ type TaskPart = ScriptTaskPart | ScriptTaskToolPart
 type ScriptTaskTurn = {
   tool: Tool<z.infer<typeof inputSchema>, { taskId: string }>
   started(): boolean
+  importAttachmentReads(): Map<string, AttachmentReadProgress> | undefined
+  importReadChunks(): number
   observe(chunk: UIMessageChunk): TaskPart[]
   interrupt(): ScriptTaskPart[]
   transcriptParts(): TaskPart[]
@@ -38,7 +43,7 @@ function asRecord(value: unknown): Record<string, unknown> | undefined {
 
 function countResult(counts: ScriptTaskCounts, name: ScriptTaskActivity, result: unknown, failed: boolean) {
   const output = asRecord(result)
-  if (failed || output?.error) {
+  if (failed || output?.error || (name === 'read_attachment' && typeof output?.code === 'string')) {
     counts.failedCalls++
     if (!isScriptTaskRead(name)) counts.failedWriteCalls++
     return
@@ -62,7 +67,7 @@ function countResult(counts: ScriptTaskCounts, name: ScriptTaskActivity, result:
   }
 }
 
-export function createScriptTaskTurn(locale: AgentLocale): ScriptTaskTurn {
+export function createScriptTaskTurn(locale: AgentLocale, attachedSourceIds: readonly string[] = []): ScriptTaskTurn {
   let task: { id: string; startToolCallId: string; kind: TaskData['kind']; episodeLabel?: string } | undefined
   let finishToolCallId: string | undefined
   let finishReceived = false
@@ -70,11 +75,30 @@ export function createScriptTaskTurn(locale: AgentLocale): ScriptTaskTurn {
   const active = new Map<string, ScriptTaskActivity>()
   const links = new Map<string, ScriptTaskToolPart>()
   const counts = emptyScriptTaskCounts()
+  const attachmentReads = new Map<string, AttachmentReadProgress>()
+
+  function unfinishedAttachments(): string[] {
+    return Array.from(attachmentReads, ([id, { offset, totalChars, failedPages }]) => {
+      if (failedPages?.length) {
+        return pick({
+          'zh-CN': `${id}（第 ${failedPages.join('、')} 页未能识别）`,
+          en: `${id} (unrecognized pages: ${failedPages.join(', ')})`,
+        }, locale)
+      }
+      if (totalChars === undefined || offset < totalChars) {
+        return pick({
+          'zh-CN': `${id}（下一个未读位置 ${offset}）`,
+          en: `${id} (next unread offset ${offset})`,
+        }, locale)
+      }
+      return ''
+    }).filter(Boolean)
+  }
 
   const control = tool({
     description: pick({
-      'zh-CN': '用一张执行卡跟踪剧本导入、批量续译或跨场整理。确定需要批量落稿时，先单独调用 start，传入 kind 和可选的剧集标题，等待 taskId 后再读稿和写入。完成全部业务操作后，单独调用 finish 并传入 taskId。普通读取、单处修改和分镜制作无需开启任务。',
-      en: 'Track a script import, translation, or multi-scene reorganization in one activity card. Once batch edits are needed, call start alone with kind and an optional episode label, then wait for its taskId before reading or writing. Call finish alone with that taskId after all work is done. Skip for standalone reads, single edits, and storyboard work.',
+      'zh-CN': '用一张执行卡跟踪剧本导入、批量续译或跨场整理。先单独调用 start，传入 kind 和可选的剧集标题，等待 taskId 后再读稿和写入。导入默认完整读取当前消息里的 PDF 和需分段的文本附件。若用户只选了其中一些附件，或指定了历史附件，用 sourceAttachmentIds 列出全部导入源。完成后单独调用 finish 并传入 taskId。普通读取、单处修改和分镜制作无需开启任务。',
+      en: 'Track a script import, translation, or multi-scene reorganization. Call start alone with kind and an optional episode label, then wait for its taskId before reading or writing. Full imports default to the PDFs and text attachments requiring chunked reads in the current message. Set sourceAttachmentIds to the full list of sources if the user selected specific attachments or files from earlier messages. Call finish alone with taskId after all work is done. Skip for standalone reads, single edits, and storyboard work.',
     }, locale),
     inputSchema,
     execute: (input, { toolCallId }) => {
@@ -87,10 +111,20 @@ export function createScriptTaskTurn(locale: AgentLocale): ScriptTaskTurn {
           kind: input.kind,
           ...(input.episodeLabel ? { episodeLabel: input.episodeLabel } : {}),
         }
+        if (input.kind === 'import') {
+          for (const id of input.sourceAttachmentIds ?? attachedSourceIds) attachmentReads.set(id, { offset: 0 })
+        }
         return { taskId: task.id }
       }
       if (!task || task.id !== input.taskId || finishToolCallId) {
         throw new ScriptCommandError('No open script task matches this task ID.')
+      }
+      const unfinished = unfinishedAttachments()
+      if (unfinished.length > 0) {
+        throw new ScriptCommandError(pick({
+          'zh-CN': `附件尚未完整读取。请继续读取 ${unfinished.join('、')}，如无法读取，请说明原因并保留未完成状态。`,
+          en: `Attachments are not fully read. Continue reading ${unfinished.join(', ')}. If a source cannot be read, report the reason and leave the task incomplete.`,
+        }, locale))
       }
       finishToolCallId = toolCallId
       return { taskId: task.id }
@@ -156,6 +190,11 @@ export function createScriptTaskTurn(locale: AgentLocale): ScriptTaskTurn {
         return endCall(chunk.toolCallId, undefined, true) ? summary() : []
       case 'finish-step':
         if (!finishReceived || active.size > 0) return []
+        if (unfinishedAttachments().length > 0) {
+          finishToolCallId = undefined
+          finishReceived = false
+          return []
+        }
         status = counts.failedCalls > 0 ? 'completed_with_errors' : 'completed'
         return summary()
       default:
@@ -166,6 +205,11 @@ export function createScriptTaskTurn(locale: AgentLocale): ScriptTaskTurn {
   return {
     tool: control,
     started: () => task !== undefined,
+    importAttachmentReads: () => task?.kind === 'import' && (status === undefined || status === 'running')
+      ? attachmentReads
+      : undefined,
+    importReadChunks: () => Array.from(attachmentReads.values())
+      .reduce((total, { offset }) => total + Math.ceil(offset / DEFAULT_ATTACHMENT_READ_LENGTH), 0),
     observe,
     interrupt() {
       if (status !== 'running') return []

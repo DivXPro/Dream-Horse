@@ -1,7 +1,7 @@
 import '@testing-library/jest-dom/vitest'
 import { expect, test, vi } from 'vitest'
 import { DndContext, PointerSensor, useSensor, useSensors } from '@dnd-kit/core'
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { WorldbuildingSettingCard } from '../src/components/WorldbuildingSettingCard.js'
 
 const setting = { id: 'world_a', name: '核心规则', content: '愿望有代价', sortOrder: 0, createdAt: 1 }
@@ -23,25 +23,21 @@ function firePointer(target: Element | Document, type: 'pointerdown' | 'pointerm
   fireEvent(target, event)
 }
 
-test('read-only title, invisible header handle and plain textarea inside the editor', async () => {
+test('read-only title and plain textarea inside the editor', async () => {
   renderCard()
   expect(screen.getByText('核心规则')).toBeInTheDocument()
   expect(screen.queryByDisplayValue('核心规则')).not.toBeInTheDocument()
-  expect(screen.queryByLabelText('拖拽核心规则排序')).not.toBeInTheDocument()
-  const header = screen.getByText('核心规则').closest('[data-slot="card-header"]')!
-  expect(header).toHaveClass('cursor-grab')
 
   const content = await openEditor()
   expect(content).toHaveClass('border-0', 'bg-transparent', 'shadow-none', 'focus-visible:ring-0')
   expect(content).not.toHaveClass('text-muted-foreground')
 })
 
-test('card header holds only the read-only title and the delete action lives outside it', () => {
+test('the drag and delete buttons are separate from the editor trigger', () => {
   renderCard()
-  const header = screen.getByText('核心规则').closest('[data-slot="card-header"]')!
-  expect(header).not.toContainElement(screen.getByRole('button', { name: '删除核心规则' }))
-  expect(within(header).queryAllByRole('button')).toHaveLength(0)
-  expect(within(header).getByText('核心规则')).toBeInTheDocument()
+  const trigger = screen.getByRole('button', { name: '查看核心规则' })
+  expect(trigger).not.toContainElement(screen.getByRole('button', { name: '拖动核心规则排序' }))
+  expect(trigger).not.toContainElement(screen.getByRole('button', { name: '删除核心规则' }))
 })
 
 test('content autosaves after the debounce and metadata stays unchanged', async () => {
@@ -54,7 +50,7 @@ test('content autosaves after the debounce and metadata stays unchanged', async 
   )
 })
 
-test('opening the preview does not start drag', () => {
+test('pointer sorting starts from the handle and not from the editor trigger', () => {
   const onChange = vi.fn()
   const onDragStart = vi.fn()
   function Harness() {
@@ -73,9 +69,21 @@ test('opening the preview does not start drag', () => {
   firePointer(document, 'pointermove', { clientX: 8, clientY: 0, pointerId: 1 })
   firePointer(document, 'pointerup', { clientX: 8, clientY: 0, pointerId: 1 })
   expect(onDragStart).not.toHaveBeenCalled()
+
+  const handle = screen.getByRole('button', { name: '拖动核心规则排序' })
+  firePointer(handle, 'pointerdown', { clientX: 0, clientY: 0, pointerId: 2 })
+  firePointer(document, 'pointermove', { clientX: 8, clientY: 0, pointerId: 2 })
+  expect(onDragStart).toHaveBeenCalledOnce()
+  vi.useFakeTimers()
+  try {
+    firePointer(document, 'pointerup', { clientX: 8, clientY: 0, pointerId: 2 })
+    vi.runOnlyPendingTimers()
+  } finally {
+    vi.useRealTimers()
+  }
 })
 
-test('delete button stops pointer propagation and does not start drag', () => {
+test('delete button invokes deletion without starting a drag', () => {
   const onDelete = vi.fn()
   const onDragStart = vi.fn()
   function Harness() {

@@ -250,8 +250,10 @@ export function summarizeTool(part: ToolPart): LocalizedText | null {
     return { key: 'agent.toolSummary.attachments', params: { count: o['attachments'].length } }
   if (Array.isArray(o['preferences']))
     return { key: 'agent.toolSummary.preferencesRead', params: { count: o['preferences'].length } }
-  if (typeof o['content'] === 'string' && typeof o['totalChars'] === 'number')
-    return { key: 'agent.toolSummary.attachmentRead', params: { count: o['totalChars'] } }
+  if (typeof o['content'] === 'string' && typeof o['totalChars'] === 'number') {
+    const count = typeof o['returnedChars'] === 'number' ? o['returnedChars'] : Array.from(o['content']).length
+    return { key: 'agent.toolSummary.attachmentRead', params: { count, total: o['totalChars'] } }
+  }
   if (typeof o['jobId'] === 'string') {
     return typeof o['status'] === 'string'
       ? { key: 'agent.toolSummary.jobSubmittedWithStatus', params: { jobId: o['jobId'], status: o['status'] } }
@@ -322,7 +324,15 @@ const RESOURCE_KEYS: Record<ToolResource, string> = {
 export function describeToolChange(part: ToolPart): ChangeView {
   const name = toolNameOf(part)
   const metadata = toolMetadataOf(part)
-  const resourceKey = metadata?.resource ? RESOURCE_KEYS[metadata.resource] : undefined
+  const input = part.input && typeof part.input === 'object' && !Array.isArray(part.input)
+    ? part.input as Record<string, unknown>
+    : null
+  const queriedResource = name === 'get_job_status' && input?.['kind'] === 'image'
+    ? 'image-job'
+    : name === 'get_job_status' && input?.['kind'] === 'video'
+      ? 'video-job'
+      : metadata?.resource
+  const resourceKey = queriedResource ? RESOURCE_KEYS[queriedResource] : undefined
   const failed = part.state === 'output-error'
   const running = part.state === 'input-streaming' || part.state === 'input-available'
   const output = part.output && typeof part.output === 'object' ? (part.output as Record<string, unknown>) : null

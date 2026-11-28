@@ -520,7 +520,7 @@ export const ru: typeof zhCN = {
       worldbuildingSettings: 'Настроек мира: {{count}}',
       assets: 'Материалов: {{count}}',
       attachments: 'Вложений: {{count}}',
-      attachmentRead: 'Прочитано символов: {{count}}',
+      attachmentRead: 'Прочитано {{count}} символов · всего {{total}}',
       preferencesRead: 'Прочитано предпочтений: {{count}}',
       jobSubmitted: 'Задача отправлена: {{jobId}}',
       jobSubmittedWithStatus: 'Задача отправлена: {{jobId}} ({{status}})',
@@ -1007,7 +1007,7 @@ export const ru: typeof zhCN = {
     card: {
       deleteAria: 'Удалить {{name}}',
       openAria: 'Открыть {{name}}',
-      open: 'Показать полностью',
+      reorderAria: 'Перетащите {{name}} для сортировки',
       contentAria: 'Содержание настройки',
       placeholder: 'Дополните эту настройку мира…',
       eyebrow: 'ЗАПИСЬ О МИРЕ',

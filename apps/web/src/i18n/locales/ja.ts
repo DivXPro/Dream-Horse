@@ -520,7 +520,7 @@ export const ja: typeof zhCN = {
       worldbuildingSettings: '全 {{count}} 件の世界観',
       assets: '全 {{count}} 件のアセット',
       attachments: '全 {{count}} 件の添付ファイル',
-      attachmentRead: '{{count}} 文字を読み取りました',
+      attachmentRead: '今回 {{count}} 文字を読み取り · 全 {{total}} 文字',
       preferencesRead: '{{count}} 件の設定を読み取りました',
       jobSubmitted: 'タスクを送信しました:{{jobId}}',
       jobSubmittedWithStatus: 'タスクを送信しました:{{jobId}}（{{status}}）',
@@ -1003,7 +1003,7 @@ export const ja: typeof zhCN = {
     card: {
       deleteAria: '{{name}}を削除',
       openAria: '{{name}}を表示',
-      open: '設定全文を見る',
+      reorderAria: '{{name}}をドラッグして並べ替え',
       contentAria: '設定内容',
       placeholder: 'この世界観の設定を書き足す…',
       eyebrow: '世界の記録',

@@ -12,6 +12,7 @@ export type ResolveAgentAttachmentMessagesOptions = {
   limits: Pick<AgentAttachmentLimits, 'maxPerMessage' | 'textInlineMaxBytes'>
   /** Provider-declared native file media types; empty = text/metadata only. */
   nativeFileMediaTypes: string[]
+  onChunkedAttachment?: (messageId: string, attachmentId: string) => void
 }
 
 /**
@@ -40,7 +41,8 @@ export async function resolveAgentAttachmentMessages(
     }
     const parts: UIMessage['parts'] = []
     for (const part of message.parts) {
-      parts.push(part.type === 'file' ? await resolveFilePart(part, opts) : part)
+      if (part.type !== 'file') parts.push(part)
+      else parts.push(...await resolveFilePart(part, message.id, opts))
     }
     resolved.push({ ...message, parts })
   }
@@ -49,8 +51,9 @@ export async function resolveAgentAttachmentMessages(
 
 async function resolveFilePart(
   part: FileUIPart,
+  messageId: string,
   opts: ResolveAgentAttachmentMessagesOptions,
-): Promise<TextUIPart | FileUIPart> {
+): Promise<(TextUIPart | FileUIPart)[]> {
   let id: string | null
   try {
     id = attachmentIdFromUrl(part.url, opts.scope)
@@ -66,20 +69,24 @@ async function resolveFilePart(
   const attachment = { id, originalName, mimeType, sizeBytes: data.byteLength }
   const text = decodeUtf8Attachment(attachment, data)
   if (text !== null && data.byteLength <= opts.limits.textInlineMaxBytes) {
-    return inlineTextPart(attachment.originalName, text)
+    return [inlineTextPart(attachment.originalName, text)]
   }
+  const textReadable = text !== null || mimeType === 'application/pdf'
+  if (textReadable) opts.onChunkedAttachment?.(messageId, id)
+  const metadata = metadataTextPart(attachment, textReadable)
   if (supportsNativeFile(attachment.mimeType, opts.nativeFileMediaTypes)) {
     if (!hasNativeFileSignature(attachment.mimeType, data)) {
       throw new AgentAttachmentError(400, 'ATTACHMENT_INVALID_CONTENT', `attachment content does not match ${attachment.mimeType}`)
     }
-    return {
+    const file: FileUIPart = {
       ...part,
       url: `data:${attachment.mimeType};base64,${data.toString('base64')}`,
       // DB metadata is authoritative — the client-supplied mediaType is dropped.
       mediaType: attachment.mimeType,
     }
+    return textReadable ? [file, metadata] : [file]
   }
-  return metadataTextPart(attachment)
+  return [metadata]
 }
 
 function inlineTextPart(name: string, text: string): TextUIPart {
@@ -87,7 +94,7 @@ function inlineTextPart(name: string, text: string): TextUIPart {
 }
 
 /** Manifest for content the model does not natively read: id, name, MIME, size. */
-function metadataTextPart(attachment: PromptAttachment): TextUIPart {
+function metadataTextPart(attachment: PromptAttachment, textReadable: boolean): TextUIPart {
   const text = [
     '',
     `[附件: ${attachment.originalName}]`,
@@ -95,7 +102,7 @@ function metadataTextPart(attachment: PromptAttachment): TextUIPart {
     `文件名: ${attachment.originalName}`,
     `MIME: ${attachment.mimeType}`,
     `大小: ${attachment.sizeBytes} 字节`,
-    ...(attachment.mimeType === 'application/pdf' ? ['读取: 使用 read_attachment 按附件ID分段提取 PDF 文本。'] : []),
+    ...(textReadable ? ['读取: 使用 read_attachment 按附件 ID 分段读取全文，直到 nextOffset 为 null。'] : []),
     ...(attachment.mimeType.startsWith('image/') ? ['读取: 使用 read_image_attachment 按附件ID识别图片中的文字。'] : []),
     '[/附件]',
     '',

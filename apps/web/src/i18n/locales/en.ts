@@ -519,7 +519,7 @@ export const en: typeof zhCN = {
       worldbuildingSettings: '{{count}} worldbuilding settings',
       assets: '{{count}} assets',
       attachments: '{{count}} attachments',
-      attachmentRead: 'Read {{count}} characters',
+      attachmentRead: 'Read {{count}} characters · {{total}} total',
       preferencesRead: 'Read {{count}} preferences',
       jobSubmitted: 'Job submitted: {{jobId}}',
       jobSubmittedWithStatus: 'Job submitted: {{jobId}} ({{status}})',
@@ -1017,7 +1017,7 @@ export const en: typeof zhCN = {
     card: {
       deleteAria: 'Delete {{name}}',
       openAria: 'View {{name}}',
-      open: 'View full setting',
+      reorderAria: 'Drag to reorder {{name}}',
       contentAria: 'Setting content',
       placeholder: 'Add details for this worldbuilding setting…',
       eyebrow: 'WORLD NOTE',

@@ -37,11 +37,24 @@ afterEach(() => {
 })
 
 describe('WorldbuildingSettingCard 只读卡片与弹窗编辑', () => {
-  test('卡片预览正文并显示零填充序号，默认不渲染编辑器', () => {
+  test('短正文与标题共用打开入口，默认不渲染编辑器', () => {
     renderCard()
-    expect(screen.getByText('短内容')).toBeInTheDocument()
-    expect(screen.getByText('01')).toBeInTheDocument()
+    const trigger = screen.getByRole('button', { name: '查看大陆编年史' })
+    expect(trigger).toHaveTextContent('大陆编年史')
+    expect(trigger).toHaveTextContent('短内容')
+    expect(trigger).toHaveAttribute('aria-haspopup', 'dialog')
     expect(screen.queryByLabelText('设定内容')).not.toBeInTheDocument()
+  })
+
+  test('从空正文的标题打开设定，关闭后把焦点交还给入口', async () => {
+    renderCard({ ...setting, content: '' })
+    const trigger = screen.getByRole('button', { name: '查看大陆编年史' })
+    trigger.focus()
+    fireEvent.click(screen.getByText('大陆编年史'))
+
+    expect(await screen.findByLabelText('设定内容')).toHaveValue('')
+    fireEvent.click(screen.getByRole('button', { name: '关闭' }))
+    await waitFor(() => expect(trigger).toHaveFocus())
   })
 
   test('点击预览打开弹窗，编辑后关闭即保存', async () => {

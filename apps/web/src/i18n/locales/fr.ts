@@ -517,7 +517,7 @@ export const fr: typeof zhCN = {
       worldbuildingSettings: '{{count}} éléments d’univers',
       assets: '{{count}} médias',
       attachments: '{{count}} pièces jointes',
-      attachmentRead: '{{count}} caractères lus',
+      attachmentRead: '{{count}} caractères lus · {{total}} au total',
       preferencesRead: '{{count}} préférences lues',
       jobSubmitted: 'Tâche envoyée · {{jobId}}',
       jobSubmittedWithStatus: 'Tâche envoyée · {{jobId}} ({{status}})',
@@ -1015,7 +1015,7 @@ export const fr: typeof zhCN = {
     card: {
       deleteAria: 'Supprimer {{name}}',
       openAria: 'Afficher {{name}}',
-      open: 'Afficher tous les détails',
+      reorderAria: 'Faire glisser {{name}} pour réorganiser',
       contentAria: 'Contenu de l’élément d’univers',
       placeholder: 'Ajoutez des précisions à cet élément d’univers…',
       eyebrow: 'NOTE D’UNIVERS',

@@ -124,6 +124,33 @@ describe('advanceRunningJobs:不经任何读取把任务推到终态', () => {
     expect((await db.select().from(imageGenJobs).where(eq(imageGenJobs.id, job.id)))[0]?.status).toBe('succeeded')
   })
 
+  test('排队重试中的临时上游错误不会作为任务错误暴露', async () => {
+    const service = new ImageGenService({
+      db,
+      storage: createLocalObjectStorage(join(tmp, 'retry-assets')),
+      config: { providers: new Map([['fake-sync', fakeSyncImageProvider()]]), defaultProvider: 'fake-sync' },
+    })
+    const job = await service.createJob('w-retry', {
+      prompt: '重试中的角色形象',
+      targetAssetType: 'character_avatar',
+    })
+    await db
+      .update(imageGenJobs)
+      .set({
+        status: 'queued',
+        attempt: 1,
+        leaseUntil: Date.now() + 60_000,
+        errorCode: 'PROVIDER_ERROR',
+        errorMessage: 'openai 502: Post images/generations: EOF',
+      })
+      .where(eq(imageGenJobs.id, job.id))
+
+    expect(await service.getJob('w-retry', job.id)).toMatchObject({
+      status: 'queued',
+      error: null,
+    })
+  })
+
   test('并发轮询完成时仅一个 worker 能收尾落资产', async () => {
     const releasePolls: (() => void)[] = []
     const provider: ImageGenProvider = {
@@ -305,6 +332,32 @@ describe('advanceRunningJobs:不经任何读取把任务推到终态', () => {
     const done = (await db.select().from(videoGenJobs).where(eq(videoGenJobs.id, job.id)))[0]
     expect(done?.status).toBe('succeeded')
     expect((done?.assetIdsJson as string[]).length).toBe(1)
+  })
+
+  test('视频任务轮询重试中的临时错误不会作为任务错误暴露', async () => {
+    const service = new VideoGenService({
+      db,
+      storage: createLocalObjectStorage(join(tmp, 'video-retry-assets')),
+      config: {
+        providers: new Map([['fake-async-vid', fakeAsyncVideoProvider()]]),
+        defaultProvider: 'fake-async-vid',
+        frameExtractor: async () => null,
+      },
+    })
+    const job = await service.createJob('w-video-retry', { prompt: '重试中的视频' })
+    await db
+      .update(videoGenJobs)
+      .set({
+        leaseUntil: Date.now() + 60_000,
+        errorCode: 'PROVIDER_ERROR',
+        errorMessage: 'openai 502: Post images/generations: EOF',
+      })
+      .where(eq(videoGenJobs.id, job.id))
+
+    expect(await service.getJob('w-video-retry', job.id)).toMatchObject({
+      status: 'running',
+      error: null,
+    })
   })
 
   test('视频提交失败直接进入 failed,不留无 task id 的 running', async () => {

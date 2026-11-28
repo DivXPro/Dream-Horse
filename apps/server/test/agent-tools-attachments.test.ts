@@ -9,6 +9,8 @@ import { join } from 'node:path'
 import { AgentSessionsStore } from '../src/agent/sessions.js'
 import { createAgentRuntime } from '@dreamloom/agent-runtime'
 import { OcrManager } from '@dreamloom/agent-runtime/agent/attachments/ocr/manager'
+import { attachmentPath } from '@dreamloom/agent-runtime/agent/attachments/references'
+import { createScriptTaskTurn } from '@dreamloom/agent-runtime/agent/script-task'
 import { attachmentTools } from '@dreamloom/agent-runtime/agent/tools/attachments'
 import { buildAgentTools } from '@dreamloom/agent-runtime/agent/tools/registry'
 import type { AgentToolContext } from '@dreamloom/agent-runtime/agent/tools/registry'
@@ -61,6 +63,15 @@ function executable(tools: Record<string, Tool>, name: string) {
   return found.execute
 }
 
+async function collectChunks(stream: ReadableStream<UIMessageChunk>, chunks: UIMessageChunk[]) {
+  const reader = stream.getReader()
+  for (;;) {
+    const { value, done } = await reader.read()
+    if (done) break
+    chunks.push(value)
+  }
+}
+
 test('streams real OCR page progress to chat without storing progress in the transcript', async () => {
   const { agentApi, sessionId, row } = await uploadedFixture('progress.pdf', 'application/pdf', pdfPages(['', '']))
   const usage = {
@@ -95,14 +106,7 @@ test('streams real OCR page progress to chat without storing progress in the tra
     scope: { dramaId: DRAMA_ID, userId: LOCAL_USER_ID, sessionId },
     sessions, agentApi, locale: 'en', listAssets: async () => [],
     message: { id: 'scan-request', role: 'user', parts: [{ type: 'text', text: 'Read the scan' }] },
-  }, async (stream) => {
-    const reader = stream.getReader()
-    for (;;) {
-      const { value, done } = await reader.read()
-      if (done) break
-      chunks.push(value)
-    }
-  })
+  }, (stream) => collectChunks(stream, chunks))
 
   expect(chunks.filter(({ type }) => type === 'data-pdf-progress')).toEqual([
     { type: 'data-pdf-progress', data: { stage: 'reading' }, transient: true },
@@ -121,7 +125,88 @@ test('lists metadata and reads Unicode text by code-point range', async () => {
   const listed = await executable(tools, 'list_session_attachments')({}, toolOptions)
   expect(listed.attachments[0]).toMatchObject({ originalName: '剧本笔记;.txt', sizeBytes: 10 })
   const result = await executable(tools, 'read_attachment')({ attachmentId: row.id, offset: 1, length: 1 }, toolOptions)
-  expect(result).toMatchObject({ content: '🙂', totalChars: 3, hasMore: true })
+  expect(result).toMatchObject({
+    content: '🙂', returnedChars: 1, totalChars: 3, range: { start: 1, end: 2 }, nextOffset: 2, hasMore: true,
+  })
+})
+
+test('a long import reads contiguous ranges and can finish only after reaching the end', async () => {
+  const source = Array.from({ length: 21 }, (_, index) => `${String(index).padStart(2, '0')}${'甲🙂乙'.repeat(3999)}\n`).join('')
+    + '甲🙂乙'.repeat(3194) + '尾声'
+  const { agentApi, sessionId, row } = await uploadedFixture('screenplay.txt', 'text/plain', Buffer.from(source))
+  const scope = { dramaId: DRAMA_ID, userId: LOCAL_USER_ID, sessionId }
+  const usage = {
+    inputTokens: { total: 1, noCache: undefined, cacheRead: undefined, cacheWrite: undefined },
+    outputTokens: { total: 1, text: undefined, reasoning: undefined },
+  }
+  let step = 0
+  let taskId: string | undefined
+  const model = new MockLanguageModelV3({
+    doStream: async ({ prompt }) => {
+      const index = step++
+      const startResult = prompt.flatMap((message) => message.role === 'tool' ? message.content : [])
+        .find((part) => part.type === 'tool-result' && part.toolCallId === 'start')
+      if (startResult?.type === 'tool-result' && startResult.output.type === 'json') {
+        taskId = (startResult.output.value as { taskId: string }).taskId
+      }
+      const call = (toolCallId: string, toolName: string, input: object): V3StreamPart =>
+        ({ type: 'tool-call', toolCallId, toolName, input: JSON.stringify(input) })
+      const stop = index === 26
+      const chunks = stop ? [] : index === 0
+        ? [call('start', 'manage_script_task', { action: 'start', kind: 'import' })]
+        : index === 1 || index === 3 || index === 25
+          ? [call(`finish-${index}`, 'manage_script_task', { action: 'finish', taskId })]
+          : [call(`read-${index}`, 'read_attachment', { attachmentId: row.id, offset: index === 2 ? 24000 : 0 })]
+      chunks.push({ type: 'finish', finishReason: stop ? { unified: 'stop', raw: 'stop' } : { unified: 'tool-calls', raw: 'tool_calls' }, usage })
+      return { stream: simulateReadableStream<V3StreamPart>({ chunks }) }
+    },
+  })
+  const runtime = createAgentRuntime({
+    ocr: fakeOcr(),
+    providers: () => ({
+      defaultProvider: 'mock',
+      providers: new Map([['mock', { id: 'mock', capabilities: { models: ['mock'], toolCalling: true }, model: () => model }]]),
+    }),
+  })
+  const chunks: UIMessageChunk[] = []
+  await runtime.runChat({
+    scope, sessions: new AgentSessionsStore(app.db), agentApi, locale: 'en', listAssets: async () => [],
+    message: {
+      id: 'import-request', role: 'user',
+      parts: [
+        { type: 'text', text: 'Import the full screenplay.' },
+        { type: 'file', mediaType: 'text/plain', url: attachmentPath(scope, row.id) },
+      ],
+    },
+  }, (stream) => collectChunks(stream, chunks))
+
+  const readErrors = chunks.filter(({ type }) => type === 'tool-output-error')
+  expect(readErrors).toMatchObject([
+    { toolCallId: 'finish-1', errorText: expect.stringContaining('next unread offset 0') },
+    { toolCallId: 'finish-3', errorText: expect.stringContaining('next unread offset 12000') },
+  ])
+  const reads = chunks.flatMap((chunk) => chunk.type === 'tool-output-available' && chunk.toolCallId.startsWith('read-')
+    ? [chunk.output as { content: string }] : [])
+  expect(reads).toHaveLength(22)
+  expect(reads.map(({ content }) => content).join('')).toBe(source)
+  expect(reads.at(-1)).toMatchObject({ returnedChars: 9584, totalChars: 261584, nextOffset: null, hasMore: false })
+  expect(chunks.filter(({ type }) => type === 'data-script-task').at(-1)).toMatchObject({ data: { status: 'completed' } })
+})
+
+test('concurrent import reads of the same attachment advance one cursor', async () => {
+  const { agentApi, sessionId, row } = await uploadedFixture('script.txt', 'text/plain', Buffer.from('甲'.repeat(12_000) + '乙'))
+  const reads = new Map()
+  const tools = attachmentTools({ agentApi, sessionId, ocr: fakeOcr(), importAttachmentReads: () => reads })
+  const read = executable(tools, 'read_attachment')
+  const request = { attachmentId: row.id, offset: 0, length: 12_000 }
+  const results = await Promise.all([read(request, toolOptions), read(request, toolOptions), read(request, toolOptions)])
+  expect(results.map(({ range, returnedChars, nextOffset }) => ({ range, returnedChars, nextOffset }))).toEqual([
+    { range: { start: 0, end: 12_000 }, returnedChars: 12_000, nextOffset: 12_000 },
+    { range: { start: 12_000, end: 12_001 }, returnedChars: 1, nextOffset: null },
+    { range: { start: 12_001, end: 12_001 }, returnedChars: 0, nextOffset: null },
+  ])
+  expect(results[1].content).toBe('乙')
+  expect(results[2].content).toBe('')
 })
 
 test('rejects cross-user attachment reads through the delegated principal', async () => {
@@ -247,6 +332,21 @@ test('returns failedPages alongside extracted PDF text', async () => {
   const tools = attachmentTools({ agentApi, sessionId, ocr })
   const result = await executable(tools, 'read_attachment')({ attachmentId: row.id, offset: 0, length: 100 }, toolOptions)
   expect(result).toMatchObject({ content: 'SCENE', failedPages: [2] })
+})
+
+test('keeps a screenplay import incomplete when OCR misses a page', async () => {
+  const { agentApi, sessionId, row } = await uploadedFixture('scan.pdf', 'application/pdf', pdfPages(['', '']))
+  const engine = { id: 'vision', async recognize() { return ['SCENE', null] } }
+  const ocr = { engines: async () => [engine] } as never
+  const task = createScriptTaskTurn('en', [row.id])
+  const started = await task.tool.execute!({ action: 'start', kind: 'import' }, toolOptions)
+  if (!('taskId' in started)) throw new Error('Expected a script task ID')
+  const tools = attachmentTools({ agentApi, sessionId, ocr, importAttachmentReads: task.importAttachmentReads })
+  const result = await executable(tools, 'read_attachment')({ attachmentId: row.id }, toolOptions)
+  expect(result).toMatchObject({ code: 'ATTACHMENT_OCR_INCOMPLETE', failedPages: [2] })
+  expect(result.content).toBeUndefined()
+  await expect(async () => task.tool.execute!({ action: 'finish', taskId: started.taskId }, toolOptions))
+    .rejects.toThrow('unrecognized pages: 2')
 })
 
 test('keeps non-PDF binary attachments on the unsupported path without touching OCR', async () => {

@@ -1,11 +1,10 @@
 import type { Tool } from 'ai'
 import type { CameraAgentExecutor, DramaContentLanguage } from '@dreamloom/script-core'
-import type { OcrManager } from '../attachments/ocr/manager.js'
-import type { PdfProgress } from '../attachments/pdf.js'
 import type { AgentApi } from './api.js'
 import type { AgentLocale } from '../../i18n/locale.js'
 import { assetTools } from './assets.js'
 import { attachmentTools } from './attachments.js'
+import type { AttachmentToolContext } from './attachments.js'
 import { cameraStudioTools } from './camera-studio.js'
 import { entityTools } from './entities.js'
 import { generationTools } from './generation.js'
@@ -36,7 +35,7 @@ export type AgentToolContext = {
   executeScript?: ScriptToolExecutor
   autoStoryboard?: boolean
   cameraStudio?: CameraAgentExecutor
-  attachmentContext?: { sessionId: string; ocr: OcrManager; onPdfProgress?: (progress: PdfProgress) => void }
+  attachmentContext?: AttachmentToolContext
   agentSkillsDir?: URL
 }
 

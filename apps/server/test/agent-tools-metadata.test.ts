@@ -34,7 +34,8 @@ describe('tool metadata', () => {
       const meta = tool.metadata as Record<string, unknown> | undefined
       expect(meta, name).toBeDefined()
       expect(meta!.impact, name).toMatch(/^(read|write)$/)
-      if (meta!.impact === 'write') expect(meta!.resource, name).toBeDefined()
+      // get_job_status 的资源由输入的 kind 决定，静态元数据无法预知。
+      if (meta!.impact === 'write' && name !== 'get_job_status') expect(meta!.resource, name).toBeDefined()
     }
     // 覆盖是双向的：新增工具漏登记会失败，表里留下已删除工具也会失败。
     expect(Object.keys(TOOL_METADATA).sort()).toEqual(Object.keys(tools).sort())
@@ -54,7 +55,7 @@ describe('tool metadata', () => {
     expect(tools['delete_episode_outline']?.metadata).toEqual({ impact: 'write', resource: 'episode-outline' })
     expect(tools['create_video_job']?.metadata).toEqual({ impact: 'write', resource: 'video-job' })
     // get_job_status 会推进异步任务：独立成卡，不进入只读折叠组。
-    expect(tools['get_job_status']?.metadata).toEqual({ impact: 'write', resource: 'video-job' })
+    expect(tools['get_job_status']?.metadata).toEqual({ impact: 'write' })
   })
 })
 

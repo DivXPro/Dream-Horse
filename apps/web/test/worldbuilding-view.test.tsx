@@ -116,8 +116,7 @@ test('content edit through the card editor and dnd reorder persist without repla
 
   // KeyboardSensor 在激活后用 setTimeout 挂 document 监听，键与键之间需要让出宏任务
   const tick = () => act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)) })
-  // Task 1 后无独立手柄按钮：整个 CardHeader 是拖拽把手，role=button 且名为标题文本
-  const handle = screen.getByRole('button', { name: '设定 A' })
+  const handle = screen.getByRole('button', { name: '拖动设定 A排序' })
   fireEvent.keyDown(handle, { key: ' ', code: 'Space' })
   await tick()
   // 三张卡片模拟为同一行（y 均为 0），向右即与下一张交换

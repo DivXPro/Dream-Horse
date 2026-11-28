@@ -94,7 +94,8 @@ export const TOOL_METADATA = {
   generate_storyboard_image: { impact: 'write', resource: 'image-job' },
   create_video_job: { impact: 'write', resource: 'video-job' },
   // Reading also advances the async job, so it must not fold into a read group.
-  get_job_status: { impact: 'write', resource: 'video-job' },
+  // Its resource depends on the `kind` input, which static metadata cannot see.
+  get_job_status: { impact: 'write' },
   set_preference: { impact: 'write', resource: 'preference' },
   upsert_character_relation: { impact: 'write', resource: 'relationship' },
   delete_character_relation: { impact: 'write', resource: 'relationship' },

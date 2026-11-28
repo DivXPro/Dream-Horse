@@ -93,7 +93,10 @@ export function createAgentRuntime(options: AgentRuntimeOptions) {
   const scopeKey = ({ dramaId, userId, sessionId }: AgentSessionScope) => JSON.stringify([dramaId, userId, sessionId])
 
   function createTools(
-    input: AgentExecutionContext & { storyboardReview?: { provider: AgentLlmProvider; modelId: string | undefined; signal: AbortSignal } },
+    input: AgentExecutionContext & {
+      storyboardReview?: { provider: AgentLlmProvider; modelId: string | undefined; signal: AbortSignal }
+      importAttachmentReads?: ReturnType<typeof createScriptTaskTurn>['importAttachmentReads']
+    },
     agentMessageId: string,
     instruction?: string,
     cameraStudio?: CameraAgentExecutor,
@@ -118,6 +121,7 @@ export function createAgentRuntime(options: AgentRuntimeOptions) {
       ...(ocr ? {
         attachmentContext: {
           sessionId: scope.sessionId, ocr, ...(onPdfProgress ? { onPdfProgress } : {}),
+          ...(input.importAttachmentReads ? { importAttachmentReads: input.importAttachmentReads } : {}),
         },
       } : {}),
       ...(cameraStudio ? { cameraStudio } : {}),
@@ -161,6 +165,7 @@ export function createAgentRuntime(options: AgentRuntimeOptions) {
         throw invalidMessage('message does not start a valid conversation branch')
       }
       const turn = [...(branch < 0 ? transcript : transcript.slice(0, branch)), userMessage]
+      const attachedSourceIds: string[] = []
       let messages
       try {
         const resolved = await resolveAgentAttachmentMessages(injectAgentReferences(turn), {
@@ -168,6 +173,11 @@ export function createAgentRuntime(options: AgentRuntimeOptions) {
           scope,
           limits: options.attachmentLimits ?? { maxPerMessage: 4, textInlineMaxBytes: 32 * 1024 },
           nativeFileMediaTypes: provider.capabilities.nativeFileMediaTypes ?? [],
+          ...(ocr && {
+            onChunkedAttachment: (messageId, attachmentId) => {
+              if (messageId === userMessage.id) attachedSourceIds.push(attachmentId)
+            },
+          }),
         })
         messages = await convertToModelMessages(resolved)
       } catch (error) {
@@ -202,10 +212,14 @@ export function createAgentRuntime(options: AgentRuntimeOptions) {
         clearTimeout(modelTimer)
         modelTimer = setTimeout(() => controller.abort(modelTimeout), MODEL_RESPONSE_TIMEOUT_MS)
       }
-      const scriptTask = createScriptTaskTurn(locale)
+      const scriptTask = createScriptTaskTurn(locale, attachedSourceIds)
       const stepLimit = cameraStudio || autoStoryboard ? 16 : 10
       const tools = {
-        ...createTools({ ...input, ...(autoStoryboard && { storyboardReview: { provider, modelId, signal } }) }, agentMessageId, instruction, cameraStudio, (progress) => reportPdfProgress?.(progress)),
+        ...createTools({
+          ...input,
+          importAttachmentReads: scriptTask.importAttachmentReads,
+          ...(autoStoryboard && { storyboardReview: { provider, modelId, signal } }),
+        }, agentMessageId, instruction, cameraStudio, (progress) => reportPdfProgress?.(progress)),
         ...(cameraPreview && { preview_camera_studio_frames: cameraPreview.tool }),
         [SCRIPT_TASK_CONTROL_TOOL]: scriptTask.tool,
       }
@@ -235,7 +249,7 @@ export function createAgentRuntime(options: AgentRuntimeOptions) {
             if (preview) return { messages: [...initialMessages, ...responseMessages, preview] }
           },
         }),
-        stopWhen: ({ steps }) => steps.length >= stepLimit + (scriptTask.started() ? 2 : 0),
+        stopWhen: ({ steps }) => steps.length >= stepLimit + (scriptTask.started() ? 2 : 0) + 2 * scriptTask.importReadChunks(),
         abortSignal: signal,
         maxRetries: 2,
         streamRetries: 2,

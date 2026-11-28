@@ -513,7 +513,7 @@ export const zhCN = {
       worldbuildingSettings: '共 {{count}} 条世界观',
       assets: '共 {{count}} 个资产',
       attachments: '共 {{count}} 个附件',
-      attachmentRead: '已读取 {{count}} 字',
+      attachmentRead: '本次读取 {{count}} 字 · 共 {{total}} 字',
       preferencesRead: '已读取 {{count}} 条偏好',
       jobSubmitted: '任务已提交:{{jobId}}',
       jobSubmittedWithStatus: '任务已提交:{{jobId}}({{status}})',
@@ -1000,7 +1000,7 @@ export const zhCN = {
     card: {
       deleteAria: '删除{{name}}',
       openAria: '查看{{name}}',
-      open: '查看完整设定',
+      reorderAria: '拖动{{name}}排序',
       contentAria: '设定内容',
       placeholder: '补充这个世界观设定…',
       eyebrow: '世界档案',

@@ -115,7 +115,7 @@ export function WorldbuildingView() {
           </div>
         </section>
 
-        <section className="flex flex-col gap-4 p-6">
+        <section className="@container/worldbuilding flex flex-col gap-4 p-6">
           {settings.length === 0 ? (
             <div className="flex min-h-48 flex-col items-center justify-center gap-2 text-center">
               <p className="text-sm font-medium">{t('worldbuilding.empty.title')}</p>
