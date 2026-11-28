@@ -280,8 +280,10 @@ export async function restoreDrama(
   for (const message of repairs) {
     warnings.push({ code: 'SNAPSHOT_REPAIRED', message })
   }
-  const migrated = session.migrateLegacyProductionData()
-  if (migrated || repairs.length > 0) {
+  session.migrateLegacyProductionData()
+  const recoveredVersion = session.getVersionBytes()
+  if (recoveredVersion.length !== restoredVersion.length ||
+    recoveredVersion.some((byte, index) => byte !== restoredVersion[index])) {
     onRecoveryUpdate?.(session.exportUpdateFrom(restoredVersion))
   }
   session.restoreWarnings = warnings

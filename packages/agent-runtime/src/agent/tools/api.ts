@@ -1,6 +1,6 @@
 import { createHttpDramaStore } from '@dreamloom/script-core'
 import type { CharacterLookImageCommand, EntityImageJobCommand, ReplaceEntityImageCommand } from '@dreamloom/script-core'
-import type { CameraProductionDestination, CameraProductionExport, CameraProductionReceipt, Character, DramaStore, EntityRelation, Set, Prop, StageSceneSummary, WorldbuildingSetting } from '@dreamloom/script-core'
+import type { CameraProductionDestination, CameraProductionExport, CameraProductionReceipt, Character, DramaMedium, DramaStore, EntityRelation, Set, Prop, StageSceneSummary, WorldbuildingSetting } from '@dreamloom/script-core'
 import type { AgentLocale } from '../../i18n/locale.js'
 import { attachmentPath } from '../attachments/references.js'
 
@@ -22,12 +22,24 @@ type GenerationJob = {
   error: { code: string; message: string } | null
 }
 
+export type EpisodeOutline = {
+  episodeId: string
+  synopsis: string
+  durationMinutes: number | null
+  createdAt: number
+  updatedAt: number
+}
+
 /**
  * The port for existing application routes. The route layer owns validation
  * and authorization; the adapter carries the current drama and principal.
  */
 export interface AgentApi {
   scriptStore: Pick<DramaStore, 'readSnapshot' | 'readUpdates' | 'appendUpdates'>
+  getDramaMedium(): Promise<ApiResult<DramaMedium>>
+  listEpisodeOutlines(): Promise<ApiResult<EpisodeOutline[]>>
+  saveEpisodeOutline(episodeId: string, input: { synopsis: string; durationMinutes: number | null }): Promise<ApiResult<null>>
+  deleteEpisodeOutline(episodeId: string): Promise<ApiResult<null>>
   postScriptHistory(batches: unknown[]): Promise<ApiResult<null>>
   listStageScenes(): Promise<ApiResult<StageSceneSummary[]>>
   saveProductionExport(target: CameraProductionDestination, output: CameraProductionExport, signal: AbortSignal): Promise<ApiResult<CameraProductionReceipt>>
@@ -123,6 +135,13 @@ export function createAgentApi(dramaId: string, fetchRoute: (path: string, init?
         return scriptStore.appendUpdates(id, updates)
       },
     },
+    getDramaMedium: async () => mapOk(await call<{ medium: DramaMedium }>('GET', ''), ({ medium }) => medium),
+    listEpisodeOutlines: async () =>
+      mapOk(await call<{ outlines: EpisodeOutline[] }>('GET', '/episode-outlines'), (value) => value.outlines),
+    saveEpisodeOutline: (episodeId, input) =>
+      call('PUT', `/episode-outlines/${encodeURIComponent(episodeId)}`, input),
+    deleteEpisodeOutline: (episodeId) =>
+      call('DELETE', `/episode-outlines/${encodeURIComponent(episodeId)}`),
     postScriptHistory: (batches) => call('POST', '/history/batches', { batches }),
     listStageScenes: async () => mapOk(await call<{ scenes: StageSceneSummary[] }>('GET', '/scenes3d'), (v) => v.scenes),
     async saveProductionExport(target, { kind, data, mimeType, fileName }, signal) {

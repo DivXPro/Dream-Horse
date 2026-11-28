@@ -85,9 +85,13 @@
   `GET /api/dramas/:dramaId/agent/asset-catalog` 调用同一函数。资产内容访问沿用原有 URL。
 - 工具层只依赖操作端口和返回数据。数据库、对象存储和生成服务由应用侧接入，生成任务的异步执行
   和结果回填继续由生成服务和后台任务处理。
-- 15 个剧本工具在服务端用 `AgentApi` 读取现有快照和增量，恢复 `DramaSession` 后执行
+- 剧本工具在服务端用 `AgentApi` 读取现有快照和增量，恢复 `DramaSession` 后执行
   `script-core` 命令。实体写入、Loro 增量与变更历史均走现有路由。工具结果在同一次对话请求中
-  交还模型，历史批次使用该轮回复的消息 ID。
+  交还模型，历史批次使用该轮回复的消息 ID。`create_episode`、`update_episode`、`delete_episode`
+  管理剧集型剧目的分集：名称与删除随 Loro 增量持久化，删除时同步清理分集大纲；电影单集不受支持，
+  最后一集不能删除。`read_episode_outlines`、`update_episode_outline`、`delete_episode_outline`
+  复用分集大纲路由，按 `episodeId` 读取、完整替换或清空梗概与时长；重命名保留大纲，删除剧集时一并
+  清理。整套变更在 Agent 的工具卡中显示。
 - 浏览器在发送对话前先提交本地剧本编辑。收到现有 SSE 通道的 `script` 变更通知或重新连接后，
   按序号拉取增量并与本地文档合并。首次打开剧目时用条件写入建立唯一快照，后续编辑追加增量。
 - 会话 transcript 由服务端在聊天流正常完成时提交：`POST /agent/chat` 先读取该

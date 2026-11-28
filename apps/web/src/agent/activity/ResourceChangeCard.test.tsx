@@ -68,6 +68,55 @@ describe('ResourceChangeCard', () => {
     expect(screen.getByText('未找到角色,未删除')).toBeInTheDocument()
   })
 
+  test('episode writes name the episode and use the episode resource', () => {
+    const { rerender } = render(
+      <ResourceChangeCard
+        part={write('update_episode', {
+          output: { episodeId: 'episode_1', title: '雨夜来客' },
+          toolMetadata: { impact: 'write', resource: 'episode' },
+        })}
+      />,
+    )
+    expect(screen.getByText('已更新剧集')).toBeInTheDocument()
+    expect(screen.getByText('雨夜来客')).toBeInTheDocument()
+
+    rerender(
+      <ResourceChangeCard
+        part={write('delete_episode', {
+          output: { episodeId: 'episode_1', title: '雨夜来客', deleted: true },
+          toolMetadata: { impact: 'write', resource: 'episode' },
+        })}
+      />,
+    )
+    expect(screen.getByText('已删除剧集')).toBeInTheDocument()
+    expect(screen.getByText('雨夜来客')).toBeInTheDocument()
+  })
+
+  test('episode outline writes use the outline resource and name the episode', () => {
+    const { rerender } = render(
+      <ResourceChangeCard
+        part={write('update_episode_outline', {
+          output: { episodeId: 'episode_1', title: '雨夜来客', synopsis: '新梗概', updated: true },
+          toolMetadata: { impact: 'write', resource: 'episode-outline' },
+        })}
+      />,
+    )
+    expect(screen.getByText('已更新分集大纲')).toBeInTheDocument()
+    expect(screen.getByText('雨夜来客')).toBeInTheDocument()
+
+    rerender(
+      <ResourceChangeCard
+        part={write('delete_episode_outline', {
+          toolCallId: 'tc2',
+          output: { episodeId: 'episode_1', title: '雨夜来客', deleted: true },
+          toolMetadata: { impact: 'write', resource: 'episode-outline' },
+        })}
+      />,
+    )
+    expect(screen.getByText('已删除分集大纲')).toBeInTheDocument()
+    expect(screen.getByText('雨夜来客')).toBeInTheDocument()
+  })
+
   test('batch shot writes report the affected count', () => {
     render(
       <ResourceChangeCard

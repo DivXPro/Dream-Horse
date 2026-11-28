@@ -5,7 +5,7 @@ import { join } from 'node:path'
 import { simulateReadableStream } from 'ai'
 import { MockLanguageModelV3 } from 'ai/test'
 import { attachPersistence, createDramaSession, createEpisode, createHttpDramaStore, restoreDrama, snapshotRowFromSession } from '@dreamloom/script-core'
-import type { Character, ProductionRoll, ProductionShot } from '@dreamloom/script-core'
+import type { Character, EpisodeId, ProductionRoll, ProductionShot } from '@dreamloom/script-core'
 import type { FastifyInstance } from 'fastify'
 import { afterAll, beforeAll } from 'vitest'
 import { buildServer } from '../src/server.js'
@@ -33,7 +33,7 @@ describe('script tools', () => {
       locale: 'zh-CN',
       executeScript,
     })
-    for (const name of ['read_script', 'create_scene', 'append_blocks', 'update_block', 'update_block_range', 'delete_block', 'create_character_cue', 'set_scene_omitted', 'move_block', 'get_shots_by_scene', 'create_storyboard_shots', 'get_production_rolls_by_scene', 'create_production_shots', 'update_production_shot', 'delete_production_shot', 'update_storyboard_shot', 'delete_storyboard_shot', 'delete_storyboard_shots']) {
+    for (const name of ['read_script', 'create_episode', 'update_episode', 'delete_episode', 'read_episode_outlines', 'update_episode_outline', 'delete_episode_outline', 'create_scene', 'append_blocks', 'update_block', 'update_block_range', 'delete_block', 'create_character_cue', 'set_scene_omitted', 'move_block', 'get_shots_by_scene', 'create_storyboard_shots', 'get_production_rolls_by_scene', 'create_production_shots', 'update_production_shot', 'delete_production_shot', 'update_storyboard_shot', 'delete_storyboard_shot', 'delete_storyboard_shots']) {
       expect(tools[name], name).toBeDefined()
       expect(tools[name]?.execute, name).toBeTypeOf('function')
     }
@@ -124,6 +124,172 @@ describe('server script tools in chat', () => {
       return new Response(response.statusCode === 204 ? null : response.body, { status: response.statusCode })
     })
   }
+
+  test('creates an episode that the browser can sync and the Agent can write into', async () => {
+    const dramaId = 'create-episode'
+    await registerTestDramas(app, [dramaId])
+    const store = scriptStore(dramaId)
+    const draft = createDramaSession({ dramaId, episodes: {} })
+    const firstEpisodeId = createEpisode(draft, { title: '第一集' })
+    await store.writeSnapshot(snapshotRowFromSession(draft))
+    const browser = await restoreDrama(store, dramaId)
+
+    const agentApi = createInjectAgentApi(app, dramaId)
+    const execute = createScriptRunner()({
+      dramaId, agentApi, locale: 'zh-CN', agentMessageId: 'new-episode',
+      onHistoryError: (error) => { throw error },
+    })
+    const tools = buildAgentTools({ agentApi, executeScript: execute, locale: 'zh-CN', listAssets: async () => [] })
+    const created = await tools.create_episode!.execute!(
+      { title: '  第二集  ' }, { toolCallId: 'new-episode', messages: [], context: {} },
+    ) as { episodeId: EpisodeId; title: string }
+
+    expect(created).toEqual({ episodeId: expect.any(String), title: '第二集' })
+    expect(await execute('read_script', { episodeId: created.episodeId })).toMatchObject({
+      episodes: [{
+        ...created,
+        scenes: [{ sceneId: expect.any(String), blocks: [expect.objectContaining({ type: 'action', text: '' })] }],
+      }],
+    })
+    const scene = await execute('create_scene', {
+      episodeId: created.episodeId, intExt: 'INT', timeOfDay: '夜',
+    }) as { sceneId: string }
+    browser.importBatch((await store.readUpdates(dramaId)).map(({ bytes }) => bytes))
+    expect(browser.getEpisodeIds()).toEqual([firstEpisodeId, created.episodeId])
+    expect(browser.getEpisodeTitle(created.episodeId)).toBe('第二集')
+    expect(browser.getEpisodeBlocks(created.episodeId).filter((block) => block.type === 'sceneHeading')).toEqual([
+      expect.objectContaining({ type: 'sceneHeading', sceneId: scene.sceneId }),
+    ])
+    const history = await app.inject({ url: `/api/dramas/${dramaId}/history/batches?episodeId=${created.episodeId}` })
+    expect(history.json().batches).toEqual([expect.objectContaining({ toolName: 'create_scene' })])
+  })
+
+  test('does not add another episode to a film', async () => {
+    const response = await app.inject({ method: 'POST', url: '/api/dramas', payload: { name: 'Film', medium: 'film' } })
+    expect(response.statusCode).toBe(201)
+    const { id: dramaId } = response.json()
+    const execute = createScriptRunner()({
+      dramaId,
+      agentApi: createInjectAgentApi(app, dramaId),
+      locale: 'en',
+      agentMessageId: 'film-episode',
+      onHistoryError: (error) => { throw error },
+    })
+    await expect(execute('create_episode', { title: 'Episode 2' }))
+      .rejects.toThrow('Film projects do not support adding, updating, or deleting episodes.')
+    await expect(execute('update_episode', { episodeId: 'episode_1', title: 'Renamed' }))
+      .rejects.toThrow('Film projects do not support adding, updating, or deleting episodes.')
+    await expect(execute('delete_episode', { episodeId: 'episode_1' }))
+      .rejects.toThrow('Film projects do not support adding, updating, or deleting episodes.')
+    await expect(execute('read_episode_outlines', {}))
+      .rejects.toThrow('Film projects do not have episode outlines.')
+    await expect(execute('update_episode_outline', { episodeId: 'episode_1', synopsis: 'Outline' }))
+      .rejects.toThrow('Film projects do not have episode outlines.')
+    await expect(execute('delete_episode_outline', { episodeId: 'episode_1' }))
+      .rejects.toThrow('Film projects do not have episode outlines.')
+    expect(await scriptStore(dramaId).readUpdates(dramaId)).toEqual([])
+  })
+
+  test('renames and deletes episodes, clears the deleted outline, and leaves no block history', async () => {
+    const dramaId = 'edit-episodes'
+    await registerTestDramas(app, [dramaId])
+    const store = scriptStore(dramaId)
+    const draft = createDramaSession({ dramaId, episodes: {} })
+    const first = createEpisode(draft, { title: '第一集' })
+    const second = createEpisode(draft, { title: '第二集' })
+    const third = createEpisode(draft, { title: '第三集' })
+    await store.writeSnapshot(snapshotRowFromSession(draft))
+    await app.inject({
+      method: 'PUT',
+      url: `/api/dramas/${dramaId}/episode-outlines/${second}`,
+      payload: { synopsis: '旧梗概', durationMinutes: null },
+    })
+
+    const agentApi = createInjectAgentApi(app, dramaId)
+    const execute = createScriptRunner()({
+      dramaId, agentApi, locale: 'zh-CN', agentMessageId: 'edit-episodes',
+      onHistoryError: (error) => { throw error },
+    })
+    const browser = await restoreDrama(store, dramaId)
+
+    await expect(execute('update_episode', { episodeId: second, title: '  第二集·改  ' }))
+      .resolves.toEqual({ episodeId: second, title: '第二集·改' })
+    await expect(execute('delete_episode', { episodeId: second }))
+      .resolves.toEqual({ episodeId: second, title: '第二集·改', deleted: true })
+
+    browser.importBatch((await store.readUpdates(dramaId)).map(({ bytes }) => bytes))
+    expect(browser.getEpisodeIds()).toEqual([first, third])
+    expect((await app.inject({ url: `/api/dramas/${dramaId}/episode-outlines` })).json().outlines).toEqual([])
+    expect((await app.inject({ url: `/api/dramas/${dramaId}/history/batches?episodeId=${second}` })).json().batches).toEqual([])
+
+    await execute('delete_episode', { episodeId: first })
+    await expect(execute('delete_episode', { episodeId: third }))
+      .rejects.toThrow('不能删除最后一集。')
+    await expect(execute('update_episode', { episodeId: 'episode_missing', title: 'Missing' }))
+      .rejects.toThrow('找不到该剧集，请先用 read_script 确认 episodeId。')
+  })
+
+  test('reads, updates, and clears an episode outline without touching the screenplay', async () => {
+    const dramaId = 'outline-episodes'
+    await registerTestDramas(app, [dramaId])
+    const store = scriptStore(dramaId)
+    const draft = createDramaSession({ dramaId, episodes: {} })
+    const first = createEpisode(draft, { title: '第一集' })
+    const second = createEpisode(draft, { title: '第二集' })
+    await store.writeSnapshot(snapshotRowFromSession(draft))
+    await app.inject({
+      method: 'PUT',
+      url: `/api/dramas/${dramaId}/episode-outlines/${second}`,
+      payload: { synopsis: '旧梗概', durationMinutes: 40 },
+    })
+
+    const agentApi = createInjectAgentApi(app, dramaId)
+    const execute = createScriptRunner()({
+      dramaId, agentApi, locale: 'zh-CN', agentMessageId: 'outline-episodes',
+      onHistoryError: (error) => { throw error },
+    })
+
+    expect(await execute('read_episode_outlines', {})).toEqual({
+      outlines: [
+        { episodeId: first, title: '第一集', synopsis: '', durationMinutes: null, updatedAt: null },
+        { episodeId: second, title: '第二集', synopsis: '旧梗概', durationMinutes: 40, updatedAt: expect.any(Number) },
+      ],
+    })
+    await expect(execute('update_episode_outline', {
+      episodeId: second, synopsis: '新梗概', durationMinutes: 45,
+    })).resolves.toEqual({
+      episodeId: second, title: '第二集', synopsis: '新梗概', durationMinutes: 45, updated: true,
+    })
+    await expect(execute('update_episode_outline', {
+      episodeId: second, synopsis: '新梗概（保留时长）',
+    })).resolves.toMatchObject({ durationMinutes: 45 })
+    await execute('update_episode', { episodeId: second, title: '第二集·改' })
+
+    expect(await execute('read_episode_outlines', { episodeId: second })).toEqual({
+      outlines: [{
+        episodeId: second,
+        title: '第二集·改',
+        synopsis: '新梗概（保留时长）',
+        durationMinutes: 45,
+        updatedAt: expect.any(Number),
+      }],
+    })
+    expect((await app.inject({ url: `/api/dramas/${dramaId}/history/batches?episodeId=${second}` })).json().batches).toEqual([])
+
+    await expect(execute('delete_episode_outline', { episodeId: second })).resolves.toEqual({
+      episodeId: second, title: '第二集·改', deleted: true,
+    })
+    expect(await execute('read_episode_outlines', { episodeId: second })).toEqual({
+      outlines: [{ episodeId: second, title: '第二集·改', synopsis: '', durationMinutes: null, updatedAt: null }],
+    })
+    await expect(execute('delete_episode_outline', { episodeId: first })).resolves.toEqual({
+      episodeId: first, title: '第一集', deleted: false,
+    })
+    await expect(execute('update_episode_outline', { episodeId: 'episode_missing', synopsis: 'Missing' }))
+      .rejects.toThrow('找不到该剧集，请先用 read_script 确认 episodeId。')
+    await expect(execute('read_episode_outlines', { episodeId: 'episode_missing' }))
+      .rejects.toThrow('找不到该剧集，请先用 read_script 确认 episodeId。')
+  })
 
   test('chat writes a scene, reads it back in the same turn and persists it via doc sync', async () => {
     const store = scriptStore(WS)

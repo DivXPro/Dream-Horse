@@ -9,6 +9,19 @@ Screenplays are organized by episode, and each episode consists of ordered block
 - **characterCue + dialogue**: A character cue followed by dialogue. Use parentheticals only for essential indications of tone or action, and omit them whenever possible.
 - **transition**: Use sparingly and only when the narrative requires one, such as a dissolve to indicate the passage of time.
 
+## Episode Management
+
+- Series projects can create, rename, and delete episodes. Film projects have a single episode, so none of these operations are available.
+- Before renaming, use `read_script` to confirm the `episodeId` and current title, then call `update_episode`. Renaming changes only the title, never scenes or screenplay content.
+- Before deleting, confirm that the user explicitly asked to delete that specific episode and verify its title. `delete_episode` permanently removes the episode's scenes, blocks, and saved outline, and it has no block-level undo. Never use it for cleanup. The last remaining episode is protected.
+
+### Episode Outlines
+
+- An episode outline is the synopsis and duration stored separately from the screenplay. Read, write, and delete it with `read_episode_outlines`, `update_episode_outline`, and `delete_episode_outline`.
+- Read the existing outline first. `update_episode_outline.synopsis` is the full replacement text; omitting `durationMinutes` keeps the current duration.
+- Outlines are keyed by `episodeId`. `update_episode` renames only and preserves the outline; `delete_episode` removes the outline together with the episode.
+- `delete_episode_outline` clears only the outline and keeps the episode and screenplay. Use it only when the user explicitly asks to delete that outline; never disguise deletion as an empty synopsis.
+
 ## Writing Principles
 
 1. **One objective per scene**: Every scene needs a clear dramatic objective—who wants what, and what stands in the way. Scenes that do not advance an objective should be combined or cut.

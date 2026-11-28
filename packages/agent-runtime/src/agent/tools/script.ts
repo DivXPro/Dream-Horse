@@ -20,6 +20,30 @@ const DESCRIPTIONS = {
     'zh-CN': '读取剧本文档结构:剧集、场景(标题/OMITTED 标记)、各块(动作行/台词)的文本。创作顾问与自动分镜前必调。',
     en: 'Read the script document structure: episodes, scenes (title/OMITTED marker), and the text of each block (action/dialogue). Always call this before advising on the story or generating storyboards.',
   },
+  create_episode: {
+    'zh-CN': '在当前剧集型剧目的末尾新增一集，带一个空白场次。用户没有指定集名时，先用 read_script 查看已有集名和顺序，再按剧本语言拟定集名。返回 episodeId，用于后续写入场次。',
+    en: 'Add an episode with one blank scene at the end of the current series. If the user gives no title, use read_script to check existing titles and order, then supply a title in the screenplay language. Returns the episodeId for subsequent scene writes.',
+  },
+  update_episode: {
+    'zh-CN': '修改已有剧集的集名。先用 read_script 确认 episodeId 和当前集名;只改标题,不改场次与正文。集名语言按用户本轮要求,未指定时沿用剧本语言。',
+    en: 'Rename an existing episode. Resolve the episodeId and current title with read_script first; this changes only the title, not scenes or screenplay content. Follow the language the user requests this turn, otherwise use the screenplay language.',
+  },
+  delete_episode: {
+    'zh-CN': '永久删除一集及其全部场次、正文和已保存的分集大纲。仅在用户明确要求删除该集时调用;先用 read_script 确认 episodeId 和集名,不得当作清理操作。最后一集不能删除。',
+    en: 'Permanently delete an episode with all its scenes, blocks, and saved outline. Only call when the user explicitly asks to delete that episode; resolve the episodeId and title with read_script first and never use this for cleanup. The last remaining episode cannot be deleted.',
+  },
+  read_episode_outlines: {
+    'zh-CN': '读取分集大纲。返回指定剧集或全部剧集的 episodeId、集名、梗概和时长；未保存过大纲的剧集返回空梗概。修改大纲前先调用它确认原内容。',
+    en: 'Read episode outlines. Returns the episodeId, title, synopsis, and duration for one episode or all episodes; episodes without a saved outline return an empty synopsis. Call it before editing an outline.',
+  },
+  update_episode_outline: {
+    'zh-CN': '保存一集的分集大纲，用 synopsis 完整替换现有梗概并可选修改时长。只写大纲，不改场次、正文或集名；先 read_episode_outlines 读取原内容。省略 durationMinutes 时保留原时长。',
+    en: 'Save an episode outline: synopsis replaces the existing synopsis and durationMinutes optionally changes the duration. This changes only the outline, never scenes, screenplay, or title. Read with read_episode_outlines first; omit durationMinutes to keep the current duration.',
+  },
+  delete_episode_outline: {
+    'zh-CN': '清空一集已保存的分集大纲，但保留剧集、场次和正文。仅在用户明确要求删除该集大纲时调用；删除整集请用 delete_episode。先用 read_episode_outlines 确认集名和内容。',
+    en: 'Clear an episode’s saved outline while keeping the episode, scenes, and screenplay. Only call when the user explicitly asks to delete that outline; use delete_episode to delete the whole episode. Confirm the title and content with read_episode_outlines first.',
+  },
   create_scene: {
     'zh-CN': '在指定剧集中写入场景标题。写第一场且剧集只有初始空场时，省略 afterSceneId，工具会原位填写空标题。set 传布景名，字典中不存在时会自动创建并关联。',
     en: 'Write a scene heading in the given episode. For the first scene in an episode with only its initial blank scene, omit afterSceneId to fill the heading in place. Pass a set name to find or create and link the set.',
@@ -97,8 +121,22 @@ const DESCRIPTIONS = {
 } satisfies Record<string, LocalizedText>
 
 export type ScriptToolName = keyof typeof DESCRIPTIONS
-export type ScriptCommandName = ScriptToolName | 'attach_production_stage' | 'check_production_stage' | 'append_production_stage_export'
-export type ScriptToolExecutor = (name: ScriptCommandName, input: unknown) => Promise<unknown>
+const SCRIPT_OUTLINE_TOOL_NAMES = [
+  'read_episode_outlines',
+  'update_episode_outline',
+  'delete_episode_outline',
+] as const
+export type ScriptOutlineToolName = typeof SCRIPT_OUTLINE_TOOL_NAMES[number]
+export type ScriptDocumentToolName = Exclude<ScriptToolName, ScriptOutlineToolName>
+export type ScriptCommandName = ScriptDocumentToolName | 'attach_production_stage' | 'check_production_stage' | 'append_production_stage_export'
+export type ScriptToolExecutor = (
+  name: ScriptToolName | 'attach_production_stage' | 'check_production_stage' | 'append_production_stage_export',
+  input: unknown,
+) => Promise<unknown>
+
+export function isScriptOutlineToolName(name: string): name is ScriptOutlineToolName {
+  return (SCRIPT_OUTLINE_TOOL_NAMES as readonly string[]).includes(name)
+}
 
 const desc = (name: keyof typeof DESCRIPTIONS, locale: AgentLocale) => pick(DESCRIPTIONS[name], locale)
 
@@ -118,6 +156,54 @@ export function scriptTools(execute: ScriptToolExecutor, locale: AgentLocale, au
           en: 'Read only this episode; omit to read all episodes.',
         }, locale)),
       }),
+    }),
+
+    create_episode: scriptTool('create_episode', {
+      description: desc('create_episode', locale),
+      inputSchema: z.object({ title: z.string().trim().min(1) }),
+    }),
+
+    update_episode: scriptTool('update_episode', {
+      description: desc('update_episode', locale),
+      inputSchema: z.object({
+        episodeId: z.string().min(1),
+        title: z.string().trim().min(1),
+      }),
+    }),
+
+    delete_episode: scriptTool('delete_episode', {
+      description: desc('delete_episode', locale),
+      inputSchema: z.object({ episodeId: z.string().min(1) }),
+    }),
+
+    read_episode_outlines: scriptTool('read_episode_outlines', {
+      description: desc('read_episode_outlines', locale),
+      inputSchema: z.object({
+        episodeId: z.string().optional().describe(pick({
+          'zh-CN': '指定单集;缺省读取全部剧集',
+          en: 'Read only this episode; omit to read all episodes.',
+        }, locale)),
+      }),
+    }),
+
+    update_episode_outline: scriptTool('update_episode_outline', {
+      description: desc('update_episode_outline', locale),
+      inputSchema: z.object({
+        episodeId: z.string().min(1),
+        synopsis: z.string().max(100_000).describe(pick({
+          'zh-CN': '完整的新梗概，支持 Markdown；空字符串表示清空内容',
+          en: 'Full replacement synopsis, Markdown supported; an empty string clears it.',
+        }, locale)),
+        durationMinutes: z.number().int().min(0).max(24 * 60).nullable().optional().describe(pick({
+          'zh-CN': '本集时长(分钟)；省略时保留原时长，null 表示未设置',
+          en: 'Episode duration in minutes; omit to keep the current duration, or use null to clear it.',
+        }, locale)),
+      }),
+    }),
+
+    delete_episode_outline: scriptTool('delete_episode_outline', {
+      description: desc('delete_episode_outline', locale),
+      inputSchema: z.object({ episodeId: z.string().min(1) }),
     }),
 
     create_scene: scriptTool('create_scene', {

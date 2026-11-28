@@ -1,5 +1,6 @@
 const read = new Set([
-  '/snapshot', '/updates', '/preferences',
+  '', '/snapshot', '/updates', '/preferences',
+  '/episode-outlines',
   '/image-gen/providers', '/video-gen/providers',
   '/image-gen/jobs/:id', '/video-gen/jobs/:id',
   '/agent/asset-catalog',
@@ -7,8 +8,11 @@ const read = new Set([
   '/agent/sessions/:sessionId/attachments',
   '/agent/sessions/:sessionId/attachments/:attachmentId/content',
 ])
-const put = new Set(['/preferences/:key', '/agent/sessions/:sessionId/messages', '/image-gen/entity-image'])
-const remove = new Set<string>()
+const put = new Set([
+  '/preferences/:key', '/agent/sessions/:sessionId/messages', '/image-gen/entity-image',
+  '/episode-outlines/:episodeId',
+])
+const remove = new Set(['/episode-outlines/:episodeId'])
 
 for (const collection of ['/characters', '/characters/relations', '/sets', '/sets/relations', '/props', '/worldbuilding-settings']) {
   read.add(collection)
@@ -31,7 +35,7 @@ export const agentMcpCredentialsRoute = `${agentMcpRoute}/credentials`
 export const agentMcpRefreshRoute = `${agentMcpCredentialsRoute}/refresh`
 
 export function isDelegatedAgentRoute(method: string, route: string | undefined, mcp = false): boolean {
-  return !!route?.startsWith(`${dramaPrefix}/`)
+  return (route === dramaPrefix || !!route?.startsWith(`${dramaPrefix}/`))
     && (!mcp || route !== `${dramaPrefix}/agent/sessions/:sessionId/messages`)
     && (methods[method]?.has(route.slice(dramaPrefix.length)) ?? false)
 }

@@ -76,6 +76,11 @@ describe('tool labels', () => {
     expect(toolLabelKey('generate_location_image')).toBe('agent.tool.generateSetImage')
     expect(toolLabelKey('upsert_location_relation')).toBe('agent.tool.upsertSetRelation')
     expect(toolLabelKey('delete_location_relation')).toBe('agent.tool.deleteSetRelation')
+    expect(toolLabelKey('update_episode')).toBe('script.episode.rename')
+    expect(toolLabelKey('delete_episode')).toBe('script.episode.deleteThis')
+    expect(toolLabelKey('read_episode_outlines')).toBe('agent.tool.readEpisodeOutlines')
+    expect(toolLabelKey('update_episode_outline')).toBe('agent.tool.updateEpisodeOutline')
+    expect(toolLabelKey('delete_episode_outline')).toBe('agent.tool.deleteEpisodeOutline')
   })
 
   test('unknown tools have no label key (caller falls back to the raw name)', () => {

@@ -2,12 +2,12 @@ import { describe, expect, test } from 'vitest'
 import { CHARACTER_COLOR_PRESETS, createEpisode, createId, createMemoryEntityStore, createDramaSession, seedFeatureFilm, seedFeatureFilmEntities } from '@dreamloom/script-core'
 import type { DramaSession, EntityStore, ProductionRoll, ProductionShot } from '@dreamloom/script-core'
 import { executeScriptCommand, ScriptCommandError } from '@dreamloom/agent-runtime/agent/script-commands'
-import type { ScriptToolName } from '@dreamloom/agent-runtime/agent/tools/script'
+import type { ScriptCommandName } from '@dreamloom/agent-runtime/agent/tools/script'
 import type { AgentLocale } from '@dreamloom/agent-runtime/i18n/locale'
 
 type CommandFixture = { session: DramaSession; entityStore: EntityStore }
 
-async function dispatchClientToolCall(runtime: CommandFixture, name: ScriptToolName, input: unknown, locale: AgentLocale = 'zh-CN') {
+async function dispatchClientToolCall(runtime: CommandFixture, name: ScriptCommandName, input: unknown, locale: AgentLocale = 'zh-CN') {
   return executeScriptCommand({ session: runtime.session, dictionary: runtime.entityStore, locale }, name, input)
 }
 

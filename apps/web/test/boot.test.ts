@@ -5,7 +5,7 @@ import { join } from 'node:path'
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import type { FastifyInstance } from 'fastify'
 import { createEpisode, updateBlockText } from '@dreamloom/script-core'
-import type { DramaPrimaryLanguage } from '@dreamloom/script-core'
+import type { DramaPrimaryLanguage, EpisodeId } from '@dreamloom/script-core'
 import i18next from 'i18next'
 import type { TFunction } from 'i18next'
 import { buildServer } from '@dreamloom/server/src/server.js'
@@ -129,6 +129,26 @@ test('boots a new drama and its first episode in the saved primary language', as
     const [episodeId] = boot.session.getEpisodeIds()
     expect(boot.session.getEpisodeTitle(episodeId!)).toBe('第 1 話')
     expect(boot.session.getContentLanguage()).toBe('ja')
+  } finally {
+    boot.dispose()
+  }
+})
+
+test('first browser boot opens an episode created by the Agent before a snapshot exists', async () => {
+  const id = await createDrama('Agent-created first episode')
+  const execute = createScriptRunner()({
+    dramaId: id,
+    agentApi: createInjectAgentApi(app, id),
+    locale: 'en',
+    agentMessageId: 'agent_first_episode',
+    onHistoryError: (error) => { throw error },
+  })
+  const { episodeId } = await execute('create_episode', { title: 'The Arrival' }) as { episodeId: EpisodeId }
+  const boot = await bootApp(id, apiFetch, await translator('en'))
+  try {
+    expect(boot.session.getEpisodeIds()).toEqual([episodeId])
+    expect(boot.session.getEpisodeTitle(episodeId)).toBe('The Arrival')
+    expect(boot.session.exportSnapshot().dramaId).toBe(id)
   } finally {
     boot.dispose()
   }

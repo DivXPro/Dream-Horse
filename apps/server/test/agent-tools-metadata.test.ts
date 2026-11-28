@@ -46,6 +46,12 @@ describe('tool metadata', () => {
     expect(tools['upsert_character']?.metadata).toEqual({ impact: 'write', resource: 'character' })
     expect(tools['create_scene']?.metadata).toEqual({ impact: 'write', resource: 'scene' })
     expect(tools['read_script']?.metadata).toEqual({ impact: 'read', resource: 'script' })
+    expect(tools['create_episode']?.metadata).toEqual({ impact: 'write', resource: 'episode' })
+    expect(tools['update_episode']?.metadata).toEqual({ impact: 'write', resource: 'episode' })
+    expect(tools['delete_episode']?.metadata).toEqual({ impact: 'write', resource: 'episode' })
+    expect(tools['read_episode_outlines']?.metadata).toEqual({ impact: 'read', resource: 'episode-outline' })
+    expect(tools['update_episode_outline']?.metadata).toEqual({ impact: 'write', resource: 'episode-outline' })
+    expect(tools['delete_episode_outline']?.metadata).toEqual({ impact: 'write', resource: 'episode-outline' })
     expect(tools['create_video_job']?.metadata).toEqual({ impact: 'write', resource: 'video-job' })
     // get_job_status 会推进异步任务：独立成卡，不进入只读折叠组。
     expect(tools['get_job_status']?.metadata).toEqual({ impact: 'write', resource: 'video-job' })

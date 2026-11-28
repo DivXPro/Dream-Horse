@@ -9,6 +9,19 @@
 - **characterCue + dialogue**:角色 cue 后跟台词;parenthetical(括号提示)仅用于必要的语气/动作说明,能省则省。
 - **transition**(转场):少用,只在叙事需要时(如"化入化出"表示时间流逝)。
 
+## 剧集管理
+
+- 剧集型剧目可以新增、改名和删除剧集;电影剧目只有单集,三类操作都不支持。
+- 改名前先用 `read_script` 确认 `episodeId` 和当前集名,再用 `update_episode`;只改标题,不动场次和正文。
+- 删除前必须确认用户明确要求删除的是哪一集,并核对集名。`delete_episode` 会永久删除整集场次、正文和已保存的分集大纲,且没有块级回退;不要把它当清理或整理手段。最后一集受保护,不能删除。
+
+### 分集大纲
+
+- 分集大纲是独立于剧本正文的梗概与时长。读、写、删分别用 `read_episode_outlines`、`update_episode_outline`、`delete_episode_outline`。
+- 修改大纲前先读取原内容;`update_episode_outline.synopsis` 是完整替换文本,省略 `durationMinutes` 会保留原时长。
+- 大纲按 `episodeId` 关联剧集。`update_episode` 只改集名,不会丢大纲;`delete_episode` 会连同大纲一起删除。
+- `delete_episode_outline` 只清空大纲,保留剧集和正文。仅在用户明确要求删除该集大纲时调用,不要用空梗概伪装删除。
+
 ## 写作原则
 
 1. **一场一目标**:每个场景要有明确的戏剧目标(谁想要什么、遇到什么阻碍);没有目标推进的场景应合并或删除。

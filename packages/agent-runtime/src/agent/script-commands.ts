@@ -4,13 +4,16 @@ import {
   CameraAgentError,
   canonicalShotSetting,
   createCharacterAndAssignCue,
+  createEpisode,
   createId,
   createScene,
   deleteBlock,
+  deleteEpisode,
   displayBlockText,
   moveBlock,
   parseMentionMarkers,
   pickCharacterColor,
+  renameEpisode,
   ROLL_MAX_SEC,
   setSceneOmitted,
   updateBlockText,
@@ -189,6 +192,46 @@ const executors: Record<ScriptCommandName, (ctx: Ctx, input: never) => unknown> 
   check_production_stage: (ctx, target: CameraProductionDestination) => { linkedProductionRoll(ctx, target) },
   append_production_stage_export: (ctx, input) => appendCameraProductionExport(ctx.session, input),
   read_script: (ctx, input: { episodeId?: string }) => readScript(ctx, input.episodeId),
+
+  create_episode: (ctx, input: { title: string }) => {
+    const title = input.title.trim()
+    const episodeId = createEpisode(ctx.session, { title })
+    return { episodeId, title }
+  },
+
+  update_episode: (ctx, input: { episodeId: string; title: string }) => {
+    const episodeId = input.episodeId as EpisodeId
+    if (!ctx.session.getEpisodeIds().includes(episodeId)) {
+      throw new ScriptCommandError(pick({
+        'zh-CN': '找不到该剧集，请先用 read_script 确认 episodeId。',
+        en: 'Episode not found; use read_script to confirm the episodeId.',
+      }, ctx.locale))
+    }
+    const title = input.title.trim()
+    if (!title) throw new ScriptCommandError('update_episode failed: title is required')
+    renameEpisode(ctx.session, { episodeId, title })
+    return { episodeId, title }
+  },
+
+  delete_episode: (ctx, input: { episodeId: string }) => {
+    const episodeId = input.episodeId as EpisodeId
+    const episodeIds = ctx.session.getEpisodeIds()
+    if (!episodeIds.includes(episodeId)) {
+      throw new ScriptCommandError(pick({
+        'zh-CN': '找不到该剧集，请先用 read_script 确认 episodeId。',
+        en: 'Episode not found; use read_script to confirm the episodeId.',
+      }, ctx.locale))
+    }
+    if (episodeIds.length <= 1) {
+      throw new ScriptCommandError(pick({
+        'zh-CN': '不能删除最后一集。',
+        en: 'The last remaining episode cannot be deleted.',
+      }, ctx.locale))
+    }
+    const title = ctx.session.getEpisodeTitle(episodeId) ?? ''
+    deleteEpisode(ctx.session, { episodeId })
+    return { episodeId, title, deleted: true }
+  },
 
   create_scene: (ctx, input: { episodeId: string; afterSceneId?: string; intExt: IntExt; timeOfDay: string; set?: string }) => {
     const result = createScene(ctx.session, {

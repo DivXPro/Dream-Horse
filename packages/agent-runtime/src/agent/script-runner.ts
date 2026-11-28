@@ -6,13 +6,15 @@ import {
   indexDramaBlocks,
   restoreDrama,
 } from '@dreamloom/script-core'
-import type { Character, Prop, Set, UpdateRow } from '@dreamloom/script-core'
+import type { Character, DramaSession, EpisodeId, Prop, Set, UpdateRow } from '@dreamloom/script-core'
 import type { AgentLocale } from '../i18n/locale.js'
 import { serialByKey } from '../serial-by-key.js'
-import { executeScriptCommand } from './script-commands.js'
+import { pick } from '../i18n/localized.js'
+import { executeScriptCommand, ScriptCommandError } from './script-commands.js'
 import { apiValue } from './tools/api.js'
-import type { AgentApi } from './tools/api.js'
-import type { ScriptToolExecutor } from './tools/script.js'
+import type { AgentApi, EpisodeOutline } from './tools/api.js'
+import { isScriptOutlineToolName } from './tools/script.js'
+import type { ScriptOutlineToolName, ScriptToolExecutor } from './tools/script.js'
 
 export function createScriptRunner() {
   const run = serialByKey()
@@ -27,6 +29,17 @@ export function createScriptRunner() {
   }): ScriptToolExecutor {
     const { dramaId, agentApi, locale, agentMessageId, instruction, onHistoryError } = context
     return (name, input) => run(dramaId, async () => {
+      const episodeOperation = name === 'create_episode' || name === 'update_episode' || name === 'delete_episode'
+      if ((episodeOperation || isScriptOutlineToolName(name)) && apiValue(await agentApi.getDramaMedium(), locale) === 'film') {
+        throw new ScriptCommandError(pick({
+          'zh-CN': episodeOperation
+            ? '电影剧目不支持新增、修改或删除剧集。'
+            : '电影剧目没有分集大纲。',
+          en: episodeOperation
+            ? 'Film projects do not support adding, updating, or deleting episodes.'
+            : 'Film projects do not have episode outlines.',
+        }, locale))
+      }
       const needsCharacters = name === 'read_script' || name === 'append_blocks' || name === 'create_character_cue'
         || name === 'create_storyboard_shots' || name === 'create_production_shots' || name === 'update_storyboard_shot'
         || name === 'update_production_shot'
@@ -43,11 +56,14 @@ export function createScriptRunner() {
         props: byId(props),
       })
       const commandContext = { session, dictionary, locale }
+      if (isScriptOutlineToolName(name)) {
+        return executeOutlineCommand(name, input, { session, agentApi, locale })
+      }
       if (name === 'read_script' || name === 'get_shots_by_scene' || name === 'get_production_rolls_by_scene' || name === 'check_production_stage') {
         return executeScriptCommand(commandContext, name, input)
       }
 
-      const before = indexDramaBlocks(session)
+      const before = episodeOperation ? undefined : indexDramaBlocks(session)
       const baseVersion = session.getVersionBytes()
       const startedAt = Date.now()
       const output = executeScriptCommand(commandContext, name, input)
@@ -73,6 +89,10 @@ export function createScriptRunner() {
         updates.unshift({ dramaId, sequence: 0, bytes: recoveryUpdate, createdAt: startedAt })
       }
       await agentApi.scriptStore.appendUpdates(dramaId, updates)
+      if (name === 'delete_episode') {
+        await agentApi.deleteEpisodeOutline((output as { episodeId: string }).episodeId).catch(() => undefined)
+      }
+      if (!before) return output
 
       const batches = [...indexDramaBlocks(session)].flatMap(([episodeId, after]) => {
         const edits = diffBlockIndex(before.get(episodeId) ?? new Map(), after)
@@ -113,4 +133,73 @@ export function createScriptRunner() {
 
 function byId<Entity extends Character | Set | Prop>(entities: Entity[]): Record<string, Entity> {
   return Object.fromEntries(entities.map((entity) => [entity.id, entity]))
+}
+
+async function executeOutlineCommand(
+  name: ScriptOutlineToolName,
+  input: unknown,
+  context: {
+    session: DramaSession
+    agentApi: AgentApi
+    locale: AgentLocale
+  },
+) {
+  const { session, agentApi, locale } = context
+  const outlines = apiValue(await agentApi.listEpisodeOutlines(), locale)
+  const byEpisode = new Map(outlines.map((outline) => [outline.episodeId, outline]))
+  const episodeIds = session.getEpisodeIds()
+
+  if (name === 'read_episode_outlines') {
+    const requested = (input as { episodeId?: string }).episodeId
+    if (requested !== undefined && !episodeIds.includes(requested as EpisodeId)) {
+      throw episodeNotFound(locale)
+    }
+    return {
+      outlines: (requested ? [requested] : episodeIds).map((episodeId) => ({
+        episodeId,
+        title: session.getEpisodeTitle(episodeId as EpisodeId) ?? '',
+        ...outlineFields(byEpisode.get(episodeId)),
+      })),
+    }
+  }
+
+  const { episodeId } = input as { episodeId: string }
+  if (!episodeIds.includes(episodeId as EpisodeId)) throw episodeNotFound(locale)
+  const title = session.getEpisodeTitle(episodeId as EpisodeId) ?? ''
+
+  if (name === 'delete_episode_outline') {
+    const existed = byEpisode.has(episodeId)
+    if (!existed) return { episodeId, title, deleted: false }
+    apiValue(await agentApi.deleteEpisodeOutline(episodeId), locale)
+    return { episodeId, title, deleted: true }
+  }
+
+  const body = input as { episodeId: string; synopsis: string; durationMinutes?: number | null }
+  if (typeof body.synopsis !== 'string') throw new ScriptCommandError('update_episode_outline failed: synopsis is required')
+  const durationMinutes = body.durationMinutes === undefined
+    ? byEpisode.get(episodeId)?.durationMinutes ?? null
+    : body.durationMinutes
+  apiValue(await agentApi.saveEpisodeOutline(episodeId, { synopsis: body.synopsis, durationMinutes }), locale)
+  return {
+    episodeId,
+    title,
+    synopsis: body.synopsis,
+    durationMinutes,
+    updated: true,
+  }
+}
+
+function outlineFields(outline: EpisodeOutline | undefined) {
+  return {
+    synopsis: outline?.synopsis ?? '',
+    durationMinutes: outline?.durationMinutes ?? null,
+    updatedAt: outline?.updatedAt ?? null,
+  }
+}
+
+function episodeNotFound(locale: AgentLocale) {
+  return new ScriptCommandError(pick({
+    'zh-CN': '找不到该剧集，请先用 read_script 确认 episodeId。',
+    en: 'Episode not found; use read_script to confirm the episodeId.',
+  }, locale))
 }

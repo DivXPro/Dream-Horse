@@ -27,6 +27,8 @@ export type AgentToolResource =
   | 'skill'
   | 'asset'
   | 'script'
+  | 'episode'
+  | 'episode-outline'
   | 'camera-studio'
 
 export type AgentToolMetadata = {
@@ -64,6 +66,12 @@ export const TOOL_METADATA = {
   delete_prop: { impact: 'write', resource: 'prop' },
   upsert_worldbuilding_setting: { impact: 'write', resource: 'worldbuilding-setting' },
   delete_worldbuilding_setting: { impact: 'write', resource: 'worldbuilding-setting' },
+  create_episode: { impact: 'write', resource: 'episode' },
+  update_episode: { impact: 'write', resource: 'episode' },
+  delete_episode: { impact: 'write', resource: 'episode' },
+  read_episode_outlines: { impact: 'read', resource: 'episode-outline' },
+  update_episode_outline: { impact: 'write', resource: 'episode-outline' },
+  delete_episode_outline: { impact: 'write', resource: 'episode-outline' },
   create_scene: { impact: 'write', resource: 'scene' },
   append_blocks: { impact: 'write', resource: 'script' },
   update_block: { impact: 'write', resource: 'script' },

@@ -449,7 +449,6 @@ export class DramaSession {
 
   exportSnapshot(): DramaSnapshot {
     const drama = this.doc.getMap(DRAMA_KEY)
-    const dramaId = drama.get('dramaId') as string
     const episodesRecord: Record<string, EpisodeSnapshot> = {}
     const episodesMeta = drama.get('episodes') as LoroMap | undefined
     if (episodesMeta) {
@@ -503,7 +502,7 @@ export class DramaSession {
       : undefined
 
     return {
-      dramaId: dramaId as DramaId,
+      dramaId: this.dramaId,
       episodes: episodesRecord,
       ...(shotsRecord && Object.keys(shotsRecord).length > 0 ? { shots: shotsRecord } : {}),
       ...(storyboardSketchByScene && Object.keys(storyboardSketchByScene).length > 0

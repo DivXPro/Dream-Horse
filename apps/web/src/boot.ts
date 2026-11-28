@@ -76,7 +76,7 @@ export async function bootApp(
   const drama = await getDrama(dramaId, fetchFn)
   const primaryLanguage = drama.primaryLanguage ?? undefined
   let snapshot = await store.readSnapshot(dramaId)
-  if (!snapshot) {
+  if (!snapshot && (await store.readUpdates(dramaId)).length === 0) {
     const t = translate ?? getI18n().t.bind(getI18n())
     const draft = createDramaSession({ dramaId, episodes: {} })
     createEpisode(draft, { title: t('script.episode.newTitle', { n: 1, lng: primaryLanguage }) })

@@ -498,6 +498,12 @@ test('MCP lists registered tools and executes validated writes through the exist
       expect.objectContaining({ name: 'upsert_prop', inputSchema: expect.objectContaining({ type: 'object' }) }),
       expect.objectContaining({ name: 'replace_entity_image', annotations: { readOnlyHint: false } }),
       expect.objectContaining({ name: 'read_script' }),
+      expect.objectContaining({ name: 'create_episode', annotations: { readOnlyHint: false } }),
+      expect.objectContaining({ name: 'update_episode', annotations: { readOnlyHint: false } }),
+      expect.objectContaining({ name: 'delete_episode', annotations: { readOnlyHint: false } }),
+      expect.objectContaining({ name: 'read_episode_outlines', annotations: { readOnlyHint: true } }),
+      expect.objectContaining({ name: 'update_episode_outline', annotations: { readOnlyHint: false } }),
+      expect.objectContaining({ name: 'delete_episode_outline', annotations: { readOnlyHint: false } }),
     ]))
     expect(tools.map(({ name }) => name)).not.toContain('manage_script_task')
     expect(await client.callTool({ name: 'upsert_prop', arguments: { name: 42 } })).toMatchObject({ isError: true })
@@ -511,6 +517,43 @@ test('MCP lists registered tools and executes validated writes through the exist
     expect(await client.callTool({
       name: 'replace_entity_image', arguments: { entityId: prop.id, slot: 'prop', assetId },
     })).toMatchObject({ structuredContent: { assetId, entityId: prop.id } })
+    expect(await client.callTool({ name: 'create_episode', arguments: { title: '   ' } })).toMatchObject({ isError: true })
+    const episode = await client.callTool({ name: 'create_episode', arguments: { title: 'Le départ' } })
+    expect(episode).toMatchObject({ structuredContent: { episodeId: expect.any(String), title: 'Le départ' } })
+    const added = await client.callTool({ name: 'create_episode', arguments: { title: 'Le retour' } })
+    const addedId = (added.structuredContent as { episodeId: string }).episodeId
+    expect(await client.callTool({
+      name: 'update_episode', arguments: { episodeId: addedId, title: 'Le retour final' },
+    })).toMatchObject({ structuredContent: { episodeId: addedId, title: 'Le retour final' } })
+    expect(await client.callTool({
+      name: 'update_episode_outline',
+      arguments: { episodeId: addedId, synopsis: 'Un retour difficile.', durationMinutes: 42 },
+    })).toMatchObject({
+      structuredContent: { episodeId: addedId, title: 'Le retour final', synopsis: 'Un retour difficile.', durationMinutes: 42 },
+    })
+    expect(await client.callTool({
+      name: 'read_episode_outlines', arguments: { episodeId: addedId },
+    })).toMatchObject({
+      structuredContent: {
+        outlines: [expect.objectContaining({ episodeId: addedId, synopsis: 'Un retour difficile.', durationMinutes: 42 })],
+      },
+    })
+    expect(await client.callTool({
+      name: 'delete_episode_outline', arguments: { episodeId: addedId },
+    })).toMatchObject({ structuredContent: { episodeId: addedId, deleted: true } })
+    expect(await client.callTool({ name: 'read_script', arguments: {} })).toMatchObject({
+      structuredContent: {
+        episodes: expect.arrayContaining([
+          expect.objectContaining(episode.structuredContent as object),
+          expect.objectContaining({ episodeId: addedId, title: 'Le retour final' }),
+        ]),
+      },
+    })
+    expect(await client.callTool({
+      name: 'delete_episode', arguments: { episodeId: (episode.structuredContent as { episodeId: string }).episodeId },
+    })).toMatchObject({
+      structuredContent: { deleted: true, title: 'Le départ' },
+    })
   } finally {
     await client.close()
   }
@@ -551,6 +594,24 @@ test('MCP requires a purpose-bound grant and enforces session ownership and view
   expect((await read.json()).result.structuredContent).toMatchObject({ props: expect.any(Array) })
   const write = await mcpRequest(viewerPath, 'tools/call', { name: 'upsert_prop', arguments: { name: 'Blocked' } }, viewerToken)
   expect((await write.json()).result.isError).toBe(true)
+  const episode = await mcpRequest(viewerPath, 'tools/call', { name: 'create_episode', arguments: { title: 'Blocked' } }, viewerToken)
+  expect((await episode.json()).result.isError).toBe(true)
+  const updateEpisode = await mcpRequest(viewerPath, 'tools/call', {
+    name: 'update_episode', arguments: { episodeId: 'episode_1', title: 'Blocked' },
+  }, viewerToken)
+  expect((await updateEpisode.json()).result.isError).toBe(true)
+  const deleteEpisode = await mcpRequest(viewerPath, 'tools/call', {
+    name: 'delete_episode', arguments: { episodeId: 'episode_1' },
+  }, viewerToken)
+  expect((await deleteEpisode.json()).result.isError).toBe(true)
+  const updateOutline = await mcpRequest(viewerPath, 'tools/call', {
+    name: 'update_episode_outline', arguments: { episodeId: 'episode_1', synopsis: 'Blocked' },
+  }, viewerToken)
+  expect((await updateOutline.json()).result.isError).toBe(true)
+  const deleteOutline = await mcpRequest(viewerPath, 'tools/call', {
+    name: 'delete_episode_outline', arguments: { episodeId: 'episode_1' },
+  }, viewerToken)
+  expect((await deleteOutline.json()).result.isError).toBe(true)
 })
 
 test('an MCP SDK client shares one automatic refresh across concurrent calls', async () => {

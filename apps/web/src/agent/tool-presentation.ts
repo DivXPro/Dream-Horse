@@ -34,6 +34,8 @@ export type ToolResource =
   | 'skill'
   | 'asset'
   | 'script'
+  | 'episode'
+  | 'episode-outline'
   | 'camera-studio'
 
 export type ToolMetadata = {
@@ -60,6 +62,8 @@ const TOOL_RESOURCES: ReadonlySet<string> = new Set<ToolResource>([
   'skill',
   'asset',
   'script',
+  'episode',
+  'episode-outline',
   'camera-studio',
 ])
 
@@ -174,6 +178,12 @@ const TOOL_LABEL_KEYS: Record<string, string> = {
   get_preferences: 'agent.tool.getPreferences',
   set_preference: 'agent.tool.setPreference',
   read_script: 'agent.tool.readScript',
+  create_episode: 'script.episode.create',
+  update_episode: 'script.episode.rename',
+  delete_episode: 'script.episode.deleteThis',
+  read_episode_outlines: 'agent.tool.readEpisodeOutlines',
+  update_episode_outline: 'agent.tool.updateEpisodeOutline',
+  delete_episode_outline: 'agent.tool.deleteEpisodeOutline',
   create_scene: 'agent.tool.createScene',
   append_blocks: 'agent.tool.appendBlocks',
   update_block: 'agent.tool.updateBlock',
@@ -298,6 +308,8 @@ const RESOURCE_KEYS: Record<ToolResource, string> = {
   skill: 'agent.change.resource.skill',
   asset: 'agent.change.resource.asset',
   script: 'agent.change.resource.script',
+  episode: 'agent.change.resource.episode',
+  'episode-outline': 'outline.series.title',
   'camera-studio': 'agent.change.resource.cameraStudio',
 }
 
@@ -332,6 +344,11 @@ export function describeToolChange(part: ToolPart): ChangeView {
     }
     if (typeof output['key'] === 'string' && output['key'] !== '') {
       target = { key: 'agent.change.targetName', params: { name: output['key'] } }
+    }
+    if ((name === 'create_episode' || name === 'update_episode' || name === 'delete_episode' ||
+      name === 'update_episode_outline' || name === 'delete_episode_outline') &&
+      typeof output['title'] === 'string') {
+      target = { key: 'agent.change.targetName', params: { name: output['title'] } }
     }
   }
 
@@ -404,6 +421,9 @@ export function describeToolChange(part: ToolPart): ChangeView {
   }
   if (name === 'append_blocks' && Array.isArray(output?.['blockIds'])) {
     return { actionKey: 'agent.change.blocksWritten', actionParams: { count: output['blockIds'].length }, details, failed }
+  }
+  if (name === 'update_episode' || name === 'update_episode_outline') {
+    return { actionKey: 'agent.change.updated', ...(resourceKey ? { resourceKey } : {}), ...(target ? { target } : {}), details, failed }
   }
   return { actionKey: 'agent.change.saved', ...(resourceKey ? { resourceKey } : {}), ...(target ? { target } : {}), details, failed }
 }
