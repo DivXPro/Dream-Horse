@@ -1,5 +1,5 @@
 import { and, asc, desc, eq, inArray, isNotNull, isNull, lte, or } from 'drizzle-orm'
-import { createId, isDramaContentLanguage } from '@dreamloom/script-core'
+import { composeCharacterAvatarPrompt, createId, isDramaContentLanguage } from '@dreamloom/script-core'
 import type { DramaContentLanguage } from '@dreamloom/script-core'
 import type { Db } from '../db/index.js'
 import { readDefaultLook } from '../entities/looks.js'
@@ -9,7 +9,7 @@ import {
   STORYBOARD_SKETCH_PROMPT,
   composePromptLanguage,
 } from '@dreamloom/agent-runtime/i18n/content-prompt'
-import { imageGenJobs, assets } from '../db/schema.js'
+import { imageGenJobs, assets, characters } from '../db/schema.js'
 import { LOCAL_USER_ID } from '../identity.js'
 import type { EventBus } from '../realtime/event-bus.js'
 import type { AssetType } from '../storage/assets.js'
@@ -337,7 +337,27 @@ export class ImageGenService implements GenJobAdvancer {
       throw new ImageGenError('INVALID_REQUEST', 'contentLanguage must be a supported language')
     }
     const contentLanguage = b['contentLanguage'] as DramaContentLanguage | undefined
-    const rawPrompt = b['prompt'] as string
+    let rawPrompt = b['prompt'] as string
+    // Avatar and card flows share one server-side prompt source: appearance only.
+    // The styling note belongs to the front costume reference and three-view sheet.
+    if (
+      targetAssetType === 'character_avatar' &&
+      mode !== 'edit' &&
+      binding?.entity === 'character' &&
+      binding.field === 'avatarAssetId'
+    ) {
+      const [character] = await this.deps.db.select({
+        name: characters.name,
+        appearance: characters.appearance,
+      }).from(characters).where(and(
+        eq(characters.dramaId, dramaId),
+        eq(characters.id, binding.entityId),
+      ))
+      if (character) {
+        rawPrompt = composeCharacterAvatarPrompt(character)
+        brief = undefined
+      }
+    }
 
     const provider = this.providerFor(typeof b['provider'] === 'string' ? b['provider'] : undefined)
     const model = typeof b['model'] === 'string' ? b['model'] : undefined

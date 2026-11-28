@@ -31,7 +31,7 @@
 2. **局部更新**时，`upsert_character` 只传要改的字段，省略的字段保留原值。服化道传入 `look: { stylingNote: "..." }`，省略 `look` 会保留原值，传入空白会清空。清空前先与用户确认。增补时保留已有内容，重写时只替换用户明确要求重写的内容。
 3. **新建角色**：不传 id；同一角色的别名先与用户确认是否同一人，避免字典重复。
 4. **交付顺序**。先在回复里给出本次要写入的描述供用户确认。完整形象按九维度交付，局部调整只给涉及的内容。用户明确要求直接写入字典时，先写入再报告。
-5. **生图**。用户明确提出生图时调用 `generate_character_image`。形象图选 `avatar` 并填写 `prompt`。服化道图片选 `styling`，以形象图和已保存的 `look.stylingNote` 为依据生成单人正面全身定妆照。明确要求三视图时选 `three_view`，以当前正面定妆照为参考。两种造型图片均由服务端构图并回填对应位置。
+5. **生图**。用户明确提出生图时调用 `generate_character_image`。形象图选 `avatar`，不要传 `prompt`：服务端只用已保存的 `appearance` 形象描述构图，不读取 `look.stylingNote`。服化道图片选 `styling`，以形象图和已保存的 `look.stylingNote` 为依据生成单人正面全身定妆照。明确要求三视图时选 `three_view`，以当前正面定妆照为参考。两种造型图片均由服务端构图并回填对应位置；服化道描述只进入这两类造型图片。
    - 同时更新定妆照和三视图时，先提交 `styling` 并记录 `jobId`。三视图遇到 `REFERENCE_IN_PROGRESS` 时，用错误中的 `blockingJobId`（已排队任务则见错误文案中的任务 ID）找到正在进行的定妆照任务。
    - 用 `get_job_status`（`kind: image`）查询定妆照任务。`queued`、`running`、`finalizing` 时继续等待，即使角色已有旧定妆照。任务 `succeeded` 后，用 `get_character` 确认 `look.assets` 中 `role: reference` 的 `assetId` 等于该任务的 `assetIds[0]`，才提交或重试 `three_view`。
    - 前置任务失败时报告失败原因。如果当轮无法确认回填，报告定妆照的当前状态，并说明三视图尚未提交。

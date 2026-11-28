@@ -1,6 +1,12 @@
 import { tool } from 'ai'
 import type { Tool } from 'ai'
-import { characterLookImageKinds, collectStoryboardReferences, replaceEntityImageCommand, setImageKinds } from '@dreamloom/script-core'
+import {
+  characterLookImageKinds,
+  collectStoryboardReferences,
+  composeCharacterAvatarPrompt,
+  replaceEntityImageCommand,
+  setImageKinds,
+} from '@dreamloom/script-core'
 import { z } from 'zod'
 import type { AgentLocale } from '../../i18n/locale.js'
 import { pick } from '../../i18n/localized.js'
@@ -17,12 +23,12 @@ const DESCRIPTIONS = {
   },
   generate_character_image: {
     'zh-CN':
-      '为角色生成或重新生成图片。avatar 生成形象图，须提供 prompt。' +
+      '为角色生成或重新生成图片。avatar 只用已保存的形象描述生成形象图，不读取服化道描述，也不要传 prompt。' +
       'styling 生成单人正面全身定妆照，需已有形象图；用户要求服化道图片时默认用 styling。' +
       'three_view 仅用于明确要求三视图时，需已有定妆照。' +
       '定妆照和三视图由服务端使用已保存的角色资料构图，完成后自动回填各自的图片位置。',
     en:
-      'Generate or regenerate an image for a character. Use avatar with a prompt for a portrait. ' +
+      'Generate or regenerate an image for a character. Avatar uses only the saved appearance description, never the costume and styling note; do not pass a prompt. ' +
       'Use styling for a single front-facing full-body costume reference; it requires a portrait and is the default for wardrobe or makeup images. ' +
       'Use three_view for an explicit three-view request; it requires an existing front costume reference. ' +
       'The server uses the saved character profile to compose each look image and automatically writes the result to its designated slot.',
@@ -148,10 +154,6 @@ export function generationTools(ctx: AgentToolContext): Record<string, Tool> {
       inputSchema: z.object({
         characterId: z.string().min(1).max(100),
         slot: z.enum(['avatar', ...characterLookImageKinds]),
-        prompt: z.string().min(1).max(4000).optional().describe(pick({
-          'zh-CN': '仅 avatar 使用的形象图提示词',
-          en: 'Portrait prompt for avatar only.',
-        }, locale)),
         provider: z.string().optional(),
         model: z.string().optional(),
         width: sizeInput.width.describe(pick({ 'zh-CN': '仅 avatar 使用的宽度', en: 'Width for avatar only.' }, locale)),
@@ -165,14 +167,11 @@ export function generationTools(ctx: AgentToolContext): Record<string, Tool> {
         }
         let result
         if (input.slot === 'avatar') {
-          if (!input.prompt) {
-            throw new Error(pick({ 'zh-CN': '生成形象图需要 prompt', en: 'A portrait requires a prompt.' }, locale))
-          }
           const character = apiValue(await api.listCharacters(), locale).find(({ id }) => id === input.characterId)
           if (!character) throw new Error(msg.characterNotFound(input.characterId))
           result = await api.createImageJob({
             ...options,
-            prompt: input.prompt,
+            prompt: composeCharacterAvatarPrompt(character),
             targetAssetType: 'character_avatar',
             mode: 'text_to_image',
             refId: input.characterId,

@@ -262,6 +262,49 @@ describe('ImageGenService prompt composition', () => {
       '林萧戴宽檐帽与披风的定妆照,正面/侧面/背面三视图',
     ])
   })
+
+  test('character avatar jobs use the saved appearance instead of a caller prompt or styling note', async () => {
+    await insertCharacter('character_avatar_prompt')
+    await db.update(characters)
+      .set({ appearance: '灰蓝杏眼,铜栗色卷发' })
+      .where(eq(characters.id, 'character_avatar_prompt'))
+    await db.insert(characterLooks).values({
+      id: defaultLookId('character_avatar_prompt'),
+      dramaId: WS,
+      characterId: 'character_avatar_prompt',
+      name: '默认造型',
+      stylingNote: '宽檐紫边帽,白底紫细条纹长外套',
+      isDefault: true,
+      createdAt: 1,
+      updatedAt: 1,
+    })
+
+    const prompts: string[] = []
+    const provider = fakeProvider()
+    const delegate = fakeProvider()
+    provider.generate = async (request) => {
+      prompts.push(request.prompt)
+      return delegate.generate(request)
+    }
+    const capturingService = autoRunService(
+      new ImageGenService({
+        db,
+        storage,
+        config: { providers: new Map([['fake', provider]]), defaultProvider: 'fake' },
+      }),
+    )
+
+    const job = await capturingService.createJob(WS, {
+      prompt: '戴帽子的露丝,红色斗篷',
+      targetAssetType: 'character_avatar',
+      binding: { entity: 'character', entityId: 'character_avatar_prompt', field: 'avatarAssetId' },
+    })
+
+    expect((job.request as { prompt: string }).prompt).toBe('灰蓝杏眼,铜栗色卷发')
+    expect(prompts[0]).toContain('灰蓝杏眼,铜栗色卷发')
+    expect(prompts[0]).not.toContain('宽檐紫边帽')
+    expect(prompts[0]).not.toContain('红色斗篷')
+  })
 })
 
 describe('ImageGenService binding application', () => {

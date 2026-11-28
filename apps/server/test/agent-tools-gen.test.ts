@@ -212,11 +212,15 @@ describe('generation / assets / preferences tools', () => {
 
   test('generate_character_image(avatar) fills avatarAssetId on completion and broadcasts', async () => {
     await insertCharacter('character_gen_1')
+    await app.db
+      .update(characters)
+      .set({ appearance: '码头边的少女,晨雾' })
+      .where(eq(characters.id, 'character_gen_1'))
     await insertDefaultLook('character_gen_1', undefined, '不应进入形象图的红色斗篷')
     const out = (await callTool('generate_character_image', {
       characterId: 'character_gen_1',
       slot: 'avatar',
-      prompt: '码头边的少女,晨雾',
+      prompt: '不应进入形象图的红色斗篷',
     })) as { jobId: string; status: string; applied: boolean }
     expect(out.status).toBe('queued')
     expect(out.applied).toBe(false)
@@ -228,6 +232,7 @@ describe('generation / assets / preferences tools', () => {
     const job = (await app.db.select().from(imageGenJobs)).find((r) => r.id === out.jobId)
     const request = job?.requestJson as { prompt: string }
     expect(request.prompt).toBe('码头边的少女,晨雾')
+    expect(request.prompt).not.toContain('红色斗篷')
   })
 
   test('generate_character_image(styling) creates a single front view even if a legacy tool call passes a multi-view prompt', async () => {
@@ -735,10 +740,12 @@ describe('generation / assets / preferences tools', () => {
       await insertCharacter('character_gen_language')
       await app.db.update(characters).set({ appearance: 'short hair' }).where(eq(characters.id, 'character_gen_language'))
       const portraitResult = (await callTool('generate_character_image', {
-        characterId: 'character_gen_language', slot: 'avatar', prompt: 'A shoulders-up portrait',
+        characterId: 'character_gen_language', slot: 'avatar', prompt: 'A red cloak and a wide-brimmed hat',
       })) as { jobId: string }
       const portraitJob = (await app.db.select().from(imageGenJobs)).find((row) => row.id === portraitResult.jobId)
+      expect((portraitJob?.requestJson as { prompt: string }).prompt).toBe('short hair')
       expect((portraitJob?.requestJson as { composedPrompt: string }).composedPrompt).toContain('Composition: a shoulders-up')
+      expect((portraitJob?.requestJson as { composedPrompt: string }).composedPrompt).not.toContain('red cloak')
 
       await saveTestPortrait('character_gen_language')
       const shotResult = await callTool('generate_storyboard_image', {

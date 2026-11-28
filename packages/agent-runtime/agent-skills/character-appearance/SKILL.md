@@ -18,7 +18,7 @@ metadata:
 3. 把叙事信息翻译成视觉决策：性格与命运决定骨相气质底盘，身份职业决定妆容姿态，时代地域决定面孔与发型基准；按九维度逐维展开，质量线见 dimensions.md。
 4. 写入前读取[字段与工具规范](references/system-operation.md)，按映射把各维度落到 appearance / look.stylingNote / 独立字段。生成或重写 `look.stylingNote` 时，检查每条描述是否能在该角色的单人定妆照中独立呈现。将合影、靠车等剧情动作提炼成角色自身的姿态。
 5. 用 `upsert_character` 只传要修改的字段。增补时保留已有内容，重写时只替换用户明确要求重写的内容。
-6. 用户明确提出生图时才用 `generate_character_image`。生成服化道图片默认选 `slot: styling`，生成单人正面全身定妆照。用户明确要求三视图时选 `slot: three_view`。三视图依赖当前正面定妆照，定妆照正在更新时先等回填，再提交三视图。按[生图工具规范](references/system-operation.md)查询前置任务并核对回填。
+6. 用户明确提出生图时才用 `generate_character_image`。形象图选 `slot: avatar`，不传 `prompt`：服务端只使用已保存的形象描述，服化道描述只用于定妆照和三视图。生成服化道图片默认选 `slot: styling`，生成单人正面全身定妆照。用户明确要求三视图时选 `slot: three_view`。三视图依赖当前正面定妆照，定妆照正在更新时先等回填，再提交三视图。按[生图工具规范](references/system-operation.md)查询前置任务并核对回填。
 
 ## Quick Reference
 
