@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { act } from 'react'
 import { fireEvent, waitFor } from '@testing-library/react'
 import {
@@ -10,18 +10,49 @@ import {
 import { createScriptEditor } from '../index.js'
 
 const nextTick = () => new Promise((resolve) => setTimeout(resolve, 0))
+const mounted: { editor: ReturnType<typeof createScriptEditor>; element: HTMLElement }[] = []
 
 function createEditor(element = document.createElement('div')) {
   const session = createDramaSession(seedFeatureFilm())
   const dictionary = createMemoryEntityDictionary(seedFeatureFilmEntities())
-  return createScriptEditor({
+  const editor = createScriptEditor({
     session,
     episodeId: 'episode_001',
     format: 'hollywood',
     dictionary,
     element,
   })
+  mounted.push({ editor, element })
+  return editor
 }
+
+const waitForPopup = () =>
+  waitFor(
+    () => {
+      const popup = document.body.querySelector('.dl-option-popup')
+      expect(popup).not.toBeNull()
+      return popup!
+    },
+    { timeout: 5_000 },
+  )
+
+const waitForNoPopup = () =>
+  waitFor(
+    () => expect(document.body.querySelector('.dl-option-popup')).toBeNull(),
+    { timeout: 5_000 },
+  )
+
+afterEach(async () => {
+  vi.useRealTimers()
+  const entries = mounted.splice(0)
+  for (const { editor } of entries) {
+    if (!editor.isDestroyed) editor.destroy()
+  }
+  await waitForNoPopup()
+  for (const { element } of entries) {
+    if (element.isConnected) element.remove()
+  }
+})
 
 describe('Tab inside an open option popup', () => {
   it('cycles the block whose picker was clicked open, not the caret block', async () => {
@@ -41,11 +72,8 @@ describe('Tab inside an open option popup', () => {
     act(() => {
       fireEvent.click(cue.querySelector('.dl-heading-segment')!)
     })
-    await nextTick()
-    await nextTick()
     expect(editor.state.selection.$from.node(1).type.name).toBe('characterCue')
-    const popup = document.body.querySelector('.dl-option-popup')
-    expect(popup).not.toBeNull()
+    const popup = await waitForPopup()
 
     // Tab from inside the popup cycles THE CUE, leaving the caret's action
     // block untouched.
@@ -55,9 +83,6 @@ describe('Tab inside an open option popup', () => {
         bubbles: true,
       })
     })
-    await nextTick()
-    await nextTick()
-
     const types: string[] = []
     editor.state.doc.forEach((node) => types.push(node.type.name))
     // 林萧's cue became an action (carrying its text); the original action
@@ -67,7 +92,7 @@ describe('Tab inside an open option popup', () => {
     expect(editor.state.doc.child(1).textContent).toBe('雨水顺着铁皮屋顶滴落，昏黄的灯泡下堆满旧货。')
     expect(editor.state.doc.child(2).type.name).toBe('action')
     expect(editor.state.doc.child(2).textContent).toBe('林萧')
-    editor.destroy()
+    await waitForNoPopup()
   })
 
   it('still cycles the block format (and the popup unmounts)', async () => {
@@ -92,11 +117,8 @@ describe('Tab inside an open option popup', () => {
     act(() => {
       editor.commands.cycleBlockType()
     })
-    await nextTick()
-    await nextTick()
     expect(editor.state.doc.lastChild!.type.name).toBe('characterCue')
-    const popup = document.body.querySelector('.dl-option-popup')
-    expect(popup).not.toBeNull()
+    const popup = await waitForPopup()
 
     // Tab from INSIDE the popup cycles the cue back to an action.
     act(() => {
@@ -105,54 +127,46 @@ describe('Tab inside an open option popup', () => {
         bubbles: true,
       })
     })
-    await nextTick()
     expect(editor.state.doc.lastChild!.type.name).toBe('action')
-    await nextTick()
-    expect(document.body.querySelector('.dl-option-popup')).toBeNull()
-    editor.destroy()
+    await waitForNoPopup()
   })
 
   it('opens the transition picker when the next Tab arrives before an animation frame', async () => {
     const container = document.body.appendChild(document.createElement('div'))
     const editor = createEditor(container)
+    await nextTick()
+    act(() => {
+      const insertPos = editor.state.doc.content.size
+      editor.commands.insertContentAt(insertPos, {
+        type: 'action',
+        attrs: { blockId: 'block_blank' },
+      })
+      editor.commands.setTextSelection(insertPos + 1)
+      editor.view.focus()
+      fireEvent.keyDown(editor.view.dom, { key: 'Tab' })
+    })
+    const search = await waitFor(() => {
+      const input = document.querySelector('.dl-option-popup .dl-entity-combobox-input')
+      expect(input).toHaveFocus()
+      return input!
+    })
+
+    vi.useFakeTimers({ toFake: ['requestAnimationFrame', 'cancelAnimationFrame'] })
     try {
-      await nextTick()
+      await act(async () => {
+        fireEvent.keyDown(search, { key: 'Tab' })
+      })
+      expect(editor.state.selection.$from.parent.type.name).toBe('action')
       act(() => {
-        const insertPos = editor.state.doc.content.size
-        editor.commands.insertContentAt(insertPos, {
-          type: 'action',
-          attrs: { blockId: 'block_blank' },
-        })
-        editor.commands.setTextSelection(insertPos + 1)
-        editor.view.focus()
-        fireEvent.keyDown(editor.view.dom, { key: 'Tab' })
+        fireEvent.keyDown(document.activeElement!, { key: 'Tab' })
       })
-      const search = await waitFor(() => {
-        const input = document.querySelector('.dl-option-popup .dl-entity-combobox-input')
-        expect(input).toHaveFocus()
-        return input!
-      })
-
-      vi.useFakeTimers({ toFake: ['requestAnimationFrame', 'cancelAnimationFrame'] })
-      try {
-        await act(async () => {
-          fireEvent.keyDown(search, { key: 'Tab' })
-        })
-        expect(editor.state.selection.$from.parent.type.name).toBe('action')
-        act(() => {
-          fireEvent.keyDown(document.activeElement!, { key: 'Tab' })
-        })
-        expect(editor.state.selection.$from.parent.type.name).toBe('transition')
-      } finally {
-        vi.useRealTimers()
-      }
-
-      await waitFor(() => {
-        expect(document.querySelector('.dl-option-popup [data-option-value="cut-to"]')).toBeVisible()
-      })
+      expect(editor.state.selection.$from.parent.type.name).toBe('transition')
     } finally {
-      editor.destroy()
-      container.remove()
+      vi.useRealTimers()
     }
+
+    await waitFor(() => {
+      expect(document.querySelector('.dl-option-popup [data-option-value="cut-to"]')).toBeVisible()
+    })
   })
 })
