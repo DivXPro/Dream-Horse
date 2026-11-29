@@ -21,6 +21,13 @@ Before writing, answer three questions in order:
 
 Determine each scene's core dramatic task: who drives the plot, who obstructs it, and at which instant the core information or conflict erupts. Shot coverage should highlight these turns rather than distribute the screenplay text evenly.
 
+### 3. Hold or cut
+
+- **Plan when viewers learn each piece of information.** Decide when they see a clue, whose perspective they follow, and when they see a reaction. A single shot can carry several beats when performance, blocking, reframing, continuous camera movement, or a focus shift reveals each piece on cue.
+- **Test each edit point.** If the picture stayed continuous, what would viewers miss, learn too early, or lose in viewpoint or rhythm? When only the beat or shot size changes, try holding first. Keep cuts that isolate a clue, shift viewpoint, compress time, or create a meaningful montage contrast.
+- **Two designs for the same scene.** Follow a person entering, spotting an envelope on the table, and stopping in one continuous tracking shot. If viewers need to read the name on the envelope before seeing the person recognize it, cut from the person stopping to an insert of the name, then to the reaction.
+- **Distinguish shooting coverage from the planned edit.** A master and reverse angles can be alternate setups. Create scene shot cards only for continuous segments used in the edit. Cutting away and then back to the same setup can create two separate shots.
+
 ## 3. Lighting, Color, and Focal Length
 
 ### 1. Color and lighting strategy
@@ -157,7 +164,7 @@ The following cases show how the theory combines in practice; they do not requir
 
 ## 9. Visual Drawing and Animatics
 
-- **Storyboard drawing**: Draw the single frame per the shot design, specifying frame edges, subject proportions, perspective lines, and movement arrows.
+- **Storyboard drawing.** One or more panels can depict the same shot. When a scene shot card links to a single image, choose a representative panel and describe the opening frame, key changes, and closing frame in the same shot description.
 - **Animatic**: Cut the storyboard images at estimated durations, matched with temporary voice and sound effects, to verify rhythm and continuity.
 
 ## 10. Industrial Delivery and Department Handoff

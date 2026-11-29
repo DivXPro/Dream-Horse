@@ -86,8 +86,8 @@ const DESCRIPTIONS = {
   },
   create_storyboard_shots: {
     'zh-CN':
-      '自动分镜:为一个场景批量写入分镜。每个镜头一个信息点;description 必须具体可视化,是后续生图的 prompt 基础。追加语义——场景已有分镜时先 get_shots_by_scene 确认,避免重复写入。',
-    en: 'Auto storyboard: write storyboard shots for a scene in batch. One information point per shot; the description must be concrete and visual — it is the prompt basis for later image generation. Append semantics: call get_shots_by_scene first when the scene already has shots, to avoid duplicates.',
+      '剧本分镜板：按 storyboarding Skill 和叙事切点规划镜头。每镜是一段连续画面，可以承载多个剧情节拍。备选机位和同镜画格不另算镜头。写入前先用 get_shots_by_scene 查已有分镜，只追加尚未覆盖的镜头。每次最多按序追加 12 镜，超出时确认回执后继续按序追加剩余镜头。 ',
+    en: 'Screenplay storyboard: follow the storyboarding skill and plan shots at story-driven edit points. Each shot is a continuous picture segment that can carry several story beats. Alternate setups and panels of the same shot do not add to the shot count. Call get_shots_by_scene before writing and append only missing shots. Append up to 12 shots per call in planned order, confirming each result before sending any remaining shots. ',
   },
   get_production_rolls_by_scene: {
     'zh-CN': '查询场次的制片胶片及卷内分镜，包括 rollId、预算、分镜 ID、顺序与内容。写入或删除制片分镜前用它确认目标。',
