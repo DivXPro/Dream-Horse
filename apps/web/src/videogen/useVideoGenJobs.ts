@@ -4,9 +4,11 @@ import {
   checkVideoPreflight,
   createAgentVideoJob,
   createVideoJob,
+  listRollVideoPreviews,
   listVideoGenProviders,
   listVideoJobs,
   type CreateVideoJobBody,
+  type RollVideoPreview,
   type VideoGenJobDto,
   type VideoGenProviderDto,
   type VideoPreflightBody,
@@ -97,6 +99,7 @@ export function useVideoGenJobs(config: VideoGenClientConfig | null) {
   const [defaultProvider, setDefaultProvider] = useState<string | null>(null)
   const [providersLoaded, setProvidersLoaded] = useState(false)
   const [jobs, setJobs] = useState<VideoGenJobDto[]>([])
+  const [rollPreviews, setRollPreviews] = useState<RollVideoPreview[]>([])
 
   // The poll/refresh callbacks read config through a ref so they never
   // capture a stale one and don't need it as an effect dependency.
@@ -115,6 +118,18 @@ export function useVideoGenJobs(config: VideoGenClientConfig | null) {
 
   const baseUrl = config?.baseUrl
   const dramaId = config?.dramaId
+
+  useEffect(() => {
+    setRollPreviews([])
+    if (!baseUrl || !dramaId) return
+    let cancelled = false
+    void listRollVideoPreviews(baseUrl, dramaId, configRef.current?.fetchFn ?? fetch)
+      .then((previews) => {
+        if (!cancelled) setRollPreviews(previews ?? [])
+      })
+      .catch(() => {})
+    return () => { cancelled = true }
+  }, [baseUrl, dramaId])
 
   // Initial load: provider capabilities (dialog options) + the job list.
   useEffect(() => {
@@ -285,5 +300,18 @@ export function useVideoGenJobs(config: VideoGenClientConfig | null) {
     [rollJobs],
   )
 
-  return { providers, providersLoaded, defaultProvider, stateForShot, stateForScene, stateForRoll, createJob, checkPreflight, refresh }
+  const previewByGroup = useMemo(() => new Map(rollPreviews.map((preview) => [
+    'rollId' in preview ? `roll:${preview.rollId}` : `scene:${preview.sceneId}`,
+    preview,
+  ])), [rollPreviews])
+
+  const previewForRoll = (rollId: string, legacySceneId?: string) => {
+    const recent = stateForRoll(rollId, legacySceneId).versions[0]
+    const byRoll = previewByGroup.get(`roll:${rollId}`)
+    const byScene = legacySceneId ? previewByGroup.get(`scene:${legacySceneId}`) : undefined
+    const stored = byScene && (!byRoll || byScene.createdAt > byRoll.createdAt) ? byScene : byRoll
+    return stored && (!recent || stored.createdAt > recent.createdAt) ? stored : recent
+  }
+
+  return { providers, providersLoaded, defaultProvider, stateForShot, stateForScene, stateForRoll, previewForRoll, createJob, checkPreflight, refresh }
 }

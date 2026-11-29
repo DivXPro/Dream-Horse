@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { listVideoPreviewFrames } from '@/videogen/api'
 import {
   applyNodeChanges,
   Background,
@@ -104,7 +105,7 @@ import {
 import { ProductionToolbar } from '../production/ProductionToolbar.js'
 import { StageFlowNode, VideoFlowNode } from '../production/ProductionAssetNodes.js'
 import { ProductionStagePicker } from '../production/ProductionStagePicker.js'
-import { RollStrip } from '../production/RollStrip.js'
+import { RollStrip, type RollOrderHistory } from '../production/RollStrip.js'
 import { SceneRail, type SceneRailItem } from '../production/SceneRail.js'
 import {
   CanvasContextMenu,
@@ -279,7 +280,13 @@ function ProductionWorkspace({ initialPosition }: { initialPosition: ProductionP
   const imageJobs = useImageGenJobs(imageGen ?? null)
   const videoJobs = useVideoGenJobs(videoGen ?? null)
   const { stateForRef } = imageJobs
-  const { stateForRoll } = videoJobs
+  const { stateForRoll, previewForRoll } = videoJobs
+  const loadTimelineFrames = useCallback(async (videoAssetId: string, count: number) => {
+    if (!videoGen) return []
+    const ids = await listVideoPreviewFrames(videoGen.baseUrl, videoGen.dramaId, videoAssetId, count, videoGen.fetchFn)
+    return ids.map((id) => assetStore.url(id))
+  }, [assetStore, videoGen])
+  const rollOrderHistory = useRef<RollOrderHistory>(new Map())
 
   // 版本计数:session/entityStore 任何写入都触发派生数据重算。
   const [version, setVersion] = useState(0)
@@ -311,6 +318,11 @@ function ProductionWorkspace({ initialPosition }: { initialPosition: ProductionP
     () =>
       scenes.map((scene) => {
         const rolls = session.getProductionRollsByScene(scene.sceneId)
+        const legacyRoll = rolls.reduce<ProductionRoll | undefined>((oldest, roll) => {
+          if (!oldest || roll.createdAt < oldest.createdAt) return roll
+          if (roll.createdAt === oldest.createdAt && roll.id < oldest.id) return roll
+          return oldest
+        }, undefined)
         const shots = session.getProductionShotsByScene(scene.sceneId)
         const scriptShots = session.getShotsByScene(scene.sceneId)
         const production = session.getSceneProduction(scene.sceneId)
@@ -328,7 +340,7 @@ function ProductionWorkspace({ initialPosition }: { initialPosition: ProductionP
             if (character) characters.push(character)
           }
         }
-        return { scene, rolls, shots, scriptShots, production, set, characters }
+        return { scene, rolls, legacyRollId: legacyRoll?.id, shots, scriptShots, production, set, characters }
       }),
     [scenes, session, entityStore, version],
   )
@@ -371,29 +383,29 @@ function ProductionWorkspace({ initialPosition }: { initialPosition: ProductionP
   const rollSequence = useMemo(
     () =>
       sequenceInputs.flatMap((input) =>
-        input.rolls.map((roll, index) => ({
+        input.rolls.map((roll) => ({
           sceneId: input.scene.sceneId,
           roll,
-          isFirstOfScene: index === 0,
+          ownsLegacyAssets: roll.id === input.legacyRollId,
         })),
       ),
     [sequenceInputs],
   )
 
-  // 每卷的视频视图:新 job 按 rollId 分组;无 rollId 的旧 job 归到该场第一卷。
+  // 每卷的视频视图:新 job 按 rollId 分组;无 rollId 的旧 job 归到该场最早创建的卷。
   const rollVideo = useMemo(() => {
     const map = new Map<string, ReturnType<typeof stateForRoll>>()
     for (const item of rollSequence) {
       map.set(
         item.roll.id,
-        stateForRoll(item.roll.id, item.isFirstOfScene ? item.sceneId : undefined),
+        stateForRoll(item.roll.id, item.ownsLegacyAssets ? item.sceneId : undefined),
       )
     }
     return map
   }, [rollSequence, stateForRoll])
 
   // 本场各卷的分镜(卷内 order 排序);防御:rollId 缺失或指向不存在卷的
-  // 分镜并入第一卷展示。
+  // 分镜并入最早创建的卷展示。
   const rollShots = useMemo(() => {
     const byRoll = new Map<string, ProductionShot[]>()
     if (!currentInput) return byRoll
@@ -406,9 +418,9 @@ function ProductionWorkspace({ initialPosition }: { initialPosition: ProductionP
       byRoll.set(roll.id, shots)
     }
     const orphans = currentInput.shots.filter((shot) => !assigned.has(shot.id))
-    const firstRoll = currentInput.rolls[0]
-    if (orphans.length > 0 && firstRoll) {
-      byRoll.set(firstRoll.id, [...(byRoll.get(firstRoll.id) ?? []), ...orphans])
+    const legacyRollId = currentInput.legacyRollId
+    if (orphans.length > 0 && legacyRollId) {
+      byRoll.set(legacyRollId, [...(byRoll.get(legacyRollId) ?? []), ...orphans])
     }
     return byRoll
   }, [currentInput])
@@ -1632,27 +1644,31 @@ function ProductionWorkspace({ initialPosition }: { initialPosition: ProductionP
     videoJobs.defaultProvider,
   ])
 
-  // 胶片手动管理:在当前场次末尾追加一卷(空卷允许存在),并选中新卷。
-  const addRoll = () => {
+  const addRoll = (placement?: { targetId: string; edge: 'before' | 'after' }) => {
     if (!currentInput || episodeId === undefined) return
+    const sceneId = currentInput.scene.sceneId
+    const rolls = session.getProductionRollsByScene(sceneId)
+    if (placement && !rolls.some((roll) => roll.id === placement.targetId)) return
     const id = createId('proll') as ProductionRoll['id']
+    const createdAt = Date.now()
     session.upsertProductionRoll({
       id,
       episodeId,
-      sceneId: currentInput.scene.sceneId,
-      order: currentInput.rolls.length,
-      createdAt: Date.now(),
+      sceneId,
+      order: (rolls.at(-1)?.order ?? -1) + 1,
+      createdAt,
     })
     session.upsertProductionShot({
       id: createId('pshot') as ProductionShot['id'],
       episodeId,
-      sceneId: currentInput.scene.sceneId,
+      sceneId,
       rollId: id,
       order: 0,
       text: '',
       durationMs: 5000,
-      createdAt: Date.now(),
+      createdAt,
     })
+    if (placement) session.moveProductionRoll(id, placement.targetId, placement.edge)
     selectRoll(id)
   }
 
@@ -1727,12 +1743,27 @@ function ProductionWorkspace({ initialPosition }: { initialPosition: ProductionP
         <div className="flex min-h-0 flex-1 flex-col">
           {currentInput && (
             <RollStrip
-              items={currentInput.rolls.map((roll, index) => ({
-                roll,
-                index: index + 1,
-                shots: rollShots.get(roll.id) ?? [],
-              }))}
+              key={currentInput.scene.sceneId}
+              items={currentInput.rolls.map((roll, index) => {
+                const legacySceneId = roll.id === currentInput.legacyRollId ? currentInput.scene.sceneId : undefined
+                const version = previewForRoll(roll.id, legacySceneId)
+                const videoAssetId = version?.videoAssetId ?? roll.videoSelectedAssetId
+                return {
+                  roll,
+                  index: index + 1,
+                  shots: rollShots.get(roll.id) ?? [],
+                  ...(videoAssetId && {
+                    preview: {
+                      videoAssetId,
+                      videoUrl: assetStore.url(videoAssetId),
+                      ...(videoGen && { loadFrames: loadTimelineFrames }),
+                      ...(version?.lastFrameAssetId && { stillUrl: assetStore.url(version.lastFrameAssetId) }),
+                    },
+                  }),
+                }
+              })}
               activeRollId={selectedRoll?.id ?? null}
+              orderHistory={rollOrderHistory.current}
               session={session}
               settings={settings}
               artStyles={artStyles}
@@ -1741,11 +1772,12 @@ function ProductionWorkspace({ initialPosition }: { initialPosition: ProductionP
                 videoJobs.providers[0]
               }
               onSelect={selectRoll}
-              onAdd={addRoll}
+              onAdd={() => addRoll()}
+              onInsert={(targetId, edge) => addRoll({ targetId, edge })}
             />
           )}
           {currentRollModel === null ? (
-            <ProductionEmptyState onAdd={addRoll} />
+            <ProductionEmptyState onAdd={() => addRoll()} />
           ) : (
             flowContext && (
               <div

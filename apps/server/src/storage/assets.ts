@@ -37,7 +37,7 @@ export function cameraExportDimensions(kind: 'image' | 'video', mimeType: string
  */
 export async function storeAsset(
   deps: { db: Db; storage: ObjectStorage },
-  input: { dramaId: string; type: AssetType; buffer: Buffer; mimeType: string; assetId?: string },
+  input: { dramaId: string; type: AssetType; buffer: Buffer; mimeType: string; assetId?: string; sourceVideoAssetId?: string },
 ): Promise<{ assetId: string; width: number | null; height: number | null }> {
   const { db, storage } = deps
   const { dramaId, type, buffer, mimeType } = input
@@ -61,6 +61,7 @@ export async function storeAsset(
     mimeType,
     width,
     height,
+    sourceVideoAssetId: input.sourceVideoAssetId,
     createdAt: Date.now(),
   })
   if (input.assetId) await insert.onConflictDoNothing()
@@ -70,4 +71,8 @@ export async function storeAsset(
 
 export function derivedAssetId(jobId: string, slot: string): string {
   return `asset_${createHash('sha256').update(`${jobId}:${slot}`).digest('hex').slice(0, 12)}`
+}
+
+export function videoPreviewFrameAssetId(videoAssetId: string, position: number): string {
+  return derivedAssetId(videoAssetId, `timeline-frame:${position}`)
 }

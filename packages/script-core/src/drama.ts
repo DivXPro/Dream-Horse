@@ -134,6 +134,21 @@ function getProductionRollsMap(doc: LoroDoc): LoroMap {
   return doc.getMap(DRAMA_KEY).ensureMergeableMap('productionRolls')
 }
 
+function readProductionRollOrder(doc: LoroDoc, roll: ProductionRoll): number {
+  const orders = doc.getMap(DRAMA_KEY).get('productionRollOrder')
+  const order = orders instanceof LoroMap ? orders.get(roll.id) : undefined
+  return typeof order === 'number' ? order : roll.order
+}
+
+function writeProductionRollOrder(doc: LoroDoc, rollId: ProductionRollId, order: number): void {
+  doc.getMap(DRAMA_KEY).ensureMergeableMap('productionRollOrder').set(rollId, order)
+}
+
+function deleteProductionRollOrder(doc: LoroDoc, rollId: string): void {
+  const orders = doc.getMap(DRAMA_KEY).get('productionRollOrder')
+  if (orders instanceof LoroMap) orders.delete(rollId)
+}
+
 // Keep node collections outside the roll's LWW value so concurrent edits merge by node ID.
 const productionNodeMaps = {
   image: 'productionImageNodes',
@@ -186,6 +201,7 @@ function projectProductionRoll(doc: LoroDoc, raw: ProductionRoll): ProductionRol
   const videoNodes = readProductionNodes<ProductionVideoNode>(doc, productionNodeMaps.video, raw.id)
   return {
     ...(value as ProductionRoll),
+    order: readProductionRollOrder(doc, raw),
     ...(imageNodes !== undefined ? { imageNodes } : {}),
     ...(textNodes !== undefined ? { textNodes } : {}),
     ...(stageNodes !== undefined ? { stageNodes } : {}),
@@ -225,7 +241,10 @@ function writeProductionRoll(doc: LoroDoc, roll: ProductionRoll): void {
   const { imageNodes, textNodes, stageNodes, videoNodes, ...rollValue } = roll
   const rolls = getProductionRollsMap(doc)
   const previous = rolls.get(roll.id) as ProductionRoll | undefined
-  rolls.set(roll.id, rollValue)
+  if (previous && readProductionRollOrder(doc, previous) !== roll.order) {
+    writeProductionRollOrder(doc, roll.id, roll.order)
+  }
+  rolls.set(roll.id, { ...rollValue, order: previous?.order ?? roll.order })
 
   writeKeyedNodeCollection(doc, roll.id, productionNodeMaps.image, imageNodes, previous?.imageNodes)
   writeKeyedNodeCollection(doc, roll.id, productionNodeMaps.text, textNodes, previous?.textNodes)
@@ -680,6 +699,7 @@ export class DramaSession {
         for (const shotId of productionShotIds) productionShotsMap.delete(shotId)
         for (const rollId of rollIds) {
           rollsMap.delete(rollId)
+          deleteProductionRollOrder(this.doc, rollId)
           deleteProductionNodes(this.doc, rollId)
         }
         for (const sceneId of productionIds) production?.delete(sceneId)
@@ -811,7 +831,7 @@ export class DramaSession {
     return Object.values(json)
       .filter((roll) => roll.sceneId === sceneId)
       .map((roll) => projectProductionRoll(this.doc, roll))
-      .sort((a, b) => a.order - b.order)
+      .sort((a, b) => a.order - b.order || a.id.localeCompare(b.id))
   }
 
   upsertProductionRoll(roll: ProductionRoll): void {
@@ -838,12 +858,36 @@ export class DramaSession {
     }, 'upsertProductionRoll')
   }
 
+  moveProductionRoll(
+    rollId: ProductionRollId,
+    targetId: ProductionRollId,
+    placement: 'before' | 'after',
+  ): boolean {
+    const roll = this.getProductionRoll(rollId)
+    if (!roll || rollId === targetId) return false
+    const siblings = this.getProductionRollsByScene(roll.sceneId)
+    const source = siblings.findIndex(({ id }) => id === rollId)
+    const target = siblings.findIndex(({ id }) => id === targetId)
+    if (source < 0 || target < 0) return false
+    const insertion = target + (placement === 'after' ? 1 : 0) - (source < target ? 1 : 0)
+    if (insertion === source) return false
+    siblings.splice(source, 1)
+    siblings.splice(insertion, 0, roll)
+    this.transaction(() => {
+      siblings.forEach(({ id, order }, index) => {
+        if (order !== index) writeProductionRollOrder(this.doc, id, index)
+      })
+    }, 'moveProductionRoll')
+    return true
+  }
+
   /** Deletes the roll together with all of its shots; recompacts roll orders. */
   deleteProductionRoll(rollId: ProductionRollId): void {
     const roll = this.getProductionRoll(rollId)
     this.transaction(() => {
       const rollsMap = getProductionRollsMap(this.doc)
       rollsMap.delete(rollId)
+      deleteProductionRollOrder(this.doc, rollId)
       deleteProductionNodes(this.doc, rollId)
       if (!roll) return
       const shotsMap = getProductionShotsMap(this.doc)
@@ -854,7 +898,7 @@ export class DramaSession {
       for (let i = 0; i < siblings.length; i++) {
         const sibling = siblings[i]!
         if (sibling.order !== i) {
-          writeProductionRoll(this.doc, { ...sibling, order: i })
+          writeProductionRollOrder(this.doc, sibling.id, i)
         }
       }
     }, 'deleteProductionRoll')

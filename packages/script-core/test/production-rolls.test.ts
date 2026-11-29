@@ -77,6 +77,65 @@ describe('drama production rolls', () => {
     expect(session.getProductionRollsByScene('scene_001' as SceneId)).toEqual([])
   })
 
+  it('moves a roll within its scene as one undoable edit without changing attached media or shots', () => {
+    const session = createDramaSession(seedFeatureFilm())
+    session.upsertProductionRoll(makeRoll({
+      id: 'proll_a', sceneId: 'scene_001', order: 0,
+      nodePositions: { roll: { x: 420, y: 80 } }, videoSelectedAssetId: 'asset_a',
+    }))
+    session.upsertProductionRoll(makeRoll({ id: 'proll_b', sceneId: 'scene_001', order: 1 }))
+    session.upsertProductionRoll(makeRoll({ id: 'proll_c', sceneId: 'scene_001', order: 2 }))
+    session.upsertProductionRoll(makeRoll({ id: 'proll_other', sceneId: 'scene_002', order: 0 }))
+    session.upsertProductionShot(makeProductionShot({
+      id: 'pshot_a', sceneId: 'scene_001', rollId: 'proll_a', order: 0, durationMs: 5000,
+    }))
+
+    expect(session.moveProductionRoll('proll_a', 'proll_other', 'after')).toBe(false)
+    expect(session.moveProductionRoll('proll_a', 'proll_b', 'before')).toBe(false)
+    expect(session.moveProductionRoll('proll_a', 'proll_c', 'after')).toBe(true)
+    const reloaded = createDramaSession(exportDramaSnapshot(session))
+    expect(reloaded.getProductionRollsByScene('scene_001').map(({ id, order }) => [id, order]))
+      .toEqual([['proll_b', 0], ['proll_c', 1], ['proll_a', 2]])
+    expect(reloaded.getProductionRoll('proll_a')).toMatchObject({
+      nodePositions: { roll: { x: 420, y: 80 } }, videoSelectedAssetId: 'asset_a',
+    })
+    expect(reloaded.getProductionShotsByRoll('proll_a').map(({ id }) => id)).toEqual(['pshot_a'])
+    expect(session.undo()).toBe(true)
+    expect(session.getProductionRollsByScene('scene_001').map(({ id }) => id))
+      .toEqual(['proll_a', 'proll_b', 'proll_c'])
+    expect(session.redo()).toBe(true)
+    expect(session.getProductionRollsByScene('scene_001').map(({ id }) => id))
+      .toEqual(['proll_b', 'proll_c', 'proll_a'])
+  })
+
+  it('merges a roll move with a concurrent rename and canvas position edit', () => {
+    const initial = createDramaSession(seedFeatureFilm())
+    initial.upsertProductionRoll(makeRoll({ id: 'proll_a', sceneId: 'scene_001', order: 0 }))
+    initial.upsertProductionRoll(makeRoll({ id: 'proll_b', sceneId: 'scene_001', order: 1 }))
+    const snapshot = exportDramaSnapshot(initial)
+    const sorting = createDramaSession(snapshot)
+    const editing = createDramaSession(snapshot)
+    const base = sorting.getVersionBytes()
+
+    sorting.moveProductionRoll('proll_a', 'proll_b', 'after')
+    editing.upsertProductionRoll({
+      ...editing.getProductionRoll('proll_a')!,
+      name: '雨夜入场',
+      nodePositions: { roll: { x: 420, y: 80 } },
+    })
+    const sortUpdate = sorting.exportUpdateFrom(base)
+    const editUpdate = editing.exportUpdateFrom(base)
+    sorting.importUpdate(editUpdate)
+    editing.importUpdate(sortUpdate)
+
+    for (const session of [sorting, editing]) {
+      expect(session.getProductionRollsByScene('scene_001')).toMatchObject([
+        { id: 'proll_b', order: 0 },
+        { id: 'proll_a', order: 1, name: '雨夜入场', nodePositions: { roll: { x: 420, y: 80 } } },
+      ])
+    }
+  })
+
   it('normalizes legacy location node ids in persisted roll canvas state', () => {
     const session = createDramaSession(seedFeatureFilm())
     session.upsertProductionRoll(
