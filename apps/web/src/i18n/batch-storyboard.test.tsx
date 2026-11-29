@@ -254,7 +254,7 @@ describe('batch B5c storyboard/media i18n', () => {
         onOpenDrama={() => {}}
         onNewDrama={() => {}}
         onRetry={() => {}}
-        onDramaRenamed={() => {}}
+        onDramaUpdated={() => {}}
         onEditDramaLanguage={() => {}}
         onDramaDeleted={() => {}}
       />,

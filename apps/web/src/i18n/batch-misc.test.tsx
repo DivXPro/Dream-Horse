@@ -107,7 +107,7 @@ function renderPortal() {
       onOpenDrama={() => {}}
       onNewDrama={() => {}}
       onRetry={() => {}}
-      onDramaRenamed={() => {}}
+      onDramaUpdated={() => {}}
       onEditDramaLanguage={() => {}}
       onDramaDeleted={() => {}}
     />,
@@ -134,7 +134,7 @@ describe('batch B6 misc i18n', () => {
     expect(screen.getByRole('button', { name: 'Series' })).toHaveAttribute('aria-pressed', 'true')
     expect(screen.getByRole('button', { name: 'Film' })).toHaveAttribute('aria-pressed', 'false')
     expect(screen.getByRole('button', { name: 'Cancel' })).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'Create & open' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Next' })).toBeInTheDocument()
   })
 
   test('zh-CN:CreateDramaDialog 回验原中文', async () => {
@@ -147,7 +147,8 @@ describe('batch B6 misc i18n', () => {
     expect(screen.getByRole('combobox', { name: '语言' })).toHaveTextContent('简体中文')
     expect(screen.getByRole('button', { name: '剧集' })).toHaveAttribute('aria-pressed', 'true')
     expect(screen.getByRole('button', { name: '电影' })).toHaveAttribute('aria-pressed', 'false')
-    expect(screen.getByRole('button', { name: '创建并进入' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '下一步' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '创建并进入' })).not.toBeInTheDocument()
   })
 
   test('CreateDramaDialog saves the chosen language and default style', async () => {
@@ -156,7 +157,13 @@ describe('batch B6 misc i18n', () => {
     const fetchMock = vi.spyOn(globalThis, 'fetch').mockImplementation(async (url) =>
       String(url).includes('/art-styles')
         ? new Response(JSON.stringify({
-          styles: [{ id: 'style-custom', name: 'Ink wash', archived: false }],
+          styles: [{
+            id: 'style-custom',
+            name: 'Ink wash',
+            description: 'Wet ink edges',
+            referenceImage: 'production/styles/custom.webp',
+            archived: false,
+          }],
         }))
         : new Response(JSON.stringify(drama), { status: 201 }),
     )
@@ -167,10 +174,18 @@ describe('batch B6 misc i18n', () => {
       await user.type(screen.getByRole('textbox', { name: 'Drama name' }), drama.name)
       await user.click(screen.getByRole('combobox', { name: 'Language' }))
       await user.click(await screen.findByRole('option', { name: 'Français' }))
-      const styleSelect = screen.getByRole('combobox', { name: 'Default visual style' })
-      expect(styleSelect).toHaveTextContent('No style')
-      await user.click(styleSelect)
-      await user.click(await screen.findByRole('option', { name: 'Ink wash' }))
+      await user.click(screen.getByRole('button', { name: 'Next' }))
+      expect(screen.getByRole('group', { name: 'Visual style' })).toBeInTheDocument()
+      expect(screen.queryByText('No style')).not.toBeInTheDocument()
+      expect(screen.getByRole('button', { name: 'No style' })).toBeInTheDocument()
+      await user.click(screen.getByRole('button', { name: 'Back' }))
+      expect(screen.getByRole('textbox', { name: 'Drama name' })).toHaveValue(drama.name)
+      await user.click(screen.getByRole('button', { name: 'Next' }))
+
+      const styleCard = await screen.findByRole('button', { name: /Ink wash/ })
+      expect(document.querySelector('img[src$="production/styles/custom.webp"]')).not.toBeNull()
+      await user.click(styleCard)
+      expect(styleCard).toHaveAttribute('aria-pressed', 'true')
       await user.click(screen.getByRole('button', { name: 'Create & open' }))
 
       await waitFor(() => expect(onCreated).toHaveBeenCalledWith(drama))

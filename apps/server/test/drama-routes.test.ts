@@ -8,6 +8,7 @@ import { createDramaSession, createHttpDramaStore, snapshotRowFromSession } from
 import { buildServer } from '../src/server.js'
 import { createLocalObjectStorage } from '../src/storage/local.js'
 import { storeAsset } from '../src/storage/assets.js'
+import { readDramaSession } from '../src/storage/script.js'
 import { storeStageBlob } from '../src/stage/blobs.js'
 import { registerTestDramas } from './fixtures/register-dramas.js'
 import { dramaMembers } from '../src/db/schema.js'
@@ -296,7 +297,7 @@ test('POST returns the createdAt persisted with the drama', async () => {
   expect(persisted.json().createdAt).toBe(drama.createdAt)
 })
 
-test('the catalog and drama details show the style stored in a legacy script snapshot', async () => {
+test('updates and clears a legacy drama style in the catalog and script', async () => {
   const created = await app.inject({ method: 'POST', url: '/api/dramas', payload: { name: '旧剧目风格' } })
   const { id } = created.json()
   const store = createHttpDramaStore('/api', id, async (input, init) => {
@@ -305,11 +306,41 @@ test('the catalog and drama details show the style stored in a legacy script sna
     })
     return new Response(null, { status: response.statusCode })
   })
-  const session = createDramaSession({ dramaId: id, episodes: {}, productionSettings: { budgetSec: 15, artStyle: '赛璐珞动画' } })
+  const session = createDramaSession({ dramaId: id, episodes: {}, productionSettings: { budgetSec: 20, artStyle: '赛璐珞动画' } })
   await store.initializeSnapshot(snapshotRowFromSession(session))
 
   expect((await app.inject(`/api/dramas/${id}`)).json().artStyle).toBe('赛璐珞动画')
   expect((await app.inject('/api/dramas')).json().dramas).toContainEqual(expect.objectContaining({ id, artStyle: '赛璐珞动画' }))
+
+  const url = `/api/dramas/${id}`
+  const changed = await app.inject({ method: 'PATCH', url, payload: { artStyle: 'realist' } })
+  expect(changed.statusCode).toBe(200)
+  expect(changed.json().artStyle).toBe('realist')
+  expect((await app.inject(url)).json().artStyle).toBe('realist')
+  expect((await app.inject('/api/dramas')).json().dramas).toContainEqual(expect.objectContaining({ id, artStyle: 'realist' }))
+
+  const cleared = await app.inject({ method: 'PATCH', url, payload: { artStyle: '' } })
+  expect(cleared.statusCode).toBe(200)
+  expect(cleared.json()).not.toHaveProperty('artStyle')
+  expect((await app.inject(url)).json()).not.toHaveProperty('artStyle')
+  expect((await readDramaSession(app.db, id)).getProductionSettings()).toEqual({ budgetSec: 20 })
+})
+
+test('sets the style of an unopened drama with its first episode', async () => {
+  const created = await app.inject({ method: 'POST', url: '/api/dramas', payload: { name: '新剧目', primaryLanguage: 'fr' } })
+  const { id } = created.json()
+  const updated = await app.inject({
+    method: 'PATCH',
+    url: `/api/dramas/${id}`,
+    payload: { artStyle: 'realist', initialEpisodeTitle: 'Épisode 1' },
+  })
+  expect(updated.statusCode).toBe(200)
+  expect(updated.json().artStyle).toBe('realist')
+  const session = await readDramaSession(app.db, id)
+  expect(session.getEpisodeIds()).toHaveLength(1)
+  expect(Object.values(session.exportSnapshot().episodes)).toEqual([
+    expect.objectContaining({ title: 'Épisode 1' }),
+  ])
 })
 
 test('rejects the detection-only Latin bucket as a primary language', async () => {

@@ -7,6 +7,7 @@ import {
   DramaSnapshotInvalidError, findArtStyle, isDramaPrimaryLanguage, snapshotRowFromSession,
 } from '@dreamloom/script-core'
 import { listDramaArtStyles } from '../art-styles.js'
+import { writeDbBatch } from '../db/index.js'
 import {
   agentAttachments,
   agentSessions,
@@ -108,6 +109,22 @@ const dramaSummary = {
   createdAt: dramas.createdAt,
 }
 
+function initialStyledSnapshot(dramaId: string, artStyle: string, episodeTitle: string) {
+  const draft = createDramaSession({
+    dramaId,
+    episodes: {},
+    productionSettings: { ...DEFAULT_PRODUCTION_SETTINGS, artStyle },
+  })
+  createEpisode(draft, { title: episodeTitle })
+  const snapshot = snapshotRowFromSession(createDramaSession(draft.exportSnapshot()))
+  return {
+    snapshotBytes: bytesToBase64(snapshot.snapshotBytes),
+    frontier: snapshot.frontier,
+    version: bytesToBase64(snapshot.version),
+    createdAt: snapshot.createdAt,
+  }
+}
+
 export function dramaRoutes(app: FastifyInstance) {
   const db = app.db
 
@@ -178,22 +195,9 @@ export function dramaRoutes(app: FastifyInstance) {
     const { artStyle, initialEpisodeTitle } = style.data
     const primaryLanguage = rawLanguage ?? null
     const drama = { id: randomUUID(), name: name.trim(), medium, primaryLanguage, createdAt: Date.now() }
-    let initialSnapshot
-    if (artStyle) {
-      const draft = createDramaSession({
-        dramaId: drama.id,
-        episodes: {},
-        productionSettings: { ...DEFAULT_PRODUCTION_SETTINGS, artStyle },
-      })
-      createEpisode(draft, { title: initialEpisodeTitle ?? 'Episode 1' })
-      const snapshot = snapshotRowFromSession(createDramaSession(draft.exportSnapshot()))
-      initialSnapshot = {
-        snapshotBytes: bytesToBase64(snapshot.snapshotBytes),
-        frontier: snapshot.frontier,
-        version: bytesToBase64(snapshot.version),
-        createdAt: snapshot.createdAt,
-      }
-    }
+    const initialSnapshot = artStyle
+      ? initialStyledSnapshot(drama.id, artStyle, initialEpisodeTitle ?? 'Episode 1')
+      : undefined
     await registerDrama(
       db, drama.id, drama.name, requirePrincipal(request).userId, medium, primaryLanguage, drama.createdAt, initialSnapshot,
     )
@@ -201,14 +205,17 @@ export function dramaRoutes(app: FastifyInstance) {
   })
 
   app.patch('/api/dramas/:dramaId', async (request, reply) => {
-    const { dramaId } = requireTenant(request)
+    const { dramaId, userId } = requireTenant(request)
     const body = request.body
     if (typeof body !== 'object' || body === null) {
-      return badRequest(reply, 'name or primaryLanguage is required')
+      return badRequest(reply, 'name, primaryLanguage or artStyle is required')
     }
+    const style = createDramaStyle.safeParse(body)
+    if (!style.success) return badRequest(reply, 'invalid default art style or initial episode title')
+    const { artStyle, initialEpisodeTitle } = style.data
     const { name, primaryLanguage } = body as { name?: unknown; primaryLanguage?: unknown }
-    if (name === undefined && primaryLanguage === undefined) {
-      return badRequest(reply, 'name or primaryLanguage is required')
+    if (name === undefined && primaryLanguage === undefined && artStyle === undefined) {
+      return badRequest(reply, 'name, primaryLanguage or artStyle is required')
     }
     const trimmedName = typeof name === 'string' ? name.trim() : ''
     if (name !== undefined && (trimmedName.length === 0 || trimmedName.length > 120)) {
@@ -217,9 +224,53 @@ export function dramaRoutes(app: FastifyInstance) {
     if (primaryLanguage !== undefined && !isDramaPrimaryLanguage(primaryLanguage)) {
       return badRequest(reply, 'unsupported drama primary language')
     }
+    const details = { name: name === undefined ? undefined : trimmedName, primaryLanguage }
+    if (artStyle !== undefined) {
+      return withDramaScriptLock(dramaId, async () => {
+        const lookup = db.select(dramaSummary).from(dramas).where(eq(dramas.id, dramaId)).limit(1)
+        const [drama] = await lookup
+        if (!drama) return notFound(reply, 'drama not found')
+        let recovery: Uint8Array | undefined
+        const session = await readDramaSession(db, dramaId, (bytes) => { recovery = bytes })
+        const settings = session.getProductionSettings()
+        const styleChanged = (settings.artStyle ?? '') !== artStyle
+        const styleFields = artStyle ? await styleSummary(dramaId, artStyle) : {}
+        const writes: Parameters<typeof writeDbBatch>[2] = name === undefined && primaryLanguage === undefined
+          ? []
+          : [db.update(dramas).set(details).where(eq(dramas.id, dramaId))]
+
+        if (styleChanged) {
+          if (session.getEpisodeIds().length === 0 &&
+              !await readDramaSnapshot(db, dramaId) && (await readDramaUpdates(db, dramaId)).length === 0) {
+            writes.push(db.insert(dramaSnapshot).values({
+              dramaId,
+              ...initialStyledSnapshot(dramaId, artStyle, initialEpisodeTitle ?? 'Episode 1'),
+            }))
+          } else {
+            const version = session.getVersionBytes()
+            if (artStyle) settings.artStyle = artStyle
+            else delete settings.artStyle
+            session.setProductionSettings(settings)
+            const update = session.exportUpdateFrom(version)
+            const createdAt = Date.now()
+            const rows = await sequenceDramaUpdates(db, dramaId, (recovery ? [recovery, update] : [update])
+              .map((bytes) => ({ bytes: bytesToBase64(bytes), createdAt })))
+            writes.push(db.insert(dramaUpdates).values(rows))
+          }
+        }
+        if (writes.length && !await writeDbBatch(db, lookup, writes)) return notFound(reply, 'drama not found')
+        if (styleChanged) app.events.publish({ type: 'entities.changed', dramaId, kinds: ['script'], sourceUserId: userId })
+        return {
+          ...drama,
+          name: details.name ?? drama.name,
+          primaryLanguage: details.primaryLanguage ?? drama.primaryLanguage,
+          ...styleFields,
+        }
+      })
+    }
     const rows = await db
       .update(dramas)
-      .set({ name: name === undefined ? undefined : trimmedName, primaryLanguage })
+      .set(details)
       .where(eq(dramas.id, dramaId))
       .returning(dramaSummary)
     if (!rows[0]) return notFound(reply, 'drama not found')

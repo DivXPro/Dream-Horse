@@ -76,9 +76,18 @@ export function updateDramaPrimaryLanguage(
   return patchDrama(id, { primaryLanguage }, 'dialogs.dramaLanguage.saveFailed', fetchFn)
 }
 
+export function updateDramaArtStyle(
+  id: string,
+  artStyle: string,
+  initialEpisodeTitle: string,
+  fetchFn: typeof fetch = fetch,
+): Promise<DramaSummary> {
+  return patchDrama(id, { artStyle, initialEpisodeTitle }, 'dialogs.dramaArtStyle.saveFailed', fetchFn)
+}
+
 async function patchDrama(
   id: string,
-  updates: { name: string } | { primaryLanguage: DramaPrimaryLanguage },
+  updates: { name: string } | { primaryLanguage: DramaPrimaryLanguage } | { artStyle: string; initialEpisodeTitle: string },
   errorKey: string,
   fetchFn: typeof fetch,
 ): Promise<DramaSummary> {

@@ -1425,7 +1425,7 @@ export const zhCN = {
     },
     agent: {
       smartShots:
-        '请阅读当前场景剧本与已有剧本分镜（若有），用 get_production_rolls_by_scene 查看目标制片胶片，再写入本卷（episodeId: {{episodeId}}，sceneId: {{sceneId}}，rollId: {{rollId}}）。优先参考已有剧本分镜。卷内只有初始空镜时，从第一镜填起，预算只计填入后的时长；已有内容时按剩余预算追加。本卷总时长不超过 {{budgetSec}} 秒，每段至少 1 秒。同一角色的对白尽量完整保留在本卷内，超长对白在本卷内拆成两段。角色使用字典中已有的 @真名。',
+        '请使用 production-storyboarding Skill 为当前制片胶片编写分镜（episodeId: {{episodeId}}，sceneId: {{sceneId}}，rollId: {{rollId}}）。读取剧本，参考已有分镜的画面，按表演和声音需要拆分或合并镜头。用 get_production_rolls_by_scene 确认目标卷。卷内只有初始空镜时，从第一镜填起。已有内容时按剩余预算追加。本卷总时长不超过 {{budgetSec}} 秒，每段至少 1 秒。',
     },
     shootPrompt: {
       withStyle: '{{heading}},{{duration}}s,{{style}}风格',
@@ -1825,6 +1825,12 @@ export const zhCN = {
       title: '新建剧目',
       defaultStyle: '默认画面风格',
       description: '创建一部独立剧目，并选择电影或剧集形态。',
+      sectionLabel: '创建步骤',
+      stepBasics: '基本信息',
+      stepStyle: '画面风格',
+      styleDescription: '选择这部剧的默认画面风格。后续仍可在制片胶片中覆盖。',
+      next: '下一步',
+      back: '上一步',
       nameLabel: '剧目名称',
       namePlaceholder: '例如：雨夜便利店',
       nameRequired: '请填写剧目名称。',
@@ -1835,6 +1841,10 @@ export const zhCN = {
       mediumSeriesHint: '剧集按集推进，只做分集大纲，不设置节拍器。',
       creating: '创建中…',
       submit: '创建并进入',
+    },
+    dramaArtStyle: {
+      saving: '保存中…',
+      saveFailed: '风格保存失败',
     },
     dramaLanguage: {
       label: '语言',
@@ -1915,6 +1925,7 @@ export const zhCN = {
       actionsAria: '剧目 {{name}} 操作',
       rename: '重命名',
       editLanguage: '修改语言',
+      editStyle: '修改风格',
       deleteEntry: '删除剧目',
       deleteTitle: '删除剧目',
       deleteDescription:

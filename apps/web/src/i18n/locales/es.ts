@@ -1508,7 +1508,7 @@ export const es: typeof zhCN = {
     },
     agent: {
       smartShots:
-        'Lee el guion de la escena actual y los planos de guion que ya existan. Consulta el bloque de rodaje de destino con get_production_rolls_by_scene antes de escribir los planos (episodeId: {{episodeId}}, sceneId: {{sceneId}}, rollId: {{rollId}}). Toma los planos del guion como punto de partida. Si el bloque de rodaje solo contiene el plano inicial vacío, rellénalo primero y ten en cuenta su nueva duración. Si el bloque ya tiene contenido, añade los planos dentro del tiempo restante. La duración total no puede superar los {{budgetSec}} segundos. Cada segmento debe durar al menos 1 segundo. Mantén el diálogo de cada personaje dentro de este bloque. Si un diálogo es demasiado largo, divídelo en dos segmentos del mismo bloque. Usa los @nombres reales que ya figuran en el catálogo.',
+        'Usa la habilidad production-storyboarding para este bloque de rodaje (episodeId: {{episodeId}}, sceneId: {{sceneId}}, rollId: {{rollId}}). Lee el guion y toma los planos existentes como referencia visual. Divide o combina planos según la actuación y el sonido. Confirma el bloque con get_production_rolls_by_scene. Si solo contiene el plano inicial vacío, rellénalo primero. Si ya tiene contenido, añade planos dentro del tiempo restante. La duración total no puede superar los {{budgetSec}} segundos y cada plano debe durar al menos 1 segundo.',
     },
     shootPrompt: {
       withStyle: '{{heading}}, {{duration}} s, estilo {{style}}',
@@ -1934,6 +1934,12 @@ export const es: typeof zhCN = {
       title: 'Nuevo proyecto',
       defaultStyle: 'Estilo visual predeterminado',
       description: 'Crea un proyecto independiente y elige si será una película o una serie.',
+      sectionLabel: 'Pasos de creación',
+      stepBasics: 'Datos básicos',
+      stepStyle: 'Estilo visual',
+      styleDescription: 'Elige el estilo visual predeterminado del proyecto. Luego podrás cambiarlo en cada bloque de producción.',
+      next: 'Siguiente',
+      back: 'Atrás',
       nameLabel: 'Nombre del proyecto',
       namePlaceholder: 'Por ejemplo, La tienda en una noche de lluvia',
       nameRequired: 'Introduce un nombre para el proyecto.',
@@ -1944,6 +1950,10 @@ export const es: typeof zhCN = {
       mediumSeriesHint: 'Las series se organizan en escaletas, episodio a episodio.',
       creating: 'Creando…',
       submit: 'Crear y abrir',
+    },
+    dramaArtStyle: {
+      saving: 'Guardando…',
+      saveFailed: 'No se pudo guardar el estilo visual',
     },
     dramaLanguage: {
       label: 'Idioma',
@@ -2024,6 +2034,7 @@ export const es: typeof zhCN = {
       actionsAria: 'Acciones del proyecto {{name}}',
       rename: 'Cambiar nombre',
       editLanguage: 'Cambiar idioma',
+      editStyle: 'Cambiar estilo',
       deleteEntry: 'Eliminar proyecto',
       deleteTitle: 'Eliminar proyecto',
       deleteDescription:

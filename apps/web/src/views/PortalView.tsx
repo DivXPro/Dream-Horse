@@ -1,4 +1,4 @@
-import { DotsThree as MoreHorizontal, Pencil, Plus, Translate, Trash as Trash2 } from '@phosphor-icons/react'
+import { DotsThree as MoreHorizontal, Palette, Pencil, Plus, Translate, Trash as Trash2 } from '@phosphor-icons/react'
 import { useState } from 'react'
 import { artStyleDisplayName, BUILT_IN_ART_STYLES, findArtStyle } from '@dreamloom/script-core'
 import { Button } from '@/components/ui/button'
@@ -17,6 +17,7 @@ import {
 } from '@/components/ui/alert-dialog'
 import { deleteDrama, type DramaSummary } from '../dramas/api.js'
 import { RenameDramaDialog } from '../components/RenameDramaDialog.js'
+import { DramaArtStyleDialog } from '../components/DramaArtStyleDialog.js'
 import { LANGUAGE_LABELS, useTranslation } from '@/i18n/index.js'
 import { errorText } from '@/i18n/ui-error.js'
 import { MediaLibraryView } from './MediaLibraryView.js'
@@ -29,7 +30,7 @@ type PortalViewProps = {
   onOpenDrama: (dramaId: string) => void
   onNewDrama: () => void
   onRetry: () => void
-  onDramaRenamed: (drama: DramaSummary) => void
+  onDramaUpdated: (drama: DramaSummary) => void
   onEditDramaLanguage: (drama: DramaSummary) => void
   onDramaDeleted: (dramaId: string) => void
 }
@@ -46,11 +47,12 @@ export function PortalView({
   onOpenDrama,
   onNewDrama,
   onRetry,
-  onDramaRenamed,
+  onDramaUpdated,
   onEditDramaLanguage,
   onDramaDeleted,
 }: PortalViewProps) {
   const [renameTarget, setRenameTarget] = useState<DramaSummary | null>(null)
+  const [styleTarget, setStyleTarget] = useState<DramaSummary | null>(null)
   const [deleteTarget, setDeleteTarget] = useState<DramaSummary | null>(null)
   const [deleteConfirm, setDeleteConfirm] = useState('')
   const [deletePending, setDeletePending] = useState(false)
@@ -124,12 +126,12 @@ export function PortalView({
                 const preset = findArtStyle(BUILT_IN_ART_STYLES, drama.artStyle)
                 const styleLabel = drama.artStyleName ?? (preset
                   ? artStyleDisplayName(preset, i18n.language)
-                  : drama.artStyle || t('production.shootSettings.styles.none.name'))
+                  : drama.artStyle)
                 return <article key={drama.id} role="listitem" className="relative aspect-[3/4] min-w-0 overflow-hidden rounded-l-sm rounded-r-lg border bg-gradient-to-br from-card to-muted shadow-md transition-transform hover:-translate-y-0.5 hover:shadow-lg">
                   <button
                     type="button"
                     aria-label={t('media.portal.openAria', { name: drama.name })}
-                    aria-describedby={`drama-default-style-${drama.id}`}
+                    aria-describedby={styleLabel ? `drama-default-style-${drama.id}` : undefined}
                     onClick={() => onOpenDrama(drama.id)}
                     className="flex h-full w-full flex-col p-5 text-left"
                   >
@@ -151,9 +153,11 @@ export function PortalView({
                         </>
                       )}
                     </span>
-                    <span id={`drama-default-style-${drama.id}`} className="mt-2 min-w-0 truncate text-xs font-medium text-muted-foreground">
-                      <span title={styleLabel}>{styleLabel}</span>
-                    </span>
+                    {styleLabel && (
+                      <span id={`drama-default-style-${drama.id}`} title={styleLabel} className="mt-2 min-w-0 truncate text-xs font-medium text-muted-foreground">
+                        {styleLabel}
+                      </span>
+                    )}
                     <span className="mt-auto pt-8 line-clamp-3 text-lg font-semibold tracking-wide">{drama.name}</span>
                     <span className="mt-2 text-xs text-muted-foreground">{t('media.portal.createdAt', { date: formatCreatedAt(drama.createdAt, i18n.language) })}</span>
                   </button>
@@ -168,6 +172,10 @@ export function PortalView({
                         <DropdownMenuItem onClick={() => onEditDramaLanguage(drama)}>
                           <Translate />
                           {t('media.portal.editLanguage')}
+                        </DropdownMenuItem>
+                        <DropdownMenuItem onClick={() => setStyleTarget(drama)}>
+                          <Palette />
+                          {t('media.portal.editStyle')}
                         </DropdownMenuItem>
                         <DropdownMenuItem
                           data-testid="script-delete-item"
@@ -189,8 +197,11 @@ export function PortalView({
       <RenameDramaDialog
         drama={renameTarget}
         onOpenChange={(open) => { if (!open) setRenameTarget(null) }}
-        onRenamed={onDramaRenamed}
+        onRenamed={onDramaUpdated}
       />
+      {styleTarget && (
+        <DramaArtStyleDialog drama={styleTarget} onClose={() => setStyleTarget(null)} onSaved={onDramaUpdated} />
+      )}
       <AlertDialog
         open={deleteTarget !== null}
         onOpenChange={(open) => {

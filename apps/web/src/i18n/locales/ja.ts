@@ -1488,7 +1488,7 @@ export const ja: typeof zhCN = {
     },
     agent: {
       smartShots:
-        '現在のシーンの脚本と既存の脚本カット（あれば）を読み、get_production_rolls_by_scene で対象の制作フィルムを確認してからカットを書き込んでください（episodeId: {{episodeId}}、sceneId: {{sceneId}}、rollId: {{rollId}}）。既存の脚本カットを分割の基準にしてください。初期の空カットだけがある場合はそこから埋め、更新後の尺を計上します。内容がある巻には残りの尺の範囲で追加します。合計尺は最大 {{budgetSec}} 秒、各カットは最低 1 秒です。同じ人物の台詞はできるだけこの巻内に収め、長すぎる台詞は巻内で 2 つに分割してください。人物は辞書にある @実名 を使ってください。',
+        'production-storyboarding スキルを使って、この制作フィルムの絵コンテを作成してください（episodeId: {{episodeId}}、sceneId: {{sceneId}}、rollId: {{rollId}}）。脚本を読み、既存の絵コンテを映像の参考にし、演技と音に合わせてカットを分割または統合してください。get_production_rolls_by_scene で対象を確認してください。初期の空カットだけならそこから埋め、既存の内容があれば残りの尺の範囲で追加してください。合計尺は最大 {{budgetSec}} 秒、各カットは最低 1 秒です。',
     },
     shootPrompt: {
       withStyle: '{{heading}}、{{duration}}s、{{style}}スタイル',
@@ -1888,6 +1888,12 @@ export const ja: typeof zhCN = {
       title: '新しいドラマ',
       defaultStyle: '既定の映像スタイル',
       description: '独立したドラマを作成し、映画かシリーズかを選びます。',
+      sectionLabel: '作成手順',
+      stepBasics: '基本情報',
+      stepStyle: '映像スタイル',
+      styleDescription: 'この作品の既定の映像スタイルを選びます。制作フィルムごとに変更できます。',
+      next: '次へ',
+      back: '戻る',
       nameLabel: 'ドラマ名',
       namePlaceholder: '例:雨の夜のコンビニ',
       nameRequired: 'ドラマ名を入力してください。',
@@ -1898,6 +1904,10 @@ export const ja: typeof zhCN = {
       mediumSeriesHint: 'シリーズは各話単位で進み、アウトラインだけを使います。ビートはありません。',
       creating: '作成中…',
       submit: '作成して開く',
+    },
+    dramaArtStyle: {
+      saving: '保存中…',
+      saveFailed: '画面スタイルを保存できませんでした',
     },
     dramaLanguage: {
       label: '言語',
@@ -1978,6 +1988,7 @@ export const ja: typeof zhCN = {
       actionsAria: 'ドラマ {{name}} の操作',
       rename: '名前を変更',
       editLanguage: '言語を変更',
+      editStyle: 'スタイルを変更',
       deleteEntry: 'ドラマを削除',
       deleteTitle: 'ドラマを削除',
       deleteDescription:

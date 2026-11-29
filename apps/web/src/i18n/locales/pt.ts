@@ -1508,7 +1508,7 @@ export const pt: typeof zhCN = {
     },
     agent: {
       smartShots:
-        'Leia o roteiro da cena atual e os planos já escritos. Antes de escrever planos, inspecione o rolo de produção de destino com get_production_rolls_by_scene (episodeId {{episodeId}}, sceneId {{sceneId}}, rollId {{rollId}}). Use os planos do roteiro como ponto de partida. Se o rolo contiver apenas o plano inicial vazio, preencha-o primeiro e conte sua nova duração. Se o rolo já tiver conteúdo, acrescente planos dentro do tempo restante. A duração total deve ser de até {{budgetSec}} segundos, com no mínimo 1 segundo por segmento. Mantenha as falas de cada personagem dentro deste rolo e divida as mais longas em dois segmentos no mesmo rolo. Use os nomes reais já cadastrados no catálogo, precedidos de @.',
+        'Use a habilidade production-storyboarding para este rolo de produção (episodeId {{episodeId}}, sceneId {{sceneId}}, rollId {{rollId}}). Leia o roteiro e use os planos existentes como referência visual. Divida ou combine planos conforme a atuação e o som. Confirme o rolo com get_production_rolls_by_scene. Preencha primeiro o plano inicial vazio se for o único. Se já houver conteúdo, acrescente planos dentro do tempo restante. A duração total é de até {{budgetSec}} segundos, com no mínimo 1 segundo por plano.',
     },
     shootPrompt: {
       withStyle: '{{heading}}, {{duration}} s, estilo {{style}}',
@@ -1924,6 +1924,12 @@ export const pt: typeof zhCN = {
       title: 'Novo projeto',
       defaultStyle: 'Estilo visual padrão',
       description: 'Crie um projeto independente e escolha entre filme e série.',
+      sectionLabel: 'Etapas de criação',
+      stepBasics: 'Informações básicas',
+      stepStyle: 'Estilo visual',
+      styleDescription: 'Escolha o estilo visual padrão do projeto. Você ainda pode substituí-lo em cada rolo de produção.',
+      next: 'Próximo',
+      back: 'Voltar',
       nameLabel: 'Nome do projeto',
       namePlaceholder: 'Ex.: Loja de conveniência em noite de chuva',
       nameRequired: 'Digite um nome para o projeto.',
@@ -1934,6 +1940,10 @@ export const pt: typeof zhCN = {
       mediumSeriesHint: 'Séries são organizadas por episódio e usam escaletas. A estrutura de beats é exclusiva de filmes.',
       creating: 'Criando…',
       submit: 'Criar e abrir',
+    },
+    dramaArtStyle: {
+      saving: 'Salvando…',
+      saveFailed: 'Não foi possível salvar o estilo visual',
     },
     dramaLanguage: {
       label: 'Idioma',
@@ -2014,6 +2024,7 @@ export const pt: typeof zhCN = {
       actionsAria: 'Ações do projeto {{name}}',
       rename: 'Renomear',
       editLanguage: 'Alterar idioma',
+      editStyle: 'Alterar estilo',
       deleteEntry: 'Excluir projeto',
       deleteTitle: 'Excluir projeto',
       deleteDescription:

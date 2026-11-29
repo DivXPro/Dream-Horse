@@ -1508,7 +1508,7 @@ export const fr: typeof zhCN = {
     },
     agent: {
       smartShots:
-        'Lis le scénario de la scène actuelle et ses éventuels plans. Avant d’écrire, examine la séquence de production cible avec get_production_rolls_by_scene (episodeId : {{episodeId}}, sceneId : {{sceneId}}, rollId : {{rollId}}). Prends les plans du scénario comme point de départ. Si la séquence contient seulement le plan vide initial, remplis-le d’abord et compte sa nouvelle durée. Si la séquence a déjà du contenu, ajoute les plans dans le temps restant. La durée totale est limitée à {{budgetSec}} secondes, avec un minimum d’une seconde par segment. Garde les répliques de chaque personnage dans cette séquence et scinde les répliques trop longues en deux segments au sein de la séquence. Utilise les noms exacts du répertoire avec le préfixe @.',
+        'Utilise la compétence production-storyboarding pour cette séquence de production (episodeId : {{episodeId}}, sceneId : {{sceneId}}, rollId : {{rollId}}). Lis le scénario et utilise les plans existants comme références visuelles. Scinde ou regroupe les plans selon le jeu et le son. Vérifie la séquence avec get_production_rolls_by_scene. Remplis le plan vide initial s’il est seul. Si la séquence contient déjà des plans, ajoute les nouveaux dans le temps restant. La durée totale est limitée à {{budgetSec}} secondes, avec un minimum d’une seconde par plan.',
     },
     shootPrompt: {
       withStyle: '{{heading}}, {{duration}} s, style {{style}}',
@@ -1924,6 +1924,12 @@ export const fr: typeof zhCN = {
       title: 'Nouveau projet',
       defaultStyle: 'Style visuel par défaut',
       description: 'Créez un projet indépendant au format film ou série.',
+      sectionLabel: 'Étapes de création',
+      stepBasics: 'Informations',
+      stepStyle: 'Style visuel',
+      styleDescription: 'Choisissez le style visuel par défaut du projet. Vous pourrez le remplacer pour chaque séquence de production.',
+      next: 'Suivant',
+      back: 'Retour',
       nameLabel: 'Nom du projet',
       namePlaceholder: 'Ex. La supérette sous la pluie',
       nameRequired: 'Saisissez un nom de projet.',
@@ -1934,6 +1940,10 @@ export const fr: typeof zhCN = {
       mediumSeriesHint: 'Structurez l’histoire et écrivez le scénario épisode par épisode avec un plan par épisode.',
       creating: 'Création…',
       submit: 'Créer et ouvrir',
+    },
+    dramaArtStyle: {
+      saving: 'Enregistrement…',
+      saveFailed: 'Impossible d’enregistrer le style visuel',
     },
     dramaLanguage: {
       label: 'Langue',
@@ -2014,6 +2024,7 @@ export const fr: typeof zhCN = {
       actionsAria: 'Actions du projet {{name}}',
       rename: 'Renommer',
       editLanguage: 'Changer la langue',
+      editStyle: 'Changer le style',
       deleteEntry: 'Supprimer le projet',
       deleteTitle: 'Supprimer le projet',
       deleteDescription:

@@ -2,17 +2,19 @@ import '@testing-library/jest-dom/vitest'
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { expect, test, vi } from 'vitest'
 import { PortalView } from './PortalView.js'
-import { deleteDrama, renameDrama } from '../dramas/api.js'
+import { deleteDrama, renameDrama, updateDramaArtStyle } from '../dramas/api.js'
 import type { DramaSummary } from '../dramas/api.js'
 
 vi.mock('../dramas/api.js', () => ({
   deleteDrama: vi.fn(),
   renameDrama: vi.fn(),
+  updateDramaArtStyle: vi.fn(),
 }))
-const dramas: DramaSummary[] = [{ id: 'w1', name: '暗河', createdAt: 1 }]
+const unstyledDrama: DramaSummary = { id: 'w1', name: '暗河', createdAt: 1 }
+const dramas = [unstyledDrama]
 
 function renderPortal(
-  onDramaRenamed = vi.fn(),
+  onDramaUpdated = vi.fn(),
   items = dramas,
   onDramaDeleted = vi.fn(),
 ) {
@@ -20,10 +22,10 @@ function renderPortal(
   const onNewDrama = vi.fn()
   render(<PortalView mode="dramas" dramas={items} loading={false} error={null}
     onOpenDrama={onOpenDrama} onNewDrama={onNewDrama}
-    onRetry={vi.fn()} onDramaRenamed={onDramaRenamed}
+    onRetry={vi.fn()} onDramaUpdated={onDramaUpdated}
     onEditDramaLanguage={vi.fn()}
     onDramaDeleted={onDramaDeleted} />)
-  return { onOpenDrama, onNewDrama, onDramaRenamed, onDramaDeleted }
+  return { onOpenDrama, onNewDrama, onDramaUpdated, onDramaDeleted }
 }
 
 test('renders the card grid without catalog headings or description', () => {
@@ -62,13 +64,17 @@ test('labels each card with its medium and language at the top', () => {
   expect(screen.getByText('Français')).toBeInTheDocument()
 })
 
-test('shows the default visual style on drama cards even for a retired preset', () => {
+test('only shows the style row on drama cards with a style', () => {
   renderPortal(vi.fn(), [
     { id: 'legacy', name: '泰坦尼克', artStyle: '赛璐珞动画', createdAt: 1 },
     { id: 'plain', name: '暗河', createdAt: 2 },
   ])
-  expect(within(screen.getByRole('button', { name: '打开剧目 泰坦尼克' })).getByText('赛璐珞动画')).toBeInTheDocument()
-  expect(within(screen.getByRole('button', { name: '打开剧目 暗河' })).getByText('无风格')).toBeInTheDocument()
+  const titanic = within(screen.getByRole('button', { name: '打开剧目 泰坦尼克' }))
+  expect(titanic.getByText('赛璐珞动画')).toBeInTheDocument()
+  expect(titanic.queryByText('默认画面风格')).not.toBeInTheDocument()
+  const unstyled = screen.getByRole('button', { name: '打开剧目 暗河' })
+  expect(within(unstyled).queryByText('无风格')).not.toBeInTheDocument()
+  expect(unstyled).not.toHaveAttribute('aria-describedby')
 })
 
 test('keeps four card slots with only three cards', () => {
@@ -94,13 +100,32 @@ test('opens a script only from the card body', async () => {
 test('renames through the card menu and reports the updated drama', async () => {
   const updated = { id: 'w1', name: '新暗河', createdAt: 1 }
   vi.mocked(renameDrama).mockResolvedValue(updated)
-  const { onDramaRenamed } = renderPortal()
+  const { onDramaUpdated } = renderPortal()
   fireEvent.click(screen.getByRole('button', { name: '剧目 暗河 操作' }))
   fireEvent.click(await screen.findByRole('menuitem', { name: '重命名' }))
   expect(screen.getByLabelText('剧目名称')).toHaveValue('暗河')
   fireEvent.change(screen.getByLabelText('剧目名称'), { target: { value: '新暗河' } })
   fireEvent.click(screen.getByRole('button', { name: '保存' }))
-  await waitFor(() => expect(onDramaRenamed).toHaveBeenCalledWith(updated))
+  await waitFor(() => expect(onDramaUpdated).toHaveBeenCalledWith(updated))
+})
+
+test.each([
+  { choice: /写实电影/, value: 'realist' },
+  { choice: '无风格', value: '' },
+])('saves a changed style from the card menu ($value)', async ({ choice, value }) => {
+  const drama: DramaSummary = { ...unstyledDrama, artStyle: '赛璐珞动画', primaryLanguage: 'zh-CN' }
+  const updated = { ...unstyledDrama, ...(value ? { artStyle: value } : {}) }
+  vi.mocked(updateDramaArtStyle).mockResolvedValue(updated)
+  const { onDramaUpdated } = renderPortal(vi.fn(), [drama])
+  fireEvent.click(screen.getByRole('button', { name: '剧目 暗河 操作' }))
+  fireEvent.click(await screen.findByRole('menuitem', { name: '修改风格' }))
+  const dialog = within(await screen.findByRole('dialog', { name: '修改风格' }))
+  expect(dialog.getByRole('button', { name: '赛璐珞动画' })).toHaveAttribute('aria-pressed', 'true')
+  expect(dialog.queryByText('无风格')).not.toBeInTheDocument()
+  fireEvent.click(dialog.getByRole('button', { name: choice }))
+  fireEvent.click(dialog.getByRole('button', { name: '保存' }))
+  await waitFor(() => expect(updateDramaArtStyle).toHaveBeenCalledWith('w1', value, '第 1 集'))
+  expect(onDramaUpdated).toHaveBeenCalledWith(updated)
 })
 
 test('deletes a script only after typing its exact name', async () => {

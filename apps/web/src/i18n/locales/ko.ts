@@ -1508,7 +1508,7 @@ export const ko: typeof zhCN = {
     },
     agent: {
       smartShots:
-        '현재 장면의 각본과 각본에 이미 작성된 쇼트를 읽으세요. 쇼트를 작성하기 전에 get_production_rolls_by_scene으로 대상 제작 롤을 확인하세요(episodeId: {{episodeId}}, sceneId: {{sceneId}}, rollId: {{rollId}}). 각본에 있는 쇼트를 바탕으로 작업하세요. 롤에 초기 빈 쇼트만 있으면 그 쇼트부터 채우고 새 길이를 합산하세요. 이미 내용이 있는 롤에는 남은 시간 한도 내에서 쇼트를 추가하세요. 총 길이는 최대 {{budgetSec}}초이며 각 구간은 최소 1초여야 합니다. 각 인물의 대사는 이 롤 안에 들어가도록 하고, 너무 긴 대사는 같은 롤 안의 두 구간으로 나누세요. 사전에 등록된 실제 이름을 @이름 형식으로 참조하세요.',
+        'production-storyboarding 스킬로 이 제작 롤의 쇼트를 작성하세요(episodeId: {{episodeId}}, sceneId: {{sceneId}}, rollId: {{rollId}}). 각본을 읽고 기존 콘티를 시각적 참고로 삼아 연기와 소리에 맞게 쇼트를 나누거나 합치세요. get_production_rolls_by_scene으로 롤을 확인하세요. 초기 빈 쇼트만 있으면 먼저 채우고, 기존 내용이 있으면 남은 시간 안에서 추가하세요. 총 길이는 최대 {{budgetSec}}초이며 각 쇼트는 최소 1초입니다.',
     },
     shootPrompt: {
       withStyle: '{{heading}}, {{duration}}초, {{style}} 스타일',
@@ -1924,6 +1924,12 @@ export const ko: typeof zhCN = {
       title: '새 작품',
       defaultStyle: '기본 영상 스타일',
       description: '독립된 작품을 만들고 영화 또는 시리즈 형식을 선택하세요.',
+      sectionLabel: '만들기 단계',
+      stepBasics: '기본 정보',
+      stepStyle: '영상 스타일',
+      styleDescription: '작품의 기본 영상 스타일을 선택하세요. 제작 롤마다 변경할 수 있습니다.',
+      next: '다음',
+      back: '이전',
       nameLabel: '작품 이름',
       namePlaceholder: '예: 비 오는 밤의 편의점',
       nameRequired: '작품 이름을 입력하세요.',
@@ -1934,6 +1940,10 @@ export const ko: typeof zhCN = {
       mediumSeriesHint: '시리즈는 에피소드별 개요로 정리합니다. 비트 시트는 사용하지 않습니다.',
       creating: '만드는 중…',
       submit: '만들고 열기',
+    },
+    dramaArtStyle: {
+      saving: '저장 중…',
+      saveFailed: '시각적 스타일을 저장하지 못했습니다',
     },
     dramaLanguage: {
       label: '언어',
@@ -2014,6 +2024,7 @@ export const ko: typeof zhCN = {
       actionsAria: '작품 {{name}}의 작업 메뉴',
       rename: '이름 바꾸기',
       editLanguage: '언어 변경',
+      editStyle: '스타일 변경',
       deleteEntry: '작품 삭제',
       deleteTitle: '작품 삭제',
       deleteDescription:

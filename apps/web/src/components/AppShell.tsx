@@ -324,7 +324,7 @@ export function AppShell({ onSelectDrama, stageLoadingTiming }: {
               onOpenDrama={openDrama}
               onNewDrama={() => setCreateOpen(true)}
               onRetry={() => void refreshDramas()}
-              onDramaRenamed={onDramaUpdated}
+              onDramaUpdated={onDramaUpdated}
               onEditDramaLanguage={setLanguageTarget}
               onDramaDeleted={onDramaDeleted}
             />

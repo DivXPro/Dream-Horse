@@ -1510,7 +1510,7 @@ export const en: typeof zhCN = {
     },
     agent: {
       smartShots:
-        'Read the current scene script and any existing script shots. Inspect the target production roll with get_production_rolls_by_scene before writing shots (episodeId: {{episodeId}}, sceneId: {{sceneId}}, rollId: {{rollId}}). Use the script shots as your starting point. If the roll contains only the initial blank shot, fill it first and count its new duration. If the roll already has content, append within the remaining budget. The total is at most {{budgetSec}} seconds, with at least 1 second per segment. Keep each character’s dialogue within this roll and split overlong dialogue into two segments within the roll. Use @real names already in the dictionary.',
+        'Use the production-storyboarding skill for this production roll (episodeId: {{episodeId}}, sceneId: {{sceneId}}, rollId: {{rollId}}). Read the screenplay and use existing panels as visual references. Split or combine shots for performance and sound. Confirm the roll with get_production_rolls_by_scene. Fill a sole initial blank first, or append within the remaining budget. The total is at most {{budgetSec}} seconds, with at least 1 second per shot.',
     },
     shootPrompt: {
       withStyle: '{{heading}}, {{duration}}s, {{style}} style',
@@ -1926,6 +1926,12 @@ export const en: typeof zhCN = {
       title: 'New drama',
       defaultStyle: 'Default visual style',
       description: 'Create a standalone drama and choose the film or series form.',
+      sectionLabel: 'Creation steps',
+      stepBasics: 'Basics',
+      stepStyle: 'Visual style',
+      styleDescription: 'Choose the drama’s default visual style. You can still override it for each production roll.',
+      next: 'Next',
+      back: 'Back',
       nameLabel: 'Drama name',
       namePlaceholder: 'e.g. Rainy Night Convenience Store',
       nameRequired: 'Please enter a drama name.',
@@ -1936,6 +1942,10 @@ export const en: typeof zhCN = {
       mediumSeriesHint: 'Series move episode by episode and use outlines only; no beat sheet.',
       creating: 'Creating…',
       submit: 'Create & open',
+    },
+    dramaArtStyle: {
+      saving: 'Saving…',
+      saveFailed: 'Could not save the visual style',
     },
     dramaLanguage: {
       label: 'Language',
@@ -2016,6 +2026,7 @@ export const en: typeof zhCN = {
       actionsAria: 'Actions for drama {{name}}',
       rename: 'Rename',
       editLanguage: 'Change language',
+      editStyle: 'Change style',
       deleteEntry: 'Delete drama',
       deleteTitle: 'Delete drama',
       deleteDescription:
