@@ -25,8 +25,10 @@ export type OptionSelectProps = {
  * document.body — it must not live inside the rendered heading content, where
  * it would stretch the line and be clipped by the overlay's overflow. The node
  * view's focusout logic treats focus inside `.dl-option-popup` as internal.
- * Only an actual pick applies a change (`onChange`); every close path reports
- * `onClose`.
+ * Picking an option calls `onChange`. When configured, Tab calls `onTab`
+ * and first applies a different focused option if the user navigated the
+ * list with the keyboard or moved focus with typeahead. Other close paths
+ * call `onClose`.
  */
 export function OptionSelect({
   options,
