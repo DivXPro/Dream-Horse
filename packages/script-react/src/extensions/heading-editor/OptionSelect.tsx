@@ -12,11 +12,7 @@ export type OptionSelectProps = {
   onChange: (value: string) => void
   /** Any close (select, Esc, outside press) ends the field's editing state. */
   onClose: () => void
-  /**
-   * Tab is a skip gesture, not a pick: report it so the parent advances to the
-   * next field. The current value, the focused option, and the popup itself
-   * are left untouched.
-   */
+  /** Confirm an explicitly navigated option, then report Tab to the field owner. */
   onTab?: () => void
   /** Placeholder shown on the trigger (with the placeholder style) when the value is empty. */
   placeholder?: string
@@ -53,14 +49,23 @@ export function OptionSelect({
   // portal, so retry briefly until the list is there.
   const [open, setOpen] = useState(true)
   const popupRef = useRef<HTMLDivElement | null>(null)
+  const restoreFocusRef = useRef(false)
   // Tab is owned by the parent's field flow: the popup must not react to the
   // close that follows it (that would double-report the end of this field).
-  const tabSkippedRef = useRef(false)
+  const tabHandledRef = useRef(false)
+  const navigatedRef = useRef(false)
+  const typeaheadStartRef = useRef<EventTarget | null>(null)
   const handleTabKeyDown = (event: KeyboardEvent<HTMLElement>) => {
     if (event.key !== 'Tab' || event.shiftKey || !onTab) return
     event.preventDefault()
     event.stopPropagation()
-    tabSkippedRef.current = true
+    tabHandledRef.current = true
+    const target = event.target as HTMLElement
+    const choice = target.closest<HTMLElement>('[data-option-value]')?.dataset.optionValue
+    const usedTypeahead = typeaheadStartRef.current !== null && target !== typeaheadStartRef.current
+    if ((navigatedRef.current || usedTypeahead) && choice !== undefined && choice !== value) {
+      onChange(choice)
+    }
     onTab()
   }
   useEffect(() => {
@@ -93,11 +98,14 @@ export function OptionSelect({
       onValueChange={(next) => {
         if (typeof next === 'string') onChange(next)
       }}
-      onOpenChange={(next) => {
+      onOpenChange={(next, details) => {
+        restoreFocusRef.current = !next &&
+          (details.reason === 'escape-key' || details.reason === 'item-press' ||
+           details.reason === 'trigger-press')
         setOpen(next)
         if (next) return
-        if (tabSkippedRef.current) {
-          tabSkippedRef.current = false
+        if (tabHandledRef.current) {
+          tabHandledRef.current = false
           return
         }
         onClose()
@@ -124,7 +132,17 @@ export function OptionSelect({
           <Select.Popup
             ref={popupRef}
             className="dl-option-popup"
+            finalFocus={() => restoreFocusRef.current && !tabHandledRef.current}
             data-tab-skip={onTab ? '' : undefined}
+            onKeyDownCapture={(event) => {
+              if (!onTab || event.nativeEvent.isComposing) return
+              if (['ArrowUp', 'ArrowDown', 'Home', 'End'].includes(event.key)) {
+                navigatedRef.current = true
+              } else if (event.key.length === 1 && event.key !== ' ' &&
+                         !event.metaKey && !event.ctrlKey && !event.altKey) {
+                typeaheadStartRef.current ??= event.target
+              }
+            }}
             onKeyDown={handleTabKeyDown}
           >
             <Select.List className="dl-option-list">
@@ -133,6 +151,7 @@ export function OptionSelect({
                   key={option.value}
                   value={option.value}
                   className="dl-option-item"
+                  data-option-value={option.value}
                 >
                   <Select.ItemText className="dl-option-item-label">
                     {option.label}

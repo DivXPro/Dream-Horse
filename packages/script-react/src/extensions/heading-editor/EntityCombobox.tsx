@@ -27,10 +27,7 @@ export type EntityComboboxProps = {
   onChange: (value: EntityRef | null) => void
   /** Any close (pick, Esc, outside press) ends the field's editing state. */
   onClose: () => void
-  /**
-   * Tab is a skip gesture, not a commit: report it so the parent advances to
-   * the next field. The typed draft stays uncommitted.
-   */
+  /** Confirm a keyboard choice or a nonempty typed name, then report Tab to the field owner. */
   onTab?: () => void
   /**
    * Commit the typed draft when the popup closes by outside press / focus
@@ -51,6 +48,13 @@ export type EntityComboboxProps = {
 
 const CREATE_KEY = '__create__'
 
+function characterMatchRank(name: string, query: string): number {
+  if (name === query) return 0
+  const lowered = name.toLowerCase()
+  if (lowered === query.toLowerCase()) return 1
+  return lowered.startsWith(query.toLowerCase()) ? 2 : 3
+}
+
 /**
  * Dictionary-backed entity picker. The display keeps the segment's plain-text
  * look (a trigger button); the search input lives INSIDE the popup below it —
@@ -61,8 +65,8 @@ const CREATE_KEY = '__create__'
  * React editing state. With the input in the popup, no element inside the
  * editor is ever marked.
  *
- * Commit semantics: picking an entry reports `{ id }`; Enter on a typed name
- * that matches nothing exactly reports `{ name }` (the caller upserts it);
+ * Commit semantics: picking an entry reports `{ id }`; picking the create
+ * option reports `{ name }` (the caller upserts it);
  * clicking outside commits the typed text (unless `commitOnOutsidePress` is
  * false, in which case the draft is discarded and only `onClose` reports);
  * Esc cancels. A trimmed name that
@@ -91,10 +95,7 @@ export function EntityCombobox({
     value === null ? '' : 'id' in value ? (byId.get(value.id)?.name ?? '') : value.name
   // The search input opens EMPTY: the current value lives on the trigger, and
   // a blank box invites typing a filter right away. Filtering follows the
-  // typed text only, so the popup opens with the FULL entry list. Typing adds
-  // a leading "create" item when the name matches nothing exactly — with
-  // `autoHighlight` it is what Enter picks: Enter on an exact match reuses
-  // the entry, Enter on a fresh name creates it.
+  // typed text only, so the popup opens with the full entry list.
   const [draft, setDraft] = useState('')
 
   const resolveCommit = (raw: string): EntityRef | null => {
@@ -107,24 +108,33 @@ export function EntityCombobox({
   const query = draft.trim()
   const lowered = query.toLowerCase()
   const exact = query !== '' && byName.has(query)
-  const items: Item[] = [
-    ...(query !== '' && !exact ? [{ key: CREATE_KEY, name: query, entityId: null }] : []),
-    ...entries
-      .filter((entry) => lowered === '' || entry.name.toLowerCase().includes(lowered))
-      .map((entry) => ({ key: entry.id, name: entry.name, entityId: entry.id })),
-  ]
+  const matches = entries
+    .filter((entry) => entry.name.toLowerCase().includes(lowered))
+    .map((entry) => ({ key: entry.id, name: entry.name, entityId: entry.id }))
+  const create = query !== '' && !exact ? [{ key: CREATE_KEY, name: query, entityId: null }] : []
+  if (kind === 'characters' && query !== '') {
+    matches.sort((left, right) => characterMatchRank(left.name, query) - characterMatchRank(right.name, query))
+  }
+  const items: Item[] = kind === 'characters' ? [...matches, ...create] : [...create, ...matches]
+  const toEntityRef = (item: Item): EntityRef =>
+    item.entityId ? { id: item.entityId } : { name: item.name }
 
   // A pick already reported `onChange`; Esc must report nothing. Both skip
   // the close-time commit of the typed draft.
   const selectedRef = useRef(false)
-  // Tab is owned by the parent's field flow: the popup must not commit the
-  // typed draft when the close that follows it arrives.
-  const tabSkippedRef = useRef(false)
+  const tabHandledRef = useRef(false)
+  const keyboardChoiceRef = useRef<Item | undefined>(undefined)
   const handleTabKeyDown = (event: KeyboardEvent<HTMLElement>) => {
     if (event.key !== 'Tab' || event.shiftKey || !onTab) return
     event.preventDefault()
     event.stopPropagation()
-    tabSkippedRef.current = true
+    tabHandledRef.current = true
+    const choice = keyboardChoiceRef.current
+    const next = choice ? toEntityRef(choice) : resolveCommit(draft)
+    const committedId = value && 'id' in value ? value.id : null
+    if (next && ('id' in next ? next.id !== committedId : next.name !== committedText)) {
+      onChange(next)
+    }
     onTab()
   }
 
@@ -139,23 +149,27 @@ export function EntityCombobox({
       items={items}
       filteredItems={items}
       // Only auto-highlight once there is a typed query: Enter then picks the
-      // first item (the create item, or the exact match). Without a query,
+      // first result. Without a query,
       // Enter must not silently pick the first entry.
       autoHighlight={query !== ''}
       defaultOpen={defaultOpen}
       inputValue={draft}
       onInputValueChange={(next) => {
+        keyboardChoiceRef.current = undefined
         setDraft(String(next))
+      }}
+      onItemHighlighted={(item, details) => {
+        keyboardChoiceRef.current = details.reason === 'keyboard' ? item : undefined
       }}
       onValueChange={(item) => {
         if (!item) return
         selectedRef.current = true
-        onChange(item.entityId ? { id: item.entityId } : { name: item.name })
+        onChange(toEntityRef(item))
       }}
       onOpenChange={(open, details) => {
         if (open) return
-        if (tabSkippedRef.current) {
-          tabSkippedRef.current = false
+        if (tabHandledRef.current) {
+          tabHandledRef.current = false
           return
         }
         if (details.reason === 'escape-key') {

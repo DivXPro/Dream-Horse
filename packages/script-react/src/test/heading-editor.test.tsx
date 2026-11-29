@@ -84,6 +84,57 @@ async function mountHeadingView(primaryLanguage?: DramaPrimaryLanguage) {
 }
 
 describe('EntityCombobox', () => {
+  it.each([
+    ['林萧', 'character_001'],
+    ['林', 'character_001'],
+    ['全新角色', null],
+  ])('confirms the best character match or a fresh name for %s', async (draft, id) => {
+    const dictionary = createMemoryEntityDictionary({
+      characters: {
+        character_contains: {
+          id: 'character_contains',
+          name: '小林萧',
+          color: 'amber',
+          createdAt: 0,
+        },
+        ...seedFeatureFilmEntities().characters,
+      },
+    })
+    const onChange = vi.fn()
+    render(
+      <EntityCombobox
+        dictionary={dictionary}
+        kind="characters"
+        value={null}
+        onChange={onChange}
+        onClose={() => {}}
+        defaultOpen
+      />,
+    )
+    await userEvent.type(popupInput(), draft)
+    if (draft === '林') expect(popupItems()).toEqual(['林萧', '小林萧', '创建「林」'])
+    await userEvent.keyboard('{Enter}')
+    expect(onChange).toHaveBeenCalledExactlyOnceWith(id ? { id } : { name: draft })
+  })
+
+  it('allows explicitly choosing to create a character despite a prefix match', async () => {
+    const dictionary = createMemoryEntityDictionary(seedFeatureFilmEntities())
+    const onChange = vi.fn()
+    render(
+      <EntityCombobox
+        dictionary={dictionary}
+        kind="characters"
+        value={null}
+        onChange={onChange}
+        onClose={() => {}}
+        defaultOpen
+      />,
+    )
+    fireEvent.change(popupInput(), { target: { value: '林' } })
+    await userEvent.click(screen.getByRole('option', { name: '创建「林」' }))
+    expect(onChange).toHaveBeenCalledExactlyOnceWith({ name: '林' })
+  })
+
   it('keeps the plain-text trigger and opens a popup with a search input and all entries', () => {
     const dictionary = createMemoryEntityDictionary(seedFeatureFilmEntities())
     render(
@@ -229,8 +280,8 @@ describe('EntityCombobox', () => {
   })
 })
 
-describe('picker Tab skip intent', () => {
-  it('OptionSelect reports Tab without selecting the focused option', async () => {
+describe('picker Tab confirmation', () => {
+  it('OptionSelect ignores the initial focus but confirms an option reached by keyboard', async () => {
     const onChange = vi.fn()
     const onClose = vi.fn()
     const onTab = vi.fn()
@@ -245,17 +296,22 @@ describe('picker Tab skip intent', () => {
         placeholder="内/外"
       />,
     )
-    await nextTick()
-    const ext = Array.from(document.body.querySelectorAll('.dl-option-item')).find(
-      (item) => item.textContent === '外',
-    ) as HTMLElement
-    fireEvent.keyDown(ext, { key: 'Tab' })
-    expect(onTab).toHaveBeenCalledTimes(1)
+    const first = await screen.findByRole('option', { name: '内' })
+    const ext = screen.getByRole('option', { name: '外' })
+    fireEvent.keyDown(first, { key: 'Tab' })
     expect(onChange).not.toHaveBeenCalled()
+    fireEvent.keyDown(first, { key: 'ArrowDown' })
+    fireEvent.keyDown(ext, { key: 'Tab' })
+    expect(onChange).toHaveBeenCalledExactlyOnceWith('EXT')
+    expect(onTab).toHaveBeenCalledTimes(2)
     expect(onClose).not.toHaveBeenCalled()
   })
 
-  it('EntityCombobox reports Tab without committing its draft', () => {
+  it.each([
+    ['茶馆后门 ', { id: 'set_002' }],
+    ['新码头', { name: '新码头' }],
+    ['   ', null],
+  ])('confirms only the typed set value on Tab for %j', (draft, expected) => {
     const dictionary = createMemoryEntityDictionary(seedFeatureFilmEntities())
     const onChange = vi.fn()
     const onClose = vi.fn()
@@ -272,17 +328,88 @@ describe('picker Tab skip intent', () => {
         defaultOpen
       />,
     )
-    fireEvent.change(popupInput(), { target: { value: '未保存地点' } })
+    fireEvent.change(popupInput(), { target: { value: draft } })
     fireEvent.keyDown(popupInput(), { key: 'Tab' })
     expect(onTab).toHaveBeenCalledTimes(1)
-    expect(onChange).not.toHaveBeenCalled()
+    if (expected) expect(onChange).toHaveBeenCalledExactlyOnceWith(expected)
+    else expect(onChange).not.toHaveBeenCalled()
     expect(onClose).not.toHaveBeenCalled()
     expect(dictionary.getSets()).toHaveLength(2)
+  })
+
+  it('uses a keyboard-selected set instead of the typed prefix on Tab', async () => {
+    const dictionary = createMemoryEntityDictionary(seedFeatureFilmEntities())
+    const onChange = vi.fn()
+    const onTab = vi.fn()
+    render(
+      <EntityCombobox
+        dictionary={dictionary}
+        kind="sets"
+        value={null}
+        onChange={onChange}
+        onClose={() => {}}
+        onTab={onTab}
+        defaultOpen
+      />,
+    )
+    await userEvent.type(popupInput(), '茶馆')
+    await userEvent.keyboard('{ArrowDown}{Tab}')
+    expect(onChange).toHaveBeenCalledExactlyOnceWith({ id: 'set_002' })
+    expect(onTab).toHaveBeenCalledTimes(1)
   })
 })
 
 describe('SceneHeadingView segments', () => {
   afterEach(() => setScriptLanguage('zh-CN'))
+
+  it('keeps a legacy set name unlinked when another field is changed', async () => {
+    const { editor, dictionary, heading } = await mountHeadingView()
+    try {
+      act(() => {
+        editor.commands.command(({ tr }) => {
+          tr.setNodeMarkup(0, undefined, { ...tr.doc.firstChild!.attrs, setId: null })
+          return true
+        })
+      })
+      fireEvent.click(heading.querySelectorAll('.dl-heading-segment')[2]!)
+      await userEvent.click(await screen.findByRole('option', { name: '日', exact: true }))
+      expect(editor.state.doc.firstChild!.attrs).toMatchObject({ setId: null, timeOfDay: '日' })
+      expect(editor.state.doc.firstChild!.textContent).toContain('旧货码头')
+      expect(dictionary.getSets()).toHaveLength(2)
+    } finally {
+      editor.destroy()
+    }
+  })
+
+  it('confirms a set edit on Tab and cancels the next draft on Esc without adding blocks', async () => {
+    const { editor, dictionary, heading } = await mountHeadingView()
+    try {
+      const { sceneId, blockId } = editor.state.doc.firstChild!.attrs
+      const count = editor.state.doc.childCount
+      fireEvent.click(heading.querySelectorAll('.dl-heading-segment')[1]!)
+      await nextTick()
+      fireEvent.change(popupInput(), { target: { value: '茶馆后门' } })
+      fireEvent.keyDown(popupInput(), { key: 'Tab' })
+      await nextTick()
+
+      expect(editor.state.doc.childCount).toBe(count)
+      const saved = editor.state.doc.firstChild!
+      expect(saved.type.name).toBe('sceneHeading')
+      expect(saved.attrs).toMatchObject({ sceneId, blockId, setId: 'set_002' })
+      fireEvent.click(heading.querySelectorAll('.dl-heading-segment')[1]!)
+      await nextTick()
+      fireEvent.change(popupInput(), { target: { value: '取消地点' } })
+      fireEvent.keyDown(popupInput(), { key: 'Escape' })
+      await nextTick()
+
+      expect(editor.state.doc.childCount).toBe(count)
+      expect(editor.state.doc.firstChild!.eq(saved)).toBe(true)
+      expect(dictionary.getSets()).toHaveLength(2)
+      expect(document.body.querySelector('.dl-option-popup')).toBeNull()
+    } finally {
+      editor.destroy()
+    }
+  })
 
   it('keeps scene labels and options in the drama language when the editor UI changes', async () => {
     setScriptLanguage('en')

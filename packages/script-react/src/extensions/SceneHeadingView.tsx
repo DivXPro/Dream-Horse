@@ -137,13 +137,8 @@ export function SceneHeadingView({ node, getPos, editor }: NodeViewProps) {
   // formatted overlay; the raw text is transparent). See structured-selection.
   useStructuredTextSelection(wrapperRef)
 
-  // Auto-open sequence for a freshly created heading (see auto-edit.ts): the
-  // visually-first field's picker opens on mount. An applied value advances
-  // to the next field; Tab skips the current field without applying it; the
-  // last field's pick saves the heading and appends an empty action below,
-  // while the last field's Tab converts the heading in place to action. A
-  // dismiss (Esc / outside press) cancels the whole sequence with no new
-  // block. `null` marks a manual single-field edit — never an empty queue.
+  // A pick or Tab advances a new heading through the fields in visual order.
+  // Dismissing a picker ends the sequence. `null` marks a manual field edit.
   const autoQueueRef = useRef<HeadingField[] | null>(null)
   const appliedRef = useRef(false)
   const closeHandledRef = useRef(false)
@@ -219,106 +214,50 @@ export function SceneHeadingView({ node, getPos, editor }: NodeViewProps) {
     setEditingField(order[0]!)
   }, [autoEditPending, editor, session])
 
-  const selectionIsInCurrentHeading = (requireEmpty: boolean) => {
-    const pos = getPos()
-    if (pos === undefined) return false
-    const currentNode = editor.state.doc.nodeAt(pos)
-    const { selection } = editor.state
-    return (
-      currentNode?.type.name === 'sceneHeading' &&
-      (!requireEmpty || selection.empty) &&
-      selection.$from.depth >= 1 &&
-      selection.$from.before(1) === pos &&
-      selection.$from.node(1) === currentNode
-    )
+  const continueIntoAction = () => {
+    const { doc, selection } = editor.state
+    const { $from } = selection
+    if (!editor.isEditable || !selection.empty || $from.depth !== 1 ||
+        $from.before(1) !== getPos() || $from.parent.type.name !== 'sceneHeading') return
+    const nextPos = $from.after(1)
+    const next = doc.nodeAt(nextPos)
+    if (next?.type.name === 'action' && next.content.size === 0) {
+      editor.commands.setTextSelection(nextPos + 1)
+    } else if (!editor.commands.insertNextBlock()) {
+      return
+    }
+    editor.view.focus()
   }
 
-  /** Advance the continuous sequence to its next field, or — when the last
-   *  field was reached — save the heading and append an empty action below
-   *  (`insertNextBlock`). Returns false for manual edits (the queue is
-   *  `null`) or when the selection is no longer an empty caret in this heading.
-   *  An empty queue means the current field
-   *  IS the last one; it is consumed either way. */
-  const advanceContinuousField = () => {
+  const handleFieldClose = (gen: number, tab = false) => {
+    if (gen !== fieldGenRef.current || closeHandledRef.current) return
+    closeHandledRef.current = true
     const remaining = autoQueueRef.current
-    if (remaining === null) return false
-    autoQueueRef.current = null
+    const confirmed = tab || appliedRef.current
     appliedRef.current = false
-    if (remaining.length > 0) {
+    const nextField = confirmed ? remaining?.[0] : undefined
+    if (nextField) {
+      autoQueueRef.current = remaining!.slice(1)
       closeHandledRef.current = false
       fieldGenRef.current += 1
-      setEditingField(remaining[0]!)
-      autoQueueRef.current = remaining.slice(1)
-      return true
-    }
-    closeHandledRef.current = true
-    setEditingField(null)
-    if (!selectionIsInCurrentHeading(true)) return false
-    return editor.commands.insertNextBlock()
-  }
-
-  /** A field's picker closed: an applied value advances the sequence; any
-   *  other close (Esc / outside press, a manual edit, or the sequence's end)
-   *  just exits — no new block. `gen` is the closing picker's field-session
-   *  token: a report from a previous field (fired after an advance) is
-   *  stale and must not end the field the flow just opened. */
-  const handleFieldClose = (gen: number) => {
-    if (gen !== fieldGenRef.current) return
-    if (closeHandledRef.current) return
-    closeHandledRef.current = true
-    if (appliedRef.current) {
-      // Capture the manual/continuous distinction BEFORE advancing: a failed
-      // final insertion clears the queue, so reading it afterwards would
-      // mistake the continuous flow's failure for a manual commit and
-      // collapse the user's selection into a caret at the heading end.
-      const manual = autoQueueRef.current === null
-      if (advanceContinuousField()) return
-      // The continuous sequence ended: either the last pick inserted the new
-      // action block and the command moved the caret into it, or the command
-      // was rejected (selection left exactly as it was). Only a manual commit
-      // restores the caret here.
-      autoQueueRef.current = null
-      appliedRef.current = false
-      setEditingField(null)
-      if (manual) placeCaretAtEnd()
+      setEditingField(nextField)
       return
     }
     autoQueueRef.current = null
     setEditingField(null)
-  }
-
-  /** Tab is a skip: leave the current value, highlighted option, and any
-   *  set draft untouched, and advance without applying. On the last
-   *  field it converts the current heading in place to action
-   *  (`cycleBlockType` — nothing to save, no new block). Middle fields must
-   *  not commit; only the last field's Tab converts. Same session-token
-   *  guard as handleFieldClose. */
-  const handleFieldTab = (gen: number) => {
-    if (gen !== fieldGenRef.current) return
-    const remaining = autoQueueRef.current
-    if (remaining === null) return
-    closeHandledRef.current = true
-    if (remaining.length === 0) {
-      autoQueueRef.current = null
-      appliedRef.current = false
-      setEditingField(null)
-      if (selectionIsInCurrentHeading(false)) editor.commands.cycleBlockType()
-      return
-    }
-    advanceContinuousField()
+    if (!confirmed) return
+    if (remaining === null) placeCaretAtEnd()
+    else continueIntoAction()
   }
 
   /** Move the document selection (NOT the DOM focus — the picker popup keeps
-   *  it) into this block, so commands that read the selection — Tab cycling
-   *  from inside the popup, for one — act on the block being edited. */
+   *  it) into the block being edited. */
   const placeCaretInside = () => {
     const pos = getPos()
     if (pos !== undefined) editor.commands.setTextSelection(pos + 1)
   }
 
-  /** Restore the caret to the end of this heading after a manual commit —
-   *  the sequence paths (continuous advance, new block below, in-place
-   *  conversion) own the caret themselves. */
+  /** Restore the caret to the end of this heading after a manual commit. */
   const placeCaretAtEnd = () => {
     const pos = getPos()
     if (pos === undefined) return
@@ -395,10 +334,8 @@ export function SceneHeadingView({ node, getPos, editor }: NodeViewProps) {
     let set: HeadingSetRef
     if (patch.set) {
       set = patch.set
-    } else if (fields.setId) {
-      set = { id: fields.setId, name: fields.setText }
     } else {
-      set = { name: fields.setText }
+      set = { id: fields.setId, name: fields.setText }
     }
     // No set guard: I/O and time-of-day choices must apply even before a
     // set is chosen — `applySceneHeadingFields` keeps `setId` null
@@ -618,11 +555,7 @@ export function SceneHeadingView({ node, getPos, editor }: NodeViewProps) {
                     apply({ intExt: value as IntExt })
                   }}
                   onClose={() => handleFieldClose(fieldGen)}
-                  // Tab only skips within the continuous flow; a manual edit
-                  // omits the prop entirely (exactOptionalPropertyTypes).
-                  {...(autoQueueRef.current !== null
-                    ? { onTab: () => handleFieldTab(fieldGen) }
-                    : {})}
+                  onTab={() => handleFieldClose(fieldGen, true)}
                   placeholder={ioPlaceholder}
                 />
               ) : (
@@ -636,9 +569,7 @@ export function SceneHeadingView({ node, getPos, editor }: NodeViewProps) {
                   value={setRef}
                   onChange={handleSetChange}
                   onClose={() => handleFieldClose(fieldGen)}
-                  {...(autoQueueRef.current !== null
-                    ? { onTab: () => handleFieldTab(fieldGen) }
-                    : {})}
+                  onTab={() => handleFieldClose(fieldGen, true)}
                   // Outside press commits the typed draft for manual edits
                   // only; in the continuous flow it cancels (draft discarded,
                   // the bare onClose ends the sequence).
@@ -664,9 +595,7 @@ export function SceneHeadingView({ node, getPos, editor }: NodeViewProps) {
                     apply({ timeOfDay: value })
                   }}
                   onClose={() => handleFieldClose(fieldGen)}
-                  {...(autoQueueRef.current !== null
-                    ? { onTab: () => handleFieldTab(fieldGen) }
-                    : {})}
+                  onTab={() => handleFieldClose(fieldGen, true)}
                   placeholder={timePlaceholder}
                 />
               ) : (

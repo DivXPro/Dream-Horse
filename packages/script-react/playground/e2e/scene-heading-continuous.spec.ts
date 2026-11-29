@@ -42,24 +42,25 @@ test('keyboard-only entry chains all fields, then the last pick creates an actio
   await expect(page.locator('.dl-scene-heading')).toHaveCount(initialCount + 1)
   await expect(current.locator('.dl-scene-heading-formatted')).toHaveText('内. 新码头 - 夜')
   await expect(popup).toHaveCount(0)
-  const nextBlock = current.locator('xpath=../following-sibling::*[1]')
+  const nextBlock = current.locator('xpath=../following-sibling::*[1]/*[@data-block-type="action"]')
   await expect(nextBlock).toHaveAttribute('data-block-type', 'action')
   await page.keyboard.type('新动作')
   await expect(nextBlock).toHaveText('新动作')
 })
 
-test('Tab skips middle fields and converts the current heading on the last field', async ({ page }) => {
+test('Tab saves navigated and typed values and continues into one action', async ({ page }) => {
   await page.goto('/?scenario=feature-film')
   const initialCount = await page.locator('.dl-scene-heading').count()
   await createBlankHeading(page)
   const current = page.locator('.dl-scene-heading').nth(initialCount)
   const popup = page.locator('.dl-option-popup').first()
 
-  await popup.getByRole('option', { name: '外', exact: true }).focus()
+  await expect(popup.getByRole('option', { name: '内', exact: true })).toBeFocused()
+  await page.keyboard.press('ArrowDown')
   await page.keyboard.press('Tab')
   const setInput = popup.locator('.dl-entity-combobox-input')
   await expect(setInput).toBeFocused()
-  await setInput.fill('未保存地点')
+  await setInput.fill('旧货码头')
   await page.keyboard.press('Tab')
   await expect(current.locator('[aria-label="时段"]')).toBeVisible()
 
@@ -70,13 +71,17 @@ test('Tab skips middle fields and converts the current heading on the last field
     Array.from(document.querySelectorAll('[data-block-type]')).indexOf(element),
   )
 
-  await popup.locator('.dl-option-item', { hasText: '夜' }).focus()
+  await expect(popup.getByRole('option', { name: '日', exact: true })).toBeFocused()
+  await page.keyboard.press('ArrowDown')
   await page.keyboard.press('Tab')
-  await expect(page.locator('.dl-scene-heading')).toHaveCount(initialCount)
-  await expect(blocks.nth(currentIndex)).toHaveAttribute('data-block-type', 'action')
-  await expect(blocks).toHaveCount(blockCount)
+  await expect(page.locator('.dl-scene-heading')).toHaveCount(initialCount + 1)
+  await expect(current.locator('.dl-scene-heading-formatted')).toHaveText('外. 旧货码头 - 夜')
+  await expect(blocks.nth(currentIndex + 1)).toHaveAttribute('data-block-type', 'action')
+  await expect(blocks).toHaveCount(blockCount + 1)
   await expect(page.locator('[data-block-type="action"]')).toHaveCount(actionCount + 1)
   await expect(popup).toHaveCount(0)
+  await page.keyboard.insertText('继续写动作')
+  await expect(blocks.nth(currentIndex + 1)).toHaveText('继续写动作')
 })
 
 test('manual last-field selection leaves the caret at the current heading end', async ({ page }) => {
@@ -110,7 +115,7 @@ test('manual last-field selection leaves the caret at the current heading end', 
   expect(positions.from).toBe(positions.headingEnd)
 
   await page.keyboard.press('Enter')
-  const nextBlock = heading.locator('xpath=../following-sibling::*[1]')
+  const nextBlock = heading.locator('xpath=../following-sibling::*[1]/*[@data-block-type="action"]')
   await expect(nextBlock).toHaveAttribute('data-block-type', 'action')
   await expect(nextBlock).toHaveText('')
   await page.keyboard.type('手动后续动作')

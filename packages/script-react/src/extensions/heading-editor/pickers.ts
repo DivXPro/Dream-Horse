@@ -22,8 +22,9 @@ import type { EntityComboboxComponent } from './EntityCombobox.js'
  *   heading field is swallowed by that layer: it only closes the picker, and
  *   the user has to click twice to move between fields.
  * - When the optional `onTab` callback is supplied, a non-Shift Tab inside the
- *   popup is a field-skip intent: prevent its default focus movement, report
- *   `onTab`, and do not call `onChange` or `onClose` for that gesture. The
+ *   popup confirms the explicitly navigated choice or valid draft. Prevent
+ *   default focus movement, call `onChange` for a changed value before
+ *   `onTab`, and let `onTab` handle closing or advancing. The
  *   popup MUST also carry `data-tab-skip` whenever `onTab` is supplied. The
  *   editor's document-capture listener runs before React's bubble handlers and
  *   uses this attribute to leave Tab to the picker instead of cycling the
@@ -32,8 +33,7 @@ import type { EntityComboboxComponent } from './EntityCombobox.js'
  * - `EntityComboboxProps.commitOnOutsidePress` controls draft disposal when an
  *   outside press closes the popup. Its default `true` preserves manual-edit
  *   behavior (commit the draft); continuous input supplies `false`, meaning
- *   discard the draft and report only `onClose`. It does not change Tab: Tab
- *   never commits a draft when `onTab` is supplied.
+ *   discard the draft and report only `onClose`.
  * - `OptionItem.description` (optional) is a second-line explanation the
  *   built-in renders gray and one size smaller; injected pickers may ignore
  *   it (used by the transition kind picker).

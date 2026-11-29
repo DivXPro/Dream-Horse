@@ -32,11 +32,14 @@ test('Enter in a dialogue appends a blank character cue', async ({ page }) => {
   await page.goto('/?scenario=feature-film')
 
   const dialogue = page.locator('[data-block-type="dialogue"]').first()
-  await dialogue.click()
-  await page.keyboard.press('End')
+  await dialogue.evaluate((element) => {
+    const { editor } = element.closest('.tiptap') as HTMLElement & { editor: import('@tiptap/core').Editor }
+    editor.view.focus()
+    editor.commands.setTextSelection(editor.view.posAtDOM(element, 0))
+  })
   await page.keyboard.press('Enter')
 
-  const blocks = page.locator('[data-block-type]')
-  // Blocks: 0 heading / 1 action / 2 cue / 3 dialogue → new cue lands at 4.
-  await expect(blocks.nth(4)).toHaveAttribute('data-block-type', 'character-cue')
+  const nextBlock = dialogue.locator('xpath=../following-sibling::*[1]/*')
+  await expect(nextBlock).toHaveAttribute('data-block-type', 'character-cue')
+  await expect(page.locator('.dl-entity-combobox-input')).toBeFocused()
 })

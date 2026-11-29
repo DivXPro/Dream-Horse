@@ -222,7 +222,7 @@ describe('injected pickers', () => {
     unregister()
   })
 
-  it('keeps injected picker Tab in the continuous flow without committing its draft', async () => {
+  it('confirms the injected picker draft on Tab and continues to the next field', async () => {
     const outsideCommitModes: Array<boolean | undefined> = []
     const StubCombobox = (props: EntityComboboxProps) => {
       outsideCommitModes.push(props.commitOnOutsidePress)
@@ -249,15 +249,15 @@ describe('injected pickers', () => {
     expect(input).not.toBeNull()
     expect(outsideCommitModes.length).toBeGreaterThan(0)
     expect(outsideCommitModes.every((mode) => mode === false)).toBe(true)
-    fireEvent.change(input, { target: { value: '注入器未保存地点' } })
+    fireEvent.change(input, { target: { value: '茶馆后门' } })
     fireEvent.keyDown(input, { key: 'Tab' })
     await nextTick()
     await nextTick()
 
     expect(original().type.name).toBe('sceneHeading')
     expect(original().attrs.intExt).toBe('EXT')
-    expect(original().attrs.setId).toBeNull()
-    expect(original().textContent).not.toContain('注入器未保存地点')
+    expect(original().attrs.setId).toBe('set_002')
+    expect(original().textContent).toContain('茶馆后门')
     expect(dictionary.getSets()).toHaveLength(2)
     expect(editor.state.doc.childCount).toBe(childCount)
     expect(editor.view.dom.querySelector('[aria-label="时段"]')).not.toBeNull()

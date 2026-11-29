@@ -11,14 +11,13 @@ import { shortIntExt } from '../../editor/format.js'
 import { CHARACTER_CUE_LINK_APPLY_META } from '../character-cue-link.js'
 
 /**
- * A set reference: an existing dictionary entry plus the display name the
- * user is currently seeing (`{ id, name }`), or a fresh name typed by the user
- * (`{ name }`). The `name` is what the rebuilt heading text uses — it preserves
- * the raw heading text instead of canonicalizing to the dictionary's name.
+ * A set reference: the current ID (null for an unlinked heading) and display
+ * name (`{ id, name }`), or a fresh name typed by the user (`{ name }`).
+ * The rebuilt heading keeps the supplied display name.
  * An empty `name` means the heading has no set yet: `setId` stays
  * null and nothing is upserted (I/O and time-of-day edits must still apply).
  */
-export type HeadingSetRef = { id: SetId; name: string } | { name: string }
+export type HeadingSetRef = { id: SetId | null; name: string } | { name: string }
 
 /**
  * Apply structured scene-heading fields to the block at `pos`: write the

@@ -263,7 +263,7 @@ describe('auto-open pickers for freshly created structured blocks', () => {
     editor.destroy()
   })
 
-  it('Tab skips middle fields and converts the current heading on the last field', async () => {
+  it.each([false, true])('Tab preserves the heading and continues into one action (reuse: %s)', async (reuse) => {
     const { dictionary, editor } = createEditor()
     await nextTick()
     act(() => {
@@ -283,37 +283,44 @@ describe('auto-open pickers for freshly created structured blocks', () => {
 
     const originalPos = editor.state.doc.childCount - 1
     const original = () => editor.state.doc.child(originalPos)
-    const ext = Array.from(document.body.querySelectorAll('.dl-option-item')).find(
-      (item) => item.textContent === '外',
-    ) as HTMLElement
-    fireEvent.keyDown(ext, { key: 'Tab' })
+    const { sceneId, blockId } = original().attrs
+    if (reuse) {
+      act(() => {
+        editor.commands.insertContentAt(editor.state.doc.content.size, {
+          type: 'action',
+          attrs: { blockId: 'block_existing_action' },
+        }, { updateSelection: false })
+      })
+    }
+    fireEvent.keyDown(document.body.querySelector('.dl-option-item')!, { key: 'Tab' })
     await nextTick()
     await nextTick()
     expect(original().attrs.intExt).toBe('INT')
     expect(original().textContent).toBe('')
     expect(document.body.querySelector('.dl-entity-combobox-input')).not.toBeNull()
 
-    fireEvent.change(popupInput(), { target: { value: '未保存地点' } })
+    fireEvent.change(popupInput(), { target: { value: '旧货码头 ' } })
     fireEvent.keyDown(popupInput(), { key: 'Tab' })
     await nextTick()
     await nextTick()
-    expect(original().attrs.setId).toBeNull()
-    expect(original().textContent).toBe('')
+    expect(original().attrs.setId).toBe('set_001')
     expect(dictionary.getSets()).toHaveLength(2)
 
     const night = Array.from(document.body.querySelectorAll('.dl-option-item')).find(
       (item) => item.textContent === '夜',
     ) as HTMLElement
-    const originalBlockId = original().attrs.blockId
     const childCount = editor.state.doc.childCount
     fireEvent.keyDown(night, { key: 'Tab' })
     await nextTick()
     await nextTick()
-    expect(original().type.name).toBe('action')
-    expect(original().attrs.blockId).toBe(originalBlockId)
-    expect(original().textContent).toBe('')
-    expect(editor.state.doc.childCount).toBe(childCount)
-    expect(editor.state.doc.lastChild?.type.name).not.toBe('sceneHeading')
+    expect(original().type.name).toBe('sceneHeading')
+    expect(original().attrs).toMatchObject({ sceneId, blockId, setId: 'set_001', timeOfDay: '' })
+    expect(editor.state.doc.childCount).toBe(childCount + (reuse ? 0 : 1))
+    const action = editor.state.doc.child(originalPos + 1)
+    expect(action.type.name).toBe('action')
+    expect(action.textContent).toBe('')
+    if (reuse) expect(action.attrs.blockId).toBe('block_existing_action')
+    expect(editor.state.selection.$from.parent).toBe(action)
     expect(popupOpen()).toBe(false)
     editor.destroy()
   })
