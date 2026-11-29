@@ -1623,6 +1623,7 @@ export const en: typeof zhCN = {
       remoteChanged: 'A newer scene version is available',
       reload: 'Reload',
       canvasAria: '3D scene canvas',
+      agentEditing: 'Agent is editing. You can still explore the scene.',
       editorLoading: 'Loading editor…',
       sceneLoading: 'Loading scene…',
       loadFailed: 'Failed to load 3D scene',

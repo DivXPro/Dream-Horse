@@ -15,7 +15,6 @@ declare global {
     dreamloomCamera?: CameraIpc
   }
 }
-
 export const CAMERA_CATALOG_URL = '/camera-studio-catalog/'
 
 export function studioLocale(locale: string): string {
@@ -31,7 +30,7 @@ function exportOutput(result: unknown, type: 'captureStill' | 'startVideo'): Cam
     : { ...result as VideoExportResult, kind: 'video' }
 }
 
-type CameraExportCommand =
+export type CameraExportCommand =
   | { type: 'captureStill'; args?: StillExportArgs }
   | { type: 'startVideo'; args?: VideoExportArgs }
 
@@ -50,6 +49,15 @@ export async function renderCameraExport(
   const { jobId } = command.type === 'captureStill'
     ? await api.exports.captureStill(command.args)
     : await api.exports.startVideo(command.args)
+  return exportOutput(await waitForCameraJob(editor, api, jobId, signal), command.type)
+}
+
+export async function waitForCameraJob(
+  editor: Pick<CameraStudioDesktop, 'api'>,
+  api: NonNullable<CameraStudioDesktop['api']>,
+  jobId: string,
+  signal?: AbortSignal,
+) {
   const cancel = () => {
     if (editor.api === api) void api.jobs.cancel({ jobId }).catch(() => {})
   }
@@ -60,7 +68,7 @@ export async function renderCameraExport(
       assertCameraAgentActive(signal)
       const job = await api.jobs.get({ jobId })
       assertCameraAgentActive(signal)
-      if (job.state === 'succeeded') return exportOutput(job.result, command.type)
+      if (job.state === 'succeeded') return job.result
       if (job.state === 'failed' || job.state === 'cancelled') {
         throw job.error ?? new UiError('stage.operationFailed')
       }
@@ -73,8 +81,4 @@ export async function renderCameraExport(
   } finally {
     signal?.removeEventListener('abort', cancel)
   }
-}
-
-export async function runCameraExport(editor: CameraStudioDesktop, command: CameraExportCommand) {
-  await editor.saveExport(await renderCameraExport(editor, command))
 }

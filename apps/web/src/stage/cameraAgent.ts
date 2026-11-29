@@ -1,12 +1,26 @@
 import type { CameraStudioApi, CameraStudioDesktop } from '@dreamerbird/camera-studio'
+import { PerspectiveCamera, Vector3 } from 'three'
 import { CameraAgentError, type CameraAgentResult } from '@dreamloom/script-core'
+import type { CameraPreviewView } from '@dreamloom/script-core/camera-agent'
 import type { CameraAgentRequest, CameraIpc } from '../../../desktop/src/camera-protocol.js'
-import { assertCameraAgentActive, renderCameraExport } from './desktopCamera.js'
-import { renderCameraPreviewFrame } from './cameraPreviewRenderer.js'
+import { assertCameraAgentActive, renderCameraExport, type CameraExportCommand } from './desktopCamera.js'
+import type { StagePreviewCamera } from './cameraPreviewRenderer.js'
 import { editCameraStage, listCameraStageResources } from './cameraStageAgent.js'
 
 type CameraScene = { dramaId: string; sceneId: string; name: string }
 type CommandHandler = (request: CameraAgentRequest, signal: AbortSignal) => Promise<CameraAgentResult>
+
+type CameraPreviewResult = Extract<CameraAgentResult, { type: 'previewFrames' }>
+export type CameraAgentView = {
+  cameraId?: `camera:${string}`
+  timeSeconds: number
+  previewView?: CameraPreviewView
+  sampleObjects?(timeSeconds: number, signal: AbortSignal): Promise<Awaited<ReturnType<CameraStudioApi['scene']['getSnapshot']>>['objects']>
+  preview?(camera: StagePreviewCamera, timesMs: number[], signal: AbortSignal): Promise<CameraPreviewResult['frames']>
+  export?(command: CameraExportCommand, signal: AbortSignal): ReturnType<typeof renderCameraExport>
+}
+
+const defaultPreviewView = { position: { x: 4, y: 3, z: 6 }, target: { x: 0, y: 1, z: 0 } }
 
 export function sequenceCameraAgentCommands(execute: CommandHandler): CommandHandler {
   let mutations = Promise.resolve()
@@ -17,7 +31,7 @@ export function sequenceCameraAgentCommands(execute: CommandHandler): CommandHan
     })
     const { type } = request.command
     // A second edit waits for the first to finish. Exports can wait in a native dialog.
-    if (type === 'previewFrames' || type === 'editStage' || type === 'createCamera' || type === 'updateCamera' || type === 'activateCamera') {
+    if (type === 'inspect' || type === 'previewFrames' || type === 'editStage' || type === 'createCamera' || type === 'updateCamera' || type === 'activateCamera') {
       mutations = pending.then(() => {}, () => {})
     }
     return pending
@@ -39,13 +53,13 @@ function readVector(value: unknown) {
 }
 
 // The desktop SDK exposes the scene API before restored model meshes are mounted.
-async function waitForCameraModels(api: CameraStudioApi, signal: AbortSignal) {
+export async function waitForCameraModels(api: CameraStudioApi, signal: AbortSignal, cameraId?: string) {
   const deadline = performance.now() + 15_000
   while (true) {
     assertCameraAgentActive(signal)
     const { objects } = await api.scene.getSnapshot()
     const models = objects.filter(({ kind }) => kind === 'model')
-    if (models.every(({ mounted }) => mounted)) {
+    if (models.every(({ mounted }) => mounted) && (!cameraId || objects.some(({ id, mounted }) => id === cameraId && mounted))) {
       const statuses = await Promise.all(models
         .filter(({ props }) => typeof props?.animation === 'string' && props.animation.length > 0)
         .map(({ id }) => api.animations.getStatus({ objectId: id })))
@@ -64,6 +78,7 @@ export async function runCameraAgentCommand(
   request: CameraAgentRequest,
   saveExport: CameraIpc['saveAgentExport'],
   signal: AbortSignal,
+  view: CameraAgentView,
 ): Promise<CameraAgentResult> {
   const { command } = request
   const { sceneId } = scene
@@ -79,12 +94,16 @@ export async function runCameraAgentCommand(
     case 'openProductionStage':
       throw new CameraAgentError('COMMAND_FAILED')
     case 'inspect': {
-      const [{ revision, objects }, { activeCameraKey }, selection, sequence] = await Promise.all([
+      const [snapshot, selection, sequence] = await Promise.all([
         api.scene.getSnapshot(),
-        api.view.getState(),
         api.selection.get(),
         api.sequence.getState(),
       ])
+      const { revision } = snapshot
+      const timeSeconds = Math.min(view.timeSeconds, sequence.length)
+      const objects = view.sampleObjects && (sequence.playing || Math.abs(timeSeconds - sequence.position) > 1e-6)
+        ? await view.sampleObjects(timeSeconds, signal)
+        : snapshot.objects
       assertCameraAgentActive(signal)
       const cameras = objects.flatMap(({ kind, id, key, props }) => {
         if (kind !== 'camera' || !isCameraId(id)) return []
@@ -98,9 +117,7 @@ export async function runCameraAgentCommand(
           ...(rotation && { rotation }),
         }]
       })
-      const activeCameraId = activeCameraKey === null
-        ? null
-        : cameras.find(({ objectId }) => objectId === `camera:${activeCameraKey}`)?.objectId ?? null
+      const activeCameraId = cameras.find(({ objectId }) => objectId === view.cameraId)?.objectId ?? null
       const stageObjects = objects.flatMap(({ id, kind, key, mounted, props }) => {
         if (kind === 'camera') return []
         const position = readVector(props?.position)
@@ -121,7 +138,7 @@ export async function runCameraAgentCommand(
         type: command.type, sceneId, name: scene.name, revision, cameras,
         activeCameraId, objects: stageObjects,
         selectedObjectIds: selection.objectIds,
-        timeline: { durationSeconds: sequence.length, positionSeconds: sequence.position },
+        timeline: { durationSeconds: sequence.length, positionSeconds: timeSeconds },
       }
     }
     case 'listResources': {
@@ -130,11 +147,17 @@ export async function runCameraAgentCommand(
       return result
     }
     case 'editStage':
-      return editCameraStage(api, command, signal)
+      return editCameraStage(api, command, signal, (position) => { view.timeSeconds = position })
     case 'createCamera': {
-      const { objectId, revision } = await api.cameras.create(command.transform
-        ? { transform: command.transform }
-        : { fromCurrentView: true })
+      const transform = command.transform ?? (() => {
+        const { position, target } = view.previewView ?? defaultPreviewView
+        const camera = new PerspectiveCamera()
+        camera.position.set(position.x, position.y, position.z)
+        camera.lookAt(new Vector3(target.x, target.y, target.z))
+        const { x, y, z } = camera.rotation
+        return { position, rotation: { x, y, z } }
+      })()
+      const { objectId, revision } = await api.cameras.create({ transform })
       assertCameraAgentActive(signal)
       if (!isCameraId(objectId)) throw new CameraAgentError('COMMAND_FAILED')
       return { type: command.type, sceneId, objectId, revision }
@@ -160,69 +183,53 @@ export async function runCameraAgentCommand(
     }
     case 'activateCamera': {
       const { objectId } = command
-      await api.cameras.setActive({ objectId })
-      const cameraKey = objectId.slice('camera:'.length)
-      const deadline = performance.now() + 1_000
-      // setActive schedules React state. Wait for the key used by implicit
-      // still/video capture to reflect the request before releasing the queue.
-      while (true) {
-        assertCameraAgentActive(signal)
-        const { activeCameraKey } = await api.view.getState()
-        assertCameraAgentActive(signal)
-        if (activeCameraKey === cameraKey) return { type: command.type, sceneId, objectId }
-        if (performance.now() >= deadline) throw new CameraAgentError('COMMAND_FAILED')
-        await new Promise((resolve) => setTimeout(resolve, 20))
+      const snapshot = await api.scene.getSnapshot()
+      assertCameraAgentActive(signal)
+      if (!snapshot.objects.some(({ id, kind }) => id === objectId && kind === 'camera')) {
+        throw new CameraAgentError('STAGE_OBJECT_UNAVAILABLE')
       }
+      view.cameraId = objectId
+      return { type: command.type, sceneId, objectId }
     }
     case 'previewFrames': {
-      const { length, position } = await api.sequence.getState()
-      const timesMs = command.timesMs ?? [position * 1000]
-      const { activeCameraKey } = await api.view.getState()
-      const originalCameraId = activeCameraKey ? `camera:${activeCameraKey}` as const : undefined
-      const cameraId = command.cameraId ?? originalCameraId ?? ''
-      const cameraKey = cameraId.slice('camera:'.length)
-      if (!isCameraId(cameraId) || timesMs.some((time) => time > length * 1000 + 1e-6)) {
+      const { length } = await api.sequence.getState()
+      const timesMs = command.timesMs ?? [Math.min(view.timeSeconds, length) * 1000]
+      const cameraId = command.cameraId ?? (command.view ? undefined : view.cameraId) ?? null
+      if (!view.preview || timesMs.some((time) => time > length * 1000 + 1e-6)) {
         throw new CameraAgentError('PREVIEW_UNAVAILABLE')
       }
-      await waitForCameraModels(api, signal)
-      const { revision } = await api.scene.getSnapshot()
-      const frames = []
+      const camera = cameraId
+        ? { key: cameraId.slice('camera:'.length) }
+        : { view: command.view ?? view.previewView ?? defaultPreviewView }
       try {
-        for (const timeMs of timesMs) {
-          assertCameraAgentActive(signal)
-          frames.push(await renderCameraPreviewFrame(cameraKey, timeMs, signal))
+        const frames = await view.preview(camera, timesMs, signal)
+        assertCameraAgentActive(signal)
+        if (command.view) {
+          view.previewView = command.view
+          delete view.cameraId
         }
+        return { type: command.type, sceneId, cameraId, frames }
       } catch {
         assertCameraAgentActive(signal)
         throw new CameraAgentError('PREVIEW_UNAVAILABLE')
-      } finally {
-        if (originalCameraId && originalCameraId !== cameraId && editor.api === api) {
-          try {
-            const view = await api.view.getState()
-            // Leave an intervening manual camera change alone.
-            if (view.activeCameraKey === cameraKey) await api.cameras.setActive({ objectId: originalCameraId })
-          } catch (error) {
-            if (!signal.aborted && editor.api === api) throw error
-          }
-        }
       }
-      const current = await api.scene.getSnapshot()
-      assertCameraAgentActive(signal)
-      if (current.revision !== revision) throw new CameraAgentError('REVISION_CONFLICT')
-      return { type: command.type, sceneId, cameraId, frames }
     }
     case 'exportStill':
     case 'exportVideo': {
-      const { cameraId, output } = command
-      if (command.rollId) await waitForCameraModels(api, signal)
+      const { output } = command
+      const cameraId = command.cameraId ?? view.cameraId
+      if (command.rollId && !view.export) await waitForCameraModels(api, signal)
       const options = { ...(cameraId && { cameraId }), ...(output && { output }) }
-      const { blob, kind, fileName, mimeType } = await renderCameraExport(editor, command.type === 'exportStill'
-        ? { type: 'captureStill', args: { ...options, ...(command.timeMs !== undefined && { timeMs: command.timeMs }) } }
+      const exportCommand: CameraExportCommand = command.type === 'exportStill'
+        ? { type: 'captureStill', args: { ...options, timeMs: command.timeMs ?? view.timeSeconds * 1000 } }
         : { type: 'startVideo', args: {
           ...options,
           ...(command.range && { range: command.range }),
           ...(command.fps !== undefined && { fps: command.fps }),
-        } }, signal)
+        } }
+      const { blob, kind, fileName, mimeType } = await (view.export
+        ? view.export(exportCommand, signal)
+        : renderCameraExport(editor, exportCommand, signal))
       const data = await blob.arrayBuffer()
       assertCameraAgentActive(signal)
       const saved = await saveExport(request.id, { projectId: `stage:${sceneId}`, kind, fileName, mimeType, data })

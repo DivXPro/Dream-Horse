@@ -1621,6 +1621,7 @@ export const fr: typeof zhCN = {
       remoteChanged: 'Une version plus récente de la scène est disponible',
       reload: 'Recharger',
       canvasAria: 'Canevas de la scène 3D',
+      agentEditing: 'L’agent modifie la scène. Vous pouvez continuer à l’explorer.',
       editorLoading: 'Chargement de l’éditeur…',
       sceneLoading: 'Chargement de la scène…',
       loadFailed: 'Impossible de charger la scène 3D',

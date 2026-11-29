@@ -40,7 +40,7 @@ async function resolveRuntime(): Promise<DesktopRuntime> {
         serviceName: 'DreamHorse Agent',
       }),
     } : {}),
-    cameraStudio: (scope) => bindCameraAgentSession(mainWindow, scope),
+    cameraStudio: (scope, lifetime) => bindCameraAgentSession(mainWindow, scope, lifetime),
     pickDataDirectory: async (current) => {
       if (!mainWindow || mainWindow.isDestroyed()) return null
       const result = await dialog.showOpenDialog(mainWindow, {

@@ -30,7 +30,7 @@ export async function listCameraStageResources(api: CameraStudioApi, command: Li
   }
 }
 
-async function runStageEdit(api: CameraStudioApi, { expectedRevision, operation }: EditStage, signal: AbortSignal) {
+async function runStageEdit(api: CameraStudioApi, { expectedRevision, operation }: EditStage, signal: AbortSignal, seek: (position: number) => void) {
   switch (operation.type) {
     case 'placeModel': {
       const { objectId, revision } = await api.models.create({
@@ -95,15 +95,15 @@ async function runStageEdit(api: CameraStudioApi, { expectedRevision, operation 
       assertCameraAgentActive(signal)
       if (scene.revision !== expectedRevision) throw new CameraAgentError('REVISION_CONFLICT')
       if (operation.timeSeconds > timeline.length) throw new CameraAgentError('INVALID_STAGE_EDIT')
-      await api.sequence.seek({ position: operation.timeSeconds })
+      seek(operation.timeSeconds)
       return { revision: scene.revision, operation }
     }
   }
 }
 
-export async function editCameraStage(api: CameraStudioApi, command: EditStage, signal: AbortSignal) {
+export async function editCameraStage(api: CameraStudioApi, command: EditStage, signal: AbortSignal, seek: (position: number) => void) {
   try {
-    const changes = await runStageEdit(api, command, signal)
+    const changes = await runStageEdit(api, command, signal, seek)
     assertCameraAgentActive(signal)
     return parseCameraAgentResult({ type: command.type, sceneId: command.sceneId, ...changes })
   } catch (cause) {

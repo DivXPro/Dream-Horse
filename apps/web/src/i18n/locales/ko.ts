@@ -1621,6 +1621,7 @@ export const ko: typeof zhCN = {
       remoteChanged: '더 최신 버전의 장면이 있습니다',
       reload: '다시 불러오기',
       canvasAria: '3D 장면 캔버스',
+      agentEditing: '에이전트가 편집 중입니다. 장면은 계속 둘러볼 수 있습니다.',
       editorLoading: '편집기를 불러오는 중…',
       sceneLoading: '장면을 불러오는 중…',
       loadFailed: '3D 장면을 불러오지 못했습니다',

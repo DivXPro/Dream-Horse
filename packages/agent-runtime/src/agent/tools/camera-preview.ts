@@ -36,7 +36,7 @@ export function createCameraPreviewTurn(execute: CameraAgentExecutor, locale: Ag
           (input.cameraId && result.cameraId !== input.cameraId)) throw new CameraAgentError('COMMAND_FAILED')
 
         imageParts.push(...result.frames.flatMap(({ timeMs, data }) => [
-          { type: 'text', text: `Camera Studio — ${result.sceneId}, ${result.cameraId}, ${timeMs} ms` } as const,
+          { type: 'text', text: `Camera Studio — ${result.sceneId}, ${result.cameraId ?? 'Agent camera'}, ${timeMs} ms` } as const,
           { type: 'file', mediaType: 'image/png', data: new Uint8Array(data) } as const,
         ]))
         return { sceneId: result.sceneId, cameraId: result.cameraId, timesMs: result.frames.map(({ timeMs }) => timeMs) }

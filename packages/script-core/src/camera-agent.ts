@@ -12,6 +12,8 @@ const revision = z.number().int().nonnegative().safe()
 const milliseconds = z.number().finite().min(0).max(Number.MAX_SAFE_INTEGER)
 const seconds = z.number().finite().nonnegative().max(Number.MAX_SAFE_INTEGER / 1000)
 const vector = z.object({ x: z.number().finite(), y: z.number().finite(), z: z.number().finite() }).strict()
+const previewView = z.object({ position: vector, target: vector, fov: z.number().finite().gt(0).lt(180).optional() }).strict()
+export type CameraPreviewView = z.infer<typeof previewView>
 const resourceId = z.string().min(1).max(255).regex(/^[^\u0000-\u001f\u007f]+$/)
 const resourceKind = z.enum(['model', 'animation', 'path'])
 const progress = z.number().finite().min(0).max(100)
@@ -65,6 +67,8 @@ const setPathKeyframe = z.object({ type: z.literal('setPathKeyframe'), objectId:
 const applyAnimation = z.object({ type: z.literal('applyAnimation'), objectId: modelId, assetId: resourceId }).strict()
 const extendTimeline = z.object({ type: z.literal('extendTimeline'), durationSeconds: seconds.positive() }).strict()
 const seekTimeline = z.object({ type: z.literal('seekTimeline'), timeSeconds: seconds }).strict()
+const previewInput = z.object({ sceneId, cameraId: cameraId.optional(), view: previewView.optional(), timesMs: previewTimes.optional() }).strict()
+const hasOnePreviewCamera = ({ cameraId, view }: z.infer<typeof previewInput>) => !cameraId || !view
 
 const stageOperation = z.discriminatedUnion('type', [
   placeModel, placePrimitive, transformModel, createPath, bindPath, setPathKeyframe, applyAnimation, extendTimeline, seekTimeline,
@@ -89,7 +93,7 @@ export const cameraAgentInputs = {
     expectedRevision: revision.optional(),
   }).strict(),
   activateCamera: z.object({ sceneId, objectId: cameraId }).strict(),
-  previewFrames: z.object({ sceneId, cameraId: cameraId.optional(), timesMs: previewTimes.optional() }).strict(),
+  previewFrames: previewInput.refine(hasOnePreviewCamera, 'Specify a scene camera or a temporary viewpoint'),
   exportStill: z.object({
     sceneId, rollId: sceneId.optional(), cameraId: cameraId.optional(), output: output.optional(), timeMs: milliseconds.optional(),
   }).strict(),
@@ -109,11 +113,13 @@ const command = z.discriminatedUnion('type', [
   cameraAgentInputs.createCamera.extend({ type: z.literal('createCamera') }),
   cameraAgentInputs.updateCamera.extend({ type: z.literal('updateCamera') }),
   cameraAgentInputs.activateCamera.extend({ type: z.literal('activateCamera') }),
-  cameraAgentInputs.previewFrames.extend({ type: z.literal('previewFrames') }),
+  previewInput.extend({ type: z.literal('previewFrames') }),
   cameraAgentInputs.exportStill.extend({ type: z.literal('exportStill') }),
   cameraAgentInputs.exportVideo.extend({ type: z.literal('exportVideo') }),
 ]).refine((value) => value.type !== 'updateCamera' || value.position !== undefined || value.rotation !== undefined, {
   message: 'Provide position, rotation, or both',
+}).refine((value) => value.type !== 'previewFrames' || hasOnePreviewCamera(value), {
+  message: 'Specify a scene camera or a temporary viewpoint',
 })
 
 export type CameraAgentCommand = z.infer<typeof command>
@@ -162,7 +168,7 @@ const result = z.union([
   }).strict(),
   z.object({ type: z.literal('activateCamera'), sceneId, objectId: cameraId }).strict(),
   z.object({
-    type: z.literal('previewFrames'), sceneId, cameraId,
+    type: z.literal('previewFrames'), sceneId, cameraId: cameraId.nullable(),
     frames: z.array(z.object({ timeMs: milliseconds, data: previewData }).strict()).min(1).max(cameraPreviewLimits.framesPerCall),
   }).strict(),
   z.object({
@@ -202,4 +208,4 @@ export type CameraAgentExecutor = (
   command: CameraAgentCommand, signal?: AbortSignal, saveProductionExport?: SaveCameraProductionExport,
 ) => Promise<CameraAgentResult>
 /** Capture the current editor for this authorized chat turn before the model runs. */
-export type CameraAgentCapability = (scope: CameraAgentScope) => CameraAgentExecutor
+export type CameraAgentCapability = (scope: CameraAgentScope, lifetime?: AbortSignal) => CameraAgentExecutor

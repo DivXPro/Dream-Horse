@@ -16,7 +16,7 @@ type Editor = {
   userId: string
   sceneId: string
   origin: string
-  execute: CameraAgentExecutor
+  bind(lifetime?: AbortSignal): CameraAgentExecutor
   pending: Map<number, PendingCommand>
 }
 
@@ -38,8 +38,8 @@ export function createBrowserCamera() {
   }
 
   return {
-    bind(request: FastifyRequest, scope: CameraAgentScope) {
-      if (requireTenant(request).principal.actorType === 'user') return editorFor(request, scope)?.execute
+    bind(request: FastifyRequest, scope: CameraAgentScope, lifetime?: AbortSignal) {
+      if (requireTenant(request).principal.actorType === 'user') return editorFor(request, scope)?.bind(lifetime)
     },
     register(app: FastifyInstance, scenePath: string, readScene: (dramaId: string, sceneId: string) => Promise<unknown>) {
       const url = `${scenePath}/agent-editor`
@@ -57,9 +57,10 @@ export function createBrowserCamera() {
         const editorId = randomUUID()
         const pending = new Map<number, PendingCommand>()
         let sequence = 0
-        const execute: CameraAgentExecutor = async (command, signal) => {
+        let takeover: { id: string; release(): void } | undefined
+        const execute = async (command: CameraAgentCommand, signal?: AbortSignal, turnId?: string): Promise<CameraAgentResult> => {
           if (signal?.aborted) throw new CameraAgentError('ABORTED')
-          if (editors.get(editorId)?.execute !== execute || socket.readyState !== socket.OPEN) {
+          if (!editors.has(editorId) || socket.readyState !== socket.OPEN || (takeover && takeover.id !== turnId)) {
             throw new CameraAgentError('EDITOR_UNAVAILABLE')
           }
           if (command.sceneId !== undefined && command.sceneId !== sceneId) throw new CameraAgentError('SCENE_MISMATCH')
@@ -84,18 +85,40 @@ export function createBrowserCamera() {
             const timer = setTimeout(() => cancel('EDITOR_UNAVAILABLE'), 30_000)
             pending.set(id, { command, finish })
             signal?.addEventListener('abort', abort, { once: true })
-            socket.send(JSON.stringify({ type: 'command', request: { id, dramaId, sceneId, command } }), (error?: Error) => {
+            socket.send(JSON.stringify({ type: 'command', request: { id, dramaId, sceneId, turnId, command } }), (error?: Error) => {
               if (error) finish(new CameraAgentError('EDITOR_UNAVAILABLE'))
             })
           })
         }
-        editors.set(editorId, { dramaId, userId, sceneId, origin: localOrigin(request)!, execute, pending })
+        function bind(lifetime?: AbortSignal): CameraAgentExecutor {
+          if (!lifetime) return (command, signal) => execute(command, signal)
+          const id = randomUUID()
+          const release = () => {
+            if (takeover?.id !== id) return
+            takeover = undefined
+            lifetime.removeEventListener('abort', release)
+            if (socket.readyState === socket.OPEN) socket.send(JSON.stringify({ type: 'turnEnded', turnId: id }))
+          }
+          return async (command, signal) => {
+            if (lifetime.aborted || signal?.aborted) throw new CameraAgentError('ABORTED')
+            if (socket.readyState === socket.OPEN && !takeover &&
+                (command.sceneId === undefined || command.sceneId === sceneId) &&
+                command.type !== 'openProductionStage' && command.type !== 'previewFrames' &&
+                command.type !== 'exportStill' && command.type !== 'exportVideo') {
+              takeover = { id, release }
+              lifetime.addEventListener('abort', release, { once: true })
+            }
+            return execute(command, signal ? AbortSignal.any([signal, lifetime]) : lifetime, id)
+          }
+        }
+        editors.set(editorId, { dramaId, userId, sceneId, origin: localOrigin(request)!, bind, pending })
         const heartbeat = setInterval(() => {
           if (socket.readyState === socket.OPEN) socket.ping()
         }, 25_000)
         socket.on('error', () => socket.terminate())
         socket.once('close', () => {
           clearInterval(heartbeat)
+          takeover?.release()
           editors.delete(editorId)
           for (const command of pending.values()) command.finish(new CameraAgentError('EDITOR_UNAVAILABLE'))
         })

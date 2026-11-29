@@ -34,6 +34,7 @@ export type CameraAgentRequest = {
   id: number
   dramaId: string
   sceneId: string
+  turnId?: string
   command: CameraAgentCommand
 }
 
@@ -47,6 +48,7 @@ export type CameraIpc = {
   saveAgentExport(id: number, output: CameraExport): Promise<CameraExportReceipt>
   onAgentCommand(handler: (request: CameraAgentRequest) => Promise<CameraAgentResult>): () => void
   onAgentCancel(handler: (id: number) => void): () => void
+  onAgentTurnEnded(handler: (turnId: string) => void): () => void
   onOpenProductionStage(handler: (target: ProductionStageNavigation) => void): () => void
   sceneReady(input: { projectId: string; destination: CameraProductionDestination }): Promise<void>
   sceneClosed(scene: { projectId: string }): Promise<void>
@@ -63,6 +65,7 @@ export const cameraChannels = {
   agentCommand: 'camera-studio:agent-command',
   agentResult: 'camera-studio:agent-result',
   agentCancel: 'camera-studio:agent-cancel',
+  agentTurnEnded: 'camera-studio:agent-turn-ended',
   saveAgentExport: 'camera-studio:save-agent-export',
   openProductionStage: 'camera-studio:open-production-stage',
   sceneReady: 'camera-studio:scene-ready',
@@ -93,10 +96,11 @@ export function parseProductionStageReady(value: unknown) {
 }
 
 export function parseCameraAgentRequest(input: unknown): CameraAgentRequest {
-  const { id, dramaId, sceneId, command } = record(input, ['id', 'dramaId', 'sceneId', 'command'])
+  const { id, dramaId, sceneId, turnId, command } = record(input, ['id', 'dramaId', 'sceneId', 'turnId', 'command'])
   if (typeof id !== 'number' || !Number.isSafeInteger(id) || id < 1 ||
       typeof dramaId !== 'string' || !idPattern.test(dramaId) ||
-      typeof sceneId !== 'string' || !idPattern.test(sceneId)) {
+      typeof sceneId !== 'string' || !idPattern.test(sceneId) ||
+      (turnId !== undefined && (typeof turnId !== 'string' || !idPattern.test(turnId)))) {
     throw new CameraAgentError('COMMAND_FAILED')
   }
   const parsed = parseCameraAgentCommand(command)
@@ -104,7 +108,7 @@ export function parseCameraAgentRequest(input: unknown): CameraAgentRequest {
   if (parsed.sceneId !== undefined && parsed.sceneId !== sceneId) {
     throw new CameraAgentError('SCENE_MISMATCH')
   }
-  return { id, dramaId, sceneId, command: parsed }
+  return { id, dramaId, sceneId, ...(typeof turnId === 'string' && { turnId }), command: parsed }
 }
 
 export function cameraAgentFailureCode(value: unknown): CameraAgentErrorCode {

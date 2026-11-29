@@ -29,20 +29,20 @@ const DESCRIPTIONS = {
     en: 'Make one edit to the open Camera Studio stage. Use the sceneId and expectedRevision from inspection or the last edit. Place a model or primitive, transform a model, create a preset path, bind a character to a path, keyframe path progress, apply a library animation, extend the timeline, or seek the playhead. Progress is 0–100, time is in seconds, and rotation is XYZ Euler angles in radians.',
   },
   createCamera: {
-    'zh-CN': '在已打开的摄影棚场景中新增机位。sceneId 使用 inspect_camera_studio 返回的 3D 场景 ID。可选传入完整的机位位置和旋转，旋转使用 XYZ 欧拉角（弧度）。',
-    en: 'Add a camera to the open Camera Studio scene. Use the 3D scene ID from inspect_camera_studio. Optionally supply a complete position and rotation using XYZ Euler angles in radians.',
+    'zh-CN': '在已打开的摄影棚场景中新增正式机位。sceneId 使用 inspect_camera_studio 返回的 3D 场景 ID。传入完整的位置和 XYZ 欧拉角（弧度），或省略以使用 Agent 临时视角。',
+    en: 'Add a scene camera to the open Camera Studio scene. Use the 3D scene ID from inspect_camera_studio. Supply a complete position and XYZ Euler rotation in radians, or omit both to use the private Agent viewpoint.',
   },
   updateCamera: {
     'zh-CN': '更新摄影棚机位的位置或旋转（XYZ 欧拉角，弧度）。用 inspect_camera_studio 确认 sceneId、objectId 和当前 revision，传 expectedRevision 可在场景版本变更时拒绝更新。',
     en: 'Update a Camera Studio camera position or rotation (XYZ Euler angles in radians). Use inspect_camera_studio to identify the sceneId, objectId, and current revision. Pass expectedRevision to guard against intervening changes.',
   },
   activateCamera: {
-    'zh-CN': '切换已打开的摄影棚场景的当前机位。sceneId 和 objectId 使用 inspect_camera_studio 返回的 ID。',
-    en: 'Set the active camera in the open Camera Studio scene. Use the sceneId and objectId returned by inspect_camera_studio.',
+    'zh-CN': '为本轮 Agent 的预览和导出选择正式机位。sceneId 和 objectId 使用 inspect_camera_studio 返回的 ID。',
+    en: 'Choose a scene camera for Agent previews and exports this turn. Use the sceneId and objectId returned by inspect_camera_studio.',
   },
   previewFrames: {
-    'zh-CN': '查看摄影棚的临时渲染帧。省略 timesMs 查看当前播放头，或按时间顺序传入最多四个毫秒时间点检查动画。省略 cameraId 使用当前机位。图片会在本轮交给视觉模型，不会导出成文件。',
-    en: 'View temporary Camera Studio renders. Omit timesMs to inspect the playhead or pass up to four increasing times in milliseconds to inspect motion. Omit cameraId for the active camera. The images are sent to the vision model for this turn.',
+    'zh-CN': '查看摄影棚的临时渲染帧。传入 cameraId 查看正式机位，或用 view 的 position、target 和可选 fov（度）调整 Agent 临时摄像头。两项均省略时使用本轮所选机位或临时摄像头。传入最多四个递增的毫秒时间点，省略 timesMs 时使用 Agent 播放头。图片只交给本轮视觉模型。',
+    en: 'View temporary Camera Studio renders. Pass cameraId for a scene camera, or set position, target, and optional fov in degrees through view for the private Agent camera. With neither, use the turn’s selected scene camera or private camera. Pass up to four increasing times in milliseconds, or omit timesMs to sample the Agent playhead. Images are sent to the vision model for this turn.',
   },
   exportStill: {
     'zh-CN': '从已打开的摄影棚场景导出静帧。传入打开摄影棚时确认的 rollId 可以直接回存到这卷胶片，省略 rollId 则打开桌面保存对话框。省略 cameraId 时使用当前机位。',

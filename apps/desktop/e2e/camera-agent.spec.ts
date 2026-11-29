@@ -72,7 +72,7 @@ function nextReply(previous: CameraAgentResult | undefined, cameraId: string | u
 type ToolReply = ReturnType<typeof toolCall> | { content: string }
 type LastToolMessage = Extract<ChatRequest['messages'][number], { role: 'tool' }>
 
-async function startModelServer(script?: (last: LastToolMessage | undefined, messages: ChatRequest['messages']) => ToolReply) {
+async function startModelServer(script?: (last: LastToolMessage | undefined, messages: ChatRequest['messages']) => ToolReply | Promise<ToolReply>) {
   const tools = new Set<string>()
   const results = new Map<string, CameraAgentResult>()
   const failures: string[] = []
@@ -97,7 +97,7 @@ async function startModelServer(script?: (last: LastToolMessage | undefined, mes
 
     for (const tool of chat.tools ?? []) tools.add(tool.function.name)
     const last = chat.messages.filter((message) => message.role === 'tool').at(-1)
-    const reply = script ? script(last, chat.messages) : (() => {
+    const reply = script ? await script(last, chat.messages) : (() => {
       const previous = last ? parseCameraAgentResult(JSON.parse(last.content)) : undefined
       if (last && previous) results.set(last.tool_call_id, previous)
       const created = results.get('create')
@@ -307,15 +307,19 @@ test('Agent stages a character, animates a walk, and sees temporary frames aroun
   const workDir = await mkdtemp(join(tmpdir(), 'dreamloom-stage-walk-e2e-'))
   const answer = 'The character has a walking animation and the sampled frames show it moving.'
   const edits: Extract<CameraAgentResult, { type: 'editStage' }>[] = []
-  let actorId: string
+  let actorId = ''
   let walkId: string
   let rig: string | undefined
   let revision: number
+  let existingCameraIds: string[] = []
   let app: ElectronApplication | undefined
-  const model = await startModelServer((last, messages) => {
+  let continueEditing!: () => void
+  const mayContinue = new Promise<void>((resolve) => { continueEditing = resolve })
+  const model = await startModelServer(async (last, messages) => {
     if (!last) return toolCall('inspect', 'inspect_camera_studio', {})
     if (last.tool_call_id === 'preview-motion') {
-      expect(JSON.parse(last.content)).toEqual({ sceneId: expect.any(String), cameraId: expect.any(String), timesMs: [0, 3000, 6000] })
+      const receipt = JSON.parse(last.content)
+      expect(receipt).toEqual({ sceneId: expect.any(String), cameraId: null, timesMs: [0, 3000, 6000] })
       const rendered = messages.flatMap((message) => message.role === 'user' && Array.isArray(message.content)
         ? message.content.flatMap((part) => part.type === 'image_url' ? [part.image_url.url] : []) : [])
       expect(rendered).toHaveLength(3)
@@ -326,7 +330,7 @@ test('Agent stages a character, animates a walk, and sees temporary frames aroun
         expect(png.subarray(0, 8).toString('hex')).toBe('89504e470d0a1a0a')
         expect([png.readUInt32BE(16), png.readUInt32BE(20)]).toEqual([768, 432])
       }
-      return { content: answer }
+      return toolCall('verify-private-camera', 'inspect_camera_studio', { sceneId: receipt.sceneId })
     }
     const response = JSON.parse(last.content)
     if (response.error) throw new Error(`${last.tool_call_id}: ${JSON.stringify(response.error)}`)
@@ -339,6 +343,7 @@ test('Agent stages a character, animates a walk, and sees temporary frames aroun
     })
     if (result.type === 'inspect' && last.tool_call_id === 'inspect') {
       revision = result.revision
+      existingCameraIds = result.cameras.map(({ objectId }) => objectId)
       return list('find-model', 'model', 'X Bot')
     }
     if (result.type === 'listResources') {
@@ -360,6 +365,7 @@ test('Agent stages a character, animates a walk, and sees temporary frames aroun
       const { operation } = result
       if (operation.type === 'placeModel') {
         actorId = operation.objectId
+        await mayContinue
         return list('find-walk', 'animation', 'Mixamo Walk In Place')
       }
       if (operation.type === 'applyAnimation') return list('find-path', 'path', 'circle')
@@ -374,15 +380,16 @@ test('Agent stages a character, animates a walk, and sees temporary frames aroun
       }
       if (last.tool_call_id === 'end') return edit('seek-middle', { type: 'seekTimeline', timeSeconds: 3 })
       if (last.tool_call_id === 'seek-middle') return toolCall('verify', 'inspect_camera_studio', { sceneId: result.sceneId })
-      if (last.tool_call_id === 'seek-start') return toolCall('preview-camera', 'add_camera_studio_camera', {
-        sceneId: result.sceneId,
-        transform: { position: { x: 0, y: 9, z: 14 }, rotation: { x: -0.48, y: 0, z: 0 } },
+      if (last.tool_call_id === 'seek-start') return toolCall('preview-motion', 'preview_camera_studio_frames', {
+        sceneId: result.sceneId, timesMs: [0, 3000, 6000],
+        view: { position: { x: 0, y: 9, z: 14 }, target: { x: 0, y: 0, z: 0 } },
       })
     }
-    if (result.type === 'createCamera') return toolCall('preview-motion', 'preview_camera_studio_frames', {
-      sceneId: result.sceneId, cameraId: result.objectId, timesMs: [0, 3000, 6000],
-    })
     if (result.type === 'inspect') {
+      if (last.tool_call_id === 'verify-private-camera') {
+        expect(result.cameras.map(({ objectId }) => objectId)).toEqual(existingCameraIds)
+        return { content: answer }
+      }
       expect(result.timeline?.positionSeconds).toBe(3)
       const actor = result.objects?.find(({ objectId }) => objectId === actorId)
       expect(actor).toMatchObject({ kind: 'model', mounted: true, animationAssetId: walkId })
@@ -415,13 +422,30 @@ test('Agent stages a character, animates a walk, and sees temporary frames aroun
     })
     await page.reload()
     await page.evaluate((id) => { location.hash = `#/stage/${id}` }, sceneId)
-    await expect(page.getByTestId('stage-editor').getByRole('button', { name: 'Add camera', exact: true }))
-      .toBeEnabled({ timeout: 25_000 })
+    const stage = page.getByTestId('stage-editor')
+    const addCamera = stage.getByRole('button', { name: 'Add camera', exact: true })
+    const canvas = stage.locator('canvas').first()
+    const viewportImage = () => canvas.evaluate((element) => (element as HTMLCanvasElement).toDataURL())
+    await expect(addCamera).toBeEnabled({ timeout: 25_000 })
     await page.getByRole('button', { name: 'DreamHorse', exact: true }).click()
+    const emptyStage = await viewportImage()
     const panel = page.getByTestId('pi-panel')
     await panel.getByRole('textbox').fill('Place X Bot on this stage, have it walk around a circular path, and inspect the rendered motion.')
     await panel.getByRole('button', { name: 'Send', exact: true }).click()
+    await expect(stage.getByText('Agent is editing. You can still explore the scene.')).toBeVisible()
+    await expect(addCamera).toBeDisabled()
+    await expect.poll(() => actorId).toBeTruthy()
+    await expect(stage.getByText(actorId.slice('model:'.length), { exact: true }).first()).toBeAttached()
+    await expect.poll(async () => await viewportImage() !== emptyStage).toBe(true)
+    const beforeZoom = await viewportImage()
+    await canvas.hover({ timeout: 5_000 })
+    await page.mouse.wheel(0, 140)
+    await expect.poll(async () => await viewportImage() !== beforeZoom).toBe(true)
+    await stage.getByRole('button', { name: 'Close scene', exact: true }).click({ timeout: 5_000 })
+    await expect(stage).toBeVisible()
+    continueEditing()
     await expect(panel.getByText(answer)).toBeVisible({ timeout: 60_000 })
+    await expect(addCamera).toBeEnabled()
     expect(edits.map(({ operation }) => operation.type)).toEqual([
       'placeModel', 'applyAnimation', 'createPath', 'bindPath', 'setPathKeyframe', 'setPathKeyframe', 'seekTimeline', 'seekTimeline',
     ])
@@ -447,6 +471,7 @@ test('Agent stages a character, animates a walk, and sees temporary frames aroun
     if (model.failures.length) console.error('Scripted model errors', model.failures)
     throw error
   } finally {
+    continueEditing()
     await app?.close()
     await model.close()
     await rm(workDir, { recursive: true, force: true })

@@ -2,19 +2,16 @@
 
 import type { CameraStudioApi } from '@dreamerbird/camera-studio'
 import { expect, test, vi } from 'vitest'
-import { runCameraAgentCommand, sequenceCameraAgentCommands } from './cameraAgent.js'
-import { renderCameraPreviewFrame } from './cameraPreviewRenderer.js'
+import { runCameraAgentCommand, sequenceCameraAgentCommands, type CameraAgentView } from './cameraAgent.js'
 import type { CameraAgentRequest } from '../../../desktop/src/camera-protocol.js'
-
-vi.mock('./cameraPreviewRenderer.js', () => ({ renderCameraPreviewFrame: vi.fn() }))
 
 const scene = { dramaId: 'drama-a', sceneId: 'scene-a', name: 'The station' }
 
-function setup(api: Partial<CameraStudioApi>) {
+function setup(api: Partial<CameraStudioApi>, view: CameraAgentView = { timeSeconds: 0 }) {
   const controller = new AbortController()
   const saveExport = vi.fn().mockResolvedValue({ status: 'saved', fileName: 'station-cut.png' })
   const dispatch = sequenceCameraAgentCommands((request, signal) =>
-    runCameraAgentCommand({ api: api as CameraStudioApi }, scene, request, saveExport, signal),
+    runCameraAgentCommand({ api: api as CameraStudioApi }, scene, request, saveExport, signal, view),
   )
   let requestId = 8
   const execute = (command: CameraAgentRequest['command'], dramaId = scene.dramaId) =>
@@ -38,7 +35,7 @@ test('inspect projects selectable stage objects and timeline without exposing ra
     view: { getState: async () => ({ activeCameraKey: 'Camera 2 / Camera' }) } as CameraStudioApi['view'],
     selection: { get: async () => ({ objectIds: ['model:Train'] }), selectObject: vi.fn(), clear: vi.fn() },
     sequence: { getState: async () => ({ length: 10, position: 2, playing: false }) } as CameraStudioApi['sequence'],
-  })
+  }, { timeSeconds: 2, cameraId: 'camera:Camera 2 / Camera' })
 
   await expect(execute({ type: 'inspect' })).resolves.toEqual({
     type: 'inspect',
@@ -110,12 +107,13 @@ test('a character can follow a preset path with scoped progress keyframes and a 
   expect(apply).toHaveBeenCalledWith({ objectId, assetId: 'walk-a', expectedRevision: 11 })
 })
 
-test('the chat can return the playhead to the start of an edited animation', async () => {
+test('the chat seeks its own playhead while the visible playhead stays put', async () => {
   const seek = vi.fn(async ({ position }: { position: number }) => ({ length: 10, position, playing: false }))
+  const view = { timeSeconds: 6 }
   const { execute } = setup({
     scene: { getSnapshot: async () => ({ revision: 12, objects: [] }) },
     sequence: { seek, getState: async () => ({ length: 10, position: 6, playing: false }) } as unknown as CameraStudioApi['sequence'],
-  })
+  }, view)
   const command = {
     type: 'editStage', sceneId: scene.sceneId, expectedRevision: 12,
     operation: { type: 'seekTimeline', timeSeconds: 0 },
@@ -124,7 +122,8 @@ test('the chat can return the playhead to the start of an edited animation', asy
   await expect(execute({ ...command, expectedRevision: 11 })).rejects.toMatchObject({ code: 'REVISION_CONFLICT' })
   expect(seek).not.toHaveBeenCalled()
   await expect(execute(command)).resolves.toMatchObject({ revision: 12, operation: command.operation })
-  expect(seek).toHaveBeenCalledExactlyOnceWith({ position: 0 })
+  expect(view.timeSeconds).toBe(0)
+  expect(seek).not.toHaveBeenCalled()
 })
 
 test('a request for a different scene or drama is refused before calling the public API', async () => {
@@ -136,36 +135,55 @@ test('a request for a different scene or drama is refused before calling the pub
   expect(getSnapshot).not.toHaveBeenCalled()
 })
 
-test('preview samples in memory and restores the active camera after inspecting another angle', async () => {
-  let activeCameraKey = 'Main'
-  const restoreCamera = vi.fn()
+test('preview samples a formal camera without ever switching the visible camera', async () => {
+  const setActive = vi.fn()
   const data = new ArrayBuffer(42)
-  vi.mocked(renderCameraPreviewFrame).mockImplementation(async (key, timeMs) => {
-    activeCameraKey = key
-    return { timeMs, data }
-  })
+  const preview = vi.fn<NonNullable<CameraAgentView['preview']>>(async (_camera, timesMs) =>
+    timesMs.map((timeMs) => ({ timeMs, data })))
+  const getView = vi.fn().mockResolvedValue({ activeCameraKey: 'Main' })
   const { execute, saveExport, controller } = setup({
     scene: { getSnapshot: async () => ({ revision: 7, objects: [] }) },
-    view: { getState: async () => ({ activeCameraKey }) } as CameraStudioApi['view'],
-    cameras: { setActive: restoreCamera } as unknown as CameraStudioApi['cameras'],
+    view: { getState: getView } as unknown as CameraStudioApi['view'],
+    cameras: { setActive } as unknown as CameraStudioApi['cameras'],
     sequence: { getState: async () => ({ length: 10, position: 2, playing: false }) } as CameraStudioApi['sequence'],
-  })
+  }, { timeSeconds: 0, preview })
 
   await expect(execute({ type: 'previewFrames', sceneId: scene.sceneId, cameraId: 'camera:Side', timesMs: [0, 750] }))
     .resolves.toEqual({ type: 'previewFrames', sceneId: scene.sceneId, cameraId: 'camera:Side', frames: [{ timeMs: 0, data }, { timeMs: 750, data }] })
-  expect(renderCameraPreviewFrame).toHaveBeenLastCalledWith('Side', 750, controller.signal)
-  expect(restoreCamera).toHaveBeenCalledExactlyOnceWith({ objectId: 'camera:Main' })
+  expect(preview).toHaveBeenCalledExactlyOnceWith({ key: 'Side' }, [0, 750], controller.signal)
+  expect(setActive).not.toHaveBeenCalled()
+  expect(getView).not.toHaveBeenCalled()
   expect(saveExport).not.toHaveBeenCalled()
 })
 
-test('camera creation without a transform uses the director view', async () => {
+test('a private preview viewpoint is reused in the turn without creating a scene camera', async () => {
+  const data = new ArrayBuffer(42)
+  const preview = vi.fn<NonNullable<CameraAgentView['preview']>>(async (_camera, timesMs) =>
+    timesMs.map((timeMs) => ({ timeMs, data })))
+  const create = vi.fn()
+  const { execute, controller } = setup({
+    sequence: { getState: async () => ({ length: 10, position: 9, playing: true }) } as CameraStudioApi['sequence'],
+    cameras: { create } as unknown as CameraStudioApi['cameras'],
+  }, { timeSeconds: 2, preview })
+  const view = { position: { x: 2, y: 3, z: 4 }, target: { x: 0, y: 1, z: 0 } }
+  const command = { type: 'previewFrames', sceneId: scene.sceneId } as const
+  await expect(execute({ ...command, view })).resolves.toMatchObject({ cameraId: null })
+  await expect(execute(command)).resolves.toMatchObject({ cameraId: null })
+  expect(preview).toHaveBeenLastCalledWith({ view }, [2000], controller.signal)
+  expect(create).not.toHaveBeenCalled()
+})
+
+test('camera creation without a transform uses the private viewing pose', async () => {
   const create = vi.fn().mockResolvedValue({ objectId: 'camera:Shot Camera', revision: 8, extra: 'private' })
-  const { execute } = setup({ cameras: { create } as unknown as CameraStudioApi['cameras'] })
+  const position = { x: 0, y: 1, z: 5 }
+  const { execute } = setup({ cameras: { create } as unknown as CameraStudioApi['cameras'] }, {
+    timeSeconds: 0, previewView: { position, target: { x: 0, y: 1, z: 0 } },
+  })
 
   await expect(execute({ type: 'createCamera', sceneId: scene.sceneId })).resolves.toEqual({
     type: 'createCamera', sceneId: scene.sceneId, objectId: 'camera:Shot Camera', revision: 8,
   })
-  expect(create).toHaveBeenCalledWith({ fromCurrentView: true })
+  expect(create).toHaveBeenCalledWith({ transform: { position, rotation: { x: -0, y: 0, z: -0 } } })
 })
 
 test('camera changes run in order while an export waits in the native save dialog', async () => {
@@ -219,19 +237,21 @@ test('camera changes run in order while an export waits in the native save dialo
   }
 })
 
-test('camera activation completes after the view reflects the new camera', async () => {
-  const setActive = vi.fn().mockResolvedValue(undefined)
-  const getState = vi.fn()
-    .mockResolvedValueOnce({ activeCameraKey: 'Shot Camera' })
-    .mockResolvedValue({ activeCameraKey: 'Shot Camera 2' })
+test('camera activation selects the formal camera for the Agent without switching the visible camera', async () => {
+  const setActive = vi.fn()
+  const view: CameraAgentView = { timeSeconds: 0 }
   const { execute } = setup({
     cameras: { setActive } as unknown as CameraStudioApi['cameras'],
-    view: { getState } as unknown as CameraStudioApi['view'],
-  })
+    scene: { getSnapshot: async () => ({
+      revision: 1,
+      objects: [{ id: 'camera:Shot Camera 2', kind: 'camera', key: 'Shot Camera 2', mounted: true, props: null }],
+    }) },
+  }, view)
 
   await expect(execute({ type: 'activateCamera', sceneId: scene.sceneId, objectId: 'camera:Shot Camera 2' }))
     .resolves.toEqual({ type: 'activateCamera', sceneId: scene.sceneId, objectId: 'camera:Shot Camera 2' })
-  expect(getState).toHaveBeenCalledTimes(2)
+  expect(view.cameraId).toBe('camera:Shot Camera 2')
+  expect(setActive).not.toHaveBeenCalled()
 })
 
 test('camera updates forward only requested transform axes and expected revision', async () => {

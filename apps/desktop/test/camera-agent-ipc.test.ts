@@ -84,6 +84,25 @@ describe('Agent IPC for the active Camera Studio scene', () => {
     expect(webContents.send).not.toHaveBeenCalled()
   })
 
+  it('keeps the scene reserved between commands and releases it when the turn ends', async () => {
+    const lifetime = new AbortController()
+    const execute = bindCameraAgentSession(win, scope, lifetime.signal)
+    const response = execute({ type: 'inspect' })
+    const [channel, request] = webContents.send.mock.lastCall!
+    expect(channel).toBe(cameraChannels.agentCommand)
+    expect(request.turnId).toEqual(expect.any(String))
+    const result = { type: 'inspect', sceneId: 'stage_1', name: 'Studio', revision: 1, activeCameraId: null, cameras: [] }
+    ipcMain.emit(cameraChannels.agentResult, sender, request.id, { ok: true, result })
+    await expect(response).resolves.toEqual(result)
+
+    const competing = new AbortController()
+    await expect(bindCameraAgentSession(win, scope, competing.signal)({ type: 'inspect' }))
+      .rejects.toMatchObject({ code: 'EDITOR_UNAVAILABLE' })
+    lifetime.abort()
+    expect(webContents.send).toHaveBeenLastCalledWith(cameraChannels.agentTurnEnded, request.turnId)
+    await invoke(cameraChannels.sceneClosed, { projectId: address.projectId })
+  })
+
   it.each(['reopened scene', 'reloaded window'])('rejects delayed production navigation after a %s', async (change) => {
     const target = { sceneId: 'stage_1', rollId: 'roll_1', episodeId: 'episode_1', scriptSceneId: 'scene_1' }
     const closing = { projectId: address.projectId }

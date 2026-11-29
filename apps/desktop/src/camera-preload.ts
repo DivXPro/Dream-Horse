@@ -29,6 +29,13 @@ const api: CameraIpc = {
     ipcRenderer.on(cameraChannels.agentCancel, receive)
     return () => ipcRenderer.removeListener(cameraChannels.agentCancel, receive)
   },
+  onAgentTurnEnded(handler) {
+    const receive = (_event: Electron.IpcRendererEvent, turnId: unknown) => {
+      if (typeof turnId === 'string') handler(turnId)
+    }
+    ipcRenderer.on(cameraChannels.agentTurnEnded, receive)
+    return () => ipcRenderer.removeListener(cameraChannels.agentTurnEnded, receive)
+  },
   onOpenProductionStage(handler) {
     const receive = (_event: Electron.IpcRendererEvent, input: unknown) => handler(parseProductionStageNavigation(input))
     ipcRenderer.on(cameraChannels.openProductionStage, receive)

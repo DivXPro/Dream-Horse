@@ -36,7 +36,7 @@ type Session = { address: SceneAddress; scene: StoredScene; pending?: SceneCommi
 type CameraWindow = {
   hasScene(): boolean
   command(command: CameraCommand): Promise<void>
-  bindAgent(scope: CameraAgentScope): CameraAgentExecutor
+  bindAgent(scope: CameraAgentScope, lifetime?: AbortSignal): CameraAgentExecutor
 }
 
 type PendingAgentCommand = {
@@ -70,10 +70,10 @@ export function disposeCameraWindow(win: BrowserWindow): Promise<void> | undefin
   if (camera?.hasScene()) return camera.command({ type: 'dispose' })
 }
 
-export function bindCameraAgentSession(win: BrowserWindow | null, scope: CameraAgentScope): CameraAgentExecutor {
+export function bindCameraAgentSession(win: BrowserWindow | null, scope: CameraAgentScope, lifetime?: AbortSignal): CameraAgentExecutor {
   const camera = win && windows.get(win)
   if (!camera) return async () => { throw new CameraAgentError('EDITOR_UNAVAILABLE') }
-  return camera.bindAgent(scope)
+  return camera.bindAgent(scope, lifetime)
 }
 
 function scenePath(address: SceneAddress): string {
@@ -100,6 +100,7 @@ export function attachCameraIpc(win: BrowserWindow, runtime: DesktopRuntime) {
   let requestId = 0
   let productionOpen: PendingProductionOpen | undefined
   let disposing: Promise<void> | undefined
+  let takeover: { id: string; release(): void } | undefined
   let allowClose = false
   const pending = new Map<number, (error?: string) => void>()
   const agentCommands = new Map<number, PendingAgentCommand>()
@@ -292,6 +293,7 @@ export function attachCameraIpc(win: BrowserWindow, runtime: DesktopRuntime) {
     requireScene(projectId)
     active = undefined
     for (const pending of agentCommands.values()) cancelAgentCommand(pending, 'SCENE_NOT_OPEN')
+    takeover?.release()
   })
 
   function agentResult(event: IpcMainEvent, id: unknown, response: unknown) {
@@ -357,6 +359,8 @@ export function attachCameraIpc(win: BrowserWindow, runtime: DesktopRuntime) {
     command: CameraAgentCommand,
     signal?: AbortSignal,
     saveProductionExport?: SaveCameraProductionExport,
+    turnId?: string,
+    reserve?: () => void,
   ): Promise<CameraAgentResult> {
     if (signal?.aborted) throw new CameraAgentError('ABORTED')
     if (!session || !active || disposing || session.address.dramaId !== scope.dramaId) {
@@ -370,13 +374,15 @@ export function attachCameraIpc(win: BrowserWindow, runtime: DesktopRuntime) {
         (session.destination?.rollId !== command.rollId || !saveProductionExport)) {
       throw new CameraAgentError('PRODUCTION_DESTINATION_UNAVAILABLE')
     }
+    if (takeover && takeover.id !== turnId) throw new CameraAgentError('EDITOR_UNAVAILABLE')
+    reserve?.()
     const id = ++requestId
     return new Promise((resolve, reject) => {
       const timeout = isAgentExport(command.type) ? 15 * 60_000 : 30_000
       const onAbort = () => cancelAgentCommand(pending, 'ABORTED')
       const timer = setTimeout(() => cancelAgentCommand(pending, 'EDITOR_UNAVAILABLE'), timeout)
       const pending: PendingAgentCommand = {
-        request: { id, dramaId: scope.dramaId, sceneId, command },
+        request: { id, dramaId: scope.dramaId, sceneId, ...(turnId && { turnId }), command },
         session,
         startedSave: false,
         controller: new AbortController(),
@@ -431,15 +437,35 @@ export function attachCameraIpc(win: BrowserWindow, runtime: DesktopRuntime) {
   }
 
   const camera: CameraWindow = {
-    bindAgent(scope) {
+    bindAgent(scope, lifetime) {
       const generation = rendererGeneration
+      const turnId = lifetime && randomUUID()
       let session = active
+      function release() {
+        if (!turnId || takeover?.id !== turnId) return
+        takeover = undefined
+        lifetime?.removeEventListener('abort', release)
+        for (const pending of agentCommands.values()) {
+          if (pending.request.turnId === turnId) cancelAgentCommand(pending, 'ABORTED')
+        }
+        try { win.webContents.send(cameraChannels.agentTurnEnded, turnId) } catch {}
+      }
+      function reserve() {
+        if (!turnId || takeover) return
+        takeover = { id: turnId, release }
+        lifetime?.addEventListener('abort', release, { once: true })
+      }
       return async (input, signal, saveProductionExport) => {
         if (generation !== rendererGeneration) throw new CameraAgentError('EDITOR_UNAVAILABLE')
         const command = parseCameraAgentCommand(input)
-        if (command.type !== 'openProductionStage') return executeAgent(session, scope, command, signal, saveProductionExport)
+        if (lifetime?.aborted) throw new CameraAgentError('ABORTED')
+        if (command.type !== 'openProductionStage') {
+          return executeAgent(session, scope, command, signal, saveProductionExport, turnId, reserve)
+        }
         if (active !== session) throw new CameraAgentError('SCENE_MISMATCH')
+        if (takeover && takeover.id !== turnId) throw new CameraAgentError('EDITOR_UNAVAILABLE')
         const { type, name: _name, ...destination } = command
+        if (!sameDestination(session?.destination, destination)) release()
         session = await openProductionStage(scope.dramaId, destination, signal)
         if (signal?.aborted) throw new CameraAgentError('ABORTED')
         return { type, name: session.scene.name, ...destination }
@@ -468,6 +494,7 @@ export function attachCameraIpc(win: BrowserWindow, runtime: DesktopRuntime) {
 
   const clearPending = () => {
     rendererGeneration++
+    takeover?.release()
     loading = false
     active = undefined
     productionOpen?.finish(new CameraAgentError('EDITOR_UNAVAILABLE'))

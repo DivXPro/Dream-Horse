@@ -1,23 +1,39 @@
 import { CameraAgentError, cameraPreviewLimits } from '@dreamloom/script-core'
-import { assertCameraAgentActive } from './desktopCamera.js'
+import type { CameraPreviewView } from '@dreamloom/script-core/camera-agent'
+import type { CameraStudioDesktop, StillExportResult } from '@dreamerbird/camera-studio'
+import { assertCameraAgentActive, waitForCameraJob } from './desktopCamera.js'
 
-export async function renderCameraPreviewFrame(cameraKey: string, timeMs: number, signal: AbortSignal) {
-  // Camera Studio 1.4.3's public export jobs retain their Blob for the life of
-  // the scene. Use the same renderer directly so read-only previews have no job
-  // record. Replace this adapter when the SDK exposes a releasable frame API.
-  const { getSceneExportController } = await import('../../node_modules/@dreamerbird/camera-studio/dist/agent/runtime/exportRuntime.js')
-  const renderer = getSceneExportController()
-  if (!renderer || !renderer.hasCamera(cameraKey)) throw new CameraAgentError('PREVIEW_UNAVAILABLE')
-  const deadline = performance.now() + 1_000
-  // The renderer clears its busy flag through React after a frame completes.
-  while (renderer.isExporting()) {
-    assertCameraAgentActive(signal)
-    if (performance.now() >= deadline) throw new CameraAgentError('PREVIEW_UNAVAILABLE')
-    await new Promise((resolve) => setTimeout(resolve, 16))
-  }
-  assertCameraAgentActive(signal)
+export type StagePreviewCamera = { key: string } | { view: CameraPreviewView }
+
+export async function renderCameraPreviewFrames(
+  editor: Pick<CameraStudioDesktop, 'api'>,
+  camera: StagePreviewCamera,
+  timesMs: number[],
+  signal: AbortSignal,
+) {
+  const api = editor.api
+  if (!api) throw new CameraAgentError('PREVIEW_UNAVAILABLE')
   const { width, height, bytesPerFrame } = cameraPreviewLimits
-  const frame = await renderer.captureStill({ cameraKey, timeMs, signal, output: { width, height } })
-  if (frame.mimeType !== 'image/png' || frame.blob.size > bytesPerFrame) throw new CameraAgentError('PREVIEW_UNAVAILABLE')
-  return { timeMs: frame.timeMs, data: await frame.blob.arrayBuffer() }
+  let reference: { key: string } | { taskId: string }
+  if ('key' in camera) {
+    reference = camera
+  } else {
+    const { position, target, fov } = camera.view
+    reference = await api.exports.createCaptureTask({ camera: { position, target, ...(fov !== undefined && { fov }) } })
+  }
+  try {
+    const frames = []
+    for (const timeMs of timesMs) {
+      assertCameraAgentActive(signal)
+      const { jobId } = await api.exports.captureFrame({ camera: reference, timeMs, output: { width, height } })
+      const frame = await waitForCameraJob(editor, api, jobId, signal) as StillExportResult | undefined
+      if (frame?.mimeType !== 'image/png' || frame.blob.size > bytesPerFrame) {
+        throw new CameraAgentError('PREVIEW_UNAVAILABLE')
+      }
+      frames.push({ timeMs: frame.timeMs, data: await frame.blob.arrayBuffer() })
+    }
+    return frames
+  } finally {
+    if ('taskId' in reference) await api.exports.releaseCaptureTask(reference).catch(() => {})
+  }
 }

@@ -94,10 +94,11 @@ export function agentRoutes(
     }
   }
 
-  const bindCameraStudio = cameraStudio && ((scope: CameraAgentScope) => authorizeCamera(scope, cameraStudio(scope)))
+  const bindCameraStudio = cameraStudio && ((scope: CameraAgentScope, lifetime: AbortSignal) =>
+    authorizeCamera(scope, cameraStudio(scope, lifetime)))
 
-  function openCameraTurn(scope: CameraAgentScope) {
-    if (bindCameraStudio) return remote?.openCameraTurn?.(scope, bindCameraStudio(scope))
+  function openCameraTurn(scope: CameraAgentScope, lifetime: AbortSignal) {
+    if (bindCameraStudio) return remote?.openCameraTurn?.(scope, bindCameraStudio(scope, lifetime))
   }
 
   async function providerCatalog(tenant: Tenant) {
@@ -383,6 +384,7 @@ export function agentRoutes(
     const tenant = requireTenant(request)
     const { dramaId, userId, principal } = tenant
     const abort = new AbortController()
+    const cameraLifetime = new AbortController()
     if (reply.raw.destroyed) return
     let cameraTurn: ReturnType<typeof openCameraTurn>
     const onClose = () => {
@@ -403,7 +405,7 @@ export function agentRoutes(
       if (remote) {
         const model = await remoteModel(session.modelSelection)
         if (abort.signal.aborted) return
-        if (principal.actorType === 'user') cameraTurn = openCameraTurn({ dramaId, userId, sessionId })
+        if (principal.actorType === 'user') cameraTurn = openCameraTurn({ dramaId, userId, sessionId }, cameraLifetime.signal)
         const response = await remote.chat(
           tenant, chat, language, abort.signal, model, cameraTurn?.id,
         )
@@ -430,7 +432,7 @@ export function agentRoutes(
       const key = turnKey(dramaId, userId, sessionId, turnId)
       const execution = new AbortController()
       const scope = { dramaId, userId, sessionId }
-      const editor = browserCamera?.bind(request, scope)
+      const editor = browserCamera?.bind(request, scope, cameraLifetime.signal)
       const bindBrowserCamera = editor && (() => authorizeCamera(scope, (command, signal) =>
         editor(command, signal ? AbortSignal.any([signal, abort.signal]) : abort.signal),
       ))
@@ -443,7 +445,9 @@ export function agentRoutes(
         listAssets: createAssetCatalog(app.db, dramaId, userId),
         locale: resolveAgentLocale(language),
         signal: execution.signal,
-        ...(bindCameraStudio && principal.actorType === 'user' ? { cameraStudio: bindCameraStudio } : {}),
+        ...(bindCameraStudio && principal.actorType === 'user'
+          ? { cameraStudio: () => bindCameraStudio(scope, cameraLifetime.signal) }
+          : {}),
         ...(bindBrowserCamera ? { cameraStudio: bindBrowserCamera, cameraStudioEditorOnly: true } : {}),
         onHistoryError: (error) => request.log.error({ err: error }, 'Failed to record Agent script history'),
       }, async (stream) => {
@@ -471,6 +475,7 @@ export function agentRoutes(
       request.log.error({ err: error }, 'Agent chat stream failed')
       reply.raw.destroy()
     } finally {
+      cameraLifetime.abort()
       cameraTurn?.close()
       reply.raw.off('close', onClose)
     }

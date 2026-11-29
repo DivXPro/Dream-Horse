@@ -57,4 +57,8 @@ async function bootstrap() {
   )
 }
 
-void bootstrap()
+if (window.parent !== window && new URLSearchParams(location.search).has('stage-renderer')) {
+  void import('./stage/stageRendererFrame.js').then(({ installStageRenderer }) => installStageRenderer())
+} else {
+  void bootstrap()
+}

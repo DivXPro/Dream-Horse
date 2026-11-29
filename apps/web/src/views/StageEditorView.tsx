@@ -31,6 +31,8 @@ import type { StageSceneSession } from '../stage/sceneSync.js'
 import { stageTheme } from '../stage/theme.js'
 import { DreamLoomModelPicker } from '../stage/components/ModelPicker.js'
 import { connectBrowserCamera } from '../stage/browserCameraAgent.js'
+import { guardDesktopStageNavigation } from '../stage/desktopNavigation.js'
+import { createIsolatedStageRenderer } from '../stage/isolatedStageRenderer.js'
 
 const libraryBaseUrl = appConfig.apiBase.replace(/\/api\/?$/, '')
 
@@ -80,10 +82,12 @@ function StageEditorContent({
   const { scene, state } = session
   const sceneHash = location.hash
   const [status, setStatus] = useState<'saved' | 'saving' | 'error' | 'conflict'>('saved')
+  const [agentEditing, setAgentEditing] = useState(false)
   const hasSaveIssue = status === 'error' || status === 'conflict'
   const [remoteRevision, setRemoteRevision] = useState(0)
   const remoteChanged = remoteRevision > session.revision()
   const studioRef = useRef<CameraStudioHandle | null>(null)
+  const agentLock = useRef(false)
   const exiting = useRef(false)
   const storage = useMemo(() => createHttpLibrarySource({
     baseUrl: libraryBaseUrl,
@@ -148,7 +152,7 @@ function StageEditorContent({
     const hasEdits = () => studioRef.current?.hasTemporaryChanges() || state.hasUnsavedChanges()
     const stop = watchStageScene(sceneUrl, (revision, commitId) => {
       if (revision <= session.revision() || (commitId && session.ownsCommit(commitId))) return
-      if (hasEdits()) {
+      if (hasEdits() || agentLock.current) {
         setRemoteRevision((current) => Math.max(current, revision))
         return
       }
@@ -156,7 +160,7 @@ function StageEditorContent({
       refreshing = true
       void loadStageSceneSession(sceneUrl).then((latest) => {
         if (!active || latest.revision() <= session.revision()) return
-        if (hasEdits()) setRemoteRevision((current) => Math.max(current, latest.revision()))
+        if (hasEdits() || agentLock.current) setRemoteRevision((current) => Math.max(current, latest.revision()))
         else onReload(latest)
       }).catch(() => {
         if (active) setRemoteRevision((current) => Math.max(current, revision))
@@ -172,7 +176,10 @@ function StageEditorContent({
     registerModelPicker((props) => (
       <DreamLoomModelPicker
         {...props}
-        onImportFiles={(files) => importModels(studio.api, files)}
+        onImportFiles={(files) => importModels(files, () => {
+          if (agentLock.current) throw new UiError('stage.editor.agentEditing')
+          if (!studioRef.current?.ready || exiting.current) throw new UiError('stage.operationFailed')
+        })}
       />
     ))
     return unregisterModelPicker
@@ -187,17 +194,47 @@ function StageEditorContent({
 
   useEffect(() => {
     if (import.meta.env.MODE !== 'development' || !studio.ready) return
-    return connectBrowserCamera(sceneUrl, { dramaId: scene.dramaId, sceneId: scene.id, name: scene.name }, () => studioRef.current!)
-  }, [studio.ready, sceneUrl, scene.dramaId, scene.id, scene.name])
+    let mounted = true
+    let stopGuard: (() => void) | undefined
+    const renderer = createIsolatedStageRenderer({ projectId: `stage:${scene.id}`, dramaId: scene.dramaId, libraryBaseUrl })
+    const disconnect = connectBrowserCamera(
+      sceneUrl, { dramaId: scene.dramaId, sceneId: scene.id, name: scene.name }, () => studioRef.current!,
+      (locked) => {
+        if (!mounted) return
+        agentLock.current = locked
+        setAgentEditing(locked)
+        stopGuard?.()
+        if (locked) {
+          stopGuard = guardDesktopStageNavigation(async () => {
+            toast.info(i18n.t('stage.editor.agentEditing'))
+            throw new Error('Camera Studio is in use')
+          })
+        }
+      },
+      async (timeSeconds, signal) => {
+        const editor = studioRef.current!
+        await editor.flushState()
+        return renderer.sampleObjects(editor.getCommittedSceneState(), timeSeconds, signal)
+      },
+      renderer.dispose,
+    )
+    return () => {
+      mounted = false
+      stopGuard?.()
+      disconnect?.()
+      renderer.dispose()
+    }
+  }, [studio.ready, sceneUrl, scene.dramaId, scene.id, scene.name, libraryBaseUrl, i18n])
 
   useLayoutEffect(() => onLoadingChange?.(!studio.ready), [onLoadingChange, studio.ready])
 
   if (studio.error) throw studio.error
   return (
     <>
-      {(productionExportStatus || hasSaveIssue || remoteChanged) && (
-        <div className="absolute top-2 right-2 z-30 flex items-center gap-2 rounded-md bg-background/90 px-3 py-1.5 text-xs shadow-sm">
+      {(productionExportStatus || hasSaveIssue || remoteChanged || agentEditing) && (
+        <div className="stage-editor-status">
           {productionExportStatus}
+          {agentEditing && <span role="status">{t('stage.editor.agentEditing')}</span>}
           {hasSaveIssue && (
             <span role="status" data-testid="stage-save-status" data-save-status={status}>{t(`stage.editor.saveStatus.${status}`)}</span>
           )}
@@ -206,12 +243,17 @@ function StageEditorContent({
             <Button size="sm" variant="outline" onClick={() => void studio.flushState().catch(() => {})}>{t('common.retry')}</Button>
           )}
           {(status === 'conflict' || remoteChanged) && (
-            <Button size="sm" variant="outline" onClick={() => location.reload()}>{t('stage.editor.reload')}</Button>
+            <Button size="sm" variant="outline" disabled={agentEditing} onClick={() => location.reload()}>{t('stage.editor.reload')}</Button>
           )}
         </div>
       )}
       <section className="stage-editor-canvas h-full" aria-label={t('stage.editor.canvasAria')}>
-        {studio.ready && <CameraScene {...studio.sceneProps} />}
+        {studio.ready && <CameraScene {...studio.sceneProps} {...(studio.sceneProps.onCloseScene && {
+          onCloseScene: () => {
+            if (agentLock.current) toast.info(t('stage.editor.agentEditing'))
+            else studio.sceneProps.onCloseScene?.()
+          },
+        })} />}
       </section>
     </>
   )

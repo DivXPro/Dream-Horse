@@ -243,17 +243,17 @@ importers:
         specifier: ^3.2.2
         version: 3.2.2(react@19.2.8)
       '@dreamerbird/camera-studio':
-        specifier: 1.4.3
-        version: 1.4.3(@dreamerbird/core@1.4.3)(@dreamerbird/studio@1.4.3(@dreamerbird/core@1.4.3)(react-dom@19.2.8(react@19.2.8))(react@19.2.8))(@react-three/fiber@9.8.2(@types/react@19.2.18)(immer@9.0.6)(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(three@0.185.1))(@types/node@22.20.1)(@types/react@19.2.18)(@types/three@0.186.0)(immer@9.0.6)(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(three@0.185.1)
+        specifier: 1.6.0
+        version: 1.6.0(@dreamerbird/core@1.6.0)(@dreamerbird/studio@1.6.0(@dreamerbird/core@1.6.0)(react-dom@19.2.8(react@19.2.8))(react@19.2.8))(@react-three/fiber@9.8.2(@types/react@19.2.18)(immer@9.0.6)(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(three@0.185.1))(@types/node@22.20.1)(@types/react@19.2.18)(@types/three@0.186.0)(immer@9.0.6)(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(three@0.185.1)
       '@dreamerbird/core':
-        specifier: 1.4.3
-        version: 1.4.3
+        specifier: 1.6.0
+        version: 1.6.0
       '@dreamerbird/r3f':
-        specifier: 1.4.3
-        version: 1.4.3(@dreamerbird/core@1.4.3)(@dreamerbird/studio@1.4.3(@dreamerbird/core@1.4.3)(react-dom@19.2.8(react@19.2.8))(react@19.2.8))(@react-three/fiber@9.8.2(@types/react@19.2.18)(immer@9.0.6)(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(three@0.185.1))(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(three@0.185.1)
+        specifier: 1.6.0
+        version: 1.6.0(@dreamerbird/core@1.6.0)(@dreamerbird/studio@1.6.0(@dreamerbird/core@1.6.0)(react-dom@19.2.8(react@19.2.8))(react@19.2.8))(@react-three/fiber@9.8.2(@types/react@19.2.18)(immer@9.0.6)(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(three@0.185.1))(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(three@0.185.1)
       '@dreamerbird/studio':
-        specifier: 1.4.3
-        version: 1.4.3(@dreamerbird/core@1.4.3)(react-dom@19.2.8(react@19.2.8))(react@19.2.8)
+        specifier: 1.6.0
+        version: 1.6.0(@dreamerbird/core@1.6.0)(react-dom@19.2.8(react@19.2.8))(react@19.2.8)
       '@dreamloom/script-core':
         specifier: workspace:*
         version: link:../../packages/script-core
@@ -420,6 +420,9 @@ importers:
       '@types/react-dom':
         specifier: ^19.0.0
         version: 19.2.4(@types/react@19.2.18)
+      '@types/three':
+        specifier: 0.186.0
+        version: 0.186.0
       '@vitejs/plugin-react':
         specifier: ^5.0.0
         version: 5.2.0(vite@7.3.6(@types/node@22.20.1)(jiti@2.7.0)(lightningcss@1.32.0)(tsx@4.23.12)(yaml@2.9.1))
@@ -927,42 +930,42 @@ packages:
   '@dotenvx/primitives@0.8.0':
     resolution: {integrity: sha512-VYJy0uhFm9zTJ1TxBaW/pA8bjbOM/OttaNMwZ1RHG4JKyRG7DhSdiqD1ipQoAyoD22olUtxbP78W9xY3Wd11bg==}
 
-  '@dreamerbird/camera-studio@1.4.3':
-    resolution: {integrity: sha512-45X/U2g9ID6hi70gFxtTfLSSPAe7Gvb+CK0I2JhJSnm8symWZElKjDkmGPmlRrFs3x3Z51rAmitEOvxdeWEMUQ==}
+  '@dreamerbird/camera-studio@1.6.0':
+    resolution: {integrity: sha512-TyECuD9IZLIGMLl0nA21YRPtXf9g/Y+dL9KPNFsPEloy3N/jUcM8nXclpG3z80NTPdTaP4ogZkFR9HKy11+BcA==}
     peerDependencies:
-      '@dreamerbird/core': 1.4.3
-      '@dreamerbird/studio': 1.4.3
+      '@dreamerbird/core': 1.6.0
+      '@dreamerbird/studio': 1.6.0
       '@react-three/fiber': ^9.0.0
       react: '>=19'
       react-dom: '>=19'
       three: '>=0.185'
 
-  '@dreamerbird/core@1.4.3':
-    resolution: {integrity: sha512-sBdAzd3MZwKRptlcgoQ5/3uMoKQQ1mvhuZvg/rMuwEKaHicVwWqEBoW6PmKxtzkiFF6CsvDa/3Tf0DU+byjEmQ==}
+  '@dreamerbird/core@1.6.0':
+    resolution: {integrity: sha512-rrl0JPWbl0b9y0eDZTPwPdP/NO3vkN8CDwYHXkGceS2khjDVwyXaYNhdjIiq9sH23ttpynz6+o5pCAQrkkuLcw==}
 
-  '@dreamerbird/dataverse@1.4.3':
-    resolution: {integrity: sha512-rgW8zQKmB+85lXbX1nwGbIvunhowNd4Eejc/3jijxUyYkNy2qchXX3dm4rs4gGoAHTKrYp7Re8aHf+eQKrtLHg==}
+  '@dreamerbird/dataverse@1.6.0':
+    resolution: {integrity: sha512-bBnb/Zy4Klp6EhtgNU+hWVM2pIWz1EANrgGFoOtzhoLd0sQHayA1UP2HQyke4Vg8+2hem5/H0rihW7n0kbYMyA==}
 
-  '@dreamerbird/r3f@1.4.3':
-    resolution: {integrity: sha512-AFnGih/XoEMnMSGzQozCzIgQmzE2dYsIsQVzzgNGakrQiPKsBsnVLlsV52KNXnu0x0udrPKxYpl559gbdxUukw==}
+  '@dreamerbird/r3f@1.6.0':
+    resolution: {integrity: sha512-uKy6JBiY66w9AT20WZhDq9HPUECFSjCbS6ZlI1YWrDvlNcf9tfeemAOMSYeXKfiPC2RoKiw/tXI1HWf6TlE9kg==}
     peerDependencies:
-      '@dreamerbird/core': 1.4.3
-      '@dreamerbird/studio': 1.4.3
+      '@dreamerbird/core': 1.6.0
+      '@dreamerbird/studio': 1.6.0
       '@react-three/fiber': ^9.0.0
       react: '>=19.0.0'
       react-dom: '>=19.0.0'
       three: '>=0.156.0'
 
-  '@dreamerbird/react@1.4.3':
-    resolution: {integrity: sha512-GlLoGru9AHbo91QEAzfNeKT1/FzMepia33nZoTxLQCzUIcazNNzPMV6RyIUalQSpwM3YLf+xb8+MUd5Qkoi+/A==}
+  '@dreamerbird/react@1.6.0':
+    resolution: {integrity: sha512-uIidLzFudWDEjRI5Q0RiHcdUTaamcZXvDvk2ShCqL0XUt3K5PgYKVZ+m3S+gHqzaSxKeDpqZyQYYGvhqp3N0eg==}
     peerDependencies:
       react: '*'
       react-dom: '*'
 
-  '@dreamerbird/studio@1.4.3':
-    resolution: {integrity: sha512-Pm8edwrCJ8TUOLdQlK8Jyrb5/Y8zVvRuoZmSrVYKK/AkIXbYA4QB/E9zBnuxfrdO5o3xa3KF6bSr3GNBEaSRdA==}
+  '@dreamerbird/studio@1.6.0':
+    resolution: {integrity: sha512-I7SYGAz7ljd/bNy+M5JBp1CyPGTqQdz4Nr0B/cjxYZZdt1mmPWuhwbLUMVbf6/XFKjHfuMc7PP6i7qbw6LbY/Q==}
     peerDependencies:
-      '@dreamerbird/core': 1.4.3
+      '@dreamerbird/core': 1.6.0
       react: '>=18'
       react-dom: '>=18'
 
@@ -6968,13 +6971,13 @@ snapshots:
 
   '@dotenvx/primitives@0.8.0': {}
 
-  '@dreamerbird/camera-studio@1.4.3(@dreamerbird/core@1.4.3)(@dreamerbird/studio@1.4.3(@dreamerbird/core@1.4.3)(react-dom@19.2.8(react@19.2.8))(react@19.2.8))(@react-three/fiber@9.8.2(@types/react@19.2.18)(immer@9.0.6)(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(three@0.185.1))(@types/node@22.20.1)(@types/react@19.2.18)(@types/three@0.186.0)(immer@9.0.6)(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(three@0.185.1)':
+  '@dreamerbird/camera-studio@1.6.0(@dreamerbird/core@1.6.0)(@dreamerbird/studio@1.6.0(@dreamerbird/core@1.6.0)(react-dom@19.2.8(react@19.2.8))(react@19.2.8))(@react-three/fiber@9.8.2(@types/react@19.2.18)(immer@9.0.6)(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(three@0.185.1))(@types/node@22.20.1)(@types/react@19.2.18)(@types/three@0.186.0)(immer@9.0.6)(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(three@0.185.1)':
     dependencies:
-      '@dreamerbird/core': 1.4.3
-      '@dreamerbird/dataverse': 1.4.3
-      '@dreamerbird/r3f': 1.4.3(@dreamerbird/core@1.4.3)(@dreamerbird/studio@1.4.3(@dreamerbird/core@1.4.3)(react-dom@19.2.8(react@19.2.8))(react@19.2.8))(@react-three/fiber@9.8.2(@types/react@19.2.18)(immer@9.0.6)(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(three@0.185.1))(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(three@0.185.1)
-      '@dreamerbird/react': 1.4.3(react-dom@19.2.8(react@19.2.8))(react@19.2.8)
-      '@dreamerbird/studio': 1.4.3(@dreamerbird/core@1.4.3)(react-dom@19.2.8(react@19.2.8))(react@19.2.8)
+      '@dreamerbird/core': 1.6.0
+      '@dreamerbird/dataverse': 1.6.0
+      '@dreamerbird/r3f': 1.6.0(@dreamerbird/core@1.6.0)(@dreamerbird/studio@1.6.0(@dreamerbird/core@1.6.0)(react-dom@19.2.8(react@19.2.8))(react@19.2.8))(@react-three/fiber@9.8.2(@types/react@19.2.18)(immer@9.0.6)(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(three@0.185.1))(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(three@0.185.1)
+      '@dreamerbird/react': 1.6.0(react-dom@19.2.8(react@19.2.8))(react@19.2.8)
+      '@dreamerbird/studio': 1.6.0(@dreamerbird/core@1.6.0)(react-dom@19.2.8(react@19.2.8))(react@19.2.8)
       '@dreamerbird/threeik': 0.2.2(three@0.185.1)
       '@gltf-transform/core': 4.5.1
       '@gltf-transform/extensions': 4.5.1
@@ -6993,20 +6996,20 @@ snapshots:
       - '@types/three'
       - immer
 
-  '@dreamerbird/core@1.4.3':
+  '@dreamerbird/core@1.6.0':
     dependencies:
-      '@dreamerbird/dataverse': 1.4.3
+      '@dreamerbird/dataverse': 1.6.0
 
-  '@dreamerbird/dataverse@1.4.3':
+  '@dreamerbird/dataverse@1.6.0':
     dependencies:
       lodash-es: 4.18.1
 
-  '@dreamerbird/r3f@1.4.3(@dreamerbird/core@1.4.3)(@dreamerbird/studio@1.4.3(@dreamerbird/core@1.4.3)(react-dom@19.2.8(react@19.2.8))(react@19.2.8))(@react-three/fiber@9.8.2(@types/react@19.2.18)(immer@9.0.6)(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(three@0.185.1))(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(three@0.185.1)':
+  '@dreamerbird/r3f@1.6.0(@dreamerbird/core@1.6.0)(@dreamerbird/studio@1.6.0(@dreamerbird/core@1.6.0)(react-dom@19.2.8(react@19.2.8))(react@19.2.8))(@react-three/fiber@9.8.2(@types/react@19.2.18)(immer@9.0.6)(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(three@0.185.1))(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(three@0.185.1)':
     dependencies:
-      '@dreamerbird/core': 1.4.3
-      '@dreamerbird/dataverse': 1.4.3
-      '@dreamerbird/react': 1.4.3(react-dom@19.2.8(react@19.2.8))(react@19.2.8)
-      '@dreamerbird/studio': 1.4.3(@dreamerbird/core@1.4.3)(react-dom@19.2.8(react@19.2.8))(react@19.2.8)
+      '@dreamerbird/core': 1.6.0
+      '@dreamerbird/dataverse': 1.6.0
+      '@dreamerbird/react': 1.6.0(react-dom@19.2.8(react@19.2.8))(react@19.2.8)
+      '@dreamerbird/studio': 1.6.0(@dreamerbird/core@1.6.0)(react-dom@19.2.8(react@19.2.8))(react@19.2.8)
       '@react-three/fiber': 9.8.2(@types/react@19.2.18)(immer@9.0.6)(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(three@0.185.1)
       react: 19.2.8
       react-dom: 19.2.8(react@19.2.8)
@@ -7014,18 +7017,18 @@ snapshots:
       three-stdlib: 2.36.1(three@0.185.1)
       zustand: 3.5.1(react@19.2.8)
 
-  '@dreamerbird/react@1.4.3(react-dom@19.2.8(react@19.2.8))(react@19.2.8)':
+  '@dreamerbird/react@1.6.0(react-dom@19.2.8(react@19.2.8))(react@19.2.8)':
     dependencies:
-      '@dreamerbird/dataverse': 1.4.3
+      '@dreamerbird/dataverse': 1.6.0
       lodash-es: 4.18.1
       queue-microtask: 1.2.3
       react: 19.2.8
       react-dom: 19.2.8(react@19.2.8)
 
-  '@dreamerbird/studio@1.4.3(@dreamerbird/core@1.4.3)(react-dom@19.2.8(react@19.2.8))(react@19.2.8)':
+  '@dreamerbird/studio@1.6.0(@dreamerbird/core@1.6.0)(react-dom@19.2.8(react@19.2.8))(react@19.2.8)':
     dependencies:
-      '@dreamerbird/core': 1.4.3
-      '@dreamerbird/dataverse': 1.4.3
+      '@dreamerbird/core': 1.6.0
+      '@dreamerbird/dataverse': 1.6.0
       immer: 9.0.6
       react: 19.2.8
       react-dom: 19.2.8(react@19.2.8)

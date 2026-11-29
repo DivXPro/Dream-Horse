@@ -1601,6 +1601,7 @@ export const ja: typeof zhCN = {
       remoteChanged: 'サーバーに新しいステージのバージョンがあります',
       reload: '再読み込み',
       canvasAria: '3D ステージキャンバス',
+      agentEditing: 'エージェントが編集中です。シーンは引き続き閲覧できます。',
       editorLoading: 'エディタを読み込み中…',
       sceneLoading: 'ステージを読み込み中…',
       loadFailed: '3D ステージを読み込めませんでした',

@@ -2,7 +2,8 @@ import {
   CameraAgentError, cameraEditorHeader, parseCameraAgentCommand,
 } from '@dreamloom/script-core/camera-agent'
 import type { CameraAgentRequest } from '../../../desktop/src/camera-protocol.js'
-import { runCameraAgentCommand, sequenceCameraAgentCommands } from './cameraAgent.js'
+import { runCameraAgentCommand, sequenceCameraAgentCommands, type CameraAgentView } from './cameraAgent.js'
+import { createCameraAgentTakeover } from './cameraAgentTakeover.js'
 
 type Editor = {
   dramaId: string
@@ -21,7 +22,13 @@ export function browserCameraChatHeaders(dramaId: string, sceneId: string) {
 export function connectBrowserCamera(
   sceneUrl: string,
   scene: { dramaId: string; sceneId: string; name: string },
-  getEditor: () => Parameters<typeof runCameraAgentCommand>[0] & { flushState(): Promise<void> },
+  getEditor: () => Parameters<typeof runCameraAgentCommand>[0] & {
+    flushState(): Promise<void>
+    setReadOnly(locked: boolean): Promise<void>
+  },
+  onTakeover: (locked: boolean) => void,
+  sampleObjects: NonNullable<CameraAgentView['sampleObjects']>,
+  releaseRenderer: () => void,
 ) {
   const resultUrl = new URL(`${sceneUrl}/agent-editor`, location.href)
   if (resultUrl.origin !== location.origin) return
@@ -32,14 +39,17 @@ export function connectBrowserCamera(
   let disconnect = () => {}
   let closed = false
   let connected = false
+  const takeover = createCameraAgentTakeover((locked) => getEditor().setReadOnly(locked), onTakeover, releaseRenderer, { sampleObjects })
   const failExport = async () => { throw new CameraAgentError('EDITOR_UNAVAILABLE') }
   const dispatch = sequenceCameraAgentCommands(async (request, signal) => {
     const editor = getEditor()
-    const result = await runCameraAgentCommand(editor, scene, request, failExport, signal)
-    if (result.type === 'editStage' || result.type === 'createCamera' || result.type === 'updateCamera' || result.type === 'activateCamera') {
-      await editor.flushState()
-    }
-    return result
+    return takeover.run(request.turnId, signal, async (view) => {
+      const result = await runCameraAgentCommand(editor, scene, request, failExport, signal, view)
+      if (result.type === 'editStage' || result.type === 'createCamera' || result.type === 'updateCamera') {
+        await editor.flushState()
+      }
+      return result
+    })
   })
 
   function connect() {
@@ -51,6 +61,7 @@ export function connectBrowserCamera(
       if (editor && currentEditor === editor) currentEditor = undefined
       for (const controller of commands.values()) controller.abort()
       commands.clear()
+      void takeover.release().catch(() => {})
     }
     disconnect = clearConnection
 
@@ -88,6 +99,7 @@ export function connectBrowserCamera(
         | { type: 'ready'; editorId: string }
         | { type: 'command'; request: CameraAgentRequest }
         | { type: 'cancel'; id: number }
+        | { type: 'turnEnded'; turnId: string }
       if (event.type === 'ready') {
         connected = true
         currentEditor = editor = { dramaId: scene.dramaId, sceneId: scene.sceneId, id: event.editorId }
@@ -95,6 +107,8 @@ export function connectBrowserCamera(
         void respond(event.request, editor.id).catch(() => {})
       } else if (event.type === 'cancel') {
         commands.get(event.id)?.abort()
+      } else if (event.type === 'turnEnded') {
+        void takeover.release(event.turnId).catch(() => {})
       }
     })
     connection.addEventListener('close', () => {

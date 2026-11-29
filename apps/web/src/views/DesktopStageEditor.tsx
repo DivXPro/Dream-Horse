@@ -2,19 +2,22 @@ import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 're
 import { useTheme } from 'next-themes'
 import { toast } from 'sonner'
 import {
-  mountCameraStudioDesktop,
   registerModelPicker,
+  setCameraStudioLocale,
   unregisterModelPicker,
-  type CameraStudioDesktop,
+  type CameraStudioHandle,
 } from '@dreamerbird/camera-studio'
 import { CameraAgentError } from '@dreamloom/script-core'
 import type { CameraProductionDestination } from '@dreamloom/script-core'
 import type { CameraCommand, CameraIpc, CameraSave } from '../../../desktop/src/camera-protocol.js'
 import { Button } from '@/components/ui/button'
 import { getI18n, useTranslation } from '@/i18n'
-import { errorText } from '@/i18n/ui-error'
+import { errorText, UiError } from '@/i18n/ui-error'
 import { runCameraAgentCommand, sequenceCameraAgentCommands } from '../stage/cameraAgent.js'
-import { CAMERA_CATALOG_URL, runCameraExport, studioLocale } from '../stage/desktopCamera.js'
+import { CAMERA_CATALOG_URL, renderCameraExport, studioLocale } from '../stage/desktopCamera.js'
+import { createCameraAgentTakeover } from '../stage/cameraAgentTakeover.js'
+import { createIsolatedStageRenderer } from '../stage/isolatedStageRenderer.js'
+import { mountStageStudio } from '../stage/mountStageStudio.js'
 import { guardDesktopStageNavigation } from '../stage/desktopNavigation.js'
 import { createHttpLibrarySource } from '../stage/httpLibrarySource.js'
 import { DreamLoomModelPicker } from '../stage/components/ModelPicker.js'
@@ -43,6 +46,7 @@ export function DesktopStageEditor({ sceneId, dramaId, libraryBaseUrl, ipc, retu
   const canvas = useRef<HTMLElement>(null)
   const retry = useRef<() => Promise<void>>(async () => {})
   const [ready, setReady] = useState(false)
+  const [agentEditing, setAgentEditing] = useState(false)
   const [status, setStatus] = useState<SaveStatus>('saved')
   const hasSaveIssue = status === 'error' || status === 'conflict'
   const [error, setError] = useState<string>()
@@ -55,7 +59,8 @@ export function DesktopStageEditor({ sceneId, dramaId, libraryBaseUrl, ipc, retu
     const projectId = `stage:${sceneId}`
     const sceneHash = location.hash
     const listHash = returnHash ?? `#/dramas/${encodeURIComponent(dramaId)}/stage`
-    let editor: CameraStudioDesktop | undefined
+    let editor: CameraStudioHandle | undefined
+    let mounted: ReturnType<typeof mountStageStudio> | undefined
     let sceneName: string | undefined
     let active = true
     let closeFailed = false
@@ -65,6 +70,29 @@ export function DesktopStageEditor({ sceneId, dramaId, libraryBaseUrl, ipc, retu
     let stopGuard = () => {}
     let saveQueue = Promise.resolve()
     const agentRequests = new Map<number, AbortController>()
+    const renderer = createIsolatedStageRenderer({ projectId, dramaId, libraryBaseUrl })
+    const takeover = createCameraAgentTakeover(
+      async (locked) => {
+        if (locked && (!active || !editor || closeInFlight)) throw new CameraAgentError('EDITOR_UNAVAILABLE')
+        if (active) await editor?.setReadOnly(locked)
+      },
+      (locked) => { if (active) setAgentEditing(locked) },
+      renderer.dispose,
+      {
+        sampleObjects: async (timeSeconds, signal) => {
+          await editor!.flushState()
+          return renderer.sampleObjects(editor!.getCommittedSceneState(), timeSeconds, signal)
+        },
+        preview: async (camera, timesMs, signal) => {
+          await editor!.flushState()
+          return renderer.preview(editor!.getCommittedSceneState(), camera, timesMs, signal)
+        },
+        export: async (command, signal) => {
+          await editor!.flushState()
+          return renderer.export(editor!.getCommittedSceneState(), command, signal)
+        },
+      },
+    )
 
     const cancelAgentRequests = () => {
       for (const controller of agentRequests.values()) controller.abort()
@@ -91,6 +119,7 @@ export function DesktopStageEditor({ sceneId, dramaId, libraryBaseUrl, ipc, retu
     }
 
     setReady(false)
+    setAgentEditing(false)
     setError(undefined)
     setStatus('saved')
 
@@ -102,16 +131,20 @@ export function DesktopStageEditor({ sceneId, dramaId, libraryBaseUrl, ipc, retu
         loaded = false
         return
       }
-      editor = mountCameraStudioDesktop(container, {
-        saveScene,
-        saveExport: (output) => saveProductionExport
+      mounted = mountStageStudio(container, {
+        project: projectId,
+        state: { initialState, throttleMs: 0, onStateChange: (state) => saveScene({ projectId, state }) },
+        sync: false,
+        onSaveExport: (output) => saveProductionExport
           ? saveProductionExport({
               kind: output.kind,
               fileName: output.fileName,
-              blob: new Blob([output.data], { type: output.mimeType }),
+              blob: output.blob,
             })
-          : ipc.saveExport(output),
-        async sceneClosed(scene) {
+          : output.blob.arrayBuffer().then((data) => ipc.saveExport({
+            projectId, kind: output.kind, fileName: output.fileName, mimeType: output.mimeType, data,
+          })),
+        async onSceneClosed(scene) {
           opened = false
           cancelAgentRequests()
           try {
@@ -127,7 +160,6 @@ export function DesktopStageEditor({ sceneId, dramaId, libraryBaseUrl, ipc, retu
             }
           }
         },
-      }, {
         assets: { baseUrl: CAMERA_CATALOG_URL },
         storage: createHttpLibrarySource({ baseUrl: libraryBaseUrl, dramaId }),
         scene: { includeDemoModel: false },
@@ -140,14 +172,14 @@ export function DesktopStageEditor({ sceneId, dramaId, libraryBaseUrl, ipc, retu
           theme: stageTheme,
         },
         onError: ({ message }) => toast.error(message),
-      })
+      }, () => { void close().catch(() => {}) })
       registerModelPicker((props) => (
-        <DreamLoomModelPicker {...props} onImportFiles={async (files) => {
-          if (!editor?.api) throw new Error('Camera Studio scene is not ready')
-          await importModels(editor.api, files)
-        }} />
+        <DreamLoomModelPicker {...props} onImportFiles={(files) => importModels(files, () => {
+          if (!active || !opened || closeInFlight) throw new CameraAgentError('EDITOR_UNAVAILABLE')
+          if (takeover.locked()) throw new UiError('stage.editor.agentEditing')
+        })} />
       ))
-      await editor.openScene({ projectId, initialState })
+      editor = await mounted.open()
       sceneName = name
       opened = true
       if (active && destination) await ipc.sceneReady({ projectId, destination })
@@ -164,12 +196,18 @@ export function DesktopStageEditor({ sceneId, dramaId, libraryBaseUrl, ipc, retu
     })
 
     function close(dispose = false): Promise<void> {
+      if (!dispose && active && takeover.locked()) {
+        const cause = new UiError('stage.editor.agentEditing')
+        report(cause)
+        return Promise.reject(cause)
+      }
       closeInFlight ??= (async () => {
         cancelAgentRequests()
         await opening
         try {
-          if (dispose) await editor?.dispose()
-          else if (opened) await editor?.closeScene()
+          if (dispose) await takeover.release()
+          if (opened) await editor?.closeScene()
+          if (dispose || !opened) mounted?.unmount()
           closeFailed = false
         } catch (cause) {
           closeFailed = true
@@ -182,14 +220,11 @@ export function DesktopStageEditor({ sceneId, dramaId, libraryBaseUrl, ipc, retu
 
     retry.current = async () => {
       if (closeFailed) return close()
-      if (editor?.api) {
-        const { content } = await editor.api.project.exportState()
-        await saveScene({ projectId, state: content })
-      }
+      await editor?.flushState()
     }
     stopGuard = guardDesktopStageNavigation(() => close())
 
-    const onLocale = (locale: string) => editor?.setLocale(studioLocale(locale))
+    const onLocale = (locale: string) => { if (editor) setCameraStudioLocale(studioLocale(locale)) }
     i18n.on('languageChanged', onLocale)
     const onCommand = async (command: CameraCommand) => {
       switch (command.type) {
@@ -198,8 +233,6 @@ export function DesktopStageEditor({ sceneId, dramaId, libraryBaseUrl, ipc, retu
           break
         case 'dispose':
           await close(true)
-          // A concurrent route close can finish first. Release the handle too.
-          await editor?.dispose()
           break
         case 'setLocale':
           await i18n.changeLanguage(command.locale)
@@ -208,16 +241,25 @@ export function DesktopStageEditor({ sceneId, dramaId, libraryBaseUrl, ipc, retu
         case 'startVideo':
           await opening
           if (!editor) throw new Error('Camera Studio scene is not ready')
-          await runCameraExport(editor, command).catch((cause) => { report(cause); throw cause })
+          await renderCameraExport(editor, command).then(async ({ blob, kind, fileName, mimeType }) => {
+            if (saveProductionExport) await saveProductionExport({ kind, fileName, blob })
+            else await ipc.saveExport({ projectId, kind, fileName, mimeType, data: await blob.arrayBuffer() })
+          }).catch((cause) => { report(cause); throw cause })
           break
       }
     }
     const unsubscribe = ipc.onCommand(onCommand)
-    const dispatchAgentCommand = sequenceCameraAgentCommands((request, signal) => {
+    const dispatchAgentCommand = sequenceCameraAgentCommands(async (request, signal) => {
       if (!active || !editor || !opened || sceneName === undefined || closeInFlight) {
         throw new CameraAgentError('EDITOR_UNAVAILABLE')
       }
-      return runCameraAgentCommand(editor, { dramaId, sceneId, name: sceneName }, request, ipc.saveAgentExport, signal)
+      const sceneEditor = editor
+      const name = sceneName
+      return takeover.run(request.turnId, signal, async (view) => {
+        const result = await runCameraAgentCommand(sceneEditor, { dramaId, sceneId, name }, request, ipc.saveAgentExport, signal, view)
+        if (result.type === 'editStage' || result.type === 'createCamera' || result.type === 'updateCamera') await sceneEditor.flushState()
+        return result
+      })
     })
     const stopAgentCommands = ipc.onAgentCommand(async (request) => {
       if (agentRequests.has(request.id)) throw new CameraAgentError('COMMAND_FAILED')
@@ -230,6 +272,7 @@ export function DesktopStageEditor({ sceneId, dramaId, libraryBaseUrl, ipc, retu
       }
     })
     const stopAgentCancellation = ipc.onAgentCancel((id) => agentRequests.get(id)?.abort())
+    const stopAgentTurn = ipc.onAgentTurnEnded((turnId) => { void takeover.release(turnId).catch(report) })
 
     return () => {
       active = false
@@ -237,10 +280,13 @@ export function DesktopStageEditor({ sceneId, dramaId, libraryBaseUrl, ipc, retu
       unsubscribe()
       stopAgentCommands()
       stopAgentCancellation()
+      stopAgentTurn()
       cancelAgentRequests()
+      void takeover.release().catch(() => {})
+      renderer.dispose()
       i18n.off('languageChanged', onLocale)
       unregisterModelPicker()
-      void (opened ? close(true) : opening.then(() => editor?.dispose())).catch(() => {})
+      void close(true).catch(() => {})
     }
   }, [sceneId, dramaId, libraryBaseUrl, ipc, i18n, openAttempt, returnHash, destination, saveProductionExport])
 
@@ -252,9 +298,10 @@ export function DesktopStageEditor({ sceneId, dramaId, libraryBaseUrl, ipc, retu
       data-stage-editor={sceneId}
       data-testid="stage-editor"
     >
-      {(productionExportStatus || hasSaveIssue) && (
-        <div className="absolute top-2 right-2 z-30 flex items-center gap-2 rounded-md bg-background/90 px-3 py-1.5 text-xs shadow-sm">
+      {(productionExportStatus || hasSaveIssue || agentEditing) && (
+        <div className="stage-editor-status">
           {productionExportStatus}
+          {agentEditing && <span role="status">{t('stage.editor.agentEditing')}</span>}
           {hasSaveIssue && (
             <>
               <span role="status" data-testid="stage-save-status" data-save-status={status}>{t(`stage.editor.saveStatus.${status}`)}</span>

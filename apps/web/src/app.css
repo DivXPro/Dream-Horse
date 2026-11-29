@@ -1008,6 +1008,14 @@ html.dark[data-accent-color] {
   overflow: hidden;
 }
 
+.stage-editor-status {
+  @apply pointer-events-none absolute top-16 left-1/2 z-30 flex w-max max-w-[90%] -translate-x-1/2 flex-wrap items-center justify-center gap-2 rounded-md bg-background/90 px-3 py-1.5 text-center text-xs shadow-sm;
+}
+
+.stage-editor-status button {
+  @apply pointer-events-auto;
+}
+
 /* @mention tag hover/click card: the injected full EntityCard needs an
    explicit width — the popover shell (script-react) is positioning-only. */
 .dl-entity-mention-card {
