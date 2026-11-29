@@ -95,7 +95,9 @@ function publishingError(
   })
 }
 
-export function stageRoutes(app: FastifyInstance) {
+export function stageRoutes(app: FastifyInstance, options: {
+  browserCamera?: ReturnType<typeof import('../agent/browser-camera.js').createBrowserCamera>
+} = {}) {
   const db = app.db
 
   app.addContentTypeParser(patchMediaType, { parseAs: 'string' }, app.getDefaultJsonParser('error', 'error'))
@@ -113,6 +115,8 @@ export function stageRoutes(app: FastifyInstance) {
     const [scene] = await db.select().from(scene3dScenes).where(sceneScope(dramaId, sceneId))
     return scene
   }
+
+  options.browserCamera?.register(app, scenePath, readScene)
 
   app.post('/api/dramas/:dramaId/scenes3d/:sceneId/publish', async (request, reply) => {
     const { dramaId, sceneId } = request.params as { dramaId: string; sceneId: string }

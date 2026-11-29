@@ -19,6 +19,7 @@ export function parseAgentChatBody(payload: unknown) {
     trigger?: unknown
     context?: unknown
     contentLanguage?: unknown
+    budgetContinuation?: unknown
   } | null
   if (!body || typeof body.sessionId !== 'string' || !body.sessionId || !Array.isArray(body.messages)) {
     throw new AgentRequestError(400, 'INVALID_BODY', 'sessionId and messages are required')
@@ -29,11 +30,15 @@ export function parseAgentChatBody(payload: unknown) {
   if (body.contentLanguage !== undefined && !isDramaContentLanguage(body.contentLanguage)) {
     throw new AgentRequestError(400, 'INVALID_BODY', 'contentLanguage must be a supported language')
   }
+  if (body.budgetContinuation !== undefined && typeof body.budgetContinuation !== 'boolean') {
+    throw new AgentRequestError(400, 'INVALID_BODY', 'budgetContinuation must be a boolean')
+  }
   const context = body.context?.trim().slice(0, 2000)
   return {
     sessionId: body.sessionId,
     message: body.messages.at(-1),
     regenerate: body.trigger === 'regenerate-message',
+    ...(body.budgetContinuation ? { budgetContinuation: true } : {}),
     ...(context ? { context } : {}),
     ...(body.contentLanguage ? { contentLanguage: body.contentLanguage } : {}),
   }

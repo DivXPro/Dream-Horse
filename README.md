@@ -53,6 +53,18 @@ pnpm build                   # build both publishable packages and the Web app
 The Playground is a verification rig inside `packages/script-react`; it
 imports only the public exports of the two packages and never ships to users.
 
+With `pnpm dev` on localhost, open a drama's 3D stage and send a DreamHorse chat
+message in the same browser tab. The Agent can inspect and edit that stage.
+Use the desktop app for agent-rendered previews, exports, and production-roll
+attachments.
+
+Agent turns have no fixed model-step limit by default; the model decides when
+the work is complete. Optional per-task caps can be set with
+`AGENT_STEP_BUDGET_CHAT`, `AGENT_STEP_BUDGET_STORYBOARD`, and
+`AGENT_STEP_BUDGET_CAMERA_STUDIO` (`0` or unset means unlimited). When a
+configured cap is reached, the transcript shows a **Continue** action that
+resumes the unfinished Todo List.
+
 ## Stage editor and Theatre
 
 The Stage editor uses the `@dreamerbird/*` Theatre fork. Running `pnpm install`

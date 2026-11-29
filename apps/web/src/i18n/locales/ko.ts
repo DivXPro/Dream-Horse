@@ -378,6 +378,12 @@ export const ko: typeof zhCN = {
       failedWrites: '쓰기 실패 {{count}}건',
       failedReads: '읽기 실패 {{count}}건',
     },
+    budget: {
+      title: '실행 단계 한도에 도달했습니다',
+      description: '{{used}} / {{max}}단계를 실행했습니다. 완료되지 않은 Todo는 유지됩니다.',
+      continue: '계속 실행',
+      continuePrompt: '완료되지 않은 작업을 계속 진행하세요.',
+    },
     todoList: {
       title: '작업 계획',
       progress: '{{completed}} / {{total}} 완료',

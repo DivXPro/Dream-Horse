@@ -22,6 +22,7 @@ const output = z.object({
 const stageName = z.string().min(1).max(120)
 
 export const cameraPreviewLimits = { width: 768, height: 432, framesPerCall: 4, bytesPerFrame: 1_500_000 } as const
+export const cameraEditorHeader = 'x-dreamloom-camera-editor'
 const previewTimes = z.array(milliseconds).min(1).max(cameraPreviewLimits.framesPerCall)
   .refine((times) => times.every((time, index) => index === 0 || time > times[index - 1]!), {
     message: 'Provide frame times in increasing order',

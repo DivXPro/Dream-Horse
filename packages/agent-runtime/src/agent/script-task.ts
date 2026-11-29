@@ -13,7 +13,6 @@ import { z } from 'zod'
 import { pick } from '../i18n/localized.js'
 import type { AgentLocale } from '../i18n/locale.js'
 import { ScriptCommandError } from './script-commands.js'
-import { DEFAULT_ATTACHMENT_READ_LENGTH } from './tools/attachments.js'
 import type { AttachmentReadProgress } from './tools/attachments.js'
 
 const inputSchema = z.object({
@@ -28,9 +27,7 @@ type TaskData = ScriptTaskPart['data']
 type TaskPart = ScriptTaskPart | ScriptTaskToolPart
 type ScriptTaskTurn = {
   tool: Tool<z.infer<typeof inputSchema>, { taskId: string }>
-  started(): boolean
   importAttachmentReads(): Map<string, AttachmentReadProgress> | undefined
-  importReadChunks(): number
   observe(chunk: UIMessageChunk): TaskPart[]
   interrupt(): ScriptTaskPart[]
   transcriptParts(): TaskPart[]
@@ -204,12 +201,9 @@ export function createScriptTaskTurn(locale: AgentLocale, attachedSourceIds: rea
 
   return {
     tool: control,
-    started: () => task !== undefined,
     importAttachmentReads: () => task?.kind === 'import' && (status === undefined || status === 'running')
       ? attachmentReads
       : undefined,
-    importReadChunks: () => Array.from(attachmentReads.values())
-      .reduce((total, { offset }) => total + Math.ceil(offset / DEFAULT_ATTACHMENT_READ_LENGTH), 0),
     observe,
     interrupt() {
       if (status !== 'running') return []

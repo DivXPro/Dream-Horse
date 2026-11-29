@@ -30,6 +30,7 @@ import { loadStageSceneSession, watchStageScene } from '../stage/sceneSync.js'
 import type { StageSceneSession } from '../stage/sceneSync.js'
 import { stageTheme } from '../stage/theme.js'
 import { DreamLoomModelPicker } from '../stage/components/ModelPicker.js'
+import { connectBrowserCamera } from '../stage/browserCameraAgent.js'
 
 const libraryBaseUrl = appConfig.apiBase.replace(/\/api\/?$/, '')
 
@@ -183,6 +184,11 @@ function StageEditorContent({
   }, [studio.ready, locale])
 
   studioRef.current = studio
+
+  useEffect(() => {
+    if (import.meta.env.MODE !== 'development' || !studio.ready) return
+    return connectBrowserCamera(sceneUrl, { dramaId: scene.dramaId, sceneId: scene.id, name: scene.name }, () => studioRef.current!)
+  }, [studio.ready, sceneUrl, scene.dramaId, scene.id, scene.name])
 
   useLayoutEffect(() => onLoadingChange?.(!studio.ready), [onLoadingChange, studio.ready])
 

@@ -381,6 +381,12 @@ export const ja: typeof zhCN = {
       failedWrites: '書き込み失敗 {{count}} 件',
       failedReads: '読み込み失敗 {{count}} 件',
     },
+    budget: {
+      title: '今回の実行ステップ上限に達しました',
+      description: '{{used}} / {{max}} ステップを実行しました。未完了の Todo は保持されています。',
+      continue: '続行',
+      continuePrompt: '未完了の作業を続けてください。',
+    },
     todoList: {
       title: 'タスク計画',
       progress: '{{completed}} / {{total}} 完了',

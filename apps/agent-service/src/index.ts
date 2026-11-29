@@ -1,7 +1,7 @@
 import { createPublicKey } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
-import { createAgentLlmProvidersFromEnv } from '@dreamloom/agent-runtime'
+import { agentStepBudgetsFromEnv, createAgentLlmProvidersFromEnv } from '@dreamloom/agent-runtime'
 import { agentAttachmentLimitsFromEnv } from '@dreamloom/agent-runtime/agent/attachments/config'
 import { ocrConfigFromEnv } from '@dreamloom/agent-runtime/agent/attachments/ocr/config'
 import { OcrManager } from '@dreamloom/agent-runtime/agent/attachments/ocr/manager'
@@ -17,6 +17,7 @@ const app = buildAgentService({
   systemOrigin: () => systemOrigin,
   delegationPublicKey: createPublicKey(readFileSync(publicKeyFile)),
   providers: () => providers,
+  stepBudgets: agentStepBudgetsFromEnv(env),
   attachmentLimits: agentAttachmentLimitsFromEnv(env),
   ocr: new OcrManager(ocrConfigFromEnv(env, resolve(env['AGENT_DATA_DIR'] ?? './data'))),
 })

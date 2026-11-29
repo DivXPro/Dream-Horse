@@ -290,6 +290,107 @@ describe('createServerRuntime:数据目录与存储', () => {
       expect(executeCameraCommand).not.toHaveBeenCalled()
     }
   })
+
+  test('the local development editor exposes Camera Studio only to chat from its own connection', async () => {
+    tmp = mkdtempSync(join(tmpdir(), 'dreamloom-runtime-'))
+    const rt = await runtime({
+      dataDir: join(tmp, 'data'),
+      env: {},
+      browserCamera: true,
+      enableJobSweep: false,
+    })
+    const host = 'localhost:5173'
+    const headers = { host, origin: `http://${host}` }
+    const editorHeader = 'x-dreamloom-camera-editor'
+    const model = new MockLanguageModelV3({
+      doStream: async ({ prompt, tools }) => {
+        const names = tools?.map((tool) => tool.name)
+        const inspect = names?.includes('inspect_camera_studio') && !prompt.some(({ role }) => role === 'tool')
+        if (inspect) {
+          expect(names).toContain('edit_camera_studio_stage')
+          expect(names).not.toContain('preview_camera_studio_frames')
+          expect(names).not.toContain('export_camera_studio_video')
+          expect(names).not.toContain('open_camera_studio_for_roll')
+        }
+        return {
+          stream: simulateReadableStream({
+            chunks: [
+              ...(inspect ? [{
+                type: 'tool-call', toolCallId: 'inspect-web', toolName: 'inspect_camera_studio', input: '{}',
+              } as const] : []),
+              {
+                type: 'finish',
+                finishReason: { unified: 'stop', raw: 'stop' },
+                usage: {
+                  inputTokens: { total: 1, noCache: undefined, cacheRead: undefined, cacheWrite: undefined },
+                  outputTokens: { total: 1, text: undefined, reasoning: undefined },
+                },
+              },
+            ],
+          }),
+        }
+      },
+    })
+    rt.app.agentLlm = {
+      defaultProvider: 'mock',
+      providers: new Map([['mock', {
+        id: 'mock', capabilities: { models: ['mock-1'], toolCalling: true, nativeFileMediaTypes: ['image/png'] },
+        model: () => model,
+      }]]),
+    }
+    const dramaId = 'browser-camera'
+    await registerTestDramas(rt.app, [dramaId])
+    const base = `/api/dramas/${dramaId}`
+    const { scene } = (await rt.app.inject({
+      method: 'POST', url: `${base}/scenes3d`, payload: { name: 'Browser stage' },
+    })).json()
+    const { session } = (await rt.app.inject({ method: 'POST', url: `${base}/agent/sessions`, payload: {} })).json()
+    const editorUrl = `${base}/scenes3d/${scene.id}/agent-editor`
+    await expect(rt.app.injectWS(editorUrl, {
+      headers: { ...headers, origin: 'https://example.com' },
+    })).rejects.toThrow('403')
+
+    let editorId = ''
+    let replyToCommand: Promise<unknown> | undefined
+    const socket = await rt.app.injectWS(editorUrl, { headers }, {
+      onInit(client) {
+        client.on('message', (data: Buffer) => {
+          const event = JSON.parse(String(data))
+          if (event.type === 'ready') editorId = event.editorId
+          if (event.type === 'command') {
+            replyToCommand = rt.app.inject({
+              method: 'POST', url: editorUrl, headers: { ...headers, [editorHeader]: editorId },
+              payload: {
+                id: event.request.id,
+                result: {
+                  type: 'inspect', sceneId: scene.id, name: 'Browser stage',
+                  revision: 1, activeCameraId: null, cameras: [],
+                },
+              },
+            })
+          }
+        })
+      },
+    })
+    const chat = (id: string, editor?: string) => rt.app.inject({
+      method: 'POST', url: `${base}/agent/chat`,
+      headers: { ...headers, ...(editor && { [editorHeader]: editor }) },
+      payload: {
+        sessionId: session.id,
+        messages: [{ id, role: 'user', parts: [{ type: 'text', text: 'Inspect the current scene' }] }],
+      },
+    })
+    try {
+      await vi.waitFor(() => expect(editorId).toBeTruthy())
+      expect((await chat('from-another-tab')).body).not.toContain('Browser stage')
+      expect(replyToCommand).toBeUndefined()
+      expect((await chat('from-editor', editorId)).body).toContain('Browser stage')
+      await expect(replyToCommand).resolves.toMatchObject({ statusCode: 204 })
+    } finally {
+      socket.terminate()
+    }
+    expect((await chat('after-close', editorId)).body).not.toContain('Browser stage')
+  })
 })
 
 describe('createServerRuntime:后台任务推进(job sweep)', () => {

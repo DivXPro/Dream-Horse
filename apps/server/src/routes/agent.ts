@@ -10,6 +10,7 @@ import { CameraAgentError, type CameraAgentCapability, type CameraAgentExecutor,
 import { AgentRequestError, agentModelUnavailable, createAgentRuntime, selectAgentModel } from '@dreamloom/agent-runtime'
 import type { AgentModelSelection } from '@dreamloom/agent-runtime'
 import { parseAgentChatBody, parseAgentModelSelection } from '@dreamloom/agent-runtime/chat-body'
+import type { AgentStepBudgets } from '@dreamloom/agent-runtime'
 import { agentProviderCatalog } from '@dreamloom/agent-runtime/http'
 import { resolveAgentLocale } from '@dreamloom/agent-runtime/i18n/locale'
 import { AgentSessionsStore } from '../agent/sessions.js'
@@ -24,6 +25,7 @@ import { isAssetType } from '../storage/assets.js'
 import type { createRemoteAgent } from '../agent/remote.js'
 import { agentMcpCredentialsRoute, agentMcpRefreshRoute, agentMcpRoute } from '../agent/delegated-routes.js'
 import type { McpCredentialStore } from '../agent/mcp-credentials.js'
+import type { createBrowserCamera } from '../agent/browser-camera.js'
 
 function invalidBody(reply: FastifyReply, message: string) {
   return reply.code(400).send({ error: { code: 'INVALID_BODY', message } })
@@ -59,12 +61,15 @@ export function agentRoutes(
   mcp?: ReturnType<typeof createRemoteAgent>,
   mcpCredentials?: McpCredentialStore,
   cameraStudio?: CameraAgentCapability,
+  browserCamera?: ReturnType<typeof createBrowserCamera>,
+  stepBudgets?: AgentStepBudgets,
 ) {
   const sessions = new AgentSessionsStore(app.db)
   const agentChatProviders = () => app.providerSettings.agentChatProviders(app.agentLlm)
   const runtime = createAgentRuntime({
     providers: agentChatProviders,
     skillsDir: app.agentSkillsDir,
+    ...(stepBudgets ? { stepBudgets } : {}),
     attachmentLimits: app.agentAttachments.limits,
     ocr: app.ocr,
   })
@@ -80,15 +85,16 @@ export function agentRoutes(
     await Promise.allSettled(active.map(({ done }) => done))
   })
 
-  const bindCameraStudio = cameraStudio && ((scope: CameraAgentScope): CameraAgentExecutor => {
-    const execute = cameraStudio(scope)
+  function authorizeCamera(scope: CameraAgentScope, execute: CameraAgentExecutor): CameraAgentExecutor {
     return async (command, signal, ...exportHandler) => {
       const authorized = await canEditCameraSession(app.db, sessions, scope)
       if (signal?.aborted) throw new CameraAgentError('ABORTED')
       if (!authorized) throw new CameraAgentError('EDITOR_UNAVAILABLE')
       return execute(command, signal, ...exportHandler)
     }
-  })
+  }
+
+  const bindCameraStudio = cameraStudio && ((scope: CameraAgentScope) => authorizeCamera(scope, cameraStudio(scope)))
 
   function openCameraTurn(scope: CameraAgentScope) {
     if (bindCameraStudio) return remote?.openCameraTurn?.(scope, bindCameraStudio(scope))
@@ -423,9 +429,14 @@ export function agentRoutes(
       const turnId = randomUUID()
       const key = turnKey(dramaId, userId, sessionId, turnId)
       const execution = new AbortController()
+      const scope = { dramaId, userId, sessionId }
+      const editor = browserCamera?.bind(request, scope)
+      const bindBrowserCamera = editor && (() => authorizeCamera(scope, (command, signal) =>
+        editor(command, signal ? AbortSignal.any([signal, abort.signal]) : abort.signal),
+      ))
       const done = runtime.runChat({
         ...chat,
-        scope: { dramaId, userId, sessionId },
+        scope,
         modelSelection: session.modelSelection,
         sessions,
         agentApi,
@@ -433,6 +444,7 @@ export function agentRoutes(
         locale: resolveAgentLocale(language),
         signal: execution.signal,
         ...(bindCameraStudio && principal.actorType === 'user' ? { cameraStudio: bindCameraStudio } : {}),
+        ...(bindBrowserCamera ? { cameraStudio: bindBrowserCamera, cameraStudioEditorOnly: true } : {}),
         onHistoryError: (error) => request.log.error({ err: error }, 'Failed to record Agent script history'),
       }, async (stream) => {
         reply.hijack()

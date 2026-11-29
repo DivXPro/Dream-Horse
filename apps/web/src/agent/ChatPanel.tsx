@@ -38,6 +38,7 @@ import { requestSelectionRange } from '../views/selection-request.js'
 import { pastedTextData, shouldConvertPastedText } from './pasted-text.js'
 import { withToolResourceRefParts } from './resource-ref.js'
 import { buildAgentContext } from './context.js'
+import { browserCameraChatHeaders } from '../stage/browserCameraAgent.js'
 
 /** Stable empty snapshot: the strip renders nothing while no batch exists. */
 const NO_RECENT_BATCHES: readonly HistoryBatchSummary[] = []
@@ -286,7 +287,7 @@ function ChatSurface({
       // ai v7: the return type is `{ body, headers?, credentials?, api? }` and
       // this repo enables exactOptionalPropertyTypes, so spreading the input
       // `...rest` (headers: HeadersInit | undefined) fails tsc — body alone suffices.
-      prepareSendMessagesRequest: async ({ body, messages, trigger }) => {
+      prepareSendMessagesRequest: async ({ body, headers, messages, trigger, requestMetadata }) => {
         await runtime.persistence?.flush()
         if (runtime.persistence?.getStatus().state === 'error') {
           throw new Error(t('agent.chat.scriptSyncFailed'))
@@ -306,12 +307,17 @@ function ChatSurface({
             ...(matches && position.rollId && !route.rollId ? { rollId: position.rollId } : {}),
           }, i18n.resolvedLanguage === 'zh-CN' ? 'zh-CN' : 'en')
         }
+        const editorHeaders = route.name === 'stageEditor' ? browserCameraChatHeaders(agent.dramaId, route.sceneId) : undefined
+        const budgetContinuation = (requestMetadata as { budgetContinuation?: unknown } | null | undefined)
+          ?.budgetContinuation === true
         return {
+          ...(editorHeaders && { headers: { ...headers, ...editorHeaders } }),
           body: {
             ...body,
             sessionId: await getSessionId(),
             messages: messages.slice(-1),
             trigger,
+            ...(budgetContinuation ? { budgetContinuation: true } : {}),
             // 用户当前操作状态(编辑哪个剧目/场景/视图),服务端拼入 system prompt。
             ...(currentContext ? { context: currentContext } : {}),
             ...(contentLanguage ? { contentLanguage } : {}),
@@ -421,6 +427,15 @@ function ChatSurface({
     [chat.messages, runtime, t, scriptRevision],
   )
   const todoList = useMemo(() => latestTodoListSnapshot(displayedMessages), [displayedMessages])
+
+  const continueAfterBudget = useCallback(() => {
+    if (busy || modelBlocked) return
+    void chat.sendMessage({
+      parts: [{ type: 'text', text: t('agent.budget.continuePrompt') }],
+    }, {
+      metadata: { budgetContinuation: true },
+    })
+  }, [busy, chat, modelBlocked, t])
 
   // ---- 剧本变更卡 ----
   // 变更批次不随消息 part 落库:当前会话先读服务端按 agentMessageId 关联出的
@@ -957,6 +972,7 @@ function ChatSurface({
         taskInterruptions={taskInterruptions}
         {...(!modelBlocked && { onRetry: () => void chat.regenerate(), onEditMessage: editMessage })}
         onResourceNavigate={onResourceNavigate}
+        onContinueBudget={continueAfterBudget}
         renderAfterMessage={(message) => {
           const batches = changeFeeds.byMessageId.get(message.id)
           return batches ? renderChangeFeed(batches, message.id) : null

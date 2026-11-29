@@ -378,6 +378,12 @@ export const fr: typeof zhCN = {
       failedWrites: 'Échecs d’écriture : {{count}}',
       failedReads: 'Échecs de lecture : {{count}}',
     },
+    budget: {
+      title: 'Limite d’étapes atteinte',
+      description: '{{used}} étapes sur {{max}} utilisées. Les tâches inachevées sont conservées.',
+      continue: 'Continuer',
+      continuePrompt: 'Poursuis le travail inachevé.',
+    },
     todoList: {
       title: 'Plan de tâches',
       progress: '{{completed}} / {{total}} terminées',

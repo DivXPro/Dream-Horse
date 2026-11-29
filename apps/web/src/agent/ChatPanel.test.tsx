@@ -153,6 +153,47 @@ function typeAndSend(text: string) {
 }
 
 describe('ChatPanel', () => {
+  test('continues a budget-exhausted turn from the transcript action', async () => {
+    let chatBody: Record<string, unknown> | null = null
+    const saved: UIMessage[] = [
+      { id: 'user', role: 'user', parts: [{ type: 'text', text: '把场景里的箱子摆完' }] },
+      { id: 'assistant', role: 'assistant', parts: [
+        {
+          type: 'tool-write_todos', toolCallId: 'plan', state: 'output-available',
+          input: { todos: [{ id: 'boxes', content: '摆放箱子', status: 'in_progress' }] },
+          output: { todos: [{ id: 'boxes', content: '摆放箱子', status: 'in_progress' }] },
+        },
+        {
+          type: 'data-agent-budget',
+          data: { task: 'camera-studio', usedSteps: 32, maxSteps: 32 },
+        },
+      ] },
+    ]
+    const fetchFn = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input)
+      if (url.includes('/agent/chat')) {
+        chatBody = JSON.parse(String(init?.body))
+        return sseChatResponse('继续完成')
+      }
+      if (url.endsWith('/messages')) return jsonResponse({ messages: saved })
+      if (url.endsWith('/attachments')) return jsonResponse({ attachments: [] })
+      return jsonResponse({}, 404)
+    }) as unknown as typeof fetch
+
+    renderPanel(fetchFn)
+    const continueButton = await screen.findByRole('button', { name: '继续执行' })
+    expect(screen.getByTestId('agent-budget-limit')).toHaveTextContent('已执行 32 / 32 步')
+    fireEvent.click(continueButton)
+    await findAssistantText('继续完成')
+
+    const body = chatBody as Record<string, unknown> | null
+    expect(body?.budgetContinuation).toBe(true)
+    expect((body?.messages as UIMessage[]).at(-1)?.parts).toEqual([
+      { type: 'text', text: '继续执行未完成的任务' },
+    ])
+    await waitFor(() => expect(screen.queryByRole('button', { name: '继续执行' })).not.toBeInTheDocument())
+  })
+
   test('hides the completed Todo List and restores the saved incomplete list when stopped', async () => {
     const confirmedTodos = [
       { id: 'read', content: '读取原稿', status: 'completed' },

@@ -10,7 +10,7 @@ import { createCameraPreviewTurn } from '../src/agent/tools/camera-preview.js'
 const png = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jZ1sAAAAASUVORK5CYII='
 const previewFrame = (timeMs: number) => ({ timeMs, data: Uint8Array.from(Buffer.from(png, 'base64')).buffer })
 
-test('Todo List updates have a bounded allowance outside the work step budget', async () => {
+test('Todo List updates count toward an explicitly configured task budget', async () => {
   const scope = { dramaId: 'drama-1', userId: 'user-1', sessionId: 'session-1' }
   const usage = {
     inputTokens: { total: 1, noCache: undefined, cacheRead: undefined, cacheWrite: undefined },
@@ -30,15 +30,18 @@ test('Todo List updates have a bounded allowance outside the work step budget', 
       ] }) }
     },
   })
-  const runtime = createAgentRuntime({ providers: () => ({
-    defaultProvider: 'mock', providers: new Map([['mock', {
-      id: 'mock', capabilities: { models: ['mock'], toolCalling: true }, model: () => model,
-    }]]),
-  }) })
+  const runtime = createAgentRuntime({
+    providers: () => ({
+      defaultProvider: 'mock', providers: new Map([['mock', {
+        id: 'mock', capabilities: { models: ['mock'], toolCalling: true }, model: () => model,
+      }]]),
+    }),
+    stepBudgets: { chat: 10 },
+  })
   const sessions = {
     getMessages: async () => [] as UIMessage[],
     putMessages: async () => true,
-    updateAssistantMessage: vi.fn(async () => true),
+    updateAssistantMessage: vi.fn<(_drama: string, _user: string, _session: string, _message: UIMessage) => Promise<boolean>>(async () => true),
   }
   await runtime.runChat({
     scope, sessions, locale: 'en', listAssets: async () => [],
@@ -48,8 +51,210 @@ test('Todo List updates have a bounded allowance outside the work step budget', 
     await stream.pipeTo(new WritableStream<UIMessageChunk>())
   })
 
-  expect(step).toBe(20)
-  expect(sessions.updateAssistantMessage).toHaveBeenCalledTimes(19)
+  expect(step).toBe(10)
+  expect(sessions.updateAssistantMessage).toHaveBeenCalledTimes(10)
+})
+
+test('Camera Studio has no fixed default step limit', async () => {
+  const scope = { dramaId: 'drama-1', userId: 'user-1', sessionId: 'session-1' }
+  const sessions = {
+    getMessages: async () => [] as UIMessage[],
+    putMessages: async () => true,
+    updateAssistantMessage: vi.fn<(_drama: string, _user: string, _session: string, _message: UIMessage) => Promise<boolean>>(async () => true),
+  }
+  const usage = {
+    inputTokens: { total: 1, noCache: undefined, cacheRead: undefined, cacheWrite: undefined },
+    outputTokens: { total: 1, text: undefined, reasoning: undefined },
+  }
+  let edits = 0
+  let steps = 0
+  const cameraStudio: CameraAgentCapability = () => async (command) => {
+    if (command.type !== 'editStage' || command.operation.type !== 'placePrimitive') throw new Error('Unexpected camera command')
+    expect(command.expectedRevision).toBe(edits)
+    edits++
+    return {
+      type: 'editStage', sceneId: command.sceneId,
+      operation: { ...command.operation, objectId: `model:box-${edits}` },
+      revision: edits,
+    }
+  }
+  const model = new MockLanguageModelV3({
+    doStream: async () => {
+      steps++
+      if (steps === 21) {
+        return { stream: simulateReadableStream({ chunks: [
+          { type: 'text-start', id: 'complete' },
+          { type: 'text-delta', id: 'complete', delta: 'Boxes placed.' },
+          { type: 'text-end', id: 'complete' },
+          { type: 'finish', finishReason: { unified: 'stop', raw: 'stop' }, usage },
+        ] }) }
+      }
+      const status = steps === 1 ? 'in_progress' : steps === 20 ? 'completed' : undefined
+      const toolCall = status
+        ? { toolName: 'write_todos', input: { todos: [{ id: 'place', content: 'Place boxes', status }] } }
+        : {
+            toolName: 'edit_camera_studio_stage',
+            input: {
+              sceneId: 'stage-1', expectedRevision: edits,
+              operation: { type: 'placePrimitive', kind: 'box', position: { x: edits, y: 0, z: 0 } },
+            },
+          }
+      return { stream: simulateReadableStream({ chunks: [
+        { type: 'tool-call', toolCallId: `call-${steps}`, toolName: toolCall.toolName, input: JSON.stringify(toolCall.input) },
+        { type: 'finish', finishReason: { unified: 'tool-calls', raw: 'tool_calls' }, usage },
+      ] }) }
+    },
+  })
+  const runtime = createAgentRuntime({
+    providers: () => ({
+      defaultProvider: 'mock', providers: new Map([['mock', {
+        id: 'mock', capabilities: { models: ['mock'], toolCalling: true }, model: () => model,
+      }]]),
+    }),
+  })
+  const chunks: UIMessageChunk[] = []
+  await runtime.runChat({
+    scope, sessions, cameraStudio, cameraStudioEditorOnly: true, locale: 'en', listAssets: async () => [],
+    message: { id: 'user-message', role: 'user', parts: [{ type: 'text', text: 'Place boxes in the scene and track the work.' }] },
+    agentApi: createHttpAgentApi(scope.dramaId, new URL('http://application.example'), async () => Response.json({ preferences: [] })),
+  }, async (stream) => {
+    await stream.pipeTo(new WritableStream<UIMessageChunk>({ write: (chunk) => { chunks.push(chunk) } }))
+  })
+
+  expect(edits).toBe(18)
+  expect(model.doStreamCalls).toHaveLength(21)
+  const parts = sessions.updateAssistantMessage.mock.lastCall?.[3].parts
+  expect(parts?.filter((part) => part.type === 'tool-write_todos').at(-1)).toMatchObject({
+    output: { todos: [{ status: 'completed' }] },
+  })
+  expect(parts?.find((part) => part.type === 'data-agent-budget')).toBeUndefined()
+  expect(parts?.find((part) => part.type === 'text')).toMatchObject({ text: 'Boxes placed.' })
+  expect(chunks).toContainEqual(expect.objectContaining({ type: 'text-delta', delta: 'Boxes placed.' }))
+  expect(chunks.at(-1)?.type).toBe('finish')
+})
+
+test('Camera Studio exposes a continuation part when its configured budget runs out', async () => {
+  const scope = { dramaId: 'drama-1', userId: 'user-1', sessionId: 'session-1' }
+  const sessions = {
+    getMessages: async () => [] as UIMessage[],
+    putMessages: async () => true,
+    updateAssistantMessage: vi.fn<(_drama: string, _user: string, _session: string, _message: UIMessage) => Promise<boolean>>(async () => true),
+  }
+  const usage = {
+    inputTokens: { total: 1, noCache: undefined, cacheRead: undefined, cacheWrite: undefined },
+    outputTokens: { total: 1, text: undefined, reasoning: undefined },
+  }
+  let edits = 0
+  let steps = 0
+  const cameraStudio: CameraAgentCapability = () => async (command) => {
+    if (command.type !== 'editStage' || command.operation.type !== 'placePrimitive') throw new Error('Unexpected camera command')
+    edits++
+    return {
+      type: 'editStage', sceneId: command.sceneId,
+      operation: { ...command.operation, objectId: `model:box-${edits}` },
+      revision: edits,
+    }
+  }
+  const model = new MockLanguageModelV3({
+    doStream: async () => {
+      steps++
+      const toolCall = steps === 1
+        ? {
+            toolName: 'write_todos',
+            input: { todos: [{ id: 'place', content: 'Place boxes', status: 'in_progress' }] },
+          }
+        : {
+            toolName: 'edit_camera_studio_stage',
+            input: {
+              sceneId: 'stage-1', expectedRevision: edits,
+              operation: { type: 'placePrimitive', kind: 'box', position: { x: edits, y: 0, z: 0 } },
+            },
+          }
+      return { stream: simulateReadableStream({ chunks: [
+        { type: 'tool-call', toolCallId: `call-${steps}`, toolName: toolCall.toolName, input: JSON.stringify(toolCall.input) },
+        { type: 'finish', finishReason: { unified: 'tool-calls', raw: 'tool_calls' }, usage },
+      ] }) }
+    },
+  })
+  const runtime = createAgentRuntime({
+    providers: () => ({
+      defaultProvider: 'mock', providers: new Map([['mock', {
+        id: 'mock', capabilities: { models: ['mock'], toolCalling: true }, model: () => model,
+      }]]),
+    }),
+    stepBudgets: { 'camera-studio': 4 },
+  })
+  const chunks: UIMessageChunk[] = []
+  await runtime.runChat({
+    scope, sessions, cameraStudio, cameraStudioEditorOnly: true, locale: 'en', listAssets: async () => [],
+    message: { id: 'user-message', role: 'user', parts: [{ type: 'text', text: 'Place boxes in the scene and track the work.' }] },
+    agentApi: createHttpAgentApi(scope.dramaId, new URL('http://application.example'), async () => Response.json({ preferences: [] })),
+  }, async (stream) => {
+    await stream.pipeTo(new WritableStream<UIMessageChunk>({ write: (chunk) => { chunks.push(chunk) } }))
+  })
+
+  expect(edits).toBe(3)
+  expect(model.doStreamCalls).toHaveLength(4)
+  const budget = { task: 'camera-studio', usedSteps: 4, maxSteps: 4 }
+  expect(chunks).toContainEqual({ type: 'data-agent-budget', data: budget })
+  expect(sessions.updateAssistantMessage.mock.lastCall?.[3].parts.at(-1)).toEqual({
+    type: 'data-agent-budget',
+    data: budget,
+  })
+  expect(chunks.at(-1)?.type).toBe('finish')
+})
+
+test('a budget continuation keeps the previous task budget and asks the model to resume unfinished todos', async () => {
+  const scope = { dramaId: 'drama-1', userId: 'user-1', sessionId: 'session-1' }
+  const sessions = {
+    getMessages: async (): Promise<UIMessage[]> => [{
+      id: 'previous-user', role: 'user', parts: [{ type: 'text', text: 'Create the storyboard.' }],
+    }, {
+      id: 'previous-assistant', role: 'assistant', parts: [
+        { type: 'text', text: 'I started the storyboard.' },
+        { type: 'data-agent-budget', data: { task: 'storyboard', usedSteps: 1, maxSteps: 1 } },
+      ],
+    }],
+    putMessages: async () => true,
+  }
+  const usage = {
+    inputTokens: { total: 1, noCache: undefined, cacheRead: undefined, cacheWrite: undefined },
+    outputTokens: { total: 1, text: undefined, reasoning: undefined },
+  }
+  let systemPrompt = ''
+  const model = new MockLanguageModelV3({
+    doStream: async ({ prompt }) => {
+      systemPrompt = prompt.flatMap((message) => message.role === 'system' ? [message.content] : []).join('\n')
+      return { stream: simulateReadableStream({ chunks: [
+        {
+          type: 'tool-call', toolCallId: 'read', toolName: 'read_script',
+          input: JSON.stringify({ episodeId: 'episode-1' }),
+        },
+        { type: 'finish', finishReason: { unified: 'tool-calls', raw: 'tool_calls' }, usage },
+      ] }) }
+    },
+  })
+  const runtime = createAgentRuntime({
+    providers: () => ({
+      defaultProvider: 'mock', providers: new Map([['mock', {
+        id: 'mock', capabilities: { models: ['mock'], toolCalling: true }, model: () => model,
+      }]]),
+    }),
+    stepBudgets: { chat: 2, storyboard: 1 },
+  })
+  const chunks: UIMessageChunk[] = []
+  await runtime.runChat({
+    scope, sessions, budgetContinuation: true, locale: 'en', listAssets: async () => [],
+    message: { id: 'user-message', role: 'user', parts: [{ type: 'text', text: 'Continue the unfinished work.' }] },
+    agentApi: createHttpAgentApi(scope.dramaId, new URL('http://application.example'), async () => Response.json({ preferences: [] })),
+  }, async (stream) => {
+    await stream.pipeTo(new WritableStream<UIMessageChunk>({ write: (chunk) => { chunks.push(chunk) } }))
+  })
+
+  expect(systemPrompt).toContain('continues after the previous turn reached its step budget')
+  expect(systemPrompt).toContain('resume the unfinished pending or in_progress items')
+  expect(model.doStreamCalls).toHaveLength(1)
+  expect(chunks).toContainEqual({ type: 'data-agent-budget', data: { task: 'storyboard', usedSteps: 1, maxSteps: 1 } })
 })
 
 test('camera preview frames reach the vision model and only timestamps reach chat history', async () => {
@@ -274,9 +479,12 @@ test.each(['completed', 'missing finish', 'step limit'] as const)('streams and p
       ] }) }
     },
   })
-  const runtime = createAgentRuntime({ providers: () => ({
-    defaultProvider: 'mock', providers: new Map([['mock', { id: 'mock', capabilities: { models: ['mock'], toolCalling: true }, model: () => model }]]),
-  }) })
+  const runtime = createAgentRuntime({
+    providers: () => ({
+      defaultProvider: 'mock', providers: new Map([['mock', { id: 'mock', capabilities: { models: ['mock'], toolCalling: true }, model: () => model }]]),
+    }),
+    ...(outcome === 'step limit' ? { stepBudgets: { chat: 12 } } : {}),
+  })
   expect(runtime.createTools({ scope, agentApi, listAssets: async () => [], locale: 'zh-CN' }, 'mcp-call')).not.toHaveProperty('manage_script_task')
   expect(runtime.createTools({ scope, agentApi, listAssets: async () => [], locale: 'zh-CN' }, 'mcp-call')).not.toHaveProperty('write_todos')
   const sessions = {

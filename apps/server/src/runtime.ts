@@ -8,7 +8,7 @@ import { createObjectStorageFromEnv } from './storage/index.js'
 import { openLocalDataRoot, type LocalDataRoot } from './storage/data-root.js'
 import { createImageGenProvidersFromEnv } from './imagegen/index.js'
 import { createVideoGenProvidersFromEnv } from './videogen/index.js'
-import { createAgentLlmProvidersFromEnv } from '@dreamloom/agent-runtime'
+import { agentStepBudgetsFromEnv, createAgentLlmProvidersFromEnv } from '@dreamloom/agent-runtime'
 import { agentAttachmentLimitsFromEnv } from '@dreamloom/agent-runtime/agent/attachments/config'
 import type { RemoteAgentOptions } from './agent/remote.js'
 import { ocrConfigFromEnv } from '@dreamloom/agent-runtime/agent/attachments/ocr/config'
@@ -33,6 +33,7 @@ export type CreateServerRuntimeOptions = {
   pickDataDirectory?: (current: string) => Promise<string | null>
   /** Camera Studio capability supplied by the trusted desktop host. */
   cameraStudio?: CameraAgentCapability
+  browserCamera?: boolean
   /** 由宿主注入的可信身份解析器；缺省为本地固定用户。 */
   principalProvider?: PrincipalProvider
   remoteAgent?: RemoteAgentOptions
@@ -105,6 +106,7 @@ export async function createServerRuntime(
       imageGen: createImageGenProvidersFromEnv(env),
       videoGen: createVideoGenProvidersFromEnv(env),
       agentLlm: createAgentLlmProvidersFromEnv(env),
+      agentStepBudgets: agentStepBudgetsFromEnv(env),
       providerEnv: env,
       agentAttachmentLimits: agentAttachmentLimitsFromEnv(env),
       // 版本/形态由宿主注入(桌面 = app.getVersion()),不读包内 package.json:
@@ -116,6 +118,7 @@ export async function createServerRuntime(
       ...(opts.agentSkillsDir ? { agentSkillsDir: opts.agentSkillsDir } : {}),
       ...(opts.localApiToken ? { localApiToken: opts.localApiToken } : {}),
       ...(opts.cameraStudio ? { cameraStudio: opts.cameraStudio } : {}),
+      ...(opts.browserCamera ? { browserCamera: true } : {}),
       ...(opts.principalProvider ? { principalProvider: opts.principalProvider } : {}),
       ...(opts.remoteAgent ? { remoteAgent: opts.remoteAgent } : {}),
       ...(mcpOAuthOrigin ? { mcpOAuthOrigin } : {}),

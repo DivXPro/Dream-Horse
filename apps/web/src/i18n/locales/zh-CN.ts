@@ -374,6 +374,12 @@ export const zhCN = {
       failedWrites: '{{count}} 次写入失败',
       failedReads: '{{count}} 次读取失败',
     },
+    budget: {
+      title: '本轮执行步数已用完',
+      description: '已执行 {{used}} / {{max}} 步。未完成的 Todo 会保留。',
+      continue: '继续执行',
+      continuePrompt: '继续执行未完成的任务',
+    },
     todoList: {
       title: '任务计划',
       progress: '{{completed}} / {{total}} 已完成',

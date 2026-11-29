@@ -1,5 +1,6 @@
 import { createPublicKey } from 'node:crypto'
 import { buildAgentService } from '@dreamloom/agent-service/runtime'
+import { agentStepBudgetsFromEnv } from '@dreamloom/agent-runtime'
 import { agentAttachmentLimitsFromEnv } from '@dreamloom/agent-runtime/agent/attachments/config'
 import { ocrConfigFromEnv } from '@dreamloom/agent-runtime/agent/attachments/ocr/config'
 import { OcrManager } from '@dreamloom/agent-runtime/agent/attachments/ocr/manager'
@@ -20,6 +21,7 @@ async function startAgent(setup: AgentProcessSetup, port: typeof parentPort) {
     delegationPublicKey: createPublicKey(setup.delegationPublicKey),
     cameraStudioForTurn: camera.forTurn,
     providers: 'system',
+    stepBudgets: agentStepBudgetsFromEnv(env),
     skillsDir: new URL(setup.skillsDir),
     attachmentLimits: agentAttachmentLimitsFromEnv(env),
     ocr,

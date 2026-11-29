@@ -35,6 +35,7 @@ export type AgentToolContext = {
   executeScript?: ScriptToolExecutor
   autoStoryboard?: boolean
   cameraStudio?: CameraAgentExecutor
+  cameraStudioEditorOnly?: boolean
   attachmentContext?: AttachmentToolContext
   agentSkillsDir?: URL
 }
@@ -51,8 +52,9 @@ export function buildAgentTools(ctx: AgentToolContext): Record<string, Tool> {
     ...(ctx.attachmentContext
       ? attachmentTools({ ...ctx.attachmentContext, agentApi: ctx.agentApi, locale: ctx.locale })
       : {}),
-    ...(ctx.cameraStudio ? cameraStudioTools(ctx.cameraStudio, ctx.locale, ctx.executeScript && {
-      agentApi: ctx.agentApi, executeScript: ctx.executeScript,
+    ...(ctx.cameraStudio ? cameraStudioTools(ctx.cameraStudio, ctx.locale, {
+      ...(ctx.executeScript && { production: { agentApi: ctx.agentApi, executeScript: ctx.executeScript } }),
+      ...(ctx.cameraStudioEditorOnly && { editorOnly: true }),
     }) : {}),
   })
 }

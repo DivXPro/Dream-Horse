@@ -8,9 +8,12 @@ import { remoteAgentFromEnv } from './agent/remote.js'
 const env = localCliEnv(process.env)
 const dataDir = resolve(env['DATA_DIR'] ?? './data')
 const remoteAgent = remoteAgentFromEnv(env)
+const listen = listenOptionsFromEnv(env)
 const runtime = await createServerRuntime({
   dataDir,
   env,
+  browserCamera: process.argv.includes('--dev-camera-agent') &&
+    /^(?:127\.0\.0\.1|localhost|::1)$/.test(listen.host),
   ...(remoteAgent ? { remoteAgent } : {}),
 })
 const { app } = runtime
@@ -25,7 +28,7 @@ async function shutdown(): Promise<void> {
 process.on('SIGINT', () => void shutdown())
 process.on('SIGTERM', () => void shutdown())
 
-const { host, port } = listenOptionsFromEnv(env)
+const { host, port } = listen
 try {
   await app.listen({ host, port })
   console.log(`@dreamloom/server listening on http://${host}:${port} (data: ${runtime.dataDir})`)

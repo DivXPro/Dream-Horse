@@ -46,6 +46,7 @@ import { recoverStageCloneGroups } from './stage/publishing.js'
 import type { ImageGenEnvConfig } from './imagegen/index.js'
 import type { VideoGenEnvConfig } from './videogen/index.js'
 import type { AgentLlmEnvConfig } from '@dreamloom/agent-runtime'
+import type { AgentStepBudgets } from '@dreamloom/agent-runtime'
 import { dirname, join } from 'node:path'
 import { createHash, timingSafeEqual } from 'node:crypto'
 import { AsyncLocalStorage } from 'node:async_hooks'
@@ -59,6 +60,7 @@ import type { RemoteAgentOptions } from './agent/remote.js'
 import { McpCredentialStore } from './agent/mcp-credentials.js'
 import { normalizeMcpOAuthOrigin } from './agent/mcp-oauth.js'
 import { registerMcpOAuthRoutes } from './routes/mcp-oauth.js'
+import { createBrowserCamera } from './agent/browser-camera.js'
 
 export type BuildServerOptions = {
   dbPath: string
@@ -78,6 +80,8 @@ export type BuildServerOptions = {
   videoGen?: VideoGenEnvConfig
   /** Agent LLM provider registry; defaults to an empty, unconfigured registry. */
   agentLlm?: AgentLlmEnvConfig
+  /** Per-task Agent model-step budgets; defaults are defined by agent-runtime. */
+  agentStepBudgets?: AgentStepBudgets
   /**
    * Multipart upload cap in bytes (default 20 MiB — @fastify/multipart's
    * built-in default is 1 MiB, too small for avatars/set images).
@@ -116,6 +120,7 @@ export type BuildServerOptions = {
   localApiToken?: string
   /** Optional desktop host capability exposed through local Agent chat. */
   cameraStudio?: CameraAgentCapability
+  browserCamera?: boolean
   /** 身份解析入口；缺省为无登录的本地单用户。SaaS 替换此适配器。 */
   principalProvider?: PrincipalProvider
   remoteAgent?: RemoteAgentOptions
@@ -188,6 +193,8 @@ function registerLocalApiGuard(
 export async function buildServer(opts: BuildServerOptions): Promise<FastifyInstance> {
   const mcpOptions = opts.localApiToken ? undefined : opts.remoteAgent
   const cameraStudio = opts.localApiToken ? opts.cameraStudio : undefined
+  const browserCamera = opts.browserCamera && !opts.localApiToken && !opts.principalProvider &&
+    (!opts.remoteAgent || opts.remoteAgent.mcpOnly) ? createBrowserCamera() : undefined
   const oauthOrigin = mcpOptions && opts.principalProvider && opts.mcpOAuthOrigin
     ? normalizeMcpOAuthOrigin(opts.mcpOAuthOrigin) : undefined
   const remoteAgent = opts.remoteAgent ? createRemoteAgent(opts.remoteAgent) : undefined
@@ -267,7 +274,7 @@ export async function buildServer(opts: BuildServerOptions): Promise<FastifyInst
   }
   await app.register(dramaRoutes)
   await app.register(outlineRoutes)
-  await app.register(stageRoutes)
+  await app.register(stageRoutes, { ...(browserCamera ? { browserCamera } : {}) })
   await app.register(stageLibraryRoutes)
   await app.register(entityRoutes)
   await app.register(assetRoutes, { maxUploadBytes: opts.maxUploadBytes })
@@ -289,6 +296,8 @@ export async function buildServer(opts: BuildServerOptions): Promise<FastifyInst
       mcpOptions ? remoteAgent : undefined,
       mcpCredentials,
       cameraStudio,
+      browserCamera,
+      opts.agentStepBudgets,
     )
     done()
   })

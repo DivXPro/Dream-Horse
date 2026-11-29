@@ -142,7 +142,7 @@ export async function startDesktopRuntime(
       Object.entries(env).filter((entry): entry is [string, string] => {
         const key = entry[0].toUpperCase()
         return entry[1] !== undefined && (
-          agentProcessEnvKeys.has(key) || /^(OCR_|TESSERACT_|AGENT_ATTACHMENT_|LC_)/.test(key)
+          agentProcessEnvKeys.has(key) || /^(OCR_|TESSERACT_|AGENT_ATTACHMENT_|AGENT_STEP_BUDGET_|LC_)/.test(key)
         )
       }),
     )

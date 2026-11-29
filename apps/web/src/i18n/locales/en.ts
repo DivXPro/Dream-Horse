@@ -380,6 +380,12 @@ export const en: typeof zhCN = {
       failedWrites: 'Failed writes: {{count}}',
       failedReads: 'Failed reads: {{count}}',
     },
+    budget: {
+      title: 'Step budget reached',
+      description: '{{used}} of {{max}} steps used. Your unfinished todos are saved.',
+      continue: 'Continue',
+      continuePrompt: 'Continue the unfinished work.',
+    },
     todoList: {
       title: 'Task plan',
       progress: '{{completed}} / {{total}} completed',

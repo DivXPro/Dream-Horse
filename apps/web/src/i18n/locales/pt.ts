@@ -378,6 +378,12 @@ export const pt: typeof zhCN = {
       failedWrites: 'Falhas de gravação: {{count}}',
       failedReads: 'Falhas de leitura: {{count}}',
     },
+    budget: {
+      title: 'Limite de etapas atingido',
+      description: '{{used}} de {{max}} etapas usadas. As tarefas pendentes foram preservadas.',
+      continue: 'Continuar',
+      continuePrompt: 'Continue o trabalho pendente.',
+    },
     todoList: {
       title: 'Plano de tarefas',
       progress: '{{completed}} / {{total}} concluídas',

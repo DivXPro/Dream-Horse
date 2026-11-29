@@ -1,5 +1,12 @@
 export { AgentRequestError, agentModelUnavailable, createAgentRuntime, selectAgentModel } from './runtime.js'
 export type { AgentChatInput, AgentExecutionContext, AgentRuntimeOptions, AgentSessionScope, AgentTranscriptStore } from './runtime.js'
+export {
+  AGENT_TASK_KINDS,
+  DEFAULT_AGENT_STEP_BUDGETS,
+  agentStepBudgetsFromEnv,
+  resolveAgentTaskKind,
+} from './agent/step-budgets.js'
+export type { AgentStepBudgets, AgentTaskKind } from './agent/step-budgets.js'
 export { createAgentApi, createHttpAgentApi } from './agent/tools/api.js'
 export type { AgentApi, ApiResult } from './agent/tools/api.js'
 export { buildAgentTools } from './agent/tools/registry.js'

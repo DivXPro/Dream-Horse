@@ -1,6 +1,6 @@
 import { isDeepStrictEqual } from 'node:util'
-import { createId, parseScriptTaskPart, SCRIPT_TASK_CONTROL_TOOL, TODO_LIST_TOOL } from '@dreamloom/script-core'
-import type { CameraAgentCapability, CameraAgentExecutor, DramaContentLanguage } from '@dreamloom/script-core'
+import { createId, parseAgentBudgetPart, parseScriptTaskPart, SCRIPT_TASK_CONTROL_TOOL, TODO_LIST_TOOL } from '@dreamloom/script-core'
+import type { AgentBudget, CameraAgentCapability, CameraAgentExecutor, DramaContentLanguage } from '@dreamloom/script-core'
 import { convertToModelMessages, createUIMessageStream, safeValidateUIMessages, streamText, toUIMessageStream } from 'ai'
 import type { TextStreamPart, ToolSet, UIMessage, UIMessageChunk } from 'ai'
 import { resolveAgentAttachmentMessages } from './agent/attachments/message-conversion.js'
@@ -15,6 +15,12 @@ import { loadAgentSkillDocument } from './agent/skills.js'
 import { ScriptCommandError } from './agent/script-commands.js'
 import { createScriptRunner } from './agent/script-runner.js'
 import { attachScriptTaskToTranscript, createScriptTaskTurn } from './agent/script-task.js'
+import { buildBudgetContinuationDirective } from './agent/budget-continuation.js'
+import {
+  DEFAULT_AGENT_STEP_BUDGETS,
+  resolveAgentTaskKind,
+} from './agent/step-budgets.js'
+import type { AgentStepBudgets } from './agent/step-budgets.js'
 import { createTodoListTool } from './agent/todo-list.js'
 import { withStoryboardLightingReview } from './agent/storyboard-lighting-review.js'
 import { apiValue } from './agent/tools/api.js'
@@ -38,6 +44,8 @@ export interface AgentTranscriptStore {
 export type AgentRuntimeOptions = {
   providers: () => AgentLlmEnvConfig | Promise<AgentLlmEnvConfig>
   skillsDir?: URL
+  /** Per-task model-step budgets; omitted tasks use {@link DEFAULT_AGENT_STEP_BUDGETS}. */
+  stepBudgets?: Partial<AgentStepBudgets>
   attachmentLimits?: Pick<AgentAttachmentLimits, 'maxPerMessage' | 'textInlineMaxBytes'>
   ocr?: OcrManager
 }
@@ -60,8 +68,11 @@ export type AgentChatInput = AgentExecutionContext & {
   /** Model selected by the authenticated host for this request. */
   modelProvider?: AgentLlmProvider
   modelSelection?: AgentModelSelection | null
-  /** Supplied by the desktop host for an authorized chat request. */
+  /** Supplied by the host for an authorized chat request. */
   cameraStudio?: CameraAgentCapability
+  cameraStudioEditorOnly?: boolean
+  /** Resume unfinished work after the previous turn exhausted its task budget. */
+  budgetContinuation?: boolean
 }
 
 export class AgentRequestError extends Error {
@@ -105,6 +116,20 @@ function interruptSavedScriptTask(message: UIMessage) {
   return { ...message, parts }
 }
 
+function attachAgentBudgetToTranscript(
+  messages: UIMessage[],
+  responseId: string,
+  budget: AgentBudget | undefined,
+) {
+  if (!budget) return messages
+  return messages.map((message) => message.id !== responseId || message.parts.some((part) => parseAgentBudgetPart(part))
+    ? message
+    : {
+        ...message,
+        parts: [...message.parts, { type: 'data-agent-budget' as const, data: budget }],
+      })
+}
+
 /** The host resolves and authorizes the scope before invoking the runtime. */
 export function createAgentRuntime(options: AgentRuntimeOptions) {
   const { providers, skillsDir, ocr } = options
@@ -116,6 +141,7 @@ export function createAgentRuntime(options: AgentRuntimeOptions) {
     input: AgentExecutionContext & {
       storyboardReview?: { provider: AgentLlmProvider; modelId: string | undefined; signal: AbortSignal }
       importAttachmentReads?: ReturnType<typeof createScriptTaskTurn>['importAttachmentReads']
+      cameraStudioEditorOnly?: boolean
     },
     agentMessageId: string,
     instruction?: string,
@@ -145,6 +171,7 @@ export function createAgentRuntime(options: AgentRuntimeOptions) {
         },
       } : {}),
       ...(cameraStudio ? { cameraStudio } : {}),
+      ...(input.cameraStudioEditorOnly ? { cameraStudioEditorOnly: true } : {}),
       executeScript: input.storyboardReview
         ? withStoryboardLightingReview(
             execute, input.storyboardReview.provider, scope, input.storyboardReview.signal, input.storyboardReview.modelId,
@@ -214,10 +241,14 @@ export function createAgentRuntime(options: AgentRuntimeOptions) {
 
       const agentMessageId = createId('message')
       const instruction = userMessage.parts.flatMap((part) => part.type === 'text' ? [part.text] : []).join('\n').trim()
-      const cameraPreview = cameraStudio && provider.capabilities.nativeFileMediaTypes?.includes('image/png')
+      const cameraPreview = cameraStudio && !input.cameraStudioEditorOnly && provider.capabilities.nativeFileMediaTypes?.includes('image/png')
         ? createCameraPreviewTurn(cameraStudio, locale) : undefined
       let reportPdfProgress: ((progress: PdfProgress) => void) | undefined
-      const autoStoryboard = isAutoStoryboardRequest(userMessage.parts)
+      const previousResponse = turn.at(-2)
+      const previousBudget = input.budgetContinuation && previousResponse?.role === 'assistant'
+        ? previousResponse.parts.map(parseAgentBudgetPart).find((budget) => budget !== undefined)
+        : undefined
+      const autoStoryboard = previousBudget?.task === 'storyboard' || isAutoStoryboardRequest(userMessage.parts)
       const controller = new AbortController()
       const signal = input.signal ? AbortSignal.any([input.signal, controller.signal]) : controller.signal
       let checkpoint = sessions.updateAssistantMessage ? stepCheckpoint() : undefined
@@ -251,7 +282,12 @@ export function createAgentRuntime(options: AgentRuntimeOptions) {
         modelTimer = setTimeout(() => controller.abort(modelTimeout), MODEL_RESPONSE_TIMEOUT_MS)
       }
       const scriptTask = createScriptTaskTurn(locale, attachedSourceIds)
-      const stepLimit = cameraStudio || autoStoryboard ? 16 : 10
+      const taskKind = previousBudget?.task ?? resolveAgentTaskKind({
+        cameraStudio: Boolean(cameraStudio),
+        autoStoryboard,
+      })
+      const stepLimit = options.stepBudgets?.[taskKind] ?? DEFAULT_AGENT_STEP_BUDGETS[taskKind]
+      let budgetHit: AgentBudget | undefined
       const tools = {
         ...createTools({
           ...input,
@@ -277,7 +313,8 @@ export function createAgentRuntime(options: AgentRuntimeOptions) {
           ...storyboardGuides,
           ...(context ? [`## ${contextSectionHeader(locale)}\n\n${context}`] : []),
           ...(contentLanguage ? [buildContentLanguageDirective(locale, contentLanguage)] : []),
-          ...(cameraStudio ? [cameraStudioDirective(locale, Boolean(cameraPreview))] : []),
+          ...(cameraStudio ? [cameraStudioDirective(locale, Boolean(cameraPreview), input.cameraStudioEditorOnly)] : []),
+          ...(previousBudget ? [buildBudgetContinuationDirective(locale)] : []),
         ].join('\n\n'),
         messages,
         tools,
@@ -289,11 +326,11 @@ export function createAgentRuntime(options: AgentRuntimeOptions) {
           },
         }),
         stopWhen: ({ steps }) => {
-          const todoSteps = steps.filter(({ toolCalls }) =>
-            toolCalls.length > 0 && toolCalls.every(({ toolName }) => toolName === TODO_LIST_TOOL),
-          ).length
-          return steps.length >= stepLimit + (scriptTask.started() ? 2 : 0) +
-            2 * scriptTask.importReadChunks() + Math.min(todoSteps, stepLimit)
+          if (stepLimit === 0 || steps.length < stepLimit) return false
+          if (steps.at(-1)?.toolCalls.length) {
+            budgetHit = { task: taskKind, usedSteps: steps.length, maxSteps: stepLimit }
+          }
+          return true
         },
         abortSignal: signal,
         maxRetries: 2,
@@ -320,8 +357,11 @@ export function createAgentRuntime(options: AgentRuntimeOptions) {
       type ModelPart = TextStreamPart<ToolSet>
       const modelStream = checkpoint ? result.stream.pipeThrough(new TransformStream<ModelPart, ModelPart>({
         transform(part, output) {
-          if (part.type === 'finish-step' && part.finishReason === 'error') checkpoint?.release()
-          else output.enqueue(part)
+          if (part.type === 'finish-step' && part.finishReason === 'error') {
+            checkpoint?.release()
+            return
+          }
+          output.enqueue(part)
         },
       })) : result.stream
       const stream = toUIMessageStream({
@@ -337,8 +377,10 @@ export function createAgentRuntime(options: AgentRuntimeOptions) {
       }).pipeThrough(new TransformStream<UIMessageChunk, UIMessageChunk>({
         transform(chunk, output) {
           if (modelTimedOut() || saveFailed) return
-          if (chunk.type === 'finish') finish = chunk
-          else {
+          if (chunk.type === 'finish') {
+            finish = chunk
+            if (budgetHit) output.enqueue({ type: 'data-agent-budget', data: budgetHit })
+          } else {
             if (chunk.type === 'error' || chunk.type === 'abort') {
               interrupted = true
               for (const part of scriptTask.interrupt()) output.enqueue(part)
@@ -390,7 +432,11 @@ export function createAgentRuntime(options: AgentRuntimeOptions) {
           async flush(output) {
             if (completedMessages && finish && !signal.aborted) {
               try {
-                await persist(attachScriptTaskToTranscript(completedMessages, agentMessageId, scriptTask.transcriptParts()))
+                await persist(attachAgentBudgetToTranscript(
+                  attachScriptTaskToTranscript(completedMessages, agentMessageId, scriptTask.transcriptParts()),
+                  agentMessageId,
+                  budgetHit,
+                ))
                 output.enqueue(finish)
                 return
               } catch (error) {

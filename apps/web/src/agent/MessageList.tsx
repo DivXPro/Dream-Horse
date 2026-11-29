@@ -23,6 +23,7 @@ import { DramaResourceTagGroup } from './DramaResourceTag.js'
 import { FileAttachmentCard } from './FileAttachmentCard.js'
 import { PastedTextCard } from './PastedTextCard.js'
 import { SelectionCard } from './SelectionCard.js'
+import { BudgetLimitCard } from './activity/BudgetLimitCard.js'
 import type { SelectionContext } from './selection-context.js'
 import type { AgentAttachmentDto } from './attachment-api.js'
 import type { PastedTextData } from './pasted-text.js'
@@ -30,7 +31,7 @@ import type { DramaResourceTarget } from '@dreamloom/script-core'
 import { requestSelectionRange } from '../views/selection-request.js'
 import { useSmoothedText } from './smoothed-text.js'
 import { groupDramaResourceRefParts } from './resource-ref.js'
-import { parseDramaResourceRefPart } from '@dreamloom/script-core'
+import { parseAgentBudgetPart, parseDramaResourceRefPart } from '@dreamloom/script-core'
 
 type ChatStatus = 'submitted' | 'streaming' | 'ready' | 'error'
 type FilePart = Extract<UIMessage['parts'][number], { type: 'file' }>
@@ -90,6 +91,8 @@ const AssistantActivity = memo(function AssistantActivity({
   fileCard,
   onContentChange,
   onResourceNavigate,
+  budgetContinuationAvailable,
+  onContinueBudget,
 }: {
   message: UIMessage
   streaming: boolean
@@ -97,6 +100,8 @@ const AssistantActivity = memo(function AssistantActivity({
   fileCard: RenderFileCard
   onContentChange: () => void
   onResourceNavigate: (target: DramaResourceTarget) => void
+  budgetContinuationAvailable: boolean
+  onContinueBudget?: (() => void) | undefined
 }) {
   const nodes: ActivityNode[] = useMemo(() => groupAssistantParts(message), [message])
   return nodes.map((node, nodeIndex) => {
@@ -144,6 +149,19 @@ const AssistantActivity = memo(function AssistantActivity({
           />
         )
       case 'other':
+        {
+          const budget = parseAgentBudgetPart(node.part)
+          if (budget) {
+            return (
+              <BudgetLimitCard
+                key={node.key}
+                budget={budget}
+                canContinue={budgetContinuationAvailable}
+                {...(onContinueBudget ? { onContinue: onContinueBudget } : {})}
+              />
+            )
+          }
+        }
         return null
     }
   })
@@ -413,6 +431,7 @@ export function MessageList({
   renderAfterMessage,
   afterMessages,
   onResourceNavigate,
+  onContinueBudget,
 }: {
   messages: UIMessage[]
   /** Uploaded metadata keyed by content URL, used to show each file's real size. */
@@ -430,6 +449,8 @@ export function MessageList({
   afterMessages?: ReactNode
   /** Navigates a rendered resource tag to its host view. */
   onResourceNavigate?: (target: DramaResourceTarget) => void
+  /** Resumes the last assistant turn after its task step budget was exhausted. */
+  onContinueBudget?: () => void
 }) {
   const { t } = useTranslation()
   const busy = status === 'submitted' || status === 'streaming'
@@ -638,6 +659,8 @@ export function MessageList({
                 fileCard={fileCard}
                 onContentChange={pinIfStuck}
                 onResourceNavigate={handleResourceNavigate}
+                budgetContinuationAvailable={index === messages.length - 1 && !busy}
+                onContinueBudget={onContinueBudget}
               />
             )
             // assistant 回复全宽、无气泡;user 保持右侧气泡。

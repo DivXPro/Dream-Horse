@@ -107,7 +107,11 @@ export function cameraStudioErrorResult(error: unknown, locale: AgentLocale) {
   return { error: { code, message: pick(ERRORS[code], locale) } }
 }
 
-export function cameraStudioDirective(locale: AgentLocale, previewAvailable: boolean): string {
+export function cameraStudioDirective(locale: AgentLocale, previewAvailable: boolean, editorOnly = false): string {
+  if (editorOnly) return pick({
+    'zh-CN': '本轮聊天已连接当前浏览器标签页中打开的 3D 场景。涉及摄影棚操作时读取 camera-studio-production Skill。先查看场景，再按顺序编辑，每次使用最新回执的版本。渲染预览、胶片挂接和导出请使用桌面端。',
+    en: 'This turn can inspect and edit the open 3D stage in the current browser tab. Load the camera-studio-production skill, inspect the scene, and make dependent edits sequentially using the last receipt revision. Use the desktop app for rendered previews, roll attachments, and exports.',
+  }, locale)
   const visualReview = previewAvailable ? {
     'zh-CN': '用户要求看画面或检查动画时，用 preview_camera_studio_frames 获取实际渲染帧。图片只在本轮模型上下文中可见，跨轮复查时重新取样。',
     en: 'Use preview_camera_studio_frames to see rendered images or review motion. Frames are available only within this model turn. Capture new samples on later turns when needed.',
@@ -120,8 +124,9 @@ export function cameraStudioDirective(locale: AgentLocale, previewAvailable: boo
 
 export function cameraStudioTools(
   execute: CameraAgentExecutor, locale: AgentLocale,
-  production?: { agentApi: AgentApi; executeScript: ScriptToolExecutor },
+  options: { production?: { agentApi: AgentApi; executeScript: ScriptToolExecutor }; editorOnly?: boolean } = {},
 ): Record<string, Tool> {
+  const production = options.editorOnly ? undefined : options.production
   const toolError = (error: unknown) => cameraStudioErrorResult(error, locale)
   const saveProductionExport: SaveCameraProductionExport | undefined = production && (async (target, output, signal) => {
     if (signal.aborted) throw new CameraAgentError('ABORTED')
@@ -203,8 +208,10 @@ export function cameraStudioTools(
     add_camera_studio_camera: cameraTool('createCamera', cameraAgentInputs.createCamera),
     update_camera_studio_camera: cameraTool('updateCamera', cameraAgentInputs.updateCamera),
     activate_camera_studio_camera: cameraTool('activateCamera', cameraAgentInputs.activateCamera),
-    export_camera_studio_still: cameraTool('exportStill', cameraAgentInputs.exportStill),
-    export_camera_studio_video: cameraTool('exportVideo', cameraAgentInputs.exportVideo),
+    ...(!options.editorOnly && {
+      export_camera_studio_still: cameraTool('exportStill', cameraAgentInputs.exportStill),
+      export_camera_studio_video: cameraTool('exportVideo', cameraAgentInputs.exportVideo),
+    }),
   }
 }
 

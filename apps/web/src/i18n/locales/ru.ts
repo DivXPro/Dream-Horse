@@ -381,6 +381,12 @@ export const ru: typeof zhCN = {
       failedWrites: 'Ошибок записи: {{count}}',
       failedReads: 'Ошибок чтения: {{count}}',
     },
+    budget: {
+      title: 'Лимит шагов достигнут',
+      description: 'Использовано шагов: {{used}} из {{max}}. Незавершённые задачи сохранены.',
+      continue: 'Продолжить',
+      continuePrompt: 'Продолжи невыполненную работу.',
+    },
     todoList: {
       title: 'План задачи',
       progress: 'Выполнено {{completed}} / {{total}}',

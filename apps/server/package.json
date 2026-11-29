@@ -8,7 +8,7 @@
     "./src/*": "./src/*"
   },
   "scripts": {
-    "dev": "tsx watch --conditions=development --env-file-if-exists=.env src/index.ts",
+    "dev": "tsx watch --conditions=development --env-file-if-exists=.env src/index.ts --dev-camera-agent",
     "start": "tsx --env-file-if-exists=.env src/index.ts",
     "agent:mcp-token": "node --import tsx --env-file-if-exists=.env src/agent/mcp-token.ts",
     "build": "tsc --noEmit",
