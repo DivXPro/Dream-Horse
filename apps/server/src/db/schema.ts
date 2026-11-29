@@ -1,4 +1,4 @@
-import { index, integer, primaryKey, sqliteTable, text, uniqueIndex } from 'drizzle-orm/sqlite-core'
+import { index, integer, primaryKey, sqliteTable, text, uniqueIndex, type AnySQLiteColumn } from 'drizzle-orm/sqlite-core'
 import { sql } from 'drizzle-orm'
 import type { DramaMedium, DramaPrimaryLanguage, ReplaceEntityImageCommand, StageBlobRef } from '@dreamloom/script-core'
 import { LOCAL_USER_ID } from '../local-user.js'
@@ -231,14 +231,15 @@ export const assets = sqliteTable('assets', {
   id: text('id').primaryKey(),
   dramaId: text('dramaId').notNull(),
   type: text('type', {
-    enum: ['character_avatar', 'character_styling', 'character_look_composite', 'set_image', 'location_image', 'prop_image', 'storyboard_shot', 'production_shot', 'production_image', 'production_style_reference', 'production_video', 'shot_video', 'video_last_frame', 'reference_audio'],
+    enum: ['character_avatar', 'character_styling', 'character_look_composite', 'set_image', 'location_image', 'prop_image', 'storyboard_shot', 'production_shot', 'production_image', 'production_style_reference', 'production_video', 'shot_video', 'video_last_frame', 'video_preview_frame', 'reference_audio'],
   }).notNull(),
   // The storage object key is the asset id itself (see src/storage/).
   mimeType: text('mimeType').notNull(),
   width: integer('width'),
   height: integer('height'),
+  sourceVideoAssetId: text('sourceVideoAssetId').references((): AnySQLiteColumn => assets.id, { onDelete: 'set null' }),
   createdAt: integer('createdAt').notNull(),
-})
+}, (t) => [index('assets_source_video_idx').on(t.sourceVideoAssetId)])
 
 export const entityImageVersions = sqliteTable('entity_image_versions', {
   sequence: integer('sequence').primaryKey({ autoIncrement: true }),

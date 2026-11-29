@@ -1,5 +1,5 @@
 import { createVideoGenComposerFromEnv, type PromptComposer } from './compose.js'
-import { extractLastFrame } from './frames.js'
+import { extractLastFrame, type PreviewFrameExtractor } from './frames.js'
 import { createKlingVideoProvider } from './providers/kling.js'
 import { createMiniMaxVideoProvider } from './providers/minimax.js'
 import { createSeedanceVideoProvider } from './providers/seedance.js'
@@ -26,6 +26,7 @@ export type VideoGenEnvConfig = {
    * the same when omitted). Injectable so tests never spawn ffmpeg.
    */
   frameExtractor?: (video: Buffer) => Promise<Buffer | null>
+  previewFrameExtractor?: PreviewFrameExtractor
   /** Metadata probe for reference media capability checks; defaults to ffprobe. */
   mediaProbe?: VideoGenMediaProbe
 }

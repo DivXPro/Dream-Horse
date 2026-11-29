@@ -3,16 +3,17 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterAll, beforeAll, describe, expect, test } from 'vitest'
 import type { FastifyInstance } from 'fastify'
+import { videoGenJobs } from '../src/db/schema.js'
 import { buildServer } from '../src/server.js'
 import { parseVideoBrief } from '../src/videogen/service.js'
 import { createLocalObjectStorage } from '../src/storage/local.js'
-import { isAssetType } from '../src/storage/assets.js'
+import { isAssetType, storeAsset } from '../src/storage/assets.js'
 import type { VideoGenProvider, VideoGenRequest } from '../src/videogen/types.js'
 import { VideoGenError } from '../src/videogen/errors.js'
 import { createKlingVideoProvider } from '../src/videogen/providers/kling.js'
 import { registerTestDramas } from './fixtures/register-dramas.js'
 
-const DRAMA_IDS = ['w-degrade', 'w-list', 'w-nothing', 'w-roll', 'w-tier', 'w-rejected-shoot', 'w1', 'wf', 'wp', 'wr']
+const DRAMA_IDS = ['w-degrade', 'w-list', 'w-nothing', 'w-roll', 'w-previews', 'w-tier', 'w-rejected-shoot', 'w1', 'wf', 'wp', 'wr']
 
 // Tiny mp4-ish payload (content doesn't matter; the service stores bytes as-is)
 const TINY_MP4 = Buffer.from('00000018667479706d703432', 'hex')
@@ -174,7 +175,10 @@ describe('video-gen routes', () => {
     app = await buildServer({
       dbPath: ':memory:',
       assetStorage: createLocalObjectStorage(dir),
-      videoGen: { providers, defaultProvider: 'fake-vid', frameExtractor: async () => null },
+      videoGen: {
+        providers, defaultProvider: 'fake-vid', frameExtractor: async () => null,
+        previewFrameExtractor: async (_video, positions) => positions.map((position) => Buffer.from(String(position))),
+      },
     })
     await registerTestDramas(app, DRAMA_IDS)
   })
@@ -726,6 +730,99 @@ describe('video-gen routes', () => {
     })
     expect(res.statusCode).toBe(400)
     expect(res.json().error.message).toContain('asset_nope')
+  })
+
+  test('roll previews include the latest playable version per roll beyond the recent jobs limit', async () => {
+    const insert = (id: string, requestJson: object, createdAt: number, dramaId = 'w-previews') => ({
+      id, dramaId, provider: 'fake-vid', status: 'succeeded' as const, requestJson,
+      assetIdsJson: [`video_${id}`], lastFrameAssetId: `still_${id}`, createdAt, updatedAt: createdAt,
+    })
+    await app.db.insert(videoGenJobs).values([
+      insert('first', { rollId: 'proll_a' }, 1),
+      insert('latest', { rollId: 'proll_a' }, 2),
+      { ...insert('failed', { rollId: 'proll_a' }, 3), status: 'failed' },
+      insert('legacy', { sceneId: 'scene_001' }, 4),
+      insert('foreign', { rollId: 'proll_a' }, 5, 'w-list'),
+      ...Array.from({ length: 101 }, (_, index) =>
+        insert(`shot_${index}`, { shotId: `shot_${index}` }, index + 10)),
+    ])
+
+    const response = await app.inject({ method: 'GET', url: '/api/dramas/w-previews/video-gen/roll-previews' })
+    expect(response.statusCode).toBe(200)
+    expect(response.json().previews).toEqual([
+      { sceneId: 'scene_001', jobId: 'legacy', videoAssetId: 'video_legacy', lastFrameAssetId: 'still_legacy', createdAt: 4 },
+      { rollId: 'proll_a', jobId: 'latest', videoAssetId: 'video_latest', lastFrameAssetId: 'still_latest', createdAt: 2 },
+    ])
+  })
+
+  test('filmstrip samples are ordered, evenly spaced and reused across card widths', async () => {
+    const dramaId = 'w-previews'
+    const { assetId } = await storeAsset(app, { dramaId, type: 'shot_video', buffer: TINY_MP4, mimeType: 'video/mp4' })
+    const url = `/api/dramas/${dramaId}/video-gen/preview-frames/${assetId}`
+    const load = (count: number) => app.inject({ method: 'GET', url: `${url}?count=${count}` })
+
+    const single = await load(1)
+    expect(single.statusCode).toBe(200)
+    const full = await load(6)
+    expect(full.statusCode).toBe(200)
+    const ids: string[] = full.json().frameAssetIds
+    expect(new Set(ids).size).toBe(6)
+    const samples = await Promise.all(ids.map((id) => app.storage.get(id)))
+    expect(samples.map((sample) => Number(sample?.toString()))).toEqual([0.1, 0.26, 0.42, 0.58, 0.74, 0.9])
+    expect((await load(1)).json()).toEqual(single.json())
+    expect((await load(2)).json().frameAssetIds).toEqual([ids[0], ids[5]])
+    expect((await load(7)).statusCode).toBe(400)
+    const foreignUrl = url.replace('w-previews', 'w-list')
+    expect((await app.inject({ method: 'GET', url: `${foreignUrl}?count=1` })).statusCode).toBe(404)
+
+    expect((await app.inject({ method: 'DELETE', url: `/api/dramas/${dramaId}/assets/${assetId}` })).statusCode).toBe(204)
+    for (const id of [...ids, ...single.json().frameAssetIds]) {
+      expect(await app.storage.get(id)).toBeNull()
+    }
+  })
+
+  test('deleting a video version reaps its frames after the last job reference is removed', async () => {
+    const dramaId = 'w-previews'
+    const { assetId } = await storeAsset(app, { dramaId, type: 'shot_video', buffer: TINY_MP4, mimeType: 'video/mp4' })
+    const base = `/api/dramas/${dramaId}`
+    await app.db.insert(videoGenJobs).values(['preview-delete-first', 'preview-delete-last'].map((id) => ({
+      id, dramaId, provider: 'fake-vid', status: 'succeeded' as const,
+      requestJson: { rollId: 'proll_delete' }, assetIdsJson: [assetId], createdAt: 8, updatedAt: 8,
+    })))
+    const create = await app.inject({
+      method: 'GET', url: `${base}/video-gen/preview-frames/${assetId}?count=2`,
+    })
+    expect(create.statusCode).toBe(200)
+    const frameIds: string[] = create.json().frameAssetIds
+    const removeJob = (id: string) => app.inject({ method: 'DELETE', url: `${base}/video-gen/jobs/${id}` })
+    const getAsset = (id: string) => app.inject({ method: 'GET', url: `${base}/assets/${id}` })
+    expect((await app.inject({ method: 'DELETE', url: `${base}/assets/${assetId}` })).statusCode).toBe(409)
+    expect((await app.inject({ method: 'DELETE', url: `${base}/assets/${frameIds[0]}` })).statusCode).toBe(409)
+    expect((await removeJob('preview-delete-first')).statusCode).toBe(204)
+    expect((await getAsset(frameIds[0]!)).statusCode).toBe(200)
+    expect((await removeJob('preview-delete-last')).statusCode).toBe(204)
+    for (const id of [assetId, ...frameIds]) {
+      expect((await getAsset(id)).statusCode).toBe(404)
+      expect(await app.storage.get(id)).toBeNull()
+    }
+  })
+
+  test('deleting a video preserves a preview frame reused as a generation input', async () => {
+    const dramaId = 'w-previews'
+    const { assetId } = await storeAsset(app, { dramaId, type: 'shot_video', buffer: TINY_MP4, mimeType: 'video/mp4' })
+    const base = `/api/dramas/${dramaId}`
+    const create = await app.inject({ method: 'GET', url: `${base}/video-gen/preview-frames/${assetId}?count=2` })
+    expect(create.statusCode).toBe(200)
+    const [reused, unreferenced] = create.json().frameAssetIds as [string, string]
+    await app.db.insert(videoGenJobs).values({
+      id: 'preview-frame-reused', dramaId, provider: 'fake-vid', status: 'running',
+      requestJson: { firstFrameAssetId: reused }, createdAt: 9, updatedAt: 9,
+    })
+
+    expect((await app.inject({ method: 'DELETE', url: `${base}/assets/${assetId}` })).statusCode).toBe(204)
+    expect((await app.inject({ method: 'GET', url: `${base}/assets/${reused}` })).statusCode).toBe(200)
+    expect(await app.storage.get(reused)).not.toBeNull()
+    expect(await app.storage.get(unreferenced)).toBeNull()
   })
 
   test('jobs are drama-isolated and listed newest-first', async () => {

@@ -89,6 +89,13 @@ export type VideoGenJobDto = {
   updatedAt: number
 }
 
+export type RollVideoPreview = ({ rollId: string } | { sceneId: string }) & {
+  jobId: string
+  videoAssetId: string
+  lastFrameAssetId: string | null
+  createdAt: number
+}
+
 export type VideoGenCapabilitiesDto = {
   modes: Array<'text_to_video' | 'image_to_video'>
   aspectRatios: string[]
@@ -316,4 +323,32 @@ export async function listVideoJobs(
     `${base(baseUrl, dramaId)}/jobs?limit=${limit}`,
   )
   return payload.jobs
+}
+
+export async function listRollVideoPreviews(
+  baseUrl: string,
+  dramaId: string,
+  fetchFn: typeof fetch = fetch,
+): Promise<RollVideoPreview[]> {
+  const payload = await request<{ previews: RollVideoPreview[] }>(
+    fetchFn,
+    'GET',
+    `${base(baseUrl, dramaId)}/roll-previews`,
+  )
+  return payload.previews
+}
+
+export async function listVideoPreviewFrames(
+  baseUrl: string,
+  dramaId: string,
+  videoAssetId: string,
+  count: number,
+  fetchFn: typeof fetch = fetch,
+): Promise<string[]> {
+  const payload = await request<{ frameAssetIds: string[] }>(
+    fetchFn,
+    'GET',
+    `${base(baseUrl, dramaId)}/preview-frames/${encodeURIComponent(videoAssetId)}?count=${count}`,
+  )
+  return payload.frameAssetIds
 }

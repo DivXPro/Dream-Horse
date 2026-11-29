@@ -120,6 +120,13 @@ test('upgrading a database seeds the occupied image slots and skips invalid lega
   journal.entries = journal.entries.filter(({ idx }) => idx < 46)
   writeFileSync(journalPath, JSON.stringify(journal))
   const path = join(tmp, 'legacy.db')
+  const legacyAssets = sqliteTable('assets', {
+    id: text('id').notNull(),
+    dramaId: text('dramaId').notNull(),
+    type: text('type').notNull(),
+    mimeType: text('mimeType').notNull(),
+    createdAt: integer('createdAt').notNull(),
+  })
   const db = createDb(path, legacy)
   try {
     const row = { dramaId: 'legacy', name: 'Test', createdAt: 1, updatedAt: 1 }
@@ -127,8 +134,8 @@ test('upgrading a database seeds the occupied image slots and skips invalid lega
       id: text('id'), userId: text('userId'), name: text('name'), createdAt: integer('createdAt'),
     })
     await db.insert(legacyDramas).values({ id: 'legacy', userId: 'owner', name: 'Test', createdAt: 1 })
-    await db.insert(assets).values(['avatar', 'look', 'three', 'scout', 'top', 'multi', 'prop', 'foreign'].map((id) => ({
-      id, dramaId: id === 'foreign' ? 'other' : 'legacy', type: 'set_image' as const, mimeType: 'image/png', createdAt: 1,
+    await db.insert(legacyAssets).values(['avatar', 'look', 'three', 'scout', 'top', 'multi', 'prop', 'foreign'].map((id) => ({
+      id, dramaId: id === 'foreign' ? 'other' : 'legacy', type: 'set_image', mimeType: 'image/png', createdAt: 1,
     })))
     await db.insert(characters).values({ ...row, id: 'c', avatarAssetId: 'avatar', color: 'slate' })
     await syncDefaultLook(db, { dramaId: 'legacy', characterId: 'c', stylingNote: null, referenceAssetId: 'look', threeViewAssetId: 'three', createdAt: 1 })
@@ -145,7 +152,7 @@ test('upgrading a database seeds the occupied image slots and skips invalid lega
   writeFileSync(journalPath, JSON.stringify(nextJournal))
   const version46 = createDb(path, legacy)
   try {
-    await version46.insert(assets).values({ id: 'old-upload', dramaId: 'legacy', type: 'prop_image', mimeType: 'image/png', createdAt: 0 })
+    await version46.insert(legacyAssets).values({ id: 'old-upload', dramaId: 'legacy', type: 'prop_image', mimeType: 'image/png', createdAt: 0 })
     const versions46 = sqliteTable('entity_image_versions', {
       dramaId: text('dramaId'), userId: text('userId'), entityId: text('entityId'), slot: text('slot'), assetId: text('assetId'),
     })

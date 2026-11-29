@@ -63,6 +63,13 @@ export type JobDto = {
   updatedAt: number
 }
 
+type RollVideoPreview = ({ rollId: string } | { sceneId: string }) & {
+  jobId: string
+  videoAssetId: string
+  lastFrameAssetId: string | null
+  createdAt: number
+}
+
 function toDto(row: JobRow): JobDto {
   const failed = row.status === 'failed'
   return {
@@ -2133,6 +2140,37 @@ export class VideoGenService implements GenJobAdvancer {
       },
     )
     return synced.map(toDto)
+  }
+
+  async listRollPreviews(dramaId: string): Promise<RollVideoPreview[]> {
+    const rows = await this.deps.db
+      .select({
+        jobId: videoGenJobs.id,
+        request: videoGenJobs.requestJson,
+        assetIds: videoGenJobs.assetIdsJson,
+        lastFrameAssetId: videoGenJobs.lastFrameAssetId,
+        createdAt: videoGenJobs.createdAt,
+      })
+      .from(videoGenJobs)
+      .where(and(eq(videoGenJobs.dramaId, dramaId), eq(videoGenJobs.status, 'succeeded')))
+      .orderBy(desc(videoGenJobs.createdAt), desc(videoGenJobs.id))
+    const previews = new Map<string, RollVideoPreview>()
+    for (const row of rows) {
+      const request = row.request as PersistedRequest | null
+      const videoAssetId = Array.isArray(row.assetIds) ? row.assetIds[0] : undefined
+      if (!request || request.shotId || typeof videoAssetId !== 'string') continue
+      const { rollId, sceneId } = request
+      const key = rollId ? `roll:${rollId}` : sceneId ? `scene:${sceneId}` : null
+      if (!key || previews.has(key)) continue
+      previews.set(key, {
+        ...(rollId ? { rollId } : { sceneId: sceneId! }),
+        jobId: row.jobId,
+        videoAssetId,
+        lastFrameAssetId: row.lastFrameAssetId,
+        createdAt: row.createdAt,
+      })
+    }
+    return [...previews.values()]
   }
 
   async advanceRunningJobs(): Promise<number> {

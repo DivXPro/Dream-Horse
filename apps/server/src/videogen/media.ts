@@ -40,7 +40,7 @@ function parseDuration(value: string | undefined): number | undefined {
   return Number.isFinite(duration) && duration > 0 ? duration : undefined
 }
 
-function probeWithFfprobe(data: Buffer): Promise<VideoGenMediaMetadata | null> {
+export function probeWithFfprobe(input: Buffer | string): Promise<VideoGenMediaMetadata | null> {
   return new Promise((resolve) => {
     const proc = spawn(
       'ffprobe',
@@ -51,7 +51,7 @@ function probeWithFfprobe(data: Buffer): Promise<VideoGenMediaMetadata | null> {
         'format=duration:stream=codec_type,width,height,duration,avg_frame_rate,r_frame_rate',
         '-of',
         'json',
-        'pipe:0',
+        typeof input === 'string' ? input : 'pipe:0',
       ],
       { stdio: ['pipe', 'pipe', 'ignore'] },
     )
@@ -80,9 +80,7 @@ function probeWithFfprobe(data: Buffer): Promise<VideoGenMediaMetadata | null> {
         finish({
           ...(stream?.width !== undefined ? { width: stream.width } : {}),
           ...(stream?.height !== undefined ? { height: stream.height } : {}),
-          ...(parseDuration(parsed.format?.duration) ?? parseDuration(stream?.duration)
-            ? { durationSec: parseDuration(parsed.format?.duration) ?? parseDuration(stream?.duration)! }
-            : {}),
+          ...durationMetadata(stream?.duration, parsed.format?.duration, typeof input === 'string'),
           ...(parseRate(stream?.avg_frame_rate) ?? parseRate(stream?.r_frame_rate)
             ? { frameRate: parseRate(stream?.avg_frame_rate) ?? parseRate(stream?.r_frame_rate)! }
             : {}),
@@ -91,8 +89,15 @@ function probeWithFfprobe(data: Buffer): Promise<VideoGenMediaMetadata | null> {
         finish(null)
       }
     })
-    proc.stdin.end(data)
+    proc.stdin.end(typeof input === 'string' ? undefined : input)
   })
+}
+
+function durationMetadata(stream: string | undefined, format: string | undefined, preferStream: boolean) {
+  const durationSec = preferStream
+    ? parseDuration(stream) ?? parseDuration(format)
+    : parseDuration(format) ?? parseDuration(stream)
+  return durationSec === undefined ? {} : { durationSec }
 }
 
 /**
