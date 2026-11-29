@@ -53,7 +53,7 @@ const modules = [
 ] as const
 
 const emptySubscribe = () => () => {}
-const portalNavButton = 'flex size-10 items-center justify-center rounded-lg text-muted-foreground transition-colors not-aria-[current=page]:hover:bg-sidebar-accent not-aria-[current=page]:hover:text-foreground aria-[current=page]:bg-sidebar-accent aria-[current=page]:text-sidebar-accent-foreground'
+const portalNavButton = 'flex size-10 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-sidebar-accent hover:text-foreground aria-[current=page]:bg-sidebar-accent aria-[current=page]:text-foreground'
 
 function StageEditorSuspenseFallback({ onLoadingChange }: { onLoadingChange: (loading: boolean) => void }) {
   useLayoutEffect(() => onLoadingChange(true), [onLoadingChange])
@@ -268,10 +268,7 @@ export function AppShell({ onSelectDrama, stageLoadingTiming }: {
             className={portalNavButton}
             title={t('shell.nav.dramas')}
           >
-            <Folders
-              className="size-6"
-              weight={(route.name === 'home' || route.name === 'dramas' || !isPortal) ? 'fill' : 'light'}
-            />
+            <Folders className="size-6" weight="light" />
           </button>
           <button
             type="button"
@@ -281,7 +278,7 @@ export function AppShell({ onSelectDrama, stageLoadingTiming }: {
             className={portalNavButton}
             title={t('shell.nav.media')}
           >
-            <Images className="size-6" weight={route.name === 'media' ? 'fill' : 'light'} />
+            <Images className="size-6" weight="light" />
           </button>
           <button
             type="button"
@@ -291,10 +288,7 @@ export function AppShell({ onSelectDrama, stageLoadingTiming }: {
             className={portalNavButton}
             title={t('shell.nav.stage')}
           >
-            <Box
-              className="size-6"
-              weight={(route.name === 'stageGlobal' || route.name === 'stageEditor') ? 'fill' : 'light'}
-            />
+            <Box className="size-6" weight="light" />
           </button>
         </nav>
 
@@ -415,7 +409,7 @@ export function AppShell({ onSelectDrama, stageLoadingTiming }: {
                           active && 'font-medium text-foreground after:bg-foreground',
                         )}
                       >
-                        <Icon className="size-6" weight={active ? 'fill' : 'light'} />
+                        <Icon className="size-6" weight="light" />
                         {item.label}
                         {item.count !== undefined && <span className="text-xs text-muted-foreground">{item.count}</span>}
                       </button>
