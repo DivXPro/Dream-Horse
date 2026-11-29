@@ -30,8 +30,8 @@ test('block text style follows the --dl-* variables', async ({ page }) => {
 
   // The placeholder color variable reaches the empty-block hint pseudo-element.
   await insertBlock(page, 'insertAction')
-  const empty = page.locator('[data-block-type="action"].dl-block-empty').last()
-  await expect(empty).toBeVisible()
+  const empty = page.locator('[data-block-type="action"]').last().locator('..')
+  await expect(empty).toHaveClass(/dl-block-empty/)
   const hintColor = await empty.evaluate(
     (el) => getComputedStyle(el, '::before').color,
   )

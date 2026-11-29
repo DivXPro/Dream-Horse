@@ -1,54 +1,73 @@
 import { expect, test } from '@playwright/test'
 
-test('all block types share uniform vertical margins', async ({ page }) => {
+test('ordinary blocks share the vertical margins of the current layout', async ({ page }) => {
   await page.goto('/?scenario=feature-film')
 
-  const margins = await page.locator('[data-block-type]').evaluateAll((els) =>
-    els.map((el) => {
-      const style = getComputedStyle(el)
-      return {
-        type: el.getAttribute('data-block-type'),
-        marginTop: style.marginTop,
-        marginBottom: style.marginBottom,
-      }
-    }),
-  )
-  for (const { type, marginTop, marginBottom } of margins) {
-    // The scene heading is the one intentional exception (section spacing).
-    if (type === 'scene-heading') continue
-    expect({ type, marginTop, marginBottom }).toEqual({
-      type,
-      marginTop: '0px',
-      marginBottom: '0px',
-    })
+  const blocks = page.locator('[data-block-type]:not([data-block-type="scene-heading"])')
+  await expect(blocks.first()).toBeVisible()
+  for (const [format, margin] of [['hollywood', '1px'], ['asian', '0px']] as const) {
+    if (format === 'asian') {
+      await page.getByRole('button', { name: '切换为亚洲格式' }).click()
+      await expect(page.getByTestId('dl-script-editor')).toHaveClass(/dl-format-asian/)
+    }
+    const margins = await blocks.evaluateAll((elements) =>
+      elements.map((element) => {
+        const { marginTop, marginBottom } = getComputedStyle(element)
+        return { type: element.getAttribute('data-block-type'), marginTop, marginBottom }
+      }),
+    )
+    for (const { type, marginTop, marginBottom } of margins) {
+      expect({ marginTop, marginBottom }, `${format} ${type}`).toEqual({
+        marginTop: margin,
+        marginBottom: margin,
+      })
+    }
   }
 })
 
-test('an empty parenthetical renders （）on a single line and stays editable', async ({
-  page,
-}) => {
-  await page.goto('/?scenario=feature-film')
+for (const [format, opening, closing] of [['hollywood', '(', ')'], ['asian', '（', '）']] as const) {
+  test(`an empty ${format} parenthetical wraps its hint in a single pair of brackets`, async ({ page }) => {
+    await page.goto('/?scenario=feature-film')
+    if (format === 'asian') {
+      await page.getByRole('button', { name: '切换为亚洲格式' }).click()
+      await expect(page.getByTestId('dl-script-editor')).toHaveClass(/dl-format-asian/)
+    }
 
-  const paren = page.locator('[data-block-type="parenthetical"]').first()
-  await expect(paren).toHaveText('低声')
+    const paren = page.locator('[data-block-type="parenthetical"]').first()
+    const wrapper = paren.locator('..')
+    await expect(paren).toHaveText('低声')
+    await paren.click({ clickCount: 3 })
+    await page.keyboard.press('Backspace')
+    await expect(paren).toHaveText('')
+    await expect(wrapper).toHaveClass(/dl-block-empty/)
+    expect(await wrapper.evaluate((element) => element.getBoundingClientRect().height)).toBeLessThan(40)
 
-  // Clear the block: triple-click selects the paragraph text, Backspace
-  // empties it (the block keeps its parenthetical type).
-  await paren.click({ clickCount: 3 })
-  await page.keyboard.press('Backspace')
-  await expect(paren).toHaveText('')
+    const hint = () => wrapper.evaluate((element) => {
+      const style = getComputedStyle(element, '::before')
+      return { content: style.content, visibility: style.visibility }
+    })
+    const brackets = () => paren.evaluate((element) => {
+      const before = getComputedStyle(element, '::before')
+      const after = getComputedStyle(element, '::after')
+      return [before, after].map(({ content, visibility }) => ({ content, visibility }))
+    })
+    expect(await hint()).toEqual({
+      content: `"${opening}补一句语气，按 Tab 可以切换格式${closing}"`,
+      visibility: 'visible',
+    })
+    expect((await brackets()).map(({ visibility }) => visibility)).toEqual(['hidden', 'hidden'])
 
-  // One text line tall (line-height 1.8 × 16px), not two.
-  const height = await paren.evaluate((el) => el.getBoundingClientRect().height)
-  expect(height).toBeLessThan(40)
+    await page.locator('h1').click()
+    expect((await hint()).visibility).toBe('hidden')
+    expect(await brackets()).toEqual([
+      { content: `"${opening}"`, visibility: 'visible' },
+      { content: `"${closing}"`, visibility: 'visible' },
+    ])
 
-  // The brackets hug the complete gray hint, including its keyboard tip.
-  const pseudo = (p: string) => paren.evaluate((el, ps) => getComputedStyle(el, ps).content, p)
-  expect(await pseudo('::before')).toBe('"(补一句语气，按 Tab 可以切换格式"')
-  expect(await pseudo('::after')).toBe('")"')
-
-  // Still editable: typing lands inside the brackets.
-  await paren.click()
-  await page.keyboard.type('耳语')
-  await expect(paren).toHaveText('耳语')
-})
+    await paren.click()
+    await page.keyboard.type('耳语')
+    await expect(paren).toHaveText('耳语')
+    await expect(wrapper).not.toHaveClass(/dl-block-empty/)
+    expect((await brackets()).map(({ visibility }) => visibility)).toEqual(['visible', 'visible'])
+  })
+}

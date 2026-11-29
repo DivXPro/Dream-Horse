@@ -13,7 +13,7 @@ test('the paper sheet renders the registered pattern background', async ({ page 
       borderRadius: style.borderRadius,
     }
   })
-  expect(backgroundImage).toContain('data:image/svg')
+  expect(decodeURIComponent(backgroundImage)).toContain('<circle')
   expect(backgroundColor).toBe('rgb(253, 253, 251)')
   expect(borderRadius).toBe('10px')
 
@@ -40,7 +40,7 @@ test('the desk stays distinct from the paper in light and dark themes', async ({
       }
     })
 
-  expect(await colors()).toEqual({ desk: 'rgba(0, 0, 0, 0)', paper: 'rgb(250, 250, 248)' })
+  expect(await colors()).toEqual({ desk: 'rgba(0, 0, 0, 0)', paper: 'rgb(253, 253, 251)' })
   await page.evaluate(() => document.documentElement.classList.add('dark'))
   expect(await colors()).toEqual({ desk: 'rgb(22, 22, 22)', paper: 'rgb(35, 35, 35)' })
 })

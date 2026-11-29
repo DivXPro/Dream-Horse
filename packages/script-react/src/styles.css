@@ -575,15 +575,22 @@
 .ProseMirror:focus .dl-block-empty::after {
   visibility: visible;
 }
-/* Empty parenthetical: merge the hint INTO the opening bracket so the
-   brackets hug the full placeholder text. 节点装饰落在 flow-root wrapper
-   上(.dl-block-empty),同时带上块类型(data-empty-block-type),避免使用
-   依赖后代的 :has()。 */
+/* The empty parenthetical hint draws both brackets on the flow-root wrapper.
+   Hide the paragraph's duplicate pair while the hint is visible. */
+.dl-block-empty[data-empty-block-type='parenthetical']::before {
+  font-style: italic;
+}
 .dl-format-hollywood .dl-block-empty[data-empty-block-type='parenthetical']::before {
-  content: '(' attr(data-placeholder);
+  content: '(' attr(data-placeholder) ')';
+  width: 100%;
+  text-align: center;
 }
 .dl-format-asian .dl-block-empty[data-empty-block-type='parenthetical']::before {
-  content: '（' attr(data-placeholder);
+  content: '（' attr(data-placeholder) '）';
+}
+.ProseMirror:focus .dl-block-empty[data-empty-block-type='parenthetical'] > [data-block-type='parenthetical']::before,
+.ProseMirror:focus .dl-block-empty[data-empty-block-type='parenthetical'] > [data-block-type='parenthetical']::after {
+  visibility: hidden;
 }
 /* The placeholder lives on the flow-root wrapper, outside the action and
    dialogue blocks' 2em text indent. Match that indent so the hint starts

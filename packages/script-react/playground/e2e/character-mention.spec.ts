@@ -5,8 +5,7 @@ test('@ mention filters characters and Enter commits the match', async ({ page }
 
   const action = page.locator('p[data-block-type="action"]').first()
   await action.click()
-  await page.keyboard.press('End')
-  await page.keyboard.type('@林')
+  await page.keyboard.type(' @林')
 
   const popup = page.locator('.dl-mention-popup')
   await expect(popup).toBeVisible()
@@ -39,8 +38,7 @@ test('@ mention tag survives persistence and a reload', async ({ page }) => {
 
   const action = page.locator('p[data-block-type="action"]').first()
   await action.click()
-  await page.keyboard.press('End')
-  await page.keyboard.type('@林')
+  await page.keyboard.type(' @林')
   await expect(page.locator('.dl-mention-popup')).toBeVisible()
   await page.keyboard.press('Enter')
   await expect(action.locator('.dl-character-mention')).toHaveText('林萧')
@@ -64,7 +62,6 @@ test('@ mention stays plain text for email-like input and no-match Enter', async
   // Email guard: a local-part char before @ never opens the popup.
   const action = page.locator('p[data-block-type="action"]').first()
   await action.click()
-  await page.keyboard.press('End')
   await page.keyboard.type(' someone@example')
   await expect(page.locator('.dl-mention-popup')).toHaveCount(0)
   await expect(action).toContainText('someone@example')
@@ -72,26 +69,25 @@ test('@ mention stays plain text for email-like input and no-match Enter', async
   // No match + Enter: the typed text stays plain, no tag is created.
   const secondAction = page.locator('p[data-block-type="action"]').nth(1)
   await secondAction.click()
-  await page.keyboard.press('End')
-  await page.keyboard.type('@没人')
+  await page.keyboard.type(' @没人')
   const popup = page.locator('.dl-mention-popup')
   await expect(popup).toBeVisible()
-  await expect(popup).toContainText('无匹配角色')
+  await expect(popup).toContainText('无匹配实体，回车按原文录入')
+  const blockCount = await page.locator('[data-block-type]').count()
   await page.keyboard.press('Enter')
   await expect(popup).toBeHidden()
   await expect(secondAction).toContainText('@没人')
   await expect(secondAction.locator('.dl-character-mention')).toHaveCount(0)
+  await expect(page.locator('[data-block-type]')).toHaveCount(blockCount)
 })
 
 test('hovering a mention tag shows the default character card', async ({ page }) => {
   await page.goto('/?scenario=feature-film')
 
-  // Create a mention tag first (plain @ flow).
   const action = page.locator('p[data-block-type="action"]').first()
   await action.click()
-  await page.keyboard.press('End')
-  await page.keyboard.type('@林')
-  await page.locator('.dl-mention-popup').waitFor()
+  await page.keyboard.type(' @林')
+  await expect(page.locator('.dl-mention-popup').getByRole('option', { name: '林萧' })).toBeVisible()
   await page.keyboard.press('Enter')
   const tag = action.locator('.dl-character-mention')
   await expect(tag).toHaveText('林萧')

@@ -10,20 +10,22 @@ test('empty prose blocks render a placeholder that typing clears', async ({ page
 
   // Command-inserted blocks start empty and show their gray hint text.
   await insertBlock(page, 'insertAction')
-  const action = page.locator('[data-block-type="action"].dl-block-empty').last()
-  await expect(action).toBeVisible()
-  expect(await placeholderContent(action)).toBe('"写点画面，按 Tab 可以切换格式"')
+  const action = page.locator('[data-block-type="action"]').last()
+  const actionWrapper = action.locator('..')
+  await expect(actionWrapper).toHaveClass(/dl-block-empty/)
+  expect(await placeholderContent(actionWrapper)).toBe('"写点画面，按 Tab 可以切换格式"')
 
   await insertBlock(page, 'insertSubtitle')
-  const subtitle = page.locator('[data-block-type="subtitle"].dl-block-empty').last()
-  await expect(subtitle).toBeVisible()
-  expect(await placeholderContent(subtitle)).toBe('"写下屏幕上的字，按 Tab 可以切换格式"')
+  const subtitle = page.locator('[data-block-type="subtitle"]').last()
+  const subtitleWrapper = subtitle.locator('..')
+  await expect(subtitleWrapper).toHaveClass(/dl-block-empty/)
+  expect(await placeholderContent(subtitleWrapper)).toBe('"写下屏幕上的字，按 Tab 可以切换格式"')
 
   // Typing into the block drops the placeholder (the doc holds real text now).
   await subtitle.click()
   await page.keyboard.type('三年后。')
-  await expect(page.locator('[data-block-type="subtitle"].dl-block-empty')).toHaveCount(0)
-  await expect(page.locator('[data-block-type="subtitle"]').last()).toHaveText('三年后。')
+  await expect(subtitleWrapper).not.toHaveClass(/dl-block-empty/)
+  await expect(subtitle).toHaveText('三年后。')
 })
 
 test('placeholder follows focus and stays close to the paper color in both themes', async ({
@@ -35,18 +37,19 @@ test('placeholder follows focus and stays close to the paper color in both theme
 
   const action = page.locator('[data-block-type="action"]').last()
   const subtitle = page.locator('[data-block-type="subtitle"]').last()
-  await expect(action).not.toHaveClass(/dl-block-empty/)
-  await expect(subtitle).toHaveClass(/dl-block-empty/)
+  const subtitleWrapper = subtitle.locator('..')
+  await expect(action.locator('..')).not.toHaveClass(/dl-block-empty/)
+  await expect(subtitleWrapper).toHaveClass(/dl-block-empty/)
 
   const placeholderStyle = () =>
-    subtitle.evaluate((el) => {
+    subtitleWrapper.evaluate((el) => {
       const style = getComputedStyle(el, '::before')
       return { visibility: style.visibility, color: style.color }
     })
   await subtitle.click()
   expect(await placeholderStyle()).toEqual({
     visibility: 'visible',
-    color: 'color(srgb 0.713333 0.716863 0.710196)',
+    color: 'color(srgb 0.721569 0.725098 0.718431)',
   })
 
   await page.evaluate(() => {
