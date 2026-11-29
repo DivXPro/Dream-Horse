@@ -214,7 +214,7 @@ test('clicking after a right-aligned transition label places the caret at its ta
   const transition = page.locator('[data-block-type="transition"]').last()
   const formatted = transition.locator('.dl-transition-formatted')
   await expect(formatted).toBeVisible()
-  await transition.scrollIntoViewIfNeeded()
+  await transition.locator('.dl-transition-tail').scrollIntoViewIfNeeded()
   const box = await formatted.boundingBox()
   expect(box).not.toBeNull()
   // The label is right-aligned, so the caret tail lives past the text in the

@@ -4,6 +4,7 @@ import { insertBlock } from './test-hooks.js'
 
 /** Drag across an element from near its left edge to near its right edge. */
 async function dragAcross(page: Page, target: Locator): Promise<void> {
+  await target.scrollIntoViewIfNeeded()
   const box = await target.boundingBox()
   expect(box).not.toBeNull()
   await page.mouse.move(box!.x + 3, box!.y + box!.height / 2)
@@ -157,8 +158,8 @@ test('dragging from a transition tail selects the previous block and the transit
   })
   await insertBlock(page, 'insertTransition')
   const transition = page.locator('[data-block-type="transition"]').last()
-  await transition.scrollIntoViewIfNeeded()
   const tail = transition.locator('.dl-transition-tail')
+  await tail.scrollIntoViewIfNeeded()
   const formatted = transition.locator('.dl-transition-formatted')
   const label = (await formatted.innerText()).trim()
   const tailBox = await tail.boundingBox()

@@ -133,15 +133,17 @@ test('subtitle blocks are bold and centered (laper.ai typography)', async ({ pag
 
 test('notes render in a 60%-alpha body color (laper.ai typography)', async ({ page }) => {
   await page.goto('/?scenario=feature-film')
-  // The demo script has no note block; convert an action into one via the
-  // format panel instead of adding toolbar surface.
   const action = page.locator('[data-block-type="action"]').first()
-  await action.click({ clickCount: 3 })
+  const text = await action.innerText()
+  await action.hover()
+  const grip = page.getByTestId('dl-block-drag-handle')
+  await expect(grip).toHaveAttribute('data-visible', 'true')
+  await grip.click()
   const panel = page.getByTestId('dl-format-panel')
-  await panel.getByRole('button', { name: '旁注' }).click()
+  await panel.getByRole('menuitemradio', { name: '旁注' }).click()
 
   const note = page.locator('[data-block-type="note"]').first()
   await expect(note).toBeVisible()
-  const color = await note.evaluate((el) => getComputedStyle(el).color)
-  expect(color).toBe('rgba(23, 26, 25, 0.6)')
+  await expect(note).toHaveText(text)
+  await expect(note).toHaveCSS('color', 'rgba(23, 26, 25, 0.6)')
 })
