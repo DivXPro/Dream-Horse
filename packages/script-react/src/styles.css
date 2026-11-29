@@ -680,12 +680,9 @@
 }
 
 .dl-structured-caret {
-  display: inline-block;
-  width: 0;
-  height: 1.375em;
+  display: inline;
   margin-left: -1px;
   border-left: 1px solid var(--prosemirror-virtual-cursor-color, var(--dl-text-color, #171a19));
-  vertical-align: text-bottom;
   pointer-events: none;
   user-select: none;
   visibility: hidden;

@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test'
+import type { Editor } from '@tiptap/core'
 import { insertBlock } from './test-hooks.js'
 
 test('a blank cue renders a placeholder segment and picking a character applies it', async ({
@@ -39,22 +40,18 @@ test('a blank cue renders a placeholder segment and picking a character applies 
 
 test("a consecutive cue by the same character shows (CONT'D) / （续）", async ({ page }) => {
   await page.goto('/?scenario=feature-film')
-  // Let the editor's initial selection/focus settle before positioning the
-  // caret in a specific dialogue; otherwise the initial selection can win the
-  // race and Enter appends at the end of the document instead.
-  await page.locator('[data-block-type]').first().waitFor()
-  await page.waitForTimeout(150)
 
   // Enter at the end of 林萧's dialogue appends a blank cue below it.
   const dialogue = page.locator('[data-block-type="dialogue"]').first()
-  await dialogue.click()
-  await page.keyboard.press('End')
+  await dialogue.evaluate((element) => {
+    const { editor } = element.closest('.tiptap') as HTMLElement & { editor: Editor }
+    editor.view.focus()
+    editor.commands.setTextSelection(editor.view.posAtDOM(element, element.childNodes.length))
+  })
   await page.keyboard.press('Enter')
 
-  // The new cue is the first cue after the dialogue we appended below. Use
-  // document order rather than a global nth index, which is sensitive to the
-  // rest of the fixture.
-  const newCue = dialogue.locator('xpath=following::*[@data-block-type="character-cue"][1]')
+  const newCue = dialogue.locator('xpath=../following-sibling::*[1]/*')
+  await expect(newCue).toHaveAttribute('data-block-type', 'character-cue')
   // The fresh cue auto-opens its character picker (see auto-edit), with the
   // search input focused for immediate typing.
   await expect(page.locator('.dl-option-popup').first()).toBeVisible()
