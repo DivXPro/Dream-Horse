@@ -3155,7 +3155,7 @@ describe('ProductionView 开拍链路(按卷)', () => {
       aspectRatio: '1:1',
       size: { width: 1024, height: 1024 },
     })
-    expect(imageB.brief).not.toHaveProperty('artStyle')
+    expect((imageB.brief as { artStyle?: string }).artStyle).toBe('')
     const videoB = calls.find((call) => call.body?.rollId === rollB.id)!.body!
     expect(videoB).toMatchObject({
       aspectRatio: '1:1',
@@ -3163,7 +3163,7 @@ describe('ProductionView 开拍链路(按卷)', () => {
       model: 'doubao-seedance-2-5-260628',
     })
     expect(videoB).not.toHaveProperty('productionLevel')
-    expect(videoB).not.toHaveProperty('artStyle')
+    expect((videoB as { artStyle?: string }).artStyle).toBe('')
     expect(videoB.brief).not.toHaveProperty('artStyle')
     expect(videoB.prompt).not.toContain('写实电影')
     expect(imageB.referenceAssetIds ?? []).not.toContain('asset_retro_style')
@@ -3302,8 +3302,8 @@ describe('ProductionView 开拍链路(按卷)', () => {
       expect(calls.some((call) => (call.url.includes('/video-gen/jobs') || call.url.includes('/video-gen/agent-jobs')) && call.body)).toBe(true)
     })
     const body = calls.find((call) => (call.url.includes('/video-gen/jobs') || call.url.includes('/video-gen/agent-jobs')) && call.body)!.body!
-    expect(body.artStyle).toBe('国风三维动画')
-    expect((body.brief as { artStyle?: string }).artStyle).toBe('国风三维动画')
+    expect(body.artStyle).toBe('tang3d')
+    expect((body.brief as { artStyle?: string }).artStyle).toBe('tang3d')
     expect(body.referenceImageAssetIds).toEqual([])
   })
 
