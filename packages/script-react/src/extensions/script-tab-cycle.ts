@@ -283,7 +283,7 @@ export const ScriptTabCycleExtension = () =>
           },
         cycleBlockType:
           () =>
-          ({ state, chain }: CommandProps) => {
+          ({ state, chain, editor, view, dispatch }: CommandProps) => {
             const { $from } = state.selection
             if ($from.depth < 1) return false
             const node = $from.node(1)
@@ -328,7 +328,7 @@ export const ScriptTabCycleExtension = () =>
 
             // 同上:无 blockId 的源块(粘贴/拖入)转换前补发。
             const blockId = (node.attrs.blockId as string | null) ?? createId('block')
-            return chain()
+            const converted = chain()
               .command(({ tr, state }) => {
                 const pos = $from.before(1)
                 tr.setNodeMarkup(pos, state.schema.nodes[target], defaultAttrsForType(target, blockId))
@@ -349,8 +349,20 @@ export const ScriptTabCycleExtension = () =>
                 if (STRUCTURED_TARGETS.has(target)) tagAutoEditBlock(tr, blockId)
                 return true
               })
-              .focus()
               .run()
+
+            if (converted && dispatch && !view.hasFocus()) {
+              const ownerDocument = view.dom.ownerDocument
+              const previousFocus = ownerDocument.activeElement
+              queueMicrotask(() => {
+                if (editor.isDestroyed) return
+                const activeElement = ownerDocument.activeElement
+                if (activeElement !== ownerDocument.body && activeElement !== previousFocus) return
+                view.focus()
+                editor.commands.scrollIntoView()
+              })
+            }
+            return converted
           },
       }
     },

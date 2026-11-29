@@ -1,6 +1,6 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { act } from 'react'
-import { fireEvent } from '@testing-library/react'
+import { fireEvent, waitFor } from '@testing-library/react'
 import {
   createMemoryEntityDictionary,
   createDramaSession,
@@ -11,7 +11,7 @@ import { createScriptEditor } from '../index.js'
 
 const nextTick = () => new Promise((resolve) => setTimeout(resolve, 0))
 
-function createEditor() {
+function createEditor(element = document.createElement('div')) {
   const session = createDramaSession(seedFeatureFilm())
   const dictionary = createMemoryEntityDictionary(seedFeatureFilmEntities())
   return createScriptEditor({
@@ -19,7 +19,7 @@ function createEditor() {
     episodeId: 'episode_001',
     format: 'hollywood',
     dictionary,
-    element: document.createElement('div'),
+    element,
   })
 }
 
@@ -110,5 +110,49 @@ describe('Tab inside an open option popup', () => {
     await nextTick()
     expect(document.body.querySelector('.dl-option-popup')).toBeNull()
     editor.destroy()
+  })
+
+  it('opens the transition picker when the next Tab arrives before an animation frame', async () => {
+    const container = document.body.appendChild(document.createElement('div'))
+    const editor = createEditor(container)
+    try {
+      await nextTick()
+      act(() => {
+        const insertPos = editor.state.doc.content.size
+        editor.commands.insertContentAt(insertPos, {
+          type: 'action',
+          attrs: { blockId: 'block_blank' },
+        })
+        editor.commands.setTextSelection(insertPos + 1)
+        editor.view.focus()
+        fireEvent.keyDown(editor.view.dom, { key: 'Tab' })
+      })
+      const search = await waitFor(() => {
+        const input = document.querySelector('.dl-option-popup .dl-entity-combobox-input')
+        expect(input).toHaveFocus()
+        return input!
+      })
+
+      vi.useFakeTimers({ toFake: ['requestAnimationFrame', 'cancelAnimationFrame'] })
+      try {
+        await act(async () => {
+          fireEvent.keyDown(search, { key: 'Tab' })
+        })
+        expect(editor.state.selection.$from.parent.type.name).toBe('action')
+        act(() => {
+          fireEvent.keyDown(document.activeElement!, { key: 'Tab' })
+        })
+        expect(editor.state.selection.$from.parent.type.name).toBe('transition')
+      } finally {
+        vi.useRealTimers()
+      }
+
+      await waitFor(() => {
+        expect(document.querySelector('.dl-option-popup [data-option-value="cut-to"]')).toBeVisible()
+      })
+    } finally {
+      editor.destroy()
+      container.remove()
+    }
   })
 })
