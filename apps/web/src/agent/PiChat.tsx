@@ -30,6 +30,7 @@ import { GenerationQueue } from '../components/GenerationQueue.js'
 export function PiChat({ stageLauncher }: { stageLauncher?: HTMLElement | null | undefined } = {}) {
   const runtime = useAppRuntime()
   const { route } = useHashRoute()
+  const settingsOpen = route.name === 'settings'
   const panelId = useId()
   const panelRef = useRef<HTMLDivElement>(null)
   const launcherRef = useRef<HTMLButtonElement>(null)
@@ -107,7 +108,7 @@ export function PiChat({ stageLauncher }: { stageLauncher?: HTMLElement | null |
     return () => {
       cancelled = true
     }
-  }, [open, agent])
+  }, [open, agent, settingsOpen])
 
   useEffect(() => {
     if (!open || docked) return

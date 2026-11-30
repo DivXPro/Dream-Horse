@@ -11,6 +11,7 @@ import {
   listImageGenProviders,
   type CreateImageJobBody,
   type ImageGenJobDto,
+  type ImageGenModelDefaults,
   type ImageGenProviderDto,
 } from './api.js'
 import { createImageJobStore, ImageJobStoreContext, isActiveImageJob, OPTIMISTIC_IMAGE_JOB_PREFIX, useImageJobSnapshot } from './imageJobStore.js'
@@ -60,6 +61,7 @@ type BeforeSubmit = () => Promise<void> | undefined
 export function useImageGenJobs(config: ImageGenClientConfig | null) {
   const [providers, setProviders] = useState<ImageGenProviderDto[]>([])
   const [defaultProvider, setDefaultProvider] = useState<string | null>(null)
+  const [modelDefaults, setModelDefaults] = useState<ImageGenModelDefaults>({})
   const shared = useContext(ImageJobStoreContext)
   const baseUrl = config?.baseUrl
   const dramaId = config?.dramaId
@@ -87,6 +89,7 @@ export function useImageGenJobs(config: ImageGenClientConfig | null) {
         if (cancelled) return
         setProviders(advertised.providers)
         setDefaultProvider(advertised.defaultProvider)
+        setModelDefaults(advertised.modelDefaults ?? {})
       } catch {
         // No providers advertised — the entry points render disabled.
       }
@@ -247,6 +250,7 @@ export function useImageGenJobs(config: ImageGenClientConfig | null) {
   return {
     providers,
     defaultProvider,
+    modelDefaults,
     capabilitiesReady,
     maxReferences,
     stateForRef,

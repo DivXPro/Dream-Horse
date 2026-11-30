@@ -1,5 +1,6 @@
 import { VideoGenError } from '../errors.js'
 import { clampDuration, KLING_VIDEO_RESOLUTIONS, mapResolution, nearestAspectRatio } from '../map.js'
+import { KLING_VIDEO_MODELS } from '../models.js'
 import { compileKlingPrompt } from '../prompt/klingCompiler.js'
 import { computeProviderConfigHash } from '../subjects.js'
 import { createKlingResources } from './klingResources.js'
@@ -62,7 +63,7 @@ export type KlingVideoProviderConfig = {
 }
 
 const DEFAULT_BASE = 'https://api-beijing.klingai.com'
-const DEFAULT_MODEL = 'kling-4.0-flash'
+const DEFAULT_MODEL = KLING_VIDEO_MODELS[0].id
 
 const FLASH_CAPABILITIES: VideoGenCapabilities = {
   ...CAPABILITIES,
@@ -74,7 +75,7 @@ const FLASH_CAPABILITIES: VideoGenCapabilities = {
   supports: { ...CAPABILITIES.supports, lastFrame: false, keyframes: false },
 }
 
-function capabilitiesFor(model = DEFAULT_MODEL): VideoGenCapabilities {
+function capabilitiesFor(model: string = DEFAULT_MODEL): VideoGenCapabilities {
   return model === DEFAULT_MODEL ? FLASH_CAPABILITIES : CAPABILITIES
 }
 

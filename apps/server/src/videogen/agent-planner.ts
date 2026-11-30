@@ -14,8 +14,9 @@ import { mergeAgentReferences } from '../imagegen/agent-references.js'
 import type { CollectedReference } from '../imagegen/agent-references.js'
 import { VideoGenError } from './errors.js'
 import type { VideoGenEnvConfig } from './index.js'
-import { proModelForProvider, VideoGenService } from './service.js'
+import { VideoGenService } from './service.js'
 import type { JobDto } from './service.js'
+import type { VideoGenCapabilities } from './types.js'
 import { isDramaContentLanguage } from '@dreamloom/script-core'
 import {
   PROMPT_LANGUAGE_NAMES,
@@ -241,23 +242,7 @@ export class AgentVideoPlanner {
     this.planTimeoutMs = deps.planTimeoutMs ?? 60_000
   }
 
-  private resolveVideoProvider(body: Body) {
-    const id = typeof body['provider'] === 'string' ? body['provider'] : this.deps.videoGen.defaultProvider
-    return id ? (this.deps.videoGen.providers.get(id) ?? null) : null
-  }
-
-  private capabilitiesFor(body: Body) {
-    const provider = this.resolveVideoProvider(body)
-    if (!provider) return undefined
-    const model = typeof body['model'] === 'string'
-      ? body['model']
-      : (body['productionLevel'] === 'ultra' ? proModelForProvider(provider.id) : undefined) ?? provider.defaultModel
-    return provider.capabilitiesFor?.(model) ?? provider.capabilities
-  }
-
-  private referenceCap(body: Body): number {
-    const caps = this.capabilitiesFor(body)
-    if (!caps) return 0
+  private referenceCap(body: Body, caps: VideoGenCapabilities): number {
     const maxReferences = caps.maxReferenceImages ?? 0
     // 与 service 的实际关键帧解析一致:显式 keyframes 优先,否则取 timeline。
     const keyframeCount = Math.min(bodyKeyframes(body).length, caps.maxKeyframes ?? 0)
@@ -266,9 +251,7 @@ export class AgentVideoPlanner {
     return Math.max(0, hasStoryboard ? Math.min(cap, caps.maxTotalReferences ?? Infinity, 16) - 1 : cap)
   }
 
-  private supportedConcreteAspectRatio(body: Body, preferred?: string): string | undefined {
-    const caps = this.capabilitiesFor(body)
-    if (!caps) return undefined
+  private supportedConcreteAspectRatio(caps: VideoGenCapabilities, preferred?: string): string | undefined {
     if (preferred && ASPECT_RATIOS.includes(preferred as (typeof ASPECT_RATIOS)[number]) &&
       caps.aspectRatios.includes(preferred as (typeof ASPECT_RATIOS)[number])) {
       return preferred
@@ -276,36 +259,24 @@ export class AgentVideoPlanner {
     return ASPECT_RATIOS.find((ratio) => caps.aspectRatios.includes(ratio))
   }
 
-  /** adaptive 是规划意图;不原生支持它的 provider 必须收到具体安全画幅。 */
-  private withAdaptiveFallback(body: Body): Body {
-    if (body['aspectRatio'] !== 'adaptive') return body
-    const caps = this.capabilitiesFor(body)
-    if (!caps || caps.aspectRatios.includes('adaptive')) return body
-    const fallback = this.supportedConcreteAspectRatio(body)
-    return fallback ? { ...body, aspectRatio: fallback } : body
-  }
-
-  private capabilityNote(body: Body, locale: AgentLocale): string | undefined {
-    const provider = this.resolveVideoProvider(body)
-    const caps = this.capabilitiesFor(body)
-    if (!provider || !caps) return undefined
+  private capabilityNote(body: Body, providerId: string, caps: VideoGenCapabilities, locale: AgentLocale): string | undefined {
     if ((caps.maxReferenceImages ?? 0) === 0) {
-      return planNotes.noReferences(locale, provider.id)
+      return planNotes.noReferences(locale, providerId)
     }
     if (hasFrames(body) && caps.supports.mixedReferences !== true) {
-      return planNotes.noMixedReferences(locale, provider.id)
+      return planNotes.noMixedReferences(locale, providerId)
     }
     return undefined
   }
 
   /** 规划失败/能力降级的统一出口:保留安全锚点,禁止 service 再自动拼接。 */
-  private async directCreate(dramaId: string, body: Body, note: string | undefined, locale: AgentLocale): Promise<JobDto> {
-    const resolvedBody = this.withAdaptiveFallback(body)
-    const provider = this.resolveVideoProvider(resolvedBody)
-    // 让 service 抛原始 provider 未配置/未知错误,不把配置问题吞成降级。
-    if (!provider) return this.videoService.createJob(dramaId, { ...resolvedBody, autoReferences: false })
-
-    const capabilityNote = this.capabilityNote(resolvedBody, locale)
+  private async directCreate(
+    dramaId: string, body: Body, caps: VideoGenCapabilities, capabilityNote: string | undefined, note: string | undefined,
+  ): Promise<JobDto> {
+    const fallback = body['aspectRatio'] === 'adaptive' && !caps.aspectRatios.includes('adaptive')
+      ? this.supportedConcreteAspectRatio(caps)
+      : undefined
+    const resolvedBody = fallback ? { ...body, aspectRatio: fallback } : body
     const anchorAssetIds = Array.isArray(resolvedBody['referenceImageAssetIds'])
       ? (resolvedBody['referenceImageAssetIds'] as string[])
       : []
@@ -316,7 +287,7 @@ export class AgentVideoPlanner {
       anchorAssetIds: capabilityNote ? [] : anchors.anchorAssetIds,
       anchorLabels: anchors.anchorLabels,
       collected: [],
-      maxReferences: capabilityNote ? 0 : this.referenceCap(resolvedBody),
+      maxReferences: capabilityNote ? 0 : this.referenceCap(resolvedBody, caps),
     })
     const combinedNote = [note, capabilityNote].filter(Boolean).join(';') || undefined
     return this.videoService.createJob(dramaId, {
@@ -330,26 +301,29 @@ export class AgentVideoPlanner {
     if (typeof body !== 'object' || body === null) {
       throw new VideoGenError('INVALID_REQUEST', 'job body must be an object')
     }
-    const b = body as Body
-    const prompt = b['prompt']
+    const input = body as Body
+    const prompt = input['prompt']
     if (typeof prompt !== 'string' || prompt.length < 1 || prompt.length > 2500) {
       throw new VideoGenError('INVALID_REQUEST', 'prompt is required (1..2500 chars)')
     }
-    const contentLanguage = isDramaContentLanguage(b['contentLanguage']) ? b['contentLanguage'] : undefined
+    const contentLanguage = isDramaContentLanguage(input['contentLanguage']) ? input['contentLanguage'] : undefined
     const referenceText = STORYBOARD_PROMPT_TEXT[composePromptLanguage(contentLanguage)]
 
-    const caps = this.capabilitiesFor(b)
-    if (!caps) return this.directCreate(dramaId, b, undefined, locale)
+    const { provider, model, caps } = this.videoService.resolveModel(input)
+    const selectedModel = model ?? provider.defaultModel
+    const b: Body = { ...input, provider: provider.id, ...(selectedModel !== undefined ? { model: selectedModel } : {}) }
+    const capabilityNote = this.capabilityNote(b, provider.id, caps, locale)
+    const submitDirect = (note?: string) => this.directCreate(dramaId, b, caps, capabilityNote, note)
     const adaptiveAspectRatio = b['aspectRatio'] === 'adaptive'
     const referenceMode = b['referenceMode'] === 'manual' ? 'manual' : 'agent'
     const supportedAspectRatios = ASPECT_RATIOS.filter((ratio) => caps.aspectRatios.includes(ratio))
 
     // 固定画幅且外观参考必然被能力降级时,无需花费一次 LLM 规划。
-    if (!adaptiveAspectRatio && this.capabilityNote(b, locale)) return this.directCreate(dramaId, b, undefined, locale)
+    if (!adaptiveAspectRatio && capabilityNote) return submitDirect()
 
     const llmProviderId = this.deps.llm.defaultProvider
     const llmProvider = llmProviderId ? this.deps.llm.providers.get(llmProviderId) : undefined
-    if (!llmProvider) return this.directCreate(dramaId, b, planNotes.noLlm(locale), locale)
+    if (!llmProvider) return submitDirect(planNotes.noLlm(locale))
 
     const db = this.deps.db
     // 显性锚点(画布卡片 + 手动资源)的标签,用于让 Agent 只补充未覆盖实体。
@@ -436,7 +410,6 @@ export class AgentVideoPlanner {
           }
         }
 
-        const capabilityNote = this.capabilityNote(b, locale)
         const anchorAssetIds = Array.isArray(b['referenceImageAssetIds'])
           ? (b['referenceImageAssetIds'] as string[])
           : []
@@ -447,7 +420,7 @@ export class AgentVideoPlanner {
           anchorAssetIds: capabilityNote ? [] : anchors.anchorAssetIds,
           anchorLabels: anchors.anchorLabels,
           collected: capabilityNote ? [] : collected.filter(({ assetId }) => !anchors.storyboard.has(assetId)),
-          maxReferences: capabilityNote ? 0 : this.referenceCap(b),
+          maxReferences: capabilityNote ? 0 : this.referenceCap(b, caps),
         })
         const selectionNote = [
           input.note,
@@ -487,7 +460,7 @@ export class AgentVideoPlanner {
           brief: { ...preparedBrief, ...(charactersWithLooks ? { characters: charactersWithLooks } : {}) },
           ...(input.prompt ? { normalizedPrompt: input.prompt } : {}),
           ...(adaptiveAspectRatio
-            ? { aspectRatio: this.supportedConcreteAspectRatio(b, input.aspectRatio) ?? 'adaptive' }
+            ? { aspectRatio: this.supportedConcreteAspectRatio(caps, input.aspectRatio) ?? 'adaptive' }
             : {}),
           referenceImageAssetIds: merged.referenceAssetIds,
           autoReferences: false,
@@ -575,7 +548,7 @@ export class AgentVideoPlanner {
       const call = result.steps.flatMap((step) => step.toolCalls).find((tc) => tc.toolName === 'submit_video_job')
       if (!call || !submitted) {
         if (submission) return submission
-        return this.directCreate(dramaId, b, planNotes.notSubmitted(locale), locale)
+        return submitDirect(planNotes.notSubmitted(locale))
       }
       return submitted
     } catch (err) {
@@ -583,12 +556,7 @@ export class AgentVideoPlanner {
       // 不能在规划后续失败/超时时再降级创建第二个任务。
       if (submission) return submission
       console.error('[videogen] agent planning failed, falling back to direct submit:', err)
-      return this.directCreate(
-        dramaId,
-        b,
-        planNotes.planFailed(locale, err instanceof Error ? err.message : String(err)),
-        locale,
-      )
+      return submitDirect(planNotes.planFailed(locale, err instanceof Error ? err.message : String(err)))
     } finally {
       if (timer) clearTimeout(timer)
     }

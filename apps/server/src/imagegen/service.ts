@@ -35,7 +35,16 @@ import type { EntityImageBinding } from './binding.js'
 import { assertFrontCostumeIdle, CHARACTER_LOOK_SUBJECT_SCOPE, isCharacterLookBinding } from './character-look.js'
 import { ImageGenError, isImageGenError } from './errors.js'
 import type { ImageGenEnvConfig } from './index.js'
-import type { ImageGenMode, ImageGenRequest, ImageGenResult } from './types.js'
+import type { ImageGenCapabilities, ImageGenMode, ImageGenRequest, ImageGenResult } from './types.js'
+
+type ImageModelRequirements = { mode: ImageGenMode; references: number; outputs: number; mask: boolean }
+
+function supportsImageRequest(capabilities: ImageGenCapabilities, required: ImageModelRequirements) {
+  return capabilities.modes.includes(required.mode) &&
+    capabilities.maxReferences >= required.references &&
+    (capabilities.maxOutputs === undefined || capabilities.maxOutputs >= required.outputs) &&
+    (!required.mask || capabilities.supports.mask)
+}
 
 type JobRow = typeof imageGenJobs.$inferSelect
 const jobChangeColumns = { id: imageGenJobs.id, dramaId: imageGenJobs.dramaId, status: imageGenJobs.status }
@@ -262,12 +271,48 @@ export class ImageGenService implements GenJobAdvancer {
     if (!id) throw new ImageGenError('PROVIDER_NOT_CONFIGURED', 'no image-gen provider is configured (no API keys set)')
     const provider = this.deps.config.providers.get(id)
     if (!provider) {
-      if (['openai', 'seedream', 'imagen', 'kling', 'minimax'].includes(id)) {
+      if (this.deps.config.jobProviders?.has(id)) {
+        throw new ImageGenError('PROVIDER_NOT_CONFIGURED', `provider "${id}" has no enabled image models`)
+      }
+      if (['openai', 'seedream', 'imagen', 'kling', 'minimax', 'higgsfield'].includes(id)) {
         throw new ImageGenError('PROVIDER_NOT_CONFIGURED', `provider "${id}" is not configured (missing API key)`)
       }
       throw new ImageGenError('INVALID_REQUEST', `unknown provider "${id}"`)
     }
     return provider
+  }
+
+  resolveModel(body: Record<string, unknown>, requirements?: ImageModelRequirements) {
+    const providerId = typeof body['provider'] === 'string' ? body['provider'] : undefined
+    const modelId = typeof body['model'] === 'string' ? body['model'] : undefined
+    const { providers, defaultProvider, modelDefaults } = this.deps.config
+    const useDefault = providerId === undefined && modelId === undefined
+    const selection = useDefault
+      ? requirements?.mode === 'edit'
+        ? modelDefaults?.edit ?? modelDefaults?.generation
+        : modelDefaults?.generation
+      : undefined
+    const provider = this.providerFor(providerId ?? selection?.provider)
+    const model = modelId ?? selection?.model ?? provider.defaultModel
+    if (provider.models && !provider.models.some(({ id }) => id === model)) {
+      throw new ImageGenError('INVALID_REQUEST', `Model "${model}" is not enabled for provider "${provider.id}"`)
+    }
+    const capabilities = provider.capabilitiesFor?.(model) ?? provider.capabilities
+    if (selection && requirements && requirements.mode !== 'edit' && !supportsImageRequest(capabilities, requirements)) {
+      const generalDefault = defaultProvider ? providers.get(defaultProvider) : undefined
+      for (const candidate of new Set([generalDefault, ...providers.values()])) {
+        if (!candidate) continue
+        const models = new Set([candidate.defaultModel, ...(candidate.models?.map(({ id }) => id) ?? [])])
+        for (const id of models) {
+          if (candidate.models && !candidate.models.some((entry) => entry.id === id)) continue
+          const candidateCapabilities = candidate.capabilitiesFor?.(id) ?? candidate.capabilities
+          if (supportsImageRequest(candidateCapabilities, requirements)) {
+            return { provider: candidate, model: id, capabilities: candidateCapabilities }
+          }
+        }
+      }
+    }
+    return { provider, model, capabilities }
   }
 
   private async assertThreeViewSource(
@@ -360,9 +405,6 @@ export class ImageGenService implements GenJobAdvancer {
       }
     }
 
-    const provider = this.providerFor(typeof b['provider'] === 'string' ? b['provider'] : undefined)
-    const model = typeof b['model'] === 'string' ? b['model'] : undefined
-
     // Resolve reference assets: row gives the true mimeType + existence
     // check, storage gives the bytes. URLs are built for URL-only providers.
     const references: { mimeType: string; data: Buffer }[] = []
@@ -398,13 +440,19 @@ export class ImageGenService implements GenJobAdvancer {
       if (referenceAssetIds.length === 0 && mode === 'image_to_image') mode = 'text_to_image'
     }
 
-    if (!provider.capabilities.modes.includes(mode)) {
+    const { provider, model, capabilities } = this.resolveModel(b, {
+      mode, references: referenceAssetIds.length, outputs: n, mask: maskAssetId !== undefined,
+    })
+    if (capabilities.maxOutputs !== undefined && n > capabilities.maxOutputs) {
+      throw new ImageGenError('INVALID_REQUEST', `The selected image model supports a maximum of ${capabilities.maxOutputs} outputs per request`)
+    }
+    if (!capabilities.modes.includes(mode)) {
       throw new ImageGenError('INVALID_REQUEST', `provider "${provider.id}" does not support mode "${mode}"`)
     }
-    if (referenceAssetIds.length > provider.capabilities.maxReferences) {
-      throw new ImageGenError('INVALID_REQUEST', `provider "${provider.id}" accepts at most ${provider.capabilities.maxReferences} reference images`)
+    if (referenceAssetIds.length > capabilities.maxReferences) {
+      throw new ImageGenError('INVALID_REQUEST', `provider "${provider.id}" accepts at most ${capabilities.maxReferences} reference images`)
     }
-    if (maskAssetId && !provider.capabilities.supports.mask) {
+    if (maskAssetId && !capabilities.supports.mask) {
       throw new ImageGenError('INVALID_REQUEST', `provider "${provider.id}" does not support masks`)
     }
 
@@ -654,7 +702,7 @@ export class ImageGenService implements GenJobAdvancer {
   }
 
   private async executeClaimedJob(row: JobRow): Promise<JobRow> {
-    const provider = this.deps.config.providers.get(row.provider)
+    const provider = this.deps.config.providers.get(row.provider) ?? this.deps.config.jobProviders?.get(row.provider)
     if (!provider) {
       await this.failRunningJob(row.id, 'PROVIDER_NOT_CONFIGURED', `provider "${row.provider}" is not configured`)
       return (await this.getRow(row.dramaId, row.id)) ?? row
@@ -681,7 +729,7 @@ export class ImageGenService implements GenJobAdvancer {
 
     try {
       const startProvider = () => ({ completion: withTimeout(
-        provider.generate(request), JOB_PROVIDER_TIMEOUT_MS, `image provider "${row.provider}" timed out`,
+        provider.generate({ ...request, idempotencyKey: row.id }), JOB_PROVIDER_TIMEOUT_MS, `image provider "${row.provider}" timed out`,
       ) })
       const { completion } = threeViewCharacterId === undefined
         ? startProvider()
@@ -726,7 +774,7 @@ export class ImageGenService implements GenJobAdvancer {
       .returning({ id: imageGenJobs.id })
     if (claimed.length === 0) return (await this.getRow(row.dramaId, row.id)) ?? row
 
-    const provider = this.deps.config.providers.get(row.provider)
+    const provider = this.deps.config.providers.get(row.provider) ?? this.deps.config.jobProviders?.get(row.provider)
     if (!provider?.checkTask) {
       await this.failRunningJob(row.id, 'PROVIDER_ERROR', `provider "${row.provider}" cannot poll async tasks`)
       return (await this.getRow(row.dramaId, row.id)) ?? row
@@ -760,7 +808,7 @@ export class ImageGenService implements GenJobAdvancer {
   private async recoverRunningWithoutTask(row: JobRow): Promise<JobRow> {
     const now = Date.now()
     if (row.updatedAt > now - JOB_STALE_RUNNING_MS) return row
-    const provider = this.deps.config.providers.get(row.provider)
+    const provider = this.deps.config.providers.get(row.provider) ?? this.deps.config.jobProviders?.get(row.provider)
     if (provider?.capabilities.execution === 'async') {
       await this.failRunningJob(
         row.id,

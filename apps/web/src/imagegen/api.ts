@@ -5,7 +5,7 @@
  * dramaId is path-encoded.
  */
 
-import type { CharacterLookImageCommand, DramaContentLanguage, EntityImageJobCommand, ReplaceEntityImageCommand } from '@dreamloom/script-core'
+import type { CharacterLookImageCommand, DramaContentLanguage, EntityImageJobCommand, ImageModelSelection, ReplaceEntityImageCommand } from '@dreamloom/script-core'
 
 export type ImageGenJobStatus = 'queued' | 'running' | 'finalizing' | 'succeeded' | 'failed'
 
@@ -104,21 +104,43 @@ export type ImageGenJobDto = {
   updatedAt: number
 }
 
+export type ImageGenCapabilitiesDto = {
+  modes: Array<'text_to_image' | 'image_to_image' | 'edit'>
+  sizeHandling: 'arbitrary' | 'enum-ratios' | 'tiers'
+  maxReferences: number
+  maxOutputs?: number
+  supports: {
+    seed: boolean
+    negativePrompt: boolean
+    watermark: boolean
+    mask: boolean
+    series: boolean
+  }
+  execution: 'sync' | 'async'
+}
+
+export type ImageGenModelDto = {
+  id: string
+  label: string
+  capabilities?: ImageGenCapabilitiesDto
+}
+
 export type ImageGenProviderDto = {
   id: string
-  capabilities: {
-    modes: Array<'text_to_image' | 'image_to_image' | 'edit'>
-    sizeHandling: 'arbitrary' | 'enum-ratios' | 'tiers'
-    maxReferences: number
-    supports: {
-      seed: boolean
-      negativePrompt: boolean
-      watermark: boolean
-      mask: boolean
-      series: boolean
-    }
-    execution: 'sync' | 'async'
-  }
+  label?: string
+  supplier?: { id: string; label: string }
+  defaultModel?: string | null
+  models?: ImageGenModelDto[]
+  capabilities: ImageGenCapabilitiesDto
+}
+
+/** Server-selected default models for image generation and editing. */
+export type ImageGenModelDefaults = Partial<Record<'generation' | 'edit', ImageModelSelection>>
+
+export type ImageGenProvidersResponse = {
+  providers: ImageGenProviderDto[]
+  defaultProvider: string | null
+  modelDefaults?: ImageGenModelDefaults
 }
 
 /** Body for createImageJob — what the entity cards and roll storyboard produce. */
@@ -213,7 +235,7 @@ export async function listImageGenProviders(
   baseUrl: string,
   dramaId: string,
   fetchFn: typeof fetch = fetch,
-): Promise<{ providers: ImageGenProviderDto[]; defaultProvider: string | null }> {
+): Promise<ImageGenProvidersResponse> {
   return request(fetchFn, 'GET', `${base(baseUrl, dramaId)}/providers`)
 }
 

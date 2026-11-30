@@ -1,11 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
-import { Check, CircleNotch, Clock, Cpu, Gear, Image, Info, Palette, VideoCamera, WarningCircle } from '@phosphor-icons/react'
+import { Check, CircleNotch, Clock, Cpu, Gear, Info, Palette, WarningCircle } from '@phosphor-icons/react'
 import { useTheme } from 'next-themes'
-import { toast } from 'sonner'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Select, SelectContent, SelectItem, SelectTrigger } from '@/components/ui/select'
-import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { LANGUAGE_LABELS, SUPPORTED_LOCALES, useTranslation } from '@/i18n/index.js'
 import { errorText } from '@/i18n/ui-error.js'
 import { ACCENT_COLORS, getAccentColor, saveAccentColor, subscribeAccentColor } from '../settings/accent-color.js'
@@ -14,7 +12,7 @@ import { DataRootSettingsPanel } from '../settings/DataRootSettingsPanel.js'
 import { ArtStylesPanel } from '../settings/ArtStylesPanel.js'
 import { getAppInfo, getProviderSettings, saveProviderSettings } from '../settings/api.js'
 import type { AppInfo, ProviderSettingsInput, ProviderSettingsResponse } from '../settings/api.js'
-import { buildInput, MODULES, reconcileSavedDraft, toDraft, type Draft } from '../settings/provider-draft.js'
+import { buildInput, reconcileSavedDraft, toDraft, type Draft } from '../settings/provider-draft.js'
 
 const SECTIONS = [
   { key: 'general', labelKey: 'settings.general.title', icon: Gear },
@@ -23,7 +21,6 @@ const SECTIONS = [
   { key: 'about', labelKey: 'settings.about.title', icon: Info },
 ] as const
 
-const MODULE_ICONS = { agentLlm: Cpu, imageGen: Image, videoGen: VideoCamera }
 const SAVE_ICONS = { saved: Check, pending: Clock, saving: CircleNotch, failed: WarningCircle }
 const THEMES = ['system', 'light', 'dark'] as const
 const AUTO_SAVE_MS = 500
@@ -113,7 +110,6 @@ function AboutSettings({ info }: { info: AppInfo | null }) {
 export function SettingsView({ onArtStylesChanged }: { onArtStylesChanged?: () => void } = {}) {
   const { t } = useTranslation()
   const [section, setSection] = useState<(typeof SECTIONS)[number]['key']>('general')
-  const [moduleKey, setModuleKey] = useState<(typeof MODULES)[number]>('agentLlm')
   const [view, setView] = useState<ProviderSettingsResponse | null>(null)
   const [draft, setDraft] = useState<Draft | null>(null)
   const [loading, setLoading] = useState(true)
@@ -154,21 +150,19 @@ export function SettingsView({ onArtStylesChanged }: { onArtStylesChanged?: () =
     }
   }, [])
 
-  const commit = useCallback(async (input: ProviderSettingsInput, signature: string) => {
+  const commit = useCallback(async (input: ProviderSettingsInput, signature: string, submittedDraft: Draft) => {
     if (!view || savingRef.current) return
     savingRef.current = true
     setSaving(true)
     try {
       const next = await saveProviderSettings(input)
       setView(next)
-      setDraft((current) => (current ? reconcileSavedDraft(current, input, view, next) : current))
+      setDraft((current) => (current ? reconcileSavedDraft(current, input, view, next, submittedDraft) : current))
       failedSignature.current = null
       setError(null)
     } catch (err) {
       failedSignature.current = signature
-      const message = errorText(err, t)
-      setError(message)
-      toast.error(message)
+      setError(errorText(err, t))
     } finally {
       savingRef.current = false
       setSaving(false)
@@ -179,24 +173,24 @@ export function SettingsView({ onArtStylesChanged }: { onArtStylesChanged?: () =
   const hasPending = pending !== null && Object.keys(pending).length > 0
 
   useEffect(() => {
-    if (!pending || !hasPending || loading || saving) return
+    if (!draft || !pending || !hasPending || loading || saving) return
     const signature = JSON.stringify(pending)
     if (failedSignature.current === signature) return
     const hasRemoval = Object.values(pending).some((module) =>
       Object.values(module.providers ?? {}).some(({ added }) => added === false),
     )
     if (hasRemoval) {
-      void commit(pending, signature)
+      void commit(pending, signature, draft)
       return
     }
-    const timer = setTimeout(() => void commit(pending, signature), AUTO_SAVE_MS)
+    const timer = setTimeout(() => void commit(pending, signature, draft), AUTO_SAVE_MS)
     return () => clearTimeout(timer)
-  }, [pending, hasPending, loading, saving, commit])
+  }, [draft, pending, hasPending, loading, saving, commit])
 
   const retry = () => {
-    if (!pending || !hasPending) return
+    if (!draft || !pending || !hasPending) return
     failedSignature.current = null
-    void commit(pending, JSON.stringify(pending))
+    void commit(pending, JSON.stringify(pending), draft)
   }
 
   const status = saving ? 'saving' : error ? 'failed' : hasPending ? 'pending' : 'saved'
@@ -280,52 +274,26 @@ export function SettingsView({ onArtStylesChanged }: { onArtStylesChanged?: () =
                       {view.warnings.map((warning) => <p key={warning}>{warning}</p>)}
                     </div>
                   )}
-                  <Tabs value={moduleKey} onValueChange={setModuleKey} className="gap-5">
-                    <div className="overflow-x-auto border-b border-border/60">
-                      <TabsList variant="line" aria-label={t('settings.models.title')} className="w-max min-w-full justify-start gap-1 px-0 py-0 sm:gap-4">
-                        {MODULES.map((key) => {
-                          const Icon = MODULE_ICONS[key]
-                          return (
-                            <TabsTrigger
-                              key={key}
-                              value={key}
-                              className="h-8 flex-none px-2 after:inset-x-2 after:bottom-0 data-active:after:opacity-100 sm:px-2.5 sm:after:inset-x-2.5"
-                            >
-                              <Icon aria-hidden="true" className="hidden sm:block" />
-                              {t(`settings.modules.${key}.label`)}
-                            </TabsTrigger>
-                          )
-                        })}
-                      </TabsList>
-                    </div>
-                    {MODULES.map((key) => (
-                      <TabsContent key={key} value={key}>
-                        <ProviderSettingsPanel
-                          moduleKey={key}
-                          module={view.modules[key]}
-                          draft={draft[key]}
-                          onChange={(next) =>
-                            setDraft((current) => (current ? { ...current, [key]: next } : current))
-                          }
-                          saveFeedback={
-                            <div className="min-w-0 flex-1 space-y-1">
-                              {statusMessage}
-                              {error && (
-                                <div className="flex flex-wrap items-start gap-x-2">
-                                  <p className="text-xs leading-relaxed text-destructive" role="alert">{error}</p>
-                                  {hasPending && (
-                                    <Button size="xs" variant="outline" onClick={retry} disabled={saving}>
-                                      {t('common.retry')}
-                                    </Button>
-                                  )}
-                                </div>
-                              )}
-                            </div>
-                          }
-                        />
-                      </TabsContent>
-                    ))}
-                  </Tabs>
+                  <ProviderSettingsPanel
+                    view={view}
+                    draft={draft}
+                    onChange={(update) => setDraft((current) => (current ? update(current) : current))}
+                    saveFeedback={
+                      <div className="min-w-0 flex-1 space-y-1">
+                        {statusMessage}
+                        {error && (
+                          <div className="flex flex-wrap items-start gap-x-2">
+                            <p className="text-xs leading-relaxed text-destructive" role="alert">{error}</p>
+                            {hasPending && (
+                              <Button size="xs" variant="outline" onClick={retry} disabled={saving}>
+                                {t('common.retry')}
+                              </Button>
+                            )}
+                          </div>
+                        )}
+                      </div>
+                    }
+                  />
                 </>
               )}
             </div>

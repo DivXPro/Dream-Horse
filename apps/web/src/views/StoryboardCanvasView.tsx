@@ -18,6 +18,14 @@ import { useImageGenJobs } from '../imagegen/useImageGenJobs.js'
 import { applyShotImageBinding } from '../imagegen/useShotBindingBackfill.js'
 import { waitForImageJob } from '../imagegen/waitForImageJob.js'
 import { collectStoryboardReferences, shotMentionedCharacters, shotPromptText } from '../imagegen/references.js'
+import {
+  imageModelCanGenerate,
+  imageModelMaxReferences,
+  imageModelRequest,
+  imageModelSupportsEdit,
+  resolveImageModel,
+} from '../imagegen/model-selection.js'
+import { ImageModelControl } from '../production/ImageModelControl.js'
 
 type DragState =
   | { kind: 'pan'; pointerId: number; lastX: number; lastY: number }
@@ -102,11 +110,13 @@ export function StoryboardCanvasView({
   const planeRef = useRef<HTMLDivElement>(null)
   const zoomRef = useRef(viewport.zoom)
 
-  const capabilities = imageJobs.providers.find((provider) => provider.id === imageJobs.defaultProvider)?.capabilities
-  const canInpaint = capabilities?.supports.mask === true && capabilities.modes.includes('edit')
   const inpaintShot = inpaintTarget
     ? shots.find((shot) => shot.id === inpaintTarget.shotId && shot.assetId === inpaintTarget.assetId)
     : undefined
+  const resolveShotModel = (shot: Shot) =>
+    resolveImageModel(imageJobs.providers, imageJobs.defaultProvider, shot.modelSelection)
+  const inpaintModel = inpaintShot ? resolveShotModel(inpaintShot) : null
+  const canInpaint = inpaintModel !== null && imageModelSupportsEdit(inpaintModel)
 
   useEffect(() => {
     if (inpaintTarget && !inpaintShot) setInpaintTarget(null)
@@ -278,6 +288,9 @@ export function StoryboardCanvasView({
   // shot,完成后的回填统一走 App 级 useShotBindingBackfill(Agent 发起的同理)。
   // 提示词由镜头描述(mention 回填名字)+ 运镜标签拼装,点击直接出图,无弹窗。
   const generateShotImage = async (shot: Shot) => {
+    const resolvedModel = resolveShotModel(shot)
+    if (!imageModelCanGenerate(resolvedModel)) return
+    const maxReferences = imageModelMaxReferences(resolvedModel)
     const set = scene.setId
       ? (entityStore.getSets().find((item) => item.id === scene.setId) ?? null)
       : null
@@ -286,7 +299,7 @@ export function StoryboardCanvasView({
     const { ids, labels, note } = collectStoryboardReferences(
       set,
       characters,
-      imageJobs.maxReferences,
+      maxReferences,
       contentLanguage,
     )
     const prompt = [
@@ -298,6 +311,7 @@ export function StoryboardCanvasView({
       .filter((part) => part !== '')
       .join(',')
     await imageJobs.createJob({
+      ...imageModelRequest(resolvedModel),
       prompt,
       contentLanguage,
       ...(ids.length > 0 ? { mode: 'image_to_image' as const, referenceAssetIds: ids } : {}),
@@ -325,10 +339,11 @@ export function StoryboardCanvasView({
   }
 
   const applyInpaint = async ({ prompt, size, prepareBody }: ImageInpaintDialogSubmission) => {
-    if (!imageGen || !inpaintTarget || !inpaintShot || !canInpaint) return
+    if (!imageGen || !inpaintTarget || !inpaintShot || !inpaintModel || !canInpaint) return
     const { shotId, assetId } = inpaintTarget
     const binding = { entity: 'shot' as const, entityId: shotId, sceneId: inpaintShot.sceneId, expectedAssetId: assetId }
     const job = await imageJobs.createJob({
+      ...imageModelRequest(inpaintModel),
       prompt,
       mode: 'edit',
       referenceAssetIds: [assetId],
@@ -473,6 +488,8 @@ export function StoryboardCanvasView({
             {shots.map((shot, index) => {
               const pos = positions[index]!
               const assetId = shot.assetId
+              const resolvedModel = resolveShotModel(shot)
+              const shotCanInpaint = imageModelSupportsEdit(resolvedModel)
               return (
                 <div
                   key={shot.id}
@@ -496,7 +513,21 @@ export function StoryboardCanvasView({
                           imageGen: {
                             state: imageJobs.stateForRef(shot.id),
                             generate: () => generateShotImage(shot),
-                            ...(canInpaint && assetId ? {
+                            canGenerate: imageModelCanGenerate(resolvedModel),
+                            modelPicker: (
+                              <ImageModelControl
+                                providers={imageJobs.providers}
+                                defaultProvider={imageJobs.defaultProvider}
+                                selection={shot.modelSelection}
+                                onChange={(modelSelection) => {
+                                  const latest = session.getShot(shot.id)
+                                  if (latest) session.upsertShot({ ...latest, modelSelection })
+                                }}
+                                disabled={imageJobs.stateForRef(shot.id).activeJob != null}
+                                testId={`canvas-shot-model-${shot.id}`}
+                              />
+                            ),
+                            ...(shotCanInpaint && assetId ? {
                               inpaint: () => setInpaintTarget({ shotId: shot.id, assetId }),
                             } : {}),
                           },
@@ -527,13 +558,13 @@ export function StoryboardCanvasView({
           )}
         </div>
       </div>
-      {inpaintShot && inpaintTarget && (
+      {inpaintShot && inpaintTarget && canInpaint && (
         <ImageInpaintDialog
           key={inpaintTarget.shotId}
           id={inpaintTarget.shotId}
           imageUrl={assetStore.url(inpaintTarget.assetId)}
           assetStore={assetStore}
-          maxReferences={capabilities?.maxReferences ?? 1}
+          maxReferences={inpaintModel.capabilities?.maxReferences ?? 1}
           onClose={closeInpaint}
           onApply={applyInpaint}
         />

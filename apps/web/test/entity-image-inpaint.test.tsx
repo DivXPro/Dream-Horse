@@ -8,7 +8,7 @@ import { PropsView } from '../src/views/PropsView.js'
 import { SetsView } from '../src/views/SetsView.js'
 import { createTestRuntime } from './helpers.js'
 
-function renderResource(View: typeof CharactersView, mask = true, maxReferences = 1) {
+function renderResource(View: typeof CharactersView, mask = true, maxReferences = 1, catalog?: unknown) {
   const runtime = createTestRuntime()
   const character = runtime.entityStore.getCharacter('character_001')!
   runtime.entityStore.upsertCharacter(updateCharacterLook(
@@ -24,7 +24,7 @@ function renderResource(View: typeof CharactersView, mask = true, maxReferences 
     baseUrl: '/api', dramaId: runtime.dramaId,
     fetchFn: async (url, init) => {
       if (String(url).endsWith('/providers')) {
-        return Response.json({
+        return Response.json(catalog ?? {
           providers: [{ id: 'test', capabilities: { modes: ['edit'], maxReferences, supports: { mask } } }],
           defaultProvider: 'test',
         })
@@ -93,6 +93,19 @@ test('图片模型不支持蒙版时，道具卡片的重绘按钮不可用', as
   expect(action).toBeDisabled()
   fireEvent.click(action)
   expect(screen.queryByRole('dialog', { name: '局部重绘' })).not.toBeInTheDocument()
+})
+
+test('道具卡片按其配置的模型判断是否支持局部重绘', async () => {
+  renderResource(PropsView, true, 1, {
+    defaultProvider: 'general',
+    modelDefaults: { edit: { provider: 'props', model: 'mask-editor' } },
+    providers: [
+      { id: 'general', capabilities: { modes: ['text_to_image'], maxReferences: 0, supports: { mask: false } } },
+      { id: 'props', capabilities: { modes: ['edit'], maxReferences: 1, supports: { mask: true } } },
+    ],
+  })
+  const action = await within(screen.getByTestId('entity-card-prop_001')).findByRole('button', { name: '局部重绘' })
+  await waitFor(() => expect(action).toBeEnabled())
 })
 
 test('道具重绘保留原图和蒙版，按顺序附上未移除的参考图', async () => {

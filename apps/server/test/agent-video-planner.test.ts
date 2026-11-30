@@ -89,7 +89,7 @@ function fakeVideoGen(options: {
   }
 }
 
-function fakeLlm(steps: GenerateResult[]): AgentLlmProvider {
+function fakeLlm(steps: GenerateResult[] | (() => Promise<GenerateResult>)): AgentLlmProvider {
   const model = new MockLanguageModelV4({ doGenerate: steps })
   return {
     id: 'mock',
@@ -98,7 +98,7 @@ function fakeLlm(steps: GenerateResult[]): AgentLlmProvider {
   }
 }
 
-function planner(llmSteps: GenerateResult[], videoGen = fakeVideoGen()) {
+function planner(llmSteps: Parameters<typeof fakeLlm>[0], videoGen = fakeVideoGen()) {
   return new AgentVideoPlanner({
     db,
     storage: storage(),
@@ -174,6 +174,55 @@ function rollBody(overrides: Record<string, unknown> = {}) {
     ...overrides,
   }
 }
+
+test('rejects a disabled video model before calling the planning LLM', async () => {
+  const videoGen = fakeVideoGen()
+  const provider = videoGen.providers.get('fake-video')!
+  videoGen.providers.set(provider.id, {
+    ...provider,
+    defaultModel: 'enabled',
+    models: [{ id: 'enabled', label: 'Enabled' }],
+  })
+  let planningCalls = 0
+  const plan = planner(async () => {
+    planningCalls += 1
+    return textStep('Skip submission')
+  }, videoGen)
+
+  await expect(plan.createAgentJob(WS, rollBody({ model: 'disabled' }))).rejects.toMatchObject({ code: 'INVALID_REQUEST' })
+  expect(planningCalls).toBe(0)
+})
+
+test.each([true, false])('preserves the planned video pair when settings change (still enabled: %s)', async (stillEnabled) => {
+  const videoGen = fakeVideoGen()
+  const provider = videoGen.providers.get('fake-video')!
+  const original = { id: 'original', label: 'Original' }
+  const replacement = { id: 'replacement', label: 'Replacement' }
+  videoGen.providers.set(provider.id, { ...provider, defaultModel: original.id, models: [original, replacement] })
+  videoGen.providers.set('new-default', { ...provider, id: 'new-default', defaultModel: replacement.id, models: [replacement] })
+  let planned = false
+  const plan = planner(async () => {
+    if (planned) return textStep('Planning is complete')
+    planned = true
+    videoGen.defaultProvider = 'new-default'
+    videoGen.providers.set(provider.id, {
+      ...provider, defaultModel: replacement.id, models: stillEnabled ? [original, replacement] : [replacement],
+    })
+    return toolCallStep({})
+  }, videoGen)
+
+  const result = plan.createAgentJob(WS, rollBody())
+  if (stillEnabled) {
+    await expect(result).resolves.toMatchObject({
+      provider: 'fake-video',
+      model: 'original',
+      request: { model: 'original' },
+      status: 'running',
+    })
+  } else {
+    await expect(result).rejects.toMatchObject({ code: 'INVALID_REQUEST' })
+  }
+})
 
 test('Agent 按整卷提示词动态选角色道具,保留布景锚点且 IDs/labels 同序', async () => {
   const setAsset = await seedEntityImage('set', 'video_set_dynamic', '旧码头')

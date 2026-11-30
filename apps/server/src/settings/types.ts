@@ -2,9 +2,14 @@ import type { AgentLocale } from '@dreamloom/agent-runtime/i18n/locale'
 import type { LocalizedText } from '@dreamloom/agent-runtime/i18n/localized'
 import { MAGPIE_DEFAULT_BASE_URL, MAGPIE_DEFAULT_MODEL } from '@dreamloom/agent-runtime/agent/llm/magpie'
 import { OPENCODE_GO_DEFAULT_BASE_URL, OPENCODE_GO_DEFAULT_MODEL } from '@dreamloom/agent-runtime/agent/llm/opencode-go'
+import { HIGGSFIELD_BASE_URL } from '../higgsfield/client.js'
+import { HIGGSFIELD_IMAGE_MODELS, HIGGSFIELD_VIDEO_MODELS } from '../higgsfield/models.js'
+import type { ImageGenModelDefaultKind, ImageGenModelDefaults, ImageGenModelSelection } from '../imagegen/types.js'
+import { KLING_VIDEO_MODELS, SEEDANCE_VIDEO_MODELS } from '../videogen/models.js'
 
 export type ProviderModuleKey = 'agentLlm' | 'imageGen' | 'videoGen'
 export type CustomProviderProtocol = 'openai' | 'anthropic'
+export type MediaSupplier = { id: string; label: string }
 
 /**
  * Module name per language: the settings UI renders its own copy (so a language
@@ -27,6 +32,8 @@ export type ProviderCatalogEntry = {
   defaultBaseUrl?: string
   defaultModel?: string
   modelCatalog?: { protocol: CustomProviderProtocol; officialBaseUrl?: string }
+  models?: readonly { id: string; label: string }[]
+  supplier?: MediaSupplier
 }
 
 export type ProviderModuleCatalog = {
@@ -46,11 +53,15 @@ export type ProviderOverride = {
   apiKey?: string | null
   baseUrl?: string | null
   model?: string | null
+  modelIds?: string[]
+  disabledModels?: string[]
 }
 
 export type ProviderModuleSettings = {
   defaultProvider?: string | null
   publicBaseUrl?: string | null
+  higgsfieldUploads?: boolean
+  modelDefaults?: Partial<Record<ImageGenModelDefaultKind, ImageGenModelSelection | null>>
   providers?: Record<string, ProviderOverride>
 }
 
@@ -58,6 +69,7 @@ export type ProviderSettings = {
   agentLlm?: ProviderModuleSettings
   imageGen?: ProviderModuleSettings
   videoGen?: ProviderModuleSettings
+  higgsfield?: { apiKey?: string; baseUrl?: string }
 }
 
 export type ProviderKeySource = 'settings' | 'env' | 'none'
@@ -81,11 +93,15 @@ export type ProviderSettingsView = {
   model: string | null
   defaultBaseUrl: string | null
   defaultModel: string | null
+  models?: { id: string; label: string; enabled: boolean }[]
+  supplier?: MediaSupplier
 }
 
 export type ProviderModuleView = {
   defaultProvider: string | null
   publicBaseUrl: string | null
+  higgsfieldUploads?: boolean
+  modelDefaults?: ImageGenModelDefaults
   providers: ProviderSettingsView[]
 }
 
@@ -95,6 +111,20 @@ export type ProviderSettingsResponse = {
 }
 
 export const PROVIDER_MODULES: ProviderModuleKey[] = ['agentLlm', 'imageGen', 'videoGen']
+
+const higgsfieldConnection = {
+  id: 'higgsfield',
+  label: 'Higgsfield',
+  envKey: 'HF_CREDENTIALS',
+  envKeyAliases: ['HF_KEY', 'HF_API_KEY_ID', 'HF_API_KEY_SECRET'],
+  envBase: 'HF_API_BASE',
+  defaultBaseUrl: HIGGSFIELD_BASE_URL,
+}
+
+const volcengine: MediaSupplier = { id: 'volcengine', label: 'Volcengine' }
+const google: MediaSupplier = { id: 'google', label: 'Google' }
+const kling: MediaSupplier = { id: 'kling', label: 'Kling' }
+const minimax: MediaSupplier = { id: 'minimax', label: 'MiniMax' }
 
 export const PROVIDER_CATALOG: Record<ProviderModuleKey, ProviderModuleCatalog> = {
   agentLlm: {
@@ -180,6 +210,7 @@ export const PROVIDER_CATALOG: Record<ProviderModuleKey, ProviderModuleCatalog> 
       {
         id: 'seedream',
         label: 'Seedream',
+        supplier: volcengine,
         envKey: 'ARK_API_KEY',
         envBase: 'ARK_BASE_URL',
         defaultBaseUrl: 'https://ark.cn-beijing.volces.com',
@@ -188,6 +219,7 @@ export const PROVIDER_CATALOG: Record<ProviderModuleKey, ProviderModuleCatalog> 
       {
         id: 'imagen',
         label: 'Gemini / Imagen',
+        supplier: google,
         envKey: 'GOOGLE_API_KEY',
         envBase: 'GOOGLE_IMAGE_BASE_URL',
         defaultBaseUrl: 'https://generativelanguage.googleapis.com',
@@ -196,6 +228,7 @@ export const PROVIDER_CATALOG: Record<ProviderModuleKey, ProviderModuleCatalog> 
       {
         id: 'kling',
         label: 'Kling',
+        supplier: kling,
         envKey: 'KLING_API_KEY',
         envBase: 'KLING_IMAGE_BASE_URL',
         envBaseFallbacks: ['KLING_VIDEO_BASE_URL'],
@@ -206,10 +239,17 @@ export const PROVIDER_CATALOG: Record<ProviderModuleKey, ProviderModuleCatalog> 
       {
         id: 'minimax',
         label: 'MiniMax',
+        supplier: minimax,
         envKey: 'MINIMAX_API_KEY',
         envBase: 'MINIMAX_BASE_URL',
         defaultBaseUrl: 'https://api.minimax.io',
         defaultModel: 'image-01',
+      },
+      {
+        ...higgsfieldConnection,
+        envModel: 'HF_IMAGE_MODEL',
+        defaultModel: HIGGSFIELD_IMAGE_MODELS[0].id,
+        models: HIGGSFIELD_IMAGE_MODELS,
       },
     ],
   },
@@ -221,21 +261,27 @@ export const PROVIDER_CATALOG: Record<ProviderModuleKey, ProviderModuleCatalog> 
       {
         id: 'seedance',
         label: 'Seedance 2.5',
+        supplier: volcengine,
         envKey: 'ARK_API_KEY',
         envBase: 'ARK_BASE_URL',
         defaultBaseUrl: 'https://ark.cn-beijing.volces.com',
-        defaultModel: 'doubao-seedance-2-5-260628',
+        defaultModel: SEEDANCE_VIDEO_MODELS[0].id,
+        models: SEEDANCE_VIDEO_MODELS,
       },
       {
         id: 'kling-video',
         label: 'Kling 4.0',
+        supplier: kling,
         envKey: 'KLING_API_KEY',
         envBase: 'KLING_VIDEO_BASE_URL',
         defaultBaseUrl: 'https://api-beijing.klingai.com',
+        defaultModel: KLING_VIDEO_MODELS[0].id,
+        models: KLING_VIDEO_MODELS,
       },
       {
         id: 'veo',
         label: 'Veo 3.1',
+        supplier: google,
         envKey: 'GOOGLE_API_KEY',
         envBase: 'GOOGLE_VIDEO_BASE_URL',
         defaultBaseUrl: 'https://generativelanguage.googleapis.com',
@@ -244,10 +290,17 @@ export const PROVIDER_CATALOG: Record<ProviderModuleKey, ProviderModuleCatalog> 
       {
         id: 'minimax-video',
         label: 'MiniMax H3',
+        supplier: minimax,
         envKey: 'MINIMAX_API_KEY',
         envBase: 'MINIMAX_BASE_URL',
         defaultBaseUrl: 'https://api.minimax.io',
         defaultModel: 'MiniMax-H3',
+      },
+      {
+        ...higgsfieldConnection,
+        envModel: 'HF_VIDEO_MODEL',
+        defaultModel: HIGGSFIELD_VIDEO_MODELS[0].id,
+        models: HIGGSFIELD_VIDEO_MODELS,
       },
     ],
   },
@@ -255,4 +308,8 @@ export const PROVIDER_CATALOG: Record<ProviderModuleKey, ProviderModuleCatalog> 
 
 export function catalogEntry(module: ProviderModuleKey, id: string): ProviderCatalogEntry | undefined {
   return PROVIDER_CATALOG[module].providers.find((entry) => entry.id === id)
+}
+
+export function mediaSupplier(entry: ProviderCatalogEntry): MediaSupplier {
+  return entry.supplier ?? { id: entry.id, label: entry.label }
 }

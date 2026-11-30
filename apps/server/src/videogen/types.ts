@@ -1,3 +1,5 @@
+import type { MediaPublisher } from '../storage/media-publisher.js'
+
 export type VideoGenMode = 'text_to_video' | 'image_to_video'
 
 /** Canonical resolution vocabulary; adapters map to provider-specific enums. */
@@ -91,7 +93,7 @@ export interface VideoGenCapabilities {
 }
 
 /** Provider ids the registry knows about; adapters add themselves here. */
-export const VIDEO_GEN_PROVIDER_IDS = ['seedance', 'kling-video', 'veo', 'minimax-video'] as const
+export const VIDEO_GEN_PROVIDER_IDS = ['seedance', 'kling-video', 'veo', 'minimax-video', 'higgsfield'] as const
 
 /** Reference frame passed to adapters as raw bytes (service-resolved). */
 export interface VideoGenFrameRef {
@@ -112,6 +114,7 @@ export interface VideoGenVideoRef {
 /** Canonical service-level request. Adapters map it to provider vocabulary. */
 export interface VideoGenRequest {
   model?: string
+  idempotencyKey?: string
   prompt: string
   mode: VideoGenMode
   /** Aspect ratio string like '16:9'; adapters snap to their own enum. */
@@ -234,8 +237,11 @@ export interface VideoGenResourceProvider {
 
 export interface VideoGenProvider {
   id: string // one of VIDEO_GEN_PROVIDER_IDS
+  models?: readonly { id: string; label: string }[]
+  referencePublisher?: MediaPublisher
   /** Provider 默认模型 ID,供拍摄界面展示 Standard 的实际模型。 */
   defaultModel?: string
+  proModel?: string
   /**
    * 不可逆的配置指纹(区域/端点 + 凭据派生值)。主体注册用它识别换 Key
    * 或换区域后失效的历史主体;缺失时按 provider.id 视为稳定配置。

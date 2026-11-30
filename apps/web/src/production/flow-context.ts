@@ -14,7 +14,11 @@ import type {
   Shot,
   DramaSession,
 } from '@dreamloom/script-core'
-import type { CreateImageJobBody, ImageGenJobDto } from '../imagegen/api.js'
+import type {
+  CreateImageJobBody,
+  ImageGenJobDto,
+  ImageGenProviderDto,
+} from '../imagegen/api.js'
 import type { CreateImageJobOptions, RefImageState } from '../imagegen/useImageGenJobs.js'
 import type { CreateVideoJobBody, VideoGenJobDto, VideoGenProviderDto, VideoPreflightBody } from '../videogen/api.js'
 import type { SceneVideoState } from '../videogen/useVideoGenJobs.js'
@@ -73,9 +77,8 @@ export type ProductionFlowContextValue = {
     | {
         stateForRef(refId: string): RefImageState
         createJob(body: CreateImageJobBody, options?: CreateImageJobOptions): Promise<ImageGenJobDto>
-        maxReferences: number
-        capabilitiesReady: boolean
-        supportsMask: boolean
+        providers: ImageGenProviderDto[]
+        defaultProvider: string | null
       }
     | undefined
   videoGen?:

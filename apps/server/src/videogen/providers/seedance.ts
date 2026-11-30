@@ -1,5 +1,6 @@
 import { VideoGenError } from '../errors.js'
 import { clampDuration, mapResolution, nearestAspectRatio, SEEDANCE_RESOLUTIONS } from '../map.js'
+import { SEEDANCE_VIDEO_MODELS } from '../models.js'
 import { compileSeedancePrompt } from '../prompt/seedanceCompiler.js'
 import type {
   VideoGenCapabilities,
@@ -97,7 +98,7 @@ export type SeedanceProviderConfig = {
 }
 
 const DEFAULT_BASE = 'https://ark.cn-beijing.volces.com'
-const DEFAULT_MODEL = 'doubao-seedance-2-5-260628'
+const DEFAULT_MODEL = SEEDANCE_VIDEO_MODELS[0].id
 const FLASH_MODEL = 'doubao-seedance-2-5-flash'
 
 function isFlashModel(model: string | undefined): boolean {
@@ -278,6 +279,7 @@ export function createSeedanceVideoProvider(config: SeedanceProviderConfig): Vid
       if (!isFlashModel(model)) return CAPABILITIES
       return {
         ...CAPABILITIES,
+        resolutions: ['480p', '720p'],
         maxReferenceImages: 10,
         maxReferenceVideos: 5,
         maxReferenceAudios: 5,

@@ -1,5 +1,8 @@
 import { createVideoGenComposerFromEnv, type PromptComposer } from './compose.js'
 import { extractLastFrame, type PreviewFrameExtractor } from './frames.js'
+import { higgsfieldClientFromEnv } from '../higgsfield/client.js'
+import type { MediaPublisher } from '../storage/media-publisher.js'
+import { createHiggsfieldVideoProvider } from './providers/higgsfield.js'
 import { createKlingVideoProvider } from './providers/kling.js'
 import { createMiniMaxVideoProvider } from './providers/minimax.js'
 import { createSeedanceVideoProvider } from './providers/seedance.js'
@@ -10,9 +13,11 @@ import type { VideoGenProvider } from './types.js'
 export type VideoGenEnvConfig = {
   /** Configured providers keyed by id, in deterministic order. */
   providers: Map<string, VideoGenProvider>
+  jobProviders?: Map<string, VideoGenProvider>
   defaultProvider?: string
   /** Public base URL of this server; needed by URL-only frame providers. */
   publicBaseUrl?: string
+  referencePublisher?: MediaPublisher
   /**
    * Prompt-composition agent layer: when a job carries a structured `brief`,
    * the composer synthesizes the final prompt from it (template default;
@@ -37,7 +42,7 @@ export type VideoGenEnvConfig = {
  * PROVIDER_NOT_CONFIGURED). Keys are per-vendor, not shared with image-gen:
  * Kling 4.0 uses the official Kling API key, not the 百炼 key.
  *
- *   VIDEO_GEN_DEFAULT_PROVIDER = seedance | kling-video | veo | minimax-video
+ *   VIDEO_GEN_DEFAULT_PROVIDER = seedance | kling-video | veo | minimax-video | higgsfield
  *   VIDEO_GEN_PUBLIC_BASE_URL  = public address of this server for URL-only
  *                                frame providers (falls back to
  *                                IMAGE_GEN_PUBLIC_BASE_URL)
@@ -49,6 +54,8 @@ export type VideoGenEnvConfig = {
  *                                                  设置后只允许 Kling 域名和这些域名
  *   GOOGLE_API_KEY     (+ GOOGLE_VIDEO_BASE_URL)  — Gemini API (Veo 3.1)
  *   MINIMAX_API_KEY    (+ MINIMAX_BASE_URL)       — MiniMax Hailuo H3
+ *   HF_CREDENTIALS    (+ HF_API_BASE, HF_VIDEO_MODEL) — Higgsfield
+ *   VIDEO_GEN_HIGGSFIELD_UPLOADS = 1 — publish references requiring URLs
  *
  * Prompt composition (the agent layer, Laper-style):
  *   VIDEO_GEN_COMPOSER = template            — force offline template
@@ -58,6 +65,7 @@ export type VideoGenEnvConfig = {
  */
 export function createVideoGenProvidersFromEnv(
   env: Record<string, string | undefined>,
+  options?: { disabledModels?: readonly string[]; referencePublisher?: MediaPublisher | null },
 ): VideoGenEnvConfig {
   const composer = createVideoGenComposerFromEnv(env)
   const providers = new Map<string, VideoGenProvider>()
@@ -90,7 +98,19 @@ export function createVideoGenProvidersFromEnv(
     }))
   }
 
+  const higgsfield = higgsfieldClientFromEnv(env)
+  const higgsfieldVideo = higgsfield &&
+    createHiggsfieldVideoProvider(higgsfield, options?.disabledModels ?? [], env['HF_VIDEO_MODEL'])
+  if (higgsfieldVideo) providers.set(higgsfieldVideo.id, higgsfieldVideo)
+
+  const referencePublisher = options?.referencePublisher === undefined
+    ? (env['VIDEO_GEN_HIGGSFIELD_UPLOADS'] === '1' ? higgsfield : undefined)
+    : options.referencePublisher
   const publicBaseUrl = env['VIDEO_GEN_PUBLIC_BASE_URL'] ?? env['IMAGE_GEN_PUBLIC_BASE_URL']
+  const transport = {
+    ...(publicBaseUrl ? { publicBaseUrl } : {}),
+    ...(referencePublisher ? { referencePublisher } : {}),
+  }
 
   const defaultProvider = env['VIDEO_GEN_DEFAULT_PROVIDER']
   if (defaultProvider !== undefined && defaultProvider !== '') {
@@ -99,7 +119,7 @@ export function createVideoGenProvidersFromEnv(
         `VIDEO_GEN_DEFAULT_PROVIDER "${defaultProvider}" has no API key configured (or is not a known provider)`,
       )
     }
-    return { providers, defaultProvider, composer, frameExtractor: extractLastFrame, ...(publicBaseUrl ? { publicBaseUrl } : {}) }
+    return { providers, defaultProvider, composer, frameExtractor: extractLastFrame, ...transport }
   }
   const first = providers.keys().next().value
   return {
@@ -107,6 +127,6 @@ export function createVideoGenProvidersFromEnv(
     composer,
     frameExtractor: extractLastFrame,
     ...(first ? { defaultProvider: first } : {}),
-    ...(publicBaseUrl ? { publicBaseUrl } : {}),
+    ...transport,
   }
 }

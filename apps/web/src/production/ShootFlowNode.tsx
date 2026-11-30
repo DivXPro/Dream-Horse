@@ -46,6 +46,7 @@ import {
   ShootModeControl,
   ShootResolutionControl,
   ShootStyleGrid,
+  resolveShootProvider,
   resolveShootProviderSettings,
 } from './ShootSettingsControls.js'
 import {
@@ -344,9 +345,8 @@ export function ShootFlowNode({ selected }: { selected?: boolean | undefined }) 
   })
   const busy = video.activeJob !== null || shooting
 
-  const provider =
-    videoGen?.providers.find((item) => item.id === videoGen.defaultProvider) ??
-    videoGen?.providers[0]
+  const providers = videoGen?.providers ?? []
+  const provider = resolveShootProvider(shootSettings, providers, videoGen?.defaultProvider ?? null)
   const {
     selectedMode,
     capabilities,
@@ -517,6 +517,7 @@ export function ShootFlowNode({ selected }: { selected?: boolean | undefined }) 
     if (!latest) return
     const updated = { ...latest, ...patch }
     if (updated.artStyle === undefined) delete updated.artStyle
+    if (updated.model === undefined) delete updated.model
     session.upsertProductionRoll(updated)
   }
 
@@ -712,6 +713,7 @@ export function ShootFlowNode({ selected }: { selected?: boolean | undefined }) 
         rollId={roll.id}
         settings={shootSettings}
         provider={provider}
+        providers={providers}
         collisionBoundary={flow.canvasElement === null ? undefined : flow.canvasElement}
         onChange={patchRoll}
       />

@@ -45,6 +45,13 @@ import { requestAgentPrompt } from '../agent/prompt-request.js'
 import { NodeShell } from './FlowNodeFrame.js'
 import { nodeInputPortRail, FlowSourceHandle, NodeInputPort } from './NodePorts.js'
 import { ImageReferenceChip } from './NodeReferenceChip.js'
+import { ImageModelControl } from './ImageModelControl.js'
+import {
+  imageModelCanGenerate,
+  imageModelMaxReferences,
+  imageModelRequest,
+  resolveImageModel,
+} from '../imagegen/model-selection.js'
 
 /** 批量提交时的请求并发上限；真正执行由服务端队列按剧目限制为 2。 */
 const BATCH_IMAGE_CONCURRENCY = 2
@@ -56,7 +63,10 @@ async function generateProductionShotImage(
   t: TFunction,
 ): Promise<void> {
   const { session, entityStore, assetStore, settings, artStyles, set, imageGen, scene, currentRoll, references } = flow
-  if (!imageGen?.capabilitiesReady) return
+  if (!imageGen) return
+  const resolvedModel = resolveImageModel(imageGen.providers, imageGen.defaultProvider, shot.modelSelection)
+  if (!imageModelCanGenerate(resolvedModel)) return
+  const maxReferences = imageModelMaxReferences(resolvedModel)
   const prompt = resolveInlineMentionText(shot.text, shot.mentions, entityStore, {
     missingCharacter: 'skip',
   })
@@ -65,7 +75,9 @@ async function generateProductionShotImage(
     ({ assetId, label }) => ({ assetId, label: t(label.key, label.params ?? {}) }),
   )
   const shootSettings = rollShootSettings(roll, settings)
-  const styleReference = imageGen.maxReferences > 0 ? findArtStyle(artStyles, shootSettings.artStyle)?.referenceImage : undefined
+  const styleReference = maxReferences > 0
+    ? findArtStyle(artStyles, shootSettings.artStyle)?.referenceImage
+    : undefined
   const referenceMode = rollReferenceMode(roll)
   const contentLanguage = session.getContentLanguage() ?? 'zh-CN'
   const {
@@ -80,10 +92,11 @@ async function generateProductionShotImage(
     sets: references.sets,
     mentions: shot.mentions,
     dictionary: entityStore,
-    maxReferences: imageGen.maxReferences - (styleReference ? 1 : 0),
+    maxReferences: maxReferences - (styleReference ? 1 : 0),
   })
   const aspectRatio = shootSettings.aspectRatio
   const createdJob = await imageGen.createJob({
+    ...imageModelRequest(resolvedModel),
     prompt,
     contentLanguage,
     ...(referenceAssetIds.length > 0 ? { mode: 'image_to_image' as const, referenceAssetIds } : {}),
@@ -139,6 +152,13 @@ function ShotCard({ shot, index }: { shot: ProductionShot; index: number }) {
   const { session, entityStore, assetStore, imageGen } = flow
   const imageState = imageGen?.stateForRef(shot.id)
   const imageJob = imageState?.activeJob
+  const resolvedModel = resolveImageModel(
+    imageGen?.providers ?? [],
+    imageGen?.defaultProvider ?? null,
+    shot.modelSelection,
+  )
+  const modelReady = imageModelCanGenerate(resolvedModel)
+  const modelUnavailable = resolvedModel.explicit && !resolvedModel.available
   const busy = imageJob != null
   const hasImage = shot.imageAssetId !== undefined
   const generateLabel = t(hasImage ? 'production.nodes.regenShotImage' : 'production.nodes.genShotImage')
@@ -174,6 +194,12 @@ function ShotCard({ shot, index }: { shot: ProductionShot; index: number }) {
   const durationSec = (shot.durationMs ?? 0) / 1000
 
   const remove = () => session.deleteProductionShot(shot.id)
+
+  const selectModel = (modelSelection: NonNullable<ProductionShot['modelSelection']>) => {
+    const latest = session.getProductionShot(shot.id)
+    if (!latest) return
+    session.upsertProductionShot({ ...latest, modelSelection })
+  }
 
   const removeReference = (sourceId: string) => {
     const latest = session.getProductionShot(shot.id)
@@ -278,7 +304,8 @@ function ShotCard({ shot, index }: { shot: ProductionShot; index: number }) {
                 data-testid={`flow-shot-image-actions-${shot.id}`}
                 className={cn(
                   'nodrag absolute bottom-2 z-10 flex items-center gap-1.5 transition-[opacity,transform] duration-150 ease-out',
-                  'pointer-events-none translate-y-1 opacity-0 group-hover/shot:pointer-events-auto group-hover/shot:translate-y-0 group-hover/shot:opacity-100 group-focus-within/shot:pointer-events-auto group-focus-within/shot:translate-y-0 group-focus-within/shot:opacity-100',
+                  !modelUnavailable &&
+                    'pointer-events-none translate-y-1 opacity-0 group-hover/shot:pointer-events-auto group-hover/shot:translate-y-0 group-hover/shot:opacity-100 group-focus-within/shot:pointer-events-auto group-focus-within/shot:translate-y-0 group-focus-within/shot:opacity-100',
                   shotReferences.length > 0
                     ? 'inset-x-2'
                     : 'right-2',
@@ -302,11 +329,20 @@ function ShotCard({ shot, index }: { shot: ProductionShot; index: number }) {
                     ))}
                   </div>
                 )}
+                <ImageModelControl
+                  providers={imageGen?.providers ?? []}
+                  defaultProvider={imageGen?.defaultProvider ?? null}
+                  selection={shot.modelSelection}
+                  onChange={selectModel}
+                  disabled={busy}
+                  collisionBoundary={flow.canvasElement}
+                  testId={`flow-shot-model-${shot.id}`}
+                />
                 <GenerateNodeButton
                   label={generateLabel}
                   title={generateLabel}
                   busy={busy}
-                  disabled={!imageGen?.capabilitiesReady || busy}
+                  disabled={!modelReady || busy}
                   glass={hasImage}
                   testId={`flow-shot-gen-${shot.id}`}
                   onClick={() => void generate().catch(() => {})}
@@ -454,13 +490,24 @@ export function RollFlowNode({ selected }: { selected?: boolean | undefined }) {
     (shot) =>
       shot.imageAssetId === undefined && flow.imageGen?.stateForRef(shot.id).activeJob == null,
   )
+  const canGenerateShotImage = (shot: ProductionShot) => imageModelCanGenerate(
+    resolveImageModel(
+      flow.imageGen?.providers ?? [],
+      flow.imageGen?.defaultProvider ?? null,
+      shot.modelSelection,
+    ),
+  )
   const generateImages = async () => {
-    if (batchSubmittingRef.current || !flow.imageGen?.capabilitiesReady) return
+    if (batchSubmittingRef.current || !flow.imageGen) return
+    const latestShots = missingImageShots
+      .map((shot) => session.getProductionShot(shot.id))
+      .filter((shot): shot is ProductionShot => shot !== undefined && shot.imageAssetId === undefined)
+    if (latestShots.length === 0 || !latestShots.every(canGenerateShotImage)) return
     batchSubmittingRef.current = true
     setBatchSubmitting(true)
     try {
       const results: PromiseSettledResult<void>[] = []
-      await runWithConcurrency(missingImageShots, BATCH_IMAGE_CONCURRENCY, async (shot) => {
+      await runWithConcurrency(latestShots, BATCH_IMAGE_CONCURRENCY, async (shot) => {
         try {
           await generateProductionShotImage(flow, shot, t)
           results.push({ status: 'fulfilled', value: undefined })
@@ -472,7 +519,7 @@ export function RollFlowNode({ selected }: { selected?: boolean | undefined }) {
       if (failed > 0) {
         toast.error(t('production.toast.batchFailed', { failed }))
       } else {
-        toast.success(t('production.toast.batchSubmitted', { count: missingImageShots.length }))
+        toast.success(t('production.toast.batchSubmitted', { count: latestShots.length }))
       }
     } finally {
       batchSubmittingRef.current = false
@@ -583,8 +630,8 @@ export function RollFlowNode({ selected }: { selected?: boolean | undefined }) {
                   data-testid={`flow-roll-generate-images-${roll.id}`}
                   className="nodrag size-7 rounded-full [&_svg]:size-[18px]"
                   disabled={
-                    !flow.imageGen?.capabilitiesReady ||
                     missingImageShots.length === 0 ||
+                    !missingImageShots.every(canGenerateShotImage) ||
                     batchSubmitting
                   }
                   onClick={() => void generateImages()}

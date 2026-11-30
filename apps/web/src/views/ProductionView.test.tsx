@@ -9,6 +9,7 @@ import {
   createId,
   createMemoryEntityStore,
   createDramaSession,
+  DramaSnapshotSchema,
   seedFeatureFilm,
   seedFeatureFilmEntities,
   setSceneOmitted,
@@ -24,10 +25,11 @@ import type {
   DramaSession,
 } from '@dreamloom/script-core'
 import { ProductionView } from './ProductionView.js'
+import { StoryboardCanvasView } from './StoryboardCanvasView.js'
 import { AppRuntimeContext } from '../runtime.js'
 import type { AppRuntime } from '../runtime.js'
 import type { VideoGenJobDto, VideoGenProviderDto } from '../videogen/api.js'
-import type { ImageGenJobDto } from '../imagegen/api.js'
+import type { ImageGenJobDto, ImageGenProviderDto } from '../imagegen/api.js'
 import { createProductionPositionStore, type ProductionPosition } from '../production/position.js'
 import { AGENT_PROMPT_EVENT } from '../agent/prompt-request.js'
 import { getI18n } from '../i18n/index.js'
@@ -632,6 +634,51 @@ function videoProvidersWithReferences(options: { mixedReferences?: boolean } = {
   return providers
 }
 
+const IMAGE_CAPABILITIES = {
+  modes: ['text_to_image', 'image_to_image'],
+  sizeHandling: 'arbitrary',
+  maxReferences: 3,
+  supports: { seed: false, negativePrompt: false, watermark: false, mask: false, series: false },
+  execution: 'sync',
+} satisfies ImageGenProviderDto['capabilities']
+
+const IMAGE_MODEL_PROVIDERS = {
+  defaultProvider: 'fake',
+  providers: [
+    {
+      id: 'fake',
+      label: 'Primary Images',
+      capabilities: IMAGE_CAPABILITIES,
+      defaultModel: 'standard',
+      models: [{ id: 'standard', label: 'Standard Image' }],
+    },
+    {
+      id: 'alternate',
+      supplier: { id: 'image-supplier', label: 'Alternate Images' },
+      capabilities: IMAGE_CAPABILITIES,
+      defaultModel: 'fast',
+      models: [
+        { id: 'fast', label: 'Fast Image' },
+        {
+          id: 'detail',
+          label: 'Detailed Image',
+          capabilities: {
+            ...IMAGE_CAPABILITIES,
+            modes: ['text_to_image', 'image_to_image', 'edit'],
+            maxReferences: 1,
+            supports: { ...IMAGE_CAPABILITIES.supports, mask: true },
+          },
+        },
+        {
+          id: 'text-only',
+          label: 'Text-only Image',
+          capabilities: { ...IMAGE_CAPABILITIES, modes: ['text_to_image'] },
+        },
+      ],
+    },
+  ],
+} satisfies { providers: ImageGenProviderDto[]; defaultProvider: string }
+
 /** Fake fetch covering both gen APIs; the POST echo carries the submitted body
  * as `request` so the hook indexes the new job under its rollId/refId. */
 function fakeApi(
@@ -639,8 +686,9 @@ function fakeApi(
   videoProviders = VIDEO_PROVIDERS,
   imageMaxReferences = 3,
   imageJobsList: () => ImageGenJobDto[] = () => [],
-  imageMaskSupport = false,
+  imageProviders: boolean | { providers: ImageGenProviderDto[]; defaultProvider: string } = false,
 ) {
+  const imageMaskSupport = imageProviders === true
   const calls: { url: string; body?: Record<string, unknown> }[] = []
   const imageJobsById = new Map<string, ImageGenJobDto>()
   const fetchFn = (async (url: unknown, init?: RequestInit) => {
@@ -649,7 +697,7 @@ function fakeApi(
     calls.push({ url: u, ...(body !== undefined ? { body } : {}) })
     if (u.endsWith('/video-gen/preflight')) return json({ ready: true })
     if (u.includes('/video-gen/providers')) return json(videoProviders)
-    if (u.includes('/image-gen/providers')) return json({
+    if (u.includes('/image-gen/providers')) return json(typeof imageProviders === 'object' ? imageProviders : {
       providers: [{
         id: 'fake',
         capabilities: {
@@ -715,6 +763,10 @@ function fakeApi(
   return { fetchFn, calls }
 }
 
+function fakeImageModelApi() {
+  return fakeApi(() => [], VIDEO_PROVIDERS, 3, () => [], IMAGE_MODEL_PROVIDERS)
+}
+
 function delayedProviders(fetchFn: typeof fetch) {
   let release!: () => void
   const pending = new Promise<void>((resolve) => { release = resolve })
@@ -754,6 +806,7 @@ function renderView(
   entityStore: EntityStore,
   gen?: { fetchFn: typeof fetch; upload?: AppRuntime['assetStore']['upload']; realtime?: boolean },
   productionPosition?: AppRuntime['productionPosition'],
+  view = <ProductionView />,
 ) {
   const runtime: AppRuntime = {
     dramaId: 'drama_test',
@@ -778,10 +831,73 @@ function renderView(
   }
   return render(
     <AppRuntimeContext.Provider value={runtime}>
-      {gen?.realtime ? <WorkspaceRealtime eventsUrl="/events"><ProductionView /></WorkspaceRealtime> : <ProductionView />}
+      {gen?.realtime ? <WorkspaceRealtime eventsUrl="/events">{view}</WorkspaceRealtime> : view}
     </AppRuntimeContext.Provider>,
   )
 }
+
+test('a storyboard canvas shot submits its saved image model', async () => {
+  const { session, entityStore } = makeWorld()
+  const shot = session.getShotsByScene('scene_001' as SceneId)[0]!
+  const api = fakeImageModelApi()
+  renderView(session, entityStore, api, undefined, (
+    <StoryboardCanvasView
+      episodeId={shot.episodeId}
+      sceneId={shot.sceneId}
+      focusShotId={shot.id}
+      onSceneChange={() => {}}
+    />
+  ))
+
+  const card = await screen.findByTestId(`canvas-card-${shot.id}`)
+  fireEvent.click(await within(card).findByRole('button', { name: '选择模型' }))
+  fireEvent.click(await screen.findByRole('menuitemradio', { name: 'Detailed Image' }))
+  const saved = createDramaSession(DramaSnapshotSchema.parse(session.exportSnapshot()))
+  expect(saved.getShot(shot.id)?.modelSelection).toEqual({ provider: 'alternate', model: 'detail' })
+
+  fireEvent.click(within(card).getByTestId('shot-image-gen'))
+  await waitFor(() => expect(api.calls.find((call) => call.url.includes('/image-gen/agent-jobs'))?.body).toMatchObject({
+    provider: 'alternate',
+    model: 'detail',
+    targetAssetType: 'storyboard_shot',
+    refId: shot.id,
+  }))
+})
+
+test('storyboard inpaint uses the shot model and its reference limit', async () => {
+  const { session, entityStore } = makeWorld()
+  const shot = session.getShotsByScene('scene_001' as SceneId)[0]!
+  session.upsertShot({
+    ...shot,
+    assetId: 'asset_source',
+    modelSelection: { provider: 'alternate', model: 'detail' },
+  })
+  const api = fakeImageModelApi()
+  renderView(session, entityStore, api, undefined, (
+    <StoryboardCanvasView
+      episodeId={shot.episodeId}
+      sceneId={shot.sceneId}
+      focusShotId={shot.id}
+      onSceneChange={() => {}}
+    />
+  ))
+
+  const card = await screen.findByTestId(`canvas-card-${shot.id}`)
+  fireEvent.click(await within(card).findByRole('button', { name: '局部重绘' }))
+  const dialog = await screen.findByRole('dialog', { name: '局部重绘' })
+  expect(within(dialog).queryByLabelText('添加参考图')).not.toBeInTheDocument()
+  fireEvent.change(within(dialog).getByRole('textbox', { name: '局部重绘提示词' }), {
+    target: { value: '加一盏灯' },
+  })
+  fireEvent.click(within(dialog).getByRole('button', { name: '应用局部重绘' }))
+  await waitFor(() => expect(api.calls.find((call) => call.url.endsWith('/image-gen/jobs'))?.body).toMatchObject({
+    provider: 'alternate',
+    model: 'detail',
+    mode: 'edit',
+    referenceAssetIds: ['asset_source'],
+    refId: shot.id,
+  }))
+})
 
 const addRoll = (
   session: DramaSession,
@@ -2023,6 +2139,68 @@ describe('ProductionView 场次导航与泳道', () => {
     })
   })
 
+  test('a production shot requires a new choice when its image model becomes unavailable', async () => {
+    const { session, entityStore } = makeWorld()
+    const set = entityStore.getSet('set_001')!
+    entityStore.upsertSet({ ...set, imageAssetId: 'asset_location' })
+    const roll = addRoll(session, { sceneId: 'scene_001' as SceneId })
+    const shot = upsertProductionShot(session, {
+      rollId: roll.id,
+      modelSelection: { provider: 'alternate', model: 'retired' },
+    })
+    const api = fakeImageModelApi()
+    renderView(session, entityStore, api)
+
+    const card = await screen.findByTestId(`flow-shot-${shot.id}`)
+    const generate = within(card).getByTestId(`flow-shot-gen-${shot.id}`)
+    const batchGenerate = await screen.findByTestId(`flow-roll-generate-images-${roll.id}`)
+    await waitFor(() => expect(generate).toBeDisabled())
+    expect(batchGenerate).toBeDisabled()
+    fireEvent.click(generate)
+    fireEvent.click(batchGenerate)
+    expect(api.calls.some((call) => call.url.includes('/image-gen/agent-jobs'))).toBe(false)
+
+    const picker = await within(card).findByRole('button', { name: '选择模型' })
+    expect(picker).toHaveAccessibleDescription('当前模型已不可用，请重新选择。')
+    fireEvent.click(picker)
+    fireEvent.click(await screen.findByRole('menuitemradio', { name: 'Text-only Image' }))
+    expect(session.getProductionShot(shot.id)?.modelSelection).toEqual({
+      provider: 'alternate',
+      model: 'text-only',
+    })
+
+    await waitFor(() => expect(batchGenerate).toBeEnabled())
+    fireEvent.click(batchGenerate)
+    await waitFor(() => {
+      const body = api.calls.find((call) => call.url.includes('/image-gen/agent-jobs'))?.body
+      expect(body).toMatchObject({ provider: 'alternate', model: 'text-only', refId: shot.id })
+      expect(body?.referenceAssetIds).toBeUndefined()
+    })
+  })
+
+  test('an explicit image model without its own capabilities inherits the provider capabilities', async () => {
+    const { session, entityStore } = makeWorld()
+    const set = entityStore.getSet('set_001')!
+    entityStore.upsertSet({ ...set, imageAssetId: 'asset_location' })
+    const roll = addRoll(session, { sceneId: 'scene_001' as SceneId })
+    const shot = upsertProductionShot(session, {
+      rollId: roll.id,
+      modelSelection: { provider: 'alternate', model: 'fast' },
+    })
+    const api = fakeImageModelApi()
+    renderView(session, entityStore, api)
+
+    const generate = await screen.findByTestId(`flow-shot-gen-${shot.id}`)
+    await waitFor(() => expect(generate).toBeEnabled())
+    fireEvent.click(generate)
+    await waitFor(() => expect(api.calls.find((call) => call.url.includes('/image-gen/agent-jobs'))?.body).toMatchObject({
+      provider: 'alternate',
+      model: 'fast',
+      mode: 'image_to_image',
+      referenceAssetIds: ['asset_location'],
+    }))
+  })
+
   test('无 @ 的分镜自动参考布景卡并跟随拍摄节点固定画幅', async () => {
     const { session, entityStore } = makeWorld()
     const set = entityStore.getSet('set_001')!
@@ -2494,6 +2672,8 @@ describe('ProductionView 场次导航与泳道', () => {
       const toolbar = await showRollToolbar(roll)
       fireEvent.click(within(toolbar).getByTestId(`flow-roll-smart-${roll.id}`))
       expect(prompts).toHaveLength(1)
+      expect(prompts[0]).toContain('production-storyboarding')
+      expect(prompts[0]).toContain('拆分或合并镜头')
       expect(prompts[0]).toContain('episodeId: episode_001')
       expect(prompts[0]).toContain('sceneId: scene_001')
       expect(prompts[0]).toContain(`rollId: ${roll.id}`)
@@ -3543,6 +3723,48 @@ describe('ProductionView 开拍链路(按卷)', () => {
     expect(body.referenceImageAssetIds).toEqual([])
   })
 
+  test('胶片在不同供应商之间选择模型，并用该模型的能力预检和开拍', async () => {
+    const { session, entityStore, roll } = shootableWorld()
+    upsertProductionShot(session, { rollId: roll.id, durationMs: 5000, imageAssetId: 'asset_sb_1' })
+    const capabilities = VIDEO_CAPABILITIES as VideoGenProviderDto['capabilities']
+    const klingCapabilities = {
+      ...capabilities,
+      resolutions: ['1080p'],
+      aspectRatios: ['9:16'],
+    }
+    const higgsfield: VideoGenProviderDto = {
+      id: 'higgsfield',
+      label: 'Higgsfield',
+      defaultModel: 'seedance-2.5',
+      capabilities,
+      modelModes: [],
+      models: [
+        { id: 'seedance-2.5', label: 'Seedance 2.5', capabilities },
+        { id: 'kling-4.0', label: 'Kling 4.0', capabilities: klingCapabilities },
+      ],
+    }
+    const { fetchFn, calls } = fakeApi(() => [], {
+      ...VIDEO_PROVIDERS,
+      providers: [...VIDEO_PROVIDERS.providers, higgsfield],
+    })
+    renderView(session, entityStore, { fetchFn })
+
+    const shootNode = await screen.findByTestId(`flow-shoot-node-${roll.id}`)
+    fireEvent.click(within(shootNode).getByTestId(`flow-shoot-toolbar-model-${roll.id}`))
+    fireEvent.click(await screen.findByTestId(`flow-shoot-model-${roll.id}-higgsfield-kling-4.0`))
+    expect(session.getProductionRoll(roll.id)).toMatchObject({ provider: 'higgsfield', model: 'kling-4.0' })
+    expect(within(shootNode).getByTestId(`flow-shoot-aspect-trigger-${roll.id}`)).toHaveTextContent('9:16')
+    expect(within(shootNode).getByTestId(`flow-shoot-resolution-trigger-${roll.id}`)).toHaveTextContent('1080p')
+
+    await screen.findByTestId(`flow-shoot-ready-${roll.id}`)
+    fireEvent.click(screen.getByTestId(`flow-shoot-${roll.id}`))
+    const selection = { provider: 'higgsfield', model: 'kling-4.0', resolution: '1080p', aspectRatio: '9:16' }
+    await waitFor(() => {
+      expect(calls.find((call) => /\/video-gen\/(agent-jobs|jobs)$/.test(call.url) && call.body)?.body).toMatchObject(selection)
+    })
+    expect(calls.some((call) => call.url.endsWith('/preflight') && call.body?.model === 'kling-4.0')).toBe(true)
+  })
+
   test('Provider 配置 Pro 后可选择,开拍提交显式模型 ID', async () => {
     const { session, entityStore, roll } = shootableWorld()
     upsertProductionShot(session, {
@@ -4167,6 +4389,47 @@ describe('ProductionView 图片节点', () => {
     createdAt: 1,
     updatedAt: 20,
     ...over,
+  })
+
+  test('an image node saves and submits the chosen provider model with its reference limit', async () => {
+    const { session, entityStore } = makeWorld()
+    const roll = addRoll(session, {
+      sceneId: 'scene_001' as SceneId,
+      imageNodes: [imageNode('pimage_model', {
+        prompt: '原提示词',
+        referenceAssetIds: ['asset_first', 'asset_second'],
+      })],
+    })
+    const api = fakeImageModelApi()
+    renderView(session, entityStore, api)
+
+    const card = await screen.findByTestId('flow-image-node-pimage_model')
+    const prompt = within(card).getByRole('textbox', { name: '图片提示词' })
+    fireEvent.change(prompt, { target: { value: '编辑中的提示词' } })
+    const picker = await within(card).findByRole('button', { name: '选择模型' })
+    expect(picker).toHaveTextContent('Standard Image')
+    fireEvent.click(picker)
+    const menu = await screen.findByRole('menu')
+    const primary = within(menu).getByRole('menuitemradio', { name: 'Standard Image' })
+    const alternate = within(menu).getByRole('menuitemradio', { name: 'Detailed Image' })
+    expect(primary.closest('[data-slot="dropdown-menu-group"]')).toHaveTextContent('Primary Images')
+    expect(alternate.closest('[data-slot="dropdown-menu-group"]')).toHaveTextContent('Alternate Images')
+    fireEvent.click(alternate)
+
+    const saved = createDramaSession(DramaSnapshotSchema.parse(session.exportSnapshot()))
+    expect(saved.getProductionRoll(roll.id)?.imageNodes?.[0]?.modelSelection).toEqual({
+      provider: 'alternate',
+      model: 'detail',
+    })
+    expect(prompt).toHaveValue('编辑中的提示词')
+    fireEvent.click(within(card).getByRole('button', { name: '生成图片' }))
+    await waitFor(() => expect(api.calls.find((call) => call.url.endsWith('/image-gen/jobs'))?.body).toMatchObject({
+      provider: 'alternate',
+      model: 'detail',
+      prompt: '编辑中的提示词',
+      mode: 'image_to_image',
+      referenceAssetIds: ['asset_first'],
+    }))
   })
 
   test('共享 SSE 同步制片画布的生图节点、制片分镜卡和布景参考图', async () => {
@@ -5872,7 +6135,7 @@ describe('ProductionView 图片节点', () => {
       ],
     })
     const upload = vi.fn(async () => ({ assetId: 'asset_mask' }))
-    const api = fakeApi(() => [], VIDEO_PROVIDERS, 3, () => [], true)
+    const api = fakeImageModelApi()
     const originalGetContext = HTMLCanvasElement.prototype.getContext
     const originalToBlob = HTMLCanvasElement.prototype.toBlob
     const context = {
@@ -5903,7 +6166,12 @@ describe('ProductionView 图片节点', () => {
       renderView(session, entityStore, { fetchFn: api.fetchFn, upload })
       const imageNodeCard = await screen.findByTestId('flow-image-node-pimage_1')
       fireEvent.mouseEnter(imageNodeCard)
-      fireEvent.click(within(imageNodeCard).getByRole('button', { name: '局部重绘' }))
+      const inpaint = within(imageNodeCard).getByRole('button', { name: '局部重绘' })
+      expect(inpaint).toBeDisabled()
+      fireEvent.click(await within(imageNodeCard).findByRole('button', { name: '选择模型' }))
+      fireEvent.click(await screen.findByRole('menuitemradio', { name: 'Detailed Image' }))
+      expect(inpaint).toBeEnabled()
+      fireEvent.click(inpaint)
 
       const frame = within(imageNodeCard).getByTestId('image-card-frame-pimage_1')
       const inpaintSurface = within(imageNodeCard).getByTestId('image-inpaint-surface-pimage_1')
@@ -5971,6 +6239,8 @@ describe('ProductionView 图片节点', () => {
       const sourceNode = imageNodes.find((item) => item.id === 'pimage_1')
       const resultNode = imageNodes.find((item) => item.id !== 'pimage_1')
       expect(body).toMatchObject({
+        provider: 'alternate',
+        model: 'detail',
         prompt: '换成蓝色外套',
         mode: 'edit',
         referenceAssetIds: ['asset_old'],
@@ -5984,6 +6254,7 @@ describe('ProductionView 图片节点', () => {
       })
       expect(sourceNode?.imageVersionAssetIds).toBeUndefined()
       expect(resultNode).toMatchObject({
+        modelSelection: { provider: 'alternate', model: 'detail' },
         prompt: '换成蓝色外套',
         aspectRatio: '4:3',
         operationId: expect.any(String),

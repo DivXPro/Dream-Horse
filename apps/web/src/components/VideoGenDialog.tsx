@@ -13,12 +13,20 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
+import {
+  Select,
+  SelectContent,
+  SelectGroup,
+  SelectItem,
+  SelectLabel,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select'
 import { Textarea } from '@/components/ui/textarea'
 import { useTranslation } from '@/i18n/index.js'
 import { shotSettingLabel } from './shot-settings-labels.js'
 import { useAppRuntime } from '../runtime.js'
-import type { VideoGenProviderDto } from '../videogen/api.js'
+import type { VideoGenCapabilitiesDto, VideoGenProviderDto } from '../videogen/api.js'
 import type { VideoBrief } from '../videogen/brief.js'
 
 export type VideoGenDialogInput = {
@@ -27,6 +35,7 @@ export type VideoGenDialogInput = {
   resolution: string
   aspectRatio: string
   provider?: string
+  model?: string
 }
 
 /** Short display names for provider ids; unknown ids render as-is. */
@@ -35,6 +44,64 @@ const PROVIDER_LABELS: Record<string, string> = {
   'kling-video': 'Kling 4.0',
   veo: 'Veo',
   'minimax-video': 'MiniMax',
+}
+
+type VideoDialogModelOption = {
+  value: string
+  provider: VideoGenProviderDto
+  model: string | null
+  label: string | null
+  capabilities: VideoGenCapabilitiesDto
+  providerDefault: boolean
+}
+
+function videoDialogProviderLabel(provider: VideoGenProviderDto): string {
+  return provider.label ?? PROVIDER_LABELS[provider.id] ?? provider.id
+}
+
+function videoDialogModelOptions(providers: readonly VideoGenProviderDto[]): VideoDialogModelOption[] {
+  return providers.flatMap<VideoDialogModelOption>((provider) => {
+    if (provider.models !== undefined) {
+      return provider.models.map((model) => ({
+        value: JSON.stringify([provider.id, model.id]),
+        provider,
+        model: model.id,
+        label: model.label,
+        capabilities: model.capabilities,
+        providerDefault: model.id === provider.defaultModel,
+      }))
+    }
+    const legacy = (provider.modelModes ?? [])
+      .filter((mode) => mode.available && mode.model !== null)
+      .map((mode) => ({
+        value: JSON.stringify([provider.id, mode.id]),
+        provider,
+        model: mode.model,
+        label: mode.label,
+        capabilities: mode.capabilities,
+        providerDefault: mode.id === 'standard',
+      }))
+    if (legacy.length > 0) return legacy
+    return [{
+      value: JSON.stringify([provider.id, null]),
+      provider,
+      model: null,
+      label: null,
+      capabilities: provider.capabilities,
+      providerDefault: true,
+    }]
+  })
+}
+
+function defaultVideoDialogModel(
+  providers: readonly VideoGenProviderDto[],
+  defaultProvider: string | null,
+  options: readonly VideoDialogModelOption[],
+): VideoDialogModelOption | undefined {
+  const provider = providers.find((item) => item.id === defaultProvider) ?? providers[0]
+  if (!provider) return undefined
+  const providerOptions = options.filter((option) => option.provider.id === provider.id)
+  return providerOptions.find((option) => option.providerDefault) ?? providerOptions[0] ?? options[0]
 }
 
 /**
@@ -70,9 +137,11 @@ export function VideoGenDialog({
   const [durationSec, setDurationSec] = useState(5)
   const [resolutionRaw, setResolutionRaw] = useState('720p')
   const [aspectRatioRaw, setAspectRatioRaw] = useState('16:9')
-  const [providerId, setProviderId] = useState('')
+  const [modelValue, setModelValue] = useState('')
   const [submitting, setSubmitting] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const modelOptions = videoDialogModelOptions(providers)
+  const defaultModel = defaultVideoDialogModel(providers, defaultProvider, modelOptions)
 
   // Seed fields each time the dialog opens (a fresh attempt, not a resume).
   useEffect(() => {
@@ -87,17 +156,16 @@ export function VideoGenDialog({
     setDurationSec(5)
     setResolutionRaw('720p')
     setAspectRatioRaw('16:9')
-    setProviderId(defaultProvider ?? providers[0]?.id ?? '')
+    setModelValue(defaultModel?.value ?? '')
     setSubmitting(false)
     setError(null)
     // 切语言重播种子:t 引用稳定,真正随语言变的是 i18n.language。
-  }, [open, shot, providers, defaultProvider, entityStore, t, i18n.language])
+  }, [open, shot, providers, defaultProvider, defaultModel?.value, entityStore, t, i18n.language])
 
-  const provider =
-    providers.find((item) => item.id === providerId) ??
-    providers.find((item) => item.id === defaultProvider) ??
-    providers[0]
-  const caps = provider?.capabilities
+  const selectedModel = modelOptions.find((option) => option.value === modelValue) ?? defaultModel
+  const provider = selectedModel?.provider
+  const caps = selectedModel?.capabilities
+  const canSubmit = !submitting && prompt.trim() !== '' && (providers.length === 0 || selectedModel !== undefined)
 
   // Snap the raw selections onto what the provider actually accepts.
   const resolutionOptions = caps?.resolutions ?? []
@@ -129,7 +197,7 @@ export function VideoGenDialog({
     Boolean(shot.assetId) || brief.set !== null || brief.characters.length > 0 || cameraTerms.length > 0
 
   const submit = async () => {
-    if (submitting || prompt.trim() === '') return
+    if (!canSubmit) return
     setSubmitting(true)
     setError(null)
     try {
@@ -141,6 +209,7 @@ export function VideoGenDialog({
         resolution,
         aspectRatio,
         ...(provider ? { provider: provider.id } : {}),
+        ...(selectedModel?.model ? { model: selectedModel.model } : {}),
       })
       onOpenChange(false)
     } catch (err) {
@@ -253,27 +322,35 @@ export function VideoGenDialog({
             </label>
           </div>
 
-          {providers.length > 1 && (
+          {(modelOptions.length > 1 || modelOptions.some((option) => option.provider.models !== undefined)) && (
             <label className="flex flex-col gap-1.5">
-              <span className="text-xs text-muted-foreground">{t('media.videoGen.provider')}</span>
+              <span className="text-xs text-muted-foreground">{t('production.shootSettings.modelHeading')}</span>
               <Select
-                // Base UI 的 Select.Value 只从 items 解析 label;value=id 的
-                // 选择必须传 items,否则触发器显示 seedance 这样的原始 id。
-                items={providers.map((item) => ({
-                  value: item.id,
-                  label: PROVIDER_LABELS[item.id] ?? item.id,
+                items={modelOptions.map((option) => ({
+                  value: option.value,
+                  label: option.label ?? t('production.shootSettings.providerDefaultModel'),
                 }))}
-                value={provider?.id ?? ''}
-                onValueChange={(next) => setProviderId(next ?? '')}
-              >                <SelectTrigger aria-label={t('media.videoGen.provider')} size="sm" className="w-full">
+                value={selectedModel?.value ?? ''}
+                onValueChange={(next) => setModelValue(next ?? '')}
+              >
+                <SelectTrigger aria-label={t('agent.chat.chooseModel')} size="sm" className="w-full">
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent alignItemWithTrigger={false}>
-                  {providers.map((item) => (
-                    <SelectItem key={item.id} value={item.id}>
-                      {PROVIDER_LABELS[item.id] ?? item.id}
-                    </SelectItem>
-                  ))}
+                  {providers.map((item) => {
+                    const options = modelOptions.filter((option) => option.provider.id === item.id)
+                    if (options.length === 0) return null
+                    return (
+                      <SelectGroup key={item.id}>
+                        <SelectLabel>{videoDialogProviderLabel(item)}</SelectLabel>
+                        {options.map((option) => (
+                          <SelectItem key={option.value} value={option.value}>
+                            {option.label ?? t('production.shootSettings.providerDefaultModel')}
+                          </SelectItem>
+                        ))}
+                      </SelectGroup>
+                    )
+                  })}
                 </SelectContent>
               </Select>
             </label>
@@ -288,7 +365,7 @@ export function VideoGenDialog({
 
         <DialogFooter>
           <DialogClose size="sm">{t('common.cancel')}</DialogClose>
-          <Button size="sm" disabled={submitting || prompt.trim() === ''} onClick={() => void submit()}>
+          <Button size="sm" disabled={!canSubmit} onClick={() => void submit()}>
             {submitting ? t('media.videoGen.submitting') : t('media.videoGen.submit')}
           </Button>
         </DialogFooter>

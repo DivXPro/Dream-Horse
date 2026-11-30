@@ -16,6 +16,8 @@ import { Button } from '@/components/ui/button'
 import {
   DropdownMenu,
   DropdownMenuContent,
+  DropdownMenuGroup,
+  DropdownMenuLabel,
   DropdownMenuRadioGroup,
   DropdownMenuRadioItem,
   DropdownMenuTrigger,
@@ -28,7 +30,7 @@ import type {
 import { artStyleImageUrl } from './style-references.js'
 
 export type ShootSettingsPatch = Partial<
-  Pick<ProductionSettings, 'artStyle' | 'aspectRatio' | 'resolution' | 'model' | 'productionLevel'>
+  Pick<ProductionSettings, 'artStyle' | 'aspectRatio' | 'resolution' | 'provider' | 'model' | 'productionLevel'>
 >
 
 type ShootSettingsControlProps = {
@@ -40,6 +42,34 @@ type ShootSettingsControlProps = {
 type ShootToolbarControlProps = ShootSettingsControlProps & {
   provider: VideoGenProviderDto | undefined
   collisionBoundary?: HTMLElement | undefined
+}
+
+type ShootModelMode = Omit<VideoGenModelModeDto, 'id' | 'label'> & { id: string; label: string }
+
+function shootModelModes(provider: VideoGenProviderDto | undefined): ShootModelMode[] {
+  return provider?.models?.map((model) => ({ ...model, model: model.id, available: true })) ?? provider?.modelModes ?? []
+}
+
+export function resolveShootProvider(
+  settings: ProductionSettings,
+  providers: readonly VideoGenProviderDto[],
+  defaultProvider: string | null,
+) {
+  return providers.find((item) => item.id === (settings.provider ?? defaultProvider)) ??
+    (settings.provider === undefined ? providers[0] : undefined)
+}
+
+function modelPatch(provider: VideoGenProviderDto, mode: ShootModelMode): ShootSettingsPatch {
+  const pro = provider.modelModes.find(({ id, available }) => id === 'pro' && available)
+  return {
+    provider: provider.id,
+    model: mode.model ?? undefined,
+    productionLevel: mode.id === 'pro' || (mode.model && mode.model === pro?.model) ? 'ultra' : 'classic',
+  }
+}
+
+function modelTestId(rollId: string, provider: VideoGenProviderDto, mode: ShootModelMode, grouped: boolean) {
+  return `flow-shoot-model-${rollId}-${grouped || provider.models ? `${provider.id}-` : ''}${mode.id}`
 }
 
 /** ASPECT_RATIOS 的 direction 只是展示标签,不是存值。 */
@@ -87,31 +117,30 @@ export function resolveShootProviderSettings(
   settings: ProductionSettings,
   provider: VideoGenProviderDto | undefined,
 ): {
-  standardMode: VideoGenModelModeDto | undefined
-  proMode: VideoGenModelModeDto | undefined
-  selectedMode: VideoGenModelModeDto | undefined
+  selectedMode: ShootModelMode | undefined
   capabilities: VideoGenCapabilitiesDto | undefined
   capabilitiesReady: boolean
   effectiveAspectRatio: ProductionSettings['aspectRatio']
   effectiveResolution: ProductionSettings['resolution']
   resolutionOptions: Array<(typeof RESOLUTIONS)[number]>
 } {
-  const standardMode = provider?.modelModes.find((mode) => mode.id === 'standard')
-  const proMode = provider?.modelModes.find((mode) => mode.id === 'pro')
-  const legacySelectedMode =
+  const modes = shootModelModes(provider)
+  const standardMode = modes.find((mode) => provider?.models ? mode.model === provider.defaultModel : mode.id === 'standard') ?? modes[0]
+  const legacyPro = provider?.modelModes.find((mode) => mode.id === 'pro' && mode.available)
+  const proMode = provider?.models
+    ? modes.find((mode) => mode.model === legacyPro?.model)
+    : legacyPro
+  const defaultMode =
     settings.productionLevel === 'ultra' && proMode?.available === true ? proMode : standardMode
   const selectedMode =
     settings.model !== undefined
-      ? (provider?.modelModes.find(
-          (mode) => mode.available && mode.model !== null && mode.model === settings.model,
-        ) ?? standardMode)
-      : legacySelectedMode
-  const capabilities = selectedMode?.capabilities ?? provider?.capabilities
+      ? (modes.find((mode) => mode.available && mode.model === settings.model) ??
+        (settings.provider === undefined ? standardMode : undefined))
+      : defaultMode
+  const capabilities = selectedMode?.capabilities ?? (modes.length === 0 ? provider?.capabilities : undefined)
   const aspectRatio = settings.aspectRatio ?? '16:9'
   const resolution = settings.resolution ?? '720p'
   return {
-    standardMode,
-    proMode,
     selectedMode,
     capabilities,
     capabilitiesReady: capabilities !== undefined,
@@ -165,12 +194,18 @@ export function ShootModeControl({
   rollId,
   settings,
   provider,
+  providers,
   collisionBoundary,
   onChange,
-}: ShootToolbarControlProps) {
+}: ShootToolbarControlProps & { providers: readonly VideoGenProviderDto[] }) {
   const { t } = useTranslation()
-  const { standardMode, proMode, selectedMode } = resolveShootProviderSettings(settings, provider)
-  const modeOptions = [standardMode, proMode].flatMap((mode) => (mode ? [mode] : []))
+  const { selectedMode } = resolveShootProviderSettings(settings, provider)
+  const options = providers.flatMap((item) => shootModelModes(item).map((mode) => ({
+    provider: item, mode, value: `${item.id}/${mode.id}`,
+  })))
+  const selectedLabel = (provider?.models ? selectedMode?.label : selectedMode?.model) ?? selectedMode?.label
+  const triggerLabel = selectedLabel ?? (settings.provider ? t('production.shootSettings.notConfigured') : t('production.shootSettings.modelHeading'))
+  const title = [provider?.label ?? settings.provider, selectedLabel ?? settings.model].filter(Boolean).join(' · ') || triggerLabel
   return (
     <DropdownMenu>
       <DropdownMenuTrigger
@@ -179,17 +214,15 @@ export function ShootModeControl({
             type="button"
             variant="ghost"
             size="sm"
-            disabled={modeOptions.length === 0}
+            disabled={options.length === 0}
             aria-label={t('production.shootSettings.modelHeading')}
-            title={selectedMode?.model ?? t('production.shootSettings.modelHeading')}
+            title={title}
             data-testid={`flow-shoot-toolbar-model-${rollId}`}
             className={TOOLBAR_TRIGGER_CLASS}
           />
         }
       >
-        <span className="truncate">
-          {selectedMode?.model ?? selectedMode?.label ?? t('production.shootSettings.modelHeading')}
-        </span>
+        <span className="truncate">{triggerLabel}</span>
         <CaretDown className="size-3.5 shrink-0 opacity-60" />
       </DropdownMenuTrigger>
       <DropdownMenuContent
@@ -200,36 +233,38 @@ export function ShootModeControl({
         collisionPadding={8}
         className="w-60"
       >
-        {modeOptions.length > 0 && (
-          <DropdownMenuRadioGroup
-            value={selectedMode?.id ?? 'standard'}
-            onValueChange={(value) => {
-              const mode = modeOptions.find((item) => item.id === value)
-              if (mode?.model) onChange({ model: mode.model })
-              else onChange({ productionLevel: value === 'pro' ? 'ultra' : 'classic' })
-            }}
-          >
-            {modeOptions.map((mode) => (
-              <DropdownMenuRadioItem
-                key={mode.id}
-                value={mode.id}
-                closeOnClick
-                disabled={!mode.available}
-                aria-pressed={selectedMode?.id === mode.id}
-                data-testid={`flow-shoot-model-${rollId}-${mode.id}`}
-                className="gap-2 text-xs"
-              >
-                <span className="min-w-0 flex-1 truncate font-medium">
-                  {mode.model ??
-                    (mode.id === 'pro'
-                      ? t('production.shootSettings.proModelFallback')
-                      : t('production.shootSettings.providerDefaultModel'))}
-                </span>
-                <span className="text-[10px] text-muted-foreground">{mode.label}</span>
-              </DropdownMenuRadioItem>
-            ))}
-          </DropdownMenuRadioGroup>
-        )}
+        <DropdownMenuRadioGroup
+          value={provider && selectedMode ? `${provider.id}/${selectedMode.id}` : ''}
+          onValueChange={(value) => {
+            const option = options.find((item) => item.value === value)
+            if (option?.mode.available) onChange(modelPatch(option.provider, option.mode))
+          }}
+        >
+          {providers.map((item) => (
+            <DropdownMenuGroup key={item.id}>
+              <DropdownMenuLabel>{item.label ?? item.id}</DropdownMenuLabel>
+              {shootModelModes(item).map((mode) => (
+                <DropdownMenuRadioItem
+                  key={mode.id}
+                  value={`${item.id}/${mode.id}`}
+                  closeOnClick
+                  disabled={!mode.available}
+                  aria-pressed={item.id === provider?.id && selectedMode?.id === mode.id}
+                  data-testid={modelTestId(rollId, item, mode, providers.length > 1)}
+                  className="gap-2 text-xs"
+                >
+                  <span className="min-w-0 flex-1 truncate font-medium">
+                    {item.models ? mode.label : mode.model ??
+                      (mode.id === 'pro'
+                        ? t('production.shootSettings.proModelFallback')
+                        : t('production.shootSettings.providerDefaultModel'))}
+                  </span>
+                  {!item.models && <span className="text-[10px] text-muted-foreground">{mode.label}</span>}
+                </DropdownMenuRadioItem>
+              ))}
+            </DropdownMenuGroup>
+          ))}
+        </DropdownMenuRadioGroup>
       </DropdownMenuContent>
     </DropdownMenu>
   )
@@ -491,10 +526,11 @@ export function ShootGenerationSettings({
   rollId,
   settings,
   provider,
+  providers,
   onChange,
-}: ShootSettingsControlProps & { provider: VideoGenProviderDto | undefined }) {
+}: ShootSettingsControlProps & { provider: VideoGenProviderDto | undefined; providers: readonly VideoGenProviderDto[] }) {
   const { t } = useTranslation()
-  const { standardMode, proMode, selectedMode, capabilities, effectiveAspectRatio, effectiveResolution, resolutionOptions } =
+  const { selectedMode, capabilities, effectiveAspectRatio, effectiveResolution, resolutionOptions } =
     resolveShootProviderSettings(settings, provider)
 
   return (
@@ -557,47 +593,39 @@ export function ShootGenerationSettings({
       </section>
       <section>
         <h4 className="mb-1.5 text-[11px] text-muted-foreground">{t('production.shootSettings.modelHeading')}</h4>
-        <div className="flex flex-col gap-1.5">
-          {[standardMode, proMode].map((mode) => {
-            if (!mode) return null
-            const selected = selectedMode?.id === mode.id
-            return (
-              <button
-                key={mode.id}
-                type="button"
-                disabled={!mode.available}
-                aria-pressed={selected}
-                data-testid={`flow-shoot-model-${rollId}-${mode.id}`}
-                className={cn(
-                  'flex items-start gap-2 rounded-md border px-2.5 py-2 text-left outline-none focus-visible:ring-2 focus-visible:ring-ring/50 disabled:cursor-not-allowed disabled:opacity-50',
-                  selected ? 'border-primary bg-primary/10' : 'border-border/60 hover:bg-muted/50',
-                )}
-                onClick={() => {
-                  if (mode.model) onChange({ model: mode.model })
-                  else onChange({ productionLevel: mode.id === 'pro' ? 'ultra' : 'classic' })
-                }}
-              >
-                <span
-                  className={cn(
-                    'mt-1 size-2.5 shrink-0 rounded-full border',
-                    selected ? 'border-primary bg-primary' : 'border-muted-foreground/50',
-                  )}
-                />
-                <span className="min-w-0 flex-1">
-                  <span className="flex items-center justify-between gap-2 text-xs font-medium">
-                    {mode.model ??
-                      (mode.id === 'pro'
-                        ? t('production.shootSettings.proModelFallback')
-                        : t('production.shootSettings.providerDefaultModel'))}
-                    {!mode.available && (
-                      <span className="text-[10px] font-normal text-muted-foreground">{t('production.shootSettings.notConfigured')}</span>
+        <div className="flex flex-col gap-2.5">
+          {providers.map((item) => (
+            <div key={item.id} className="flex flex-col gap-1.5">
+              <p className="text-xs font-medium">{item.label ?? item.id}</p>
+              {shootModelModes(item).map((mode) => {
+                const selected = item.id === provider?.id && selectedMode?.id === mode.id
+                return (
+                  <button
+                    key={mode.id}
+                    type="button"
+                    disabled={!mode.available}
+                    aria-pressed={selected}
+                    data-testid={modelTestId(rollId, item, mode, providers.length > 1)}
+                    className={cn(
+                      'flex items-center gap-2 rounded-md border px-2.5 py-2 text-left text-xs outline-none focus-visible:ring-2 focus-visible:ring-ring/50 disabled:cursor-not-allowed disabled:opacity-50',
+                      selected ? 'border-primary bg-primary/10' : 'border-border/60 hover:bg-muted/50',
                     )}
-                  </span>
-                  <span className="mt-0.5 block text-[10px] text-muted-foreground">{mode.label}</span>
-                </span>
-              </button>
-            )
-          })}
+                    onClick={() => onChange(modelPatch(item, mode))}
+                  >
+                    {selected ? <Check className="size-3 shrink-0 text-primary" /> : <span className="size-3 shrink-0" />}
+                    <span className="min-w-0 flex-1">
+                      {item.models ? mode.label : mode.model ?? t(
+                        mode.id === 'pro' ? 'production.shootSettings.proModelFallback' : 'production.shootSettings.providerDefaultModel',
+                      )}
+                    </span>
+                    {!item.models && <span className="text-[10px] text-muted-foreground">
+                      {mode.available ? mode.label : t('production.shootSettings.notConfigured')}
+                    </span>}
+                  </button>
+                )
+              })}
+            </div>
+          ))}
         </div>
       </section>
     </div>

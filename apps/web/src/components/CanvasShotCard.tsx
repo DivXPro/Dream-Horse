@@ -53,6 +53,8 @@ export type ShotImageGen = {
   /** Direct generation with the assembled prompt (no dialog), like entity cards. */
   generate(): Promise<void>
   inpaint?(): void
+  modelPicker?: React.ReactNode
+  canGenerate?: boolean
 }
 
 export type CanvasShotCardProps = {
@@ -296,6 +298,7 @@ export function CanvasShotCard({
           data-testid="shot-actions"
           className="nodrag flex cursor-default items-center gap-2"
         >
+          {imageGen?.modelPicker}
           <Tooltip delay={150}>
             <TooltipTrigger
               render={
@@ -305,7 +308,7 @@ export function CanvasShotCard({
                   size="sm"
                   className="flex-1"
                   data-testid="shot-image-gen"
-                  disabled={!imageGen || imageState?.activeJob != null}
+                  disabled={!imageGen || imageGen.canGenerate === false || imageState?.activeJob != null}
                   onClick={() => void imageGen?.generate().catch(() => {})}
                 >
                   {imageState?.activeJob ? (

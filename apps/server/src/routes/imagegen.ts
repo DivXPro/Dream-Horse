@@ -9,6 +9,7 @@ import { resolveAgentLocale } from '@dreamloom/agent-runtime/i18n/locale'
 import { replaceEntityImage } from '../imagegen/replace-entity-image.js'
 import { ImageGenService } from '../imagegen/service.js'
 import { requireTenant } from '../tenancy.js'
+import { catalogEntry, mediaSupplier } from '../settings/types.js'
 
 function errorEnvelope(reply: FastifyReply, err: ImageGenError) {
   switch (err.code) {
@@ -44,12 +45,25 @@ export function imageGenRoutes(app: FastifyInstance) {
 
   // GET /api/dramas/:dramaId/image-gen/providers
   // Capability advertisement for the UI (same shape as the video-gen route).
-  app.get('/api/dramas/:dramaId/image-gen/providers', async () => ({
-    providers: [...app.imageGen.providers.values()].map((p) => ({
-      id: p.id,
-      capabilities: p.capabilities,
-    })),
+  app.get('/api/dramas/:dramaId/image-gen/providers', async (_request, reply) => reply.header('cache-control', 'no-store').send({
+    providers: [...app.imageGen.providers.values()].map((provider) => {
+      const entry = catalogEntry('imageGen', provider.id)
+      return {
+        id: provider.id,
+        ...(entry ? { label: entry.label, supplier: mediaSupplier(entry) } : {}),
+        ...(provider.models ? {
+          models: provider.models.map((model) => ({
+            ...model,
+            capabilities: provider.capabilitiesFor?.(model.id) ?? provider.capabilities,
+          })),
+          defaultModel: provider.defaultModel ?? null,
+        } : {}),
+        capabilities: provider.capabilitiesFor?.(provider.defaultModel) ?? provider.capabilities,
+      }
+    }),
     defaultProvider: app.imageGen.defaultProvider ?? null,
+    ...(app.imageGen.modelDefaults && Object.keys(app.imageGen.modelDefaults).length
+      ? { modelDefaults: app.imageGen.modelDefaults } : {}),
   }))
 
   // POST /api/dramas/:dramaId/image-gen/jobs

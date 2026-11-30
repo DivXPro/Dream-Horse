@@ -1,6 +1,6 @@
 import { act, cleanup, renderHook, waitFor } from '@testing-library/react'
 import { afterEach, describe, expect, test, vi } from 'vitest'
-import type { ImageGenJobDto } from './api.js'
+import type { ImageGenJobDto, ImageGenModelDefaults } from './api.js'
 import { useImageGenJobs } from './useImageGenJobs.js'
 
 afterEach(cleanup)
@@ -46,6 +46,22 @@ const BODY = {
   targetAssetType: 'character_avatar' as const,
   refId: 'character_001',
 }
+
+test('exposes generation and edit image model defaults when the catalog advertises them', async () => {
+  const modelDefaults: ImageGenModelDefaults = {
+    generation: { provider: 'openai', model: 'portrait' },
+    edit: { provider: 'seedream', model: 'illustration' },
+  }
+  const { fetchFn } = mockFetch(async (url) => ({
+    status: 200,
+    json: url.endsWith('/providers')
+      ? { providers: [], defaultProvider: null, modelDefaults }
+      : { jobs: [] },
+  }))
+  const { result } = renderHook(() => useImageGenJobs({ ...CONFIG, fetchFn }))
+  expect(result.current.modelDefaults).toEqual({})
+  await waitFor(() => expect(result.current.modelDefaults).toEqual(modelDefaults))
+})
 
 describe('useImageGenJobs optimistic createJob', () => {
   test('shows a running job while the POST is in flight, even when the response is already terminal', async () => {

@@ -437,6 +437,13 @@ export const PropSchema = z
   .strict()
 export type Prop = z.infer<typeof PropSchema>
 
+/** Explicit image provider/model choice; omitted nodes follow the current default. */
+export const ImageModelSelectionSchema = z.object({
+  provider: z.string().min(1).max(200),
+  model: z.string().min(1).max(200),
+})
+export type ImageModelSelection = z.infer<typeof ImageModelSelectionSchema>
+
 /**
  * A storyboard shot. Metadata lives inside the drama CRDT (see
  * DramaSnapshot.shots); `number` is derived from scene/shot order at
@@ -459,6 +466,8 @@ export const ShotSchema = z.object({
   /** Inline mentions: offsets into `description` (UTF-16). */
   mentions: z.array(InlineMentionSchema).optional(),
   assetId: z.string().optional(),
+  /** Storyboard-image provider/model; a stale explicit choice blocks generation. */
+  modelSelection: ImageModelSelectionSchema.optional(),
   canvasX: z.number().optional(),
   canvasY: z.number().optional(),
   createdAt: z.number(),
@@ -489,6 +498,8 @@ export const ProductionShotSchema = z.object({
   durationMs: z.number().optional(),
   /** 该分镜的分镜图。 */
   imageAssetId: z.string().optional(),
+  /** 该分镜图的显式模型;缺省时跟随当前默认。 */
+  modelSelection: ImageModelSelectionSchema.optional(),
   referenceNodeIds: z.array(z.string()).optional(),
   /** 创建时引用的剧本分镜,仅溯源,不联动。 */
   sourceShotId: ShotIdSchema.optional(),
@@ -695,6 +706,8 @@ export const ProductionImageNodeSchema = z.object({
   prompt: z.string(),
   /** 该节点后续生成图片时使用的输出画幅;不控制卡片按原图比例显示。 */
   aspectRatio: z.enum(['16:9', '9:16', '1:1', '4:3', '3:4']).optional(),
+  /** 该节点的显式图片模型;缺省时跟随当前默认。 */
+  modelSelection: ImageModelSelectionSchema.optional(),
   imageAssetId: z.string().optional(),
   /** Camera Studio scene that exported this card into the roll. */
   sourceStageId: z.string().optional(),
@@ -769,6 +782,7 @@ export const ProductionRollSchema = z.object({
   resolution: z.enum(['480p', '720p', '1080p', '4k']).optional(),
   /** 是否把整卷分镜拼成参考图;缺省 true,旧卷保持既有行为。关闭后改用首帧参考。 */
   useStoryboardReference: z.boolean().optional(),
+  provider: z.string().min(1).max(200).optional(),
   /** 本卷显式选择的视频模型;缺省时由拍摄 Provider 的默认档位决定。 */
   model: z.string().min(1).max(200).optional(),
   productionLevel: z.enum(['classic', 'ultra']).optional(),
@@ -839,6 +853,7 @@ export type SceneProduction = z.infer<typeof SceneProductionSchema>
 export const ProductionSettingsSchema = z.object({
   artStyle: z.string().optional(),
   resolution: z.enum(['480p', '720p', '1080p', '4k']).optional(),
+  provider: z.string().min(1).max(200).optional(),
   /** 共享默认视频模型;胶片可用 ProductionRoll.model 单卷覆盖。 */
   model: z.string().min(1).max(200).optional(),
   productionLevel: z.enum(['classic', 'ultra']).optional(),

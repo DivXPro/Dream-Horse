@@ -5,7 +5,7 @@ import { ImageOverlayButton } from '@/components/ui/icon-tooltip'
 import { useTranslation } from '@/i18n'
 import { UiError } from '@/i18n/ui-error.js'
 import { characterLookAssetId } from '../entities/character-look.js'
-import type { ResourceImageBinding, ImageGenTargetType } from '../imagegen/api.js'
+import type { ImageGenModelDefaults, ResourceImageBinding, ImageGenTargetType } from '../imagegen/api.js'
 import type { useImageGenJobs } from '../imagegen/useImageGenJobs.js'
 import { waitForImageJob } from '../imagegen/waitForImageJob.js'
 import { AppRuntimeContext } from '../runtime.js'
@@ -13,7 +13,9 @@ import { ImageInpaintDialog, type ImageInpaintDialogSubmission } from './ImageIn
 
 export type EntityCardInpaintConfig = {
   kind: ResourceImageBinding['entity']
-  jobs: Pick<ReturnType<typeof useImageGenJobs>, 'createJob' | 'providers' | 'defaultProvider'>
+  jobs: Pick<ReturnType<typeof useImageGenJobs>, 'createJob' | 'providers' | 'defaultProvider'> & {
+    modelDefaults?: ImageGenModelDefaults
+  }
 }
 
 type ImageSlot = 'main' | 'reference' | 'three_view' | 'top' | 'multi'
@@ -69,7 +71,9 @@ export function useEntityImageInpaint(entityId: string, config: EntityCardInpain
   const { t } = useTranslation()
   const [target, setTarget] = useState<InpaintTarget | null>(null)
   const imageGen = runtime?.imageGen
-  const capabilities = config?.jobs.providers.find((provider) => provider.id === config.jobs.defaultProvider)?.capabilities
+  const selection = config?.jobs.modelDefaults?.edit ?? config?.jobs.modelDefaults?.generation
+  const provider = config?.jobs.providers.find(({ id }) => id === (selection?.provider ?? config.jobs.defaultProvider))
+  const capabilities = provider?.models?.find(({ id }) => id === selection?.model)?.capabilities ?? provider?.capabilities
   const supported = capabilities?.supports.mask === true && capabilities.modes.includes('edit')
 
   const renderButton = (slot: ImageSlot) => {

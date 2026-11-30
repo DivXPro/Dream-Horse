@@ -159,6 +159,9 @@ export type VideoGenModelModeDto = {
 
 export type VideoGenProviderDto = {
   id: string
+  label?: string
+  defaultModel?: string | null
+  models?: { id: string; label: string; capabilities: VideoGenCapabilitiesDto }[]
   /** Whether the provider exposes subject/voice resources. */
   resources?: boolean
   capabilities: VideoGenCapabilitiesDto

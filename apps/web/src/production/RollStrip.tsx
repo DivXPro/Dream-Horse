@@ -31,6 +31,7 @@ import { rollShootSettings } from './reference-config.js'
 import {
   ShootGenerationSettings,
   ShootStyleGrid,
+  resolveShootProvider,
   type ShootSettingsPatch,
 } from './ShootSettingsControls.js'
 import { rollBudgetSec, rollDisplayName } from './flow-model.js'
@@ -58,7 +59,8 @@ export function RollStrip({
   session,
   settings,
   artStyles,
-  provider,
+  providers,
+  defaultProvider,
   onSelect,
   onAdd,
   onInsert,
@@ -69,7 +71,8 @@ export function RollStrip({
   session: DramaSession
   settings: ProductionSettings
   artStyles: readonly ArtStyle[]
-  provider: VideoGenProviderDto | undefined
+  providers: readonly VideoGenProviderDto[]
+  defaultProvider: string | null
   onSelect(rollId: string): void
   onAdd(): void
   onInsert(rollId: string, edge: 'before' | 'after'): void
@@ -88,6 +91,7 @@ export function RollStrip({
   const effectiveShootSettings = shootSettingsItem
     ? rollShootSettings(shootSettingsItem.roll, settings)
     : null
+  const provider = effectiveShootSettings ? resolveShootProvider(effectiveShootSettings, providers, defaultProvider) : undefined
   /** rollDisplayName 返回 { key, params }(转换规则 4),展示侧统一 t() 展开。 */
   const displayName = (roll: ProductionRoll, index: number): string => {
     const label = rollDisplayName(roll, index)
@@ -111,6 +115,7 @@ export function RollStrip({
     if (!latest) return
     const updated = { ...latest, ...patch }
     if (updated.artStyle === undefined) delete updated.artStyle
+    if (updated.model === undefined) delete updated.model
     session.upsertProductionRoll(updated)
   }
 
@@ -283,6 +288,7 @@ export function RollStrip({
               rollId={shootSettingsItem.roll.id}
               settings={effectiveShootSettings}
               provider={provider}
+              providers={providers}
               onChange={(patch) => patchShootSettings(shootSettingsItem.roll.id, patch)}
             />
           </DialogContent>

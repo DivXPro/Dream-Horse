@@ -623,6 +623,69 @@ describe('PiChat', () => {
     expect(await screen.findByRole('option', { name: 'default-model' })).toHaveAttribute('aria-selected', 'true')
   })
 
+  test('refreshes enabled models after Settings and blocks a saved disabled selection until it is changed', async () => {
+    const user = userEvent.setup()
+    let models = ['main-model', 'retired-model']
+    let session: AgentSessionDto = {
+      ...makeSession('model-session', '模型会话', Date.now()),
+      provider: 'gateway',
+      model: 'retired-model',
+      modelSelection: { provider: 'gateway', model: 'retired-model' },
+    }
+    const fetchFn = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input)
+      if (url.endsWith('/providers')) return jsonResponse({
+        defaultProvider: 'gateway',
+        providers: [{ id: 'gateway', label: 'Gateway', capabilities: { models, toolCalling: true } }],
+      })
+      if (url.endsWith('/sessions')) return jsonResponse({ sessions: [session] })
+      if (url.endsWith('/sessions/model-session') && init?.method === 'PATCH') {
+        const { modelSelection } = JSON.parse(String(init.body))
+        session = { ...session, ...modelSelection, modelSelection }
+        return jsonResponse({ session })
+      }
+      if (url.endsWith('/messages')) return jsonResponse({ messages: [] })
+      if (url.endsWith('/attachments')) return jsonResponse({ attachments: [] })
+      return jsonResponse({}, 404)
+    })
+    const navigate = (hash: string) => act(() => {
+      history.replaceState(null, '', hash || location.pathname)
+      window.dispatchEvent(new HashChangeEvent('hashchange'))
+    })
+    const previousHash = location.hash
+    try {
+      navigate('#/dramas/dreamloom/script')
+      render(<AppRuntimeContext.Provider value={makeRuntime(fetchFn)}><PiChat /></AppRuntimeContext.Provider>)
+      fireEvent.click(screen.getByRole('button', { name: '梦马' }))
+      const picker = await screen.findByRole('combobox', { name: '选择模型' })
+      await waitFor(() => expect(picker).toHaveTextContent('retired-model'))
+      const input = screen.getByPlaceholderText(/让梦马帮你/)
+      const send = screen.getByRole('button', { name: '发送' })
+      fireEvent.change(input, { target: { value: '保留草稿' } })
+      expect(send).toBeEnabled()
+
+      navigate('#/settings')
+      models = ['main-model', 'second-model']
+      navigate('#/dramas/dreamloom/script')
+
+      await waitFor(() => expect(picker).toHaveAttribute('aria-invalid', 'true'))
+      expect(input).toHaveValue('保留草稿')
+      expect(send).toBeDisabled()
+      fireEvent.keyDown(input, { key: 'Enter' })
+      expect(fetchFn.mock.calls.some(([url]) => String(url).endsWith('/agent/chat'))).toBe(false)
+
+      await user.click(picker)
+      expect(await screen.findByRole('option', { name: 'main-model' })).toBeInTheDocument()
+      expect(screen.queryByRole('option', { name: 'retired-model' })).not.toBeInTheDocument()
+      await user.click(screen.getByRole('option', { name: 'second-model' }))
+      await waitFor(() => expect(send).toBeEnabled())
+      expect(picker).toHaveTextContent('second-model')
+      expect(session.modelSelection).toEqual({ provider: 'gateway', model: 'second-model' })
+    } finally {
+      navigate(previousHash)
+    }
+  })
+
   test('收到自动提示词后展开面板并通过当前会话发送', async () => {
     const prompt = '请使用 storyboarding Skill 为当前场景自动分镜'
     const chatBodies: Array<{

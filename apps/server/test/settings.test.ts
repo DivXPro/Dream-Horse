@@ -8,8 +8,9 @@ import { createLocalObjectStorage } from '../src/storage/local.js'
 import { createImageGenProvidersFromEnv } from '../src/imagegen/index.js'
 import { createVideoGenProvidersFromEnv } from '../src/videogen/index.js'
 import { createAgentLlmProvidersFromEnv } from '@dreamloom/agent-runtime'
-import { providerSettings } from '../src/db/schema.js'
+import { providerSettings, sets } from '../src/db/schema.js'
 import { decryptSettings } from '../src/settings/crypto.js'
+import { storeAsset } from '../src/storage/assets.js'
 import { registerTestDramas } from './fixtures/register-dramas.js'
 
 const KEY = Buffer.alloc(32, 7)
@@ -281,6 +282,257 @@ describe('built-in Agent provider catalogs', () => {
 })
 
 describe('provider settings', () => {
+  test('advertises the registered and enabled language models in Chat in default order', async () => {
+    const directory = tempDir()
+    const options = { dir: directory, dbPath: join(directory, 'app.db'), env: env({ AGENT_OPENAI_MODEL: 'chat-one' }) }
+    const settingsUrl = '/api/settings/providers'
+    const dramaId = 'language-model-settings'
+    const providersUrl = `/api/dramas/${dramaId}/agent/providers`
+    const first = await makeApp(options)
+    try {
+      await registerTestDramas(first, [dramaId])
+      const enabled = await first.inject({
+        method: 'PUT',
+        url: settingsUrl,
+        payload: { agentLlm: { defaultProvider: 'openai', providers: {
+          openai: { model: 'chat-two', modelIds: ['chat-one', 'chat-two', 'chat-three'], disabledModels: ['chat-three'] },
+        } } },
+      })
+      expect(enabled.statusCode).toBe(200)
+      expect(enabled.json().modules.agentLlm.providers).toContainEqual(expect.objectContaining({
+        id: 'openai', model: 'chat-two', models: [
+          { id: 'chat-one', label: 'chat-one', enabled: true },
+          { id: 'chat-two', label: 'chat-two', enabled: true },
+          { id: 'chat-three', label: 'chat-three', enabled: false },
+        ],
+      }))
+      expect((await first.inject(providersUrl)).json().providers).toContainEqual(expect.objectContaining({
+        id: 'openai', capabilities: expect.objectContaining({ models: ['chat-two', 'chat-one'] }),
+      }))
+
+      const disabled = await first.inject({
+        method: 'PUT', url: settingsUrl,
+        payload: { agentLlm: { providers: { openai: { disabledModels: ['chat-two', 'chat-three'] } } } },
+      })
+      expect(disabled.statusCode).toBe(200)
+      expect((await first.inject(providersUrl)).json().providers).toContainEqual(expect.objectContaining({
+        id: 'openai', capabilities: expect.objectContaining({ models: ['chat-one'] }),
+      }))
+      const unavailable = await first.inject({
+        method: 'POST', url: `/api/dramas/${dramaId}/agent/sessions`,
+        payload: { modelSelection: { provider: 'openai', model: 'chat-two' } },
+      })
+      expect(unavailable.json().error.code).toBe('AGENT_MODEL_UNAVAILABLE')
+    } finally {
+      await first.close()
+    }
+
+    const restored = await makeApp(options)
+    try {
+      expect((await restored.inject(providersUrl)).json().providers).toContainEqual(expect.objectContaining({
+        id: 'openai', capabilities: expect.objectContaining({ models: ['chat-one'] }),
+      }))
+    } finally {
+      await restored.close()
+    }
+  })
+
+  test('groups supported multimedia models by supplier and excludes disabled video models from new requests', async () => {
+    const app = await makeApp({ env: env({ KLING_API_KEY: 'kling-key', VIDEO_GEN_DEFAULT_PROVIDER: 'kling-video' }) })
+    try {
+      const dramaId = 'media-model-settings'
+      const settingsUrl = '/api/settings/providers'
+      const videoUrl = `/api/dramas/${dramaId}/video-gen`
+      await registerTestDramas(app, [dramaId])
+      const modules = (await app.inject(settingsUrl)).json().modules
+      const image = modules.imageGen.providers.find((provider: { id: string }) => provider.id === 'kling')
+      const video = modules.videoGen.providers.find((provider: { id: string }) => provider.id === 'kling-video')
+      expect(image.supplier).toEqual({ id: 'kling', label: 'Kling' })
+      expect(video.supplier).toEqual(image.supplier)
+      expect(video.models.map(({ id }: { id: string }) => id)).toEqual(['kling-4.0-flash', 'kling-4.0'])
+
+      const saved = await app.inject({
+        method: 'PUT', url: settingsUrl,
+        payload: { videoGen: { providers: { 'kling-video': { model: 'kling-4.0', disabledModels: ['kling-4.0'] } } } },
+      })
+      expect(saved.statusCode).toBe(200)
+      const catalog = (await app.inject(`${videoUrl}/providers`)).json()
+      expect(catalog.providers).toContainEqual(expect.objectContaining({
+        id: 'kling-video', defaultModel: 'kling-4.0-flash', models: [
+          expect.objectContaining({ id: 'kling-4.0-flash', capabilities: expect.objectContaining({ resolutions: ['720p'] }) }),
+        ],
+      }))
+      const rejected = await app.inject({
+        method: 'POST', url: `${videoUrl}/preflight`,
+        payload: { provider: 'kling-video', model: 'kling-4.0', prompt: 'Seaside', durationSec: 5 },
+      })
+      expect(rejected.statusCode).toBe(400)
+
+      const allOff = await app.inject({
+        method: 'PUT', url: settingsUrl,
+        payload: { videoGen: { providers: { 'kling-video': { disabledModels: ['kling-4.0', 'kling-4.0-flash'] } } } },
+      })
+      expect(allOff.statusCode).toBe(200)
+      expect((await app.inject(`${videoUrl}/providers`)).json()).toMatchObject({ defaultProvider: null, providers: [] })
+      expect((await app.inject(`/api/dramas/${dramaId}/image-gen/providers`)).json().providers).toContainEqual(
+        expect.objectContaining({ id: 'kling' }),
+      )
+    } finally {
+      await app.close()
+    }
+  })
+
+  test('keeps saved model restrictions when the default video provider loses its key', async () => {
+    const dir = tempDir()
+    const options = { dir, dbPath: join(dir, 'app.db') }
+    const url = '/api/settings/providers'
+    const first = await makeApp({ ...options, env: env({ KLING_API_KEY: 'kling-key', AGENT_OPENAI_MODEL: 'chat-one' }) })
+    try {
+      const saved = await first.inject({
+        method: 'PUT', url,
+        payload: {
+          agentLlm: { providers: { openai: { modelIds: ['chat-two'], disabledModels: ['chat-one'] } } },
+          imageGen: { providers: { openai: { disabledModels: ['gpt-image-2.5-sunburst'] } } },
+          videoGen: { defaultProvider: 'kling-video' },
+        },
+      })
+      expect(saved.statusCode, saved.body).toBe(200)
+    } finally {
+      await first.close()
+    }
+
+    const restored = await makeApp({ ...options, env: env({ ARK_API_KEY: 'ark-key', AGENT_OPENAI_MODEL: 'chat-one' }) })
+    try {
+      const response = await restored.inject(url)
+      expect(response.json().warnings).toEqual([])
+      expect(restored.videoGen.defaultProvider).toBe('seedance')
+      expect(restored.agentLlm.providers.get('openai')?.capabilities.models).toEqual(['chat-two'])
+      expect(restored.imageGen.providers.has('openai')).toBe(false)
+      expect(restored.imageGen.defaultProvider).toBe('seedream')
+      expect((await restored.inject({
+        method: 'PUT', url, payload: { imageGen: { defaultProvider: 'seedream' } },
+      })).statusCode).toBe(200)
+    } finally {
+      await restored.close()
+    }
+  })
+
+  test('advertises and validates the supported Seedance variants without adding unmapped Higgsfield models', async () => {
+    const app = await makeApp({ env: env({
+      ARK_API_KEY: 'ark-key', HF_CREDENTIALS: 'key:secret', VIDEO_GEN_ULTRA_MODEL_HIGGSFIELD: 'unmapped',
+    }) })
+    try {
+      const dramaId = 'variant-settings'
+      const videoUrl = `/api/dramas/${dramaId}/video-gen`
+      const flash = 'doubao-seedance-2-5-flash-261115'
+      await registerTestDramas(app, [dramaId])
+      const frame = await storeAsset(app, {
+        dramaId, type: 'storyboard_shot', buffer: Buffer.from('frame'), mimeType: 'image/png',
+      })
+      app.videoGen.mediaProbe = async () => ({ width: 1280, height: 720 })
+      const catalog = (await app.inject(`${videoUrl}/providers`)).json()
+      expect(catalog.providers).toContainEqual(expect.objectContaining({
+        id: 'seedance', models: expect.arrayContaining([expect.objectContaining({
+          id: flash, capabilities: expect.objectContaining({ resolutions: ['480p', '720p'], maxReferenceImages: 10 }),
+        })]),
+      }))
+      expect(catalog.providers).toContainEqual(expect.objectContaining({
+        id: 'higgsfield', models: [expect.objectContaining({ id: 'seedance-2.5' }), expect.objectContaining({ id: 'kling-4.0' })],
+      }))
+      const preflight = await app.inject({
+        method: 'POST', url: `${videoUrl}/preflight`,
+        payload: {
+          provider: 'seedance', model: flash, prompt: 'Seaside', durationSec: 5, resolution: '720p',
+          mode: 'image_to_video', firstFrameAssetId: frame.assetId,
+        },
+      })
+      expect(preflight.statusCode, preflight.body).toBe(200)
+    } finally {
+      await app.close()
+    }
+  })
+
+  test('uses separate generation and edit defaults and falls back after the edit model is disabled', async () => {
+    const app = await makeApp({ env: env({ HF_CREDENTIALS: 'key:secret' }) })
+    try {
+      const dramaId = 'image-edit-model-defaults'
+      const settingsUrl = '/api/settings/providers'
+      const imageUrl = `/api/dramas/${dramaId}/image-gen`
+      const generation = { provider: 'openai', model: 'gpt-image-2.5-sunburst' }
+      const edit = { provider: 'higgsfield', model: 'seedream-5.0-pro' }
+      await registerTestDramas(app, [dramaId])
+      const saved = await app.inject({
+        method: 'PUT', url: settingsUrl,
+        payload: { imageGen: { modelDefaults: { generation, edit } } },
+      })
+      expect(saved.statusCode).toBe(200)
+      expect((await app.inject(`${imageUrl}/providers`)).json().modelDefaults).toEqual({ generation, edit })
+
+      const reference = await storeAsset(app, {
+        dramaId, type: 'character_avatar', buffer: Buffer.from('portrait'), mimeType: 'image/png',
+      })
+      const submit = (payload: Record<string, unknown>) => app.inject({
+        method: 'POST', url: `${imageUrl}/jobs`,
+        payload: { prompt: 'Daylight portrait', targetAssetType: 'character_avatar', ...payload },
+      })
+      expect((await submit({ targetAssetType: 'production_image' })).json().job).toMatchObject(generation)
+      expect((await submit({ mode: 'edit', referenceAssetIds: [reference.assetId] })).json().job).toMatchObject(edit)
+      expect((await submit({ mode: 'edit', referenceAssetIds: [reference.assetId], provider: 'openai' })).json().job.provider).toBe('openai')
+
+      const disabled = await app.inject({
+        method: 'PUT', url: settingsUrl,
+        payload: { imageGen: { providers: { higgsfield: { disabledModels: [edit.model] } } } },
+      })
+      expect(disabled.statusCode).toBe(200)
+      expect((await submit({ mode: 'edit', referenceAssetIds: [reference.assetId] })).json().job.provider).toBe('openai')
+      expect((await submit({ mode: 'edit', referenceAssetIds: [reference.assetId], ...edit })).statusCode).toBe(400)
+    } finally {
+      await app.close()
+    }
+  })
+
+  test('uses the generation default for compatible jobs and falls back for multi-view generation', async () => {
+    const app = await makeApp({ env: env({ MINIMAX_API_KEY: 'minimax-key' }) })
+    try {
+      const dramaId = 'set-model-defaults'
+      const imageUrl = `/api/dramas/${dramaId}/image-gen`
+      const setId = 'set_workshop'
+      const selection = { provider: 'minimax', model: 'image-01' }
+      await registerTestDramas(app, [dramaId])
+      const addReference = (name: string) => storeAsset(app, {
+        dramaId, type: 'set_image', buffer: Buffer.from(name), mimeType: 'image/png',
+      })
+      const [scout, top] = await Promise.all([addReference('scout'), addReference('top')])
+      await app.db.insert(sets).values({
+        id: setId, dramaId, name: 'Workshop', imageAssetId: scout.assetId, topViewAssetId: top.assetId,
+        createdAt: 1, updatedAt: 1,
+      })
+      const saved = await app.inject({
+        method: 'PUT', url: '/api/settings/providers',
+        payload: { imageGen: { modelDefaults: { generation: selection } } },
+      })
+      expect(saved.statusCode, saved.body).toBe(200)
+      const location = await app.inject({
+        method: 'POST', url: `${imageUrl}/jobs`,
+        payload: { targetAssetType: 'location_image', prompt: 'Workshop' },
+      })
+      expect(location.json().job).toMatchObject(selection)
+      const submit = (kind: string, override = {}) => app.inject({
+        method: 'POST', url: `${imageUrl}/entity-image-jobs`, payload: { entityId: setId, kind, ...override },
+      })
+      expect((await submit('top_view')).json().job).toMatchObject(selection)
+      const multiview = await submit('multi_view')
+      expect(multiview.statusCode, multiview.body).toBe(200)
+      expect(multiview.json().job).toMatchObject({
+        provider: 'openai',
+        request: { referenceAssetIds: [scout.assetId, top.assetId] },
+      })
+      expect((await submit('multi_view', selection)).statusCode).toBe(400)
+    } finally {
+      await app.close()
+    }
+  })
+
   test('keeps untouched presets unadded and persists explicitly added providers without credentials', async () => {
     const dir = tempDir()
     const dbPath = join(dir, 'app.db')
@@ -1113,6 +1365,7 @@ describe('provider settings', () => {
         'Kling 4.0',
         'Veo 3.1',
         'MiniMax H3',
+        'Higgsfield',
       ])
       expect(res.body).not.toContain('火山方舟')
     } finally {

@@ -15,17 +15,21 @@ import {
 } from '@dreamloom/agent-runtime/agent/llm/magpie'
 import { createImageGenProvidersFromEnv } from '../imagegen/index.js'
 import type { ImageGenEnvConfig } from '../imagegen/index.js'
+import { IMAGE_GEN_MODEL_DEFAULT_KINDS } from '../imagegen/types.js'
 import { createVideoGenProvidersFromEnv } from '../videogen/index.js'
 import type { VideoGenEnvConfig } from '../videogen/index.js'
+import { higgsfieldClientFromEnv, higgsfieldCredentials } from '../higgsfield/client.js'
 import { decryptSettings, encryptSettings } from './crypto.js'
 import { probeCustomProvider, type CustomProviderProbe } from './custom-probe.js'
 import { discoverMagpie } from './magpie.js'
+import { configureImages, configureLanguageModels, configureVideos, languageModels, mediaModels } from './models.js'
 import type { AgentLocale } from '@dreamloom/agent-runtime/i18n/locale'
 import { pick } from '@dreamloom/agent-runtime/i18n/localized'
 import {
   PROVIDER_CATALOG,
   PROVIDER_MODULES,
   catalogEntry,
+  mediaSupplier,
   type CustomProviderProtocol,
   type ProviderCatalogEntry,
   type ProviderKeySource,
@@ -41,6 +45,7 @@ import {
 const SETTINGS_ID = 'global'
 const SETTINGS_DRAMA_ID = 'local'
 const CUSTOM_PROVIDER_ID = /^custom-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
+const LEGACY_IMAGE_GEN_MODEL_DEFAULT_KINDS = ['character', 'set', 'prop'] as const
 
 /** Structured warning: the route renders it in the request's language. */
 type SettingsWarning = { code: 'unreadableSavedSettings'; detail: string }
@@ -132,6 +137,13 @@ function isCustomProvider(module: ProviderModuleKey, id: string): boolean {
   return module === 'agentLlm' && CUSTOM_PROVIDER_ID.test(id)
 }
 
+function modelIds(value: unknown, field: string): string[] {
+  if (!Array.isArray(value) || value.length > 200 || value.some((id) => typeof id !== 'string' || !id.trim() || id.trim().length > 200)) {
+    throw new ProviderSettingsError(`${field} must be a list of model IDs`)
+  }
+  return [...new Set(value.map((id: string) => id.trim()))]
+}
+
 function validateModuleInput(
   module: ProviderModuleKey,
   value: unknown,
@@ -162,12 +174,47 @@ function validateModuleInput(
     result.publicBaseUrl = httpUrl(value['publicBaseUrl'], `${module}.publicBaseUrl`) ?? null
   }
 
+  if ('higgsfieldUploads' in value) {
+    if (module !== 'videoGen' || typeof value['higgsfieldUploads'] !== 'boolean') {
+      throw new ProviderSettingsError('videoGen.higgsfieldUploads must be a boolean')
+    }
+    result.higgsfieldUploads = value['higgsfieldUploads']
+  }
+
+  if ('modelDefaults' in value) {
+    const raw = value['modelDefaults']
+    const acceptedKinds = new Set<string>([
+      ...IMAGE_GEN_MODEL_DEFAULT_KINDS,
+      ...LEGACY_IMAGE_GEN_MODEL_DEFAULT_KINDS,
+    ])
+    if (module !== 'imageGen' || !isRecord(raw) ||
+      Object.keys(raw).some((key) => !acceptedKinds.has(key))) {
+      throw new ProviderSettingsError('imageGen.modelDefaults must be an object keyed by image generation or edit')
+    }
+    result.modelDefaults = {}
+    for (const kind of IMAGE_GEN_MODEL_DEFAULT_KINDS) {
+      if (!(kind in raw)) continue
+      const selection = raw[kind]
+      if (selection === null) {
+        result.modelDefaults[kind] = null
+        continue
+      }
+      const label = `imageGen.modelDefaults.${kind}`
+      if (!isRecord(selection)) throw new ProviderSettingsError(`${label} must contain a provider and model`)
+      const provider = optionalText(selection['provider'], `${label}.provider`, 200)
+      const model = optionalText(selection['model'], `${label}.model`, 200)
+      if (!provider || !model) throw new ProviderSettingsError(`${label} must contain a provider and model`)
+      result.modelDefaults[kind] = { provider, model }
+    }
+  }
+
   if ('providers' in value && value['providers'] !== undefined) {
     if (!isRecord(value['providers'])) throw new ProviderSettingsError(`${module}.providers must be an object`)
     const providers: Record<string, ProviderOverride> = {}
     for (const [id, raw] of Object.entries(value['providers'])) {
       const custom = isCustomProvider(module, id)
-      if (!custom && !catalog.providers.some((entry) => entry.id === id)) {
+      const entry = catalog.providers.find((item) => item.id === id)
+      if (!custom && !entry) {
         throw new ProviderSettingsError(`${module}.providers has an unknown provider: ${id}`)
       }
       if (!isRecord(raw)) throw new ProviderSettingsError(`${module}.providers.${id} must be an object`)
@@ -203,12 +250,19 @@ function validateModuleInput(
         if (key !== undefined) override.apiKey = key
       }
       if ('baseUrl' in raw) {
-        const base = httpUrl(raw['baseUrl'], `${module}.providers.${id}.baseUrl`, custom)
+        const base = httpUrl(raw['baseUrl'], `${module}.providers.${id}.baseUrl`, custom || id === 'higgsfield')
         if (base !== undefined) override.baseUrl = base
       }
       if ('model' in raw) {
         const model = optionalText(raw['model'], `${module}.providers.${id}.model`, 200)
         if (model !== undefined) override.model = model
+      }
+      if ('modelIds' in raw) {
+        if (module !== 'agentLlm') throw new ProviderSettingsError('modelIds is only supported for language models')
+        override.modelIds = modelIds(raw['modelIds'], `${module}.providers.${id}.modelIds`)
+      }
+      if ('disabledModels' in raw) {
+        override.disabledModels = modelIds(raw['disabledModels'], `${module}.providers.${id}.disabledModels`)
       }
       providers[id] = override
     }
@@ -229,6 +283,17 @@ function mergeModule(
   }
   if (input.defaultProvider !== undefined) next.defaultProvider = input.defaultProvider
   if (input.publicBaseUrl !== undefined) next.publicBaseUrl = input.publicBaseUrl
+  if (input.higgsfieldUploads !== undefined) next.higgsfieldUploads = input.higgsfieldUploads
+  if (input.modelDefaults !== undefined) {
+    const defaults = { ...current?.modelDefaults }
+    for (const kind of IMAGE_GEN_MODEL_DEFAULT_KINDS) {
+      const selection = input.modelDefaults[kind]
+      if (selection === null) delete defaults[kind]
+      else if (selection) defaults[kind] = selection
+    }
+    if (Object.keys(defaults).length) next.modelDefaults = defaults
+    else delete next.modelDefaults
+  }
   for (const [id, override] of Object.entries(input.providers ?? {})) {
     const custom = CUSTOM_PROVIDER_ID.test(id)
     if (override.added === false) {
@@ -260,6 +325,8 @@ function mergeModule(
       if (override.model === null) delete existing.model
       else if (override.model !== undefined) existing.model = override.model
     }
+    if (override.disabledModels !== undefined) existing.disabledModels = override.disabledModels
+    if (override.modelIds !== undefined) existing.modelIds = override.modelIds
     if (custom) {
       if (existing.protocol && override.protocol && existing.protocol !== override.protocol) {
         throw new ProviderSettingsError(`The protocol of custom provider "${id}" cannot be changed`)
@@ -312,7 +379,8 @@ function customProviderViews(settings: ProviderModuleSettings | undefined, regis
       enabled: provider.enabled !== false,
       effectiveEnabled: registry.providers.has(id),
       baseUrl: provider.baseUrl,
-      model: provider.model,
+      model: registry.providers.get(id)?.capabilities.models[0] ?? provider.model,
+      models: languageModels(provider.model, provider),
       defaultBaseUrl: null,
       defaultModel: null,
     }]
@@ -366,12 +434,40 @@ function moduleEnv(
   return env
 }
 
+function createRegistry<T extends { defaultProvider?: string }>(
+  module: ProviderModuleKey,
+  base: Record<string, string | undefined>,
+  settings: ProviderModuleSettings | undefined,
+  create: (env: Record<string, string | undefined>) => T,
+): T {
+  const env = moduleEnv(base, module, settings)
+  const key = PROVIDER_CATALOG[module].defaultProviderEnv
+  const defaultProvider = env[key]
+  delete env[key]
+  const registry = create(env)
+  return defaultProvider ? { ...registry, defaultProvider } : registry
+}
+
 function credentialEnvKeys(entry: ProviderCatalogEntry): string[] {
   return [entry.envKey, ...(entry.envKeyAliases ?? [])]
 }
 
+function withHiggsfieldConnection(env: Record<string, string | undefined>, settings: ProviderSettings) {
+  const connection = settings.higgsfield
+  return {
+    ...env,
+    HF_CREDENTIALS: connection?.apiKey ?? higgsfieldCredentials(env),
+    ...(connection?.baseUrl ? { HF_API_BASE: connection.baseUrl } : {}),
+  }
+}
+
+function higgsfieldUploadsEnabled(settings: ProviderSettings, env: Record<string, string | undefined>): boolean {
+  return settings.videoGen?.higgsfieldUploads ?? env['VIDEO_GEN_HIGGSFIELD_UPLOADS'] === '1'
+}
+
 function keySource(override: ProviderOverride | undefined, env: Record<string, string | undefined>, entry: ProviderCatalogEntry): ProviderKeySource {
   if (override?.apiKey) return 'settings'
+  if (entry.id === 'higgsfield') return higgsfieldCredentials(env) ? 'env' : 'none'
   if (credentialEnvKeys(entry).some((key) => Boolean(env[key]))) return 'env'
   return 'none'
 }
@@ -397,30 +493,6 @@ function magpieAuthOptional(
   baseUrl: string | null | undefined,
 ): boolean {
   return entry.id === 'magpie' && isMagpieEnabled(env) && isMagpieLoopbackBaseUrl(baseUrl)
-}
-
-/**
- * First module whose default provider would be unavailable after applying the pending overrides.
- */
-function unavailableDefaultProvider(
-  next: ProviderSettings,
-  base: Record<string, string | undefined>,
-): { module: ProviderModuleKey; requested: string } | null {
-  for (const module of PROVIDER_MODULES) {
-    const env = moduleEnv(base, module, next[module])
-    const requested = env[PROVIDER_CATALOG[module].defaultProviderEnv]
-    if (requested === undefined || requested === '') continue
-    if (isCustomProvider(module, requested)) {
-      if (!customProviderConfig(requested, next[module]?.providers?.[requested])) return { module, requested }
-      continue
-    }
-    const entry = catalogEntry(module, requested)
-    if (!entry) return { module, requested }
-    const hasCredential = credentialEnvKeys(entry).some((key) => Boolean(env[key]))
-    const authOptional = magpieAuthOptional(entry, env, env['MAGPIE_BASE_URL'])
-    if (!hasCredential && !authOptional) return { module, requested }
-  }
-  return null
 }
 
 /** Localized explanation for the rejected default provider. */
@@ -461,11 +533,21 @@ export class ProviderSettingsService {
   private updates: Promise<void> = Promise.resolve()
 
   constructor(private readonly options: ProviderSettingsServiceOptions) {
-    this.current = options.initial
+    this.current = {
+      ...options.initial,
+      imageGen: configureImages(options.initial.imageGen, undefined, options.env),
+      videoGen: configureVideos(options.initial.videoGen, undefined, options.env),
+    }
   }
 
   get magpieEnabled(): boolean {
     return isMagpieEnabled(this.options.env)
+  }
+
+  disabledAgentModels(): ReadonlyMap<string, ReadonlySet<string>> {
+    return new Map(Object.entries(this.settings.agentLlm?.providers ?? {}).flatMap(([id, { disabledModels }]) =>
+      disabledModels?.length ? [[id, new Set(disabledModels)] as const] : [],
+    ))
   }
 
   async agentChatProviders(config: AgentLlmEnvConfig): Promise<AgentLlmEnvConfig> {
@@ -489,12 +571,15 @@ export class ProviderSettingsService {
   }
 
   customAgentProvider(id: string): CustomAgentLlmProviderConfig | undefined {
-    if (!this.current.agentLlm.providers.has(id)) return undefined
-    return customProviderConfig(id, this.settings.agentLlm?.providers?.[id])
+    const model = this.current.agentLlm.providers.get(id)?.capabilities.models[0]
+    const config = customProviderConfig(id, this.settings.agentLlm?.providers?.[id])
+    return model && config ? { ...config, model } : undefined
   }
 
   builtinAgentProvider(id: string) {
-    return builtinAgentLlmProviderConfigFromEnv(id, moduleEnv(this.options.env, 'agentLlm', this.settings.agentLlm))
+    const config = builtinAgentLlmProviderConfigFromEnv(id, moduleEnv(this.options.env, 'agentLlm', this.settings.agentLlm))
+    const model = this.current.agentLlm.providers.get(id)?.capabilities.models[0]
+    return config && model ? { ...config, model } : undefined
   }
 
   magpieCatalog() {
@@ -607,6 +692,12 @@ export class ProviderSettingsService {
     // the rebuilt registries.
     replaceConfig(app.imageGen, this.current.imageGen)
     replaceConfig(app.videoGen, this.current.videoGen)
+    app.imageGen.jobProviders = this.current.imageGen.jobProviders ?? this.current.imageGen.providers
+    app.videoGen.jobProviders = this.current.videoGen.jobProviders ?? this.current.videoGen.providers
+    app.imageGen.modelDefaults = this.current.imageGen.modelDefaults ?? {}
+    const referencePublisher = this.current.videoGen.referencePublisher
+    if (referencePublisher) app.videoGen.referencePublisher = referencePublisher
+    else delete app.videoGen.referencePublisher
     replaceConfig(app.agentLlm, this.current.agentLlm)
   }
 
@@ -618,16 +709,19 @@ export class ProviderSettingsService {
       const configured = this.current[module]
       modules[module] = {
         defaultProvider: configured.defaultProvider ?? null,
+        ...(module === 'videoGen' ? { higgsfieldUploads: higgsfieldUploadsEnabled(this.settings, this.options.env) } : {}),
+        ...(module === 'imageGen' ? { modelDefaults: this.current.imageGen.modelDefaults ?? {} } : {}),
         publicBaseUrl:
           settings && settings.publicBaseUrl !== undefined
             ? settings.publicBaseUrl
             : (catalog.publicBaseUrlEnv ? this.options.env[catalog.publicBaseUrlEnv] : undefined) ?? null,
         providers: catalog.providers.map((entry): ProviderSettingsView => {
           const override = settings?.providers?.[entry.id]
-          const source = keySource(override, this.options.env, entry)
+          const connection = entry.id === 'higgsfield' ? this.settings.higgsfield : override
+          const source = keySource(connection, this.options.env, entry)
           const enabled = override?.enabled ?? true
           const envModel = entry.envModel ? this.options.env[entry.envModel] : undefined
-          const configuredBase = configuredProviderBaseUrl(entry, override, this.options.env)
+          const configuredBase = configuredProviderBaseUrl(entry, connection, this.options.env)
           const authOptional = magpieAuthOptional(entry, this.options.env, configuredBase)
           const hasOverrides = override !== undefined && Object.keys(override).length > 0
           const added = entry.id === 'magpie'
@@ -635,20 +729,34 @@ export class ProviderSettingsService {
             : override?.added ?? (
               configured.providers.has(entry.id) || source !== 'none' || settings?.defaultProvider === entry.id || hasOverrides
             )
+          const disabledModels = override?.disabledModels ?? []
+          const preferredModel = override?.model ?? envModel ?? entry.defaultModel
+          const models = module === 'agentLlm'
+            ? languageModels(preferredModel, override)
+            : mediaModels(module, entry, this.options.env, override?.model)
+              .map((model) => ({ ...model, enabled: !disabledModels.includes(model.id) }))
+          const runtimeModel = module === 'agentLlm'
+            ? this.current.agentLlm.providers.get(entry.id)?.capabilities.models[0]
+            : this.current[module].providers.get(entry.id)?.defaultModel
+          const enabledModel = models.find(({ id, enabled: available }) => available && id === preferredModel) ??
+            models.find(({ enabled: available }) => available)
           return {
             id: entry.id,
             label: entry.label,
             envKey: entry.envKey,
             envKeyAliases: entry.envKeyAliases ?? [],
             ...(entry.modelCatalog ? { modelCatalog: true } : {}),
+            ...(module !== 'agentLlm' ? { supplier: mediaSupplier(entry) } : {}),
             added,
             hasKey: source !== 'none',
             keySource: source,
             enabled,
-            effectiveEnabled: override?.added !== false && enabled && (source !== 'none' || authOptional),
+            effectiveEnabled: override?.added !== false && enabled && (source !== 'none' || authOptional) &&
+              models.some(({ enabled: available }) => available),
             ...(authOptional ? { authOptional } : {}),
             baseUrl: configuredBase,
-            model: override?.model ?? envModel ?? entry.defaultModel ?? null,
+            model: runtimeModel ?? enabledModel?.id ?? (module === 'agentLlm' ? preferredModel ?? null : null),
+            models,
             defaultBaseUrl: entry.defaultBaseUrl ?? null,
             defaultModel: entry.defaultModel ?? null,
           }
@@ -670,21 +778,68 @@ export class ProviderSettingsService {
     const next: ProviderSettings = {
       ...this.settings,
     }
+    const updates: Partial<Record<ProviderModuleKey, ProviderModuleSettings>> = {}
     for (const module of PROVIDER_MODULES) {
       if (!(module in input) || input[module] === undefined) continue
       const validated = validateModuleInput(module, input[module], this.catalog(module))
+      updates[module] = validated
+      if (module !== 'agentLlm') {
+        for (const [id, override] of Object.entries(validated.providers ?? {})) {
+          const entry = catalogEntry(module, id)!
+          const known = mediaModels(
+            module, entry, this.options.env, this.settings[module]?.providers?.[id]?.model, override.model,
+          )
+          const selected = [...(override.disabledModels ?? []), ...(override.model ? [override.model] : [])]
+          if (selected.some((modelId) => !known.some(({ id }) => id === modelId))) {
+            throw new ProviderSettingsError(`${module}.providers.${id} must use supported model IDs`)
+          }
+        }
+      }
+      const provider = validated.providers?.['higgsfield']
+      if (provider && provider.added !== false && (provider.apiKey !== undefined || provider.baseUrl !== undefined)) {
+        const connection = { ...next.higgsfield }
+        for (const field of ['apiKey', 'baseUrl'] as const) {
+          const value = provider[field]
+          if (value === null) delete connection[field]
+          else if (value !== undefined) connection[field] = value
+          delete provider[field]
+        }
+        if (Object.keys(connection).length > 0) next.higgsfield = connection
+        else delete next.higgsfield
+      }
       next[module] = mergeModule(this.settings[module], validated)
     }
 
-    // 默认服务商必须真的可用。先在这里查:注册表构建器抛的是环境变量口径的
-    // 英文错误(IMAGE_GEN_DEFAULT_PROVIDER "x" has no API key…),直接冒到设置
-    // 页会变成一句和界面语言无关的开发者文案。
-    const unavailable = unavailableDefaultProvider(next, this.options.env)
-    if (unavailable !== null) {
-      throw new ProviderSettingsError(defaultProviderDenied(unavailable, locale))
-    }
-
     const configs = this.buildConfigs(next)
+    for (const module of PROVIDER_MODULES) {
+      const update = updates[module]
+      if (!update) continue
+      const requested = update.defaultProvider
+      if (requested && !configs[module].providers.has(requested)) {
+        throw new ProviderSettingsError(defaultProviderDenied({ module, requested }, locale))
+      }
+      const inherited = this.settings[module]?.defaultProvider
+      const previous = inherited === undefined ? this.options.env[PROVIDER_CATALOG[module].defaultProviderEnv] : inherited
+      const changed = previous ? update.providers?.[previous] : undefined
+      if (requested !== undefined || !previous || !changed || changed.added === false ||
+        previous !== this.current[module].defaultProvider) continue
+      const hasConnection = module === 'agentLlm'
+        ? Boolean(customProviderConfig(previous, next.agentLlm?.providers?.[previous]) ??
+          builtinAgentLlmProviderConfigFromEnv(previous, moduleEnv(this.options.env, module, next.agentLlm)))
+        : configs[module].jobProviders?.has(previous)
+      if (!hasConnection) {
+        throw new ProviderSettingsError(defaultProviderDenied({ module, requested: previous }, locale))
+      }
+    }
+    const imageInput = isRecord(input['imageGen']) ? input['imageGen'] : undefined
+    const modelDefaults = imageInput?.['modelDefaults']
+    if (isRecord(modelDefaults)) {
+      for (const kind of IMAGE_GEN_MODEL_DEFAULT_KINDS) {
+        if (modelDefaults[kind] != null && !configs.imageGen.modelDefaults?.[kind]) {
+          throw new ProviderSettingsError(`imageGen.modelDefaults.${kind} must use an enabled image model`)
+        }
+      }
+    }
     const payload = encryptSettings(this.options.key, next)
     const now = Date.now()
     await this.options.db
@@ -713,10 +868,18 @@ export class ProviderSettingsService {
         const provider = customProviderConfig(id, override)
         return provider ? [provider] : []
       })
+      const env = withHiggsfieldConnection(this.options.env, settings)
+      const referencePublisher = higgsfieldUploadsEnabled(settings, env) ? higgsfieldClientFromEnv(env) : undefined
+      const agent = createRegistry('agentLlm', this.options.env, settings.agentLlm, (values) =>
+        createAgentLlmProvidersFromEnv(values, customProviders))
+      const images = createRegistry('imageGen', env, settings.imageGen, createImageGenProvidersFromEnv)
+      const videos = createRegistry('videoGen', env, settings.videoGen, (values) => createVideoGenProvidersFromEnv(values, {
+        referencePublisher: referencePublisher ?? null,
+      }))
       return {
-        agentLlm: createAgentLlmProvidersFromEnv(moduleEnv(this.options.env, 'agentLlm', settings.agentLlm), customProviders),
-        imageGen: createImageGenProvidersFromEnv(moduleEnv(this.options.env, 'imageGen', settings.imageGen)),
-        videoGen: createVideoGenProvidersFromEnv(moduleEnv(this.options.env, 'videoGen', settings.videoGen)),
+        agentLlm: configureLanguageModels(agent, settings.agentLlm),
+        imageGen: configureImages(images, settings.imageGen, env),
+        videoGen: configureVideos(videos, settings.videoGen, env),
       }
     } catch (err) {
       throw new ProviderSettingsError(err instanceof Error ? err.message : String(err))
@@ -726,6 +889,12 @@ export class ProviderSettingsService {
   private normalizeStored(value: unknown): ProviderSettings {
     if (!isRecord(value)) throw new ProviderSettingsError('stored settings must be an object')
     const result: ProviderSettings = {}
+    if (value['higgsfield'] !== undefined) {
+      if (!isRecord(value['higgsfield'])) throw new ProviderSettingsError('stored Higgsfield connection must be an object')
+      const apiKey = optionalText(value['higgsfield']['apiKey'], 'higgsfield.apiKey', 500)
+      const baseUrl = httpUrl(value['higgsfield']['baseUrl'], 'higgsfield.baseUrl', true)
+      result.higgsfield = { ...(apiKey ? { apiKey } : {}), ...(baseUrl ? { baseUrl } : {}) }
+    }
     for (const module of PROVIDER_MODULES) {
       if (!(module in value) || value[module] === undefined) continue
       const validated = validateModuleInput(module, value[module])
@@ -735,6 +904,8 @@ export class ProviderSettingsService {
       if (
         merged.defaultProvider === undefined &&
         merged.publicBaseUrl === undefined &&
+        merged.higgsfieldUploads === undefined &&
+        merged.modelDefaults === undefined &&
         merged.providers === undefined
       ) {
         continue

@@ -54,6 +54,14 @@ import { FlowNodeFrame, titleTextUnits } from './FlowNodeFrame.js'
 import { FlowSourceHandle, ReferenceInputPorts, referenceInputTypes } from './NodePorts.js'
 import { imageNodeDisplayName, resolveNodeReferences } from './node-references.js'
 import { ImageReferenceChip } from './NodeReferenceChip.js'
+import { ImageModelControl } from './ImageModelControl.js'
+import {
+  imageModelCanGenerate,
+  imageModelMaxReferences,
+  imageModelRequest,
+  imageModelSupportsEdit,
+  resolveImageModel,
+} from '../imagegen/model-selection.js'
 
 type ImageAspectRatio = NonNullable<ProductionImageNode['aspectRatio']>
 
@@ -154,11 +162,18 @@ export function ImageFlowNode({
   const imageState = imageGen?.stateForRef(data.nodeId)
   const imageJob = imageState?.activeJob
   const busy = uploading || inpaint.submitting || imageJob != null
+  const resolvedModel = resolveImageModel(
+    imageGen?.providers ?? [],
+    imageGen?.defaultProvider ?? null,
+    node?.modelSelection,
+  )
+  const modelReady = imageModelCanGenerate(resolvedModel)
+  const modelUnavailable = resolvedModel.explicit && !resolvedModel.available
   const supportsInpaint =
     !isCompositeNode &&
-    imageGen?.supportsMask === true &&
+    imageModelSupportsEdit(resolvedModel) &&
     node?.imageAssetId !== undefined
-  const maxReferences = imageGen?.maxReferences ?? 0
+  const maxReferences = imageModelMaxReferences(resolvedModel)
   const referenceAssetIds = node?.referenceAssetIds ?? []
   const sourceIds = node?.referenceNodeIds ?? []
   const sources = resolveNodeReferences(sourceIds, imageNodes, textNodes, entityStore, t)
@@ -383,26 +398,32 @@ export function ImageFlowNode({
 
   const generate = async () => {
     const prompt = effectivePrompt
-    if (!isGenerationNode || !prompt || busy || !imageGen?.capabilitiesReady) return
+    if (!isGenerationNode || !prompt || busy || !imageGen) return
     const latest = session.getProductionRoll(currentRoll.roll.id)
     if (!latest) return
     const touched = patchProductionImageNode(latest, node.id, { prompt: draft })
     if (!touched) return
     const touchedNode = touched.imageNodes?.find((item) => item.id === node.id)
-    const expectedOperationId = touchedNode?.operationId
-    if (expectedOperationId === undefined) return
+    if (!touchedNode || touchedNode.operationId === undefined) return
+    const expectedOperationId = touchedNode.operationId
+    const model = resolveImageModel(imageGen.providers, imageGen.defaultProvider, touchedNode.modelSelection)
+    if (!imageModelCanGenerate(model)) return
+    const referenceLimit = imageModelMaxReferences(model)
     const { artStyle } = rollShootSettings(latest, settings)
-    const styleReference = maxReferences > 0 ? findArtStyle(flow.artStyles, artStyle)?.referenceImage : undefined
+    const styleReference = referenceLimit > 0
+      ? findArtStyle(flow.artStyles, artStyle)?.referenceImage
+      : undefined
     const explicitReferenceAssetIds = [
       ...new Set([
         ...connectedAssetIds,
-        ...(touchedNode?.referenceAssetIds ?? []),
+        ...(touchedNode.referenceAssetIds ?? []),
       ]),
-    ].slice(0, Math.max(0, maxReferences - (styleReference ? 1 : 0)))
+    ].slice(0, referenceLimit - (styleReference ? 1 : 0))
     session.upsertProductionRoll(touched)
     draftDirty.current = false
     try {
       const job = await imageGen.createJob({
+        ...imageModelRequest(model),
         prompt,
         ...(explicitReferenceAssetIds.length > 0
           ? { mode: 'image_to_image' as const, referenceAssetIds: explicitReferenceAssetIds }
@@ -436,7 +457,7 @@ export function ImageFlowNode({
 
   const applyInpaint = async ({ prompt, mask }: ImageInpaintSubmission) => {
     const sourceAssetId = node.imageAssetId
-    if (!supportsInpaint || !sourceAssetId || !imageGen?.capabilitiesReady) return
+    if (!supportsInpaint || !sourceAssetId || !imageGen) return
     const maskAssetId = mask ? (await assetStore.upload(mask.blob, 'production_image')).assetId : undefined
     const latest = session.getProductionRoll(currentRoll.roll.id)
     if (!latest) return
@@ -452,6 +473,9 @@ export function ImageFlowNode({
       kind: 'generate',
       prompt,
       aspectRatio,
+      ...(resolvedModel.provider && resolvedModel.modelId
+        ? { modelSelection: { provider: resolvedModel.provider.id, model: resolvedModel.modelId } }
+        : {}),
       createdAt: now,
       updatedAt: now,
       operationId: expectedOperationId,
@@ -463,6 +487,7 @@ export function ImageFlowNode({
 
     try {
       const job = await imageGen.createJob({
+        ...imageModelRequest(resolvedModel),
         prompt,
         mode: 'edit',
         referenceAssetIds: [sourceAssetId],
@@ -631,12 +656,24 @@ export function ImageFlowNode({
     ? t('production.nodes.regenerateImage')
     : t('production.nodes.generateImage')
   const renderGenerateControls = (glass: boolean) => (
-    <div className="mt-0.5 flex h-9 items-center gap-0.5 px-0.5">
+    <div className="mt-0.5 flex min-h-9 min-w-0 items-center gap-1 px-0.5">
+      {isGenerationNode && node && (
+        <ImageModelControl
+          providers={imageGen?.providers ?? []}
+          defaultProvider={imageGen?.defaultProvider ?? null}
+          selection={node.modelSelection}
+          onChange={(modelSelection) => applyPatch({ modelSelection })}
+          disabled={busy}
+          collisionBoundary={flow.canvasElement}
+          testId={`image-model-${node.id}`}
+          className="min-w-0 flex-1"
+        />
+      )}
       <GenerateNodeButton
         label={generateLabel}
         title={generateLabel}
         busy={busy}
-        disabled={busy || !imageGen?.capabilitiesReady || !effectivePrompt}
+        disabled={busy || !modelReady || !effectivePrompt}
         glass={glass}
         onClick={() => void generate()}
       />
@@ -823,7 +860,7 @@ export function ImageFlowNode({
                   data-testid={`image-prompt-surface-${node.id}`}
                   className={cn(
                     'nodrag absolute inset-x-2 bottom-2 z-10 transition-[opacity,transform] duration-150 ease-out',
-                    busy
+                    busy || modelUnavailable
                       ? 'pointer-events-auto translate-y-0 opacity-100'
                       : 'pointer-events-none translate-y-1 opacity-0 group-hover/image:pointer-events-auto group-hover/image:translate-y-0 group-hover/image:opacity-100 group-focus-within/image:pointer-events-auto group-focus-within/image:translate-y-0 group-focus-within/image:opacity-100',
                   )}
@@ -971,7 +1008,11 @@ export function ImageFlowNode({
                       {renderReferenceChips(false)}
                       <div
                         data-testid={`image-empty-controls-${node.id}`}
-                        className="pointer-events-none translate-y-1 opacity-0 transition-[opacity,transform] duration-150 group-hover/image:pointer-events-auto group-hover/image:translate-y-0 group-hover/image:opacity-100 group-focus-within/image:pointer-events-auto group-focus-within/image:translate-y-0 group-focus-within/image:opacity-100"
+                        className={cn(
+                          'transition-[opacity,transform] duration-150',
+                          !modelUnavailable &&
+                            'pointer-events-none translate-y-1 opacity-0 group-hover/image:pointer-events-auto group-hover/image:translate-y-0 group-hover/image:opacity-100 group-focus-within/image:pointer-events-auto group-focus-within/image:translate-y-0 group-focus-within/image:opacity-100',
+                        )}
                       >
                         {renderGenerateControls(false)}
                       </div>

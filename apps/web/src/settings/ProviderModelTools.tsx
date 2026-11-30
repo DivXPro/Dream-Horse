@@ -1,10 +1,10 @@
 import { useEffect, useRef, useState } from 'react'
 import { Combobox } from '@base-ui/react/combobox'
-import { CaretDown } from '@phosphor-icons/react'
+import { ArrowsClockwise, CaretDown } from '@phosphor-icons/react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { useTranslation } from '@/i18n/index.js'
-import { getAgentProviderModels, probeCustomProvider } from './api.js'
+import { getAgentProviderModels, getMagpieCatalog, probeCustomProvider } from './api.js'
 import type { CustomProviderModel, CustomProviderProbeAction, CustomProviderProbeResult, CustomProviderProtocol } from './api.js'
 
 type ProbeFeedback = { action: CustomProviderProbeAction; result: CustomProviderProbeResult | null }
@@ -152,6 +152,89 @@ export function ProviderModelTools({ target, baseUrl, apiKey, canProbe, value, o
         {models.length > 0 && <ModelPicker models={models} value={model} onSelect={onSelect} />}
       </div>
       <p className="mt-1.5 text-xs leading-relaxed text-muted-foreground empty:m-0" role="status">{message}</p>
+    </div>
+  )
+}
+
+export function ModelCatalogRefresh({
+  providerId,
+  protocol,
+  baseUrl,
+  apiKey,
+  disabled = false,
+  onLoaded,
+}: {
+  providerId: string
+  protocol: CustomProviderProtocol | undefined
+  baseUrl: string
+  apiKey: string | null
+  disabled?: boolean
+  onLoaded: (models: CustomProviderModel[]) => void
+}) {
+  const { t } = useTranslation()
+  const [feedback, setFeedback] = useState<CustomProviderProbeResult | null | undefined>(undefined)
+  const active = useRef<AbortController | null>(null)
+
+  useEffect(() => () => {
+    active.current?.abort()
+    active.current = null
+  }, [])
+
+  async function refresh() {
+    if (disabled || active.current) return
+    const controller = new AbortController()
+    active.current = controller
+    setFeedback(null)
+    try {
+      const result = providerId === 'magpie'
+        ? await getMagpieCatalog(controller.signal)
+        : protocol
+          ? await probeCustomProvider({
+            action: 'models',
+            protocol,
+            baseUrl,
+            ...(apiKey ? { apiKey } : {}),
+            providerId,
+          }, controller.signal)
+          : await getAgentProviderModels(providerId, {
+            baseUrl,
+            ...(apiKey ? { apiKey } : {}),
+          }, controller.signal)
+      if (controller.signal.aborted) return
+      if (result.status === 'ready') onLoaded(result.models ?? [])
+      setFeedback(result)
+    } catch {
+      if (!controller.signal.aborted) setFeedback({ status: 'error' })
+    } finally {
+      if (active.current === controller) active.current = null
+    }
+  }
+
+  const loading = feedback === null
+  const message = feedback === undefined
+    ? ''
+    : feedback === null
+      ? t('settings.customProviderProbe.fetching')
+      : feedback.status !== 'ready'
+        ? t(`settings.customProviderProbe.${feedback.status}`)
+        : feedback.models?.length
+          ? t('settings.customProviderProbe.modelsReady', { count: feedback.models.length })
+          : t('settings.customProviderProbe.empty')
+
+  return (
+    <div className="flex min-w-0 items-center justify-end gap-2">
+      <span role="status" className="min-w-0 text-right text-xs leading-snug text-muted-foreground">{message}</span>
+      <Button
+        type="button"
+        size="icon-sm"
+        variant="ghost"
+        aria-label={t('settings.providers.refreshModels')}
+        title={t('settings.providers.refreshModels')}
+        disabled={disabled || loading}
+        onClick={() => void refresh()}
+      >
+        <ArrowsClockwise aria-hidden="true" className={loading ? 'animate-spin motion-reduce:animate-none' : undefined} />
+      </Button>
     </div>
   )
 }

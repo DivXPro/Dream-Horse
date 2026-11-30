@@ -252,10 +252,10 @@ export class AgentImagePlanner {
 
   /** 规划失败/超时的统一出口:带审计 note 走机械模式,能出图先出图。 */
   private async directCreate(dramaId: string, body: Record<string, unknown>, note: string | undefined, locale: AgentLocale) {
-    const provider = this.resolveImageProvider(body)
-    const unsupportedReferences = provider !== null &&
-      (!provider.capabilities.modes.includes('image_to_image') || provider.capabilities.maxReferences === 0)
-    const capabilityNote = unsupportedReferences && provider
+    const { provider, capabilities } = this.imageService.resolveModel(body)
+    const unsupportedReferences =
+      !capabilities.modes.includes('image_to_image') || capabilities.maxReferences === 0
+    const capabilityNote = unsupportedReferences
       ? planNotes.providerNoReferencesFallback(locale, provider.id)
       : undefined
     const sanitized = unsupportedReferences ? withoutReferences(body) : body
@@ -263,36 +263,29 @@ export class AgentImagePlanner {
     return this.imageService.createJob(dramaId, withBriefNote(sanitized, combinedNote))
   }
 
-  private resolveImageProvider(body: Record<string, unknown>) {
-    const id = typeof body['provider'] === 'string' ? (body['provider'] as string) : this.deps.imageGen.defaultProvider
-    return id ? (this.deps.imageGen.providers.get(id) ?? null) : null
-  }
-
   async createAgentJob(dramaId: string, body: unknown, locale: AgentLocale = 'zh-CN'): Promise<JobDto> {
-    const b = body as Record<string, unknown>
-    if (typeof b !== 'object' || b === null) {
+    if (typeof body !== 'object' || body === null) {
       throw new ImageGenError('INVALID_REQUEST', 'job body must be an object')
     }
-    const prompt = b['prompt']
+    const input = body as Record<string, unknown>
+    const prompt = input['prompt']
     if (typeof prompt !== 'string' || prompt.length < 1 || prompt.length > 4000) {
       throw new ImageGenError('INVALID_REQUEST', 'prompt is required (1..4000 chars)')
     }
-    const contentLanguage = isDramaContentLanguage(b['contentLanguage']) ? b['contentLanguage'] : undefined
+    const contentLanguage = isDramaContentLanguage(input['contentLanguage']) ? input['contentLanguage'] : undefined
     const referenceText = STORYBOARD_PROMPT_TEXT[composePromptLanguage(contentLanguage)]
-    if (!isAssetType(b['targetAssetType'])) {
+    if (!isAssetType(input['targetAssetType'])) {
       throw new ImageGenError('INVALID_REQUEST', 'targetAssetType must be a valid asset type')
     }
 
-    const provider = this.resolveImageProvider(b)
+    const { provider, model, capabilities } = this.imageService.resolveModel(input)
+    const b: Record<string, unknown> = { ...input, provider: provider.id, ...(model ? { model } : {}) }
     const adaptiveAspectRatio = b['aspectRatio'] === 'adaptive'
     const referenceMode = b['referenceMode'] === 'manual' ? 'manual' : 'agent'
-    // provider 解析失败交给 service 抛同款错误(可能是未配置,应暴露而非降级)。
-    if (!provider) return this.directCreate(dramaId, b, undefined, locale)
-
     // 固定画幅且 provider 不支持参考图时无需 LLM;adaptive 仍需规划画幅。
     if (
       !adaptiveAspectRatio &&
-      (!provider.capabilities.modes.includes('image_to_image') || provider.capabilities.maxReferences === 0)
+      (!capabilities.modes.includes('image_to_image') || capabilities.maxReferences === 0)
     ) {
       return this.directCreate(dramaId, b, undefined, locale)
     }
@@ -305,7 +298,7 @@ export class AgentImagePlanner {
 
     const anchorAssetIds = Array.isArray(b['referenceAssetIds']) ? (b['referenceAssetIds'] as string[]) : []
     const anchorLabels = (b['brief'] as { references?: string[] } | undefined)?.references ?? []
-    const maxReferences = provider.capabilities.maxReferences
+    const maxReferences = capabilities.maxReferences
     const db = this.deps.db
     let submitted: JobDto | null = null
     let submission: Promise<JobDto> | null = null
@@ -375,7 +368,7 @@ export class AgentImagePlanner {
           ? mergeAgentReferences({ anchorAssetIds, anchorLabels, collected: [], maxReferences })
           : mergeAgentReferences({ anchorAssetIds, anchorLabels, collected, maxReferences })
         const priorBrief = (b['brief'] as Record<string, unknown> | undefined) ?? {}
-        const capabilityNote = !provider.capabilities.modes.includes('image_to_image') || provider.capabilities.maxReferences === 0
+        const capabilityNote = !capabilities.modes.includes('image_to_image') || capabilities.maxReferences === 0
           ? planNotes.providerNoReferences(locale, provider.id)
           : undefined
         const selectionNote = [

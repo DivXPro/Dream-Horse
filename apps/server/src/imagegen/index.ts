@@ -1,14 +1,18 @@
+import { higgsfieldClientFromEnv } from '../higgsfield/client.js'
+import { createHiggsfieldImageProvider } from './providers/higgsfield.js'
 import { createGoogleImageProvider } from './providers/imagen.js'
 import { createKlingProvider } from './providers/kling.js'
 import { createMiniMaxProvider } from './providers/minimax.js'
 import { createOpenAIImageProvider } from './providers/openai.js'
 import { createSeedreamProvider } from './providers/seedream.js'
-import type { ImageGenProvider } from './types.js'
+import type { ImageGenModelDefaults, ImageGenProvider } from './types.js'
 
 export type ImageGenEnvConfig = {
   /** Configured providers keyed by id, in deterministic order. */
   providers: Map<string, ImageGenProvider>
+  jobProviders?: Map<string, ImageGenProvider>
   defaultProvider?: string
+  modelDefaults?: ImageGenModelDefaults
   /** Public base URL of this server; needed by URL-only providers (Kling). */
   publicBaseUrl?: string
 }
@@ -18,16 +22,18 @@ export type ImageGenEnvConfig = {
  * key is set — the server boots fine with none configured (routes then reply
  * PROVIDER_NOT_CONFIGURED).
  *
- *   IMAGE_GEN_DEFAULT_PROVIDER = openai | seedream | imagen | kling | minimax
+ *   IMAGE_GEN_DEFAULT_PROVIDER = openai | seedream | imagen | kling | minimax | higgsfield
  *   IMAGE_GEN_PUBLIC_BASE_URL  = public address of this server (Kling i2i)
  *   OPENAI_API_KEY     (+ OPENAI_BASE_URL)
  *   ARK_API_KEY        (+ ARK_BASE_URL)         — 火山方舟 Seedream
  *   GOOGLE_API_KEY     (+ GOOGLE_IMAGE_BASE_URL) — Gemini Interactions API
  *   KLING_API_KEY      (+ KLING_IMAGE_BASE_URL)  — 可灵官方图片 API
  *   MINIMAX_API_KEY    (+ MINIMAX_BASE_URL)
+ *   HF_CREDENTIALS     (+ HF_API_BASE, HF_IMAGE_MODEL) — Higgsfield
  */
 export function createImageGenProvidersFromEnv(
   env: Record<string, string | undefined>,
+  disabledModels: readonly string[] = [],
 ): ImageGenEnvConfig {
   const providers = new Map<string, ImageGenProvider>()
 
@@ -64,6 +70,10 @@ export function createImageGenProvidersFromEnv(
       ...(env['MINIMAX_BASE_URL'] ? { baseUrl: env['MINIMAX_BASE_URL'] } : {}),
     }))
   }
+
+  const higgsfield = higgsfieldClientFromEnv(env)
+  const higgsfieldImage = higgsfield && createHiggsfieldImageProvider(higgsfield, disabledModels, env['HF_IMAGE_MODEL'])
+  if (higgsfieldImage) providers.set(higgsfieldImage.id, higgsfieldImage)
 
   const defaultProvider = env['IMAGE_GEN_DEFAULT_PROVIDER']
   if (defaultProvider !== undefined && defaultProvider !== '') {

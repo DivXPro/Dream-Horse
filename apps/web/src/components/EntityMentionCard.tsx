@@ -61,7 +61,10 @@ export type EntityMentionCardProps =
 export type EntityCardImageJobs = Pick<
   ReturnType<typeof useImageGenJobs>,
   'stateForRef' | 'createJob' | 'createLookJob' | 'createSetJob' | 'createEntityJob' | 'providers' | 'defaultProvider'
->
+> & Partial<Pick<
+  ReturnType<typeof useImageGenJobs>,
+  'modelDefaults'
+>>
 
 export type EntityCardByIdProps = (
   | { kind?: 'character'; characterId: CharacterId; name?: string }

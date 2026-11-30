@@ -104,12 +104,24 @@ export function agentRoutes(
   async function providerCatalog(tenant: Tenant) {
     if (!remote || remote.useSystemProviders) return agentProviderCatalog(await agentChatProviders())
     const catalog = await remote.providers(tenant)
+    const disabled = app.providerSettings.disabledAgentModels()
+    const available = catalog.providers.flatMap((provider) => {
+      const excluded = disabled.get(provider.id)
+      if (!excluded) return [provider]
+      const models = provider.capabilities.models.filter((model) => !excluded.has(model))
+      return models.length ? [{ ...provider, capabilities: { ...provider.capabilities, models } }] : []
+    })
+    const defaultDisabled = catalog.providers.some(({ id }) => id === catalog.defaultProvider) &&
+      !available.some(({ id }) => id === catalog.defaultProvider)
+    const defaultRemote = defaultDisabled
+      ? available.find(({ capabilities }) => capabilities.models.length)?.id ?? null
+      : catalog.defaultProvider
     const local = agentProviderCatalog(app.agentLlm).providers.filter(({ id }) => app.providerSettings.customAgentProvider(id))
     const localIds = new Set(local.map(({ id }) => id))
     const defaultCustom = app.providerSettings.defaultCustomAgentProvider()
     return {
-      defaultProvider: defaultCustom?.id ?? catalog.defaultProvider,
-      providers: [...catalog.providers.filter(({ id }) => !localIds.has(id)), ...local],
+      defaultProvider: defaultCustom?.id ?? defaultRemote,
+      providers: [...available.filter(({ id }) => !localIds.has(id)), ...local],
     }
   }
 
@@ -118,7 +130,7 @@ export function agentRoutes(
     if (!provider?.capabilities.models.includes(selection.model)) throw agentModelUnavailable()
   }
 
-  async function remoteModel(selection: AgentModelSelection | null) {
+  async function remoteModel(tenant: Tenant, selection: AgentModelSelection | null) {
     const { providerSettings } = app
     if (remote?.useSystemProviders) {
       const selected = selectAgentModel(await agentChatProviders(), selection)
@@ -130,13 +142,27 @@ export function agentRoutes(
     const provider = selection
       ? providerSettings.customAgentProvider(selection.provider)
       : providerSettings.defaultCustomAgentProvider()
-    if (selection && provider) selectAgentModel(app.agentLlm, selection)
-    return { selection, provider }
+    if (provider) {
+      if (selection) selectAgentModel(app.agentLlm, selection)
+      return { selection, provider }
+    }
+    const disabled = providerSettings.disabledAgentModels()
+    if (selection && disabled.get(selection.provider)?.has(selection.model)) throw agentModelUnavailable()
+    if (selection || !disabled.size) return { selection, provider }
+    const catalog = await providerCatalog(tenant)
+    const fallback = catalog.providers.find(({ id }) => id === catalog.defaultProvider)
+    const model = fallback?.capabilities.models[0]
+    if (!fallback || !model) throw new AgentRequestError(400, 'PROVIDER_NOT_CONFIGURED', 'no agent LLM provider is configured')
+    return {
+      selection: { provider: fallback.id, model },
+      provider: providerSettings.customAgentProvider(fallback.id),
+    }
   }
 
   // GET /api/dramas/:dramaId/agent/providers
   app.get('/api/dramas/:dramaId/agent/providers', async (request, reply) => {
     try {
+      reply.header('cache-control', 'no-store')
       return await providerCatalog(requireTenant(request))
     } catch (error) {
       return agentRequestError(reply, error)
@@ -296,7 +322,7 @@ export function agentRoutes(
     if (remote) {
       try {
         const title = await remote.title(
-          tenant, sessionId, request.headers['accept-language'], await remoteModel(session.modelSelection),
+          tenant, sessionId, request.headers['accept-language'], await remoteModel(tenant, session.modelSelection),
         )
         return { session: title ? (await sessions.setTitle(tenant.dramaId, tenant.userId, sessionId, title)) ?? session : session }
       } catch (error) {
@@ -403,7 +429,7 @@ export function agentRoutes(
       const chat = drama?.primaryLanguage ? { ...parsed, contentLanguage: drama.primaryLanguage } : parsed
       const language = request.headers['accept-language']
       if (remote) {
-        const model = await remoteModel(session.modelSelection)
+        const model = await remoteModel(tenant, session.modelSelection)
         if (abort.signal.aborted) return
         if (principal.actorType === 'user') cameraTurn = openCameraTurn({ dramaId, userId, sessionId }, cameraLifetime.signal)
         const response = await remote.chat(

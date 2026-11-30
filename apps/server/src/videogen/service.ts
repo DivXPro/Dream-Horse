@@ -8,6 +8,7 @@ import type { Db } from '../db/index.js'
 import { assets, characters, videoGenJobs, videoProviderResources } from '../db/schema.js'
 import { derivedAssetId, storeAsset } from '../storage/assets.js'
 import type { ObjectStorage } from '../storage/types.js'
+import type { MediaPublisher } from '../storage/media-publisher.js'
 import type { GenJobAdvancer } from '../genjobs.js'
 import {
   JOB_FINALIZE_LEASE_MS,
@@ -28,6 +29,8 @@ import { isVideoGenError, VideoGenError } from './errors.js'
 import { extractLastFrame } from './frames.js'
 import type { VideoGenEnvConfig } from './index.js'
 import { clampDuration } from './map.js'
+import { videoModel } from './models.js'
+export { proModelForProvider } from './models.js'
 import { mediaConstraintViolation, probeMediaMetadata } from './media.js'
 import { VideoGenResourceService } from './resources.js'
 import { compositeCharacterLookReference, renderStoryboardReference } from './referenceComposites.js'
@@ -235,26 +238,6 @@ const PRODUCTION_LEVELS: ProductionLevel[] = ['classic', 'ultra']
 
 /** 主体注册准备时限:超过后按任务策略降级为普通参考图。 */
 const SUBJECT_PREPARE_TIMEOUT_MS = 10 * 60_000
-
-/**
- * 院线级 model per provider; classic stays at the provider's own default.
- * Override per provider via VIDEO_GEN_ULTRA_MODEL_<ID> (id uppercased,
- * dashes → underscores), e.g. VIDEO_GEN_ULTRA_MODEL_MINIMAX_VIDEO.
- */
-const ULTRA_MODELS: Record<string, string | undefined> = {
-  seedance: undefined,
-  'kling-video': 'kling-4.0',
-  veo: undefined,
-  'minimax-video': undefined,
-}
-
-/** Pro 模型配置是能力广告与实际选型的共同来源,避免 UI 与服务端判断漂移。 */
-export function proModelForProvider(providerId: string): string | undefined {
-  return (
-    process.env[`VIDEO_GEN_ULTRA_MODEL_${providerId.toUpperCase().replace(/-/g, '_')}`] ??
-    ULTRA_MODELS[providerId]
-  )
-}
 
 function briefString(value: unknown, field: string, max: number): string | undefined {
   if (value === undefined || value === null) return undefined
@@ -606,6 +589,9 @@ export class VideoGenService implements GenJobAdvancer {
     if (!id) throw new VideoGenError('PROVIDER_NOT_CONFIGURED', 'no video-gen provider is configured (no API keys set)')
     const provider = this.deps.config.providers.get(id)
     if (!provider) {
+      if (this.deps.config.jobProviders?.has(id)) {
+        throw new VideoGenError('PROVIDER_NOT_CONFIGURED', `provider "${id}" has no enabled video models`)
+      }
       if ((VIDEO_GEN_PROVIDER_IDS as readonly string[]).includes(id)) {
         throw new VideoGenError('PROVIDER_NOT_CONFIGURED', `provider "${id}" is not configured (missing API key)`)
       }
@@ -614,15 +600,22 @@ export class VideoGenService implements GenJobAdvancer {
     return provider
   }
 
-  private parseModelOptions(body: Record<string, unknown>) {
+  resolveModel(body: Record<string, unknown>) {
     const provider = this.providerFor(typeof body['provider'] === 'string' ? body['provider'] : undefined)
     const productionLevel = (body['productionLevel'] ?? undefined) as ProductionLevel | undefined
     if (productionLevel !== undefined && !PRODUCTION_LEVELS.includes(productionLevel)) {
       throw new VideoGenError('INVALID_REQUEST', `productionLevel must be one of ${PRODUCTION_LEVELS.join(', ')}`)
     }
-    const explicitModel = typeof body['model'] === 'string' ? body['model'] : undefined
-    const model = explicitModel ?? (productionLevel === 'ultra' ? proModelForProvider(provider.id) : undefined)
+    const model = videoModel(provider, body['model'], productionLevel)
+    if (provider.models && !provider.models.some(({ id }) => id === model)) {
+      throw new VideoGenError('INVALID_REQUEST', `Model "${model}" is not enabled for provider "${provider.id}"`)
+    }
     const caps = provider.capabilitiesFor?.(model ?? provider.defaultModel) ?? provider.capabilities
+    return { provider, productionLevel, model, caps }
+  }
+
+  private parseModelOptions(body: Record<string, unknown>) {
+    const { provider, productionLevel, model, caps } = this.resolveModel(body)
     const mode = (body['mode'] ?? 'text_to_video') as VideoGenMode
     if (!caps.modes.includes(mode)) {
       throw new VideoGenError('INVALID_REQUEST', `provider "${provider.id}" does not support mode "${mode}"`)
@@ -647,13 +640,14 @@ export class VideoGenService implements GenJobAdvancer {
   private checkMediaTransport(
     caps: VideoGenCapabilities,
     media: { images: boolean; videos?: boolean; audios?: boolean },
+    publisher: MediaPublisher | undefined,
   ) {
-    if (!this.deps.config.publicBaseUrl && (
+    if (!this.deps.config.publicBaseUrl && !publisher && (
       (media.images && caps.frameInput === 'url') ||
       (media.videos && caps.referenceVideoInput !== 'bytes') ||
       (media.audios && caps.referenceAudioInput !== 'bytes')
     )) {
-      throw new VideoGenError('INVALID_REQUEST', 'This video model requires a public asset URL in video settings')
+      throw new VideoGenError('INVALID_REQUEST', 'This video model requires a public asset URL or Higgsfield publishing in video settings')
     }
   }
 
@@ -716,7 +710,7 @@ export class VideoGenService implements GenJobAdvancer {
         throw new VideoGenError('INVALID_REQUEST', 'Shooting with this model requires a supported first frame')
       }
     }
-    this.checkMediaTransport(caps, { images: true })
+    this.checkMediaTransport(caps, { images: true }, provider.referencePublisher ?? this.deps.config.referencePublisher)
     const imageIds = storyboardAssetIds
       ? referenceIds.filter((id) => !storyboardAssetIds.includes(id)).slice(0, storyboardReferenceCap(caps) - 1)
       : [...(firstFrameId ? [firstFrameId] : []), ...referenceIds]
@@ -732,11 +726,11 @@ export class VideoGenService implements GenJobAdvancer {
     this.assertInlineRequestSize(provider.id, caps, prompt, mediaBytes, imageIds, [])
   }
 
-  private resources(): VideoGenResourceService {
+  private resources(config = this.deps.config): VideoGenResourceService {
     return new VideoGenResourceService({
       db: this.deps.db,
       storage: this.deps.storage,
-      config: this.deps.config,
+      config,
     })
   }
 
@@ -964,9 +958,9 @@ export class VideoGenService implements GenJobAdvancer {
   private async planSubjects(
     dramaId: string,
     provider: VideoGenProvider,
+    maxSubjects: number,
     briefCharacters: (VideoBriefCharacter & { characterId: string })[],
   ): Promise<{ bindings: PersistedSubjectBinding[]; degraded: string[] }> {
-    const maxSubjects = provider.capabilities.maxSubjects ?? 0
     if (maxSubjects === 0 || !provider.resources?.createSubject) {
       return { bindings: [], degraded: [] }
     }
@@ -1063,10 +1057,11 @@ export class VideoGenService implements GenJobAdvancer {
     dramaId: string
     caps: VideoGenCapabilities
     persisted: PersistedRequest
+    publisher?: MediaPublisher
     subjectRefs: { id: string; label: string; purpose?: string; scope?: string }[]
     voiceRefs: { id: string; label: string }[]
   }): Promise<VideoGenRequest> {
-    const { dramaId, caps, persisted } = input
+    const { dramaId, caps, persisted, publisher } = input
     const firstFrameAssetId = persisted.firstFrameAssetId
     const lastFrameAssetId = persisted.lastFrameAssetId
     const keyframeAssetIds = persisted.keyframeAssetIds ?? []
@@ -1123,18 +1118,8 @@ export class VideoGenService implements GenJobAdvancer {
     for (const assetId of audioAssetIds) await loadAssetRow(assetId, 'audio')
     if (baseVideoAssetId) await loadAssetRow(baseVideoAssetId, 'video')
 
-    const publicBaseUrl = this.deps.config.publicBaseUrl
-    const assetUrl = (assetId: string): string => {
-      if (!publicBaseUrl) {
-        throw new VideoGenError(
-          'PROVIDER_ERROR',
-          'reference videos/audios require reachable URLs: set VIDEO_GEN_PUBLIC_BASE_URL (or IMAGE_GEN_PUBLIC_BASE_URL) to a public address of this server',
-        )
-      }
-      return `${publicBaseUrl}/api/dramas/${encodeURIComponent(dramaId)}/assets/${assetId}`
-    }
     const hasImages = Boolean(firstFrameAssetId || lastFrameAssetId || keyframeAssetIds.length || referenceImageAssetIds.length)
-    this.checkMediaTransport(caps, { images: hasImages, videos: videoCount > 0, audios: audioAssetIds.length > 0 })
+    this.checkMediaTransport(caps, { images: hasImages, videos: videoCount > 0, audios: audioAssetIds.length > 0 }, publisher)
 
     const firstFrame = firstFrameAssetId ? await loadFrame(firstFrameAssetId) : undefined
     const lastFrame = lastFrameAssetId ? await loadFrame(lastFrameAssetId) : undefined
@@ -1177,19 +1162,43 @@ export class VideoGenService implements GenJobAdvancer {
       videoAssetIds.map((assetId, index) => [assetId, referenceVideoData?.[index]] as const),
     )
 
-    const frameUrls = publicBaseUrl
+    const publicBaseUrl = this.deps.config.publicBaseUrl
+    const publishedUrls = new Map<string, string>()
+    if (publisher) {
+      const uploads = new Map<string, 'image' | 'video' | 'audio'>()
+      if (caps.frameInput === 'url') {
+        for (const id of [firstFrameAssetId, lastFrameAssetId, ...keyframeAssetIds, ...referenceImageAssetIds]) {
+          if (id) uploads.set(id, 'image')
+        }
+      }
+      if (caps.referenceVideoInput !== 'bytes') for (const id of videoAssetIds) uploads.set(id, 'video')
+      if (caps.referenceAudioInput !== 'bytes') for (const id of audioAssetIds) uploads.set(id, 'audio')
+      const signal = AbortSignal.timeout(JOB_SUBMIT_TIMEOUT_MS)
+      await runWithConcurrency([...uploads], 4, async ([assetId, kind]) => {
+        signal.throwIfAborted()
+        const media = await (kind === 'image' ? loadFrame(assetId)
+          : kind === 'video' ? loadVideo(assetId)
+          : loadAudio(assetId))
+        publishedUrls.set(assetId, await publisher.publish(media, signal))
+      })
+    }
+    const assetUrl = (id: string) => publishedUrls.get(id) ?? (publicBaseUrl
+      ? `${publicBaseUrl}/api/dramas/${encodeURIComponent(dramaId)}/assets/${id}`
+      : undefined)
+    const imageUrls = (ids: string[]) => ids.map(assetUrl).filter((url): url is string => url !== undefined)
+    const frameUrls = publicBaseUrl || (publisher && caps.frameInput === 'url')
       ? {
-          ...(firstFrameAssetId ? { first: assetUrl(firstFrameAssetId) } : {}),
-          ...(lastFrameAssetId ? { last: assetUrl(lastFrameAssetId) } : {}),
+          ...(firstFrameAssetId ? { first: assetUrl(firstFrameAssetId)! } : {}),
+          ...(lastFrameAssetId ? { last: assetUrl(lastFrameAssetId)! } : {}),
         }
       : undefined
-    const keyframeUrls = publicBaseUrl && keyframeAssetIds.length > 0 ? keyframeAssetIds.map(assetUrl) : undefined
-    const referenceImageUrls =
-      publicBaseUrl && referenceImageAssetIds.length > 0 ? referenceImageAssetIds.map(assetUrl) : undefined
+    const keyframeUrls = imageUrls(keyframeAssetIds)
+    const referenceImageUrls = imageUrls(referenceImageAssetIds)
     const videoFields = (assetId: string) => {
       const data = videoDataById.get(assetId)
+      const url = assetUrl(assetId)
       return {
-        ...(publicBaseUrl ? { url: assetUrl(assetId) } : {}),
+        ...(url ? { url } : {}),
         ...(data ? { mimeType: data.mimeType, data: data.data } : {}),
       }
     }
@@ -1205,9 +1214,10 @@ export class VideoGenService implements GenJobAdvancer {
     ]
     const referenceAudios = audioBindings.map((binding) => {
       const data = audioDataById.get(binding.assetId)
+      const url = assetUrl(binding.assetId)
       return {
         assetId: binding.assetId,
-        ...(publicBaseUrl ? { url: assetUrl(binding.assetId) } : {}),
+        ...(url ? { url } : {}),
         ...(data ? { mimeType: data.mimeType, data: data.data } : {}),
         label: binding.label,
       }
@@ -1240,8 +1250,8 @@ export class VideoGenService implements GenJobAdvancer {
       ...(firstFrame ? { firstFrame } : {}),
       ...(lastFrame ? { lastFrame } : {}),
       ...(keyframes ? { keyframes } : {}),
-      ...(keyframeUrls ? { keyframeUrls } : {}),
-      ...(referenceImageUrls ? { referenceImageUrls } : {}),
+      ...(keyframeUrls.length > 0 ? { keyframeUrls } : {}),
+      ...(referenceImageUrls.length > 0 ? { referenceImageUrls } : {}),
       ...(referenceImages ? { referenceImages } : {}),
       ...(referenceImageLabels.length > 0 ? { referenceImageLabels } : {}),
       ...(referenceImageUsages.length > 0 ? { referenceImageUsages } : {}),
@@ -1263,13 +1273,14 @@ export class VideoGenService implements GenJobAdvancer {
    * job if they failed/timed out, then submit once every subject is resolved.
    */
   private async advancePreparingJob(row: JobRow): Promise<JobRow> {
-    const persisted = row.requestJson as PersistedRequest
+    const provider = this.jobProviderFor(row.provider)
+    const persisted = this.restoreJobRequest(row, provider)
     const bindings = persisted.subjectBindings ?? []
     if (bindings.length === 0) {
       return this.transitionToSubmitting(row, persisted, bindings)
     }
-    const resourceService = this.resources()
-    const provider = this.deps.config.providers.get(row.provider)
+    const config = this.deps.config
+    const resourceService = this.resources(config.jobProviders ? { ...config, providers: config.jobProviders } : config)
     const now = Date.now()
     const timedOut = now - row.createdAt > SUBJECT_PREPARE_TIMEOUT_MS
     let changed = false
@@ -1304,7 +1315,7 @@ export class VideoGenService implements GenJobAdvancer {
     }
 
     let degraded = false
-    const caps = provider?.capabilitiesFor?.(persisted.model ?? provider.defaultModel) ?? provider?.capabilities
+    const caps = provider?.capabilitiesFor?.(persisted.model) ?? provider?.capabilities
     for (const binding of bindings) {
       if (!binding.degradedReason) continue
       degraded = true
@@ -1367,18 +1378,31 @@ export class VideoGenService implements GenJobAdvancer {
     return next.status === 'submitting_video' ? this.submitJob(next) : next
   }
 
+  private jobProviderFor(id: string) {
+    const { jobProviders, providers } = this.deps.config
+    return jobProviders?.get(id) ?? providers.get(id)
+  }
+
+  private restoreJobRequest(row: JobRow, provider: VideoGenProvider | undefined): PersistedRequest {
+    const persisted = row.requestJson as PersistedRequest
+    const model = persisted.model ?? row.model ?? provider?.defaultModel
+    return model === persisted.model || model === undefined ? persisted : { ...persisted, model }
+  }
+
   /** Claim the submit step, rebuild the request, then call the provider once. */
   private async submitJob(row: JobRow, opts: { throwOnError?: boolean } = {}): Promise<JobRow> {
-    const provider = this.deps.config.providers.get(row.provider)
+    const provider = this.jobProviderFor(row.provider)
     if (!provider) {
       await this.failJob(row.id, 'PROVIDER_NOT_CONFIGURED', `provider "${row.provider}" is not configured`)
       return (await this.getRow(row.dramaId, row.id)) ?? row
     }
+    const persisted = this.restoreJobRequest(row, provider)
     const claimed = await this.deps.db
       .update(videoGenJobs)
       .set({
         status: 'running',
         attempt: row.attempt + 1,
+        ...(persisted !== row.requestJson ? { requestJson: persisted } : {}),
         leaseUntil: Date.now() + JOB_SUBMIT_LEASE_MS,
         updatedAt: Date.now(),
       })
@@ -1386,7 +1410,6 @@ export class VideoGenService implements GenJobAdvancer {
       .returning({ id: videoGenJobs.id })
     if (claimed.length === 0) return (await this.getRow(row.dramaId, row.id)) ?? row
 
-    const persisted = row.requestJson as PersistedRequest
     const bindings = persisted.subjectBindings ?? []
     const subjectRefs = bindings
       .filter((binding): binding is PersistedSubjectBinding & { externalId: string } => Boolean(binding.externalId && !binding.degradedReason))
@@ -1410,10 +1433,12 @@ export class VideoGenService implements GenJobAdvancer {
     }
     let request: VideoGenRequest
     try {
+      const publisher = provider.referencePublisher ?? this.deps.config.referencePublisher
       request = await this.resolveProviderRequest({
         dramaId: row.dramaId,
-        caps: provider.capabilitiesFor?.(persisted.model ?? provider.defaultModel) ?? provider.capabilities,
+        caps: provider.capabilitiesFor?.(persisted.model) ?? provider.capabilities,
         persisted,
+        ...(publisher ? { publisher } : {}),
         subjectRefs,
         voiceRefs,
       })
@@ -1448,7 +1473,7 @@ export class VideoGenService implements GenJobAdvancer {
         .set({ providerPrompt: request.prompt, updatedAt: Date.now() })
         .where(and(eq(videoGenJobs.id, row.id), eq(videoGenJobs.status, 'running')))
       const result = await withTimeout(
-        provider.generate(request),
+        provider.generate({ ...request, idempotencyKey: row.id }),
         JOB_SUBMIT_TIMEOUT_MS,
         `video provider "${row.provider}" submit timed out`,
       )
@@ -1638,7 +1663,7 @@ export class VideoGenService implements GenJobAdvancer {
     if (brief && briefCharacters.length > 0) {
       brief = await this.hydrateBriefCharacters(dramaId, brief)
     }
-    const subjectPlan = await this.planSubjects(dramaId, provider, briefCharacters)
+    const subjectPlan = await this.planSubjects(dramaId, provider, caps.maxSubjects ?? 0, briefCharacters)
     if (subjectPlan.degraded.length > 0 && brief) {
       const note = subjectPlan.degraded.join(';')
       brief = {
@@ -1942,7 +1967,7 @@ export class VideoGenService implements GenJobAdvancer {
       images: imageAssetIds.length > 0,
       videos: videoAssetIds.length > 0,
       audios: allAudioAssetIds.length > 0,
-    })
+    }, provider.referencePublisher ?? this.deps.config.referencePublisher)
     if (storyboardId && storyboardImage) mediaBytes.set(storyboardId, storyboardImage.length)
     const totalImages = keyframeAssetIds.length + referenceImageAssetIds.length
     if (caps.maxTotalImages !== undefined && totalImages > caps.maxTotalImages) {
@@ -2224,7 +2249,7 @@ export class VideoGenService implements GenJobAdvancer {
       .returning({ id: videoGenJobs.id })
     if (claimed.length === 0) return (await this.getRow(row.dramaId, row.id)) ?? row
 
-    const provider = this.deps.config.providers.get(row.provider)
+    const provider = this.jobProviderFor(row.provider)
     if (!provider) {
       await this.failRunningJob(row.id, 'PROVIDER_NOT_CONFIGURED', `provider "${row.provider}" is not configured`)
       return (await this.getRow(row.dramaId, row.id)) ?? row

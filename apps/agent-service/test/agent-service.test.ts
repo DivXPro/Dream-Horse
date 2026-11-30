@@ -11,6 +11,7 @@ import { UnauthorizedError } from '@modelcontextprotocol/sdk/client/auth.js'
 import type { OAuthClientProvider } from '@modelcontextprotocol/sdk/client/auth.js'
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js'
 import type { OAuthClientInformationMixed, OAuthTokens } from '@modelcontextprotocol/sdk/shared/auth.js'
+import { createAgentLlmProvidersFromEnv } from '@dreamloom/agent-runtime'
 import { AGENT_API_DELEGATION_HEADER, AGENT_DELEGATION_HEADER, createAgentDelegationSigner } from '@dreamloom/agent-runtime/delegation'
 import { createMcpCredentialFetch, issueMcpCredentials } from '@dreamloom/agent-runtime/mcp-credentials'
 import type { McpCredentials } from '@dreamloom/agent-runtime/mcp-credentials'
@@ -261,6 +262,127 @@ test('a Camera Studio chat and its callback credential must authorize the same t
     })
     expect(response.statusCode).toBe(401)
     expect(response.json().error.code).toBe('INVALID_AGENT_DELEGATION')
+  }
+})
+
+test.each(['system', 'external', 'worker-only external'] as const)('%s delegation uses enabled models after settings change', async (mode) => {
+  const agentUrl = '/api/dramas/system-provider/agent'
+  const useSystemProviders = mode === 'system'
+  const workerOnly = mode === 'worker-only external'
+  const systemEnv = {
+    OPENAI_API_KEY: 'system-provider-test-key',
+    AGENT_OPENAI_BASE_URL: 'https://system-provider.example/v1',
+    AGENT_OPENAI_MODEL: 'retired-model',
+  }
+  const providerEnv = workerOnly ? {} : systemEnv
+  const workerEnv = useSystemProviders ? systemEnv : {
+    ...systemEnv,
+    OPENAI_API_KEY: 'external-provider-test-key',
+    AGENT_OPENAI_BASE_URL: 'https://external-provider.example/v1',
+  }
+  const workerProviders = createAgentLlmProvidersFromEnv(workerEnv)
+  workerProviders.providers.get('openai')!.capabilities.models.push('main-model', 'second-model')
+  let origin: string
+  let agentOrigin: URL
+  const desktop = await buildServer({
+    dbPath: ':memory:',
+    assetStorage: createLocalObjectStorage(directory),
+    providerEnv,
+    agentLlm: createAgentLlmProvidersFromEnv(providerEnv),
+    remoteAgent: { origin: () => agentOrigin, privateKey: keys.privateKey, useSystemProviders },
+  })
+  const agent = buildAgentService({
+    systemOrigin: () => new URL(origin),
+    delegationPublicKey: keys.publicKey,
+    providers: useSystemProviders ? 'system' : () => workerProviders,
+  })
+  const normalFetch = globalThis.fetch
+  const upstream: { url: string; model: string; authorization: string | null }[] = []
+  vi.stubGlobal('fetch', (input: Parameters<typeof fetch>[0], init?: RequestInit) => {
+    const url = String(input)
+    if (url !== `${systemEnv.AGENT_OPENAI_BASE_URL}/chat/completions` &&
+        url !== `${workerEnv.AGENT_OPENAI_BASE_URL}/chat/completions`) return normalFetch(input, init)
+    const { model, stream } = JSON.parse(String(init?.body))
+    upstream.push({ url, model, authorization: new Headers(init?.headers).get('authorization') })
+    if (!stream) return Promise.resolve(Response.json({
+      id: 'title',
+      object: 'chat.completion',
+      created: 1,
+      model,
+      choices: [{ index: 0, message: { role: 'assistant', content: '模型标题' }, finish_reason: 'stop' }],
+    }))
+    const chunks = [
+      { id: 'chat', choices: [{ index: 0, delta: { content: '模型回复' }, finish_reason: null }] },
+      { id: 'chat', choices: [{ index: 0, delta: {}, finish_reason: 'stop' }] },
+    ].map((chunk) => `data: ${JSON.stringify(chunk)}\n\n`).join('')
+    return Promise.resolve(new Response(`${chunks}data: [DONE]\n\n`, {
+      headers: { 'content-type': 'text/event-stream' },
+    }))
+  })
+  try {
+    await registerDrama(desktop.db, 'system-provider')
+    origin = await desktop.listen({ port: 0, host: '127.0.0.1' })
+    agentOrigin = new URL(await agent.listen({ port: 0, host: '127.0.0.1' }))
+    const disabled = { provider: 'openai', model: 'retired-model' }
+    const create = (modelSelection?: { provider: string; model: string }) => desktop.inject({
+      method: 'POST', url: `${agentUrl}/sessions`, payload: { modelSelection },
+    })
+    const created = await create(disabled)
+    expect(created.statusCode).toBe(200)
+    const stale = created.json().session
+    const saveModels = (disabledModels: string[], modelIds?: string[]) => desktop.inject({
+      method: 'PUT', url: '/api/settings/providers',
+      payload: { agentLlm: { providers: { openai: { disabledModels, ...(modelIds ? { modelIds } : {}) } } } },
+    })
+    const saved = await saveModels(
+      ['retired-model'],
+      workerOnly ? undefined : ['retired-model', 'main-model', useSystemProviders ? 'second-model' : 'system-only-model'],
+    )
+    expect(saved.statusCode).toBe(200)
+    const catalog = await desktop.inject({ url: `${agentUrl}/providers` })
+    expect(catalog.headers['cache-control']).toBe('no-store')
+    expect(catalog.json()).toMatchObject({
+      defaultProvider: 'openai',
+      providers: [{ id: 'openai', capabilities: { models: ['main-model', 'second-model'] } }],
+    })
+    expect((await create(disabled)).json().error.code).toBe('AGENT_MODEL_UNAVAILABLE')
+    const changeModel = (modelSelection: { provider: string; model: string }) => desktop.inject({
+      method: 'PATCH', url: `${agentUrl}/sessions/${stale.id}`, payload: { modelSelection },
+    })
+    const chat = (sessionId: string, turnId: string) => desktop.inject({
+      method: 'POST', url: `${agentUrl}/chat`, payload: { sessionId, messages: [userMessage(turnId)] },
+    })
+    expect((await changeModel(disabled)).json().error.code).toBe('AGENT_MODEL_UNAVAILABLE')
+    const rejected = await chat(stale.id, 'unavailable-turn')
+    expect(rejected.statusCode).toBe(400)
+    expect(rejected.json().error.code).toBe('AGENT_MODEL_UNAVAILABLE')
+    expect(upstream).toEqual([])
+
+    const implicit = (await create()).json().session
+    expect(implicit).toMatchObject({ provider: 'openai', model: 'main-model', modelSelection: null })
+    expect((await chat(implicit.id, 'default-turn')).body).toContain('模型回复')
+    const title = await desktop.inject({ method: 'POST', url: `${agentUrl}/sessions/${implicit.id}/title` })
+    expect(title.json().session.title).toBe('模型标题')
+    expect((await changeModel({ provider: 'openai', model: 'second-model' })).statusCode).toBe(200)
+    expect((await chat(stale.id, 'second-model-turn')).body).toContain('模型回复')
+    expect(upstream).toEqual(['main-model', 'main-model', 'second-model'].map((model) => ({
+      url: `${workerEnv.AGENT_OPENAI_BASE_URL}/chat/completions`,
+      model,
+      authorization: `Bearer ${workerEnv.OPENAI_API_KEY}`,
+    })))
+
+    const allModels = ['retired-model', 'main-model', 'second-model']
+    expect((await saveModels(allModels, workerOnly ? undefined : allModels)).statusCode).toBe(200)
+    expect((await desktop.inject({ url: `${agentUrl}/providers` })).json()).toEqual({
+      defaultProvider: null, providers: [],
+    })
+    const unavailable = await chat(implicit.id, 'default-unavailable-turn')
+    expect(unavailable.statusCode).toBe(400)
+    expect(unavailable.json().error.code).toBe('PROVIDER_NOT_CONFIGURED')
+    expect(upstream).toHaveLength(3)
+  } finally {
+    vi.unstubAllGlobals()
+    await Promise.all([desktop.close(), agent.close()])
   }
 })
 

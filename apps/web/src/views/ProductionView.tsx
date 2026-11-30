@@ -1592,11 +1592,8 @@ function ProductionWorkspace({ initialPosition }: { initialPosition: ProductionP
           : {
               stateForRef,
               createJob: imageJobs.createJob,
-              maxReferences: imageJobs.maxReferences,
-              capabilitiesReady: imageJobs.capabilitiesReady,
-              supportsMask:
-                imageJobs.providers.find((provider) => provider.id === imageJobs.defaultProvider)
-                  ?.capabilities.supports.mask ?? false,
+              providers: imageJobs.providers,
+              defaultProvider: imageJobs.defaultProvider,
             },
       videoGen:
         videoGen === undefined
@@ -1633,8 +1630,6 @@ function ProductionWorkspace({ initialPosition }: { initialPosition: ProductionP
     imageGen,
     videoGen,
     imageJobs.createJob,
-    imageJobs.maxReferences,
-    imageJobs.capabilitiesReady,
     imageJobs.providers,
     imageJobs.defaultProvider,
     videoJobs.createJob,
@@ -1767,10 +1762,8 @@ function ProductionWorkspace({ initialPosition }: { initialPosition: ProductionP
               session={session}
               settings={settings}
               artStyles={artStyles}
-              provider={
-                videoJobs.providers.find((provider) => provider.id === videoJobs.defaultProvider) ??
-                videoJobs.providers[0]
-              }
+              providers={videoJobs.providers}
+              defaultProvider={videoJobs.defaultProvider}
               onSelect={selectRoll}
               onAdd={() => addRoll()}
               onInsert={(targetId, edge) => addRoll({ targetId, edge })}

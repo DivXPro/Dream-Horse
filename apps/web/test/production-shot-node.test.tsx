@@ -68,8 +68,17 @@ test('production image default prompt resolves mixed mentions and deleted prop s
         failedJob: null,
       }),
       createJob: vi.fn(),
-      maxReferences: 4,
-      capabilitiesReady: true,
+      providers: [{
+        id: 'legacy',
+        capabilities: {
+          modes: ['text_to_image', 'image_to_image'],
+          sizeHandling: 'arbitrary',
+          maxReferences: 4,
+          supports: { seed: false, negativePrompt: false, watermark: false, mask: false, series: false },
+          execution: 'sync',
+        },
+      }],
+      defaultProvider: 'legacy',
     },
   }
 

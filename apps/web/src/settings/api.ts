@@ -2,10 +2,14 @@ import { appConfig } from '../config.js'
 
 export type ProviderKeySource = 'settings' | 'env' | 'none'
 export type CustomProviderProtocol = 'openai' | 'anthropic'
+export type ImageModelDefaultKind = 'generation' | 'edit'
+export type ModelSelection = { provider: string; model: string }
+export type ProviderModel = { id: string; label: string; enabled: boolean }
 
 export type ProviderSettingsView = {
   id: string
   label: string
+  supplier?: { id: string; label: string }
   protocol?: CustomProviderProtocol
   envKey: string
   envKeyAliases: string[]
@@ -20,11 +24,14 @@ export type ProviderSettingsView = {
   model: string | null
   defaultBaseUrl: string | null
   defaultModel: string | null
+  models?: ProviderModel[]
 }
 
 export type ProviderModuleView = {
   defaultProvider: string | null
   publicBaseUrl: string | null
+  higgsfieldUploads?: boolean
+  modelDefaults?: Partial<Record<ImageModelDefaultKind, ModelSelection>>
   providers: ProviderSettingsView[]
 }
 
@@ -43,11 +50,15 @@ export type ProviderOverrideInput = {
   apiKey?: string | null
   baseUrl?: string | null
   model?: string | null
+  modelIds?: string[]
+  disabledModels?: string[]
 }
 
 export type ProviderModuleInput = {
   defaultProvider?: string | null
   publicBaseUrl?: string | null
+  higgsfieldUploads?: boolean
+  modelDefaults?: Partial<Record<ImageModelDefaultKind, ModelSelection | null>>
   providers?: Record<string, ProviderOverrideInput>
 }
 

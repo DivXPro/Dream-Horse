@@ -3,12 +3,14 @@ import { and, eq, inArray } from 'drizzle-orm'
 import { isVideoGenError, VideoGenError } from '../videogen/errors.js'
 import { AgentVideoPlanner } from '../videogen/agent-planner.js'
 import { resolveAgentLocale } from '@dreamloom/agent-runtime/i18n/locale'
-import { proModelForProvider, VideoGenService } from '../videogen/service.js'
+import { proModelForProvider } from '../videogen/models.js'
+import { VideoGenService } from '../videogen/service.js'
 import { assets, videoGenJobs } from '../db/schema.js'
 import { storeAsset, videoPreviewFrameAssetId } from '../storage/assets.js'
 import { createAssetReaper } from '../storage/reap.js'
 import { extractPreviewFrames, MAX_PREVIEW_FRAMES, previewFramePositions } from '../videogen/frames.js'
 import { requireTenant } from '../tenancy.js'
+import { catalogEntry, mediaSupplier } from '../settings/types.js'
 
 function errorEnvelope(reply: FastifyReply, err: VideoGenError) {
   switch (err.code) {
@@ -67,16 +69,26 @@ export function videoGenRoutes(app: FastifyInstance) {
 
   // GET /api/dramas/:dramaId/video-gen/providers
   // Capability advertisement for the UI (dialog options are capability-driven).
-  app.get('/api/dramas/:dramaId/video-gen/providers', async () => ({
+  app.get('/api/dramas/:dramaId/video-gen/providers', async (_request, reply) => reply.header('cache-control', 'no-store').send({
     providers: [...app.videoGen.providers.values()].map((p) => {
-      const proModel = proModelForProvider(p.id)
+      const entry = catalogEntry('videoGen', p.id)
+      const proModel = p.models ? p.proModel : proModelForProvider(p.id)
       const standardCaps = p.capabilitiesFor?.(p.defaultModel) ?? p.capabilities
       const proCaps =
         proModel !== undefined ? (p.capabilitiesFor?.(proModel) ?? p.capabilities) : p.capabilities
       return {
         id: p.id,
+        label: entry?.label ?? p.id,
+        ...(entry ? { supplier: mediaSupplier(entry) } : {}),
         capabilities: standardCaps,
         resources: p.resources !== undefined,
+        ...(p.models ? {
+          defaultModel: p.defaultModel ?? null,
+          models: p.models.map((model) => ({
+            ...model,
+            capabilities: p.capabilitiesFor?.(model.id) ?? p.capabilities,
+          })),
+        } : {}),
         // Standard/Pro 各自携带能力,UI 只按所选模型决定选项可用性。
         modelModes: [
           {

@@ -19,6 +19,11 @@ export function rollShootSettings(
   if (roll.artStyle !== undefined) settings.artStyle = roll.artStyle
   if (roll.aspectRatio !== undefined) settings.aspectRatio = roll.aspectRatio
   if (roll.resolution !== undefined) settings.resolution = roll.resolution
+  if (roll.provider !== undefined) {
+    settings.provider = roll.provider
+    delete settings.model
+    delete settings.productionLevel
+  }
   if (roll.model !== undefined) settings.model = roll.model
   if (roll.productionLevel !== undefined) settings.productionLevel = roll.productionLevel
   return settings

@@ -326,6 +326,51 @@ describe('video-gen routes', () => {
     expect(asyncProvider.polls()).toBe(2)
   })
 
+  test('resumes a model-less queued job with its execution adapter default after the catalog changes', async () => {
+    const dramaId = 'w1'
+    const providerId = 'legacy-video'
+    const jobId = 'legacy-video-model-less'
+    const frame = await seedFrameAsset(app, dramaId)
+    const { provider, requests } = fakeReferenceProvider(providerId)
+    const executionProvider: VideoGenProvider = {
+      ...provider,
+      defaultModel: 'legacy-model',
+      async checkTask() {
+        return { kind: 'completed', videos: [{ data: TINY_MP4, mimeType: 'video/mp4', durationMs: 5000 }] }
+      },
+    }
+    const catalogProvider: VideoGenProvider = {
+      ...executionProvider,
+      defaultModel: 'new-model',
+      models: [{ id: 'new-model', label: 'New model' }],
+      capabilitiesFor: () => ({ ...provider.capabilities, frameInput: 'url' }),
+    }
+    const { providers, jobProviders } = app.videoGen
+    app.videoGen.providers = new Map([...providers, [providerId, catalogProvider]])
+    app.videoGen.jobProviders = new Map([...jobProviders ?? providers, [providerId, executionProvider]])
+    const now = Date.now()
+    try {
+      await app.db.insert(videoGenJobs).values({
+        id: jobId, dramaId, provider: providerId, status: 'submitting_video',
+        requestJson: { ...jobBody, mode: 'image_to_video', firstFrameAssetId: frame, options: {} },
+        prompt: jobBody.prompt, createdAt: now, updatedAt: now,
+      })
+      const url = `/api/dramas/${dramaId}/video-gen/jobs/${jobId}`
+      const submitted = await app.inject(url)
+      expect(submitted.json().job).toMatchObject({ status: 'running', error: null })
+      expect(requests).toHaveLength(1)
+      expect(requests[0]).toMatchObject({ model: 'legacy-model', firstFrame: { data: TINY_PNG } })
+
+      app.videoGen.providers = providers
+      const completed = await app.inject(url)
+      expect(completed.json().job).toMatchObject({ status: 'succeeded', error: null })
+    } finally {
+      app.videoGen.providers = providers
+      if (jobProviders) app.videoGen.jobProviders = jobProviders
+      else delete app.videoGen.jobProviders
+    }
+  })
+
   test('provider throw lands as job failed with PROVIDER_ERROR', async () => {
     const res = await app.inject({
       method: 'POST',

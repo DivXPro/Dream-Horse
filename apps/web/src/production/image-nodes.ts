@@ -56,6 +56,7 @@ export type ProductionImageNodePatch = Partial<
     | 'kind'
     | 'prompt'
     | 'aspectRatio'
+    | 'modelSelection'
     | 'imageAssetId'
     | 'referenceAssetIds'
     | 'referenceNodeIds'
