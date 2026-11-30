@@ -10,6 +10,12 @@ export const SEEDANCE_VIDEO_MODELS = [
   { id: 'doubao-seedance-2-5-flash-261115', label: 'Seedance 2.5 Flash' },
 ] as const
 
+export const LIBTV_VIDEO_MODELS = [
+  { id: 'star-video2.5', label: 'Seedance 2.5' },
+  { id: 'kling-v4', label: 'Kling 4.0' },
+  { id: 'magi-2', label: 'MAGI-2' },
+] as const
+
 const proModels: Record<string, string | undefined> = {
   'kling-video': KLING_VIDEO_MODELS[1].id,
 }

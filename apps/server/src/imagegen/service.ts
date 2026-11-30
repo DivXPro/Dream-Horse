@@ -43,6 +43,7 @@ function supportsImageRequest(capabilities: ImageGenCapabilities, required: Imag
   return capabilities.modes.includes(required.mode) &&
     capabilities.maxReferences >= required.references &&
     (capabilities.maxOutputs === undefined || capabilities.maxOutputs >= required.outputs) &&
+    (capabilities.outputCounts === undefined || capabilities.outputCounts.includes(required.outputs)) &&
     (!required.mask || capabilities.supports.mask)
 }
 
@@ -274,6 +275,9 @@ export class ImageGenService implements GenJobAdvancer {
       if (this.deps.config.jobProviders?.has(id)) {
         throw new ImageGenError('PROVIDER_NOT_CONFIGURED', `provider "${id}" has no enabled image models`)
       }
+      if (id === 'libtv') {
+        throw new ImageGenError('PROVIDER_NOT_CONFIGURED', 'LibTV requires OAuth credentials and a writable canvas UUID')
+      }
       if (['openai', 'seedream', 'imagen', 'kling', 'minimax', 'higgsfield'].includes(id)) {
         throw new ImageGenError('PROVIDER_NOT_CONFIGURED', `provider "${id}" is not configured (missing API key)`)
       }
@@ -445,6 +449,9 @@ export class ImageGenService implements GenJobAdvancer {
     })
     if (capabilities.maxOutputs !== undefined && n > capabilities.maxOutputs) {
       throw new ImageGenError('INVALID_REQUEST', `The selected image model supports a maximum of ${capabilities.maxOutputs} outputs per request`)
+    }
+    if (capabilities.outputCounts && !capabilities.outputCounts.includes(n)) {
+      throw new ImageGenError('INVALID_REQUEST', `The selected image model supports these output counts: ${capabilities.outputCounts.join(', ')}`)
     }
     if (!capabilities.modes.includes(mode)) {
       throw new ImageGenError('INVALID_REQUEST', `provider "${provider.id}" does not support mode "${mode}"`)

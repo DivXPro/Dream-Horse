@@ -12,6 +12,7 @@ export type DraftProvider = {
   /** True when apiKey is the display mask for an already-saved key. */
   keyMasked: boolean
   baseUrl: string
+  projectId?: string
   model: string
   modelIds?: string[]
   disabledModels: string[]
@@ -39,6 +40,7 @@ function toDraftProvider(provider: ProviderSettingsView, key: ProviderModuleKey)
     keyDirty: false,
     keyMasked: provider.hasKey,
     baseUrl: provider.baseUrl ?? '',
+    ...(provider.id === 'libtv' ? { projectId: provider.projectId ?? '' } : {}),
     model: provider.model ?? '',
     ...(key === 'agentLlm' ? { modelIds: provider.models?.map(({ id }) => id) ?? [] } : {}),
     disabledModels: (provider.models ?? []).filter((model) => !model.enabled).map(({ id }) => id),
@@ -79,6 +81,10 @@ function normalizeBaseUrl(value: string): string {
   return value.trim().replace(/\/+$/, '')
 }
 
+export function isCanvasUuid(value: string): boolean {
+  return /^(?:[a-f0-9]{32}|[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12})$/i.test(value)
+}
+
 export function providerModels(provider: ProviderSettingsView, local: DraftProvider): ProviderModel[] {
   const catalog = provider.models ?? []
   const legacy = local.model.trim() || (!provider.models ? provider.defaultModel ?? '' : '')
@@ -103,12 +109,14 @@ export function registerModel(local: DraftProvider, id: string, prefer: boolean)
 
 export function canUseProvider(local: DraftProvider, provider?: ProviderSettingsView) {
   if (!local.added || !local.enabled) return false
+  if (provider?.id === 'libtv' && !isCanvasUuid(local.projectId?.trim() ?? '')) return false
   if (local.keyDirty) return Boolean(local.apiKey.trim() || provider?.authOptional || provider?.keySource === 'env')
   if (!provider) return false
   if (provider.effectiveEnabled) return true
   const availabilityChanged = (
     provider.added !== local.added || provider.enabled !== local.enabled ||
-    provider.models?.every(({ enabled }) => !enabled)
+    provider.models?.every(({ enabled }) => !enabled) ||
+    (provider.id === 'libtv' && (provider.projectId ?? '') !== local.projectId?.trim())
   )
   return Boolean(availabilityChanged && (provider.hasKey || provider.authOptional))
 }
@@ -187,6 +195,10 @@ export function buildInput(view: ProviderSettingsResponse, draft: Draft): Provid
       if (baseUrl !== normalizeBaseUrl(provider?.baseUrl ?? '')) {
         override.baseUrl = baseUrl || null
       }
+      const projectId = local.projectId?.trim() ?? ''
+      if (id === 'libtv' && projectId !== (provider?.projectId ?? '') && (!projectId || isCanvasUuid(projectId))) {
+        override.projectId = projectId || null
+      }
       const model = local.model.trim()
       const selectedProvider = entry.defaultProvider === id
       const needsInitialModel = Boolean(local.custom && !provider)
@@ -243,6 +255,9 @@ export function reconcileSavedDraft(
         providers[provider.id] = {
           ...local,
           ...(local.model === expected.model ? { model: serverDraft.model } : {}),
+          ...(input[key]?.providers?.[provider.id]?.projectId !== undefined && local.projectId === expected.projectId
+            ? { projectId: serverDraft.projectId }
+            : {}),
           ...(sameIds(local.modelIds ?? [], expected.modelIds ?? []) && serverDraft.modelIds
             ? { modelIds: serverDraft.modelIds }
             : {}),
@@ -261,13 +276,14 @@ export function reconcileSavedDraft(
         providers[id] = { ...local, keyDirty: false, keyMasked: false }
       }
     }
-    const shared = persisted.get('higgsfield')
-    const local = providers['higgsfield']
-    const prior = previous.modules[key].providers.find(({ id }) => id === 'higgsfield')
-    const submittedConnection = input[key]?.providers?.['higgsfield']
-    if (shared && local && prior && submittedConnection?.added !== false) {
+    for (const id of ['higgsfield', 'libtv']) {
+      const shared = persisted.get(id)
+      const local = providers[id]
+      const prior = previous.modules[key].providers.find((provider) => provider.id === id)
+      const submittedConnection = input[key]?.providers?.[id]
+      if (!shared || !local || !prior || submittedConnection?.added === false) continue
       const serverDraft = toDraftProvider(shared, key)
-      providers['higgsfield'] = {
+      providers[id] = {
         ...local,
         ...(!local.keyDirty ? {
           apiKey: serverDraft.apiKey, keyMasked: serverDraft.keyMasked,
@@ -276,6 +292,9 @@ export function reconcileSavedDraft(
         ...(normalizeBaseUrl(local.baseUrl) === normalizeBaseUrl(
           submittedConnection?.baseUrl === undefined ? prior.baseUrl ?? '' : submittedConnection.baseUrl ?? '',
         ) ? { baseUrl: serverDraft.baseUrl } : {}),
+        ...(id === 'libtv' && (local.projectId?.trim() ?? '') === (
+          submittedConnection?.projectId === undefined ? prior.projectId ?? '' : submittedConnection.projectId ?? ''
+        ) ? { projectId: serverDraft.projectId ?? '' } : {}),
       }
     }
     const modelDefaults = { ...next[key].modelDefaults }

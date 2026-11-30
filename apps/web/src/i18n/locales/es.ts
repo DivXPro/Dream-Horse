@@ -195,7 +195,7 @@ export const es: typeof zhCN = {
       model: 'Modelo',
       defaultModel: 'Usar por defecto',
       higgsfieldUploads: 'Publicar referencias mediante Higgsfield',
-      higgsfieldUploadsHint: 'Con la clave de API configurada, las referencias de video que necesiten una URL pública se subirán a Higgsfield. Cualquiera que tenga el enlace puede acceder al archivo.',
+      higgsfieldUploadsHint: 'Las referencias que necesiten una URL pública se suben primero a LibTV cuando está conectado. Actívalo para usar Higgsfield si LibTV no está disponible. Cualquiera que tenga el enlace puede acceder al archivo.',
       higgsfieldKeyHint: 'Pega la clave completa de la consola de API. La conexión se comparte para generar imágenes y videos y publicar referencias.',
     },
     provider: {

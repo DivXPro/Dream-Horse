@@ -1,7 +1,10 @@
 import { higgsfieldClientFromEnv } from '../higgsfield/client.js'
+import { LibTVClient } from '../libtv/client.js'
+import { libtvAccessTokenFromEnv } from '../libtv/oauth.js'
 import { createHiggsfieldImageProvider } from './providers/higgsfield.js'
 import { createGoogleImageProvider } from './providers/imagen.js'
 import { createKlingProvider } from './providers/kling.js'
+import { createLibTVImageProvider } from './providers/libtv.js'
 import { createMiniMaxProvider } from './providers/minimax.js'
 import { createOpenAIImageProvider } from './providers/openai.js'
 import { createSeedreamProvider } from './providers/seedream.js'
@@ -13,7 +16,7 @@ export type ImageGenEnvConfig = {
   jobProviders?: Map<string, ImageGenProvider>
   defaultProvider?: string
   modelDefaults?: ImageGenModelDefaults
-  /** Public base URL of this server; needed by URL-only providers (Kling). */
+  /** Optional public base URL for reference assets. */
   publicBaseUrl?: string
 }
 
@@ -22,8 +25,8 @@ export type ImageGenEnvConfig = {
  * key is set — the server boots fine with none configured (routes then reply
  * PROVIDER_NOT_CONFIGURED).
  *
- *   IMAGE_GEN_DEFAULT_PROVIDER = openai | seedream | imagen | kling | minimax | higgsfield
- *   IMAGE_GEN_PUBLIC_BASE_URL  = public address of this server (Kling i2i)
+ *   IMAGE_GEN_DEFAULT_PROVIDER = openai | seedream | imagen | kling | minimax | higgsfield | libtv
+ *   IMAGE_GEN_PUBLIC_BASE_URL  = optional public address of this server
  *   OPENAI_API_KEY     (+ OPENAI_BASE_URL)
  *   ARK_API_KEY        (+ ARK_BASE_URL)         — 火山方舟 Seedream
  *   GOOGLE_API_KEY     (+ GOOGLE_IMAGE_BASE_URL) — Gemini Interactions API
@@ -74,6 +77,12 @@ export function createImageGenProvidersFromEnv(
   const higgsfield = higgsfieldClientFromEnv(env)
   const higgsfieldImage = higgsfield && createHiggsfieldImageProvider(higgsfield, disabledModels, env['HF_IMAGE_MODEL'])
   if (higgsfieldImage) providers.set(higgsfieldImage.id, higgsfieldImage)
+
+  const libtvToken = libtvAccessTokenFromEnv(env)
+  const libtvProject = env['LIBTV_PROJECT_ID']?.trim()
+  if (libtvToken && libtvProject) {
+    providers.set('libtv', createLibTVImageProvider(new LibTVClient({ accessToken: libtvToken }), libtvProject))
+  }
 
   const defaultProvider = env['IMAGE_GEN_DEFAULT_PROVIDER']
   if (defaultProvider !== undefined && defaultProvider !== '') {

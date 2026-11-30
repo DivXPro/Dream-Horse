@@ -64,6 +64,36 @@ the work is complete. Optional per-task caps can be set with
 configured cap is reached, the transcript shows a **Continue** action that
 resumes the unfinished Todo List.
 
+## LibTV image and video generation
+
+LibTV provides Seedream image generation and Seedance 2.5, Kling 4.0, and
+MAGI-2 video generation under one supplier. Seedream 5.5 is the default
+LibTV image model. The supported Seedream variants generate 1, 2, or 4
+images per request and accept reference images for prompt-driven edits.
+Set `LIBTV_OAUTH_FILE=./data/libtv-oauth.json` in `apps/server/.env`.
+Run `pnpm --dir apps/server libtv:authorize`, open the printed link, and
+approve the connection. Restart DreamLoom, enter the UUID of a writable
+LibTV canvas in API settings, then enable the LibTV models you
+want to use. Operators can also set `LIBTV_PROJECT_ID` in the server
+environment. Keep the OAuth file private. DreamLoom refreshes and updates
+it automatically. Deployments that manage their own OAuth tokens can set
+`LIBTV_ACCESS_TOKEN` or enter the token in API settings.
+
+When a job uses a reference, DreamLoom uploads the original bytes and
+attaches the reviewed resource to the configured canvas. Generation
+uses the canvas node ID. The signed upload URL is used only to transfer
+the bytes. Reference generation requires the LibTV account and gateway
+to allow canvas execution.
+
+On private deployments, pass reference bytes directly when the model accepts
+them. Kling image generation sends raw Base64, and LibTV generation uses its
+own canvas upload. For direct video providers that require a reachable URL,
+DreamLoom publishes references through LibTV first when a LibTV connection is
+configured, then through Higgsfield when reference publishing is enabled in
+video settings (or `VIDEO_GEN_HIGGSFIELD_UPLOADS=1`). DreamLoom publishes the
+reference at submission and can republish it once if the provider reports that
+the link has expired.
+
 ## Stage editor and Theatre
 
 The Stage editor uses the `@dreamerbird/*` Theatre fork. Running `pnpm install`

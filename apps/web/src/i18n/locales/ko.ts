@@ -195,7 +195,7 @@ export const ko: typeof zhCN = {
       model: '모델',
       defaultModel: '기본값으로 설정',
       higgsfieldUploads: 'Higgsfield로 참조 자료 공개',
-      higgsfieldUploadsHint: 'API 키를 설정하면 공개 URL이 필요한 영상 참조 자료가 Higgsfield에 업로드됩니다. 링크가 있는 사람은 파일에 접근할 수 있습니다.',
+      higgsfieldUploadsHint: '공개 URL이 필요한 참조 자료는 연결된 LibTV에 먼저 업로드됩니다. LibTV를 사용할 수 없을 때 Higgsfield로 전환하려면 이 옵션을 켜세요. 링크가 있는 사람은 파일에 접근할 수 있습니다.',
       higgsfieldKeyHint: 'API 콘솔에서 복사한 전체 키를 붙여 넣으세요. 이 연결은 이미지 생성, 영상 생성, 참조 자료 공개에서 공유됩니다.',
     },
     provider: {

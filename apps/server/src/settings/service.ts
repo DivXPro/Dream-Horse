@@ -19,6 +19,10 @@ import { IMAGE_GEN_MODEL_DEFAULT_KINDS } from '../imagegen/types.js'
 import { createVideoGenProvidersFromEnv } from '../videogen/index.js'
 import type { VideoGenEnvConfig } from '../videogen/index.js'
 import { higgsfieldClientFromEnv, higgsfieldCredentials } from '../higgsfield/client.js'
+import { LibTVClient } from '../libtv/client.js'
+import { libtvAccessTokenFromEnv } from '../libtv/oauth.js'
+import { createLibTVMediaPublisher } from '../libtv/publisher.js'
+import { createOrderedMediaPublisher, type MediaPublisher } from '../storage/media-publisher.js'
 import { decryptSettings, encryptSettings } from './crypto.js'
 import { probeCustomProvider, type CustomProviderProbe } from './custom-probe.js'
 import { discoverMagpie } from './magpie.js'
@@ -246,12 +250,17 @@ function validateModuleInput(
         }
       }
       if ('apiKey' in raw) {
-        const key = optionalText(raw['apiKey'], `${module}.providers.${id}.apiKey`, 500)
+        const key = optionalText(raw['apiKey'], `${module}.providers.${id}.apiKey`, id === 'libtv' ? 4096 : 500)
         if (key !== undefined) override.apiKey = key
       }
       if ('baseUrl' in raw) {
         const base = httpUrl(raw['baseUrl'], `${module}.providers.${id}.baseUrl`, custom || id === 'higgsfield')
         if (base !== undefined) override.baseUrl = base
+      }
+      if ('projectId' in raw) {
+        if (id !== 'libtv') throw new ProviderSettingsError(`${module}.providers.${id} does not support a project ID`)
+        const projectId = libtvProjectId(raw['projectId'], `${module}.providers.${id}.projectId`)
+        if (projectId !== undefined) override.projectId = projectId
       }
       if ('model' in raw) {
         const model = optionalText(raw['model'], `${module}.providers.${id}.model`, 200)
@@ -461,6 +470,27 @@ function withHiggsfieldConnection(env: Record<string, string | undefined>, setti
   }
 }
 
+function libtvProjectId(value: unknown, label: string) {
+  const projectId = optionalText(value, label, 36)
+  if (projectId && !/^(?:[a-f0-9]{32}|[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12})$/i.test(projectId)) {
+    throw new ProviderSettingsError('LibTV project ID must be a canvas UUID')
+  }
+  return projectId
+}
+
+function mergeLibTVConnection(settings: ProviderSettings, provider: ProviderOverride | undefined) {
+  if (!provider || provider.added === false) return
+  const connection = { ...settings.libtv }
+  for (const field of ['apiKey', 'projectId'] as const) {
+    const value = provider[field]
+    if (value === null) delete connection[field]
+    else if (value !== undefined) connection[field] = value
+    delete provider[field]
+  }
+  if (Object.keys(connection).length) settings.libtv = connection
+  else delete settings.libtv
+}
+
 function higgsfieldUploadsEnabled(settings: ProviderSettings, env: Record<string, string | undefined>): boolean {
   return settings.videoGen?.higgsfieldUploads ?? env['VIDEO_GEN_HIGGSFIELD_UPLOADS'] === '1'
 }
@@ -468,6 +498,7 @@ function higgsfieldUploadsEnabled(settings: ProviderSettings, env: Record<string
 function keySource(override: ProviderOverride | undefined, env: Record<string, string | undefined>, entry: ProviderCatalogEntry): ProviderKeySource {
   if (override?.apiKey) return 'settings'
   if (entry.id === 'higgsfield') return higgsfieldCredentials(env) ? 'env' : 'none'
+  if (entry.id === 'libtv') return libtvAccessTokenFromEnv(env) ? 'env' : 'none'
   if (credentialEnvKeys(entry).some((key) => Boolean(env[key]))) return 'env'
   return 'none'
 }
@@ -717,7 +748,8 @@ export class ProviderSettingsService {
             : (catalog.publicBaseUrlEnv ? this.options.env[catalog.publicBaseUrlEnv] : undefined) ?? null,
         providers: catalog.providers.map((entry): ProviderSettingsView => {
           const override = settings?.providers?.[entry.id]
-          const connection = entry.id === 'higgsfield' ? this.settings.higgsfield : override
+          const connection = entry.id === 'higgsfield' ? this.settings.higgsfield
+            : entry.id === 'libtv' ? this.settings.libtv : override
           const source = keySource(connection, this.options.env, entry)
           const enabled = override?.enabled ?? true
           const envModel = entry.envModel ? this.options.env[entry.envModel] : undefined
@@ -751,10 +783,13 @@ export class ProviderSettingsService {
             hasKey: source !== 'none',
             keySource: source,
             enabled,
-            effectiveEnabled: override?.added !== false && enabled && (source !== 'none' || authOptional) &&
-              models.some(({ enabled: available }) => available),
+            effectiveEnabled: entry.id === 'libtv'
+              ? configured.providers.has(entry.id)
+              : override?.added !== false && enabled && (source !== 'none' || authOptional) &&
+                models.some(({ enabled: available }) => available),
             ...(authOptional ? { authOptional } : {}),
             baseUrl: configuredBase,
+            ...(entry.id === 'libtv' ? { projectId: this.settings.libtv?.projectId ?? this.options.env['LIBTV_PROJECT_ID'] ?? null } : {}),
             model: runtimeModel ?? enabledModel?.id ?? (module === 'agentLlm' ? preferredModel ?? null : null),
             models,
             defaultBaseUrl: entry.defaultBaseUrl ?? null,
@@ -807,7 +842,11 @@ export class ProviderSettingsService {
         if (Object.keys(connection).length > 0) next.higgsfield = connection
         else delete next.higgsfield
       }
+      mergeLibTVConnection(next, validated.providers?.['libtv'])
       next[module] = mergeModule(this.settings[module], validated)
+    }
+    if (next.imageGen?.providers?.['libtv']?.added === false && next.videoGen?.providers?.['libtv']?.added === false) {
+      delete next.libtv
     }
 
     const configs = this.buildConfigs(next)
@@ -868,8 +907,24 @@ export class ProviderSettingsService {
         const provider = customProviderConfig(id, override)
         return provider ? [provider] : []
       })
-      const env = withHiggsfieldConnection(this.options.env, settings)
-      const referencePublisher = higgsfieldUploadsEnabled(settings, env) ? higgsfieldClientFromEnv(env) : undefined
+      const env = {
+        ...withHiggsfieldConnection(this.options.env, settings),
+        ...(settings.libtv?.apiKey ? { LIBTV_ACCESS_TOKEN: settings.libtv.apiKey } : {}),
+        ...(settings.libtv?.projectId ? { LIBTV_PROJECT_ID: settings.libtv.projectId } : {}),
+      }
+      const publishers: MediaPublisher[] = []
+      const libtvToken = libtvAccessTokenFromEnv(env)
+      if (libtvToken) {
+        publishers.push(createLibTVMediaPublisher(
+          new LibTVClient({ accessToken: libtvToken }),
+          env['LIBTV_PROJECT_ID']?.trim(),
+        ))
+      }
+      if (higgsfieldUploadsEnabled(settings, env)) {
+        const higgsfield = higgsfieldClientFromEnv(env)
+        if (higgsfield) publishers.push(higgsfield)
+      }
+      const referencePublisher = createOrderedMediaPublisher(...publishers)
       const agent = createRegistry('agentLlm', this.options.env, settings.agentLlm, (values) =>
         createAgentLlmProvidersFromEnv(values, customProviders))
       const images = createRegistry('imageGen', env, settings.imageGen, createImageGenProvidersFromEnv)
@@ -895,9 +950,16 @@ export class ProviderSettingsService {
       const baseUrl = httpUrl(value['higgsfield']['baseUrl'], 'higgsfield.baseUrl', true)
       result.higgsfield = { ...(apiKey ? { apiKey } : {}), ...(baseUrl ? { baseUrl } : {}) }
     }
+    if (value['libtv'] !== undefined) {
+      if (!isRecord(value['libtv'])) throw new ProviderSettingsError('stored LibTV connection must be an object')
+      const apiKey = optionalText(value['libtv']['apiKey'], 'libtv.apiKey', 4096)
+      const projectId = libtvProjectId(value['libtv']['projectId'], 'libtv.projectId')
+      result.libtv = { ...(apiKey ? { apiKey } : {}), ...(projectId ? { projectId } : {}) }
+    }
     for (const module of PROVIDER_MODULES) {
       if (!(module in value) || value[module] === undefined) continue
       const validated = validateModuleInput(module, value[module])
+      mergeLibTVConnection(result, validated.providers?.['libtv'])
       const merged = mergeModule(undefined, validated)
       // Stored overrides may not contain empty entries; keep the shape small.
       if (merged.providers && Object.keys(merged.providers).length === 0) delete merged.providers

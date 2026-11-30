@@ -13,6 +13,7 @@ export interface ImageGenCapabilities {
   /** Max reference images accepted (0 = references unsupported). */
   maxReferences: number
   maxOutputs?: number
+  outputCounts?: readonly number[]
   supports: {
     seed: boolean
     negativePrompt: boolean
@@ -45,9 +46,8 @@ export interface ImageGenRequest {
   n: number
   options: { watermark?: boolean; enhancePrompt?: boolean; series?: boolean }
   /**
-   * Absolute URLs for the same references (built by the service from
-   * IMAGE_GEN_PUBLIC_BASE_URL). URL-only providers (Kling) read these and
-   * must throw PROVIDER_ERROR when references exist but URLs are absent.
+   * Optional absolute URLs for reference media. Kling accepts URL-only
+   * requests and prefers the original bytes when both are supplied.
    */
   referenceUrls?: string[]
 }

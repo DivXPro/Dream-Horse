@@ -52,7 +52,7 @@ describe('kling official image provider', () => {
     expect(body.image_list).toBeUndefined()
   })
 
-  test('reference urls travel in image_list', async () => {
+  test('prefers reference bytes to a configured asset URL', async () => {
     const { fetchFn, calls } = fakeFetch(() => okJson({ code: 0, data: { task_id: 't' } }))
     const p = createKlingProvider({ apiKey: 'k', fetchFn })
     await p.generate(
@@ -62,7 +62,7 @@ describe('kling official image provider', () => {
       }),
     )
     const body = JSON.parse(String(calls[0]!.init.body))
-    expect(body.image_list).toEqual([{ image: 'https://my.host/api/dramas/w1/assets/asset_1' }])
+    expect(body.image_list).toEqual([{ image: Buffer.from('r').toString('base64') }])
   })
 
   test('series option maps to result_type/series_amount and drops n', async () => {
@@ -75,12 +75,22 @@ describe('kling official image provider', () => {
     expect(body.n).toBeUndefined()
   })
 
-  test('i2i requires referenceUrls', async () => {
-    const { fetchFn } = fakeFetch(() => okJson({}))
+  test('submits a local reference without a public asset URL', async () => {
+    const { fetchFn, calls } = fakeFetch(() => okJson({ code: 0, data: { task_id: 't' } }))
     const p = createKlingProvider({ apiKey: 'k', fetchFn })
+    const data = Buffer.from('local reference')
     await expect(
-      p.generate(baseRequest({ references: [{ mimeType: 'image/png', data: Buffer.from('r') }] })),
-    ).rejects.toMatchObject({ code: 'PROVIDER_ERROR', message: expect.stringContaining('IMAGE_GEN_PUBLIC_BASE_URL') })
+      p.generate(baseRequest({ mode: 'image_to_image', references: [{ mimeType: 'image/png', data }] })),
+    ).resolves.toEqual({ kind: 'pending', providerTaskId: 't' })
+    expect(JSON.parse(String(calls[0]!.init.body)).image_list).toEqual([{ image: data.toString('base64') }])
+  })
+
+  test('preserves explicit URL-only reference requests', async () => {
+    const { fetchFn, calls } = fakeFetch(() => okJson({ code: 0, data: { task_id: 't' } }))
+    const p = createKlingProvider({ apiKey: 'k', fetchFn })
+    const url = 'https://my.host/reference.png'
+    await p.generate(baseRequest({ mode: 'image_to_image', referenceUrls: [url] }))
+    expect(JSON.parse(String(calls[0]!.init.body)).image_list).toEqual([{ image: url }])
   })
 
   test('checkTask keeps processing status pending', async () => {

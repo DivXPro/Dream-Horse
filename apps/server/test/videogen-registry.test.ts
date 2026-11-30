@@ -62,4 +62,12 @@ describe('createVideoGenProvidersFromEnv', () => {
     })
     expect(cfg.providers.get('veo')).toBeDefined()
   })
+
+  test('LibTV credentials enable reference publishing without a Higgsfield upload toggle', () => {
+    const cfg = createVideoGenProvidersFromEnv({
+      LIBTV_ACCESS_TOKEN: 'libtv-token',
+      LIBTV_PROJECT_ID: '95336c8227484b99a408e3a32341c9ff',
+    })
+    expect(cfg.referencePublisher).toBeDefined()
+  })
 })

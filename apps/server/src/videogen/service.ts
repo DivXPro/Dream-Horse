@@ -649,7 +649,10 @@ export class VideoGenService implements GenJobAdvancer {
       (media.videos && caps.referenceVideoInput !== 'bytes') ||
       (media.audios && caps.referenceAudioInput !== 'bytes')
     )) {
-      throw new VideoGenError('INVALID_REQUEST', 'This video model requires a public asset URL or Higgsfield publishing in video settings')
+      throw new VideoGenError(
+        'INVALID_REQUEST',
+        'This video model requires a public asset URL or reference publishing in video settings',
+      )
     }
   }
 

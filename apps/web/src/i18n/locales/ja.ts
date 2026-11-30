@@ -198,7 +198,7 @@ export const ja: typeof zhCN = {
       model: 'モデル',
       defaultModel: '既定に設定',
       higgsfieldUploads: 'Higgsfield で参照素材を公開',
-      higgsfieldUploadsHint: 'API キーを設定すると、公開 URL が必要な動画生成用の素材を Higgsfield にアップロードします。リンクを知っている人はファイルを取得できます。',
+      higgsfieldUploadsHint: '公開 URL が必要な参照素材は、接続済みの LibTV に先にアップロードされます。これを有効にすると、LibTV を利用できない場合に Higgsfield へ切り替えます。リンクを知っている人はファイルを取得できます。',
       higgsfieldKeyHint: 'API コンソールからコピーしたキー全体を貼り付けます。この接続は画像生成、動画生成、参照素材の公開で共有されます。',
     },
     provider: {

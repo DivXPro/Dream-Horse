@@ -191,7 +191,7 @@ export const zhCN = {
       model: '模型',
       defaultModel: '设为默认',
       higgsfieldUploads: '通过 Higgsfield 发布参考素材',
-      higgsfieldUploadsHint: '配置密钥后，视频任务中需要公网链接的素材会上传到 Higgsfield。持有链接即可读取素材。',
+      higgsfieldUploadsHint: '需要公网链接的参考素材会优先上传到已连接的 LibTV；开启后，LibTV 不可用或上传失败时改用 Higgsfield。持有链接即可读取素材。',
       higgsfieldKeyHint: '粘贴 API 控制台复制的完整密钥。图片生成、视频生成和素材发布共享此配置。',
     },
     provider: {

@@ -140,6 +140,7 @@ function applyMediaPatch(module: ProviderModuleView, patch: ProviderModuleInput 
       added: override?.added ?? provider.added,
       enabled: override?.enabled ?? provider.enabled,
       baseUrl: override?.baseUrl === undefined ? provider.baseUrl : override.baseUrl ?? provider.defaultBaseUrl,
+      ...(override?.projectId !== undefined ? { projectId: override.projectId } : {}),
     }, override)
   })
   const modelDefaults = { ...module.modelDefaults }
@@ -370,6 +371,53 @@ describe('SettingsView', () => {
     expect(within(supplier).getByRole('button', { name: '火山引擎' })).toHaveAttribute('aria-expanded', 'true')
     expect(within(supplier).getByRole('switch', { name: '启用 Seedream Image' })).toBeChecked()
     expect(within(supplier).getByRole('switch', { name: '启用 Seedance Video' })).toBeChecked()
+  })
+
+  test('adds Seedream and MAGI-2 under one LibTV OAuth connection and canvas UUID', async () => {
+    const user = userEvent.setup()
+    const initial = fixture()
+    const uuid = '95336c8227484b99a408e3a32341c9ff'
+    const libtv = {
+      ...initial.modules.videoGen.providers[0]!,
+      id: 'libtv',
+      label: 'LibTV',
+      supplier: { id: 'libtv', label: 'LibTV' },
+      envKey: 'LIBTV_ACCESS_TOKEN',
+      added: false,
+      hasKey: true,
+      keySource: 'env' as const,
+      effectiveEnabled: false,
+      projectId: null,
+      model: 'magi-2',
+      models: [{ id: 'magi-2', label: 'MAGI-2', enabled: true }],
+    }
+    initial.modules.videoGen.providers.push(libtv)
+    initial.modules.imageGen.providers.push({
+      ...libtv,
+      model: 'doubao-seedream-5-5',
+      models: [{ id: 'doubao-seedream-5-5', label: 'Seedream 5.5', enabled: true }],
+    })
+    const { puts } = mockFetch(initial)
+    render(<SettingsView />)
+    openModelSettings()
+
+    const media = await screen.findByRole('region', { name: '图像与视频生成' })
+    await user.click(within(media).getByRole('button', { name: '添加供应商' }))
+    const dialog = await screen.findByRole('dialog', { name: '添加供应商' })
+    await user.click(within(dialog).getByRole('combobox', { name: '供应商' }))
+    await user.click(await screen.findByRole('option', { name: 'LibTV' }))
+    const next = within(dialog).getByRole('button', { name: '下一步' })
+    expect(next).toBeDisabled()
+    await user.type(within(dialog).getByRole('textbox', { name: 'LibTV Canvas UUID' }), uuid)
+    await user.click(next)
+    await user.click(within(dialog).getByRole('switch', { name: '启用 Seedream 5.5' }))
+    await user.click(within(dialog).getByRole('switch', { name: '启用 MAGI-2' }))
+    await user.click(within(dialog).getByRole('button', { name: '添加供应商' }))
+
+    await waitFor(() => expect(puts[0]).toEqual({
+      imageGen: { providers: { libtv: { added: true, projectId: uuid } } },
+      videoGen: { providers: { libtv: { added: true, projectId: uuid } } },
+    }))
   })
 
   test('exposes a previously unconfigured model under its existing media supplier', async () => {

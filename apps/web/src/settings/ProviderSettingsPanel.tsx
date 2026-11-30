@@ -36,7 +36,7 @@ import { MagpieCatalogPicker } from './MagpieCatalogPicker.js'
 import { DefaultModelPicker, ProviderModelList } from './ModelSettingsControls.js'
 import { ModelCatalogRefresh, ProviderModelTools } from './ProviderModelTools.js'
 import type { CustomProviderModel, CustomProviderProtocol, ModelSelection, ProviderModuleKey, ProviderSettingsResponse, ProviderSettingsView } from './api.js'
-import { canUseProvider, MASKED_KEY, newCustomProviderDraft, providerModels, registerModel, type Draft, type DraftProvider } from './provider-draft.js'
+import { canUseProvider, isCanvasUuid, MASKED_KEY, newCustomProviderDraft, providerModels, registerModel, type Draft, type DraftProvider } from './provider-draft.js'
 
 const fieldClass = 'flex min-w-0 flex-col gap-2 text-sm font-medium'
 const hintClass = 'text-xs font-normal leading-relaxed text-muted-foreground'
@@ -567,7 +567,7 @@ function SupplierConnectionFields({ connection, supplierLabel, multiple, onChang
       {multiple && <h3 className="text-sm font-medium">{moduleLabel}</h3>}
       <div className={fieldClass}>
         <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
-          <span>API Key</span>
+          <span>{provider.id === 'libtv' ? 'OAuth Access Token' : 'API Key'}</span>
           {provider.envKey && <code className="text-xs font-normal break-all text-muted-foreground">{provider.envKey}</code>}
         </div>
         <SecretInput
@@ -584,16 +584,30 @@ function SupplierConnectionFields({ connection, supplierLabel, multiple, onChang
         />
         {provider.id === 'higgsfield' && <span className={hintClass}>{t('settings.fields.higgsfieldKeyHint')}</span>}
         <span className={hintClass}>{t('settings.provider.keyNote')}</span>
+        {provider.id === 'libtv' && (
+          <span className={hintClass}><code>pnpm --dir apps/server libtv:authorize</code></span>
+        )}
       </div>
-      <label className={fieldClass}>
-        {baseUrlLabel}
-        <Input
-          aria-label={baseUrlLabel}
-          value={local.baseUrl}
-          placeholder={provider.defaultBaseUrl ?? 'https://...'}
-          onChange={(event) => updateConnection({ baseUrl: event.target.value })}
-        />
-      </label>
+      {provider.id === 'libtv' ? (
+        <label className={fieldClass}>
+          LibTV Canvas UUID
+          <Input
+            value={local.projectId ?? ''}
+            placeholder="LIBTV_PROJECT_ID"
+            onChange={(event) => updateConnection({ projectId: event.target.value })}
+          />
+        </label>
+      ) : (
+        <label className={fieldClass}>
+          {baseUrlLabel}
+          <Input
+            aria-label={baseUrlLabel}
+            value={local.baseUrl}
+            placeholder={provider.defaultBaseUrl ?? 'https://...'}
+            onChange={(event) => updateConnection({ baseUrl: event.target.value })}
+          />
+        </label>
+      )}
     </section>
   )
 }
@@ -1025,6 +1039,10 @@ function AddMediaProviderDialog({ suppliers, onAdd }: {
   const [selected, setSelected] = useState<Set<string>>(new Set())
   const supplier = suppliers.find(({ id }) => id === supplierId)
   const choices = supplier ? supplierModelRows(supplier) : []
+  const isLibTV = supplier?.id === 'libtv'
+  const connectionReady = isLibTV
+    ? isCanvasUuid(endpoint.trim()) && (credential.trim() || supplier?.connections.some(({ provider }) => provider.hasKey))
+    : endpoint.trim() && credential.trim()
 
   function reset() {
     setStep('connection')
@@ -1039,7 +1057,9 @@ function AddMediaProviderDialog({ suppliers, onAdd }: {
     if (!next) return
     const first = next.connections[0]!
     setSupplierId(id)
-    setEndpoint(first.local.baseUrl || first.provider.baseUrl || first.provider.defaultBaseUrl || '')
+    setEndpoint(id === 'libtv'
+      ? first.local.projectId ?? ''
+      : first.local.baseUrl || first.provider.baseUrl || first.provider.defaultBaseUrl || '')
     setCredential('')
     setSelected(new Set())
   }
@@ -1057,10 +1077,8 @@ function AddMediaProviderDialog({ suppliers, onAdd }: {
         patch: {
           added: true,
           enabled: true,
-          apiKey: credential,
-          keyDirty: true,
-          keyMasked: false,
-          baseUrl: endpoint.trim(),
+          ...(!isLibTV || credential.trim() ? { apiKey: credential, keyDirty: true, keyMasked: false } : {}),
+          ...(isLibTV ? { projectId: endpoint.trim() } : { baseUrl: endpoint.trim() }),
           model: preferred,
           disabledModels: all.filter(({ key }) => !selected.has(key)).map(({ model }) => model.id),
         },
@@ -1116,15 +1134,15 @@ function AddMediaProviderDialog({ suppliers, onAdd }: {
               {supplier && (
                 <>
                   <label className={fieldClass}>
-                    Base URL
+                    {isLibTV ? 'LibTV Canvas UUID' : 'Base URL'}
                     <Input
-                      aria-label="Base URL"
+                      aria-label={isLibTV ? 'LibTV Canvas UUID' : 'Base URL'}
                       value={endpoint}
                       onChange={(event) => setEndpoint(event.target.value)}
                     />
                   </label>
                   <label className={fieldClass}>
-                    API Key
+                    {isLibTV ? 'OAuth Access Token' : 'API Key'}
                     <SecretInput
                       label={supplier.label}
                       value={credential}
@@ -1137,7 +1155,7 @@ function AddMediaProviderDialog({ suppliers, onAdd }: {
             </div>
             <footer className="flex shrink-0 justify-end gap-2 border-t border-border/60 bg-fill-subtle px-5 py-3 sm:px-6">
               <DialogClose size="sm">{t('common.cancel')}</DialogClose>
-              <Button size="sm" disabled={!supplier || !endpoint.trim() || !credential.trim()} onClick={() => setStep('models')}>
+              <Button size="sm" disabled={!supplier || !connectionReady} onClick={() => setStep('models')}>
                 {t('settings.providers.next')}
               </Button>
             </footer>

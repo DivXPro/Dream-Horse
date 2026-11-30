@@ -101,6 +101,7 @@ describe('语言包漏翻走查', () => {
       'agent.resources.expandMoreShort',
       'agent.resources.sceneLabel',
       'common.save',
+      'dialogs.dramaArtStyle.saving',
       'dialogs.renameDrama.saving',
       'entity.cardGrid.generate',
       'entity.cardGrid.generating',
@@ -123,6 +124,7 @@ describe('语言包漏翻走查', () => {
       'production.prereq.assetCheck',
       'production.prereq.nameJoiner',
       'production.roll.customName',
+      'production.shootSettings.styles.semirealistic.film',
       // PI 是助手的产品名,各语言都不翻译。
       'script.history.source.agent',
       'script.infoPanel.numberingHollywood',

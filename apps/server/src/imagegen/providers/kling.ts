@@ -69,9 +69,7 @@ function resultUrls(data: PollResponse['data']): string[] {
  *   GET  {base}/v1/images/omni-image/{task_id} → data.task_status / task_result
  *
  * Omni supports text-to-image, up to 10 reference images, single/series output
- * and 1k/2k/4k. Reference images are URL-only here because the image-gen
- * service only supplies public URLs (IMAGE_GEN_PUBLIC_BASE_URL); the official
- * API also accepts raw Base64, which could be wired later.
+ * and 1k/2k/4k. Reference images use raw Base64 when bytes are available.
  */
 export function createKlingProvider(config: KlingProviderConfig): ImageGenProvider {
   const base = (config.baseUrl ?? DEFAULT_BASE).replace(/\/+$/, '')
@@ -89,13 +87,9 @@ export function createKlingProvider(config: KlingProviderConfig): ImageGenProvid
 
     async generate(request): Promise<ImageGenResult> {
       if (request.mask) throw new ImageGenError('INVALID_REQUEST', 'kling does not support mask editing')
-      if (request.references.length > 0 && (!request.referenceUrls || request.referenceUrls.length === 0)) {
-        throw new ImageGenError(
-          'PROVIDER_ERROR',
-          'kling reference images require reachable URLs: set IMAGE_GEN_PUBLIC_BASE_URL to a public address of this server',
-        )
-      }
-      const refs = (request.referenceUrls ?? []).slice(0, CAPABILITIES.maxReferences)
+      const refs = request.references.length > 0
+        ? request.references.slice(0, CAPABILITIES.maxReferences).map(({ data }) => data.toString('base64'))
+        : (request.referenceUrls ?? []).slice(0, CAPABILITIES.maxReferences)
       const series = request.options.series === true
       const count = Math.min(Math.max(request.n, 1), 9)
       const body: Record<string, unknown> = {

@@ -109,6 +109,7 @@ export type ImageGenCapabilitiesDto = {
   sizeHandling: 'arbitrary' | 'enum-ratios' | 'tiers'
   maxReferences: number
   maxOutputs?: number
+  outputCounts?: number[]
   supports: {
     seed: boolean
     negativePrompt: boolean

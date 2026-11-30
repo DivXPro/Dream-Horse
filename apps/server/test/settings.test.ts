@@ -4,12 +4,13 @@ import { join } from 'node:path'
 import { afterEach, describe, expect, test, vi } from 'vitest'
 import { generateText } from 'ai'
 import { buildServer } from '../src/server.js'
+import { LOCAL_USER_ID } from '../src/identity.js'
 import { createLocalObjectStorage } from '../src/storage/local.js'
 import { createImageGenProvidersFromEnv } from '../src/imagegen/index.js'
 import { createVideoGenProvidersFromEnv } from '../src/videogen/index.js'
 import { createAgentLlmProvidersFromEnv } from '@dreamloom/agent-runtime'
 import { providerSettings, sets } from '../src/db/schema.js'
-import { decryptSettings } from '../src/settings/crypto.js'
+import { decryptSettings, encryptSettings } from '../src/settings/crypto.js'
 import { storeAsset } from '../src/storage/assets.js'
 import { registerTestDramas } from './fixtures/register-dramas.js'
 
@@ -1366,10 +1367,85 @@ describe('provider settings', () => {
         'Veo 3.1',
         'MiniMax H3',
         'Higgsfield',
+        'LibTV',
       ])
       expect(res.body).not.toContain('火山方舟')
     } finally {
       await app.close()
+    }
+  })
+
+  test('registers LibTV after configuring a canvas UUID and hides the stored access token', async () => {
+    const app = await makeApp()
+    try {
+      expect(app.videoGen.providers.has('libtv')).toBe(false)
+      const apiKey = 'libtv-test-token'.repeat(40)
+      const projectId = '95336c8227484b99a408e3a32341c9ff'
+      const result = await app.inject({
+        method: 'PUT',
+        url: '/api/settings/providers',
+        payload: { videoGen: {
+          defaultProvider: 'libtv',
+          providers: { libtv: { added: true, apiKey, projectId, disabledModels: ['kling-v4'], model: 'magi-2' } },
+        } },
+      })
+      expect(result.statusCode).toBe(200)
+      expect(result.body).not.toContain(apiKey)
+      expect(result.json().modules.videoGen.providers.find(({ id }: { id: string }) => id === 'libtv')).toMatchObject({
+        keySource: 'settings', effectiveEnabled: true, model: 'magi-2', projectId,
+      })
+      expect(app.videoGen.defaultProvider).toBe('libtv')
+      expect(app.videoGen.providers.get('libtv')?.models?.map(({ id }) => id)).toEqual(['star-video2.5', 'magi-2'])
+      expect(result.json().modules.imageGen.providers.find(({ id }: { id: string }) => id === 'libtv')).toMatchObject({
+        keySource: 'settings', effectiveEnabled: true, model: 'doubao-seedream-5-5', projectId,
+      })
+      expect(app.imageGen.providers.get('libtv')?.defaultModel).toBe('doubao-seedream-5-5')
+      expect(app.videoGen.referencePublisher).toBeDefined()
+      const image = await app.inject({
+        method: 'PUT',
+        url: '/api/settings/providers',
+        payload: { imageGen: {
+          modelDefaults: { edit: { provider: 'libtv', model: 'doubao-seedream-5-5' } },
+          providers: { libtv: { model: 'doubao-seedream-5-0-pro', disabledModels: ['seedream-4'] } },
+        } },
+      })
+      expect(image.statusCode).toBe(200)
+      expect(app.imageGen.providers.get('libtv')?.defaultModel).toBe('doubao-seedream-5-0-pro')
+      expect(app.imageGen.modelDefaults?.edit).toEqual({ provider: 'libtv', model: 'doubao-seedream-5-5' })
+      expect(app.videoGen.providers.get('libtv')?.defaultModel).toBe('magi-2')
+    } finally {
+      await app.close()
+    }
+  })
+
+  test('reuses a saved video-only LibTV connection after restart', async () => {
+    const dir = tempDir()
+    const options = { dir, dbPath: join(dir, 'app.db') }
+    const projectId = '95336c8227484b99a408e3a32341c9ff'
+    const first = await makeApp(options)
+    try {
+      await first.db.insert(providerSettings).values({
+        id: 'global', dramaId: 'local', userId: LOCAL_USER_ID, updatedAt: Date.now(),
+        payload: encryptSettings(KEY, { videoGen: {
+          defaultProvider: 'libtv',
+          providers: { libtv: { added: true, model: 'magi-2', apiKey: 'legacy-libtv-token', projectId } },
+        } }),
+      })
+    } finally {
+      await first.close()
+    }
+    const restored = await makeApp(options)
+    try {
+      const view = await restored.inject('/api/settings/providers')
+      expect(view.json().warnings).toEqual([])
+      expect(view.body).not.toContain('legacy-libtv-token')
+      expect(view.json().modules.imageGen.providers.find(({ id }: { id: string }) => id === 'libtv')).toMatchObject({
+        keySource: 'settings', effectiveEnabled: true, projectId,
+      })
+      expect(restored.videoGen.providers.get('libtv')?.defaultModel).toBe('magi-2')
+      expect(restored.imageGen.providers.get('libtv')?.defaultModel).toBe('doubao-seedream-5-5')
+    } finally {
+      await restored.close()
     }
   })
 

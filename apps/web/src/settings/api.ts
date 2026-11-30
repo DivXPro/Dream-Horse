@@ -21,6 +21,7 @@ export type ProviderSettingsView = {
   enabled: boolean
   effectiveEnabled: boolean
   baseUrl: string | null
+  projectId?: string | null
   model: string | null
   defaultBaseUrl: string | null
   defaultModel: string | null
@@ -49,6 +50,7 @@ export type ProviderOverrideInput = {
   enabled?: boolean | null
   apiKey?: string | null
   baseUrl?: string | null
+  projectId?: string | null
   model?: string | null
   modelIds?: string[]
   disabledModels?: string[]

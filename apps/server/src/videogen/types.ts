@@ -93,7 +93,7 @@ export interface VideoGenCapabilities {
 }
 
 /** Provider ids the registry knows about; adapters add themselves here. */
-export const VIDEO_GEN_PROVIDER_IDS = ['seedance', 'kling-video', 'veo', 'minimax-video', 'higgsfield'] as const
+export const VIDEO_GEN_PROVIDER_IDS = ['seedance', 'kling-video', 'veo', 'minimax-video', 'higgsfield', 'libtv'] as const
 
 /** Reference frame passed to adapters as raw bytes (service-resolved). */
 export interface VideoGenFrameRef {
