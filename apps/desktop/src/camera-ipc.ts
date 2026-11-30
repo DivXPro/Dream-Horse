@@ -538,6 +538,7 @@ export function createCameraMenuItem(copy: CameraMenuItemCopy) {
       { type: 'separator' },
       { id: 'camera-locale-zh', label: '简体中文', click: action({ type: 'setLocale', locale: 'zh-CN' }) },
       { id: 'camera-locale-en', label: 'English', click: action({ type: 'setLocale', locale: 'en' }) },
+      { id: 'camera-locale-ja', label: '日本語', click: action({ type: 'setLocale', locale: 'ja' }) },
     ],
   })
 }

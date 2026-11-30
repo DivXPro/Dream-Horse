@@ -106,7 +106,7 @@ async function importModel(
   await stage.getByRole('button', { name: '添加模型', exact: true }).click()
   await expect(page.getByRole('dialog')).toHaveAttribute('data-slot', 'dialog-content')
   await page.getByTestId('native-model-file-input').setInputFiles(files)
-  await page.getByRole('button', { name: '导入模型' }).click()
+  await page.getByRole('button', { name: '导入模型', exact: true }).click()
   const place = page.getByRole('button', { name: `放置 ${name}`, exact: true })
   await expect(place).toBeVisible({ timeout: 30_000 })
   const canvas = stage.locator('canvas').first()

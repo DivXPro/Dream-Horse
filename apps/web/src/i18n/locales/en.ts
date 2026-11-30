@@ -1703,7 +1703,7 @@ export const en: typeof zhCN = {
     },
     modelLibrary: {
       title: 'Model library',
-      description: 'Import GLB/GLTF assets, or reuse drama and global models.',
+      description: 'Import GLB, glTF or FBX assets, or reuse drama and global models.',
       scopeTabs: 'Model library scope',
       dramaTab: 'Drama',
       globalTab: 'Global',
@@ -1724,7 +1724,7 @@ export const en: typeof zhCN = {
     },
     modelPicker: {
       title: 'Add model',
-      description: 'Pick a model to place in the scene, or import new GLB/GLTF files.',
+      description: 'Pick a model to place in the scene, or import GLB, glTF or FBX files.',
       importing: 'Importing…',
       importModel: 'Import model',
       empty: 'The model library is empty. Import a model first.',

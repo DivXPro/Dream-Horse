@@ -259,7 +259,7 @@ describe('ModelLibraryDialog', () => {
     expect(screen.getByRole('dialog')).toHaveAttribute('data-slot', 'dialog-content')
     const input = screen.getByTestId('model-file-input')
     expect(input).toHaveAttribute('multiple')
-    expect(input).toHaveAttribute('accept', '.glb,.gltf,.bin,image/*')
+    expect(input).toHaveAttribute('accept', '.glb,.gltf,.fbx,.bin,image/*')
     const files = [
       new File(['gltf'], 'cube.gltf', { type: 'model/gltf+json' }),
       new File(['bin'], 'cube.bin', { type: 'application/octet-stream' }),

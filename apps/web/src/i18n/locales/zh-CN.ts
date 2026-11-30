@@ -1614,7 +1614,7 @@ export const zhCN = {
     },
     modelLibrary: {
       title: '模型库',
-      description: '导入 GLB/GLTF 资源，或复用剧目与全局模型。',
+      description: '导入 GLB、glTF 或 FBX 资源，或复用剧目与全局模型。',
       scopeTabs: '模型库范围',
       dramaTab: '剧目',
       globalTab: '全局',
@@ -1635,7 +1635,7 @@ export const zhCN = {
     },
     modelPicker: {
       title: '添加模型',
-      description: '选择模型放入场景，或导入新的 GLB/GLTF 文件。',
+      description: '选择模型放入场景，或导入 GLB、glTF 或 FBX 文件。',
       importing: '导入中…',
       importModel: '导入模型',
       empty: '模型库为空，请先导入模型。',

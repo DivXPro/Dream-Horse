@@ -9,6 +9,7 @@ import type {
   WritableLibrarySource,
 } from '@dreamerbird/camera-studio'
 import { importStageLibraryEntry, publishStageLibraryEntry } from '../api.js'
+import { MODEL_IMPORT_ACCEPT } from '../importModels.js'
 import { Button } from '@/components/ui/button'
 import { useTranslation } from '@/i18n'
 import { UiError, errorText } from '@/i18n/ui-error'
@@ -190,7 +191,7 @@ export function ModelLibraryDialog({
             <Input
               type="file"
               multiple
-              accept=".glb,.gltf,.bin,image/*"
+              accept={MODEL_IMPORT_ACCEPT}
               disabled={busy}
               data-testid="model-file-input"
               onChange={(event) => setFiles(Array.from(event.target.files ?? []))}

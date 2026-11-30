@@ -1701,7 +1701,7 @@ export const ko: typeof zhCN = {
     },
     modelLibrary: {
       title: '모델 라이브러리',
-      description: 'GLB/GLTF 에셋을 가져오거나 작품 및 전체 라이브러리의 모델을 재사용하세요.',
+      description: 'GLB, glTF 또는 FBX 에셋을 가져오거나 작품 및 전체 라이브러리의 모델을 재사용하세요.',
       scopeTabs: '모델 라이브러리 범위',
       dramaTab: '작품',
       globalTab: '전체',
@@ -1722,7 +1722,7 @@ export const ko: typeof zhCN = {
     },
     modelPicker: {
       title: '모델 추가',
-      description: '장면에 배치할 모델을 선택하거나 새 GLB/GLTF 파일을 가져오세요.',
+      description: '장면에 배치할 모델을 선택하거나 GLB, glTF 또는 FBX 파일을 가져오세요.',
       importing: '가져오는 중…',
       importModel: '모델 가져오기',
       empty: '모델 라이브러리가 비어 있습니다. 먼저 모델을 가져오세요.',

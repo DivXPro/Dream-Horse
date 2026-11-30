@@ -1685,7 +1685,7 @@ export const ru: typeof zhCN = {
     },
     modelLibrary: {
       title: 'Библиотека моделей',
-      description: 'Импортируйте GLB/GLTF или переиспользуйте модели драмы и глобальные.',
+      description: 'Импортируйте GLB, glTF или FBX либо используйте модели проекта или общей библиотеки.',
       scopeTabs: 'Область библиотеки моделей',
       dramaTab: 'Драма',
       globalTab: 'Глобальные',
@@ -1706,7 +1706,7 @@ export const ru: typeof zhCN = {
     },
     modelPicker: {
       title: 'Добавить модель',
-      description: 'Выберите модель для сцены или импортируйте новый файл GLB/GLTF.',
+      description: 'Выберите модель для сцены или импортируйте файл GLB, glTF или FBX.',
       importing: 'Импорт…',
       importModel: 'Импортировать модель',
       empty: 'Библиотека моделей пуста — сначала импортируйте модель.',

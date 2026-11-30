@@ -1701,7 +1701,7 @@ export const es: typeof zhCN = {
     },
     modelLibrary: {
       title: 'Biblioteca de modelos',
-      description: 'Importa recursos GLB o GLTF, o reutiliza modelos del proyecto o de la biblioteca general.',
+      description: 'Importa recursos GLB, glTF o FBX, o reutiliza modelos del proyecto o de la biblioteca general.',
       scopeTabs: 'Ámbito de la biblioteca de modelos',
       dramaTab: 'Proyecto',
       globalTab: 'General',
@@ -1722,7 +1722,7 @@ export const es: typeof zhCN = {
     },
     modelPicker: {
       title: 'Añadir modelo',
-      description: 'Elige un modelo para colocarlo en la escena o importa archivos GLB o GLTF.',
+      description: 'Elige un modelo para colocarlo en la escena o importa archivos GLB, glTF o FBX.',
       importing: 'Importando…',
       importModel: 'Importar modelo',
       empty: 'La biblioteca de modelos está vacía. Importa primero un modelo.',

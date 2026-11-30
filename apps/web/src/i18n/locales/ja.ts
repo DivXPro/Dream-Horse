@@ -1681,7 +1681,7 @@ export const ja: typeof zhCN = {
     },
     modelLibrary: {
       title: 'モデルライブラリ',
-      description: 'GLB/GLTF を読み込むか、ドラマとグローバルのモデルを再利用します。',
+      description: 'GLB、glTF、FBX を読み込むか、ドラマとグローバルのモデルを再利用します。',
       scopeTabs: 'モデルライブラリの範囲',
       dramaTab: 'ドラマ',
       globalTab: 'グローバル',
@@ -1702,7 +1702,7 @@ export const ja: typeof zhCN = {
     },
     modelPicker: {
       title: 'モデルを追加',
-      description: 'モデルを選んでステージに配置するか、新しい GLB/GLTF を読み込みます。',
+      description: 'モデルを選んでステージに配置するか、GLB、glTF、FBX を読み込みます。',
       importing: '読み込み中…',
       importModel: 'モデルを読み込む',
       empty: 'モデルライブラリは空です。先にモデルを読み込んでください。',
