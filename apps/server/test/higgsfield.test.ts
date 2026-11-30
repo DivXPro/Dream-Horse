@@ -147,6 +147,140 @@ describe('Higgsfield integration', () => {
     expect(upstream).toHaveBeenCalledTimes(3)
   })
 
+  test('re-publishes a reference video once when Higgsfield rejects an expired URL', async () => {
+    const expiredUrl = 'https://cdn.example/expired.mp4'
+    const freshUrl = 'https://cdn.example/fresh.mp4'
+    let tickets = 0
+    let submissions = 0
+    upstream.mockImplementation(async (target) => {
+      if (target === `${api}/files/generate-upload-url`) {
+        const url = tickets++ === 0 ? expiredUrl : freshUrl
+        return Response.json({
+          public_url: url,
+          upload_url: uploadUrl,
+          upload_headers: { 'Content-Type': 'video/mp4' },
+        })
+      }
+      if (target === uploadUrl) return new Response(null, { status: 200 })
+      if (target === `${api}/bytedance/seedance-2.5/reference-to-video`) {
+        submissions += 1
+        if (submissions === 1) {
+          return Response.json(
+            { error: { message: 'reference video URL expired' } },
+            { status: 400 },
+          )
+        }
+        return Response.json({ request_id: 'hf-task', status: 'queued' })
+      }
+      throw new Error('Unexpected upstream request')
+    })
+    const saved = await app.inject({
+      method: 'PUT',
+      url: settingsUrl,
+      payload: { videoGen: { providers: { higgsfield: { added: true, apiKey: 'test-id:test-secret' } } } },
+    })
+    expect(saved.statusCode).toBe(200)
+    const asset = await storeAsset(app, { dramaId, type: 'shot_video', buffer: video, mimeType: 'video/mp4' })
+    const created = await app.inject({
+      method: 'POST',
+      url: `${dramaUrl}/video-gen/jobs`,
+      payload: {
+        provider: 'higgsfield',
+        model: 'seedance-2.5',
+        prompt: 'Seaside',
+        durationSec: 5,
+        referenceVideoAssetIds: [asset.assetId],
+      },
+    })
+    expect(created.statusCode).toBe(200)
+    expect(created.json()).toMatchObject({ job: { status: 'running', provider: 'higgsfield' } })
+    expect(tickets).toBe(2)
+    const submits = upstream.mock.calls.filter(
+      ([target]) => target === `${api}/bytedance/seedance-2.5/reference-to-video`,
+    )
+    expect(submits).toHaveLength(2)
+    expect(JSON.parse(String(submits[0]![1]?.body)).video_urls).toEqual([expiredUrl])
+    expect(JSON.parse(String(submits[1]![1]?.body)).video_urls).toEqual([freshUrl])
+  })
+
+  test('refreshes an expired reference URL once after an async task fails', async () => {
+    const expiredUrl = 'https://cdn.example/expired.mp4'
+    const freshUrl = 'https://cdn.example/fresh.mp4'
+    const outputUrl = 'https://cdn.example/result.mp4'
+    let tickets = 0
+    let submissions = 0
+    upstream.mockImplementation(async (target) => {
+      if (target === `${api}/files/generate-upload-url`) {
+        const url = tickets++ === 0 ? expiredUrl : freshUrl
+        return Response.json({
+          public_url: url,
+          upload_url: uploadUrl,
+          upload_headers: { 'Content-Type': 'video/mp4' },
+        })
+      }
+      if (target === uploadUrl) return new Response(null, { status: 200 })
+      if (String(target).endsWith('/api/v3/contents/generations/tasks')) {
+        submissions += 1
+        return Response.json({ id: `ark-task-${submissions}` })
+      }
+      if (String(target).endsWith('/api/v3/contents/generations/tasks/ark-task-1')) {
+        return Response.json({
+          status: 'failed',
+          error: { code: 'DownloadFailed', message: 'reference video URL expired' },
+        })
+      }
+      if (String(target).endsWith('/api/v3/contents/generations/tasks/ark-task-2')) {
+        return Response.json({
+          status: 'succeeded',
+          content: { video_url: outputUrl },
+          usage: { duration: 5 },
+        })
+      }
+      if (target === outputUrl) {
+        return new Response(new Uint8Array(video), { headers: { 'content-type': 'video/mp4' } })
+      }
+      throw new Error('Unexpected upstream request')
+    })
+    const saved = await app.inject({
+      method: 'PUT',
+      url: settingsUrl,
+      payload: { videoGen: {
+        higgsfieldUploads: true,
+        providers: { higgsfield: { added: true, enabled: false, apiKey: 'test-id:test-secret' } },
+      } },
+    })
+    expect(saved.statusCode).toBe(200)
+    const asset = await storeAsset(app, { dramaId, type: 'shot_video', buffer: video, mimeType: 'video/mp4' })
+    const created = await app.inject({
+      method: 'POST',
+      url: `${dramaUrl}/video-gen/jobs`,
+      payload: {
+        provider: 'seedance',
+        prompt: 'Seaside',
+        durationSec: 5,
+        referenceVideoAssetIds: [asset.assetId],
+      },
+    })
+    const jobId = created.json().job.id
+    expect(created.json()).toMatchObject({ job: { status: 'running' } })
+
+    const reset = await app.inject(`${dramaUrl}/video-gen/jobs/${jobId}`)
+    expect(reset.json().job.status).toBe('submitting_video')
+    const resubmitted = await app.inject(`${dramaUrl}/video-gen/jobs/${jobId}`)
+    expect(resubmitted.json().job.status).toBe('running')
+    expect(tickets).toBe(2)
+    const submits = upstream.mock.calls.filter(
+      ([target]) => String(target).endsWith('/api/v3/contents/generations/tasks'),
+    )
+    expect(submits).toHaveLength(2)
+    expect(JSON.stringify(submits[0]![1]?.body)).toContain(expiredUrl)
+    expect(JSON.stringify(submits[1]![1]?.body)).toContain(freshUrl)
+
+    const completed = await app.inject(`${dramaUrl}/video-gen/jobs/${jobId}`)
+    expect(completed.json()).toMatchObject({ job: { status: 'succeeded' } })
+    expect(await app.storage.get(completed.json().job.assetIds[0])).toEqual(video)
+  })
+
   test.each([
     ['seedance-2.5', 'bytedance/seedance-2.5/reference-to-video'],
     ['kling-4.0', 'kling-video/v4.0/reference-to-video'],

@@ -16,6 +16,28 @@ type TaskStatus = {
   request_id?: string
   video?: { url?: string }
   images?: { url?: string }[]
+  error?: unknown
+  failure_reason?: unknown
+  message?: unknown
+}
+
+async function responseDetail(response: Response): Promise<string> {
+  const text = await response.text().catch(() => '')
+  const detail = text.replace(/\s+/g, ' ').trim()
+  return detail ? `: ${detail.slice(0, 500)}` : ''
+}
+
+function taskFailureDetail(task: TaskStatus): string {
+  const value = task.error ?? task.failure_reason ?? task.message
+  const text = typeof value === 'string'
+    ? value
+    : value && typeof value === 'object'
+      ? [
+          'code' in value && typeof value.code === 'string' ? value.code : '',
+          'message' in value && typeof value.message === 'string' ? value.message : '',
+        ].filter(Boolean).join(' ')
+      : ''
+  return text ? `: ${text.slice(0, 500)}` : ''
 }
 
 export function higgsfieldCredentials(env: Environment): string | undefined {
@@ -109,7 +131,9 @@ export class HiggsfieldClient implements MediaPublisher {
     if (!response || response.status >= 500) {
       throw new Error('Higgsfield did not confirm that the generation request was accepted')
     }
-    if (!response.ok) throw new Error(`Higgsfield generation request failed (HTTP ${response.status})`)
+    if (!response.ok) {
+      throw new Error(`Higgsfield generation request failed (HTTP ${response.status})${await responseDetail(response)}`)
+    }
     const task = await response.json() as TaskStatus
     if (!task.request_id) throw new Error('Higgsfield did not return a request ID')
     return task.request_id
@@ -117,14 +141,16 @@ export class HiggsfieldClient implements MediaPublisher {
 
   async checkTask(requestId: string): Promise<TaskStatus | null> {
     const response = await this.api(`requests/${encodeURIComponent(requestId)}/status`, { method: 'GET' })
-    if (!response.ok) throw new Error(`Higgsfield status check failed (HTTP ${response.status})`)
+    if (!response.ok) {
+      throw new Error(`Higgsfield status check failed (HTTP ${response.status})${await responseDetail(response)}`)
+    }
     const task = await response.json() as TaskStatus
     if (task.status === 'queued' || task.status === 'in_progress') return null
     if (task.status === 'completed') return task
     throw new Error(`Higgsfield generation ${task.status === 'nsfw' ? 'was rejected by content moderation'
       : task.status === 'canceled' ? 'was canceled'
       : task.status === 'failed' ? 'failed'
-      : 'returned an unexpected status'}`)
+      : 'returned an unexpected status'}${taskFailureDetail(task)}`)
   }
 
   async download(url: unknown, kind: 'image' | 'video', defaultType: string) {

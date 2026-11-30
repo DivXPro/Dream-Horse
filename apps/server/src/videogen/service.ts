@@ -25,7 +25,7 @@ import {
 } from '../job-execution.js'
 import { templateComposer, type VideoBrief, type VideoBriefCharacter } from './compose.js'
 import { readDefaultLook, readDefaultLooks } from '../entities/looks.js'
-import { isVideoGenError, VideoGenError } from './errors.js'
+import { isExpiredReferenceMediaError, isVideoGenError, VideoGenError } from './errors.js'
 import { extractLastFrame } from './frames.js'
 import type { VideoGenEnvConfig } from './index.js'
 import { clampDuration } from './map.js'
@@ -231,6 +231,8 @@ const STORYBOARD_REFERENCE_TEXT = {
     instruction: '번호는 타임라인의 쇼트 순서와 일치합니다. 각 칸의 구도와 동작을 참고하여 각 쇼트를 전체 화면으로 표현하세요.',
   },
 }
+
+const REFERENCE_URL_REFRESH_ERROR_CODE = 'REFERENCE_URL_REFRESH'
 
 /** 制作水平: production level selects the model tier when no explicit model is given. */
 export type ProductionLevel = 'classic' | 'ultra'
@@ -649,6 +651,20 @@ export class VideoGenService implements GenJobAdvancer {
     )) {
       throw new VideoGenError('INVALID_REQUEST', 'This video model requires a public asset URL or Higgsfield publishing in video settings')
     }
+  }
+
+  private requiresPublishedMedia(caps: VideoGenCapabilities, request: PersistedRequest) {
+    const hasImages = Boolean(
+      request.firstFrameAssetId ||
+      request.lastFrameAssetId ||
+      request.keyframeAssetIds?.length ||
+      request.referenceImageAssetIds?.length,
+    )
+    const hasVideos = Boolean(request.referenceVideoAssetIds?.length || request.baseVideoAssetId)
+    const hasAudios = Boolean(request.referenceAudioAssetIds?.length || request.autoAudioBindings?.length)
+    return (caps.frameInput === 'url' && hasImages) ||
+      (caps.referenceVideoInput !== 'bytes' && hasVideos) ||
+      (caps.referenceAudioInput !== 'bytes' && hasAudios)
   }
 
   private checkStoryboardOptions(
@@ -1431,12 +1447,13 @@ export class VideoGenService implements GenJobAdvancer {
     for (const [index, id] of (persisted.voiceIds ?? []).entries()) {
       if (!voiceRefs.some((ref) => ref.id === id)) voiceRefs.push({ id, label: `音色 ${index + 1}` })
     }
+    const caps = provider.capabilitiesFor?.(persisted.model) ?? provider.capabilities
+    const publisher = provider.referencePublisher ?? this.deps.config.referencePublisher
     let request: VideoGenRequest
-    try {
-      const publisher = provider.referencePublisher ?? this.deps.config.referencePublisher
+    const buildRequest = async (): Promise<VideoGenRequest> => {
       request = await this.resolveProviderRequest({
         dramaId: row.dramaId,
-        caps: provider.capabilitiesFor?.(persisted.model) ?? provider.capabilities,
+        caps,
         persisted,
         ...(publisher ? { publisher } : {}),
         subjectRefs,
@@ -1447,6 +1464,10 @@ export class VideoGenService implements GenJobAdvancer {
         request.compiled = compiled
         request.prompt = compiled.prompt
       }
+      return request
+    }
+    try {
+      request = await buildRequest()
     } catch (err) {
       // Initial synchronous submission keeps the old contract: bad/missing
       // assets are a 400, not a persisted failed job.
@@ -1467,16 +1488,36 @@ export class VideoGenService implements GenJobAdvancer {
         .where(and(eq(videoGenJobs.id, row.id), eq(videoGenJobs.status, 'running')))
       return (await this.getRow(row.dramaId, row.id)) ?? row
     }
-    try {
+    const refreshingAfterPoll = row.errorCode === REFERENCE_URL_REFRESH_ERROR_CODE
+    const canRefreshReferences = !refreshingAfterPoll && Boolean(
+      publisher && this.requiresPublishedMedia(caps, persisted),
+    )
+    const idempotencyKey = refreshingAfterPoll
+      ? `${row.id}:reference-refresh:${row.attempt + 1}`
+      : row.id
+    const submit = async (next: VideoGenRequest) => {
       await this.deps.db
         .update(videoGenJobs)
-        .set({ providerPrompt: request.prompt, updatedAt: Date.now() })
+        .set({ providerPrompt: next.prompt, updatedAt: Date.now() })
         .where(and(eq(videoGenJobs.id, row.id), eq(videoGenJobs.status, 'running')))
-      const result = await withTimeout(
-        provider.generate({ ...request, idempotencyKey: row.id }),
+      return withTimeout(
+        provider.generate({ ...next, idempotencyKey }),
         JOB_SUBMIT_TIMEOUT_MS,
         `video provider "${row.provider}" submit timed out`,
       )
+    }
+    try {
+      let result
+      try {
+        result = await submit(request)
+      } catch (err) {
+        if (!canRefreshReferences || !isExpiredReferenceMediaError(err)) throw err
+        console.warn(
+          `[videogen] refreshing published references and retrying job ${row.id} after provider rejected an expired URL`,
+        )
+        request = await buildRequest()
+        result = await submit(request)
+      }
       if (result.kind === 'pending') {
         await this.deps.db
           .update(videoGenJobs)
@@ -2275,7 +2316,7 @@ export class VideoGenService implements GenJobAdvancer {
           .where(and(eq(videoGenJobs.id, row.id), eq(videoGenJobs.status, 'running')))
       }
     } catch (err) {
-      await this.handlePollFailure(row.id, row.attempt, err)
+      await this.handlePollFailure(row, err)
     }
     return (await this.getRow(row.dramaId, row.id)) ?? row
   }
@@ -2314,7 +2355,7 @@ export class VideoGenService implements GenJobAdvancer {
     return (await this.getRow(row.dramaId, row.id)) ?? row
   }
 
-  private async handlePollFailure(jobId: string, attempt: number, err: unknown): Promise<void> {
+  private async handlePollFailure(row: JobRow, err: unknown): Promise<void> {
     const code = err instanceof JobTimeoutError
       ? 'PROVIDER_TIMEOUT'
       : isVideoGenError(err)
@@ -2322,19 +2363,46 @@ export class VideoGenService implements GenJobAdvancer {
         : 'PROVIDER_ERROR'
     const message = err instanceof Error ? err.message : String(err)
     const now = Date.now()
-    if (isTransientJobError(err) && attempt + 1 < JOB_MAX_ATTEMPTS) {
+    const provider = this.jobProviderFor(row.provider)
+    const publisher = provider?.referencePublisher ?? this.deps.config.referencePublisher
+    if (
+      provider &&
+      publisher &&
+      row.attempt < JOB_MAX_ATTEMPTS &&
+      row.errorCode !== REFERENCE_URL_REFRESH_ERROR_CODE &&
+      isExpiredReferenceMediaError(err)
+    ) {
+      const persisted = this.restoreJobRequest(row, provider)
+      const caps = provider.capabilitiesFor?.(persisted.model) ?? provider.capabilities
+      if (this.requiresPublishedMedia(caps, persisted)) {
+        await this.deps.db
+          .update(videoGenJobs)
+          .set({
+            status: 'submitting_video',
+            providerTaskId: null,
+            attempt: row.attempt + 1,
+            leaseUntil: null,
+            errorCode: REFERENCE_URL_REFRESH_ERROR_CODE,
+            errorMessage: message,
+            updatedAt: now,
+          })
+          .where(and(eq(videoGenJobs.id, row.id), eq(videoGenJobs.status, 'running')))
+        return
+      }
+    }
+    if (isTransientJobError(err) && row.attempt + 1 < JOB_MAX_ATTEMPTS) {
       await this.deps.db
         .update(videoGenJobs)
         .set({
-          attempt: attempt + 1,
-          leaseUntil: now + retryDelayMs(attempt + 1),
+          attempt: row.attempt + 1,
+          leaseUntil: now + retryDelayMs(row.attempt + 1),
           errorCode: code,
           errorMessage: message,
           updatedAt: now,
         })
-        .where(and(eq(videoGenJobs.id, jobId), eq(videoGenJobs.status, 'running')))
+        .where(and(eq(videoGenJobs.id, row.id), eq(videoGenJobs.status, 'running')))
     } else {
-      await this.failRunningJob(jobId, code, message)
+      await this.failRunningJob(row.id, code, message)
     }
   }
 
