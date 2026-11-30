@@ -11,7 +11,7 @@ import {
   listReleaseIntermediates,
   resolveBuildPlan,
 } from './local-build-plan.mjs'
-import { parseLocalVersion, stampPackageVersion } from './set-release-version.mjs'
+import { resolveLocalBuildVersion } from './set-release-version.mjs'
 
 const desktopDir = join(dirname(fileURLToPath(import.meta.url)), '..')
 const rootDir = join(desktopDir, '../..')
@@ -27,6 +27,7 @@ const unsupported = process.argv.slice(2).find(
   (arg) =>
     !arg.startsWith('--target=') &&
     !arg.startsWith('--arch=') &&
+    !arg.startsWith('--tag=') &&
     !arg.startsWith('--version='),
 )
 if (unsupported) throw new Error(`Unknown argument: ${unsupported}`)
@@ -55,16 +56,15 @@ function sha256(path) {
   return createHash('sha256').update(readFileSync(path)).digest('hex')
 }
 
-const versionOption = readOption('--version')
-const stampedVersion = versionOption === undefined ? null : parseLocalVersion(versionOption)
-const desktopPackagePath = join(desktopDir, 'package.json')
-if (stampedVersion !== null) {
-  // 临时写入版本;退出时(含异常)恢复仓库里的原文件,避免本地构建弄脏工作区。
-  const original = readFileSync(desktopPackagePath)
-  process.on('exit', () => writeFileSync(desktopPackagePath, original))
-}
+const versionOverride = resolveLocalBuildVersion({
+  cwd: rootDir,
+  tag: readOption('--tag'),
+  version: readOption('--version'),
+})
+const desktopPackage = JSON.parse(readFileSync(join(desktopDir, 'package.json'), 'utf8'))
+const version = versionOverride ?? desktopPackage.version
 
-console.log(`[local-build] target ${plan.platform}/${plan.arch}; native ${plan.nativeMode}`)
+console.log(`[local-build] version ${version}; target ${plan.platform}/${plan.arch}; native ${plan.nativeMode}`)
 run(pnpm, ['install', '--frozen-lockfile', '--ignore-scripts'])
 run(pnpm, ['--filter', '@dreamloom/script-core', 'build'])
 run(pnpm, ['--filter', '@dreamloom/web', 'build'])
@@ -73,10 +73,6 @@ run(process.execPath, [
   `--platform=${plan.platform}`,
   `--arch=${plan.arch}`,
 ])
-if (stampedVersion !== null) {
-  stampPackageVersion(desktopPackagePath, stampedVersion)
-  console.log(`[local-build] stamped version ${stampedVersion}`)
-}
 run(pnpm, ['--filter', '@dreamloom/desktop', 'build'])
 
 const stagedNative = join(desktopDir, 'native/better_sqlite3.node')
@@ -84,9 +80,12 @@ requireFile(stagedNative)
 if (plan.target === 'win' && !isWindowsX64Binary(readFileSync(stagedNative))) {
   throw new Error(`Staged SQLite binding is not a Windows x64 PE binary: ${stagedNative}`)
 }
-run(pnpm, ['--filter', '@dreamloom/desktop', 'exec', 'electron-builder', ...plan.builderArgs])
+run(pnpm, [
+  '--filter', '@dreamloom/desktop', 'exec', 'electron-builder',
+  ...plan.builderArgs,
+  `--config.extraMetadata.version=${version}`,
+])
 
-const { version } = JSON.parse(readFileSync(join(desktopDir, 'package.json'), 'utf8'))
 const releaseDir = join(desktopDir, 'release')
 const isMac = plan.target === 'mac'
 const unpackedDir = isMac

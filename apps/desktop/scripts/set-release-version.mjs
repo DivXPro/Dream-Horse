@@ -1,7 +1,8 @@
 #!/usr/bin/env node
-// 发布版本以 git tag 为唯一真源:CI 在打包前调用本脚本,把 vX.Y.Z 写入
-// apps/desktop/package.json。electron-builder 的产物名与 latest-*.yml、
-// 运行期 app.getVersion() 都读这个值,因此三处天然一致。
+// 正式发布版本以 git tag 为准:CI 在打包前把 vX.Y.Z 写入 package.json;
+// 本地构建通过 electron-builder extraMetadata 注入同一版本,不改工作区。
+// 产物名、latest-*.yml 与运行期 app.getVersion() 因此天然一致。
+import { execFileSync } from 'node:child_process'
 import { readFileSync, writeFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
@@ -20,6 +21,27 @@ export function parseReleaseTag(tag) {
 /** 本地打包允许 `--version=1.2.3` 或 `--version=v1.2.3`,统一成裸版本。 */
 export function parseLocalVersion(raw) {
   return parseReleaseTag(raw.startsWith('v') ? raw : `v${raw}`)
+}
+
+export function resolveLocalBuildVersion({ cwd, tag, version }) {
+  const tags = execFileSync('git', ['tag', '--points-at', 'HEAD'], { cwd, encoding: 'utf8' })
+    .split(/\r?\n/)
+    .filter((candidate) => STABLE_TAG.test(candidate))
+
+  if (tag !== undefined) {
+    if (version !== undefined) throw new Error('--tag and --version cannot be combined')
+    const releaseVersion = parseReleaseTag(tag)
+    if (!tags.includes(tag)) throw new Error(`Release tag ${tag} must point at HEAD`)
+    return releaseVersion
+  }
+  if (tags.length > 1) {
+    throw new Error(`Multiple release tags point at HEAD: ${tags.join(', ')}. Select one with --tag=vX.Y.Z`)
+  }
+  if (tags.length === 1) {
+    if (version !== undefined) throw new Error('A release tag already specifies the version for HEAD')
+    return parseReleaseTag(tags[0])
+  }
+  return version === undefined ? null : parseLocalVersion(version)
 }
 
 export function stampPackageVersion(pkgPath, version) {

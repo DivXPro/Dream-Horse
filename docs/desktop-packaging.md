@@ -17,7 +17,7 @@
 
 触发方式:
 
-- **push tag `v*`** — 正式构建;签名 secrets 存在时签名 + notarize,全部成功后创建/更新 GitHub Release(汇总三平台产物 + SHA256SUMS)。
+- **push tag `v*`** — 源码仓库设置变量 `DREAMHORSE_HOSTED_RELEASE=true` 后启用正式构建。构建全部成功后，使用 `DREAMHORSE_RELEASE_TOKEN` 将产物发布到公开的 `DivXPro/Dream-Horse`。凭证只需对发布仓库有 Contents 写权限。
 - **workflow_dispatch** — 手动构建;`signed=true` 时按同上规则签名。
 - **pull_request** — 仅未签名构建 + 全量测试(`pnpm test`)+ packaged E2E;**不读取任何签名 secrets**,无 secrets 也必须全绿。
 
@@ -59,25 +59,28 @@ base64 -i DeveloperID.p12 | pbcopy
 [Convert]::ToBase64String([IO.File]::ReadAllBytes('codesigning.pfx')) | Set-Clipboard
 ```
 
-> **版本号以 git tag 为唯一真源**:CI 在 tag 构建时执行
+> **正式版本号以 git tag 为准**:CI 在 tag 构建时执行
 > `node apps/desktop/scripts/set-release-version.mjs vX.Y.Z`,把 tag 写入
 > `apps/desktop/package.json`。产物名(`DreamHorse-<version>-...`)、
 > `latest-*.yml`、运行期 `app.getVersion()` 与设置页「关于」区块因此自动一致,
 > **不需要**手动改 package.json。只接受稳定的 `vX.Y.Z`;预发布或非法 tag
 > 会在构建开始前失败。PR / 未打 tag 的构建使用仓库当前的版本号。
 
-## 本地未签名构建
+## 本地构建与发布
 
-在仓库根目录运行:
+在源码仓库的待发布提交上创建稳定 tag，再从仓库根目录构建。以 `v0.2.1` 为例：
 
 ```bash
-pnpm package:desktop            # 自动识别当前系统,构建本机 arch
-pnpm package:desktop:mac        # macOS 本机 arch 的 dmg + zip
-pnpm package:desktop:mac:x64    # macOS Intel(x64);可在 arm64 或 x64 Mac 上运行
-node apps/desktop/scripts/build-local.mjs --version=1.2.3   # 本地验收时临时带版本;构建后自动还原 package.json
-pnpm package:desktop:mac:arm64  # macOS Apple Silicon;可在任一 macOS 主机上运行
-pnpm package:desktop:win        # Windows x64 NSIS;可在 Windows 或 macOS 上运行
+git tag -a v0.2.1 -m "DreamHorse 0.2.1"
+pnpm package:desktop:mac:arm64 --tag=v0.2.1
+pnpm package:desktop:mac:x64 --tag=v0.2.1
+pnpm package:desktop:win --tag=v0.2.1
 ```
+
+`--tag` 必须指向当前 `HEAD`。省略该参数时，构建自动读取 `HEAD` 上唯一的稳定 tag。
+tag 的裸版本号进入安装包名称、Electron `app.getVersion()` 和「设置 → 关于」。
+没有稳定 tag 的提交可以使用 `package.json` 默认版本，或用 `--version=1.2.3` 验收。
+本地构建通过 electron-builder 的 `extraMetadata` 注入版本。
 
 脚本自动完成 `pnpm install --frozen-lockfile --ignore-scripts` → script-core/Web/main
 构建 → Electron 原生模块准备 → electron-builder → 必备资源与原生架构校验 →
@@ -88,6 +91,21 @@ SHA-256 输出 → 清理中间产物。electron-builder 始终带 `--publish ne
 构建结束后 `release/` 只保留最终安装包与校验文件;`win-unpacked/`、`mac-*/`、
 `*.blockmap`、`*.exe.zip`、`latest*.yml` 与 `builder-debug.yml` 会在校验完成后删除。
 需要打包产物 E2E 或 Windows 启动冒烟时,请在删除前运行(CI 保持现有完整流程)。
+
+验收后，将对应版本的安装包和校验文件上传到下载仓库的 Release 草稿：
+
+```bash
+gh release create v0.2.1 -R DivXPro/Dream-Horse \
+  --draft --target main \
+  --title "Dream Horse 0.2.1" \
+  --notes "Dream Horse 0.2.1 desktop installers." \
+  apps/desktop/release/DreamHorse-0.2.1-* \
+  apps/desktop/release/SHA256SUMS-local-{mac-arm64,mac-x64,win-x64}.txt
+```
+
+公开仓库的 tag 关联该仓库的 README 提交。源码提交和源码 tag 保留在私有仓库。
+发布草稿前附上[第三方许可与对应源码说明](../vendor/dreamerbird/README.md#license-notes)。
+本地未签名发行通过手动下载安装包更新。
 
 - Windows 本机构建按 Electron ABI 编译 `better-sqlite3`,需要 Visual Studio C++
   Build Tools 与 python3。
@@ -219,8 +237,8 @@ mac 两个 job 跑完整 packaged Playwright 规格(4 个测试:中文路径持�
 - 首版到第二版之间:更新只走已签名 Release 元数据;签名/公证不符的更新包
   electron-updater 会直接拒绝(不认领)。
 
-**元数据发布机制**:`electron-builder.yml` 的 `publish` 配置(github provider,
-owner/repo 取本仓库 remote)使每次构建——包括 `--publish never` 的 PR/本地
+**元数据发布机制**:`electron-builder.yml` 的 `publish` 配置指向公开下载仓库
+`DivXPro/Dream-Horse`，使打包流程——包括 `--publish never` 的 PR/本地
 构建——都在 `release/` 生成 `latest-mac.yml` / `latest.yml`(含版本、
 SHA-512、签名块信息)。因此 **PR/未签名构建绝不能把这些文件外传**:
 workflow 用单独的 tag-only 上传步骤(`dreamloom-desktop-<slug>-updater-meta`)

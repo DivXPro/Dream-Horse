@@ -35,8 +35,7 @@ directory, loopback-only with a per-launch token).
   user data backup: [docs/desktop-release-checklist.md](docs/desktop-release-checklist.md)
 
 ```bash
-pnpm --filter @dreamloom/desktop package:mac   # unsigned local build (this machine's arch)
-pnpm --filter @dreamloom/desktop test:packaged # Playwright E2E against the packaged app
+pnpm package:desktop --tag=v0.2.1 # build this machine's desktop installer from the current tag
 ```
 
 ## Commands

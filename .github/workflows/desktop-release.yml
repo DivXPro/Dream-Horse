@@ -3,8 +3,8 @@ name: Desktop Release
 # 三目标原生构建:macOS arm64 / macOS x64 / Windows x64。
 #
 # 触发:
-# - push tag `v*`        : 正式构建;签名 secrets 存在时签名 + notarize,全部成功后创建/更新
-#                          GitHub Release(汇总三平台产物 + SHA256SUMS + updater 元数据)。
+# - push tag `v*`        : 设置 DREAMHORSE_HOSTED_RELEASE=true 后启用正式构建,
+#                          使用专用凭证在公开的 Dream-Horse 仓库发布。
 # - workflow_dispatch    : 手动构建;`signed=true` 且 secrets 存在时签名。
 # - pull_request         : 仅未签名构建 + 全量测试 + packaged E2E,不读取签名 secrets。
 #
@@ -38,6 +38,7 @@ env:
 
 jobs:
   build:
+    if: ${{ github.event_name != 'push' || vars.DREAMHORSE_HOSTED_RELEASE == 'true' }}
     name: ${{ matrix.slug }}
     runs-on: ${{ matrix.os }}
     strategy:
@@ -193,7 +194,7 @@ jobs:
       # 出现元数据。单独命名 artifact;release job 按 slug 分目录下载后由
       # merge-updater-meta 合并(mac 双 arch 同名 yml,直接合并会互相覆盖)。
       - name: Upload updater metadata (tag builds only)
-        if: startsWith(github.ref, 'refs/tags/')
+        if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/')
         uses: actions/upload-artifact@v4
         with:
           name: dreamloom-desktop-${{ matrix.slug }}-updater-meta
@@ -210,11 +211,9 @@ jobs:
   # 否则后写覆盖先写,一个 arch 的 Mac 会被提供错误架构的 zip。
   release:
     name: Publish GitHub Release
-    if: startsWith(github.ref, 'refs/tags/')
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/')
     needs: build
     runs-on: ubuntu-latest
-    permissions:
-      contents: write
     steps:
       # checkout 必须最先执行:它会 git clean 工作区,若放在下载产物之后会把
       # 尚未合并的 updater-meta/ 与 release-assets/ 当作未跟踪文件删掉。
@@ -297,5 +296,7 @@ jobs:
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v2
         with:
+          repository: DivXPro/Dream-Horse
+          token: ${{ secrets.DREAMHORSE_RELEASE_TOKEN }}
+          target_commitish: main
           files: release-assets/*
-          generate_release_notes: true

@@ -13,10 +13,8 @@
 
 ## 1. 发布前门禁(全部通过才可打 tag)
 
-- [ ] **版本号已提升**:`apps/desktop/package.json` 的 `version` 当前是
-      **`0.1.0`**。Workflow 不会代做版本提升;产物文件名
-      (`DreamHorse-<version>-...`)、GitHub Release tag 都以它为准。打正式
-      tag 前必须改成真实的 `X.Y.Z`。
+- [ ] **正式 tag 已选定**:使用稳定的 `vX.Y.Z`。安装包文件名、设置页版本和
+      公开下载仓库的 Release tag 都使用同一个版本号。
 - [ ] **干净机器人工验收**(Task 9 评审 deferred Minor,逐目标平台执行):
       在**未装 Node/pnpm/Tesseract**、未跑过本项目的干净机器(或等价干净
       虚拟机/新系统用户)上,对每个目标平台(macOS arm64 / macOS x64 /
@@ -59,9 +57,11 @@
 
 ## 2. 发布流程
 
-1. **打 tag**:格式 `vX.Y.Z`,且 `X.Y.Z` 与 `apps/desktop/package.json`
-   的 `version` 一致。push tag 触发 `desktop-release.yml` 正式构建。
-2. **CI 做什么**:三目标原生矩阵(macos-15 arm64 / macos-15-intel x64 /
+1. **打 tag**:在待发布源码提交上创建 `vX.Y.Z`，按
+   [本地构建与发布](desktop-packaging.md#本地构建与发布)生成并上传安装包。
+   下载仓库为 `DivXPro/Dream-Horse`。
+2. **可选的 CI 构建**:启用 `DREAMHORSE_HOSTED_RELEASE` 后，推送源码 tag
+   触发三目标原生矩阵(macos-15 arm64 / macos-15-intel x64 /
    windows-latest x64)各自 `pnpm test` → 条件签名(mac 签名 + notarize,
    win Authenticode)→ 打包 → packaged E2E(mac 完整 Playwright 4 测试;
    Windows 启动冒烟)→ 生成 `SHA256SUMS-<slug>.txt` → 上传产物。三目标

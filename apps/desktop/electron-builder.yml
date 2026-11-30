@@ -8,7 +8,7 @@ artifactName: ${productName}-${version}-${os}-${arch}.${ext}
 publish:
   provider: github
   owner: DivXPro
-  repo: Dream-Loom
+  repo: Dream-Horse
 
 directories:
   output: release

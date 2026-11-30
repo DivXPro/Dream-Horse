@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process'
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -5,6 +6,7 @@ import { afterEach, expect, test } from 'vitest'
 import {
   parseLocalVersion,
   parseReleaseTag,
+  resolveLocalBuildVersion,
   stampPackageVersion,
 } from '../scripts/set-release-version.mjs'
 
@@ -38,6 +40,30 @@ test('accepts a local --version with or without a leading v', () => {
   expect(parseLocalVersion('1.2.3')).toBe('1.2.3')
   expect(parseLocalVersion('v1.2.3')).toBe('1.2.3')
   expect(() => parseLocalVersion('1.2')).toThrow(/stable vX\.Y\.Z/)
+})
+
+test('uses stable tags on the checked-out commit for local release builds', () => {
+  const cwd = mkdtempSync(join(tmpdir(), 'release-tags-'))
+  dirs.push(cwd)
+  const git = (...args: string[]) => execFileSync('git', args, { cwd })
+  const commit = () => git(
+    '-c', 'user.name=Test', '-c', 'user.email=test@example.com',
+    '-c', 'commit.gpgsign=false', 'commit', '--allow-empty', '-m', 'Build fixture',
+  )
+  git('init', '--quiet')
+  commit()
+  git('tag', 'v0.2.0')
+  commit()
+  git('tag', 'ocr-runtime-v1')
+  expect(resolveLocalBuildVersion({ cwd })).toBeNull()
+  expect(() => resolveLocalBuildVersion({ cwd, tag: 'v0.2.0' })).toThrow(/HEAD/)
+
+  git('tag', 'v0.2.1')
+  expect(resolveLocalBuildVersion({ cwd })).toBe('0.2.1')
+  expect(() => resolveLocalBuildVersion({ cwd, version: '0.2.2' })).toThrow(/tag/i)
+  git('tag', 'v0.3.0')
+  expect(() => resolveLocalBuildVersion({ cwd })).toThrow(/--tag/)
+  expect(resolveLocalBuildVersion({ cwd, tag: 'v0.2.1' })).toBe('0.2.1')
 })
 
 test('stamps the version into package.json without dropping other fields', () => {
