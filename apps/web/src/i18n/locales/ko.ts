@@ -68,9 +68,8 @@ export const ko: typeof zhCN = {
     update: {
       download: '{{version}} 업데이트 다운로드',
       downloading: '{{version}} 업데이트 다운로드 중',
-      openInstaller: '{{version}} 설치 프로그램 열기',
+      installing: '{{version}} 업데이트 설치 중',
       downloadFailed: '업데이트를 다운로드하지 못했습니다. 클릭하여 다시 시도하세요.',
-      openFailed: '설치 프로그램을 열지 못했습니다. 클릭하여 다시 시도하세요.',
     },
     account: {
       menuLabel: '{{name}} 계정 메뉴',

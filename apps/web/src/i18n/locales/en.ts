@@ -70,9 +70,8 @@ export const en: typeof zhCN = {
     update: {
       download: 'Download update {{version}}',
       downloading: 'Downloading update {{version}}',
-      openInstaller: 'Open {{version}} installer',
+      installing: 'Installing update {{version}}',
       downloadFailed: 'The update could not be downloaded. Click to retry.',
-      openFailed: 'The installer could not be opened. Click to retry.',
     },
     account: {
       menuLabel: '{{name}} account menu',

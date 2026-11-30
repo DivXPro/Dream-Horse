@@ -4,6 +4,7 @@ import { installApplicationMenu } from './application-menu.js'
 import { bindCameraAgentSession, disposeCameraWindow } from './camera-ipc.js'
 import { configureDesktopIdentity, resolveDesktopPaths } from './paths.js'
 import { startDesktopRuntime, type DesktopRuntime } from './runtime.js'
+import { cancelPendingUpdate, installPendingUpdate } from './updater.js'
 import { createMainWindow, createStartupWindow } from './window.js'
 
 let mainWindow: BrowserWindow | null = null
@@ -98,6 +99,7 @@ export async function bootstrap(): Promise<void> {
     }, (error: unknown) => {
       savingScene = false
       console.error('[main] Camera Studio could not close:', error)
+      void cancelPendingUpdate()
     })
   })
 
@@ -106,6 +108,7 @@ export async function bootstrap(): Promise<void> {
     runtimeCloseStarted ??= (async () => {
       try {
         await runtime?.close()
+        await installPendingUpdate()
         app.exit(0)
       } catch (err) {
         // runtime.close() 失败也不能挂起退出路径:带非零码硬退。

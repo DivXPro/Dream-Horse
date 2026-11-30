@@ -1,4 +1,5 @@
-import { app, shell, type BrowserWindow, type IpcMainInvokeEvent, type WebContents } from 'electron'
+import { app, type BrowserWindow, type IpcMainInvokeEvent, type WebContents } from 'electron'
+import { prepareUpdateInstallation, type UpdateInstallation } from './install-update.js'
 import { checkForReleaseUpdate, downloadReleaseInstaller, type ReleaseInstaller, type ReleaseUpdateCheck } from './release-update.js'
 import { updateChannels, type DesktopUpdateState } from './update-protocol.js'
 
@@ -6,10 +7,10 @@ const idle: DesktopUpdateState = { status: 'idle' }
 const windows = new Set<WebContents>()
 let state: DesktopUpdateState = idle
 let candidate: ReleaseInstaller | null = null
-let installerPath: string | null = null
 let checked = false
 let pendingCheck: Promise<ReleaseUpdateCheck> | null = null
-let opening = false
+let pendingInstallation: UpdateInstallation | null = null
+let installationStarted = false
 
 export function desktopUpdatesEnabled(): boolean {
   return app.isPackaged && process.env.DREAMLOOM_DISABLE_AUTO_UPDATE !== '1'
@@ -23,7 +24,6 @@ function updateState(next: DesktopUpdateState) {
 }
 
 function showAvailableUpdate() {
-  installerPath = null
   updateState(candidate ? { status: 'available', version: candidate.version } : idle)
 }
 
@@ -41,36 +41,58 @@ export function checkForUpdates(): Promise<ReleaseUpdateCheck> {
   return pendingCheck
 }
 
-async function download() {
-  if (state.status !== 'available' || !candidate) return
+export async function startUpdate(version: string): Promise<void> {
+  if (state.status === 'downloading') {
+    if (state.version === version && candidate?.version === version) return
+    throw new Error('Another update is already downloading')
+  }
+  if (state.status !== 'available' || !candidate || candidate.version !== version) {
+    throw new Error('No matching update is available')
+  }
   const release = candidate
-  const { version } = release
   updateState({ status: 'downloading', version, percent: 0 })
   try {
     const path = await downloadReleaseInstaller(release, app.getPath('temp'), (percent) => {
       updateState({ status: 'downloading', version, percent })
     })
-    if (candidate === release) {
-      installerPath = path
-      updateState({ status: 'ready', version })
-    } else {
+    if (candidate !== release) {
       showAvailableUpdate()
+      return
     }
+    const installation = await prepareUpdateInstallation(path, release)
+    if (candidate !== release) {
+      await installation.discard()
+      showAvailableUpdate()
+      return
+    }
+    pendingInstallation = installation
+    installationStarted = false
+    updateState({ status: 'installing', version })
+    app.quit()
   } catch (error) {
     showAvailableUpdate()
     throw error
   }
 }
 
-async function openInstaller() {
-  if (state.status !== 'ready' || !installerPath || opening) return
-  opening = true
+export async function installPendingUpdate(): Promise<boolean> {
+  if (!pendingInstallation || installationStarted) return false
+  installationStarted = true
+  await pendingInstallation.install()
+  return true
+}
+
+export async function cancelPendingUpdate(): Promise<boolean> {
+  const installation = pendingInstallation
+  if (!installation || installationStarted) return false
+  pendingInstallation = null
   try {
-    const error = await shell.openPath(installerPath)
-    if (error) throw new Error(error)
-  } finally {
-    opening = false
+    await installation.discard()
+  } catch (error) {
+    console.error('[updater] Could not discard staged update:', error)
   }
+  showAvailableUpdate()
+  return true
 }
 
 export function attachDesktopUpdates(win: BrowserWindow, origin: string): void {
@@ -89,13 +111,10 @@ export function attachDesktopUpdates(win: BrowserWindow, origin: string): void {
   })
   if (!enabled) return
 
-  webContents.ipc.handle(updateChannels.download, (event) => {
+  webContents.ipc.handle(updateChannels.start, (event, version: unknown) => {
     requireMainFrame(event)
-    return download()
-  })
-  webContents.ipc.handle(updateChannels.openInstaller, (event) => {
-    requireMainFrame(event)
-    return openInstaller()
+    if (typeof version !== 'string') throw new Error('Update version is required')
+    return startUpdate(version)
   })
   windows.add(webContents)
   win.once('closed', () => windows.delete(webContents))

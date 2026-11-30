@@ -73,9 +73,8 @@ export const ja: typeof zhCN = {
     update: {
       download: '更新 {{version}} をダウンロード',
       downloading: '更新 {{version}} をダウンロード中',
-      openInstaller: '{{version}} のインストーラーを開く',
+      installing: '更新 {{version}} をインストール中',
       downloadFailed: '更新をダウンロードできませんでした。クリックして再試行してください。',
-      openFailed: 'インストーラーを開けませんでした。クリックして再試行してください。',
     },
     account: {
       menuLabel: '{{name}} のアカウントメニュー',

@@ -66,9 +66,8 @@ export const zhCN = {
     update: {
       download: '下载更新 {{version}}',
       downloading: '正在下载更新 {{version}}',
-      openInstaller: '打开 {{version}} 安装包',
+      installing: '正在安装更新 {{version}}',
       downloadFailed: '更新下载失败，请点击重试。',
-      openFailed: '无法打开安装包，请点击重试。',
     },
     account: {
       menuLabel: '{{name}} 账户菜单',

@@ -72,8 +72,7 @@ if (process.isMainFrame) {
   contextBridge.exposeInMainWorld('dreamloomAppNavigation', navigation)
   const updates: DesktopUpdate = {
     getState: () => ipcRenderer.invoke(updateChannels.getState),
-    download: () => ipcRenderer.invoke(updateChannels.download),
-    openInstaller: () => ipcRenderer.invoke(updateChannels.openInstaller),
+    start: (version) => ipcRenderer.invoke(updateChannels.start, version),
     onState(listener) {
       const receive = (_event: Electron.IpcRendererEvent, state: DesktopUpdateState) => listener(state)
       ipcRenderer.on(updateChannels.state, receive)

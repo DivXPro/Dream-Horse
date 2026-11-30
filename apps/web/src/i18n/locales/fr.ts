@@ -68,9 +68,8 @@ export const fr: typeof zhCN = {
     update: {
       download: 'Télécharger la mise à jour {{version}}',
       downloading: 'Téléchargement de la mise à jour {{version}}',
-      openInstaller: 'Ouvrir le programme d’installation {{version}}',
+      installing: 'Installation de la mise à jour {{version}}',
       downloadFailed: 'Échec du téléchargement de la mise à jour. Cliquez pour réessayer.',
-      openFailed: 'Impossible d’ouvrir le programme d’installation. Cliquez pour réessayer.',
     },
     account: {
       menuLabel: 'Menu du compte de {{name}}',

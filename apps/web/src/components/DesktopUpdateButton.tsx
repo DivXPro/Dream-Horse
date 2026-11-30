@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { DownloadSimple, Package } from '@phosphor-icons/react'
+import { CircleNotch, DownloadSimple } from '@phosphor-icons/react'
 import { toast } from 'sonner'
 import type { DesktopUpdate, DesktopUpdateState } from '../../../desktop/src/update-protocol.js'
 import { useTranslation } from '@/i18n/index.js'
@@ -59,8 +59,21 @@ export function DesktopUpdateButton() {
     )
   }
 
-  const ready = state.status === 'ready'
-  const label = t(ready ? 'shell.update.openInstaller' : 'shell.update.download', { version })
+  if (state.status === 'installing') {
+    const label = t('shell.update.installing', { version })
+    return (
+      <div
+        role="status"
+        aria-label={label}
+        title={label}
+        className="flex size-8 shrink-0 items-center justify-center rounded-full"
+      >
+        <CircleNotch aria-hidden="true" className="size-4 animate-spin motion-reduce:animate-none" />
+      </div>
+    )
+  }
+
+  const label = t('shell.update.download', { version })
   return (
     <IconTooltipButton
       label={label}
@@ -69,11 +82,10 @@ export function DesktopUpdateButton() {
       size="icon"
       className="rounded-full"
       onClick={() => {
-        const action = ready ? bridge.openInstaller() : bridge.download()
-        void action.catch(() => toast.error(t(ready ? 'shell.update.openFailed' : 'shell.update.downloadFailed')))
+        void bridge.start(version).catch(() => toast.error(t('shell.update.downloadFailed')))
       }}
     >
-      {ready ? <Package aria-hidden="true" /> : <DownloadSimple aria-hidden="true" />}
+      <DownloadSimple aria-hidden="true" />
     </IconTooltipButton>
   )
 }

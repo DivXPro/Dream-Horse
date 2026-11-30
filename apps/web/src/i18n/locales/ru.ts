@@ -73,9 +73,8 @@ export const ru: typeof zhCN = {
     update: {
       download: 'Скачать обновление {{version}}',
       downloading: 'Загрузка обновления {{version}}',
-      openInstaller: 'Открыть установщик {{version}}',
+      installing: 'Установка обновления {{version}}',
       downloadFailed: 'Не удалось скачать обновление. Нажмите, чтобы повторить попытку.',
-      openFailed: 'Не удалось открыть установщик. Нажмите, чтобы повторить попытку.',
     },
     account: {
       menuLabel: 'Меню аккаунта {{name}}',

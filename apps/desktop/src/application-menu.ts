@@ -2,7 +2,7 @@ import { app, BrowserWindow, dialog, Menu, type MenuItemConstructorOptions, type
 import { createCameraMenuItem, type CameraMenuItemCopy } from './camera-ipc.js'
 import { appNavigationChannels } from './app-navigation-protocol.js'
 import { loadHoldToQuitHelper } from './hold-to-quit.js'
-import { checkForUpdates, desktopUpdatesEnabled } from './updater.js'
+import { checkForUpdates, desktopUpdatesEnabled, startUpdate } from './updater.js'
 
 type MenuCopy = {
   file: string
@@ -48,7 +48,8 @@ type MenuCopy = {
   bringAllToFront: string
   checkForUpdates: string
   updateAvailable: string
-  updateAvailableDetail: string
+  updateNow: string
+  updateLater: string
   upToDate: string
   currentVersion: string
   updateUnavailable: string
@@ -105,7 +106,8 @@ function menuCopy(): MenuCopy {
       bringAllToFront: '全部置于顶层',
       checkForUpdates: '检查更新',
       updateAvailable: '发现新版本',
-      updateAvailableDetail: '更新入口位于左侧菜单的用户头像上方。',
+      updateNow: '立即更新',
+      updateLater: '稍后',
       upToDate: '已是最新版本',
       currentVersion: '当前版本',
       updateUnavailable: '暂无适用于当前平台的更新安装包',
@@ -165,7 +167,8 @@ function menuCopy(): MenuCopy {
     bringAllToFront: 'Bring All to Front',
     checkForUpdates: 'Check for Updates',
     updateAvailable: 'Update available',
-    updateAvailableDetail: 'The update button is above your avatar in the sidebar.',
+    updateNow: 'Update Now',
+    updateLater: 'Later',
     upToDate: 'You’re up to date',
     currentVersion: 'Current version',
     updateUnavailable: 'No update installer is available for this platform',
@@ -193,6 +196,7 @@ export function createSettingsMenuItem(copy = menuCopy()): MenuItemConstructorOp
 }
 
 function updateMenuItem(copy: MenuCopy): MenuItemConstructorOptions {
+  const chinese = app.getLocale().split(/[-_]/)[0]?.toLowerCase() === 'zh'
   return {
     id: 'check-for-updates',
     label: copy.checkForUpdates,
@@ -205,19 +209,45 @@ function updateMenuItem(copy: MenuCopy): MenuItemConstructorOptions {
           console.error('[updater] Release check failed:', error)
           return { status: 'failed' } as const
         })
+        if (result.status === 'available') {
+          const prompt: MessageBoxOptions = {
+            type: 'info',
+            title: copy.checkForUpdates,
+            message: chinese
+              ? `${copy.updateAvailable} ${result.installer.version}，是否立即更新？`
+              : `${copy.updateAvailable} ${result.installer.version}. Install it now?`,
+            buttons: [copy.updateNow, copy.updateLater],
+            defaultId: 0,
+            cancelId: 1,
+            noLink: true,
+          }
+          const { response } = win && !win.isDestroyed()
+            ? await dialog.showMessageBox(win, prompt)
+            : await dialog.showMessageBox(prompt)
+          if (response !== 0) return
+          try {
+            await startUpdate(result.installer.version)
+          } catch (error) {
+            console.error('[updater] Could not start update:', error)
+            const failure: MessageBoxOptions = {
+              type: 'warning',
+              title: copy.checkForUpdates,
+              message: copy.updateFailed,
+              detail: copy.updateFailedDetail,
+            }
+            if (win && !win.isDestroyed()) await dialog.showMessageBox(win, failure)
+            else await dialog.showMessageBox(failure)
+          }
+          return
+        }
         const options: MessageBoxOptions = {
           type: result.status === 'failed' ? 'warning' : 'info',
           title: copy.checkForUpdates,
           message: {
-            available: copy.updateAvailable,
             current: copy.upToDate,
             unavailable: copy.updateUnavailable,
             failed: copy.updateFailed,
           }[result.status],
-        }
-        if (result.status === 'available') {
-          options.message += ` ${result.installer.version}`
-          options.detail = copy.updateAvailableDetail
         }
         if (result.status === 'current') options.detail = `${copy.currentVersion} ${app.getVersion()}`
         if (result.status === 'failed') options.detail = copy.updateFailedDetail
