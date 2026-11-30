@@ -211,10 +211,17 @@ function StageEditorContent({
           })
         }
       },
-      async (timeSeconds, signal) => {
-        const editor = studioRef.current!
-        await editor.flushState()
-        return renderer.sampleObjects(editor.getCommittedSceneState(), timeSeconds, signal)
+      {
+        async sampleObjects(timeSeconds, signal) {
+          const editor = studioRef.current!
+          await editor.flushState()
+          return renderer.sampleObjects(editor.getCommittedSceneState(), timeSeconds, signal)
+        },
+        async preview(camera, timesMs, signal) {
+          const editor = studioRef.current!
+          await editor.flushState()
+          return renderer.preview(editor.getCommittedSceneState(), camera, timesMs, signal)
+        },
       },
       renderer.dispose,
     )

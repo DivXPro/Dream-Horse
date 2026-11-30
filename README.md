@@ -54,8 +54,9 @@ imports only the public exports of the two packages and never ships to users.
 
 With `pnpm dev` on localhost, open a drama's 3D stage and send a DreamHorse chat
 message in the same browser tab. The Agent can inspect and edit that stage.
-Use the desktop app for agent-rendered previews, exports, and production-roll
-attachments.
+With an image-capable model it can also render preview frames from its own
+camera and read the drama's original set reference images by asset ID. Use the
+desktop app for exports and production-roll attachments.
 
 Agent turns have no fixed model-step limit by default; the model decides when
 the work is complete. Optional per-task caps can be set with

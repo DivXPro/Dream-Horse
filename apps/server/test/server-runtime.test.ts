@@ -4,7 +4,7 @@ import { join } from 'node:path'
 import { afterEach, describe, expect, test, vi } from 'vitest'
 import { eq } from 'drizzle-orm'
 import { simulateReadableStream } from 'ai'
-import { MockLanguageModelV3 } from 'ai/test'
+import { MockLanguageModelV3, MockLanguageModelV4 } from 'ai/test'
 import { createOpenAILlmProvider } from '@dreamloom/agent-runtime/agent/llm/openai'
 import type { CameraAgentCapability, CameraAgentExecutor } from '@dreamloom/script-core'
 import { ImageGenService } from '../src/imagegen/service.js'
@@ -297,7 +297,7 @@ describe('createServerRuntime:数据目录与存储', () => {
     }
   })
 
-  test('the local development editor exposes Camera Studio only to chat from its own connection', async () => {
+  test.each(['vision', 'invalid-frame', 'wrong-frame-time', 'text-only'] as const)('the local editor serves its own %s chat', async (scenario) => {
     tmp = mkdtempSync(join(tmpdir(), 'dreamloom-runtime-'))
     const rt = await runtime({
       dataDir: join(tmp, 'data'),
@@ -308,15 +308,35 @@ describe('createServerRuntime:数据目录与存储', () => {
     const host = 'localhost:5173'
     const headers = { host, origin: `http://${host}` }
     const editorHeader = 'x-dreamloom-camera-editor'
-    const model = new MockLanguageModelV3({
+    const png = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jF2QAAAAASUVORK5CYII='
+    const view = { position: { x: 3, y: 4, z: 5 }, target: { x: 0, y: 1, z: 0 }, fov: 40 }
+    const supportsImages = scenario !== 'text-only'
+    const dramaId = 'browser-camera'
+    const base = `/api/dramas/${dramaId}`
+    await registerTestDramas(rt.app, [dramaId])
+    const { scene } = (await rt.app.inject({
+      method: 'POST', url: `${base}/scenes3d`, payload: { name: 'Browser stage' },
+    })).json()
+    const imagesSeen: string[] = []
+    const model = new MockLanguageModelV4({
       doStream: async ({ prompt, tools }) => {
         const names = tools?.map((tool) => tool.name)
-        const inspect = names?.includes('inspect_camera_studio') && !prompt.some(({ role }) => role === 'tool')
+        const toolResults = prompt.filter(({ role }) => role === 'tool')
+        const inspect = names?.includes('inspect_camera_studio') && toolResults.length === 0
+        const preview = names?.includes('preview_camera_studio_frames') && toolResults.length === 1
         if (inspect) {
           expect(names).toContain('edit_camera_studio_stage')
-          expect(names).not.toContain('preview_camera_studio_frames')
+          expect(names?.includes('preview_camera_studio_frames')).toBe(supportsImages)
           expect(names).not.toContain('export_camera_studio_video')
           expect(names).not.toContain('open_camera_studio_for_roll')
+        }
+        for (const message of prompt) {
+          if (message.role !== 'user') continue
+          for (const part of message.content) {
+            if (part.type !== 'file' || part.mediaType !== 'image/png' || part.data.type !== 'data') continue
+            const { data } = part.data
+            imagesSeen.push(typeof data === 'string' ? data : Buffer.from(data).toString('base64'))
+          }
         }
         return {
           stream: simulateReadableStream({
@@ -324,9 +344,15 @@ describe('createServerRuntime:数据目录与存储', () => {
               ...(inspect ? [{
                 type: 'tool-call', toolCallId: 'inspect-web', toolName: 'inspect_camera_studio', input: '{}',
               } as const] : []),
+              ...(preview ? [{
+                type: 'tool-call', toolCallId: 'preview-web', toolName: 'preview_camera_studio_frames',
+                input: JSON.stringify({ sceneId: scene.id, view, timesMs: [250] }),
+              } as const] : []),
               {
                 type: 'finish',
-                finishReason: { unified: 'stop', raw: 'stop' },
+                finishReason: inspect || preview
+                  ? { unified: 'tool-calls', raw: 'tool_calls' }
+                  : { unified: 'stop', raw: 'stop' },
                 usage: {
                   inputTokens: { total: 1, noCache: undefined, cacheRead: undefined, cacheWrite: undefined },
                   outputTokens: { total: 1, text: undefined, reasoning: undefined },
@@ -340,16 +366,14 @@ describe('createServerRuntime:数据目录与存储', () => {
     rt.app.agentLlm = {
       defaultProvider: 'mock',
       providers: new Map([['mock', {
-        id: 'mock', capabilities: { models: ['mock-1'], toolCalling: true, nativeFileMediaTypes: ['image/png'] },
+        id: 'mock',
+        capabilities: {
+          models: ['mock-1'], toolCalling: true,
+          ...(supportsImages && { nativeFileMediaTypes: ['image/png'] }),
+        },
         model: () => model,
       }]]),
     }
-    const dramaId = 'browser-camera'
-    await registerTestDramas(rt.app, [dramaId])
-    const base = `/api/dramas/${dramaId}`
-    const { scene } = (await rt.app.inject({
-      method: 'POST', url: `${base}/scenes3d`, payload: { name: 'Browser stage' },
-    })).json()
     const { session } = (await rt.app.inject({ method: 'POST', url: `${base}/agent/sessions`, payload: {} })).json()
     const editorUrl = `${base}/scenes3d/${scene.id}/agent-editor`
     await expect(rt.app.injectWS(editorUrl, {
@@ -357,23 +381,28 @@ describe('createServerRuntime:数据目录与存储', () => {
     })).rejects.toThrow('403')
 
     let editorId = ''
-    let replyToCommand: Promise<unknown> | undefined
+    const commands: unknown[] = []
+    const replies: Promise<{ statusCode: number }>[] = []
     const socket = await rt.app.injectWS(editorUrl, { headers }, {
       onInit(client) {
         client.on('message', (data: Buffer) => {
           const event = JSON.parse(String(data))
           if (event.type === 'ready') editorId = event.editorId
           if (event.type === 'command') {
-            replyToCommand = rt.app.inject({
+            commands.push(event.request.command)
+            const result = event.request.command.type === 'previewFrames'
+              ? {
+                  type: 'previewFrames', sceneId: scene.id, cameraId: null,
+                  frames: [{
+                    timeMs: scenario === 'wrong-frame-time' ? 500 : 250,
+                    data: scenario === 'invalid-frame' ? 'bm90IGEgcG5n' : png,
+                  }],
+                }
+              : { type: 'inspect', sceneId: scene.id, name: 'Browser stage', revision: 1, activeCameraId: null, cameras: [] }
+            replies.push(rt.app.inject({
               method: 'POST', url: editorUrl, headers: { ...headers, [editorHeader]: editorId },
-              payload: {
-                id: event.request.id,
-                result: {
-                  type: 'inspect', sceneId: scene.id, name: 'Browser stage',
-                  revision: 1, activeCameraId: null, cameras: [],
-                },
-              },
-            })
+              payload: { id: event.request.id, result },
+            }))
           }
         })
       },
@@ -389,9 +418,21 @@ describe('createServerRuntime:数据目录与存储', () => {
     try {
       await vi.waitFor(() => expect(editorId).toBeTruthy())
       expect((await chat('from-another-tab')).body).not.toContain('Browser stage')
-      expect(replyToCommand).toBeUndefined()
-      expect((await chat('from-editor', editorId)).body).toContain('Browser stage')
-      await expect(replyToCommand).resolves.toMatchObject({ statusCode: 204 })
+      expect(commands).toEqual([])
+      const response = await chat('from-editor', editorId)
+      expect(response.body).toContain('Browser stage')
+      expect(commands).toEqual([
+        { type: 'inspect' },
+        ...(supportsImages ? [{ type: 'previewFrames', sceneId: scene.id, view, timesMs: [250] }] : []),
+      ])
+      if (scenario === 'vision') {
+        expect(response.body).toContain(`"output":{"sceneId":"${scene.id}","cameraId":null,"timesMs":[250]}`)
+      } else if (supportsImages) {
+        expect(response.body).toContain('"code":"COMMAND_FAILED"')
+      }
+      expect(imagesSeen).toEqual(scenario === 'vision' ? [png] : [])
+      expect(response.body).not.toContain(png)
+      expect((await Promise.all(replies)).map(({ statusCode }) => statusCode)).toEqual(commands.map(() => 204))
     } finally {
       socket.terminate()
     }

@@ -257,7 +257,7 @@ export function createAgentRuntime(options: AgentRuntimeOptions) {
 
       const agentMessageId = createId('message')
       const instruction = userMessage.parts.flatMap((part) => part.type === 'text' ? [part.text] : []).join('\n').trim()
-      const cameraPreview = cameraStudio && !input.cameraStudioEditorOnly && provider.capabilities.nativeFileMediaTypes?.includes('image/png')
+      const cameraPreview = cameraStudio && provider.capabilities.nativeFileMediaTypes?.includes('image/png')
         ? createCameraPreviewTurn(cameraStudio, locale) : undefined
       const imageMediaTypes = (provider.capabilities.nativeFileMediaTypes ?? []).filter((type) => type.startsWith('image/'))
       const assetImage = imageMediaTypes.length > 0

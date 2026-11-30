@@ -1,9 +1,11 @@
 import { randomUUID } from 'node:crypto'
 import type { FastifyInstance, FastifyRequest } from 'fastify'
+import { base64ToBytes } from '@dreamloom/script-core'
 import {
-  CameraAgentError, cameraAgentErrorCodes, cameraEditorHeader, parseCameraAgentResult,
+  CameraAgentError, cameraAgentErrorCodes, cameraEditorHeader, cameraPreviewLimits, parseCameraAgentResult,
   type CameraAgentCommand, type CameraAgentExecutor, type CameraAgentResult, type CameraAgentScope,
 } from '@dreamloom/script-core/camera-agent'
+import { z } from 'zod'
 import { requireTenant } from '../tenancy.js'
 
 type PendingCommand = {
@@ -18,6 +20,18 @@ type Editor = {
   origin: string
   bind(lifetime?: AbortSignal): CameraAgentExecutor
   pending: Map<number, PendingCommand>
+}
+
+const browserPreview = z.object({
+  frames: z.array(z.object({
+    timeMs: z.number(),
+    data: z.string().max(4 * Math.ceil(cameraPreviewLimits.bytesPerFrame / 3))
+      .transform((data) => base64ToBytes(data).buffer),
+  }).strict()).min(1).max(cameraPreviewLimits.framesPerCall),
+}).passthrough()
+
+function supportsEditorCommand(command: CameraAgentCommand) {
+  return command.type !== 'openProductionStage' && command.type !== 'exportStill' && command.type !== 'exportVideo'
 }
 
 function localOrigin(request: FastifyRequest) {
@@ -64,10 +78,7 @@ export function createBrowserCamera() {
             throw new CameraAgentError('EDITOR_UNAVAILABLE')
           }
           if (command.sceneId !== undefined && command.sceneId !== sceneId) throw new CameraAgentError('SCENE_MISMATCH')
-          if (command.type === 'openProductionStage' || command.type === 'previewFrames' ||
-            command.type === 'exportStill' || command.type === 'exportVideo') {
-            throw new CameraAgentError('EDITOR_UNAVAILABLE')
-          }
+          if (!supportsEditorCommand(command)) throw new CameraAgentError('EDITOR_UNAVAILABLE')
           const id = ++sequence
           return new Promise((resolve, reject) => {
             function finish(outcome: CameraAgentResult | CameraAgentError) {
@@ -103,8 +114,7 @@ export function createBrowserCamera() {
             if (lifetime.aborted || signal?.aborted) throw new CameraAgentError('ABORTED')
             if (socket.readyState === socket.OPEN && !takeover &&
                 (command.sceneId === undefined || command.sceneId === sceneId) &&
-                command.type !== 'openProductionStage' && command.type !== 'previewFrames' &&
-                command.type !== 'exportStill' && command.type !== 'exportVideo') {
+                supportsEditorCommand(command)) {
               takeover = { id, release }
               lifetime.addEventListener('abort', release, { once: true })
             }
@@ -137,7 +147,7 @@ export function createBrowserCamera() {
             const code = cameraAgentErrorCodes.find((candidate) => candidate === error)
             throw new CameraAgentError(code ?? 'COMMAND_FAILED')
           }
-          const parsed = parseCameraAgentResult(result)
+          const parsed = parseCameraAgentResult(pending.command.type === 'previewFrames' ? browserPreview.parse(result) : result)
           if (parsed.type !== pending.command.type || parsed.sceneId !== editor.sceneId) {
             throw new CameraAgentError('COMMAND_FAILED')
           }

@@ -33,7 +33,10 @@ export function createCameraPreviewTurn(execute: CameraAgentExecutor, locale: Ag
         const result = parseCameraAgentResult(await execute({ type: 'previewFrames', ...input }, abortSignal))
         if (abortSignal?.aborted) throw new CameraAgentError('ABORTED')
         if (result.type !== 'previewFrames' || result.sceneId !== input.sceneId || result.frames.length !== count ||
-          (input.cameraId && result.cameraId !== input.cameraId)) throw new CameraAgentError('COMMAND_FAILED')
+          (input.cameraId && result.cameraId !== input.cameraId) || (input.view && result.cameraId !== null) ||
+          input.timesMs?.some((timeMs, index) => Math.abs(timeMs - result.frames[index]!.timeMs) > 1e-6)) {
+          throw new CameraAgentError('COMMAND_FAILED')
+        }
 
         imageParts.push(...result.frames.flatMap(({ timeMs, data }) => [
           { type: 'text', text: `Camera Studio — ${result.sceneId}, ${result.cameraId ?? 'Agent camera'}, ${timeMs} ms` } as const,

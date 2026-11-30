@@ -108,18 +108,18 @@ export function cameraStudioErrorResult(error: unknown, locale: AgentLocale) {
 }
 
 export function cameraStudioDirective(locale: AgentLocale, previewAvailable: boolean, editorOnly = false): string {
-  if (editorOnly) return pick({
-    'zh-CN': '本轮聊天已连接当前浏览器标签页中打开的 3D 场景。涉及摄影棚操作时读取 camera-studio-production Skill。先查看场景，再按顺序编辑，每次使用最新回执的版本。渲染预览、胶片挂接和导出请使用桌面端。',
-    en: 'This turn can inspect and edit the open 3D stage in the current browser tab. Load the camera-studio-production skill, inspect the scene, and make dependent edits sequentially using the last receipt revision. Use the desktop app for rendered previews, roll attachments, and exports.',
-  }, locale)
+  const studio = editorOnly ? {
+    'zh-CN': '本轮聊天已连接当前浏览器标签页中打开的 3D 场景。涉及摄影棚操作时读取 camera-studio-production Skill。先查看场景，再按顺序编辑，每次使用最新回执的版本。胶片挂接和导出请使用桌面端。',
+    en: 'This turn is connected to the open 3D stage in the current browser tab. Load the camera-studio-production skill, inspect the scene, and make dependent edits sequentially using the last receipt revision. Use the desktop app for roll attachments and exports.',
+  } : STUDIO_DIRECTIVE
   const visualReview = previewAvailable ? {
-    'zh-CN': '用户要求看画面或检查动画时，用 preview_camera_studio_frames 获取实际渲染帧。图片只在本轮模型上下文中可见，跨轮复查时重新取样。',
-    en: 'Use preview_camera_studio_frames to see rendered images or review motion. Frames are available only within this model turn. Capture new samples on later turns when needed.',
+    'zh-CN': '需要核对布景、构图或动画时，调用 preview_camera_studio_frames 获取渲染帧。用 view 设置 Agent 临时摄像头的位置和朝向。同一轮可调整视角后重新取帧。图片只在本轮模型上下文中可见。',
+    en: 'Call preview_camera_studio_frames to review the set, composition, or animation. Set view to position and aim the private Agent camera. Adjust the view and capture again as needed. Images are available only within this model turn.',
   } : {
     'zh-CN': '当前模型未声明支持 PNG 图片输入，因此本轮没有视觉预览工具。需要直接看渲染画面时，说明需要使用支持图片输入的模型。',
     en: 'The current model does not declare PNG input support and has no visual preview tool. Explain that direct visual review requires an image-capable model when relevant.',
   }
-  return `${pick(STUDIO_DIRECTIVE, locale)}\n${pick(visualReview, locale)}`
+  return `${pick(studio, locale)}\n${pick(visualReview, locale)}`
 }
 
 export function cameraStudioTools(
