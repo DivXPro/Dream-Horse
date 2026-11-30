@@ -1,4 +1,4 @@
-import { lazy, Suspense, useCallback, useContext, useEffect, useLayoutEffect, useSyncExternalStore, useState } from 'react'
+import { lazy, Suspense, useCallback, useContext, useEffect, useEffectEvent, useLayoutEffect, useSyncExternalStore, useState } from 'react'
 import { ArrowLeft, Cube as Box, Check, FilmScript, FilmStrip, Folders, Globe as Earth, FolderOpen, Images, MaskHappy, Package, Park, Plus, Translate } from '@phosphor-icons/react'
 import { Button } from '@/components/ui/button'
 import {
@@ -15,6 +15,7 @@ import { useTranslation } from '@/i18n/index.js'
 import { errorText } from '@/i18n/ui-error.js'
 import { buildHash, useHashRoute } from '../router.js'
 import type { AppRoute } from '../router.js'
+import type { AppNavigation } from '../../../desktop/src/app-navigation-protocol.js'
 import { AppRuntimeContext } from '../runtime.js'
 import { getWritingEntry, listDramas } from '../dramas/api.js'
 import type { DramaSummary } from '../dramas/api.js'
@@ -33,10 +34,17 @@ import { DramaLanguageDialog } from './DramaLanguageDialog.js'
 import { PiChat } from '../agent/PiChat.js'
 import { Toaster } from './ui/sonner.js'
 import { AccountMenu } from './AccountMenu.js'
+import { DesktopUpdateButton } from './DesktopUpdateButton.js'
 import { WorkspaceLoading } from './WorkspaceLoading.js'
 import { useMinimumLoading, type WorkspaceLoadingTiming } from './useMinimumLoading.js'
 import { StageEditorErrorBoundary } from '../stage/StageEditorErrorBoundary.js'
 import { WritingStartView } from '../views/WritingStartView.js'
+
+declare global {
+  interface Window {
+    dreamloomAppNavigation?: AppNavigation
+  }
+}
 
 const StageEditorView = lazy(() => import('../views/StageEditorView.js').then((module) => ({
   default: module.StageEditorView,
@@ -125,6 +133,11 @@ export function AppShell({ onSelectDrama, stageLoadingTiming }: {
   const [languageTarget, setLanguageTarget] = useState<Pick<DramaSummary, 'id' | 'primaryLanguage'> | null>(null)
   const [stageChatLauncher, setStageChatLauncher] = useState<HTMLDivElement | null>(null)
   const desktopStage = route.name === 'stageEditor' && Boolean(window.dreamloomCamera)
+  const openSettingsFromMenu = useEffectEvent(() => navigate({ name: 'settings' }))
+  useEffect(
+    () => window.dreamloomAppNavigation?.onOpenSettings(() => openSettingsFromMenu()),
+    [],
+  )
   useEffect(() => window.dreamloomCamera?.onOpenProductionStage(({ dramaId: targetDrama, sceneId, episodeId, scriptSceneId, rollId }) => {
     if (targetDrama !== dramaId) return
     location.hash = buildHash({
@@ -294,6 +307,7 @@ export function AppShell({ onSelectDrama, stageLoadingTiming }: {
 
         <div className="mt-auto flex w-full flex-col items-center gap-2">
           {desktopStage && <div ref={setStageChatLauncher} />}
+          <DesktopUpdateButton />
           <div className="flex w-full justify-center border-t border-sidebar-border pt-4">
             <AccountMenu onOpenSettings={() => navigate({ name: 'settings' })} />
           </div>

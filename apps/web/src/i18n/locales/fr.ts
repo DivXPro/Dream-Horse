@@ -65,6 +65,13 @@ export const fr: typeof zhCN = {
       stageNotFound: 'Scène de studio introuvable',
       backToStageLibrary: 'Retour à la bibliothèque commune de scènes',
     },
+    update: {
+      download: 'Télécharger la mise à jour {{version}}',
+      downloading: 'Téléchargement de la mise à jour {{version}}',
+      openInstaller: 'Ouvrir le programme d’installation {{version}}',
+      downloadFailed: 'Échec du téléchargement de la mise à jour. Cliquez pour réessayer.',
+      openFailed: 'Impossible d’ouvrir le programme d’installation. Cliquez pour réessayer.',
+    },
     account: {
       menuLabel: 'Menu du compte de {{name}}',
       signedIn: 'Session ouverte',

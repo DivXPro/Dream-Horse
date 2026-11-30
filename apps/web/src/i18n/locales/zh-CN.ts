@@ -63,6 +63,13 @@ export const zhCN = {
       stageNotFound: '摄影棚场景不存在',
       backToStageLibrary: '返回全局场景库',
     },
+    update: {
+      download: '下载更新 {{version}}',
+      downloading: '正在下载更新 {{version}}',
+      openInstaller: '打开 {{version}} 安装包',
+      downloadFailed: '更新下载失败，请点击重试。',
+      openFailed: '无法打开安装包，请点击重试。',
+    },
     account: {
       menuLabel: '{{name}} 账户菜单',
       signedIn: '已登录',

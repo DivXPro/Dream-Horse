@@ -65,6 +65,13 @@ export const ko: typeof zhCN = {
       stageNotFound: '스튜디오 장면을 찾을 수 없습니다',
       backToStageLibrary: '전체 장면 라이브러리로 돌아가기',
     },
+    update: {
+      download: '{{version}} 업데이트 다운로드',
+      downloading: '{{version}} 업데이트 다운로드 중',
+      openInstaller: '{{version}} 설치 프로그램 열기',
+      downloadFailed: '업데이트를 다운로드하지 못했습니다. 클릭하여 다시 시도하세요.',
+      openFailed: '설치 프로그램을 열지 못했습니다. 클릭하여 다시 시도하세요.',
+    },
     account: {
       menuLabel: '{{name}} 계정 메뉴',
       signedIn: '로그인됨',

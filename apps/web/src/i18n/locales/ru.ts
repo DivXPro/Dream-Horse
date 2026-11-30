@@ -70,6 +70,13 @@ export const ru: typeof zhCN = {
       stageNotFound: 'Сцена студии не найдена',
       backToStageLibrary: 'К глобальной библиотеке сцен',
     },
+    update: {
+      download: 'Скачать обновление {{version}}',
+      downloading: 'Загрузка обновления {{version}}',
+      openInstaller: 'Открыть установщик {{version}}',
+      downloadFailed: 'Не удалось скачать обновление. Нажмите, чтобы повторить попытку.',
+      openFailed: 'Не удалось открыть установщик. Нажмите, чтобы повторить попытку.',
+    },
     account: {
       menuLabel: 'Меню аккаунта {{name}}',
       signedIn: 'Вы вошли',

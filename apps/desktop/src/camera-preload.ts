@@ -1,7 +1,9 @@
 import { contextBridge, ipcRenderer } from 'electron'
 import { parseCameraAgentResult } from '@dreamloom/script-core/camera-agent'
 import { cameraAgentFailureCode, cameraChannels, parseCameraAgentRequest, parseCameraCommand, parseProductionStageNavigation, type CameraIpc } from './camera-protocol.js'
+import { appNavigationChannels, type AppNavigation } from './app-navigation-protocol.js'
 import { windowChromeChannels, type WindowChrome } from './window-chrome-protocol.js'
+import { updateChannels, type DesktopUpdate, type DesktopUpdateState } from './update-protocol.js'
 
 const api: CameraIpc = {
   loadScene: (address) => ipcRenderer.invoke(cameraChannels.loadScene, address),
@@ -60,6 +62,25 @@ const api: CameraIpc = {
 
 if (process.isMainFrame) {
   contextBridge.exposeInMainWorld('dreamloomCamera', api)
+  const navigation: AppNavigation = {
+    onOpenSettings(listener) {
+      const receive = () => listener()
+      ipcRenderer.on(appNavigationChannels.openSettings, receive)
+      return () => ipcRenderer.removeListener(appNavigationChannels.openSettings, receive)
+    },
+  }
+  contextBridge.exposeInMainWorld('dreamloomAppNavigation', navigation)
+  const updates: DesktopUpdate = {
+    getState: () => ipcRenderer.invoke(updateChannels.getState),
+    download: () => ipcRenderer.invoke(updateChannels.download),
+    openInstaller: () => ipcRenderer.invoke(updateChannels.openInstaller),
+    onState(listener) {
+      const receive = (_event: Electron.IpcRendererEvent, state: DesktopUpdateState) => listener(state)
+      ipcRenderer.on(updateChannels.state, receive)
+      return () => ipcRenderer.removeListener(updateChannels.state, receive)
+    },
+  }
+  contextBridge.exposeInMainWorld('dreamloomUpdate', updates)
   if (process.platform === 'win32') {
     const windowChrome: WindowChrome = {
       listMenu: () => ipcRenderer.invoke(windowChromeChannels.listMenu),

@@ -1,15 +1,7 @@
 # DreamHorse 桌面端发布检查单(runbook)
 
-本文档是桌面版(Electron)首个**手动下载**发行版的发布 runbook:发布前门禁、
-发布流程、回滚步骤、首版已知限制,以及用户数据/备份说明。构建、签名与 CI
-细节见 [desktop-packaging.md](desktop-packaging.md);实现历程见
-`.superpowers/sdd/2026-11-07-desktop-release/`。
-
-> **首版范围声明**:这是第一个桌面版本。它是「手动下载安装包」形态。自动更新
-> 代码(electron-updater,Task 10)已随本版激活,但**保持 OFF 状态对外**:
-> 它被「真实上一版升级验收」门禁阻塞——首版不存在旧桌面包,客户端检查不到
-> 任何更新元数据;该验收在本版发布后、下一版开发前完成并记录,通过前任何
-> 对外表述不得暗示本版支持自动更新或「所有 Provider 桌面可用」。
+本文档涵盖桌面版的发布验收、发布、回滚和数据备份。
+构建、签名和在线更新见 [desktop-packaging.md](desktop-packaging.md)。
 
 ## 1. 发布前门禁(全部通过才可打 tag)
 
@@ -37,12 +29,11 @@
       全量测试 + packaged E2E。**重点观察首个 Windows job**——本分支是
       第一次跑 `windows-latest` job,签名 secrets、NSIS 打包与启动冒烟都有
       首跑风险;如失败,按 desktop-packaging.md「故障排查」处理后再合。
-- [ ] **latest-mac.yml 双 arch 已合并**(Critical 门禁):electron-builder
-      在 mac 上不区分 arch 命名,两个 mac job 各产出一份只引用本 arch zip
-      的 `latest-mac.yml`;release job 已按 slug 分目录下载并合并 files[]
-      (CI 内嵌自动断言,缺任一 arch 即失败)。**发布前人工复核** Release
-      资产中的 `latest-mac.yml` 同时列出 `-mac-arm64.zip` 与 `-mac-x64.zip`
-      并留痕;只列出一个 = 另一 arch 的 Mac 会被提供错误架构的包,禁止发布。
+- [ ] **在线更新附件齐全**。公开下载仓库的正式 Release 使用对应 tag。确认三种安装包
+      的名称与版本、系统和架构匹配，并在 GitHub Release API 中确认附件大小与 SHA-256。
+      对支持在线更新的上一版，验证头像上方提示、进度环和打开安装包的流程，安装后确认
+      剧目、资产和设置可用。CI 发布时另复核旧客户端使用的 `latest-mac.yml` 同时覆盖两种
+      macOS 架构。
 - [ ] **OCR 运行时资产已发布**(Task 9):`ocr-runtime-v1` Release 可访问
       (`curl -fsSL .../releases/download/ocr-runtime-v1/manifest.json`),且
       manifest `assets` 含 `win32-x64` 键。**macOS 不发布也不下载** tesseract
@@ -68,12 +59,8 @@
    全部成功后,`release` job 汇总产物创建/更新 **GitHub Release**。
 3. **产物落点**:GitHub Release 资产,命名
    `DreamHorse-<version>-mac-arm64.dmg` / `-mac-x64.dmg` /
-   `-win-x64.exe`(NSIS)+ 各平台 zip、`SHA256SUMS-*.txt`,以及 updater
-   元数据 `latest-mac.yml`(mac,含 blockmap)与 `latest.yml`(Windows)。
-   元数据只由正式 tag 构建经 CI 上传(tag-only 步骤),PR/未签名构建的
-   `release/latest-*.yml` 不得外传(机制见 desktop-packaging.md「自动更新」)。
-   `latest-mac.yml` 由 release job 合并两个 mac job 的同名文件而成,
-   files[] 必须同时含 arm64 与 x64 的 zip(见第 1 节门禁)。
+   `-win-x64.exe`(NSIS)，以及 macOS ZIP 和 `SHA256SUMS-*.txt`。
+   正式 tag 的 CI 发布另附旧客户端使用的 `latest-mac.yml` 和 `latest.yml`。
 4. **发布记录**(每次发布填写,发布文件本身不入 Git):
 
    | 项 | 值 |
@@ -112,15 +99,11 @@
      `app.db` 可能被写入新格式,低版本 App 打不开。只回滚安装包,不要回滚
      数据目录;若必须恢复旧数据,只能用**旧版本 App + 当时的整目录备份**。
 
-## 4. 首版已知限制(对外明示,不写营销话术)
+## 4. 桌面版已知限制
 
-- **自动更新保持 OFF(门禁未过)**:updater 代码已内置(Task 10),但首个
-  版本**不对外开放自动更新**——更新仍 = 下载新安装包重装。只有在「安装上一
-  正式版 → 升到新版 → 数据迁移、Provider 设置、剧目与资产全部可用,且签名
-  无效更新包被拒绝安装」的**真实上一版升级验收**通过并记录后,才可在后续
-  版本中宣称支持自动更新。验收未过前,Release notes 与对外物料不得提及
-  自动更新;测试/排查可用 `DREAMLOOM_DISABLE_AUTO_UPDATE=1` 彻底关闭
-  updater(不注册监听、不发网络请求)。
+- **在线更新**。下载校验通过后，用户点击头像上方的按钮打开安装包并完成安装。
+  已发布的 `v0.2.1` 用户需从公开 Release 首次安装带在线更新功能的版本。
+  测试或排查可用 `DREAMLOOM_DISABLE_AUTO_UPDATE=1` 关闭检查。
 - **OCR(扫描版/图片型 PDF)**:文本型 PDF 仍直接解析文字层;扫描版按平台走
   以下链路,失败时返回明确错误码,App 其余功能不受影响、可继续使用:
   - **macOS**:系统 Vision 内置(随包编译为 `vision-ocr` helper,经

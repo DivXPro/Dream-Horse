@@ -15,6 +15,7 @@ import {
   renameDrama,
 } from '../dramas/api.js'
 import { initI18n } from '../i18n/index.js'
+import type { DesktopUpdateState } from '../../../desktop/src/update-protocol.js'
 
 vi.mock('../dramas/api.js', async (importOriginal) => ({
   ...await importOriginal<typeof import('../dramas/api.js')>(),
@@ -36,6 +37,63 @@ beforeEach(async () => {
   vi.mocked(listDramas).mockResolvedValue([drama])
   vi.mocked(getWritingEntry).mockResolvedValue(null)
   vi.mocked(createDrama).mockReset()
+})
+
+test('shows the desktop update above the avatar and tracks the download', async () => {
+  let emit: (state: DesktopUpdateState) => void = () => {}
+  const download = vi.fn(async () => {})
+  const openInstaller = vi.fn(async () => {})
+  const unsubscribe = vi.fn()
+  window.dreamloomUpdate = {
+    getState: async () => ({ status: 'available', version: '0.2.2' }),
+    download,
+    openInstaller,
+    onState: (listener) => { emit = listener; return unsubscribe },
+  }
+  const app = render(<AppShell />)
+  try {
+    const update = await screen.findByRole('button', { name: '下载更新 0.2.2' })
+    const avatar = screen.getByTestId('account-menu-trigger')
+    expect(update.compareDocumentPosition(avatar) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    fireEvent.click(update)
+    expect(download).toHaveBeenCalledOnce()
+
+    act(() => emit({ status: 'downloading', version: '0.2.2', percent: 42 }))
+    const progress = screen.getByRole('progressbar', { name: '正在下载更新 0.2.2' })
+    expect(progress).toHaveAttribute('aria-valuenow', '42')
+    expect(progress).toHaveTextContent('42%')
+
+    act(() => emit({ status: 'ready', version: '0.2.2' }))
+    fireEvent.click(screen.getByRole('button', { name: '打开 0.2.2 安装包' }))
+    expect(openInstaller).toHaveBeenCalledOnce()
+    expect(download).toHaveBeenCalledOnce()
+  } finally {
+    app.unmount()
+    delete window.dreamloomUpdate
+  }
+  expect(unsubscribe).toHaveBeenCalledOnce()
+})
+
+test('opens settings when the native application menu requests it', async () => {
+  let openSettings = () => {}
+  const unsubscribe = vi.fn()
+  const onOpenSettings = vi.fn((listener: () => void) => {
+    openSettings = listener
+    return unsubscribe
+  })
+  window.dreamloomAppNavigation = {
+    onOpenSettings,
+  }
+  const app = render(<AppShell />)
+  try {
+    await waitFor(() => expect(onOpenSettings).toHaveBeenCalledOnce())
+    act(() => openSettings())
+    await waitFor(() => expect(location.hash).toBe('#/settings'))
+  } finally {
+    app.unmount()
+    delete window.dreamloomAppNavigation
+  }
+  expect(unsubscribe).toHaveBeenCalledOnce()
 })
 
 test('新建剧目默认剧集，选择电影后携带形态创建并进入创作起点', async () => {

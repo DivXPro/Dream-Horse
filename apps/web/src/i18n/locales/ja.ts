@@ -70,6 +70,13 @@ export const ja: typeof zhCN = {
       stageNotFound: 'スタジオシーンが見つかりません',
       backToStageLibrary: 'グローバルステージ一覧へ戻る',
     },
+    update: {
+      download: '更新 {{version}} をダウンロード',
+      downloading: '更新 {{version}} をダウンロード中',
+      openInstaller: '{{version}} のインストーラーを開く',
+      downloadFailed: '更新をダウンロードできませんでした。クリックして再試行してください。',
+      openFailed: 'インストーラーを開けませんでした。クリックして再試行してください。',
+    },
     account: {
       menuLabel: '{{name}} のアカウントメニュー',
       signedIn: 'ログイン中',

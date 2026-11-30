@@ -2,9 +2,7 @@ appId: com.dreamloom.app
 productName: DreamHorse
 artifactName: ${productName}-${version}-${os}-${arch}.${ext}
 
-# electron-updater 通道:存在 publish 配置时,signed 构建会随产物一起生成
-# latest-mac.yml / latest.yml 等元数据(发布动作由 CI 的 --publish never /
-# release job 控制,见 docs/desktop-packaging.md「自动更新」)。
+# CI 使用此配置为旧客户端生成 latest-mac.yml 和 latest.yml。
 publish:
   provider: github
   owner: DivXPro

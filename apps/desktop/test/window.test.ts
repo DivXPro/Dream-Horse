@@ -35,6 +35,7 @@ const mocks = vi.hoisted(() => {
     shell: { openExternal: vi.fn(() => Promise.resolve()) },
     nativeTheme: { shouldUseDarkColors: false, themeSource: 'system', on: vi.fn(), off: vi.fn() },
     menu: { getApplicationMenu: vi.fn() },
+    attachDesktopUpdates: vi.fn(),
   }
 })
 
@@ -46,6 +47,7 @@ vi.mock('electron', () => ({
 }))
 
 vi.mock('../src/camera-ipc.js', () => ({ attachCameraIpc: vi.fn() }))
+vi.mock('../src/updater.js', () => ({ attachDesktopUpdates: mocks.attachDesktopUpdates }))
 
 import { createMainWindow } from '../src/window.js'
 import type { DesktopRuntime } from '../src/runtime.js'
@@ -122,6 +124,7 @@ describe('createMainWindow', () => {
       preload: expect.stringMatching(/camera-preload\.cjs$/),
     })
     expect(lastWindowFake()!.loadURL).toHaveBeenCalledWith(runtime.origin)
+    expect(mocks.attachDesktopUpdates).toHaveBeenCalledWith(lastWindowFake(), runtime.origin)
   })
 
   it('injects the local token only for requests under runtime.origin', async () => {

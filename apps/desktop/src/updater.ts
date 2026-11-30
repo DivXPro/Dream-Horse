@@ -1,63 +1,104 @@
-import { BrowserWindow, app, dialog } from 'electron'
-import { autoUpdater, type UpdateInfo } from 'electron-updater'
+import { app, shell, type BrowserWindow, type IpcMainInvokeEvent, type WebContents } from 'electron'
+import { checkForReleaseUpdate, downloadReleaseInstaller, type ReleaseInstaller, type ReleaseUpdateCheck } from './release-update.js'
+import { updateChannels, type DesktopUpdateState } from './update-protocol.js'
 
-const CONFIRM_RESTART = 0
+const idle: DesktopUpdateState = { status: 'idle' }
+const windows = new Set<WebContents>()
+let state: DesktopUpdateState = idle
+let candidate: ReleaseInstaller | null = null
+let installerPath: string | null = null
+let checked = false
+let pendingCheck: Promise<ReleaseUpdateCheck> | null = null
+let opening = false
 
-/**
- * 启动 electron-updater 自动更新。
- *
- * 仅在「已打包」且未设置 DREAMLOOM_DISABLE_AUTO_UPDATE=1 时生效;
- * 开发模式与显式禁用均整体 no-op(不注册监听、不发网络请求)。
- *
- * 安全约定:绝不自动退出正在写作的 App——autoInstallOnAppQuit 恒为 false,
- * 下载完成的更新只在用户于对话框中确认「立即重启安装」后才经
- * autoUpdater.quitAndInstall() 安装。任何 updater 错误只记录,不影响启动与使用。
- */
-export function startAutoUpdates(win: BrowserWindow | null): void {
-  if (!app.isPackaged) return
-  if (process.env.DREAMLOOM_DISABLE_AUTO_UPDATE === '1') return
-
-  autoUpdater.autoDownload = true
-  // 永不随退出自动安装:下载完成后必须由用户在对话框中显式确认。
-  autoUpdater.autoInstallOnAppQuit = false
-
-  autoUpdater.on('update-available', (info: UpdateInfo) => {
-    console.log(`[updater] update available: ${info.version}`)
-  })
-
-  autoUpdater.on('update-downloaded', (info: UpdateInfo) => {
-    console.log(`[updater] update downloaded: ${info.version}`)
-    // 窗口可能已在下载完成后、弹窗前销毁:拒绝必须收口,保持「updater
-    // 错误只记录、不影响使用」的约定。
-    void promptInstallRestart(win, info.version).catch((err: unknown) => {
-      console.error('[updater] promptInstallRestart failed:', err)
-    })
-  })
-
-  autoUpdater.on('error', (err: Error) => {
-    console.error('[updater] error:', err)
-  })
-
-  void autoUpdater.checkForUpdates().catch((err: unknown) => {
-    console.error('[updater] checkForUpdates failed:', err)
-  })
+export function desktopUpdatesEnabled(): boolean {
+  return app.isPackaged && process.env.DREAMLOOM_DISABLE_AUTO_UPDATE !== '1'
 }
 
-async function promptInstallRestart(win: BrowserWindow | null, version: string): Promise<void> {
-  const options = {
-    type: 'info' as const,
-    title: '发现新版本',
-    message: `梦马 ${version} 已下载完成`,
-    detail: '立即重启安装更新,或稍后手动重启。',
-    buttons: ['立即重启安装', '稍后'],
-    defaultId: CONFIRM_RESTART,
-    cancelId: 1,
-    noLink: true,
+function updateState(next: DesktopUpdateState) {
+  state = next
+  for (const contents of windows) {
+    if (!contents.isDestroyed()) contents.send(updateChannels.state, next)
   }
-  const { response } = win
-    ? await dialog.showMessageBox(win, options)
-    : await dialog.showMessageBox(options)
-  if (response === CONFIRM_RESTART) {
-    autoUpdater.quitAndInstall()
+}
+
+function showAvailableUpdate() {
+  installerPath = null
+  updateState(candidate ? { status: 'available', version: candidate.version } : idle)
+}
+
+export function checkForUpdates(): Promise<ReleaseUpdateCheck> {
+  if (pendingCheck) return pendingCheck
+  checked = true
+  pendingCheck = checkForReleaseUpdate(app.getVersion()).then((result) => {
+    const release = result.status === 'available' ? result.installer : null
+    if (release?.url !== candidate?.url || release?.sha256 !== candidate?.sha256 || release?.size !== candidate?.size) {
+      candidate = release
+      if (state.status !== 'downloading') showAvailableUpdate()
+    }
+    return result
+  }).finally(() => { pendingCheck = null })
+  return pendingCheck
+}
+
+async function download() {
+  if (state.status !== 'available' || !candidate) return
+  const release = candidate
+  const { version } = release
+  updateState({ status: 'downloading', version, percent: 0 })
+  try {
+    const path = await downloadReleaseInstaller(release, app.getPath('temp'), (percent) => {
+      updateState({ status: 'downloading', version, percent })
+    })
+    if (candidate === release) {
+      installerPath = path
+      updateState({ status: 'ready', version })
+    } else {
+      showAvailableUpdate()
+    }
+  } catch (error) {
+    showAvailableUpdate()
+    throw error
   }
+}
+
+async function openInstaller() {
+  if (state.status !== 'ready' || !installerPath || opening) return
+  opening = true
+  try {
+    const error = await shell.openPath(installerPath)
+    if (error) throw new Error(error)
+  } finally {
+    opening = false
+  }
+}
+
+export function attachDesktopUpdates(win: BrowserWindow, origin: string): void {
+  const { webContents } = win
+  const enabled = desktopUpdatesEnabled()
+  function requireMainFrame(event: IpcMainInvokeEvent) {
+    const frame = event.senderFrame
+    if (event.sender !== webContents || frame?.parent !== null || URL.parse(frame.url)?.origin !== origin) {
+      throw new Error('Unknown desktop update renderer')
+    }
+  }
+
+  webContents.ipc.handle(updateChannels.getState, (event) => {
+    requireMainFrame(event)
+    return enabled ? state : idle
+  })
+  if (!enabled) return
+
+  webContents.ipc.handle(updateChannels.download, (event) => {
+    requireMainFrame(event)
+    return download()
+  })
+  webContents.ipc.handle(updateChannels.openInstaller, (event) => {
+    requireMainFrame(event)
+    return openInstaller()
+  })
+  windows.add(webContents)
+  win.once('closed', () => windows.delete(webContents))
+
+  if (!checked) void checkForUpdates().catch((error: unknown) => console.error('[updater] Release check failed:', error))
 }

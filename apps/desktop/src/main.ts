@@ -4,7 +4,6 @@ import { installApplicationMenu } from './application-menu.js'
 import { bindCameraAgentSession, disposeCameraWindow } from './camera-ipc.js'
 import { configureDesktopIdentity, resolveDesktopPaths } from './paths.js'
 import { startDesktopRuntime, type DesktopRuntime } from './runtime.js'
-import { startAutoUpdates } from './updater.js'
 import { createMainWindow, createStartupWindow } from './window.js'
 
 let mainWindow: BrowserWindow | null = null
@@ -122,12 +121,6 @@ export async function bootstrap(): Promise<void> {
     runtime = await resolveRuntime()
     if (mainWindow.isDestroyed()) return
     mainWindow = await createMainWindow(runtime, mainWindow)
-    try {
-      startAutoUpdates(mainWindow)
-    } catch (err) {
-      // updater 故障永不阻塞/破坏启动。
-      console.error('[updater] startAutoUpdates failed:', err)
-    }
   } catch (err) {
     dialog.showErrorBox('梦马启动失败', err instanceof Error ? err.message : String(err))
     app.exit(1)

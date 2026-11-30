@@ -46,7 +46,6 @@ const mocks = vi.hoisted(() => {
       webDistDir: '/mock/web-dist',
     })),
     disposeCameraWindow: vi.fn<() => Promise<void> | undefined>(),
-    startAutoUpdates: vi.fn(),
   }
 })
 
@@ -61,7 +60,6 @@ vi.mock('../src/runtime.js', () => ({ startDesktopRuntime: mocks.startDesktopRun
 vi.mock('../src/paths.js', () => ({ resolveDesktopPaths: mocks.resolveDesktopPaths }))
 vi.mock('../src/application-menu.js', () => ({ installApplicationMenu: vi.fn() }))
 vi.mock('../src/camera-ipc.js', () => ({ disposeCameraWindow: mocks.disposeCameraWindow }))
-vi.mock('../src/updater.js', () => ({ startAutoUpdates: mocks.startAutoUpdates }))
 
 import type { DesktopRuntime, StartDesktopRuntimeOptions } from '../src/runtime.js'
 
@@ -104,8 +102,6 @@ describe('bootstrap single-instance semantics', () => {
     expect(mocks.createStartupWindow).toHaveBeenCalledBefore(mocks.startDesktopRuntime)
     expect(mocks.createMainWindow).toHaveBeenCalledWith(mocks.embeddedRuntime, mocks.win)
     expect(mocks.resolveDesktopPaths).toHaveBeenCalledWith(mocks.app)
-    expect(mocks.startAutoUpdates).toHaveBeenCalledTimes(1)
-    expect(mocks.startAutoUpdates).toHaveBeenCalledWith(mocks.win)
   })
 
   it('opts into an Electron utility process when requested', async () => {

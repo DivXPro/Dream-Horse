@@ -65,6 +65,13 @@ export const es: typeof zhCN = {
       stageNotFound: 'No se encontró la escena del estudio',
       backToStageLibrary: 'Volver a la biblioteca general de escenas',
     },
+    update: {
+      download: 'Descargar actualización {{version}}',
+      downloading: 'Descargando actualización {{version}}',
+      openInstaller: 'Abrir instalador de {{version}}',
+      downloadFailed: 'No se pudo descargar la actualización. Haz clic para volver a intentarlo.',
+      openFailed: 'No se pudo abrir el instalador. Haz clic para volver a intentarlo.',
+    },
     account: {
       menuLabel: 'Menú de la cuenta de {{name}}',
       signedIn: 'Sesión iniciada',

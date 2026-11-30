@@ -67,6 +67,13 @@ export const en: typeof zhCN = {
       stageNotFound: 'Studio scene not found',
       backToStageLibrary: 'Back to the global scene library',
     },
+    update: {
+      download: 'Download update {{version}}',
+      downloading: 'Downloading update {{version}}',
+      openInstaller: 'Open {{version}} installer',
+      downloadFailed: 'The update could not be downloaded. Click to retry.',
+      openFailed: 'The installer could not be opened. Click to retry.',
+    },
     account: {
       menuLabel: '{{name}} account menu',
       signedIn: 'Signed in',
