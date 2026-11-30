@@ -3,35 +3,98 @@ import { afterEach, expect, it, vi } from 'vitest'
 import { createSettingsMenuItem, installApplicationMenu } from '../src/application-menu.js'
 import { appNavigationChannels } from '../src/app-navigation-protocol.js'
 
-const { buildFromTemplate, check, showMessageBox } = vi.hoisted(() => ({
+const { buildFromTemplate, check, showMessageBox, state } = vi.hoisted(() => ({
   buildFromTemplate: vi.fn<(items: MenuItemConstructorOptions[]) => unknown>(),
   check: vi.fn(),
   showMessageBox: vi.fn(),
+  state: { locale: 'zh-CN', name: 'DreamHorse' },
 }))
 vi.mock('electron', () => ({
-  app: { isPackaged: true, getLocale: () => 'zh-CN', getVersion: () => '0.2.1' },
+  app: {
+    isPackaged: true,
+    getLocale: () => state.locale,
+    getName: () => state.name,
+    getVersion: () => '0.2.1',
+  },
   dialog: { showMessageBox },
   Menu: { getApplicationMenu: () => null, buildFromTemplate, setApplicationMenu: vi.fn() },
 }))
-vi.mock('../src/camera-ipc.js', () => ({ createCameraMenuItem: () => ({ label: 'Camera Studio' }) }))
+vi.mock('../src/camera-ipc.js', () => ({
+  createCameraMenuItem: (copy: { title: string }) => ({ label: copy.title }),
+}))
+vi.mock('../src/hold-to-quit.js', () => ({ loadHoldToQuitHelper: vi.fn() }))
 vi.mock('../src/release-update.js', () => ({ checkForReleaseUpdate: check }))
 afterEach(() => {
   vi.clearAllMocks()
+  state.locale = 'zh-CN'
+  state.name = 'DreamHorse'
   vi.unstubAllGlobals()
   vi.unstubAllEnvs()
 })
 
+function topLevelMenuItems(): MenuItemConstructorOptions[] {
+  return buildFromTemplate.mock.lastCall![0]
+}
+
+function submenuItems(role: NonNullable<MenuItemConstructorOptions['role']>): MenuItemConstructorOptions[] {
+  const item = topLevelMenuItems().find((candidate) => candidate.role === role)
+  return item?.submenu as MenuItemConstructorOptions[]
+}
+
+function labels(items: MenuItemConstructorOptions[]): string[] {
+  return items.flatMap((item) => [
+    ...(item.label ? [item.label] : []),
+    ...(Array.isArray(item.submenu) ? labels(item.submenu) : []),
+  ])
+}
+
 it.each(['win32', 'linux'])('binds Ctrl+Q to the native File > Quit command on %s', (platform) => {
   vi.stubGlobal('process', Object.create(process, { platform: { value: platform } }))
   installApplicationMenu()
-  const menu = buildFromTemplate.mock.lastCall![0]
-  const fileMenu = menu.find((item) => item.role === 'fileMenu')?.submenu as MenuItemConstructorOptions[]
+  const fileMenu = submenuItems('fileMenu')
   expect(fileMenu).toContainEqual({
-    role: 'quit', accelerator: 'Ctrl+Q',
+    role: 'quit', label: '退出', accelerator: 'Ctrl+Q',
   })
   expect(fileMenu).toContainEqual(expect.objectContaining({
     id: 'settings', label: '设置…', accelerator: 'CmdOrCtrl+,',
   }))
+})
+
+it('localizes every native macOS menu label in Chinese', () => {
+  vi.stubGlobal('process', Object.create(process, { platform: { value: 'darwin' } }))
+  installApplicationMenu()
+
+  expect(labels(submenuItems('appMenu'))).toEqual([
+    '关于梦马', '检查更新', '设置…', '服务', '隐藏梦马', '隐藏其他', '全部显示', '退出梦马 (⌘Q · 1s)',
+  ])
+  expect(topLevelMenuItems()).toContainEqual(expect.objectContaining({ role: 'fileMenu', label: '文件' }))
+  expect(topLevelMenuItems()).toContainEqual(expect.objectContaining({ role: 'editMenu', label: '编辑' }))
+  expect(topLevelMenuItems()).toContainEqual(expect.objectContaining({ role: 'viewMenu', label: '视图' }))
+  expect(topLevelMenuItems()).toContainEqual(expect.objectContaining({ role: 'windowMenu', label: '窗口' }))
+  expect(topLevelMenuItems()).toContainEqual(expect.objectContaining({ label: '摄影棚' }))
+  expect(labels(submenuItems('fileMenu'))).toEqual(['关闭窗口'])
+  expect(labels(submenuItems('editMenu'))).toEqual(expect.arrayContaining([
+    '撤销', '重做', '剪切', '复制', '粘贴', '粘贴并匹配样式', '删除', '全选',
+    '替换', '显示替换', '智能引号', '智能破折号', '文本替换', '语音', '开始朗读', '停止朗读',
+  ]))
+  expect(labels(submenuItems('viewMenu'))).toEqual([
+    '重新加载', '强制重新加载', '开发者工具', '实际大小', '放大', '缩小', '切换全屏',
+  ])
+  expect(labels(submenuItems('windowMenu'))).toEqual(['最小化', '缩放', '全部置于顶层'])
+})
+
+it('keeps the native menu labels in English outside Chinese locales', () => {
+  state.locale = 'en-US'
+  vi.stubGlobal('process', Object.create(process, { platform: { value: 'darwin' } }))
+  installApplicationMenu()
+
+  expect(labels(submenuItems('appMenu'))).toEqual([
+    'About DreamHorse', 'Check for Updates', 'Settings…', 'Services', 'Hide DreamHorse', 'Hide Others',
+    'Show All', 'Quit DreamHorse (⌘Q · 1s)',
+  ])
+  expect(labels(submenuItems('editMenu'))).toEqual(expect.arrayContaining(['Undo', 'Redo', 'Paste and Match Style']))
+  expect(labels(submenuItems('viewMenu'))).toEqual(expect.arrayContaining(['Reload', 'Zoom In', 'Toggle Full Screen']))
+  expect(labels(submenuItems('windowMenu'))).toEqual(['Minimize', 'Zoom', 'Bring All to Front'])
 })
 
 it('opens settings in the window that invoked the native menu', () => {

@@ -512,7 +512,14 @@ export function attachCameraIpc(win: BrowserWindow, runtime: DesktopRuntime) {
   })
 }
 
-export function createCameraMenuItem() {
+export type CameraMenuItemCopy = {
+  title: string
+  closeScene: string
+  exportImage: string
+  exportVideo: string
+}
+
+export function createCameraMenuItem(copy: CameraMenuItemCopy) {
   // Native commands only address the active scene in the focused window.
   function action(command: CameraCommand) {
     return (_item: MenuItem, win?: BaseWindow) => {
@@ -523,11 +530,11 @@ export function createCameraMenuItem() {
   }
   return new MenuItem({
     id: 'camera-studio',
-    label: 'Camera Studio',
+    label: copy.title,
     submenu: [
-      { id: 'camera-close', label: 'Close Scene', click: action({ type: 'close' }) },
-      { id: 'camera-export-image', label: 'Export Image…', click: action({ type: 'captureStill' }) },
-      { id: 'camera-export-video', label: 'Export Video…', click: action({ type: 'startVideo' }) },
+      { id: 'camera-close', label: copy.closeScene, click: action({ type: 'close' }) },
+      { id: 'camera-export-image', label: copy.exportImage, click: action({ type: 'captureStill' }) },
+      { id: 'camera-export-video', label: copy.exportVideo, click: action({ type: 'startVideo' }) },
       { type: 'separator' },
       { id: 'camera-locale-zh', label: '简体中文', click: action({ type: 'setLocale', locale: 'zh-CN' }) },
       { id: 'camera-locale-en', label: 'English', click: action({ type: 'setLocale', locale: 'en' }) },
