@@ -165,6 +165,7 @@ const TOOL_LABEL_KEYS: Record<string, string> = {
   upsert_worldbuilding_setting: 'agent.tool.upsertWorldbuildingSetting',
   delete_worldbuilding_setting: 'agent.tool.deleteWorldbuildingSetting',
   list_assets: 'agent.tool.listAssets',
+  read_asset_image: 'agent.tool.readAssetImage',
   list_image_providers: 'agent.tool.listImageProviders',
   generate_character_image: 'agent.tool.generateCharacterImage',
   generate_set_image: 'agent.tool.generateSetImage',

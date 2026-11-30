@@ -512,6 +512,7 @@ export const ko: typeof zhCN = {
       upsertWorldbuildingSetting: '세계관 설정 저장',
       deleteWorldbuildingSetting: '세계관 설정 삭제',
       listAssets: '에셋 목록 조회',
+      readAssetImage: '에셋 이미지 보기',
       listImageProviders: '이미지 제공업체 목록 조회',
       generateCharacterImage: '인물 이미지 생성',
       generateSetImage: '세트 이미지 생성',

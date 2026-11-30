@@ -4,6 +4,7 @@ const read = new Set([
   '/image-gen/providers', '/video-gen/providers',
   '/image-gen/jobs/:id', '/video-gen/jobs/:id',
   '/agent/asset-catalog',
+  '/agent/assets/:id',
   '/agent/sessions/:sessionId/messages',
   '/agent/sessions/:sessionId/attachments',
   '/agent/sessions/:sessionId/attachments/:attachmentId/content',

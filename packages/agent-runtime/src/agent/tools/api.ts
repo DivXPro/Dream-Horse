@@ -15,6 +15,7 @@ type ProviderCatalog<Capabilities = object> = {
 type Preference = { key: string; value: unknown }
 type AttachmentMetadata = { id: string; originalName: string; mimeType: string; sizeBytes: number; createdAt: number }
 type AttachmentContent = { originalName: string; mimeType: string; data: Buffer }
+export type AssetContent = { mimeType: string; data: Buffer }
 type GenerationJob = {
   id: string
   status: string
@@ -74,6 +75,7 @@ export interface AgentApi {
   getVideoJob(id: string): Promise<ApiResult<GenerationJob>>
   listAttachments(sessionId: string): Promise<ApiResult<AttachmentMetadata[]>>
   readAttachmentContent(sessionId: string, id: string, signal?: AbortSignal): Promise<ApiResult<AttachmentContent>>
+  readAssetContent(id: string, signal?: AbortSignal): Promise<ApiResult<AssetContent>>
 }
 
 /** 工具返回给模型的统一错误文案(模型拿着它自我纠正)。 */
@@ -223,6 +225,20 @@ export function createAgentApi(dramaId: string, fetchRoute: (path: string, init?
         value: {
           originalName: filename ? decodeURIComponent(filename) : '',
           mimeType: mimeType?.split(';', 1)[0] ?? 'application/octet-stream',
+          data: Buffer.from(await response.arrayBuffer()),
+        },
+      }
+    },
+    readAssetContent: async (id, signal) => {
+      const response = await fetchRoute(`${base}/agent/assets/${encodeURIComponent(id)}`, {
+        method: 'GET',
+        ...(signal ? { signal } : {}),
+      })
+      if (!response.ok) return failure(response)
+      return {
+        ok: true,
+        value: {
+          mimeType: response.headers.get('content-type')?.split(';', 1)[0] ?? 'application/octet-stream',
           data: Buffer.from(await response.arrayBuffer()),
         },
       }

@@ -508,6 +508,7 @@ export const zhCN = {
       upsertWorldbuildingSetting: '保存世界观',
       deleteWorldbuildingSetting: '删除世界观',
       listAssets: '查询资产',
+      readAssetImage: '查看资产原图',
       listImageProviders: '查询生图能力',
       generateCharacterImage: '生成角色形象',
       generateSetImage: '生成布景图片',

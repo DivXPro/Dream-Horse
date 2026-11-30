@@ -5,6 +5,7 @@ import { afterEach, describe, expect, test, vi } from 'vitest'
 import { eq } from 'drizzle-orm'
 import { simulateReadableStream } from 'ai'
 import { MockLanguageModelV3 } from 'ai/test'
+import { createOpenAILlmProvider } from '@dreamloom/agent-runtime/agent/llm/openai'
 import type { CameraAgentCapability, CameraAgentExecutor } from '@dreamloom/script-core'
 import { ImageGenService } from '../src/imagegen/service.js'
 import { VideoGenService } from '../src/videogen/service.js'
@@ -12,6 +13,7 @@ import { createServerRuntime, listenOptionsFromEnv, localCliEnv } from '../src/r
 import type { ServerRuntime } from '../src/runtime.js'
 import { dramaMembers } from '../src/db/schema.js'
 import { LOCAL_USER_ID } from '../src/identity.js'
+import { storeAsset } from '../src/storage/assets.js'
 import { registerTestDramas } from './fixtures/register-dramas.js'
 
 // createServerRuntime:把目录/Storage/Provider/buildServer 的装配从 CLI
@@ -395,6 +397,73 @@ describe('createServerRuntime:数据目录与存储', () => {
     }
     expect((await chat('after-close', editorId)).body).not.toContain('Browser stage')
   })
+})
+
+test('Agent chat sends the stored set image to the model and saves only tool metadata', async () => {
+  tmp = mkdtempSync(join(tmpdir(), 'dreamloom-runtime-'))
+  const rt = await runtime({ dataDir: join(tmp, 'data'), env: {} })
+  const dramaId = 'set-image-chat'
+  const base = `/api/dramas/${dramaId}/agent`
+  const png = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jF2QAAAAASUVORK5CYII='
+  await registerTestDramas(rt.app, [dramaId])
+  const { assetId } = await storeAsset({ db: rt.app.db, storage: rt.app.storage }, {
+    dramaId, type: 'set_image', mimeType: 'image/png', buffer: Buffer.from(png, 'base64'),
+  })
+  const requests: unknown[] = []
+  const provider = createOpenAILlmProvider({
+    apiKey: 'test',
+    baseUrl: 'https://model.example/v1',
+    fetch: async (_input, init) => {
+      requests.push(JSON.parse(String(init?.body)))
+      const readImage = requests.length === 1
+      const chunk = {
+        id: 'set-image',
+        object: 'chat.completion.chunk',
+        choices: [{
+          index: 0,
+          delta: readImage ? {
+            role: 'assistant',
+            tool_calls: [{
+              index: 0, id: 'read-set-image', type: 'function',
+              function: { name: 'read_asset_image', arguments: JSON.stringify({ assetId }) },
+            }],
+          } : { role: 'assistant', content: '看到了布景参考图。' },
+          finish_reason: readImage ? 'tool_calls' : 'stop',
+        }],
+      }
+      return new Response(`data: ${JSON.stringify(chunk)}\n\ndata: [DONE]\n\n`, {
+        headers: { 'content-type': 'text/event-stream' },
+      })
+    },
+  })
+  rt.app.agentLlm = { defaultProvider: provider.id, providers: new Map([[provider.id, provider]]) }
+  const { session } = (await rt.app.inject({ method: 'POST', url: `${base}/sessions`, payload: {} })).json()
+  const response = await rt.app.inject({
+    method: 'POST',
+    url: `${base}/chat`,
+    payload: {
+      sessionId: session.id,
+      messages: [{ id: 'read-reference', role: 'user', parts: [{ type: 'text', text: '查看布景参考图' }] }],
+    },
+  })
+
+  expect(response.statusCode).toBe(200)
+  expect(response.body).toContain('看到了布景参考图')
+  expect(response.body).not.toContain(png)
+  expect(requests).toHaveLength(2)
+  expect(requests[1]).toMatchObject({
+    messages: expect.arrayContaining([expect.objectContaining({
+      role: 'user',
+      content: expect.arrayContaining([expect.objectContaining({
+        type: 'image_url',
+        image_url: { url: `data:image/png;base64,${png}` },
+      })]),
+    })]),
+  })
+  const stored = await rt.app.inject({ url: `${base}/sessions/${session.id}/messages` })
+  expect(stored.statusCode).toBe(200)
+  expect(stored.body).toContain(assetId)
+  expect(stored.body).not.toContain(png)
 })
 
 describe('createServerRuntime:后台任务推进(job sweep)', () => {

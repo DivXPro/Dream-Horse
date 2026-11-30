@@ -512,6 +512,7 @@ export const fr: typeof zhCN = {
       upsertWorldbuildingSetting: 'Enregistrer l’élément d’univers',
       deleteWorldbuildingSetting: 'Supprimer l’élément d’univers',
       listAssets: 'Lister les médias',
+      readAssetImage: 'Afficher l’image du média',
       listImageProviders: 'Lister les fournisseurs d’images',
       generateCharacterImage: 'Générer une image de personnage',
       generateSetImage: 'Générer une image de décor',

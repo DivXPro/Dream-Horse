@@ -514,6 +514,7 @@ export const en: typeof zhCN = {
       upsertWorldbuildingSetting: 'Save worldbuilding setting',
       deleteWorldbuildingSetting: 'Delete worldbuilding setting',
       listAssets: 'List assets',
+      readAssetImage: 'View asset image',
       listImageProviders: 'List image providers',
       generateCharacterImage: 'Generate character image',
       generateSetImage: 'Generate set image',

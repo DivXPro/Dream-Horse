@@ -515,6 +515,7 @@ export const ja: typeof zhCN = {
       upsertWorldbuildingSetting: '世界観保存',
       deleteWorldbuildingSetting: '世界観削除',
       listAssets: 'アセット照会',
+      readAssetImage: 'アセット画像を表示',
       listImageProviders: '画像生成能力を照会',
       generateCharacterImage: 'キャラクター画像を生成',
       generateSetImage: 'セット画像を生成',

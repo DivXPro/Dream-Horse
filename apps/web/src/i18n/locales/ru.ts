@@ -515,6 +515,7 @@ export const ru: typeof zhCN = {
       upsertWorldbuildingSetting: 'Сохранить настройку мира',
       deleteWorldbuildingSetting: 'Удалить настройку мира',
       listAssets: 'Список материалов',
+      readAssetImage: 'Просмотреть изображение материала',
       listImageProviders: 'Возможности генерации изображений',
       generateCharacterImage: 'Сгенерировать образ персонажа',
       generateSetImage: 'Сгенерировать изображение декорации',

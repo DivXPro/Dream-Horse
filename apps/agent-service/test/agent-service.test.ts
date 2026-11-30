@@ -579,6 +579,22 @@ test('rejects missing, expired and out-of-scope delegation and prevents stale tr
   expect((await get(messagesUrl, token)).json().messages).toEqual([userMessage('first-condition')])
 })
 
+test('delegated asset reads return original image bytes within the granted drama', async () => {
+  const session = await createSession()
+  const scope = { dramaId: 'shared', userId: 'alice', sessionId: session.id }
+  const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jF2QAAAAASUVORK5CYII=', 'base64')
+  const { assetId } = await storeAsset({ db: system.db, storage: system.storage }, {
+    dramaId: scope.dramaId, type: 'set_image', mimeType: 'image/png', buffer: png,
+  })
+  const headers = { [AGENT_DELEGATION_HEADER]: sign('app-api', scope) }
+
+  const response = await system.inject({ url: `${drama}/agent/assets/${assetId}`, headers })
+  expect(response.statusCode).toBe(200)
+  expect(response.headers['content-type']).toBe('image/png')
+  expect(response.rawPayload).toEqual(png)
+  expect((await system.inject({ url: `/api/dramas/other/agent/assets/${assetId}`, headers })).statusCode).toBe(403)
+})
+
 function mcpRequest(path: string, method: string, params?: object, token?: string, headers?: HeadersInit) {
   return fetch(`${systemOrigin}${path}`, {
     method: 'POST',

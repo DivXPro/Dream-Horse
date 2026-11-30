@@ -512,6 +512,7 @@ export const pt: typeof zhCN = {
       upsertWorldbuildingSetting: 'Salvar elemento de construção de mundo',
       deleteWorldbuildingSetting: 'Excluir elemento de construção de mundo',
       listAssets: 'Listar arquivos',
+      readAssetImage: 'Ver imagem do arquivo',
       listImageProviders: 'Listar provedores de imagens',
       generateCharacterImage: 'Gerar imagem de personagem',
       generateSetImage: 'Gerar imagem de cenário',
