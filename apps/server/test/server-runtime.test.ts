@@ -89,6 +89,8 @@ describe('createServerRuntime:数据目录与存储', () => {
     const created = await rt.app.inject({ method: 'POST', url: '/api/dramas', payload: { name: '迁移剧目' } })
     expect(created.statusCode).toBe(201)
     const settingsKey = readFileSync(join(dataDir, 'provider-settings.key'))
+    const libtvCredential = JSON.stringify({ clientId: 'libtv-test' })
+    writeFileSync(join(dataDir, 'libtv-oauth.json'), libtvCredential, { mode: 0o600 })
 
     const saved = await rt.app.inject({ method: 'PUT', url, payload: { directory } })
     expect(saved.statusCode).toBe(200)
@@ -102,6 +104,7 @@ describe('createServerRuntime:数据目录与存储', () => {
     expect((await restarted.app.inject({ url })).json()).toMatchObject({ directory, pendingDirectory: null })
     expect((await restarted.app.inject({ url: '/api/dramas' })).body).toContain(created.json().id)
     expect(readFileSync(join(directory, 'provider-settings.key'))).toEqual(settingsKey)
+    expect(readFileSync(join(directory, 'libtv-oauth.json'), 'utf8')).toBe(libtvCredential)
     expect(readFileSync(join(directory, 'assets', 'after-save.png'), 'utf8')).toBe('after')
     expect(await restarted.app.storage.get('old.png')).toEqual(Buffer.from('original'))
     expect(await restarted.app.storage.get('duplicate.png')).toBeNull()

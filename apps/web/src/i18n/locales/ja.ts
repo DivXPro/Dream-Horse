@@ -190,6 +190,15 @@ export const ja: typeof zhCN = {
         description: '絵コンテ動画、マルチキーフレーム、参照素材からの映像生成に使うサービスです。',
       },
     },
+    libtv: {
+      authorize: 'LibTV を認証',
+      connected: 'LibTV 認証済み',
+      disconnect: '接続を解除',
+      waiting: 'ブラウザーで LibTV の認証を完了してください',
+      openBrowser: '認証ページを開く',
+      managed: 'LibTV 接続は環境変数 LIBTV_ACCESS_TOKEN で管理されています',
+      expired: 'LibTV の認証がタイムアウトしました。もう一度お試しください。',
+    },
     fields: {
       defaultProvider: '既定のプロバイダー',
       unselected: '未選択',

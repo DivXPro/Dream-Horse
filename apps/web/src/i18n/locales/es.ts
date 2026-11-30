@@ -187,6 +187,15 @@ export const es: typeof zhCN = {
           'Servicio que genera videos de guiones gráficos, planos con varios fotogramas clave y secuencias basadas en referencias.',
       },
     },
+    libtv: {
+      authorize: 'Autorizar LibTV',
+      connected: 'LibTV autorizado',
+      disconnect: 'Desconectar',
+      waiting: 'Completa la autorización de LibTV en el navegador',
+      openBrowser: 'Abrir la página de autorización',
+      managed: 'La variable de entorno LIBTV_ACCESS_TOKEN gestiona la conexión con LibTV',
+      expired: 'La autorización de LibTV ha caducado. Inténtalo de nuevo.',
+    },
     fields: {
       defaultProvider: 'Proveedor predeterminado',
       unselected: 'Sin seleccionar',

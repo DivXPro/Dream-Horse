@@ -70,14 +70,14 @@ LibTV provides Seedream image generation and Seedance 2.5, Kling 4.0, and
 MAGI-2 video generation under one supplier. Seedream 5.5 is the default
 LibTV image model. The supported Seedream variants generate 1, 2, or 4
 images per request and accept reference images for prompt-driven edits.
-Set `LIBTV_OAUTH_FILE=./data/libtv-oauth.json` in `apps/server/.env`.
-Run `pnpm --dir apps/server libtv:authorize`, open the printed link, and
-approve the connection. Restart DreamLoom, enter the UUID of a writable
-LibTV canvas in API settings, then enable the LibTV models you
-want to use. Operators can also set `LIBTV_PROJECT_ID` in the server
-environment. Keep the OAuth file private. DreamLoom refreshes and updates
-it automatically. Deployments that manage their own OAuth tokens can set
-`LIBTV_ACCESS_TOKEN` or enter the token in API settings.
+In the desktop app or a localhost web session, add LibTV under
+**Settings → Models → Image and video generation** and select **Authorize
+LibTV**. Approve the connection in your browser, enter the UUID of a
+writable LibTV canvas, and select the models you want to enable. DreamLoom
+saves and refreshes the OAuth credentials in `libtv-oauth.json` in the
+data directory. Operators can set `LIBTV_OAUTH_FILE` to use a different
+path or set `LIBTV_PROJECT_ID` to supply the canvas UUID.
+Deployments that manage their own OAuth tokens can set `LIBTV_ACCESS_TOKEN`.
 
 When a job uses a reference, DreamLoom uploads the original bytes and
 attaches the reviewed resource to the configured canvas. Generation

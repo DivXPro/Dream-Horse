@@ -18,6 +18,8 @@ export type ProviderSettingsView = {
   hasKey: boolean
   keySource: ProviderKeySource
   authOptional?: boolean
+  authMode?: 'oauth' | 'token'
+  oauthConnected?: boolean
   enabled: boolean
   effectiveEnabled: boolean
   baseUrl: string | null
@@ -81,8 +83,8 @@ export class SettingsApiError extends Error {
   }
 }
 
-async function request<T>(path: string, method: string, body?: unknown, fetchFn: typeof fetch = fetch): Promise<T> {
-  const init: RequestInit = { method }
+async function request<T>(path: string, method: string, body?: unknown, fetchFn: typeof fetch = fetch, signal?: AbortSignal): Promise<T> {
+  const init: RequestInit = { method, ...(signal ? { signal } : {}) }
   if (body !== undefined) {
     init.headers = { 'content-type': 'application/json' }
     init.body = JSON.stringify(body)
@@ -101,8 +103,16 @@ async function request<T>(path: string, method: string, body?: unknown, fetchFn:
   return payload as T
 }
 
-export function getProviderSettings(fetchFn?: typeof fetch): Promise<ProviderSettingsResponse> {
-  return request<ProviderSettingsResponse>('providers', 'GET', undefined, fetchFn)
+export function getProviderSettings(fetchFn?: typeof fetch, signal?: AbortSignal): Promise<ProviderSettingsResponse> {
+  return request<ProviderSettingsResponse>('providers', 'GET', undefined, fetchFn, signal)
+}
+
+export function authorizeLibTV() {
+  return request<{ authorizeUrl: string; expiresAt: number }>('providers/libtv/authorize', 'POST')
+}
+
+export function disconnectLibTV() {
+  return request<ProviderSettingsResponse>('providers/libtv/connection', 'DELETE')
 }
 
 export function saveProviderSettings(

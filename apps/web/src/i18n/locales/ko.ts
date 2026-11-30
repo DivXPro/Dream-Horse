@@ -187,6 +187,15 @@ export const ko: typeof zhCN = {
           '스토리보드 영상, 여러 키프레임이 있는 쇼트, 참조 자료 기반 영상을 만드는 서비스입니다.',
       },
     },
+    libtv: {
+      authorize: 'LibTV 인증',
+      connected: 'LibTV 인증 완료',
+      disconnect: '연결 해제',
+      waiting: '브라우저에서 LibTV 인증을 완료하세요',
+      openBrowser: '인증 페이지 열기',
+      managed: 'LibTV 연결은 LIBTV_ACCESS_TOKEN 환경 변수로 관리됩니다',
+      expired: 'LibTV 인증 시간이 초과되었습니다. 다시 시도하세요.',
+    },
     fields: {
       defaultProvider: '기본 제공업체',
       unselected: '선택 안 함',

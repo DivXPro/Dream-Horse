@@ -77,6 +77,7 @@ export type ProviderSettings = {
 }
 
 export type ProviderKeySource = 'settings' | 'env' | 'none'
+export type ProviderAuthMode = 'oauth' | 'token'
 
 export type ProviderSettingsView = {
   id: string
@@ -91,6 +92,9 @@ export type ProviderSettingsView = {
   keySource: ProviderKeySource
   /** This provider can run without a credential on this machine. */
   authOptional?: boolean
+  authMode?: ProviderAuthMode
+  /** LibTV has a saved, refreshable browser-authorized credential. */
+  oauthConnected?: boolean
   enabled: boolean
   effectiveEnabled: boolean
   baseUrl: string | null

@@ -189,6 +189,15 @@ export const en: typeof zhCN = {
           'Service used to generate storyboard video, multi-keyframe shots, and reference-driven footage.',
       },
     },
+    libtv: {
+      authorize: 'Authorize LibTV',
+      connected: 'LibTV authorized',
+      disconnect: 'Disconnect',
+      waiting: 'Complete LibTV authorization in your browser',
+      openBrowser: 'Open authorization page',
+      managed: 'The LibTV connection is managed by LIBTV_ACCESS_TOKEN',
+      expired: 'LibTV authorization timed out. Please try again.',
+    },
     fields: {
       defaultProvider: 'Default provider',
       unselected: 'Not selected',

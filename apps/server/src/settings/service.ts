@@ -1,3 +1,6 @@
+import { randomBytes } from 'node:crypto'
+import { mkdir } from 'node:fs/promises'
+import { dirname } from 'node:path'
 import { eq } from 'drizzle-orm'
 import type { FastifyInstance } from 'fastify'
 import { LOCAL_USER_ID } from '../identity.js'
@@ -19,8 +22,17 @@ import { IMAGE_GEN_MODEL_DEFAULT_KINDS } from '../imagegen/types.js'
 import { createVideoGenProvidersFromEnv } from '../videogen/index.js'
 import type { VideoGenEnvConfig } from '../videogen/index.js'
 import { higgsfieldClientFromEnv, higgsfieldCredentials } from '../higgsfield/client.js'
-import { LibTVClient } from '../libtv/client.js'
-import { libtvAccessTokenFromEnv } from '../libtv/oauth.js'
+import { LIBTV_MCP_URL, LibTVClient } from '../libtv/client.js'
+import {
+  LIBTV_OAUTH_CALLBACK_PATH,
+  changeLibTVCredentials,
+  libtvAccessTokenFromEnv,
+  libtvAuthorizeUrl,
+  libtvCredentialFilePath,
+  libtvCredentialPath,
+  registerLibTVOAuthClient,
+  requestLibTVCredentials,
+} from '../libtv/oauth.js'
 import { createLibTVMediaPublisher } from '../libtv/publisher.js'
 import { createOrderedMediaPublisher, type MediaPublisher } from '../storage/media-publisher.js'
 import { decryptSettings, encryptSettings } from './crypto.js'
@@ -87,6 +99,7 @@ export type ProviderSettingsServiceOptions = {
   db: Db
   /** Environment values used as defaults under the DB overrides. */
   env: Record<string, string | undefined>
+  libtvBrowserAuthorization: boolean
   /** AES-256-GCM key for the encrypted payload. */
   key: Buffer
   /** Boot registries, used before any settings row exists / if decryption fails. */
@@ -496,9 +509,9 @@ function higgsfieldUploadsEnabled(settings: ProviderSettings, env: Record<string
 }
 
 function keySource(override: ProviderOverride | undefined, env: Record<string, string | undefined>, entry: ProviderCatalogEntry): ProviderKeySource {
+  if (entry.id === 'libtv') return libtvAccessTokenFromEnv(env) ? 'env' : override?.apiKey ? 'settings' : 'none'
   if (override?.apiKey) return 'settings'
   if (entry.id === 'higgsfield') return higgsfieldCredentials(env) ? 'env' : 'none'
-  if (entry.id === 'libtv') return libtvAccessTokenFromEnv(env) ? 'env' : 'none'
   if (credentialEnvKeys(entry).some((key) => Boolean(env[key]))) return 'env'
   return 'none'
 }
@@ -557,11 +570,22 @@ function replaceConfig<T extends { providers: Map<string, unknown>; defaultProvi
   }
 }
 
+type PendingLibTVAuthorization = {
+  state: string
+  verifier: string
+  clientId: string
+  redirectUri: string
+  expiresAt: number
+}
+
+const LIBTV_AUTHORIZATION_TTL_MS = 10 * 60_000
+
 export class ProviderSettingsService {
   private settings: ProviderSettings = {}
   private current: ProviderConfigSet
   private warnings: SettingsWarning[] = []
   private updates: Promise<void> = Promise.resolve()
+  private libtvAuthorization: PendingLibTVAuthorization | undefined
 
   constructor(private readonly options: ProviderSettingsServiceOptions) {
     this.current = {
@@ -617,6 +641,92 @@ export class ProviderSettingsService {
     const override = this.settings.agentLlm?.providers?.['magpie']
     const baseUrl = override?.baseUrl || this.options.env['MAGPIE_BASE_URL'] || MAGPIE_DEFAULT_BASE_URL
     return discoverMagpie(baseUrl, override?.apiKey || this.options.env['MAGPIE_API_KEY'])
+  }
+
+  startLibTVAuthorization(
+    origin: string,
+    signal: AbortSignal,
+  ): Promise<{ authorizeUrl: string; expiresAt: number }> {
+    return this.queueUpdate(async () => {
+      this.editableLibTVCredentialFile()
+      let callbackOrigin: string
+      try {
+        const parsed = new URL(origin)
+        if (parsed.origin !== origin || !['http:', 'https:'].includes(parsed.protocol) ||
+            !['127.0.0.1', 'localhost', '[::1]'].includes(parsed.hostname)) {
+          throw new Error('invalid origin')
+        }
+        callbackOrigin = parsed.origin
+      } catch {
+        throw new ProviderSettingsError('Open DreamLoom on localhost to authorize LibTV')
+      }
+      const redirectUri = `${callbackOrigin}${LIBTV_OAUTH_CALLBACK_PATH}`
+      const clientId = await registerLibTVOAuthClient(redirectUri, AbortSignal.any([signal, AbortSignal.timeout(15_000)]))
+      const verifier = randomBytes(48).toString('base64url')
+      const state = randomBytes(32).toString('base64url')
+      const expiresAt = Date.now() + LIBTV_AUTHORIZATION_TTL_MS
+      this.libtvAuthorization = { state, verifier, clientId, redirectUri, expiresAt }
+      return {
+        authorizeUrl: libtvAuthorizeUrl({ clientId, redirectUri, verifier, state }),
+        expiresAt,
+      }
+    })
+  }
+
+  completeLibTVAuthorization(state: string, code: string): Promise<void> {
+    return this.queueUpdate(async () => {
+      const pending = this.libtvAuthorization
+      if (!pending || pending.state !== state || pending.expiresAt <= Date.now()) {
+        throw new ProviderSettingsError('LibTV authorization expired or was not started from this server')
+      }
+      this.libtvAuthorization = undefined
+      if (!code) throw new ProviderSettingsError('LibTV authorization code is missing')
+      const credentialFile = this.editableLibTVCredentialFile()
+      const credentials = await requestLibTVCredentials(pending.clientId, {
+        grant_type: 'authorization_code',
+        code,
+        redirect_uri: pending.redirectUri,
+        code_verifier: pending.verifier,
+        resource: LIBTV_MCP_URL,
+      })
+      await mkdir(dirname(credentialFile), { recursive: true })
+      await changeLibTVCredentials(credentialFile, credentials)
+      this.current = this.buildConfigs(this.settings)
+      await this.clearLegacyLibTVToken()
+    })
+  }
+
+  disconnectLibTVAuthorization(): Promise<void> {
+    return this.queueUpdate(async () => {
+      const credentialFile = this.editableLibTVCredentialFile()
+      this.libtvAuthorization = undefined
+      await this.clearLegacyLibTVToken()
+      await changeLibTVCredentials(credentialFile)
+      this.current = this.buildConfigs(this.settings)
+    })
+  }
+
+  private editableLibTVCredentialFile(): string {
+    if (!this.options.libtvBrowserAuthorization) {
+      throw new ProviderSettingsError('LibTV authorization is managed by this DreamLoom deployment')
+    }
+    if (this.options.env['LIBTV_ACCESS_TOKEN']?.trim()) {
+      throw new ProviderSettingsError('LibTV is managed by the LIBTV_ACCESS_TOKEN environment variable')
+    }
+    const credentialFile = libtvCredentialFilePath(this.options.env)
+    if (!credentialFile) throw new ProviderSettingsError('LIBTV_OAUTH_FILE is not configured for this DreamLoom server')
+    return credentialFile
+  }
+
+  private async clearLegacyLibTVToken(): Promise<void> {
+    if (!this.settings.libtv?.apiKey) return
+    const libtv = { ...this.settings.libtv }
+    delete libtv.apiKey
+    const next = { ...this.settings }
+    if (Object.keys(libtv).length) next.libtv = libtv
+    else delete next.libtv
+    await this.writeSettings(next)
+    this.settings = next
   }
 
   private isMagpieAdded(): boolean {
@@ -756,10 +866,13 @@ export class ProviderSettingsService {
           const configuredBase = configuredProviderBaseUrl(entry, connection, this.options.env)
           const authOptional = magpieAuthOptional(entry, this.options.env, configuredBase)
           const hasOverrides = override !== undefined && Object.keys(override).length > 0
+          const libtvManaged = entry.id === 'libtv' && Boolean(this.options.env['LIBTV_ACCESS_TOKEN']?.trim())
+          const oauthConnected = entry.id === 'libtv' && !libtvManaged && Boolean(libtvCredentialPath(this.options.env))
           const added = entry.id === 'magpie'
             ? this.isMagpieAdded()
             : override?.added ?? (
-              configured.providers.has(entry.id) || source !== 'none' || settings?.defaultProvider === entry.id || hasOverrides
+              configured.providers.has(entry.id) || (!oauthConnected && source !== 'none') ||
+              settings?.defaultProvider === entry.id || hasOverrides
             )
           const disabledModels = override?.disabledModels ?? []
           const preferredModel = override?.model ?? envModel ?? entry.defaultModel
@@ -772,6 +885,9 @@ export class ProviderSettingsService {
             : this.current[module].providers.get(entry.id)?.defaultModel
           const enabledModel = models.find(({ id, enabled: available }) => available && id === preferredModel) ??
             models.find(({ enabled: available }) => available)
+          const authMode = entry.id === 'libtv'
+            ? libtvManaged || source === 'settings' ? 'token' as const : 'oauth' as const
+            : undefined
           return {
             id: entry.id,
             label: entry.label,
@@ -782,6 +898,8 @@ export class ProviderSettingsService {
             added,
             hasKey: source !== 'none',
             keySource: source,
+            ...(authMode ? { authMode } : {}),
+            ...(entry.id === 'libtv' ? { oauthConnected } : {}),
             enabled,
             effectiveEnabled: entry.id === 'libtv'
               ? configured.providers.has(entry.id)
@@ -802,8 +920,11 @@ export class ProviderSettingsService {
   }
 
   update(input: unknown, locale: AgentLocale = 'zh-CN'): Promise<ProviderSettingsResponse> {
-    // Each patch merges into the settings committed by the preceding update.
-    const pending = this.updates.then(() => this.persistUpdate(input, locale))
+    return this.queueUpdate(() => this.persistUpdate(input, locale))
+  }
+
+  private queueUpdate<Result>(run: () => Promise<Result>): Promise<Result> {
+    const pending = this.updates.then(run)
     this.updates = pending.then(() => undefined, () => undefined)
     return pending
   }
@@ -879,6 +1000,15 @@ export class ProviderSettingsService {
         }
       }
     }
+    await this.writeSettings(next)
+
+    this.settings = next
+    this.current = configs
+    this.warnings = []
+    return this.view(locale)
+  }
+
+  private async writeSettings(next: ProviderSettings): Promise<void> {
     const payload = encryptSettings(this.options.key, next)
     const now = Date.now()
     await this.options.db
@@ -894,11 +1024,6 @@ export class ProviderSettingsService {
         target: providerSettings.id,
         set: { payload, updatedAt: now, dramaId: SETTINGS_DRAMA_ID, userId: LOCAL_USER_ID },
       })
-
-    this.settings = next
-    this.current = configs
-    this.warnings = []
-    return this.view(locale)
   }
 
   private buildConfigs(settings: ProviderSettings): ProviderConfigSet {
@@ -909,7 +1034,8 @@ export class ProviderSettingsService {
       })
       const env = {
         ...withHiggsfieldConnection(this.options.env, settings),
-        ...(settings.libtv?.apiKey ? { LIBTV_ACCESS_TOKEN: settings.libtv.apiKey } : {}),
+        ...(settings.libtv?.apiKey && !libtvAccessTokenFromEnv(this.options.env)
+          ? { LIBTV_ACCESS_TOKEN: settings.libtv.apiKey } : {}),
         ...(settings.libtv?.projectId ? { LIBTV_PROJECT_ID: settings.libtv.projectId } : {}),
       }
       const publishers: MediaPublisher[] = []

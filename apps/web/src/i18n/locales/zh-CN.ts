@@ -183,6 +183,15 @@ export const zhCN = {
         description: '分镜视频、多关键帧和参考素材生成使用的服务。',
       },
     },
+    libtv: {
+      authorize: '授权 LibTV',
+      connected: 'LibTV 已授权',
+      disconnect: '断开连接',
+      waiting: '请在浏览器中完成 LibTV 授权',
+      openBrowser: '打开授权页面',
+      managed: 'LibTV 连接由环境变量 LIBTV_ACCESS_TOKEN 管理',
+      expired: 'LibTV 授权已超时，请重试。',
+    },
     fields: {
       defaultProvider: '默认供应商',
       unselected: '未选择',

@@ -187,6 +187,15 @@ export const fr: typeof zhCN = {
           'Service de génération de vidéos à partir de storyboards, d’images clés ou de médias de référence.',
       },
     },
+    libtv: {
+      authorize: 'Autoriser LibTV',
+      connected: 'LibTV autorisé',
+      disconnect: 'Déconnecter',
+      waiting: 'Terminez l’autorisation de LibTV dans votre navigateur',
+      openBrowser: 'Ouvrir la page d’autorisation',
+      managed: 'La connexion à LibTV est gérée par la variable d’environnement LIBTV_ACCESS_TOKEN',
+      expired: 'Le délai d’autorisation de LibTV a expiré. Réessayez.',
+    },
     fields: {
       defaultProvider: 'Fournisseur par défaut',
       unselected: 'Aucune sélection',

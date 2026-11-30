@@ -190,6 +190,15 @@ export const ru: typeof zhCN = {
         description: 'Сервис генерации видео из раскадровки, многослойных ключевых кадров и референсов.',
       },
     },
+    libtv: {
+      authorize: 'Авторизовать LibTV',
+      connected: 'LibTV авторизован',
+      disconnect: 'Отключить',
+      waiting: 'Завершите авторизацию LibTV в браузере',
+      openBrowser: 'Открыть страницу авторизации',
+      managed: 'Подключение к LibTV управляется переменной окружения LIBTV_ACCESS_TOKEN',
+      expired: 'Время авторизации LibTV истекло. Попробуйте ещё раз.',
+    },
     fields: {
       defaultProvider: 'Провайдер по умолчанию',
       unselected: 'Не выбран',

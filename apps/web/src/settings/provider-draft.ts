@@ -32,13 +32,14 @@ export const MODULES = ['agentLlm', 'imageGen', 'videoGen'] as const
 export const IMAGE_MODEL_DEFAULT_KINDS = ['generation', 'edit'] as const
 
 function toDraftProvider(provider: ProviderSettingsView, key: ProviderModuleKey): DraftProvider {
+  const masked = provider.id !== 'libtv' && provider.hasKey
   return {
     ...(provider.protocol ? { custom: { protocol: provider.protocol, label: provider.label } } : {}),
     added: provider.added,
     enabled: provider.enabled,
-    apiKey: provider.hasKey ? MASKED_KEY : '',
+    apiKey: masked ? MASKED_KEY : '',
     keyDirty: false,
-    keyMasked: provider.hasKey,
+    keyMasked: masked,
     baseUrl: provider.baseUrl ?? '',
     ...(provider.id === 'libtv' ? { projectId: provider.projectId ?? '' } : {}),
     model: provider.model ?? '',
@@ -109,16 +110,21 @@ export function registerModel(local: DraftProvider, id: string, prefer: boolean)
 
 export function canUseProvider(local: DraftProvider, provider?: ProviderSettingsView) {
   if (!local.added || !local.enabled) return false
-  if (provider?.id === 'libtv' && !isCanvasUuid(local.projectId?.trim() ?? '')) return false
+  if (provider?.id === 'libtv') {
+    return hasLibTVConnection(provider) && isCanvasUuid(local.projectId?.trim() ?? '')
+  }
   if (local.keyDirty) return Boolean(local.apiKey.trim() || provider?.authOptional || provider?.keySource === 'env')
   if (!provider) return false
   if (provider.effectiveEnabled) return true
   const availabilityChanged = (
     provider.added !== local.added || provider.enabled !== local.enabled ||
-    provider.models?.every(({ enabled }) => !enabled) ||
-    (provider.id === 'libtv' && (provider.projectId ?? '') !== local.projectId?.trim())
+    provider.models?.every(({ enabled }) => !enabled)
   )
   return Boolean(availabilityChanged && (provider.hasKey || provider.authOptional))
+}
+
+export function hasLibTVConnection(provider: ProviderSettingsView) {
+  return provider.oauthConnected === true || (provider.authMode === 'token' && provider.hasKey)
 }
 
 function sameIds(ids: string[], other: string[]) {
@@ -187,7 +193,7 @@ export function buildInput(view: ProviderSettingsResponse, draft: Draft): Provid
         const label = local.custom.label.trim()
         if (label !== provider?.label) override.label = label
       }
-      if (local.keyDirty) {
+      if (id !== 'libtv' && local.keyDirty) {
         const apiKey = local.apiKey.trim()
         override.apiKey = apiKey || null
       }

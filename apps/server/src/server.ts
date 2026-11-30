@@ -31,6 +31,7 @@ import type { OcrConfig } from '@dreamloom/agent-runtime/agent/attachments/ocr/t
 import { eventRoutes } from './routes/events.js'
 import { historyRoutes } from './routes/history.js'
 import { settingsRoutes } from './routes/settings.js'
+import { LIBTV_OAUTH_CALLBACK_PATH } from './libtv/oauth.js'
 import { artStyleRoutes } from './routes/art-styles.js'
 import { dataRootSettingsRoutes } from './routes/data-root-settings.js'
 import { accountRoutes } from './routes/account.js'
@@ -178,6 +179,7 @@ function registerLocalApiGuard(
     const bound = typeof address === 'object' && address !== null ? address.port : null
     const hostOk = typeof host === 'string' && (bound !== null ? host === `127.0.0.1:${bound}` : LOOPBACK_HOST.test(host))
     if (!hostOk) return unauthorized(reply)
+    if (request.method === 'GET' && request.url.split('?')[0] === LIBTV_OAUTH_CALLBACK_PATH) return
 
     const delegation = request.headers[AGENT_DELEGATION_HEADER]
     if (delegation !== undefined) {
@@ -239,6 +241,7 @@ export async function buildServer(opts: BuildServerOptions): Promise<FastifyInst
   const providerSettings = new ProviderSettingsService({
     db,
     env: opts.providerEnv ?? process.env,
+    libtvBrowserAuthorization: !opts.principalProvider,
     key: settingsKey,
     initial: {
       imageGen: app.imageGen,
