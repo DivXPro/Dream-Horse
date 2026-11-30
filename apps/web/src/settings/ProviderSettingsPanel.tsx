@@ -1135,7 +1135,7 @@ function AddMediaProviderDialog({ suppliers, available, onAdd }: {
                       onValueChange={setCredential}
                     />
                     {supplier.id === 'higgsfield' && <span className={hintClass}>{t('settings.fields.higgsfieldKeyHint')}</span>}
-                  </label>}
+                  </label>
                 </>
               )}
             </div>
