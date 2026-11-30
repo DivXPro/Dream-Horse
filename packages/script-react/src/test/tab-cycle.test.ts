@@ -68,6 +68,48 @@ describe('Tab 切换剧本元素类型', () => {
     editor.destroy()
   })
 
+  it('continues cycling a non-empty action instead of inserting a new block', async () => {
+    const editor = createEditor()
+    await nextTick()
+
+    const childCountBefore = editor.state.doc.childCount
+    setCursorInBlock(editor, 'block_003') // characterCue 林萧
+    editor.commands.cycleBlockType()
+    expect(blockById(editor, 'block_003')?.type.name).toBe('action')
+    expect(blockById(editor, 'block_003')?.textContent).toBe('林萧')
+
+    // 这个 action 是 Tab 循环的中间态，不是用户停下来的普通动作行；继续
+    // Tab 应原地转成 transition，而不是像普通有内容 action 那样开新行。
+    editor.commands.cycleBlockType()
+    await nextTick()
+
+    expect(editor.state.doc.childCount).toBe(childCountBefore)
+    const node = blockById(editor, 'block_003')
+    expect(node?.type.name).toBe('transition')
+    expect(node?.textContent).toBe('林萧')
+    editor.destroy()
+  })
+
+  it('keeps normal action insertion when the cycle memory belongs to another block', async () => {
+    const editor = createEditor()
+    await nextTick()
+
+    setCursorInBlock(editor, 'block_003') // characterCue 林萧
+    editor.commands.cycleBlockType()
+    expect(blockById(editor, 'block_003')?.type.name).toBe('action')
+
+    const childCountBefore = editor.state.doc.childCount
+    setCursorInBlock(editor, 'block_002') // 普通 action，有文本
+    editor.commands.cycleBlockType()
+
+    expect(editor.state.doc.childCount).toBe(childCountBefore + 1)
+    expect(blockById(editor, 'block_002')?.type.name).toBe('action')
+    expect(blockById(editor, 'block_002')?.textContent).toBe(
+      '雨水顺着铁皮屋顶滴落，昏黄的灯泡下堆满旧货。',
+    )
+    editor.destroy()
+  })
+
   it('converts a transition to sceneHeading with fresh scene defaults', async () => {
     const editor = createEditor()
     await nextTick()
