@@ -2068,6 +2068,9 @@ export const ja: typeof zhCN = {
       createdAt: '{{date}} に作成',
     },
     imageArea: {
+      returnToPreview: 'プレビューに戻る',
+      discardEdit: '編集を破棄',
+      discardEditDetail: '変更内容と塗りつぶした範囲が消去されます。',
       placeholder: 'カット画像はまだありません',
       preview: '画像をプレビュー',
       previewDialog: '{{alt}}のプレビュー',

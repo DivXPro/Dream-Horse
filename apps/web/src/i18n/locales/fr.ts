@@ -2104,6 +2104,9 @@ export const fr: typeof zhCN = {
       createdAt: 'Créé le {{date}}',
     },
     imageArea: {
+      returnToPreview: 'Revenir à l’aperçu',
+      discardEdit: 'Abandonner la retouche',
+      discardEditDetail: 'La consigne et la zone peinte seront effacées.',
       placeholder: 'Aucune image de storyboard pour le moment',
       preview: 'Prévisualiser l’image',
       previewDialog: 'Aperçu de l’image « {{alt}} »',

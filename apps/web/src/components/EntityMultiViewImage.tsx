@@ -13,7 +13,7 @@ import {
 import { IconSwap } from '@/components/ui/icon-swap'
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { ImageOverlayButton } from '@/components/ui/icon-tooltip'
-import { ImageArea } from './ImageArea.js'
+import { ImageArea, type ImagePreviewEdit } from './ImageArea.js'
 import { EntityImageHistory } from './EntityImageHistory.js'
 import type { EntityCardItem, EntityCardMultiView } from './EntityCardGrid.js'
 import { useTranslation } from '../i18n/index.js'
@@ -29,6 +29,7 @@ export function EntityMultiViewImage({
   busy,
   mainActions,
   renderInpaint,
+  previewEdit,
   onUploadTop,
   onUploadMulti,
   history,
@@ -44,6 +45,7 @@ export function EntityMultiViewImage({
   busy: boolean
   mainActions?: React.ReactNode
   renderInpaint?: (slot: 'top' | 'multi') => React.ReactNode
+  previewEdit?: ImagePreviewEdit
   onUploadTop?: () => void
   onUploadMulti?: () => void
 }) {
@@ -182,6 +184,7 @@ export function EntityMultiViewImage({
           placeholder={t('entity.multiView.emptyView', { label: viewLabel })}
           className={imageClassName}
           previewImages={previewImages}
+          {...(previewEdit && { previewEdit: { ...previewEdit, activeRole: view === 'main' ? 'main' : view === 'top' ? 'top_view' : 'multi_view' } })}
           collectionTitle={name}
           badge={badge}
           {...(actions !== undefined ? { actions } : {})}

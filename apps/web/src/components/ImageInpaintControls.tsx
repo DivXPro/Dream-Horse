@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { ArrowCounterClockwise, Trash, X } from '@phosphor-icons/react'
 import { toast } from 'sonner'
+import { Button } from '@/components/ui/button'
 import { IconTooltipButton } from '@/components/ui/icon-tooltip'
 import { Textarea } from '@/components/ui/textarea'
 import { useTranslation } from '@/i18n'
@@ -54,7 +55,7 @@ export function useImageInpaint(open: boolean) {
   return { prompt, setPrompt, brushPercent, setBrushPercent, hasMask, setHasMask, submitting, canvasRef, apply }
 }
 
-export function ImageInpaintControls({ id, editor, disabled, onApply, onCancel, className, attachments, leadingAction }: {
+export function ImageInpaintControls({ id, editor, disabled, onApply, onCancel, className, attachments, leadingAction, preview = false }: {
   id: string
   editor: ReturnType<typeof useImageInpaint>
   disabled: boolean
@@ -63,6 +64,7 @@ export function ImageInpaintControls({ id, editor, disabled, onApply, onCancel, 
   className?: string
   attachments?: React.ReactNode
   leadingAction?: React.ReactNode
+  preview?: boolean
 }) {
   const { t } = useTranslation()
   const applyLabel = t('production.nodes.inpaintApply')
@@ -84,8 +86,11 @@ export function ImageInpaintControls({ id, editor, disabled, onApply, onCancel, 
         required
         aria-label={t('production.nodes.inpaintPrompt')}
         placeholder={t('production.nodes.inpaintPromptPlaceholder')}
-        className="max-h-[4.5rem] min-h-8 resize-none overflow-y-auto border-0 bg-transparent! px-2.5 py-1.5 text-[13px] leading-5 shadow-none focus-visible:ring-0 md:text-[13px]"
-        rows={1}
+        className={cn(
+          'max-h-[4.5rem] min-h-8 resize-none overflow-y-auto px-2.5 py-1.5 text-[13px] leading-5 shadow-none md:text-[13px]',
+          preview ? 'field-sizing-fixed h-13' : 'border-0 bg-transparent! focus-visible:ring-0',
+        )}
+        rows={preview ? 2 : 1}
         onChange={(event) => editor.setPrompt(event.target.value)}
       />
       {attachments}
@@ -129,17 +134,30 @@ export function ImageInpaintControls({ id, editor, disabled, onApply, onCancel, 
         >
           <Trash />
         </IconTooltipButton>
-        <IconTooltipButton label={t('production.nodes.inpaintCancel')} className="rounded-full" onClick={onCancel}>
-          <X />
-        </IconTooltipButton>
-        <GenerateNodeButton
-          label={applyLabel}
-          title={applyLabel}
-          busy={editor.submitting}
-          disabled={disabled || !editor.prompt.trim()}
-          glass={false}
-          onClick={() => { if (!disabled) void editor.apply(onApply) }}
-        />
+        {preview ? (
+          <div className="ml-auto flex items-center gap-1">
+            <Button type="button" variant="ghost" size="sm" className="hidden sm:inline-flex" disabled={disabled} onClick={onCancel}>
+              {t('common.cancel')}
+            </Button>
+            <Button type="button" variant="accent" size="sm" disabled={disabled || !editor.prompt.trim()} onClick={() => void editor.apply(onApply)}>
+              {t('production.nodes.generateImage')}
+            </Button>
+          </div>
+        ) : (
+          <>
+            <IconTooltipButton label={t('production.nodes.inpaintCancel')} className="rounded-full" onClick={onCancel}>
+              <X />
+            </IconTooltipButton>
+            <GenerateNodeButton
+              label={applyLabel}
+              title={applyLabel}
+              busy={editor.submitting}
+              disabled={disabled || !editor.prompt.trim()}
+              glass={false}
+              onClick={() => { if (!disabled) void editor.apply(onApply) }}
+            />
+          </>
+        )}
       </div>
     </div>
   )

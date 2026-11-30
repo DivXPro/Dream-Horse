@@ -2104,6 +2104,9 @@ export const pt: typeof zhCN = {
       createdAt: 'Criado em {{date}}',
     },
     imageArea: {
+      returnToPreview: 'Voltar à prévia',
+      discardEdit: 'Descartar edição',
+      discardEditDetail: 'As instruções e a área pintada serão apagadas.',
       placeholder: 'Sem quadro de storyboard',
       preview: 'Visualizar imagem',
       previewDialog: 'Prévia de {{alt}}',

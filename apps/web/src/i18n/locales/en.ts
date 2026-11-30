@@ -2106,6 +2106,9 @@ export const en: typeof zhCN = {
       createdAt: 'Created {{date}}',
     },
     imageArea: {
+      returnToPreview: 'Back to preview',
+      discardEdit: 'Discard edit',
+      discardEditDetail: 'Your edit prompt and painted area will be cleared.',
       placeholder: 'No storyboard frame yet',
       preview: 'Preview image',
       previewDialog: '{{alt}} preview',
