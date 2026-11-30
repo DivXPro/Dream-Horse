@@ -130,6 +130,16 @@
     "videoEn": "Japanese hand-drawn 2D animation. Preserve contours, line weight, character palettes and cel shading across frames. Painted multiplane backgrounds give subtle parallax. Secondary movement in existing hair, cloth, water and light follows the timed storyboard action."
   },
   {
+    "id": "semirealistic",
+    "names": {"zh-CN":"半写实厚涂","en":"Semi-realistic anime painting","ja":"セミリアル厚塗り","ko":"반실사 애니메이션 페인팅","ru":"Полуреалистичная аниме-живопись","es":"Ilustración anime semirrealista","fr":"Illustration anime semi-réaliste","pt":"Ilustração anime semirrealista"},
+    "description": "美型人物、暖灰侧光与细腻的材质高光",
+    "film": "",
+    "imagePrompt": "半写实二次元数字厚涂。人物保留可信的体积与比例，五官适度美型化，发丝以有层次的发束概括。弱化描边，用厚实色块、柔和明暗过渡与清晰边缘塑形。暖灰中间调配合方向明确的侧光，在皮肤、发丝、织物和皮革上保留克制的材质高光。背景用概括笔触表现空间。人物、服装、场景和构图服从当前画面要求。",
+    "videoPrompt": "半写实二次元厚涂动画。镜头内保持五官造型、发束、衣褶色块和边缘处理一致，延续暖灰色调与稳定的主光方向。皮肤、头发和衣料上的高光自然跟随动作与视角变化，绘画纹理在帧间保持稳定。根据分镜执行动作、景别与运镜，保留人物造型与场景结构。",
+    "imageEn": "Semi-realistic anime digital painting. Use believable volume and proportions, refined stylized features, and layered masses of hair. Model forms with substantial color shapes, smooth tonal transitions, and selective sharp edges. Pair warm gray midtones and directional side light with restrained highlights on skin, hair, cloth, and leather. Use broad painted shapes for background depth. Follow the brief for subjects, wardrobe, setting, and framing.",
+    "videoEn": "Semi-realistic painted anime animation. Keep facial design, hair shapes, painted folds, and edge treatment consistent across frames. Maintain warm gray midtones and a coherent key-light direction. Let highlights on skin, hair, and fabric follow movement and viewpoint naturally. Keep the painted texture stable and preserve the storyboard's action, framing, camera motion, and spatial layout."
+  },
+  {
     "id": "uscomic",
     "names": {"zh-CN":"美式漫画动画","en":"American comic-book animation","ja":"アメリカンコミック風アニメ","ko":"미국 코믹북 애니메이션","ru":"Американская комикс-анимация","es":"Animación de cómic estadounidense","fr":"Animation inspirée des comics américains","pt":"Animação no estilo dos quadrinhos americanos"},
     "description": "网点阴影、墨线轮廓与撞色光",

@@ -1289,6 +1289,11 @@ export const fr: typeof zhCN = {
           description: 'Décors peints et reflets de lampes chaudes sur l’eau sous la pluie',
           film: 'Spirited Away',
         },
+        semirealistic: {
+          name: 'Illustration anime semi-réaliste',
+          description: 'Personnages stylisés, lumière latérale gris chaud et reflets subtils',
+          film: '',
+        },
         uscomic: {
           name: 'Animation inspirée des comics américains',
           description: 'Ombres en trame, contours à l’encre et contrastes de couleurs marqués',

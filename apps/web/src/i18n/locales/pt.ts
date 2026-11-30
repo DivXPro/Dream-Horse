@@ -1289,6 +1289,11 @@ export const pt: typeof zhCN = {
           description: 'Fundos pintados e luzes quentes refletidas na água da chuva',
           film: 'Spirited Away',
         },
+        semirealistic: {
+          name: 'Ilustração anime semirrealista',
+          description: 'Personagens estilizados, luz lateral cinza quente e reflexos sutis',
+          film: '',
+        },
         uscomic: {
           name: 'Animação no estilo dos quadrinhos americanos',
           description: 'Sombras em retícula, contornos em tinta e contrastes fortes de cor',

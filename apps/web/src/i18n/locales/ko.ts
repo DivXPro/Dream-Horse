@@ -1289,6 +1289,11 @@ export const ko: typeof zhCN = {
           description: '그림으로 그린 배경과 빗물에 비친 따뜻한 불빛',
           film: '센과 치히로의 행방불명',
         },
+        semirealistic: {
+          name: '반실사 애니메이션 페인팅',
+          description: '세련된 인물 묘사, 따뜻한 회색 측광, 섬세한 재질 하이라이트',
+          film: '',
+        },
         uscomic: {
           name: '미국 코믹북 애니메이션',
           description: '망점 그림자, 잉크 윤곽선, 대담한 색 대비',

@@ -1291,6 +1291,11 @@ export const en: typeof zhCN = {
           description: 'Painted backgrounds and warm lamps on rain-soaked water',
           film: 'Spirited Away',
         },
+        semirealistic: {
+          name: 'Semi-realistic anime painting',
+          description: 'Stylized characters, warm-gray side lighting and subtle material highlights',
+          film: '',
+        },
         uscomic: {
           name: 'American comic-book animation',
           description: 'Halftone shadows, ink contours and bold color contrast',

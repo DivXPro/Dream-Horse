@@ -90,12 +90,15 @@ test('preserves the original presets and lets each user maintain their own libra
   expect(initial.statusCode, initial.body).toBe(200)
   expect(initial.json().styles.map((style: { id: string }) => style.id)).toEqual([
     'realist', 'fresh', 'retro', 'medieval', 'candlelight', 'symmetry', 'hongkong', 'noir',
-    'coldthriller', 'cyberpunk', 'mingperiod', 'wasteland', 'anime2d', 'uscomic', 'tang3d',
+    'coldthriller', 'cyberpunk', 'mingperiod', 'wasteland', 'anime2d', 'semirealistic', 'uscomic', 'tang3d',
   ])
   expect(initial.json().styles[0]).toMatchObject({
     name: '写实电影', referenceImage: 'production/styles/realist.webp', archived: false,
     imagePrompt: expect.any(String), videoPrompt: expect.any(String),
   })
+  expect(initial.json().styles).toContainEqual(expect.objectContaining({
+    id: 'semirealistic', name: '半写实厚涂', referenceImage: 'production/styles/semirealistic.webp', archived: false,
+  }))
   const edited = await app.inject({
     method: 'PATCH', url: '/api/art-styles/realist', payload: { name: 'Location realism' },
   })

@@ -1220,6 +1220,7 @@ export const zhCN = {
         mingperiod: { name: '明代古装', description: '明式服饰、木构渡口与暮色侧光', film: '绣春刀' },
         wasteland: { name: '末世烈日', description: '坍塌基地、旧皮革与武装重卡', film: '疯狂的麦克斯：狂暴之路' },
         anime2d: { name: '日式手绘动画', description: '手绘布景、雨后水面与暖灯', film: '千与千寻' },
+        semirealistic: { name: '半写实厚涂', description: '美型人物、暖灰侧光与细腻的材质高光', film: '' },
         uscomic: { name: '美式漫画动画', description: '网点阴影、墨线轮廓与撞色光', film: '蜘蛛侠：平行宇宙' },
         tang3d: { name: '国风三维动画', description: '唐风置景、立体光影与江雾', film: '长安三万里' },
       },

@@ -1275,6 +1275,11 @@ export const ja: typeof zhCN = {
           description: '手描きの背景、雨上がりの水面と暖かな灯り',
           film: '千と千尋の神隠し',
         },
+        semirealistic: {
+          name: 'セミリアル厚塗り',
+          description: '洗練された人物造形、暖灰色のサイドライト、繊細な質感のハイライト',
+          film: '',
+        },
         uscomic: {
           name: 'アメリカンコミック風アニメ',
           description: '網点の影、インクの輪郭と鮮やかな色の対比',

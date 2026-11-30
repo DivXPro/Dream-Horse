@@ -3666,8 +3666,8 @@ describe('ProductionView 开拍链路(按卷)', () => {
     )
     const stylePicker = within(preset.closest('[data-slot="popover-content"]')!)
     const covers = stylePicker.getAllByTestId(/^flow-style-thumb-/)
-    expect(covers).toHaveLength(15)
-    expect(new Set(covers.map((cover) => cover.getAttribute('src'))).size).toBe(15)
+    expect(covers).toHaveLength(16)
+    expect(new Set(covers.map((cover) => cover.getAttribute('src'))).size).toBe(16)
     expect(stylePicker.getByTestId(`flow-style-thumb-${roll.id}-烛光古典`)).toHaveAttribute(
       'src',
       '/production/styles/candlelight.webp',
@@ -3709,8 +3709,13 @@ describe('ProductionView 开拍链路(按卷)', () => {
     expect(candlelight).toHaveTextContent('片例 · 《巴里·林登》')
     const animation = stylePicker.getByTestId(`flow-shoot-style-${roll.id}-国风三维动画`)
     expect(animation).toHaveTextContent('片例 · 《长安三万里》')
-    fireEvent.click(animation)
-    expect(animation).toHaveAttribute('aria-pressed', 'true')
+    const semirealistic = stylePicker.getByTestId(`flow-shoot-style-${roll.id}-半写实厚涂`)
+    expect(within(semirealistic).getByTestId(`flow-style-thumb-${roll.id}-半写实厚涂`)).toHaveAttribute(
+      'src',
+      '/production/styles/semirealistic.webp',
+    )
+    fireEvent.click(semirealistic)
+    expect(semirealistic).toHaveAttribute('aria-pressed', 'true')
     await screen.findByTestId(`flow-shoot-ready-${roll.id}`)
     fireEvent.click(screen.getByTestId(`flow-shoot-${roll.id}`))
 
@@ -3718,8 +3723,8 @@ describe('ProductionView 开拍链路(按卷)', () => {
       expect(calls.some((call) => (call.url.includes('/video-gen/jobs') || call.url.includes('/video-gen/agent-jobs')) && call.body)).toBe(true)
     })
     const body = calls.find((call) => (call.url.includes('/video-gen/jobs') || call.url.includes('/video-gen/agent-jobs')) && call.body)!.body!
-    expect(body.artStyle).toBe('tang3d')
-    expect((body.brief as { artStyle?: string }).artStyle).toBe('tang3d')
+    expect(body.artStyle).toBe('semirealistic')
+    expect((body.brief as { artStyle?: string }).artStyle).toBe('semirealistic')
     expect(body.referenceImageAssetIds).toEqual([])
   })
 
