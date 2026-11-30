@@ -275,9 +275,6 @@ export class ImageGenService implements GenJobAdvancer {
       if (this.deps.config.jobProviders?.has(id)) {
         throw new ImageGenError('PROVIDER_NOT_CONFIGURED', `provider "${id}" has no enabled image models`)
       }
-      if (id === 'libtv') {
-        throw new ImageGenError('PROVIDER_NOT_CONFIGURED', 'LibTV requires OAuth credentials and a writable canvas UUID')
-      }
       if (['openai', 'seedream', 'imagen', 'kling', 'minimax', 'higgsfield'].includes(id)) {
         throw new ImageGenError('PROVIDER_NOT_CONFIGURED', `provider "${id}" is not configured (missing API key)`)
       }

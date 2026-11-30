@@ -18,12 +18,9 @@ export type ProviderSettingsView = {
   hasKey: boolean
   keySource: ProviderKeySource
   authOptional?: boolean
-  authMode?: 'oauth' | 'token'
-  oauthConnected?: boolean
   enabled: boolean
   effectiveEnabled: boolean
   baseUrl: string | null
-  projectId?: string | null
   model: string | null
   defaultBaseUrl: string | null
   defaultModel: string | null
@@ -52,7 +49,6 @@ export type ProviderOverrideInput = {
   enabled?: boolean | null
   apiKey?: string | null
   baseUrl?: string | null
-  projectId?: string | null
   model?: string | null
   modelIds?: string[]
   disabledModels?: string[]
@@ -105,14 +101,6 @@ async function request<T>(path: string, method: string, body?: unknown, fetchFn:
 
 export function getProviderSettings(fetchFn?: typeof fetch, signal?: AbortSignal): Promise<ProviderSettingsResponse> {
   return request<ProviderSettingsResponse>('providers', 'GET', undefined, fetchFn, signal)
-}
-
-export function authorizeLibTV() {
-  return request<{ authorizeUrl: string; expiresAt: number }>('providers/libtv/authorize', 'POST')
-}
-
-export function disconnectLibTV() {
-  return request<ProviderSettingsResponse>('providers/libtv/connection', 'DELETE')
 }
 
 export function saveProviderSettings(

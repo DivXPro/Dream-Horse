@@ -1,16 +1,12 @@
 import { createVideoGenComposerFromEnv, type PromptComposer } from './compose.js'
 import { extractLastFrame, type PreviewFrameExtractor } from './frames.js'
 import { higgsfieldClientFromEnv } from '../higgsfield/client.js'
-import { LibTVClient } from '../libtv/client.js'
-import { libtvAccessTokenFromEnv } from '../libtv/oauth.js'
-import { createLibTVMediaPublisher } from '../libtv/publisher.js'
 import {
   createOrderedMediaPublisher,
   type MediaPublisher,
 } from '../storage/media-publisher.js'
 import { createHiggsfieldVideoProvider } from './providers/higgsfield.js'
 import { createKlingVideoProvider } from './providers/kling.js'
-import { createLibTVVideoProvider } from './providers/libtv.js'
 import { createMiniMaxVideoProvider } from './providers/minimax.js'
 import { createSeedanceVideoProvider } from './providers/seedance.js'
 import { createVeoProvider } from './providers/veo.js'
@@ -49,7 +45,7 @@ export type VideoGenEnvConfig = {
  * PROVIDER_NOT_CONFIGURED). Keys are per-vendor, not shared with image-gen:
  * Kling 4.0 uses the official Kling API key, not the 百炼 key.
  *
- *   VIDEO_GEN_DEFAULT_PROVIDER = seedance | kling-video | veo | minimax-video | higgsfield | libtv
+ *   VIDEO_GEN_DEFAULT_PROVIDER = seedance | kling-video | veo | minimax-video | higgsfield
  *   VIDEO_GEN_PUBLIC_BASE_URL  = public address of this server for URL-only
  *                                frame providers (falls back to
  *                                IMAGE_GEN_PUBLIC_BASE_URL)
@@ -62,8 +58,7 @@ export type VideoGenEnvConfig = {
  *   GOOGLE_API_KEY     (+ GOOGLE_VIDEO_BASE_URL)  — Gemini API (Veo 3.1)
  *   MINIMAX_API_KEY    (+ MINIMAX_BASE_URL)       — MiniMax Hailuo H3
  *   HF_CREDENTIALS    (+ HF_API_BASE, HF_VIDEO_MODEL) — Higgsfield
- *   VIDEO_GEN_HIGGSFIELD_UPLOADS = 1 — fall back to Higgsfield when LibTV
- *                                      cannot publish a required public URL
+ *   VIDEO_GEN_HIGGSFIELD_UPLOADS = 1 — publish references with Higgsfield
  *
  * Prompt composition (the agent layer, Laper-style):
  *   VIDEO_GEN_COMPOSER = template            — force offline template
@@ -111,18 +106,9 @@ export function createVideoGenProvidersFromEnv(
     createHiggsfieldVideoProvider(higgsfield, options?.disabledModels ?? [], env['HF_VIDEO_MODEL'])
   if (higgsfieldVideo) providers.set(higgsfieldVideo.id, higgsfieldVideo)
 
-  const libtvToken = libtvAccessTokenFromEnv(env)
-  const libtvProject = env['LIBTV_PROJECT_ID']?.trim()
-  const libtv = libtvToken ? new LibTVClient({ accessToken: libtvToken }) : undefined
-  if (libtv && libtvProject) {
-    providers.set('libtv', createLibTVVideoProvider(libtv, libtvProject))
-  }
-
-  const publishers: MediaPublisher[] = []
-  if (libtv) publishers.push(createLibTVMediaPublisher(libtv, libtvProject))
-  if (env['VIDEO_GEN_HIGGSFIELD_UPLOADS'] === '1' && higgsfield) publishers.push(higgsfield)
   const referencePublisher = options?.referencePublisher === undefined
-    ? createOrderedMediaPublisher(...publishers)
+    ? (env['VIDEO_GEN_HIGGSFIELD_UPLOADS'] === '1' && higgsfield
+        ? createOrderedMediaPublisher(higgsfield) : undefined)
     : options.referencePublisher
   const publicBaseUrl = env['VIDEO_GEN_PUBLIC_BASE_URL'] ?? env['IMAGE_GEN_PUBLIC_BASE_URL']
   const transport = {
@@ -131,7 +117,7 @@ export function createVideoGenProvidersFromEnv(
   }
 
   const defaultProvider = env['VIDEO_GEN_DEFAULT_PROVIDER']
-  if (defaultProvider !== undefined && defaultProvider !== '') {
+  if (defaultProvider && defaultProvider !== 'libtv') {
     if (!providers.has(defaultProvider)) {
       throw new Error(
         `VIDEO_GEN_DEFAULT_PROVIDER "${defaultProvider}" has no API key configured (or is not a known provider)`,

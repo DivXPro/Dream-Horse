@@ -8,7 +8,6 @@ import { LANGUAGE_LABELS, SUPPORTED_LOCALES, useTranslation } from '@/i18n/index
 import { errorText } from '@/i18n/ui-error.js'
 import { ACCENT_COLORS, getAccentColor, saveAccentColor, subscribeAccentColor } from '../settings/accent-color.js'
 import { ProviderSettingsPanel } from '../settings/ProviderSettingsPanel.js'
-import { useLibTVAuthorization } from '../settings/LibTVAuthorization.js'
 import { DataRootSettingsPanel } from '../settings/DataRootSettingsPanel.js'
 import { ArtStylesPanel } from '../settings/ArtStylesPanel.js'
 import { getAppInfo, getProviderSettings, saveProviderSettings } from '../settings/api.js'
@@ -119,13 +118,6 @@ export function SettingsView({ onArtStylesChanged }: { onArtStylesChanged?: () =
   const [appInfo, setAppInfo] = useState<AppInfo | null>(null)
   const failedSignature = useRef<string | null>(null)
   const savingRef = useRef(false)
-  const libtvAuthorization = useLibTVAuthorization((next) => {
-    setView(next)
-    if (view) {
-      const baseline = toDraft(view)
-      setDraft((current) => current && reconcileSavedDraft(current, {}, view, next, baseline))
-    }
-  })
 
   const load = async () => {
     setLoading(true)
@@ -285,7 +277,6 @@ export function SettingsView({ onArtStylesChanged }: { onArtStylesChanged?: () =
                   <ProviderSettingsPanel
                     view={view}
                     draft={draft}
-                    libtvAuthorization={libtvAuthorization}
                     onChange={(update) => setDraft((current) => (current ? update(current) : current))}
                     saveFeedback={
                       <div className="min-w-0 flex-1 space-y-1">

@@ -186,15 +186,6 @@ export const fr: typeof zhCN = {
           'Service de génération de vidéos à partir de storyboards, d’images clés ou de médias de référence.',
       },
     },
-    libtv: {
-      authorize: 'Autoriser LibTV',
-      connected: 'LibTV autorisé',
-      disconnect: 'Déconnecter',
-      waiting: 'Terminez l’autorisation de LibTV dans votre navigateur',
-      openBrowser: 'Ouvrir la page d’autorisation',
-      managed: 'La connexion à LibTV est gérée par la variable d’environnement LIBTV_ACCESS_TOKEN',
-      expired: 'Le délai d’autorisation de LibTV a expiré. Réessayez.',
-    },
     fields: {
       defaultProvider: 'Fournisseur par défaut',
       unselected: 'Aucune sélection',
@@ -203,7 +194,7 @@ export const fr: typeof zhCN = {
       model: 'Modèle',
       defaultModel: 'Définir par défaut',
       higgsfieldUploads: 'Publier les références via Higgsfield',
-      higgsfieldUploadsHint: 'Les références nécessitant une URL publique sont d’abord envoyées à LibTV lorsqu’il est connecté. Activez cette option pour basculer vers Higgsfield si LibTV est indisponible. Toute personne disposant du lien peut accéder au fichier.',
+      higgsfieldUploadsHint: 'Envoyez les références à Higgsfield lorsqu’une URL publique est nécessaire. Toute personne disposant du lien peut accéder au fichier.',
       higgsfieldKeyHint: 'Collez la clé complète copiée depuis la console API. La connexion sert à générer des images et des vidéos et à publier les références.',
     },
     provider: {

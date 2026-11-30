@@ -11,7 +11,6 @@
     "dev": "tsx watch --conditions=development --env-file-if-exists=.env src/index.ts --dev-camera-agent",
     "start": "tsx --env-file-if-exists=.env src/index.ts",
     "agent:mcp-token": "node --import tsx --env-file-if-exists=.env src/agent/mcp-token.ts",
-    "libtv:authorize": "node --import tsx --env-file-if-exists=.env src/libtv/authorize.ts",
     "build": "tsc --noEmit",
     "lint": "tsc --noEmit",
     "test": "vitest run",

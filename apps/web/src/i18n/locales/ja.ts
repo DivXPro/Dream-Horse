@@ -189,15 +189,6 @@ export const ja: typeof zhCN = {
         description: '絵コンテ動画、マルチキーフレーム、参照素材からの映像生成に使うサービスです。',
       },
     },
-    libtv: {
-      authorize: 'LibTV を認証',
-      connected: 'LibTV 認証済み',
-      disconnect: '接続を解除',
-      waiting: 'ブラウザーで LibTV の認証を完了してください',
-      openBrowser: '認証ページを開く',
-      managed: 'LibTV 接続は環境変数 LIBTV_ACCESS_TOKEN で管理されています',
-      expired: 'LibTV の認証がタイムアウトしました。もう一度お試しください。',
-    },
     fields: {
       defaultProvider: '既定のプロバイダー',
       unselected: '未選択',
@@ -206,7 +197,7 @@ export const ja: typeof zhCN = {
       model: 'モデル',
       defaultModel: '既定に設定',
       higgsfieldUploads: 'Higgsfield で参照素材を公開',
-      higgsfieldUploadsHint: '公開 URL が必要な参照素材は、接続済みの LibTV に先にアップロードされます。これを有効にすると、LibTV を利用できない場合に Higgsfield へ切り替えます。リンクを知っている人はファイルを取得できます。',
+      higgsfieldUploadsHint: '公開 URL が必要な参照素材を Higgsfield にアップロードします。リンクを知っている人はファイルを取得できます。',
       higgsfieldKeyHint: 'API コンソールからコピーしたキー全体を貼り付けます。この接続は画像生成、動画生成、参照素材の公開で共有されます。',
     },
     provider: {

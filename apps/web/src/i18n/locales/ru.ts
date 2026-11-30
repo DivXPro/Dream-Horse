@@ -189,15 +189,6 @@ export const ru: typeof zhCN = {
         description: 'Сервис генерации видео из раскадровки, многослойных ключевых кадров и референсов.',
       },
     },
-    libtv: {
-      authorize: 'Авторизовать LibTV',
-      connected: 'LibTV авторизован',
-      disconnect: 'Отключить',
-      waiting: 'Завершите авторизацию LibTV в браузере',
-      openBrowser: 'Открыть страницу авторизации',
-      managed: 'Подключение к LibTV управляется переменной окружения LIBTV_ACCESS_TOKEN',
-      expired: 'Время авторизации LibTV истекло. Попробуйте ещё раз.',
-    },
     fields: {
       defaultProvider: 'Провайдер по умолчанию',
       unselected: 'Не выбран',
@@ -206,7 +197,7 @@ export const ru: typeof zhCN = {
       model: 'Модель',
       defaultModel: 'Сделать основной',
       higgsfieldUploads: 'Публиковать референсы через Higgsfield',
-      higgsfieldUploadsHint: 'Референсы, которым нужна публичная ссылка, сначала загружаются в подключённый LibTV. Включите это, чтобы переключаться на Higgsfield, если LibTV недоступен. Файл доступен любому, у кого есть ссылка.',
+      higgsfieldUploadsHint: 'Загружайте референсы в Higgsfield, если им нужна публичная ссылка. Файл доступен любому, у кого есть ссылка.',
       higgsfieldKeyHint: 'Вставьте полный ключ из консоли API. Подключение используется для генерации изображений и видео и публикации референсов.',
     },
     provider: {

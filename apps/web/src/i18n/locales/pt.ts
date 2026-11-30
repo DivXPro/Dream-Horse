@@ -186,15 +186,6 @@ export const pt: typeof zhCN = {
           'Serviço que gera vídeos a partir de storyboards, planos com múltiplos quadros-chave e filmagens com base em referências.',
       },
     },
-    libtv: {
-      authorize: 'Autorizar LibTV',
-      connected: 'LibTV autorizado',
-      disconnect: 'Desconectar',
-      waiting: 'Conclua a autorização do LibTV no navegador',
-      openBrowser: 'Abrir página de autorização',
-      managed: 'A conexão com o LibTV é gerenciada pela variável de ambiente LIBTV_ACCESS_TOKEN',
-      expired: 'O tempo para autorizar o LibTV acabou. Tente novamente.',
-    },
     fields: {
       defaultProvider: 'Provedor padrão',
       unselected: 'Nenhum selecionado',
@@ -203,7 +194,7 @@ export const pt: typeof zhCN = {
       model: 'Modelo',
       defaultModel: 'Definir como padrão',
       higgsfieldUploads: 'Publicar referências pelo Higgsfield',
-      higgsfieldUploadsHint: 'Referências que exigem uma URL pública são enviadas primeiro ao LibTV quando ele está conectado. Ative esta opção para usar o Higgsfield se o LibTV não estiver disponível. Quem tiver o link poderá acessar o arquivo.',
+      higgsfieldUploadsHint: 'Envie as referências ao Higgsfield quando precisarem de uma URL pública. Quem tiver o link poderá acessar o arquivo.',
       higgsfieldKeyHint: 'Cole a chave completa do console da API. A conexão é compartilhada pela geração de imagens e vídeos e pela publicação de referências.',
     },
     provider: {

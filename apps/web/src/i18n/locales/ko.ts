@@ -186,15 +186,6 @@ export const ko: typeof zhCN = {
           '스토리보드 영상, 여러 키프레임이 있는 쇼트, 참조 자료 기반 영상을 만드는 서비스입니다.',
       },
     },
-    libtv: {
-      authorize: 'LibTV 인증',
-      connected: 'LibTV 인증 완료',
-      disconnect: '연결 해제',
-      waiting: '브라우저에서 LibTV 인증을 완료하세요',
-      openBrowser: '인증 페이지 열기',
-      managed: 'LibTV 연결은 LIBTV_ACCESS_TOKEN 환경 변수로 관리됩니다',
-      expired: 'LibTV 인증 시간이 초과되었습니다. 다시 시도하세요.',
-    },
     fields: {
       defaultProvider: '기본 제공업체',
       unselected: '선택 안 함',
@@ -203,7 +194,7 @@ export const ko: typeof zhCN = {
       model: '모델',
       defaultModel: '기본값으로 설정',
       higgsfieldUploads: 'Higgsfield로 참조 자료 공개',
-      higgsfieldUploadsHint: '공개 URL이 필요한 참조 자료는 연결된 LibTV에 먼저 업로드됩니다. LibTV를 사용할 수 없을 때 Higgsfield로 전환하려면 이 옵션을 켜세요. 링크가 있는 사람은 파일에 접근할 수 있습니다.',
+      higgsfieldUploadsHint: '공개 URL이 필요한 참조 자료를 Higgsfield에 업로드합니다. 링크가 있는 사람은 파일에 접근할 수 있습니다.',
       higgsfieldKeyHint: 'API 콘솔에서 복사한 전체 키를 붙여 넣으세요. 이 연결은 이미지 생성, 영상 생성, 참조 자료 공개에서 공유됩니다.',
     },
     provider: {

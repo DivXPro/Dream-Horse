@@ -6,17 +6,17 @@ const media = { mimeType: 'video/mp4', data: Buffer.from('reference video') }
 describe('ordered reference media publishers', () => {
   test('uses the next publisher when the preferred one fails', async () => {
     const signal = new AbortController().signal
-    const libtv = vi.fn(async () => {
-      throw new Error('LibTV upload unavailable')
+    const preferred = vi.fn(async () => {
+      throw new Error('Preferred publisher unavailable')
     })
     const higgsfield = vi.fn(async () => 'https://cdn.example/reference.mp4')
     const publisher = createOrderedMediaPublisher(
-      { publish: libtv },
+      { publish: preferred },
       { publish: higgsfield },
     )
 
     await expect(publisher?.publish(media, signal)).resolves.toBe('https://cdn.example/reference.mp4')
-    expect(libtv).toHaveBeenCalledWith(media, signal)
+    expect(preferred).toHaveBeenCalledWith(media, signal)
     expect(higgsfield).toHaveBeenCalledWith(media, signal)
   })
 
@@ -26,14 +26,14 @@ describe('ordered reference media publishers', () => {
 
   test('reports every failure when all publishers fail', async () => {
     const publisher = createOrderedMediaPublisher(
-      { publish: async () => { throw new Error('LibTV failed') } },
+      { publish: async () => { throw new Error('Preferred publisher failed') } },
       { publish: async () => { throw new Error('Higgsfield failed') } },
     )
 
     await expect(publisher?.publish(media)).rejects.toMatchObject({
       name: 'AggregateError',
       errors: [
-        expect.objectContaining({ message: 'LibTV failed' }),
+        expect.objectContaining({ message: 'Preferred publisher failed' }),
         expect.objectContaining({ message: 'Higgsfield failed' }),
       ],
     })

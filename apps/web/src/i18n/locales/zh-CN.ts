@@ -182,15 +182,6 @@ export const zhCN = {
         description: '分镜视频、多关键帧和参考素材生成使用的服务。',
       },
     },
-    libtv: {
-      authorize: '授权 LibTV',
-      connected: 'LibTV 已授权',
-      disconnect: '断开连接',
-      waiting: '请在浏览器中完成 LibTV 授权',
-      openBrowser: '打开授权页面',
-      managed: 'LibTV 连接由环境变量 LIBTV_ACCESS_TOKEN 管理',
-      expired: 'LibTV 授权已超时，请重试。',
-    },
     fields: {
       defaultProvider: '默认供应商',
       unselected: '未选择',
@@ -199,7 +190,7 @@ export const zhCN = {
       model: '模型',
       defaultModel: '设为默认',
       higgsfieldUploads: '通过 Higgsfield 发布参考素材',
-      higgsfieldUploadsHint: '需要公网链接的参考素材会优先上传到已连接的 LibTV；开启后，LibTV 不可用或上传失败时改用 Higgsfield。持有链接即可读取素材。',
+      higgsfieldUploadsHint: '开启后，需要公网链接的参考素材会上传到 Higgsfield。持有链接即可读取素材。',
       higgsfieldKeyHint: '粘贴 API 控制台复制的完整密钥。图片生成、视频生成和素材发布共享此配置。',
     },
     provider: {

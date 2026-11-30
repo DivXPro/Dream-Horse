@@ -188,15 +188,6 @@ export const en: typeof zhCN = {
           'Service used to generate storyboard video, multi-keyframe shots, and reference-driven footage.',
       },
     },
-    libtv: {
-      authorize: 'Authorize LibTV',
-      connected: 'LibTV authorized',
-      disconnect: 'Disconnect',
-      waiting: 'Complete LibTV authorization in your browser',
-      openBrowser: 'Open authorization page',
-      managed: 'The LibTV connection is managed by LIBTV_ACCESS_TOKEN',
-      expired: 'LibTV authorization timed out. Please try again.',
-    },
     fields: {
       defaultProvider: 'Default provider',
       unselected: 'Not selected',
@@ -205,7 +196,7 @@ export const en: typeof zhCN = {
       model: 'Model',
       defaultModel: 'Set as default',
       higgsfieldUploads: 'Publish references through Higgsfield',
-      higgsfieldUploadsHint: 'References that need a public URL are uploaded to a connected LibTV first. Enable this to fall back to Higgsfield when LibTV is unavailable. Anyone with the link can access the file.',
+      higgsfieldUploadsHint: 'Upload references to Higgsfield when they need a public URL. Anyone with the link can access the file.',
       higgsfieldKeyHint: 'Paste the complete key from the API console. This connection is shared by image generation, video generation, and reference publishing.',
     },
     provider: {

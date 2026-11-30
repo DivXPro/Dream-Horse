@@ -64,33 +64,13 @@ the work is complete. Optional per-task caps can be set with
 configured cap is reached, the transcript shows a **Continue** action that
 resumes the unfinished Todo List.
 
-## LibTV image and video generation
-
-LibTV provides Seedream image generation and Seedance 2.5, Kling 4.0, and
-MAGI-2 video generation under one supplier. Seedream 5.5 is the default
-LibTV image model. The supported Seedream variants generate 1, 2, or 4
-images per request and accept reference images for prompt-driven edits.
-In the desktop app or a localhost web session, add LibTV under
-**Settings → Models → Image and video generation** and select **Authorize
-LibTV**. Approve the connection in your browser, enter the UUID of a
-writable LibTV canvas, and select the models you want to enable. DreamLoom
-saves and refreshes the OAuth credentials in `libtv-oauth.json` in the
-data directory. Operators can set `LIBTV_OAUTH_FILE` to use a different
-path or set `LIBTV_PROJECT_ID` to supply the canvas UUID.
-Deployments that manage their own OAuth tokens can set `LIBTV_ACCESS_TOKEN`.
-
-When a job uses a reference, DreamLoom uploads the original bytes and
-attaches the reviewed resource to the configured canvas. Generation
-uses the canvas node ID. The signed upload URL is used only to transfer
-the bytes. Reference generation requires the LibTV account and gateway
-to allow canvas execution.
+## Reference media for generation
 
 On private deployments, pass reference bytes directly when the model accepts
-them. Kling image generation sends raw Base64, and LibTV generation uses its
-own canvas upload. For direct video providers that require a reachable URL,
-DreamLoom publishes references through LibTV first when a LibTV connection is
-configured, then through Higgsfield when reference publishing is enabled in
-video settings (or `VIDEO_GEN_HIGGSFIELD_UPLOADS=1`). DreamLoom publishes the
+them. Kling image generation sends raw Base64. For direct video providers that
+require a reachable URL, DreamLoom can publish references through Higgsfield
+when reference publishing is enabled in video settings (or
+`VIDEO_GEN_HIGGSFIELD_UPLOADS=1`). DreamLoom publishes the
 reference at submission and can republish it once if the provider reports that
 the link has expired.
 
