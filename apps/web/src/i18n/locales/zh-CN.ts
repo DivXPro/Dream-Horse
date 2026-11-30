@@ -2010,6 +2010,9 @@ export const zhCN = {
       createdAt: '创建于 {{date}}',
     },
     imageArea: {
+      returnToPreview: '返回预览',
+      discardEdit: '放弃编辑',
+      discardEditDetail: '当前的修改说明和涂抹区域将被清除。',
       placeholder: '尚无分镜图',
       preview: '预览图片',
       previewDialog: '{{alt}}预览',

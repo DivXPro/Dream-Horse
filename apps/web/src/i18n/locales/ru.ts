@@ -2081,6 +2081,9 @@ export const ru: typeof zhCN = {
       createdAt: 'Создано {{date}}',
     },
     imageArea: {
+      returnToPreview: 'Вернуться к просмотру',
+      discardEdit: 'Отменить правку',
+      discardEditDetail: 'Описание правки и закрашенная область будут удалены.',
       placeholder: 'Изображений кадров пока нет',
       preview: 'Предпросмотр изображения',
       previewDialog: 'Предпросмотр: {{alt}}',

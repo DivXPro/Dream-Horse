@@ -2123,6 +2123,9 @@ export const es: typeof zhCN = {
       createdAt: 'Fecha de creación: {{date}}',
     },
     imageArea: {
+      returnToPreview: 'Volver a la vista previa',
+      discardEdit: 'Descartar edición',
+      discardEditDetail: 'Se borrarán las instrucciones y el área marcada.',
       placeholder: 'Aún no hay fotograma del guion gráfico',
       preview: 'Ver imagen',
       previewDialog: 'Vista previa de {{alt}}',

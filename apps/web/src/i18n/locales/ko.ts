@@ -2113,6 +2113,9 @@ export const ko: typeof zhCN = {
       createdAt: '생성일 {{date}}',
     },
     imageArea: {
+      returnToPreview: '미리보기로 돌아가기',
+      discardEdit: '수정 취소',
+      discardEditDetail: '수정 지시와 칠한 영역이 지워집니다.',
       placeholder: '아직 스토리보드 프레임이 없습니다',
       preview: '이미지 미리보기',
       previewDialog: '{{alt}} 미리보기',
