@@ -93,7 +93,7 @@ test('opens settings when the native application menu requests it', async () => 
   expect(unsubscribe).toHaveBeenCalledOnce()
 })
 
-test('新建剧目默认剧集，选择电影后携带形态创建并进入创作起点', async () => {
+test('新建剧目默认剧集，选择电影后经画面风格步骤创建并进入创作起点', async () => {
   vi.mocked(createDrama).mockResolvedValue({
     id: 'film_1',
     name: '雾中列车',
@@ -114,6 +114,8 @@ test('新建剧目默认剧集，选择电影后携带形态创建并进入创�
   fireEvent.change(nameInput, { target: { value: '雾中列车' } })
   fireEvent.click(screen.getByRole('button', { name: '电影' }))
   expect(screen.getByRole('button', { name: '电影' })).toHaveAttribute('aria-pressed', 'true')
+  fireEvent.click(screen.getByRole('button', { name: '下一步' }))
+  expect(screen.getByRole('button', { name: '上一步' })).toBeInTheDocument()
   fireEvent.click(screen.getByRole('button', { name: '创建并进入' }))
 
   await waitFor(() => expect(createDrama).toHaveBeenCalledWith('雾中列车', 'film', 'zh-CN'))
