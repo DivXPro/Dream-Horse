@@ -55,6 +55,14 @@ function mockObjectUrls() {
   })
 }
 
+async function selectLocalReferences(editor: HTMLElement, files: File[]) {
+  fireEvent.click(within(editor).getByRole('button', { name: '添加参考图' }))
+  const picker = within(await screen.findByRole('dialog', { name: '添加参考图' }))
+  fireEvent.click(picker.getByRole('button', { name: '本地上传' }))
+  fireEvent.change(picker.getByLabelText('选择本地图片', { selector: 'input' }), { target: { files } })
+  return picker
+}
+
 const views = { character: CharactersView, set: SetsView, prop: PropsView }
 test.each([
   ['角色形象图', 'character', 'character_001', [], 'avatar', 'character_avatar', 'avatarAssetId', undefined],
@@ -179,14 +187,15 @@ test('道具重绘保留原图和蒙版，按顺序附上未移除的参考图',
   expect(addReference.textContent).toBe('')
   expect(addReference.parentElement?.firstElementChild).toBe(addReference)
   expect(addReference.parentElement).toContainElement(within(editor).getByRole('slider', { name: '笔刷大小' }))
-  const referenceInput = within(editor).getByLabelText('添加参考图', { selector: 'input' })
-  fireEvent.change(referenceInput, { target: { files: [first, removed, last] } })
-  expect(addReference).toBeDisabled()
+  const picker = await selectLocalReferences(editor, [first, removed, last])
+  expect(picker.getByRole('button', { name: '选择本地图片' })).toBeDisabled()
+  expect(picker.queryByText(last.name)).not.toBeInTheDocument()
+  fireEvent.click(picker.getByRole('button', { name: '添加 2 张' }))
   expect(await within(editor).findByRole('img', { name: first.name })).toHaveAttribute('src', `blob:${first.name}`)
   expect(within(editor).queryByRole('img', { name: last.name })).not.toBeInTheDocument()
   fireEvent.click(within(editor).getByRole('button', { name: '移除参考图「旧表盘.jpg」' }))
-  expect(addReference).toBeEnabled()
-  fireEvent.change(referenceInput, { target: { files: [last] } })
+  const reopened = await selectLocalReferences(editor, [last])
+  fireEvent.click(reopened.getByRole('button', { name: '添加 2 张' }))
   expect(upload).not.toHaveBeenCalled()
   const source = within(editor).getByTestId('inpaint-source-image')
   Object.defineProperties(source, { naturalWidth: { value: 800 }, naturalHeight: { value: 500 } })
@@ -225,7 +234,8 @@ test('参考图部分上传失败后可重试，已上传的图片直接复用',
   await waitFor(() => expect(action).toBeEnabled())
   fireEvent.click(action)
   const editor = await screen.findByRole('dialog', { name: '局部重绘' })
-  fireEvent.change(within(editor).getByLabelText('添加参考图', { selector: 'input' }), { target: { files: [first, second] } })
+  const picker = await selectLocalReferences(editor, [first, second])
+  fireEvent.click(picker.getByRole('button', { name: '添加 2 张' }))
   const prompt = within(editor).getByRole('textbox', { name: '局部重绘提示词' })
   fireEvent.change(prompt, { target: { value: '按参考图调整表盘' } })
   const apply = within(editor).getByRole('button', { name: '应用局部重绘' })

@@ -204,7 +204,11 @@ test('the canvas deep link supports image inpainting and zoom in the same shot',
   expect(Number(scale)).toBeGreaterThan(1)
   expect(editor).toBeInTheDocument()
   const reference = new File(['light'], '傍晚光线.jpg', { type: 'image/jpeg' })
-  fireEvent.change(within(editor).getByLabelText('添加参考图', { selector: 'input' }), { target: { files: [reference] } })
+  fireEvent.click(within(editor).getByRole('button', { name: '添加参考图' }))
+  const picker = within(await screen.findByRole('dialog', { name: '添加参考图' }))
+  fireEvent.click(picker.getByRole('button', { name: '本地上传' }))
+  fireEvent.change(picker.getByLabelText('选择本地图片', { selector: 'input' }), { target: { files: [reference] } })
+  fireEvent.click(picker.getByRole('button', { name: '添加 1 张' }))
   fireEvent.change(prompt, { target: { value: '  换成傍晚的光线  ' } })
   fireEvent.click(apply)
 
