@@ -303,7 +303,7 @@ test('PI Agent adjusts a camera and exports a still and video through desktop IP
   }
 })
 
-test('Agent stages a character, animates a walk, and sees temporary frames around the closed path', async () => {
+test('Agent keeps editing and sees the walk after the visible 3D scene closes', async () => {
   const workDir = await mkdtemp(join(tmpdir(), 'dreamloom-stage-walk-e2e-'))
   const answer = 'The character has a walking animation and the sampled frames show it moving.'
   const edits: Extract<CameraAgentResult, { type: 'editStage' }>[] = []
@@ -442,10 +442,16 @@ test('Agent stages a character, animates a walk, and sees temporary frames aroun
     await page.mouse.wheel(0, 140)
     await expect.poll(async () => await viewportImage() !== beforeZoom).toBe(true)
     await stage.getByRole('button', { name: 'Close scene', exact: true }).click({ timeout: 5_000 })
-    await expect(stage).toBeVisible()
+    await expect(stage).toHaveCount(0)
     continueEditing()
     await expect(panel.getByText(answer)).toBeVisible({ timeout: 60_000 })
+    expect(await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()
+      .filter((window) => window.webContents.getURL().includes('stage-background-editor'))
+      .map((window) => ({ visible: window.isVisible(), throttled: window.webContents.getBackgroundThrottling() }))))
+      .toEqual([{ visible: false, throttled: false }])
+    await page.evaluate((id) => { location.hash = `#/stage/${id}` }, sceneId)
     await expect(addCamera).toBeEnabled()
+    expect(await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().length)).toBe(1)
     expect(edits.map(({ operation }) => operation.type)).toEqual([
       'placeModel', 'applyAnimation', 'createPath', 'bindPath', 'setPathKeyframe', 'setPathKeyframe', 'seekTimeline', 'seekTimeline',
     ])

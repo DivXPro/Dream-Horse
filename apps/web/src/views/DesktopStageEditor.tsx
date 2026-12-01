@@ -13,9 +13,10 @@ import type { CameraCommand, CameraIpc, CameraSave } from '../../../desktop/src/
 import { Button } from '@/components/ui/button'
 import { getI18n, useTranslation } from '@/i18n'
 import { errorText, UiError } from '@/i18n/ui-error'
-import { runCameraAgentCommand, sequenceCameraAgentCommands } from '../stage/cameraAgent.js'
+import { runCameraAgentCommand } from '../stage/cameraAgent.js'
 import { CAMERA_CATALOG_URL, renderCameraExport, studioLocale } from '../stage/desktopCamera.js'
 import { createCameraAgentTakeover } from '../stage/cameraAgentTakeover.js'
+import { listenForDesktopCameraAgent } from '../stage/desktopCameraAgent.js'
 import { createIsolatedStageRenderer } from '../stage/isolatedStageRenderer.js'
 import { mountStageStudio } from '../stage/mountStageStudio.js'
 import { guardDesktopStageNavigation } from '../stage/desktopNavigation.js'
@@ -69,11 +70,10 @@ export function DesktopStageEditor({ sceneId, dramaId, libraryBaseUrl, ipc, retu
     let closeInFlight: Promise<void> | undefined
     let stopGuard = () => {}
     let saveQueue = Promise.resolve()
-    const agentRequests = new Map<number, AbortController>()
     const renderer = createIsolatedStageRenderer({ projectId, dramaId, libraryBaseUrl })
     const takeover = createCameraAgentTakeover(
       async (locked) => {
-        if (locked && (!active || !editor || closeInFlight)) throw new CameraAgentError('EDITOR_UNAVAILABLE')
+        if (locked && (!active || !editor)) throw new CameraAgentError('EDITOR_UNAVAILABLE')
         if (active) await editor?.setReadOnly(locked)
       },
       (locked) => { if (active) setAgentEditing(locked) },
@@ -94,13 +94,15 @@ export function DesktopStageEditor({ sceneId, dramaId, libraryBaseUrl, ipc, retu
       },
     )
 
-    const cancelAgentRequests = () => {
-      for (const controller of agentRequests.values()) controller.abort()
-      agentRequests.clear()
-    }
-
     const report = (cause: unknown) => {
       if (active) toast.error(errorText(cause, i18n.t.bind(i18n)))
+    }
+
+    async function detachScene() {
+      if (!loaded) return
+      await ipc.sceneClosed({ projectId })
+      opened = false
+      loaded = false
     }
 
     const saveScene = (scene: CameraSave) => {
@@ -127,8 +129,7 @@ export function DesktopStageEditor({ sceneId, dramaId, libraryBaseUrl, ipc, retu
       const { initialState, name } = await ipc.loadScene({ projectId, dramaId })
       loaded = true
       if (!active) {
-        await ipc.sceneClosed({ projectId })
-        loaded = false
+        await detachScene()
         return
       }
       mounted = mountStageStudio(container, {
@@ -144,22 +145,6 @@ export function DesktopStageEditor({ sceneId, dramaId, libraryBaseUrl, ipc, retu
           : output.blob.arrayBuffer().then((data) => ipc.saveExport({
             projectId, kind: output.kind, fileName: output.fileName, mimeType: output.mimeType, data,
           })),
-        async onSceneClosed(scene) {
-          opened = false
-          cancelAgentRequests()
-          try {
-            await ipc.sceneClosed(scene)
-          } catch (cause) {
-            report(cause)
-          } finally {
-            loaded = false
-            if (active) {
-              setReady(false)
-              stopGuard()
-              if (location.hash === sceneHash) location.hash = listHash
-            }
-          }
-        },
         assets: { baseUrl: CAMERA_CATALOG_URL },
         storage: createHttpLibrarySource({ baseUrl: libraryBaseUrl, dramaId }),
         scene: { includeDemoModel: false },
@@ -182,13 +167,12 @@ export function DesktopStageEditor({ sceneId, dramaId, libraryBaseUrl, ipc, retu
       editor = await mounted.open()
       sceneName = name
       opened = true
+      const { revision } = await editor.api.scene.getSnapshot()
+      await ipc.editorMounted({ projectId, revision })
       if (active && destination) await ipc.sceneReady({ projectId, destination })
       if (active) setReady(true)
     })().catch(async (cause: unknown) => {
-      if (loaded) {
-        await ipc.sceneClosed({ projectId }).catch(report)
-        loaded = false
-      }
+      await detachScene().catch(report)
       if (active) {
         stopGuard()
         setError(errorText(cause, i18n.t.bind(i18n)))
@@ -196,20 +180,33 @@ export function DesktopStageEditor({ sceneId, dramaId, libraryBaseUrl, ipc, retu
     })
 
     function close(dispose = false): Promise<void> {
-      if (!dispose && active && takeover.locked()) {
-        const cause = new UiError('stage.editor.agentEditing')
-        report(cause)
-        return Promise.reject(cause)
-      }
       closeInFlight ??= (async () => {
-        cancelAgentRequests()
+        if (dispose) agent.cancel()
         await opening
+        let prepared = false
         try {
-          if (dispose) await takeover.release()
-          if (opened) await editor?.closeScene()
+          if (opened) {
+            await ipc.prepareSceneClose({ projectId })
+            prepared = true
+            await agent.drain()
+            if (dispose) await takeover.release()
+            await editor?.closeScene()
+            await detachScene()
+            if (active) {
+              setReady(false)
+              stopGuard()
+              if (location.hash === sceneHash) location.hash = listHash
+            }
+          }
           if (dispose || !opened) mounted?.unmount()
           closeFailed = false
         } catch (cause) {
+          if (!active) {
+            await detachScene().catch(report)
+            mounted?.unmount()
+          } else if (prepared && opened) {
+            await ipc.cancelSceneClose({ projectId }).catch(report)
+          }
           closeFailed = true
           report(cause)
           throw cause
@@ -249,8 +246,8 @@ export function DesktopStageEditor({ sceneId, dramaId, libraryBaseUrl, ipc, retu
       }
     }
     const unsubscribe = ipc.onCommand(onCommand)
-    const dispatchAgentCommand = sequenceCameraAgentCommands(async (request, signal) => {
-      if (!active || !editor || !opened || sceneName === undefined || closeInFlight) {
+    const agent = listenForDesktopCameraAgent(ipc, async (request, signal) => {
+      if (!active || !editor || !opened || sceneName === undefined) {
         throw new CameraAgentError('EDITOR_UNAVAILABLE')
       }
       const sceneEditor = editor
@@ -259,29 +256,16 @@ export function DesktopStageEditor({ sceneId, dramaId, libraryBaseUrl, ipc, retu
         const result = await runCameraAgentCommand(sceneEditor, { dramaId, sceneId, name }, request, ipc.saveAgentExport, signal, view)
         if (result.type === 'editStage' || result.type === 'createCamera' || result.type === 'updateCamera') await sceneEditor.flushState()
         return result
-      })
+      }, request.view)
     })
-    const stopAgentCommands = ipc.onAgentCommand(async (request) => {
-      if (agentRequests.has(request.id)) throw new CameraAgentError('COMMAND_FAILED')
-      const controller = new AbortController()
-      agentRequests.set(request.id, controller)
-      try {
-        return await dispatchAgentCommand(request, controller.signal)
-      } finally {
-        agentRequests.delete(request.id)
-      }
-    })
-    const stopAgentCancellation = ipc.onAgentCancel((id) => agentRequests.get(id)?.abort())
     const stopAgentTurn = ipc.onAgentTurnEnded((turnId) => { void takeover.release(turnId).catch(report) })
 
     return () => {
       active = false
       stopGuard()
       unsubscribe()
-      stopAgentCommands()
-      stopAgentCancellation()
+      agent.dispose()
       stopAgentTurn()
-      cancelAgentRequests()
       void takeover.release().catch(() => {})
       renderer.dispose()
       i18n.off('languageChanged', onLocale)

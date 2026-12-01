@@ -7,6 +7,10 @@ import { updateChannels, type DesktopUpdate, type DesktopUpdateState } from './u
 
 const api: CameraIpc = {
   loadScene: (address) => ipcRenderer.invoke(cameraChannels.loadScene, address),
+  loadBackgroundScene: () => ipcRenderer.invoke(cameraChannels.loadBackgroundScene),
+  editorMounted: (input) => ipcRenderer.invoke(cameraChannels.editorMounted, input),
+  prepareSceneClose: (input) => ipcRenderer.invoke(cameraChannels.prepareSceneClose, input),
+  cancelSceneClose: (input) => ipcRenderer.invoke(cameraChannels.cancelSceneClose, input),
   saveScene: (scene) => ipcRenderer.invoke(cameraChannels.saveScene, scene),
   saveExport: (output) => ipcRenderer.invoke(cameraChannels.saveExport, output),
   saveAgentExport: (id, output) => ipcRenderer.invoke(cameraChannels.saveAgentExport, { id, output }),

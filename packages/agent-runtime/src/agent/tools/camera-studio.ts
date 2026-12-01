@@ -17,8 +17,8 @@ const DESCRIPTIONS = {
     en: 'Attach an existing stage to the specified production roll and open its editor. Use a sceneId from list_camera_studio_scenes and the rollId specified by the user or found in production.',
   },
   inspect: {
-    'zh-CN': '查看当前摄影棚的场景 ID、版本、选中对象、已放置模型、路径、机位和时间轴。省略 sceneId 时查看本剧目当前打开的场景。',
-    en: 'Inspect the open Camera Studio scene, including its ID, revision, selection, placed models, paths, cameras, and timeline. Omit sceneId to inspect the open scene for the current drama.',
+    'zh-CN': '查看当前摄影棚的场景 ID、版本、选中对象、已放置模型、路径、机位和时间轴。省略 sceneId 时查看本剧目当前可操作的场景。',
+    en: 'Inspect the active Camera Studio scene, including its ID, revision, selection, placed models, paths, cameras, and timeline. Omit sceneId to inspect the active scene for the current drama.',
   },
   listResources: {
     'zh-CN': '搜索此摄影棚的模型（model）、动作（animation）或路径预设（path）。用 query 按名称或 ID 搜索，已知骨架时可用 rig 筛选模型或动作。下一页使用返回的 nextOffset。',
@@ -26,7 +26,7 @@ const DESCRIPTIONS = {
   },
   editStage: {
     'zh-CN': '编辑当前摄影棚，每次执行一项操作。sceneId 和 expectedRevision 从查看结果或上次修改回执取得。可摆放模型或基础几何体，修改模型变换，创建预设路径，将角色绑定到路径，设置路径进度关键帧，应用库动作，延长时间轴或定位播放头。路径进度为 0–100，时间单位为秒，旋转为 XYZ 欧拉角（弧度）。',
-    en: 'Make one edit to the open Camera Studio stage. Use the sceneId and expectedRevision from inspection or the last edit. Place a model or primitive, transform a model, create a preset path, bind a character to a path, keyframe path progress, apply a library animation, extend the timeline, or seek the playhead. Progress is 0–100, time is in seconds, and rotation is XYZ Euler angles in radians.',
+    en: 'Make one edit to the active Camera Studio stage. Use the sceneId and expectedRevision from inspection or the last edit. Place a model or primitive, transform a model, create a preset path, bind a character to a path, keyframe path progress, apply a library animation, extend the timeline, or seek the playhead. Progress is 0–100, time is in seconds, and rotation is XYZ Euler angles in radians.',
   },
   createCamera: {
     'zh-CN': '在已打开的摄影棚场景中新增正式机位。sceneId 使用 inspect_camera_studio 返回的 3D 场景 ID。传入完整的位置和 XYZ 欧拉角（弧度），或省略以使用 Agent 临时视角。',
@@ -98,8 +98,8 @@ const ERRORS = {
 } satisfies Record<CameraAgentError['code'], LocalizedText>
 
 const STUDIO_DIRECTIVE = {
-  'zh-CN': '涉及摄影棚操作时读取 camera-studio-production Skill。先查看当前场景和选中对象，使用返回的 sceneId、对象 ID 和版本编辑。操作依赖前一步时逐项调用，使用上一条回执的 revision。只有用户要求导出时才导出，并根据回执说明保存结果和去向。',
-  en: 'Load the camera-studio-production skill for Camera Studio work. Inspect the open scene and selection first, then edit using its sceneId, object IDs and revision. Make dependent edits sequentially and use the revision from the last receipt. Export only when requested and report the result and destination from the receipt.',
+  'zh-CN': '涉及摄影棚操作时读取 camera-studio-production Skill。桌面端离开编辑器后，当前 3D 场景仍可在后台编辑和预览。先查看当前场景和选中对象，使用返回的 sceneId、对象 ID 和版本编辑。操作依赖前一步时逐项调用，使用上一条回执的 revision。只有用户要求导出时才导出，并根据回执说明保存结果和去向。',
+  en: 'Load the camera-studio-production skill for Camera Studio work. In the desktop app, the active 3D scene remains available for background edits and previews after leaving its editor. Inspect the active scene and selection first, then edit using its sceneId, object IDs and revision. Make dependent edits sequentially and use the revision from the last receipt. Export only when requested and report the result and destination from the receipt.',
 } satisfies LocalizedText
 
 export function cameraStudioErrorResult(error: unknown, locale: AgentLocale) {

@@ -56,6 +56,32 @@ function attachWindowsChrome(win: BrowserWindow, origin: string) {
   })
 }
 
+function cameraWebPreferences() {
+  return {
+    nodeIntegration: false,
+    contextIsolation: true,
+    sandbox: true,
+    spellcheck: false,
+    preload: typeof __dirname === 'undefined'
+      ? fileURLToPath(new URL('../dist/camera-preload.cjs', import.meta.url))
+      : join(__dirname, 'camera-preload.cjs'),
+  }
+}
+
+function createBackgroundCameraWindow() {
+  const win = new BrowserWindow({
+    width: 1280,
+    height: 800,
+    show: false,
+    skipTaskbar: true,
+    webPreferences: { ...cameraWebPreferences(), backgroundThrottling: false },
+  })
+  win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
+  win.webContents.on('will-navigate', (event) => event.preventDefault())
+  win.webContents.on('will-redirect', (event) => event.preventDefault())
+  return win
+}
+
 function newMainWindow(): BrowserWindow {
   const isMac = process.platform === 'darwin'
   const win = new BrowserWindow({
@@ -67,15 +93,7 @@ function newMainWindow(): BrowserWindow {
     autoHideMenuBar: true,
     ...(isMac ? { titleBarStyle: 'hidden', titleBarOverlay: true } : {}),
     ...(process.platform === 'win32' ? { titleBarStyle: 'hidden', titleBarOverlay: windowsTitleBarOverlay() } : {}),
-    webPreferences: {
-      nodeIntegration: false,
-      contextIsolation: true,
-      sandbox: true,
-      spellcheck: false,
-      preload: typeof __dirname === 'undefined'
-        ? fileURLToPath(new URL('../dist/camera-preload.cjs', import.meta.url))
-        : join(__dirname, 'camera-preload.cjs'),
-    },
+    webPreferences: cameraWebPreferences(),
   })
 
   win.once('ready-to-show', () => win.show())
@@ -136,7 +154,7 @@ export async function createMainWindow(runtime: DesktopRuntime, win = newMainWin
     }
   })
 
-  attachCameraIpc(win, runtime)
+  attachCameraIpc(win, runtime, createBackgroundCameraWindow)
   attachDesktopUpdates(win, runtime.origin)
   if (process.platform === 'win32') attachWindowsChrome(win, runtime.origin)
   await win.loadURL(runtime.origin)

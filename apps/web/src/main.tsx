@@ -3,6 +3,7 @@ import { createRoot } from 'react-dom/client'
 import { ThemeProvider, useTheme } from 'next-themes'
 import { IconContext } from '@phosphor-icons/react'
 import { registerScriptComponents } from '@dreamloom/script-react'
+import { backgroundStageParameter } from '../../desktop/src/camera-protocol.js'
 import { App } from './App.js'
 import { ScriptFormatPanel } from './components/ScriptFormatPanel.js'
 import { DesktopMenuBar } from './components/DesktopMenuBar.js'
@@ -57,8 +58,15 @@ async function bootstrap() {
   )
 }
 
-if (window.parent !== window && new URLSearchParams(location.search).has('stage-renderer')) {
+const search = new URLSearchParams(location.search)
+if (window.parent !== window && search.has('stage-renderer')) {
   void import('./stage/stageRendererFrame.js').then(({ installStageRenderer }) => installStageRenderer())
+} else if (window.dreamloomCamera && window.parent === window && search.has(backgroundStageParameter)) {
+  const ipc = window.dreamloomCamera
+  void import('./stage/backgroundStageEditor.js').then(({ installBackgroundStageEditor }) =>
+    installBackgroundStageEditor(ipc)).catch((error: unknown) => {
+    console.error('[camera-studio] background editor failed:', error)
+  })
 } else {
   void bootstrap()
 }

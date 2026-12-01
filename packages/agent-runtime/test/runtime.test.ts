@@ -419,7 +419,7 @@ test('read_asset_image is not offered to a text-only model', async () => {
   expect(toolNames).not.toContain('read_asset_image')
 })
 
-test('preview budget is reserved before rendering and cleared at the end of the turn', async () => {
+test('keeps capturing after eight frames and sends the newest eight to the model', async () => {
   const capture = vi.fn(async (command: CameraAgentCommand) => {
     if (command.type !== 'previewFrames') throw new Error('Unexpected camera command')
     return { type: 'previewFrames', sceneId: command.sceneId, cameraId: 'camera:Main', frames: (command.timesMs ?? [0]).map(previewFrame) } as const
@@ -429,12 +429,16 @@ test('preview budget is reserved before rendering and cleared at the end of the 
     { sceneId: 'stage-1', timesMs }, { toolCallId, messages: [], context: {} },
   )
 
-  const results = await Promise.all([
-    preview([0, 100, 200, 300], 'first'), preview([400, 500, 600, 700], 'second'), preview([800], 'over-limit'),
-  ])
-  expect(results[2]).toMatchObject({ error: { code: 'PREVIEW_LIMIT_REACHED' } })
-  expect(capture).toHaveBeenCalledTimes(2)
-  expect(turn.modelMessage()?.content).toHaveLength(16)
+  await preview([0, 100, 200, 300], 'first')
+  await preview([400, 500, 600, 700], 'second')
+  await expect(preview([800], 'after-eight')).resolves.toEqual({
+    sceneId: 'stage-1', cameraId: 'camera:Main', timesMs: [800],
+  })
+  expect(capture).toHaveBeenCalledTimes(3)
+  const content = turn.modelMessage()?.content
+  expect(content).toHaveLength(16)
+  expect(Array.isArray(content) && content.flatMap((part) => part.type === 'text' ? [part.text.split(', ').at(-1)] : []))
+    .toEqual([100, 200, 300, 400, 500, 600, 700, 800].map((timeMs) => `${timeMs} ms`))
   turn.clear()
   expect(turn.modelMessage()).toBeUndefined()
 })

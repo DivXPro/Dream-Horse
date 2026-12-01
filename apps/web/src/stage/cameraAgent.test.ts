@@ -72,7 +72,7 @@ test('resource search finds named animation variants without returning storage m
 test('a character can follow a preset path with scoped progress keyframes and a library animation', async () => {
   const createPreset = vi.fn().mockResolvedValue({ pathId: 'path:Orbit', revision: 8, pointKeys: [] })
   const bind = vi.fn().mockResolvedValue({ revision: 9 })
-  const get = vi.fn().mockResolvedValueOnce({ mounted: false }).mockResolvedValueOnce({ mounted: true })
+  const get = vi.fn().mockResolvedValueOnce({ mounted: false }).mockResolvedValue({ mounted: true })
   const set = vi.fn().mockResolvedValueOnce({ revision: 10 }).mockResolvedValueOnce({ revision: 11 })
   const apply = vi.fn().mockResolvedValue({ revision: 12 })
   const { execute } = setup({
@@ -99,8 +99,9 @@ test('a character can follow a preset path with scoped progress keyframes and a 
     .resolves.toMatchObject({ revision: 12 })
 
   expect(createPreset).toHaveBeenCalledWith({ preset: 'circle', expectedRevision: 7 })
-  expect(get).toHaveBeenCalledTimes(2)
-  expect(get).toHaveBeenLastCalledWith({ objectId: pathId })
+  expect(get).toHaveBeenNthCalledWith(1, { objectId })
+  expect(get).toHaveBeenNthCalledWith(2, { objectId })
+  expect(get).toHaveBeenNthCalledWith(3, { objectId: pathId })
   expect(bind).toHaveBeenCalledWith({ objectId, pathId, orient: true, expectedRevision: 8 })
   expect(set).toHaveBeenNthCalledWith(1, { objectId, propPath: ['characterPathProgress'], at: 0, value: 0, expectedRevision: 9 })
   expect(set).toHaveBeenNthCalledWith(2, { objectId, propPath: ['characterPathProgress'], at: 6, value: 100, expectedRevision: 10 })
