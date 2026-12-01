@@ -5,12 +5,13 @@ import { updateChannels, type DesktopUpdateState } from './update-protocol.js'
 
 const idle: DesktopUpdateState = { status: 'idle' }
 const windows = new Set<WebContents>()
+const automaticUpdateCheckInterval = 60 * 60 * 1000
 let state: DesktopUpdateState = idle
 let candidate: ReleaseInstaller | null = null
-let checked = false
 let pendingCheck: Promise<ReleaseUpdateCheck> | null = null
 let pendingInstallation: UpdateInstallation | null = null
 let installationStarted = false
+let automaticUpdateCheckTimer: ReturnType<typeof setInterval> | null = null
 
 export function desktopUpdatesEnabled(): boolean {
   return app.isPackaged && process.env.DREAMLOOM_DISABLE_AUTO_UPDATE !== '1'
@@ -29,7 +30,6 @@ function showAvailableUpdate() {
 
 export function checkForUpdates(): Promise<ReleaseUpdateCheck> {
   if (pendingCheck) return pendingCheck
-  checked = true
   pendingCheck = checkForReleaseUpdate(app.getVersion()).then((result) => {
     const release = result.status === 'available' ? result.installer : null
     if (release?.url !== candidate?.url || release?.sha256 !== candidate?.sha256 || release?.size !== candidate?.size) {
@@ -39,6 +39,24 @@ export function checkForUpdates(): Promise<ReleaseUpdateCheck> {
     return result
   }).finally(() => { pendingCheck = null })
   return pendingCheck
+}
+
+function checkForUpdatesInBackground(): void {
+  void checkForUpdates().catch((error: unknown) => console.error('[updater] Release check failed:', error))
+}
+
+export function startAutomaticUpdateChecks(): () => void {
+  if (!desktopUpdatesEnabled() || automaticUpdateCheckTimer) return () => {}
+
+  checkForUpdatesInBackground()
+  const timer = setInterval(checkForUpdatesInBackground, automaticUpdateCheckInterval)
+  timer.unref()
+  automaticUpdateCheckTimer = timer
+  return () => {
+    if (automaticUpdateCheckTimer !== timer) return
+    clearInterval(timer)
+    automaticUpdateCheckTimer = null
+  }
 }
 
 export async function startUpdate(version: string): Promise<void> {
@@ -118,6 +136,4 @@ export function attachDesktopUpdates(win: BrowserWindow, origin: string): void {
   })
   windows.add(webContents)
   win.once('closed', () => windows.delete(webContents))
-
-  if (!checked) void checkForUpdates().catch((error: unknown) => console.error('[updater] Release check failed:', error))
 }

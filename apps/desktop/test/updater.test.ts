@@ -60,6 +60,7 @@ beforeEach(() => {
 })
 
 afterEach(() => {
+  vi.useRealTimers()
   vi.unstubAllEnvs()
   vi.restoreAllMocks()
 })
@@ -67,19 +68,22 @@ afterEach(() => {
 test.each(['development', 'disabled'])('skips release checks when %s', async (mode) => {
   mocks.app.isPackaged = mode !== 'development'
   if (mode === 'disabled') vi.stubEnv('DREAMLOOM_DISABLE_AUTO_UPDATE', '1')
-  const { attachDesktopUpdates } = await import('../src/updater.js')
+  const { attachDesktopUpdates, startAutomaticUpdateChecks } = await import('../src/updater.js')
   const { window, handlers, invoke } = mockWindow()
   attachDesktopUpdates(window, origin)
+  const stop = startAutomaticUpdateChecks()
   expect([...handlers.keys()]).toEqual(['desktop-update:get-state'])
   expect(invoke('desktop-update:get-state')).toEqual({ status: 'idle' })
   expect(mocks.check).not.toHaveBeenCalled()
+  stop()
 })
 
 test('shares a pending startup check and can discover a release on the next manual check', async () => {
-  const { attachDesktopUpdates, checkForUpdates } = await import('../src/updater.js')
+  const { attachDesktopUpdates, checkForUpdates, startAutomaticUpdateChecks } = await import('../src/updater.js')
   mocks.check.mockResolvedValueOnce({ status: 'current' })
   const { window, invoke } = mockWindow()
   attachDesktopUpdates(window, origin)
+  const stop = startAutomaticUpdateChecks()
   await expect(checkForUpdates()).resolves.toEqual({ status: 'current' })
   expect(mocks.check).toHaveBeenCalledTimes(1)
   expect(invoke('desktop-update:get-state')).toEqual({ status: 'idle' })
@@ -87,10 +91,31 @@ test('shares a pending startup check and can discover a release on the next manu
   await expect(checkForUpdates()).resolves.toMatchObject({ status: 'available' })
   expect(mocks.check).toHaveBeenCalledTimes(2)
   expect(invoke('desktop-update:get-state')).toEqual({ status: 'available', version: '0.2.2' })
+  stop()
+})
+
+test('checks once at startup and then every hour', async () => {
+  vi.useFakeTimers()
+  const { startAutomaticUpdateChecks } = await import('../src/updater.js')
+  const stop = startAutomaticUpdateChecks()
+  const duplicateStop = startAutomaticUpdateChecks()
+  expect(mocks.check).toHaveBeenCalledTimes(1)
+
+  await vi.advanceTimersByTimeAsync(59 * 60 * 1000)
+  expect(mocks.check).toHaveBeenCalledTimes(1)
+  await vi.advanceTimersByTimeAsync(60 * 1000)
+  expect(mocks.check).toHaveBeenCalledTimes(2)
+  await vi.advanceTimersByTimeAsync(60 * 60 * 1000)
+  expect(mocks.check).toHaveBeenCalledTimes(3)
+
+  duplicateStop()
+  stop()
+  await vi.advanceTimersByTimeAsync(60 * 60 * 1000)
+  expect(mocks.check).toHaveBeenCalledTimes(3)
 })
 
 test('keeps update state across windows and stages one install on click', async () => {
-  const { attachDesktopUpdates, checkForUpdates, installPendingUpdate } = await import('../src/updater.js')
+  const { attachDesktopUpdates, checkForUpdates, installPendingUpdate, startAutomaticUpdateChecks } = await import('../src/updater.js')
   let reportProgress: (percent: number) => void = () => {}
   let finishDownload: (path: string) => void = () => {}
   mocks.download.mockImplementation((_release: unknown, _temp: string, progress: (percent: number) => void) => {
@@ -99,9 +124,11 @@ test('keeps update state across windows and stages one install on click', async 
   })
   const first = mockWindow()
   attachDesktopUpdates(first.window, origin)
-  await vi.waitFor(() => expect(first.invoke('desktop-update:get-state')).toEqual({
+  const stop = startAutomaticUpdateChecks()
+  await checkForUpdates()
+  expect(first.invoke('desktop-update:get-state')).toEqual({
     status: 'available', version: '0.2.2',
-  }))
+  })
   expect(mocks.download).not.toHaveBeenCalled()
   expect(() => first.invoke('desktop-update:start', 'https://example.org')).toThrow()
 
@@ -130,14 +157,17 @@ test('keeps update state across windows and stages one install on click', async 
   expect(mocks.install).not.toHaveBeenCalled()
   await installPendingUpdate()
   expect(mocks.install).toHaveBeenCalledOnce()
+  stop()
 })
 
 test('restores the update button after a failed download or cancelled quit', async () => {
-  const { attachDesktopUpdates, cancelPendingUpdate } = await import('../src/updater.js')
+  const { attachDesktopUpdates, cancelPendingUpdate, checkForUpdates, startAutomaticUpdateChecks } = await import('../src/updater.js')
   mocks.download.mockRejectedValueOnce(new Error('connection lost')).mockResolvedValueOnce('/tmp/DreamHorse.exe')
   const { window, invoke } = mockWindow()
   attachDesktopUpdates(window, origin)
-  await vi.waitFor(() => expect(invoke('desktop-update:get-state')).toMatchObject({ status: 'available' }))
+  const stop = startAutomaticUpdateChecks()
+  await checkForUpdates()
+  expect(invoke('desktop-update:get-state')).toMatchObject({ status: 'available' })
   await expect(invoke('desktop-update:start')).rejects.toThrow()
   expect(invoke('desktop-update:get-state')).toMatchObject({ status: 'available' })
   await invoke('desktop-update:start')
@@ -145,4 +175,5 @@ test('restores the update button after a failed download or cancelled quit', asy
   await expect(cancelPendingUpdate()).resolves.toBe(true)
   expect(mocks.discard).toHaveBeenCalledOnce()
   expect(invoke('desktop-update:get-state')).toMatchObject({ status: 'available' })
+  stop()
 })

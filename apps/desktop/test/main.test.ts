@@ -48,6 +48,7 @@ const mocks = vi.hoisted(() => {
     disposeCameraWindow: vi.fn<() => Promise<void> | undefined>(),
     installPendingUpdate: vi.fn(() => Promise.resolve(false)),
     cancelPendingUpdate: vi.fn(() => Promise.resolve(false)),
+    startAutomaticUpdateChecks: vi.fn(),
   }
 })
 
@@ -65,6 +66,7 @@ vi.mock('../src/camera-ipc.js', () => ({ disposeCameraWindow: mocks.disposeCamer
 vi.mock('../src/updater.js', () => ({
   installPendingUpdate: mocks.installPendingUpdate,
   cancelPendingUpdate: mocks.cancelPendingUpdate,
+  startAutomaticUpdateChecks: mocks.startAutomaticUpdateChecks,
 }))
 
 import type { DesktopRuntime, StartDesktopRuntimeOptions } from '../src/runtime.js'
@@ -107,6 +109,10 @@ describe('bootstrap single-instance semantics', () => {
     )
     expect(mocks.createStartupWindow).toHaveBeenCalledBefore(mocks.startDesktopRuntime)
     expect(mocks.createMainWindow).toHaveBeenCalledWith(mocks.embeddedRuntime, mocks.win)
+    expect(mocks.startAutomaticUpdateChecks).toHaveBeenCalledOnce()
+    expect(mocks.startAutomaticUpdateChecks.mock.invocationCallOrder[0]).toBeLessThan(
+      mocks.createStartupWindow.mock.invocationCallOrder[0]!,
+    )
     expect(mocks.resolveDesktopPaths).toHaveBeenCalledWith(mocks.app)
   })
 

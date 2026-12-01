@@ -214,7 +214,8 @@ mac 两个 job 跑完整 packaged Playwright 规格(4 个测试:中文路径持�
 
 ## 在线更新
 
-已打包的桌面端在每次启动时读取公开下载仓库 `DivXPro/Dream-Horse` 的最新正式 Release。
+已打包的桌面端在每次启动时自动读取公开下载仓库 `DivXPro/Dream-Horse` 的最新正式 Release，
+之后每小时自动重新检查一次。
 主进程将稳定 tag `vX.Y.Z` 与 `app.getVersion()` 比较，按系统和架构选取对应的
 `DreamHorse-<version>-mac-arm64.zip`、`-mac-x64.zip` 或 `-win-x64.exe`。
 本地构建按此命名上传安装包即可，更新检查使用 GitHub API 返回的附件大小和 SHA-256。
@@ -224,7 +225,7 @@ mac 两个 job 跑完整 packaged Playwright 规格(4 个测试:中文路径持�
 （`com.dreamloom.app`）与目标版本；Windows 使用已校验的 NSIS 安装包。随后应用自动退出，
 由独立 helper 等待主进程结束后替换或安装新版本并重新启动。macOS 替换失败会回滚并重新
 打开旧版本，不再要求用户手动打开 DMG 拖入「应用程序」。下载失败后可再次点击重试；
-启动时的检查失败只写入主进程日志。
+自动检查失败只写入主进程日志。
 
 macOS 应用名称菜单和 Windows 的「帮助」菜单提供「检查更新」。点击后重新查询，
 发现新版本时对话框会询问是否立即更新；确认后直接下载、安装并重启。对话框也会提示

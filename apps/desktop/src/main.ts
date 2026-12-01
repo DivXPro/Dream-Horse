@@ -4,7 +4,7 @@ import { installApplicationMenu } from './application-menu.js'
 import { bindCameraAgentSession, disposeCameraWindow } from './camera-ipc.js'
 import { configureDesktopIdentity, resolveDesktopPaths } from './paths.js'
 import { startDesktopRuntime, type DesktopRuntime } from './runtime.js'
-import { cancelPendingUpdate, installPendingUpdate } from './updater.js'
+import { cancelPendingUpdate, installPendingUpdate, startAutomaticUpdateChecks } from './updater.js'
 import { createMainWindow, createStartupWindow } from './window.js'
 
 let mainWindow: BrowserWindow | null = null
@@ -120,6 +120,7 @@ export async function bootstrap(): Promise<void> {
 
   try {
     installApplicationMenu()
+    startAutomaticUpdateChecks()
     mainWindow = await createStartupWindow(parseWebDevUrl(process.env.DREAMLOOM_WEB_DEV_URL) ?? 'http://127.0.0.1')
     runtime = await resolveRuntime()
     if (mainWindow.isDestroyed()) return
