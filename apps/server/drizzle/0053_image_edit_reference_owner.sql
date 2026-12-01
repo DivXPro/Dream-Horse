@@ -1,0 +1,2 @@
+ALTER TABLE `image_gen_jobs` ADD `editReferenceUserId` text;--> statement-breakpoint
+CREATE INDEX `image_gen_jobs_edit_references_idx` ON `image_gen_jobs` (`dramaId`,`editReferenceUserId`,`status`,`updatedAt`,`id`);

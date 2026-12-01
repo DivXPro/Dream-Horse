@@ -133,7 +133,7 @@ export function useEntityImageInpaint(entityId: string, config: EntityCardInpain
     const source = readTarget(runtime.entityStore, config.kind, entityId, slot)
     if (!source || runtime.assetStore.url(source.assetId) !== image.url) return undefined
 
-    return async ({ prompt, mask, width, height }) => {
+    return async ({ prompt, mask, width, height, referenceAssetIds }) => {
       const dimensions = mask ?? { width, height }
       await submit(source, {
         prompt,
@@ -141,9 +141,11 @@ export function useEntityImageInpaint(entityId: string, config: EntityCardInpain
           width: Math.max(256, Math.min(4096, dimensions.width || 1920)),
           height: Math.max(256, Math.min(4096, dimensions.height || 1080)),
         },
-        prepareBody: async (body) => mask
-          ? { ...body, maskAssetId: (await runtime.assetStore.upload(mask.blob, 'production_image')).assetId }
-          : body,
+        prepareBody: async (body) => ({
+          ...body,
+          referenceAssetIds: [...(body.referenceAssetIds ?? []), ...(referenceAssetIds ?? [])],
+          ...(mask ? { maskAssetId: (await runtime.assetStore.upload(mask.blob, 'production_image')).assetId } : {}),
+        }),
       })
     }
   }
@@ -151,12 +153,21 @@ export function useEntityImageInpaint(entityId: string, config: EntityCardInpain
   return {
     renderButton,
     resolvePreviewEdit,
+    resolvePreviewReferences: (image: Parameters<ImagePreviewEdit['resolve']>[0]) => {
+      if (!runtime || !config) return undefined
+      const source = readTarget(runtime.entityStore, config.kind, entityId, SLOT_FOR_ROLE[image.role ?? 'main'])
+      return source && runtime.assetStore.url(source.assetId) === image.url ? {
+        target: { kind: config.kind, entityId, assetId: source.assetId },
+        maxReferences: capabilities?.maxReferences ?? 1,
+      } : undefined
+    },
     dialog: runtime && target && (
       <ImageInpaintDialog
         key={target.assetId}
         id={entityId}
         imageUrl={runtime.assetStore.url(target.assetId)}
         assetStore={runtime.assetStore}
+        referenceTarget={{ kind: target.binding.entity, entityId, assetId: target.assetId }}
         maxReferences={capabilities?.maxReferences ?? 1}
         onClose={close}
         onApply={async (submission) => {

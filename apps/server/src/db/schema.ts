@@ -425,6 +425,7 @@ export const imageGenJobs = sqliteTable(
   {
     id: text('id').primaryKey(),
     dramaId: text('dramaId').notNull(),
+    editReferenceUserId: text('editReferenceUserId'),
     provider: text('provider').notNull(),
     model: text('model'),
     status: text('status', { enum: IMAGE_GEN_JOB_STATUSES }).notNull(),
@@ -438,7 +439,10 @@ export const imageGenJobs = sqliteTable(
     createdAt: integer('createdAt').notNull(),
     updatedAt: integer('updatedAt').notNull(),
   },
-  (t) => [index('image_gen_jobs_ws_created_idx').on(t.dramaId, t.createdAt)],
+  (t) => [
+    index('image_gen_jobs_ws_created_idx').on(t.dramaId, t.createdAt),
+    index('image_gen_jobs_edit_references_idx').on(t.dramaId, t.editReferenceUserId, t.status, t.updatedAt, t.id),
+  ],
 )
 
 export const agentSessions = sqliteTable(

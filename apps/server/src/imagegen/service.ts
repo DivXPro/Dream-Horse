@@ -247,7 +247,7 @@ export class ImageGenService implements GenJobAdvancer {
   private applyBinding: ReturnType<typeof createEntityImageBindingApplier> | null
 
   constructor(
-    private deps: { db: Db; storage: ObjectStorage; config: ImageGenEnvConfig; events?: EventBus },
+    private deps: { db: Db; storage: ObjectStorage; config: ImageGenEnvConfig; events?: EventBus; userId?: string },
   ) {
     // events 缺省时回填静默关闭(仅测试构造);生产两个装配点都须传入。
     this.applyBinding = deps.events
@@ -524,6 +524,7 @@ export class ImageGenService implements GenJobAdvancer {
       return this.deps.db.insert(imageGenJobs).values({
         id: createId('imgjob'),
         dramaId,
+        editReferenceUserId: mode === 'edit' && referenceAssetIds.length > 1 ? this.deps.userId : null,
         provider: provider.id,
         model: model ?? null,
         status: 'queued',

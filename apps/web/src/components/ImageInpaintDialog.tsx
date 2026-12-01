@@ -1,19 +1,16 @@
-import { useEffect, useRef, useState } from 'react'
-import { Paperclip, X } from '@phosphor-icons/react'
-import { toast } from 'sonner'
+import { useEffect, useState } from 'react'
 import type { AssetStore } from '@dreamloom/script-core'
 import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog'
-import { IconTooltipButton } from '@/components/ui/icon-tooltip'
 import { useTranslation } from '@/i18n'
-import { UiError } from '@/i18n/ui-error.js'
 import type { CreateImageJobBody } from '../imagegen/api.js'
+import type { ImageReferenceTarget } from '../imagegen/reference-catalog.js'
 import { ImageInpaintCanvas } from '../production/ImageInpaintCanvas.js'
 import { panBy, zoomAt, type Viewport } from './canvas-viewport.js'
+import { useImageEditReferences } from './ImageEditReferences.js'
 import { ImageInpaintControls, useImageInpaint, type ImageInpaintSubmission } from './ImageInpaintControls.js'
 
 const FIT_VIEW: Viewport = { zoom: 1, panX: 0, panY: 0 }
 const DEFAULT_IMAGE_SIZE = { width: 1920, height: 1080 }
-const REFERENCE_IMAGE_TYPES = ['image/png', 'image/jpeg', 'image/webp']
 
 export type ImageInpaintDialogSubmission = {
   prompt: string
@@ -21,34 +18,11 @@ export type ImageInpaintDialogSubmission = {
   prepareBody(body: CreateImageJobBody): Promise<CreateImageJobBody>
 }
 
-function ReferenceThumbnail({ file, disabled, onRemove }: { file: File; disabled: boolean; onRemove(): void }) {
-  const { t } = useTranslation()
-  const [url, setUrl] = useState<string>()
-  useEffect(() => {
-    const preview = URL.createObjectURL(file)
-    setUrl(preview)
-    return () => URL.revokeObjectURL(preview)
-  }, [file])
-
-  return (
-    <div className="relative size-10 shrink-0 rounded-lg bg-muted" title={file.name}>
-      {url && <img src={url} alt={file.name} className="size-full rounded-lg object-cover" />}
-      <IconTooltipButton
-        label={t('production.nodes.removeReference', { name: file.name })}
-        disabled={disabled}
-        className="absolute right-0 top-0 size-5 rounded-full bg-background/85 hover:bg-background [&_svg:not([class*='size-'])]:size-3"
-        onClick={onRemove}
-      >
-        <X />
-      </IconTooltipButton>
-    </div>
-  )
-}
-
-export function ImageInpaintDialog({ id, imageUrl, assetStore, maxReferences, onApply, onClose }: {
+export function ImageInpaintDialog({ id, imageUrl, assetStore, referenceTarget, maxReferences, onApply, onClose }: {
   id: string
   imageUrl: string
   assetStore: AssetStore
+  referenceTarget: ImageReferenceTarget
   maxReferences: number
   onApply(submission: ImageInpaintDialogSubmission): Promise<void>
   onClose(): void
@@ -58,27 +32,10 @@ export function ImageInpaintDialog({ id, imageUrl, assetStore, maxReferences, on
   const [viewport, setViewport] = useState<Viewport>(FIT_VIEW)
   const [plane, setPlane] = useState<HTMLDivElement | null>(null)
   const [imageSize, setImageSize] = useState(DEFAULT_IMAGE_SIZE)
-  const [references, setReferences] = useState<{ id: number; file: File }[]>([])
-  const nextReferenceId = useRef(0)
-  const referenceInput = useRef<HTMLInputElement>(null)
-  const uploadedReferences = useRef(new WeakMap<File, string>())
-  const referenceLimit = Math.max(0, maxReferences - 1)
-  const addReferenceLabel = t('production.nodes.addReference')
-  const showReferencePicker = referenceLimit > 0 || references.length > 0
+  const references = useImageEditReferences(referenceTarget, maxReferences, editor.submitting)
   const aspect = imageSize.width / imageSize.height
 
-  const addReferences = (files: File[]) => {
-    if (editor.submitting) return
-    const images = files.filter((file) => REFERENCE_IMAGE_TYPES.includes(file.type))
-    if (images.length < files.length) toast.error(t('production.nodes.inpaintReferenceFormats'))
-    const available = Math.max(0, referenceLimit - references.length)
-    if (images.length > available) toast.info(t('production.nodes.referenceLimit', { count: referenceLimit }))
-    const additions = images.slice(0, available).map((file) => ({ id: nextReferenceId.current++, file }))
-    setReferences([...references, ...additions])
-  }
-
   const submit = async ({ prompt, mask }: ImageInpaintSubmission) => {
-    if (references.length > referenceLimit) throw new UiError('production.nodes.referenceLimit', { count: referenceLimit })
     const { width, height } = mask ?? imageSize
     await onApply({
       prompt,
@@ -88,15 +45,7 @@ export function ImageInpaintDialog({ id, imageUrl, assetStore, maxReferences, on
       },
       prepareBody: async (body) => {
         // The provider applies the mask to the first image, which is the caller's source image.
-        const referenceAssetIds = [...(body.referenceAssetIds ?? [])]
-        for (const { file } of references) {
-          let assetId = uploadedReferences.current.get(file)
-          if (!assetId) {
-            assetId = (await assetStore.upload(file, 'production_image')).assetId
-            uploadedReferences.current.set(file, assetId)
-          }
-          referenceAssetIds.push(assetId)
-        }
+        const referenceAssetIds = [...(body.referenceAssetIds ?? []), ...await references.prepare()]
         const maskAssetId = mask ? (await assetStore.upload(mask.blob, 'production_image')).assetId : undefined
         return { ...body, referenceAssetIds, ...(maskAssetId !== undefined ? { maskAssetId } : {}) }
       },
@@ -130,28 +79,13 @@ export function ImageInpaintDialog({ id, imageUrl, assetStore, maxReferences, on
         overlayClassName="bg-black/55 supports-backdrop-filter:backdrop-blur-none"
         finalFocus={(closeType) => closeType === 'keyboard'}
         onKeyDown={(event) => {
-          if (event.shiftKey && event.code === 'Digit1' && !(event.target instanceof HTMLTextAreaElement)) {
+          if (!references.isOpen && event.shiftKey && event.code === 'Digit1' && !(event.target instanceof HTMLTextAreaElement)) {
             event.preventDefault()
             setViewport(FIT_VIEW)
           }
         }}
       >
         <DialogTitle className="sr-only">{t('production.nodes.inpaint')}</DialogTitle>
-        {showReferencePicker && (
-          <input
-            ref={referenceInput}
-            type="file"
-            hidden
-            multiple
-            aria-label={addReferenceLabel}
-            accept={REFERENCE_IMAGE_TYPES.join(',')}
-            onChange={(event) => {
-              const files = Array.from(event.currentTarget.files ?? [])
-              event.currentTarget.value = ''
-              addReferences(files)
-            }}
-          />
-        )}
         <div ref={setPlane} data-testid="image-inpaint-viewport" className="relative min-h-0 flex-1 overflow-hidden [container-type:size]">
           <div
             className="absolute inset-0 flex origin-top-left items-center justify-center"
@@ -186,28 +120,8 @@ export function ImageInpaintDialog({ id, imageUrl, assetStore, maxReferences, on
           onCancel={onClose}
           onApply={submit}
           className="mx-auto mt-0 w-full max-w-xl shrink-0"
-          leadingAction={showReferencePicker && (
-            <IconTooltipButton
-              label={addReferenceLabel}
-              className="rounded-full"
-              disabled={editor.submitting || references.length >= referenceLimit}
-              onClick={() => referenceInput.current?.click()}
-            >
-              <Paperclip />
-            </IconTooltipButton>
-          )}
-          attachments={references.length > 0 && (
-            <div className="flex min-w-0 items-center gap-1.5 overflow-x-auto px-2 py-1" role="group" aria-label={t('production.nodes.referenceImages')}>
-              {references.map(({ id, file }) => (
-                <ReferenceThumbnail
-                  key={id}
-                  file={file}
-                  disabled={editor.submitting}
-                  onRemove={() => setReferences((current) => current.filter((reference) => reference.id !== id))}
-                />
-              ))}
-            </div>
-          )}
+          leadingAction={references.action}
+          attachments={references.attachments}
         />
       </DialogContent>
     </Dialog>

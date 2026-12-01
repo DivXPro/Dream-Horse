@@ -1293,6 +1293,7 @@ function ProductionWorkspace({ initialPosition }: { initialPosition: ProductionP
   useEffect(() => {
     if (inpaintNodeId === null) return
     const onOutsideInteraction = (event: MouseEvent) => {
+      if (document.querySelector('[data-dl-reference-picker]')) return
       const target = event.target
       if (
         target instanceof Element &&
@@ -1303,7 +1304,7 @@ function ProductionWorkspace({ initialPosition }: { initialPosition: ProductionP
       if (event.type === 'click') closeInpaint(inpaintNodeId)
     }
     const onEscape = (event: KeyboardEvent) => {
-      if (event.key !== 'Escape' || event.isComposing) return
+      if (event.key !== 'Escape' || event.isComposing || document.querySelector('[data-dl-reference-picker]')) return
       event.preventDefault()
       event.stopPropagation()
       closeInpaint(inpaintNodeId)

@@ -564,6 +564,7 @@ export function StoryboardCanvasView({
           id={inpaintTarget.shotId}
           imageUrl={assetStore.url(inpaintTarget.assetId)}
           assetStore={assetStore}
+          referenceTarget={{ kind: 'storyboard', shotId: inpaintTarget.shotId, assetId: inpaintTarget.assetId }}
           maxReferences={inpaintModel.capabilities?.maxReferences ?? 1}
           onClose={closeInpaint}
           onApply={applyInpaint}

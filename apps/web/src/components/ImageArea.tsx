@@ -10,19 +10,22 @@ import { Dialog, DialogPortal } from '@/components/ui/dialog'
 import { IconTooltipButton, IconTooltipLink, ImageOverlayButton } from '@/components/ui/icon-tooltip'
 import { cn } from '@/lib/utils'
 import { useTranslation } from '@/i18n/index.js'
+import type { ImageReferenceTarget } from '../imagegen/reference-catalog.js'
 import { dramaImageSource, type MediaRole } from '../media-library/api.js'
 import { CollectMediaDialog, type MediaCollection } from '../media-library/CollectMediaDialog.js'
 import { ImageInpaintCanvas } from '../production/ImageInpaintCanvas.js'
 import { ImageGenerationOverlay } from './ImageGenerationOverlay.js'
+import { useImageEditReferences } from './ImageEditReferences.js'
 import { ImageInpaintControls, useImageInpaint, type ImageInpaintSubmission } from './ImageInpaintControls.js'
 
 export type ImagePreviewItem = { url: string; alt: string; role?: MediaRole }
-type SubmitPreviewEdit = (input: ImageInpaintSubmission & { width: number; height: number }) => Promise<void>
+type SubmitPreviewEdit = (input: ImageInpaintSubmission & { width: number; height: number; referenceAssetIds?: string[] }) => Promise<void>
 export type ImagePreviewEdit = {
   activeRole?: MediaRole
   busy: boolean
   status?: string | undefined
   resolve(image: ImagePreviewItem): SubmitPreviewEdit | undefined
+  references?(image: ImagePreviewItem): { target: ImageReferenceTarget; maxReferences: number } | undefined
 }
 
 /**
@@ -118,6 +121,8 @@ export function ImageArea({
   const editor = useImageInpaint(editing)
   const editorId = useId()
   const previewBusy = previewEdit?.busy === true
+  const editReferences = editTarget ? previewEdit?.references?.(editTarget.image) : undefined
+  const references = useImageEditReferences(editReferences?.target ?? null, editReferences?.maxReferences ?? 1, editor.submitting || previewBusy || closing)
   const actionsLocked = editing || previewBusy || editor.submitting
   const imageRef = useRef<HTMLImageElement>(null)
   const overlayImgRef = useRef<HTMLDivElement>(null)
@@ -234,7 +239,7 @@ export function ImageArea({
 
   const requestExit = (action: 'preview' | 'close', restoreFocus = false) => {
     if (closing || discard) return
-    if (editing && !editor.submitting && !previewBusy && (editor.hasMask || editor.prompt.trim())) {
+    if (editing && !editor.submitting && !previewBusy && (editor.hasMask || editor.prompt.trim() || references.hasReferences)) {
       setDiscard(action)
     } else if (action === 'close') {
       closePreview(restoreFocus)
@@ -248,8 +253,9 @@ export function ImageArea({
     const image = previewImageRef.current
     const width = image?.naturalWidth || 0
     const height = image?.naturalHeight || 0
+    const referenceAssetIds = references.hasReferences ? await references.prepare() : undefined
     changeMode(null)
-    await editTarget.submit({ ...input, width, height })
+    await editTarget.submit({ ...input, width, height, ...(referenceAssetIds ? { referenceAssetIds } : {}) })
   }
 
   useLayoutEffect(() => {
@@ -409,7 +415,7 @@ export function ImageArea({
           onOpenChange={(open, details) => {
             if (open) return
             details.cancel()
-            if (details.reason === 'escape-key' && !collection && !discard) requestExit('close', true)
+            if (details.reason === 'escape-key' && !collection && !discard && !references.isOpen) requestExit('close', true)
           }}
         >
           <DialogPortal>
@@ -429,7 +435,7 @@ export function ImageArea({
             style={{ opacity: closing ? 0 : undefined }}
             onClick={(event) => event.stopPropagation()}
             onKeyDownCapture={(event) => {
-              if (event.key !== 'Escape' || event.nativeEvent.isComposing || collection || discard) return
+              if (event.key !== 'Escape' || event.nativeEvent.isComposing || collection || discard || references.isOpen) return
               event.preventDefault()
               event.stopPropagation()
               requestExit('close', true)
@@ -548,6 +554,8 @@ export function ImageArea({
                 disabled={editor.submitting || previewBusy || closing}
                 onApply={applyEdit}
                 onCancel={() => requestExit('preview')}
+                leadingAction={references.action}
+                attachments={references.attachments}
                 className={cn(
                   'dark absolute inset-x-4 bottom-4 z-20 mx-auto mt-0 max-w-xl motion-safe:animate-in motion-safe:slide-in-from-bottom-1.5 motion-safe:fade-in motion-safe:duration-180 sm:bottom-8 sm:-translate-x-[1.875rem]',
                   hasGallery && 'bottom-20',

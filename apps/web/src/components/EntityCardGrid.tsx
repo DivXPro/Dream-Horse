@@ -381,7 +381,7 @@ export function EntityCard({
   onDeleteImage?: (item: EntityCardItem) => void
 }) {
   const { t } = useTranslation()
-  const { renderButton: renderInpaint, resolvePreviewEdit, dialog: inpaintDialog } = useEntityImageInpaint(item.id, inpaint)
+  const { renderButton: renderInpaint, resolvePreviewEdit, resolvePreviewReferences, dialog: inpaintDialog } = useEntityImageInpaint(item.id, inpaint)
   const fileInputRef = useRef<HTMLInputElement>(null)
   const lookInputRef = useRef<HTMLInputElement>(null)
   const multiViewInputRef = useRef<HTMLInputElement>(null)
@@ -424,6 +424,7 @@ export function EntityCard({
       : undefined
   const previewEdit: ImagePreviewEdit | undefined = inpaint && {
     resolve: resolvePreviewEdit,
+    references: resolvePreviewReferences,
     busy: genRunning || uploadRunning,
     status: mediaStatus,
   }

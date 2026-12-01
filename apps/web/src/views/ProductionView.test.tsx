@@ -899,6 +899,35 @@ test('storyboard inpaint uses the shot model and its reference limit', async () 
   }))
 })
 
+test('storyboard inpaint submits a nearby project image after the original without uploading it', async () => {
+  const { session, entityStore } = makeWorld()
+  const shot = session.getShotsByScene('scene_001' as SceneId)[0]!
+  session.upsertShot({ ...shot, assetId: 'asset_source' })
+  session.upsertShot({
+    ...shot, id: createId('shot') as Shot['id'], order: 1,
+    description: '码头近景', assetId: 'asset_neighbor',
+  })
+  const api = fakeApi(() => [], VIDEO_PROVIDERS, 3, () => [], true)
+  const upload = vi.fn(async () => ({ assetId: 'asset_upload' }))
+  renderView(session, entityStore, { ...api, upload }, undefined, (
+    <StoryboardCanvasView episodeId={shot.episodeId} sceneId={shot.sceneId} focusShotId={shot.id} onSceneChange={() => {}} />
+  ))
+
+  const card = await screen.findByTestId(`canvas-card-${shot.id}`)
+  fireEvent.click(await within(card).findByRole('button', { name: '局部重绘' }))
+  fireEvent.change(screen.getByRole('textbox', { name: '局部重绘提示词' }), { target: { value: '跟随邻镜用光' } })
+  fireEvent.click(screen.getByRole('button', { name: '添加参考图' }))
+  const picker = await screen.findByRole('dialog', { name: '添加参考图' })
+  fireEvent.click(within(picker).getByRole('button', { name: /^镜头.*2/ }))
+  fireEvent.click(within(picker).getByRole('button', { name: '添加 1 张' }))
+  expect(screen.getByRole('textbox', { name: '局部重绘提示词' })).toHaveValue('跟随邻镜用光')
+  fireEvent.click(screen.getByRole('button', { name: '应用局部重绘' }))
+  await waitFor(() => expect(api.calls.find((call) => call.url.endsWith('/image-gen/jobs'))?.body).toMatchObject({
+    prompt: '跟随邻镜用光', referenceAssetIds: ['asset_source', 'asset_neighbor'],
+  }))
+  expect(upload).not.toHaveBeenCalled()
+})
+
 const addRoll = (
   session: DramaSession,
   over: Partial<ProductionRoll> & Pick<ProductionRoll, 'sceneId'>,
@@ -6359,6 +6388,43 @@ describe('ProductionView 图片节点', () => {
       { id: 'pimage_1', imageAssetId: 'asset_old' },
       { id: body?.refId, prompt: '换成傍晚的光线' },
     ])
+  })
+
+  test('制片局部重绘关闭选图弹窗后保留草稿，并提交连入的参考图', async () => {
+    const { session, entityStore } = makeWorld()
+    addRoll(session, {
+      sceneId: 'scene_001' as SceneId,
+      imageNodes: [
+        imageNode('pimage_1', { imageAssetId: 'asset_old', referenceNodeIds: ['image:pimage_2'] }),
+        imageNode('pimage_2', { name: '布光照片', imageAssetId: 'asset_lighting' }),
+      ],
+    })
+    const api = fakeApi(() => [], VIDEO_PROVIDERS, 3, () => [], true)
+    renderView(session, entityStore, api)
+    const node = await screen.findByTestId('flow-image-node-pimage_1')
+    fireEvent.mouseEnter(node)
+    const inpaint = within(node).getByRole('button', { name: '局部重绘' })
+    await waitFor(() => expect(inpaint).toBeEnabled())
+    fireEvent.click(inpaint)
+    const prompt = within(node).getByRole('textbox', { name: '局部重绘提示词' })
+    fireEvent.change(prompt, { target: { value: '按布光照片修改光线' } })
+
+    const openPicker = async () => {
+      fireEvent.click(within(node).getByRole('button', { name: '添加参考图' }))
+      return within(await screen.findByRole('dialog', { name: '添加参考图' }))
+    }
+    let picker = await openPicker()
+    fireEvent.click(picker.getByRole('button', { name: '布光照片' }))
+    fireEvent.click(picker.getByRole('button', { name: '取消' }))
+    expect(prompt).toHaveValue('按布光照片修改光线')
+    picker = await openPicker()
+    expect(picker.getByRole('button', { name: '布光照片' })).toHaveAttribute('aria-pressed', 'false')
+    fireEvent.click(picker.getByRole('button', { name: '布光照片' }))
+    fireEvent.click(picker.getByRole('button', { name: '添加 1 张' }))
+    fireEvent.click(within(node).getByRole('button', { name: '应用局部重绘' }))
+    await waitFor(() => expect(api.calls.find((call) => call.url.endsWith('/image-gen/jobs'))?.body).toMatchObject({
+      referenceAssetIds: ['asset_old', 'asset_lighting'],
+    }))
   })
 
   test('局部重绘聚焦图片，按 Escape 或点击遮罩退出', async () => {

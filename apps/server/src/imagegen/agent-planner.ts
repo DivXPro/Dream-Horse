@@ -238,6 +238,7 @@ export class AgentImagePlanner {
       imageGen: ImageGenEnvConfig
       llm: AgentLlmEnvConfig
       events?: EventBus
+      userId?: string
       planTimeoutMs?: number
     },
   ) {
@@ -246,6 +247,7 @@ export class AgentImagePlanner {
       storage: deps.storage,
       config: deps.imageGen,
       ...(deps.events ? { events: deps.events } : {}),
+      ...(deps.userId !== undefined ? { userId: deps.userId } : {}),
     })
     this.planTimeoutMs = deps.planTimeoutMs ?? 60_000
   }

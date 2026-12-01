@@ -5,6 +5,7 @@ import { createCharacterLookJob } from '../imagegen/character-look.js'
 import { createEntityImageJob } from '../imagegen/entity-image.js'
 import { ImageGenError, isImageGenError } from '../imagegen/errors.js'
 import { hasEntityImageVersion, listEntityImageVersions } from '../imagegen/history.js'
+import { listRecentImageEditReferences } from '../imagegen/recent-edit-references.js'
 import { resolveAgentLocale } from '@dreamloom/agent-runtime/i18n/locale'
 import { replaceEntityImage } from '../imagegen/replace-entity-image.js'
 import { ImageGenService } from '../imagegen/service.js'
@@ -32,15 +33,19 @@ function errorEnvelope(reply: FastifyReply, err: ImageGenError) {
 export function imageGenRoutes(app: FastifyInstance) {
   // Provider registries can be replaced by the settings route at runtime, so
   // services must be built per request instead of capturing the boot config.
-  const createService = () =>
-    new ImageGenService({ db: app.db, storage: app.storage, config: app.imageGen, events: app.events })
-  const createPlanner = () =>
+  const createService = (userId?: string) =>
+    new ImageGenService({
+      db: app.db, storage: app.storage, config: app.imageGen, events: app.events,
+      ...(userId !== undefined ? { userId } : {}),
+    })
+  const createPlanner = (userId: string) =>
     new AgentImagePlanner({
       db: app.db,
       storage: app.storage,
       imageGen: app.imageGen,
       llm: app.agentLlm,
       events: app.events,
+      userId,
     })
 
   // GET /api/dramas/:dramaId/image-gen/providers
@@ -68,9 +73,9 @@ export function imageGenRoutes(app: FastifyInstance) {
 
   // POST /api/dramas/:dramaId/image-gen/jobs
   app.post('/api/dramas/:dramaId/image-gen/jobs', async (request, reply) => {
-    const { dramaId } = request.params as { dramaId: string }
+    const { dramaId, userId } = requireTenant(request)
     try {
-      const job = await createService().createJob(dramaId, request.body)
+      const job = await createService(userId).createJob(dramaId, request.body)
       return { job }
     } catch (err) {
       if (isImageGenError(err)) return errorEnvelope(reply, err)
@@ -148,9 +153,9 @@ export function imageGenRoutes(app: FastifyInstance) {
   // POST /api/dramas/:dramaId/image-gen/agent-jobs
   // Agent 模式:规划参考图后提交;规划失败自动降级为机械模式,故失败面与 /jobs 相同。
   app.post('/api/dramas/:dramaId/image-gen/agent-jobs', async (request, reply) => {
-    const { dramaId } = request.params as { dramaId: string }
+    const { dramaId, userId } = requireTenant(request)
     try {
-      const job = await createPlanner().createAgentJob(
+      const job = await createPlanner(userId).createAgentJob(
         dramaId,
         request.body,
         resolveAgentLocale(request.headers['accept-language']),
@@ -160,6 +165,12 @@ export function imageGenRoutes(app: FastifyInstance) {
       if (isImageGenError(err)) return errorEnvelope(reply, err)
       throw err
     }
+  })
+
+  app.get('/api/dramas/:dramaId/image-gen/recent-edit-references', async (request, reply) => {
+    const { dramaId, userId } = requireTenant(request)
+    reply.header('cache-control', 'no-store')
+    return { references: await listRecentImageEditReferences(app.db, dramaId, userId) }
   })
 
   // GET /api/dramas/:dramaId/image-gen/jobs?limit=

@@ -6,7 +6,7 @@ import { afterAll, beforeAll, describe, expect, test } from 'vitest'
 import type { FastifyInstance } from 'fastify'
 import { MockLanguageModelV4 } from 'ai/test'
 import { createDramaSession, createHttpDramaStore, seedFeatureFilm, snapshotRowFromSession } from '@dreamloom/script-core'
-import { imageGenJobs, sets, videoGenJobs } from '../src/db/schema.js'
+import { assets, dramaMembers, imageGenJobs, sets, videoGenJobs } from '../src/db/schema.js'
 import { buildServer } from '../src/server.js'
 import { createLocalObjectStorage } from '../src/storage/local.js'
 import { isAssetType } from '../src/storage/assets.js'
@@ -14,6 +14,7 @@ import type { ImageGenProvider } from '../src/imagegen/types.js'
 import { ImageGenError } from '../src/imagegen/errors.js'
 import { ImageGenService } from '../src/imagegen/service.js'
 import { readDramaSession } from '../src/storage/script.js'
+import { registerDrama } from '../src/tenancy.js'
 import { registerTestDramas } from './fixtures/register-dramas.js'
 
 const DRAMA_IDS = ['w-list', 'w-nothing', 'w1', 'wp', 'wr', 'w-count', 'w-count-other', 'w-sketch', 'w-events']
@@ -119,6 +120,97 @@ const jobBody = {
   targetAssetType: 'character_avatar',
   size: { width: 1024, height: 1024 },
 }
+
+test('lists distinct usable extra references from the authenticated user’s successful edits in completion order', async () => {
+  let userId = 'alice'
+  const dir = mkdtempSync(join(tmpdir(), 'dreamloom-recent-edit-references-'))
+  const provider = fakeSyncProvider()
+  const app = await buildServer({
+    dbPath: ':memory:',
+    assetStorage: createLocalObjectStorage(dir),
+    imageGen: { providers: new Map([[provider.id, provider]]), defaultProvider: provider.id },
+    principalProvider: {
+      resolve: async () => ({ userId, actorType: 'user', scopes: ['drama:read', 'drama:write'] }),
+    },
+  })
+  const base = '/api/dramas/shared/image-gen'
+  try {
+    await registerDrama(app.db, 'shared', 'Shared', 'alice')
+    await registerDrama(app.db, 'private', 'Private', 'alice')
+    await app.db.insert(dramaMembers).values({ dramaId: 'shared', userId: 'bob', role: 'editor', createdAt: 1 })
+
+    const addAsset = async (id: string, dramaId = 'shared', mimeType = 'image/png') => {
+      await app.storage.put(id, TINY_PNG, mimeType)
+      await app.db.insert(assets).values({ id, dramaId, mimeType, type: 'character_avatar', createdAt: 1 })
+    }
+    for (const assetId of ['original', 'repeat', 'older', 'newer', 'deleted', 'pending', 'failed', 'generated', 'legacy', 'bob-only']) {
+      await addAsset(assetId)
+    }
+    await addAsset('foreign', 'private')
+    await addAsset('private-original', 'private')
+    await addAsset('audio', 'shared', 'audio/mpeg')
+
+    const submit = async (references: string[], mode = 'edit', root = base) => {
+      const response = await app.inject({
+        method: 'POST', url: `${root}/jobs`, headers: { 'x-user-id': 'bob' },
+        payload: { ...jobBody, mode, referenceAssetIds: references, userId: 'bob', editReferenceUserId: 'bob' },
+      })
+      expect(response.statusCode, response.body).toBe(200)
+      return response.json<{ job: { id: string } }>().job.id
+    }
+    const recent = () => app.inject({
+      url: `${base}/recent-edit-references?userId=bob`, headers: { 'x-user-id': 'bob' },
+    })
+    const finish = async (jobId: string, updatedAt: number) => {
+      await drainImageJobs(app)
+      const job = await app.inject(`${base}/jobs/${jobId}`)
+      expect(job.json().job.status).toBe('succeeded')
+      await app.db.update(imageGenJobs).set({ updatedAt }).where(eq(imageGenJobs.id, jobId))
+    }
+
+    const newer = await submit(['original', 'newer', 'repeat', 'deleted'])
+    expect((await recent()).json()).toEqual({ references: [] })
+    await finish(newer, 20)
+    const older = await submit(['original', 'repeat', 'older', 'audio'])
+    await finish(older, 10)
+    await app.db.delete(assets).where(eq(assets.id, 'deleted'))
+    await app.db.update(imageGenJobs).set({
+      requestJson: { mode: 'edit', referenceAssetIds: ['original', 'newer', 'repeat', 'deleted', 'foreign', null] },
+    }).where(eq(imageGenJobs.id, newer))
+    await finish(await submit(['original', 'generated'], 'image_to_image'), 30)
+    const failed = await submit(['original', 'failed'])
+    await app.db.update(imageGenJobs).set({ status: 'failed' }).where(eq(imageGenJobs.id, failed))
+    await submit(['private-original', 'foreign'], 'edit', '/api/dramas/private/image-gen')
+    await drainImageJobs(app)
+    await app.db.update(imageGenJobs).set({ leaseUntil: Date.now() + 60_000 })
+      .where(eq(imageGenJobs.id, await submit(['original', 'pending'])))
+    await app.db.insert(imageGenJobs).values({
+      id: 'legacy-edit', dramaId: 'shared', provider: provider.id, status: 'succeeded',
+      requestJson: { mode: 'edit', referenceAssetIds: ['original', 'legacy'] }, createdAt: 40, updatedAt: 40,
+    })
+    expect((await app.inject(`${base}/jobs/legacy-edit`)).statusCode).toBe(200)
+
+    const response = await recent()
+    expect(response.statusCode, response.body).toBe(200)
+    expect(response.headers['cache-control']).toBe('no-store')
+    expect(response.json()).toEqual({
+      references: [{ assetId: 'newer' }, { assetId: 'repeat' }, { assetId: 'older' }],
+    })
+    const privateResponse = await app.inject('/api/dramas/private/image-gen/recent-edit-references')
+    expect(privateResponse.json()).toEqual({ references: [{ assetId: 'foreign' }] })
+
+    userId = 'bob'
+    expect((await recent()).json()).toEqual({ references: [] })
+    expect((await app.inject('/api/dramas/private/image-gen/recent-edit-references')).statusCode).toBe(404)
+    await finish(await submit(['original', 'bob-only']), 50)
+    expect((await recent()).json()).toEqual({ references: [{ assetId: 'bob-only' }] })
+    userId = 'alice'
+    expect((await recent()).json()).toEqual(response.json())
+  } finally {
+    await app.close()
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
 
 describe('image-gen routes', () => {
   let app: FastifyInstance
