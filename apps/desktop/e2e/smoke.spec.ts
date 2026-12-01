@@ -61,6 +61,49 @@ test('desktop shell smoke: app renders, /api/health 200, single instance enforce
   }
 })
 
+test('macOS window controls fit the navigation rail and share their hover state', async () => {
+  test.skip(process.platform !== 'darwin', 'Custom macOS window controls')
+  const userDataDir = await mkdtemp(join(tmpdir(), 'dreamloom-window-controls-e2e-'))
+  const app = await electron.launch({
+    args: ['.', `--user-data-dir=${userDataDir}`],
+    env: cleanEnv({ DREAMLOOM_USER_DATA_DIR: userDataDir, DREAMLOOM_DISABLE_AUTO_UPDATE: '1' }),
+  })
+  try {
+    const window = await app.firstWindow()
+    await window.waitForURL(/^http:\/\/127\.0\.0\.1:\d+\//)
+    const controls = window.locator('[data-desktop-window-controls]')
+    const buttons = controls.getByRole('button')
+    const menu = controls.getByRole('menu')
+    await expect(buttons).toHaveCount(3)
+    const icons = await buttons.locator('svg').all()
+    expect(icons).toHaveLength(3)
+    await expect(window.locator('[data-app-sidebar]')).toHaveCSS('width', '64px')
+    await expect(controls).toHaveCSS('width', '64px')
+
+    const windowButtons = await buttons.all()
+    for (const [index, button] of windowButtons.entries()) {
+      await button.hover()
+      for (const icon of icons) {
+        await expect(icon).toHaveCSS('opacity', '1')
+      }
+      for (const control of windowButtons) {
+        await expect(control).toHaveCSS('filter', 'brightness(1.04)')
+      }
+      if (index < 2) await expect(menu).toBeHidden()
+    }
+
+    await expect(menu).toBeVisible()
+    await window.mouse.move(8, 56)
+    await expect(menu).toBeHidden()
+    for (const icon of icons) {
+      await expect(icon).toHaveCSS('opacity', '0')
+    }
+  } finally {
+    await app.close().catch(() => {})
+    await rm(userDataDir, { recursive: true, force: true })
+  }
+})
+
 test('desktop subprocess mode replaces a crashed Agent without restarting the server', async () => {
   const userDataDir = await mkdtemp(join(tmpdir(), 'dreamloom-desktop-agent-e2e-'))
   const app = await electron.launch({

@@ -305,7 +305,7 @@ html.dark[data-accent-color] {
 }
 
 html[data-window-controls='custom'] {
-  --app-sidebar-width: 4.5rem;
+  --app-sidebar-width: 4rem;
   --window-titlebar-height: 0px;
 }
 
@@ -331,6 +331,16 @@ html[data-window-controls='custom'] body::before {
 .desktop-window-controls button,
 .desktop-window-menu {
   app-region: no-drag;
+}
+
+.desktop-window-controls:has(.desktop-window-control:hover) .desktop-window-control:not(:active) {
+  filter: brightness(1.04);
+}
+
+.desktop-window-controls:has(.desktop-window-control:hover) .desktop-window-control-icon,
+.desktop-window-control:focus-visible .desktop-window-control-icon,
+.desktop-window-control[data-menu-open='true'] .desktop-window-control-icon {
+  opacity: 1;
 }
 
 .desktop-window-menu {

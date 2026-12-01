@@ -23,8 +23,8 @@ const initialState: WindowControlState = {
   displays: [],
 }
 
-const controlButton = 'flex size-[15px] shrink-0 items-center justify-center rounded-full border border-black/10 shadow-[inset_0_0_0_0.5px_rgb(255_255_255/0.14)] outline-none transition-[filter,transform] duration-100 hover:brightness-[1.04] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring active:brightness-95'
-const controlIcon = 'opacity-0 transition-opacity duration-100 group-hover/control:opacity-100 group-focus-visible/control:opacity-100'
+const controlButton = 'desktop-window-control flex size-[15px] shrink-0 items-center justify-center rounded-full border border-black/10 shadow-[inset_0_0_0_0.5px_rgb(255_255_255/0.14)] outline-none transition-[filter,transform] duration-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring active:brightness-95'
+const controlIcon = 'desktop-window-control-icon size-[7px] opacity-0 transition-opacity duration-100'
 const menuItem = 'flex h-9 w-full items-center justify-between gap-2 rounded-lg px-2 text-left text-[13px] text-popover-foreground outline-none transition-colors hover:bg-accent focus:bg-accent disabled:pointer-events-none disabled:opacity-40'
 const layoutButton = 'flex h-10 items-center justify-center rounded-lg text-popover-foreground/85 outline-none transition-colors hover:bg-accent hover:text-popover-foreground focus-visible:bg-accent focus-visible:text-popover-foreground focus-visible:ring-2 focus-visible:ring-ring/60 disabled:pointer-events-none disabled:opacity-35'
 const sectionLabel = 'mb-2 px-0.5 text-[11px] font-medium text-muted-foreground'
@@ -250,7 +250,7 @@ export function DesktopWindowControls({ controls }: { controls: WindowControls }
   return (
     <div
       ref={containerRef}
-      className="desktop-window-controls fixed top-0 left-0 z-[120] flex h-9 items-start gap-[6px] px-2 pt-[9px]"
+      className="desktop-window-controls fixed top-0 left-0 z-[120] flex h-9 items-start justify-center gap-1 pt-[9px]"
       data-desktop-window-controls
       onPointerLeave={scheduleMenuClose}
     >
@@ -265,7 +265,7 @@ export function DesktopWindowControls({ controls }: { controls: WindowControls }
           'flex size-[11px] items-center justify-center rounded-full text-[#7a0d07]',
           state.focused ? 'bg-[#ff5f57]' : 'bg-[#d0d0d0] dark:bg-[#5b5b58]',
         )}>
-          <X className={cn(controlIcon, 'size-[7px]')} weight="bold" />
+          <X className={controlIcon} weight="bold" />
         </span>
       </button>
 
@@ -280,7 +280,7 @@ export function DesktopWindowControls({ controls }: { controls: WindowControls }
           'flex size-[11px] items-center justify-center rounded-full text-[#985700]',
           state.focused ? 'bg-[#febc2e]' : 'bg-[#d0d0d0] dark:bg-[#5b5b58]',
         )}>
-          <Minus className={cn(controlIcon, 'size-[7px]')} weight="bold" />
+          <Minus className={controlIcon} weight="bold" />
         </span>
       </button>
 
@@ -294,6 +294,7 @@ export function DesktopWindowControls({ controls }: { controls: WindowControls }
           aria-expanded={menuOpen}
           data-menu-open={menuOpen}
           onPointerEnter={scheduleMenuOpen}
+          onPointerLeave={scheduleMenuClose}
           onFocus={() => {
             clearCloseTimer()
             setMenuOpen(true)
@@ -315,8 +316,8 @@ export function DesktopWindowControls({ controls }: { controls: WindowControls }
             state.focused ? 'bg-[#28c840]' : 'bg-[#d0d0d0] dark:bg-[#5b5b58]',
           )}>
             {state.fullScreen
-              ? <ArrowsInSimple className={cn(controlIcon, 'size-[7px]', menuOpen && 'opacity-100')} weight="bold" />
-              : <ArrowsOutSimple className={cn(controlIcon, 'size-[7px]', menuOpen && 'opacity-100')} weight="bold" />}
+              ? <ArrowsInSimple className={controlIcon} weight="bold" />
+              : <ArrowsOutSimple className={controlIcon} weight="bold" />}
           </span>
         </button>
 
