@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import type { UIMessage } from 'ai'
 import { emptyScriptTaskCounts } from '@dreamloom/script-core'
@@ -184,6 +184,58 @@ describe('MessageList error & edit interactions', () => {
     expect(screen.getByRole('button', { name: '发送' })).toBeEnabled()
     fireEvent.click(screen.getByRole('button', { name: '发送' }))
     expect(onEdit).toHaveBeenCalledWith('m1', '')
+  })
+
+  test.each(['user', 'assistant'] as const)('shows a %s image inline and opens its preview', async (role) => {
+    const url = 'http://localhost/api/frame/content'
+    render(<MessageList status="ready" messages={[{
+      id: 'image-message',
+      role,
+      parts: [{ type: 'file', url, mediaType: 'image/png', filename: 'frame.png' }],
+    }]} />)
+
+    const trigger = screen.getByRole('button', { name: 'frame.png预览' })
+    expect(within(trigger).getByRole('img', { name: 'frame.png' })).toHaveAttribute('src', url)
+    expect(screen.queryByRole('link', { name: /frame\.png/ })).not.toBeInTheDocument()
+    fireEvent.click(trigger)
+    const dialog = screen.getByRole('dialog', { name: 'frame.png' })
+    expect(within(dialog).getByRole('img', { name: 'frame.png' })).toHaveAttribute('src', url)
+    expect(within(dialog).getByRole('link', { name: '下载图片' })).toHaveAttribute('href', url)
+    fireEvent.click(within(dialog).getByRole('button', { name: '关闭预览' }))
+    await waitFor(() => expect(dialog).not.toBeInTheDocument())
+  })
+
+  test('falls back to an attachment download if the image cannot load', () => {
+    const url = 'http://localhost/api/frame/content'
+    render(<MessageList status="ready" messages={[{
+      id: 'image-message',
+      role: 'user',
+      parts: [{ type: 'file', url, mediaType: 'image/tiff', filename: 'frame.tiff' }],
+    }]} />)
+    fireEvent.error(screen.getByRole('img', { name: 'frame.tiff' }))
+    expect(screen.getByRole('link', { name: /frame\.tiff/ })).toHaveAttribute('href', url)
+  })
+
+  test('uses the current attachment URL for an image saved before a desktop restart', () => {
+    const url = 'http://127.0.0.1:42002/api/frame/content'
+    render(<MessageList status="ready" messages={[{
+      id: 'restored-image-message',
+      role: 'user',
+      parts: [{
+        type: 'file',
+        url: 'http://127.0.0.1:42001/api/frame/content',
+        mediaType: 'image/png',
+        filename: 'frame.png',
+      }],
+    }]} attachments={[{
+      id: 'frame',
+      originalName: 'frame.png',
+      mimeType: 'image/png',
+      sizeBytes: 5,
+      createdAt: 1,
+      downloadUrl: url,
+    }]} />)
+    expect(screen.getByRole('img', { name: 'frame.png' })).toHaveAttribute('src', url)
   })
 
   test('renders pasted text as a local card without exposing the full text or a link', () => {

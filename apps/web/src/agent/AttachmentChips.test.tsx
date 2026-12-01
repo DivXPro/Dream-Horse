@@ -5,7 +5,10 @@ import { AttachmentChips } from './AttachmentChips.js'
 import type { DraftAttachment } from './attachment-api.js'
 import type { AgentAttachmentDto } from './attachment-api.js'
 
-afterEach(cleanup)
+afterEach(() => {
+  cleanup()
+  vi.unstubAllGlobals()
+})
 
 beforeEach(async () => {
   localStorage.clear()
@@ -67,6 +70,32 @@ describe('AttachmentChips', () => {
     expect(screen.getByText('上传中')).toBeDefined()
     expect(screen.queryByRole('button', { name: '移除 up.txt' })).toBeNull()
     expect(screen.queryByRole('button', { name: '重试 up.txt' })).toBeNull()
+  })
+
+  test('shows a local image thumbnail while uploading and releases it after upload', () => {
+    const file = new File(['image'], 'frame.png', { type: 'image/png' })
+    const createObjectURL = vi.fn(() => 'blob:frame')
+    const revokeObjectURL = vi.fn()
+    vi.stubGlobal('URL', class extends URL {
+      static createObjectURL = createObjectURL
+      static revokeObjectURL = revokeObjectURL
+    })
+    const imageAttachment = {
+      ...dto,
+      originalName: file.name,
+      mimeType: file.type,
+      downloadUrl: 'http://localhost/frame/content',
+    }
+    const props = { onRemove: vi.fn(), onRetry: vi.fn() }
+    const { container, rerender } = render(
+      <AttachmentChips {...props} items={[{ key: 'frame', file, status: 'uploading' }]} />,
+    )
+    expect(createObjectURL).toHaveBeenCalledWith(file)
+    expect(container.querySelector('img')).toHaveAttribute('src', 'blob:frame')
+
+    rerender(<AttachmentChips {...props} items={[{ key: 'frame', attachment: imageAttachment, status: 'ready' }]} />)
+    expect(container.querySelector('img')).toHaveAttribute('src', imageAttachment.downloadUrl)
+    expect(revokeObjectURL).toHaveBeenCalledWith('blob:frame')
   })
 
   test('renders file sizes and retained error text beside retry and remove controls', () => {
