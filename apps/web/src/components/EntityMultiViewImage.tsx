@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { AlertDialog as AlertDialogPrimitive } from '@base-ui/react/alert-dialog'
 import { Images, UploadSimple as ImageUp, ArrowsClockwise as RefreshCw, Trash as Trash2 } from '@phosphor-icons/react'
 import {
   AlertDialog,
@@ -58,6 +59,7 @@ export function EntityMultiViewImage({
   const preferredView = preferDerived && hasMultiView ? 'multi' : preferDerived && hasTopView ? 'top' : 'main'
   const [view, setView] = useState<'main' | 'top' | 'multi'>(preferredView)
   const [confirmView, setConfirmView] = useState<'top' | 'multi' | null>(null)
+  const generateTrigger = useRef<HTMLButtonElement>(null)
   const selectedView = useRef(false)
   const previousViews = useRef({ hasTopView, hasMultiView })
   useEffect(() => {
@@ -160,6 +162,7 @@ export function EntityMultiViewImage({
       )}
       {activeFacet.onGenerate && (
         <ImageOverlayButton
+          ref={generateTrigger}
           label={
             activeHasImage
               ? t('entity.multiView.ariaRegenView', { label: activeLabel })
@@ -194,7 +197,7 @@ export function EntityMultiViewImage({
       <AlertDialog open={confirmView !== null} onOpenChange={(open) => {
         if (!open) setConfirmView(null)
       }}>
-        <AlertDialogContent>
+        <AlertDialogContent finalFocus={(closeType) => closeType === 'keyboard' ? generateTrigger.current : false}>
           <AlertDialogHeader>
             <AlertDialogTitle>
               {t(confirmView === 'top' ? 'entity.multiView.regenTopViewTitle' : 'entity.multiView.regenMultiViewTitle')}
@@ -207,17 +210,15 @@ export function EntityMultiViewImage({
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogCancel>{t('common.cancel')}</AlertDialogCancel>
-            <AlertDialogAction
-              data-testid={`confirm-${confirmView ?? 'multi'}-view-${entityId}`}
+            <AlertDialogPrimitive.Close
               onClick={() => {
-                const target = confirmView
-                setConfirmView(null)
-                if (target === 'top') topView.onGenerate?.()
-                else if (target === 'multi') multiView.onGenerate?.()
+                if (confirmView === 'top') topView.onGenerate?.()
+                else if (confirmView === 'multi') multiView.onGenerate?.()
               }}
-            >
-              {t('entity.multiView.confirmReroll')}
-            </AlertDialogAction>
+              render={<AlertDialogAction data-testid={`confirm-${confirmView ?? 'multi'}-view-${entityId}`}>
+                {t('entity.multiView.confirmReroll')}
+              </AlertDialogAction>}
+            />
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>

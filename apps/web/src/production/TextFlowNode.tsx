@@ -427,7 +427,7 @@ export function TextFlowNode({
       >
         <DialogContent
           initialFocus={expandedTextRef}
-          finalFocus={expandTextRef}
+          finalFocus={(closeType) => closeType === 'keyboard' ? expandTextRef.current : false}
           overlayClassName="bg-black/55"
           className="flex h-[min(38rem,calc(100dvh-3rem))] w-[calc(100%-2rem)] max-w-3xl flex-col gap-0 overflow-hidden p-0 motion-reduce:animate-none"
           onClick={(event) => event.stopPropagation()}

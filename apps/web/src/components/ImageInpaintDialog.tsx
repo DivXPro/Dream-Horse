@@ -128,6 +128,7 @@ export function ImageInpaintDialog({ id, imageUrl, assetStore, maxReferences, on
         data-dl-mention-aux=""
         className="flex h-[84dvh] w-[min(90vw,80rem)] max-w-none flex-col gap-2 rounded-none bg-transparent p-0 shadow-none ring-0"
         overlayClassName="bg-black/55 supports-backdrop-filter:backdrop-blur-none"
+        finalFocus={(closeType) => closeType === 'keyboard'}
         onKeyDown={(event) => {
           if (event.shiftKey && event.code === 'Digit1' && !(event.target instanceof HTMLTextAreaElement)) {
             event.preventDefault()

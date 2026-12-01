@@ -1,5 +1,6 @@
 import '@testing-library/jest-dom/vitest'
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import { afterEach, expect, test, vi } from 'vitest'
 import { updateCharacterLook } from '../src/entities/character-look.js'
 import { AppRuntimeContext } from '../src/runtime.js'
@@ -84,6 +85,45 @@ test.each([
     refId: lookAssetRole ? 'character_001:styling' : entityId,
     binding: { entity, entityId, field, expectedAssetId: assetId, ...(lookAssetRole ? { lookAssetRole } : {}) },
   }))
+})
+
+test('mouse close does not return focus to the card action', async () => {
+  vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null)
+  const user = userEvent.setup()
+  renderResource(PropsView)
+  const card = within(screen.getByTestId('entity-card-prop_001'))
+  const action = await card.findByRole('button', { name: '局部重绘' })
+  await waitFor(() => expect(action).toBeEnabled())
+
+  await user.click(action)
+  const editor = await screen.findByRole('dialog', { name: '局部重绘' })
+  expect(action).not.toHaveFocus()
+
+  await user.click(within(editor).getByRole('button', { name: '退出局部重绘' }))
+  await waitFor(() => expect(editor).not.toBeInTheDocument())
+  expect(action).not.toHaveFocus()
+})
+
+test('keyboard close returns focus to the card action', async () => {
+  vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null)
+  const user = userEvent.setup()
+  renderResource(PropsView)
+  const card = within(screen.getByTestId('entity-card-prop_001'))
+  const action = await card.findByRole('button', { name: '局部重绘' })
+  await waitFor(() => expect(action).toBeEnabled())
+
+  act(() => action.focus())
+  await user.keyboard('{Enter}')
+  const editor = await screen.findByRole('dialog', { name: '局部重绘' })
+  expect(action).not.toHaveFocus()
+
+  await user.keyboard('{Escape}')
+  await waitFor(() => expect(editor).not.toBeInTheDocument())
+  expect(action).toHaveFocus()
+  await act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 200))
+  })
+  expect(await screen.findByRole('tooltip')).toHaveTextContent('局部重绘')
 })
 
 test('图片模型不支持蒙版时，道具卡片的重绘按钮不可用', async () => {

@@ -1,11 +1,12 @@
 import { useEffect, useId, useImperativeHandle, useLayoutEffect, useRef, useState } from 'react'
-import { createPortal } from 'react-dom'
+import { Dialog as DialogPrimitive } from '@base-ui/react/dialog'
 import { BookmarkSimple, CaretLeft as ChevronLeft, CaretRight as ChevronRight, DownloadSimple as Download, ArrowsOut as Expand, ImageBroken as ImageOff, PencilSimple, X } from '@phosphor-icons/react'
 import {
   AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription,
   AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
 } from '@/components/ui/alert-dialog'
 import { buttonVariants } from '@/components/ui/button'
+import { Dialog, DialogPortal } from '@/components/ui/dialog'
 import { IconTooltipButton, IconTooltipLink, ImageOverlayButton } from '@/components/ui/icon-tooltip'
 import { cn } from '@/lib/utils'
 import { useTranslation } from '@/i18n/index.js'
@@ -108,6 +109,7 @@ export function ImageArea({
     : [{ url: imageUrl ?? '', alt }]
   const [selection, setSelection] = useState<ImagePreviewItem | null>(null)
   const [previewOpen, setPreviewOpen] = useState(false)
+  const [previewPopup, setPreviewPopup] = useState<HTMLDivElement | null>(null)
   const [closing, setClosing] = useState(false)
   const [collection, setCollection] = useState<MediaCollection | null>(null)
   const [editTarget, setEditTarget] = useState<{ image: ImagePreviewItem; submit: SubmitPreviewEdit } | null>(null)
@@ -124,6 +126,8 @@ export function ImageArea({
   const modeRects = useRef<{ element: HTMLElement; rect: DOMRect }[]>([])
   const modeAnimations = useRef<Animation[]>([])
   const originRectRef = useRef<DOMRect | null>(null)
+  const previewTrigger = useRef<HTMLElement | null>(null)
+  const restorePreviewFocus = useRef(false)
   const galleryRef = useRef(gallery)
   galleryRef.current = gallery
   const cardUrlRef = useRef(imageUrl)
@@ -176,12 +180,14 @@ export function ImageArea({
   }
   const hasGallery = gallery.length > 1
 
-  const openPreview = () => {
-    if (!imageUrl || closing) return
+  const openPreview = (trigger?: HTMLElement) => {
+    if (!imageUrl || previewOpen) return
     const selected = gallery.find((item) => item.url === imageUrl && item.role === previewEdit?.activeRole)
       ?? gallery.find((item) => item.url === imageUrl)
     setSelection(selected ?? { url: imageUrl, alt })
     originRectRef.current = imageRef.current?.getBoundingClientRect() ?? null
+    previewTrigger.current = trigger ?? null
+    restorePreviewFocus.current = false
     setPreviewOpen(true)
   }
   useImperativeHandle(ref, () => ({ openPreview }))
@@ -207,8 +213,9 @@ export function ImageArea({
 
   // Close is a transition, not an unmount: recapture the card image's rect
   // (the canvas may have panned since open) and let the effect below play it.
-  const closePreview = () => {
+  const closePreview = (restoreFocus: boolean) => {
     if (closing) return
+    restorePreviewFocus.current = restoreFocus
     modeAnimations.current.forEach((animation) => animation.cancel())
     const fresh = imageRef.current?.getBoundingClientRect()
     if (fresh && fresh.width && fresh.height) originRectRef.current = fresh
@@ -225,12 +232,12 @@ export function ImageArea({
     setEditTarget(target)
   }
 
-  const requestExit = (action: 'preview' | 'close') => {
+  const requestExit = (action: 'preview' | 'close', restoreFocus = false) => {
     if (closing || discard) return
     if (editing && !editor.submitting && !previewBusy && (editor.hasMask || editor.prompt.trim())) {
       setDiscard(action)
     } else if (action === 'close') {
-      closePreview()
+      closePreview(restoreFocus)
     } else {
       changeMode(null)
     }
@@ -261,12 +268,9 @@ export function ImageArea({
     })
   }, [editing])
 
-  // Escape closes the lightbox.
   useEffect(() => {
-    if (!previewOpen || collection || discard || closing) return
+    if (!previewOpen || collection || discard || closing || actionsLocked) return
     const onKey = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') requestExit('close')
-      if (actionsLocked) return
       if (event.key === 'ArrowLeft') goPrevious()
       if (event.key === 'ArrowRight') goNext()
     }
@@ -280,7 +284,7 @@ export function ImageArea({
   // lays out at 0×0 until its resource decodes, so we wait frames for a
   // measurable rect instead of flashing the full-size image first.
   useLayoutEffect(() => {
-    if (!previewOpen) return
+    if (!previewOpen || !previewPopup) return
     const el = overlayImgRef.current ?? previewImageRef.current
     const origin = originRectRef.current
     if (!el || !origin || !origin.width || !origin.height) return
@@ -313,7 +317,7 @@ export function ImageArea({
     }
     start()
     return () => cancelAnimationFrame(frame)
-  }, [previewOpen])
+  }, [previewOpen, previewPopup])
 
   // Exit FLIP + fade: send the image back to the card rect, fade the
   // backdrop (style opacity on the overlay below), unmount after playing.
@@ -392,25 +396,31 @@ export function ImageArea({
           className="nodrag image-hover-action absolute right-2 top-2"
           onClick={(event) => {
             event.stopPropagation()
-            openPreview()
+            openPreview(event.currentTarget)
           }}
         >
           <Expand />
         </ImageOverlayButton>
       )}
 
-      {previewOpen &&
-        imageUrl &&
-        createPortal(
-          // 预览是独立浮层:portal 只切断了 DOM,React 事件仍沿组件树冒泡,
-          // 点击遮罩/按钮会顺手触发卡片自己的 onClick(如画布选中镜头)。
-          <div
-            role="dialog"
+      {previewOpen && imageUrl && (
+        <Dialog
+          open
+          onOpenChange={(open, details) => {
+            if (open) return
+            details.cancel()
+            if (details.reason === 'escape-key' && !collection && !discard) requestExit('close', true)
+          }}
+        >
+          <DialogPortal>
+          <DialogPrimitive.Popup
+            ref={setPreviewPopup}
             aria-modal="true"
             aria-label={editing ? t('production.nodes.editImage') : t('media.imageArea.previewDialog', { alt: currentPreview.alt })}
             data-testid="image-preview-overlay"
+            finalFocus={() => restorePreviewFocus.current ? previewTrigger.current : false}
             className={cn(
-              'fixed inset-0 z-50 flex items-center justify-center p-4 transition-opacity duration-200 sm:p-8',
+              'fixed inset-0 z-50 flex items-center justify-center p-4 outline-none transition-opacity duration-200 sm:p-8',
               hasGallery && 'pb-20',
               editing && 'pb-36 sm:pb-44',
               editing && hasGallery && 'pb-52',
@@ -418,6 +428,12 @@ export function ImageArea({
             )}
             style={{ opacity: closing ? 0 : undefined }}
             onClick={(event) => event.stopPropagation()}
+            onKeyDownCapture={(event) => {
+              if (event.key !== 'Escape' || event.nativeEvent.isComposing || collection || discard) return
+              event.preventDefault()
+              event.stopPropagation()
+              requestExit('close', true)
+            }}
           >
             {/* 关闭只由这一层遮罩负责:图片、工具条和左右切换都渲染在它之上,
                 所以落点即使不在按钮的可见圆内也只会命中按钮,不会误关预览。 */}
@@ -491,7 +507,7 @@ export function ImageArea({
                   size="icon-xl"
                   label={t('media.imageArea.close')}
                   className={cn(previewControlClass, 'pointer-events-auto')}
-                  onClick={() => requestExit('close')}
+                  onClick={(event) => requestExit('close', event.detail === 0)}
                 >
                   <X />
                 </IconTooltipButton>
@@ -548,9 +564,9 @@ export function ImageArea({
                 </AlertDialogHeader>
                 <AlertDialogFooter>
                   <AlertDialogCancel>{t('common.cancel')}</AlertDialogCancel>
-                  <AlertDialogAction onClick={() => {
+                  <AlertDialogAction onClick={(event) => {
                     setDiscard(null)
-                    if (discard === 'close') closePreview()
+                    if (discard === 'close') closePreview(event.detail === 0)
                     else changeMode(null)
                   }}>
                     {t('media.imageArea.discardEdit')}
@@ -558,9 +574,10 @@ export function ImageArea({
                 </AlertDialogFooter>
               </AlertDialogContent>
             </AlertDialog>
-          </div>,
-          document.body,
-        )}
+          </DialogPrimitive.Popup>
+          </DialogPortal>
+        </Dialog>
+      )}
     </div>
   )
 }

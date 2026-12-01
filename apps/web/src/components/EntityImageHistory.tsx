@@ -208,14 +208,17 @@ export function EntityImageHistory({ history, slot, alt, children }: {
     setAttempt(0)
     setSelection({ slot, current: history.currentAssetId, preview: assetId })
   }
-  const apply = async () => {
+  const apply = async (restoreFocus: boolean) => {
     if (saving || !ready || !preview || !history) return
+    const focusedBeforeSave = document.activeElement
     setSaving(true)
     setError('')
     try {
       await history.onSelect(preview.assetId)
       setSelection(null)
-      trigger.current?.focus({ preventScroll: true })
+      if (restoreFocus && (document.activeElement === focusedBeforeSave || document.activeElement === document.body)) {
+        trigger.current?.focus({ preventScroll: true })
+      }
     } catch (cause) {
       setError(errorText(cause, t) || t('common.error'))
     } finally {
@@ -241,16 +244,18 @@ export function EntityImageHistory({ history, slot, alt, children }: {
               label={t('entity.imageHistory.apply')} disabled={saving || !ready}
               aria-busy={saving || (!ready && !photoFailed)}
               className="motion-safe:animate-in motion-safe:fade-in motion-safe:duration-150"
-              onClick={() => void apply()}>
+              onClick={(event) => void apply(event.detail === 0)}>
               {saving ? <CircleNotch className="animate-spin" /> : <Check weight="bold" />}
             </ImageOverlayButton>
           )}
           <ImageOverlayButton data-testid="image-history-toggle" key="toggle" ref={trigger}
             label={t(reviewing ? 'common.cancel' : 'entity.imageHistory.open')} side="bottom"
             aria-expanded={reviewing} aria-controls={reviewing ? id : undefined} disabled={saving} focusableWhenDisabled
-            onClick={() => {
-              if (reviewing) setSelection(null)
-              else {
+            onClick={(event) => {
+              if (reviewing) {
+                setSelection(null)
+                if (event.detail > 0) event.currentTarget.blur()
+              } else {
                 setReadyUrl('')
                 choose(history.currentAssetId ?? history.versions[0]!.assetId)
               }
