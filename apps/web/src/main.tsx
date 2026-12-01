@@ -7,6 +7,7 @@ import { backgroundStageParameter } from '../../desktop/src/camera-protocol.js'
 import { App } from './App.js'
 import { ScriptFormatPanel } from './components/ScriptFormatPanel.js'
 import { DesktopMenuBar } from './components/DesktopMenuBar.js'
+import { DesktopWindowControls } from './components/DesktopWindowControls.js'
 import { EntityMentionCard } from './components/EntityMentionCard.js'
 import { renderFormatIcon } from './components/script-format-icons.js'
 import { initI18n } from './i18n/index.js'
@@ -24,6 +25,10 @@ registerScriptComponents({
   characterCard: (props) => createElement(EntityMentionCard, props),
   propCard: (props) => createElement(EntityMentionCard, { kind: 'prop', ...props }),
 })
+
+if (window.dreamloomWindowControls) {
+  document.documentElement.dataset.windowControls = 'custom'
+}
 
 function DesktopLaunchTheme() {
   const { theme } = useTheme()
@@ -49,6 +54,7 @@ async function bootstrap() {
     // attribute="class" 驱动 app.css 的 `.dark` token 覆盖;默认跟随系统。
     <ThemeProvider attribute="class" defaultTheme="system" enableSystem disableTransitionOnChange>
       <DesktopLaunchTheme />
+      {window.dreamloomWindowControls && <DesktopWindowControls controls={window.dreamloomWindowControls} />}
       {window.dreamloomWindowChrome && <DesktopMenuBar chrome={window.dreamloomWindowChrome} />}
       {/* 全站图标默认使用 Phosphor Light;需要强调时用 weight 单独覆盖。 */}
       <IconContext.Provider value={{ weight: 'light', size: '1em' }}>

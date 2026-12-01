@@ -3,6 +3,11 @@ import { parseCameraAgentResult } from '@dreamloom/script-core/camera-agent'
 import { cameraAgentFailureCode, cameraChannels, parseCameraAgentRequest, parseCameraCommand, parseProductionStageNavigation, type CameraIpc } from './camera-protocol.js'
 import { appNavigationChannels, type AppNavigation } from './app-navigation-protocol.js'
 import { windowChromeChannels, type WindowChrome } from './window-chrome-protocol.js'
+import {
+  windowControlsChannels,
+  type WindowControls,
+  type WindowControlState,
+} from './window-controls-protocol.js'
 import { updateChannels, type DesktopUpdate, type DesktopUpdateState } from './update-protocol.js'
 
 const api: CameraIpc = {
@@ -84,6 +89,23 @@ if (process.isMainFrame) {
     },
   }
   contextBridge.exposeInMainWorld('dreamloomUpdate', updates)
+  if (process.platform === 'darwin') {
+    const windowControls: WindowControls = {
+      close: () => ipcRenderer.invoke(windowControlsChannels.close),
+      minimize: () => ipcRenderer.invoke(windowControlsChannels.minimize),
+      toggleFullScreen: () => ipcRenderer.invoke(windowControlsChannels.toggleFullScreen),
+      zoom: () => ipcRenderer.invoke(windowControlsChannels.zoom),
+      tile: (mode) => ipcRenderer.invoke(windowControlsChannels.tile, mode),
+      moveToDisplay: (displayId) => ipcRenderer.invoke(windowControlsChannels.moveToDisplay, displayId),
+      getState: () => ipcRenderer.invoke(windowControlsChannels.getState),
+      onState(listener) {
+        const receive = (_event: Electron.IpcRendererEvent, state: WindowControlState) => listener(state)
+        ipcRenderer.on(windowControlsChannels.stateChanged, receive)
+        return () => ipcRenderer.removeListener(windowControlsChannels.stateChanged, receive)
+      },
+    }
+    contextBridge.exposeInMainWorld('dreamloomWindowControls', windowControls)
+  }
   if (process.platform === 'win32') {
     const windowChrome: WindowChrome = {
       listMenu: () => ipcRenderer.invoke(windowChromeChannels.listMenu),
