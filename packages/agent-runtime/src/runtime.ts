@@ -225,6 +225,10 @@ export function createAgentRuntime(options: AgentRuntimeOptions) {
         throw invalidMessage('message does not start a valid conversation branch')
       }
       const turn = [...(branch < 0 ? transcript : transcript.slice(0, branch)), userMessage]
+      const nativeFileMediaTypes = provider.nativeFileMediaTypesForModel
+        ? await provider.nativeFileMediaTypesForModel(modelId ?? provider.capabilities.models[0], input.signal)
+        : provider.capabilities.nativeFileMediaTypes ?? []
+      if (input.signal?.aborted) return
       const attachedSourceIds: string[] = []
       let messages
       try {
@@ -235,7 +239,7 @@ export function createAgentRuntime(options: AgentRuntimeOptions) {
             maxPerMessage: options.attachmentLimits?.maxPerMessage ?? 4,
             textInlineMaxBytes: options.attachmentLimits?.textInlineMaxBytes ?? 32 * 1024,
           },
-          nativeFileMediaTypes: provider.capabilities.nativeFileMediaTypes ?? [],
+          nativeFileMediaTypes,
           ...(ocr && {
             onChunkedAttachment: (messageId, attachmentId) => {
               if (messageId === userMessage.id) attachedSourceIds.push(attachmentId)
@@ -257,9 +261,9 @@ export function createAgentRuntime(options: AgentRuntimeOptions) {
 
       const agentMessageId = createId('message')
       const instruction = userMessage.parts.flatMap((part) => part.type === 'text' ? [part.text] : []).join('\n').trim()
-      const cameraPreview = cameraStudio && provider.capabilities.nativeFileMediaTypes?.includes('image/png')
+      const cameraPreview = cameraStudio && nativeFileMediaTypes.includes('image/png')
         ? createCameraPreviewTurn(cameraStudio, locale) : undefined
-      const imageMediaTypes = (provider.capabilities.nativeFileMediaTypes ?? []).filter((type) => type.startsWith('image/'))
+      const imageMediaTypes = nativeFileMediaTypes.filter((type) => type.startsWith('image/'))
       const assetImage = imageMediaTypes.length > 0
         ? createAssetImageTurn(agentApi, locale, {
             supportedMediaTypes: imageMediaTypes,

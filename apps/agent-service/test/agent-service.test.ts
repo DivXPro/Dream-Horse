@@ -17,6 +17,7 @@ import { createMcpCredentialFetch, issueMcpCredentials } from '@dreamloom/agent-
 import type { McpCredentials } from '@dreamloom/agent-runtime/mcp-credentials'
 import { AgentSessionsStore } from '@dreamloom/server/src/agent/sessions.js'
 import { dramaMembers } from '@dreamloom/server/src/db/schema.js'
+import type { RemoteAgentOptions } from '@dreamloom/server/src/agent/remote.js'
 import { buildServer } from '@dreamloom/server/src/server.js'
 import { createLocalObjectStorage } from '@dreamloom/server/src/storage/local.js'
 import { storeAsset } from '@dreamloom/server/src/storage/assets.js'
@@ -383,6 +384,125 @@ test.each(['system', 'external', 'worker-only external'] as const)('%s delegatio
   } finally {
     vi.unstubAllGlobals()
     await Promise.all([desktop.close(), agent.close()])
+  }
+})
+
+test.each(['embedded', 'desktop'] as const)('%s Magpie chat uses image capabilities of the current session model', async (mode) => {
+  const dramaId = `magpie-${mode}`
+  const agentUrl = `/api/dramas/${dramaId}/agent`
+  const vision = 'codex/gpt-6.2-sol'
+  const text = 'group/deepseek-flash'
+  const gateway = 'https://magpie.example/v1'
+  const token = 'magpie-desktop-test-token'
+  const env = {
+    MAGPIE_ENABLED: '1', MAGPIE_BASE_URL: gateway, MAGPIE_API_KEY: 'test-key', AGENT_MAGPIE_MODEL: vision,
+  }
+  const png = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jF2QAAAAASUVORK5CYII='
+  const camera: Parameters<NonNullable<RemoteAgentOptions['openCameraTurn']>>[1] = async (command) => {
+    if (command.type !== 'previewFrames') throw new Error('Unexpected camera command')
+    return {
+      type: 'previewFrames', sceneId: command.sceneId, cameraId: 'camera:Main',
+      frames: [{ timeMs: 0, data: Uint8Array.from(Buffer.from(png, 'base64')).buffer }],
+    }
+  }
+  const cameraTurnId = '8074446d-4595-41d2-a316-33dbb457e824'
+  let executeCamera = camera
+  let origin: string
+  let agentOrigin: URL
+  const agent = mode === 'desktop' ? buildAgentService({
+    systemOrigin: () => new URL(origin),
+    delegationPublicKey: keys.publicKey,
+    providers: 'system',
+    cameraStudioForTurn: () => () => executeCamera,
+  }) : undefined
+  const host = await buildServer({
+    dbPath: ':memory:',
+    assetStorage: createLocalObjectStorage(directory),
+    providerEnv: env,
+    agentLlm: createAgentLlmProvidersFromEnv(env),
+    localApiToken: token,
+    cameraStudio: () => camera,
+    ...(agent ? { remoteAgent: {
+      origin: () => agentOrigin, privateKey: keys.privateKey, useSystemProviders: true,
+      openCameraTurn: (_scope, execute) => {
+        executeCamera = execute
+        return { id: cameraTurnId, close: () => { executeCamera = camera } }
+      },
+    } } : {}),
+  })
+  try {
+    await registerDrama(host.db, dramaId)
+    origin = await host.listen({ port: 0, host: '127.0.0.1' })
+    if (agent) agentOrigin = new URL(await agent.listen({ port: 0, host: '127.0.0.1' }))
+    const headers = { host: new URL(origin).host, 'x-dreamloom-local-token': token }
+    const { assetId } = await storeAsset({ db: host.db, storage: host.storage }, {
+      dramaId, type: 'set_image', mimeType: 'image/png', buffer: Buffer.from(png, 'base64'),
+    })
+    const settings = await host.inject({
+      method: 'PUT', url: '/api/settings/providers', headers,
+      payload: { agentLlm: { providers: { magpie: { modelIds: [vision, text] } } } },
+    })
+    expect(settings.statusCode).toBe(200)
+    const { session } = (await host.inject({ method: 'POST', url: `${agentUrl}/sessions`, headers, payload: {} })).json()
+    expect(session).toMatchObject({ model: vision, modelSelection: null })
+    const requests: {
+      model: string
+      tools: { function: { name: string } }[]
+      messages: { role: string; content: unknown }[]
+    }[] = []
+    const normalFetch = globalThis.fetch
+    vi.stubGlobal('fetch', async (input: Parameters<typeof fetch>[0], init?: RequestInit) => {
+      const url = String(input)
+      if (url === `${gateway}/models`) return Response.json({ data: [
+        { id: vision, modalities: { input: ['text', 'image'] } },
+        { id: text, modalities: { input: ['text'], output: ['image'] } },
+      ] })
+      if (url !== `${gateway}/chat/completions`) return normalFetch(input, init)
+      requests.push(JSON.parse(String(init?.body)))
+      const toolCalls = requests.length === 1 ? [
+        { name: 'read_asset_image', arguments: JSON.stringify({ assetId }) },
+        { name: 'preview_camera_studio_frames', arguments: JSON.stringify({ sceneId: 'stage-1', timesMs: [0] }) },
+      ] : undefined
+      const delta = toolCalls ? {
+        tool_calls: toolCalls.map((fn, index) => ({ index, id: `tool-${index}`, type: 'function', function: fn })),
+      } : { content: 'Checked.' }
+      return new Response(`data: ${JSON.stringify({
+        id: 'magpie-chat', choices: [{ index: 0, delta: { role: 'assistant', ...delta }, finish_reason: toolCalls ? 'tool_calls' : 'stop' }],
+      })}\n\ndata: [DONE]\n\n`, { headers: { 'content-type': 'text/event-stream' } })
+    })
+    const chat = (id: string) => host.inject({
+      method: 'POST', url: `${agentUrl}/chat`, headers,
+      payload: { sessionId: session.id, messages: [userMessage(id)] },
+    })
+    const response = await chat('vision-turn')
+    expect(response.statusCode).toBe(200)
+    const toolNames = ['read_asset_image', 'preview_camera_studio_frames']
+    expect(requests[0]?.tools.map(({ function: fn }) => fn.name)).toEqual(expect.arrayContaining(toolNames))
+    expect(requests[1]?.model).toBe(vision)
+    const images = requests[1]?.messages.flatMap(({ role, content }) =>
+      role === 'user' && Array.isArray(content) ? content.filter(({ type }) => type === 'image_url') : [])
+    expect(images).toEqual(Array.from({ length: 2 }, () => ({
+      type: 'image_url', image_url: { url: `data:image/png;base64,${png}` },
+    })))
+    expect(response.body).not.toContain(png)
+    const sessionUrl = `${agentUrl}/sessions/${session.id}`
+    const history = await host.inject({ url: `${sessionUrl}/messages`, headers })
+    expect(history.body).toContain(assetId)
+    expect(history.body).toContain('"cameraId":"camera:Main"')
+    expect(history.body).not.toContain(png)
+
+    const changed = await host.inject({
+      method: 'PATCH', url: sessionUrl, headers, payload: { modelSelection: { provider: 'magpie', model: text } },
+    })
+    expect(changed.statusCode).toBe(200)
+    expect((await chat('text-turn')).statusCode).toBe(200)
+    const textRequest = requests.at(-1)!
+    expect(textRequest.model).toBe(text)
+    expect(textRequest.tools.map(({ function: fn }) => fn.name).filter((name) => toolNames.includes(name))).toEqual([])
+    expect(JSON.stringify(textRequest.messages)).not.toContain(png)
+  } finally {
+    vi.unstubAllGlobals()
+    await Promise.all([host.close(), agent?.close()])
   }
 })
 

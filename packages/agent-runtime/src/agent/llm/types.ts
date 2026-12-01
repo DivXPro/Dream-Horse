@@ -20,6 +20,7 @@ export type AgentLlmProvider = {
   id: string
   label?: string
   capabilities: AgentLlmCapabilities
+  nativeFileMediaTypesForModel?(modelId: string | undefined, signal?: AbortSignal): Promise<string[]>
   /** Resolve an AI SDK model instance; defaults to capabilities.models[0]. */
   model(modelId?: string, scope?: AgentLlmSessionScope): LanguageModel
   /** Provider-specific request options passed through to streamText. */
