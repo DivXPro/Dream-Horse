@@ -280,6 +280,7 @@ describe('createServerRuntime:数据目录与存储', () => {
     if (guarded) {
       expect(cameraStudio).toHaveBeenCalledExactlyOnceWith(
         { dramaId, userId: LOCAL_USER_ID, sessionId },
+        expect.any(AbortSignal),
       )
       if (revoke) {
         expect(executeCameraCommand).not.toHaveBeenCalled()

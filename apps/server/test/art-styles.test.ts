@@ -27,6 +27,7 @@ const videoProvider: VideoGenProvider = {
     supports: { seed: false, negativePrompt: false, watermark: false, audio: false, cameraFixed: false, lastFrame: false, keyframes: false },
   },
   async generate() { return { kind: 'pending', providerTaskId: 'video-task' } },
+  async checkTask(providerTaskId) { return { kind: 'pending', providerTaskId } },
 }
 
 let app: FastifyInstance
