@@ -832,9 +832,12 @@ function ChatSurface({
     if (files.length > 0) void uploadFiles(files)
   }
   const handlePaste = (event: ClipboardEvent<HTMLTextAreaElement>) => {
-    // A file paste keeps the existing file-picker/upload path's semantics: do
-    // not also turn its textual representation into a synthetic attachment.
-    if (event.clipboardData.files.length > 0) return
+    const files = Array.from(event.clipboardData.files)
+    if (files.length > 0) {
+      event.preventDefault()
+      void uploadFiles(files)
+      return
+    }
     const text = event.clipboardData.getData('text/plain')
     if (!shouldConvertPastedText(text)) return
     event.preventDefault()

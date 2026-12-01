@@ -35,6 +35,25 @@ describe('AttachmentChips', () => {
     expect(onRemove.mock.calls[0]![0].key).toBe('k1')
   })
 
+  test('wraps file drafts in a border and reveals remove from the top-right on hover', () => {
+    render(<AttachmentChips items={[readyItem]} onRemove={vi.fn()} onRetry={vi.fn()} />)
+    expect(screen.getByTestId('pi-attachment-item')).toHaveClass(
+      'rounded-xl',
+      'border',
+      'border-border/70',
+      'bg-muted/15',
+    )
+    expect(screen.getByRole('button', { name: '移除 note.txt' })).toHaveClass(
+      'absolute',
+      'right-[5px]',
+      'top-[5px]',
+      '-translate-y-1/2',
+      'translate-x-1/2',
+      'opacity-0',
+      'group-hover/attachment:opacity-100',
+    )
+  })
+
   test('retry button reports the error item', () => {
     const onRetry = vi.fn()
     render(<AttachmentChips items={[errorItem]} onRemove={vi.fn()} onRetry={onRetry} />)
@@ -62,14 +81,22 @@ describe('AttachmentChips', () => {
     expect(screen.getByRole('button', { name: '移除 bad.txt' })).toBeDefined()
   })
 
-  test('renders pasted text locally with its UTF-8 size and a remove action', () => {
+  test('keeps files and pasted text at the same width in one scrollable row', () => {
     const onRemove = vi.fn()
     const item: DraftAttachment = {
       key: 'pasted-1',
       pastedText: { name: '外. 城郊河滩 - 日 天', text: '中文' },
       status: 'ready',
     }
-    render(<AttachmentChips items={[item]} onRemove={onRemove} onRetry={vi.fn()} />)
+    render(<AttachmentChips items={[readyItem, item]} onRemove={onRemove} onRetry={vi.fn()} />)
+    const row = screen.getByTestId('pi-attachments')
+    expect(row).toHaveClass('flex-nowrap', 'overflow-x-auto', '[&>*]:shrink-0')
+    const cards = screen.getAllByTestId('pi-attachment-item')
+    expect(cards).toHaveLength(2)
+    for (const card of cards) {
+      expect(card.parentElement).toBe(row)
+      expect(card).toHaveClass('w-[180px]')
+    }
     expect(screen.getByTestId('pi-attachments')).toHaveTextContent('在文本框中显示')
     expect(screen.queryByText('上传中')).toBeNull()
     screen.getByRole('button', { name: '移除 外. 城郊河滩 - 日 天' }).click()
