@@ -29,6 +29,7 @@ function cleanEnv(extra: Record<string, string>): Record<string, string> {
 async function launchApp(userDataDir: string): Promise<ElectronApplication> {
   const app = await electron.launch({
     executablePath: preparedBinaryPath!,
+    args: [`--user-data-dir=${userDataDir}`],
     env: cleanEnv({
       DREAMLOOM_USER_DATA_DIR: userDataDir,
       DREAMLOOM_DISABLE_AUTO_UPDATE: '1',
@@ -40,7 +41,7 @@ async function launchApp(userDataDir: string): Promise<ElectronApplication> {
 
 async function firstWindowOf(app: ElectronApplication): Promise<Page> {
   const window = await app.firstWindow()
-  await window.waitForLoadState('domcontentloaded')
+  await window.waitForURL(/^http:\/\/127\.0\.0\.1:\d+(?:\/|$)/, { waitUntil: 'domcontentloaded' })
   return window
 }
 
@@ -181,7 +182,7 @@ test('单实例:第二个进程立即退出,首个不受影响', async () => {
 
   // single-instance 锁按 userData 目录生效;第二个实例必须快速退出而不是再起 runtime。
   // 不经 Playwright(它的 launch 会把启动期退出判为失败),直接 spawn 看退出码。
-  const second = spawn(preparedBinaryPath!, [], {
+  const second = spawn(preparedBinaryPath!, [`--user-data-dir=${userDataDir}`], {
     env: cleanEnv({ DREAMLOOM_USER_DATA_DIR: userDataDir }),
     // 输出无人消费:'ignore' 避免管道缓冲 (>64KB) 把进程堵死直到 20s 超时。
     stdio: 'ignore',

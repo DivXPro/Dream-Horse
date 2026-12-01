@@ -733,10 +733,13 @@ test('MCP lists registered tools and executes validated writes through the exist
   const path = `${drama}/agent/sessions/${sessionId}/mcp`
   const keyFile = join(directory, 'private.pem')
   await writeFile(keyFile, keys.privateKey.export({ type: 'pkcs8', format: 'pem' }), { mode: 0o600 })
-  const token = execFileSync('pnpm', ['--silent', 'agent:mcp-token', 'shared', sessionId, 'alice'], {
+  const token = execFileSync(process.execPath, [
+    '--import', 'tsx', '--env-file-if-exists=.env', 'src/agent/mcp-token.ts', 'shared', sessionId, 'alice',
+  ], {
     cwd: fileURLToPath(new URL('../../server', import.meta.url)),
     env: { ...process.env, AGENT_DELEGATION_PRIVATE_KEY_FILE: keyFile },
     encoding: 'utf8',
+    timeout: 10_000,
   }).trim()
   const initialize = await mcpRequest(path, 'initialize', {
     protocolVersion: '2025-11-25', capabilities: {}, clientInfo: { name: 'integration-test', version: '1' },
@@ -819,7 +822,7 @@ test('MCP lists registered tools and executes validated writes through the exist
   expect(props.json().props).toEqual(expect.arrayContaining([expect.objectContaining({ name: 'MCP lantern' })]))
   const messages = await system.inject({ url: `${drama}/agent/sessions/${sessionId}/messages`, headers: alice })
   expect(messages.json().messages).toEqual([])
-})
+}, 20_000)
 
 test('MCP requires a purpose-bound grant and enforces session ownership and viewer permissions', async () => {
   const { id: sessionId } = await createSession()
