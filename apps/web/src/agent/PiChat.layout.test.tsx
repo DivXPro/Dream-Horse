@@ -1,11 +1,24 @@
 import { cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { useLayoutEffect } from 'react'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
+import { AppShell } from '../components/AppShell.js'
 import { initI18n } from '../i18n/index.js'
 import { AppRuntimeContext } from '../runtime.js'
 import type { AppRuntime } from '../runtime.js'
 import { PiChat } from './PiChat.js'
 
-afterEach(cleanup)
+vi.mock('../views/StageEditorView.js', () => ({
+  StageEditorView: ({ onLoadingChange }: { onLoadingChange: (loading: boolean) => void }) => {
+    useLayoutEffect(() => onLoadingChange(false), [onLoadingChange])
+    return <canvas aria-label="3D 场景" />
+  },
+}))
+
+afterEach(() => {
+  cleanup()
+  vi.unstubAllGlobals()
+  location.hash = ''
+})
 beforeEach(async () => {
   localStorage.clear()
   localStorage.setItem('dreamloom-language', 'zh-CN')
@@ -45,45 +58,47 @@ test('chat shell uses concentric corners, compact header, and unframed bubble', 
   expect(screen.getByTestId('agent-header-avatar').parentElement).toHaveClass('size-10')
 })
 
-test('the desktop stage opens the owning drama’s docked chat without remounting the scene', async () => {
-  const launcher = document.createElement('div')
+test('the desktop stage opens floating chat over the mounted scene and keeps chat keys out of the editor', async () => {
+  location.hash = '#/dramas/dreamloom/stage/scene_1'
+  vi.stubGlobal('dreamloomCamera', { onOpenProductionStage: () => () => {} })
   const fetchFn = vi.fn<typeof fetch>(async (input) => {
     const url = String(input)
     if (url.endsWith('/providers')) return Response.json({ providers: [] })
     if (url.endsWith('/sessions')) return Response.json({ sessions: [] })
+    if (url.endsWith('/api/dramas')) return Response.json({ dramas: [] })
     return new Response(null, { status: 404 })
   })
+  vi.stubGlobal('fetch', fetchFn)
   const stageRuntime = { ...runtime, agent: { baseUrl: '/api', dramaId: 'dreamloom', fetchFn } }
   render(
     <AppRuntimeContext.Provider value={stageRuntime}>
-      <canvas data-testid="mounted-stage" />
-      <PiChat stageLauncher={launcher} />
+      <AppShell />
     </AppRuntimeContext.Provider>,
   )
 
-  const canvas = screen.getByTestId('mounted-stage')
-  const trigger = launcher.querySelector('button')!
-  expect(trigger).not.toBeNull()
+  const canvas = await screen.findByLabelText('3D 场景')
+  const trigger = screen.getByRole('button', { name: '梦马' })
+  expect(trigger).toHaveClass('fixed', 'bottom-4', 'right-4')
   fireEvent.click(trigger)
 
-  const pane = screen.getByRole('complementary', { name: /梦马/ })
-  expect(pane.contains(screen.getByTestId('pi-panel'))).toBe(true)
-  expect(screen.getByTestId('mounted-stage')).toBe(canvas)
   await screen.findByText('未配置模型')
+  const panel = screen.getByTestId('pi-panel')
+  const pane = panel.closest('.fixed')
+  expect(pane).toHaveClass('bottom-4', 'right-4', 'h-[60vh]')
+  expect(pane).toHaveFocus()
+  expect(screen.queryByRole('button', { name: '梦马' })).toBeNull()
+  expect(screen.getByLabelText('3D 场景')).toBe(canvas)
   expect(fetchFn).toHaveBeenCalledWith('/api/dramas/dreamloom/agent/providers', undefined)
-
-  fireEvent.click(trigger)
-  expect(pane.hidden).toBe(true)
-  expect(screen.getByTestId('mounted-stage')).toBe(canvas)
 
   const stageShortcut = vi.fn()
   window.addEventListener('keydown', stageShortcut)
   try {
-    fireEvent.click(trigger)
-    expect(fireEvent.keyDown(pane, { key: 'Tab' })).toBe(true)
-    fireEvent.keyDown(pane, { key: 'Escape' })
+    expect(fireEvent.keyDown(panel, { key: 'Tab' })).toBe(true)
+    fireEvent.keyDown(panel, { key: 'Escape' })
     expect(stageShortcut).not.toHaveBeenCalled()
-    expect(pane.hidden).toBe(true)
+    expect(panel).not.toBeVisible()
+    expect(screen.getByRole('button', { name: '梦马' })).toHaveFocus()
+    expect(screen.getByLabelText('3D 场景')).toBe(canvas)
   } finally {
     window.removeEventListener('keydown', stageShortcut)
   }
