@@ -1,19 +1,34 @@
-import { useState, type ReactNode } from 'react'
-import { ArrowRight, ArrowUpRight, CaretDown, FilmSlate, Plus } from '@phosphor-icons/react'
+import { useCallback, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import { ArrowRight, ArrowUpRight, BookOpenText, CaretDown, ChatCircleDots, FileText, FilmSlate, Plus, TextT, X } from '@phosphor-icons/react'
 import { INTERACTIVE_SCRIPT_ID, InteractiveChoiceWindowSchema, isInteractiveFallback } from '@dreamloom/script-core'
 import type { InteractiveChoiceWindow, InteractiveEdge, InteractiveFlow, InteractiveNode, InteractiveProject, NodeRef, SceneProjection } from '@dreamloom/script-core'
-import { ScriptEditor } from '@dreamloom/script-react'
+import { ScriptEditor, SELECTION_CHANGE_EVENT, selectBlockRanges } from '@dreamloom/script-react'
+import type { SelectionChangeDetail, SelectionSnapshot } from '@dreamloom/script-react'
+import type { Editor } from '@tiptap/core'
 import { Button, buttonVariants } from '@/components/ui/button'
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle, DialogTrigger } from '@/components/ui/dialog'
+import { IconTooltipButton } from '@/components/ui/icon-tooltip'
 import { Input } from '@/components/ui/input'
+import { SegmentedTabs } from '@/components/SegmentedTabs'
+import { cn } from '@/lib/utils'
+import { registerAgentDock, type AgentPanelVisibility } from '../agent/dock.js'
+import { publishSelectionContext } from '../agent/selection-context.js'
+import { MAX_PREVIEW_CHARS } from '../agent/selection-prompt.js'
 import { SceneScriptPreview } from '../components/SceneScriptDialog.js'
 import { useTranslation } from '../i18n/index.js'
 import { useAppRuntime } from '../runtime.js'
 import { buildHash } from '../router.js'
+import { clearSelectionRequest, useSelectionRequest } from '../views/selection-request.js'
 import { InteractiveVideoField } from './InteractiveVideoField.js'
 import { InteractiveEdgeRuleEditor, InteractiveEffectsEditor } from './InteractiveRules.js'
 import { InteractiveSelect } from './InteractiveSelect.js'
 import { describeInteractiveEffects, describeInteractiveRule, useInteractiveLabels } from './interactive-labels.js'
+
+const scriptControlClass = 'max-sm:size-9 bg-white/20 text-white hover:bg-white/35 hover:text-white dark:hover:bg-white/35'
+const scriptModes = [
+  { paged: false, label: 'script.infoPanel.normal', Icon: FileText },
+  { paged: true, label: 'script.infoPanel.paged', Icon: BookOpenText },
+] as const
 
 function EditableTitle({ label, value, onChange }: { label: string; value: string; onChange: (value: string) => void }) {
   return (
@@ -49,17 +64,87 @@ function TextField({ label, value, onChange }: {
   )
 }
 
-function SceneEditorLink({ node, scene, previousScene }: {
+function SceneEditorLink({ flowId, node, scene, previousScene }: {
+  flowId: string
   node: InteractiveNode
   scene: SceneProjection | undefined
   previousScene: SceneProjection | null
 }) {
   const { session, entityStore } = useAppRuntime()
   const labels = useInteractiveLabels()
+  const { t } = useTranslation()
   const [open, setOpen] = useState(false)
+  const [paged, setPaged] = useState(false)
+  const [agentVisibility, setAgentVisibility] = useState<AgentPanelVisibility>('unopened')
+  const [pane, setPane] = useState<'script' | 'agent'>('script')
+  const [dockElement, setDockElement] = useState<HTMLElement | null>(null)
+  const [selection, setSelection] = useState<SelectionSnapshot | null>(null)
+  const agentPaneId = useId()
+  const agentButtonRef = useRef<HTMLButtonElement>(null)
+  const editorRef = useRef<Editor | null>(null)
+  const selectionRequest = useSelectionRequest()
+  const agentOpen = agentVisibility === 'open'
+  const scriptVisible = !agentOpen || pane === 'script'
   const format = session.getPreferredFormat()
+
+  const setAgentOpen = useCallback((next: boolean) => {
+    setAgentVisibility(next ? 'open' : 'minimized')
+    setPane(next ? 'agent' : 'script')
+    if (!next) agentButtonRef.current?.focus()
+  }, [])
+
+  useLayoutEffect(() => {
+    if (!open || !dockElement) return
+    return registerAgentDock({
+      element: dockElement, nodeRef: { flowId, nodeId: node.id },
+      visibility: agentVisibility, onOpenChange: setAgentOpen,
+    })
+  }, [open, dockElement, flowId, node.id, agentVisibility, setAgentOpen])
+
+  const bindScriptPane = useCallback((element: HTMLDivElement | null) => {
+    if (!element) return
+    function onSelectionChange(event: Event) {
+      setSelection((event as CustomEvent<SelectionChangeDetail>).detail.selection)
+    }
+    element.addEventListener(SELECTION_CHANGE_EVENT, onSelectionChange, true)
+    return () => element.removeEventListener(SELECTION_CHANGE_EVENT, onSelectionChange, true)
+  }, [])
+
+  useLayoutEffect(() => {
+    const editor = editorRef.current
+    if (!open || !editor || editor.isDestroyed || selectionRequest?.episodeId !== INTERACTIVE_SCRIPT_ID) return
+    const { anchors } = selectionRequest
+    if (scene && anchors.length > 0 && anchors.every(({ blockId }) => scene.blockIds.includes(blockId))) {
+      if (!scriptVisible) {
+        setPane('script')
+        return
+      }
+      selectBlockRanges(editor, anchors)
+    }
+    clearSelectionRequest()
+  }, [open, scene, scriptVisible, selectionRequest])
+
+  function attachSelection() {
+    if (!selection) return
+    publishSelectionContext({
+      episodeId: INTERACTIVE_SCRIPT_ID,
+      blockType: selection.blockType,
+      preview: selection.text.slice(0, MAX_PREVIEW_CHARS),
+      anchors: selection.anchors,
+    })
+    setAgentOpen(true)
+    agentButtonRef.current?.focus()
+  }
+
   return (
-    <Dialog open={open} onOpenChange={setOpen}>
+    <Dialog open={open} onOpenChange={(next) => {
+      setOpen(next)
+      if (!next) {
+        setAgentVisibility('unopened')
+        setPane('script')
+        setSelection(null)
+      }
+    }}>
       <div className="relative h-[172px] overflow-hidden rounded-lg border bg-card">
         {scene && (scene.blockIds.length > 1 || scene.headingText || scene.setName || scene.timeOfDay) ? (
           <div aria-hidden="true" inert className="h-full origin-top-left overflow-hidden [zoom:0.68]">
@@ -76,18 +161,65 @@ function SceneEditorLink({ node, scene, previousScene }: {
           <span className="inline-flex items-center gap-1">{labels.editScript} <ArrowUpRight aria-hidden /></span>
         </DialogTrigger>
       </div>
-      <DialogContent className="flex h-[min(48rem,calc(100dvh-2rem))] w-[calc(100dvw-2rem)] max-w-[54rem] flex-col gap-0 overflow-hidden p-0">
-        <div className="flex shrink-0 items-center justify-between gap-3 border-b px-5 py-3">
-          <div className="min-w-0">
-            <DialogTitle className="truncate">{node.name}</DialogTitle>
-            <DialogDescription className="sr-only">{labels.editScript}</DialogDescription>
-          </div>
-          <DialogClose size="sm">{labels.done}</DialogClose>
-        </div>
+      <DialogContent
+        data-agent-open={agentOpen}
+        overlayClassName="bg-black/80 duration-200 supports-backdrop-filter:backdrop-blur-none motion-reduce:animate-none"
+        className="dl-node-script-dialog flex h-[min(48rem,calc(100dvh-2rem))] w-[calc(100dvw-2rem)] max-w-[55rem] flex-col gap-2 rounded-none bg-transparent p-0 ring-0 duration-200 data-open:zoom-in-100 data-closed:zoom-out-100 motion-reduce:animate-none"
+      >
+        <DialogTitle className="sr-only">{node.name}</DialogTitle>
+        <DialogDescription className="sr-only">{labels.editScript}</DialogDescription>
+        {agentOpen && (
+          <SegmentedTabs className="self-center xl:hidden" listClassName="h-8" triggerClassName="px-3 text-xs"
+            options={[
+              { key: 'script', label: t('script.view.script') },
+              { key: 'agent', label: labels.agent },
+            ]}
+            value={pane} onChange={setPane} />
+        )}
         {open && (
-          <div className="min-h-0 flex-1 overflow-auto">
-            <ScriptEditor session={session} episodeId={INTERACTIVE_SCRIPT_ID} sceneId={node.sceneId}
-              entityDictionary={entityStore} format={format} />
+          <div className="flex min-h-0 flex-1">
+            <div className="dl-node-script-surface flex min-w-0 flex-1 overflow-clip rounded-agent-panel">
+              <div ref={bindScriptPane} className={cn('min-h-0 min-w-0 flex-1 overflow-auto overscroll-contain [scrollbar-width:thin]',
+                !scriptVisible && 'hidden xl:block')}>
+                <ScriptEditor session={session} episodeId={INTERACTIVE_SCRIPT_ID} sceneId={node.sceneId}
+                  entityDictionary={entityStore} format={format} paged={paged} editorRef={editorRef}
+                  showSelectionActions={false} />
+              </div>
+              <div className={cn('dl-node-agent-drawer min-w-0 flex-1 xl:block xl:flex-none',
+                (!agentOpen || pane === 'script') && 'hidden')}>
+                <aside id={agentPaneId} ref={setDockElement} aria-label={labels.agent}
+                  aria-hidden={!agentOpen} inert={!agentOpen}
+                  className="dl-node-agent-pane h-full overflow-hidden bg-card" />
+              </div>
+            </div>
+            <div role="group" aria-label={labels.scriptTools} className="order-last ms-2 flex shrink-0 flex-col gap-2 sm:ms-3 xl:order-none">
+              <div className={cn('flex flex-col gap-2', !scriptVisible && 'hidden xl:flex')}>
+                {scriptModes.map(({ paged: mode, label, Icon }) => (
+                  <IconTooltipButton key={label} label={t(label)} side="left" size="icon-xl"
+                    className={cn(scriptControlClass, 'aria-pressed:bg-white/45 aria-pressed:hover:bg-white/50 dark:aria-pressed:hover:bg-white/50')}
+                    aria-pressed={paged === mode} onClick={() => setPaged(mode)}>
+                    <Icon aria-hidden />
+                  </IconTooltipButton>
+                ))}
+              </div>
+              <IconTooltipButton ref={agentButtonRef} label={labels.agent} side="left" size="icon-xl"
+                className={cn(scriptControlClass, 'aria-expanded:bg-white/45 aria-expanded:text-white aria-expanded:hover:bg-white/50 dark:aria-expanded:bg-white/45 dark:aria-expanded:hover:bg-white/50')}
+                aria-expanded={agentOpen} aria-controls={agentPaneId} onClick={() => setAgentOpen(!agentOpen)}>
+                <ChatCircleDots aria-hidden />
+              </IconTooltipButton>
+              {selection && (
+                <IconTooltipButton label={labels.attachSelection} side="left" size="icon-xl"
+                  className={cn(scriptControlClass, !scriptVisible && 'hidden xl:inline-flex')}
+                  onMouseDown={(event) => event.preventDefault()} onClick={attachSelection}>
+                  <TextT aria-hidden />
+                </IconTooltipButton>
+              )}
+              <DialogClose render={
+                <IconTooltipButton label={labels.done} side="left" size="icon-xl" className={scriptControlClass}>
+                  <X aria-hidden />
+                </IconTooltipButton>
+              } />
+            </div>
           </div>
         )}
       </DialogContent>
@@ -282,7 +414,7 @@ export function InteractiveNodeInspector({ project, flow, node, scene, previousS
         <EditableTitle label={labels.nodeName} value={node.name} onChange={(name) => onUpdate({ name })} />
       </header>
       <Section title={labels.script}>
-        <SceneEditorLink node={node} scene={scene} previousScene={previousScene} />
+        <SceneEditorLink flowId={flow.id} node={node} scene={scene} previousScene={previousScene} />
       </Section>
       <div className="grid gap-2">
         <PropertyRow label={labels.playType}>

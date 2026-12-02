@@ -338,6 +338,152 @@ test('plays the Ferry loop, reveals conditional routes from variables and visits
     .getByRole('button', { name: '渡河' })).toHaveAttribute('aria-current', 'page')
 })
 
+test('edits a node screenplay beside Agent and switches panes on narrow screens', async ({ page, request, baseURL }) => {
+  const { dramaId } = await saveGraph(request, baseURL, '末班渡轮 · 剧本弹窗', '旧仓库', seedFerry)
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await page.addInitScript(() => localStorage.setItem('dreamloom-language', 'zh-CN'))
+  await page.route('**/agent/providers', (route) => route.fulfill({
+    json: { providers: [{ id: 'mock', capabilities: { models: ['test-model', 'test-model-alt'], toolCalling: true } }], defaultProvider: 'mock' },
+  }))
+  await page.route('**/agent/chat', (route) => route.fulfill({
+    headers: { 'content-type': 'text/event-stream', 'x-vercel-ai-ui-message-stream': 'v1' },
+    body: [
+      { type: 'start', messageId: 'node-script-reply' },
+      { type: 'text-start', id: 'reply' },
+      { type: 'text-delta', id: 'reply', delta: '已读到当前场次。' },
+      { type: 'text-end', id: 'reply' },
+      { type: 'finish', finishReason: 'stop' },
+    ].map((chunk) => `data: ${JSON.stringify(chunk)}\n\n`).join(''),
+  }))
+  await page.goto(`/#/dramas/${dramaId}/script`)
+
+  await page.getByRole('navigation', { name: '场次节点' }).getByRole('button', { name: /调查/ }).click()
+  await page.getByRole('button', { name: '编辑剧本' }).click()
+  const dialog = page.getByRole('dialog')
+  const paper = dialog.getByTestId('dl-paper')
+  await expect(paper).toBeVisible()
+
+  const paperBox = await paper.boundingBox()
+  const dialogBox = await dialog.boundingBox()
+  expect(paperBox!.height).toBeGreaterThan(dialogBox!.height - 120)
+  await expect(dialog).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)')
+
+  const editor = dialog.locator('.dl-script-editor')
+  const scriptPane = editor.locator('..')
+  const surface = scriptPane.locator('..')
+  const scriptTools = dialog.getByRole('group', { name: '剧本工具' })
+  const cornerRadius = '22px'
+  await expect(surface).toHaveCSS('border-top-right-radius', cornerRadius)
+  await expect(surface).toHaveCSS('border-top-left-radius', cornerRadius)
+  await expect(editor).not.toHaveClass(/dl-script-paged/)
+  const paged = scriptTools.getByRole('button', { name: '分页' })
+  expect((await paged.boundingBox())!.x).toBeGreaterThanOrEqual(paperBox!.x + paperBox!.width - 1)
+  await paged.click()
+  await expect(paged).toHaveAttribute('aria-pressed', 'true')
+  await expect(editor).toHaveClass(/dl-script-paged/)
+
+  const action = dialog.locator('[data-block-type="action"]').first()
+  await action.hover()
+  const handle = page.locator('.dl-block-drag-handle[data-visible="true"]')
+  await expect(handle).toBeVisible()
+  await handle.click()
+  const formatMenu = page.getByRole('menuitem', { name: '更改块类型' })
+  await formatMenu.hover()
+  await formatMenu.click()
+  await expect(page.getByRole('menuitemradio', { name: '场次' })).toHaveAttribute('aria-disabled', 'true')
+  await expect(page.getByRole('menuitemradio', { name: '动作' })).toBeEnabled()
+  await page.keyboard.press('Escape')
+
+  const openAgent = scriptTools.getByRole('button', { name: 'Agent', exact: true })
+  await expect(dialog.getByTestId('pi-panel')).toBeHidden()
+  const drawer = dialog.locator('.dl-node-agent-drawer')
+  await expect(drawer).toHaveCSS('width', '0px')
+  expect(await drawer.evaluate((element) => getComputedStyle(element).transitionProperty)).not.toContain('width')
+  const closedTransform = await drawer.locator('aside').evaluate((element) => getComputedStyle(element).transform)
+  expect(closedTransform).not.toBe('none')
+  const closedOffset = await drawer.evaluate((element) => {
+    const aside = element.querySelector('aside')!.getBoundingClientRect()
+    return aside.left - element.getBoundingClientRect().left
+  })
+  expect(closedOffset).toBeCloseTo(0, 0)
+  await openAgent.click()
+  const panel = dialog.getByTestId('pi-panel')
+  const models = panel.getByRole('combobox', { name: '选择模型' })
+  await models.click()
+  await page.getByRole('option', { name: 'test-model-alt', exact: true }).click()
+  await expect(models).toContainText('test-model-alt')
+  await models.click()
+  await page.getByRole('option', { name: 'test-model', exact: true }).click()
+  const composer = panel.getByRole('textbox')
+  await composer.fill('这个场次的对话草稿')
+  const agentPane = dialog.getByRole('complementary', { name: 'Agent' })
+  expect(await agentPane.evaluate((element) => getComputedStyle(element).transitionProperty)).toContain('transform')
+  const scriptBox = (await scriptPane.boundingBox())!
+  const agentBox = (await agentPane.boundingBox())!
+  const toolsBox = (await scriptTools.boundingBox())!
+  expect((await dialog.boundingBox())!.width).toBeGreaterThan(dialogBox!.width)
+  expect(agentBox.x).toBeCloseTo(scriptBox.x + scriptBox.width, 0)
+  await expect(surface).toHaveCSS('border-top-right-radius', cornerRadius)
+  await expect(scriptPane).toHaveCSS('border-top-right-radius', '0px')
+  await expect(agentPane).toHaveCSS('border-top-left-radius', '0px')
+  expect(await drawer.evaluate((element) => getComputedStyle(element, '::after').borderLeftWidth)).toBe('1px')
+  expect(toolsBox.x).toBeGreaterThanOrEqual(agentBox.x + agentBox.width - 1)
+
+  await openAgent.click()
+  await expect(drawer).toHaveCSS('width', '0px')
+  await expect(panel).toBeHidden()
+  await expect(surface).toHaveCSS('border-top-right-radius', cornerRadius)
+  await openAgent.click()
+  await expect(composer).toHaveValue('这个场次的对话草稿')
+
+  await action.click()
+  await page.keyboard.press('Home')
+  await page.keyboard.press('Shift+End')
+  await scriptTools.getByRole('button', { name: '选区交给 Agent' }).click()
+  await expect(panel.getByTestId('dl-selection-card')).toContainText('林萧站在旧仓库里')
+
+  await page.setViewportSize({ width: 900, height: 760 })
+  const scriptTab = dialog.getByRole('tab', { name: '剧本', exact: true })
+  const agentTab = dialog.getByRole('tab', { name: 'Agent', exact: true })
+  await expect(agentTab).toHaveAttribute('aria-selected', 'true')
+  await expect(editor).toBeHidden()
+  await scriptTab.click()
+  await expect(editor).toBeVisible()
+  await expect(panel).toBeHidden()
+  await agentTab.click()
+  await expect(composer).toHaveValue('这个场次的对话草稿')
+  await panel.getByRole('button', { name: '在剧本中选中' }).click()
+  await expect(scriptTab).toHaveAttribute('aria-selected', 'true')
+  await expect(editor.locator('.ProseMirror')).toBeFocused()
+  await agentTab.click()
+
+  await panel.getByRole('button', { name: '关闭', exact: true }).click()
+  await expect(panel).toBeHidden()
+  await expect(openAgent).toBeFocused()
+  await openAgent.click()
+  await expect(composer).toHaveValue('这个场次的对话草稿')
+  const [sent] = await Promise.all([
+    page.waitForRequest((request) => request.method() === 'POST' && request.url().endsWith('/agent/chat'), { timeout: 10_000 }),
+    panel.getByRole('button', { name: '发送', exact: true }).click(),
+  ])
+  const body = sent.postDataJSON()
+  await expect(panel.getByText('已读到当前场次。')).toBeVisible()
+  expect(body.context).toMatch(/当前流程「旧仓库」,当前节点「调查」\(sceneId=[^)]+\)/)
+  expect(body.messages[0].parts).toEqual(expect.arrayContaining([
+    expect.objectContaining({
+      type: 'data-selection',
+      data: expect.objectContaining({ preview: '林萧站在旧仓库里。', anchors: [expect.objectContaining({ from: 0, to: 9 })] }),
+    }),
+  ]))
+  await composer.fill('继续写这一幕')
+  await dialog.getByRole('button', { name: '完成' }).click()
+  await expect(dialog).toHaveCount(0)
+  const floatingPanel = page.getByTestId('pi-panel')
+  await expect(floatingPanel).toHaveCSS('border-top-right-radius', cornerRadius)
+  await expect(floatingPanel.getByRole('textbox')).toHaveValue('继续写这一幕')
+  await expect(floatingPanel.getByText('已读到当前场次。')).toBeVisible()
+})
+
 test('keeps two same-name video nodes’ storyboard shots on their stable scene IDs and resumes Play from the video', async ({ page, request, baseURL }) => {
   test.setTimeout(60_000)
   const title = '末班渡轮 · 视频验收'

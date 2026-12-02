@@ -9,7 +9,7 @@ import { PiChat } from './PiChat.js'
 import { AppRuntimeContext } from '../runtime.js'
 import type { AppRuntime } from '../runtime.js'
 import type { AgentSessionDto } from './api.js'
-import { requestAgentPrompt } from './prompt-request.js'
+import { openAgentPanel, requestAgentPrompt } from './prompt-request.js'
 import { WritingStartView } from '../views/WritingStartView.js'
 
 vi.mock('sonner', () => ({
@@ -108,6 +108,19 @@ function sessionFetch(
 }
 
 describe('PiChat', () => {
+  test('opens the panel from an external agent-open request without sending a prompt', async () => {
+    const fetchFn = chatFetch([])
+    render(<AppRuntimeContext.Provider value={makeRuntime(fetchFn)}><PiChat /></AppRuntimeContext.Provider>)
+    expect(screen.queryByTestId('pi-panel')).toBeNull()
+
+    await act(async () => {
+      openAgentPanel()
+    })
+
+    expect(await screen.findByTestId('pi-panel')).toBeInTheDocument()
+    expect(fetchFn.mock.calls.some(([input]) => String(input).includes('/chat'))).toBe(false)
+  })
+
   test('the count button expands and collapses its own live queue without opening chat', async () => {
     const chat = chatFetch([])
     const image = { id: 'image-1', kind: 'image', status: 'running', label: '月下的布景' }

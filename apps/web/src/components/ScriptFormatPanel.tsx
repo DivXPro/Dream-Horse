@@ -3,7 +3,7 @@ import {
   blockTypeLabel,
   useScriptLanguage,
 } from '@dreamloom/script-react'
-import type { FormatPanelProps } from '@dreamloom/script-react'
+import type { ConvertibleBlockType, FormatPanelProps } from '@dreamloom/script-react'
 import {
   ArrowsClockwise as RewriteIcon,
   Copy as CopyIcon,
@@ -28,6 +28,7 @@ import { FORMAT_ICONS } from './script-format-icons.js'
 export function ScriptFormatPanel({
   blockId,
   blockText,
+  availableBlockTypes,
   current,
   convert,
   remove,
@@ -37,6 +38,7 @@ export function ScriptFormatPanel({
 }: FormatPanelProps) {
   // Re-render on script-language switches so block labels resolve fresh.
   useScriptLanguage()
+  const available = new Set<ConvertibleBlockType>(availableBlockTypes ?? CONVERTIBLE_BLOCK_TYPES)
   return (
     <DropdownMenu open={open} onOpenChange={onOpenChange}>
       <DropdownMenuTrigger
@@ -60,15 +62,19 @@ export function ScriptFormatPanel({
             <DropdownMenuRadioGroup value={current ?? ''}>
               {CONVERTIBLE_BLOCK_TYPES.map((type) => {
                 const Icon = FORMAT_ICONS[type]
+                const enabled = available.has(type)
                 return (
                   <DropdownMenuRadioItem
                     key={type}
                     value={type}
                     closeOnClick
+                    disabled={!enabled}
                     className="gap-2.5"
                     data-testid={`dl-format-panel-${type}`}
                     data-selected={current === type ? '' : undefined}
-                    onClick={() => convert(type)}
+                    onClick={() => {
+                      if (enabled) convert(type)
+                    }}
                   >
                     <Icon aria-hidden="true" className="size-4" />
                     {blockTypeLabel(type)}

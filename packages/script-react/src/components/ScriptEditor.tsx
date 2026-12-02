@@ -78,6 +78,7 @@ export type ScriptEditorProps = {
   onSuggestionsChange?: (items: readonly ParserSuggestion[]) => void
   /** Imperative access to the underlying Tiptap editor. */
   editorRef?: { current: Editor | null }
+  showSelectionActions?: boolean
   onNavigateEpisode?: (episodeId: EpisodeId) => void
   locateBlockRef?: Ref<(source: ScriptBlockLocation) => void>
   onViewGroupInPlaytest?: (source: ScriptBlockLocation) => void
@@ -140,6 +141,7 @@ export function ScriptEditor(props: ScriptEditorProps) {
     lease,
     onSuggestionsChange,
     editorRef,
+    showSelectionActions = true,
     onNavigateEpisode,
     locateBlockRef,
     onViewGroupInPlaytest,
@@ -330,7 +332,7 @@ export function ScriptEditor(props: ScriptEditorProps) {
           </InteractiveNavigationContext.Provider>
         )}
         <FormatPanel editor={editor} scoped={scoped} />
-        <SelectionActionBarHost editor={editor} />
+        {showSelectionActions && <SelectionActionBarHost editor={editor} />}
       </div>
     </div>
   )

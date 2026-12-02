@@ -67,6 +67,30 @@ describe('buildAgentContext (zh-CN)', () => {
     const route: AppRoute = { name: 'script', episodeId: 'episode_001', sceneId: 'scene_nope' }
     expect(buildAgentContext(rt, route, 'zh-CN')).toContain('scene_nope')
   })
+
+  test('互动影游:带上当前流程和节点,而不是误报尚未选择剧集', () => {
+    const runtime = {
+      ...rt,
+      session: {
+        getInteractiveProject: () => ({
+          flows: [{
+            id: 'warehouse',
+            name: '旧仓库',
+            nodes: [{ id: 'investigation', name: '调查', sceneId: 'scene_interactive' }],
+          }],
+        }),
+      },
+    } as unknown as AppRuntime
+    const route: AppRoute = {
+      name: 'script',
+      nodeRef: { flowId: 'warehouse', nodeId: 'investigation' },
+    }
+    const ctx = buildAgentContext(runtime, route, 'zh-CN')
+    expect(ctx).toContain('「旧仓库」')
+    expect(ctx).toContain('「调查」')
+    expect(ctx).toContain('scene_interactive')
+    expect(ctx).not.toContain('尚未选择剧集')
+  })
 })
 
 describe('buildAgentContext (en)', () => {

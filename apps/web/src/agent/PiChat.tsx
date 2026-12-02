@@ -1,5 +1,7 @@
-import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react'
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react'
+import { createPortal } from 'react-dom'
 import { ClockCounterClockwise as History, ChatCircleDots as MessageSquarePlus, Minus, X } from '@phosphor-icons/react'
+import { cn } from '@/lib/utils'
 import { Button } from '../components/ui/button.js'
 import { IconSwap } from '../components/ui/icon-swap.js'
 import { Tooltip, TooltipContent, TooltipTrigger } from '../components/ui/tooltip.js'
@@ -14,13 +16,14 @@ import { buildAgentContext } from './context.js'
 import { useAgentSessions } from './sessions.js'
 import { SessionHistoryList } from './SessionHistoryList.js'
 import { ChatPanel } from './ChatPanel.js'
-import { AGENT_PROMPT_EVENT } from './prompt-request.js'
+import { AGENT_OPEN_EVENT, AGENT_PROMPT_EVENT } from './prompt-request.js'
 import type { AgentPromptRequest } from './prompt-request.js'
 import { AgentAvatar } from './AgentAvatar.js'
 import { AgentProfileDialog } from './AgentProfileDialog.js'
 import { DEFAULT_AGENT_PROFILE, getAgentProfile, saveAgentProfile } from './profile.js'
 import type { AgentProfile } from './profile.js'
 import { GenerationQueue } from '../components/GenerationQueue.js'
+import { useAgentDock, type AgentPanelVisibility } from './dock.js'
 
 export function PiChat() {
   const runtime = useAppRuntime()
@@ -30,9 +33,17 @@ export function PiChat() {
   const panelId = useId()
   const panelRef = useRef<HTMLDivElement>(null)
   const launcherRef = useRef<HTMLButtonElement>(null)
+  const floatingSlotRef = useRef<HTMLDivElement>(null)
   const restoreLauncherFocus = useRef(false)
-  const [panelVisibility, setPanelVisibility] = useState<'unopened' | 'open' | 'minimized'>('unopened')
-  const open = panelVisibility === 'open'
+  const [panelVisibility, setPanelVisibility] = useState<AgentPanelVisibility>('unopened')
+  const dock = useAgentDock()
+  const dockElement = dock?.element
+  const dockVisibility = dock?.visibility
+  const onDockOpenChange = dock?.onOpenChange
+  const nodeRef = dock?.nodeRef
+  const floatingOpen = panelVisibility === 'open'
+  const open = (dockVisibility ?? panelVisibility) === 'open'
+  const [portalHost] = useState(() => Object.assign(document.createElement('div'), { className: 'contents' }))
   const [historyOpen, setHistoryOpen] = useState(false)
   const [providerCatalog, setProviderCatalog] = useState<AgentProviderCatalog | null>(null)
   const configured = providerCatalog?.providers.some(({ capabilities }) => capabilities.models.length > 0)
@@ -55,7 +66,10 @@ export function PiChat() {
   }, [agent])
   // 用户当前操作状态(编辑哪个剧目/场景、哪个视图),随每次 chat 请求作为
   // 背景提示提交,让 agent 无需反问「哪一集」。
-  const contextText = useMemo(() => buildAgentContext(runtime, route, language), [runtime, route, language])
+  const contextText = useMemo(
+    () => buildAgentContext(runtime, nodeRef ? { name: 'script', nodeRef } : route, language),
+    [runtime, route, nodeRef, language],
+  )
   const sessions = useAgentSessions(
     useMemo(
       () =>
@@ -73,6 +87,11 @@ export function PiChat() {
   const headerTitle = historyOpen ? t('agent.history.toggle') : currentTitle
 
   useEffect(() => {
+    const onOpen = () => {
+      setHistoryOpen(false)
+      if (onDockOpenChange) onDockOpenChange(true)
+      else setPanelVisibility('open')
+    }
     const onPrompt = (event: Event) => {
       const prompt = (event as CustomEvent<unknown>).detail
       if (typeof prompt === 'string') {
@@ -84,15 +103,28 @@ export function PiChat() {
         if (typeof request.text !== 'string' || (!request.text.trim() && !request.files?.length)) return
         setPendingPrompt(request as AgentPromptRequest)
       }
-      setHistoryOpen(false)
-      setPanelVisibility('open')
+      onOpen()
     }
     window.addEventListener(AGENT_PROMPT_EVENT, onPrompt)
-    return () => window.removeEventListener(AGENT_PROMPT_EVENT, onPrompt)
-  }, [])
+    window.addEventListener(AGENT_OPEN_EVENT, onOpen)
+    return () => {
+      window.removeEventListener(AGENT_PROMPT_EVENT, onPrompt)
+      window.removeEventListener(AGENT_OPEN_EVENT, onOpen)
+    }
+  }, [onDockOpenChange])
+
+  useLayoutEffect(() => {
+    const target = dockElement ?? floatingSlotRef.current
+    target?.append(portalHost)
+    return () => portalHost.remove()
+  }, [dockElement, portalHost])
+
+  useLayoutEffect(() => {
+    if (dockVisibility && dockVisibility !== 'unopened') setPanelVisibility(dockVisibility)
+  }, [dockVisibility])
 
   useEffect(() => {
-    if (!open || !agent) return
+    if (!floatingOpen || !agent) return
     let cancelled = false
     listAgentProviders(agent)
       .then((catalog) => {
@@ -104,10 +136,10 @@ export function PiChat() {
     return () => {
       cancelled = true
     }
-  }, [open, agent, settingsOpen])
+  }, [floatingOpen, agent, settingsOpen])
 
   useEffect(() => {
-    if (!open || desktopStage) return
+    if (!open || desktopStage || dockElement) return
     const onKey = (e: KeyboardEvent) => {
       // Escape 先收历史列表,再关整个面板。
       if (e.key !== 'Escape' || e.defaultPrevented) return
@@ -116,7 +148,7 @@ export function PiChat() {
     }
     document.addEventListener('keydown', onKey)
     return () => document.removeEventListener('keydown', onKey)
-  }, [open, historyOpen, desktopStage])
+  }, [open, historyOpen, desktopStage, dockElement])
 
   // 面板关闭时历史列表一并复位,下次打开从收起态开始。
   useEffect(() => {
@@ -132,6 +164,10 @@ export function PiChat() {
   }, [desktopStage, open])
 
   function minimize() {
+    if (onDockOpenChange) {
+      onDockOpenChange(false)
+      return
+    }
     restoreLauncherFocus.current = desktopStage
     setPanelVisibility('minimized')
   }
@@ -163,22 +199,24 @@ export function PiChat() {
 
   return (
     <>
-      {panelVisibility !== 'unopened' && (
+      <div ref={floatingSlotRef} className="contents" />
+      {(open || panelVisibility !== 'unopened') && createPortal(
         <div
           ref={panelRef}
           id={panelId}
           role={desktopStage ? 'complementary' : undefined}
           aria-label={desktopStage ? t('agent.openChat') : undefined}
-          hidden={!open}
+          hidden={!open && !dockElement}
           tabIndex={desktopStage ? -1 : undefined}
           onKeyDown={desktopStage ? onStageChatKeyDown : undefined}
-          className="fixed bottom-4 right-4 z-50 h-[60vh] w-[400px] max-w-[calc(100vw-2rem)] outline-none"
+          className={dockElement ? 'size-full' : 'fixed bottom-4 right-4 z-50 h-[60vh] w-[400px] max-w-[calc(100vw-2rem)] outline-none'}
         >
         <div
           data-testid="pi-panel"
-          className="relative z-10 flex h-full w-full flex-col overflow-hidden rounded-[22px] border border-border bg-card text-card-foreground shadow-xl"
+          className={cn('relative z-10 flex size-full flex-col overflow-hidden bg-card text-card-foreground',
+            !dockElement && 'rounded-agent-panel border border-border shadow-xl')}
         >
-          {open && <header data-testid="pi-chat-header" className="flex items-center gap-1 px-2 py-1">
+          {(open || dockElement) && <header data-testid="pi-chat-header" className="flex items-center gap-1 px-2 py-1">
             <Tooltip delay={400}>
               <TooltipTrigger render={<Button variant="ghost" size="icon" className="size-10 shrink-0 rounded-lg p-0.5" aria-label={t('agent.profile.customize')} onClick={() => setProfileOpen(true)} />}>
                 <AgentAvatar profile={profile} testId="agent-header-avatar" />
@@ -279,7 +317,8 @@ export function PiChat() {
             />}
           </div>
         </div>
-        </div>
+        </div>,
+        portalHost,
       )}
       <AgentProfileDialog open={profileOpen} profile={profile} onOpenChange={setProfileOpen} onSave={async (next) => {
         if (!agent) return
@@ -287,8 +326,8 @@ export function PiChat() {
         setProfile(next)
         try { await saveAgentProfile(agent, next) } catch (error) { setProfile(previous); throw error }
       }} />
-      {!open && launcher}
-      <GenerationQueue chatOpen={open} />
+      {!open && !dockElement && launcher}
+      <GenerationQueue chatOpen={floatingOpen && !dockElement} />
     </>
   )
 }

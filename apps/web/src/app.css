@@ -101,6 +101,7 @@
     --radius-md: calc(var(--radius) - 2px);
     --radius-lg: var(--radius);
     --radius-xl: calc(var(--radius) + 4px);
+    --radius-agent-panel: 22px;
     --shadow-2xs: var(--shadow-2xs);
     --shadow-xs: var(--shadow-xs);
     --shadow-sm: var(--shadow-sm);
@@ -529,16 +530,97 @@ html[data-window-controls='custom'] body::before {
   cursor: text;
 }
 
-/* The scroll area fills the paper surface, including the scrollbar gutter. */
-.scene-script-reader {
+.scene-script-reader,
+.dl-node-script-surface {
   --dl-paper-bg: #fafaf8;
   background-color: var(--dl-paper-bg);
+}
+
+.dark :is(.scene-script-reader, .dl-node-script-surface) {
+  --dl-paper-bg: var(--card);
+}
+
+.scene-script-reader {
   scrollbar-width: thin;
   scrollbar-color: color-mix(in oklab, var(--muted-foreground) 45%, transparent) transparent;
 }
 
-.dark .scene-script-reader {
-  --dl-paper-bg: var(--card);
+/* 节点剧本弹窗:普通模式也让纸面撑满弹窗内容区,而不是只剩一小截。
+   分页模式继续按整页高度和页缝渲染,超出一屏时由外层滚动。 */
+.dl-node-script-dialog .dl-script-editor {
+  --dl-desk-bg: transparent;
+  height: 100%;
+  min-height: 100%;
+}
+
+.dl-node-script-dialog .dl-script-paged {
+  --dl-desk-bg: var(--muted);
+}
+
+.dl-node-script-dialog .dl-editor-pane {
+  display: flex;
+  height: 100%;
+  flex-direction: column;
+  min-height: 100%;
+}
+
+.dl-node-script-dialog .dl-script-single-scene:not(.dl-script-paged) .dl-paper {
+  flex: 1 1 auto;
+  min-height: 0;
+}
+
+@media (width >= 80rem) {
+  .dl-node-script-dialog {
+    --dl-agent-pane-width: 25rem;
+    transition: max-width 350ms var(--resize-ease);
+  }
+
+  .dl-node-script-dialog[data-agent-open='true'] {
+    max-width: calc(55rem + var(--dl-agent-pane-width));
+  }
+
+  .dl-node-agent-drawer {
+    position: relative;
+    isolation: isolate;
+    overflow: clip;
+    visibility: hidden;
+    width: 0;
+  }
+
+  .dl-node-script-dialog[data-agent-open='true'] .dl-node-agent-drawer {
+    visibility: visible;
+    width: var(--dl-agent-pane-width);
+  }
+
+  .dl-node-agent-pane {
+    position: absolute;
+    inset-block: 0;
+    inset-inline-end: 0;
+    width: var(--dl-agent-pane-width);
+    transform: translateX(100%);
+    transition: transform 400ms var(--resize-ease);
+  }
+
+  .dl-node-script-dialog[data-agent-open='true'] .dl-node-agent-pane {
+    transform: translateX(0);
+  }
+
+  .dl-node-agent-drawer::after {
+    content: '';
+    position: absolute;
+    inset-block: 0;
+    inset-inline-start: 0;
+    z-index: 20;
+    border-inline-start: 1px solid var(--border);
+    pointer-events: none;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .dl-node-script-dialog,
+    .dl-node-agent-drawer {
+      transition: none;
+    }
+  }
 }
 
 .scene-script-reader .dl-script-editor {

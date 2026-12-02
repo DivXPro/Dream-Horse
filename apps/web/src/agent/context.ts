@@ -123,6 +123,13 @@ function sceneHeadingText(runtime: AppRuntime, episodeId: string, sceneId: strin
   return undefined
 }
 
+function interactiveNodeContext(runtime: AppRuntime, nodeRef: { flowId: string; nodeId: string }) {
+  const project = runtime.session.getInteractiveProject()
+  const flow = project?.flows.find(({ id }) => id === nodeRef.flowId)
+  const node = flow?.nodes.find(({ id }) => id === nodeRef.nodeId)
+  return flow && node ? { flow: flow.name, node: node.name, sceneId: node.sceneId } : undefined
+}
+
 /**
  * State description injected into each chat request. Only Chinese and English
  * copy exist: every other UI language (ja/ru) gets the English description —
@@ -134,6 +141,14 @@ export function buildAgentContext(runtime: AppRuntime, route: AppRoute, language
   if (route.name === 'stageEditor' && route.productionOrigin) {
     const { episodeId, sceneId, rollId } = route.productionOrigin
     return `${text.fallback.stageEditor} (stageSceneId=${route.sceneId}, episodeId=${episodeId}, scriptSceneId=${sceneId}, rollId=${rollId})`
+  }
+  if ((route.name === 'script' || route.name === 'storyboard') && route.nodeRef) {
+    const target = interactiveNodeContext(runtime, route.nodeRef)
+    if (target) {
+      return language === 'zh-CN'
+        ? `用户正在「${text.view[route.name]}」视图编辑互动影游,当前流程「${target.flow}」,当前节点「${target.node}」(sceneId=${target.sceneId})`
+        : `User is editing an interactive film in the "${text.view[route.name]}" view, current flow "${target.flow}", current node "${target.node}" (sceneId=${target.sceneId})`
+    }
   }
   const episodeId =
     route.name === 'script' ||

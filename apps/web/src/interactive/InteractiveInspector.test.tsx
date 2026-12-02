@@ -6,7 +6,9 @@ import { InteractiveProjectView } from '../views/InteractiveProjectView.js'
 
 vi.mock('@dreamloom/script-react', async (importOriginal) => ({
   ...await importOriginal<typeof import('@dreamloom/script-react')>(),
-  ScriptEditor: () => <div>剧本编辑器</div>,
+  ScriptEditor: ({ paged }: { paged?: boolean }) => (
+    <div data-testid="script-editor" data-paged={paged ? 'true' : 'false'}>剧本编辑器</div>
+  ),
   useScriptProjection: () => ({ scenes: [] }),
 }))
 
@@ -104,6 +106,36 @@ describe('interactive inspector', () => {
 
     expect(document.querySelector('select')).toBeNull()
     expect(screen.getByRole('combobox', { name: '播放类型' })).toBeInTheDocument()
+  })
+
+  test('switches screenplay modes and toggles Agent from the side toolbar', async () => {
+    const user = await openNode()
+    await user.click(screen.getByRole('button', { name: '编辑剧本' }))
+
+    const dialog = await screen.findByRole('dialog')
+    expect(dialog).toHaveClass('dl-node-script-dialog')
+    expect(within(dialog).getByTestId('script-editor')).toHaveAttribute('data-paged', 'false')
+
+    const toolbar = within(within(dialog).getByRole('group', { name: '剧本工具' }))
+    const normal = toolbar.getByRole('button', { name: '普通' })
+    const paged = toolbar.getByRole('button', { name: '分页' })
+    expect(normal).toHaveAttribute('aria-pressed', 'true')
+    await user.click(paged)
+    expect(paged).toHaveAttribute('aria-pressed', 'true')
+    expect(normal).toHaveAttribute('aria-pressed', 'false')
+    expect(within(dialog).getByTestId('script-editor')).toHaveAttribute('data-paged', 'true')
+
+    const agent = toolbar.getByRole('button', { name: 'Agent' })
+    expect(agent).toHaveAttribute('aria-expanded', 'false')
+    expect(within(dialog).queryByRole('complementary', { name: 'Agent' })).toBeNull()
+    await user.click(agent)
+    expect(dialog).toBeVisible()
+    expect(agent).toHaveAttribute('aria-expanded', 'true')
+    expect(agent).toHaveAttribute('aria-controls', within(dialog).getByRole('complementary', { name: 'Agent' }).id)
+    expect(within(dialog).getByTestId('script-editor')).toHaveAttribute('data-paged', 'true')
+    await user.click(agent)
+    expect(agent).toHaveAttribute('aria-expanded', 'false')
+    expect(agent).toHaveFocus()
   })
 
   test('keeps destination selection and navigation to one row', async () => {
