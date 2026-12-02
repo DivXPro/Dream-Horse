@@ -222,8 +222,8 @@ for (const palette of palettes) {
     const productionScene = page.getByTestId('scene-rail').locator('[aria-current="true"]')
     await expect(productionScene).toHaveCSS('color', palette.neutral)
     const roll = page.getByTestId('roll-strip').locator('[aria-current="true"]')
-    await expect.poll(() => roll.evaluate((frame) => getComputedStyle(frame).boxShadow))
-      .toContain(palette.ring + ' 0px 0px 0px 2px')
+    await expect(roll).toHaveCSS('border-top-color', palette.ring)
+    await expect(roll).toHaveCSS('border-top-width', '2px')
     const node = page.getByTestId('production-flow').locator('.react-flow__node').first()
     await node.press('Enter')
     await expect(node).toHaveClass(/\bselected\b/)
@@ -273,7 +273,10 @@ test('摄影棚导入按钮同步重点色，选中态保持中性色', async ({
     name: 'accent-check.gltf', mimeType: 'model/gltf+json', buffer: Buffer.from('{"asset":{"version":"2.0"}}'),
   })
   const picker = page.getByRole('dialog', { name: zhCN.stage.modelPicker.title })
-  const importModel = picker.getByRole('button', { name: zhCN.stage.modelPicker.importModel })
+  const importModel = picker.getByRole('button', {
+    name: zhCN.stage.modelPicker.importModel,
+    exact: true,
+  })
   await expect(importModel).toHaveCSS('background-color', 'rgb(238, 238, 236)')
   await choosePreference(settings, '重点色', '蓝色')
   await expect(importModel).toHaveCSS('background-color', 'rgb(147, 181, 255)')

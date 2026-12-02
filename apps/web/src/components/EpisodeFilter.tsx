@@ -36,11 +36,11 @@ export function EpisodeFilter({
       : (episodes.find((episode) => episode.id === value)?.title ?? allLabel)
 
   return (
-    <Select
+    <Select<EpisodeFilterValue>
       value={value}
       onValueChange={(next) => {
         if (next === null) return
-        onValueChange(next as EpisodeFilterValue)
+        onValueChange(next)
       }}
     >
       <SelectTrigger

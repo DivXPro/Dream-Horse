@@ -106,8 +106,18 @@ async function importModel(
   await stage.getByRole('button', { name: '添加模型', exact: true }).click()
   await expect(page.getByRole('dialog')).toHaveAttribute('data-slot', 'dialog-content')
   await page.getByTestId('native-model-file-input').setInputFiles(files)
+  const entryWrite = page.waitForRequest((request) =>
+    request.method() === 'PUT' &&
+    /\/stage-library\/entries\//.test(request.url()) &&
+    (request.postDataJSON() as { entry?: { kind?: string } } | null)?.entry?.kind === 'model',
+  )
   await page.getByRole('button', { name: '导入模型', exact: true }).click()
-  const place = page.getByRole('button', { name: `放置 ${name}`, exact: true })
+  // 目录库里可能已有同名模型(前面用例发布过 stage-glb)。用本次导入实际写入
+  // 的 entry id 精确定位新条目,避免 strict mode 同时命中库条目和新条目。
+  const written = await entryWrite
+  const entryId = decodeURIComponent(new URL(written.url()).pathname.split('/').pop()!)
+  const importedEntry = page.getByTestId(`native-model-entry-${entryId}`)
+  const place = importedEntry.getByRole('button', { name: `放置 ${name}`, exact: true })
   await expect(place).toBeVisible({ timeout: 30_000 })
   const canvas = stage.locator('canvas').first()
   if (placement === 'drag') {
@@ -243,7 +253,7 @@ test('Stage WebSocket reloads an idle tab and preserves edits in a saving tab', 
   request,
 }, testInfo) => {
   test.setTimeout(120_000)
-  const fixtures = await writeStageFixtures(testInfo.outputPath('sync-models'))
+  const fixtures = await writeStageFixtures(testInfo.outputPath('sync-models'), 2)
   const dramaResponse = await request.post('/api/dramas', { data: { name: 'Stage sync E2E' } })
   expect(dramaResponse.status()).toBe(201)
   const drama = await dramaResponse.json() as { id: string }

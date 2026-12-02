@@ -8,9 +8,18 @@ const sse = [
   { type: 'finish', finishReason: 'stop' },
 ].map((chunk) => `data: ${JSON.stringify(chunk)}\n\n`).join('')
 
-test('Agent 会话附件上传、发送、刷新恢复并下载', async ({ page }) => {
+test('Agent 会话附件上传、发送、刷新恢复并下载', async ({ page, request }) => {
   await page.route(`**/api/dramas/${WS}/agent/providers`, (route) => route.fulfill({ json: { providers: [{ id: 'mock', capabilities: { models: ['mock'], toolCalling: true } }], defaultProvider: 'mock' } }))
-  await page.route(`**/api/dramas/${WS}/agent/chat`, (route) => route.fulfill({ status: 200, headers: { 'content-type': 'text/event-stream', 'x-vercel-ai-ui-message-stream': 'v1' }, body: sse }))
+  await page.route(`**/api/dramas/${WS}/agent/chat`, async (route) => {
+    const body = route.request().postDataJSON() as { sessionId?: string; messages?: unknown[] }
+    if (body.sessionId && body.messages?.length) {
+      const saved = await request.put(`/api/dramas/${WS}/agent/sessions/${body.sessionId}/messages`, {
+        data: { messages: body.messages },
+      })
+      expect(saved.status()).toBe(204)
+    }
+    await route.fulfill({ status: 200, headers: { 'content-type': 'text/event-stream', 'x-vercel-ai-ui-message-stream': 'v1' }, body: sse })
+  })
   await page.goto(`/#/dramas/${WS}`)
   await page.getByRole('button', { name: '梦马', exact: true }).click()
   await page.getByLabel('选择附件').setInputFiles('apps/web/e2e/fixtures/agent-note.txt')

@@ -41,9 +41,9 @@ test('道具主流：新建/上传/清单/编辑/持久/删除', async ({ page, 
   // （切 tab 的退场动画期间两个 panel 会短暂同在 DOM）。
   const overviewPanel = page.getByLabel('总览')
   const listPanel = page.getByLabel('道具清单')
-  await expect(overviewPanel.getByText('暂无道具，点击新建道具开始整理')).toBeVisible()
+  await expect(overviewPanel.getByText('让小物件也有故事')).toBeVisible()
 
-  await page.getByRole('button', { name: '新建道具' }).click()
+  await overviewPanel.getByRole('button', { name: '新建道具' }).click()
   const drawer = page.getByTestId('entity-edit-drawer')
   await expect(drawer).toBeVisible()
   await page.getByLabel('道具名称').fill('旧怀表')
@@ -127,9 +127,9 @@ test('道具主流：新建/上传/清单/编辑/持久/删除', async ({ page, 
 
   // 两个 store-backed 视图都回空态：清单无表格，总览无卡片网格。
   await expect(page.getByRole('table')).toHaveCount(0)
-  await expect(listPanel.getByText('暂无道具，点击新建道具开始整理')).toBeVisible()
+  await expect(listPanel.getByText('让小物件也有故事')).toBeVisible()
   await page.getByRole('tab', { name: '总览' }).click()
-  await expect(overviewPanel.getByText('暂无道具，点击新建道具开始整理')).toBeVisible()
+  await expect(overviewPanel.getByText('让小物件也有故事')).toBeVisible()
   await expect(page.getByTestId('entity-grid')).toHaveCount(0)
   await expect(page.getByTestId('props-view')).not.toContainText('旧怀表')
 })

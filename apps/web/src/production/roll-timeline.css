@@ -6,7 +6,9 @@
   --roll-muted: #63635e;
   --roll-active: var(--accent-action, var(--primary));
   --roll-active-on: var(--accent-on-action, var(--primary-foreground));
-  --roll-active-soft: color-mix(in srgb, var(--roll-active) 16%, var(--roll-surface));
+  --roll-selected: var(--outline-active);
+  --roll-selected-on: var(--primary-foreground);
+  --roll-selected-soft: color-mix(in srgb, var(--roll-selected) 16%, var(--roll-surface));
   --roll-playhead: var(--foreground);
   --roll-playhead-halo: color-mix(in srgb, var(--roll-playhead) 24%, transparent);
   --roll-scale: #f1f0ed;
@@ -188,8 +190,8 @@
 .roll-timeline-card[data-popup-open] { border-color: var(--roll-card-popup-border); }
 .roll-timeline-card:hover,
 .roll-timeline-card[aria-current="true"] {
-  border-color: var(--roll-active);
-  background: var(--roll-active-soft);
+  border-color: var(--roll-selected);
+  background: var(--roll-selected-soft);
 }
 
 .roll-timeline-card[aria-current="true"] { border-block-width: 2px; }
@@ -200,8 +202,8 @@
   z-index: 3;
   inset-block: -2px;
   width: var(--roll-handle-width);
-  background: var(--roll-active);
-  box-shadow: 0 0 9px color-mix(in srgb, var(--roll-active) 34%, transparent);
+  background: var(--roll-selected);
+  box-shadow: 0 0 9px color-mix(in srgb, var(--roll-selected) 34%, transparent);
   opacity: 0;
   pointer-events: none;
   transform: scaleX(.35);
@@ -351,8 +353,8 @@
 .roll-timeline-card[aria-current="true"] .roll-timeline-index,
 .roll-timeline-card:hover .roll-timeline-index,
 .roll-timeline-drag-preview .roll-timeline-index {
-  color: var(--roll-active-on);
-  background: var(--roll-active);
+  color: var(--roll-selected-on);
+  background: var(--roll-selected);
   font-weight: 700;
 }
 
