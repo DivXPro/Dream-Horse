@@ -467,7 +467,7 @@ test('keeps two same-name video nodes’ storyboard shots on their stable scene 
 test('aligns the writing and storyboard sidebars with the project switcher at each breakpoint', async ({ page, request, baseURL }) => {
   const { dramaId } = await saveGraph(request, baseURL, '末班渡轮 · 栏宽验收', '旧仓库', (session) => {
     const flow = session.getInteractiveProject()!.flows[0]!
-    addNode(session, flow, '仓库入口', '', { media: { kind: 'video' } })
+    addNode(session, flow, '仓库入口', '她推开仓库门。', { media: { kind: 'video' } })
   })
   await page.addInitScript(() => localStorage.setItem('dreamloom-language', 'zh-CN'))
   await page.goto(`/#/dramas/${dramaId}/script`)
