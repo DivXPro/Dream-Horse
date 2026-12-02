@@ -203,6 +203,7 @@ function mockFetch(
           ...(override.label ? { label: override.label } : {}),
           ...(override.baseUrl ? { baseUrl: override.baseUrl } : {}),
           ...(override.enabled !== undefined && override.enabled !== null ? { enabled: override.enabled } : {}),
+          ...(override.supportsImageInput !== undefined ? { supportsImageInput: override.supportsImageInput } : {}),
         }, override)]
       })
       for (const [id, override] of Object.entries(body.agentLlm?.providers ?? {})) {
@@ -222,6 +223,7 @@ function mockFetch(
           model: override.model ?? null,
           defaultBaseUrl: null,
           defaultModel: null,
+          supportsImageInput: override.supportsImageInput === true,
         }, override))
       }
       current = {
@@ -630,7 +632,7 @@ describe('SettingsView', () => {
     const language = await screen.findByRole('region', { name: '语言模型' })
 
     const cases = [
-      { option: 'OpenAI 兼容', protocol: 'openai', label: 'Lab Gateway', baseUrl: 'https://llm.example/v1', apiKey: 'openai-fixture', model: 'custom-gpt' },
+      { option: 'OpenAI 兼容', protocol: 'openai', label: 'Lab Gateway', baseUrl: 'https://llm.example/v1', apiKey: 'openai-fixture', model: 'custom-gpt', supportsImageInput: true },
       { option: 'Anthropic 兼容', protocol: 'anthropic', label: 'Lab Messages', baseUrl: 'https://claude.example', apiKey: 'anthropic-fixture', model: 'custom-claude' },
     ]
     for (const [index, { option, ...config }] of cases.entries()) {
@@ -644,6 +646,9 @@ describe('SettingsView', () => {
       fireEvent.change(within(editor).getByLabelText('Base URL'), { target: { value: config.baseUrl } })
       fireEvent.change(within(editor).getByLabelText(`${option} API Key`), { target: { value: config.apiKey } })
       fireEvent.change(within(editor).getByLabelText('模型'), { target: { value: config.model } })
+      if (config.supportsImageInput) {
+        await user.click(within(editor).getByRole('switch', { name: '支持图片输入' }))
+      }
       await user.click(add)
       await waitFor(() => expect(puts).toHaveLength(index + 1))
       const saved = (puts[index] as ProviderSettingsInput).agentLlm!.providers!

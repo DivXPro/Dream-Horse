@@ -1,6 +1,3 @@
-import { randomBytes } from 'node:crypto'
-import { mkdir } from 'node:fs/promises'
-import { dirname } from 'node:path'
 import { eq } from 'drizzle-orm'
 import type { FastifyInstance } from 'fastify'
 import { LOCAL_USER_ID } from '../identity.js'
@@ -277,6 +274,15 @@ function validateModuleInput(
       if ('disabledModels' in raw) {
         override.disabledModels = modelIds(raw['disabledModels'], `${module}.providers.${id}.disabledModels`)
       }
+      if ('supportsImageInput' in raw) {
+        if (!custom) {
+          throw new ProviderSettingsError(`${module}.providers.${id}.supportsImageInput is only supported for custom Agent providers`)
+        }
+        if (typeof raw['supportsImageInput'] !== 'boolean') {
+          throw new ProviderSettingsError(`${module}.providers.${id}.supportsImageInput must be a boolean`)
+        }
+        override.supportsImageInput = raw['supportsImageInput']
+      }
       providers[id] = override
     }
     result.providers = providers
@@ -340,6 +346,7 @@ function mergeModule(
     }
     if (override.disabledModels !== undefined) existing.disabledModels = override.disabledModels
     if (override.modelIds !== undefined) existing.modelIds = override.modelIds
+    if (override.supportsImageInput !== undefined) existing.supportsImageInput = override.supportsImageInput
     if (custom) {
       if (existing.protocol && override.protocol && existing.protocol !== override.protocol) {
         throw new ProviderSettingsError(`The protocol of custom provider "${id}" cannot be changed`)
@@ -373,8 +380,11 @@ function customProviderConfig(
   candidate: ProviderOverride | undefined,
 ): CustomAgentLlmProviderConfig | undefined {
   if (!isCustomProviderDefinition(id, candidate) || candidate.enabled === false || !candidate.apiKey) return undefined
-  const { protocol, label, baseUrl, model, apiKey } = candidate
-  return { id, protocol, label, baseUrl, model, apiKey }
+  const { protocol, label, baseUrl, model, apiKey, supportsImageInput } = candidate
+  return {
+    id, protocol, label, baseUrl, model, apiKey,
+    ...(supportsImageInput === true ? { supportsImageInput: true } : {}),
+  }
 }
 
 function customProviderViews(settings: ProviderModuleSettings | undefined, registry: AgentLlmEnvConfig): ProviderSettingsView[] {
@@ -394,6 +404,7 @@ function customProviderViews(settings: ProviderModuleSettings | undefined, regis
       baseUrl: provider.baseUrl,
       model: registry.providers.get(id)?.capabilities.models[0] ?? provider.model,
       models: languageModels(provider.model, provider),
+      ...(provider.supportsImageInput === true ? { supportsImageInput: true } : {}),
       defaultBaseUrl: null,
       defaultModel: null,
     }]

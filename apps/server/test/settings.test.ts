@@ -614,6 +614,7 @@ describe('provider settings', () => {
         [anthropic]: {
           added: true, protocol: 'anthropic', label: 'Custom Messages',
           baseUrl: 'https://custom.example/v1', model: 'custom-messages', apiKey: 'private-custom-key',
+          supportsImageInput: true,
         },
       }, anthropic)
       expect(added.statusCode).toBe(200)
@@ -627,10 +628,13 @@ describe('provider settings', () => {
         expect.objectContaining({
           id: anthropic, protocol: 'anthropic', label: 'Custom Messages', model: 'custom-messages',
           envKey: '', hasKey: true, keySource: 'settings', added: true, effectiveEnabled: true,
+          supportsImageInput: true,
         }),
       ]))
       expect(first.agentLlm.providers.has(openai)).toBe(false)
       expect(first.agentLlm.defaultProvider).toBe(anthropic)
+      expect(first.agentLlm.providers.get(anthropic)?.capabilities.nativeFileMediaTypes).toContain('image/png')
+      expect(first.providerSettings.defaultCustomAgentProvider()?.supportsImageInput).toBe(true)
       expect((await save({}, openai)).statusCode).toBe(400)
 
       const edited = await save({
@@ -648,6 +652,9 @@ describe('provider settings', () => {
         added: true, protocol: 'openai', label: 'Local Chat',
         baseUrl: 'http://localhost:7654/custom/v1', model: 'local-chat', apiKey: 'another-private-key',
       })
+      expect(decryptSettings(KEY, rows[0]!.payload)).toHaveProperty(`agentLlm.providers.${anthropic}`, expect.objectContaining({
+        supportsImageInput: true,
+      }))
     } finally {
       await first.close()
     }
@@ -657,6 +664,9 @@ describe('provider settings', () => {
       const restored = await second.inject({ url })
       expect(restored.json().warnings).toEqual([])
       expect(restored.json().modules.agentLlm.defaultProvider).toBe(openai)
+      expect(restored.json().modules.agentLlm.providers).toContainEqual(expect.objectContaining({
+        id: anthropic, supportsImageInput: true,
+      }))
       expect(second.providerSettings.defaultCustomAgentProvider()).toMatchObject({
         id: openai, protocol: 'openai', apiKey: 'another-private-key',
       })
@@ -699,6 +709,8 @@ describe('provider settings', () => {
         { agentLlm: { providers: { [id]: { ...valid, baseUrl: 'https://custom.example/v1?token=x' } } } },
         { agentLlm: { providers: { [id]: { ...valid, baseUrl: 'https://custom.example/v1#x' } } } },
         { agentLlm: { providers: { [id]: { ...valid, baseUrl: 'https://custom.example/v1\n' } } } },
+        { agentLlm: { providers: { [id]: { ...valid, supportsImageInput: 'yes' } } } },
+        { agentLlm: { providers: { deepseek: { supportsImageInput: true } } } },
       ]) {
         expect((await app.inject({ method: 'PUT', url, payload })).statusCode).toBe(400)
       }

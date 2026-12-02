@@ -15,6 +15,7 @@ export type DraftProvider = {
   model: string
   modelIds?: string[]
   disabledModels: string[]
+  supportsImageInput: boolean
 }
 
 export type DraftModule = {
@@ -43,6 +44,7 @@ function toDraftProvider(provider: ProviderSettingsView, key: ProviderModuleKey)
     model: provider.model ?? '',
     ...(key === 'agentLlm' ? { modelIds: provider.models?.map(({ id }) => id) ?? [] } : {}),
     disabledModels: (provider.models ?? []).filter((model) => !model.enabled).map(({ id }) => id),
+    supportsImageInput: provider.supportsImageInput === true,
   }
 }
 
@@ -58,6 +60,7 @@ export function newCustomProviderDraft(protocol: CustomProviderProtocol): DraftP
     model: '',
     modelIds: [],
     disabledModels: [],
+    supportsImageInput: false,
   }
 }
 
@@ -206,6 +209,9 @@ export function buildInput(view: ProviderSettingsResponse, draft: Draft): Provid
       const disabled = [...new Set(local.disabledModels)]
       const savedDisabled = provider?.models?.filter(({ enabled }) => !enabled).map(({ id }) => id) ?? []
       if (!sameIds(disabled, savedDisabled)) override.disabledModels = disabled
+      if (local.custom && local.supportsImageInput !== (provider?.supportsImageInput === true)) {
+        override.supportsImageInput = local.supportsImageInput
+      }
       if (Object.keys(override).length > 0) providers[id] = override
     }
     if (Object.keys(providers).length > 0) entry.providers = providers
@@ -248,6 +254,9 @@ export function reconcileSavedDraft(
             ? { modelIds: serverDraft.modelIds }
             : {}),
           ...(sameIds(local.disabledModels, expected.disabledModels) ? { disabledModels: serverDraft.disabledModels } : {}),
+          ...(local.supportsImageInput === expected.supportsImageInput
+            ? { supportsImageInput: serverDraft.supportsImageInput }
+            : {}),
         }
       }
     }

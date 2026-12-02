@@ -55,6 +55,8 @@ export type ProviderOverride = {
   model?: string | null
   modelIds?: string[]
   disabledModels?: string[]
+  /** Custom Agent providers explicitly opt in to native image input. */
+  supportsImageInput?: boolean
 }
 
 export type ProviderModuleSettings = {
@@ -94,6 +96,7 @@ export type ProviderSettingsView = {
   defaultBaseUrl: string | null
   defaultModel: string | null
   models?: { id: string; label: string; enabled: boolean }[]
+  supportsImageInput?: boolean
   supplier?: MediaSupplier
 }
 

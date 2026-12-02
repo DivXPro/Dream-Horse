@@ -262,6 +262,8 @@ const zhCNMessages = {
       customAnthropicUrl: '填写网关根地址或以 /v1 结尾的 API 基址。',
       customModelHint: '填写供应商提供的模型 ID。',
       customKeyHint: '填写供应商的 API Key。',
+      customImageInput: '支持图片输入',
+      customImageInputHint: '开启后，聊天附件与 3D 摄影棚截帧会作为图片交给该模型。',
     },
     modules: {
       agentLlm: {

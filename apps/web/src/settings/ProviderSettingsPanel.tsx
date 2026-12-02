@@ -90,6 +90,7 @@ function customProviderView(id: string, protocol: CustomProviderProtocol, label:
     model: local.model || null,
     defaultBaseUrl: null,
     defaultModel: null,
+    supportsImageInput: local.supportsImageInput,
   }
 }
 
@@ -157,6 +158,29 @@ function ProviderDialogContent({ children }: { children: ReactNode }) {
     >
       {children}
     </DialogContent>
+  )
+}
+
+function CustomImageInputSetting({ checked, onChange }: {
+  checked: boolean
+  onChange: (checked: boolean) => void
+}) {
+  const { t } = useTranslation()
+  const labelId = useId()
+  const hintId = useId()
+  return (
+    <div className="flex items-start gap-3 rounded-lg border border-border/70 bg-card p-3.5">
+      <span className="min-w-0 flex-1 space-y-1">
+        <span id={labelId} className="block text-sm font-medium">{t('settings.providers.customImageInput')}</span>
+        <span id={hintId} className={cn(hintClass, 'block')}>{t('settings.providers.customImageInputHint')}</span>
+      </span>
+      <Switch
+        aria-labelledby={labelId}
+        aria-describedby={hintId}
+        checked={checked}
+        onCheckedChange={onChange}
+      />
+    </div>
   )
 }
 
@@ -276,6 +300,12 @@ function ProviderEditor({
             </label>
             {custom && <p className={hintClass}>{t('settings.providers.customModelHint')}</p>}
           </div>
+        )}
+        {custom && (
+          <CustomImageInputSetting
+            checked={local.supportsImageInput}
+            onChange={(supportsImageInput) => onChange({ supportsImageInput })}
+          />
         )}
         {isLlm && (
           <div className="flex flex-wrap items-end gap-2">
@@ -836,6 +866,12 @@ function LanguageProviderConfigDialog({ connection, open, onOpenChange, onChange
             multiple={false}
             onChange={onChange}
           />
+          {custom && (
+            <CustomImageInputSetting
+              checked={local.supportsImageInput}
+              onChange={(supportsImageInput) => onChange(connection, { supportsImageInput })}
+            />
+          )}
         </div>
         <footer className="flex shrink-0 flex-wrap items-center gap-3 border-t border-border/60 bg-fill-subtle px-5 py-3 sm:px-6">
           {saveFeedback}

@@ -76,3 +76,27 @@ test.each([
   expect(request?.redirect).toBe('error')
   expect(JSON.parse(String(request?.body)).model).toBe('proxy-claude')
 })
+
+test('custom providers expose native image input only when explicitly enabled', () => {
+  const config = createAgentLlmProvidersFromEnv({}, [{
+    id: 'custom-text',
+    label: 'Text gateway',
+    protocol: 'openai',
+    baseUrl: 'https://text.example/v1',
+    apiKey: 'text-key',
+    model: 'text-model',
+  }, {
+    id: 'custom-vision',
+    label: 'Vision gateway',
+    protocol: 'anthropic',
+    baseUrl: 'https://vision.example/v1',
+    apiKey: 'vision-key',
+    model: 'vision-model',
+    supportsImageInput: true,
+  }])
+
+  expect(config.providers.get('custom-text')?.capabilities.nativeFileMediaTypes).toBeUndefined()
+  expect(config.providers.get('custom-vision')?.capabilities.nativeFileMediaTypes).toEqual([
+    'image/png', 'image/jpeg', 'image/gif', 'image/webp',
+  ])
+})

@@ -264,6 +264,8 @@ export const ko: typeof zhCN = {
       customAnthropicUrl: '게이트웨이의 루트 URL 또는 /v1로 끝나는 API 기본 URL을 입력하세요.',
       customModelHint: '공급자가 제공하는 모델 ID를 입력하세요.',
       customKeyHint: '공급자의 API 키를 입력하세요.',
+      customImageInput: '이미지 입력 지원',
+      customImageInputHint: '활성화하면 채팅 첨부 파일과 3D 카메라 스튜디오 프레임이 이미지로 모델에 전달됩니다.',
     },
     modules: {
       agentLlm: {

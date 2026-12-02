@@ -269,6 +269,8 @@ export const ru: typeof zhCN = {
       customAnthropicUrl: 'Укажите корневой URL шлюза или базовый URL API, заканчивающийся на /v1.',
       customModelHint: 'Укажите идентификатор модели, предоставленный провайдером.',
       customKeyHint: 'Укажите ключ API провайдера.',
+      customImageInput: 'Поддержка ввода изображений',
+      customImageInputHint: 'Если включено, вложения чата и кадры 3D-студии передаются этой модели как изображения.',
     },
     modules: {
       agentLlm: {

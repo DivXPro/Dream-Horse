@@ -269,6 +269,8 @@ export const ja: typeof zhCN = {
       customAnthropicUrl: 'ゲートウェイのルート URL、または /v1 で終わる API のベース URL を入力してください。',
       customModelHint: 'プロバイダーが指定するモデル ID を入力してください。',
       customKeyHint: 'プロバイダーの API キーを入力してください。',
+      customImageInput: '画像入力に対応',
+      customImageInputHint: '有効にすると、チャットの添付画像と 3D カメラスタジオのフレームが画像としてこのモデルに送信されます。',
     },
     modules: {
       agentLlm: {

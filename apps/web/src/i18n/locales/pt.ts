@@ -264,6 +264,8 @@ export const pt: typeof zhCN = {
       customAnthropicUrl: 'Insira a URL raiz do gateway ou a URL base da API que termina em /v1.',
       customModelHint: 'Insira o ID do modelo fornecido pelo provedor.',
       customKeyHint: 'Insira a chave de API do provedor.',
+      customImageInput: 'Aceita entrada de imagens',
+      customImageInputHint: 'Quando ativado, anexos do chat e quadros do estúdio 3D são enviados ao modelo como imagens.',
     },
     modules: {
       agentLlm: {

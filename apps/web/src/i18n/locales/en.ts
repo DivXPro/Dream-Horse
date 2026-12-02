@@ -266,6 +266,8 @@ export const en: typeof zhCN & Required<Pick<typeof zhCN, 'imageReferences'>> = 
       customAnthropicUrl: 'Enter the gateway root or the API base URL ending in /v1.',
       customModelHint: 'Enter the model ID provided by the provider.',
       customKeyHint: 'Enter the provider’s API key.',
+      customImageInput: 'Supports image input',
+      customImageInputHint: 'When enabled, chat attachments and 3D Camera Studio frames are sent to this model as images.',
     },
     modules: {
       agentLlm: {

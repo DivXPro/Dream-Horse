@@ -264,6 +264,8 @@ export const fr: typeof zhCN = {
       customAnthropicUrl: 'Saisissez l’URL racine de la passerelle ou l’URL de base de l’API se terminant par /v1.',
       customModelHint: 'Saisissez l’identifiant du modèle indiqué par le fournisseur.',
       customKeyHint: 'Saisissez la clé API du fournisseur.',
+      customImageInput: 'Prend en charge les images',
+      customImageInputHint: 'Lorsque cette option est activée, les pièces jointes du chat et les images du studio 3D sont envoyées au modèle sous forme d’images.',
     },
     modules: {
       agentLlm: {

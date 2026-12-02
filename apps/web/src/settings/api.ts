@@ -25,6 +25,7 @@ export type ProviderSettingsView = {
   defaultBaseUrl: string | null
   defaultModel: string | null
   models?: ProviderModel[]
+  supportsImageInput?: boolean
 }
 
 export type ProviderModuleView = {
@@ -52,6 +53,7 @@ export type ProviderOverrideInput = {
   model?: string | null
   modelIds?: string[]
   disabledModels?: string[]
+  supportsImageInput?: boolean
 }
 
 export type ProviderModuleInput = {

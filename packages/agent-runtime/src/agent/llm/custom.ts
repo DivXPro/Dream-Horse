@@ -10,6 +10,7 @@ export const customAgentLlmProviderSchema = z.object({
   baseUrl: z.string().min(1),
   apiKey: z.string().min(1),
   model: z.string().min(1),
+  supportsImageInput: z.boolean().optional(),
 })
 
 export type CustomAgentLlmProviderConfig = z.infer<typeof customAgentLlmProviderSchema>
@@ -36,12 +37,19 @@ export function createCustomAgentLlmProvider(config: CustomAgentLlmProviderConfi
   const provider = config.protocol === 'openai'
     ? createOpenAILlmProvider(options)
     : createAnthropicLlmProvider(options)
+  const nativeFileMediaTypes = config.supportsImageInput
+    ? provider.capabilities.nativeFileMediaTypes?.filter((mimeType) => mimeType.startsWith('image/'))
+    : undefined
   return {
     ...provider,
     id: config.id,
     label: config.label,
     // Compatible gateways may expose text-only models. Keep attachment handling
-    // on the existing OCR path until the actual model capabilities are known.
-    capabilities: { models: provider.capabilities.models, toolCalling: true },
+    // on the existing OCR path unless the operator explicitly enables vision.
+    capabilities: {
+      models: provider.capabilities.models,
+      toolCalling: true,
+      ...(nativeFileMediaTypes?.length ? { nativeFileMediaTypes } : {}),
+    },
   }
 }
