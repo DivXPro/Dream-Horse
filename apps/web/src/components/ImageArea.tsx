@@ -1,14 +1,32 @@
-import { useEffect, useImperativeHandle, useLayoutEffect, useRef, useState } from 'react'
-import { createPortal } from 'react-dom'
-import { BookmarkSimple, CaretLeft as ChevronLeft, CaretRight as ChevronRight, DownloadSimple as Download, ArrowsOut as Expand, ImageBroken as ImageOff, X } from '@phosphor-icons/react'
+import { useEffect, useId, useImperativeHandle, useLayoutEffect, useRef, useState } from 'react'
+import { Dialog as DialogPrimitive } from '@base-ui/react/dialog'
+import { BookmarkSimple, CaretLeft as ChevronLeft, CaretRight as ChevronRight, DownloadSimple as Download, ArrowsOut as Expand, ImageBroken as ImageOff, PencilSimple, X } from '@phosphor-icons/react'
+import {
+  AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription,
+  AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
+} from '@/components/ui/alert-dialog'
 import { buttonVariants } from '@/components/ui/button'
+import { Dialog, DialogPortal } from '@/components/ui/dialog'
 import { IconTooltipButton, IconTooltipLink, ImageOverlayButton } from '@/components/ui/icon-tooltip'
 import { cn } from '@/lib/utils'
 import { useTranslation } from '@/i18n/index.js'
+import type { ImageReferenceTarget } from '../imagegen/reference-catalog.js'
 import { dramaImageSource, type MediaRole } from '../media-library/api.js'
 import { CollectMediaDialog, type MediaCollection } from '../media-library/CollectMediaDialog.js'
+import { ImageInpaintCanvas } from '../production/ImageInpaintCanvas.js'
+import { ImageGenerationOverlay } from './ImageGenerationOverlay.js'
+import { useImageEditReferences } from './ImageEditReferences.js'
+import { ImageInpaintControls, useImageInpaint, type ImageInpaintSubmission } from './ImageInpaintControls.js'
 
 export type ImagePreviewItem = { url: string; alt: string; role?: MediaRole }
+type SubmitPreviewEdit = (input: ImageInpaintSubmission & { width: number; height: number; referenceAssetIds?: string[] }) => Promise<void>
+export type ImagePreviewEdit = {
+  activeRole?: MediaRole
+  busy: boolean
+  status?: string | undefined
+  resolve(image: ImagePreviewItem): SubmitPreviewEdit | undefined
+  references?(image: ImagePreviewItem): { target: ImageReferenceTarget; maxReferences: number } | undefined
+}
 
 /**
  * 预览浮层里的控件底色。遮罩恒为黑色,所以这里用白色透明层而不是 `background`
@@ -44,6 +62,7 @@ export type ImageAreaProps = {
   alt: string
   /** Optional ordered gallery used only by the lightbox. */
   previewImages?: readonly ImagePreviewItem[]
+  previewEdit?: ImagePreviewEdit
   /** Identifies a related set, rather than a reel of alternate image versions. */
   collectionTitle?: string
   showPreviewButton?: boolean
@@ -82,6 +101,7 @@ export function ImageArea({
   actions,
   onImageLoad,
   previewImages,
+  previewEdit,
   collectionTitle,
   showPreviewButton = true,
 }: ImageAreaProps) {
@@ -90,24 +110,42 @@ export function ImageArea({
   const gallery: readonly ImagePreviewItem[] = previewImages?.length
     ? previewImages
     : [{ url: imageUrl ?? '', alt }]
-  const [previewUrl, setPreviewUrl] = useState<string | null>(null)
+  const [selection, setSelection] = useState<ImagePreviewItem | null>(null)
   const [previewOpen, setPreviewOpen] = useState(false)
+  const [previewPopup, setPreviewPopup] = useState<HTMLDivElement | null>(null)
   const [closing, setClosing] = useState(false)
   const [collection, setCollection] = useState<MediaCollection | null>(null)
+  const [editTarget, setEditTarget] = useState<{ image: ImagePreviewItem; submit: SubmitPreviewEdit } | null>(null)
+  const [discard, setDiscard] = useState<'preview' | 'close' | null>(null)
+  const editing = editTarget !== null
+  const editor = useImageInpaint(editing)
+  const editorId = useId()
+  const previewBusy = previewEdit?.busy === true
+  const editReferences = editTarget ? previewEdit?.references?.(editTarget.image) : undefined
+  const references = useImageEditReferences(editReferences?.target ?? null, editReferences?.maxReferences ?? 1, editor.submitting || previewBusy || closing)
+  const actionsLocked = editing || previewBusy || editor.submitting
   const imageRef = useRef<HTMLImageElement>(null)
-  const overlayImgRef = useRef<HTMLImageElement>(null)
+  const overlayImgRef = useRef<HTMLDivElement>(null)
+  const previewImageRef = useRef<HTMLImageElement>(null)
+  const railRef = useRef<HTMLDivElement>(null)
+  const modeRects = useRef<{ element: HTMLElement; rect: DOMRect }[]>([])
+  const modeAnimations = useRef<Animation[]>([])
   const originRectRef = useRef<DOMRect | null>(null)
+  const previewTrigger = useRef<HTMLElement | null>(null)
+  const restorePreviewFocus = useRef(false)
   const galleryRef = useRef(gallery)
   galleryRef.current = gallery
   const cardUrlRef = useRef(imageUrl)
   cardUrlRef.current = imageUrl
 
-  // Resolve the displayed index from the selected url so a gallery update
-  // keeps the same image on screen; a removed selection falls back to the
-  // card image, then to the first item.
-  const resolveGalleryIndex = (items: readonly ImagePreviewItem[], url: string | null) => {
-    if (url) {
-      const selected = items.findIndex((item) => item.url === url)
+  // Entity galleries keep the same slot when its image is replaced.
+  const resolveGalleryIndex = (items: readonly ImagePreviewItem[], selectedImage: ImagePreviewItem | null) => {
+    if (selectedImage) {
+      if (previewEdit && selectedImage.role) {
+        const slot = items.findIndex((item) => item.role === selectedImage.role)
+        if (slot >= 0) return slot
+      }
+      const selected = items.findIndex((item) => item.url === selectedImage.url)
       if (selected >= 0) return selected
     }
     const cardUrl = cardUrlRef.current
@@ -118,8 +156,9 @@ export function ImageArea({
     return 0
   }
 
-  const previewIndex = resolveGalleryIndex(gallery, previewUrl)
-  const currentPreview = gallery[previewIndex] ?? gallery[0]!
+  const previewIndex = resolveGalleryIndex(gallery, selection)
+  const currentPreview = editTarget?.image ?? gallery[previewIndex] ?? gallery[0]!
+  const submitPreviewEdit = previewOpen ? previewEdit?.resolve(currentPreview) : undefined
   const source = previewOpen ? dramaImageSource(currentPreview.url) : null
   const openCollection = () => {
     if (!source) return
@@ -146,10 +185,14 @@ export function ImageArea({
   }
   const hasGallery = gallery.length > 1
 
-  const openPreview = () => {
-    if (!imageUrl || closing) return
-    setPreviewUrl(imageUrl)
+  const openPreview = (trigger?: HTMLElement) => {
+    if (!imageUrl || previewOpen) return
+    const selected = gallery.find((item) => item.url === imageUrl && item.role === previewEdit?.activeRole)
+      ?? gallery.find((item) => item.url === imageUrl)
+    setSelection(selected ?? { url: imageUrl, alt })
     originRectRef.current = imageRef.current?.getBoundingClientRect() ?? null
+    previewTrigger.current = trigger ?? null
+    restorePreviewFocus.current = false
     setPreviewOpen(true)
   }
   useImperativeHandle(ref, () => ({ openPreview }))
@@ -159,40 +202,87 @@ export function ImageArea({
   // Navigation reads the latest gallery through refs inside the functional
   // update, so key/button handlers never act on a stale list or boundary.
   const goPrevious = () => {
-    setPreviewUrl((url) => {
+    setSelection((selected) => {
       const items = galleryRef.current
-      const index = resolveGalleryIndex(items, url)
-      return index > 0 ? items[index - 1]!.url : url
+      const index = resolveGalleryIndex(items, selected)
+      return index > 0 ? items[index - 1]! : selected
     })
   }
   const goNext = () => {
-    setPreviewUrl((url) => {
+    setSelection((selected) => {
       const items = galleryRef.current
-      const index = resolveGalleryIndex(items, url)
-      return index < items.length - 1 ? items[index + 1]!.url : url
+      const index = resolveGalleryIndex(items, selected)
+      return index < items.length - 1 ? items[index + 1]! : selected
     })
   }
 
   // Close is a transition, not an unmount: recapture the card image's rect
   // (the canvas may have panned since open) and let the effect below play it.
-  const requestClose = () => {
+  const closePreview = (restoreFocus: boolean) => {
     if (closing) return
+    restorePreviewFocus.current = restoreFocus
+    modeAnimations.current.forEach((animation) => animation.cancel())
     const fresh = imageRef.current?.getBoundingClientRect()
     if (fresh && fresh.width && fresh.height) originRectRef.current = fresh
     setClosing(true)
   }
 
-  // Escape closes the lightbox.
+  const changeMode = (target: typeof editTarget) => {
+    if (!window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      modeRects.current = [overlayImgRef.current, railRef.current].flatMap((element) =>
+        element ? [{ element, rect: element.getBoundingClientRect() }] : [],
+      )
+    }
+    modeAnimations.current.forEach((animation) => animation.cancel())
+    setEditTarget(target)
+  }
+
+  const requestExit = (action: 'preview' | 'close', restoreFocus = false) => {
+    if (closing || discard) return
+    if (editing && !editor.submitting && !previewBusy && (editor.hasMask || editor.prompt.trim() || references.hasReferences)) {
+      setDiscard(action)
+    } else if (action === 'close') {
+      closePreview(restoreFocus)
+    } else {
+      changeMode(null)
+    }
+  }
+
+  const applyEdit = async (input: ImageInpaintSubmission) => {
+    if (!editTarget) return
+    const image = previewImageRef.current
+    const width = image?.naturalWidth || 0
+    const height = image?.naturalHeight || 0
+    const referenceAssetIds = references.hasReferences ? await references.prepare() : undefined
+    changeMode(null)
+    await editTarget.submit({ ...input, width, height, ...(referenceAssetIds ? { referenceAssetIds } : {}) })
+  }
+
+  useLayoutEffect(() => {
+    const positions = modeRects.current
+    modeRects.current = []
+    modeAnimations.current = positions.flatMap(({ element, rect: from }) => {
+      const to = element.getBoundingClientRect()
+      if (!element.animate || !to.width || !to.height || !from.width || !from.height) return []
+      return [element.animate([
+        { transformOrigin: 'top left', transform: `translate(${from.x - to.x}px, ${from.y - to.y}px) scale(${from.width / to.width}, ${from.height / to.height})` },
+        { transformOrigin: 'top left', transform: 'none' },
+      ], {
+        duration: editing ? 240 : 180,
+        easing: 'cubic-bezier(0.32, 0.72, 0, 1)',
+      })]
+    })
+  }, [editing])
+
   useEffect(() => {
-    if (!previewOpen || collection) return
+    if (!previewOpen || collection || discard || closing || actionsLocked) return
     const onKey = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') requestClose()
       if (event.key === 'ArrowLeft') goPrevious()
       if (event.key === 'ArrowRight') goNext()
     }
     document.addEventListener('keydown', onKey)
     return () => document.removeEventListener('keydown', onKey)
-  }, [previewOpen, closing, collection])
+  })
 
   // FLIP: on open, pin the lightbox image back onto the card image's rect,
   // then release it to its centered layout with a transform transition. The
@@ -200,8 +290,8 @@ export function ImageArea({
   // lays out at 0×0 until its resource decodes, so we wait frames for a
   // measurable rect instead of flashing the full-size image first.
   useLayoutEffect(() => {
-    if (!previewOpen) return
-    const el = overlayImgRef.current
+    if (!previewOpen || !previewPopup) return
+    const el = overlayImgRef.current ?? previewImageRef.current
     const origin = originRectRef.current
     if (!el || !origin || !origin.width || !origin.height) return
 
@@ -233,13 +323,13 @@ export function ImageArea({
     }
     start()
     return () => cancelAnimationFrame(frame)
-  }, [previewOpen])
+  }, [previewOpen, previewPopup])
 
   // Exit FLIP + fade: send the image back to the card rect, fade the
   // backdrop (style opacity on the overlay below), unmount after playing.
   useEffect(() => {
     if (!closing) return
-    const el = overlayImgRef.current
+    const el = overlayImgRef.current ?? previewImageRef.current
     const origin = originRectRef.current
     if (el && origin && origin.width && origin.height) {
       const target = el.getBoundingClientRect()
@@ -256,9 +346,25 @@ export function ImageArea({
     const timer = window.setTimeout(() => {
       setPreviewOpen(false)
       setClosing(false)
+      setEditTarget(null)
     }, 210)
     return () => clearTimeout(timer)
   }, [closing])
+
+  const previewImage = (
+    <img
+      ref={previewImageRef}
+      src={currentPreview.url}
+      alt={currentPreview.alt}
+      className={cn(
+        'pointer-events-auto max-h-[calc(100dvh-2rem)] max-w-[calc(100dvw-5.75rem)] rounded-md object-contain sm:max-h-[calc(100dvh-4rem)] sm:max-w-[calc(100dvw-8rem)]',
+        hasGallery && 'max-h-[calc(100dvh-6rem)] sm:max-w-[calc(100dvw-12.75rem)]',
+        editing && 'max-h-[calc(100dvh-10rem)] sm:max-h-[calc(100dvh-13rem)]',
+        editing && hasGallery && 'max-h-[calc(100dvh-14rem)]',
+      )}
+      draggable={previewEdit ? false : undefined}
+    />
+  )
 
   return (
     <div
@@ -296,30 +402,44 @@ export function ImageArea({
           className="nodrag image-hover-action absolute right-2 top-2"
           onClick={(event) => {
             event.stopPropagation()
-            openPreview()
+            openPreview(event.currentTarget)
           }}
         >
           <Expand />
         </ImageOverlayButton>
       )}
 
-      {previewOpen &&
-        imageUrl &&
-        createPortal(
-          // 预览是独立浮层:portal 只切断了 DOM,React 事件仍沿组件树冒泡,
-          // 点击遮罩/按钮会顺手触发卡片自己的 onClick(如画布选中镜头)。
-          <div
-            role="dialog"
+      {previewOpen && imageUrl && (
+        <Dialog
+          open
+          onOpenChange={(open, details) => {
+            if (open) return
+            details.cancel()
+            if (details.reason === 'escape-key' && !collection && !discard && !references.isOpen) requestExit('close', true)
+          }}
+        >
+          <DialogPortal>
+          <DialogPrimitive.Popup
+            ref={setPreviewPopup}
             aria-modal="true"
-            aria-label={t('media.imageArea.previewDialog', { alt: currentPreview.alt })}
+            aria-label={editing ? t('production.nodes.editImage') : t('media.imageArea.previewDialog', { alt: currentPreview.alt })}
             data-testid="image-preview-overlay"
+            finalFocus={() => restorePreviewFocus.current ? previewTrigger.current : false}
             className={cn(
-              'fixed inset-0 z-50 flex items-center justify-center p-4 transition-opacity duration-200 sm:p-8',
+              'fixed inset-0 z-50 flex items-center justify-center p-4 outline-none transition-opacity duration-200 sm:p-8',
               hasGallery && 'pb-20',
+              editing && 'pb-36 sm:pb-44',
+              editing && hasGallery && 'pb-52',
               !closing && 'animate-in fade-in',
             )}
             style={{ opacity: closing ? 0 : undefined }}
             onClick={(event) => event.stopPropagation()}
+            onKeyDownCapture={(event) => {
+              if (event.key !== 'Escape' || event.nativeEvent.isComposing || collection || discard || references.isOpen) return
+              event.preventDefault()
+              event.stopPropagation()
+              requestExit('close', true)
+            }}
           >
             {/* 关闭只由这一层遮罩负责:图片、工具条和左右切换都渲染在它之上,
                 所以落点即使不在按钮的可见圆内也只会命中按钮,不会误关预览。 */}
@@ -327,26 +447,48 @@ export function ImageArea({
               aria-hidden="true"
               data-testid="image-preview-backdrop"
               className="absolute inset-0 bg-black/80"
-              onClick={requestClose}
+              onClick={() => requestExit('close')}
             />
             {/* 布局留白由遮罩接收点击，只有图片和按钮接收自己的点击。 */}
             <div className="pointer-events-none relative z-10 flex max-h-full max-w-full items-start gap-3">
-              <img
-                ref={overlayImgRef}
-                src={currentPreview.url}
-                alt={currentPreview.alt}
-                className={cn(
-                  'pointer-events-auto max-h-[calc(100dvh-2rem)] max-w-[calc(100dvw-5.75rem)] rounded-md object-contain sm:max-h-[calc(100dvh-4rem)] sm:max-w-[calc(100dvw-8rem)]',
-                  // 窄屏把翻页放到底部，宽屏在两侧给翻页留出空间。
-                  hasGallery && 'max-h-[calc(100dvh-6rem)] sm:max-w-[calc(100dvw-12.75rem)]',
+              {previewEdit ? (
+                <div ref={overlayImgRef} className="pointer-events-auto relative min-w-0 origin-top-left rounded-md">
+                  {previewImage}
+                  {editing && (
+                    <ImageInpaintCanvas
+                      ref={editor.canvasRef}
+                      imageUrl={currentPreview.url}
+                      brushPercent={editor.brushPercent}
+                      disabled={editor.submitting || previewBusy || closing}
+                      onMaskChange={editor.setHasMask}
+                      className="rounded-md"
+                    />
+                  )}
+                  <ImageGenerationOverlay busy={previewBusy} status={previewBusy ? previewEdit.status : undefined} />
+                </div>
+              ) : previewImage}
+              <div ref={railRef} className="flex shrink-0 origin-top-left flex-col gap-2">
+                {(editing || submitPreviewEdit) && (
+                  <IconTooltipButton
+                    size="icon-xl"
+                    side="left"
+                    label={editing ? t('media.imageArea.returnToPreview') : t('production.nodes.editImage')}
+                    disabled={previewBusy || editor.submitting || closing}
+                    className={cn(previewControlClass, 'pointer-events-auto disabled:pointer-events-auto')}
+                    onClick={() => {
+                      if (editing) requestExit('preview')
+                      else if (submitPreviewEdit) changeMode({ image: currentPreview, submit: submitPreviewEdit })
+                    }}
+                  >
+                    {editing ? <ChevronLeft /> : <PencilSimple />}
+                  </IconTooltipButton>
                 )}
-              />
-              <div className="flex shrink-0 flex-col gap-2">
                 {source && (
                   <IconTooltipButton
                     size="icon-xl"
                     label={t('media.library.collect')}
-                    className={cn(previewControlClass, 'pointer-events-auto')}
+                    className={cn(previewControlClass, 'pointer-events-auto disabled:pointer-events-auto')}
+                    disabled={actionsLocked}
                     onClick={openCollection}
                   >
                     <BookmarkSimple />
@@ -357,10 +499,13 @@ export function ImageArea({
                   className={cn(
                     buttonVariants({ variant: 'ghost', size: 'icon-xl' }),
                     previewControlClass,
-                    'pointer-events-auto',
+                    'pointer-events-auto aria-disabled:opacity-50',
                   )}
                   href={currentPreview.url}
                   download
+                  aria-disabled={actionsLocked || undefined}
+                  tabIndex={actionsLocked ? -1 : undefined}
+                  onClick={actionsLocked ? (event) => event.preventDefault() : undefined}
                 >
                   <Download />
                 </IconTooltipLink>
@@ -368,7 +513,7 @@ export function ImageArea({
                   size="icon-xl"
                   label={t('media.imageArea.close')}
                   className={cn(previewControlClass, 'pointer-events-auto')}
-                  onClick={requestClose}
+                  onClick={(event) => requestExit('close', event.detail === 0)}
                 >
                   <X />
                 </IconTooltipButton>
@@ -379,7 +524,7 @@ export function ImageArea({
                 <IconTooltipButton
                   size="icon-xl"
                   label={t('media.imageArea.previous')}
-                  disabled={!canGoPrevious}
+                  disabled={!canGoPrevious || actionsLocked}
                   className={navButtonClass('left')}
                   onClick={(event) => {
                     event.stopPropagation()
@@ -391,7 +536,7 @@ export function ImageArea({
                 <IconTooltipButton
                   size="icon-xl"
                   label={t('media.imageArea.next')}
-                  disabled={!canGoNext}
+                  disabled={!canGoNext || actionsLocked}
                   className={navButtonClass('right')}
                   onClick={(event) => {
                     event.stopPropagation()
@@ -402,10 +547,45 @@ export function ImageArea({
                 </IconTooltipButton>
               </>
             )}
+            {editing && (
+              <ImageInpaintControls
+                id={editorId}
+                editor={editor}
+                disabled={editor.submitting || previewBusy || closing}
+                onApply={applyEdit}
+                onCancel={() => requestExit('preview')}
+                leadingAction={references.action}
+                attachments={references.attachments}
+                className={cn(
+                  'dark absolute inset-x-4 bottom-4 z-20 mx-auto mt-0 max-w-xl motion-safe:animate-in motion-safe:slide-in-from-bottom-1.5 motion-safe:fade-in motion-safe:duration-180 sm:bottom-8 sm:-translate-x-[1.875rem]',
+                  hasGallery && 'bottom-20',
+                )}
+                preview
+              />
+            )}
             {collection && <CollectMediaDialog collection={collection} onClose={() => setCollection(null)} />}
-          </div>,
-          document.body,
-        )}
+            <AlertDialog open={discard !== null} onOpenChange={(open) => { if (!open) setDiscard(null) }}>
+              <AlertDialogContent>
+                <AlertDialogHeader>
+                  <AlertDialogTitle>{t('media.imageArea.discardEdit')}</AlertDialogTitle>
+                  <AlertDialogDescription>{t('media.imageArea.discardEditDetail')}</AlertDialogDescription>
+                </AlertDialogHeader>
+                <AlertDialogFooter>
+                  <AlertDialogCancel>{t('common.cancel')}</AlertDialogCancel>
+                  <AlertDialogAction onClick={(event) => {
+                    setDiscard(null)
+                    if (discard === 'close') closePreview(event.detail === 0)
+                    else changeMode(null)
+                  }}>
+                    {t('media.imageArea.discardEdit')}
+                  </AlertDialogAction>
+                </AlertDialogFooter>
+              </AlertDialogContent>
+            </AlertDialog>
+          </DialogPrimitive.Popup>
+          </DialogPortal>
+        </Dialog>
+      )}
     </div>
   )
 }

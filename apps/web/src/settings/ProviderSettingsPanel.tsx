@@ -35,9 +35,8 @@ import { cn } from '@/lib/utils'
 import { MagpieCatalogPicker } from './MagpieCatalogPicker.js'
 import { DefaultModelPicker, ProviderModelList } from './ModelSettingsControls.js'
 import { ModelCatalogRefresh, ProviderModelTools } from './ProviderModelTools.js'
-import { LibTVAuthorization, type useLibTVAuthorization } from './LibTVAuthorization.js'
 import type { CustomProviderModel, CustomProviderProtocol, ModelSelection, ProviderModuleKey, ProviderSettingsResponse, ProviderSettingsView } from './api.js'
-import { canUseProvider, hasLibTVConnection, isCanvasUuid, MASKED_KEY, newCustomProviderDraft, providerModels, registerModel, type Draft, type DraftProvider } from './provider-draft.js'
+import { canUseProvider, MASKED_KEY, newCustomProviderDraft, providerModels, registerModel, type Draft, type DraftProvider } from './provider-draft.js'
 
 const fieldClass = 'flex min-w-0 flex-col gap-2 text-sm font-medium'
 const hintClass = 'text-xs font-normal leading-relaxed text-muted-foreground'
@@ -540,12 +539,11 @@ function SupplierModelTable({ label, rows, onCheckedChange, showModule = true, d
   )
 }
 
-function SupplierConnectionFields({ connection, supplierLabel, multiple, onChange, libtvControl }: {
+function SupplierConnectionFields({ connection, supplierLabel, multiple, onChange }: {
   connection: ProviderConnection
   supplierLabel: string
   multiple: boolean
   onChange: (connection: ProviderConnection, patch: Partial<DraftProvider>) => void
-  libtvControl?: ReactNode
 }) {
   const { t } = useTranslation()
   const { provider, local, moduleKey } = connection
@@ -567,7 +565,7 @@ function SupplierConnectionFields({ connection, supplierLabel, multiple, onChang
   return (
     <section className="space-y-3 rounded-lg border border-border/70 bg-card p-3.5">
       {multiple && <h3 className="text-sm font-medium">{moduleLabel}</h3>}
-      {provider.id === 'libtv' ? libtvControl : <div className={fieldClass}>
+      <div className={fieldClass}>
         <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
           <span>API Key</span>
           {provider.envKey && <code className="text-xs font-normal break-all text-muted-foreground">{provider.envKey}</code>}
@@ -586,38 +584,26 @@ function SupplierConnectionFields({ connection, supplierLabel, multiple, onChang
         />
         {provider.id === 'higgsfield' && <span className={hintClass}>{t('settings.fields.higgsfieldKeyHint')}</span>}
         <span className={hintClass}>{t('settings.provider.keyNote')}</span>
-      </div>}
-      {provider.id === 'libtv' ? (
-        <label className={fieldClass}>
-          LibTV Canvas UUID
-          <Input
-            value={local.projectId ?? ''}
-            placeholder="LIBTV_PROJECT_ID"
-            onChange={(event) => updateConnection({ projectId: event.target.value })}
-          />
-        </label>
-      ) : (
-        <label className={fieldClass}>
-          {baseUrlLabel}
-          <Input
-            aria-label={baseUrlLabel}
-            value={local.baseUrl}
-            placeholder={provider.defaultBaseUrl ?? 'https://...'}
-            onChange={(event) => updateConnection({ baseUrl: event.target.value })}
-          />
-        </label>
-      )}
+      </div>
+      <label className={fieldClass}>
+        {baseUrlLabel}
+        <Input
+          aria-label={baseUrlLabel}
+          value={local.baseUrl}
+          placeholder={provider.defaultBaseUrl ?? 'https://...'}
+          onChange={(event) => updateConnection({ baseUrl: event.target.value })}
+        />
+      </label>
     </section>
   )
 }
 
-function SupplierConfigDialog({ supplier, open, onOpenChange, onChange, saveFeedback, libtvControl }: {
+function SupplierConfigDialog({ supplier, open, onOpenChange, onChange, saveFeedback }: {
   supplier: MediaSupplierGroup
   open: boolean
   onOpenChange: (open: boolean) => void
   onChange: (connection: ProviderConnection, patch: Partial<DraftProvider>) => void
   saveFeedback: ReactNode
-  libtvControl: ReactNode
 }) {
   const { t } = useTranslation()
   const first = supplier.connections[0]!
@@ -643,7 +629,6 @@ function SupplierConfigDialog({ supplier, open, onOpenChange, onChange, saveFeed
               supplierLabel={supplier.label}
               multiple={!shared}
               onChange={onChange}
-              libtvControl={libtvControl}
             />
           ))}
         </div>
@@ -656,13 +641,12 @@ function SupplierConfigDialog({ supplier, open, onOpenChange, onChange, saveFeed
   )
 }
 
-function MediaSupplierCard({ supplier, defaultExpanded, onChange, onRemove, saveFeedback, libtvControl }: {
+function MediaSupplierCard({ supplier, defaultExpanded, onChange, onRemove, saveFeedback }: {
   supplier: MediaSupplierGroup
   defaultExpanded: boolean
   onChange: (connection: ProviderConnection, patch: Partial<DraftProvider>) => void
   onRemove: () => void
   saveFeedback: ReactNode
-  libtvControl: ReactNode
 }) {
   const { t } = useTranslation()
   const bodyId = useId()
@@ -714,8 +698,7 @@ function MediaSupplierCard({ supplier, defaultExpanded, onChange, onRemove, save
                 (status === 'disabled' || status === 'keyConfigured') && 'bg-muted-foreground/60',
               )} />
               <span className="max-sm:sr-only">
-                {t(status === 'keyConfigured' && supplier.connections.some(({ provider }) => provider.oauthConnected)
-                  ? 'settings.libtv.connected' : `settings.provider.status.${status}`)}
+                {t(`settings.provider.status.${status}`)}
               </span>
             </span>
             <span aria-hidden="true" className="grid size-8 shrink-0 place-items-center rounded-lg border border-border/70 text-muted-foreground group-hover/supplier:text-foreground">
@@ -754,7 +737,6 @@ function MediaSupplierCard({ supplier, defaultExpanded, onChange, onRemove, save
         onOpenChange={setConfigOpen}
         onChange={onChange}
         saveFeedback={saveFeedback}
-        libtvControl={libtvControl}
       />
       <AlertDialog open={deleteOpen} onOpenChange={setDeleteOpen}>
         <AlertDialogContent>
@@ -1032,11 +1014,10 @@ function LanguageProviderCard({ connection, defaultExpanded, isDefaultProvider, 
   )
 }
 
-function AddMediaProviderDialog({ suppliers, available, onAdd, libtvControl }: {
+function AddMediaProviderDialog({ suppliers, available, onAdd }: {
   suppliers: MediaSupplierGroup[]
   available: MediaSupplierGroup[]
   onAdd: (supplierId: string, updates: MediaProviderUpdate[]) => void
-  libtvControl: ReactNode
 }) {
   const { t } = useTranslation()
   const [open, setOpen] = useState(false)
@@ -1047,10 +1028,7 @@ function AddMediaProviderDialog({ suppliers, available, onAdd, libtvControl }: {
   const [selected, setSelected] = useState<Set<string>>(new Set())
   const supplier = suppliers.find(({ id }) => id === supplierId)
   const choices = supplier ? supplierModelRows(supplier) : []
-  const isLibTV = supplier?.id === 'libtv'
-  const connectionReady = isLibTV
-    ? isCanvasUuid(endpoint.trim()) && supplier.connections.some(({ provider }) => hasLibTVConnection(provider))
-    : endpoint.trim() && credential.trim()
+  const connectionReady = endpoint.trim() && credential.trim()
 
   function reset() {
     setStep('connection')
@@ -1065,9 +1043,7 @@ function AddMediaProviderDialog({ suppliers, available, onAdd, libtvControl }: {
     if (!next) return
     const first = next.connections[0]!
     setSupplierId(id)
-    setEndpoint(id === 'libtv'
-      ? first.local.projectId ?? ''
-      : first.local.baseUrl || first.provider.baseUrl || first.provider.defaultBaseUrl || '')
+    setEndpoint(first.local.baseUrl || first.provider.baseUrl || first.provider.defaultBaseUrl || '')
     setCredential('')
     setSelected(new Set())
   }
@@ -1085,8 +1061,10 @@ function AddMediaProviderDialog({ suppliers, available, onAdd, libtvControl }: {
         patch: {
           added: true,
           enabled: true,
-          ...(!isLibTV ? { apiKey: credential, keyDirty: true, keyMasked: false } : {}),
-          ...(isLibTV ? { projectId: endpoint.trim() } : { baseUrl: endpoint.trim() }),
+          apiKey: credential,
+          keyDirty: true,
+          keyMasked: false,
+          baseUrl: endpoint.trim(),
           model: preferred,
           disabledModels: all.filter(({ key }) => !selected.has(key)).map(({ model }) => model.id),
         },
@@ -1142,14 +1120,14 @@ function AddMediaProviderDialog({ suppliers, available, onAdd, libtvControl }: {
               {supplier && (
                 <>
                   <label className={fieldClass}>
-                    {isLibTV ? 'LibTV Canvas UUID' : 'Base URL'}
+                    Base URL
                     <Input
-                      aria-label={isLibTV ? 'LibTV Canvas UUID' : 'Base URL'}
+                      aria-label="Base URL"
                       value={endpoint}
                       onChange={(event) => setEndpoint(event.target.value)}
                     />
                   </label>
-                  {isLibTV ? libtvControl : <label className={fieldClass}>
+                  <label className={fieldClass}>
                     API Key
                     <SecretInput
                       label={supplier.label}
@@ -1157,7 +1135,7 @@ function AddMediaProviderDialog({ suppliers, available, onAdd, libtvControl }: {
                       onValueChange={setCredential}
                     />
                     {supplier.id === 'higgsfield' && <span className={hintClass}>{t('settings.fields.higgsfieldKeyHint')}</span>}
-                  </label>}
+                  </label>
                 </>
               )}
             </div>
@@ -1200,12 +1178,11 @@ function AddMediaProviderDialog({ suppliers, available, onAdd, libtvControl }: {
   )
 }
 
-export function ProviderSettingsPanel({ view, draft, onChange, saveFeedback, libtvAuthorization }: {
+export function ProviderSettingsPanel({ view, draft, onChange, saveFeedback }: {
   view: ProviderSettingsResponse
   draft: Draft
   onChange: (update: (draft: Draft) => Draft) => void
   saveFeedback: ReactNode
-  libtvAuthorization: ReturnType<typeof useLibTVAuthorization>
 }) {
   const { t } = useTranslation()
   const publishId = useId()
@@ -1234,14 +1211,6 @@ export function ProviderSettingsPanel({ view, draft, onChange, saveFeedback, lib
     }
   }
   const media = MEDIA_MODULES.flatMap(connections)
-  const libtv = media.find(({ provider }) => provider.id === 'libtv')?.provider
-  const libtvControl = libtv && (
-    <LibTVAuthorization
-      connection={libtvAuthorization}
-      connected={libtv.oauthConnected === true}
-      managed={libtv.authMode === 'token' && libtv.keySource === 'env'}
-    />
-  )
   const listed = ({ provider, local }: ProviderConnection) => provider.added || local.added
   const available = (connection: ProviderConnection) => !listed(connection)
   const supplierFor = (provider: ProviderSettingsView) => {
@@ -1367,7 +1336,7 @@ export function ProviderSettingsPanel({ view, draft, onChange, saveFeedback, lib
         <section aria-labelledby={mediaSuppliersId} className="space-y-2">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <h4 id={mediaSuppliersId} className="text-sm font-semibold">{providersLabel}</h4>
-            <AddMediaProviderDialog suppliers={mediaCatalog} available={availableMediaSuppliers} onAdd={addMediaSupplier} libtvControl={libtvControl} />
+            <AddMediaProviderDialog suppliers={mediaCatalog} available={availableMediaSuppliers} onAdd={addMediaSupplier} />
           </div>
           {mediaSuppliers.length ? (
             <div className="divide-y divide-border/60 border-y border-border/60">
@@ -1381,7 +1350,6 @@ export function ProviderSettingsPanel({ view, draft, onChange, saveFeedback, lib
                     supplier.connections.map((connection) => ({ connection, patch: { added: false } })),
                   )}
                   saveFeedback={saveFeedback}
-                  libtvControl={libtvControl}
                 />
               ))}
             </div>

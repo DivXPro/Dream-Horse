@@ -1,5 +1,6 @@
 import '@testing-library/jest-dom/vitest'
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import { afterEach, expect, test, vi } from 'vitest'
 import { updateCharacterLook } from '../src/entities/character-look.js'
 import { AppRuntimeContext } from '../src/runtime.js'
@@ -54,6 +55,14 @@ function mockObjectUrls() {
   })
 }
 
+async function selectLocalReferences(editor: HTMLElement, files: File[]) {
+  fireEvent.click(within(editor).getByRole('button', { name: '添加参考图' }))
+  const picker = within(await screen.findByRole('dialog', { name: '添加参考图' }))
+  fireEvent.click(picker.getByRole('button', { name: '本地上传' }))
+  fireEvent.change(picker.getByLabelText('选择本地图片', { selector: 'input' }), { target: { files } })
+  return picker
+}
+
 const views = { character: CharactersView, set: SetsView, prop: PropsView }
 test.each([
   ['角色形象图', 'character', 'character_001', [], 'avatar', 'character_avatar', 'avatarAssetId', undefined],
@@ -84,6 +93,45 @@ test.each([
     refId: lookAssetRole ? 'character_001:styling' : entityId,
     binding: { entity, entityId, field, expectedAssetId: assetId, ...(lookAssetRole ? { lookAssetRole } : {}) },
   }))
+})
+
+test('mouse close does not return focus to the card action', async () => {
+  vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null)
+  const user = userEvent.setup()
+  renderResource(PropsView)
+  const card = within(screen.getByTestId('entity-card-prop_001'))
+  const action = await card.findByRole('button', { name: '局部重绘' })
+  await waitFor(() => expect(action).toBeEnabled())
+
+  await user.click(action)
+  const editor = await screen.findByRole('dialog', { name: '局部重绘' })
+  expect(action).not.toHaveFocus()
+
+  await user.click(within(editor).getByRole('button', { name: '退出局部重绘' }))
+  await waitFor(() => expect(editor).not.toBeInTheDocument())
+  expect(action).not.toHaveFocus()
+})
+
+test('keyboard close returns focus to the card action', async () => {
+  vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null)
+  const user = userEvent.setup()
+  renderResource(PropsView)
+  const card = within(screen.getByTestId('entity-card-prop_001'))
+  const action = await card.findByRole('button', { name: '局部重绘' })
+  await waitFor(() => expect(action).toBeEnabled())
+
+  act(() => action.focus())
+  await user.keyboard('{Enter}')
+  const editor = await screen.findByRole('dialog', { name: '局部重绘' })
+  expect(action).not.toHaveFocus()
+
+  await user.keyboard('{Escape}')
+  await waitFor(() => expect(editor).not.toBeInTheDocument())
+  expect(action).toHaveFocus()
+  await act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 200))
+  })
+  expect(await screen.findByRole('tooltip')).toHaveTextContent('局部重绘')
 })
 
 test('图片模型不支持蒙版时，道具卡片的重绘按钮不可用', async () => {
@@ -139,14 +187,15 @@ test('道具重绘保留原图和蒙版，按顺序附上未移除的参考图',
   expect(addReference.textContent).toBe('')
   expect(addReference.parentElement?.firstElementChild).toBe(addReference)
   expect(addReference.parentElement).toContainElement(within(editor).getByRole('slider', { name: '笔刷大小' }))
-  const referenceInput = within(editor).getByLabelText('添加参考图', { selector: 'input' })
-  fireEvent.change(referenceInput, { target: { files: [first, removed, last] } })
-  expect(addReference).toBeDisabled()
+  const picker = await selectLocalReferences(editor, [first, removed, last])
+  expect(picker.getByRole('button', { name: '选择本地图片' })).toBeDisabled()
+  expect(picker.queryByText(last.name)).not.toBeInTheDocument()
+  fireEvent.click(picker.getByRole('button', { name: '添加 2 张' }))
   expect(await within(editor).findByRole('img', { name: first.name })).toHaveAttribute('src', `blob:${first.name}`)
   expect(within(editor).queryByRole('img', { name: last.name })).not.toBeInTheDocument()
   fireEvent.click(within(editor).getByRole('button', { name: '移除参考图「旧表盘.jpg」' }))
-  expect(addReference).toBeEnabled()
-  fireEvent.change(referenceInput, { target: { files: [last] } })
+  const reopened = await selectLocalReferences(editor, [last])
+  fireEvent.click(reopened.getByRole('button', { name: '添加 2 张' }))
   expect(upload).not.toHaveBeenCalled()
   const source = within(editor).getByTestId('inpaint-source-image')
   Object.defineProperties(source, { naturalWidth: { value: 800 }, naturalHeight: { value: 500 } })
@@ -185,7 +234,8 @@ test('参考图部分上传失败后可重试，已上传的图片直接复用',
   await waitFor(() => expect(action).toBeEnabled())
   fireEvent.click(action)
   const editor = await screen.findByRole('dialog', { name: '局部重绘' })
-  fireEvent.change(within(editor).getByLabelText('添加参考图', { selector: 'input' }), { target: { files: [first, second] } })
+  const picker = await selectLocalReferences(editor, [first, second])
+  fireEvent.click(picker.getByRole('button', { name: '添加 2 张' }))
   const prompt = within(editor).getByRole('textbox', { name: '局部重绘提示词' })
   fireEvent.change(prompt, { target: { value: '按参考图调整表盘' } })
   const apply = within(editor).getByRole('button', { name: '应用局部重绘' })

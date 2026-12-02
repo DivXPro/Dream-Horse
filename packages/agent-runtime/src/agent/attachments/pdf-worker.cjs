@@ -62,8 +62,8 @@ async function run() {
   const loading = getDocument({
     data: bytes,
     disableFontFace: true,
-    standardFontDataUrl: join(pdfjsRoot, 'standard_fonts') + sep,
-    wasmUrl: join(pdfjsRoot, 'wasm') + sep,
+    standardFontDataUrl: `${join(pdfjsRoot, 'standard_fonts').replaceAll(sep, '/')}/`,
+    wasmUrl: `${join(pdfjsRoot, 'wasm').replaceAll(sep, '/')}/`,
   })
   try {
     const document = await loading.promise

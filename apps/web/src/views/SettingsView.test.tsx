@@ -140,7 +140,6 @@ function applyMediaPatch(module: ProviderModuleView, patch: ProviderModuleInput 
       added: override?.added ?? provider.added,
       enabled: override?.enabled ?? provider.enabled,
       baseUrl: override?.baseUrl === undefined ? provider.baseUrl : override.baseUrl ?? provider.defaultBaseUrl,
-      ...(override?.projectId !== undefined ? { projectId: override.projectId } : {}),
     }, override)
   })
   const modelDefaults = { ...module.modelDefaults }
@@ -178,30 +177,6 @@ function mockFetch(
         status: 200,
         headers: { 'content-type': 'application/json' },
       })
-    }
-    if (String(url).endsWith('/settings/providers/libtv/authorize')) {
-      current = {
-        ...current,
-        modules: Object.fromEntries(Object.entries(current.modules).map(([key, module]) => [key, {
-          ...module,
-          providers: module.providers.map((provider) => provider.id === 'libtv'
-            ? { ...provider, hasKey: true, keySource: 'env' as const, oauthConnected: true, authMode: 'oauth' as const }
-            : provider),
-        }])) as ProviderSettingsResponse['modules'],
-      }
-      return Response.json({ authorizeUrl: 'https://mcp.liblib.tv/authorize?state=test', expiresAt: Date.now() + 600_000 })
-    }
-    if (String(url).endsWith('/settings/providers/libtv/connection') && init?.method === 'DELETE') {
-      current = {
-        ...current,
-        modules: Object.fromEntries(Object.entries(current.modules).map(([key, module]) => [key, {
-          ...module,
-          providers: module.providers.map((provider) => provider.id === 'libtv'
-            ? { ...provider, hasKey: false, keySource: 'none' as const, oauthConnected: false, authMode: 'oauth' as const }
-            : provider),
-        }])) as ProviderSettingsResponse['modules'],
-      }
-      return Response.json(current)
     }
     if ((init?.method ?? 'GET') === 'PUT') {
       const body = JSON.parse(String(init?.body)) as ProviderSettingsInput
@@ -398,71 +373,6 @@ describe('SettingsView', () => {
     expect(within(supplier).getByRole('button', { name: '火山引擎' })).toHaveAttribute('aria-expanded', 'true')
     expect(within(supplier).getByRole('switch', { name: '启用 Seedream Image' })).toBeChecked()
     expect(within(supplier).getByRole('switch', { name: '启用 Seedance Video' })).toBeChecked()
-  })
-
-  test('adds Seedream and MAGI-2 under one LibTV OAuth connection and canvas UUID', async () => {
-    const user = userEvent.setup()
-    const open = vi.spyOn(window, 'open').mockReturnValue(null)
-    const initial = fixture()
-    const uuid = '95336c8227484b99a408e3a32341c9ff'
-    const libtv = {
-      ...initial.modules.videoGen.providers[0]!,
-      id: 'libtv',
-      label: 'LibTV',
-      supplier: { id: 'libtv', label: 'LibTV' },
-      envKey: 'LIBTV_ACCESS_TOKEN',
-      added: false,
-      hasKey: false,
-      keySource: 'none' as const,
-      oauthConnected: false,
-      effectiveEnabled: false,
-      projectId: null,
-      model: 'magi-2',
-      models: [{ id: 'magi-2', label: 'MAGI-2', enabled: true }],
-    }
-    initial.modules.videoGen.providers.push(libtv)
-    initial.modules.imageGen.providers.push({
-      ...libtv,
-      model: 'doubao-seedream-5-5',
-      models: [{ id: 'doubao-seedream-5-5', label: 'Seedream 5.5', enabled: true }],
-    })
-    const { puts, fetchFn } = mockFetch(initial)
-    render(<SettingsView />)
-    openModelSettings()
-
-    const media = await screen.findByRole('region', { name: '图像与视频生成' })
-    await user.click(within(media).getByRole('button', { name: '添加供应商' }))
-    const dialog = await screen.findByRole('dialog', { name: '添加供应商' })
-    await user.click(within(dialog).getByRole('combobox', { name: '供应商' }))
-    await user.click(await screen.findByRole('option', { name: 'LibTV' }))
-    const next = within(dialog).getByRole('button', { name: '下一步' })
-    expect(next).toBeDisabled()
-    expect(within(dialog).queryByText('OAuth Access Token')).not.toBeInTheDocument()
-    await user.click(within(dialog).getByRole('button', { name: '授权 LibTV' }))
-    await within(dialog).findByText('LibTV 已授权')
-    expect(open).toHaveBeenCalledWith('https://mcp.liblib.tv/authorize?state=test', '_blank', 'noopener,noreferrer')
-    await user.type(within(dialog).getByRole('textbox', { name: 'LibTV Canvas UUID' }), uuid)
-    expect(next).toBeEnabled()
-    await user.click(next)
-    await user.click(within(dialog).getByRole('switch', { name: '启用 Seedream 5.5' }))
-    await user.click(within(dialog).getByRole('switch', { name: '启用 MAGI-2' }))
-    await user.click(within(dialog).getByRole('button', { name: '添加供应商' }))
-
-    await waitFor(() => expect(puts[0]).toEqual({
-      imageGen: { providers: { libtv: { added: true, projectId: uuid } } },
-      videoGen: { providers: { libtv: { added: true, projectId: uuid } } },
-    }))
-    const supplier = await screen.findByRole('group', { name: 'LibTV' })
-    await user.click(within(supplier).getByRole('button', { name: 'LibTV 操作' }))
-    await user.click(await screen.findByRole('menuitem', { name: '配置' }))
-    const editor = await screen.findByRole('dialog', { name: 'LibTV' })
-    expect(within(editor).getByText('LibTV 已授权')).toBeInTheDocument()
-    expect(within(editor).getByRole('textbox', { name: 'LibTV Canvas UUID' })).toHaveValue(uuid)
-    await user.click(within(editor).getByRole('button', { name: '断开连接' }))
-    expect(await within(editor).findByRole('button', { name: '授权 LibTV' })).toBeEnabled()
-    expect(fetchFn).toHaveBeenCalledWith('/api/settings/providers/libtv/connection', { method: 'DELETE' })
-    expect(within(editor).getByRole('textbox', { name: 'LibTV Canvas UUID' })).toHaveValue(uuid)
-    open.mockRestore()
   })
 
   test('exposes a previously unconfigured model under its existing media supplier', async () => {

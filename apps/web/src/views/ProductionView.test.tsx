@@ -899,6 +899,35 @@ test('storyboard inpaint uses the shot model and its reference limit', async () 
   }))
 })
 
+test('storyboard inpaint submits a nearby project image after the original without uploading it', async () => {
+  const { session, entityStore } = makeWorld()
+  const shot = session.getShotsByScene('scene_001' as SceneId)[0]!
+  session.upsertShot({ ...shot, assetId: 'asset_source' })
+  session.upsertShot({
+    ...shot, id: createId('shot') as Shot['id'], order: 1,
+    description: '码头近景', assetId: 'asset_neighbor',
+  })
+  const api = fakeApi(() => [], VIDEO_PROVIDERS, 3, () => [], true)
+  const upload = vi.fn(async () => ({ assetId: 'asset_upload' }))
+  renderView(session, entityStore, { ...api, upload }, undefined, (
+    <StoryboardCanvasView episodeId={shot.episodeId} sceneId={shot.sceneId} focusShotId={shot.id} onSceneChange={() => {}} />
+  ))
+
+  const card = await screen.findByTestId(`canvas-card-${shot.id}`)
+  fireEvent.click(await within(card).findByRole('button', { name: '局部重绘' }))
+  fireEvent.change(screen.getByRole('textbox', { name: '局部重绘提示词' }), { target: { value: '跟随邻镜用光' } })
+  fireEvent.click(screen.getByRole('button', { name: '添加参考图' }))
+  const picker = await screen.findByRole('dialog', { name: '添加参考图' })
+  fireEvent.click(within(picker).getByRole('button', { name: /^镜头.*2/ }))
+  fireEvent.click(within(picker).getByRole('button', { name: '添加 1 张' }))
+  expect(screen.getByRole('textbox', { name: '局部重绘提示词' })).toHaveValue('跟随邻镜用光')
+  fireEvent.click(screen.getByRole('button', { name: '应用局部重绘' }))
+  await waitFor(() => expect(api.calls.find((call) => call.url.endsWith('/image-gen/jobs'))?.body).toMatchObject({
+    prompt: '跟随邻镜用光', referenceAssetIds: ['asset_source', 'asset_neighbor'],
+  }))
+  expect(upload).not.toHaveBeenCalled()
+})
+
 const addRoll = (
   session: DramaSession,
   over: Partial<ProductionRoll> & Pick<ProductionRoll, 'sceneId'>,
@@ -3993,6 +4022,7 @@ describe('ProductionView 开拍链路(按卷)', () => {
   })
 
   test('成片可通过放大按钮或双击进入预览,点遮罩或按 Escape 关闭', async () => {
+    const user = userEvent.setup()
     const { session, entityStore, roll } = shootableWorld()
     upsertProductionShot(session, { rollId: roll.id, durationMs: 5000, imageAssetId: 'asset_sb_1' })
     const done = sceneJob({})
@@ -4003,7 +4033,7 @@ describe('ProductionView 开拍链路(按卷)', () => {
     const toolbar = within(shoot).getByRole('toolbar', { name: '节点操作' })
     const expand = within(toolbar).getByTestId(`flow-video-expand-${roll.id}`)
     expect(expand).toHaveAttribute('aria-label', '放大播放')
-    fireEvent.click(expand)
+    await user.click(expand)
 
     const overlay = await screen.findByTestId('video-preview-overlay')
     expect(overlay).toHaveAttribute('role', 'dialog')
@@ -4017,6 +4047,13 @@ describe('ProductionView 开拍链路(按卷)', () => {
     await waitFor(() => {
       expect(screen.queryByTestId('video-preview-overlay')).not.toBeInTheDocument()
     })
+    expect(expand).toHaveFocus()
+
+    await user.keyboard('{Enter}')
+    const reopened = await screen.findByTestId('video-preview-overlay')
+    await user.click(within(reopened).getByRole('button', { name: '关闭预览' }))
+    await waitFor(() => expect(reopened).not.toBeInTheDocument())
+    expect(expand).not.toHaveFocus()
 
     const inlineVideo = within(shoot).getByTestId(`flow-video-${roll.id}`) as HTMLVideoElement
     expect(inlineVideo).not.toHaveClass('cursor-zoom-in')
@@ -4878,6 +4915,35 @@ describe('ProductionView 图片节点', () => {
     fireEvent.click(within(editor).getByTestId('production-image-editor-close'))
     await waitFor(() => expect(screen.queryByTestId('production-image-editor')).not.toBeInTheDocument())
     expect(session.getProductionRoll(roll.id)?.imageNodes?.[0]?.editor?.width).toBe(600)
+  })
+
+  test('分层图片编辑器只在键盘退出后恢复按钮焦点', async () => {
+    const user = userEvent.setup()
+    const { session, entityStore } = makeWorld()
+    const composite = imageNode('pimage_focus', {
+      kind: 'composite',
+      imageAssetId: 'asset_composite',
+      editor: { version: 1, width: 1200, height: 800, sourceAssetId: 'asset_source', layers: [] },
+    })
+    addRoll(session, { sceneId: 'scene_001' as SceneId, imageNodes: [composite] })
+    renderView(session, entityStore, fakeApi(() => []))
+    const card = await screen.findByTestId('flow-image-node-pimage_focus')
+    fireEvent.mouseEnter(card)
+    const trigger = within(card).getByTestId('image-edit-pimage_focus')
+
+    await user.click(trigger)
+    const editor = await screen.findByTestId('production-image-editor')
+    await user.click(within(editor).getByTestId('production-image-editor-close'))
+    await waitFor(() => expect(editor).not.toBeInTheDocument())
+    expect(trigger).not.toHaveFocus()
+
+    fireEvent.mouseEnter(card)
+    act(() => trigger.focus())
+    await user.keyboard('{Enter}')
+    const keyboardEditor = await screen.findByTestId('production-image-editor')
+    await user.keyboard('{Escape}')
+    await waitFor(() => expect(keyboardEditor).not.toBeInTheDocument())
+    expect(trigger).toHaveFocus()
   })
 
   test('图片编辑器支持比例缩放与 Shift+1 适应画布', async () => {
@@ -6324,6 +6390,43 @@ describe('ProductionView 图片节点', () => {
     ])
   })
 
+  test('制片局部重绘关闭选图弹窗后保留草稿，并提交连入的参考图', async () => {
+    const { session, entityStore } = makeWorld()
+    addRoll(session, {
+      sceneId: 'scene_001' as SceneId,
+      imageNodes: [
+        imageNode('pimage_1', { imageAssetId: 'asset_old', referenceNodeIds: ['image:pimage_2'] }),
+        imageNode('pimage_2', { name: '布光照片', imageAssetId: 'asset_lighting' }),
+      ],
+    })
+    const api = fakeApi(() => [], VIDEO_PROVIDERS, 3, () => [], true)
+    renderView(session, entityStore, api)
+    const node = await screen.findByTestId('flow-image-node-pimage_1')
+    fireEvent.mouseEnter(node)
+    const inpaint = within(node).getByRole('button', { name: '局部重绘' })
+    await waitFor(() => expect(inpaint).toBeEnabled())
+    fireEvent.click(inpaint)
+    const prompt = within(node).getByRole('textbox', { name: '局部重绘提示词' })
+    fireEvent.change(prompt, { target: { value: '按布光照片修改光线' } })
+
+    const openPicker = async () => {
+      fireEvent.click(within(node).getByRole('button', { name: '添加参考图' }))
+      return within(await screen.findByRole('dialog', { name: '添加参考图' }))
+    }
+    let picker = await openPicker()
+    fireEvent.click(picker.getByRole('button', { name: '布光照片' }))
+    fireEvent.click(picker.getByRole('button', { name: '取消' }))
+    expect(prompt).toHaveValue('按布光照片修改光线')
+    picker = await openPicker()
+    expect(picker.getByRole('button', { name: '布光照片' })).toHaveAttribute('aria-pressed', 'false')
+    fireEvent.click(picker.getByRole('button', { name: '布光照片' }))
+    fireEvent.click(picker.getByRole('button', { name: '添加 1 张' }))
+    fireEvent.click(within(node).getByRole('button', { name: '应用局部重绘' }))
+    await waitFor(() => expect(api.calls.find((call) => call.url.endsWith('/image-gen/jobs'))?.body).toMatchObject({
+      referenceAssetIds: ['asset_old', 'asset_lighting'],
+    }))
+  })
+
   test('局部重绘聚焦图片，按 Escape 或点击遮罩退出', async () => {
     const { session, entityStore } = makeWorld()
     addRoll(session, {
@@ -6451,6 +6554,7 @@ describe('ProductionView 图片节点', () => {
   })
 
   test('文本工具栏打开大编辑器并同步回原节点', async () => {
+    const user = userEvent.setup()
     const { session, entityStore } = makeWorld()
     const roll = addRoll(session, {
       sceneId: 'scene_001' as SceneId,
@@ -6467,7 +6571,8 @@ describe('ProductionView 图片节点', () => {
     const node = await screen.findByTestId('flow-text-node-ptext_1')
     fireEvent.mouseEnter(node)
     const toolbar = within(node).getByTestId('flow-text-node-ptext_1-toolbar')
-    fireEvent.click(within(toolbar).getByTestId('text-expand-ptext_1'))
+    const expand = within(toolbar).getByTestId('text-expand-ptext_1')
+    await user.click(expand)
 
     const dialog = screen.getByRole('dialog', { name: '镜头说明' })
     const editor = within(dialog).getByRole('textbox', { name: '文本内容' })
@@ -6476,8 +6581,15 @@ describe('ProductionView 图片节点', () => {
     fireEvent.change(editor, { target: { value: '更新后的文本' } })
     fireEvent.keyDown(editor, { key: 'Escape' })
     await waitFor(() => expect(dialog).not.toBeInTheDocument())
+    expect(expand).toHaveFocus()
     expect(within(node).getByTestId('text-node-content-ptext_1')).toHaveValue('更新后的文本')
     expect(session.getProductionRoll(roll.id)?.textNodes?.[0]?.text).toBe('更新后的文本')
+
+    await user.keyboard('{Enter}')
+    const reopened = screen.getByRole('dialog', { name: '镜头说明' })
+    await user.click(within(reopened).getByRole('button', { name: '关闭预览' }))
+    await waitFor(() => expect(reopened).not.toBeInTheDocument())
+    expect(expand).not.toHaveFocus()
   })
 })
 

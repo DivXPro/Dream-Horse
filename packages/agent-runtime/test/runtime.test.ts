@@ -321,7 +321,105 @@ test('camera preview frames reach the vision model and only timestamps reach cha
   expect(JSON.stringify(chunks)).not.toContain(png)
 })
 
-test('preview budget is reserved before rendering and cleared at the end of the turn', async () => {
+test('asset images reach the vision model and only metadata reaches chat history', async () => {
+  const scope = { dramaId: 'drama-1', userId: 'user-1', sessionId: 'session-1' }
+  const message = { id: 'user-asset-image', role: 'user', parts: [{ type: 'text', text: '看看布景参考图' }] } as const
+  const sessions = { getMessages: vi.fn(async () => [] as UIMessage[]), putMessages: vi.fn(async () => true) }
+  const usage = {
+    inputTokens: { total: 1, noCache: undefined, cacheRead: undefined, cacheWrite: undefined },
+    outputTokens: { total: 1, text: undefined, reasoning: undefined },
+  }
+  let step = 0
+  const model = new MockLanguageModelV3({
+    doStream: async ({ prompt, tools }) => {
+      const imageParts = prompt.flatMap((entry) => entry.role === 'user'
+        ? entry.content.filter((part) => part.type === 'file' && part.mediaType === 'image/png') : [])
+      if (step++ === 0) {
+        expect(tools).toContainEqual(expect.objectContaining({ name: 'read_asset_image' }))
+        expect(imageParts).toHaveLength(0)
+        return { stream: simulateReadableStream({ chunks: [
+          {
+            type: 'tool-call', toolCallId: 'asset-image', toolName: 'read_asset_image',
+            input: JSON.stringify({ assetId: 'asset_ref' }),
+          },
+          { type: 'finish', finishReason: { unified: 'tool-calls', raw: 'tool_calls' }, usage },
+        ] }) }
+      }
+      expect(imageParts).toHaveLength(1)
+      return { stream: simulateReadableStream({ chunks: [
+        { type: 'text-start', id: 'text' }, { type: 'text-delta', id: 'text', delta: '看到了布景参考图。' },
+        { type: 'text-end', id: 'text' }, { type: 'finish', finishReason: { unified: 'stop', raw: 'stop' }, usage },
+      ] }) }
+    },
+  })
+  const runtime = createAgentRuntime({ providers: () => ({
+    defaultProvider: 'mock', providers: new Map([['mock', {
+      id: 'mock', capabilities: { models: ['mock'], toolCalling: true, nativeFileMediaTypes: ['image/png'] }, model: () => model,
+    }]]),
+  }) })
+  const fetchFn = vi.fn<typeof fetch>(async (input) => {
+    const url = String(input)
+    if (url.endsWith('/agent/assets/asset_ref')) {
+      return new Response(Buffer.from(png, 'base64'), { headers: { 'content-type': 'image/png' } })
+    }
+    return Response.json({ preferences: [] })
+  })
+  const chunks: UIMessageChunk[] = []
+  await runtime.runChat({
+    scope, sessions, message, locale: 'zh-CN', listAssets: async () => [],
+    agentApi: createHttpAgentApi(scope.dramaId, new URL('http://application.example'), fetchFn),
+  }, async (stream) => {
+    const reader = stream.getReader()
+    for (;;) {
+      const { value, done } = await reader.read()
+      if (done) break
+      chunks.push(value)
+    }
+  })
+
+  expect(step).toBe(2)
+  expect(chunks).toContainEqual(expect.objectContaining({
+    type: 'tool-output-available',
+    output: { assetId: 'asset_ref', mimeType: 'image/png', width: 1, height: 1, bytes: Buffer.from(png, 'base64').length },
+  }))
+  expect(sessions.putMessages).toHaveBeenCalledTimes(1)
+  expect(JSON.stringify(sessions.putMessages.mock.calls)).not.toMatch(/base64|"data":/)
+})
+
+test('read_asset_image is not offered to a text-only model', async () => {
+  const scope = { dramaId: 'drama-1', userId: 'user-1', sessionId: 'session-1' }
+  let toolNames: string[] = []
+  const model = new MockLanguageModelV3({
+    doStream: async ({ tools }) => {
+      toolNames = tools?.map(({ name }) => name) ?? []
+      return { stream: simulateReadableStream({ chunks: [
+        { type: 'finish', finishReason: { unified: 'stop', raw: 'stop' }, usage: {
+          inputTokens: { total: 1, noCache: undefined, cacheRead: undefined, cacheWrite: undefined },
+          outputTokens: { total: 1, text: undefined, reasoning: undefined },
+        } },
+      ] }) }
+    },
+  })
+  const runtime = createAgentRuntime({ providers: () => ({
+    defaultProvider: 'mock', providers: new Map([['mock', {
+      id: 'mock', capabilities: { models: ['mock'], toolCalling: true }, model: () => model,
+    }]]),
+  }) })
+  await runtime.runChat({
+    scope,
+    sessions: { getMessages: async () => [], putMessages: async () => true },
+    message: { id: 'text-only', role: 'user', parts: [{ type: 'text', text: '查看资产' }] },
+    locale: 'zh-CN',
+    listAssets: async () => [],
+    agentApi: createHttpAgentApi(scope.dramaId, new URL('http://application.example'), async () => Response.json({ preferences: [] })),
+  }, async (stream) => {
+    await stream.pipeTo(new WritableStream<UIMessageChunk>())
+  })
+
+  expect(toolNames).not.toContain('read_asset_image')
+})
+
+test('keeps capturing after eight frames and sends the newest eight to the model', async () => {
   const capture = vi.fn(async (command: CameraAgentCommand) => {
     if (command.type !== 'previewFrames') throw new Error('Unexpected camera command')
     return { type: 'previewFrames', sceneId: command.sceneId, cameraId: 'camera:Main', frames: (command.timesMs ?? [0]).map(previewFrame) } as const
@@ -331,12 +429,16 @@ test('preview budget is reserved before rendering and cleared at the end of the 
     { sceneId: 'stage-1', timesMs }, { toolCallId, messages: [], context: {} },
   )
 
-  const results = await Promise.all([
-    preview([0, 100, 200, 300], 'first'), preview([400, 500, 600, 700], 'second'), preview([800], 'over-limit'),
-  ])
-  expect(results[2]).toMatchObject({ error: { code: 'PREVIEW_LIMIT_REACHED' } })
-  expect(capture).toHaveBeenCalledTimes(2)
-  expect(turn.modelMessage()?.content).toHaveLength(16)
+  await preview([0, 100, 200, 300], 'first')
+  await preview([400, 500, 600, 700], 'second')
+  await expect(preview([800], 'after-eight')).resolves.toEqual({
+    sceneId: 'stage-1', cameraId: 'camera:Main', timesMs: [800],
+  })
+  expect(capture).toHaveBeenCalledTimes(3)
+  const content = turn.modelMessage()?.content
+  expect(content).toHaveLength(16)
+  expect(Array.isArray(content) && content.flatMap((part) => part.type === 'text' ? [part.text.split(', ').at(-1)] : []))
+    .toEqual([100, 200, 300, 400, 500, 600, 700, 800].map((timeMs) => `${timeMs} ms`))
   turn.clear()
   expect(turn.modelMessage()).toBeUndefined()
 })

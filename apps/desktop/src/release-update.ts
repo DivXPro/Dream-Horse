@@ -41,7 +41,7 @@ export async function checkForReleaseUpdate(
   arch = process.arch,
 ): Promise<ReleaseUpdateCheck> {
   const suffix = platform === 'darwin' && (arch === 'arm64' || arch === 'x64')
-    ? `mac-${arch}.dmg`
+    ? `mac-${arch}.zip`
     : platform === 'win32' && arch === 'x64' ? 'win-x64.exe' : null
   if (!suffix || !stableVersion.test(currentVersion)) return { status: 'unavailable' }
 

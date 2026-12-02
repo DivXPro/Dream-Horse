@@ -3,9 +3,10 @@ import { afterEach, expect, it, vi } from 'vitest'
 import { createSettingsMenuItem, installApplicationMenu } from '../src/application-menu.js'
 import { appNavigationChannels } from '../src/app-navigation-protocol.js'
 
-const { buildFromTemplate, check, showMessageBox, state } = vi.hoisted(() => ({
+const { buildFromTemplate, check, installUpdate, showMessageBox, state } = vi.hoisted(() => ({
   buildFromTemplate: vi.fn<(items: MenuItemConstructorOptions[]) => unknown>(),
   check: vi.fn(),
+  installUpdate: vi.fn(),
   showMessageBox: vi.fn(),
   state: { locale: 'zh-CN', name: 'DreamHorse' },
 }))
@@ -23,7 +24,11 @@ vi.mock('../src/camera-ipc.js', () => ({
   createCameraMenuItem: (copy: { title: string }) => ({ label: copy.title }),
 }))
 vi.mock('../src/hold-to-quit.js', () => ({ loadHoldToQuitHelper: vi.fn() }))
-vi.mock('../src/release-update.js', () => ({ checkForReleaseUpdate: check }))
+vi.mock('../src/updater.js', () => ({
+  checkForUpdates: check,
+  desktopUpdatesEnabled: () => true,
+  startUpdate: installUpdate,
+}))
 afterEach(() => {
   vi.clearAllMocks()
   state.locale = 'zh-CN'
@@ -136,4 +141,23 @@ it('reports a manual check failure and allows the Help menu command to retry', a
   } finally {
     logError.mockRestore()
   }
+})
+
+it.each([0, 1])('starts the update only when the user confirms (%i)', async (response) => {
+  vi.stubGlobal('process', Object.create(process, { platform: { value: 'darwin' } }))
+  check.mockResolvedValueOnce({ status: 'available', installer: { version: '0.2.4' } })
+  showMessageBox.mockResolvedValueOnce({ response })
+  installUpdate.mockResolvedValueOnce(undefined)
+  installApplicationMenu()
+  const update = submenuItems('appMenu').find(({ id }) => id === 'check-for-updates')!
+
+  await update.click!({ enabled: true } as Electron.MenuItem, undefined, {} as Electron.KeyboardEvent)
+
+  expect(showMessageBox).toHaveBeenCalledWith(expect.objectContaining({
+    message: '发现新版本 0.2.4，是否立即更新？',
+    buttons: ['立即更新', '稍后'],
+    cancelId: 1,
+  }))
+  if (response === 0) expect(installUpdate).toHaveBeenCalledExactlyOnceWith('0.2.4')
+  else expect(installUpdate).not.toHaveBeenCalled()
 })

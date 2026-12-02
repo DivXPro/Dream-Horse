@@ -32,6 +32,7 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
 import { ImageArea } from '../components/ImageArea.js'
+import { useImageEditReferences } from '../components/ImageEditReferences.js'
 import { ImageGenerationOverlay } from '../components/ImageGenerationOverlay.js'
 import { GenErrorAlert } from '../components/GenErrorAlert.js'
 import { imageSizeForAspectRatio, rollShootSettings } from './reference-config.js'
@@ -166,6 +167,13 @@ export function ImageFlowNode({
     imageGen?.providers ?? [],
     imageGen?.defaultProvider ?? null,
     node?.modelSelection,
+  )
+  const inpaintReferences = useImageEditReferences(
+    inpaintOpen && node?.imageAssetId ? {
+      kind: 'production', rollId: currentRoll.roll.id, nodeId: node.id, assetId: node.imageAssetId,
+    } : null,
+    imageModelMaxReferences(resolvedModel),
+    busy,
   )
   const modelReady = imageModelCanGenerate(resolvedModel)
   const modelUnavailable = resolvedModel.explicit && !resolvedModel.available
@@ -458,6 +466,7 @@ export function ImageFlowNode({
   const applyInpaint = async ({ prompt, mask }: ImageInpaintSubmission) => {
     const sourceAssetId = node.imageAssetId
     if (!supportsInpaint || !sourceAssetId || !imageGen) return
+    const referenceAssetIds = [sourceAssetId, ...await inpaintReferences.prepare()]
     const maskAssetId = mask ? (await assetStore.upload(mask.blob, 'production_image')).assetId : undefined
     const latest = session.getProductionRoll(currentRoll.roll.id)
     if (!latest) return
@@ -490,7 +499,7 @@ export function ImageFlowNode({
         ...imageModelRequest(resolvedModel),
         prompt,
         mode: 'edit',
-        referenceAssetIds: [sourceAssetId],
+        referenceAssetIds,
         ...(maskAssetId !== undefined ? { maskAssetId } : {}),
         size: mask ? { width: mask.width, height: mask.height } : imageSizeForAspectRatio(aspectRatio),
         targetAssetType: 'production_image',
@@ -721,6 +730,8 @@ export function ImageFlowNode({
       disabled={busy}
       onCancel={exitInpaint}
       onApply={applyInpaint}
+      leadingAction={inpaintReferences.action}
+      attachments={inpaintReferences.attachments}
     />
   )
 

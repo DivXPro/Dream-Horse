@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { AlertDialog as AlertDialogPrimitive } from '@base-ui/react/alert-dialog'
 import { Images, UploadSimple as ImageUp, ArrowsClockwise as RefreshCw, Trash as Trash2 } from '@phosphor-icons/react'
 import {
   AlertDialog,
@@ -13,7 +14,7 @@ import {
 import { IconSwap } from '@/components/ui/icon-swap'
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { ImageOverlayButton } from '@/components/ui/icon-tooltip'
-import { ImageArea } from './ImageArea.js'
+import { ImageArea, type ImagePreviewEdit } from './ImageArea.js'
 import { EntityImageHistory } from './EntityImageHistory.js'
 import type { EntityCardItem, EntityCardMultiView } from './EntityCardGrid.js'
 import { useTranslation } from '../i18n/index.js'
@@ -29,6 +30,7 @@ export function EntityMultiViewImage({
   busy,
   mainActions,
   renderInpaint,
+  previewEdit,
   onUploadTop,
   onUploadMulti,
   history,
@@ -44,6 +46,7 @@ export function EntityMultiViewImage({
   busy: boolean
   mainActions?: React.ReactNode
   renderInpaint?: (slot: 'top' | 'multi') => React.ReactNode
+  previewEdit?: ImagePreviewEdit
   onUploadTop?: () => void
   onUploadMulti?: () => void
 }) {
@@ -56,6 +59,7 @@ export function EntityMultiViewImage({
   const preferredView = preferDerived && hasMultiView ? 'multi' : preferDerived && hasTopView ? 'top' : 'main'
   const [view, setView] = useState<'main' | 'top' | 'multi'>(preferredView)
   const [confirmView, setConfirmView] = useState<'top' | 'multi' | null>(null)
+  const generateTrigger = useRef<HTMLButtonElement>(null)
   const selectedView = useRef(false)
   const previousViews = useRef({ hasTopView, hasMultiView })
   useEffect(() => {
@@ -158,6 +162,7 @@ export function EntityMultiViewImage({
       )}
       {activeFacet.onGenerate && (
         <ImageOverlayButton
+          ref={generateTrigger}
           label={
             activeHasImage
               ? t('entity.multiView.ariaRegenView', { label: activeLabel })
@@ -182,6 +187,7 @@ export function EntityMultiViewImage({
           placeholder={t('entity.multiView.emptyView', { label: viewLabel })}
           className={imageClassName}
           previewImages={previewImages}
+          {...(previewEdit && { previewEdit: { ...previewEdit, activeRole: view === 'main' ? 'main' : view === 'top' ? 'top_view' : 'multi_view' } })}
           collectionTitle={name}
           badge={badge}
           {...(actions !== undefined ? { actions } : {})}
@@ -191,7 +197,7 @@ export function EntityMultiViewImage({
       <AlertDialog open={confirmView !== null} onOpenChange={(open) => {
         if (!open) setConfirmView(null)
       }}>
-        <AlertDialogContent>
+        <AlertDialogContent finalFocus={(closeType) => closeType === 'keyboard' ? generateTrigger.current : false}>
           <AlertDialogHeader>
             <AlertDialogTitle>
               {t(confirmView === 'top' ? 'entity.multiView.regenTopViewTitle' : 'entity.multiView.regenMultiViewTitle')}
@@ -204,17 +210,15 @@ export function EntityMultiViewImage({
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogCancel>{t('common.cancel')}</AlertDialogCancel>
-            <AlertDialogAction
-              data-testid={`confirm-${confirmView ?? 'multi'}-view-${entityId}`}
+            <AlertDialogPrimitive.Close
               onClick={() => {
-                const target = confirmView
-                setConfirmView(null)
-                if (target === 'top') topView.onGenerate?.()
-                else if (target === 'multi') multiView.onGenerate?.()
+                if (confirmView === 'top') topView.onGenerate?.()
+                else if (confirmView === 'multi') multiView.onGenerate?.()
               }}
-            >
-              {t('entity.multiView.confirmReroll')}
-            </AlertDialogAction>
+              render={<AlertDialogAction data-testid={`confirm-${confirmView ?? 'multi'}-view-${entityId}`}>
+                {t('entity.multiView.confirmReroll')}
+              </AlertDialogAction>}
+            />
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>

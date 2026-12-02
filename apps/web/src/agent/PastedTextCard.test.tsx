@@ -19,7 +19,17 @@ describe('PastedTextCard', () => {
     fireEvent.click(screen.getByRole('button', { name: '在文本框中显示' }))
     expect(onShow).toHaveBeenCalledTimes(1)
     expect(onRemove).not.toHaveBeenCalled()
-    fireEvent.click(screen.getByRole('button', { name: '移除 外. 城郊河滩 - 日 天' }))
+    const remove = screen.getByRole('button', { name: '移除 外. 城郊河滩 - 日 天' })
+    expect(remove).toHaveClass(
+      'absolute',
+      'right-[5px]',
+      'top-[5px]',
+      '-translate-y-1/2',
+      'translate-x-1/2',
+      'opacity-0',
+      'group-hover/pasted:opacity-100',
+    )
+    fireEvent.click(remove)
     expect(onRemove).toHaveBeenCalledTimes(1)
     expect(onShow).toHaveBeenCalledTimes(1)
   })

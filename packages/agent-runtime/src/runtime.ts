@@ -2,7 +2,7 @@ import { isDeepStrictEqual } from 'node:util'
 import { createId, parseAgentBudgetPart, parseScriptTaskPart, SCRIPT_TASK_CONTROL_TOOL, TODO_LIST_TOOL } from '@dreamloom/script-core'
 import type { AgentBudget, CameraAgentCapability, CameraAgentExecutor, DramaContentLanguage } from '@dreamloom/script-core'
 import { convertToModelMessages, createUIMessageStream, safeValidateUIMessages, streamText, toUIMessageStream } from 'ai'
-import type { TextStreamPart, ToolSet, UIMessage, UIMessageChunk } from 'ai'
+import type { TextStreamPart, ToolSet, UIMessage, UIMessageChunk, UserModelMessage } from 'ai'
 import { resolveAgentAttachmentMessages } from './agent/attachments/message-conversion.js'
 import type { OcrManager } from './agent/attachments/ocr/manager.js'
 import type { PdfProgress } from './agent/attachments/pdf.js'
@@ -26,6 +26,7 @@ import { withStoryboardLightingReview } from './agent/storyboard-lighting-review
 import { apiValue } from './agent/tools/api.js'
 import type { AgentApi } from './agent/tools/api.js'
 import { createCameraPreviewTurn } from './agent/tools/camera-preview.js'
+import { createAssetImageTurn } from './agent/tools/asset-images.js'
 import { cameraStudioDirective } from './agent/tools/camera-studio.js'
 import { buildAgentTools } from './agent/tools/registry.js'
 import type { AssetCatalog } from './agent/tools/registry.js'
@@ -46,7 +47,7 @@ export type AgentRuntimeOptions = {
   skillsDir?: URL
   /** Per-task model-step budgets; omitted tasks use {@link DEFAULT_AGENT_STEP_BUDGETS}. */
   stepBudgets?: Partial<AgentStepBudgets>
-  attachmentLimits?: Pick<AgentAttachmentLimits, 'maxPerMessage' | 'textInlineMaxBytes'>
+  attachmentLimits?: Partial<Pick<AgentAttachmentLimits, 'maxBytes' | 'maxPerMessage' | 'textInlineMaxBytes'>>
   ocr?: OcrManager
 }
 
@@ -84,6 +85,16 @@ export class AgentRequestError extends Error {
 
 export const agentModelUnavailable = () =>
   new AgentRequestError(400, 'AGENT_MODEL_UNAVAILABLE', 'the selected Agent model is unavailable')
+
+function combineImageMessages(...messages: (UserModelMessage | undefined)[]): UserModelMessage | undefined {
+  const content = messages.flatMap((message) => {
+    if (!message) return []
+    return typeof message.content === 'string'
+      ? [{ type: 'text' as const, text: message.content }]
+      : message.content
+  })
+  return content.length > 0 ? { role: 'user', content } : undefined
+}
 
 export function selectAgentModel(config: AgentLlmEnvConfig, selection?: AgentModelSelection | null) {
   if (selection) {
@@ -142,6 +153,7 @@ export function createAgentRuntime(options: AgentRuntimeOptions) {
       storyboardReview?: { provider: AgentLlmProvider; modelId: string | undefined; signal: AbortSignal }
       importAttachmentReads?: ReturnType<typeof createScriptTaskTurn>['importAttachmentReads']
       cameraStudioEditorOnly?: boolean
+      readAssetImages?: boolean
     },
     agentMessageId: string,
     instruction?: string,
@@ -172,6 +184,7 @@ export function createAgentRuntime(options: AgentRuntimeOptions) {
       } : {}),
       ...(cameraStudio ? { cameraStudio } : {}),
       ...(input.cameraStudioEditorOnly ? { cameraStudioEditorOnly: true } : {}),
+      ...(input.readAssetImages ? { readAssetImages: true } : {}),
       executeScript: input.storyboardReview
         ? withStoryboardLightingReview(
             execute, input.storyboardReview.provider, scope, input.storyboardReview.signal, input.storyboardReview.modelId,
@@ -212,14 +225,21 @@ export function createAgentRuntime(options: AgentRuntimeOptions) {
         throw invalidMessage('message does not start a valid conversation branch')
       }
       const turn = [...(branch < 0 ? transcript : transcript.slice(0, branch)), userMessage]
+      const nativeFileMediaTypes = provider.nativeFileMediaTypesForModel
+        ? await provider.nativeFileMediaTypesForModel(modelId ?? provider.capabilities.models[0], input.signal)
+        : provider.capabilities.nativeFileMediaTypes ?? []
+      if (input.signal?.aborted) return
       const attachedSourceIds: string[] = []
       let messages
       try {
         const resolved = await resolveAgentAttachmentMessages(injectAgentReferences(turn), {
           agentApi,
           scope,
-          limits: options.attachmentLimits ?? { maxPerMessage: 4, textInlineMaxBytes: 32 * 1024 },
-          nativeFileMediaTypes: provider.capabilities.nativeFileMediaTypes ?? [],
+          limits: {
+            maxPerMessage: options.attachmentLimits?.maxPerMessage ?? 4,
+            textInlineMaxBytes: options.attachmentLimits?.textInlineMaxBytes ?? 32 * 1024,
+          },
+          nativeFileMediaTypes,
           ...(ocr && {
             onChunkedAttachment: (messageId, attachmentId) => {
               if (messageId === userMessage.id) attachedSourceIds.push(attachmentId)
@@ -241,8 +261,15 @@ export function createAgentRuntime(options: AgentRuntimeOptions) {
 
       const agentMessageId = createId('message')
       const instruction = userMessage.parts.flatMap((part) => part.type === 'text' ? [part.text] : []).join('\n').trim()
-      const cameraPreview = cameraStudio && !input.cameraStudioEditorOnly && provider.capabilities.nativeFileMediaTypes?.includes('image/png')
+      const cameraPreview = cameraStudio && nativeFileMediaTypes.includes('image/png')
         ? createCameraPreviewTurn(cameraStudio, locale) : undefined
+      const imageMediaTypes = nativeFileMediaTypes.filter((type) => type.startsWith('image/'))
+      const assetImage = imageMediaTypes.length > 0
+        ? createAssetImageTurn(agentApi, locale, {
+            supportedMediaTypes: imageMediaTypes,
+            maxBytes: options.attachmentLimits?.maxBytes,
+          })
+        : undefined
       let reportPdfProgress: ((progress: PdfProgress) => void) | undefined
       const previousResponse = turn.at(-2)
       const previousBudget = input.budgetContinuation && previousResponse?.role === 'assistant'
@@ -293,8 +320,10 @@ export function createAgentRuntime(options: AgentRuntimeOptions) {
           ...input,
           importAttachmentReads: scriptTask.importAttachmentReads,
           ...(autoStoryboard && { storyboardReview: { provider, modelId, signal } }),
+          ...(assetImage && { readAssetImages: true }),
         }, agentMessageId, instruction, cameraStudio, (progress) => reportPdfProgress?.(progress)),
         ...(cameraPreview && { preview_camera_studio_frames: cameraPreview.tool }),
+        ...(assetImage && { read_asset_image: assetImage.tool }),
         [SCRIPT_TASK_CONTROL_TOOL]: scriptTask.tool,
         ...(checkpoint && { [TODO_LIST_TOOL]: createTodoListTool(locale) }),
       }
@@ -318,11 +347,11 @@ export function createAgentRuntime(options: AgentRuntimeOptions) {
         ].join('\n\n'),
         messages,
         tools,
-        ...(cameraPreview && {
+        ...((cameraPreview || assetImage) && {
           include: { requestBody: false, requestMessages: false },
           prepareStep: ({ initialMessages, responseMessages }) => {
-            const preview = cameraPreview.modelMessage()
-            if (preview) return { messages: [...initialMessages, ...responseMessages, preview] }
+            const images = combineImageMessages(cameraPreview?.modelMessage(), assetImage?.modelMessage())
+            if (images) return { messages: [...initialMessages, ...responseMessages, images] }
           },
         }),
         stopWhen: ({ steps }) => {
@@ -347,8 +376,9 @@ export function createAgentRuntime(options: AgentRuntimeOptions) {
         onChunk: ({ chunk }) => {
           if (modelTimer !== undefined && chunk.type.endsWith('-delta')) refreshModelTimer()
         },
-        onError: ({ error }) => console.error('[agent] chat stream error:', cameraPreview?.hasFrames
-          ? (error instanceof Error ? error.name : 'Camera preview request failed') : error),
+        onError: ({ error }) => console.error('[agent] chat stream error:',
+          cameraPreview?.hasFrames || assetImage?.hasImages
+            ? (error instanceof Error ? error.name : 'Image input request failed') : error),
       })
       let completedMessages: UIMessage[] | undefined
       let interrupted = false
@@ -463,6 +493,7 @@ export function createAgentRuntime(options: AgentRuntimeOptions) {
         clearModelTimer()
         controller.abort()
         cameraPreview?.clear()
+        assetImage?.clear()
       }
     })
   }

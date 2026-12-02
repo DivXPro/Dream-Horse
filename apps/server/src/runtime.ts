@@ -16,7 +16,6 @@ import { ImageGenService } from './imagegen/service.js'
 import { VideoGenService } from './videogen/service.js'
 import { VideoGenResourceService } from './videogen/resources.js'
 import { createGenJobSweep } from './genjobs.js'
-import { LIBTV_OAUTH_FILENAME } from './libtv/oauth.js'
 
 /**
  * 可复用的应用装配:CLI 入口(src/index.ts)与桌面宿主(Electron main,
@@ -98,20 +97,17 @@ export async function createServerRuntime(
       env,
       defaultLocalDir: join(dataDir, 'assets'),
     })
-    const providerEnv = !opts.principalProvider && !env['LIBTV_OAUTH_FILE']?.trim()
-      ? { ...env, LIBTV_OAUTH_FILE: join(dataDir, LIBTV_OAUTH_FILENAME) }
-      : env
     app = await buildServer({
       dbPath: join(dataDir, 'app.db'),
       assetStorage: localDataRoot?.storage ?? storage,
       ...(localDataRoot && localDirectorySettings === '1' ? { localDataRoot } : {}),
       ...(opts.localApiToken && opts.pickDataDirectory ? { pickDataDirectory: opts.pickDataDirectory } : {}),
       presignTtlSeconds,
-      imageGen: createImageGenProvidersFromEnv(providerEnv),
-      videoGen: createVideoGenProvidersFromEnv(providerEnv),
+      imageGen: createImageGenProvidersFromEnv(env),
+      videoGen: createVideoGenProvidersFromEnv(env),
       agentLlm: createAgentLlmProvidersFromEnv(env),
       agentStepBudgets: agentStepBudgetsFromEnv(env),
-      providerEnv,
+      providerEnv: env,
       agentAttachmentLimits: agentAttachmentLimitsFromEnv(env),
       // 版本/形态由宿主注入(桌面 = app.getVersion()),不读包内 package.json:
       // 打包后 server 源码在 asar 里,没有可靠的 package.json 路径。

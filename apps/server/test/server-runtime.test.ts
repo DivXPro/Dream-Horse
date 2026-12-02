@@ -4,7 +4,8 @@ import { join } from 'node:path'
 import { afterEach, describe, expect, test, vi } from 'vitest'
 import { eq } from 'drizzle-orm'
 import { simulateReadableStream } from 'ai'
-import { MockLanguageModelV3 } from 'ai/test'
+import { MockLanguageModelV3, MockLanguageModelV4 } from 'ai/test'
+import { createOpenAILlmProvider } from '@dreamloom/agent-runtime/agent/llm/openai'
 import type { CameraAgentCapability, CameraAgentExecutor } from '@dreamloom/script-core'
 import { ImageGenService } from '../src/imagegen/service.js'
 import { VideoGenService } from '../src/videogen/service.js'
@@ -12,6 +13,7 @@ import { createServerRuntime, listenOptionsFromEnv, localCliEnv } from '../src/r
 import type { ServerRuntime } from '../src/runtime.js'
 import { dramaMembers } from '../src/db/schema.js'
 import { LOCAL_USER_ID } from '../src/identity.js'
+import { storeAsset } from '../src/storage/assets.js'
 import { registerTestDramas } from './fixtures/register-dramas.js'
 
 // createServerRuntime:把目录/Storage/Provider/buildServer 的装配从 CLI
@@ -104,7 +106,8 @@ describe('createServerRuntime:数据目录与存储', () => {
     expect((await restarted.app.inject({ url })).json()).toMatchObject({ directory, pendingDirectory: null })
     expect((await restarted.app.inject({ url: '/api/dramas' })).body).toContain(created.json().id)
     expect(readFileSync(join(directory, 'provider-settings.key'))).toEqual(settingsKey)
-    expect(readFileSync(join(directory, 'libtv-oauth.json'), 'utf8')).toBe(libtvCredential)
+    expect(existsSync(join(directory, 'libtv-oauth.json'))).toBe(false)
+    expect(readFileSync(join(dataDir, 'libtv-oauth.json'), 'utf8')).toBe(libtvCredential)
     expect(readFileSync(join(directory, 'assets', 'after-save.png'), 'utf8')).toBe('after')
     expect(await restarted.app.storage.get('old.png')).toEqual(Buffer.from('original'))
     expect(await restarted.app.storage.get('duplicate.png')).toBeNull()
@@ -277,6 +280,7 @@ describe('createServerRuntime:数据目录与存储', () => {
     if (guarded) {
       expect(cameraStudio).toHaveBeenCalledExactlyOnceWith(
         { dramaId, userId: LOCAL_USER_ID, sessionId },
+        expect.any(AbortSignal),
       )
       if (revoke) {
         expect(executeCameraCommand).not.toHaveBeenCalled()
@@ -294,7 +298,7 @@ describe('createServerRuntime:数据目录与存储', () => {
     }
   })
 
-  test('the local development editor exposes Camera Studio only to chat from its own connection', async () => {
+  test.each(['vision', 'invalid-frame', 'wrong-frame-time', 'text-only'] as const)('the local editor serves its own %s chat', async (scenario) => {
     tmp = mkdtempSync(join(tmpdir(), 'dreamloom-runtime-'))
     const rt = await runtime({
       dataDir: join(tmp, 'data'),
@@ -305,15 +309,35 @@ describe('createServerRuntime:数据目录与存储', () => {
     const host = 'localhost:5173'
     const headers = { host, origin: `http://${host}` }
     const editorHeader = 'x-dreamloom-camera-editor'
-    const model = new MockLanguageModelV3({
+    const png = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jF2QAAAAASUVORK5CYII='
+    const view = { position: { x: 3, y: 4, z: 5 }, target: { x: 0, y: 1, z: 0 }, fov: 40 }
+    const supportsImages = scenario !== 'text-only'
+    const dramaId = 'browser-camera'
+    const base = `/api/dramas/${dramaId}`
+    await registerTestDramas(rt.app, [dramaId])
+    const { scene } = (await rt.app.inject({
+      method: 'POST', url: `${base}/scenes3d`, payload: { name: 'Browser stage' },
+    })).json()
+    const imagesSeen: string[] = []
+    const model = new MockLanguageModelV4({
       doStream: async ({ prompt, tools }) => {
         const names = tools?.map((tool) => tool.name)
-        const inspect = names?.includes('inspect_camera_studio') && !prompt.some(({ role }) => role === 'tool')
+        const toolResults = prompt.filter(({ role }) => role === 'tool')
+        const inspect = names?.includes('inspect_camera_studio') && toolResults.length === 0
+        const preview = names?.includes('preview_camera_studio_frames') && toolResults.length === 1
         if (inspect) {
           expect(names).toContain('edit_camera_studio_stage')
-          expect(names).not.toContain('preview_camera_studio_frames')
+          expect(names?.includes('preview_camera_studio_frames')).toBe(supportsImages)
           expect(names).not.toContain('export_camera_studio_video')
           expect(names).not.toContain('open_camera_studio_for_roll')
+        }
+        for (const message of prompt) {
+          if (message.role !== 'user') continue
+          for (const part of message.content) {
+            if (part.type !== 'file' || part.mediaType !== 'image/png' || part.data.type !== 'data') continue
+            const { data } = part.data
+            imagesSeen.push(typeof data === 'string' ? data : Buffer.from(data).toString('base64'))
+          }
         }
         return {
           stream: simulateReadableStream({
@@ -321,9 +345,15 @@ describe('createServerRuntime:数据目录与存储', () => {
               ...(inspect ? [{
                 type: 'tool-call', toolCallId: 'inspect-web', toolName: 'inspect_camera_studio', input: '{}',
               } as const] : []),
+              ...(preview ? [{
+                type: 'tool-call', toolCallId: 'preview-web', toolName: 'preview_camera_studio_frames',
+                input: JSON.stringify({ sceneId: scene.id, view, timesMs: [250] }),
+              } as const] : []),
               {
                 type: 'finish',
-                finishReason: { unified: 'stop', raw: 'stop' },
+                finishReason: inspect || preview
+                  ? { unified: 'tool-calls', raw: 'tool_calls' }
+                  : { unified: 'stop', raw: 'stop' },
                 usage: {
                   inputTokens: { total: 1, noCache: undefined, cacheRead: undefined, cacheWrite: undefined },
                   outputTokens: { total: 1, text: undefined, reasoning: undefined },
@@ -337,16 +367,14 @@ describe('createServerRuntime:数据目录与存储', () => {
     rt.app.agentLlm = {
       defaultProvider: 'mock',
       providers: new Map([['mock', {
-        id: 'mock', capabilities: { models: ['mock-1'], toolCalling: true, nativeFileMediaTypes: ['image/png'] },
+        id: 'mock',
+        capabilities: {
+          models: ['mock-1'], toolCalling: true,
+          ...(supportsImages && { nativeFileMediaTypes: ['image/png'] }),
+        },
         model: () => model,
       }]]),
     }
-    const dramaId = 'browser-camera'
-    await registerTestDramas(rt.app, [dramaId])
-    const base = `/api/dramas/${dramaId}`
-    const { scene } = (await rt.app.inject({
-      method: 'POST', url: `${base}/scenes3d`, payload: { name: 'Browser stage' },
-    })).json()
     const { session } = (await rt.app.inject({ method: 'POST', url: `${base}/agent/sessions`, payload: {} })).json()
     const editorUrl = `${base}/scenes3d/${scene.id}/agent-editor`
     await expect(rt.app.injectWS(editorUrl, {
@@ -354,23 +382,28 @@ describe('createServerRuntime:数据目录与存储', () => {
     })).rejects.toThrow('403')
 
     let editorId = ''
-    let replyToCommand: Promise<unknown> | undefined
+    const commands: unknown[] = []
+    const replies: Promise<{ statusCode: number }>[] = []
     const socket = await rt.app.injectWS(editorUrl, { headers }, {
       onInit(client) {
         client.on('message', (data: Buffer) => {
           const event = JSON.parse(String(data))
           if (event.type === 'ready') editorId = event.editorId
           if (event.type === 'command') {
-            replyToCommand = rt.app.inject({
+            commands.push(event.request.command)
+            const result = event.request.command.type === 'previewFrames'
+              ? {
+                  type: 'previewFrames', sceneId: scene.id, cameraId: null,
+                  frames: [{
+                    timeMs: scenario === 'wrong-frame-time' ? 500 : 250,
+                    data: scenario === 'invalid-frame' ? 'bm90IGEgcG5n' : png,
+                  }],
+                }
+              : { type: 'inspect', sceneId: scene.id, name: 'Browser stage', revision: 1, activeCameraId: null, cameras: [] }
+            replies.push(rt.app.inject({
               method: 'POST', url: editorUrl, headers: { ...headers, [editorHeader]: editorId },
-              payload: {
-                id: event.request.id,
-                result: {
-                  type: 'inspect', sceneId: scene.id, name: 'Browser stage',
-                  revision: 1, activeCameraId: null, cameras: [],
-                },
-              },
-            })
+              payload: { id: event.request.id, result },
+            }))
           }
         })
       },
@@ -386,14 +419,93 @@ describe('createServerRuntime:数据目录与存储', () => {
     try {
       await vi.waitFor(() => expect(editorId).toBeTruthy())
       expect((await chat('from-another-tab')).body).not.toContain('Browser stage')
-      expect(replyToCommand).toBeUndefined()
-      expect((await chat('from-editor', editorId)).body).toContain('Browser stage')
-      await expect(replyToCommand).resolves.toMatchObject({ statusCode: 204 })
+      expect(commands).toEqual([])
+      const response = await chat('from-editor', editorId)
+      expect(response.body).toContain('Browser stage')
+      expect(commands).toEqual([
+        { type: 'inspect' },
+        ...(supportsImages ? [{ type: 'previewFrames', sceneId: scene.id, view, timesMs: [250] }] : []),
+      ])
+      if (scenario === 'vision') {
+        expect(response.body).toContain(`"output":{"sceneId":"${scene.id}","cameraId":null,"timesMs":[250]}`)
+      } else if (supportsImages) {
+        expect(response.body).toContain('"code":"COMMAND_FAILED"')
+      }
+      expect(imagesSeen).toEqual(scenario === 'vision' ? [png] : [])
+      expect(response.body).not.toContain(png)
+      expect((await Promise.all(replies)).map(({ statusCode }) => statusCode)).toEqual(commands.map(() => 204))
     } finally {
       socket.terminate()
     }
     expect((await chat('after-close', editorId)).body).not.toContain('Browser stage')
   })
+})
+
+test('Agent chat sends the stored set image to the model and saves only tool metadata', async () => {
+  tmp = mkdtempSync(join(tmpdir(), 'dreamloom-runtime-'))
+  const rt = await runtime({ dataDir: join(tmp, 'data'), env: {} })
+  const dramaId = 'set-image-chat'
+  const base = `/api/dramas/${dramaId}/agent`
+  const png = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jF2QAAAAASUVORK5CYII='
+  await registerTestDramas(rt.app, [dramaId])
+  const { assetId } = await storeAsset({ db: rt.app.db, storage: rt.app.storage }, {
+    dramaId, type: 'set_image', mimeType: 'image/png', buffer: Buffer.from(png, 'base64'),
+  })
+  const requests: unknown[] = []
+  const provider = createOpenAILlmProvider({
+    apiKey: 'test',
+    baseUrl: 'https://model.example/v1',
+    fetch: async (_input, init) => {
+      requests.push(JSON.parse(String(init?.body)))
+      const readImage = requests.length === 1
+      const chunk = {
+        id: 'set-image',
+        object: 'chat.completion.chunk',
+        choices: [{
+          index: 0,
+          delta: readImage ? {
+            role: 'assistant',
+            tool_calls: [{
+              index: 0, id: 'read-set-image', type: 'function',
+              function: { name: 'read_asset_image', arguments: JSON.stringify({ assetId }) },
+            }],
+          } : { role: 'assistant', content: '看到了布景参考图。' },
+          finish_reason: readImage ? 'tool_calls' : 'stop',
+        }],
+      }
+      return new Response(`data: ${JSON.stringify(chunk)}\n\ndata: [DONE]\n\n`, {
+        headers: { 'content-type': 'text/event-stream' },
+      })
+    },
+  })
+  rt.app.agentLlm = { defaultProvider: provider.id, providers: new Map([[provider.id, provider]]) }
+  const { session } = (await rt.app.inject({ method: 'POST', url: `${base}/sessions`, payload: {} })).json()
+  const response = await rt.app.inject({
+    method: 'POST',
+    url: `${base}/chat`,
+    payload: {
+      sessionId: session.id,
+      messages: [{ id: 'read-reference', role: 'user', parts: [{ type: 'text', text: '查看布景参考图' }] }],
+    },
+  })
+
+  expect(response.statusCode).toBe(200)
+  expect(response.body).toContain('看到了布景参考图')
+  expect(response.body).not.toContain(png)
+  expect(requests).toHaveLength(2)
+  expect(requests[1]).toMatchObject({
+    messages: expect.arrayContaining([expect.objectContaining({
+      role: 'user',
+      content: expect.arrayContaining([expect.objectContaining({
+        type: 'image_url',
+        image_url: { url: `data:image/png;base64,${png}` },
+      })]),
+    })]),
+  })
+  const stored = await rt.app.inject({ url: `${base}/sessions/${session.id}/messages` })
+  expect(stored.statusCode).toBe(200)
+  expect(stored.body).toContain(assetId)
+  expect(stored.body).not.toContain(png)
 })
 
 describe('createServerRuntime:后台任务推进(job sweep)', () => {

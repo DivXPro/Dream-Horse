@@ -133,6 +133,30 @@ export function assetRoutes(app: FastifyInstance, opts: { maxUploadBytes?: numbe
     return row.type === 'production_video' ? sendVideo(reply, data, request.headers.range) : reply.send(data)
   })
 
+  // GET /api/dramas/:dramaId/agent/assets/:id
+  // Agent readers always receive the bytes, never an object-storage redirect.
+  app.get('/api/dramas/:dramaId/agent/assets/:id', async (request, reply) => {
+    const { dramaId, id } = request.params as { dramaId: string; id: string }
+    const [row] = await db
+      .select()
+      .from(assets)
+      .where(and(eq(assets.id, id), eq(assets.dramaId, dramaId)))
+    if (!row) return notFound(reply, 'asset not found')
+    if (!row.mimeType.startsWith('image/')) {
+      return reply.code(415).send({ error: { code: 'INVALID_IMAGE', message: 'asset must be an image' } })
+    }
+    const data = await storage.get(row.id)
+    if (data === null) return notFound(reply, 'asset file missing from storage')
+    if (data.byteLength > app.agentAttachments.limits.maxBytes) {
+      return reply.code(413).send({ error: { code: 'FILE_TOO_LARGE', message: 'asset exceeds the Agent image size limit' } })
+    }
+    reply.header('content-type', row.mimeType)
+      .header('content-disposition', 'attachment')
+      .header('x-content-type-options', 'nosniff')
+      .header('cache-control', 'private, no-store')
+    return reply.send(data)
+  })
+
   // DELETE /api/dramas/:dramaId/assets/:id
   app.delete('/api/dramas/:dramaId/assets/:id', async (request, reply) => {
     const { dramaId, id } = request.params as { dramaId: string; id: string }

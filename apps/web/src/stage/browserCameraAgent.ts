@@ -1,3 +1,4 @@
+import { bytesToBase64 } from '@dreamloom/script-core'
 import {
   CameraAgentError, cameraEditorHeader, parseCameraAgentCommand,
 } from '@dreamloom/script-core/camera-agent'
@@ -27,7 +28,7 @@ export function connectBrowserCamera(
     setReadOnly(locked: boolean): Promise<void>
   },
   onTakeover: (locked: boolean) => void,
-  sampleObjects: NonNullable<CameraAgentView['sampleObjects']>,
+  render: Pick<CameraAgentView, 'preview' | 'sampleObjects'>,
   releaseRenderer: () => void,
 ) {
   const resultUrl = new URL(`${sceneUrl}/agent-editor`, location.href)
@@ -39,7 +40,7 @@ export function connectBrowserCamera(
   let disconnect = () => {}
   let closed = false
   let connected = false
-  const takeover = createCameraAgentTakeover((locked) => getEditor().setReadOnly(locked), onTakeover, releaseRenderer, { sampleObjects })
+  const takeover = createCameraAgentTakeover((locked) => getEditor().setReadOnly(locked), onTakeover, releaseRenderer, render)
   const failExport = async () => { throw new CameraAgentError('EDITOR_UNAVAILABLE') }
   const dispatch = sequenceCameraAgentCommands(async (request, signal) => {
     const editor = getEditor()
@@ -75,7 +76,10 @@ export function connectBrowserCamera(
         const outcome = await (async () => {
           try {
             const command = parseCameraAgentCommand(request.command)
-            return { result: await dispatch({ ...request, command }, signal) }
+            const result = await dispatch({ ...request, command }, signal)
+            if (result.type !== 'previewFrames') return { result }
+            const frames = result.frames.map(({ timeMs, data }) => ({ timeMs, data: bytesToBase64(new Uint8Array(data)) }))
+            return { result: { ...result, frames } }
           } catch (error) {
             return { error: error instanceof CameraAgentError ? error.code : 'COMMAND_FAILED' }
           }

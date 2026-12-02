@@ -1,4 +1,4 @@
-import type { CameraStudioApi } from '@dreamerbird/camera-studio'
+import type { CameraStudioApi, SceneObjectId } from '@dreamerbird/camera-studio'
 import { CameraAgentError, parseCameraAgentResult, type CameraAgentCommand } from '@dreamloom/script-core'
 import { assertCameraAgentActive } from './desktopCamera.js'
 
@@ -30,7 +30,21 @@ export async function listCameraStageResources(api: CameraStudioApi, command: Li
   }
 }
 
+export async function waitForMountedStageObject(api: CameraStudioApi, objectId: SceneObjectId, signal: AbortSignal, timeout = 15_000) {
+  const deadline = performance.now() + timeout
+  while (true) {
+    assertCameraAgentActive(signal)
+    if ((await api.objects.get({ objectId })).mounted) return
+    if (performance.now() >= deadline) throw new CameraAgentError('STAGE_OBJECT_UNAVAILABLE')
+    await new Promise((resolve) => setTimeout(resolve, 50))
+  }
+}
+
 async function runStageEdit(api: CameraStudioApi, { expectedRevision, operation }: EditStage, signal: AbortSignal, seek: (position: number) => void) {
+  if ('objectId' in operation) {
+    await waitForMountedStageObject(api, operation.objectId, signal)
+    assertCameraAgentActive(signal)
+  }
   switch (operation.type) {
     case 'placeModel': {
       const { objectId, revision } = await api.models.create({
@@ -55,14 +69,7 @@ async function runStageEdit(api: CameraStudioApi, { expectedRevision, operation 
     }
     case 'bindPath': {
       const { objectId, pathId, orient } = operation
-      const deadline = performance.now() + 2_000
-      // Path creation commits its registry entry before the scene mounts the path.
-      // Wait for mounting while leaving the revision check at the actual write.
-      while (!(await api.objects.get({ objectId: pathId })).mounted) {
-        assertCameraAgentActive(signal)
-        if (performance.now() >= deadline) throw new CameraAgentError('STAGE_OBJECT_UNAVAILABLE')
-        await new Promise((resolve) => setTimeout(resolve, 16))
-      }
+      await waitForMountedStageObject(api, pathId, signal, 2_000)
       assertCameraAgentActive(signal)
       const { revision } = await api.characterPaths.bind({ objectId, pathId, orient, expectedRevision })
       return { revision, operation }

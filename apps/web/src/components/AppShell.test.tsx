@@ -41,13 +41,11 @@ beforeEach(async () => {
 
 test('shows the desktop update above the avatar and tracks the download', async () => {
   let emit: (state: DesktopUpdateState) => void = () => {}
-  const download = vi.fn(async () => {})
-  const openInstaller = vi.fn(async () => {})
+  const start = vi.fn(async () => {})
   const unsubscribe = vi.fn()
   window.dreamloomUpdate = {
     getState: async () => ({ status: 'available', version: '0.2.2' }),
-    download,
-    openInstaller,
+    start,
     onState: (listener) => { emit = listener; return unsubscribe },
   }
   const app = render(<AppShell />)
@@ -56,17 +54,16 @@ test('shows the desktop update above the avatar and tracks the download', async 
     const avatar = screen.getByTestId('account-menu-trigger')
     expect(update.compareDocumentPosition(avatar) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
     fireEvent.click(update)
-    expect(download).toHaveBeenCalledOnce()
+    expect(start).toHaveBeenCalledExactlyOnceWith('0.2.2')
 
     act(() => emit({ status: 'downloading', version: '0.2.2', percent: 42 }))
     const progress = screen.getByRole('progressbar', { name: '正在下载更新 0.2.2' })
     expect(progress).toHaveAttribute('aria-valuenow', '42')
     expect(progress).toHaveTextContent('42%')
 
-    act(() => emit({ status: 'ready', version: '0.2.2' }))
-    fireEvent.click(screen.getByRole('button', { name: '打开 0.2.2 安装包' }))
-    expect(openInstaller).toHaveBeenCalledOnce()
-    expect(download).toHaveBeenCalledOnce()
+    act(() => emit({ status: 'installing', version: '0.2.2' }))
+    expect(screen.getByRole('status', { name: '正在安装更新 0.2.2' })).toBeInTheDocument()
+    expect(start).toHaveBeenCalledOnce()
   } finally {
     app.unmount()
     delete window.dreamloomUpdate
@@ -117,6 +114,7 @@ test.each([
   fireEvent.click(screen.getByRole('button', { name: label }))
   expect(screen.getByRole('button', { name: label })).toHaveAttribute('aria-pressed', 'true')
   fireEvent.click(screen.getByRole('button', { name: '下一步' }))
+  expect(screen.getByRole('button', { name: '上一步' })).toBeInTheDocument()
   fireEvent.click(screen.getByRole('button', { name: '创建并进入' }))
 
   await waitFor(() => expect(createDrama).toHaveBeenCalledWith(project.name, medium, 'zh-CN'))

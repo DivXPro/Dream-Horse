@@ -187,6 +187,37 @@ describe('generation / assets / preferences tools', () => {
     expect(ids).not.toContain(other.assetId)
   })
 
+  test('reads original image bytes through the agent API and rejects foreign or non-image assets', async () => {
+    const otherDrama = 'other-asset-drama'
+    await registerTestDramas(app, [otherDrama])
+    const own = await storeAsset(
+      { db: app.db, storage: app.storage },
+      { dramaId: WS, type: 'set_image', mimeType: 'image/png', buffer: TINY_PNG },
+    )
+    const other = await storeAsset(
+      { db: app.db, storage: app.storage },
+      { dramaId: otherDrama, type: 'set_image', mimeType: 'image/png', buffer: TINY_PNG },
+    )
+    const video = await storeAsset(
+      { db: app.db, storage: app.storage },
+      { dramaId: WS, type: 'production_video', mimeType: 'video/mp4', buffer: Buffer.from('video') },
+    )
+
+    const read = await ctx.agentApi.readAssetContent(own.assetId)
+    expect(read).toMatchObject({
+      ok: true,
+      value: { mimeType: 'image/png', data: TINY_PNG },
+    })
+    await expect(ctx.agentApi.readAssetContent(other.assetId)).resolves.toMatchObject({
+      ok: false,
+      status: 404,
+    })
+    await expect(ctx.agentApi.readAssetContent(video.assetId)).resolves.toMatchObject({
+      ok: false,
+      status: 415,
+    })
+  })
+
   test.each(['image', 'video'])('get_job_status reports a missing %s job', async (kind) => {
     await expect(callTool('get_job_status', { kind, jobId: 'missing_job' })).resolves.toEqual({ found: false })
   })

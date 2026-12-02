@@ -8,7 +8,9 @@ import { characterLookAssetId } from '../entities/character-look.js'
 import type { ImageGenModelDefaults, ResourceImageBinding, ImageGenTargetType } from '../imagegen/api.js'
 import type { useImageGenJobs } from '../imagegen/useImageGenJobs.js'
 import { waitForImageJob } from '../imagegen/waitForImageJob.js'
+import type { MediaRole } from '../media-library/api.js'
 import { AppRuntimeContext } from '../runtime.js'
+import type { ImagePreviewEdit } from './ImageArea.js'
 import { ImageInpaintDialog, type ImageInpaintDialogSubmission } from './ImageInpaintDialog.js'
 
 export type EntityCardInpaintConfig = {
@@ -19,6 +21,14 @@ export type EntityCardInpaintConfig = {
 }
 
 type ImageSlot = 'main' | 'reference' | 'three_view' | 'top' | 'multi'
+const SLOT_FOR_ROLE: Record<MediaRole, ImageSlot> = {
+  main: 'main',
+  frontal: 'main',
+  reference: 'reference',
+  three_view: 'three_view',
+  top_view: 'top',
+  multi_view: 'multi',
+}
 type InpaintTarget = {
   slot: ImageSlot
   assetId: string
@@ -96,10 +106,10 @@ export function useEntityImageInpaint(entityId: string, config: EntityCardInpain
   }
 
   const close = () => setTarget((current) => current === target ? null : current)
-  const apply = async ({ prompt, size, prepareBody }: ImageInpaintDialogSubmission) => {
-    if (!runtime || !imageGen || !config || !target || !supported) throw new UiError('production.nodes.inpaintUnsupported')
+  const submit = async (source: InpaintTarget, { prompt, size, prepareBody }: ImageInpaintDialogSubmission) => {
+    if (!runtime || !imageGen || !config || !supported) throw new UiError('production.nodes.inpaintUnsupported')
     const { entityStore } = runtime
-    const { assetId, slot, binding, targetAssetType, refId } = target
+    const { assetId, slot, binding, targetAssetType, refId } = source
     const job = await config.jobs.createJob({
       prompt, mode: 'edit', targetAssetType, refId, binding, referenceAssetIds: [assetId], size,
     }, {
@@ -114,21 +124,56 @@ export function useEntityImageInpaint(entityId: string, config: EntityCardInpain
     })
     const completed = await waitForImageJob(imageGen, job)
     if (!completed.assetIds?.[0]) throw new UiError('production.nodes.inpaintFailed')
-    close()
     void entityStore.refresh([ENTITY_REFRESH_KIND[binding.entity]]).catch(() => {})
+  }
+
+  const resolvePreviewEdit: ImagePreviewEdit['resolve'] = (image) => {
+    if (!runtime || !imageGen || !config || !supported) return undefined
+    const slot = SLOT_FOR_ROLE[image.role ?? 'main']
+    const source = readTarget(runtime.entityStore, config.kind, entityId, slot)
+    if (!source || runtime.assetStore.url(source.assetId) !== image.url) return undefined
+
+    return async ({ prompt, mask, width, height, referenceAssetIds }) => {
+      const dimensions = mask ?? { width, height }
+      await submit(source, {
+        prompt,
+        size: {
+          width: Math.max(256, Math.min(4096, dimensions.width || 1920)),
+          height: Math.max(256, Math.min(4096, dimensions.height || 1080)),
+        },
+        prepareBody: async (body) => ({
+          ...body,
+          referenceAssetIds: [...(body.referenceAssetIds ?? []), ...(referenceAssetIds ?? [])],
+          ...(mask ? { maskAssetId: (await runtime.assetStore.upload(mask.blob, 'production_image')).assetId } : {}),
+        }),
+      })
+    }
   }
 
   return {
     renderButton,
+    resolvePreviewEdit,
+    resolvePreviewReferences: (image: Parameters<ImagePreviewEdit['resolve']>[0]) => {
+      if (!runtime || !config) return undefined
+      const source = readTarget(runtime.entityStore, config.kind, entityId, SLOT_FOR_ROLE[image.role ?? 'main'])
+      return source && runtime.assetStore.url(source.assetId) === image.url ? {
+        target: { kind: config.kind, entityId, assetId: source.assetId },
+        maxReferences: capabilities?.maxReferences ?? 1,
+      } : undefined
+    },
     dialog: runtime && target && (
       <ImageInpaintDialog
         key={target.assetId}
         id={entityId}
         imageUrl={runtime.assetStore.url(target.assetId)}
         assetStore={runtime.assetStore}
+        referenceTarget={{ kind: target.binding.entity, entityId, assetId: target.assetId }}
         maxReferences={capabilities?.maxReferences ?? 1}
         onClose={close}
-        onApply={apply}
+        onApply={async (submission) => {
+          await submit(target, submission)
+          close()
+        }}
       />
     ),
   }

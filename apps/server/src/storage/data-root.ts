@@ -7,7 +7,6 @@ import { copyFile, mkdir, mkdtemp, opendir, rename, rm, rmdir, writeFile } from 
 import { dirname, isAbsolute, join, relative, sep } from 'node:path'
 import { z } from 'zod'
 import { backupSqlite, lockLocalDataRoot } from '../db/index.js'
-import { LIBTV_OAUTH_FILENAME } from '../libtv/oauth.js'
 import { createLocalObjectStorage, type LocalStorageDirectories } from './local.js'
 
 const directoryPath = z.string().refine((value) => isAbsolute(value) && !value.includes('\0'))
@@ -178,10 +177,8 @@ async function prepareDestination(source: string, pending: NonNullable<RootState
   const staging = await mkdtemp(join(parent, '.dreamhorse-data-'))
   try {
     await backupSqlite(join(source, 'app.db'), join(staging, 'app.db'))
-    for (const filename of ['provider-settings.key', LIBTV_OAUTH_FILENAME]) {
-      const path = join(source, filename)
-      if (existsSync(path)) await copyFile(path, join(staging, filename))
-    }
+    const settingsKey = join(source, 'provider-settings.key')
+    if (existsSync(settingsKey)) await copyFile(settingsKey, join(staging, 'provider-settings.key'))
     await copyMedia(join(source, 'assets'), join(staging, 'assets'))
     await writeFile(join(staging, migrationMarker), JSON.stringify(pending.id), { mode: 0o600 })
     try {

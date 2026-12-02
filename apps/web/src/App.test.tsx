@@ -425,7 +425,7 @@ test('场景编辑器先通过元数据解析 drama，再启动对应运行时',
   expect(metadataCall).toBeLessThan(bootCall)
 })
 
-test('从全局摄影棚入口转到同剧目的制片时复用正在聊天的运行时', async () => {
+test.each(['stage', 'production/episode_001/scene_001'])('从全局摄影棚入口转到同剧目的 %s 时复用正在聊天的运行时', async (destination) => {
   location.hash = '#/stage/scene_1'
   vi.mocked(getStageSceneMetadata).mockResolvedValue({
     id: 'scene_1', dramaId: 'w1', name: 'Scene One', scope: 'drama', revision: 3, createdAt: 100, updatedAt: 200,
@@ -433,7 +433,7 @@ test('从全局摄影棚入口转到同剧目的制片时复用正在聊天的�
   await act(async () => { render(<App />) })
   await waitFor(() => expect(bootApp).toHaveBeenCalledWith('w1', fetch))
   await act(async () => {
-    location.hash = '#/dramas/w1/production/episode_001/scene_001'
+    location.hash = `#/dramas/w1/${destination}`
     window.dispatchEvent(new HashChangeEvent('hashchange'))
   })
   expect(await screen.findByRole('navigation', { name: '项目模块导航' })).toBeInTheDocument()

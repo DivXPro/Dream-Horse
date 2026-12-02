@@ -4,10 +4,8 @@ import { MAGPIE_DEFAULT_BASE_URL, MAGPIE_DEFAULT_MODEL } from '@dreamloom/agent-
 import { OPENCODE_GO_DEFAULT_BASE_URL, OPENCODE_GO_DEFAULT_MODEL } from '@dreamloom/agent-runtime/agent/llm/opencode-go'
 import { HIGGSFIELD_BASE_URL } from '../higgsfield/client.js'
 import { HIGGSFIELD_IMAGE_MODELS, HIGGSFIELD_VIDEO_MODELS } from '../higgsfield/models.js'
-import { LIBTV_IMAGE_MODELS } from '../imagegen/providers/libtv.js'
 import type { ImageGenModelDefaultKind, ImageGenModelDefaults, ImageGenModelSelection } from '../imagegen/types.js'
-import { LIBTV_MCP_URL } from '../libtv/client.js'
-import { KLING_VIDEO_MODELS, LIBTV_VIDEO_MODELS, SEEDANCE_VIDEO_MODELS } from '../videogen/models.js'
+import { KLING_VIDEO_MODELS, SEEDANCE_VIDEO_MODELS } from '../videogen/models.js'
 
 export type ProviderModuleKey = 'agentLlm' | 'imageGen' | 'videoGen'
 export type CustomProviderProtocol = 'openai' | 'anthropic'
@@ -54,7 +52,6 @@ export type ProviderOverride = {
   enabled?: boolean
   apiKey?: string | null
   baseUrl?: string | null
-  projectId?: string | null
   model?: string | null
   modelIds?: string[]
   disabledModels?: string[]
@@ -73,11 +70,9 @@ export type ProviderSettings = {
   imageGen?: ProviderModuleSettings
   videoGen?: ProviderModuleSettings
   higgsfield?: { apiKey?: string; baseUrl?: string }
-  libtv?: { apiKey?: string; projectId?: string }
 }
 
 export type ProviderKeySource = 'settings' | 'env' | 'none'
-export type ProviderAuthMode = 'oauth' | 'token'
 
 export type ProviderSettingsView = {
   id: string
@@ -92,13 +87,9 @@ export type ProviderSettingsView = {
   keySource: ProviderKeySource
   /** This provider can run without a credential on this machine. */
   authOptional?: boolean
-  authMode?: ProviderAuthMode
-  /** LibTV has a saved, refreshable browser-authorized credential. */
-  oauthConnected?: boolean
   enabled: boolean
   effectiveEnabled: boolean
   baseUrl: string | null
-  projectId?: string | null
   model: string | null
   defaultBaseUrl: string | null
   defaultModel: string | null
@@ -128,14 +119,6 @@ const higgsfieldConnection = {
   envKeyAliases: ['HF_KEY', 'HF_API_KEY_ID', 'HF_API_KEY_SECRET'],
   envBase: 'HF_API_BASE',
   defaultBaseUrl: HIGGSFIELD_BASE_URL,
-}
-
-const libtvConnection = {
-  id: 'libtv',
-  label: 'LibTV',
-  envKey: 'LIBTV_ACCESS_TOKEN',
-  envKeyAliases: ['LIBTV_OAUTH_FILE'],
-  defaultBaseUrl: LIBTV_MCP_URL,
 }
 
 const volcengine: MediaSupplier = { id: 'volcengine', label: 'Volcengine' }
@@ -268,11 +251,6 @@ export const PROVIDER_CATALOG: Record<ProviderModuleKey, ProviderModuleCatalog> 
         defaultModel: HIGGSFIELD_IMAGE_MODELS[0].id,
         models: HIGGSFIELD_IMAGE_MODELS,
       },
-      {
-        ...libtvConnection,
-        defaultModel: LIBTV_IMAGE_MODELS[0].id,
-        models: LIBTV_IMAGE_MODELS,
-      },
     ],
   },
   videoGen: {
@@ -323,11 +301,6 @@ export const PROVIDER_CATALOG: Record<ProviderModuleKey, ProviderModuleCatalog> 
         envModel: 'HF_VIDEO_MODEL',
         defaultModel: HIGGSFIELD_VIDEO_MODELS[0].id,
         models: HIGGSFIELD_VIDEO_MODELS,
-      },
-      {
-        ...libtvConnection,
-        defaultModel: LIBTV_VIDEO_MODELS[0].id,
-        models: LIBTV_VIDEO_MODELS,
       },
     ],
   },

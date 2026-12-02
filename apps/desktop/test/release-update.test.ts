@@ -9,7 +9,7 @@ vi.mock('electron', () => ({ net: { fetch: (url: string, init?: RequestInit) => 
 
 const bytes = new TextEncoder().encode('installer')
 const sha256 = createHash('sha256').update(bytes).digest('hex')
-const name = 'DreamHorse-0.2.10-mac-arm64.dmg'
+const name = 'DreamHorse-0.2.10-mac-arm64.zip'
 const url = `https://github.com/DivXPro/Dream-Horse/releases/download/v0.2.10/${name}`
 const asset = { name, state: 'uploaded', size: bytes.length, digest: `sha256:${sha256}`, browser_download_url: url }
 const release = { tag_name: 'v0.2.10', draft: false, prerelease: false, assets: [asset] }
@@ -40,7 +40,8 @@ test.each([
   { ...release, prerelease: true },
   { ...release, tag_name: 'v0.2.10-beta.1' },
   { ...release, assets: [{ ...asset, digest: null }] },
-  { ...release, assets: [{ ...asset, browser_download_url: 'https://example.org/update.dmg' }] },
+  { ...release, assets: [{ ...asset, browser_download_url: 'https://example.org/update.zip' }] },
+  { ...release, assets: [{ ...asset, name: 'DreamHorse-0.2.10-mac-arm64.dmg' }] },
 ])('ignores releases that lack a matching trusted installer ($tag_name)', async (value) => {
   vi.stubGlobal('fetch', async () => Response.json(value))
   await expect(checkForReleaseUpdate('0.2.9', 'darwin', 'arm64')).resolves.toEqual({ status: 'unavailable' })

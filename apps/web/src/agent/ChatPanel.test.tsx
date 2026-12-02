@@ -719,24 +719,81 @@ describe('ChatPanel', () => {
     expect(screen.getByTestId('dl-message-chips')).toHaveTextContent('长文本')
   })
 
-  test('短文本与含文件的粘贴保持原生行为', async () => {
+  test('短文本粘贴保持原生行为', async () => {
     const fetchFn = vi.fn(async (input: RequestInfo | URL) => {
       if (String(input).includes('/messages')) return jsonResponse({ messages: [] })
       return jsonResponse({}, 404)
     }) as unknown as typeof fetch
     renderPanel(fetchFn)
     const textarea = await screen.findByPlaceholderText(/让梦马帮你/)
-    const paste = (text: string, files: File[] = []) => {
-      const event = new Event('paste', { bubbles: true, cancelable: true })
-      Object.defineProperty(event, 'clipboardData', {
-        value: { files, getData: (type: string) => type === 'text/plain' ? text : '' },
-      })
-      return fireEvent(textarea, event)
-    }
+    const event = new Event('paste', { bubbles: true, cancelable: true })
+    Object.defineProperty(event, 'clipboardData', {
+      value: { files: [], getData: (type: string) => type === 'text/plain' ? '短文本' : '' },
+    })
 
-    expect(paste('短文本')).toBe(true)
-    expect(paste('a'.repeat(2000), [new File(['hello'], 'note.txt')])).toBe(true)
+    expect(fireEvent(textarea, event)).toBe(true)
     expect(screen.queryByTestId('pi-attachments')).toBeNull()
+  })
+
+  test('粘贴多个文件会上传为附件并保留已有提示词', async () => {
+    let messages: UIMessage[] = []
+    const uploadedNames: string[] = []
+    const fetchFn = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input)
+      if (url.endsWith('/sessions/s1/attachments') && init?.method === 'POST') {
+        const file = (init.body as FormData).get('file')
+        if (!(file instanceof File)) return jsonResponse({}, 400)
+        uploadedNames.push(file.name)
+        return jsonResponse({
+          attachment: {
+            id: file.name,
+            originalName: file.name,
+            mimeType: file.type,
+            sizeBytes: file.size,
+            createdAt: 1,
+            downloadUrl: `http://localhost${url}/${file.name}/content`,
+          },
+        }, 201)
+      }
+      if (url.includes('/agent/chat')) {
+        messages = JSON.parse(String(init?.body)).messages
+        return sseChatResponse()
+      }
+      if (url.endsWith('/messages')) return jsonResponse({ messages: [] })
+      if (url.endsWith('/attachments')) return jsonResponse({ attachments: [] })
+      return jsonResponse({}, 404)
+    }) as unknown as typeof fetch
+    const panel = renderPanel(fetchFn, null)
+    const textarea = await screen.findByPlaceholderText(/让梦马帮你/)
+    fireEvent.change(textarea, { target: { value: '请查看这些附件' } })
+    const event = new Event('paste', { bubbles: true, cancelable: true })
+    Object.defineProperty(event, 'clipboardData', {
+      value: {
+        files: [
+          new File(['hello'], 'note.txt', { type: 'text/plain' }),
+          new File(['image'], 'image.png', { type: 'image/png' }),
+        ],
+        getData: (type: string) => type === 'text/plain' ? '文件文本表示'.repeat(1000) : '',
+      },
+    })
+
+    expect(fireEvent(textarea, event)).toBe(false)
+    expect(textarea).toHaveValue('请查看这些附件')
+    const sendButton = screen.getByRole('button', { name: '发送' })
+    expect(sendButton).toBeDisabled()
+    await waitFor(() => expect(sendButton).toBeEnabled())
+    expect(screen.getByTestId('pi-attachments')).toHaveTextContent('note.txt')
+    expect(screen.getByTestId('pi-attachments')).toHaveTextContent('image.png')
+    expect(panel.ensureSession).toHaveBeenCalledTimes(1)
+    expect(uploadedNames.sort()).toEqual(['image.png', 'note.txt'])
+
+    fireEvent.click(sendButton)
+    await findAssistantText('你好')
+    expect(messages.at(-1)?.parts).toEqual([
+      { type: 'text', text: '请查看这些附件' },
+      expect.objectContaining({ type: 'file', filename: 'note.txt', mediaType: 'text/plain' }),
+      expect.objectContaining({ type: 'file', filename: 'image.png', mediaType: 'image/png' }),
+    ])
   })
 
   test('仅粘贴文本包可发送,移除本地包不调用附件接口', async () => {

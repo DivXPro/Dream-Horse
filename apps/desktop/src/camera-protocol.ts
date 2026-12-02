@@ -1,6 +1,7 @@
 import {
   CameraAgentError,
   cameraAgentErrorCodes,
+  cameraAgentInputs,
   cameraProductionDestinationSchema,
   parseCameraAgentCommand,
   type CameraAgentCommand,
@@ -8,6 +9,7 @@ import {
   type CameraAgentResult,
   type CameraProductionDestination,
   type CameraProductionReceipt,
+  type CameraPreviewView,
 } from '@dreamloom/script-core/camera-agent'
 
 export type SceneAddress = { dramaId: string; projectId: string }
@@ -35,7 +37,14 @@ export type CameraAgentRequest = {
   dramaId: string
   sceneId: string
   turnId?: string
+  view?: CameraAgentViewState
   command: CameraAgentCommand
+}
+
+export type CameraAgentViewState = {
+  timeSeconds: number
+  cameraId?: `camera:${string}`
+  previewView?: CameraPreviewView
 }
 
 export type CameraExportReceipt = { status: 'canceled' } | { status: 'saved'; fileName?: string; production?: CameraProductionReceipt }
@@ -43,6 +52,10 @@ export type ProductionStageNavigation = CameraProductionDestination & { dramaId:
 
 export type CameraIpc = {
   loadScene(address: SceneAddress): Promise<CameraSceneSnapshot>
+  loadBackgroundScene(): Promise<SceneAddress & CameraSceneSnapshot>
+  editorMounted(input: { projectId: string; revision: number }): Promise<void>
+  prepareSceneClose(input: { projectId: string }): Promise<void>
+  cancelSceneClose(input: { projectId: string }): Promise<void>
   saveScene(scene: CameraSave): Promise<void>
   saveExport(output: CameraExport): Promise<void>
   saveAgentExport(id: number, output: CameraExport): Promise<CameraExportReceipt>
@@ -57,6 +70,10 @@ export type CameraIpc = {
 
 export const cameraChannels = {
   loadScene: 'camera-studio:load-scene',
+  loadBackgroundScene: 'camera-studio:load-background-scene',
+  editorMounted: 'camera-studio:editor-mounted',
+  prepareSceneClose: 'camera-studio:prepare-scene-close',
+  cancelSceneClose: 'camera-studio:cancel-scene-close',
   saveScene: 'camera-studio:save-scene',
   saveExport: 'camera-studio:save-export',
   sceneClosed: 'camera-studio:scene-closed',
@@ -70,6 +87,8 @@ export const cameraChannels = {
   openProductionStage: 'camera-studio:open-production-stage',
   sceneReady: 'camera-studio:scene-ready',
 } as const
+
+export const backgroundStageParameter = 'stage-background-editor'
 
 function isPlainRecord(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === 'object' && Object.getPrototypeOf(value) === Object.prototype
@@ -96,7 +115,7 @@ export function parseProductionStageReady(value: unknown) {
 }
 
 export function parseCameraAgentRequest(input: unknown): CameraAgentRequest {
-  const { id, dramaId, sceneId, turnId, command } = record(input, ['id', 'dramaId', 'sceneId', 'turnId', 'command'])
+  const { id, dramaId, sceneId, turnId, view, command } = record(input, ['id', 'dramaId', 'sceneId', 'turnId', 'view', 'command'])
   if (typeof id !== 'number' || !Number.isSafeInteger(id) || id < 1 ||
       typeof dramaId !== 'string' || !idPattern.test(dramaId) ||
       typeof sceneId !== 'string' || !idPattern.test(sceneId) ||
@@ -108,7 +127,26 @@ export function parseCameraAgentRequest(input: unknown): CameraAgentRequest {
   if (parsed.sceneId !== undefined && parsed.sceneId !== sceneId) {
     throw new CameraAgentError('SCENE_MISMATCH')
   }
-  return { id, dramaId, sceneId, ...(typeof turnId === 'string' && { turnId }), command: parsed }
+  const request: CameraAgentRequest = { id, dramaId, sceneId, ...(typeof turnId === 'string' && { turnId }), command: parsed }
+  if (view !== undefined) {
+    const { timeSeconds, cameraId, previewView } = record(view, ['timeSeconds', 'cameraId', 'previewView'])
+    if (typeof timeSeconds !== 'number' || !Number.isFinite(timeSeconds) ||
+      timeSeconds < 0 || timeSeconds > Number.MAX_SAFE_INTEGER / 1000) throw new CameraAgentError('COMMAND_FAILED')
+    request.view = {
+      timeSeconds,
+      ...(cameraId !== undefined && { cameraId: cameraAgentInputs.activateCamera.parse({ sceneId, objectId: cameraId }).objectId }),
+      ...(previewView !== undefined && { previewView: cameraAgentInputs.previewFrames.parse({ sceneId, view: previewView }).view! }),
+    }
+  }
+  return request
+}
+
+export function parseCameraEditorMounted(input: unknown) {
+  const { projectId, revision } = record(input, ['projectId', 'revision'])
+  if (typeof revision !== 'number' || !Number.isSafeInteger(revision) || revision < 0) {
+    throw new Error('Invalid Camera Studio editor revision')
+  }
+  return { projectId: parseProjectId(projectId), revision }
 }
 
 export function cameraAgentFailureCode(value: unknown): CameraAgentErrorCode {

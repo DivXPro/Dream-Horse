@@ -22,7 +22,7 @@ import { toast } from 'sonner'
 import { cn } from '@/lib/utils'
 import { useTranslation } from '@/i18n'
 import { Button } from '@/components/ui/button'
-import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog'
+import { Dialog, DialogClose, DialogContent, DialogTitle } from '@/components/ui/dialog'
 import { IconTooltipButton } from '@/components/ui/icon-tooltip'
 import { NodeMediaAction } from './NodeMediaAction.js'
 import { Popover, PopoverContent, PopoverTitle, PopoverTrigger } from '@/components/ui/popover'
@@ -192,7 +192,7 @@ function VideoPreviewOverlay({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent
         data-testid="video-preview-overlay"
-        finalFocus={triggerRef}
+        finalFocus={(closeType) => closeType === 'keyboard' ? triggerRef.current : false}
         overlayClassName="bg-black/85 supports-backdrop-filter:backdrop-blur-none"
         className="flex w-fit max-w-[calc(100dvw-2rem)] items-start gap-2 bg-transparent p-0 ring-0 motion-reduce:animate-none"
         onClick={(event) => event.stopPropagation()}
@@ -206,14 +206,15 @@ function VideoPreviewOverlay({
           playsInline
           className="max-h-[calc(100dvh-2rem)] max-w-[calc(100dvw-5.5rem)] rounded-lg bg-black object-contain shadow-2xl"
         />
-        <IconTooltipButton
-          size="icon-xl"
-          label={t('media.imageArea.close')}
-          className="bg-white/20! text-white hover:bg-white/35! hover:text-white!"
-          onClick={() => onOpenChange(false)}
-        >
-          <X />
-        </IconTooltipButton>
+        <DialogClose render={
+          <IconTooltipButton
+            size="icon-xl"
+            label={t('media.imageArea.close')}
+            className="bg-white/20! text-white hover:bg-white/35! hover:text-white!"
+          >
+            <X />
+          </IconTooltipButton>
+        } />
       </DialogContent>
     </Dialog>
   )

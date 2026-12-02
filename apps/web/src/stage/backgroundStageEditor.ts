@@ -1,0 +1,77 @@
+import { CameraAgentError } from '@dreamloom/script-core'
+import type { CameraIpc } from '../../../desktop/src/camera-protocol.js'
+import { appConfig } from '../config.js'
+import { runCameraAgentCommand, waitForCameraModels } from './cameraAgent.js'
+import { createCameraAgentTakeover } from './cameraAgentTakeover.js'
+import { waitForMountedStageObject } from './cameraStageAgent.js'
+import { CAMERA_CATALOG_URL, renderCameraExport } from './desktopCamera.js'
+import { listenForDesktopCameraAgent } from './desktopCameraAgent.js'
+import { createHttpLibrarySource } from './httpLibrarySource.js'
+import { createIsolatedStageRenderer } from './isolatedStageRenderer.js'
+import { mountStageStudio } from './mountStageStudio.js'
+
+export async function installBackgroundStageEditor(ipc: CameraIpc) {
+  const { projectId, dramaId, initialState, name } = await ipc.loadBackgroundScene()
+  const sceneId = projectId.slice('stage:'.length)
+  const libraryBaseUrl = appConfig.apiBase.replace(/\/api\/?$/, '')
+  const container = document.getElementById('root')!
+  container.style.height = '100vh'
+  const mounted = mountStageStudio(container, {
+    project: projectId,
+    state: { initialState, throttleMs: 0, onStateChange: (state) => ipc.saveScene({ projectId, state }) },
+    sync: false,
+    storage: createHttpLibrarySource({ dramaId, baseUrl: libraryBaseUrl }),
+    assets: { baseUrl: CAMERA_CATALOG_URL },
+    scene: { includeDemoModel: false },
+  })
+
+  try {
+    const editor = await mounted.open()
+    const { api } = editor
+    const renderer = createIsolatedStageRenderer({ projectId, dramaId, libraryBaseUrl })
+    const takeover = createCameraAgentTakeover(async () => {}, () => {}, renderer.dispose, {
+      async sampleObjects(timeSeconds, signal) {
+        await waitForCameraModels(api, signal)
+        await api.sequence.seek({ position: timeSeconds })
+        return (await api.scene.getSnapshot()).objects
+      },
+      async preview(camera, timesMs, signal) {
+        await editor.flushState()
+        return renderer.preview(editor.getCommittedSceneState(), camera, timesMs, signal)
+      },
+      async export(command, signal) {
+        await waitForCameraModels(api, signal, command.args?.cameraId)
+        return renderCameraExport(editor, command, signal)
+      },
+    })
+    const agent = listenForDesktopCameraAgent(ipc, (request, signal) =>
+      takeover.run(request.turnId, signal, async (view) => {
+        if (request.command.type === 'updateCamera') {
+          await waitForMountedStageObject(api, request.command.objectId, signal)
+        }
+        const result = await runCameraAgentCommand(editor, { dramaId, sceneId, name }, request, ipc.saveAgentExport, signal, view)
+        if (result.type === 'editStage' || result.type === 'createCamera' || result.type === 'updateCamera') {
+          await editor.flushState()
+        }
+        return result
+      }, request.view))
+    const stopTurn = ipc.onAgentTurnEnded((id) => { void takeover.release(id) })
+    const stopCommands = ipc.onCommand(async (command) => {
+      if (command.type !== 'dispose') throw new CameraAgentError('COMMAND_FAILED')
+      await agent.drain()
+      await editor.flushState()
+      await editor.closeScene()
+      agent.dispose()
+      renderer.dispose()
+      stopTurn()
+      stopCommands()
+      mounted.unmount()
+    })
+    const { revision } = await api.scene.getSnapshot()
+    await ipc.editorMounted({ projectId, revision })
+  } catch (error) {
+    mounted.unmount()
+    await ipc.sceneClosed({ projectId }).catch(() => {})
+    throw error
+  }
+}

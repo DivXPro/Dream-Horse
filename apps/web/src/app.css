@@ -305,6 +305,129 @@ html.dark[data-accent-color] {
   border-top: var(--window-titlebar-height, 0px) solid var(--sidebar);
 }
 
+html[data-window-controls='custom'] {
+  --app-sidebar-width: 4rem;
+  --window-titlebar-height: 0px;
+}
+
+html[data-window-controls='custom'] #root {
+  --app-viewport-height: 100dvh;
+  border-top-width: 0;
+}
+
+html[data-window-controls='custom'] [data-app-sidebar] {
+  padding-top: 2.25rem;
+}
+
+html[data-window-controls='custom'] body::before {
+  display: none;
+}
+
+.desktop-window-controls {
+  width: var(--app-sidebar-width);
+  app-region: drag;
+  user-select: none;
+}
+
+.desktop-window-controls button,
+.desktop-window-menu {
+  app-region: no-drag;
+}
+
+.desktop-window-controls:has(.desktop-window-control:hover) .desktop-window-control:not(:active) {
+  filter: brightness(1.04);
+}
+
+.desktop-window-controls:has(.desktop-window-control:hover) .desktop-window-control-icon,
+.desktop-window-control:focus-visible .desktop-window-control-icon,
+.desktop-window-control[data-menu-open='true'] .desktop-window-control-icon {
+  opacity: 1;
+}
+
+.desktop-window-menu {
+  left: -19.5px;
+  transform-origin: 27px 0;
+}
+
+.desktop-window-menu::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  inset: 0;
+  pointer-events: none;
+  background: color-mix(in srgb, var(--popover) 76%, transparent);
+  border-radius: 14px;
+  -webkit-backdrop-filter: blur(34px) saturate(180%);
+  backdrop-filter: blur(34px) saturate(180%);
+  border: 1px solid var(--border);
+}
+
+@supports (clip-path: shape(from 0 0, line to 100% 0, close)) {
+  .desktop-window-menu::before {
+    border: 0;
+    border-radius: 0;
+    clip-path: shape(
+      from 0 23px,
+      curve to 14px 9px with 0 15px / 5px 9px,
+      curve to 24px 2px with 19px 9px / 21px 5px,
+      curve to 30px 2px with 26px 0 / 28px 0,
+      curve to 41px 9px with 34px 6px / 36px 9px,
+      hline to calc(100% - 14px),
+      curve to 100% 23px with calc(100% - 6px) 9px / 100% 15px,
+      vline to calc(100% - 14px),
+      curve to calc(100% - 14px) 100% with 100% calc(100% - 6px) / calc(100% - 6px) 100%,
+      hline to 14px,
+      curve to 0 calc(100% - 14px) with 6px 100% / 0 calc(100% - 6px),
+      close
+    );
+    background: linear-gradient(
+      to bottom,
+      color-mix(in srgb, var(--popover) 88%, var(--foreground) 7%),
+      color-mix(in srgb, var(--popover) 76%, transparent) 24px
+    );
+  }
+}
+
+.desktop-window-menu[data-open] {
+  animation: desktop-window-menu-in 140ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.desktop-window-submenu {
+  background: color-mix(in srgb, var(--popover) 76%, transparent);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  -webkit-backdrop-filter: blur(34px) saturate(180%);
+  backdrop-filter: blur(34px) saturate(180%);
+  box-shadow:
+    0 18px 46px color-mix(in srgb, black 20%, transparent),
+    0 1px 2px color-mix(in srgb, black 10%, transparent);
+}
+
+.desktop-window-submenu[data-open] {
+  animation: desktop-window-submenu-in 120ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@keyframes desktop-window-menu-in {
+  from {
+    opacity: 0;
+    transform: scale(0.97) translateY(-2px);
+  }
+}
+
+@keyframes desktop-window-submenu-in {
+  from {
+    opacity: 0;
+    transform: scale(0.98) translateX(-3px);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .desktop-window-menu[data-open],
+  .desktop-window-submenu[data-open] {
+    animation: none;
+  }
+}
+
 .desktop-menu-bar {
   position: fixed;
   z-index: 102;

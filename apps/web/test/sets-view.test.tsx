@@ -371,6 +371,7 @@ test('多视角任务失败后重试直接重发派生链，不打开主图弹�
 })
 
 test('重抽多视角需确认，取消不发请求，确认后以主图重生成派生字段', async () => {
+  const user = userEvent.setup()
   const posted: Record<string, unknown>[] = []
   const { runtime } = renderSetsWithImageGen(makeImageGenFetch(posted))
   await screen.findByText('旧货码头')
@@ -384,10 +385,20 @@ test('重抽多视角需确认，取消不发请求，确认后以主图重生�
     })
   })
   const card = screen.getByTestId('entity-card-set_001')
-  fireEvent.click(await within(card).findByRole('button', { name: '重抽多视角' }))
+  const trigger = await within(card).findByRole('button', { name: '重抽多视角' })
+  await user.click(trigger)
   const dialog = await screen.findByRole('alertdialog')
-  fireEvent.click(within(dialog).getByRole('button', { name: '取消' }))
+  await user.click(within(dialog).getByRole('button', { name: '取消' }))
   await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull())
+  expect(trigger).not.toHaveFocus()
+
+  act(() => trigger.focus())
+  await user.keyboard('{Enter}')
+  const keyboardDialog = await screen.findByRole('alertdialog')
+  await waitFor(() => expect(keyboardDialog.contains(document.activeElement)).toBe(true))
+  await user.keyboard('{Escape}')
+  await waitFor(() => expect(keyboardDialog).not.toBeInTheDocument())
+  expect(trigger).toHaveFocus()
   expect(posted).toHaveLength(0)
 
   fireEvent.click(within(card).getByRole('button', { name: '重抽多视角' }))

@@ -295,6 +295,42 @@ test('preview opens a lightbox overlay; backdrop click and Escape close it', asy
   )
 })
 
+test('preview keeps Tab and Shift+Tab inside and returns focus on keyboard exit', async () => {
+  const user = userEvent.setup()
+  render(
+    <>
+      <ImageArea imageUrl="/api/assets/asset_1" alt="SHOT 01" />
+      <button type="button">后台按钮</button>
+    </>,
+  )
+  const trigger = screen.getByRole('button', { name: '预览图片' })
+  await user.click(trigger)
+  const overlay = screen.getByTestId('image-preview-overlay')
+  await waitFor(() => expect(overlay).toContainElement(document.activeElement as HTMLElement))
+
+  for (const shift of [false, false, false, true, true, true]) {
+    await user.tab({ shift })
+    await waitFor(() => expect(overlay).toContainElement(document.activeElement as HTMLElement))
+  }
+
+  await user.keyboard('{Escape}')
+  await waitFor(() => expect(overlay).not.toBeInTheDocument())
+  expect(trigger).toHaveFocus()
+})
+
+test.each(['button', 'backdrop'])('pointer exit via %s leaves the preview trigger unfocused', async (target) => {
+  const user = userEvent.setup()
+  renderArea({ imageUrl: '/api/assets/asset_1' })
+  const trigger = screen.getByRole('button', { name: '预览图片' })
+  await user.click(trigger)
+  const overlay = screen.getByTestId('image-preview-overlay')
+  await user.click(target === 'button'
+    ? within(overlay).getByRole('button', { name: '关闭预览' })
+    : within(overlay).getByTestId('image-preview-backdrop'))
+  await waitFor(() => expect(overlay).not.toBeInTheDocument())
+  expect(trigger).not.toHaveFocus()
+})
+
 const previewImages = [
   { url: '/api/assets/avatar', alt: '形象图' },
   { url: '/api/assets/styling', alt: '定妆照' },

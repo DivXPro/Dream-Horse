@@ -46,6 +46,9 @@ const mocks = vi.hoisted(() => {
       webDistDir: '/mock/web-dist',
     })),
     disposeCameraWindow: vi.fn<() => Promise<void> | undefined>(),
+    installPendingUpdate: vi.fn(() => Promise.resolve(false)),
+    cancelPendingUpdate: vi.fn(() => Promise.resolve(false)),
+    startAutomaticUpdateChecks: vi.fn(),
   }
 })
 
@@ -60,6 +63,11 @@ vi.mock('../src/runtime.js', () => ({ startDesktopRuntime: mocks.startDesktopRun
 vi.mock('../src/paths.js', () => ({ resolveDesktopPaths: mocks.resolveDesktopPaths }))
 vi.mock('../src/application-menu.js', () => ({ installApplicationMenu: vi.fn() }))
 vi.mock('../src/camera-ipc.js', () => ({ disposeCameraWindow: mocks.disposeCameraWindow }))
+vi.mock('../src/updater.js', () => ({
+  installPendingUpdate: mocks.installPendingUpdate,
+  cancelPendingUpdate: mocks.cancelPendingUpdate,
+  startAutomaticUpdateChecks: mocks.startAutomaticUpdateChecks,
+}))
 
 import type { DesktopRuntime, StartDesktopRuntimeOptions } from '../src/runtime.js'
 
@@ -101,6 +109,10 @@ describe('bootstrap single-instance semantics', () => {
     )
     expect(mocks.createStartupWindow).toHaveBeenCalledBefore(mocks.startDesktopRuntime)
     expect(mocks.createMainWindow).toHaveBeenCalledWith(mocks.embeddedRuntime, mocks.win)
+    expect(mocks.startAutomaticUpdateChecks).toHaveBeenCalledOnce()
+    expect(mocks.startAutomaticUpdateChecks.mock.invocationCallOrder[0]).toBeLessThan(
+      mocks.createStartupWindow.mock.invocationCallOrder[0]!,
+    )
     expect(mocks.resolveDesktopPaths).toHaveBeenCalledWith(mocks.app)
   })
 
@@ -158,6 +170,10 @@ describe('bootstrap shutdown semantics', () => {
     expect(firstEvent.preventDefault).toHaveBeenCalledTimes(1)
     await new Promise((resolve) => setImmediate(resolve))
     expect(runtime.close).toHaveBeenCalledTimes(1)
+    expect(mocks.installPendingUpdate).toHaveBeenCalledTimes(1)
+    expect(runtime.close.mock.invocationCallOrder[0]).toBeLessThan(
+      mocks.installPendingUpdate.mock.invocationCallOrder[0]!,
+    )
     expect(mocks.app.exit).toHaveBeenCalledTimes(1)
     expect(mocks.app.exit).toHaveBeenCalledWith(0)
   })
@@ -173,6 +189,7 @@ describe('bootstrap shutdown semantics', () => {
     expect(event.preventDefault).toHaveBeenCalledOnce()
     expect(mocks.app.quit).not.toHaveBeenCalled()
     expect(mocks.embeddedRuntime.close).not.toHaveBeenCalled()
+    expect(mocks.cancelPendingUpdate).toHaveBeenCalledOnce()
 
     mocks.disposeCameraWindow.mockResolvedValueOnce(undefined)
     quit(event)

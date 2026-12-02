@@ -131,8 +131,6 @@ export function AppShell({ onSelectDrama, stageLoadingTiming }: {
   const [catalogError, setCatalogError] = useState<string | null>(null)
   const [createOpen, setCreateOpen] = useState(false)
   const [languageTarget, setLanguageTarget] = useState<Pick<DramaSummary, 'id' | 'primaryLanguage'> | null>(null)
-  const [stageChatLauncher, setStageChatLauncher] = useState<HTMLDivElement | null>(null)
-  const desktopStage = route.name === 'stageEditor' && Boolean(window.dreamloomCamera)
   const openSettingsFromMenu = useEffectEvent(() => navigate({ name: 'settings' }))
   useEffect(
     () => window.dreamloomAppNavigation?.onOpenSettings(() => openSettingsFromMenu()),
@@ -313,7 +311,6 @@ export function AppShell({ onSelectDrama, stageLoadingTiming }: {
         </nav>
 
         <div className="mt-auto flex w-full flex-col items-center gap-2">
-          {desktopStage && <div ref={setStageChatLauncher} />}
           <DesktopUpdateButton />
           <div className="flex w-full justify-center border-t border-sidebar-border pt-4">
             <AccountMenu onOpenSettings={() => navigate({ name: 'settings' })} />
@@ -479,7 +476,7 @@ export function AppShell({ onSelectDrama, stageLoadingTiming }: {
 
       <CreateDramaDialog open={createOpen} onOpenChange={setCreateOpen} onCreated={onCreated} />
       <DramaLanguageDialog drama={languageTarget} onClose={() => setLanguageTarget(null)} onSaved={onDramaUpdated} />
-      {runtime && <PiChat stageLauncher={desktopStage ? stageChatLauncher : undefined} />}
+      {runtime && <PiChat />}
       <Toaster />
     </div>
   )

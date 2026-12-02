@@ -83,8 +83,11 @@ export const ScriptTabCycleExtension = (interactive = false, scoped = false) =>
     name: 'scriptTabCycle',
     addStorage() {
       // wn：上一次「转换落到 action」时的原类型（Laper 的 wn 记忆）。
-      // 空 action 按 Tab 时消费：刚从 characterCue 返回时接着轮换后续格式。
-      return { wn: null as ScriptBlockType | null }
+      // blockId 绑定来源块，避免普通 action 误消费别的块留下的 wn。
+      return {
+        wn: null as ScriptBlockType | null,
+        wnBlockId: null as string | null,
+      }
     },
     addKeyboardShortcuts() {
       return {
@@ -304,10 +307,14 @@ export const ScriptTabCycleExtension = (interactive = false, scoped = false) =>
             }
 
             // action 特例（对齐 Laper）：
-            // - 有内容：下方插入空 action 行，光标移入，不触碰 wn。
-            // - 空块：默认进入角色。从角色返回后继续轮换后面的格式。
+            // - 普通有内容 action：下方插入空 action 行，光标移入。
+            // - 由 Tab 循环转来的 action：继续原地换格式；有内容时同样不能
+            //   再插入新块，否则类型循环会在 action 处中断。
             if (type === 'action') {
-              if (node.content.size > 0) {
+              const blockId = (node.attrs.blockId as string | null) ?? createId('block')
+              const fromTabCycle =
+                this.storage.wn !== null && this.storage.wnBlockId === blockId
+              if (node.content.size > 0 && !fromTabCycle) {
                 const insertPos = $from.after(1)
                 return chain()
                   .insertContentAt(insertPos, {
@@ -318,8 +325,9 @@ export const ScriptTabCycleExtension = (interactive = false, scoped = false) =>
                   .focus()
                   .run()
               }
-              const afterCue = this.storage.wn === 'characterCue'
+              const afterCue = fromTabCycle && this.storage.wn === 'characterCue'
               this.storage.wn = null
+              this.storage.wnBlockId = null
               if (interactive && afterCue && empty) {
                 const index = $from.index(0)
                 const group = choiceGroupAt(state.doc, index)
@@ -330,7 +338,6 @@ export const ScriptTabCycleExtension = (interactive = false, scoped = false) =>
               const target: ScriptBlockType = afterCue ? 'transition' : 'characterCue'
               // 源块可能没有 blockId(粘贴/拖入的块走 schema 默认 null):转换
               // 必须补发,否则产出缺稳定 id 的结构化块,导出时直接炸。
-              const blockId = (node.attrs.blockId as string | null) ?? createId('block')
               return chain()
                 .setNode(target, defaultAttrsForType(target, blockId))
                 .command(({ tr }) => {
@@ -369,8 +376,10 @@ export const ScriptTabCycleExtension = (interactive = false, scoped = false) =>
               : next
             if (!target) return false
 
-            if (target === 'action') this.storage.wn = type
-
+            if (target === 'action') {
+              this.storage.wn = type
+              this.storage.wnBlockId = blockId
+            }
             const converted = chain()
               .command(({ tr, state }) => {
                 const pos = $from.before(1)

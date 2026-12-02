@@ -38,6 +38,7 @@ export type AgentToolContext = {
   cameraStudioEditorOnly?: boolean
   attachmentContext?: AttachmentToolContext
   agentSkillsDir?: URL
+  readAssetImages?: boolean
 }
 
 export function buildAgentTools(ctx: AgentToolContext): Record<string, Tool> {

@@ -24,7 +24,7 @@ import {
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { ImageOverlayButton } from '@/components/ui/icon-tooltip'
 import { ImageArea } from './ImageArea.js'
-import type { ImagePreviewItem } from './ImageArea.js'
+import type { ImagePreviewEdit, ImagePreviewItem } from './ImageArea.js'
 import { EntityImageHistory, hasImageHistory, type EntityCardImageHistory } from './EntityImageHistory.js'
 import { EntityMultiViewImage } from './EntityMultiViewImage.js'
 import { useEntityImageInpaint, type EntityCardInpaintConfig } from './EntityImageInpaint.js'
@@ -381,7 +381,7 @@ export function EntityCard({
   onDeleteImage?: (item: EntityCardItem) => void
 }) {
   const { t } = useTranslation()
-  const { renderButton: renderInpaint, dialog: inpaintDialog } = useEntityImageInpaint(item.id, inpaint)
+  const { renderButton: renderInpaint, resolvePreviewEdit, resolvePreviewReferences, dialog: inpaintDialog } = useEntityImageInpaint(item.id, inpaint)
   const fileInputRef = useRef<HTMLInputElement>(null)
   const lookInputRef = useRef<HTMLInputElement>(null)
   const multiViewInputRef = useRef<HTMLInputElement>(null)
@@ -422,6 +422,12 @@ export function EntityCard({
     : updatedMedia !== null && !externalFailure && !uploadRunning
       ? [updatedMedia ? t(updatedMedia) : undefined, t('generationQueue.status.succeeded')].filter(Boolean).join(' · ')
       : undefined
+  const previewEdit: ImagePreviewEdit | undefined = inpaint && {
+    resolve: resolvePreviewEdit,
+    references: resolvePreviewReferences,
+    busy: genRunning || uploadRunning,
+    status: mediaStatus,
+  }
   // 配对展示:三视图与单人定妆照并存;三视图生成完成(从无到有)后自动
   // 切到三视图,被删除时退回单人定妆照。
   const hasThreeView = item.look?.threeViewImageUrl !== undefined
@@ -743,6 +749,7 @@ export function EntityCard({
                 busy={genRunning || uploadRunning}
                 mainActions={mainHoverActionButtons}
                 renderInpaint={renderInpaint}
+                {...(previewEdit && { previewEdit })}
                 history={item.imageHistory}
                 {...(item.topView?.onUpload !== undefined
                   ? { onUploadTop: () => topViewInputRef.current?.click() }
@@ -767,6 +774,7 @@ export function EntityCard({
                       {...(item.previewImages !== undefined
                         ? { previewImages: item.previewImages }
                         : {})}
+                      {...(previewEdit && { previewEdit: { ...previewEdit, activeRole: lookView === 'threeView' ? 'three_view' : 'reference' } })}
                       {...(item.collectionTitle !== undefined ? { collectionTitle: item.collectionTitle } : {})}
                       {...(lookViewSwitcher !== undefined ? { badge: lookViewSwitcher } : {})}
                       {...(lookHoverActions !== undefined ? { actions: lookHoverActions } : {})}
@@ -790,6 +798,7 @@ export function EntityCard({
                     {...(item.previewImages !== undefined
                       ? { previewImages: item.previewImages }
                       : {})}
+                    {...(previewEdit && { previewEdit: { ...previewEdit, activeRole: inpaint?.kind === 'character' ? 'frontal' : 'main' } })}
                     {...(item.collectionTitle !== undefined ? { collectionTitle: item.collectionTitle } : {})}
                     {...(mainHoverActions !== undefined ? { actions: mainHoverActions } : {})}
                   />

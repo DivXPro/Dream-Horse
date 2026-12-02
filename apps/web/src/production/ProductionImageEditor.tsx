@@ -412,6 +412,7 @@ export function ProductionImageEditor({
   } | null>(null)
   const vectorDraftRef = useRef<ProductionImageEditorPoint[]>([])
   const imageCacheRef = useRef(new Map<string, HTMLImageElement>())
+  const restoreOpenerOnClose = useRef(false)
 
   const sourceId = source?.id ?? null
   const sourceAssetId = source?.imageAssetId ?? null
@@ -423,6 +424,7 @@ export function ProductionImageEditor({
 
   useEffect(() => {
     if (sourceId === null) return
+    restoreOpenerOnClose.current = false
     const previous = window.document.activeElement
     const app = window.document.getElementById('root')
     const wasInert = app?.inert ?? false
@@ -430,7 +432,9 @@ export function ProductionImageEditor({
     overlayRef.current?.focus({ preventScroll: true })
     return () => {
       if (app) app.inert = wasInert
-      if (previous instanceof HTMLElement && previous.isConnected) previous.focus({ preventScroll: true })
+      if (restoreOpenerOnClose.current && previous instanceof HTMLElement && previous.isConnected) {
+        previous.focus({ preventScroll: true })
+      }
     }
   }, [sourceId])
 
@@ -1783,7 +1787,7 @@ export function ProductionImageEditor({
     }
   }, [document, saveLatest, sourceId])
 
-  const requestClose = useCallback(async () => {
+  const requestClose = useCallback(async (restoreFocus: boolean) => {
     if (closingRef.current || sourceRef.current === null || groupTransformRef.current) return
     closingRef.current = true
     setClosing(true)
@@ -1801,7 +1805,10 @@ export function ProductionImageEditor({
     }
     closingRef.current = false
     setClosing(false)
-    if (saved) closeImageEditor()
+    if (saved) {
+      restoreOpenerOnClose.current = restoreFocus
+      closeImageEditor()
+    }
   }, [closeImageEditor, saveLatest])
 
   const layerLabel = useCallback(
@@ -2075,7 +2082,7 @@ export function ProductionImageEditor({
           if (crop) setCrop(null)
           else if (tool === 'vector') cancelVectorTool()
           else if (imageTool) selectLayer(selectedLayerId)
-          else void requestClose()
+          else void requestClose(true)
         }}
       >
         <header className="pointer-events-none relative z-20 flex h-10 shrink-0 items-start gap-3 text-white">
@@ -2095,7 +2102,7 @@ export function ProductionImageEditor({
               title={`${t('production.editor.close')} (Esc)`}
               aria-keyshortcuts="Escape"
               disabled={closing}
-              onClick={() => void requestClose()}
+              onClick={(event) => void requestClose(event.detail === 0)}
             >
               <Check className="size-3.5" weight="bold" />
               {t('production.editor.done')}
