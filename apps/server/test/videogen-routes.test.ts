@@ -1259,17 +1259,19 @@ describe('video-gen routes', () => {
   })
 
   test('finalize extracts the last frame into a video_last_frame asset', async () => {
-    const frameApp = await buildServer({
-      dbPath: ':memory:',
-      assetStorage: createLocalObjectStorage(mkdtempSync(join(tmpdir(), 'dreamloom-videogen-frame-'))),
-      videoGen: {
-        providers: new Map([['fake-vid', fakeAsyncProvider()]]),
-        defaultProvider: 'fake-vid',
-        frameExtractor: async () => TINY_PNG,
-      },
-    })
-    await registerTestDramas(frameApp, DRAMA_IDS)
+    const frameDir = mkdtempSync(join(tmpdir(), 'dreamloom-videogen-frame-'))
+    let frameApp: Awaited<ReturnType<typeof buildServer>> | undefined
     try {
+      frameApp = await buildServer({
+        dbPath: ':memory:',
+        assetStorage: createLocalObjectStorage(frameDir),
+        videoGen: {
+          providers: new Map([['fake-vid', fakeAsyncProvider()]]),
+          defaultProvider: 'fake-vid',
+          frameExtractor: async () => TINY_PNG,
+        },
+      })
+      await registerTestDramas(frameApp, DRAMA_IDS)
       const res = await frameApp.inject({ method: 'POST', url: '/api/dramas/wf/video-gen/jobs', payload: jobBody })
       const jobId = res.json().job.id as string
       await frameApp.inject({ method: 'GET', url: `/api/dramas/wf/video-gen/jobs/${jobId}` })
@@ -1282,7 +1284,11 @@ describe('video-gen routes', () => {
       expect(frame.headers['content-type']).toBe('image/jpeg')
       expect(frame.rawPayload.equals(TINY_PNG)).toBe(true)
     } finally {
-      await frameApp.close()
+      try {
+        await frameApp?.close()
+      } finally {
+        rmSync(frameDir, { recursive: true, force: true })
+      }
     }
   })
 

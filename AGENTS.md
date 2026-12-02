@@ -3,13 +3,25 @@
 ## 技术栈约定
 
 - 包管理器:pnpm@10(pnpm-workspace 单仓,`apps/web` + `packages/*`)
-- 测试:vitest(运行 `npx vitest run <file>`)
+- 测试:vitest(运行 `node scripts/with-temp-dir.mjs vitest run <file>`)
 - **迁移只增不改**:`apps/server/drizzle/` 里已经生成/落过库的迁移文件禁止重写(改 SQL、改名、重新生成覆盖)。
   drizzle 用 `__drizzle_migrations.created_at` 与 `meta/_journal.json` 的 `when` 比对判断是否已应用,
   重写旧迁移会让它对不上账,在已升级过的库上重跑 `CREATE TABLE` 直接 `table already exists` 崩溃。
   上了库之后要改结构,一律新增下一个迁移。
   开发期确实需要覆盖时(迁移还没发布、本地库是空的),必须同时清掉本地库里那两张表并删掉
   `__drizzle_migrations` 里对应的 `created_at` 行,而不是删整个 `app.db`(会丢剧目数据)。
+
+## 临时文件与测试产物
+
+- 优先使用仓库现有的测试、打包和验收命令。临时的 Node 或 npm 包命令可用
+  `node scripts/with-temp-dir.mjs <node|包名> ...` 运行。它为每次运行分配独立的 `.tmp/run-*`,
+  并在命令返回或退出信号处理完成后删除该目录。
+- 临时源码副本、解包目录和验收产物放在项目 `.tmp/`。只复制任务所需文件，任务结束前删除本次创建的目录。
+- 新增 Node 测试继续使用 `node:os` 的 `tmpdir()`,并用 `try/finally` 或
+  `afterEach`/`afterAll` 清理自己创建的目录;新增 shell 脚本用
+  `trap 'rm -rf "$WORK"' EXIT`。
+- 需要交付的安装包、测试报告和截图应在清理前移到约定的输出目录。
+- 强制 `SIGKILL` 或断电可能遗留 `.tmp/run-*`。确认任务已停止后，仅清理该任务的残留目录。
 
 ## UI 组件:shadcn + Base UI
 

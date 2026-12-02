@@ -221,22 +221,35 @@ describe('Windows x64 binary validation', () => {
 describe('root build commands', () => {
   it('exposes automatic, Windows and macOS entry points', () => {
     const pkg = JSON.parse(readFileSync(join(rootDir, 'package.json'), 'utf8'))
-    expect(pkg.scripts['package:desktop']).toBe('node apps/desktop/scripts/build-local.mjs')
+    expect(pkg.scripts['package:desktop']).toBe(
+      'node scripts/with-temp-dir.mjs node apps/desktop/scripts/build-local.mjs',
+    )
     expect(pkg.scripts['package:desktop:win']).toBe(
-      'node apps/desktop/scripts/build-local.mjs --target=win',
+      'node scripts/with-temp-dir.mjs node apps/desktop/scripts/build-local.mjs --target=win',
     )
     expect(pkg.scripts['package:desktop:mac']).toBe(
-      'node apps/desktop/scripts/build-local.mjs --target=mac',
+      'node scripts/with-temp-dir.mjs node apps/desktop/scripts/build-local.mjs --target=mac',
     )
   })
 
   it('exposes explicit macOS architecture entry points', () => {
     const pkg = JSON.parse(readFileSync(join(rootDir, 'package.json'), 'utf8'))
     expect(pkg.scripts['package:desktop:mac:x64']).toBe(
-      'node apps/desktop/scripts/build-local.mjs --target=mac --arch=x64',
+      'node scripts/with-temp-dir.mjs node apps/desktop/scripts/build-local.mjs --target=mac --arch=x64',
     )
     expect(pkg.scripts['package:desktop:mac:arm64']).toBe(
-      'node apps/desktop/scripts/build-local.mjs --target=mac --arch=arm64',
+      'node scripts/with-temp-dir.mjs node apps/desktop/scripts/build-local.mjs --target=mac --arch=arm64',
+    )
+  })
+
+  it('runs tests and e2e suites in disposable temp directories', () => {
+    const pkg = JSON.parse(readFileSync(join(rootDir, 'package.json'), 'utf8'))
+    expect(pkg.scripts.test).toBe('node scripts/with-temp-dir.mjs turbo run test')
+    expect(pkg.scripts['test:e2e']).toBe(
+      'node scripts/with-temp-dir.mjs @playwright/test test',
+    )
+    expect(pkg.scripts['test:e2e:app']).toBe(
+      'node scripts/with-temp-dir.mjs @playwright/test test -c playwright.app.config.ts',
     )
   })
 })

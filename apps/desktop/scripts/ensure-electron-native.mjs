@@ -7,11 +7,13 @@ import {
   cpSync,
   existsSync,
   mkdirSync,
+  mkdtempSync,
   readFileSync,
   rmSync,
   writeFileSync,
 } from 'node:fs'
 import { createRequire } from 'node:module'
+import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { isNativeCacheCurrent, serializeNativeCache } from './native-cache.mjs'
@@ -64,9 +66,7 @@ while (sqlitePkgDir !== dirname(sqlitePkgDir)) {
   }
   sqlitePkgDir = dirname(sqlitePkgDir)
 }
-const scratch = join(nativeDir, 'build', 'better-sqlite3')
-rmSync(scratch, { recursive: true, force: true })
-mkdirSync(scratch, { recursive: true })
+const scratch = mkdtempSync(join(tmpdir(), 'dreamloom-build-sqlite-'))
 
 try {
   if (mode === 'prebuilt') {
@@ -104,22 +104,20 @@ try {
       { cwd: scratch, stdio: 'inherit', env: process.env },
     )
   }
-} catch {
+  const built = join(scratch, 'build', 'Release', 'better_sqlite3.node')
+  if (!existsSync(built)) throw new Error(`[desktop] native preparation ended without artifact: ${built}`)
+  mkdirSync(nativeDir, { recursive: true })
+  copyFileSync(built, artifact)
+  writeFileSync(versionFile, serializeNativeCache(metadata))
+  console.log(`[desktop] wrote ${artifact}`)
+} catch (error) {
+  console.error(error.message)
   console.error(
     mode === 'prebuilt'
       ? '[desktop] Windows 预编译模块下载失败：请检查 GitHub Releases 网络访问，以及 better-sqlite3 是否提供当前 Electron ABI。'
       : '[desktop] better-sqlite3 编译失败：macOS 需要 Xcode CLT，Windows 需要 Visual Studio C++ Build Tools；两者均需要 python3。',
   )
-  process.exit(1)
+  process.exitCode = 1
+} finally {
+  rmSync(scratch, { recursive: true, force: true, maxRetries: 3 })
 }
-
-const built = join(scratch, 'build', 'Release', 'better_sqlite3.node')
-if (!existsSync(built)) {
-  console.error(`[desktop] native preparation ended without artifact: ${built}`)
-  process.exit(1)
-}
-mkdirSync(nativeDir, { recursive: true })
-copyFileSync(built, artifact)
-writeFileSync(versionFile, serializeNativeCache(metadata))
-rmSync(join(nativeDir, 'build'), { recursive: true, force: true })
-console.log(`[desktop] wrote ${artifact}`)

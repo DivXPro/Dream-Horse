@@ -98,8 +98,10 @@ export async function writeStageFixtures(directory: string, triangleWidth = 1): 
 }
 
 export async function registerStageSourceDrama(): Promise<void> {
+  const dataDir = process.env.DREAMLOOM_E2E_DATA_DIR
+  if (!dataDir) throw new Error('Missing DREAMLOOM_E2E_DATA_DIR from the app E2E configuration')
   const db = createDb(
-    '/tmp/dreamloom-e2e-data/app.db',
+    path.join(dataDir, 'app.db'),
     new URL('../../../server/drizzle', import.meta.url).pathname,
   )
   try {

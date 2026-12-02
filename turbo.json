@@ -22,6 +22,7 @@
     },
     "test": {
       "dependsOn": ["^build"],
+      "passThroughEnv": ["DREAMLOOM_TEMP_ROOT", "TMPDIR", "TMP", "TEMP"],
       "outputs": []
     },
     // script-core's and script-react's test scripts both drive vitest against

@@ -7,14 +7,14 @@
     "dev": "turbo run dev --parallel",
     "lint": "turbo run lint",
     "playground": "pnpm --filter @dreamloom/script-react playground",
-    "test": "turbo run test",
-    "package:desktop": "node apps/desktop/scripts/build-local.mjs",
-    "package:desktop:win": "node apps/desktop/scripts/build-local.mjs --target=win",
-    "package:desktop:mac": "node apps/desktop/scripts/build-local.mjs --target=mac",
-    "package:desktop:mac:x64": "node apps/desktop/scripts/build-local.mjs --target=mac --arch=x64",
-    "package:desktop:mac:arm64": "node apps/desktop/scripts/build-local.mjs --target=mac --arch=arm64",
-    "test:e2e": "playwright test",
-    "test:e2e:app": "rm -rf /tmp/dreamloom-e2e-data && playwright test -c playwright.app.config.ts"
+    "test": "node scripts/with-temp-dir.mjs turbo run test",
+    "package:desktop": "node scripts/with-temp-dir.mjs node apps/desktop/scripts/build-local.mjs",
+    "package:desktop:win": "node scripts/with-temp-dir.mjs node apps/desktop/scripts/build-local.mjs --target=win",
+    "package:desktop:mac": "node scripts/with-temp-dir.mjs node apps/desktop/scripts/build-local.mjs --target=mac",
+    "package:desktop:mac:x64": "node scripts/with-temp-dir.mjs node apps/desktop/scripts/build-local.mjs --target=mac --arch=x64",
+    "package:desktop:mac:arm64": "node scripts/with-temp-dir.mjs node apps/desktop/scripts/build-local.mjs --target=mac --arch=arm64",
+    "test:e2e": "node scripts/with-temp-dir.mjs @playwright/test test",
+    "test:e2e:app": "node scripts/with-temp-dir.mjs @playwright/test test -c playwright.app.config.ts"
   },
   "devDependencies": {
     "@playwright/test": "^1.55.0",

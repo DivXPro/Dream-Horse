@@ -23,8 +23,20 @@ else
 fi
 test -f "$SRC_ZIP" || { echo "FAIL: package not found: $SRC_ZIP" >&2; exit 1; }
 
-WORK="$(mktemp -d /tmp/dreamloom-smoke.XXXXXX)"
-trap 'pkill -f "$WORK/DreamHorse.app/Contents/MacOS" 2>/dev/null || true; rm -rf "$WORK"' EXIT
+TEMP_ROOT="$SCRIPT_DIR/../../../.tmp"
+mkdir -p "$TEMP_ROOT"
+WORK="$(mktemp -d "$TEMP_ROOT/dreamloom-smoke.XXXXXX")"
+APP_PID=""
+cleanup() {
+  if [ -n "$APP_PID" ]; then
+    kill "$APP_PID" 2>/dev/null || true
+    wait "$APP_PID" 2>/dev/null || true
+  fi
+  rm -rf -- "$WORK"
+}
+trap cleanup EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
 
 ditto -x -k "$SRC_ZIP" "$WORK"
 APP="$WORK/DreamHorse.app"
@@ -93,4 +105,5 @@ test -f "$WORK/userdata/app.db" && echo "OK: sqlite db created at userdata dir" 
 
 kill $APP_PID 2>/dev/null || true
 wait $APP_PID 2>/dev/null || true
+APP_PID=""
 echo "SMOKE PASS"
