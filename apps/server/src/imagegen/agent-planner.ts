@@ -18,7 +18,7 @@ import type { JobDto } from './service.js'
 import { mergeAgentReferences } from './agent-references.js'
 import type { CollectedReference } from './agent-references.js'
 import { readDefaultLooks } from '../entities/looks.js'
-import { isDramaContentLanguage } from '@dreamloom/script-core'
+import { isDramaContentLanguage, stripCharacterPresentationLine } from '@dreamloom/script-core'
 import { STORYBOARD_PROMPT_TEXT, composePromptLanguage } from '@dreamloom/agent-runtime/i18n/content-prompt'
 
 const ASPECT_RATIOS = ['16:9', '9:16', '1:1', '4:3', '3:4'] as const
@@ -408,7 +408,10 @@ export class AgentImagePlanner {
               .select({ id: characters.id, name: characters.name, appearance: characters.appearance })
               .from(characters)
               .where(eq(characters.dramaId, dramaId))
-          ).map((c) => ({ ...c, appearance: c.appearance ?? undefined })),
+          ).map((c) => ({
+            ...c,
+            appearance: stripCharacterPresentationLine(c.appearance),
+          })),
         }),
       }),
       list_sets: tool({

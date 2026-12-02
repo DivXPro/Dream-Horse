@@ -1,5 +1,9 @@
 import { and, desc, eq, inArray } from 'drizzle-orm'
-import { characterLookImageCommand, characterLookJobRefId } from '@dreamloom/script-core'
+import {
+  characterLookImageCommand,
+  characterLookJobRefId,
+  stripCharacterPresentationLine,
+} from '@dreamloom/script-core'
 import {
   CHARACTER_PROFILE_LABELS,
   composePromptLanguage,
@@ -13,23 +17,23 @@ import type { ImageGenService } from './service.js'
 
 const composition = {
   'zh-CN': {
-    styling: '单人定妆照。纯色背景，只出现一个角色的正面全身像，头脚完整，无分格或其他视角。',
+    styling: '最终画布必须为正方形 1:1（宽高相等）。单人定妆照，纯色背景铺满画面。角色正面居中，头到脚完整入镜，左右留出均衡的空间。单幅单视角。',
     three_view: '以参考定妆照锁定造型。同一画面呈现三个完整全身像，从左到右依次为正面、侧面、背面。三个全身像共用连续的纯色背景，彼此用自然留白隔开，无重叠或裁切，无分隔线、边框或拼贴接缝。',
   },
   en: {
-    styling: 'Single character costume reference. Show exactly one full-body front view, head to toe, on a plain background. Use a single panel with no other views.',
+    styling: 'Square 1:1 canvas required (equal width and height). Center one full-body front view, head to toe, with balanced space on both sides and a solid-color background filling the frame. Single-view costume reference.',
     three_view: 'Preserve the styling from the reference. Show three full-body views from left to right: front, side, and back. Leave open space between the views on one continuous plain background. Keep each figure fully visible with no overlap, dividers, borders, or seams.',
   },
   ja: {
-    styling: '衣装・スタイリング確認用。無地の背景に一人の正面全身像を頭から足先まで収める。分割や別角度は入れない。',
+    styling: '仕上がりは必ず正方形 1:1（幅と高さが同じ）。画面全体を単色の背景にし、一人の正面全身像を頭から足先まで中央に収め、左右に均等な余白を取る。衣装確認用の一枚絵で、正面の一視点のみ。',
     three_view: '参照画像の衣装とスタイリングを維持する。ひと続きの無地の背景に、左から正面・側面・背面の全身像を余白を空けて並べる。重なりや見切れがなく、仕切り線、枠、つなぎ目のない一枚の画像にする。',
   },
   ru: {
-    styling: 'Референс костюма одного персонажа. Покажи один вид спереди в полный рост на однотонном фоне, без деления на панели и других ракурсов.',
+    styling: 'Квадратный холст 1:1 обязателен (ширина равна высоте). Один вид персонажа спереди в полный рост, от головы до ступней. Фигура по центру, с равными полями по бокам. Однотонный фон заполняет весь кадр.',
     three_view: 'Сохрани образ с референса. На едином однотонном фоне покажи три фигуры в полный рост слева направо: спереди, сбоку и сзади. Оставь между фигурами свободное пространство. Без перекрытий, обрезки, разделительных линий, рамок и стыков.',
   },
   ko: {
-    styling: '한 인물의 의상과 스타일링을 보여 주는 이미지. 단색 배경에 정면 전신을 머리부터 발끝까지 한 번만 담고 칸 분할이나 다른 각도는 넣지 않는다.',
+    styling: '최종 이미지는 반드시 정사각형 1:1 화면(가로와 세로가 같은 크기)으로 만든다. 화면 전체에 단색 배경을 깔고, 인물 한 명의 정면 전신을 머리부터 발끝까지 중앙에 담으며 좌우 여백은 균등하게 둔다. 정면 한 컷만 담은 의상 참고 이미지.',
     three_view: '참조 이미지의 스타일링을 유지한다. 하나로 이어지는 단색 배경에 왼쪽부터 정면, 측면, 후면 전신을 배치한다. 인물 사이에는 여백을 두고, 겹치거나 잘리는 부분과 구분선, 테두리, 이음매가 없도록 한다.',
   },
 } as const
@@ -97,7 +101,7 @@ export async function createCharacterLookJob(
 
   const language = composePromptLanguage(contentLanguage)
   const labels = CHARACTER_PROFILE_LABELS[language]
-  const appearance = character.appearance?.trim()
+  const appearance = stripCharacterPresentationLine(character.appearance)?.trim()
   const stylingNote = look?.stylingNote?.trim()
   const prompt = [
     character.name,

@@ -64,6 +64,17 @@ A summary of the aura in three keywords or fewer + gaze or expression habits ("c
 
 Describe a signature pose or physical habit the character can sustain alone, such as where their arms are crossed, the angle of their chin, or which side their weight rests on. Keep personal assistive devices established for the character. Describe body position and leave out actions such as embracing another person, leaning on a vehicle, or sitting on scene furniture.
 
+## Portrait Presentation Line
+
+When drafting or rewriting an appearance description, add a separate `[Presentation]` line at the end of `appearance`. Include it even for text-only requests. Use this wording for clearly adult human characters.
+
+`[Presentation] Uniform solid-color background. Shoulders-up close-up with the face centered and the lower edge near the collarbones. Bare shoulders and neck, with no collar, straps, or clothing visible in frame.`
+
+- Use a single background color without gradients, textures, patterns, or scenery.
+- For minors or humans of unclear age, use appropriate clothing with the same framing and solid-color background.
+- For non-human characters, choose framing, background, and attire that suit their form and established design. Keep the solid background when it fits, frame the most recognizable features, and preserve natural coverings such as fur, scales, or shells.
+- Use the literal tag `[Presentation]` or `[呈现]`, followed by text in the drama's content language.
+
 ## Example 1 (Baseline example)
 
 [Gender] A woman
@@ -76,6 +87,7 @@ Describe a signature pose or physical habit the character can sustain alone, suc
 [Identification] A small light-brown freckle about 1mm above the left cheekbone; the right jaw angle sits about 1mm higher than the left
 [Presence] Cold, sharp, aloof, with a scrutinizing gaze
 [Posture] Torso upright, arms crossed at the chest, held below the chest line, hands never touching the face
+[Presentation] Uniform solid-color background. Shoulders-up close-up with the face centered and the lower edge near the collarbones. Bare shoulders and neck, with no collar, straps, or clothing visible in frame.
 
 ## Example 2 (Contrast of a different character type)
 
@@ -89,5 +101,6 @@ Describe a signature pose or physical habit the character can sustain alone, suc
 [Identification] An old scar at the tail of the right brow, where the brow breaks; the left little finger missing one segment
 [Presence] Weighty, blunt, reliable; the gaze drops more often than it meets yours directly
 [Posture] Slightly hunched; hands habitually in the cargo pants pockets; weight resting on the right leg when standing
+[Presentation] Uniform solid-color background. Shoulders-up close-up with the face centered and the lower edge near the collarbones. Bare shoulders and neck, with no collar, straps, or clothing visible in frame.
 
-Note what the two examples share: every dimension has a concrete shape or locatable detail, both give an asymmetry or a mark, presence corroborates bone structure and makeup, and both nationality/ethnicity and era become visible traces on the body. Do not copy the specific values of the examples — what you copy is the density and the way trade-offs are made.
+Note what the two examples share: every dimension has a concrete shape or locatable detail, both give an asymmetry or a mark, presence corroborates bone structure and makeup, both nationality/ethnicity and era become visible traces on the body, and both end with the fixed `[Presentation]` line. Do not copy the specific values of the examples — what you copy is the density and the way trade-offs are made.

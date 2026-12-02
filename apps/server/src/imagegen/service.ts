@@ -1,5 +1,5 @@
 import { and, asc, desc, eq, inArray, isNotNull, isNull, lte, or } from 'drizzle-orm'
-import { composeCharacterAvatarPrompt, createId, isDramaContentLanguage } from '@dreamloom/script-core'
+import { composeCharacterAvatarPrompt, createId, hasCharacterPresentationLine, isDramaContentLanguage } from '@dreamloom/script-core'
 import type { DramaContentLanguage } from '@dreamloom/script-core'
 import type { Db } from '../db/index.js'
 import { resolveGenerationArtStyle, type ResolvedArtStyle } from '../art-styles.js'
@@ -477,7 +477,7 @@ export class ImageGenService implements GenJobAdvancer {
     let composedPrompt = compositionBrief ? composeImageBrief(compositionBrief, rawPrompt, contentLanguage) : undefined
     if (artStyle?.prompt) composedPrompt = `${composedPrompt ?? rawPrompt.trim()}\n${artStyle.prompt}`
     const promptLanguage = composePromptLanguage(contentLanguage)
-    if (targetAssetType === 'character_avatar' && mode !== 'edit') {
+    if (targetAssetType === 'character_avatar' && mode !== 'edit' && !hasCharacterPresentationLine(rawPrompt)) {
       composedPrompt = `${composedPrompt ?? rawPrompt.trim()}\n${AVATAR_COMPOSITION_NOTE[promptLanguage]}`
     } else if (targetAssetType === 'character_styling' && mode === 'image_to_image' && isCharacterLookBinding(binding)) {
       // Put the scope first so providers with shorter prompt limits keep it.

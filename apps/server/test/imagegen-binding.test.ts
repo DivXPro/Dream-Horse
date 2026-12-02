@@ -257,10 +257,11 @@ describe('ImageGenService prompt composition', () => {
       targetAssetType: 'character_styling',
     })
 
-    expect(prompts).toEqual([
-      '林萧,短黑发\n构图:肩部以上的角色头像,面部占据画面主体,清晰呈现五官、脸型、发型与辨识特征,不要生成全身像。避免前景道具、装饰物或大面积发饰遮挡面部,五官与辨识特征须完整可见。',
-      '林萧戴宽檐帽与披风的定妆照,正面/侧面/背面三视图',
-    ])
+    expect(prompts[0]).toContain('林萧,短黑发\n构图:人类角色采用头肩特写')
+    expect(prompts[0]).toContain('纯色背景')
+    expect(prompts[0]).toContain('明确为成年人时，肩颈自然露出')
+    expect(prompts[0]).toContain('非人类角色按其形态和设定选择构图、背景与装束')
+    expect(prompts[1]).toBe('林萧戴宽檐帽与披风的定妆照,正面/侧面/背面三视图')
   })
 
   test('character avatar jobs use the saved appearance instead of a caller prompt or styling note', async () => {
@@ -304,6 +305,22 @@ describe('ImageGenService prompt composition', () => {
     expect(prompts[0]).toContain('灰蓝杏眼,铜栗色卷发')
     expect(prompts[0]).not.toContain('宽檐紫边帽')
     expect(prompts[0]).not.toContain('红色斗篷')
+  })
+
+  test('a saved non-human avatar presentation takes precedence over the fallback composition', async () => {
+    const characterId = 'character_avatar_nonhuman'
+    const appearance = '白色机械蜘蛛，八条腿上有蓝色关节。\n[呈现] 全身构图，背景为蛛巢。'
+    await insertCharacter(characterId)
+    await db.update(characters).set({ appearance }).where(eq(characters.id, characterId))
+
+    const job = await service.createJob(WS, {
+      prompt: '正面人像',
+      targetAssetType: 'character_avatar',
+      binding: { entity: 'character', entityId: characterId, field: 'avatarAssetId' },
+    })
+
+    expect(job.request).toMatchObject({ prompt: appearance })
+    expect(job.request).not.toHaveProperty('composedPrompt')
   })
 })
 

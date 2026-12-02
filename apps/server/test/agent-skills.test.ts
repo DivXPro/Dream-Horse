@@ -170,7 +170,7 @@ describe('load_agent_skill', () => {
       path: 'references/system-operation.md',
     })
 
-    expect(main).toMatchObject({ skillId: 'character-appearance', path: 'SKILL.md', version: '1.1.0' })
+    expect(main).toMatchObject({ skillId: 'character-appearance', path: 'SKILL.md', version: '1.2.0' })
     expect(main.content).toContain('十维度')
     expect(main.content).toContain('国籍/族裔')
     expect(main.content).toContain('时代')
@@ -183,6 +183,12 @@ describe('load_agent_skill', () => {
     expect(operations.content).toContain('avatar')
     expect(operations.content).toContain('国籍/族裔')
     expect(operations.content).toContain('时代')
+    expect(main.content).toContain('[呈现]')
+    expect(main.content).toContain('纯色背景')
+    expect(main.content).toContain('肩颈自然露出')
+    expect(dimensions.content).toContain('形象图呈现行')
+    expect(dimensions.content).toContain('非人类角色')
+    expect(operations.content).toContain('[呈现]')
   })
 
   test('loads the built-in Camera Studio workflow and all editor references', async () => {

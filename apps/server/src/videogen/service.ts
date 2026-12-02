@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto'
 import { and, desc, eq, inArray, isNotNull, isNull, lte, or } from 'drizzle-orm'
-import { createId, isDramaContentLanguage } from '@dreamloom/script-core'
+import { createId, isDramaContentLanguage, stripCharacterPresentationLine } from '@dreamloom/script-core'
 import type { DramaContentLanguage } from '@dreamloom/script-core'
 import { composePromptLanguage, VIDEO_BRIEF_LABELS } from '@dreamloom/agent-runtime/i18n/content-prompt'
 import { resolveGenerationArtStyle } from '../art-styles.js'
@@ -376,7 +376,8 @@ export function parseVideoBrief(value: unknown): VideoBrief {
       lookAssets.push({ assetId: legacyStylingAssetId, role: 'reference', sortOrder: 0 })
     }
     const lookName = briefString(c['lookName'], `characters[${index}].lookName`, BRIEF_NAME_MAX)
-    if (appearance !== undefined) character.appearance = appearance
+    const appearanceDetails = stripCharacterPresentationLine(appearance)
+    if (appearanceDetails !== undefined) character.appearance = appearanceDetails
     if (bio !== undefined) character.bio = bio
     if (gender !== undefined) character.gender = gender
     if (occupation !== undefined) character.occupation = occupation

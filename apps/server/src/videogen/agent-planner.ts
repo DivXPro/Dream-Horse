@@ -17,7 +17,7 @@ import type { VideoGenEnvConfig } from './index.js'
 import { VideoGenService } from './service.js'
 import type { JobDto } from './service.js'
 import type { VideoGenCapabilities } from './types.js'
-import { isDramaContentLanguage } from '@dreamloom/script-core'
+import { isDramaContentLanguage, stripCharacterPresentationLine } from '@dreamloom/script-core'
 import {
   PROMPT_LANGUAGE_NAMES,
   STORYBOARD_PROMPT_TEXT,
@@ -478,7 +478,10 @@ export class AgentVideoPlanner {
           characters: (
             await db.select({ id: characters.id, name: characters.name, appearance: characters.appearance })
               .from(characters).where(eq(characters.dramaId, dramaId))
-          ).map((character) => ({ ...character, appearance: character.appearance ?? undefined })),
+          ).map((character) => ({
+            ...character,
+            appearance: stripCharacterPresentationLine(character.appearance),
+          })),
         }),
       }),
       list_sets: tool({

@@ -1,4 +1,4 @@
-import { resolveInlineMentionText } from '@dreamloom/script-core'
+import { resolveInlineMentionText, stripCharacterPresentationLine } from '@dreamloom/script-core'
 import type { Character, EntityStore, Set, ProductionSettings, SceneProjection, Shot } from '@dreamloom/script-core'
 import { characterLookAssetId } from '../entities/character-look.js'
 
@@ -51,10 +51,11 @@ function compactBriefText(text: string): string {
 }
 
 function briefCharacter(character: Character): VideoBriefCharacter {
+  const appearance = stripCharacterPresentationLine(character.appearance)
   return {
     characterId: character.id,
     name: character.name,
-    ...(character.appearance ? { appearance: compactBriefText(character.appearance) } : {}),
+    ...(appearance ? { appearance: compactBriefText(appearance) } : {}),
     ...(character.bio ? { bio: compactBriefText(character.bio) } : {}),
     ...(character.gender ? { gender: character.gender } : {}),
     ...(character.age !== undefined ? { age: character.age } : {}),

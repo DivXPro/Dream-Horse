@@ -1,3 +1,4 @@
+import { stripCharacterPresentationLine } from '@dreamloom/script-core'
 import type { DramaContentLanguage } from '@dreamloom/script-core'
 import {
   PROMPT_LANGUAGE_NAMES,
@@ -110,9 +111,10 @@ export function templateCompose(input: ComposeInput): ComposeResult {
     lines.push(`${labels.set}:${name}${description ? `,${description}` : ''}`)
   }
   for (const character of brief?.characters ?? []) {
+    const appearance = stripCharacterPresentationLine(character.appearance)
     const parts = [
       character.name,
-      character.appearance,
+      appearance,
       character.look?.stylingNote ? `${labels.styling}:${character.look.stylingNote}` : '',
       character.occupation,
     ].filter((part): part is string => typeof part === 'string' && part !== '')

@@ -23,7 +23,7 @@ const zhouZheng: Character = {
   id: 'char_zhou',
   name: '周正',
   color: '#0f0',
-  appearance: '高瘦,戴眼镜',
+  appearance: '高瘦,戴眼镜\n[呈现] 均匀纯色背景。头肩特写，肩颈自然露出。',
   createdAt: 0,
 }
 

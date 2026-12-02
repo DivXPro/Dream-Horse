@@ -143,11 +143,11 @@ export const AVATAR_COMPOSITION_NOTE: Record<
   string
 > = {
   'zh-CN':
-    '构图:肩部以上的角色头像,面部占据画面主体,清晰呈现五官、脸型、发型与辨识特征,不要生成全身像。避免前景道具、装饰物或大面积发饰遮挡面部,五官与辨识特征须完整可见。',
-  en: 'Composition: a shoulders-up character portrait with the face as the main subject. Show the facial features, face shape, hairstyle, and identifying traits clearly. Do not generate a full-body image. Keep the face and identifying traits unobstructed by foreground props, decorations, or large hair ornaments.',
-  ja: '構図:肩から上の人物ポートレートで、顔を画面の主役にする。五官・輪郭・髪型・識別できる特徴をはっきり写し、全身像にはしない。前景の小道具・装飾・大きな髪飾りで顔や特徴を隠さない。',
-  ru: 'Композиция: портрет персонажа по плечи, лицо занимает основную часть кадра. Черты, форма лица, причёска и узнаваемые особенности должны быть хорошо видны. Не создавайте изображение в полный рост. Не закрывайте лицо предметами, декорациями или крупными украшениями на волосах.',
-  ko: '구도: 어깨 위 인물 초상화로 얼굴이 화면의 주체가 되어야 한다. 이목구비, 얼굴형, 헤어스타일과 식별 특징을 선명하게 보여 주고 전신 이미지는 만들지 않는다. 전경 소품, 장식, 큰 머리 장식으로 얼굴과 특징을 가리지 않는다.',
+    '构图:人类角色采用头肩特写，画面下缘止于锁骨附近，以面部为主体，使用无渐变、纹理和环境元素的纯色背景。明确为成年人时，肩颈自然露出，画面中无可见衣领、肩带或衣物。未成年或年龄不明确时，保持得体着装。非人类角色按其形态和设定选择构图、背景与装束。清晰呈现角色的辨识特征，避免道具或装饰遮挡。',
+  en: 'Composition: a shoulders-up close-up for human characters, with the face as the focal point and the lower edge near the collarbones. Use a solid-color background without gradients, textures, or scenery. For clearly adult humans, show bare shoulders and neck with no visible collar, straps, or clothing in frame. Use appropriate clothing for minors and characters of unclear age. For non-human characters, adapt the framing, background, and attire to their form and established design. Keep identifying features clearly visible and unobstructed.',
+  ja: '構図:人間キャラクターは顔を中心に鎖骨付近までのクローズアップにし、グラデーションや模様、風景のない単色の背景を使う。成人と明確に分かる場合は肩と首を自然に見せ、襟・肩紐・衣服は画面に入れない。未成年や年齢不明の場合は適切な服装にする。人間以外のキャラクターは、その形態と設定に合わせて構図、背景、装いを選ぶ。識別できる特徴を隠さず、はっきり見せる。',
+  ru: 'Композиция: для людей — крупный портрет с лицом в центре и нижней границей кадра у ключиц. Используй однотонный фон без градиента, фактуры и деталей окружения. Для явно взрослых людей покажи открытые плечи и шею без видимых воротников, бретелей и одежды. Для несовершеннолетних и персонажей неопределённого возраста выбери подходящую одежду. Для нечеловеческих персонажей подбери кадрирование, фон и одежду с учётом их формы и образа. Покажи отличительные признаки чётко и без перекрытий.',
+  ko: '구도: 인간 캐릭터는 얼굴을 중심으로 쇄골 부근까지 담는 머리와 어깨 클로즈업을 사용한다. 배경은 그라데이션, 질감, 배경 풍경이 없는 단색으로 한다. 성인임이 분명하면 어깨와 목을 자연스럽게 드러내고 옷깃, 어깨끈, 의복은 화면에 보이지 않게 한다. 미성년자나 나이가 불분명한 인물은 적절한 옷을 입힌다. 비인간 캐릭터는 형태와 설정에 맞게 구도, 배경과 복장을 정한다. 식별 특징이 가려지지 않도록 선명하게 표현한다.',
 }
 
 export const STORYBOARD_SKETCH_PROMPT = {

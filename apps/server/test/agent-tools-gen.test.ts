@@ -272,7 +272,7 @@ describe('generation / assets / preferences tools', () => {
     const avatarAssetId = await saveTestPortrait(characterId)
     await app.db
       .update(characters)
-      .set({ appearance: '清瘦少年,眉眼锋利,短寸黑发' })
+      .set({ appearance: '清瘦少年,眉眼锋利,短寸黑发\n[呈现] 纯色背景，头肩特写，衣着得体。' })
       .where(eq(characters.id, characterId))
     await insertDefaultLook(characterId, undefined, '窄袖劲装,皮质护腕,银灰腰封')
     const out = (await callTool('generate_character_image', {
@@ -287,13 +287,44 @@ describe('generation / assets / preferences tools', () => {
     expect(look?.assets.find((asset) => asset.role === 'reference')?.assetId).toMatch(/^asset_/)
 
     const job = (await app.db.select().from(imageGenJobs)).find((r) => r.id === out.jobId)
-    const request = job?.requestJson as { prompt: string; referenceAssetIds: string[] }
+    const request = job?.requestJson as {
+      prompt: string
+      referenceAssetIds: string[]
+      size: { width: number; height: number }
+    }
     expect(request.prompt).toContain('单人定妆照')
+    expect(request.prompt).toContain('最终画布必须为正方形 1:1')
     expect(request.prompt).toContain('正面')
+    expect(request.prompt).toContain('左右留出均衡的空间')
     expect(request.prompt).toContain('形象描述:清瘦少年,眉眼锋利,短寸黑发')
     expect(request.prompt).toContain('服化道描述:窄袖劲装,皮质护腕,银灰腰封')
+    expect(request.prompt).not.toContain('头肩特写')
     expect(request.prompt).not.toContain('三视图定妆照')
     expect(request.referenceAssetIds).toEqual([avatarAssetId])
+    expect(request.size).toEqual({ width: 1024, height: 1024 })
+  })
+
+  test.each([
+    ['zh-CN', '最终画布必须为正方形 1:1'],
+    ['en', 'Square 1:1 canvas'],
+    ['ja', '正方形 1:1'],
+    ['ru', 'Квадратный холст 1:1'],
+    ['ko', '정사각형 1:1 화면'],
+  ] as const)('styling prompts require a square 1:1 canvas in %s', async (contentLanguage, squareConstraint) => {
+    const characterId = `character_gen_square_${contentLanguage}`
+    await insertCharacter(characterId)
+    await saveTestPortrait(characterId)
+    const result = await app.inject({
+      method: 'POST',
+      url: `/api/dramas/${WS}/image-gen/character-look-jobs`,
+      payload: { characterId, kind: 'styling', contentLanguage },
+    })
+    expect(result.statusCode).toBe(200)
+    expect(result.json().job.request).toMatchObject({
+      prompt: expect.stringContaining(squareConstraint),
+      size: { width: 1024, height: 1024 },
+    })
+    await advanceImages()
   })
 
   test('generate_character_image(three_view) derives from the front view and writes to its own slot', async () => {
@@ -356,7 +387,10 @@ describe('generation / assets / preferences tools', () => {
       expect(constraint).toContain('the same character in every view')
       expect(constraint).toContain('personal assistive devices')
       expect(constraint).toContain('poses that depend on them, even if they appear in the source material')
-      if (kind === 'styling') expect(prompt.length).toBeGreaterThan(4000)
+      if (kind === 'styling') {
+        expect(constraint).toContain('Square 1:1 canvas required')
+        expect(prompt.length).toBeGreaterThan(4000)
+      }
       expect((await readDefaultLook(app.db, WS, characterId))?.stylingNote).toBe(stylingNote)
     } finally {
       providerSpy.mockRestore()
