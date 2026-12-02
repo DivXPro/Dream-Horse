@@ -67,6 +67,7 @@ import { buildRewriteContext } from './script-rewrite-context.js'
 import { useScriptPlaytest } from './useScriptPlaytest.js'
 import { StoryboardPage } from './StoryboardPage.js'
 import { InteractiveProjectView } from './InteractiveProjectView.js'
+import { InteractiveOutlineView } from '../interactive/InteractiveOutlineView.js'
 import { InteractiveStoryboardView } from '../interactive/InteractiveStoryboardView.js'
 import { SeriesOutlineView } from './SeriesOutlineView.js'
 import { FilmBlueprintView } from './FilmBlueprintView.js'
@@ -243,9 +244,11 @@ export function ScriptView() {
   const { session, medium } = useAppRuntime()
   const { route } = useHashRoute()
   if (medium === 'interactive' && session.getInteractiveProject()) {
-    return route.name === 'storyboard'
-      ? <InteractiveStoryboardView nodeRef={route.nodeRef} sceneId={route.sceneId} tab={route.tab} />
-      : <InteractiveProjectView key={session.dramaId} />
+    if (route.name === 'outline') return <InteractiveOutlineView flowId={route.flowId} />
+    if (route.name === 'storyboard') {
+      return <InteractiveStoryboardView nodeRef={route.nodeRef} flowId={route.flowId} sceneId={route.sceneId} tab={route.tab} />
+    }
+    return <InteractiveProjectView key={session.dramaId} />
   }
   return <LegacyScriptView />
 }

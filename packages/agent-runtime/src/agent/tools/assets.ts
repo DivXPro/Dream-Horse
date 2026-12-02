@@ -21,6 +21,7 @@ export function assetTools(ctx: AgentToolContext): Record<string, Tool> {
     list_assets: tool({
       description: ctx.readAssetImages ? `${description} ${pick(READ_IMAGE_HINT, ctx.locale)}` : description,
       inputSchema: z.object({
+        id: z.string().min(1).optional(),
         type: z.string().optional(),
         limit: z.number().int().min(1).max(100).optional(),
       }),

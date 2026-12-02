@@ -783,6 +783,18 @@ html[data-window-controls='custom'] body::before {
     var(--shadow-flow-card);
 }
 
+.dl-interactive-flow-card {
+  --interactive-node-border-color: color-mix(in oklab, var(--interactive-node-color) 50%, #737373);
+}
+
+.react-flow__node.selected .dl-interactive-flow-card {
+  --interactive-node-border-color: var(--interactive-node-color, var(--outline-active));
+  border-color: var(--interactive-node-border-color);
+  box-shadow:
+    0 0 0 1px var(--interactive-node-border-color),
+    var(--shadow-flow-card);
+}
+
 /* Flora 光标语义:空白画布保持普通箭头,按下拖动时切换为抓取;卡片本身
  * 可拖动,因此显示抓手;按钮和连线端点统一使用手型。 */
 .production-flow .react-flow__pane,

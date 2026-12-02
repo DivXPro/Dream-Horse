@@ -10,9 +10,12 @@ import type { Character, DramaSession, EpisodeId, Prop, Set, UpdateRow } from '@
 import type { AgentLocale } from '../i18n/locale.js'
 import { serialByKey } from '../serial-by-key.js'
 import { pick } from '../i18n/localized.js'
+import { executeInteractiveCommand } from './interactive-script-commands.js'
 import { executeScriptCommand, ScriptCommandError } from './script-commands.js'
 import { apiValue } from './tools/api.js'
 import type { AgentApi, EpisodeOutline } from './tools/api.js'
+import { isInteractiveToolName } from './tools/interactive.js'
+import type { AssetCatalog } from './tools/registry.js'
 import { isScriptOutlineToolName } from './tools/script.js'
 import type { ScriptOutlineToolName, ScriptToolExecutor } from './tools/script.js'
 
@@ -22,18 +25,27 @@ export function createScriptRunner() {
   return function bindScriptTools(context: {
     dramaId: string
     agentApi: AgentApi
+    listAssets?: AssetCatalog
     locale: AgentLocale
     agentMessageId: string
     instruction?: string
     onHistoryError: (error: unknown) => void
   }): ScriptToolExecutor {
-    const { dramaId, agentApi, locale, agentMessageId, instruction, onHistoryError } = context
+    const { dramaId, agentApi, listAssets, locale, agentMessageId, instruction, onHistoryError } = context
     return (name, input) => run(dramaId, async () => {
       const episodeOperation = name === 'create_episode' || name === 'update_episode' || name === 'delete_episode'
-      const medium = episodeOperation || isScriptOutlineToolName(name)
+      const interactiveOperation = isInteractiveToolName(name)
+      const outlineOperation = isScriptOutlineToolName(name)
+      const medium = episodeOperation || outlineOperation || interactiveOperation
         ? apiValue(await agentApi.getDramaMedium(), locale)
         : undefined
-      if (medium === 'film' || medium === 'interactive') {
+      if (interactiveOperation && medium !== 'interactive') {
+        throw new ScriptCommandError(pick({
+          'zh-CN': '剧情流程工具仅适用于互动影游项目。',
+          en: 'Story-flow tools are available only in interactive film projects.',
+        }, locale))
+      }
+      if (!interactiveOperation && (medium === 'film' || medium === 'interactive')) {
         throw new ScriptCommandError(pick(medium === 'interactive' ? {
           'zh-CN': '交互剧本使用一份连续稿，没有剧集和分集大纲。',
           en: 'Interactive screenplays use one continuous draft without episodes or episode outlines.',
@@ -62,17 +74,21 @@ export function createScriptRunner() {
         props: byId(props),
       })
       const commandContext = { session, dictionary, locale }
-      if (isScriptOutlineToolName(name)) {
+      const interactiveContext = { session, agentApi, listAssets, locale }
+      if (outlineOperation) {
         return executeOutlineCommand(name, input, { session, agentApi, locale })
       }
+      if (name === 'read_interactive_flow') return executeInteractiveCommand(interactiveContext, name, input)
       if (name === 'read_script' || name === 'get_shots_by_scene' || name === 'get_production_rolls_by_scene' || name === 'check_production_stage') {
         return executeScriptCommand(commandContext, name, input)
       }
 
-      const before = episodeOperation ? undefined : indexDramaBlocks(session)
+      const before = episodeOperation || interactiveOperation ? undefined : indexDramaBlocks(session)
       const baseVersion = session.getVersionBytes()
       const startedAt = Date.now()
-      const output = executeScriptCommand(commandContext, name, input)
+      const output = interactiveOperation
+        ? await executeInteractiveCommand(interactiveContext, name, input)
+        : executeScriptCommand(commandContext, name, input)
       for (const character of dictionary.getCharacters()) {
         if (!characters.some(({ id }) => id === character.id)) {
           apiValue(await agentApi.upsertCharacter(character), locale)

@@ -109,7 +109,7 @@ export function buildAgentService(options: AgentServiceOptions) {
       const response = await handleMcp(
         new Request('http://agent.internal/internal/agent/mcp', { method: 'POST', headers, signal }),
         request.body,
-        runtime.createTools({ scope, agentApi, listAssets, locale }, `mcp_${randomUUID()}`),
+        await runtime.createTools({ scope, agentApi, listAssets, locale }, `mcp_${randomUUID()}`),
         signal,
       )
       reply.header('cache-control', 'no-store')

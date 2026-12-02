@@ -52,7 +52,7 @@ function addNode(
   const node = session.addInteractiveNode(flow.id, { name, x: 80 + index % 3 * 260, y: 120 + Math.floor(index / 3) * 140 })
   const result = appendBlocks(session, createMemoryEntityStore(), { sceneId: node.sceneId, blocks: [{ type: 'action', text }] })
   if (!result.ok) throw new Error(`Could not write screenplay for ${name}`)
-  if (properties) session.updateInteractiveNode({ flowId: flow.id, nodeId: node.id }, properties)
+  session.updateInteractiveNode({ flowId: flow.id, nodeId: node.id }, { media: undefined, ...properties })
   return node
 }
 
@@ -205,10 +205,17 @@ test('creates an interactive project, scopes screenplay nodes, connects a route 
   await expect(page.getByTestId('interactive-project-view')).toBeVisible()
   await page.getByRole('button', { name: '新增第一个节点' }).click()
   await renameSelectedNode(page, '开场')
+  const playbackType = page.getByRole('combobox', { name: '播放类型' })
+  await expect(playbackType.getByText('视频', { exact: true })).toBeVisible()
+  await playbackType.click()
+  await page.getByRole('option', { name: '剧本文字' }).click()
   await writeNodeScript(page, '林萧推开门，雨声涌进来。', true)
 
   await page.getByRole('toolbar', { name: '剧情流程' }).getByRole('button', { name: '新增节点' }).click()
   await renameSelectedNode(page, '结尾')
+  await expect(playbackType.getByText('视频', { exact: true })).toBeVisible()
+  await playbackType.click()
+  await page.getByRole('option', { name: '剧本文字' }).click()
   await writeNodeScript(page, '她走进渡轮的灯光里。')
 
   await page.getByRole('toolbar', { name: '剧情流程' }).getByRole('button', { name: '新增节点' }).click()
@@ -288,6 +295,46 @@ test('creates an interactive project, scopes screenplay nodes, connects a route 
   await expect(play.getByText('她走进渡轮的灯光里。')).toBeVisible()
 })
 
+test('edits and restores a separate outline for each flow', async ({ page, request, baseURL }) => {
+  const { dramaId, store } = await saveGraph(request, baseURL, '末班渡轮 · 大纲', '旧仓库', (session) => {
+    session.addInteractiveFlow('渡口')
+  })
+  await page.addInitScript(() => localStorage.setItem('dreamloom-language', 'zh-CN'))
+  await page.goto(`/#/dramas/${dramaId}/script`)
+  const tabs = page.getByTestId('script-subnav')
+  const flows = page.getByRole('navigation', { name: '剧情流程' })
+  const warehouse = flows.getByRole('button', { name: '旧仓库' })
+  const pier = flows.getByRole('button', { name: '渡口' })
+  const outline = page.getByRole('textbox', { name: '流程大纲' })
+  const title = page.getByTestId('outline-document-title')
+
+  await tabs.getByRole('tab', { name: '大纲' }).click()
+  await expect(title).toHaveText('旧仓库')
+  await outline.fill('林萧在仓库寻找钥匙。')
+  await pier.click()
+  await expect(title).toHaveText('渡口')
+  await expect(outline).toBeEmpty()
+  await outline.fill('渡轮即将离岸。')
+  await expect.poll(async () => {
+    const saved = await restoreDrama(store, dramaId)
+    return saved.getInteractiveProject()?.flows.map(({ outline }) => outline)
+  }).toEqual(['林萧在仓库寻找钥匙。', '渡轮即将离岸。'])
+
+  await page.reload()
+  await expect(pier).toHaveAttribute('aria-current', 'page')
+  await expect(title).toHaveText('渡口')
+  await expect(outline).toHaveText('渡轮即将离岸。')
+  await tabs.getByRole('tab', { name: '分镜' }).click()
+  await expect(pier).toHaveAttribute('aria-current', 'page')
+  await tabs.getByRole('tab', { name: '剧本' }).click()
+  await expect(pier).toHaveAttribute('aria-current', 'page')
+  await tabs.getByRole('tab', { name: '大纲' }).click()
+  await expect(title).toHaveText('渡口')
+  await warehouse.click()
+  await expect(title).toHaveText('旧仓库')
+  await expect(outline).toHaveText('林萧在仓库寻找钥匙。')
+})
+
 test('box-selects and moves nodes, and persists the border color chosen in the node menu', async ({ page, request, baseURL }) => {
   await page.addInitScript(() => localStorage.setItem('dreamloom-language', 'zh-CN'))
   const { dramaId, store } = await saveGraph(request, baseURL, '画布工具', '第一幕', (session) => {
@@ -351,12 +398,14 @@ test('box-selects and moves nodes, and persists the border color chosen in the n
   ])
   await blue.click()
   await expect(menu).toBeHidden()
+  await opening.click()
   await expect(border).toHaveCSS('border-top-color', 'rgb(14, 165, 233)')
   await expect.poll(async () => {
     const saved = await restoreDrama(store, dramaId)
     return saved.getInteractiveProject()?.flows[0]?.nodes[0]?.borderColor
   }).toBe('#0ea5e9')
   await page.reload()
+  await opening.click()
   await expect(border).toHaveCSS('border-top-color', 'rgb(14, 165, 233)')
   await opening.click({ button: 'right' })
   await colorTrigger.press('ArrowRight')
@@ -366,6 +415,82 @@ test('box-selects and moves nodes, and persists the border color chosen in the n
   await opening.click({ button: 'right' })
   await colorTrigger.click()
   await expect(defaultColor).toHaveAttribute('aria-checked', 'true')
+})
+
+test('restores the chosen node border color on selection', async ({ page, request, baseURL }) => {
+  await page.addInitScript(() => {
+    localStorage.setItem('dreamloom-language', 'zh-CN')
+    localStorage.setItem('theme', 'system')
+  })
+  const { dramaId } = await saveGraph(request, baseURL, '节点描边', '第一幕', (session) => {
+    const flow = session.getInteractiveProject()!.flows[0]!
+    addNode(session, flow, '蓝色节点', '开场。', { borderColor: '#0ea5e9' })
+    addNode(session, flow, '白色节点', '场景继续。', { borderColor: '#ffffff' })
+    addNode(session, flow, '黑色节点', '天黑了。', { borderColor: '#18181b' })
+    addNode(session, flow, '灰色节点', '天亮了。', { borderColor: '#71717a' })
+    addNode(session, flow, '默认节点', '结束。')
+  })
+  await page.emulateMedia({ colorScheme: 'light' })
+  await page.goto(`/#/dramas/${dramaId}/script`)
+  const canvas = page.getByRole('application', { name: '剧情流程图' })
+  const blueNode = canvas.getByRole('group', { name: '蓝色节点' })
+  const blueCard = blueNode.locator('.dl-flow-card')
+  const whiteNode = canvas.getByRole('group', { name: '白色节点' })
+  const whiteCard = whiteNode.locator('.dl-flow-card')
+
+  async function expectSingleBorder(card: typeof blueCard) {
+    await expect(card).toHaveCSS('outline-style', 'none')
+    await expect.poll(() => card.evaluate((element) => {
+      const style = getComputedStyle(element)
+      return style.borderTopWidth === '1px'
+        && style.boxShadow.startsWith(`${style.borderTopColor} 0px 0px 0px 1px,`)
+    })).toBe(true)
+  }
+
+  function readBorderColor(card: typeof blueCard) {
+    return card.evaluate((element) => {
+      const sample = document.createElement('canvas')
+      sample.width = sample.height = 1
+      const sampleContext = sample.getContext('2d')!
+      sampleContext.fillStyle = getComputedStyle(element).borderTopColor
+      sampleContext.fillRect(0, 0, 1, 1)
+      return Array.from(sampleContext.getImageData(0, 0, 1, 1).data.slice(0, 3))
+    })
+  }
+
+  for (const theme of ['light', 'dark'] as const) {
+    await page.emulateMedia({ colorScheme: theme })
+    await expect(page.locator('html')).toHaveClass(new RegExp(`\\b${theme}\\b`))
+    const mutedBlue = await readBorderColor(blueCard)
+    expect(mutedBlue[2]!).toBeGreaterThan(mutedBlue[0]!)
+    expect(Math.max(...mutedBlue) - Math.min(...mutedBlue)).toBeLessThan(233 - 14)
+    const mutedWhite = await readBorderColor(whiteCard)
+    expect(Math.max(...mutedWhite) - Math.min(...mutedWhite)).toBeLessThanOrEqual(1)
+    expect(mutedWhite[0]!).toBeGreaterThan(100)
+    expect(mutedWhite[0]!).toBeLessThan(220)
+
+    await blueNode.click()
+    await expectSingleBorder(blueCard)
+    await expect(blueCard).toHaveCSS('border-top-color', 'rgb(14, 165, 233)')
+    await whiteNode.click()
+    await expectSingleBorder(whiteCard)
+    await expect(whiteCard).toHaveCSS('border-top-color', 'rgb(255, 255, 255)')
+    await expect.poll(() => readBorderColor(blueCard)).toEqual(mutedBlue)
+    await expect(blueCard).not.toHaveCSS('box-shadow', / 0px 0px 0px 1px,/)
+
+    const defaultNode = canvas.getByRole('group', { name: '默认节点' })
+    await defaultNode.click()
+    await expectSingleBorder(defaultNode.locator('.dl-flow-card'))
+    await expect.poll(() => readBorderColor(whiteCard)).toEqual(mutedWhite)
+
+    for (const [name, color] of [['黑色节点', 'rgb(24, 24, 27)'], ['灰色节点', 'rgb(113, 113, 122)']] as const) {
+      const node = canvas.getByRole('group', { name })
+      await node.click()
+      const card = node.locator('.dl-flow-card')
+      await expectSingleBorder(card)
+      await expect(card).toHaveCSS('border-top-color', color)
+    }
+  }
 })
 
 test('plays the Ferry loop, reveals conditional routes from variables and visits both endings across flows', async ({ page, request, baseURL }) => {

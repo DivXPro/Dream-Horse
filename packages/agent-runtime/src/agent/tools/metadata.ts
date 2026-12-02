@@ -29,6 +29,10 @@ export type AgentToolResource =
   | 'script'
   | 'episode'
   | 'episode-outline'
+  | 'interactive-flow'
+  | 'interactive-node'
+  | 'interactive-edge'
+  | 'interactive-variable'
   | 'camera-studio'
 
 export type AgentToolMetadata = {
@@ -50,6 +54,7 @@ export const TOOL_METADATA = {
   list_video_providers: { impact: 'read', resource: 'video-job' },
   get_preferences: { impact: 'read', resource: 'preference' },
   read_script: { impact: 'read', resource: 'script' },
+  read_interactive_flow: { impact: 'read', resource: 'interactive-flow' },
   get_shots_by_scene: { impact: 'read', resource: 'storyboard-shot' },
   get_production_rolls_by_scene: { impact: 'read', resource: 'production-roll' },
   list_session_attachments: { impact: 'read', resource: 'attachment' },
@@ -72,6 +77,17 @@ export const TOOL_METADATA = {
   read_episode_outlines: { impact: 'read', resource: 'episode-outline' },
   update_episode_outline: { impact: 'write', resource: 'episode-outline' },
   delete_episode_outline: { impact: 'write', resource: 'episode-outline' },
+  create_interactive_flow: { impact: 'write', resource: 'interactive-flow' },
+  update_interactive_flow: { impact: 'write', resource: 'interactive-flow' },
+  create_interactive_node: { impact: 'write', resource: 'interactive-node' },
+  update_interactive_node: { impact: 'write', resource: 'interactive-node' },
+  delete_interactive_node: { impact: 'write', resource: 'interactive-node' },
+  set_interactive_entry: { impact: 'write', resource: 'interactive-node' },
+  upsert_interactive_edge: { impact: 'write', resource: 'interactive-edge' },
+  delete_interactive_edge: { impact: 'write', resource: 'interactive-edge' },
+  reorder_interactive_edges: { impact: 'write', resource: 'interactive-edge' },
+  upsert_interactive_variable: { impact: 'write', resource: 'interactive-variable' },
+  delete_interactive_variable: { impact: 'write', resource: 'interactive-variable' },
   create_scene: { impact: 'write', resource: 'scene' },
   append_blocks: { impact: 'write', resource: 'script' },
   update_block: { impact: 'write', resource: 'script' },

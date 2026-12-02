@@ -62,6 +62,7 @@ describe('server script tools in chat', () => {
   let app: FastifyInstance
   let tmp: string
   let episodeId: string
+  let interactiveFlowId: string
 
   function orchestratingProvider(): AgentLlmProvider {
     return {
@@ -71,6 +72,19 @@ describe('server script tools in chat', () => {
         new MockLanguageModelV3({
           doStream: async (options) => {
             const toolResults = options.prompt.filter((message) => message.role === 'tool').length
+            const interactive = options.tools?.some((tool) => tool.type === 'function' && tool.name === 'read_interactive_flow')
+            const steps = interactive ? [
+              { toolName: 'load_agent_skill', input: { skillId: 'interactive-film' } },
+              { toolName: 'read_interactive_flow', input: { flowId: interactiveFlowId } },
+              { toolName: 'create_interactive_node', input: { flowId: interactiveFlowId, name: '码头' } },
+            ] : [
+              { toolName: 'create_scene', input: { episodeId, intExt: 'INT', timeOfDay: '夜', set: '新仓库' } },
+              { toolName: 'read_script', input: {} },
+            ]
+            if (interactive && toolResults === 0) {
+              expect(options.prompt.find(({ role }) => role === 'system')?.content).toContain('interactive-film')
+            }
+            const step = steps[toolResults]
             const finish = (unified: 'stop' | 'tool-calls') =>
               ({
                 type: 'finish',
@@ -80,7 +94,7 @@ describe('server script tools in chat', () => {
                   outputTokens: { total: 3, text: undefined, reasoning: undefined },
                 },
               }) as const
-            const chunks: V3StreamPart[] = toolResults >= 2
+            const chunks: V3StreamPart[] = !step
               ? [
                   { type: 'text-start', id: 't1' },
                   { type: 'text-delta', id: 't1', delta: '查询完成' },
@@ -88,11 +102,7 @@ describe('server script tools in chat', () => {
                   finish('stop'),
                 ]
               : [
-                  toolResults === 0
-                    ? { type: 'tool-call', toolCallId: 'tc1', toolName: 'create_scene', input: JSON.stringify({
-                        episodeId, intExt: 'INT', timeOfDay: '夜', set: '新仓库',
-                      }) }
-                    : { type: 'tool-call', toolCallId: 'tc2', toolName: 'read_script', input: '{}' },
+                  { type: 'tool-call', toolCallId: `tc${toolResults + 1}`, toolName: step.toolName, input: JSON.stringify(step.input) },
                   finish('tool-calls'),
                 ]
             return { stream: simulateReadableStream({ chunks }) }
@@ -331,6 +341,32 @@ describe('server script tools in chat', () => {
         expect.objectContaining({ type: 'tool-read_script', state: 'output-available' }),
       ]),
     })
+  })
+
+  test('interactive chat can load the bundled skill and persist a video node', async () => {
+    const created = await app.inject({
+      method: 'POST', url: '/api/dramas', payload: { name: '末班渡轮', medium: 'interactive' },
+    })
+    expect(created.statusCode).toBe(201)
+    const dramaId = created.json().id as string
+    const store = scriptStore(dramaId)
+    const draft = await restoreDrama(store, dramaId)
+    interactiveFlowId = draft.getInteractiveProject()!.flows[0]!.id
+    const session = (await app.inject({ method: 'POST', url: `/api/dramas/${dramaId}/agent/sessions`, payload: {} })).json().session
+    const chat = await app.inject({
+      method: 'POST', url: `/api/dramas/${dramaId}/agent/chat`,
+      payload: { sessionId: session.id, messages: [{ id: 'ferry', role: 'user', parts: [{ type: 'text', text: '在剧情流程中新增码头节点' }] }] },
+    })
+    expect(chat.statusCode).toBe(200)
+    const transcript = await app.inject({ url: `/api/dramas/${dramaId}/agent/sessions/${session.id}/messages` })
+    expect(transcript.json().messages.at(-1).parts).toEqual(expect.arrayContaining([
+      expect.objectContaining({ type: 'tool-load_agent_skill', output: expect.objectContaining({ skillId: 'interactive-film' }) }),
+      expect.objectContaining({ type: 'tool-create_interactive_node', state: 'output-available' }),
+    ]))
+    const updated = await restoreDrama(store, dramaId)
+    expect(updated.getInteractiveProject()?.flows[0]?.nodes).toMatchObject([
+      { name: '码头', media: { kind: 'video' }, sceneId: expect.any(String) },
+    ])
   })
 
   test('the production shot tool persists new text and mentions in place', async () => {

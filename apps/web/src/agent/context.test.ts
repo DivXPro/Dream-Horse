@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest'
-import { createDramaSession, seedFeatureFilm } from '@dreamloom/script-core'
+import { createDramaSession, createInitialDramaSession, seedFeatureFilm } from '@dreamloom/script-core'
 import type { AppRuntime } from '../runtime.js'
 import type { AppRoute } from '../router.js'
 import { buildAgentContext } from './context.js'
@@ -88,8 +88,22 @@ describe('buildAgentContext (zh-CN)', () => {
     const ctx = buildAgentContext(runtime, route, 'zh-CN')
     expect(ctx).toContain('「旧仓库」')
     expect(ctx).toContain('「调查」')
-    expect(ctx).toContain('scene_interactive')
+    expect(ctx).toContain('flowId=warehouse')
+    expect(ctx).toContain('nodeId=investigation')
+    expect(ctx).toContain('sceneId=scene_interactive')
     expect(ctx).not.toContain('尚未选择剧集')
+  })
+
+  test('includes the current interactive flow when the canvas has no selected node', () => {
+    const session = createInitialDramaSession({ dramaId: 'ferry', medium: 'interactive', title: '末班渡轮' })
+    const runtime: AppRuntime = { ...rt, medium: 'interactive', session }
+    const first = session.getInteractiveProject()!.flows[0]!
+    const dock = session.addInteractiveFlow('码头')
+    expect(buildAgentContext(runtime, { name: 'script' }, 'zh-CN')).toContain(`flowId=${first.id}`)
+    const selectedFlow = buildAgentContext(runtime, { name: 'script', flowId: dock.id }, 'en')
+    expect(selectedFlow).toContain(`flowId=${dock.id}`)
+    expect(selectedFlow).toContain('码头')
+    expect(buildAgentContext(runtime, { name: 'outline', flowId: dock.id }, 'zh-CN')).toContain(`flowId=${dock.id}`)
   })
 })
 

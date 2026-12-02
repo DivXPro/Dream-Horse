@@ -44,8 +44,9 @@ export function createRemoteAgentStores(scope: AgentSessionScope, origin: URL, a
     },
   }
 
-  const listAssets: AssetCatalog = async ({ type, limit }) => {
+  const listAssets: AssetCatalog = async ({ id, type, limit }) => {
     const query = new URLSearchParams()
+    if (id !== undefined) query.set('id', id)
     if (type !== undefined) query.set('type', type)
     if (limit !== undefined) query.set('limit', String(limit))
     const response = await request(`${base}/asset-catalog${query.size ? `?${query}` : ''}`)

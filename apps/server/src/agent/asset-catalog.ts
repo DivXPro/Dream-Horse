@@ -6,7 +6,7 @@ import { isAssetType } from '../storage/assets.js'
 import { dramaRoleFor } from '../tenancy.js'
 
 export function createAssetCatalog(db: Db, dramaId: string, userId: string): AssetCatalog {
-  return async ({ type, limit }) => {
+  return async ({ id, type, limit }) => {
     if (!(await dramaRoleFor(db, dramaId, userId))) throw new Error(`drama not found: ${dramaId}`)
     if (type !== undefined && !isAssetType(type)) throw new Error(`unknown asset type "${type}"`)
 
@@ -18,7 +18,10 @@ export function createAssetCatalog(db: Db, dramaId: string, userId: string): Ass
       height: assets.height,
       createdAt: assets.createdAt,
     }).from(assets)
-      .where(and(eq(assets.dramaId, dramaId), type === undefined ? undefined : eq(assets.type, type)))
+      .where(and(eq(assets.dramaId, dramaId),
+        id === undefined ? undefined : eq(assets.id, id),
+        type === undefined ? undefined : eq(assets.type, type),
+      ))
       .orderBy(desc(assets.createdAt))
       .limit(limit ?? 20)
     return rows.map((row) => ({

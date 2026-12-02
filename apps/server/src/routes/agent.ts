@@ -232,13 +232,14 @@ export function agentRoutes(
     app.get('/api/dramas/:dramaId/agent/asset-catalog', async (request, reply) => {
       if (!request.agentDelegated) return reply.code(404).send()
       const { dramaId, userId } = requireTenant(request)
-      const { type, limit: rawLimit } = request.query as { type?: unknown; limit?: unknown }
+      const { id, type, limit: rawLimit } = request.query as { id?: unknown; type?: unknown; limit?: unknown }
       const limit = rawLimit === undefined ? 20 : typeof rawLimit === 'string' ? Number(rawLimit) : NaN
-      if ((type !== undefined && (typeof type !== 'string' || !isAssetType(type))) ||
+      if ((id !== undefined && (typeof id !== 'string' || id.length === 0)) ||
+        (type !== undefined && (typeof type !== 'string' || !isAssetType(type))) ||
         !Number.isInteger(limit) || limit < 1 || limit > 100) {
-        return invalidBody(reply, 'valid asset type and limit are required')
+        return invalidBody(reply, 'invalid asset catalog filters')
       }
-      return { assets: await createAssetCatalog(app.db, dramaId, userId)({ type, limit }) }
+      return { assets: await createAssetCatalog(app.db, dramaId, userId)({ id, type, limit }) }
     })
   }
 

@@ -22,6 +22,7 @@ function buildTools() {
     agentApi: unusedAgentApi,
     listAssets: async () => [],
     executeScript: async () => undefined,
+    interactive: true,
     locale: 'zh-CN',
     attachmentContext: { sessionId: 'metadata-test', ocr: {} as never },
   })

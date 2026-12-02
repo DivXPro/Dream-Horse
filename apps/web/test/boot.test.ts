@@ -2,13 +2,18 @@
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { asSchema } from 'ai'
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import type { FastifyInstance } from 'fastify'
 import { createEpisode, INTERACTIVE_SCRIPT_ID, updateBlockText } from '@dreamloom/script-core'
 import type { DramaMedium, DramaPrimaryLanguage, EpisodeId } from '@dreamloom/script-core'
 import i18next from 'i18next'
 import type { TFunction } from 'i18next'
+import { createAgentRuntime } from '@dreamloom/agent-runtime'
 import { buildServer } from '@dreamloom/server/src/server.js'
+import { createAssetCatalog } from '@dreamloom/server/src/agent/asset-catalog.js'
+import { LOCAL_USER_ID } from '@dreamloom/server/src/identity.js'
+import { storeAsset } from '@dreamloom/server/src/storage/assets.js'
 import { createLocalObjectStorage } from '@dreamloom/server/src/storage/local.js'
 import { registerDrama } from '@dreamloom/server/src/tenancy.js'
 import { createScriptRunner } from '@dreamloom/agent-runtime/agent/script-runner'
@@ -214,6 +219,144 @@ test('Agent scene edits merge with graph edits without splitting the node screen
       { type: 'sceneHeading', sceneId: second.sceneId },
       { type: 'action', text: 'The ferry leaves.' },
     ])
+  } finally {
+    boot.dispose()
+  }
+})
+
+test('interactive Agent tools save graph, outline, and scene changes through the shared document', async () => {
+  const id = await createDrama('Agent Last Ferry', undefined, 'interactive')
+  const boot = await bootApp(id, apiFetch)
+  try {
+    const agent = createAgentRuntime({ providers: () => ({ providers: new Map(), defaultProvider: null }) })
+    const binding = {
+      scope: { dramaId: id, userId: LOCAL_USER_ID, sessionId: 'ferry-agent' },
+      agentApi: createInjectAgentApi(app, id),
+      listAssets: createAssetCatalog(app.db, id, LOCAL_USER_ID),
+      locale: 'en' as const,
+    }
+    const tools = await agent.createTools(binding, 'ferry-message')
+    const regularTools = await agent.createTools({
+      ...binding, scope: { ...binding.scope, dramaId }, agentApi: createInjectAgentApi(app, dramaId),
+    }, 'series-message')
+    expect(regularTools).not.toHaveProperty('read_interactive_flow')
+    expect(tools['read_interactive_flow']?.metadata).toMatchObject({ impact: 'read', resource: 'interactive-flow' })
+
+    async function call<Result = unknown>(name: string, input: object): Promise<Result> {
+      const tool = tools[name]
+      expect(tool?.execute, name).toBeTypeOf('function')
+      const validation = await asSchema(tool!.inputSchema).validate!(input)
+      if (!validation.success) throw validation.error
+      return await tool!.execute!(validation.value, { toolCallId: name, messages: [], context: undefined }) as Result
+    }
+
+    const flowId = boot.session.getInteractiveProject()!.flows[0]!.id
+    const { flowId: dockFlowId } = await call<{ flowId: string }>('create_interactive_flow', { name: 'Dock' })
+    const { nodeId, sceneId } = await call<{ nodeId: string; sceneId: string }>('create_interactive_node', {
+      flowId, name: 'Warehouse',
+    })
+    const { nodeId: dockNodeId } = await call<{ nodeId: string }>('create_interactive_node', {
+      flowId: dockFlowId, name: 'Warehouse',
+    })
+    const entry = { flowId, nodeId }
+    const destination = { flowId: dockFlowId, nodeId: dockNodeId }
+    await call('update_interactive_flow', { flowId, name: 'Old warehouse', outline: 'Find the key before leaving.' })
+    await call('set_interactive_entry', { ref: entry })
+    const { id: keyId } = await call<{ id: string }>('upsert_interactive_variable', {
+      flowId: null, name: 'Has key', type: 'boolean', initial: false,
+    })
+    const { id: visitsId } = await call<{ id: string }>('upsert_interactive_variable', {
+      flowId, name: 'Visits', type: 'integer', initial: 0,
+    })
+    const { assetId } = await storeAsset({ db: app.db, storage: app.storage }, {
+      dramaId: id, type: 'production_video', mimeType: 'video/mp4', buffer: Buffer.from('node video'),
+    })
+    const { assetId: otherAssetId } = await storeAsset({ db: app.db, storage: app.storage }, {
+      dramaId, type: 'production_video', mimeType: 'video/mp4', buffer: Buffer.from('other project video'),
+    })
+    await expect(call('update_interactive_node', {
+      ref: entry, patch: { media: { kind: 'video', assetId: otherAssetId } },
+    })).rejects.toThrow('video asset')
+    await call('update_interactive_node', {
+      ref: entry,
+      patch: {
+        x: 240,
+        borderColor: '#62bc6b',
+        media: { kind: 'video', assetId },
+        choiceWindow: { openAtMs: 2000, closeAtMs: 5000 },
+        effects: [{ variableId: visitsId, operation: 'add', value: 1 }],
+      },
+      heading: { intExt: 'EXT', timeOfDay: 'NIGHT', location: 'Warehouse' },
+    })
+    await call('update_interactive_node', { ref: destination, patch: { ending: 'Safe on board' } })
+    const checks = [
+      { variableId: keyId, operator: 'eq', value: true },
+      { variableId: visitsId, operator: 'gt', value: 1 },
+    ]
+    const { id: optionId } = await call<{ id: string }>('upsert_interactive_edge', {
+      from: entry, to: destination, kind: 'choice', label: 'Open the side door', rule: { mode: 'any', checks },
+      effects: [{ variableId: keyId, operation: 'set', value: true }],
+    })
+    const { id: fallbackId } = await call<{ id: string }>('upsert_interactive_edge', {
+      from: entry, to: destination, kind: 'continue',
+    })
+    await call('upsert_interactive_edge', { from: entry, edgeId: optionId, label: 'Use the side door' })
+    await call('reorder_interactive_edges', { from: entry, edgeIds: [fallbackId, optionId] })
+    await expect(call('upsert_interactive_edge', {
+      from: destination, to: entry, kind: 'continue', rule: { mode: 'all', checks: [checks[1]] },
+    })).rejects.toThrow(/variable/i)
+    await expect(call('delete_interactive_variable', { flowId: null, variableId: keyId })).rejects.toThrow('referenced')
+    await expect(call('upsert_interactive_variable', {
+      flowId, variableId: visitsId, name: 'Visits', type: 'boolean', initial: false,
+    })).rejects.toThrow('referenced')
+
+    await call('append_blocks', { sceneId, blocks: [{ type: 'action', text: 'The lights flicker.' }] })
+    await call('create_storyboard_shots', {
+      episodeId: INTERACTIVE_SCRIPT_ID, sceneId, shots: [{ description: 'A light flickers over the door.' }],
+    })
+    expect(await call('read_script', { sceneId })).toMatchObject({
+      episodes: [{ scenes: [{ sceneId, blocks: [{ text: 'The lights flicker.' }] }] }],
+    })
+    await boot.syncScript()
+    expect(await call('read_interactive_flow', { flowId })).toMatchObject({
+      entry, variables: [{ id: keyId }],
+      flows: [{
+        id: flowId, outline: 'Find the key before leaving.',
+        edges: [
+          { id: fallbackId, to: destination },
+          { id: optionId, label: 'Use the side door', rule: { mode: 'any', checks } },
+        ],
+      }],
+    })
+    expect(boot.session.getInteractiveProject()).toMatchObject({
+      entry,
+      flows: [
+        { id: flowId, name: 'Old warehouse', nodes: [{ id: nodeId, sceneId, x: 240, media: { kind: 'video', assetId } }] },
+        { id: dockFlowId, nodes: [{ id: dockNodeId, name: 'Warehouse', ending: 'Safe on board', media: { kind: 'video' } }] },
+      ],
+    })
+    expect(boot.session.getEpisodeBlocks(INTERACTIVE_SCRIPT_ID)).toContainEqual(expect.objectContaining({
+      type: 'sceneHeading', sceneId, intExt: 'EXT', timeOfDay: 'NIGHT',
+    }))
+    expect(boot.session.getShotsByScene(sceneId)).toHaveLength(1)
+
+    await call('update_interactive_node', { ref: entry, patch: { media: null, borderColor: null } })
+    await call('delete_interactive_edge', { flowId, edgeId: optionId })
+    await call('delete_interactive_variable', { flowId: null, variableId: keyId })
+    await expect(call('delete_interactive_node', { ref: entry })).rejects.toThrow()
+    await boot.syncScript()
+    const editedNode = boot.session.getInteractiveProject()!.flows[0]!.nodes[0]!
+    expect(editedNode.media).toBeUndefined()
+    expect(editedNode.choiceWindow).toBeUndefined()
+    expect(editedNode.borderColor).toBeUndefined()
+    expect(boot.session.getScene(sceneId)).toBeDefined()
+
+    await call('delete_interactive_node', { ref: entry, confirm: true })
+    await boot.syncScript()
+    expect(boot.session.getInteractiveProject()?.entry).toBeUndefined()
+    expect(boot.session.getInteractiveProject()?.flows[0]).toMatchObject({ nodes: [], edges: [] })
+    expect(boot.session.getScene(sceneId)).toBeUndefined()
+    expect(boot.session.getShotsByScene(sceneId)).toEqual([])
   } finally {
     boot.dispose()
   }

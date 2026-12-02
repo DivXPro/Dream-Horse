@@ -123,13 +123,6 @@ function sceneHeadingText(runtime: AppRuntime, episodeId: string, sceneId: strin
   return undefined
 }
 
-function interactiveNodeContext(runtime: AppRuntime, nodeRef: { flowId: string; nodeId: string }) {
-  const project = runtime.session.getInteractiveProject()
-  const flow = project?.flows.find(({ id }) => id === nodeRef.flowId)
-  const node = flow?.nodes.find(({ id }) => id === nodeRef.nodeId)
-  return flow && node ? { flow: flow.name, node: node.name, sceneId: node.sceneId } : undefined
-}
-
 /**
  * State description injected into each chat request. Only Chinese and English
  * copy exist: every other UI language (ja/ru) gets the English description —
@@ -142,12 +135,22 @@ export function buildAgentContext(runtime: AppRuntime, route: AppRoute, language
     const { episodeId, sceneId, rollId } = route.productionOrigin
     return `${text.fallback.stageEditor} (stageSceneId=${route.sceneId}, episodeId=${episodeId}, scriptSceneId=${sceneId}, rollId=${rollId})`
   }
-  if ((route.name === 'script' || route.name === 'storyboard') && route.nodeRef) {
-    const target = interactiveNodeContext(runtime, route.nodeRef)
-    if (target) {
-      return language === 'zh-CN'
-        ? `用户正在「${text.view[route.name]}」视图编辑互动影游,当前流程「${target.flow}」,当前节点「${target.node}」(sceneId=${target.sceneId})`
-        : `User is editing an interactive film in the "${text.view[route.name]}" view, current flow "${target.flow}", current node "${target.node}" (sceneId=${target.sceneId})`
+  if (route.name === 'script' || route.name === 'storyboard' || route.name === 'outline') {
+    const ref = route.name === 'outline' ? undefined : route.nodeRef
+    if (runtime.medium === 'interactive' || ref) {
+      const project = runtime.session.getInteractiveProject()
+      const flow = project?.flows.find(({ id }) => id === (ref?.flowId ?? route.flowId)) ?? project?.flows[0]
+      const node = ref && flow?.id === ref.flowId ? flow.nodes.find(({ id }) => id === ref.nodeId) : undefined
+      const chinese = language === 'zh-CN'
+      const view = route.name === 'outline' ? (chinese ? '流程大纲' : 'Flow outline')
+        : route.name === 'script' && !node ? (chinese ? '剧情流程' : 'Story flow')
+        : text.view[route.name]
+      const segments = [chinese ? `用户正在互动影游的「${view}」视图` : `User is in the interactive film's "${view}" view`]
+      if (flow) segments.push(chinese ? `当前流程「${flow.name}」(flowId=${flow.id})` : `current flow "${flow.name}" (flowId=${flow.id})`)
+      if (node) segments.push(chinese
+        ? `当前节点「${node.name}」(nodeId=${node.id}, sceneId=${node.sceneId})`
+        : `current node "${node.name}" (nodeId=${node.id}, sceneId=${node.sceneId})`)
+      return segments.join(chinese ? '，' : ', ')
     }
   }
   const episodeId =

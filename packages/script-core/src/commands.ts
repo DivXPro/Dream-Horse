@@ -141,7 +141,7 @@ export function createScene(
       setId = createId('set') as SetId
       dictionary.upsertSet({ id: setId, name: setName, createdAt: Date.now() })
     }
-    text = `${INT_EXT_SHORT_MARKER[input.heading.intExt]}. ${setName} - ${input.heading.timeOfDay}`
+    text = formatSceneHeadingText(input.heading.intExt, setName, input.heading.timeOfDay)
   } else if (setName) {
     text = setName
   }
@@ -171,6 +171,10 @@ const INT_EXT_SHORT_MARKER: Record<IntExt, string> = {
   EXT: '外',
   INT_EXT: '内外',
   EXT_INT: '外内',
+}
+
+export function formatSceneHeadingText(intExt: IntExt, location: string, timeOfDay: string): string {
+  return `${INT_EXT_SHORT_MARKER[intExt]}. ${location} - ${timeOfDay}`
 }
 
 function isEmptyAction(node: ScriptNode | undefined): node is Extract<ScriptNode, { type: 'action' }> {

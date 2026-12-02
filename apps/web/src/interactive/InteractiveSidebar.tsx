@@ -1,13 +1,16 @@
 import type { MouseEvent, ReactNode } from 'react'
-import { FilmStrip, Flag, NotePencil, Play } from '@phosphor-icons/react'
+import { FilmStrip, Flag, NotePencil, Play, TreeStructure } from '@phosphor-icons/react'
 import type { InteractiveFlow, InteractiveProject, NodeRef } from '@dreamloom/script-core'
 import { HookSidebar, HoverScrollText } from '@dreamloom/script-react'
 import { SegmentedTabs } from '@/components/SegmentedTabs'
 import { useTranslation } from '@/i18n/index.js'
+import { cn } from '@/lib/utils'
 import { useInteractiveLabels } from './interactive-labels.js'
 
 const scrollClass = 'min-h-0 flex-1 overflow-y-auto overscroll-contain [scrollbar-width:none] [&::-webkit-scrollbar]:hidden'
 const rowClass = 'flex w-full min-w-0 items-center gap-2 rounded-lg py-1.5 pr-2 pl-5 text-left text-sm font-normal text-muted-foreground transition-colors duration-150 hover:text-foreground aria-current:text-foreground motion-reduce:transition-none'
+
+type WritingMode = 'outline' | 'script' | 'storyboard'
 
 export function InteractiveSidebar({
   project, flow, currentNodeId, locked = false, addFlow, onFlow, onNode, onNodeMenu, mode, onMode,
@@ -18,10 +21,10 @@ export function InteractiveSidebar({
   locked?: boolean
   addFlow?: ReactNode
   onFlow: (id: string) => void
-  onNode: (ref: NodeRef) => void
+  onNode?: (ref: NodeRef) => void
   onNodeMenu?: (event: MouseEvent, ref: NodeRef) => void
-  mode: 'script' | 'storyboard'
-  onMode: (mode: 'script' | 'storyboard') => void
+  mode: WritingMode
+  onMode: (mode: WritingMode) => void
 }) {
   const labels = useInteractiveLabels()
   const { t } = useTranslation()
@@ -37,12 +40,14 @@ export function InteractiveSidebar({
         <SegmentedTabs compact listClassName="w-full min-w-0" triggerClassName="font-normal"
           value={mode} onChange={onMode}
           options={[
+            { key: 'outline', label: t('script.view.outline'), icon: TreeStructure },
             { key: 'script', label: t('script.view.script'), icon: NotePencil },
             { key: 'storyboard', label: t('script.view.storyboard'), icon: FilmStrip },
           ]} />
       </nav>
       {flows.length > 0 && (
-        <section className="flex max-h-[45%] min-h-0 shrink-0 flex-col border-b border-border px-2 py-2">
+        <section className={cn('flex min-h-0 flex-col px-2 py-2',
+          mode === 'outline' ? 'flex-1' : 'max-h-[45%] shrink-0 border-b border-border')}>
           <div className="flex h-8 shrink-0 items-start justify-between pl-0.5">
             <h2 className="text-sm font-medium text-muted-foreground">{labels.flow}</h2>
             {addFlow}
@@ -63,7 +68,7 @@ export function InteractiveSidebar({
           </nav>
         </section>
       )}
-      {flow && (
+      {flow && mode !== 'outline' && (
         <section className="flex min-h-0 flex-1 flex-col px-2 py-2">
           <h2 className="h-8 shrink-0 pl-0.5 text-sm font-medium text-muted-foreground">{labels.scenes}</h2>
           <nav aria-label={labels.scenes} className={scrollClass}>
@@ -74,7 +79,7 @@ export function InteractiveSidebar({
                     <button type="button" disabled={locked} className={rowClass}
                       aria-current={currentNodeId === node.id ? 'true' : undefined}
                       aria-haspopup={locked || !onNodeMenu ? undefined : 'menu'} aria-keyshortcuts={locked || !onNodeMenu ? undefined : 'Shift+F10'}
-                      onClick={() => onNode(ref)}
+                      onClick={() => onNode?.(ref)}
                       onContextMenu={onNodeMenu ? (event) => onNodeMenu(event, ref) : undefined}>
                       <span className="min-w-0 flex-1">
                         <HoverScrollText>

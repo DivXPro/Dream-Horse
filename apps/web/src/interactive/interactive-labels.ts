@@ -3,6 +3,7 @@ import { useTranslation } from '@/i18n'
 
 const chinese = {
   flow: '剧情流程', flowCanvas: '剧情流程图', scenes: '场次节点', addFlow: '新增流程', flowName: '流程名称',
+  flowOutline: '流程大纲', flowOutlinePlaceholder: '写下这个流程的故事大纲…',
   addNode: '新增节点', addFirstNode: '新增第一个节点', newScene: '新场次', variables: '变量设置', play: 'Play',
   storyboardNeedsVideo: '请在剧本中将场次节点的播放类型设为视频，再制作分镜。',
   emptyInspector: '选择一个场次节点或连线', nodeSettings: '节点属性', nodeActions: '节点操作', nodeName: '节点名称', script: '剧本正文',
@@ -30,6 +31,7 @@ const chinese = {
 
 const english: Record<keyof typeof chinese, string> = {
   flow: 'Story flows', flowCanvas: 'Story flow canvas', scenes: 'Scene nodes', addFlow: 'New flow', flowName: 'Flow name',
+  flowOutline: 'Flow outline', flowOutlinePlaceholder: 'Write the story outline for this flow…',
   addNode: 'Add node', addFirstNode: 'Add your first node', newScene: 'New scene', variables: 'Variables', play: 'Play',
   storyboardNeedsVideo: 'Set a scene node’s playback type to Video in the screenplay to start storyboarding.',
   emptyInspector: 'Select a scene node or connection', nodeSettings: 'Node properties', nodeActions: 'Node actions', nodeName: 'Node name', script: 'Screenplay',

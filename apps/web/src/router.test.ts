@@ -178,13 +178,20 @@ describe('interactive storyboard routes', () => {
   })
 
   test('ignores incomplete node references and preserves script scene links', () => {
-    expect(parseHash(`#/dramas/${WS}/storyboard?flow=warehouse`)).toEqual({
+    expect(parseHash(`#/dramas/${WS}/storyboard?node=door`)).toEqual({
       name: 'storyboard', dramaId: WS, tab: 'board',
     })
     expect(parseHash(`#/dramas/${WS}/script?node=door&scene=scene_001&view=paged`)).toEqual({
       name: 'script', dramaId: WS, sceneId: 'scene_001', view: 'paged',
     })
   })
+})
+
+test.each(['outline', 'script', 'storyboard'] as const)('%s links can identify a flow without a node', (name) => {
+  const route = { name, dramaId: WS, flowId: 'warehouse / night' }
+  const hash = `#/dramas/${WS}/${name}?flow=warehouse+%2F+night`
+  expect(buildHash(route)).toBe(hash)
+  expect(parseHash(hash)).toEqual(name === 'storyboard' ? { ...route, tab: 'board' } : route)
 })
 
 describe('stage routes', () => {

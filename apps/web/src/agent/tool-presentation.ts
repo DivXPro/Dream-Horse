@@ -36,6 +36,10 @@ export type ToolResource =
   | 'script'
   | 'episode'
   | 'episode-outline'
+  | 'interactive-flow'
+  | 'interactive-node'
+  | 'interactive-edge'
+  | 'interactive-variable'
   | 'camera-studio'
 
 export type ToolMetadata = {
@@ -64,6 +68,10 @@ const TOOL_RESOURCES: ReadonlySet<string> = new Set<ToolResource>([
   'script',
   'episode',
   'episode-outline',
+  'interactive-flow',
+  'interactive-node',
+  'interactive-edge',
+  'interactive-variable',
   'camera-studio',
 ])
 
@@ -179,6 +187,7 @@ const TOOL_LABEL_KEYS: Record<string, string> = {
   get_preferences: 'agent.tool.getPreferences',
   set_preference: 'agent.tool.setPreference',
   read_script: 'agent.tool.readScript',
+  read_interactive_flow: 'agent.tool.readInteractiveFlow',
   create_episode: 'script.episode.create',
   update_episode: 'script.episode.rename',
   delete_episode: 'script.episode.deleteThis',
@@ -313,6 +322,10 @@ const RESOURCE_KEYS: Record<ToolResource, string> = {
   script: 'agent.change.resource.script',
   episode: 'agent.change.resource.episode',
   'episode-outline': 'outline.series.title',
+  'interactive-flow': 'agent.change.resource.interactiveFlow',
+  'interactive-node': 'agent.change.resource.interactiveNode',
+  'interactive-edge': 'agent.change.resource.interactiveEdge',
+  'interactive-variable': 'agent.change.resource.interactiveVariable',
   'camera-studio': 'agent.change.resource.cameraStudio',
 }
 
@@ -337,6 +350,7 @@ export function describeToolChange(part: ToolPart): ChangeView {
   const failed = part.state === 'output-error'
   const running = part.state === 'input-streaming' || part.state === 'input-available'
   const output = part.output && typeof part.output === 'object' ? (part.output as Record<string, unknown>) : null
+  const interactiveResource = metadata?.resource?.startsWith('interactive-')
 
   const details: LocalizedText[] = []
   let target: LocalizedText | undefined
@@ -355,6 +369,9 @@ export function describeToolChange(part: ToolPart): ChangeView {
     }
     if (typeof output['key'] === 'string' && output['key'] !== '') {
       target = { key: 'agent.change.targetName', params: { name: output['key'] } }
+    }
+    if (interactiveResource && typeof output['name'] === 'string' && output['name']) {
+      target = { key: 'agent.change.targetName', params: { name: output['name'] } }
     }
     if ((name === 'create_episode' || name === 'update_episode' || name === 'delete_episode' ||
       name === 'update_episode_outline' || name === 'delete_episode_outline') &&
@@ -433,7 +450,7 @@ export function describeToolChange(part: ToolPart): ChangeView {
   if (name === 'append_blocks' && Array.isArray(output?.['blockIds'])) {
     return { actionKey: 'agent.change.blocksWritten', actionParams: { count: output['blockIds'].length }, details, failed }
   }
-  if (name === 'update_episode' || name === 'update_episode_outline') {
+  if (name === 'update_episode' || name === 'update_episode_outline' || (interactiveResource && output?.['updated'] === true)) {
     return { actionKey: 'agent.change.updated', ...(resourceKey ? { resourceKey } : {}), ...(target ? { target } : {}), details, failed }
   }
   return { actionKey: 'agent.change.saved', ...(resourceKey ? { resourceKey } : {}), ...(target ? { target } : {}), details, failed }

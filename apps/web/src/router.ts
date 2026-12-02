@@ -16,10 +16,10 @@ export type AppRoute =
   | { name: 'stageEditor'; sceneId: string; dramaId?: string; productionOrigin?: StageProductionOrigin }
   | { name: 'settings' }
   | { name: 'start'; dramaId?: string }
-  | { name: 'outline'; dramaId?: string; episodeId?: string }
+  | { name: 'outline'; dramaId?: string; episodeId?: string; flowId?: string }
   | { name: 'blueprint'; dramaId?: string }
-  | { name: 'script'; dramaId?: string; episodeId?: string; sceneId?: string; view?: 'paged'; nodeRef?: InteractiveNodeRef }
-  | { name: 'storyboard'; dramaId?: string; episodeId?: string; tab?: StoryboardTab; sceneId?: string; nodeRef?: InteractiveNodeRef }
+  | { name: 'script'; dramaId?: string; episodeId?: string; sceneId?: string; view?: 'paged'; nodeRef?: InteractiveNodeRef; flowId?: string }
+  | { name: 'storyboard'; dramaId?: string; episodeId?: string; tab?: StoryboardTab; sceneId?: string; nodeRef?: InteractiveNodeRef; flowId?: string }
   | { name: 'characters'; dramaId?: string }
   | { name: 'sets'; dramaId?: string }
   | { name: 'props'; dramaId?: string }
@@ -86,6 +86,7 @@ export function parseHash(hash = resolveHash()): AppRoute {
   const flowId = params.get('flow')
   const nodeId = params.get('node')
   const nodeRef = flowId && nodeId ? { flowId, nodeId } : undefined
+  const flowRef = flowId && !nodeRef ? { flowId } : {}
   const paged = params.get('view') === 'paged'
   if (path === '#/dramas') return { name: 'dramas' }
   if (path === '#/media') return { name: 'media' }
@@ -122,7 +123,7 @@ export function parseHash(hash = resolveHash()): AppRoute {
       dramaId,
       ...(sceneId ? { sceneId } : {}),
       ...(paged ? { view: 'paged' as const } : {}),
-      ...(nodeRef ? { nodeRef } : {}),
+      ...(nodeRef ? { nodeRef } : flowRef),
     }
   }
   if (rest === 'blueprint') return { name: 'blueprint', dramaId }
@@ -131,7 +132,7 @@ export function parseHash(hash = resolveHash()): AppRoute {
     return {
       name: 'outline',
       dramaId,
-      ...(outline[1] ? { episodeId: decodeURIComponent(outline[1]) } : {}),
+      ...(outline[1] ? { episodeId: decodeURIComponent(outline[1]) } : flowId ? { flowId } : {}),
     }
   }
   if (rest === 'characters') return { name: 'characters', dramaId }
@@ -153,7 +154,7 @@ export function parseHash(hash = resolveHash()): AppRoute {
     const tab = STORYBOARD_TABS.find((item) => item === params.get('tab'))
     return nodeRef
       ? { name: 'storyboard', dramaId, nodeRef, ...(tab && tab !== 'canvas' ? { tab } : {}) }
-      : { name: 'storyboard', dramaId, tab: tab ?? 'board' }
+      : { name: 'storyboard', dramaId, tab: tab ?? 'board', ...flowRef }
   }
   const storyboard = /^storyboard(?:\/([^/]+))?(?:\/([^/]+))?(?:\/([^/]+))?$/.exec(rest)
   if (storyboard) {
@@ -203,7 +204,7 @@ export function buildHash(route: AppRoute): string {
     case 'outline':
       return route.episodeId
         ? `${base}/outline/${encodeURIComponent(route.episodeId)}`
-        : `${base}/outline`
+        : `${base}/outline${route.flowId ? `?${new URLSearchParams({ flow: route.flowId })}` : ''}`
     case 'blueprint':
       return `${base}/blueprint`
     case 'script': {
@@ -212,6 +213,8 @@ export function buildHash(route: AppRoute): string {
       if (!route.episodeId && route.nodeRef) {
         query.set('flow', route.nodeRef.flowId)
         query.set('node', route.nodeRef.nodeId)
+      } else if (!route.episodeId && route.flowId) {
+        query.set('flow', route.flowId)
       }
       if (route.view === 'paged') query.set('view', 'paged')
       const path = route.episodeId
@@ -225,6 +228,8 @@ export function buildHash(route: AppRoute): string {
         if (route.nodeRef) {
           query.set('flow', route.nodeRef.flowId)
           query.set('node', route.nodeRef.nodeId)
+        } else if (route.flowId) {
+          query.set('flow', route.flowId)
         }
         if (route.tab && route.tab !== (route.nodeRef ? 'canvas' : 'board')) query.set('tab', route.tab)
         return `${base}/storyboard${query.size ? `?${query}` : ''}`

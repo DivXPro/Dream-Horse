@@ -75,6 +75,8 @@ export const InteractiveEdgeSchema = z.object({
   effects: z.array(InteractiveEffectSchema).optional(),
 })
 export type InteractiveEdge = z.infer<typeof InteractiveEdgeSchema>
+export const InteractiveEdgePatchSchema = InteractiveEdgeSchema.omit({ id: true, from: true }).partial()
+export type InteractiveEdgePatch = z.infer<typeof InteractiveEdgePatchSchema>
 
 export function isInteractiveFallback({ kind, rule }: InteractiveEdge): boolean {
   return kind === 'continue' && (!rule || (rule.mode === 'all' && rule.checks.length === 0))
@@ -83,6 +85,7 @@ export function isInteractiveFallback({ kind, rule }: InteractiveEdge): boolean 
 export type InteractiveFlow = {
   id: string
   name: string
+  outline?: string | undefined
   variables: InteractiveVariable[]
   nodes: InteractiveNode[]
   edges: InteractiveEdge[]
@@ -90,6 +93,7 @@ export type InteractiveFlow = {
 export const InteractiveFlowSchema: z.ZodType<InteractiveFlow> = z.object({
   id: interactiveId,
   name: z.string(),
+  outline: z.string().optional(),
   variables: z.array(InteractiveVariableSchema),
   nodes: z.array(InteractiveNodeSchema),
   edges: z.array(InteractiveEdgeSchema),
@@ -107,7 +111,7 @@ export const InteractiveProjectSchema: z.ZodType<InteractiveProject> = z.object(
 })
 
 type OrderedNode = InteractiveNode & { order: number }
-type StoredFlow = Pick<InteractiveFlow, 'id' | 'name'> & {
+type StoredFlow = Pick<InteractiveFlow, 'id' | 'name' | 'outline'> & {
   order: number
   variables?: Record<string, InteractiveVariable>
   nodes?: Record<string, OrderedNode>
@@ -131,6 +135,15 @@ export function matchesNodeRef(left: NodeRef, right: NodeRef): boolean {
   return left.flowId === right.flowId && left.nodeId === right.nodeId
 }
 
+type NodePosition = Pick<InteractiveNode, 'x' | 'y'>
+
+export function nextInteractiveNodePosition(nodes: readonly NodePosition[], anchor?: NodePosition): NodePosition {
+  const x = anchor ? anchor.x + 240 : 60 + (nodes.length % 4) * 240
+  let y = anchor?.y ?? 96 + Math.floor(nodes.length / 4) * 120
+  while (nodes.some((node) => Math.abs(node.x - x) < 176 && Math.abs(node.y - y) < 84)) y += 108
+  return { x, y }
+}
+
 export function getInteractiveMap(parent: LoroMap | undefined, key: string): LoroMap | undefined {
   const value = parent?.get(key)
   return value instanceof LoroMap ? value : undefined
@@ -144,6 +157,7 @@ export function projectInteractiveState(map: LoroMap): InteractiveProject {
     flows: Object.values(flows ?? {}).sort(compareOrder).map((flow) => ({
       id: flow.id,
       name: flow.name,
+      ...(flow.outline !== undefined && { outline: flow.outline }),
       variables: Object.values(flow.variables ?? {}).sort(compareIds),
       nodes: Object.values(flow.nodes ?? {}).sort(compareOrder).map(({ order, ...node }) => node),
       edges: Object.values(flow.edges ?? {}).sort(compareOrder),
@@ -158,7 +172,7 @@ export function nextInteractiveOrder(map: LoroMap | undefined): number {
 
 export function writeInteractiveFields(
   map: LoroMap,
-  fields: InteractiveNode | z.infer<typeof InteractiveNodePatchSchema> | InteractiveEdge,
+  fields: InteractiveNode | InteractiveNodePatch | InteractiveEdge | InteractiveEdgePatch,
 ): void {
   for (const key of Object.keys(fields)) {
     const value = (fields as Record<string, unknown>)[key]
@@ -178,6 +192,7 @@ export function writeInteractiveFlow(flows: LoroMap, flow: InteractiveFlow, orde
   map.set('id', flow.id)
   map.set('name', flow.name)
   map.set('order', order)
+  if (flow.outline !== undefined) map.ensureMergeableText('outline').update(flow.outline)
   const variables = map.ensureMergeableMap('variables')
   for (const variable of flow.variables) variables.set(variable.id, variable)
   const nodes = map.ensureMergeableMap('nodes')

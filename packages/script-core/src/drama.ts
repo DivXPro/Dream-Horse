@@ -49,6 +49,7 @@ import type { DramaContentLanguage, DramaPrimaryLanguage } from './language.js'
 import type { EntityDictionary } from './entity-dictionary.js'
 import {
   getInteractiveMap,
+  InteractiveEdgePatchSchema,
   InteractiveEdgeSchema,
   InteractiveFlowSchema,
   InteractiveNodeInputSchema,
@@ -65,7 +66,8 @@ import {
   writeInteractiveNode,
 } from './interactive-project.js'
 import type {
-  InteractiveEdge, InteractiveFlow, InteractiveNode, InteractiveNodePatch, InteractiveProject, InteractiveVariable, NodeRef,
+  InteractiveEdge, InteractiveEdgePatch, InteractiveFlow, InteractiveNode,
+  InteractiveNodePatch, InteractiveProject, InteractiveVariable, NodeRef,
 } from './interactive-project.js'
 
 /**
@@ -675,6 +677,23 @@ export class DramaSession {
     return flow
   }
 
+  updateInteractiveFlowOutline(flowId: string, outline: string): void {
+    this.updateInteractiveFlow(flowId, { outline })
+  }
+
+  updateInteractiveFlow(flowId: string, { name, outline }: { name?: string; outline?: string }): void {
+    const flow = this.getInteractiveFlowMap(flowId)
+    if (!flow) throw new Error(`interactive flow ${flowId} not found`)
+    const previous = flow.get('outline')
+    const updateOutline = outline !== undefined && (previous instanceof LoroText ? previous.toString() : '') !== outline
+    const updateName = name !== undefined && flow.get('name') !== name
+    if (!updateOutline && !updateName) return
+    this.transaction(() => {
+      if (updateName) flow.set('name', name)
+      if (updateOutline) flow.ensureMergeableText('outline').update(outline)
+    }, 'updateInteractiveFlow')
+  }
+
   addInteractiveNode(flowId: string, input: Pick<InteractiveNode, 'name' | 'x' | 'y'>): InteractiveNode {
     const flow = this.getInteractiveFlowMap(flowId)
     if (!flow) throw new Error(`interactive flow ${flowId} not found`)
@@ -695,7 +714,7 @@ export class DramaSession {
         afterBlockId: undefined,
         nodes: [{ type: 'action', blockId: createId('block'), text: '' }],
       })
-      node = { ...fields, id, sceneId }
+      node = { ...fields, id, sceneId, media: { kind: 'video' } }
       writeInteractiveNode(flow.ensureMergeableMap('nodes'), node, order)
     }, 'addInteractiveNode')
     return node
@@ -748,6 +767,15 @@ export class DramaSession {
       const map = edges.ensureMergeableMap(value.id)
       writeInteractiveFields(map, { ...value, rule: value.rule, effects: value.effects })
     }, 'upsertInteractiveEdge')
+  }
+
+  updateInteractiveEdge(flowId: string, edgeId: string, patch: InteractiveEdgePatch): void {
+    const edge = getInteractiveMap(getInteractiveMap(this.getInteractiveFlowMap(flowId), 'edges'), edgeId)
+    if (!edge) throw new Error(`interactive edge ${edgeId} not found`)
+    const changes = InteractiveEdgePatchSchema.parse(patch)
+    const { to } = InteractiveEdgeSchema.parse({ ...edge.toJSON(), ...changes })
+    this.requireInteractiveNode(to)
+    this.transaction(() => writeInteractiveFields(edge, changes), 'updateInteractiveEdge')
   }
 
   removeInteractiveEdge(flowId: string, edgeId: string): void {

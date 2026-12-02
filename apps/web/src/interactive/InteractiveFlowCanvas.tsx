@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type MouseEvent } from 'react'
+import { useEffect, useMemo, useState, type CSSProperties, type MouseEvent } from 'react'
 import {
   applyNodeChanges, Background, BaseEdge, EdgeLabelRenderer, getBezierPath, Handle, MarkerType,
   Position, ReactFlow, SelectionMode, useReactFlow, useViewport,
@@ -31,6 +31,11 @@ type StoryEdge = Edge<{ summary: string; continuation: boolean; lane: number; on
 function NodeCard({ data, selected }: NodeProps<StoryNode>) {
   const labels = useInteractiveLabels()
   const Icon = data.external ? ArrowUpRight : data.video ? FilmStrip : NotePencil
+  const borderColor = data.borderColor
+  const style: (CSSProperties & { '--interactive-node-color': string }) | undefined = borderColor ? {
+    borderColor: 'var(--interactive-node-border-color)',
+    '--interactive-node-color': borderColor,
+  } : undefined
   return (
     <div className="group/flow w-44" data-testid={data.external ? undefined : 'interactive-node-card'}>
       <div className="mb-1.5 flex h-5 min-w-0 items-center gap-1.5 px-2">
@@ -47,11 +52,11 @@ function NodeCard({ data, selected }: NodeProps<StoryNode>) {
         )}
       </div>
       <div className={cn(
-        'dl-flow-card relative flex min-h-14 min-w-0 items-center px-3 text-card-foreground',
+        'dl-flow-card dl-interactive-flow-card relative flex min-h-14 min-w-0 items-center px-3 text-card-foreground',
         (data.visited || data.relation) && '[border-color:color-mix(in_oklab,var(--primary)_45%,var(--border))]',
         data.current && 'ring-2 ring-ring',
         data.external && '[border-style:dashed]',
-      )} style={{ borderColor: data.borderColor }}>
+      )} style={style}>
         <Handle type="target" position={Position.Left} className="!border-background !bg-primary" isConnectable={!data.external} />
         <span className="min-w-0 truncate text-sm font-medium" title={data.title}>{data.title}</span>
         {!data.external && <Handle type="source" position={Position.Right} className="!border-background !bg-primary" />}

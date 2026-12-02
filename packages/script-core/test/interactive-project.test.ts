@@ -73,11 +73,31 @@ test('creating a node and its scene emits one update', () => {
   expect(updates).toHaveLength(1)
   replica.importUpdate(updates[0]!)
   expect(replica.getInteractiveProject()?.flows[0]?.nodes).toEqual([node])
+  expect(node.media).toEqual({ kind: 'video' })
   expect(replica.getScene(node.sceneId)?.episodeId).toBe(INTERACTIVE_SCRIPT_ID)
   expect(replica.getEpisodeBlocks(INTERACTIVE_SCRIPT_ID)).toMatchObject([
     { type: 'sceneHeading', sceneId: node.sceneId, text: '' },
     { type: 'action', text: '' },
   ])
+})
+
+test('syncs and restores markdown outlines for individual flows', () => {
+  const session = newProject()
+  const first = session.getInteractiveProject()!.flows[0]!
+  const second = session.addInteractiveFlow('Pier')
+  const replica = createDramaSession(DramaSnapshotSchema.parse(session.exportSnapshot()))
+  const baseline = replica.getVersionBytes()
+
+  session.updateInteractiveFlowOutline(first.id, '# Warehouse\n\nLook for the key.')
+  session.updateInteractiveFlowOutline(second.id, '- Board the ferry')
+  replica.importUpdate(session.exportUpdateFrom(baseline))
+  const restored = createDramaSession(DramaSnapshotSchema.parse(replica.exportSnapshot()))
+
+  expect(restored.getInteractiveProject()?.flows.map(({ outline }) => outline))
+    .toEqual(['# Warehouse\n\nLook for the key.', '- Board the ferry'])
+  restored.updateInteractiveFlowOutline(first.id, '')
+  expect(restored.getInteractiveProject()?.flows.map(({ outline }) => outline))
+    .toEqual(['', '- Board the ferry'])
 })
 
 test('round-trips a video choice window through Loro updates and snapshots', () => {
@@ -271,6 +291,7 @@ test('round-trips cross-flow links, variable definitions and node settings with 
         id: firstFlow.id, name: 'Last Ferry', variables: [replays], edges: [toDeck],
         nodes: [{
           id: first.id, sceneId: first.sceneId, name: 'Old warehouse', x: 16, y: 32,
+          media: { kind: 'video' },
           prompt: 'Where now?', choiceStyle: 'cards',
           effects: [{ variableId: 'replays', operation: 'add', value: 1 }],
         }],
@@ -284,7 +305,8 @@ test('round-trips cross-flow links, variable definitions and node settings with 
   expect(restored.getScene(first.sceneId)).toBeDefined()
   expect(restored.getScene(second.sceneId)).toBeDefined()
   restored.updateInteractiveNode(secondRef, { media: undefined, ending: undefined })
-  expect(restored.getInteractiveProject()?.flows[1]?.nodes).toEqual([second])
+  expect(restored.getInteractiveProject()?.flows[1]?.nodes).toEqual([{ ...second, media: undefined }])
+  expect(restored.getInteractiveProject()?.flows[1]?.nodes[0]).not.toHaveProperty('media')
 })
 
 test('a patch cannot clear required node data or write changes partially', () => {

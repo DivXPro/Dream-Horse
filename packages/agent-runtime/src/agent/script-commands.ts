@@ -99,14 +99,24 @@ function isEmptyProductionShot(shot: ProductionShot): boolean {
 }
 
 /** Structured projection of the script for the LLM (read_script output). */
-function readScript(ctx: Ctx, episodeId?: string) {
+function readScript(ctx: Ctx, { episodeId, sceneId }: { episodeId?: string; sceneId?: string }) {
+  if (sceneId !== undefined) {
+    const scene = ctx.session.getScene(sceneId)
+    if (!scene || (episodeId !== undefined && scene.episodeId !== episodeId)) {
+      throw new ScriptCommandError(pick({
+        'zh-CN': `找不到指定场次 ${sceneId}。`,
+        en: `Scene ${sceneId} not found in the requested script.`,
+      }, ctx.locale))
+    }
+    episodeId = scene.episodeId
+  }
   const episodeIds = (episodeId ? [episodeId as EpisodeId] : ctx.session.getEpisodeIds())
     .filter((id) => ctx.session.getEpisodeTitle(id) !== undefined)
   return {
     episodes: episodeIds.map((id) => ({
       episodeId: id,
       title: ctx.session.getEpisodeTitle(id) ?? '',
-      scenes: projectScenes(ctx, id),
+      scenes: projectScenes(ctx, id).filter((scene) => sceneId === undefined || scene.sceneId === sceneId),
     })),
   }
 }
@@ -191,7 +201,7 @@ const executors: Record<ScriptCommandName, (ctx: Ctx, input: never) => unknown> 
   },
   check_production_stage: (ctx, target: CameraProductionDestination) => { linkedProductionRoll(ctx, target) },
   append_production_stage_export: (ctx, input) => appendCameraProductionExport(ctx.session, input),
-  read_script: (ctx, input: { episodeId?: string }) => readScript(ctx, input.episodeId),
+  read_script: (ctx, input: { episodeId?: string; sceneId?: string }) => readScript(ctx, input),
 
   create_episode: (ctx, input: { title: string }) => {
     const title = input.title.trim()

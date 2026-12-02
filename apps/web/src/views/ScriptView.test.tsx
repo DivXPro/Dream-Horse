@@ -129,11 +129,12 @@ test('新互动影游用剧情流程工作区，新增节点在正文中创建�
 
   const node = runtime.session.getInteractiveProject()?.flows[0]?.nodes[0]
   expect(node?.name).toBe('新场次')
+  expect(node?.media).toEqual({ kind: 'video' })
   expect(node && runtime.session.getScene(node.sceneId)?.episodeId).toBe('script')
   expect(await within(workspace).findByRole('button', { name: '编辑剧本' })).toBeEnabled()
 
   fireEvent.click(within(workspace).getByRole('tab', { name: '分镜' }))
-  expect(await screen.findByText('请在剧本中将场次节点的播放类型设为视频，再制作分镜。')).toBeVisible()
+  expect(await screen.findByRole('heading', { name: '新场次' })).toBeVisible()
 })
 
 test('互动影游从分镜入口按流程定位同名视频节点，镜头写入当前节点', async () => {
@@ -143,11 +144,9 @@ test('互动影游从分镜入口按流程定位同名视频节点，镜头写�
   const secondFlow = session.addInteractiveFlow('渡口')
   const firstVideo = session.addInteractiveNode(firstFlow.id, { name: '开门', x: 0, y: 0 })
   const secondVideo = session.addInteractiveNode(secondFlow.id, { name: '开门', x: 0, y: 0 })
-  session.addInteractiveNode(secondFlow.id, { name: '旁白', x: 0, y: 120 })
+  const narration = session.addInteractiveNode(secondFlow.id, { name: '旁白', x: 0, y: 120 })
   const firstRef = { flowId: firstFlow.id, nodeId: firstVideo.id }
-  const secondRef = { flowId: secondFlow.id, nodeId: secondVideo.id }
-  session.updateInteractiveNode(firstRef, { media: { kind: 'video' } })
-  session.updateInteractiveNode(secondRef, { media: { kind: 'video' } })
+  session.updateInteractiveNode({ flowId: secondFlow.id, nodeId: narration.id }, { media: undefined })
   session.setInteractiveEntry(firstRef)
   const runtime = { ...createTestRuntime(), medium: 'interactive' as const, session }
   render(<AppRuntimeContext.Provider value={runtime}><ScriptView /></AppRuntimeContext.Provider>)
@@ -168,9 +167,9 @@ test('互动影游从分镜入口按流程定位同名视频节点，镜头写�
 test('视频节点的右键分镜入口打开菜单所属节点，文字节点不显示入口', async () => {
   const session = createInitialDramaSession({ dramaId: 'dreamloom', title: '末班渡轮', medium: 'interactive' })
   const flow = session.getInteractiveProject()!.flows[0]!
-  session.addInteractiveNode(flow.id, { name: '旁白', x: 0, y: 0 })
+  const narration = session.addInteractiveNode(flow.id, { name: '旁白', x: 0, y: 0 })
   const video = session.addInteractiveNode(flow.id, { name: '码头', x: 240, y: 0 })
-  session.updateInteractiveNode({ flowId: flow.id, nodeId: video.id }, { media: { kind: 'video' } })
+  session.updateInteractiveNode({ flowId: flow.id, nodeId: narration.id }, { media: undefined })
   const runtime = { ...createTestRuntime(), medium: 'interactive' as const, session }
   render(<AppRuntimeContext.Provider value={runtime}><ScriptView /></AppRuntimeContext.Provider>)
 
@@ -194,9 +193,7 @@ test('互动分镜板和镜头表只显示当前流程的视频节点，并能�
   const narration = session.addInteractiveNode(flow.id, { name: '旁白', x: 240, y: 0 })
   const next = session.addInteractiveNode(flow.id, { name: '码头', x: 480, y: 0 })
   const otherFlow = session.addInteractiveNode(crossing.id, { name: '上船', x: 0, y: 0 })
-  for (const [flowId, node] of [[flow.id, first], [flow.id, next], [crossing.id, otherFlow]] as const) {
-    session.updateInteractiveNode({ flowId, nodeId: node.id }, { media: { kind: 'video' } })
-  }
+  session.updateInteractiveNode({ flowId: flow.id, nodeId: narration.id }, { media: undefined })
   session.upsertShot({ id: 'shot_departure', sceneId: next.sceneId, episodeId: 'script', order: 0, description: '渡轮离岸', createdAt: 1 })
   location.hash = `#/dramas/dreamloom/storyboard?flow=${flow.id}&node=${first.id}`
   const runtime = { ...createTestRuntime(), medium: 'interactive' as const, session }

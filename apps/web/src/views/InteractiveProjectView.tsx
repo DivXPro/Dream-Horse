@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent } from 'react'
 import { BracketsCurly, FilmSlate, Flag, Play, Plus, Stop, Swatches, Trash } from '@phosphor-icons/react'
-import { createId, INTERACTIVE_SCRIPT_ID, isInteractiveFallback, matchesNodeRef } from '@dreamloom/script-core'
-import type { InteractiveEdge, InteractiveNode, InteractiveNodePatch, NodeRef } from '@dreamloom/script-core'
+import { createId, INTERACTIVE_SCRIPT_ID, isInteractiveFallback, matchesNodeRef, nextInteractiveNodePosition } from '@dreamloom/script-core'
+import type { InteractiveEdge, InteractiveNodePatch, NodeRef } from '@dreamloom/script-core'
 import { useScriptProjection } from '@dreamloom/script-react'
 import { createFilmPlayer } from '@dreamloom/wrangler'
 import type { FilmPlayer, FilmPlayerSnapshot, MediaTicket, VisitToken } from '@dreamloom/wrangler'
@@ -106,20 +106,14 @@ function Toolbar({ tab, running, onAdd, onVariables, onPlay }: {
   )
 }
 
-function nodePosition(nodes: InteractiveNode[], anchor: InteractiveNode | undefined) {
-  const x = anchor ? anchor.x + 240 : 60 + (nodes.length % 4) * 240
-  let y = anchor?.y ?? 96 + Math.floor(nodes.length / 4) * 120
-  while (nodes.some((node) => Math.abs(node.x - x) < 176 && Math.abs(node.y - y) < 84)) y += 108
-  return { x, y }
-}
-
 export function InteractiveProjectView() {
   const { dramaId, session, entityStore } = useAppRuntime()
   const { route, navigate } = useHashRoute()
   const labels = useInteractiveLabels()
   const { t } = useTranslation()
   const routeRef = route.name === 'script' ? route.nodeRef : undefined
-  const [flowId, setFlowId] = useState(routeRef?.flowId)
+  const routeFlowId = route.name === 'script' ? routeRef?.flowId ?? route.flowId : undefined
+  const [flowId, setFlowId] = useState(routeFlowId)
   const [selection, setSelection] = useState<Selection | undefined>(() =>
     routeRef ? { type: 'nodes', ids: [routeRef.nodeId] } : undefined)
   const [nodeMenu, setNodeMenu] = useState<NodeMenu | null>(null)
@@ -132,13 +126,12 @@ export function InteractiveProjectView() {
   const project = useMemo(() => session.getInteractiveProject(), [session, version])
   const blocks = useMemo(() => sceneBlocksById(session.getEpisodeBlocks(INTERACTIVE_SCRIPT_ID)), [session, version])
   const projection = useScriptProjection(session, entityStore, INTERACTIVE_SCRIPT_ID)
-  const routeFlowId = routeRef?.flowId
   const routeNodeId = routeRef?.nodeId
   useEffect(() => {
-    if (routeFlowId && routeNodeId) {
-      setFlowId(routeFlowId)
-      setSelection({ type: 'nodes', ids: [routeNodeId] })
-    }
+    setFlowId(routeFlowId)
+    setSelection((current) => routeNodeId
+      ? { type: 'nodes', ids: [routeNodeId] }
+      : current?.type === 'nodes' ? undefined : current)
   }, [routeFlowId, routeNodeId])
 
   if (!project) return null
@@ -198,13 +191,13 @@ export function InteractiveProjectView() {
     if (playback) return
     setFlowId(id)
     setSelection(undefined)
-    navigate({ name: 'script', dramaId })
+    navigate({ name: 'script', dramaId, flowId: id })
   }
 
-  function clearCanvasSelection() {
+  const clearCanvasSelection = () => {
     if (playback) return
     setSelection(undefined)
-    if (routeRef) navigate({ name: 'script', dramaId })
+    if (routeRef) navigate({ name: 'script', dramaId, flowId: flow.id })
   }
 
   function changeNodeSelection(changes: NodeSelectionChange[]) {
@@ -228,7 +221,7 @@ export function InteractiveProjectView() {
 
   function selectEdge(edge: InteractiveEdge) {
     if (playback) return
-    if (routeRef && routeRef.flowId !== edge.from.flowId) navigate({ name: 'script', dramaId })
+    if (routeFlowId !== edge.from.flowId) navigate({ name: 'script', dramaId, flowId: edge.from.flowId })
     setFlowId(edge.from.flowId)
     setSelection({ type: 'edge', id: edge.id })
   }
@@ -236,7 +229,7 @@ export function InteractiveProjectView() {
   function addNode() {
     if (!flow || playback) return
     const added = perform(() => session.addInteractiveNode(flow.id, {
-      name: labels.newScene, ...nodePosition(flow.nodes, selectedNode),
+      name: labels.newScene, ...nextInteractiveNodePosition(flow.nodes, selectedNode),
     }))
     if (!added) return
     const ref = { flowId: flow.id, nodeId: added.id }
@@ -317,10 +310,16 @@ export function InteractiveProjectView() {
         onNodeMenu={openNodeMenu}
         mode="script" onMode={(mode) => {
           if (mode === 'script') return
+          if (mode === 'outline') {
+            navigate({ name: 'outline', dramaId, flowId: flow.id })
+            return
+          }
           const node = selectedNode?.media?.kind === 'video'
             ? selectedNode
             : flow.nodes.find(({ media }) => media?.kind === 'video')
-          navigate({ name: 'storyboard', dramaId, ...(node && { nodeRef: { flowId: flow.id, nodeId: node.id } }) })
+          navigate({ name: 'storyboard', dramaId, ...(node
+            ? { nodeRef: { flowId: flow.id, nodeId: node.id } }
+            : { flowId: flow.id }) })
         }}
         addFlow={!playback && <AddFlow onAdd={(name) => {
           const added = perform(() => session.addInteractiveFlow(name))

@@ -10,8 +10,9 @@ import { StoryboardPage } from '../views/StoryboardPage.js'
 import { InteractiveSidebar } from './InteractiveSidebar.js'
 import { useInteractiveLabels } from './interactive-labels.js'
 
-export function InteractiveStoryboardView({ nodeRef, sceneId: linkedSceneId, tab = 'canvas' }: {
+export function InteractiveStoryboardView({ nodeRef, flowId, sceneId: linkedSceneId, tab = 'canvas' }: {
   nodeRef?: InteractiveNodeRef | undefined
+  flowId?: string | undefined
   sceneId?: SceneId | undefined
   tab?: StoryboardTab | undefined
 }) {
@@ -31,8 +32,9 @@ export function InteractiveStoryboardView({ nodeRef, sceneId: linkedSceneId, tab
   const initial = videos.find(({ flow, node }) => entry?.flowId === flow.id && entry.nodeId === node.id) ?? videos[0]
   const owners = nodeRef ? flows.filter(({ nodes }) => nodes.some(({ id }) => id === nodeRef.nodeId)) : []
   const requestedFlow = owners.find(({ id }) => id === nodeRef?.flowId) ?? (owners.length === 1 ? owners[0] : undefined)
-  const linked = linkedSceneId ? videos.find(({ node }) => node.sceneId === linkedSceneId) : initial
-  const flow = nodeRef ? requestedFlow : linked?.flow
+  const linked = linkedSceneId ? videos.find(({ node }) => node.sceneId === linkedSceneId)
+    : flowId ? videos.find(({ flow }) => flow.id === flowId) : initial
+  const flow = nodeRef ? requestedFlow : linked?.flow ?? flows.find(({ id }) => id === flowId) ?? flows[0]
   const node = nodeRef ? flow?.nodes.find(({ id }) => id === nodeRef.nodeId) : linked?.node
   const activeRef = flow && node ? { flowId: flow.id, nodeId: node.id } : nodeRef
   const flowVideos = flow?.nodes.filter(({ media, sceneId }) =>
@@ -44,7 +46,9 @@ export function InteractiveStoryboardView({ nodeRef, sceneId: linkedSceneId, tab
     <div className="grid h-full min-h-0 min-w-0 grid-cols-[var(--workspace-sidebar-width)_minmax(0,1fr)] max-md:grid-cols-1 max-md:grid-rows-[auto_minmax(0,1fr)]">
       <InteractiveSidebar project={project} flow={flow} currentNodeId={node?.id} mode="storyboard"
         onMode={(mode) => {
-          if (mode === 'script') navigate({ name: 'script', dramaId, ...(activeRef && { nodeRef: activeRef }) })
+          if (mode === 'outline') navigate({ name: 'outline', dramaId, ...(flow && { flowId: flow.id }) })
+          if (mode === 'script') navigate({ name: 'script', dramaId, ...(activeRef
+            ? { nodeRef: activeRef } : flow ? { flowId: flow.id } : {}) })
         }}
         onFlow={(id) => {
           if (id === flow?.id) return

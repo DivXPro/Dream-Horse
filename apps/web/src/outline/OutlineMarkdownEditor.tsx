@@ -57,13 +57,17 @@ export function OutlineMarkdownEditor({
   sourceMode,
   onEditorReady,
   documentTitle,
+  label,
+  placeholder,
 }: {
   value: string
   onChange: (value: string) => void
-  onBlur: () => void
+  onBlur?: () => void
   sourceMode: boolean
   onEditorReady?: (editor: Editor) => void
   documentTitle?: string
+  label?: string
+  placeholder?: string
 }) {
   const { t } = useTranslation()
   const [selectionVersion, setSelectionVersion] = useState(0)
@@ -72,7 +76,6 @@ export function OutlineMarkdownEditor({
   const toolbarRef = useRef<HTMLDivElement | null>(null)
   const formatMenuOpenRef = useRef(false)
   formatMenuOpenRef.current = formatMenuOpen
-  const sourceValue = useRef(value)
   const onChangeRef = useRef(onChange)
   const onBlurRef = useRef(onBlur)
   onChangeRef.current = onChange
@@ -80,14 +83,14 @@ export function OutlineMarkdownEditor({
   const editor = useEditor({
     extensions: [
       ...EXTENSIONS,
-      Placeholder.configure({ placeholder: t('outline.series.synopsisPlaceholder') }),
+      Placeholder.configure({ placeholder: placeholder ?? t('outline.series.synopsisPlaceholder') }),
     ],
     content: markdownToOutlineDoc(value),
     editorProps: {
       attributes: {
         class: 'outline-markdown-editor',
         role: 'textbox',
-        'aria-label': t('outline.series.synopsis'),
+        'aria-label': label ?? t('outline.series.synopsis'),
         'aria-multiline': 'true',
       },
     },
@@ -95,7 +98,7 @@ export function OutlineMarkdownEditor({
     onBlur: ({ event }) => {
       const next = (event as FocusEvent).relatedTarget
       if (next instanceof Node && toolbarRef.current?.contains(next)) return
-      onBlurRef.current()
+      onBlurRef.current?.()
     },
   })
 
@@ -104,16 +107,12 @@ export function OutlineMarkdownEditor({
   }, [editor, onEditorReady])
 
   useEffect(() => {
-    sourceValue.current = value
-  }, [value])
-
-  useEffect(() => {
     if (!editor || sourceMode) return
     const current = outlineDocToMarkdown(editor.getJSON())
-    if (current !== sourceValue.current) {
-      editor.commands.setContent(markdownToOutlineDoc(sourceValue.current), { emitUpdate: false })
+    if (current !== value) {
+      editor.commands.setContent(markdownToOutlineDoc(value), { emitUpdate: false })
     }
-  }, [editor, sourceMode])
+  }, [editor, sourceMode, value])
 
   useEffect(() => {
     if (!editor) return
@@ -153,7 +152,7 @@ export function OutlineMarkdownEditor({
     const updatePosition = () => {
       const { from, to, empty } = editor.state.selection
       if (empty || !toolbarRef.current) return
-      const boundary = editor.view.dom.closest<HTMLElement>('[data-testid^="series-outline-"]')?.getBoundingClientRect()
+      const boundary = editor.view.dom.closest<HTMLElement>('[data-outline-page]')?.getBoundingClientRect()
       const start = editor.view.coordsAtPos(from)
       const end = editor.view.coordsAtPos(to)
       void computePosition(
@@ -240,7 +239,7 @@ export function OutlineMarkdownEditor({
             value={value}
             aria-label={t('outline.series.markdownSource')}
             onChange={(event) => onChange(event.target.value)}
-            onBlur={() => onBlur()}
+            onBlur={onBlur}
             spellCheck={false}
             className="outline-markdown-source"
           />
