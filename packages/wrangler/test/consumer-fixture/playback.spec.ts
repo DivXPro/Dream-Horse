@@ -13,7 +13,7 @@ async function leaveWithoutKey(page: Page) {
 }
 
 test('a choice during the intro unlocks the locker after both videos end', async ({ page }) => {
-  await page.goto('/')
+  await page.goto('/?station=corridor')
   await page.getByRole('button', { name: '开始播放' }).click()
   const screen = page.getByTestId('film-screen')
   const takeKey = screen.getByRole('button', { name: '拿钥匙' })
@@ -35,7 +35,7 @@ test('a choice during the intro unlocks the locker after both videos end', async
 })
 
 test('shows choices over the video and pauses from below the screen', async ({ page }) => {
-  await page.goto('/')
+  await page.goto('/?station=corridor')
   await page.getByRole('button', { name: '开始播放' }).click()
   const video = page.getByTestId('visit-video')
   await expect(video).toHaveJSProperty('controls', false)
@@ -44,17 +44,15 @@ test('shows choices over the video and pauses from below the screen', async ({ p
   const choice = screen.getByRole('button', { name: '拿钥匙' })
   const pause = page.getByRole('button', { name: '暂停', exact: true })
   await expect(choice).toBeVisible()
-  await screen.hover()
   await expect(pause).toBeVisible()
   const [screenBounds, choiceBounds, controlsBounds] = await Promise.all([
     screen.boundingBox(),
     choice.boundingBox(),
-    page.getByRole('toolbar', { name: '视频控制' }).boundingBox(),
+    page.getByRole('group', { name: '视频控制' }).boundingBox(),
   ])
   expect(choiceBounds!.y).toBeGreaterThanOrEqual(screenBounds!.y)
   expect(choiceBounds!.y + choiceBounds!.height).toBeLessThanOrEqual(screenBounds!.y + screenBounds!.height)
-  expect(controlsBounds!.y).toBeGreaterThanOrEqual(screenBounds!.y)
-  expect(controlsBounds!.y).toBeLessThan(screenBounds!.y + screenBounds!.height)
+  expect(controlsBounds!.y).toBeGreaterThanOrEqual(screenBounds!.y + screenBounds!.height)
 
   await pause.click()
   await expect(video).toHaveJSProperty('paused', true)
@@ -67,15 +65,81 @@ test('shows choices over the video and pauses from below the screen', async ({ p
 })
 
 test('an unattended intro takes the default path to the hall', async ({ page }) => {
-  await page.goto('/')
+  await page.goto('/?station=corridor')
   await page.getByRole('button', { name: '开始播放' }).click()
   await expect(page.getByRole('button', { name: '拿钥匙' })).toBeVisible()
   await expect(trailEntries(page)).toHaveText(['lobby:intro', 'lobby:walked', 'building:hall'])
   await leaveWithoutKey(page)
 })
 
-test('starting at the hall uses the initial global value', async ({ page }) => {
+for (const { action, ending, node } of [
+  { action: '接听', ending: '喂，别上楼。', node: 'answered' },
+  { action: '拒接', ending: '你挂断了电话。', node: 'declined' },
+  { action: '', ending: '一通未接来电。', node: 'missed' },
+]) {
+  test(`incoming call takes the ${node} route at the end of the clip`, async ({ page }) => {
+    await page.goto('/')
+    await page.getByRole('button', { name: '开始播放' }).click()
+
+    const screen = page.getByTestId('film-screen')
+    const callOptions = screen.getByRole('group', { name: '来电选项' })
+    await expect(callOptions).toBeVisible()
+    await expect(screen.getByRole('heading', { name: '林遥' })).toBeVisible()
+    await expect(page.getByTestId('visit-video')).toHaveJSProperty('controls', false)
+
+    if (action) {
+      await callOptions.getByRole('button', { name: action }).click()
+      await expect(screen.getByRole('status')).toHaveText(`已选择${action}`)
+      await expect(callOptions).toBeHidden()
+      await expect(page.getByTestId('visit-video')).toHaveJSProperty('ended', false)
+      await expect(trailEntries(page)).toHaveText(['call:incoming'])
+    }
+
+    await expect(screen.getByTestId('ending')).toHaveText(ending)
+    await expect(trailEntries(page)).toHaveText(['call:incoming', `call:${node}`])
+  })
+}
+
+test('draws the incoming call on canvas while keeping accessible HTML actions', async ({ page }) => {
   await page.goto('/')
+  await page.getByRole('button', { name: '开始播放' }).click()
+
+  const screen = page.getByTestId('film-screen')
+  const callOptions = screen.getByRole('group', { name: '来电选项' })
+  const canvas = screen.getByTestId('call-canvas')
+  await expect(canvas).toBeVisible()
+  await expect(screen.getByRole('heading', { name: '林遥' })).toBeVisible()
+  await expect(screen.locator('.canvas-call-actions')).toBeVisible()
+
+  await expect.poll(async () => canvas.evaluate((element) => {
+    const target = element as HTMLCanvasElement
+    const context = target.getContext('2d')
+    if (!context) return 0
+    return context.getImageData(Math.floor(target.width / 2), Math.floor(target.height / 2), 1, 1).data[3]
+  })).toBeGreaterThan(200)
+
+  await callOptions.getByRole('button', { name: '接听' }).click()
+  await expect(screen.getByRole('status')).toHaveText('已选择接听')
+  await expect(screen.getByTestId('ending')).toHaveText('喂，别上楼。')
+})
+
+test('can switch the incoming call back to the HTML renderer', async ({ page }) => {
+  await page.goto('/')
+  await page.getByRole('button', { name: '开始播放' }).click()
+  await expect(page.getByTestId('call-canvas')).toBeVisible()
+
+  await page.getByRole('navigation', { name: '来电卡渲染方式' }).getByRole('link', { name: 'HTML' }).click()
+  await expect(page).toHaveURL(/callRenderer=html/)
+  await page.getByRole('button', { name: '开始播放' }).click()
+
+  const screen = page.getByTestId('film-screen')
+  await expect(screen.getByTestId('call-canvas')).toHaveCount(0)
+  await expect(screen.getByRole('group', { name: '来电选项' }).locator('.incoming-call-card')).toBeVisible()
+  await expect(screen.getByRole('heading', { name: '林遥' })).toBeVisible()
+})
+
+test('starting at the hall uses the initial global value', async ({ page }) => {
+  await page.goto('/?station=corridor')
   await page.getByLabel('起播节点').selectOption({ label: '楼内 / 走廊' })
   await page.getByRole('button', { name: '从此处试播' }).click()
   await expect(trailEntries(page)).toHaveText(['building:hall'])
@@ -84,7 +148,7 @@ test('starting at the hall uses the initial global value', async ({ page }) => {
 })
 
 test('retry resolves the video again without advancing or restarting the visit', async ({ page }) => {
-  await page.goto('/')
+  await page.goto('/?station=corridor')
   const simulateFailure = page.getByRole('checkbox', { name: '模拟一次视频加载失败' })
   await simulateFailure.check()
   await page.getByRole('button', { name: '开始播放' }).click()

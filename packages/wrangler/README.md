@@ -78,13 +78,15 @@ With workspace dependencies installed and FFmpeg with `libvpx` on `PATH`, run fr
 pnpm --filter @dreamloom/wrangler playground
 ```
 
-Open `http://127.0.0.1:4176`. The command builds both Wrangler entries, generates two silent WebM clips, and serves the same native HTML player used by the standalone tests. The player uses Wrangler's public API and runs without a DreamLoom server.
+Open `http://127.0.0.1:4176`. The command builds both Wrangler entries, generates three silent WebM clips, and serves the same native HTML player used by the standalone tests. The player uses Wrangler's public API and runs without a DreamLoom server.
 
+- Start **来电** to see the call card over the film. Switch between **Canvas** and **HTML** renderers above the player. **接听** and **拒接** each lock a different choice, then the clip finishes before showing its ending. Leaving the card unanswered leads to the missed-call ending.
+- Use the controls below the screen to pause or resume, or press Space while the player has focus. Native video controls stay disabled so they cannot cover the choices.
+- Switch to **走廊** to test the choice and variable behavior below.
 - Choose **拿钥匙** in the lobby. The current clip keeps playing and the key state changes to `true` only at the end. After the branches merge in the hall, **打开储物柜** appears at the end of the hall clip.
 - Let the lobby clip finish without choosing. The playback path shows `lobby:walked` and the locker stays unavailable.
 - Select **楼内 / 走廊** and click **从此处试播** to start with the initial key state.
 - Check **模拟一次视频加载失败** before starting. **重试视频** reloads the current clip and leaves the playback path intact.
-- Choices render over the film itself. The native video controls are disabled so they cannot cover the choices. A compact control bar fades out after playback starts and reappears over the film on pointer movement. Use it to pause or resume, or press Space while the player has focus.
 
 ## Verify a standalone install
 
@@ -116,7 +118,7 @@ import { bindVideoVisit } from '@dreamloom/wrangler/web'
 
 const manifest = parseFilmManifest(JSON.parse(readFileSync('manifest.json', 'utf8')))
 assert.deepEqual(validateFilmRelease(manifest), [])
-assert.equal(createFilmPlayer(manifest).view().pendingMedia?.ref.nodeId, 'intro')
+assert.equal(createFilmPlayer(manifest).view().pendingMedia?.ref.nodeId, 'incoming')
 assert.equal(typeof bindVideoVisit, 'function')
 NODE
   pnpm build
@@ -127,4 +129,4 @@ NODE
 
 Confirm the archive contains `dist/index.js`, `dist/index.d.ts`, `dist/web.js`, and `dist/web.d.ts` at the declared export targets. The manifest inside the archive should declare only `zod` as a runtime dependency. Check that emitted imports resolve within the package or to that dependency. The build checks both entry declarations under strict TypeScript and bundles the installed JavaScript.
 
-If the required dependency versions are already cached, use `pnpm add --offline --store-dir /path/to/store "file:$tarball"`. A lockfile with cached resolutions helps when the registry metadata selects newer versions. Reuse an installed Chromium matching the fixture's Playwright version to run tests offline. The tests exercise taking a key during the intro, letting the intro choose its default route, starting at the hall, and retrying a failed media resolution. Both WebM clips play through their natural end.
+If the required dependency versions are already cached, use `pnpm add --offline --store-dir /path/to/store "file:$tarball"`. A lockfile with cached resolutions helps when the registry metadata selects newer versions. Reuse an installed Chromium matching the fixture's Playwright version to run tests offline. The tests cover all three call outcomes, the corridor choices, starting at the hall, pause and resume, and retrying a failed media resolution.

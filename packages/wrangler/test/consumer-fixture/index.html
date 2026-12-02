@@ -3,14 +3,22 @@
   <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>Wrangler 播放试验台</title>
+    <title>Wrangler 播放试验台 · 来电</title>
     <link rel="stylesheet" href="./playground.css">
   </head>
   <body>
     <main>
       <header>
         <h1>Wrangler 播放试验台</h1>
-        <p>样片《走廊》在大厅片段的 0.5–3.5 秒开放选择，片尾结算。</p>
+        <nav class="film-tabs" aria-label="样片">
+          <a href="?station=call" aria-current="page">来电</a>
+          <a href="?station=corridor">走廊</a>
+        </nav>
+        <nav class="renderer-switch" id="renderer-switch" aria-label="来电卡渲染方式">
+          <a href="?station=call" data-renderer="canvas">Canvas</a>
+          <a href="?station=call&amp;callRenderer=html" data-renderer="html">HTML</a>
+        </nav>
+        <p id="film-caption">深夜停车场，一通来电。</p>
       </header>
       <div class="layout">
         <section class="player" aria-label="样片播放" tabindex="0">
@@ -22,20 +30,17 @@
             </div>
             <div id="story-options" class="story-options" role="group" aria-label="剧情选项" hidden></div>
             <p id="selection" class="screen-status" role="status" hidden></p>
-            <div class="playback-controls" role="toolbar" aria-label="视频控制" hidden>
-              <button id="toggle-playback" type="button" disabled>继续播放</button>
-              <span class="playback-time"><code id="current-time">0:00</code><span aria-hidden="true"> / </span><code id="duration">0:00</code></span>
-            </div>
           </div>
-          <div class="interaction" aria-live="polite">
-            <p id="diagnostic" role="alert" hidden></p>
-            <button id="play" type="button" hidden>播放视频</button>
+          <div class="playback-controls" role="group" aria-label="视频控制">
+            <button class="primary" id="start" type="button">开始播放</button>
+            <button id="toggle-playback" type="button" disabled>暂停</button>
             <button id="retry" type="button" hidden>重试视频</button>
+            <span class="playback-time"><code id="current-time">0:00</code><span aria-hidden="true"> / </span><code id="duration">0:00</code></span>
           </div>
+          <p id="diagnostic" role="alert" hidden></p>
         </section>
         <aside class="panel">
           <section class="controls" aria-label="起播设置">
-            <button class="primary" id="start" type="button">开始播放</button>
             <label for="start-node">起播节点</label>
             <div class="start-at">
               <select id="start-node"></select>
@@ -50,6 +55,7 @@
             <h2 id="playback-state">播放状态</h2>
             <dl>
               <div><dt>当前节点</dt><dd><code id="current-node" data-testid="current-node">—</code></dd></div>
+              <div><dt>来电状态</dt><dd><code id="call-status" data-testid="call-status">—</code></dd></div>
               <div><dt>持有钥匙</dt><dd><code id="has-key" data-testid="has-key">—</code></dd></div>
             </dl>
             <h3>播放路径</h3>
@@ -58,6 +64,16 @@
         </aside>
       </div>
     </main>
+    <template id="incoming-call-template">
+      <div class="incoming-call-card">
+        <div class="caller-avatar" aria-hidden="true">遥</div>
+        <div class="caller-identity">
+          <p>来电</p>
+          <h2>林遥</h2>
+        </div>
+        <div class="call-actions"></div>
+      </div>
+    </template>
     <script type="module" src="./main.ts"></script>
   </body>
 </html>

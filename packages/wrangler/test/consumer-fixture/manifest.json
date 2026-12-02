@@ -1,10 +1,52 @@
 {
   "schemaVersion": 1,
-  "entry": { "flowId": "lobby", "nodeId": "intro" },
+  "entry": { "flowId": "call", "nodeId": "incoming" },
   "variables": [
     { "id": "hasKey", "name": "持有钥匙", "type": "boolean", "initial": false }
   ],
   "flows": [
+    {
+      "id": "call",
+      "name": "来电",
+      "variables": [],
+      "nodes": [
+        {
+          "id": "incoming",
+          "name": "停车场来电",
+          "media": { "kind": "video", "ref": "call-clip" },
+          "choiceWindow": { "openAtMs": 600, "closeAtMs": 4800 }
+        },
+        { "id": "answered", "name": "接听", "ending": "喂，别上楼。" },
+        { "id": "declined", "name": "拒接", "ending": "你挂断了电话。" },
+        { "id": "missed", "name": "未接", "ending": "一通未接来电。" }
+      ],
+      "edges": [
+        {
+          "id": "answer-call",
+          "from": { "flowId": "call", "nodeId": "incoming" },
+          "to": { "flowId": "call", "nodeId": "answered" },
+          "kind": "choice",
+          "label": "接听",
+          "order": 0
+        },
+        {
+          "id": "decline-call",
+          "from": { "flowId": "call", "nodeId": "incoming" },
+          "to": { "flowId": "call", "nodeId": "declined" },
+          "kind": "choice",
+          "label": "拒接",
+          "order": 1
+        },
+        {
+          "id": "miss-call",
+          "from": { "flowId": "call", "nodeId": "incoming" },
+          "to": { "flowId": "call", "nodeId": "missed" },
+          "kind": "continue",
+          "label": "无人接听",
+          "order": 2
+        }
+      ]
+    },
     {
       "id": "lobby",
       "name": "大厅",
