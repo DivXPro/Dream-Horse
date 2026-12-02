@@ -50,6 +50,7 @@ function runtimeWrapper(): ({ children }: { children: ReactNode }) => ReactNode 
       subscribe: () => () => {},
       getEpisodeIds: () => [],
       getEpisodeTitle: () => undefined,
+      getInteractiveProject: () => undefined,
       getProductionSettings: () => ({ artStyle: undefined }),
     },
     entityStore: {

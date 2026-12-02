@@ -21,7 +21,7 @@ test('sets are filtered by story flow', async () => {
   expect(filter).toHaveTextContent('全部流程')
 
   await user.click(filter)
-  await user.click(screen.getByRole('option', { name: 'Pavilion route' }))
+  await user.click(await screen.findByRole('option', { name: 'Pavilion route' }))
 
   expect(screen.queryByText('Dock')).not.toBeInTheDocument()
   expect(screen.getByText('Pavilion')).toBeInTheDocument()
