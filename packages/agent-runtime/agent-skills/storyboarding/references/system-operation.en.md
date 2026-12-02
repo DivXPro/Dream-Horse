@@ -73,4 +73,5 @@ Transitions have no standalone field; they are expressed entirely through `descr
 
 - Before using `generate_storyboard_image`, call `get_shots_by_scene` to get the shot's @character references (mentions) and the scene's bound set, and pass `characterIds`/`setId` along.
 - Generation uses the set and character images as references (image_to_image), not a pure text submission; write character real names in full in the prompt, because mentions are zero-width references and plain text may lack a subject. The shot image is backfilled automatically on completion.
+- In Sketch mode, describe the overall composition, pose and placement, proportion, eyelines, and spatial depth first. Use simplified contours and keep faces to direction and eyeline. Use references for continuity of people, props, and space.
 - Scene-level final storyboard images and storyboard videos are outside the Agent tool scope: direct the user to generate them per scene in the Production view; do not initiate them yourself.

@@ -125,6 +125,8 @@ describe('load_agent_skill', () => {
     expect(operations.content).toContain('Rack Focus')
     const movement = await callSkillTool(realDir, { skillId: 'storyboarding', path: 'references/camera-movement.md' })
     expect(main.content).toContain('红色运镜箭头')
+    expect(main.content).toContain('素描是调度草稿')
+    expect(main.content).toContain('面部只留朝向')
     expect(movement.content).toContain('红色运镜箭头')
   })
 

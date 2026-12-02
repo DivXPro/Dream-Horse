@@ -73,4 +73,5 @@ shot 字段为 `framing`、`angle`、`movement`、`lens`、`description`（必�
 
 - 用 `generate_storyboard_image` 前，先 `get_shots_by_scene` 拿到镜头的 @角色 引用（mentions）与场景绑定的布景，把 characterIds/setId 一并传入。
 - 生图以布景与角色图片为参考（image_to_image），不是纯文本提交；prompt 里把角色真名写全，因为 mentions 是零宽引用，纯文本可能缺主语。完成后自动回填镜头图片。
+- 素描模式下，提示词先交代整体构图、人物姿态与站位、比例、视线和前中后景。人物用简化轮廓，面部只留朝向和视线。参考图用于保持人物、道具与空间的连续性。
 - 场景级的分镜定稿图与分镜视频不在 Agent 工具范围内：引导用户到「制片」视图按场景生成，不要自行发起。

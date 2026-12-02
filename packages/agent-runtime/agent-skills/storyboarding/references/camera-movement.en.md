@@ -18,7 +18,7 @@ Prefer one main move per shot. Describe a change such as tracking to a stop or s
 
 ## Camera Notation in Sketch Mode
 
-Draw one key frame in black-and-white pencil line art. Place any red camera arrows near the frame edges or in negative space, clear of faces, hands, and key props. Reserve red for those arrows. Arrowheads point from the opening toward the closing framing and indicate a camera turn, camera travel, or an explicit optical zoom. Leave static shots, subject-only motion, and standalone focus pulls on a locked camera arrow-free. Read the direction from the shot description and movement field. Leave out any direction that the shot does not specify. Keep one panel with no labels, shot numbers, red borders, or decorative marks.
+Draw one key frame as a rough black-and-white hand-drawn blocking sketch. Use loose contours for people and setting while keeping pose, placement, proportion, and eyelines accurate. Place any red camera arrows near the frame edges or in negative space, clear of faces, hands, and key props. Reserve red for those arrows. Arrowheads point from the opening toward the closing framing and indicate a camera turn, camera travel, or an explicit optical zoom. Leave static shots, subject-only motion, and standalone focus pulls on a locked camera arrow-free. Read the direction from the shot description and movement field. Leave out any direction that the shot does not specify. Keep one panel with no labels, shot numbers, red borders, or decorative marks.
 
 | Camera move | Red arrow notation |
 | --- | --- |

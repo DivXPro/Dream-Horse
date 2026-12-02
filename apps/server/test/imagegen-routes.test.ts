@@ -393,7 +393,12 @@ describe('image-gen routes', () => {
       return response.json().job.request
     }
     const defaultJob = await submit('jobs', 'scene_001', 'shot_sketch_1', '固定机位，一个人从左走向右')
-    expect(defaultJob.composedPrompt).toMatch(/石墨.*排线/)
+    expect(defaultJob.composedPrompt).toMatch(/粗粝.*构图草稿/)
+    expect(defaultJob.composedPrompt).toContain('不是精描素描')
+    expect(defaultJob.composedPrompt).toContain('姿态、位置、画面方向、视线')
+    expect(defaultJob.composedPrompt).toContain('头部、身体和道具的比例')
+    expect(defaultJob.composedPrompt).toContain('面部只保留朝向')
+    expect(defaultJob.composedPrompt).not.toContain('有节制的排线')
     expect(defaultJob.composedPrompt).toContain('固定机位，一个人从左走向右')
     expect(defaultJob.composedPrompt).toMatch(/圈注.*红色边框/)
     expect(defaultJob.composedPrompt).toContain('不画任何箭头')
@@ -409,11 +414,11 @@ describe('image-gen routes', () => {
     expect(disabledJob.composedPrompt).toBeUndefined()
     const disabledAgentJob = await submit('agent-jobs', 'scene_001', 'shot_sketch_1', movingPrompt)
     expect(disabledAgentJob.composedPrompt).toContain(movingPrompt)
-    expect(disabledAgentJob.composedPrompt).not.toMatch(/石墨|红色运镜箭头/)
+    expect(disabledAgentJob.composedPrompt).not.toMatch(/粗粝|红色运镜箭头/)
 
     const movingJob = await submit('agent-jobs', 'scene_002', 'shot_sketch_2', movingPrompt)
     expect(movingJob.composedPrompt).toContain(movingPrompt)
-    expect(movingJob.composedPrompt).toMatch(/石墨.*排线/)
+    expect(movingJob.composedPrompt).toMatch(/粗粝.*构图草稿/)
     expect(movingJob.composedPrompt).toMatch(/横移.*直箭头/)
     expect(movingJob.composedPrompt).toContain('红色运镜箭头')
   })
@@ -504,7 +509,7 @@ describe('image-gen routes', () => {
     })
     expect(submitted.statusCode).toBe(200)
     const { composedPrompt } = submitted.json().job.request
-    expect(composedPrompt).toContain('石墨')
+    expect(composedPrompt).toMatch(/粗粝.*构图草稿/)
     expect(composedPrompt).not.toContain('运镜箭头')
     await drainImageJobs(app)
     const completed = await app.inject(`/api/dramas/w-sketch/image-gen/jobs/${submitted.json().job.id}`)
