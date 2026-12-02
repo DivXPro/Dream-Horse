@@ -9,7 +9,6 @@ import type { NodeSelectionChange } from '@xyflow/react'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle, DialogTrigger } from '@/components/ui/dialog'
-import { DropdownMenu, DropdownMenuContent, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { Input } from '@/components/ui/input'
 import { cn } from '@/lib/utils'
 import { useTranslation } from '../i18n/index.js'
@@ -136,19 +135,15 @@ function NodeTargetDialog({ kind, project, flowId, onClose, onConfirm }: {
   )
 }
 
-function Toolbar({ tab, running, edgeStyle, onAdd, onJump, onEntry, onVariables, onPlay, onEdgeStyle }: {
+function Toolbar({ tab, running, onAdd, onJump, onVariables, onPlay }: {
   tab?: 'variables' | undefined
   running: boolean
-  edgeStyle: InteractiveEdgeStyle
   onAdd: () => void
   onJump: () => void
-  onEntry: () => void
   onVariables: () => void
   onPlay: () => void
-  onEdgeStyle: (style: InteractiveEdgeStyle) => void
 }) {
   const labels = useInteractiveLabels()
-  const StyleIcon = edgeStyle === 'curve' ? BezierCurve : LineSegments
   return (
     <div role="toolbar" aria-label={labels.flow}
       className="absolute bottom-3 left-1/2 z-10 flex -translate-x-1/2 items-center gap-1 rounded-full border border-border/60 bg-background/75 p-1 shadow-[0_18px_55px_-24px_rgba(0,0,0,0.9)] backdrop-blur-2xl">
@@ -160,28 +155,6 @@ function Toolbar({ tab, running, edgeStyle, onAdd, onJump, onEntry, onVariables,
         <ArrowUpRight />
       </Button>
       <span role="separator" aria-orientation="vertical" className="mx-0.5 h-5 w-px bg-border" />
-      <Button type="button" variant="ghost" size="icon-sm" disabled={running} className="rounded-full"
-        aria-label={labels.projectEntry} title={labels.projectEntry} onClick={onEntry}>
-        <Flag />
-      </Button>
-      <DropdownMenu>
-        <DropdownMenuTrigger render={
-          <Button type="button" variant="ghost" size="icon-sm" disabled={running} className="rounded-full"
-            aria-label={labels.edgeStyle} title={labels.edgeStyle}>
-            <StyleIcon />
-          </Button>
-        } />
-        <DropdownMenuContent side="top" align="center" className="min-w-40">
-          <DropdownMenuRadioGroup value={edgeStyle} onValueChange={(value) => onEdgeStyle(value as InteractiveEdgeStyle)}>
-            <DropdownMenuRadioItem value="curve" closeOnClick className="py-1.5">
-              <BezierCurve className="text-muted-foreground" />{labels.curveStyle}
-            </DropdownMenuRadioItem>
-            <DropdownMenuRadioItem value="rounded" closeOnClick className="py-1.5">
-              <LineSegments className="text-muted-foreground" />{labels.roundedStyle}
-            </DropdownMenuRadioItem>
-          </DropdownMenuRadioGroup>
-        </DropdownMenuContent>
-      </DropdownMenu>
       <Button type="button" variant="ghost" size="sm" disabled={running} aria-pressed={tab === 'variables'}
         className="h-8 rounded-full aria-pressed:bg-muted" onClick={onVariables}>
         <BracketsCurly />{labels.variables}
@@ -338,6 +311,17 @@ export function InteractiveProjectView() {
       : []),
     { value: '', label: labels.defaultColor },
   ] : []
+  const jumpTargetOptions = project.flows.flatMap((targetFlow) =>
+    targetFlow.id === flow.id
+      ? []
+      : targetFlow.nodes.filter(isInteractiveSceneNode).map((node) => ({
+          key: `${targetFlow.id}-${node.id}`,
+          label: `${targetFlow.name} · ${node.name}`,
+          ref: { flowId: targetFlow.id, nodeId: node.id },
+        })))
+  const menuNodeIsEntry = Boolean(menuTarget && project.entry &&
+    matchesNodeRef(project.entry, menuTarget.ref))
+  const StyleIcon = edgeStyle === 'curve' ? BezierCurve : LineSegments
   const pendingDeleteNode = pendingDelete
     ? project.flows.find(({ id }) => id === pendingDelete.flowId)?.nodes.find(({ id }) => id === pendingDelete.nodeId)
     : undefined
@@ -474,6 +458,14 @@ export function InteractiveProjectView() {
     return true
   }
 
+  function setProjectEntry(ref: NodeRef): boolean {
+    if (playback) return false
+    return flowEdit(() => {
+      session.setInteractiveEntry(ref)
+      return true
+    }) === true
+  }
+
   function addEdge(from: NodeRef, to: NodeRef, kind: InteractiveEdge['kind'], inspect = true) {
     if (playback) return
     const edges = session.getInteractiveProject()?.flows.find(({ id }) => id === from.flowId)?.edges ?? []
@@ -569,9 +561,8 @@ export function InteractiveProjectView() {
               onMediaTime={mediaTime} onChooseMedia={chooseMedia} onTriggerAction={triggerAction} />
           </div>
         )}
-        <Toolbar tab={selection?.type === 'variables' ? 'variables' : undefined} running={Boolean(playback)} edgeStyle={edgeStyle}
-          onAdd={() => addNode()} onJump={() => setTargetDialog('jump')} onEntry={() => setTargetDialog('entry')}
-          onEdgeStyle={setEdgeStyle}
+        <Toolbar tab={selection?.type === 'variables' ? 'variables' : undefined} running={Boolean(playback)}
+          onAdd={() => addNode()} onJump={() => setTargetDialog('jump')}
           onVariables={() => setSelection({ type: 'variables' })}
           onPlay={() => {
             if (playback) {
@@ -628,10 +619,7 @@ export function InteractiveProjectView() {
           onClose={() => setTargetDialog(null)} onConfirm={(target) => {
             if (targetDialog === 'trial') return startPlay(target)
             if (targetDialog === 'jump') return addNode(target) === true
-            return flowEdit(() => {
-              session.setInteractiveEntry(target)
-              return true
-            }) === true
+            return setProjectEntry(target)
           }} />
       )}
       {menuTarget && (
@@ -647,6 +635,12 @@ export function InteractiveProjectView() {
               disabled: !selectedMenuScene,
               onSelect: () => startPlay(menuTarget.ref),
             },
+            ...(menuTarget && menuNode && isInteractiveSceneNode(menuNode) ? [{
+              type: 'item', key: 'set-project-entry',
+              label: menuNodeIsEntry ? labels.projectEntryCurrent : labels.setProjectEntry,
+              icon: <Flag />, disabled: menuNodeIsEntry,
+              onSelect: () => setProjectEntry(menuTarget.ref),
+            }] satisfies CanvasMenuEntry[] : []),
             ...(menuNode?.media?.kind === 'video' ? [{
               type: 'item', key: 'open-storyboard', label: labels.openStoryboard, icon: <FilmSlate />,
               onSelect: () => navigate({ name: 'storyboard', dramaId, nodeRef: menuTarget.ref }),
@@ -672,6 +666,36 @@ export function InteractiveProjectView() {
         <CanvasContextMenu open anchor={paneMenu} label={labels.flowActions} testIdPrefix="interactive-pane"
           onOpenChange={(open) => { if (!open) setPaneMenu(null) }}
           entries={[
+            {
+              type: 'item', key: 'add-scene-node', label: labels.addSceneNode, icon: <Plus />,
+              onSelect: () => addNode(),
+            },
+            {
+              type: 'submenu', key: 'add-jump-node', label: labels.addJumpNode, icon: <ArrowUpRight />,
+              items: jumpTargetOptions.length
+                ? jumpTargetOptions.map((target) => ({
+                    key: target.key,
+                    label: target.label,
+                    icon: <ArrowUpRight />,
+                    onSelect: () => addNode(target.ref),
+                  }))
+                : [{ key: 'no-targets', label: labels.noJumpTargets, disabled: true, onSelect: () => {} }],
+            },
+            {
+              type: 'item', key: 'set-project-entry', label: labels.chooseProjectEntry, icon: <Flag />,
+              onSelect: () => setTargetDialog('entry'),
+            },
+            { type: 'separator', key: 'node-actions-separator' },
+            {
+              type: 'radio-submenu', key: 'edge-style', label: labels.edgeStyle, icon: <StyleIcon />,
+              value: edgeStyle,
+              options: [
+                { value: 'curve', label: labels.curveStyle, icon: <BezierCurve /> },
+                { value: 'rounded', label: labels.roundedStyle, icon: <LineSegments /> },
+              ],
+              onSelect: (value) => setEdgeStyle(value as InteractiveEdgeStyle),
+            },
+            { type: 'separator', key: 'history-separator' },
             {
               type: 'item', key: 'undo', label: labels.undo, icon: <ArrowCounterClockwise />,
               shortcut: isMacPlatform() ? '⌘Z' : 'Ctrl+Z',

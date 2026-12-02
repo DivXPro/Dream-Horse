@@ -138,6 +138,54 @@ test('新互动影游用剧情流程工作区，新增节点在正文中创建�
   expect(await screen.findByRole('heading', { name: '新场次' })).toBeVisible()
 })
 
+test('互动影游从画布右键新增场次和指定跳转节点，并把全剧起点放到节点右键', async () => {
+  const user = userEvent.setup()
+  const session = createInitialDramaSession({ dramaId: 'dreamloom', title: '末班渡轮', medium: 'interactive' })
+  const flow = session.getInteractiveProject()!.flows[0]!
+  const pier = session.addInteractiveFlow('渡口')
+  session.addInteractiveNode(pier.id, { name: '候船', x: 0, y: 0 })
+  const arrival = session.addInteractiveNode(pier.id, { name: '抵达码头', x: 240, y: 0 })
+  location.hash = `#/dramas/dreamloom/script?flow=${flow.id}`
+  const runtime = { ...createTestRuntime(), medium: 'interactive' as const, session }
+  render(<AppRuntimeContext.Provider value={runtime}><ScriptView /></AppRuntimeContext.Provider>)
+
+  const toolbar = screen.getByRole('toolbar', { name: '剧情流程' })
+  expect(within(toolbar).queryByRole('button', { name: '项目起点' })).not.toBeInTheDocument()
+  expect(within(toolbar).queryByRole('button', { name: '连线样式' })).not.toBeInTheDocument()
+
+  const canvas = screen.getByRole('application', { name: '剧情流程图' })
+  const pane = canvas.querySelector('.react-flow__pane')!
+  const openMenu = () => {
+    fireEvent.contextMenu(pane, { button: 2, clientX: 80, clientY: 50 })
+    return screen.getByRole('menu', { name: '画布操作' })
+  }
+
+  let menu = openMenu()
+  await user.click(within(menu).getByRole('menuitem', { name: '新增场次节点' }))
+  const scene = session.getInteractiveProject()!.flows[0]!.nodes[0]!
+  expect(scene).toMatchObject({ name: '新场次', sceneId: expect.any(String) })
+
+  menu = openMenu()
+  await user.hover(within(menu).getByRole('menuitem', { name: '新增跳转节点' }))
+  const jumpMenu = await screen.findByRole('menu', { name: '新增跳转节点' })
+  expect(within(jumpMenu).getByRole('menuitem', { name: '渡口 · 候船' })).toBeInTheDocument()
+  fireEvent.click(within(jumpMenu).getByRole('menuitem', { name: '渡口 · 抵达码头' }))
+  const jump = session.getInteractiveProject()!.flows[0]!.nodes.find(({ jumpTarget }) => jumpTarget)!
+  expect(jump.jumpTarget).toEqual({ flowId: pier.id, nodeId: arrival.id })
+
+  fireEvent.contextMenu(within(screen.getByRole('navigation', { name: '场次节点' })).getByRole('button', { name: /新场次/ }))
+  menu = await screen.findByRole('menu', { name: '节点操作' })
+  await user.click(within(menu).getByRole('menuitem', { name: '设为项目起点' }))
+  expect(session.getInteractiveProject()?.entry).toEqual({ flowId: flow.id, nodeId: scene.id })
+
+  menu = openMenu()
+  expect(within(menu).getByRole('menuitem', { name: '设置项目起点' })).toBeInTheDocument()
+  await user.hover(within(menu).getByRole('menuitem', { name: '连线样式' }))
+  const styleMenu = await screen.findByRole('menu', { name: '连线样式' })
+  expect(within(styleMenu).getByRole('menuitemradio', { name: '曲线', checked: true })).toBeInTheDocument()
+  expect(within(styleMenu).getByRole('menuitemradio', { name: '小圆角折线', checked: false })).toBeInTheDocument()
+})
+
 test('互动影游从不同画布进入同一份全剧大纲', async () => {
   const session = createInitialDramaSession({ dramaId: 'dreamloom', title: '末班渡轮', medium: 'interactive' })
   const warehouse = session.getInteractiveProject()!.flows[0]!

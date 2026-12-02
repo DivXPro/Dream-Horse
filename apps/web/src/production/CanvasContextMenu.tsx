@@ -12,6 +12,20 @@ import { cn } from '@/lib/utils'
 export type CanvasMenuEntry =
   | { type: 'separator'; key: string }
   | {
+      type: 'submenu'
+      key: string
+      label: string
+      icon?: React.ReactNode
+      disabled?: boolean
+      items: {
+        key: string
+        label: string
+        icon?: React.ReactNode
+        disabled?: boolean
+        onSelect(): void
+      }[]
+    }
+  | {
       type: 'radio-submenu'
       key: string
       label: string
@@ -73,7 +87,7 @@ export function CanvasContextMenu({
 
   return (
     <MenuPrimitive.Root open={open} onOpenChange={onOpenChange}>
-      {entries.some(({ type }) => type === 'radio-submenu') && <MenuPrimitive.Trigger hidden />}
+      {entries.some(({ type }) => type === 'radio-submenu' || type === 'submenu') && <MenuPrimitive.Trigger hidden />}
       <MenuPrimitive.Portal>
         <MenuPrimitive.Positioner
           anchor={virtualAnchor}
@@ -93,6 +107,41 @@ export function CanvasContextMenu({
             {entries.map((entry) => {
               if (entry.type === 'separator') {
                 return <MenuPrimitive.Separator key={entry.key} className="-mx-1 my-1 h-px bg-border" />
+              }
+              if (entry.type === 'submenu') {
+                return (
+                  <DropdownMenuSub key={entry.key}>
+                    <DropdownMenuSubTrigger
+                      data-testid={`${testIdPrefix}-context-${entry.key}`}
+                      disabled={entry.disabled}
+                      className={itemClassName}
+                    >
+                      {entry.icon}
+                      <span className="flex-1 truncate">{entry.label}</span>
+                    </DropdownMenuSubTrigger>
+                    <DropdownMenuSubContent
+                      aria-label={entry.label}
+                      collisionPadding={8}
+                      className="max-h-[min(24rem,var(--available-height))] min-w-48 overflow-y-auto"
+                    >
+                      {entry.items.map((item) => (
+                        <MenuPrimitive.Item
+                          key={item.key}
+                          disabled={item.disabled}
+                          data-testid={`${testIdPrefix}-context-${entry.key}-${item.key}`}
+                          className={itemClassName}
+                          onClick={() => {
+                            onOpenChange(false)
+                            item.onSelect()
+                          }}
+                        >
+                          {item.icon}
+                          <span className="flex-1 truncate">{item.label}</span>
+                        </MenuPrimitive.Item>
+                      ))}
+                    </DropdownMenuSubContent>
+                  </DropdownMenuSub>
+                )
               }
               if (entry.type === 'radio-submenu') {
                 return (
