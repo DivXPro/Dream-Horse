@@ -1,15 +1,13 @@
 import { FilmSlate as Clapperboard } from '@phosphor-icons/react'
 import type { EpisodeId } from '@dreamloom/script-core'
 import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-} from '@/components/ui/select'
+  ALL_ENTITY_SCOPES,
+  EntityScopeFilter,
+} from './EntityScopeFilter.js'
 import { useTranslation } from '../i18n/index.js'
 
 /** 「全部剧集」哨兵值，与 ProductionView 的预设哨兵写法一致。 */
-export const ALL_EPISODES = 'all' as const
+export const ALL_EPISODES = ALL_ENTITY_SCOPES
 export type EpisodeFilterValue = EpisodeId | typeof ALL_EPISODES
 export type EpisodeFilterOption = { id: EpisodeId; title: string }
 
@@ -29,36 +27,14 @@ export function EpisodeFilter({
   const { t } = useTranslation()
   if (episodes.length === 0) return null
 
-  const allLabel = t('script.episode.all')
-  const selectedTitle =
-    value === ALL_EPISODES
-      ? allLabel
-      : (episodes.find((episode) => episode.id === value)?.title ?? allLabel)
-
   return (
-    <Select<EpisodeFilterValue>
+    <EntityScopeFilter
+      label={t('script.episode.filterBy')}
+      allLabel={t('script.episode.all')}
+      icon={Clapperboard}
+      options={episodes}
       value={value}
-      onValueChange={(next) => {
-        if (next === null) return
-        onValueChange(next)
-      }}
-    >
-      <SelectTrigger
-        size="sm"
-        aria-label={t('script.episode.filterBy')}
-        className="min-w-32 max-w-64 data-[size=sm]:h-8"
-      >
-        <Clapperboard className="size-3.5 shrink-0 text-muted-foreground" />
-        <span className="min-w-0 flex-1 truncate text-left">{selectedTitle}</span>
-      </SelectTrigger>
-      <SelectContent alignItemWithTrigger={false}>
-        <SelectItem value={ALL_EPISODES}>{allLabel}</SelectItem>
-        {episodes.map((episode) => (
-          <SelectItem key={episode.id} value={episode.id}>
-            {episode.title}
-          </SelectItem>
-        ))}
-      </SelectContent>
-    </Select>
+      onValueChange={onValueChange}
+    />
   )
 }

@@ -5,6 +5,7 @@ import {
   characterColorHex,
   characterLookJobRefId,
   computeDramaEntityStats,
+  getInteractiveFlowSceneIds,
 } from '@dreamloom/script-core'
 import type { Character, CharacterGender, CharacterId } from '@dreamloom/script-core'
 import type { TFunction } from 'i18next'
@@ -27,6 +28,8 @@ import { useImageGenJobs } from '../imagegen/useImageGenJobs.js'
 import { characterImageSlots, useEntityImageHistory } from '../imagegen/useEntityImageHistory.js'
 import { isThreeViewImageBinding } from '../imagegen/api.js'
 import { characterLookAssetId, saveCharacterStylingNote, updateCharacterLook } from '../entities/character-look.js'
+import { ALL_FLOWS, FlowFilter } from '../interactive/FlowFilter.js'
+import { useInteractiveLabels } from '../interactive/interactive-labels.js'
 
 const FALLBACK_HEX = '#64748b'
 
@@ -62,9 +65,10 @@ function profileMeta(character: Character, tLabel: TFunction): string | undefine
 export function CharactersView() {
   const { session, entityStore, assetStore, imageGen } = useAppRuntime()
   const { t, i18n } = useTranslation()
+  const interactiveLabels = useInteractiveLabels()
   const [editingId, setEditingId] = useState<string | null>(null)
   const [creating, setCreating] = useState(false)
-  const [episodeFilter, setEpisodeFilter] = useState<EpisodeFilterValue>(ALL_EPISODES)
+  const [scopeFilter, setScopeFilter] = useState<string>(ALL_EPISODES)
   const imageGenJobs = useImageGenJobs(imageGen ?? null)
   const { stateForRef } = imageGenJobs
 
@@ -84,6 +88,7 @@ export function CharactersView() {
   }, [entityStore, session])
 
   const characters = useMemo(() => entityStore.getCharacters(), [entityStore, version])
+  const interactiveProject = useMemo(() => session.getInteractiveProject(), [session, version])
   const imageHistory = useEntityImageHistory('character', characters, characterImageSlots)
   const stats = useMemo(
     () => computeDramaEntityStats(session),
@@ -100,29 +105,41 @@ export function CharactersView() {
     // version is the invalidation signal for episode metadata; t for UI language.
     [session, version, t],
   )
+  const flowOptions = useMemo(
+    () => interactiveProject?.flows.map((flow) => ({ id: flow.id, title: flow.name })) ?? [],
+    [interactiveProject],
+  )
+  const filterOptions = interactiveProject ? flowOptions : episodes
 
-  // 选中的剧集可能在写作页被删除：自动回退「全部剧集」。
+  // 选中的剧集/流程可能在写作页被删除：自动回退「全部」。
   useEffect(() => {
-    if (episodeFilter === ALL_EPISODES) return
-    if (episodes.some((episode) => episode.id === episodeFilter)) return
-    setEpisodeFilter(ALL_EPISODES)
-  }, [episodeFilter, episodes])
+    if (scopeFilter === ALL_EPISODES) return
+    if (filterOptions.some((option) => option.id === scopeFilter)) return
+    setScopeFilter(ALL_EPISODES)
+  }, [filterOptions, scopeFilter])
+
+  const scopeSceneIds = useMemo(
+    () => interactiveProject && scopeFilter !== ALL_FLOWS
+      ? getInteractiveFlowSceneIds(interactiveProject, scopeFilter)
+      : undefined,
+    [interactiveProject, scopeFilter],
+  )
 
   // 只过滤列表；卡片上的场/句徽章仍用全剧 stats。
   const visibleCharacters = useMemo(() => {
-    if (episodeFilter === ALL_EPISODES) return characters
-    return characters.filter(
-      (character) =>
-        stats.characters
-          .get(character.id)
-          ?.scenes.some((scene) => scene.episodeId === episodeFilter) ?? false,
-    )
-  }, [characters, stats, episodeFilter])
+    if (scopeFilter === ALL_EPISODES) return characters
+    return characters.filter((character) => {
+      const scenes = stats.characters.get(character.id)?.scenes ?? []
+      return scopeSceneIds
+        ? scenes.some((scene) => scopeSceneIds.has(scene.sceneId))
+        : scenes.some((scene) => scene.episodeId === scopeFilter)
+    })
+  }, [characters, stats, scopeFilter, scopeSceneIds])
 
   const filteredEmptyTitle =
-    episodeFilter === ALL_EPISODES
+    scopeFilter === ALL_EPISODES
       ? undefined
-      : (episodes.find((episode) => episode.id === episodeFilter)?.title ?? t('entity.views.episodeFallback'))
+      : (filterOptions.find((option) => option.id === scopeFilter)?.title ?? t('entity.views.episodeFallback'))
 
   // 生成结果的字段回填在服务端完成(job binding,见 imagegen/binding.ts),
   // SSE 广播触发 entityStore.refresh 后新图自然出现;本视图只渲染字段。
@@ -351,11 +368,19 @@ export function CharactersView() {
           </TabsTrigger>
         </TabsList>
         <div className="ml-auto flex items-center gap-2">
-          <EpisodeFilter
-            episodes={episodes}
-            value={episodeFilter}
-            onValueChange={setEpisodeFilter}
-          />
+          {interactiveProject ? (
+            <FlowFilter
+              flows={interactiveProject.flows}
+              value={scopeFilter}
+              onValueChange={setScopeFilter}
+            />
+          ) : (
+            <EpisodeFilter
+              episodes={episodes}
+              value={scopeFilter as EpisodeFilterValue}
+              onValueChange={setScopeFilter}
+            />
+          )}
           <Button size="sm" className="h-8 px-4" onClick={createCharacter}>
             <Plus data-icon="inline-start" />
             {t('entity.drawer.newTitle.character')}
@@ -368,7 +393,9 @@ export function CharactersView() {
             <EntityEmptyState
               kind="character"
               title={t('entity.views.filteredEmpty.characterTitle', { title: filteredEmptyTitle })}
-              description={t('entity.views.filteredEmpty.characterDescription')}
+              description={interactiveProject
+                ? interactiveLabels.filteredEmptyCharacterDescription
+                : t('entity.views.filteredEmpty.characterDescription')}
             />
           ) : (
             <EntityEmptyState

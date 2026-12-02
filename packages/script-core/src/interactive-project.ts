@@ -188,6 +188,23 @@ export function resolveInteractiveSceneRef(project: InteractiveProject, ref: Nod
   return undefined
 }
 
+/**
+ * Scene IDs owned by one story flow. Index pages filter the shared scene
+ * projection through this set, so a flow behaves like an episode as a
+ * grouping boundary without duplicating screenplay/scene data.
+ */
+export function getInteractiveFlowSceneIds(
+  project: InteractiveProject,
+  flowId: string,
+): Set<SceneId> {
+  const flow = project.flows.find(({ id }) => id === flowId)
+  return new Set(
+    flow?.nodes
+      .filter(isInteractiveSceneNode)
+      .map(({ sceneId }) => sceneId) ?? [],
+  )
+}
+
 type NodePosition = Pick<InteractiveNode, 'x' | 'y'>
 
 export function nextInteractiveNodePosition(nodes: readonly NodePosition[], anchor?: NodePosition): NodePosition {

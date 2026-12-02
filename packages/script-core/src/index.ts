@@ -14,6 +14,7 @@ export {
   InteractiveRuleSchema,
   InteractiveVariableSchema,
   NodeRefSchema,
+  getInteractiveFlowSceneIds,
   isInteractiveFallback,
   isInteractiveSceneNode,
   matchesNodeRef,

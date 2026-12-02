@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { FilmSlate as Clapperboard, List, Park, Plus, Users } from '@phosphor-icons/react'
 import { toast } from 'sonner'
-import { computeDramaEntityStats } from '@dreamloom/script-core'
+import { computeDramaEntityStats, getInteractiveFlowSceneIds } from '@dreamloom/script-core'
 import type { Set, SetId, SetImageKind } from '@dreamloom/script-core'
 import { Button } from '@/components/ui/button'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
@@ -21,6 +21,8 @@ import { errorText } from '@/i18n/ui-error.js'
 import { useImageGenJobs } from '../imagegen/useImageGenJobs.js'
 import { setImageSlots, useEntityImageHistory } from '../imagegen/useEntityImageHistory.js'
 import { useSetImageUpload } from '../entities/useSetImageUpload.js'
+import { ALL_FLOWS, FlowFilter } from '../interactive/FlowFilter.js'
+import { useInteractiveLabels } from '../interactive/interactive-labels.js'
 
 /**
  * Sets overview + 清单: a field-mapped sibling of CharactersView. Sets have
@@ -33,9 +35,10 @@ import { useSetImageUpload } from '../entities/useSetImageUpload.js'
 export function SetsView() {
   const { session, entityStore, assetStore, imageGen } = useAppRuntime()
   const { t } = useTranslation()
+  const interactiveLabels = useInteractiveLabels()
   const [editingId, setEditingId] = useState<string | null>(null)
   const [creating, setCreating] = useState(false)
-  const [episodeFilter, setEpisodeFilter] = useState<EpisodeFilterValue>(ALL_EPISODES)
+  const [scopeFilter, setScopeFilter] = useState<string>(ALL_EPISODES)
   const imageGenJobs = useImageGenJobs(imageGen ?? null)
   const uploadSetImage = useSetImageUpload()
   const { stateForRef } = imageGenJobs
@@ -55,6 +58,7 @@ export function SetsView() {
   }, [entityStore, session])
 
   const sets = useMemo(() => entityStore.getSets(), [entityStore, version])
+  const interactiveProject = useMemo(() => session.getInteractiveProject(), [session, version])
   const imageHistory = useEntityImageHistory('set', sets, setImageSlots)
   const stats = useMemo(
     () => computeDramaEntityStats(session),
@@ -71,29 +75,41 @@ export function SetsView() {
     // version is the invalidation signal for episode metadata; t for UI language.
     [session, version, t],
   )
+  const flowOptions = useMemo(
+    () => interactiveProject?.flows.map((flow) => ({ id: flow.id, title: flow.name })) ?? [],
+    [interactiveProject],
+  )
+  const filterOptions = interactiveProject ? flowOptions : episodes
 
-  // 选中的剧集可能在写作页被删除：自动回退「全部剧集」。
+  // 选中的剧集/流程可能在写作页被删除：自动回退「全部」。
   useEffect(() => {
-    if (episodeFilter === ALL_EPISODES) return
-    if (episodes.some((episode) => episode.id === episodeFilter)) return
-    setEpisodeFilter(ALL_EPISODES)
-  }, [episodeFilter, episodes])
+    if (scopeFilter === ALL_EPISODES) return
+    if (filterOptions.some((option) => option.id === scopeFilter)) return
+    setScopeFilter(ALL_EPISODES)
+  }, [filterOptions, scopeFilter])
+
+  const scopeSceneIds = useMemo(
+    () => interactiveProject && scopeFilter !== ALL_FLOWS
+      ? getInteractiveFlowSceneIds(interactiveProject, scopeFilter)
+      : undefined,
+    [interactiveProject, scopeFilter],
+  )
 
   // 总览与清单共用这份过滤结果；徽章仍用全剧 stats。
   const visibleSets = useMemo(() => {
-    if (episodeFilter === ALL_EPISODES) return sets
-    return sets.filter(
-      (set) =>
-        stats.sets
-          .get(set.id)
-          ?.scenes.some((scene) => scene.episodeId === episodeFilter) ?? false,
-    )
-  }, [sets, stats, episodeFilter])
+    if (scopeFilter === ALL_EPISODES) return sets
+    return sets.filter((set) => {
+      const scenes = stats.sets.get(set.id)?.scenes ?? []
+      return scopeSceneIds
+        ? scenes.some((scene) => scopeSceneIds.has(scene.sceneId))
+        : scenes.some((scene) => scene.episodeId === scopeFilter)
+    })
+  }, [sets, stats, scopeFilter, scopeSceneIds])
 
-  const filteredEpisodeTitle =
-    episodeFilter === ALL_EPISODES
+  const filteredScopeTitle =
+    scopeFilter === ALL_EPISODES
       ? undefined
-      : (episodes.find((episode) => episode.id === episodeFilter)?.title ?? t('entity.views.episodeFallback'))
+      : (filterOptions.find((option) => option.id === scopeFilter)?.title ?? t('entity.views.episodeFallback'))
 
   // 堪景图回填在服务端完成(job binding),SSE 刷新后新图自然出现;本视图只渲染字段。
 
@@ -231,11 +247,13 @@ export function SetsView() {
   }
 
   const emptyState =
-    filteredEpisodeTitle !== undefined ? (
+    filteredScopeTitle !== undefined ? (
       <EntityEmptyState
         kind="set"
-        title={t('entity.views.filteredEmpty.setTitle', { title: filteredEpisodeTitle })}
-        description={t('entity.views.filteredEmpty.setDescription')}
+        title={t('entity.views.filteredEmpty.setTitle', { title: filteredScopeTitle })}
+        description={interactiveProject
+          ? interactiveLabels.filteredEmptySetDescription
+          : t('entity.views.filteredEmpty.setDescription')}
       />
     ) : (
       <EntityEmptyState
@@ -261,11 +279,19 @@ export function SetsView() {
           </TabsTrigger>
         </TabsList>
         <div className="ml-auto flex items-center gap-2">
-          <EpisodeFilter
-            episodes={episodes}
-            value={episodeFilter}
-            onValueChange={setEpisodeFilter}
-          />
+          {interactiveProject ? (
+            <FlowFilter
+              flows={interactiveProject.flows}
+              value={scopeFilter}
+              onValueChange={setScopeFilter}
+            />
+          ) : (
+            <EpisodeFilter
+              episodes={episodes}
+              value={scopeFilter as EpisodeFilterValue}
+              onValueChange={setScopeFilter}
+            />
+          )}
           <Button size="sm" className="h-8 px-4" onClick={createSet}>
             <Plus data-icon="inline-start" />
             {t('entity.drawer.newTitle.set')}

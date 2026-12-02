@@ -3,6 +3,7 @@ import { useTranslation } from '@/i18n'
 
 const chinese = {
   flow: '剧情流程', flowCanvas: '剧情流程图', flowActions: '画布操作', undo: '撤销', redo: '重做',
+  filterByFlow: '按流程筛选', allFlows: '全部流程',
   scenes: '场次节点', addFlow: '新增流程', flowName: '流程名称',
   deleteFlow: '删除画布', deleteFlowTitle: '确认删除画布？', noFlows: '还没有画布。',
   deleteFlowWarning: '此画布的节点、流程内变量、场次正文、分镜和制片数据将被删除。指向此画布的跳转节点和相关连线也会删除。',
@@ -44,11 +45,14 @@ const chinese = {
   rule: '出现条件', effects: '通过后更新', enterEffects: '进入节点时更新', deleteNode: '删除节点',
   deleteEdge: '删除连线', deleteNodeTitle: '确认删除这个节点？', deleteWarning: '关联连线、场次正文和分镜也会删除。',
   operationError: '无法保存此更改。请检查关联数据。',
+  filteredEmptySetDescription: '当前流程下没有布景，可切换其他流程继续查看。',
+  filteredEmptyCharacterDescription: '当前流程下没有出场角色，可切换其他流程继续查看。',
   locked: '结束 Play', all: '全部', any: '任一', yes: '是', no: '否',
 } as const
 
 const english: Record<keyof typeof chinese, string> = {
   flow: 'Story flows', flowCanvas: 'Story flow canvas', flowActions: 'Canvas actions', undo: 'Undo', redo: 'Redo',
+  filterByFlow: 'Filter by story flow', allFlows: 'All story flows',
   scenes: 'Scene nodes', addFlow: 'New flow', flowName: 'Flow name',
   deleteFlow: 'Delete canvas', deleteFlowTitle: 'Delete this canvas?', noFlows: 'No canvases yet.',
   deleteFlowWarning: 'This deletes the canvas nodes, flow variables, screenplay scenes, storyboard, and production data. Jump nodes targeting this canvas and related connections will also be removed.',
@@ -90,6 +94,8 @@ const english: Record<keyof typeof chinese, string> = {
   rule: 'Conditions', effects: 'Update after following', enterEffects: 'Update on entry', deleteNode: 'Delete node',
   deleteEdge: 'Delete connection', deleteNodeTitle: 'Delete this node?', deleteWarning: 'This also deletes connected routes, the scene screenplay, and its shots.',
   operationError: 'Could not save the change. Check its references.',
+  filteredEmptySetDescription: 'No sets in this story flow. Switch to another flow to keep browsing.',
+  filteredEmptyCharacterDescription: 'No characters appear in this story flow. Switch to another flow to keep browsing.',
   locked: 'Exit Play', all: 'All', any: 'Any', yes: 'Yes', no: 'No',
 }
 
