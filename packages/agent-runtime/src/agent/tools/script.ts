@@ -14,6 +14,16 @@ const STORYBOARD_PEOPLE_POLICY: LocalizedText = {
   en: 'The description must name the main and background characters per the plot, set, and time of day; for background people give the approximate count, position, and action, and do not force people into shots that are explicitly empty.',
 }
 
+const SCENE_SHOT_DESCRIPTION: LocalizedText = {
+  'zh-CN': '场次分镜画面描述。写清构图、主体位置、可见动作和光影。剧情与对白只概述推动画面的节拍，勿写逐字台词、用户聊天、操作指令或声音设计。已登记角色用 @真名。',
+  en: 'Scene storyboard composition, subject placement, visible action, and light. Summarize plot and dialogue only as needed to motivate the image. Exclude verbatim lines, user chat, task instructions, and sound design. Tag registered characters with @RealName.',
+}
+
+const PRODUCTION_SHOT_DESCRIPTION: LocalizedText = {
+  'zh-CN': '制片镜头的完整声画描述。包含构图、表演、运镜，以及本镜实际听到的剧本原句、说话人、画外对白和适用音效。已登记角色用 @真名。',
+  en: 'Full audiovisual description for the production shot. Include composition, performance, camera movement, and any original screenplay lines heard in this shot, with speakers, offscreen dialogue, and relevant sound cues. Tag registered characters with @RealName.',
+}
+
 /** 各剧本工具的双语说明。 */
 const DESCRIPTIONS = {
   read_script: {
@@ -95,8 +105,8 @@ const DESCRIPTIONS = {
   },
   create_production_shots: {
     'zh-CN':
-      '智能分镜：先读取剧本、该场剧本分镜和目标制片胶片，再按剩余预算批量写入。若卷内只有首个空占位镜头（无正文、提及、来源或图片），第一镜会复用它，预算计入新时长。已有实质镜头后追加。同一角色的对白尽量留在同卷内，超长对白在同卷内拆分。 ',
-    en: 'Smart production storyboard: read the script, its scene storyboard, and the target production roll before writing shots within the remaining budget. If the roll contains only an initial blank shot with no text, mentions, source, or image, the first new shot fills it and the budget counts the new duration. Otherwise append. Keep each character’s dialogue in the same roll and split overlong dialogue within the roll. ',
+      '制片智能分镜：按 production-storyboarding Skill 读取剧本、该场剧本分镜和目标胶片，再按表演、声画切点和剩余预算批量写入。已有剧本分镜可拆分或合并。卷内仅有初始空镜时首镜原位填入，预算计入新时长。已有实质镜头时追加。 ',
+    en: 'Smart production storyboarding: follow production-storyboarding to read the script, scene panels, and target roll. Batch-write within the remaining budget using performance and audiovisual cuts to split or combine visual beats. Fill a sole initial blank in place and count its new duration. Append to rolls with substantive shots. ',
   },
   update_production_shot: {
     'zh-CN': '只修改制片胶片分镜（pshot_）的文本提示。shotId 必填，rollId 可选；省略 rollId 时按分镜自身归属定位，传入时校验其确属该卷。先用 get_production_rolls_by_scene 确认目标，再传入完整的新描述。保留分镜图、时长和卷内顺序；场次分镜 shot_ 不要用本工具。',
@@ -389,10 +399,7 @@ export function scriptTools(execute: ScriptToolExecutor, locale: AgentLocale, au
               }, locale)),
             }),
           }),
-          description: z.string().min(1).describe(pick({
-            'zh-CN': '可拍的画面描述;角色用 @真名 标记(角色须已在字典中),引用台词用弯引号',
-            en: 'Shootable visual description; tag people with @RealName (must exist in the dictionary) and quote dialogue with curly quotes.',
-          }, locale)),
+          description: z.string().min(1).describe(pick(SCENE_SHOT_DESCRIPTION, locale)),
           framing: z.string().optional().describe(pick({
             'zh-CN': '景别:远景/全景/中景/近景/特写',
             en: 'Shot size; use the preset values 远景/全景/中景/近景/特写.',
@@ -428,10 +435,7 @@ export function scriptTools(execute: ScriptToolExecutor, locale: AgentLocale, au
           en: 'Target production roll ID.',
         }, locale)),
         shots: z.array(z.object({
-          description: z.string().min(1).describe(pick({
-            'zh-CN': '可拍的画面描述;角色用 @真名 标记,角色须已在字典中',
-            en: 'Shootable visual description; tag people with @RealName (must exist in the dictionary).',
-          }, locale)),
+          description: z.string().min(1).describe(pick(PRODUCTION_SHOT_DESCRIPTION, locale)),
           durationMs: z.number().int().min(1000).max(15000),
         })).min(1).max(12),
       }),
@@ -449,10 +453,7 @@ export function scriptTools(execute: ScriptToolExecutor, locale: AgentLocale, au
           'zh-CN': '制片分镜 ID，以 pshot_ 开头',
           en: 'Production shot ID, starting with pshot_.',
         }, locale)),
-        description: z.string().min(1).describe(pick({
-          'zh-CN': '完整的新描述，保留的角色提及也用字典中的 @真名 标记',
-          en: 'Full replacement description. Tag each retained character mention with @RealName from the dictionary.',
-        }, locale)),
+        description: z.string().min(1).describe(pick(PRODUCTION_SHOT_DESCRIPTION, locale)),
       }),
     }),
 
@@ -469,10 +470,7 @@ export function scriptTools(execute: ScriptToolExecutor, locale: AgentLocale, au
           'zh-CN': '场次分镜 ID，以 shot_ 开头；制片分镜请优先用 update_production_shot',
           en: 'Scene shot ID, starting with shot_. Prefer update_production_shot for pshot_ IDs.',
         }, locale)),
-        description: z.string().min(1).optional().describe(pick({
-          'zh-CN': '可拍的画面描述;角色用 @真名 标记,引用台词用弯引号',
-          en: 'Shootable visual description; tag people with @RealName and quote dialogue with curly quotes.',
-        }, locale)),
+        description: z.string().min(1).optional().describe(pick(SCENE_SHOT_DESCRIPTION, locale)),
         framing: z.string().optional().describe(pick({
           'zh-CN': '景别:远景/全景/中景/近景/特写',
           en: 'Shot size; use the preset values 远景/全景/中景/近景/特写.',

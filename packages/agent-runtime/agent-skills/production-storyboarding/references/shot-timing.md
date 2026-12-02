@@ -1,4 +1,4 @@
-# 分镜时长估算
+# 制片分镜时长估算
 
 先定观众要看清或听完什么，再决定切点和秒数。Karen Pearlman 在《Cutting Rhythms》中把剪辑节奏放在画面、声音和表演的发展里讨论。下面把这些原则用于分镜阶段，示例秒数是演算用的初估。 [剪辑时机与节奏](https://www.oreilly.com/library/view/cutting-rhythms-2nd/9781317516422/xhtml/Ch03.xhtml) · [情绪节奏与表演](https://www.oreilly.com/library/view/cutting-rhythms-2nd/9781317516422/xhtml/Ch07.xhtml)
 

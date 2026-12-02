@@ -28,7 +28,7 @@ Trace two separate sightlines for each shot. From the source, identify the surfa
 
 Use `continuity` for facts carried across the cut. In `lightPath`, record the lit surface, the camera-visible surface, and paths for any local reflections claimed in this shot. Use an empty list when none is claimed. Check the actual `description` against these facts and revise details the camera cannot see or the light cannot reach.
 
-In a screenplay shot, production shot `description`, or standalone prompt, tie the action to the effect visible at that framing. Establish the space in the wide shot and add the detail that matters in closer coverage. Choose one moment for a still.
+In a scene storyboard `description` or image prompt, tie the action to the light visible at that framing. Establish the space in the wide shot and add the detail that matters in closer coverage. Choose one moment for a still.
 
 ## Applying the approach elsewhere
 

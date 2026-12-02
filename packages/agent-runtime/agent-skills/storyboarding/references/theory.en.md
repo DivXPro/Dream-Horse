@@ -100,15 +100,7 @@ Remember two principles first: **the hard cut is the default for every join**; o
 - **Wipe / Iris**: A geometric line or a circle pushes across the frame to switch. Highly stylized; suits retro, comic-book, or chaptered narratives; use sparingly in conventional realism.
 - **Axial cut**: A framing jump along the same camera axis (e.g., cutting straight from a medium shot to a close-up). Creates psychological shock, forced focus, or an epiphany. Not bound by the 30-degree camera rule—that rule constrains angle, not distance.
 
-### 2. Sound-bridge transitions
-
-- **J-cut**: The next scene's sound or dialogue starts before the current image ends. Creates suspense, hints at causality, and applies psychological pressure—the audience hears the sound before seeing its source.
-- **L-cut**: The current scene's sound or dialogue continues over a completely different next image. Provides an emotional buffer, or creates strong irony and aftertaste (e.g., celebration laughter continuing over a cold, empty office).
-- **Sound blackout**: At the instant of the switch, sound drops to zero entirely while the image continues alone. Simulates psychological collapse, traumatic ear-ringing, or the suffocation of a world stripped away (e.g., the roar of revelry cutting to a dead-silent empty room). The strongest sound-image contrast device; at most once per scene.
-
-Sound bridges do not change the image design; they only change how sound is attributed across shots. They are the most common and safest non-cut device in storyboarding.
-
-### 3. Match cuts
+### 2. Match cuts
 
 - **Shape and composition match**: Use the geometric similarity of objects, colors, or compositions for a seamless jump. Expresses cycles of fate, destiny across time and space, or metaphor (the classic example: a tossed bone becoming a spaceship).
 - **Action and inertia match**: Use the same body movement or direction of motion to link different times and places, fusing two scenes visually into one.
@@ -116,15 +108,15 @@ Sound bridges do not change the image design; they only change how sound is attr
 
 A match cut requires the composition and action of the two shots to echo each other from the design stage onward—this is the transition a storyboard artist directly controls, and it is worth proactively designing at the joints of key scenes.
 
-### 4. Psychological, thematic, and ironic transitions
+### 3. Psychological, thematic, and ironic transitions
 
 - **Question-answer / broken promise**: The previous scene is full of confident vows and boasts; the next scene immediately hits back with harsh reality. Produces black humor, fatalism, and dramatic irony.
 - **Emotional continuation and contrast**: The previous scene's emotion reaches its extreme (agony or ecstasy), and the new scene catches it with a matching or contrasting emotion. The transition is achieved through inter-scene content design rather than picture technique.
 
-### 5. Stylized and experimental transitions
+### 4. Stylized and experimental transitions
 
 - **Whip pan**: The camera whips horizontally at extreme speed, producing blurred blocks of color, riding the motion into the new scene's direction of movement. Strong momentum and fast rhythm; suits chases or excited passages.
-- **Smash cut**: At an extremely quiet or beautiful moment, the scene is shattered without warning by a loud sound or a violent image. The contrast is the effect.
+- **Smash cut.** Cut abruptly from a still image to one with strong action. The contrast comes from framing and movement.
 - **Jump cut**: Frames are removed within the continuous space of the same scene, producing a fractured sense of time. Expresses anxiety, neurosis, or mechanical repetition.
 - **Invisible cut**: Uses a full-black backdrop or an occluding object (e.g., a trench coat sweeping past the lens) to silently swap scenes within the illusion of "one continuous take."
 - **Flash cut**: An extremely brief image of about 0.5 seconds flashing the future or a traumatic flashback; expresses a flicker of the subconscious.
@@ -137,35 +129,35 @@ The following cases show how the theory combines in practice; they do not requir
 
 ### Case 1: Locked-Room Confrontation and Psychological Duel
 
-| Shot | Framing | Angle | Movement | Image & Composition | Sound/Dialogue | Duration |
-| --- | --- | --- | --- | --- | --- | --- |
-| 1-01 | MS | Eye level | Static | 35mm. Full view of the interrogation room, hard light from the ceiling lamp; 陈警官 (Officer Chen) and 陆沉 (Lu Chen) share the frame, an opposed, balanced composition. | Electric hum, oppressive low-frequency BGM. | 3s |
-| 1-02 | CU | High angle | Dolly in | 85mm. 陈警官's palm slams a case file onto the iron table; slow push in. | The case file hitting the table. | 1.5s |
-| 1-03 | OTS | Eye level | Static | Over 陈警官's shoulder at 陆沉: 陆沉 leans back, calm, with a trace of a smile. | 陈警官: "Where were you on this night three years ago?" | 3s |
-| 1-04 | OTS | Eye level | Static | Over 陆沉's shoulder at 陈警官: 陈警官 leans forward, sharp gaze, sweat on his forehead. | 陆沉: "Officer Chen, investigations require evidence." | 3.5s |
-| 1-05 | ECU | Eye level | Static | 100mm. 陆沉 lifts his eyes, pupils contracting, a flash of coldness. | Amplified breathing; the BGM cuts off abruptly. | 2s |
+| Shot | Framing | Angle | Movement | Image & Composition | Duration |
+| --- | --- | --- | --- | --- | --- |
+| 1-01 | MS | Eye level | Static | 35mm. Officer Chen and Lu Chen sit at opposite ends of the iron table, with hard light from the ceiling lamp falling between them. | 3s |
+| 1-02 | CU | High angle | Dolly in | 85mm. Officer Chen presses a case file onto the iron table. The camera moves slowly toward the file opening. | 1.5s |
+| 1-03 | OTS | Eye level | Static | Officer Chen asks about the night of the incident. His shoulder fills the left foreground. Lu Chen leans back at right with a slight smile. | 3s |
+| 1-04 | OTS | Eye level | Static | Lu Chen questions the evidence. Officer Chen leans forward in the center of the frame, sweat on his forehead. | 3.5s |
+| 1-05 | ECU | Eye level | Static | 100mm. Lu Chen lifts his eyes toward the other end of the table. | 2s |
 
 ### Case 2: Rainy-Night Alley Fight and Sudden Chase
 
-| Shot | Framing | Angle | Movement | Image & Composition | Sound/Dialogue | Duration |
-| --- | --- | --- | --- | --- | --- | --- |
-| 2-01 | ELS | High angle | Static | 24mm. Torrential rain in a dark old alley; 林默 (Lin Mo) staggers through the deep background. | Rain, distant sirens. | 2s |
-| 2-02 | MCU | Low angle | Handheld tracking | 50mm. 林默's terrified face, sweat and rain intermingled, gasping heavily. | Breathing, splashing footsteps. | 1.5s |
-| 2-03 | FS | Eye level | Pan | 35mm. 林默 slips in a puddle, water splashing up, quickly rises and flees toward the alley mouth. | Muffled thud of the fall. | 2s |
-| 2-04 | CU | Eye level | Static | 85mm. In the shadow at the alley mouth, the pursuer's boot steps into a puddle and stops. | Footsteps stop abruptly. | 1s |
+| Shot | Framing | Angle | Movement | Image & Composition | Duration |
+| --- | --- | --- | --- | --- | --- |
+| 2-01 | ELS | High angle | Static | 24mm. Lin Mo staggers through the deep background of a rain-soaked alley. | 2s |
+| 2-02 | MCU | Low angle | Handheld tracking | 50mm. Lin Mo looks back down the alley, rain dripping off his chin. | 1.5s |
+| 2-03 | FS | Eye level | Pan | 35mm. Lin Mo slips in a puddle, rises, and flees toward the alley mouth. | 2s |
+| 2-04 | CU | Eye level | Static | 85mm. In the shadow at the alley mouth, the pursuer's boot steps into a puddle and stops. | 1s |
 
 ### Case 3: Blind Spot in a Locked Room, Suspenseful Exploration
 
-| Shot | Framing | Angle | Movement | Image & Composition | Sound/Dialogue | Duration |
-| --- | --- | --- | --- | --- | --- | --- |
-| 3-01 | MS | POV | Truck | 35mm. The protagonist pushes open a wooden door with a flashlight in hand; the eyeline sweeps across the dark room along the beam. | Wooden door creak, faint wind. | 3s |
-| 3-02 | CU | Eye level | Static + Rack Focus | 50mm. Focus shifts from a cobweb in the foreground to a mottled bloody handprint in the background. | A heartbeat approaching from afar. | 3s |
-| 3-03 | ECU | High angle | Dolly in | 100mm. Below the bloody handprint, a yellowed diary corner, half-buried, peeks out from a gap in the floorboards. | High-frequency suspense strings cut in. | 2.5s |
+| Shot | Framing | Angle | Movement | Image & Composition | Duration |
+| --- | --- | --- | --- | --- | --- |
+| 3-01 | MS | POV | Truck | 35mm. The protagonist pushes open a wooden door. Their flashlight beam sweeps across the dark room. | 3s |
+| 3-02 | CU | Eye level | Static + Rack Focus | 50mm. Focus shifts from a cobweb in the foreground to a mottled bloody handprint in the background. | 3s |
+| 3-03 | ECU | High angle | Dolly in | 100mm. Below the handprint, a yellowed diary corner peeks out from between the floorboards. | 2.5s |
 
 ## 9. Visual Drawing and Animatics
 
 - **Storyboard drawing.** One or more panels can depict the same shot. When a scene shot card links to a single image, choose a representative panel and describe the opening frame, key changes, and closing frame in the same shot description.
-- **Animatic**: Cut the storyboard images at estimated durations, matched with temporary voice and sound effects, to verify rhythm and continuity.
+- **Animatic.** Cut the storyboard images at estimated durations to check visual rhythm and continuity.
 
 ## 10. Industrial Delivery and Department Handoff
 

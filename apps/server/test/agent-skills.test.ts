@@ -125,6 +125,21 @@ describe('load_agent_skill', () => {
     expect(operations.content).toContain('Rack Focus')
   })
 
+  test('exposes dialogue and performance references only under the production storyboard skill', async () => {
+    const realDir = defaultAgentSkillsDir()
+    const screenplay = await callSkillTool(realDir, { skillId: 'storyboarding' })
+    const production = await callSkillTool(realDir, { skillId: 'production-storyboarding' })
+
+    expect(screenplay.content).toContain('聊天')
+    expect(production.content).toContain('拆分、合并')
+    for (const path of ['references/acting-performance.md', 'references/shot-timing.md']) {
+      const screenplayReference = await callSkillTool(realDir, { skillId: 'storyboarding', path })
+      const productionReference = await callSkillTool(realDir, { skillId: 'production-storyboarding', path })
+      expect(screenplayReference.error?.code).toBe('SKILL_PATH_NOT_ALLOWED')
+      expect(productionReference).toMatchObject({ skillId: 'production-storyboarding', path, content: expect.any(String) })
+    }
+  })
+
   test('ships character appearance guidance with sourced nationality and era dimensions', async () => {
     const realDir = defaultAgentSkillsDir()
     const main = await callSkillTool(realDir, { skillId: 'character-appearance' })

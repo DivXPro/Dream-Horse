@@ -1,4 +1,4 @@
-# Estimating Shot Duration
+# Estimating Production Shot Duration
 
 Decide what the audience needs to see or hear, then choose the cut point and duration. Karen Pearlman's *Cutting Rhythms* discusses how picture, sound, and performance shape editing rhythm. This guide applies those ideas to storyboarding. The durations in the examples are provisional estimates for the worked calculations. [Editing timing and pacing](https://www.oreilly.com/library/view/cutting-rhythms-2nd/9781317516422/xhtml/Ch03.xhtml) · [Emotional rhythm and performance](https://www.oreilly.com/library/view/cutting-rhythms-2nd/9781317516422/xhtml/Ch07.xhtml)
 

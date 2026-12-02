@@ -23,7 +23,7 @@ describe('storyboarding skill chat orchestration', () => {
   let sawProductionSkillInstruction = false
   let sawProductionPerformanceGuidance = false
   let sawActingReference = false
-  const firstSteps: { system: string; requiredShotFields: string[] }[] = []
+  const firstSteps: { system: string; requiredShotFields: string[]; shotDescription: unknown }[] = []
 
   function provider(): AgentLlmProvider {
     return {
@@ -34,21 +34,27 @@ describe('storyboarding skill chat orchestration', () => {
           const system = options.prompt.find((message) => message.role === 'system')
           if (system) {
             const serialized = JSON.stringify(system)
-            sawVersionedSkillCatalog = /storyboarding \(version [^)]+\)/.test(serialized)
-            sawProductionSkillInstruction = /制片胶片分镜[^\n]+?load_agent_skill[^。]+storyboarding/u.test(system.content)
+            sawVersionedSkillCatalog = /production-storyboarding \(version [^)]+\)/.test(serialized)
+            sawProductionSkillInstruction = /制片胶片分镜[^\n]+?load_agent_skill[^。]+`production-storyboarding`/u.test(system.content)
           }
           const userIndex = options.prompt.map((message) => message.role).lastIndexOf('user')
+          const isProductionRequest = JSON.stringify(options.prompt[userIndex]).includes('写制片分镜提示词')
           const toolResults = options.prompt.slice(userIndex + 1).filter((message) => message.role === 'tool')
           if (system && !toolResults.length) {
             const writeShots = options.tools?.find((entry) => entry.name === 'create_storyboard_shots')
             const shotList = writeShots?.type === 'function' && writeShots.inputSchema.properties?.shots
             const shot = typeof shotList === 'object' && shotList.items
             const requiredShotFields = shot && !Array.isArray(shot) && typeof shot === 'object' ? shot.required ?? [] : []
-            firstSteps.push({ system: system.content, requiredShotFields })
+            const shotDescription = shot && !Array.isArray(shot) && typeof shot === 'object'
+              ? shot.properties?.description
+              : undefined
+            firstSteps.push({ system: system.content, requiredShotFields, shotDescription })
           }
           if (toolResults.length === 1) {
             const serialized = JSON.stringify(toolResults[0])
-            sawVersionedSkillDocument = serialized.includes('storyboarding') && /"version":"[^"]+"/.test(serialized) && serialized.includes('自动分镜')
+            sawVersionedSkillDocument = serialized.includes('"skillId":"production-storyboarding"')
+              && /"version":"[^"]+"/.test(serialized)
+              && serialized.includes('逐字对白')
             sawProductionPerformanceGuidance = serialized.includes('## 制片分镜的表演提示词')
           }
           if (toolResults.length === 2) {
@@ -66,7 +72,7 @@ describe('storyboarding skill chat orchestration', () => {
             },
           }) as const
           const skillPath = toolResults.length === 1 ? 'references/acting-performance.md' : undefined
-          const chunks: V3StreamPart[] = toolResults.length === 2
+          const chunks: V3StreamPart[] = !isProductionRequest || toolResults.length === 2
             ? [
                 { type: 'text-start', id: 't1' },
                 { type: 'text-delta', id: 't1', delta: '已加载分镜技能' },
@@ -77,7 +83,7 @@ describe('storyboarding skill chat orchestration', () => {
                 type: 'tool-call',
                 toolCallId: `tc${toolResults.length + 1}`,
                 toolName: 'load_agent_skill',
-                input: JSON.stringify({ skillId: 'storyboarding', path: skillPath }),
+                input: JSON.stringify({ skillId: 'production-storyboarding', path: skillPath }),
               }, finish('tool-calls')]
           return { stream: simulateReadableStream({ chunks }) }
         },
@@ -116,9 +122,10 @@ describe('storyboarding skill chat orchestration', () => {
     expect(sawProductionSkillInstruction).toBe(true)
     expect(sawProductionPerformanceGuidance).toBe(true)
     expect(sawActingReference).toBe(true)
+    expect(firstSteps.at(-1)?.system).not.toContain('# 剧本分镜板')
   })
 
-  test('preloads the lighting guide on the button turn and scopes it to that turn', async () => {
+  test('preloads visual screenplay guidance and lighting only on the automatic storyboard turn', async () => {
     const url = `/api/dramas/${WS}/agent`
     const { session } = (await app.inject({ method: 'POST', url: `${url}/sessions`, payload: {} })).json()
     const context = {
@@ -140,9 +147,13 @@ describe('storyboarding skill chat orchestration', () => {
       })
       expect(response.statusCode).toBe(200)
       expect(firstSteps).toHaveLength(start + 1)
-      expect(firstSteps[start]!.system.includes(guide)).toBe(shouldLoad)
+      const firstStep = firstSteps[start]!
+      expect(firstStep.system.includes(guide)).toBe(shouldLoad)
+      expect(firstStep.system.includes('# 剧本分镜板')).toBe(shouldLoad)
+      expect(firstStep.system).not.toContain('## 制片分镜的表演提示词')
+      expect(firstStep.shotDescription).toMatchObject({ description: expect.stringContaining('对白只概述') })
       for (const field of ['continuity', 'lightPath']) {
-        expect(firstSteps[start]!.requiredShotFields.includes(field)).toBe(shouldLoad)
+        expect(firstStep.requiredShotFields.includes(field)).toBe(shouldLoad)
       }
     }
   })
