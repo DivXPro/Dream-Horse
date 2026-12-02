@@ -99,6 +99,28 @@ test('round-trips a video choice window through Loro updates and snapshots', () 
   expect(restored.getInteractiveProject()?.flows[0]?.nodes[0]).not.toHaveProperty('choiceWindow')
 })
 
+test('syncs, restores and resets an interactive node border color', () => {
+  const draft = newProject()
+  const flowId = draft.getInteractiveProject()!.flows[0]!.id
+  const node = draft.addInteractiveNode(flowId, { name: 'Warehouse', x: 12, y: -4 })
+  const ref = refFor(flowId, node)
+  const snapshot = DramaSnapshotSchema.parse(draft.exportSnapshot())
+  const session = createDramaSession(snapshot)
+  const replica = createDramaSession(snapshot)
+  const baseline = replica.getVersionBytes()
+
+  expect(() => session.updateInteractiveNode(ref, { borderColor: 'red' })).toThrow()
+  session.updateInteractiveNode(ref, { borderColor: '#14b8a6' })
+  replica.importUpdate(session.exportUpdateFrom(baseline))
+  const restored = createDramaSession(DramaSnapshotSchema.parse(replica.exportSnapshot()))
+  expect(restored.getInteractiveProject()?.flows[0]?.nodes[0]?.borderColor).toBe('#14b8a6')
+
+  const beforeReset = replica.getVersionBytes()
+  replica.updateInteractiveNode(ref, { borderColor: undefined })
+  session.importUpdate(replica.exportUpdateFrom(beforeReset))
+  expect(session.getInteractiveProject()?.flows[0]?.nodes[0]).not.toHaveProperty('borderColor')
+})
+
 test.each([
   { openAtMs: -1 },
   { openAtMs: 0.5 },

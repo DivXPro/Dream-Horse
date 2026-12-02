@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useState, type MouseEvent } from 'react'
 import {
   applyNodeChanges, Background, BaseEdge, EdgeLabelRenderer, getBezierPath, Handle, MarkerType,
-  Position, ReactFlow, useReactFlow, useViewport,
-  type Edge, type EdgeProps, type Node, type NodeChange, type NodeProps, type XYPosition,
+  Position, ReactFlow, SelectionMode, useReactFlow, useViewport,
+  type Edge, type EdgeProps, type Node, type NodeChange, type NodeProps, type NodeSelectionChange, type XYPosition,
 } from '@xyflow/react'
 import '@xyflow/react/dist/style.css'
 import { ArrowUpRight, FilmStrip, NotePencil } from '@phosphor-icons/react'
@@ -23,6 +23,7 @@ type StoryNode = Node<{
   visited?: boolean
   current?: boolean
   relation?: 'incoming' | 'outgoing' | undefined
+  borderColor?: string | undefined
   external?: NodeRef
 }, 'story'>
 type StoryEdge = Edge<{ summary: string; continuation: boolean; lane: number; onSelect: () => void }, 'story'>
@@ -50,7 +51,7 @@ function NodeCard({ data, selected }: NodeProps<StoryNode>) {
         (data.visited || data.relation) && '[border-color:color-mix(in_oklab,var(--primary)_45%,var(--border))]',
         data.current && 'ring-2 ring-ring',
         data.external && '[border-style:dashed]',
-      )}>
+      )} style={{ borderColor: data.borderColor }}>
         <Handle type="target" position={Position.Left} className="!border-background !bg-primary" isConnectable={!data.external} />
         <span className="min-w-0 truncate text-sm font-medium" title={data.title}>{data.title}</span>
         {!data.external && <Handle type="source" position={Position.Right} className="!border-background !bg-primary" />}
@@ -131,7 +132,7 @@ function RevealNode({ nodeId, request, playing }: { nodeId: string | undefined; 
 type Props = {
   flow: InteractiveFlow
   project: InteractiveProject
-  selectedNodeId?: string | undefined
+  selectedNodeIds: readonly string[]
   selectedEdgeId?: string | undefined
   visitedNodes: ReadonlySet<string>
   visitedEdges: ReadonlySet<string>
@@ -139,6 +140,8 @@ type Props = {
   focusRequest: number
   locked: boolean
   onNode: (ref: NodeRef) => void
+  onNodeSelectionChange: (changes: NodeSelectionChange[]) => void
+  onClearSelection: () => void
   onNodeMenu: (event: MouseEvent, ref: NodeRef) => void
   onEdge: (edge: InteractiveEdge) => void
   onConnect: (source: string, target: string) => void
@@ -147,17 +150,19 @@ type Props = {
 }
 
 export function InteractiveFlowCanvas({
-  flow, project, selectedNodeId, selectedEdgeId, visitedNodes, visitedEdges, currentNodeId, focusRequest,
-  locked, onNode, onNodeMenu, onEdge, onConnect, onPosition, onAdd,
+  flow, project, selectedNodeIds, selectedEdgeId, visitedNodes, visitedEdges, currentNodeId, focusRequest,
+  locked, onNode, onNodeSelectionChange, onClearSelection, onNodeMenu, onEdge, onConnect, onPosition, onAdd,
 }: Props) {
   const labels = useInteractiveLabels()
   const { resolvedTheme } = useTheme()
+  const selectedNodeId = selectedNodeIds.length === 1 ? selectedNodeIds[0] : undefined
   const pair = useMemo(() => {
+    const selected = new Set(selectedNodeIds)
     const nodes: StoryNode[] = flow.nodes.map((node, index) => ({
       id: node.id,
       type: 'story',
       position: { x: node.x, y: node.y },
-      selected: node.id === selectedNodeId,
+      selected: selected.has(node.id),
       ariaLabel: node.name,
       ...(!locked && { domAttributes: { 'aria-haspopup': 'menu', 'aria-keyshortcuts': 'Shift+F10' } }),
       data: {
@@ -168,6 +173,7 @@ export function InteractiveFlowCanvas({
         ending: Boolean(node.ending),
         visited: visitedNodes.has(node.id),
         current: node.id === currentNodeId,
+        borderColor: node.borderColor,
         relation: flow.edges.some(({ from, to }) => from.nodeId === selectedNodeId && to.flowId === flow.id && to.nodeId === node.id)
           ? 'outgoing'
           : flow.edges.some(({ from, to }) => from.nodeId === node.id && to.flowId === flow.id && to.nodeId === selectedNodeId)
@@ -196,7 +202,7 @@ export function InteractiveFlowCanvas({
         externalCounts.set(edge.from.nodeId, externalIndex + 1)
         target = `external:${edge.id}`
         nodes.push({
-          id: target, type: 'story', draggable: false, connectable: false,
+          id: target, type: 'story', draggable: false, connectable: false, selectable: false,
           position: { x: (origin?.position.x ?? 0) + 270, y: (origin?.position.y ?? 0) + 92 * externalIndex },
           ariaLabel: targetNode?.name ?? labels.missingTarget,
           data: { title: targetNode?.name ?? labels.missingTarget, flowName: targetFlow?.name, external: edge.to },
@@ -206,7 +212,7 @@ export function InteractiveFlowCanvas({
       const active = selected || visitedEdges.has(edge.id) || edge.from.nodeId === selectedNodeId
       const color = active ? 'var(--primary)' : 'var(--canvas-edge, var(--muted-foreground))'
       return {
-        id: edge.id, type: 'story', source: edge.from.nodeId, target, selected,
+        id: edge.id, type: 'story', source: edge.from.nodeId, target, selected, selectable: false,
         label: edge.label, markerEnd: { type: MarkerType.ArrowClosed, color },
         style: { stroke: color, strokeWidth: active ? 1.8 : 1.2 },
         data: {
@@ -220,20 +226,31 @@ export function InteractiveFlowCanvas({
       }
     })
     return { nodes, edges }
-  }, [flow, project, selectedNodeId, selectedEdgeId, visitedNodes, visitedEdges, currentNodeId, labels, locked, onEdge])
+  }, [flow, project, selectedNodeIds, selectedNodeId, selectedEdgeId, visitedNodes, visitedEdges, currentNodeId, labels, locked, onEdge])
   const [nodes, setNodes] = useState(pair.nodes)
-  useEffect(() => { setNodes(pair.nodes) }, [pair.nodes])
+  useEffect(() => {
+    setNodes((previous) => {
+      const byId = new Map(previous.map((node) => [node.id, node]))
+      return pair.nodes.map((node) => {
+        const current = byId.get(node.id)
+        return {
+          ...node,
+          ...(current?.measured && { measured: current.measured }),
+          ...(current?.dragging && { position: current.position, dragging: true }),
+        }
+      })
+    })
+  }, [pair.nodes])
 
   function changeNodes(changes: NodeChange<StoryNode>[]) {
     const applicable = changes.filter((change) => change.type === 'position' || change.type === 'dimensions')
     if (applicable.length) setNodes((previous) => applyNodeChanges(applicable, previous))
+    if (locked) return
+    const selections = changes.filter((change) => change.type === 'select')
+    if (selections.length) onNodeSelectionChange(selections)
     for (const change of changes) {
       if (change.type === 'position' && change.position && change.dragging === false) {
         onPosition(change.id, change.position)
-      }
-      if (change.type === 'select' && change.selected && !locked) {
-        const node = nodes.find(({ id }) => id === change.id)
-        if (node) onNode(node.data.external ?? { flowId: flow.id, nodeId: node.id })
       }
     }
   }
@@ -241,7 +258,22 @@ export function InteractiveFlowCanvas({
   return (
     <ReactFlow nodes={nodes} edges={pair.edges} nodeTypes={nodeTypes} edgeTypes={edgeTypes}
       onNodesChange={changeNodes} nodesDraggable={!locked} nodesConnectable={!locked} deleteKeyCode={null}
-      onNodeClick={(_event, node) => onNode(node.data.external ?? { flowId: flow.id, nodeId: node.id })}
+      elementsSelectable={!locked} selectionOnDrag={!locked} selectionMode={SelectionMode.Partial}
+      multiSelectionKeyCode={['Meta', 'Control']}
+      panOnDrag={[1]} panOnScroll panActivationKeyCode="Space"
+      onPaneClick={onClearSelection} onSelectionStart={onClearSelection}
+      onNodeClick={(event, node) => {
+        if (!event.metaKey && !event.ctrlKey) onNode(node.data.external ?? { flowId: flow.id, nodeId: node.id })
+      }}
+      onKeyDown={(event) => {
+        if (locked || (event.key !== 'Enter' && event.key !== ' ') || event.metaKey || event.ctrlKey) return
+        const target = event.target
+        if (!(target instanceof HTMLElement) || !target.classList.contains('react-flow__node')) return
+        const node = nodes.find(({ id }) => id === target.dataset.id)
+        if (!node) return
+        event.preventDefault()
+        onNode(node.data.external ?? { flowId: flow.id, nodeId: node.id })
+      }}
       onNodeContextMenu={(event, node) => {
         if (!node.data.external) onNodeMenu(event, { flowId: flow.id, nodeId: node.id })
       }}

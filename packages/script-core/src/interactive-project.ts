@@ -56,6 +56,7 @@ const interactiveNodeFields = z.object({
   ending: z.string().optional(),
   media: z.object({ kind: z.literal('video'), assetId: interactiveId.optional() }).optional(),
   choiceWindow: InteractiveChoiceWindowSchema.optional(),
+  borderColor: z.string().regex(/^#[0-9a-fA-F]{6}$/).optional(),
 })
 export type InteractiveNode = z.infer<typeof interactiveNodeFields> & { sceneId: SceneId }
 export type InteractiveNodePatch = Partial<Omit<InteractiveNode, 'id' | 'sceneId'>>

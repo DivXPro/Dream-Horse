@@ -288,6 +288,86 @@ test('creates an interactive project, scopes screenplay nodes, connects a route 
   await expect(play.getByText('她走进渡轮的灯光里。')).toBeVisible()
 })
 
+test('box-selects and moves nodes, and persists the border color chosen in the node menu', async ({ page, request, baseURL }) => {
+  await page.addInitScript(() => localStorage.setItem('dreamloom-language', 'zh-CN'))
+  const { dramaId, store } = await saveGraph(request, baseURL, '画布工具', '第一幕', (session) => {
+    const flow = session.getInteractiveProject()!.flows[0]!
+    session.addInteractiveNode(flow.id, { name: '开场', x: 80, y: 120 })
+    session.addInteractiveNode(flow.id, { name: '结尾', x: 340, y: 120 })
+  })
+  await page.goto(`/#/dramas/${dramaId}/script`)
+  const canvas = page.getByRole('application', { name: '剧情流程图' })
+  const opening = canvas.getByRole('group', { name: '开场', exact: true })
+  const ending = canvas.getByRole('group', { name: '结尾', exact: true })
+  await expect(opening).toBeVisible()
+  await expect(page.getByRole('button', { name: /画布缩放 · 100%/ })).toBeVisible()
+  const pane = canvas.locator('.react-flow__pane')
+  expect(await pane.evaluate((element) => element.dispatchEvent(new MouseEvent('contextmenu', {
+    bubbles: true, cancelable: true, button: 2,
+  })))).toBe(false)
+
+  const start = (await opening.boundingBox())!
+  const end = (await ending.boundingBox())!
+  await page.mouse.move(start.x - 14, start.y - 14)
+  await page.mouse.down()
+  await page.mouse.move(end.x + end.width + 14, end.y + end.height + 14, { steps: 10 })
+  await page.mouse.up()
+  await expect(canvas.locator('.react-flow__node.selected')).toHaveCount(2)
+  const drag = canvas.locator('.react-flow__nodesselection-rect')
+  const bounds = (await drag.boundingBox())!
+  await page.mouse.move(bounds.x + bounds.width / 2, bounds.y + bounds.height / 2)
+  await page.mouse.down()
+  await page.mouse.move(bounds.x + bounds.width / 2 + 32, bounds.y + bounds.height / 2 + 48, { steps: 8 })
+  await page.mouse.up()
+  await expect(canvas.locator('.react-flow__node.selected')).toHaveCount(2)
+  await expect.poll(async () => {
+    const saved = await restoreDrama(store, dramaId)
+    const [first, second] = saved.getInteractiveProject()!.flows[0]!.nodes
+    return first && second
+      && first.x > 90 && first.y > 130
+      && Math.abs(second.x - first.x - 260) < 0.01
+      && Math.abs(second.y - first.y) < 0.01
+  }).toBe(true)
+
+  await page.mouse.click(start.x - 14, start.y - 14)
+  await expect(canvas.locator('.react-flow__node.selected')).toHaveCount(0)
+  await opening.click()
+  await ending.click({ modifiers: ['ControlOrMeta'] })
+  await expect(canvas.locator('.react-flow__node.selected')).toHaveCount(2)
+  await ending.click({ modifiers: ['ControlOrMeta'] })
+  await expect(canvas.locator('.react-flow__node.selected')).toHaveCount(1)
+
+  const border = opening.locator('.dl-flow-card')
+  const menu = page.getByRole('menu', { name: '节点操作' })
+  const colorTrigger = menu.getByRole('menuitem', { name: '颜色', exact: true })
+  const colors = page.getByRole('menu', { name: '颜色', exact: true })
+  const defaultColor = colors.getByRole('menuitemradio', { name: '默认' })
+  const blue = colors.getByRole('menuitemradio', { name: '蓝色' })
+  await opening.click({ button: 'right' })
+  await colorTrigger.hover({ timeout: 5000 })
+  await expect(defaultColor).toHaveAttribute('aria-checked', 'true')
+  await expect(colors.getByRole('menuitemradio')).toHaveText([
+    '红色', '棕色', '绿色', '紫色', '黄色', '蓝色', '灰色', '橙色', '白色', '黑色', '默认',
+  ])
+  await blue.click()
+  await expect(menu).toBeHidden()
+  await expect(border).toHaveCSS('border-top-color', 'rgb(14, 165, 233)')
+  await expect.poll(async () => {
+    const saved = await restoreDrama(store, dramaId)
+    return saved.getInteractiveProject()?.flows[0]?.nodes[0]?.borderColor
+  }).toBe('#0ea5e9')
+  await page.reload()
+  await expect(border).toHaveCSS('border-top-color', 'rgb(14, 165, 233)')
+  await opening.click({ button: 'right' })
+  await colorTrigger.press('ArrowRight')
+  await expect(blue).toHaveAttribute('aria-checked', 'true')
+  await defaultColor.click()
+  await expect(border).not.toHaveCSS('border-top-color', 'rgb(14, 165, 233)')
+  await opening.click({ button: 'right' })
+  await colorTrigger.click()
+  await expect(defaultColor).toHaveAttribute('aria-checked', 'true')
+})
+
 test('plays the Ferry loop, reveals conditional routes from variables and visits both endings across flows', async ({ page, request, baseURL }) => {
   const { dramaId } = await saveGraph(request, baseURL, '末班渡轮', '旧仓库', seedFerry)
   await page.addInitScript(() => localStorage.setItem('dreamloom-language', 'zh-CN'))

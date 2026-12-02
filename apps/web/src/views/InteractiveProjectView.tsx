@@ -1,10 +1,11 @@
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent } from 'react'
-import { BracketsCurly, FilmSlate, Flag, Play, Plus, Stop, Trash } from '@phosphor-icons/react'
+import { BracketsCurly, FilmSlate, Flag, Play, Plus, Stop, Swatches, Trash } from '@phosphor-icons/react'
 import { createId, INTERACTIVE_SCRIPT_ID, isInteractiveFallback, matchesNodeRef } from '@dreamloom/script-core'
 import type { InteractiveEdge, InteractiveNode, InteractiveNodePatch, NodeRef } from '@dreamloom/script-core'
 import { useScriptProjection } from '@dreamloom/script-react'
 import { createFilmPlayer } from '@dreamloom/wrangler'
 import type { FilmPlayer, FilmPlayerSnapshot, MediaTicket, VisitToken } from '@dreamloom/wrangler'
+import type { NodeSelectionChange } from '@xyflow/react'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle, DialogTrigger } from '@/components/ui/dialog'
@@ -22,9 +23,22 @@ import { CanvasContextMenu, type CanvasMenuEntry } from '../production/CanvasCon
 import { useHashRoute } from '../router.js'
 import { useAppRuntime } from '../runtime.js'
 
-type Selection = { type: 'node' | 'edge'; id: string } | { type: 'variables' }
+type Selection = { type: 'nodes'; ids: string[] } | { type: 'edge'; id: string } | { type: 'variables' }
 type Playback = FilmPlaybackDraft & { run: FilmPlayer; view: FilmPlayerSnapshot; startAt: NodeRef | undefined }
 type NodeMenu = { ref: NodeRef; x: number; y: number }
+
+const nodeColors = [
+  ['red', '#e11d48'],
+  ['brown', '#8b4513'],
+  ['green', '#62bc6b'],
+  ['violet', '#7c3aed'],
+  ['yellow', '#f5c518'],
+  ['blue', '#0ea5e9'],
+  ['gray', '#71717a'],
+  ['orange', '#f97316'],
+  ['white', '#ffffff'],
+  ['black', '#18181b'],
+] as const
 
 function openNodeMenuFromKeyboard(event: KeyboardEvent<HTMLDivElement>) {
   if (event.defaultPrevented || (event.key !== 'ContextMenu' && !(event.shiftKey && event.key === 'F10'))) return
@@ -107,7 +121,7 @@ export function InteractiveProjectView() {
   const routeRef = route.name === 'script' ? route.nodeRef : undefined
   const [flowId, setFlowId] = useState(routeRef?.flowId)
   const [selection, setSelection] = useState<Selection | undefined>(() =>
-    routeRef ? { type: 'node', id: routeRef.nodeId } : undefined)
+    routeRef ? { type: 'nodes', ids: [routeRef.nodeId] } : undefined)
   const [nodeMenu, setNodeMenu] = useState<NodeMenu | null>(null)
   const [pendingDelete, setPendingDelete] = useState<NodeRef | null>(null)
   const [focusRequest, setFocusRequest] = useState(0)
@@ -123,7 +137,7 @@ export function InteractiveProjectView() {
   useEffect(() => {
     if (routeFlowId && routeNodeId) {
       setFlowId(routeFlowId)
-      setSelection({ type: 'node', id: routeNodeId })
+      setSelection({ type: 'nodes', ids: [routeNodeId] })
     }
   }, [routeFlowId, routeNodeId])
 
@@ -135,6 +149,14 @@ export function InteractiveProjectView() {
     ? flow.nodes.find(({ id }) => id === nodeMenu.ref.nodeId)
     : undefined
   const menuTarget = menuNode ? nodeMenu : null
+  const borderColor = menuNode?.borderColor?.toLowerCase() ?? ''
+  const colorOptions = menuTarget ? [
+    ...nodeColors.map(([name, value]) => ({ value, label: labels[name] })),
+    ...(borderColor && !nodeColors.some(([, value]) => value === borderColor)
+      ? [{ value: borderColor, label: `${labels.currentColor} ${borderColor.toUpperCase()}` }]
+      : []),
+    { value: '', label: labels.defaultColor },
+  ] : []
   const pendingDeleteNode = pendingDelete
     ? project.flows.find(({ id }) => id === pendingDelete.flowId)?.nodes.find(({ id }) => id === pendingDelete.nodeId)
     : undefined
@@ -142,7 +164,8 @@ export function InteractiveProjectView() {
     ? project.flows.flatMap(({ edges }) => edges).filter(({ from, to }) =>
       matchesNodeRef(from, pendingDelete) || matchesNodeRef(to, pendingDelete)).length
     : 0
-  const selectedNode = selection?.type === 'node' ? flow.nodes.find(({ id }) => id === selection.id) : undefined
+  const selectedNodeIds = selection?.type === 'nodes' ? selection.ids : []
+  const selectedNode = selectedNodeIds.length === 1 ? flow.nodes.find(({ id }) => id === selectedNodeIds[0]) : undefined
   const selectedEdge = selection?.type === 'edge' ? flow.edges.find(({ id }) => id === selection.id) : undefined
   const inspectorLabel = selectedEdge ? labels.routeSettings : selection?.type === 'variables' ? labels.variables : labels.nodeSettings
   const selectedSceneIndex = projection.scenes.findIndex(({ sceneId }) => sceneId === selectedNode?.sceneId)
@@ -166,7 +189,7 @@ export function InteractiveProjectView() {
     const destination = project?.flows.find(({ id }) => id === ref.flowId)
     if (!destination?.nodes.some(({ id }) => id === ref.nodeId)) return
     setFlowId(ref.flowId)
-    setSelection({ type: 'node', id: ref.nodeId })
+    setSelection({ type: 'nodes', ids: [ref.nodeId] })
     if (focus) setFocusRequest((value) => value + 1)
     navigate({ name: 'script', dramaId, nodeRef: ref })
   }
@@ -176,6 +199,24 @@ export function InteractiveProjectView() {
     setFlowId(id)
     setSelection(undefined)
     navigate({ name: 'script', dramaId })
+  }
+
+  function clearCanvasSelection() {
+    if (playback) return
+    setSelection(undefined)
+    if (routeRef) navigate({ name: 'script', dramaId })
+  }
+
+  function changeNodeSelection(changes: NodeSelectionChange[]) {
+    setSelection((previous) => {
+      const selectedIds = new Set(previous?.type === 'nodes' ? previous.ids : [])
+      for (const { id, selected } of changes) {
+        if (selected) selectedIds.add(id)
+        else selectedIds.delete(id)
+      }
+      if (selectedIds.size) return { type: 'nodes', ids: [...selectedIds] }
+      return previous?.type === 'nodes' ? undefined : previous
+    })
   }
 
   function openNodeMenu(event: MouseEvent, ref: NodeRef) {
@@ -200,7 +241,7 @@ export function InteractiveProjectView() {
     if (!added) return
     const ref = { flowId: flow.id, nodeId: added.id }
     setFlowId(ref.flowId)
-    setSelection({ type: 'node', id: ref.nodeId })
+    setSelection({ type: 'nodes', ids: [ref.nodeId] })
     setFocusRequest((value) => value + 1)
     navigate({ name: 'script', dramaId, nodeRef: ref })
   }
@@ -285,12 +326,14 @@ export function InteractiveProjectView() {
           const added = perform(() => session.addInteractiveFlow(name))
           if (added) selectFlow(added.id)
         }} />} />
-      <section aria-label={labels.flowCanvas} className="@container relative min-h-0 min-w-0 max-md:h-[30rem]">
+      <section aria-label={labels.flowCanvas} className="@container relative min-h-0 min-w-0 max-md:h-[30rem]"
+        onContextMenuCapture={(event) => event.preventDefault()}>
         <InteractiveFlowCanvas key={flow.id} flow={flow} project={project}
-          selectedNodeId={playback ? undefined : selectedNode?.id}
+          selectedNodeIds={playback ? [] : selectedNodeIds}
           selectedEdgeId={playback ? undefined : selectedEdge?.id}
           visitedNodes={visitedNodes} visitedEdges={visitedEdges} currentNodeId={view?.current?.nodeId}
           focusRequest={focusRequest} locked={Boolean(playback)} onNode={selectNode} onEdge={selectEdge}
+          onNodeSelectionChange={changeNodeSelection} onClearSelection={clearCanvasSelection}
           onNodeMenu={openNodeMenu}
           onConnect={(source, target) => addEdge({ flowId: flow.id, nodeId: source }, { flowId: flow.id, nodeId: target }, 'choice')}
           onPosition={(nodeId, position) => updateNode(nodeId, position)}
@@ -363,6 +406,16 @@ export function InteractiveProjectView() {
               type: 'item', key: 'open-storyboard', label: labels.openStoryboard, icon: <FilmSlate />,
               onSelect: () => navigate({ name: 'storyboard', dramaId, nodeRef: menuTarget.ref }),
             }] satisfies CanvasMenuEntry[] : []),
+            {
+              type: 'radio-submenu', key: 'border-color', label: labels.nodeColor, icon: <Swatches />,
+              value: borderColor,
+              options: colorOptions.map(({ label, value }) => ({
+                value, label,
+                icon: <span aria-hidden="true" className="size-3.5 shrink-0 rounded-full border border-foreground/20"
+                  style={{ backgroundColor: value || undefined }} />,
+              })),
+              onSelect: (value) => perform(() => session.updateInteractiveNode(menuTarget.ref, { borderColor: value || undefined })),
+            },
             { type: 'separator', key: 'delete-separator' },
             {
               type: 'item', key: 'delete-node', label: labels.deleteNode, icon: <Trash />, destructive: true,
