@@ -34,6 +34,7 @@ function callbacks() {
   return {
     onTime: vi.fn<VideoVisitOptions['onTime']>(),
     onChoose: vi.fn<VideoVisitOptions['onChoose']>().mockReturnValue(true),
+    onAction: vi.fn<NonNullable<VideoVisitOptions['onAction']>>().mockReturnValue({ accepted: true }),
     onEnded: vi.fn<VideoVisitOptions['onEnded']>(),
     onStatus: vi.fn<VideoVisitOptions['onStatus']>(),
   }
@@ -124,6 +125,24 @@ describe('bindVideoVisit', () => {
     fire(video, 'playing')
     expect(events.onStatus.mock.calls).toEqual([['resolving'], ['ready'], ['ended']])
     binding.dispose()
+  })
+
+  it('forwards an in-video action with the current visit time', async () => {
+    const { video } = createVideo()
+    const events = callbacks()
+    const binding = bindVideoVisit(video, { ...events, ticket, resolveMedia: resolveClip })
+
+    expect(binding.triggerAction('pick-key')).toEqual({ accepted: false, reason: 'stale-media' })
+    await Promise.resolve()
+    fire(video, 'loadedmetadata')
+    video.currentTime = 1.25
+    expect(binding.dispatch({ type: 'trigger', actionId: 'pick-key' })).toEqual({ accepted: true })
+    expect(events.onAction).toHaveBeenCalledWith('pick-key', ticket, 1250)
+    events.onChoose.mockReturnValueOnce({ accepted: false, reason: 'window-closed' })
+    expect(binding.dispatch({ type: 'choose', edgeId: 'left' })).toEqual({ accepted: false, reason: 'window-closed' })
+    expect(events.onChoose).toHaveBeenCalledWith('left', ticket, 1250)
+    binding.dispose()
+    expect(binding.triggerAction('pick-key')).toEqual({ accepted: false, reason: 'stale-media' })
   })
 
   it('keeps playing status when metadata arrives after playback starts', async () => {

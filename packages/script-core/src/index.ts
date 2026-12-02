@@ -1,5 +1,6 @@
 export * from './schema.js'
 export {
+  InteractiveActionSchema,
   InteractiveCheckSchema,
   InteractiveChoiceWindowSchema,
   InteractiveEdgePatchSchema,
@@ -18,6 +19,7 @@ export {
   nextInteractiveNodePosition,
 } from './interactive-project.js'
 export type {
+  InteractiveAction,
   InteractiveCheck,
   InteractiveChoiceWindow,
   InteractiveEdge,

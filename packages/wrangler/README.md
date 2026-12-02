@@ -1,6 +1,6 @@
 # @dreamloom/wrangler
 
-Wrangler runs interactive films from a versioned JSON manifest. The host renders choices and endings and resolves each stable media reference to a playable URL.
+Wrangler runs interactive films from a versioned JSON manifest. The host renders timed actions, choices, and endings and resolves each stable media reference to a playable URL.
 
 ## Public API
 
@@ -14,6 +14,12 @@ function createFilmPlayer(manifest: FilmManifestV1, options?: { startAt?: NodeRe
 type NodeRef = { flowId: string; nodeId: string }
 type VisitToken = { runId: symbol; visit: number }
 type MediaTicket = VisitToken & { kind: 'video'; ref: NodeRef; mediaRef?: string }
+type FilmInteractionIntent =
+  | { type: 'choose'; edgeId: string }
+  | { type: 'trigger'; actionId: string }
+type FilmInteractionResult =
+  | { accepted: true }
+  | { accepted: false; reason: FilmInteractionRejection }
 
 type FilmPlayerSnapshot = {
   current: NodeRef | undefined
@@ -22,6 +28,8 @@ type FilmPlayerSnapshot = {
   globalValues: Readonly<Record<string, boolean | number>>
   flowValues: Readonly<Record<string, boolean | number>>
   options: readonly FilmEdge[]
+  actions: readonly FilmAction[]
+  mediaTimeMs: number
   pendingChoice: FilmEdge | undefined
   pendingMedia: MediaTicket | undefined
   ending: string | undefined
@@ -33,13 +41,19 @@ type FilmPlayer = {
   choose(edgeId: string, visit: VisitToken): boolean
   updateMediaTime(ticket: MediaTicket, timeMs: number): boolean
   chooseMedia(edgeId: string, ticket: MediaTicket, timeMs: number): boolean
+  triggerAction(actionId: string, ticket: MediaTicket, timeMs: number): FilmInteractionResult
+  dispatch(intent: FilmInteractionIntent, ticket: MediaTicket, timeMs: number): FilmInteractionResult
   completeMedia(ticket: MediaTicket): boolean
 }
 ```
 
 `parseFilmManifest` checks the schema and rejects unknown versions and malformed data. It accepts drafts with missing entries or media references and drafts with dangling edges. `validateFilmRelease` checks the entire parsed manifest and returns issues with a `code` and `path`. Validate before releasing a frozen manifest and its media mapping. The publishing host can separately verify media availability and clip durations.
 
-Create a player for each run. `startAt` initializes the run at the supplied node with the manifest's initial variable values. Render from `view()` after an event method returns `true`. Pass the current snapshot's `visitToken` to `choose` for ordinary choices, including choices shown after a video without a choice window. A choice made during a video window is stored as `pendingChoice`. The runtime commits its effects and takes the branch when the video ends.
+Create a player for each run. `startAt` initializes the run at the supplied node with the manifest's initial variable values. Render from `view()` after an event method returns `true` or `{ accepted: true }`. `updateMediaTime` stores every valid time for the active ticket and returns `true` when the available choices or actions change. Pass the current snapshot's `visitToken` to `choose` for ordinary choices, including choices shown after a video without a choice window. A choice made during a video window is stored as `pendingChoice`. The runtime commits its effects and takes the branch when the video ends.
+
+A playable, non-ending video node can include one `action`. Its `openAtMs` is inclusive. Its optional `closeAtMs` is exclusive and defaults to the end of the clip. The action appears in `view().actions` while the window and its optional `rule` allow it. An accepted action applies its `effects` immediately, updates available choices, and keeps playback in the current clip. Each visit can accept the action once, including media retries and seeks. To limit an action across visits, use a variable in its `rule` and set that variable in its `effects`.
+
+Both `triggerAction` and `dispatch` return structured results. Rejection reasons include `stale-media`, `invalid-time`, `window-closed`, `action-unavailable`, `condition-not-met`, `action-used`, `choice-unavailable`, and `choice-locked`. Manifests using `action` require a Wrangler build that recognizes that field in V1.
 
 Import browser media binding from `@dreamloom/wrangler/web`. Pass a native video element and the snapshot's `pendingMedia` ticket once it has a `mediaRef`.
 
@@ -52,7 +66,8 @@ type VideoVisitOptions = {
   resolveMedia: MediaResolver
   autoplay?: boolean
   onTime(ticket: MediaTicket, timeMs: number): void
-  onChoose(edgeId: string, ticket: MediaTicket, timeMs: number): boolean
+  onChoose(edgeId: string, ticket: MediaTicket, timeMs: number): boolean | FilmInteractionResult
+  onAction?(actionId: string, ticket: MediaTicket, timeMs: number): FilmInteractionResult
   onEnded(ticket: MediaTicket): void
   onStatus(status: VideoVisitStatus): void
 }
@@ -60,15 +75,34 @@ type VideoVisitOptions = {
 type VideoVisitBinding = {
   play(): Promise<void>
   choose(edgeId: string): boolean
+  triggerAction(actionId: string): FilmInteractionResult
+  dispatch(intent: FilmInteractionIntent): FilmInteractionResult
   dispose(): void
 }
 
 function bindVideoVisit(video: HTMLVideoElement, options: VideoVisitOptions): VideoVisitBinding
 ```
 
-Forward `onTime` to `updateMediaTime`, `onChoose` to `chooseMedia`, and `onEnded` to `completeMedia`. Call `binding.choose(edgeId)` for in-video options so the binding captures the current position in milliseconds. Autoplay defaults to `true`. On `blocked`, call `binding.play()` directly in the user's play-button handler.
+Forward `onTime` to `updateMediaTime`, `onAction` to `triggerAction`, and `onEnded` to `completeMedia`. Forward `onChoose` to `chooseMedia` for boolean results or to `dispatch({ type: 'choose', edgeId }, ticket, timeMs)` for structured results. Use the binding's `choose`, `triggerAction`, or `dispatch` methods to capture the video position at input time. Autoplay defaults to `true`. On `blocked`, call `binding.play()` directly in the user's play-button handler.
 
-On `failed`, dispose the binding and attach a fresh video element with the same ticket. The resolver runs again and the player retains the visit and any pending choice. Also dispose when switching runs or visits. Disposal cancels outstanding resolution, removes listeners, and pauses the element. An ended video can stay in place while the same visit displays its post-video choices.
+On `failed`, dispose the binding and attach a fresh video element with the same ticket. The resolver runs again and the player retains the visit, any pending choice, and any applied action. Also dispose when switching runs or visits. Disposal cancels outstanding resolution, removes listeners, and pauses the element. An ended video can stay in place while the same visit displays its post-video choices.
+
+## Interactive overlays
+
+`@dreamloom/wrangler/web` exports `InteractionRenderer<Config>`, `InteractionFrame`, and `InteractionRendererHandle` for Canvas and HTML integrations.
+
+```ts
+const overlay = renderer.mount({
+  container,
+  config,
+  dispatch: (intent) => binding.dispatch(intent),
+})
+
+overlay.update(frame)
+overlay.dispose()
+```
+
+The host supplies the overlay container, renderer settings, and a dispatch callback bound to the current visit. Frame updates carry available option and action IDs and labels, media time in milliseconds, pause state, viewport dimensions in CSS pixels, device pixel ratio, and the reduced-motion preference. Supply a fresh frame as these inputs change. Dispatch `choose` with an `edgeId` or `trigger` with an `actionId`. Wrangler evaluates the interaction against the manifest and returns its result. Dispose the renderer when leaving its visit or replacing the overlay, and release its listeners, animation callbacks, and DOM.
 
 ## Run the HTML playground
 
@@ -85,6 +119,7 @@ Open `http://127.0.0.1:4176`. The command builds both Wrangler entries, generate
 - Switch to **走廊** to test the choice and variable behavior below.
 - Choose **拿钥匙** in the lobby. The current clip keeps playing and the key state changes to `true` only at the end. After the branches merge in the hall, **打开储物柜** appears at the end of the hall clip.
 - Let the lobby clip finish without choosing. The playback path shows `lobby:walked` and the locker stays unavailable.
+- Select **大厅 / 拾取钥匙** and click **从此处试播**. **捡起钥匙** sets the key state to `true` during the clip. The film then continues to the hall with the locker available.
 - Select **楼内 / 走廊** and click **从此处试播** to start with the initial key state.
 - Check **模拟一次视频加载失败** before starting. **重试视频** reloads the current clip and leaves the playback path intact.
 
@@ -129,4 +164,4 @@ NODE
 
 Confirm the archive contains `dist/index.js`, `dist/index.d.ts`, `dist/web.js`, and `dist/web.d.ts` at the declared export targets. The manifest inside the archive should declare only `zod` as a runtime dependency. Check that emitted imports resolve within the package or to that dependency. The build checks both entry declarations under strict TypeScript and bundles the installed JavaScript.
 
-If the required dependency versions are already cached, use `pnpm add --offline --store-dir /path/to/store "file:$tarball"`. A lockfile with cached resolutions helps when the registry metadata selects newer versions. Reuse an installed Chromium matching the fixture's Playwright version to run tests offline. The tests cover all three call outcomes, the corridor choices, starting at the hall, pause and resume, and retrying a failed media resolution.
+If the required dependency versions are already cached, use `pnpm add --offline --store-dir /path/to/store "file:$tarball"`. A lockfile with cached resolutions helps when the registry metadata selects newer versions. Reuse an installed Chromium matching the fixture's Playwright version to run tests offline. The tests cover all three call outcomes, the corridor choices, a variable action during playback, starting at the hall, pause and resume, and retrying a failed media resolution.

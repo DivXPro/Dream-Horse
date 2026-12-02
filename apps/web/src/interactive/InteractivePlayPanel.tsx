@@ -5,7 +5,16 @@ import {
   renderTransitionText,
 } from '@dreamloom/script-core'
 import type { EntityDictionary, ScriptNode } from '@dreamloom/script-core'
-import type { FilmChoiceStyle, FilmManifestV1, FilmNode, FilmPlayerSnapshot, MediaTicket, VisitToken } from '@dreamloom/wrangler'
+import type {
+  FilmAction,
+  FilmChoiceStyle,
+  FilmInteractionResult,
+  FilmManifestV1,
+  FilmNode,
+  FilmPlayerSnapshot,
+  MediaTicket,
+  VisitToken,
+} from '@dreamloom/wrangler'
 import { bindVideoVisit, type VideoVisitBinding, type VideoVisitOptions, type VideoVisitStatus } from '@dreamloom/wrangler/web'
 import { ArrowClockwise } from '@phosphor-icons/react'
 import { Button } from '@/components/ui/button'
@@ -29,6 +38,7 @@ export type InteractivePlayStageProps = {
   onCompleteMedia: (ticket: MediaTicket) => void
   onMediaTime: (ticket: MediaTicket, timeMs: number) => void
   onChooseMedia: (edgeId: string, ticket: MediaTicket, timeMs: number) => boolean
+  onTriggerAction: (actionId: string, ticket: MediaTicket, timeMs: number) => FilmInteractionResult
 }
 
 const emptyDictionary = createMemoryEntityDictionary()
@@ -89,6 +99,23 @@ function PlayChoices({ options, choiceStyle, prompt, onChoose, overVideo = false
           </Button>
         ))}
       </div>
+    </div>
+  )
+}
+
+function PlayActions({ actions, onTrigger }: {
+  actions: readonly FilmAction[]
+  onTrigger: (actionId: string) => void
+}) {
+  const { i18n } = useTranslation()
+  const label = i18n.resolvedLanguage?.startsWith('zh') ? '片中动作' : 'In-video actions'
+  return (
+    <div role="group" aria-label={label} className="flex flex-wrap justify-center gap-1.5">
+      {actions.map(({ id, label: actionLabel }) => (
+        <Button key={id} type="button" size="sm" variant="secondary" onClick={() => onTrigger(id)}>
+          {actionLabel}
+        </Button>
+      ))}
     </div>
   )
 }
@@ -193,7 +220,9 @@ export function InteractivePlayPanel({
   )
 }
 
-export function InteractivePlayStage({ view, node, onCompleteMedia, onMediaTime, onChooseMedia }: InteractivePlayStageProps) {
+export function InteractivePlayStage({
+  view, node, onCompleteMedia, onMediaTime, onChooseMedia, onTriggerAction,
+}: InteractivePlayStageProps) {
   const { i18n } = useTranslation()
   const chinese = i18n.resolvedLanguage === 'zh-CN'
   const visit = view.visitToken
@@ -219,8 +248,10 @@ export function InteractivePlayStage({ view, node, onCompleteMedia, onMediaTime,
           onCompleteMedia={onCompleteMedia}
           onMediaTime={onMediaTime}
           onChooseMedia={onChooseMedia}
+          onTriggerAction={onTriggerAction}
           chinese={chinese}
           options={view.options}
+          actions={view.actions}
           pendingChoice={view.pendingChoice}
           choiceStyle={node.choiceStyle ?? 'list'}
           prompt={node.prompt}
@@ -236,11 +267,12 @@ export function InteractivePlayStage({ view, node, onCompleteMedia, onMediaTime,
   )
 }
 
-type VideoVisitProps = Pick<InteractivePlayStageProps, 'onCompleteMedia' | 'onMediaTime' | 'onChooseMedia'> & {
+type VideoVisitProps = Pick<InteractivePlayStageProps, 'onCompleteMedia' | 'onMediaTime' | 'onChooseMedia' | 'onTriggerAction'> & {
   name: string
   ticket: VideoVisitOptions['ticket'] | undefined
   chinese: boolean
   options: FilmPlayerSnapshot['options']
+  actions: FilmPlayerSnapshot['actions']
   pendingChoice: FilmPlayerSnapshot['pendingChoice']
   choiceStyle: FilmChoiceStyle
   prompt: string | undefined
@@ -252,19 +284,19 @@ function VideoVisit(props: VideoVisitProps) {
   return <VideoPlayer key={attempt} {...props} onRetry={() => setAttempt((count) => count + 1)} />
 }
 
-function VideoPlayer({ name, ticket, onCompleteMedia, onMediaTime, onChooseMedia, chinese, onRetry,
-  options, pendingChoice, choiceStyle, prompt, timed }: VideoVisitProps & { onRetry: () => void }) {
+function VideoPlayer({ name, ticket, onCompleteMedia, onMediaTime, onChooseMedia, onTriggerAction, chinese, onRetry,
+  options, actions, pendingChoice, choiceStyle, prompt, timed }: VideoVisitProps & { onRetry: () => void }) {
   const labels = useInteractiveLabels()
   const { assetStore } = useAppRuntime()
   const video = useRef<HTMLVideoElement>(null)
   const binding = useRef<VideoVisitBinding | null>(null)
-  const callbacks = useRef({ onCompleteMedia, onMediaTime, onChooseMedia })
+  const callbacks = useRef({ onCompleteMedia, onMediaTime, onChooseMedia, onTriggerAction })
   const [boundTicket] = useState(() => ticket)
   const [status, setStatus] = useState<VideoVisitStatus>('resolving')
 
   useLayoutEffect(() => {
-    callbacks.current = { onCompleteMedia, onMediaTime, onChooseMedia }
-  }, [onCompleteMedia, onMediaTime, onChooseMedia])
+    callbacks.current = { onCompleteMedia, onMediaTime, onChooseMedia, onTriggerAction }
+  }, [onCompleteMedia, onMediaTime, onChooseMedia, onTriggerAction])
 
   useLayoutEffect(() => {
     if (!video.current || !boundTicket) return
@@ -273,6 +305,7 @@ function VideoPlayer({ name, ticket, onCompleteMedia, onMediaTime, onChooseMedia
       resolveMedia: (ref) => assetStore.url(ref),
       onTime: (visit, time) => callbacks.current.onMediaTime(visit, time),
       onChoose: (id, visit, time) => callbacks.current.onChooseMedia(id, visit, time),
+      onAction: (id, visit, time) => callbacks.current.onTriggerAction(id, visit, time),
       onEnded: (visit) => callbacks.current.onCompleteMedia(visit),
       onStatus: setStatus,
     })
@@ -287,13 +320,17 @@ function VideoPlayer({ name, ticket, onCompleteMedia, onMediaTime, onChooseMedia
     <div className="flex size-full min-h-0 flex-col items-center justify-center gap-3">
       <video ref={video} aria-label={name} controls playsInline preload="metadata"
         className="min-h-0 max-w-full flex-1 object-contain" />
-      {ticket && timed && (status === 'ready' || status === 'playing') && (options.length > 0 || pendingChoice) && (
+      {ticket && (status === 'ready' || status === 'playing')
+        && ((timed && (options.length > 0 || pendingChoice)) || actions.length > 0) && (
         <div className="absolute inset-x-4 bottom-14 z-10 mx-auto max-h-[65%] w-fit max-w-[calc(100%-2rem)] overflow-y-auto rounded-xl bg-black/75 p-2.5 text-white shadow-lg backdrop-blur-xl sm:max-w-lg">
           {pendingChoice ? (
             <p role="status" className="text-sm">{labels.selectedChoice}{pendingChoice.label && ` · ${pendingChoice.label}`}</p>
-          ) : (
+          ) : timed && options.length > 0 ? (
             <PlayChoices options={options} choiceStyle={choiceStyle} prompt={prompt} overVideo
               onChoose={(id) => binding.current?.choose(id)} />
+          ) : null}
+          {actions.length > 0 && (
+            <PlayActions actions={actions} onTrigger={(id) => binding.current?.triggerAction(id)} />
           )}
         </div>
       )}

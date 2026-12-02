@@ -1,7 +1,7 @@
 import { useCallback, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { ArrowRight, ArrowUpRight, BookOpenText, CaretDown, ChatCircleDots, FileText, FilmSlate, Plus, TextT, X } from '@phosphor-icons/react'
-import { INTERACTIVE_SCRIPT_ID, InteractiveChoiceWindowSchema, isInteractiveFallback } from '@dreamloom/script-core'
-import type { InteractiveChoiceWindow, InteractiveEdge, InteractiveFlow, InteractiveNode, InteractiveProject, NodeRef, SceneProjection } from '@dreamloom/script-core'
+import { createId, INTERACTIVE_SCRIPT_ID, InteractiveActionSchema, InteractiveChoiceWindowSchema, isInteractiveFallback } from '@dreamloom/script-core'
+import type { InteractiveAction, InteractiveChoiceWindow, InteractiveEdge, InteractiveFlow, InteractiveNode, InteractiveProject, NodeRef, SceneProjection } from '@dreamloom/script-core'
 import { ScriptEditor, SELECTION_CHANGE_EVENT, selectBlockRanges } from '@dreamloom/script-react'
 import type { SelectionChangeDetail, SelectionSnapshot } from '@dreamloom/script-react'
 import type { Editor } from '@tiptap/core'
@@ -394,6 +394,92 @@ function VideoChoiceSettings({ project, window, outgoing, onWindowChange, onDefa
   )
 }
 
+function VideoActionSettings({ action, variables, onChange }: {
+  action: InteractiveAction | undefined
+  variables: { global: InteractiveProject['variables']; local: InteractiveFlow['variables'] }
+  onChange: (action: InteractiveAction | undefined) => void
+}) {
+  const labels = useInteractiveLabels()
+  const [invalidTime, setInvalidTime] = useState(false)
+
+  function updateTimes(openAtMs: number, closeAtMs: number | undefined) {
+    if (!action) return
+    const result = InteractiveActionSchema.safeParse({ ...action, openAtMs, closeAtMs })
+    setInvalidTime(!result.success)
+    if (result.success) onChange(result.data)
+  }
+
+  if (!action) {
+    return (
+      <PropertyRow label={labels.videoAction}>
+        <Button type="button" variant="outline" size="sm" className="justify-self-start"
+          onClick={() => onChange({ id: createId('action'), label: labels.defaultActionLabel, openAtMs: 0, effects: [] })}>
+          <Plus />{labels.addAction}
+        </Button>
+      </PropertyRow>
+    )
+  }
+
+  return (
+    <div className="grid min-w-0 gap-2 rounded-lg border border-border/75 p-2">
+      <div className="flex items-center justify-between gap-2">
+        <span className="text-xs font-medium">{labels.videoAction}</span>
+        <Button type="button" variant="ghost" size="sm" className="text-muted-foreground" onClick={() => onChange(undefined)}>
+          {labels.removeAction}
+        </Button>
+      </div>
+      <TextField label={labels.actionLabel} value={action.label}
+        onChange={(label) => label && onChange({ ...action, label })} />
+      <PropertyRow label={labels.actionStart}>
+        <Input key={action.openAtMs} aria-label={labels.actionStart} aria-invalid={invalidTime || undefined}
+          type="number" min={0} step="any" defaultValue={String(action.openAtMs / 1000)} inputMode="decimal"
+          onChange={() => setInvalidTime(false)}
+          onBlur={(event) => {
+            const input = event.currentTarget
+            const seconds = input.valueAsNumber
+            if (!Number.isFinite(seconds) || seconds < 0) {
+              setInvalidTime(true)
+              return
+            }
+            updateTimes(Math.round(seconds * 1000), action.closeAtMs)
+          }}
+          onKeyDown={(event) => { if (event.key === 'Enter') event.currentTarget.blur() }} />
+      </PropertyRow>
+      <PropertyRow label={labels.actionEnd}>
+        <Input key={action.closeAtMs ?? 'open'} aria-label={labels.actionEnd} aria-invalid={invalidTime || undefined}
+          type="number" min={0} step="any" defaultValue={action.closeAtMs === undefined ? '' : String(action.closeAtMs / 1000)}
+          inputMode="decimal" placeholder={labels.none}
+          onChange={() => setInvalidTime(false)}
+          onBlur={(event) => {
+            const input = event.currentTarget
+            if (input.value.trim() === '') {
+              updateTimes(action.openAtMs, undefined)
+              return
+            }
+            const seconds = input.valueAsNumber
+            if (!Number.isFinite(seconds) || seconds <= 0) {
+              setInvalidTime(true)
+              return
+            }
+            updateTimes(action.openAtMs, Math.round(seconds * 1000))
+          }}
+          onKeyDown={(event) => { if (event.key === 'Enter') event.currentTarget.blur() }} />
+      </PropertyRow>
+      {invalidTime && <p role="alert" className="text-xs text-destructive">{labels.invalidActionTime}</p>}
+      <section aria-label={labels.actionRule} className="grid gap-2">
+        <h4 className="text-xs font-medium text-muted-foreground">{labels.actionRule}</h4>
+        <InteractiveEdgeRuleEditor variables={variables} rule={action.rule}
+          onChange={(rule) => onChange({ ...action, rule })} />
+      </section>
+      <section aria-label={labels.actionEffects} className="grid gap-2">
+        <h4 className="text-xs font-medium text-muted-foreground">{labels.actionEffects}</h4>
+        <InteractiveEffectsEditor variables={variables} effects={action.effects}
+          onChange={(effects) => onChange({ ...action, effects })} />
+      </section>
+    </div>
+  )
+}
+
 export function InteractiveNodeInspector({ project, flow, node, scene, previousScene, onUpdate, onAddEdge, onDefaultRoute, onEdge }: NodeProps) {
   const { dramaId, session } = useAppRuntime()
   const labels = useInteractiveLabels()
@@ -431,6 +517,8 @@ export function InteractiveNodeInspector({ project, flow, node, scene, previousS
             <InteractiveVideoField node={node} onChange={(media) => onUpdate({ media })} />
             {node.ending === undefined && <VideoChoiceSettings project={project} window={node.choiceWindow}
               outgoing={outgoing} onWindowChange={(choiceWindow) => onUpdate({ choiceWindow })} onDefaultRoute={onDefaultRoute} />}
+            {node.ending === undefined && <VideoActionSettings action={node.action} variables={variables}
+              onChange={(action) => onUpdate({ action })} />}
           </>
         )}
       </div>

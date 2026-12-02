@@ -120,6 +120,8 @@ header p { margin: .7rem 0 0; color: var(--muted); }
 .call-actions .decline:hover { background: #703841; }
 .story-options:not(.incoming-call) button:first-child:last-child { grid-column: 1 / -1; }
 .story-options:not(.incoming-call) button:hover { border-color: var(--accent); background: rgb(12 13 18 / .85); }
+.story-options:not(.incoming-call) .story-action { border-color: rgb(151 211 177 / .55); background: rgb(24 72 49 / .82); color: #e8fff2; }
+.story-options:not(.incoming-call) .story-action:hover { border-color: #bff5d4; background: rgb(31 93 62 / .9); }
 .sr-only {
   position: absolute;
   width: 1px;

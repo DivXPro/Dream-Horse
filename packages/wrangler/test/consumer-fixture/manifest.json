@@ -58,6 +58,18 @@
           "media": { "kind": "video", "ref": "lobby-clip" },
           "choiceWindow": { "openAtMs": 500, "closeAtMs": 3500 }
         },
+        {
+          "id": "pickup",
+          "name": "拾取钥匙",
+          "media": { "kind": "video", "ref": "call-clip" },
+          "action": {
+            "id": "pickup-key",
+            "label": "捡起钥匙",
+            "openAtMs": 600,
+            "closeAtMs": 4800,
+            "effects": [{ "variableId": "hasKey", "operation": "set", "value": true }]
+          }
+        },
         { "id": "took-key", "name": "取走钥匙" },
         { "id": "walked", "name": "路过大厅" }
       ],
@@ -98,6 +110,14 @@
         {
           "id": "walk-to-hall",
           "from": { "flowId": "lobby", "nodeId": "walked" },
+          "to": { "flowId": "building", "nodeId": "hall" },
+          "kind": "continue",
+          "label": "前往走廊",
+          "order": 0
+        },
+        {
+          "id": "pickup-to-hall",
+          "from": { "flowId": "lobby", "nodeId": "pickup" },
           "to": { "flowId": "building", "nodeId": "hall" },
           "kind": "continue",
           "label": "前往走廊",

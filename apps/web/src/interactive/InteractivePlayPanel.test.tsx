@@ -41,6 +41,7 @@ function playback(): InteractivePlayProps {
     onCompleteMedia: vi.fn(),
     onMediaTime: vi.fn(),
     onChooseMedia: vi.fn(() => true),
+    onTriggerAction: vi.fn(() => ({ accepted: true as const })),
     onRestart: vi.fn(),
   }
 }
@@ -198,6 +199,23 @@ describe('InteractivePlayStage', () => {
     expect(screen.queryByRole('button', { name: '拿钥匙' })).toBeNull()
     expect(currentVideo(container)).toBe(video)
     expect(HTMLMediaElement.prototype.play).toHaveBeenCalledOnce()
+  })
+
+  it('offers an in-video action without turning it into a branch choice', async () => {
+    const action = { id: 'pick-key', label: '拿钥匙', openAtMs: 0, effects: [] }
+    const props = {
+      ...playback(),
+      node: { ...node, action },
+      view: { ...initialView, actions: [action] },
+    }
+    const { container } = render(stage(props))
+    const video = currentVideo(container)
+    await waitFor(() => expect(video).toHaveAttribute('src', '/assets/warehouse'))
+    fireEvent.loadedMetadata(video)
+    Object.defineProperty(video, 'currentTime', { configurable: true, value: 0.8 })
+    fireEvent.click(screen.getByRole('button', { name: '拿钥匙' }))
+    expect(props.onTriggerAction).toHaveBeenCalledWith('pick-key', ticket, 800)
+    expect(props.onChooseMedia).not.toHaveBeenCalled()
   })
 })
 

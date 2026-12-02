@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { createFilmPlayer } from '../src/index.js'
-import type { FilmEdge, FilmManifestV1, FilmNode, FilmPlayer } from '../src/index.js'
+import type { FilmEdge, FilmManifestV1, FilmNode, FilmPlayer, FilmRule } from '../src/index.js'
 
 const ref = (nodeId: string, flowId = 'lobby') => ({ flowId, nodeId })
 const node = (id: string, fields: Partial<FilmNode> = {}): FilmNode => ({ id, name: id, ...fields })
@@ -12,7 +12,7 @@ const manifest = (nodes: FilmNode[], edges: FilmEdge[] = []): FilmManifestV1 => 
   variables: [{ id: 'hasKey', name: 'Has key', type: 'boolean', initial: false }],
   flows: [{ id: 'lobby', name: 'Lobby', nodes, edges, variables: [] }],
 })
-const hasKey = { mode: 'all', checks: [{ variableId: 'hasKey', operator: 'eq', value: true }] } as const
+const hasKey = { mode: 'all', checks: [{ variableId: 'hasKey', operator: 'eq', value: true }] } satisfies FilmRule
 const getKey = { variableId: 'hasKey', operation: 'set', value: true } as const
 const choose = (player: FilmPlayer, edgeId: string) => player.choose(edgeId, player.view().visitToken!)
 const choices = (player: FilmPlayer) => player.view().options.map(({ id }) => id)
@@ -48,6 +48,135 @@ function corridorManifest() {
 }
 
 describe('createFilmPlayer', () => {
+  it('removes an unused action when the clip ends on a node with a post-video choice', () => {
+    const film = manifest([
+      node('pickup', {
+        media: { kind: 'video', ref: 'pickup-video' },
+        action: { id: 'pick-key', label: 'Pick key', openAtMs: 500, effects: [getKey] },
+      }),
+      node('exit', { ending: 'Left' }),
+    ], [edge('leave', 'pickup', 'exit', { kind: 'choice' })])
+    const player = createFilmPlayer(film)
+    const ticket = player.view().pendingMedia!
+    player.updateMediaTime(ticket, 600)
+    expect(player.view().actions.map(({ id }) => id)).toEqual(['pick-key'])
+
+    expect(player.completeMedia(ticket)).toBe(true)
+    expect(player.view().actions).toEqual([])
+    expect(player.view().globalValues.hasKey).toBe(false)
+    expect(choices(player)).toEqual(['leave'])
+    expect(player.triggerAction('pick-key', ticket, 600)).toEqual({ accepted: false, reason: 'stale-media' })
+  })
+
+  it('ignores an action left on an ending node in a draft', () => {
+    const film = manifest([
+      node('exit', {
+        ending: 'Left',
+        media: { kind: 'video', ref: 'exit-video' },
+        action: { id: 'pick-key', label: 'Pick key', openAtMs: 0, effects: [getKey] },
+      }),
+    ])
+    const player = createFilmPlayer(film)
+    const ticket = player.view().pendingMedia!
+    player.updateMediaTime(ticket, 100)
+
+    expect(player.view().actions).toEqual([])
+    expect(player.triggerAction('pick-key', ticket, 100)).toEqual({ accepted: false, reason: 'action-unavailable' })
+    expect(player.view().globalValues.hasKey).toBe(false)
+  })
+
+  it('checks the time window, condition and active visit before applying action effects', () => {
+    const film = manifest([
+      node('pickup', {
+        media: { kind: 'video', ref: 'pickup-video' },
+        action: {
+          id: 'pick-key', label: 'Pick key', openAtMs: 500, closeAtMs: 1500,
+          rule: { mode: 'all', checks: [{ variableId: 'hasKey', operator: 'eq', value: false }] },
+          effects: [getKey],
+        },
+      }),
+    ], [edge('repeat', 'pickup', 'pickup')])
+    const player = createFilmPlayer(film)
+    const ticket = player.view().pendingMedia!
+    const intent = { type: 'trigger', actionId: 'pick-key' } as const
+    expect(player.dispatch(intent, ticket, Number.NaN)).toEqual({ accepted: false, reason: 'invalid-time' })
+    expect(player.dispatch(intent, ticket, 499)).toEqual({ accepted: false, reason: 'window-closed' })
+    expect(player.dispatch(intent, ticket, 1500)).toEqual({ accepted: false, reason: 'window-closed' })
+    expect(player.dispatch(intent, ticket, 500)).toEqual({ accepted: true })
+    expect(player.dispatch(intent, ticket, 900)).toEqual({ accepted: false, reason: 'action-used' })
+
+    player.completeMedia(ticket)
+    const nextTicket = player.view().pendingMedia!
+    expect(player.dispatch(intent, ticket, 500)).toEqual({ accepted: false, reason: 'stale-media' })
+    expect(player.dispatch(intent, nextTicket, 500)).toEqual({ accepted: false, reason: 'condition-not-met' })
+    expect(player.view().globalValues.hasKey).toBe(true)
+  })
+
+  it('applies one in-video action immediately and carries its variables into later choices', () => {
+    const film = manifest([
+      node('pickup', {
+        media: { kind: 'video', ref: 'pickup-video' },
+        action: {
+          id: 'pick-key', label: 'Pick key', openAtMs: 500, closeAtMs: 1500,
+          effects: [{ ...getKey }],
+        },
+      }),
+      node('hall', { media: { kind: 'video', ref: 'hall-video' } }),
+      node('locker', { ending: 'Opened' }),
+      node('exit', { ending: 'Left' }),
+    ], [
+      edge('to-hall', 'pickup', 'hall'),
+      edge('open', 'hall', 'locker', { kind: 'choice', rule: hasKey }),
+      edge('leave', 'hall', 'exit', { kind: 'choice' }),
+    ])
+    const player = createFilmPlayer(film)
+    const ticket = player.view().pendingMedia!
+    expect(player.view().actions).toEqual([])
+    expect(player.updateMediaTime(ticket, 600)).toBe(true)
+    expect(player.view().actions.map(({ id }) => id)).toEqual(['pick-key'])
+    expect(player.view().globalValues.hasKey).toBe(false)
+
+    expect(player.triggerAction('pick-key', ticket, 600)).toEqual({ accepted: true })
+    expect(player.view().globalValues.hasKey).toBe(true)
+    expect(player.view().actions).toEqual([])
+    expect(player.triggerAction('pick-key', ticket, 700)).toEqual({ accepted: false, reason: 'action-used' })
+
+    expect(player.completeMedia(ticket)).toBe(true)
+    expect(player.completeMedia(player.view().pendingMedia!)).toBe(true)
+    expect(choices(player)).toEqual(['leave', 'open'])
+  })
+
+  it('refreshes open choices after an action updates their condition', () => {
+    const film = manifest([
+      node('intro', {
+        media: { kind: 'video', ref: 'intro-video' },
+        choiceWindow: { openAtMs: 0, closeAtMs: 2000 },
+        action: {
+          id: 'pick-key', label: 'Pick key', openAtMs: 0, closeAtMs: 2000,
+          effects: [{ ...getKey }],
+        },
+      }),
+      node('locker', { ending: 'Opened' }),
+      node('exit', { ending: 'Left' }),
+    ], [
+      edge('default', 'intro', 'exit'),
+      edge('open', 'intro', 'locker', { kind: 'choice', rule: hasKey }),
+      edge('leave', 'intro', 'exit', { kind: 'choice' }),
+    ])
+    const player = createFilmPlayer(film)
+    const ticket = player.view().pendingMedia!
+    expect(player.updateMediaTime(ticket, 100)).toBe(true)
+    expect(choices(player)).toEqual(['leave'])
+    expect(player.view().actions.map(({ id }) => id)).toEqual(['pick-key'])
+
+    expect(player.triggerAction('pick-key', ticket, 100)).toEqual({ accepted: true })
+    expect(choices(player)).toEqual(['leave', 'open'])
+    expect(player.chooseMedia('open', ticket, 150)).toBe(true)
+    expect(player.view().actions).toEqual([])
+    expect(player.completeMedia(ticket)).toBe(true)
+    expect(player.view().ending).toBe('Opened')
+  })
+
   it('commits only the first valid in-video choice at the end and keeps its effects across the merge', () => {
     const player = createFilmPlayer(corridorManifest())
     const ticket = player.view().pendingMedia!

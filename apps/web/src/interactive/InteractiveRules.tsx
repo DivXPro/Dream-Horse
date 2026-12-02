@@ -2,6 +2,7 @@ import { useEffect, useId, useMemo, useState } from 'react'
 import type { ReactNode } from 'react'
 import type {
   InteractiveCheck,
+  InteractiveEdge,
   InteractiveEffect,
   InteractiveFlow,
   InteractiveNode,
@@ -104,6 +105,7 @@ type Copy = {
   referencesTitle: string
   node: string
   edge: string
+  action: string
   conditionUsage: string
   effectUsage: string
   close: string
@@ -147,7 +149,7 @@ const COPY = {
     lessThan: '小于',
     lessThanOrEqual: '小于等于',
     conditionTitle: '变量条件',
-    conditionDescription: '只有满足条件的连线才会出现或通过。',
+    conditionDescription: '设置交互或连线可用时需要满足的变量条件。',
     addCondition: '添加条件',
     conditionN: (index) => `条件 ${index + 1}`,
     conditionVariable: (index) => `条件 ${index + 1} 变量`,
@@ -161,7 +163,7 @@ const COPY = {
     missingVariable: '该变量已被删除，请重新选择。',
     noVariables: '请先在变量设置中创建变量。',
     effectsTitle: '变量更新',
-    effectsDescription: '通过这条连线后执行，每次通过都会应用。',
+    effectsDescription: '选择要更新的变量、操作和数值。',
     addEffect: '添加变量更新',
     effectN: (index) => `更新 ${index + 1}`,
     effectVariable: (index) => `更新 ${index + 1} 变量`,
@@ -173,6 +175,7 @@ const COPY = {
     referencesTitle: '引用位置',
     node: '节点',
     edge: '连线',
+    action: '片中动作',
     conditionUsage: '变量条件',
     effectUsage: '变量更新',
     close: '关闭',
@@ -214,7 +217,7 @@ const COPY = {
     lessThan: 'Less than',
     lessThanOrEqual: 'Less than or equal',
     conditionTitle: 'Variable conditions',
-    conditionDescription: 'The edge is shown or taken only when these conditions pass.',
+    conditionDescription: 'Set the variable conditions that make an interaction or edge available.',
     addCondition: 'Add condition',
     conditionN: (index) => `Condition ${index + 1}`,
     conditionVariable: (index) => `Condition ${index + 1} variable`,
@@ -228,7 +231,7 @@ const COPY = {
     missingVariable: 'This variable was deleted. Select another variable.',
     noVariables: 'Create a variable before adding a condition.',
     effectsTitle: 'Variable effects',
-    effectsDescription: 'Applied after taking this edge, every time it is taken.',
+    effectsDescription: 'Choose the variable, operation, and value for each update.',
     addEffect: 'Add variable effect',
     effectN: (index) => `Effect ${index + 1}`,
     effectVariable: (index) => `Effect ${index + 1} variable`,
@@ -241,6 +244,7 @@ const COPY = {
     referencesTitle: 'Referenced by',
     node: 'Node',
     edge: 'Edge',
+    action: 'In-video action',
     conditionUsage: 'Variable condition',
     effectUsage: 'Variable effect',
     close: 'Close',
@@ -780,23 +784,29 @@ function collectReferences(
   copy: Copy,
 ): VariableReference[] {
   const references: VariableReference[] = []
+  function usagesFor({ rule, effects }: Pick<InteractiveEdge, 'rule' | 'effects'>): string[] {
+    const usages: string[] = []
+    if (rule?.checks.some(({ variableId: id }) => id === variableId)) usages.push(copy.conditionUsage)
+    if (effects?.some(({ variableId: id }) => id === variableId)) usages.push(copy.effectUsage)
+    return usages
+  }
+
   for (const flow of project.flows) {
     for (const node of flow.nodes) {
-      if (!node.effects?.some(({ variableId: id }) => id === variableId)) continue
+      const usages = usagesFor(node)
+      if (node.action) {
+        const actionUsages = usagesFor(node.action)
+        if (actionUsages.length > 0) usages.push(`${copy.action} ${node.action.label} · ${actionUsages.join(' / ')}`)
+      }
+      if (usages.length === 0) continue
       references.push({
         kind: 'node',
         label: `${displayNode(node)}（${flow.name}）`,
-        detail: copy.effectUsage,
+        detail: usages.join(' / '),
       })
     }
     for (const edge of flow.edges) {
-      const usages: string[] = []
-      if (edge.rule?.checks.some(({ variableId: id }) => id === variableId)) {
-        usages.push(copy.conditionUsage)
-      }
-      if (edge.effects?.some(({ variableId: id }) => id === variableId)) {
-        usages.push(copy.effectUsage)
-      }
+      const usages = usagesFor(edge)
       if (usages.length === 0) continue
       references.push({
         kind: 'edge',

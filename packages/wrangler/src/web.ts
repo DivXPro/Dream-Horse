@@ -1,4 +1,13 @@
-import type { MediaTicket } from './runtime.js'
+import type { FilmInteractionIntent, FilmInteractionResult, MediaTicket } from './runtime.js'
+
+export type {
+  InteractionActionView,
+  InteractionFrame,
+  InteractionMountContext,
+  InteractionOptionView,
+  InteractionRenderer,
+  InteractionRendererHandle,
+} from './interaction.js'
 
 export type MediaResolver = (
   ref: string,
@@ -12,7 +21,8 @@ export type VideoVisitOptions = {
   resolveMedia: MediaResolver
   autoplay?: boolean
   onTime(ticket: MediaTicket, timeMs: number): void
-  onChoose(edgeId: string, ticket: MediaTicket, timeMs: number): boolean
+  onChoose(edgeId: string, ticket: MediaTicket, timeMs: number): boolean | FilmInteractionResult
+  onAction?(actionId: string, ticket: MediaTicket, timeMs: number): FilmInteractionResult
   onEnded(ticket: MediaTicket): void
   onStatus(status: VideoVisitStatus): void
 }
@@ -20,6 +30,8 @@ export type VideoVisitOptions = {
 export type VideoVisitBinding = {
   play(): Promise<void>
   choose(edgeId: string): boolean
+  triggerAction(actionId: string): FilmInteractionResult
+  dispatch(intent: FilmInteractionIntent): FilmInteractionResult
   dispose(): void
 }
 
@@ -131,12 +143,29 @@ export function bindVideoVisit(video: HTMLVideoElement, options: VideoVisitOptio
   if (options.ticket.mediaRef) void loadSource()
   else failed()
 
+  function dispatch(intent: FilmInteractionIntent): FilmInteractionResult {
+    if (disposed || settled || lastStatus === 'blocked' || !ready || video.ended) {
+      return { accepted: false, reason: 'stale-media' }
+    }
+    const timeMs = time()
+    if (intent.type === 'trigger') {
+      return options.onAction?.(intent.actionId, options.ticket, timeMs)
+        ?? { accepted: false, reason: 'action-unavailable' }
+    }
+    const result = options.onChoose(intent.edgeId, options.ticket, timeMs)
+    if (typeof result !== 'boolean') return result
+    return result ? { accepted: true } : { accepted: false, reason: 'choice-unavailable' }
+  }
+
   return {
     play,
     choose(edgeId) {
-      if (disposed || settled || lastStatus === 'blocked' || !ready || video.ended) return false
-      return options.onChoose(edgeId, options.ticket, time())
+      return dispatch({ type: 'choose', edgeId }).accepted
     },
+    triggerAction(actionId) {
+      return dispatch({ type: 'trigger', actionId })
+    },
+    dispatch,
     dispose() {
       if (disposed) return
       disposed = true

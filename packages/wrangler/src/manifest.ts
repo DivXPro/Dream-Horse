@@ -26,6 +26,17 @@ const choiceWindowSchema = z.object({
   ({ openAtMs, closeAtMs }) => closeAtMs === undefined || closeAtMs > openAtMs,
   { message: 'closeAtMs must be greater than openAtMs', path: ['closeAtMs'] },
 )
+const actionSchema = z.object({
+  id: idSchema,
+  label: z.string().min(1),
+  openAtMs: z.number().int().nonnegative(),
+  closeAtMs: z.number().int().positive().optional(),
+  rule: ruleSchema.optional(),
+  effects: z.array(effectSchema),
+}).strict().refine(
+  ({ openAtMs, closeAtMs }) => closeAtMs === undefined || closeAtMs > openAtMs,
+  { message: 'closeAtMs must be greater than openAtMs', path: ['closeAtMs'] },
+)
 const choiceStyleSchema = z.enum(['list', 'subtitle', 'cards'])
 const nodeSchema = z.object({
   id: idSchema,
@@ -35,6 +46,7 @@ const nodeSchema = z.object({
   ending: z.string().optional(),
   media: z.object({ kind: z.literal('video'), ref: idSchema.optional() }).strict().optional(),
   choiceWindow: choiceWindowSchema.optional(),
+  action: actionSchema.optional(),
   effects: z.array(effectSchema).optional(),
 }).strict()
 const edgeSchema = z.object({
@@ -70,13 +82,14 @@ export type FilmRule = z.infer<typeof ruleSchema>
 export type FilmEffect = z.infer<typeof effectSchema>
 export type FilmChoiceStyle = z.infer<typeof choiceStyleSchema>
 export type FilmChoiceWindow = z.infer<typeof choiceWindowSchema>
+export type FilmAction = z.infer<typeof actionSchema>
 export type FilmNode = z.infer<typeof nodeSchema>
 export type FilmEdge = z.infer<typeof edgeSchema>
 export type FilmFlow = z.infer<typeof flowSchema>
 
 export type FilmReleaseIssue = {
   code: 'missingEntry' | 'duplicateId' | 'invalidEdgeRef' | 'missingMediaRef'
-    | 'invalidChoiceWindow' | 'invalidFallbackCount' | 'unknownVariable'
+    | 'invalidChoiceWindow' | 'invalidFallbackCount' | 'invalidAction' | 'unknownVariable'
   path: readonly (string | number)[]
 }
 
@@ -146,6 +159,11 @@ export function validateFilmRelease(manifest: FilmManifestV1): readonly FilmRele
       if (node.choiceWindow) {
         if (!node.media || node.ending !== undefined) add('invalidChoiceWindow', [...nodePath, 'choiceWindow'])
         if (fallbackCounts.get(node.id) !== 1) add('invalidFallbackCount', [...nodePath, 'choiceWindow'])
+      }
+      if (node.action) {
+        if (!node.media || node.ending !== undefined) add('invalidAction', [...nodePath, 'action'])
+        checkVariables(node.action.rule?.checks, [...nodePath, 'action', 'rule', 'checks'], locals)
+        checkVariables(node.action.effects, [...nodePath, 'action', 'effects'], locals)
       }
       checkVariables(node.effects, [...nodePath, 'effects'], locals)
     })

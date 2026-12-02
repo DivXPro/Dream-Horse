@@ -2,16 +2,23 @@ import {
   createFilmPlayer,
   parseFilmManifest,
   type FilmEdge,
+  type FilmInteractionIntent,
+  type FilmInteractionResult,
   type FilmPlayer,
+  type FilmPlayerSnapshot,
   type MediaTicket,
   type NodeRef,
+  type VisitToken,
 } from '@dreamloom/wrangler'
 import {
   bindVideoVisit,
+  type InteractionFrame,
+  type InteractionRendererHandle,
   type MediaResolver,
   type VideoVisitBinding,
   type VideoVisitStatus,
 } from '@dreamloom/wrangler/web'
+import { incomingCallCanvasRenderer, type IncomingCallConfig } from './incoming-call-renderer.js'
 import manifestData from './manifest.json'
 
 const manifest = parseFilmManifest(manifestData)
@@ -92,17 +99,8 @@ type VideoVisit = {
 
 let player: FilmPlayer | undefined
 let activeVideo: VideoVisit | undefined
-let canvasCallView: CanvasCallView | undefined
-let canvasCallKey = ''
-
-type CanvasCallView = {
-  player: FilmPlayer
-  root: HTMLElement
-  canvas: HTMLCanvasElement
-  resizeObserver: ResizeObserver
-  frame: number
-  startedAt: number
-}
+let canvasCallView: InteractionRendererHandle | undefined
+let canvasCallVisit: VisitToken | undefined
 
 function togglePlaybackPaused() {
   if (togglePlayback.disabled || !activeVideo) return
@@ -141,7 +139,9 @@ function mountVideo(run: FilmPlayer, ticket: VideoTicket) {
   const visit: VideoVisit = { ticket, video, status: 'resolving' }
   activeVideo = visit
   const syncVisitControls = () => {
-    if (activeVideo === visit) renderPlaybackControls()
+    if (activeVideo !== visit) return
+    renderPlaybackControls()
+    updateCanvasCallFrame(run)
   }
   video.addEventListener('loadedmetadata', syncVisitControls)
   video.addEventListener('pause', syncVisitControls)
@@ -152,11 +152,17 @@ function mountVideo(run: FilmPlayer, ticket: VideoTicket) {
     onTime(eventTicket, timeMs) {
       currentTime.textContent = formatTime(timeMs)
       if (run.updateMediaTime(eventTicket, timeMs)) render(run)
+      else updateCanvasCallFrame(run)
     },
     onChoose(edgeId, eventTicket, timeMs) {
-      const changed = run.chooseMedia(edgeId, eventTicket, timeMs)
-      if (changed) render(run)
-      return changed
+      const result = run.dispatch({ type: 'choose', edgeId }, eventTicket, timeMs)
+      if (result.accepted) render(run)
+      return result
+    },
+    onAction(actionId, eventTicket, timeMs) {
+      const result = run.dispatch({ type: 'trigger', actionId }, eventTicket, timeMs)
+      if (result.accepted) render(run)
+      return result
     },
     onEnded(eventTicket) {
       if (run.completeMedia(eventTicket)) render(run)
@@ -202,241 +208,72 @@ function choiceButton(edge: FilmEdge, incomingCall: boolean, choose: (edgeId: st
   return button
 }
 
-function roundedRect(
-  context: CanvasRenderingContext2D,
-  x: number,
-  y: number,
-  width: number,
-  height: number,
-  radius: number,
-) {
-  const r = Math.min(radius, width / 2, height / 2)
-  context.beginPath()
-  context.moveTo(x + r, y)
-  context.arcTo(x + width, y, x + width, y + height, r)
-  context.arcTo(x + width, y + height, x, y + height, r)
-  context.arcTo(x, y + height, x, y, r)
-  context.arcTo(x, y, x + width, y, r)
-  context.closePath()
+function actionButton(actionId: string, label: string, trigger: (actionId: string) => void) {
+  const button = document.createElement('button')
+  button.type = 'button'
+  button.className = 'story-action'
+  button.dataset.actionId = actionId
+  button.append(label)
+  button.addEventListener('click', () => trigger(actionId))
+  return button
 }
 
-function drawPhoneIcon(
-  context: CanvasRenderingContext2D,
-  x: number,
-  y: number,
-  declined: boolean,
-) {
-  context.save()
-  context.translate(x, y)
-  if (declined) context.rotate(Math.PI * 0.78)
-  context.lineCap = 'round'
-  context.lineWidth = 2.6
-  context.beginPath()
-  context.moveTo(-7, -6)
-  context.bezierCurveTo(-9, -2, -4, 4, 0, 6)
-  context.bezierCurveTo(4, 8, 8, 5, 8, 2)
-  context.lineTo(5, 1)
-  context.bezierCurveTo(3, 0, 2, -2, 2, -4)
-  context.lineTo(5, -6)
-  context.bezierCurveTo(4, -8, 1, -8, -1, -7)
-  context.closePath()
-  context.fillStyle = '#f2faf7'
-  context.fill()
-  context.restore()
-}
-
-function drawIncomingCallCanvas(
-  canvas: HTMLCanvasElement,
-  elapsedMs: number,
-  reduceMotion: boolean,
-) {
-  const context = canvas.getContext('2d')
-  if (!context) return
-
-  const width = 368
-  const height = 172
-  context.setTransform(1, 0, 0, 1, 0, 0)
-  context.clearRect(0, 0, canvas.width, canvas.height)
-  context.setTransform(canvas.width / width, 0, 0, canvas.height / height, 0, 0)
-
-  const pulse = reduceMotion ? 0 : (elapsedMs % 2200) / 2200
-  const glow = reduceMotion ? 0.55 : 0.55 + Math.sin(elapsedMs / 520) * 0.08
-
-  context.save()
-  context.shadowColor = 'rgb(0 0 0 / .5)'
-  context.shadowBlur = 26
-  context.shadowOffsetY = 12
-  const panel = context.createLinearGradient(0, 0, width, height)
-  panel.addColorStop(0, 'rgb(17 40 41 / .94)')
-  panel.addColorStop(0.55, 'rgb(10 27 29 / .92)')
-  panel.addColorStop(1, 'rgb(8 21 24 / .94)')
-  roundedRect(context, 1, 1, width - 2, height - 2, 25)
-  context.fillStyle = panel
-  context.fill()
-  context.restore()
-
-  roundedRect(context, 1, 1, width - 2, height - 2, 25)
-  const border = context.createLinearGradient(0, 0, width, height)
-  border.addColorStop(0, 'rgb(218 255 246 / .34)')
-  border.addColorStop(0.52, 'rgb(139 211 197 / .15)')
-  border.addColorStop(1, 'rgb(218 255 246 / .08)')
-  context.strokeStyle = border
-  context.lineWidth = 1
-  context.stroke()
-
-  const sheen = context.createRadialGradient(56, 4, 0, 56, 4, 220)
-  sheen.addColorStop(0, 'rgb(174 255 238 / .11)')
-  sheen.addColorStop(1, 'rgb(174 255 238 / 0)')
-  roundedRect(context, 1, 1, width - 2, height - 2, 25)
-  context.fillStyle = sheen
-  context.fill()
-
-  context.save()
-  context.strokeStyle = `rgb(137 255 219 / ${(1 - pulse) * 0.2})`
-  context.lineWidth = 1.2
-  context.beginPath()
-  context.arc(45, 45, 28 + pulse * 16, 0, Math.PI * 2)
-  context.stroke()
-  context.restore()
-
-  const avatar = context.createLinearGradient(24, 22, 67, 69)
-  avatar.addColorStop(0, 'rgb(62 117 108)')
-  avatar.addColorStop(1, 'rgb(27 68 65)')
-  context.beginPath()
-  context.arc(45, 45, 24, 0, Math.PI * 2)
-  context.fillStyle = avatar
-  context.fill()
-  context.strokeStyle = 'rgb(218 255 246 / .26)'
-  context.lineWidth = 1
-  context.stroke()
-  context.fillStyle = '#e0fff6'
-  context.font = '600 18px "PingFang SC", "Microsoft YaHei", system-ui, sans-serif'
-  context.textAlign = 'center'
-  context.textBaseline = 'middle'
-  context.fillText('遥', 45, 46)
-
-  context.globalAlpha = glow
-  context.fillStyle = '#8fe8cb'
-  context.beginPath()
-  context.arc(85, 30, 2.5, 0, Math.PI * 2)
-  context.fill()
-  context.globalAlpha = 1
-  context.textAlign = 'left'
-  context.textBaseline = 'middle'
-  context.fillStyle = '#a9d9ca'
-  context.font = '500 11px "PingFang SC", "Microsoft YaHei", system-ui, sans-serif'
-  context.fillText('来 电', 94, 30)
-  context.fillStyle = '#eefbf7'
-  context.font = '600 24px "PingFang SC", "Microsoft YaHei", system-ui, sans-serif'
-  context.fillText('林遥', 83, 56)
-
-  function drawAction(
-    context: CanvasRenderingContext2D,
-    x: number,
-    label: string,
-    kind: 'answer' | 'decline',
-  ) {
-    const y = 106
-    const actionWidth = 155
-    const actionHeight = 48
-    context.save()
-    context.shadowColor = kind === 'answer' ? 'rgb(52 133 84 / .28)' : 'rgb(0 0 0 / .32)'
-    context.shadowBlur = 18
-    context.shadowOffsetY = 6
-    roundedRect(context, x, y, actionWidth, actionHeight, 24)
-    const fill = context.createLinearGradient(x, y, x, y + actionHeight)
-    if (kind === 'answer') {
-      fill.addColorStop(0, 'rgb(54 108 72 / .98)')
-      fill.addColorStop(1, 'rgb(36 78 53 / .98)')
-    } else {
-      fill.addColorStop(0, 'rgb(103 58 66 / .98)')
-      fill.addColorStop(1, 'rgb(78 40 48 / .98)')
-    }
-    context.fillStyle = fill
-    context.fill()
-    context.restore()
-
-    roundedRect(context, x, y, actionWidth, actionHeight, 24)
-    context.strokeStyle = kind === 'answer' ? 'rgb(121 183 134 / .67)' : 'rgb(176 105 114 / .6)'
-    context.lineWidth = 1
-    context.stroke()
-
-    roundedRect(context, x + 1, y + 1, actionWidth - 2, 17, 15)
-    context.fillStyle = 'rgb(255 255 255 / .045)'
-    context.fill()
-
-    drawPhoneIcon(context, x + 36, y + 24, kind === 'decline')
-    context.fillStyle = '#f3fbf8'
-    context.font = '600 14px "PingFang SC", "Microsoft YaHei", system-ui, sans-serif'
-    context.textAlign = 'center'
-    context.textBaseline = 'middle'
-    context.fillText(label, x + 87, y + 24)
+function interactionFrame(snapshot: FilmPlayerSnapshot): InteractionFrame {
+  const video = activeVideo?.video
+  const bounds = screen.getBoundingClientRect()
+  return {
+    options: snapshot.options.map(({ id, label }) => ({ edgeId: id, label })),
+    actions: snapshot.actions.map(({ id, label }) => ({ actionId: id, label })),
+    mediaTimeMs: snapshot.mediaTimeMs,
+    paused: video?.paused ?? true,
+    viewport: {
+      width: bounds.width,
+      height: bounds.height,
+      pixelRatio: window.devicePixelRatio || 1,
+    },
+    reducedMotion: window.matchMedia('(prefers-reduced-motion: reduce)').matches,
   }
+}
 
-  drawAction(context, 22, '拒接', 'decline')
-  drawAction(context, 191, '接听', 'answer')
+function dispatchRendererIntent(run: FilmPlayer, visit: VisitToken | undefined, intent: FilmInteractionIntent): FilmInteractionResult {
+  if (run !== player) return { accepted: false, reason: 'stale-media' }
+  const current = run.view()
+  if (!visit || current.visitToken?.runId !== visit.runId || current.visitToken.visit !== visit.visit) {
+    return { accepted: false, reason: 'stale-media' }
+  }
+  if (current.pendingMedia || intent.type === 'trigger') {
+    return activeVideo?.binding?.dispatch(intent) ?? { accepted: false, reason: 'stale-media' }
+  }
+  if (run.choose(intent.edgeId, visit)) {
+    render(run)
+    return { accepted: true }
+  }
+  return { accepted: false, reason: 'choice-unavailable' }
 }
 
 function disposeCanvasCallView() {
-  const view = canvasCallView
+  canvasCallView?.dispose()
   canvasCallView = undefined
-  canvasCallKey = ''
-  if (!view) return
-  cancelAnimationFrame(view.frame)
-  view.resizeObserver.disconnect()
-  view.root.remove()
+  canvasCallVisit = undefined
 }
 
-function mountCanvasCallView(run: FilmPlayer, buttons: HTMLButtonElement[]) {
-  const root = document.createElement('div')
-  root.className = 'canvas-call-card'
-  root.dataset.testid = 'call-canvas-card'
-
-  const canvas = document.createElement('canvas')
-  canvas.className = 'call-canvas'
-  canvas.dataset.testid = 'call-canvas'
-  canvas.setAttribute('aria-hidden', 'true')
-
-  const heading = document.createElement('h2')
-  heading.className = 'sr-only'
-  heading.textContent = '林遥'
-
-  const actions = document.createElement('div')
-  actions.className = 'canvas-call-actions'
-  actions.append(...buttons)
-
-  root.append(canvas, heading, actions)
-  options.replaceChildren(root)
-
-  const view = {
-    player: run,
-    root,
-    canvas,
-    resizeObserver: new ResizeObserver(() => resizeCanvas()),
-    frame: 0,
-    startedAt: performance.now(),
+function mountCanvasCallView(run: FilmPlayer, visit: VisitToken) {
+  const config: IncomingCallConfig = {
+    callerName: '林遥',
+    avatarText: '遥',
+    leftEdgeId: 'decline-call',
+    rightEdgeId: 'answer-call',
   }
-  const motionQuery = window.matchMedia('(prefers-reduced-motion: reduce)')
+  canvasCallVisit = visit
+  canvasCallView = incomingCallCanvasRenderer.mount({
+    container: options,
+    config,
+    dispatch: (intent) => dispatchRendererIntent(run, visit, intent),
+  })
+}
 
-  function resizeCanvas() {
-    const bounds = canvas.getBoundingClientRect()
-    const scale = Math.min(window.devicePixelRatio || 1, 2.5)
-    const nextWidth = Math.max(1, Math.round(bounds.width * scale))
-    const nextHeight = Math.max(1, Math.round(bounds.height * scale))
-    if (canvas.width !== nextWidth) canvas.width = nextWidth
-    if (canvas.height !== nextHeight) canvas.height = nextHeight
-    drawIncomingCallCanvas(canvas, performance.now() - view.startedAt, motionQuery.matches)
-  }
-
-  function paint(now: number) {
-    if (canvasCallView !== view) return
-    drawIncomingCallCanvas(canvas, now - view.startedAt, motionQuery.matches)
-    if (!motionQuery.matches) view.frame = requestAnimationFrame(paint)
-  }
-
-  view.resizeObserver.observe(canvas)
-  view.frame = requestAnimationFrame(paint)
-  return view
+function updateCanvasCallFrame(run: FilmPlayer) {
+  if (run === player && canvasCallView) canvasCallView.update(interactionFrame(run.view()))
 }
 
 function render(run: FilmPlayer) {
@@ -458,6 +295,7 @@ function render(run: FilmPlayer) {
   hasKey.textContent = String(snapshot.globalValues.hasKey)
   callStatus.textContent = snapshot.pendingChoice ? '等待片尾'
     : snapshot.ending ? '已结束'
+    : snapshot.actions.length ? '可交互'
     : snapshot.options.length ? '来电中' : '—'
   screenMessage.hidden = Boolean(activeVideo)
   screenHint.hidden = snapshot.ending !== undefined
@@ -471,32 +309,29 @@ function render(run: FilmPlayer) {
   const message = snapshot.diagnostic?.code ?? (status === 'failed' ? '视频加载失败' : '')
   diagnostic.textContent = message
   diagnostic.hidden = message === ''
-  options.hidden = snapshot.options.length === 0 || status === 'failed'
+  options.hidden = (snapshot.options.length === 0 && snapshot.actions.length === 0) || status === 'failed'
   options.classList.toggle('incoming-call', incomingCall)
-  options.setAttribute('aria-label', incomingCall ? '来电选项' : '剧情选项')
-  const buttons = snapshot.options.map((edge) => choiceButton(edge, incomingCall, (edgeId) => {
-    if (run !== player) return
-    const current = run.view()
-    if (current.pendingMedia) activeVideo?.binding?.choose(edgeId)
-    else if (current.visitToken && run.choose(edgeId, current.visitToken)) render(run)
-  }))
-  const showCanvasCall = incomingCall && usesCanvasCall && buttons.length > 0 && status !== 'failed'
+  options.setAttribute('aria-label', incomingCall ? '来电选项' : snapshot.actions.length ? '片中动作' : '剧情选项')
+  const showCanvasCall = incomingCall && usesCanvasCall && snapshot.options.length > 0 && status !== 'failed'
   options.classList.toggle('canvas-renderer', showCanvasCall)
-  if (showCanvasCall) {
-    const nextKey = `${snapshot.current?.flowId}:${snapshot.current?.nodeId}:${snapshot.options.map(({ id }) => id).join(',')}`
-    if (!canvasCallView || canvasCallView.player !== run || canvasCallKey !== nextKey) {
+  if (showCanvasCall && visitToken) {
+    if (!canvasCallView || canvasCallVisit?.runId !== visitToken.runId || canvasCallVisit.visit !== visitToken.visit) {
       disposeCanvasCallView()
-      canvasCallKey = nextKey
-      canvasCallView = mountCanvasCallView(run, buttons.length === 2 ? [buttons[1], buttons[0]] : buttons)
+      mountCanvasCallView(run, visitToken)
     }
-  } else if (incomingCall && buttons.length) {
-    disposeCanvasCallView()
-    const card = callTemplate.content.cloneNode(true) as DocumentFragment
-    card.querySelector('.call-actions')!.append(...buttons)
-    options.replaceChildren(card)
+    updateCanvasCallFrame(run)
   } else {
     disposeCanvasCallView()
-    options.replaceChildren(...buttons)
+    const dispatch = (intent: FilmInteractionIntent) => dispatchRendererIntent(run, visitToken, intent)
+    const buttons = snapshot.options.map((edge) => choiceButton(edge, incomingCall, (edgeId) => dispatch({ type: 'choose', edgeId })))
+    const actionButtons = snapshot.actions.map(({ id, label }) => actionButton(id, label, (actionId) => dispatch({ type: 'trigger', actionId })))
+    if (incomingCall && buttons.length) {
+      const card = callTemplate.content.cloneNode(true) as DocumentFragment
+      card.querySelector('.call-actions')!.append(...buttons)
+      options.replaceChildren(card)
+    } else {
+      options.replaceChildren(...buttons, ...actionButtons)
+    }
   }
   trail.replaceChildren(...snapshot.trail.map(({ ref }) => {
     const entry = document.createElement('li')

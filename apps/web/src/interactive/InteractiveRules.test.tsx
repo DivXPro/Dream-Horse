@@ -168,6 +168,19 @@ describe('InteractiveVariablePanel', () => {
               y: 0,
               effects: [{ variableId: 'key', operation: 'set', value: true }],
             },
+            {
+              id: 'pickup',
+              name: '检查钥匙',
+              sceneId: 'pickup-scene',
+              x: 0,
+              y: 0,
+              media: { kind: 'video' },
+              action: {
+                id: 'pick-key', label: '拾取', openAtMs: 0,
+                rule: { mode: 'all', checks: [{ variableId: 'key', operator: 'eq', value: false }] },
+                effects: [{ variableId: 'key', operation: 'set', value: true }],
+              },
+            },
             { id: 'search', name: '仓库调查', sceneId: 'search-scene', x: 0, y: 0 },
             { id: 'side-door', name: '打开侧门', sceneId: 'door-scene', x: 0, y: 0 },
           ],
@@ -201,6 +214,7 @@ describe('InteractiveVariablePanel', () => {
 
     const dialog = await screen.findByRole('alertdialog')
     expect(within(dialog).getByText(/找到钥匙/)).toBeInTheDocument()
+    expect(within(dialog).getByText(/检查钥匙/)).toBeInTheDocument()
     expect(within(dialog).getByText(/走侧门/)).toBeInTheDocument()
     expect(api.removeInteractiveVariable).not.toHaveBeenCalled()
 

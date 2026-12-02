@@ -10,7 +10,7 @@ import {
   INTERACTIVE_SCRIPT_ID,
   updateBlockText,
 } from '../src/index.js'
-import type { InteractiveEdge, InteractiveNode, InteractiveNodePatch, NodeRef } from '../src/index.js'
+import type { InteractiveAction, InteractiveEdge, InteractiveNode, InteractiveNodePatch, NodeRef } from '../src/index.js'
 
 function newProject() {
   return createInitialDramaSession({ dramaId: 'ferry', medium: 'interactive', title: 'Last Ferry' })
@@ -117,6 +117,33 @@ test('round-trips a video choice window through Loro updates and snapshots', () 
 
   restored.updateInteractiveNode(ref, { choiceWindow: undefined })
   expect(restored.getInteractiveProject()?.flows[0]?.nodes[0]).not.toHaveProperty('choiceWindow')
+})
+
+test('saves, edits and removes a video action through Loro updates and snapshots', () => {
+  const session = newProject()
+  const flowId = session.getInteractiveProject()!.flows[0]!.id
+  const node = session.addInteractiveNode(flowId, { name: 'Warehouse', x: 12, y: -4 })
+  const ref = refFor(flowId, node)
+  const replica = createDramaSession(DramaSnapshotSchema.parse(session.exportSnapshot()))
+  const baseline = replica.getVersionBytes()
+  const action = {
+    id: 'pick-key', label: 'Pick up key', openAtMs: 500, closeAtMs: 1500,
+    rule: { mode: 'all', checks: [{ variableId: 'key', operator: 'eq', value: false }] },
+    effects: [{ variableId: 'key', operation: 'set', value: true }],
+  } satisfies InteractiveAction
+
+  expect(() => session.updateInteractiveNode(ref, { action: { ...action, closeAtMs: 500 } })).toThrow()
+  session.updateInteractiveNode(ref, { action })
+  replica.importUpdate(session.exportUpdateFrom(baseline))
+  const restored = createDramaSession(DramaSnapshotSchema.parse(replica.exportSnapshot()))
+  const readAction = () => restored.getInteractiveProject()?.flows[0]?.nodes[0]?.action
+  expect(readAction()).toEqual(action)
+
+  restored.updateInteractiveNode(ref, { action: { ...action, closeAtMs: undefined, rule: undefined } })
+  expect(DramaSnapshotSchema.parse(restored.exportSnapshot()).interactiveProject?.flows[0]?.nodes[0]?.action)
+    .toEqual({ id: 'pick-key', label: 'Pick up key', openAtMs: 500, effects: action.effects })
+  restored.updateInteractiveNode(ref, { action: undefined })
+  expect(readAction()).toBeUndefined()
 })
 
 test('syncs, restores and resets an interactive node border color', () => {

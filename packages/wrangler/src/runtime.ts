@@ -1,5 +1,6 @@
 import { isFilmFallback, parseFilmManifest } from './manifest.js'
 import type {
+  FilmAction,
   FilmCheck,
   FilmChoiceWindow,
   FilmEdge,
@@ -15,6 +16,24 @@ export type VisitToken = { runId: symbol; visit: number }
 export type MediaTicket = VisitToken & { kind: 'video'; ref: NodeRef; mediaRef?: string }
 export type TrailEntry = { ref: NodeRef; visit: number; edgeId?: string }
 
+export type FilmInteractionIntent =
+  | { type: 'choose'; edgeId: string }
+  | { type: 'trigger'; actionId: string }
+
+export type FilmInteractionRejection =
+  | 'stale-media'
+  | 'invalid-time'
+  | 'window-closed'
+  | 'action-unavailable'
+  | 'condition-not-met'
+  | 'action-used'
+  | 'choice-unavailable'
+  | 'choice-locked'
+
+export type FilmInteractionResult =
+  | { accepted: true }
+  | { accepted: false; reason: FilmInteractionRejection }
+
 export type FilmDiagnostic =
   | { code: 'missingEntry'; target?: NodeRef }
   | { code: 'missingTarget'; source: NodeRef; target: NodeRef; edgeId: string }
@@ -29,6 +48,8 @@ export type FilmPlayerSnapshot = {
   globalValues: Readonly<Record<string, boolean | number>>
   flowValues: Readonly<Record<string, boolean | number>>
   options: readonly FilmEdge[]
+  actions: readonly FilmAction[]
+  mediaTimeMs: number
   pendingChoice: FilmEdge | undefined
   pendingMedia: MediaTicket | undefined
   ending: string | undefined
@@ -40,6 +61,8 @@ export type FilmPlayer = {
   choose(edgeId: string, visit: VisitToken): boolean
   updateMediaTime(ticket: MediaTicket, timeMs: number): boolean
   chooseMedia(edgeId: string, ticket: MediaTicket, timeMs: number): boolean
+  triggerAction(actionId: string, ticket: MediaTicket, timeMs: number): FilmInteractionResult
+  dispatch(intent: FilmInteractionIntent, ticket: MediaTicket, timeMs: number): FilmInteractionResult
   completeMedia(ticket: MediaTicket): boolean
 }
 
@@ -47,6 +70,14 @@ type Values = Map<string, FilmVariable['initial']>
 type Scopes = readonly Values[]
 
 const MAX_AUTOMATIC_STEPS = 100
+
+function accepted(): FilmInteractionResult {
+  return { accepted: true }
+}
+
+function rejected(reason: FilmInteractionRejection): FilmInteractionResult {
+  return { accepted: false, reason }
+}
 
 function matchesRef(left: NodeRef, right: NodeRef): boolean {
   return left.flowId === right.flowId && left.nodeId === right.nodeId
@@ -106,6 +137,10 @@ function windowOpenAt(window: FilmChoiceWindow, timeMs: number): boolean {
   return timeMs >= window.openAtMs && (window.closeAtMs === undefined || timeMs < window.closeAtMs)
 }
 
+function sameIds(left: readonly { id: string }[], right: readonly { id: string }[]): boolean {
+  return left.length === right.length && left.every(({ id }, index) => id === right[index]?.id)
+}
+
 function nextContinuation(edges: readonly FilmEdge[]): FilmEdge | undefined {
   const continuations = edges.filter(({ kind }) => kind === 'continue')
   return continuations.find((edge) => !isFilmFallback(edge)) ?? continuations[0]
@@ -125,9 +160,12 @@ export function createFilmPlayer(
   let ending: string | undefined
   let diagnostic: FilmDiagnostic | undefined
   let options: FilmEdge[] = []
+  let actions: FilmAction[] = []
   let timedWindow: FilmChoiceWindow | undefined
+  let visitAction: FilmAction | undefined
   let pendingChoice: FilmEdge | undefined
-  let isWindowOpen = false
+  let actionUsed = false
+  let mediaTimeMs = 0
 
   function findFlow(flowId: string) {
     return manifest.flows.find(({ id }) => id === flowId)
@@ -159,8 +197,11 @@ export function createFilmPlayer(
         }
       : undefined
     timedWindow = pendingMedia && ending === undefined ? node.choiceWindow : undefined
+    visitAction = pendingMedia && ending === undefined ? node.action : undefined
     pendingChoice = undefined
-    isWindowOpen = false
+    actionUsed = false
+    actions = []
+    mediaTimeMs = 0
     if (pendingMedia && !pendingMedia.mediaRef) diagnostic = { code: 'missingMediaAsset', source: current }
   }
 
@@ -180,6 +221,24 @@ export function createFilmPlayer(
       && ticket.kind === pendingMedia.kind
       && ticket.mediaRef === pendingMedia.mediaRef
       && ticket.ref && matchesRef(ticket.ref, pendingMedia.ref))
+  }
+
+  function availableActionAt(timeMs: number): FilmAction | undefined {
+    if (!current || !visitAction || actionUsed || !windowOpenAt(visitAction, timeMs)) return undefined
+    return ruleMatches(visitAction.rule, scopeFor(current.flowId)) ? visitAction : undefined
+  }
+
+  function refreshInteractiveState(timeMs: number): boolean {
+    mediaTimeMs = timeMs
+    const availableOptions = current && timedWindow && !pendingChoice && windowOpenAt(timedWindow, timeMs)
+      ? availableEdges(current).filter(({ kind }) => kind === 'choice')
+      : []
+    const currentAction = availableActionAt(timeMs)
+    const availableActions = currentAction ? [currentAction] : []
+    const changed = !sameIds(options, availableOptions) || !sameIds(actions, availableActions)
+    options = availableOptions
+    actions = availableActions
+    return changed
   }
 
   function follow(edge: FilmEdge): boolean {
@@ -237,6 +296,8 @@ export function createFilmPlayer(
         globalValues: Object.fromEntries(globalValues),
         flowValues: localValues ? Object.fromEntries(localValues) : {},
         options: structuredClone(options),
+        actions: structuredClone(actions),
+        mediaTimeMs,
         pendingChoice: structuredClone(pendingChoice),
         pendingMedia: pendingMedia && { ...pendingMedia, ref: { ...pendingMedia.ref } },
         ending: pendingMedia ? undefined : ending,
@@ -251,22 +312,19 @@ export function createFilmPlayer(
       return true
     },
     updateMediaTime(ticket, timeMs) {
-      if (!current || !timedWindow || pendingChoice || !ticketMatches(ticket) || !validTime(timeMs)) return false
-      const open = windowOpenAt(timedWindow, timeMs)
-      if (open === isWindowOpen) return false
-      isWindowOpen = open
-      const hadOptions = options.length > 0
-      options = open ? availableEdges(current).filter(({ kind }) => kind === 'choice') : []
-      return hadOptions || options.length > 0
+      if (!current || !pendingMedia || !ticketMatches(ticket) || !validTime(timeMs)) return false
+      return refreshInteractiveState(timeMs)
     },
     chooseMedia(edgeId, ticket, timeMs) {
-      if (!current || !timedWindow || pendingChoice || !ticketMatches(ticket)
-        || !validTime(timeMs) || !windowOpenAt(timedWindow, timeMs)) return false
-      const edge = availableEdges(current).find(({ id, kind }) => id === edgeId && kind === 'choice')
-      if (!edge) return false
-      pendingChoice = edge
-      options = []
-      return true
+      return chooseMediaResult(edgeId, ticket, timeMs).accepted
+    },
+    triggerAction(actionId, ticket, timeMs) {
+      return triggerActionResult(actionId, ticket, timeMs)
+    },
+    dispatch(intent, ticket, timeMs) {
+      return intent.type === 'trigger'
+        ? triggerActionResult(intent.actionId, ticket, timeMs)
+        : chooseMediaResult(intent.edgeId, ticket, timeMs)
     },
     completeMedia(ticket) {
       if (!ticketMatches(ticket)) return false
@@ -274,8 +332,10 @@ export function createFilmPlayer(
       const lockedChoice = pendingChoice
       pendingMedia = undefined
       timedWindow = undefined
+      visitAction = undefined
       pendingChoice = undefined
       options = []
+      actions = []
       if (timed && current) {
         const next = lockedChoice ?? nextContinuation(availableEdges(current))
         if (!next) {
@@ -287,5 +347,32 @@ export function createFilmPlayer(
       advance()
       return true
     },
+  }
+
+  function chooseMediaResult(edgeId: string, ticket: MediaTicket, timeMs: number): FilmInteractionResult {
+    if (!current || !pendingMedia || !ticketMatches(ticket)) return rejected('stale-media')
+    if (!validTime(timeMs)) return rejected('invalid-time')
+    if (pendingChoice) return rejected('choice-locked')
+    if (!timedWindow) return rejected('choice-unavailable')
+    if (!windowOpenAt(timedWindow, timeMs)) return rejected('window-closed')
+    const edge = availableEdges(current).find(({ id, kind }) => id === edgeId && kind === 'choice')
+    if (!edge) return rejected('choice-unavailable')
+    pendingChoice = edge
+    refreshInteractiveState(timeMs)
+    return accepted()
+  }
+
+  function triggerActionResult(actionId: string, ticket: MediaTicket, timeMs: number): FilmInteractionResult {
+    if (!current || !pendingMedia || !ticketMatches(ticket)) return rejected('stale-media')
+    if (!validTime(timeMs)) return rejected('invalid-time')
+    const action = visitAction
+    if (!action || action.id !== actionId) return rejected('action-unavailable')
+    if (actionUsed) return rejected('action-used')
+    if (!windowOpenAt(action, timeMs)) return rejected('window-closed')
+    if (!ruleMatches(action.rule, scopeFor(current.flowId))) return rejected('condition-not-met')
+    applyEffects(action.effects, scopeFor(current.flowId))
+    actionUsed = true
+    refreshInteractiveState(timeMs)
+    return accepted()
   }
 }

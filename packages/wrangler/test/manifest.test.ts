@@ -83,6 +83,22 @@ describe('FilmManifestV1', () => {
     ])
   })
 
+  it('validates an action window and its variable references', () => {
+    const draft = structuredClone(manifest)
+    draft.flows[0]!.nodes[0]!.action = {
+      id: 'pick-key', label: 'Pick key', openAtMs: 400, closeAtMs: 800,
+      rule: { mode: 'all', checks: [{ variableId: 'missing', operator: 'eq', value: true }] },
+      effects: [{ variableId: 'key', operation: 'set', value: true }],
+    }
+    expect(validateFilmRelease(parseFilmManifest(draft))).toEqual([
+      { code: 'unknownVariable', path: ['flows', 0, 'nodes', 0, 'action', 'rule', 'checks', 0, 'variableId'] },
+    ])
+    draft.flows[0]!.nodes[0]!.ending = 'Ended'
+    expect(validateFilmRelease(parseFilmManifest(draft))).toContainEqual({
+      code: 'invalidAction', path: ['flows', 0, 'nodes', 0, 'action'],
+    })
+  })
+
   it('uses the declared source scope when diagnosing a misplaced edge', () => {
     const draft = structuredClone(manifest)
     const [source, target] = draft.flows

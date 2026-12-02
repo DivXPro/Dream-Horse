@@ -4,7 +4,7 @@ import { createId, INTERACTIVE_SCRIPT_ID, isInteractiveFallback, matchesNodeRef,
 import type { InteractiveEdge, InteractiveNodePatch, NodeRef } from '@dreamloom/script-core'
 import { useScriptProjection } from '@dreamloom/script-react'
 import { createFilmPlayer } from '@dreamloom/wrangler'
-import type { FilmPlayer, FilmPlayerSnapshot, MediaTicket, VisitToken } from '@dreamloom/wrangler'
+import type { FilmInteractionResult, FilmPlayer, FilmPlayerSnapshot, MediaTicket, VisitToken } from '@dreamloom/wrangler'
 import type { NodeSelectionChange } from '@xyflow/react'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
@@ -299,6 +299,14 @@ export function InteractiveProjectView() {
     return chosen
   }
 
+  function triggerAction(actionId: string, ticket: MediaTicket, timeMs: number): FilmInteractionResult {
+    const run = activeRun.current
+    if (!run) return { accepted: false, reason: 'stale-media' }
+    const result = run.triggerAction(actionId, ticket, timeMs)
+    if (result.accepted) refreshPlay(run)
+    return result
+  }
+
   const updateNode = (nodeId: string, patch: InteractiveNodePatch) =>
     perform(() => session.updateInteractiveNode({ flowId: flow.id, nodeId }, patch))
 
@@ -340,7 +348,7 @@ export function InteractiveProjectView() {
         {currentFilmNode?.media && view && (
           <div className="absolute inset-0 z-10 bg-black pb-16">
             <InteractivePlayStage view={view} node={currentFilmNode} onCompleteMedia={completeMedia}
-              onMediaTime={mediaTime} onChooseMedia={chooseMedia} />
+              onMediaTime={mediaTime} onChooseMedia={chooseMedia} onTriggerAction={triggerAction} />
           </div>
         )}
         <Toolbar tab={selection?.type === 'variables' ? 'variables' : undefined} running={Boolean(playback)}

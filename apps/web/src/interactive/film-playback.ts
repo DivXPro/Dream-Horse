@@ -1,5 +1,5 @@
-import type { InteractiveProject, SceneId, ScriptNode } from '@dreamloom/script-core'
-import type { FilmEffect, FilmManifestV1, FilmNode, FilmVariable, NodeRef } from '@dreamloom/wrangler'
+import type { InteractiveAction, InteractiveProject, SceneId, ScriptNode } from '@dreamloom/script-core'
+import type { FilmAction, FilmEffect, FilmManifestV1, FilmNode, FilmVariable, NodeRef } from '@dreamloom/wrangler'
 
 function copyRef({ flowId, nodeId }: NodeRef): NodeRef {
   return { flowId, nodeId }
@@ -16,6 +16,22 @@ function copyEffects(effects: FilmEffect[]): FilmEffect[] {
   return effects.map(({ variableId, operation, value }) => ({ variableId, operation, value }))
 }
 
+function copyAction(action: InteractiveAction): FilmAction {
+  return {
+    id: action.id,
+    label: action.label,
+    openAtMs: action.openAtMs,
+    ...(action.closeAtMs !== undefined && { closeAtMs: action.closeAtMs }),
+    ...(action.rule && {
+      rule: {
+        mode: action.rule.mode,
+        checks: action.rule.checks.map(({ variableId, operator, value }) => ({ variableId, operator, value })),
+      },
+    }),
+    effects: copyEffects(action.effects),
+  }
+}
+
 export function toFilmManifest(project: InteractiveProject): FilmManifestV1 {
   return {
     schemaVersion: 1,
@@ -25,7 +41,7 @@ export function toFilmManifest(project: InteractiveProject): FilmManifestV1 {
       id,
       name,
       variables: variables.map(copyVariable),
-      nodes: nodes.map(({ id, name, prompt, choiceStyle, ending, media, choiceWindow, effects }): FilmNode => ({
+      nodes: nodes.map(({ id, name, prompt, choiceStyle, ending, media, choiceWindow, action, effects }): FilmNode => ({
         id,
         name,
         ...(prompt !== undefined && { prompt }),
@@ -33,6 +49,7 @@ export function toFilmManifest(project: InteractiveProject): FilmManifestV1 {
         ...(ending !== undefined && { ending }),
         ...(media && { media: { kind: media.kind, ...(media.assetId && { ref: media.assetId }) } }),
         ...(choiceWindow && { choiceWindow: { openAtMs: choiceWindow.openAtMs, closeAtMs: choiceWindow.closeAtMs } }),
+        ...(action && { action: copyAction(action) }),
         ...(effects && { effects: copyEffects(effects) }),
       })),
       edges: edges.map(({ id, from, to, kind, label, order, rule, effects }) => ({

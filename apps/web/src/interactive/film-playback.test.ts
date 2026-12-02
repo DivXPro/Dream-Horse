@@ -25,6 +25,11 @@ function draft(): InteractiveProject {
           choiceStyle: 'cards',
           media: { kind: 'video', assetId: 'door-asset' },
           choiceWindow: { openAtMs: 500, closeAtMs: 1500 },
+          action: {
+            id: 'pick-key', label: 'Pick up key', openAtMs: 100, closeAtMs: 350,
+            rule: { mode: 'all', checks: [{ variableId: 'key', operator: 'eq', value: false }] },
+            effects: [{ variableId: 'key', operation: 'set', value: true }],
+          },
           effects: [{ variableId: 'visits', operation: 'add', value: 1 }],
         }],
         edges: [{
@@ -53,6 +58,11 @@ describe('film playback from an interactive draft', () => {
     expect(flow.nodes[0]).toEqual({
       id: 'door', name: 'Door', prompt: 'What next?', choiceStyle: 'cards',
       media: { kind: 'video', ref: 'door-asset' }, choiceWindow: { openAtMs: 500, closeAtMs: 1500 },
+      action: {
+        id: 'pick-key', label: 'Pick up key', openAtMs: 100, closeAtMs: 350,
+        rule: { mode: 'all', checks: [{ variableId: 'key', operator: 'eq', value: false }] },
+        effects: [{ variableId: 'key', operation: 'set', value: true }],
+      },
       effects: [{ variableId: 'visits', operation: 'add', value: 1 }],
     })
     expect(manifest.flows[1]!.nodes[0]).toEqual({ id: 'end', name: 'End', ending: 'Left' })

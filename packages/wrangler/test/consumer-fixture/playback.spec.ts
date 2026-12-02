@@ -118,7 +118,13 @@ test('draws the incoming call on canvas while keeping accessible HTML actions', 
     return context.getImageData(Math.floor(target.width / 2), Math.floor(target.height / 2), 1, 1).data[3]
   })).toBeGreaterThan(200)
 
-  await callOptions.getByRole('button', { name: '接听' }).click()
+  const answer = callOptions.getByRole('button', { name: '接听' })
+  await answer.focus()
+  const video = page.getByTestId('visit-video')
+  const focusedAt = await video.evaluate((element: HTMLVideoElement) => element.currentTime)
+  await expect.poll(() => video.evaluate((element: HTMLVideoElement) => element.currentTime)).toBeGreaterThan(focusedAt + 0.35)
+  await expect(answer).toBeFocused()
+  await answer.press('Enter')
   await expect(screen.getByRole('status')).toHaveText('已选择接听')
   await expect(screen.getByTestId('ending')).toHaveText('喂，别上楼。')
 })
@@ -136,6 +142,26 @@ test('can switch the incoming call back to the HTML renderer', async ({ page }) 
   await expect(screen.getByTestId('call-canvas')).toHaveCount(0)
   await expect(screen.getByRole('group', { name: '来电选项' }).locator('.incoming-call-card')).toBeVisible()
   await expect(screen.getByRole('heading', { name: '林遥' })).toBeVisible()
+})
+
+test('an in-video action updates a variable before the clip ends', async ({ page }) => {
+  await page.goto('/?station=corridor')
+  await page.getByLabel('起播节点').selectOption({ label: '大厅 / 拾取钥匙' })
+  await page.getByRole('button', { name: '从此处试播' }).click()
+
+  const screen = page.getByTestId('film-screen')
+  const pickKey = screen.getByRole('button', { name: '捡起钥匙' })
+  await expect(pickKey).toBeVisible()
+  await expect(page.getByTestId('has-key')).toHaveText('false')
+  await pickKey.click()
+
+  await expect(page.getByTestId('has-key')).toHaveText('true')
+  await expect(page.getByTestId('current-node')).toHaveText('pickup')
+  await expect(page.getByTestId('visit-video')).toHaveJSProperty('ended', false)
+  await expect(trailEntries(page)).toHaveText(['lobby:pickup'])
+
+  await expect(page.getByTestId('current-node')).toHaveText('hall')
+  await expect(screen.getByRole('button', { name: '打开储物柜' })).toBeEnabled()
 })
 
 test('starting at the hall uses the initial global value', async ({ page }) => {

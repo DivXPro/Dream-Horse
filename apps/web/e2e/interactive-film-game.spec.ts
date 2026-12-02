@@ -944,3 +944,70 @@ test('configures in-video choices, commits at video end and starts a fresh trial
   await expect(trail.getByRole('heading')).toHaveText(['仓库入口'])
   await expect(keyValue).toHaveText('否')
 })
+
+test('authors a timed variable action and applies it once during Play', async ({ page, request, baseURL }) => {
+  const { dramaId, store } = await saveGraph(request, baseURL, '末班渡轮 · 片中动作验收', '旧仓库', (session) => {
+    const warehouse = session.getInteractiveProject()!.flows[0]!
+    const pickup = ref(warehouse, addNode(session, warehouse, '拾取钥匙', '林萧看见一把钥匙。', { media: { kind: 'video' } }))
+    const exit = ref(warehouse, addNode(session, warehouse, '离开仓库', '她推门离开。', { ending: '离开仓库' }))
+    session.setInteractiveEntry(pickup)
+    session.upsertInteractiveVariable(null, { id: 'key', name: '有钥匙', type: 'boolean', initial: false })
+    addEdge(session, pickup, exit, '继续', 0, { kind: 'continue' })
+  })
+
+  await page.addInitScript(() => localStorage.setItem('dreamloom-language', 'zh-CN'))
+  await page.goto(`/#/dramas/${dramaId}/script`)
+  const pickupNode = page.getByRole('navigation', { name: '场次节点' }).getByRole('button', { name: /拾取钥匙/ })
+  await pickupNode.click()
+  const inspector = page.getByRole('complementary', { name: '节点属性' })
+  await inspector.getByLabel('上传视频').setInputFiles(videoFile('steelblue'))
+  await expect(inspector.getByRole('button', { name: '播放视频' })).toBeVisible()
+  await inspector.getByRole('button', { name: '添加片中动作' }).click()
+  const name = inspector.getByRole('textbox', { name: '动作名称' })
+  await name.fill('捡起钥匙')
+  await name.press('Enter')
+  const open = inspector.getByRole('spinbutton', { name: '可触发时间（秒）' })
+  await open.fill('0.75')
+  await open.press('Enter')
+  const close = inspector.getByRole('spinbutton', { name: '关闭时间（秒，可留空）' })
+  await close.fill('2.25')
+  await close.press('Enter')
+  await inspector.getByRole('button', { name: '添加条件' }).click()
+  const effects = inspector.getByRole('region', { name: '触发后更新' })
+  await effects.getByRole('button', { name: '添加变量更新' }).click()
+  await effects.getByRole('combobox', { name: '更新 1 的值' }).click()
+  await page.getByRole('option', { name: '是' }).click()
+
+  await expect.poll(async () => (await restoreDrama(store, dramaId)).getInteractiveProject()?.flows[0]?.nodes[0]?.action)
+    .toMatchObject({
+      label: '捡起钥匙', openAtMs: 750, closeAtMs: 2250,
+      rule: { mode: 'all', checks: [{ variableId: 'key', operator: 'eq', value: false }] },
+      effects: [{ variableId: 'key', operation: 'set', value: true }],
+    })
+  await page.reload()
+  await pickupNode.click()
+  await expect(name).toHaveValue('捡起钥匙')
+
+  await page.getByRole('toolbar', { name: '剧情流程' }).getByRole('button', { name: 'Play' }).click()
+  const play = page.getByRole('complementary', { name: 'Play' })
+  const keyValue = play.getByText('有钥匙', { exact: true }).locator('..').locator('dd')
+  const trail = play.getByRole('list', { name: '已访问场次' })
+  const stage = page.getByRole('region', { name: '拾取钥匙' })
+  const video = stage.locator('video')
+  const action = stage.getByRole('button', { name: '捡起钥匙' })
+  await video.evaluate(async (element: HTMLVideoElement) => {
+    if (!element.readyState) await new Promise<void>((resolve) => element.addEventListener('loadedmetadata', () => resolve(), { once: true }))
+    element.pause()
+    element.currentTime = 0.1
+  })
+  await expect(action).toHaveCount(0)
+  await video.evaluate((element: HTMLVideoElement) => { element.currentTime = 1.25 })
+  await expect(keyValue).toHaveText('否')
+  await action.click()
+  await expect(keyValue).toHaveText('是')
+  await expect(action).toHaveCount(0)
+  await expect(video).toHaveJSProperty('ended', false)
+  await expect(trail.getByRole('heading')).toHaveText(['拾取钥匙'])
+  await video.evaluate((element: HTMLVideoElement) => element.play())
+  await expect(play.getByRole('status')).toContainText('离开仓库')
+})

@@ -45,6 +45,26 @@ export const InteractiveChoiceWindowSchema = z.object({
 )
 export type InteractiveChoiceWindow = z.infer<typeof InteractiveChoiceWindowSchema>
 
+export const InteractiveActionSchema = z.object({
+  id: interactiveId,
+  label: z.string().min(1),
+  openAtMs: z.number().int().nonnegative(),
+  closeAtMs: z.number().int().positive().optional(),
+  rule: InteractiveRuleSchema.optional(),
+  effects: z.array(InteractiveEffectSchema),
+}).refine(
+  ({ openAtMs, closeAtMs }) => closeAtMs === undefined || closeAtMs > openAtMs,
+  { message: 'closeAtMs must be greater than openAtMs', path: ['closeAtMs'] },
+).transform((parsed): typeof parsed => {
+  const { closeAtMs, rule, ...action } = parsed
+  return {
+    ...action,
+    ...(closeAtMs !== undefined && { closeAtMs }),
+    ...(rule !== undefined && { rule }),
+  }
+})
+export type InteractiveAction = z.infer<typeof InteractiveActionSchema>
+
 const interactiveNodeFields = z.object({
   id: interactiveId,
   name: z.string(),
@@ -56,6 +76,7 @@ const interactiveNodeFields = z.object({
   ending: z.string().optional(),
   media: z.object({ kind: z.literal('video'), assetId: interactiveId.optional() }).optional(),
   choiceWindow: InteractiveChoiceWindowSchema.optional(),
+  action: InteractiveActionSchema.optional(),
   borderColor: z.string().regex(/^#[0-9a-fA-F]{6}$/).optional(),
 })
 export type InteractiveNode = z.infer<typeof interactiveNodeFields> & { sceneId: SceneId }
