@@ -1,5 +1,6 @@
 import { useId, useState, type ReactNode } from 'react'
-import { CaretDown, DotsThree, PlugsConnected, Plus } from '@phosphor-icons/react'
+import { CaretDown, DotsThree, Plus } from '@phosphor-icons/react'
+import { ProviderLogo } from '@/components/ProviderLogo.js'
 import { SecretInput } from '@/components/SecretInput.js'
 import {
   AlertDialog,
@@ -46,24 +47,6 @@ const customProtocolLabels = {
   anthropic: 'settings.providers.customAnthropic',
 } as const
 const customProtocols = ['openai', 'anthropic'] as const
-const providerLogos = new Map([
-  ['deepseek', 'deepseek'],
-  ['openai', 'openai'],
-  ['anthropic', 'anthropic'],
-  ['kimi', 'kimi'],
-  ['opencode-go', 'opencode'],
-  ['magpie', 'magpie'],
-  ['seedream', 'volcengine'],
-  ['seedance', 'volcengine'],
-  ['volcengine', 'volcengine'],
-  ['imagen', 'gemini'],
-  ['veo', 'gemini'],
-  ['google', 'gemini'],
-  ['kling', 'kling'],
-  ['kling-video', 'kling'],
-  ['minimax', 'minimax'],
-  ['minimax-video', 'minimax'],
-])
 
 function newCustomProviderId() {
   // Web Crypto's randomUUID is limited to secure browser contexts.
@@ -110,20 +93,6 @@ function providerStatus(provider: ProviderSettingsView, local: DraftProvider) {
   if (!local.enabled) return 'disabled'
   if (provider.effectiveEnabled) return 'enabled'
   return provider.hasKey ? 'keyConfigured' : 'unconfigured'
-}
-
-function ProviderLogo({ id, className }: { id: string; className?: string }) {
-  const logo = providerLogos.get(id)
-  const src = id === 'higgsfield' ? '/magnific-icons/icons/higgsfield.svg' : logo && `/provider-icons/${logo}.svg`
-  const size = cn('size-4 shrink-0', className)
-  return src ? (
-    <img
-      src={src}
-      alt=""
-      draggable={false}
-      className={cn(size, 'object-contain [color-scheme:light] dark:[color-scheme:dark]')}
-    />
-  ) : <PlugsConnected aria-hidden="true" className={size} />
 }
 
 function PreferenceRow({ label, description, children }: {

@@ -1,6 +1,6 @@
 import { useCallback, useRef, useState } from 'react'
 import type { Shot } from '@dreamloom/script-core'
-import { CircleNotch, FilmSlate as Clapperboard, ImageBroken as ImageOff, ImageSquare as ImagePlus, UploadSimple as ImageUp, DotsThree as MoreHorizontal, PaintBrush, SlidersHorizontal as Settings2, Sparkle as Sparkles, Trash as Trash2 } from '@phosphor-icons/react'
+import { CircleNotch, FilmSlate as Clapperboard, ImageBroken as ImageOff, ImageSquare as ImagePlus, UploadSimple as ImageUp, DotsThree as MoreHorizontal, PaintBrush, PencilSimple, SlidersHorizontal as Settings2, Sparkle as Sparkles, Trash as Trash2 } from '@phosphor-icons/react'
 import { useTranslation } from '@/i18n/index.js'
 import { cn } from '@/lib/utils'
 import {
@@ -24,6 +24,7 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
+import { openAgentPanel } from '../agent/prompt-request.js'
 import { ImageArea } from './ImageArea.js'
 import { ImageGenerationOverlay } from './ImageGenerationOverlay.js'
 import { shotSettingLabel } from './shot-settings-labels.js'
@@ -65,6 +66,8 @@ export type CanvasShotCardProps = {
   imageUrl: string | null
   /** Jump-target highlight (located from the board or the shot table). */
   highlighted?: boolean
+  /** Show the shot description, camera tags, and more menu. */
+  showText?: boolean
   /** Commit the full updated shot (description, camera settings, 移除图片). */
   onUpdate(next: Shot): void
   onDelete(): void
@@ -83,6 +86,7 @@ export function CanvasShotCard({
   number,
   imageUrl,
   highlighted = false,
+  showText = true,
   onUpdate,
   onDelete,
   onUpload,
@@ -90,7 +94,7 @@ export function CanvasShotCard({
   imageGen,
   videoGen,
 }: CanvasShotCardProps) {
-  const { entityStore, assetStore } = useAppRuntime()
+  const { dramaId, entityStore, assetStore } = useAppRuntime()
   const { t } = useTranslation()
   const fileInputRef = useRef<HTMLInputElement>(null)
   const [confirmOpen, setConfirmOpen] = useState(false)
@@ -128,6 +132,25 @@ export function CanvasShotCard({
     const next = { ...shot }
     delete next.assetId
     onUpdate(next)
+  }
+
+  const requestRewrite = () => {
+    openAgentPanel({
+      type: 'data-resource-ref',
+      data: {
+        role: 'context',
+        groupId: shot.id,
+        ref: {
+          v: 1,
+          kind: 'shot',
+          id: shot.id,
+          dramaId,
+          episodeId: shot.episodeId,
+          sceneId: shot.sceneId,
+          snapshot: { label: t('agent.resources.shotLabel', { order: shot.order + 1 }) },
+        },
+      },
+    })
   }
 
   return (
@@ -243,31 +266,33 @@ export function CanvasShotCard({
           />
         )}
 
-        <div
-          data-testid="shot-body-container"
-          className="min-w-0 overflow-hidden rounded-xl border border-input bg-background/40 focus-within:border-ring"
-        >
-          {tags.length > 0 && (
-            <div className="flex flex-wrap items-center gap-1.5 px-2.5 pt-2">
-              {tags.map((tag) => (
-                <Badge key={tag.key} variant="secondary">
-                  {shotSettingLabel(tag.key, tag.value, t)}
-                </Badge>
-              ))}
-            </div>
-          )}
+        {showText && (
           <div
-            data-shot-description-scroll=""
-            className="nodrag h-28 cursor-text touch-pan-y overflow-y-auto overscroll-contain select-text [&>div]:h-full"
+            data-testid="shot-body-container"
+            className="min-w-0 overflow-hidden rounded-xl border border-input bg-background/40 focus-within:border-ring"
           >
-            <ShotDescriptionEditor
-              description={shot.description}
-              mentions={shot.mentions ?? []}
-              dictionary={entityStore}
-              onCommit={commitDescription}
-            />
+            {tags.length > 0 && (
+              <div className="flex flex-wrap items-center gap-1.5 px-2.5 pt-2">
+                {tags.map((tag) => (
+                  <Badge key={tag.key} variant="secondary">
+                    {shotSettingLabel(tag.key, tag.value, t)}
+                  </Badge>
+                ))}
+              </div>
+            )}
+            <div
+              data-shot-description-scroll=""
+              className="nodrag h-28 cursor-text touch-pan-y overflow-y-auto overscroll-contain select-text [&>div]:h-full"
+            >
+              <ShotDescriptionEditor
+                description={shot.description}
+                mentions={shot.mentions ?? []}
+                dictionary={entityStore}
+                onCommit={commitDescription}
+              />
+            </div>
           </div>
-        </div>
+        )}
 
         {videoState?.videoAssetId && (
           <div className="nodrag min-w-0 cursor-auto select-text">
@@ -322,36 +347,42 @@ export function CanvasShotCard({
             />
             <TooltipContent>{t(imageGen ? 'production.nodes.generateImage' : 'storyboard.card.genComing')}</TooltipContent>
           </Tooltip>
-          <DropdownMenu>
-            <DropdownMenuTrigger
-              render={<Button variant="outline" size="sm" className="w-7 px-0" aria-label={t('storyboard.card.more')} />}
-            >
-              <MoreHorizontal weight="bold" />
-            </DropdownMenuTrigger>
-            <DropdownMenuContent align="end" className="w-max">
-              <DropdownMenuItem onClick={() => fileInputRef.current?.click()}>
-                <ImageUp />
-                {t('storyboard.card.uploadImage')}
-              </DropdownMenuItem>
-              {shot.assetId && (
-                <DropdownMenuItem onClick={removeImage}>
-                  <ImageOff />
-                  {t('storyboard.card.removeImage')}
+          {showText && (
+            <DropdownMenu>
+              <DropdownMenuTrigger
+                render={<Button variant="outline" size="sm" className="w-7 px-0" aria-label={t('storyboard.card.more')} />}
+              >
+                <MoreHorizontal weight="bold" />
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end" className="w-max">
+                <DropdownMenuItem onClick={requestRewrite}>
+                  <PencilSimple />
+                  {t('storyboard.card.rewriteWithAi')}
                 </DropdownMenuItem>
-              )}
-              {videoGen && (
-                <DropdownMenuItem onClick={() => setVideoOpen(true)}>
-                  <Clapperboard />
-                  {t('media.videoGen.title')}
+                <DropdownMenuItem onClick={() => fileInputRef.current?.click()}>
+                  <ImageUp />
+                  {t('storyboard.card.uploadImage')}
                 </DropdownMenuItem>
-              )}
-              <DropdownMenuSeparator />
-              <DropdownMenuItem className="text-destructive focus:text-destructive focus:**:text-destructive" onClick={() => setConfirmOpen(true)}>
-                <Trash2 />
-                {t('storyboard.card.deleteCard')}
-              </DropdownMenuItem>
-            </DropdownMenuContent>
-          </DropdownMenu>
+                {shot.assetId && (
+                  <DropdownMenuItem onClick={removeImage}>
+                    <ImageOff />
+                    {t('storyboard.card.removeImage')}
+                  </DropdownMenuItem>
+                )}
+                {videoGen && (
+                  <DropdownMenuItem onClick={() => setVideoOpen(true)}>
+                    <Clapperboard />
+                    {t('media.videoGen.title')}
+                  </DropdownMenuItem>
+                )}
+                <DropdownMenuSeparator />
+                <DropdownMenuItem className="text-destructive focus:text-destructive focus:**:text-destructive" onClick={() => setConfirmOpen(true)}>
+                  <Trash2 />
+                  {t('storyboard.card.deleteCard')}
+                </DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
+          )}
         </div>
       </div>
 

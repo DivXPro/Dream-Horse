@@ -2,6 +2,7 @@ import { useId } from 'react'
 import { CaretDown } from '@phosphor-icons/react'
 import type { ImageModelSelection } from '@dreamloom/script-core'
 import { useTranslation } from '@/i18n'
+import { ProviderLogo } from '@/components/ProviderLogo.js'
 import { Button } from '@/components/ui/button'
 import {
   DropdownMenu,
@@ -53,14 +54,6 @@ export function ImageModelControl({
     const providerOptions = options.filter((option) => option.provider.id === provider.id)
     return providerOptions.length > 0 ? [{ provider, options: providerOptions }] : []
   })
-  const selectedLabel = resolved.available
-    ? resolved.model?.label ?? t('production.shootSettings.providerDefaultModel')
-    : t('agent.chat.chooseModel')
-  const providerName = resolved.provider ? providerLabel(resolved.provider) : selection?.provider
-  const title = [providerName, resolved.available ? selectedLabel : resolved.modelId]
-    .filter(Boolean)
-    .join(' · ')
-
   return (
     <span className={cn('inline-flex min-w-0 max-w-44 flex-col items-start gap-1', className)}>
       <DropdownMenu>
@@ -72,12 +65,12 @@ export function ImageModelControl({
               size="sm"
               disabled={disabled || options.length === 0}
               aria-label={t('agent.chat.chooseModel')}
+              aria-description={resolved.available ? resolved.model?.label ?? resolved.modelId ?? undefined : undefined}
               aria-describedby={unavailable ? warningId : undefined}
               aria-invalid={unavailable || undefined}
-              title={title || selectedLabel}
               data-testid={testId}
               className={cn(
-                'h-7 max-w-full gap-1.5 rounded-full border px-2.5 text-[12px] font-medium',
+                'h-7 gap-1 rounded-full border px-2',
                 unavailable
                   ? 'border-destructive/45 text-destructive'
                   : 'border-border/55 bg-background/45 text-muted-foreground hover:bg-muted! hover:text-foreground!',
@@ -85,15 +78,15 @@ export function ImageModelControl({
             />
           }
         >
-          <span className="truncate">{selectedLabel}</span>
-          <CaretDown className="size-3.5 shrink-0 opacity-60" />
+          <ProviderLogo id={resolved.provider?.id ?? selection?.provider} />
+          <CaretDown aria-hidden="true" className="size-3 opacity-60" />
         </DropdownMenuTrigger>
         <DropdownMenuContent
           align="start"
           sideOffset={8}
           collisionBoundary={collisionBoundary ?? undefined}
           collisionPadding={8}
-          className="w-64"
+          className="w-64 max-w-(--available-width)"
         >
           <DropdownMenuRadioGroup
             value={resolved.value ?? ''}
@@ -113,8 +106,9 @@ export function ImageModelControl({
                     closeOnClick
                     className="gap-2 text-xs"
                   >
-                    <span className="min-w-0 flex-1 truncate font-medium">
-                      {option.model?.label ?? t('production.shootSettings.providerDefaultModel')}
+                    <ProviderLogo id={provider.id} />
+                    <span className="min-w-0 flex-1 font-medium [overflow-wrap:anywhere]">
+                      {option.model?.label ?? option.modelId}
                     </span>
                   </DropdownMenuRadioItem>
                 ))}

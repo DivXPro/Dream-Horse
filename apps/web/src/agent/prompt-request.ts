@@ -43,7 +43,6 @@ export function requestAgentPrompt(prompt: string | AgentPromptRequest) {
   window.dispatchEvent(new CustomEvent(AGENT_PROMPT_EVENT, { detail: prompt }))
 }
 
-/** 打开 Agent 面板但不预填/发送消息。 */
-export function openAgentPanel() {
-  window.dispatchEvent(new Event(AGENT_OPEN_EVENT))
+export function openAgentPanel(draftReference?: DramaResourceRefPart) {
+  window.dispatchEvent(new CustomEvent(AGENT_OPEN_EVENT, { detail: draftReference }))
 }

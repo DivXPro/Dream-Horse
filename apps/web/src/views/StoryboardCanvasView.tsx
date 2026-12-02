@@ -1,11 +1,12 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { toast } from 'sonner'
-import { CaretLeft as ChevronLeft, CaretRight as ChevronRight, SquaresFour as LayoutGrid, Plus } from '@phosphor-icons/react'
+import { CaretLeft as ChevronLeft, CaretRight as ChevronRight, Eye, EyeSlash, SquaresFour as LayoutGrid, Plus } from '@phosphor-icons/react'
 import { createId } from '@dreamloom/script-core'
 import type { EpisodeId, SceneId, Shot, ShotId } from '@dreamloom/script-core'
 import { useScriptProjection, timeOfDayLabel, useScriptLanguage } from '@dreamloom/script-react'
 import { Button } from '@/components/ui/button'
 import { IconTooltipButton } from '@/components/ui/icon-tooltip'
+import { IconSwap } from '@/components/ui/icon-swap'
 import { useTranslation } from '@/i18n/index.js'
 import { UiError } from '@/i18n/ui-error.js'
 import { useAppRuntime } from '../runtime.js'
@@ -111,6 +112,7 @@ export function StoryboardCanvasView({
   )
 
   const [viewport, setViewport] = useState<Viewport>({ panX: 0, panY: 0, zoom: 1 })
+  const [showShotText, setShowShotText] = useState(true)
   const [dragPos, setDragPos] = useState<{ shotId: ShotId; x: number; y: number } | null>(null)
   const [shotAnchors, setShotAnchors] = useState(() => new Map<string, typeof DEFAULT_ANCHOR>())
   const [inpaintTarget, setInpaintTarget] = useState<{ shotId: ShotId; assetId: string } | null>(null)
@@ -409,6 +411,18 @@ export function StoryboardCanvasView({
           <StoryboardSketchSwitch sceneId={scene.sceneId} iconOnly />
           <SceneScriptDialog scene={scene} previousScene={projection.scenes[projection.scenes.indexOf(scene) - 1] ?? null} />
           <IconTooltipButton
+            label={showShotText ? t('storyboard.canvas.textShown') : t('storyboard.canvas.textHidden')}
+            tooltip={showShotText ? t('storyboard.canvas.hideText') : t('storyboard.canvas.showText')}
+            side="bottom"
+            variant="outline"
+            size="icon-lg"
+            aria-pressed={showShotText}
+            data-testid="canvas-toggle-text"
+            onClick={() => setShowShotText((visible) => !visible)}
+          >
+            <IconSwap state={showShotText ? 'a' : 'b'} iconA={<Eye />} iconB={<EyeSlash />} />
+          </IconTooltipButton>
+          <IconTooltipButton
             label={t('storyboard.canvas.resetCanvas')}
             side="bottom"
             variant="outline"
@@ -518,6 +532,7 @@ export function StoryboardCanvasView({
                     number={canvasNumber(index)}
                     imageUrl={shot.assetId ? assetStore.url(shot.assetId) : null}
                     highlighted={shot.id === focusShotId}
+                    showText={showShotText}
                     onUpdate={(next) => session.upsertShot(next)}
                     onDelete={() => session.deleteShot(shot.id)}
                     onUpload={async (file) => {

@@ -2,7 +2,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import { createUIMessageStreamResponse } from 'ai'
-import type { UIMessageChunk } from 'ai'
+import type { UIMessage, UIMessageChunk } from 'ai'
 import { toast } from 'sonner'
 import { initI18n } from '../i18n/index.js'
 import { PiChat } from './PiChat.js'
@@ -11,6 +11,8 @@ import type { AppRuntime } from '../runtime.js'
 import type { AgentSessionDto } from './api.js'
 import { openAgentPanel, requestAgentPrompt } from './prompt-request.js'
 import { WritingStartView } from '../views/WritingStartView.js'
+import { CanvasShotCard } from '../components/CanvasShotCard.js'
+import { createTestRuntime } from '../../test/helpers.js'
 
 vi.mock('sonner', () => ({
   toast: { error: vi.fn(), success: vi.fn(), info: vi.fn() },
@@ -119,6 +121,84 @@ describe('PiChat', () => {
 
     expect(await screen.findByTestId('pi-panel')).toBeInTheDocument()
     expect(fetchFn.mock.calls.some(([input]) => String(input).includes('/chat'))).toBe(false)
+  })
+
+  test('AI 改写把镜头引用放进 Agent 草稿，手动发送时才提交', async () => {
+    const session = makeSession('s-rewrite', '分镜', Date.now())
+    const fallback = chatFetch([session])
+    const chatBodies: { messages: UIMessage[] }[] = []
+    const fetchFn: typeof fetch = async (input, init) => {
+      if (String(input).endsWith('/agent/chat')) {
+        chatBodies.push(JSON.parse(String(init?.body)))
+        return sseResponse([{ type: 'start', messageId: 'a-rewrite' }, { type: 'finish', finishReason: 'stop' }])
+      }
+      return fallback(input)
+    }
+    const runtime = {
+      ...createTestRuntime(),
+      dramaId: 'dreamloom',
+      agent: { baseUrl: '/api', dramaId: 'dreamloom', fetchFn },
+    }
+    const scene = runtime.session.getSceneProjection(runtime.entityStore, 'scene_001')!
+    const shot = {
+      id: 'shot_rewrite',
+      episodeId: scene.episodeId,
+      sceneId: scene.sceneId,
+      description: '她推开门。',
+      order: 0,
+      createdAt: 1,
+    }
+    runtime.session.upsertShot(shot)
+
+    render(<AppRuntimeContext.Provider value={runtime}>
+      <CanvasShotCard
+        shot={shot}
+        number="01"
+        imageUrl={null}
+        onUpdate={vi.fn()}
+        onDelete={vi.fn()}
+        onUpload={vi.fn()}
+        onDragStart={vi.fn()}
+      />
+      <PiChat />
+    </AppRuntimeContext.Provider>)
+
+    const user = userEvent.setup()
+    const openRewrite = async () => {
+      await user.click(screen.getByRole('button', { name: '更多' }))
+      await user.click(await screen.findByRole('menuitem', { name: 'AI 改写' }))
+    }
+    await openRewrite()
+    const composer = within(await screen.findByTestId('pi-composer'))
+    const input = composer.getByRole('textbox')
+    const send = composer.getByRole('button', { name: '发送' })
+    expect(await composer.findByRole('button', { name: '镜头 1' })).toBeVisible()
+    expect(input).toHaveFocus()
+    expect(input).toHaveValue('')
+    expect(send).toBeDisabled()
+    expect(chatBodies).toHaveLength(0)
+
+    await user.type(input, '让她推门前先停顿一下。')
+    await user.click(composer.getByRole('button', { name: '移除 镜头 1' }))
+    expect(composer.queryByTestId('dl-resource-tag')).toBeNull()
+    await openRewrite()
+    expect(input).toHaveValue('让她推门前先停顿一下。')
+    expect(input).toHaveFocus()
+    expect(chatBodies).toHaveLength(0)
+
+    await user.click(send)
+    await waitFor(() => expect(chatBodies).toHaveLength(1))
+    expect(chatBodies[0]?.messages.at(-1)).toMatchObject({
+      role: 'user',
+      parts: [
+        { type: 'text', text: '让她推门前先停顿一下。' },
+        {
+          type: 'data-resource-ref',
+          data: { role: 'context', ref: { kind: 'shot', id: shot.id, episodeId: shot.episodeId, sceneId: shot.sceneId } },
+        },
+      ],
+    })
+    expect(composer.queryByTestId('dl-resource-tag')).toBeNull()
   })
 
   test('the count button expands and collapses its own live queue without opening chat', async () => {

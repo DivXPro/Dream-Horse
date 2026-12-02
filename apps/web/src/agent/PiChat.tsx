@@ -1,6 +1,7 @@
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react'
 import { createPortal } from 'react-dom'
 import { ClockCounterClockwise as History, ChatCircleDots as MessageSquarePlus, Minus, X } from '@phosphor-icons/react'
+import { parseDramaResourceRefPart, type DramaResourceRefPart } from '@dreamloom/script-core'
 import { cn } from '@/lib/utils'
 import { Button } from '../components/ui/button.js'
 import { IconSwap } from '../components/ui/icon-swap.js'
@@ -48,9 +49,15 @@ export function PiChat() {
   const [providerCatalog, setProviderCatalog] = useState<AgentProviderCatalog | null>(null)
   const configured = providerCatalog?.providers.some(({ capabilities }) => capabilities.models.length > 0)
   const [pendingPrompt, setPendingPrompt] = useState<AgentPromptRequest | null>(null)
+  const [draftReference, setDraftReference] = useState<{
+    panelKey: number
+    dramaId: string | undefined
+    part: DramaResourceRefPart
+  } | null>(null)
   const [profile, setProfile] = useState<AgentProfile>(DEFAULT_AGENT_PROFILE)
   const [profileOpen, setProfileOpen] = useState(false)
   const agent = runtime.agent
+  const dramaId = agent?.dramaId ?? runtime.dramaId
   // useTranslation 让 language 变化时组件重渲染,上下文文案随之切到当前 UI 语言
   // (服务端 prompt 已按请求 locale 本地化,上下文必须同语言)。
   const { t, i18n } = useTranslation()
@@ -87,10 +94,17 @@ export function PiChat() {
   const headerTitle = historyOpen ? t('agent.history.toggle') : currentTitle
 
   useEffect(() => {
-    const onOpen = () => {
+    const openPanel = () => {
       setHistoryOpen(false)
       if (onDockOpenChange) onDockOpenChange(true)
       else setPanelVisibility('open')
+    }
+    const onOpen = (event: Event) => {
+      const part = parseDramaResourceRefPart((event as CustomEvent<unknown>).detail)
+      if (part?.data.role === 'context' && (part.data.ref.dramaId === undefined || part.data.ref.dramaId === dramaId)) {
+        setDraftReference({ panelKey: sessions.panelKey, dramaId, part })
+      }
+      openPanel()
     }
     const onPrompt = (event: Event) => {
       const prompt = (event as CustomEvent<unknown>).detail
@@ -103,7 +117,7 @@ export function PiChat() {
         if (typeof request.text !== 'string' || (!request.text.trim() && !request.files?.length)) return
         setPendingPrompt(request as AgentPromptRequest)
       }
-      onOpen()
+      openPanel()
     }
     window.addEventListener(AGENT_PROMPT_EVENT, onPrompt)
     window.addEventListener(AGENT_OPEN_EVENT, onOpen)
@@ -111,7 +125,7 @@ export function PiChat() {
       window.removeEventListener(AGENT_PROMPT_EVENT, onPrompt)
       window.removeEventListener(AGENT_OPEN_EVENT, onOpen)
     }
-  }, [onDockOpenChange])
+  }, [onDockOpenChange, sessions.panelKey, dramaId])
 
   useLayoutEffect(() => {
     const target = dockElement ?? floatingSlotRef.current
@@ -297,6 +311,10 @@ export function PiChat() {
                   contextText={contextText}
                   pendingPrompt={pendingPrompt ?? undefined}
                   onPendingPromptSent={() => setPendingPrompt(null)}
+                  draftReference={draftReference?.panelKey === sessions.panelKey && draftReference.dramaId === dramaId
+                    ? draftReference.part
+                    : undefined}
+                  onClearDraftReference={() => setDraftReference(null)}
                   onSessionUpdated={(session, fields) => sessions.upsert(session, fields ?? { title: session.title })}
                 />
               ) : (

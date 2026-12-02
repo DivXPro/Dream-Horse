@@ -643,10 +643,10 @@ const IMAGE_CAPABILITIES = {
 } satisfies ImageGenProviderDto['capabilities']
 
 const IMAGE_MODEL_PROVIDERS = {
-  defaultProvider: 'fake',
+  defaultProvider: 'openai',
   providers: [
     {
-      id: 'fake',
+      id: 'openai',
       label: 'Primary Images',
       capabilities: IMAGE_CAPABILITIES,
       defaultModel: 'standard',
@@ -850,7 +850,12 @@ test('a storyboard canvas shot submits its saved image model', async () => {
   ))
 
   const card = await screen.findByTestId(`canvas-card-${shot.id}`)
-  fireEvent.click(await within(card).findByRole('button', { name: '选择模型' }))
+  const picker = await within(card).findByRole('button', { name: '选择模型' })
+  expect(picker).toHaveTextContent(/^$/)
+  expect(picker.querySelector('img')).toHaveAttribute('src', '/provider-icons/openai.svg')
+  fireEvent.click(picker)
+  const standard = await screen.findByRole('menuitemradio', { name: 'Standard Image' })
+  expect(standard.querySelector('img')).toHaveAttribute('src', '/provider-icons/openai.svg')
   fireEvent.click(await screen.findByRole('menuitemradio', { name: 'Detailed Image' }))
   const saved = createDramaSession(DramaSnapshotSchema.parse(session.exportSnapshot()))
   expect(saved.getShot(shot.id)?.modelSelection).toEqual({ provider: 'alternate', model: 'detail' })
@@ -862,6 +867,38 @@ test('a storyboard canvas shot submits its saved image model', async () => {
     targetAssetType: 'storyboard_shot',
     refId: shot.id,
   }))
+})
+
+test('storyboard canvas hides and restores shot text and the more menu', async () => {
+  const { session, entityStore } = makeWorld()
+  const shot = session.getShotsByScene('scene_001' as SceneId)[0]!
+  const api = fakeImageModelApi()
+  renderView(session, entityStore, api, undefined, (
+    <StoryboardCanvasView
+      episodeId={shot.episodeId}
+      sceneId={shot.sceneId}
+      focusShotId={shot.id}
+      onSceneChange={() => {}}
+    />
+  ))
+
+  const card = await screen.findByTestId(`canvas-card-${shot.id}`)
+  expect(within(card).getByTestId('shot-body-container')).toBeVisible()
+  expect(within(card).getByRole('button', { name: '更多' })).toBeVisible()
+
+  const visible = screen.getByRole('button', { name: '分镜文字已显示' })
+  expect(visible).toHaveAttribute('aria-pressed', 'true')
+  fireEvent.click(visible)
+
+  expect(within(card).queryByTestId('shot-body-container')).toBeNull()
+  expect(within(card).queryByRole('button', { name: '更多' })).toBeNull()
+  expect(within(card).getByTestId('shot-image-gen')).toBeInTheDocument()
+  const hidden = screen.getByRole('button', { name: '分镜文字已隐藏' })
+  expect(hidden).toHaveAttribute('aria-pressed', 'false')
+  fireEvent.click(hidden)
+
+  expect(within(card).getByTestId('shot-body-container')).toBeVisible()
+  expect(within(card).getByRole('button', { name: '更多' })).toBeVisible()
 })
 
 test('storyboard inpaint uses the shot model and its reference limit', async () => {
@@ -4449,7 +4486,7 @@ describe('ProductionView 图片节点', () => {
     const prompt = within(card).getByRole('textbox', { name: '图片提示词' })
     fireEvent.change(prompt, { target: { value: '编辑中的提示词' } })
     const picker = await within(card).findByRole('button', { name: '选择模型' })
-    expect(picker).toHaveTextContent('Standard Image')
+    expect(picker).toHaveTextContent(/^$/)
     fireEvent.click(picker)
     const menu = await screen.findByRole('menu')
     const primary = within(menu).getByRole('menuitemradio', { name: 'Standard Image' })

@@ -3,13 +3,13 @@ import type { ClipboardEvent, DragEvent } from 'react'
 import { useChat } from '@ai-sdk/react'
 import { DefaultChatTransport } from 'ai'
 import type { UIMessage } from 'ai'
-import { ArrowUp, Plus, Square } from '@phosphor-icons/react'
+import { ArrowUp, Plus, Square, X } from '@phosphor-icons/react'
 import { toast } from 'sonner'
 import { Select, SelectContent, SelectGroup, SelectItem, SelectLabel, SelectTrigger } from '@/components/ui/select'
 import { useTranslation } from '@/i18n/index.js'
 import { cn } from '@/lib/utils'
 import { parseDramaResourceRefPart, parseScriptTaskPart, resourceRefFromProductionNode } from '@dreamloom/script-core'
-import type { DramaResourceTarget, EpisodeId } from '@dreamloom/script-core'
+import type { DramaResourceRefPart, DramaResourceTarget, EpisodeId } from '@dreamloom/script-core'
 import { parseHash, useHashRoute } from '../router.js'
 import { useAppRuntime } from '../runtime.js'
 import { generateAgentSessionTitle, getAgentMessages, stopAgentTurn, updateAgentSession } from './api.js'
@@ -17,6 +17,7 @@ import type { AgentClientConfig, AgentModelSelection, AgentProviderCatalog, Agen
 import { deleteAgentAttachment, listAgentAttachments, uploadAgentAttachment } from './attachment-api.js'
 import type { AgentAttachmentDto, DraftAttachment } from './attachment-api.js'
 import { AttachmentChips } from './AttachmentChips.js'
+import { DramaResourceTagGroup } from './DramaResourceTag.js'
 import { ChangeCard } from './activity/ChangeCard.js'
 import { ChangeCardGroup } from './activity/ChangeCardGroup.js'
 import type { ScriptTaskInterruption } from './activity/ScriptTaskCard.js'
@@ -90,6 +91,8 @@ export function ChatPanel({
   contextText,
   pendingPrompt,
   onPendingPromptSent,
+  draftReference,
+  onClearDraftReference,
   onSessionUpdated,
 }: {
   agent: AgentClientConfig
@@ -103,6 +106,8 @@ export function ChatPanel({
   contextText?: string
   pendingPrompt?: AgentPromptRequest | string | undefined
   onPendingPromptSent?: (() => void) | undefined
+  draftReference?: DramaResourceRefPart | undefined
+  onClearDraftReference?: (() => void) | undefined
   onSessionUpdated?: ((session: AgentSessionDto, fields?: Partial<AgentSessionDto>) => void) | undefined
 }) {
   const { t } = useTranslation()
@@ -200,6 +205,8 @@ export function ChatPanel({
       contextText={contextText}
       pendingPrompt={pendingPrompt}
       onPendingPromptSent={onPendingPromptSent}
+      draftReference={draftReference}
+      onClearDraftReference={onClearDraftReference}
       onSessionUpdated={onSessionUpdated}
       providerCatalog={providerCatalog}
       modelSelection={sessionId ? sessionModel ?? null : draftModel}
@@ -222,6 +229,8 @@ function ChatSurface({
   contextText,
   pendingPrompt,
   onPendingPromptSent,
+  draftReference,
+  onClearDraftReference,
   onSessionUpdated,
   providerCatalog,
   modelSelection,
@@ -239,6 +248,8 @@ function ChatSurface({
   contextText?: string | undefined
   pendingPrompt: AgentPromptRequest | string | undefined
   onPendingPromptSent: (() => void) | undefined
+  draftReference: DramaResourceRefPart | undefined
+  onClearDraftReference: (() => void) | undefined
   onSessionUpdated: ((session: AgentSessionDto, fields?: Partial<AgentSessionDto>) => void) | undefined
   providerCatalog: AgentProviderCatalog | undefined
   modelSelection: AgentModelSelection | null
@@ -968,6 +979,7 @@ function ChatSurface({
     if (blocked || (!text && ready.length === 0 && pasted.length === 0)) return
     const parts: UIMessage['parts'] = [
       ...(text ? [{ type: 'text' as const, text }] : []),
+      ...(draftReference ? [draftReference] : []),
       // The pending card is not just decoration: it must travel with the user
       // turn so the transcript can render it after sending and the server can
       // resolve the anchored script range.
@@ -985,8 +997,9 @@ function ChatSurface({
     setInput('')
     setDrafts([])
     clearSelectionContext()
+    if (draftReference) onClearDraftReference?.()
     void chat.sendMessage({ parts })
-  }, [input, drafts, busy, modelBlocked, deletingKeys, selectionContext, chat])
+  }, [input, drafts, busy, modelBlocked, deletingKeys, draftReference, onClearDraftReference, selectionContext, chat])
 
   // ChatGPT 式再编辑重发:截断该消息之后的全部分支,替换文本后重跑;
   // 服务端在本轮完成后保存新分支。非文本 parts(file 等)
@@ -1005,6 +1018,9 @@ function ChatSurface({
 
   // 文本输入固定在附件/发送按钮上方,随内容自动长高,封顶 6 行。
   const textareaRef = useRef<HTMLTextAreaElement>(null)
+  useEffect(() => {
+    if (draftReference) textareaRef.current?.focus()
+  }, [draftReference])
   useLayoutEffect(() => {
     const el = textareaRef.current
     if (!el) return
@@ -1071,8 +1087,24 @@ function ChatSurface({
               })}
             </p>
           )}
-          {(selectionContext !== null || drafts.length > 0) && (
+          {(draftReference || selectionContext !== null || drafts.length > 0) && (
             <AttachmentChips items={drafts} onRemove={removeDraft} onRetry={retryDraft} onShowPastedText={showPastedText}>
+              {draftReference && (
+                <div className="flex h-7 items-center gap-0.5 rounded-md bg-muted/70 px-0.5">
+                  <DramaResourceTagGroup messageId="draft" parts={[draftReference]} onNavigate={onResourceNavigate} />
+                  <button
+                    type="button"
+                    aria-label={t('agent.attachment.remove', { name: draftReference.data.ref.snapshot.label })}
+                    onClick={() => {
+                      onClearDraftReference?.()
+                      textareaRef.current?.focus()
+                    }}
+                    className="flex size-5 shrink-0 items-center justify-center rounded text-muted-foreground hover:bg-background/70 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
+                  >
+                    <X className="size-3.5" />
+                  </button>
+                </div>
+              )}
               {selectionContext !== null && (
                 <SelectionCard
                   selection={selectionContext}
