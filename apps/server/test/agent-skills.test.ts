@@ -108,7 +108,7 @@ describe('load_agent_skill', () => {
     }
   })
 
-  test('ships a versioned storyboarding package with theory and system operation references', async () => {
+  test('ships a versioned storyboarding package with theory, movement, and system operation references', async () => {
     const realDir = defaultAgentSkillsDir()
     const main = await callSkillTool(realDir, { skillId: 'storyboarding' })
     const theory = await callSkillTool(realDir, { skillId: 'storyboarding', path: 'references/theory.md' })
@@ -123,6 +123,9 @@ describe('load_agent_skill', () => {
     expect(operations.content).toContain('get_shots_by_scene')
     expect(operations.content).toContain('durationMs')
     expect(operations.content).toContain('Rack Focus')
+    const movement = await callSkillTool(realDir, { skillId: 'storyboarding', path: 'references/camera-movement.md' })
+    expect(main.content).toContain('红色运镜箭头')
+    expect(movement.content).toContain('红色运镜箭头')
   })
 
   test('exposes dialogue and performance references only under the production storyboard skill', async () => {

@@ -7,6 +7,7 @@ import { readDefaultLook } from '../entities/looks.js'
 import {
   AVATAR_COMPOSITION_NOTE,
   IMAGE_BRIEF_LABELS,
+  STORYBOARD_SKETCH_CAMERA_ARROWS,
   STORYBOARD_SKETCH_PROMPT,
   composePromptLanguage,
 } from '@dreamloom/agent-runtime/i18n/content-prompt'
@@ -485,7 +486,12 @@ export class ImageGenService implements GenJobAdvancer {
       const sceneId = binding?.entity === 'shot' ? binding.sceneId : undefined
       const sketchEnabled = sceneId === undefined || (await readDramaSession(this.deps.db, dramaId))
         .isSceneStoryboardSketchEnabled(sceneId)
-      if (sketchEnabled) composedPrompt = `${composedPrompt ?? rawPrompt.trim()}\n${STORYBOARD_SKETCH_PROMPT[promptLanguage]}`
+      if (sketchEnabled) {
+        composedPrompt = `${composedPrompt ?? rawPrompt.trim()}\n${STORYBOARD_SKETCH_PROMPT[promptLanguage]}`
+        if (sceneId !== undefined && mode !== 'edit') {
+          composedPrompt = `${composedPrompt}\n${STORYBOARD_SKETCH_CAMERA_ARROWS[promptLanguage]}`
+        }
+      }
     }
     let mask: { mimeType: string; data: Buffer } | undefined
     if (maskAssetId) {

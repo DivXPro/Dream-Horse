@@ -14,7 +14,29 @@ Write these five elements in the order they happen, as a shootable description.
 
 For **screenplay scene shots**, put the main move in `movement` (固定, 推, 拉, 摇, 移, 跟, 手持) and write all five elements in `description`. A turn from a stationary position uses 摇. Lateral, arcing, and vertical moves use 移, with the specific direction in the description. Describe the start and end targets of a focus pull in `description` and set `movement` from the camera's physical movement.
 
-Prefer one main move per shot. Describe a change such as tracking to a stop or settling after a fast pan as part of the same action. Check the action axis, screen entry and exit directions, and action progress across the cut. For a still storyboard image, choose one frame that makes the relationship between subjects clear. Keep the motion sequence in the storyboard text.
+Prefer one main move per shot. Describe a change such as tracking to a stop or settling after a fast pan as part of the same action. Check the action axis, screen entry and exit directions, and action progress across the cut.
+
+## Camera Notation in Sketch Mode
+
+Draw one key frame in black-and-white pencil line art. Place any red camera arrows near the frame edges or in negative space, clear of faces, hands, and key props. Reserve red for those arrows. Arrowheads point from the opening toward the closing framing and indicate a camera turn, camera travel, or an explicit optical zoom. Leave static shots, subject-only motion, and standalone focus pulls on a locked camera arrow-free. Read the direction from the shot description and movement field. Leave out any direction that the shot does not specify. Keep one panel with no labels, shot numbers, red borders, or decorative marks.
+
+| Camera move | Red arrow notation |
+| --- | --- |
+| Pan / whip pan | Use a shallow leftward or rightward curve near the top or bottom edge. Record the whip speed in the shot text. |
+| Tilt | Use a shallow upward or downward curve near a side edge. |
+| Dolly in / out | Draw a single perspective arrow in open foreground space. An inward move points into depth. An outward move points toward the near edge. |
+| Truck / tracking | Use a straight arrow near the frame edge along the camera's path. For a lead or follow move along the depth axis, show the actual path in perspective. |
+| Pedestal / crane | Use a vertical straight arrow at the side for a pure rise or drop. Follow the actual path if a crane also travels forward or arcs. |
+| Arc / orbit | Draw an arc around the subject in open space, pointing in the camera's direction of travel. |
+| Roll | Draw a clockwise or counterclockwise arc near the edge to show the frame's rotation. A held Dutch angle has no arrow. |
+| Optical zoom in / out | Use four corner arrows pointing inward for zoom in or outward for zoom out. |
+| Handheld | Mark any specified camera travel using its actual path. Keep shake without directional travel in the shot text. |
+
+For a compound move, mark the primary move first. If one bent arrow can clearly show two successive moves, draw the segments in time order. Keep the full cue, pace, and closing frame in the shot text.
+
+Example. “Locked camera, a character walks down the corridor from left to right” gets pencil line art only. “The camera trucks right to reveal the envelope behind the door” gets a single straight red arrow along the lower edge pointing right.
+
+The shapes draw on conventions for directional, perspective, and zoom arrows. Red is the project's Sketch-mode convention. [Skills Canada storyboard symbols](https://www.skillscompetencescanada.com/wp-content/uploads/2022/10/SCNC23_87-88S_Competitors-Handbook_EN.pdf) · [Goldman et al., Schematic Storyboarding](https://grail.cs.washington.edu/wp-content/uploads/2015/08/goldman-2006-ss.pdf#page=3) · [StudioBinder storyboard arrows](https://www.studiobinder.com/blog/storyboard-arrows-meaning/)
 
 ## Choose a Move for the Scene
 

@@ -357,7 +357,7 @@ describe('image-gen routes', () => {
     }
   })
 
-  test('storyboard jobs apply the saved scene sketch style across both submit routes', async () => {
+  test('storyboard jobs apply sketch style and camera-arrow rules across both submit routes', async () => {
     const dramaId = 'w-sketch'
     const store = createHttpDramaStore('/api', dramaId, async (input, init) => {
       const response = await app.inject({
@@ -379,12 +379,12 @@ describe('image-gen routes', () => {
     })
     await store.writeSnapshot(snapshotRowFromSession(session))
 
-    const submit = async (route: string, sceneId: string, entityId: string) => {
+    const submit = async (route: string, sceneId: string, entityId: string, prompt: string) => {
       const response = await app.inject({
         method: 'POST',
         url: `/api/dramas/${dramaId}/image-gen/${route}`,
         payload: {
-          prompt: '雨水落在信封上',
+          prompt,
           targetAssetType: 'storyboard_shot',
           binding: { entity: 'shot', sceneId, entityId },
         },
@@ -392,23 +392,30 @@ describe('image-gen routes', () => {
       expect(response.statusCode).toBe(200)
       return response.json().job.request
     }
-    const defaultJob = await submit('jobs', 'scene_001', 'shot_sketch_1')
+    const defaultJob = await submit('jobs', 'scene_001', 'shot_sketch_1', '固定机位，一个人从左走向右')
     expect(defaultJob.composedPrompt).toMatch(/石墨.*排线/)
-    expect(defaultJob.composedPrompt).toContain('雨水落在信封上')
+    expect(defaultJob.composedPrompt).toContain('固定机位，一个人从左走向右')
     expect(defaultJob.composedPrompt).toMatch(/圈注.*红色边框/)
+    expect(defaultJob.composedPrompt).toContain('不画任何箭头')
 
+    const movingPrompt = '摄影机向右横移，露出门后的信封'
     const before = session.getVersionBytes()
     session.setSceneStoryboardSketch('scene_001', false)
     await store.appendUpdates(dramaId, [{
       dramaId, sequence: 0, bytes: session.exportUpdateFrom(before), createdAt: 1,
     }])
-    const disabledJob = await submit('jobs', 'scene_001', 'shot_sketch_1')
-    expect(disabledJob.prompt).toBe('雨水落在信封上')
+    const disabledJob = await submit('jobs', 'scene_001', 'shot_sketch_1', movingPrompt)
+    expect(disabledJob.prompt).toBe(movingPrompt)
     expect(disabledJob.composedPrompt).toBeUndefined()
-    const disabledAgentJob = await submit('agent-jobs', 'scene_001', 'shot_sketch_1')
-    expect(disabledAgentJob.composedPrompt ?? disabledAgentJob.prompt).not.toContain('石墨')
-    expect((await submit('agent-jobs', 'scene_002', 'shot_sketch_2')).composedPrompt)
-      .toMatch(/石墨.*排线/)
+    const disabledAgentJob = await submit('agent-jobs', 'scene_001', 'shot_sketch_1', movingPrompt)
+    expect(disabledAgentJob.composedPrompt).toContain(movingPrompt)
+    expect(disabledAgentJob.composedPrompt).not.toMatch(/石墨|红色运镜箭头/)
+
+    const movingJob = await submit('agent-jobs', 'scene_002', 'shot_sketch_2', movingPrompt)
+    expect(movingJob.composedPrompt).toContain(movingPrompt)
+    expect(movingJob.composedPrompt).toMatch(/石墨.*排线/)
+    expect(movingJob.composedPrompt).toMatch(/横移.*直箭头/)
+    expect(movingJob.composedPrompt).toContain('红色运镜箭头')
   })
 
   test('sync provider: POST → succeeded with assetIds fetchable via GET /assets', async () => {
@@ -482,7 +489,7 @@ describe('image-gen routes', () => {
   test('storyboard repaint persists its mask and the original image binding', async () => {
     const original = await seedReferenceAsset(app, 'w-sketch')
     const mask = await seedReferenceAsset(app, 'w-sketch')
-    const binding = { entity: 'shot', entityId: 'shot_repaint', sceneId: 'scene_001', expectedAssetId: original }
+    const binding = { entity: 'shot', entityId: 'shot_repaint', sceneId: 'scene_002', expectedAssetId: original }
     const submitted = await app.inject({
       method: 'POST',
       url: '/api/dramas/w-sketch/image-gen/jobs',
@@ -496,6 +503,9 @@ describe('image-gen routes', () => {
       },
     })
     expect(submitted.statusCode).toBe(200)
+    const { composedPrompt } = submitted.json().job.request
+    expect(composedPrompt).toContain('石墨')
+    expect(composedPrompt).not.toContain('运镜箭头')
     await drainImageJobs(app)
     const completed = await app.inject(`/api/dramas/w-sketch/image-gen/jobs/${submitted.json().job.id}`)
     expect(completed.json().job).toMatchObject({
