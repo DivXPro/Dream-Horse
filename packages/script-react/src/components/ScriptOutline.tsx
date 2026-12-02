@@ -11,7 +11,7 @@ import type {
 import { deriveSceneNumber, parseHeadingFields } from '../editor/format.js'
 import type { SceneRef } from '../editor/format.js'
 import { intExtLabel, timeOfDayLabel } from '../extensions/heading-editor/constants.js'
-import { useScriptLanguage } from '../i18n/index.js'
+import { tEditor, useScriptLanguage } from '../i18n/index.js'
 import { locateScene } from '../editor/locate-scene.js'
 import { findCurrentScene } from '../extensions/script-commands.js'
 import { useScriptFormatConfig } from '../hooks/useScriptFormatConfig.js'
@@ -137,6 +137,11 @@ function OutlineSceneList({
                     )}
                     <OutlineHeading scene={scene} omittedText={config.omittedText} primaryLanguage={primaryLanguage} />
                   </HoverScrollText>
+                  {scene.choiceGroupCount ? (
+                    <span className="dl-outline-choice-count">
+                      {tEditor('interaction.choiceCount')(scene.choiceGroupCount)}
+                    </span>
+                  ) : null}
                 </button>
               </div>
             </li>

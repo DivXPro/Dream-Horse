@@ -1,6 +1,9 @@
 import type { zhCN } from './zh-CN.js'
 
-export const ko: typeof zhCN = {
+export const ko: Omit<typeof zhCN, 'interaction'> = {
+  playtest: {
+    viewGroup: '플레이테스트에서 보기',
+  },
   blockType: {
     sceneHeading: '장면 제목',
     characterCue: '인물',

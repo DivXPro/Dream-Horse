@@ -79,6 +79,7 @@ describe('tool labels', () => {
     expect(toolLabelKey('update_episode')).toBe('script.episode.rename')
     expect(toolLabelKey('delete_episode')).toBe('script.episode.deleteThis')
     expect(toolLabelKey('read_episode_outlines')).toBe('agent.tool.readEpisodeOutlines')
+    expect(toolLabelKey('read_interactive_flow')).toBe('agent.tool.readInteractiveFlow')
     expect(toolLabelKey('update_episode_outline')).toBe('agent.tool.updateEpisodeOutline')
     expect(toolLabelKey('delete_episode_outline')).toBe('agent.tool.deleteEpisodeOutline')
   })
@@ -89,6 +90,18 @@ describe('tool labels', () => {
 })
 
 describe('tool summaries', () => {
+  test('interactive graph changes identify the changed resource and its name', () => {
+    expect(describeToolChange(part({
+      type: 'tool-update_interactive_node',
+      toolMetadata: { impact: 'write', resource: 'interactive-node' },
+      output: { name: 'Old warehouse', updated: true },
+    }))).toMatchObject({
+      actionKey: 'agent.change.updated',
+      resourceKey: 'agent.change.resource.interactiveNode',
+      target: { key: 'agent.change.targetName', params: { name: 'Old warehouse' } },
+    })
+  })
+
   test('Camera Studio export cancellation is visible in the activity feed', () => {
     const activity = part({
       type: 'tool-export_camera_studio_still',

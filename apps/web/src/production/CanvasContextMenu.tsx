@@ -1,14 +1,25 @@
 import { useMemo } from 'react'
 import { Menu as MenuPrimitive } from '@base-ui/react/menu'
+import {
+  DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuSub, DropdownMenuSubContent, DropdownMenuSubTrigger,
+} from '@/components/ui/dropdown-menu'
 import { cn } from '@/lib/utils'
 
 /**
- * 制片画布的右键菜单。菜单不挂 Trigger，而是锚定在鼠标位置（虚拟
- * anchor），这样 React Flow 的 pane/node/edge 事件可以各自决定菜单内容，
- * 同时复用 Base UI 的键盘导航、焦点管理和外部点击关闭。
+ * 画布右键菜单锚定在鼠标位置，由 React Flow 的事件决定菜单内容。
+ * 隐藏的 Trigger 为 Base UI 注册父菜单，使子菜单可以独立展开。
  */
 export type CanvasMenuEntry =
   | { type: 'separator'; key: string }
+  | {
+      type: 'radio-submenu'
+      key: string
+      label: string
+      icon?: React.ReactNode
+      value: string
+      options: { value: string; label: string; icon?: React.ReactNode }[]
+      onSelect(value: string): void
+    }
   | {
       type: 'item'
       key: string
@@ -26,14 +37,18 @@ export type CanvasContextMenuProps = {
   anchor: { x: number; y: number } | null
   label: string
   entries: CanvasMenuEntry[]
+  testIdPrefix?: string
   onOpenChange(open: boolean): void
 }
+
+const itemClassName = 'flex cursor-default items-center gap-2 rounded-md px-2 py-1.5 text-sm outline-hidden select-none data-disabled:pointer-events-none data-disabled:opacity-50 data-highlighted:bg-accent data-highlighted:text-accent-foreground [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*=\'size-\'])]:size-4'
 
 export function CanvasContextMenu({
   open,
   anchor,
   label,
   entries,
+  testIdPrefix = 'production',
   onOpenChange,
 }: CanvasContextMenuProps) {
   const virtualAnchor = useMemo(() => {
@@ -58,6 +73,7 @@ export function CanvasContextMenu({
 
   return (
     <MenuPrimitive.Root open={open} onOpenChange={onOpenChange}>
+      {entries.some(({ type }) => type === 'radio-submenu') && <MenuPrimitive.Trigger hidden />}
       <MenuPrimitive.Portal>
         <MenuPrimitive.Positioner
           anchor={virtualAnchor}
@@ -70,22 +86,45 @@ export function CanvasContextMenu({
         >
           <MenuPrimitive.Popup
             aria-label={label}
-            data-testid="production-context-menu"
+            aria-labelledby={undefined}
+            data-testid={`${testIdPrefix}-context-menu`}
             className="t-dropdown min-w-48 origin-(--transform-origin) rounded-lg bg-popover p-1 text-popover-foreground shadow-md ring-1 ring-foreground/10 outline-none"
           >
-            {entries.map((entry) =>
-              entry.type === 'separator' ? (
-                <MenuPrimitive.Separator
-                  key={entry.key}
-                  className="-mx-1 my-1 h-px bg-border"
-                />
-              ) : (
+            {entries.map((entry) => {
+              if (entry.type === 'separator') {
+                return <MenuPrimitive.Separator key={entry.key} className="-mx-1 my-1 h-px bg-border" />
+              }
+              if (entry.type === 'radio-submenu') {
+                return (
+                  <DropdownMenuSub key={entry.key}>
+                    <DropdownMenuSubTrigger
+                      data-testid={`${testIdPrefix}-context-${entry.key}`}
+                      className={itemClassName}
+                    >
+                      {entry.icon}
+                      <span className="flex-1 truncate">{entry.label}</span>
+                    </DropdownMenuSubTrigger>
+                    <DropdownMenuSubContent aria-label={entry.label} collisionPadding={8} className="min-w-32">
+                      <DropdownMenuRadioGroup value={entry.value} onValueChange={entry.onSelect}>
+                        {entry.options.map((option) => (
+                          <DropdownMenuRadioItem key={option.value} value={option.value} closeOnClick>
+                            {option.icon}
+                            {option.label}
+                          </DropdownMenuRadioItem>
+                        ))}
+                      </DropdownMenuRadioGroup>
+                    </DropdownMenuSubContent>
+                  </DropdownMenuSub>
+                )
+              }
+              return (
                 <MenuPrimitive.Item
                   key={entry.key}
                   disabled={entry.disabled}
-                  data-testid={`production-context-${entry.key}`}
+                  data-testid={`${testIdPrefix}-context-${entry.key}`}
                   className={cn(
-                    'group/context-menu-item flex cursor-default items-center gap-2 rounded-md px-2 py-1.5 text-sm outline-hidden select-none data-disabled:pointer-events-none data-disabled:opacity-50 data-highlighted:bg-accent data-highlighted:text-accent-foreground [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*=\'size-\'])]:size-4',
+                    'group/context-menu-item',
+                    itemClassName,
                     entry.destructive &&
                       'data-highlighted:bg-destructive/10 data-highlighted:text-destructive',
                   )}
@@ -102,8 +141,8 @@ export function CanvasContextMenu({
                     </kbd>
                   )}
                 </MenuPrimitive.Item>
-              ),
-            )}
+              )
+            })}
           </MenuPrimitive.Popup>
         </MenuPrimitive.Positioner>
       </MenuPrimitive.Portal>

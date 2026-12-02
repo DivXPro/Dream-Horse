@@ -10,6 +10,7 @@ import { useAppRuntime } from '../runtime.js'
 import { ShotCard } from '../components/ShotCard.js'
 import { useImageGenJobs } from '../imagegen/useImageGenJobs.js'
 import { buildAutoStoryboardRequestText } from './storyboard-prompt.js'
+import { storyboardScenes } from './storyboard-scenes.js'
 
 const pad = (value: number) => String(value).padStart(2, '0')
 
@@ -32,10 +33,12 @@ function shotNumber(sceneOrder: number, shotOrder: number): string {
  */
 export function StoryboardView({
   episodeId,
+  sceneTitles,
   onOpenShot,
   onOpenScene,
 }: {
   episodeId: EpisodeId
+  sceneTitles?: ReadonlyMap<SceneId, string> | undefined
   onOpenShot?: (sceneId: SceneId, shotId: ShotId) => void
   onOpenScene?: (sceneId: SceneId) => void
 }) {
@@ -64,18 +67,18 @@ export function StoryboardView({
 
   const scenesWithShots = useMemo(
     () =>
-      projection.scenes.map((scene) => ({
+      storyboardScenes(projection.scenes, sceneTitles?.keys()).map((scene) => ({
         scene,
         shots: session.getShotsByScene(scene.sceneId),
       })),
     // version invalidates the CRDT-derived shot lists.
-    [projection, session, version],
+    [projection, sceneTitles, session, version],
   )
 
   return (
     <div className="flex h-full flex-col" data-testid="storyboard-view">
       <div className="min-h-0 flex-1 overflow-auto p-4">
-        {projection.scenes.length === 0 ? (
+        {scenesWithShots.length === 0 ? (
           <p className="rounded-lg border border-dashed border-border px-4 py-6 text-center text-sm text-muted-foreground">
             {t('storyboard.empty.noScenes')}
           </p>
@@ -107,6 +110,11 @@ export function StoryboardView({
                         spans the full width of the head zone above it. Info
                         content is vertically centered in the zone. */}
                     <div className="flex min-h-36 flex-col justify-center gap-2 border-r border-border px-3 py-2">
+                      {sceneTitles?.has(scene.sceneId) && (
+                        <h2 className="truncate text-sm font-semibold" title={sceneTitles.get(scene.sceneId)}>
+                          {sceneTitles.get(scene.sceneId)}
+                        </h2>
+                      )}
                       <dl className="grid grid-cols-2 gap-x-4 gap-y-2">
                         <div className="min-w-0">
                           <dt className="text-[10px] font-medium uppercase tracking-widest text-muted-foreground">

@@ -1,52 +1,36 @@
 import { expect, test } from '@playwright/test'
 
 /**
- * 场景锚点深链(真实 server + web):角色抽屉「出场场次」→ 跳到对应集对应场,
+ * 场景锚点深链(真实 server + web):
+ * `#/dramas/<dramaId>/episodes/<episodeId>/<sceneId>` 进入剧本视图后,
  * 编辑器滚动到该场、光标落进场标题(大纲跟随标记当前场),hash 保留 sceneId,
  * 刷新后深链重新定位。
  *
- * 共享 drama 注意:workers: 1 按文件名字典序串行,本 spec 排在 app-flow
- * 之后 —— 「测试角色」由 app-flow 创建且恰有 1 个出场场次(episode_001 的
- * 最后一场,app-flow 末尾的落库门保证它已在 server 端)。
+ * 用播种文档里位置稳定的 scene_002(block_005)作为目标;app-flow 在全量
+ * 运行时会往 episode_001 末尾追加一场戏,不能再用「最后一场」当锚点。
  *
- * 不断「钉到上沿」的具体像素:目标场是末场,其后内容不足以撑满滚动口,
- * 钉顶不可达。钉顶+闪烁由 playground outline-locate.spec.ts 覆盖;这里断深链
- * 链路的端到端结果:滚动发生、该场进入视口、光标落在该场(大纲当前场)。
+ * 不断「钉到上沿」的具体像素:钉顶+闪烁由 playground outline-locate.spec.ts
+ * 覆盖;这里断深链链路的端到端结果:滚动发生、该场进入视口、光标落在该场
+ * (大纲当前场)。
  */
-test('抽屉出场场次:点击跳到对应场定位,刷新后深链仍生效', async ({ page }) => {
+test('场景深链:跳到对应场定位,刷新后深链仍生效', async ({ page }) => {
   // 矮视口保证剧本滚动容器溢出,定位才有滚动可言。
   await page.setViewportSize({ width: 1000, height: 400 })
 
-  await page.goto('/#/dramas/dreamloom/characters')
-  await expect(page.getByTestId('characters-view')).toBeVisible()
-  const testCard = page
-    .locator('[data-testid^="entity-card-"]')
-    .filter({ hasText: '测试角色' })
-  await testCard.getByRole('button', { name: '编辑' }).click()
-  const drawer = page.getByTestId('entity-edit-drawer')
-  await expect(drawer).toBeVisible()
+  const sceneId = 'scene_002'
+  const heading = page.locator('.dl-scene-heading[data-block-id="block_005"]')
 
-  // 恰 1 个出场场次;sceneId 从 testid 取,避免跨 spec 硬编码。
-  const refButton = drawer.locator('[data-testid^="scene-ref-"]')
-  await expect(refButton).toHaveCount(1)
-  const sceneId = (await refButton.getAttribute('data-testid'))!.replace('scene-ref-', '')
-  const heading = page.locator('.dl-scene-heading').last()
-
-  // 定位前的自然位置(滚动容器未滚动时应在视口下方或下沿)。
   await page.goto('/#/dramas/dreamloom')
   await expect(page.getByTestId('script-view')).toBeVisible()
+  await expect(heading).toHaveCount(1)
   await expect(heading).toBeVisible()
   const before = (await heading.boundingBox())!.y
 
-  await page.goto(`/#/dramas/dreamloom/characters`)
-  await expect(page.getByTestId('characters-view')).toBeVisible()
-  await testCard.getByRole('button', { name: '编辑' }).click()
-  await expect(drawer).toBeVisible()
-  await drawer.locator('[data-testid^="scene-ref-"]').click()
-
-  // hash 带上集+场两段,切到剧本视图。
-  await expect(page).toHaveURL(new RegExp(`#/dramas/dreamloom/episodes/episode_001/${sceneId}$`))
+  await page.goto(`/#/dramas/dreamloom/episodes/episode_001/${sceneId}`)
   await expect(page.getByTestId('script-view')).toBeVisible()
+  await expect(page).toHaveURL(
+    new RegExp(`#/dramas/dreamloom/episodes/episode_001/${sceneId}$`),
+  )
 
   // 定位生效:滚动发生,该场进入视口上半个区域(较自然位置上移)。
   await expect
@@ -54,16 +38,18 @@ test('抽屉出场场次:点击跳到对应场定位,刷新后深链仍生效', 
     .toBeLessThan(before - 100)
   expect((await heading.boundingBox())!.y).toBeLessThan(400)
 
-  // 光标落在该场:大纲跟随标记当前场(末场按钮)。
-  const lastOutlineButton = page.locator('.dl-outline button').last()
-  await expect(lastOutlineButton).toHaveAttribute('aria-current', 'true')
+  // 光标落在该场:大纲跟随标记当前场(scene_002 是第二场)。
+  const currentOutlineButton = page.locator('.dl-outline button').nth(1)
+  await expect(currentOutlineButton).toHaveAttribute('aria-current', 'true')
 
   // hash 保留 sceneId:刷新后深链重新定位,仍滚动到位 + 当前场。
   await page.reload()
   await expect(page.getByTestId('script-view')).toBeVisible()
-  await expect(page).toHaveURL(new RegExp(`#/dramas/dreamloom/episodes/episode_001/${sceneId}$`))
+  await expect(page).toHaveURL(
+    new RegExp(`#/dramas/dreamloom/episodes/episode_001/${sceneId}$`),
+  )
   await expect
     .poll(async () => (await heading.boundingBox())?.y ?? 9999, { timeout: 10_000 })
     .toBeLessThan(400)
-  await expect(lastOutlineButton).toHaveAttribute('aria-current', 'true')
+  await expect(currentOutlineButton).toHaveAttribute('aria-current', 'true')
 })

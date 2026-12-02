@@ -205,11 +205,15 @@ export function blocksInRange(
 
 export const BlockConvertExtension = Extension.create({
   name: 'blockConvert',
+  addOptions() {
+    return { scoped: false }
+  },
   addCommands() {
     return {
       convertBlocksToFormat:
         (target: ConvertibleBlockType) =>
         ({ editor, tr, state, dispatch }: CommandProps) => {
+          if (this.options.scoped && target === 'sceneHeading') return false
           if (!dispatch) return true
           const dictionary = (
             editor.extensionStorage as unknown as Record<string, { dictionary?: EntityDictionary }>
@@ -220,6 +224,7 @@ export const BlockConvertExtension = Extension.create({
           // Replace in reverse document order so earlier positions stay valid.
           for (let i = blocks.length - 1; i >= 0; i -= 1) {
             const { pos, node } = blocks[i]!
+            if (this.options.scoped && node.type.name === 'sceneHeading') continue
             if (!(CONVERTIBLE_BLOCK_TYPES as readonly string[]).includes(node.type.name)) {
               continue
             }

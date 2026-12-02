@@ -8,6 +8,7 @@ import type { AttachmentToolContext } from './attachments.js'
 import { cameraStudioTools } from './camera-studio.js'
 import { entityTools } from './entities.js'
 import { generationTools } from './generation.js'
+import { interactiveTools } from './interactive.js'
 import { preferenceTools } from './preferences.js'
 import { relationTools } from './relations.js'
 import { scriptTools } from './script.js'
@@ -15,7 +16,7 @@ import type { ScriptToolExecutor } from './script.js'
 import { skillTools } from './skills.js'
 import { withToolMetadata } from './metadata.js'
 
-export type AssetCatalog = (options: { type?: string | undefined; limit?: number | undefined }) => Promise<{
+export type AssetCatalog = (options: { id?: string | undefined; type?: string | undefined; limit?: number | undefined }) => Promise<{
   id: string
   type: string
   mimeType: string
@@ -33,6 +34,7 @@ export type AgentToolContext = {
   agentApi: AgentApi
   listAssets: AssetCatalog
   executeScript?: ScriptToolExecutor
+  interactive?: boolean
   autoStoryboard?: boolean
   cameraStudio?: CameraAgentExecutor
   cameraStudioEditorOnly?: boolean
@@ -50,6 +52,7 @@ export function buildAgentTools(ctx: AgentToolContext): Record<string, Tool> {
     ...relationTools(ctx),
     ...skillTools(ctx.agentSkillsDir, ctx.locale),
     ...(ctx.executeScript ? scriptTools(ctx.executeScript, ctx.locale, ctx.autoStoryboard) : {}),
+    ...(ctx.executeScript && ctx.interactive ? interactiveTools(ctx.executeScript, ctx.locale) : {}),
     ...(ctx.attachmentContext
       ? attachmentTools({ ...ctx.attachmentContext, agentApi: ctx.agentApi, locale: ctx.locale })
       : {}),

@@ -69,14 +69,14 @@ describe('batch B1 shell i18n', () => {
     await getI18n().changeLanguage('en')
     renderShell()
 
-    const sidebar = await screen.findByRole('navigation', { name: 'Dramas' })
-    expect(within(sidebar).getByRole('button', { name: 'Drama Library' })).toBeInTheDocument()
+    const sidebar = await screen.findByRole('navigation', { name: 'Projects' })
+    expect(within(sidebar).getByRole('button', { name: 'Project Library' })).toBeInTheDocument()
     expect(within(sidebar).getByRole('button', { name: 'Media' })).toBeInTheDocument()
     expect(within(sidebar).getByRole('button', { name: 'Virtual Studio' })).toBeInTheDocument()
     expect(sidebar.textContent ?? '').not.toMatch(CJK)
 
     const banner = screen.getByRole('banner')
-    const moduleNav = within(banner).getByRole('navigation', { name: 'Drama module navigation' })
+    const moduleNav = within(banner).getByRole('navigation', { name: 'Project module navigation' })
     for (const label of ['Writing', 'Characters', 'Sets', 'Props', 'Worldbuilding', 'Production']) {
       expect(
         within(moduleNav).getByRole('button', { name: new RegExp(`^${label}`) }),
@@ -89,13 +89,13 @@ describe('batch B1 shell i18n', () => {
     await getI18n().changeLanguage('zh-CN')
     renderShell()
 
-    const sidebar = await screen.findByRole('navigation', { name: '剧目' })
-    expect(within(sidebar).getByRole('button', { name: '剧目库' })).toBeInTheDocument()
+    const sidebar = await screen.findByRole('navigation', { name: '项目' })
+    expect(within(sidebar).getByRole('button', { name: '项目库' })).toBeInTheDocument()
     expect(within(sidebar).getByRole('button', { name: '媒体集' })).toBeInTheDocument()
     expect(within(sidebar).getByRole('button', { name: '虚拟摄影棚' })).toBeInTheDocument()
 
     const banner = screen.getByRole('banner')
-    const moduleNav = within(banner).getByRole('navigation', { name: '剧目模块导航' })
+    const moduleNav = within(banner).getByRole('navigation', { name: '项目模块导航' })
     for (const label of ['编剧', '角色', '布景', '道具', '世界观', '制片']) {
       expect(
         within(moduleNav).getByRole('button', { name: new RegExp(`^${label}`) }),

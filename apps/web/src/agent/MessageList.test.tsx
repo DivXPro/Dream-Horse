@@ -227,13 +227,15 @@ describe('MessageList', () => {
   })
 
   test('user messages align right, assistant renders markdown text', () => {
+    const trial = '#/dramas/film/script?flow=pier&node=door&trial=1'
     const messages: UIMessage[] = [
       { id: 'm1', role: 'user', parts: [{ type: 'text', text: '帮我分镜' }] },
-      { id: 'm2', role: 'assistant', parts: [{ type: 'text', text: '**好的**,先读剧本' }] },
+      { id: 'm2', role: 'assistant', parts: [{ type: 'text', text: `**好的**，[从侧门试播](${trial})` }] },
     ]
     const { container } = render(<MessageList messages={messages} status="ready" />)
     expect(screen.getByText('帮我分镜').closest('[data-role="user"]')).not.toBeNull()
     expect(screen.getByText('好的').tagName).toBe('STRONG')
+    expect(screen.getByRole('link', { name: '从侧门试播' })).toHaveAttribute('href', trial)
     expect(container.querySelectorAll('[data-role="assistant"]').length).toBe(1)
   })
 

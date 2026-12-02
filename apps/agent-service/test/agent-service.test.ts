@@ -767,6 +767,7 @@ test('MCP lists registered tools and executes validated writes through the exist
       expect.objectContaining({ name: 'delete_episode_outline', annotations: { readOnlyHint: false } }),
     ]))
     expect(tools.map(({ name }) => name)).not.toContain('manage_script_task')
+    expect(tools.map(({ name }) => name)).not.toContain('read_interactive_flow')
     expect(await client.callTool({ name: 'upsert_prop', arguments: { name: 42 } })).toMatchObject({ isError: true })
     const created = await client.callTool({ name: 'upsert_prop', arguments: { name: 'MCP lantern' } })
     expect(created).toMatchObject({ structuredContent: { prop: { id: expect.any(String), name: 'MCP lantern' } } })
@@ -823,6 +824,56 @@ test('MCP lists registered tools and executes validated writes through the exist
   const messages = await system.inject({ url: `${drama}/agent/sessions/${sessionId}/messages`, headers: alice })
   expect(messages.json().messages).toEqual([])
 }, 20_000)
+
+test('MCP interactive film tools reuse the project’s read and write permissions', async () => {
+  const created = await system.inject({
+    method: 'POST', url: '/api/dramas', headers: alice, payload: { name: 'The ferry', medium: 'interactive' },
+  })
+  expect(created.statusCode).toBe(201)
+  const projectId = created.json().id as string
+  await system.db.insert(dramaMembers).values({ dramaId: projectId, userId: 'viewer', role: 'viewer', createdAt: 1 })
+  const sessions = new AgentSessionsStore(system.db)
+  async function binding(userId: string) {
+    const { id: sessionId } = await sessions.create(projectId, userId)
+    const path = `/api/dramas/${projectId}/agent/sessions/${sessionId}/mcp`
+    const token = sign('mcp-client', { dramaId: projectId, userId, sessionId })
+    return {
+      list: async () => (await (await mcpRequest(path, 'tools/list', {}, token)).json()).result.tools,
+      call: async (name: string, args: object) =>
+        (await (await mcpRequest(path, 'tools/call', { name, arguments: args }, token)).json()).result,
+    }
+  }
+  const owner = await binding('alice')
+  const viewer = await binding('viewer')
+  expect(await owner.list()).toEqual(expect.arrayContaining([
+    expect.objectContaining({ name: 'read_interactive_flow', annotations: { readOnlyHint: true } }),
+    expect.objectContaining({ name: 'create_interactive_node', annotations: { readOnlyHint: false } }),
+  ]))
+  const graph = await viewer.call('read_interactive_flow', {})
+  const flowId = graph.structuredContent.flows[0].id as string
+  expect(await viewer.call('create_interactive_node', { flowId, name: 'Blocked' })).toMatchObject({ isError: true })
+  const result = await owner.call('create_interactive_node', { flowId, name: 'Deck' })
+  expect(result).toMatchObject({
+    structuredContent: { flowId, nodeId: expect.any(String), sceneId: expect.any(String), media: { kind: 'video' } },
+  })
+  const { nodeId } = result.structuredContent as { nodeId: string }
+  const { assetId } = await storeAsset({ db: system.db, storage: system.storage }, {
+    dramaId: projectId, type: 'production_video', mimeType: 'video/mp4', buffer: Buffer.from('video'),
+  })
+  const { assetId: foreignAssetId } = await storeAsset({ db: system.db, storage: system.storage }, {
+    dramaId: 'shared', type: 'production_video', mimeType: 'video/mp4', buffer: Buffer.from('another video'),
+  })
+  expect(await owner.call('update_interactive_node', {
+    ref: { flowId, nodeId }, patch: { media: { kind: 'video', assetId: foreignAssetId } },
+  })).toMatchObject({ isError: true })
+  const updated = await owner.call('update_interactive_node', {
+    ref: { flowId, nodeId }, patch: { media: { kind: 'video', assetId } },
+  })
+  expect(updated).toMatchObject({ structuredContent: { media: { kind: 'video', assetId } } })
+  expect(await viewer.call('read_interactive_flow', { flowId })).toMatchObject({
+    structuredContent: { flows: [{ id: flowId, nodes: [{ id: nodeId, media: { kind: 'video', assetId } }] }] },
+  })
+})
 
 test('MCP requires a purpose-bound grant and enforces session ownership and viewer permissions', async () => {
   const { id: sessionId } = await createSession()

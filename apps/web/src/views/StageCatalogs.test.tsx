@@ -172,12 +172,12 @@ describe('StageGlobalView', () => {
     const importButton = await screen.findByRole('button', { name: '导入场景 公共码头' })
     expect(screen.getByRole('list', { name: '全局场景列表' })).toHaveClass('catalog-card-grid')
     fireEvent.click(importButton)
-    const dialog = await screen.findByRole('dialog', { name: '导入场景到剧目' })
-    fireEvent.click(within(dialog).getByRole('combobox', { name: '目标剧目' }))
+    const dialog = await screen.findByRole('dialog', { name: '导入场景到项目' })
+    fireEvent.click(within(dialog).getByRole('combobox', { name: '目标项目' }))
     const option = await screen.findByRole('option', { name: '剧本二' })
     fireEvent.pointerDown(option)
     fireEvent.click(option)
-    await waitFor(() => expect(within(dialog).getByRole('combobox', { name: '目标剧目' })).toHaveTextContent('剧本二'))
+    await waitFor(() => expect(within(dialog).getByRole('combobox', { name: '目标项目' })).toHaveTextContent('剧本二'))
     fireEvent.click(within(dialog).getByRole('button', { name: '导入' }))
 
     await waitFor(() => expect(importStageScene).toHaveBeenCalledWith(
@@ -194,7 +194,7 @@ describe('StageGlobalView', () => {
 
     fireEvent.click(await screen.findByRole('tab', { name: '模型' }))
     fireEvent.click(await screen.findByRole('button', { name: '导入模型 公共椅子' }))
-    for (const name of ['全局模型列表', '剧目模型列表']) {
+    for (const name of ['全局模型列表', '项目模型列表']) {
       const grid = await screen.findByRole('list', { name })
       expect(grid).toHaveClass('catalog-card-grid')
       expect(within(grid).getAllByRole('listitem')).toHaveLength(1)
@@ -220,7 +220,7 @@ describe('StageGlobalView', () => {
     render(<StageGlobalView dramas={dramas} />)
 
     fireEvent.click(await screen.findByRole('tab', { name: '模型' }))
-    for (const title of ['还没有全局模型', '当前剧目还没有模型']) {
+    for (const title of ['还没有全局模型', '当前项目还没有模型']) {
       const empty = await screen.findByText(title)
       expect(empty.closest('.catalog-card-grid')?.childElementCount).toBe(1)
     }
@@ -238,7 +238,7 @@ describe('StageGlobalView', () => {
 
     fireEvent.click(await screen.findByRole('tab', { name: '模型' }))
     expect(await screen.findByRole('button', { name: '发布模型 私有桌子' })).toBeInTheDocument()
-    const dramaList = screen.getByRole('list', { name: '剧目模型列表' })
+    const dramaList = screen.getByRole('list', { name: '项目模型列表' })
     expect(within(dramaList).queryByText('公共椅子')).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '发布模型 公共椅子' })).not.toBeInTheDocument()
     expect(screen.getByRole('button', { name: '导入模型 公共椅子' })).toBeInTheDocument()
@@ -259,7 +259,7 @@ describe('StageGlobalView', () => {
 
     fireEvent.click(await screen.findByRole('tab', { name: '模型' }))
     expect(await screen.findByRole('button', { name: '发布模型 旧工作区模型' })).toBeInTheDocument()
-    fireEvent.click(screen.getByRole('combobox', { name: '模型剧目' }))
+    fireEvent.click(screen.getByRole('combobox', { name: '模型所属项目' }))
     const option = await screen.findByRole('option', { name: '剧本二' })
     fireEvent.pointerDown(option)
     fireEvent.click(option)
@@ -291,7 +291,7 @@ describe('StageGlobalView', () => {
       'global_model',
     ))
 
-    fireEvent.click(screen.getByRole('combobox', { name: '模型剧目' }))
+    fireEvent.click(screen.getByRole('combobox', { name: '模型所属项目' }))
     const option = await screen.findByRole('option', { name: '剧本二' })
     fireEvent.pointerDown(option)
     fireEvent.click(option)
@@ -317,7 +317,7 @@ describe('StageGlobalView', () => {
     render(<StageGlobalView dramas={dramas} />)
 
     fireEvent.click(await screen.findByRole('tab', { name: '模型' }))
-    fireEvent.click(await screen.findByRole('combobox', { name: '模型剧目' }))
+    fireEvent.click(await screen.findByRole('combobox', { name: '模型所属项目' }))
     const option = await screen.findByRole('option', { name: '剧本二' })
     fireEvent.pointerDown(option)
     fireEvent.click(option)

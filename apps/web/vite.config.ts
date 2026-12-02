@@ -66,6 +66,14 @@ export default defineConfig({
         ),
       },
       {
+        find: /^@dreamloom\/wrangler$/,
+        replacement: fileURLToPath(new URL('../../packages/wrangler/src/index.ts', import.meta.url)),
+      },
+      {
+        find: /^@dreamloom\/wrangler\/web$/,
+        replacement: fileURLToPath(new URL('../../packages/wrangler/src/web.ts', import.meta.url)),
+      },
+      {
         find: /^@$/,
         replacement: fileURLToPath(new URL('./src', import.meta.url)),
       },

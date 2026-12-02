@@ -2,6 +2,7 @@ import '@testing-library/jest-dom/vitest'
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { beforeEach, expect, test, vi } from 'vitest'
 import { toast } from 'sonner'
+import { createInitialDramaSession } from '@dreamloom/script-core'
 import { SELECTION_CHANGE_EVENT } from '@dreamloom/script-react'
 import { ScriptView } from './ScriptView.js'
 import { useSelectionContext } from '../agent/selection-context.js'
@@ -90,6 +91,133 @@ test('电影写作子导航显示蓝图，并隐藏分集导航', () => {
   expect(within(subnav).queryByRole('tab', { name: '大纲' })).not.toBeInTheDocument()
   expect(screen.queryByTestId('episode-switcher')).not.toBeInTheDocument()
   expect(screen.getByText('电影 · 全片')).toBeInTheDocument()
+})
+
+test('交互剧本从旧分集大纲路径打开时进入连续稿', async () => {
+  location.hash = '#/dramas/dreamloom/outline'
+  const runtime = { ...createTestRuntime(), medium: 'interactive' as const }
+  render(
+    <AppRuntimeContext.Provider value={runtime}>
+      <ScriptView />
+    </AppRuntimeContext.Provider>,
+  )
+
+  expect(await screen.findByTestId('dl-script-editor')).toBeInTheDocument()
+  expect(screen.getByTestId('script-outline-sidebar')).toBeInTheDocument()
+  expect(screen.queryByTestId('episode-switcher')).not.toBeInTheDocument()
+  expect(screen.queryByTestId('script-subnav')).not.toBeInTheDocument()
+  expect(location.hash).toBe('#/dramas/dreamloom/script')
+})
+
+test('新互动影游用剧情流程工作区，新增节点在正文中创建固定场头', async () => {
+  const runtime = {
+    ...createTestRuntime(),
+    medium: 'interactive' as const,
+    session: createInitialDramaSession({ dramaId: 'dreamloom', title: '末班渡轮', medium: 'interactive' }),
+  }
+  render(
+    <AppRuntimeContext.Provider value={runtime}>
+      <ScriptView />
+    </AppRuntimeContext.Provider>,
+  )
+
+  const workspace = screen.getByTestId('interactive-project-view')
+  expect(screen.queryByTestId('episode-switcher')).not.toBeInTheDocument()
+  expect(within(workspace).getByRole('tab', { name: '分镜' })).toBeInTheDocument()
+  const toolbar = within(workspace).getByRole('toolbar', { name: '剧情流程' })
+  fireEvent.click(within(toolbar).getByRole('button', { name: '新增节点' }))
+
+  const node = runtime.session.getInteractiveProject()?.flows[0]?.nodes[0]
+  expect(node?.name).toBe('新场次')
+  expect(node?.media).toEqual({ kind: 'video' })
+  expect(node?.sceneId && runtime.session.getScene(node.sceneId)?.episodeId).toBe('script')
+  expect(await within(workspace).findByRole('button', { name: '编辑剧本' })).toBeEnabled()
+
+  fireEvent.click(within(workspace).getByRole('tab', { name: '分镜' }))
+  expect(await screen.findByRole('heading', { name: '新场次' })).toBeVisible()
+})
+
+test('互动影游从分镜入口按流程定位同名视频节点，镜头写入当前节点', async () => {
+  location.hash = '#/dramas/dreamloom/storyboard'
+  const session = createInitialDramaSession({ dramaId: 'dreamloom', title: '末班渡轮', medium: 'interactive' })
+  const firstFlow = session.getInteractiveProject()!.flows[0]!
+  const secondFlow = session.addInteractiveFlow('渡口')
+  const firstVideo = session.addInteractiveNode(firstFlow.id, { name: '开门', x: 0, y: 0 })
+  const secondVideo = session.addInteractiveNode(secondFlow.id, { name: '开门', x: 0, y: 0 })
+  const narration = session.addInteractiveNode(secondFlow.id, { name: '旁白', x: 0, y: 120 })
+  const firstRef = { flowId: firstFlow.id, nodeId: firstVideo.id }
+  session.updateInteractiveNode({ flowId: secondFlow.id, nodeId: narration.id }, { media: undefined })
+  session.setInteractiveEntry(firstRef)
+  const runtime = { ...createTestRuntime(), medium: 'interactive' as const, session }
+  render(<AppRuntimeContext.Provider value={runtime}><ScriptView /></AppRuntimeContext.Provider>)
+
+  expect(screen.getByRole('tab', { name: '分镜' })).toHaveAttribute('aria-selected', 'true')
+  const flows = within(screen.getByRole('navigation', { name: '剧情流程' }))
+  expect(flows.getByRole('button', { name: '末班渡轮' })).toHaveAttribute('aria-current', 'page')
+  fireEvent.click(flows.getByRole('button', { name: '渡口' }))
+  await waitFor(() => expect(flows.getByRole('button', { name: '渡口' })).toHaveAttribute('aria-current', 'page'))
+  expect(location.hash).toContain(`flow=${secondFlow.id}&node=${secondVideo.id}`)
+  expect(within(screen.getByRole('navigation', { name: '场次节点' })).queryByRole('button', { name: /旁白/ })).toBeNull()
+  fireEvent.click(await screen.findByRole('button', { name: '新增镜头' }))
+
+  expect(session.getShotsByScene(secondVideo.sceneId)).toHaveLength(1)
+  expect(session.getShotsByScene(firstVideo.sceneId)).toHaveLength(0)
+})
+
+test('视频节点的右键分镜入口打开菜单所属节点，文字节点不显示入口', async () => {
+  const session = createInitialDramaSession({ dramaId: 'dreamloom', title: '末班渡轮', medium: 'interactive' })
+  const flow = session.getInteractiveProject()!.flows[0]!
+  const narration = session.addInteractiveNode(flow.id, { name: '旁白', x: 0, y: 0 })
+  const video = session.addInteractiveNode(flow.id, { name: '码头', x: 240, y: 0 })
+  session.updateInteractiveNode({ flowId: flow.id, nodeId: narration.id }, { media: undefined })
+  const runtime = { ...createTestRuntime(), medium: 'interactive' as const, session }
+  render(<AppRuntimeContext.Provider value={runtime}><ScriptView /></AppRuntimeContext.Provider>)
+
+  const nodes = within(screen.getByRole('navigation', { name: '场次节点' }))
+  fireEvent.contextMenu(nodes.getByRole('button', { name: /旁白/ }))
+  const menu = await screen.findByRole('menu', { name: '节点操作' })
+  expect(within(menu).queryByRole('menuitem', { name: '打开分镜' })).toBeNull()
+  fireEvent.keyDown(menu, { key: 'Escape' })
+
+  fireEvent.contextMenu(nodes.getByRole('button', { name: /码头/ }))
+  fireEvent.click(await screen.findByRole('menuitem', { name: '打开分镜' }))
+  expect(await screen.findByRole('heading', { name: '码头' })).toBeVisible()
+  expect(location.hash).toBe(`#/dramas/dreamloom/storyboard?flow=${flow.id}&node=${video.id}`)
+})
+
+test('互动分镜板和镜头表只显示当前流程的视频节点，并能定位镜头和切换场次', async () => {
+  const session = createInitialDramaSession({ dramaId: 'dreamloom', title: '末班渡轮', medium: 'interactive' })
+  const flow = session.getInteractiveProject()!.flows[0]!
+  const crossing = session.addInteractiveFlow('渡口')
+  const first = session.addInteractiveNode(flow.id, { name: '仓库', x: 0, y: 0 })
+  const narration = session.addInteractiveNode(flow.id, { name: '旁白', x: 240, y: 0 })
+  const next = session.addInteractiveNode(flow.id, { name: '码头', x: 480, y: 0 })
+  const otherFlow = session.addInteractiveNode(crossing.id, { name: '上船', x: 0, y: 0 })
+  session.updateInteractiveNode({ flowId: flow.id, nodeId: narration.id }, { media: undefined })
+  session.upsertShot({ id: 'shot_departure', sceneId: next.sceneId, episodeId: 'script', order: 0, description: '渡轮离岸', createdAt: 1 })
+  location.hash = `#/dramas/dreamloom/storyboard?flow=${flow.id}&node=${first.id}`
+  const runtime = { ...createTestRuntime(), medium: 'interactive' as const, session }
+  render(<AppRuntimeContext.Provider value={runtime}><ScriptView /></AppRuntimeContext.Provider>)
+
+  fireEvent.click(screen.getByRole('tab', { name: '分镜板' }))
+  const board = await screen.findByTestId('storyboard-view')
+  expect(within(board).getByTestId(`scene-strip-${first.sceneId}`)).toBeVisible()
+  expect(within(board).getByRole('heading', { name: '码头' })).toBeVisible()
+  expect(within(board).queryByTestId(`scene-strip-${narration.sceneId}`)).toBeNull()
+  expect(within(board).queryByTestId(`scene-strip-${otherFlow.sceneId}`)).toBeNull()
+  expect(within(board).getAllByRole('button', { name: '自动分镜' })).toHaveLength(2)
+
+  fireEvent.click(screen.getByRole('tab', { name: '镜头表' }))
+  const table = await screen.findByTestId('shot-table')
+  expect(await within(table).findByText('渡轮离岸')).toBeVisible()
+  expect(within(table).queryByTestId(`shot-group-${otherFlow.sceneId}`)).toBeNull()
+  expect(location.hash).toContain('tab=table')
+  fireEvent.click(within(table).getByTestId('shot-row-shot_departure'))
+
+  expect(await screen.findByRole('heading', { name: '码头' })).toBeVisible()
+  expect(screen.getByTestId('canvas-card-shot_departure')).toHaveAttribute('data-highlighted', 'true')
+  fireEvent.click(screen.getByRole('button', { name: '上一场' }))
+  expect(await screen.findByRole('heading', { name: '仓库' })).toBeVisible()
 })
 
 test('切换写作子导航会记录下次打开的工作区', async () => {

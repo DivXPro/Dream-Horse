@@ -22,6 +22,7 @@
     "@dreamerbird/studio": "1.7.0",
     "@dreamloom/script-core": "workspace:*",
     "@dreamloom/script-react": "workspace:*",
+    "@dreamloom/wrangler": "workspace:*",
     "@floating-ui/dom": "1.8.0",
     "@fontsource-variable/geist": "^5.3.0",
     "@phosphor-icons/react": "^2.1.10",

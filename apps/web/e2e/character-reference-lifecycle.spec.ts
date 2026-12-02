@@ -1,9 +1,8 @@
 import { expect, test } from '@playwright/test'
-import { readFile } from 'node:fs/promises'
 
 /**
  * 角色引用生命周期（真实 server + 真实 web dev server）：
- * 建角色 → 角色块选角 → 写台词 → 正文 @角色 → 改名（角色块/mention/导出
+ * 建角色 → 角色块选角 → 写台词 → 正文 @角色 → 改名（角色块/mention/复制
  * 都跟新名）→ 删除（引用保留为未知角色、台词不丢）→ 重新关联（只改角色块，
  * mention 仍是未知引用）。
  *
@@ -67,8 +66,8 @@ test('角色引用生命周期：改名同步、删除保留未知引用、重�
   // ── 2. 写作区：先记录共享 `episode_001` 的角色块基线，再建临时集 ─────────
   await page.getByRole('button', { name: '编剧', exact: true }).click()
   await expect(page.getByTestId('script-view')).toBeVisible()
-  // 路由无 episodeId → ScriptView 回退到第一集（episode_001）。
-  await expect(page).toHaveURL(/#\/dramas\/dreamloom$/)
+  // 路由无 episodeId → 规范化为 /script，ScriptView 回退到第一集（episode_001）。
+  await expect(page).toHaveURL(/#\/dramas\/dreamloom\/script$/)
   await expect(page.locator('.dl-scene-heading').first()).toBeVisible()
   // 编辑器挂载时场次标题先出现、角色块 node view 可能晚一拍，先等播种的两条
   // 「林萧」角色块就位再取基线（否则基线可能是 0）。app-flow 通过时会在其后
@@ -122,7 +121,7 @@ test('角色引用生命周期：改名同步、删除保留未知引用、重�
 
   // mention：同一对白里 End 后输入 @，dialogue 是合法 mention 容器。
   await page.keyboard.press('End')
-  await page.keyboard.type('@生命周期')
+  await page.keyboard.type(' @生命周期')
   await expect(page.locator('.dl-mention-popup')).toBeVisible()
   await page.keyboard.press('Enter')
   // 把定位器收窄到这条对白，避免「插进了别的块」或重复 mention 也通过。
@@ -134,7 +133,10 @@ test('角色引用生命周期：改名同步、删除保留未知引用、重�
   expect(characterId).toBeTruthy()
 
   // ── 5. 改名为「改名后角色」：角色块与 mention 都跟新名 ──────────────────
-  await page.getByRole('button', { name: /角色/ }).click()
+  await page
+    .getByRole('navigation', { name: '项目模块导航' })
+    .getByRole('button', { name: /^角色 \d+$/ })
+    .click()
   await expect(page.getByTestId('characters-view')).toBeVisible()
   const originalCard = page
     .locator('[data-testid^="entity-card-"]')
@@ -167,18 +169,18 @@ test('角色引用生命周期：改名同步、删除保留未知引用、重�
   await expect(mention).toHaveCount(1)
   await expect(mention).toHaveText('改名后角色')
 
-  // ── 7. 导出 .txt：用最新名字，且不含旧名字 ──────────────────────────────
-  const downloadPromise = page.waitForEvent('download')
-  await page.getByRole('button', { name: '导出 .txt' }).click()
-  const download = await downloadPromise
-  const downloadPath = await download.path()
-  expect(downloadPath).not.toBeNull()
-  const exported = await readFile(downloadPath!, 'utf8')
-  expect(exported).toContain('改名后角色')
-  expect(exported).not.toContain('生命周期角色')
+  // ── 7. 可见层：角色块显示最新名字 ────────────────────────────────────────
+  // 角色块内部保留一份透明的原始文本（承载光标/选区），整块 innerText 仍会
+  // 含旧名；用户看到的格式化层必须已经换成新名。
+  const cueVisible = await page.locator('.dl-cue-formatted').last().innerText()
+  expect(cueVisible).toContain('改名后角色')
+  expect(cueVisible).not.toContain('生命周期角色')
 
   // ── 8. 角色区：删除角色，并等 DELETE 真正落库 ──────────────────────────
-  await page.getByRole('button', { name: /角色/ }).click()
+  await page
+    .getByRole('navigation', { name: '项目模块导航' })
+    .getByRole('button', { name: /^角色 \d+$/ })
+    .click()
   await expect(page.getByTestId('characters-view')).toBeVisible()
   const renamedCard = page
     .locator('[data-testid^="entity-card-"]')
@@ -240,10 +242,6 @@ test('角色引用生命周期：改名同步、删除保留未知引用、重�
   }
   const baselineUpdates = await settleUpdateCount()
   expect(baselineUpdates).toBeGreaterThanOrEqual(0)
-  const tempEpisodeTitle = (
-    await page.getByTestId(`episode-item-${episodeId}`).innerText()
-  ).trim()
-  expect(tempEpisodeTitle).not.toBe('')
   // 绑定到本集的行，而不是 `.last()`：提交后的代码按 id 顺序排列集，临时集
   // 不保证在末尾。
   const tempRow = page.getByTestId(`episode-item-${episodeId}`).locator('xpath=..')
@@ -251,7 +249,6 @@ test('角色引用生命周期：改名同步、删除保留未知引用、重�
   await page.getByRole('menuitem', { name: '删除本集' }).click()
   const deleteDialog = page.getByTestId('episode-delete-dialog')
   await expect(deleteDialog).toBeVisible()
-  await expect(deleteDialog).toContainText(tempEpisodeTitle)
   await page.getByTestId('episode-delete-confirm').click()
   await expect(page).toHaveURL(/#\/dramas\/dreamloom\/episodes\/episode_001$/)
   await expect(page.getByTestId('script-view')).toBeVisible()

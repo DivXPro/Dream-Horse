@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { toast } from 'sonner'
 import { CaretLeft as ChevronLeft, CaretRight as ChevronRight, SquaresFour as LayoutGrid, Plus } from '@phosphor-icons/react'
 import { createId } from '@dreamloom/script-core'
@@ -26,6 +26,7 @@ import {
   resolveImageModel,
 } from '../imagegen/model-selection.js'
 import { ImageModelControl } from '../production/ImageModelControl.js'
+import { storyboardScenes } from './storyboard-scenes.js'
 
 type DragState =
   | { kind: 'pan'; pointerId: number; lastX: number; lastY: number }
@@ -59,13 +60,19 @@ const DEFAULT_ANCHOR = { width: CARD_WIDTH, y: CARD_HEIGHT / 2 }
 export function StoryboardCanvasView({
   episodeId,
   sceneId,
+  sceneIds,
   focusShotId,
   onSceneChange,
+  sceneTitle,
+  actions,
 }: {
   episodeId: EpisodeId
   sceneId: SceneId | null
+  sceneIds?: readonly SceneId[] | undefined
   focusShotId: ShotId | null
-  onSceneChange(sceneId: SceneId): void
+  onSceneChange?(sceneId: SceneId): void
+  sceneTitle?: string | undefined
+  actions?: ReactNode
 }) {
   const { session, entityStore, assetStore, imageGen, persistence } = useAppRuntime()
   const { t } = useTranslation()
@@ -85,15 +92,16 @@ export function StoryboardCanvasView({
     }
   }, [session, entityStore])
 
-  const scenes = projection.scenes
-  const scene = scenes.find((item) => item.sceneId === sceneId) ?? scenes[0]
+  const scenes = storyboardScenes(projection.scenes, sceneIds)
+  const scene = scenes.find((item) => item.sceneId === sceneId) ?? (onSceneChange ? scenes[0] : undefined)
   const sceneIndex = scene ? scenes.indexOf(scene) : -1
+  const canSwitchScenes = onSceneChange && (!sceneIds || scenes.length > 1)
 
   // The route may omit the scene (or name a stale one) — the canvas falls back
   // to the first scene, so report the actually-open scene back to keep the URL
   // (and the outline selection derived from it) truthful.
   useEffect(() => {
-    if (scene && scene.sceneId !== sceneId) onSceneChange(scene.sceneId)
+    if (scene && scene.sceneId !== sceneId) onSceneChange?.(scene.sceneId)
   }, [scene, sceneId, onSceneChange])
 
   const shots = useMemo(
@@ -281,7 +289,7 @@ export function StoryboardCanvasView({
 
   const gotoScene = (delta: number) => {
     const next = scenes[(sceneIndex + delta + scenes.length) % scenes.length]
-    if (next) onSceneChange(next.sceneId)
+    if (next) onSceneChange?.(next.sceneId)
   }
 
   // 镜头画面生成:参考图 = 布景堪景主图/多视角/俯视布局 + 该镜头 @角色 的形象/定妆照;binding 为
@@ -380,18 +388,26 @@ export function StoryboardCanvasView({
     <div className="flex h-full flex-col" data-testid="storyboard-canvas">
       {/* toolbar */}
       <div className="flex flex-wrap items-center gap-2 border-b border-border bg-sidebar px-4 py-2 backdrop-blur-xl">
-        <Button variant="ghost" size="icon-xs" aria-label={t('storyboard.canvas.prevScene')} onClick={() => gotoScene(-1)}>
-          <ChevronLeft />
-        </Button>
-        <span className="text-sm font-semibold">
-          {scene.order + 1}. {scene.setName ?? scene.headingText} {timeOfDayLabel(scene.timeOfDay, session.primaryLanguage)}
-        </span>
-        <Button variant="ghost" size="icon-xs" aria-label={t('storyboard.canvas.nextScene')} onClick={() => gotoScene(1)}>
-          <ChevronRight />
-        </Button>
+        {canSwitchScenes && (
+          <Button variant="ghost" size="icon-xs" aria-label={t('storyboard.canvas.prevScene')} onClick={() => gotoScene(-1)}>
+            <ChevronLeft />
+          </Button>
+        )}
+        <div className="min-w-0">
+          {sceneTitle && <h1 className="truncate text-sm font-semibold" title={sceneTitle}>{sceneTitle}</h1>}
+          <div className={sceneTitle ? 'text-xs text-muted-foreground' : 'text-sm font-semibold'}>
+            {scene.order + 1}. {scene.setName ?? scene.headingText} {timeOfDayLabel(scene.timeOfDay, session.primaryLanguage)}
+          </div>
+        </div>
+        {canSwitchScenes && (
+          <Button variant="ghost" size="icon-xs" aria-label={t('storyboard.canvas.nextScene')} onClick={() => gotoScene(1)}>
+            <ChevronRight />
+          </Button>
+        )}
         <div className="ml-auto flex flex-wrap items-center gap-2">
+          {actions}
           <StoryboardSketchSwitch sceneId={scene.sceneId} iconOnly />
-          <SceneScriptDialog scene={scene} previousScene={scenes[sceneIndex - 1] ?? null} />
+          <SceneScriptDialog scene={scene} previousScene={projection.scenes[projection.scenes.indexOf(scene) - 1] ?? null} />
           <IconTooltipButton
             label={t('storyboard.canvas.resetCanvas')}
             side="bottom"

@@ -105,7 +105,7 @@ function OutlinePage({
   useEffect(() => () => flushRef.current(), [])
 
   return (
-    <div className="outline-page h-full overflow-auto" data-testid={`series-outline-${episodeId}`}>
+    <div className="outline-page h-full overflow-auto" data-outline-page="" data-testid={`series-outline-${episodeId}`}>
       <OutlineMarkdownEditor
         value={synopsis}
         sourceMode={false}

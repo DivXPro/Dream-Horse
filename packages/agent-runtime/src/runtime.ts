@@ -148,7 +148,7 @@ export function createAgentRuntime(options: AgentRuntimeOptions) {
   const writeSession = serialByKey()
   const scopeKey = ({ dramaId, userId, sessionId }: AgentSessionScope) => JSON.stringify([dramaId, userId, sessionId])
 
-  function createTools(
+  async function createTools(
     input: AgentExecutionContext & {
       storyboardReview?: { provider: AgentLlmProvider; modelId: string | undefined; signal: AbortSignal }
       importAttachmentReads?: ReturnType<typeof createScriptTaskTurn>['importAttachmentReads']
@@ -161,9 +161,11 @@ export function createAgentRuntime(options: AgentRuntimeOptions) {
     onPdfProgress?: (progress: PdfProgress) => void,
   ) {
     const { scope, agentApi, listAssets, locale, contentLanguage } = input
+    const medium = await agentApi.getDramaMedium()
     const execute = bindScriptTools({
       dramaId: scope.dramaId,
       agentApi,
+      listAssets,
       locale,
       agentMessageId,
       ...(instruction ? { instruction } : {}),
@@ -173,6 +175,7 @@ export function createAgentRuntime(options: AgentRuntimeOptions) {
       agentApi,
       listAssets,
       locale,
+      interactive: medium.ok && medium.value === 'interactive',
       ...(input.storyboardReview && { autoStoryboard: true }),
       ...(contentLanguage ? { contentLanguage } : {}),
       ...(skillsDir ? { agentSkillsDir: skillsDir } : {}),
@@ -316,7 +319,7 @@ export function createAgentRuntime(options: AgentRuntimeOptions) {
       const stepLimit = options.stepBudgets?.[taskKind] ?? DEFAULT_AGENT_STEP_BUDGETS[taskKind]
       let budgetHit: AgentBudget | undefined
       const tools = {
-        ...createTools({
+        ...await createTools({
           ...input,
           importAttachmentReads: scriptTask.importAttachmentReads,
           ...(autoStoryboard && { storyboardReview: { provider, modelId, signal } }),
@@ -327,6 +330,7 @@ export function createAgentRuntime(options: AgentRuntimeOptions) {
         [SCRIPT_TASK_CONTROL_TOOL]: scriptTask.tool,
         ...(checkpoint && { [TODO_LIST_TOOL]: createTodoListTool(locale) }),
       }
+      if (signal.aborted) return
       // Supply the packaged instructions before the first model step, including on retry.
       const storyboardGuides = autoStoryboard
         ? ['SKILL.md', 'references/lighting.md'].map((path) => {

@@ -1,6 +1,9 @@
 import type { zhCN } from './zh-CN.js'
 
-export const fr: typeof zhCN = {
+export const fr: Omit<typeof zhCN, 'interaction'> = {
+  playtest: {
+    viewGroup: 'Voir dans le test',
+  },
   blockType: {
     sceneHeading: 'En-tête de scène',
     characterCue: 'Personnage',

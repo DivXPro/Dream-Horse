@@ -55,6 +55,36 @@ describe('ScriptFormatPanel', () => {
       expect(item).toHaveClass('gap-2.5')
       expect(item.querySelector('svg')).not.toBeNull()
     }
+    expect(screen.getByRole('menuitemradio', { name: '场次' })).not.toHaveAttribute('aria-disabled', 'true')
+  })
+
+  it('disables the scene heading format in a single-scene editor', async () => {
+    const user = userEvent.setup()
+    const convert = vi.fn()
+    render(
+      <ScriptFormatPanel
+        editor={editor}
+        blockId="block_001"
+        blockText="雨夜，林萧提着灯穿过码头。"
+        blockTypes={['action']}
+        availableBlockTypes={CONVERTIBLE_BLOCK_TYPES.filter((type) => type !== 'sceneHeading')}
+        current="action"
+        convert={convert}
+        remove={vi.fn()}
+        open
+        anchor={anchor}
+        onOpenChange={vi.fn()}
+      />,
+    )
+    fireEvent.click(screen.getByRole('menuitem', { name: '更改块类型' }))
+
+    const heading = await screen.findByRole('menuitemradio', { name: '场次' })
+    expect(heading).toHaveAttribute('aria-disabled', 'true')
+    fireEvent.click(heading)
+    expect(convert).not.toHaveBeenCalled()
+
+    await user.click(screen.getByRole('menuitemradio', { name: '旁注' }))
+    expect(convert).toHaveBeenCalledExactlyOnceWith('note')
   })
 
   it('converts to the clicked format', async () => {

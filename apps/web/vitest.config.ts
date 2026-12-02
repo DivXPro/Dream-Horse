@@ -15,6 +15,12 @@ export default defineConfig({
       '@dreamloom/script-react': fileURLToPath(
         new URL('../../packages/script-react/src/index.ts', import.meta.url),
       ),
+      '@dreamloom/wrangler/web': fileURLToPath(
+        new URL('../../packages/wrangler/src/web.ts', import.meta.url),
+      ),
+      '@dreamloom/wrangler': fileURLToPath(
+        new URL('../../packages/wrangler/src/index.ts', import.meta.url),
+      ),
     },
   },
   test: {

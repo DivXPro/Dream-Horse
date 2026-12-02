@@ -188,7 +188,8 @@ export function useScriptLanguage(): ScriptLanguage {
  * Resolve a label in the requested language, defaulting to the editor chrome.
  */
 export function tEditor<K extends EditorLabelKey>(key: K, language = currentLanguage): EditorLabelValue<K> {
-  const value = FLAT[language][key as string] ?? ZH_FLAT[key as string]
+  const fallback = key.startsWith('interaction.') && language !== 'zh-CN' ? FLAT.en : ZH_FLAT
+  const value = FLAT[language][key as string] ?? fallback[key as string]
   return value as EditorLabelValue<K>
 }
 

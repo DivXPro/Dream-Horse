@@ -1,0 +1,264 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light">
+  <title>末班渡轮 · 编剧预览</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="./writer-preview.css">
+</head>
+<body>
+  <header class="preview-bar" id="top">
+    <div class="preview-title"><span>剧本</span><h1>末班渡轮</h1></div>
+    <div class="preview-controls">
+      <a href="./canvas-preview.html">剧情流程</a>
+      <a href="./ferry-writer-preview.txt">纯文本稿</a>
+      <label class="format-picker">
+        <span>排版</span>
+        <select id="format">
+          <option value="hollywood">好莱坞</option>
+          <option value="asian">亚洲</option>
+        </select>
+      </label>
+    </div>
+  </header>
+
+  <div class="preview-layout">
+    <nav class="preview-outline" aria-label="场次">
+      <h2>场次</h2>
+      <ol>
+        <li><a href="#node-gate">N01 码头闸门</a></li>
+        <li><a href="#node-warehouse">N06 旧仓库</a></li>
+        <li><a href="#node-deck">N11 渡轮甲板</a></li>
+        <li><a href="#node-blackout">N12 码头闸门（结局）</a></li>
+      </ol>
+    </nav>
+
+    <div class="dl-script-editor dl-format-hollywood" id="preview-editor">
+      <div class="dl-editor-pane">
+        <main class="dl-paper" aria-label="剧本正文">
+          <article class="ProseMirror">
+            <section class="variable-declarations" aria-labelledby="variable-heading">
+              <h2 id="variable-heading">剧本变量</h2>
+              <p>每轮开始时取初值，跨场和回环时保留当前值。</p>
+              <ul>
+                <li id="var-has-key" tabindex="-1"><code class="state-expression">有钥匙</code> <span>布尔 · 初值</span> <code class="state-expression">否</code></li>
+                <li id="var-side-door-code" tabindex="-1"><code class="state-expression">知道侧门密码</code> <span>布尔 · 初值</span> <code class="state-expression">否</code></li>
+                <li id="var-camera-replays" tabindex="-1"><code class="state-expression">监控回看次数</code> <span>整数 · 初值</span> <code class="state-expression">0</code></li>
+              </ul>
+              <p class="state-syntax">条件：<code>==</code> <code>!=</code> <code>&gt;</code> <code>&gt;=</code> <code>&lt;</code> <code>&lt;=</code>　组合：<code>且</code> <code>或</code></p>
+            </section>
+            <section class="flow-node" id="node-gate" data-node-key="gate" tabindex="-1">
+              <header class="flow-point">
+                <span class="flow-index" title="节点 ID：gate">N01</span>
+                <h2 class="flow-name" data-block-type="scene-heading">
+                  <span>码头开场</span>
+                  <span class="flow-scene">
+                    <span class="hollywood">外. 码头闸门 - 夜</span><span class="asian">码头闸门 夜 外</span>
+                  </span>
+                </h2>
+                <span class="flow-kind">开场</span>
+              </header>
+              <div class="dl-block-flow"><p data-block-type="action">闸灯闪了两下。林萧把一张照片折进大衣。保安从窗里抬起头。</p></div>
+              <div class="choice">
+                <h3><span class="logic-label">选择</span> 怎么过闸？</h3>
+                <ul>
+                  <li>先问保安 <a href="#node-guard">→ N02 保安问答</a></li>
+                  <li>翻过围栏 <a href="#node-fence">→ N04 围栏另一侧</a></li>
+                  <li>转身离开 <a href="#node-blackout">→ N12 码头熄灯</a></li>
+                </ul>
+              </div>
+            </section>
+
+            <section class="flow-node" id="node-guard" data-node-key="guard" tabindex="-1">
+              <header class="flow-point">
+                <span class="flow-index" title="节点 ID：guard">N02</span><h2 class="flow-name">保安问答</h2>
+                <a class="flow-context" href="#node-gate">N01 码头闸门 · 场内</a>
+              </header>
+              <div class="dl-block-flow"><p data-block-type="action">保安把烟按进烟灰缸。</p></div>
+              <div class="dl-block-flow"><p data-block-type="character-cue">保安<span class="asian">：</span></p></div>
+              <div class="dl-block-flow"><p data-block-type="dialogue">今晚风大。</p></div>
+              <div class="choice">
+                <h3><span class="logic-label">选择</span> 问什么？</h3>
+                <ul>
+                  <li>问旧航线 <a href="#node-route">→ N03 旧航线</a></li>
+                  <li>请他开闸 <a href="#node-crossing">→ N05 过闸</a></li>
+                </ul>
+              </div>
+            </section>
+
+            <section class="flow-node" id="node-route" data-node-key="route" tabindex="-1">
+              <header class="flow-point">
+                <span class="flow-index" title="节点 ID：route">N03</span><h2 class="flow-name">旧航线</h2>
+                <a class="flow-context" href="#node-gate">N01 码头闸门 · 场内</a>
+              </header>
+              <div class="dl-block-flow"><p data-block-type="action">保安抽出一张折皱的航线图，指向旧仓库。他抬起闸杆。</p></div>
+              <p class="logic-line"><span class="logic-label">继续</span> <a href="#node-crossing">→ N05 过闸</a></p>
+            </section>
+
+            <section class="flow-node" id="node-fence" data-node-key="fence" tabindex="-1">
+              <header class="flow-point">
+                <span class="flow-index" title="节点 ID：fence">N04</span><h2 class="flow-name">围栏另一侧</h2>
+                <a class="flow-context" href="#node-gate">N01 码头闸门 · 场内</a>
+              </header>
+              <div class="dl-block-flow"><p data-block-type="action">林萧踩着铁栏翻过去。保安朝响声转过头。</p></div>
+              <p class="logic-line"><span class="logic-label">继续</span> <a href="#node-crossing">→ N05 过闸</a></p>
+            </section>
+
+            <section class="flow-node" id="node-crossing" data-node-key="crossing" tabindex="-1">
+              <header class="flow-point">
+                <span class="flow-index" title="节点 ID：crossing">N05</span><h2 class="flow-name">过闸</h2><span class="flow-kind">汇合</span>
+                <a class="flow-context" href="#node-gate">N01 码头闸门 · 场内</a>
+              </header>
+              <div class="dl-block-flow"><p data-block-type="action">林萧踏上栈桥。广播通知最后一次检票。</p></div>
+              <div class="choice">
+                <h3><span class="logic-label">选择</span> 下一步去哪里？</h3>
+                <ul>
+                  <li>去旧仓库 <a href="#node-warehouse">→ N06 进入仓库</a></li>
+                  <li>直接登船 <a href="#node-deck">→ N11 登船</a></li>
+                </ul>
+              </div>
+            </section>
+
+            <section class="flow-node" id="node-warehouse" data-node-key="warehouse" tabindex="-1">
+              <header class="flow-point">
+                <span class="flow-index" title="节点 ID：warehouse">N06</span>
+                <h2 class="flow-name" data-block-type="scene-heading">
+                  <span>进入仓库</span>
+                  <span class="flow-scene">
+                    <span class="hollywood">内. 旧仓库 - 夜</span><span class="asian">旧仓库 夜 内</span>
+                  </span>
+                </h2>
+              </header>
+              <div class="dl-block-flow"><p data-block-type="action">卷帘门留了一道缝。值班室里有一张办公桌、六格监控和一扇上锁的侧门。</p></div>
+              <p class="logic-line"><span class="logic-label">继续</span> <a href="#node-search">→ N07 仓库调查</a></p>
+            </section>
+
+            <section class="flow-node" id="node-search" data-node-key="search" tabindex="-1">
+              <header class="flow-point">
+                <span class="flow-index" title="节点 ID：search">N07</span><h2 class="flow-name">仓库调查</h2>
+                <a class="flow-context" href="#node-warehouse">N06 旧仓库 · 场内</a>
+              </header>
+              <div class="choice">
+                <h3><span class="logic-label">选择</span> 下一步查哪里？</h3>
+                <ul>
+                  <li>搜办公桌 <a href="#node-key">→ N08 找到钥匙</a> <span class="condition">当 <code class="state-expression"><a href="#var-has-key">有钥匙</a> == 否</code></span></li>
+                  <li>看监控 <a href="#node-camera">→ N09 查看监控</a></li>
+                  <li>
+                    走侧门 <a href="#node-side-door">→ N10 打开侧门</a>
+                    <div class="condition-group state">
+                      <strong>出现条件</strong> · 任一满足
+                      <ul>
+                        <li><code class="state-expression"><a href="#var-has-key">有钥匙</a> == 是</code></li>
+                        <li><code class="state-expression"><a href="#var-side-door-code">知道侧门密码</a> == 是</code></li>
+                      </ul>
+                    </div>
+                  </li>
+                  <li>回闸门 <a href="#node-gate">↶ N01 码头闸门</a></li>
+                  <li>放弃调查 <a href="#node-blackout">→ N12 码头熄灯</a></li>
+                </ul>
+              </div>
+            </section>
+
+            <section class="flow-node" id="node-key" data-node-key="key" tabindex="-1">
+              <header class="flow-point">
+                <span class="flow-index" title="节点 ID：key">N08</span><h2 class="flow-name">找到钥匙</h2>
+                <a class="flow-context" href="#node-warehouse">N06 旧仓库 · 场内</a>
+              </header>
+              <div class="dl-block-flow"><p data-block-type="action">林萧从桌角的茶杯底下摸到一把钥匙。</p></div>
+              <p class="logic-line state"><strong>更新</strong> <code class="state-expression"><a href="#var-has-key">有钥匙</a> = 是</code></p>
+              <p class="logic-line"><span class="logic-label">返回</span> <a href="#node-search">↶ N07 仓库调查</a></p>
+            </section>
+
+            <section class="flow-node" id="node-camera" data-node-key="camera" tabindex="-1">
+              <header class="flow-point">
+                <span class="flow-index" title="节点 ID：camera">N09</span><h2 class="flow-name">查看监控</h2>
+                <a class="flow-context" href="#node-warehouse">N06 旧仓库 · 场内</a>
+              </header>
+              <div class="dl-block-flow"><p data-block-type="action">录像里，船长在装船前走进了仓库。画面在他进门时停住。</p></div>
+              <p class="logic-line state"><strong>更新</strong> <code class="state-expression"><a href="#var-camera-replays">监控回看次数</a> += 1</code></p>
+              <div class="conditional-prose">
+                <div class="conditional-branch">
+                  <p class="logic-line state"><strong>当</strong> <code class="state-expression"><a href="#var-camera-replays">监控回看次数</a> == 1</code></p>
+                  <div class="dl-block-flow"><p data-block-type="action">林萧盯着停住的画面，一时看不清船长在做什么。</p></div>
+                </div>
+                <div class="conditional-branch">
+                  <p class="logic-line state"><strong>否则，若</strong> <code class="state-expression"><a href="#var-camera-replays">监控回看次数</a> == 2</code></p>
+                  <div class="dl-block-flow"><p data-block-type="action">林萧把画面停在船长身后。门框上有一块褪色的牌子，上面写着「船员通道」。船长伸手按了四下。</p></div>
+                  <p class="logic-line state"><strong>更新</strong> <code class="state-expression"><a href="#var-side-door-code">知道侧门密码</a> = 是</code></p>
+                </div>
+                <div class="conditional-branch">
+                  <p class="logic-line state"><strong>否则</strong></p>
+                  <div class="dl-block-flow"><p data-block-type="action">林萧把同一段又看了一遍，画面里没有新的线索。</p></div>
+                </div>
+              </div>
+              <p class="logic-line"><span class="logic-label">返回</span> <a href="#node-search">↶ N07 仓库调查</a></p>
+            </section>
+
+            <section class="flow-node" id="node-side-door" data-node-key="side-door" tabindex="-1">
+              <header class="flow-point">
+                <span class="flow-index" title="节点 ID：side-door">N10</span><h2 class="flow-name">打开侧门</h2>
+                <a class="flow-context" href="#node-warehouse">N06 旧仓库 · 场内</a>
+              </header>
+              <div class="dl-block-flow"><p data-block-type="action">林萧走到仓库侧门。</p></div>
+              <div class="conditional-prose">
+                <div class="conditional-branch">
+                  <p class="logic-line state"><strong>当</strong> <code class="state-expression"><a href="#var-has-key">有钥匙</a> == 是</code></p>
+                  <div class="dl-block-flow"><p data-block-type="action">钥匙转了半圈。</p></div>
+                </div>
+                <div class="conditional-branch">
+                  <p class="logic-line state"><strong>否则</strong></p>
+                  <div class="dl-block-flow"><p data-block-type="action">林萧按了录像里的四位数字。</p></div>
+                </div>
+              </div>
+              <div class="dl-block-flow"><p data-block-type="action">门锁弹开。门外就是渡轮的跳板，船员朝她伸出手。</p></div>
+              <p class="logic-line"><span class="logic-label">继续</span> <a href="#node-deck">→ N11 登船</a></p>
+            </section>
+
+            <section class="flow-node" id="node-deck" data-node-key="deck" tabindex="-1">
+              <header class="flow-point">
+                <span class="flow-index" title="节点 ID：deck">N11</span>
+                <h2 class="flow-name" data-block-type="scene-heading">
+                  <span>登船</span>
+                  <span class="flow-scene">
+                    <span class="hollywood">外. 渡轮甲板 - 夜</span><span class="asian">渡轮甲板 夜 外</span>
+                  </span>
+                </h2>
+              </header>
+              <div class="dl-block-flow"><p data-block-type="action">跳板在林萧身后抬起。靠岸时，她还攥着那张照片。</p></div>
+              <p class="logic-line ending"><strong>结局</strong> 抵达对岸</p>
+            </section>
+
+            <section class="flow-node" id="node-blackout" data-node-key="blackout" tabindex="-1">
+              <header class="flow-point">
+                <span class="flow-index" title="节点 ID：blackout">N12</span>
+                <h2 class="flow-name" data-block-type="scene-heading">
+                  <span>码头熄灯</span>
+                  <span class="flow-scene">
+                    <span class="hollywood">外. 码头闸门 - 夜</span><span class="asian">码头闸门 夜 外</span>
+                  </span>
+                </h2>
+              </header>
+              <div class="dl-block-flow"><p data-block-type="action">闸灯熄了。林萧隔着围栏，看见渡轮的尾灯消失在雾里。</p></div>
+              <p class="logic-line ending"><strong>结局</strong> 错过渡轮</p>
+            </section>
+          </article>
+        </main>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const picker = document.querySelector('#format');
+    const editor = document.querySelector('#preview-editor');
+    const applyFormat = () => {
+      const asian = picker.value === 'asian';
+      editor.classList.toggle('dl-format-asian', asian);
+      editor.classList.toggle('dl-format-hollywood', !asian);
+    };
+    picker.addEventListener('change', applyFormat);
+    applyFormat();
+  </script>
+</body>
+</html>

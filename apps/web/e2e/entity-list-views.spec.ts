@@ -28,10 +28,14 @@ test('实体清单：布景清单建改删与道具清单表格', async ({ page,
     return ((await res.json()) as { props: PropDto[] }).props
   }
 
-  // ── 布景区：新建布景直接落库（无创建抽屉）────────────────────────────────
+  // ── 布景区：新建布景走创建抽屉，空名保存后得到占位名 ────────────────────
   await page.goto('/#/dramas/dreamloom/sets')
+  const drawer = page.getByTestId('entity-edit-drawer')
   await expect(page.getByTestId('sets-view')).toBeVisible()
   await page.getByRole('button', { name: '新建布景' }).click()
+  await expect(drawer).toBeVisible()
+  await drawer.getByRole('button', { name: '保存' }).click()
+  await expect(drawer).toBeHidden()
   await expect(page.getByTestId('sets-view')).toContainText('未命名布景')
 
   // ── 布景清单 tab：种子行兜底 + 新行行内编辑动作 ──────────────────────────
@@ -47,7 +51,6 @@ test('实体清单：布景清单建改删与道具清单表格', async ({ page,
 
   // 编辑动作打开抽屉，改名/分组/描述后清单行同步更新。
   await page.getByRole('button', { name: '编辑未命名布景' }).click()
-  const drawer = page.getByTestId('entity-edit-drawer')
   await expect(drawer).toBeVisible()
   await page.getByLabel('布景名称').fill('钟楼天台')
   await page.getByLabel('布景分组').fill('城外')
@@ -95,7 +98,7 @@ test('实体清单：布景清单建改删与道具清单表格', async ({ page,
   // ── 道具区：新建道具 → 道具清单表格 ──────────────────────────────────────
   await page.goto('/#/dramas/dreamloom/props')
   await expect(page.getByTestId('props-view')).toBeVisible()
-  await page.getByRole('button', { name: '新建道具' }).click()
+  await page.getByLabel('总览').getByRole('button', { name: '新建道具' }).click()
   const propDrawer = page.getByTestId('entity-edit-drawer')
   await expect(propDrawer).toBeVisible()
   await page.getByLabel('道具名称').fill('铜铃铛')

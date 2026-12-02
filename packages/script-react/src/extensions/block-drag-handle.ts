@@ -1,11 +1,14 @@
 import { Extension } from '@tiptap/core'
-import { Plugin, PluginKey, TextSelection } from '@tiptap/pm/state'
+import { NodeSelection, Plugin, PluginKey, TextSelection } from '@tiptap/pm/state'
 import type { EditorState, Transaction } from '@tiptap/pm/state'
 import { Decoration, DecorationSet } from '@tiptap/pm/view'
 import type { EditorView } from '@tiptap/pm/view'
-import type { ScriptBlockType } from '@dreamloom/script-core'
+import { isChoiceBoundary, isInteractiveBlock } from '@dreamloom/script-core'
+import type { BlockId } from '@dreamloom/script-core'
 import { getScriptComponents } from '../component-registry.js'
 import { blockTypeLabel } from './block-convert.js'
+import type { ConvertibleBlockType } from './block-convert.js'
+import { bindChoiceParents, interactiveKey, interactiveStructure } from './interactive-structure.js'
 import { tEditor } from '../i18n/index.js'
 
 export const BLOCK_FORMAT_MENU_EVENT = 'dl-block-format-menu'
@@ -38,7 +41,12 @@ const GRIP_SVG =
   '<path d="M16.5 20a1 1 0 1 1 0-2 1 1 0 0 1 0 2Z"/>' +
   '</svg>'
 
-type DraggedBlocks = { pos: number; end: number; doms: HTMLElement[] }
+type DraggedBlocks = {
+  pos: number
+  end: number
+  doms: HTMLElement[]
+  optionId?: BlockId
+}
 
 /**
  * Customization for the drag ghost card, exposed as the `dragGhost` prop on
@@ -72,7 +80,7 @@ export type BlockDragStyles = {
   /** The gutter grip (className/style/icon). */
   handle?: DragHandleStyle | undefined
   /** SVG markup for the hovered block's format icon. */
-  typeIcon?: ((type: ScriptBlockType) => string) | undefined
+  typeIcon?: ((type: ConvertibleBlockType) => string) | undefined
   /** The gutter format button (className/style). */
   typeHandle?: DragChromeStyle | undefined
 }
@@ -123,8 +131,20 @@ export function moveBlocksTransaction(
   const tr = state.tr.delete(dragPos, dragEnd)
   const insertPos = tr.mapping.map(dropPos, -1)
   tr.insert(insertPos, slice.content)
-  const caret = Math.min(insertPos + 1, tr.doc.content.size - 1)
-  tr.setSelection(TextSelection.create(tr.doc, Math.max(1, caret)))
+  const movedGroups = new Set<BlockId>()
+  let movesChoiceBoundary = false
+  slice.content.forEach((node) => {
+    if (isChoiceBoundary(node.type.name)) movesChoiceBoundary = true
+    if (node.type.name === 'choiceGroup') movedGroups.add(node.attrs.blockId as BlockId)
+  })
+  if (movedGroups.size > 0) bindChoiceParents(tr, (blockId) => movedGroups.has(blockId))
+  if (movesChoiceBoundary) tr.setMeta(interactiveKey, { edit: true })
+  const moved = tr.doc.nodeAt(insertPos)
+  if (moved?.isTextblock) {
+    tr.setSelection(TextSelection.create(tr.doc, insertPos + 1))
+  } else if (moved && NodeSelection.isSelectable(moved)) {
+    tr.setSelection(NodeSelection.create(tr.doc, insertPos))
+  }
   return tr
 }
 
@@ -194,7 +214,7 @@ class BlockDragHandleView {
   private readonly dropLine: HTMLDivElement
   private readonly shades: HTMLDivElement[] = []
   private hoveredPos: number | null = null
-  private hoveredType: ScriptBlockType | null = null
+  private hoveredType: ConvertibleBlockType | null = null
   /** Icon HTML cached per hovered block type (host styles change via registration, not per-mousemove). */
   private hoveredIconHtml: string | null = null
   private menuOpen = false
@@ -210,7 +230,7 @@ class BlockDragHandleView {
   private hoverScope: HTMLElement | null = null
   private attachPoll: number | null = null
 
-  constructor(view: EditorView) {
+  constructor(view: EditorView, private readonly scoped: boolean) {
     this.editor = view
 
     this.typeHandle = document.createElement('button')
@@ -372,6 +392,11 @@ class BlockDragHandleView {
 
   private positionHandle(blockPos: number, blockDom: HTMLElement) {
     if (!this.container) return
+    const type = this.editor.state.doc.nodeAt(blockPos)?.type.name
+    if (!type || type === 'choiceJoin' || (this.scoped && type === 'sceneHeading')) {
+      this.hideHandle()
+      return
+    }
     this.cancelHide()
     const containerRect = this.container.getBoundingClientRect()
     // 对齐文字行而不是包裹层顶边:flow-root 包裹层(.react-renderer /
@@ -384,26 +409,25 @@ class BlockDragHandleView {
     this.handle.style.left = `${rect.left - containerRect.left - 26}px`
     this.typeHandle.style.top = this.handle.style.top
     this.typeHandle.style.left = `${rect.left - containerRect.left - 50}px`
-    const node = this.editor.state.doc.nodeAt(blockPos)
-    const type = node?.type.name as ScriptBlockType
-    if (this.hoveredType !== type) {
-      this.hoveredIconHtml = getScriptComponents().blockDrag?.typeIcon?.(type) ?? null
-      if (this.hoveredIconHtml) this.typeIcon.innerHTML = this.hoveredIconHtml
-      this.hoveredType = type
+    if (isInteractiveBlock(type)) {
+      delete this.typeHandle.dataset.visible
+    } else {
+      const format = type as ConvertibleBlockType
+      if (this.hoveredType !== format) {
+        this.hoveredIconHtml = getScriptComponents().blockDrag?.typeIcon?.(format) ?? null
+        if (this.hoveredIconHtml) this.typeIcon.innerHTML = this.hoveredIconHtml
+        this.hoveredType = format
+      }
+      const label = blockTypeLabel(format)
+      if (!this.hoveredIconHtml) this.typeIcon.textContent = label.slice(0, 1)
+      this.typeTooltip.textContent = label
+      this.typeHandle.setAttribute('aria-label', tEditor('dragHandle.chooseType')(label))
+      this.typeHandle.dataset.visible = 'true'
     }
-    // Label/tooltip/aria refresh on EVERY pass: chrome resolves through the
-    // label registry, so a language switch must show on the next hover of
-    // any block — including another block of the same type while the handle
-    // stays visible (no waiting for hideHandle to reset the type cache).
-    const label = blockTypeLabel(type)
-    if (!this.hoveredIconHtml) this.typeIcon.textContent = label.slice(0, 1)
-    this.typeTooltip.textContent = label
-    this.typeHandle.setAttribute('aria-label', tEditor('dragHandle.chooseType')(label))
     const reorderLabel = tEditor('dragHandle.reorder')
     this.dragTooltip.textContent = reorderLabel
     this.handle.setAttribute('aria-label', reorderLabel)
     this.hoveredPos = blockPos
-    this.typeHandle.dataset.visible = 'true'
     this.handle.dataset.visible = 'true'
   }
 
@@ -514,16 +538,32 @@ class BlockDragHandleView {
     }
     const state = this.editor.state
     const node = state.doc.nodeAt(blockPos)
-    if (!node) return
+    if (!node || node.type.name === 'choiceJoin' || (this.scoped && node.type.name === 'sceneHeading')) return
     let dragPos = blockPos
     let dragEnd = blockPos + node.nodeSize
+    const structure = interactiveStructure(state.doc)
+    const option = node.type.name === 'choiceOption'
+      ? structure.options.get(node.attrs.blockId as BlockId)
+      : undefined
+    if (node.type.name === 'choiceOption' && !option) return
+    if (option) {
+      const boundary = structure.rows[option.end]
+      dragEnd = boundary?.pos ?? dragPos + node.nodeSize
+    }
+    if (node.type.name === 'choiceGroup') {
+      const group = structure.groups.get(node.attrs.blockId as BlockId)
+      if (!group) return
+      const join = structure.rows[group.join]!
+      dragEnd = join.pos + join.node.nodeSize
+    }
     const { selection } = state
-    if (!selection.empty && selection.$from.depth >= 1 && selection.$to.depth >= 1) {
+    if (!option && !selection.empty && selection.$from.depth >= 1 && selection.$to.depth >= 1) {
       const selectedStart = selection.$from.before(1)
       const selectedBlockEnd = selection.$to.before(1)
       const selectedLast = state.doc.nodeAt(selectedBlockEnd)
       const selectedEnd = selectedBlockEnd + (selectedLast?.nodeSize ?? 0)
       if (
+        (!this.scoped || selectedStart > 0) &&
         selectedStart !== selectedBlockEnd &&
         blockPos >= selectedStart &&
         dragEnd <= selectedEnd
@@ -541,7 +581,12 @@ class BlockDragHandleView {
       pos += blockNode.nodeSize
     }
     this.cancelHide()
-    this.dragged = { pos: dragPos, end: dragEnd, doms }
+    this.dragged = {
+      pos: dragPos,
+      end: dragEnd,
+      doms,
+      ...(option ? { optionId: option.blockId } : {}),
+    }
 
     event.dataTransfer.effectAllowed = 'move'
     event.dataTransfer.setData('text/plain', 'dl-block-drag')
@@ -589,6 +634,7 @@ class BlockDragHandleView {
     lineLeft: number
     lineWidth: number
   } | null {
+    if (this.dragged?.optionId) return this.choiceOptionDropTargetAt(coords)
     const block = blockAtCoords(this.editor, coords)
     if (!block) return null
     const node = this.editor.state.doc.nodeAt(block.pos)
@@ -596,11 +642,60 @@ class BlockDragHandleView {
     const rect = block.dom.getBoundingClientRect()
     const after = coords.top > rect.top + rect.height / 2
     const dropPos = after ? block.pos + node.nodeSize : block.pos
-    if (!this.container) return null
+    if (!this.container || (this.scoped && dropPos === 0)) return null
     const containerRect = this.container.getBoundingClientRect()
     return {
       dropPos,
       lineTop: (after ? rect.bottom : rect.top) - containerRect.top - 1,
+      lineLeft: rect.left - containerRect.left,
+      lineWidth: rect.width,
+    }
+  }
+
+  /**
+   * An option owns every block up to the next sibling option or the join.
+   * Its drop targets are therefore sibling boundaries inside the same group,
+   * never arbitrary block boundaries that would split its branch body.
+   */
+  private choiceOptionDropTargetAt(coords: { left: number; top: number }): {
+    dropPos: number
+    lineTop: number
+    lineLeft: number
+    lineWidth: number
+  } | null {
+    const optionId = this.dragged?.optionId
+    if (!optionId) return null
+    const structure = interactiveStructure(this.editor.state.doc)
+    const draggedOption = structure.options.get(optionId)
+    const group = draggedOption && structure.groups.get(draggedOption.groupId)
+    if (!draggedOption || !group) return null
+    const block = blockAtCoords(this.editor, coords)
+    if (!block) return null
+    const hoveredIndex = structure.rows.findIndex((row) => row.pos === block.pos)
+    if (hoveredIndex < group.start || hoveredIndex > group.join) return null
+    const hoveredOption = group.options.find(
+      (option) => option.start <= hoveredIndex && hoveredIndex < option.end,
+    )
+    let targetIndex: number
+    if (hoveredOption) {
+      const rect = block.dom.getBoundingClientRect()
+      targetIndex = coords.top > rect.top + rect.height / 2
+        ? hoveredOption.end
+        : hoveredOption.start
+    } else if (hoveredIndex === group.join) {
+      targetIndex = group.join
+    } else {
+      targetIndex = group.options[0]?.start ?? group.join
+    }
+    if (targetIndex >= draggedOption.start && targetIndex < draggedOption.end) return null
+    const target = structure.rows[targetIndex]
+    const targetDom = target && this.editor.nodeDOM(target.pos)
+    if (!target || !(targetDom instanceof HTMLElement) || !this.container) return null
+    const rect = targetDom.getBoundingClientRect()
+    const containerRect = this.container.getBoundingClientRect()
+    return {
+      dropPos: target.pos,
+      lineTop: rect.top - containerRect.top - 1,
       lineLeft: rect.left - containerRect.left,
       lineWidth: rect.width,
     }
@@ -710,6 +805,9 @@ class BlockDragHandleView {
 
 export const BlockDragHandleExtension = Extension.create({
   name: 'blockDragHandle',
+  addOptions() {
+    return { scoped: false }
+  },
   addProseMirrorPlugins() {
     return [
       new Plugin({
@@ -741,7 +839,7 @@ export const BlockDragHandleExtension = Extension.create({
             ])
           },
         },
-        view: (view) => new BlockDragHandleView(view),
+        view: (view) => new BlockDragHandleView(view, this.options.scoped),
       }),
     ]
   },

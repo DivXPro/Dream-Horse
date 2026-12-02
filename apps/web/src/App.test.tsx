@@ -68,7 +68,7 @@ test.each([200, 1200])('剧目启动耗时 %i ms 时，Loading 显示至少一�
   try {
     render(<App />)
     const loading = screen.getByRole('status')
-    expect(loading).toHaveTextContent('正在加载剧目…')
+    expect(loading).toHaveTextContent('正在加载项目…')
     expect(within(loading).getByText('Loading')).toBeVisible()
     const avatars = loading.querySelectorAll('img')
     expect(avatars).toHaveLength(1)
@@ -81,7 +81,7 @@ test.each([200, 1200])('剧目启动耗时 %i ms 时，Loading 显示至少一�
       expect(loading).toBeInTheDocument()
       await act(async () => { await vi.advanceTimersByTimeAsync(1) })
     }
-    expect(screen.getByRole('navigation', { name: '剧目模块导航' })).toBeInTheDocument()
+    expect(screen.getByRole('navigation', { name: '项目模块导航' })).toBeInTheDocument()
     expect(loading).not.toBeInTheDocument()
   } finally {
     finishBoot()
@@ -89,19 +89,19 @@ test.each([200, 1200])('剧目启动耗时 %i ms 时，Loading 显示至少一�
   }
 })
 
-test('剧目不存在时提示「剧目不存在」而不是服务未启动', async () => {
+test('项目不存在时显示项目缺失提示', async () => {
   vi.mocked(bootApp).mockRejectedValueOnce(new DramaNotFoundError('dreamloom'))
   render(<App />)
-  expect(await screen.findByText('剧目不存在')).toBeInTheDocument()
+  expect(await screen.findByText('项目不存在')).toBeInTheDocument()
   expect(screen.queryByText(/请确认本地服务已启动/)).not.toBeInTheDocument()
   // 已删除的剧目重试也没用,不给重试入口。
   expect(screen.queryByRole('button', { name: '重试' })).not.toBeInTheDocument()
 })
 
-test('存档损坏时提示「剧目数据无法解析」', async () => {
+test('存档损坏时提示「项目数据无法解析」', async () => {
   vi.mocked(bootApp).mockRejectedValueOnce(new DramaSnapshotInvalidError())
   render(<App />)
-  expect(await screen.findByText('剧目数据无法解析')).toBeInTheDocument()
+  expect(await screen.findByText('项目数据无法解析')).toBeInTheDocument()
 })
 
 test('连不上服务时可以重试,服务起来后无需刷新', async () => {
@@ -110,7 +110,7 @@ test('连不上服务时可以重试,服务起来后无需刷新', async () => {
   expect(await screen.findByText('无法连接服务')).toBeInTheDocument()
   fireEvent.click(screen.getByRole('button', { name: '重试' }))
   await waitFor(() => expect(vi.mocked(bootApp)).toHaveBeenCalledTimes(2))
-  expect(await screen.findByRole('navigation', { name: '剧目模块导航' })).toBeInTheDocument()
+  expect(await screen.findByRole('navigation', { name: '项目模块导航' })).toBeInTheDocument()
   expect(screen.queryByText('无法连接服务')).not.toBeInTheDocument()
 })
 
@@ -122,7 +122,7 @@ test('网络失败时提示「无法连接服务」', async () => {
 
 test('切换剧目时拆掉上一次 boot(旧 recorder 与其监听器)', async () => {
   render(<App />)
-  expect(await screen.findByRole('navigation', { name: '剧目模块导航' })).toBeInTheDocument()
+  expect(await screen.findByRole('navigation', { name: '项目模块导航' })).toBeInTheDocument()
   const firstBoot = await vi.mocked(bootApp).mock.results[0]!.value
   expect(firstBoot.dispose).not.toHaveBeenCalled()
 
@@ -155,7 +155,7 @@ test('渲染图标轨道三项并默认进入编剧区', async () => {
   expect(await screen.findByRole('button', { name: '编剧' })).toBeInTheDocument()
   expect(screen.getByRole('button', { name: /^角色/ })).toBeInTheDocument()
   expect(screen.getByRole('button', { name: /^布景/ })).toBeInTheDocument()
-  expect(within(screen.getByRole('navigation', { name: '剧目模块导航' })).getByRole('button', { name: '虚拟摄影棚' })).toBeInTheDocument()
+  expect(within(screen.getByRole('navigation', { name: '项目模块导航' })).getByRole('button', { name: '虚拟摄影棚' })).toBeInTheDocument()
 })
 
 test('旧 #/3d 地址重定向到全局 3D 场景目录', async () => {
@@ -188,7 +188,7 @@ test('从工作区点击媒体集后停留在对应门户', async () => {
   await waitFor(() => expect(location.hash).toBe('#/media'))
   expect(await screen.findByRole('heading', { name: '媒体集', level: 1 })).toBeInTheDocument()
   expect(screen.getByRole('button', { name: '目录' })).toBeInTheDocument()
-  expect(screen.queryByRole('heading', { name: '所有剧目', level: 1 })).not.toBeInTheDocument()
+  expect(screen.queryByRole('heading', { name: '所有项目', level: 1 })).not.toBeInTheDocument()
 })
 
 test('媒体集通过平铺目录打开套图并切换预览', async () => {
@@ -260,25 +260,25 @@ test('角色、布景、道具和世界观面板不重复显示导航标题与�
 
 test('顶部剧本选择器打开后显示切换标题和菜单项', async () => {
   render(<App />)
-  fireEvent.click(await screen.findByRole('button', { name: '选择剧目' }))
-  expect(await screen.findByText('切换剧目')).toBeInTheDocument()
-  expect(screen.getByRole('menuitem', { name: '新建剧目' })).toBeInTheDocument()
-  expect(screen.getByRole('menuitem', { name: '查看所有剧目' })).toBeInTheDocument()
+  fireEvent.click(await screen.findByRole('button', { name: '选择项目' }))
+  expect(await screen.findByText('切换项目')).toBeInTheDocument()
+  expect(screen.getByRole('menuitem', { name: '新建项目' })).toBeInTheDocument()
+  expect(screen.getByRole('menuitem', { name: '查看所有项目' })).toBeInTheDocument()
   expect(screen.queryByRole('menuitem', { name: '创作起点' })).not.toBeInTheDocument()
 })
 
 test('顶部仅显示返回图标，点击回到剧本目录', async () => {
   render(<App />)
-  expect(await screen.findByRole('button', { name: '选择剧目' })).toBeInTheDocument()
-  expect(screen.queryByRole('button', { name: '所有剧目' })).not.toBeInTheDocument()
+  expect(await screen.findByRole('button', { name: '选择项目' })).toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: '所有项目' })).not.toBeInTheDocument()
   expect(screen.queryByText('剧本创作')).not.toBeInTheDocument()
 
-  fireEvent.click(screen.getByRole('button', { name: '返回所有剧目' }))
+  fireEvent.click(screen.getByRole('button', { name: '返回所有项目' }))
   expect(location.hash).toBe('#/dramas')
   await waitFor(() => {
-    expect(screen.queryByRole('button', { name: '返回所有剧目' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '返回所有项目' })).not.toBeInTheDocument()
   })
-  expect(screen.queryByRole('heading', { name: '所有剧目' })).not.toBeInTheDocument()
+  expect(screen.queryByRole('heading', { name: '所有项目' })).not.toBeInTheDocument()
 })
 
 test('剧目根路径直接进入剧本工作区', async () => {
@@ -436,7 +436,7 @@ test.each(['stage', 'production/episode_001/scene_001'])('从全局摄影棚入�
     location.hash = `#/dramas/w1/${destination}`
     window.dispatchEvent(new HashChangeEvent('hashchange'))
   })
-  expect(await screen.findByRole('navigation', { name: '剧目模块导航' })).toBeInTheDocument()
+  expect(await screen.findByRole('navigation', { name: '项目模块导航' })).toBeInTheDocument()
   expect(bootApp).toHaveBeenCalledTimes(1)
 })
 

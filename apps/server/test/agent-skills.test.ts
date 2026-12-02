@@ -61,6 +61,19 @@ describe('load_agent_skill', () => {
     expect(result.content).not.toContain('name: storyboarding')
   })
 
+  test('discovers and loads the bundled interactive film skill', async () => {
+    const realDir = defaultAgentSkillsDir()
+    const skillId = 'interactive-film'
+    expect(discoverAgentSkills(realDir)).toContainEqual({
+      id: skillId, version: '1.1.0', description: expect.stringContaining('跨画布跳转'),
+    })
+    const result = await callSkillTool(realDir, { skillId })
+    expect(result).toMatchObject({ skillId, path: 'SKILL.md', version: '1.1.0' })
+    expect(result.content).toContain('read_interactive_flow')
+    expect(result.content).toContain('prepare_interactive_trial({ ref })')
+    expect(result.content).toContain('set_interactive_entry({ ref })')
+  })
+
   test('loads a declared one-level reference on demand', async () => {
     const result = await callSkillTool(skillsDir, { skillId: 'storyboarding', path: 'references/theory.md' })
     expect(result).toMatchObject({ skillId: 'storyboarding', version: '9.2.1', path: 'references/theory.md' })

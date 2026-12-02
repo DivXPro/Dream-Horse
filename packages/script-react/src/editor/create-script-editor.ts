@@ -2,6 +2,7 @@ import { Editor } from '@tiptap/core'
 import type {
   EntityDictionary,
   EpisodeId,
+  SceneId,
   ScriptFormat,
   DramaSession,
 } from '@dreamloom/script-core'
@@ -16,6 +17,7 @@ import { createScriptExtensions } from '../extensions/script-commands.js'
 export type CreateScriptEditorOptions = {
   session: DramaSession
   episodeId: EpisodeId
+  sceneId?: SceneId
   format: ScriptFormat
   /** Optional external entity dictionary for the structured editors. */
   dictionary?: EntityDictionary

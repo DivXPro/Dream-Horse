@@ -4,6 +4,7 @@ import { z } from 'zod'
 import type { AgentLocale } from '../../i18n/locale.js'
 import { pick } from '../../i18n/localized.js'
 import type { LocalizedText } from '../../i18n/localized.js'
+import type { InteractiveToolName } from './interactive.js'
 
 
 
@@ -140,7 +141,7 @@ export type ScriptOutlineToolName = typeof SCRIPT_OUTLINE_TOOL_NAMES[number]
 export type ScriptDocumentToolName = Exclude<ScriptToolName, ScriptOutlineToolName>
 export type ScriptCommandName = ScriptDocumentToolName | 'attach_production_stage' | 'check_production_stage' | 'append_production_stage_export'
 export type ScriptToolExecutor = (
-  name: ScriptToolName | 'attach_production_stage' | 'check_production_stage' | 'append_production_stage_export',
+  name: ScriptCommandName | ScriptOutlineToolName | InteractiveToolName,
   input: unknown,
 ) => Promise<unknown>
 
@@ -164,6 +165,10 @@ export function scriptTools(execute: ScriptToolExecutor, locale: AgentLocale, au
         episodeId: z.string().optional().describe(pick({
           'zh-CN': '指定单集;缺省读取全部剧集',
           en: 'Read only this episode; omit to read all episodes.',
+        }, locale)),
+        sceneId: z.string().optional().describe(pick({
+          'zh-CN': '只读取指定场次，可使用互动影游节点绑定的 sceneId。',
+          en: 'Read just this scene, including a sceneId linked to an interactive film node.',
         }, locale)),
       }),
     }),

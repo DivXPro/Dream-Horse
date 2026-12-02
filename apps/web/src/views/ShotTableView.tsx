@@ -8,6 +8,7 @@ import { IconSwap } from '@/components/ui/icon-swap'
 import { useTranslation } from '@/i18n/index.js'
 import { shotSettingLabel } from '../components/shot-settings-labels.js'
 import { useAppRuntime } from '../runtime.js'
+import { storyboardScenes } from './storyboard-scenes.js'
 
 const pad = (value: number) => String(value).padStart(2, '0')
 const shotNumber = (sceneOrder: number, index: number) =>
@@ -22,9 +23,11 @@ const formatDuration = (ms: number | undefined) =>
  */
 export function ShotTableView({
   episodeId,
+  sceneTitles,
   onLocateShot,
 }: {
   episodeId: EpisodeId
+  sceneTitles?: ReadonlyMap<SceneId, string> | undefined
   onLocateShot(sceneId: SceneId, shotId: ShotId): void
 }) {
   const { session, entityStore, assetStore } = useAppRuntime()
@@ -38,15 +41,15 @@ export function ShotTableView({
 
   const groups = useMemo(
     () =>
-      projection.scenes.map((scene) => ({
+      storyboardScenes(projection.scenes, sceneTitles?.keys()).map((scene) => ({
         scene,
         shots: session.getShotsByScene(scene.sceneId),
       })),
     // version invalidates CRDT-derived lists.
-    [projection, session, version],
+    [projection, sceneTitles, session, version],
   )
 
-  if (projection.scenes.length === 0) {
+  if (groups.length === 0) {
     return (
       <div className="flex h-full items-center justify-center p-4" data-testid="shot-table">
         <p className="rounded-lg border border-dashed border-border px-4 py-6 text-center text-sm text-muted-foreground">
@@ -76,6 +79,7 @@ export function ShotTableView({
             <FragmentGroup
               key={scene.sceneId}
               scene={scene}
+              sceneTitle={sceneTitles?.get(scene.sceneId)}
               shots={shots}
               primaryLanguage={session.primaryLanguage}
               collapsed={collapsed[scene.sceneId] === true}
@@ -95,6 +99,7 @@ export function ShotTableView({
 
 function FragmentGroup({
   scene,
+  sceneTitle,
   shots,
   primaryLanguage,
   collapsed,
@@ -104,6 +109,7 @@ function FragmentGroup({
   onLocateShot,
 }: {
   scene: SceneProjection
+  sceneTitle: string | undefined
   shots: Shot[]
   primaryLanguage: DramaPrimaryLanguage | undefined
   collapsed: boolean
@@ -138,7 +144,7 @@ function FragmentGroup({
               iconA={<ChevronRight className="size-3.5" />}
               iconB={<ChevronDown className="size-3.5" />}
             />
-            {pad(scene.order + 1)} - {intExtMarker}{scene.setName ?? ''}{' '}
+            {pad(scene.order + 1)} - {sceneTitle && `${sceneTitle} · `}{intExtMarker}{scene.setName ?? ''}{' '}
             {timeOfDayLabel(scene.timeOfDay, primaryLanguage)} ({shots.length})
           </button>
         </td>

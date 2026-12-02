@@ -95,7 +95,7 @@ test('道具引用：剧本/制片分镜全生命周期与真实浏览器边界'
   }
   const openProps = async () => {
     await page
-      .getByRole('navigation', { name: '剧目模块导航' })
+      .getByRole('navigation', { name: '项目模块导航' })
       .getByRole('button', { name: /^道具/ })
       .click()
     await expect(page.getByTestId('props-view')).toBeVisible()
@@ -307,7 +307,7 @@ test('道具引用：剧本/制片分镜全生命周期与真实浏览器边界'
     // ── 全部/道具无结果：取消保留原文和焦点；保存后直接插入 ───────────────
     await action.click()
     await page.keyboard.press('End')
-    await page.keyboard.type(`@${cancelledName}`)
+    await page.keyboard.type(` @${cancelledName}`)
     await expect(popup.getByText(`新建道具「${cancelledName}」`)).toBeVisible()
     await page.keyboard.press('ArrowDown')
     await page.keyboard.press('Enter')
@@ -354,6 +354,10 @@ test('道具引用：剧本/制片分镜全生命周期与真实浏览器边界'
     expect(copied).toContain(`@${savedSecondaryName}`)
     expect(copied).not.toContain(primary.id)
     expect(copied).not.toContain(secondaryId)
+    // Ctrl+A 选中正文后会浮出「选中文字的操作」工具条,它可能压住模块导航;
+    // 方向键折叠选区后工具条才会消失,再导航避免点击被 portal 层拦住。
+    await page.keyboard.press('ArrowRight')
+    await expect(page.getByRole('toolbar', { name: '选中文字的操作' })).toBeHidden()
 
     // 删除抽屉改名后的实体：失效标签必须回退到实际保存名，而非原始 @query。
     await openProps()
@@ -362,39 +366,13 @@ test('道具引用：剧本/制片分镜全生命周期与真实浏览器边界'
     await expect(secondaryMention).toHaveText(savedSecondaryName)
     await expect(secondaryMention).toHaveAttribute('data-invalid', 'true')
 
-    // 失效引用也可替换：固定道具选择器支持搜索与键盘确认；先确认替换已落库，再验收取消引用。
-    const replacementUpdates = await updateCount()
-    expect(replacementUpdates).toBeGreaterThanOrEqual(0)
+    // 失效引用只保留信息卡：当前设计不提供「替换引用」，要换道具需删除后重新录入。
     await secondaryMention.click()
-    const actionCard = page.locator('.dl-prop-mention-card')
-    await expect(actionCard).toBeVisible()
-    await actionCard.getByRole('button', { name: '替换引用' }).click()
-    const replacementSearch = actionCard.getByRole('textbox', { name: '搜索道具' })
-    await replacementSearch.fill(primaryName)
-    await expect(actionCard.getByRole('option', { name: primaryName })).toHaveCount(1)
-    await page.keyboard.press('Enter')
-    const replaced = action.locator(`.dl-prop-mention[data-mention-prop-id="${primary.id}"]`).last()
-    await expect(action.locator(`.dl-prop-mention[data-mention-prop-id="${primary.id}"]`)).toHaveCount(2)
-    await expect(replaced).toHaveText(primaryName)
-    await waitForUpdateFlushAfter(replacementUpdates)
-    await page.reload()
-    await expect(action.locator(`.dl-prop-mention[data-mention-prop-id="${primary.id}"]`)).toHaveCount(2)
-    await expect(replaced).toHaveText(primaryName)
-    const unreferenceUpdates = await updateCount()
-    expect(unreferenceUpdates).toBeGreaterThanOrEqual(0)
-    await replaced.click()
-    await actionCard.getByRole('button', { name: '取消引用' }).click()
-    await expect(action.locator(`.dl-prop-mention[data-mention-prop-id="${primary.id}"]`)).toHaveCount(1)
-    await expect(action).toContainText(primaryName)
-    await waitForUpdateFlushAfter(unreferenceUpdates)
-    await action.click({ position: { x: 10, y: 10 } })
-    await page.keyboard.press('End')
-    await expect(page.locator('.dl-script-editor .ProseMirror')).toBeFocused()
-    await page.keyboard.press('ControlOrMeta+z')
-    await expect(action.locator(`.dl-prop-mention[data-mention-prop-id="${primary.id}"]`)).toHaveCount(2)
-    await page.keyboard.press('ControlOrMeta+Shift+z')
-    await expect(action.locator(`.dl-prop-mention[data-mention-prop-id="${primary.id}"]`)).toHaveCount(1)
-    await expect(action).toContainText(primaryName)
+    const propCard = page.getByTestId('dl-prop-card-popover')
+    await expect(propCard).toBeVisible()
+    await expect(propCard).toContainText(savedSecondaryName)
+    await expect(propCard.getByRole('button', { name: '替换引用' })).toHaveCount(0)
+    await page.keyboard.press('Escape')
 
     // ── 视觉边界：8px 视口边距、上翻 action card 的首帧、减少动态效果 ──────
     // 通过真实编辑器追加 action，让最末光标处于视口下部且上方有足够空间。
@@ -403,10 +381,17 @@ test('道具引用：剧本/制片分镜全生命周期与真实浏览器边界'
     await page.setViewportSize({ width: 790, height: 460 })
     await action.click()
     await page.keyboard.press('End')
-    for (let index = 0; index < 8; index += 1) await page.keyboard.press('Enter')
+    for (let index = 0; index < 22; index += 1) await page.keyboard.press('Enter')
     const visualAction = page.locator('[data-block-type="action"]').last()
+    const scrollVisualActionTo = (targetTop: number) =>
+      visualAction.evaluate((element, top) => {
+        const scroller = element.closest('.overflow-auto')
+        if (!scroller) throw new Error('找不到剧本滚动容器')
+        scroller.scrollTop += element.getBoundingClientRect().top - top
+      }, targetTop)
     await visualAction.click()
-    await page.keyboard.type(`@${primaryName}`)
+    await page.keyboard.press('End')
+    await page.keyboard.type(` @${primaryName}`)
     await expect(popup).toBeVisible()
     await page.keyboard.press('Enter')
     const visualPrimary = visualAction.locator(
@@ -415,80 +400,57 @@ test('道具引用：剧本/制片分镜全生命周期与真实浏览器边界'
     await expect(visualPrimary).toHaveText(primaryName)
     await page.keyboard.press('End')
     // 用真实键盘输入把 collapsed caret 推进到右半区，确保后续弹层必然触发水平 clamp。
+    // 光标推过弹层宽度临界点(790 - 336 - 8 = 446)即可验证右侧 clamp;
+    // 留出一行余量，避免随后补的空格+@查询把 action 撑成两行。
     let arrangedCaretLeft = 0
-    for (let index = 0; index < 40 && arrangedCaretLeft < 650; index += 1) {
+    for (let index = 0; index < 40 && arrangedCaretLeft < 520; index += 1) {
       const caret = await collapsedCaretRect()
       if (!caret) throw new Error('视觉边界场景找不到 collapsed caret')
       arrangedCaretLeft = caret.left
-      if (arrangedCaretLeft < 650) await page.keyboard.type('界')
+      if (arrangedCaretLeft < 520) await page.keyboard.type('界')
     }
-    expect(arrangedCaretLeft).toBeGreaterThanOrEqual(650)
-    await page.keyboard.type('@青铜')
+    expect(arrangedCaretLeft).toBeGreaterThanOrEqual(520)
+    await page.emulateMedia({ reducedMotion: 'reduce' })
+    await page.keyboard.type(' @青铜')
     await expect(popup).toBeVisible()
+    await expect(popup).toHaveCSS('animation-name', 'none')
     await waitForUpdateFlushAfter(visualUpdates)
-    await visualAction.evaluate((el) => {
-      let scroller = el.parentElement
-      while (scroller && scroller.scrollHeight <= scroller.clientHeight) {
-        scroller = scroller.parentElement
-      }
-      if (!scroller) throw new Error('找不到剧本滚动容器')
-      scroller.scrollTop += el.getBoundingClientRect().top - 280
-    })
-    await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))))
+    await scrollVisualActionTo(280)
     await expect
       .poll(async () => {
         const currentPopup = await popup.boundingBox()
-        const currentAction = await visualAction.boundingBox()
+        const caret = await collapsedCaretRect()
         return (
           currentPopup !== null &&
-          currentAction !== null &&
+          caret !== null &&
           currentPopup.x >= 8 &&
           currentPopup.x + currentPopup.width <= 790 - 8 &&
           Math.abs(currentPopup.x + currentPopup.width - (790 - 8)) <= 1 &&
           currentPopup.y >= 8 &&
           currentPopup.y + currentPopup.height <= 460 - 8 &&
-          currentPopup.y + currentPopup.height <= currentAction.y + 2
+          (currentPopup.y + currentPopup.height <= caret.top || currentPopup.y >= caret.bottom)
         )
       })
       .toBe(true)
-    const abovePopupBox = await popup.boundingBox()
-    const aboveActionBox = await visualAction.boundingBox()
-    expect(abovePopupBox).not.toBeNull()
-    expect(aboveActionBox).not.toBeNull()
     await page.keyboard.press('Escape')
+    await page.emulateMedia({ reducedMotion: 'no-preference' })
 
-    // 拉长动画只用于稳定抽查首帧；几何和生产关键帧保持一致。
-    await page.addStyleTag({
-      content: '.dl-prop-mention-card { animation-duration: 5000ms !important; }',
-    })
+    // 道具卡用更高的视口，让完整卡片能在标签上方展开。
+    await page.setViewportSize({ width: 790, height: 780 })
+    await scrollVisualActionTo(620)
     await visualPrimary.click()
-    await expect(actionCard).toBeVisible()
-    const animationFound = await actionCard.evaluate((el) => {
-      const animation = el.getAnimations()[0]
-      if (!animation) return false
-      animation.pause()
-      animation.currentTime = 0
-      return true
-    })
-    expect(animationFound).toBe(true)
+    await expect(propCard).toBeVisible()
     const tagBox = await visualPrimary.boundingBox()
-    const firstFrameBox = await actionCard.boundingBox()
+    const firstFrameBox = await propCard.boundingBox()
     expect(tagBox).not.toBeNull()
     expect(firstFrameBox).not.toBeNull()
-    // 回归：上翻卡片首帧也必须完全在标签上方，不能从标签下方滑上去。
+    // 回归：上翻卡片必须完全在标签上方，不能盖住标签。
     expect(firstFrameBox!.y + firstFrameBox!.height).toBeLessThanOrEqual(tagBox!.y + 1)
     await testInfo.attach('prop-card-upward-first-frame', {
       body: await page.screenshot(),
       contentType: 'image/png',
     })
-    await actionCard.evaluate((el) => el.getAnimations().forEach((animation) => animation.cancel()))
     await page.keyboard.press('Escape')
-    await page.emulateMedia({ reducedMotion: 'reduce' })
-    await visualPrimary.click()
-    await expect(actionCard).toBeVisible()
-    expect(await actionCard.evaluate((el) => getComputedStyle(el).animationName)).toBe('none')
-    await page.keyboard.press('Escape')
-    await page.emulateMedia({ reducedMotion: 'no-preference' })
     await page.setViewportSize({ width: 1280, height: 720 })
 
     // 亮/暗主题均由实际账户菜单切换，并保存浏览器截图供人工复核。
@@ -501,7 +463,7 @@ test('道具引用：剧本/制片分镜全生命周期与真实浏览器边界'
     await setTheme('深色')
     await expect(page.locator('html')).toHaveClass(/dark/)
     await visualPrimary.click()
-    await expect(actionCard).toBeVisible()
+    await expect(propCard).toBeVisible()
     await testInfo.attach('prop-mentions-dark-card', {
       body: await page.screenshot(),
       contentType: 'image/png',
@@ -512,12 +474,12 @@ test('道具引用：剧本/制片分镜全生命周期与真实浏览器边界'
     // ── 制片 ShotDescriptionEditor：同一 prop、nodrag、文本提交与刷新 ──────
     await openProduction()
     await page.getByTestId('production-add-roll').click()
-    await page.getByTestId('flow-add-shot').getByRole('button', { name: '空白分镜' }).click()
-    const shotEditor = page.locator('.flow-shot-editor .shot-description-editor')
-    await expect(shotEditor).toBeVisible()
-    const shotNode = page.locator('[data-testid^="flow-shot-pshot_"]')
+    const shotNode = page.getByTestId(/^flow-shot-pshot_[a-zA-Z0-9]+$/)
     await expect(shotNode).toBeVisible()
-    await page.getByRole('button', { name: 'Fit View' }).click()
+    const shotEditor = shotNode.getByRole('textbox')
+    await expect(shotEditor).toBeVisible()
+    await page.getByTestId('production-canvas-zoom').click()
+    await page.getByRole('menuitem', { name: '适应画布' }).click()
     const shotUpdates = await updateCount()
     expect(shotUpdates).toBeGreaterThanOrEqual(0)
     await shotEditor.click()

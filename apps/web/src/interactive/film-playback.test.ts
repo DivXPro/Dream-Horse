@@ -1,0 +1,127 @@
+import { describe, expect, it } from 'vitest'
+import type { InteractiveProject, ScriptNode } from '@dreamloom/script-core'
+import { createFilmPlayer, parseFilmManifest } from '@dreamloom/wrangler'
+import { captureFilmPlayback, toFilmManifest } from './film-playback.js'
+
+const start = { flowId: 'warehouse', nodeId: 'door' }
+const exit = { flowId: 'dock', nodeId: 'end' }
+
+function draft(): InteractiveProject {
+  return {
+    entry: start,
+    variables: [{ id: 'key', name: 'Key', type: 'boolean', initial: false }],
+    flows: [
+      {
+        id: start.flowId,
+        name: 'Warehouse',
+        variables: [{ id: 'visits', name: 'Visits', type: 'integer', initial: 0 }],
+        nodes: [{
+          id: start.nodeId,
+          sceneId: 'door-scene',
+          name: 'Door',
+          x: 40,
+          y: 80,
+          prompt: 'What next?',
+          choiceStyle: 'cards',
+          media: { kind: 'video', assetId: 'door-asset' },
+          choiceWindow: { openAtMs: 500, closeAtMs: 1500 },
+          action: {
+            id: 'pick-key', label: 'Pick up key', openAtMs: 100, closeAtMs: 350,
+            rule: { mode: 'all', checks: [{ variableId: 'key', operator: 'eq', value: false }] },
+            effects: [{ variableId: 'key', operation: 'set', value: true }],
+          },
+          effects: [{ variableId: 'visits', operation: 'add', value: 1 }],
+        }],
+        edges: [{
+          id: 'depart', from: start, to: exit, kind: 'choice', label: 'Depart', order: 2,
+          rule: { mode: 'all', checks: [{ variableId: 'visits', operator: 'gte', value: 1 }] },
+          effects: [{ variableId: 'key', operation: 'set', value: true }],
+        }],
+      },
+      {
+        id: exit.flowId, name: 'Dock', variables: [], edges: [],
+        nodes: [{ id: exit.nodeId, sceneId: 'end-scene', name: 'End', x: 0, y: 80, ending: 'Left' }],
+      },
+    ],
+  }
+}
+
+describe('film playback from an interactive draft', () => {
+  it('projects playback data and stable cross-flow links without editor fields', () => {
+    const project = draft()
+    const manifest = parseFilmManifest(toFilmManifest(project))
+    const flow = manifest.flows[0]!
+    expect(manifest.entry).toEqual(start)
+    expect(manifest.variables).toEqual(project.variables)
+    expect(flow.variables).toEqual(project.flows[0]!.variables)
+    expect(flow.edges).toEqual(project.flows[0]!.edges)
+    expect(flow.nodes[0]).toEqual({
+      id: 'door', name: 'Door', prompt: 'What next?', choiceStyle: 'cards',
+      media: { kind: 'video', ref: 'door-asset' }, choiceWindow: { openAtMs: 500, closeAtMs: 1500 },
+      action: {
+        id: 'pick-key', label: 'Pick up key', openAtMs: 100, closeAtMs: 350,
+        rule: { mode: 'all', checks: [{ variableId: 'key', operator: 'eq', value: false }] },
+        effects: [{ variableId: 'key', operation: 'set', value: true }],
+      },
+      effects: [{ variableId: 'visits', operation: 'add', value: 1 }],
+    })
+    expect(manifest.flows[1]!.nodes[0]).toEqual({ id: 'end', name: 'End', ending: 'Left' })
+  })
+
+  it('keeps an incomplete video so the runtime can diagnose it during preview', () => {
+    const project = draft()
+    project.flows[0]!.nodes[0]!.media = { kind: 'video' }
+    const manifest = toFilmManifest(project)
+    expect(manifest.flows[0]!.nodes[0]!.media).toEqual({ kind: 'video' })
+    expect(createFilmPlayer(manifest).view().diagnostic?.code).toBe('missingMediaAsset')
+  })
+
+  it('prefers the scene production roll over a legacy manual video binding', () => {
+    const project = draft()
+    const manifest = toFilmManifest(project, (sceneId) =>
+      sceneId === 'door-scene' ? 'roll-asset' : undefined)
+
+    expect(manifest.flows[0]!.nodes[0]!.media).toEqual({ kind: 'video', ref: 'roll-asset' })
+    expect(manifest.flows[1]!.nodes[0]!.media).toBeUndefined()
+  })
+
+  it('captures script blocks for later visits and takes fresh edits on restart', () => {
+    const project = draft()
+    const block: ScriptNode = { type: 'action', blockId: 'end-action', text: 'The ferry pulls away.' }
+    const blocks = new Map([['end-scene', [block]]])
+    const preview = captureFilmPlayback(project, blocks)
+    project.flows[1]!.nodes[0]!.sceneId = 'updated-scene'
+    project.flows[1]!.nodes[0]!.ending = 'Changed'
+    block.text = 'The ferry waits.'
+    blocks.set('updated-scene', [block])
+    const player = createFilmPlayer(preview.manifest)
+    const ticket = player.view().pendingMedia!
+    expect(player.chooseMedia('depart', ticket, 800)).toBe(true)
+    expect(player.completeMedia(ticket)).toBe(true)
+    expect(player.view().ending).toBe('Left')
+    expect(preview.blocksForNode(player.view().current!)[0]?.text).toBe('The ferry pulls away.')
+    const restarted = captureFilmPlayback(project, blocks)
+    expect(createFilmPlayer(restarted.manifest, { startAt: exit }).view().ending).toBe('Changed')
+    expect(restarted.blocksForNode(exit)[0]?.text).toBe('The ferry waits.')
+  })
+
+  it('routes a cross-flow reference directly to the original scene after applying the source edge effects', () => {
+    const project = draft()
+    const source = project.flows[0]!
+    const destination = project.flows[1]!
+    source.nodes.push({ id: 'jump', name: 'End', x: 300, y: 80, jumpTarget: exit })
+    source.edges[0]!.to = { flowId: source.id, nodeId: 'jump' }
+    destination.nodes[0]!.effects = [{ variableId: 'key', operation: 'set', value: false }]
+    const preview = captureFilmPlayback(project, new Map([
+      ['end-scene', [{ type: 'action', blockId: 'end-action', text: 'On the pier.' }]],
+    ]))
+    expect(preview.manifest.flows[0]!.nodes.map(({ id }) => id)).toEqual([start.nodeId])
+    expect(preview.manifest.flows[0]!.edges[0]!.to).toEqual(exit)
+    const player = createFilmPlayer(preview.manifest)
+    const ticket = player.view().pendingMedia!
+    expect(player.chooseMedia('depart', ticket, 800)).toBe(true)
+    expect(player.completeMedia(ticket)).toBe(true)
+    expect(player.view().trail.map(({ ref }) => ref)).toEqual([start, exit])
+    expect(preview.blocksForNode(exit)[0]?.text).toBe('On the pier.')
+  })
+})

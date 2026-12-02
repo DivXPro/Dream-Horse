@@ -8,7 +8,7 @@ export type StageFixtures = {
   gltf: string[]
 }
 
-function triangleGltf(bufferUri?: string) {
+function triangleGltf(bufferUri?: string, triangleWidth = 1) {
   return {
     asset: { version: '2.0', generator: 'DreamHorse Stage E2E' },
     scene: 0,
@@ -43,16 +43,16 @@ function triangleGltf(bufferUri?: string) {
         count: 3,
         type: 'VEC3',
         min: [0, 0, 0],
-        max: [1, 1, 0],
+        max: [triangleWidth, 1, 0],
       },
       { bufferView: 1, componentType: 5123, count: 3, type: 'SCALAR' },
     ],
   }
 }
 
-function triangleBinary(): Buffer {
+function triangleBinary(triangleWidth = 1): Buffer {
   const buffer = Buffer.alloc(44)
-  const positions = new Float32Array([0, 0, 0, 1, 0, 0, 0, 1, 0])
+  const positions = new Float32Array([0, 0, 0, triangleWidth, 0, 0, 0, 1, 0])
   Buffer.from(positions.buffer).copy(buffer, 0)
   buffer.writeUInt16LE(0, 36)
   buffer.writeUInt16LE(1, 38)
@@ -60,11 +60,11 @@ function triangleBinary(): Buffer {
   return buffer
 }
 
-function glb(): Buffer {
-  const json = Buffer.from(JSON.stringify(triangleGltf()))
+function glb(triangleWidth = 1): Buffer {
+  const json = Buffer.from(JSON.stringify(triangleGltf(undefined, triangleWidth)))
   const jsonChunk = Buffer.alloc(Math.ceil(json.length / 4) * 4, 0x20)
   json.copy(jsonChunk)
-  const binary = triangleBinary()
+  const binary = triangleBinary(triangleWidth)
   const header = Buffer.alloc(12)
   header.writeUInt32LE(0x46546c67, 0)
   header.writeUInt32LE(2, 4)
@@ -78,7 +78,7 @@ function glb(): Buffer {
   return Buffer.concat([header, jsonHeader, jsonChunk, binaryHeader, binary])
 }
 
-export async function writeStageFixtures(directory: string): Promise<StageFixtures> {
+export async function writeStageFixtures(directory: string, triangleWidth = 1): Promise<StageFixtures> {
   await mkdir(directory, { recursive: true })
   const glbPath = path.join(directory, 'stage-glb.glb')
   const gltfPath = path.join(directory, 'stage-gltf.gltf')
@@ -89,9 +89,9 @@ export async function writeStageFixtures(directory: string): Promise<StageFixtur
     'base64',
   )
   await Promise.all([
-    writeFile(glbPath, glb()),
-    writeFile(gltfPath, JSON.stringify(triangleGltf('stage-gltf.bin'))),
-    writeFile(binPath, triangleBinary().subarray(0, 42)),
+    writeFile(glbPath, glb(triangleWidth)),
+    writeFile(gltfPath, JSON.stringify(triangleGltf('stage-gltf.bin', triangleWidth))),
+    writeFile(binPath, triangleBinary(triangleWidth).subarray(0, 42)),
     writeFile(pngPath, png),
   ])
   return { glb: glbPath, gltf: [gltfPath, binPath, pngPath] }

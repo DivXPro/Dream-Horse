@@ -7,6 +7,7 @@ import type { ImageJobStore } from '../imagegen/imageJobStore.js'
  * 事件合并成一次 refresh(类别取并集),避免视图反复重拉。
  */
 const REFRESH_DEBOUNCE_MS = 300
+const SCRIPT_BATCH_MS = 300
 const IMAGE_JOB_BATCH_MS = 60
 const IMAGE_JOB_FALLBACK_MS = 2000
 
@@ -36,14 +37,36 @@ export function useEntityEvents(
   useEffect(() => {
     const source = eventsUrl && typeof EventSource !== 'undefined' ? new EventSource(eventsUrl) : null
     let timer: ReturnType<typeof setTimeout> | null = null
+    let scriptTimer: ReturnType<typeof setTimeout> | null = null
     let jobTimer: ReturnType<typeof setTimeout> | null = null
     const pending = new Set<EntityRefreshKind>()
     let connected = false
     let jobsNeedRetry = false
     let disposed = false
-    const pullScript = () => {
-      void syncScript?.().catch((error: unknown) => console.error('[script-sync] pull failed:', error))
+    let scriptPending = false
+    let scriptPulling = false
+
+    function scheduleScript() {
+      if (!syncScript || disposed || !scriptPending || scriptPulling || scriptTimer !== null) return
+      scriptTimer = setTimeout(() => void pullScript(), SCRIPT_BATCH_MS)
     }
+
+    async function pullScript() {
+      if (!syncScript || disposed || scriptPulling) return
+      if (scriptTimer !== null) clearTimeout(scriptTimer)
+      scriptTimer = null
+      scriptPending = false
+      scriptPulling = true
+      try {
+        await syncScript()
+      } catch (error) {
+        console.error('[script-sync] pull failed:', error)
+      } finally {
+        scriptPulling = false
+        scheduleScript()
+      }
+    }
+
     const scheduleEntities = (kinds: readonly unknown[]) => {
       for (const kind of kinds) {
         if (KNOWN_KINDS.has(kind as EntityRefreshKind)) pending.add(kind as EntityRefreshKind)
@@ -83,7 +106,8 @@ export function useEntityEvents(
     if (source) {
       source.onopen = () => {
         connected = true
-        pullScript()
+        scriptPending = true
+        void pullScript()
         // Events missed between boot and connection, or during a disconnect,
         // are recovered from the current HTTP snapshots.
         scheduleEntities([...KNOWN_KINDS])
@@ -98,7 +122,10 @@ export function useEntityEvents(
           return
         }
         if (payload?.type !== 'entities.changed' || !Array.isArray(payload.kinds)) return
-        if (payload.kinds.includes('script')) pullScript()
+        if (payload.kinds.includes('script')) {
+          scriptPending = true
+          scheduleScript()
+        }
         if (payload.kinds.includes('imageJobs') || payload.kinds.includes('assets')) scheduleJobs()
         scheduleEntities(payload.kinds)
       }
@@ -112,6 +139,7 @@ export function useEntityEvents(
     return () => {
       disposed = true
       if (timer !== null) clearTimeout(timer)
+      if (scriptTimer !== null) clearTimeout(scriptTimer)
       if (jobTimer !== null) clearTimeout(jobTimer)
       clearInterval(fallback)
       source?.close()

@@ -106,8 +106,18 @@ async function importModel(
   await stage.getByRole('button', { name: '添加模型', exact: true }).click()
   await expect(page.getByRole('dialog')).toHaveAttribute('data-slot', 'dialog-content')
   await page.getByTestId('native-model-file-input').setInputFiles(files)
+  const entryWrite = page.waitForRequest((request) =>
+    request.method() === 'PUT' &&
+    /\/stage-library\/entries\//.test(request.url()) &&
+    (request.postDataJSON() as { entry?: { kind?: string } } | null)?.entry?.kind === 'model',
+  )
   await page.getByRole('button', { name: '导入模型', exact: true }).click()
-  const place = page.getByRole('button', { name: `放置 ${name}`, exact: true })
+  // 目录库里可能已有同名模型(前面用例发布过 stage-glb)。用本次导入实际写入
+  // 的 entry id 精确定位新条目,避免 strict mode 同时命中库条目和新条目。
+  const written = await entryWrite
+  const entryId = decodeURIComponent(new URL(written.url()).pathname.split('/').pop()!)
+  const importedEntry = page.getByTestId(`native-model-entry-${entryId}`)
+  const place = importedEntry.getByRole('button', { name: `放置 ${name}`, exact: true })
   await expect(place).toBeVisible({ timeout: 30_000 })
   const canvas = stage.locator('canvas').first()
   if (placement === 'drag') {
@@ -222,10 +232,10 @@ test('Stage editor: models, materials, native playback, persistence, publish and
   await page.goto('/#/stage')
   await expect(page).toHaveURL(/#\/stage$/)
   await page.getByRole('button', { name: `导入场景 ${sceneName}`, exact: true }).click()
-  await page.getByLabel('目标剧目').click()
+  await page.getByLabel('目标项目').click()
   await page.getByRole('option', { name: secondDramaName, exact: true }).click()
   await page.getByRole('button', { name: '导入', exact: true }).click()
-  await expect(page.getByText(`已将「${sceneName}」导入所选剧目`)).toBeVisible()
+  await expect(page.getByText(`已将「${sceneName}」导入所选项目`)).toBeVisible()
 
   await page.goto(`/#/dramas/${secondDrama.id}/stage`)
   await page.getByRole('button', { name: `打开场景 ${sceneName}`, exact: true }).click()
@@ -243,7 +253,7 @@ test('Stage WebSocket reloads an idle tab and preserves edits in a saving tab', 
   request,
 }, testInfo) => {
   test.setTimeout(120_000)
-  const fixtures = await writeStageFixtures(testInfo.outputPath('sync-models'))
+  const fixtures = await writeStageFixtures(testInfo.outputPath('sync-models'), 2)
   const dramaResponse = await request.post('/api/dramas', { data: { name: 'Stage sync E2E' } })
   expect(dramaResponse.status()).toBe(201)
   const drama = await dramaResponse.json() as { id: string }

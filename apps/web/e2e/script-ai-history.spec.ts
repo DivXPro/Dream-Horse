@@ -218,7 +218,8 @@ test.describe('script AI editing and history', () => {
 
     let previous = timeBucketCount
     for (const scale of scaleIndexes) {
-      await page.getByTestId('dl-history-scale').click()
+      const trigger = page.getByTestId('dl-history-scale')
+      if ((await trigger.getAttribute('aria-expanded')) !== 'true') await trigger.click()
       await scaleOption(page, scale).click()
       await expect(page.getByTestId('dl-history-scale')).toHaveAttribute('data-scale', scale)
       await expect(bucketRows(page).first()).toBeVisible()

@@ -8,9 +8,10 @@ import type {
   ScriptNode,
   TransitionKind,
 } from './schema.js'
-import { DEFAULT_CHARACTER_COLOR, createId, pickCharacterColor } from './schema.js'
+import { DEFAULT_CHARACTER_COLOR, INTERACTIVE_SCRIPT_ID, createId, pickCharacterColor } from './schema.js'
 import type { EntityDictionary } from './entity-dictionary.js'
 import type { DramaSession } from './drama.js'
+import { isChoiceBoundary } from './choice-groups.js'
 
 export type CommandResult<T> =
   | { ok: true; value: T }
@@ -113,6 +114,22 @@ export function createScene(
     return { ok: false, code: 'NOT_FOUND' }
   }
 
+  let openingScene: Extract<ScriptNode, { type: 'sceneHeading' }> | undefined
+  if (input.reuseEmptyOpening && !input.afterSceneId) {
+    const nodes = session.getEpisodeBlocks(input.episodeId)
+    const [heading, action] = nodes
+    if (
+      heading?.type === 'sceneHeading' && heading.intExt === 'INT' && !heading.omitted &&
+      !heading.setId && !heading.timeOfDay.trim() && !heading.text.trim() &&
+      (nodes.length === 1 || (nodes.length === 2 && isEmptyAction(action)))
+    ) {
+      openingScene = heading
+    }
+  }
+  if (!openingScene && input.episodeId === INTERACTIVE_SCRIPT_ID && session.getInteractiveProject()) {
+    return { ok: false, code: 'INVALID_INPUT' }
+  }
+
   let setId: SetId | null = null
   let text = input.heading.text ?? ''
   const setName = input.heading.set?.trim() ?? ''
@@ -124,24 +141,17 @@ export function createScene(
       setId = createId('set') as SetId
       dictionary.upsertSet({ id: setId, name: setName, createdAt: Date.now() })
     }
-    text = `${INT_EXT_SHORT_MARKER[input.heading.intExt]}. ${setName} - ${input.heading.timeOfDay}`
+    text = formatSceneHeadingText(input.heading.intExt, setName, input.heading.timeOfDay)
   } else if (setName) {
     text = setName
   }
 
-  if (input.reuseEmptyOpening && !input.afterSceneId) {
-    const nodes = session.getEpisodeBlocks(input.episodeId)
-    const [heading, action] = nodes
-    if (
-      heading?.type === 'sceneHeading' && heading.intExt === 'INT' && !heading.omitted &&
-      !heading.setId && !heading.timeOfDay.trim() && !heading.text.trim() &&
-      (nodes.length === 1 || (nodes.length === 2 && isEmptyAction(action)))
-    ) {
-      session.transaction(() => {
-        session.replaceSceneHeading({ ...heading, intExt: input.heading.intExt, timeOfDay: input.heading.timeOfDay, setId, text })
-      }, 'createScene')
-      return { ok: true, value: heading.sceneId }
-    }
+  if (openingScene) {
+    const heading = openingScene
+    session.transaction(() => {
+      session.replaceSceneHeading({ ...heading, intExt: input.heading.intExt, timeOfDay: input.heading.timeOfDay, setId, text })
+    }, 'createScene')
+    return { ok: true, value: heading.sceneId }
   }
 
   let result: SceneId = '' as SceneId
@@ -163,6 +173,10 @@ const INT_EXT_SHORT_MARKER: Record<IntExt, string> = {
   EXT_INT: '外内',
 }
 
+export function formatSceneHeadingText(intExt: IntExt, location: string, timeOfDay: string): string {
+  return `${INT_EXT_SHORT_MARKER[intExt]}. ${location} - ${timeOfDay}`
+}
+
 function isEmptyAction(node: ScriptNode | undefined): node is Extract<ScriptNode, { type: 'action' }> {
   return node?.type === 'action' && !node.text.trim() && !node.mentions?.length
 }
@@ -180,7 +194,12 @@ export function moveBlock(
   if (!session.getScene(input.toSceneId)) return { ok: false, code: 'NOT_FOUND' }
   const blockType = session.getBlockNodeName(input.blockId)
   if (!blockType) return { ok: false, code: 'NOT_FOUND' }
-  if (blockType === 'sceneHeading') return { ok: false, code: 'INVALID_INPUT' }
+  if (blockType === 'sceneHeading' || isChoiceBoundary(blockType)) {
+    return { ok: false, code: 'INVALID_INPUT' }
+  }
+  if (input.afterBlockId && session.getBlockNodeName(input.afterBlockId) === 'choiceGroup') {
+    return { ok: false, code: 'INVALID_INPUT' }
+  }
 
   session.transaction(() => {
     session.moveBlockNode(input.blockId, input.toSceneId, input.afterBlockId)
@@ -195,7 +214,10 @@ export function updateBlockText(
 ): CommandResult<void> {
   const blockType = session.getBlockNodeName(input.blockId)
   if (!blockType) return { ok: false, code: 'NOT_FOUND' }
-  if (blockType === 'sceneHeading' || blockType === 'characterCue' || input.text.trim().length === 0) {
+  if (
+    blockType === 'sceneHeading' || blockType === 'characterCue' ||
+    blockType === 'choiceJoin' || blockType === 'jump' || input.text.trim().length === 0
+  ) {
     return { ok: false, code: 'INVALID_INPUT' }
   }
   session.transaction(() => {
@@ -219,6 +241,8 @@ export function updateBlockTextRange(
   if (
     blockType === 'sceneHeading' ||
     blockType === 'characterCue' ||
+    blockType === 'choiceJoin' ||
+    blockType === 'jump' ||
     input.text.trim().length === 0 ||
     !Number.isInteger(input.from) ||
     !Number.isInteger(input.to) ||
@@ -236,7 +260,9 @@ export function updateBlockTextRange(
 export function deleteBlock(session: DramaSession, blockId: BlockId): CommandResult<void> {
   const blockType = session.getBlockNodeName(blockId)
   if (!blockType) return { ok: false, code: 'NOT_FOUND' }
-  if (blockType === 'sceneHeading') return { ok: false, code: 'INVALID_INPUT' }
+  if (blockType === 'sceneHeading' || isChoiceBoundary(blockType)) {
+    return { ok: false, code: 'INVALID_INPUT' }
+  }
   session.transaction(() => {
     session.deleteBlockNode(blockId)
   }, 'deleteBlock')
@@ -288,6 +314,7 @@ export function appendBlocks(
     const at = nodes.findIndex((n) => n.blockId === input.afterBlockId)
     if (at === -1) return { ok: false, code: 'NOT_FOUND' }
     if (at < headingIndex || at >= rangeEnd) return { ok: false, code: 'INVALID_INPUT' }
+    if (nodes[at]?.type === 'choiceGroup') return { ok: false, code: 'INVALID_INPUT' }
   }
 
   // Validate and materialize every block before any write.
@@ -415,6 +442,9 @@ export function deleteEpisode(
 ): void {
   if (!session.getEpisodeIds().includes(input.episodeId)) {
     throw new CommandError('NOT_FOUND', `episode ${input.episodeId} not found`)
+  }
+  if (input.episodeId === INTERACTIVE_SCRIPT_ID && session.getInteractiveProject()) {
+    throw new CommandError('INVALID_INPUT', 'cannot delete the interactive screenplay')
   }
   if (session.getEpisodeIds().length <= 1) {
     throw new CommandError('INVALID_INPUT', 'cannot delete the last episode')

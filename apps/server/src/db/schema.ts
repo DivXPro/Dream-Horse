@@ -15,7 +15,7 @@ export const dramas = sqliteTable('dramas', {
   id: text('id').primaryKey(),
   userId: text('userId').notNull().default(LOCAL_USER_ID),
   name: text('name').notNull(),
-  medium: text('medium', { enum: ['film', 'series'] }).$type<DramaMedium>().notNull().default('series'),
+  medium: text('medium', { enum: ['film', 'series', 'interactive'] }).$type<DramaMedium>().notNull().default('series'),
   primaryLanguage: text('primaryLanguage').$type<DramaPrimaryLanguage>(),
   createdAt: integer('createdAt').notNull(),
 }, (t) => [index('dramas_user_idx').on(t.userId)])

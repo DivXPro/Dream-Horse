@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { ArrowUpRight } from '@phosphor-icons/react'
 import type { DramaMedium } from '@dreamloom/script-core'
 import { PromptBar } from '@/components/ui/prompt-bar'
@@ -24,6 +24,12 @@ export function WritingStartView({
   const [input, setInput] = useState('')
   const [files, setFiles] = useState<DraftAttachment[]>([])
   const structureEntry: WritingEntry = medium === 'film' ? 'blueprint' : 'outline'
+
+  useEffect(() => {
+    if (medium === 'interactive') navigate({ name: 'script', dramaId })
+  }, [dramaId, medium, navigate])
+
+  if (medium === 'interactive') return null
 
   const choose = (entry: WritingEntry) => {
     void setWritingEntry(dramaId, entry).catch(() => {})

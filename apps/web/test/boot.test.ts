@@ -2,14 +2,20 @@
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { asSchema } from 'ai'
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import type { FastifyInstance } from 'fastify'
-import { createEpisode, updateBlockText } from '@dreamloom/script-core'
-import type { DramaPrimaryLanguage, EpisodeId } from '@dreamloom/script-core'
+import { createEpisode, INTERACTIVE_SCRIPT_ID, updateBlockText } from '@dreamloom/script-core'
+import type { DramaMedium, DramaPrimaryLanguage, EpisodeId } from '@dreamloom/script-core'
 import i18next from 'i18next'
 import type { TFunction } from 'i18next'
+import { createAgentRuntime } from '@dreamloom/agent-runtime'
 import { buildServer } from '@dreamloom/server/src/server.js'
+import { createAssetCatalog } from '@dreamloom/server/src/agent/asset-catalog.js'
+import { LOCAL_USER_ID } from '@dreamloom/server/src/identity.js'
+import { storeAsset } from '@dreamloom/server/src/storage/assets.js'
 import { createLocalObjectStorage } from '@dreamloom/server/src/storage/local.js'
+import { registerDrama } from '@dreamloom/server/src/tenancy.js'
 import { createScriptRunner } from '@dreamloom/agent-runtime/agent/script-runner'
 import { createInjectAgentApi } from '@dreamloom/server/src/agent/tools/api.js'
 import { bootApp } from '../src/boot.js'
@@ -61,11 +67,11 @@ async function serverCharacters(): Promise<{ characters: { name: string }[] }> {
   return (await res.json()) as { characters: { name: string }[] }
 }
 
-async function createDrama(name: string, primaryLanguage?: DramaPrimaryLanguage): Promise<string> {
+async function createDrama(name: string, primaryLanguage?: DramaPrimaryLanguage, medium?: DramaMedium): Promise<string> {
   const created = await apiFetch('/api/dramas', {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ name, primaryLanguage }),
+    body: JSON.stringify({ name, primaryLanguage, medium }),
   })
   expect(created.status).toBe(201)
   const body = (await created.json()) as { id: string }
@@ -129,6 +135,253 @@ test('boots a new drama and its first episode in the saved primary language', as
     const [episodeId] = boot.session.getEpisodeIds()
     expect(boot.session.getEpisodeTitle(episodeId!)).toBe('第 1 話')
     expect(boot.session.getContentLanguage()).toBe('ja')
+  } finally {
+    boot.dispose()
+  }
+})
+
+test('interactive project reopens with its saved graph and scene content', async () => {
+  const id = await createDrama('Last Ferry', undefined, 'interactive')
+  const boot = await bootApp(id, apiFetch)
+  try {
+    const flow = boot.session.getInteractiveProject()?.flows[0]
+    expect(flow).toMatchObject({ name: 'Last Ferry', nodes: [], edges: [] })
+    const node = boot.session.addInteractiveNode(flow!.id, { name: 'Warehouse', x: 120, y: 55 })
+    const ending = boot.session.addInteractiveNode(flow!.id, { name: 'Deck', x: 480, y: 55 })
+    const entry = { flowId: flow!.id, nodeId: node.id }
+    boot.session.setInteractiveEntry(entry)
+    boot.session.upsertInteractiveVariable(flow!.id, { id: 'replays', name: 'Replays', type: 'integer', initial: 0 })
+    boot.session.upsertInteractiveEdge({
+      id: 'board', from: entry, to: { flowId: flow!.id, nodeId: ending.id },
+      kind: 'choice', label: 'Board', order: 3,
+    })
+    const action = boot.session.getEpisodeBlocks(INTERACTIVE_SCRIPT_ID).find(({ type }) => type === 'action')!
+    updateBlockText(boot.session, { blockId: action.blockId, text: 'The lights flicker.' })
+    await boot.persistence.flush()
+
+    const reopened = await bootApp(id, apiFetch)
+    try {
+      expect(reopened.session.getInteractiveProject()).toEqual(boot.session.getInteractiveProject())
+      expect(reopened.session.getScene(node.sceneId)?.episodeId).toBe(INTERACTIVE_SCRIPT_ID)
+      expect(reopened.session.getBlockText(action.blockId)).toBe('The lights flicker.')
+    } finally {
+      reopened.dispose()
+    }
+  } finally {
+    boot.dispose()
+  }
+})
+
+test('Agent scene edits merge with graph edits without splitting the node screenplay', async () => {
+  const id = await createDrama('Agent interactive edit', undefined, 'interactive')
+  const boot = await bootApp(id, apiFetch)
+  try {
+    const flowId = boot.session.getInteractiveProject()!.flows[0]!.id
+    const first = boot.session.addInteractiveNode(flowId, { name: 'Warehouse', x: 0, y: 0 })
+    const second = boot.session.addInteractiveNode(flowId, { name: 'Deck', x: 50, y: 0 })
+    const [firstHeading, firstAction, , secondAction] = boot.session.getEpisodeBlocks(INTERACTIVE_SCRIPT_ID)
+    updateBlockText(boot.session, { blockId: firstAction!.blockId, text: 'The lights flicker.' })
+    updateBlockText(boot.session, { blockId: secondAction!.blockId, text: 'The ferry leaves.' })
+    await boot.persistence.flush()
+
+    const execute = createScriptRunner()({
+      dramaId: id,
+      agentApi: createInjectAgentApi(app, id),
+      locale: 'en',
+      agentMessageId: 'agent_interactive_edit',
+      onHistoryError: (error) => { throw error },
+    })
+    boot.session.updateInteractiveNode({ flowId, nodeId: first.id }, { x: 12, name: 'Old warehouse' })
+    await execute('update_block', { blockId: firstAction!.blockId, text: 'The lights go out.' })
+    await execute('append_blocks', {
+      sceneId: first.sceneId,
+      blocks: [{ type: 'action', text: 'A door opens.' }],
+    })
+    await expect(execute('delete_block', { blockId: firstHeading!.blockId })).rejects.toThrow('INVALID_INPUT')
+    await expect(execute('create_scene', {
+      episodeId: INTERACTIVE_SCRIPT_ID,
+      afterSceneId: first.sceneId,
+      intExt: 'EXT',
+      timeOfDay: 'NIGHT',
+      set: 'Stray set',
+    })).rejects.toThrow('create_scene failed: INVALID_INPUT')
+    await boot.persistence.flush()
+    await boot.syncScript()
+
+    expect(boot.session.getInteractiveProject()?.flows[0]?.nodes).toEqual([
+      { ...first, x: 12, name: 'Old warehouse' },
+      second,
+    ])
+    expect(boot.session.getEpisodeBlocks(INTERACTIVE_SCRIPT_ID)).toMatchObject([
+      { type: 'sceneHeading', sceneId: first.sceneId },
+      { type: 'action', text: 'The lights go out.' },
+      { type: 'action', text: 'A door opens.' },
+      { type: 'sceneHeading', sceneId: second.sceneId },
+      { type: 'action', text: 'The ferry leaves.' },
+    ])
+  } finally {
+    boot.dispose()
+  }
+})
+
+test('interactive Agent tools save graph, outline, and scene changes through the shared document', async () => {
+  const id = await createDrama('Agent Last Ferry', undefined, 'interactive')
+  const boot = await bootApp(id, apiFetch)
+  try {
+    const agent = createAgentRuntime({ providers: () => ({ providers: new Map(), defaultProvider: null }) })
+    const binding = {
+      scope: { dramaId: id, userId: LOCAL_USER_ID, sessionId: 'ferry-agent' },
+      agentApi: createInjectAgentApi(app, id),
+      listAssets: createAssetCatalog(app.db, id, LOCAL_USER_ID),
+      locale: 'en' as const,
+    }
+    const tools = await agent.createTools(binding, 'ferry-message')
+    const regularTools = await agent.createTools({
+      ...binding, scope: { ...binding.scope, dramaId }, agentApi: createInjectAgentApi(app, dramaId),
+    }, 'series-message')
+    expect(regularTools).not.toHaveProperty('read_interactive_flow')
+    expect(tools['read_interactive_flow']?.metadata).toMatchObject({ impact: 'read', resource: 'interactive-flow' })
+
+    async function call<Result = unknown>(name: string, input: object): Promise<Result> {
+      const tool = tools[name]
+      expect(tool?.execute, name).toBeTypeOf('function')
+      const validation = await asSchema(tool!.inputSchema).validate!(input)
+      if (!validation.success) throw validation.error
+      return await tool!.execute!(validation.value, { toolCallId: name, messages: [], context: undefined }) as Result
+    }
+
+    const flowId = boot.session.getInteractiveProject()!.flows[0]!.id
+    const { flowId: dockFlowId } = await call<{ flowId: string }>('create_interactive_flow', { name: 'Dock' })
+    const { nodeId, sceneId } = await call<{ nodeId: string; sceneId: string }>('create_interactive_node', {
+      flowId, name: 'Warehouse',
+    })
+    const { nodeId: dockNodeId } = await call<{ nodeId: string }>('create_interactive_node', {
+      flowId: dockFlowId, name: 'Warehouse',
+    })
+    const entry = { flowId, nodeId }
+    const destination = { flowId: dockFlowId, nodeId: dockNodeId }
+    await call('update_interactive_flow', { flowId, name: 'Old warehouse', outline: 'Find the key before leaving.' })
+    await call('set_interactive_entry', { ref: entry })
+    const { id: keyId } = await call<{ id: string }>('upsert_interactive_variable', {
+      flowId: null, name: 'Has key', type: 'boolean', initial: false,
+    })
+    const { id: visitsId } = await call<{ id: string }>('upsert_interactive_variable', {
+      flowId, name: 'Visits', type: 'integer', initial: 0,
+    })
+    const { assetId } = await storeAsset({ db: app.db, storage: app.storage }, {
+      dramaId: id, type: 'production_video', mimeType: 'video/mp4', buffer: Buffer.from('node video'),
+    })
+    const { assetId: otherAssetId } = await storeAsset({ db: app.db, storage: app.storage }, {
+      dramaId, type: 'production_video', mimeType: 'video/mp4', buffer: Buffer.from('other project video'),
+    })
+    await expect(call('update_interactive_node', {
+      ref: entry, patch: { media: { kind: 'video', assetId: otherAssetId } },
+    })).rejects.toThrow('video asset')
+    await call('update_interactive_node', {
+      ref: entry,
+      patch: {
+        x: 240,
+        borderColor: '#62bc6b',
+        media: { kind: 'video', assetId },
+        choiceWindow: { openAtMs: 2000, closeAtMs: 5000 },
+        effects: [{ variableId: visitsId, operation: 'add', value: 1 }],
+      },
+      heading: { intExt: 'EXT', timeOfDay: 'NIGHT', location: 'Warehouse' },
+    })
+    await call('update_interactive_node', { ref: destination, patch: { ending: 'Safe on board' } })
+    const checks = [
+      { variableId: keyId, operator: 'eq', value: true },
+      { variableId: visitsId, operator: 'gt', value: 1 },
+    ]
+    const { id: optionId } = await call<{ id: string }>('upsert_interactive_edge', {
+      from: entry, to: destination, kind: 'choice', label: 'Open the side door', rule: { mode: 'any', checks },
+      effects: [{ variableId: keyId, operation: 'set', value: true }],
+    })
+    const { id: fallbackId } = await call<{ id: string }>('upsert_interactive_edge', {
+      from: entry, to: destination, kind: 'continue',
+    })
+    await call('upsert_interactive_edge', { from: entry, edgeId: optionId, label: 'Use the side door' })
+    await call('reorder_interactive_edges', { from: entry, edgeIds: [fallbackId, optionId] })
+    await expect(call('upsert_interactive_edge', {
+      from: destination, to: entry, kind: 'continue', rule: { mode: 'all', checks: [checks[1]] },
+    })).rejects.toThrow(/variable/i)
+    await expect(call('delete_interactive_variable', { flowId: null, variableId: keyId })).rejects.toThrow('referenced')
+    await expect(call('upsert_interactive_variable', {
+      flowId, variableId: visitsId, name: 'Visits', type: 'boolean', initial: false,
+    })).rejects.toThrow('referenced')
+
+    await call('append_blocks', { sceneId, blocks: [{ type: 'action', text: 'The lights flicker.' }] })
+    await call('create_storyboard_shots', {
+      episodeId: INTERACTIVE_SCRIPT_ID, sceneId, shots: [{ description: 'A light flickers over the door.' }],
+    })
+    expect(await call('read_script', { sceneId })).toMatchObject({
+      episodes: [{ scenes: [{ sceneId, blocks: [{ text: 'The lights flicker.' }] }] }],
+    })
+    await boot.syncScript()
+    expect(await call('read_interactive_flow', { flowId })).toMatchObject({
+      entry, variables: [{ id: keyId }],
+      flows: [{
+        id: flowId, outline: 'Find the key before leaving.',
+        edges: [
+          { id: fallbackId, to: destination },
+          { id: optionId, label: 'Use the side door', rule: { mode: 'any', checks } },
+        ],
+      }],
+    })
+    expect(boot.session.getInteractiveProject()).toMatchObject({
+      entry,
+      flows: [
+        { id: flowId, name: 'Old warehouse', nodes: [{ id: nodeId, sceneId, x: 240, media: { kind: 'video', assetId } }] },
+        { id: dockFlowId, nodes: [{ id: dockNodeId, name: 'Warehouse', ending: 'Safe on board', media: { kind: 'video' } }] },
+      ],
+    })
+    expect(boot.session.getEpisodeBlocks(INTERACTIVE_SCRIPT_ID)).toContainEqual(expect.objectContaining({
+      type: 'sceneHeading', sceneId, intExt: 'EXT', timeOfDay: 'NIGHT',
+    }))
+    expect(boot.session.getShotsByScene(sceneId)).toHaveLength(1)
+
+    await call('update_interactive_node', { ref: entry, patch: { media: null, borderColor: null } })
+    await call('delete_interactive_edge', { flowId, edgeId: optionId })
+    await call('delete_interactive_variable', { flowId: null, variableId: keyId })
+    await expect(call('delete_interactive_node', { ref: entry })).rejects.toThrow()
+    await boot.syncScript()
+    const editedNode = boot.session.getInteractiveProject()!.flows[0]!.nodes[0]!
+    expect(editedNode.media).toBeUndefined()
+    expect(editedNode.choiceWindow).toBeUndefined()
+    expect(editedNode.borderColor).toBeUndefined()
+    expect(boot.session.getScene(sceneId)).toBeDefined()
+
+    await call('delete_interactive_node', { ref: entry, confirm: true })
+    await boot.syncScript()
+    expect(boot.session.getInteractiveProject()?.entry).toBeUndefined()
+    expect(boot.session.getInteractiveProject()?.flows[0]).toMatchObject({ nodes: [], edges: [] })
+    expect(boot.session.getScene(sceneId)).toBeUndefined()
+    expect(boot.session.getShotsByScene(sceneId)).toEqual([])
+  } finally {
+    boot.dispose()
+  }
+})
+
+test('snapshotless legacy interactive dramas boot and reopen as continuous text', async () => {
+  const id = 'legacy-interactive-boot'
+  await registerDrama(app.db, id, 'Legacy interactive', undefined, 'interactive')
+  const boot = await bootApp(id, apiFetch)
+  try {
+    expect(boot.medium).toBe('interactive')
+    expect(boot.session.getInteractiveProject()).toBeUndefined()
+    expect(boot.session.getEpisodeIds()).toEqual([INTERACTIVE_SCRIPT_ID])
+    expect(boot.session.getEpisodeTitle(INTERACTIVE_SCRIPT_ID)).toBe('Legacy interactive')
+    const action = boot.session.getEpisodeBlocks(INTERACTIVE_SCRIPT_ID).find(({ type }) => type === 'action')!
+    updateBlockText(boot.session, { blockId: action.blockId, text: 'An older draft.' })
+    await boot.persistence.flush()
+
+    const reopened = await bootApp(id, apiFetch)
+    try {
+      expect(reopened.session.getInteractiveProject()).toBeUndefined()
+      expect(reopened.session.getBlockText(action.blockId)).toBe('An older draft.')
+    } finally {
+      reopened.dispose()
+    }
   } finally {
     boot.dispose()
   }

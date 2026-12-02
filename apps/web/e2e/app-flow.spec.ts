@@ -93,18 +93,19 @@ test('实体主流程：建角色→写戏→统计→关系→图谱', async ({
   await expect(page.locator('[data-block-type="dialogue"]').last()).toHaveText('测试台词。')
 
   // ── 角色区：出场徽章 1场 1句 ────────────────────────────────────────────
-  await page.getByRole('button', { name: /角色/ }).click()
+  await page.getByRole('button', { name: /^角色 \d+$/ }).click()
   await expect(testCard.getByText('1', { exact: true })).toHaveCount(2)
 
   // ── 加关系「师徒」（对方：林萧） ────────────────────────────────────────
   await testCard.getByRole('button', { name: '编辑' }).click()
   await expect(drawer).toBeVisible()
+  await drawer.getByRole('button', { name: '添加关系' }).click()
   await page.getByLabel('对方角色').click()
   await page.getByRole('option', { name: '林萧' }).click()
-  await page.getByLabel('关系标签').fill('师徒')
-  await drawer.getByRole('button', { name: '添加关系' }).click()
+  await page.getByLabel('关系描述').fill('师徒')
+  await drawer.getByRole('button', { name: '添加到列表' }).click()
   await expect(drawer.getByTestId(/^relation-row-/)).toHaveCount(1)
-  await page.keyboard.press('Escape')
+  await drawer.getByRole('button', { name: '保存', exact: true }).click()
   await expect(drawer).toBeHidden()
 
   // ── 关系图谱：边标签可见 ────────────────────────────────────────────────

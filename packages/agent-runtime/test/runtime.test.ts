@@ -484,7 +484,9 @@ test('runs and commits a chat without a system server', async () => {
       providers: new Map([['mock', { id: 'mock', capabilities: { models: ['mock'], toolCalling: true }, model: () => model }]]),
     }),
   })
-  const fetchFn = vi.fn<typeof fetch>().mockResolvedValue(Response.json({ preferences: [] }))
+  const fetchFn = vi.fn<typeof fetch>(async (input) => String(input).includes('/preferences')
+    ? Response.json({ preferences: [] })
+    : Response.json({ medium: 'series' }))
   const chunks: UIMessageChunk[] = []
   await runtime.runChat({
     scope,
@@ -512,8 +514,13 @@ test('runs and commits a chat without a system server', async () => {
     }),
   ])
   expect(chunks.at(-1)).toMatchObject({ type: 'finish', finishReason: 'stop' })
-  expect(fetchFn).toHaveBeenCalledExactlyOnceWith(
+  expect(fetchFn).toHaveBeenCalledTimes(2)
+  expect(fetchFn).toHaveBeenCalledWith(
     new URL('http://application.example/api/dramas/drama-1/preferences?prefix=agent%3Aprofile'),
+    expect.objectContaining({ method: 'GET' }),
+  )
+  expect(fetchFn).toHaveBeenCalledWith(
+    new URL('http://application.example/api/dramas/drama-1'),
     expect.objectContaining({ method: 'GET' }),
   )
 })
@@ -587,8 +594,9 @@ test.each(['completed', 'missing finish', 'step limit'] as const)('streams and p
     }),
     ...(outcome === 'step limit' ? { stepBudgets: { chat: 12 } } : {}),
   })
-  expect(runtime.createTools({ scope, agentApi, listAssets: async () => [], locale: 'zh-CN' }, 'mcp-call')).not.toHaveProperty('manage_script_task')
-  expect(runtime.createTools({ scope, agentApi, listAssets: async () => [], locale: 'zh-CN' }, 'mcp-call')).not.toHaveProperty('write_todos')
+  const tools = await runtime.createTools({ scope, agentApi, listAssets: async () => [], locale: 'zh-CN' }, 'mcp-call')
+  expect(tools).not.toHaveProperty('manage_script_task')
+  expect(tools).not.toHaveProperty('write_todos')
   const sessions = {
     getMessages: async () => [] as UIMessage[],
     putMessages: vi.fn(async (_dramaId: string, _userId: string, _sessionId: string, _messages: UIMessage[]) => true),

@@ -1,6 +1,7 @@
 import type { DramaResourceRefPart } from '@dreamloom/script-core'
 
 export const AGENT_PROMPT_EVENT = 'dreamloom:agent-prompt'
+export const AGENT_OPEN_EVENT = 'dreamloom:agent-open'
 
 export type AgentNodeReference = {
   type: 'production-node'
@@ -40,4 +41,9 @@ export type AgentPromptRequest = {
 /** 字符串参数保留给已有的一键提示词;节点对话用文字 + 隐性结构化引用。 */
 export function requestAgentPrompt(prompt: string | AgentPromptRequest) {
   window.dispatchEvent(new CustomEvent(AGENT_PROMPT_EVENT, { detail: prompt }))
+}
+
+/** 打开 Agent 面板但不预填/发送消息。 */
+export function openAgentPanel() {
+  window.dispatchEvent(new Event(AGENT_OPEN_EVENT))
 }

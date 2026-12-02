@@ -1,9 +1,11 @@
 import { useCallback, useEffect, useState } from 'react'
+import type { NodeRef } from '@dreamloom/script-core'
 
 import { hasDesktopStageGuard } from './stage/desktopNavigation.js'
 
 export type StoryboardTab = 'board' | 'canvas' | 'table'
 export type StageProductionOrigin = { episodeId: string; sceneId: string; rollId: string }
+export type InteractiveNodeRef = NodeRef
 
 export type AppRoute =
   | { name: 'home' }
@@ -14,10 +16,10 @@ export type AppRoute =
   | { name: 'stageEditor'; sceneId: string; dramaId?: string; productionOrigin?: StageProductionOrigin }
   | { name: 'settings' }
   | { name: 'start'; dramaId?: string }
-  | { name: 'outline'; dramaId?: string; episodeId?: string }
+  | { name: 'outline'; dramaId?: string; episodeId?: string; flowId?: string }
   | { name: 'blueprint'; dramaId?: string }
-  | { name: 'script'; dramaId?: string; episodeId?: string; sceneId?: string; view?: 'paged' }
-  | { name: 'storyboard'; dramaId?: string; episodeId?: string; tab?: StoryboardTab; sceneId?: string }
+  | { name: 'script'; dramaId?: string; episodeId?: string; sceneId?: string; view?: 'paged'; nodeRef?: InteractiveNodeRef; flowId?: string; trial?: true }
+  | { name: 'storyboard'; dramaId?: string; episodeId?: string; tab?: StoryboardTab; sceneId?: string; nodeRef?: InteractiveNodeRef; flowId?: string }
   | { name: 'characters'; dramaId?: string }
   | { name: 'sets'; dramaId?: string }
   | { name: 'props'; dramaId?: string }
@@ -81,6 +83,10 @@ export function parseHash(hash = resolveHash()): AppRoute {
   const path = parts[0] || '#/'
   const query = parts[1]
   const params = new URLSearchParams(query ?? '')
+  const flowId = params.get('flow')
+  const nodeId = params.get('node')
+  const nodeRef = flowId && nodeId ? { flowId, nodeId } : undefined
+  const flowRef = flowId && !nodeRef ? { flowId } : {}
   const paged = params.get('view') === 'paged'
   if (path === '#/dramas') return { name: 'dramas' }
   if (path === '#/media') return { name: 'media' }
@@ -111,7 +117,14 @@ export function parseHash(hash = resolveHash()): AppRoute {
   }
   if (rest === 'start') return { name: 'start', dramaId }
   if (rest === 'script') {
-    return { name: 'script', dramaId, ...(paged ? { view: 'paged' as const } : {}) }
+    const sceneId = params.get('scene')
+    return {
+      name: 'script',
+      dramaId,
+      ...(sceneId ? { sceneId } : {}),
+      ...(paged ? { view: 'paged' as const } : {}),
+      ...(nodeRef ? { nodeRef, ...(params.get('trial') === '1' && { trial: true as const }) } : flowRef),
+    }
   }
   if (rest === 'blueprint') return { name: 'blueprint', dramaId }
   const outline = /^outline(?:\/([^/]+))?$/.exec(rest)
@@ -119,7 +132,7 @@ export function parseHash(hash = resolveHash()): AppRoute {
     return {
       name: 'outline',
       dramaId,
-      ...(outline[1] ? { episodeId: decodeURIComponent(outline[1]) } : {}),
+      ...(outline[1] ? { episodeId: decodeURIComponent(outline[1]) } : flowId ? { flowId } : {}),
     }
   }
   if (rest === 'characters') return { name: 'characters', dramaId }
@@ -136,6 +149,12 @@ export function parseHash(hash = resolveHash()): AppRoute {
       ...(production[2] ? { sceneId: decodeURIComponent(production[2]) } : {}),
       ...(rollId && production[2] ? { rollId } : {}),
     }
+  }
+  if (rest === 'storyboard') {
+    const tab = STORYBOARD_TABS.find((item) => item === params.get('tab'))
+    return nodeRef
+      ? { name: 'storyboard', dramaId, nodeRef, ...(tab && tab !== 'canvas' ? { tab } : {}) }
+      : { name: 'storyboard', dramaId, tab: tab ?? 'board', ...flowRef }
   }
   const storyboard = /^storyboard(?:\/([^/]+))?(?:\/([^/]+))?(?:\/([^/]+))?$/.exec(rest)
   if (storyboard) {
@@ -185,17 +204,37 @@ export function buildHash(route: AppRoute): string {
     case 'outline':
       return route.episodeId
         ? `${base}/outline/${encodeURIComponent(route.episodeId)}`
-        : `${base}/outline`
+        : `${base}/outline${route.flowId ? `?${new URLSearchParams({ flow: route.flowId })}` : ''}`
     case 'blueprint':
       return `${base}/blueprint`
-    case 'script':
-      return route.episodeId
-        ? `${base}/episodes/${encodeURIComponent(route.episodeId)}${
-            route.sceneId ? `/${encodeURIComponent(route.sceneId)}` : ''
-          }${route.view === 'paged' ? '?view=paged' : ''}`
-        : `${base}/script${route.view === 'paged' ? '?view=paged' : ''}`
+    case 'script': {
+      const query = new URLSearchParams()
+      if (!route.episodeId && route.sceneId) query.set('scene', route.sceneId)
+      if (!route.episodeId && route.nodeRef) {
+        query.set('flow', route.nodeRef.flowId)
+        query.set('node', route.nodeRef.nodeId)
+        if (route.trial) query.set('trial', '1')
+      } else if (!route.episodeId && route.flowId) {
+        query.set('flow', route.flowId)
+      }
+      if (route.view === 'paged') query.set('view', 'paged')
+      const path = route.episodeId
+        ? `/episodes/${encodeURIComponent(route.episodeId)}${route.sceneId ? `/${encodeURIComponent(route.sceneId)}` : ''}`
+        : '/script'
+      return `${base}${path}${query.size ? `?${query}` : ''}`
+    }
     case 'storyboard': {
-      if (!route.episodeId) return `${base}/storyboard`
+      if (!route.episodeId) {
+        const query = new URLSearchParams()
+        if (route.nodeRef) {
+          query.set('flow', route.nodeRef.flowId)
+          query.set('node', route.nodeRef.nodeId)
+        } else if (route.flowId) {
+          query.set('flow', route.flowId)
+        }
+        if (route.tab && route.tab !== (route.nodeRef ? 'canvas' : 'board')) query.set('tab', route.tab)
+        return `${base}/storyboard${query.size ? `?${query}` : ''}`
+      }
       const tab = route.tab ?? 'board'
       const scene = tab === 'canvas' && route.sceneId ? `/${encodeURIComponent(route.sceneId)}` : ''
       return `${base}/storyboard/${encodeURIComponent(route.episodeId)}/${tab}${scene}`
@@ -224,14 +263,16 @@ export function useHashRoute() {
     addEventListener('hashchange', onChange)
     return () => removeEventListener('hashchange', onChange)
   }, [])
-  const navigate = useCallback((next: AppRoute) => {
+  const navigate = useCallback((next: AppRoute, { replace = false }: { replace?: boolean } = {}) => {
     const dramaId =
       next.name === 'home' || next.name === 'dramas' || next.name === 'media' || next.name === 'stageGlobal' || next.name === 'stageEditor' || next.name === 'settings'
         ? undefined
         : ('dramaId' in next ? next.dramaId : undefined)
           ?? ('dramaId' in route ? route.dramaId : undefined)
     const target = DRAMA_ROUTE_NAMES.has(next.name) && dramaId ? { ...next, dramaId } : next
-    location.hash = buildHash(target)
+    const hash = buildHash(target)
+    if (replace) location.replace(hash)
+    else location.hash = hash
     if (!hasDesktopStageGuard()) setRoute(parseHash())
   }, [route])
   return { route, navigate }

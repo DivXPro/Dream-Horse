@@ -124,15 +124,16 @@ describe('batch B6 misc i18n', () => {
   test('en:CreateDramaDialog 渲染英文', async () => {
     await getI18n().changeLanguage('en')
     render(<CreateDramaDialog open onOpenChange={() => {}} onCreated={() => {}} />)
-    expect(screen.getByText('New drama')).toBeInTheDocument()
+    expect(screen.getByText('New project')).toBeInTheDocument()
     expect(
-      screen.getByText('Create a standalone drama and choose the film or series form.'),
+      screen.getByText('Choose a project type and enter its basic details.'),
     ).toBeInTheDocument()
-    expect(screen.getByText('Drama name')).toBeInTheDocument()
+    expect(screen.getByText('Project name')).toBeInTheDocument()
     expect(screen.getByPlaceholderText('e.g. Rainy Night Convenience Store')).toBeInTheDocument()
     expect(screen.getByRole('combobox', { name: 'Language' })).toHaveTextContent('English')
     expect(screen.getByRole('button', { name: 'Series' })).toHaveAttribute('aria-pressed', 'true')
     expect(screen.getByRole('button', { name: 'Film' })).toHaveAttribute('aria-pressed', 'false')
+    expect(screen.getByRole('button', { name: 'Interactive film game' })).toHaveAttribute('aria-pressed', 'false')
     expect(screen.getByRole('button', { name: 'Cancel' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Next' })).toBeInTheDocument()
   })
@@ -140,13 +141,14 @@ describe('batch B6 misc i18n', () => {
   test('zh-CN:CreateDramaDialog 回验原中文', async () => {
     await getI18n().changeLanguage('zh-CN')
     render(<CreateDramaDialog open onOpenChange={() => {}} onCreated={() => {}} />)
-    expect(screen.getByText('新建剧目')).toBeInTheDocument()
-    expect(screen.getByText('创建一部独立剧目，并选择电影或剧集形态。')).toBeInTheDocument()
-    expect(screen.getByText('剧目名称')).toBeInTheDocument()
+    expect(screen.getByText('新建项目')).toBeInTheDocument()
+    expect(screen.getByText('选择项目类型并填写基本信息。')).toBeInTheDocument()
+    expect(screen.getByText('项目名称')).toBeInTheDocument()
     expect(screen.getByPlaceholderText('例如：雨夜便利店')).toBeInTheDocument()
     expect(screen.getByRole('combobox', { name: '语言' })).toHaveTextContent('简体中文')
     expect(screen.getByRole('button', { name: '剧集' })).toHaveAttribute('aria-pressed', 'true')
     expect(screen.getByRole('button', { name: '电影' })).toHaveAttribute('aria-pressed', 'false')
+    expect(screen.getByRole('button', { name: '互动影游' })).toHaveAttribute('aria-pressed', 'false')
     expect(screen.getByRole('button', { name: '下一步' })).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '创建并进入' })).not.toBeInTheDocument()
   })
@@ -171,7 +173,7 @@ describe('batch B6 misc i18n', () => {
       const user = userEvent.setup()
       const onCreated = vi.fn()
       render(<CreateDramaDialog open onOpenChange={() => {}} onCreated={onCreated} />)
-      await user.type(screen.getByRole('textbox', { name: 'Drama name' }), drama.name)
+      await user.type(screen.getByRole('textbox', { name: 'Project name' }), drama.name)
       await user.click(screen.getByRole('combobox', { name: 'Language' }))
       await user.click(await screen.findByRole('option', { name: 'Français' }))
       await user.click(screen.getByRole('button', { name: 'Next' }))
@@ -179,7 +181,7 @@ describe('batch B6 misc i18n', () => {
       expect(screen.queryByText('No style')).not.toBeInTheDocument()
       expect(screen.getByRole('button', { name: 'No style' })).toBeInTheDocument()
       await user.click(screen.getByRole('button', { name: 'Back' }))
-      expect(screen.getByRole('textbox', { name: 'Drama name' })).toHaveValue(drama.name)
+      expect(screen.getByRole('textbox', { name: 'Project name' })).toHaveValue(drama.name)
       await user.click(screen.getByRole('button', { name: 'Next' }))
 
       const styleCard = await screen.findByRole('button', { name: /Ink wash/ })
@@ -201,9 +203,9 @@ describe('batch B6 misc i18n', () => {
   test('en:RenameDramaDialog 渲染英文', async () => {
     await getI18n().changeLanguage('en')
     render(<RenameDramaDialog drama={drama} onOpenChange={() => {}} onRenamed={() => {}} />)
-    expect(screen.getByText('Rename drama')).toBeInTheDocument()
+    expect(screen.getByText('Rename project')).toBeInTheDocument()
     expect(
-      screen.getByText('Rename the drama; the script content is unaffected.'),
+      screen.getByText('Change the name shown in the project library.'),
     ).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Save' })).toBeInTheDocument()
   })

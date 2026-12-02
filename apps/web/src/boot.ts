@@ -1,9 +1,8 @@
 import {
-  createEpisode,
+  createInitialDramaSession,
   createHttpAssetStore,
   createHttpEntityStore,
   createHttpDramaStore,
-  createDramaSession,
   restoreDrama,
   snapshotRowFromSession,
 } from '@dreamloom/script-core'
@@ -74,13 +73,15 @@ export async function bootApp(
 
   const store = createHttpDramaStore(API_BASE, dramaId, fetchFn)
   const drama = await getDrama(dramaId, fetchFn)
+  const medium = drama.medium ?? 'series'
   const primaryLanguage = drama.primaryLanguage ?? undefined
   let snapshot = await store.readSnapshot(dramaId)
   if (!snapshot && (await store.readUpdates(dramaId)).length === 0) {
-    const t = translate ?? getI18n().t.bind(getI18n())
-    const draft = createDramaSession({ dramaId, episodes: {} })
-    createEpisode(draft, { title: t('script.episode.newTitle', { n: 1, lng: primaryLanguage }) })
-    await store.initializeSnapshot(snapshotRowFromSession(createDramaSession(draft.exportSnapshot())))
+    const title = medium === 'interactive'
+      ? drama.name
+      : (translate ?? getI18n().t.bind(getI18n()))('script.episode.newTitle', { n: 1, lng: primaryLanguage })
+    const draft = createInitialDramaSession({ dramaId, medium, title, interactiveMode: 'legacy' })
+    await store.initializeSnapshot(snapshotRowFromSession(draft))
     snapshot = await store.readSnapshot(dramaId)
   }
   let lastSequence = 0
@@ -143,7 +144,7 @@ export async function bootApp(
   return {
     dramaId,
     dramaName: drama.name,
-    medium: drama.medium ?? 'series',
+    medium,
     session,
     entityStore,
     assetStore,

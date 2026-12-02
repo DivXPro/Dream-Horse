@@ -3,9 +3,10 @@ import { randomUUID } from 'node:crypto'
 import { and, asc, desc, eq, max, notExists, sql } from 'drizzle-orm'
 import { z } from 'zod'
 import {
-  BUILT_IN_ART_STYLES, bytesToBase64, createDramaSession, createEpisode, DEFAULT_PRODUCTION_SETTINGS,
+  BUILT_IN_ART_STYLES, bytesToBase64, createInitialDramaSession, DramaMediumSchema,
   DramaSnapshotInvalidError, findArtStyle, isDramaPrimaryLanguage, snapshotRowFromSession,
 } from '@dreamloom/script-core'
+import type { DramaMedium } from '@dreamloom/script-core'
 import { listDramaArtStyles } from '../art-styles.js'
 import { writeDbBatch } from '../db/index.js'
 import {
@@ -109,14 +110,15 @@ const dramaSummary = {
   createdAt: dramas.createdAt,
 }
 
-function initialStyledSnapshot(dramaId: string, artStyle: string, episodeTitle: string) {
-  const draft = createDramaSession({
-    dramaId,
-    episodes: {},
-    productionSettings: { ...DEFAULT_PRODUCTION_SETTINGS, artStyle },
-  })
-  createEpisode(draft, { title: episodeTitle })
-  const snapshot = snapshotRowFromSession(createDramaSession(draft.exportSnapshot()))
+function initialSnapshotFor(
+  drama: { id: string; medium: DramaMedium; name: string },
+  artStyle: string | undefined,
+  initialEpisodeTitle: string | undefined,
+  interactiveMode: 'graph' | 'legacy' = 'graph',
+) {
+  const { id: dramaId, medium, name } = drama
+  const title = medium === 'interactive' ? name : initialEpisodeTitle ?? 'Episode 1'
+  const snapshot = snapshotRowFromSession(createInitialDramaSession({ dramaId, medium, title, artStyle, interactiveMode }))
   return {
     snapshotBytes: bytesToBase64(snapshot.snapshotBytes),
     frontier: snapshot.frontier,
@@ -182,10 +184,11 @@ export function dramaRoutes(app: FastifyInstance) {
       return badRequest(reply, 'name must be between 1 and 120 characters')
     }
     const rawMedium = (body as { medium?: unknown }).medium
-    const medium = rawMedium === undefined ? 'series' : rawMedium
-    if (medium !== 'film' && medium !== 'series') {
-      return badRequest(reply, 'medium must be film or series')
+    const parsedMedium = DramaMediumSchema.default('series').safeParse(rawMedium)
+    if (!parsedMedium.success) {
+      return badRequest(reply, 'medium must be film, series, or interactive')
     }
+    const medium = parsedMedium.data
     const rawLanguage = (body as { primaryLanguage?: unknown }).primaryLanguage
     if (rawLanguage !== undefined && !isDramaPrimaryLanguage(rawLanguage)) {
       return badRequest(reply, 'unsupported drama primary language')
@@ -195,8 +198,8 @@ export function dramaRoutes(app: FastifyInstance) {
     const { artStyle, initialEpisodeTitle } = style.data
     const primaryLanguage = rawLanguage ?? null
     const drama = { id: randomUUID(), name: name.trim(), medium, primaryLanguage, createdAt: Date.now() }
-    const initialSnapshot = artStyle
-      ? initialStyledSnapshot(drama.id, artStyle, initialEpisodeTitle ?? 'Episode 1')
+    const initialSnapshot = artStyle || medium === 'interactive'
+      ? initialSnapshotFor(drama, artStyle, initialEpisodeTitle)
       : undefined
     await registerDrama(
       db, drama.id, drama.name, requirePrincipal(request).userId, medium, primaryLanguage, drama.createdAt, initialSnapshot,
@@ -244,7 +247,7 @@ export function dramaRoutes(app: FastifyInstance) {
               !await readDramaSnapshot(db, dramaId) && (await readDramaUpdates(db, dramaId)).length === 0) {
             writes.push(db.insert(dramaSnapshot).values({
               dramaId,
-              ...initialStyledSnapshot(dramaId, artStyle, initialEpisodeTitle ?? 'Episode 1'),
+              ...initialSnapshotFor(drama, artStyle, initialEpisodeTitle, 'legacy'),
             }))
           } else {
             const version = session.getVersionBytes()

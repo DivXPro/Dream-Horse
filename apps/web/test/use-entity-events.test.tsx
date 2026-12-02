@@ -32,8 +32,12 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 
-function Probe({ store, eventsUrl }: { store: EntityStore; eventsUrl: string }) {
-  useEntityEvents(store, eventsUrl)
+function Probe({ store, eventsUrl, syncScript }: {
+  store: EntityStore
+  eventsUrl: string
+  syncScript?: () => Promise<void>
+}) {
+  useEntityEvents(store, eventsUrl, syncScript)
   return null
 }
 
@@ -89,4 +93,65 @@ test('SSE 首次连接和断线重连后都全量刷新实体，补回错过的�
   expect(refreshed).toEqual([allKinds, allKinds])
 
   unmount()
+})
+
+test('密集的剧本通知合并到固定时间窗口，持续写入时照常同步', async () => {
+  StubEventSource.instances = []
+  vi.stubGlobal('EventSource', StubEventSource)
+  const syncScript = vi.fn(async () => {})
+  render(<Probe store={createMemoryEntityStore()} eventsUrl="/api/events" syncScript={syncScript} />)
+  const source = StubEventSource.instances[0]!
+
+  emit(source, { type: 'entities.changed', kinds: ['script'] })
+  await vi.advanceTimersByTimeAsync(250)
+  emit(source, { type: 'entities.changed', kinds: ['script'] })
+  expect(syncScript).not.toHaveBeenCalled()
+
+  await vi.advanceTimersByTimeAsync(50)
+  expect(syncScript).toHaveBeenCalledTimes(1)
+  emit(source, { type: 'entities.changed', kinds: ['script'] })
+  await vi.advanceTimersByTimeAsync(300)
+  expect(syncScript).toHaveBeenCalledTimes(2)
+})
+
+test('同步还在进行时收到的剧本通知只安排一次后续同步', async () => {
+  StubEventSource.instances = []
+  vi.stubGlobal('EventSource', StubEventSource)
+  const firstPull = Promise.withResolvers<void>()
+  const syncScript = vi.fn(async () => {}).mockReturnValueOnce(firstPull.promise)
+  render(<Probe store={createMemoryEntityStore()} eventsUrl="/api/events" syncScript={syncScript} />)
+  const source = StubEventSource.instances[0]!
+
+  source.onopen?.()
+  expect(syncScript).toHaveBeenCalledTimes(1)
+  emit(source, { type: 'entities.changed', kinds: ['script'] })
+  await vi.advanceTimersByTimeAsync(400)
+  emit(source, { type: 'entities.changed', kinds: ['script'] })
+  expect(syncScript).toHaveBeenCalledTimes(1)
+
+  firstPull.resolve()
+  await vi.advanceTimersByTimeAsync(300)
+  expect(syncScript).toHaveBeenCalledTimes(2)
+  await vi.advanceTimersByTimeAsync(300)
+  expect(syncScript).toHaveBeenCalledTimes(2)
+})
+
+test('断线重连立即补拉并清除待处理的剧本同步，卸载也清除定时器', async () => {
+  StubEventSource.instances = []
+  vi.stubGlobal('EventSource', StubEventSource)
+  const syncScript = vi.fn(async () => {})
+  const { unmount } = render(<Probe store={createMemoryEntityStore()} eventsUrl="/api/events" syncScript={syncScript} />)
+  const source = StubEventSource.instances[0]!
+
+  emit(source, { type: 'entities.changed', kinds: ['script'] })
+  source.onerror?.()
+  source.onopen?.()
+  expect(syncScript).toHaveBeenCalledTimes(1)
+  await vi.advanceTimersByTimeAsync(300)
+  expect(syncScript).toHaveBeenCalledTimes(1)
+
+  emit(source, { type: 'entities.changed', kinds: ['script'] })
+  unmount()
+  await vi.advanceTimersByTimeAsync(300)
+  expect(syncScript).toHaveBeenCalledTimes(1)
 })

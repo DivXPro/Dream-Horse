@@ -10,6 +10,8 @@ import type {
 import { shortIntExt } from '../../editor/format.js'
 import { CHARACTER_CUE_LINK_APPLY_META } from '../character-cue-link.js'
 
+export const SCENE_HEADING_FIELDS_META = 'dreamloom/sceneHeadingFields:apply'
+
 /**
  * A set reference: the current ID (null for an unlinked heading) and display
  * name (`{ id, name }`), or a fresh name typed by the user (`{ name }`).
@@ -31,7 +33,7 @@ export function applySceneHeadingFields(
   editor: Editor,
   pos: number,
   fields: { intExt: IntExt; set: HeadingSetRef; timeOfDay: string },
-  dictionary: EntityDictionary,
+  dictionary: EntityDictionary | undefined,
 ): void {
   let setId: SetId | null
   if ('id' in fields.set) {
@@ -39,6 +41,7 @@ export function applySceneHeadingFields(
   } else if (fields.set.name === '') {
     setId = null
   } else {
+    if (!dictionary) return
     setId = createId('set') as SetId
     dictionary.upsertSet({ id: setId, name: fields.set.name, createdAt: Date.now() })
   }
@@ -54,6 +57,7 @@ export function applySceneHeadingFields(
       timeOfDay: fields.timeOfDay,
     })
     setNodeText(tr, pos, text)
+    tr.setMeta(SCENE_HEADING_FIELDS_META, true)
     return dispatch?.(tr) ?? true
   })
 }

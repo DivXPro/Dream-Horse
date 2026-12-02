@@ -1,9 +1,11 @@
 import type { Editor } from '@tiptap/core'
-import type { SceneId } from '@dreamloom/script-core'
+import type { BlockId, SceneId } from '@dreamloom/script-core'
+import { NodeSelection } from '@tiptap/pm/state'
+import { interactiveStructure, revealInteractiveBlock } from '../extensions/interactive-structure.js'
 
 const FLASH_CLASS = 'dl-locate-flash'
 const FLASH_MS = 1200
-const flashTimers = new WeakMap<Editor, ReturnType<typeof setTimeout>>()
+const flashes = new WeakMap<Editor, { dom: HTMLElement; timer: ReturnType<typeof setTimeout> }>()
 
 /**
  * Resolve the visible block element for a PM position. React node views wrap
@@ -27,15 +29,24 @@ function blockElement(editor: Editor, from: number): HTMLElement | null {
 export function locateSceneHeading(editor: Editor, from: number): void {
   const dom = blockElement(editor, from)
   editor.commands.focus(from + 1)
-  if (!dom) return
-  dom.scrollIntoView({ block: 'start' })
+  if (dom) flashBlock(editor, dom)
+}
+
+function flashBlock(editor: Editor, dom: HTMLElement) {
+  const previous = flashes.get(editor)
+  if (previous) {
+    clearTimeout(previous.timer)
+    previous.dom.classList.remove(FLASH_CLASS)
+  }
+  dom.scrollIntoView?.({ block: 'start' })
   dom.classList.add(FLASH_CLASS)
-  const previous = flashTimers.get(editor)
-  if (previous) clearTimeout(previous)
-  flashTimers.set(
-    editor,
-    setTimeout(() => dom.classList.remove(FLASH_CLASS), FLASH_MS),
-  )
+  flashes.set(editor, {
+    dom,
+    timer: setTimeout(() => {
+      dom.classList.remove(FLASH_CLASS)
+      flashes.delete(editor)
+    }, FLASH_MS),
+  })
 }
 
 /**
@@ -53,5 +64,24 @@ export function locateScene(editor: Editor, sceneId: SceneId): boolean {
   })
   if (from === undefined) return false
   locateSceneHeading(editor, from)
+  return true
+}
+
+export function locateBlock(editor: Editor, blockId: BlockId): boolean {
+  if (editor.isDestroyed) return false
+  const { rows, byId } = interactiveStructure(editor.state.doc)
+  const index = byId.get(blockId)
+  if (index === undefined) return false
+  const { node, pos } = rows[index]!
+  revealInteractiveBlock(editor, index)
+  const dom = blockElement(editor, pos)
+  if (!dom?.hasAttribute('data-block-type')) return false
+  if (node.isTextblock) {
+    editor.commands.focus(pos + 1)
+  } else if (NodeSelection.isSelectable(node)) {
+    editor.commands.setNodeSelection(pos)
+    editor.commands.focus(null, { scrollIntoView: false })
+  }
+  flashBlock(editor, dom)
   return true
 }
