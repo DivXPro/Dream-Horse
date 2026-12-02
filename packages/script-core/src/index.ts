@@ -15,8 +15,10 @@ export {
   InteractiveVariableSchema,
   NodeRefSchema,
   isInteractiveFallback,
+  isInteractiveSceneNode,
   matchesNodeRef,
   nextInteractiveNodePosition,
+  resolveInteractiveSceneRef,
 } from './interactive-project.js'
 export type {
   InteractiveAction,
@@ -26,6 +28,8 @@ export type {
   InteractiveEdgePatch,
   InteractiveEffect,
   InteractiveFlow,
+  InteractiveGraphNode,
+  InteractiveJumpNode,
   InteractiveNode,
   InteractiveNodePatch,
   InteractiveProject,

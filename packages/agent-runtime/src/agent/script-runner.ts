@@ -78,7 +78,9 @@ export function createScriptRunner() {
       if (outlineOperation) {
         return executeOutlineCommand(name, input, { session, agentApi, locale })
       }
-      if (name === 'read_interactive_flow') return executeInteractiveCommand(interactiveContext, name, input)
+      if (name === 'read_interactive_flow' || name === 'prepare_interactive_trial') {
+        return executeInteractiveCommand(interactiveContext, name, input)
+      }
       if (name === 'read_script' || name === 'get_shots_by_scene' || name === 'get_production_rolls_by_scene' || name === 'check_production_stage') {
         return executeScriptCommand(commandContext, name, input)
       }

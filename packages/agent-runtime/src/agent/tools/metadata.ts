@@ -55,6 +55,7 @@ export const TOOL_METADATA = {
   get_preferences: { impact: 'read', resource: 'preference' },
   read_script: { impact: 'read', resource: 'script' },
   read_interactive_flow: { impact: 'read', resource: 'interactive-flow' },
+  prepare_interactive_trial: { impact: 'read', resource: 'interactive-node' },
   get_shots_by_scene: { impact: 'read', resource: 'storyboard-shot' },
   get_production_rolls_by_scene: { impact: 'read', resource: 'production-roll' },
   list_session_attachments: { impact: 'read', resource: 'attachment' },

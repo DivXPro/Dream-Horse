@@ -627,6 +627,7 @@ export const es: typeof zhCN = {
       readScript: 'Leer guion',
       readEpisodeOutlines: 'Leer esquema del episodio',
       readInteractiveFlow: 'Leer flujo narrativo',
+      prepareInteractiveTrial: 'Generar enlace de prueba del nodo',
       updateEpisodeOutline: 'Guardar esquema del episodio',
       deleteEpisodeOutline: 'Eliminar esquema del episodio',
       createScene: 'Crear escena',

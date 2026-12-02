@@ -37,6 +37,7 @@ describe('script tools', () => {
       expect(tools[name], name).toBeDefined()
       expect(tools[name]?.execute, name).toBeTypeOf('function')
     }
+    expect(tools.prepare_interactive_trial).toBeUndefined()
   })
 
   test('storyboard writing tools require plot-driven cast and background people', () => {
@@ -83,6 +84,7 @@ describe('server script tools in chat', () => {
             ]
             if (interactive && toolResults === 0) {
               expect(options.prompt.find(({ role }) => role === 'system')?.content).toContain('interactive-film')
+              expect(options.tools?.some((tool) => tool.type === 'function' && tool.name === 'prepare_interactive_trial')).toBe(true)
             }
             const step = steps[toolResults]
             const finish = (unified: 'stop' | 'tool-calls') =>
@@ -360,13 +362,61 @@ describe('server script tools in chat', () => {
     expect(chat.statusCode).toBe(200)
     const transcript = await app.inject({ url: `/api/dramas/${dramaId}/agent/sessions/${session.id}/messages` })
     expect(transcript.json().messages.at(-1).parts).toEqual(expect.arrayContaining([
-      expect.objectContaining({ type: 'tool-load_agent_skill', output: expect.objectContaining({ skillId: 'interactive-film' }) }),
+      expect.objectContaining({
+        type: 'tool-load_agent_skill',
+        output: expect.objectContaining({
+          skillId: 'interactive-film', version: '1.1.0', content: expect.stringContaining('prepare_interactive_trial'),
+        }),
+      }),
       expect.objectContaining({ type: 'tool-create_interactive_node', state: 'output-available' }),
     ]))
     const updated = await restoreDrama(store, dramaId)
     expect(updated.getInteractiveProject()?.flows[0]?.nodes).toMatchObject([
       { name: '码头', media: { kind: 'video' }, sceneId: expect.any(String) },
     ])
+
+    const execute = createScriptRunner()({
+      dramaId, agentApi: createInjectAgentApi(app, dramaId), locale: 'zh-CN', agentMessageId: 'cross-flow',
+      onHistoryError: (error) => { throw error },
+    })
+    const { flowId } = await execute('create_interactive_flow', { name: '仓库' }) as { flowId: string }
+    const original = updated.getInteractiveProject()!.flows[0]!.nodes[0]!
+    const jumpTarget = { flowId: interactiveFlowId, nodeId: original.id }
+    const jump = await execute('create_interactive_node', { flowId, jumpTarget }) as { flowId: string; nodeId: string }
+    expect(jump).toMatchObject({ flowId, jumpTarget, name: '码头' })
+    const restored = await restoreDrama(store, dramaId)
+    expect(restored.getInteractiveProject()?.flows.find(({ id }) => id === flowId)?.nodes)
+      .toMatchObject([{ jumpTarget, name: '码头' }])
+    expect(restored.getEpisodeBlocks('script')).toEqual(updated.getEpisodeBlocks('script'))
+
+    const jumpRef = { flowId: jump.flowId, nodeId: jump.nodeId }
+    const { nodeId } = await execute('create_interactive_node', { flowId, name: '仓库入口' }) as { nodeId: string }
+    const entry = { flowId, nodeId }
+    await execute('set_interactive_entry', { ref: entry })
+    await execute('upsert_interactive_edge', { from: entry, to: jumpRef, kind: 'continue', label: '去码头' })
+    const { nodeId: sideDoorId } = await execute('create_interactive_node', {
+      flowId: interactiveFlowId, name: '侧门',
+    }) as { nodeId: string }
+    const sideDoor = { flowId: interactiveFlowId, nodeId: sideDoorId }
+    await execute('update_interactive_node', { ref: jumpRef, jumpTarget: sideDoor })
+    const tools = buildAgentTools({
+      agentApi: createInjectAgentApi(app, dramaId), executeScript: execute, interactive: true,
+      locale: 'zh-CN', listAssets: async () => [],
+    })
+    const trial = tools.prepare_interactive_trial
+    expect(trial?.execute).toBeTypeOf('function')
+    const updatesBeforeTrial = await store.updateCount(dramaId)
+    await expect(trial!.execute!(
+      { ref: jumpRef },
+      { toolCallId: 'trial', messages: [], context: {} },
+    )).resolves.toEqual({
+      startAt: sideDoor, name: '侧门',
+      href: `#/dramas/${dramaId}/script?${new URLSearchParams({ flow: sideDoor.flowId, node: sideDoor.nodeId, trial: '1' })}`,
+    })
+    expect(await store.updateCount(dramaId)).toBe(updatesBeforeTrial)
+    const graph = (await restoreDrama(store, dramaId)).getInteractiveProject()
+    expect(graph?.entry).toEqual(entry)
+    expect(graph?.flows.find(({ id }) => id === flowId)?.edges).toMatchObject([{ from: entry, to: jumpRef }])
   })
 
   test('the production shot tool persists new text and mentions in place', async () => {

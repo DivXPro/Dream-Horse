@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { ArrowDown, ArrowUp, ListNumbers } from '@phosphor-icons/react'
-import { INTERACTIVE_SCRIPT_ID, type SceneId, type Shot } from '@dreamloom/script-core'
+import { INTERACTIVE_SCRIPT_ID, isInteractiveSceneNode, type SceneId, type Shot } from '@dreamloom/script-core'
 import { Button } from '@/components/ui/button'
 import { Popover, PopoverContent, PopoverTitle, PopoverTrigger } from '@/components/ui/popover'
 import { useTranslation } from '@/i18n/index.js'
@@ -27,6 +27,7 @@ export function InteractiveStoryboardView({ nodeRef, flowId, sceneId: linkedScen
   if (!project) return null
   const { flows, entry } = project
   const videos = flows.flatMap((flow) => flow.nodes
+    .filter(isInteractiveSceneNode)
     .filter(({ media }) => media?.kind === 'video')
     .map((node) => ({ flow, node })))
   const initial = videos.find(({ flow, node }) => entry?.flowId === flow.id && entry.nodeId === node.id) ?? videos[0]
@@ -37,7 +38,7 @@ export function InteractiveStoryboardView({ nodeRef, flowId, sceneId: linkedScen
   const flow = nodeRef ? requestedFlow : linked?.flow ?? flows.find(({ id }) => id === flowId) ?? flows[0]
   const node = nodeRef ? flow?.nodes.find(({ id }) => id === nodeRef.nodeId) : linked?.node
   const activeRef = flow && node ? { flowId: flow.id, nodeId: node.id } : nodeRef
-  const flowVideos = flow?.nodes.filter(({ media, sceneId }) =>
+  const flowVideos = flow?.nodes.filter(isInteractiveSceneNode).filter(({ media, sceneId }) =>
     media?.kind === 'video' && session.getScene(sceneId)?.episodeId === INTERACTIVE_SCRIPT_ID) ?? []
   const scene = flowVideos.find(({ id }) => id === node?.id)
   const shots = scene ? session.getShotsByScene(scene.sceneId) : []

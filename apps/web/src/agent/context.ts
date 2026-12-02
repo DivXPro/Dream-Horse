@@ -147,9 +147,14 @@ export function buildAgentContext(runtime: AppRuntime, route: AppRoute, language
         : text.view[route.name]
       const segments = [chinese ? `用户正在互动影游的「${view}」视图` : `User is in the interactive film's "${view}" view`]
       if (flow) segments.push(chinese ? `当前流程「${flow.name}」(flowId=${flow.id})` : `current flow "${flow.name}" (flowId=${flow.id})`)
-      if (node) segments.push(chinese
-        ? `当前节点「${node.name}」(nodeId=${node.id}, sceneId=${node.sceneId})`
-        : `current node "${node.name}" (nodeId=${node.id}, sceneId=${node.sceneId})`)
+      if (node) {
+        const scope = node.jumpTarget
+          ? `targetFlowId=${node.jumpTarget.flowId}, targetNodeId=${node.jumpTarget.nodeId}`
+          : `sceneId=${node.sceneId}`
+        segments.push(chinese
+          ? `当前节点「${node.name}」(nodeId=${node.id}, ${scope})`
+          : `current node "${node.name}" (nodeId=${node.id}, ${scope})`)
+      }
       return segments.join(chinese ? '，' : ', ')
     }
   }

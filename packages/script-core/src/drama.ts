@@ -52,6 +52,8 @@ import {
   InteractiveEdgePatchSchema,
   InteractiveEdgeSchema,
   InteractiveFlowSchema,
+  InteractiveJumpNodePatchSchema,
+  InteractiveJumpNodeSchema,
   InteractiveNodeInputSchema,
   InteractiveNodePatchSchema,
   InteractiveNodeSchema,
@@ -66,7 +68,7 @@ import {
   writeInteractiveNode,
 } from './interactive-project.js'
 import type {
-  InteractiveEdge, InteractiveEdgePatch, InteractiveFlow, InteractiveNode,
+  InteractiveEdge, InteractiveEdgePatch, InteractiveFlow, InteractiveJumpNode, InteractiveNode,
   InteractiveNodePatch, InteractiveProject, InteractiveVariable, NodeRef,
 } from './interactive-project.js'
 
@@ -723,9 +725,32 @@ export class DramaSession {
   updateInteractiveNode(ref: NodeRef, patch: InteractiveNodePatch): void {
     const node = this.getInteractiveNodeMap(ref)
     if (!node) return
-    const changes = InteractiveNodePatchSchema.parse(patch)
-    InteractiveNodeSchema.parse({ ...node.toJSON(), ...changes })
+    const isJump = node.get('jumpTarget') !== undefined
+    const changes = isJump ? InteractiveJumpNodePatchSchema.parse(patch) : InteractiveNodePatchSchema.parse(patch)
+    if (!isJump) InteractiveNodeSchema.parse({ ...node.toJSON(), ...changes })
     this.transaction(() => writeInteractiveFields(node, changes), 'updateInteractiveNode')
+  }
+
+  addInteractiveJumpNode(flowId: string, input: Pick<InteractiveJumpNode, 'jumpTarget' | 'x' | 'y'>): InteractiveJumpNode {
+    const flow = this.getInteractiveFlowMap(flowId)
+    if (!flow) throw new Error(`interactive flow ${flowId} not found`)
+    const target = this.requireInteractiveJumpDestination(flowId, input.jumpTarget)
+    const node = InteractiveJumpNodeSchema.parse({ ...input, id: createId('jump'), name: target.get('name') })
+    const order = nextInteractiveOrder(getInteractiveMap(flow, 'nodes'))
+    this.transaction(() => writeInteractiveNode(flow.ensureMergeableMap('nodes'), node, order), 'addInteractiveJumpNode')
+    return node
+  }
+
+  updateInteractiveJumpTarget(ref: NodeRef, target: NodeRef): void {
+    const node = this.requireInteractiveNode(ref)
+    if (node.get('jumpTarget') === undefined) throw new Error('interactive node is not a cross-flow reference')
+    const destination = NodeRefSchema.parse(target)
+    if (matchesNodeRef(NodeRefSchema.parse(node.get('jumpTarget')), destination)) return
+    const scene = this.requireInteractiveJumpDestination(ref.flowId, destination)
+    this.transaction(() => {
+      node.set('jumpTarget', destination)
+      node.set('name', scene.get('name'))
+    }, 'updateInteractiveJumpTarget')
   }
 
   removeInteractiveNode(ref: NodeRef): void {
@@ -733,8 +758,8 @@ export class DramaSession {
     const nodes = getInteractiveMap(this.getInteractiveFlowMap(ref.flowId), 'nodes')
     const node = getInteractiveMap(nodes, ref.nodeId)
     if (!project || !nodes || !node) return
-    const sceneId = node.get('sceneId') as SceneId
-    const sceneDeletion = this.planSceneDataDeletion([sceneId])
+    const sceneId = node.get('sceneId') as SceneId | undefined
+    const sceneDeletion = sceneId === undefined ? undefined : this.planSceneDataDeletion([sceneId])
     const { entry, flows } = projectInteractiveState(project)
     this.transaction(() => {
       nodes.delete(ref.nodeId)
@@ -745,21 +770,21 @@ export class DramaSession {
           if (matchesNodeRef(edge.from, ref) || matchesNodeRef(edge.to, ref)) edges?.delete(edge.id)
         }
       }
-      this.deleteInteractiveScene(sceneId)
+      if (sceneId !== undefined) this.deleteInteractiveScene(sceneId)
       sceneDeletion?.apply()
     }, 'removeInteractiveNode')
   }
 
   setInteractiveEntry(ref: NodeRef): void {
     const entry = NodeRefSchema.parse(ref)
-    this.requireInteractiveNode(entry)
+    this.requireInteractiveSceneNode(entry)
     const project = this.getInteractiveProjectMap()!
     this.transaction(() => project.set('entry', entry), 'setInteractiveEntry')
   }
 
   upsertInteractiveEdge(edge: InteractiveEdge): void {
     const value = InteractiveEdgeSchema.parse(edge)
-    this.requireInteractiveNode(value.from)
+    this.requireInteractiveSceneNode(value.from)
     this.requireInteractiveNode(value.to)
     const flow = this.getInteractiveFlowMap(value.from.flowId)!
     this.transaction(() => {
@@ -824,8 +849,21 @@ export class DramaSession {
     return getInteractiveMap(getInteractiveMap(this.getInteractiveFlowMap(ref.flowId), 'nodes'), ref.nodeId)
   }
 
-  private requireInteractiveNode(ref: NodeRef): void {
-    if (!this.getInteractiveNodeMap(ref)) throw new Error(`interactive node ${ref.flowId}/${ref.nodeId} not found`)
+  private requireInteractiveNode(ref: NodeRef): LoroMap {
+    const node = this.getInteractiveNodeMap(ref)
+    if (!node) throw new Error(`interactive node ${ref.flowId}/${ref.nodeId} not found`)
+    return node
+  }
+
+  private requireInteractiveSceneNode(ref: NodeRef): LoroMap {
+    const node = this.requireInteractiveNode(ref)
+    if (node.get('jumpTarget') !== undefined) throw new Error('a screenplay scene node is required')
+    return node
+  }
+
+  private requireInteractiveJumpDestination(flowId: string, target: NodeRef): LoroMap {
+    if (target.flowId === flowId) throw new Error('a cross-flow reference requires a different flow')
+    return this.requireInteractiveSceneNode(target)
   }
 
   private getInteractiveVariableScope(flowId: string | null): LoroMap | undefined {

@@ -630,6 +630,7 @@ export const ja: typeof zhCN = {
       readScript: '脚本を読み取り',
       readEpisodeOutlines: 'エピソード構成を読み取り',
       readInteractiveFlow: 'ストーリーフローを読み取り',
+      prepareInteractiveTrial: 'ノードの試遊リンクを作成',
       updateEpisodeOutline: 'エピソード構成を保存',
       deleteEpisodeOutline: 'エピソード構成を削除',
       createScene: 'シーンを作成',

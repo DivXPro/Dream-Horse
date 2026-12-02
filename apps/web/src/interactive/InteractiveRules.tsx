@@ -5,7 +5,6 @@ import type {
   InteractiveEdge,
   InteractiveEffect,
   InteractiveFlow,
-  InteractiveNode,
   InteractiveProject,
   InteractiveRule,
   InteractiveVariable,
@@ -765,17 +764,13 @@ type VariableReference = {
   detail: string
 }
 
-function displayNode(node: InteractiveNode): string {
-  return node.name
-}
-
 function endpointLabel(
   project: InteractiveProject,
   ref: NodeRef,
 ): string {
   const flow = project.flows.find(({ id }) => id === ref.flowId)
   const node = flow?.nodes.find(({ id }) => id === ref.nodeId)
-  return node ? displayNode(node) : ref.nodeId
+  return node?.name ?? ref.nodeId
 }
 
 function collectReferences(
@@ -801,7 +796,7 @@ function collectReferences(
       if (usages.length === 0) continue
       references.push({
         kind: 'node',
-        label: `${displayNode(node)}（${flow.name}）`,
+        label: `${node.name}（${flow.name}）`,
         detail: usages.join(' / '),
       })
     }

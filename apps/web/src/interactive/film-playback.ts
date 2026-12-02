@@ -1,3 +1,4 @@
+import { isInteractiveSceneNode } from '@dreamloom/script-core'
 import type { InteractiveAction, InteractiveProject, SceneId, ScriptNode } from '@dreamloom/script-core'
 import type { FilmAction, FilmEffect, FilmManifestV1, FilmNode, FilmVariable, NodeRef } from '@dreamloom/wrangler'
 
@@ -38,6 +39,9 @@ export function toFilmManifest(
   project: InteractiveProject,
   resolveSceneVideo?: SceneVideoResolver,
 ): FilmManifestV1 {
+  const jumpsByFlow = new Map(project.flows.map(({ id, nodes }) => [
+    id, new Map(nodes.flatMap(({ id, jumpTarget }) => jumpTarget ? [[id, jumpTarget] as const] : [])),
+  ]))
   return {
     schemaVersion: 1,
     ...(project.entry && { entry: copyRef(project.entry) }),
@@ -46,7 +50,7 @@ export function toFilmManifest(
       id,
       name,
       variables: variables.map(copyVariable),
-      nodes: nodes.map(({ id, name, sceneId, prompt, choiceStyle, ending, media, choiceWindow, action, effects }): FilmNode => {
+      nodes: nodes.filter(isInteractiveSceneNode).map(({ id, name, sceneId, prompt, choiceStyle, ending, media, choiceWindow, action, effects }): FilmNode => {
         const assetId = resolveSceneVideo?.(sceneId) ?? media?.assetId
         return {
           id,
@@ -63,7 +67,7 @@ export function toFilmManifest(
       edges: edges.map(({ id, from, to, kind, label, order, rule, effects }) => ({
         id,
         from: copyRef(from),
-        to: copyRef(to),
+        to: copyRef(jumpsByFlow.get(to.flowId)?.get(to.nodeId) ?? to),
         kind,
         label,
         order,
@@ -90,7 +94,7 @@ export function captureFilmPlayback(
   resolveSceneVideo?: SceneVideoResolver,
 ): FilmPlaybackDraft {
   const scenesByFlow = new Map(project.flows.map(({ id, nodes }) => [
-    id, new Map(nodes.map(({ id, sceneId }) => [id, sceneId])),
+    id, new Map(nodes.filter(isInteractiveSceneNode).map(({ id, sceneId }) => [id, sceneId])),
   ]))
   const blocks = structuredClone(blocksByScene)
   return {

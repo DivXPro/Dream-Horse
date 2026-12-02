@@ -25,28 +25,30 @@ type StoryNode = Node<{
   relation?: 'incoming' | 'outgoing' | undefined
   borderColor?: string | undefined
   external?: NodeRef
+  jump?: boolean
 }, 'story'>
 type StoryEdge = Edge<{ summary: string; continuation: boolean; lane: number; onSelect: () => void }, 'story'>
 
 function NodeCard({ data, selected }: NodeProps<StoryNode>) {
   const labels = useInteractiveLabels()
-  const Icon = data.external ? ArrowUpRight : data.video ? FilmStrip : NotePencil
+  const redirect = data.external || data.jump
+  const Icon = redirect ? ArrowUpRight : data.video ? FilmStrip : NotePencil
   const borderColor = data.borderColor
   const style: (CSSProperties & { '--interactive-node-color': string }) | undefined = borderColor ? {
     borderColor: 'var(--interactive-node-border-color)',
     '--interactive-node-color': borderColor,
   } : undefined
   return (
-    <div className="group/flow w-44" data-testid={data.external ? undefined : 'interactive-node-card'}>
+    <div className="group/flow w-44" data-testid={data.external ? undefined : data.jump ? 'interactive-jump-card' : 'interactive-node-card'}>
       <div className="mb-1.5 flex h-5 min-w-0 items-center gap-1.5 px-2">
         <Icon aria-hidden={!data.video} aria-label={data.video ? labels.video : undefined}
           className={cn('size-3.5 shrink-0 text-muted-foreground/80 transition-colors duration-150 group-hover/flow:text-foreground', selected && 'text-foreground')} />
         <span className="truncate text-[11px] text-muted-foreground" title={data.flowName}>
-          {data.external ? data.flowName ?? labels.missingTarget : String(data.number).padStart(2, '0')}
+          {redirect ? data.flowName ?? labels.missingTarget : String(data.number).padStart(2, '0')}
         </span>
         {(data.entry || data.ending) && (
           <span className="ml-auto flex shrink-0 gap-1.5 text-[10px] text-muted-foreground">
-            {data.entry && <span>{labels.entry}</span>}
+            {data.entry && <span>{labels.projectEntry}</span>}
             {data.ending && <span>{labels.ending}</span>}
           </span>
         )}
@@ -55,11 +57,11 @@ function NodeCard({ data, selected }: NodeProps<StoryNode>) {
         'dl-flow-card dl-interactive-flow-card relative flex min-h-14 min-w-0 items-center px-3 text-card-foreground',
         (data.visited || data.relation) && '[border-color:color-mix(in_oklab,var(--primary)_45%,var(--border))]',
         data.current && 'ring-2 ring-ring',
-        data.external && '[border-style:dashed]',
+        redirect && '[border-style:dashed]',
       )} style={style}>
         <Handle type="target" position={Position.Left} className="!border-background !bg-primary" isConnectable={!data.external} />
         <span className="min-w-0 truncate text-sm font-medium" title={data.title}>{data.title}</span>
-        {!data.external && <Handle type="source" position={Position.Right} className="!border-background !bg-primary" />}
+        {!redirect && <Handle type="source" position={Position.Right} className="!border-background !bg-primary" />}
       </div>
     </div>
   )
@@ -145,6 +147,7 @@ type Props = {
   focusRequest: number
   locked: boolean
   onNode: (ref: NodeRef) => void
+  onOpenJump: (ref: NodeRef) => void
   onNodeSelectionChange: (changes: NodeSelectionChange[]) => void
   onClearSelection: () => void
   onNodeMenu: (event: MouseEvent, ref: NodeRef) => void
@@ -156,13 +159,14 @@ type Props = {
 
 export function InteractiveFlowCanvas({
   flow, project, selectedNodeIds, selectedEdgeId, visitedNodes, visitedEdges, currentNodeId, focusRequest,
-  locked, onNode, onNodeSelectionChange, onClearSelection, onNodeMenu, onEdge, onConnect, onPosition, onAdd,
+  locked, onNode, onOpenJump, onNodeSelectionChange, onClearSelection, onNodeMenu, onEdge, onConnect, onPosition, onAdd,
 }: Props) {
   const labels = useInteractiveLabels()
   const { resolvedTheme } = useTheme()
   const selectedNodeId = selectedNodeIds.length === 1 ? selectedNodeIds[0] : undefined
   const pair = useMemo(() => {
     const selected = new Set(selectedNodeIds)
+    const flowNames = new Map(project.flows.map(({ id, name }) => [id, name]))
     const nodes: StoryNode[] = flow.nodes.map((node, index) => ({
       id: node.id,
       type: 'story',
@@ -173,6 +177,7 @@ export function InteractiveFlowCanvas({
       data: {
         title: node.name,
         number: index + 1,
+        ...(node.jumpTarget && { jump: true, flowName: flowNames.get(node.jumpTarget.flowId) }),
         video: node.media?.kind === 'video',
         entry: project.entry?.flowId === flow.id && project.entry.nodeId === node.id,
         ending: Boolean(node.ending),
@@ -269,6 +274,9 @@ export function InteractiveFlowCanvas({
       onPaneClick={onClearSelection} onSelectionStart={onClearSelection}
       onNodeClick={(event, node) => {
         if (!event.metaKey && !event.ctrlKey) onNode(node.data.external ?? { flowId: flow.id, nodeId: node.id })
+      }}
+      onNodeDoubleClick={(_event, node) => {
+        if (!locked && node.data.jump) onOpenJump({ flowId: flow.id, nodeId: node.id })
       }}
       onKeyDown={(event) => {
         if (locked || (event.key !== 'Enter' && event.key !== ' ') || event.metaKey || event.ctrlKey) return

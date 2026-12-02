@@ -1,5 +1,5 @@
 import type { MouseEvent, ReactNode } from 'react'
-import { FilmStrip, Flag, NotePencil, Play, TreeStructure } from '@phosphor-icons/react'
+import { ArrowUpRight, FilmStrip, Flag, NotePencil, Play, TreeStructure } from '@phosphor-icons/react'
 import type { InteractiveFlow, InteractiveProject, NodeRef } from '@dreamloom/script-core'
 import { HookSidebar, HoverScrollText } from '@dreamloom/script-react'
 import { SegmentedTabs } from '@/components/SegmentedTabs'
@@ -87,8 +87,9 @@ export function InteractiveSidebar({
                         </HoverScrollText>
                       </span>
                       <span className="ml-auto flex shrink-0 items-center gap-1.5 text-muted-foreground">
+                        {node.jumpTarget && <ArrowUpRight className="size-3.5" aria-label={labels.jumpNode} />}
                         {node.media?.kind === 'video' && <FilmStrip className="size-3.5" aria-label={labels.video} />}
-                        {project.entry?.flowId === flow.id && project.entry.nodeId === node.id && <Play className="size-3" aria-label={labels.entry} />}
+                        {project.entry?.flowId === flow.id && project.entry.nodeId === node.id && <Play className="size-3" aria-label={labels.projectEntry} />}
                         {node.ending && <Flag className="size-3.5" aria-label={labels.ending} />}
                       </span>
                     </button>

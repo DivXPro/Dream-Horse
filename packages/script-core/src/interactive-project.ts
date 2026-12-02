@@ -79,11 +79,18 @@ const interactiveNodeFields = z.object({
   action: InteractiveActionSchema.optional(),
   borderColor: z.string().regex(/^#[0-9a-fA-F]{6}$/).optional(),
 })
-export type InteractiveNode = z.infer<typeof interactiveNodeFields> & { sceneId: SceneId }
-export type InteractiveNodePatch = Partial<Omit<InteractiveNode, 'id' | 'sceneId'>>
+export type InteractiveNode = z.infer<typeof interactiveNodeFields> & { sceneId: SceneId; jumpTarget?: never }
+export type InteractiveNodePatch = Partial<Omit<z.infer<typeof interactiveNodeFields>, 'id'>>
 export const InteractiveNodeSchema: z.ZodType<InteractiveNode> = interactiveNodeFields.extend({ sceneId: sceneIdSchema })
 export const InteractiveNodeInputSchema = interactiveNodeFields.pick({ name: true, x: true, y: true })
 export const InteractiveNodePatchSchema = interactiveNodeFields.omit({ id: true }).partial()
+export const InteractiveJumpNodeSchema = interactiveNodeFields.pick({
+  id: true, name: true, x: true, y: true, borderColor: true,
+}).extend({ jumpTarget: NodeRefSchema })
+type JumpFields = z.infer<typeof InteractiveJumpNodeSchema>
+export type InteractiveJumpNode = JumpFields & { [Key in Exclude<keyof InteractiveNode, keyof JumpFields>]?: never }
+export type InteractiveGraphNode = InteractiveNode | InteractiveJumpNode
+export const InteractiveJumpNodePatchSchema = InteractiveNodePatchSchema.pick({ x: true, y: true, borderColor: true }).strict()
 
 export const InteractiveEdgeSchema = z.object({
   id: interactiveId,
@@ -108,7 +115,7 @@ export type InteractiveFlow = {
   name: string
   outline?: string | undefined
   variables: InteractiveVariable[]
-  nodes: InteractiveNode[]
+  nodes: InteractiveGraphNode[]
   edges: InteractiveEdge[]
 }
 export const InteractiveFlowSchema: z.ZodType<InteractiveFlow> = z.object({
@@ -116,7 +123,7 @@ export const InteractiveFlowSchema: z.ZodType<InteractiveFlow> = z.object({
   name: z.string(),
   outline: z.string().optional(),
   variables: z.array(InteractiveVariableSchema),
-  nodes: z.array(InteractiveNodeSchema),
+  nodes: z.array(z.union([InteractiveJumpNodeSchema, InteractiveNodeSchema])),
   edges: z.array(InteractiveEdgeSchema),
 })
 
@@ -131,7 +138,7 @@ export const InteractiveProjectSchema: z.ZodType<InteractiveProject> = z.object(
   flows: z.array(InteractiveFlowSchema),
 })
 
-type OrderedNode = InteractiveNode & { order: number }
+type OrderedNode = InteractiveGraphNode & { order: number }
 type StoredFlow = Pick<InteractiveFlow, 'id' | 'name' | 'outline'> & {
   order: number
   variables?: Record<string, InteractiveVariable>
@@ -154,6 +161,20 @@ function compareOrder(left: { id: string; order: number }, right: { id: string; 
 
 export function matchesNodeRef(left: NodeRef, right: NodeRef): boolean {
   return left.flowId === right.flowId && left.nodeId === right.nodeId
+}
+
+export function isInteractiveSceneNode(node: InteractiveGraphNode): node is InteractiveNode {
+  return node.jumpTarget === undefined
+}
+
+export function resolveInteractiveSceneRef(project: InteractiveProject, ref: NodeRef): NodeRef | undefined {
+  const node = project.flows.find(({ id }) => id === ref.flowId)?.nodes.find(({ id }) => id === ref.nodeId)
+  if (!node) return undefined
+  if (!node.jumpTarget) return ref
+  const target = node.jumpTarget
+  const scene = project.flows.find(({ id }) => id === target.flowId)?.nodes.find(({ id }) => id === target.nodeId)
+  if (target.flowId !== ref.flowId && scene && !scene.jumpTarget) return target
+  return undefined
 }
 
 type NodePosition = Pick<InteractiveNode, 'x' | 'y'>
@@ -180,7 +201,12 @@ export function projectInteractiveState(map: LoroMap): InteractiveProject {
       name: flow.name,
       ...(flow.outline !== undefined && { outline: flow.outline }),
       variables: Object.values(flow.variables ?? {}).sort(compareIds),
-      nodes: Object.values(flow.nodes ?? {}).sort(compareOrder).map(({ order, ...node }) => node),
+      nodes: Object.values(flow.nodes ?? {}).sort(compareOrder).map(({ order, ...node }) => {
+        if (!node.jumpTarget) return node
+        const { flowId, nodeId } = node.jumpTarget
+        const target = flows?.[flowId]?.nodes?.[nodeId]
+        return target && !target.jumpTarget ? { ...node, name: target.name } : node
+      }),
       edges: Object.values(flow.edges ?? {}).sort(compareOrder),
     })),
   }
@@ -193,7 +219,7 @@ export function nextInteractiveOrder(map: LoroMap | undefined): number {
 
 export function writeInteractiveFields(
   map: LoroMap,
-  fields: InteractiveNode | InteractiveNodePatch | InteractiveEdge | InteractiveEdgePatch,
+  fields: InteractiveGraphNode | InteractiveNodePatch | z.infer<typeof InteractiveJumpNodePatchSchema> | InteractiveEdge | InteractiveEdgePatch,
 ): void {
   for (const key of Object.keys(fields)) {
     const value = (fields as Record<string, unknown>)[key]
@@ -202,7 +228,7 @@ export function writeInteractiveFields(
   }
 }
 
-export function writeInteractiveNode(nodes: LoroMap, node: InteractiveNode, order: number): void {
+export function writeInteractiveNode(nodes: LoroMap, node: InteractiveGraphNode, order: number): void {
   const map = nodes.ensureMergeableMap(node.id)
   writeInteractiveFields(map, node)
   map.set('order', order)

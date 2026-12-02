@@ -1,9 +1,10 @@
 import {
   createId, formatSceneHeadingText, InteractiveVariableSchema, matchesNodeRef, nextInteractiveNodePosition,
+  resolveInteractiveSceneRef,
 } from '@dreamloom/script-core'
 import type {
   DramaSession, InteractiveCheck, InteractiveEdge, InteractiveEffect, InteractiveFlow,
-  InteractiveNode, InteractiveNodePatch, InteractiveProject, NodeRef,
+  InteractiveGraphNode, InteractiveNode, InteractiveNodePatch, InteractiveProject, NodeRef,
 } from '@dreamloom/script-core'
 import { pick } from '../i18n/localized.js'
 import type { AgentLocale } from '../i18n/locale.js'
@@ -50,7 +51,7 @@ function requireEdge(ctx: Context, flow: InteractiveFlow, edgeId: string): Inter
   }, ctx.locale))
 }
 
-function nodeResult(flowId: string, { id, ...node }: InteractiveNode) {
+function nodeResult(flowId: string, { id, ...node }: InteractiveGraphNode) {
   return { flowId, nodeId: id, ...node }
 }
 
@@ -100,7 +101,7 @@ function requireUnusedVariable(ctx: Context, flowId: string | null, variableId: 
 }
 
 async function prepareNodePatch(
-  ctx: Context, flow: InteractiveFlow, node: InteractiveNode,
+  ctx: Context, flow: InteractiveFlow, node: InteractiveGraphNode,
   patch: NonNullable<InteractiveToolInput<'update_interactive_node'>['patch']>,
 ): Promise<InteractiveNodePatch> {
   const { name, x, y, effects, media, ending, choiceWindow, borderColor, choiceStyle, prompt } = patch
@@ -172,6 +173,17 @@ const commands: { [Name in InteractiveToolName]: (ctx: Context, input: Interacti
     flows: flowId === undefined ? ctx.project.flows : [requireFlow(ctx, flowId)],
   }),
 
+  prepare_interactive_trial: (ctx, { ref }) => {
+    const { node } = requireNode(ctx, ref)
+    const startAt = resolveInteractiveSceneRef(ctx.project, ref)
+    if (!startAt) throw new ScriptCommandError(pick({
+      'zh-CN': `跳转节点「${node.name}」的目标已失效。请指定一个可用的目标场次。`,
+      en: `The destination of jump node "${node.name}" is unavailable. Select an existing scene.`,
+    }, ctx.locale))
+    const query = new URLSearchParams({ flow: startAt.flowId, node: startAt.nodeId, trial: '1' })
+    return { startAt, name: node.name, href: `#/dramas/${encodeURIComponent(ctx.session.dramaId)}/script?${query}` }
+  },
+
   create_interactive_flow: ({ session }, { name }) => {
     const flow = session.addInteractiveFlow(name)
     return { flowId: flow.id, name: flow.name }
@@ -186,30 +198,44 @@ const commands: { [Name in InteractiveToolName]: (ctx: Context, input: Interacti
     return { flowId, name: name ?? flow.name, outline: outline ?? flow.outline ?? '', updated: true }
   },
 
-  create_interactive_node: (ctx, { flowId, name, x, y }) => {
+  create_interactive_node: (ctx, { flowId, name, jumpTarget, x, y }) => {
     const flow = requireFlow(ctx, flowId)
     const position = nextInteractiveNodePosition(flow.nodes)
-    const node = ctx.session.addInteractiveNode(flowId, { name, x: x ?? position.x, y: y ?? position.y })
+    const coordinates = { x: x ?? position.x, y: y ?? position.y }
+    const node = jumpTarget
+      ? ctx.session.addInteractiveJumpNode(flowId, { ...coordinates, jumpTarget })
+      : ctx.session.addInteractiveNode(flowId, { ...coordinates, name: name! })
     return nodeResult(flowId, node)
   },
 
-  update_interactive_node: async (ctx, { ref, patch, heading }) => {
+  update_interactive_node: async (ctx, { ref, patch, heading, jumpTarget }) => {
     const { flow, node } = requireNode(ctx, ref)
+    if (jumpTarget) {
+      const { node: target } = requireNode(ctx, jumpTarget)
+      ctx.session.updateInteractiveJumpTarget(ref, jumpTarget)
+      return { ...nodeResult(ref.flowId, node), name: target.name, jumpTarget, updated: true }
+    }
+    if (heading && node.jumpTarget) {
+      throw new ScriptCommandError(pick({
+        'zh-CN': '请通过目标场次节点修改场头。',
+        en: 'Edit the heading on the destination scene node.',
+      }, ctx.locale))
+    }
     const [changes, nextHeading] = await Promise.all([
       patch && prepareNodePatch(ctx, flow, node, patch),
-      heading && prepareSceneHeading(ctx, node, heading),
+      heading && !node.jumpTarget && prepareSceneHeading(ctx, node, heading),
     ])
     if (changes) ctx.session.updateInteractiveNode(ref, changes)
     if (nextHeading) {
       ctx.session.transaction(() => ctx.session.replaceSceneHeading(nextHeading), 'updateInteractiveSceneHeading')
     }
-    return { ...nodeResult(ref.flowId, { ...node, ...changes }), updated: true }
+    return { ...nodeResult(ref.flowId, node), ...changes, updated: true }
   },
 
   delete_interactive_node: (ctx, { ref }) => {
     const { node } = requireNode(ctx, ref)
     ctx.session.removeInteractiveNode(ref)
-    return { ...ref, sceneId: node.sceneId, name: node.name, deleted: true }
+    return { ...ref, ...(node.sceneId && { sceneId: node.sceneId }), name: node.name, deleted: true }
   },
 
   set_interactive_entry: (ctx, { ref }) => {

@@ -81,6 +81,34 @@ test('creating a node and its scene emits one update', () => {
   ])
 })
 
+test('persists cross-flow references without creating or owning screenplay scenes', () => {
+  const session = newProject()
+  const source = session.getInteractiveProject()!.flows[0]!
+  const destination = session.addInteractiveFlow('Pier')
+  const arrival = session.addInteractiveNode(destination.id, { name: 'Arrival', x: 0, y: 0 })
+  const departure = session.addInteractiveNode(destination.id, { name: 'Departure', x: 200, y: 0 })
+  const arrivalRef = refFor(destination.id, arrival)
+  const departureRef = refFor(destination.id, departure)
+  const blocks = session.getEpisodeBlocks(INTERACTIVE_SCRIPT_ID)
+  const jump = session.addInteractiveJumpNode(source.id, { jumpTarget: arrivalRef, x: 100, y: 0 })
+  const jumpRef = { flowId: source.id, nodeId: jump.id }
+  expect(session.getEpisodeBlocks(INTERACTIVE_SCRIPT_ID)).toEqual(blocks)
+  expect(() => session.setInteractiveEntry(jumpRef)).toThrow()
+  expect(() => session.addInteractiveJumpNode(destination.id, { jumpTarget: arrivalRef, x: 0, y: 0 })).toThrow()
+  expect(() => session.upsertInteractiveEdge({
+    id: 'invalid', from: jumpRef, to: departureRef, label: 'Continue', kind: 'continue', order: 0,
+  })).toThrow()
+  session.updateInteractiveJumpTarget(jumpRef, departureRef)
+  session.updateInteractiveNode(departureRef, { name: 'Board the ferry' })
+  const restored = createDramaSession(DramaSnapshotSchema.parse(session.exportSnapshot()))
+  expect(restored.getInteractiveProject()?.flows[0]?.nodes).toEqual([
+    { ...jump, name: 'Board the ferry', jumpTarget: departureRef },
+  ])
+  restored.removeInteractiveNode(jumpRef)
+  expect(restored.getScene(departure.sceneId)).toBeDefined()
+  expect(restored.getEpisodeBlocks(INTERACTIVE_SCRIPT_ID)).toEqual(blocks)
+})
+
 test('syncs and restores markdown outlines for individual flows', () => {
   const session = newProject()
   const first = session.getInteractiveProject()!.flows[0]!

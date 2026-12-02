@@ -188,6 +188,7 @@ const TOOL_LABEL_KEYS: Record<string, string> = {
   set_preference: 'agent.tool.setPreference',
   read_script: 'agent.tool.readScript',
   read_interactive_flow: 'agent.tool.readInteractiveFlow',
+  prepare_interactive_trial: 'agent.tool.prepareInteractiveTrial',
   create_episode: 'script.episode.create',
   update_episode: 'script.episode.rename',
   delete_episode: 'script.episode.deleteThis',

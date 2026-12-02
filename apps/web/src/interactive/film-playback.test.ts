@@ -104,4 +104,24 @@ describe('film playback from an interactive draft', () => {
     expect(createFilmPlayer(restarted.manifest, { startAt: exit }).view().ending).toBe('Changed')
     expect(restarted.blocksForNode(exit)[0]?.text).toBe('The ferry waits.')
   })
+
+  it('routes a cross-flow reference directly to the original scene after applying the source edge effects', () => {
+    const project = draft()
+    const source = project.flows[0]!
+    const destination = project.flows[1]!
+    source.nodes.push({ id: 'jump', name: 'End', x: 300, y: 80, jumpTarget: exit })
+    source.edges[0]!.to = { flowId: source.id, nodeId: 'jump' }
+    destination.nodes[0]!.effects = [{ variableId: 'key', operation: 'set', value: false }]
+    const preview = captureFilmPlayback(project, new Map([
+      ['end-scene', [{ type: 'action', blockId: 'end-action', text: 'On the pier.' }]],
+    ]))
+    expect(preview.manifest.flows[0]!.nodes.map(({ id }) => id)).toEqual([start.nodeId])
+    expect(preview.manifest.flows[0]!.edges[0]!.to).toEqual(exit)
+    const player = createFilmPlayer(preview.manifest)
+    const ticket = player.view().pendingMedia!
+    expect(player.chooseMedia('depart', ticket, 800)).toBe(true)
+    expect(player.completeMedia(ticket)).toBe(true)
+    expect(player.view().trail.map(({ ref }) => ref)).toEqual([start, exit])
+    expect(preview.blocksForNode(exit)[0]?.text).toBe('On the pier.')
+  })
 })

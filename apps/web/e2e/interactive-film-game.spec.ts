@@ -5,6 +5,7 @@ import {
   createInitialDramaSession,
   createMemoryEntityStore,
   INTERACTIVE_SCRIPT_ID,
+  isInteractiveSceneNode,
   restoreDrama,
   snapshotRowFromSession,
 } from '@dreamloom/script-core'
@@ -273,15 +274,18 @@ test('creates an interactive project, scopes screenplay nodes, connects a route 
   const openingCard = page.getByRole('group', { name: '开场', exact: true })
   await opening.click()
   await expect(openingCard).toBeVisible()
-  const setEntry = nodeMenu.getByRole('menuitem', { name: '设为起点' })
-  await openingCard.click({ button: 'right' })
-  await setEntry.click()
-  await expect(opening.getByLabel('起点')).toBeVisible()
-  await expect(opening).toHaveAttribute('aria-current', 'true')
   await openingCard.press('Shift+F10')
-  await expect(setEntry).toBeDisabled()
+  await expect(nodeMenu.getByRole('menuitem', { name: '从这里试播' })).toBeVisible()
+  await expect(nodeMenu.getByRole('menuitem', { name: '设为起点' })).toHaveCount(0)
   await page.keyboard.press('Escape')
   await expect(nodeMenu).toHaveCount(0)
+  await page.getByRole('toolbar', { name: '剧情流程' }).getByRole('button', { name: '项目起点' }).click()
+  const projectEntry = page.getByRole('dialog', { name: '项目起点' })
+  await projectEntry.getByRole('combobox', { name: '项目起点' }).click()
+  await page.getByRole('option', { name: /开场/ }).click()
+  await projectEntry.getByRole('button', { name: '保存' }).click()
+  await expect(opening.getByLabel('项目起点')).toBeVisible()
+  await expect(opening).toHaveAttribute('aria-current', 'true')
 
   await opening.click()
   await page.getByRole('button', { name: '添加连线' }).click()
@@ -525,7 +529,7 @@ test('restores the chosen node border color on selection', async ({ page, reques
 })
 
 test('plays the Ferry loop, reveals conditional routes from variables and visits both endings across flows', async ({ page, request, baseURL }) => {
-  const { dramaId } = await saveGraph(request, baseURL, '末班渡轮', '旧仓库', seedFerry)
+  const { dramaId, store } = await saveGraph(request, baseURL, '末班渡轮', '旧仓库', seedFerry)
   await page.addInitScript(() => localStorage.setItem('dreamloom-language', 'zh-CN'))
   await page.goto(`/#/dramas/${dramaId}/script`)
   await expect(page.getByTestId('interactive-project-view')).toBeVisible()
@@ -537,7 +541,32 @@ test('plays the Ferry loop, reveals conditional routes from variables and visits
   const globals = play.locator('dl[aria-label="项目全局"]')
   const variable = (list: typeof local, name: string) => list.getByText(name, { exact: true }).locator('..').locator('dd')
 
+  await toolbar.getByRole('button', { name: '新增跳转节点' }).click()
+  const addJump = page.getByRole('dialog', { name: '新增跳转节点' })
+  await addJump.getByRole('combobox', { name: '目标节点' }).click()
+  await page.getByRole('option', { name: /走侧门/ }).click()
+  await addJump.getByRole('button', { name: '新增跳转节点' }).click()
+  const inspector = page.getByRole('complementary', { name: '节点属性' })
+  await expect(inspector.getByRole('heading', { name: '跳转节点' })).toBeVisible()
+  await inspector.getByRole('button', { name: '打开目标节点' }).click()
+  await expect(inspector.getByRole('heading', { name: '走侧门' })).toBeVisible()
+  const flowNav = page.getByRole('navigation', { name: '剧情流程' })
+  await flowNav.getByRole('button', { name: '旧仓库' }).click()
+  const sceneNav = page.getByRole('navigation', { name: '场次节点' })
+  await sceneNav.getByRole('button', { name: /调查/ }).click()
+  await inspector.getByRole('button', { name: '走侧门' }).click()
+  await page.getByRole('combobox', { name: '目标节点' }).click()
+  await page.getByRole('option', { name: /走侧门 · 跳转节点/ }).click()
+  await expect.poll(async () => {
+    const source = (await restoreDrama(store, dramaId)).getInteractiveProject()?.flows[0]
+    return source?.edges.find(({ label }) => label === '走侧门')?.to.nodeId === source?.nodes.find(({ jumpTarget }) => jumpTarget)?.id
+  }).toBe(true)
+  await flowNav.getByRole('button', { name: '旧仓库' }).click()
   await toolbar.getByRole('button', { name: 'Play' }).click()
+  const trial = page.getByRole('dialog', { name: '选择试播节点' })
+  await trial.getByRole('combobox', { name: '目标节点' }).click()
+  await page.getByRole('option', { name: /调查/ }).click()
+  await trial.getByRole('button', { name: '开始试播' }).click()
   await expect(choices).toHaveAttribute('data-choice-style', 'cards')
   await expect(choices.getByRole('button', { name: '走侧门' })).toHaveCount(0)
   await choices.getByRole('button', { name: '看监控' }).click()
@@ -572,10 +601,24 @@ test('plays the Ferry loop, reveals conditional routes from variables and visits
   await expect(play.getByRole('status')).toContainText('结局 · 抵达对岸')
   await expect(page.getByRole('navigation', { name: '剧情流程' })
     .getByRole('button', { name: '渡河' })).toHaveAttribute('aria-current', 'page')
+
+  const project = (await restoreDrama(store, dramaId)).getInteractiveProject()!
+  const crossing = project.flows.find(({ name }) => name === '渡河')!
+  const sideDoor = crossing.nodes.find(({ name }) => name === '走侧门')!
+  await toolbar.getByRole('button', { name: '结束 Play' }).click()
+  await page.goto(`/#/dramas/${dramaId}/script?${new URLSearchParams({ flow: crossing.id, node: sideDoor.id, trial: '1' })}`)
+  await expect(trail.getByRole('heading')).toHaveText(['走侧门'])
+  await expect(variable(globals, '有钥匙')).toHaveText('否')
+  await toolbar.getByRole('button', { name: '结束 Play' }).click()
+  await expect(play).toHaveCount(0)
+  expect(new URL(page.url()).hash).not.toContain('trial=')
+  expect((await restoreDrama(store, dramaId)).getInteractiveProject()?.entry).toEqual(project.entry)
 })
 
 test('edits a node screenplay beside Agent and switches panes on narrow screens', async ({ page, request, baseURL }) => {
-  const { dramaId } = await saveGraph(request, baseURL, '末班渡轮 · 剧本弹窗', '旧仓库', seedFerry)
+  const { dramaId, session } = await saveGraph(request, baseURL, '末班渡轮 · 剧本弹窗', '旧仓库', seedFerry)
+  const warehouse = session.getInteractiveProject()!.flows[0]!
+  const investigation = warehouse.nodes.find(({ name }) => name === '调查')!
   await page.setViewportSize({ width: 1440, height: 900 })
   await page.addInitScript(() => localStorage.setItem('dreamloom-language', 'zh-CN'))
   await page.route('**/agent/providers', (route) => route.fulfill({
@@ -704,7 +747,9 @@ test('edits a node screenplay beside Agent and switches panes on narrow screens'
   ])
   const body = sent.postDataJSON()
   await expect(panel.getByText('已读到当前场次。')).toBeVisible()
-  expect(body.context).toMatch(/当前流程「旧仓库」,当前节点「调查」\(sceneId=[^)]+\)/)
+  expect(body.context).toContain(
+    `当前流程「旧仓库」(flowId=${warehouse.id})，当前节点「调查」(nodeId=${investigation.id}, sceneId=${investigation.sceneId})`,
+  )
   expect(body.messages[0].parts).toEqual(expect.arrayContaining([
     expect.objectContaining({
       type: 'data-selection',
@@ -822,7 +867,7 @@ test('keeps two same-name video nodes’ storyboard shots on their stable scene 
   await page.getByRole('tab', { name: '剧本' }).click()
   await expect(page).toHaveURL(new URL(`/${scriptLink(second)}`, baseURL).href)
 
-  await page.reload()
+  await page.goto(`/${scriptLink(first)}`)
   await toolbar.getByRole('button', { name: 'Play' }).click()
   const stage = page.getByRole('region', { name: '同名视频节点' })
   const video = stage.locator('video')
@@ -888,7 +933,7 @@ test('configures in-video choices, commits at video end and starts a fresh trial
 
   for (const [name, clip] of [['共用走廊', 'darkorange'], ['仓库入口', 'steelblue']] as const) {
     const project = session.getInteractiveProject()!
-    const node = project.flows.flatMap(({ nodes }) => nodes).find((candidate) => candidate.name === name)
+    const node = project.flows.flatMap(({ nodes }) => nodes).filter(isInteractiveSceneNode).find((candidate) => candidate.name === name)
     if (!node) throw new Error(`Missing node ${name}`)
     selectSceneRollVideo(session, node, await uploadProductionVideo(request, dramaId, clip))
   }
@@ -972,6 +1017,7 @@ test('configures in-video choices, commits at video end and starts a fresh trial
   expect(saved.entry?.nodeId).toBe(saved.flows[0]?.nodes.find(({ name }) => name === '仓库入口')?.id)
   await toolbar.getByRole('button', { name: '结束 Play' }).click()
   await expect(play).toHaveCount(0)
+  await nodes.getByRole('button', { name: /仓库入口/ }).click()
   await toolbar.getByRole('button', { name: 'Play' }).click()
   await expect(trail.getByRole('heading')).toHaveText(['仓库入口'])
   await expect(keyValue).toHaveText('否')
@@ -987,7 +1033,7 @@ test('authors a timed variable action and applies it once during Play', async ({
     addEdge(session, pickup, exit, '继续', 0, { kind: 'continue' })
   })
 
-  const pickup = session.getInteractiveProject()!.flows[0]!.nodes.find(({ name }) => name === '拾取钥匙')!
+  const pickup = session.getInteractiveProject()!.flows[0]!.nodes.filter(isInteractiveSceneNode).find(({ name }) => name === '拾取钥匙')!
   selectSceneRollVideo(session, pickup, await uploadProductionVideo(request, dramaId, 'steelblue'))
   await store.writeSnapshot(snapshotRowFromSession(session))
 

@@ -18,7 +18,7 @@ export type AppRoute =
   | { name: 'start'; dramaId?: string }
   | { name: 'outline'; dramaId?: string; episodeId?: string; flowId?: string }
   | { name: 'blueprint'; dramaId?: string }
-  | { name: 'script'; dramaId?: string; episodeId?: string; sceneId?: string; view?: 'paged'; nodeRef?: InteractiveNodeRef; flowId?: string }
+  | { name: 'script'; dramaId?: string; episodeId?: string; sceneId?: string; view?: 'paged'; nodeRef?: InteractiveNodeRef; flowId?: string; trial?: true }
   | { name: 'storyboard'; dramaId?: string; episodeId?: string; tab?: StoryboardTab; sceneId?: string; nodeRef?: InteractiveNodeRef; flowId?: string }
   | { name: 'characters'; dramaId?: string }
   | { name: 'sets'; dramaId?: string }
@@ -123,7 +123,7 @@ export function parseHash(hash = resolveHash()): AppRoute {
       dramaId,
       ...(sceneId ? { sceneId } : {}),
       ...(paged ? { view: 'paged' as const } : {}),
-      ...(nodeRef ? { nodeRef } : flowRef),
+      ...(nodeRef ? { nodeRef, ...(params.get('trial') === '1' && { trial: true as const }) } : flowRef),
     }
   }
   if (rest === 'blueprint') return { name: 'blueprint', dramaId }
@@ -213,6 +213,7 @@ export function buildHash(route: AppRoute): string {
       if (!route.episodeId && route.nodeRef) {
         query.set('flow', route.nodeRef.flowId)
         query.set('node', route.nodeRef.nodeId)
+        if (route.trial) query.set('trial', '1')
       } else if (!route.episodeId && route.flowId) {
         query.set('flow', route.flowId)
       }
@@ -262,14 +263,16 @@ export function useHashRoute() {
     addEventListener('hashchange', onChange)
     return () => removeEventListener('hashchange', onChange)
   }, [])
-  const navigate = useCallback((next: AppRoute) => {
+  const navigate = useCallback((next: AppRoute, { replace = false }: { replace?: boolean } = {}) => {
     const dramaId =
       next.name === 'home' || next.name === 'dramas' || next.name === 'media' || next.name === 'stageGlobal' || next.name === 'stageEditor' || next.name === 'settings'
         ? undefined
         : ('dramaId' in next ? next.dramaId : undefined)
           ?? ('dramaId' in route ? route.dramaId : undefined)
     const target = DRAMA_ROUTE_NAMES.has(next.name) && dramaId ? { ...next, dramaId } : next
-    location.hash = buildHash(target)
+    const hash = buildHash(target)
+    if (replace) location.replace(hash)
+    else location.hash = hash
     if (!hasDesktopStageGuard()) setRoute(parseHash())
   }, [route])
   return { route, navigate }

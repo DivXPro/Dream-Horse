@@ -1,7 +1,7 @@
 import { useCallback, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { ArrowRight, ArrowUpRight, BookOpenText, CaretDown, ChatCircleDots, FileText, FilmSlate, Plus, TextT, X } from '@phosphor-icons/react'
-import { createId, INTERACTIVE_SCRIPT_ID, InteractiveActionSchema, InteractiveChoiceWindowSchema, isInteractiveFallback } from '@dreamloom/script-core'
-import type { InteractiveAction, InteractiveChoiceWindow, InteractiveEdge, InteractiveFlow, InteractiveNode, InteractiveProject, NodeRef, SceneProjection } from '@dreamloom/script-core'
+import { createId, INTERACTIVE_SCRIPT_ID, InteractiveActionSchema, InteractiveChoiceWindowSchema, isInteractiveFallback, isInteractiveSceneNode, matchesNodeRef, resolveInteractiveSceneRef } from '@dreamloom/script-core'
+import type { InteractiveAction, InteractiveChoiceWindow, InteractiveEdge, InteractiveFlow, InteractiveJumpNode, InteractiveNode, InteractiveProject, NodeRef, SceneProjection } from '@dreamloom/script-core'
 import { ScriptEditor, SELECTION_CHANGE_EVENT, selectBlockRanges } from '@dreamloom/script-react'
 import type { SelectionChangeDetail, SelectionSnapshot } from '@dreamloom/script-react'
 import type { Editor } from '@tiptap/core'
@@ -240,27 +240,37 @@ type NodeProps = {
 }
 
 const targetValue = (ref: NodeRef) => JSON.stringify([ref.flowId, ref.nodeId])
-function TargetSelect({ project, value, onChange, label, placeholder }: {
-  project: InteractiveProject; value: string | null; onChange: (target: NodeRef) => void
+export function TargetSelect({ project, target, onChange, label, placeholder, sceneOnly, otherThanFlowId }: {
+  project: InteractiveProject; target: NodeRef | null; onChange: (target: NodeRef) => void
   label?: string; placeholder?: string
+  sceneOnly?: boolean | undefined; otherThanFlowId?: string | undefined
 }) {
   const labels = useInteractiveLabels()
-  const groups = project.flows.filter(({ nodes }) => nodes.length > 0).map((flow) => ({
+  const targets = new Map<string, NodeRef>()
+  const groups = project.flows.filter(({ id }) => id !== otherThanFlowId).map((flow) => ({
     id: flow.id,
     label: flow.name,
-    options: flow.nodes.map((node, index) => ({
-      value: targetValue({ flowId: flow.id, nodeId: node.id }),
-      label: `${String(index + 1).padStart(2, '0')} · ${node.name}`,
-    })),
-  }))
-  const missing = value !== null && !resolveTarget(project, value)
+    options: flow.nodes.flatMap((node, index) => {
+      if ((sceneOnly && !isInteractiveSceneNode(node)) ||
+          (node.jumpTarget && !resolveInteractiveSceneRef(project, { flowId: flow.id, nodeId: node.id }))) return []
+      const ref = { flowId: flow.id, nodeId: node.id }
+      const value = targetValue(ref)
+      targets.set(value, ref)
+      return [{
+        value,
+        label: `${String(index + 1).padStart(2, '0')} · ${node.name}${node.jumpTarget ? ` · ${labels.jumpNode}` : ''}`,
+      }]
+    }),
+  })).filter(({ options }) => options.length > 0)
+  const value = target ? targetValue(target) : null
+  const missing = value !== null && !targets.has(value)
   return (
     <InteractiveSelect label={label ?? labels.target} value={value} groups={groups}
       options={missing ? [{ value, label: labels.missingTarget }] : []}
-      placeholder={placeholder ?? labels.target} invalid={missing}
+      placeholder={placeholder ?? labels.target} invalid={missing} disabled={groups.length === 0}
       onChange={(next) => {
-        const target = resolveTarget(project, next)
-        if (target) onChange(target)
+        const ref = targets.get(next)
+        if (ref) onChange(ref)
       }} />
   )
 }
@@ -269,14 +279,6 @@ function RouteKindSelect({ value, onChange }: { value: InteractiveEdge['kind']; 
   const labels = useInteractiveLabels()
   return <InteractiveSelect label={labels.routeType} value={value} onChange={onChange}
     options={[{ value: 'choice', label: labels.choose }, { value: 'continue', label: labels.continue }]} />
-}
-
-function resolveTarget(project: InteractiveProject, value: string): NodeRef | undefined {
-  for (const flow of project.flows) {
-    const node = flow.nodes.find(({ id }) => targetValue({ flowId: flow.id, nodeId: id }) === value)
-    if (node) return { flowId: flow.id, nodeId: node.id }
-  }
-  return undefined
 }
 
 function AddConnection({ project, onAdd }: {
@@ -301,7 +303,7 @@ function AddConnection({ project, onAdd }: {
       event.preventDefault()
       if (target) onAdd(target, kind)
     }}>
-      <TargetSelect project={project} value={target ? targetValue(target) : null} onChange={setTarget} />
+      <TargetSelect project={project} target={target} onChange={setTarget} />
       <RouteKindSelect value={kind} onChange={setKind} />
       <div className="flex justify-end gap-1.5">
         <Button type="button" variant="ghost" size="sm" onClick={() => setOpen(false)}>{t('common.cancel')}</Button>
@@ -382,7 +384,7 @@ function VideoChoiceSettings({ project, window, outgoing, onWindowChange, onDefa
           ) : (
             <>
               <PropertyRow label={labels.defaultRoute}>
-                <TargetSelect project={project} value={fallback ? targetValue(fallback.to) : null}
+                <TargetSelect project={project} target={fallback?.to ?? null}
                   label={labels.defaultRoute} placeholder={labels.pickDefaultRoute} onChange={onDefaultRoute} />
               </PropertyRow>
               {!fallback && <p role="status" className="text-xs text-muted-foreground">{labels.noDefaultRoute}</p>}
@@ -480,12 +482,40 @@ function VideoActionSettings({ action, variables, onChange }: {
   )
 }
 
+export function InteractiveJumpInspector({ project, flow, node, onUpdate, onOpen }: {
+  project: InteractiveProject
+  flow: InteractiveFlow
+  node: InteractiveJumpNode
+  onUpdate: (target: NodeRef) => void
+  onOpen: (target: NodeRef) => void
+}) {
+  const labels = useInteractiveLabels()
+  const target = resolveInteractiveSceneRef(project, { flowId: flow.id, nodeId: node.id })
+  return (
+    <div className="grid gap-3">
+      <h2 className="text-sm font-semibold">{labels.jumpNode}</h2>
+      <PropertyRow label={labels.target}>
+        <div className="flex min-w-0 items-center gap-1">
+          <TargetSelect project={project} target={node.jumpTarget} sceneOnly otherThanFlowId={flow.id} onChange={onUpdate} />
+          <Button type="button" variant="ghost" size="icon-xs" aria-label={labels.openJumpTarget}
+            title={labels.openJumpTarget} disabled={!target} onClick={() => { if (target) onOpen(target) }}>
+            <ArrowUpRight aria-hidden />
+          </Button>
+        </div>
+      </PropertyRow>
+    </div>
+  )
+}
+
 export function InteractiveNodeInspector({ project, flow, node, scene, previousScene, onUpdate, onAddEdge, onDefaultRoute, onEdge }: NodeProps) {
   const { dramaId, session } = useAppRuntime()
   const labels = useInteractiveLabels()
   const targetRef = { flowId: flow.id, nodeId: node.id }
   const outgoing = flow.edges.filter(({ from }) => from.nodeId === node.id)
-  const incoming = project.flows.flatMap(({ edges }) => edges).filter(({ to }) => to.flowId === flow.id && to.nodeId === node.id)
+  const jumpRefs = new Set(project.flows.flatMap(({ id, nodes }) => nodes.flatMap(({ id: nodeId, jumpTarget }) =>
+    jumpTarget && matchesNodeRef(jumpTarget, targetRef) ? [targetValue({ flowId: id, nodeId })] : [])))
+  const incoming = project.flows.flatMap(({ edges }) => edges)
+    .filter(({ to }) => matchesNodeRef(to, targetRef) || jumpRefs.has(targetValue(to)))
   const variables = { global: project.variables, local: flow.variables }
   const choiceStyles = [
     { value: 'list' as const, label: labels.list },
@@ -572,8 +602,7 @@ export function InteractiveEdgeInspector({ project, flow, edge, onUpdate, onReor
   const fallbackIndex = continuations.findIndex(isInteractiveFallback)
   const fallbackOutOfOrder = fallbackIndex >= 0 && fallbackIndex !== continuations.length - 1
   const index = ordered.findIndex(({ id }) => id === edge.id)
-  const target = targetValue(edge.to)
-  const hasTarget = Boolean(resolveTarget(project, target))
+  const hasTarget = Boolean(resolveInteractiveSceneRef(project, edge.to))
   const sourceName = flow.nodes.find(({ id }) => id === edge.from.nodeId)?.name
   const summary = describeInteractiveRule(edge.rule, [...project.variables, ...flow.variables], labels)
   function move(offset: number) {
@@ -595,7 +624,7 @@ export function InteractiveEdgeInspector({ project, flow, edge, onUpdate, onReor
         </PropertyRow>
         <PropertyRow label={labels.target}>
           <div className="flex min-w-0 items-center gap-1">
-            <TargetSelect project={project} value={target} onChange={(to) => onUpdate({ ...edge, to })} />
+            <TargetSelect project={project} target={edge.to} onChange={(to) => onUpdate({ ...edge, to })} />
             <Button type="button" variant="ghost" size="icon-xs" aria-label={labels.locateTarget} title={labels.locateTarget}
               disabled={!hasTarget} onClick={() => onTarget(edge.to)}><ArrowUpRight aria-hidden /></Button>
           </div>

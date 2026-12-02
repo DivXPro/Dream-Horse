@@ -630,6 +630,7 @@ export const ru: typeof zhCN = {
       readScript: 'Прочитать сценарий',
       readEpisodeOutlines: 'Прочитать план эпизода',
       readInteractiveFlow: 'Прочитать сюжетную схему',
+      prepareInteractiveTrial: 'Создать ссылку на предпросмотр узла',
       updateEpisodeOutline: 'Сохранить план эпизода',
       deleteEpisodeOutline: 'Удалить план эпизода',
       createScene: 'Создать сцену',

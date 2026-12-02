@@ -37,17 +37,24 @@ const sceneHeading = z.object({
 
 export const interactiveToolInputs = {
   read_interactive_flow: z.object({ flowId: id.optional() }).strict(),
+  prepare_interactive_trial: z.object({ ref: NodeRefSchema }).strict(),
   create_interactive_flow: z.object({ name }).strict(),
   update_interactive_flow: z.object({
     flowId: id, name: name.optional(), outline: z.string().optional(),
   }).strict().refine(({ name, outline }) => name !== undefined || outline !== undefined, 'Provide name or outline'),
-  create_interactive_node: InteractiveNodeInputSchema.extend({ flowId: id, name })
-    .partial({ x: true, y: true }).strict(),
+  create_interactive_node: InteractiveNodeInputSchema.extend({
+    flowId: id, name: name.optional(), jumpTarget: NodeRefSchema.optional(),
+  }).partial({ x: true, y: true }).strict().refine(
+    ({ name, jumpTarget }) => (name !== undefined) !== (jumpTarget !== undefined),
+    'Provide a scene name or a cross-flow jumpTarget',
+  ),
   update_interactive_node: z.object({
-    ref: NodeRefSchema, patch: nodePatch.optional(), heading: sceneHeading.optional(),
+    ref: NodeRefSchema, patch: nodePatch.optional(), heading: sceneHeading.optional(), jumpTarget: NodeRefSchema.optional(),
   }).strict().refine(
-    ({ patch, heading }) => heading !== undefined || (patch !== undefined && Object.keys(patch).length > 0),
-    'Provide a node patch or heading',
+    ({ patch, heading, jumpTarget }) => jumpTarget !== undefined
+      ? patch === undefined && heading === undefined
+      : heading !== undefined || (patch !== undefined && Object.keys(patch).length > 0),
+    'Provide a node patch, a heading, or a jumpTarget by itself',
   ),
   delete_interactive_node: z.object({ ref: NodeRefSchema, confirm: z.literal(true) }).strict(),
   set_interactive_entry: z.object({ ref: NodeRefSchema }).strict(),
@@ -80,8 +87,12 @@ export function isInteractiveToolName(name: string): name is InteractiveToolName
 
 const descriptions: Record<InteractiveToolName, LocalizedText> = {
   read_interactive_flow: {
-    'zh-CN': '读取当前互动影游的起点、全局变量、剧情流程、大纲、节点的 sceneId、连线与流程变量。省略 flowId 读取全部流程，传入 flowId 只读取指定流程。编辑画布前先读取。',
-    en: 'Read the current interactive film project: entry, global variables, flows, outlines, node scene IDs, edges, and local variables. Omit flowId for all flows or pass it for one flow. Read before editing the graph.',
+    'zh-CN': '读取互动影游的项目起点、流程、大纲、变量和连线。场次节点含 sceneId，跳转节点含 jumpTarget。省略 flowId 读取全部流程。编辑画布前先读取。',
+    en: 'Read the interactive film’s project entry, flows, outlines, variables, and edges. Scene nodes have sceneId and jump nodes have jumpTarget. Omit flowId for all flows. Read before editing the graph.',
+  },
+  prepare_interactive_trial: {
+    'zh-CN': '按 ref 生成当前项目的节点试播链接。跳转节点会定位到其目标场次。把回执的 href 原样作为链接发给用户，用户点击后从变量初值开始试播。此工具只读。',
+    en: 'Prepare a trial playback link for ref in the current project. A jump node resolves to its destination scene. Return the receipt’s href as a link so the user can click to start a trial with initial variable values. This tool is read-only.',
   },
   create_interactive_flow: {
     'zh-CN': '新建一个空剧情流程，返回 flowId。',
@@ -92,24 +103,24 @@ const descriptions: Record<InteractiveToolName, LocalizedText> = {
     en: 'Update the flow name and/or Markdown outline by flowId. The outline field replaces the entire flow outline. Use an empty string to clear it.',
   },
   create_interactive_node: {
-    'zh-CN': '在指定流程创建视频节点及其绑定的唯一场次。省略 x 或 y 使用画布默认位置。返回 nodeId 和 sceneId，sceneId 用于正文和分镜。',
-    en: 'Create a video node with one linked screenplay scene in the specified flow. Omit x or y to use canvas placement. Returns nodeId and sceneId, which identifies the scene for text and storyboards.',
+    'zh-CN': '在指定流程创建节点。传 name 创建视频节点及唯一场次，返回可用于正文和分镜的 sceneId。传 jumpTarget 引用其他流程的已有场次节点。省略 x 或 y 使用默认位置。',
+    en: 'Create a node in the specified flow. Pass name to create a video node and its screenplay scene, returning its sceneId. Pass jumpTarget to reference an existing scene node in another flow. Omit x or y for default placement.',
   },
   update_interactive_node: {
-    'zh-CN': '按 flowId 和 nodeId 局部更新节点，可设置位置、边线颜色、选项样式、入场效果、结局、视频和片中选择时间窗。media 为 null 时改为文本节点。可用 heading 更新绑定场头的内外景、时间及地点或已有布景，不会新增场次。',
-    en: 'Patch a node by flowId and nodeId: position, border color, choice style, entry effects, ending, video or timed choice window. Pass media: null for a text node. Use heading to set interior/exterior, time, and location text or an existing set on the linked heading.',
+    'zh-CN': '按 flowId 和 nodeId 局部更新节点。场次节点支持位置、颜色、入场效果、播放与选项设置及 heading 场头编辑。跳转节点支持位置和颜色，单独传 jumpTarget 可更换目标。',
+    en: 'Patch a node by flowId and nodeId. Scene nodes support position, color, entry effects, playback, choice settings, and heading edits. Jump nodes support position and color. Pass jumpTarget by itself to retarget a jump node.',
   },
   delete_interactive_node: {
-    'zh-CN': '删除节点及其关联连线、剧本场次和分镜。先告诉用户具体节点和删除范围，得到确认后才可传 confirm: true。',
-    en: 'Delete a node with its connected edges, screenplay scene, and storyboards. Identify the node and affected data to the user and get confirmation before passing confirm: true.',
+    'zh-CN': '删除节点及关联连线。场次节点还会删除自己的剧本场次和分镜，跳转节点保留目标场次。取得用户确认后才可传 confirm: true。',
+    en: 'Delete a node and its connected edges. Deleting a scene node also removes its screenplay scene and storyboard. Deleting a jump node preserves its destination. Get confirmation before passing confirm: true.',
   },
   set_interactive_entry: {
-    'zh-CN': '将指定流程的已有节点设为整个互动影游的播放起点。',
-    en: 'Set an existing node in the specified flow as the interactive film’s playback entry.',
+    'zh-CN': '将已有场次节点设为整个互动影游唯一的正式播放起点。临时试播使用 prepare_interactive_trial。',
+    en: 'Set an existing scene node as the interactive film’s sole official entry. Use prepare_interactive_trial for a temporary preview.',
   },
   upsert_interactive_edge: {
-    'zh-CN': '创建连线或按 edgeId 局部更新来源节点已有的连线。目标 to 可在其他流程。choice 是观众选项，continue 自动推进。rule 用 all/any 和 checks，传 null 清除条件；effects 为通过后更新。',
-    en: 'Create an edge or patch one of the source node’s edges by edgeId. The target can be in another flow. Use choice for an audience option or continue for automatic progression. Rules use all/any and checks, null clears the rule, and effects run when the edge is taken.',
+    'zh-CN': '创建连线或按 edgeId 局部更新已有连线。from 是场次节点，to 可以是场次节点或跳转节点。choice 是观众选项，continue 自动推进。rule 用 all/any 和 checks，传 null 清除条件。effects 为通过后更新。',
+    en: 'Create an edge or patch an existing edge by edgeId. The source is a scene node. The target may be a scene node or a jump node. Use choice for an audience option or continue for automatic progression. Rules use all/any and checks. Pass null to clear a rule. Effects run when the edge is taken.',
   },
   delete_interactive_edge: {
     'zh-CN': '按来源流程 flowId 和 edgeId 删除一条连线，保留两端节点。',

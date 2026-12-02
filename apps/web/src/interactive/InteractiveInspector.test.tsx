@@ -26,7 +26,7 @@ vi.mock('./InteractiveFlowCanvas.js', () => ({
 }))
 
 vi.mock('./InteractivePlayPanel.js', () => ({
-  InteractivePlayPanel: () => null,
+  InteractivePlayPanel: ({ view }: { view: { current?: { nodeId: string } } }) => <span>{view.current?.nodeId}</span>,
   InteractivePlayStage: () => null,
 }))
 
@@ -75,6 +75,7 @@ const runtime = {
     getScene: () => undefined,
     updateInteractiveNode: vi.fn(),
     setInteractiveEntry: vi.fn(),
+    addInteractiveJumpNode: vi.fn(),
     upsertInteractiveEdge: vi.fn(),
     removeInteractiveNode: vi.fn(),
   },
@@ -204,7 +205,7 @@ describe('interactive inspector', () => {
     }))
   })
 
-  test('moves trial and entry actions to the sidebar node context menu', async () => {
+  test('sets the project entry separately from trial playback', async () => {
     const user = await openNode()
     const inspector = within(screen.getByRole('complementary', { name: '节点属性' }))
     expect(inspector.queryByRole('button', { name: '从这里试播' })).not.toBeInTheDocument()
@@ -217,8 +218,32 @@ describe('interactive inspector', () => {
     fireEvent.contextMenu(arrival, { button: 2, clientX: 120, clientY: 80 })
     const menu = within(await screen.findByRole('menu', { name: '节点操作' }))
     expect(menu.getByRole('menuitem', { name: '从这里试播' })).toBeInTheDocument()
-    await user.click(menu.getByRole('menuitem', { name: '设为起点' }))
+    expect(menu.queryByRole('menuitem', { name: '设为起点' })).not.toBeInTheDocument()
+    await user.keyboard('{Escape}')
+    await user.click(screen.getByRole('button', { name: '项目起点' }))
+    await user.click(within(await screen.findByRole('dialog', { name: '项目起点' }))
+      .getByRole('combobox', { name: '项目起点' }))
+    await user.click(await screen.findByRole('option', { name: /抵达码头/ }))
+    await user.click(screen.getByRole('button', { name: '保存' }))
     expect(runtime.session.setInteractiveEntry).toHaveBeenLastCalledWith({ flowId: 'pier', nodeId: 'arrival' })
+
+    await user.click(within(screen.getByRole('toolbar', { name: '剧情流程' })).getByRole('button', { name: 'Play' }))
+    expect(within(screen.getByRole('complementary', { name: 'Play' })).getByText('arrival')).toBeInTheDocument()
+  })
+
+  test('chooses a different flow’s scene when adding a jump node', async () => {
+    const user = userEvent.setup()
+    render(<InteractiveProjectView />)
+    await user.click(screen.getByRole('button', { name: '新增跳转节点' }))
+    const dialog = within(await screen.findByRole('dialog', { name: '新增跳转节点' }))
+    await user.click(dialog.getByRole('combobox', { name: '目标节点' }))
+    expect(screen.queryByRole('option', { name: /开场/ })).not.toBeInTheDocument()
+    await user.click(await screen.findByRole('option', { name: /抵达码头/ }))
+    await user.click(dialog.getByRole('button', { name: '新增跳转节点' }))
+
+    expect(runtime.session.addInteractiveJumpNode).toHaveBeenCalledWith(flow.id, expect.objectContaining({
+      jumpTarget: { flowId: 'pier', nodeId: 'arrival' },
+    }))
   })
 
   test('moves node deletion to the context menu and confirms before deleting', async () => {

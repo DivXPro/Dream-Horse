@@ -130,7 +130,7 @@ test('新互动影游用剧情流程工作区，新增节点在正文中创建�
   const node = runtime.session.getInteractiveProject()?.flows[0]?.nodes[0]
   expect(node?.name).toBe('新场次')
   expect(node?.media).toEqual({ kind: 'video' })
-  expect(node && runtime.session.getScene(node.sceneId)?.episodeId).toBe('script')
+  expect(node?.sceneId && runtime.session.getScene(node.sceneId)?.episodeId).toBe('script')
   expect(await within(workspace).findByRole('button', { name: '编辑剧本' })).toBeEnabled()
 
   fireEvent.click(within(workspace).getByRole('tab', { name: '分镜' }))
