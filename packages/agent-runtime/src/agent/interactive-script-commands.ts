@@ -196,6 +196,12 @@ const commands: { [Name in InteractiveToolName]: (ctx: Context, input: Interacti
     return { flowId, name, updated: true }
   },
 
+  delete_interactive_flow: (ctx, { flowId }) => {
+    const { name } = requireFlow(ctx, flowId)
+    ctx.session.removeInteractiveFlow(flowId)
+    return { flowId, name, deleted: true }
+  },
+
   update_interactive_outline: ({ session }, { outline }) => {
     session.updateInteractiveOutline(outline)
     return { outline, updated: true }

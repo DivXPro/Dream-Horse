@@ -241,7 +241,9 @@ test('interactive Agent tools save graph, outline, and scene changes through the
     }, 'series-message')
     expect(regularTools).not.toHaveProperty('read_interactive_flow')
     expect(regularTools).not.toHaveProperty('update_interactive_outline')
+    expect(regularTools).not.toHaveProperty('delete_interactive_flow')
     expect(tools['read_interactive_flow']?.metadata).toMatchObject({ impact: 'read', resource: 'interactive-flow' })
+    expect(tools['delete_interactive_flow']?.metadata).toMatchObject({ impact: 'write', resource: 'interactive-flow' })
 
     async function call<Result = unknown>(name: string, input: object): Promise<Result> {
       const tool = tools[name]
@@ -256,7 +258,7 @@ test('interactive Agent tools save graph, outline, and scene changes through the
     const { nodeId, sceneId } = await call<{ nodeId: string; sceneId: string }>('create_interactive_node', {
       flowId, name: 'Warehouse',
     })
-    const { nodeId: dockNodeId } = await call<{ nodeId: string }>('create_interactive_node', {
+    const { nodeId: dockNodeId, sceneId: dockSceneId } = await call<{ nodeId: string; sceneId: string }>('create_interactive_node', {
       flowId: dockFlowId, name: 'Warehouse',
     })
     const entry = { flowId, nodeId }
@@ -361,6 +363,15 @@ test('interactive Agent tools save graph, outline, and scene changes through the
     expect(boot.session.getInteractiveProject()?.flows[0]).toMatchObject({ nodes: [], edges: [] })
     expect(boot.session.getScene(sceneId)).toBeUndefined()
     expect(boot.session.getShotsByScene(sceneId)).toEqual([])
+
+    await expect(call('delete_interactive_flow', { flowId: dockFlowId, confirm: false })).rejects.toThrow()
+    expect(await call('read_interactive_flow', { flowId: dockFlowId })).toMatchObject({ flows: [{ id: dockFlowId }] })
+    await expect(call('delete_interactive_flow', { flowId: dockFlowId, confirm: true })).resolves.toMatchObject({
+      flowId: dockFlowId, deleted: true,
+    })
+    await boot.syncScript()
+    expect(boot.session.getInteractiveProject()).toMatchObject({ outline, flows: [{ id: flowId }] })
+    expect(boot.session.getScene(dockSceneId)).toBeUndefined()
   } finally {
     boot.dispose()
   }

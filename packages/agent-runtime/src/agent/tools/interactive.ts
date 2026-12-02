@@ -40,6 +40,7 @@ export const interactiveToolInputs = {
   prepare_interactive_trial: z.object({ ref: NodeRefSchema }).strict(),
   create_interactive_flow: z.object({ name }).strict(),
   update_interactive_flow: z.object({ flowId: id, name }).strict(),
+  delete_interactive_flow: z.object({ flowId: id, confirm: z.literal(true) }).strict(),
   update_interactive_outline: z.object({ outline: z.string() }).strict(),
   create_interactive_node: InteractiveNodeInputSchema.extend({
     flowId: id, name: name.optional(), jumpTarget: NodeRefSchema.optional(),
@@ -100,6 +101,10 @@ const descriptions: Record<InteractiveToolName, LocalizedText> = {
   update_interactive_flow: {
     'zh-CN': '按 flowId 更改剧情流程名称。',
     en: 'Rename a story flow by flowId.',
+  },
+  delete_interactive_flow: {
+    'zh-CN': '按 flowId 删除整张画布，包括该流程的节点、变量、关联连线、剧本场次、分镜和制片数据。其他画布中指向此画布的跳转节点及其连线也会删除，画布内的项目起点会清除。先用 read_interactive_flow 查看全图并向用户确认删除范围，再传 confirm: true。',
+    en: 'Delete a story flow by flowId, including its nodes, flow variables, connected edges, screenplay scenes, storyboard, and production data. This also removes jump nodes targeting the flow and their connected edges, and clears the official entry if it is in the flow. Read the full graph and confirm the scope with the user before passing confirm: true.',
   },
   update_interactive_outline: {
     'zh-CN': '用 Markdown 保存整个互动影游唯一的全剧大纲，涵盖主线、跨流程分支和结局。outline 完整替换大纲。局部编辑前先用 read_interactive_flow 读取原文并保留其余内容。',

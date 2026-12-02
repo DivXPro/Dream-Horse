@@ -14,6 +14,7 @@ metadata:
 3. 向 `create_interactive_node` 传 `name` 创建场次节点。新场次默认是视频，附带一个固定场头和空正文。可以省略坐标使用画布默认位置。用 `update_interactive_node.patch` 编辑场次节点，或用 `heading` 更新场头，提供 `intExt`、`timeOfDay` 与 `location` 或已有 `setId`。
 4. 用节点的 `sceneId` 调用 `read_script`、`append_blocks` 等工具写剧本。按场次调用 `get_shots_by_scene` 和原有分镜工具，`episodeId` 从 `read_script` 的回执取得。视频素材使用当前项目中的已有资产 ID，可用 `list_assets` 查询。
 5. 删除节点前，先向用户确认节点和删除范围，再用 `delete_interactive_node`。删除场次节点会同时移除其连线、正文和分镜。删除跳转节点会移除其连线并保留目标场次。
+6. 删除画布前，先用 `read_interactive_flow` 读取全图，向用户确认画布及受影响的场次、连线和跨画布跳转，再调用 `delete_interactive_flow({ flowId, confirm: true })`。删除会一并移除流程内变量、关联场次的正文、分镜和制片数据，以及其他画布中指向该画布的跳转节点和连线。如果项目起点在被删除的画布中，删除后需要重新设置起点。
 
 ## 跨画布跳转与试播
 
