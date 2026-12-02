@@ -267,7 +267,12 @@ export function AppShell({ onSelectDrama, stageLoadingTiming }: {
           aria-label={`${t('common.productName')} · ${t('shell.nav.dramas')}`}
           title={t('common.productName')}
         >
-          <img src="/brand/logo.svg" alt="" className="size-8 shrink-0 dark:invert" />
+          <img
+            src="/brand/logo.svg"
+            alt=""
+            draggable={false}
+            className="pointer-events-none size-8 shrink-0 select-none dark:invert"
+          />
         </button>
 
         <nav aria-label={t('shell.nav.dramasSection')} className="flex w-full flex-col items-center gap-2">

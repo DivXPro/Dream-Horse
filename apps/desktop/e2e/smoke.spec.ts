@@ -117,9 +117,12 @@ test('macOS window drag regions leave navigation, menus and the Stage canvas int
     const sidebar = window.locator('[data-app-sidebar]')
     const strip = window.locator('[data-window-drag-strip]')
     const windowButtons = window.locator('[data-desktop-window-controls]').getByRole('button')
+    const logo = sidebar.locator('img[src="/brand/logo.svg"]')
     await expect(sidebar).toHaveCSS('app-region', 'drag')
     await expect(strip).toHaveCSS('app-region', 'drag')
     await expect(strip).toHaveCSS('pointer-events', 'none')
+    await expect(logo).toHaveAttribute('draggable', 'false')
+    await expect(logo).toHaveCSS('pointer-events', 'none')
     for (const button of await windowButtons.all()) {
       await expect(button).toHaveCSS('app-region', 'no-drag')
     }
