@@ -245,8 +245,8 @@ for (const palette of palettes) {
     await page.goto('/#/dramas')
     await page.getByRole('button', { name: '新建项目' }).click()
     await name.fill('默认重点色')
-    await expect(create).toBeEnabled()
-    await expect(create).toHaveCSS('background-color', palette.neutral)
+    await expect(next).toBeEnabled()
+    await expect(next).toHaveCSS('background-color', palette.neutral)
   })
 }
 
