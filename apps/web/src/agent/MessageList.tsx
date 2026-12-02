@@ -20,7 +20,8 @@ import { ScriptTaskCard } from './activity/ScriptTaskCard.js'
 import type { ScriptTaskInterruption } from './activity/ScriptTaskCard.js'
 import { ScriptWriteToolGroup } from './activity/ScriptWriteToolGroup.js'
 import { DramaResourceTagGroup } from './DramaResourceTag.js'
-import { FileAttachmentCard } from './FileAttachmentCard.js'
+import { FileAttachmentCard, isImageAttachment } from './FileAttachmentCard.js'
+import { ImageAttachment } from './ImageAttachment.js'
 import { PastedTextCard } from './PastedTextCard.js'
 import { SelectionCard } from './SelectionCard.js'
 import { BudgetLimitCard } from './activity/BudgetLimitCard.js'
@@ -275,7 +276,7 @@ function UserMessageBody({
       {chips.length > 0 && (
         <div
           data-testid="dl-message-chips"
-          className={cn('flex max-w-[85%] flex-wrap justify-end gap-2', textBubbles.length > 0 && 'mb-2')}
+          className={cn('flex max-w-[85%] flex-wrap items-start justify-end gap-2', textBubbles.length > 0 && 'mb-2')}
         >
           {chips}
         </div>
@@ -618,16 +619,22 @@ export function MessageList({
   }, [attachmentByPath])
   const fileCard = useCallback<RenderFileCard>((part, key, className) => {
     const known = attachmentMetadata(part.url)
-    return (
+    const name = part.filename ?? known?.originalName ?? t('agent.chat.attachmentFallback')
+    const mediaType = known?.mimeType ?? part.mediaType
+    const url = known?.downloadUrl ?? part.url
+    const card = (
       <FileAttachmentCard
         key={key}
-        href={part.url}
-        name={part.filename ?? known?.originalName ?? t('agent.chat.attachmentFallback')}
-        mediaType={known?.mimeType ?? part.mediaType}
+        href={url}
+        name={name}
+        mediaType={mediaType}
         sizeBytes={known?.sizeBytes}
         className={className}
       />
     )
+    return isImageAttachment(mediaType)
+      ? <ImageAttachment key={key} name={name} url={url} fallback={card} />
+      : card
   }, [attachmentMetadata, t])
   const handleResourceNavigate = useCallback(
     (target: DramaResourceTarget) => onResourceNavigate?.(target),

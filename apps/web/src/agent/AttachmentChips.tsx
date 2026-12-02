@@ -7,7 +7,7 @@ import type { ReactNode } from 'react'
 import { CircleNotch, X } from '@phosphor-icons/react'
 import { useTranslation } from '@/i18n/index.js'
 import type { DraftAttachment } from './attachment-api.js'
-import { FileAttachmentCard } from './FileAttachmentCard.js'
+import { FileAttachmentCard, isImageAttachment } from './FileAttachmentCard.js'
 import { PastedTextCard } from './PastedTextCard.js'
 
 export function AttachmentChips({ items, onRemove, onRetry, onShowPastedText, children }: {
@@ -47,6 +47,7 @@ export function AttachmentChips({ items, onRemove, onRetry, onShowPastedText, ch
           name={name}
           mediaType={mediaType}
           sizeBytes={size}
+          thumbnail={isImageAttachment(mediaType) ? item.attachment?.downloadUrl ?? item.file : undefined}
           error={item.status === 'error' ? error : undefined}
           status={item.status === 'uploading' ? (
             <span className="inline-flex items-center gap-1">

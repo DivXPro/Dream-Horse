@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
 import {
   File,
   FileArchive,
@@ -19,6 +19,10 @@ type FilePresentation = {
   icon: Icon
   tileClassName: string
   typeLabel: string
+}
+
+export function isImageAttachment(mediaType: string): boolean {
+  return mediaType.toLowerCase().startsWith('image/')
 }
 
 function extensionOf(name: string): string {
@@ -45,7 +49,7 @@ function filePresentation(name: string, mediaType: string): FilePresentation {
   if (mime.includes('presentation') || mime.includes('powerpoint') || ['ppt', 'pptx', 'odp'].includes(extension)) {
     return { icon: FilePpt, tileClassName: 'bg-[#d4682f] text-white', typeLabel }
   }
-  if (mime.startsWith('image/')) {
+  if (isImageAttachment(mime)) {
     return { icon: FileImage, tileClassName: 'bg-[#8a63d2] text-white', typeLabel }
   }
   if (mime.startsWith('audio/')) {
@@ -81,11 +85,28 @@ export function formatFileSize(bytes: number): string {
   return `${fixed(bytes / (1024 * 1024 * 1024))}GB`
 }
 
+function useThumbnailUrl(thumbnail: string | File | undefined) {
+  const file = typeof thumbnail === 'string' ? undefined : thumbnail
+  const [local, setLocal] = useState<{ file: File; url: string }>()
+  useEffect(() => {
+    if (!file || typeof URL.createObjectURL !== 'function') {
+      setLocal(undefined)
+      return
+    }
+    const url = URL.createObjectURL(file)
+    setLocal({ file, url })
+    return () => URL.revokeObjectURL(url)
+  }, [file])
+  if (typeof thumbnail === 'string') return thumbnail
+  return local?.file === file ? local?.url : undefined
+}
+
 export function FileAttachmentCard({
   name,
   mediaType,
   sizeBytes,
   href,
+  thumbnail,
   status,
   error,
   action,
@@ -96,6 +117,7 @@ export function FileAttachmentCard({
   sizeBytes?: number | undefined
   /** When present the whole card is a link (a sent attachment). */
   href?: string | undefined
+  thumbnail?: string | File | undefined
   /** Secondary state, e.g. the uploading label owned by the composer. */
   status?: ReactNode
   error?: string | undefined
@@ -104,13 +126,25 @@ export function FileAttachmentCard({
   className?: string | undefined
 }) {
   const { icon: FileIcon, tileClassName, typeLabel } = filePresentation(name, mediaType)
+  const thumbnailUrl = useThumbnailUrl(thumbnail)
+  const [failedThumbnail, setFailedThumbnail] = useState<string>()
   const content = (
     <>
       <span
         aria-hidden="true"
         className={cn('flex size-9 shrink-0 items-center justify-center rounded-[9px]', tileClassName)}
       >
-        <FileIcon className="size-5" weight="fill" />
+        {thumbnailUrl && thumbnailUrl !== failedThumbnail ? (
+          <img
+            src={thumbnailUrl}
+            alt=""
+            decoding="async"
+            className="size-full rounded-[inherit] bg-muted object-cover"
+            onError={() => setFailedThumbnail(thumbnailUrl)}
+          />
+        ) : (
+          <FileIcon className="size-5" weight="fill" />
+        )}
       </span>
       <span className="min-w-0 flex-1">
         <span
