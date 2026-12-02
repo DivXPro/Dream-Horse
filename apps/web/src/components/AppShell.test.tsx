@@ -96,31 +96,31 @@ test('opens settings when the native application menu requests it', async () => 
   expect(unsubscribe).toHaveBeenCalledOnce()
 })
 
-test('新建剧目默认剧集，选择电影后携带形态创建并进入创作起点', async () => {
-  vi.mocked(createDrama).mockResolvedValue({
-    id: 'film_1',
-    name: '雾中列车',
-    medium: 'film',
-    createdAt: 2,
-  })
+test.each([
+  { label: '电影', medium: 'film', entry: 'start' },
+  { label: '互动影游', medium: 'interactive', entry: 'script' },
+] as const)('新建项目时可选择$label并进入对应工作区', async ({ label, medium, entry }) => {
+  const project = { id: 'train', name: '雾中列车', medium, createdAt: 2 }
+  vi.mocked(createDrama).mockResolvedValue(project)
   const runtime = createTestRuntime()
   render(<AppRuntimeContext.Provider value={runtime}><AppShell /></AppRuntimeContext.Provider>)
 
-  fireEvent.click(await screen.findByRole('button', { name: '新建剧目' }))
+  fireEvent.click(await screen.findByRole('button', { name: '新建项目' }))
   expect(screen.getByRole('button', { name: '剧集' })).toHaveAttribute('aria-pressed', 'true')
-  expect(screen.getByRole('button', { name: '电影' })).toHaveAttribute('aria-pressed', 'false')
+  expect(screen.getByRole('button', { name: label })).toHaveAttribute('aria-pressed', 'false')
 
-  const nameInput = screen.getByLabelText('剧目名称')
+  const nameInput = screen.getByLabelText('项目名称')
   expect(nameInput).toHaveAttribute('autocomplete', 'off')
   expect(nameInput).toHaveAttribute('autocorrect', 'off')
   expect(nameInput).toHaveAttribute('spellcheck', 'false')
-  fireEvent.change(nameInput, { target: { value: '雾中列车' } })
-  fireEvent.click(screen.getByRole('button', { name: '电影' }))
-  expect(screen.getByRole('button', { name: '电影' })).toHaveAttribute('aria-pressed', 'true')
+  fireEvent.change(nameInput, { target: { value: project.name } })
+  fireEvent.click(screen.getByRole('button', { name: label }))
+  expect(screen.getByRole('button', { name: label })).toHaveAttribute('aria-pressed', 'true')
+  fireEvent.click(screen.getByRole('button', { name: '下一步' }))
   fireEvent.click(screen.getByRole('button', { name: '创建并进入' }))
 
-  await waitFor(() => expect(createDrama).toHaveBeenCalledWith('雾中列车', 'film', 'zh-CN'))
-  await waitFor(() => expect(location.hash).toBe('#/dramas/film_1/start'))
+  await waitFor(() => expect(createDrama).toHaveBeenCalledWith(project.name, medium, 'zh-CN'))
+  await waitFor(() => expect(location.hash).toBe(`#/dramas/${project.id}/${entry}`))
 })
 
 test('从剧目库打开时恢复上次写作工作区', async () => {
@@ -128,7 +128,7 @@ test('从剧目库打开时恢复上次写作工作区', async () => {
   const runtime = createTestRuntime()
   render(<AppRuntimeContext.Provider value={runtime}><AppShell /></AppRuntimeContext.Provider>)
 
-  fireEvent.click(await screen.findByRole('button', { name: '打开剧目 暗河' }))
+  fireEvent.click(await screen.findByRole('button', { name: '打开项目 暗河' }))
 
   await waitFor(() => expect(location.hash).toBe('#/dramas/dreamloom/script'))
   expect(getWritingEntry).toHaveBeenCalledWith('dreamloom')
@@ -139,7 +139,7 @@ test('尚无写作入口的旧剧目从剧目库打开时直接进入剧本', as
   const runtime = createTestRuntime()
   render(<AppRuntimeContext.Provider value={runtime}><AppShell /></AppRuntimeContext.Provider>)
 
-  fireEvent.click(await screen.findByRole('button', { name: '打开剧目 暗河' }))
+  fireEvent.click(await screen.findByRole('button', { name: '打开项目 暗河' }))
 
   await waitFor(() => expect(location.hash).toBe('#/dramas/dreamloom/script'))
 })
@@ -148,22 +148,22 @@ test('rename updates the catalog and the drama selector from the same state', as
   vi.mocked(renameDrama).mockResolvedValue({ ...drama, name: '新暗河' })
   const runtime = createTestRuntime()
   render(<AppRuntimeContext.Provider value={runtime}><AppShell /></AppRuntimeContext.Provider>)
-  fireEvent.click(await screen.findByRole('button', { name: '剧目 暗河 操作' }))
+  fireEvent.click(await screen.findByRole('button', { name: '项目 暗河 操作' }))
   fireEvent.click(await screen.findByRole('menuitem', { name: '重命名' }))
-  const renameInput = screen.getByLabelText('剧目名称')
+  const renameInput = screen.getByLabelText('项目名称')
   expect(renameInput).toHaveAttribute('autocomplete', 'off')
   expect(renameInput).toHaveAttribute('autocorrect', 'off')
   expect(renameInput).toHaveAttribute('spellcheck', 'false')
   fireEvent.change(renameInput, { target: { value: '新暗河' } })
   fireEvent.click(screen.getByRole('button', { name: '保存' }))
-  fireEvent.click(await screen.findByRole('button', { name: '打开剧目 新暗河' }))
+  fireEvent.click(await screen.findByRole('button', { name: '打开项目 新暗河' }))
   expect(await screen.findByRole('button', { name: '新暗河' })).toBeInTheDocument()
 })
 
 test('sets the language for a legacy drama from its catalog card', async () => {
   render(<AppShell />)
   const user = userEvent.setup()
-  const actions = await screen.findByRole('button', { name: '剧目 暗河 操作' })
+  const actions = await screen.findByRole('button', { name: '项目 暗河 操作' })
   const fetchMock = vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
     new Response(JSON.stringify({ ...drama, primaryLanguage: 'fr' }), { status: 200 }),
   )
@@ -221,9 +221,9 @@ test('applying a new language in the workspace localizes the next episode title'
 test('DreamHorse 图标与返回箭头水平居中，hover 不改变背景', async () => {
   const runtime = createTestRuntime()
   render(<AppRuntimeContext.Provider value={runtime}><AppShell /></AppRuntimeContext.Provider>)
-  await screen.findByRole('button', { name: '打开剧目 暗河' })
+  await screen.findByRole('button', { name: '打开项目 暗河' })
 
-  const logo = screen.getByRole('button', { name: '梦马 · 剧目库' })
+  const logo = screen.getByRole('button', { name: '梦马 · 项目库' })
   expect(logo.parentElement).toHaveClass('pt-1')
   expect(logo).toHaveClass('size-10')
   expect(logo).not.toHaveClass('hover:bg-sidebar-accent')
@@ -257,19 +257,19 @@ test('剧目名称和模块导航使用调整后的字号与字重', async () =>
   const trigger = await within(banner).findByRole('button', { name: '暗河' })
   expect(trigger).toHaveClass('text-sm', 'font-semibold')
 
-  const moduleNav = screen.getByRole('navigation', { name: '剧目模块导航' })
+  const moduleNav = screen.getByRole('navigation', { name: '项目模块导航' })
   expect(within(moduleNav).getByRole('button', { name: '编剧' })).toHaveClass('text-xs')
 })
 
-test('剧目选择区与下方右侧面板共享 256px 分隔线', async () => {
+test('项目名称区使用工作区侧栏宽度并保留与模块导航的分隔线', async () => {
   location.hash = '#/dramas/dreamloom'
   const runtime = createTestRuntime()
   render(<AppRuntimeContext.Provider value={runtime}><AppShell /></AppRuntimeContext.Provider>)
 
   const trigger = await within(screen.getByRole('banner')).findByRole('button', { name: '暗河' })
   const selectorPanel = trigger.parentElement
-  expect(selectorPanel).toHaveClass('w-64', 'shrink-0', 'border-r', 'border-border')
-  expect(selectorPanel?.nextElementSibling).toBe(screen.getByRole('navigation', { name: '剧目模块导航' }))
+  expect(selectorPanel).toHaveClass('w-(--workspace-sidebar-width)', 'shrink-0', 'border-r', 'border-border')
+  expect(selectorPanel?.nextElementSibling).toBe(screen.getByRole('navigation', { name: '项目模块导航' }))
 })
 
 test('创作起点隐藏顶部模块导航', async () => {
@@ -278,8 +278,8 @@ test('创作起点隐藏顶部模块导航', async () => {
   render(<AppRuntimeContext.Provider value={runtime}><AppShell /></AppRuntimeContext.Provider>)
 
   await screen.findByTestId('writing-start-view')
-  expect(screen.queryByRole('navigation', { name: '剧目模块导航' })).not.toBeInTheDocument()
-  expect(screen.getByRole('button', { name: '返回所有剧目' })).toBeInTheDocument()
+  expect(screen.queryByRole('navigation', { name: '项目模块导航' })).not.toBeInTheDocument()
+  expect(screen.getByRole('button', { name: '返回所有项目' })).toBeInTheDocument()
   expect(screen.getByRole('button', { name: '暗河' })).toBeInTheDocument()
 })
 
@@ -316,7 +316,7 @@ test('切到制片时单独提示内容加载，位置读取完即显示画布',
   }
   render(<AppRuntimeContext.Provider value={runtime}><AppShell /></AppRuntimeContext.Provider>)
 
-  const navigation = await screen.findByRole('navigation', { name: '剧目模块导航' })
+  const navigation = await screen.findByRole('navigation', { name: '项目模块导航' })
   fireEvent.click(within(navigation).getByRole('button', { name: '制片' }))
   expect(navigation).toBeVisible()
   expect(within(screen.getByRole('main')).getByText('加载中…')).toBeVisible()
@@ -354,13 +354,13 @@ test('deletes a drama from the catalog after typing its name', async () => {
   const runtime = createTestRuntime()
   render(<AppRuntimeContext.Provider value={runtime}><AppShell /></AppRuntimeContext.Provider>)
 
-  fireEvent.click(await screen.findByRole('button', { name: '剧目 暗河 操作' }))
+  fireEvent.click(await screen.findByRole('button', { name: '项目 暗河 操作' }))
   fireEvent.click(await screen.findByTestId('script-delete-item'))
   fireEvent.change(screen.getByTestId('script-delete-input'), { target: { value: '暗河' } })
   fireEvent.click(screen.getByTestId('script-delete-confirm'))
 
   await waitFor(() =>
-    expect(screen.queryByRole('button', { name: '打开剧目 暗河' })).not.toBeInTheDocument(),
+    expect(screen.queryByRole('button', { name: '打开项目 暗河' })).not.toBeInTheDocument(),
   )
   expect(deleteDrama).toHaveBeenCalledWith('dreamloom')
 })

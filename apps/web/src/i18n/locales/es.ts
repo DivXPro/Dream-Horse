@@ -44,6 +44,7 @@ export const es: typeof zhCN = {
       prefSaveFailed: 'No se pudo guardar el último espacio de trabajo',
       film: 'Película',
       series: 'Serie',
+      interactive: 'Juego cinematográfico interactivo',
     },
     error: {
       dramaNotFound: {
@@ -622,6 +623,36 @@ export const es: typeof zhCN = {
     },
   },
   script: {
+    playtest: {
+      title: 'Prueba de texto',
+      transcript: 'Registro de la prueba',
+      back: 'Volver a la última elección',
+      restart: 'Reiniciar',
+      prompt: 'Elige una opción',
+      picked: 'Elegida',
+      automatic: 'Elegida automáticamente',
+      unnamedChoice: 'Opción sin nombre',
+      unnamedOption: 'Opción {{number}}',
+      end: 'Fin de la prueba',
+      empty: 'El guion aún no tiene contenido que se pueda probar.',
+      pending: 'Actualizando la prueba…',
+      notReached: 'Esta ruta todavía no ha llegado a este grupo de opciones.',
+      diagnostics: 'Diagnóstico de la prueba',
+      source: 'Localizar en el guion',
+      issues: {
+        invalidChoiceStructure: 'La estructura de la bifurcación está incompleta.',
+        duplicateBlockId: 'Hay un ID de bloque de guion duplicado.',
+        duplicateSceneId: 'Hay un ID de escena duplicado.',
+        missingJumpTarget: 'El destino del salto ya no existe.',
+        noAvailableChoice: 'Este grupo no tiene opciones disponibles.',
+        automaticLoop: 'Un bucle automático detuvo la prueba.',
+        automaticStepLimit: 'La prueba alcanzó el límite de pasos automáticos.',
+        changedChoiceGroup: 'Este grupo de opciones difiere de la ruta guardada.',
+        missingChoice: 'Se eliminó la opción elegida anteriormente.',
+        unavailableChoice: 'La opción elegida anteriormente ya no está disponible.',
+        earlyEnd: 'La historia terminó antes de recuperar todas las elecciones guardadas.',
+      },
+    },
     /** Quick rewrites; `instruction` is sent to the model verbatim. */
     ai: {
       polish: 'Pule la redacción sin alterar la información ni la extensión.',
@@ -2010,7 +2041,7 @@ export const es: typeof zhCN = {
     createDrama: {
       title: 'Nuevo proyecto',
       defaultStyle: 'Estilo visual predeterminado',
-      description: 'Crea un proyecto independiente y elige si será una película o una serie.',
+      description: 'Elige el tipo de proyecto y completa los datos básicos.',
       sectionLabel: 'Pasos de creación',
       stepBasics: 'Datos básicos',
       stepStyle: 'Estilo visual',
@@ -2025,6 +2056,7 @@ export const es: typeof zhCN = {
       mediumSeries: 'Serie',
       mediumFilmHint: 'Las películas se organizan en un esquema general y una lista de hitos narrativos.',
       mediumSeriesHint: 'Las series se organizan en escaletas, episodio a episodio.',
+      mediumInteractiveHint: 'Escribe decisiones, saltos y varios finales en un solo guion.',
       creating: 'Creando…',
       submit: 'Crear y abrir',
     },

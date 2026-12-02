@@ -26,6 +26,7 @@ export type CanvasContextMenuProps = {
   anchor: { x: number; y: number } | null
   label: string
   entries: CanvasMenuEntry[]
+  testIdPrefix?: string
   onOpenChange(open: boolean): void
 }
 
@@ -34,6 +35,7 @@ export function CanvasContextMenu({
   anchor,
   label,
   entries,
+  testIdPrefix = 'production',
   onOpenChange,
 }: CanvasContextMenuProps) {
   const virtualAnchor = useMemo(() => {
@@ -70,7 +72,7 @@ export function CanvasContextMenu({
         >
           <MenuPrimitive.Popup
             aria-label={label}
-            data-testid="production-context-menu"
+            data-testid={`${testIdPrefix}-context-menu`}
             className="t-dropdown min-w-48 origin-(--transform-origin) rounded-lg bg-popover p-1 text-popover-foreground shadow-md ring-1 ring-foreground/10 outline-none"
           >
             {entries.map((entry) =>
@@ -83,7 +85,7 @@ export function CanvasContextMenu({
                 <MenuPrimitive.Item
                   key={entry.key}
                   disabled={entry.disabled}
-                  data-testid={`production-context-${entry.key}`}
+                  data-testid={`${testIdPrefix}-context-${entry.key}`}
                   className={cn(
                     'group/context-menu-item flex cursor-default items-center gap-2 rounded-md px-2 py-1.5 text-sm outline-hidden select-none data-disabled:pointer-events-none data-disabled:opacity-50 data-highlighted:bg-accent data-highlighted:text-accent-foreground [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*=\'size-\'])]:size-4',
                     entry.destructive &&

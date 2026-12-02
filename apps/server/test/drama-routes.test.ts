@@ -10,6 +10,7 @@ import { createLocalObjectStorage } from '../src/storage/local.js'
 import { storeAsset } from '../src/storage/assets.js'
 import { readDramaSession } from '../src/storage/script.js'
 import { storeStageBlob } from '../src/stage/blobs.js'
+import { registerDrama } from '../src/tenancy.js'
 import { registerTestDramas } from './fixtures/register-dramas.js'
 import { dramaMembers } from '../src/db/schema.js'
 import { eq } from 'drizzle-orm'
@@ -32,6 +33,45 @@ test('GET /snapshot returns 404 when missing', async () => {
   const res = await app.inject({ method: 'GET', url: '/api/dramas/missing/snapshot' })
   expect(res.statusCode).toBe(404)
   expect(res.json()).toEqual({ error: { code: 'NOT_FOUND', message: 'snapshot not found' } })
+})
+
+test.each([undefined, 'noir'])('creates an interactive project with one empty flow (style %s)', async (artStyle) => {
+  const response = await app.inject({
+    method: 'POST',
+    url: '/api/dramas',
+    payload: { name: '末班渡轮', medium: 'interactive', primaryLanguage: 'zh-CN', artStyle, initialEpisodeTitle: '第 1 集' },
+  })
+  expect(response.statusCode).toBe(201)
+  const { id, medium } = response.json()
+  expect(medium).toBe('interactive')
+
+  const stored = await app.inject({ method: 'GET', url: `/api/dramas/${id}` })
+  expect(stored.json()).toMatchObject({ name: '末班渡轮', medium: 'interactive' })
+  const session = await readDramaSession(app.db, id)
+  expect(session.getEpisodeIds()).toEqual(['script'])
+  expect(session.getEpisodeTitle('script')).toBe('末班渡轮')
+  expect(session.getInteractiveProject()).toEqual({
+    variables: [],
+    flows: [{ id: expect.any(String), name: '末班渡轮', nodes: [], edges: [], variables: [] }],
+  })
+  expect(session.getEpisodeBlocks('script')).toEqual([])
+  expect(session.getProductionSettings().artStyle).toBe(artStyle)
+})
+
+test('setting a style on a snapshotless legacy interactive draft preserves the text entry point', async () => {
+  const id = 'legacy-interactive-style'
+  await registerDrama(app.db, id, 'Legacy screenplay', undefined, 'interactive')
+  const response = await app.inject({
+    method: 'PATCH',
+    url: `/api/dramas/${id}`,
+    payload: { artStyle: 'noir' },
+  })
+  expect(response.statusCode).toBe(200)
+  const session = await readDramaSession(app.db, id)
+  expect(session.getInteractiveProject()).toBeUndefined()
+  expect(session.getEpisodeTitle('script')).toBe('Legacy screenplay')
+  expect(session.getEpisodeBlocks('script').map(({ type }) => type)).toEqual(['sceneHeading', 'action'])
+  expect(session.getProductionSettings().artStyle).toBe('noir')
 })
 
 test('snapshot round-trip via HTTP', async () => {

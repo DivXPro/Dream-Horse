@@ -1,6 +1,6 @@
 import { LoroDoc, LoroList, LoroMap, LoroText, UndoManager, VersionVector } from 'loro-crdt'
 import type { ContainerID } from 'loro-crdt'
-import { DEFAULT_FORMAT_CONFIG, DEFAULT_PRODUCTION_SETTINGS, ScriptFormatConfigSchema, ProductionSettingsSchema, createId, recoveredId } from './schema.js'
+import { ChoiceRulesSchema, DEFAULT_FORMAT_CONFIG, DEFAULT_PRODUCTION_SETTINGS, INTERACTIVE_SCRIPT_ID, JumpTargetSchema, ScriptFormatConfigSchema, ProductionSettingsSchema, createId, recoveredId } from './schema.js'
 import type {
   BlockId,
   CharacterId,
@@ -31,6 +31,7 @@ import type {
   ShotId,
   TransitionKind,
   DramaId,
+  DramaMedium,
   DramaSnapshot,
 } from './schema.js'
 import {
@@ -46,6 +47,26 @@ import type {
 import { detectDramaContentLanguage } from './language.js'
 import type { DramaContentLanguage, DramaPrimaryLanguage } from './language.js'
 import type { EntityDictionary } from './entity-dictionary.js'
+import {
+  getInteractiveMap,
+  InteractiveEdgeSchema,
+  InteractiveFlowSchema,
+  InteractiveNodeInputSchema,
+  InteractiveNodePatchSchema,
+  InteractiveNodeSchema,
+  InteractiveVariableSchema,
+  matchesNodeRef,
+  nextInteractiveOrder,
+  NodeRefSchema,
+  projectInteractiveState,
+  seedInteractiveState,
+  writeInteractiveFields,
+  writeInteractiveFlow,
+  writeInteractiveNode,
+} from './interactive-project.js'
+import type {
+  InteractiveEdge, InteractiveFlow, InteractiveNode, InteractiveNodePatch, InteractiveProject, InteractiveVariable, NodeRef,
+} from './interactive-project.js'
 
 /**
  * The editor-specific bridge handed to the React package. Application React
@@ -65,6 +86,12 @@ type EpisodeMeta = {
   episodeId: string
   title: string
   order?: number
+}
+
+type SceneHeadingInput = {
+  episodeId: EpisodeId
+  afterSceneId: SceneId | undefined
+  heading: { intExt: IntExt; timeOfDay: string; text?: string; setId?: SetId | null }
 }
 
 function readSceneSetId(attrs: LoroMap): SetId | null {
@@ -520,6 +547,7 @@ export class DramaSession {
         )
       : undefined
 
+    const interactiveProject = this.getInteractiveProject()
     return {
       dramaId: this.dramaId,
       episodes: episodesRecord,
@@ -537,6 +565,7 @@ export class DramaSession {
         ? { production: productionRecord }
         : {}),
       productionSettings: this.getProductionSettings(),
+      ...(interactiveProject ? { interactiveProject } : {}),
     }
   }
 
@@ -571,13 +600,9 @@ export class DramaSession {
   getScene(sceneId: SceneId): Scene | undefined {
     for (const episodeId of this.getEpisodeIds()) {
       const script = getScriptMap(this.doc, episodeId)
-      const children = getScriptChildren(script)
       let order = 0
-      for (let i = 0; i < children.length; i++) {
-        const child = children.get(i)
-        if (!(child instanceof LoroMap) || child.get('nodeName') !== 'sceneHeading') {
-          continue
-        }
+      for (const child of scriptNodesInOrder(script)) {
+        if (child.get('nodeName') !== 'sceneHeading') continue
         const attrs = getNodeAttrs(child)
         if (attrs.get('sceneId') === sceneId) {
           return {
@@ -614,11 +639,10 @@ export class DramaSession {
 
   private readSceneDisplay(sceneId: SceneId): SceneDisplay | undefined {
     for (const episodeId of this.getEpisodeIds()) {
-      const children = getScriptChildren(getScriptMap(this.doc, episodeId))
+      const script = getScriptMap(this.doc, episodeId)
       let order = 0
-      for (let index = 0; index < children.length; index += 1) {
-        const child = children.get(index)
-        if (!(child instanceof LoroMap) || child.get('nodeName') !== 'sceneHeading') continue
+      for (const child of scriptNodesInOrder(script)) {
+        if (child.get('nodeName') !== 'sceneHeading') continue
         const attrs = getNodeAttrs(child)
         if (attrs.get('sceneId') === sceneId) {
           return {
@@ -637,6 +661,164 @@ export class DramaSession {
     return undefined
   }
 
+  getInteractiveProject(): InteractiveProject | undefined {
+    const map = this.getInteractiveProjectMap()
+    return map && projectInteractiveState(map)
+  }
+
+  addInteractiveFlow(name: string): InteractiveFlow {
+    const project = this.getInteractiveProjectMap()
+    if (!project) throw new Error('interactive project not found')
+    const flow = InteractiveFlowSchema.parse({ id: createId('flow'), name, variables: [], nodes: [], edges: [] })
+    const order = nextInteractiveOrder(getInteractiveMap(project, 'flows'))
+    this.transaction(() => writeInteractiveFlow(project.ensureMergeableMap('flows'), flow, order), 'addInteractiveFlow')
+    return flow
+  }
+
+  addInteractiveNode(flowId: string, input: Pick<InteractiveNode, 'name' | 'x' | 'y'>): InteractiveNode {
+    const flow = this.getInteractiveFlowMap(flowId)
+    if (!flow) throw new Error(`interactive flow ${flowId} not found`)
+    if (!this.getEpisodeIds().includes(INTERACTIVE_SCRIPT_ID)) throw new Error('interactive screenplay not found')
+    const fields = InteractiveNodeInputSchema.parse(input)
+    const id = createId('node')
+    const order = nextInteractiveOrder(getInteractiveMap(flow, 'nodes'))
+    let node!: InteractiveNode
+    this.transaction(() => {
+      const { sceneId } = this.writeSceneHeading({
+        episodeId: INTERACTIVE_SCRIPT_ID,
+        afterSceneId: undefined,
+        heading: { intExt: 'INT', timeOfDay: '' },
+      }, true)
+      this.insertContentBlocks({
+        episodeId: INTERACTIVE_SCRIPT_ID,
+        sceneId,
+        afterBlockId: undefined,
+        nodes: [{ type: 'action', blockId: createId('block'), text: '' }],
+      })
+      node = { ...fields, id, sceneId }
+      writeInteractiveNode(flow.ensureMergeableMap('nodes'), node, order)
+    }, 'addInteractiveNode')
+    return node
+  }
+
+  updateInteractiveNode(ref: NodeRef, patch: InteractiveNodePatch): void {
+    const node = this.getInteractiveNodeMap(ref)
+    if (!node) return
+    const changes = InteractiveNodePatchSchema.parse(patch)
+    InteractiveNodeSchema.parse({ ...node.toJSON(), ...changes })
+    this.transaction(() => writeInteractiveFields(node, changes), 'updateInteractiveNode')
+  }
+
+  removeInteractiveNode(ref: NodeRef): void {
+    const project = this.getInteractiveProjectMap()
+    const nodes = getInteractiveMap(this.getInteractiveFlowMap(ref.flowId), 'nodes')
+    const node = getInteractiveMap(nodes, ref.nodeId)
+    if (!project || !nodes || !node) return
+    const sceneId = node.get('sceneId') as SceneId
+    const sceneDeletion = this.planSceneDataDeletion([sceneId])
+    const { entry, flows } = projectInteractiveState(project)
+    this.transaction(() => {
+      nodes.delete(ref.nodeId)
+      if (entry && matchesNodeRef(entry, ref)) project.delete('entry')
+      for (const flow of flows) {
+        const edges = getInteractiveMap(this.getInteractiveFlowMap(flow.id), 'edges')
+        for (const edge of flow.edges) {
+          if (matchesNodeRef(edge.from, ref) || matchesNodeRef(edge.to, ref)) edges?.delete(edge.id)
+        }
+      }
+      this.deleteInteractiveScene(sceneId)
+      sceneDeletion?.apply()
+    }, 'removeInteractiveNode')
+  }
+
+  setInteractiveEntry(ref: NodeRef): void {
+    const entry = NodeRefSchema.parse(ref)
+    this.requireInteractiveNode(entry)
+    const project = this.getInteractiveProjectMap()!
+    this.transaction(() => project.set('entry', entry), 'setInteractiveEntry')
+  }
+
+  upsertInteractiveEdge(edge: InteractiveEdge): void {
+    const value = InteractiveEdgeSchema.parse(edge)
+    this.requireInteractiveNode(value.from)
+    this.requireInteractiveNode(value.to)
+    const flow = this.getInteractiveFlowMap(value.from.flowId)!
+    this.transaction(() => {
+      const edges = flow.ensureMergeableMap('edges')
+      const map = edges.ensureMergeableMap(value.id)
+      writeInteractiveFields(map, { ...value, rule: value.rule, effects: value.effects })
+    }, 'upsertInteractiveEdge')
+  }
+
+  removeInteractiveEdge(flowId: string, edgeId: string): void {
+    const edges = getInteractiveMap(this.getInteractiveFlowMap(flowId), 'edges')
+    if (!edges?.get(edgeId)) return
+    this.transaction(() => edges.delete(edgeId), 'removeInteractiveEdge')
+  }
+
+  reorderInteractiveEdges(ref: NodeRef, edgeIds: string[]): void {
+    this.requireInteractiveNode(ref)
+    const edges = getInteractiveMap(this.getInteractiveFlowMap(ref.flowId), 'edges')
+    const stored = edges?.toJSON() as Record<string, InteractiveEdge> | undefined
+    const outgoing = Object.values(stored ?? {}).filter((edge) => matchesNodeRef(edge.from, ref))
+    const requested = new Set(edgeIds)
+    if (requested.size !== edgeIds.length || outgoing.length !== edgeIds.length ||
+        outgoing.some(({ id }) => !requested.has(id))) {
+      throw new Error('edgeIds must contain each outgoing edge exactly once')
+    }
+    this.transaction(() => {
+      edgeIds.forEach((id, order) => getInteractiveMap(edges, id)!.set('order', order))
+    }, 'reorderInteractiveEdges')
+  }
+
+  upsertInteractiveVariable(flowId: string | null, variable: InteractiveVariable): void {
+    const scope = this.getInteractiveVariableScope(flowId)
+    if (!scope) throw new Error('interactive variable scope not found')
+    const value = InteractiveVariableSchema.parse(variable)
+    this.transaction(() => scope.ensureMergeableMap('variables').set(value.id, value), 'upsertInteractiveVariable')
+  }
+
+  removeInteractiveVariable(flowId: string | null, id: string): void {
+    const variables = getInteractiveMap(this.getInteractiveVariableScope(flowId), 'variables')
+    if (!variables?.get(id)) return
+    this.transaction(() => variables.delete(id), 'removeInteractiveVariable')
+  }
+
+  private getInteractiveProjectMap(): LoroMap | undefined {
+    return getInteractiveMap(this.doc.getMap(DRAMA_KEY), 'interactiveProject')
+  }
+
+  private getInteractiveFlowMap(flowId: string): LoroMap | undefined {
+    return getInteractiveMap(getInteractiveMap(this.getInteractiveProjectMap(), 'flows'), flowId)
+  }
+
+  private getInteractiveNodeMap(ref: NodeRef): LoroMap | undefined {
+    return getInteractiveMap(getInteractiveMap(this.getInteractiveFlowMap(ref.flowId), 'nodes'), ref.nodeId)
+  }
+
+  private requireInteractiveNode(ref: NodeRef): void {
+    if (!this.getInteractiveNodeMap(ref)) throw new Error(`interactive node ${ref.flowId}/${ref.nodeId} not found`)
+  }
+
+  private getInteractiveVariableScope(flowId: string | null): LoroMap | undefined {
+    return flowId === null ? this.getInteractiveProjectMap() : this.getInteractiveFlowMap(flowId)
+  }
+
+  private deleteInteractiveScene(sceneId: SceneId): void {
+    const script = getScriptMap(this.doc, INTERACTIVE_SCRIPT_ID)
+    const children = script.get('children')
+    if (!(children instanceof LoroList)) return
+    const start = findSceneHeadingIndex(this.doc, INTERACTIVE_SCRIPT_ID, sceneId)
+    if (start === undefined) return
+    let end = start + 1
+    for (; end < children.length; end += 1) {
+      const block = children.get(end)
+      if (block instanceof LoroMap && block.get('nodeName') === 'sceneHeading') break
+    }
+    children.delete(start, end - start)
+    getInteractiveMap(script, 'prependedScenes')?.delete(sceneId)
+  }
+
   // ── scene data cleanup ──────────────────────────────────────────────────
 
   /**
@@ -649,70 +831,71 @@ export class DramaSession {
     productionShots: number
     productionRolls: number
   } {
-    const ids = new Set(sceneIds)
-    if (ids.size === 0) return { shots: 0, productionShots: 0, productionRolls: 0 }
+    const deletion = this.planSceneDataDeletion(sceneIds)
+    if (!deletion) return { shots: 0, productionShots: 0, productionRolls: 0 }
+    this.transaction(deletion.apply, 'deleteSceneData', 'sys:scene-data')
+    return deletion.counts
+  }
 
-    const shotsMap = getShotsMap(this.doc)
-    const productionShotsMap = getProductionShotsMap(this.doc)
-    const rollsMap = getProductionRollsMap(this.doc)
+  private planSceneDataDeletion(sceneIds: SceneId[]) {
+    const ids = new Set(sceneIds)
+    if (ids.size === 0) return undefined
+
     const drama = this.doc.getMap(DRAMA_KEY)
+    const shotsMap = drama.get('shots') as LoroMap | undefined
+    const productionShotsMap = drama.get('productionShots') as LoroMap | undefined
+    const rollsMap = drama.get('productionRolls') as LoroMap | undefined
     const production = drama.get('production') as LoroMap | undefined
     const sketchSettings = drama.get('storyboardSketchByScene') as LoroMap | undefined
+    const shots = (shotsMap?.toJSON() ?? {}) as Record<string, Shot>
+    const productionShots = (productionShotsMap?.toJSON() ?? {}) as Record<string, ProductionShot>
+    const rolls = (rollsMap?.toJSON() ?? {}) as Record<string, ProductionRoll>
 
     const shotIds = new Set<string>()
     const productionShotIds = new Set<string>()
     const rollIds = new Set<string>()
 
-    for (const [shotId, item] of Object.entries(shotsMap.toJSON() as Record<string, Shot>)) {
+    for (const [shotId, item] of Object.entries(shots)) {
       if (ids.has(item.sceneId)) shotIds.add(shotId)
     }
-    for (const [shotId, item] of Object.entries(
-      productionShotsMap.toJSON() as Record<string, ProductionShot>,
-    )) {
+    for (const [shotId, item] of Object.entries(productionShots)) {
       if (ids.has(item.sceneId)) {
         productionShotIds.add(shotId)
         if (item.rollId) rollIds.add(item.rollId)
       }
     }
-    for (const [rollId, item] of Object.entries(
-      rollsMap.toJSON() as Record<string, ProductionRoll>,
-    )) {
+    for (const [rollId, item] of Object.entries(rolls)) {
       if (ids.has(item.sceneId)) rollIds.add(rollId)
     }
     // A removed roll takes its remaining shots with it even if their sceneId
     // was already stale.
-    for (const [shotId, item] of Object.entries(
-      productionShotsMap.toJSON() as Record<string, ProductionShot>,
-    )) {
+    for (const [shotId, item] of Object.entries(productionShots)) {
       if (item.rollId && rollIds.has(item.rollId)) productionShotIds.add(shotId)
     }
 
     const productionIds = [...ids].filter((sceneId) => production?.get(sceneId) !== undefined)
     const sketchSettingIds = [...ids].filter((sceneId) => sketchSettings?.get(sceneId) !== undefined)
     if (shotIds.size + productionShotIds.size + rollIds.size + productionIds.length + sketchSettingIds.length === 0) {
-      return { shots: 0, productionShots: 0, productionRolls: 0 }
+      return undefined
     }
 
-    this.transaction(
-      () => {
-        for (const shotId of shotIds) shotsMap.delete(shotId)
-        for (const shotId of productionShotIds) productionShotsMap.delete(shotId)
+    return {
+      apply: () => {
+        for (const shotId of shotIds) shotsMap?.delete(shotId)
+        for (const shotId of productionShotIds) productionShotsMap?.delete(shotId)
         for (const rollId of rollIds) {
-          rollsMap.delete(rollId)
+          rollsMap?.delete(rollId)
           deleteProductionRollOrder(this.doc, rollId)
           deleteProductionNodes(this.doc, rollId)
         }
         for (const sceneId of productionIds) production?.delete(sceneId)
         for (const sceneId of sketchSettingIds) sketchSettings?.delete(sceneId)
       },
-      'deleteSceneData',
-      'sys:scene-data',
-    )
-
-    return {
-      shots: shotIds.size,
-      productionShots: productionShotIds.size,
-      productionRolls: rollIds.size,
+      counts: {
+        shots: shotIds.size,
+        productionShots: productionShotIds.size,
+        productionRolls: rollIds.size,
+      },
     }
   }
 
@@ -1211,8 +1394,8 @@ export class DramaSession {
    * initial tree of one blank sceneHeading and one blank action block, so the
    * editor and outline open on valid content. Call inside `transaction()`.
    */
-  createEpisodeTree(input: { title: string }): { episodeId: EpisodeId } {
-    const episodeId = createId('episode') as EpisodeId
+  createEpisodeTree(input: { title: string; episodeId?: EpisodeId | undefined }): { episodeId: EpisodeId } {
+    const episodeId = input.episodeId ?? createId('episode')
     const drama = this.doc.getMap(DRAMA_KEY)
     const episodes = drama.ensureMergeableMap('episodes')
     const order = this.getEpisodeIds().reduce((max, id, index) => {
@@ -1306,18 +1489,23 @@ export class DramaSession {
     if (!heading.setId) writeSceneSetId(getNodeAttrs(found.node), null)
   }
 
-  insertSceneHeading(input: {
-    episodeId: EpisodeId
-    afterSceneId: SceneId | undefined
-    heading: { intExt: IntExt; timeOfDay: string; text?: string; setId?: SetId | null }
-  }): { blockId: BlockId; sceneId: SceneId } {
+  insertSceneHeading(input: SceneHeadingInput): { blockId: BlockId; sceneId: SceneId } {
+    if (input.episodeId === INTERACTIVE_SCRIPT_ID && this.getInteractiveProjectMap()) {
+      throw new Error('add an interactive node to create a scene in an interactive screenplay')
+    }
+    return this.writeSceneHeading(input)
+  }
+
+  private writeSceneHeading(input: SceneHeadingInput, prepend = false): { blockId: BlockId; sceneId: SceneId } {
     const blockId = `block_${randomSuffix()}` as BlockId
     const sceneId = `scene_${randomSuffix()}` as SceneId
     const script = getScriptMap(this.doc, input.episodeId)
     const children = getScriptChildren(script)
 
-    let insertPos = children.length
-    if (input.afterSceneId) {
+    let insertPos = prepend ? 0 : children.length
+    if (prepend) {
+      script.ensureMergeableMap('prependedScenes').set(sceneId, true)
+    } else if (input.afterSceneId) {
       const afterIndex = findSceneHeadingIndex(this.doc, input.episodeId, input.afterSceneId)
       if (afterIndex !== undefined) insertPos = afterIndex + 1
     }
@@ -1489,6 +1677,10 @@ export class DramaSession {
       }
     }
 
+    if (snapshot.interactiveProject) {
+      seedInteractiveState(drama.ensureMergeableMap('interactiveProject'), snapshot.interactiveProject)
+    }
+
     this.doc.commit({ message: 'seed-drama', origin: SEED_ORIGIN })
   }
 
@@ -1632,6 +1824,36 @@ export function createDramaSession(
   return new DramaSession(snapshot, undefined, primaryLanguage)
 }
 
+export function createInitialDramaSession({ dramaId, medium, title, artStyle, interactiveMode = 'graph' }: {
+  dramaId: DramaId
+  medium: DramaMedium
+  title: string
+  artStyle?: string | undefined
+  interactiveMode?: 'graph' | 'legacy'
+}): DramaSession {
+  const productionSettings = artStyle ? { ...DEFAULT_PRODUCTION_SETTINGS, artStyle } : DEFAULT_PRODUCTION_SETTINGS
+  if (medium === 'interactive' && interactiveMode === 'graph') {
+    return createDramaSession({
+      dramaId,
+      episodes: { [INTERACTIVE_SCRIPT_ID]: { episodeId: INTERACTIVE_SCRIPT_ID, title, order: 0, blocks: [] } },
+      interactiveProject: {
+        variables: [],
+        flows: [{ id: createId('flow'), name: title, variables: [], nodes: [], edges: [] }],
+      },
+      productionSettings,
+    })
+  }
+  const draft = createDramaSession({
+    dramaId,
+    episodes: {},
+    ...(artStyle ? { productionSettings } : {}),
+  })
+  draft.transaction(() => {
+    draft.createEpisodeTree({ title, episodeId: medium === 'interactive' ? INTERACTIVE_SCRIPT_ID : undefined })
+  }, 'createEpisode')
+  return createDramaSession(draft.exportSnapshot())
+}
+
 export function exportDramaSnapshot(session: DramaSession): DramaSnapshot {
   return session.exportSnapshot()
 }
@@ -1659,9 +1881,9 @@ function writeScriptTree(script: LoroMap, blocks: ScriptNode[]): void {
 function writeNode(node: LoroMap, block: ScriptNode): void {
   node.set('nodeName', block.type)
   const attrs = getNodeAttrs(node)
+  attrs.set('blockId', block.blockId)
   switch (block.type) {
     case 'sceneHeading':
-      attrs.set('blockId', block.blockId)
       attrs.set('sceneId', block.sceneId)
       attrs.set('intExt', block.intExt)
       if (block.setId) writeSceneSetId(attrs, block.setId)
@@ -1669,29 +1891,30 @@ function writeNode(node: LoroMap, block: ScriptNode): void {
       attrs.set('omitted', readSceneOmittedValue(block))
       attrs.delete('status')
       break
-    case 'action':
-      attrs.set('blockId', block.blockId)
-      break
     case 'characterCue':
-      attrs.set('blockId', block.blockId)
       if (block.characterId) attrs.set('characterId', block.characterId)
       break
-    case 'parenthetical':
-      attrs.set('blockId', block.blockId)
-      break
-    case 'dialogue':
-      attrs.set('blockId', block.blockId)
-      break
     case 'transition':
-      attrs.set('blockId', block.blockId)
       if (block.kind) attrs.set('kind', block.kind)
       break
-    case 'subtitle':
-      attrs.set('blockId', block.blockId)
-      break
     case 'note':
-      attrs.set('blockId', block.blockId)
       attrs.set('visibility', block.visibility)
+      break
+    case 'choiceGroup':
+      if (block.parentOptionId) attrs.set('parentOptionId', block.parentOptionId)
+      break
+    case 'choiceOption':
+      attrs.set('groupId', block.groupId)
+      attrs.set('once', block.once)
+      attrs.set('fallback', block.fallback)
+      attrs.set('conditions', block.conditions)
+      attrs.set('effects', block.effects)
+      break
+    case 'choiceJoin':
+      attrs.set('groupId', block.groupId)
+      break
+    case 'jump':
+      attrs.set('target', block.target)
       break
   }
   writeNodeContent(node, block)
@@ -1748,17 +1971,28 @@ function writeNodeContent(node: LoroMap, block: ScriptNode): void {
   writeNodeInlineContent(node, block.text, mentions)
 }
 
-function decodeScriptTree(script: LoroMap, strict = false): ScriptNode[] {
-  const children = script.get('children') as LoroList | undefined
-  if (!children) return []
-  const nodes: ScriptNode[] = []
-  for (let i = 0; i < children.length; i++) {
-    const child = children.get(i)
-    if (child instanceof LoroMap) {
-      nodes.push(decodeNode(child, strict))
+function scriptNodesInOrder(script: LoroMap): LoroMap[] {
+  const children = script.get('children')
+  if (!(children instanceof LoroList)) return []
+  const nodes = children.toArray().filter((child): child is LoroMap => child instanceof LoroMap)
+  const prepended = getInteractiveMap(script, 'prependedScenes')
+  if (!prepended) return nodes
+  const original: LoroMap[] = []
+  const newScenes: LoroMap[][] = []
+  let scene = original
+  for (const node of nodes) {
+    if (node.get('nodeName') === 'sceneHeading') {
+      const sceneId = getNodeAttrs(node).get('sceneId')
+      scene = typeof sceneId === 'string' && prepended.get(sceneId) === true ? [] : original
+      if (scene !== original) newScenes.push(scene)
     }
+    scene.push(node)
   }
-  return nodes
+  return original.concat(...newScenes.reverse())
+}
+
+function decodeScriptTree(script: LoroMap, strict = false): ScriptNode[] {
+  return scriptNodesInOrder(script).map((node) => decodeNode(node, strict))
 }
 
 function decodeNode(node: LoroMap, strict = false): ScriptNode {
@@ -1822,6 +2056,27 @@ function decodeNode(node: LoroMap, strict = false): ScriptNode {
         text,
         ...withMentions,
       }
+    case 'choiceGroup': {
+      const parentOptionId = attrs?.get('parentOptionId') as BlockId | undefined
+      return { type, blockId, text, ...(parentOptionId ? { parentOptionId } : {}) }
+    }
+    case 'interactiveEnd':
+      return { type, blockId, text }
+    case 'choiceOption':
+      return {
+        type, blockId, text,
+        groupId: (attrs?.get('groupId') as BlockId | undefined) ?? '',
+        ...ChoiceRulesSchema.parse({
+          once: attrs?.get('once'),
+          fallback: attrs?.get('fallback'),
+          conditions: attrs?.get('conditions'),
+          effects: attrs?.get('effects'),
+        }),
+      }
+    case 'choiceJoin':
+      return { type, blockId, groupId: (attrs?.get('groupId') as BlockId | undefined) ?? '', text: '' }
+    case 'jump':
+      return { type, blockId, target: JumpTargetSchema.nullable().parse(attrs?.get('target') ?? null), text: '' }
   }
 }
 

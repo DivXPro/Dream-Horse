@@ -201,5 +201,6 @@ export async function reorderFilmBeats(
 }
 
 export function expectedEntryForMedium(medium: DramaMedium): 'script' | 'outline' | 'blueprint' {
+  if (medium === 'interactive') return 'script'
   return medium === 'film' ? 'blueprint' : 'outline'
 }

@@ -1,6 +1,6 @@
 import { Fragment, useEffect, useMemo, useRef, useState } from 'react'
 import type { Editor, NodeViewProps } from '@tiptap/core'
-import { NodeViewContent, NodeViewWrapper } from '@tiptap/react'
+import { NodeViewContent, NodeViewWrapper, useEditorState } from '@tiptap/react'
 import type { Node as PMNode } from '@tiptap/pm/model'
 import { Menu } from '@base-ui/react/menu'
 import type {
@@ -37,6 +37,7 @@ import { useStructuredTextSelection } from './structured-selection.js'
 type SessionBridge = {
   session?: DramaSession
   dictionary?: EntityDictionary
+  sceneId?: SceneId
 }
 
 type HeadingField = 'intExt' | 'set' | 'timeOfDay'
@@ -194,10 +195,13 @@ export function SceneHeadingView({ node, getPos, editor }: NodeViewProps) {
   // A heading just created locally (Enter from a transition, Tab-cycled into
   // one) is tagged for auto-edit: consume the tag and open the first field.
   const blockId = node.attrs.blockId as string | null
-  const autoEditPending =
-    blockId !== null && autoEditBlockKey.getState(editor.state)?.blockId === blockId
+  const autoEditPending = useEditorState({
+    editor,
+    selector: ({ editor: current }) =>
+      blockId !== null && autoEditBlockKey.getState(current.state)?.blockId === blockId,
+  })
   useEffect(() => {
-    if (!autoEditPending) return
+    if (!autoEditPending || editor.isDestroyed) return
     editor.commands.command(({ tr }) => {
       tagAutoEditBlock(tr, null)
       return true
@@ -275,7 +279,7 @@ export function SceneHeadingView({ node, getPos, editor }: NodeViewProps) {
     // A read-only editor (the history preview's `lease={null}`, diff mode)
     // renders the segments as chrome only: ProseMirror's own read-only flag
     // never reaches these node views, so every write path checks it here.
-    if (!editor.isEditable) return
+    if (!editor.isEditable || (field === 'set' && !dictionary)) return
     autoQueueRef.current = null
     appliedRef.current = false
     closeHandledRef.current = false
@@ -328,7 +332,7 @@ export function SceneHeadingView({ node, getPos, editor }: NodeViewProps) {
     // the heading text, or a fresh dictionary set after all.
     if (!editor.isEditable) return
     const pos = getPos()
-    if (pos === undefined || !dictionary) return
+    if (pos === undefined) return
     const intExt = patch.intExt ?? fields.intExt
     const timeOfDay = patch.timeOfDay ?? fields.timeOfDay
     let set: HeadingSetRef
@@ -367,7 +371,12 @@ export function SceneHeadingView({ node, getPos, editor }: NodeViewProps) {
     if (omitted) {
       numberText = config.omittedText
     } else {
-      const number = computeSceneNumber(editor, node, config)
+      const previous = bridge?.sceneId && session && live && live.order > 0
+        ? session.getEpisodeBlocks(live.episodeId).filter((block) => block.type === 'sceneHeading')[live.order - 1]
+        : undefined
+      const number = bridge?.sceneId && live
+        ? deriveSceneNumber(previous ?? null, fields, live.order, config)
+        : computeSceneNumber(editor, node, config)
       numberText =
         number === null ? '' : config.numberingStyle === 'asian' ? `第${number}场` : `${number}.`
     }
@@ -411,6 +420,7 @@ export function SceneHeadingView({ node, getPos, editor }: NodeViewProps) {
       ref={wrapperRef}
       className="dl-scene-heading"
       data-block-type="scene-heading"
+      data-block-id={node.attrs.blockId}
       data-picker-open={editingField !== null ? '' : undefined}
     >
       <span className="dl-scene-heading-area"

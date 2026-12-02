@@ -95,7 +95,7 @@ test('道具引用：剧本/制片分镜全生命周期与真实浏览器边界'
   }
   const openProps = async () => {
     await page
-      .getByRole('navigation', { name: '剧目模块导航' })
+      .getByRole('navigation', { name: '项目模块导航' })
       .getByRole('button', { name: /^道具/ })
       .click()
     await expect(page.getByTestId('props-view')).toBeVisible()

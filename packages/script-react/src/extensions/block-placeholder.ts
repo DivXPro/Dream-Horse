@@ -31,7 +31,11 @@ export const blockPlaceholderPluginKey = new PluginKey('blockPlaceholder')
 
 export const BlockPlaceholderExtension = Extension.create({
   name: 'blockPlaceholder',
+  addOptions() {
+    return { interactive: false }
+  },
   addProseMirrorPlugins() {
+    const { interactive } = this.options
     return [
       new Plugin({
         key: blockPlaceholderPluginKey,
@@ -49,7 +53,9 @@ export const BlockPlaceholderExtension = Extension.create({
             const { selection } = state
             if (!selection.empty || selection.$from.depth !== 1) return null
             const node = selection.$from.parent
-            const text = blockPlaceholderText(node.type.name)
+            const text = interactive && node.type.name === 'action'
+              ? tEditor('interaction.actionHint')
+              : blockPlaceholderText(node.type.name)
             if (!text || node.content.size > 0) return null
             const offset = selection.$from.before(1)
             return DecorationSet.create(state.doc, [

@@ -1,11 +1,13 @@
 import { Extension } from '@tiptap/core'
 import type { CommandProps } from '@tiptap/core'
-import { Plugin, PluginKey, TextSelection } from '@tiptap/pm/state'
+import { NodeSelection, Plugin, PluginKey, Selection, TextSelection } from '@tiptap/pm/state'
 import type { Transaction } from '@tiptap/pm/state'
 import type { EditorView } from '@tiptap/pm/view'
 import { SCRIPT_BLOCK_TYPES, createId } from '@dreamloom/script-core'
-import type { ScriptBlockType } from '@dreamloom/script-core'
+import type { BlockId, ScriptBlockType } from '@dreamloom/script-core'
 import { autoEditBlockPlugin, tagAutoEditBlock } from './auto-edit.js'
+import { choiceGroupAt, setChoiceLineFormat } from './interactive-commands.js'
+import { interactiveKey, interactiveStructure } from './interactive-structure.js'
 
 const STRUCTURED_TARGETS = new Set<ScriptBlockType>([
   'sceneHeading',
@@ -76,13 +78,12 @@ declare module '@tiptap/core' {
   }
 }
 
-export const ScriptTabCycleExtension = () =>
+export const ScriptTabCycleExtension = (interactive = false, scoped = false) =>
   Extension.create({
     name: 'scriptTabCycle',
     addStorage() {
       // wn：上一次「转换落到 action」时的原类型（Laper 的 wn 记忆）。
-      // 空 action 按 Tab 时消费：wn === 'characterCue' → transition，
-      // 否则 → characterCue。
+      // 空 action 按 Tab 时消费：刚从 characterCue 返回时接着轮换后续格式。
       return { wn: null as ScriptBlockType | null }
     },
     addKeyboardShortcuts() {
@@ -211,13 +212,18 @@ export const ScriptTabCycleExtension = () =>
           () =>
           ({ state, chain }: CommandProps) => {
             const { selection } = state
-            if (!selection.empty) return false
+            const selectedHeading = scoped && selection instanceof NodeSelection &&
+              selection.node.type.name === 'sceneHeading'
+            if (!selection.empty && !selectedHeading) return false
             const { $from } = selection
-            if ($from.depth < 1) return false
-            const node = $from.node(1)
-            const target = ENTER_NEXT[node.type.name as ScriptBlockType]
+            if ($from.depth < 1 && !selectedHeading) return false
+            const node = selectedHeading ? selection.node : $from.node(1)
+            const next = ENTER_NEXT[node.type.name as ScriptBlockType]
+            const target = next === 'sceneHeading' && (scoped || interactiveStructure(state.doc).depth[$from.index(0)]! > 0)
+              ? 'action'
+              : next
             if (!target) return false
-            const insertPos = $from.after(1)
+            const insertPos = selectedHeading ? selection.to : $from.after(1)
             const newBlockId = createId('block')
             return chain()
               .insertContentAt(insertPos, {
@@ -256,6 +262,7 @@ export const ScriptTabCycleExtension = () =>
             if ($from.depth !== 1) return false
             const block = $from.parent
             const name = block.type.name
+            if (scoped && name === 'sceneHeading') return true
             const structured =
               name === 'sceneHeading' ||
               name === 'characterCue' ||
@@ -283,16 +290,22 @@ export const ScriptTabCycleExtension = () =>
           },
         cycleBlockType:
           () =>
-          ({ state, chain, editor, view, dispatch }: CommandProps) => {
-            const { $from } = state.selection
+          ({ state, tr, chain, commands, editor, view, dispatch }: CommandProps) => {
+            const { $from, empty } = state.selection
             if ($from.depth < 1) return false
             const node = $from.node(1)
             const type = node.type.name as ScriptBlockType
             if (!(SCRIPT_BLOCK_TYPES as readonly string[]).includes(type)) return false
+            if (interactive && !editor.isEditable) return false
+            if (scoped && type === 'sceneHeading') {
+              if (state.doc.childCount === 1) return commands.insertNextBlock()
+              if (dispatch) tr.setSelection(Selection.near(state.doc.resolve($from.after(1)), 1))
+              return true
+            }
 
             // action 特例（对齐 Laper）：
             // - 有内容：下方插入空 action 行，光标移入，不触碰 wn。
-            // - 空块：消费 wn —— 刚从 characterCue 转来 → transition，否则 → characterCue。
+            // - 空块：默认进入角色。从角色返回后继续轮换后面的格式。
             if (type === 'action') {
               if (node.content.size > 0) {
                 const insertPos = $from.after(1)
@@ -305,9 +318,16 @@ export const ScriptTabCycleExtension = () =>
                   .focus()
                   .run()
               }
-              const target: ScriptBlockType =
-                this.storage.wn === 'characterCue' ? 'transition' : 'characterCue'
+              const afterCue = this.storage.wn === 'characterCue'
               this.storage.wn = null
+              if (interactive && afterCue && empty) {
+                const index = $from.index(0)
+                const group = choiceGroupAt(state.doc, index)
+                const atOptionEnd = group?.options.some(({ start, end }) => start < index && end === index + 1)
+                if (dispatch) setChoiceLineFormat(tr, $from.before(1), atOptionEnd ? group?.blockId : undefined)
+                return true
+              }
+              const target: ScriptBlockType = afterCue ? 'transition' : 'characterCue'
               // 源块可能没有 blockId(粘贴/拖入的块走 schema 默认 null):转换
               // 必须补发,否则产出缺稳定 id 的结构化块,导出时直接炸。
               const blockId = (node.attrs.blockId as string | null) ?? createId('block')
@@ -321,17 +341,44 @@ export const ScriptTabCycleExtension = () =>
                 .run()
             }
 
-            const target = TAB_CYCLE[type]
+            const blockId = (node.attrs.blockId as BlockId | null) ?? createId('block')
+            if (interactive && empty && type === 'choiceOption') {
+              const { groups, options } = interactiveStructure(state.doc)
+              const option = options.get(blockId)
+              const siblings = option && groups.get(option.groupId)?.options
+              const { once, fallback, conditions, effects } = node.attrs
+              const hasRules = once || fallback || Object.keys(conditions ?? {}).length || Object.keys(effects ?? {}).length
+              if (node.content.size || hasRules || !option || !siblings ||
+                siblings[0] === option || option.end !== option.start + 1) {
+                return commands.continueInteractiveBlock()
+              }
+              if (dispatch) setChoiceLineFormat(tr, $from.before(1))
+              return true
+            }
+
+            const group = interactive && empty && type === 'choiceGroup'
+              ? interactiveStructure(state.doc).groups.get(blockId)
+              : undefined
+            const draftJoin = group && !node.content.size && group.join === group.start + 1
+              ? interactiveStructure(state.doc).rows[group.join]
+              : undefined
+            if (interactive && empty && type === 'choiceGroup' && !draftJoin) return commands.continueInteractiveBlock()
+            const next = draftJoin ? 'transition' : TAB_CYCLE[type]
+            const target = next === 'sceneHeading' && (scoped || interactiveStructure(state.doc).depth[$from.index(0)]! > 0)
+              ? 'action'
+              : next
             if (!target) return false
 
             if (target === 'action') this.storage.wn = type
 
-            // 同上:无 blockId 的源块(粘贴/拖入)转换前补发。
-            const blockId = (node.attrs.blockId as string | null) ?? createId('block')
             const converted = chain()
               .command(({ tr, state }) => {
                 const pos = $from.before(1)
                 tr.setNodeMarkup(pos, state.schema.nodes[target], defaultAttrsForType(target, blockId))
+                if (draftJoin) {
+                  tr.delete(draftJoin.pos, draftJoin.pos + draftJoin.node.nodeSize)
+                  tr.setMeta(interactiveKey, { edit: true })
+                }
                 // A scene heading's raw text is the DERIVED rendering of its
                 // structured fields — converting the block away must not turn
                 // that rendering into plain text (unlike a cue, whose text IS

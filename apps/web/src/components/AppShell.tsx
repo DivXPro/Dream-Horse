@@ -156,6 +156,9 @@ export function AppShell({ onSelectDrama, stageLoadingTiming }: {
     !runtime || ('dramaId' in route && route.dramaId && route.dramaId !== runtime.dramaId)
   )
   const currentDrama = dramas.find((item) => item.id === dramaId)
+  const interactiveWriting = runtime?.medium === 'interactive' && (
+    route.name === 'script' || route.name === 'storyboard' || route.name === 'outline' || route.name === 'blueprint'
+  )
 
   const refreshDramas = useCallback(async () => {
     setCatalogLoading(true)
@@ -205,6 +208,10 @@ export function AppShell({ onSelectDrama, stageLoadingTiming }: {
     if (!id) return
     onSelectDrama?.(id)
     runtime?.selectDrama?.(id)
+    if (dramas.some((drama) => drama.id === id && drama.medium === 'interactive')) {
+      navigate({ name: 'script', dramaId: id })
+      return
+    }
     void getWritingEntry(id)
       .then((entry) => {
         navigate(entry === 'script'
@@ -222,7 +229,7 @@ export function AppShell({ onSelectDrama, stageLoadingTiming }: {
     setDramas((current) => [drama, ...current.filter((item) => item.id !== drama.id)])
     onSelectDrama?.(drama.id)
     runtime?.selectDrama?.(drama.id)
-    navigate({ name: 'start', dramaId: drama.id })
+    navigate({ name: drama.medium === 'interactive' ? 'script' : 'start', dramaId: drama.id })
   }
 
   const onDramaUpdated = (updated: DramaSummary) => {
@@ -347,9 +354,18 @@ export function AppShell({ onSelectDrama, stageLoadingTiming }: {
         ) : workspacePending ? (
           <p role="status" className="p-6 text-sm text-muted-foreground">{t('media.portal.loading')}</p>
         ) : (
-          <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
-            <header className="flex h-12 shrink-0 items-center border-b border-border bg-sidebar backdrop-blur-xl">
-              <div className="flex h-full w-64 shrink-0 items-center gap-1 border-r border-border px-3">
+          <div className={cn(
+            'flex min-w-0 flex-1 flex-col overflow-hidden',
+            interactiveWriting && 'max-xl:[--workspace-sidebar-width:13rem] max-lg:[--workspace-sidebar-width:10rem] max-md:[--workspace-sidebar-width:100%]',
+          )}>
+            <header className={cn(
+              'flex h-12 shrink-0 items-center border-b border-border bg-sidebar backdrop-blur-xl',
+              interactiveWriting && 'max-md:h-auto max-md:flex-col max-md:items-stretch',
+            )}>
+              <div data-testid="workspace-project-switcher" className={cn(
+                'flex h-full w-(--workspace-sidebar-width) shrink-0 items-center gap-1 border-r border-border px-3',
+                interactiveWriting && 'max-md:h-12 max-md:border-r-0 max-md:border-b',
+              )}>
                 <Button
                   variant="ghost"
                   size="icon-sm"
@@ -401,7 +417,10 @@ export function AppShell({ onSelectDrama, stageLoadingTiming }: {
               {route.name !== 'start' && (
                 <nav
                   aria-label={t('shell.nav.modules')}
-                  className="flex h-full min-w-0 flex-1 items-center gap-1 overflow-x-auto px-3 sm:px-5"
+                  className={cn(
+                    'flex h-full min-w-0 flex-1 items-center gap-1 overflow-x-auto px-3 sm:px-5',
+                    interactiveWriting && 'max-md:h-12 max-md:flex-none',
+                  )}
                 >
                   {moduleItems.map((item) => {
                     const active =

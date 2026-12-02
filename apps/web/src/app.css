@@ -143,6 +143,7 @@
     --chart-4: oklch(0.49 0.22 264);
     --chart-5: oklch(0.42 0.18 266);
     --app-sidebar-width: --spacing(14);
+    --workspace-sidebar-width: --spacing(64);
     --sidebar: #ffffff99;
     --sidebar-foreground: #21201c;
     --sidebar-primary: #21201c;
@@ -449,6 +450,30 @@ html.dark[data-accent-color] {
    the outline embedded inside ScriptEditor is hidden in this layout. */
 .dl-script-view .dl-script-editor .dl-outline {
   display: none;
+}
+
+.dl-script-view[data-playtest-open] .dl-script-editor:not(.dl-script-paged) .dl-paper {
+  width: min(100%, var(--dl-page-width, 816px));
+}
+
+.dl-script-view[data-playtest-open] .dl-script-editor:not(.dl-script-paged) .dl-paper .ProseMirror {
+  padding-left: min(var(--dl-page-margin-left, 96px), 13%);
+  padding-right: min(var(--dl-page-margin-right, 96px), 13%);
+  overflow-wrap: anywhere;
+}
+
+.dl-script-view[data-playtest-open] .dl-format-hollywood:not(.dl-script-paged) .dl-paper .ProseMirror {
+  padding-left: min(var(--dl-page-margin-left, 144px), 19%);
+}
+
+.dl-script-view[data-playtest-open] .dl-format-hollywood:not(.dl-script-paged) [data-block-type='character-cue'] {
+  padding-left: min(174px, 32%);
+  padding-right: min(164px, 31%);
+}
+
+.dl-script-view[data-playtest-open] .dl-format-hollywood:not(.dl-script-paged)
+  :is([data-block-type='dialogue'], [data-block-type='parenthetical']) {
+  padding-inline: min(90px, 17%);
 }
 
 /* Canvas order connectors: the dash pattern (2 10, set on the path) marches

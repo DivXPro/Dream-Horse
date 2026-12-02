@@ -1,0 +1,263 @@
+import { describe, expect, it } from 'vitest'
+import { createFilmPlayer } from '../src/index.js'
+import type { FilmEdge, FilmManifestV1, FilmNode, FilmPlayer } from '../src/index.js'
+
+const ref = (nodeId: string, flowId = 'lobby') => ({ flowId, nodeId })
+const node = (id: string, fields: Partial<FilmNode> = {}): FilmNode => ({ id, name: id, ...fields })
+const edge = (id: string, from: string, to: string, fields: Partial<FilmEdge> = {}): FilmEdge =>
+  ({ id, from: ref(from), to: ref(to), kind: 'continue', label: id, order: 0, ...fields })
+const manifest = (nodes: FilmNode[], edges: FilmEdge[] = []): FilmManifestV1 => ({
+  schemaVersion: 1,
+  entry: ref(nodes[0]!.id),
+  variables: [{ id: 'hasKey', name: 'Has key', type: 'boolean', initial: false }],
+  flows: [{ id: 'lobby', name: 'Lobby', nodes, edges, variables: [] }],
+})
+const hasKey = { mode: 'all', checks: [{ variableId: 'hasKey', operator: 'eq', value: true }] } as const
+const getKey = { variableId: 'hasKey', operation: 'set', value: true } as const
+const choose = (player: FilmPlayer, edgeId: string) => player.choose(edgeId, player.view().visitToken!)
+const choices = (player: FilmPlayer) => player.view().options.map(({ id }) => id)
+
+function corridorManifest() {
+  const hall = ref('hall', 'building')
+  const film = manifest([
+    node('intro', { media: { kind: 'video', ref: 'intro-video' }, choiceWindow: { openAtMs: 500, closeAtMs: 2500 } }),
+    node('took-key'),
+    node('walked'),
+  ], [
+    edge('default', 'intro', 'walked'),
+    edge('take-key', 'intro', 'took-key', { kind: 'choice', effects: [getKey] }),
+    edge('walk-away', 'intro', 'walked', { kind: 'choice' }),
+    edge('join-with-key', 'took-key', 'hall', { to: hall }),
+    edge('join-without-key', 'walked', 'hall', { to: hall }),
+  ])
+  film.flows.push({
+    id: hall.flowId,
+    name: 'Building',
+    variables: [],
+    nodes: [
+      node('hall', { media: { kind: 'video', ref: 'hall-video' } }),
+      node('locker', { media: { kind: 'video', ref: 'locker-video' }, ending: 'Opened' }),
+      node('exit', { ending: 'Left' }),
+    ],
+    edges: [
+      edge('open', 'hall', 'locker', { from: hall, to: ref('locker', hall.flowId), kind: 'choice', rule: { ...hasKey, checks: [...hasKey.checks] } }),
+      edge('leave', 'hall', 'exit', { from: hall, to: ref('exit', hall.flowId), kind: 'choice' }),
+    ],
+  })
+  return film
+}
+
+describe('createFilmPlayer', () => {
+  it('commits only the first valid in-video choice at the end and keeps its effects across the merge', () => {
+    const player = createFilmPlayer(corridorManifest())
+    const ticket = player.view().pendingMedia!
+    expect(player.chooseMedia('take-key', ticket, 499)).toBe(false)
+    expect(player.chooseMedia('take-key', ticket, 2500)).toBe(false)
+    expect(player.chooseMedia('take-key', ticket, 500)).toBe(true)
+    expect(player.chooseMedia('walk-away', ticket, 600)).toBe(false)
+    expect(player.view()).toMatchObject({ current: ref('intro'), globalValues: { hasKey: false }, pendingChoice: { id: 'take-key' } })
+    expect(player.completeMedia(ticket)).toBe(true)
+    expect(player.completeMedia(ticket)).toBe(false)
+    expect(player.view()).toMatchObject({ current: ref('hall', 'building'), globalValues: { hasKey: true } })
+    expect(player.view().trail.map(({ ref }) => ref.nodeId)).toEqual(['intro', 'took-key', 'hall'])
+    expect(choices(player)).toEqual([])
+    expect(player.completeMedia(player.view().pendingMedia!)).toBe(true)
+    expect(choices(player)).toEqual(['leave', 'open'])
+    expect(choose(player, 'open')).toBe(true)
+    expect(player.view().ending).toBeUndefined()
+    expect(player.completeMedia(player.view().pendingMedia!)).toBe(true)
+    expect(player.view().ending).toBe('Opened')
+  })
+
+  it('follows the fallback when nobody selects a choice', () => {
+    const player = createFilmPlayer(corridorManifest())
+    expect(player.completeMedia(player.view().pendingMedia!)).toBe(true)
+    expect(player.view().trail.map(({ ref }) => ref.nodeId)).toEqual(['intro', 'walked', 'hall'])
+    expect(player.completeMedia(player.view().pendingMedia!)).toBe(true)
+    expect(choices(player)).toEqual(['leave'])
+  })
+
+  it('reopens on seek, ignores invalid timestamps, and gives matching continuations priority', () => {
+    const film = corridorManifest()
+    const rule: FilmEdge['rule'] = { mode: 'all', checks: [{ variableId: 'hasKey', operator: 'eq', value: false }] }
+    film.flows[0]!.edges.push(edge('matched', 'intro', 'took-key', { order: 3, rule }))
+    film.flows[0]!.edges.push(edge('later', 'intro', 'walked', { order: 4, rule }))
+    const player = createFilmPlayer(film)
+    const ticket = player.view().pendingMedia!
+    expect(player.updateMediaTime(ticket, 500)).toBe(true)
+    expect(choices(player)).toEqual(['take-key', 'walk-away'])
+    for (const invalid of [-1, NaN, Infinity]) {
+      expect(player.updateMediaTime(ticket, invalid)).toBe(false)
+      expect(player.chooseMedia('take-key', ticket, invalid)).toBe(false)
+    }
+    expect(choices(player)).toEqual(['take-key', 'walk-away'])
+    expect(player.updateMediaTime(ticket, 2500)).toBe(true)
+    expect(choices(player)).toEqual([])
+    expect(player.updateMediaTime(ticket, 1500)).toBe(true)
+    expect(player.completeMedia(ticket)).toBe(true)
+    expect(player.view().trail[1]?.edgeId).toBe('matched')
+  })
+
+  it('keeps a locked choice when seeking and diagnoses a timed node without a route', () => {
+    const film = corridorManifest()
+    film.flows[0]!.edges = film.flows[0]!.edges.filter(({ id }) => id !== 'default')
+    const chosen = createFilmPlayer(film)
+    const ticket = chosen.view().pendingMedia!
+    expect(chosen.chooseMedia('take-key', ticket, 600)).toBe(true)
+    expect(chosen.updateMediaTime(ticket, 100)).toBe(false)
+    expect(chosen.view().pendingChoice?.id).toBe('take-key')
+    expect(chosen.completeMedia(ticket)).toBe(true)
+    expect(chosen.view().trail[1]?.edgeId).toBe('take-key')
+    const skipped = createFilmPlayer(film)
+    expect(skipped.completeMedia(skipped.view().pendingMedia!)).toBe(true)
+    expect(skipped.view().diagnostic).toEqual({ code: 'noAvailableExit', source: ref('intro') })
+  })
+
+  it('starts a fresh trial with declared variables and applies the starting node effects', () => {
+    const film = corridorManifest()
+    film.flows[0]!.nodes[0]!.effects = [getKey]
+    film.variables.push({ id: 'visits', name: 'Visits', type: 'integer', initial: 0 })
+    film.flows[1]!.nodes[0]!.effects = [{ variableId: 'visits', operation: 'add', value: 1 }]
+    const player = createFilmPlayer(film, { startAt: ref('hall', 'building') })
+    expect(player.view()).toMatchObject({ current: ref('hall', 'building'), globalValues: { hasKey: false, visits: 1 } })
+    expect(player.view().trail).toHaveLength(1)
+    expect(player.completeMedia(player.view().pendingMedia!)).toBe(true)
+    expect(choices(player)).toEqual(['leave'])
+    expect(film.entry).toEqual(ref('intro'))
+    expect(createFilmPlayer(film).view().globalValues.hasKey).toBe(true)
+    expect(createFilmPlayer(film, { startAt: ref('absent') }).view().diagnostic)
+      .toEqual({ code: 'missingEntry', target: ref('absent') })
+  })
+
+  it('ignores events from another run or a previous visit to the same media', () => {
+    const film = corridorManifest()
+    film.flows[0]!.edges[0]!.to = ref('intro')
+    film.flows[0]!.nodes[0]!.choiceWindow = { openAtMs: 0 }
+    const player = createFilmPlayer(film)
+    const first = player.view().pendingMedia!
+    const restarted = createFilmPlayer(film)
+    expect(restarted.completeMedia(first)).toBe(false)
+    expect(player.completeMedia({ ...first, mediaRef: 'other-media' })).toBe(false)
+    expect(player.completeMedia(first)).toBe(true)
+    expect(player.view().pendingMedia?.visit).toBe(2)
+    expect(player.completeMedia(first)).toBe(false)
+    expect(player.updateMediaTime(first, 5000)).toBe(false)
+    expect(player.chooseMedia('take-key', first, 5000)).toBe(false)
+    expect(player.updateMediaTime(player.view().pendingMedia!, 5000)).toBe(true)
+    expect(choose(player, 'take-key')).toBe(false)
+  })
+
+  it('shows eligible choices after a legacy video and rejects stale text choice tokens', () => {
+    const film = manifest([node('loop', { media: { kind: 'video', ref: 'clip' } })], [
+      edge('again', 'loop', 'loop', { kind: 'choice' }),
+    ])
+    const player = createFilmPlayer(film)
+    const first = player.view().pendingMedia!
+    expect(choices(player)).toEqual([])
+    expect(player.completeMedia(first)).toBe(true)
+    expect(choose(player, 'again')).toBe(true)
+    expect(player.completeMedia(player.view().pendingMedia!)).toBe(true)
+    expect(player.choose('again', first)).toBe(false)
+    expect(player.choose('again', createFilmPlayer(film).view().visitToken!)).toBe(false)
+    expect(choices(player)).toEqual(['again'])
+  })
+
+  it('applies entry effects and orders visible options by order and ID ahead of any automatic exit', () => {
+    const film = manifest([node('start', { effects: [getKey] }), node('finish', { ending: 'Done' })], [
+      edge('default', 'start', 'finish'),
+      edge('second', 'start', 'finish', { kind: 'choice', order: 1 }),
+      edge('last', 'start', 'finish', { kind: 'choice', order: 2 }),
+      edge('first', 'start', 'finish', { kind: 'choice', order: 1, rule: { ...hasKey, checks: [...hasKey.checks] } }),
+      edge('empty-any', 'start', 'finish', { kind: 'choice', rule: { mode: 'any', checks: [] } }),
+      edge('missing-variable', 'start', 'finish', {
+        kind: 'choice', rule: { mode: 'any', checks: [{ variableId: 'missing', operator: 'ne', value: true }] },
+      }),
+    ])
+    const player = createFilmPlayer(film)
+    expect(choices(player)).toEqual(['first', 'second', 'last'])
+    expect(choose(player, 'default')).toBe(false)
+    expect(choose(player, 'first')).toBe(true)
+    expect(player.view().ending).toBe('Done')
+  })
+
+  it('keeps local values on return and applies cross-flow effects to the source scope', () => {
+    const counter = (value: number) => ({ variableId: 'visits', operation: 'add', value }) as const
+    const film = manifest([node('start', { effects: [counter(1)] })], [
+      edge('cross', 'start', 'arrival', {
+        kind: 'choice', to: ref('arrival', 'deck'),
+        effects: [counter(2), { variableId: 'deckOnly', operation: 'set', value: true }],
+      }),
+    ])
+    film.flows[0]!.variables.push({ id: 'visits', name: 'Visits', type: 'integer', initial: 0 })
+    film.flows.push({
+      id: 'deck', name: 'Deck', nodes: [node('arrival', { effects: [counter(-1)] })],
+      variables: [
+        { id: 'visits', name: 'Visits', type: 'integer', initial: 10 },
+        { id: 'deckOnly', name: 'Deck only', type: 'boolean', initial: false },
+      ],
+      edges: [edge('return', 'arrival', 'start', { from: ref('arrival', 'deck'), kind: 'choice' })],
+    })
+    const player = createFilmPlayer(film)
+    expect(choose(player, 'cross')).toBe(true)
+    expect(player.view().flowValues).toEqual({ visits: 9, deckOnly: false })
+    expect(choose(player, 'return')).toBe(true)
+    expect(player.view().flowValues).toEqual({ visits: 4 })
+  })
+
+  it('detaches its input and returned snapshots from the active run', () => {
+    const film = manifest([node('start'), node('end', { ending: 'Ashore' })], [
+      edge('board', 'start', 'end', { kind: 'choice' }),
+    ])
+    const player = createFilmPlayer(film)
+    const first = player.view()
+    film.flows[0]!.nodes[1]!.ending = 'Edited ending'
+    film.flows[0]!.edges[0]!.label = 'Edited label'
+    first.options[0]!.to.nodeId = 'broken'
+    first.trail[0]!.ref.nodeId = 'edited'
+    expect(player.view().options[0]?.label).toBe('board')
+    expect(choose(player, 'board')).toBe(true)
+    expect(player.view().ending).toBe('Ashore')
+    expect(player.view().trail.map(({ ref }) => ref.nodeId)).toEqual(['start', 'end'])
+    expect(first.trail).toHaveLength(1)
+    const restarted = createFilmPlayer(film)
+    expect(choose(restarted, 'board')).toBe(true)
+    expect(restarted.view().ending).toBe('Edited ending')
+  })
+
+  it('diagnoses missing entry, a pending video with no media reference, and an exhausted exit', () => {
+    const film = manifest([node('start')])
+    expect(createFilmPlayer({ ...film, entry: undefined }).view().diagnostic).toEqual({ code: 'missingEntry' })
+    expect(createFilmPlayer(film).view().diagnostic).toEqual({ code: 'noAvailableExit', source: ref('start') })
+    film.flows[0]!.nodes[0]!.media = { kind: 'video' }
+    const player = createFilmPlayer(film)
+    expect(player.view().diagnostic).toEqual({ code: 'missingMediaAsset', source: ref('start') })
+    expect(player.completeMedia(player.view().pendingMedia!)).toBe(false)
+  })
+
+  it.each(['choice', 'continue'] as const)('diagnoses a dangling %s without committing its effects', (kind) => {
+    const film = manifest([node('start')], [edge('broken', 'start', 'missing', { kind, effects: [getKey] })])
+    const player = createFilmPlayer(film)
+    if (kind === 'choice') expect(choose(player, 'broken')).toBe(true)
+    expect(player.view()).toMatchObject({
+      current: ref('start'), options: [], globalValues: { hasKey: false },
+      diagnostic: { code: 'missingTarget', source: ref('start'), target: ref('missing'), edgeId: 'broken' },
+    })
+  })
+
+  it('halts a continuous automatic loop after 100 transitions', () => {
+    const player = createFilmPlayer(manifest([node('loop')], [edge('again', 'loop', 'loop')]))
+    expect(player.view().trail).toHaveLength(101)
+    expect(player.view().diagnostic).toEqual({ code: 'automaticStepLimit', source: ref('loop') })
+  })
+
+  it.each([
+    ['eq', 2, true], ['ne', 2, false], ['gt', 1, true],
+    ['gte', 2, true], ['lt', 3, true], ['lte', 1, false],
+  ] as const)('evaluates the %s integer guard', (operator, value, active) => {
+    const film = manifest([node('start'), node('end')], [
+      edge('gate', 'start', 'end', { kind: 'choice', rule: { mode: 'all', checks: [{ variableId: 'score', operator, value }] } }),
+    ])
+    film.flows[0]!.variables.push({ id: 'score', name: 'Score', type: 'integer', initial: 2 })
+    expect(choices(createFilmPlayer(film))).toEqual(active ? ['gate'] : [])
+  })
+})

@@ -8,6 +8,7 @@ import type { ScriptFormat } from '@dreamloom/script-core'
 import { computePageBreaks } from './paginate.js'
 import { PAGINATION_CONFIGS } from './pagination-config.js'
 import type { PaginationConfig } from './pagination-config.js'
+import { interactiveKey, interactiveStructure } from '../extensions/interactive-structure.js'
 
 export const scriptPaginationPluginKey = new PluginKey<PaginationPluginState>('scriptPagination')
 
@@ -127,21 +128,16 @@ function measureBlocks(view: EditorView, cache: Map<PMNode, number>): number[] {
     const dom = view.nodeDOM(pos)
     blocks.push({ node, dom: dom instanceof HTMLElement ? dom : null })
   })
-  const heights = blocks.map(({ node, dom }, index) => {
-    const cached = cache.get(node)
-    if (cached !== undefined) return cached // 节点引用未变:复用缓存,不重测
-    if (!dom) return 0
-    const next = blocks[index + 1]
-    let height: number
-    if (next?.dom) {
-      height = next.dom.offsetTop - dom.offsetTop - gapFootprintBetween(dom, next.dom)
-    } else {
-      // 最后一块(或后继无 DOM):offsetHeight + marginBottom。
-      height = dom.offsetHeight + computedMargin(dom, 'marginBottom')
-    }
-    cache.set(node, height)
-    return height
-  })
+  const heights = new Array<number>(blocks.length).fill(0)
+  let next: HTMLElement | null = null
+  for (let index = blocks.length - 1; index >= 0; index -= 1) {
+    const { node, dom } = blocks[index]!
+    if (!dom || dom.classList.contains('dl-branch-hidden')) continue
+    heights[index] = cache.get(node) ?? (next
+      ? next.offsetTop - dom.offsetTop - gapFootprintBetween(dom, next)
+      : dom.offsetHeight + computedMargin(dom, 'marginBottom'))
+    next = dom
+  }
   // 只保留当前文档的节点, prune 已删除块的缓存项。
   cache.clear()
   blocks.forEach(({ node }, index) => cache.set(node, heights[index] ?? 0))
@@ -226,9 +222,13 @@ export function ScriptPagination(format: ScriptFormat) {
           // refresh 事务(事务不再改 doc,循环有界)。
           view() {
             let timer: ReturnType<typeof setTimeout> | undefined
-            const schedule = (view: EditorView) => {
+            const schedule = (view: EditorView, previous: EditorState) => {
               // 普通模式零开销:不测量、不 dispatch。
               if (!storage.enabled) return
+              if (
+                interactiveKey.getState(view.state) !== interactiveKey.getState(previous) &&
+                (interactiveStructure(view.state.doc).groups.size || interactiveStructure(previous.doc).groups.size)
+              ) storage.heightCache.clear()
               clearTimeout(timer)
               timer = setTimeout(() => {
                 // A timer armed just before disable must not fire a residual

@@ -5,7 +5,10 @@ import type { zhCN } from './zh-CN.js'
  * `typeof zhCN` constraint); zh-CN remains the fallback for any key a future
  * edit adds here only on one side.
  */
-export const ja: typeof zhCN = {
+export const ja: Omit<typeof zhCN, 'interaction'> = {
+  playtest: {
+    viewGroup: '試遊で見る',
+  },
   blockType: {
     sceneHeading: 'シーン見出し',
     characterCue: 'キャラクター',

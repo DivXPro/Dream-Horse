@@ -1,7 +1,7 @@
 import '@testing-library/jest-dom/vitest'
 import { beforeEach, describe, expect, test } from 'vitest'
 import { act, renderHook } from '@testing-library/react'
-import { useHashRoute, dramaIdFromHash } from './router.js'
+import { buildHash, dramaIdFromHash, parseHash, useHashRoute } from './router.js'
 
 const WS = 'script_abc'
 
@@ -129,6 +129,61 @@ describe('drama module routes', () => {
     const { result } = renderHook(() => useHashRoute())
     expect(result.current.route).toEqual({ name: 'worldbuilding', dramaId: WS })
     expect(location.hash).toBe(`#/dramas/${WS}/worldbuilding`)
+  })
+})
+
+describe('interactive storyboard routes', () => {
+  const nodeRef = { flowId: 'warehouse / night', nodeId: 'door?+1' }
+
+  test('builds a node storyboard link that can be opened directly', () => {
+    const hash = '#/dramas/film%20game/storyboard?flow=warehouse+%2F+night&node=door%3F%2B1'
+    const route = { name: 'storyboard', dramaId: 'film game', nodeRef } as const
+    expect(buildHash(route)).toBe(hash)
+    expect(parseHash(hash)).toEqual(route)
+    expect(dramaIdFromHash(hash)).toBe('film game')
+  })
+
+  test('round-trips the storyboard tab with the selected video node', () => {
+    const route = { name: 'storyboard', dramaId: WS, nodeRef, tab: 'table' } as const
+    const hash = `#/dramas/${WS}/storyboard?flow=warehouse+%2F+night&node=door%3F%2B1&tab=table`
+    expect(buildHash(route)).toBe(hash)
+    expect(parseHash(hash)).toEqual(route)
+  })
+
+  test('returns to the same flow and node in the script workspace', () => {
+    location.hash = `#/dramas/${WS}/storyboard?flow=warehouse&node=door`
+    const { result } = renderHook(() => useHashRoute())
+    const route = result.current.route
+    const nodeRef = route.name === 'storyboard' ? route.nodeRef : undefined
+    if (!nodeRef) throw new Error('Expected a node storyboard route')
+    act(() => result.current.navigate({ name: 'script', nodeRef }))
+    expect(location.hash).toBe(`#/dramas/${WS}/script?flow=warehouse&node=door`)
+    expect(parseHash(location.hash)).toEqual({
+      name: 'script',
+      dramaId: WS,
+      nodeRef: { flowId: 'warehouse', nodeId: 'door' },
+    })
+  })
+
+  test('keeps episode-scoped storyboard links independent of node selection', () => {
+    const route = {
+      name: 'storyboard',
+      dramaId: WS,
+      episodeId: 'episode_001',
+      tab: 'canvas',
+      sceneId: 'scene_001',
+    } as const
+    expect(buildHash(route)).toBe(`#/dramas/${WS}/storyboard/episode_001/canvas/scene_001`)
+    expect(parseHash(`${buildHash(route)}?flow=warehouse&node=door`)).toEqual(route)
+  })
+
+  test('ignores incomplete node references and preserves script scene links', () => {
+    expect(parseHash(`#/dramas/${WS}/storyboard?flow=warehouse`)).toEqual({
+      name: 'storyboard', dramaId: WS, tab: 'board',
+    })
+    expect(parseHash(`#/dramas/${WS}/script?node=door&scene=scene_001&view=paged`)).toEqual({
+      name: 'script', dramaId: WS, sceneId: 'scene_001', view: 'paged',
+    })
   })
 })
 

@@ -222,10 +222,10 @@ test('Stage editor: models, materials, native playback, persistence, publish and
   await page.goto('/#/stage')
   await expect(page).toHaveURL(/#\/stage$/)
   await page.getByRole('button', { name: `导入场景 ${sceneName}`, exact: true }).click()
-  await page.getByLabel('目标剧目').click()
+  await page.getByLabel('目标项目').click()
   await page.getByRole('option', { name: secondDramaName, exact: true }).click()
   await page.getByRole('button', { name: '导入', exact: true }).click()
-  await expect(page.getByText(`已将「${sceneName}」导入所选剧目`)).toBeVisible()
+  await expect(page.getByText(`已将「${sceneName}」导入所选项目`)).toBeVisible()
 
   await page.goto(`/#/dramas/${secondDrama.id}/stage`)
   await page.getByRole('button', { name: `打开场景 ${sceneName}`, exact: true }).click()

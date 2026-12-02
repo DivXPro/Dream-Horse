@@ -3,7 +3,7 @@ import type { ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import type { Editor } from '@tiptap/core'
 import type { Transaction } from '@tiptap/pm/state'
-import { CardsThree, Check, FilmSlate as Clapperboard, FilmScript, ClipboardText as ClipboardPen, Info, CircleNotch as LoaderCircle, ArrowsClockwise as RefreshCw, Scroll as ScrollText, ShareNetwork as Share2, TreeStructure, ArrowUUpLeft as Undo2, X } from '@phosphor-icons/react'
+import { CardsThree, Check, FilmSlate as Clapperboard, FilmScript, ClipboardText as ClipboardPen, Info, CircleNotch as LoaderCircle, Play, ArrowsClockwise as RefreshCw, Scroll as ScrollText, ShareNetwork as Share2, TreeStructure, ArrowUUpLeft as Undo2, X } from '@phosphor-icons/react'
 import { toast } from 'sonner'
 import {
   ScriptEditor,
@@ -28,7 +28,7 @@ import {
   setPreferredFormat,
   updateBlockTextRange,
 } from '@dreamloom/script-core'
-import type { BlockId, EpisodeId, SceneId, ScriptFormat } from '@dreamloom/script-core'
+import type { BlockId, DramaMedium, EpisodeId, SceneId, ScriptBlockLocation, ScriptFormat } from '@dreamloom/script-core'
 import { Button } from '@/components/ui/button'
 import { IconSwap } from '@/components/ui/icon-swap'
 import { SegmentedTabs } from '@/components/SegmentedTabs'
@@ -39,6 +39,7 @@ import { useTranslation } from '../i18n/index.js'
 import { EpisodeSwitcher } from '../components/EpisodeSwitcher.js'
 import { ScriptHistoryPanel } from '../components/ScriptHistoryPanel.js'
 import { ScriptInfoPanel } from '../components/ScriptInfoPanel.js'
+import { ScriptPlaytestPanel } from '../components/ScriptPlaytestPanel.js'
 import {
   useHistoricalPreview,
   useHistoryBatches,
@@ -63,14 +64,17 @@ import { SelectionPromptComposer } from './SelectionPromptComposer.js'
 import { clearSelectionRequest, useSelectionRequest } from './selection-request.js'
 import type { SelectionRequestTarget } from './selection-request.js'
 import { buildRewriteContext } from './script-rewrite-context.js'
+import { useScriptPlaytest } from './useScriptPlaytest.js'
 import { StoryboardPage } from './StoryboardPage.js'
+import { InteractiveProjectView } from './InteractiveProjectView.js'
+import { InteractiveStoryboardView } from '../interactive/InteractiveStoryboardView.js'
 import { SeriesOutlineView } from './SeriesOutlineView.js'
 import { FilmBlueprintView } from './FilmBlueprintView.js'
 import { deleteEpisodeOutline } from '../outline/api.js'
 import { setWritingEntry } from '../dramas/api.js'
 
 /** 写作/分镜子导航;label 经 t() 取值,跟随界面语言。 */
-function useSubNav(medium: 'film' | 'series') {
+function useSubNav(medium: DramaMedium) {
   const { t } = useTranslation()
   const structure = medium === 'film'
     ? { key: 'blueprint' as const, label: t('script.view.blueprint'), icon: FilmScript }
@@ -82,14 +86,14 @@ function useSubNav(medium: 'film' | 'series') {
   ] as const
 }
 
-/** 右侧面板的 tab:信息 / 便签 / 历史版本。 */
-type ScriptPanelTab = 'info' | 'notes' | 'history'
+type ScriptPanelTab = 'info' | 'notes' | 'history' | 'playtest'
 
 /** 每个 tab 的图标;展开时统一切成 X。 */
 const PANEL_TAB_ICON: Record<ScriptPanelTab, ReactNode> = {
   info: <Info />,
   notes: <ClipboardPen />,
   history: <CardsThree />,
+  playtest: <Play />,
 }
 
 /** Notion-like diff swatches used by the historical version preview. */
@@ -236,21 +240,56 @@ function RewriteGate({
  * read-only); reverting is not part of this tab.
  */
 export function ScriptView() {
+  const { session, medium } = useAppRuntime()
+  const { route } = useHashRoute()
+  if (medium === 'interactive' && session.getInteractiveProject()) {
+    return route.name === 'storyboard'
+      ? <InteractiveStoryboardView nodeRef={route.nodeRef} sceneId={route.sceneId} tab={route.tab} />
+      : <InteractiveProjectView key={session.dramaId} />
+  }
+  return <LegacyScriptView />
+}
+
+function LegacyScriptView() {
   const { session, entityStore, agent, history, medium = 'series' } = useAppRuntime()
   const { route, navigate } = useHashRoute()
   const { t, i18n } = useTranslation()
+  const interactive = medium === 'interactive'
   const subNav = useSubNav(medium)
-  const subView = route.name === 'storyboard'
+  const subView = !interactive && route.name === 'storyboard'
     ? 'storyboard'
-    : route.name === 'outline'
+    : !interactive && route.name === 'outline'
       ? 'outline'
-      : route.name === 'blueprint'
+      : !interactive && route.name === 'blueprint'
         ? 'blueprint'
         : 'script'
+  useEffect(() => {
+    if (!interactive || (route.name === 'script' && !route.episodeId)) return
+    navigate({
+      name: 'script',
+      ...(route.name === 'script' && route.sceneId ? { sceneId: route.sceneId } : {}),
+      ...(route.name === 'script' && route.view ? { view: route.view } : {}),
+    })
+  }, [interactive, route, navigate])
   const [format, setFormat] = useState<ScriptFormat>(() => session.getPreferredFormat())
   const [editor, setEditor] = useState<Editor | null>(null)
   const [panelOpen, setPanelOpen] = useState(false)
   const [activeTab, setActiveTab] = useState<ScriptPanelTab>('info')
+  const [playtestStarted, setPlaytestStarted] = useState(false)
+  const [playtestGroup, setPlaytestGroup] = useState<{ session: typeof session; source: ScriptBlockLocation } | null>(null)
+  const playtest = useScriptPlaytest(session, playtestStarted)
+  const locateBlockRef = useRef<((source: ScriptBlockLocation) => void) | null>(null)
+  const viewGroupInPlaytest = useCallback((source: ScriptBlockLocation) => {
+    setPlaytestStarted(true)
+    setPlaytestGroup({ session, source: { ...source } })
+    setActiveTab('playtest')
+    setPanelOpen(true)
+  }, [session])
+  const locatePlaytestSource = useCallback((source: ScriptBlockLocation) => {
+    if (!session.getEpisodeIds().includes(source.episodeId)) return
+    const matches = session.getEpisodeBlocks(source.episodeId).filter(({ blockId }) => blockId === source.blockId)
+    if (matches.length === 1) locateBlockRef.current?.(source)
+  }, [session])
   const [infoPanelSlot, setInfoPanelSlot] = useState<HTMLElement | null>(null)
   useEffect(() => {
     setInfoPanelSlot(document.querySelector<HTMLElement>('[data-info-panel-slot]'))
@@ -269,14 +308,14 @@ export function ScriptView() {
   const episodeId = useMemo(() => {
     const ids = session.getEpisodeIds()
     const requested =
-      route.name === 'script' || route.name === 'storyboard' || route.name === 'outline'
+      !interactive && (route.name === 'script' || route.name === 'storyboard' || route.name === 'outline')
         ? route.episodeId
         : undefined
     return (requested && (ids as string[]).includes(requested)
       ? requested
       : ids[0]) as EpisodeId
     // episodeVersion invalidates the id list after episode create/delete.
-  }, [session, route, episodeVersion])
+  }, [session, route, episodeVersion, interactive])
   // ScriptEditor assigns editorRef.current inside an effect; a state-backed ref
   // turns that assignment into a re-render so the sidebar outline mounts once
   // the editor instance exists.
@@ -330,7 +369,7 @@ export function ScriptView() {
     }
     if (target.episodeId !== episodeId) {
       // 目标集已经不存在(卡片来自被删掉的集):没有能落地的文档,直接放手。
-      if (!(session.getEpisodeIds() as string[]).includes(target.episodeId)) {
+      if (interactive || !(session.getEpisodeIds() as string[]).includes(target.episodeId)) {
         clearSelectionRequest()
         return
       }
@@ -348,7 +387,7 @@ export function ScriptView() {
     // 卡片也可能是在分镜子视图里点的:选区只存在于剧本编辑器,先回写作视图,
     // 请求留着等编辑器重新挂载后再消费。
     if (route.name !== 'script') {
-      navigate({ name: 'script', episodeId: target.episodeId })
+      navigate({ name: 'script', ...(interactive ? {} : { episodeId: target.episodeId }) })
       return
     }
     if (!editor) return
@@ -375,7 +414,7 @@ export function ScriptView() {
       settled = true
       editor.off('update', retry)
     }
-  }, [selectionRequest, editor, episodeId, route, navigate, session])
+  }, [selectionRequest, editor, episodeId, route, navigate, session, interactive])
 
   // 字数: plain text-length sum over the episode blocks. Piggybacks on the
   // projection memo so it recomputes whenever the session changes.
@@ -926,7 +965,7 @@ export function ScriptView() {
   const changePaged = (next: boolean) => {
     navigate({
       name: 'script',
-      episodeId,
+      ...(interactive ? {} : { episodeId }),
       ...(route.name === 'script' && route.sceneId ? { sceneId: route.sceneId } : {}),
       ...(next ? { view: 'paged' as const } : {}),
     })
@@ -948,6 +987,15 @@ export function ScriptView() {
         <h2 className="text-sm font-medium">{t('script.view.notes')}</h2>
         <p className="mt-2 text-xs text-muted-foreground">{t('script.view.notesComing')}</p>
       </div>
+    ) : activeTab === 'playtest' ? (
+      <ScriptPlaytestPanel
+        playtest={playtest}
+        dictionary={entityStore}
+        omittedText={session.getFormatConfig().omittedText}
+        visible={panelOpen}
+        groupRequest={playtestGroup?.session === session ? playtestGroup.source : null}
+        onLocate={locatePlaytestSource}
+      />
     ) : (
       <ScriptHistoryPanel
         batches={historyBatches.batches}
@@ -976,7 +1024,9 @@ export function ScriptView() {
       ? t('script.view.info')
       : kind === 'notes'
         ? t('script.view.notes')
-        : t('script.history.tab')
+        : kind === 'playtest'
+          ? t('script.playtest.title')
+          : t('script.history.tab')
 
   const panelAction = (kind: ScriptPanelTab) => {
     const label = tabLabel(kind)
@@ -986,7 +1036,7 @@ export function ScriptView() {
       <Button
         key={kind}
         type="button"
-        size="icon-sm"
+        size={kind === 'playtest' ? 'sm' : 'icon-sm'}
         variant="ghost"
         aria-label={actionLabel}
         aria-expanded={expanded}
@@ -994,6 +1044,10 @@ export function ScriptView() {
         title={actionLabel}
         data-testid={`script-right-action-${kind}`}
         onClick={() => {
+          if (kind === 'playtest' && !expanded) {
+            setPlaytestStarted(true)
+            setPlaytestGroup(null)
+          }
           setActiveTab(kind)
           setPanelOpen((open) => (activeTab === kind ? !open : true))
         }}
@@ -1004,15 +1058,17 @@ export function ScriptView() {
           iconA={PANEL_TAB_ICON[kind]}
           iconB={<X />}
         />
+        {kind === 'playtest' && label}
       </Button>
     )
   }
 
+  const panelWidth = activeTab === 'playtest' ? 'w-[min(22rem,45vw)]' : 'w-70'
   const rightPanel: ReactNode = subView === 'script' ? (
     <div
       className={cn(
         'relative h-full shrink-0 transition-[width] ease-in-out motion-reduce:transition-none',
-        panelOpen ? 'w-70 duration-400' : 'w-0 duration-350',
+        panelOpen ? `${panelWidth} duration-400` : 'w-0 duration-350',
       )}
       data-testid="script-right-panel-shell"
     >
@@ -1024,7 +1080,8 @@ export function ScriptView() {
         data-state={panelOpen ? 'open' : 'closed'}
         data-testid="script-right-panel"
         className={cn(
-          'absolute inset-y-0 right-0 flex w-70 flex-col border-l border-border bg-sidebar pt-20 backdrop-blur-xl transition-transform motion-reduce:transition-none',
+          'absolute inset-y-0 right-0 flex flex-col border-l border-border bg-sidebar pt-20 backdrop-blur-xl transition-transform motion-reduce:transition-none',
+          panelWidth,
           panelOpen
             ? 'translate-x-0 duration-400 [transition-timing-function:cubic-bezier(0.22,1.18,0.36,1)]'
             : 'translate-x-full duration-350 ease-in-out',
@@ -1055,14 +1112,19 @@ export function ScriptView() {
         {panelAction('info')}
         {panelAction('notes')}
         {panelAction('history')}
+        {panelAction('playtest')}
       </nav>
     </div>
   ) : null
 
   return (
-    <div className="dl-script-view flex h-full" data-testid="script-view">
-      <aside className="flex w-64 shrink-0 flex-col border-r border-border bg-sidebar backdrop-blur-xl">
-        <nav aria-label={t('script.view.writingMode')} className="shrink-0 px-2 pt-2" data-testid="script-subnav">
+    <div
+      className="dl-script-view flex h-full"
+      data-testid="script-view"
+      data-playtest-open={(panelOpen && activeTab === 'playtest') || undefined}
+    >
+      <aside className="flex w-(--workspace-sidebar-width) shrink-0 flex-col border-r border-border bg-sidebar backdrop-blur-xl">
+        {!interactive && <nav aria-label={t('script.view.writingMode')} className="shrink-0 px-2 pt-2" data-testid="script-subnav">
           <SegmentedTabs
             compact
             listClassName="w-full min-w-0"
@@ -1085,7 +1147,7 @@ export function ScriptView() {
               )
             }}
           />
-        </nav>
+        </nav>}
         {medium === 'series' ? (
           <EpisodeSwitcher
             episodeId={episodeId}
@@ -1094,14 +1156,14 @@ export function ScriptView() {
               void deleteEpisodeOutline(session.dramaId, id).catch(() => {})
             }}
           />
-        ) : (
+        ) : medium === 'film' ? (
           <div className="border-b border-border px-3 py-3">
             <p className="text-xs font-medium tracking-[0.14em] text-muted-foreground uppercase">
               {t('script.view.filmScope')}
             </p>
             <p className="mt-1 text-sm">{t('script.view.filmScopeHint')}</p>
           </div>
-        )}
+        ) : null}
         {(subView === 'script' || subView === 'storyboard') && (
           <div className="flex min-h-0 flex-1 flex-col px-2 py-2" data-testid="script-outline-sidebar">
             <h2 className="px-0.5 pb-3 text-sm font-medium text-muted-foreground">{t('script.view.scenesHeading')}</h2>
@@ -1253,10 +1315,20 @@ export function ScriptView() {
                   session={session}
                   episodeId={episodeId}
                   format={format}
+                  interactive={interactive}
                   entityDictionary={entityStore}
                   editorRef={editorRef}
                   paged={paged}
                   diff={proposalDiff ?? changeDiff ?? undefined}
+                  locateBlockRef={locateBlockRef}
+                  onViewGroupInPlaytest={viewGroupInPlaytest}
+                  {...(!interactive ? {
+                    onNavigateEpisode: (target: EpisodeId) => navigate({
+                      name: 'script',
+                      episodeId: target,
+                      ...(paged ? { view: 'paged' as const } : {}),
+                    }),
+                  } : {})}
                 />
               </div>
             </div>

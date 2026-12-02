@@ -6,7 +6,7 @@ export const artStyleMessages = {
     editorHelp: '描述光线、色彩和材质。视频风格还可描述运动质感和跨帧一致性。',
     archive: '归档', restore: '恢复', archived: '已归档',
     archiveName: '归档风格 {{name}}', restoreName: '恢复风格 {{name}}', editName: '编辑风格 {{name}}',
-    inherit: '继承剧目',
+    inherit: '继承项目',
   },
   en: {
     title: 'Art styles', create: 'Add style', edit: 'Edit style', name: 'Style name', description: 'Description',

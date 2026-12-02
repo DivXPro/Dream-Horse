@@ -1,0 +1,394 @@
+import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent } from 'react'
+import { BracketsCurly, FilmSlate, Flag, Play, Plus, Stop, Trash } from '@phosphor-icons/react'
+import { createId, INTERACTIVE_SCRIPT_ID, isInteractiveFallback, matchesNodeRef } from '@dreamloom/script-core'
+import type { InteractiveEdge, InteractiveNode, InteractiveNodePatch, NodeRef } from '@dreamloom/script-core'
+import { useScriptProjection } from '@dreamloom/script-react'
+import { createFilmPlayer } from '@dreamloom/wrangler'
+import type { FilmPlayer, FilmPlayerSnapshot, MediaTicket, VisitToken } from '@dreamloom/wrangler'
+import { toast } from 'sonner'
+import { Button } from '@/components/ui/button'
+import { Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle, DialogTrigger } from '@/components/ui/dialog'
+import { Input } from '@/components/ui/input'
+import { useTranslation } from '../i18n/index.js'
+import { InteractiveFlowCanvas } from '../interactive/InteractiveFlowCanvas.js'
+import { InteractiveEdgeInspector, InteractiveNodeInspector } from '../interactive/InteractiveInspector.js'
+import { InteractivePlayPanel, InteractivePlayStage } from '../interactive/InteractivePlayPanel.js'
+import { InteractiveVariablePanel } from '../interactive/InteractiveRules.js'
+import { InteractiveSidebar } from '../interactive/InteractiveSidebar.js'
+import { captureFilmPlayback, findFilmNode, type FilmPlaybackDraft } from '../interactive/film-playback.js'
+import { sceneBlocksById } from '../interactive/interactive-graph.js'
+import { useInteractiveLabels } from '../interactive/interactive-labels.js'
+import { CanvasContextMenu, type CanvasMenuEntry } from '../production/CanvasContextMenu.js'
+import { useHashRoute } from '../router.js'
+import { useAppRuntime } from '../runtime.js'
+
+type Selection = { type: 'node' | 'edge'; id: string } | { type: 'variables' }
+type Playback = FilmPlaybackDraft & { run: FilmPlayer; view: FilmPlayerSnapshot; startAt: NodeRef | undefined }
+type NodeMenu = { ref: NodeRef; x: number; y: number }
+
+function openNodeMenuFromKeyboard(event: KeyboardEvent<HTMLDivElement>) {
+  if (event.defaultPrevented || (event.key !== 'ContextMenu' && !(event.shiftKey && event.key === 'F10'))) return
+  const target = event.target
+  if (!(target instanceof HTMLElement) || target.getAttribute('aria-keyshortcuts') !== 'Shift+F10') return
+  event.preventDefault()
+  const { left, bottom } = target.getBoundingClientRect()
+  target.dispatchEvent(new window.MouseEvent('contextmenu', {
+    bubbles: true, cancelable: true, button: 2, clientX: left, clientY: bottom,
+  }))
+}
+
+function AddFlow({ onAdd }: { onAdd: (name: string) => void }) {
+  const [open, setOpen] = useState(false)
+  const labels = useInteractiveLabels()
+  const { t } = useTranslation()
+  return (
+    <Dialog open={open} onOpenChange={setOpen}>
+      <DialogTrigger render={<Button type="button" variant="ghost" size="icon-sm" className="text-muted-foreground" aria-label={labels.addFlow} title={labels.addFlow} />}>
+        <Plus />
+      </DialogTrigger>
+      <DialogContent>
+        <DialogTitle>{labels.addFlow}</DialogTitle>
+        <form className="grid gap-4" onSubmit={(event) => {
+          event.preventDefault()
+          const name = String(new FormData(event.currentTarget).get('name') ?? '').trim()
+          if (!name) return
+          onAdd(name)
+          setOpen(false)
+        }}>
+          <label className="grid gap-1 text-sm">{labels.flowName}<Input required name="name" /></label>
+          <div className="flex justify-end gap-2">
+            <DialogClose size="sm">{t('common.cancel')}</DialogClose>
+            <Button size="sm" type="submit">{labels.addFlow}</Button>
+          </div>
+        </form>
+      </DialogContent>
+    </Dialog>
+  )
+}
+
+function Toolbar({ tab, running, onAdd, onVariables, onPlay }: {
+  tab?: 'variables' | undefined
+  running: boolean
+  onAdd: () => void
+  onVariables: () => void
+  onPlay: () => void
+}) {
+  const labels = useInteractiveLabels()
+  return (
+    <div role="toolbar" aria-label={labels.flow}
+      className="absolute bottom-3 left-1/2 z-10 flex -translate-x-1/2 items-center gap-1 rounded-full border border-border/60 bg-background/75 p-1 shadow-[0_18px_55px_-24px_rgba(0,0,0,0.9)] backdrop-blur-2xl">
+      <Button type="button" variant="ghost" size="sm" disabled={running} className="h-8 rounded-full" onClick={onAdd}>
+        <Plus />{labels.addNode}
+      </Button>
+      <span role="separator" aria-orientation="vertical" className="mx-0.5 h-5 w-px bg-border" />
+      <Button type="button" variant="ghost" size="sm" disabled={running} aria-pressed={tab === 'variables'}
+        className="h-8 rounded-full aria-pressed:bg-muted" onClick={onVariables}>
+        <BracketsCurly />{labels.variables}
+      </Button>
+      <Button type="button" size="sm" className="h-8 rounded-full" onClick={onPlay}>
+        {running ? <Stop weight="fill" /> : <Play weight="fill" />}{running ? labels.locked : labels.play}
+      </Button>
+    </div>
+  )
+}
+
+function nodePosition(nodes: InteractiveNode[], anchor: InteractiveNode | undefined) {
+  const x = anchor ? anchor.x + 240 : 60 + (nodes.length % 4) * 240
+  let y = anchor?.y ?? 96 + Math.floor(nodes.length / 4) * 120
+  while (nodes.some((node) => Math.abs(node.x - x) < 176 && Math.abs(node.y - y) < 84)) y += 108
+  return { x, y }
+}
+
+export function InteractiveProjectView() {
+  const { dramaId, session, entityStore } = useAppRuntime()
+  const { route, navigate } = useHashRoute()
+  const labels = useInteractiveLabels()
+  const { t } = useTranslation()
+  const routeRef = route.name === 'script' ? route.nodeRef : undefined
+  const [flowId, setFlowId] = useState(routeRef?.flowId)
+  const [selection, setSelection] = useState<Selection | undefined>(() =>
+    routeRef ? { type: 'node', id: routeRef.nodeId } : undefined)
+  const [nodeMenu, setNodeMenu] = useState<NodeMenu | null>(null)
+  const [pendingDelete, setPendingDelete] = useState<NodeRef | null>(null)
+  const [focusRequest, setFocusRequest] = useState(0)
+  const [playback, setPlayback] = useState<Playback | null>(null)
+  const activeRun = useRef<FilmPlayer | null>(null)
+  const [version, setVersion] = useState(0)
+  useEffect(() => session.subscribe(() => setVersion((value) => value + 1)), [session])
+  const project = useMemo(() => session.getInteractiveProject(), [session, version])
+  const blocks = useMemo(() => sceneBlocksById(session.getEpisodeBlocks(INTERACTIVE_SCRIPT_ID)), [session, version])
+  const projection = useScriptProjection(session, entityStore, INTERACTIVE_SCRIPT_ID)
+  const routeFlowId = routeRef?.flowId
+  const routeNodeId = routeRef?.nodeId
+  useEffect(() => {
+    if (routeFlowId && routeNodeId) {
+      setFlowId(routeFlowId)
+      setSelection({ type: 'node', id: routeNodeId })
+    }
+  }, [routeFlowId, routeNodeId])
+
+  if (!project) return null
+  const view = playback?.view
+  const flow = project.flows.find(({ id }) => id === (view?.current?.flowId ?? flowId)) ?? project.flows[0]
+  if (!flow) return null
+  const menuNode = !playback && nodeMenu?.ref.flowId === flow.id
+    ? flow.nodes.find(({ id }) => id === nodeMenu.ref.nodeId)
+    : undefined
+  const menuTarget = menuNode ? nodeMenu : null
+  const pendingDeleteNode = pendingDelete
+    ? project.flows.find(({ id }) => id === pendingDelete.flowId)?.nodes.find(({ id }) => id === pendingDelete.nodeId)
+    : undefined
+  const pendingDeleteEdges = pendingDelete && pendingDeleteNode
+    ? project.flows.flatMap(({ edges }) => edges).filter(({ from, to }) =>
+      matchesNodeRef(from, pendingDelete) || matchesNodeRef(to, pendingDelete)).length
+    : 0
+  const selectedNode = selection?.type === 'node' ? flow.nodes.find(({ id }) => id === selection.id) : undefined
+  const selectedEdge = selection?.type === 'edge' ? flow.edges.find(({ id }) => id === selection.id) : undefined
+  const inspectorLabel = selectedEdge ? labels.routeSettings : selection?.type === 'variables' ? labels.variables : labels.nodeSettings
+  const selectedSceneIndex = projection.scenes.findIndex(({ sceneId }) => sceneId === selectedNode?.sceneId)
+  const scene = projection.scenes[selectedSceneIndex]
+  const previousScene = selectedSceneIndex > 0 ? projection.scenes[selectedSceneIndex - 1]! : null
+  const currentFilmNode = playback && findFilmNode(playback.manifest, view?.current)
+  const visitedNodes = new Set(view?.trail.filter(({ ref }) => ref.flowId === flow.id).map(({ ref }) => ref.nodeId))
+  const visitedEdges = new Set(view?.trail.flatMap(({ edgeId }) => edgeId ? [edgeId] : []))
+
+  function perform<Value>(action: () => Value): Value | undefined {
+    try {
+      return action()
+    } catch (error) {
+      toast.error(labels.operationError, { description: error instanceof Error ? error.message : undefined })
+      return undefined
+    }
+  }
+
+  function selectNode(ref: NodeRef, focus = false) {
+    if (playback) return
+    const destination = project?.flows.find(({ id }) => id === ref.flowId)
+    if (!destination?.nodes.some(({ id }) => id === ref.nodeId)) return
+    setFlowId(ref.flowId)
+    setSelection({ type: 'node', id: ref.nodeId })
+    if (focus) setFocusRequest((value) => value + 1)
+    navigate({ name: 'script', dramaId, nodeRef: ref })
+  }
+
+  function selectFlow(id: string) {
+    if (playback) return
+    setFlowId(id)
+    setSelection(undefined)
+    navigate({ name: 'script', dramaId })
+  }
+
+  function openNodeMenu(event: MouseEvent, ref: NodeRef) {
+    if (playback) return
+    event.preventDefault()
+    event.stopPropagation()
+    setNodeMenu({ ref, x: event.clientX, y: event.clientY })
+  }
+
+  function selectEdge(edge: InteractiveEdge) {
+    if (playback) return
+    if (routeRef && routeRef.flowId !== edge.from.flowId) navigate({ name: 'script', dramaId })
+    setFlowId(edge.from.flowId)
+    setSelection({ type: 'edge', id: edge.id })
+  }
+
+  function addNode() {
+    if (!flow || playback) return
+    const added = perform(() => session.addInteractiveNode(flow.id, {
+      name: labels.newScene, ...nodePosition(flow.nodes, selectedNode),
+    }))
+    if (!added) return
+    const ref = { flowId: flow.id, nodeId: added.id }
+    setFlowId(ref.flowId)
+    setSelection({ type: 'node', id: ref.nodeId })
+    setFocusRequest((value) => value + 1)
+    navigate({ name: 'script', dramaId, nodeRef: ref })
+  }
+
+  function addEdge(from: NodeRef, to: NodeRef, kind: InteractiveEdge['kind'], inspect = true) {
+    if (playback) return
+    const edges = session.getInteractiveProject()?.flows.find(({ id }) => id === from.flowId)?.edges ?? []
+    const order = Math.max(-1, ...edges.filter((edge) => edge.from.nodeId === from.nodeId).map((edge) => edge.order)) + 1
+    const edge: InteractiveEdge = { id: createId('edge'), from, to, kind, order, label: labels[kind === 'choice' ? 'choose' : 'continue'] }
+    perform(() => {
+      session.upsertInteractiveEdge(edge)
+      if (inspect) selectEdge(edge)
+    })
+  }
+
+  function setDefaultRoute(from: NodeRef, to: NodeRef) {
+    const edges = session.getInteractiveProject()?.flows.find(({ id }) => id === from.flowId)?.edges ?? []
+    const defaults = edges.filter((edge) => matchesNodeRef(edge.from, from) && isInteractiveFallback(edge))
+    const fallback = defaults[0]
+    if (!fallback) addEdge(from, to, 'continue', false)
+    else if (defaults.length === 1 && !matchesNodeRef(fallback.to, to)) {
+      perform(() => session.upsertInteractiveEdge({ ...fallback, to }))
+    }
+  }
+
+  function startPlay(startAt?: NodeRef) {
+    const currentProject = session.getInteractiveProject()
+    if (!currentProject) return
+    const currentBlocks = sceneBlocksById(session.getEpisodeBlocks(INTERACTIVE_SCRIPT_ID))
+    const preview = captureFilmPlayback(currentProject, currentBlocks)
+    const run = createFilmPlayer(preview.manifest, startAt ? { startAt } : undefined)
+    activeRun.current = run
+    setPlayback({ ...preview, run, view: run.view(), startAt })
+  }
+
+  function refreshPlay(run: FilmPlayer) {
+    const view = run.view()
+    setPlayback((play) => play?.run === run ? { ...play, view } : play)
+  }
+
+  function choose(edgeId: string, visit: VisitToken) {
+    const run = activeRun.current
+    if (run?.choose(edgeId, visit)) refreshPlay(run)
+  }
+
+  function completeMedia(ticket: MediaTicket) {
+    const run = activeRun.current
+    if (run?.completeMedia(ticket)) refreshPlay(run)
+  }
+
+  function mediaTime(ticket: MediaTicket, timeMs: number) {
+    const run = activeRun.current
+    if (run?.updateMediaTime(ticket, timeMs)) refreshPlay(run)
+  }
+
+  function chooseMedia(edgeId: string, ticket: MediaTicket, timeMs: number): boolean {
+    const run = activeRun.current
+    if (!run) return false
+    const windowChanged = run.updateMediaTime(ticket, timeMs)
+    const chosen = run.chooseMedia(edgeId, ticket, timeMs)
+    if (chosen || windowChanged) refreshPlay(run)
+    return chosen
+  }
+
+  const updateNode = (nodeId: string, patch: InteractiveNodePatch) =>
+    perform(() => session.updateInteractiveNode({ flowId: flow.id, nodeId }, patch))
+
+  return (
+    <div data-testid="interactive-project-view" onKeyDown={openNodeMenuFromKeyboard}
+      className="grid h-full min-h-0 min-w-0 grid-cols-[var(--workspace-sidebar-width)_minmax(0,1fr)_var(--interactive-inspector-width)] [--interactive-inspector-width:20rem] max-xl:[--interactive-inspector-width:18rem] max-lg:[--interactive-inspector-width:17rem] max-md:block max-md:overflow-y-auto">
+      <InteractiveSidebar project={project} flow={flow} currentNodeId={view?.current?.nodeId ?? selectedNode?.id}
+        locked={Boolean(playback)} onFlow={selectFlow} onNode={(ref) => selectNode(ref, true)}
+        onNodeMenu={openNodeMenu}
+        mode="script" onMode={(mode) => {
+          if (mode === 'script') return
+          const node = selectedNode?.media?.kind === 'video'
+            ? selectedNode
+            : flow.nodes.find(({ media }) => media?.kind === 'video')
+          navigate({ name: 'storyboard', dramaId, ...(node && { nodeRef: { flowId: flow.id, nodeId: node.id } }) })
+        }}
+        addFlow={!playback && <AddFlow onAdd={(name) => {
+          const added = perform(() => session.addInteractiveFlow(name))
+          if (added) selectFlow(added.id)
+        }} />} />
+      <section aria-label={labels.flowCanvas} className="@container relative min-h-0 min-w-0 max-md:h-[30rem]">
+        <InteractiveFlowCanvas key={flow.id} flow={flow} project={project}
+          selectedNodeId={playback ? undefined : selectedNode?.id}
+          selectedEdgeId={playback ? undefined : selectedEdge?.id}
+          visitedNodes={visitedNodes} visitedEdges={visitedEdges} currentNodeId={view?.current?.nodeId}
+          focusRequest={focusRequest} locked={Boolean(playback)} onNode={selectNode} onEdge={selectEdge}
+          onNodeMenu={openNodeMenu}
+          onConnect={(source, target) => addEdge({ flowId: flow.id, nodeId: source }, { flowId: flow.id, nodeId: target }, 'choice')}
+          onPosition={(nodeId, position) => updateNode(nodeId, position)}
+          onAdd={addNode} />
+        {currentFilmNode?.media && view && (
+          <div className="absolute inset-0 z-10 bg-black pb-16">
+            <InteractivePlayStage view={view} node={currentFilmNode} onCompleteMedia={completeMedia}
+              onMediaTime={mediaTime} onChooseMedia={chooseMedia} />
+          </div>
+        )}
+        <Toolbar tab={selection?.type === 'variables' ? 'variables' : undefined} running={Boolean(playback)}
+          onAdd={addNode} onVariables={() => setSelection({ type: 'variables' })}
+          onPlay={() => {
+            if (playback) {
+              activeRun.current = null
+              setPlayback(null)
+            } else startPlay()
+          }} />
+      </section>
+      <aside aria-label={playback ? labels.play : inspectorLabel} className="flex min-h-0 min-w-0 flex-col overflow-hidden border-l bg-background max-md:min-h-[24rem] max-md:border-l-0 max-md:border-t">
+        {playback ? (
+          <InteractivePlayPanel view={playback.view} manifest={playback.manifest}
+            blocksForNode={playback.blocksForNode} dictionary={entityStore}
+            trial={Boolean(playback.startAt)} onChoose={choose}
+            onRestart={() => startPlay(playback.startAt)} />
+        ) : (
+          <div key={JSON.stringify([flow.id, selection?.type, selectedNode?.id ?? selectedEdge?.id])}
+            className="min-h-0 flex-1 overflow-auto px-3.5 py-3.5">
+            {!selectedNode && !selectedEdge && (
+              <h2 className="mb-4 text-sm font-semibold">{inspectorLabel}</h2>
+            )}
+            {selectedNode ? (
+              <InteractiveNodeInspector project={project} flow={flow}
+                node={selectedNode} scene={scene} previousScene={previousScene} onEdge={selectEdge}
+                onUpdate={(patch) => updateNode(selectedNode.id, patch)}
+                onAddEdge={(to, kind) => addEdge({ flowId: flow.id, nodeId: selectedNode.id }, to, kind)}
+                onDefaultRoute={(to) => setDefaultRoute({ flowId: flow.id, nodeId: selectedNode.id }, to)}
+              />
+            ) : selectedEdge ? (
+              <InteractiveEdgeInspector project={project} flow={flow} edge={selectedEdge}
+                onUpdate={(edge) => perform(() => session.upsertInteractiveEdge(edge))}
+                onReorder={(ids) => perform(() => session.reorderInteractiveEdges(selectedEdge.from, ids))}
+                onDelete={() => perform(() => {
+                  session.removeInteractiveEdge(flow.id, selectedEdge.id)
+                  selectNode(selectedEdge.from)
+                })}
+                onTarget={(target) => selectNode(target, true)} />
+            ) : selection?.type === 'variables' ? (
+              <InteractiveVariablePanel project={project} flow={flow} session={session} />
+            ) : (
+              <p className="text-sm text-muted-foreground">{labels.emptyInspector}</p>
+            )}
+          </div>
+        )}
+      </aside>
+      {menuTarget && (
+        <CanvasContextMenu open anchor={menuTarget} label={labels.nodeActions} testIdPrefix="interactive"
+          onOpenChange={(open) => { if (!open) setNodeMenu(null) }}
+          entries={[
+            {
+              type: 'item', key: 'set-entry', label: labels.setEntry, icon: <Flag />,
+              disabled: project.entry !== undefined && matchesNodeRef(project.entry, menuTarget.ref),
+              onSelect: () => perform(() => session.setInteractiveEntry(menuTarget.ref)),
+            },
+            {
+              type: 'item', key: 'play-from-here', label: labels.trialFromHere, icon: <Play />,
+              onSelect: () => startPlay(menuTarget.ref),
+            },
+            ...(menuNode?.media?.kind === 'video' ? [{
+              type: 'item', key: 'open-storyboard', label: labels.openStoryboard, icon: <FilmSlate />,
+              onSelect: () => navigate({ name: 'storyboard', dramaId, nodeRef: menuTarget.ref }),
+            }] satisfies CanvasMenuEntry[] : []),
+            { type: 'separator', key: 'delete-separator' },
+            {
+              type: 'item', key: 'delete-node', label: labels.deleteNode, icon: <Trash />, destructive: true,
+              onSelect: () => setPendingDelete(menuTarget.ref),
+            },
+          ]} />
+      )}
+      <Dialog open={Boolean(pendingDeleteNode)} onOpenChange={(open) => { if (!open) setPendingDelete(null) }}>
+        {pendingDeleteNode && (
+          <DialogContent>
+            <DialogTitle>{labels.deleteNodeTitle}</DialogTitle>
+            <DialogDescription>
+              {pendingDeleteNode.name} · {labels.deleteWarning} ({pendingDeleteEdges} / {session.getShotsByScene(pendingDeleteNode.sceneId).length})
+            </DialogDescription>
+            <div className="flex justify-end gap-2">
+              <DialogClose size="sm">{t('common.cancel')}</DialogClose>
+              <DialogClose size="sm" variant="destructive" onClick={() => {
+                if (!pendingDelete) return
+                perform(() => session.removeInteractiveNode(pendingDelete))
+                setPendingDelete(null)
+                selectFlow(pendingDelete.flowId)
+              }}>{labels.deleteNode}</DialogClose>
+            </div>
+          </DialogContent>
+        )}
+      </Dialog>
+    </div>
+  )
+}

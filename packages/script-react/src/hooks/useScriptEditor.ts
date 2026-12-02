@@ -6,6 +6,7 @@ import type {
   EntityDictionary,
   EpisodeId,
   EpisodeProjection,
+  SceneId,
   ScriptFormat,
   DramaSession,
 } from '@dreamloom/script-core'
@@ -25,8 +26,10 @@ const EMPTY_DICTIONARY = createMemoryEntityDictionary()
 export type UseScriptEditorOptions = {
   session: DramaSession
   episodeId: EpisodeId
+  sceneId?: SceneId | undefined
   format: ScriptFormat
   editable?: boolean
+  interactive?: boolean
   /** External entity store; the projection renders against it when present. */
   entityDictionary?: EntityDictionary | undefined
 }
@@ -37,24 +40,22 @@ export type UseScriptEditorResult = {
 }
 
 /**
- * Owns one Loro/Tiptap editor per `{ session, episodeId }`. Format and
- * editability changes are applied in place; only a new session or episode
- * recreates the editor, and it is destroyed on unmount. The episode projection
- * is derived alongside the editor so the outline renders against the same
- * dictionary (or the empty default).
+ * Owns one Loro/Tiptap editor per session, episode and optional scene.
+ * Format and editability changes are applied in place. The episode projection
+ * and the editor share the entity dictionary.
  */
 export function useScriptEditor(options: UseScriptEditorOptions): UseScriptEditorResult {
-  const { session, episodeId, format, editable, entityDictionary } = options
+  const { session, episodeId, sceneId, format, editable, interactive = false, entityDictionary } = options
 
   // format 只决定扩展的初始版式(分页几何);之后的切换由下方 effect 原地同步,
   // 不重建编辑器,所以 format 刻意不进 deps。
   const extensions = useMemo(
     () => [
       ...ScriptNodes,
-      ...createScriptExtensions({ session, episodeId, format, dictionary: entityDictionary }),
+      ...createScriptExtensions({ session, episodeId, sceneId, format, interactive, dictionary: entityDictionary }),
     ],
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [session, episodeId, entityDictionary],
+    [session, episodeId, sceneId, entityDictionary, interactive],
   )
 
   const editor = useEditor(
@@ -64,7 +65,7 @@ export function useScriptEditor(options: UseScriptEditorOptions): UseScriptEdito
       immediatelyRender: true,
       shouldRerenderOnTransaction: false,
     },
-    [session, episodeId],
+    [session, episodeId, sceneId, interactive],
   )
 
   useEffect(() => {

@@ -92,18 +92,18 @@ describe('batch B5b stage i18n', () => {
     render(<StageGlobalView dramas={dramas} fetchFn={stageFetchStub()} />)
     expect(await screen.findByText('Global Studio Scene Library')).toBeInTheDocument()
     expect(
-      screen.getByText('Reuse published scene and model snapshots across dramas.'),
+      screen.getByText('Reuse published scene and model snapshots across projects.'),
     ).toBeInTheDocument()
     expect(await screen.findByText('No global scenes yet')).toBeInTheDocument()
     expect(
-      screen.getByText('Publish your first reusable scene from a drama scene list.'),
+      screen.getByText('Publish your first reusable scene from a project scene list.'),
     ).toBeInTheDocument()
     expect(screen.getByRole('tab', { name: 'Scenes' })).toBeInTheDocument()
     expect(screen.getByRole('tab', { name: 'Models' })).toBeInTheDocument()
     fireEvent.click(screen.getByRole('tab', { name: 'Models' }))
-    expect(await screen.findByLabelText('Drama for models')).toBeInTheDocument()
+    expect(await screen.findByLabelText('Project for models')).toBeInTheDocument()
     expect(await screen.findByText('No global models yet')).toBeInTheDocument()
-    expect(screen.getByText('The current drama has no models yet')).toBeInTheDocument()
+    expect(screen.getByText('The current project has no models yet')).toBeInTheDocument()
     expect(
       screen.getByText('Import a model in the scene editor, then publish it here.'),
     ).toBeInTheDocument()
@@ -113,7 +113,7 @@ describe('batch B5b stage i18n', () => {
     await getI18n().changeLanguage('zh-CN')
     render(<StageGlobalView dramas={dramas} fetchFn={stageFetchStub()} />)
     expect(await screen.findByText('全局摄影棚场景库')).toBeInTheDocument()
-    expect(screen.getByText('在剧目之间复用已发布的场景与模型快照。')).toBeInTheDocument()
+    expect(screen.getByText('在项目之间复用已发布的场景与模型快照。')).toBeInTheDocument()
     expect(await screen.findByText('还没有全局场景')).toBeInTheDocument()
   })
 
@@ -122,7 +122,7 @@ describe('batch B5b stage i18n', () => {
     render(<DramaStageView dramaId="drama_1" fetchFn={stageFetchStub()} />)
     expect(await screen.findByText('Virtual Studio')).toBeInTheDocument()
     expect(
-      screen.getByText('Manage drama scenes, or publish reusable scenes to the global library.'),
+      screen.getByText('Manage project scenes, or publish reusable scenes to the global library.'),
     ).toBeInTheDocument()
     expect(await screen.findByText('No studio scenes yet')).toBeInTheDocument()
     expect(

@@ -1,0 +1,162 @@
+import { z } from 'zod'
+
+const idSchema = z.string().min(1)
+const valueSchema = z.union([z.boolean(), z.number().finite()])
+const nodeRefSchema = z.object({ flowId: idSchema, nodeId: idSchema }).strict()
+const variableFields = { id: idSchema, name: z.string() }
+const variableSchema = z.discriminatedUnion('type', [
+  z.object({ ...variableFields, type: z.literal('boolean'), initial: z.boolean() }).strict(),
+  z.object({ ...variableFields, type: z.literal('integer'), initial: z.number().int() }).strict(),
+])
+const checkSchema = z.object({
+  variableId: idSchema,
+  operator: z.enum(['eq', 'ne', 'gt', 'gte', 'lt', 'lte']),
+  value: valueSchema,
+}).strict()
+const ruleSchema = z.object({ mode: z.enum(['all', 'any']), checks: z.array(checkSchema) }).strict()
+const effectSchema = z.object({
+  variableId: idSchema,
+  operation: z.enum(['set', 'add']),
+  value: valueSchema,
+}).strict()
+const choiceWindowSchema = z.object({
+  openAtMs: z.number().int().nonnegative(),
+  closeAtMs: z.number().int().positive().optional(),
+}).strict().refine(
+  ({ openAtMs, closeAtMs }) => closeAtMs === undefined || closeAtMs > openAtMs,
+  { message: 'closeAtMs must be greater than openAtMs', path: ['closeAtMs'] },
+)
+const choiceStyleSchema = z.enum(['list', 'subtitle', 'cards'])
+const nodeSchema = z.object({
+  id: idSchema,
+  name: z.string(),
+  prompt: z.string().optional(),
+  choiceStyle: choiceStyleSchema.optional(),
+  ending: z.string().optional(),
+  media: z.object({ kind: z.literal('video'), ref: idSchema.optional() }).strict().optional(),
+  choiceWindow: choiceWindowSchema.optional(),
+  effects: z.array(effectSchema).optional(),
+}).strict()
+const edgeSchema = z.object({
+  id: idSchema,
+  from: nodeRefSchema,
+  to: nodeRefSchema,
+  kind: z.enum(['choice', 'continue']),
+  label: z.string(),
+  order: z.number().finite(),
+  rule: ruleSchema.optional(),
+  effects: z.array(effectSchema).optional(),
+}).strict()
+const flowSchema = z.object({
+  id: idSchema,
+  name: z.string(),
+  variables: z.array(variableSchema),
+  nodes: z.array(nodeSchema),
+  edges: z.array(edgeSchema),
+}).strict()
+
+export const FilmManifestV1Schema = z.object({
+  schemaVersion: z.literal(1),
+  entry: nodeRefSchema.optional(),
+  variables: z.array(variableSchema),
+  flows: z.array(flowSchema),
+}).strict()
+
+export type FilmManifestV1 = z.infer<typeof FilmManifestV1Schema>
+export type NodeRef = z.infer<typeof nodeRefSchema>
+export type FilmVariable = z.infer<typeof variableSchema>
+export type FilmCheck = z.infer<typeof checkSchema>
+export type FilmRule = z.infer<typeof ruleSchema>
+export type FilmEffect = z.infer<typeof effectSchema>
+export type FilmChoiceStyle = z.infer<typeof choiceStyleSchema>
+export type FilmChoiceWindow = z.infer<typeof choiceWindowSchema>
+export type FilmNode = z.infer<typeof nodeSchema>
+export type FilmEdge = z.infer<typeof edgeSchema>
+export type FilmFlow = z.infer<typeof flowSchema>
+
+export type FilmReleaseIssue = {
+  code: 'missingEntry' | 'duplicateId' | 'invalidEdgeRef' | 'missingMediaRef'
+    | 'invalidChoiceWindow' | 'invalidFallbackCount' | 'unknownVariable'
+  path: readonly (string | number)[]
+}
+
+export function parseFilmManifest(input: unknown): FilmManifestV1 {
+  return FilmManifestV1Schema.parse(input)
+}
+
+export function isFilmFallback({ kind, rule }: FilmEdge): boolean {
+  return kind === 'continue' && (!rule || (rule.mode === 'all' && rule.checks.length === 0))
+}
+
+export function validateFilmRelease(manifest: FilmManifestV1): readonly FilmReleaseIssue[] {
+  const issues: FilmReleaseIssue[] = []
+  const nodesByFlow = new Map<string, Set<string>>()
+  const variablesByFlow = new Map<string, Set<string>>()
+  for (const flow of manifest.flows) {
+    const nodes = nodesByFlow.get(flow.id) ?? new Set<string>()
+    for (const node of flow.nodes) nodes.add(node.id)
+    nodesByFlow.set(flow.id, nodes)
+    const variables = variablesByFlow.get(flow.id) ?? new Set<string>()
+    for (const variable of flow.variables) variables.add(variable.id)
+    variablesByFlow.set(flow.id, variables)
+  }
+  const hasNode = ({ flowId, nodeId }: NodeRef) => nodesByFlow.get(flowId)?.has(nodeId)
+  const add = (code: FilmReleaseIssue['code'], path: FilmReleaseIssue['path']) => {
+    issues.push({ code, path })
+  }
+  const uniqueIds = (items: readonly { id: string }[], path: FilmReleaseIssue['path']) => {
+    const ids = new Set<string>()
+    items.forEach(({ id }, index) => {
+      if (ids.has(id)) add('duplicateId', [...path, index, 'id'])
+      ids.add(id)
+    })
+    return ids
+  }
+
+  if (!manifest.entry || !hasNode(manifest.entry)) add('missingEntry', ['entry'])
+  const globals = uniqueIds(manifest.variables, ['variables'])
+  uniqueIds(manifest.flows, ['flows'])
+  function checkVariables(
+    references: readonly { variableId: string }[] | undefined,
+    path: FilmReleaseIssue['path'],
+    locals: ReadonlySet<string> | undefined,
+  ) {
+    references?.forEach(({ variableId }, index) => {
+      if (!globals.has(variableId) && !locals?.has(variableId)) {
+        add('unknownVariable', [...path, index, 'variableId'])
+      }
+    })
+  }
+
+  manifest.flows.forEach((flow, flowIndex) => {
+    const path = ['flows', flowIndex]
+    const locals = uniqueIds(flow.variables, [...path, 'variables'])
+    const nodes = uniqueIds(flow.nodes, [...path, 'nodes'])
+    uniqueIds(flow.edges, [...path, 'edges'])
+
+    const fallbackCounts = new Map<string, number>()
+    for (const edge of flow.edges) {
+      if (edge.from.flowId === flow.id && isFilmFallback(edge)) {
+        fallbackCounts.set(edge.from.nodeId, (fallbackCounts.get(edge.from.nodeId) ?? 0) + 1)
+      }
+    }
+    flow.nodes.forEach((node, index) => {
+      const nodePath = [...path, 'nodes', index]
+      if (node.media && !node.media.ref) add('missingMediaRef', [...nodePath, 'media', 'ref'])
+      if (node.choiceWindow) {
+        if (!node.media || node.ending !== undefined) add('invalidChoiceWindow', [...nodePath, 'choiceWindow'])
+        if (fallbackCounts.get(node.id) !== 1) add('invalidFallbackCount', [...nodePath, 'choiceWindow'])
+      }
+      checkVariables(node.effects, [...nodePath, 'effects'], locals)
+    })
+    flow.edges.forEach((edge, index) => {
+      const edgePath = [...path, 'edges', index]
+      if (edge.from.flowId !== flow.id || !nodes.has(edge.from.nodeId)) add('invalidEdgeRef', [...edgePath, 'from'])
+      if (!hasNode(edge.to)) add('invalidEdgeRef', [...edgePath, 'to'])
+      const sourceLocals = edge.from.flowId === flow.id ? locals : variablesByFlow.get(edge.from.flowId)
+      checkVariables(edge.rule?.checks, [...edgePath, 'rule', 'checks'], sourceLocals)
+      checkVariables(edge.effects, [...edgePath, 'effects'], sourceLocals)
+    })
+  })
+  return issues
+}

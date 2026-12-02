@@ -1,8 +1,10 @@
 import { Extension } from '@tiptap/core'
 import type { CommandProps, Editor } from '@tiptap/core'
+import { redo as sceneRedo, undo as sceneUndo } from '@tiptap/pm/history'
 import { Fragment, Slice } from '@tiptap/pm/model'
 import type { Node as ProseMirrorNode } from '@tiptap/pm/model'
 import { Plugin, PluginKey } from '@tiptap/pm/state'
+import type { Transaction } from '@tiptap/pm/state'
 import type { EditorView } from '@tiptap/pm/view'
 import { createId, createScene } from '@dreamloom/script-core'
 import type {
@@ -33,6 +35,11 @@ import { ChangeDiffExtension } from './change-diff.js'
 import { CharacterCueLinkExtension } from './character-cue-link.js'
 import { VirtualCursorExtension } from './virtual-cursor.js'
 import { StructuredCaretExtension } from './structured-caret.js'
+import { InteractiveCommandsExtension } from './interactive-commands.js'
+import { InteractiveStructureExtension } from './interactive-structure.js'
+import { isSceneEditorWrite, SceneScopeExtension } from './scene-scope.js'
+import { SCENE_HEADING_FIELDS_META } from './heading-editor/apply-fields.js'
+import { CHARACTER_CUE_LINK_APPLY_META } from './character-cue-link.js'
 import { ScriptPagination } from '../pagination/pagination-plugin.js'
 
 declare module '@tiptap/core' {
@@ -98,11 +105,12 @@ export const ScriptFormatExtension = (initial: ScriptFormat) =>
 export const SessionBridgeExtension = (
   session: DramaSession,
   dictionary?: EntityDictionary | undefined,
+  sceneId?: SceneId | undefined,
 ) =>
   Extension.create({
     name: 'scriptSessionBridge',
     addStorage() {
-      return { session, dictionary }
+      return { session, dictionary, sceneId }
     },
   })
 
@@ -116,7 +124,7 @@ export const SessionBridgeExtension = (
 // (极端情况正文整块空白,刷新页面 init 全量重建才恢复)。这里订阅本集
 // script 容器,按 origin 识别这类写入,用与绑定自带重建相同的路径(全量
 // createNodeFromLoroObj + 换新内部 mapping)把 Loro 灌回 PM。判别:
-//   loroSyncPlugin / sys:init → 绑定自己的 PM→Loro 回写 / init,回灌会成环
+//   loroSyncPlugin / sys:init → 绑定自己的 PM→Loro 回写 / init,跳过本视图的写入
 //   undo                      → 绑定自己重建
 //   非 local(import/checkout) → 绑定自己重建
 //   其余 local(origin='local')→ session 侧写入,绑定忽略,由这里重建
@@ -150,15 +158,15 @@ function createSessionWriteBridgePlugin() {
     key: SESSION_WRITE_BRIDGE_KEY,
     view: (view) => {
       const sync = loroSyncPluginKey.getState(view.state)
-      const container = sync?.containerId
-        ? sync.doc.getContainerById(sync.containerId)
-        : undefined
+      if (!sync?.containerId) return {}
+      const container = sync.doc.getContainerById(sync.containerId)
       if (!container) return {}
       const unsubscribe = container.subscribe((event) => {
         if (view.isDestroyed) return
         if (event.by !== 'local') return
         const origin = event.origin
-        if (origin === 'undo' || origin === 'loroSyncPlugin' || origin === 'sys:init') return
+        if (origin === 'undo' || origin === 'sys:init') return
+        if (origin === 'loroSyncPlugin' && !isSceneEditorWrite(sync.doc)) return
         rebuildPmFromSessionWrite(view)
       })
       return { destroy: () => unsubscribe() }
@@ -190,6 +198,7 @@ export const LoroBridgeExtension = (session: DramaSession, episodeId: EpisodeId)
 export const ScriptCommandsExtension = (options: {
   session: DramaSession
   episodeId: EpisodeId
+  sceneId?: SceneId | undefined
 }) =>
   Extension.create({
     name: 'scriptCommands',
@@ -238,6 +247,7 @@ export const ScriptCommandsExtension = (options: {
         createScene:
           (heading: { intExt: IntExt; timeOfDay: string }) =>
           () => {
+            if (options.sceneId !== undefined) return false
             const current = findCurrentScene(this.editor)
             const result = current
               ? createScene(options.session, {
@@ -258,17 +268,31 @@ export const ScriptCommandsExtension = (options: {
           () =>
           ({ tr, state, dispatch }: CommandProps) => {
             tr.setMeta('preventDispatch', true)
+            if (options.sceneId !== undefined) {
+              return this.editor.isEditable && sceneUndo(state, dispatch && dispatchSceneHistory(this.editor))
+            }
             return loroUndo(state, dispatch)
           },
         redo:
           () =>
           ({ tr, state, dispatch }: CommandProps) => {
             tr.setMeta('preventDispatch', true)
+            if (options.sceneId !== undefined) {
+              return this.editor.isEditable && sceneRedo(state, dispatch && dispatchSceneHistory(this.editor))
+            }
             return loroRedo(state, dispatch)
           },
       }
     },
   })
+
+function dispatchSceneHistory(editor: Editor) {
+  return (tr: Transaction) => {
+    tr.setMeta(SCENE_HEADING_FIELDS_META, true)
+    tr.setMeta(CHARACTER_CUE_LINK_APPLY_META, true)
+    editor.view.dispatch(tr)
+  }
+}
 
 /**
  * Ordinary block deletion removes sceneHeading nodes through ProseMirror.
@@ -306,25 +330,32 @@ function sceneIdsInDocument(doc: ProseMirrorNode): Set<SceneId> {
 export function createScriptExtensions(options: {
   session: DramaSession
   episodeId: EpisodeId
+  sceneId?: SceneId | undefined
   format?: ScriptFormat
+  interactive?: boolean
   dictionary?: EntityDictionary | undefined
 }): Extension[] {
+  const { session, episodeId, sceneId } = options
+  const scoped = sceneId !== undefined
   return [
     ScriptFormatExtension(options.format ?? 'hollywood'),
-    SessionBridgeExtension(options.session, options.dictionary),
+    SessionBridgeExtension(session, options.dictionary, sceneId),
     ScriptCommandsExtension(options),
-    ScriptTabCycleExtension(),
-    BlockDragHandleExtension,
+    ...(scoped ? [] : [InteractiveCommandsExtension]),
+    InteractiveStructureExtension,
+    ScriptTabCycleExtension(!scoped && options.interactive, scoped),
+    BlockDragHandleExtension.configure({ scoped }),
     SelectionActionsExtension,
     PreviewTextExtension,
-    BlockConvertExtension,
-    BlockPlaceholderExtension,
+    BlockConvertExtension.configure({ scoped }),
+    BlockPlaceholderExtension.configure({ interactive: !scoped && (options.interactive ?? false) }),
     VirtualCursorExtension,
     StructuredCaretExtension,
     ChangeDiffExtension,
     CharacterCueLinkExtension,
-    LoroBridgeExtension(options.session, options.episodeId),
-    SceneDataCascadeExtension(options.session),
+    ...(scoped
+      ? [SceneScopeExtension(session, episodeId, sceneId)]
+      : [LoroBridgeExtension(session, episodeId), SceneDataCascadeExtension(session)]),
     ScriptPagination(options.format ?? 'hollywood'),
     // The unified @ mention suggestion needs the dictionary to list entities.
     ...(options.dictionary ? [EntityMentionSuggestion] : []),

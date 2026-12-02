@@ -43,7 +43,7 @@ export async function createDrama(
   name: string,
   medium: DramaMedium,
   primaryLanguage: DramaPrimaryLanguage,
-  style?: { artStyle: string; initialEpisodeTitle: string },
+  style?: { artStyle: string; initialEpisodeTitle?: string },
   fetchFn: typeof fetch = fetch,
 ): Promise<DramaSummary> {
   const response = await fetchFn(apiUrl('/dramas'), {

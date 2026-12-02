@@ -266,7 +266,7 @@ export function ProductionView() {
  */
 function ProductionWorkspace({ initialPosition }: { initialPosition: ProductionPosition | null }) {
   const { t } = useTranslation()
-  const { dramaId, session, entityStore, assetStore, imageGen, videoGen, productionPosition } = useAppRuntime()
+  const { dramaId, medium, session, entityStore, assetStore, imageGen, videoGen, productionPosition } = useAppRuntime()
   const artStyles = useArtStyles(dramaId, true, imageGen?.fetchFn ?? videoGen?.fetchFn)
   const { route, navigate } = useHashRoute()
   const [position, setPosition] = useState(initialPosition)
@@ -1675,7 +1675,7 @@ function ProductionWorkspace({ initialPosition }: { initialPosition: ProductionP
       >
         {episodeId !== undefined && (
           <>
-            <Select
+            {medium !== 'interactive' && <Select
               value={episodeId}
               onValueChange={(value) => {
                 if (value === null) return
@@ -1694,7 +1694,7 @@ function ProductionWorkspace({ initialPosition }: { initialPosition: ProductionP
                   </SelectItem>
                 ))}
               </SelectContent>
-            </Select>
+            </Select>}
             <Tooltip>
               <TooltipTrigger
                 render={

@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Wrangler · 走廊</title>
+  </head>
+  <body>
+    <main>
+      <h1>走廊</h1>
+      <button id="start" type="button">开始播放</button>
+      <button id="start-at-hall" type="button">从走廊开始</button>
+      <p>当前节点 <span id="current-node" data-testid="current-node"></span></p>
+      <div id="media"></div>
+      <button id="play" type="button" hidden>播放视频</button>
+      <button id="retry" type="button" hidden>重试视频</button>
+      <p id="diagnostic" role="alert" hidden></p>
+      <p id="selection" role="status"></p>
+      <div id="options" role="group" aria-label="剧情选项"></div>
+      <p id="ending" data-testid="ending"></p>
+      <ol id="trail" aria-label="播放路径"></ol>
+    </main>
+    <script type="module" src="/main.ts"></script>
+  </body>
+</html>

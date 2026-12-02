@@ -142,7 +142,7 @@ export function PortalView({
                         className="size-5 shrink-0"
                       />
                       <span className="shrink-0 text-xs font-medium">
-                        {(drama.medium ?? 'series') === 'film' ? t('shell.dramas.film') : t('shell.dramas.series')}
+                        {t(`shell.dramas.${drama.medium ?? 'series'}`)}
                       </span>
                       {drama.primaryLanguage && (
                         <>

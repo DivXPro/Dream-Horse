@@ -1,14 +1,16 @@
-import { useEffect, useRef } from 'react'
-import type { CSSProperties } from 'react'
-import { EditorContent } from '@tiptap/react'
+import { useEffect, useImperativeHandle, useRef } from 'react'
+import type { CSSProperties, Ref } from 'react'
 import type { Editor } from '@tiptap/core'
 import type { Transaction } from '@tiptap/pm/state'
+import { EditorContent } from '@tiptap/react'
 import { parseScript } from '@dreamloom/script-core'
 import type {
   BlockId,
   EntityDictionary,
   EpisodeId,
   ParserSuggestion,
+  SceneId,
+  ScriptBlockLocation,
   ScriptFormat,
   DramaSession,
 } from '@dreamloom/script-core'
@@ -21,6 +23,8 @@ import { useScriptEditor } from '../hooks/useScriptEditor.js'
 import { useWriteLease } from '../hooks/useWriteLease.js'
 import type { WriteLease } from '../types.js'
 import { FormatPanel } from './FormatPanel.js'
+import { InteractiveNavigationContext, useInteractiveNavigation } from '../editor/interactive-navigation.js'
+import { InteractiveEditorContent } from './InteractiveEditorContent.js'
 import { SelectionActionBarHost } from './SelectionActionBar.js'
 import { ScriptOutline } from './ScriptOutline.js'
 
@@ -66,11 +70,17 @@ function textStyleToCssVars(style: ScriptEditorTextStyle | undefined): CSSProper
 export type ScriptEditorProps = {
   session: DramaSession
   episodeId: EpisodeId
+  /** Edit this scene in the shared episode. The outline and legacy interaction menus are omitted. */
+  sceneId?: SceneId | undefined
   format: ScriptFormat
+  interactive?: boolean
   lease?: WriteLease | null
   onSuggestionsChange?: (items: readonly ParserSuggestion[]) => void
   /** Imperative access to the underlying Tiptap editor. */
   editorRef?: { current: Editor | null }
+  onNavigateEpisode?: (episodeId: EpisodeId) => void
+  locateBlockRef?: Ref<(source: ScriptBlockLocation) => void>
+  onViewGroupInPlaytest?: (source: ScriptBlockLocation) => void
   /**
    * External entity store for character/set/prop rows. When omitted the
    * editor stays fully editable; entity pickers simply read an empty
@@ -124,10 +134,15 @@ export function ScriptEditor(props: ScriptEditorProps) {
   const {
     session,
     episodeId,
+    sceneId,
     format,
+    interactive = false,
     lease,
     onSuggestionsChange,
     editorRef,
+    onNavigateEpisode,
+    locateBlockRef,
+    onViewGroupInPlaytest,
     entityDictionary,
     editorStyle,
     paged = false,
@@ -138,16 +153,21 @@ export function ScriptEditor(props: ScriptEditorProps) {
   // exits diff mode.
   const leaseEditable = useWriteLease(lease)
   const editable = leaseEditable && diff === undefined
+  const scoped = sceneId !== undefined
   // Registered paper style (background color/image/pattern) applies to the
   // sheet wrapper around the text column.
   const paper = useScriptComponents().paper
   const { editor, projection } = useScriptEditor({
     session,
     episodeId,
+    sceneId,
     format,
     editable,
+    interactive,
     entityDictionary,
   })
+  const interaction = useInteractiveNavigation(editor, episodeId, scoped ? undefined : onNavigateEpisode)
+  useImperativeHandle(locateBlockRef, () => interaction.locate, [interaction.locate])
   // The diff value the user already dismissed. Latching on the object means the
   // exit fires at most once per `diff` value and a dismissed diff cannot come
   // back: neither a further press nor a document rebuild may re-decorate while
@@ -258,7 +278,7 @@ export function ScriptEditor(props: ScriptEditorProps) {
   useEffect(() => {
     if (!editor || editor.isDestroyed) return
     const handler = (event: { editor: Editor; transaction: Transaction }) => {
-      if (!event.transaction.docChanged) return
+      if (!onSuggestionsChange || !event.transaction.docChanged) return
       const block = getChangedBlock(event.editor, event.transaction)
       if (!block) return
       const suggestions = parseScript({
@@ -267,30 +287,49 @@ export function ScriptEditor(props: ScriptEditorProps) {
         sourceVersion: session.getBlockVersion(block.blockId),
         text: block.text,
       })
-      onSuggestionsChange?.(suggestions)
+      onSuggestionsChange(scoped ? suggestions.filter((item) => item.kind !== 'createSceneHeading') : suggestions)
     }
     editor.on('transaction', handler)
     return () => {
       editor.off('transaction', handler)
     }
-  }, [editor, session, onSuggestionsChange])
+  }, [editor, session, scoped, onSuggestionsChange])
 
   return (
     <div
-      className={`dl-script-editor ${formatClassName(format)}${paged ? ' dl-script-paged' : ''}`}
+      className={`dl-script-editor ${formatClassName(format)}${scoped ? ' dl-script-single-scene' : ''}${paged ? ' dl-script-paged' : ''}`}
       style={textStyleToCssVars(editorStyle)}
       data-testid="dl-script-editor"
     >
-      <ScriptOutline session={session} projection={projection} editor={editor} format={format} />
+      {!scoped && <ScriptOutline session={session} projection={projection} editor={editor} format={format} />}
       <div className="dl-editor-pane">
-        <div
-          className={paper?.className ? `dl-paper ${paper.className}` : 'dl-paper'}
-          style={paper?.style}
-          data-testid="dl-paper"
-        >
-          <EditorContent editor={editor} />
-        </div>
-        <FormatPanel editor={editor} />
+        {scoped ? (
+          <div
+            className={paper?.className ? `dl-paper ${paper.className}` : 'dl-paper'}
+            style={paper?.style}
+            data-testid="dl-paper"
+          >
+            <EditorContent editor={editor} />
+          </div>
+        ) : (
+          <InteractiveNavigationContext.Provider value={{
+            episodeId,
+            editable,
+            canNavigateAcrossEpisodes: Boolean(onNavigateEpisode),
+            follow: interaction.follow,
+            back: interaction.back,
+            viewInPlaytest: onViewGroupInPlaytest,
+          }}>
+            <InteractiveEditorContent
+              editor={editor}
+              interactive={interactive}
+              editable={editable}
+              paperClassName={paper?.className}
+              paperStyle={paper?.style}
+            />
+          </InteractiveNavigationContext.Provider>
+        )}
+        <FormatPanel editor={editor} scoped={scoped} />
         <SelectionActionBarHost editor={editor} />
       </div>
     </div>

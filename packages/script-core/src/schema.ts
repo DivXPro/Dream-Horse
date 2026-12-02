@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { InteractiveProjectSchema } from './interactive-project.js'
 
 // ─── Branded identifiers ────────────────────────────────────────────────────
 //
@@ -72,8 +73,10 @@ export function recoveredId(prefix: string, key: string): string {
 // ─── Presentation formats ────────────────────────────────────────────────────
 
 /** 作品形态。与剧本排版格式（hollywood / asian）无关。 */
-export const DramaMediumSchema = z.enum(['film', 'series'])
+export const DramaMediumSchema = z.enum(['film', 'series', 'interactive'])
 export type DramaMedium = z.infer<typeof DramaMediumSchema>
+
+export const INTERACTIVE_SCRIPT_ID: EpisodeId = 'script'
 
 export const ScriptFormatSchema = z.enum(['hollywood', 'asian'])
 export type ScriptFormat = z.infer<typeof ScriptFormatSchema>
@@ -109,6 +112,15 @@ export const DEFAULT_FORMAT_CONFIG: ScriptFormatConfig = {
 
 // ─── Script block nodes ──────────────────────────────────────────────────────
 
+export const INTERACTIVE_BLOCK_TYPES = [
+  'choiceGroup',
+  'choiceOption',
+  'choiceJoin',
+  'jump',
+  'interactiveEnd',
+] as const
+export type InteractiveBlockType = (typeof INTERACTIVE_BLOCK_TYPES)[number]
+
 export const SCRIPT_BLOCK_TYPES = [
   'sceneHeading',
   'action',
@@ -118,6 +130,7 @@ export const SCRIPT_BLOCK_TYPES = [
   'transition',
   'subtitle',
   'note',
+  ...INTERACTIVE_BLOCK_TYPES,
 ] as const
 export type ScriptBlockType = (typeof SCRIPT_BLOCK_TYPES)[number]
 
@@ -254,6 +267,50 @@ export const NoteNodeSchema = z.object({
   mentions: mentionsField,
 })
 
+export const JumpTargetSchema = z.discriminatedUnion('kind', [
+  z.object({ kind: z.literal('scene'), id: SceneIdSchema }),
+  z.object({ kind: z.literal('block'), id: BlockIdSchema }),
+])
+export type JumpTarget = z.infer<typeof JumpTargetSchema>
+
+export const ChoiceRulesSchema = z.object({
+  once: z.boolean().default(false),
+  fallback: z.boolean().default(false),
+  conditions: z.record(z.string().min(1), z.boolean()).default({}),
+  effects: z.record(z.string().min(1), z.boolean()).default({}),
+})
+export type ChoiceRules = z.infer<typeof ChoiceRulesSchema>
+
+const ChoiceGroupNodeSchema = z.object({
+  type: z.literal('choiceGroup'),
+  blockId: BlockIdSchema,
+  parentOptionId: BlockIdSchema.optional(),
+  text: z.string(),
+})
+const ChoiceOptionNodeSchema = ChoiceRulesSchema.extend({
+  type: z.literal('choiceOption'),
+  blockId: BlockIdSchema,
+  groupId: BlockIdSchema,
+  text: z.string(),
+})
+const ChoiceJoinNodeSchema = z.object({
+  type: z.literal('choiceJoin'),
+  blockId: BlockIdSchema,
+  groupId: BlockIdSchema,
+  text: z.string().length(0).default(''),
+})
+const JumpNodeSchema = z.object({
+  type: z.literal('jump'),
+  blockId: BlockIdSchema,
+  target: JumpTargetSchema.nullable().default(null),
+  text: z.string().length(0).default(''),
+})
+const InteractiveEndNodeSchema = z.object({
+  type: z.literal('interactiveEnd'),
+  blockId: BlockIdSchema,
+  text: z.string(),
+})
+
 const ScriptNodeObjectSchema = z.discriminatedUnion('type', [
   SceneHeadingNodeSchema,
   ActionNodeSchema,
@@ -263,6 +320,11 @@ const ScriptNodeObjectSchema = z.discriminatedUnion('type', [
   TransitionNodeSchema,
   SubtitleNodeSchema,
   NoteNodeSchema,
+  ChoiceGroupNodeSchema,
+  ChoiceOptionNodeSchema,
+  ChoiceJoinNodeSchema,
+  JumpNodeSchema,
+  InteractiveEndNodeSchema,
 ])
 
 /** 旧快照把 OMITTED 存在 `status`，布景关联存在 `locationId`。 */
@@ -883,5 +945,6 @@ export const DramaSnapshotSchema = z.object({
   productionRolls: z.record(ProductionRollIdSchema, ProductionRollSchema).optional(),
   production: z.record(SceneIdSchema, SceneProductionSchema).optional(),
   productionSettings: ProductionSettingsSchema.optional(),
+  interactiveProject: InteractiveProjectSchema.optional(),
 })
 export type DramaSnapshot = z.infer<typeof DramaSnapshotSchema>

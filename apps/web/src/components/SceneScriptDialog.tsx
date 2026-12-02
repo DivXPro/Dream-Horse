@@ -74,7 +74,7 @@ export function SceneScriptDialog({ scene, previousScene }: SceneScriptProps) {
   )
 }
 
-function SceneScriptPreview({ scene, previousScene, format }: SceneScriptProps & { format: ScriptFormat }) {
+export function SceneScriptPreview({ scene, previousScene, format }: SceneScriptProps & { format: ScriptFormat }) {
   const { session, entityStore } = useAppRuntime()
   const { episodeId } = scene
   const preview = useMemo(() => {

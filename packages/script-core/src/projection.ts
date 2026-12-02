@@ -28,6 +28,7 @@ export type SceneProjection = {
   setName: string | null
   timeOfDay: string
   blockIds: BlockId[]
+  choiceGroupCount?: number
   omitted: boolean
   warnings: ProjectionWarning[]
 }
@@ -114,6 +115,9 @@ export function getEpisodeProjection(
       current = scene
     } else if (current) {
       current.blockIds.push(block.blockId)
+      if (block.type === 'choiceGroup') {
+        current.choiceGroupCount = (current.choiceGroupCount ?? 0) + 1
+      }
     }
   }
 

@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="color-scheme" content="dark">
+    <title>末班渡轮 · DreamLoom</title>
+    <link rel="icon" href="data:,">
+    <link rel="stylesheet" href="./styles.css">
+    <script defer src="./ferry.js"></script>
+    <script defer src="./story.js"></script>
+    <script defer src="./app.js"></script>
+  </head>
+  <body>
+    <header class="top">
+      <div class="brand"><span class="mark" aria-hidden="true">◈</span> DreamLoom <span class="brand-context">互动剧本</span></div>
+      <button class="primary" id="launch" type="button">开始试玩 <span aria-hidden="true">↗</span></button>
+    </header>
+    <main>
+      <header class="intro">
+        <h1>末班渡轮</h1>
+        <p>船要离岸了。林萧手里只有一张照片，岸上还有人在销毁证据。</p>
+      </header>
+      <div class="workspace">
+        <section class="map panel" aria-labelledby="map-title">
+          <header class="map-header">
+            <h2 id="map-title">分支图</h2>
+            <div class="legend">
+              <span><i class="legend-line"></i>剧本连线</span>
+              <span><i class="legend-line automatic"></i>自动跳转</span>
+              <span><i class="legend-line visited"></i>本次经过</span>
+            </div>
+          </header>
+          <div class="map-scroll" id="map-scroll" tabindex="0" aria-label="可横向滚动的场次地图">
+            <div id="map-fit">
+              <div id="map-board">
+                <canvas id="edges" aria-hidden="true"></canvas>
+                <div id="edge-buttons"></div>
+                <div id="nodes"></div>
+              </div>
+            </div>
+          </div>
+          <footer class="route">
+            <span class="route-label">试玩路径</span>
+            <div id="route" class="route-steps"></div>
+          </footer>
+        </section>
+        <section class="reader panel" aria-label="剧本与试玩">
+          <div class="reader-tabs" aria-label="浏览方式">
+            <button id="script-tab" type="button" aria-pressed="true">剧本</button>
+            <button id="play-tab" type="button" aria-pressed="false">文字试玩</button>
+          </div>
+          <p id="status" class="sr-only" role="status"></p>
+          <div class="reader-body" id="reader"></div>
+        </section>
+      </div>
+    </main>
+  </body>
+</html>

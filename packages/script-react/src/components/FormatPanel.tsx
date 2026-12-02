@@ -22,6 +22,7 @@ export type FormatPanelProps = {
   blockId: string | null
   blockText: string
   blockTypes: readonly ConvertibleBlockType[]
+  availableBlockTypes?: readonly ConvertibleBlockType[]
   current: ConvertibleBlockType | null
   convert: (target: ConvertibleBlockType) => void
   remove: () => void
@@ -56,7 +57,9 @@ function resolveBlockPos(editor: Editor, blockId: string | null, fallback: numbe
   return found
 }
 
-function DefaultFormatPanel({ open, anchor, current, convert }: FormatPanelProps) {
+const SCENE_BODY_TYPES = CONVERTIBLE_BLOCK_TYPES.filter((type) => type !== 'sceneHeading')
+
+function DefaultFormatPanel({ open, anchor, current, convert, availableBlockTypes }: FormatPanelProps) {
   useScriptLanguage()
   if (!open) return null
   return (
@@ -73,7 +76,7 @@ function DefaultFormatPanel({ open, anchor, current, convert }: FormatPanelProps
       }}
       onMouseDown={(event) => event.preventDefault()}
     >
-      {CONVERTIBLE_BLOCK_TYPES.map((type) => (
+      {(availableBlockTypes ?? CONVERTIBLE_BLOCK_TYPES).map((type) => (
         <button
           key={type}
           type="button"
@@ -91,7 +94,7 @@ function DefaultFormatPanel({ open, anchor, current, convert }: FormatPanelProps
   )
 }
 
-export function FormatPanel({ editor }: { editor: Editor | null }) {
+export function FormatPanel({ editor, scoped = false }: { editor: Editor | null; scoped?: boolean }) {
   const [menu, setMenu] = useState<MenuState | null>(null)
   const Injected = useScriptComponents().formatPanel
   const PanelContent = Injected ?? DefaultFormatPanel
@@ -101,7 +104,8 @@ export function FormatPanel({ editor }: { editor: Editor | null }) {
     const dom = editor.view.dom
     const onFormatMenu = (event: Event) => {
       const detail = (event as CustomEvent<FormatMenuEventDetail>).detail
-      if (!detail || !editor.state.doc.nodeAt(detail.pos)) return
+      const node = detail && editor.state.doc.nodeAt(detail.pos)
+      if (!node || (scoped && node.type.name === 'sceneHeading')) return
       setMenu({ blockId: detail.blockId, pos: detail.pos, anchor: detail.anchor })
       dom.dispatchEvent(
         new CustomEvent(BLOCK_FORMAT_MENU_STATE_EVENT, {
@@ -113,7 +117,7 @@ export function FormatPanel({ editor }: { editor: Editor | null }) {
     return () => {
       dom.removeEventListener(BLOCK_FORMAT_MENU_EVENT, onFormatMenu)
     }
-  }, [editor])
+  }, [editor, scoped])
 
   if (!editor || !editor.isEditable || !menu) return null
   const pos = resolveBlockPos(editor, menu.blockId, menu.pos)
@@ -138,6 +142,7 @@ export function FormatPanel({ editor }: { editor: Editor | null }) {
       blockId={menu.blockId}
       blockText={node.textContent}
       blockTypes={[current]}
+      availableBlockTypes={scoped ? SCENE_BODY_TYPES : CONVERTIBLE_BLOCK_TYPES}
       current={current}
       remove={() => {
         const currentPos = resolveBlockPos(editor, menu.blockId, menu.pos)

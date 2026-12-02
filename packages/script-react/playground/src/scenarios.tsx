@@ -2,7 +2,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { EditorContent, useEditor } from '@tiptap/react'
 import { StarterKit } from '@tiptap/starter-kit'
 import type { Editor } from '@tiptap/core'
-import { renderEpisodeText, ScriptEditor, useScriptFormatConfig } from '@dreamloom/script-react'
+import { Dialog } from '@base-ui/react/dialog'
+import { renderEpisodeText, ScriptEditor, ScriptScenePreview, useScriptFormatConfig } from '@dreamloom/script-react'
 import type { ScriptFormat } from '@dreamloom/script-core'
 import {
   DEFAULT_FORMAT_CONFIG,
@@ -112,6 +113,36 @@ function BlankScenario() {
         {format === 'hollywood' ? '切换为亚洲格式' : '切换为好莱坞格式'}
       </button>
       <ScriptEditor session={session} episodeId="episode_001" format={format} entityDictionary={dictionary} />
+    </section>
+  )
+}
+
+function SceneDialogScenario() {
+  const [session] = useState(createFixtureSession)
+  const [entityDictionary] = useState(createFixtureDictionary)
+  const props = { session, entityDictionary, episodeId: 'episode_001', format: 'hollywood' } as const
+
+  return (
+    <section data-testid="scenario">
+      <div data-testid="first-scene"><ScriptScenePreview {...props} sceneId="scene_001" /></div>
+      <div data-testid="second-scene"><ScriptScenePreview {...props} sceneId="scene_002" /></div>
+      <Dialog.Root>
+        <Dialog.Trigger>编辑第二场</Dialog.Trigger>
+        <Dialog.Portal>
+          <Dialog.Popup style={{
+            position: 'fixed',
+            inset: '10% 15%',
+            zIndex: 50,
+            background: 'white',
+            padding: 16,
+            overflow: 'auto',
+          }}>
+            <Dialog.Title>第二场</Dialog.Title>
+            <ScriptEditor {...props} sceneId="scene_002" />
+            <Dialog.Close>完成</Dialog.Close>
+          </Dialog.Popup>
+        </Dialog.Portal>
+      </Dialog.Root>
     </section>
   )
 }
@@ -421,6 +452,8 @@ export function ScenarioApp({ scenario }: { scenario: string }) {
       return <BlankScenario />
     case 'feature-film':
       return <FeatureFilmScenario />
+    case 'scene-dialog':
+      return <SceneDialogScenario />
     case 'offline-reload':
       return <OfflineReloadScenario />
     case 'projection':

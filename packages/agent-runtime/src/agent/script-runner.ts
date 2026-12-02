@@ -30,8 +30,14 @@ export function createScriptRunner() {
     const { dramaId, agentApi, locale, agentMessageId, instruction, onHistoryError } = context
     return (name, input) => run(dramaId, async () => {
       const episodeOperation = name === 'create_episode' || name === 'update_episode' || name === 'delete_episode'
-      if ((episodeOperation || isScriptOutlineToolName(name)) && apiValue(await agentApi.getDramaMedium(), locale) === 'film') {
-        throw new ScriptCommandError(pick({
+      const medium = episodeOperation || isScriptOutlineToolName(name)
+        ? apiValue(await agentApi.getDramaMedium(), locale)
+        : undefined
+      if (medium === 'film' || medium === 'interactive') {
+        throw new ScriptCommandError(pick(medium === 'interactive' ? {
+          'zh-CN': '交互剧本使用一份连续稿，没有剧集和分集大纲。',
+          en: 'Interactive screenplays use one continuous draft without episodes or episode outlines.',
+        } : {
           'zh-CN': episodeOperation
             ? '电影剧目不支持新增、修改或删除剧集。'
             : '电影剧目没有分集大纲。',

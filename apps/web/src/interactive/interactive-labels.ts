@@ -1,0 +1,87 @@
+import type { InteractiveEdge, InteractiveEffect, InteractiveVariable } from '@dreamloom/script-core'
+import { useTranslation } from '@/i18n'
+
+const chinese = {
+  flow: '剧情流程', flowCanvas: '剧情流程图', scenes: '场次节点', addFlow: '新增流程', flowName: '流程名称',
+  addNode: '新增节点', addFirstNode: '新增第一个节点', newScene: '新场次', variables: '变量设置', play: 'Play',
+  storyboardNeedsVideo: '请在剧本中将场次节点的播放类型设为视频，再制作分镜。',
+  emptyInspector: '选择一个场次节点或连线', nodeSettings: '节点属性', nodeActions: '节点操作', nodeName: '节点名称', script: '剧本正文',
+  editScript: '编辑剧本', done: '完成', emptyScript: '点击编写剧本正文。', scriptType: '剧本文字', video: '视频',
+  playType: '播放类型', openStoryboard: '打开分镜', displayChoice: '选项呈现', list: '列表', subtitle: '字幕', cards: '卡片',
+  prompt: '选择提示', entry: '起点', setEntry: '设为起点', ending: '结局', endingName: '结局名称',
+  choose: '选项', continue: '继续', fallback: '否则', outgoing: '出向', incoming: '来向', addRoute: '添加连线',
+  noTargets: '请先创建目标节点。', target: '目标节点', missingTarget: '目标已失效', routeSettings: '连线属性',
+  routeName: '连线名称', routeType: '连线类型', priority: '判断顺序', earlier: '上移', later: '下移',
+  locateTarget: '定位目标节点', fromNode: '起始节点', choiceOrder: '选项顺序', none: '无',
+  choiceTiming: '选择出现时机', atVideoEnd: '片尾', duringVideo: '片中弹出', openAtSeconds: '出现时间（秒）',
+  invalidChoiceTime: '请输入有效的秒数，且早于已设置的关闭时间。',
+  defaultRoute: '无人选择时', pickDefaultRoute: '选择默认去向', noDefaultRoute: '请设置片尾默认去向。',
+  multipleDefaultRoutes: '有多条无条件的「继续」。请在出向中保留一条默认去向。',
+  trialFromHere: '从这里试播', trialNotice: '本轮从所选节点开始，变量使用初值。', selectedChoice: '已选择',
+  fallbackOrder: '同一个节点只保留一条无条件继续，并放在所有有条件继续之后。',
+  rule: '出现条件', effects: '通过后更新', enterEffects: '进入节点时更新', deleteNode: '删除节点',
+  deleteEdge: '删除连线', deleteNodeTitle: '确认删除这个节点？', deleteWarning: '关联连线、场次正文和分镜也会删除。',
+  operationError: '无法保存此更改。请检查关联数据。',
+  locked: '结束 Play', all: '全部', any: '任一', yes: '是', no: '否',
+} as const
+
+const english: Record<keyof typeof chinese, string> = {
+  flow: 'Story flows', flowCanvas: 'Story flow canvas', scenes: 'Scene nodes', addFlow: 'New flow', flowName: 'Flow name',
+  addNode: 'Add node', addFirstNode: 'Add your first node', newScene: 'New scene', variables: 'Variables', play: 'Play',
+  storyboardNeedsVideo: 'Set a scene node’s playback type to Video in the screenplay to start storyboarding.',
+  emptyInspector: 'Select a scene node or connection', nodeSettings: 'Node properties', nodeActions: 'Node actions', nodeName: 'Node name', script: 'Screenplay',
+  editScript: 'Edit screenplay', done: 'Done', emptyScript: 'Click to write the screenplay.', scriptType: 'Screenplay text', video: 'Video',
+  playType: 'Playback type', openStoryboard: 'Open storyboard', displayChoice: 'Choice layout', list: 'List', subtitle: 'Subtitles', cards: 'Cards',
+  prompt: 'Choice prompt', entry: 'Start', setEntry: 'Set as start', ending: 'Ending', endingName: 'Ending name',
+  choose: 'Choice', continue: 'Continue', fallback: 'Otherwise', outgoing: 'Outgoing', incoming: 'Incoming', addRoute: 'Add connection',
+  noTargets: 'Create a destination first.', target: 'Destination', missingTarget: 'Destination unavailable', routeSettings: 'Connection properties',
+  routeName: 'Connection name', routeType: 'Connection type', priority: 'Evaluation order', earlier: 'Move up', later: 'Move down',
+  locateTarget: 'Locate destination', fromNode: 'Source', choiceOrder: 'Choice order', none: 'None',
+  choiceTiming: 'Choice timing', atVideoEnd: 'At video end', duringVideo: 'During video', openAtSeconds: 'Show at (seconds)',
+  invalidChoiceTime: 'Enter a valid time in seconds, before any configured closing time.',
+  defaultRoute: 'If nobody chooses', pickDefaultRoute: 'Choose a default destination', noDefaultRoute: 'Set a default destination at video end.',
+  multipleDefaultRoutes: 'There are multiple unconditional Continue routes. Keep one default in Outgoing.',
+  trialFromHere: 'Play from here', trialNotice: 'This run starts at this node with initial variable values.', selectedChoice: 'Selected',
+  fallbackOrder: 'Keep one unconditional continuation per node and place it after all conditional continuations.',
+  rule: 'Conditions', effects: 'Update after following', enterEffects: 'Update on entry', deleteNode: 'Delete node',
+  deleteEdge: 'Delete connection', deleteNodeTitle: 'Delete this node?', deleteWarning: 'This also deletes connected routes, the scene screenplay, and its shots.',
+  operationError: 'Could not save the change. Check its references.',
+  locked: 'Exit Play', all: 'All', any: 'Any', yes: 'Yes', no: 'No',
+}
+
+export function useInteractiveLabels(): typeof english {
+  const { i18n } = useTranslation()
+  return i18n.resolvedLanguage?.startsWith('zh') ? chinese : english
+}
+
+const comparisonLabel = { eq: '=', ne: '≠', gt: '>', gte: '≥', lt: '<', lte: '≤' }
+
+function describeValue(value: boolean | number, labels: typeof english) {
+  return typeof value === 'boolean' ? (value ? labels.yes : labels.no) : value
+}
+
+export function describeInteractiveRule(
+  rule: InteractiveEdge['rule'],
+  variables: readonly InteractiveVariable[],
+  labels: typeof english,
+): string {
+  if (!rule?.checks.length) return ''
+  const conditions = rule.checks.map(({ variableId, operator, value }) => {
+    const variable = variables.find(({ id }) => id === variableId)
+    return `${variable?.name ?? variableId} ${comparisonLabel[operator]} ${describeValue(value, labels)}`
+  })
+  return conditions.length === 1
+    ? conditions[0]!
+    : `${labels[rule.mode]} · ${conditions.join(' / ')}`
+}
+
+export function describeInteractiveEffects(
+  effects: readonly InteractiveEffect[] | undefined,
+  variables: readonly InteractiveVariable[],
+  labels: typeof english,
+): string {
+  return effects?.map(({ variableId, operation, value }) => {
+    const name = variables.find(({ id }) => id === variableId)?.name ?? variableId
+    return `${name} ${operation === 'add' ? '+=' : '='} ${describeValue(value, labels)}`
+  }).join(' / ') ?? ''
+}

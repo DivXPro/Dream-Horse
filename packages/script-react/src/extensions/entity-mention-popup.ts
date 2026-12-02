@@ -459,7 +459,10 @@ export function createEntityMentionRenderer(pluginKey: PluginKey) {
       editorEl.setAttribute('aria-expanded', 'true')
       editorEl.setAttribute('aria-haspopup', 'listbox')
       editorEl.setAttribute('aria-controls', listboxId)
-      document.body.appendChild(root)
+      const dialog = editorEl.closest('.dl-script-single-scene')?.closest('[role="dialog"]')
+      const portal = dialog?.parentElement
+      const popupHost = portal?.hasAttribute('data-base-ui-portal') ? portal : editorEl.ownerDocument.body
+      popupHost.appendChild(root)
       document.addEventListener('mousedown', onDocMouseDown, true)
       unsubscribeLabels = subscribeScriptLabels(() => {
         if (root) renderItems()

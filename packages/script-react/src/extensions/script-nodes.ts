@@ -8,6 +8,7 @@ import { SceneHeadingView } from './SceneHeadingView.js'
 import { TransitionView } from './TransitionView.js'
 import { CharacterMention } from './character-mention.js'
 import { PropMention } from './prop-mention.js'
+import { InteractiveNodes } from './interactive-nodes.js'
 
 /**
  * `ignoreMutation` for the structured node views. The heading/cue views render
@@ -62,7 +63,7 @@ export const ScriptDocument = Node.create({
  * contentDOM,parseHTML/renderHTML 与 DOM 查询契约不变。
  */
 function flowRootBlockView(tag: string, dataType: string, sync?: (el: HTMLElement, node: PMNode) => void) {
-  return () => {
+  return ({ node: initialNode }: { node: PMNode }) => {
     const wrapper = document.createElement('div')
     wrapper.className = 'dl-block-flow'
     const content = document.createElement(tag)
@@ -70,14 +71,21 @@ function flowRootBlockView(tag: string, dataType: string, sync?: (el: HTMLElemen
     // PM 要求 contentDOM 必须已是 dom 的后代(内容渲染进 contentDOM,
     // 而不是由 PM 挂接),漏掉 append 会得到一个空 wrapper。
     wrapper.append(content)
+    const syncAttributes = (node: PMNode) => {
+      content.setAttribute('data-block-id', (node.attrs.blockId as string | null) ?? '')
+      sync?.(content, node)
+    }
+    syncAttributes(initialNode)
     return {
       dom: wrapper,
       contentDOM: content,
       update(node: PMNode) {
         if (node.type.name !== dataType) return false
-        content.setAttribute('data-block-id', (node.attrs.blockId as string | null) ?? '')
-        sync?.(content, node)
+        syncAttributes(node)
         return true
+      },
+      ignoreMutation(mutation: ViewMutationRecord) {
+        return mutation.type === 'attributes' && mutation.target === content
       },
     }
   }
@@ -338,6 +346,7 @@ export const ScriptNodes = [
   Transition,
   Subtitle,
   Note,
+  ...InteractiveNodes,
   CharacterMention,
   PropMention,
 ]

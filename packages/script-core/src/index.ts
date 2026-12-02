@@ -1,4 +1,44 @@
 export * from './schema.js'
+export {
+  InteractiveCheckSchema,
+  InteractiveChoiceWindowSchema,
+  InteractiveEdgeSchema,
+  InteractiveEffectSchema,
+  InteractiveFlowSchema,
+  InteractiveNodeSchema,
+  InteractiveProjectSchema,
+  InteractiveRuleSchema,
+  InteractiveVariableSchema,
+  NodeRefSchema,
+  isInteractiveFallback,
+  matchesNodeRef,
+} from './interactive-project.js'
+export type {
+  InteractiveCheck,
+  InteractiveChoiceWindow,
+  InteractiveEdge,
+  InteractiveEffect,
+  InteractiveFlow,
+  InteractiveNode,
+  InteractiveNodePatch,
+  InteractiveProject,
+  InteractiveRule,
+  InteractiveVariable,
+  NodeRef,
+} from './interactive-project.js'
+export { indexChoiceGroups, isChoiceBoundary, isInteractiveBlock } from './choice-groups.js'
+export type { ChoiceGroupRange, ChoiceOptionRange } from './choice-groups.js'
+export { compileScreenplay, playScreenplay } from './screenplay-playtest.js'
+export type {
+  ScreenplayChoice,
+  ScreenplayCompilation,
+  ScreenplayIssue,
+  ScreenplayLine,
+  ScreenplayPlayback,
+  ScreenplayProgram,
+  ScreenplaySelection,
+  ScriptBlockLocation,
+} from './screenplay-playtest.js'
 export * from './resource-ref.js'
 export * from './script-task.js'
 export * from './todo-list.js'
@@ -9,6 +49,7 @@ export { seedFeatureFilm, seedFeatureFilmEntities } from './fixtures.js'
 export {
   DramaSession,
   createDramaSession,
+  createInitialDramaSession,
   exportDramaSnapshot,
 } from './drama.js'
 export type { EditorBinding } from './drama.js'

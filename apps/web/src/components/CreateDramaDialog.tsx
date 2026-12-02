@@ -60,7 +60,9 @@ export function CreateDramaDialog({ open, onOpenChange, onCreated }: CreateDrama
       const drama = style
         ? await createDrama(trimmed, medium, primaryLanguage, {
           artStyle: style,
-          initialEpisodeTitle: t('script.episode.newTitle', { n: 1, lng: primaryLanguage }),
+          ...(medium === 'interactive' ? {} : {
+            initialEpisodeTitle: t('script.episode.newTitle', { n: 1, lng: primaryLanguage }),
+          }),
         })
         : await createDrama(trimmed, medium, primaryLanguage)
       setName('')
@@ -134,10 +136,11 @@ export function CreateDramaDialog({ open, onOpenChange, onCreated }: CreateDrama
               <DramaLanguageSelect value={primaryLanguage} onValueChange={setSelectedLanguage} disabled={saving} />
               <fieldset className="space-y-2">
                 <legend className="text-sm font-medium">{t('dialogs.createDrama.mediumLabel')}</legend>
-                <div className="grid grid-cols-2 gap-2">
+                <div className="grid gap-2 sm:grid-cols-3">
                   {([
                     { value: 'series', label: t('dialogs.createDrama.mediumSeries') },
                     { value: 'film', label: t('dialogs.createDrama.mediumFilm') },
+                    { value: 'interactive', label: t('shell.dramas.interactive') },
                   ] as const).map((option) => {
                     const selected = medium === option.value
                     return (
@@ -164,9 +167,11 @@ export function CreateDramaDialog({ open, onOpenChange, onCreated }: CreateDrama
                   })}
                 </div>
                 <p className="text-xs leading-5 text-muted-foreground">
-                  {medium === 'film'
-                    ? t('dialogs.createDrama.mediumFilmHint')
-                    : t('dialogs.createDrama.mediumSeriesHint')}
+                  {medium === 'interactive'
+                    ? t('dialogs.createDrama.mediumInteractiveHint')
+                    : medium === 'film'
+                      ? t('dialogs.createDrama.mediumFilmHint')
+                      : t('dialogs.createDrama.mediumSeriesHint')}
                 </p>
               </fieldset>
             </>
