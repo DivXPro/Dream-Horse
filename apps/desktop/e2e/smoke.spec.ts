@@ -79,6 +79,13 @@ test('macOS window controls fit the navigation rail and share their hover state'
     expect(icons).toHaveLength(3)
     await expect(window.locator('[data-app-sidebar]')).toHaveCSS('width', '64px')
     await expect(controls).toHaveCSS('width', '64px')
+    const controlsFollowDragRegions = await controls.evaluate((element) => {
+      const regions = document.querySelectorAll('[data-app-sidebar], [data-window-drag-strip]')
+      return Array.from(regions).every((region) =>
+        Boolean(region.compareDocumentPosition(element) & Node.DOCUMENT_POSITION_FOLLOWING),
+      )
+    })
+    expect(controlsFollowDragRegions, 'window buttons must override the shell drag regions').toBe(true)
 
     const windowButtons = await buttons.all()
     for (const [index, button] of windowButtons.entries()) {
