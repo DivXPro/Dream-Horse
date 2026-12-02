@@ -318,10 +318,13 @@ export function AppShell({ onSelectDrama, stageLoadingTiming }: {
         </div>
       </aside>
 
-      <div className={cn(
-        'relative flex min-w-0 flex-1 flex-col overflow-hidden',
-        isPortal && 'bg-sidebar',
-      )}>
+      <div
+        className={cn('relative flex min-w-0 flex-1 flex-col overflow-hidden', isPortal && 'bg-sidebar')}
+        data-app-content
+      >
+        {(isPortal || route.name === 'stageEditor' || workspacePending) && (
+          <div aria-hidden="true" className="pointer-events-none absolute inset-x-0 top-0 hidden" data-window-drag-strip />
+        )}
         {isPortal ? (
           route.name === 'settings' ? (
             <SettingsView onArtStylesChanged={() => void refreshDramas()} />
@@ -355,10 +358,13 @@ export function AppShell({ onSelectDrama, stageLoadingTiming }: {
             'flex min-w-0 flex-1 flex-col overflow-hidden',
             interactiveWriting && 'max-xl:[--workspace-sidebar-width:13rem] max-lg:[--workspace-sidebar-width:10rem] max-md:[--workspace-sidebar-width:100%]',
           )}>
-            <header className={cn(
-              'flex h-12 shrink-0 items-center border-b border-border bg-sidebar backdrop-blur-xl',
-              interactiveWriting && 'max-md:h-auto max-md:flex-col max-md:items-stretch',
-            )}>
+            <header
+              className={cn(
+                'flex h-12 shrink-0 items-center border-b border-border bg-sidebar backdrop-blur-xl',
+                interactiveWriting && 'max-md:h-auto max-md:flex-col max-md:items-stretch',
+              )}
+              data-window-drag-header
+            >
               <div data-testid="workspace-project-switcher" className={cn(
                 'flex h-full w-(--workspace-sidebar-width) shrink-0 items-center gap-1 border-r border-border px-3',
                 interactiveWriting && 'max-md:h-12 max-md:border-r-0 max-md:border-b',

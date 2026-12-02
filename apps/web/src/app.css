@@ -308,6 +308,7 @@ html.dark[data-accent-color] {
 html[data-window-controls='custom'] {
   --app-sidebar-width: 4rem;
   --window-titlebar-height: 0px;
+  --window-drag-strip-height: 1.25rem;
 }
 
 html[data-window-controls='custom'] #root {
@@ -317,6 +318,27 @@ html[data-window-controls='custom'] #root {
 
 html[data-window-controls='custom'] [data-app-sidebar] {
   padding-top: 2.25rem;
+}
+
+html[data-window-controls='custom'] :is([data-app-sidebar], [data-window-drag-header], [data-window-drag-strip]) {
+  app-region: drag;
+  user-select: none;
+}
+
+html[data-window-controls='custom'] [data-window-drag-strip] {
+  display: block;
+  height: var(--window-drag-strip-height);
+}
+
+html[data-window-controls='custom'] [data-app-content]:has(> [data-window-drag-strip]) {
+  padding-top: var(--window-drag-strip-height);
+}
+
+html[data-window-controls='custom'] :is([data-app-sidebar], [data-window-drag-header])
+  :is(a, button, input, select, textarea, [role='button'], [role='switch'], [contenteditable]),
+html[data-window-controls='custom']
+  :is([role='dialog'], [role='alertdialog'], [role='menu'], [data-slot='dialog-overlay'], [data-slot='alert-dialog-overlay']) {
+  app-region: no-drag;
 }
 
 html[data-window-controls='custom'] body::before {
