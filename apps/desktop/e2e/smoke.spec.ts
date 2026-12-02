@@ -104,6 +104,64 @@ test('macOS window controls fit the navigation rail and share their hover state'
   }
 })
 
+test('macOS window drag regions leave navigation, menus and the Stage canvas interactive', async () => {
+  test.skip(process.platform !== 'darwin', 'Custom macOS window controls')
+  const userDataDir = await mkdtemp(join(tmpdir(), 'dreamloom-window-drag-e2e-'))
+  const app = await electron.launch({
+    args: ['.', `--user-data-dir=${userDataDir}`],
+    env: cleanEnv({ DREAMLOOM_USER_DATA_DIR: userDataDir, DREAMLOOM_DISABLE_AUTO_UPDATE: '1' }),
+  })
+  try {
+    const window = await app.firstWindow()
+    await window.waitForURL(/^http:\/\/127\.0\.0\.1:\d+\//)
+    const sidebar = window.locator('[data-app-sidebar]')
+    const strip = window.locator('[data-window-drag-strip]')
+    const windowButtons = window.locator('[data-desktop-window-controls]').getByRole('button')
+    await expect(sidebar).toHaveCSS('app-region', 'drag')
+    await expect(strip).toHaveCSS('app-region', 'drag')
+    await expect(strip).toHaveCSS('pointer-events', 'none')
+    for (const button of await windowButtons.all()) {
+      await expect(button).toHaveCSS('app-region', 'no-drag')
+    }
+    for (const button of await sidebar.getByRole('button').all()) {
+      await expect(button).toHaveCSS('app-region', 'no-drag')
+    }
+
+    const { dramaId, sceneId } = await window.evaluate(async () => {
+      async function create(path: string, name: string) {
+        const response = await fetch(path, {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ name }),
+        })
+        if (!response.ok) throw new Error(`Creating ${path} returned ${response.status}`)
+        return response.json()
+      }
+      const drama = await create('/api/dramas', 'Window drag test')
+      const { scene } = await create(`/api/dramas/${drama.id}/scenes3d`, 'Window drag scene')
+      return { dramaId: drama.id as string, sceneId: scene.id as string }
+    })
+    await window.evaluate((id) => { location.hash = `#/dramas/${id}/start` }, dramaId)
+    const header = window.locator('[data-app-shell] header').first()
+    const dramaMenu = header.getByRole('button', { name: 'Window drag test' })
+    await expect(header).toHaveCSS('app-region', 'drag')
+    await expect(dramaMenu).toHaveCSS('app-region', 'no-drag')
+    await dramaMenu.click()
+    await expect(window.getByRole('menu')).toBeVisible()
+    await window.keyboard.press('Escape')
+
+    await window.evaluate((id) => { location.hash = `#/stage/${id}` }, sceneId)
+    const canvas = window.locator('.stage-editor-canvas')
+    await expect(canvas).toBeVisible()
+    await expect(strip).toHaveCSS('app-region', 'drag')
+    const [stripBounds, canvasBounds] = await Promise.all([strip.boundingBox(), canvas.boundingBox()])
+    expect(canvasBounds!.y).toBeGreaterThanOrEqual(stripBounds!.y + stripBounds!.height)
+  } finally {
+    await app.close().catch(() => {})
+    await rm(userDataDir, { recursive: true, force: true })
+  }
+})
+
 test('desktop subprocess mode replaces a crashed Agent without restarting the server', async () => {
   const userDataDir = await mkdtemp(join(tmpdir(), 'dreamloom-desktop-agent-e2e-'))
   const app = await electron.launch({

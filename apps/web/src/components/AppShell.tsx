@@ -311,10 +311,13 @@ export function AppShell({ onSelectDrama, stageLoadingTiming }: {
         </div>
       </aside>
 
-      <div className={cn(
-        'relative flex min-w-0 flex-1 flex-col overflow-hidden',
-        isPortal && 'bg-sidebar',
-      )}>
+      <div
+        className={cn('relative flex min-w-0 flex-1 flex-col overflow-hidden', isPortal && 'bg-sidebar')}
+        data-app-content
+      >
+        {(isPortal || route.name === 'stageEditor' || workspacePending) && (
+          <div aria-hidden="true" className="pointer-events-none absolute inset-x-0 top-0 hidden" data-window-drag-strip />
+        )}
         {isPortal ? (
           route.name === 'settings' ? (
             <SettingsView onArtStylesChanged={() => void refreshDramas()} />
@@ -345,7 +348,10 @@ export function AppShell({ onSelectDrama, stageLoadingTiming }: {
           <p role="status" className="p-6 text-sm text-muted-foreground">{t('media.portal.loading')}</p>
         ) : (
           <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
-            <header className="flex h-12 shrink-0 items-center border-b border-border bg-sidebar backdrop-blur-xl">
+            <header
+              className="flex h-12 shrink-0 items-center border-b border-border bg-sidebar backdrop-blur-xl"
+              data-window-drag-header
+            >
               <div className="flex h-full w-64 shrink-0 items-center gap-1 border-r border-border px-3">
                 <Button
                   variant="ghost"
