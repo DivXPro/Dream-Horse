@@ -170,6 +170,7 @@ const commands: { [Name in InteractiveToolName]: (ctx: Context, input: Interacti
   read_interactive_flow: (ctx, { flowId }) => ({
     ...ctx.project,
     entry: ctx.project.entry ?? null,
+    outline: ctx.project.outline ?? '',
     flows: flowId === undefined ? ctx.project.flows : [requireFlow(ctx, flowId)],
   }),
 
@@ -189,13 +190,15 @@ const commands: { [Name in InteractiveToolName]: (ctx: Context, input: Interacti
     return { flowId: flow.id, name: flow.name }
   },
 
-  update_interactive_flow: (ctx, { flowId, name, outline }) => {
-    const flow = requireFlow(ctx, flowId)
-    ctx.session.updateInteractiveFlow(flowId, {
-      ...(name !== undefined && { name }),
-      ...(outline !== undefined && { outline }),
-    })
-    return { flowId, name: name ?? flow.name, outline: outline ?? flow.outline ?? '', updated: true }
+  update_interactive_flow: (ctx, { flowId, name }) => {
+    requireFlow(ctx, flowId)
+    ctx.session.updateInteractiveFlow(flowId, { name })
+    return { flowId, name, updated: true }
+  },
+
+  update_interactive_outline: ({ session }, { outline }) => {
+    session.updateInteractiveOutline(outline)
+    return { outline, updated: true }
   },
 
   create_interactive_node: (ctx, { flowId, name, jumpTarget, x, y }) => {

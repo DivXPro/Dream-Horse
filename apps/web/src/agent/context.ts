@@ -138,12 +138,14 @@ export function buildAgentContext(runtime: AppRuntime, route: AppRoute, language
   if (route.name === 'script' || route.name === 'storyboard' || route.name === 'outline') {
     const ref = route.name === 'outline' ? undefined : route.nodeRef
     if (runtime.medium === 'interactive' || ref) {
+      const chinese = language === 'zh-CN'
+      if (route.name === 'outline') {
+        return chinese ? '用户正在编辑互动影游的全剧大纲' : 'User is editing the interactive film’s project outline'
+      }
       const project = runtime.session.getInteractiveProject()
       const flow = project?.flows.find(({ id }) => id === (ref?.flowId ?? route.flowId)) ?? project?.flows[0]
       const node = ref && flow?.id === ref.flowId ? flow.nodes.find(({ id }) => id === ref.nodeId) : undefined
-      const chinese = language === 'zh-CN'
-      const view = route.name === 'outline' ? (chinese ? '流程大纲' : 'Flow outline')
-        : route.name === 'script' && !node ? (chinese ? '剧情流程' : 'Story flow')
+      const view = route.name === 'script' && !node ? (chinese ? '剧情流程' : 'Story flow')
         : text.view[route.name]
       const segments = [chinese ? `用户正在互动影游的「${view}」视图` : `User is in the interactive film's "${view}" view`]
       if (flow) segments.push(chinese ? `当前流程「${flow.name}」(flowId=${flow.id})` : `current flow "${flow.name}" (flowId=${flow.id})`)

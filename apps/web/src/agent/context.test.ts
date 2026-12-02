@@ -103,7 +103,9 @@ describe('buildAgentContext (zh-CN)', () => {
     const selectedFlow = buildAgentContext(runtime, { name: 'script', flowId: dock.id }, 'en')
     expect(selectedFlow).toContain(`flowId=${dock.id}`)
     expect(selectedFlow).toContain('码头')
-    expect(buildAgentContext(runtime, { name: 'outline', flowId: dock.id }, 'zh-CN')).toContain(`flowId=${dock.id}`)
+    const outline = buildAgentContext(runtime, { name: 'outline', flowId: dock.id }, 'zh-CN')
+    expect(outline).toContain('全剧大纲')
+    expect(outline).not.toContain('flowId=')
   })
 })
 

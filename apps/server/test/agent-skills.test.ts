@@ -65,10 +65,10 @@ describe('load_agent_skill', () => {
     const realDir = defaultAgentSkillsDir()
     const skillId = 'interactive-film'
     expect(discoverAgentSkills(realDir)).toContainEqual({
-      id: skillId, version: '1.1.0', description: expect.stringContaining('跨画布跳转'),
+      id: skillId, version: '1.2.0', description: expect.stringContaining('跨画布跳转'),
     })
     const result = await callSkillTool(realDir, { skillId })
-    expect(result).toMatchObject({ skillId, path: 'SKILL.md', version: '1.1.0' })
+    expect(result).toMatchObject({ skillId, path: 'SKILL.md', version: '1.2.0' })
     expect(result.content).toContain('read_interactive_flow')
     expect(result.content).toContain('prepare_interactive_trial({ ref })')
     expect(result.content).toContain('set_interactive_entry({ ref })')

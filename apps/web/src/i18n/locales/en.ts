@@ -631,6 +631,7 @@ export const en: typeof zhCN & Required<Pick<typeof zhCN, 'imageReferences'>> = 
       readScript: 'Read script',
       readEpisodeOutlines: 'Read episode outline',
       readInteractiveFlow: 'Read story flow',
+      updateInteractiveOutline: 'Update project outline',
       prepareInteractiveTrial: 'Prepare node trial link',
       updateEpisodeOutline: 'Save episode outline',
       deleteEpisodeOutline: 'Delete episode outline',

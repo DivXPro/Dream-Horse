@@ -1,4 +1,4 @@
-import { LoroMap } from 'loro-crdt'
+import { LoroMap, LoroText } from 'loro-crdt'
 import { z } from 'zod'
 import type { SceneId } from './schema.js'
 
@@ -113,33 +113,43 @@ export function isInteractiveFallback({ kind, rule }: InteractiveEdge): boolean 
 export type InteractiveFlow = {
   id: string
   name: string
-  outline?: string | undefined
   variables: InteractiveVariable[]
   nodes: InteractiveGraphNode[]
   edges: InteractiveEdge[]
 }
-export const InteractiveFlowSchema: z.ZodType<InteractiveFlow> = z.object({
+const interactiveFlowFields = z.object({
   id: interactiveId,
   name: z.string(),
-  outline: z.string().optional(),
   variables: z.array(InteractiveVariableSchema),
   nodes: z.array(z.union([InteractiveJumpNodeSchema, InteractiveNodeSchema])),
   edges: z.array(InteractiveEdgeSchema),
 })
+export const InteractiveFlowSchema: z.ZodType<InteractiveFlow> = interactiveFlowFields
 
 export type InteractiveProject = {
   entry?: NodeRef | undefined
+  outline?: string | undefined
   variables: InteractiveVariable[]
   flows: InteractiveFlow[]
 }
-export const InteractiveProjectSchema: z.ZodType<InteractiveProject> = z.object({
+const interactiveProjectFields = z.object({
   entry: NodeRefSchema.optional(),
+  outline: z.string().optional(),
   variables: z.array(InteractiveVariableSchema),
+})
+export const InteractiveProjectSchema: z.ZodType<InteractiveProject> = interactiveProjectFields.extend({
   flows: z.array(InteractiveFlowSchema),
 })
 
+type FlowSnapshot = InteractiveFlow & { outline?: string | undefined }
+type InteractiveProjectSnapshot = Omit<InteractiveProject, 'flows'> & { flows: FlowSnapshot[] }
+
+export const InteractiveProjectSnapshotSchema: z.ZodType<InteractiveProjectSnapshot> = interactiveProjectFields.extend({
+  flows: z.array(interactiveFlowFields.extend({ outline: z.string().optional() })),
+})
+
 type OrderedNode = InteractiveGraphNode & { order: number }
-type StoredFlow = Pick<InteractiveFlow, 'id' | 'name' | 'outline'> & {
+type StoredFlow = Pick<FlowSnapshot, 'id' | 'name' | 'outline'> & {
   order: number
   variables?: Record<string, InteractiveVariable>
   nodes?: Record<string, OrderedNode>
@@ -147,6 +157,7 @@ type StoredFlow = Pick<InteractiveFlow, 'id' | 'name' | 'outline'> & {
 }
 type StoredProject = {
   entry?: NodeRef
+  outline?: string
   variables?: Record<string, InteractiveVariable>
   flows?: Record<string, StoredFlow>
 }
@@ -191,10 +202,11 @@ export function getInteractiveMap(parent: LoroMap | undefined, key: string): Lor
   return value instanceof LoroMap ? value : undefined
 }
 
-export function projectInteractiveState(map: LoroMap): InteractiveProject {
-  const { entry, variables, flows } = map.toJSON() as StoredProject
+export function snapshotInteractiveState(map: LoroMap): InteractiveProjectSnapshot {
+  const { entry, outline, variables, flows } = map.toJSON() as StoredProject
   return {
     ...(entry ? { entry } : {}),
+    ...(outline !== undefined && { outline }),
     variables: Object.values(variables ?? {}).sort(compareIds),
     flows: Object.values(flows ?? {}).sort(compareOrder).map((flow) => ({
       id: flow.id,
@@ -209,6 +221,20 @@ export function projectInteractiveState(map: LoroMap): InteractiveProject {
       }),
       edges: Object.values(flow.edges ?? {}).sort(compareOrder),
     })),
+  }
+}
+
+export function projectInteractiveState(map: LoroMap): InteractiveProject {
+  const { flows, outline, ...project } = snapshotInteractiveState(map)
+  const legacy = outline === undefined ? flows.filter(({ outline }) => Boolean(outline?.trim())) : []
+  const inherited = legacy.length > 1
+    ? legacy.map(({ name, outline }) => `## ${name.replace(/\s+/g, ' ').trim()}\n\n${outline}`).join('\n\n')
+    : legacy[0]?.outline
+  const markdown = outline ?? inherited
+  return {
+    ...project,
+    ...(markdown !== undefined && { outline: markdown }),
+    flows: flows.map(({ outline: _legacy, ...flow }) => flow),
   }
 }
 
@@ -234,7 +260,7 @@ export function writeInteractiveNode(nodes: LoroMap, node: InteractiveGraphNode,
   map.set('order', order)
 }
 
-export function writeInteractiveFlow(flows: LoroMap, flow: InteractiveFlow, order: number): void {
+export function writeInteractiveFlow(flows: LoroMap, flow: FlowSnapshot, order: number): void {
   const map = flows.ensureMergeableMap(flow.id)
   map.set('id', flow.id)
   map.set('name', flow.name)
@@ -250,11 +276,12 @@ export function writeInteractiveFlow(flows: LoroMap, flow: InteractiveFlow, orde
 
 export function seedInteractiveState(
   map: LoroMap,
-  project: InteractiveProject,
+  project: InteractiveProjectSnapshot,
 ): void {
   if (project.entry) map.set('entry', project.entry)
   const variables = map.ensureMergeableMap('variables')
   for (const variable of project.variables) variables.set(variable.id, variable)
   const flows = map.ensureMergeableMap('flows')
   project.flows.forEach((flow, index) => writeInteractiveFlow(flows, flow, index))
+  if (project.outline !== undefined) map.setContainer('outline', new LoroText()).update(project.outline)
 }

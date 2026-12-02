@@ -624,6 +624,7 @@ const zhCNMessages = {
       setPreference: '写入偏好',
       readScript: '读取剧本',
       readInteractiveFlow: '读取剧情流程',
+      updateInteractiveOutline: '更新全剧大纲',
       prepareInteractiveTrial: '生成节点试播链接',
       readEpisodeOutlines: '读取分集大纲',
       updateEpisodeOutline: '保存分集大纲',

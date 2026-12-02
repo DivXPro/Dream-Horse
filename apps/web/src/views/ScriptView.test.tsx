@@ -137,6 +137,31 @@ test('新互动影游用剧情流程工作区，新增节点在正文中创建�
   expect(await screen.findByRole('heading', { name: '新场次' })).toBeVisible()
 })
 
+test('互动影游从不同画布进入同一份全剧大纲', async () => {
+  const session = createInitialDramaSession({ dramaId: 'dreamloom', title: '末班渡轮', medium: 'interactive' })
+  const warehouse = session.getInteractiveProject()!.flows[0]!
+  session.addInteractiveFlow('渡口')
+  const runtime = { ...createTestRuntime(), medium: 'interactive' as const, dramaName: '末班渡轮', session }
+  render(
+    <AppRuntimeContext.Provider value={runtime}>
+      <ScriptView />
+    </AppRuntimeContext.Provider>,
+  )
+
+  fireEvent.click(screen.getByRole('button', { name: '渡口' }))
+  fireEvent.click(screen.getByRole('tab', { name: '大纲' }))
+  expect(await screen.findByRole('textbox', { name: '全剧大纲' })).toBeVisible()
+  expect(screen.queryByRole('navigation', { name: '剧情流程' })).not.toBeInTheDocument()
+  expect(screen.getByTestId('outline-document-title')).toHaveTextContent('末班渡轮')
+
+  act(() => session.updateInteractiveOutline('从仓库找到钥匙后，赶到渡口。'))
+  fireEvent.click(screen.getByRole('tab', { name: '剧本' }))
+  expect(await screen.findByRole('button', { name: '渡口' })).toHaveAttribute('aria-current', 'page')
+  fireEvent.click(screen.getByRole('button', { name: warehouse.name }))
+  fireEvent.click(screen.getByRole('tab', { name: '大纲' }))
+  expect(await screen.findByRole('textbox', { name: '全剧大纲' })).toHaveTextContent('从仓库找到钥匙后，赶到渡口。')
+})
+
 test('互动影游从分镜入口按流程定位同名视频节点，镜头写入当前节点', async () => {
   location.hash = '#/dramas/dreamloom/storyboard'
   const session = createInitialDramaSession({ dramaId: 'dreamloom', title: '末班渡轮', medium: 'interactive' })

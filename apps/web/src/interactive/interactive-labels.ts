@@ -3,7 +3,7 @@ import { useTranslation } from '@/i18n'
 
 const chinese = {
   flow: '剧情流程', flowCanvas: '剧情流程图', scenes: '场次节点', addFlow: '新增流程', flowName: '流程名称',
-  flowOutline: '流程大纲', flowOutlinePlaceholder: '写下这个流程的故事大纲…',
+  projectOutline: '全剧大纲', projectOutlinePlaceholder: '写下全剧的主线、分支和结局…',
   addNode: '新增节点', addFirstNode: '新增第一个节点', newScene: '新场次', variables: '变量设置', play: 'Play',
   addJumpNode: '新增跳转节点', jumpNode: '跳转节点', openJumpTarget: '打开目标节点',
   noJumpTargets: '请先在其他剧情流程中创建场次节点。',
@@ -43,7 +43,7 @@ const chinese = {
 
 const english: Record<keyof typeof chinese, string> = {
   flow: 'Story flows', flowCanvas: 'Story flow canvas', scenes: 'Scene nodes', addFlow: 'New flow', flowName: 'Flow name',
-  flowOutline: 'Flow outline', flowOutlinePlaceholder: 'Write the story outline for this flow…',
+  projectOutline: 'Project outline', projectOutlinePlaceholder: 'Outline the main story, branches, and endings…',
   addNode: 'Add node', addFirstNode: 'Add your first node', newScene: 'New scene', variables: 'Variables', play: 'Play',
   addJumpNode: 'Add jump node', jumpNode: 'Jump node', openJumpTarget: 'Open destination node',
   noJumpTargets: 'Create a scene node in another story flow first.',

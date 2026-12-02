@@ -240,6 +240,7 @@ test('interactive Agent tools save graph, outline, and scene changes through the
       ...binding, scope: { ...binding.scope, dramaId }, agentApi: createInjectAgentApi(app, dramaId),
     }, 'series-message')
     expect(regularTools).not.toHaveProperty('read_interactive_flow')
+    expect(regularTools).not.toHaveProperty('update_interactive_outline')
     expect(tools['read_interactive_flow']?.metadata).toMatchObject({ impact: 'read', resource: 'interactive-flow' })
 
     async function call<Result = unknown>(name: string, input: object): Promise<Result> {
@@ -260,7 +261,10 @@ test('interactive Agent tools save graph, outline, and scene changes through the
     })
     const entry = { flowId, nodeId }
     const destination = { flowId: dockFlowId, nodeId: dockNodeId }
-    await call('update_interactive_flow', { flowId, name: 'Old warehouse', outline: 'Find the key before leaving.' })
+    const outline = 'Find the key in the warehouse and board the last ferry.'
+    await call('update_interactive_outline', { outline })
+    await call('update_interactive_flow', { flowId, name: 'Old warehouse' })
+    await expect(call('update_interactive_flow', { flowId, outline: 'Old canvas outline' })).rejects.toThrow()
     await call('set_interactive_entry', { ref: entry })
     const { id: keyId } = await call<{ id: string }>('upsert_interactive_variable', {
       flowId: null, name: 'Has key', type: 'boolean', initial: false,
@@ -319,9 +323,9 @@ test('interactive Agent tools save graph, outline, and scene changes through the
     })
     await boot.syncScript()
     expect(await call('read_interactive_flow', { flowId })).toMatchObject({
-      entry, variables: [{ id: keyId }],
+      entry, outline, variables: [{ id: keyId }],
       flows: [{
-        id: flowId, outline: 'Find the key before leaving.',
+        id: flowId,
         edges: [
           { id: fallbackId, to: destination },
           { id: optionId, label: 'Use the side door', rule: { mode: 'any', checks } },
@@ -329,7 +333,7 @@ test('interactive Agent tools save graph, outline, and scene changes through the
       }],
     })
     expect(boot.session.getInteractiveProject()).toMatchObject({
-      entry,
+      entry, outline,
       flows: [
         { id: flowId, name: 'Old warehouse', nodes: [{ id: nodeId, sceneId, x: 240, media: { kind: 'video', assetId } }] },
         { id: dockFlowId, nodes: [{ id: dockNodeId, name: 'Warehouse', ending: 'Safe on board', media: { kind: 'video' } }] },

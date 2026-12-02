@@ -330,7 +330,7 @@ test('creates an interactive project, scopes screenplay nodes, connects a route 
   await expect(play.getByText('她走进渡轮的灯光里。')).toBeVisible()
 })
 
-test('edits and restores a separate outline for each flow', async ({ page, request, baseURL }) => {
+test('edits and restores the same project outline from different flows', async ({ page, request, baseURL }) => {
   const { dramaId, store } = await saveGraph(request, baseURL, '末班渡轮 · 大纲', '旧仓库', (session) => {
     session.addInteractiveFlow('渡口')
   })
@@ -340,34 +340,31 @@ test('edits and restores a separate outline for each flow', async ({ page, reque
   const flows = page.getByRole('navigation', { name: '剧情流程' })
   const warehouse = flows.getByRole('button', { name: '旧仓库' })
   const pier = flows.getByRole('button', { name: '渡口' })
-  const outline = page.getByRole('textbox', { name: '流程大纲' })
+  const outline = page.getByRole('textbox', { name: '全剧大纲' })
   const title = page.getByTestId('outline-document-title')
+  const story = '林萧在仓库找到钥匙，赶在渡轮离岸前抵达渡口。'
 
   await tabs.getByRole('tab', { name: '大纲' }).click()
-  await expect(title).toHaveText('旧仓库')
-  await outline.fill('林萧在仓库寻找钥匙。')
-  await pier.click()
-  await expect(title).toHaveText('渡口')
-  await expect(outline).toBeEmpty()
-  await outline.fill('渡轮即将离岸。')
+  await expect(title).toHaveText('末班渡轮 · 大纲')
+  await expect(flows).toHaveCount(0)
+  await outline.fill(story)
   await expect.poll(async () => {
     const saved = await restoreDrama(store, dramaId)
-    return saved.getInteractiveProject()?.flows.map(({ outline }) => outline)
-  }).toEqual(['林萧在仓库寻找钥匙。', '渡轮即将离岸。'])
+    return saved.getInteractiveProject()?.outline
+  }).toBe(story)
 
   await page.reload()
-  await expect(pier).toHaveAttribute('aria-current', 'page')
-  await expect(title).toHaveText('渡口')
-  await expect(outline).toHaveText('渡轮即将离岸。')
+  await expect(outline).toHaveText(story)
+  await tabs.getByRole('tab', { name: '剧本' }).click()
+  await expect(warehouse).toHaveAttribute('aria-current', 'page')
+  await pier.click()
+  await tabs.getByRole('tab', { name: '大纲' }).click()
+  await expect(outline).toHaveText(story)
   await tabs.getByRole('tab', { name: '分镜' }).click()
   await expect(pier).toHaveAttribute('aria-current', 'page')
-  await tabs.getByRole('tab', { name: '剧本' }).click()
-  await expect(pier).toHaveAttribute('aria-current', 'page')
   await tabs.getByRole('tab', { name: '大纲' }).click()
-  await expect(title).toHaveText('渡口')
-  await warehouse.click()
-  await expect(title).toHaveText('旧仓库')
-  await expect(outline).toHaveText('林萧在仓库寻找钥匙。')
+  await expect(title).toHaveText('末班渡轮 · 大纲')
+  await expect(outline).toHaveText(story)
 })
 
 test('box-selects and moves nodes, and persists the border color chosen in the node menu', async ({ page, request, baseURL }) => {

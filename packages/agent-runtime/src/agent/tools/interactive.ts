@@ -39,9 +39,8 @@ export const interactiveToolInputs = {
   read_interactive_flow: z.object({ flowId: id.optional() }).strict(),
   prepare_interactive_trial: z.object({ ref: NodeRefSchema }).strict(),
   create_interactive_flow: z.object({ name }).strict(),
-  update_interactive_flow: z.object({
-    flowId: id, name: name.optional(), outline: z.string().optional(),
-  }).strict().refine(({ name, outline }) => name !== undefined || outline !== undefined, 'Provide name or outline'),
+  update_interactive_flow: z.object({ flowId: id, name }).strict(),
+  update_interactive_outline: z.object({ outline: z.string() }).strict(),
   create_interactive_node: InteractiveNodeInputSchema.extend({
     flowId: id, name: name.optional(), jumpTarget: NodeRefSchema.optional(),
   }).partial({ x: true, y: true }).strict().refine(
@@ -87,8 +86,8 @@ export function isInteractiveToolName(name: string): name is InteractiveToolName
 
 const descriptions: Record<InteractiveToolName, LocalizedText> = {
   read_interactive_flow: {
-    'zh-CN': '读取互动影游的项目起点、流程、大纲、变量和连线。场次节点含 sceneId，跳转节点含 jumpTarget。省略 flowId 读取全部流程。编辑画布前先读取。',
-    en: 'Read the interactive film’s project entry, flows, outlines, variables, and edges. Scene nodes have sceneId and jump nodes have jumpTarget. Omit flowId for all flows. Read before editing the graph.',
+    'zh-CN': '读取互动影游的全剧大纲、项目起点、流程、变量和连线。outline 始终是全剧大纲。场次节点含 sceneId，跳转节点含 jumpTarget。省略 flowId 读取全部流程。编辑大纲或画布前先读取。',
+    en: 'Read the interactive film’s project outline, entry, flows, variables, and edges. The outline always covers the whole project. Scene nodes have sceneId and jump nodes have jumpTarget. Omit flowId for all flows. Read before editing the outline or graph.',
   },
   prepare_interactive_trial: {
     'zh-CN': '按 ref 生成当前项目的节点试播链接。跳转节点会定位到其目标场次。把回执的 href 原样作为链接发给用户，用户点击后从变量初值开始试播。此工具只读。',
@@ -99,8 +98,12 @@ const descriptions: Record<InteractiveToolName, LocalizedText> = {
     en: 'Create an empty story flow and return its flowId.',
   },
   update_interactive_flow: {
-    'zh-CN': '按 flowId 更改流程名和/或 Markdown 大纲。outline 替换整篇流程大纲，传空字符串可清空。',
-    en: 'Update the flow name and/or Markdown outline by flowId. The outline field replaces the entire flow outline. Use an empty string to clear it.',
+    'zh-CN': '按 flowId 更改剧情流程名称。',
+    en: 'Rename a story flow by flowId.',
+  },
+  update_interactive_outline: {
+    'zh-CN': '用 Markdown 保存整个互动影游唯一的全剧大纲，涵盖主线、跨流程分支和结局。outline 完整替换大纲。局部编辑前先用 read_interactive_flow 读取原文并保留其余内容。',
+    en: 'Save the single project-wide Markdown outline, covering the main story, branches across flows, and endings. The outline replaces the whole document. Read it with read_interactive_flow before making a partial edit and preserve the rest.',
   },
   create_interactive_node: {
     'zh-CN': '在指定流程创建节点。传 name 创建视频节点及唯一场次，返回可用于正文和分镜的 sceneId。传 jumpTarget 引用其他流程的已有场次节点。省略 x 或 y 使用默认位置。',

@@ -629,6 +629,7 @@ export const pt: typeof zhCN = {
       readScript: 'Ler roteiro',
       readEpisodeOutlines: 'Ler esboço do episódio',
       readInteractiveFlow: 'Ler fluxo narrativo',
+      updateInteractiveOutline: 'Atualizar a sinopse do projeto',
       prepareInteractiveTrial: 'Gerar link de prévia do nó',
       updateEpisodeOutline: 'Salvar esboço do episódio',
       deleteEpisodeOutline: 'Excluir esboço do episódio',

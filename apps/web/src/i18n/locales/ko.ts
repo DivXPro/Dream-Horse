@@ -629,6 +629,7 @@ export const ko: typeof zhCN = {
       readScript: '각본 읽기',
       readEpisodeOutlines: '에피소드 개요 읽기',
       readInteractiveFlow: '스토리 흐름 읽기',
+      updateInteractiveOutline: '프로젝트 개요 수정',
       prepareInteractiveTrial: '노드 미리보기 링크 생성',
       updateEpisodeOutline: '에피소드 개요 저장',
       deleteEpisodeOutline: '에피소드 개요 삭제',

@@ -63,6 +63,7 @@ import {
   NodeRefSchema,
   projectInteractiveState,
   seedInteractiveState,
+  snapshotInteractiveState,
   writeInteractiveFields,
   writeInteractiveFlow,
   writeInteractiveNode,
@@ -551,7 +552,8 @@ export class DramaSession {
         )
       : undefined
 
-    const interactiveProject = this.getInteractiveProject()
+    const interactiveMap = this.getInteractiveProjectMap()
+    const interactiveProject = interactiveMap && snapshotInteractiveState(interactiveMap)
     return {
       dramaId: this.dramaId,
       episodes: episodesRecord,
@@ -679,21 +681,22 @@ export class DramaSession {
     return flow
   }
 
-  updateInteractiveFlowOutline(flowId: string, outline: string): void {
-    this.updateInteractiveFlow(flowId, { outline })
+  updateInteractiveOutline(outline: string): void {
+    const project = this.getInteractiveProjectMap()
+    if (!project) throw new Error('interactive project not found')
+    const previous = project.get('outline')
+    if (previous instanceof LoroText && previous.toString() === outline) return
+    this.transaction(() => {
+      const text = previous instanceof LoroText ? previous : project.setContainer('outline', new LoroText())
+      text.update(outline)
+    }, 'updateInteractiveOutline')
   }
 
-  updateInteractiveFlow(flowId: string, { name, outline }: { name?: string; outline?: string }): void {
+  updateInteractiveFlow(flowId: string, { name }: { name: string }): void {
     const flow = this.getInteractiveFlowMap(flowId)
     if (!flow) throw new Error(`interactive flow ${flowId} not found`)
-    const previous = flow.get('outline')
-    const updateOutline = outline !== undefined && (previous instanceof LoroText ? previous.toString() : '') !== outline
-    const updateName = name !== undefined && flow.get('name') !== name
-    if (!updateOutline && !updateName) return
-    this.transaction(() => {
-      if (updateName) flow.set('name', name)
-      if (updateOutline) flow.ensureMergeableText('outline').update(outline)
-    }, 'updateInteractiveFlow')
+    if (flow.get('name') === name) return
+    this.transaction(() => flow.set('name', name), 'updateInteractiveFlow')
   }
 
   addInteractiveNode(flowId: string, input: Pick<InteractiveNode, 'name' | 'x' | 'y'>): InteractiveNode {

@@ -1,8 +1,8 @@
 ---
 name: interactive-film
-description: Use when 用户要设计、检查或修改互动影游的剧情流程、跨画布跳转、项目起点、节点试播、流程大纲、视频节点、分支选项、条件、变量、结局或片中选择。
+description: Use when 用户要设计、检查或修改互动影游的全剧大纲、剧情流程、跨画布跳转、项目起点、节点试播、视频节点、分支选项、条件、变量、结局或片中选择。
 metadata:
-  version: "1.1.0"
+  version: "1.2.0"
 ---
 
 # 互动影游
@@ -10,7 +10,7 @@ metadata:
 ## 定位与编写
 
 1. 用 `read_interactive_flow` 读取当前图。单流程任务可传上下文中的 `flowId`。跨流程连线或检查全局状态时读全图。节点名称可以重复，定位时用 `{ flowId, nodeId }`。连线的 `edgeId` 从来源流程读取。
-2. 用 `create_interactive_flow` 新增流程，用 `update_interactive_flow` 重命名或保存 Markdown 大纲。`outline` 替换整篇，局部修改时先读取原文并保留其余内容。每个流程各有一份大纲。
+2. 全剧共用一份 Markdown 大纲。编写时阅读全图和 `read_interactive_flow` 返回的 `outline`，梳理主线、跨画布分支的选择与汇合，以及各个结局。用 `update_interactive_outline({ outline })` 保存完整文档。局部修改时保留其余原文。用 `create_interactive_flow` 新增流程，用 `update_interactive_flow` 重命名流程。
 3. 向 `create_interactive_node` 传 `name` 创建场次节点。新场次默认是视频，附带一个固定场头和空正文。可以省略坐标使用画布默认位置。用 `update_interactive_node.patch` 编辑场次节点，或用 `heading` 更新场头，提供 `intExt`、`timeOfDay` 与 `location` 或已有 `setId`。
 4. 用节点的 `sceneId` 调用 `read_script`、`append_blocks` 等工具写剧本。按场次调用 `get_shots_by_scene` 和原有分镜工具，`episodeId` 从 `read_script` 的回执取得。视频素材使用当前项目中的已有资产 ID，可用 `list_assets` 查询。
 5. 删除节点前，先向用户确认节点和删除范围，再用 `delete_interactive_node`。删除场次节点会同时移除其连线、正文和分镜。删除跳转节点会移除其连线并保留目标场次。

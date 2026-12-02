@@ -244,7 +244,7 @@ export function ScriptView() {
   const { session, medium } = useAppRuntime()
   const { route } = useHashRoute()
   if (medium === 'interactive' && session.getInteractiveProject()) {
-    if (route.name === 'outline') return <InteractiveOutlineView flowId={route.flowId} />
+    if (route.name === 'outline') return <InteractiveOutlineView returnFlowId={route.flowId} />
     if (route.name === 'storyboard') {
       return <InteractiveStoryboardView nodeRef={route.nodeRef} flowId={route.flowId} sceneId={route.sceneId} tab={route.tab} />
     }

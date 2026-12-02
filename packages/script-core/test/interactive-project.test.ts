@@ -109,23 +109,62 @@ test('persists cross-flow references without creating or owning screenplay scene
   expect(restored.getEpisodeBlocks(INTERACTIVE_SCRIPT_ID)).toEqual(blocks)
 })
 
-test('syncs and restores markdown outlines for individual flows', () => {
+test('syncs and restores the project outline across flows', () => {
   const session = newProject()
-  const first = session.getInteractiveProject()!.flows[0]!
-  const second = session.addInteractiveFlow('Pier')
+  session.addInteractiveFlow('Pier')
   const replica = createDramaSession(DramaSnapshotSchema.parse(session.exportSnapshot()))
   const baseline = replica.getVersionBytes()
+  const outline = '# Last Ferry\n\nFind the key and catch the ferry.'
 
-  session.updateInteractiveFlowOutline(first.id, '# Warehouse\n\nLook for the key.')
-  session.updateInteractiveFlowOutline(second.id, '- Board the ferry')
+  session.updateInteractiveOutline(outline)
   replica.importUpdate(session.exportUpdateFrom(baseline))
   const restored = createDramaSession(DramaSnapshotSchema.parse(replica.exportSnapshot()))
 
-  expect(restored.getInteractiveProject()?.flows.map(({ outline }) => outline))
-    .toEqual(['# Warehouse\n\nLook for the key.', '- Board the ferry'])
-  restored.updateInteractiveFlowOutline(first.id, '')
-  expect(restored.getInteractiveProject()?.flows.map(({ outline }) => outline))
-    .toEqual(['', '- Board the ferry'])
+  expect(restored.getInteractiveProject()?.outline).toBe(outline)
+  expect(restored.getInteractiveProject()?.flows).toHaveLength(2)
+})
+
+test('reads legacy flow outlines as one document and preserves an explicit clear', () => {
+  const snapshot = newProject().exportSnapshot()
+  const legacy = {
+    ...snapshot,
+    interactiveProject: {
+      variables: [],
+      flows: [
+        { id: 'warehouse', name: 'Warehouse', outline: 'Look for the key.', variables: [], nodes: [], edges: [] },
+        { id: 'pier', name: 'Pier', outline: '- Board the ferry', variables: [], nodes: [], edges: [] },
+      ],
+    },
+  }
+  const session = createDramaSession(DramaSnapshotSchema.parse(legacy))
+
+  expect(session.getInteractiveProject()?.outline).toBe('## Warehouse\n\nLook for the key.\n\n## Pier\n\n- Board the ferry')
+  expect(session.getInteractiveProject()?.flows[0]).not.toHaveProperty('outline')
+  expect(session.exportSnapshot().interactiveProject).toEqual(legacy.interactiveProject)
+
+  const replica = createDramaSession(DramaSnapshotSchema.parse(session.exportSnapshot()))
+  const baseline = replica.getVersionBytes()
+  session.updateInteractiveOutline('')
+  replica.importUpdate(session.exportUpdateFrom(baseline))
+  expect(replica.getInteractiveProject()?.outline).toBe('')
+  expect(createDramaSession(DramaSnapshotSchema.parse(replica.exportSnapshot())).getInteractiveProject()?.outline).toBe('')
+})
+
+test('concurrent first saves do not duplicate the project outline', () => {
+  const snapshot = newProject().exportSnapshot()
+  const browser = createDramaSession(snapshot)
+  const agent = createDramaSession(snapshot)
+  const baseline = browser.getVersionBytes()
+  const outline = 'Find the key and board the ferry.'
+
+  browser.updateInteractiveOutline(outline)
+  agent.updateInteractiveOutline(outline)
+  const agentUpdate = agent.exportUpdateFrom(baseline)
+  agent.importUpdate(browser.exportUpdateFrom(baseline))
+  browser.importUpdate(agentUpdate)
+
+  expect(browser.getInteractiveProject()?.outline).toBe(outline)
+  expect(agent.getInteractiveProject()?.outline).toBe(outline)
 })
 
 test('round-trips a video choice window through Loro updates and snapshots', () => {

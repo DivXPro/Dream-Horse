@@ -20,7 +20,7 @@ export function InteractiveSidebar({
   currentNodeId: string | undefined
   locked?: boolean
   addFlow?: ReactNode
-  onFlow: (id: string) => void
+  onFlow?: (id: string) => void
   onNode?: (ref: NodeRef) => void
   onNodeMenu?: (event: MouseEvent, ref: NodeRef) => void
   mode: WritingMode
@@ -28,6 +28,7 @@ export function InteractiveSidebar({
 }) {
   const labels = useInteractiveLabels()
   const { t } = useTranslation()
+  const outline = mode === 'outline'
   const storyboard = mode === 'storyboard'
   const flows = storyboard
     ? project.flows.filter((item) => item.id === flow?.id || item.nodes.some(({ media }) => media?.kind === 'video'))
@@ -35,7 +36,10 @@ export function InteractiveSidebar({
   const nodes = flow?.nodes.map((node, index) => ({ node, number: index + 1, ref: { flowId: flow.id, nodeId: node.id } }))
     .filter(({ node }) => !storyboard || node.media?.kind === 'video') ?? []
   return (
-    <aside aria-label={labels.flow} className="flex min-h-0 min-w-0 flex-col border-r border-border bg-sidebar backdrop-blur-xl max-md:h-52 max-md:border-r-0 max-md:border-b">
+    <aside aria-label={outline ? t('script.view.writingMode') : labels.flow} className={cn(
+      'flex min-h-0 min-w-0 flex-col border-r border-border bg-sidebar backdrop-blur-xl max-md:border-r-0 max-md:border-b',
+      outline ? 'max-md:pb-2' : 'max-md:h-52',
+    )}>
       <nav aria-label={t('script.view.writingMode')} className="shrink-0 px-2 pt-2" data-testid="script-subnav">
         <SegmentedTabs compact listClassName="w-full min-w-0" triggerClassName="font-normal"
           value={mode} onChange={onMode}
@@ -45,9 +49,8 @@ export function InteractiveSidebar({
             { key: 'storyboard', label: t('script.view.storyboard'), icon: FilmStrip },
           ]} />
       </nav>
-      {flows.length > 0 && (
-        <section className={cn('flex min-h-0 flex-col px-2 py-2',
-          mode === 'outline' ? 'flex-1' : 'max-h-[45%] shrink-0 border-b border-border')}>
+      {!outline && onFlow && flows.length > 0 && (
+        <section className="flex min-h-0 max-h-[45%] shrink-0 flex-col border-b border-border px-2 py-2">
           <div className="flex h-8 shrink-0 items-start justify-between pl-0.5">
             <h2 className="text-sm font-medium text-muted-foreground">{labels.flow}</h2>
             {addFlow}
@@ -68,7 +71,7 @@ export function InteractiveSidebar({
           </nav>
         </section>
       )}
-      {flow && mode !== 'outline' && (
+      {flow && !outline && (
         <section className="flex min-h-0 flex-1 flex-col px-2 py-2">
           <h2 className="h-8 shrink-0 pl-0.5 text-sm font-medium text-muted-foreground">{labels.scenes}</h2>
           <nav aria-label={labels.scenes} className={scrollClass}>

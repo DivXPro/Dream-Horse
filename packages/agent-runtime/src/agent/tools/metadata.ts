@@ -30,6 +30,7 @@ export type AgentToolResource =
   | 'episode'
   | 'episode-outline'
   | 'interactive-flow'
+  | 'interactive-outline'
   | 'interactive-node'
   | 'interactive-edge'
   | 'interactive-variable'
@@ -80,6 +81,7 @@ export const TOOL_METADATA = {
   delete_episode_outline: { impact: 'write', resource: 'episode-outline' },
   create_interactive_flow: { impact: 'write', resource: 'interactive-flow' },
   update_interactive_flow: { impact: 'write', resource: 'interactive-flow' },
+  update_interactive_outline: { impact: 'write', resource: 'interactive-outline' },
   create_interactive_node: { impact: 'write', resource: 'interactive-node' },
   update_interactive_node: { impact: 'write', resource: 'interactive-node' },
   delete_interactive_node: { impact: 'write', resource: 'interactive-node' },

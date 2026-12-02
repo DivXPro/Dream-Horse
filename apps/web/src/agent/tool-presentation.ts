@@ -37,6 +37,7 @@ export type ToolResource =
   | 'episode'
   | 'episode-outline'
   | 'interactive-flow'
+  | 'interactive-outline'
   | 'interactive-node'
   | 'interactive-edge'
   | 'interactive-variable'
@@ -69,6 +70,7 @@ const TOOL_RESOURCES: ReadonlySet<string> = new Set<ToolResource>([
   'episode',
   'episode-outline',
   'interactive-flow',
+  'interactive-outline',
   'interactive-node',
   'interactive-edge',
   'interactive-variable',
@@ -188,6 +190,7 @@ const TOOL_LABEL_KEYS: Record<string, string> = {
   set_preference: 'agent.tool.setPreference',
   read_script: 'agent.tool.readScript',
   read_interactive_flow: 'agent.tool.readInteractiveFlow',
+  update_interactive_outline: 'agent.tool.updateInteractiveOutline',
   prepare_interactive_trial: 'agent.tool.prepareInteractiveTrial',
   create_episode: 'script.episode.create',
   update_episode: 'script.episode.rename',
@@ -324,6 +327,7 @@ const RESOURCE_KEYS: Record<ToolResource, string> = {
   episode: 'agent.change.resource.episode',
   'episode-outline': 'outline.series.title',
   'interactive-flow': 'agent.change.resource.interactiveFlow',
+  'interactive-outline': 'script.view.outline',
   'interactive-node': 'agent.change.resource.interactiveNode',
   'interactive-edge': 'agent.change.resource.interactiveEdge',
   'interactive-variable': 'agent.change.resource.interactiveVariable',

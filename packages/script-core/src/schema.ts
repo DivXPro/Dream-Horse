@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { InteractiveProjectSchema } from './interactive-project.js'
+import { InteractiveProjectSnapshotSchema } from './interactive-project.js'
 
 // ─── Branded identifiers ────────────────────────────────────────────────────
 //
@@ -945,6 +945,6 @@ export const DramaSnapshotSchema = z.object({
   productionRolls: z.record(ProductionRollIdSchema, ProductionRollSchema).optional(),
   production: z.record(SceneIdSchema, SceneProductionSchema).optional(),
   productionSettings: ProductionSettingsSchema.optional(),
-  interactiveProject: InteractiveProjectSchema.optional(),
+  interactiveProject: InteractiveProjectSnapshotSchema.optional(),
 })
 export type DramaSnapshot = z.infer<typeof DramaSnapshotSchema>
