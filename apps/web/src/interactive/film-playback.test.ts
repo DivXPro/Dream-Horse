@@ -76,6 +76,15 @@ describe('film playback from an interactive draft', () => {
     expect(createFilmPlayer(manifest).view().diagnostic?.code).toBe('missingMediaAsset')
   })
 
+  it('prefers the scene production roll over a legacy manual video binding', () => {
+    const project = draft()
+    const manifest = toFilmManifest(project, (sceneId) =>
+      sceneId === 'door-scene' ? 'roll-asset' : undefined)
+
+    expect(manifest.flows[0]!.nodes[0]!.media).toEqual({ kind: 'video', ref: 'roll-asset' })
+    expect(manifest.flows[1]!.nodes[0]!.media).toBeUndefined()
+  })
+
   it('captures script blocks for later visits and takes fresh edits on restart', () => {
     const project = draft()
     const block: ScriptNode = { type: 'action', blockId: 'end-action', text: 'The ferry pulls away.' }

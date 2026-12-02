@@ -1,125 +1,95 @@
-import { act, fireEvent, render, screen } from '@testing-library/react'
-import { createDramaSession } from '@dreamloom/script-core'
-import type { AssetStore, DramaSnapshot, InteractiveNode } from '@dreamloom/script-core'
-import { describe, expect, it, vi } from 'vitest'
+import { render, screen, within } from '@testing-library/react'
+import { describe, expect, test, vi } from 'vitest'
+import type { InteractiveNode, ProductionRoll } from '@dreamloom/script-core'
 import type { AppRuntime } from '../runtime.js'
 import { AppRuntimeContext } from '../runtime.js'
 import { InteractiveVideoField } from './InteractiveVideoField.js'
 
-function node(id: string, assetId?: string): InteractiveNode {
-  return { id, name: id, x: 0, y: 0, sceneId: `scene-${id}`, media: { kind: 'video', assetId } }
+function node(id: string, sceneId = `scene-${id}`, assetId?: string): InteractiveNode {
+  return { id, name: id, x: 0, y: 0, sceneId, media: { kind: 'video', assetId } }
 }
 
-function runtime(upload: AssetStore['upload'], snapshot?: DramaSnapshot) {
+function roll(id: string, sceneId: string, order: number, patch: Partial<ProductionRoll> = {}): ProductionRoll {
+  return {
+    id,
+    episodeId: 'episode',
+    sceneId,
+    order,
+    createdAt: order,
+    ...patch,
+  } as ProductionRoll
+}
+
+function runtime(rollsByScene: Record<string, ProductionRoll[]>) {
   return {
     dramaId: 'ferry',
-    session: createDramaSession(snapshot),
-    assetStore: { upload, url: (assetId: string) => `/assets/${assetId}` },
-  } as AppRuntime
-}
-
-function uploadFile(file: File) {
-  fireEvent.change(screen.getByLabelText(/上传视频|更换视频/), { target: { files: [file] } })
+    session: {
+      getProductionRollsByScene: vi.fn((sceneId: string) => rollsByScene[sceneId] ?? []),
+      getScene: vi.fn((sceneId: string) => ({
+        id: sceneId, episodeId: 'episode', headingBlockId: 'heading', setId: null, order: 0, omitted: false,
+      })),
+    },
+  } as unknown as AppRuntime
 }
 
 describe('InteractiveVideoField', () => {
-  it('uploads a project video and binds only its returned asset ID', async () => {
-    const upload = vi.fn<AssetStore['upload']>().mockResolvedValue({ assetId: 'uploaded' })
-    const onChange = vi.fn()
+  test('lists only the node scene rolls in production order', () => {
     render(
-      <AppRuntimeContext.Provider value={runtime(upload)}>
-        <InteractiveVideoField node={node('first')} onChange={onChange} />
+      <AppRuntimeContext.Provider value={runtime({
+        'scene-a': [
+          roll('roll-a1', 'scene-a', 0, {
+            name: '仓库入口',
+            videoSelectedAssetId: 'final-a1',
+            videoNodes: [{ id: 'video-a1', name: '版本一', assetId: 'final-a1', createdAt: 1 }],
+          }),
+          roll('roll-a2', 'scene-a', 1, {
+            videoNodes: [
+              { id: 'video-a2-old', name: '旧版', assetId: 'old-a2', createdAt: 1 },
+              { id: 'video-a2-new', name: '新版', assetId: 'new-a2', createdAt: 2 },
+            ],
+          }),
+        ],
+        'scene-b': [roll('roll-b1', 'scene-b', 0, { name: '其他场景' })],
+      })}>
+        <InteractiveVideoField node={node('first', 'scene-a')} />
       </AppRuntimeContext.Provider>,
     )
-    const file = new File(['clip'], 'ferry.mp4', { type: 'video/mp4' })
-    await act(async () => uploadFile(file))
-    expect(upload).toHaveBeenCalledWith(file, 'production_video')
-    expect(onChange).toHaveBeenCalledWith({ kind: 'video', assetId: 'uploaded' })
+
+    const source = within(screen.getByRole('region', { name: '视频来源' }))
+    const items = within(source.getByRole('list', { name: '场次胶卷' })).getAllByRole('listitem')
+    expect(items).toHaveLength(2)
+    expect(items[0]).toHaveTextContent('仓库入口')
+    expect(items[0]).toHaveTextContent('已选定成片')
+    expect(items[1]).toHaveTextContent('胶卷 2')
+    expect(items[1]).toHaveTextContent('2 个视频版本')
+    expect(source.queryByText('其他场景')).toBeNull()
+    expect(source.getByRole('link', { name: '打开制片: 仓库入口' }))
+      .toHaveAttribute('href', '#/dramas/ferry/production/episode/scene-a?roll=roll-a1')
+    expect(source.getByRole('link', { name: '打开制片: 胶卷 2' }))
+      .toHaveAttribute('href', '#/dramas/ferry/production/episode/scene-a?roll=roll-a2')
   })
 
-  it('discards an upload when the inspector switches nodes, even on return to the first node', async () => {
-    let finishUpload!: (asset: { assetId: string }) => void
-    const upload = vi.fn<AssetStore['upload']>().mockImplementation(
-      () => new Promise((resolve) => { finishUpload = resolve }),
-    )
-    const app = runtime(upload)
-    const onChange = vi.fn()
-    const field = (id: string) => (
-      <AppRuntimeContext.Provider value={app}>
-        <InteractiveVideoField node={node(id)} onChange={onChange} />
-      </AppRuntimeContext.Provider>
-    )
-    const { rerender } = render(field('first'))
-
-    uploadFile(new File(['clip'], 'old.mp4', { type: 'video/mp4' }))
-    rerender(field('second'))
-    rerender(field('first'))
-    await act(async () => finishUpload({ assetId: 'stale' }))
-
-    expect(onChange).not.toHaveBeenCalled()
-    expect(screen.queryByText('正在上传视频…')).toBeNull()
-  })
-
-  it('leaves the bound clip available if a replacement fails', async () => {
-    const upload = vi.fn<AssetStore['upload']>().mockRejectedValue(new Error('network error'))
-    const onChange = vi.fn()
+  test('does not offer manual uploads or project video picking', () => {
     const { container } = render(
-      <AppRuntimeContext.Provider value={runtime(upload)}>
-        <InteractiveVideoField node={node('first', 'existing')} onChange={onChange} />
+      <AppRuntimeContext.Provider value={runtime({})}>
+        <InteractiveVideoField node={node('first')} />
       </AppRuntimeContext.Provider>,
     )
 
-    await act(async () => uploadFile(new File(['clip'], 'replacement.mp4', { type: 'video/mp4' })))
-    expect(screen.getByRole('alert')).toHaveTextContent('视频上传失败')
-    expect(onChange).not.toHaveBeenCalled()
-
-    fireEvent.click(screen.getByRole('button', { name: '播放视频' }))
-    expect(container.querySelector('video')).toHaveAttribute('src', '/assets/existing')
-    fireEvent.click(screen.getByRole('button', { name: '移除视频' }))
-    expect(onChange).toHaveBeenCalledWith({ kind: 'video' })
+    expect(container.querySelector('input[type="file"]')).toBeNull()
+    expect(screen.queryByRole('button', { name: /选择项目视频|上传视频|更换视频|移除视频/ })).toBeNull()
+    expect(screen.getByText('这个场次还没有制片胶卷。')).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: '打开制片' }))
+      .toHaveAttribute('href', '#/dramas/ferry/production/episode/scene-first')
   })
 
-  it('binds a saved project video without uploading it again', async () => {
-    const upload = vi.fn<AssetStore['upload']>()
-    const onChange = vi.fn()
-    const snapshot: DramaSnapshot = {
-      dramaId: 'ferry',
-      episodes: {},
-      productionRolls: {
-        'ferry-roll': {
-          id: 'ferry-roll', episodeId: 'episode', sceneId: 'warehouse', order: 0, createdAt: 1,
-          videoNodes: [{ id: 'video-node', name: '末班渡轮成片', assetId: 'saved-video', createdAt: 1 }],
-        },
-      },
-    }
+  test('keeps an old manual binding as a compatibility note', () => {
     render(
-      <AppRuntimeContext.Provider value={runtime(upload, snapshot)}>
-        <InteractiveVideoField node={node('first', 'existing')} onChange={onChange} />
+      <AppRuntimeContext.Provider value={runtime({})}>
+        <InteractiveVideoField node={node('first', 'scene-first', 'legacy-video')} />
       </AppRuntimeContext.Provider>,
     )
 
-    fireEvent.click(screen.getByRole('button', { name: '选择项目视频' }))
-    fireEvent.click(await screen.findByRole('button', { name: '末班渡轮成片' }))
-
-    expect(onChange).toHaveBeenCalledWith({ kind: 'video', assetId: 'saved-video' })
-    expect(upload).not.toHaveBeenCalled()
-  })
-
-  it('does not restore a clip after the author removes it during a replacement upload', async () => {
-    let finishUpload!: (asset: { assetId: string }) => void
-    const upload = vi.fn<AssetStore['upload']>().mockImplementation(
-      () => new Promise((resolve) => { finishUpload = resolve }),
-    )
-    const onChange = vi.fn()
-    render(
-      <AppRuntimeContext.Provider value={runtime(upload)}>
-        <InteractiveVideoField node={node('first', 'existing')} onChange={onChange} />
-      </AppRuntimeContext.Provider>,
-    )
-    uploadFile(new File(['clip'], 'replacement.mp4', { type: 'video/mp4' }))
-    fireEvent.click(screen.getByRole('button', { name: '移除视频' }))
-    await act(async () => finishUpload({ assetId: 'replacement' }))
-
-    expect(onChange).toHaveBeenCalledExactlyOnceWith({ kind: 'video' })
+    expect(screen.getByRole('status')).toHaveTextContent('旧版手动视频')
   })
 })

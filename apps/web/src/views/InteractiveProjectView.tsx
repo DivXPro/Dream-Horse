@@ -10,6 +10,7 @@ import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle, DialogTrigger } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
+import { cn } from '@/lib/utils'
 import { useTranslation } from '../i18n/index.js'
 import { InteractiveFlowCanvas } from '../interactive/InteractiveFlowCanvas.js'
 import { InteractiveEdgeInspector, InteractiveNodeInspector } from '../interactive/InteractiveInspector.js'
@@ -19,6 +20,7 @@ import { InteractiveSidebar } from '../interactive/InteractiveSidebar.js'
 import { captureFilmPlayback, findFilmNode, type FilmPlaybackDraft } from '../interactive/film-playback.js'
 import { sceneBlocksById } from '../interactive/interactive-graph.js'
 import { useInteractiveLabels } from '../interactive/interactive-labels.js'
+import { sceneVideoAssetId } from '../interactive/interactive-video-source.js'
 import { CanvasContextMenu, type CanvasMenuEntry } from '../production/CanvasContextMenu.js'
 import { useHashRoute } from '../router.js'
 import { useAppRuntime } from '../runtime.js'
@@ -160,6 +162,7 @@ export function InteractiveProjectView() {
   const selectedNodeIds = selection?.type === 'nodes' ? selection.ids : []
   const selectedNode = selectedNodeIds.length === 1 ? flow.nodes.find(({ id }) => id === selectedNodeIds[0]) : undefined
   const selectedEdge = selection?.type === 'edge' ? flow.edges.find(({ id }) => id === selection.id) : undefined
+  const showInspector = Boolean(playback || selectedNode || selectedEdge || selection?.type === 'variables')
   const inspectorLabel = selectedEdge ? labels.routeSettings : selection?.type === 'variables' ? labels.variables : labels.nodeSettings
   const selectedSceneIndex = projection.scenes.findIndex(({ sceneId }) => sceneId === selectedNode?.sceneId)
   const scene = projection.scenes[selectedSceneIndex]
@@ -264,7 +267,8 @@ export function InteractiveProjectView() {
     const currentProject = session.getInteractiveProject()
     if (!currentProject) return
     const currentBlocks = sceneBlocksById(session.getEpisodeBlocks(INTERACTIVE_SCRIPT_ID))
-    const preview = captureFilmPlayback(currentProject, currentBlocks)
+    const preview = captureFilmPlayback(currentProject, currentBlocks, (sceneId) =>
+      sceneVideoAssetId(session.getProductionRollsByScene(sceneId)))
     const run = createFilmPlayer(preview.manifest, startAt ? { startAt } : undefined)
     activeRun.current = run
     setPlayback({ ...preview, run, view: run.view(), startAt })
@@ -312,7 +316,13 @@ export function InteractiveProjectView() {
 
   return (
     <div data-testid="interactive-project-view" onKeyDown={openNodeMenuFromKeyboard}
-      className="grid h-full min-h-0 min-w-0 grid-cols-[var(--workspace-sidebar-width)_minmax(0,1fr)_var(--interactive-inspector-width)] [--interactive-inspector-width:20rem] max-xl:[--interactive-inspector-width:18rem] max-lg:[--interactive-inspector-width:17rem] max-md:block max-md:overflow-y-auto">
+      data-inspector={showInspector ? 'open' : 'closed'}
+      className={cn(
+        'grid h-full min-h-0 min-w-0 [--interactive-inspector-width:20rem] max-xl:[--interactive-inspector-width:18rem] max-lg:[--interactive-inspector-width:17rem] max-md:block max-md:overflow-y-auto',
+        showInspector
+          ? 'grid-cols-[var(--workspace-sidebar-width)_minmax(0,1fr)_var(--interactive-inspector-width)]'
+          : 'grid-cols-[var(--workspace-sidebar-width)_minmax(0,1fr)]',
+      )}>
       <InteractiveSidebar project={project} flow={flow} currentNodeId={view?.current?.nodeId ?? selectedNode?.id}
         locked={Boolean(playback)} onFlow={selectFlow} onNode={(ref) => selectNode(ref, true)}
         onNodeMenu={openNodeMenu}
@@ -360,7 +370,7 @@ export function InteractiveProjectView() {
             } else startPlay()
           }} />
       </section>
-      <aside aria-label={playback ? labels.play : inspectorLabel} className="flex min-h-0 min-w-0 flex-col overflow-hidden border-l bg-background max-md:min-h-[24rem] max-md:border-l-0 max-md:border-t">
+      {showInspector && <aside aria-label={playback ? labels.play : inspectorLabel} className="flex min-h-0 min-w-0 flex-col overflow-hidden border-l bg-background max-md:min-h-[24rem] max-md:border-l-0 max-md:border-t">
         {playback ? (
           <InteractivePlayPanel view={playback.view} manifest={playback.manifest}
             blocksForNode={playback.blocksForNode} dictionary={entityStore}
@@ -395,7 +405,7 @@ export function InteractiveProjectView() {
             )}
           </div>
         )}
-      </aside>
+      </aside>}
       {menuTarget && (
         <CanvasContextMenu open anchor={menuTarget} label={labels.nodeActions} testIdPrefix="interactive"
           onOpenChange={(open) => { if (!open) setNodeMenu(null) }}

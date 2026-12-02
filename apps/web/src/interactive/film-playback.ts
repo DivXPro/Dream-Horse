@@ -32,7 +32,12 @@ function copyAction(action: InteractiveAction): FilmAction {
   }
 }
 
-export function toFilmManifest(project: InteractiveProject): FilmManifestV1 {
+export type SceneVideoResolver = (sceneId: SceneId) => string | undefined
+
+export function toFilmManifest(
+  project: InteractiveProject,
+  resolveSceneVideo?: SceneVideoResolver,
+): FilmManifestV1 {
   return {
     schemaVersion: 1,
     ...(project.entry && { entry: copyRef(project.entry) }),
@@ -41,17 +46,20 @@ export function toFilmManifest(project: InteractiveProject): FilmManifestV1 {
       id,
       name,
       variables: variables.map(copyVariable),
-      nodes: nodes.map(({ id, name, prompt, choiceStyle, ending, media, choiceWindow, action, effects }): FilmNode => ({
-        id,
-        name,
-        ...(prompt !== undefined && { prompt }),
-        ...(choiceStyle !== undefined && { choiceStyle }),
-        ...(ending !== undefined && { ending }),
-        ...(media && { media: { kind: media.kind, ...(media.assetId && { ref: media.assetId }) } }),
-        ...(choiceWindow && { choiceWindow: { openAtMs: choiceWindow.openAtMs, closeAtMs: choiceWindow.closeAtMs } }),
-        ...(action && { action: copyAction(action) }),
-        ...(effects && { effects: copyEffects(effects) }),
-      })),
+      nodes: nodes.map(({ id, name, sceneId, prompt, choiceStyle, ending, media, choiceWindow, action, effects }): FilmNode => {
+        const assetId = resolveSceneVideo?.(sceneId) ?? media?.assetId
+        return {
+          id,
+          name,
+          ...(prompt !== undefined && { prompt }),
+          ...(choiceStyle !== undefined && { choiceStyle }),
+          ...(ending !== undefined && { ending }),
+          ...(media && { media: { kind: media.kind, ...(assetId && { ref: assetId }) } }),
+          ...(choiceWindow && { choiceWindow: { openAtMs: choiceWindow.openAtMs, closeAtMs: choiceWindow.closeAtMs } }),
+          ...(action && { action: copyAction(action) }),
+          ...(effects && { effects: copyEffects(effects) }),
+        }
+      }),
       edges: edges.map(({ id, from, to, kind, label, order, rule, effects }) => ({
         id,
         from: copyRef(from),
@@ -79,13 +87,14 @@ export type FilmPlaybackDraft = {
 export function captureFilmPlayback(
   project: InteractiveProject,
   blocksByScene: ReadonlyMap<SceneId, readonly ScriptNode[]>,
+  resolveSceneVideo?: SceneVideoResolver,
 ): FilmPlaybackDraft {
   const scenesByFlow = new Map(project.flows.map(({ id, nodes }) => [
     id, new Map(nodes.map(({ id, sceneId }) => [id, sceneId])),
   ]))
   const blocks = structuredClone(blocksByScene)
   return {
-    manifest: toFilmManifest(project),
+    manifest: toFilmManifest(project, resolveSceneVideo),
     blocksForNode({ flowId, nodeId }) {
       const scene = scenesByFlow.get(flowId)?.get(nodeId)
       return scene === undefined ? [] : blocks.get(scene) ?? []

@@ -71,6 +71,8 @@ const runtime = {
     getEpisodeBlocks: () => [],
     getPreferredFormat: () => 'cn',
     getShotsByScene: () => [],
+    getProductionRollsByScene: () => [],
+    getScene: () => undefined,
     updateInteractiveNode: vi.fn(),
     setInteractiveEntry: vi.fn(),
     upsertInteractiveEdge: vi.fn(),
@@ -87,6 +89,19 @@ async function openNode() {
 }
 
 describe('interactive inspector', () => {
+  test('keeps the inspector out of the workspace until a node is selected', async () => {
+    const user = userEvent.setup()
+    render(<InteractiveProjectView />)
+
+    const workspace = screen.getByTestId('interactive-project-view')
+    expect(workspace).toHaveAttribute('data-inspector', 'closed')
+    expect(screen.queryByRole('complementary', { name: '节点属性' })).not.toBeInTheDocument()
+
+    await user.click(within(screen.getByRole('navigation', { name: '场次节点' })).getByRole('button', { name: /开场/ }))
+    expect(workspace).toHaveAttribute('data-inspector', 'open')
+    expect(screen.getByRole('complementary', { name: '节点属性' })).toBeVisible()
+  })
+
   test('edits the node name inline without repeating a second name field', async () => {
     const user = await openNode()
 

@@ -514,7 +514,7 @@ export function InteractiveNodeInspector({ project, flow, node, scene, previousS
               <FilmSlate data-icon="inline-start" />{labels.openStoryboard}
               <span className="text-muted-foreground">{shots.length}</span>
             </a>
-            <InteractiveVideoField node={node} onChange={(media) => onUpdate({ media })} />
+            <InteractiveVideoField node={node} />
             {node.ending === undefined && <VideoChoiceSettings project={project} window={node.choiceWindow}
               outgoing={outgoing} onWindowChange={(choiceWindow) => onUpdate({ choiceWindow })} onDefaultRoute={onDefaultRoute} />}
             {node.ending === undefined && <VideoActionSettings action={node.action} variables={variables}

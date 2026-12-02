@@ -15,6 +15,7 @@ import type {
   InteractiveNodePatch,
   InteractiveNode,
   NodeRef,
+  ProductionRoll,
 } from '@dreamloom/script-core'
 
 async function createDrama(request: APIRequestContext, name: string) {
@@ -38,7 +39,37 @@ async function saveGraph(
   build(session)
   const store = createHttpDramaStore(new URL('/api', baseURL).href, dramaId)
   await store.writeSnapshot(snapshotRowFromSession(session))
-  return { dramaId, store }
+  return { dramaId, store, session }
+}
+
+async function uploadProductionVideo(
+  request: APIRequestContext,
+  dramaId: string,
+  color: keyof typeof videoClips,
+): Promise<string> {
+  const response = await request.post(`/api/dramas/${dramaId}/assets?type=production_video`, {
+    multipart: { file: videoFile(color) },
+  })
+  expect(response.ok()).toBe(true)
+  const { assetId } = await response.json() as { assetId: string }
+  return assetId
+}
+
+function selectSceneRollVideo(session: DramaSession, node: InteractiveNode, assetId: string) {
+  const scene = session.getScene(node.sceneId)
+  if (!scene) throw new Error(`Missing scene ${node.sceneId}`)
+  const existing = session.getProductionRollsByScene(node.sceneId)
+  const now = Date.now()
+  session.upsertProductionRoll({
+    id: `proll_${node.id}` as ProductionRoll['id'],
+    episodeId: scene.episodeId,
+    sceneId: node.sceneId,
+    order: (existing.at(-1)?.order ?? -1) + 1,
+    name: `${node.name}成片`,
+    videoSelectedAssetId: assetId,
+    videoNodes: [{ id: `pvideo_${node.id}`, name: `${node.name}成片`, assetId, createdAt: now }],
+    createdAt: now,
+  })
 }
 
 function addNode(
@@ -722,21 +753,16 @@ test('keeps two same-name video nodes’ storyboard shots on their stable scene 
     { target: first, color: 'steelblue', descriptions: ['仓门近景', '林萧入内'] },
     { target: second, color: 'darkorange', descriptions: ['渡轮全景'] },
   ] as const) {
-    const { node, flow } = target
+    const { node } = target
     await page.goto(`/${scriptLink(target)}`)
-    const upload = page.waitForResponse((response) => {
-      const url = new URL(response.url())
-      return response.request().method() === 'POST' &&
-        url.pathname === `/api/dramas/${dramaId}/assets` && url.searchParams.get('type') === 'production_video'
-    })
-    await inspector.getByLabel('上传视频').setInputFiles(videoFile(color))
-    const response = await upload
-    expect(response.ok()).toBe(true)
-    const { assetId } = await response.json() as { assetId: string }
+    const assetId = await uploadProductionVideo(request, dramaId, color)
     assetIds.push(assetId)
-    await expect(inspector.getByRole('button', { name: '播放视频' })).toBeVisible()
-    await expect.poll(async () => (await snapshots()).getInteractiveProject()?.flows
-      .find(({ id }) => id === flow.id)?.nodes.find(({ id }) => id === node.id)?.media?.assetId).toBe(assetId)
+    selectSceneRollVideo(session, node, assetId)
+    await store.writeSnapshot(snapshotRowFromSession(session))
+    await page.reload()
+    await expect(inspector.getByRole('region', { name: '视频来源' })).toContainText('已选定成片')
+    await expect.poll(async () => (await snapshots()).getProductionRollsByScene(node.sceneId)
+      .find((roll) => roll.videoSelectedAssetId === assetId)?.videoSelectedAssetId).toBe(assetId)
 
     if (target === first) {
       await page.getByRole('tab', { name: '分镜' }).click()
@@ -778,7 +804,7 @@ test('keeps two same-name video nodes’ storyboard shots on their stable scene 
     await page.getByRole('tab', { name: '剧本' }).click()
     await expect(inspector.getByRole('heading', { name: '同名视频节点' })).toBeVisible()
     await expect(page).toHaveURL(new URL(`/${scriptLink(target)}`, baseURL).href)
-    await expect(inspector.getByRole('button', { name: '播放视频' })).toBeVisible()
+    await expect(inspector.getByRole('region', { name: '视频来源' })).toContainText('已选定成片')
   }
 
   expect(new Set(assetIds).size).toBe(2)
@@ -843,7 +869,7 @@ test('aligns the writing and storyboard sidebars with the project switcher at ea
 })
 
 test('configures in-video choices, commits at video end and starts a fresh trial at the shared hallway', async ({ page, request, baseURL }) => {
-  const { dramaId, store } = await saveGraph(request, baseURL, '末班渡轮 · 视频选择验收', '旧仓库', (session) => {
+  const { dramaId, store, session } = await saveGraph(request, baseURL, '末班渡轮 · 视频选择验收', '旧仓库', (session) => {
     const warehouse = session.getInteractiveProject()!.flows[0]!
     const opening = ref(warehouse, addNode(session, warehouse, '仓库入口', '林萧发现一把钥匙。', { media: { kind: 'video' } }))
     const hallway = ref(warehouse, addNode(session, warehouse, '共用走廊', '她沿走廊来到储物柜前。', { media: { kind: 'video' } }))
@@ -860,15 +886,19 @@ test('configures in-video choices, commits at video end and starts a fresh trial
     addEdge(session, hallway, exit, '继续走', 1)
   })
 
+  for (const [name, clip] of [['共用走廊', 'darkorange'], ['仓库入口', 'steelblue']] as const) {
+    const project = session.getInteractiveProject()!
+    const node = project.flows.flatMap(({ nodes }) => nodes).find((candidate) => candidate.name === name)
+    if (!node) throw new Error(`Missing node ${name}`)
+    selectSceneRollVideo(session, node, await uploadProductionVideo(request, dramaId, clip))
+  }
+  await store.writeSnapshot(snapshotRowFromSession(session))
+
   await page.addInitScript(() => localStorage.setItem('dreamloom-language', 'zh-CN'))
   await page.goto(`/#/dramas/${dramaId}/script`)
   const nodes = page.getByRole('navigation', { name: '场次节点' })
   const inspector = page.getByRole('complementary', { name: '节点属性' })
-  for (const [name, clip] of [['共用走廊', 'darkorange'], ['仓库入口', 'steelblue']] as const) {
-    await nodes.getByRole('button', { name: new RegExp(name) }).click()
-    await inspector.getByLabel('上传视频').setInputFiles(videoFile(clip))
-    await expect(inspector.getByRole('button', { name: '播放视频' })).toBeVisible()
-  }
+  await nodes.getByRole('button', { name: /仓库入口/ }).click()
   await inspector.getByRole('combobox', { name: '选择出现时机' }).click()
   await page.getByRole('option', { name: '片中弹出' }).click()
   const time = inspector.getByRole('spinbutton', { name: '出现时间（秒）' })
@@ -879,13 +909,15 @@ test('configures in-video choices, commits at video end and starts a fresh trial
 
   const graph = async () => (await restoreDrama(store, dramaId)).getInteractiveProject()!
   await expect.poll(async () => {
-    const project = await graph()
+    const restored = await restoreDrama(store, dramaId)
+    const project = restored.getInteractiveProject()!
     const flow = project.flows[0]!
     return {
       window: flow.nodes.find(({ name }) => name === '仓库入口')?.choiceWindow,
       defaults: flow.edges.filter(({ kind, rule }) => kind === 'continue' && !rule)
         .map(({ to }) => flow.nodes.find(({ id }) => id === to.nodeId)?.name),
-      videos: flow.nodes.filter(({ media }) => media?.assetId).length,
+      videos: flow.nodes.filter(({ sceneId }) =>
+        restored.getProductionRollsByScene(sceneId).some(({ videoSelectedAssetId }) => videoSelectedAssetId)).length,
     }
   }).toEqual({ window: { openAtMs: 750 }, defaults: ['共用走廊'], videos: 2 })
   await page.reload()
@@ -946,7 +978,7 @@ test('configures in-video choices, commits at video end and starts a fresh trial
 })
 
 test('authors a timed variable action and applies it once during Play', async ({ page, request, baseURL }) => {
-  const { dramaId, store } = await saveGraph(request, baseURL, '末班渡轮 · 片中动作验收', '旧仓库', (session) => {
+  const { dramaId, store, session } = await saveGraph(request, baseURL, '末班渡轮 · 片中动作验收', '旧仓库', (session) => {
     const warehouse = session.getInteractiveProject()!.flows[0]!
     const pickup = ref(warehouse, addNode(session, warehouse, '拾取钥匙', '林萧看见一把钥匙。', { media: { kind: 'video' } }))
     const exit = ref(warehouse, addNode(session, warehouse, '离开仓库', '她推门离开。', { ending: '离开仓库' }))
@@ -955,13 +987,16 @@ test('authors a timed variable action and applies it once during Play', async ({
     addEdge(session, pickup, exit, '继续', 0, { kind: 'continue' })
   })
 
+  const pickup = session.getInteractiveProject()!.flows[0]!.nodes.find(({ name }) => name === '拾取钥匙')!
+  selectSceneRollVideo(session, pickup, await uploadProductionVideo(request, dramaId, 'steelblue'))
+  await store.writeSnapshot(snapshotRowFromSession(session))
+
   await page.addInitScript(() => localStorage.setItem('dreamloom-language', 'zh-CN'))
   await page.goto(`/#/dramas/${dramaId}/script`)
   const pickupNode = page.getByRole('navigation', { name: '场次节点' }).getByRole('button', { name: /拾取钥匙/ })
   await pickupNode.click()
   const inspector = page.getByRole('complementary', { name: '节点属性' })
-  await inspector.getByLabel('上传视频').setInputFiles(videoFile('steelblue'))
-  await expect(inspector.getByRole('button', { name: '播放视频' })).toBeVisible()
+  await expect(inspector.getByRole('region', { name: '视频来源' })).toContainText('已选定成片')
   await inspector.getByRole('button', { name: '添加片中动作' }).click()
   const name = inspector.getByRole('textbox', { name: '动作名称' })
   await name.fill('捡起钥匙')

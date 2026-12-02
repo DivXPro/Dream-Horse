@@ -1,168 +1,78 @@
-import { useId, useLayoutEffect, useRef, useState } from 'react'
-import type { DramaSnapshot, InteractiveNode } from '@dreamloom/script-core'
-import { Button } from '@/components/ui/button'
-import { Input } from '@/components/ui/input'
-import { Popover, PopoverContent, PopoverTitle, PopoverTrigger } from '@/components/ui/popover'
-import { useTranslation } from '../i18n/index.js'
+import { ArrowUpRight, FilmStrip } from '@phosphor-icons/react'
+import type { InteractiveNode } from '@dreamloom/script-core'
+import { buttonVariants } from '@/components/ui/button'
+import { buildHash } from '../router.js'
 import { useAppRuntime } from '../runtime.js'
+import { productionRollVideoAssetId } from './interactive-video-source.js'
+import { useInteractiveLabels } from './interactive-labels.js'
 
 export type InteractiveVideoFieldProps = {
   node: InteractiveNode
-  onChange: (media: { kind: 'video'; assetId?: string } | undefined) => void
 }
 
-export function InteractiveVideoField({ node, onChange }: InteractiveVideoFieldProps) {
-  const { dramaId } = useAppRuntime()
-  const key = JSON.stringify([dramaId, node.id, node.sceneId, node.media?.kind, node.media?.assetId])
-  return <VideoField key={key} node={node} onChange={onChange} />
-}
+export function InteractiveVideoField({ node }: InteractiveVideoFieldProps) {
+  const { dramaId, session } = useAppRuntime()
+  const labels = useInteractiveLabels()
+  const rolls = session.getProductionRollsByScene(node.sceneId)
+  const scene = session.getScene(node.sceneId)
+  const episodeId = scene?.episodeId ?? rolls[0]?.episodeId
+  const production = (rollId?: string) => buildHash({
+    name: 'production',
+    dramaId,
+    ...(episodeId ? { episodeId } : {}),
+    sceneId: node.sceneId,
+    ...(rollId ? { rollId } : {}),
+  })
 
-function projectVideos(snapshot: DramaSnapshot, currentAssetId: string | undefined) {
-  const videos = new Map<string, string>()
-  for (const roll of Object.values(snapshot.productionRolls ?? {})) {
-    for (const video of roll.videoNodes ?? []) videos.set(video.assetId, video.name)
-    if (roll.videoSelectedAssetId && !videos.has(roll.videoSelectedAssetId)) {
-      videos.set(roll.videoSelectedAssetId, roll.name ?? '')
-    }
-  }
-  for (const flow of snapshot.interactiveProject?.flows ?? []) {
-    for (const node of flow.nodes) {
-      const assetId = node.media?.assetId
-      if (assetId && !videos.has(assetId)) videos.set(assetId, node.name)
-    }
-  }
-  if (currentAssetId) videos.delete(currentAssetId)
-  return [...videos].map(([assetId, name]) => ({ assetId, name: name.trim() || assetId }))
-}
-
-function VideoField({ node, onChange }: InteractiveVideoFieldProps) {
-  const { assetStore, session } = useAppRuntime()
-  const { i18n } = useTranslation()
-  const chinese = i18n.resolvedLanguage === 'zh-CN'
-  const inputId = useId()
-  const pendingUpload = useRef<symbol | null>(null)
-  const [uploading, setUploading] = useState(false)
-  const [uploadError, setUploadError] = useState(false)
-  const [previewing, setPreviewing] = useState(false)
-  const [pickerOpen, setPickerOpen] = useState(false)
-  const [videos, setVideos] = useState<ReturnType<typeof projectVideos>>([])
-  const assetId = node.media?.assetId
-
-  useLayoutEffect(() => () => {
-    pendingUpload.current = null
-  }, [])
-
-  async function uploadVideo(file: File) {
-    const request = Symbol()
-    pendingUpload.current = request
-    setUploadError(false)
-    setUploading(true)
-    try {
-      const { assetId: uploadedAssetId } = await assetStore.upload(file, 'production_video')
-      if (pendingUpload.current !== request) return
-      setPreviewing(false)
-      onChange({ kind: 'video', assetId: uploadedAssetId })
-    } catch {
-      if (pendingUpload.current === request) setUploadError(true)
-    } finally {
-      if (pendingUpload.current === request) {
-        pendingUpload.current = null
-        setUploading(false)
-      }
-    }
-  }
-
-  function changeVideo(assetId?: string) {
-    pendingUpload.current = null
-    setUploading(false)
-    setUploadError(false)
-    setPreviewing(false)
-    onChange(assetId ? { kind: 'video', assetId } : { kind: 'video' })
-  }
-
-  const uploadLabel = assetId ? (chinese ? '更换视频' : 'Replace video') : (chinese ? '上传视频' : 'Upload video')
-  const pickerLabel = chinese ? '选择项目视频' : 'Choose a project video'
   return (
-    <div className="grid gap-2">
-      <div className="flex flex-wrap gap-2">
-        {assetId && (
-          <>
-            <Button type="button" variant="outline" size="sm" aria-expanded={previewing}
-              onClick={() => setPreviewing((isPreviewing) => !isPreviewing)}>
-              {previewing ? (chinese ? '收起视频' : 'Hide video') : (chinese ? '播放视频' : 'Play video')}
-            </Button>
-            <Button type="button" variant="ghost" size="sm" onClick={() => changeVideo()}>
-              {chinese ? '移除视频' : 'Remove video'}
-            </Button>
-          </>
-        )}
-        <Popover open={pickerOpen} onOpenChange={(open) => {
-          if (open) setVideos(projectVideos(session.exportSnapshot(), assetId))
-          setPickerOpen(open)
-        }}>
-          <PopoverTrigger render={<Button type="button" variant="outline" size="sm" />}>
-            {pickerLabel}
-          </PopoverTrigger>
-          <PopoverContent align="start" className="grid gap-2">
-            <PopoverTitle>{pickerLabel}</PopoverTitle>
-            {videos.length > 0 ? (
-              <ul className="max-h-48 space-y-1 overflow-y-auto">
-                {videos.map(({ assetId, name }) => (
-                  <li key={assetId}>
-                    <Button type="button" variant="ghost" size="sm"
-                      className="h-auto w-full justify-start whitespace-normal py-1.5 text-left [overflow-wrap:anywhere]"
-                      onClick={() => {
-                        setPickerOpen(false)
-                        changeVideo(assetId)
-                      }}>
-                      {name}
-                    </Button>
-                  </li>
-                ))}
-              </ul>
-            ) : (
-              <p className="text-xs text-muted-foreground">
-                {chinese ? '没有其他已保存的项目视频。' : 'There are no other saved project videos.'}
-              </p>
-            )}
-          </PopoverContent>
-        </Popover>
+    <section aria-label={labels.videoSource} className="grid gap-2 rounded-lg border border-border/75 p-2.5">
+      <div className="flex items-start justify-between gap-2">
+        <div className="min-w-0">
+          <h3 className="text-xs font-medium">{labels.videoSource}</h3>
+          <p className="mt-0.5 text-xs leading-relaxed text-muted-foreground">{labels.productionRollHint}</p>
+        </div>
+        <a href={production(rolls[0]?.id)} className={buttonVariants({ variant: 'ghost', size: 'xs', className: 'shrink-0' })}>
+          <FilmStrip data-icon="inline-start" />{labels.openProduction}
+        </a>
       </div>
-      {previewing && assetId && <VideoPreview key={assetId} url={assetStore.url(assetId)} />}
-      <div className="grid gap-1.5">
-        <label className="text-xs font-medium" htmlFor={inputId}>{uploadLabel}</label>
-        <Input
-          id={inputId}
-          type="file"
-          accept="video/*"
-          disabled={uploading}
-          onChange={(event) => {
-            const file = event.currentTarget.files?.[0]
-            event.currentTarget.value = ''
-            if (file) void uploadVideo(file)
-          }}
-        />
-      </div>
-      {uploading && <p className="text-xs text-muted-foreground" role="status">{chinese ? '正在上传视频…' : 'Uploading video…'}</p>}
-      {uploadError && (
-        <p className="text-xs text-destructive" role="alert">
-          {chinese ? '视频上传失败，请重试。' : 'Could not upload the video. Try again.'}
-        </p>
+      {rolls.length > 0 ? (
+        <ol aria-label={labels.productionRolls} className="grid gap-1.5">
+          {rolls.map((roll, index) => {
+            const selected = Boolean(roll.videoSelectedAssetId)
+            const playable = Boolean(productionRollVideoAssetId(roll))
+            const versions = roll.videoNodes?.length ?? 0
+            const status = selected
+              ? labels.rollSelectedTake
+              : versions > 0
+                ? `${versions} ${labels.rollVersions}`
+                : labels.rollNoVideo
+            const title = roll.name?.trim() || `${labels.volume} ${index + 1}`
+            return (
+              <li key={roll.id} className="flex min-w-0 items-center gap-2 rounded-md bg-muted/45 px-2 py-1.5">
+                <span className="grid size-5 shrink-0 place-items-center rounded-full bg-background text-[0.625rem] font-medium tabular-nums text-muted-foreground">
+                  {index + 1}
+                </span>
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate text-xs font-medium" title={title}>{title}</span>
+                  <span className={selected ? 'text-[0.6875rem] text-emerald-700 dark:text-emerald-400' : 'text-[0.6875rem] text-muted-foreground'}
+                    data-playable={playable || undefined}>
+                    {status}
+                  </span>
+                </span>
+                <a href={production(roll.id)} aria-label={`${labels.openProduction}: ${title}`}
+                  className={buttonVariants({ variant: 'ghost', size: 'icon-xs', className: 'shrink-0 text-muted-foreground' })}>
+                  <ArrowUpRight aria-hidden />
+                </a>
+              </li>
+            )
+          })}
+        </ol>
+      ) : (
+        <p className="rounded-md border border-dashed px-2.5 py-2 text-xs text-muted-foreground">{labels.noProductionRolls}</p>
       )}
-    </div>
+      {node.media?.assetId && (
+        <p role="status" className="text-[0.6875rem] leading-relaxed text-muted-foreground">{labels.legacyVideoBinding}</p>
+      )}
+    </section>
   )
-}
-
-function VideoPreview({ url }: { url: string }) {
-  const { i18n } = useTranslation()
-  const chinese = i18n.resolvedLanguage === 'zh-CN'
-  const [failed, setFailed] = useState(false)
-
-  if (!url || failed) {
-    return <p role="alert" className="text-xs text-destructive">
-      {chinese ? '无法播放这个视频，请更换文件。' : 'This video could not be played. Replace the file.'}
-    </p>
-  }
-  return <video className="max-h-48 w-full rounded-md bg-black" src={url} controls playsInline preload="metadata"
-    aria-label={chinese ? '成片预览' : 'Final video preview'} onError={() => setFailed(true)} />
 }
