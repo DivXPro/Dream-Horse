@@ -14,7 +14,7 @@
           "id": "intro",
           "name": "大厅入口",
           "media": { "kind": "video", "ref": "lobby-clip" },
-          "choiceWindow": { "openAtMs": 500, "closeAtMs": 2500 }
+          "choiceWindow": { "openAtMs": 500, "closeAtMs": 3500 }
         },
         { "id": "took-key", "name": "取走钥匙" },
         { "id": "walked", "name": "路过大厅" }

@@ -70,6 +70,22 @@ Forward `onTime` to `updateMediaTime`, `onChoose` to `chooseMedia`, and `onEnded
 
 On `failed`, dispose the binding and attach a fresh video element with the same ticket. The resolver runs again and the player retains the visit and any pending choice. Also dispose when switching runs or visits. Disposal cancels outstanding resolution, removes listeners, and pauses the element. An ended video can stay in place while the same visit displays its post-video choices.
 
+## Run the HTML playground
+
+With workspace dependencies installed and FFmpeg with `libvpx` on `PATH`, run from the repository root:
+
+```sh
+pnpm --filter @dreamloom/wrangler playground
+```
+
+Open `http://127.0.0.1:4176`. The command builds both Wrangler entries, generates two silent WebM clips, and serves the same native HTML player used by the standalone tests. The player uses Wrangler's public API and runs without a DreamLoom server.
+
+- Choose **拿钥匙** in the lobby. The current clip keeps playing and the key state changes to `true` only at the end. After the branches merge in the hall, **打开储物柜** appears at the end of the hall clip.
+- Let the lobby clip finish without choosing. The playback path shows `lobby:walked` and the locker stays unavailable.
+- Select **楼内 / 走廊** and click **从此处试播** to start with the initial key state.
+- Check **模拟一次视频加载失败** before starting. **重试视频** reloads the current clip and leaves the playback path intact.
+- Choices render over the film itself. The native video controls are disabled so they cannot cover the choices. A compact control bar fades out after playback starts and reappears over the film on pointer movement. Use it to pause or resume, or press Space while the player has focus.
+
 ## Verify a standalone install
 
 Run the following from the repository root with workspace dependencies installed. The fixture uses pnpm 10, Node `^20.19.0` or `>=22.12.0`, FFmpeg with `libvpx`, and Playwright's Chromium. Its copied project installs the tarball and its own development dependencies. Vite serves the media from the copied fixture on `127.0.0.1:4175`.
@@ -85,14 +101,11 @@ Run the following from the repository root with workspace dependencies installed
   tar -tzf "$tarball"
   tar -xOzf "$tarball" package/package.json
 
-  mkdir -p "$scratch/consumer/public/media"
+  mkdir -p "$scratch/consumer"
   cp -R packages/wrangler/test/consumer-fixture/. "$scratch/consumer/"
-  ffmpeg -nostdin -f lavfi -i color=c=navy:s=320x180:r=25:d=4 \
-    -c:v libvpx -an "$scratch/consumer/public/media/intro.webm"
-  ffmpeg -nostdin -f lavfi -i color=c=teal:s=320x180:r=25:d=2 \
-    -c:v libvpx -an "$scratch/consumer/public/media/hall.webm"
 
   cd "$scratch/consumer"
+  node prepare-media.mjs
   pnpm add "file:$tarball"
   pnpm list --prod --depth 1
   node --input-type=module <<'NODE'
