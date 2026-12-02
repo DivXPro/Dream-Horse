@@ -1,8 +1,9 @@
-import { useEffect, useMemo, useState, type CSSProperties, type MouseEvent } from 'react'
+import { useCallback, useEffect, useMemo, useState, type CSSProperties, type MouseEvent } from 'react'
 import {
-  applyNodeChanges, Background, BaseEdge, EdgeLabelRenderer, getBezierPath, Handle, MarkerType,
+  applyNodeChanges, Background, BaseEdge, EdgeLabelRenderer, getBezierPath, getSmoothStepPath, Handle, MarkerType,
   Position, ReactFlow, SelectionMode, useReactFlow, useViewport,
-  type Edge, type EdgeProps, type Node, type NodeChange, type NodeProps, type NodeSelectionChange, type XYPosition,
+  type ConnectionLineComponentProps, type Edge, type EdgeProps, type Node, type NodeChange,
+  type NodeProps, type NodeSelectionChange, type XYPosition,
 } from '@xyflow/react'
 import '@xyflow/react/dist/style.css'
 import { ArrowUpRight, FilmStrip, NotePencil } from '@phosphor-icons/react'
@@ -11,6 +12,7 @@ import { useTheme } from 'next-themes'
 import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
 import { CanvasZoomControl } from '../production/CanvasZoomControl.js'
+import { getInteractiveRoutePath, interactiveEdgeCornerRadius, type InteractiveEdgeStyle } from './interactive-edge-route.js'
 import { describeInteractiveRule, useInteractiveLabels } from './interactive-labels.js'
 
 type StoryNode = Node<{
@@ -27,7 +29,14 @@ type StoryNode = Node<{
   external?: NodeRef
   jump?: boolean
 }, 'story'>
-type StoryEdge = Edge<{ summary: string; continuation: boolean; lane: number; onSelect: () => void }, 'story'>
+type StoryEdge = Edge<{
+  summary: string
+  continuation: boolean
+  edgeStyle: InteractiveEdgeStyle
+  lane: number
+  parallelIndex: number
+  onSelect: () => void
+}, 'story'>
 
 function NodeCard({ data, selected }: NodeProps<StoryNode>) {
   const labels = useInteractiveLabels()
@@ -67,21 +76,17 @@ function NodeCard({ data, selected }: NodeProps<StoryNode>) {
   )
 }
 
-function RouteEdge({ id, source, target, sourceX, sourceY, targetX, targetY, sourcePosition, targetPosition, markerEnd, style, label, data, selected }: EdgeProps<StoryEdge>) {
-  const lane = data?.lane ?? 0
-  const middleX = (sourceX + targetX) / 2
-  const middleY = (sourceY + targetY) / 2 + lane
-  const loopY = sourceY - 65 - Math.abs(lane)
-  const curve = source === target
-    ? [`M ${sourceX} ${sourceY} C ${sourceX + 55} ${sourceY}, ${sourceX + 50} ${loopY}, ${middleX} ${loopY} S ${targetX - 68} ${targetY}, ${targetX} ${targetY}`, middleX, loopY] as const
-    : lane
-      ? [`M ${sourceX} ${sourceY} C ${sourceX + 42} ${sourceY}, ${middleX - 18} ${middleY}, ${middleX} ${middleY} S ${targetX - 42} ${targetY}, ${targetX} ${targetY}`, middleX, middleY] as const
-      : getBezierPath({ sourceX, sourceY, targetX, targetY, sourcePosition, targetPosition })
-  const [path, labelX, labelY] = curve
+function RouteEdge({ id, source, target, sourceX, sourceY, targetX, targetY, markerEnd, style, label, data, selected }: EdgeProps<StoryEdge>) {
+  const [path, labelX, labelY] = getInteractiveRoutePath(
+    { x: sourceX, y: sourceY },
+    { x: targetX, y: targetY },
+    { lane: data?.lane ?? 0, parallelIndex: data?.parallelIndex ?? 0, selfLoop: source === target, style: data?.edgeStyle ?? 'curve' },
+  )
   return (
     <>
       <BaseEdge id={id} path={path} {...(markerEnd ? { markerEnd } : {})} style={{
         ...style,
+        strokeLinecap: 'round',
         strokeDasharray: data?.continuation && !selected ? '5 4' : undefined,
       }} />
       <EdgeLabelRenderer>
@@ -97,6 +102,21 @@ function RouteEdge({ id, source, target, sourceX, sourceY, targetX, targetY, sou
       </EdgeLabelRenderer>
     </>
   )
+}
+
+function RoutePreview({
+  fromNode, toNode, fromHandle, fromX, fromY, toX, toY, fromPosition, toPosition, connectionLineStyle, edgeStyle,
+}: ConnectionLineComponentProps<StoryNode> & { edgeStyle: InteractiveEdgeStyle }) {
+  const from = { x: fromX, y: fromY }
+  const to = { x: toX, y: toY }
+  const [source, target] = fromHandle.type === 'source' ? [from, to] : [to, from]
+  const previewPoints = { sourceX: fromX, sourceY: fromY, sourcePosition: fromPosition, targetX: toX, targetY: toY, targetPosition: toPosition }
+  const [path] = toNode
+    ? getInteractiveRoutePath(source, target, { selfLoop: fromNode.id === toNode.id, style: edgeStyle })
+    : edgeStyle === 'rounded'
+      ? getSmoothStepPath({ ...previewPoints, borderRadius: interactiveEdgeCornerRadius })
+      : getBezierPath(previewPoints)
+  return <path className="react-flow__connection-path" d={path} style={connectionLineStyle} strokeLinecap="round" />
 }
 
 const nodeTypes = { story: NodeCard }
@@ -146,6 +166,7 @@ type Props = {
   currentNodeId?: string | undefined
   focusRequest: number
   locked: boolean
+  edgeStyle: InteractiveEdgeStyle
   onNode: (ref: NodeRef) => void
   onOpenJump: (ref: NodeRef) => void
   onNodeSelectionChange: (changes: NodeSelectionChange[]) => void
@@ -160,10 +181,14 @@ type Props = {
 export function InteractiveFlowCanvas({
   flow, project, selectedNodeIds, selectedEdgeId, visitedNodes, visitedEdges, currentNodeId, focusRequest,
   locked, onNode, onOpenJump, onNodeSelectionChange, onClearSelection, onNodeMenu, onEdge, onConnect, onPosition, onAdd,
+  edgeStyle,
 }: Props) {
   const labels = useInteractiveLabels()
   const { resolvedTheme } = useTheme()
   const selectedNodeId = selectedNodeIds.length === 1 ? selectedNodeIds[0] : undefined
+  const renderRoutePreview = useCallback((props: ConnectionLineComponentProps<StoryNode>) => (
+    <RoutePreview {...props} edgeStyle={edgeStyle} />
+  ), [edgeStyle])
   const pair = useMemo(() => {
     const selected = new Set(selectedNodeIds)
     const flowNames = new Map(project.flows.map(({ id, name }) => [id, name]))
@@ -228,15 +253,15 @@ export function InteractiveFlowCanvas({
         data: {
           summary: describeInteractiveRule(edge.rule, [...project.variables, ...flow.variables], labels),
           continuation: edge.kind === 'continue',
-          lane: edge.to.flowId !== flow.id ? 0 : edge.from.nodeId === edge.to.nodeId
-            ? siblingIndex * 28
-            : (siblingIndex - (siblings.length - 1) / 2) * 34,
+          edgeStyle,
+          lane: edge.to.flowId === flow.id ? (siblingIndex - (siblings.length - 1) / 2) * 34 : 0,
+          parallelIndex: edge.to.flowId === flow.id ? siblingIndex : 0,
           onSelect: () => onEdge(edge),
         },
       }
     })
     return { nodes, edges }
-  }, [flow, project, selectedNodeIds, selectedNodeId, selectedEdgeId, visitedNodes, visitedEdges, currentNodeId, labels, locked, onEdge])
+  }, [flow, project, selectedNodeIds, selectedNodeId, selectedEdgeId, visitedNodes, visitedEdges, currentNodeId, labels, locked, onEdge, edgeStyle])
   const [nodes, setNodes] = useState(pair.nodes)
   useEffect(() => {
     setNodes((previous) => {
@@ -266,7 +291,7 @@ export function InteractiveFlowCanvas({
   }
 
   return (
-    <ReactFlow nodes={nodes} edges={pair.edges} nodeTypes={nodeTypes} edgeTypes={edgeTypes}
+    <ReactFlow nodes={nodes} edges={pair.edges} nodeTypes={nodeTypes} edgeTypes={edgeTypes} connectionLineComponent={renderRoutePreview}
       onNodesChange={changeNodes} nodesDraggable={!locked} nodesConnectable={!locked} deleteKeyCode={null}
       elementsSelectable={!locked} selectionOnDrag={!locked} selectionMode={SelectionMode.Partial}
       multiSelectionKeyCode={['Meta', 'Control']}

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent } from 'react'
-import { ArrowUpRight, BracketsCurly, FilmSlate, Flag, Play, Plus, Stop, Swatches, Trash } from '@phosphor-icons/react'
+import { ArrowUpRight, BezierCurve, BracketsCurly, FilmSlate, Flag, LineSegments, Play, Plus, Stop, Swatches, Trash } from '@phosphor-icons/react'
 import { createId, INTERACTIVE_SCRIPT_ID, isInteractiveFallback, isInteractiveSceneNode, matchesNodeRef, nextInteractiveNodePosition, resolveInteractiveSceneRef } from '@dreamloom/script-core'
 import type { InteractiveEdge, InteractiveNodePatch, InteractiveProject, NodeRef } from '@dreamloom/script-core'
 import { useScriptProjection } from '@dreamloom/script-react'
@@ -9,6 +9,7 @@ import type { NodeSelectionChange } from '@xyflow/react'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle, DialogTrigger } from '@/components/ui/dialog'
+import { DropdownMenu, DropdownMenuContent, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { Input } from '@/components/ui/input'
 import { cn } from '@/lib/utils'
 import { useTranslation } from '../i18n/index.js'
@@ -19,6 +20,7 @@ import { InteractiveVariablePanel } from '../interactive/InteractiveRules.js'
 import { InteractiveSidebar } from '../interactive/InteractiveSidebar.js'
 import { captureFilmPlayback, findFilmNode, type FilmPlaybackDraft } from '../interactive/film-playback.js'
 import { sceneBlocksById } from '../interactive/interactive-graph.js'
+import type { InteractiveEdgeStyle } from '../interactive/interactive-edge-route.js'
 import { useInteractiveLabels } from '../interactive/interactive-labels.js'
 import { sceneVideoAssetId } from '../interactive/interactive-video-source.js'
 import { CanvasContextMenu, type CanvasMenuEntry } from '../production/CanvasContextMenu.js'
@@ -126,16 +128,19 @@ function NodeTargetDialog({ kind, project, flowId, onClose, onConfirm }: {
   )
 }
 
-function Toolbar({ tab, running, onAdd, onJump, onEntry, onVariables, onPlay }: {
+function Toolbar({ tab, running, edgeStyle, onAdd, onJump, onEntry, onVariables, onPlay, onEdgeStyle }: {
   tab?: 'variables' | undefined
   running: boolean
+  edgeStyle: InteractiveEdgeStyle
   onAdd: () => void
   onJump: () => void
   onEntry: () => void
   onVariables: () => void
   onPlay: () => void
+  onEdgeStyle: (style: InteractiveEdgeStyle) => void
 }) {
   const labels = useInteractiveLabels()
+  const StyleIcon = edgeStyle === 'curve' ? BezierCurve : LineSegments
   return (
     <div role="toolbar" aria-label={labels.flow}
       className="absolute bottom-3 left-1/2 z-10 flex -translate-x-1/2 items-center gap-1 rounded-full border border-border/60 bg-background/75 p-1 shadow-[0_18px_55px_-24px_rgba(0,0,0,0.9)] backdrop-blur-2xl">
@@ -151,6 +156,24 @@ function Toolbar({ tab, running, onAdd, onJump, onEntry, onVariables, onPlay }: 
         aria-label={labels.projectEntry} title={labels.projectEntry} onClick={onEntry}>
         <Flag />
       </Button>
+      <DropdownMenu>
+        <DropdownMenuTrigger render={
+          <Button type="button" variant="ghost" size="icon-sm" disabled={running} className="rounded-full"
+            aria-label={labels.edgeStyle} title={labels.edgeStyle}>
+            <StyleIcon />
+          </Button>
+        } />
+        <DropdownMenuContent side="top" align="center" className="min-w-40">
+          <DropdownMenuRadioGroup value={edgeStyle} onValueChange={(value) => onEdgeStyle(value as InteractiveEdgeStyle)}>
+            <DropdownMenuRadioItem value="curve" closeOnClick className="py-1.5">
+              <BezierCurve className="text-muted-foreground" />{labels.curveStyle}
+            </DropdownMenuRadioItem>
+            <DropdownMenuRadioItem value="rounded" closeOnClick className="py-1.5">
+              <LineSegments className="text-muted-foreground" />{labels.roundedStyle}
+            </DropdownMenuRadioItem>
+          </DropdownMenuRadioGroup>
+        </DropdownMenuContent>
+      </DropdownMenu>
       <Button type="button" variant="ghost" size="sm" disabled={running} aria-pressed={tab === 'variables'}
         className="h-8 rounded-full aria-pressed:bg-muted" onClick={onVariables}>
         <BracketsCurly />{labels.variables}
@@ -177,6 +200,7 @@ export function InteractiveProjectView() {
   const [pendingDelete, setPendingDelete] = useState<NodeRef | null>(null)
   const [targetDialog, setTargetDialog] = useState<TargetDialogKind | null>(null)
   const [focusRequest, setFocusRequest] = useState(0)
+  const [edgeStyle, setEdgeStyle] = useState<InteractiveEdgeStyle>('curve')
   const [playback, setPlayback] = useState<Playback | null>(null)
   const activeRun = useRef<FilmPlayer | null>(null)
   const [version, setVersion] = useState(0)
@@ -415,6 +439,7 @@ export function InteractiveProjectView() {
         onContextMenuCapture={(event) => event.preventDefault()}>
         <InteractiveFlowCanvas key={flow.id} flow={flow} project={project}
           selectedNodeIds={playback ? [] : selectedNodeIds}
+          edgeStyle={edgeStyle}
           selectedEdgeId={playback ? undefined : selectedEdge?.id}
           visitedNodes={visitedNodes} visitedEdges={visitedEdges} currentNodeId={view?.current?.nodeId}
           focusRequest={focusRequest} locked={Boolean(playback)} onNode={selectNode} onEdge={selectEdge}
@@ -433,8 +458,9 @@ export function InteractiveProjectView() {
               onMediaTime={mediaTime} onChooseMedia={chooseMedia} onTriggerAction={triggerAction} />
           </div>
         )}
-        <Toolbar tab={selection?.type === 'variables' ? 'variables' : undefined} running={Boolean(playback)}
+        <Toolbar tab={selection?.type === 'variables' ? 'variables' : undefined} running={Boolean(playback)} edgeStyle={edgeStyle}
           onAdd={() => addNode()} onJump={() => setTargetDialog('jump')} onEntry={() => setTargetDialog('entry')}
+          onEdgeStyle={setEdgeStyle}
           onVariables={() => setSelection({ type: 'variables' })}
           onPlay={() => {
             if (playback) {

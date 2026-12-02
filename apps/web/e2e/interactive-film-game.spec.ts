@@ -367,6 +367,79 @@ test('edits and restores the same project outline from different flows', async (
   await expect(outline).toHaveText(story)
 })
 
+test('fans out close parallel routes and keeps return arcs outside their cards', async ({ page, request, baseURL }) => {
+  const { dramaId, session } = await saveGraph(request, baseURL, '返场路线', '夜班渡轮', (draft) => {
+    const flow = draft.getInteractiveProject()!.flows[0]!
+    const gate = ref(flow, draft.addInteractiveNode(flow.id, { name: '入口', x: 80, y: 180 }))
+    const deck = ref(flow, draft.addInteractiveNode(flow.id, { name: '甲板', x: 300, y: 180 }))
+    const cabin = ref(flow, draft.addInteractiveNode(flow.id, { name: '船舱', x: 300, y: 360 }))
+    addEdge(draft, gate, deck, '从舷梯上船', 0)
+    addEdge(draft, gate, deck, '从侧门上船', 1)
+    addEdge(draft, deck, gate, '返回入口', 0)
+    addEdge(draft, deck, deck, '再看一遍', 1)
+    addEdge(draft, deck, cabin, '探索船舱', 2)
+  })
+  await page.addInitScript(() => localStorage.setItem('dreamloom-language', 'zh-CN'))
+  await page.goto(`/#/dramas/${dramaId}/script`)
+
+  function routePath(label: string) {
+    const edge = session.getInteractiveProject()!.flows[0]!.edges.find((route) => route.label === label)!
+    return page.locator(`.react-flow__edge[data-id="${edge.id}"] .react-flow__edge-path`)
+  }
+
+  async function sampleRoute(label: string) {
+    return routePath(label).evaluate((element: SVGPathElement) => {
+      const length = element.getTotalLength()
+      return Array.from({ length: 101 }, (_, index) => {
+        const { x, y } = element.getPointAtLength(length * index / 100)
+        return { x, y }
+      })
+    })
+  }
+
+  async function expectSeparatedRoutes() {
+    const upperBranch = await sampleRoute('从舷梯上船')
+    const lowerBranch = await sampleRoute('从侧门上船')
+    expect(upperBranch.every((point, index) => index === 0 || point.x >= upperBranch[index - 1]!.x)).toBe(true)
+    expect(lowerBranch.every((point, index) => index === 0 || point.x >= lowerBranch[index - 1]!.x)).toBe(true)
+    expect(lowerBranch[50]!.y - upperBranch[50]!.y).toBeGreaterThan(24)
+
+    for (const [label, direction] of [['返回入口', -1], ['再看一遍', 1]] as const) {
+      const points = await sampleRoute(label)
+      const start = points[0]!
+      const end = points.at(-1)!
+      const betweenHandles = points.slice(1, -1).filter(({ x }) => x < start.x - 1 && x > end.x + 1)
+      expect(betweenHandles.length).toBeGreaterThan(0)
+      expect(Math.min(...betweenHandles.map(({ y }) => direction * (y - start.y)))).toBeGreaterThan(54)
+    }
+
+    const verticalRoute = await sampleRoute('探索船舱')
+    expect(verticalRoute[50]!.y).toBeGreaterThan(verticalRoute[0]!.y + 54)
+    expect(verticalRoute[50]!.y).toBeLessThan(verticalRoute.at(-1)!.y - 54)
+  }
+
+  await expectSeparatedRoutes()
+  const styleMenu = page.getByRole('toolbar', { name: '剧情流程' }).getByRole('button', { name: '连线样式' })
+  const curved = page.getByRole('menuitemradio', { name: '曲线', exact: true })
+  const rounded = page.getByRole('menuitemradio', { name: '小圆角折线', exact: true })
+  const curvedPath = await routePath('从舷梯上船').getAttribute('d')
+  await styleMenu.click()
+  await expect(curved).toBeChecked()
+  await rounded.click()
+  for (const label of ['从舷梯上船', '从侧门上船', '返回入口', '再看一遍', '探索船舱']) {
+    await expect(routePath(label)).toHaveAttribute('d', /\bL\b.*\bQ\b/)
+  }
+  await expectSeparatedRoutes()
+
+  await page.getByRole('button', { name: '返回入口', exact: true }).click()
+  await expect(page.getByRole('textbox', { name: '连线名称' })).toHaveValue('返回入口')
+
+  await styleMenu.click()
+  await expect(rounded).toBeChecked()
+  await curved.click()
+  await expect(routePath('从舷梯上船')).toHaveAttribute('d', curvedPath!)
+})
+
 test('box-selects and moves nodes, and persists the border color chosen in the node menu', async ({ page, request, baseURL }) => {
   await page.addInitScript(() => localStorage.setItem('dreamloom-language', 'zh-CN'))
   const { dramaId, store } = await saveGraph(request, baseURL, '画布工具', '第一幕', (session) => {
