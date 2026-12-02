@@ -172,15 +172,16 @@ type Props = {
   onNodeSelectionChange: (changes: NodeSelectionChange[]) => void
   onClearSelection: () => void
   onNodeMenu: (event: MouseEvent, ref: NodeRef) => void
+  onPaneMenu: (event: MouseEvent | globalThis.MouseEvent) => void
   onEdge: (edge: InteractiveEdge) => void
   onConnect: (source: string, target: string) => void
-  onPosition: (nodeId: string, position: XYPosition) => void
+  onMoveNodes: (moves: (XYPosition & { id: string })[]) => void
   onAdd: () => void
 }
 
 export function InteractiveFlowCanvas({
   flow, project, selectedNodeIds, selectedEdgeId, visitedNodes, visitedEdges, currentNodeId, focusRequest,
-  locked, onNode, onOpenJump, onNodeSelectionChange, onClearSelection, onNodeMenu, onEdge, onConnect, onPosition, onAdd,
+  locked, onNode, onOpenJump, onNodeSelectionChange, onClearSelection, onNodeMenu, onPaneMenu, onEdge, onConnect, onMoveNodes, onAdd,
   edgeStyle,
 }: Props) {
   const labels = useInteractiveLabels()
@@ -283,19 +284,25 @@ export function InteractiveFlowCanvas({
     if (locked) return
     const selections = changes.filter((change) => change.type === 'select')
     if (selections.length) onNodeSelectionChange(selections)
-    for (const change of changes) {
-      if (change.type === 'position' && change.position && change.dragging === false) {
-        onPosition(change.id, change.position)
-      }
-    }
+    const finished = changes.flatMap((change) =>
+      change.type === 'position' && change.position && change.dragging === false
+        ? [{ id: change.id, x: change.position.x, y: change.position.y }]
+        : [])
+    if (finished.length) onMoveNodes(finished)
   }
 
   return (
-    <ReactFlow nodes={nodes} edges={pair.edges} nodeTypes={nodeTypes} edgeTypes={edgeTypes} connectionLineComponent={renderRoutePreview}
+    <ReactFlow tabIndex={locked ? undefined : 0}
+      nodes={nodes} edges={pair.edges} nodeTypes={nodeTypes} edgeTypes={edgeTypes} connectionLineComponent={renderRoutePreview}
       onNodesChange={changeNodes} nodesDraggable={!locked} nodesConnectable={!locked} deleteKeyCode={null}
       elementsSelectable={!locked} selectionOnDrag={!locked} selectionMode={SelectionMode.Partial}
       multiSelectionKeyCode={['Meta', 'Control']}
       panOnDrag={[1]} panOnScroll panActivationKeyCode="Space"
+      onPointerDown={(event) => {
+        if (!locked && event.target instanceof Element && event.target.classList.contains('react-flow__pane')) {
+          event.currentTarget.focus({ preventScroll: true })
+        }
+      }}
       onPaneClick={onClearSelection} onSelectionStart={onClearSelection}
       onNodeClick={(event, node) => {
         if (!event.metaKey && !event.ctrlKey) onNode(node.data.external ?? { flowId: flow.id, nodeId: node.id })
@@ -315,6 +322,7 @@ export function InteractiveFlowCanvas({
       onNodeContextMenu={(event, node) => {
         if (!node.data.external) onNodeMenu(event, { flowId: flow.id, nodeId: node.id })
       }}
+      onPaneContextMenu={onPaneMenu} onSelectionContextMenu={onPaneMenu}
       onEdgeClick={(_event, selected) => selected.data?.onSelect()}
       onConnect={({ source, target }) => { if (source && target) onConnect(source, target) }}
       nodesFocusable edgesFocusable fitView fitViewOptions={{ padding: 0.2, maxZoom: 1 }}

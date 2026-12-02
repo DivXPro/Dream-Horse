@@ -2,7 +2,11 @@ import type { InteractiveEdge, InteractiveEffect, InteractiveVariable } from '@d
 import { useTranslation } from '@/i18n'
 
 const chinese = {
-  flow: '剧情流程', flowCanvas: '剧情流程图', scenes: '场次节点', addFlow: '新增流程', flowName: '流程名称',
+  flow: '剧情流程', flowCanvas: '剧情流程图', flowActions: '画布操作', undo: '撤销', redo: '重做',
+  scenes: '场次节点', addFlow: '新增流程', flowName: '流程名称',
+  deleteFlow: '删除画布', deleteFlowTitle: '确认删除画布？', noFlows: '还没有画布。',
+  deleteFlowWarning: '此画布的节点、流程内变量、场次正文、分镜和制片数据将被删除。指向此画布的跳转节点和相关连线也会删除。',
+  deleteFlowEntryWarning: '此画布包含项目起点。删除后需要重新设置起点。',
   projectOutline: '全剧大纲', projectOutlinePlaceholder: '写下全剧的主线、分支和结局…',
   addNode: '新增节点', addFirstNode: '新增第一个节点', newScene: '新场次', variables: '变量设置', play: 'Play',
   addJumpNode: '新增跳转节点', jumpNode: '跳转节点', openJumpTarget: '打开目标节点',
@@ -43,7 +47,11 @@ const chinese = {
 } as const
 
 const english: Record<keyof typeof chinese, string> = {
-  flow: 'Story flows', flowCanvas: 'Story flow canvas', scenes: 'Scene nodes', addFlow: 'New flow', flowName: 'Flow name',
+  flow: 'Story flows', flowCanvas: 'Story flow canvas', flowActions: 'Canvas actions', undo: 'Undo', redo: 'Redo',
+  scenes: 'Scene nodes', addFlow: 'New flow', flowName: 'Flow name',
+  deleteFlow: 'Delete canvas', deleteFlowTitle: 'Delete this canvas?', noFlows: 'No canvases yet.',
+  deleteFlowWarning: 'This deletes the canvas nodes, flow variables, screenplay scenes, storyboard, and production data. Jump nodes targeting this canvas and related connections will also be removed.',
+  deleteFlowEntryWarning: 'This canvas contains the project start. Set a new start after deleting it.',
   projectOutline: 'Project outline', projectOutlinePlaceholder: 'Outline the main story, branches, and endings…',
   addNode: 'Add node', addFirstNode: 'Add your first node', newScene: 'New scene', variables: 'Variables', play: 'Play',
   addJumpNode: 'Add jump node', jumpNode: 'Jump node', openJumpTarget: 'Open destination node',

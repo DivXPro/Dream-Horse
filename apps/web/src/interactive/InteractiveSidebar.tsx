@@ -1,8 +1,10 @@
 import type { MouseEvent, ReactNode } from 'react'
-import { ArrowUpRight, FilmStrip, Flag, NotePencil, Play, TreeStructure } from '@phosphor-icons/react'
+import { ArrowUpRight, DotsThree, FilmStrip, Flag, NotePencil, Play, Trash, TreeStructure } from '@phosphor-icons/react'
 import type { InteractiveFlow, InteractiveProject, NodeRef } from '@dreamloom/script-core'
 import { HookSidebar, HoverScrollText } from '@dreamloom/script-react'
 import { SegmentedTabs } from '@/components/SegmentedTabs'
+import { Button } from '@/components/ui/button'
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { useTranslation } from '@/i18n/index.js'
 import { cn } from '@/lib/utils'
 import { useInteractiveLabels } from './interactive-labels.js'
@@ -13,7 +15,7 @@ const rowClass = 'flex w-full min-w-0 items-center gap-2 rounded-lg py-1.5 pr-2 
 type WritingMode = 'outline' | 'script' | 'storyboard'
 
 export function InteractiveSidebar({
-  project, flow, currentNodeId, locked = false, addFlow, onFlow, onNode, onNodeMenu, mode, onMode,
+  project, flow, currentNodeId, locked = false, addFlow, onFlow, onDeleteFlow, onNode, onNodeMenu, mode, onMode,
 }: {
   project: InteractiveProject
   flow: InteractiveFlow | undefined
@@ -21,6 +23,7 @@ export function InteractiveSidebar({
   locked?: boolean
   addFlow?: ReactNode
   onFlow?: (id: string) => void
+  onDeleteFlow?: (id: string) => void
   onNode?: (ref: NodeRef) => void
   onNodeMenu?: (event: MouseEvent, ref: NodeRef) => void
   mode: WritingMode
@@ -49,7 +52,7 @@ export function InteractiveSidebar({
             { key: 'storyboard', label: t('script.view.storyboard'), icon: FilmStrip },
           ]} />
       </nav>
-      {!outline && onFlow && flows.length > 0 && (
+      {!outline && onFlow && (flows.length > 0 || addFlow) && (
         <section className="flex min-h-0 max-h-[45%] shrink-0 flex-col border-b border-border px-2 py-2">
           <div className="flex h-8 shrink-0 items-start justify-between pl-0.5">
             <h2 className="text-sm font-medium text-muted-foreground">{labels.flow}</h2>
@@ -59,11 +62,27 @@ export function InteractiveSidebar({
             <HookSidebar activeIndex={flows.findIndex(({ id }) => id === flow?.id)}>
               <ul className="flex flex-col gap-0.5">
                 {flows.map((item) => (
-                  <li key={item.id} data-hook-sidebar-item="">
-                    <button type="button" className={rowClass} disabled={locked}
+                  <li key={item.id} data-hook-sidebar-item="" className="flex items-center">
+                    <button type="button" className={cn(rowClass, 'flex-1')} disabled={locked}
                       aria-current={item.id === flow?.id ? 'page' : undefined} onClick={() => onFlow(item.id)}>
                       <span className="min-w-0 flex-1"><HoverScrollText>{item.name}</HoverScrollText></span>
                     </button>
+                    {onDeleteFlow && !locked && (
+                      <DropdownMenu>
+                        <DropdownMenuTrigger render={
+                          <Button type="button" variant="ghost" size="icon-sm" className="size-7 shrink-0 text-muted-foreground"
+                            aria-label={`${labels.flowActions} · ${item.name}`} title={labels.flowActions}>
+                            <DotsThree weight="bold" />
+                          </Button>
+                        } />
+                        <DropdownMenuContent align="end" className="w-auto">
+                          <DropdownMenuItem className="text-destructive focus:text-destructive focus:**:text-destructive"
+                            onClick={() => onDeleteFlow(item.id)}>
+                            <Trash />{labels.deleteFlow}
+                          </DropdownMenuItem>
+                        </DropdownMenuContent>
+                      </DropdownMenu>
+                    )}
                   </li>
                 ))}
               </ul>

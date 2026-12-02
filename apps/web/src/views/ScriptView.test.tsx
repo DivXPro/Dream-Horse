@@ -1,8 +1,9 @@
 import '@testing-library/jest-dom/vitest'
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import { beforeEach, expect, test, vi } from 'vitest'
 import { toast } from 'sonner'
-import { createInitialDramaSession } from '@dreamloom/script-core'
+import { createDramaSession, createInitialDramaSession } from '@dreamloom/script-core'
 import { SELECTION_CHANGE_EVENT } from '@dreamloom/script-react'
 import { ScriptView } from './ScriptView.js'
 import { useSelectionContext } from '../agent/selection-context.js'
@@ -162,6 +163,67 @@ test('互动影游从不同画布进入同一份全剧大纲', async () => {
   expect(await screen.findByRole('textbox', { name: '全剧大纲' })).toHaveTextContent('从仓库找到钥匙后，赶到渡口。')
 })
 
+test('互动影游可确认删除画布、撤销删除并在空项目中新增画布', async () => {
+  const user = userEvent.setup()
+  const session = createInitialDramaSession({ dramaId: 'dreamloom', title: '末班渡轮', medium: 'interactive' })
+  const first = session.getInteractiveProject()!.flows[0]!
+  const second = session.addInteractiveFlow('渡口')
+  location.hash = `#/dramas/dreamloom/script?flow=${first.id}`
+  const runtime = { ...createTestRuntime(), medium: 'interactive' as const, session }
+  render(<AppRuntimeContext.Provider value={runtime}><ScriptView /></AppRuntimeContext.Provider>)
+
+  async function openDelete(name: string) {
+    await user.click(screen.getByRole('button', { name: `画布操作 · ${name}` }))
+    await user.click(await screen.findByRole('menuitem', { name: '删除画布' }))
+    return within(await screen.findByRole('dialog', { name: '确认删除画布？' }))
+  }
+
+  let dialog = await openDelete(first.name)
+  await user.click(dialog.getByRole('button', { name: '取消' }))
+  expect(session.getInteractiveProject()?.flows).toEqual([first, second])
+  dialog = await openDelete(first.name)
+  await user.click(dialog.getByRole('button', { name: '删除画布' }))
+  expect(await screen.findByRole('button', { name: second.name })).toHaveAttribute('aria-current', 'page')
+  expect(location.hash).toContain(`flow=${second.id}`)
+
+  dialog = await openDelete(second.name)
+  await user.click(dialog.getByRole('button', { name: '删除画布' }))
+  expect(await screen.findByText('还没有画布。')).toBeVisible()
+  await user.click(screen.getByRole('button', { name: '撤销' }))
+  expect(await screen.findByRole('button', { name: second.name })).toHaveAttribute('aria-current', 'page')
+
+  dialog = await openDelete(second.name)
+  await user.click(dialog.getByRole('button', { name: '删除画布' }))
+  await user.click(screen.getByRole('button', { name: '新增流程' }))
+  const create = within(await screen.findByRole('dialog', { name: '新增流程' }))
+  await user.type(create.getByRole('textbox', { name: '流程名称' }), '尾声')
+  await user.click(create.getByRole('button', { name: '新增流程' }))
+  expect(await screen.findByRole('button', { name: '尾声' })).toHaveAttribute('aria-current', 'page')
+  expect(session.getInteractiveProject()?.flows.map(({ name }) => name)).toEqual(['尾声'])
+})
+
+test('互动影游同步删除后更新已失效的场次链接', async () => {
+  const draft = createInitialDramaSession({ dramaId: 'dreamloom', title: '末班渡轮', medium: 'interactive' })
+  const removed = draft.getInteractiveProject()!.flows[0]!
+  const kept = draft.addInteractiveFlow('渡口')
+  const start = draft.addInteractiveNode(removed.id, { name: '开场', x: 0, y: 0 })
+  const snapshot = draft.exportSnapshot()
+  const session = createDramaSession(snapshot)
+  const agent = createDramaSession(snapshot)
+  const baseline = session.getVersionBytes()
+  location.hash = `#/dramas/dreamloom/script?flow=${removed.id}&node=${start.id}`
+  const runtime = { ...createTestRuntime(), medium: 'interactive' as const, session }
+  render(<AppRuntimeContext.Provider value={runtime}><ScriptView /></AppRuntimeContext.Provider>)
+  expect(screen.getByRole('complementary', { name: '节点属性' })).toBeInTheDocument()
+
+  agent.removeInteractiveFlow(removed.id)
+  act(() => session.importUpdate(agent.exportUpdateFrom(baseline)))
+
+  await waitFor(() => expect(location.hash).toBe(`#/dramas/dreamloom/script?flow=${kept.id}`))
+  expect(screen.getByRole('button', { name: kept.name })).toHaveAttribute('aria-current', 'page')
+  expect(screen.queryByRole('complementary', { name: '节点属性' })).not.toBeInTheDocument()
+})
+
 test('互动影游从分镜入口按流程定位同名视频节点，镜头写入当前节点', async () => {
   location.hash = '#/dramas/dreamloom/storyboard'
   const session = createInitialDramaSession({ dramaId: 'dreamloom', title: '末班渡轮', medium: 'interactive' })
@@ -208,6 +270,70 @@ test('视频节点的右键分镜入口打开菜单所属节点，文字节点�
   fireEvent.click(await screen.findByRole('menuitem', { name: '打开分镜' }))
   expect(await screen.findByRole('heading', { name: '码头' })).toBeVisible()
   expect(location.hash).toBe(`#/dramas/dreamloom/storyboard?flow=${flow.id}&node=${video.id}`)
+})
+
+test('流程画布可通过右键菜单和快捷键撤销重做，文本输入保留自己的快捷键', async () => {
+  const session = createInitialDramaSession({ dramaId: 'dreamloom', title: '末班渡轮', medium: 'interactive' })
+  const runtime = { ...createTestRuntime(), medium: 'interactive' as const, session }
+  const user = userEvent.setup()
+  render(<AppRuntimeContext.Provider value={runtime}><ScriptView /></AppRuntimeContext.Provider>)
+  const canvas = screen.getByRole('application', { name: '剧情流程图' })
+  const pane = canvas.querySelector('.react-flow__pane')!
+  const openMenu = () => {
+    fireEvent.contextMenu(pane, { button: 2, clientX: 80, clientY: 50 })
+    return screen.getByRole('menu', { name: '画布操作' })
+  }
+  const nodes = () => session.getInteractiveProject()!.flows[0]!.nodes
+
+  let menu = openMenu()
+  expect(within(menu).getByRole('menuitem', { name: /撤销/ })).toHaveAttribute('aria-disabled', 'true')
+  expect(within(menu).getByRole('menuitem', { name: /重做/ })).toHaveAttribute('aria-disabled', 'true')
+  fireEvent.keyDown(menu, { key: 'Escape' })
+  fireEvent.click(screen.getByRole('button', { name: '新增第一个节点' }))
+  const [node] = nodes()
+  expect(node?.sceneId).toBeDefined()
+  const sceneId = node!.sceneId!
+  expect(session.getScene(sceneId)).toBeDefined()
+  expect(session.interactiveHistory.canUndo()).toBe(true)
+
+  const name = await screen.findByRole('textbox', { name: '节点名称' })
+  expect(fireEvent.keyDown(name, { key: 'z', ctrlKey: true })).toBe(true)
+  expect(nodes()).toEqual([node])
+
+  menu = openMenu()
+  const undo = within(menu).getByRole('menuitem', { name: /撤销/ })
+  expect(undo).not.toHaveAttribute('aria-disabled', 'true')
+  await user.click(undo)
+  expect(session.interactiveHistory.canRedo()).toBe(true)
+  expect(nodes()).toEqual([])
+  expect(session.getScene(sceneId)).toBeUndefined()
+  expect(location.hash).not.toContain('node=')
+
+  menu = openMenu()
+  expect(within(menu).getByRole('menuitem', { name: /撤销/ })).toHaveAttribute('aria-disabled', 'true')
+  await user.click(within(menu).getByRole('menuitem', { name: /重做/ }))
+  expect(nodes()).toEqual([node])
+  expect(session.getScene(sceneId)).toBeDefined()
+
+  fireEvent.pointerDown(pane, { button: 0 })
+  expect(canvas).toHaveFocus()
+  fireEvent.keyDown(canvas, { key: 'z', metaKey: true })
+  expect(nodes()).toEqual([])
+  fireEvent.keyDown(canvas, { key: 'Z', metaKey: true, shiftKey: true })
+  expect(nodes()).toEqual([node])
+  fireEvent.keyDown(document.body, { key: 'z', ctrlKey: true })
+  expect(nodes()).toEqual([])
+  fireEvent.keyDown(canvas, { key: 'y', ctrlKey: true })
+  expect(nodes()).toEqual([node])
+
+  const sidebar = within(screen.getByRole('navigation', { name: '场次节点' }))
+  fireEvent.click(sidebar.getByRole('button', { name: /新场次/ }))
+  fireEvent.click(within(screen.getByRole('toolbar', { name: '剧情流程' })).getByRole('button', { name: 'Play' }))
+  expect(screen.getByRole('button', { name: '结束 Play' })).toBeInTheDocument()
+  fireEvent.keyDown(canvas, { key: 'z', ctrlKey: true })
+  fireEvent.contextMenu(pane, { button: 2 })
+  expect(nodes()).toEqual([node])
+  expect(screen.queryByRole('menu', { name: '画布操作' })).not.toBeInTheDocument()
 })
 
 test('互动分镜板和镜头表只显示当前流程的视频节点，并能定位镜头和切换场次', async () => {

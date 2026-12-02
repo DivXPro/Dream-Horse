@@ -86,6 +86,7 @@ export type EditorBinding = {
 const DRAMA_KEY = 'drama'
 const ROOT_NODE_NAME = 'script'
 const SEED_ORIGIN = 'sys:seed'
+const INTERACTIVE_EDIT_ORIGIN = 'interactive-flow'
 
 type EpisodeMeta = {
   episodeId: string
@@ -377,11 +378,13 @@ function setNodeText(node: LoroMap, text: string): void {
  */
 export class DramaSession {
   readonly dramaId: DramaId
+  readonly interactiveHistory: Pick<UndoManager, 'canUndo' | 'canRedo' | 'undo' | 'redo'>
   /** Warnings raised by `restoreDrama` when stored updates were skipped. */
   restoreWarnings: RestoreWarning[] = []
 
   private readonly doc: LoroDoc
   private readonly undoManager: UndoManager
+  private recordingInteractiveEdit = false
   private readonly listeners = new Set<() => void>()
   private readonly sceneDisplays = new Map<SceneId, SceneDisplay | undefined>()
   private sceneDisplayFrontiers: ReturnType<LoroDoc['frontiers']> = []
@@ -404,6 +407,12 @@ export class DramaSession {
     this.undoManager = new UndoManager(this.doc, { mergeInterval: 0 })
     // Never record seeding or remote import commits in the undo stack.
     this.undoManager.addExcludeOriginPrefix('sys:')
+    this.undoManager.addExcludeOriginPrefix(INTERACTIVE_EDIT_ORIGIN)
+    this.undoManager.addExcludeOriginPrefix('undo')
+    this.interactiveHistory = new UndoManager(this.doc, {
+      mergeInterval: 0,
+      excludeOriginPrefixes: ['local', 'sys:', 'loroSyncPlugin', 'undo'],
+    })
     this.doc.subscribe(() => this.notifyListeners())
   }
 
@@ -591,6 +600,16 @@ export class DramaSession {
     return this.undoManager.canRedo()
   }
 
+  recordInteractiveEdit<Value>(edit: () => Value): Value {
+    const previous = this.recordingInteractiveEdit
+    this.recordingInteractiveEdit = true
+    try {
+      return edit()
+    } finally {
+      this.recordingInteractiveEdit = previous
+    }
+  }
+
   getEditorBinding(episodeId: EpisodeId): EditorBinding {
     const map = this.doc.getMap(scriptKey(episodeId))
     return { doc: this.doc, containerId: map.id }
@@ -699,6 +718,46 @@ export class DramaSession {
     this.transaction(() => flow.set('name', name), 'updateInteractiveFlow')
   }
 
+  removeInteractiveFlow(flowId: string): boolean {
+    const project = this.getInteractiveProjectMap()
+    const flowMap = getInteractiveMap(project, 'flows')
+    if (!project || !flowMap) return false
+    const { entry, outline, flows } = projectInteractiveState(project)
+    const removed = flows.find(({ id }) => id === flowId)
+    if (!removed) return false
+    const remaining = flows.filter(({ id }) => id !== flowId)
+    const remainingScenes = new Set(remaining.flatMap(({ nodes }) => nodes.flatMap(({ sceneId }) =>
+      sceneId === undefined ? [] : [sceneId])))
+    const sceneIds = removed.nodes.flatMap(({ sceneId }) =>
+      sceneId === undefined || remainingScenes.has(sceneId) ? [] : [sceneId])
+    const sceneDeletion = this.planSceneDataDeletion(sceneIds)
+    const removedJumps = new Map(remaining.map((flow) => [
+      flow.id,
+      new Set(flow.nodes.filter(({ jumpTarget }) => jumpTarget?.flowId === flowId).map(({ id }) => id)),
+    ]))
+    const isRemoved = (ref: NodeRef) => ref.flowId === flowId || removedJumps.get(ref.flowId)?.has(ref.nodeId)
+
+    this.transaction(() => {
+      if (outline !== undefined && project.get('outline') === undefined) {
+        project.setContainer('outline', new LoroText()).update(outline)
+      }
+      flowMap.delete(flowId)
+      if (entry && isRemoved(entry)) project.delete('entry')
+      for (const flow of remaining) {
+        const stored = getInteractiveMap(flowMap, flow.id)
+        const nodes = getInteractiveMap(stored, 'nodes')
+        const edges = getInteractiveMap(stored, 'edges')
+        for (const nodeId of removedJumps.get(flow.id) ?? []) nodes?.delete(nodeId)
+        for (const edge of flow.edges) {
+          if (isRemoved(edge.from) || isRemoved(edge.to)) edges?.delete(edge.id)
+        }
+      }
+      for (const sceneId of sceneIds) this.deleteInteractiveScene(sceneId)
+      sceneDeletion?.apply()
+    }, 'removeInteractiveFlow')
+    return true
+  }
+
   addInteractiveNode(flowId: string, input: Pick<InteractiveNode, 'name' | 'x' | 'y'>): InteractiveNode {
     const flow = this.getInteractiveFlowMap(flowId)
     if (!flow) throw new Error(`interactive flow ${flowId} not found`)
@@ -732,6 +791,19 @@ export class DramaSession {
     const changes = isJump ? InteractiveJumpNodePatchSchema.parse(patch) : InteractiveNodePatchSchema.parse(patch)
     if (!isJump) InteractiveNodeSchema.parse({ ...node.toJSON(), ...changes })
     this.transaction(() => writeInteractiveFields(node, changes), 'updateInteractiveNode')
+  }
+
+  moveInteractiveNodes(flowId: string, positions: readonly { id: string; x: number; y: number }[]): void {
+    const nodes = getInteractiveMap(this.getInteractiveFlowMap(flowId), 'nodes')
+    const moves = positions.flatMap(({ id, x, y }) => {
+      const node = getInteractiveMap(nodes, id)
+      if (!node || (node.get('x') === x && node.get('y') === y)) return []
+      return [{ node, changes: InteractiveNodePatchSchema.parse({ x, y }) }]
+    })
+    if (!moves.length) return
+    this.transaction(() => {
+      for (const { node, changes } of moves) writeInteractiveFields(node, changes)
+    }, 'moveInteractiveNodes')
   }
 
   addInteractiveJumpNode(flowId: string, input: Pick<InteractiveJumpNode, 'jumpTarget' | 'x' | 'y'>): InteractiveJumpNode {
@@ -982,13 +1054,15 @@ export class DramaSession {
   }
 
   getShot(shotId: ShotId): Shot | undefined {
-    const raw = getShotsMap(this.doc).get(shotId) as Shot | undefined
+    const shots = this.doc.getMap(DRAMA_KEY).get('shots') as LoroMap | undefined
+    const raw = shots?.get(shotId) as Shot | undefined
     return raw ? { ...raw } : undefined
   }
 
   /** Shots of one scene, sorted by `order`. */
   getShotsByScene(sceneId: SceneId): Shot[] {
-    const json = getShotsMap(this.doc).toJSON() as Record<string, Shot>
+    const shots = this.doc.getMap(DRAMA_KEY).get('shots') as LoroMap | undefined
+    const json = (shots?.toJSON() ?? {}) as Record<string, Shot>
     return Object.values(json)
       .filter((shot) => shot.sceneId === sceneId)
       .map((shot) => ({ ...shot }))
@@ -997,7 +1071,8 @@ export class DramaSession {
 
   /** All storyboard shots of one episode (every scene's, unsorted). */
   getShotsByEpisode(episodeId: EpisodeId): Shot[] {
-    const json = getShotsMap(this.doc).toJSON() as Record<string, Shot>
+    const shots = this.doc.getMap(DRAMA_KEY).get('shots') as LoroMap | undefined
+    const json = (shots?.toJSON() ?? {}) as Record<string, Shot>
     return Object.values(json)
       .filter((shot) => shot.episodeId === episodeId)
       .map((shot) => ({ ...shot }))
@@ -1073,13 +1148,15 @@ export class DramaSession {
   // ── production rolls (制片胶片) ─────────────────────────────────────────
 
   getProductionRoll(rollId: ProductionRollId): ProductionRoll | undefined {
-    const raw = getProductionRollsMap(this.doc).get(rollId) as ProductionRoll | undefined
+    const rolls = this.doc.getMap(DRAMA_KEY).get('productionRolls') as LoroMap | undefined
+    const raw = rolls?.get(rollId) as ProductionRoll | undefined
     return raw ? projectProductionRoll(this.doc, raw) : undefined
   }
 
   /** Production rolls of one scene, sorted by `order`. */
   getProductionRollsByScene(sceneId: SceneId): ProductionRoll[] {
-    const json = getProductionRollsMap(this.doc).toJSON() as Record<string, ProductionRoll>
+    const rolls = this.doc.getMap(DRAMA_KEY).get('productionRolls') as LoroMap | undefined
+    const json = (rolls?.toJSON() ?? {}) as Record<string, ProductionRoll>
     return Object.values(json)
       .filter((roll) => roll.sceneId === sceneId)
       .map((roll) => projectProductionRoll(this.doc, roll))
@@ -1159,13 +1236,15 @@ export class DramaSession {
   // ── production shots (制片分镜) ─────────────────────────────────────────
 
   getProductionShot(shotId: ProductionShotId): ProductionShot | undefined {
-    const raw = getProductionShotsMap(this.doc).get(shotId) as ProductionShot | undefined
+    const shots = this.doc.getMap(DRAMA_KEY).get('productionShots') as LoroMap | undefined
+    const raw = shots?.get(shotId) as ProductionShot | undefined
     return raw ? { ...raw } : undefined
   }
 
   /** Production shots of one scene, sorted by `order`. */
   getProductionShotsByScene(sceneId: SceneId): ProductionShot[] {
-    const json = getProductionShotsMap(this.doc).toJSON() as Record<string, ProductionShot>
+    const shots = this.doc.getMap(DRAMA_KEY).get('productionShots') as LoroMap | undefined
+    const json = (shots?.toJSON() ?? {}) as Record<string, ProductionShot>
     return Object.values(json)
       .filter((shot) => shot.sceneId === sceneId)
       .map((shot) => ({ ...shot }))
@@ -1174,7 +1253,8 @@ export class DramaSession {
 
   /** Production shots of one roll, sorted by 卷内 `order`. */
   getProductionShotsByRoll(rollId: ProductionRollId): ProductionShot[] {
-    const json = getProductionShotsMap(this.doc).toJSON() as Record<string, ProductionShot>
+    const shots = this.doc.getMap(DRAMA_KEY).get('productionShots') as LoroMap | undefined
+    const json = (shots?.toJSON() ?? {}) as Record<string, ProductionShot>
     return Object.values(json)
       .filter((shot) => shot.rollId === rollId)
       .map((shot) => ({ ...shot }))
@@ -1453,7 +1533,7 @@ export class DramaSession {
   // exactly one Loro commit. These helpers take only domain values, never Loro
   // types.
 
-  transaction(fn: () => void, message: string, origin = 'local'): void {
+  transaction(fn: () => void, message: string, origin = this.recordingInteractiveEdit ? INTERACTIVE_EDIT_ORIGIN : 'local'): void {
     fn()
     this.doc.commit({ message, origin })
   }

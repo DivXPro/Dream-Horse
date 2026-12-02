@@ -78,6 +78,7 @@ const runtime = {
     addInteractiveJumpNode: vi.fn(),
     upsertInteractiveEdge: vi.fn(),
     removeInteractiveNode: vi.fn(),
+    recordInteractiveEdit: <Value,>(edit: () => Value) => edit(),
   },
   entityStore: {},
 }

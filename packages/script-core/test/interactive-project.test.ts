@@ -36,6 +36,127 @@ test('a newly published graph snapshot reseeds the same update baseline', () => 
   expect(replica.getVersionBytes()).toEqual(session.getVersionBytes())
 })
 
+test('deleting a flow removes its scene data and cross-flow references as one undoable edit', () => {
+  const session = newProject()
+  const removed = session.getInteractiveProject()!.flows[0]!
+  const kept = session.addInteractiveFlow('Dock')
+  const start = session.addInteractiveNode(removed.id, { name: 'Start', x: 0, y: 0 })
+  const end = session.addInteractiveNode(kept.id, { name: 'End', x: 0, y: 0 })
+  const entry = refFor(removed.id, start)
+  const destination = refFor(kept.id, end)
+  const jump = session.addInteractiveJumpNode(kept.id, { jumpTarget: entry, x: 200, y: 0 })
+  const jumpRef = { flowId: kept.id, nodeId: jump.id }
+  session.setInteractiveEntry(entry)
+  session.updateInteractiveOutline('The last ferry departs at midnight.')
+  session.upsertInteractiveEdge({ id: 'direct', from: destination, to: entry, kind: 'choice', label: 'Back', order: 0 })
+  session.upsertInteractiveEdge({ id: 'jump', from: destination, to: jumpRef, kind: 'continue', label: '', order: 1 })
+  session.upsertInteractiveEdge({ id: 'stay', from: destination, to: destination, kind: 'choice', label: 'Stay', order: 2 })
+  session.upsertProductionRoll({ id: 'removed_roll', episodeId: INTERACTIVE_SCRIPT_ID, sceneId: start.sceneId, order: 0, createdAt: 0 })
+  const snapshot = DramaSnapshotSchema.parse(session.exportSnapshot())
+  const editor = createDramaSession(snapshot)
+  const replica = createDramaSession(snapshot)
+  const before = editor.getInteractiveProject()
+  const beforeBlocks = editor.getEpisodeBlocks(INTERACTIVE_SCRIPT_ID)
+  const baseline = replica.getVersionBytes()
+
+  editor.recordInteractiveEdit(() => editor.removeInteractiveFlow(removed.id))
+  const after = editor.getInteractiveProject()
+  expect(after).toMatchObject({
+    outline: 'The last ferry departs at midnight.',
+    flows: [{ id: kept.id, nodes: [end], edges: [{ id: 'stay' }] }],
+  })
+  expect(after?.entry).toBeUndefined()
+  expect(editor.getScene(start.sceneId)).toBeUndefined()
+  expect(editor.getProductionRollsByScene(start.sceneId)).toEqual([])
+  expect(editor.getScene(end.sceneId)).toBeDefined()
+  replica.importUpdate(editor.exportUpdateFrom(baseline))
+  expect(replica.getInteractiveProject()).toEqual(after)
+  expect(replica.getScene(start.sceneId)).toBeUndefined()
+  expect(editor.interactiveHistory.undo()).toBe(true)
+  expect(editor.getInteractiveProject()).toEqual(before)
+  expect(editor.getEpisodeBlocks(INTERACTIVE_SCRIPT_ID)).toEqual(beforeBlocks)
+  expect(editor.getProductionRollsByScene(start.sceneId)).toHaveLength(1)
+  expect(editor.interactiveHistory.redo()).toBe(true)
+  expect(editor.getInteractiveProject()).toEqual(after)
+})
+
+test('deleting the last legacy flow keeps its inherited project outline', () => {
+  const snapshot = newProject().exportSnapshot()
+  const session = createDramaSession(DramaSnapshotSchema.parse({
+    ...snapshot,
+    interactiveProject: {
+      variables: [],
+      flows: [{ id: 'warehouse', name: 'Warehouse', outline: 'Look for the key.', variables: [], nodes: [], edges: [] }],
+    },
+  }))
+
+  session.removeInteractiveFlow('warehouse')
+
+  expect(session.getInteractiveProject()).toEqual({ variables: [], outline: 'Look for the key.', flows: [] })
+})
+
+test('flow history undoes and redoes creation of the first node and its scene', () => {
+  const session = newProject()
+  const flowId = session.getInteractiveProject()!.flows[0]!.id
+  const node = session.recordInteractiveEdit(() => session.addInteractiveNode(flowId, { name: 'Start', x: 0, y: 0 }))
+  const nodes = () => session.getInteractiveProject()!.flows[0]!.nodes
+  expect(session.interactiveHistory.undo()).toBe(true)
+  expect(nodes()).toEqual([])
+  expect(session.getScene(node.sceneId)).toBeUndefined()
+  expect(session.interactiveHistory.redo()).toBe(true)
+  expect(nodes()).toEqual([node])
+  expect(session.getScene(node.sceneId)).toBeDefined()
+})
+
+test('flow history restores a deleted node, its screenplay and incident connections together', () => {
+  const session = newProject()
+  const flowId = session.getInteractiveProject()!.flows[0]!.id
+  const start = session.addInteractiveNode(flowId, { name: 'Start', x: 0, y: 0 })
+  const end = session.addInteractiveNode(flowId, { name: 'End', x: 200, y: 0 })
+  const destination = refFor(flowId, end)
+  const edge: InteractiveEdge = {
+    id: 'route', from: refFor(flowId, start), to: destination, kind: 'choice', label: 'Go', order: 0,
+  }
+  session.upsertInteractiveEdge(edge)
+  const before = session.getEpisodeBlocks(INTERACTIVE_SCRIPT_ID)
+
+  expect(session.interactiveHistory.canUndo()).toBe(false)
+  session.recordInteractiveEdit(() => session.removeInteractiveNode(destination))
+  session.updateInteractiveOutline('Keep the outline edit')
+  expect(session.getScene(end.sceneId)).toBeUndefined()
+  expect(session.interactiveHistory.undo()).toBe(true)
+  expect(session.getInteractiveProject()).toMatchObject({
+    outline: 'Keep the outline edit',
+    flows: [{ nodes: [start, end], edges: [edge] }],
+  })
+  expect(session.getEpisodeBlocks(INTERACTIVE_SCRIPT_ID)).toEqual(before)
+  expect(session.interactiveHistory.canUndo()).toBe(false)
+  expect(session.undo()).toBe(true)
+  expect(session.getInteractiveProject()?.outline).toBeUndefined()
+  expect(session.getScene(end.sceneId)).toBeDefined()
+  expect(session.interactiveHistory.redo()).toBe(true)
+  expect(session.getInteractiveProject()?.flows[0]).toMatchObject({ nodes: [start], edges: [] })
+  expect(session.getScene(end.sceneId)).toBeUndefined()
+})
+
+test('flow history moves several nodes at once and drops redo after a new edit', () => {
+  const session = newProject()
+  const flowId = session.getInteractiveProject()!.flows[0]!.id
+  const start = session.addInteractiveNode(flowId, { name: 'Start', x: 0, y: 0 })
+  const end = session.addInteractiveNode(flowId, { name: 'End', x: 200, y: 0 })
+  const positions = [{ id: start.id, x: 10, y: 20 }, { id: end.id, x: 210, y: 20 }]
+  const nodes = () => session.getInteractiveProject()!.flows[0]!.nodes
+
+  session.recordInteractiveEdit(() => session.moveInteractiveNodes(flowId, positions))
+  expect(nodes()).toMatchObject(positions)
+  expect(session.interactiveHistory.undo()).toBe(true)
+  expect(nodes()).toEqual([start, end])
+  expect(session.interactiveHistory.canUndo()).toBe(false)
+  session.recordInteractiveEdit(() => session.moveInteractiveNodes(flowId, [positions[0]!]))
+  expect(session.interactiveHistory.canRedo()).toBe(false)
+  expect(nodes()).toMatchObject([positions[0], end])
+})
+
 test.each(['film', 'series'] as const)('new %s drafts retain their existing screenplay structure', (medium) => {
   const session = createInitialDramaSession({ dramaId: 'ferry', medium, title: 'Last Ferry' })
   expect(session.getInteractiveProject()).toBeUndefined()

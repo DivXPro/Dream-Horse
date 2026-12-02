@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent } from 'react'
-import { ArrowUpRight, BezierCurve, BracketsCurly, FilmSlate, Flag, LineSegments, Play, Plus, Stop, Swatches, Trash } from '@phosphor-icons/react'
+import { ArrowClockwise, ArrowCounterClockwise, ArrowUpRight, BezierCurve, BracketsCurly, FilmSlate, Flag, LineSegments, Play, Plus, Stop, Swatches, Trash } from '@phosphor-icons/react'
 import { createId, INTERACTIVE_SCRIPT_ID, isInteractiveFallback, isInteractiveSceneNode, matchesNodeRef, nextInteractiveNodePosition, resolveInteractiveSceneRef } from '@dreamloom/script-core'
 import type { InteractiveEdge, InteractiveNodePatch, InteractiveProject, NodeRef } from '@dreamloom/script-core'
 import { useScriptProjection } from '@dreamloom/script-react'
@@ -30,7 +30,15 @@ import { useAppRuntime } from '../runtime.js'
 type Selection = { type: 'nodes'; ids: string[] } | { type: 'edge'; id: string } | { type: 'variables' }
 type Playback = FilmPlaybackDraft & { run: FilmPlayer; view: FilmPlayerSnapshot; startAt: NodeRef }
 type NodeMenu = { ref: NodeRef; x: number; y: number }
+type PaneMenu = { x: number; y: number }
 type TargetDialogKind = 'jump' | 'entry' | 'trial'
+
+const isMacPlatform = () =>
+  typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform)
+
+const isEditableTarget = (target: EventTarget | null) =>
+  target instanceof Element &&
+  target.closest('input, textarea, select, [contenteditable]:not([contenteditable="false"]), [role="dialog"]') !== null
 
 const nodeColors = [
   ['red', '#e11d48'],
@@ -197,14 +205,27 @@ export function InteractiveProjectView() {
   const [selection, setSelection] = useState<Selection | undefined>(() =>
     routeRef ? { type: 'nodes', ids: [routeRef.nodeId] } : undefined)
   const [nodeMenu, setNodeMenu] = useState<NodeMenu | null>(null)
+  const [paneMenu, setPaneMenu] = useState<PaneMenu | null>(null)
   const [pendingDelete, setPendingDelete] = useState<NodeRef | null>(null)
+  const [pendingDeleteFlowId, setPendingDeleteFlowId] = useState<string>()
   const [targetDialog, setTargetDialog] = useState<TargetDialogKind | null>(null)
   const [focusRequest, setFocusRequest] = useState(0)
   const [edgeStyle, setEdgeStyle] = useState<InteractiveEdgeStyle>('curve')
   const [playback, setPlayback] = useState<Playback | null>(null)
   const activeRun = useRef<FilmPlayer | null>(null)
+  const workspaceRef = useRef<HTMLDivElement>(null)
   const [version, setVersion] = useState(0)
   useEffect(() => session.subscribe(() => setVersion((value) => value + 1)), [session])
+  useEffect(() => {
+    function onKeyDown(event: globalThis.KeyboardEvent) {
+      const workspace = workspaceRef.current
+      const target = event.target
+      if (!workspace || !(target instanceof Node) || (target !== document.body && !workspace.contains(target))) return
+      handleHistoryShortcut(event)
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  })
   const project = useMemo(() => session.getInteractiveProject(), [session, version])
   const blocks = useMemo(() => sceneBlocksById(session.getEpisodeBlocks(INTERACTIVE_SCRIPT_ID)), [session, version])
   const projection = useScriptProjection(session, entityStore, INTERACTIVE_SCRIPT_ID)
@@ -215,6 +236,24 @@ export function InteractiveProjectView() {
       ? { type: 'nodes', ids: [routeNodeId] }
       : current?.type === 'nodes' ? undefined : current)
   }, [routeFlowId, routeNodeId])
+
+  useEffect(() => {
+    if (!project) return
+    if (playback) {
+      if (!project.flows.length) {
+        activeRun.current = null
+        setPlayback(null)
+      }
+      return
+    }
+    if (!routeFlowId || routeTrial) return
+    const routedFlow = project.flows.find(({ id }) => id === routeFlowId)
+    if (routedFlow && (!routeNodeId || routedFlow.nodes.some(({ id }) => id === routeNodeId))) return
+    const fallbackId = routedFlow?.id ?? project.flows[0]?.id
+    setFlowId(fallbackId)
+    setSelection(undefined)
+    navigate({ name: 'script', dramaId, ...(fallbackId && { flowId: fallbackId }) }, { replace: true })
+  }, [dramaId, navigate, playback, project, routeFlowId, routeNodeId, routeTrial])
 
   const startPlay = useCallback((ref: NodeRef) => {
     const currentProject = session.getInteractiveProject()
@@ -239,7 +278,53 @@ export function InteractiveProjectView() {
   if (!project) return null
   const view = playback?.view
   const flow = project.flows.find(({ id }) => id === (view?.current?.flowId ?? flowId)) ?? project.flows[0]
-  if (!flow) return null
+  const selectedNodeIds = selection?.type === 'nodes' ? selection.ids : []
+  const selectedNode = selectedNodeIds.length === 1 ? flow?.nodes.find(({ id }) => id === selectedNodeIds[0]) : undefined
+  const sidebar = (
+    <InteractiveSidebar project={project} flow={flow} currentNodeId={view?.current?.nodeId ?? selectedNode?.id}
+      locked={Boolean(playback)} onFlow={selectFlow} onDeleteFlow={setPendingDeleteFlowId}
+      onNode={(ref) => selectNode(ref, true)} onNodeMenu={openNodeMenu}
+      mode="script" onMode={(mode) => {
+        if (mode === 'script') return
+        if (mode === 'outline') {
+          navigate({ name: 'outline', dramaId, ...(flow && { flowId: flow.id }) })
+          return
+        }
+        const node = selectedNode?.media?.kind === 'video'
+          ? selectedNode
+          : flow?.nodes.find(({ media }) => media?.kind === 'video')
+        navigate({ name: 'storyboard', dramaId, ...(flow && (node
+          ? { nodeRef: { flowId: flow.id, nodeId: node.id } }
+          : { flowId: flow.id })) })
+      }}
+      addFlow={!playback && <AddFlow onAdd={(name) => {
+        const added = flowEdit(() => session.addInteractiveFlow(name))
+        if (added) selectFlow(added.id)
+      }} />} />
+  )
+
+  if (!flow) {
+    return (
+      <div ref={workspaceRef} data-testid="interactive-project-view" data-inspector="closed"
+        className="grid h-full min-h-0 min-w-0 grid-cols-[var(--workspace-sidebar-width)_minmax(0,1fr)] max-md:grid-cols-1 max-md:grid-rows-[auto_minmax(0,1fr)]">
+        {sidebar}
+        <div className="grid place-items-center p-4 text-sm text-muted-foreground">
+          <div className="grid justify-items-center gap-3">
+            <p role="status">{labels.noFlows}</p>
+            <div className="flex gap-2">
+              {session.interactiveHistory.canUndo() && (
+                <Button variant="outline" size="sm" onClick={() => applyHistory('undo')}><ArrowCounterClockwise />{labels.undo}</Button>
+              )}
+              {session.interactiveHistory.canRedo() && (
+                <Button variant="outline" size="sm" onClick={() => applyHistory('redo')}><ArrowClockwise />{labels.redo}</Button>
+              )}
+            </div>
+          </div>
+        </div>
+      </div>
+    )
+  }
+
   const menuNode = !playback && nodeMenu?.ref.flowId === flow.id
     ? flow.nodes.find(({ id }) => id === nodeMenu.ref.nodeId)
     : undefined
@@ -260,8 +345,7 @@ export function InteractiveProjectView() {
     ? project.flows.flatMap(({ edges }) => edges).filter(({ from, to }) =>
       matchesNodeRef(from, pendingDelete) || matchesNodeRef(to, pendingDelete)).length
     : 0
-  const selectedNodeIds = selection?.type === 'nodes' ? selection.ids : []
-  const selectedNode = selectedNodeIds.length === 1 ? flow.nodes.find(({ id }) => id === selectedNodeIds[0]) : undefined
+  const pendingDeleteFlow = project.flows.find(({ id }) => id === pendingDeleteFlowId)
   const selectedEdge = selection?.type === 'edge' ? flow.edges.find(({ id }) => id === selection.id) : undefined
   const showInspector = Boolean(playback || selectedNode || selectedEdge || selection?.type === 'variables')
   const inspectorLabel = selectedEdge ? labels.routeSettings : selection?.type === 'variables' ? labels.variables : labels.nodeSettings
@@ -281,6 +365,10 @@ export function InteractiveProjectView() {
     }
   }
 
+  function flowEdit<Value>(action: () => Value): Value | undefined {
+    return perform(() => session.recordInteractiveEdit(action))
+  }
+
   function selectNode(ref: NodeRef, focus = false) {
     if (playback) return
     const destination = project?.flows.find(({ id }) => id === ref.flowId)
@@ -291,11 +379,43 @@ export function InteractiveProjectView() {
     navigate({ name: 'script', dramaId, nodeRef: ref })
   }
 
-  function selectFlow(id: string) {
+  function selectFlow(id: string | undefined, replace = false) {
     if (playback) return
     setFlowId(id)
     setSelection(undefined)
-    navigate({ name: 'script', dramaId, flowId: id })
+    navigate({ name: 'script', dramaId, ...(id && { flowId: id }) }, { replace })
+  }
+
+  function applyHistory(action: 'undo' | 'redo') {
+    if (playback || !perform(() => session.interactiveHistory[action]())) return
+    setNodeMenu(null)
+    setPaneMenu(null)
+    const current = session.getInteractiveProject()
+    const currentFlow = current?.flows.find(({ id }) => id === flow?.id)
+    if (!currentFlow) {
+      selectFlow(current?.flows[0]?.id, true)
+      return
+    }
+    setSelection((previous) => {
+      if (previous?.type === 'nodes') {
+        const ids = previous.ids.filter((id) => currentFlow.nodes.some((node) => node.id === id))
+        return ids.length ? { type: 'nodes', ids } : undefined
+      }
+      if (previous?.type === 'edge' && !currentFlow.edges.some(({ id }) => id === previous.id)) return undefined
+      return previous
+    })
+    if (routeRef && !currentFlow.nodes.some(({ id }) => id === routeRef.nodeId)) {
+      navigate({ name: 'script', dramaId, flowId: currentFlow.id }, { replace: true })
+    }
+  }
+
+  function handleHistoryShortcut(event: globalThis.KeyboardEvent) {
+    if (playback || event.defaultPrevented || event.isComposing || event.altKey) return
+    if (!(event.metaKey || event.ctrlKey) || isEditableTarget(event.target)) return
+    const key = event.key.toLowerCase()
+    if (key !== 'z' && (key !== 'y' || event.shiftKey)) return
+    event.preventDefault()
+    applyHistory(key === 'y' || event.shiftKey ? 'redo' : 'undo')
   }
 
   const clearCanvasSelection = () => {
@@ -320,7 +440,16 @@ export function InteractiveProjectView() {
     if (playback) return
     event.preventDefault()
     event.stopPropagation()
+    setPaneMenu(null)
     setNodeMenu({ ref, x: event.clientX, y: event.clientY })
+  }
+
+  function openPaneMenu(event: MouseEvent | globalThis.MouseEvent) {
+    if (playback) return
+    event.preventDefault()
+    event.stopPropagation()
+    setNodeMenu(null)
+    setPaneMenu({ x: event.clientX, y: event.clientY })
   }
 
   function selectEdge(edge: InteractiveEdge) {
@@ -333,7 +462,7 @@ export function InteractiveProjectView() {
   function addNode(jumpTarget?: NodeRef) {
     if (!flow || playback) return
     const position = nextInteractiveNodePosition(flow.nodes, selectedNode)
-    const added = perform(() => jumpTarget
+    const added = flowEdit(() => jumpTarget
       ? session.addInteractiveJumpNode(flow.id, { ...position, jumpTarget })
       : session.addInteractiveNode(flow.id, { ...position, name: labels.newScene }))
     if (!added) return false
@@ -350,7 +479,7 @@ export function InteractiveProjectView() {
     const edges = session.getInteractiveProject()?.flows.find(({ id }) => id === from.flowId)?.edges ?? []
     const order = Math.max(-1, ...edges.filter((edge) => edge.from.nodeId === from.nodeId).map((edge) => edge.order)) + 1
     const edge: InteractiveEdge = { id: createId('edge'), from, to, kind, order, label: labels[kind === 'choice' ? 'choose' : 'continue'] }
-    perform(() => {
+    flowEdit(() => {
       session.upsertInteractiveEdge(edge)
       if (inspect) selectEdge(edge)
     })
@@ -362,7 +491,7 @@ export function InteractiveProjectView() {
     const fallback = defaults[0]
     if (!fallback) addEdge(from, to, 'continue', false)
     else if (defaults.length === 1 && !matchesNodeRef(fallback.to, to)) {
-      perform(() => session.upsertInteractiveEdge({ ...fallback, to }))
+      flowEdit(() => session.upsertInteractiveEdge({ ...fallback, to }))
     }
   }
 
@@ -404,10 +533,10 @@ export function InteractiveProjectView() {
   }
 
   const updateNode = (nodeId: string, patch: InteractiveNodePatch) =>
-    perform(() => session.updateInteractiveNode({ flowId: flow.id, nodeId }, patch))
+    flowEdit(() => session.updateInteractiveNode({ flowId: flow.id, nodeId }, patch))
 
   return (
-    <div data-testid="interactive-project-view" onKeyDown={openNodeMenuFromKeyboard}
+    <div ref={workspaceRef} data-testid="interactive-project-view" onKeyDown={openNodeMenuFromKeyboard}
       data-inspector={showInspector ? 'open' : 'closed'}
       className={cn(
         'grid h-full min-h-0 min-w-0 [--interactive-inspector-width:20rem] max-xl:[--interactive-inspector-width:18rem] max-lg:[--interactive-inspector-width:17rem] max-md:block max-md:overflow-y-auto',
@@ -415,26 +544,7 @@ export function InteractiveProjectView() {
           ? 'grid-cols-[var(--workspace-sidebar-width)_minmax(0,1fr)_var(--interactive-inspector-width)]'
           : 'grid-cols-[var(--workspace-sidebar-width)_minmax(0,1fr)]',
       )}>
-      <InteractiveSidebar project={project} flow={flow} currentNodeId={view?.current?.nodeId ?? selectedNode?.id}
-        locked={Boolean(playback)} onFlow={selectFlow} onNode={(ref) => selectNode(ref, true)}
-        onNodeMenu={openNodeMenu}
-        mode="script" onMode={(mode) => {
-          if (mode === 'script') return
-          if (mode === 'outline') {
-            navigate({ name: 'outline', dramaId, flowId: flow.id })
-            return
-          }
-          const node = selectedNode?.media?.kind === 'video'
-            ? selectedNode
-            : flow.nodes.find(({ media }) => media?.kind === 'video')
-          navigate({ name: 'storyboard', dramaId, ...(node
-            ? { nodeRef: { flowId: flow.id, nodeId: node.id } }
-            : { flowId: flow.id }) })
-        }}
-        addFlow={!playback && <AddFlow onAdd={(name) => {
-          const added = perform(() => session.addInteractiveFlow(name))
-          if (added) selectFlow(added.id)
-        }} />} />
+      {sidebar}
       <section aria-label={labels.flowCanvas} className="@container relative min-h-0 min-w-0 max-md:h-[30rem]"
         onContextMenuCapture={(event) => event.preventDefault()}>
         <InteractiveFlowCanvas key={flow.id} flow={flow} project={project}
@@ -449,8 +559,9 @@ export function InteractiveProjectView() {
           }}
           onNodeSelectionChange={changeNodeSelection} onClearSelection={clearCanvasSelection}
           onNodeMenu={openNodeMenu}
+          onPaneMenu={openPaneMenu}
           onConnect={(source, target) => addEdge({ flowId: flow.id, nodeId: source }, { flowId: flow.id, nodeId: target }, 'choice')}
-          onPosition={(nodeId, position) => updateNode(nodeId, position)}
+          onMoveNodes={(moves) => flowEdit(() => session.moveInteractiveNodes(flow.id, moves))}
           onAdd={() => addNode()} />
         {currentFilmNode?.media && view && (
           <div className="absolute inset-0 z-10 bg-black pb-16">
@@ -485,7 +596,7 @@ export function InteractiveProjectView() {
             )}
             {selectedNode?.jumpTarget ? (
               <InteractiveJumpInspector project={project} flow={flow} node={selectedNode}
-                onUpdate={(target) => perform(() => session.updateInteractiveJumpTarget({ flowId: flow.id, nodeId: selectedNode.id }, target))}
+                onUpdate={(target) => flowEdit(() => session.updateInteractiveJumpTarget({ flowId: flow.id, nodeId: selectedNode.id }, target))}
                 onOpen={(target) => selectNode(target, true)} />
             ) : selectedNode ? (
               <InteractiveNodeInspector project={project} flow={flow}
@@ -496,15 +607,18 @@ export function InteractiveProjectView() {
               />
             ) : selectedEdge ? (
               <InteractiveEdgeInspector project={project} flow={flow} edge={selectedEdge}
-                onUpdate={(edge) => perform(() => session.upsertInteractiveEdge(edge))}
-                onReorder={(ids) => perform(() => session.reorderInteractiveEdges(selectedEdge.from, ids))}
-                onDelete={() => perform(() => {
+                onUpdate={(edge) => flowEdit(() => session.upsertInteractiveEdge(edge))}
+                onReorder={(ids) => flowEdit(() => session.reorderInteractiveEdges(selectedEdge.from, ids))}
+                onDelete={() => flowEdit(() => {
                   session.removeInteractiveEdge(flow.id, selectedEdge.id)
                   selectNode(selectedEdge.from)
                 })}
                 onTarget={(target) => selectNode(target, true)} />
             ) : (
-              <InteractiveVariablePanel project={project} flow={flow} session={session} />
+              <InteractiveVariablePanel project={project} flow={flow} session={{
+                upsertInteractiveVariable: (flowId, variable) => session.recordInteractiveEdit(() => session.upsertInteractiveVariable(flowId, variable)),
+                removeInteractiveVariable: (flowId, id) => session.recordInteractiveEdit(() => session.removeInteractiveVariable(flowId, id)),
+              }} />
             )}
           </div>
         )}
@@ -514,7 +628,7 @@ export function InteractiveProjectView() {
           onClose={() => setTargetDialog(null)} onConfirm={(target) => {
             if (targetDialog === 'trial') return startPlay(target)
             if (targetDialog === 'jump') return addNode(target) === true
-            return perform(() => {
+            return flowEdit(() => {
               session.setInteractiveEntry(target)
               return true
             }) === true
@@ -545,12 +659,30 @@ export function InteractiveProjectView() {
                 icon: <span aria-hidden="true" className="size-3.5 shrink-0 rounded-full border border-foreground/20"
                   style={{ backgroundColor: value || undefined }} />,
               })),
-              onSelect: (value) => perform(() => session.updateInteractiveNode(menuTarget.ref, { borderColor: value || undefined })),
+              onSelect: (value) => flowEdit(() => session.updateInteractiveNode(menuTarget.ref, { borderColor: value || undefined })),
             },
             { type: 'separator', key: 'delete-separator' },
             {
               type: 'item', key: 'delete-node', label: labels.deleteNode, icon: <Trash />, destructive: true,
               onSelect: () => setPendingDelete(menuTarget.ref),
+            },
+          ]} />
+      )}
+      {paneMenu && !playback && (
+        <CanvasContextMenu open anchor={paneMenu} label={labels.flowActions} testIdPrefix="interactive-pane"
+          onOpenChange={(open) => { if (!open) setPaneMenu(null) }}
+          entries={[
+            {
+              type: 'item', key: 'undo', label: labels.undo, icon: <ArrowCounterClockwise />,
+              shortcut: isMacPlatform() ? '⌘Z' : 'Ctrl+Z',
+              disabled: !session.interactiveHistory.canUndo(),
+              onSelect: () => applyHistory('undo'),
+            },
+            {
+              type: 'item', key: 'redo', label: labels.redo, icon: <ArrowClockwise />,
+              shortcut: isMacPlatform() ? '⇧⌘Z' : 'Ctrl+Y',
+              disabled: !session.interactiveHistory.canRedo(),
+              onSelect: () => applyHistory('redo'),
             },
           ]} />
       )}
@@ -567,10 +699,32 @@ export function InteractiveProjectView() {
               <DialogClose size="sm">{t('common.cancel')}</DialogClose>
               <DialogClose size="sm" variant="destructive" onClick={() => {
                 if (!pendingDelete) return
-                perform(() => session.removeInteractiveNode(pendingDelete))
+                flowEdit(() => session.removeInteractiveNode(pendingDelete))
                 setPendingDelete(null)
                 selectFlow(pendingDelete.flowId)
               }}>{labels.deleteNode}</DialogClose>
+            </div>
+          </DialogContent>
+        )}
+      </Dialog>
+      <Dialog open={Boolean(pendingDeleteFlow) && !playback} onOpenChange={(open) => { if (!open) setPendingDeleteFlowId(undefined) }}>
+        {pendingDeleteFlow && (
+          <DialogContent>
+            <DialogTitle>{labels.deleteFlowTitle}</DialogTitle>
+            <DialogDescription>
+              <strong className="block text-foreground">{pendingDeleteFlow.name}</strong>
+              {labels.deleteFlowWarning}
+              {project.entry?.flowId === pendingDeleteFlow.id && <span className="mt-1 block">{labels.deleteFlowEntryWarning}</span>}
+            </DialogDescription>
+            <div className="flex justify-end gap-2">
+              <DialogClose size="sm">{t('common.cancel')}</DialogClose>
+              <Button size="sm" variant="destructive" onClick={() => {
+                if (!flowEdit(() => session.removeInteractiveFlow(pendingDeleteFlow.id))) return
+                setPendingDeleteFlowId(undefined)
+                if (pendingDeleteFlow.id === flow.id) {
+                  selectFlow(session.getInteractiveProject()?.flows[0]?.id, true)
+                }
+              }}>{labels.deleteFlow}</Button>
             </div>
           </DialogContent>
         )}
