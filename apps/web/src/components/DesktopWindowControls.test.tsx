@@ -86,7 +86,21 @@ test('shows the green hover menu and closes it when the window loses focus', asy
   expect(screen.queryByRole('menu', { name: '窗口调整' })).not.toBeInTheDocument()
 })
 
-test('shows the native-style Full Screen submenu and keeps only Exit Full Screen in fullscreen', async () => {
+test('hands fullscreen window chrome over to macOS', async () => {
+  const { controls, emit } = createControls()
+  render(<DesktopWindowControls controls={controls} />)
+  await act(async () => {})
+
+  act(() => emit({ focused: true, fullScreen: true, displays: [] }))
+  expect(screen.queryByRole('button', { name: '关闭窗口' })).not.toBeInTheDocument()
+  expect(document.documentElement).toHaveAttribute('data-window-fullscreen', 'true')
+
+  act(() => emit({ focused: true, fullScreen: false, displays: [] }))
+  expect(screen.getByRole('button', { name: '关闭窗口' })).toBeInTheDocument()
+  expect(document.documentElement).toHaveAttribute('data-window-fullscreen', 'false')
+})
+
+test('shows the native-style Full Screen submenu and hands fullscreen chrome to macOS', async () => {
   const { controls, emit } = createControls()
   render(<DesktopWindowControls controls={controls} />)
   await act(async () => {})
@@ -140,16 +154,11 @@ test('shows the native-style Full Screen submenu and keeps only Exit Full Screen
   expect(controls.toggleFullScreen).toHaveBeenCalledOnce()
 
   act(() => emit({ ...windowedState, fullScreen: true }))
-  fireEvent.keyDown(green, { key: 'ArrowDown' })
-  const fullscreenMenu = screen.getByRole('menu', { name: '窗口调整' })
-  const exit = within(fullscreenMenu).getByRole('menuitem', { name: '退出全屏' })
-  expect(within(fullscreenMenu).getAllByRole('menuitem')).toEqual([exit])
-  expect(within(fullscreenMenu).queryByRole('menu', { name: '全屏幕' })).not.toBeInTheDocument()
-  fireEvent.click(exit)
-  expect(controls.toggleFullScreen).toHaveBeenCalledTimes(2)
+  expect(screen.queryByRole('button', { name: '关闭窗口' })).not.toBeInTheDocument()
+  expect(screen.queryByRole('menu', { name: '窗口调整' })).not.toBeInTheDocument()
 
   act(() => emit(windowedState))
-  fireEvent.keyDown(green, { key: 'ArrowDown' })
+  fireEvent.keyDown(screen.getByRole('button', { name: '进入全屏' }), { key: 'ArrowDown' })
   expect(screen.getByRole('menuitem', { name: '平铺到左侧' })).toBeEnabled()
 
   fireEvent.pointerEnter(screen.getByRole('menuitem', { name: '全屏幕' }))

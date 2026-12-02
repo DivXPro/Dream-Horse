@@ -67,7 +67,7 @@ function relativeWindowPosition(offset: number, availableSpace: number) {
 
 function attachMacWindowControls(win: BrowserWindow, origin: string) {
   const { ipc } = win.webContents
-  win.setWindowButtonVisibility(false)
+  win.setWindowButtonVisibility(win.isFullScreen())
 
   const currentDisplay = () => screen.getDisplayMatching(win.getBounds())
   let reportedDisplayId: number | undefined
@@ -189,8 +189,14 @@ function attachMacWindowControls(win: BrowserWindow, origin: string) {
 
   win.on('focus', emitState)
   win.on('blur', emitState)
-  win.on('enter-full-screen', emitState)
-  win.on('leave-full-screen', emitState)
+  win.on('enter-full-screen', () => {
+    win.setWindowButtonVisibility(true)
+    emitState()
+  })
+  win.on('leave-full-screen', () => {
+    win.setWindowButtonVisibility(false)
+    emitState()
+  })
   win.on('move', onBoundsChange)
   win.on('resize', onBoundsChange)
 

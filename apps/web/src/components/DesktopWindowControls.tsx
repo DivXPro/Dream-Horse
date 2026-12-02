@@ -1,6 +1,5 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import {
-  ArrowsInSimple,
   ArrowsOutSimple,
   CaretRight,
   Minus,
@@ -106,20 +105,7 @@ const fillLayouts = [
 ] as const satisfies ReadonlyArray<{ mode: WindowTileMode; label: string }>
 
 export function DesktopWindowControls({ controls }: { controls: WindowControls }) {
-  const { t } = useTranslation()
   const [state, setState] = useState(initialState)
-  const [menuOpen, setMenuOpen] = useState(false)
-  const [fullScreenMenuOpen, setFullScreenMenuOpen] = useState(false)
-  const containerRef = useRef<HTMLDivElement>(null)
-  const greenButtonRef = useRef<HTMLButtonElement>(null)
-  const menuRef = useRef<HTMLDivElement>(null)
-  const fullScreenRowRef = useRef<HTMLButtonElement>(null)
-  const fullScreenMenuRef = useRef<HTMLDivElement>(null)
-  const openTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
-  const closeTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
-  const fullScreenCloseTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
-  const focusMenuOnOpen = useRef(false)
-  const focusFullScreenMenuOnOpen = useRef(false)
 
   useEffect(() => {
     let mounted = true
@@ -136,6 +122,30 @@ export function DesktopWindowControls({ controls }: { controls: WindowControls }
       unsubscribe()
     }
   }, [controls])
+
+  useLayoutEffect(() => {
+    const root = document.documentElement
+    root.dataset.windowFullscreen = String(state.fullScreen)
+    return () => { delete root.dataset.windowFullscreen }
+  }, [state.fullScreen])
+
+  return state.fullScreen ? null : <WindowedControls controls={controls} state={state} />
+}
+
+function WindowedControls({ controls, state }: { controls: WindowControls; state: WindowControlState }) {
+  const { t } = useTranslation()
+  const [menuOpen, setMenuOpen] = useState(false)
+  const [fullScreenMenuOpen, setFullScreenMenuOpen] = useState(false)
+  const containerRef = useRef<HTMLDivElement>(null)
+  const greenButtonRef = useRef<HTMLButtonElement>(null)
+  const menuRef = useRef<HTMLDivElement>(null)
+  const fullScreenRowRef = useRef<HTMLButtonElement>(null)
+  const fullScreenMenuRef = useRef<HTMLDivElement>(null)
+  const openTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const closeTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const fullScreenCloseTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const focusMenuOnOpen = useRef(false)
+  const focusFullScreenMenuOnOpen = useRef(false)
 
   useEffect(() => {
     if (!state.focused) setMenuOpen(false)
@@ -238,9 +248,9 @@ export function DesktopWindowControls({ controls }: { controls: WindowControls }
     setMenuOpen(false)
   }
 
-  const fullScreenLabel = t(state.fullScreen ? 'shell.windowControls.exitFullScreen' : 'shell.windowControls.enterFullScreen')
+  const fullScreenLabel = t('shell.windowControls.enterFullScreen')
   const fullScreenMenuLabel = t('shell.windowControls.fullScreenMenu')
-  const displayTargets = state.fullScreen ? [] : state.displays.filter(({ current }) => !current)
+  const displayTargets = state.displays.filter(({ current }) => !current)
   const fullScreenOptions = [
     { key: 'screen', mode: 'screen', label: 'fullScreen', run: () => controls.toggleFullScreen() },
     { key: 'left', mode: 'left', label: 'fullScreenLeft', run: () => controls.tile('left') },
@@ -299,7 +309,7 @@ export function DesktopWindowControls({ controls }: { controls: WindowControls }
             clearCloseTimer()
             setMenuOpen(true)
           }}
-          onClick={(event) => run(() => event.altKey && !state.fullScreen ? controls.zoom() : controls.toggleFullScreen())}
+          onClick={(event) => run(() => event.altKey ? controls.zoom() : controls.toggleFullScreen())}
           onKeyDown={(event) => {
             if (event.key !== 'ArrowDown') return
             event.preventDefault()
@@ -315,9 +325,7 @@ export function DesktopWindowControls({ controls }: { controls: WindowControls }
             'flex size-[11px] items-center justify-center rounded-full text-[#0b650d]',
             state.focused ? 'bg-[#28c840]' : 'bg-[#d0d0d0] dark:bg-[#5b5b58]',
           )}>
-            {state.fullScreen
-              ? <ArrowsInSimple className={controlIcon} weight="bold" />
-              : <ArrowsOutSimple className={controlIcon} weight="bold" />}
+            <ArrowsOutSimple className={controlIcon} weight="bold" />
           </span>
         </button>
 
@@ -328,8 +336,7 @@ export function DesktopWindowControls({ controls }: { controls: WindowControls }
             aria-label={t('shell.windowControls.menu')}
             data-open
             className={cn(
-              'desktop-window-menu absolute top-full z-[130] mt-0.5 text-popover-foreground',
-              state.fullScreen ? 'min-w-40 w-max px-1.5 pt-3.5 pb-1.5' : 'w-[292px] px-3.5 pt-[22px] pb-3.5',
+              'desktop-window-menu absolute top-full z-[130] mt-0.5 w-[292px] px-3.5 pt-[22px] pb-3.5 text-popover-foreground',
               displayTargets.length > 0 && 'flex max-h-[calc(100dvh-30px)] flex-col',
             )}
             onPointerEnter={clearCloseTimer}
@@ -344,46 +351,31 @@ export function DesktopWindowControls({ controls }: { controls: WindowControls }
               }
             }}
           >
-            {!state.fullScreen && (
-              <>
-                {[
-                  { title: 'moveAndResize', layouts: moveLayouts, columns: 'grid-cols-4' },
-                  { title: 'fillAndCorners', layouts: fillLayouts, columns: 'grid-cols-5' },
-                ].map(({ title, layouts, columns }) => (
-                  <section key={title} className="shrink-0" aria-label={t(`shell.windowControls.${title}`)}>
-                    <div className={sectionLabel}>{t(`shell.windowControls.${title}`)}</div>
-                    <div className={cn('grid gap-1', columns)}>
-                      {layouts.map(({ mode, label }) => (
-                        <button
-                          key={mode}
-                          type="button"
-                          role="menuitem"
-                          className={layoutButton}
-                          aria-label={t(`shell.windowControls.${label}`)}
-                          title={t(`shell.windowControls.${label}`)}
-                          onClick={() => runTile(mode)}
-                        >
-                          <WindowLayoutIcon layout={mode} />
-                        </button>
-                      ))}
-                    </div>
-                    <div className="my-3 h-px bg-border" />
-                  </section>
-                ))}
-              </>
-            )}
+            {[
+              { title: 'moveAndResize', layouts: moveLayouts, columns: 'grid-cols-4' },
+              { title: 'fillAndCorners', layouts: fillLayouts, columns: 'grid-cols-5' },
+            ].map(({ title, layouts, columns }) => (
+              <section key={title} className="shrink-0" aria-label={t(`shell.windowControls.${title}`)}>
+                <div className={sectionLabel}>{t(`shell.windowControls.${title}`)}</div>
+                <div className={cn('grid gap-1', columns)}>
+                  {layouts.map(({ mode, label }) => (
+                    <button
+                      key={mode}
+                      type="button"
+                      role="menuitem"
+                      className={layoutButton}
+                      aria-label={t(`shell.windowControls.${label}`)}
+                      title={t(`shell.windowControls.${label}`)}
+                      onClick={() => runTile(mode)}
+                    >
+                      <WindowLayoutIcon layout={mode} />
+                    </button>
+                  ))}
+                </div>
+                <div className="my-3 h-px bg-border" />
+              </section>
+            ))}
 
-            {state.fullScreen ? (
-              <button
-                type="button"
-                role="menuitem"
-                className={cn(menuItem, 'shrink-0')}
-                onClick={() => run(() => controls.toggleFullScreen())}
-              >
-                <span>{fullScreenLabel}</span>
-                <ArrowsInSimple aria-hidden="true" className="size-3.5 text-muted-foreground" />
-              </button>
-            ) : (
               <div
                 className="relative shrink-0"
                 onPointerEnter={() => {
@@ -467,8 +459,6 @@ export function DesktopWindowControls({ controls }: { controls: WindowControls }
                   </div>
                 )}
               </div>
-            )}
-
             {displayTargets.length > 0 && (
               <section className="flex min-h-0 flex-col" aria-label={t('shell.windowControls.moveToDisplay')}>
                 <div className="my-3 h-px shrink-0 bg-border" />

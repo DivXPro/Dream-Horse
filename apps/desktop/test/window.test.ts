@@ -131,6 +131,18 @@ describe('createMainWindow', () => {
     expect(win.setWindowButtonVisibility).toHaveBeenCalledWith(false)
   })
 
+  it('returns macOS window buttons to the native fullscreen chrome and restores custom controls on exit', async () => {
+    vi.stubGlobal('process', Object.create(process, { platform: { value: 'darwin' } }))
+    await createMainWindow(runtime)
+    const win = lastWindowFake()!
+
+    mocks.windowListeners['enter-full-screen']![0]!()
+    expect(win.setWindowButtonVisibility).toHaveBeenLastCalledWith(true)
+
+    mocks.windowListeners['leave-full-screen']![0]!()
+    expect(win.setWindowButtonVisibility).toHaveBeenLastCalledWith(false)
+  })
+
   it('routes custom macOS window controls through the main frame only', async () => {
     vi.stubGlobal('process', Object.create(process, { platform: { value: 'darwin' } }))
     await createMainWindow(runtime)

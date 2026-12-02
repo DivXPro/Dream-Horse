@@ -111,6 +111,45 @@ test('macOS window controls fit the navigation rail and share their hover state'
   }
 })
 
+test('macOS fullscreen hands the window chrome back to the system', async () => {
+  test.skip(process.platform !== 'darwin', 'Custom macOS window controls')
+  const userDataDir = await mkdtemp(join(tmpdir(), 'dreamloom-window-fullscreen-e2e-'))
+  const app = await electron.launch({
+    args: ['.', `--user-data-dir=${userDataDir}`],
+    env: cleanEnv({ DREAMLOOM_USER_DATA_DIR: userDataDir, DREAMLOOM_DISABLE_AUTO_UPDATE: '1' }),
+  })
+  try {
+    const window = await app.firstWindow()
+    await window.waitForURL(/^http:\/\/127\.0\.0\.1:\d+\//)
+    const controls = window.locator('[data-desktop-window-controls]')
+    const sidebar = window.locator('[data-app-sidebar]')
+    const fullScreen = () => app.evaluate(({ BrowserWindow }) =>
+      BrowserWindow.getAllWindows()[0]?.isFullScreen() ?? false,
+    )
+    await expect(controls).toBeVisible()
+    await expect(sidebar).toHaveCSS('padding-top', '36px')
+    await expect(window.locator('html')).toHaveAttribute('data-window-fullscreen', 'false')
+
+    await app.evaluate(({ BrowserWindow }) => {
+      BrowserWindow.getAllWindows()[0]?.setFullScreen(true)
+    })
+    await expect.poll(fullScreen, { timeout: 15_000 }).toBe(true)
+    await expect(controls).toHaveCount(0)
+    await expect(sidebar).toHaveCSS('padding-top', '36px')
+    await expect(window.locator('html')).toHaveAttribute('data-window-fullscreen', 'true')
+
+    await app.evaluate(({ BrowserWindow }) => {
+      BrowserWindow.getAllWindows()[0]?.setFullScreen(false)
+    })
+    await expect.poll(fullScreen, { timeout: 15_000 }).toBe(false)
+    await expect(controls).toBeVisible()
+    await expect(window.locator('html')).toHaveAttribute('data-window-fullscreen', 'false')
+  } finally {
+    await app.close().catch(() => {})
+    await rm(userDataDir, { recursive: true, force: true })
+  }
+})
+
 test('macOS window drag regions leave navigation, menus and the Stage canvas interactive', async () => {
   test.skip(process.platform !== 'darwin', 'Custom macOS window controls')
   const userDataDir = await mkdtemp(join(tmpdir(), 'dreamloom-window-drag-e2e-'))
