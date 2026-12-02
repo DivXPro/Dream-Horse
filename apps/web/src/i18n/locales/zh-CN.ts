@@ -413,7 +413,8 @@ const zhCNMessages = {
     chat: {
       greeting: '我是梦马，你的创作搭档。可以一起梳理故事、打磨角色、修改场景和对白,也能设计分镜和镜头。',
       connectionError: '连接中断,请重试。',
-      modelTimeout: '模型响应超时。请检查模型服务后重试。',
+      modelTimeout: '模型响应超时，已中断。重试将从已完成的步骤继续。',
+      modelConnectionInterrupted: '模型服务连接中断。重试将从已完成的步骤继续。',
       chooseModel: '选择模型',
       modelUnavailable: '当前模型已不可用，请重新选择。',
       modelUpdateFailed: '保存模型选择失败，请重试。',

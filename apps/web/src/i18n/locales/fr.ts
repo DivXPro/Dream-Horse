@@ -417,7 +417,8 @@ export const fr: typeof zhCN = {
     chat: {
       greeting: 'Je suis DreamHorse, votre partenaire de création. Ensemble, nous pouvons étoffer vos histoires, affiner les personnages, retravailler les scènes et les dialogues et concevoir les storyboards et les plans.',
       connectionError: 'Connexion interrompue. Réessayez.',
-      modelTimeout: 'Le modèle a mis trop de temps à répondre. Vérifiez le service du modèle, puis réessayez.',
+      modelTimeout: 'Le modèle a expiré et la réponse a été interrompue. Réessayer reprend les étapes terminées.',
+      modelConnectionInterrupted: 'La connexion au service du modèle a été interrompue. Réessayez pour reprendre à partir des étapes terminées.',
       chooseModel: 'Choisir un modèle',
       modelUnavailable: 'Ce modèle est indisponible. Choisissez-en un autre.',
       modelUpdateFailed: 'Impossible d’enregistrer le modèle choisi. Réessayez.',

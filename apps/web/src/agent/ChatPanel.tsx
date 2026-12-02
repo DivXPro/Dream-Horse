@@ -39,6 +39,7 @@ import { pastedTextData, shouldConvertPastedText } from './pasted-text.js'
 import { withToolResourceRefParts } from './resource-ref.js'
 import { buildAgentContext } from './context.js'
 import { browserCameraChatHeaders } from '../stage/browserCameraAgent.js'
+import { clearRecoverableModelInterruption, getRecoverableModelInterruption, isRecoverableModelInterruption, withoutDiscardedModelAttempts } from '@dreamloom/agent-runtime/agent/model-interruption'
 
 /** Stable empty snapshot: the strip renders nothing while no batch exists. */
 const NO_RECENT_BATCHES: readonly HistoryBatchSummary[] = []
@@ -65,6 +66,7 @@ function noopSubscribe(): () => void {
 
 function chatErrorKey(message: string) {
   if (message === 'AGENT_MODEL_TIMEOUT') return 'agent.chat.modelTimeout'
+  if (message === 'AGENT_MODEL_CONNECTION_INTERRUPTED') return 'agent.chat.modelConnectionInterrupted'
   if (message.startsWith('{')) {
     try {
       const body = JSON.parse(message) as { error?: { code?: string } }
@@ -272,7 +274,9 @@ function ChatSurface({
   const [pdfProgress, setPdfProgress] = useState<PdfProgress | null>(null)
   const [taskInterruptions, setTaskInterruptions] = useState<ReadonlyMap<string, ScriptTaskInterruption>>(() => new Map())
   const activeChatRequest = useRef<Promise<Response> | null>(null)
+  const retryLoad = useRef<AbortController | null>(null)
   const [stopping, setStopping] = useState(false)
+  const [loadingRetry, setLoadingRetry] = useState(false)
   const chat = useChat({
     messages: initialMessages,
     transport: new DefaultChatTransport({
@@ -315,7 +319,9 @@ function ChatSurface({
           body: {
             ...body,
             sessionId: await getSessionId(),
-            messages: messages.slice(-1),
+            messages: body?.retryModelTimeout === true
+              ? messages.filter(({ role }) => role === 'user').slice(-1)
+              : messages.slice(-1),
             trigger,
             ...(budgetContinuation ? { budgetContinuation: true } : {}),
             // 用户当前操作状态(编辑哪个剧目/场景/视图),服务端拼入 system prompt。
@@ -340,10 +346,15 @@ function ChatSurface({
     },
     onError: (error) => {
       if (error.message === 'AGENT_TRANSCRIPT_SAVE_FAILED') toast.error(t('agent.chat.saveFailed'))
+      if (isRecoverableModelInterruption(error.message)) void getSessionId().then(activateSession, () => {})
     },
     onFinish: async ({ message, finishReason, isAbort, isError, isDisconnect }) => {
       activeChatRequest.current = null
       setPdfProgress(null)
+      const settled = clearRecoverableModelInterruption(withoutDiscardedModelAttempts(message))
+      if (!isAbort && !isError && finishReason && settled !== message) {
+        chat.setMessages((messages) => messages.map((item) => item.id === settled.id ? settled : item))
+      }
       if ((isAbort || isDisconnect) && message.parts.some((part) => part.type === 'data-script-task')) {
         setTaskInterruptions((previous) => new Map(previous).set(message.id, isAbort ? 'stopped' : 'disconnected'))
       }
@@ -360,7 +371,7 @@ function ChatSurface({
       if (!sid) return
       activateSession(sid)
       void listSessionHistoryBatches(agent, agent.dramaId, sid).then(setSessionChangeBatches, () => {})
-      const assistantHasText = message.parts.some((part) => part.type === 'text' && part.text.trim())
+      const assistantHasText = settled.parts.some((part) => part.type === 'text' && part.text.trim())
       if (needsAiTitle.current && assistantHasText) {
         needsAiTitle.current = false
         void generateAgentSessionTitle(agent, sid)
@@ -371,6 +382,10 @@ function ChatSurface({
   })
 
   async function stop() {
+    if (retryLoad.current) {
+      retryLoad.current.abort()
+      return
+    }
     const pending = activeChatRequest.current
     if (!pending) {
       await chat.stop()
@@ -403,7 +418,45 @@ function ChatSurface({
     }
   }
 
-  const busy = stopping || chat.status === 'submitted' || chat.status === 'streaming'
+  async function retryFailedTurn() {
+    const recoverable = getRecoverableModelInterruption(chat.messages.at(-1))
+    if (retryLoad.current || (chat.status !== 'error' && !recoverable)) return
+    if (!isRecoverableModelInterruption(chat.error?.message) && !recoverable) {
+      await chat.regenerate()
+      return
+    }
+
+    let userIndex = chat.messages.length - 1
+    while (userIndex >= 0 && chat.messages[userIndex]?.role !== 'user') userIndex--
+    if (userIndex < 0) return
+    const pendingTurn = chat.messages.slice(0, userIndex + 1)
+    const load = new AbortController()
+    retryLoad.current = load
+    setLoadingRetry(true)
+    try {
+      const { messages } = await getAgentMessages(agent, await getSessionId(), load.signal)
+      load.signal.throwIfAborted()
+      const savedReply = messages.at(-1)
+      if (savedReply?.role === 'assistant' && messages.at(-2)?.id === pendingTurn.at(-1)?.id) {
+        chat.setMessages(messages)
+        if (!getRecoverableModelInterruption(savedReply)) {
+          chat.clearError()
+          return
+        }
+      } else {
+        chat.setMessages(pendingTurn)
+      }
+      void chat.sendMessage(undefined, { body: { retryModelTimeout: true } })
+    } catch {
+      if (!load.signal.aborted) toast.error(t('agent.chat.connectionError'))
+    } finally {
+      retryLoad.current = null
+      setLoadingRetry(false)
+    }
+  }
+
+  const busy = stopping || loadingRetry || chat.status === 'submitted' || chat.status === 'streaming'
+  const savedInterruption = !busy && chat.status !== 'error' ? getRecoverableModelInterruption(chat.messages.at(-1)) : undefined
   const scriptTaskRunning = busy && chat.messages.at(-1)?.parts.some(
     (part) => part.type === 'data-script-task' && parseScriptTaskPart(part)?.data.status === 'running',
   )
@@ -423,7 +476,8 @@ function ChatSurface({
   // 成功工具调用后派生结果 ref(幂等),
   // 不在渲染期 setMessages、也不会随每个 delta 递归追加。
   const displayedMessages = useMemo(
-    () => chat.messages.map((message) => withToolResourceRefParts(message, runtime, t, scriptRevision)),
+    () => chat.messages.map((message) =>
+      withToolResourceRefParts(withoutDiscardedModelAttempts(message), runtime, t, scriptRevision)),
     [chat.messages, runtime, t, scriptRevision],
   )
   const todoList = useMemo(() => latestTodoListSnapshot(displayedMessages), [displayedMessages])
@@ -970,10 +1024,12 @@ function ChatSurface({
       <MessageList
         messages={displayedMessages}
         attachments={knownAttachments}
-        status={chat.status}
-        errorMessage={chat.error && t(chatErrorKey(chat.error.message))}
+        status={loadingRetry ? 'submitted' : savedInterruption ? 'error' : chat.status}
+        errorMessage={chat.error
+          ? t(chatErrorKey(chat.error.message))
+          : savedInterruption ? t(chatErrorKey(savedInterruption)) : undefined}
         taskInterruptions={taskInterruptions}
-        {...(!modelBlocked && { onRetry: () => void chat.regenerate(), onEditMessage: editMessage })}
+        {...(!modelBlocked && { onRetry: () => void retryFailedTurn(), onEditMessage: editMessage })}
         onResourceNavigate={onResourceNavigate}
         onContinueBudget={continueAfterBudget}
         renderAfterMessage={(message) => {

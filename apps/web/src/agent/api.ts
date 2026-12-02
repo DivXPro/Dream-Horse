@@ -91,8 +91,8 @@ export async function updateAgentSession(
   })
 }
 
-export async function getAgentMessages(cfg: AgentClientConfig, sessionId: string) {
-  return request<{ messages: UIMessage[] }>(cfg, `/sessions/${encodeURIComponent(sessionId)}/messages`)
+export async function getAgentMessages(cfg: AgentClientConfig, sessionId: string, signal?: AbortSignal) {
+  return request<{ messages: UIMessage[] }>(cfg, `/sessions/${encodeURIComponent(sessionId)}/messages`, signal ? { signal } : undefined)
 }
 
 export async function stopAgentTurn(cfg: AgentClientConfig, sessionId: string, turnId: string) {

@@ -412,6 +412,108 @@ describe('ChatPanel', () => {
   })
 
   test.each([
+    { cause: '模型超时', code: 'AGENT_MODEL_TIMEOUT', marker: 'data-agent-model-timeout' },
+    { cause: '模型连接中断', code: 'AGENT_MODEL_CONNECTION_INTERRUPTED', marker: 'data-agent-model-connection-interrupted' },
+  ])('$cause 后从保存的回复续跑', async ({ code, marker }) => {
+    const requests: { trigger: string; retryModelTimeout?: boolean; messages: UIMessage[] }[] = []
+    renderPanel(async (input, init) => {
+      const url = String(input)
+      if (url.endsWith('/agent/chat')) {
+        requests.push(JSON.parse(String(init?.body)))
+        if (requests.length > 1) return sseChatResponse()
+        return sseResponse([
+          { type: 'start', messageId: 'a1' },
+          { type: 'text-start', id: 'partial' },
+          { type: 'text-delta', id: 'partial', delta: '未完成的输出' },
+          { type: 'error', errorText: code },
+        ])
+      }
+      if (url.endsWith('/messages')) return jsonResponse({ messages: requests.length === 0 ? [] : [
+        requests[0]?.messages[0],
+        { id: 'a1', role: 'assistant', parts: [
+          { type: 'text', text: '已完成的步骤', state: 'done' },
+          { type: marker, data: true },
+        ] },
+      ] })
+      if (url.endsWith('/attachments')) return jsonResponse({ attachments: [] })
+      return jsonResponse({}, 404)
+    })
+
+    await screen.findByText(/我是梦马/)
+    typeAndSend('继续制作分镜')
+    await findAssistantText('未完成的输出')
+    fireEvent.click(await screen.findByRole('button', { name: '重试' }))
+    await findAssistantText('你好')
+
+    expect(requests[1]).toMatchObject({
+      retryModelTimeout: true,
+      trigger: 'submit-message',
+      messages: requests[0]?.messages,
+    })
+    expect(screen.getByText('已完成的步骤')).toBeInTheDocument()
+    expect(screen.queryByText('未完成的输出')).toBeNull()
+  })
+
+  test.each([
+    { cause: '模型响应超时', marker: 'data-agent-model-timeout' },
+    { cause: '模型服务连接中断', marker: 'data-agent-model-connection-interrupted' },
+  ])('重新打开会话后仍然能恢复因 $cause 中断的回复', async ({ cause, marker }) => {
+    const user = { id: 'u1', role: 'user', parts: [{ type: 'text', text: '继续制作分镜' }] }
+    const requests: { retryModelTimeout?: boolean; messages: UIMessage[] }[] = []
+    renderPanel(async (input, init) => {
+      const url = String(input)
+      if (url.endsWith('/agent/chat')) {
+        requests.push(JSON.parse(String(init?.body)))
+        return sseChatResponse('已恢复')
+      }
+      if (url.endsWith('/messages')) return jsonResponse({ messages: [user, {
+        id: 'a1', role: 'assistant', parts: [{ type: marker, data: true }],
+      }] })
+      if (url.endsWith('/attachments')) return jsonResponse({ attachments: [] })
+      return jsonResponse({}, 404)
+    })
+
+    expect(await screen.findByText(new RegExp(cause))).toBeInTheDocument()
+    expect(requests).toHaveLength(0)
+    fireEvent.click(screen.getByRole('button', { name: '重试' }))
+    await findAssistantText('已恢复')
+    expect(requests).toEqual([expect.objectContaining({ retryModelTimeout: true, messages: [user] })])
+    await waitFor(() => expect(screen.queryByRole('button', { name: '重试' })).toBeNull())
+  })
+
+  test('自动重试只替换当前步骤的未完成输出', async () => {
+    renderPanel(async (input) => {
+      const url = String(input)
+      if (url.endsWith('/agent/chat')) return sseResponse([
+        { type: 'start', messageId: 'a1' },
+        { type: 'start-step' },
+        { type: 'text-start', id: 'saved' },
+        { type: 'text-delta', id: 'saved', delta: '上一步已经完成' },
+        { type: 'text-end', id: 'saved' },
+        { type: 'finish-step' },
+        { type: 'start-step' },
+        { type: 'text-start', id: 'partial' },
+        { type: 'text-delta', id: 'partial', delta: '被中断的内容' },
+        { type: 'custom', kind: 'dreamloom.model-response-retry' },
+        { type: 'text-end', id: 'partial' },
+        { type: 'text-start', id: 'recovered' },
+        { type: 'text-delta', id: 'recovered', delta: '自动恢复的内容' },
+        { type: 'text-end', id: 'recovered' },
+        { type: 'finish-step' },
+        { type: 'finish', finishReason: 'stop' },
+      ])
+      if (url.endsWith('/messages')) return jsonResponse({ messages: [] })
+      return jsonResponse({}, 404)
+    })
+
+    await screen.findByText(/我是梦马/)
+    typeAndSend('执行两个步骤')
+    await findAssistantText('自动恢复的内容')
+    expect(screen.getByText('上一步已经完成')).toBeInTheDocument()
+    expect(screen.queryByText('被中断的内容')).toBeNull()
+  })
+
+  test.each([
     {
       name: 'missing provider',
       response: () => jsonResponse({ error: { code: 'PROVIDER_NOT_CONFIGURED', message: 'no provider configured' } }, 400),

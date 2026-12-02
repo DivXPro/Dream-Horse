@@ -8,6 +8,7 @@ import type { BuiltinAgentLlmProviderConfig } from '@dreamloom/agent-runtime/age
 import type { parseAgentChatBody } from '@dreamloom/agent-runtime/chat-body'
 import {
   AGENT_API_DELEGATION_HEADER,
+  AGENT_DELEGATION_TTL_MS,
   createAgentDelegationSigner,
 } from '@dreamloom/agent-runtime/delegation'
 import type { AgentDelegationScope } from '@dreamloom/agent-runtime/delegation'
@@ -71,7 +72,7 @@ export function createRemoteAgent(options: RemoteAgentOptions) {
     try {
       const target = typeof origin === 'function' ? await origin() : fixedOrigin
       if (!target || (useSystemProviders && target.hostname !== '127.0.0.1')) throw unavailable()
-      const timeout = AbortSignal.timeout(purpose === 'chat' ? 10 * 60 * 1000 : 30_000)
+      const timeout = AbortSignal.timeout(purpose === 'chat' ? AGENT_DELEGATION_TTL_MS : 30_000)
       const requestSignal = signal ? AbortSignal.any([signal, timeout]) : timeout
       requestSignal.throwIfAborted()
       const authorizedFetch = createDelegatedFetch(target, sign(purpose, scope), requestSignal)
@@ -125,7 +126,7 @@ export function createRemoteAgent(options: RemoteAgentOptions) {
       model: RemoteModel,
       cameraTurnId?: string,
     ) {
-      const { sessionId, message, regenerate, context, contentLanguage } = chat
+      const { sessionId, message, regenerate, retryModelTimeout, context, contentLanguage, budgetContinuation } = chat
       const response = await send('chat', tenant, {
         sessionId,
         ...(cameraTurnId && { cameraTurnId }),
@@ -133,6 +134,8 @@ export function createRemoteAgent(options: RemoteAgentOptions) {
           sessionId,
           messages: [message],
           ...(regenerate ? { trigger: 'regenerate-message' } : {}),
+          ...(retryModelTimeout ? { retryModelTimeout: true } : {}),
+          ...(budgetContinuation ? { budgetContinuation: true } : {}),
           ...(context ? { context } : {}),
           ...(contentLanguage ? { contentLanguage } : {}),
           ...modelProviderBody(model),

@@ -17,6 +17,7 @@ export function parseAgentChatBody(payload: unknown) {
     sessionId?: unknown
     messages?: unknown[]
     trigger?: unknown
+    retryModelTimeout?: unknown
     context?: unknown
     contentLanguage?: unknown
     budgetContinuation?: unknown
@@ -34,10 +35,14 @@ export function parseAgentChatBody(payload: unknown) {
     throw new AgentRequestError(400, 'INVALID_BODY', 'budgetContinuation must be a boolean')
   }
   const context = body.context?.trim().slice(0, 2000)
+  if (body.retryModelTimeout !== undefined && typeof body.retryModelTimeout !== 'boolean') {
+    throw new AgentRequestError(400, 'INVALID_BODY', 'retryModelTimeout must be a boolean')
+  }
   return {
     sessionId: body.sessionId,
     message: body.messages.at(-1),
     regenerate: body.trigger === 'regenerate-message',
+    ...(body.retryModelTimeout ? { retryModelTimeout: true } : {}),
     ...(body.budgetContinuation ? { budgetContinuation: true } : {}),
     ...(context ? { context } : {}),
     ...(body.contentLanguage ? { contentLanguage: body.contentLanguage } : {}),

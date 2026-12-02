@@ -417,7 +417,8 @@ export const pt: typeof zhCN = {
     chat: {
       greeting: 'Sou o DreamHorse, seu parceiro criativo. Podemos desenvolver histórias, aprofundar personagens, revisar cenas e diálogos e planejar storyboards e planos.',
       connectionError: 'A conexão foi interrompida. Tente novamente.',
-      modelTimeout: 'O modelo demorou demais para responder. Verifique o serviço do modelo e tente novamente.',
+      modelTimeout: 'O modelo excedeu o tempo e a resposta foi interrompida. Tentar novamente continua a partir das etapas concluídas.',
+      modelConnectionInterrupted: 'A conexão com o serviço do modelo foi interrompida. Ao tentar novamente, as etapas concluídas são retomadas.',
       chooseModel: 'Escolher modelo',
       modelUnavailable: 'Este modelo está indisponível. Escolha outro.',
       modelUpdateFailed: 'Não foi possível salvar o modelo escolhido. Tente novamente.',

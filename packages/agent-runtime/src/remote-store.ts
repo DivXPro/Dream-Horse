@@ -7,6 +7,7 @@ export function createRemoteAgentStores(scope: AgentSessionScope, origin: URL, a
   const base = `/api/dramas/${encodeURIComponent(scope.dramaId)}/agent`
   const messagesPath = `${base}/sessions/${encodeURIComponent(scope.sessionId)}/messages`
   let version: string | null = null
+  let transcript: UIMessage[] | undefined
 
   function request(path: string, init?: RequestInit) {
     const url = new URL(path, origin)
@@ -28,6 +29,7 @@ export function createRemoteAgentStores(scope: AgentSessionScope, origin: URL, a
       if (!response.ok) throw new AgentRequestError(response.status, 'AGENT_TRANSCRIPT_READ_FAILED', 'unable to load the Agent transcript')
       version = response.headers.get('etag')
       const { messages } = await response.json() as { messages: UIMessage[] }
+      transcript = messages
       return messages
     },
     async putMessages(dramaId, userId, sessionId, messages) {
@@ -40,7 +42,14 @@ export function createRemoteAgentStores(scope: AgentSessionScope, origin: URL, a
       })
       if (response.status === 404 || response.status === 412) return false
       if (!response.ok) throw new Error(`Agent transcript commit returned HTTP ${response.status}`)
+      version = response.headers.get('etag')
+      transcript = messages
       return true
+    },
+    async updateAssistantMessage(dramaId, userId, sessionId, message) {
+      checkScope(dramaId, userId, sessionId)
+      if (!transcript || message.role !== 'assistant' || transcript.at(-1)?.id !== message.id) return false
+      return sessions.putMessages(dramaId, userId, sessionId, [...transcript.slice(0, -1), message])
     },
   }
 

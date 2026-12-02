@@ -380,14 +380,16 @@ export function agentRoutes(
     }
     const { messages } = body
     const scope = { dramaId: tenant.dramaId, userId: tenant.userId, sessionId }
-    const ok = await runtime.withSessionWrite(scope, () => sessions.putMessages(scope.dramaId, scope.userId, sessionId, messages, version))
-    if (!ok) {
+    const savedVersion = await runtime.withSessionWrite(scope, () =>
+      sessions.replaceTranscript(scope.dramaId, scope.userId, sessionId, messages, version),
+    )
+    if (savedVersion === undefined) {
       if (version !== undefined && await sessions.get(scope.dramaId, scope.userId, sessionId)) {
         return reply.code(412).send({ error: { code: 'TRANSCRIPT_CONFLICT', message: 'the Agent transcript has changed' } })
       }
       return agentRequestError(reply, sessionNotFound())
     }
-    return reply.code(204).send()
+    return reply.header('etag', `"${savedVersion}"`).code(204).send()
   })
 
   app.delete<{ Params: { sessionId: string; turnId: string } }>(

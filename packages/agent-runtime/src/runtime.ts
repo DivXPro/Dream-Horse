@@ -8,6 +8,9 @@ import type { OcrManager } from './agent/attachments/ocr/manager.js'
 import type { PdfProgress } from './agent/attachments/pdf.js'
 import { AgentAttachmentError } from './agent/attachments/types.js'
 import type { AgentAttachmentLimits, AttachmentScope } from './agent/attachments/types.js'
+import { AgentModelInterruption, withModelResponseRecovery } from './agent/llm/model-recovery.js'
+import { clearRecoverableModelInterruption, getRecoverableModelInterruption, isRecoverableModelInterruption, modelInterruptionPart, withoutDiscardedModelAttempts } from './agent/model-interruption.js'
+import type { AgentModelInterruptionCode } from './agent/model-interruption.js'
 import type { AgentLlmEnvConfig, AgentLlmProvider, AgentModelSelection } from './agent/llm/types.js'
 import { buildAgentSystemPrompt, buildContentLanguageDirective, contextSectionHeader } from './agent/prompt.js'
 import { injectAgentReferences, isAutoStoryboardRequest } from './agent/references.js'
@@ -64,6 +67,7 @@ export type AgentChatInput = AgentExecutionContext & {
   sessions: AgentTranscriptStore
   message: unknown
   regenerate?: boolean
+  retryModelTimeout?: boolean
   context?: string
   signal?: AbortSignal
   /** Model selected by the authenticated host for this request. */
@@ -108,7 +112,7 @@ export function selectAgentModel(config: AgentLlmEnvConfig, selection?: AgentMod
 
 const invalidMessage = (message: string) => new AgentRequestError(400, 'INVALID_BODY', message)
 const MODEL_RESPONSE_TIMEOUT_MS = 60_000
-const MODEL_TIMEOUT_CHUNK = { type: 'error', errorText: 'AGENT_MODEL_TIMEOUT' } as const
+const MODEL_RESPONSE_RETRIES = 10
 const TRANSCRIPT_SAVE_ERROR = { type: 'error', errorText: 'AGENT_TRANSCRIPT_SAVE_FAILED' } as const
 
 function stepCheckpoint() {
@@ -227,7 +231,16 @@ export function createAgentRuntime(options: AgentRuntimeOptions) {
       )) {
         throw invalidMessage('message does not start a valid conversation branch')
       }
-      const turn = [...(branch < 0 ? transcript : transcript.slice(0, branch)), userMessage]
+      const lastResponse = transcript[branch + 1]
+      const resumedResponse = input.retryModelTimeout && branch >= 0 &&
+        branch + 1 === transcript.length - 1 && getRecoverableModelInterruption(lastResponse)
+        ? lastResponse : undefined
+      if (input.retryModelTimeout && branch >= 0 && branch !== transcript.length - 1 && !resumedResponse) {
+        throw invalidMessage('the requested reply no longer has a model interruption to resume')
+      }
+      const requestMessage = resumedResponse ? transcript[branch]! : userMessage
+      const requestTurn = [...(branch < 0 ? transcript : transcript.slice(0, branch)), requestMessage]
+      const turn = resumedResponse ? [...requestTurn, resumedResponse] : requestTurn
       const nativeFileMediaTypes = provider.nativeFileMediaTypesForModel
         ? await provider.nativeFileMediaTypesForModel(modelId ?? provider.capabilities.models[0], input.signal)
         : provider.capabilities.nativeFileMediaTypes ?? []
@@ -262,8 +275,8 @@ export function createAgentRuntime(options: AgentRuntimeOptions) {
       const profile = parseAgentProfile(preferences.find(({ key }) => key === AGENT_PROFILE_PREFERENCE_KEY)?.value)
       if (input.signal?.aborted) return
 
-      const agentMessageId = createId('message')
-      const instruction = userMessage.parts.flatMap((part) => part.type === 'text' ? [part.text] : []).join('\n').trim()
+      const agentMessageId = resumedResponse?.id ?? createId('message')
+      const instruction = requestMessage.parts.flatMap((part) => part.type === 'text' ? [part.text] : []).join('\n').trim()
       const cameraPreview = cameraStudio && nativeFileMediaTypes.includes('image/png')
         ? createCameraPreviewTurn(cameraStudio, locale) : undefined
       const imageMediaTypes = nativeFileMediaTypes.filter((type) => type.startsWith('image/'))
@@ -274,23 +287,23 @@ export function createAgentRuntime(options: AgentRuntimeOptions) {
           })
         : undefined
       let reportPdfProgress: ((progress: PdfProgress) => void) | undefined
-      const previousResponse = turn.at(-2)
+      const previousResponse = requestTurn.at(-2)
       const previousBudget = input.budgetContinuation && previousResponse?.role === 'assistant'
         ? previousResponse.parts.map(parseAgentBudgetPart).find((budget) => budget !== undefined)
         : undefined
-      const autoStoryboard = previousBudget?.task === 'storyboard' || isAutoStoryboardRequest(userMessage.parts)
+      const autoStoryboard = previousBudget?.task === 'storyboard' || isAutoStoryboardRequest(requestMessage.parts)
       const controller = new AbortController()
       const signal = input.signal ? AbortSignal.any([input.signal, controller.signal]) : controller.signal
       let checkpoint = sessions.updateAssistantMessage ? stepCheckpoint() : undefined
       if (checkpoint) signal.addEventListener('abort', () => checkpoint?.release(), { once: true })
-      let lastCheckpoint: UIMessage | undefined
+      let lastCheckpoint = resumedResponse
       let saveFailed = false
       async function persist(messages: UIMessage[]) {
-        const response = messages.at(-1)!
+        const response = withoutDiscardedModelAttempts(messages.at(-1)!)
         if (lastCheckpoint && isDeepStrictEqual(lastCheckpoint, response)) return
         const saved = lastCheckpoint && sessions.updateAssistantMessage
           ? await sessions.updateAssistantMessage(dramaId, userId, sessionId, response)
-          : await sessions.putMessages(dramaId, userId, sessionId, messages)
+          : await sessions.putMessages(dramaId, userId, sessionId, [...messages.slice(0, -1), response])
         if (!saved) throw new Error('Agent transcript is no longer available at the loaded version')
         if (sessions.updateAssistantMessage) lastCheckpoint = response
       }
@@ -299,24 +312,14 @@ export function createAgentRuntime(options: AgentRuntimeOptions) {
         console.error('[agent] transcript commit failed:', sessionId, error instanceof Error ? error.cause ?? error : error)
         controller.abort()
       }
-      const modelTimeout = new DOMException('Agent model response timed out', 'TimeoutError')
-      const modelTimedOut = () => controller.signal.reason === modelTimeout
-      let modelTimer: ReturnType<typeof setTimeout> | undefined
-      const clearModelTimer = () => {
-        clearTimeout(modelTimer)
-        modelTimer = undefined
-      }
-      const refreshModelTimer = () => {
-        if (signal.aborted) return
-        clearTimeout(modelTimer)
-        modelTimer = setTimeout(() => controller.abort(modelTimeout), MODEL_RESPONSE_TIMEOUT_MS)
-      }
-      const scriptTask = createScriptTaskTurn(locale, attachedSourceIds)
+      let modelInterruption: AgentModelInterruptionCode | undefined
+      const scriptTask = createScriptTaskTurn(locale, attachedSourceIds, resumedResponse?.parts)
       const taskKind = previousBudget?.task ?? resolveAgentTaskKind({
         cameraStudio: Boolean(cameraStudio),
         autoStoryboard,
       })
       const stepLimit = options.stepBudgets?.[taskKind] ?? DEFAULT_AGENT_STEP_BUDGETS[taskKind]
+      const resumedSteps = resumedResponse?.parts.filter(({ type }) => type === 'step-start').length ?? 0
       let budgetHit: AgentBudget | undefined
       const tools = {
         ...await createTools({
@@ -339,7 +342,7 @@ export function createAgentRuntime(options: AgentRuntimeOptions) {
           })
         : []
       const result = streamText({
-        model: provider.model(modelId, scope),
+        model: withModelResponseRecovery(provider.model(modelId, scope), MODEL_RESPONSE_TIMEOUT_MS),
         ...(provider.providerOptions ? { providerOptions: provider.providerOptions } : {}),
         system: [
           buildAgentSystemPrompt(skillsDir, locale, profile.name),
@@ -348,6 +351,9 @@ export function createAgentRuntime(options: AgentRuntimeOptions) {
           ...(contentLanguage ? [buildContentLanguageDirective(locale, contentLanguage)] : []),
           ...(cameraStudio ? [cameraStudioDirective(locale, Boolean(cameraPreview), input.cameraStudioEditorOnly)] : []),
           ...(previousBudget ? [buildBudgetContinuationDirective(locale)] : []),
+          ...(resumedSteps > 0 ? [
+            'Continue the current request from the saved assistant steps and tool results. Keep work that already succeeded. Do not rerun completed tool calls for the same work.',
+          ] : []),
         ].join('\n\n'),
         messages,
         tools,
@@ -359,15 +365,15 @@ export function createAgentRuntime(options: AgentRuntimeOptions) {
           },
         }),
         stopWhen: ({ steps }) => {
-          if (stepLimit === 0 || steps.length < stepLimit) return false
+          if (stepLimit === 0 || resumedSteps + steps.length < stepLimit) return false
           if (steps.at(-1)?.toolCalls.length) {
-            budgetHit = { task: taskKind, usedSteps: steps.length, maxSteps: stepLimit }
+            budgetHit = { task: taskKind, usedSteps: resumedSteps + steps.length, maxSteps: stepLimit }
           }
           return true
         },
         abortSignal: signal,
-        maxRetries: 2,
-        streamRetries: 2,
+        maxRetries: 0,
+        streamRetries: MODEL_RESPONSE_RETRIES,
         ...(checkpoint && {
           onStepEnd: async () => {
             if (signal.aborted) return
@@ -375,42 +381,45 @@ export function createAgentRuntime(options: AgentRuntimeOptions) {
             if (!signal.aborted) checkpoint = stepCheckpoint()
           },
         }),
-        onLanguageModelCallStart: refreshModelTimer,
-        onLanguageModelCallEnd: clearModelTimer,
-        onChunk: ({ chunk }) => {
-          if (modelTimer !== undefined && chunk.type.endsWith('-delta')) refreshModelTimer()
+        onError: ({ error }) => {
+          if (!(error instanceof AgentModelInterruption) && !signal.aborted) {
+            console.error('[agent] chat stream error:',
+              cameraPreview?.hasFrames || assetImage?.hasImages
+                ? (error instanceof Error ? error.name : 'Image input request failed') : error)
+          }
         },
-        onError: ({ error }) => console.error('[agent] chat stream error:',
-          cameraPreview?.hasFrames || assetImage?.hasImages
-            ? (error instanceof Error ? error.name : 'Image input request failed') : error),
       })
       let completedMessages: UIMessage[] | undefined
       let interrupted = false
       let abortForwarded = false
       let finish: Extract<UIMessageChunk, { type: 'finish' }> | undefined
       type ModelPart = TextStreamPart<ToolSet>
-      const modelStream = checkpoint ? result.stream.pipeThrough(new TransformStream<ModelPart, ModelPart>({
+      const modelStream = result.stream.pipeThrough(new TransformStream<ModelPart, ModelPart>({
         transform(part, output) {
-          if (part.type === 'finish-step' && part.finishReason === 'error') {
+          if (part.type === 'error' && part.error instanceof AgentModelInterruption) modelInterruption = part.error.code
+          if (checkpoint && part.type === 'finish-step' && part.finishReason === 'error') {
             checkpoint?.release()
             return
           }
           output.enqueue(part)
         },
-      })) : result.stream
+      }))
       const stream = toUIMessageStream({
         stream: modelStream,
         tools,
         originalMessages: turn,
         generateMessageId: () => agentMessageId,
-        onError: (error) => error instanceof ScriptCommandError ? error.message : 'An error occurred.',
+        onError: (error) => {
+          if (error instanceof AgentModelInterruption) return error.code
+          return error instanceof ScriptCommandError ? error.message : 'An error occurred.'
+        },
         onEnd: ({ messages, outcome, finishReason, isAborted }) => {
           if (signal.aborted || isAborted || outcome.status !== 'completed' || finishReason === 'error') return
           completedMessages = messages
         },
       }).pipeThrough(new TransformStream<UIMessageChunk, UIMessageChunk>({
         transform(chunk, output) {
-          if (modelTimedOut() || saveFailed) return
+          if (saveFailed) return
           if (chunk.type === 'finish') {
             finish = chunk
             if (budgetHit) output.enqueue({ type: 'data-agent-budget', data: budgetHit })
@@ -419,6 +428,7 @@ export function createAgentRuntime(options: AgentRuntimeOptions) {
               interrupted = true
               for (const part of scriptTask.interrupt()) output.enqueue(part)
             }
+            if (chunk.type === 'error' && isRecoverableModelInterruption(chunk.errorText)) return
             if (checkpoint && chunk.type === 'error' && input.signal?.aborted) return
             if (chunk.type === 'abort') abortForwarded = true
             const stepBoundary = checkpoint !== undefined && chunk.type === 'finish-step'
@@ -456,7 +466,10 @@ export function createAgentRuntime(options: AgentRuntimeOptions) {
             }
           },
         }),
-        onError: () => modelTimedOut() ? MODEL_TIMEOUT_CHUNK.errorText : 'An error occurred.',
+        onError: () => {
+          interrupted = true
+          return 'An error occurred.'
+        },
       })
       try {
         await consume(uiStream.pipeThrough(new TransformStream<UIMessageChunk, UIMessageChunk>({
@@ -464,10 +477,13 @@ export function createAgentRuntime(options: AgentRuntimeOptions) {
             if (!saveFailed) output.enqueue(chunk)
           },
           async flush(output) {
-            if (completedMessages && finish && !signal.aborted) {
+            if (completedMessages && finish && !signal.aborted && !modelInterruption) {
               try {
+                const settled = resumedResponse ? completedMessages.map((message) => message.id === agentMessageId
+                  ? clearRecoverableModelInterruption(message)
+                  : message) : completedMessages
                 await persist(attachAgentBudgetToTranscript(
-                  attachScriptTaskToTranscript(completedMessages, agentMessageId, scriptTask.transcriptParts()),
+                  attachScriptTaskToTranscript(settled, agentMessageId, scriptTask.transcriptParts()),
                   agentMessageId,
                   budgetHit,
                 ))
@@ -476,25 +492,30 @@ export function createAgentRuntime(options: AgentRuntimeOptions) {
               } catch (error) {
                 failSave(error)
               }
-            } else if (lastCheckpoint && sessions.updateAssistantMessage && !saveFailed) {
-              const incomplete = interruptSavedScriptTask(lastCheckpoint)
-              if (incomplete) {
+            } else if (!saveFailed) {
+              let incomplete = lastCheckpoint && (interruptSavedScriptTask(lastCheckpoint) ?? lastCheckpoint)
+              if (modelInterruption && !input.signal?.aborted) {
+                const response = incomplete ?? { id: agentMessageId, role: 'assistant', parts: [] }
+                incomplete = {
+                  ...response,
+                  parts: [...clearRecoverableModelInterruption(response).parts, modelInterruptionPart(modelInterruption)],
+                }
+              }
+              if (incomplete && incomplete !== lastCheckpoint) {
                 try {
-                  const saved = await sessions.updateAssistantMessage(dramaId, userId, sessionId, incomplete)
-                  if (!saved) throw new Error('Agent checkpoint is no longer available')
+                  await persist([...requestTurn, incomplete])
                 } catch (error) {
                   failSave(error)
                 }
               }
             }
             if (saveFailed) output.enqueue(TRANSCRIPT_SAVE_ERROR)
-            else if (modelTimedOut()) output.enqueue(MODEL_TIMEOUT_CHUNK)
+            else if (modelInterruption && !input.signal?.aborted) output.enqueue({ type: 'error', errorText: modelInterruption })
             else if (checkpoint && input.signal?.aborted && !abortForwarded) output.enqueue({ type: 'abort' })
             else if (!interrupted && !signal.aborted) output.enqueue({ type: 'error', errorText: 'An error occurred.' })
           },
         })))
       } finally {
-        clearModelTimer()
         controller.abort()
         cameraPreview?.clear()
         assetImage?.clear()

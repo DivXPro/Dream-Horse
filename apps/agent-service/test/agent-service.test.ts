@@ -168,6 +168,85 @@ test('proxies remote providers, executes existing tools over HTTP and persists b
   expect(title.json().session.title).toBe('远程标题')
 })
 
+test.each([
+  'data-agent-model-timeout',
+  'data-agent-model-connection-interrupted',
+])('proxies a retry after %s and appends to the saved assistant reply', async (marker) => {
+  const session = await createSession()
+  const messagesUrl = `${drama}/agent/sessions/${session.id}/messages`
+  const user = userMessage(`resume-${session.id}-user`)
+  const assistantId = `resume-${session.id}-assistant`
+  const savedTool = {
+    type: 'tool-list_characters', state: 'output-available',
+    toolCallId: 'saved-characters', input: {}, output: { characters: [] },
+  }
+  expect((await system.inject({
+    method: 'PUT', url: messagesUrl, headers: alice,
+    payload: { messages: [user, { id: assistantId, role: 'assistant', parts: [
+      { type: 'step-start' }, savedTool, { type: marker, data: true },
+    ] }] },
+  })).statusCode).toBe(204)
+
+  const retry = () => system.inject({
+    method: 'POST', url: `${drama}/agent/chat`, headers: alice,
+    payload: { sessionId: session.id, messages: [user], retryModelTimeout: true },
+  })
+  const response = await retry()
+  expect(response.statusCode).toBe(200)
+  expect(response.body).toContain(`"messageId":"${assistantId}"`)
+  expect(response.body).toContain('远程回复')
+  expect(response.body).toContain('"type":"finish"')
+  expect(response.body).not.toContain('tool-input-available')
+  const { messages } = (await system.inject({ url: messagesUrl, headers: alice })).json()
+  expect(messages).toMatchObject([
+    user,
+    { id: assistantId, parts: expect.arrayContaining([
+      savedTool, expect.objectContaining({ type: 'text', text: '远程回复' }),
+    ]) },
+  ])
+  expect(JSON.stringify(messages)).not.toContain(marker)
+  expect((await retry()).statusCode).toBe(400)
+})
+
+test('keeps the remote chat stream open until ten model timeout retries are exhausted', async () => {
+  const session = await createSession()
+  let markStarted!: () => void
+  const started = new Promise<void>((resolve) => { markStarted = resolve })
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] })
+  const timeout = vi.spyOn(AbortSignal, 'timeout').mockImplementation((delay) => {
+    const controller = new AbortController()
+    setTimeout(() => controller.abort(new DOMException('Request timed out', 'TimeoutError')), delay)
+    return controller.signal
+  })
+  const stalledModel = vi.spyOn(model, 'doStream').mockImplementation(({ abortSignal }) => {
+    markStarted()
+    return new Promise((_, reject) => {
+      abortSignal!.addEventListener('abort', () => reject(abortSignal!.reason), { once: true })
+    })
+  })
+  try {
+    const user = userMessage('exhausted-retries-user')
+    const response = system.inject({
+      method: 'POST', url: `${drama}/agent/chat`, headers: alice,
+      payload: { sessionId: session.id, messages: [user] },
+    })
+    await Promise.race([started, response])
+    await vi.advanceTimersByTimeAsync(750_000)
+    expect(stalledModel).toHaveBeenCalledTimes(11)
+    expect((await response).body).toContain('"errorText":"AGENT_MODEL_TIMEOUT"')
+    const { messages } = (await system.inject({
+      url: `${drama}/agent/sessions/${session.id}/messages`, headers: alice,
+    })).json()
+    expect(messages).toMatchObject([user, {
+      role: 'assistant', parts: [{ type: 'data-agent-model-timeout', data: true }],
+    }])
+  } finally {
+    stalledModel.mockRestore()
+    timeout.mockRestore()
+    vi.useRealTimers()
+  }
+})
+
 test('uses the session model from the independent Agent registry', async () => {
   const modelSelection = { provider: 'remote-alternate', model: 'second-model' }
   const created = await system.inject({

@@ -419,7 +419,8 @@ export const en: typeof zhCN & Required<Pick<typeof zhCN, 'imageReferences'>> = 
     chat: {
       greeting: "I'm DreamHorse, your creative partner. We can flesh out stories together, refine characters, revise scenes and dialogue, and design storyboards and shots.",
       connectionError: 'Connection interrupted, please retry.',
-      modelTimeout: 'The model took too long to respond. Check the model service and try again.',
+      modelTimeout: 'The model timed out and the reply was interrupted. Retry continues from the completed steps.',
+      modelConnectionInterrupted: 'The connection to the model service was interrupted. Retry continues from the completed steps.',
       chooseModel: 'Choose model',
       modelUnavailable: 'This model is unavailable. Choose another model.',
       modelUpdateFailed: 'Could not save the model choice. Try again.',

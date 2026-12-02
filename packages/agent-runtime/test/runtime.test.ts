@@ -5,6 +5,7 @@ import type { CameraAgentCapability, CameraAgentCommand, ScriptTaskPart, ScriptT
 import { MockLanguageModelV3 } from 'ai/test'
 import { expect, test, vi } from 'vitest'
 import { createAgentRuntime, createHttpAgentApi } from '../src/index.js'
+import { createOpenAILlmProvider } from '../src/agent/llm/openai.js'
 import { createCameraPreviewTurn } from '../src/agent/tools/camera-preview.js'
 
 const png = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jZ1sAAAAASUVORK5CYII='
@@ -643,16 +644,40 @@ test.each(['completed', 'missing finish', 'step limit'] as const)('streams and p
   }
 })
 
-test.each(['response headers', 'the first token'] as const)('reports a timeout waiting for %s', async (waitingFor) => {
+test.each([
+  ['response headers', true],
+  ['the first token', true],
+  ['partial output', true],
+  ['response headers', false],
+  ['the first token', false],
+  ['partial output', false],
+] as const)('retries a timeout waiting for %s (recovers: %s)', async (waitingFor, recovers) => {
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
   const stop = new AbortController()
   let markStarted!: () => void
   const started = new Promise<void>((resolve) => { markStarted = resolve })
   const scope = { dramaId: 'drama-1', userId: 'user-1', sessionId: 'session-1' }
-  const sessions = { getMessages: vi.fn(async () => [] as UIMessage[]), putMessages: vi.fn(async () => true) }
+  const sessions = {
+    getMessages: vi.fn(async () => [] as UIMessage[]),
+    putMessages: vi.fn(async (_drama: string, _user: string, _session: string, _messages: UIMessage[]) => true),
+  }
+  let attempts = 0
+  let manuallyResuming = false
   const model = new MockLanguageModelV3({
     doStream: async ({ abortSignal }) => {
       markStarted()
+      attempts++
+      if (manuallyResuming || (recovers && attempts === 2)) {
+        return { stream: simulateReadableStream({ initialDelayInMs: null, chunkDelayInMs: null, chunks: [
+          { type: 'text-start', id: 'answer' },
+          { type: 'text-delta', id: 'answer', delta: 'Recovered.' },
+          { type: 'text-end', id: 'answer' },
+          { type: 'finish', finishReason: { unified: 'stop', raw: 'stop' }, usage: {
+            inputTokens: { total: 1, noCache: undefined, cacheRead: undefined, cacheWrite: undefined },
+            outputTokens: { total: 1, text: undefined, reasoning: undefined },
+          } },
+        ] }) }
+      }
       if (waitingFor === 'response headers') {
         return new Promise((_, reject) => {
           abortSignal!.addEventListener('abort', () => reject(abortSignal!.reason), { once: true })
@@ -661,6 +686,10 @@ test.each(['response headers', 'the first token'] as const)('reports a timeout w
       return {
         stream: new ReadableStream({
           start(output) {
+            if (waitingFor === 'partial output') {
+              output.enqueue({ type: 'text-start', id: 'partial' })
+              output.enqueue({ type: 'text-delta', id: 'partial', delta: 'Discarded attempt.' })
+            }
             abortSignal!.addEventListener('abort', () => output.error(abortSignal!.reason), { once: true })
           },
         }),
@@ -674,25 +703,306 @@ test.each(['response headers', 'the first token'] as const)('reports a timeout w
     }),
   })
   const chunks: UIMessageChunk[] = []
-  const turn = runtime.runChat({
+  const input = {
     scope,
     sessions,
     message: { id: 'user-message', role: 'user', parts: [{ type: 'text', text: 'Hi' }] },
-    locale: 'zh-CN',
+    locale: 'zh-CN' as const,
     listAssets: async () => [],
     agentApi: createHttpAgentApi(scope.dramaId, new URL('http://application.example'), async () => Response.json({ preferences: [] })),
     signal: stop.signal,
-  }, async (stream) => {
+  }
+  const consume = async (stream: ReadableStream<UIMessageChunk>) => {
     await stream.pipeTo(new WritableStream<UIMessageChunk>({
       write(chunk) { chunks.push(chunk) },
     }))
-  })
+  }
+  const turn = runtime.runChat(input, consume)
   try {
     await Promise.race([started, turn])
-    await vi.advanceTimersByTimeAsync(60_001)
-    expect(chunks.at(-1)).toEqual({ type: 'error', errorText: 'AGENT_MODEL_TIMEOUT' })
+    await vi.advanceTimersByTimeAsync(750_001)
+    expect(attempts).toBe(recovers ? 2 : 11)
     await turn
-    expect(sessions.putMessages).not.toHaveBeenCalled()
+    if (recovers) {
+      expect(chunks).toContainEqual({ type: 'text-delta', id: 'answer', delta: 'Recovered.' })
+      if (waitingFor === 'partial output') {
+        expect(chunks).toContainEqual({ type: 'custom', kind: 'dreamloom.model-response-retry' })
+      }
+      expect(chunks.at(-1)).toMatchObject({ type: 'finish' })
+      expect(sessions.putMessages).toHaveBeenCalledOnce()
+    } else {
+      expect(chunks.at(-1)).toEqual({ type: 'error', errorText: 'AGENT_MODEL_TIMEOUT' })
+      const interrupted = sessions.putMessages.mock.lastCall![3]
+      expect(interrupted).toMatchObject([
+        { id: 'user-message', role: 'user' },
+        { role: 'assistant', parts: [{ type: 'data-agent-model-timeout' }] },
+      ])
+      sessions.getMessages.mockResolvedValue(interrupted)
+      manuallyResuming = true
+      await runtime.runChat({ ...input, retryModelTimeout: true }, consume)
+      expect(chunks.at(-1)).toMatchObject({ type: 'finish' })
+      expect(sessions.putMessages.mock.lastCall?.[3][1]).toMatchObject({
+        id: interrupted[1]?.id,
+        parts: [{ type: 'step-start' }, expect.objectContaining({ type: 'text', text: 'Recovered.' })],
+      })
+    }
+    expect(JSON.stringify(sessions.putMessages.mock.lastCall?.[3])).not.toContain('Discarded attempt.')
+  } finally {
+    stop.abort()
+    vi.useRealTimers()
+    await turn
+  }
+})
+
+test.each([
+  { failure: 'fetch error', failedAttempts: 10, expected: 'finish' },
+  { failure: 'provider-side network timeout', failedAttempts: 1, expected: 'finish' },
+  { failure: 'socket reset', failedAttempts: 1, expected: 'finish' },
+  { failure: 'premature EOF', failedAttempts: 1, expected: 'finish' },
+  { failure: 'rate limit', failedAttempts: 1, expected: 'finish' },
+  { failure: 'unavailable model service', failedAttempts: 1, expected: 'finish' },
+  { failure: 'provider overload', failedAttempts: 1, expected: 'finish' },
+  { failure: 'invalid streaming request', failedAttempts: 1, expected: 'error' },
+  { failure: 'invalid API key', failedAttempts: 1, expected: 'error' },
+  { failure: 'stop during backoff', failedAttempts: 1, expected: 'abort' },
+])('handles $failure at the model transport', async ({ failure, failedAttempts, expected }) => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+  const stop = new AbortController()
+  const encoder = new TextEncoder()
+  const data = (delta: { content?: string }, finishReason: string | null = null) => encoder.encode(`data: ${JSON.stringify({
+    id: 'chat-reply', model: 'test-model', choices: [{ index: 0, delta, finish_reason: finishReason }],
+  })}\n\n`)
+  let markStarted!: () => void
+  const started = new Promise<void>((resolve) => { markStarted = resolve })
+  let attempts = 0
+  const modelProvider = createOpenAILlmProvider({
+    apiKey: 'test-key',
+    defaultModel: 'test-model',
+    fetch: async () => {
+      attempts++
+      markStarted()
+      if (attempts <= failedAttempts) {
+        if (failure === 'fetch error' || failure === 'stop during backoff') {
+          throw new TypeError('fetch failed', { cause: Object.assign(new Error('Connection reset'), { code: 'ECONNRESET' }) })
+        }
+        if (failure === 'provider-side network timeout') {
+          throw new DOMException('The provider connection timed out', 'TimeoutError')
+        }
+        if (failure === 'rate limit' || failure === 'unavailable model service' || failure === 'invalid API key') {
+          const status = failure === 'rate limit' ? 429 : failure === 'unavailable model service' ? 503 : 401
+          return Response.json({ error: { message: failure } }, {
+            status, ...(failure === 'rate limit' && { headers: { 'retry-after': '4' } }),
+          })
+        }
+        if (failure === 'provider overload' || failure === 'invalid streaming request') {
+          const code = failure === 'provider overload' ? 'overloaded_error' : 'invalid_request_error'
+          return new Response(`data: ${JSON.stringify({ error: { code, message: failure } })}\n\n`, {
+            headers: { 'content-type': 'text/event-stream' },
+          })
+        }
+        return new Response(new ReadableStream<Uint8Array>({
+          start(output) {
+            output.enqueue(data({ content: 'Discarded provider output' }))
+            if (failure === 'socket reset') {
+              setTimeout(() => output.error(new TypeError('terminated', {
+                cause: Object.assign(new Error('Socket closed'), { code: 'UND_ERR_SOCKET' }),
+              })), 20)
+            } else {
+              output.close()
+            }
+          },
+        }), { headers: { 'content-type': 'text/event-stream' } })
+      }
+      return new Response(new ReadableStream<Uint8Array>({
+        start(output) {
+          output.enqueue(data({ content: 'Recovered from the model transport.' }))
+          output.enqueue(data({}, 'stop'))
+          output.enqueue(encoder.encode('data: [DONE]\n\n'))
+          output.close()
+        },
+      }), { headers: { 'content-type': 'text/event-stream' } })
+    },
+  })
+  const scope = { dramaId: 'drama-1', userId: 'user-1', sessionId: 'session-1' }
+  const sessions = {
+    getMessages: async () => [] as UIMessage[],
+    putMessages: vi.fn(async (_drama: string, _user: string, _session: string, _messages: UIMessage[]) => true),
+  }
+  const chunks: UIMessageChunk[] = []
+  const runtime = createAgentRuntime({ providers: () => ({ providers: new Map() }) })
+  const turn = runtime.runChat({
+    scope, sessions, modelProvider, signal: stop.signal, locale: 'en', listAssets: async () => [],
+    message: { id: 'user-message', role: 'user', parts: [{ type: 'text', text: 'Hi' }] },
+    agentApi: createHttpAgentApi(scope.dramaId, new URL('http://application.example'), async () => Response.json({ preferences: [] })),
+  }, (stream) => stream.pipeTo(new WritableStream({
+    write(chunk) { chunks.push(chunk) },
+  })))
+  try {
+    await Promise.race([started, turn])
+    if (expected === 'abort') {
+      await vi.advanceTimersByTimeAsync(0)
+      expect(attempts).toBe(1)
+      stop.abort()
+    }
+    if (failure === 'rate limit') {
+      await vi.advanceTimersByTimeAsync(3_999)
+      expect(attempts).toBe(1)
+    }
+    await vi.advanceTimersByTimeAsync(120_000)
+    await turn
+    if (expected === 'finish') {
+      expect(attempts).toBe(failedAttempts + 1)
+      expect(chunks.at(-1)).toMatchObject({ type: 'finish' })
+      expect(sessions.putMessages.mock.lastCall?.[3][1]?.parts).toEqual([
+        { type: 'step-start' },
+        expect.objectContaining({ type: 'text', text: 'Recovered from the model transport.' }),
+      ])
+    } else {
+      expect(attempts).toBe(1)
+      expect(chunks.at(-1)).toMatchObject({ type: expected })
+      expect(chunks.filter(({ type }) => type === expected)).toHaveLength(1)
+      expect(sessions.putMessages).not.toHaveBeenCalled()
+    }
+  } finally {
+    stop.abort()
+    vi.useRealTimers()
+    await turn
+  }
+})
+
+test.each([
+  { recovery: 'automatic timeout retry', failure: 'timeout', automatic: true },
+  { recovery: 'manual resume after timeouts', failure: 'timeout', automatic: false },
+  { recovery: 'manual resume after connection failures', failure: 'connection', automatic: false },
+])('$recovery preserves the completed model steps and tool results', async ({ failure, automatic }) => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+  const stop = new AbortController()
+  let transcript: UIMessage[] = []
+  const sessions = {
+    getMessages: async () => transcript,
+    putMessages: async (_drama: string, _user: string, _session: string, messages: UIMessage[]) => {
+      transcript = messages
+      return true
+    },
+    updateAssistantMessage: async (_drama: string, _user: string, _session: string, message: UIMessage) => {
+      transcript = [...transcript.slice(0, -1), message]
+      return true
+    },
+  }
+  const usage = {
+    inputTokens: { total: 1, noCache: undefined, cacheRead: undefined, cacheWrite: undefined },
+    outputTokens: { total: 1, text: undefined, reasoning: undefined },
+  }
+  let steps = 0
+  let resumedPrompt = ''
+  let taskId: string | undefined
+  const recoveryStep = automatic ? 4 : 14
+  const interruptionCode = failure === 'timeout' ? 'AGENT_MODEL_TIMEOUT' : 'AGENT_MODEL_CONNECTION_INTERRUPTED'
+  const interruptionPart = failure === 'timeout' ? 'data-agent-model-timeout' : 'data-agent-model-connection-interrupted'
+  let markInterruptedStep!: () => void
+  const interruptedStep = new Promise<void>((resolve) => { markInterruptedStep = resolve })
+  const model = new MockLanguageModelV3({
+    doStream: async ({ prompt, abortSignal }) => {
+      steps++
+      if (steps === 1) {
+        return { stream: simulateReadableStream({ initialDelayInMs: null, chunkDelayInMs: null, chunks: [
+          { type: 'tool-call', toolCallId: 'task-start', toolName: 'manage_script_task', input: '{"action":"start","kind":"reorganize"}' },
+          { type: 'finish', finishReason: { unified: 'tool-calls', raw: 'tool_calls' }, usage },
+        ] }) }
+      }
+      if (steps === 2) {
+        return { stream: simulateReadableStream({ initialDelayInMs: null, chunkDelayInMs: null, chunks: [
+          { type: 'tool-call', toolCallId: 'completed-call', toolName: 'upsert_character', input: '{"name":"Alice"}' },
+          { type: 'finish', finishReason: { unified: 'tool-calls', raw: 'tool_calls' }, usage },
+        ] }) }
+      }
+      if (steps < recoveryStep) {
+        if (failure === 'connection' && steps % 2 === 0) {
+          throw new TypeError('fetch failed')
+        }
+        return { stream: new ReadableStream({
+          start(output) {
+            output.enqueue({ type: 'text-start', id: 'unfinished' })
+            output.enqueue({ type: 'text-delta', id: 'unfinished', delta: 'Unfinished text' })
+            output.enqueue({ type: 'tool-call', toolCallId: 'unfinished-call', toolName: 'upsert_character', input: '{"name":"Bob"}' })
+            abortSignal!.addEventListener('abort', () => output.error(abortSignal!.reason), { once: true })
+            if (failure === 'connection') {
+              setTimeout(() => output.error(new TypeError('terminated')), 20)
+            }
+            markInterruptedStep()
+          },
+        }) }
+      }
+      if (steps === recoveryStep) {
+        resumedPrompt = JSON.stringify(prompt)
+        return { stream: simulateReadableStream({ initialDelayInMs: null, chunkDelayInMs: null, chunks: [
+          { type: 'tool-call', toolCallId: 'task-finish', toolName: 'manage_script_task', input: JSON.stringify({ action: 'finish', taskId }) },
+          { type: 'finish', finishReason: { unified: 'tool-calls', raw: 'tool_calls' }, usage },
+        ] }) }
+      }
+      return { stream: simulateReadableStream({ initialDelayInMs: null, chunkDelayInMs: null, chunks: [
+        { type: 'text-start', id: 'answer' },
+        { type: 'text-delta', id: 'answer', delta: 'Complete.' },
+        { type: 'text-end', id: 'answer' },
+        { type: 'finish', finishReason: { unified: 'stop', raw: 'stop' }, usage },
+      ] }) }
+    },
+  })
+  const scope = { dramaId: 'drama-1', userId: 'user-1', sessionId: 'session-1' }
+  const runtime = createAgentRuntime({ providers: () => ({ providers: new Map() }) })
+  const writtenNames: string[] = []
+  const input = {
+    scope, sessions, locale: 'en' as const, listAssets: async () => [], signal: stop.signal,
+    modelProvider: { id: 'mock', capabilities: { models: ['mock'], toolCalling: true }, model: () => model },
+    message: { id: 'user-message', role: 'user', parts: [{ type: 'text', text: 'Build the cast' }] },
+    agentApi: createHttpAgentApi(scope.dramaId, new URL('http://application.example'), async (url, init) => {
+      if (String(url).endsWith('/characters')) return Response.json({ characters: [] })
+      if (String(url).includes('/characters/') && init?.method === 'PUT') {
+        writtenNames.push(JSON.parse(String(init.body)).name)
+        return new Response(null, { status: 204 })
+      }
+      return Response.json({ preferences: [] })
+    }),
+  }
+  const chunks: UIMessageChunk[] = []
+  const consume = (stream: ReadableStream<UIMessageChunk>) => stream.pipeTo(new WritableStream({
+    write(chunk) { chunks.push(chunk) },
+  }))
+  const turn = runtime.runChat(input, consume)
+  try {
+    await Promise.race([interruptedStep, turn])
+    const reply = transcript[1]!
+    const savedTask = reply.parts.find((part) => part.type === 'data-script-task') as ScriptTaskPart
+    taskId = savedTask.id
+    await vi.advanceTimersByTimeAsync(750_001)
+    await turn
+    if (!automatic) {
+      expect(steps).toBe(13)
+      expect(chunks.at(-1)).toEqual({ type: 'error', errorText: interruptionCode })
+      expect(transcript[1]?.parts.filter(({ type }) => type === interruptionPart)).toEqual([
+        { type: interruptionPart, data: true },
+      ])
+      expect(transcript[1]?.parts).toContainEqual(expect.objectContaining({
+        type: 'data-script-task', id: taskId, data: expect.objectContaining({ status: 'incomplete' }),
+      }))
+      await runtime.runChat({ ...input, retryModelTimeout: true }, consume)
+    }
+
+    expect(chunks.at(-1)).toMatchObject({ type: 'finish' })
+    expect(steps).toBe(recoveryStep + 1)
+    expect(writtenNames).toEqual(['Alice'])
+    expect(resumedPrompt).toContain('completed-call')
+    expect(resumedPrompt).toContain('Alice')
+    expect(resumedPrompt).not.toContain('Unfinished text')
+    expect(resumedPrompt).not.toContain('unfinished-call')
+    expect(transcript.map(({ id }) => id)).toEqual(['user-message', reply.id])
+    expect(transcript[1]?.parts).toContainEqual(expect.objectContaining({ toolCallId: 'completed-call' }))
+    expect(transcript[1]?.parts).toContainEqual(expect.objectContaining({ type: 'text', text: 'Complete.' }))
+    expect(JSON.stringify(transcript[1])).not.toContain('Unfinished text')
+    expect(JSON.stringify(transcript[1])).not.toContain(interruptionPart)
+    expect(transcript[1]?.parts.filter(({ type }) => type === 'data-script-task')).toEqual([
+      expect.objectContaining({ id: taskId, data: expect.objectContaining({ status: 'completed' }) }),
+    ])
   } finally {
     stop.abort()
     vi.useRealTimers()

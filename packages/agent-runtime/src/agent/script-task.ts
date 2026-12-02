@@ -3,6 +3,8 @@ import {
   emptyScriptTaskCounts,
   isScriptTaskActivity,
   isScriptTaskRead,
+  parseScriptTaskPart,
+  parseScriptTaskToolPart,
   scriptTaskEpisodeLabelSchema,
   scriptTaskKindSchema,
 } from '@dreamloom/script-core'
@@ -21,6 +23,12 @@ const inputSchema = z.object({
   episodeLabel: scriptTaskEpisodeLabelSchema.optional(),
   sourceAttachmentIds: z.array(z.string().min(1)).min(1).optional(),
   taskId: z.string().min(1).optional(),
+})
+const attachmentProgressSchema = z.object({
+  attachmentId: z.string(),
+  range: z.object({ end: z.number() }).optional(),
+  totalChars: z.number().optional(),
+  failedPages: z.array(z.number()).optional(),
 })
 
 type TaskData = ScriptTaskPart['data']
@@ -64,15 +72,46 @@ function countResult(counts: ScriptTaskCounts, name: ScriptTaskActivity, result:
   }
 }
 
-export function createScriptTaskTurn(locale: AgentLocale, attachedSourceIds: readonly string[] = []): ScriptTaskTurn {
-  let task: { id: string; startToolCallId: string; kind: TaskData['kind']; episodeLabel?: string } | undefined
+export function createScriptTaskTurn(
+  locale: AgentLocale,
+  attachedSourceIds: readonly string[] = [],
+  savedParts: UIMessage['parts'] = [],
+): ScriptTaskTurn {
+  const savedTask = savedParts.map(parseScriptTaskPart).find((part) => part !== undefined)
+  let task: { id: string; startToolCallId: string; kind: TaskData['kind']; episodeLabel?: string } | undefined = savedTask && {
+    id: savedTask.id,
+    startToolCallId: savedTask.data.startToolCallId,
+    kind: savedTask.data.kind,
+    ...(savedTask.data.episodeLabel ? { episodeLabel: savedTask.data.episodeLabel } : {}),
+  }
   let finishToolCallId: string | undefined
-  let finishReceived = false
-  let status: TaskData['status'] | undefined
+  let status: TaskData['status'] | undefined = savedTask?.data.status === 'incomplete' ? 'running' : savedTask?.data.status
+  let finishReceived = status === 'completed' || status === 'completed_with_errors'
   const active = new Map<string, ScriptTaskActivity>()
   const links = new Map<string, ScriptTaskToolPart>()
-  const counts = emptyScriptTaskCounts()
+  const counts = savedTask ? { ...savedTask.data.counts } : emptyScriptTaskCounts()
   const attachmentReads = new Map<string, AttachmentReadProgress>()
+  for (const part of savedParts) {
+    const link = parseScriptTaskToolPart(part)
+    if (link && link.data.taskId === task?.id) links.set(link.id, link)
+    if (task?.kind !== 'import') continue
+    if (part.type === 'tool-manage_script_task' && part.toolCallId === task.startToolCallId) {
+      const input = inputSchema.safeParse(part.input)
+      for (const id of (input.success ? input.data.sourceAttachmentIds : undefined) ?? attachedSourceIds) {
+        attachmentReads.set(id, { offset: 0 })
+      }
+    }
+    if (part.type === 'tool-read_attachment' && part.state === 'output-available' && links.has(part.toolCallId)) {
+      const result = attachmentProgressSchema.safeParse(part.output)
+      if (!result.success) continue
+      const { attachmentId, range, totalChars, failedPages } = result.data
+      const progress = attachmentReads.get(attachmentId) ?? { offset: 0 }
+      if (range) progress.offset = range.end
+      if (totalChars !== undefined) progress.totalChars = totalChars
+      if (failedPages !== undefined) progress.failedPages = failedPages
+      attachmentReads.set(attachmentId, progress)
+    }
+  }
 
   function unfinishedAttachments(): string[] {
     return Array.from(attachmentReads, ([id, { offset, totalChars, failedPages }]) => {
@@ -113,7 +152,7 @@ export function createScriptTaskTurn(locale: AgentLocale, attachedSourceIds: rea
         }
         return { taskId: task.id }
       }
-      if (!task || task.id !== input.taskId || finishToolCallId) {
+      if (!task || task.id !== input.taskId || finishToolCallId || finishReceived) {
         throw new ScriptCommandError('No open script task matches this task ID.')
       }
       const unfinished = unfinishedAttachments()
@@ -220,10 +259,15 @@ export function attachScriptTaskToTranscript(messages: UIMessage[], responseId: 
   if (!task) return messages
   return messages.map((message) => {
     if (message.id !== responseId || message.role !== 'assistant') return message
-    const start = message.parts.findIndex((part) => 'toolCallId' in part && part.toolCallId === task.data.startToolCallId)
+    const replacedIds = new Set(taskParts.map(({ id }) => id))
+    const parts = message.parts.filter((part) =>
+      (part.type !== 'data-script-task' && part.type !== 'data-script-task-tool') ||
+      !('id' in part && typeof part.id === 'string' && replacedIds.has(part.id)),
+    )
+    const start = parts.findIndex((part) => 'toolCallId' in part && part.toolCallId === task.data.startToolCallId)
     return {
       ...message,
-      parts: [...message.parts.slice(0, start + 1), ...taskParts, ...message.parts.slice(start + 1)],
+      parts: [...parts.slice(0, start + 1), ...taskParts, ...parts.slice(start + 1)],
     }
   })
 }

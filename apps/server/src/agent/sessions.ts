@@ -195,10 +195,14 @@ export class AgentSessionsStore {
    * Returns false when the session does not exist in the given scope.
    */
   async putMessages(dramaId: string, userId: string, sessionId: string, messages: UIMessage[], version?: number): Promise<boolean> {
+    return (await this.replaceTranscript(dramaId, userId, sessionId, messages, version)) !== undefined
+  }
+
+  async replaceTranscript(dramaId: string, userId: string, sessionId: string, messages: UIMessage[], version?: number): Promise<number | undefined> {
     const scope = this.sessionScope(dramaId, userId, sessionId)
     for (;;) {
       const session = await this.getRow(dramaId, userId, sessionId)
-      if (!session || (version !== undefined && session.updatedAt !== version)) return false
+      if (!session || (version !== undefined && session.updatedAt !== version)) return undefined
       const now = Math.max(this.now(), session.updatedAt + 1)
       const updateVersion = this.db.update(agentSessions).set({ updatedAt: now })
         .where(and(scope, eq(agentSessions.updatedAt, session.updatedAt)))
@@ -219,7 +223,8 @@ export class AgentSessionsStore {
           this.db.update(agentSessions).set({ title: deriveTitle(messages) }).where(and(scope, eq(agentSessions.title, ''))),
         ] : []),
       ])
-      if (saved || version !== undefined) return saved
+      if (saved) return now
+      if (version !== undefined) return undefined
     }
   }
 
