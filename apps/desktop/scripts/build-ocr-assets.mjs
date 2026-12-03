@@ -29,7 +29,7 @@ import { fileURLToPath } from 'node:url'
 export const OCR_LANGUAGES = ['eng', 'chi_sim']
 
 /** 默认发布仓库;与 server 的 DEFAULT_OCR_MANIFEST_URL 保持同源。 */
-const DEFAULT_RELEASE_BASE = 'https://github.com/DivXPro/Dream-Loom/releases/download'
+const DEFAULT_RELEASE_BASE = 'https://github.com/DivXPro/Dream-Horse/releases/download'
 const DEFAULT_VERSION = '1'
 
 /** 系统提供的库不随包复制,避免把 OS 私有/签名组件打进归档。 */

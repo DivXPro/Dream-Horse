@@ -4,6 +4,7 @@ import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync 
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, test, vi } from 'vitest'
+import { ocrConfigFromEnv } from '@dreamloom/agent-runtime/agent/attachments/ocr/config'
 import { OcrManager } from '@dreamloom/agent-runtime/agent/attachments/ocr/manager'
 import type { OcrConfig } from '@dreamloom/agent-runtime/agent/attachments/ocr/types'
 import { extractPdfText } from '@dreamloom/agent-runtime/agent/attachments/pdf'
@@ -47,6 +48,13 @@ function seedCachedInstall(
   )
   return installDir
 }
+
+test('uses the public OCR manifest for on-demand installation by default', () => {
+  const config = ocrConfigFromEnv({ OCR_AUTO_INSTALL: '1' }, '/data')
+  expect(config.manifestUrl).toBe(
+    'https://github.com/DivXPro/Dream-Horse/releases/download/ocr-runtime-v1/manifest.json',
+  )
+})
 
 test('throws OCR_ENGINE_UNAVAILABLE when nothing is available', async () => {
   const manager = new OcrManager(baseConfig({ pathValue: '/nonexistent', discoveryCandidates: [] }))

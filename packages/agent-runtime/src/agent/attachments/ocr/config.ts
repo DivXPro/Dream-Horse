@@ -3,7 +3,7 @@ import type { OcrConfig } from './types.js'
 
 /** OCR 运行时资产的默认清单地址(GitHub Releases 固定 tag)。 */
 export const DEFAULT_OCR_MANIFEST_URL =
-  'https://github.com/DivXPro/Dream-Loom/releases/download/ocr-runtime-v1/manifest.json'
+  'https://github.com/DivXPro/Dream-Horse/releases/download/ocr-runtime-v1/manifest.json'
 
 /** Integer > 0 only; anything else (missing, garbage, Infinity, 0) → fallback. */
 function positiveInt(value: string | undefined, fallback: number): number {

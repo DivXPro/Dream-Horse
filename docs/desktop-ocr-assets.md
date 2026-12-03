@@ -25,7 +25,7 @@ CI 工作流:`/.github/workflows/ocr-assets.yml`;构建脚本:
 `packages/agent-runtime/src/agent/attachments/ocr/config.ts` 的 `DEFAULT_OCR_MANIFEST_URL`:
 
 ```
-https://github.com/DivXPro/Dream-Loom/releases/download/ocr-runtime-v1/manifest.json
+https://github.com/DivXPro/Dream-Horse/releases/download/ocr-runtime-v1/manifest.json
 ```
 
 可经 `OCR_MANIFEST_URL` 覆盖(本地联调或灰度)。清单格式:
@@ -35,7 +35,7 @@ https://github.com/DivXPro/Dream-Loom/releases/download/ocr-runtime-v1/manifest.
   "version": "1",
   "assets": {
     "win32-x64": {
-      "url": "https://github.com/DivXPro/Dream-Loom/releases/download/ocr-runtime-v1/tesseract-win32-x64.zip",
+      "url": "https://github.com/DivXPro/Dream-Horse/releases/download/ocr-runtime-v1/tesseract-win32-x64.zip",
       "sha256": "<64 hex>",
       "format": "zip",
       "bin": "tesseract.exe",
@@ -51,7 +51,7 @@ https://github.com/DivXPro/Dream-Loom/releases/download/ocr-runtime-v1/manifest.
 
 - **Release tag = `ocr-runtime-v<version>`**,清单里的 `version` 与之相同。
 - 资产 `url` 一律是 `<发布目录>/<文件名>`,发布目录即
-  `https://github.com/DivXPro/Dream-Loom/releases/download/ocr-runtime-v<version>`。
+  `https://github.com/DivXPro/Dream-Horse/releases/download/ocr-runtime-v<version>`。
 - provisioner 先精确匹配 `<platform>-<arch>`(`win32-x64`),再退回纯平台名;
   macOS 没有对应条目,因此返回「无可用资产」。
 - `bin` / `libDir` / `tessdataDir` 都是**解压目录内的相对路径**。
@@ -100,16 +100,17 @@ cd apps/desktop && npx vitest run test/ocr-assets.test.ts
 - 矩阵只有 `windows-latest`(x64)。
 - **push tag `ocr-runtime-*`**:build job 成功后,release job 下载 artifact、
   生成 `manifest.json`、校验 `win32-x64` 存在,再用
-  `softprops/action-gh-release@v2` 创建/更新 `ocr-runtime-v<version>`
-  Release(归档 + `manifest.json`)。version 从 tag 推导
-  (`ocr-runtime-v1` → `1`)。
+  `softprops/action-gh-release@v2` 在公开下载仓库创建/更新
+  `ocr-runtime-v<version>` 预发布 Release(归档 + `manifest.json`)。
+  预发布且不标记 latest,避免抢走桌面版最新版本；version 从 tag 推导
+  (`ocr-runtime-v1` → `1`)。发布使用 `DREAMHORSE_RELEASE_TOKEN`。
 - **workflow_dispatch**:只构建并上传 Actions artifacts,**不发布**
   Release,用于验证构建或排查平台问题。
 
 发布后验证:
 
 ```bash
-curl -fsSL https://github.com/DivXPro/Dream-Loom/releases/download/ocr-runtime-v1/manifest.json
+curl -fsSL https://github.com/DivXPro/Dream-Horse/releases/download/ocr-runtime-v1/manifest.json
 ```
 
 ## 升级资产版本
@@ -124,7 +125,7 @@ curl -fsSL https://github.com/DivXPro/Dream-Loom/releases/download/ocr-runtime-v
    `version` 与资产 URL 都指向 v2。
 2. 把 `packages/agent-runtime/src/agent/attachments/ocr/config.ts` 的
    `DEFAULT_OCR_MANIFEST_URL` 改为:
-   `https://github.com/DivXPro/Dream-Loom/releases/download/ocr-runtime-v2/manifest.json`
+   `https://github.com/DivXPro/Dream-Horse/releases/download/ocr-runtime-v2/manifest.json`
 3. 同时把 `ocrConfigFromEnv` 里 `OCR_ASSET_VERSION` 的默认值从 `'1'`
    提升到 `'2'`(本地联调也可用同名 env 覆盖)。这样旧机器上
    `<cacheDir>/tesseract/1/...` 的缓存不会被继续命中,新包会落到
