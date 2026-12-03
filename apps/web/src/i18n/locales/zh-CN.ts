@@ -1279,6 +1279,7 @@ const zhCNMessages = {
       overBudget: '超出上限',
       untimed: '待定时长',
       scrub: '场内时间位置',
+      zoom: '胶片轴缩放',
       reorder: '调整{{name}}顺序',
       insertion: '插入为第 {{index}} 卷',
       moved: '{{name}}已移到第 {{index}} 卷',

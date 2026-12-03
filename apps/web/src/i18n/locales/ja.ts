@@ -1282,6 +1282,7 @@ export const ja: typeof zhCN = {
       overBudget: '長さの上限を超えています',
       untimed: '長さ未設定',
       scrub: 'シーンの時間位置',
+      zoom: 'フィルムストリップのズーム',
       reorder: '{{name}}を並べ替える',
       insertion: '{{index}} 番目に挿入',
       moved: '{{name}}を {{index}} 番目に移動しました',

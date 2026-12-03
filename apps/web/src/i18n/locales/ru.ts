@@ -1286,6 +1286,7 @@ export const ru: typeof zhCN = {
       overBudget: 'Превышен лимит длительности',
       untimed: 'Длительность не задана',
       scrub: 'Позиция на шкале времени сцены',
+      zoom: 'Масштаб киноленты',
       reorder: 'Переместить «{{name}}»',
       insertion: 'Вставить на позицию {{index}}',
       moved: '«{{name}}» перемещено на позицию {{index}}',

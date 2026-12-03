@@ -1294,6 +1294,7 @@ export const fr: typeof zhCN = {
       overBudget: 'Durée maximale dépassée',
       untimed: 'Durée à définir',
       scrub: 'Position dans la scène',
+      zoom: 'Zoom de la pellicule',
       reorder: 'Déplacer {{name}}',
       insertion: 'Insérer à la position {{index}}',
       moved: '{{name}} a été déplacé à la position {{index}}',

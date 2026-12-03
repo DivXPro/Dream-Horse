@@ -1296,6 +1296,7 @@ export const en: typeof zhCN & Required<Pick<typeof zhCN, 'imageReferences'>> = 
       overBudget: 'Over the duration limit',
       untimed: 'No duration yet',
       scrub: 'Scene time position',
+      zoom: 'Filmstrip zoom',
       reorder: 'Reorder {{name}}',
       insertion: 'Insert at position {{index}}',
       moved: '{{name}} moved to position {{index}}',

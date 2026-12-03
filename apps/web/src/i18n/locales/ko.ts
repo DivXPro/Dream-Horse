@@ -1294,6 +1294,7 @@ export const ko: typeof zhCN = {
       overBudget: '길이 한도 초과',
       untimed: '길이 미설정',
       scrub: '장면의 시간 위치',
+      zoom: '필름스트립 확대/축소',
       reorder: '{{name}} 순서 변경',
       insertion: '{{index}}번째에 삽입',
       moved: '{{name}}을(를) {{index}}번째로 이동했습니다',

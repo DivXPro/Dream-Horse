@@ -13,7 +13,7 @@ import {
   type DragOverEvent,
 } from '@dnd-kit/core'
 import { ContextMenu } from '@base-ui/react/context-menu'
-import { ArrowArcLeft, ArrowArcRight, DotsSixVertical, FilmStrip, Pause, Play, Plus, Warning, X } from '@phosphor-icons/react'
+import { ArrowArcLeft, ArrowArcRight, DotsSixVertical, FilmStrip, MagnifyingGlass, Pause, Play, Plus, Warning, X } from '@phosphor-icons/react'
 import { useTranslation } from '@/i18n'
 import { cn } from '@/lib/utils'
 import './roll-timeline.css'
@@ -46,6 +46,9 @@ type PlayerGesture =
 const PLAYER_MIN_WIDTH = 260
 const PLAYER_MIN_HEIGHT = 178
 const PLAYER_VIEWPORT_GAP = 8
+const DEFAULT_ZOOM_PERCENT = 100
+const MIN_ZOOM_PERCENT = 50
+const MAX_ZOOM_PERCENT = 200
 
 function clamp(value: number, min: number, max: number) {
   return Math.min(Math.max(value, min), Math.max(min, max))
@@ -441,7 +444,9 @@ export function RollTimeline({
   const ruler = useRef<HTMLDivElement>(null)
   const video = useRef<HTMLVideoElement>(null)
   const handleDrag = useRef<{ pointerId: number; offsetX: number } | null>(null)
+  const zoomScrollLeft = useRef<number | undefined>(undefined)
   const [viewportWidth, setViewportWidth] = useState(0)
+  const [zoomPercent, setZoomPercent] = useState(DEFAULT_ZOOM_PERCENT)
   const [head, setHead] = useState<Playhead>()
   const [playing, setPlaying] = useState(false)
   const [playerOpen, setPlayerOpen] = useState(false)
@@ -488,10 +493,33 @@ export function RollTimeline({
   useLayoutEffect(() => { position.current = currentMs }, [currentMs])
   const shortestMs = timed.reduce((shortest, clip) => Math.min(shortest, clip.durationMs), Infinity)
   const fitScale = Math.min(64, Math.max(36, viewportWidth / Math.max(totalMs / 1000 + 3, 10)))
-  const pxPerSec = Math.max(fitScale, 124000 / Math.max(100, shortestMs))
+  const zoom = zoomPercent / DEFAULT_ZOOM_PERCENT
+  const pxPerSec = Math.max(fitScale, 124000 / Math.max(100, shortestMs)) * zoom
   const toPixels = (ms: number) => ms * pxPerSec / 1000
   const rulerSeconds = Math.ceil(Math.max(totalMs / 1000 + 2, viewportWidth / pxPerSec))
   const rulerStep = Math.max(1, Math.floor(120 / pxPerSec), Math.ceil(rulerSeconds / 600))
+  const zoomProgress = (zoomPercent - MIN_ZOOM_PERCENT) / (MAX_ZOOM_PERCENT - MIN_ZOOM_PERCENT) * 100
+  const resetZoomLabel = t('production.editor.zoomToPercent', { percent: DEFAULT_ZOOM_PERCENT })
+
+  const changeZoom = (requestedPercent: number) => {
+    const nextPercent = clamp(requestedPercent, MIN_ZOOM_PERCENT, MAX_ZOOM_PERCENT)
+    if (nextPercent === zoomPercent) return
+    const element = scroller.current
+    if (element && totalMs > 0) {
+      const { clientWidth, scrollLeft } = element
+      const playheadOffset = toPixels(currentMs) - scrollLeft
+      const anchorOffset = playheadOffset >= 0 && playheadOffset < clientWidth ? playheadOffset : clientWidth / 2
+      zoomScrollLeft.current = Math.max(0, (scrollLeft + anchorOffset) * nextPercent / zoomPercent - anchorOffset)
+    }
+    setZoomPercent(nextPercent)
+  }
+
+  useLayoutEffect(() => {
+    if (scroller.current && zoomScrollLeft.current !== undefined) {
+      scroller.current.scrollLeft = zoomScrollLeft.current
+    }
+    zoomScrollLeft.current = undefined
+  }, [zoomPercent])
 
   useLayoutEffect(() => {
     if (!playerOpen || playerFrame) return
@@ -647,7 +675,7 @@ export function RollTimeline({
     <TimelineCard
       key={clip.id}
       clip={clip}
-      width={clip.durationMs ? toPixels(clip.durationMs) : 154}
+      width={clip.durationMs ? toPixels(clip.durationMs) : 154 * zoom}
       active={clip.id === activeId}
       sortable={clips.length > 1}
       insertion={draggedId && placement?.targetId === clip.id ? currentPlacement(draggedId, placement) : undefined}
@@ -669,31 +697,55 @@ export function RollTimeline({
   return (
     <section ref={timeline} aria-label={t('production.roll.strip')} data-testid="roll-strip" className="roll-timeline shrink-0">
       <span role="status" className="sr-only">{moveAnnouncement}</span>
-      <div className="roll-timeline-toolbar">
-        <div className="flex min-w-0 items-center gap-1">
-          <button type="button" data-testid="production-add-roll" className="roll-timeline-icon"
-            aria-label={t('production.roll.add')} title={t('production.roll.add')} onClick={onAdd}>
-            <Plus className="size-4" aria-hidden="true" />
-          </button>
-          <button type="button" disabled={!canUndo} className="roll-timeline-icon"
-            aria-label={t('production.editor.undo')} title={t('production.editor.undo')} onClick={onUndo}>
-            <ArrowArcLeft className="size-4" aria-hidden="true" />
-          </button>
-          <button type="button" disabled={!canRedo} className="roll-timeline-icon"
-            aria-label={t('production.editor.redo')} title={t('production.editor.redo')} onClick={onRedo}>
-            <ArrowArcRight className="size-4" aria-hidden="true" />
-          </button>
-          <button type="button" disabled={totalMs === 0} className="roll-timeline-icon"
-            data-testid="roll-timeline-play"
-            aria-label={t(playing ? 'production.roll.pause' : 'production.roll.play')}
-            title={t(playing ? 'production.roll.pause' : 'production.roll.play')}
-            onClick={togglePlayback}>
-            {playing ? <Pause className="size-4" weight="fill" /> : <Play className="size-4" weight="fill" />}
-          </button>
+      <div className="roll-timeline-toolbar-container">
+        <div className="roll-timeline-toolbar">
+          <div className="roll-timeline-actions flex min-w-0 items-center gap-1">
+            <button type="button" data-testid="production-add-roll" className="roll-timeline-icon"
+              aria-label={t('production.roll.add')} title={t('production.roll.add')} onClick={onAdd}>
+              <Plus className="size-4" aria-hidden="true" />
+            </button>
+            <button type="button" disabled={!canUndo} className="roll-timeline-icon"
+              aria-label={t('production.editor.undo')} title={t('production.editor.undo')} onClick={onUndo}>
+              <ArrowArcLeft className="size-4" aria-hidden="true" />
+            </button>
+            <button type="button" disabled={!canRedo} className="roll-timeline-icon"
+              aria-label={t('production.editor.redo')} title={t('production.editor.redo')} onClick={onRedo}>
+              <ArrowArcRight className="size-4" aria-hidden="true" />
+            </button>
+            <button type="button" disabled={totalMs === 0} className="roll-timeline-icon"
+              data-testid="roll-timeline-play"
+              aria-label={t(playing ? 'production.roll.pause' : 'production.roll.play')}
+              title={t(playing ? 'production.roll.pause' : 'production.roll.play')}
+              onClick={togglePlayback}>
+              {playing ? <Pause className="size-4" weight="fill" /> : <Play className="size-4" weight="fill" />}
+            </button>
+          </div>
+          <output className="roll-timeline-clock" data-testid="roll-timeline-time">
+            <strong>{timecode(currentMs)}</strong><span aria-hidden="true"> / </span>{timecode(totalMs)}
+          </output>
+          {hasClips && (
+            <div className="roll-timeline-zoom">
+              <MagnifyingGlass className="size-3.5 shrink-0" aria-hidden="true" />
+              <input
+                className="roll-timeline-zoom-slider"
+                type="range"
+                min={MIN_ZOOM_PERCENT}
+                max={MAX_ZOOM_PERCENT}
+                step={1}
+                value={zoomPercent}
+                aria-label={t('production.roll.zoom')}
+                aria-valuetext={`${zoomPercent}%`}
+                style={{ '--roll-zoom-progress': `${zoomProgress}%` } as CSSProperties}
+                onChange={(event) => changeZoom(event.currentTarget.valueAsNumber)}
+              />
+              <button type="button" className="roll-timeline-icon roll-timeline-zoom-value"
+                aria-label={`${zoomPercent}% · ${resetZoomLabel}`} title={resetZoomLabel}
+                onClick={() => changeZoom(DEFAULT_ZOOM_PERCENT)}>
+                {zoomPercent}%
+              </button>
+            </div>
+          )}
         </div>
-        <output className="roll-timeline-clock" data-testid="roll-timeline-time">
-          <strong>{timecode(currentMs)}</strong><span aria-hidden="true"> / </span>{timecode(totalMs)}
-        </output>
       </div>
       {hasClips && (
         <DndContext

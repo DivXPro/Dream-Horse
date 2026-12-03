@@ -1381,6 +1381,56 @@ describe('ProductionView 场次导航与泳道', () => {
     expect(screen.queryByTestId(`roll-delete-video-${roll.id}`)).not.toBeInTheDocument()
   })
 
+  test('胶片轴滑轨缩放同步调整胶片与刻度，保留播放位置及胶片顺序', async () => {
+    const { session, entityStore } = makeWorld()
+    const rollA = addRoll(session, { sceneId: 'scene_001', order: 0 })
+    const rollB = addRoll(session, { sceneId: 'scene_001', order: 1 })
+    const untimed = addRoll(session, { sceneId: 'scene_001', order: 2 })
+    upsertProductionShot(session, { rollId: rollA.id, durationMs: 5000 })
+    upsertProductionShot(session, { rollId: rollB.id, durationMs: 8000 })
+    renderView(session, entityStore)
+
+    const cardA = await screen.findByTestId(`roll-card-${rollA.id}`)
+    const cardB = screen.getByTestId(`roll-card-${rollB.id}`)
+    const untimedCard = screen.getByTestId(`roll-card-${untimed.id}`)
+    const initialWidth = Number.parseFloat(cardA.style.width)
+    const initialUntimedWidth = Number.parseFloat(untimedCard.style.width)
+    const strip = within(screen.getByTestId('roll-strip'))
+    const ruler = strip.getByRole('slider', { name: '场内时间位置' })
+    const scroller = ruler.parentElement!.parentElement!
+    const playhead = strip.getByTestId('roll-playhead-handle').parentElement!
+    const zoomSlider = strip.getByRole('slider', { name: '胶片轴缩放' })
+    Object.defineProperty(scroller, 'clientWidth', { value: 240 })
+    vi.spyOn(ruler, 'getBoundingClientRect').mockImplementation(() => new DOMRect(-scroller.scrollLeft))
+    const scrubAt = (offset: number) => fireEvent.click(ruler, { clientX: offset - scroller.scrollLeft })
+
+    scrubAt(initialWidth * 0.4)
+    expect(ruler).toHaveAttribute('aria-valuenow', '2000')
+    const initialPlayhead = Number.parseFloat(playhead.style.left)
+    const initialClock = strip.getByTestId('roll-timeline-time').textContent
+
+    fireEvent.change(zoomSlider, { target: { value: '137' } })
+    expect(zoomSlider).toHaveAttribute('aria-valuetext', '137%')
+    expect(Number.parseFloat(cardA.style.width)).toBeCloseTo(initialWidth * 1.37)
+    expect(Number.parseFloat(untimedCard.style.width)).toBeCloseTo(initialUntimedWidth * 1.37)
+    expect(Number.parseFloat(playhead.style.left) - scroller.scrollLeft).toBeCloseTo(initialPlayhead)
+    expect(strip.getByTestId('roll-timeline-time').textContent).toBe(initialClock)
+    expect(cardB).toHaveAttribute('data-start-ms', '5000')
+    expect(cardB).toHaveAttribute('data-end-ms', '13000')
+    expect(session.getProductionRollsByScene(rollA.sceneId).map(({ id }) => id))
+      .toEqual([rollA.id, rollB.id, untimed.id])
+    expect(strip.getByRole('button', { name: '撤销' })).toBeDisabled()
+
+    scrubAt(Number.parseFloat(cardA.style.width) * 0.6)
+    expect(ruler).toHaveAttribute('aria-valuenow', '3000')
+    fireEvent.change(zoomSlider, { target: { value: '73' } })
+    expect(Number.parseFloat(cardA.style.width)).toBeCloseTo(initialWidth * 0.73)
+    fireEvent.click(strip.getByRole('button', { name: /缩放到 100%/ }))
+    expect(zoomSlider).toHaveValue('100')
+    expect(Number.parseFloat(cardA.style.width)).toBeCloseTo(initialWidth)
+    expect(ruler).toHaveAttribute('aria-valuenow', '3000')
+  })
+
   test('拖动顶部指针定位，播放从定位处推进，暂停时保留时间', async () => {
     const { session, entityStore } = makeWorld()
     const roll = addRoll(session, { sceneId: 'scene_001' })
