@@ -4,8 +4,8 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { simulateReadableStream } from 'ai'
 import { MockLanguageModelV3 } from 'ai/test'
-import { attachPersistence, createDramaSession, createEpisode, createHttpDramaStore, restoreDrama, snapshotRowFromSession } from '@dreamloom/script-core'
-import type { Character, EpisodeId, ProductionRoll, ProductionShot } from '@dreamloom/script-core'
+import { attachPersistence, createDramaSession, createEpisode, createHttpDramaStore, createId, restoreDrama, snapshotRowFromSession } from '@dreamloom/script-core'
+import type { Character, EpisodeId, ProductionRoll, ProductionShot, Shot } from '@dreamloom/script-core'
 import type { FastifyInstance } from 'fastify'
 import { afterAll, beforeAll } from 'vitest'
 import { buildServer } from '../src/server.js'
@@ -178,6 +178,46 @@ describe('server script tools in chat', () => {
     await expect(execute('create_production_shots', {
       rollId: inserted.rollId, shots: [{ description: '雾笼罩码头', durationMs: 15000 }],
     })).resolves.toEqual({ shotIds: [shots[0]!.id] })
+  })
+
+  test('persists sketches selected by the Agent so the browser can sync them', async () => {
+    const dramaId = 'import-production-sketches'
+    await registerTestDramas(app, [dramaId])
+    const store = scriptStore(dramaId)
+    const draft = createDramaSession({ dramaId, episodes: {} })
+    const episodeId = createEpisode(draft, { title: '第一集' })
+    const heading = draft.getEpisodeBlocks(episodeId)[0]
+    if (heading?.type !== 'sceneHeading') throw new Error('missing initial scene')
+    const { sceneId } = heading
+    const otherRoll = draft.addProductionRoll(sceneId)!
+    const roll = draft.addProductionRoll(sceneId)!
+    const [target] = draft.getProductionShotsByRoll(roll.id)
+    const sourceShotId = createId('shot') as Shot['id']
+    draft.upsertShot({ id: sourceShotId, episodeId, sceneId, order: 0, description: '雾笼罩码头',
+      assetId: 'asset_dock', createdAt: 1 })
+    await store.writeSnapshot(snapshotRowFromSession(draft))
+    const browser = await restoreDrama(store, dramaId)
+
+    const agentApi = createInjectAgentApi(app, dramaId)
+    const executeScript = createScriptRunner()({
+      dramaId, agentApi, locale: 'zh-CN', agentMessageId: 'import-sketches',
+      onHistoryError: (error) => { throw error },
+    })
+    const tools = buildAgentTools({ agentApi, executeScript, locale: 'zh-CN', listAssets: async () => [] })
+    const tool = tools.import_production_sketches!
+    expect(tool.metadata).toEqual({ impact: 'write', resource: 'production-roll' })
+    await expect(tool.execute!({
+      rollId: roll.id,
+      sketches: [{ sourceShotId, productionShotId: target!.id }],
+    }, { toolCallId: 'import-sketches', messages: [], context: {} })).resolves.toEqual({
+      rollId: roll.id, shotIds: [target!.id],
+    })
+
+    browser.importBatch((await store.readUpdates(dramaId)).map(({ bytes }) => bytes))
+    expect(browser.getProductionShotsByRoll(roll.id)).toMatchObject([
+      { id: target!.id, text: '雾笼罩码头', sourceShotId, imageAssetId: 'asset_dock', sketchSource: { kind: 'storyboard' } },
+    ])
+    expect(browser.getProductionShotsByRoll(otherRoll.id)).toEqual(draft.getProductionShotsByRoll(otherRoll.id))
   })
 
   test('creates an episode that the browser can sync and the Agent can write into', async () => {

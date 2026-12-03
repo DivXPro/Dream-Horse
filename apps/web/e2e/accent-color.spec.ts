@@ -244,6 +244,7 @@ for (const palette of palettes) {
     await expect(addFirstRoll).toHaveCSS('background-color', palette.color)
     await addFirstRoll.click()
     const addRoll = page.getByTestId('production-add-roll')
+    await page.getByTestId(/^flow-shot-list-/).hover()
     const addShot = page.getByTestId('flow-add-shot')
     const zoom = page.getByRole('slider', { name: zhCN.production.roll.zoom })
     await expect(addRoll).toHaveCSS('color', palette.rollInk)

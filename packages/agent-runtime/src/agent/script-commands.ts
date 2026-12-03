@@ -10,6 +10,7 @@ import {
   deleteBlock,
   deleteEpisode,
   displayBlockText,
+  MAX_PRODUCTION_SHOTS_PER_ROLL,
   moveBlock,
   parseMentionMarkers,
   pickCharacterColor,
@@ -426,6 +427,68 @@ const executors: Record<ScriptCommandName, (ctx: Ctx, input: never) => unknown> 
       shotIds.push(productionShot.id)
     })
     return { shotIds }
+  },
+
+  import_production_sketches: (ctx, input: {
+    rollId: string
+    sketches: { sourceShotId: string; productionShotId?: string }[]
+  }) => {
+    const { session } = ctx
+    const roll = session.getProductionRoll(input.rollId as ProductionRollId)
+    if (!roll) throw new ScriptCommandError('import_production_sketches: roll not found')
+
+    const existing = session.getProductionShotsByRoll(roll.id)
+    const byId = new Map(existing.map((shot) => [shot.id, shot]))
+    const updates: ProductionShot[] = []
+    let nextOrder = (existing.at(-1)?.order ?? -1) + 1
+    for (const { sourceShotId, productionShotId } of input.sketches) {
+      const source = session.getShot(sourceShotId as ShotId)
+      if (source?.sceneId !== roll.sceneId || !source.assetId) {
+        throw new ScriptCommandError(`import_production_sketches: ${sourceShotId} has no sketch in this scene`)
+      }
+      const target = productionShotId === undefined ? undefined : byId.get(productionShotId as ProductionShotId)
+      if (productionShotId !== undefined && !target) {
+        throw new ScriptCommandError(`import_production_sketches: shot not found in roll: ${productionShotId}`)
+      }
+      const linked = [...byId.values()].find((shot) => shot.sourceShotId === source.id)
+      if (linked && linked.id !== target?.id) {
+        if (!target) continue
+        throw new ScriptCommandError(`import_production_sketches: ${source.id} is already linked to ${linked.id}`)
+      }
+      if (target?.imageAssetId || target?.sketchSource?.kind === 'canvas') {
+        if (target.sourceShotId === source.id && target.sketchSource?.kind === 'storyboard') continue
+        throw new ScriptCommandError(`import_production_sketches: ${target.id} already has a sketch or canvas connection`)
+      }
+      if (target?.sourceShotId && target.sourceShotId !== source.id) {
+        throw new ScriptCommandError(`import_production_sketches: ${target.id} already refers to another screenplay shot`)
+      }
+      if (!target && byId.size >= MAX_PRODUCTION_SHOTS_PER_ROLL) {
+        throw new ScriptCommandError(`import_production_sketches: roll limit of ${MAX_PRODUCTION_SHOTS_PER_ROLL} shots reached`)
+      }
+
+      const shot: ProductionShot = {
+        ...(target ?? {
+          id: createId('pshot') as ProductionShotId,
+          episodeId: roll.episodeId,
+          sceneId: roll.sceneId,
+          rollId: roll.id,
+          order: nextOrder++,
+          text: '',
+          createdAt: Date.now(),
+        }),
+        ...(!target || isEmptyProductionShot(target) ? {
+          text: source.description,
+          ...(source.mentions ? { mentions: source.mentions } : {}),
+        } : {}),
+        sourceShotId: source.id,
+        imageAssetId: source.assetId,
+        sketchSource: { kind: 'storyboard' },
+      }
+      byId.set(shot.id, shot)
+      updates.push(shot)
+    }
+    if (updates.length) session.upsertProductionShots(updates)
+    return { rollId: roll.id, shotIds: updates.map(({ id }) => id) }
   },
 
   update_production_shot: (ctx, input: { rollId?: string; shotId: string; description: string }) =>

@@ -1,10 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useNodeId, useUpdateNodeInternals } from '@xyflow/react'
 import { Image as ImageIcon, Images, LinkSimple, Plus, Trash, X } from '@phosphor-icons/react'
-import { createId, type InlineMention, type ProductionShot, type Shot } from '@dreamloom/script-core'
+import { createId, MAX_PRODUCTION_SHOTS_PER_ROLL, type InlineMention, type ProductionShot } from '@dreamloom/script-core'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import { useTranslation } from '@/i18n'
+import { requestAgentPrompt, type AgentNodeReference } from '../agent/prompt-request.js'
 import { ImageArea } from '../components/ImageArea.js'
 import { ImageAssetPicker } from '../components/ImageEditReferences.js'
 import { ShotDescriptionEditor } from '../components/ShotDescriptionEditor.js'
@@ -15,11 +16,15 @@ import { FlowSourceHandle, NodeInputPort, nodeInputPortRail } from './NodePorts.
 import { useProductionFlow } from './flow-context.js'
 import { rollDisplayName, shotReferenceHandleId } from './flow-model.js'
 import { imageNodeDisplayName } from './node-references.js'
-import { resolveShotSketch, shotSketchNode } from './shot-sketch.js'
+import { resolveShotSketch } from './shot-sketch.js'
 
-const MAX_SHOTS = 24
-
-function ShotCard({ shot, index, rollLabel }: { shot: ProductionShot; index: number; rollLabel: string }) {
+function ShotCard({ shot, index, rollLabel, canAddShot, onAddAfter }: {
+  shot: ProductionShot
+  index: number
+  rollLabel: string
+  canAddShot: boolean
+  onAddAfter: (shotId: ProductionShot['id']) => void
+}) {
   const runtime = useAppRuntime()
   const { session, entityStore, assetStore, currentRoll, nearNodeId, connecting } = useProductionFlow()
   const { t } = useTranslation()
@@ -127,7 +132,7 @@ function ShotCard({ shot, index, rollLabel }: { shot: ProductionShot; index: num
           </button>
         )}
       </div>
-      <div className="min-w-0 space-y-2">
+      <div className="flex min-w-0 flex-col gap-2 self-stretch">
         <div className="flex min-h-7 items-center gap-2.5">
           <span
             aria-label={t('production.nodes.shotNumber', { index })}
@@ -172,6 +177,11 @@ function ShotCard({ shot, index, rollLabel }: { shot: ProductionShot; index: num
         <div className="nodrag nowheel flow-shot-editor max-h-28 overflow-y-auto overscroll-contain rounded-md px-1.5 py-1">
           <ShotDescriptionEditor description={shot.text} mentions={shot.mentions ?? []} dictionary={entityStore} onCommit={commitText} />
         </div>
+        <Button type="button" variant="ghost" size="xs" className="nodrag mt-auto self-end text-muted-foreground"
+          disabled={!canAddShot} onClick={() => onAddAfter(shot.id)}>
+          <Plus />
+          {t('production.nodes.addShot')}
+        </Button>
       </div>
       {pickerOpen && (
         <ImageAssetPicker
@@ -196,77 +206,55 @@ export function RollFlowNode({ selected }: { selected?: boolean | undefined }) {
   const { roll, shots } = currentRoll
   const rollName = rollDisplayName(roll, currentRoll.index)
   const rollLabel = t(rollName.key, rollName.params)
-  const full = shots.length >= MAX_SHOTS
+  const full = shots.length >= MAX_PRODUCTION_SHOTS_PER_ROLL
+  const agentReference: AgentNodeReference = {
+    type: 'production-node',
+    nodeType: 'roll',
+    label: rollLabel,
+    entityId: roll.id,
+    episodeId: scene.episodeId,
+    sceneId: scene.sceneId,
+    rollId: roll.id,
+  }
   const nodeId = useNodeId()
   const updateNodeInternals = useUpdateNodeInternals()
   useEffect(() => {
     if (nodeId !== null) updateNodeInternals(nodeId)
   }, [nodeId, shots, updateNodeInternals])
 
-  const addShot = () => {
-    if (full) return
-    session.upsertProductionShot(newProductionShot(Math.max(-1, ...shots.map((shot) => shot.order)) + 1))
-  }
-
-  function newProductionShot(order: number, scriptShot?: Shot): ProductionShot {
-    return {
+  const addShot = (afterShotId?: ProductionShot['id']) => {
+    if (!session.getProductionRoll(roll.id)) return
+    const currentShots = session.getProductionShotsByRoll(roll.id)
+    const legacyShots = shots.flatMap((shot) => {
+      if (shot.rollId === roll.id) return []
+      const current = session.getProductionShot(shot.id)
+      return current && (!current.rollId || !session.getProductionRoll(current.rollId)) ? [current] : []
+    })
+    currentShots.push(...legacyShots)
+    if (currentShots.length >= MAX_PRODUCTION_SHOTS_PER_ROLL) return
+    const afterIndex = afterShotId === undefined
+      ? currentShots.length - 1
+      : currentShots.findIndex((shot) => shot.id === afterShotId)
+    if (afterShotId !== undefined && afterIndex === -1) return
+    const newShot: ProductionShot = {
       id: createId('pshot') as ProductionShot['id'],
       episodeId: scene.episodeId,
       sceneId: scene.sceneId,
       rollId: roll.id,
-      order,
-      text: scriptShot?.description ?? '',
-      ...(scriptShot?.mentions ? { mentions: scriptShot.mentions } : {}),
-      ...(scriptShot?.assetId ? {
-        imageAssetId: scriptShot.assetId,
-        sketchSource: { kind: 'storyboard' },
-        sourceShotId: scriptShot.id,
-      } : {}),
+      order: (currentShots.at(-1)?.order ?? -1) + 1,
+      text: '',
       createdAt: Date.now(),
     }
-  }
-
-  const importScriptSketches = () => {
-    const sceneShots = session.getShotsByScene(scene.sceneId)
-    if (!sceneShots.some((shot) => shot.assetId)) {
-      toast.info(t('shotSketch.noScriptSketches'))
+    if (afterIndex === currentShots.length - 1 && legacyShots.length === 0) {
+      session.upsertProductionShot(newShot)
       return
     }
-
-    const productionShots = session.getProductionShotsByRoll(roll.id)
-    const imageNodesForRoll = session.getProductionRoll(roll.id)?.imageNodes ?? []
-    const updates: ProductionShot[] = []
-    let shotCount = productionShots.length
-    let nextOrder = Math.max(-1, ...productionShots.map((shot) => shot.order)) + 1
-
-    for (const [index, scriptShot] of sceneShots.entries()) {
-      if (!scriptShot.assetId) continue
-      const numberedShot = productionShots[index]
-      const productionShot = productionShots.find((shot) => shot.sourceShotId === scriptShot.id)
-        ?? (numberedShot?.sourceShotId ? undefined : numberedShot)
-      if (!productionShot) {
-        if (shotCount >= MAX_SHOTS) continue
-        updates.push(newProductionShot(nextOrder, scriptShot))
-        nextOrder += 1
-        shotCount += 1
-        continue
-      }
-
-      if (productionShot.imageAssetId || shotSketchNode(productionShot, imageNodesForRoll)) continue
-      updates.push({
-        ...productionShot,
-        imageAssetId: scriptShot.assetId,
-        sketchSource: { kind: 'storyboard' },
-        sourceShotId: scriptShot.id,
-      })
-    }
-
-    if (!updates.length) {
-      toast.info(t('shotSketch.noImportChanges'))
-      return
-    }
-    session.upsertProductionShots(updates)
-    toast.success(t('shotSketch.imported', { count: updates.length }))
+    currentShots.splice(afterIndex + 1, 0, newShot)
+    session.upsertProductionShots(currentShots.flatMap((shot, order) =>
+      shot.id === newShot.id || shot.order !== order || shot.rollId !== roll.id
+        ? [{ ...shot, order, rollId: roll.id }]
+        : [],
+    ))
   }
 
   return (
@@ -276,36 +264,38 @@ export function RollFlowNode({ selected }: { selected?: boolean | undefined }) {
         tone="roll"
         testId={`flow-roll-node-${roll.id}`}
         selected={selected}
-        agentReference={{
-          type: 'production-node',
-          nodeType: 'roll',
-          label: rollLabel,
-          entityId: roll.id,
-          episodeId: scene.episodeId,
-          sceneId: scene.sceneId,
-          rollId: roll.id,
-        }}
-        titleAccessory={
-          <div className="flex items-center gap-3">
-            <span className="max-w-48 truncate text-xs text-muted-foreground">{rollLabel}</span>
-            <Button size="xs" className="nodrag" data-testid="flow-add-shot" disabled={full} onClick={addShot}>
-              <Plus />
-              {t('production.nodes.addShot')}
-            </Button>
-          </div>
-        }
+        agentReference={agentReference}
+        titleAccessory={<span className="max-w-48 truncate text-xs text-muted-foreground">{rollLabel}</span>}
         toolbarActions={
-          <Button type="button" variant="accent" size="icon-sm" aria-label={t('shotSketch.importScript')}
-            title={t('shotSketch.importScript')} data-testid={`flow-roll-import-sketches-${roll.id}`}
-            className="nodrag" onClick={importScriptSketches}>
-            <Images />
-          </Button>
+          <>
+            <Button type="button" variant="ghost" size="icon-sm" className="nodrag rounded-full"
+              aria-label={t('production.nodes.addShot')} title={t('production.nodes.addShot')}
+              data-testid="flow-add-shot" disabled={full} onClick={() => addShot()}>
+              <Plus />
+            </Button>
+            <Button type="button" variant="accent" size="icon-sm" aria-label={t('shotSketch.importScript')}
+              title={t('shotSketch.importScript')} data-testid={`flow-roll-import-sketches-${roll.id}`}
+              className="nodrag" onClick={() => requestAgentPrompt({
+                text: t('shotSketch.importPrompt'),
+                references: [agentReference],
+              })}>
+              <Images />
+            </Button>
+          </>
         }
         contentClassName="px-2 py-1.5"
       >
         <div data-testid={`flow-shot-list-${roll.id}`} className="divide-y divide-border/65">
+          {shots.length === 0 && (
+            <Button type="button" variant="outline" className="nodrag h-32 w-full flex-col gap-2 rounded-lg border-dashed bg-muted/15 text-muted-foreground"
+              onClick={() => addShot()}>
+              <Plus className="size-6" />
+              {t('production.nodes.addShot')}
+            </Button>
+          )}
           {shots.map((shot, shotIndex) => (
-            <ShotCard key={shot.id} shot={shot} index={shotIndex + 1} rollLabel={rollLabel} />
+            <ShotCard key={shot.id} shot={shot} index={shotIndex + 1} rollLabel={rollLabel}
+              canAddShot={!full} onAddAfter={addShot} />
           ))}
         </div>
       </NodeShell>

@@ -15,8 +15,7 @@ export const fr: typeof zhCN = {
     production: 'Du canevas de production',
     resource: 'Croquis de la bibliothèque',
     importScript: 'Importer du scénario',
-    noScriptSketches: 'Cette scène n’a pas de croquis de storyboard.',
-    noImportChanges: 'Aucun plan de cette pellicule ne peut recevoir de croquis.',
+    importPrompt: 'Importe les croquis du storyboard qui correspondent à cette pellicule. Appuie-toi sur le déroulement de la scène, l’ordre de ses pellicules et les plans existants. Complète d’abord les plans correspondants sans croquis, puis ajoute les autres dans l’ordre du scénario. Évite les croquis déjà utilisés dans une autre pellicule. Utilise import_production_sketches pour écrire dans cette pellicule. Demande une précision si l’affectation d’un plan est incertaine.',
     imported: 'Croquis importés du storyboard : {{count}}.',
   },
   common: {

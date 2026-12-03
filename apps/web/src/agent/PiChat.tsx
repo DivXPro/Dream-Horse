@@ -48,7 +48,8 @@ export function PiChat() {
   const [historyOpen, setHistoryOpen] = useState(false)
   const [providerCatalog, setProviderCatalog] = useState<AgentProviderCatalog | null>(null)
   const configured = providerCatalog?.providers.some(({ capabilities }) => capabilities.models.length > 0)
-  const [pendingPrompt, setPendingPrompt] = useState<AgentPromptRequest | null>(null)
+  const [pendingPrompts, setPendingPrompts] = useState<AgentPromptRequest[]>([])
+  const pendingPrompt = pendingPrompts[0]
   const [draftReference, setDraftReference] = useState<{
     panelKey: number
     dramaId: string | undefined
@@ -110,12 +111,13 @@ export function PiChat() {
       const prompt = (event as CustomEvent<unknown>).detail
       if (typeof prompt === 'string') {
         if (!prompt.trim()) return
-        setPendingPrompt({ text: prompt })
+        setPendingPrompts((pending) => [...pending, { text: prompt }])
       } else {
         if (!prompt || typeof prompt !== 'object') return
         const request = prompt as Partial<AgentPromptRequest>
-        if (typeof request.text !== 'string' || (!request.text.trim() && !request.files?.length)) return
-        setPendingPrompt(request as AgentPromptRequest)
+        const { text } = request
+        if (typeof text !== 'string' || (!text.trim() && !request.files?.length)) return
+        setPendingPrompts((pending) => [...pending, { ...request, text }])
       }
       openPanel()
     }
@@ -309,8 +311,9 @@ export function PiChat() {
                   ensureSession={sessions.materialize}
                   activateSession={sessions.activate}
                   contextText={contextText}
-                  pendingPrompt={pendingPrompt ?? undefined}
-                  onPendingPromptSent={() => setPendingPrompt(null)}
+                  pendingPrompt={pendingPrompt}
+                  onPendingPromptSent={() => setPendingPrompts((pending) =>
+                    pending[0] === pendingPrompt ? pending.slice(1) : pending)}
                   draftReference={draftReference?.panelKey === sessions.panelKey && draftReference.dramaId === dramaId
                     ? draftReference.part
                     : undefined}

@@ -15,8 +15,7 @@ export const pt: typeof zhCN = {
     production: 'Da tela de produção',
     resource: 'Esboço da biblioteca',
     importScript: 'Importar do roteiro',
-    noScriptSketches: 'Esta cena não tem esboços do storyboard.',
-    noImportChanges: 'Este rolo não tem planos disponíveis para importar esboços.',
+    importPrompt: 'Importe os esboços do storyboard que correspondem a este rolo. Considere a ação da cena, a ordem dos rolos e os planos existentes. Preencha primeiro os planos correspondentes que ainda não têm esboço e acrescente os demais na ordem do roteiro. Evite repetir esboços já usados em outros rolos. Use import_production_sketches para gravar neste rolo. Se a atribuição de algum plano for incerta, confirme antes.',
     imported: 'Esboços importados do storyboard: {{count}}.',
   },
   common: {

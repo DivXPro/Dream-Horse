@@ -830,6 +830,53 @@ describe('PiChat', () => {
     })
   })
 
+  test('Agent 正在导入第一卷时，后续导入请求按点击顺序发送', async () => {
+    const session = makeSession('s-sketches', '导入草图', Date.now())
+    const fallback = chatFetch([])
+    const sent: string[] = []
+    const replies: ReadableStreamDefaultController<UIMessageChunk>[] = []
+    const fetchFn = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input)
+      if (url.endsWith('/agent/sessions') && init?.method === 'POST') return jsonResponse({ session })
+      if (url.endsWith('/agent/chat')) {
+        const { messages } = JSON.parse(String(init?.body)) as { messages: UIMessage[] }
+        const text = messages.at(-1)?.parts.find((part) => part.type === 'text')?.text
+        sent.push(text!)
+        return createUIMessageStreamResponse({
+          stream: new ReadableStream<UIMessageChunk>({
+            start(controller) {
+              replies.push(controller)
+              controller.enqueue({ type: 'start', messageId: `reply-${replies.length}` })
+            },
+          }),
+        })
+      }
+      return fallback(input)
+    })
+    render(<AppRuntimeContext.Provider value={makeRuntime(fetchFn)}><PiChat /></AppRuntimeContext.Provider>)
+
+    await act(async () => { requestAgentPrompt('导入第一卷草图') })
+    await waitFor(() => expect(sent).toEqual(['导入第一卷草图']))
+    await act(async () => {
+      requestAgentPrompt('导入第二卷草图')
+      requestAgentPrompt('导入第三卷草图')
+    })
+    expect(sent).toEqual(['导入第一卷草图'])
+
+    for (const [index, prompt] of ['导入第二卷草图', '导入第三卷草图'].entries()) {
+      await act(async () => {
+        replies[index]!.enqueue({ type: 'finish', finishReason: 'stop' })
+        replies[index]!.close()
+      })
+      await waitFor(() => expect(sent[index + 1]).toBe(prompt))
+    }
+    await act(async () => {
+      replies[2]!.enqueue({ type: 'finish', finishReason: 'stop' })
+      replies[2]!.close()
+    })
+    expect(sent).toEqual(['导入第一卷草图', '导入第二卷草图', '导入第三卷草图'])
+  })
+
   test('收起自动分镜会话后继续接收流式回复，重开显示最新进度', async () => {
     const prompt = '请为当前场景自动分镜'
     const session = makeSession('s-storyboard', '自动分镜', Date.now())

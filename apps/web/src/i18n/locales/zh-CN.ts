@@ -13,8 +13,7 @@ const zhCNMessages = {
     production: '来自制片画布',
     resource: '资源草图',
     importScript: '从剧本导入草图',
-    noScriptSketches: '本场剧本分镜还没有草图',
-    noImportChanges: '当前胶片没有可补入草图的镜头',
+    importPrompt: '请从剧本分镜板为这卷胶片导入草图。结合场次剧情、同场各卷顺序和已有分镜，判断哪些草图属于当前卷。优先给匹配的无图镜头补图，按剧本顺序追加其余适合的镜头，避免重复使用其他卷已经选用的草图。请调用 import_production_sketches 写入当前卷。归属不能确定时，先说明需要确认的镜头。',
     imported: '已从剧本导入 {{count}} 张草图',
   },
   common: {

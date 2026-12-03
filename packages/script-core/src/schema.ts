@@ -575,6 +575,8 @@ export const ProductionShotSchema = z.object({
 })
 export type ProductionShot = z.infer<typeof ProductionShotSchema>
 
+export const MAX_PRODUCTION_SHOTS_PER_ROLL = 24
+
 /** 模型单次可生成的一段视频的上限(秒);一卷的分镜时长加总不得超过它。 */
 export const ROLL_MAX_SEC = 15
 

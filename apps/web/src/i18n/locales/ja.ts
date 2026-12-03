@@ -20,8 +20,7 @@ export const ja: typeof zhCN = {
     production: '制作キャンバスから',
     resource: '素材のスケッチ',
     importScript: '脚本から読み込む',
-    noScriptSketches: 'このシーンの脚本絵コンテにはスケッチがありません。',
-    noImportChanges: 'このフィルムにはスケッチを取り込めるカットがありません。',
+    importPrompt: '脚本の絵コンテから、このフィルムに該当するスケッチを取り込んでください。シーンの展開、各フィルムの順序、既存のカットを見て判断してください。まず対応する画像のないカットを補い、残りは脚本順に追加してください。他のフィルムに採用済みのスケッチは重複させないでください。import_production_sketches でこのフィルムに書き込み、所属が不明なカットは先に確認してください。',
     imported: '脚本の絵コンテから {{count}} 枚を取り込みました。',
   },
   common: {

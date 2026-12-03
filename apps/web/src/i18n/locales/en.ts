@@ -17,8 +17,7 @@ export const en: typeof zhCN & Required<Pick<typeof zhCN, 'imageReferences'>> = 
     production: 'From the production canvas',
     resource: 'Sketch asset',
     importScript: 'Import from script',
-    noScriptSketches: 'This scene has no storyboard sketches.',
-    noImportChanges: 'This roll has no available shots for importing sketches.',
+    importPrompt: 'Import screenplay storyboard sketches for this roll. Use the scene’s story beats, the order of its rolls, and existing production shots to decide which sketches belong here. Fill matching shots that have no sketch first, then append other suitable shots in script order. Avoid reusing sketches already selected for other rolls. Use import_production_sketches to write to this roll. If a shot’s assignment is unclear, ask about it first.',
     imported: 'Sketches imported from the script: {{count}}.',
   },
   common: {

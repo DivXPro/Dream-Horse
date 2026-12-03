@@ -1,6 +1,7 @@
 import { tool } from 'ai'
 import type { Tool } from 'ai'
 import { z } from 'zod'
+import { MAX_PRODUCTION_SHOTS_PER_ROLL } from '@dreamloom/script-core'
 import type { AgentLocale } from '../../i18n/locale.js'
 import { pick } from '../../i18n/localized.js'
 import type { LocalizedText } from '../../i18n/localized.js'
@@ -112,6 +113,10 @@ const DESCRIPTIONS = {
     'zh-CN':
       '制片智能分镜：按 production-storyboarding Skill 读取剧本、该场剧本分镜和目标胶片，再按表演、声画切点和剩余预算批量写入。已有剧本分镜可拆分或合并。卷内仅有初始空镜时首镜原位填入，预算计入新时长。已有实质镜头时追加。 ',
     en: 'Smart production storyboarding: follow production-storyboarding to read the script, scene panels, and target roll. Batch-write within the remaining budget using performance and audiovisual cuts to split or combine visual beats. Fill a sole initial blank in place and count its new duration. Append to rolls with substantive shots. ',
+  },
+  import_production_sketches: {
+    'zh-CN': '将 Agent 选定的同场剧本分镜草图导入指定胶片。先用 get_shots_by_scene 和 get_production_rolls_by_scene 读取源分镜与同场胶片，按剧情和已有制片内容判断归属。仅选有 assetId 的镜头。用 productionShotId 给对应的无图镜头补图并保留其描述和顺序，或省略该 ID 以按传入顺序追加新镜头。现有草图和画布连线受保护。同一卷中已有的草图不会重复添加。',
+    en: 'Import selected sketches from screenplay storyboard shots into one production roll. First read the sources and all scene rolls with get_shots_by_scene and get_production_rolls_by_scene, then match by story beats and existing production content. Only select sources with an assetId. Specify productionShotId to fill a matching shot with no sketch while preserving its text and order, or omit it to append a shot in the supplied order. Existing sketches and canvas connections are protected. A sketch already imported in this roll will not be added again.',
   },
   update_production_shot: {
     'zh-CN': '只修改制片胶片分镜（pshot_）的文本提示。shotId 必填，rollId 可选；省略 rollId 时按分镜自身归属定位，传入时校验其确属该卷。先用 get_production_rolls_by_scene 确认目标，再传入完整的新描述。保留分镜图、时长和卷内顺序；场次分镜 shot_ 不要用本工具。',
@@ -460,6 +465,17 @@ export function scriptTools(execute: ScriptToolExecutor, locale: AgentLocale, au
           durationMs: z.number().int().min(1000).max(15000),
         })).min(1).max(12),
       }),
+    }),
+
+    import_production_sketches: scriptTool('import_production_sketches', {
+      description: desc('import_production_sketches', locale),
+      inputSchema: z.object({
+        rollId: z.string().min(1),
+        sketches: z.array(z.object({
+          sourceShotId: z.string().min(1),
+          productionShotId: z.string().min(1).optional(),
+        }).strict()).min(1).max(MAX_PRODUCTION_SHOTS_PER_ROLL),
+      }).strict(),
     }),
 
     update_production_shot: scriptTool('update_production_shot', {

@@ -15,8 +15,7 @@ export const ko: typeof zhCN = {
     production: '제작 캔버스에서',
     resource: '자료 스케치',
     importScript: '대본에서 가져오기',
-    noScriptSketches: '이 장면의 대본 스토리보드에 스케치가 없습니다.',
-    noImportChanges: '이 필름에는 스케치를 가져올 수 있는 쇼트가 없습니다.',
+    importPrompt: '대본 스토리보드에서 이 필름에 해당하는 스케치를 가져와 주세요. 장면의 전개, 같은 장면의 필름 순서와 기존 쇼트를 바탕으로 판단해 주세요. 일치하는 빈 쇼트에 먼저 스케치를 채우고 나머지는 대본 순서대로 추가해 주세요. 다른 필름에서 이미 선택한 스케치는 피하고, import_production_sketches로 이 필름에만 저장해 주세요. 어느 필름에 속하는지 불확실한 쇼트는 먼저 확인해 주세요.',
     imported: '대본 스토리보드에서 스케치 {{count}}장을 가져왔습니다.',
   },
   common: {

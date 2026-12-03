@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest'
 import { CHARACTER_COLOR_PRESETS, createEpisode, createId, createMemoryEntityStore, createDramaSession, seedFeatureFilm, seedFeatureFilmEntities } from '@dreamloom/script-core'
-import type { DramaSession, EntityStore, ProductionRoll, ProductionShot } from '@dreamloom/script-core'
+import type { DramaSession, EntityStore, ProductionImageNodeId, ProductionRoll, ProductionShot } from '@dreamloom/script-core'
 import { executeScriptCommand, ScriptCommandError } from '@dreamloom/agent-runtime/agent/script-commands'
 import type { ScriptCommandName } from '@dreamloom/agent-runtime/agent/tools/script'
 import type { AgentLocale } from '@dreamloom/agent-runtime/i18n/locale'
@@ -443,6 +443,56 @@ describe('server script commands', () => {
       mentions: [{ characterId: 'character_001', index: 0 }],
     })
     expect(shots[2]?.text).toBe('手提灯在雾中摇晃')
+  })
+
+  test('import_production_sketches 只导入 Agent 指定的草图，保留已有文字并支持重试', async () => {
+    const runtime = makeRuntime()
+    const { session } = runtime
+    const otherRoll = addProductionRoll(runtime)
+    const roll = addProductionRoll(runtime)
+    const [first, second, third] = [0, 1, 2].map((order) => ({
+      id: createId('shot') as Parameters<DramaSession['upsertShot']>[0]['id'],
+      sceneId: roll.sceneId, episodeId: roll.episodeId, order, createdAt: 1,
+      description: `剧本镜头 ${order}`, assetId: `asset_${order}`,
+    }))
+    for (const shot of [first!, second!, third!]) session.upsertShot(shot)
+    const target: ProductionShot = {
+      id: createId('pshot') as ProductionShot['id'], rollId: roll.id,
+      sceneId: roll.sceneId, episodeId: roll.episodeId, order: 0, createdAt: 1,
+      text: '已有制片描述', durationMs: 2000,
+    }
+    const protectedShot: ProductionShot = {
+      ...target, id: createId('pshot') as ProductionShot['id'], order: 1,
+      sketchSource: { kind: 'canvas', nodeId: 'pimage_pending' as ProductionImageNodeId },
+    }
+    const otherShot: ProductionShot = { ...target, id: createId('pshot') as ProductionShot['id'], rollId: otherRoll.id }
+    session.upsertProductionShots([target, protectedShot, otherShot])
+
+    const input = { rollId: roll.id, sketches: [
+      { sourceShotId: second!.id, productionShotId: target.id },
+      { sourceShotId: third!.id },
+    ] }
+    await expect(dispatchClientToolCall(runtime, 'import_production_sketches', {
+      ...input, sketches: [...input.sketches, { sourceShotId: first!.id, productionShotId: protectedShot.id }],
+    })).rejects.toThrow('already has a sketch')
+    expect(session.getProductionShotsByRoll(roll.id)).toEqual([target, protectedShot])
+    await expect(dispatchClientToolCall(runtime, 'import_production_sketches', {
+      ...input, sketches: [{ sourceShotId: second!.id, productionShotId: otherShot.id }],
+    })).rejects.toThrow('shot not found in roll')
+
+    expect(await dispatchClientToolCall(runtime, 'import_production_sketches', input)).toMatchObject({
+      rollId: roll.id, shotIds: [target.id, expect.any(String)],
+    })
+    const imported = session.getProductionShotsByRoll(roll.id)
+    expect(imported).toMatchObject([
+      { ...target, sourceShotId: second!.id, imageAssetId: 'asset_1', sketchSource: { kind: 'storyboard' } },
+      protectedShot,
+      { sourceShotId: third!.id, imageAssetId: 'asset_2', text: '剧本镜头 2', order: 2 },
+    ])
+    expect(imported[2]).not.toHaveProperty('durationMs')
+    expect(session.getProductionShotsByRoll(otherRoll.id)).toEqual([otherShot])
+    await dispatchClientToolCall(runtime, 'import_production_sketches', input)
+    expect(session.getProductionShotsByRoll(roll.id)).toEqual(imported)
   })
 
   test('create_production_shots 拒绝未知角色且不写入悬空 mention', async () => {

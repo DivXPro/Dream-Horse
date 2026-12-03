@@ -117,6 +117,7 @@ const derivedMessageCache = new WeakMap<UIMessage, { runtime: AppRuntime; t: TFu
 const RESULT_REF_BUILDERS: Record<string, ResultRefBuilder> = {
   create_storyboard_shots: (part) => storyboardRef(part),
   create_production_shots: productionRollRef,
+  import_production_sketches: productionRollRef,
   create_scene: (part) => sceneRef(part),
   upsert_character: (part) => entityRef(part, 'character', 'character'),
   upsert_set: (part) => entityRef(part, 'set', 'set'),

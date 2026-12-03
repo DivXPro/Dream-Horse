@@ -15,8 +15,7 @@ export const es: typeof zhCN = {
     production: 'Del lienzo de producción',
     resource: 'Boceto de la biblioteca',
     importScript: 'Importar del guion',
-    noScriptSketches: 'Esta escena no tiene bocetos del guion gráfico.',
-    noImportChanges: 'Este rollo no tiene planos disponibles para importar bocetos.',
+    importPrompt: 'Importa los bocetos del guion gráfico que correspondan a este rollo. Decide según la acción de la escena, el orden de sus rollos y sus planos existentes. Completa primero los planos correspondientes que no tengan boceto y añade después los demás en orden de guion. Evita repetir bocetos ya usados en otros rollos. Usa import_production_sketches para escribir en este rollo. Si la asignación es dudosa, pregunta primero.',
     imported: 'Bocetos importados del guion gráfico: {{count}}.',
   },
   common: {
