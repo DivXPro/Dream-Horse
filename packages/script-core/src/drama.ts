@@ -1306,6 +1306,13 @@ export class DramaSession {
     }, 'upsertProductionShot')
   }
 
+  upsertProductionShots(shots: readonly ProductionShot[]): void {
+    this.transaction(() => {
+      const map = getProductionShotsMap(this.doc)
+      for (const shot of shots) map.set(shot.id, { ...shot })
+    }, 'upsertProductionShots')
+  }
+
   deleteProductionShot(shotId: ProductionShotId): void {
     const shot = this.getProductionShot(shotId)
     this.transaction(() => {

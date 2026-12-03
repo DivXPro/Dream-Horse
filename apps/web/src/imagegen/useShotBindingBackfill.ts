@@ -53,7 +53,9 @@ export function useShotBindingBackfill(session: DramaSession, jobs: readonly Ima
         const shot = session.getProductionShot(binding.entityId as ProductionShotId)
         if (!shot) continue
         applied.current.set(key, { id: job.id, createdAt: job.createdAt })
-        if (shot.imageAssetId !== assetId) session.upsertProductionShot({ ...shot, imageAssetId: assetId })
+        if (!shot.sketchSource && shot.imageAssetId !== assetId) {
+          session.upsertProductionShot({ ...shot, imageAssetId: assetId })
+        }
       } else if (session.getShot(binding.entityId as ShotId)) {
         applied.current.set(key, { id: job.id, createdAt: job.createdAt })
         applyShotImageBinding(session, binding, assetId)

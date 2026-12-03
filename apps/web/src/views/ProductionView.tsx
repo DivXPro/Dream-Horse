@@ -67,6 +67,7 @@ import {
   shotIdForReferenceHandle,
   type FlowNodeKind,
 } from '../production/flow-model.js'
+import { resolveShotSketch, shotSketchNode } from '../production/shot-sketch.js'
 import { findCardPosition, productionCardSizes, type CanvasPoint } from '../production/card-placement.js'
 import { addProductionMedia } from '../production/production-media.js'
 import { useArtStyles } from '../production/art-styles.js'
@@ -858,7 +859,7 @@ function ProductionWorkspace({ initialPosition }: { initialPosition: ProductionP
     [currentRollModel, session],
   )
 
-  const changeShotReference = useCallback(
+  const changeShotSketchConnection = useCallback(
     (shotId: ProductionShot['id'], source: string, connected: boolean) => {
       if (!currentRollModel?.shots.some((shot) => shot.id === shotId)) return
       const shot = session.getProductionShot(shotId)
@@ -866,13 +867,16 @@ function ProductionWorkspace({ initialPosition }: { initialPosition: ProductionP
       if (shot.rollId && shot.rollId !== currentRollModel.roll.id && session.getProductionRoll(shot.rollId)) {
         return
       }
-      const references = shot.referenceNodeIds ?? []
-      if (references.includes(source) === connected) return
+      const roll = session.getProductionRoll(currentRollModel.roll.id)
+      const nodes = roll?.imageNodes ?? []
+      const node = nodes.find((item) => `image:${item.id}` === source)
+      if (!node || (shotSketchNode(shot, nodes)?.id === node.id) === connected) return
+      const previousAssetId = resolveShotSketch(shot, nodes, session).assetId
+      const imageAssetId = (connected ? node.imageAssetId : undefined) ?? previousAssetId
       session.upsertProductionShot({
         ...shot,
-        referenceNodeIds: connected
-          ? [...references, source]
-          : references.filter((nodeId) => nodeId !== source),
+        ...(imageAssetId ? { imageAssetId } : {}),
+        sketchSource: connected ? { kind: 'canvas', nodeId: node.id } : { kind: 'production' },
       })
     },
     [currentRollModel, session],
@@ -887,7 +891,7 @@ function ProductionWorkspace({ initialPosition }: { initialPosition: ProductionP
         const shotId = shotIdForReferenceHandle(targetHandle)
         const latest = session.getProductionRoll(currentRollModel.roll.id)
         if (shotId && latest?.imageNodes?.some((node) => `image:${node.id}` === source)) {
-          changeShotReference(shotId, source, true)
+          changeShotSketchConnection(shotId, source, true)
         }
         return
       }
@@ -940,7 +944,7 @@ function ProductionWorkspace({ initialPosition }: { initialPosition: ProductionP
           )
       if (next && next !== latest) session.upsertProductionRoll(next)
     },
-    [changeShotReference, currentRollModel, session],
+    [changeShotSketchConnection, currentRollModel, session],
   )
 
   const onEdgesDelete = useCallback(
@@ -953,7 +957,7 @@ function ProductionWorkspace({ initialPosition }: { initialPosition: ProductionP
         if (edge.deletable !== true) continue
         if (edge.target === 'roll') {
           const shotId = shotIdForReferenceHandle(edge.targetHandle)
-          if (shotId) changeShotReference(shotId, edge.source, false)
+          if (shotId) changeShotSketchConnection(shotId, edge.source, false)
           continue
         }
         if (edge.target === 'shoot') {
@@ -981,7 +985,7 @@ function ProductionWorkspace({ initialPosition }: { initialPosition: ProductionP
       }
       if (latest !== original) session.upsertProductionRoll(latest)
     },
-    [changeShotReference, currentRollModel, session],
+    [changeShotSketchConnection, currentRollModel, session],
   )
 
   const isValidConnection = useCallback(
@@ -994,7 +998,7 @@ function ProductionWorkspace({ initialPosition }: { initialPosition: ProductionP
         return (
           shot !== undefined &&
           currentRollModel?.roll.imageNodes?.some((node) => `image:${node.id}` === source) === true &&
-          shot.referenceNodeIds?.includes(source) !== true
+          `image:${shotSketchNode(shot, currentRollModel.roll.imageNodes ?? [])?.id}` !== source
         )
       }
       if (target === 'shoot') {
@@ -1041,6 +1045,18 @@ function ProductionWorkspace({ initialPosition }: { initialPosition: ProductionP
         return
       }
       if (nodeId.startsWith('image:') || nodeId.startsWith('text:')) {
+        if (nodeId.startsWith('image:')) {
+          for (const shot of currentRollModel.shots) {
+            changeShotSketchConnection(shot.id, nodeId, false)
+            const updated = session.getProductionShot(shot.id)
+            if (updated?.referenceNodeIds?.includes(nodeId)) {
+              session.upsertProductionShot({
+                ...updated,
+                referenceNodeIds: updated.referenceNodeIds.filter((id) => id !== nodeId),
+              })
+            }
+          }
+        }
         const nodePositions = { ...(latest.nodePositions ?? {}) }
         delete nodePositions[nodeId]
         const imageNodes = (latest.imageNodes ?? [])
@@ -1083,11 +1099,6 @@ function ProductionWorkspace({ initialPosition }: { initialPosition: ProductionP
               }
             : {}),
         })
-        if (nodeId.startsWith('image:')) {
-          for (const shot of currentRollModel.shots) {
-            changeShotReference(shot.id, nodeId, false)
-          }
-        }
         return
       }
       if (latest.hiddenNodeIds?.includes(nodeId)) return
@@ -1103,7 +1114,7 @@ function ProductionWorkspace({ initialPosition }: { initialPosition: ProductionP
           : {}),
       })
     },
-    [changeShotReference, currentRollModel, session],
+    [changeShotSketchConnection, currentRollModel, session],
   )
 
   // 工具条添加节点:写入当前卷 addedNodeIds;若卡片此前被隐藏则一并恢复。

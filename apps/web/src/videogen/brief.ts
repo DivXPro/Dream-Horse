@@ -23,7 +23,7 @@ export type VideoBriefCharacter = {
 /** One entry of the roll's shot timeline (文字分镜). */
 export type VideoBriefShot = {
   text: string
-  durationSec: number
+  durationSec?: number
   shotId?: string
 }
 

@@ -28,6 +28,8 @@ type ImageReferencePickerProps = {
   assetUrl: (assetId: string) => string
   references: readonly ReferenceSelection[]
   limit: number
+  mode?: 'sketch'
+  confirming?: boolean
   mediaStatus?: 'loading' | 'error' | 'ready'
   onRetryMedia?: () => void
   onConfirm: (refs: ReferenceSelection[]) => void
@@ -110,9 +112,11 @@ function FileThumbnail({ file, onUnavailable }: { file: File; onUnavailable?: ()
 
 export function ImageReferencePicker({
   contextLabel, originalAssetId, images, nearby, defaultPaths, assetUrl, references, limit,
-  mediaStatus = 'ready', onRetryMedia, onConfirm, onClose,
+  mode, confirming = false, mediaStatus = 'ready', onRetryMedia, onConfirm, onClose,
 }: ImageReferencePickerProps) {
   const { t } = useTranslation()
+  const sketch = mode === 'sketch'
+  const searchLabel = t(sketch ? 'shotSketch.search' : 'imageReferences.search')
   const [source, setSource] = useState<Source>('nearby')
   const [paths, setPaths] = useState<Partial<Record<ReferenceSource, FolderPath>>>({})
   const [query, setQuery] = useState('')
@@ -191,6 +195,7 @@ export function ImageReferencePicker({
       if (current.some((ref) => selectionKey(ref) === key)) {
         return current.filter((ref) => selectionKey(ref) !== key)
       }
+      if (sketch) return [item]
       return current.length < limit ? [...current, item] : current
     })
   }
@@ -208,6 +213,10 @@ export function ImageReferencePicker({
     const input = Array.from(files ?? [])
     const supported = input.filter((file) => imageFormats.includes(file.type))
     setUnsupportedFile(supported.length < input.length)
+    if (sketch) {
+      if (supported[0]) setDraft([{ kind: 'file', file: supported[0] }])
+      return
+    }
     setDraft((current) => {
       const keys = new Set(current.map(selectionKey))
       const next = [...current]
@@ -240,7 +249,7 @@ export function ImageReferencePicker({
                 aria-label={image.title}
                 aria-description={original ? t('imageReferences.original') : image.detail}
                 aria-pressed={checked}
-                disabled={original || broken || (full && !checked)}
+                disabled={original || broken || (full && !sketch && !checked)}
                 onClick={() => toggleImage(image)}
                 className={cn(
                   'flex h-full w-full flex-col items-start justify-start gap-1 rounded-lg border border-border/70 bg-background p-1.5 text-left whitespace-normal',
@@ -286,15 +295,15 @@ export function ImageReferencePicker({
   }
 
   return (
-    <Dialog open onOpenChange={(open) => { if (!open) onClose() }}>
+    <Dialog open onOpenChange={(open) => { if (!open && !confirming) onClose() }}>
       <DialogContent
         data-dl-reference-picker=""
         className="flex h-[min(88dvh,48rem)] w-[min(96vw,72rem)] max-w-none flex-col gap-0 overflow-hidden p-0"
       >
         <DialogHeader className="border-b px-4 py-3 sm:px-5">
-          <DialogTitle>{t('imageReferences.title')}</DialogTitle>
+          <DialogTitle>{t(sketch ? 'shotSketch.choose' : 'imageReferences.title')}</DialogTitle>
           <DialogDescription className="truncate">
-            {t('imageReferences.context', { label: contextLabel })}
+            {sketch ? contextLabel : t('imageReferences.context', { label: contextLabel })}
           </DialogDescription>
         </DialogHeader>
         <div className="flex min-h-0 flex-1 flex-col sm:flex-row">
@@ -344,7 +353,7 @@ export function ImageReferencePicker({
                 <div className="flex flex-wrap items-center gap-2">
                   <Input
                     ref={searchInput} type="search" value={query} onChange={(event) => setQuery(event.target.value)}
-                    aria-label={t('imageReferences.search')} placeholder={t('imageReferences.search')}
+                    aria-label={searchLabel} placeholder={searchLabel}
                     className="min-w-28 flex-1"
                   />
                   <Select items={scopeItems} value={scope} onValueChange={(value) => { if (value) setScope(value) }}>
@@ -369,13 +378,13 @@ export function ImageReferencePicker({
               {source === 'upload' ? (
                 <div className="flex flex-col items-center gap-2 rounded-lg border border-dashed bg-muted/25 p-5 text-center">
                   <UploadSimple className="size-6 text-muted-foreground" aria-hidden="true" />
-                  <p className="text-xs text-muted-foreground">{t('imageReferences.uploadHelp')}</p>
-                  <Button variant="outline" size="sm" disabled={full} onClick={() => uploadInput.current?.click()}>
+                  <p className="text-xs text-muted-foreground">{t(sketch ? 'shotSketch.uploadHelp' : 'imageReferences.uploadHelp')}</p>
+                  <Button variant="outline" size="sm" disabled={full && !sketch} onClick={() => uploadInput.current?.click()}>
                     {fileLabel}
                   </Button>
                   <input
-                    ref={uploadInput} type="file" accept={imageFormats.join(',')} multiple hidden aria-label={fileLabel}
-                    disabled={full}
+                    ref={uploadInput} type="file" accept={imageFormats.join(',')} multiple={!sketch} hidden aria-label={fileLabel}
+                    disabled={full && !sketch}
                     onChange={(event) => {
                       addFiles(event.currentTarget.files)
                       event.currentTarget.value = ''
@@ -471,10 +480,10 @@ export function ImageReferencePicker({
                   size="sm"
                   disabled={preview.assetId === originalAssetId
                     || brokenAssets.has(preview.assetId)
-                    || (full && !previewSelected)}
+                    || (full && !sketch && !previewSelected)}
                   onClick={() => toggleImage(preview)}
                 >
-                  {t(previewSelected ? 'imageReferences.removePreview' : 'imageReferences.addPreview')}
+                  {t(previewSelected ? 'imageReferences.removePreview' : sketch ? 'shotSketch.select' : 'imageReferences.addPreview')}
                 </Button>
               </div>
             </aside>
@@ -516,12 +525,14 @@ export function ImageReferencePicker({
           <div className="flex flex-wrap items-center justify-between gap-2">
             <p aria-live="polite" className="text-xs text-muted-foreground">
               {t('imageReferences.selected', { count: draft.length, limit })}
-              {full && <span className="ms-2">{t('imageReferences.limitReached')}</span>}
+              {full && !sketch && <span className="ms-2">{t('imageReferences.limitReached')}</span>}
             </p>
             <div className="ms-auto flex gap-2">
-              <DialogClose size="sm">{t('common.cancel')}</DialogClose>
-              <Button size="sm" disabled={draft.length > limit || hasBrokenSelection} onClick={() => onConfirm([...draft])}>
-                {draft.length === 0 ? t('imageReferences.apply') : t('imageReferences.confirm', { count: draft.length })}
+              <DialogClose size="sm" disabled={confirming}>{t('common.cancel')}</DialogClose>
+              <Button size="sm" disabled={confirming || (sketch && draft.length !== 1) || draft.length > limit || hasBrokenSelection} onClick={() => onConfirm([...draft])}>
+                {sketch ? t(confirming ? 'common.loading' : 'shotSketch.use') : draft.length === 0
+                  ? t('imageReferences.apply')
+                  : t('imageReferences.confirm', { count: draft.length })}
               </Button>
             </div>
           </div>

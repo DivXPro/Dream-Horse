@@ -1,4 +1,22 @@
 const zhCNMessages = {
+  shotSketch: {
+    title: '分镜',
+    choose: '选择草图',
+    replace: '替换草图',
+    clear: '清除草图',
+    search: '搜索图片',
+    select: '选中图片',
+    use: '使用草图',
+    uploadHelp: '支持 PNG、JPEG 和 WebP。',
+    empty: '无草图 · 按描述拍摄',
+    storyboard: '来自剧本分镜',
+    production: '来自制片画布',
+    resource: '资源草图',
+    importScript: '从剧本导入草图',
+    noScriptSketches: '本场剧本分镜还没有草图',
+    noImportChanges: '当前胶片没有可补入草图的镜头',
+    imported: '已从剧本导入 {{count}} 张草图',
+  },
   common: {
     productName: '梦马',
     loading: '加载中…',

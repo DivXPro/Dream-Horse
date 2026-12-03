@@ -1,6 +1,24 @@
 import type { zhCN } from './zh-CN.js'
 
 export const fr: typeof zhCN = {
+  shotSketch: {
+    title: 'Storyboard',
+    choose: 'Choisir un croquis',
+    replace: 'Remplacer le croquis',
+    clear: 'Retirer le croquis',
+    search: 'Rechercher des images',
+    select: 'Sélectionner l’image',
+    use: 'Utiliser le croquis',
+    uploadHelp: 'Formats acceptés : PNG, JPEG et WebP.',
+    empty: 'Sans croquis · Suivre la description',
+    storyboard: 'Du storyboard du scénario',
+    production: 'Du canevas de production',
+    resource: 'Croquis de la bibliothèque',
+    importScript: 'Importer du scénario',
+    noScriptSketches: 'Cette scène n’a pas de croquis de storyboard.',
+    noImportChanges: 'Aucun plan de cette pellicule ne peut recevoir de croquis.',
+    imported: 'Croquis importés du storyboard : {{count}}.',
+  },
   common: {
     productName: 'DreamHorse',
     loading: 'Chargement…',

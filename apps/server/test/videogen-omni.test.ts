@@ -189,9 +189,9 @@ describe('video-gen advanced inputs (keyframes / omni refs)', () => {
       storyboardAssetIds: [first, null, third],
       referenceImageAssetIds: [appearance, third, extra],
       timeline: [
-        { text: 'Opening', durationSec: 2 },
-        { text: 'Cutaway', durationSec: 1 },
-        { text: 'Ending', durationSec: 2 },
+        { text: 'Opening' },
+        { text: 'Cutaway, hold for about one second' },
+        { text: 'Ending' },
       ],
     }
     const preflight = await app.inject({
@@ -213,6 +213,8 @@ describe('video-gen advanced inputs (keyframes / omni refs)', () => {
     expect(compactRequests[0]?.firstFrame).toBeUndefined()
     expect(compactRequests[0]?.referenceImageLabels?.[0]).toContain('Storyboard reference')
     expect(compactRequests[0]?.prompt).toContain('Storyboard reference')
+    expect(compactRequests[0]?.prompt).toContain('Panels correspond to shots 01, 03. Follow the written description for shot 02.')
+    expect(compactRequests[0]?.prompt).toContain('2. Cutaway, hold for about one second')
     const image = await app.inject({ method: 'GET', url: `/api/dramas/w-omni/assets/${storyboard}` })
     expect(image.headers['content-type']).toBe('image/jpeg')
   })

@@ -149,7 +149,7 @@ export async function renderStoryboardReference(
     const imageWidth = image.width * scale
     const imageHeight = image.height * scale
     context.fillStyle = '#dedede'
-    context.fillText(String(panel.number), x, y + labelHeight / 2)
+    context.fillText(String(panel.number).padStart(2, '0'), x, y + labelHeight / 2)
     context.drawImage(
       image,
       x + (panelWidth - imageWidth) / 2,

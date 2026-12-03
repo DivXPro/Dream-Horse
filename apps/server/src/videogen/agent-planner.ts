@@ -527,6 +527,11 @@ export class AgentVideoPlanner {
             : `submit_video_job.prompt 必须完全使用${PROMPT_LANGUAGE_NAMES[contentLanguage]}并遵循原剧本语言；登记实体名保持原文，不得把创作提示词或对白翻译成其他语言。`]
           : []),
         ...(adaptiveAspectRatio ? [plannerLines.adaptive(supportedAspectRatios.join('/'), locale)] : []),
+        ...(timeline.some((shot: { durationSec?: number } | null) => shot && shot.durationSec === undefined)
+          ? [locale !== 'zh-CN'
+            ? 'Preserve timing written in shot descriptions. Leave unspecified shot timing to the video model.'
+            : '保留镜头描述中写明的时长，未标注的镜头时长由视频模型分配。']
+          : []),
         ...(referenceMode === 'manual' ? [plannerLines.manual(locale)] : []),
         // 显性参考已作为锚点注入:Agent 只补充画布/手动资源未覆盖的实体。
         ...(referenceMode === 'agent' && anchorLabels.length > 0

@@ -1,5 +1,5 @@
 import type {
-  DramaSession, EntityStore, ProductionImageNodeId, ProductionRollId, ReplaceEntityImageCommand, Shot, ShotId,
+  DramaSession, EntityStore, ProductionImageNodeId, ProductionRollId, ReplaceEntityImageCommand, SceneId, Shot, ShotId,
 } from '@dreamloom/script-core'
 import type { TFunction } from 'i18next'
 import { directoryName, type MediaDirectory, type MediaEntry, type MediaRole } from '../media-library/api.js'
@@ -14,6 +14,7 @@ export type ReferenceImage = {
   detail?: string
   source: ReferenceSource
   path: readonly ReferenceFolder[]
+  productionNode?: { rollId: ProductionRollId; nodeId: ProductionImageNodeId }
 }
 export type ReferenceGroup = {
   id: string
@@ -28,6 +29,7 @@ export type ImageReferenceTarget = { assetId: string } & (
   | { kind: 'storyboard'; shotId: ShotId }
   | { kind: 'character' | 'set' | 'prop'; entityId: string }
   | { kind: 'production'; rollId: ProductionRollId; nodeId: ProductionImageNodeId }
+  | { kind: 'production-shot'; rollId: ProductionRollId; sceneId: SceneId; sourceShotId?: ShotId | undefined }
 )
 
 type CatalogOptions = {
@@ -68,7 +70,7 @@ export function buildReferenceCatalog(
   const label = (key: string, index?: number) => t(`imageReferences.catalog.${key}`, index === undefined ? {} : { index })
   const roleName = (role: MediaRole) => t(`media.library.roles.${role}`)
   const images: ReferenceImage[] = []
-  const add = (source: ReferenceSource, path: readonly ReferenceFolder[], assetId: string | undefined, title: string, detail?: string) => {
+  const add = (source: ReferenceSource, path: readonly ReferenceFolder[], assetId: string | undefined, title: string, detail?: string): ReferenceImage | undefined => {
     if (!assetId) return
     const image = { assetId, title, source, path, ...(detail ? { detail } : {}) }
     images.push(image)
@@ -126,6 +128,7 @@ export function buildReferenceCatalog(
         for (const node of nodes) {
           const name = imageNodeDisplayName(nodes, node, t)
           const image = add('production', rollPath, node.imageAssetId, name, node.prompt)
+          if (image) image.productionNode = { rollId: roll.id, nodeId: node.id }
           if (target.kind === 'production' && target.rollId === roll.id && target.nodeId === node.id) targetImage = image
           const versionIds = node.imageVersionAssetIds ?? []
           const versionPath = [...rollPath, { id: `versions:${node.id}`, label: `${name} · ${label('history')}` }]
@@ -221,6 +224,16 @@ export function buildReferenceCatalog(
         ? [...cast.slice(0, 2), addReason(set, label('currentSet')), ...cast.slice(2)]
         : cast, 'character', [])
     }
+  } else if (target.kind === 'production-shot') {
+    const scenePath = scenePaths.get(target.sceneId)
+    const rollPath = rollPaths.get(target.rollId)
+    if (scenePath) defaultPaths.storyboard = scenePath
+    if (rollPath) defaultPaths.production = rollPath
+    const related = target.sourceShotId ? shotImages.get(target.sourceShotId) : undefined
+    group('relatedShot', [related], 'storyboard', related?.path)
+    const siblings = shotsByScene.get(target.sceneId) ?? []
+    group('sameScene', siblings.map((shot) => shotImages.get(shot.id)), 'storyboard', scenePath)
+    group('productionImages', images.filter((image) => image.productionNode?.rollId === target.rollId), 'production', rollPath)
   } else if (target.kind === 'character') {
     const current = characterImages.get(target.entityId) ?? []
     targetImage = current.find(({ assetId }) => assetId === target.assetId)

@@ -6,6 +6,24 @@ import type { zhCN } from './zh-CN.js'
  * until it lands here too.
  */
 export const ja: typeof zhCN = {
+  shotSketch: {
+    title: '絵コンテ',
+    choose: 'スケッチを選択',
+    replace: 'スケッチを差し替え',
+    clear: 'スケッチを解除',
+    search: '画像を検索',
+    select: '画像を選択',
+    use: 'スケッチを使用',
+    uploadHelp: 'PNG、JPEG、WebP に対応しています。',
+    empty: 'スケッチなし · 説明に沿って撮影',
+    storyboard: '脚本の絵コンテから',
+    production: '制作キャンバスから',
+    resource: '素材のスケッチ',
+    importScript: '脚本から読み込む',
+    noScriptSketches: 'このシーンの脚本絵コンテにはスケッチがありません。',
+    noImportChanges: 'このフィルムにはスケッチを取り込めるカットがありません。',
+    imported: '脚本の絵コンテから {{count}} 枚を取り込みました。',
+  },
   common: {
     productName: 'DreamHorse',
     loading: '読み込み中…',

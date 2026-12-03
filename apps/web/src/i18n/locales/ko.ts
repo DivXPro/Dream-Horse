@@ -1,6 +1,24 @@
 import type { zhCN } from './zh-CN.js'
 
 export const ko: typeof zhCN = {
+  shotSketch: {
+    title: '스토리보드',
+    choose: '스케치 선택',
+    replace: '스케치 교체',
+    clear: '스케치 지우기',
+    search: '이미지 검색',
+    select: '이미지 선택',
+    use: '스케치 사용',
+    uploadHelp: 'PNG, JPEG, WebP를 지원합니다.',
+    empty: '스케치 없음 · 설명에 따라 촬영',
+    storyboard: '대본 스토리보드에서',
+    production: '제작 캔버스에서',
+    resource: '자료 스케치',
+    importScript: '대본에서 가져오기',
+    noScriptSketches: '이 장면의 대본 스토리보드에 스케치가 없습니다.',
+    noImportChanges: '이 필름에는 스케치를 가져올 수 있는 쇼트가 없습니다.',
+    imported: '대본 스토리보드에서 스케치 {{count}}장을 가져왔습니다.',
+  },
   common: {
     productName: 'DreamHorse',
     loading: '불러오는 중…',

@@ -540,8 +540,7 @@ export type Shot = z.infer<typeof ShotSchema>
  * A production-side storyboard shot (制片分镜): fully independent from the
  * script-side `Shot` — a different role's view of the scene. Created blank or
  * referencing a script shot (`sourceShotId` is provenance only, never synced).
- * Each production shot's text yields its own storyboard image
- * (`imageAssetId`); canvas node positions live on the owning
+ * Each production shot can carry a sketch (`imageAssetId`); canvas node positions live on the owning
  * `ProductionRoll.nodePositions`, never on the shot.
  */
 export const ProductionShotSchema = z.object({
@@ -560,6 +559,13 @@ export const ProductionShotSchema = z.object({
   durationMs: z.number().optional(),
   /** 该分镜的分镜图。 */
   imageAssetId: z.string().optional(),
+  sketchSource: z.discriminatedUnion('kind', [
+    z.object({ kind: z.literal('canvas'), nodeId: ProductionImageNodeIdSchema }),
+    z.object({ kind: z.literal('storyboard') }),
+    z.object({ kind: z.literal('production') }),
+    z.object({ kind: z.literal('resource') }),
+    z.object({ kind: z.literal('empty') }),
+  ]).optional(),
   /** 该分镜图的显式模型;缺省时跟随当前默认。 */
   modelSelection: ImageModelSelectionSchema.optional(),
   referenceNodeIds: z.array(z.string()).optional(),

@@ -346,18 +346,18 @@ export function buildSceneFlow(input: SceneFlowInput): {
   const imageNodeIds = new Set(imageNodes.map((image) => `image:${image.id}`))
   const textNodeIds = new Set(textNodes.map((text) => `text:${text.id}`))
   for (const shot of input.shots) {
+    if (shot.sketchSource?.kind !== 'canvas') continue
+    const source = `image:${shot.sketchSource.nodeId}`
+    if (!imageNodeIds.has(source)) continue
     const targetHandle = shotReferenceHandleId(shot.id)
-    for (const source of new Set(shot.referenceNodeIds ?? [])) {
-      if (!imageNodeIds.has(source)) continue
-      edges.push({
-        id: `${source}->roll:${targetHandle}`,
-        source,
-        target: 'roll',
-        kind: 'reference',
-        editable: true,
-        targetHandle,
-      })
-    }
+    edges.push({
+      id: `${source}->roll:${targetHandle}`,
+      source,
+      target: 'roll',
+      kind: 'reference',
+      editable: true,
+      targetHandle,
+    })
   }
   for (const sourceId of new Set(input.shootReferenceNodeIds ?? [])) {
     const targetHandle = imageNodeIds.has(sourceId)
@@ -432,6 +432,7 @@ export function missingShootPrerequisites(input: {
   characters: Character[]
   shots: ProductionShot[]
   budgetSec?: number
+  automaticTiming?: boolean
 }): { key: string; params?: Record<string, unknown> }[] {
   const budgetSec = input.budgetSec ?? ROLL_MAX_SEC
   const missing: { key: string; params?: Record<string, unknown> }[] = []
@@ -449,13 +450,13 @@ export function missingShootPrerequisites(input: {
   if (!input.shots.some((shot) => shot.imageAssetId !== undefined)) {
     missing.push({ key: 'production.prereq.needShotImage' })
   }
-  if (input.shots.some((shot) => !Number.isFinite(shot.durationMs) || (shot.durationMs ?? 0) < SEGMENT_MIN_SEC * 1000)) {
+  if (!input.automaticTiming && input.shots.some((shot) => !Number.isFinite(shot.durationMs) || (shot.durationMs ?? 0) < SEGMENT_MIN_SEC * 1000)) {
     missing.push({
       key: 'production.prereq.segmentTooShort',
       params: { sec: SEGMENT_MIN_SEC },
     })
   }
-  if (rollTotalSec(input.shots) > budgetSec) {
+  if (!input.automaticTiming && rollTotalSec(input.shots) > budgetSec) {
     missing.push({ key: 'production.prereq.overBudget', params: { budget: budgetSec } })
   }
   return missing
@@ -501,13 +502,13 @@ export function firstFrameShot(shots: ProductionShot[]): ProductionShot | undefi
  *  无图段退化为纯文本 + 时长。 */
 export function videoTimeline(
   shots: ProductionShot[],
-  opts?: { keyframes?: boolean; dictionary?: EntityDictionary },
-): { text: string; durationSec: number; shotId: string; keyframeAssetId?: string }[] {
+  opts?: { keyframes?: boolean; dictionary?: EntityDictionary; automaticTiming?: boolean },
+): { text: string; durationSec?: number; shotId: string; keyframeAssetId?: string }[] {
   return shots.map((shot) => ({
     text: opts?.dictionary
       ? resolveInlineMentionText(shot.text, shot.mentions, opts.dictionary)
       : shot.text,
-    durationSec: (shot.durationMs ?? 0) / 1000,
+    ...(!opts?.automaticTiming ? { durationSec: (shot.durationMs ?? 0) / 1000 } : {}),
     shotId: shot.id,
     ...(opts?.keyframes === true && shot.imageAssetId !== undefined
       ? { keyframeAssetId: shot.imageAssetId }

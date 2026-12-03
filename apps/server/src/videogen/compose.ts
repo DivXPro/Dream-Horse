@@ -41,7 +41,7 @@ export type VideoBriefCharacter = {
 /** One entry of the roll's shot timeline (文字分镜). */
 export type VideoBriefShot = {
   text: string
-  durationSec: number
+  durationSec?: number
   shotId?: string
 }
 
@@ -131,10 +131,13 @@ export function templateCompose(input: ComposeInput): ComposeResult {
   if (cameraTerms.length > 0) lines.push(`${labels.camera}:${cameraTerms.join(',')}`)
   // Roll-level timeline: 镜头表 with per-shot beats (胶片级整条视频).
   if (brief?.shots && brief.shots.length > 0) {
-    const total = brief.shots.reduce((sum, shot) => sum + shot.durationSec, 0)
+    const total = brief.shots.every((shot) => shot.durationSec !== undefined)
+      ? brief.shots.reduce((sum, shot) => sum + (shot.durationSec ?? 0), 0)
+      : durationSec
     lines.push(VIDEO_TIMELINE_SUMMARY[language](labels.timeline, brief.shots.length, total))
     brief.shots.forEach((shot, index) => {
-      lines.push(`${index + 1}. ${shot.durationSec}s ${shot.text}`)
+      const timing = shot.durationSec === undefined ? '' : `${shot.durationSec}s `
+      lines.push(`${index + 1}. ${timing}${shot.text}`)
     })
   }
   if (brief?.note) lines.push(`${labels.note}:${brief.note}`)
@@ -158,18 +161,20 @@ const DEFAULT_TEXT_MODEL = 'MiniMax-M2'
 const CHAT_TIMEOUT_MS = 30_000
 
 const SYSTEM_PROMPT =
-  '你是影视摄影指导。把给定的分镜材料(美术风格、场景、角色、镜头参数或镜头时间轴、内容草稿)统合成一段连贯、具象、适合视频生成模型的中文提示词。要求:保留全部角色姓名与外观要点,保留运镜/景别/机位/焦距信息;有镜头时间轴时按顺序铺陈各镜头并带时长,不新增角色或事件;输出纯文本一段,不超过400字,不要任何解释。'
+  '你是影视摄影指导。把给定的分镜材料(美术风格、场景、角色、镜头参数或镜头时间轴、内容草稿)统合成一段连贯、具象、适合视频生成模型的中文提示词。要求:保留全部角色姓名与外观要点,保留运镜/景别/机位/焦距信息;有镜头时间轴时按顺序铺陈各镜头,不新增角色或事件;输出纯文本一段,不超过400字,不要任何解释。'
 
 const SEEDANCE_SYSTEM_PROMPT =
-  '你是 Seedance 2.5 视频提示词的叙事段作者。只输出可直接提交的提示词正文,不要标题、代码围栏或解释。要求:以"主体+场景+事件"开头;按镜头顺序写时间轴(可用"0-3秒"或"镜头1"),逐段写画面、动作、表情、景别、机位、运镜和声音;保留全部角色姓名、外观与造型要点,不新增角色或事件;多角色按首次出场顺序描述;有台词时写清说话人和台词,并说明音色、环境音、音效与BGM策略;默认明确"不要字幕";不写画幅、分辨率、时长、seed等参数;不要自行编写"图片N/视频N/音频N"编号,参考素材映射由系统统一追加;若必须引用素材,只能引用系统提供的编号,不得新增。中文不超过500字。'
+  '你是 Seedance 2.5 视频提示词的叙事段作者。只输出可直接提交的提示词正文,不要标题、代码围栏或解释。要求:以"主体+场景+事件"开头;按镜头编号逐段写画面、动作、表情、景别、机位、运镜和声音;保留全部角色姓名、外观与造型要点,不新增角色或事件;多角色按首次出场顺序描述;有台词时写清说话人和台词,并说明音色、环境音、音效与BGM策略;默认明确"不要字幕";不写画幅、分辨率、视频总时长、seed等参数;不要自行编写"图片N/视频N/音频N"编号,参考素材映射由系统统一追加;若必须引用素材,只能引用系统提供的编号,不得新增。中文不超过500字。'
 
 const VISUAL_STYLE_RULE =
   '仅沿用材料中选定或用户明确指定的美术风格。没有选定或明确指定的美术风格时,直接省略风格描述,不要根据题材、场景或素材推断或补写画风、渲染媒介、调色或风格参考。保留原有的场景光线、人物造型与镜头信息。'
+const SHOT_TIMING_RULE =
+  '保留镜头材料中提供的时长和用户在描述中注明的时长。缺少单镜时长时只按镜号描述，由视频模型分配时长。'
 
 /** The Chinese provider-facing contract plus one language override per drama. */
 function composerSystemPrompt(provider: string | undefined, language: DramaContentLanguage | undefined): string {
   const contract = provider === 'seedance' ? SEEDANCE_SYSTEM_PROMPT : SYSTEM_PROMPT
-  const base = `${contract}\n\n${VISUAL_STYLE_RULE}`
+  const base = `${contract}\n\n${VISUAL_STYLE_RULE}\n\n${SHOT_TIMING_RULE}`
   if (!language || language === 'zh-CN') return base
   const name = PROMPT_LANGUAGE_NAMES[language]
   return `${base}\n\nLanguage override (takes precedence over any Chinese-output requirement above): the final prompt must be written entirely in ${name}. Keep character and entity names verbatim. The materials may use Chinese field labels; those are scaffolding only. Do not translate dialogue into another language; preserve its meaning in ${name}.`

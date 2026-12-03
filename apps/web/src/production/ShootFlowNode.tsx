@@ -5,7 +5,6 @@ import { artStyleDisplayName, findArtStyle } from '@dreamloom/script-core'
 import {
   Check,
   FilmSlate as Clapperboard,
-  Clock,
   Image as ImageIcon,
   CircleNotch as Loader2,
   Package,
@@ -55,11 +54,11 @@ import {
   missingShootPrerequisites,
   rollBudgetSec,
   rollDisplayName,
-  rollTotalSec,
   type FlowInputKind,
   videoDurationSec,
   videoTimeline,
 } from './flow-model.js'
+import { resolveShotSketch } from './shot-sketch.js'
 import { useProductionFlow } from './flow-context.js'
 import { assembleSceneRollBrief } from '../videogen/brief.js'
 import type { VideoPreflightBody } from '../videogen/api.js'
@@ -234,8 +233,11 @@ export function ShootFlowNode({ selected }: { selected?: boolean | undefined }) 
   const videoRef = useRef<HTMLVideoElement>(null)
   const videoExpandRef = useRef<HTMLButtonElement>(null)
   const model = currentRoll
-  const { roll, shots, video, prevLastFrameAssetId } = model
+  const { roll, video, prevLastFrameAssetId } = model
   const imageNodes = roll.imageNodes ?? []
+  const shots = model.shots.map((shot) => ({
+    ...shot, imageAssetId: resolveShotSketch(shot, imageNodes, session).assetId,
+  }))
   const textNodes = roll.textNodes ?? []
   const shootSettings = rollShootSettings(roll, settings)
   const shootExcluded = new Set(roll.shootExcludedNodeIds ?? [])
@@ -340,7 +342,7 @@ export function ShootFlowNode({ selected }: { selected?: boolean | undefined }) 
     setBound,
     characters: videoReferences.characters,
     shots,
-    budgetSec,
+    automaticTiming: true,
   })
   const busy = video.activeJob !== null || shooting
 
@@ -354,7 +356,12 @@ export function ShootFlowNode({ selected }: { selected?: boolean | undefined }) 
     effectiveResolution,
   } = resolveShootProviderSettings(shootSettings, provider)
 
-  const durationSec = videoDurationSec(shots, shootSettings.budgetSec)
+  const totalDuration = shots.every((shot) => Number.isFinite(shot.durationMs) && (shot.durationMs ?? 0) > 0)
+    ? Math.min(budgetSec, videoDurationSec(shots, budgetSec))
+    : budgetSec
+  const durationSec = capabilities
+    ? Math.min(capabilities.durationRange[1], Math.max(capabilities.durationRange[0], totalDuration))
+    : totalDuration
   const storyboardAssets = shots.map((shot) => shot.imageAssetId ?? null)
   const referenceSlots = Math.min(
     capabilities?.maxReferenceImages ?? 0,
@@ -369,6 +376,7 @@ export function ShootFlowNode({ selected }: { selected?: boolean | undefined }) 
     : prevLastFrameAssetId ?? firstFrameShot(shots)?.imageAssetId
   const timeline = videoTimeline(shots, {
     dictionary: entityStore,
+    automaticTiming: true,
   })
   const explicitReferences = collectRollReferences({
     references: videoReferences,
@@ -418,10 +426,6 @@ export function ShootFlowNode({ selected }: { selected?: boolean | undefined }) 
     (!useStoryboardReference && capabilities.maxFrames === 0) ||
     effectiveResolution === undefined || effectiveAspectRatio === undefined)) {
     missing.push({ key: 'production.prereq.modelUnsupported' })
-  }
-  if (capabilities && shots.length > 0) {
-    const [min, max] = capabilities.durationRange
-    if (durationSec < min || durationSec > max) missing.push({ key: 'production.prereq.modelDuration', params: { min, max } })
   }
   const invalidShots = timeline.flatMap((entry, index) =>
     !entry.text.trim() || entry.text.length > 500 ? [index + 1] : [],
@@ -731,14 +735,6 @@ export function ShootFlowNode({ selected }: { selected?: boolean | undefined }) 
         onChange={patchRoll}
       />
       <span
-        aria-label={t('production.nodes.totalDuration')}
-        title={t('production.nodes.totalDuration')}
-        className="flex h-7 shrink-0 items-center gap-1.5 rounded-full px-2 text-[13px] tabular-nums text-muted-foreground"
-      >
-        <Clock className="size-3.5" />
-        <span className="inline-block w-9 shrink-0 text-center tabular-nums">{durationSec}s</span>
-      </span>
-      <span
         role="separator"
         aria-orientation="vertical"
         className="h-5 w-px shrink-0 bg-border/80"
@@ -815,7 +811,7 @@ export function ShootFlowNode({ selected }: { selected?: boolean | undefined }) 
           sceneId: scene.sceneId,
           rollId: roll.id,
         }}
-        titleMeta={`${t(rollNameLabel.key, rollNameLabel.params)} · ${rollTotalSec(shots)}s / ${budgetSec}s`}
+        titleMeta={t(rollNameLabel.key, rollNameLabel.params)}
         titleAccessory={statusBadge}
         toolbarActions={toolbarActions}
         toolbarPersistent

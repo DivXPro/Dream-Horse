@@ -12,11 +12,14 @@ import { loadMediaLibrary } from '../media-library/api.js'
 import { AppRuntimeContext, type AppRuntime } from '../runtime.js'
 import { ImageReferencePicker } from './ImageReferencePicker.js'
 
-function DraftPicker({ runtime, target, references, limit, onConfirm, onClose }: {
+export function ImageAssetPicker({ runtime, target, references, limit, contextLabel, mode, confirming, onConfirm, onClose }: {
   runtime: AppRuntime
   target: ImageReferenceTarget
   references: readonly ReferenceSelection[]
   limit: number
+  contextLabel?: string
+  mode?: 'sketch'
+  confirming?: boolean
   onConfirm(items: ReferenceSelection[]): void
   onClose(): void
 }) {
@@ -72,7 +75,7 @@ function DraftPicker({ runtime, target, references, limit, onConfirm, onClose }:
 
   return (
     <ImageReferencePicker
-      contextLabel={[runtime.dramaName, catalog.contextLabel].filter(Boolean).join(' · ')}
+      contextLabel={contextLabel ?? [runtime.dramaName, catalog.contextLabel].filter(Boolean).join(' · ')}
       originalAssetId={target.assetId}
       images={catalog.images}
       nearby={catalog.nearby}
@@ -80,6 +83,8 @@ function DraftPicker({ runtime, target, references, limit, onConfirm, onClose }:
       assetUrl={(assetId) => assetStore.url(assetId)}
       references={references}
       limit={limit}
+      {...(mode ? { mode } : {})}
+      {...(confirming ? { confirming } : {})}
       mediaStatus={mediaStatus}
       onRetryMedia={() => { setMediaStatus('loading'); setMediaRevision((value) => value + 1) }}
       onConfirm={onConfirm}
@@ -184,7 +189,7 @@ export function useImageEditReferences(target: ImageReferenceTarget | null, maxR
           <ImageSquare />
         </IconTooltipButton>
         {isOpen && (
-          <DraftPicker
+          <ImageAssetPicker
             runtime={runtime} target={target} limit={limit} references={references}
             onClose={close}
             onConfirm={(items) => { setDraft({ scope, items }); close() }}

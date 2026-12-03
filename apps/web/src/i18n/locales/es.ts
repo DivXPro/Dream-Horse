@@ -1,6 +1,24 @@
 import type { zhCN } from './zh-CN.js'
 
 export const es: typeof zhCN = {
+  shotSketch: {
+    title: 'Guion gráfico',
+    choose: 'Elegir boceto',
+    replace: 'Cambiar boceto',
+    clear: 'Quitar boceto',
+    search: 'Buscar imágenes',
+    select: 'Seleccionar imagen',
+    use: 'Usar boceto',
+    uploadHelp: 'Admite PNG, JPEG y WebP.',
+    empty: 'Sin boceto · Seguir la descripción',
+    storyboard: 'Del guion gráfico',
+    production: 'Del lienzo de producción',
+    resource: 'Boceto de la biblioteca',
+    importScript: 'Importar del guion',
+    noScriptSketches: 'Esta escena no tiene bocetos del guion gráfico.',
+    noImportChanges: 'Este rollo no tiene planos disponibles para importar bocetos.',
+    imported: 'Bocetos importados del guion gráfico: {{count}}.',
+  },
   common: {
     productName: 'DreamHorse',
     loading: 'Cargando…',

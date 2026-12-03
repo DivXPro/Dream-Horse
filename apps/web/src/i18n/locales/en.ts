@@ -3,6 +3,24 @@ import type { zhCN } from './zh-CN.js'
 // `typeof zhCN` keeps en key-complete at compile time; zh-CN is the single
 // type source for all locale bundles.
 export const en: typeof zhCN & Required<Pick<typeof zhCN, 'imageReferences'>> = {
+  shotSketch: {
+    title: 'Storyboard',
+    choose: 'Choose sketch',
+    replace: 'Replace sketch',
+    clear: 'Clear sketch',
+    search: 'Search images',
+    select: 'Select image',
+    use: 'Use sketch',
+    uploadHelp: 'Supports PNG, JPEG, and WebP.',
+    empty: 'No sketch · Follow the description',
+    storyboard: 'From the script storyboard',
+    production: 'From the production canvas',
+    resource: 'Sketch asset',
+    importScript: 'Import from script',
+    noScriptSketches: 'This scene has no storyboard sketches.',
+    noImportChanges: 'This roll has no available shots for importing sketches.',
+    imported: 'Sketches imported from the script: {{count}}.',
+  },
   common: {
     productName: 'DreamHorse',
     loading: 'Loading…',

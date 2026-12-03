@@ -1,6 +1,24 @@
 import type { zhCN } from './zh-CN.js'
 
 export const pt: typeof zhCN = {
+  shotSketch: {
+    title: 'Storyboard',
+    choose: 'Escolher esboço',
+    replace: 'Trocar esboço',
+    clear: 'Remover esboço',
+    search: 'Buscar imagens',
+    select: 'Selecionar imagem',
+    use: 'Usar esboço',
+    uploadHelp: 'Compatível com PNG, JPEG e WebP.',
+    empty: 'Sem esboço · Seguir a descrição',
+    storyboard: 'Do storyboard do roteiro',
+    production: 'Da tela de produção',
+    resource: 'Esboço da biblioteca',
+    importScript: 'Importar do roteiro',
+    noScriptSketches: 'Esta cena não tem esboços do storyboard.',
+    noImportChanges: 'Este rolo não tem planos disponíveis para importar esboços.',
+    imported: 'Esboços importados do storyboard: {{count}}.',
+  },
   common: {
     productName: 'DreamHorse',
     loading: 'Carregando…',

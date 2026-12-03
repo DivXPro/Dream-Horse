@@ -43,7 +43,7 @@ export type VideoGenJobRequest = {
   /** 制片胶片: the roll this job was shot from (多胶片分组键). */
   rollId?: string
   /** 文字分镜 timeline driving the roll video. */
-  timeline?: { text: string; durationSec: number; shotId?: string; keyframeAssetId?: string }[]
+  timeline?: { text: string; durationSec?: number; shotId?: string; keyframeAssetId?: string }[]
   /** 美术风格 (production-level). */
   artStyle?: string
   /** 制作水平 — selects the provider's model tier server-side. */
@@ -188,7 +188,7 @@ export type CreateVideoJobBody = {
   /** 制片胶片 roll-level fields (the production view's 开机拍摄). */
   sceneId?: string
   rollId?: string
-  timeline?: { text: string; durationSec: number; shotId?: string; keyframeAssetId?: string }[]
+  timeline?: { text: string; durationSec?: number; shotId?: string; keyframeAssetId?: string }[]
   artStyle?: string
   productionLevel?: 'classic' | 'ultra'
   /** Capability-negotiated advanced inputs. */

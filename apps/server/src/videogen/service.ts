@@ -23,7 +23,7 @@ import {
   runWithConcurrency,
   withTimeout,
 } from '../job-execution.js'
-import { templateComposer, type VideoBrief, type VideoBriefCharacter } from './compose.js'
+import { templateComposer, type VideoBrief, type VideoBriefCharacter, type VideoBriefShot } from './compose.js'
 import { readDefaultLook, readDefaultLooks } from '../entities/looks.js'
 import { isExpiredReferenceMediaError, isVideoGenError, VideoGenError } from './errors.js'
 import { extractLastFrame } from './frames.js'
@@ -189,7 +189,7 @@ type PersistedRequest = Omit<
   /** 剧目创作内容语言,决定 composer 字段标签与视频提示词的语言。 */
   contentLanguage?: DramaContentLanguage
   /** Roll-level shot timeline (mirrored into the composed prompt). */
-  timeline?: { text: string; durationSec: number; shotId?: string; keyframeAssetId?: string }[]
+  timeline?: (VideoBriefShot & { keyframeAssetId?: string })[]
   /** 手动关键帧降级:provider 不支持多关键帧拼接,只按首帧 + 文本时间轴生成。 */
   keyframeDegraded?: boolean
   /** Roll-level art style preset/free text. */
@@ -213,22 +213,28 @@ const STORYBOARD_REFERENCE_TEXT = {
   'zh-CN': {
     label: '分镜参考图',
     instruction: '画格编号对应时间轴中的分镜顺序。参考各画格的构图和动作，将每个镜头拍成全画幅。',
+    coverage: (panels: string[], written: string[]) => `画格对应镜头 ${panels.join('、')}，镜头 ${written.join('、')} 按文字描述拍摄。`,
   },
   en: {
     label: 'Storyboard reference',
     instruction: 'Panel numbers match the timeline shots. Follow each panel’s framing and action and render each shot full-frame.',
+    coverage: (panels: string[], written: string[]) =>
+      `Panels correspond to shots ${panels.join(', ')}. Follow the written description for ${written.length === 1 ? 'shot' : 'shots'} ${written.join(', ')}.`,
   },
   ja: {
     label: '絵コンテ参照画像',
     instruction: '各コマの番号はタイムラインのカットに対応します。構図と動きを参考に、各カットを画面全体で描写してください。',
+    coverage: (panels: string[], written: string[]) => `コマに対応するカットは ${panels.join('、')} です。カット ${written.join('、')} は文章の指示に従ってください。`,
   },
   ru: {
     label: 'Раскадровка',
     instruction: 'Номера кадров соответствуют планам на таймлайне. Используйте их композицию и действие, каждый план показывайте на весь экран.',
+    coverage: (panels: string[], written: string[]) => `Кадры соответствуют планам ${panels.join(', ')}. Снимайте планы ${written.join(', ')} по текстовому описанию.`,
   },
   ko: {
     label: '스토리보드 참고 이미지',
     instruction: '번호는 타임라인의 쇼트 순서와 일치합니다. 각 칸의 구도와 동작을 참고하여 각 쇼트를 전체 화면으로 표현하세요.',
+    coverage: (panels: string[], written: string[]) => `그림은 쇼트 ${panels.join(', ')}에 해당합니다. 쇼트 ${written.join(', ')}는 글로 된 설명을 따르세요.`,
   },
 }
 
@@ -432,11 +438,11 @@ export function parseVideoBrief(value: unknown): VideoBrief {
       const text = briefString(s['text'], `shots[${index}].text`, BRIEF_LONG_MAX)
       if (!text) throw new VideoGenError('INVALID_REQUEST', `brief.shots[${index}].text is required`)
       const durationSec = s['durationSec']
-      if (typeof durationSec !== 'number' || !Number.isFinite(durationSec) || durationSec <= 0 || durationSec > 60) {
+      if (durationSec !== undefined && (typeof durationSec !== 'number' || !Number.isFinite(durationSec) || durationSec <= 0 || durationSec > 60)) {
         throw new VideoGenError('INVALID_REQUEST', `brief.shots[${index}].durationSec must be within (0, 60]`)
       }
       const shotId = briefString(s['shotId'], `shots[${index}].shotId`, BRIEF_NAME_MAX)
-      return { text, durationSec, ...(shotId !== undefined ? { shotId } : {}) }
+      return { text, ...(durationSec !== undefined ? { durationSec } : {}), ...(shotId !== undefined ? { shotId } : {}) }
     })
   }
 
@@ -526,7 +532,7 @@ function parseStoryboardAssetIds(value: unknown): (string | null)[] | undefined 
   return value as (string | null)[]
 }
 
-function parseTimeline(value: unknown): { text: string; durationSec: number; shotId?: string; keyframeAssetId?: string }[] | undefined {
+function parseTimeline(value: unknown): PersistedRequest['timeline'] {
   if (value === undefined || value === null) return undefined
   if (!Array.isArray(value) || value.length < 1 || value.length > BRIEF_SHOTS_MAX) {
     throw new VideoGenError('INVALID_REQUEST', `timeline must be an array of 1..${BRIEF_SHOTS_MAX} shots`)
@@ -540,7 +546,7 @@ function parseTimeline(value: unknown): { text: string; durationSec: number; sho
     if (typeof text !== 'string' || text.length < 1 || text.length > BRIEF_LONG_MAX) {
       throw new VideoGenError('INVALID_REQUEST', `timeline[${index}].text is required (1..${BRIEF_LONG_MAX} chars)`)
     }
-    if (typeof durationSec !== 'number' || !Number.isFinite(durationSec) || durationSec <= 0 || durationSec > 60) {
+    if (durationSec !== undefined && (typeof durationSec !== 'number' || !Number.isFinite(durationSec) || durationSec <= 0 || durationSec > 60)) {
       throw new VideoGenError('INVALID_REQUEST', `timeline[${index}].durationSec must be within (0, 60]`)
     }
     if (keyframeAssetId !== undefined && (
@@ -550,7 +556,7 @@ function parseTimeline(value: unknown): { text: string; durationSec: number; sho
     }
     return {
       text,
-      durationSec,
+      ...(durationSec !== undefined ? { durationSec } : {}),
       ...(typeof shotId === 'string' && shotId.length > 0 && shotId.length <= 100 ? { shotId } : {}),
       ...(keyframeAssetId ? { keyframeAssetId } : {}),
     }
@@ -2087,7 +2093,15 @@ export class VideoGenService implements GenJobAdvancer {
       const maxNarrativeLength = 2500 - styleInstruction.length - 2
       composedPrompt = `${narrative.slice(0, maxNarrativeLength).trimEnd()}\n\n${styleInstruction}`
     }
-    if (storyboardId) composedPrompt = `${composedPrompt ?? rawPrompt}\n\n${storyboardText.label}. ${storyboardText.instruction}`
+    if (storyboardAssetIds) {
+      const panels: string[] = []
+      const written: string[] = []
+      storyboardAssetIds.forEach((id, index) => {
+        (id ? panels : written).push(String(index + 1).padStart(2, '0'))
+      })
+      const coverage = written.length > 0 ? ` ${storyboardText.coverage(panels, written)}` : ''
+      composedPrompt = `${composedPrompt ?? rawPrompt}\n\n${storyboardText.label}. ${storyboardText.instruction}${coverage}`
+    }
     this.assertInlineRequestSize(
       provider.id,
       caps,

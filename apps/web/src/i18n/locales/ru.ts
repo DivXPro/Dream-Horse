@@ -6,6 +6,24 @@ import type { zhCN } from './zh-CN.js'
  * until it lands here too.
  */
 export const ru: typeof zhCN = {
+  shotSketch: {
+    title: 'Раскадровка',
+    choose: 'Выбрать эскиз',
+    replace: 'Заменить эскиз',
+    clear: 'Удалить эскиз',
+    search: 'Поиск изображений',
+    select: 'Выбрать изображение',
+    use: 'Использовать эскиз',
+    uploadHelp: 'Поддерживаются PNG, JPEG и WebP.',
+    empty: 'Без эскиза · Снимать по описанию',
+    storyboard: 'Из раскадровки сценария',
+    production: 'С холста производства',
+    resource: 'Эскиз из библиотеки',
+    importScript: 'Импортировать из сценария',
+    noScriptSketches: 'В раскадровке этой сцены нет эскизов.',
+    noImportChanges: 'В этой плёнке нет планов, в которые можно импортировать эскизы.',
+    imported: 'Импортировано эскизов из раскадровки: {{count}}.',
+  },
   common: {
     productName: 'DreamHorse',
     loading: 'Загрузка…',
