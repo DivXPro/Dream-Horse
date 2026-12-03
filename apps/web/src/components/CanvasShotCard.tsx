@@ -206,7 +206,7 @@ export function CanvasShotCard({
         <ImageArea
           imageUrl={imageUrl}
           alt={`SHOT ${number}`}
-          className={cn('h-44 overflow-hidden rounded-2xl', !imageUrl && 'border border-dashed border-border')}
+          className={cn('h-44 rounded-2xl', !imageUrl && 'border border-dashed border-border')}
           actions={
             <>
               <ImageGenerationOverlay

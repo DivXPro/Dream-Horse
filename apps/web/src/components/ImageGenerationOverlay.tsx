@@ -15,7 +15,7 @@ export function ImageGenerationOverlay({ busy, status, statusTestId, className }
         data-busy={busy}
         aria-hidden="true"
         className={cn(
-          'pointer-events-none absolute inset-0 overflow-hidden rounded-[inherit] transition-opacity duration-500 ease-out motion-reduce:transition-none',
+          'dl-media-busy pointer-events-none absolute inset-0 transition-opacity duration-500 ease-out motion-reduce:transition-none',
           busy ? 'opacity-100' : 'opacity-0',
           className,
         )}

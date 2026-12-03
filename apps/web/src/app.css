@@ -746,15 +746,13 @@ html[data-window-controls='custom'] body::before {
   50% { background-color: var(--dot-peak); }
 }
 
-/* 卡片媒体区「生成/上传中」占位(beui.dev image-generation 同款语义):
-   dl-media-busy-surface 用 backdrop 把底下旧图压糊(beui 的
-   blur(3px) saturate(0.85)),DitherField 的 dither 点阵 canvas 叠在
-   上面;遮罩 wrapper 的 opacity 过渡让完成时图片锐利显现。 */
+/* 先合成旧图、模糊层和点阵，再由它们共用的容器裁剪圆角。
+   如果遮罩单独绘制圆角，边缘的半透明像素会透出旧图的亮线。 */
+:has(> .dl-media-busy) {
+  clip-path: border-box;
+}
+
 .dl-media-busy-surface {
-  /* backdrop-filter 的采样区域不吃祖先 overflow/border-radius 的裁剪,
-     圆角处会把媒体区外的卡片底色混进来;继承遮罩容器的圆角,把
-     backdrop 裁剪回圆角形状内。 */
-  border-radius: inherit;
   backdrop-filter: blur(3px) saturate(0.85);
 }
 

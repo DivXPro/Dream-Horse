@@ -734,9 +734,8 @@ export function EntityCard({
             : 'rounded-3xl shadow-sm transition-shadow hover:shadow-md',
         )}
       >
-        {/* 在媒体区统一裁剪图片和 backdrop-filter，避免模糊层从圆角渗出。 */}
         <div className="p-2">
-          <div className="relative aspect-square w-full overflow-hidden rounded-2xl [clip-path:border-box]">
+          <div className="relative aspect-square w-full overflow-hidden rounded-2xl">
             {!lookActive && showSetViews ? (
               <EntityMultiViewImage
                 entityId={item.id}

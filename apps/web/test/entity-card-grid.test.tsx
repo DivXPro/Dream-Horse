@@ -80,6 +80,32 @@ function fileInputFor(id: string) {
 const png = new File(['x'], 'a.png', { type: 'image/png' })
 
 describe('EntityCardGrid 生图/上传互斥', () => {
+  test('布景三种视图的图片和生图遮罩共用圆角容器', () => {
+    const item = makeItem({
+      id: 'set_1',
+      name: '码头',
+      imageUrl: '/scout.png',
+      topView: { imageUrl: '/top.png' },
+      multiView: { imageUrl: '/multi.png' },
+      gen: { state: RUNNING, onGenerate: () => {} },
+    })
+    render(<EntityCardGrid items={[item]} onEdit={() => {}} onUpload={() => {}} />)
+
+    for (const [label, image] of [
+      ['堪景图', '/scout.png'],
+      ['俯视图', '/top.png'],
+      ['多视角', '/multi.png'],
+    ]) {
+      fireEvent.click(screen.getByRole('tab', { name: label }))
+      const overlay = screen.getByTestId('media-busy')
+      expect(overlay).toHaveAttribute('data-busy', 'true')
+      expect(overlay).toHaveClass('dl-media-busy')
+      expect(overlay).not.toHaveClass('rounded-[inherit]')
+      expect(overlay.parentElement).toHaveClass('rounded-[inherit]')
+      expect(overlay.parentElement?.querySelector('img')).toHaveAttribute('src', image)
+    }
+  })
+
   test('上传进行中:生图按钮禁用;上传完成后恢复;媒体区有呼吸遮罩', async () => {
     let resolveUpload!: () => void
     const onUpload = vi.fn(

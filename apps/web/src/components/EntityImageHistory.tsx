@@ -228,7 +228,7 @@ export function EntityImageHistory({ history, slot, alt, children }: {
 
   return (
     <div ref={frame} tabIndex={available ? -1 : undefined} className={cn(
-      'group group/image-actions absolute inset-0 [--image-action-size:1.5rem] pointer-coarse:[--image-action-size:2.75rem]',
+      'group group/image-actions absolute inset-0 rounded-[inherit] [--image-action-size:1.5rem] pointer-coarse:[--image-action-size:2.75rem]',
       available && [
         '[--image-action-step:calc(var(--image-action-size)+var(--spacing))]',
         '[&_[role=tablist]]:max-w-[calc(100%-var(--spacing)*4-var(--image-action-step)*2)]',
