@@ -93,7 +93,7 @@ export const pt: typeof zhCN = {
       stage: 'Estúdio virtual',
       modules: 'Navegação pelos módulos do projeto',
       backToDramas: 'Voltar a todos os projetos',
-      script: 'Roteirização',
+      script: 'História',
       characters: 'Personagens',
       sets: 'Cenários',
       props: 'Objetos de cena',
@@ -1316,7 +1316,7 @@ export const pt: typeof zhCN = {
       omittedHidden: 'Cenas OMITIDAS ocultas',
       hideOmitted: 'Ocultar cenas OMITIDAS',
       showOmitted: 'Mostrar cenas OMITIDAS',
-      noEpisode: 'Ainda não há episódios. Crie um na página de roteirização.',
+      noEpisode: 'Ainda não há episódios. Crie um na seção História.',
       noScenes:
         'Ainda não há cenas neste episódio. Escreva uma no roteiro para que os rolos apareçam aqui automaticamente.',
       allOmitted:

@@ -134,7 +134,7 @@ for (const palette of palettes) {
     await expect(page.getByRole('button', { name: `打开项目 ${renamed}` })).toBeVisible()
 
     await page.goto(`/#/dramas/${drama.id}/script`)
-    const writing = page.getByRole('button', { name: '编剧', exact: true })
+    const writing = page.getByRole('button', { name: '故事', exact: true })
     await expect(writing).toHaveAttribute('aria-current', 'page')
     await expect.poll(() => writing.evaluate((node) => getComputedStyle(node, '::after').backgroundColor))
       .toBe(palette.neutral)

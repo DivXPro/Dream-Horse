@@ -256,7 +256,7 @@ test('剧目名称和模块导航使用调整后的字号与字重', async () =>
   expect(trigger).toHaveClass('text-sm', 'font-semibold')
 
   const moduleNav = screen.getByRole('navigation', { name: '项目模块导航' })
-  expect(within(moduleNav).getByRole('button', { name: '编剧' })).toHaveClass('text-xs')
+  expect(within(moduleNav).getByRole('button', { name: '故事' })).toHaveClass('text-xs')
 })
 
 test('项目名称区使用工作区侧栏宽度并保留与模块导航的分隔线', async () => {

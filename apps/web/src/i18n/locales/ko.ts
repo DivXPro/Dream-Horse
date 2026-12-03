@@ -93,7 +93,7 @@ export const ko: typeof zhCN = {
       stage: '가상 스튜디오',
       modules: '프로젝트 메뉴 탐색',
       backToDramas: '전체 프로젝트로 돌아가기',
-      script: '집필',
+      script: '스토리',
       characters: '인물',
       sets: '세트',
       props: '소품',
@@ -1316,7 +1316,7 @@ export const ko: typeof zhCN = {
       omittedHidden: '생략된 장면 숨겨짐',
       hideOmitted: '생략된 장면 숨기기',
       showOmitted: '생략된 장면 표시',
-      noEpisode: '에피소드가 없습니다. 집필 페이지에서 만드세요.',
+      noEpisode: '아직 에피소드가 없습니다. ‘스토리’에서 새 에피소드를 만드세요.',
       noScenes:
         '이 에피소드에 장면이 없습니다. 각본을 쓰면 해당 롤이 여기에 표시됩니다.',
       allOmitted:

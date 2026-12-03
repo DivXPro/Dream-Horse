@@ -43,7 +43,7 @@ test('实体主流程：建角色→写戏→统计→关系→图谱', async ({
   await expect(testCard.getByText('0', { exact: true })).toHaveCount(2)
 
   // ── 写作区：写一场该角色的戏 ────────────────────────────────────────────
-  await page.getByRole('button', { name: '编剧', exact: true }).click()
+  await page.getByRole('button', { name: '故事', exact: true }).click()
   await expect(page.getByTestId('script-view')).toBeVisible()
   // 播种文档：3 个场次。
   await expect(page.locator('.dl-scene-heading')).toHaveCount(3)

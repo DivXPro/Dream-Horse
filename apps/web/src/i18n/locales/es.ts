@@ -93,7 +93,7 @@ export const es: typeof zhCN = {
       stage: 'Estudio virtual',
       modules: 'Navegación por los módulos del proyecto',
       backToDramas: 'Volver a todos los proyectos',
-      script: 'Escritura',
+      script: 'Historia',
       characters: 'Personajes',
       sets: 'Localizaciones',
       props: 'Utilería',
@@ -1316,7 +1316,7 @@ export const es: typeof zhCN = {
       omittedHidden: 'Se ocultan las escenas omitidas',
       hideOmitted: 'Ocultar escenas omitidas',
       showOmitted: 'Mostrar escenas omitidas',
-      noEpisode: 'Aún no hay episodios. Crea uno en la sección Escritura.',
+      noEpisode: 'Aún no hay episodios. Crea uno en la sección «Historia».',
       noScenes:
         'Este episodio aún no tiene escenas. Escribe una en el guion y aquí aparecerán sus bloques de rodaje.',
       allOmitted:

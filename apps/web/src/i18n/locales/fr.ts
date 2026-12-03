@@ -93,7 +93,7 @@ export const fr: typeof zhCN = {
       stage: 'Studio virtuel',
       modules: 'Navigation dans le projet',
       backToDramas: 'Retour à tous les projets',
-      script: 'Écriture',
+      script: 'Histoire',
       characters: 'Personnages',
       sets: 'Décors',
       props: 'Accessoires',
@@ -1316,7 +1316,7 @@ export const fr: typeof zhCN = {
       omittedHidden: 'Scènes OMISES masquées',
       hideOmitted: 'Masquer les scènes OMISES',
       showOmitted: 'Afficher les scènes OMISES',
-      noEpisode: 'Aucun épisode pour le moment. Créez-en un dans la section Écriture.',
+      noEpisode: 'Aucun épisode pour le moment. Créez-en un dans la section « Histoire ».',
       noScenes:
         'Cet épisode ne contient aucune scène. Écrivez-en une dans le scénario pour afficher automatiquement ses séquences ici.',
       allOmitted:

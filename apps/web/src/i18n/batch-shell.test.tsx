@@ -1,7 +1,7 @@
 import '@testing-library/jest-dom/vitest'
 import { render, screen, within } from '@testing-library/react'
 import { beforeEach, describe, expect, test, vi } from 'vitest'
-import { getI18n, initI18n } from './index.js'
+import { getI18n, initI18n, SUPPORTED_LOCALES, type AppLanguage } from './index.js'
 import { en } from './locales/en.js'
 import { zhCN } from './locales/zh-CN.js'
 import { AppShell } from '../components/AppShell.js'
@@ -20,6 +20,16 @@ vi.mock('../agent/PiChat.js', () => ({ PiChat: () => null }))
 // English-named drama keeps the no-Chinese assertions scoped to chrome copy.
 const drama = { id: 'dreamloom', name: 'Riverside', createdAt: 1 }
 const CJK = /[一-鿿]/
+const storyLabels: Record<AppLanguage, string> = {
+  'zh-CN': '故事',
+  en: 'Story',
+  ja: 'ストーリー',
+  ru: 'История',
+  fr: 'Histoire',
+  es: 'Historia',
+  pt: 'História',
+  ko: '스토리',
+}
 
 function renderShell() {
   const runtime = createTestRuntime()
@@ -77,7 +87,7 @@ describe('batch B1 shell i18n', () => {
 
     const banner = screen.getByRole('banner')
     const moduleNav = within(banner).getByRole('navigation', { name: 'Project module navigation' })
-    for (const label of ['Writing', 'Characters', 'Sets', 'Props', 'Worldbuilding', 'Production']) {
+    for (const label of ['Story', 'Characters', 'Sets', 'Props', 'Worldbuilding', 'Production']) {
       expect(
         within(moduleNav).getByRole('button', { name: new RegExp(`^${label}`) }),
       ).toBeInTheDocument()
@@ -96,11 +106,23 @@ describe('batch B1 shell i18n', () => {
 
     const banner = screen.getByRole('banner')
     const moduleNav = within(banner).getByRole('navigation', { name: '项目模块导航' })
-    for (const label of ['编剧', '角色', '布景', '道具', '世界观', '制片']) {
+    for (const label of ['故事', '角色', '布景', '道具', '世界观', '制片']) {
       expect(
         within(moduleNav).getByRole('button', { name: new RegExp(`^${label}`) }),
       ).toBeInTheDocument()
     }
+  })
+
+  test.each(SUPPORTED_LOCALES)('%s:故事菜单与制片空状态提示使用相同名称', async (locale) => {
+    const i18n = getI18n()
+    await i18n.changeLanguage(locale)
+    renderShell()
+
+    const label = storyLabels[locale]
+    const banner = screen.getByRole('banner')
+    const moduleNav = await within(banner).findByRole('navigation', { name: i18n.t('shell.nav.modules') })
+    expect(await within(moduleNav).findByRole('button', { name: label })).toBeInTheDocument()
+    expect(i18n.t('production.view.noEpisode')).toContain(label)
   })
 
   test('en 语言包模板插值变量集合与 zh 完全一致(common/shell/settings/account)', () => {

@@ -95,7 +95,7 @@ export const en: typeof zhCN & Required<Pick<typeof zhCN, 'imageReferences'>> = 
       stage: 'Virtual Studio',
       modules: 'Project module navigation',
       backToDramas: 'Back to all projects',
-      script: 'Writing',
+      script: 'Story',
       characters: 'Characters',
       sets: 'Sets',
       props: 'Props',
@@ -1318,7 +1318,7 @@ export const en: typeof zhCN & Required<Pick<typeof zhCN, 'imageReferences'>> = 
       omittedHidden: 'OMITTED scenes hidden',
       hideOmitted: 'Hide OMITTED scenes',
       showOmitted: 'Show OMITTED scenes',
-      noEpisode: 'No episodes yet — create one on the Writing page.',
+      noEpisode: 'No episodes yet. Create one in Story.',
       noScenes:
         'No scenes in this episode yet — write one in the script and rolls will appear here automatically.',
       allOmitted:

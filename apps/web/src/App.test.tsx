@@ -150,9 +150,9 @@ test('boot 在 effect 清理后才返回时立即拆掉,不交给 state', async 
   await waitFor(() => expect(dispose).toHaveBeenCalledTimes(1))
 })
 
-test('渲染图标轨道三项并默认进入编剧区', async () => {
+test('渲染图标轨道三项并默认进入故事区', async () => {
   render(<App />)
-  expect(await screen.findByRole('button', { name: '编剧' })).toBeInTheDocument()
+  expect(await screen.findByRole('button', { name: '故事' })).toBeInTheDocument()
   expect(screen.getByRole('button', { name: /^角色/ })).toBeInTheDocument()
   expect(screen.getByRole('button', { name: /^布景/ })).toBeInTheDocument()
   expect(within(screen.getByRole('navigation', { name: '项目模块导航' })).getByRole('button', { name: '虚拟摄影棚' })).toBeInTheDocument()
