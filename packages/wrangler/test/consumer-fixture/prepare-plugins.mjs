@@ -1,29 +1,30 @@
 import { copyFileSync, mkdirSync, writeFileSync } from 'node:fs'
+import { dirname } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 const fixture = fileURLToPath(new URL('.', import.meta.url))
 const root = fileURLToPath(new URL('../../../..', import.meta.url))
 const catalogDirectory = new URL('./public/wrangler-plugins/', import.meta.url)
-const pluginDirectory = new URL('./incoming-call/1.0.0/', catalogDirectory)
-const runtimeDirectory = new URL('./runtimes/gsap/3.15.1/', catalogDirectory)
-mkdirSync(pluginDirectory, { recursive: true })
-mkdirSync(runtimeDirectory, { recursive: true })
-
-copyFileSync(`${root}/packages/wrangler-plugin-incoming-call/dist/plugin.mjs`, fileURLToPath(new URL('plugin.mjs', pluginDirectory)))
-copyFileSync(`${root}/packages/wrangler-plugin-runtimes/dist/gsap.mjs`, fileURLToPath(new URL('gsap.mjs', runtimeDirectory)))
+const runtimeEntries = [
+  ['gsap', '3.15.1'],
+  ['three', '0.185.1'],
+]
+const runtimes = Object.fromEntries(runtimeEntries.map(([name, version]) => [
+  name, { version, moduleUrl: `./runtimes/${name}/${version}/${name}.mjs` },
+]))
+const modules = [
+  { id: 'incoming-call', version: '1.0.0', filename: 'plugin.mjs', requires: ['gsap'] },
+  { id: 'incoming-call-3d', version: '1.0.0', filename: 'phone.mjs', requires: ['three'] },
+].map(({ filename, ...plugin }) => ({
+  plugin: { ...plugin, moduleUrl: `./${plugin.id}/${plugin.version}/${filename}` },
+  source: `wrangler-plugin-${plugin.id}/dist/${filename}`,
+}))
 
 const catalog = {
   schemaVersion: 1,
-  runtimes: {
-    gsap: { version: '3.15.1', moduleUrl: './runtimes/gsap/3.15.1/gsap.mjs' },
-  },
+  runtimes,
   plugins: [
-    {
-      id: 'incoming-call',
-      version: '1.0.0',
-      moduleUrl: './incoming-call/1.0.0/plugin.mjs',
-      requires: ['gsap'],
-    },
+    ...modules.map(({ plugin }) => plugin),
     {
       id: 'incoming-call-blob',
       version: '1.0.0',
@@ -31,6 +32,14 @@ const catalog = {
       requires: ['gsap'],
     },
   ],
+}
+for (const [source, destination] of [
+  ...modules.map(({ source, plugin }) => [source, plugin.moduleUrl]),
+  ...runtimeEntries.map(([name]) => [`wrangler-plugin-runtimes/dist/${name}.mjs`, runtimes[name].moduleUrl]),
+]) {
+  const path = fileURLToPath(new URL(destination, catalogDirectory))
+  mkdirSync(dirname(path), { recursive: true })
+  copyFileSync(`${root}/packages/${source}`, path)
 }
 writeFileSync(new URL('catalog.json', catalogDirectory), `${JSON.stringify(catalog, null, 2)}\n`)
 console.log(`Prepared same-origin plugin catalog in ${fixture}public/wrangler-plugins/`)

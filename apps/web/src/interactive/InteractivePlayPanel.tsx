@@ -70,6 +70,7 @@ const pluginDiagnostics = {
   'renderer-failed': ['插件渲染失败。', 'The plugin failed to render.'],
   'not-ready': ['交互开始时插件尚未就绪。', 'The plugin was still loading when the interaction opened.'],
   'runtime-unavailable': ['插件依赖的运行时不可用。', 'A runtime required by the plugin is unavailable.'],
+  'unsupported-template': ['交互组件不支持此节点的模板。', 'The renderer does not support this interaction template.'],
 } satisfies Record<NonNullable<FilmPlayerViewState['pluginIssue']>['code'], readonly [string, string]>
 
 const choiceLayouts = {
@@ -227,6 +228,7 @@ export function InteractivePlayStage({
     pause: chinese ? '暂停' : 'Pause',
     retry: chinese ? '重试播放' : 'Retry playback',
     choices: chinese ? '片中可选行动' : 'In-video choices',
+    followUpChoices: interactiveLabels.followUp,
     actions: chinese ? '片中动作' : 'In-video actions',
     unnamedChoice: (number) => t('script.playtest.unnamedOption', { number }),
     selectedChoice: (label) => label ? `${interactiveLabels.selectedChoice} · ${label}` : interactiveLabels.selectedChoice,

@@ -4,8 +4,10 @@ import { existsSync, readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 
 const pluginSuffix = '/incoming-call/1.0.0/plugin.mjs'
+const phonePath = '/incoming-call-3d/1.0.0/phone.mjs'
 const sourcePath = '/api/interaction-plugins/incoming-call-blob/1.0.0/source'
 const runtimeSuffix = '/gsap/3.15.1/gsap.mjs'
+const threeRuntimeSuffix = '/runtimes/three/0.185.1/three.mjs'
 const trailEntries = (page: Page) => page.getByRole('list', { name: '播放路径' }).getByRole('listitem')
 const start = (page: Page) => page.getByRole('button', { name: '开始播放' })
 const fallback = (page: Page) => page.locator('[data-wrangler-default-interaction]')
@@ -22,7 +24,10 @@ function moduleRequests(page: Page) {
   const urls: string[] = []
   page.on('request', (request) => {
     const { pathname } = new URL(request.url())
-    if (pathname.endsWith('/plugin.mjs') || pathname.endsWith('/gsap.mjs')) urls.push(request.url())
+    if (pathname.endsWith('/plugin.mjs') || pathname.endsWith('/gsap.mjs')
+      || pathname.endsWith(phonePath) || pathname.endsWith(threeRuntimeSuffix)) {
+      urls.push(request.url())
+    }
   })
   return urls
 }
@@ -89,6 +94,53 @@ async function leaveWithoutKey(page: Page) {
   await leave.click()
   await expect(page.getByTestId('ending')).toHaveText('离开')
 }
+
+test('restores a PIN attempt and a resolved draw without resuming or rerolling', async ({ page }) => {
+  const requestedModules = moduleRequests(page)
+  await page.goto('/?station=challenges')
+  await start(page).click()
+  const clip = page.getByTestId('visit-video')
+  const open = page.getByRole('button', { name: '打开交互' })
+  const close = page.getByRole('button', { name: '返回影片' })
+  const save = page.getByRole('button', { name: '保存进度' })
+  const restore = page.getByRole('button', { name: '恢复进度' })
+  const pin = page.getByRole('textbox', { name: '密码' })
+  const submit = page.getByRole('button', { name: '提交密码' })
+  await open.click()
+  await expect(clip).toHaveJSProperty('paused', true)
+  await pin.fill('0000')
+  await submit.click()
+  await expect(page.getByText('密码错误 剩余 2 次')).toBeVisible()
+  await save.click()
+  await page.reload()
+  await restore.click()
+  await expect(page.getByText('密码错误 剩余 2 次')).toBeVisible()
+  await expect(clip).toHaveJSProperty('paused', true)
+  await expect.poll(() => clip.evaluate((video: HTMLVideoElement) => video.currentTime)).toBeGreaterThan(0)
+  await pin.fill('0420')
+  await submit.click()
+  await expect(page.getByText('已解锁')).toBeVisible()
+  await expect(page.getByTestId('current-node')).toHaveText('safe')
+  await close.click()
+  await expect(clip).toHaveJSProperty('paused', false)
+  await expect(page.getByTestId('current-node')).toHaveText('cards')
+  await open.click()
+  const draw = page.getByRole('button', { name: '抽卡', exact: true })
+  await draw.click()
+  const result = page.getByText(/^抽到(钥匙|便签)$/)
+  await expect(result).toBeVisible()
+  const outcome = await result.textContent()
+  await expect(clip).toHaveJSProperty('paused', true)
+  await save.click()
+  await page.reload()
+  await restore.click()
+  await expect(result).toHaveText(outcome!)
+  await expect(draw).toHaveCount(0)
+  await expect(clip).toHaveJSProperty('paused', true)
+  await close.click()
+  await expect(page.getByTestId('ending')).toHaveText(outcome === '抽到钥匙' ? '找到钥匙' : '空手离开')
+  expect(requestedModules).toEqual([])
+})
 
 test('a choice during the intro unlocks the locker after both videos end', async ({ page }) => {
   const requestedModules = moduleRequests(page)
@@ -261,6 +313,179 @@ test('falls back to playable choices when the Blob source API fails', async ({ p
   await start(page).click()
   await fallback(page).getByRole('button', { name: '接听' }).click()
   await expect(page.getByTestId('ending')).toHaveText('喂，别上楼。')
+})
+
+function recordHandsetExit(choice: Locator) {
+  return choice.evaluateHandle((button) => {
+    const stage = button.closest('[data-testid="film-screen"]')!
+    const video = stage.querySelector('video')!
+    const canvas = stage.querySelector<HTMLCanvasElement>('[data-testid="call-phone-3d"]')!
+    const listeners = new AbortController()
+    const played: string[] = []
+    const ended: string[] = []
+    const audioName = (audio: HTMLAudioElement) => new URL(audio.currentSrc).pathname.split('/').at(-1)!
+    stage.addEventListener('playing', (event) => {
+      if (event.target instanceof HTMLAudioElement) played.push(audioName(event.target))
+    }, { capture: true, signal: listeners.signal })
+    stage.addEventListener('ended', (event) => {
+      if (event.target instanceof HTMLAudioElement) ended.push(audioName(event.target))
+    }, { capture: true, signal: listeners.signal })
+    const finished = new Promise<{
+      time: number
+      heldFrame: boolean
+      played: string[]
+      endedBeforeLowering: string[] | undefined
+    }>((resolve) => {
+      button.addEventListener('click', () => {
+        const time = video.currentTime
+        let heldFrame = video.paused
+        let endedBeforeLowering: string[] | undefined
+        function sample() {
+          if (!canvas.isConnected || canvas.closest('[hidden]')) {
+            listeners.abort()
+            resolve({ time, heldFrame, played, endedBeforeLowering })
+            return
+          }
+          heldFrame &&= video.paused && video.currentTime === time
+          if (Number(canvas.style.opacity || 1) < 1) endedBeforeLowering ??= [...ended]
+          requestAnimationFrame(sample)
+        }
+        sample()
+      }, { once: true })
+    })
+    return { finished }
+  })
+}
+
+test('answers the 3D phone and holds the film through both lines of dialogue and lowering', async ({ page }) => {
+  const modules = moduleRequests(page)
+  await page.goto('/?station=call-3d')
+  const scene = page.getByRole('link', { name: '来电 · 3D 手机' })
+  await expect(scene).toHaveAttribute('aria-current', 'page', { timeout: 3000 })
+  expect(modules).toEqual([])
+
+  const moduleResponse = page.waitForResponse((response) => new URL(response.url()).pathname.endsWith(phonePath))
+  await start(page).click()
+  const phone = page.getByRole('group', { name: '林遥的来电' })
+  const canvas = page.getByTestId('call-phone-3d')
+  const video = page.getByTestId('visit-video')
+  await expect(canvas).toBeVisible()
+  expect((await moduleResponse).status()).toBe(200)
+  await expect.poll(() => animationTime(canvas)).toBeGreaterThan(0.2)
+  await expect(phone.getByRole('button', { name: '拒接' })).toBeVisible()
+
+  await page.getByRole('button', { name: '暂停', exact: true }).click()
+  await expect(video).toHaveJSProperty('paused', true)
+  await waitForFrames(page)
+  const answer = phone.getByRole('button', { name: '接听' })
+  const pausedAt = await animationTime(canvas)
+  const buttonAtPause = await answer.boundingBox()
+  await waitForFrames(page)
+  expect(await animationTime(canvas)).toBe(pausedAt)
+  expect(await answer.boundingBox()).toEqual(buttonAtPause)
+
+  await page.getByRole('button', { name: '继续播放' }).click()
+  await expect.poll(() => animationTime(canvas)).toBeGreaterThan(pausedAt + 0.1)
+  const exit = await recordHandsetExit(answer)
+  const dialogue = page.getByTestId('film-screen').locator('audio')
+  await answer.click()
+  const connected = page.getByRole('group', { name: '与林遥通话中' })
+  await expect(connected).toBeVisible()
+  await expect(connected.getByRole('button')).toHaveCount(0)
+  await expect(dialogue).toHaveJSProperty('muted', false)
+  await expect.poll(() => dialogue.evaluate((element: HTMLAudioElement) => element.currentTime)).toBeGreaterThan(0.15)
+  await expect(video).toHaveJSProperty('paused', true)
+  await expect(page.getByRole('status')).toHaveText('已选择接听')
+  await expect(trailEntries(page)).toHaveText(['call:incoming'])
+
+  const response = connected.getByRole('button', { name: '我去停车场' })
+  await expect(response).toBeVisible()
+  await expect(connected.getByRole('button', { name: '你先说怎么了' })).toBeVisible()
+  await expect(video).toHaveJSProperty('paused', true)
+  await response.click()
+  await expect(dialogue).toHaveAttribute('src', /call-reply-parking\.mp3$/)
+  await expect(page.getByTestId('call-reply')).toHaveText('我去停车场')
+  await expect(canvas).toHaveCount(0)
+  const result = await exit.evaluate(({ finished }) => finished)
+  await exit.dispose()
+  expect(result).toMatchObject({
+    heldFrame: true,
+    played: ['call-dialogue.mp3', 'call-reply-parking.mp3'],
+    endedBeforeLowering: ['call-dialogue.mp3', 'call-reply-parking.mp3'],
+  })
+  await expect(dialogue).toHaveCount(0)
+  await expect(video).toHaveJSProperty('paused', false)
+  await expect.poll(() => video.evaluate((element: HTMLVideoElement) => element.currentTime)).toBeGreaterThan(result.time + 0.1)
+  await expect(page.getByTestId('ending')).toHaveText('喂，别上楼。')
+  const paths = modules.map((url) => new URL(url).pathname.replace(/^\/wrangler-plugins\//, '/'))
+  expect(paths.sort()).toEqual([phonePath, threeRuntimeSuffix])
+})
+
+test('declines the 3D phone and holds the film only while lowering the handset', async ({ page }) => {
+  await page.goto('/?station=call-3d')
+  await start(page).click()
+  const canvas = page.getByTestId('call-phone-3d')
+  const video = page.getByTestId('visit-video')
+  const decline = page.getByRole('group', { name: '林遥的来电' }).getByRole('button', { name: '拒接' })
+  await expect(canvas).toBeVisible()
+  await expect.poll(() => animationTime(canvas)).toBeGreaterThan(0.2)
+  const exit = await recordHandsetExit(decline)
+  await decline.click()
+  await expect(canvas).toHaveCount(0)
+  const result = await exit.evaluate(({ finished }) => finished)
+  await exit.dispose()
+  expect(result).toMatchObject({ heldFrame: true, played: [], endedBeforeLowering: [] })
+  await expect(video).toHaveJSProperty('paused', false)
+  await expect.poll(() => video.evaluate((element: HTMLVideoElement) => element.currentTime)).toBeGreaterThan(result.time + 0.1)
+  await expect(page.getByTestId('ending')).toHaveText('你挂断了电话。')
+})
+
+test('declines the 3D call with the keyboard on a narrow screen', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  await page.goto('/?station=call-3d&pluginCatalog=default')
+  await start(page).click()
+  const phone = page.getByRole('group', { name: '林遥的来电' })
+  const decline = phone.getByRole('button', { name: '拒接' })
+  await expect(decline).toBeVisible()
+  const [screen, button] = await Promise.all([page.getByTestId('film-screen').boundingBox(), decline.boundingBox()])
+  expect(button!.x).toBeGreaterThan(screen!.x)
+  expect(button!.y + button!.height).toBeLessThan(screen!.y + screen!.height)
+  expect(await animationTime(phone.getByTestId('call-phone-3d'))).toBe(0)
+  await decline.press('Enter')
+  await expect(page.getByTestId('ending')).toHaveText('你挂断了电话。')
+})
+
+test('keeps the 3D call playable when WebGL is unavailable', async ({ page }) => {
+  await page.addInitScript(() => {
+    const getContext = HTMLCanvasElement.prototype.getContext
+    HTMLCanvasElement.prototype.getContext = function (this: HTMLCanvasElement, ...parameters: Parameters<typeof getContext>) {
+      if (String(parameters[0]) === 'webgl2') return null
+      return Reflect.apply(getContext, this, parameters)
+    } as typeof getContext
+  })
+  await page.goto('/?station=call-3d')
+  await start(page).click()
+  await fallback(page).getByRole('button', { name: '接听' }).click()
+  await fallback(page).getByRole('button', { name: '我去停车场' }).click()
+  await expect(page.getByTestId('call-reply')).toHaveText('我去停车场')
+  await expect(page.getByTestId('ending')).toHaveText('喂，别上楼。')
+})
+
+test('uses the configured response on timeout with the same 3D call manifest and default renderer', async ({ page }) => {
+  const modules = moduleRequests(page)
+  await page.goto('/?station=call-3d&callRenderer=default')
+  await start(page).click()
+  await fallback(page).getByRole('button', { name: '接听' }).click()
+  const response = fallback(page).getByRole('button', { name: '你先说怎么了' })
+  const video = page.getByTestId('visit-video')
+  await expect(response).toBeVisible({ timeout: 8000 })
+  await expect(video).toHaveJSProperty('paused', true)
+  await expect(page.getByTestId('call-reply')).toHaveText('你先说怎么了', { timeout: 8000 })
+  await expect(page.getByTestId('film-screen').locator('audio')).toHaveAttribute('src', /call-reply-wait\.mp3$/)
+  await expect(video).toHaveJSProperty('paused', true)
+  await expect(page.getByTestId('ending')).toHaveText('喂，别上楼。')
+  expect(modules).toEqual([])
 })
 
 test('pauses GSAP drawings on the video clock and resumes on the same Canvas', async ({ page }) => {

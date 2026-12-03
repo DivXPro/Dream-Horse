@@ -35,7 +35,7 @@
 }
 
 .wrangler-player :is(.wrangler-overlay, .wrangler-plugin) { pointer-events: none; }
-.wrangler-player :is(.wrangler-default, .wrangler-plugin button) { pointer-events: auto; }
+.wrangler-player :is(.wrangler-default, .wrangler-plugin :is(button, input, select, textarea)) { pointer-events: auto; }
 
 .wrangler-player .wrangler-default {
   position: absolute;
@@ -51,6 +51,22 @@
 }
 
 .wrangler-player .wrangler-default p { margin: .1rem .2rem .55rem; }
+.wrangler-player .wrangler-challenge-form {
+  display: flex;
+  align-items: center;
+  gap: .45rem;
+  margin-bottom: .45rem;
+}
+.wrangler-player .wrangler-challenge-form input {
+  width: 10ch;
+  padding: .35rem;
+  border: 1px solid var(--wrangler-button-border, #737b86);
+  border-radius: .5rem;
+  background: var(--wrangler-button-background, #232730);
+  color: var(--wrangler-button-color, #fff);
+  font: inherit;
+}
+.wrangler-player .wrangler-challenge > button + button { margin-inline-start: .45rem; }
 .wrangler-player :is(.wrangler-choices, .wrangler-actions, .wrangler-controls) {
   display: flex;
   flex-wrap: wrap;

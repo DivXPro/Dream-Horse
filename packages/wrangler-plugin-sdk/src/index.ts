@@ -1,14 +1,25 @@
+import type { FilmInteractionTemplate } from '@dreamloom/wrangler'
 import type { InteractionMountContext, InteractionRendererHandle } from '@dreamloom/wrangler/web'
 
-export type { FilmInteractionIntent, FilmInteractionResult } from '@dreamloom/wrangler'
+export type {
+  FilmChallengeIntent,
+  FilmChallengeOutcome,
+  FilmInteractionIntent,
+  FilmInteractionResult,
+  FilmInteractionTemplate,
+} from '@dreamloom/wrangler'
 export type {
   InteractionActionView,
+  InteractionChallengeView,
+  InteractionChoiceFrame,
+  InteractionFollowUpView,
   InteractionFrame,
   InteractionMountContext,
   InteractionOptionView,
   InteractionRect,
   InteractionRenderer,
   InteractionRendererHandle,
+  InteractionSettlementFrame,
   InteractionViewport,
 } from '@dreamloom/wrangler/web'
 
@@ -25,16 +36,19 @@ export type PluginRuntimeMap = {
   gsap: {
     timeline(options: { paused: true; repeat?: number; yoyo?: boolean }): GsapTimeline
   }
+  three: typeof import('three')
 }
 
 export type PluginRuntimeId = keyof PluginRuntimeMap
 
 export type PluginMountContext<Config> = InteractionMountContext<Config> & {
   runtimes: Readonly<Partial<PluginRuntimeMap>>
+  template?: FilmInteractionTemplate
 }
 
 export type WranglerInteractionPlugin<Config> = {
   apiVersion: 1
+  supportedTemplates?: readonly FilmInteractionTemplate[]
   parseConfig(input: unknown): Config
   renderer: {
     mount(context: PluginMountContext<Config>): InteractionRendererHandle
@@ -43,6 +57,7 @@ export type WranglerInteractionPlugin<Config> = {
 
 export type WranglerRendererPlugin = {
   apiVersion: 1
+  supportedTemplates?: readonly FilmInteractionTemplate[]
   parseConfig(input: unknown): unknown
   renderer: {
     mount(context: PluginMountContext<never>): InteractionRendererHandle

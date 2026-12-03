@@ -92,6 +92,7 @@ function mount({ container, config, dispatch }: MountContext): InteractionRender
 
 export const htmlCallRenderer = {
   apiVersion: 1 as const,
+  supportedTemplates: ['choice'] as const,
   parseConfig,
   renderer: { mount },
 }

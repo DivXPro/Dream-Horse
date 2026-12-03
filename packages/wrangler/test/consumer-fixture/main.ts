@@ -9,31 +9,37 @@ import { htmlCallRenderer } from './html-call-renderer.js'
 
 const params = new URLSearchParams(location.search)
 const station = params.get('station')
-const isCallSample = station !== 'corridor'
+const isChallenges = station === 'challenges'
+const isCallSample = station !== 'corridor' && !isChallenges
 const isBlobCall = station === 'call-blob'
-const callRenderer = params.get('callRenderer') === 'html' ? 'html' : 'canvas'
+const is3DCall = station === 'call-3d'
+const rendererParam = params.get('callRenderer')
+const callRenderer = is3DCall ? (rendererParam === 'default' ? 'default' : '3d') : (rendererParam === 'html' ? 'html' : 'canvas')
 const host = document.getElementById('player')!
 const simulateFailure = document.querySelector<HTMLInputElement>('#simulate-media-failure')!
 const currentNode = document.getElementById('current-node')!
 const hasKey = document.getElementById('has-key')!
 const callStatus = document.getElementById('call-status')!
+const callReply = document.getElementById('call-reply')!
 const trail = document.getElementById('trail')!
 const startNode = document.querySelector<HTMLSelectElement>('#start-node')!
 const rendererSwitch = document.getElementById('renderer-switch')!
 simulateFailure.checked = params.get('failMediaOnce') === '1'
 
-const manifestName = params.get('manifest') ?? 'manifest.json'
+const manifestName = params.get('manifest')
+  ?? (isChallenges ? 'challenges.json' : is3DCall ? 'call-3d.json' : 'manifest.json')
 const manifestResponse = await fetch(new URL(manifestName, document.baseURI), { cache: 'no-store' })
 if (!manifestResponse.ok) throw new Error(`Could not load ${manifestName}: ${manifestResponse.status}`)
 const manifest = parseFilmManifest(await manifestResponse.json())
-if (isBlobCall) {
-  const flow = manifest.flows.find(({ id }) => id === 'call')
-  const plugin = flow?.nodes.find(({ id }) => id === 'incoming')?.interactionPlugin
-  if (!plugin) throw new Error('The Blob sample needs an incoming-call plugin reference.')
-  plugin.id = 'incoming-call-blob'
-}
+const callNode = manifest.flows.find(({ id }) => id === 'call')?.nodes.find(({ id }) => id === 'incoming')
+if (isBlobCall && callNode?.interactionPlugin) callNode.interactionPlugin.id = 'incoming-call-blob'
+if (callRenderer === 'default' && callNode) delete callNode.interactionPlugin
+
 const clips = new Map([
   ['call-clip', '/media/call.webm'],
+  ['call-dialogue', '/call-dialogue.mp3'],
+  ['reply-parking', '/call-reply-parking.mp3'],
+  ['reply-wait', '/call-reply-wait.mp3'],
   ['lobby-clip', '/media/intro.webm'],
   ['hallway-clip', '/media/hall.webm'],
 ])
@@ -65,7 +71,18 @@ const labels = {
   controls: '视频控制',
   choices: '剧情选项',
   postClipChoices: '剧情选项',
+  followUpChoices: '后续选择',
   actions: '片中动作',
+  challengeOpen: '打开交互',
+  challengeCode: '密码',
+  challengeSubmit: '提交密码',
+  challengeDraw: '抽卡',
+  challengeClose: '返回影片',
+  challengeAttempts: (count: number) => `剩余 ${count} 次`,
+  challengeInvalid: '请输入指定长度的数字密码。',
+  challengeUnlocked: '已解锁',
+  challengeIncorrect: '密码错误',
+  challengeLocked: '尝试次数已用完',
   unnamedChoice: (index: number) => `选项 ${index}`,
   selectedChoice: (label: string) => label
     ? `${isCallSample ? '已选择' : '已选择 · '}${label}`
@@ -103,6 +120,8 @@ function renderState(snapshot: FilmPlayerSnapshot | undefined) {
   currentNode.textContent = snapshot?.current?.nodeId ?? '—'
   hasKey.textContent = String(snapshot?.globalValues.hasKey ?? false)
   callStatus.textContent = formatStatus(snapshot)
+  const reply = snapshot?.globalValues.callReply
+  callReply.textContent = reply === 1 ? '我去停车场' : reply === 2 ? '你先说怎么了' : '—'
   trail.replaceChildren(...(snapshot?.trail ?? []).map(({ ref }) => {
     const item = document.createElement('li')
     item.textContent = `${ref.flowId}:${ref.nodeId}`
@@ -120,17 +139,28 @@ for (const { label } of startNodes) startNode.add(new Option(label))
 
 hasKey.closest('div')!.hidden = isCallSample
 callStatus.closest('div')!.hidden = !isCallSample
+callReply.closest('div')!.hidden = !is3DCall
 rendererSwitch.hidden = !isCallSample || isBlobCall
 if (!rendererSwitch.hidden) {
-  rendererSwitch.querySelector(`[data-renderer="${callRenderer}"]`)?.setAttribute('aria-current', 'page')
+  rendererSwitch.querySelectorAll<HTMLAnchorElement>('[data-renderer]').forEach((link) => {
+    const for3D = link.dataset.renderer === '3d' || link.dataset.renderer === 'default'
+    link.hidden = for3D !== is3DCall
+    if (link.dataset.renderer === callRenderer) link.setAttribute('aria-current', 'page')
+  })
 }
-if (isBlobCall || !isCallSample) {
+if (isBlobCall || is3DCall || !isCallSample) {
   document.querySelector('.film-tabs a[aria-current]')!.removeAttribute('aria-current')
   document.querySelector(`.film-tabs a[href="?station=${station}"]`)!.setAttribute('aria-current', 'page')
 }
 if (isBlobCall) {
   document.getElementById('film-caption')!.textContent = '从 API 取来电卡源码，在浏览器中以 Blob 模块加载。'
   document.title = 'Wrangler 播放试验台 · 来电 · Blob'
+} else if (is3DCall) {
+  document.getElementById('film-caption')!.textContent = '接听后听完林遥的话，再选择你的回应。'
+  document.title = 'Wrangler 播放试验台 · 来电 · 3D 手机'
+} else if (isChallenges) {
+  document.getElementById('film-caption')!.textContent = '解开保险柜后抽一张牌，结果将在片尾影响走向。'
+  document.title = 'Wrangler 播放试验台 · 密码与抽卡'
 } else if (!isCallSample) {
   document.getElementById('film-caption')!.textContent = '大厅在 0.5–3.5 秒开放选择，片尾结算。'
   document.title = 'Wrangler 播放试验台 · 走廊'
@@ -141,16 +171,45 @@ const player = createFilmPlayerView({
   manifest,
   resolveMedia,
   muted: true,
+  interactionAudioMuted: false,
   labels,
-  ...(!isCallSample && { startAt: { flowId: 'lobby', nodeId: 'intro' } }),
+  ...(!isCallSample && !isChallenges && { startAt: { flowId: 'lobby', nodeId: 'intro' } }),
   ...pluginOptions(),
-  ...(!isBlobCall && callRenderer === 'html' && {
+  ...(!rendererSwitch.hidden && callRenderer === 'html' && {
     renderers: {
       'incoming-call@1.0.0': htmlCallRenderer,
     },
   }),
 })
 player.subscribe(({ film }) => renderState(film))
+
+if (isChallenges) {
+  const controls = document.getElementById('checkpoint-controls')!
+  const save = document.querySelector<HTMLButtonElement>('#save-checkpoint')!
+  const restore = document.querySelector<HTMLButtonElement>('#restore-checkpoint')!
+  const status = document.getElementById('checkpoint-status')!
+  const key = 'wrangler-playground:challenges:checkpoint'
+  controls.hidden = false
+  restore.disabled = sessionStorage.getItem(key) === null
+  player.subscribe(({ film }) => { save.disabled = !film })
+  save.onclick = () => {
+    const checkpoint = player.checkpoint()
+    if (!checkpoint) return
+    sessionStorage.setItem(key, JSON.stringify(checkpoint))
+    restore.disabled = false
+    status.textContent = '已保存'
+  }
+  restore.onclick = () => {
+    const saved = sessionStorage.getItem(key)
+    if (!saved) return
+    try {
+      player.restore(JSON.parse(saved))
+      status.textContent = '已恢复'
+    } catch {
+      status.textContent = '进度无法恢复'
+    }
+  }
+}
 
 host.closest('section')!.addEventListener('keydown', (event) => {
   if (event.code !== 'Space' || event.repeat

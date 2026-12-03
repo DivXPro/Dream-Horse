@@ -34,9 +34,10 @@ export function mountDefaultControls({ container, player }: FilmPlayerControlsCo
   }, { signal })
   retry.addEventListener('click', () => player.retry(), { signal })
   const unsubscribe = player.subscribe((state) => {
-    const { mediaStatus, paused, mediaTimeMs, durationMs } = state
+    const { mediaStatus, paused, settling, challengeHolding, mediaTimeMs, durationMs } = state
     toggle.textContent = paused ? labels.play : labels.pause
-    toggle.disabled = mediaStatus !== 'ready' && mediaStatus !== 'playing' && mediaStatus !== 'blocked'
+    toggle.disabled = Boolean(settling || challengeHolding)
+      || (mediaStatus !== 'ready' && mediaStatus !== 'playing' && mediaStatus !== 'blocked')
     retry.hidden = mediaStatus !== 'failed'
     current.textContent = formatTime(mediaTimeMs)
     duration.textContent = formatTime(durationMs)

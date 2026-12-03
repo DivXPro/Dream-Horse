@@ -1,0 +1,60 @@
+{
+  "schemaVersion": 1,
+  "entry": { "flowId": "challenges", "nodeId": "safe" },
+  "variables": [
+    { "id": "safeOpen", "name": "保险柜已打开", "type": "boolean", "initial": false },
+    { "id": "hasKey", "name": "持有钥匙", "type": "boolean", "initial": false },
+    { "id": "misses", "name": "抽卡未中次数", "type": "integer", "initial": 0 }
+  ],
+  "flows": [{
+    "id": "challenges",
+    "name": "保险柜",
+    "variables": [],
+    "nodes": [
+      {
+        "id": "safe", "name": "保险柜", "media": { "kind": "video", "ref": "lobby-clip" },
+        "challenge": {
+          "kind": "unlock", "id": "pin", "label": "保险柜 · 线索 04:20", "openAtMs": 250,
+          "digits": 4, "maxAttempts": 3,
+          "answerHash": "sha256:5335c1c78b99ea77b73cc03f735adc472835dc47c10e553d20f6e7ba338c0da3",
+          "successEffects": [{ "variableId": "safeOpen", "operation": "set", "value": true }]
+        }
+      },
+      {
+        "id": "cards", "name": "抽卡", "media": { "kind": "video", "ref": "hallway-clip" },
+        "challenge": {
+          "kind": "draw", "id": "draw-cards", "label": "保险柜里的牌", "openAtMs": 250,
+          "outcomes": [
+            { "id": "note", "label": "抽到便签", "weight": 70 },
+            { "id": "key", "label": "抽到钥匙", "weight": 30, "effects": [
+              { "variableId": "hasKey", "operation": "set", "value": true }
+            ] }
+          ],
+          "pity": { "variableId": "misses", "afterMisses": 2, "outcomeId": "key" }
+        }
+      },
+      { "id": "key-ending", "name": "找到钥匙", "ending": "找到钥匙" },
+      { "id": "leave", "name": "离开", "ending": "空手离开" }
+    ],
+    "edges": [
+      {
+        "id": "open-safe", "from": { "flowId": "challenges", "nodeId": "safe" },
+        "to": { "flowId": "challenges", "nodeId": "cards" }, "kind": "continue", "label": "打开保险柜", "order": 0,
+        "rule": { "mode": "all", "checks": [{ "variableId": "safeOpen", "operator": "eq", "value": true }] }
+      },
+      {
+        "id": "skip-safe", "from": { "flowId": "challenges", "nodeId": "safe" },
+        "to": { "flowId": "challenges", "nodeId": "leave" }, "kind": "continue", "label": "离开", "order": 1
+      },
+      {
+        "id": "take-key", "from": { "flowId": "challenges", "nodeId": "cards" },
+        "to": { "flowId": "challenges", "nodeId": "key-ending" }, "kind": "continue", "label": "带着钥匙离开", "order": 0,
+        "rule": { "mode": "all", "checks": [{ "variableId": "hasKey", "operator": "eq", "value": true }] }
+      },
+      {
+        "id": "skip-draw", "from": { "flowId": "challenges", "nodeId": "cards" },
+        "to": { "flowId": "challenges", "nodeId": "leave" }, "kind": "continue", "label": "离开", "order": 1
+      }
+    ]
+  }]
+}

@@ -802,6 +802,9 @@ function collectReferences(
     }
     for (const edge of flow.edges) {
       const usages = usagesFor(edge)
+      for (const option of edge.followUp?.options ?? []) {
+        if (usagesFor(option).length) usages.push(`${option.label} · ${copy.effectUsage}`)
+      }
       if (usages.length === 0) continue
       references.push({
         kind: 'edge',

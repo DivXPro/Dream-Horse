@@ -22,6 +22,8 @@ const nodePatch = InteractiveNodePatchSchema.extend({
   ending: name.nullish(),
   media: nodeFields.media.nullable(),
   choiceWindow: nodeFields.choiceWindow.nullable(),
+  interactionTemplate: nodeFields.interactionTemplate.nullable(),
+  interactionPlugin: nodeFields.interactionPlugin.nullable(),
   borderColor: nodeFields.borderColor.nullable(),
 }).strict()
 
@@ -62,6 +64,7 @@ export const interactiveToolInputs = {
     from: NodeRefSchema,
     edgeId: id.optional(),
     rule: InteractiveEdgePatchSchema.shape.rule.nullable(),
+    followUp: InteractiveEdgePatchSchema.shape.followUp.nullable(),
   }).strict().refine(
     ({ edgeId, kind, to }) => edgeId !== undefined || (kind !== undefined && to !== undefined),
     'A new edge requires kind and to',

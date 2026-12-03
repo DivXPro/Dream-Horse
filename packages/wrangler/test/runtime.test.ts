@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { createFilmPlayer } from '../src/index.js'
+import { createFilmPlayer, validateFilmRelease } from '../src/index.js'
 import type { FilmEdge, FilmManifestV1, FilmNode, FilmPlayer, FilmRule } from '../src/index.js'
 
 const ref = (nodeId: string, flowId = 'lobby') => ({ flowId, nodeId })
@@ -16,6 +16,134 @@ const hasKey = { mode: 'all', checks: [{ variableId: 'hasKey', operator: 'eq', v
 const getKey = { variableId: 'hasKey', operation: 'set', value: true } as const
 const choose = (player: FilmPlayer, edgeId: string) => player.choose(edgeId, player.view().visitToken!)
 const choices = (player: FilmPlayer) => player.view().options.map(({ id }) => id)
+
+const pin = {
+  kind: 'unlock', id: 'safe', label: 'Safe', openAtMs: 100, closeAtMs: 500,
+  digits: 4, maxAttempts: 2, answerHash: 'sha256:5335c1c78b99ea77b73cc03f735adc472835dc47c10e553d20f6e7ba338c0da3',
+  successEffects: [getKey],
+} as const
+
+function challengeFilm(challenge: NonNullable<FilmNode['challenge']>) {
+  return manifest([
+    node('intro', { media: { kind: 'video', ref: 'clip' }, challenge }),
+    node('opened', { ending: 'Opened' }),
+    node('left', { ending: 'Left' }),
+  ], [
+    edge('opened', 'intro', 'opened', { rule: hasKey }),
+    edge('default', 'intro', 'left'),
+  ])
+}
+
+describe('interactive challenges', () => {
+  it('checks PIN length and time, preserves attempts on reload and uses success only at the end', () => {
+    const film = challengeFilm({ ...pin, successEffects: [...pin.successEffects] })
+    const player = createFilmPlayer(film)
+    const ticket = player.view().pendingMedia!
+    const open = { type: 'open', challengeId: 'safe' } as const
+    expect(player.dispatch(open, ticket, 500)).toEqual({ accepted: false, reason: 'window-closed' })
+    expect(player.dispatch(open, ticket, 150)).toEqual({ accepted: true })
+    const submit = (value: string) => player.dispatch({ type: 'submit', challengeId: 'safe', value }, ticket, 150)
+    expect(submit('420')).toEqual({ accepted: false, reason: 'invalid-input' })
+    expect(submit('0000')).toMatchObject({ accepted: true, outcome: { kind: 'unlock', status: 'incorrect', attemptsRemaining: 1 } })
+    expect(player.completeMedia(ticket)).toBe(false)
+    const saved = JSON.stringify(player.checkpoint())
+    expect(saved).not.toContain('0000')
+    const restored = createFilmPlayer(film, { checkpoint: JSON.parse(saved) })
+    expect(restored.view().challenge).toMatchObject({ open: true, attemptsRemaining: 1 })
+    expect(restored.dispatch(open, ticket, 150)).toEqual({ accepted: false, reason: 'stale-media' })
+    const restoredTicket = restored.view().pendingMedia!
+    expect(restored.dispatch({ type: 'submit', challengeId: 'safe', value: '0420' }, restoredTicket, 150))
+      .toMatchObject({ accepted: true, outcome: { kind: 'unlock', status: 'unlocked', attemptsRemaining: 0 } })
+    expect(restored.view()).toMatchObject({ current: ref('intro'), globalValues: { hasKey: true } })
+    restored.dispatch({ type: 'close', challengeId: 'safe' }, restoredTicket, 150)
+    expect(restored.completeMedia(restoredTicket)).toBe(true)
+    expect(restored.view().ending).toBe('Opened')
+  })
+
+  it('keeps a lockout after closing or reloading and applies failure effects once per valid attempt', () => {
+    const film = challengeFilm({
+      ...pin, successEffects: [getKey],
+      failureEffects: [{ variableId: 'attempts', operation: 'add', value: 1 }],
+    })
+    film.variables.push({ id: 'attempts', name: 'Attempts', type: 'integer', initial: 0 })
+    const player = createFilmPlayer(film)
+    const ticket = player.view().pendingMedia!
+    player.dispatch({ type: 'open', challengeId: 'safe' }, ticket, 100)
+    const wrong = { type: 'submit', challengeId: 'safe', value: '0000' } as const
+    player.dispatch(wrong, ticket, 100)
+    expect(player.dispatch(wrong, ticket, 100))
+      .toMatchObject({ accepted: true, outcome: { kind: 'unlock', status: 'locked', attemptsRemaining: 0 } })
+    const restored = createFilmPlayer(film, { checkpoint: player.checkpoint() })
+    const next = restored.view().pendingMedia!
+    expect(restored.dispatch({ ...wrong, value: '0420' }, next, 100))
+      .toEqual({ accepted: false, reason: 'challenge-complete' })
+    restored.dispatch({ type: 'close', challengeId: 'safe' }, next, 100)
+    expect(restored.view().globalValues).toEqual({ attempts: 2, hasKey: false })
+    expect(restored.view().challenge).toBeUndefined()
+    expect(restored.completeMedia(next)).toBe(true)
+    expect(restored.view().ending).toBe('Left')
+  })
+
+  it('restores the RNG and pity counter and prevents a second draw on the same visit', () => {
+    const film = challengeFilm({
+      kind: 'draw', id: 'cards', label: 'Cards', openAtMs: 0,
+      outcomes: [{ id: 'blank', label: 'Blank', weight: 100 }, { id: 'key', label: 'Key', weight: 0, effects: [getKey] }],
+      pity: { variableId: 'misses', afterMisses: 1, outcomeId: 'key' },
+    })
+    film.variables.push({ id: 'misses', name: 'Misses', type: 'integer', initial: 0 })
+    film.flows[0]!.edges[1]!.to = ref('intro')
+    const player = createFilmPlayer(film, { seed: 123 })
+    const open = { type: 'open', challengeId: 'cards' } as const
+    const draw = { type: 'draw', challengeId: 'cards' } as const
+    let ticket = player.view().pendingMedia!
+    player.dispatch(open, ticket, 200)
+    const saved = player.checkpoint()
+    const first = player.dispatch(draw, ticket, 200)
+    expect(first).toMatchObject({ accepted: true, outcome: { kind: 'draw', outcomeId: 'blank' } })
+    const restored = createFilmPlayer(film, { checkpoint: saved })
+    expect(restored.dispatch(draw, restored.view().pendingMedia!, 200)).toEqual(first)
+    expect(player.dispatch(draw, ticket, 200)).toEqual({ accepted: false, reason: 'challenge-complete' })
+    player.dispatch({ type: 'close', challengeId: 'cards' }, ticket, 200)
+    player.completeMedia(ticket)
+    const resumed = createFilmPlayer(film, { checkpoint: player.checkpoint() })
+    ticket = resumed.view().pendingMedia!
+    resumed.dispatch(open, ticket, 200)
+    expect(resumed.dispatch(draw, ticket, 200))
+      .toMatchObject({ accepted: true, outcome: { kind: 'draw', outcomeId: 'key' } })
+    expect(resumed.view().globalValues).toEqual({ hasKey: true, misses: 0 })
+  })
+
+  it('validates challenge exits and rejects checkpoints from a changed manifest', () => {
+    const film = challengeFilm({ ...pin, successEffects: [getKey] })
+    expect(validateFilmRelease(film)).toEqual([])
+    const saved = createFilmPlayer(film, { seed: 0 }).checkpoint()
+    film.flows[0]!.edges.pop()
+    expect(validateFilmRelease(film)).toContainEqual({
+      code: 'invalidFallbackCount', path: ['flows', 0, 'nodes', 0, 'challenge'],
+    })
+    expect(() => createFilmPlayer(film, { checkpoint: saved })).toThrow(/checkpoint.*manifest/i)
+  })
+
+  it('continues the weighted random sequence after restoring a checkpoint', () => {
+    const film = challengeFilm({
+      kind: 'draw', id: 'cards', label: 'Cards', openAtMs: 0,
+      outcomes: [{ id: 'blank', label: 'Blank', weight: 90 }, { id: 'key', label: 'Key', weight: 10, effects: [getKey] }],
+    })
+    film.flows[0]!.edges[1]!.to = ref('intro')
+    const player = createFilmPlayer(film, { seed: 123 })
+    const open = { type: 'open', challengeId: 'cards' } as const
+    const draw = { type: 'draw', challengeId: 'cards' } as const
+    const firstTicket = player.view().pendingMedia!
+    player.dispatch(open, firstTicket, 100)
+    expect(player.dispatch(draw, firstTicket, 100)).toMatchObject({ outcome: { outcomeId: 'blank' } })
+    player.dispatch({ type: 'close', challengeId: 'cards' }, firstTicket, 100)
+    player.completeMedia(firstTicket)
+    const restored = createFilmPlayer(film, { checkpoint: player.checkpoint() })
+    const restoredTicket = restored.view().pendingMedia!
+    restored.dispatch(open, restoredTicket, 100)
+    expect(restored.dispatch(draw, restoredTicket, 100)).toMatchObject({ outcome: { outcomeId: 'key' } })
+  })
+})
 
 function corridorManifest() {
   const hall = ref('hall', 'building')
@@ -48,6 +176,35 @@ function corridorManifest() {
 }
 
 describe('createFilmPlayer', () => {
+  it('applies a follow-up option only during the open group and preserves the locked route', () => {
+    const film = manifest([
+      node('intro', { media: { kind: 'video', ref: 'intro-video' }, choiceWindow: { openAtMs: 100 } }),
+      node('answered', { ending: 'Answered' }),
+    ], [
+      edge('answer', 'intro', 'answered', {
+        kind: 'choice',
+        followUp: {
+          timeoutMs: 8000, defaultOptionId: 'wait',
+          options: [{ id: 'wait', label: 'Wait' }, { id: 'agree', label: 'Agree', effects: [getKey] }],
+        },
+      }),
+    ])
+    const player = createFilmPlayer(film)
+    const ticket = player.view().pendingMedia!
+    const response = { type: 'respond', optionId: 'agree' } as const
+    expect(player.chooseMedia('answer', ticket, 500)).toBe(true)
+    expect(player.dispatch(response, ticket, 500)).toEqual({ accepted: false, reason: 'choice-unavailable' })
+    expect(player.openFollowUp(ticket)?.options.map(({ id }) => id)).toEqual(['wait', 'agree'])
+    expect(player.dispatch({ type: 'respond', optionId: 'missing' }, ticket, 500))
+      .toEqual({ accepted: false, reason: 'choice-unavailable' })
+    expect(player.dispatch(response, ticket, 500)).toEqual({ accepted: true })
+    expect(player.dispatch(response, ticket, 500)).toEqual({ accepted: false, reason: 'choice-locked' })
+    expect(player.view()).toMatchObject({ globalValues: { hasKey: true }, pendingChoice: { id: 'answer' } })
+    expect(player.completeMedia(ticket)).toBe(true)
+    expect(player.dispatch(response, ticket, 500)).toEqual({ accepted: false, reason: 'stale-media' })
+    expect(player.view().ending).toBe('Answered')
+  })
+
   it('removes an unused action when the clip ends on a node with a post-video choice', () => {
     const film = manifest([
       node('pickup', {

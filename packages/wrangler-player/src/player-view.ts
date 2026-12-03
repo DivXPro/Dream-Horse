@@ -1,17 +1,33 @@
-import { createFilmPlayer } from '@dreamloom/wrangler'
+import { createFilmPlayer, inferFilmInteractionTemplate } from '@dreamloom/wrangler'
 import type {
   FilmDiagnostic, FilmInteractionIntent, FilmInteractionResult, FilmManifestV1, FilmPlayer,
-  FilmPlayerSnapshot, MediaTicket, NodeRef, VisitToken,
+  FilmPlayerCheckpoint, FilmPlayerSnapshot, MediaTicket, NodeRef, VisitToken,
 } from '@dreamloom/wrangler'
 import { bindVideoVisit } from '@dreamloom/wrangler/web'
-import type { MediaResolver, VideoVisitBinding, VideoVisitStatus } from '@dreamloom/wrangler/web'
+import type {
+  InteractionChoiceFrame, MediaResolver, VideoVisitBinding, VideoVisitStatus,
+} from '@dreamloom/wrangler/web'
 import type { WranglerRendererPlugin } from '@dreamloom/wrangler-plugin-sdk'
+import { createChoiceAudio } from './choice-audio.js'
 import { mountDefaultControls } from './controls.js'
 import type { PluginCatalog } from './plugin-catalog.js'
 import { createPluginHost, type PluginIssue } from './plugin-host.js'
 import { createStage } from './stage.js'
 
-export type FilmPlayerLabels = {
+export type ChallengeLabels = {
+  challengeOpen: string
+  challengeCode: string
+  challengeSubmit: string
+  challengeDraw: string
+  challengeClose: string
+  challengeAttempts: (count: number) => string
+  challengeInvalid: string
+  challengeUnlocked: string
+  challengeIncorrect: string
+  challengeLocked: string
+}
+
+export type FilmPlayerLabels = Partial<ChallengeLabels> & {
   start: string
   play: string
   pause: string
@@ -19,6 +35,7 @@ export type FilmPlayerLabels = {
   controls: string
   choices: string
   postClipChoices?: string
+  followUpChoices?: string
   actions: string
   unnamedChoice: (index: number) => string
   selectedChoice: (label: string) => string
@@ -33,7 +50,9 @@ export type FilmPlayerViewOptions = {
   manifest: FilmManifestV1
   resolveMedia: MediaResolver
   startAt?: NodeRef
+  seed?: number
   muted?: boolean
+  interactionAudioMuted?: boolean
   fit?: 'contain' | 'cover'
   pluginCatalog?: PluginCatalog
   trustedPluginOrigins?: readonly string[]
@@ -47,6 +66,9 @@ export type FilmPlayerViewState = {
   film: FilmPlayerSnapshot | undefined
   mediaStatus: VideoVisitStatus | 'idle'
   paused: boolean
+  settling?: boolean
+  challengeHolding?: boolean
+  followUp?: InteractionChoiceFrame['followUp']
   mediaTimeMs: number
   durationMs: number | undefined
   pluginIssue: PluginIssue | undefined
@@ -55,6 +77,8 @@ export type FilmPlayerViewState = {
 export type FilmPlayerView = {
   start(startAt?: NodeRef): void
   restart(): void
+  checkpoint(): FilmPlayerCheckpoint | undefined
+  restore(checkpoint: unknown, options?: { autoplay?: boolean }): void
   play(): Promise<void>
   pause(): void
   retry(): void
@@ -74,8 +98,25 @@ type ActiveMedia = {
   video: HTMLVideoElement
   status: VideoVisitStatus
   listeners: AbortController
+  audio: ReturnType<typeof createChoiceAudio>
   binding?: VideoVisitBinding
 }
+
+type Settlement = {
+  media: ActiveMedia
+  intent: InteractionChoiceFrame['intent']
+  startedAt?: number
+  resume: boolean
+  timeout?: number
+  controller: AbortController
+  followUp: NonNullable<FilmPlayerSnapshot['pendingChoice']>['followUp']
+  waitingForResponse?: boolean
+}
+
+type ChallengeHold = { media: ActiveMedia; resume: boolean; timeout: number }
+
+const settlementTimeoutMs = 800
+const afterChoiceTimeoutMs = 60_000
 
 const diagnosticText: Record<FilmDiagnostic['code'], string> = {
   missingEntry: 'Set a valid entry node.',
@@ -85,7 +126,7 @@ const diagnosticText: Record<FilmDiagnostic['code'], string> = {
   missingMediaAsset: 'This node has no video attached.',
 }
 
-const defaultLabels: FilmPlayerLabels = {
+const defaultLabels: FilmPlayerLabels & ChallengeLabels = {
   start: 'Start playing',
   play: 'Play video',
   pause: 'Pause',
@@ -93,7 +134,18 @@ const defaultLabels: FilmPlayerLabels = {
   controls: 'Video controls',
   choices: 'In-video choices',
   postClipChoices: 'Available choices',
+  followUpChoices: 'Follow-up choices',
   actions: 'In-video actions',
+  challengeOpen: 'Open interaction',
+  challengeCode: 'Code',
+  challengeSubmit: 'Submit',
+  challengeDraw: 'Draw',
+  challengeClose: 'Continue',
+  challengeAttempts: (count) => `${count} ${count === 1 ? 'attempt' : 'attempts'} left`,
+  challengeInvalid: 'Enter the required code.',
+  challengeUnlocked: 'Unlocked',
+  challengeIncorrect: 'Incorrect',
+  challengeLocked: 'Locked',
   unnamedChoice: (index) => `Option ${index}`,
   selectedChoice: (label) => label ? `Selected · ${label}` : 'Selected',
   mediaFailed: 'This video could not be played.',
@@ -107,7 +159,8 @@ function sameVisit(left: VisitToken | undefined, right: VisitToken | undefined) 
 }
 
 export function createFilmPlayerView({
-  container, manifest, resolveMedia, startAt: initialStart, muted = false, fit = 'contain',
+  container, manifest, resolveMedia, startAt: initialStart, seed, muted = false, fit = 'contain',
+  interactionAudioMuted = muted,
   pluginCatalog, trustedPluginOrigins, renderers, mountControls, postClipChoices = 'stage', labels: overrides,
 }: FilmPlayerViewOptions): FilmPlayerView {
   const document = container.ownerDocument
@@ -129,6 +182,8 @@ export function createFilmPlayerView({
   let film: FilmPlayerSnapshot | undefined
   let visit: VisitToken | undefined
   let active: ActiveMedia | undefined
+  let settlement: Settlement | undefined
+  let challengeHold: ChallengeHold | undefined
   let currentStart = initialStart
   let disposed = false
   let animationFrame: number | undefined
@@ -139,6 +194,7 @@ export function createFilmPlayerView({
     ...(pluginCatalog && { catalog: pluginCatalog }),
     ...(trustedPluginOrigins && { trustedOrigins: trustedPluginOrigins }),
     ...(renderers && { renderers }),
+    prepareAudio: (ref) => { void active?.audio.prepare(ref) },
     onChange: () => show(),
   })
 
@@ -153,6 +209,14 @@ export function createFilmPlayerView({
       film,
       mediaStatus: active?.status ?? 'idle',
       paused: active?.video.paused ?? true,
+      ...(settlement && { settling: true }),
+      ...(challengeHold && { challengeHolding: true }),
+      ...(settlement?.waitingForResponse && settlement.followUp && {
+        followUp: {
+          prompt: settlement.followUp.prompt,
+          options: settlement.followUp.options.map(({ id, label }) => ({ id, label })),
+        },
+      }),
       mediaTimeMs: active ? active.video.currentTime * 1000 : film?.mediaTimeMs ?? 0,
       durationMs: duration !== undefined && Number.isFinite(duration) ? duration * 1000 : undefined,
       pluginIssue: pluginHost.issue(),
@@ -167,24 +231,33 @@ export function createFilmPlayerView({
   function makeDispatch(token: VisitToken | undefined) {
     return (intent: FilmInteractionIntent): FilmInteractionResult => {
       if (disposed || !token || !sameVisit(film?.visitToken, token)) return { accepted: false, reason: 'stale-media' }
+      if (intent.type === 'respond') return respond(intent.optionId)
+      if (settlement) return { accepted: false, reason: intent.type === 'choose' ? 'choice-locked' : 'action-unavailable' }
       if (film?.pendingMedia) return active?.binding?.dispatch(intent) ?? { accepted: false, reason: 'stale-media' }
+      if ('challengeId' in intent) return { accepted: false, reason: 'challenge-unavailable' }
       if (intent.type === 'trigger') return { accepted: false, reason: 'action-unavailable' }
       return choose(intent.edgeId, token) ? { accepted: true } : { accepted: false, reason: 'choice-unavailable' }
     }
   }
 
   function draw(state: FilmPlayerViewState, allowInteraction: boolean) {
-    const visible = allowInteraction && Boolean(film?.options.length || film?.actions.length)
+    const visible = allowInteraction && Boolean(film?.options.length || film?.actions.length || film?.challenge)
     const frame = stage.frame(state, active?.video, allowInteraction, motion?.matches ?? false)
     const hasPlugin = pluginHost.update(frame) && visible
-    const animate = hasPlugin && !state.paused && !frame.reducedMotion && !document.hidden
-    if (animate && animationFrame === undefined) {
-      animationFrame = window.requestAnimationFrame(() => {
-        animationFrame = undefined
-        if (!disposed && !draw(snapshot(), true)) show()
-      })
-    } else if (!animate) stopDrawing()
+    const animate = hasPlugin && (!state.paused || state.challengeHolding) && !frame.reducedMotion && !document.hidden
+    if (animate) requestDraw()
+    else stopDrawing()
     return hasPlugin
+  }
+
+  function requestDraw() {
+    if (animationFrame !== undefined) return
+    animationFrame = window.requestAnimationFrame(() => {
+      animationFrame = undefined
+      if (disposed) return
+      const visible = settlement ? drawSettlement() : draw(snapshot(), true)
+      if (!visible) show()
+    })
   }
 
   function stopDrawing() {
@@ -193,21 +266,160 @@ export function createFilmPlayerView({
     animationFrame = undefined
   }
 
+  function beginSettlement(
+    media: ActiveMedia,
+    intent: Settlement['intent'],
+    followUp: Settlement['followUp'],
+    { resume = !media.video.paused, skipIntro = false } = {},
+  ) {
+    const controller = new AbortController()
+    const transition: Settlement = { media, intent, resume, controller, followUp }
+    settlement = transition
+    stopDrawing()
+    if (resume) media.video.pause()
+    function completeChoice() {
+      if (settlement !== transition || transition.startedAt !== undefined) return
+      if (followUp) {
+        playConfiguredAudio(transition, skipIntro ? undefined : followUp.introAudioRef, () => {
+          if (!run?.openFollowUp(media.ticket)) {
+            startExit(transition)
+          } else {
+            transition.waitingForResponse = true
+            transition.timeout = window.setTimeout(() => { respond(followUp.defaultOptionId) }, followUp.timeoutMs)
+          }
+          show()
+        })
+      } else {
+        startExit(transition)
+        show()
+      }
+    }
+    if (pluginHost.supportsAfterChoice()) {
+      const frame = stage.frame(snapshot(), media.video, false, motion?.matches ?? false)
+      let audioPlaying = false
+      try {
+        const pending = pluginHost.afterChoice({
+          ...frame, intent, signal: controller.signal, hasFollowUp: Boolean(followUp),
+          playAudio: async (ref) => {
+            if (audioPlaying) throw new Error('Interaction audio is already playing.')
+            audioPlaying = true
+            try { await media.audio.play(ref, controller.signal) } finally { audioPlaying = false }
+          },
+        })
+        if (pending) {
+          if (settlement === transition) transition.timeout = window.setTimeout(() => {
+            startExit(transition)
+            show()
+          }, afterChoiceTimeoutMs)
+          void pending.then(completeChoice, completeChoice)
+          return
+        }
+      } catch {
+        completeChoice()
+        return
+      }
+    }
+    completeChoice()
+  }
+
+  function playConfiguredAudio(transition: Settlement, ref: string | undefined, done: () => void) {
+    window.clearTimeout(transition.timeout)
+    if (!ref) {
+      done()
+      return
+    }
+    const onEnd = () => {
+      if (settlement !== transition || transition.startedAt !== undefined) return
+      window.clearTimeout(transition.timeout)
+      done()
+    }
+    transition.timeout = window.setTimeout(() => {
+      startExit(transition)
+      show()
+    }, afterChoiceTimeoutMs)
+    void transition.media.audio.play(ref, transition.controller.signal).then(onEnd, onEnd)
+  }
+
+  function respond(optionId: string): FilmInteractionResult {
+    const transition = settlement
+    if (!transition?.waitingForResponse || !run) return { accepted: false, reason: 'choice-unavailable' }
+    const result = run.dispatch({ type: 'respond', optionId }, transition.media.ticket, transition.media.video.currentTime * 1000)
+    if (!result.accepted) return result
+    transition.waitingForResponse = false
+    playConfiguredAudio(transition, transition.followUp?.options.find(({ id }) => id === optionId)?.audioRef, () => {
+      startExit(transition)
+      show()
+    })
+    refresh()
+    return result
+  }
+
+  function startExit(transition: Settlement) {
+    if (settlement !== transition) return
+    window.clearTimeout(transition.timeout)
+    transition.startedAt = window.performance.now()
+    transition.controller.abort()
+    if (settlement !== transition) return
+    transition.timeout = window.setTimeout(() => {
+      if (settlement !== transition) return
+      finishSettlement('timeout')
+      show()
+    }, settlementTimeoutMs)
+  }
+
+  function finishSettlement(reason: 'complete' | 'timeout' | 'cancel') {
+    const previous = settlement
+    if (!previous) return
+    settlement = undefined
+    window.clearTimeout(previous.timeout)
+    previous.controller.abort()
+    stopDrawing()
+    pluginHost.finishSettlement(reason === 'timeout')
+    if (reason !== 'cancel' && previous.resume && active === previous.media && !active.video.ended) {
+      void active.binding?.play()
+    }
+  }
+
+  function drawSettlement() {
+    const transition = settlement
+    if (!transition) return false
+    const frame = stage.frame(snapshot(), transition.media.video, false, motion?.matches ?? false)
+    if (transition.startedAt === undefined) {
+      if (pluginHost.update(frame, true)) return true
+      if (!transition.followUp && settlement === transition) finishSettlement('complete')
+      return false
+    }
+    const complete = pluginHost.settle({
+      ...frame, intent: transition.intent, elapsedMs: window.performance.now() - transition.startedAt,
+    })
+    if (settlement !== transition) return false
+    if (complete) {
+      finishSettlement('complete')
+      return false
+    }
+    if (!document.hidden) requestDraw()
+    return true
+  }
+
   function show(emit = true) {
     if (disposed) return
+    const wasSettling = Boolean(settlement)
+    const pluginSettling = drawSettlement()
     const state = snapshot()
     const node = currentNode()
     const postClip = !film?.pendingMedia
     const interactiveMedia = !postClip && (state.mediaStatus === 'ready' || state.mediaStatus === 'playing')
-    const hasPlugin = draw(state, interactiveMedia)
+    const hasPlugin = pluginSettling || (!settlement && draw(state, interactiveMedia))
     stage.present(state, node, hasPlugin, interactiveMedia || (postClip && postClipChoices === 'stage'),
-      postClip, makeDispatch(film?.visitToken), postClipChoices === 'external')
-    if (emit || state.pluginIssue !== pluginHost.issue()) notify()
+      postClip, makeDispatch(film?.visitToken), postClipChoices === 'external', pluginHost.supportsFollowUp())
+    if (emit || (wasSettling && !pluginSettling) || state.pluginIssue !== pluginHost.issue()) notify()
   }
 
   function disposeMedia() {
     const previous = active
     active = undefined
+    endChallengeHold(false)
+    finishSettlement('cancel')
     stopDrawing()
     previous?.listeners.abort()
     previous?.binding?.dispose()
@@ -215,17 +427,27 @@ export function createFilmPlayerView({
     stage.media.replaceChildren()
   }
 
-  function mountMedia(ticket: ActiveMedia['ticket']) {
+  function mountMedia(ticket: ActiveMedia['ticket'], autoplay: boolean, restoreFollowUp?: 'intro' | 'response') {
     disposeMedia()
     const video = stage.createVideo(currentNode()?.name ?? 'Video', muted)
-    const media: ActiveMedia = { ticket, video, status: 'resolving', listeners: new AbortController() }
+    const listeners = new AbortController()
+    const audio = createChoiceAudio(stage.root, window, resolveMedia, listeners.signal, interactionAudioMuted)
+    const media: ActiveMedia = { ticket, video, status: 'resolving', listeners, audio }
     active = media
     const { signal } = media.listeners
-    const onPlaybackState = () => { if (active === media) show() }
+    const onPlaybackState = () => {
+      if (active !== media) return
+      if (challengeHold?.media === media && !video.paused) video.pause()
+      show()
+    }
     for (const type of ['play', 'pause', 'durationchange']) video.addEventListener(type, onPlaybackState, { signal })
+    const restoredChallenge = film?.challenge?.open ? film.challenge.id : undefined
+    const pending = restoreFollowUp ? film?.pendingChoice : undefined
     media.binding = bindVideoVisit(video, {
       ticket,
       resolveMedia,
+      autoplay: autoplay && !restoredChallenge && !pending?.followUp,
+      startAtMs: film?.mediaTimeMs ?? 0,
       onTime(eventTicket, time) {
         if (active !== media || !run) return
         if (run.updateMediaTime(eventTicket, time)) refresh()
@@ -236,33 +458,82 @@ export function createFilmPlayerView({
       },
       onChoose: (edgeId, eventTicket, time) => dispatchMedia({ type: 'choose', edgeId }, eventTicket, time),
       onAction: (actionId, eventTicket, time) => dispatchMedia({ type: 'trigger', actionId }, eventTicket, time),
+      onChallenge: (intent, eventTicket, time) => dispatchMedia(intent, eventTicket, time),
       onEnded(eventTicket) {
-        if (active === media && run?.completeMedia(eventTicket)) refresh()
+        if (active !== media || !run) return
+        const challenge = film?.challenge
+        if (challenge?.open) {
+          run.dispatch({ type: 'close', challengeId: challenge.id }, eventTicket, video.currentTime * 1000)
+        }
+        if (run.completeMedia(eventTicket)) refresh()
       },
       onStatus(status) {
         if (active !== media) return
         media.status = status
+        if (status === 'ready' && restoredChallenge) beginChallengeHold(media, restoredChallenge, autoplay)
+        if (status === 'ready' && pending?.followUp) {
+          beginSettlement(media, { type: 'choose', edgeId: pending.id }, pending.followUp,
+            { resume: autoplay, skipIntro: restoreFollowUp === 'response' })
+        }
+        if ((status === 'failed' || status === 'ended') && settlement?.media === media) finishSettlement('cancel')
+        if ((status === 'failed' || status === 'ended') && challengeHold?.media === media) endChallengeHold(false)
         show()
       },
     })
+    const flow = manifest.flows.find(({ id }) => id === ticket.ref.flowId)
+    for (const { from, followUp } of flow?.edges ?? []) {
+      if (from.nodeId !== ticket.ref.nodeId || !followUp) continue
+      if (followUp.introAudioRef) void audio.prepare(followUp.introAudioRef)
+      for (const { audioRef } of followUp.options) if (audioRef) void audio.prepare(audioRef)
+    }
   }
 
   function dispatchMedia(intent: FilmInteractionIntent, ticket: MediaTicket, time: number): FilmInteractionResult {
     const result = run?.dispatch(intent, ticket, time) ?? { accepted: false, reason: 'stale-media' }
-    if (result.accepted) refresh()
+    if (result.accepted) {
+      if (intent.type === 'open' && active) beginChallengeHold(active, intent.challengeId, !active.video.paused)
+      if (intent.type === 'close') endChallengeHold()
+      if (intent.type === 'choose' && active) {
+        const followUp = run?.view().pendingChoice?.followUp
+        if (followUp || pluginHost.supportsAfterChoice() || pluginHost.supportsSettlement()) {
+          beginSettlement(active, intent, followUp)
+        }
+      }
+      refresh()
+    }
     return result
   }
 
-  function refresh() {
+  function beginChallengeHold(media: ActiveMedia, challengeId: string, resume: boolean) {
+    if (challengeHold?.media === media) return
+    const timeout = window.setTimeout(() => {
+      if (challengeHold?.media !== media) return
+      dispatchMedia({ type: 'close', challengeId }, media.ticket, media.video.currentTime * 1000)
+    }, currentNode()?.challenge?.timeoutMs ?? 60_000)
+    challengeHold = { media, resume, timeout }
+    media.video.pause()
+  }
+
+  function endChallengeHold(resume = true) {
+    const hold = challengeHold
+    challengeHold = undefined
+    window.clearTimeout(hold?.timeout)
+    if (resume && hold?.resume && active === hold.media && !hold.media.video.ended) void hold.media.binding?.play()
+  }
+
+  function refresh(autoplay = true, restoreFollowUp?: 'intro' | 'response') {
     film = run?.view()
     if (!sameVisit(visit, film?.visitToken)) {
       disposeMedia()
       visit = film?.visitToken
-      const node = currentNode()
-      pluginHost.prepare(film?.pendingMedia?.mediaRef ? node?.interactionPlugin : undefined, stage.plugin, makeDispatch(visit))
+      const flow = manifest.flows.find(({ id }) => id === film?.current?.flowId)
+      const node = flow?.nodes.find(({ id }) => id === film?.current?.nodeId)
+      const template = flow && node && inferFilmInteractionTemplate(node, flow)
+      pluginHost.prepare(film?.pendingMedia?.mediaRef && template ? node?.interactionPlugin : undefined,
+        stage.plugin, makeDispatch(visit), template)
     }
     const ticket = film?.pendingMedia
-    if (!active && ticket?.mediaRef) mountMedia({ ...ticket, mediaRef: ticket.mediaRef })
+    if (!active && ticket?.mediaRef) mountMedia({ ...ticket, mediaRef: ticket.mediaRef }, autoplay, restoreFollowUp)
     show()
   }
 
@@ -276,17 +547,38 @@ export function createFilmPlayerView({
     start(startAt = initialStart) {
       if (disposed) return
       currentStart = startAt
-      run = createFilmPlayer(manifest, startAt ? { startAt } : undefined)
+      run = createFilmPlayer(manifest, { ...(startAt && { startAt }), ...(seed !== undefined && { seed }) })
       refresh()
     },
     restart() { api.start(currentStart) },
+    checkpoint() {
+      if (active && run && (active.status === 'ready' || active.status === 'playing')) {
+        run.updateMediaTime(active.ticket, active.video.currentTime * 1000)
+      }
+      return run?.checkpoint()
+    },
+    restore(checkpoint, { autoplay = true } = {}) {
+      if (disposed) return
+      run = createFilmPlayer(manifest, { checkpoint })
+      const saved = run.checkpoint()
+      currentStart = saved.trail.at(0)?.ref
+      const restoreFollowUp = saved.pendingChoiceId && !saved.selectedFollowUpId
+        ? saved.followUpOpen ? 'response' : 'intro'
+        : undefined
+      refresh(autoplay, restoreFollowUp)
+    },
     async play() {
       if (disposed) return
       if (!run) api.start()
-      else await active?.binding?.play()
+      else if (challengeHold) return
+      else if (!settlement) await active?.binding?.play()
     },
-    pause() { active?.video.pause() },
-    retry() { if (active?.status === 'failed') mountMedia(active.ticket) },
+    pause() {
+      if (settlement) settlement.resume = false
+      if (challengeHold) challengeHold.resume = false
+      active?.video.pause()
+    },
+    retry() { if (active?.status === 'failed') mountMedia(active.ticket, true) },
     choose,
     snapshot,
     subscribe(listener) {

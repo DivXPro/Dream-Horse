@@ -13,11 +13,15 @@
         <nav class="film-tabs" aria-label="样片">
           <a href="?station=call" aria-current="page">来电 · JS 文件</a>
           <a href="?station=call-blob">来电 · Blob</a>
+          <a href="?station=call-3d">来电 · 3D 手机</a>
           <a href="?station=corridor">走廊</a>
+          <a href="?station=challenges">密码与抽卡</a>
         </nav>
         <nav class="renderer-switch" id="renderer-switch" aria-label="来电卡渲染方式">
           <a href="?station=call" data-renderer="canvas">Canvas</a>
           <a href="?station=call&amp;callRenderer=html" data-renderer="html">HTML</a>
+          <a href="?station=call-3d" data-renderer="3d" hidden>3D 手机</a>
+          <a href="?station=call-3d&amp;callRenderer=default" data-renderer="default" hidden>默认控件</a>
         </nav>
         <p id="film-caption">深夜停车场，一通来电。</p>
       </header>
@@ -36,12 +40,18 @@
               <input id="simulate-media-failure" type="checkbox">
               模拟一次视频加载失败
             </label>
+            <div class="start-at" id="checkpoint-controls" hidden>
+              <button id="save-checkpoint" type="button" disabled>保存进度</button>
+              <button id="restore-checkpoint" type="button" disabled>恢复进度</button>
+              <output id="checkpoint-status" role="status"></output>
+            </div>
           </section>
           <section class="state" aria-labelledby="playback-state">
             <h2 id="playback-state">播放状态</h2>
             <dl>
               <div><dt>当前节点</dt><dd><code id="current-node" data-testid="current-node">—</code></dd></div>
               <div><dt>来电状态</dt><dd><code id="call-status" data-testid="call-status">—</code></dd></div>
+              <div hidden><dt>通话回应</dt><dd><code id="call-reply" data-testid="call-reply">—</code></dd></div>
               <div><dt>持有钥匙</dt><dd><code id="has-key" data-testid="has-key">—</code></dd></div>
             </dl>
             <h3>播放路径</h3>

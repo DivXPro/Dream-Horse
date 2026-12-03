@@ -85,6 +85,43 @@ describe('film playback from an interactive draft', () => {
     expect(manifest.flows[0]!.nodes[0]!.interactionPlugin).toEqual(interactionPlugin)
   })
 
+  it('preserves a follow-up template and its variable effects through a script snapshot', () => {
+    const project = draft()
+    const session = createDramaSession({ dramaId: 'call', episodes: {}, interactiveProject: project })
+    session.updateInteractiveNode(start, { interactionTemplate: 'choice-with-follow-up' })
+    session.upsertInteractiveEdge({
+      ...project.flows[0]!.edges[0]!,
+      followUp: {
+        prompt: 'Where will you go?', introAudioRef: 'opening-dialogue',
+        timeoutMs: 3000, defaultOptionId: 'stay',
+        options: [
+          { id: 'go', label: 'I will go', audioRef: 'go-dialogue',
+            effects: [{ variableId: 'visits', operation: 'add', value: 2 }] },
+          { id: 'stay', label: 'I will stay', audioRef: undefined, effects: undefined },
+        ],
+      },
+    })
+    const restored = createDramaSession(DramaSnapshotSchema.parse(session.exportSnapshot()))
+    const restoredProject = restored.getInteractiveProject()!
+    const manifest = toFilmManifest(restoredProject)
+    restoredProject.flows[0]!.edges[0]!.followUp!.options[0]!.effects![0]!.value = 9
+    const call = parseFilmManifest(manifest).flows[0]!
+    expect(call.nodes[0]!.interactionTemplate).toBe('choice-with-follow-up')
+    expect(call.edges).toHaveLength(1)
+    expect(call.edges[0]!.followUp).toEqual({
+      prompt: 'Where will you go?', introAudioRef: 'opening-dialogue',
+      timeoutMs: 3000, defaultOptionId: 'stay',
+      options: [
+        { id: 'go', label: 'I will go', audioRef: 'go-dialogue',
+          effects: [{ variableId: 'visits', operation: 'add', value: 2 }] },
+        { id: 'stay', label: 'I will stay' },
+      ],
+    })
+    const { followUp: _removed, ...edge } = restoredProject.flows[0]!.edges[0]!
+    restored.upsertInteractiveEdge(edge)
+    expect(restored.getInteractiveProject()!.flows[0]!.edges[0]!.followUp).toBeUndefined()
+  })
+
   it('isolates a captured plugin config from nested changes to the authoring draft', () => {
     const project = draft()
     const presentation = [{ ring: true }]

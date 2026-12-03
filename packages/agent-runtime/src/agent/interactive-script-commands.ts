@@ -90,8 +90,9 @@ function requireUnusedVariable(ctx: Context, flowId: string | null, variableId: 
     if (!inScope) continue
     const uses = (items: readonly { variableId: string }[] | undefined) =>
       items?.some((reference) => reference.variableId === variableId)
-    if (flow.nodes.some(({ effects }) => uses(effects)) ||
-        flow.edges.some(({ rule, effects }) => uses(rule?.checks) || uses(effects))) {
+    if (flow.nodes.some(({ effects, action }) => uses(effects) || uses(action?.rule?.checks) || uses(action?.effects)) ||
+        flow.edges.some(({ rule, effects, followUp }) => uses(rule?.checks) || uses(effects)
+          || followUp?.options.some((option) => uses(option.effects)))) {
       throw new ScriptCommandError(pick({
         'zh-CN': `流程「${flow.name}」仍引用变量 ${variableId}。请先调整相关条件和效果。`,
         en: `Variable ${variableId} is still referenced in flow "${flow.name}". Update its conditions and effects first.`,
@@ -104,7 +105,7 @@ async function prepareNodePatch(
   ctx: Context, flow: InteractiveFlow, node: InteractiveGraphNode,
   patch: NonNullable<InteractiveToolInput<'update_interactive_node'>['patch']>,
 ): Promise<InteractiveNodePatch> {
-  const { name, x, y, effects, media, ending, choiceWindow, borderColor, choiceStyle, prompt } = patch
+  const { name, x, y, effects, media, ending, choiceWindow, borderColor, choiceStyle, prompt, interactionTemplate, interactionPlugin } = patch
   validateReferences(ctx, flow, effects ?? [])
   if (media?.assetId) {
     const [asset] = await ctx.listAssets?.({ id: media.assetId, limit: 1 }) ?? []
@@ -133,6 +134,8 @@ async function prepareNodePatch(
     ...(borderColor !== undefined && { borderColor: borderColor ?? undefined }),
     ...(choiceStyle !== undefined && { choiceStyle: choiceStyle ?? undefined }),
     ...(prompt !== undefined && { prompt: prompt ?? undefined }),
+    ...(interactionTemplate !== undefined && { interactionTemplate: interactionTemplate ?? undefined }),
+    ...(interactionPlugin !== undefined && { interactionPlugin: interactionPlugin ?? undefined }),
     ...(choiceWindow !== undefined || media === null || typeof ending === 'string'
       ? { choiceWindow: choiceWindow ?? undefined }
       : {}),
@@ -253,7 +256,7 @@ const commands: { [Name in InteractiveToolName]: (ctx: Context, input: Interacti
     return { entry: ref, name: node.name, updated: true }
   },
 
-  upsert_interactive_edge: (ctx, { from, edgeId, rule, ...fields }) => {
+  upsert_interactive_edge: (ctx, { from, edgeId, rule, followUp, ...fields }) => {
     const { flow } = requireNode(ctx, from)
     const previous = edgeId === undefined ? undefined : requireEdge(ctx, flow, edgeId)
     if (previous && !matchesNodeRef(previous.from, from)) {
@@ -263,8 +266,14 @@ const commands: { [Name in InteractiveToolName]: (ctx: Context, input: Interacti
       }, ctx.locale))
     }
     if (fields.to) requireNode(ctx, fields.to)
-    validateReferences(ctx, flow, [...(rule?.checks ?? []), ...(fields.effects ?? [])])
-    const changes = { ...fields, ...(rule !== undefined && { rule: rule ?? undefined }) }
+    validateReferences(ctx, flow, [
+      ...(rule?.checks ?? []), ...(fields.effects ?? []), ...(followUp?.options.flatMap(({ effects }) => effects ?? []) ?? []),
+    ])
+    const changes = {
+      ...fields,
+      ...(rule !== undefined && { rule: rule ?? undefined }),
+      ...(followUp !== undefined && { followUp: followUp ?? undefined }),
+    }
     if (previous) {
       ctx.session.updateInteractiveEdge(flow.id, previous.id, changes)
       const edge = { ...previous, ...changes }

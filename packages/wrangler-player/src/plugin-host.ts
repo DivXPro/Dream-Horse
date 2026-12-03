@@ -1,8 +1,10 @@
-import type { FilmPluginRef } from '@dreamloom/wrangler'
+import type { FilmInteractionTemplate, FilmPluginRef } from '@dreamloom/wrangler'
 import type {
+  InteractionChoiceFrame,
   InteractionFrame,
   InteractionMountContext,
   InteractionRendererHandle,
+  InteractionSettlementFrame,
   PluginRuntimeId,
   PluginRuntimeMap,
   WranglerRendererPlugin,
@@ -18,13 +20,16 @@ type Plugin = WranglerInteractionPlugin<unknown>
 type ImportModule = (href: string) => Promise<unknown>
 type Ready = { plugin: Plugin; config: unknown; runtimes: Readonly<Partial<PluginRuntimeMap>> }
 type Instance = { root: HTMLElement; handle: InteractionRendererHandle | undefined }
+const runtimeExport = { gsap: 'timeline', three: 'WebGLRenderer' } as const satisfies Record<PluginRuntimeId, string>
+const legacyTemplates: readonly FilmInteractionTemplate[] = ['choice', 'action']
+
 type Visit = {
   ref: FilmPluginRef
+  template: FilmInteractionTemplate | undefined
   container: HTMLElement
   dispatch: Dispatch
   controller: AbortController
   mode: 'unselected' | 'fallback' | 'plugin'
-  frame?: InteractionFrame
   visible: boolean
   issue?: PluginIssue
   ready?: Ready
@@ -41,11 +46,14 @@ function isObject(value: unknown): value is Record<string, unknown> {
 
 function isPlugin(value: unknown): value is Plugin {
   return isObject(value) && value.apiVersion === 1 && typeof value.parseConfig === 'function'
+    && (value.supportedTemplates === undefined || Array.isArray(value.supportedTemplates))
     && isObject(value.renderer) && typeof value.renderer.mount === 'function'
 }
 
-function parseConfig(plugin: unknown, ref: FilmPluginRef, runtimes: Ready['runtimes']): Ready {
+function parseConfig(plugin: unknown, { ref, template }: Visit, runtimes: Ready['runtimes']): Ready {
   if (!isPlugin(plugin)) throw new PluginLoadError('incompatible')
+  const supported = plugin.supportedTemplates ?? legacyTemplates
+  if (template && !supported.includes(template)) throw new PluginLoadError('unsupported-template')
   try {
     return { plugin, config: plugin.parseConfig(ref.config), runtimes }
   } catch {
@@ -58,12 +66,14 @@ export function createPluginHost({
   trustedOrigins = [],
   catalog = createDefaultPluginCatalog(window, trustedOrigins),
   renderers,
+  prepareAudio,
   onChange,
 }: {
   window: Window
   catalog?: PluginCatalog | undefined
   trustedOrigins?: readonly string[] | undefined
   renderers?: Readonly<Record<string, WranglerRendererPlugin>> | undefined
+  prepareAudio?: (ref: string) => void
   onChange: () => void
 }, importModule: ImportModule = nativeImport) {
   const imports = new Map<string, Promise<unknown>>()
@@ -123,9 +133,9 @@ export function createPluginHost({
     })
   }
 
-  async function loadRuntime(id: PluginRuntimeId, signal: AbortSignal): Promise<PluginRuntimeMap['gsap']> {
+  async function loadRuntime<Id extends PluginRuntimeId>(id: Id, signal: AbortSignal): Promise<PluginRuntimeMap[Id]> {
     try {
-      if (id !== 'gsap') throw new PluginLoadError('runtime-unavailable')
+      if (!Object.hasOwn(runtimeExport, id)) throw new PluginLoadError('runtime-unavailable')
       const runtime = await catalog.resolveRuntime?.(id, signal)
       signal.throwIfAborted()
       if (!runtime || typeof runtime.version !== 'string' || !runtime.version.trim()) {
@@ -134,8 +144,8 @@ export function createPluginHost({
       const module = await importTrusted(runtime.moduleUrl)
       signal.throwIfAborted()
       if (isObject(module) && module.version === runtime.version && isObject(module.default)
-        && typeof module.default.timeline === 'function') {
-        return module.default as PluginRuntimeMap['gsap']
+        && typeof module.default[runtimeExport[id]] === 'function') {
+        return module.default as PluginRuntimeMap[Id]
       }
     } catch (error) {
       if (error instanceof PluginLoadError && error.code === 'untrusted-url') throw error
@@ -161,7 +171,7 @@ export function createPluginHost({
         Promise.all([...new Set(resolution.requires)].map(async (id) => [id, await loadRuntime(id, signal)] as const)),
       ])
       if (current !== visit || signal.aborted) return
-      ready = parseConfig(isObject(module) ? module.default : undefined, visit.ref, Object.fromEntries(runtimeEntries))
+      ready = parseConfig(isObject(module) ? module.default : undefined, visit, Object.fromEntries(runtimeEntries))
     } catch (error) {
       if (current !== visit || signal.aborted) return
       if (setIssue(visit, error instanceof PluginLoadError ? error.code : 'load-failed')) onChange()
@@ -183,8 +193,15 @@ export function createPluginHost({
   function clear(visit: Visit) {
     const instance = visit.instance
     delete visit.instance
+    visit.visible = false
     visit.container.hidden = true
     if (instance) release(instance)
+  }
+
+  function failRenderer(visit: Visit) {
+    visit.mode = 'fallback'
+    setIssue(visit, 'renderer-failed')
+    clear(visit)
   }
 
   function leave() {
@@ -195,17 +212,20 @@ export function createPluginHost({
     clear(visit)
   }
 
-  function prepare(ref: FilmPluginRef | undefined, container: HTMLElement, dispatch: Dispatch) {
+  function prepare(
+    ref: FilmPluginRef | undefined, container: HTMLElement, dispatch: Dispatch,
+    template?: FilmInteractionTemplate,
+  ) {
     if (disposed) return
     leave()
     container.hidden = true
     if (!ref) return
-    const visit: Visit = { ref, container, dispatch, controller: new AbortController(), mode: 'unselected', visible: false }
+    const visit: Visit = { ref, template, container, dispatch, controller: new AbortController(), mode: 'unselected', visible: false }
     current = visit
     const key = `${ref.id}@${ref.version}`
     if (renderers && Object.hasOwn(renderers, key)) {
       try {
-        visit.ready = parseConfig(renderers[key], ref, {})
+        visit.ready = parseConfig(renderers[key], visit, {})
       } catch (error) {
         setIssue(visit, error instanceof PluginLoadError ? error.code : 'invalid-config')
       }
@@ -226,6 +246,10 @@ export function createPluginHost({
       container: root,
       config: ready.config as InteractionMountContext<unknown>['config'],
       runtimes: ready.runtimes,
+      ...(visit.template && { template: visit.template }),
+      ...(prepareAudio && { prepareAudio: (ref: string) => {
+        if (current === visit && visit.instance === instance) prepareAudio(ref)
+      } }),
       dispatch(intent) {
         if (current !== visit || visit.instance !== instance || !visit.visible) {
           return { accepted: false, reason: 'stale-media' }
@@ -240,12 +264,15 @@ export function createPluginHost({
     }
   }
 
-  function update(frame: InteractionFrame): boolean {
+  function update(frame: InteractionFrame, hold = false): boolean {
     const visit = current
     if (!visit) return false
-    const available = frame.actions.length > 0 || frame.options.length > 0
+    if (frame.actions.length > 0 && visit.ready?.plugin.supportedTemplates?.includes('action') === false) {
+      clear(visit)
+      return false
+    }
+    const available = hold || frame.actions.length > 0 || frame.options.length > 0 || frame.challenge !== undefined
     const wasVisible = visit.visible
-    visit.frame = frame
     visit.visible = available
     if (available && visit.mode === 'unselected') {
       visit.mode = visit.ready ? 'plugin' : 'fallback'
@@ -258,25 +285,57 @@ export function createPluginHost({
 
     visit.container.hidden = !available
     try {
-      if (!visit.instance) mount(visit, visit.ready)
+      if (available && !visit.instance) mount(visit, visit.ready)
       if (current !== visit) return false
       if ((available || wasVisible) && visit.instance?.handle) {
-        visit.instance.handle.update(visit.frame)
+        visit.instance.handle.update(frame)
       }
       return current === visit && visit.visible && visit.mode === 'plugin'
     } catch {
-      if (current === visit) {
-        visit.mode = 'fallback'
-        setIssue(visit, 'renderer-failed')
-        clear(visit)
-      }
+      if (current === visit) failRenderer(visit)
       return false
     }
+  }
+
+  function supportsSettlement() {
+    return current?.visible === true && typeof current.instance?.handle?.settle === 'function'
+  }
+
+  function supportsAfterChoice() {
+    return current?.visible === true && typeof current.instance?.handle?.afterChoice === 'function'
+  }
+
+  function afterChoice(frame: InteractionChoiceFrame) {
+    return current?.instance?.handle?.afterChoice?.(frame)
+  }
+
+  function settle(frame: InteractionSettlementFrame): boolean {
+    const visit = current
+    const handle = visit?.instance?.handle
+    if (!visit || typeof handle?.settle !== 'function') return true
+    try {
+      return handle.settle(frame) === true
+    } catch {
+      if (current === visit) failRenderer(visit)
+      return true
+    }
+  }
+
+  function finishSettlement(timedOut: boolean) {
+    if (!current) return
+    if (timedOut) failRenderer(current)
+    else clear(current)
   }
 
   return {
     prepare,
     update,
+    afterChoice,
+    supportsSettlement,
+    supportsAfterChoice,
+    supportsFollowUp: () => current?.instance?.handle?.supportsFollowUp === true,
+    settle,
+    finishSettlement,
     issue: () => current?.issue,
     dispose() {
       disposed = true

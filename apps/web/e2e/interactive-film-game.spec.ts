@@ -1,4 +1,5 @@
 import { expect, test, type APIRequestContext, type Page } from '@playwright/test'
+import { fileURLToPath } from 'node:url'
 import {
   appendBlocks,
   createHttpDramaStore,
@@ -335,8 +336,8 @@ test('edits and restores the same project outline from different flows', async (
   await page.goto(`/#/dramas/${dramaId}/script`)
   const tabs = page.getByTestId('script-subnav')
   const flows = page.getByRole('navigation', { name: '剧情流程' })
-  const warehouse = flows.getByRole('button', { name: '旧仓库' })
-  const pier = flows.getByRole('button', { name: '渡口' })
+  const warehouse = flows.getByRole('button', { name: '旧仓库', exact: true })
+  const pier = flows.getByRole('button', { name: '渡口', exact: true })
   const outline = page.getByRole('textbox', { name: '全剧大纲' })
   const title = page.getByTestId('outline-document-title')
   const story = '林萧在仓库找到钥匙，赶在渡轮离岸前抵达渡口。'
@@ -1190,6 +1191,98 @@ test('authors a timed variable action and applies it once during Play', async ({
   await expect(trail.getByRole('heading')).toHaveText(['拾取钥匙'])
   await video.evaluate((element: HTMLVideoElement) => element.play())
   await expect(play.getByRole('status')).toContainText('离开仓库')
+})
+
+test('authors a follow-up template and plays it through the configured renderer', async ({ page, request, baseURL }) => {
+  const { dramaId, store, session } = await saveGraph(request, baseURL, '来电 · 后续选择验收', '停车场', (session) => {
+    const flow = session.getInteractiveProject()!.flows[0]!
+    const call = ref(flow, addNode(session, flow, '停车场来电', '手机响起。', {
+      media: { kind: 'video' }, choiceWindow: { openAtMs: 500 },
+    }))
+    const answered = ref(flow, addNode(session, flow, '完成通话', '她放下电话。', { ending: '完成通话' }))
+    const missed = ref(flow, addNode(session, flow, '错过来电', '铃声停止。', { ending: '错过来电' }))
+    session.setInteractiveEntry(call)
+    session.upsertInteractiveVariable(null, { id: 'agrees', name: '同意赴约', type: 'boolean', initial: false })
+    addEdge(session, call, answered, '接听', 0)
+    addEdge(session, call, missed, '拒接', 1)
+    addEdge(session, call, missed, '无人接听', 2, { kind: 'continue' })
+  })
+  const callFlow = session.getInteractiveProject()!.flows[0]!
+  const call = callFlow.nodes.filter(isInteractiveSceneNode)[0]!
+  const answer = callFlow.edges.find(({ label }) => label === '接听')!
+  selectSceneRollVideo(session, call, await uploadProductionVideo(request, dramaId, 'steelblue'))
+  await store.writeSnapshot(snapshotRowFromSession(session))
+
+  await page.addInitScript(() => localStorage.setItem('dreamloom-language', 'zh-CN'))
+  await page.goto(`/#/dramas/${dramaId}/script`)
+  const callNode = page.getByRole('navigation', { name: '场次节点' }).getByRole('button', { name: /停车场来电/ })
+  const nodeInspector = page.getByRole('complementary', { name: '节点属性' })
+  await callNode.click()
+  await nodeInspector.getByRole('combobox', { name: '交互模板' }).click()
+  await page.getByRole('option', { name: '分支后追加选择' }).click()
+
+  await nodeInspector.getByText('呈现组件', { exact: true }).click()
+  await nodeInspector.getByText('选项连线 ID', { exact: true }).click()
+  const leftEdgeId = await nodeInspector.getByRole('textbox', { name: '拒接 ID' }).inputValue()
+  const rightEdgeId = await nodeInspector.getByRole('textbox', { name: '接听 ID' }).inputValue()
+  await nodeInspector.getByRole('textbox', { name: '组件 ID' }).fill('incoming-call-3d')
+  await nodeInspector.getByRole('textbox', { name: '呈现配置（JSON）' }).fill(JSON.stringify({
+    callerName: '林遥', avatarText: '遥', leftEdgeId, rightEdgeId,
+  }))
+  await nodeInspector.getByRole('button', { name: '保存组件' }).click()
+  await nodeInspector.getByRole('button', { name: '接听', exact: true }).click()
+
+  const edgeInspector = page.getByRole('complementary', { name: '连线属性' })
+  await edgeInspector.getByText('后续选择', { exact: true }).click()
+  await edgeInspector.getByRole('button', { name: '添加后续选择' }).click()
+  const fixtureMedia = '../../../packages/wrangler/test/consumer-fixture/public'
+  await edgeInspector.getByLabel('开场音频', { exact: true }).setInputFiles(fileURLToPath(new URL(`${fixtureMedia}/call-dialogue.mp3`, import.meta.url)))
+  const first = edgeInspector.getByRole('textbox', { name: '回应 1' })
+  await first.fill('我去停车场')
+  await first.press('Enter')
+  await edgeInspector.getByRole('button', { name: '添加回应', exact: true }).click()
+  const second = edgeInspector.getByRole('textbox', { name: '回应 2' })
+  await second.fill('我留在这里')
+  await second.press('Enter')
+  await edgeInspector.getByRole('combobox', { name: '超时默认回应' }).click()
+  await page.getByRole('option', { name: '我留在这里' }).click()
+  const firstEffects = edgeInspector.getByRole('group', { name: '回应 1 配置' })
+  await firstEffects.getByLabel('回应音频', { exact: true }).setInputFiles(fileURLToPath(new URL(`${fixtureMedia}/call-reply-parking.mp3`, import.meta.url)))
+  await firstEffects.getByRole('button', { name: '添加变量更新' }).click()
+  await firstEffects.getByRole('combobox', { name: '更新 1 的值' }).click()
+  await page.getByRole('option', { name: '是', exact: true }).click()
+
+  await expect.poll(async () => {
+    const flow = (await restoreDrama(store, dramaId)).getInteractiveProject()?.flows[0]
+    const followUp = flow?.edges.find(({ id }) => id === answer.id)?.followUp
+    return {
+      template: flow?.nodes.find(({ id }) => id === call.id)?.interactionTemplate,
+      edgeCount: flow?.edges.length,
+      defaultLabel: followUp?.options.find(({ id }) => id === followUp.defaultOptionId)?.label,
+      hasIntroAudio: Boolean(followUp?.introAudioRef),
+      hasResponseAudio: Boolean(followUp?.options[0]?.audioRef),
+      effects: followUp?.options[0]?.effects,
+    }
+  }).toEqual({
+    template: 'choice-with-follow-up', edgeCount: 3, defaultLabel: '我留在这里', hasIntroAudio: true, hasResponseAudio: true,
+    effects: [{ variableId: 'agrees', operation: 'set', value: true }],
+  })
+  await page.reload()
+  await callNode.click()
+  await expect(nodeInspector.getByRole('combobox', { name: '交互模板' })).toContainText('分支后追加选择')
+  await page.getByRole('toolbar', { name: '剧情流程' }).getByRole('button', { name: 'Play' }).click()
+  const stage = page.getByRole('region', { name: '停车场来电' })
+  const video = stage.locator('video')
+  const play = page.getByRole('complementary', { name: 'Play' })
+  const configuredPlugin = Boolean(process.env.VITE_WRANGLER_PLUGIN_ORIGIN)
+  if (configuredPlugin) await expect(stage.getByTestId('call-phone-3d')).toBeVisible()
+  await stage.getByRole('button', { name: '接听', exact: true }).click()
+  await expect(video).toHaveJSProperty('paused', true)
+  const response = stage.getByRole('button', { name: '我去停车场', exact: true })
+  if (configuredPlugin) await expect(stage.getByRole('group', { name: '与林遥通话中' })).toBeVisible()
+  await response.click()
+  await expect(play.getByText('同意赴约', { exact: true }).locator('..').locator('dd')).toHaveText('是')
+  await expect(play.getByRole('status')).toContainText('完成通话')
 })
 
 test('loads the standalone incoming-call plugin in authoring Play', async ({ page, request, baseURL }) => {

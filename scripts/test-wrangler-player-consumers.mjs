@@ -20,10 +20,13 @@ const platformPackages = [
   ['wrangler-player', '@dreamloom/wrangler-player'],
   ['wrangler-plugin-runtimes', '@dreamloom/wrangler-plugin-runtimes'],
   ['wrangler-plugin-incoming-call', '@dreamloom/wrangler-plugin-incoming-call'],
+  ['wrangler-plugin-incoming-call-3d', '@dreamloom/wrangler-plugin-incoming-call-3d'],
 ]
 const runtimePath = '/runtimes/gsap/3.15.1/gsap.mjs'
+const threePath = '/runtimes/three/0.185.1/three.mjs'
 const incomingPath = '/incoming-call/1.0.0/plugin.mjs'
 const nextIncomingPath = '/incoming-call/1.0.1/plugin.mjs'
+const handsetPath = '/incoming-call-3d/1.0.0/phone.mjs'
 const sourcePath = '/api/interaction-plugins/incoming-call-blob/1.0.0/source'
 const corepack = process.platform === 'win32' ? 'corepack.cmd' : 'corepack'
 const rootManifest = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'))
@@ -65,44 +68,60 @@ function evidence(name, buffer) {
   console.log(`${name}: SHA-256 ${sha256(buffer)}, ${buffer.length} bytes, gzip ${gzipSync(buffer).length} bytes`)
 }
 
-function assertIsolatedRuntime() {
-  for (const [name, expectsGsap] of [
-    ['wrangler-player', false],
-    ['wrangler-plugin-incoming-call', false],
-    ['wrangler-plugin-runtimes', true],
+function assertIsolatedRuntimes() {
+  for (const name of [
+    'wrangler-player',
+    'wrangler-plugin-incoming-call',
+    'wrangler-plugin-incoming-call-3d',
+    'wrangler-plugin-runtimes',
   ]) {
     const metadata = JSON.parse(readFileSync(join(packages, name, 'dist', 'metafile-esm.json'), 'utf8'))
-    const inputs = Object.keys(metadata.inputs)
-    const imports = Object.values(metadata.outputs).flatMap(({ imports }) => imports)
-    const bundledGsap = inputs.some((path) => /(?:^|[/\\])gsap(?:@|[/\\])/.test(path))
-    const externalGsap = imports.some(({ path }) => /^(?:gsap(?:[/\\]|$)|.*[/\\]gsap\.mjs$)/.test(path))
-    if (bundledGsap !== expectsGsap || externalGsap) throw new Error(`Unexpected GSAP dependency in ${name}`)
-    console.log(`${name}: GSAP ${bundledGsap ? 'bundled as the shared runtime' : 'absent from bundle and static imports'}`)
+    for (const [output, { inputs, imports }] of Object.entries(metadata.outputs)) {
+      for (const runtime of ['gsap', 'three']) {
+        const bundled = Object.keys(inputs).some((path) => path.split(/[/\\]/)
+          .some((part) => part === runtime || part.startsWith(`${runtime}@`)))
+        const external = imports.some(({ path }) => path === runtime || path.startsWith(`${runtime}/`)
+          || path.endsWith(`/${runtime}.mjs`))
+        const expected = name === 'wrangler-plugin-runtimes' && output.endsWith(`/${runtime}.mjs`)
+        if (bundled !== expected || external) throw new Error(`Unexpected ${runtime} dependency in ${name}/${output}`)
+      }
+    }
+    console.log(`${name}: GSAP and Three.js bundle isolation verified`)
   }
 }
 
 function pluginFiles() {
   const incoming = readFileSync(join(packages, 'wrangler-plugin-incoming-call', 'dist', 'plugin.mjs'))
+  const handset = readFileSync(join(packages, 'wrangler-plugin-incoming-call-3d', 'dist', 'phone.mjs'))
   const gsap = readFileSync(join(packages, 'wrangler-plugin-runtimes', 'dist', 'gsap.mjs'))
+  const three = readFileSync(join(packages, 'wrangler-plugin-runtimes', 'dist', 'three.mjs'))
   const next = Buffer.concat([incoming, Buffer.from('\nexport const release = "1.0.1";\n')])
   const catalog = {
     schemaVersion: 1,
-    runtimes: { gsap: { version: '3.15.1', moduleUrl: `.${runtimePath}` } },
+    runtimes: {
+      gsap: { version: '3.15.1', moduleUrl: `.${runtimePath}` },
+      three: { version: '0.185.1', moduleUrl: `.${threePath}` },
+    },
     plugins: [
       { id: 'incoming-call', version: '1.0.0', moduleUrl: `.${incomingPath}`, requires: ['gsap'] },
       { id: 'incoming-call', version: '1.0.1', moduleUrl: `.${nextIncomingPath}`, requires: ['gsap'] },
       { id: 'incoming-call-blob', version: '1.0.0', sourceUrl: sourcePath, requires: ['gsap'] },
+      { id: 'incoming-call-3d', version: '1.0.0', moduleUrl: `.${handsetPath}`, requires: ['three'] },
     ],
   }
   evidence('incoming-call 1.0.0', incoming)
   evidence('incoming-call 1.0.1 (release fixture)', next)
+  evidence('incoming-call-3d 1.0.0', handset)
   evidence('GSAP 3.15.1', gsap)
+  evidence('Three.js 0.185.1', three)
   return new Map([
     ['/catalog.json', Buffer.from(JSON.stringify(catalog))],
     [incomingPath, incoming],
     [nextIncomingPath, next],
     [sourcePath, incoming],
     [runtimePath, gsap],
+    [handsetPath, handset],
+    [threePath, three],
   ])
 }
 
@@ -211,7 +230,7 @@ let server
 try {
   console.log(`pnpm ${pnpmSync(['--version'])} via Corepack (${packageManager})`)
   for (const [, name] of platformPackages) await pnpmRun(['--filter', name, 'build'])
-  assertIsolatedRuntime()
+  assertIsolatedRuntimes()
   const plugins = pluginFiles()
   server = await servePlugins(plugins)
   const origin = `http://127.0.0.1:${server.address().port}`
@@ -221,7 +240,7 @@ try {
     await pnpmRun(['--filter', '@dreamloom/script-core', 'build'])
     await run(process.execPath, [
       'scripts/with-temp-dir.mjs', '@playwright/test', 'test', '-c', 'playwright.app.config.ts',
-      'apps/web/e2e/interactive-film-game.spec.ts', '-g', 'loads the standalone incoming-call plugin',
+      'apps/web/e2e/interactive-film-game.spec.ts', '-g', 'loads the standalone incoming-call plugin|authors a follow-up template',
       '--reporter=list', '--output', join(workspace, 'authoring-results'),
     ], {
       env: {

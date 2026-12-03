@@ -140,6 +140,7 @@ function mount({ container, config, dispatch, runtimes }: PluginMountContext<Inc
 
 export default {
   apiVersion: 1,
+  supportedTemplates: ['choice'],
   parseConfig,
   renderer: { mount },
 } satisfies WranglerInteractionPlugin<IncomingCallConfig>

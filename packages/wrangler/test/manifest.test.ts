@@ -63,10 +63,48 @@ describe('FilmManifestV1', () => {
     expect(validateFilmRelease(parseFilmManifest(JSON.parse(JSON.stringify(manifest))))).toEqual([])
   })
 
+  it.each([
+    [{ outcomes: [{ id: 'card', label: 'Card', weight: 0 }] }, ['outcomes']],
+    [{ outcomes: [{ id: 'card', label: 'First', weight: 1 }, { id: 'card', label: 'Second', weight: 1 }] }, ['outcomes']],
+    [{ pity: { variableId: 'misses', afterMisses: 2, outcomeId: 'missing' } }, ['pity', 'outcomeId']],
+    [{ openAtMs: 500, closeAtMs: 500 }, ['closeAtMs']],
+  ])('rejects invalid draw configuration %j', (patch, path) => {
+    const draft = structuredClone(manifest)
+    const node = draft.flows[0]!.nodes[0]!
+    delete node.choiceWindow
+    node.challenge = {
+      kind: 'draw', id: 'pool', label: 'Draw', openAtMs: 0,
+      outcomes: [{ id: 'card', label: 'Card', weight: 1 }],
+      ...patch,
+    }
+    expect(() => parseFilmManifest(draft)).toThrow(expect.objectContaining({
+      issues: expect.arrayContaining([expect.objectContaining({ path: ['flows', 0, 'nodes', 0, 'challenge', ...path] })]),
+    }))
+  })
+
   it('preserves a versioned plugin and its nested JSON configuration in V1', () => {
     const parsed = parseFilmManifest(withPlugin(interactionPlugin))
     expect(parsed.schemaVersion).toBe(1)
     expect(parsed.flows[0]!.nodes[0]!.interactionPlugin).toEqual(interactionPlugin)
+    expect(validateFilmRelease(parsed)).toEqual([])
+  })
+
+  it('validates the interaction template against the video node’s outgoing choices', () => {
+    const draft = structuredClone(manifest)
+    const flow = draft.flows[0]!
+    Object.assign(flow.nodes[0]!, { interactionTemplate: 'choice-with-follow-up' })
+    expect(validateFilmRelease(parseFilmManifest(draft))).toEqual([
+      { code: 'invalidInteractionTemplate', path: ['flows', 0, 'nodes', 0, 'interactionTemplate'] },
+    ])
+
+    flow.edges.push({
+      id: 'answer', from: intro, to: hall, order: 1, kind: 'choice', label: 'Answer',
+      followUp: {
+        timeoutMs: 4000, defaultOptionId: 'yes', options: [{ id: 'yes', label: 'Yes' }],
+      },
+    })
+    const parsed = parseFilmManifest(draft)
+    expect(parsed.flows[0]?.nodes[0]?.interactionTemplate).toBe('choice-with-follow-up')
     expect(validateFilmRelease(parsed)).toEqual([])
   })
 

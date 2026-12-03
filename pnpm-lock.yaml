@@ -576,6 +576,9 @@ importers:
 
   packages/wrangler:
     dependencies:
+      '@noble/hashes':
+        specifier: 1.8.0
+        version: 1.8.0
       zod:
         specifier: ^3.24.0
         version: 3.25.76
@@ -595,17 +598,33 @@ importers:
         specifier: workspace:*
         version: link:../wrangler-plugin-sdk
 
+  packages/wrangler-plugin-incoming-call-3d:
+    devDependencies:
+      '@dreamloom/wrangler-plugin-sdk':
+        specifier: workspace:*
+        version: link:../wrangler-plugin-sdk
+
   packages/wrangler-plugin-runtimes:
     dependencies:
       gsap:
         specifier: 3.15.1
         version: 3.15.1
+      three:
+        specifier: 0.185.1
+        version: 0.185.1
+    devDependencies:
+      '@types/three':
+        specifier: 0.186.0
+        version: 0.186.0
 
   packages/wrangler-plugin-sdk:
     dependencies:
       '@dreamloom/wrangler':
         specifier: workspace:^
         version: link:../wrangler
+      '@types/three':
+        specifier: 0.186.0
+        version: 0.186.0
 
 packages:
 

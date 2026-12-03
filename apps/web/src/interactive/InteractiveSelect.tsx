@@ -1,6 +1,6 @@
 import { Select, SelectContent, SelectGroup, SelectItem, SelectLabel, SelectTrigger, SelectValue } from '@/components/ui/select'
 
-type Option<Value extends string> = { value: Value; label: string }
+type Option<Value extends string> = { value: Value; label: string; disabled?: boolean }
 type OptionGroup<Value extends string> = { id: string; label: string; options: Option<Value>[] }
 
 export function InteractiveSelect<Value extends string>({ label, value, onChange, options = [], groups = [],
@@ -17,7 +17,7 @@ export function InteractiveSelect<Value extends string>({ label, value, onChange
   const selected = options.find((option) => option.value === value)
     ?? groups.flatMap((group) => group.options).find((option) => option.value === value)
   const renderOption = (option: Option<Value>) => (
-    <SelectItem key={option.value} value={option.value}>
+    <SelectItem key={option.value} value={option.value} disabled={option.disabled ?? false}>
       <span className="whitespace-normal wrap-anywhere">{option.label}</span>
     </SelectItem>
   )

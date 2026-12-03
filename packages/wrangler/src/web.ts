@@ -1,13 +1,17 @@
-import type { FilmInteractionIntent, FilmInteractionResult, MediaTicket } from './runtime.js'
+import type { FilmChallengeIntent, FilmInteractionIntent, FilmInteractionResult, MediaTicket } from './runtime.js'
 
 export type {
   InteractionActionView,
+  InteractionChallengeView,
+  InteractionChoiceFrame,
+  InteractionFollowUpView,
   InteractionFrame,
   InteractionMountContext,
   InteractionOptionView,
   InteractionRect,
   InteractionRenderer,
   InteractionRendererHandle,
+  InteractionSettlementFrame,
   InteractionViewport,
 } from './interaction.js'
 
@@ -22,9 +26,11 @@ export type VideoVisitOptions = {
   ticket: MediaTicket & { mediaRef: string }
   resolveMedia: MediaResolver
   autoplay?: boolean
+  startAtMs?: number
   onTime(ticket: MediaTicket, timeMs: number): void
   onChoose(edgeId: string, ticket: MediaTicket, timeMs: number): boolean | FilmInteractionResult
   onAction?(actionId: string, ticket: MediaTicket, timeMs: number): FilmInteractionResult
+  onChallenge?(intent: FilmChallengeIntent, ticket: MediaTicket, timeMs: number): FilmInteractionResult
   onEnded(ticket: MediaTicket): void
   onStatus(status: VideoVisitStatus): void
 }
@@ -65,10 +71,16 @@ export function bindVideoVisit(video: HTMLVideoElement, options: VideoVisitOptio
   }
 
   const metadata = () => {
-    if (!sourceAttached || settled || disposed) return
+    if (!sourceAttached || settled || disposed || ready) return
+    if (options.startAtMs !== undefined && options.startAtMs > 0) {
+      const duration = video.duration
+      const seconds = options.startAtMs / 1000
+      video.currentTime = Number.isFinite(duration) ? Math.min(seconds, duration) : seconds
+    }
     ready = true
     reportTime()
     if (!settled && lastStatus === 'resolving') report('ready')
+    if (options.autoplay !== false && options.startAtMs !== undefined && options.startAtMs > 0) void play()
   }
   const started = () => {
     if (!sourceAttached || settled || disposed) return
@@ -138,7 +150,7 @@ export function bindVideoVisit(video: HTMLVideoElement, options: VideoVisitOptio
       failed()
       return
     }
-    if (options.autoplay !== false) void play()
+    if (options.autoplay !== false && !(options.startAtMs !== undefined && options.startAtMs > 0)) void play()
   }
 
   report('resolving')
@@ -153,6 +165,11 @@ export function bindVideoVisit(video: HTMLVideoElement, options: VideoVisitOptio
     if (intent.type === 'trigger') {
       return options.onAction?.(intent.actionId, options.ticket, timeMs)
         ?? { accepted: false, reason: 'action-unavailable' }
+    }
+    if (intent.type === 'respond') return { accepted: false, reason: 'choice-unavailable' }
+    if ('challengeId' in intent) {
+      return options.onChallenge?.(intent, options.ticket, timeMs)
+        ?? { accepted: false, reason: 'challenge-unavailable' }
     }
     const result = options.onChoose(intent.edgeId, options.ticket, timeMs)
     if (typeof result !== 'boolean') return result

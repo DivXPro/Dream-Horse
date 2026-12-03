@@ -873,7 +873,7 @@ export class DramaSession {
     this.transaction(() => {
       const edges = flow.ensureMergeableMap('edges')
       const map = edges.ensureMergeableMap(value.id)
-      writeInteractiveFields(map, { ...value, rule: value.rule, effects: value.effects })
+      writeInteractiveFields(map, { ...value, rule: value.rule, effects: value.effects, followUp: value.followUp })
     }, 'upsertInteractiveEdge')
   }
 

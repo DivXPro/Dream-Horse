@@ -1,11 +1,11 @@
-import type { FilmNode, VisitToken } from '@dreamloom/wrangler'
+import type { FilmNode, FilmPlayerSnapshot, VisitToken } from '@dreamloom/wrangler'
 import type { InteractionFrame, InteractionMountContext } from '@dreamloom/wrangler/web'
 import { getVideoRects } from '@dreamloom/wrangler-plugin-sdk'
-import type { FilmPlayerLabels, FilmPlayerViewState } from './player-view.js'
+import type { ChallengeLabels, FilmPlayerLabels, FilmPlayerViewState } from './player-view.js'
 
 type Dispatch = InteractionMountContext<unknown>['dispatch']
 
-export function createStage(document: Document, labels: FilmPlayerLabels, fit: 'contain' | 'cover') {
+export function createStage(document: Document, labels: FilmPlayerLabels & ChallengeLabels, fit: 'contain' | 'cover') {
   const root = document.createElement('section')
   const media = document.createElement('div')
   const interaction = document.createElement('div')
@@ -15,6 +15,14 @@ export function createStage(document: Document, labels: FilmPlayerLabels, fit: '
   const prompt = document.createElement('p')
   const choices = document.createElement('div')
   const actions = document.createElement('div')
+  const challenge = document.createElement('div')
+  const challengeTitle = document.createElement('p')
+  const challengeStatus = document.createElement('p')
+  const challengeForm = document.createElement('form')
+  const challengeInput = document.createElement('input')
+  const challengeSubmit = document.createElement('button')
+  const challengeOpen = document.createElement('button')
+  const challengeClose = document.createElement('button')
   const selected = document.createElement('p')
   const ending = document.createElement('p')
   const message = document.createElement('p')
@@ -33,6 +41,20 @@ export function createStage(document: Document, labels: FilmPlayerLabels, fit: '
   actions.className = 'wrangler-actions'
   actions.setAttribute('role', 'group')
   actions.setAttribute('aria-label', labels.actions)
+  challenge.className = 'wrangler-challenge'
+  challenge.setAttribute('role', 'group')
+  challengeTitle.className = 'wrangler-challenge-title'
+  challengeStatus.className = 'wrangler-challenge-status'
+  challengeStatus.setAttribute('role', 'status')
+  challengeForm.className = 'wrangler-challenge-form'
+  challengeInput.type = 'text'
+  challengeInput.inputMode = 'numeric'
+  challengeInput.autocomplete = 'off'
+  challengeSubmit.type = 'submit'
+  challengeOpen.type = 'button'
+  challengeClose.type = 'button'
+  challengeForm.append(challengeInput, challengeSubmit)
+  challenge.append(challengeTitle, challengeStatus, challengeForm, challengeOpen, challengeClose)
   selected.setAttribute('role', 'status')
   selected.className = 'wrangler-selected'
   ending.dataset.testid = 'ending'
@@ -40,7 +62,7 @@ export function createStage(document: Document, labels: FilmPlayerLabels, fit: '
   ending.setAttribute('role', 'status')
   message.className = 'wrangler-message'
   feedback.className = 'wrangler-feedback'
-  fallback.append(prompt, choices, actions)
+  fallback.append(prompt, choices, actions, challenge)
   defaults.append(fallback, selected)
   interaction.append(plugin, defaults)
   root.append(media, interaction, ending, message, feedback)
@@ -84,6 +106,8 @@ export function createStage(document: Document, labels: FilmPlayerLabels, fit: '
     return {
       options: timed ? state.film?.options.map(({ id, label }) => ({ edgeId: id, label })) ?? [] : [],
       actions: timed ? state.film?.actions.map(({ id, label }) => ({ actionId: id, label })) ?? [] : [],
+      ...(state.followUp && { followUp: state.followUp }),
+      ...(timed && state.film?.challenge && { challenge: state.film.challenge }),
       mediaTimeMs: video ? video.currentTime * 1000 : state.mediaTimeMs,
       paused: state.paused, viewport, reducedMotion,
     }
@@ -97,11 +121,16 @@ export function createStage(document: Document, labels: FilmPlayerLabels, fit: '
     postClip: boolean,
     dispatch: Dispatch,
     keepEndingOutside: boolean,
+    pluginShowsFollowUp: boolean,
   ) {
     const { film } = state
     const options = film?.options ?? []
     const availableActions = film?.actions ?? []
-    const defaultVisible = !usePlugin && showDefault && Boolean(options.length || availableActions.length)
+    const followUp = state.followUp
+    const challenge = film?.challenge
+    const defaultVisible = followUp ? !usePlugin || !pluginShowsFollowUp
+      : !state.settling && !usePlugin && showDefault
+        && Boolean(options.length || availableActions.length || challenge)
     const selectedText = film?.pendingChoice ? labels.selectedChoice(film.pendingChoice.label) : undefined
     root.setAttribute('aria-label', node?.name ?? 'Film')
     plugin.hidden = !usePlugin
@@ -115,24 +144,31 @@ export function createStage(document: Document, labels: FilmPlayerLabels, fit: '
         : film?.diagnostic ? labels.diagnostic(film.diagnostic.code) : undefined)
 
     const token = film?.visitToken
-    const controlKey = JSON.stringify([defaultVisible, postClip, node?.prompt, node?.choiceStyle, options, availableActions])
+    const controlKey = JSON.stringify([
+      defaultVisible, postClip, node?.prompt, node?.choiceStyle, options, availableActions, followUp, challenge,
+    ])
     if (previousControls === controlKey && previousToken?.runId === token?.runId && previousToken?.visit === token?.visit) return
     previousToken = token
     previousControls = controlKey
     choices.replaceChildren()
     actions.replaceChildren()
-    if (!defaultVisible) return
-    setText(prompt, node?.prompt)
-    choices.hidden = options.length === 0
-    actions.hidden = availableActions.length === 0
-    choices.setAttribute('aria-label', postClip ? labels.postClipChoices ?? labels.choices : labels.choices)
+    if (!defaultVisible) {
+      challengeForm.reset()
+      return
+    }
+    setText(prompt, followUp ? followUp.prompt : node?.prompt)
+    const visibleOptions = followUp?.options ?? options
+    choices.hidden = visibleOptions.length === 0
+    actions.hidden = Boolean(followUp) || availableActions.length === 0
+    choices.setAttribute('aria-label', followUp ? labels.followUpChoices ?? labels.choices
+      : postClip ? labels.postClipChoices ?? labels.choices : labels.choices)
     choices.dataset.choiceStyle = node?.choiceStyle ?? 'list'
-    options.forEach(({ id, label }, index) => {
+    visibleOptions.forEach(({ id, label }, index) => {
       const button = document.createElement('button')
       button.type = 'button'
       button.dataset.edgeId = id
       button.textContent = label.trim() || labels.unnamedChoice(index + 1)
-      button.onclick = () => { dispatch({ type: 'choose', edgeId: id }) }
+      button.onclick = () => { dispatch(followUp ? { type: 'respond', optionId: id } : { type: 'choose', edgeId: id }) }
       choices.append(button)
     })
     for (const { id, label } of availableActions) {
@@ -144,6 +180,56 @@ export function createStage(document: Document, labels: FilmPlayerLabels, fit: '
       button.onclick = () => { dispatch({ type: 'trigger', actionId: id }) }
       actions.append(button)
     }
+    renderChallenge(challenge, dispatch)
+  }
+
+  function renderChallenge(
+    current: FilmPlayerSnapshot['challenge'],
+    dispatch: Dispatch,
+  ) {
+    challenge.hidden = !current
+    if (!current) {
+      challengeForm.reset()
+      return
+    }
+    const { id, outcome, open, complete, kind } = current
+    const draw = open && !complete && kind === 'draw'
+    challengeTitle.textContent = current.label
+    challenge.setAttribute('aria-label', current.label)
+    const status = outcome?.kind === 'unlock' ? {
+      unlocked: labels.challengeUnlocked,
+      locked: labels.challengeLocked,
+      incorrect: labels.challengeIncorrect,
+    }[outcome.status] : outcome?.label
+    const attempts = open && !complete && kind === 'unlock' ? labels.challengeAttempts(current.attemptsRemaining) : ''
+    setText(challengeStatus, [status, attempts].filter(Boolean).join(' '))
+    challengeForm.hidden = !open || complete || kind !== 'unlock'
+    challengeOpen.hidden = open && !draw
+    challengeOpen.textContent = draw ? labels.challengeDraw : labels.challengeOpen
+    challengeClose.textContent = labels.challengeClose
+    challengeClose.hidden = !open
+    challengeSubmit.textContent = labels.challengeSubmit
+    challengeOpen.onclick = () => {
+      const result = dispatch({ type: draw ? 'draw' : 'open', challengeId: id })
+      if (!result.accepted) return
+      if (draw) challengeClose.focus()
+      else if (kind === 'unlock') challengeInput.focus()
+    }
+    challengeClose.onclick = () => {
+      challengeForm.reset()
+      dispatch({ type: 'close', challengeId: id })
+    }
+    challengeInput.maxLength = current.digits ?? 12
+    challengeInput.setAttribute('aria-label', labels.challengeCode)
+    challengeForm.onsubmit = (event) => {
+      event.preventDefault()
+      const value = challengeInput.value
+      challengeInput.value = ''
+      const result = dispatch({ type: 'submit', challengeId: id, value })
+      if (!result.accepted && result.reason === 'invalid-input') setText(challengeStatus, labels.challengeInvalid)
+      if (result.accepted && result.outcome?.kind === 'unlock' && result.outcome.status !== 'incorrect') challengeClose.focus()
+    }
+    if (challengeForm.hidden) challengeForm.reset()
   }
 
   return { root, media, plugin, createVideo, frame, present }

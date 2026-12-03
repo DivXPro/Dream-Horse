@@ -1,7 +1,7 @@
 import { useCallback, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { ArrowRight, ArrowUpRight, CaretDown, ChatCircleDots, FilmSlate, Plus, TextAlignCenter, TextAlignLeft, X } from '@phosphor-icons/react'
 import { createId, INTERACTIVE_SCRIPT_ID, InteractiveActionSchema, InteractiveChoiceWindowSchema, isInteractiveFallback, isInteractiveSceneNode, matchesNodeRef, resolveInteractiveSceneRef } from '@dreamloom/script-core'
-import type { InteractiveAction, InteractiveChoiceWindow, InteractiveEdge, InteractiveFlow, InteractiveJumpNode, InteractiveNode, InteractiveProject, NodeRef, SceneProjection } from '@dreamloom/script-core'
+import type { InteractiveAction, InteractiveChoiceWindow, InteractiveEdge, InteractiveFlow, InteractiveJumpNode, InteractiveNode, InteractiveProject, InteractiveTemplate, NodeRef, SceneProjection } from '@dreamloom/script-core'
 import { ScriptEditor, selectBlockRanges } from '@dreamloom/script-react'
 import type { Editor } from '@tiptap/core'
 import { Button, buttonVariants } from '@/components/ui/button'
@@ -18,6 +18,8 @@ import { useAppRuntime } from '../runtime.js'
 import { buildHash } from '../router.js'
 import { clearSelectionRequest, useSelectionRequest } from '../views/selection-request.js'
 import { useSelectionRewrite } from '../views/useSelectionRewrite.js'
+import { InteractiveFollowUpEditor } from './InteractiveFollowUpEditor.js'
+import { InteractivePluginSettings } from './InteractivePluginSettings.js'
 import { InteractiveVideoField } from './InteractiveVideoField.js'
 import { InteractiveEdgeRuleEditor, InteractiveEffectsEditor } from './InteractiveRules.js'
 import { InteractiveSelect } from './InteractiveSelect.js'
@@ -260,10 +262,12 @@ export function TargetSelect({ project, target, onChange, label, placeholder, sc
   )
 }
 
-function RouteKindSelect({ value, onChange }: { value: InteractiveEdge['kind']; onChange: (kind: InteractiveEdge['kind']) => void }) {
+function RouteKindSelect({ value, onChange, hasFollowUp = false }: {
+  value: InteractiveEdge['kind']; onChange: (kind: InteractiveEdge['kind']) => void; hasFollowUp?: boolean
+}) {
   const labels = useInteractiveLabels()
   return <InteractiveSelect label={labels.routeType} value={value} onChange={onChange}
-    options={[{ value: 'choice', label: labels.choose }, { value: 'continue', label: labels.continue }]} />
+    options={[{ value: 'choice', label: labels.choose }, { value: 'continue', label: labels.continue, disabled: hasFollowUp }]} />
 }
 
 function AddConnection({ project, onAdd }: {
@@ -324,10 +328,11 @@ function Disclosure({ label, summary, children }: { label: string; summary: stri
   )
 }
 
-function VideoChoiceSettings({ project, window, outgoing, onWindowChange, onDefaultRoute }: {
+function VideoChoiceSettings({ project, window, outgoing, hasFollowUp, onWindowChange, onDefaultRoute }: {
   project: InteractiveProject
   window: InteractiveChoiceWindow | undefined
   outgoing: InteractiveEdge[]
+  hasFollowUp: boolean
   onWindowChange: (window: InteractiveChoiceWindow | undefined) => void
   onDefaultRoute: (target: NodeRef) => void
 }) {
@@ -340,7 +345,7 @@ function VideoChoiceSettings({ project, window, outgoing, onWindowChange, onDefa
     <div className="grid gap-2">
       <PropertyRow label={labels.choiceTiming}>
         <InteractiveSelect label={labels.choiceTiming} value={window ? 'during' : 'end'}
-          options={[{ value: 'end', label: labels.atVideoEnd }, { value: 'during', label: labels.duringVideo }]}
+          options={[{ value: 'end', label: labels.atVideoEnd, disabled: hasFollowUp }, { value: 'during', label: labels.duringVideo }]}
           onChange={(value) => {
             setInvalidTime(false)
             onWindowChange(value === 'during' ? { openAtMs: 1000 } : undefined)
@@ -509,6 +514,19 @@ export function InteractiveNodeInspector({ project, flow, node, scene, previousS
   ]
   const shots = session.getShotsByScene(node.sceneId)
   const storyboard = buildHash({ name: 'storyboard', dramaId, nodeRef: targetRef })
+  const hasFollowUp = outgoing.some(({ kind, followUp }) => kind === 'choice' && followUp)
+
+  function changeTemplate(template: InteractiveTemplate | 'auto') {
+    if (template === 'auto') {
+      onUpdate({ interactionTemplate: undefined })
+    } else if (template === 'action') {
+      const action = node.action ?? { id: createId('action'), label: labels.defaultActionLabel, openAtMs: 0, effects: [] }
+      onUpdate({ interactionTemplate: template, action })
+    } else {
+      onUpdate({ interactionTemplate: template, choiceWindow: node.choiceWindow ?? { openAtMs: 1000 } })
+    }
+  }
+
   return (
     <div className="grid min-w-0 gap-4">
       <header className="-mx-2">
@@ -530,10 +548,31 @@ export function InteractiveNodeInspector({ project, flow, node, scene, previousS
               <span className="text-muted-foreground">{shots.length}</span>
             </a>
             <InteractiveVideoField node={node} />
-            {node.ending === undefined && <VideoChoiceSettings project={project} window={node.choiceWindow}
-              outgoing={outgoing} onWindowChange={(choiceWindow) => onUpdate({ choiceWindow })} onDefaultRoute={onDefaultRoute} />}
+            {node.ending === undefined && <>
+              <PropertyRow label={labels.interactionTemplate}>
+                <InteractiveSelect label={labels.interactionTemplate} value={node.interactionTemplate ?? 'auto'}
+                  options={[
+                    { value: 'auto', label: labels.autoTemplate },
+                    { value: 'choice', label: labels.timedChoiceTemplate, disabled: hasFollowUp },
+                    { value: 'choice-with-follow-up', label: labels.followUpTemplate },
+                    { value: 'action', label: labels.videoAction, disabled: Boolean(node.choiceWindow) },
+                  ]} onChange={changeTemplate} />
+              </PropertyRow>
+              {node.interactionTemplate === 'choice-with-follow-up' && !hasFollowUp &&
+                <p className="text-xs text-muted-foreground">{labels.followUpHint}</p>}
+              {node.interactionTemplate !== 'action' && <VideoChoiceSettings project={project} window={node.choiceWindow}
+                outgoing={outgoing} hasFollowUp={hasFollowUp}
+                onWindowChange={(choiceWindow) => onUpdate({ choiceWindow, ...(!choiceWindow && { interactionTemplate: undefined }) })}
+                onDefaultRoute={onDefaultRoute} />}
+            </>}
             {node.ending === undefined && <VideoActionSettings action={node.action} variables={variables}
-              onChange={(action) => onUpdate({ action })} />}
+              onChange={(action) => onUpdate({ action, ...(!action && node.interactionTemplate === 'action' && { interactionTemplate: undefined }) })} />}
+            {(node.interactionPlugin || (node.ending === undefined && (node.choiceWindow || node.action))) &&
+              <Disclosure label={labels.interactionRenderer}
+                summary={node.interactionPlugin ? `${node.interactionPlugin.id}@${node.interactionPlugin.version}` : labels.defaultRenderer}>
+                <InteractivePluginSettings choices={outgoing.filter(({ kind }) => kind === 'choice')}
+                  value={node.interactionPlugin} onChange={(interactionPlugin) => onUpdate({ interactionPlugin })} />
+              </Disclosure>}
           </>
         )}
       </div>
@@ -542,6 +581,7 @@ export function InteractiveNodeInspector({ project, flow, node, scene, previousS
           <Button key={edge.id} type="button" variant="ghost" size="sm" className="min-w-0 justify-start"
             onClick={() => onEdge(edge)}>
             <ArrowRight className="text-muted-foreground" /><span className="truncate">{edge.label}</span>
+            {edge.followUp && <span aria-hidden className="ms-auto shrink-0 text-muted-foreground">{labels.followUp} · {edge.followUp.options.length}</span>}
           </Button>
         ))}
         <AddConnection project={project} onAdd={onAddEdge} />
@@ -588,7 +628,9 @@ export function InteractiveEdgeInspector({ project, flow, edge, onUpdate, onReor
   const fallbackOutOfOrder = fallbackIndex >= 0 && fallbackIndex !== continuations.length - 1
   const index = ordered.findIndex(({ id }) => id === edge.id)
   const hasTarget = Boolean(resolveInteractiveSceneRef(project, edge.to))
-  const sourceName = flow.nodes.find(({ id }) => id === edge.from.nodeId)?.name
+  const source = flow.nodes.find(({ id }) => id === edge.from.nodeId)
+  const canAddFollowUp = edge.kind === 'choice' && source?.media && source.choiceWindow && source.ending === undefined
+    && (source.interactionTemplate === undefined || source.interactionTemplate === 'choice-with-follow-up')
   const summary = describeInteractiveRule(edge.rule, [...project.variables, ...flow.variables], labels)
   function move(offset: number) {
     const ids = ordered.map(({ id }) => id)
@@ -605,7 +647,7 @@ export function InteractiveEdgeInspector({ project, flow, edge, onUpdate, onReor
       </header>
       <div className="grid gap-2">
         <PropertyRow label={labels.routeType}>
-          <RouteKindSelect value={edge.kind} onChange={(kind) => onUpdate({ ...edge, kind })} />
+          <RouteKindSelect value={edge.kind} hasFollowUp={Boolean(edge.followUp)} onChange={(kind) => onUpdate({ ...edge, kind })} />
         </PropertyRow>
         <PropertyRow label={labels.target}>
           <div className="flex min-w-0 items-center gap-1">
@@ -614,7 +656,7 @@ export function InteractiveEdgeInspector({ project, flow, edge, onUpdate, onReor
               disabled={!hasTarget} onClick={() => onTarget(edge.to)}><ArrowUpRight aria-hidden /></Button>
           </div>
         </PropertyRow>
-        {sourceName && <p className="truncate text-xs text-muted-foreground">{labels.fromNode} {sourceName}</p>}
+        {source?.name && <p className="truncate text-xs text-muted-foreground">{labels.fromNode} {source.name}</p>}
       </div>
       {ordered.length > 1 && (
         <PropertyRow label={edge.kind === 'choice' ? labels.choiceOrder : labels.priority}>
@@ -632,6 +674,10 @@ export function InteractiveEdgeInspector({ project, flow, edge, onUpdate, onReor
       <Disclosure label={labels.effects} summary={describeInteractiveEffects(edge.effects, [...variables.global, ...variables.local], labels) || labels.none}>
         <InteractiveEffectsEditor variables={variables} effects={edge.effects ?? []} onChange={(effects) => onUpdate({ ...edge, effects })} />
       </Disclosure>
+      {(canAddFollowUp || edge.followUp) && <Disclosure label={labels.followUp}
+        summary={edge.followUp?.options.find(({ id }) => id === edge.followUp?.defaultOptionId)?.label ?? labels.none}>
+        <InteractiveFollowUpEditor value={edge.followUp} onChange={(followUp) => onUpdate({ ...edge, followUp })} variables={variables} />
+      </Disclosure>}
       <div className="flex justify-end border-t pt-2">
         <Button type="button" variant="ghost" size="xs" className="text-destructive hover:text-destructive" onClick={onDelete}>{labels.deleteEdge}</Button>
       </div>

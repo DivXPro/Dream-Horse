@@ -1,0 +1,82 @@
+{
+  "schemaVersion": 1,
+  "entry": { "flowId": "call", "nodeId": "incoming" },
+  "variables": [
+    { "id": "callReply", "name": "通话回应", "type": "integer", "initial": 0 }
+  ],
+  "flows": [
+    {
+      "id": "call",
+      "name": "来电",
+      "variables": [],
+      "nodes": [
+        {
+          "id": "incoming",
+          "name": "停车场来电",
+          "media": { "kind": "video", "ref": "call-clip" },
+          "choiceWindow": { "openAtMs": 600, "closeAtMs": 4800 },
+          "interactionTemplate": "choice-with-follow-up",
+          "interactionPlugin": {
+            "id": "incoming-call-3d",
+            "version": "1.0.0",
+            "config": {
+              "callerName": "林遥",
+              "avatarText": "遥",
+              "leftEdgeId": "decline-call",
+              "rightEdgeId": "answer-call"
+            }
+          }
+        },
+        { "id": "answered", "name": "接听", "ending": "喂，别上楼。" },
+        { "id": "declined", "name": "拒接", "ending": "你挂断了电话。" },
+        { "id": "missed", "name": "未接", "ending": "一通未接来电。" }
+      ],
+      "edges": [
+        {
+          "id": "answer-call",
+          "from": { "flowId": "call", "nodeId": "incoming" },
+          "to": { "flowId": "call", "nodeId": "answered" },
+          "kind": "choice",
+          "label": "接听",
+          "order": 0,
+          "followUp": {
+            "introAudioRef": "call-dialogue",
+            "prompt": "林遥在等你回答",
+            "timeoutMs": 6000,
+            "defaultOptionId": "stay-on-line",
+            "options": [
+              {
+                "id": "meet-parking",
+                "label": "我去停车场",
+                "audioRef": "reply-parking",
+                "effects": [{ "variableId": "callReply", "operation": "set", "value": 1 }]
+              },
+              {
+                "id": "stay-on-line",
+                "label": "你先说怎么了",
+                "audioRef": "reply-wait",
+                "effects": [{ "variableId": "callReply", "operation": "set", "value": 2 }]
+              }
+            ]
+          }
+        },
+        {
+          "id": "decline-call",
+          "from": { "flowId": "call", "nodeId": "incoming" },
+          "to": { "flowId": "call", "nodeId": "declined" },
+          "kind": "choice",
+          "label": "拒接",
+          "order": 1
+        },
+        {
+          "id": "miss-call",
+          "from": { "flowId": "call", "nodeId": "incoming" },
+          "to": { "flowId": "call", "nodeId": "missed" },
+          "kind": "continue",
+          "label": "无人接听",
+          "order": 2
+        }
+      ]
+    }
+  ]
+}

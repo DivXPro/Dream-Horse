@@ -1,6 +1,6 @@
 import { isInteractiveSceneNode } from '@dreamloom/script-core'
-import type { InteractiveAction, InteractiveProject, SceneId, ScriptNode } from '@dreamloom/script-core'
-import type { FilmAction, FilmEffect, FilmManifestV1, FilmNode, FilmPluginRef, FilmVariable, NodeRef } from '@dreamloom/wrangler'
+import type { InteractiveAction, InteractiveFollowUp, InteractiveProject, SceneId, ScriptNode } from '@dreamloom/script-core'
+import type { FilmAction, FilmEffect, FilmFollowUp, FilmManifestV1, FilmNode, FilmPluginRef, FilmVariable, NodeRef } from '@dreamloom/wrangler'
 
 function copyRef({ flowId, nodeId }: NodeRef): NodeRef {
   return { flowId, nodeId }
@@ -19,6 +19,20 @@ function copyEffects(effects: FilmEffect[]): FilmEffect[] {
 
 function copyPluginRef({ id, version, config }: FilmPluginRef): FilmPluginRef {
   return { id, version, config: structuredClone(config) }
+}
+
+function copyFollowUp({ introAudioRef, prompt, timeoutMs, defaultOptionId, options }: InteractiveFollowUp): FilmFollowUp {
+  return {
+    ...(introAudioRef !== undefined && { introAudioRef }),
+    ...(prompt !== undefined && { prompt }),
+    timeoutMs,
+    defaultOptionId,
+    options: options.map(({ id, label, audioRef, effects }) => ({
+      id, label,
+      ...(audioRef !== undefined && { audioRef }),
+      ...(effects && { effects: copyEffects(effects) }),
+    })),
+  }
 }
 
 function copyAction(action: InteractiveAction): FilmAction {
@@ -55,7 +69,7 @@ export function toFilmManifest(
       name,
       variables: variables.map(copyVariable),
       nodes: nodes.filter(isInteractiveSceneNode).map(({
-        id, name, sceneId, prompt, choiceStyle, ending, media, choiceWindow, action, interactionPlugin, effects,
+        id, name, sceneId, prompt, choiceStyle, ending, media, choiceWindow, action, interactionTemplate, interactionPlugin, effects,
       }): FilmNode => {
         const assetId = resolveSceneVideo?.(sceneId) ?? media?.assetId
         return {
@@ -67,11 +81,12 @@ export function toFilmManifest(
           ...(media && { media: { kind: media.kind, ...(assetId && { ref: assetId }) } }),
           ...(choiceWindow && { choiceWindow: { openAtMs: choiceWindow.openAtMs, closeAtMs: choiceWindow.closeAtMs } }),
           ...(action && { action: copyAction(action) }),
+          ...(interactionTemplate && { interactionTemplate }),
           ...(interactionPlugin && { interactionPlugin: copyPluginRef(interactionPlugin) }),
           ...(effects && { effects: copyEffects(effects) }),
         }
       }),
-      edges: edges.map(({ id, from, to, kind, label, order, rule, effects }) => ({
+      edges: edges.map(({ id, from, to, kind, label, order, rule, effects, followUp }) => ({
         id,
         from: copyRef(from),
         to: copyRef(jumpsByFlow.get(to.flowId)?.get(to.nodeId) ?? to),
@@ -85,6 +100,7 @@ export function toFilmManifest(
           },
         }),
         ...(effects && { effects: copyEffects(effects) }),
+        ...(followUp && { followUp: copyFollowUp(followUp) }),
       })),
     })),
   }

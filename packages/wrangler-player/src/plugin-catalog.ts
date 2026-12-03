@@ -18,7 +18,7 @@ export type PluginCatalog = {
 export type PluginIssue = {
   ref: PluginRef
   code: 'not-found' | 'untrusted-url' | 'load-failed' | 'incompatible'
-    | 'invalid-config' | 'renderer-failed' | 'not-ready' | 'runtime-unavailable'
+    | 'invalid-config' | 'renderer-failed' | 'not-ready' | 'runtime-unavailable' | 'unsupported-template'
 }
 
 export class PluginLoadError extends Error {
@@ -51,7 +51,7 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 }
 
 function isRuntimeId(value: unknown): value is PluginRuntimeId {
-  return value === 'gsap'
+  return value === 'gsap' || value === 'three'
 }
 
 function createCatalog(window: Window, getUrl: () => URL, trustedOrigins: readonly string[]): PluginCatalog {

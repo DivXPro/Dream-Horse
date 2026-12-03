@@ -1,24 +1,35 @@
-export { FilmManifestV1Schema, parseFilmManifest, validateFilmRelease } from './manifest.js'
+export { FilmManifestV1Schema, inferFilmInteractionTemplate, parseFilmManifest, validateFilmRelease } from './manifest.js'
 export type {
   FilmAction,
+  FilmChallenge,
   FilmCheck,
   FilmChoiceStyle,
   FilmChoiceWindow,
+  FilmDrawChallenge,
+  FilmDrawOutcome,
   FilmEdge,
   FilmEffect,
   FilmFlow,
+  FilmFollowUp,
+  FilmFollowUpOption,
+  FilmInteractionTemplate,
   FilmManifestV1,
   FilmNode,
   FilmPluginRef,
   FilmPluginValue,
   FilmReleaseIssue,
   FilmRule,
+  FilmUnlockChallenge,
   FilmVariable,
   NodeRef,
 } from './manifest.js'
 export { createFilmPlayer } from './runtime.js'
+export type { FilmPlayerCheckpoint } from './checkpoint.js'
 export type {
   FilmDiagnostic,
+  FilmChallengeIntent,
+  FilmChallengeOutcome,
+  FilmChallengeSnapshot,
   FilmInteractionIntent,
   FilmInteractionRejection,
   FilmInteractionResult,

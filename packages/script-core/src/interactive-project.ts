@@ -30,6 +30,29 @@ export const InteractiveEffectSchema = z.object({
 })
 export type InteractiveEffect = z.infer<typeof InteractiveEffectSchema>
 
+export const InteractiveTemplateSchema = z.enum(['choice', 'choice-with-follow-up', 'action'])
+export type InteractiveTemplate = z.infer<typeof InteractiveTemplateSchema>
+
+const InteractiveFollowUpOptionSchema = z.object({
+  id: interactiveId,
+  label: z.string().trim().min(1),
+  audioRef: interactiveId.optional(),
+  effects: z.array(InteractiveEffectSchema).optional(),
+})
+export type InteractiveFollowUpOption = z.infer<typeof InteractiveFollowUpOptionSchema>
+
+export const InteractiveFollowUpSchema = z.object({
+  introAudioRef: interactiveId.optional(),
+  prompt: z.string().optional(),
+  timeoutMs: z.number().int().min(1000).max(60000),
+  defaultOptionId: interactiveId,
+  options: z.array(InteractiveFollowUpOptionSchema).min(1),
+}).refine(({ options, defaultOptionId }) =>
+  options.some(({ id }) => id === defaultOptionId) && new Set(options.map(({ id }) => id)).size === options.length,
+  { message: 'Follow-up options need distinct IDs and an existing default', path: ['options'] },
+)
+export type InteractiveFollowUp = z.infer<typeof InteractiveFollowUpSchema>
+
 export const InteractiveRuleSchema = z.object({
   mode: z.enum(['all', 'any']),
   checks: z.array(InteractiveCheckSchema),
@@ -114,6 +137,7 @@ const interactiveNodeFields = z.object({
   media: z.object({ kind: z.literal('video'), assetId: interactiveId.optional() }).optional(),
   choiceWindow: InteractiveChoiceWindowSchema.optional(),
   action: InteractiveActionSchema.optional(),
+  interactionTemplate: InteractiveTemplateSchema.optional(),
   interactionPlugin: InteractivePluginRefSchema.optional(),
   borderColor: z.string().regex(/^#[0-9a-fA-F]{6}$/).optional(),
 })
@@ -139,6 +163,7 @@ export const InteractiveEdgeSchema = z.object({
   order: z.number().finite(),
   rule: InteractiveRuleSchema.optional(),
   effects: z.array(InteractiveEffectSchema).optional(),
+  followUp: InteractiveFollowUpSchema.optional(),
 })
 export type InteractiveEdge = z.infer<typeof InteractiveEdgeSchema>
 export const InteractiveEdgePatchSchema = InteractiveEdgeSchema.omit({ id: true, from: true }).partial()
@@ -316,7 +341,9 @@ export function writeInteractiveFields(
   for (const key of Object.keys(fields)) {
     const value = (fields as Record<string, unknown>)[key]
     if (value === undefined) map.delete(key)
-    else map.set(key, key === 'interactionPlugin' ? JSON.stringify(value) : value)
+    else if (key === 'interactionPlugin') map.set(key, JSON.stringify(value))
+    else if (key === 'followUp') map.set(key, JSON.parse(JSON.stringify(value)))
+    else map.set(key, value)
   }
 }
 
