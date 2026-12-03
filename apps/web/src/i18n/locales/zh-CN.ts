@@ -534,6 +534,11 @@ const zhCNMessages = {
       summary: '已录入剧本 · {{scenes}} 场 · {{blocks}} 个正文块',
       failed: '{{count}} 个失败',
     },
+    interactiveWriteGroup: {
+      running: '正在编辑互动影游 · 已完成 {{completed}}/{{total}} 项',
+      summary: '已编辑互动影游 · {{count}} 项操作',
+      failed: '{{count}} 个失败',
+    },
     change: {
       groupSummary: 'AI 修改了这段文字 · {{count}} 项变更',
       title: 'AI 修改了这段文字',

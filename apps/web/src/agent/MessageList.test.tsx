@@ -58,6 +58,46 @@ test('Todo List tool results stay out of the transcript', () => {
   expect(screen.queryByRole('button', { name: /任务计划/ })).not.toBeInTheDocument()
 })
 
+test('a single interactive film edit starts collapsed and preserves its expanded state as more edits arrive', () => {
+  const message = (stage: 'single' | 'running' | 'finished'): UIMessage => {
+    const parts: UIMessage['parts'] = [
+      {
+        type: 'tool-update_interactive_node', toolCallId: 'node', state: 'output-available',
+        input: {}, output: { name: '旧仓库', updated: true },
+        toolMetadata: { impact: 'write', resource: 'interactive-node' },
+      },
+    ]
+    if (stage !== 'single') {
+      parts.push({ type: 'step-start' }, {
+        type: 'tool-upsert_interactive_edge', toolCallId: 'edge', input: {},
+        toolMetadata: { impact: 'write', resource: 'interactive-edge' },
+        ...(stage === 'finished'
+          ? { state: 'output-available', output: { error: '目标节点已删除' } }
+          : { state: 'input-available' }),
+      })
+    }
+    return { id: 'interactive-reply', role: 'assistant', parts }
+  }
+  const { rerender } = render(<MessageList messages={[message('single')]} status="streaming" />)
+  const single = screen.getByRole('button', { name: '已编辑互动影游 · 1 项操作' })
+  expect(single).toHaveAttribute('aria-expanded', 'false')
+  expect(screen.queryByText('旧仓库')).not.toBeInTheDocument()
+
+  fireEvent.click(single)
+  expect(screen.getByText('旧仓库')).toBeInTheDocument()
+  rerender(<MessageList messages={[message('running')]} status="streaming" />)
+  expect(screen.getByRole('button', { name: '正在编辑互动影游 · 已完成 1/2 项' })).toHaveAttribute('aria-expanded', 'true')
+  rerender(<MessageList messages={[message('finished')]} status="ready" />)
+
+  const summary = screen.getByRole('button', { name: /已编辑互动影游 · 1 项操作.*1 个失败/ })
+  expect(summary).toHaveAttribute('aria-expanded', 'true')
+  expect(screen.getByText(/目标节点已删除/)).toBeInTheDocument()
+  fireEvent.click(summary)
+  expect(summary).toHaveAttribute('aria-expanded', 'false')
+  expect(screen.queryByText('旧仓库')).not.toBeInTheDocument()
+  expect(screen.queryByText(/目标节点已删除/)).not.toBeInTheDocument()
+})
+
 test('one script task keeps a live activity line and preserves expanded details across updates', async () => {
   const reply = (moves: number, completed = false): UIMessage => ({
     id: 'task-reply',

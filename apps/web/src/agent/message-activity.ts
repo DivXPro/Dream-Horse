@@ -1,15 +1,20 @@
 import type { FileUIPart, ReasoningUIPart, TextUIPart, UIMessage } from 'ai'
-import type { UIMessagePart } from 'ai'
 import { isScriptTaskActivity, parseDramaResourceRefPart, parseScriptTaskPart, parseScriptTaskToolPart, parseTodoListSnapshot, SCRIPT_TASK_CONTROL_TOOL, TODO_LIST_TOOL } from '@dreamloom/script-core'
 import type { DramaResourceRefPart, ScriptTaskPart, TodoList } from '@dreamloom/script-core'
-import { toolImpactOf, toolNameOf, type ToolPart } from './tool-presentation.js'
+import { toolImpactOf, toolMetadataOf, toolNameOf, type ToolPart } from './tool-presentation.js'
+
+type WriteToolGroup = {
+  kind: 'script-write-tools' | 'interactive-write-tools'
+  key: string
+  parts: ToolPart[]
+}
 
 export type ActivityNode =
   | { kind: 'text'; part: TextUIPart; index: number; key: string }
   | { kind: 'file'; part: FileUIPart; index: number; key: string }
   | { kind: 'reasoning'; key: string; parts: ReasoningUIPart[] }
   | { kind: 'read-tools'; key: string; parts: ToolPart[] }
-  | { kind: 'script-write-tools'; key: string; parts: ToolPart[] }
+  | WriteToolGroup
   | { kind: 'script-task'; key: string; task: ScriptTaskPart; parts: ToolPart[]; refsByCall: Map<string, DramaResourceRefPart[]> }
   | { kind: 'write-tool'; key: string; part: ToolPart }
   | { kind: 'unknown-tool'; key: string; part: ToolPart }
@@ -24,6 +29,18 @@ function scriptWriteKind(name: string) {
   if (name === 'create_scene' || name === 'append_blocks') return 'import'
   if (name === 'move_block' || name === 'update_block' || name === 'update_block_range') return 'edit'
   return undefined
+}
+
+type WriteToolGroupKind = 'script-import' | 'script-edit' | 'interactive'
+
+function writeToolGroupKind(part: ToolPart): WriteToolGroupKind | undefined {
+  const name = toolNameOf(part)
+  const scriptKind = scriptWriteKind(name)
+  if (scriptKind) return `script-${scriptKind}` as const
+  const metadata = toolMetadataOf(part)
+  return metadata?.impact === 'write' && metadata.resource?.startsWith('interactive-')
+    ? 'interactive'
+    : undefined
 }
 
 /**
@@ -49,9 +66,10 @@ export function latestTodoListSnapshot(messages: readonly UIMessage[]): TodoList
 
 /**
  * Turn one assistant message's parts into activity nodes without reordering.
- * Adjacent reasoning/read parts merge. Script import writes additionally merge
- * across step boundaries and intermediate reasoning; text, files, reads and
- * other tools end that import group. `step-start` is a boundary, not a node.
+ * Adjacent reasoning/read parts merge. Script and interactive-film writes
+ * can merge across step boundaries and intermediate reasoning. Text, files,
+ * reads and other tools end those groups.
+ * `step-start` is a boundary, not a node.
  */
 export function groupAssistantParts(message: UIMessage): ActivityNode[] {
   const nodes: ActivityNode[] = []
@@ -82,8 +100,7 @@ export function groupAssistantParts(message: UIMessage): ActivityNode[] {
   let reasoningStart = -1
   let reads: ToolPart[] = []
   let readsStart = -1
-  let scriptGroupIndex = -1
-  let scriptGroupKind: ReturnType<typeof scriptWriteKind>
+  let writeGroup: { index: number; kind: WriteToolGroupKind; node: WriteToolGroup } | undefined
   let refs: DramaResourceRefPart[] = []
   let refsGroupId: string | null = null
   let refsRole: DramaResourceRefPart['data']['role'] | null = null
@@ -113,20 +130,17 @@ export function groupAssistantParts(message: UIMessage): ActivityNode[] {
     refsRole = null
     refsStart = -1
   }
-  const closeScriptGroup = () => {
-    if (scriptGroupIndex < 0) return
-    const group = nodes[scriptGroupIndex]
-    if (group?.kind === 'script-write-tools' && group.parts.length === 1) {
-      const part = group.parts[0]!
-      nodes[scriptGroupIndex] = { kind: 'write-tool', key: `${message.id}:tool:${part.toolCallId}`, part }
+  const closeWriteGroup = () => {
+    if (writeGroup?.node.parts.length === 1 && writeGroup.kind !== 'interactive') {
+      const part = writeGroup.node.parts[0]!
+      nodes[writeGroup.index] = { kind: 'write-tool', key: `${message.id}:tool:${part.toolCallId}`, part }
     }
-    scriptGroupIndex = -1
-    scriptGroupKind = undefined
+    writeGroup = undefined
   }
   const flushAll = () => {
     flushReasoning()
     flushReads()
-    closeScriptGroup()
+    closeWriteGroup()
     flushRefs()
   }
   const placeTask = (node: Extract<ActivityNode, { kind: 'script-task' }>) => {
@@ -151,7 +165,7 @@ export function groupAssistantParts(message: UIMessage): ActivityNode[] {
       return
     }
     if (part.type === 'step-start') {
-      if (scriptGroupIndex < 0) flushAll()
+      if (!writeGroup) flushAll()
       return
     }
     if (part.type === 'text') {
@@ -178,7 +192,7 @@ export function groupAssistantParts(message: UIMessage): ActivityNode[] {
         }
         flushReasoning()
         flushReads()
-        closeScriptGroup()
+        closeWriteGroup()
         if (refs.length > 0 && refsGroupId === groupId && refsRole === role) {
           refs.push(parsed)
         } else {
@@ -205,26 +219,27 @@ export function groupAssistantParts(message: UIMessage): ActivityNode[] {
         taskNode.parts.push(tool)
         return
       }
-      const writeKind = scriptWriteKind(name)
-      if (writeKind) {
-        if (scriptGroupKind !== writeKind) closeScriptGroup()
-        const existing = nodes[scriptGroupIndex]
-        if (existing?.kind === 'script-write-tools') {
-          existing.parts.push(tool)
+      const groupKind = writeToolGroupKind(tool)
+      if (groupKind) {
+        if (writeGroup?.kind === groupKind) {
+          writeGroup.node.parts.push(tool)
         } else {
-          if (scriptGroupIndex < 0) flushReasoning()
-          flushReads()
-          flushRefs()
-          scriptGroupIndex = nodes.length
-          scriptGroupKind = writeKind
-          nodes.push({ kind: 'script-write-tools', key: `${message.id}:script-write:${tool.toolCallId}`, parts: [tool] })
+          flushAll()
+          const prefix = groupKind === 'script-import' || groupKind === 'script-edit' ? 'script' : groupKind
+          const node: WriteToolGroup = {
+            kind: `${prefix}-write-tools`,
+            key: `${message.id}:${prefix}-write:${tool.toolCallId}`,
+            parts: [tool],
+          }
+          writeGroup = { index: nodes.length, kind: groupKind, node }
+          nodes.push(node)
         }
         return
       }
       const impact = toolImpactOf(tool)
       if (impact === 'read') {
         flushReasoning()
-        closeScriptGroup()
+        closeWriteGroup()
         flushRefs()
         if (reads.length === 0) readsStart = index
         reads.push(tool)

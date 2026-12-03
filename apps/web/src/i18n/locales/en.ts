@@ -540,6 +540,11 @@ export const en: typeof zhCN & Required<Pick<typeof zhCN, 'imageReferences'>> = 
       summary: 'Script written · {{scenes}} scenes · {{blocks}} blocks',
       failed: '{{count}} failed',
     },
+    interactiveWriteGroup: {
+      running: 'Editing interactive film · {{completed}}/{{total}} operations completed',
+      summary: 'Interactive film edited · {{count}} operations',
+      failed: '{{count}} failed',
+    },
     change: {
       groupSummary: 'AI edited this text · {{count}} changes',
       title: 'AI edited this text',

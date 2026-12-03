@@ -541,6 +541,11 @@ export const ru: typeof zhCN = {
       summary: 'Сценарий записан · сцен: {{scenes}} · блоков: {{blocks}}',
       failed: 'Ошибок: {{count}}',
     },
+    interactiveWriteGroup: {
+      running: 'Редактирование интерактивного фильма · выполнено {{completed}}/{{total}}',
+      summary: 'Интерактивный фильм изменён · операций: {{count}}',
+      failed: 'Ошибок: {{count}}',
+    },
     change: {
       groupSummary: 'ИИ изменил этот текст · изменений: {{count}}',
       title: 'ИИ изменил этот текст',

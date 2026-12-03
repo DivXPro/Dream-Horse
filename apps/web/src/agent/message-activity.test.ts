@@ -24,6 +24,15 @@ const writePart = (toolCallId: string, name = 'upsert_character'): ToolPart =>
     toolMetadata: { impact: 'write' },
   }) as unknown as ToolPart
 
+const interactiveEditPart = (toolCallId: string, name = 'update_interactive_node'): ToolPart =>
+  ({
+    type: `tool-${name}`,
+    toolCallId,
+    state: 'output-available',
+    output: { name: `节点 ${toolCallId}`, updated: true },
+    toolMetadata: { impact: 'write', resource: name.includes('edge') ? 'interactive-edge' : 'interactive-node' },
+  }) as unknown as ToolPart
+
 const reasoning = (text: string, state: 'streaming' | 'done' = 'done') => ({ type: 'reasoning' as const, text, state })
 
 describe('groupAssistantParts', () => {
@@ -168,6 +177,49 @@ describe('groupAssistantParts', () => {
     expect(nodes).toMatchObject([{ kind: 'script-write-tools', parts: [
       { toolCallId: 'move' }, { toolCallId: 'rewrite' },
     ] }])
+  })
+
+  test('folds consecutive interactive-film edits across model steps and reasoning', () => {
+    const nodes = groupAssistantParts(message([
+      interactiveEditPart('node-1') as never,
+      { type: 'step-start' },
+      reasoning('继续调整分支'),
+      interactiveEditPart('edge-1', 'upsert_interactive_edge') as never,
+      interactiveEditPart('node-2') as never,
+    ]))
+    expect(nodes.map((node) => node.kind)).toEqual(['interactive-write-tools', 'reasoning'])
+    const group = nodes[0]
+    if (group?.kind !== 'interactive-write-tools') throw new Error('expected an interactive write group')
+    expect(group.key).toBe('m1:interactive-write:node-1')
+    expect(group.parts.map((part) => part.toolCallId)).toEqual(['node-1', 'edge-1', 'node-2'])
+  })
+
+  test('text and reads split interactive-film edit groups while single edits stay foldable', () => {
+    const nodes = groupAssistantParts(message([
+      interactiveEditPart('node-1') as never,
+      interactiveEditPart('node-2') as never,
+      readPart('read', 'read_interactive_flow') as never,
+      interactiveEditPart('node-3') as never,
+      { type: 'text', text: '分支调整完成。' },
+      interactiveEditPart('node-4') as never,
+    ]))
+    expect(nodes.map((node) => node.kind)).toEqual([
+      'interactive-write-tools',
+      'read-tools',
+      'interactive-write-tools',
+      'text',
+      'interactive-write-tools',
+    ])
+  })
+
+  test('interactive-film edits do not merge into a neighbouring script group', () => {
+    const nodes = groupAssistantParts(message([
+      writePart('scene-1', 'create_scene') as never,
+      writePart('blocks-1', 'append_blocks') as never,
+      interactiveEditPart('node-1') as never,
+      interactiveEditPart('node-2') as never,
+    ]))
+    expect(nodes.map((node) => node.kind)).toEqual(['script-write-tools', 'interactive-write-tools'])
   })
 
   test('keeps task-linked scene result tags in the task details', () => {

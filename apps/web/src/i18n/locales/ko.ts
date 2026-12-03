@@ -538,6 +538,11 @@ export const ko: typeof zhCN = {
       summary: '각본 작성 완료 · 장면 {{scenes}}개 · 블록 {{blocks}}개',
       failed: '{{count}}건 실패',
     },
+    interactiveWriteGroup: {
+      running: '인터랙티브 영화 편집 중 · {{completed}}/{{total}}개 완료',
+      summary: '인터랙티브 영화 편집 완료 · 작업 {{count}}개',
+      failed: '{{count}}개 실패',
+    },
     change: {
       groupSummary: 'AI가 이 텍스트를 수정했습니다 · 변경 {{count}}건',
       title: 'AI가 이 텍스트를 수정했습니다',

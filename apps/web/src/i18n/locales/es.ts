@@ -538,6 +538,11 @@ export const es: typeof zhCN = {
       summary: 'Guion escrito · {{scenes}} escenas · {{blocks}} bloques',
       failed: '{{count}} con error',
     },
+    interactiveWriteGroup: {
+      running: 'Editando la película interactiva · {{completed}}/{{total}} operaciones completadas',
+      summary: 'Película interactiva editada · {{count}} operaciones',
+      failed: '{{count}} con error',
+    },
     change: {
       groupSummary: 'La IA editó este texto · {{count}} cambios',
       title: 'La IA editó este texto',
