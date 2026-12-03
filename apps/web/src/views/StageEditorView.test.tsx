@@ -256,6 +256,22 @@ test('opening the stage reuses the boot loading time and prepares the editor bef
   }
 })
 
+test.each(['#/stage/scene_A', '#/dramas/w1/stage/scene_A'])(
+  '从 %s 打开的摄影棚可退出到剧目场景列表',
+  async (stageHash) => {
+    const previousHash = location.hash
+    location.hash = stageHash
+    const view = render(editor('scene_A'))
+    try {
+      fireEvent.click(await screen.findByRole('button', { name: '退出场景' }))
+      expect(location.hash).toBe('#/dramas/w1/stage')
+    } finally {
+      view.unmount()
+      history.replaceState(history.state, '', previousHash || location.pathname)
+    }
+  },
+)
+
 test('从制片进入的摄影棚将静帧和视频保存到来源胶片', async () => {
   const session = createDramaSession({ ...seedFeatureFilm(), dramaId: 'w1' })
   const origin = { episodeId: 'episode_001', sceneId: 'scene_001', rollId: 'roll_origin' }

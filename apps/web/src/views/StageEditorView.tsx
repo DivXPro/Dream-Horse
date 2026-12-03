@@ -133,9 +133,11 @@ function StageEditorContent({
     storage,
     assets: { baseUrl: CAMERA_CATALOG_URL },
     ...(onSaveExport ? { onSaveExport } : {}),
-    ...(returnHash ? {
-      onSceneClosed: () => { if (location.hash === sceneHash) location.hash = returnHash },
-    } : {}),
+    onSceneClosed: () => {
+      if (location.hash === sceneHash) {
+        location.hash = returnHash ?? buildHash({ name: 'stageDrama', dramaId: scene.dramaId })
+      }
+    },
     onError: (error) => toast.error(error.message),
     sync: false,
     scene: { includeDemoModel: false },
