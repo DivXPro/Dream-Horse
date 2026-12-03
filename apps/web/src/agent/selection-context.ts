@@ -20,6 +20,7 @@ export type SelectionContext = {
 }
 
 let current: SelectionContext | null = null
+let explicitlyAttached = false
 const listeners = new Set<() => void>()
 
 function emit(): void {
@@ -37,18 +38,23 @@ function getSnapshot(): SelectionContext | null {
   return current
 }
 
-/** Replace the pending selection; `null` means the editor no longer has one. */
+/** Follow the live editor selection until the user explicitly attaches a quote. */
 export function publishSelectionContext(next: SelectionContext | null): void {
-  if (next === current) return
+  if (explicitlyAttached || next === current) return
   current = next
+  emit()
+}
+
+export function attachSelectionContext(selection: SelectionContext): void {
+  explicitlyAttached = true
+  current = selection
   emit()
 }
 
 /** Drop the pending selection (composer remove, send, or the selection ending). */
 export function clearSelectionContext(): void {
-  if (current === null) return
-  current = null
-  emit()
+  explicitlyAttached = false
+  publishSelectionContext(null)
 }
 
 /** The pending selection, or null when the composer has nothing to attach. */

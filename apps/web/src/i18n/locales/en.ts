@@ -753,6 +753,10 @@ export const en: typeof zhCN & Required<Pick<typeof zhCN, 'imageReferences'>> = 
     },
     /** Quick rewrites; `instruction` is sent to the model verbatim. */
     ai: {
+      rephrase: 'Rephrase: say the same thing in a different way, meaning unchanged',
+      tension: 'Add tension: strengthen conflict, pace or suspense without adding plot',
+      visual: 'Make it visual: add shootable visual detail without adding plot',
+      sound: 'Describe sound: add ambience, effects or sonic texture without adding plot',
       polish: 'Polish: improve the writing without changing the information or the length',
       tighten: 'Tighten: remove redundancy while keeping every information point',
       expand: 'Expand: add detail without adding plot',
@@ -768,10 +772,11 @@ export const en: typeof zhCN & Required<Pick<typeof zhCN, 'imageReferences'>> = 
       apply: 'Apply rewrite',
       discard: 'Discard',
       stale: 'The script changed, so this rewrite is no longer valid',
+      selectProse: 'Select editable screenplay text, such as action or dialogue.',
       customTitle: 'Edit with AI',
       customPlaceholder: 'Describe the change, e.g. "make this line more restrained"',
-      customSubmit: 'Send to PI',
-      customHint: 'Keep going in the PI conversation after sending.',
+      customSubmit: 'Preview rewrite',
+      customHint: 'Review the changes before applying them to the script.',
       tone: {
         restrained: 'Make it more restrained',
         intense: 'Make it more intense',

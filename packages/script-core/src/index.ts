@@ -82,6 +82,7 @@ export {
   undo,
   updateBlockText,
   updateBlockTextRange,
+  updateBlockTextRanges,
 } from './commands.js'
 export type { AppendBlockInput, AppendBlocksResult, CommandResult } from './commands.js'
 export {

@@ -751,6 +751,10 @@ export const pt: typeof zhCN = {
     },
     /** Quick rewrites; `instruction` is sent to the model verbatim. */
     ai: {
+      rephrase: 'Reformule mantendo o significado.',
+      tension: 'Reforce o conflito, o ritmo ou o suspense sem acrescentar trama.',
+      visual: 'Acrescente detalhe visual filmável sem acrescentar trama.',
+      sound: 'Descreva o som: acrescente ambiente, efeitos ou textura sonora sem acrescentar trama.',
       polish: 'Refine a escrita mantendo as informações e a extensão do texto',
       tighten: 'Elimine redundâncias e preserve todas as informações',
       expand: 'Acrescente detalhes sem ampliar o enredo',
@@ -768,8 +772,9 @@ export const pt: typeof zhCN = {
       stale: 'O roteiro mudou e esta reescrita perdeu a validade',
       customTitle: 'Editar com IA',
       customPlaceholder: 'Descreva a alteração, por exemplo: "Deixe esta fala mais contida"',
-      customSubmit: 'Enviar para o PI',
-      customHint: 'Após enviar, continue na conversa com o PI.',
+      customSubmit: 'Ver proposta',
+      customHint: 'Revise as alterações antes de aplicá-las ao roteiro.',
+      selectProse: 'Selecione texto editável, como uma ação ou um diálogo.',
       tone: {
         restrained: 'Use um tom mais contido',
         intense: 'Use um tom mais intenso',

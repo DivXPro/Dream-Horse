@@ -5,7 +5,10 @@ import type { AgentLocale } from '../../i18n/locale.js'
  * missing `action`) is treated as `custom` — the model then follows the user
  * instruction alone.
  */
-export const REWRITE_ACTIONS = ['polish', 'tighten', 'expand', 'tone', 'translate', 'custom'] as const
+export const REWRITE_ACTIONS = [
+  'rephrase', 'tension', 'visual', 'sound',
+  'polish', 'tighten', 'expand', 'tone', 'translate', 'custom',
+] as const
 export type RewriteAction = (typeof REWRITE_ACTIONS)[number]
 
 /**
@@ -85,6 +88,10 @@ const REWRITE_SYSTEM: Record<AgentLocale, string> = {
 const ACTION_INSTRUCTIONS: Record<AgentLocale, Record<RewriteAction, string>> = {
   'zh-CN': {
     polish: '润色:提升表达,不改变信息量与篇幅。',
+    rephrase: '换一种说法:保持语义不变,重写表达方式。',
+    tension: '增强张力:加强冲突、节奏或悬念,不新增情节。',
+    visual: '增强画面感:补充可视、可拍摄的细节,不新增情节。',
+    sound: '描写声音:补充环境声、音效或声音质感,不新增情节。',
     tighten: '精简:删掉冗余,保留全部信息点。',
     expand: '扩写:补细节与感官描写,不新增情节。',
     tone: '换语气:按用户给定语气改写,语义不变。',
@@ -93,6 +100,10 @@ const ACTION_INSTRUCTIONS: Record<AgentLocale, Record<RewriteAction, string>> = 
   },
   en: {
     polish: 'Polish: improve the writing without changing information or length.',
+    rephrase: 'Rephrase: say the same thing in a different way, meaning unchanged.',
+    tension: 'Add tension: strengthen conflict, pace or suspense without new plot.',
+    visual: 'Make it visual: add shootable visual detail without new plot.',
+    sound: 'Describe sound: add ambience, effects or sonic texture without new plot.',
     tighten: 'Tighten: remove redundancy while keeping every information point.',
     expand: 'Expand: add detail and sensory texture without new plot.',
     tone: 'Change tone: rewrite in the requested tone, semantics unchanged.',
@@ -101,6 +112,10 @@ const ACTION_INSTRUCTIONS: Record<AgentLocale, Record<RewriteAction, string>> = 
   },
   ja: {
     polish: '推敲:情報量と長さを変えずに表現を高めます。',
+    rephrase: '別の言い方:意味を変えずに表現を書き換えます。',
+    tension: '緊張感:対立・テンポ・サスペンスを強め、筋書きは増やしません。',
+    visual: '映像的に:撮影可能な視覚的細部を足し、筋書きは増やしません。',
+    sound: '音を描く:環境音・効果音・音の質感を足し、筋書きは増やしません。',
     tighten: '圧縮:冗長さを削り、情報点はすべて残します。',
     expand: '膨らませる:細部と感覚描写を足し、筋書きは増やしません。',
     tone: '語調変更:指定の語調で書き換え、意味は変えません。',
@@ -109,6 +124,10 @@ const ACTION_INSTRUCTIONS: Record<AgentLocale, Record<RewriteAction, string>> = 
   },
   ru: {
     polish: 'Отшлифовать: улучшить изложение, не меняя объём и информацию.',
+    rephrase: 'Перефразировать: сказать то же иначе, не меняя смысл.',
+    tension: 'Усилить напряжение: конфликт, темп или саспенс без новой сюжетной информации.',
+    visual: 'Сделать образнее: добавить снимаемые визуальные детали без новой сюжетной информации.',
+    sound: 'Описать звук: добавить атмосферу, эффекты или звуковую фактуру без новой сюжетной информации.',
     tighten: 'Сжать: убрать лишнее, сохранив все смысловые точки.',
     expand: 'Расширить: добавить детали и чувственную фактуру без новой сюжетной информации.',
     tone: 'Сменить тон: переписать в заданном тоне, не меняя смысл.',
@@ -117,6 +136,10 @@ const ACTION_INSTRUCTIONS: Record<AgentLocale, Record<RewriteAction, string>> = 
   },
   fr: {
     polish: 'Peaufiner le style en conservant les informations et la longueur.',
+    rephrase: 'Reformuler en conservant le sens.',
+    tension: 'Renforcer la tension, le rythme ou le suspense sans ajouter d’intrigue.',
+    visual: 'Ajouter des détails visuels filmables sans ajouter d’intrigue.',
+    sound: 'Décrire le son : ajouter ambiance, effets ou texture sonore sans ajouter d’intrigue.',
     tighten: 'Éliminer les redondances en conservant chaque information.',
     expand: 'Ajouter des détails et des sensations sans modifier l’intrigue.',
     tone: 'Adopter le ton demandé en conservant le sens.',
@@ -125,6 +148,10 @@ const ACTION_INSTRUCTIONS: Record<AgentLocale, Record<RewriteAction, string>> = 
   },
   es: {
     polish: 'Pulir la redacción manteniendo la información y la extensión.',
+    rephrase: 'Reformular manteniendo el significado.',
+    tension: 'Reforzar el conflicto, el ritmo o el suspense sin añadir trama.',
+    visual: 'Añadir detalle visual filmable sin añadir trama.',
+    sound: 'Describir el sonido: añadir ambiente, efectos o textura sonora sin añadir trama.',
     tighten: 'Eliminar redundancias y conservar toda la información.',
     expand: 'Añadir detalles y texturas sensoriales sin agregar elementos a la trama.',
     tone: 'Adoptar el tono solicitado manteniendo el significado.',
@@ -133,6 +160,10 @@ const ACTION_INSTRUCTIONS: Record<AgentLocale, Record<RewriteAction, string>> = 
   },
   pt: {
     polish: 'Aprimore a redação mantendo as informações e a extensão.',
+    rephrase: 'Reformule mantendo o significado.',
+    tension: 'Reforce o conflito, o ritmo ou o suspense sem acrescentar trama.',
+    visual: 'Acrescente detalhe visual filmável sem acrescentar trama.',
+    sound: 'Descreva o som: acrescente ambiente, efeitos ou textura sonora sem acrescentar trama.',
     tighten: 'Corte as redundâncias e preserve todas as informações.',
     expand: 'Acrescente detalhes e descrições sensoriais sem acrescentar elementos à trama.',
     tone: 'Use o tom solicitado e preserve o sentido.',
@@ -141,6 +172,10 @@ const ACTION_INSTRUCTIONS: Record<AgentLocale, Record<RewriteAction, string>> = 
   },
   ko: {
     polish: '정보와 분량을 유지하면서 표현을 다듬으세요.',
+    rephrase: '의미는 유지하고 다른 표현으로 다시 쓰세요.',
+    tension: '새로운 사건 없이 갈등, 리듬, 서스펜스를 강화하세요.',
+    visual: '새로운 사건 없이 촬영 가능한 시각적 세부를 더하세요.',
+    sound: '새로운 사건 없이 환경음, 효과음, 소리 질감을 묘사하세요.',
     tighten: '중복 표현을 덜어 내고 모든 정보를 유지하세요.',
     expand: '새로운 사건을 추가하지 말고 세부 묘사와 감각적 표현을 보강하세요.',
     tone: '의미를 유지하면서 사용자가 요청한 어조로 바꾸세요.',

@@ -15,9 +15,8 @@ const COMPOSER_WIDTH_PX = 288
  * opens (so no toolbar hangs over the text), and it lands in the bar's slot,
  * centred over the selection.
  *
- * Sending hands the instruction to `onSubmit`, which sends the selection and
- * instruction to the PI conversation. `Escape` closes it without sending, as
- * does clicking or tabbing away from it.
+ * Submitting starts the rewrite preview. Escape, clicking outside and
+ * tabbing away dismiss the composer.
  */
 export function SelectionPromptComposer({
   snapshot,
@@ -52,7 +51,7 @@ export function SelectionPromptComposer({
 
   const submit = (event: FormEvent) => {
     event.preventDefault()
-    onSubmit(instruction)
+    if (instruction.trim()) onSubmit(instruction.trim())
   }
 
   const top = Math.max(VIEWPORT_MARGIN_PX, snapshot.rect.top - BAR_OFFSET_PX)
@@ -70,11 +69,9 @@ export function SelectionPromptComposer({
       className="fixed z-50 flex w-72 flex-col gap-1.5 rounded-xl border border-border bg-popover p-2.5 text-popover-foreground shadow-xl"
       style={{ top, left, transform: 'translateX(-50%)' }}
       onSubmit={submit}
-      /* Escape lives here, not on `document`: one Escape closes only this box,
-         never the PI panel behind it. Keyboard focus is always inside (the
-         input autofocuses, the button is its sibling). */
       onKeyDown={(event: KeyboardEvent<HTMLFormElement>) => {
         if (event.key !== 'Escape') return
+        event.preventDefault()
         event.stopPropagation()
         onClose()
       }}
@@ -92,14 +89,8 @@ export function SelectionPromptComposer({
           data-testid="dl-selection-composer-input"
           value={instruction}
           onChange={(event) => setInstruction(event.target.value)}
-          /* IME composition owns Enter: committing a Chinese/Japanese
-             candidate must not send a half-typed instruction (same guard as
-             the chat composer). */
           onKeyDown={(event: KeyboardEvent<HTMLInputElement>) => {
-            if (event.key === 'Enter' && !event.nativeEvent.isComposing) {
-              event.preventDefault()
-              onSubmit(instruction)
-            }
+            if (event.key === 'Enter' && event.nativeEvent.isComposing) event.preventDefault()
           }}
           placeholder={t('script.ai.customPlaceholder')}
           aria-label={t('script.ai.customTitle')}
@@ -108,6 +99,7 @@ export function SelectionPromptComposer({
         <button
           type="submit"
           data-testid="dl-selection-composer-submit"
+          disabled={!instruction.trim()}
           className="shrink-0 rounded-md bg-primary px-2 py-1 text-xs font-medium text-primary-foreground hover:bg-primary/90"
         >
           {t('script.ai.customSubmit')}

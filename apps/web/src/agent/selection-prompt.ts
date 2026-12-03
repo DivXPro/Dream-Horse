@@ -34,6 +34,18 @@ export type SelectionReference = {
  */
 export const DEFAULT_SELECTION_INSTRUCTION = '按剧本写作规范改写选中的内容。'
 
+export function buildSelectionReference(snapshot: SelectionSnapshot, episodeId: string): SelectionReference {
+  return {
+    episodeId,
+    blockType: snapshot.blockType,
+    anchors: (snapshot.anchors.length > 0
+      ? snapshot.anchors
+      : [{ blockId: snapshot.blockId, from: snapshot.from, to: snapshot.to }]
+    ).slice(0, MAX_SELECTION_REFS),
+    preview: snapshot.text.slice(0, MAX_PREVIEW_CHARS),
+  }
+}
+
 /**
  * Turn a selection plus the user's own instruction into the prompt the PI panel
  * sends. The message text is the instruction alone — the user's own words, not
@@ -47,17 +59,8 @@ export function buildSelectionPrompt(
 ): AgentPromptRequest {
   const trimmed = instruction.trim()
   const text = trimmed === '' ? DEFAULT_SELECTION_INSTRUCTION : trimmed
-  const reference: SelectionReference = {
-    episodeId,
-    blockType: snapshot.blockType,
-    anchors: (snapshot.anchors.length > 0
-      ? snapshot.anchors
-      : [{ blockId: snapshot.blockId, from: snapshot.from, to: snapshot.to }]
-    ).slice(0, MAX_SELECTION_REFS),
-    preview: snapshot.text.slice(0, MAX_PREVIEW_CHARS),
-  }
   return {
     text,
-    data: { selection: reference },
+    data: { selection: buildSelectionReference(snapshot, episodeId) },
   }
 }

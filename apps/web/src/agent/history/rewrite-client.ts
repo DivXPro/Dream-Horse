@@ -13,7 +13,7 @@ import type { SelectionActionId } from '@dreamloom/script-react'
 import type { AgentClientConfig } from '../api.js'
 
 /** The quick actions the endpoint accepts; the ids come from the selection bar. */
-export type RewriteAction = SelectionActionId
+export type RewriteAction = Exclude<SelectionActionId, 'sendToAgent'>
 
 export type RewriteSelection = {
   text: string

@@ -751,6 +751,10 @@ export const ko: typeof zhCN = {
     },
     /** Quick rewrites; `instruction` is sent to the model verbatim. */
     ai: {
+      rephrase: '의미는 유지하고 다른 표현으로 다시 쓰기',
+      tension: '새로운 사건 없이 갈등, 리듬, 서스펜스 강화하기',
+      visual: '새로운 사건 없이 촬영 가능한 시각적 세부 더하기',
+      sound: '새로운 사건 없이 환경음, 효과음, 소리 질감 묘사하기',
       polish: '다듬기 · 정보와 분량을 유지하면서 표현을 개선합니다',
       tighten: '간결하게 · 모든 정보를 유지하면서 중복 표현을 덜어 냅니다',
       expand: '확장하기 · 줄거리를 바꾸지 않고 세부 내용을 보강합니다',
@@ -768,8 +772,9 @@ export const ko: typeof zhCN = {
       stale: '각본이 변경되어 이 수정 내용을 적용할 수 없습니다',
       customTitle: 'AI로 편집',
       customPlaceholder: '수정할 내용을 입력하세요. 예: “이 대사를 좀 더 절제된 어조로 바꿔 줘”',
-      customSubmit: 'PI에게 보내기',
-      customHint: '전송한 뒤 PI와의 대화에서 이어가세요.',
+      customSubmit: '다시 쓰기 미리보기',
+      customHint: '변경 사항을 확인한 뒤 각본에 반영하세요.',
+      selectProse: '지문이나 대사처럼 편집할 수 있는 텍스트를 선택하세요.',
       tone: {
         restrained: '더 절제된 어조로 바꾸기',
         intense: '더 강렬한 어조로 바꾸기',

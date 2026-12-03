@@ -1454,10 +1454,7 @@
   color: var(--accent-foreground, inherit);
   font-weight: 600;
 }
-/* Selection action bar: a compact contextual pill above the selected text,
-   outside the ProseMirror content. It follows Beautiful UI's Selection Actions
-   hierarchy — inline prompt, primary edits, More menu — while the package
-   keeps its own positioning, keyboard and selection-preservation logic. */
+/* Selection action bar above the selected text, outside the ProseMirror content. */
 .dl-selection-bar {
   display: flex;
   align-items: center;
@@ -1472,8 +1469,6 @@
     0 1px 0 color-mix(in oklab, var(--popover-foreground, #2a2f2c) 10%, transparent),
     0 16px 40px -22px rgba(0, 0, 0, 0.48);
   color: var(--popover-foreground, #2a2f2c);
-  /* One font stack and size for the bar AND its dropdown: menu items only
-     inherit, so an action label and a tone preset can never drift apart. */
   font-family: var(
     --font-sans,
     ui-sans-serif,
@@ -1502,19 +1497,15 @@
     transform: translateX(-50%) translateY(0) scale(1);
   }
 }
-.dl-selection-prompt {
+.dl-selection-custom {
   display: flex;
-  width: 148px;
+  width: 252px;
   height: 28px;
   flex: none;
   align-items: center;
   padding-inline-start: 10px;
-  transition: width 320ms cubic-bezier(0.23, 1, 0.32, 1);
 }
-.dl-selection-bar[data-has-prompt] .dl-selection-prompt {
-  width: 228px;
-}
-.dl-selection-prompt input {
+.dl-selection-custom input {
   min-width: 0;
   height: 100%;
   flex: 1;
@@ -1525,7 +1516,7 @@
   color: inherit;
   font: inherit;
 }
-.dl-selection-prompt input::placeholder {
+.dl-selection-custom input::placeholder {
   color: var(--muted-foreground, #6b7370);
   opacity: 0.78;
 }
@@ -1549,6 +1540,10 @@
 }
 .dl-selection-send:active {
   transform: scale(0.94);
+}
+.dl-selection-send:disabled {
+  opacity: 0.4;
+  cursor: default;
 }
 .dl-selection-send .dl-selection-icon {
   color: inherit;
@@ -1614,21 +1609,12 @@
   width: 14px;
   height: 14px;
 }
-.dl-selection-action-more {
-  width: 28px;
-  flex: none;
-  justify-content: center;
-  padding: 0;
-}
 .dl-selection-more-icon {
   display: inline-flex;
   color: var(--muted-foreground, #6b7370);
   transition: transform 200ms cubic-bezier(0.23, 1, 0.32, 1);
 }
-.dl-selection-more-icon > span {
-  display: inline-flex;
-}
-.dl-selection-action-more[aria-expanded='true'] .dl-selection-more-icon {
+.dl-selection-action[aria-expanded='true'] .dl-selection-more-icon {
   transform: rotate(180deg);
 }
 /* Rewrite menu: a dropdown hanging under the trigger (the bar's own transform
@@ -1640,7 +1626,7 @@
 .dl-selection-menu {
   position: absolute;
   top: calc(100% + 6px);
-  right: 0;
+  left: 0;
   display: flex;
   flex-direction: column;
   gap: 2px;
@@ -1672,28 +1658,17 @@
   border-radius: 8px;
   text-align: left;
 }
-.dl-selection-menu-item-tone {
-  /* Icon (15px) + gap (5px) + item padding (9px): keeps tone labels on the
-     same text column as the icon-led actions. */
-  padding-left: 29px;
-}
-/* Tone presets read as one visually separated block under the actions. */
 .dl-selection-menu-separator {
   height: 1px;
   margin: 2px 1px;
   background: var(--border, #d8dcd9);
-}
-.dl-selection-menu-group {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
 }
 @media (prefers-reduced-motion: reduce) {
   .dl-selection-bar,
   .dl-selection-menu {
     animation: none;
   }
-  .dl-selection-prompt,
+  .dl-selection-custom,
   .dl-selection-action,
   .dl-selection-more-icon {
     transition: none;

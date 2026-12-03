@@ -750,6 +750,10 @@ const zhCNMessages = {
      * 补文案),所以是祈使句而不是 UI 标签;`failed` 是唯一的失败提示。
      */
     ai: {
+      rephrase: '换个说法:保持语义不变,重写表达方式',
+      tension: '增强张力:加强冲突、节奏或悬念,不新增情节',
+      visual: '增强画面感:补充可视、可拍摄的细节,不新增情节',
+      sound: '描写声音:补充环境声、音效或声音质感,不新增情节',
       polish: '润色:提升表达,不改变信息量与篇幅',
       tighten: '精简:删掉冗余,保留信息点',
       expand: '扩写:补细节,不新增情节',
@@ -765,10 +769,11 @@ const zhCNMessages = {
       apply: '应用改写',
       discard: '放弃',
       stale: '剧本内容已发生变化,本次改写已失效',
+      selectProse: '请选择可改写的剧本文字，例如动作或台词。',
       customTitle: '用 AI 编辑',
       customPlaceholder: '描述你想要的改动,例如「让这句话更克制」',
-      customSubmit: '发送给 PI',
-      customHint: '发送后可以继续在对话里追问。',
+      customSubmit: '预览改写',
+      customHint: '生成后先预览差异，确认后写入剧本。',
       tone: {
         restrained: '改得更克制',
         intense: '改得更强烈',

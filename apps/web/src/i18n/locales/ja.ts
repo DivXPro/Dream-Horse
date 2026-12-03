@@ -754,6 +754,10 @@ export const ja: typeof zhCN = {
     },
     /** 選択範囲の AI 書き換え。`instruction` はそのままモデルへ送られます。 */
     ai: {
+      rephrase: '別の言い方:意味を変えずに表現を書き換える',
+      tension: '緊張感:対立・テンポ・サスペンスを強め、筋は増やさない',
+      visual: '映像的に:撮影可能な視覚的細部を足し、筋は増やさない',
+      sound: '音を描く:環境音・効果音・音の質感を足し、筋は増やさない',
       polish: '推敲:情報量と長さを変えずに表現を磨く',
       tighten: '簡潔化:冗長な部分を削り、情報点は残す',
       expand: '膨らませる:細部を足し、筋は増やさない',
@@ -771,8 +775,9 @@ export const ja: typeof zhCN = {
       stale: '脚本の内容が変わったため、この書き換えは無効になりました',
       customTitle: 'AI で編集',
       customPlaceholder: '変更内容を入力(例:「この台詞をもっと控えめに」)',
-      customSubmit: 'PI に送信',
-      customHint: '送信後は PI の会話で続けて指示できます。',
+      customSubmit: '書き換えをプレビュー',
+      customHint: '差分を確認してから脚本に反映できます。',
+      selectProse: 'ト書きやセリフなど、編集できるテキストを選択してください。',
       tone: {
         restrained: 'より抑制の効いた表現にする',
         intense: 'より強い調子にする',

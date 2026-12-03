@@ -234,25 +234,36 @@ export function updateBlockTextRange(
   session: DramaSession,
   input: { blockId: BlockId; from: number; to: number; text: string },
 ): CommandResult<void> {
-  const blockType = session.getBlockNodeName(input.blockId)
-  if (!blockType) return { ok: false, code: 'NOT_FOUND' }
-  const blockText = session.getBlockText(input.blockId)
-  if (blockText === undefined) return { ok: false, code: 'NOT_FOUND' }
-  if (
-    blockType === 'sceneHeading' ||
-    blockType === 'characterCue' ||
-    blockType === 'choiceJoin' ||
-    blockType === 'jump' ||
-    input.text.trim().length === 0 ||
-    !Number.isInteger(input.from) ||
-    !Number.isInteger(input.to) ||
-    input.from < 0 ||
-    input.to < input.from ||
-    input.to > blockText.length
-  ) {
-    return { ok: false, code: 'INVALID_INPUT' }
+  return updateBlockTextRanges(session, [input])
+}
+
+export function updateBlockTextRanges(
+  session: DramaSession,
+  ranges: readonly { blockId: BlockId; from: number; to: number; text: string }[],
+): CommandResult<void> {
+  const blockIds = new Set<BlockId>()
+  for (const { blockId, from, to, text } of ranges) {
+    const blockType = session.getBlockNodeName(blockId)
+    const blockText = session.getBlockText(blockId)
+    if (!blockType || blockText === undefined) return { ok: false, code: 'NOT_FOUND' }
+    if (
+      blockIds.has(blockId) ||
+      blockType === 'sceneHeading' ||
+      blockType === 'characterCue' ||
+      blockType === 'choiceJoin' ||
+      blockType === 'jump' ||
+      text.trim().length === 0 ||
+      !Number.isInteger(from) ||
+      !Number.isInteger(to) ||
+      from < 0 ||
+      to < from ||
+      to > blockText.length
+    ) {
+      return { ok: false, code: 'INVALID_INPUT' }
+    }
+    blockIds.add(blockId)
   }
-  session.replaceBlockTextRange(input.blockId, input.from, input.to, input.text)
+  if (ranges.length > 0) session.replaceBlockTextRanges(ranges)
   return { ok: true, value: undefined }
 }
 

@@ -751,6 +751,10 @@ export const fr: typeof zhCN = {
     },
     /** Quick rewrites; `instruction` is sent to the model verbatim. */
     ai: {
+      rephrase: 'Reformule en conservant le sens',
+      tension: 'Renforce la tension, le rythme ou le suspense sans ajouter d’intrigue',
+      visual: 'Ajoute des détails visuels filmables sans ajouter d’intrigue',
+      sound: 'Décris le son : ajoute ambiance, effets ou texture sonore sans ajouter d’intrigue',
       polish: 'Améliore le style en conservant les informations et la longueur du texte',
       tighten: 'Élimine les répétitions tout en préservant chaque information',
       expand: 'Ajoute des détails sans développer l’intrigue',
@@ -768,8 +772,9 @@ export const fr: typeof zhCN = {
       stale: 'Le scénario a changé. Cette réécriture a expiré.',
       customTitle: 'Modifier avec l’IA',
       customPlaceholder: 'Décrivez la modification, par exemple « rends cette réplique plus sobre »',
-      customSubmit: 'Envoyer à PI',
-      customHint: 'Après l’envoi, poursuivez dans la conversation avec PI.',
+      customSubmit: 'Prévisualiser',
+      customHint: 'Vérifiez les modifications avant de les appliquer au scénario.',
+      selectProse: 'Sélectionnez un texte modifiable, comme une action ou un dialogue.',
       tone: {
         restrained: 'Adopte un ton plus sobre',
         intense: 'Adopte un ton plus intense',

@@ -1,16 +1,12 @@
-import { fireEvent, render, screen, within } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, test, vi } from 'vitest'
+import { createDramaSession, createMemoryEntityStore, INTERACTIVE_SCRIPT_ID } from '@dreamloom/script-core'
 import type { InteractiveFlow, InteractiveNode, InteractiveProject } from '@dreamloom/script-core'
+import { selectBlockRanges } from '@dreamloom/script-react'
+import type { Editor } from '@tiptap/core'
+import { AGENT_PROMPT_EVENT } from '../agent/prompt-request.js'
 import { InteractiveProjectView } from '../views/InteractiveProjectView.js'
-
-vi.mock('@dreamloom/script-react', async (importOriginal) => ({
-  ...await importOriginal<typeof import('@dreamloom/script-react')>(),
-  ScriptEditor: ({ paged }: { paged?: boolean }) => (
-    <div data-testid="script-editor" data-paged={paged ? 'true' : 'false'}>剧本编辑器</div>
-  ),
-  useScriptProjection: () => ({ scenes: [] }),
-}))
 
 vi.mock('../runtime.js', () => ({
   useAppRuntime: () => runtime,
@@ -58,29 +54,42 @@ const project: InteractiveProject = {
   variables: [],
   flows: [flow, {
     id: 'pier', name: '码头', variables: [], edges: [],
-    nodes: [{ ...node, id: 'arrival', name: '抵达码头' }],
+    nodes: [{ ...node, id: 'arrival', name: '抵达码头', sceneId: 'arrival-scene' }],
   }],
   entry: { flowId: flow.id, nodeId: node.id },
 }
 
 const runtime = {
   dramaId: 'drama',
-  session: {
-    subscribe: () => () => {},
+  agent: {
+    baseUrl: '/api',
+    dramaId: 'drama',
+    fetchFn: vi.fn<typeof fetch>(),
+  },
+  session: Object.assign(createDramaSession({
+    dramaId: 'drama',
+    interactiveProject: project,
+    episodes: {
+      [INTERACTIVE_SCRIPT_ID]: {
+        episodeId: INTERACTIVE_SCRIPT_ID,
+        order: 0,
+        title: '旧仓库',
+        blocks: [
+          { type: 'sceneHeading', blockId: 'opening-heading', sceneId: node.sceneId, intExt: 'INT', setId: null, timeOfDay: '夜', omitted: false, text: '旧仓库' },
+          { type: 'action', blockId: 'opening-text', text: '雨水打在旧仓库的门上。' },
+        ],
+      },
+    },
+  }), {
     getInteractiveProject: vi.fn(() => project),
-    getEpisodeBlocks: () => [],
-    getPreferredFormat: () => 'cn',
-    getShotsByScene: () => [],
-    getProductionRollsByScene: () => [],
-    getScene: () => undefined,
     updateInteractiveNode: vi.fn(),
     setInteractiveEntry: vi.fn(),
     addInteractiveJumpNode: vi.fn(),
     upsertInteractiveEdge: vi.fn(),
     removeInteractiveNode: vi.fn(),
     recordInteractiveEdit: <Value,>(edit: () => Value) => edit(),
-  },
-  entityStore: {},
+  }),
+  entityStore: createMemoryEntityStore(),
 }
 
 async function openNode() {
@@ -125,22 +134,22 @@ describe('interactive inspector', () => {
     expect(screen.getByRole('combobox', { name: '播放类型' })).toBeInTheDocument()
   })
 
-  test('switches screenplay modes and toggles Agent from the side toolbar', async () => {
+  test('switches screenplay formats and toggles Agent from the side toolbar', async () => {
+    runtime.session.setPreferredFormat('hollywood')
     const user = await openNode()
     await user.click(screen.getByRole('button', { name: '编辑剧本' }))
 
     const dialog = await screen.findByRole('dialog')
     expect(dialog).toHaveClass('dl-node-script-dialog')
-    expect(within(dialog).getByTestId('script-editor')).toHaveAttribute('data-paged', 'false')
-
     const toolbar = within(within(dialog).getByRole('group', { name: '剧本工具' }))
-    const normal = toolbar.getByRole('button', { name: '普通' })
-    const paged = toolbar.getByRole('button', { name: '分页' })
-    expect(normal).toHaveAttribute('aria-pressed', 'true')
-    await user.click(paged)
-    expect(paged).toHaveAttribute('aria-pressed', 'true')
-    expect(normal).toHaveAttribute('aria-pressed', 'false')
-    expect(within(dialog).getByTestId('script-editor')).toHaveAttribute('data-paged', 'true')
+    const hollywood = toolbar.getByRole('button', { name: '好莱坞' })
+    const asian = toolbar.getByRole('button', { name: '亚洲' })
+    expect(hollywood).toHaveAttribute('aria-pressed', 'true')
+    await user.click(asian)
+    expect(asian).toHaveAttribute('aria-pressed', 'true')
+    expect(hollywood).toHaveAttribute('aria-pressed', 'false')
+    expect(runtime.session.getPreferredFormat()).toBe('asian')
+    expect(within(dialog).getByTestId('dl-script-editor')).toHaveClass('dl-format-asian')
 
     const agent = toolbar.getByRole('button', { name: 'Agent' })
     expect(agent).toHaveAttribute('aria-expanded', 'false')
@@ -149,10 +158,65 @@ describe('interactive inspector', () => {
     expect(dialog).toBeVisible()
     expect(agent).toHaveAttribute('aria-expanded', 'true')
     expect(agent).toHaveAttribute('aria-controls', within(dialog).getByRole('complementary', { name: 'Agent' }).id)
-    expect(within(dialog).getByTestId('script-editor')).toHaveAttribute('data-paged', 'true')
+    expect(within(dialog).getByTestId('dl-script-editor')).toHaveClass('dl-format-asian')
     await user.click(agent)
     expect(agent).toHaveAttribute('aria-expanded', 'false')
     expect(agent).toHaveFocus()
+  })
+
+  test.each([
+    { action: 'rephrase', instruction: '换个说法:保持语义不变,重写表达方式' },
+    { action: 'custom', instruction: '改得更简洁' },
+  ])('previews the $action instruction in the node editor', async ({ action, instruction }) => {
+    const user = await openNode()
+    runtime.agent.fetchFn.mockReset().mockResolvedValue(new Response('风声'))
+    await user.click(screen.getByRole('button', { name: '编辑剧本' }))
+    const dialog = await screen.findByRole('dialog')
+    const editor = await waitFor(() => {
+      const element = dialog.querySelector<HTMLElement & { editor?: Editor }>('.ProseMirror')
+      if (!element?.editor) throw new Error('Editor not mounted')
+      return element.editor
+    })
+    act(() => { selectBlockRanges(editor, [{ blockId: 'opening-text', from: 0, to: 2 }]) })
+
+    const side = within(within(dialog).getByRole('group', { name: '剧本工具' }))
+    expect(side.queryByRole('button', { name: '选区交给 Agent' })).not.toBeInTheDocument()
+    const bar = within(await within(dialog).findByTestId('dl-selection-bar'))
+    const onPrompt = vi.fn<(event: Event) => void>()
+    window.addEventListener(AGENT_PROMPT_EVENT, onPrompt)
+    try {
+      await user.click(bar.getByTestId('dl-selection-action-rewrite'))
+      await user.click(bar.getByTestId(`dl-selection-menu-${action}`))
+      if (action === 'custom') {
+        await user.type(bar.getByTestId('dl-selection-custom-prompt'), instruction)
+        await user.click(bar.getByTestId('dl-selection-custom-submit'))
+      }
+      const review = await within(dialog).findByTestId('dl-rewrite-apply')
+      expect(review).toBeVisible()
+      expect(dialog.querySelector('.dl-diff-insert')).toHaveTextContent('风声')
+      expect(runtime.session.getBlockText('opening-text' as never)).toBe('雨水打在旧仓库的门上。')
+      expect(side.getByRole('button', { name: 'Agent' })).toHaveAttribute('aria-expanded', 'false')
+      expect(onPrompt).not.toHaveBeenCalled()
+      const [url, request] = runtime.agent.fetchFn.mock.calls[0]!
+      expect(url).toBe('/api/dramas/drama/script/rewrite')
+      expect(JSON.parse(request!.body as string)).toMatchObject({
+        action,
+        instruction,
+        selection: { text: '雨水', blockType: 'action' },
+      })
+      if (action === 'custom') {
+        await user.click(review)
+        expect(runtime.session.getBlockText('opening-text' as never)).toBe('风声打在旧仓库的门上。')
+      } else {
+        await user.click(within(dialog).getByTestId('dl-rewrite-discard'))
+        expect(runtime.session.getBlockText('opening-text' as never)).toBe('雨水打在旧仓库的门上。')
+      }
+    } finally {
+      window.removeEventListener(AGENT_PROMPT_EVENT, onPrompt)
+      if (runtime.session.getBlockText('opening-text' as never) !== '雨水打在旧仓库的门上。') {
+        await act(async () => { runtime.session.undo() })
+      }
+    }
   })
 
   test('keeps destination selection and navigation to one row', async () => {

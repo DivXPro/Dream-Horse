@@ -120,7 +120,7 @@ export function measureSelectionRect(view: EditorView): SelectionRect | null {
  * A whole-block `NodeSelection` is not rejected: it resolves to that block and
  * reads as `wholeBlock` (offsets `0 … textLength`, the block's text).
  */
-export function readSelection(view: EditorView): SelectionSnapshot | null {
+export function readSelection(view: EditorView, maxAnchors = MAX_SELECTION_ANCHORS): SelectionSnapshot | null {
   const { state } = view
   const { selection } = state
   if (selection.empty) return null
@@ -168,7 +168,7 @@ export function readSelection(view: EditorView): SelectionSnapshot | null {
     rect: selectionRect(view, selection.from, selection.to),
     wholeBlock: !crossBlock && from === 0 && textLength > 0 && to === textLength,
     crossBlock,
-    anchors: collectAnchors(state, start, end, { blockId, from, to }, selection.to),
+    anchors: collectAnchors(state, start, end, { blockId, from, to }, selection.to, maxAnchors),
   }
 }
 
@@ -186,10 +186,11 @@ function collectAnchors(
   end: BlockRange,
   first: { blockId: string; from: number; to: number },
   selectionTo: number,
+  maxAnchors: number,
 ): SelectionAnchor[] {
   const anchors: SelectionAnchor[] = [first]
   let current: BlockRange = start
-  while (anchors.length < MAX_SELECTION_ANCHORS && current.pos !== end.pos) {
+  while (anchors.length < maxAnchors && current.pos !== end.pos) {
     const following = textblockAt(state, current.pos + current.node.nodeSize + 1)
     if (!following || following.pos > end.pos) break
     const blockId = following.node.attrs['blockId']

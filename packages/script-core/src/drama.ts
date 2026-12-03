@@ -1473,27 +1473,28 @@ export class DramaSession {
    * because the replacement no longer describes their old positions.
    */
   replaceBlockTextRange(blockId: BlockId, from: number, to: number, replacement: string): void {
-    const found = findBlockNode(this.doc, blockId)
-    if (!found) return
-    const text = getNodeText(found.node)
-    if (
-      !Number.isInteger(from) ||
-      !Number.isInteger(to) ||
-      from < 0 ||
-      to < from ||
-      to > text.length
-    ) {
-      return
+    this.replaceBlockTextRanges([{ blockId, from, to, text: replacement }])
+  }
+
+  replaceBlockTextRanges(
+    ranges: readonly { blockId: BlockId; from: number; to: number; text: string }[],
+  ): void {
+    const updates: { node: LoroMap; text: string; mentions: InlineMention[] }[] = []
+    for (const { blockId, from, to, text: replacement } of ranges) {
+      const found = findBlockNode(this.doc, blockId)
+      if (!found) return
+      const text = getNodeText(found.node)
+      if (!Number.isInteger(from) || !Number.isInteger(to) || from < 0 || to < from || to > text.length) return
+      const delta = replacement.length - (to - from)
+      const mentions = getNodeMentions(found.node)
+        .filter((mention) => mention.index < from || mention.index >= to)
+        .map((mention) =>
+          mention.index >= to ? { ...mention, index: mention.index + delta } : mention,
+        )
+      updates.push({ node: found.node, text: text.slice(0, from) + replacement + text.slice(to), mentions })
     }
-    const nextText = text.slice(0, from) + replacement + text.slice(to)
-    const delta = replacement.length - (to - from)
-    const nextMentions = getNodeMentions(found.node)
-      .filter((mention) => mention.index < from || mention.index >= to)
-      .map((mention) =>
-        mention.index >= to ? { ...mention, index: mention.index + delta } : mention,
-      )
     this.transaction(() => {
-      writeNodeInlineContent(found.node, nextText, nextMentions)
+      for (const { node, text, mentions } of updates) writeNodeInlineContent(node, text, mentions)
     }, 'replaceBlockTextRange')
   }
 

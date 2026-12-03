@@ -26,6 +26,7 @@ import { FormatPanel } from './FormatPanel.js'
 import { InteractiveNavigationContext, useInteractiveNavigation } from '../editor/interactive-navigation.js'
 import { InteractiveEditorContent } from './InteractiveEditorContent.js'
 import { SelectionActionBarHost } from './SelectionActionBar.js'
+import type { SelectionActionHandler } from './SelectionActionBar.js'
 import { ScriptOutline } from './ScriptOutline.js'
 
 /**
@@ -79,6 +80,7 @@ export type ScriptEditorProps = {
   /** Imperative access to the underlying Tiptap editor. */
   editorRef?: { current: Editor | null }
   showSelectionActions?: boolean
+  onSelectionAction?: SelectionActionHandler
   onNavigateEpisode?: (episodeId: EpisodeId) => void
   locateBlockRef?: Ref<(source: ScriptBlockLocation) => void>
   onViewGroupInPlaytest?: (source: ScriptBlockLocation) => void
@@ -142,6 +144,7 @@ export function ScriptEditor(props: ScriptEditorProps) {
     onSuggestionsChange,
     editorRef,
     showSelectionActions = true,
+    onSelectionAction,
     onNavigateEpisode,
     locateBlockRef,
     onViewGroupInPlaytest,
@@ -332,7 +335,7 @@ export function ScriptEditor(props: ScriptEditorProps) {
           </InteractiveNavigationContext.Provider>
         )}
         <FormatPanel editor={editor} scoped={scoped} />
-        {showSelectionActions && <SelectionActionBarHost editor={editor} />}
+        {showSelectionActions && <SelectionActionBarHost editor={editor} onSelectionAction={onSelectionAction} />}
       </div>
     </div>
   )

@@ -86,23 +86,17 @@ function blockPos(editor: Editor, blockId: string): number {
   return found
 }
 
-/** Select "雨水" in block_002 and wait for the selection bar's primary action. */
+/** Select "雨水" in block_002 and wait for the selection bar. */
 async function selectFirstTwoChars(editor: Editor) {
   const pos = blockPos(editor, 'block_002')
   await act(async () => {
     editor.commands.setTextSelection({ from: pos + 1, to: pos + 3 })
   })
-  return screen.findByTestId('dl-selection-action-polish')
+  return screen.findByTestId('dl-selection-bar')
 }
 
-/** Run a primary edit directly, or open More for the secondary actions. */
-async function pickRewrite(action: 'polish' | 'tighten' | 'expand' | 'translate') {
-  if (action === 'polish' || action === 'tighten') {
-    fireEvent.click(await screen.findByTestId(`dl-selection-action-${action}`))
-    return
-  }
-  fireEvent.click(await screen.findByTestId('dl-selection-action-more'))
-  fireEvent.click(screen.getByTestId(`dl-selection-menu-${action}`))
+async function pickRewrite(action: 'tighten' | 'expand') {
+  fireEvent.click(await screen.findByTestId(`dl-selection-action-${action}`))
 }
 
 /** The fixture with a character mention at char 2 of block_002 (splits its text). */

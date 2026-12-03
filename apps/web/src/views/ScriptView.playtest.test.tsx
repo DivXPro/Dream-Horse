@@ -59,7 +59,6 @@ function mount(episodeId: EpisodeId = 'z-gate') {
 }
 
 const panel = () => within(screen.getByTestId('script-right-panel'))
-const openPlaytest = () => fireEvent.click(screen.getByRole('button', { name: '文本试玩' }))
 const pick = (name: string) => fireEvent.click(panel().getByRole('button', { name }))
 
 async function branchAction(block: HTMLElement, name: string) {
@@ -67,9 +66,19 @@ async function branchAction(block: HTMLElement, name: string) {
   fireEvent.click(await screen.findByRole('menuitem', { name }))
 }
 
+async function openPlaytest(block: ReturnType<typeof mount>['block'], groupId = 'gate-group') {
+  await waitFor(() => expect(block(groupId)).toBeInTheDocument())
+  await branchAction(block(groupId), '在试玩中查看')
+}
+
+test('omits text playtest from the regular screenplay toolbar', () => {
+  mount()
+  expect(within(screen.getByTestId('script-right-toolbar')).queryByRole('button', { name: '文本试玩' })).not.toBeInTheDocument()
+})
+
 test('starts from the whole drama and locates sources across episodes and through collapsed branches', async () => {
   const { block } = mount('a-pier')
-  openPlaytest()
+  await openPlaytest(block, 'pier-group')
   expect(await panel().findByText('保安看向闸门。')).toBeVisible()
   expect(screen.getByTestId('script-view')).toHaveAttribute('data-playtest-open', 'true')
   expect(panel().getByText('怎么过闸？')).toBeVisible()
@@ -87,7 +96,7 @@ test('starts from the whole drama and locates sources across episodes and throug
 
   fireEvent.click(screen.getByRole('button', { name: '便签' }))
   expect(screen.getByTestId('script-view')).not.toHaveAttribute('data-playtest-open')
-  openPlaytest()
+  await openPlaytest(block)
   pick('登上渡轮')
   expect(panel().getByText('渡轮驶离码头。')).toBeVisible()
   pick('渡轮驶离码头。')
@@ -113,7 +122,7 @@ test('opens a choice group in playtest without advancing the route', async () =>
 
 test('viewing a repeated group scrolls to its latest transcript occurrence', async () => {
   const { block } = mount()
-  openPlaytest()
+  await openPlaytest(block)
   await panel().findByRole('button', { name: '绕一圈' })
   pick('绕一圈')
   const transcript = panel().getByRole('list', { name: '试玩记录' })
@@ -131,7 +140,7 @@ test('viewing a repeated group scrolls to its latest transcript occurrence', asy
 
 test('updates already-read text in place and restores choices after failed replays and compilation', async () => {
   const { session, block } = mount()
-  openPlaytest()
+  await openPlaytest(block)
   const opening = await panel().findByRole('button', { name: '保安看向闸门。' })
   pick('问路')
   const choice = panel().getByRole('button', { name: '登上渡轮' })
@@ -170,7 +179,7 @@ test('updates already-read text in place and restores choices after failed repla
 
 test('shows a broken jump and keeps other routes playable', async () => {
   const { session, block } = mount()
-  openPlaytest()
+  await openPlaytest(block)
   await panel().findByRole('button', { name: '问路' })
   pick('问路')
   pick('登上渡轮')
@@ -188,8 +197,8 @@ test('shows a broken jump and keeps other routes playable', async () => {
 })
 
 test.each(['choose', 'back'])('uses the consumed prefix to %s after a replay interruption', async (action) => {
-  const { session } = mount()
-  openPlaytest()
+  const { session, block } = mount()
+  await openPlaytest(block)
   await panel().findByRole('button', { name: '问路' })
   pick('问路')
   pick('登上渡轮')
