@@ -366,6 +366,20 @@ const executors: Record<ScriptCommandName, (ctx: Ctx, input: never) => unknown> 
     }
   },
 
+  create_production_roll: (
+    ctx,
+    { sceneId, ...options }: { sceneId: string } & NonNullable<Parameters<DramaSession['addProductionRoll']>[1]>,
+  ) => {
+    const roll = ctx.session.addProductionRoll(sceneId as SceneId, options)
+    if (!roll) {
+      throw new ScriptCommandError(pick({
+        'zh-CN': '找不到目标场次或插入位置。请确认 sceneId 和参照胶片属于同一场次。',
+        en: 'The scene or insertion target could not be found. Confirm the sceneId and choose an insertion target in that scene.',
+      }, ctx.locale))
+    }
+    return { rollId: roll.id, episodeId: roll.episodeId, sceneId: roll.sceneId, name: roll.name, order: roll.order, budgetSec: ROLL_MAX_SEC }
+  },
+
   create_production_shots: (
     ctx,
     input: { rollId: string; shots: { description: string; durationMs: number }[] },

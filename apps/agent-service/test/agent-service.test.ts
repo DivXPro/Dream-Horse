@@ -904,7 +904,7 @@ test('MCP lists registered tools and executes validated writes through the exist
   expect(messages.json().messages).toEqual([])
 }, 20_000)
 
-test('MCP interactive film tools reuse the project’s read and write permissions', async () => {
+test('MCP interactive film and production tools reuse the project’s read and write permissions', async () => {
   const created = await system.inject({
     method: 'POST', url: '/api/dramas', headers: alice, payload: { name: 'The ferry', medium: 'interactive' },
   })
@@ -927,6 +927,7 @@ test('MCP interactive film tools reuse the project’s read and write permission
   expect(await owner.list()).toEqual(expect.arrayContaining([
     expect.objectContaining({ name: 'read_interactive_flow', annotations: { readOnlyHint: true } }),
     expect.objectContaining({ name: 'create_interactive_node', annotations: { readOnlyHint: false } }),
+    expect.objectContaining({ name: 'create_production_roll', annotations: { readOnlyHint: false } }),
   ]))
   const graph = await viewer.call('read_interactive_flow', {})
   const flowId = graph.structuredContent.flows[0].id as string
@@ -935,7 +936,13 @@ test('MCP interactive film tools reuse the project’s read and write permission
   expect(result).toMatchObject({
     structuredContent: { flowId, nodeId: expect.any(String), sceneId: expect.any(String), media: { kind: 'video' } },
   })
-  const { nodeId } = result.structuredContent as { nodeId: string }
+  const { nodeId, sceneId } = result.structuredContent as { nodeId: string; sceneId: string }
+  expect(await viewer.call('create_production_roll', { sceneId })).toMatchObject({ isError: true })
+  const roll = await owner.call('create_production_roll', { sceneId, name: 'Ferry deck' })
+  expect(roll).toMatchObject({ structuredContent: { rollId: expect.any(String), sceneId, name: 'Ferry deck' } })
+  expect(await viewer.call('get_production_rolls_by_scene', { sceneId })).toMatchObject({
+    structuredContent: { rolls: [{ rollId: roll.structuredContent.rollId, name: 'Ferry deck', shots: [{ text: '' }] }] },
+  })
   const { assetId } = await storeAsset({ db: system.db, storage: system.storage }, {
     dramaId: projectId, type: 'production_video', mimeType: 'video/mp4', buffer: Buffer.from('video'),
   })

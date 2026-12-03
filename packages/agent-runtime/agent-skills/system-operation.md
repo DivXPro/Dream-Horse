@@ -28,7 +28,7 @@
 - **偏好(preferences)**:drama 级键值存储(如画幅、制片设置),支持 prefix 查询。
 
 - **剧本分镜板**。编剧视图的自动分镜与 `shot_` 场次卡使用 `load_agent_skill` 读取 `storyboarding`。场次卡聚焦画面构图，剧情和对白简述为可见动作或反应。
-- **制片胶片分镜**。制片视图的智能分镜、`pshot_` 镜头和制片提示词使用 `load_agent_skill` 读取 `production-storyboarding`。读取剧本正文与已有场次分镜作为参考，按目标胶片的表演、声音及预算拆分或合并。
+- **制片胶片和分镜**。用 `create_production_roll` 在指定场次新增胶片，按需用返回的 `rollId` 继续写分镜。制片视图的智能分镜、`pshot_` 镜头和制片提示词使用 `load_agent_skill` 读取 `production-storyboarding`。读取剧本正文与已有场次分镜作为参考，按目标胶片的表演、声音及预算拆分或合并。
 
 ## 角色颜色
 

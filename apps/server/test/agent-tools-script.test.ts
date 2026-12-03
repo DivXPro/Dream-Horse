@@ -137,6 +137,49 @@ describe('server script tools in chat', () => {
     })
   }
 
+  test('creates production rolls that the browser can sync and storyboard', async () => {
+    const dramaId = 'create-production-roll'
+    await registerTestDramas(app, [dramaId])
+    const store = scriptStore(dramaId)
+    const draft = createDramaSession({ dramaId, episodes: {} })
+    const episodeId = createEpisode(draft, { title: '第一集' })
+    const heading = draft.getEpisodeBlocks(episodeId)[0]
+    if (heading?.type !== 'sceneHeading') throw new Error('missing initial scene')
+    const { sceneId } = heading
+    await store.writeSnapshot(snapshotRowFromSession(draft))
+    const browser = await restoreDrama(store, dramaId)
+    const agentApi = createInjectAgentApi(app, dramaId)
+    const execute = createScriptRunner()({
+      dramaId, agentApi, locale: 'zh-CN', agentMessageId: 'new-roll',
+      onHistoryError: (error) => { throw error },
+    })
+    const tools = buildAgentTools({ agentApi, executeScript: execute, locale: 'zh-CN', listAssets: async () => [] })
+    const createRoll = async (input: unknown) => await tools.create_production_roll!.execute!(
+      input, { toolCallId: 'new-roll', messages: [], context: {} },
+    ) as { rollId: ProductionRoll['id'] }
+
+    expect(tools.create_production_roll?.metadata).toEqual({ impact: 'write', resource: 'production-roll' })
+    const first = await createRoll({ sceneId })
+    const inserted = await createRoll({
+      sceneId, name: '码头远景', placement: { targetRollId: first.rollId, edge: 'before' },
+    })
+    expect(inserted).toMatchObject({ episodeId, sceneId, name: '码头远景', order: 0, budgetSec: 15 })
+    await expect(createRoll({ sceneId: 'scene_missing' })).rejects.toThrow()
+    await expect(createRoll({
+      sceneId, placement: { targetRollId: 'proll_missing', edge: 'after' },
+    })).rejects.toThrow()
+
+    browser.importBatch((await store.readUpdates(dramaId)).map(({ bytes }) => bytes))
+    expect(browser.getProductionRollsByScene(sceneId).map(({ id, order }) => [id, order])).toEqual([
+      [inserted.rollId, 0], [first.rollId, 1],
+    ])
+    const shots = browser.getProductionShotsByRoll(inserted.rollId)
+    expect(shots).toMatchObject([{ episodeId, sceneId, rollId: inserted.rollId, order: 0, text: '', durationMs: 5000 }])
+    await expect(execute('create_production_shots', {
+      rollId: inserted.rollId, shots: [{ description: '雾笼罩码头', durationMs: 15000 }],
+    })).resolves.toEqual({ shotIds: [shots[0]!.id] })
+  })
+
   test('creates an episode that the browser can sync and the Agent can write into', async () => {
     const dramaId = 'create-episode'
     await registerTestDramas(app, [dramaId])

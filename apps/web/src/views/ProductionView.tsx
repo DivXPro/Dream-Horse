@@ -1640,32 +1640,10 @@ function ProductionWorkspace({ initialPosition }: { initialPosition: ProductionP
     videoJobs.defaultProvider,
   ])
 
-  const addRoll = (placement?: { targetId: string; edge: 'before' | 'after' }) => {
+  const addRoll = (placement?: { targetRollId: string; edge: 'before' | 'after' }) => {
     if (!currentInput || episodeId === undefined) return
-    const sceneId = currentInput.scene.sceneId
-    const rolls = session.getProductionRollsByScene(sceneId)
-    if (placement && !rolls.some((roll) => roll.id === placement.targetId)) return
-    const id = createId('proll') as ProductionRoll['id']
-    const createdAt = Date.now()
-    session.upsertProductionRoll({
-      id,
-      episodeId,
-      sceneId,
-      order: (rolls.at(-1)?.order ?? -1) + 1,
-      createdAt,
-    })
-    session.upsertProductionShot({
-      id: createId('pshot') as ProductionShot['id'],
-      episodeId,
-      sceneId,
-      rollId: id,
-      order: 0,
-      text: '',
-      durationMs: 5000,
-      createdAt,
-    })
-    if (placement) session.moveProductionRoll(id, placement.targetId, placement.edge)
-    selectRoll(id)
+    const roll = session.addProductionRoll(currentInput.scene.sceneId, { placement })
+    if (roll) selectRoll(roll.id)
   }
 
   return (
@@ -1767,7 +1745,7 @@ function ProductionWorkspace({ initialPosition }: { initialPosition: ProductionP
               defaultProvider={videoJobs.defaultProvider}
               onSelect={selectRoll}
               onAdd={() => addRoll()}
-              onInsert={(targetId, edge) => addRoll({ targetId, edge })}
+              onInsert={(targetRollId, edge) => addRoll({ targetRollId, edge })}
             />
           )}
           {currentRollModel === null ? (

@@ -28,7 +28,7 @@ DreamHorse is a local-first film and television creation system: a drama is the 
 - **Preferences**: Drama-level key-value storage for settings such as aspect ratio and production configuration, with prefix queries supported.
 
 - **Screenplay storyboard.** Call `load_agent_skill` for `storyboarding` for automatic storyboarding in Writing and scene shot cards (`shot_`). Lead with visual composition and summarize plot and dialogue through visible action or reaction.
-- **Production roll shots.** Call `load_agent_skill` for `production-storyboarding` for Smart Shots in Production, `pshot_` cards, and production prompts. Read the screenplay and any existing scene panels as references. Split or combine shots to fit the target roll's performance, sound, and duration budget.
+- **Production rolls and shots.** Use `create_production_roll` to add a roll to a scene and use the returned `rollId` to write shots when requested. Call `load_agent_skill` for `production-storyboarding` for Smart Shots in Production, `pshot_` cards, and production prompts. Read the screenplay and any existing scene panels as references. Split or combine shots to fit the target roll's performance, sound, and duration budget.
 
 ## Character Colors
 

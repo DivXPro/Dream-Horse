@@ -104,6 +104,10 @@ const DESCRIPTIONS = {
     'zh-CN': '查询场次的制片胶片及卷内分镜，包括 rollId、预算、分镜 ID、顺序与内容。写入或删除制片分镜前用它确认目标。',
     en: 'List the production rolls for a scene with their roll IDs, budgets, and ordered shots with IDs and content. Use it to locate production shots before writing or deleting.',
   },
+  create_production_roll: {
+    'zh-CN': '在现有场次新增制片胶片（胶卷），自动创建一个空分镜。用 read_script 确认 sceneId。默认追加到该场末尾，可传名称，或用 placement 指定同场胶片及前后位置。返回 rollId，可继续调用 create_production_shots 填写分镜。',
+    en: 'Create a production roll with one blank shot in an existing scene. Use read_script to confirm the sceneId. Appends by default. Optionally name it or insert it before or after another roll in the same scene. Use the returned rollId with create_production_shots.',
+  },
   create_production_shots: {
     'zh-CN':
       '制片智能分镜：按 production-storyboarding Skill 读取剧本、该场剧本分镜和目标胶片，再按表演、声画切点和剩余预算批量写入。已有剧本分镜可拆分或合并。卷内仅有初始空镜时首镜原位填入，预算计入新时长。已有实质镜头时追加。 ',
@@ -429,6 +433,18 @@ export function scriptTools(execute: ScriptToolExecutor, locale: AgentLocale, au
     get_production_rolls_by_scene: scriptTool('get_production_rolls_by_scene', {
       description: desc('get_production_rolls_by_scene', locale),
       inputSchema: z.object({ sceneId: z.string() }),
+    }),
+
+    create_production_roll: scriptTool('create_production_roll', {
+      description: desc('create_production_roll', locale),
+      inputSchema: z.object({
+        sceneId: z.string().min(1),
+        name: z.string().trim().min(1).optional(),
+        placement: z.object({
+          targetRollId: z.string().min(1),
+          edge: z.enum(['before', 'after']),
+        }).strict().optional(),
+      }).strict(),
     }),
 
     create_production_shots: scriptTool('create_production_shots', {

@@ -1163,6 +1163,45 @@ export class DramaSession {
       .sort((a, b) => a.order - b.order || a.id.localeCompare(b.id))
   }
 
+  addProductionRoll(sceneId: SceneId, options?: {
+    name?: string | undefined
+    placement?: { targetRollId: string; edge: 'before' | 'after' } | undefined
+  }): ProductionRoll | undefined {
+    const scene = this.getScene(sceneId)
+    if (!scene) return undefined
+
+    const siblings = this.getProductionRollsByScene(sceneId)
+    const placement = options?.placement
+    let order = (siblings.at(-1)?.order ?? -1) + 1
+    if (placement) {
+      const targetIndex = siblings.findIndex(({ id }) => id === placement.targetRollId)
+      if (targetIndex === -1) return undefined
+      order = targetIndex + (placement.edge === 'after' ? 1 : 0)
+    }
+
+    const id = createId('proll') as ProductionRollId
+    const shotId = createId('pshot') as ProductionShotId
+    const { episodeId } = scene
+    const createdAt = Date.now()
+    const name = options?.name?.trim()
+    const roll: ProductionRoll = { id, episodeId, sceneId, order, createdAt, ...(name ? { name } : {}) }
+    const shot: ProductionShot = {
+      id: shotId, episodeId, sceneId, rollId: id, order: 0, text: '', durationMs: 5000, createdAt,
+    }
+
+    this.transaction(() => {
+      if (placement) {
+        siblings.forEach((sibling, index) => {
+          const nextOrder = index < order ? index : index + 1
+          if (sibling.order !== nextOrder) writeProductionRollOrder(this.doc, sibling.id, nextOrder)
+        })
+      }
+      writeProductionRoll(this.doc, roll)
+      getProductionShotsMap(this.doc).set(shotId, shot)
+    }, 'addProductionRoll')
+    return roll
+  }
+
   upsertProductionRoll(roll: ProductionRoll): void {
     const normalized = {
       ...roll,

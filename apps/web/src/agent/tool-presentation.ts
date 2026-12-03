@@ -209,6 +209,7 @@ const TOOL_LABEL_KEYS: Record<string, string> = {
   get_shots_by_scene: 'agent.tool.getShotsByScene',
   create_storyboard_shots: 'agent.tool.createStoryboardShots',
   get_production_rolls_by_scene: 'agent.tool.getProductionRollsByScene',
+  create_production_roll: 'production.roll.add',
   create_production_shots: 'agent.tool.createProductionShots',
   update_production_shot: 'agent.tool.updateProductionShot',
   delete_production_shot: 'agent.tool.deleteProductionShot',
@@ -438,6 +439,15 @@ export function describeToolChange(part: ToolPart): ChangeView {
   if (name === 'create_storyboard_shots' || name === 'create_production_shots') {
     const count = Array.isArray(output?.['shotIds']) ? output['shotIds'].length : 0
     return { actionKey: 'agent.change.shotsWritten', actionParams: { count }, details, failed }
+  }
+  if (name === 'create_production_roll') {
+    const name = output?.['name']
+    return {
+      actionKey: 'agent.toolSummary.done',
+      ...(typeof name === 'string' && name ? { target: { key: 'agent.change.targetName', params: { name } } } : {}),
+      details,
+      failed,
+    }
   }
   if (name.startsWith('generate_')) {
     return { actionKey: 'agent.change.generated', ...(resourceKey ? { resourceKey } : {}), ...(target ? { target } : {}), details, failed }

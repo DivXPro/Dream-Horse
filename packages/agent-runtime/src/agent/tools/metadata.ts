@@ -101,6 +101,7 @@ export const TOOL_METADATA = {
   set_scene_omitted: { impact: 'write', resource: 'scene' },
   move_block: { impact: 'write', resource: 'script' },
   create_storyboard_shots: { impact: 'write', resource: 'storyboard-shot' },
+  create_production_roll: { impact: 'write', resource: 'production-roll' },
   create_production_shots: { impact: 'write', resource: 'production-roll' },
   update_production_shot: { impact: 'write', resource: 'production-roll' },
   delete_production_shot: { impact: 'write', resource: 'production-roll' },
