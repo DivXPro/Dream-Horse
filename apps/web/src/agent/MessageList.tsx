@@ -221,7 +221,7 @@ function UserMessageBody({
       <div
         key={`text:${partIndex}`}
         data-testid="dl-user-text"
-        className={cn('max-w-[85%] rounded-xl bg-muted/55 px-3 py-2 text-sm text-foreground', textBubbles.length > 0 && 'mt-2')}
+        className={cn('max-w-[85%] rounded-xl bg-accent-tint px-3 py-2 text-sm text-foreground', textBubbles.length > 0 && 'mt-2')}
       >
         <UserInlineContent nodes={inline} textLength={inlineTextLength} />
       </div>,
@@ -415,7 +415,7 @@ function UserMessageEditor({
         <Button type="button" variant="outline" size="sm" onClick={onCancel}>
           {t('common.cancel')}
         </Button>
-        <Button type="button" size="sm" disabled={!text.trim() && !allowEmpty} onClick={submit}>
+        <Button type="button" size="sm" variant="accent" disabled={!text.trim() && !allowEmpty} onClick={submit}>
           {t('agent.chat.send')}
         </Button>
       </div>

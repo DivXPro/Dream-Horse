@@ -84,7 +84,7 @@ function AddFlow({ onAdd }: { onAdd: (name: string) => void }) {
           <label className="grid gap-1 text-sm">{labels.flowName}<Input required name="name" /></label>
           <div className="flex justify-end gap-2">
             <DialogClose size="sm">{t('common.cancel')}</DialogClose>
-            <Button size="sm" type="submit">{labels.addFlow}</Button>
+            <Button size="sm" type="submit" variant="accent">{labels.addFlow}</Button>
           </div>
         </form>
       </DialogContent>
@@ -125,7 +125,7 @@ function NodeTargetDialog({ kind, project, flowId, onClose, onConfirm }: {
           )}
           <div className="flex justify-end gap-2">
             <DialogClose size="sm">{t('common.cancel')}</DialogClose>
-            <Button type="submit" size="sm" disabled={!validTarget}>
+            <Button type="submit" size="sm" variant={isJump ? 'accent' : 'default'} disabled={!validTarget}>
               {isJump ? labels.addJumpNode : isEntry ? t('common.save') : labels.startTrial}
             </Button>
           </div>
@@ -147,7 +147,7 @@ function Toolbar({ tab, running, onAdd, onJump, onVariables, onPlay }: {
   return (
     <div role="toolbar" aria-label={labels.flow}
       className="absolute bottom-3 left-1/2 z-10 flex -translate-x-1/2 items-center gap-1 rounded-full border border-border/60 bg-background/75 p-1 shadow-[0_18px_55px_-24px_rgba(0,0,0,0.9)] backdrop-blur-2xl">
-      <Button type="button" variant="ghost" size="sm" disabled={running} className="h-8 rounded-full" onClick={onAdd}>
+      <Button type="button" variant="accent" size="sm" disabled={running} className="h-8 rounded-full" onClick={onAdd}>
         <Plus />{labels.addNode}
       </Button>
       <Button type="button" variant="ghost" size="icon-sm" disabled={running} className="rounded-full"

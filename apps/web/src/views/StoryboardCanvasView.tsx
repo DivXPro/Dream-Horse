@@ -433,6 +433,7 @@ export function StoryboardCanvasView({
           </IconTooltipButton>
           <Button
             size="lg"
+            variant="accent"
             onClick={() =>
               session.upsertShot({
                 id: createId('shot') as ShotId,

@@ -292,7 +292,7 @@ function AddConnection({ project, onAdd }: {
       <RouteKindSelect value={kind} onChange={setKind} />
       <div className="flex justify-end gap-1.5">
         <Button type="button" variant="ghost" size="sm" onClick={() => setOpen(false)}>{t('common.cancel')}</Button>
-        <Button type="submit" size="sm" disabled={!target}>{labels.addRoute}</Button>
+        <Button type="submit" size="sm" variant="accent" disabled={!target}>{labels.addRoute}</Button>
       </div>
     </form>
   )

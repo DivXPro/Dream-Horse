@@ -600,7 +600,7 @@ export function RollFlowNode({ selected }: { selected?: boolean | undefined }) {
               <TooltipTrigger render={<span className="inline-flex" />}>
                 <Button
                   type="button"
-                  variant="ghost"
+                  variant="accent"
                   size="icon-sm"
                   aria-label={t('production.nodes.smartShots')}
                   data-testid={`flow-roll-smart-${roll.id}`}

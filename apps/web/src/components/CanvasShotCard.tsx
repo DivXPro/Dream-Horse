@@ -329,7 +329,7 @@ export function CanvasShotCard({
               render={
                 <Button
                   type="button"
-                  variant="outline"
+                  variant="accent"
                   size="sm"
                   className="flex-1"
                   data-testid="shot-image-gen"

@@ -232,7 +232,7 @@ export function EntityEmptyState({
       <h2 className="mt-2 text-base font-medium tracking-tight text-foreground/90">{title}</h2>
       <p className="mt-2 max-w-80 text-sm leading-6 text-muted-foreground">{description}</p>
       {actionLabel !== undefined && onAction !== undefined && (
-        <Button className="mt-6" size="sm" onClick={onAction}>
+        <Button className="mt-6" size="sm" variant="accent" onClick={onAction}>
           <Plus data-icon="inline-start" />
           {actionLabel}
         </Button>

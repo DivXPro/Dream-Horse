@@ -129,7 +129,7 @@ export function PropsView() {
             {t('entity.views.tabs.propList')}
           </TabsTrigger>
         </TabsList>
-        <Button className="ml-auto h-8 px-4" size="sm" onClick={createProp}>
+        <Button className="ml-auto h-8 px-4" size="sm" variant="accent" onClick={createProp}>
           <Plus data-icon="inline-start" />
           {t('entity.drawer.newTitle.prop')}
         </Button>

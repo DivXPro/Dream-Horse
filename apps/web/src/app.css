@@ -73,6 +73,7 @@
     --color-accent-foreground: var(--accent-foreground);
     --color-accent-action: var(--accent-action, var(--primary));
     --color-accent-on-action: var(--accent-on-action, var(--primary-foreground));
+    --color-accent-tint: var(--accent-tint, color-mix(in oklab, var(--muted) 55%, transparent));
     --color-destructive: var(--destructive);
     --color-destructive-foreground: var(--destructive-foreground);
     --color-border: var(--border);

@@ -31,9 +31,15 @@ const palettes = [
     mode: 'light',
     accent: '蓝色',
     color: 'rgb(30, 64, 175)',
+    onAction: 'rgb(255, 255, 255)',
+    tint: 'color(srgb 0.117647 0.25098 0.686275 / 0.14)',
     alternateAccent: '紫色',
+    alternateColor: 'rgb(91, 33, 182)',
+    rollFrame: 'rgb(168, 121, 8)',
+    rollShadow: 'rgb(211, 208, 202)',
     muted: 'rgb(233, 232, 230)',
     neutral: 'rgb(33, 32, 28)',
+    rollInk: 'rgb(33, 32, 28)',
     ring: 'rgb(99, 99, 94)',
     menuBackground: 'rgba(32, 16, 0, 0.063)',
     destructive: 'oklch(0.577 0.245 27.325)',
@@ -43,9 +49,15 @@ const palettes = [
     mode: 'dark',
     accent: '紫色',
     color: 'rgb(196, 165, 255)',
+    onAction: 'rgb(17, 17, 16)',
+    tint: 'color(srgb 0.768627 0.647059 1 / 0.14)',
     alternateAccent: '蓝色',
+    alternateColor: 'rgb(147, 181, 255)',
+    rollFrame: 'rgb(250, 204, 21)',
+    rollShadow: 'rgb(28, 33, 30)',
     muted: 'rgb(42, 42, 40)',
     neutral: 'rgb(238, 238, 236)',
+    rollInk: 'rgb(231, 238, 233)',
     ring: 'rgb(181, 179, 173)',
     menuBackground: 'rgba(250, 250, 242, 0.137)',
     destructive: 'oklch(0.704 0.191 22.216)',
@@ -53,7 +65,7 @@ const palettes = [
 ]
 
 for (const palette of palettes) {
-  test(`${palette.appearance}下重点色用于关键操作和提醒图标，常规交互使用中性色`, async ({ page, drama }) => {
+  test(`${palette.appearance}下重点色用于关键操作、聊天和胶片播放指针`, async ({ page, drama }) => {
     await page.addInitScript(() => localStorage.setItem('dreamloom-language', 'zh-CN'))
     const agentPath = `**/api/dramas/${drama.id}/agent`
     const sessions = ['剧情讨论', '镜头讨论'].map((title, index) => ({
@@ -146,6 +158,9 @@ for (const palette of palettes) {
     await expect(blueprint).toHaveCSS('color', palette.neutral)
     await expect(page.getByTestId('film-blueprint-view')).toBeVisible()
     await writingModes.getByRole('tab', { name: '分镜' }).click()
+    await page.getByRole('tab', { name: zhCN.storyboard.tabs.board }).click()
+    await expect(page.getByRole('button', { name: zhCN.storyboard.board.autoStoryboard }).first())
+      .toHaveCSS('background-color', palette.color)
     const scene = page.getByTestId('dl-outline').getByRole('button').first()
     await scene.press('Enter')
     await expect(scene).toHaveAttribute('aria-current', 'true')
@@ -153,7 +168,7 @@ for (const palette of palettes) {
     const canvas = page.getByTestId('storyboard-page').getByRole('tab', { name: '画布' })
     await expect(canvas).toHaveAttribute('aria-selected', 'true')
     await expect(canvas).toHaveCSS('color', palette.neutral)
-    await expect(page.getByRole('button', { name: zhCN.storyboard.canvas.addShot })).toHaveCSS('background-color', palette.neutral)
+    await expect(page.getByRole('button', { name: zhCN.storyboard.canvas.addShot })).toHaveCSS('background-color', palette.color)
     await writingModes.getByRole('tab', { name: '剧本' }).click()
 
     await page.getByRole('button', { name: zhCN.agent.openChat, exact: true }).click()
@@ -178,7 +193,14 @@ for (const palette of palettes) {
     })
     try {
       await send.click()
-      await expect(page.getByRole('button', { name: '停止' })).toHaveCSS('background-color', palette.neutral)
+      const stop = page.getByRole('button', { name: '停止' })
+      await expect(stop).toHaveCSS('background-color', palette.color)
+      const stopIcon = stop.locator('svg.opacity-100')
+      await expect(stopIcon).toHaveCSS('color', palette.onAction)
+      await expect(stopIcon).toHaveCSS('opacity', '1')
+      const bubble = page.getByTestId('dl-user-text').filter({ hasText: '重点色测试' })
+      await expect(bubble).toHaveCSS('background-color', palette.tint)
+      await expect(bubble).toHaveCSS('color', palette.neutral)
     } finally {
       releaseChat.resolve()
     }
@@ -197,12 +219,12 @@ for (const palette of palettes) {
 
     await page.goto(`/#/dramas/${drama.id}/characters`)
     const newCharacter = page.getByTestId('characters-view').getByRole('button', { name: '新建角色' }).first()
-    await expect(newCharacter).toHaveCSS('background-color', palette.neutral)
+    await expect(newCharacter).toHaveCSS('background-color', palette.color)
     await newCharacter.click()
     const drawer = page.getByTestId('entity-edit-drawer')
     await drawer.getByRole('textbox', { name: '角色名称' }).fill('重点色角色')
     const saveCharacter = drawer.getByRole('button', { name: '保存' })
-    await expect(saveCharacter).toHaveCSS('background-color', palette.neutral)
+    await expect(saveCharacter).toHaveCSS('background-color', palette.color)
     await saveCharacter.click()
     await expect(page.getByTestId(/^entity-card-/).filter({ hasText: '重点色角色' })).toBeVisible()
     const characterTabs = page.getByTestId('characters-view')
@@ -218,17 +240,60 @@ for (const palette of palettes) {
     await expect(mediaFilter).toHaveCSS('color', palette.ring)
 
     await page.goto(`/#/dramas/${drama.id}/production`)
-    await page.getByTestId('production-no-roll').getByRole('button').click()
+    const addFirstRoll = page.getByTestId('production-no-roll').getByRole('button')
+    await expect(addFirstRoll).toHaveCSS('background-color', palette.color)
+    await addFirstRoll.click()
+    const addRoll = page.getByTestId('production-add-roll')
+    const addShot = page.getByTestId('flow-add-shot')
+    const zoom = page.getByRole('slider', { name: zhCN.production.roll.zoom })
+    await expect(addRoll).toHaveCSS('color', palette.rollInk)
+    const neutralAddShotBackground = await addShot.evaluate((element) => getComputedStyle(element).backgroundColor)
+    expect([palette.neutral, 'rgba(0, 0, 0, 0)']).toContain(neutralAddShotBackground)
+    const [zoomTrack, rollForeground] = await zoom.evaluate((element) => {
+      const style = getComputedStyle(element)
+      return [style.getPropertyValue('--roll-zoom-track'), style.getPropertyValue('--roll-foreground')]
+    })
+    expect(zoomTrack).toContain(rollForeground)
     const productionScene = page.getByTestId('scene-rail').locator('[aria-current="true"]')
     await expect(productionScene).toHaveCSS('color', palette.neutral)
     const roll = page.getByTestId('roll-strip').locator('[aria-current="true"]')
-    await expect(roll).toHaveCSS('border-top-color', palette.ring)
+    await expect(roll).toHaveCSS('border-top-color', palette.rollFrame)
     await expect(roll).toHaveCSS('border-top-width', '2px')
+    for (const side of ['::before', '::after']) {
+      await expect.poll(() => roll.evaluate((element, pseudo) => getComputedStyle(element, pseudo).backgroundColor, side))
+        .toBe(palette.rollFrame)
+    }
+    const preview = roll.getByTestId(/^roll-select-/)
+    const placeholderGradient = await preview.evaluate((element) => getComputedStyle(element).backgroundImage)
+    expect(placeholderGradient).toMatch(/^radial-gradient\(/)
+    expect(placeholderGradient).toContain(palette.rollShadow)
+    const playhead = page.locator('.roll-timeline-playhead')
+    const playheadHandle = page.getByTestId('roll-playhead-handle')
+    const playheadHandleColor = () => playheadHandle.evaluate((element) => getComputedStyle(element, '::before').backgroundColor)
+    await expect(playhead).toHaveCSS('background-color', palette.color)
+    await expect.poll(playheadHandleColor).toBe(palette.color)
     const node = page.getByTestId('production-flow').locator('.react-flow__node').first()
     await node.press('Enter')
     await expect(node).toHaveClass(/\bselected\b/)
     await expect.poll(() => node.locator('.dl-flow-card').first().evaluate((card) => getComputedStyle(card).boxShadow))
       .toContain(palette.ring + ' 0px 0px 0px 2px')
+
+    const settings = await page.context().newPage()
+    try {
+      await settings.goto('/#/settings')
+      await choosePreference(settings, '重点色', palette.alternateAccent)
+      await expect(playhead).toHaveCSS('background-color', palette.alternateColor)
+      await expect.poll(playheadHandleColor).toBe(palette.alternateColor)
+      await expect(addRoll).toHaveCSS('color', palette.rollInk)
+      await expect(addShot).toHaveCSS('background-color', neutralAddShotBackground)
+      await expect(zoom).toHaveCSS('--roll-zoom-track', zoomTrack)
+      await expect(roll).toHaveCSS('border-top-color', palette.rollFrame)
+      await expect(preview).toHaveCSS('background-image', placeholderGradient)
+      await choosePreference(settings, '重点色', palette.accent)
+      await expect(playhead).toHaveCSS('background-color', palette.color)
+    } finally {
+      await settings.close()
+    }
 
     await page.goto(`/#/dramas/${drama.id}/stage`)
     const stageLabels = zhCN.stage.views.drama
@@ -250,7 +315,7 @@ for (const palette of palettes) {
   })
 }
 
-test('摄影棚导入按钮同步重点色，选中态保持中性色', async ({ context, page, request, drama }) => {
+test('摄影棚导入按钮和时间戳同步重点色，选中态保持中性色', async ({ context, page, request, drama }) => {
   await context.addInitScript(() => localStorage.setItem('dreamloom-language', 'zh-CN'))
   await page.emulateMedia({ colorScheme: 'dark' })
   const created = await request.post(`/api/dramas/${drama.id}/scenes3d`, { data: { name: '重点色摄影棚' } })
@@ -258,7 +323,14 @@ test('摄影棚导入按钮同步重点色，选中态保持中性色', async ({
   const { scene } = await created.json() as { scene: { id: string } }
   await page.goto(`/#/dramas/${drama.id}/stage/${scene.id}`)
   const editor = page.getByTestId('stage-editor')
-  await expect(editor.getByRole('button', { name: '添加相机', exact: true })).toBeVisible({ timeout: 20_000 })
+  await editor.getByRole('button', { name: '添加相机', exact: true }).click({ timeout: 20_000 })
+  await editor.getByRole('region', { name: '场景对象', exact: true }).getByRole('listitem').last().click()
+  const timeline = editor.locator('[data-panel-id="sequenceEditor"]')
+  await expect(timeline).toBeVisible()
+  const stamp = timeline.locator('.full-unit').first()
+  const timeReadout = timeline.getByText(/^00s00f\s*\/\s*10\.00s/)
+  await expect(stamp).toHaveCSS('color', 'rgb(238, 238, 236)')
+  await expect(timeReadout).toHaveCSS('color', 'rgb(238, 238, 236)')
   const getStudioColor = (name: string) => editor.evaluate(
     (node, property) => getComputedStyle(node).getPropertyValue(property).trim(), name,
   )
@@ -280,14 +352,16 @@ test('摄影棚导入按钮同步重点色，选中态保持中性色', async ({
   await expect(importModel).toHaveCSS('background-color', 'rgb(238, 238, 236)')
   await choosePreference(settings, '重点色', '蓝色')
   await expect(importModel).toHaveCSS('background-color', 'rgb(147, 181, 255)')
+  await expect(stamp).toHaveCSS('color', 'rgb(147, 181, 255)')
+  await expect(timeReadout).toHaveCSS('color', 'rgb(147, 181, 255)')
   await expect.poll(() => getStudioColor('--cs-theme-accent')).toBe('#eeeeec')
   expect(await getStudioColor('--cs-theme-selected-border')).toBe(neutralNumericColor)
   expect(await getStudioColor('--cs-theme-selected-background')).toBe(neutralSelectionBackground)
   await choosePreference(settings, '重点色', '默认')
   await expect(importModel).toHaveCSS('background-color', 'rgb(238, 238, 236)')
+  await expect(stamp).toHaveCSS('color', 'rgb(238, 238, 236)')
+  await expect(timeReadout).toHaveCSS('color', 'rgb(238, 238, 236)')
   await page.keyboard.press('Escape')
-  await editor.getByRole('button', { name: '添加相机', exact: true }).click()
-  await expect(editor.getByRole('region', { name: '场景对象', exact: true }).getByRole('listitem').last()).toBeVisible()
 
   await page.goto('/#/settings')
   await choosePreference(settings, '重点色', '紫色')

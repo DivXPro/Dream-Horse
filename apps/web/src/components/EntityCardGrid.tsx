@@ -300,7 +300,7 @@ function GenButton({
           : gen.disabledHint
   return (
     <Button
-      variant={running ? 'secondary' : 'outline'}
+      variant={running ? 'secondary' : 'accent'}
       size="xs"
       className={cn(running && 'disabled:pointer-events-auto disabled:cursor-not-allowed disabled:bg-secondary disabled:opacity-100', className)}
       disabled={disabled}

@@ -75,7 +75,7 @@ export function ProductionEmptyState({ onAdd }: { onAdd: () => void }) {
       <p className="mt-2 max-w-80 text-sm leading-6 text-muted-foreground">
         {t('production.empty.description')}
       </p>
-      <Button className="mt-6" size="sm" onClick={onAdd}>
+      <Button className="mt-6" size="sm" variant="accent" onClick={onAdd}>
         <Plus data-icon="inline-start" />
         {t('production.roll.add')}
       </Button>

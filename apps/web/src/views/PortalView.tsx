@@ -114,9 +114,9 @@ export function PortalView({
                 <button
                   type="button"
                   onClick={onNewDrama}
-                  className="flex aspect-[3/4] w-full flex-col items-center justify-center gap-3 rounded-lg border border-dashed bg-card/30 text-muted-foreground transition-colors hover:border-primary/50 hover:bg-accent/50 hover:text-foreground"
+                  className="flex aspect-[3/4] w-full flex-col items-center justify-center gap-3 rounded-lg border border-dashed bg-card/30 text-muted-foreground transition-colors hover:border-accent-action/50 hover:bg-accent-action/5 hover:text-accent-action"
                 >
-                  <span className="flex size-11 items-center justify-center rounded-full border bg-background">
+                  <span className="flex size-11 items-center justify-center rounded-full border border-accent-action/30 bg-background text-accent-action">
                     <Plus aria-hidden="true" className="size-5" />
                   </span>
                   <span className="text-sm font-medium">{t('shell.dramas.create')}</span>

@@ -23,7 +23,7 @@ import { guardDesktopStageNavigation } from '../stage/desktopNavigation.js'
 import { createHttpLibrarySource } from '../stage/httpLibrarySource.js'
 import { DreamLoomModelPicker } from '../stage/components/ModelPicker.js'
 import { importModels } from '../stage/importModels.js'
-import { stageTheme } from '../stage/theme.js'
+import { observeStageTimelineTheme, stageTheme } from '../stage/theme.js'
 import type { ProductionMediaInput } from '../production/production-media.js'
 
 type Props = {
@@ -54,6 +54,8 @@ export function DesktopStageEditor({ sceneId, dramaId, libraryBaseUrl, ipc, retu
   const [openAttempt, setOpenAttempt] = useState(0)
 
   useLayoutEffect(() => onLoadingChange?.(!ready && !error), [error, onLoadingChange, ready])
+
+  useEffect(() => observeStageTimelineTheme(frame.current!), [])
 
   useEffect(() => {
     const container = canvas.current!

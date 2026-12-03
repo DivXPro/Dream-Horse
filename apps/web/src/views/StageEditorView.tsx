@@ -28,7 +28,7 @@ import { createHttpLibrarySource } from '../stage/httpLibrarySource.js'
 import { beginStageSceneExit, waitForStageSceneExit } from '../stage/sceneExit.js'
 import { loadStageSceneSession, watchStageScene } from '../stage/sceneSync.js'
 import type { StageSceneSession } from '../stage/sceneSync.js'
-import { stageTheme } from '../stage/theme.js'
+import { observeStageTimelineTheme, stageTheme } from '../stage/theme.js'
 import { DreamLoomModelPicker } from '../stage/components/ModelPicker.js'
 import { connectBrowserCamera } from '../stage/browserCameraAgent.js'
 import { guardDesktopStageNavigation } from '../stage/desktopNavigation.js'
@@ -52,6 +52,10 @@ type EditorOutputProps = {
 function LoadedStageEditor(props: LoadedSceneProps) {
   const { resolvedTheme } = useTheme()
   const [portalContainer, setPortalContainer] = useState<HTMLElement | null>(null)
+
+  useEffect(() => {
+    if (portalContainer) return observeStageTimelineTheme(portalContainer)
+  }, [portalContainer])
 
   return (
     <main

@@ -168,6 +168,7 @@ export function StoryboardView({
                         )}
                         <Button
                           size="sm"
+                          variant="accent"
                           className="flex-1"
                           title={t('storyboard.board.autoStoryboardTitle')}
                           onClick={() => {
@@ -218,7 +219,7 @@ export function StoryboardView({
                     <button
                       type="button"
                       data-testid={`add-shot-${scene.sceneId}`}
-                      className="flex min-h-36 w-64 shrink-0 flex-col items-center justify-center gap-1.5 self-stretch rounded-xl border border-dashed border-border text-sm text-muted-foreground transition-colors hover:border-foreground/40 hover:text-foreground"
+                      className="flex min-h-36 w-64 shrink-0 flex-col items-center justify-center gap-1.5 self-stretch rounded-xl border border-dashed border-border text-sm text-muted-foreground transition-colors hover:border-accent-action/50 hover:bg-accent-action/5 hover:text-accent-action"
                       onClick={() => {
                         const id = createId('shot') as ShotId
                         session.upsertShot({

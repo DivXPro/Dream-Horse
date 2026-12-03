@@ -1174,7 +1174,7 @@ function AddMediaProviderDialog({ suppliers, available, onAdd }: {
             </div>
             <footer className="flex shrink-0 justify-end gap-2 border-t border-border/60 bg-fill-subtle px-5 py-3 sm:px-6">
               <Button size="sm" variant="ghost" className="mr-auto" onClick={() => setStep('connection')}>{t('settings.providers.back')}</Button>
-              <Button size="sm" disabled={!connectionReady || selected.size === 0} onClick={add}>{t('settings.providers.add')}</Button>
+              <Button size="sm" variant="accent" disabled={!connectionReady || selected.size === 0} onClick={add}>{t('settings.providers.add')}</Button>
             </footer>
           </>
         ) : null}

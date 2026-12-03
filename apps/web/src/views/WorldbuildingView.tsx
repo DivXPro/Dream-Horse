@@ -66,7 +66,7 @@ export function WorldbuildingView() {
   return (
     <div data-testid="worldbuilding-view" className="flex h-full flex-col">
       <div className="flex items-center justify-between border-b border-border bg-sidebar px-6 py-3 backdrop-blur-xl">
-        <Button className="ml-auto" size="sm" onClick={() => setCreateOpen(true)}>
+        <Button className="ml-auto" size="sm" variant="accent" onClick={() => setCreateOpen(true)}>
           <Plus data-icon="inline-start" />
           {t('worldbuilding.create')}
         </Button>

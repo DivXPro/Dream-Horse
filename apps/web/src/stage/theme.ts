@@ -16,3 +16,27 @@ export const stageTheme: CameraStudioTheme = {
   // Studio also uses this color behind the text of draggable number inputs.
   selectedBorder: 'color-mix(in srgb, var(--outline-active) 45%, var(--card))',
 }
+
+export function observeStageTimelineTheme(container: HTMLElement) {
+  const style = container.ownerDocument.createElement('style')
+  style.textContent = `
+    [data-sequence-editor-tracks] span:is(.full-unit, .sub-unit),
+    [data-sequence-editor-tracks] div[style*="transform: translate3d(calc("],
+    div:has(> div > button[title] + span):has(> div > button[title] + button[title] + button[title]) > span {
+      color: var(--accent-action, var(--primary));
+    }
+  `
+
+  const apply = () => {
+    const shadow = container.querySelector('#theatrejs-studio-root')?.shadowRoot
+    if (shadow && style.parentNode !== shadow) shadow.append(style)
+  }
+  const observer = new MutationObserver(apply)
+  observer.observe(container, { childList: true })
+  apply()
+
+  return () => {
+    observer.disconnect()
+    style.remove()
+  }
+}

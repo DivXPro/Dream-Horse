@@ -292,7 +292,7 @@ export function SetsView() {
               onValueChange={setScopeFilter}
             />
           )}
-          <Button size="sm" className="h-8 px-4" onClick={createSet}>
+          <Button size="sm" variant="accent" className="h-8 px-4" onClick={createSet}>
             <Plus data-icon="inline-start" />
             {t('entity.drawer.newTitle.set')}
           </Button>
