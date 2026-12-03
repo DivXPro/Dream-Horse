@@ -1,5 +1,5 @@
 import type { FileUIPart, TextUIPart, UIMessage } from 'ai'
-import { decodeUtf8Attachment, hasNativeFileSignature, supportsNativeFile } from './content.js'
+import { decodeUtf8Attachment, hasNativeFileSignature, isTextAttachment, supportsNativeFile } from './content.js'
 import { attachmentIdFromUrl } from './references.js'
 import type { AgentApi } from '../tools/api.js'
 import { AgentAttachmentError, type AgentAttachmentLimits, type AttachmentScope } from './types.js'
@@ -7,29 +7,28 @@ import { AgentAttachmentError, type AgentAttachmentLimits, type AttachmentScope 
 type PromptAttachment = { id: string; originalName: string; mimeType: string; sizeBytes: number }
 
 export type ResolveAgentAttachmentMessagesOptions = {
-  agentApi: Pick<AgentApi, 'readAttachmentContent'>
+  agentApi: Pick<AgentApi, 'listAttachments' | 'readAttachmentContent'>
   scope: Pick<AttachmentScope, 'dramaId' | 'sessionId'>
   limits: Pick<AgentAttachmentLimits, 'maxPerMessage' | 'textInlineMaxBytes'>
   /** Provider-declared native file media types; empty = text/metadata only. */
   nativeFileMediaTypes: string[]
+  /** When set, previous messages contribute attachment metadata only. */
+  currentMessageId?: string
   onChunkedAttachment?: (messageId: string, attachmentId: string) => void
 }
 
 /**
  * Resolves persisted attachment references into model-ready parts. The input
  * messages are never mutated — the client transcript keeps its lightweight
- * file URLs. URLs are matched by pathname against this scope's attachment
- * endpoint and bytes are requested by ID through AgentApi. File parts are
- * enforced on every role: an attachment
- * URL quoted on an assistant/system message resolves exactly like a user
- * message's, and anything that is not this session's attachment endpoint is
- * rejected rather than passed through to the model as a URL.
+ * file URLs. File references on every role must point to an attachment
+ * in this session. AgentApi supplies the content or metadata by ID.
  */
 export async function resolveAgentAttachmentMessages(
   messages: UIMessage[],
   opts: ResolveAgentAttachmentMessagesOptions,
 ): Promise<UIMessage[]> {
   const resolved: UIMessage[] = []
+  let historyAttachments: Map<string, PromptAttachment> | undefined
   for (const message of messages) {
     const fileCount = message.parts.reduce((count, part) => count + (part.type === 'file' ? 1 : 0), 0)
     if (fileCount === 0) {
@@ -41,28 +40,48 @@ export async function resolveAgentAttachmentMessages(
     }
     const parts: UIMessage['parts'] = []
     for (const part of message.parts) {
-      if (part.type !== 'file') parts.push(part)
-      else parts.push(...await resolveFilePart(part, message.id, opts))
+      if (part.type !== 'file') {
+        parts.push(part)
+        continue
+      }
+      const id = attachmentId(part.url, opts.scope)
+      if (opts.currentMessageId === undefined || message.id === opts.currentMessageId) {
+        parts.push(...await resolveFilePart(part, id, message.id, opts))
+        continue
+      }
+      if (!historyAttachments) {
+        const result = await opts.agentApi.listAttachments(opts.scope.sessionId)
+        if (!result.ok) throw new AgentAttachmentError(result.status, result.code ?? 'ATTACHMENT_READ_FAILED', result.message)
+        historyAttachments = new Map(result.value.map((attachment) => [attachment.id, attachment]))
+      }
+      const attachment = historyAttachments.get(id)
+      if (!attachment) throw new AgentAttachmentError(404, 'ATTACHMENT_NOT_FOUND', 'attachment not found')
+      parts.push(metadataTextPart(attachment, attachment.mimeType === 'application/pdf' || isTextAttachment(attachment)))
     }
     resolved.push({ ...message, parts })
   }
   return resolved
 }
 
-async function resolveFilePart(
-  part: FileUIPart,
-  messageId: string,
-  opts: ResolveAgentAttachmentMessagesOptions,
-): Promise<(TextUIPart | FileUIPart)[]> {
+function attachmentId(url: string, scope: ResolveAgentAttachmentMessagesOptions['scope']): string {
   let id: string | null
   try {
-    id = attachmentIdFromUrl(part.url, opts.scope)
+    id = attachmentIdFromUrl(url, scope)
   } catch {
     throw new AgentAttachmentError(400, 'INVALID_ATTACHMENT_URL', 'invalid attachment URL in message')
   }
   if (id === null) {
     throw new AgentAttachmentError(400, 'INVALID_ATTACHMENT_URL', 'attachment URL does not point at this session')
   }
+  return id
+}
+
+async function resolveFilePart(
+  part: FileUIPart,
+  id: string,
+  messageId: string,
+  opts: ResolveAgentAttachmentMessagesOptions,
+): Promise<(TextUIPart | FileUIPart)[]> {
   const result = await opts.agentApi.readAttachmentContent(opts.scope.sessionId, id)
   if (!result.ok) throw new AgentAttachmentError(result.status, result.code ?? 'ATTACHMENT_READ_FAILED', result.message)
   const { data, originalName, mimeType } = result.value

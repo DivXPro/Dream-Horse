@@ -2,9 +2,12 @@ import { simulateReadableStream } from 'ai'
 import type { UIMessage, UIMessageChunk } from 'ai'
 import { appendBlocks, createDramaSession, createEpisode, createMemoryEntityDictionary, createScene, restoreDrama, snapshotRowFromSession } from '@dreamloom/script-core'
 import type { CameraAgentCapability, CameraAgentCommand, ScriptTaskPart, ScriptTaskToolPart, UpdateRow } from '@dreamloom/script-core'
+import { createCanvas } from '@napi-rs/canvas'
 import { MockLanguageModelV3 } from 'ai/test'
+import { imageSize } from 'image-size'
 import { expect, test, vi } from 'vitest'
 import { createAgentRuntime, createHttpAgentApi } from '../src/index.js'
+import { attachmentPath } from '../src/agent/attachments/references.js'
 import { createOpenAILlmProvider } from '../src/agent/llm/openai.js'
 import { createCameraPreviewTurn } from '../src/agent/tools/camera-preview.js'
 
@@ -258,7 +261,7 @@ test('a budget continuation keeps the previous task budget and asks the model to
   expect(chunks).toContainEqual({ type: 'data-agent-budget', data: { task: 'storyboard', usedSteps: 1, maxSteps: 1 } })
 })
 
-test('camera preview frames reach the vision model and only timestamps reach chat history', async () => {
+test('only the last camera preview frame reaches the vision model and only timestamps reach chat history', async () => {
   const scope = { dramaId: 'drama-1', userId: 'user-1', sessionId: 'session-1' }
   const message = { id: 'user-preview', role: 'user', parts: [{ type: 'text', text: '看看角色的动作' }] } as const
   const sessions = { getMessages: vi.fn(async () => [] as UIMessage[]), putMessages: vi.fn(async () => true) }
@@ -287,10 +290,11 @@ test('camera preview frames reach the vision model and only timestamps reach cha
           { type: 'finish', finishReason: { unified: 'tool-calls', raw: 'tool_calls' }, usage },
         ] }) }
       }
-      expect(imageParts).toHaveLength(2)
+      expect(imageParts).toHaveLength(1)
       expect(JSON.stringify(prompt)).toContain('700 ms')
+      expect(JSON.stringify(prompt)).not.toContain('200 ms')
       return { stream: simulateReadableStream({ chunks: [
-        { type: 'text-start', id: 'text' }, { type: 'text-delta', id: 'text', delta: '看到了两个动作画面。' },
+        { type: 'text-start', id: 'text' }, { type: 'text-delta', id: 'text', delta: '已查看动作画面。' },
         { type: 'text-end', id: 'text' }, { type: 'finish', finishReason: { unified: 'stop', raw: 'stop' }, usage },
       ] }) }
     },
@@ -320,6 +324,75 @@ test('camera preview frames reach the vision model and only timestamps reach cha
   expect(sessions.putMessages).toHaveBeenCalledTimes(1)
   expect(JSON.stringify(sessions.putMessages.mock.calls)).not.toMatch(/base64|"frames"|"data"/)
   expect(JSON.stringify(chunks)).not.toContain(png)
+})
+
+test('model steps receive metadata for earlier attachments and native images for the current message', async () => {
+  const scope = { dramaId: 'drama-1', userId: 'user-1', sessionId: 'session-1' }
+  const origin = new URL('http://application.example')
+  const upload = (messageId: string, attachmentId: string): UIMessage => ({
+    id: messageId, role: 'user', parts: [{
+      type: 'file', mediaType: 'image/png', url: new URL(attachmentPath(scope, attachmentId), origin).href,
+    }],
+  })
+  const previous = upload('previous-user', 'historical-image')
+  const message = upload('user-message', 'current-image')
+  const sessions = {
+    getMessages: async (): Promise<UIMessage[]> => [
+      previous, { id: 'previous-assistant', role: 'assistant', parts: [{ type: 'text', text: 'I reviewed the reference.' }] },
+    ],
+    putMessages: vi.fn(async (_drama: string, _user: string, _session: string, _messages: UIMessage[]) => true),
+  }
+  const bytes = Buffer.from(png, 'base64')
+  const readFiles: string[] = []
+  const agentApi = createHttpAgentApi(scope.dramaId, origin, async (input) => {
+    const path = new URL(String(input)).pathname
+    if (path.endsWith('/attachments')) {
+      return Response.json({ attachments: [
+        { id: 'historical-image', originalName: 'previous.png', mimeType: 'image/png', sizeBytes: bytes.byteLength, createdAt: 0 },
+      ] })
+    }
+    if (path.endsWith('/content')) {
+      readFiles.push(path)
+      return new Response(bytes, { headers: { 'content-type': 'image/png' } })
+    }
+    return Response.json({ preferences: [] })
+  })
+  const usage = {
+    inputTokens: { total: 1, noCache: undefined, cacheRead: undefined, cacheWrite: undefined },
+    outputTokens: { total: 1, text: undefined, reasoning: undefined },
+  }
+  const model = new MockLanguageModelV3({
+    doStream: [
+      { stream: simulateReadableStream({ chunks: [
+        { type: 'tool-call', toolCallId: 'list', toolName: 'list_assets', input: '{}' },
+        { type: 'finish', finishReason: { unified: 'tool-calls', raw: 'tool_calls' }, usage },
+      ] }) },
+      { stream: simulateReadableStream({ chunks: [
+        { type: 'text-start', id: 'text' }, { type: 'text-delta', id: 'text', delta: 'Reviewed the new reference.' },
+        { type: 'text-end', id: 'text' }, { type: 'finish', finishReason: { unified: 'stop', raw: 'stop' }, usage },
+      ] }) },
+    ],
+  })
+  const runtime = createAgentRuntime({ providers: () => ({ providers: new Map() }) })
+  await runtime.runChat({
+    scope, sessions, message, agentApi, locale: 'en', listAssets: async () => [],
+    modelProvider: {
+      id: 'mock', capabilities: { models: ['mock'], toolCalling: true, nativeFileMediaTypes: ['image/png'] }, model: () => model,
+    },
+  }, (stream) => stream.pipeTo(new WritableStream<UIMessageChunk>()))
+
+  expect(model.doStreamCalls).toHaveLength(2)
+  for (const { prompt } of model.doStreamCalls) {
+    const parts = prompt.flatMap((entry) => entry.role === 'user' ? entry.content : [])
+    expect(parts.filter((part) => part.type === 'file')).toHaveLength(1)
+    expect(parts).toContainEqual({
+      type: 'text',
+      text: expect.stringContaining('附件ID: historical-image\n文件名: previous.png\nMIME: image/png'),
+    })
+  }
+  expect(readFiles).toEqual([attachmentPath(scope, 'current-image')])
+  expect(sessions.putMessages.mock.lastCall?.[3][0]).toEqual(previous)
+  expect(sessions.putMessages.mock.lastCall?.[3][2]).toEqual(message)
 })
 
 test('asset images reach the vision model and only metadata reaches chat history', async () => {
@@ -420,28 +493,58 @@ test('read_asset_image is not offered to a text-only model', async () => {
   expect(toolNames).not.toContain('read_asset_image')
 })
 
-test('keeps capturing after eight frames and sends the newest eight to the model', async () => {
+test('replaces the previous preview with the latest requested frame', async () => {
   const capture = vi.fn(async (command: CameraAgentCommand) => {
     if (command.type !== 'previewFrames') throw new Error('Unexpected camera command')
     return { type: 'previewFrames', sceneId: command.sceneId, cameraId: 'camera:Main', frames: (command.timesMs ?? [0]).map(previewFrame) } as const
   })
-  const turn = createCameraPreviewTurn(capture, 'zh-CN')
+  const turn = createCameraPreviewTurn(capture, 'zh-CN')!
   const preview = (timesMs: number[], toolCallId: string) => turn.tool.execute!(
     { sceneId: 'stage-1', timesMs }, { toolCallId, messages: [], context: {} },
   )
 
   await preview([0, 100, 200, 300], 'first')
   await preview([400, 500, 600, 700], 'second')
-  await expect(preview([800], 'after-eight')).resolves.toEqual({
-    sceneId: 'stage-1', cameraId: 'camera:Main', timesMs: [800],
+  await expect(preview([50], 'earlier-time')).resolves.toEqual({
+    sceneId: 'stage-1', cameraId: 'camera:Main', timesMs: [50],
   })
   expect(capture).toHaveBeenCalledTimes(3)
-  const content = turn.modelMessage()?.content
-  expect(content).toHaveLength(16)
-  expect(Array.isArray(content) && content.flatMap((part) => part.type === 'text' ? [part.text.split(', ').at(-1)] : []))
-    .toEqual([100, 200, 300, 400, 500, 600, 700, 800].map((timeMs) => `${timeMs} ms`))
+  expect(turn.modelMessage()?.content).toEqual([
+    { type: 'text', text: 'Camera Studio — stage-1, camera:Main, 50 ms' },
+    { type: 'file', mediaType: 'image/png', data: new Uint8Array(previewFrame(50).data) },
+  ])
   turn.clear()
   expect(turn.modelMessage()).toBeUndefined()
+})
+
+test('encodes a detailed 3D preview as a smaller 640×360 JPEG for a compatible model', async () => {
+  const canvas = createCanvas(768, 432)
+  const context = canvas.getContext('2d')
+  const texture = context.createImageData(768, 432)
+  let sample = 1
+  for (let offset = 0; offset < texture.data.length; offset += 4) {
+    sample = Math.imul(sample, 1_664_525) + 1_013_904_223
+    texture.data[offset] = sample >>> 24
+    texture.data[offset + 1] = (sample >>> 16) & 255
+    texture.data[offset + 2] = (sample >>> 8) & 255
+    texture.data[offset + 3] = 255
+  }
+  context.putImageData(texture, 0, 0)
+  const data = Uint8Array.from(await canvas.encode('png')).buffer
+  const turn = createCameraPreviewTurn(async ({ sceneId }) => ({
+    type: 'previewFrames', sceneId: sceneId!, cameraId: 'camera:Main', frames: [{ timeMs: 0, data }],
+  }), 'zh-CN', ['image/png', 'image/jpeg'])!
+
+  await expect(turn.tool.execute!(
+    { sceneId: 'stage-1' }, { toolCallId: 'latest', messages: [], context: {} },
+  )).resolves.toEqual({ sceneId: 'stage-1', cameraId: 'camera:Main', timesMs: [0] })
+  const content = turn.modelMessage()?.content
+  const image = Array.isArray(content) ? content.find((part) => part.type === 'file') : undefined
+  expect(image?.mediaType).toBe('image/jpeg')
+  expect(image?.data).toBeInstanceOf(Uint8Array)
+  const encoded = image!.data as Uint8Array
+  expect(imageSize(encoded)).toMatchObject({ type: 'jpg', width: 640, height: 360 })
+  expect(encoded.byteLength).toBeLessThan(data.byteLength / 2)
 })
 
 test('runs and commits a chat without a system server', async () => {
@@ -662,11 +765,13 @@ test.each([
     putMessages: vi.fn(async (_drama: string, _user: string, _session: string, _messages: UIMessage[]) => true),
   }
   let attempts = 0
+  let firstSignal: AbortSignal | undefined
   let manuallyResuming = false
   const model = new MockLanguageModelV3({
     doStream: async ({ abortSignal }) => {
       markStarted()
       attempts++
+      firstSignal ??= abortSignal
       if (manuallyResuming || (recovers && attempts === 2)) {
         return { stream: simulateReadableStream({ initialDelayInMs: null, chunkDelayInMs: null, chunks: [
           { type: 'text-start', id: 'answer' },
@@ -686,6 +791,7 @@ test.each([
       return {
         stream: new ReadableStream({
           start(output) {
+            output.enqueue({ type: 'response-metadata', id: 'reply' })
             if (waitingFor === 'partial output') {
               output.enqueue({ type: 'text-start', id: 'partial' })
               output.enqueue({ type: 'text-delta', id: 'partial', delta: 'Discarded attempt.' })
@@ -720,7 +826,12 @@ test.each([
   const turn = runtime.runChat(input, consume)
   try {
     await Promise.race([started, turn])
-    await vi.advanceTimersByTimeAsync(750_001)
+    const timeoutMs = waitingFor === 'partial output' ? 60_000 : 90_000
+    await vi.advanceTimersByTimeAsync(timeoutMs - 1)
+    expect(firstSignal?.aborted).toBe(false)
+    await vi.advanceTimersByTimeAsync(1)
+    expect(firstSignal?.aborted).toBe(true)
+    await vi.advanceTimersByTimeAsync((timeoutMs + 10_000) * 10)
     expect(attempts).toBe(recovers ? 2 : 11)
     await turn
     if (recovers) {

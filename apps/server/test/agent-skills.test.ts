@@ -242,7 +242,7 @@ describe('load_agent_skill', () => {
     const realDir = defaultAgentSkillsDir()
     const skillId = 'camera-studio-production'
     const references = {
-      'references/scene-layout.md': [],
+      'references/scene-layout.md': ['室内搭建顺序', '形状不符', '方形门', '弧形的门', '基础几何体'],
       'references/animation-review.md': [],
       'references/model-library.md': ['glTF', '.bin', 'FBX', 'assets.saveModel'],
       'references/editor-workflows.md': ['动画片段', '路径片段', 'Fullbody IK'],

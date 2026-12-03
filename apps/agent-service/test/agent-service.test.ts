@@ -231,7 +231,7 @@ test('keeps the remote chat stream open until ten model timeout retries are exha
       payload: { sessionId: session.id, messages: [user] },
     })
     await Promise.race([started, response])
-    await vi.advanceTimersByTimeAsync(750_000)
+    await vi.advanceTimersByTimeAsync(18 * 60_000)
     expect(stalledModel).toHaveBeenCalledTimes(11)
     expect((await response).body).toContain('"errorText":"AGENT_MODEL_TIMEOUT"')
     const { messages } = (await system.inject({

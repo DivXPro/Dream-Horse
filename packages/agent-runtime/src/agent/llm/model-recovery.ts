@@ -105,7 +105,7 @@ function hasOutput(part: ModelPart): boolean {
   }
 }
 
-export function withModelResponseRecovery(model: LanguageModel, idleMs: number): LanguageModel {
+export function withModelResponseRecovery(model: LanguageModel, idleMs: number, firstOutputMs = idleMs): LanguageModel {
   let backoffMs = 0
   let providerDelayMs = 0
   return wrapLanguageModel({
@@ -118,9 +118,9 @@ export function withModelResponseRecovery(model: LanguageModel, idleMs: number):
         const signal = parent ? AbortSignal.any([parent, controller.signal]) : controller.signal
         let timer: ReturnType<typeof setTimeout> | undefined
         let reader: ReadableStreamDefaultReader<ModelPart> | undefined
-        const refresh = () => {
+        const refresh = (timeoutMs: number) => {
           clearTimeout(timer)
-          timer = setTimeout(() => controller.abort(timeout), idleMs)
+          timer = setTimeout(() => controller.abort(timeout), timeoutMs)
         }
         const cleanup = (reason?: unknown) => {
           clearTimeout(timer)
@@ -144,7 +144,7 @@ export function withModelResponseRecovery(model: LanguageModel, idleMs: number):
           const retryDelayMs = Math.max(backoffMs, providerDelayMs)
           if (retryDelayMs) await waitForRetry(retryDelayMs, signal)
           signal.throwIfAborted()
-          refresh()
+          refresh(firstOutputMs)
           const pending = Promise.resolve(model.doStream({ ...params, abortSignal: signal }))
           void pending.then(({ stream }) => {
             if (signal.aborted) void stream.cancel(signal.reason).catch(() => {})
@@ -174,7 +174,7 @@ export function withModelResponseRecovery(model: LanguageModel, idleMs: number):
                       output.close()
                       return
                     }
-                    if (hasOutput(part.value)) refresh()
+                    if (hasOutput(part.value)) refresh(idleMs)
                     if (pendingToolParts.length || part.value.type.startsWith('tool-')) {
                       pendingToolParts.push(part.value)
                       continue

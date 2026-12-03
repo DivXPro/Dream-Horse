@@ -3,6 +3,7 @@
 import type { CameraStudioApi } from '@dreamerbird/camera-studio'
 import { expect, test, vi } from 'vitest'
 import { runCameraAgentCommand, sequenceCameraAgentCommands, type CameraAgentView } from './cameraAgent.js'
+import { renderCameraPreviewFrames } from './cameraPreviewRenderer.js'
 import type { CameraAgentRequest } from '../../../desktop/src/camera-protocol.js'
 
 const scene = { dramaId: 'drama-a', sceneId: 'scene-a', name: 'The station' }
@@ -155,6 +156,25 @@ test('preview samples a formal camera without ever switching the visible camera'
   expect(setActive).not.toHaveBeenCalled()
   expect(getView).not.toHaveBeenCalled()
   expect(saveExport).not.toHaveBeenCalled()
+})
+
+test('the Agent requests a 640×360 render from the stage preview exporter', async () => {
+  const captureFrame = vi.fn(async () => ({ jobId: 'preview' }))
+  const blob = new Blob(['preview'], { type: 'image/png' })
+  const api = {
+    exports: { captureFrame },
+    jobs: {
+      get: async () => ({
+        state: 'succeeded', result: { blob, mimeType: blob.type, timeMs: 250 },
+      }),
+    },
+  } as unknown as CameraStudioApi
+
+  await expect(renderCameraPreviewFrames({ api }, { key: 'Shot' }, [250], new AbortController().signal))
+    .resolves.toEqual([{ timeMs: 250, data: await blob.arrayBuffer() }])
+  expect(captureFrame).toHaveBeenCalledExactlyOnceWith({
+    camera: { key: 'Shot' }, timeMs: 250, output: { width: 640, height: 360 },
+  })
 })
 
 test('a private preview viewpoint is reused in the turn without creating a scene camera', async () => {

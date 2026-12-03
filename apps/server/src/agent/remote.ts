@@ -16,6 +16,8 @@ import { createDelegatedFetch, parseAgentOrigin } from '@dreamloom/agent-runtime
 import type { agentProviderCatalog } from '@dreamloom/agent-runtime/http'
 import type { Tenant } from '../tenancy.js'
 
+const CHAT_DELEGATION_TTL_MS = 20 * 60_000
+
 export type RemoteAgentOptions = {
   origin: URL | (() => URL | undefined | Promise<URL | undefined>)
   privateKey: KeyObject
@@ -72,14 +74,17 @@ export function createRemoteAgent(options: RemoteAgentOptions) {
     try {
       const target = typeof origin === 'function' ? await origin() : fixedOrigin
       if (!target || (useSystemProviders && target.hostname !== '127.0.0.1')) throw unavailable()
-      const timeout = AbortSignal.timeout(purpose === 'chat' ? AGENT_DELEGATION_TTL_MS : 30_000)
+      const ttl = purpose === 'chat' ? CHAT_DELEGATION_TTL_MS : AGENT_DELEGATION_TTL_MS
+      const issuedAt = Date.now()
+      const expiresAt = issuedAt + ttl
+      const timeout = AbortSignal.timeout(purpose === 'chat' ? ttl : 30_000)
       const requestSignal = signal ? AbortSignal.any([signal, timeout]) : timeout
       requestSignal.throwIfAborted()
-      const authorizedFetch = createDelegatedFetch(target, sign(purpose, scope), requestSignal)
+      const authorizedFetch = createDelegatedFetch(target, sign(purpose, scope, issuedAt, expiresAt), requestSignal)
       const headers = new Headers(input?.headers)
       if (input) {
         headers.set('content-type', 'application/json')
-        headers.set(AGENT_API_DELEGATION_HEADER, sign(purpose === 'mcp' ? 'mcp-app-api' : 'app-api', scope))
+        headers.set(AGENT_API_DELEGATION_HEADER, sign(purpose === 'mcp' ? 'mcp-app-api' : 'app-api', scope, issuedAt, expiresAt))
       }
       return await authorizedFetch(new URL(`/internal/agent/${purpose}`, target), input ? {
         method: 'POST',

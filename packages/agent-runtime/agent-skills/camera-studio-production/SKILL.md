@@ -2,7 +2,7 @@
 name: camera-studio-production
 description: 当任务涉及梦马 3D 摄影棚的布景、模型导入与选择、姿势、人物走位、动画片段、路径轨、机位取景、漫画模式、中间帧截图，或摄影棚与制片胶片的挂接和素材回存时使用。
 metadata:
-  version: '1.4.0'
+  version: '1.5.0'
 ---
 
 # 3D 摄影棚

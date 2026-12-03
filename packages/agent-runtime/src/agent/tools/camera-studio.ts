@@ -41,8 +41,8 @@ const DESCRIPTIONS = {
     en: 'Choose a scene camera for Agent previews and exports this turn. Use the sceneId and objectId returned by inspect_camera_studio.',
   },
   previewFrames: {
-    'zh-CN': '查看摄影棚的临时渲染帧。传入 cameraId 查看正式机位，或用 view 的 position、target 和可选 fov（度）调整 Agent 临时摄像头。两项均省略时使用本轮所选机位或临时摄像头。传入最多四个递增的毫秒时间点，省略 timesMs 时使用 Agent 播放头。图片只交给本轮视觉模型。',
-    en: 'View temporary Camera Studio renders. Pass cameraId for a scene camera, or set position, target, and optional fov in degrees through view for the private Agent camera. With neither, use the turn’s selected scene camera or private camera. Pass up to four increasing times in milliseconds, or omit timesMs to sample the Agent playhead. Images are sent to the vision model for this turn.',
+    'zh-CN': '查看摄影棚的临时渲染帧。传入 cameraId 查看正式机位，或用 view 的 position、target 和可选 fov（度）调整 Agent 临时摄像头。两项均省略时使用本轮所选机位或临时摄像头。timesMs 使用毫秒，省略时查看 Agent 播放头。视觉上下文只保留最近一帧，检查多个时间点时逐帧取图并记录观察。',
+    en: 'View a temporary Camera Studio render. Pass cameraId for a scene camera, or set position, target, and optional fov in degrees through view for the private Agent camera. With neither, use the turn’s selected scene camera or private camera. Set timesMs in milliseconds or omit it to sample the Agent playhead. Only the latest image remains in the model context. Capture and review one frame at a time when checking several times.',
   },
   exportStill: {
     'zh-CN': '从已打开的摄影棚场景导出静帧。传入打开摄影棚时确认的 rollId 可以直接回存到这卷胶片，省略 rollId 则打开桌面保存对话框。省略 cameraId 时使用当前机位。',
@@ -113,11 +113,11 @@ export function cameraStudioDirective(locale: AgentLocale, previewAvailable: boo
     en: 'This turn is connected to the open 3D stage in the current browser tab. Load the camera-studio-production skill, inspect the scene, and make dependent edits sequentially using the last receipt revision. Use the desktop app for roll attachments and exports.',
   } : STUDIO_DIRECTIVE
   const visualReview = previewAvailable ? {
-    'zh-CN': '需要核对布景、构图或动画时，调用 preview_camera_studio_frames 获取渲染帧。用 view 设置 Agent 临时摄像头的位置和朝向。同一轮可调整视角后重新取帧。图片只在本轮模型上下文中可见。',
-    en: 'Call preview_camera_studio_frames to review the set, composition, or animation. Set view to position and aim the private Agent camera. Adjust the view and capture again as needed. Images are available only within this model turn.',
+    'zh-CN': '需要核对布景、构图或动画时，调用 preview_camera_studio_frames 获取渲染帧。用 view 设置 Agent 临时摄像头的位置和朝向。本轮模型上下文只保留最近一帧，先记录当前观察，再换视角取帧。',
+    en: 'Call preview_camera_studio_frames to review the set, composition, or animation. Set view to position and aim the private Agent camera. Only the latest frame remains in this turn’s model context. Record observations before capturing another view.',
   } : {
-    'zh-CN': '当前模型未声明支持 PNG 图片输入，因此本轮没有视觉预览工具。需要直接看渲染画面时，说明需要使用支持图片输入的模型。',
-    en: 'The current model does not declare PNG input support and has no visual preview tool. Explain that direct visual review requires an image-capable model when relevant.',
+    'zh-CN': '当前模型没有可用的预览图片格式。需要直接看渲染画面时，说明需要使用支持图片预览的模型。',
+    en: 'The current model has no supported preview image format. Explain that direct visual review requires a model that accepts preview images when relevant.',
   }
   return `${pick(studio, locale)}\n${pick(visualReview, locale)}`
 }

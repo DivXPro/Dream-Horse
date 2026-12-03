@@ -1,5 +1,5 @@
 import { CameraAgentError, cameraPreviewLimits } from '@dreamloom/script-core'
-import type { CameraPreviewView } from '@dreamloom/script-core/camera-agent'
+import { cameraPreviewCaptureSize, type CameraPreviewView } from '@dreamloom/script-core/camera-agent'
 import type { CameraStudioDesktop, StillExportResult } from '@dreamerbird/camera-studio'
 import { assertCameraAgentActive, waitForCameraJob } from './desktopCamera.js'
 
@@ -13,7 +13,7 @@ export async function renderCameraPreviewFrames(
 ) {
   const api = editor.api
   if (!api) throw new CameraAgentError('PREVIEW_UNAVAILABLE')
-  const { width, height, bytesPerFrame } = cameraPreviewLimits
+  const { bytesPerFrame } = cameraPreviewLimits
   let reference: { key: string } | { taskId: string }
   if ('key' in camera) {
     reference = camera
@@ -25,7 +25,7 @@ export async function renderCameraPreviewFrames(
     const frames = []
     for (const timeMs of timesMs) {
       assertCameraAgentActive(signal)
-      const { jobId } = await api.exports.captureFrame({ camera: reference, timeMs, output: { width, height } })
+      const { jobId } = await api.exports.captureFrame({ camera: reference, timeMs, output: cameraPreviewCaptureSize })
       const frame = await waitForCameraJob(editor, api, jobId, signal) as StillExportResult | undefined
       if (frame?.mimeType !== 'image/png' || frame.blob.size > bytesPerFrame) {
         throw new CameraAgentError('PREVIEW_UNAVAILABLE')

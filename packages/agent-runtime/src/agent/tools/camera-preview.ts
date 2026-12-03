@@ -1,24 +1,55 @@
 import { cameraAgentInputs, CameraAgentError, parseCameraAgentResult, type CameraAgentCommand, type CameraAgentExecutor } from '@dreamloom/script-core'
+import { cameraPreviewCaptureSize } from '@dreamloom/script-core/camera-agent'
 import { tool, type Tool, type UserModelMessage } from 'ai'
 import type { AgentLocale } from '../../i18n/locale.js'
 import { cameraStudioErrorResult, cameraStudioPreviewDescription } from './camera-studio.js'
 import type { AgentToolMetadata } from './metadata.js'
 
-const previewContextFrames = 8
 type PreviewInput = Omit<Extract<CameraAgentCommand, { type: 'previewFrames' }>, 'type'>
+type PreviewEncoding = 'jpeg' | 'webp'
 
-export function createCameraPreviewTurn(execute: CameraAgentExecutor, locale: AgentLocale): {
+async function previewImage(data: ArrayBuffer, encoding: PreviewEncoding | undefined, acceptsPng: boolean) {
+  if (encoding) {
+    try {
+      const { createCanvas, loadImage } = await import('@napi-rs/canvas')
+      const image = await loadImage(Buffer.from(data))
+      const scale = Math.min(1, cameraPreviewCaptureSize.width / image.width, cameraPreviewCaptureSize.height / image.height)
+      const canvas = createCanvas(Math.max(1, Math.round(image.width * scale)), Math.max(1, Math.round(image.height * scale)))
+      canvas.getContext('2d').drawImage(image, 0, 0, canvas.width, canvas.height)
+      const compressed = await canvas.encode(encoding, 72)
+      if (!acceptsPng || compressed.byteLength < data.byteLength) {
+        return { type: 'file' as const, mediaType: `image/${encoding}`, data: new Uint8Array(compressed) }
+      }
+    } catch {
+      if (!acceptsPng) throw new CameraAgentError('PREVIEW_UNAVAILABLE')
+    }
+  }
+  return { type: 'file' as const, mediaType: 'image/png', data: new Uint8Array(data) }
+}
+
+export function createCameraPreviewTurn(
+  execute: CameraAgentExecutor,
+  locale: AgentLocale,
+  supportedMediaTypes: readonly string[] = ['image/png'],
+): {
   tool: Tool<PreviewInput>
   readonly hasFrames: boolean
   modelMessage(): UserModelMessage | undefined
   clear(): void
-} {
-  const previews: Exclude<UserModelMessage['content'], string>[] = []
+} | undefined {
+  const acceptsPng = supportedMediaTypes.includes('image/png')
+  const encoding = supportedMediaTypes.includes('image/jpeg') ? 'jpeg'
+    : supportedMediaTypes.includes('image/webp') ? 'webp' : undefined
+  if (!acceptsPng && !encoding) return undefined
+
+  let sequence = 0
+  let latest: { sequence: number; message?: UserModelMessage } = { sequence }
   const preview = tool({
     description: cameraStudioPreviewDescription(locale),
     inputSchema: cameraAgentInputs.previewFrames,
     metadata: { impact: 'read', resource: 'camera-studio' } satisfies AgentToolMetadata,
     async execute(input, { abortSignal }) {
+      const captureSequence = ++sequence
       const count = input.timesMs?.length ?? 1
       try {
         const result = parseCameraAgentResult(await execute({ type: 'previewFrames', ...input }, abortSignal))
@@ -29,11 +60,18 @@ export function createCameraPreviewTurn(execute: CameraAgentExecutor, locale: Ag
           throw new CameraAgentError('COMMAND_FAILED')
         }
 
-        previews.push(...result.frames.map(({ timeMs, data }): Exclude<UserModelMessage['content'], string> => [
-          { type: 'text', text: `Camera Studio — ${result.sceneId}, ${result.cameraId ?? 'Agent camera'}, ${timeMs} ms` },
-          { type: 'file', mediaType: 'image/png', data: new Uint8Array(data) },
-        ]))
-        previews.splice(0, Math.max(0, previews.length - previewContextFrames))
+        const { timeMs, data } = result.frames.at(-1)!
+        const image = await previewImage(data, encoding, acceptsPng)
+        if (abortSignal?.aborted) throw new CameraAgentError('ABORTED')
+        if (captureSequence > latest.sequence) {
+          latest = {
+            sequence: captureSequence,
+            message: { role: 'user', content: [
+              { type: 'text', text: `Camera Studio — ${result.sceneId}, ${result.cameraId ?? 'Agent camera'}, ${timeMs} ms` },
+              image,
+            ] },
+          }
+        }
         return { sceneId: result.sceneId, cameraId: result.cameraId, timesMs: result.frames.map(({ timeMs }) => timeMs) }
       } catch (error) {
         return cameraStudioErrorResult(error, locale)
@@ -42,12 +80,8 @@ export function createCameraPreviewTurn(execute: CameraAgentExecutor, locale: Ag
   })
   return {
     tool: preview,
-    get hasFrames() { return previews.length > 0 },
-    modelMessage(): UserModelMessage | undefined {
-      if (previews.length === 0) return undefined
-      // Providers handle images in user content. JSON tool receipts remain safe to persist.
-      return { role: 'user', content: previews.flat() }
-    },
-    clear() { previews.length = 0 },
+    get hasFrames() { return latest.message !== undefined },
+    modelMessage() { return latest.message },
+    clear() { latest = { sequence } },
   }
 }

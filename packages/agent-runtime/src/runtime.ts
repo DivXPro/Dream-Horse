@@ -111,7 +111,8 @@ export function selectAgentModel(config: AgentLlmEnvConfig, selection?: AgentMod
 }
 
 const invalidMessage = (message: string) => new AgentRequestError(400, 'INVALID_BODY', message)
-const MODEL_RESPONSE_TIMEOUT_MS = 60_000
+const MODEL_FIRST_OUTPUT_TIMEOUT_MS = 90_000
+const MODEL_OUTPUT_IDLE_TIMEOUT_MS = 60_000
 const MODEL_RESPONSE_RETRIES = 10
 const TRANSCRIPT_SAVE_ERROR = { type: 'error', errorText: 'AGENT_TRANSCRIPT_SAVE_FAILED' } as const
 
@@ -256,6 +257,7 @@ export function createAgentRuntime(options: AgentRuntimeOptions) {
             textInlineMaxBytes: options.attachmentLimits?.textInlineMaxBytes ?? 32 * 1024,
           },
           nativeFileMediaTypes,
+          currentMessageId: requestMessage.id,
           ...(ocr && {
             onChunkedAttachment: (messageId, attachmentId) => {
               if (messageId === userMessage.id) attachedSourceIds.push(attachmentId)
@@ -277,8 +279,7 @@ export function createAgentRuntime(options: AgentRuntimeOptions) {
 
       const agentMessageId = resumedResponse?.id ?? createId('message')
       const instruction = requestMessage.parts.flatMap((part) => part.type === 'text' ? [part.text] : []).join('\n').trim()
-      const cameraPreview = cameraStudio && nativeFileMediaTypes.includes('image/png')
-        ? createCameraPreviewTurn(cameraStudio, locale) : undefined
+      const cameraPreview = cameraStudio && createCameraPreviewTurn(cameraStudio, locale, nativeFileMediaTypes)
       const imageMediaTypes = nativeFileMediaTypes.filter((type) => type.startsWith('image/'))
       const assetImage = imageMediaTypes.length > 0
         ? createAssetImageTurn(agentApi, locale, {
@@ -342,7 +343,7 @@ export function createAgentRuntime(options: AgentRuntimeOptions) {
           })
         : []
       const result = streamText({
-        model: withModelResponseRecovery(provider.model(modelId, scope), MODEL_RESPONSE_TIMEOUT_MS),
+        model: withModelResponseRecovery(provider.model(modelId, scope), MODEL_OUTPUT_IDLE_TIMEOUT_MS, MODEL_FIRST_OUTPUT_TIMEOUT_MS),
         ...(provider.providerOptions ? { providerOptions: provider.providerOptions } : {}),
         system: [
           buildAgentSystemPrompt(skillsDir, locale, profile.name),
