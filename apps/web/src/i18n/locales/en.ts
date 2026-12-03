@@ -557,6 +557,11 @@ export const en: typeof zhCN & Required<Pick<typeof zhCN, 'imageReferences'>> = 
       summary: 'Script written · {{scenes}} scenes · {{blocks}} blocks',
       failed: '{{count}} failed',
     },
+    cameraStudioWriteGroup: {
+      running: 'Editing 3D scene · {{completed}}/{{total}} calls completed',
+      summary: '3D scene edited · {{count}} operations',
+      failed: '{{count}} failed',
+    },
     interactiveWriteGroup: {
       running: 'Editing interactive film · {{completed}}/{{total}} operations completed',
       summary: 'Interactive film edited · {{count}} operations',

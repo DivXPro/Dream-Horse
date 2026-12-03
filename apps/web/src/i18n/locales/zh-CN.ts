@@ -551,6 +551,11 @@ const zhCNMessages = {
       summary: '已录入剧本 · {{scenes}} 场 · {{blocks}} 个正文块',
       failed: '{{count}} 个失败',
     },
+    cameraStudioWriteGroup: {
+      running: '正在编辑 3D 场景 · 已完成 {{completed}}/{{total}} 项',
+      summary: '已编辑 3D 场景 · {{count}} 项操作',
+      failed: '{{count}} 个失败',
+    },
     interactiveWriteGroup: {
       running: '正在编辑互动影游 · 已完成 {{completed}}/{{total}} 项',
       summary: '已编辑互动影游 · {{count}} 项操作',

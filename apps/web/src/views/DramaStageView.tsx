@@ -15,6 +15,7 @@ import {
 import type { StageApiOptions } from '../stage/api.js'
 import { waitForStageSceneExit } from '../stage/sceneExit.js'
 import { Button } from '@/components/ui/button'
+import { dramaSceneGridClass, StageCatalogLoading } from '../stage/StageCatalogLoading.js'
 import {
   Dialog,
   DialogContent,
@@ -229,7 +230,11 @@ export function DramaStageView({ dramaId, fetchFn }: DramaStageViewProps) {
             <Button variant="outline" size="sm" className="mt-3" onClick={() => void loadScenes()}>{t('common.retry')}</Button>
           </div>
         ) : loading ? (
-          <div className="rounded-xl border bg-card p-5 text-sm text-muted-foreground" role="status">{t('stage.views.drama.loading')}</div>
+          <StageCatalogLoading
+            variant="drama-scene"
+            label={t('stage.views.drama.loading')}
+            listLabel={t('stage.views.drama.sceneListAria')}
+          />
         ) : scenes.length === 0 ? (
           <div className="rounded-xl border border-dashed bg-card/50 px-5 py-16 text-center">
             <Box className="mx-auto size-7 text-muted-foreground" />
@@ -238,7 +243,7 @@ export function DramaStageView({ dramaId, fetchFn }: DramaStageViewProps) {
             <Button className="mt-4" onClick={() => setCreateOpen(true)}><Plus data-icon="inline-start" />{t('stage.views.drama.newScene')}</Button>
           </div>
         ) : (
-          <div role="list" aria-label={t('stage.views.drama.sceneListAria')} className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+          <div role="list" aria-label={t('stage.views.drama.sceneListAria')} className={dramaSceneGridClass}>
             {scenes.map((scene) => (
               <article key={scene.id} role="listitem" className="group relative overflow-hidden rounded-xl border bg-card shadow-sm transition-shadow hover:shadow-md">
                 <button

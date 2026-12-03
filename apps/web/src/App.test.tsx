@@ -191,6 +191,33 @@ test('从工作区点击媒体集后停留在对应门户', async () => {
   expect(screen.queryByRole('heading', { name: '所有项目', level: 1 })).not.toBeInTheDocument()
 })
 
+test('媒体集在素材和目录标签下显示对应的加载网格', async () => {
+  let resolveLibrary!: (response: Response) => void
+  const request = new Promise<Response>((resolve) => { resolveLibrary = resolve })
+  vi.stubGlobal('fetch', vi.fn(async (input: string) => {
+    if (input === '/api/media-library') return request
+    return new Response(null, { status: 404 })
+  }))
+  try {
+    location.hash = '#/media'
+    await act(async () => { render(<App />) })
+    expect(screen.getByRole('list', { name: '全部素材', busy: true })).toBeInTheDocument()
+    expect(screen.getByText('正在加载媒体集…')).toHaveRole('status')
+
+    fireEvent.click(screen.getByRole('button', { name: '目录' }))
+    expect(screen.getByRole('list', { name: '目录', busy: true })).toBeInTheDocument()
+
+    await act(async () => resolveLibrary(Response.json({
+      directories: [{ id: 'sets', name: '参考素材' }],
+      entries: [],
+    })))
+    expect(screen.getByRole('button', { name: /参考素材/ })).toBeInTheDocument()
+    expect(screen.queryByRole('list', { busy: true })).not.toBeInTheDocument()
+  } finally {
+    vi.unstubAllGlobals()
+  }
+})
+
 test('媒体集通过平铺目录打开套图并切换预览', async () => {
   vi.stubGlobal('fetch', vi.fn(async (input: string) => {
     if (input === '/api/media-library') return Response.json({

@@ -24,6 +24,15 @@ const writePart = (toolCallId: string, name = 'upsert_character'): ToolPart =>
     toolMetadata: { impact: 'write' },
   }) as unknown as ToolPart
 
+const cameraEditPart = (toolCallId: string): ToolPart =>
+  ({
+    type: 'tool-edit_camera_studio_stage',
+    toolCallId,
+    state: 'output-available',
+    output: { type: 'editStage', sceneId: 'scene-1', revision: 2 },
+    toolMetadata: { impact: 'write', resource: 'camera-studio' },
+  }) as unknown as ToolPart
+
 const interactiveEditPart = (toolCallId: string, name = 'update_interactive_node'): ToolPart =>
   ({
     type: `tool-${name}`,
@@ -177,6 +186,38 @@ describe('groupAssistantParts', () => {
     expect(nodes).toMatchObject([{ kind: 'script-write-tools', parts: [
       { toolCallId: 'move' }, { toolCallId: 'rewrite' },
     ] }])
+  })
+
+  test('folds consecutive Camera Studio edits across model steps and reasoning', () => {
+    const nodes = groupAssistantParts(message([
+      cameraEditPart('edit-1') as never,
+      { type: 'step-start' },
+      reasoning('继续布置'),
+      cameraEditPart('edit-2') as never,
+      cameraEditPart('camera-1') as never,
+    ]))
+    const group = nodes.find((node) => node.kind === 'camera-studio-write-tools')
+    if (group?.kind !== 'camera-studio-write-tools') throw new Error('expected a Camera Studio write group')
+    expect(group.key).toBe('m1:camera-studio-write:edit-1')
+    expect(group.parts.map((part) => part.toolCallId)).toEqual(['edit-1', 'edit-2', 'camera-1'])
+  })
+
+  test('text and reads split Camera Studio edit groups; a lone edit stays a change row', () => {
+    const nodes = groupAssistantParts(message([
+      cameraEditPart('edit-1') as never,
+      cameraEditPart('edit-2') as never,
+      readPart('inspect', 'inspect_camera_studio') as never,
+      cameraEditPart('edit-3') as never,
+      { type: 'text', text: '布景调整完成。' },
+      cameraEditPart('edit-4') as never,
+    ]))
+    expect(nodes.map((node) => node.kind)).toEqual([
+      'camera-studio-write-tools',
+      'read-tools',
+      'write-tool',
+      'text',
+      'write-tool',
+    ])
   })
 
   test('folds consecutive interactive-film edits across model steps and reasoning', () => {

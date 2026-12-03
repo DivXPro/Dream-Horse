@@ -39,6 +39,23 @@ beforeEach(async () => {
   vi.mocked(createDrama).mockReset()
 })
 
+test('replaces the busy project catalog with project cards when the request resolves', async () => {
+  let resolveCatalog!: (items: (typeof drama)[]) => void
+  vi.mocked(listDramas).mockReturnValueOnce(new Promise((resolve) => { resolveCatalog = resolve }))
+  await act(async () => { render(<AppShell />) })
+
+  const catalog = screen.getByRole('list', { name: '项目卡片列表', busy: true })
+  expect(screen.getByText('正在加载项目…')).toHaveRole('status')
+  expect(within(catalog).queryByRole('listitem')).not.toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: '新建项目' })).not.toBeInTheDocument()
+
+  await act(async () => resolveCatalog([drama]))
+
+  const loadedCatalog = screen.getByRole('list', { name: '项目卡片列表', busy: false })
+  expect(within(loadedCatalog).getByRole('button', { name: '打开项目 暗河' })).toBeInTheDocument()
+  expect(screen.queryByText('正在加载项目…')).not.toBeInTheDocument()
+})
+
 test('shows the desktop update above the avatar and tracks the download', async () => {
   let emit: (state: DesktopUpdateState) => void = () => {}
   const start = vi.fn(async () => {})

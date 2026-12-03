@@ -84,6 +84,27 @@ async function mountHeadingView(primaryLanguage?: DramaPrimaryLanguage) {
 }
 
 describe('EntityCombobox', () => {
+  it.each(['sets', 'characters'] as const)(
+    'renders a decorative search icon in the %s picker search box',
+    async (kind) => {
+      render(
+        <EntityCombobox
+          dictionary={createMemoryEntityDictionary(seedFeatureFilmEntities())}
+          kind={kind}
+          value={null}
+          onChange={() => {}}
+          onClose={() => {}}
+          defaultOpen
+        />,
+      )
+
+      const input = await findPopupInput()
+      const icon = input.previousElementSibling
+      expect(icon).toHaveClass('dl-option-search-icon')
+      expect(icon).toHaveAttribute('aria-hidden', 'true')
+    },
+  )
+
   it.each([
     ['林萧', 'character_001'],
     ['林', 'character_001'],

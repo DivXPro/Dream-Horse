@@ -5,8 +5,9 @@ import { cn } from '@/lib/utils'
 import { toolHasFailed, type ToolPart } from '../tool-presentation.js'
 import { ResourceChangeCard } from './ResourceChangeCard.js'
 
-export function OperationWriteToolGroup({ parts }: {
+export function OperationWriteToolGroup({ parts, translationKey }: {
   parts: ToolPart[]
+  translationKey: 'agent.cameraStudioWriteGroup' | 'agent.interactiveWriteGroup'
 }) {
   const { t } = useTranslation()
   const [expanded, setExpanded] = useState(false)
@@ -26,11 +27,11 @@ export function OperationWriteToolGroup({ parts }: {
         {running && <Loader2 className="size-3.5 shrink-0 animate-spin" />}
         <span>
           {running
-            ? t('agent.interactiveWriteGroup.running', { completed, total: parts.length })
-            : t('agent.interactiveWriteGroup.summary', { count: completed - failures })}
+            ? t(`${translationKey}.running`, { completed, total: parts.length })
+            : t(`${translationKey}.summary`, { count: completed - failures })}
         </span>
         {failures > 0 && (
-          <span className="shrink-0 text-destructive">· {t('agent.interactiveWriteGroup.failed', { count: failures })}</span>
+          <span className="shrink-0 text-destructive">· {t(`${translationKey}.failed`, { count: failures })}</span>
         )}
       </button>
       {expanded && (

@@ -86,6 +86,20 @@ beforeEach(() => {
   }) as never)
 })
 
+test.each([
+  { name: '全局场景列表', view: <StageGlobalView dramas={dramas} />, entry: globalScene },
+  { name: '摄影棚场景列表', view: <DramaStageView dramaId="w1" />, entry: scene },
+])('$name replaces the loading grid with its scene cards', async ({ name, view, entry }) => {
+  const request = deferred<StageSceneSummary[]>()
+  vi.mocked(listStageScenes).mockReturnValueOnce(request.promise)
+  await act(async () => { render(view) })
+
+  const loading = screen.getByRole('list', { name, busy: true })
+  expect(within(loading).queryByRole('listitem')).not.toBeInTheDocument()
+  await act(async () => request.resolve([entry]))
+  expect(within(screen.getByRole('list', { name, busy: false })).getByText(entry.name)).toBeInTheDocument()
+})
+
 describe('DramaStageView', () => {
   test('creates a scene through the dialog and shows the returned catalog item', async () => {
     vi.mocked(listStageScenes).mockResolvedValueOnce([]).mockResolvedValueOnce([scene])
@@ -226,6 +240,21 @@ describe('StageGlobalView', () => {
     }
   })
 
+  test('loads the global model catalog without showing project loading when no project exists', async () => {
+    const request = deferred<Array<{ id: string; kind: string; name: string }>>()
+    vi.mocked(createHttpLibrarySource).mockReturnValue({
+      listEntries: () => request.promise,
+    } as never)
+    render(<StageGlobalView dramas={[]} />)
+
+    fireEvent.click(screen.getByRole('tab', { name: '模型' }))
+    expect(screen.getByRole('list', { name: '全局模型列表', busy: true })).toBeInTheDocument()
+
+    await act(async () => request.resolve([{ id: 'global_model', kind: 'model', name: '公共椅子' }]))
+    expect(screen.getByRole('button', { name: '导入模型 公共椅子' })).toBeDisabled()
+    expect(screen.queryByText('正在加载项目模型…')).not.toBeInTheDocument()
+  })
+
   test('filters global entries out of mixed aggregated drama responses', async () => {
     const globalEntry = { id: 'global_model', kind: 'model', name: '公共椅子', rig: 'static' }
     const localEntry = { id: 'local_model', kind: 'model', name: '私有桌子', rig: 'static' }
@@ -265,6 +294,7 @@ describe('StageGlobalView', () => {
     fireEvent.click(option)
 
     expect(screen.queryByRole('button', { name: '发布模型 旧工作区模型' })).not.toBeInTheDocument()
+    expect(screen.getByRole('list', { name: '项目模型列表', busy: true })).toBeInTheDocument()
     await act(async () => next.resolve([{ id: 'new_model', kind: 'model', name: '新工作区模型' }]))
     expect(await screen.findByRole('button', { name: '发布模型 新工作区模型' })).toBeInTheDocument()
   })

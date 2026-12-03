@@ -1,6 +1,6 @@
 import '@testing-library/jest-dom/vitest'
 import { expect, test, vi } from 'vitest'
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { render, screen, within } from '@testing-library/react'
 import { ReactFlowProvider } from '@xyflow/react'
 import type { ProductionRoll, ProductionShot } from '@dreamloom/script-core'
 import { RollFlowNode } from '../src/production/nodes.js'
@@ -8,9 +8,10 @@ import {
   ProductionFlowContext,
   type ProductionFlowContextValue,
 } from '../src/production/flow-context.js'
+import { AppRuntimeContext } from '../src/runtime.js'
 import { createTestRuntime } from './helpers.js'
 
-test('production image default prompt resolves mixed mentions and deleted prop snapshots', async () => {
+test('production shot description retains mixed mentions and deleted prop snapshots', async () => {
   const runtime = createTestRuntime()
   const scene = runtime.session.getEpisodeProjection(runtime.entityStore, 'episode_001' as never)
     .scenes[0]!
@@ -83,23 +84,16 @@ test('production image default prompt resolves mixed mentions and deleted prop s
   }
 
   render(
-    <ReactFlowProvider>
-      <ProductionFlowContext.Provider value={context}>
-        {/* 分镜卡收在胶片节点内,经 RollFlowNode 渲染。 */}
-        <RollFlowNode />
-      </ProductionFlowContext.Provider>
-    </ReactFlowProvider>,
+    <AppRuntimeContext.Provider value={runtime}>
+      <ReactFlowProvider>
+        <ProductionFlowContext.Provider value={context}>
+          <RollFlowNode />
+        </ProductionFlowContext.Provider>
+      </ReactFlowProvider>
+    </AppRuntimeContext.Provider>,
   )
-  await act(async () => {
-    await new Promise((resolve) => setTimeout(resolve, 0))
-  })
-  fireEvent.click(screen.getByTestId('flow-shot-gen-pshot_test'))
-  // 直出模式:提示词在任务请求里,mention 回填展示名,失效快照跳过。
-  await waitFor(() => expect(context.imageGen.createJob).toHaveBeenCalled())
-  const request = vi.mocked(context.imageGen.createJob).mock.calls[0]![0] as {
-    prompt: string
-  }
-  expect(request.prompt).toBe('拿着旧怀表转身林萧')
-  expect(request.prompt).not.toContain('prop_gone')
-  expect(request.prompt).not.toContain('character_001')
+  const editor = await within(screen.getByTestId(`flow-shot-${shot.id}`)).findByRole('textbox')
+  expect(editor.querySelector('[data-mention-prop-id="prop_gone"]')).toHaveTextContent('旧怀表')
+  expect(editor.querySelector('[data-mention-character-id="character_001"]')).toHaveTextContent('林萧')
+  expect(screen.queryByTestId(`flow-shot-gen-${shot.id}`)).not.toBeInTheDocument()
 })

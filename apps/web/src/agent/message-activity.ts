@@ -4,7 +4,7 @@ import type { DramaResourceRefPart, ScriptTaskPart, TodoList } from '@dreamloom/
 import { toolImpactOf, toolMetadataOf, toolNameOf, type ToolPart } from './tool-presentation.js'
 
 type WriteToolGroup = {
-  kind: 'script-write-tools' | 'interactive-write-tools'
+  kind: 'script-write-tools' | 'camera-studio-write-tools' | 'interactive-write-tools'
   key: string
   parts: ToolPart[]
 }
@@ -31,12 +31,20 @@ function scriptWriteKind(name: string) {
   return undefined
 }
 
-type WriteToolGroupKind = 'script-import' | 'script-edit' | 'interactive'
+const CAMERA_STUDIO_WRITE_TOOLS: ReadonlySet<string> = new Set([
+  'edit_camera_studio_stage',
+  'add_camera_studio_camera',
+  'update_camera_studio_camera',
+  'activate_camera_studio_camera',
+])
+
+type WriteToolGroupKind = 'script-import' | 'script-edit' | 'camera-studio' | 'interactive'
 
 function writeToolGroupKind(part: ToolPart): WriteToolGroupKind | undefined {
   const name = toolNameOf(part)
   const scriptKind = scriptWriteKind(name)
   if (scriptKind) return `script-${scriptKind}` as const
+  if (CAMERA_STUDIO_WRITE_TOOLS.has(name)) return 'camera-studio'
   const metadata = toolMetadataOf(part)
   return metadata?.impact === 'write' && metadata.resource?.startsWith('interactive-')
     ? 'interactive'
@@ -66,9 +74,9 @@ export function latestTodoListSnapshot(messages: readonly UIMessage[]): TodoList
 
 /**
  * Turn one assistant message's parts into activity nodes without reordering.
- * Adjacent reasoning/read parts merge. Script and interactive-film writes
- * can merge across step boundaries and intermediate reasoning. Text, files,
- * reads and other tools end those groups.
+ * Adjacent reasoning/read parts merge. Script writes, Camera Studio edits, and
+ * interactive-film edits additionally merge across step boundaries and
+ * intermediate reasoning; text, files, reads and other tools end those groups.
  * `step-start` is a boundary, not a node.
  */
 export function groupAssistantParts(message: UIMessage): ActivityNode[] {

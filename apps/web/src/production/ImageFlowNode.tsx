@@ -597,6 +597,18 @@ export function ImageFlowNode({
   const toolbarActions =
     isGenerationNode || node.imageAssetId !== undefined ? (
       <>
+        {isGenerationNode && (
+          <ImageModelControl
+            providers={imageGen?.providers ?? []}
+            defaultProvider={imageGen?.defaultProvider ?? null}
+            selection={node.modelSelection}
+            onChange={(modelSelection) => applyPatch({ modelSelection })}
+            disabled={busy}
+            collisionBoundary={flow.canvasElement}
+            testId={`image-model-${node.id}`}
+            className="min-w-0"
+          />
+        )}
         {isGenerationNode && renderAspectRatioPicker()}
         {node.imageAssetId !== undefined && (
           <>
@@ -665,19 +677,7 @@ export function ImageFlowNode({
     ? t('production.nodes.regenerateImage')
     : t('production.nodes.generateImage')
   const renderGenerateControls = (glass: boolean) => (
-    <div className="mt-0.5 flex min-h-9 min-w-0 items-center gap-1 px-0.5">
-      {isGenerationNode && node && (
-        <ImageModelControl
-          providers={imageGen?.providers ?? []}
-          defaultProvider={imageGen?.defaultProvider ?? null}
-          selection={node.modelSelection}
-          onChange={(modelSelection) => applyPatch({ modelSelection })}
-          disabled={busy}
-          collisionBoundary={flow.canvasElement}
-          testId={`image-model-${node.id}`}
-          className="min-w-0 flex-1"
-        />
-      )}
+    <div className="mt-0.5 flex min-h-9 min-w-0 items-center justify-end gap-1 px-0.5">
       <GenerateNodeButton
         label={generateLabel}
         title={generateLabel}

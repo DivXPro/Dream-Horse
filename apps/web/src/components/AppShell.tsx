@@ -130,7 +130,7 @@ export function AppShell({ onSelectDrama, stageLoadingTiming }: {
   const entityStore = runtime?.entityStore
   const dramaId = runtime?.dramaId
   const [dramas, setDramas] = useState<DramaSummary[]>([])
-  const [catalogLoading, setCatalogLoading] = useState(false)
+  const [catalogLoading, setCatalogLoading] = useState(true)
   const [catalogError, setCatalogError] = useState<string | null>(null)
   const [createOpen, setCreateOpen] = useState(false)
   const [languageTarget, setLanguageTarget] = useState<Pick<DramaSummary, 'id' | 'primaryLanguage'> | null>(null)

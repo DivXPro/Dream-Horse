@@ -215,6 +215,18 @@ export function EntityCombobox({
             onKeyDown={handleTabKeyDown}
           >
             <div className="dl-option-search">
+              <svg
+                className="dl-option-search-icon"
+                viewBox="0 0 16 16"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.5"
+                strokeLinecap="round"
+                aria-hidden="true"
+              >
+                <circle cx="7" cy="7" r="4.25" />
+                <path d="m10.25 10.25 3 3" />
+              </svg>
               <Combobox.Input
                 className="dl-entity-combobox-input"
                 placeholder={placeholder}

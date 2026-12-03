@@ -978,16 +978,28 @@
 /* The entity picker's search input lives inside the popup, never inline in
    the rendered content. */
 .dl-option-search {
+  position: relative;
   padding: calc(var(--spacing, 0.25rem) * 0.5);
   border-bottom: 1px solid var(--border, #e4e8e5);
   margin-bottom: calc(var(--spacing, 0.25rem) * 0.5);
+}
+.dl-option-search-icon {
+  position: absolute;
+  top: 50%;
+  inset-inline-start: calc(var(--spacing, 0.25rem) * 2);
+  width: 0.875rem;
+  height: 0.875rem;
+  color: var(--muted-foreground, var(--dl-placeholder-color, #9aa29e));
+  transform: translateY(-50%);
+  pointer-events: none;
 }
 .dl-entity-combobox-input {
   font: inherit;
   font-size: 0.875rem;
   border: none;
   background: none;
-  padding: calc(var(--spacing, 0.25rem) * 1.5) calc(var(--spacing, 0.25rem) * 2);
+  padding-block: calc(var(--spacing, 0.25rem) * 1.5);
+  padding-inline: calc(var(--spacing, 0.25rem) * 7) calc(var(--spacing, 0.25rem) * 2);
   color: inherit;
   outline: none;
   width: 100%;

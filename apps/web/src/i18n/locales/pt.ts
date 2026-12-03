@@ -555,6 +555,11 @@ export const pt: typeof zhCN = {
       summary: 'Roteiro escrito · {{scenes}} cenas · {{blocks}} blocos',
       failed: 'Falhas ({{count}})',
     },
+    cameraStudioWriteGroup: {
+      running: 'Editando a cena 3D · {{completed}}/{{total}} operações concluídas',
+      summary: 'Cena 3D editada · {{count}} operações',
+      failed: 'Falhas ({{count}})',
+    },
     interactiveWriteGroup: {
       running: 'Editando o filme interativo · {{completed}}/{{total}} operações concluídas',
       summary: 'Filme interativo editado · {{count}} operações',

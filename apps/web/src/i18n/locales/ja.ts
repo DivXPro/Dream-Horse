@@ -558,6 +558,11 @@ export const ja: typeof zhCN = {
       summary: '脚本を入力しました · {{scenes}} 場 · {{blocks}} ブロック',
       failed: '{{count}} 件失敗',
     },
+    cameraStudioWriteGroup: {
+      running: '3D シーンを編集中 · {{completed}}/{{total}} 件完了',
+      summary: '3D シーンを編集しました · {{count}} 件の操作',
+      failed: '{{count}} 件失敗',
+    },
     interactiveWriteGroup: {
       running: 'インタラクティブ映画を編集中 · {{completed}}/{{total}} 件完了',
       summary: 'インタラクティブ映画を編集しました · {{count}} 件の操作',

@@ -13,6 +13,7 @@ import {
 import type { StageApiOptions } from '../stage/api.js'
 import { createHttpLibrarySource } from '../stage/httpLibrarySource.js'
 import { Button } from '@/components/ui/button'
+import { StageCatalogLoading } from '../stage/StageCatalogLoading.js'
 import {
   Dialog,
   DialogContent,
@@ -265,7 +266,11 @@ export function StageGlobalView({ dramas, fetchFn }: StageGlobalViewProps) {
                 <Button variant="outline" size="sm" className="mt-3" onClick={() => void loadScenes()}>{t('stage.views.global.retry')}</Button>
               </div>
             ) : loading ? (
-              <div className="rounded-xl border bg-card p-5 text-sm text-muted-foreground" role="status">{t('stage.views.global.loadingScenes')}</div>
+              <StageCatalogLoading
+                variant="global-scene"
+                label={t('stage.views.global.loadingScenes')}
+                listLabel={t('stage.views.global.sceneListAria')}
+              />
             ) : scenes.length === 0 ? (
               <EmptyCatalog title={t('stage.views.global.noGlobalScenesTitle')} description={t('stage.views.global.noGlobalScenesDesc')} />
             ) : (
@@ -308,72 +313,70 @@ export function StageGlobalView({ dramas, fetchFn }: StageGlobalViewProps) {
                 <p role="alert" className="text-sm text-destructive">{modelsError}</p>
               </div>
             )}
-            {modelsLoading ? (
-              <div className="rounded-xl border bg-card p-5 text-sm text-muted-foreground">{t('stage.views.global.loadingModels')}</div>
-            ) : (
-              <>
-                <section aria-labelledby="global-models-heading">
-                  <h2 id="global-models-heading" className="mb-3 text-sm font-semibold">{t('stage.views.global.globalModelsHeading')}</h2>
-                  {globalModels.length === 0 ? (
-                    <EmptyCatalog title={t('stage.views.global.noGlobalModelsTitle')} description={t('stage.views.global.noGlobalModelsDesc')} />
-                  ) : (
-                    <div
-                      role="list"
-                      aria-label={t('stage.views.global.modelListAria')}
-                      className="catalog-card-grid"
-                    >
-                      {globalModels.map((entry) => (
-                        <article key={entry.id} role="listitem" className="min-w-0 rounded-xl border bg-card p-4">
-                          <Package className="size-5 text-muted-foreground" />
-                          <h3 className="mt-3 truncate font-medium">{entry.name}</h3>
-                          <Button
-                            variant="outline"
-                            size="sm"
-                            className="mt-4 w-full"
-                            disabled={!selectedDramaId || pending}
-                            aria-label={t('stage.views.global.importModelAria', { name: entry.name })}
-                            onClick={() => void importModel(entry)}
-                          ><Download data-icon="inline-start" />{t('stage.views.global.importAction')}</Button>
-                        </article>
-                      ))}
-                    </div>
-                  )}
-                </section>
-                <section aria-labelledby="drama-models-heading">
-                  <h2 id="drama-models-heading" className="mb-3 text-sm font-semibold">{t('stage.views.global.dramaModelsHeading')}</h2>
-                  {!dramaModelsCurrent ? (
-                    modelsError ? null : (
-                      <div className="rounded-xl border bg-card p-5 text-sm text-muted-foreground">{t('stage.views.global.loadingDramaModels')}</div>
-                    )
-                  ) : ownedDramaModels.length === 0 ? (
-                    <EmptyCatalog title={t('stage.views.global.noDramaModelsTitle')} description={t('stage.views.global.noDramaModelsDesc')} />
-                  ) : (
-                    <div
-                      role="list"
-                      aria-label={t('stage.views.global.dramaModelListAria')}
-                      className="catalog-card-grid"
-                    >
-                      {ownedDramaModels.map((entry) => (
-                        <article key={entry.id} role="listitem" className="min-w-0 rounded-xl border bg-card p-4">
-                          <Package className="size-5 text-muted-foreground" />
-                          <h3 className="mt-3 truncate font-medium">{entry.name}</h3>
-                          <Button
-                            variant="outline"
-                            size="sm"
-                            className="mt-4 w-full"
-                            disabled={!selectedDramaId || pending}
-                            aria-label={t('stage.views.global.publishModelAria', { name: entry.name })}
-                            onClick={() => {
-                              setOperationError(null)
-                              setPublishTarget({ entry, dramaId: selectedDramaId })
-                            }}
-                          ><Upload data-icon="inline-start" />{t('stage.views.global.publishToGlobal')}</Button>
-                        </article>
-                      ))}
-                    </div>
-                  )}
-                </section>
-              </>
+            <section aria-labelledby="global-models-heading">
+              <h2 id="global-models-heading" className="mb-3 text-sm font-semibold">{t('stage.views.global.globalModelsHeading')}</h2>
+              {modelsLoading ? (
+                <StageCatalogLoading
+                  variant="model"
+                  label={t('stage.views.global.loadingModels')}
+                  listLabel={t('stage.views.global.modelListAria')}
+                />
+              ) : globalModels.length === 0 ? (
+                <EmptyCatalog title={t('stage.views.global.noGlobalModelsTitle')} description={t('stage.views.global.noGlobalModelsDesc')} />
+              ) : (
+                <div role="list" aria-label={t('stage.views.global.modelListAria')} className="catalog-card-grid">
+                  {globalModels.map((entry) => (
+                    <article key={entry.id} role="listitem" className="min-w-0 rounded-xl border bg-card p-4">
+                      <Package className="size-5 text-muted-foreground" />
+                      <h3 className="mt-3 truncate font-medium">{entry.name}</h3>
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        className="mt-4 w-full"
+                        disabled={!selectedDramaId || pending}
+                        aria-label={t('stage.views.global.importModelAria', { name: entry.name })}
+                        onClick={() => void importModel(entry)}
+                      ><Download data-icon="inline-start" />{t('stage.views.global.importAction')}</Button>
+                    </article>
+                  ))}
+                </div>
+              )}
+            </section>
+            {selectedDramaId && (
+              <section aria-labelledby="drama-models-heading">
+                <h2 id="drama-models-heading" className="mb-3 text-sm font-semibold">{t('stage.views.global.dramaModelsHeading')}</h2>
+                {!dramaModelsCurrent ? (
+                  !modelsError && (
+                    <StageCatalogLoading
+                      variant="model"
+                      label={t('stage.views.global.loadingDramaModels')}
+                      listLabel={t('stage.views.global.dramaModelListAria')}
+                    />
+                  )
+                ) : ownedDramaModels.length === 0 ? (
+                  <EmptyCatalog title={t('stage.views.global.noDramaModelsTitle')} description={t('stage.views.global.noDramaModelsDesc')} />
+                ) : (
+                  <div role="list" aria-label={t('stage.views.global.dramaModelListAria')} className="catalog-card-grid">
+                    {ownedDramaModels.map((entry) => (
+                      <article key={entry.id} role="listitem" className="min-w-0 rounded-xl border bg-card p-4">
+                        <Package className="size-5 text-muted-foreground" />
+                        <h3 className="mt-3 truncate font-medium">{entry.name}</h3>
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          className="mt-4 w-full"
+                          disabled={pending}
+                          aria-label={t('stage.views.global.publishModelAria', { name: entry.name })}
+                          onClick={() => {
+                            setOperationError(null)
+                            setPublishTarget({ entry, dramaId: selectedDramaId })
+                          }}
+                        ><Upload data-icon="inline-start" />{t('stage.views.global.publishToGlobal')}</Button>
+                      </article>
+                    ))}
+                  </div>
+                )}
+              </section>
             )}
           </TabsContent>
         </Tabs>

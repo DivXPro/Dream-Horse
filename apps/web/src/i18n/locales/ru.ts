@@ -558,6 +558,11 @@ export const ru: typeof zhCN = {
       summary: 'Сценарий записан · сцен: {{scenes}} · блоков: {{blocks}}',
       failed: 'Ошибок: {{count}}',
     },
+    cameraStudioWriteGroup: {
+      running: 'Редактирование 3D-сцены · выполнено {{completed}}/{{total}}',
+      summary: '3D-сцена изменена · операций: {{count}}',
+      failed: 'Ошибок: {{count}}',
+    },
     interactiveWriteGroup: {
       running: 'Редактирование интерактивного фильма · выполнено {{completed}}/{{total}}',
       summary: 'Интерактивный фильм изменён · операций: {{count}}',

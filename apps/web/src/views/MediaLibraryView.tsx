@@ -4,6 +4,7 @@ import { ImagePreview, type ImagePreviewOrigin } from '@/components/ImagePreview
 import { Button } from '@/components/ui/button'
 import { VideoThumbnail } from '@/components/VideoThumbnail'
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
+import { CatalogLoading } from '@/components/CatalogLoading'
 import { Input } from '@/components/ui/input'
 import { useTranslation } from '@/i18n'
 import { errorText } from '@/i18n/ui-error'
@@ -58,6 +59,32 @@ function MediaVideoPreview({ entry, trigger, onClose }: {
         />
       </DialogContent>
     </Dialog>
+  )
+}
+
+function MediaCatalogLoading({ directories }: { directories: boolean }) {
+  const { t } = useTranslation()
+
+  return (
+    <CatalogLoading
+      label={t('media.library.loading')}
+      listLabel={t(directories ? 'media.library.directories' : 'media.library.allAssets')}
+      className={gridClass}
+    >
+      {['w-2/3', 'w-1/2', 'w-3/5', 'w-3/4'].map((titleWidth) => (
+        <div key={titleWidth} aria-hidden="true" className="min-w-0 motion-safe:animate-pulse">
+          <div className={cn(assetCoverClass, 'bg-gradient-to-br from-muted to-muted/50')} />
+          <div className="mt-2 flex h-5 items-center">
+            <span className={cn('h-3 rounded-full bg-foreground/10', titleWidth)} />
+          </div>
+          {directories && (
+            <div className="flex h-4 items-center">
+              <span className="h-2.5 w-16 rounded-full bg-foreground/6" />
+            </div>
+          )}
+        </div>
+      ))}
+    </CatalogLoading>
   )
 }
 
@@ -154,6 +181,7 @@ export function MediaLibraryView() {
   }, [revision])
 
   const reload = () => { setError(null); setRevision((current) => current + 1) }
+  const loading = !data && !error
   const directory = data?.directories.find(({ id }) => id === directoryId)
   const directoryList = view === 'directories' && directoryId === null
   const entries = data?.entries ?? []
@@ -180,12 +208,16 @@ export function MediaLibraryView() {
         <div className="mb-4 flex flex-wrap items-start justify-between gap-3">
           <div>
             <h1 className="text-3xl font-semibold tracking-tight">{directory ? directoryName(directory, t) : t('media.library.title')}</h1>
-            {data && (
+            {data ? (
               <p className="mt-1 text-xs text-muted-foreground">
                 {directoryList ? t('media.library.directoryCount', { count: data.directories.length })
                   : t('media.library.assetCount', { count: visible.length })}
               </p>
-            )}
+            ) : loading ? (
+              <div aria-hidden="true" className="mt-1 flex h-4 items-center motion-safe:animate-pulse">
+                <span className="h-2.5 w-16 rounded-full bg-foreground/8" />
+              </div>
+            ) : null}
           </div>
           {directoryList && <Button variant="outline" onClick={() => setEditor('create')}><Plus />{t('media.library.newDirectory')}</Button>}
           {directory && <Button variant="outline" onClick={() => setEditor('manage')}>{t('media.library.manageDirectory')}</Button>}
@@ -202,21 +234,21 @@ export function MediaLibraryView() {
             <Button variant="outline" size="sm" onClick={reload}>{t('common.retry')}</Button>
           </div>
         )}
-        {!directoryList && data && (
+        {!directoryList && (data || loading) && (
           <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
             <div className="flex gap-1.5" role="group" aria-label={t('media.library.format')}>
               {(['all', 'single', 'set'] as const).map((item) => (
                 <Button key={item} size="sm" variant={filter === item ? 'secondary' : 'ghost'}
-                  aria-pressed={filter === item} onClick={() => setFilter(item)}>
+                  disabled={loading} aria-pressed={filter === item} onClick={() => setFilter(item)}>
                   {t(`media.library.filters.${item}`)}
                 </Button>
               ))}
             </div>
             <Input type="search" className="max-w-56" aria-label={t('media.library.search')} placeholder={t('media.library.search')}
-              value={search} onChange={(event) => setSearch(event.target.value)} />
+              disabled={loading} value={search} onChange={(event) => setSearch(event.target.value)} />
           </div>
         )}
-        {!data && !error && <p role="status" className="text-sm text-muted-foreground">{t('media.library.loading')}</p>}
+        {loading && <MediaCatalogLoading directories={directoryList} />}
         {data && directoryList && (
           <div className={gridClass}>
             {data.directories.map((item) => (

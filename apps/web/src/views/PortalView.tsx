@@ -2,6 +2,7 @@ import { DotsThree as MoreHorizontal, Palette, Pencil, Plus, Translate, Trash as
 import { useState } from 'react'
 import { artStyleDisplayName, BUILT_IN_ART_STYLES, findArtStyle } from '@dreamloom/script-core'
 import { Button } from '@/components/ui/button'
+import { CatalogLoading } from '@/components/CatalogLoading'
 import { MediumIcon } from '@/components/MediumIcon'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { Input } from '@/components/ui/input'
@@ -37,6 +38,39 @@ type PortalViewProps = {
 
 function formatCreatedAt(createdAt: number, locale: string): string {
   return new Intl.DateTimeFormat(locale, { month: 'short', day: 'numeric' }).format(createdAt)
+}
+
+function PortalLoading() {
+  const { t } = useTranslation()
+
+  return (
+    <CatalogLoading label={t('media.portal.loading')} listLabel={t('media.portal.listAria')}>
+      <div aria-hidden="true" className="flex aspect-[3/4] min-w-0 items-center justify-center rounded-lg border border-dashed bg-card/30">
+        <div className="flex flex-col items-center gap-3 motion-safe:animate-pulse">
+          <span className="size-11 rounded-full border bg-background" />
+          <span className="h-3 w-16 rounded-full bg-foreground/8" />
+        </div>
+      </div>
+      {['w-2/3', 'w-4/5', 'w-1/2'].map((titleWidth) => (
+        <div
+          key={titleWidth}
+          aria-hidden="true"
+          className="relative aspect-[3/4] min-w-0 overflow-hidden rounded-l-sm rounded-r-lg border bg-gradient-to-br from-card to-muted/60 shadow-sm"
+        >
+          <div className="absolute inset-y-0 left-0 w-1.5 bg-primary/10" />
+          <div className="flex h-full flex-col p-5 motion-safe:animate-pulse">
+            <div className="flex h-5 items-center gap-2">
+              <span className="size-4 rounded-sm bg-foreground/10" />
+              <span className="h-2.5 w-16 rounded-full bg-foreground/8" />
+            </div>
+            <span className="mt-2 h-2.5 w-24 rounded-full bg-foreground/6" />
+            <span className={`mt-auto h-4 rounded-full bg-foreground/10 ${titleWidth}`} />
+            <span className="mt-3 h-2.5 w-16 rounded-full bg-foreground/6" />
+          </div>
+        </div>
+      ))}
+    </CatalogLoading>
+  )
 }
 
 export function PortalView({
@@ -103,7 +137,7 @@ export function PortalView({
               <Button variant="outline" size="sm" className="mt-3" onClick={onRetry}>{t('common.retry')}</Button>
             </div>
           ) : loading ? (
-            <div className="rounded-xl border bg-card p-5 text-sm text-muted-foreground" role="status">{t('media.portal.loading')}</div>
+            <PortalLoading />
           ) : (
             <div
               role="list"

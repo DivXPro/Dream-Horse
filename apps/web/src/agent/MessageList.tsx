@@ -19,6 +19,7 @@ import { ResourceChangeCard } from './activity/ResourceChangeCard.js'
 import { ScriptTaskCard } from './activity/ScriptTaskCard.js'
 import type { ScriptTaskInterruption } from './activity/ScriptTaskCard.js'
 import { ScriptWriteToolGroup } from './activity/ScriptWriteToolGroup.js'
+import { CameraStudioWriteToolGroup } from './activity/CameraStudioWriteToolGroup.js'
 import { OperationWriteToolGroup } from './activity/OperationWriteToolGroup.js'
 import { DramaResourceTagGroup } from './DramaResourceTag.js'
 import { FileAttachmentCard, isImageAttachment } from './FileAttachmentCard.js'
@@ -126,8 +127,10 @@ const AssistantActivity = memo(function AssistantActivity({
         return <ReadToolGroup key={node.key} parts={node.parts} />
       case 'script-write-tools':
         return <ScriptWriteToolGroup key={node.key} parts={node.parts} />
+      case 'camera-studio-write-tools':
+        return <CameraStudioWriteToolGroup key={node.key} parts={node.parts} />
       case 'interactive-write-tools':
-        return <OperationWriteToolGroup key={node.key} parts={node.parts} />
+        return <OperationWriteToolGroup key={node.key} parts={node.parts} translationKey="agent.interactiveWriteGroup" />
       case 'script-task':
         return <ScriptTaskCard
           key={node.key}
@@ -714,7 +717,6 @@ export function MessageList({
           })}
           {afterMessages}
           {showThinkingDots && <ThinkingDots />}
-          {/* 失败附着在消息流末尾(ChatGPT 式),重试即 regenerate 失败轮次。 */}
           {status === 'error' && (
             <div className="flex items-center gap-2 rounded-lg border border-destructive/30 bg-destructive/5 px-3 py-2">
               <TriangleAlert className="size-4 shrink-0 text-destructive" />

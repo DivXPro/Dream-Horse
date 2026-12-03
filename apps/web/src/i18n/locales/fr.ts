@@ -555,6 +555,11 @@ export const fr: typeof zhCN = {
       summary: 'Scénario écrit · {{scenes}} scènes · {{blocks}} blocs',
       failed: '{{count}} en échec',
     },
+    cameraStudioWriteGroup: {
+      running: 'Modification de la scène 3D · {{completed}}/{{total}} opérations terminées',
+      summary: 'Scène 3D modifiée · {{count}} opérations',
+      failed: '{{count}} en échec',
+    },
     interactiveWriteGroup: {
       running: 'Modification du film interactif · {{completed}}/{{total}} opérations terminées',
       summary: 'Film interactif modifié · {{count}} opérations',

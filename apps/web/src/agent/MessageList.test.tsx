@@ -58,6 +58,31 @@ test('Todo List tool results stay out of the transcript', () => {
   expect(screen.queryByRole('button', { name: /任务计划/ })).not.toBeInTheDocument()
 })
 
+test('consecutive Camera Studio edits fold into one expandable activity row', () => {
+  const edit = (toolCallId: string): UIMessage['parts'][number] => ({
+    type: 'tool-edit_camera_studio_stage',
+    toolCallId,
+    state: 'output-available',
+    input: {},
+    output: { type: 'editStage', sceneId: 'scene-1', revision: 2 },
+    toolMetadata: { impact: 'write', resource: 'camera-studio' },
+  })
+  const reply: UIMessage = {
+    id: 'stage-reply',
+    role: 'assistant',
+    parts: [edit('edit-1'), edit('edit-2'), edit('edit-3')],
+  }
+
+  render(<MessageList messages={[reply]} status="ready" />)
+  const toggle = screen.getByRole('button', { name: /已编辑 3D 场景/ })
+  expect(toggle).toHaveAttribute('aria-expanded', 'false')
+  expect(toggle).toHaveTextContent('已编辑 3D 场景 · 3 项操作')
+  expect(screen.queryByText('编辑 3D 布景台')).not.toBeInTheDocument()
+
+  fireEvent.click(toggle)
+  expect(screen.getAllByText('编辑 3D 布景台')).toHaveLength(3)
+})
+
 test('a single interactive film edit starts collapsed and preserves its expanded state as more edits arrive', () => {
   const message = (stage: 'single' | 'running' | 'finished'): UIMessage => {
     const parts: UIMessage['parts'] = [
