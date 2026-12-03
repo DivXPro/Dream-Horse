@@ -537,6 +537,71 @@ test('a patch cannot clear required node data or write changes partially', () =>
   expect(session.getInteractiveProject()?.flows[0]?.nodes).toEqual([{ ...node, prompt: 'Where next?' }])
 })
 
+test('round-trips a scene plugin binding through a project snapshot and removes it with a node patch', () => {
+  const session = newProject()
+  const flowId = session.getInteractiveProject()!.flows[0]!.id
+  const node = session.addInteractiveNode(flowId, { name: 'Phone rings', x: 0, y: 0 })
+  const ref = refFor(flowId, node)
+  const interactionPlugin = {
+    id: 'incoming-call',
+    version: '1.0.0',
+    config: { callerName: '林遥', presentation: [null, { ring: true, opacity: 0.75 }] },
+  }
+  session.updateInteractiveNode(ref, { interactionPlugin })
+
+  const snapshot = DramaSnapshotSchema.parse(JSON.parse(JSON.stringify(session.exportSnapshot())))
+  const restored = createDramaSession(snapshot)
+  expect(restored.getInteractiveProject()?.flows[0]?.nodes).toEqual([{ ...node, interactionPlugin }])
+  restored.updateInteractiveNode(ref, { interactionPlugin: undefined })
+  expect(restored.exportSnapshot().interactiveProject?.flows[0]?.nodes).toEqual([node])
+})
+
+test('preserves JSON keys that also exist on JavaScript prototypes through Loro sync', () => {
+  const session = newProject()
+  const flowId = session.getInteractiveProject()!.flows[0]!.id
+  const node = session.addInteractiveNode(flowId, { name: 'Phone rings', x: 0, y: 0 })
+  const ref = refFor(flowId, node)
+  const replica = createDramaSession(session.exportSnapshot())
+  const baseline = replica.getVersionBytes()
+  const config = { nested: [{ ['__proto__']: { preserved: true } }] }
+  session.updateInteractiveNode(ref, {
+    interactionPlugin: { id: 'incoming-call', version: '1.0.0', config },
+  })
+  replica.importUpdate(session.exportUpdateFrom(baseline))
+  replica.updateInteractiveNode(ref, { prompt: 'Answer?' })
+
+  const saved = replica.exportSnapshot().interactiveProject?.flows[0]?.nodes[0]?.interactionPlugin?.config
+  expect(JSON.stringify(saved)).toBe('{"nested":[{"__proto__":{"preserved":true}}]}')
+})
+
+test('rejects invalid scene plugin patches before writing any fields', () => {
+  const session = newProject()
+  const flowId = session.getInteractiveProject()!.flows[0]!.id
+  const node = session.addInteractiveNode(flowId, { name: 'Phone rings', x: 0, y: 0 })
+  const ref = refFor(flowId, node)
+  const plugin = { id: 'incoming-call', version: '1.0.0', config: {} }
+  for (const interactionPlugin of [
+    { ...plugin, version: 'latest' },
+    { ...plugin, moduleUrl: 'https://example.test/plugin.mjs' },
+    { ...plugin, config: { nested: [NaN] } },
+  ]) {
+    expect(() => session.updateInteractiveNode(ref, { name: 'Invalid edit', interactionPlugin })).toThrow()
+  }
+  expect(session.getInteractiveProject()?.flows[0]?.nodes).toEqual([node])
+})
+
+test('rejects a plugin binding in a jump node patch', () => {
+  const session = newProject()
+  const source = session.getInteractiveProject()!.flows[0]!
+  const target = session.addInteractiveFlow('Target')
+  const scene = session.addInteractiveNode(target.id, { name: 'Arrival', x: 0, y: 0 })
+  const jump = session.addInteractiveJumpNode(source.id, { jumpTarget: refFor(target.id, scene), x: 0, y: 0 })
+  expect(() => session.updateInteractiveNode({ flowId: source.id, nodeId: jump.id }, {
+    interactionPlugin: { id: 'incoming-call', version: '1.0.0', config: {} },
+  })).toThrow()
+  expect(session.getInteractiveProject()?.flows[0]?.nodes).toEqual([jump])
+})
+
 test('merges concurrent edits to independently keyed nodes, edges and variables', () => {
   const draft = newProject()
   const flowId = draft.getInteractiveProject()!.flows[0]!.id

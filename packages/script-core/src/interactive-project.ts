@@ -65,6 +65,43 @@ export const InteractiveActionSchema = z.object({
 })
 export type InteractiveAction = z.infer<typeof InteractiveActionSchema>
 
+export type InteractivePluginValue =
+  | null | boolean | number | string
+  | InteractivePluginValue[] | { [key: string]: InteractivePluginValue }
+
+function isJsonObject(value: unknown): value is Record<string, unknown> {
+  if (value === null || typeof value !== 'object') return false
+  const prototype = Object.getPrototypeOf(value)
+  if (prototype === null) return true
+  const constructor = Object.getOwnPropertyDescriptor(prototype, 'constructor')?.value
+  return typeof constructor === 'function'
+    && Function.prototype.toString.call(constructor) === Function.prototype.toString.call(Object)
+}
+
+function isJsonValue(value: unknown, ancestors: Set<object>): boolean {
+  if (value === null || typeof value === 'string' || typeof value === 'boolean') return true
+  if (typeof value === 'number') return Number.isFinite(value)
+  if (!Array.isArray(value) && !isJsonObject(value)) return false
+  if (ancestors.has(value)) return false
+  ancestors.add(value)
+  const values = Array.isArray(value) ? value.values() : Object.values(value)
+  for (const child of values) {
+    if (!isJsonValue(child, ancestors)) return false
+  }
+  ancestors.delete(value)
+  return true
+}
+
+export const InteractivePluginRefSchema = z.object({
+  id: z.string().regex(/^[a-z][a-z0-9-]{0,63}$/),
+  version: z.string().regex(/^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$/),
+  config: z.custom<Record<string, InteractivePluginValue>>(
+    (value) => isJsonObject(value) && isJsonValue(value, new Set()),
+    'Expected a JSON object',
+  ),
+}).strict()
+export type InteractivePluginRef = z.infer<typeof InteractivePluginRefSchema>
+
 const interactiveNodeFields = z.object({
   id: interactiveId,
   name: z.string(),
@@ -77,6 +114,7 @@ const interactiveNodeFields = z.object({
   media: z.object({ kind: z.literal('video'), assetId: interactiveId.optional() }).optional(),
   choiceWindow: InteractiveChoiceWindowSchema.optional(),
   action: InteractiveActionSchema.optional(),
+  interactionPlugin: InteractivePluginRefSchema.optional(),
   borderColor: z.string().regex(/^#[0-9a-fA-F]{6}$/).optional(),
 })
 export type InteractiveNode = z.infer<typeof interactiveNodeFields> & { sceneId: SceneId; jumpTarget?: never }
@@ -148,7 +186,8 @@ export const InteractiveProjectSnapshotSchema: z.ZodType<InteractiveProjectSnaps
   flows: z.array(interactiveFlowFields.extend({ outline: z.string().optional() })),
 })
 
-type OrderedNode = InteractiveGraphNode & { order: number }
+type StoredSceneNode = Omit<InteractiveNode, 'interactionPlugin'> & { interactionPlugin?: string }
+type OrderedNode = (StoredSceneNode | InteractiveJumpNode) & { order: number }
 type StoredFlow = Pick<FlowSnapshot, 'id' | 'name' | 'outline'> & {
   order: number
   variables?: Record<string, InteractiveVariable>
@@ -219,6 +258,10 @@ export function getInteractiveMap(parent: LoroMap | undefined, key: string): Lor
   return value instanceof LoroMap ? value : undefined
 }
 
+export function readStoredInteractivePlugin(value: string): InteractivePluginRef {
+  return JSON.parse(value) as InteractivePluginRef
+}
+
 export function snapshotInteractiveState(map: LoroMap): InteractiveProjectSnapshot {
   const { entry, outline, variables, flows } = map.toJSON() as StoredProject
   return {
@@ -231,7 +274,13 @@ export function snapshotInteractiveState(map: LoroMap): InteractiveProjectSnapsh
       ...(flow.outline !== undefined && { outline: flow.outline }),
       variables: Object.values(flow.variables ?? {}).sort(compareIds),
       nodes: Object.values(flow.nodes ?? {}).sort(compareOrder).map(({ order, ...node }) => {
-        if (!node.jumpTarget) return node
+        if (!node.jumpTarget) {
+          const { interactionPlugin, ...fields } = node
+          return {
+            ...fields,
+            ...(interactionPlugin !== undefined && { interactionPlugin: readStoredInteractivePlugin(interactionPlugin) }),
+          }
+        }
         const { flowId, nodeId } = node.jumpTarget
         const target = flows?.[flowId]?.nodes?.[nodeId]
         return target && !target.jumpTarget ? { ...node, name: target.name } : node
@@ -267,7 +316,7 @@ export function writeInteractiveFields(
   for (const key of Object.keys(fields)) {
     const value = (fields as Record<string, unknown>)[key]
     if (value === undefined) map.delete(key)
-    else map.set(key, value)
+    else map.set(key, key === 'interactionPlugin' ? JSON.stringify(value) : value)
   }
 }
 

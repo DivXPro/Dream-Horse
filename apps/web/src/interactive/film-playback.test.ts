@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { createDramaSession, createInitialDramaSession, DramaSnapshotSchema } from '@dreamloom/script-core'
 import type { InteractiveProject, ScriptNode } from '@dreamloom/script-core'
 import { createFilmPlayer, parseFilmManifest } from '@dreamloom/wrangler'
 import { captureFilmPlayback, toFilmManifest } from './film-playback.js'
@@ -66,6 +67,38 @@ describe('film playback from an interactive draft', () => {
       effects: [{ variableId: 'visits', operation: 'add', value: 1 }],
     })
     expect(manifest.flows[1]!.nodes[0]).toEqual({ id: 'end', name: 'End', ending: 'Left' })
+  })
+
+  it('projects a plugin binding after a project snapshot round trip', () => {
+    const session = createInitialDramaSession({ dramaId: 'call', medium: 'interactive', title: 'Call' })
+    const flowId = session.getInteractiveProject()!.flows[0]!.id
+    const node = session.addInteractiveNode(flowId, { name: 'Phone rings', x: 0, y: 0 })
+    const interactionPlugin = {
+      id: 'incoming-call',
+      version: '1.0.0',
+      config: { callerName: '林遥', avatarText: '遥', leftEdgeId: 'decline-call', rightEdgeId: 'answer-call' },
+    }
+    session.updateInteractiveNode({ flowId, nodeId: node.id }, { interactionPlugin })
+
+    const restored = createDramaSession(DramaSnapshotSchema.parse(session.exportSnapshot()))
+    const manifest = parseFilmManifest(toFilmManifest(restored.getInteractiveProject()!))
+    expect(manifest.flows[0]!.nodes[0]!.interactionPlugin).toEqual(interactionPlugin)
+  })
+
+  it('isolates a captured plugin config from nested changes to the authoring draft', () => {
+    const project = draft()
+    const presentation = [{ ring: true }]
+    project.flows[0]!.nodes[0]!.interactionPlugin = {
+      id: 'incoming-call', version: '1.0.0', config: { presentation },
+    }
+
+    const { manifest } = captureFilmPlayback(project, new Map())
+    presentation[0]!.ring = false
+    presentation.push({ ring: false })
+
+    expect(manifest.flows[0]!.nodes[0]!.interactionPlugin).toEqual({
+      id: 'incoming-call', version: '1.0.0', config: { presentation: [{ ring: true }] },
+    })
   })
 
   it('keeps an incomplete video so the runtime can diagnose it during preview', () => {

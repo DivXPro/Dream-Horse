@@ -9,6 +9,8 @@ export type {
   FilmFlow,
   FilmManifestV1,
   FilmNode,
+  FilmPluginRef,
+  FilmPluginValue,
   FilmReleaseIssue,
   FilmRule,
   FilmVariable,

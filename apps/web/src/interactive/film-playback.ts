@@ -1,6 +1,6 @@
 import { isInteractiveSceneNode } from '@dreamloom/script-core'
 import type { InteractiveAction, InteractiveProject, SceneId, ScriptNode } from '@dreamloom/script-core'
-import type { FilmAction, FilmEffect, FilmManifestV1, FilmNode, FilmVariable, NodeRef } from '@dreamloom/wrangler'
+import type { FilmAction, FilmEffect, FilmManifestV1, FilmNode, FilmPluginRef, FilmVariable, NodeRef } from '@dreamloom/wrangler'
 
 function copyRef({ flowId, nodeId }: NodeRef): NodeRef {
   return { flowId, nodeId }
@@ -15,6 +15,10 @@ function copyVariable(variable: FilmVariable): FilmVariable {
 
 function copyEffects(effects: FilmEffect[]): FilmEffect[] {
   return effects.map(({ variableId, operation, value }) => ({ variableId, operation, value }))
+}
+
+function copyPluginRef({ id, version, config }: FilmPluginRef): FilmPluginRef {
+  return { id, version, config: structuredClone(config) }
 }
 
 function copyAction(action: InteractiveAction): FilmAction {
@@ -50,7 +54,9 @@ export function toFilmManifest(
       id,
       name,
       variables: variables.map(copyVariable),
-      nodes: nodes.filter(isInteractiveSceneNode).map(({ id, name, sceneId, prompt, choiceStyle, ending, media, choiceWindow, action, effects }): FilmNode => {
+      nodes: nodes.filter(isInteractiveSceneNode).map(({
+        id, name, sceneId, prompt, choiceStyle, ending, media, choiceWindow, action, interactionPlugin, effects,
+      }): FilmNode => {
         const assetId = resolveSceneVideo?.(sceneId) ?? media?.assetId
         return {
           id,
@@ -61,6 +67,7 @@ export function toFilmManifest(
           ...(media && { media: { kind: media.kind, ...(assetId && { ref: assetId }) } }),
           ...(choiceWindow && { choiceWindow: { openAtMs: choiceWindow.openAtMs, closeAtMs: choiceWindow.closeAtMs } }),
           ...(action && { action: copyAction(action) }),
+          ...(interactionPlugin && { interactionPlugin: copyPluginRef(interactionPlugin) }),
           ...(effects && { effects: copyEffects(effects) }),
         }
       }),

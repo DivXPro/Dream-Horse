@@ -1,16 +1,5 @@
-import type {
-  InteractionFrame,
-  InteractionMountContext,
-  InteractionRenderer,
-  InteractionRendererHandle,
-} from '@dreamloom/wrangler/web'
-
-export type IncomingCallConfig = {
-  callerName: string
-  avatarText: string
-  leftEdgeId: string
-  rightEdgeId: string
-}
+export const cardWidth = 368
+export const cardHeight = 172
 
 function roundedRect(
   context: CanvasRenderingContext2D,
@@ -53,25 +42,19 @@ function drawPhoneIcon(
   context.restore()
 }
 
-function drawIncomingCall(
-  canvas: HTMLCanvasElement,
-  config: Readonly<IncomingCallConfig>,
-  leftLabel: string,
-  rightLabel: string,
-  elapsedMs: number,
-  reduceMotion: boolean,
+export function drawIncomingCall(
+  context: CanvasRenderingContext2D,
+  identity: { callerName: string; avatarText: string },
+  labels: { left: string | undefined; right: string | undefined },
+  appearance: { opacity: number; progress: number; glow: number },
 ) {
-  const context = canvas.getContext('2d')
-  if (!context) return
-
-  const width = 368
-  const height = 172
+  const { canvas } = context
+  const width = cardWidth
+  const height = cardHeight
   context.setTransform(1, 0, 0, 1, 0, 0)
   context.clearRect(0, 0, canvas.width, canvas.height)
   context.setTransform(canvas.width / width, 0, 0, canvas.height / height, 0, 0)
-
-  const pulse = reduceMotion ? 0 : (elapsedMs % 2200) / 2200
-  const glow = reduceMotion ? 0.55 : 0.55 + Math.sin(elapsedMs / 520) * 0.08
+  context.globalAlpha = appearance.opacity
 
   context.save()
   context.shadowColor = 'rgb(0 0 0 / .5)'
@@ -103,10 +86,10 @@ function drawIncomingCall(
   context.fill()
 
   context.save()
-  context.strokeStyle = `rgb(137 255 219 / ${(1 - pulse) * 0.2})`
+  context.strokeStyle = `rgb(137 255 219 / ${(1 - appearance.progress) * 0.32})`
   context.lineWidth = 1.2
   context.beginPath()
-  context.arc(45, 45, 28 + pulse * 16, 0, Math.PI * 2)
+  context.arc(45, 45, 28 + appearance.progress * 16, 0, Math.PI * 2)
   context.stroke()
   context.restore()
 
@@ -124,14 +107,14 @@ function drawIncomingCall(
   context.font = '600 18px "PingFang SC", "Microsoft YaHei", system-ui, sans-serif'
   context.textAlign = 'center'
   context.textBaseline = 'middle'
-  context.fillText(config.avatarText, 45, 46)
+  context.fillText(identity.avatarText, 45, 46, 38)
 
-  context.globalAlpha = glow
+  context.globalAlpha = appearance.opacity * appearance.glow
   context.fillStyle = '#8fe8cb'
   context.beginPath()
   context.arc(85, 30, 2.5, 0, Math.PI * 2)
   context.fill()
-  context.globalAlpha = 1
+  context.globalAlpha = appearance.opacity
   context.textAlign = 'left'
   context.textBaseline = 'middle'
   context.fillStyle = '#a9d9ca'
@@ -139,7 +122,7 @@ function drawIncomingCall(
   context.fillText('来 电', 94, 30)
   context.fillStyle = '#eefbf7'
   context.font = '600 24px "PingFang SC", "Microsoft YaHei", system-ui, sans-serif'
-  context.fillText(config.callerName, 83, 56)
+  context.fillText(identity.callerName, 83, 56, width - 105)
 
   function drawAction(
     actionContext: CanvasRenderingContext2D,
@@ -181,110 +164,9 @@ function drawIncomingCall(
     actionContext.font = '600 14px "PingFang SC", "Microsoft YaHei", system-ui, sans-serif'
     actionContext.textAlign = 'center'
     actionContext.textBaseline = 'middle'
-    actionContext.fillText(label, x + 87, y + 24)
+    actionContext.fillText(label, x + 87, y + 24, 88)
   }
 
-  if (leftLabel) drawAction(context, 22, leftLabel, 'decline')
-  if (rightLabel) drawAction(context, 191, rightLabel, 'answer')
-}
-
-export const incomingCallCanvasRenderer: InteractionRenderer<IncomingCallConfig> = {
-  mount(context: InteractionMountContext<IncomingCallConfig>): InteractionRendererHandle {
-    const root = document.createElement('div')
-    root.className = 'canvas-call-card'
-    root.dataset.testid = 'call-canvas-card'
-
-    const canvas = document.createElement('canvas')
-    canvas.className = 'call-canvas'
-    canvas.dataset.testid = 'call-canvas'
-    canvas.setAttribute('aria-hidden', 'true')
-
-    const heading = document.createElement('h2')
-    heading.className = 'sr-only'
-    heading.textContent = context.config.callerName
-
-    const actions = document.createElement('div')
-    actions.className = 'canvas-call-actions'
-
-    root.append(canvas, heading, actions)
-    context.container.replaceChildren(root)
-
-    let latestFrame: InteractionFrame | undefined
-    let animationFrame = 0
-    let updatedAt = performance.now()
-    const listeners = new AbortController()
-    const buttons = [context.config.leftEdgeId, context.config.rightEdgeId].map((edgeId, index) => {
-      const button = document.createElement('button')
-      button.type = 'button'
-      button.dataset.edgeId = edgeId
-      button.style.gridColumn = String(index + 1)
-      button.hidden = true
-      button.addEventListener('click', () => context.dispatch({ type: 'choose', edgeId }), { signal: listeners.signal })
-      actions.append(button)
-      return { edgeId, button }
-    })
-
-    function labels(frame: InteractionFrame) {
-      const left = frame.options.find(({ edgeId }) => edgeId === context.config.leftEdgeId)?.label ?? ''
-      const right = frame.options.find(({ edgeId }) => edgeId === context.config.rightEdgeId)?.label ?? ''
-      return { left, right }
-    }
-
-    function syncActions(frame: InteractionFrame) {
-      for (const { edgeId, button } of buttons) {
-        const option = frame.options.find((item) => item.edgeId === edgeId)
-        button.hidden = !option
-        if (option && button.textContent !== option.label) button.textContent = option.label
-      }
-    }
-
-    function resize() {
-      const bounds = canvas.getBoundingClientRect()
-      const scale = Math.min(latestFrame?.viewport.pixelRatio ?? 1, 2.5)
-      canvas.width = Math.max(1, Math.round(bounds.width * scale))
-      canvas.height = Math.max(1, Math.round(bounds.height * scale))
-      paint(performance.now())
-    }
-
-    function paint(now: number) {
-      if (!latestFrame) return
-      const { left, right } = labels(latestFrame)
-      const elapsedMs = latestFrame.mediaTimeMs + (latestFrame.paused ? 0 : now - updatedAt)
-      drawIncomingCall(
-        canvas,
-        context.config,
-        left,
-        right,
-        elapsedMs,
-        latestFrame.reducedMotion,
-      )
-    }
-
-    function animate(now: number) {
-      animationFrame = 0
-      paint(now)
-      if (latestFrame && !latestFrame.reducedMotion && !latestFrame.paused) animationFrame = requestAnimationFrame(animate)
-    }
-
-    const resizeObserver = new ResizeObserver(resize)
-    resizeObserver.observe(canvas)
-
-    return {
-      update(frame) {
-        const pixelRatioChanged = latestFrame?.viewport.pixelRatio !== frame.viewport.pixelRatio
-        latestFrame = frame
-        updatedAt = performance.now()
-        syncActions(frame)
-        if (pixelRatioChanged) resize()
-        else paint(updatedAt)
-        if (!animationFrame && !frame.reducedMotion && !frame.paused) animationFrame = requestAnimationFrame(animate)
-      },
-      dispose() {
-        cancelAnimationFrame(animationFrame)
-        listeners.abort()
-        resizeObserver.disconnect()
-        root.remove()
-      },
-    }
-  },
+  if (labels.left !== undefined) drawAction(context, 22, labels.left, 'decline')
+  if (labels.right !== undefined) drawAction(context, 191, labels.right, 'answer')
 }

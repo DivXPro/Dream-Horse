@@ -62,6 +62,7 @@ import {
   nextInteractiveOrder,
   NodeRefSchema,
   projectInteractiveState,
+  readStoredInteractivePlugin,
   seedInteractiveState,
   snapshotInteractiveState,
   writeInteractiveFields,
@@ -789,7 +790,14 @@ export class DramaSession {
     if (!node) return
     const isJump = node.get('jumpTarget') !== undefined
     const changes = isJump ? InteractiveJumpNodePatchSchema.parse(patch) : InteractiveNodePatchSchema.parse(patch)
-    if (!isJump) InteractiveNodeSchema.parse({ ...node.toJSON(), ...changes })
+    if (!isJump) {
+      const { interactionPlugin, ...fields } = node.toJSON()
+      InteractiveNodeSchema.parse({
+        ...fields,
+        ...(typeof interactionPlugin === 'string' && { interactionPlugin: readStoredInteractivePlugin(interactionPlugin) }),
+        ...changes,
+      })
+    }
     this.transaction(() => writeInteractiveFields(node, changes), 'updateInteractiveNode')
   }
 

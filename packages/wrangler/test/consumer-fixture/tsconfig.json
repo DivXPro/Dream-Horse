@@ -10,5 +10,5 @@
     "types": ["node"],
     "noEmit": true
   },
-  "include": ["main.ts", "playwright.config.ts", "playback.spec.ts"]
+  "include": ["main.ts", "html-call-renderer.ts", "env.d.ts", "vite.config.ts", "playwright.config.ts", "playback.spec.ts"]
 }

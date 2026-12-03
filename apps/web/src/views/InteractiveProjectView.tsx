@@ -3,8 +3,7 @@ import { ArrowClockwise, ArrowCounterClockwise, ArrowUpRight, BezierCurve, Brack
 import { createId, INTERACTIVE_SCRIPT_ID, isInteractiveFallback, isInteractiveSceneNode, matchesNodeRef, nextInteractiveNodePosition, resolveInteractiveSceneRef } from '@dreamloom/script-core'
 import type { InteractiveEdge, InteractiveNodePatch, InteractiveProject, NodeRef } from '@dreamloom/script-core'
 import { useScriptProjection } from '@dreamloom/script-react'
-import { createFilmPlayer } from '@dreamloom/wrangler'
-import type { FilmInteractionResult, FilmPlayer, FilmPlayerSnapshot, MediaTicket, VisitToken } from '@dreamloom/wrangler'
+import type { FilmPlayerView, FilmPlayerViewState } from '@dreamloom/wrangler-player'
 import type { NodeSelectionChange } from '@xyflow/react'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
@@ -27,7 +26,7 @@ import { useHashRoute } from '../router.js'
 import { useAppRuntime } from '../runtime.js'
 
 type Selection = { type: 'nodes'; ids: string[] } | { type: 'edge'; id: string } | { type: 'variables' }
-type Playback = FilmPlaybackDraft & { run: FilmPlayer; view: FilmPlayerSnapshot; startAt: NodeRef }
+type Playback = FilmPlaybackDraft & { startAt: NodeRef }
 type NodeMenu = { ref: NodeRef; x: number; y: number }
 type PaneMenu = { x: number; y: number }
 type TargetDialogKind = 'jump' | 'entry' | 'trial'
@@ -185,7 +184,8 @@ export function InteractiveProjectView() {
   const [focusRequest, setFocusRequest] = useState(0)
   const [edgeStyle, setEdgeStyle] = useState<InteractiveEdgeStyle>('curve')
   const [playback, setPlayback] = useState<Playback | null>(null)
-  const activeRun = useRef<FilmPlayer | null>(null)
+  const [playSnapshot, setPlaySnapshot] = useState<FilmPlayerViewState>()
+  const playerRef = useRef<FilmPlayerView | null>(null)
   const workspaceRef = useRef<HTMLDivElement>(null)
   const [version, setVersion] = useState(0)
   useEffect(() => session.subscribe(() => setVersion((value) => value + 1)), [session])
@@ -214,8 +214,8 @@ export function InteractiveProjectView() {
     if (!project) return
     if (playback) {
       if (!project.flows.length) {
-        activeRun.current = null
         setPlayback(null)
+        setPlaySnapshot(undefined)
       }
       return
     }
@@ -235,9 +235,8 @@ export function InteractiveProjectView() {
     const currentBlocks = sceneBlocksById(session.getEpisodeBlocks(INTERACTIVE_SCRIPT_ID))
     const preview = captureFilmPlayback(currentProject, currentBlocks, (sceneId) =>
       sceneVideoAssetId(session.getProductionRollsByScene(sceneId)))
-    const run = createFilmPlayer(preview.manifest, { startAt })
-    activeRun.current = run
-    setPlayback({ ...preview, run, view: run.view(), startAt })
+    setPlaySnapshot(undefined)
+    setPlayback({ ...preview, startAt })
     return true
   }, [session])
 
@@ -249,7 +248,7 @@ export function InteractiveProjectView() {
   }, [dramaId, labels.missingTarget, navigate, routeFlowId, routeNodeId, routeTrial, startPlay])
 
   if (!project) return null
-  const view = playback?.view
+  const view = playSnapshot?.film
   const flow = project.flows.find(({ id }) => id === (view?.current?.flowId ?? flowId)) ?? project.flows[0]
   const selectedNodeIds = selection?.type === 'nodes' ? selection.ids : []
   const selectedNode = selectedNodeIds.length === 1 ? flow?.nodes.find(({ id }) => id === selectedNodeIds[0]) : undefined
@@ -487,43 +486,6 @@ export function InteractiveProjectView() {
     }
   }
 
-  function refreshPlay(run: FilmPlayer) {
-    const view = run.view()
-    setPlayback((play) => play?.run === run ? { ...play, view } : play)
-  }
-
-  function choose(edgeId: string, visit: VisitToken) {
-    const run = activeRun.current
-    if (run?.choose(edgeId, visit)) refreshPlay(run)
-  }
-
-  function completeMedia(ticket: MediaTicket) {
-    const run = activeRun.current
-    if (run?.completeMedia(ticket)) refreshPlay(run)
-  }
-
-  function mediaTime(ticket: MediaTicket, timeMs: number) {
-    const run = activeRun.current
-    if (run?.updateMediaTime(ticket, timeMs)) refreshPlay(run)
-  }
-
-  function chooseMedia(edgeId: string, ticket: MediaTicket, timeMs: number): boolean {
-    const run = activeRun.current
-    if (!run) return false
-    const windowChanged = run.updateMediaTime(ticket, timeMs)
-    const chosen = run.chooseMedia(edgeId, ticket, timeMs)
-    if (chosen || windowChanged) refreshPlay(run)
-    return chosen
-  }
-
-  function triggerAction(actionId: string, ticket: MediaTicket, timeMs: number): FilmInteractionResult {
-    const run = activeRun.current
-    if (!run) return { accepted: false, reason: 'stale-media' }
-    const result = run.triggerAction(actionId, ticket, timeMs)
-    if (result.accepted) refreshPlay(run)
-    return result
-  }
-
   const updateNode = (nodeId: string, patch: InteractiveNodePatch) =>
     flowEdit(() => session.updateInteractiveNode({ flowId: flow.id, nodeId }, patch))
 
@@ -555,19 +517,17 @@ export function InteractiveProjectView() {
           onConnect={(source, target) => addEdge({ flowId: flow.id, nodeId: source }, { flowId: flow.id, nodeId: target }, 'choice')}
           onMoveNodes={(moves) => flowEdit(() => session.moveInteractiveNodes(flow.id, moves))}
           onAdd={() => addNode()} />
-        {currentFilmNode?.media && view && (
-          <div className="absolute inset-0 z-10 bg-black pb-16">
-            <InteractivePlayStage view={view} node={currentFilmNode} onCompleteMedia={completeMedia}
-              onMediaTime={mediaTime} onChooseMedia={chooseMedia} onTriggerAction={triggerAction} />
-          </div>
+        {playback && (
+          <InteractivePlayStage manifest={playback.manifest} startAt={playback.startAt}
+            playerRef={playerRef} onState={setPlaySnapshot} visible={Boolean(currentFilmNode?.media)} />
         )}
         <Toolbar tab={selection?.type === 'variables' ? 'variables' : undefined} running={Boolean(playback)}
           onAdd={() => addNode()} onJump={() => setTargetDialog('jump')}
           onVariables={() => setSelection({ type: 'variables' })}
           onPlay={() => {
             if (playback) {
-              activeRun.current = null
               setPlayback(null)
+              setPlaySnapshot(undefined)
               return
             }
             if (!selectedNode || !startPlay({ flowId: flow.id, nodeId: selectedNode.id })) setTargetDialog('trial')
@@ -575,10 +535,11 @@ export function InteractiveProjectView() {
       </section>
       {showInspector && <aside aria-label={playback ? labels.play : inspectorLabel} className="flex min-h-0 min-w-0 flex-col overflow-hidden border-l bg-background max-md:min-h-[24rem] max-md:border-l-0 max-md:border-t">
         {playback ? (
-          <InteractivePlayPanel view={playback.view} manifest={playback.manifest}
+          view && <InteractivePlayPanel view={view} manifest={playback.manifest}
             blocksForNode={playback.blocksForNode} dictionary={entityStore}
-            trial onChoose={choose}
-            onRestart={() => startPlay(playback.startAt)} />
+            trial pluginIssue={playSnapshot?.pluginIssue}
+            onChoose={(edgeId, visit) => playerRef.current?.choose(edgeId, visit)}
+            onRestart={() => playerRef.current?.restart()} />
         ) : (
           <div key={JSON.stringify([flow.id, selection?.type, selectedNode?.id ?? selectedEdge?.id])}
             className="min-h-0 flex-1 overflow-auto px-3.5 py-3.5">

@@ -21,6 +21,15 @@ export default defineConfig({
       '@dreamloom/wrangler': fileURLToPath(
         new URL('../../packages/wrangler/src/index.ts', import.meta.url),
       ),
+      '@dreamloom/wrangler-player/style.css': fileURLToPath(
+        new URL('../../packages/wrangler-player/src/style.css', import.meta.url),
+      ),
+      '@dreamloom/wrangler-player': fileURLToPath(
+        new URL('../../packages/wrangler-player/src/index.ts', import.meta.url),
+      ),
+      '@dreamloom/wrangler-plugin-sdk': fileURLToPath(
+        new URL('../../packages/wrangler-plugin-sdk/src/index.ts', import.meta.url),
+      ),
     },
   },
   test: {

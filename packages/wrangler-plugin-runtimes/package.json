@@ -1,0 +1,13 @@
+{
+  "name": "@dreamloom/wrangler-plugin-runtimes",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "tsup",
+    "lint": "tsc --noEmit"
+  },
+  "dependencies": {
+    "gsap": "3.15.1"
+  }
+}

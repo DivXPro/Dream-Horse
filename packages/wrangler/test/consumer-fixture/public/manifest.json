@@ -14,7 +14,17 @@
           "id": "incoming",
           "name": "停车场来电",
           "media": { "kind": "video", "ref": "call-clip" },
-          "choiceWindow": { "openAtMs": 600, "closeAtMs": 4800 }
+          "choiceWindow": { "openAtMs": 600, "closeAtMs": 4800 },
+          "interactionPlugin": {
+            "id": "incoming-call",
+            "version": "1.0.0",
+            "config": {
+              "callerName": "林遥",
+              "avatarText": "遥",
+              "leftEdgeId": "decline-call",
+              "rightEdgeId": "answer-call"
+            }
+          }
         },
         { "id": "answered", "name": "接听", "ending": "喂，别上楼。" },
         { "id": "declined", "name": "拒接", "ending": "你挂断了电话。" },

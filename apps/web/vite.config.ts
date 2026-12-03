@@ -74,6 +74,18 @@ export default defineConfig({
         replacement: fileURLToPath(new URL('../../packages/wrangler/src/web.ts', import.meta.url)),
       },
       {
+        find: /^@dreamloom\/wrangler-player$/,
+        replacement: fileURLToPath(new URL('../../packages/wrangler-player/src/index.ts', import.meta.url)),
+      },
+      {
+        find: /^@dreamloom\/wrangler-player\/style\.css$/,
+        replacement: fileURLToPath(new URL('../../packages/wrangler-player/src/style.css', import.meta.url)),
+      },
+      {
+        find: /^@dreamloom\/wrangler-plugin-sdk$/,
+        replacement: fileURLToPath(new URL('../../packages/wrangler-plugin-sdk/src/index.ts', import.meta.url)),
+      },
+      {
         find: /^@$/,
         replacement: fileURLToPath(new URL('./src', import.meta.url)),
       },

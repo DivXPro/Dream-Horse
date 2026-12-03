@@ -10,16 +10,27 @@ export type InteractionActionView = {
   label: string
 }
 
+export type InteractionRect = {
+  x: number
+  y: number
+  width: number
+  height: number
+}
+
+export type InteractionViewport = {
+  width: number
+  height: number
+  pixelRatio: number
+  videoRect?: InteractionRect | undefined
+  visibleVideoRect?: InteractionRect | undefined
+}
+
 export type InteractionFrame = {
   options: readonly InteractionOptionView[]
   actions: readonly InteractionActionView[]
   mediaTimeMs: number
   paused: boolean
-  viewport: {
-    width: number
-    height: number
-    pixelRatio: number
-  }
+  viewport: InteractionViewport
   reducedMotion: boolean
 }
 

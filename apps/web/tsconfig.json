@@ -5,7 +5,11 @@
     "paths": {
       "@/*": ["./src/*"],
       "@dreamloom/script-core": ["../../packages/script-core/src/index.ts"],
-      "@dreamloom/script-react": ["../../packages/script-react/src/index.ts"]
+      "@dreamloom/script-react": ["../../packages/script-react/src/index.ts"],
+      "@dreamloom/wrangler": ["../../packages/wrangler/src/index.ts"],
+      "@dreamloom/wrangler/web": ["../../packages/wrangler/src/web.ts"],
+      "@dreamloom/wrangler-player": ["../../packages/wrangler-player/src/index.ts"],
+      "@dreamloom/wrangler-plugin-sdk": ["../../packages/wrangler-plugin-sdk/src/index.ts"]
     },
     "types": []
   },

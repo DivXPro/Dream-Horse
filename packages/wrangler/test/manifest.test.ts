@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { parseFilmManifest, validateFilmRelease } from '../src/index.js'
-import type { FilmManifestV1 } from '../src/index.js'
+import type { FilmManifestV1, FilmPluginRef } from '../src/index.js'
 
 const intro = { flowId: 'lobby', nodeId: 'intro' }
 const hall = { flowId: 'building', nodeId: 'hall' }
@@ -25,6 +25,23 @@ const manifest: FilmManifestV1 = {
     },
   ],
 }
+const interactionPlugin: FilmPluginRef = {
+  id: 'incoming-call',
+  version: '1.0.0',
+  config: {
+    callerName: '林遥',
+    avatarText: '遥',
+    leftEdgeId: 'decline-call',
+    rightEdgeId: 'answer-call',
+    presentation: [null, { ring: true, opacity: 0.75 }],
+  },
+}
+
+function withPlugin(plugin: unknown): unknown {
+  const draft = structuredClone(manifest)
+  Object.assign(draft.flows[0]!.nodes[0]!, { interactionPlugin: plugin })
+  return draft
+}
 
 describe('FilmManifestV1', () => {
   it('reads incomplete drafts and rejects unsupported versions', () => {
@@ -44,6 +61,55 @@ describe('FilmManifestV1', () => {
 
   it('uses a stable reference to a different flow', () => {
     expect(validateFilmRelease(parseFilmManifest(JSON.parse(JSON.stringify(manifest))))).toEqual([])
+  })
+
+  it('preserves a versioned plugin and its nested JSON configuration in V1', () => {
+    const parsed = parseFilmManifest(withPlugin(interactionPlugin))
+    expect(parsed.schemaVersion).toBe(1)
+    expect(parsed.flows[0]!.nodes[0]!.interactionPlugin).toEqual(interactionPlugin)
+    expect(validateFilmRelease(parsed)).toEqual([])
+  })
+
+  it.each([
+    ['an invalid ID', { id: 'Incoming_Call' }, 'id'],
+    ['an oversized ID', { id: 'a'.repeat(65) }, 'id'],
+    ['a floating version', { version: 'latest' }, 'version'],
+    ['a version with leading zeros', { version: '01.0.0' }, 'version'],
+    ['a module URL', { moduleUrl: 'https://example.test/plugin.mjs' }, undefined],
+    ['an array as configuration', { config: [] }, 'config'],
+    ['a non-finite nested number', { config: { presentation: [{ opacity: Infinity }] } }, 'config'],
+    ['an undefined nested value', { config: { presentation: [undefined] } }, 'config'],
+    ['a non-JSON object', { config: { pattern: /ring/ } }, 'config'],
+  ])('rejects %s in a plugin reference', (_description, patch, field) => {
+    expect(() => parseFilmManifest(withPlugin({ ...interactionPlugin, ...patch }))).toThrow(
+      expect.objectContaining({
+        issues: expect.arrayContaining([
+          expect.objectContaining({ path: ['flows', 0, 'nodes', 0, 'interactionPlugin', ...(field ? [field] : [])] }),
+        ]),
+      }),
+    )
+  })
+
+  it('accepts draft plugin bindings and reports invalid release placements at the node reference', () => {
+    const draft = structuredClone(manifest)
+    const introNode = draft.flows[0]!.nodes[0]!
+    const endingNode = draft.flows[1]!.nodes[0]!
+    delete introNode.choiceWindow
+    introNode.interactionPlugin = interactionPlugin
+    endingNode.interactionPlugin = interactionPlugin
+    endingNode.media = { kind: 'video', ref: 'ending-video' }
+    endingNode.action = { id: 'silence', label: 'Silence', openAtMs: 500, effects: [] }
+    expect(validateFilmRelease(parseFilmManifest(draft))).toEqual([
+      { code: 'invalidInteractionPlugin', path: ['flows', 0, 'nodes', 0, 'interactionPlugin'] },
+      { code: 'invalidAction', path: ['flows', 1, 'nodes', 0, 'action'] },
+      { code: 'invalidInteractionPlugin', path: ['flows', 1, 'nodes', 0, 'interactionPlugin'] },
+    ])
+
+    introNode.action = { id: 'silence', label: 'Silence', openAtMs: 500, effects: [] }
+    expect(validateFilmRelease(parseFilmManifest(draft))).toEqual([
+      { code: 'invalidAction', path: ['flows', 1, 'nodes', 0, 'action'] },
+      { code: 'invalidInteractionPlugin', path: ['flows', 1, 'nodes', 0, 'interactionPlugin'] },
+    ])
   })
 
   it('reports missing media and dangling or misplaced edges with their paths', () => {

@@ -1,6 +1,84 @@
-import { expect, test, type Page } from '@playwright/test'
+import { expect, test, type Locator, type Page } from '@playwright/test'
+import type { FilmManifestV1 } from '@dreamloom/wrangler'
+import { existsSync, readFileSync } from 'node:fs'
+import { fileURLToPath } from 'node:url'
 
+const pluginSuffix = '/incoming-call/1.0.0/plugin.mjs'
+const sourcePath = '/api/interaction-plugins/incoming-call-blob/1.0.0/source'
+const runtimeSuffix = '/gsap/3.15.1/gsap.mjs'
 const trailEntries = (page: Page) => page.getByRole('list', { name: '播放路径' }).getByRole('listitem')
+const start = (page: Page) => page.getByRole('button', { name: '开始播放' })
+const fallback = (page: Page) => page.locator('[data-wrangler-default-interaction]')
+const baseManifest: FilmManifestV1 = JSON.parse(readFileSync(new URL('./public/manifest.json', import.meta.url), 'utf8'))
+
+function incomingCall(manifest: FilmManifestV1) {
+  const flow = manifest.flows.find(({ id }) => id === 'call')
+  const node = flow?.nodes.find(({ id }) => id === 'incoming')
+  if (!node?.interactionPlugin) throw new Error('The fixture manifest has no incoming-call plugin.')
+  return { node, plugin: node.interactionPlugin }
+}
+
+function moduleRequests(page: Page) {
+  const urls: string[] = []
+  page.on('request', (request) => {
+    const { pathname } = new URL(request.url())
+    if (pathname.endsWith('/plugin.mjs') || pathname.endsWith('/gsap.mjs')) urls.push(request.url())
+  })
+  return urls
+}
+
+function animationTime(canvas: Locator) {
+  return canvas.evaluate((element: HTMLCanvasElement) => Number(element.dataset.animationTime))
+}
+
+function drawnFrame(canvas: Locator) {
+  return canvas.evaluate((element: HTMLCanvasElement) => {
+    const video = element.closest('[data-testid="film-screen"]')!.querySelector('video')!
+    const { data } = element.getContext('2d')!.getImageData(0, 0, element.width, element.height)
+    let pixelHash = 2166136261
+    for (const channel of data) pixelHash = Math.imul(pixelHash ^ channel, 16777619)
+    let coarsePixelHash = 2166136261
+    for (const channel of data) coarsePixelHash = Math.imul(coarsePixelHash ^ Math.round(channel / 16), 16777619)
+    return {
+      mediaTime: video.currentTime,
+      animationTime: Number(element.dataset.animationTime),
+      pixelHash,
+      coarsePixelHash,
+      width: element.width,
+      height: element.height,
+    }
+  })
+}
+
+function waitForFrames(page: Page) {
+  return page.evaluate(() => new Promise<void>((resolve) => {
+    let frames = 0
+    function tick() {
+      frames++
+      if (frames < 20) requestAnimationFrame(tick)
+      else resolve()
+    }
+    requestAnimationFrame(tick)
+  }))
+}
+
+async function waitForStableCanvas(canvas: Locator) {
+  let previous = await drawnFrame(canvas)
+  let stable = 0
+  for (let attempt = 0; attempt < 20; attempt++) {
+    await new Promise((resolve) => setTimeout(resolve, 100))
+    const current = await drawnFrame(canvas)
+    if (current.coarsePixelHash === previous.coarsePixelHash
+      && current.width === previous.width && current.height === previous.height) {
+      stable++
+      if (stable >= 5) return current
+    } else {
+      stable = 0
+    }
+    previous = current
+  }
+  throw new Error('The reduced-motion Canvas never settled.')
+}
 
 async function leaveWithoutKey(page: Page) {
   const leave = page.getByRole('button', { name: '离开', exact: true })
@@ -13,6 +91,7 @@ async function leaveWithoutKey(page: Page) {
 }
 
 test('a choice during the intro unlocks the locker after both videos end', async ({ page }) => {
+  const requestedModules = moduleRequests(page)
   await page.goto('/?station=corridor')
   await page.getByRole('button', { name: '开始播放' }).click()
   const screen = page.getByTestId('film-screen')
@@ -32,6 +111,7 @@ test('a choice during the intro unlocks the locker after both videos end', async
   await expect(page.getByTestId('visit-video')).toHaveJSProperty('ended', true)
   await locker.click()
   await expect(page.getByTestId('ending')).toHaveText('打开储物柜')
+  expect(requestedModules).toEqual([])
 })
 
 test('shows choices over the video and pauses from below the screen', async ({ page }) => {
@@ -58,7 +138,7 @@ test('shows choices over the video and pauses from below the screen', async ({ p
   await expect(video).toHaveJSProperty('paused', true)
   const pausedAt = await video.evaluate((element: HTMLVideoElement) => element.currentTime)
   await expect(choice).toBeVisible()
-  await page.getByRole('button', { name: '继续播放' }).click()
+  await page.getByRole('region', { name: '样片播放' }).press('Space')
   await expect(video).toHaveJSProperty('paused', false)
   await expect.poll(() => video.evaluate((element: HTMLVideoElement) => element.currentTime))
     .toBeGreaterThan(pausedAt)
@@ -100,14 +180,22 @@ for (const { action, ending, node } of [
   })
 }
 
-test('draws the incoming call on canvas while keeping accessible HTML actions', async ({ page }) => {
+test('loads the independent call and GSAP modules and keeps keyboard focus on the Canvas actions', async ({ page, baseURL }) => {
+  const requestedModules = moduleRequests(page)
+  const origin = process.env.WRANGLER_PLUGIN_ORIGIN || baseURL
   await page.goto('/')
-  await page.getByRole('button', { name: '开始播放' }).click()
+  await expect(start(page)).toBeEnabled()
+  expect(requestedModules).toEqual([])
+  const pluginResponse = page.waitForResponse((response) => response.url().endsWith(pluginSuffix))
+  const runtimeResponse = page.waitForResponse((response) => response.url().endsWith(runtimeSuffix))
+  await start(page).click()
 
   const screen = page.getByTestId('film-screen')
   const callOptions = screen.getByRole('group', { name: '来电选项' })
   const canvas = screen.getByTestId('call-canvas')
   await expect(canvas).toBeVisible()
+  expect((await pluginResponse).status()).toBe(200)
+  expect((await runtimeResponse).status()).toBe(200)
   await expect(screen.getByRole('heading', { name: '林遥' })).toBeVisible()
   await expect(screen.locator('.canvas-call-actions')).toBeVisible()
 
@@ -127,21 +215,218 @@ test('draws the incoming call on canvas while keeping accessible HTML actions', 
   await answer.press('Enter')
   await expect(screen.getByRole('status')).toHaveText('已选择接听')
   await expect(screen.getByTestId('ending')).toHaveText('喂，别上楼。')
+
+  await page.getByRole('button', { name: '从此处试播' }).click()
+  await expect(canvas).toBeVisible()
+  expect(requestedModules).toHaveLength(2)
+  expect(new Set(requestedModules).size).toBe(2)
+  expect(requestedModules.every((url) => new URL(url).origin === new URL(origin!).origin)).toBe(true)
+  expect(requestedModules.some((url) => url.endsWith(pluginSuffix))).toBe(true)
+  expect(requestedModules.some((url) => url.endsWith(runtimeSuffix))).toBe(true)
+})
+
+test('loads the Blob call from the source API once and reuses it on replay', async ({ page, baseURL }) => {
+  const requestUrls = moduleRequests(page)
+  const sourceUrl = new URL(sourcePath, process.env.WRANGLER_PLUGIN_ORIGIN || baseURL).href
+  await page.route(sourceUrl, (route) => route.continue())
+  page.on('request', (request) => {
+    if (request.url() === sourceUrl) requestUrls.push(sourceUrl)
+  })
+  await page.goto('/')
+  await page.getByRole('link', { name: '来电 · Blob' }).click()
+  await expect(start(page)).toBeEnabled()
+  expect(requestUrls).toEqual([])
+
+  const sourceResponse = page.waitForResponse(sourceUrl)
+  await start(page).click()
+  const canvas = page.getByTestId('call-canvas')
+  await expect(canvas).toBeVisible()
+  const response = await sourceResponse
+  expect(response.status()).toBe(200)
+  expect(response.headers()['content-type']).toContain('text/plain')
+  expect(response.request().resourceType()).toBe('fetch')
+  await page.getByRole('button', { name: '接听' }).click()
+  await expect(page.getByTestId('ending')).toHaveText('喂，别上楼。')
+
+  await page.getByRole('button', { name: '从此处试播' }).click()
+  await expect(canvas).toBeVisible()
+  expect(requestUrls.filter((url) => url === sourceUrl)).toHaveLength(1)
+  expect(requestUrls.filter((url) => url.endsWith(runtimeSuffix))).toHaveLength(1)
+  expect(requestUrls.some((url) => url.endsWith('/plugin.mjs'))).toBe(false)
+})
+
+test('falls back to playable choices when the Blob source API fails', async ({ page }) => {
+  await page.route((url) => url.pathname === sourcePath, (route) => route.fulfill({ status: 404 }))
+  await page.goto('/?station=call-blob')
+  await start(page).click()
+  await fallback(page).getByRole('button', { name: '接听' }).click()
+  await expect(page.getByTestId('ending')).toHaveText('喂，别上楼。')
+})
+
+test('pauses GSAP drawings on the video clock and resumes on the same Canvas', async ({ page }) => {
+  await page.goto('/')
+  await start(page).click()
+  const canvas = page.getByTestId('call-canvas')
+  const video = page.getByTestId('visit-video')
+  await expect(canvas).toBeVisible()
+  await expect.poll(() => animationTime(canvas)).toBeGreaterThan(0.15)
+  const mountedCanvas = await canvas.elementHandle()
+
+  await page.getByRole('button', { name: '暂停', exact: true }).click()
+  await expect(video).toHaveJSProperty('paused', true)
+  const paused = await drawnFrame(canvas)
+  await waitForFrames(page)
+  expect(await drawnFrame(canvas)).toEqual(paused)
+
+  await page.getByRole('button', { name: '继续播放' }).click()
+  await expect.poll(() => animationTime(canvas)).toBeGreaterThan(paused.animationTime + 0.2)
+  const resumed = await drawnFrame(canvas)
+  expect(resumed.mediaTime).toBeGreaterThan(paused.mediaTime)
+  expect(resumed.pixelHash).not.toBe(paused.pixelHash)
+  expect(resumed.animationTime - paused.animationTime).toBeCloseTo(resumed.mediaTime - paused.mediaTime, 1)
+  expect(await canvas.evaluate((element, original) => element === original, mountedCanvas)).toBe(true)
+})
+
+test('draws a static Canvas call with reduced motion while the video continues', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  await page.goto('/')
+  await start(page).click()
+  const canvas = page.getByTestId('call-canvas')
+  await expect(canvas).toHaveAttribute('data-animation-time', '0')
+  const initial = await waitForStableCanvas(canvas)
+  await expect.poll(async () => (await drawnFrame(canvas)).mediaTime).toBeGreaterThan(initial.mediaTime + 0.2)
+  const later = await drawnFrame(canvas)
+  expect(later.animationTime).toBe(0)
+  expect(later.width).toBe(initial.width)
+  expect(later.height).toBe(initial.height)
+  expect(later.coarsePixelHash).toBe(initial.coarsePixelHash)
+})
+
+for (const [module, pathname] of [['call plugin', pluginSuffix], ['GSAP runtime', runtimeSuffix]]) {
+  test(`default buttons complete the film when the ${module} returns 404`, async ({ page }) => {
+    await page.route((url) => url.pathname.endsWith(pathname), (route) =>
+      route.fulfill({ status: 404, headers: { 'Access-Control-Allow-Origin': '*' } }))
+    await page.goto('/')
+    await start(page).click()
+
+    await fallback(page).getByRole('button', { name: '接听' }).click()
+    await expect(page.getByTestId('call-canvas')).toHaveCount(0)
+    await expect(page.getByTestId('ending')).toHaveText('喂，别上楼。')
+  })
+}
+
+test('a late plugin leaves the default choice in place for the current visit', async ({ page }) => {
+  let release = () => {}
+  const pendingPlugin = new Promise<void>((resolve) => { release = resolve })
+  await page.route((url) => url.pathname.endsWith(pluginSuffix), async (route) => {
+    await pendingPlugin
+    await route.continue()
+  })
+  await page.goto('/')
+  const pluginResponse = page.waitForResponse((response) => new URL(response.url()).pathname.endsWith(pluginSuffix))
+  const canvas = page.getByTestId('call-canvas')
+  const decline = fallback(page).getByRole('button', { name: '拒接' })
+  try {
+    await start(page).click()
+    await expect(decline).toBeVisible()
+    await page.getByRole('button', { name: '暂停', exact: true }).click()
+    await expect(page.getByTestId('visit-video')).toHaveJSProperty('paused', true)
+  } finally {
+    release()
+  }
+  const response = await pluginResponse
+  expect(response.status()).toBe(200)
+  await page.evaluate((url) => import(url), response.url())
+  await waitForFrames(page)
+  await expect(canvas).toHaveCount(0)
+  await decline.click()
+  await page.getByRole('button', { name: '继续播放' }).click()
+  await expect(page.getByTestId('ending')).toHaveText('你挂断了电话。')
+
+  await page.getByRole('button', { name: '从此处试播' }).click()
+  await expect(canvas).toBeVisible()
+})
+
+test('falls back when the call plugin cannot represent an unmapped choice', async ({ page }) => {
+  const manifest = structuredClone(baseManifest)
+  incomingCall(manifest).plugin.config.leftEdgeId = 'not-in-this-film'
+  await page.route('**/unsupported-call.json', (route) => route.fulfill({ json: manifest }))
+  await page.goto('/?manifest=unsupported-call.json')
+  const [pluginResponse] = await Promise.all([
+    page.waitForResponse((response) => response.url().endsWith(pluginSuffix)),
+    start(page).click(),
+  ])
+  expect(pluginResponse.status()).toBe(200)
+
+  await expect(fallback(page).getByRole('button', { name: '拒接' })).toBeVisible()
+  await expect(page.getByTestId('call-canvas')).toHaveCount(0)
+  await fallback(page).getByRole('button', { name: '接听' }).click()
+  await expect(page.getByTestId('ending')).toHaveText('喂，别上楼。')
+})
+
+test('falls back when only an unsupported in-video action is available', async ({ page }) => {
+  const manifest = structuredClone(baseManifest)
+  const { node } = incomingCall(manifest)
+  node.choiceWindow = { openAtMs: 600, closeAtMs: 1600 }
+  node.action = { id: 'unsupported-action', label: '测试动作', openAtMs: 3200, effects: [] }
+  await page.route('**/unsupported-call.json', (route) => route.fulfill({ json: manifest }))
+  await page.goto('/?manifest=unsupported-call.json')
+  await start(page).click()
+
+  const canvas = page.getByTestId('call-canvas')
+  await expect(canvas).toBeVisible()
+  await expect(canvas).toBeHidden()
+  await expect(canvas).toBeAttached()
+  const action = fallback(page).getByRole('button', { name: '测试动作' })
+  await expect(action).toBeVisible()
+  await expect(canvas).toHaveCount(0)
+  await action.click()
+  await expect(action).toBeHidden()
+  await expect(page.getByTestId('ending')).toHaveText('一通未接来电。')
+})
+
+test('switches plugin versions from a runtime manifest without rebuilding the fixture', async ({ page, baseURL }) => {
+  const variantPath = fileURLToPath(new URL('./public/incoming-call-v2.json', import.meta.url))
+  test.skip(!existsSync(variantPath), 'The harness supplies incoming-call-v2.json and its catalog entry.')
+  const variant: FilmManifestV1 = JSON.parse(readFileSync(variantPath, 'utf8'))
+  const baseline = incomingCall(baseManifest).plugin
+  const upgraded = incomingCall(variant).plugin
+  expect(upgraded.version).not.toBe(baseline.version)
+  expect(upgraded.config.callerName).not.toBe(baseline.config.callerName)
+
+  for (const [manifest, plugin] of [['manifest.json', baseline], ['incoming-call-v2.json', upgraded]] as const) {
+    const { callerName } = plugin.config
+    if (typeof callerName !== 'string') throw new Error(`Missing callerName in ${manifest}`)
+    const query = new URLSearchParams({ manifest, pluginCatalog: 'default' })
+    const modulePath = `/wrangler-plugins/incoming-call/${plugin.version}/plugin.mjs`
+    await page.goto(`/?${query}`)
+    const [response] = await Promise.all([
+      page.waitForResponse((response) => new URL(response.url()).pathname === modulePath),
+      start(page).click(),
+    ])
+    expect(response.status()).toBe(200)
+    expect(new URL(response.url()).origin).toBe(new URL(baseURL!).origin)
+    await expect(page.getByTestId('call-canvas')).toBeVisible()
+    await expect(page.getByRole('heading', { name: callerName })).toBeVisible()
+  }
 })
 
 test('can switch the incoming call back to the HTML renderer', async ({ page }) => {
+  const requestedModules = moduleRequests(page)
   await page.goto('/')
   await page.getByRole('button', { name: '开始播放' }).click()
   await expect(page.getByTestId('call-canvas')).toBeVisible()
 
   await page.getByRole('navigation', { name: '来电卡渲染方式' }).getByRole('link', { name: 'HTML' }).click()
   await expect(page).toHaveURL(/callRenderer=html/)
+  requestedModules.length = 0
   await page.getByRole('button', { name: '开始播放' }).click()
 
   const screen = page.getByTestId('film-screen')
   await expect(screen.getByTestId('call-canvas')).toHaveCount(0)
   await expect(screen.getByRole('group', { name: '来电选项' }).locator('.incoming-call-card')).toBeVisible()
   await expect(screen.getByRole('heading', { name: '林遥' })).toBeVisible()
+  expect(requestedModules).toEqual([])
 })
 
 test('an in-video action updates a variable before the clip ends', async ({ page }) => {

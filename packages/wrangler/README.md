@@ -1,6 +1,6 @@
 # @dreamloom/wrangler
 
-Wrangler runs interactive films from a versioned JSON manifest. The host renders timed actions, choices, and endings and resolves each stable media reference to a playable URL.
+Wrangler runs interactive films from a versioned JSON manifest. Use `@dreamloom/wrangler-player` for a browser view that renders the video, timed actions, choices, and endings. The host resolves each stable media reference to a playable URL.
 
 ## Public API
 
@@ -109,12 +109,13 @@ The host supplies the overlay container, renderer settings, and a dispatch callb
 With workspace dependencies installed and FFmpeg with `libvpx` on `PATH`, run from the repository root:
 
 ```sh
-pnpm --filter @dreamloom/wrangler playground
+corepack pnpm --filter @dreamloom/wrangler playground
 ```
 
-Open `http://127.0.0.1:4176`. The command builds both Wrangler entries, generates three silent WebM clips, and serves the same native HTML player used by the standalone tests. The player uses Wrangler's public API and runs without a DreamLoom server.
+Open `http://127.0.0.1:4176`. The command builds Wrangler, the player, the SDK, the incoming-call plugin, and the GSAP runtime. It generates three silent WebM clips and stages the catalog and versioned modules under `public/wrangler-plugins/` in the fixture. The playground uses `createFilmPlayerView()` and runs without a DreamLoom server.
 
-- Start **来电** to see the call card over the film. Switch between **Canvas** and **HTML** renderers above the player. **接听** and **拒接** each lock a different choice, then the clip finishes before showing its ending. Leaving the card unanswered leads to the missed-call ending.
+- Start **来电 · JS 文件** to load the Canvas call card from the versioned `plugin.mjs` module. This sample also offers the **HTML** host renderer.
+- Start **来电 · Blob** to fetch the same call-card bundle as text from the playground API and import it as a Blob module. In both samples, **接听** and **拒接** lock a choice that takes effect at the end of the clip. Leaving the card unanswered leads to the missed-call ending.
 - Use the controls below the screen to pause or resume, or press Space while the player has focus. Native video controls stay disabled so they cannot cover the choices.
 - Switch to **走廊** to test the choice and variable behavior below.
 - Choose **拿钥匙** in the lobby. The current clip keeps playing and the key state changes to `true` only at the end. After the branches merge in the hall, **打开储物柜** appears at the end of the hall clip.
@@ -125,43 +126,16 @@ Open `http://127.0.0.1:4176`. The command builds both Wrangler entries, generate
 
 ## Verify a standalone install
 
-Run the following from the repository root with workspace dependencies installed. The fixture uses pnpm 10, Node `^20.19.0` or `>=22.12.0`, FFmpeg with `libvpx`, and Playwright's Chromium. Its copied project installs the tarball and its own development dependencies. Vite serves the media from the copied fixture on `127.0.0.1:4175`.
+Run from the repository root with workspace dependencies installed. The fixture uses pnpm 10, Node `^20.19.0` or `>=22.12.0`, FFmpeg with `libvpx`, and the Chromium build for the workspace's Playwright version.
 
 ```sh
-(
-  set -eu
-  pnpm --filter @dreamloom/wrangler build
-  scratch=$(mktemp -d /tmp/dreamloom-wrangler.XXXXXX)
-  pnpm -C packages/wrangler pack --pack-destination "$scratch"
-  tarball="$scratch/dreamloom-wrangler-0.1.0.tgz"
-  test -f "$tarball"
-  tar -tzf "$tarball"
-  tar -xOzf "$tarball" package/package.json
-
-  mkdir -p "$scratch/consumer"
-  cp -R packages/wrangler/test/consumer-fixture/. "$scratch/consumer/"
-
-  cd "$scratch/consumer"
-  node prepare-media.mjs
-  pnpm add "file:$tarball"
-  pnpm list --prod --depth 1
-  node --input-type=module <<'NODE'
-import assert from 'node:assert/strict'
-import { readFileSync } from 'node:fs'
-import { createFilmPlayer, parseFilmManifest, validateFilmRelease } from '@dreamloom/wrangler'
-import { bindVideoVisit } from '@dreamloom/wrangler/web'
-
-const manifest = parseFilmManifest(JSON.parse(readFileSync('manifest.json', 'utf8')))
-assert.deepEqual(validateFilmRelease(manifest), [])
-assert.equal(createFilmPlayer(manifest).view().pendingMedia?.ref.nodeId, 'incoming')
-assert.equal(typeof bindVideoVisit, 'function')
-NODE
-  pnpm build
-  pnpm exec playwright install chromium --no-shell
-  pnpm test
-)
+node scripts/with-temp-dir.mjs node scripts/test-wrangler-player-consumers.mjs --target=consumer
 ```
 
-Confirm the archive contains `dist/index.js`, `dist/index.d.ts`, `dist/web.js`, and `dist/web.d.ts` at the declared export targets. The manifest inside the archive should declare only `zod` as a runtime dependency. Check that emitted imports resolve within the package or to that dependency. The build checks both entry declarations under strict TypeScript and bundles the installed JavaScript.
+Pass `--offline` when the pnpm store already has the fixture dependencies. The script packs Wrangler, the plugin SDK, and the player and installs their tarballs into an isolated copy of the fixture. There, `pnpm build` checks TypeScript and builds the production page, and `pnpm test` runs the browser scenarios. `WRANGLER_CONSUMER_PORT` defaults to `4175`. Set `WRANGLER_CONSUMER_PRODUCTION=1` to serve the built fixture with `vite preview`.
 
-If the required dependency versions are already cached, use `pnpm add --offline --store-dir /path/to/store "file:$tarball"`. A lockfile with cached resolutions helps when the registry metadata selects newer versions. Reuse an installed Chromium matching the fixture's Playwright version to run tests offline. The tests cover all three call outcomes, the corridor choices, a variable action during playback, starting at the hall, pause and resume, and retrying a failed media resolution.
+The fixture fetches `manifest.json` at runtime. Add `?manifest=incoming-call-v2.json` to play another deployed manifest from the same application build. The version-switch test reads the harness-provided manifest and checks the requested module version and the configured caller name.
+
+By default, the player loads `./wrangler-plugins/catalog.json` from the fixture's origin. Set `WRANGLER_PLUGIN_ORIGIN` when building the fixture to load `catalog.json` from a separate trusted origin. Pass the same value to the browser test command. The catalog and modules need CORS headers for cross-origin loading. Use `?pluginCatalog=default` to exercise the same-origin catalog with that build.
+
+The Canvas selector is `canvas[data-testid="call-canvas"][data-animation-time]`. `data-animation-time` reports seconds since the card first appeared on that visit's media clock. The tests compare the clock and Canvas pixels across pause and resume, check that the corridor requests no GSAP module, and exercise default controls when the plugin or runtime is missing, late, or unable to represent the available inputs.

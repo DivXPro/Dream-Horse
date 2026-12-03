@@ -38,6 +38,43 @@ const actionSchema = z.object({
   { message: 'closeAtMs must be greater than openAtMs', path: ['closeAtMs'] },
 )
 const choiceStyleSchema = z.enum(['list', 'subtitle', 'cards'])
+
+export type FilmPluginValue =
+  | null | boolean | number | string
+  | FilmPluginValue[] | { [key: string]: FilmPluginValue }
+
+function isJsonObject(value: unknown): value is Record<string, unknown> {
+  if (value === null || typeof value !== 'object') return false
+  const prototype = Object.getPrototypeOf(value)
+  if (prototype === null) return true
+  const constructor = Object.getOwnPropertyDescriptor(prototype, 'constructor')?.value
+  return typeof constructor === 'function'
+    && Function.prototype.toString.call(constructor) === Function.prototype.toString.call(Object)
+}
+
+function isJsonValue(value: unknown, ancestors: Set<object>): boolean {
+  if (value === null || typeof value === 'string' || typeof value === 'boolean') return true
+  if (typeof value === 'number') return Number.isFinite(value)
+  if (!Array.isArray(value) && !isJsonObject(value)) return false
+  if (ancestors.has(value)) return false
+  ancestors.add(value)
+  const values = Array.isArray(value) ? value.values() : Object.values(value)
+  for (const child of values) {
+    if (!isJsonValue(child, ancestors)) return false
+  }
+  ancestors.delete(value)
+  return true
+}
+
+const filmPluginRefSchema = z.object({
+  id: z.string().regex(/^[a-z][a-z0-9-]{0,63}$/),
+  version: z.string().regex(/^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$/),
+  config: z.custom<Record<string, FilmPluginValue>>(
+    (value) => isJsonObject(value) && isJsonValue(value, new Set()),
+    'Expected a JSON object',
+  ),
+}).strict()
+
 const nodeSchema = z.object({
   id: idSchema,
   name: z.string(),
@@ -47,6 +84,7 @@ const nodeSchema = z.object({
   media: z.object({ kind: z.literal('video'), ref: idSchema.optional() }).strict().optional(),
   choiceWindow: choiceWindowSchema.optional(),
   action: actionSchema.optional(),
+  interactionPlugin: filmPluginRefSchema.optional(),
   effects: z.array(effectSchema).optional(),
 }).strict()
 const edgeSchema = z.object({
@@ -83,6 +121,7 @@ export type FilmEffect = z.infer<typeof effectSchema>
 export type FilmChoiceStyle = z.infer<typeof choiceStyleSchema>
 export type FilmChoiceWindow = z.infer<typeof choiceWindowSchema>
 export type FilmAction = z.infer<typeof actionSchema>
+export type FilmPluginRef = z.infer<typeof filmPluginRefSchema>
 export type FilmNode = z.infer<typeof nodeSchema>
 export type FilmEdge = z.infer<typeof edgeSchema>
 export type FilmFlow = z.infer<typeof flowSchema>
@@ -90,6 +129,7 @@ export type FilmFlow = z.infer<typeof flowSchema>
 export type FilmReleaseIssue = {
   code: 'missingEntry' | 'duplicateId' | 'invalidEdgeRef' | 'missingMediaRef'
     | 'invalidChoiceWindow' | 'invalidFallbackCount' | 'invalidAction' | 'unknownVariable'
+    | 'invalidInteractionPlugin'
   path: readonly (string | number)[]
 }
 
@@ -164,6 +204,9 @@ export function validateFilmRelease(manifest: FilmManifestV1): readonly FilmRele
         if (!node.media || node.ending !== undefined) add('invalidAction', [...nodePath, 'action'])
         checkVariables(node.action.rule?.checks, [...nodePath, 'action', 'rule', 'checks'], locals)
         checkVariables(node.action.effects, [...nodePath, 'action', 'effects'], locals)
+      }
+      if (node.interactionPlugin && (node.ending !== undefined || (!node.choiceWindow && !node.action))) {
+        add('invalidInteractionPlugin', [...nodePath, 'interactionPlugin'])
       }
       checkVariables(node.effects, [...nodePath, 'effects'], locals)
     })

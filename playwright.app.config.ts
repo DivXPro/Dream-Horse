@@ -12,6 +12,7 @@ import { join } from 'node:path'
  */
 const appE2eDataDir = join(tmpdir(), 'dreamloom-e2e-data')
 process.env.DREAMLOOM_E2E_DATA_DIR = appE2eDataDir
+const pnpm = process.env.DREAMLOOM_E2E_USE_COREPACK === '1' ? 'corepack pnpm' : 'pnpm'
 
 export default defineConfig({
   testDir: './apps/web/e2e',
@@ -34,14 +35,14 @@ export default defineConfig({
   },
   webServer: [
     {
-      command: 'pnpm --filter @dreamloom/server start',
+      command: `${pnpm} --filter @dreamloom/server start`,
       url: 'http://127.0.0.1:8787/api/health',
       reuseExistingServer: false,
       timeout: 120_000,
       env: { DATA_DIR: appE2eDataDir },
     },
     {
-      command: 'pnpm --filter @dreamloom/web dev --host 127.0.0.1 --port 5173',
+      command: `${pnpm} --filter @dreamloom/web dev --host 127.0.0.1 --port 5173`,
       url: 'http://127.0.0.1:5173',
       reuseExistingServer: !process.env.CI,
       timeout: 120_000,

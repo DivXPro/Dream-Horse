@@ -1,8 +1,11 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { useEffect } from 'react'
 import { describe, expect, test, vi } from 'vitest'
 import { createDramaSession, createMemoryEntityStore, INTERACTIVE_SCRIPT_ID } from '@dreamloom/script-core'
-import type { InteractiveFlow, InteractiveNode, InteractiveProject } from '@dreamloom/script-core'
+import type { InteractiveFlow, InteractiveNode, InteractiveProject, NodeRef } from '@dreamloom/script-core'
+import type { FilmPlayerSnapshot } from '@dreamloom/wrangler'
+import type { FilmPlayerViewState } from '@dreamloom/wrangler-player'
 import { selectBlockRanges } from '@dreamloom/script-react'
 import type { Editor } from '@tiptap/core'
 import { AGENT_PROMPT_EVENT } from '../agent/prompt-request.js'
@@ -23,7 +26,22 @@ vi.mock('./InteractiveFlowCanvas.js', () => ({
 
 vi.mock('./InteractivePlayPanel.js', () => ({
   InteractivePlayPanel: ({ view }: { view: { current?: { nodeId: string } } }) => <span>{view.current?.nodeId}</span>,
-  InteractivePlayStage: () => null,
+  InteractivePlayStage: ({ startAt, onState }: {
+    startAt: NodeRef
+    onState: (state: FilmPlayerViewState) => void
+  }) => {
+    useEffect(() => {
+      onState({
+        film: { current: startAt, trail: [] } as unknown as FilmPlayerSnapshot,
+        mediaStatus: 'idle',
+        paused: true,
+        mediaTimeMs: 0,
+        durationMs: undefined,
+        pluginIssue: undefined,
+      })
+    }, [onState, startAt])
+    return null
+  },
 }))
 
 const node: InteractiveNode = {
@@ -289,7 +307,7 @@ describe('interactive inspector', () => {
     expect(runtime.session.setInteractiveEntry).toHaveBeenLastCalledWith({ flowId: 'pier', nodeId: 'arrival' })
 
     await user.click(within(screen.getByRole('toolbar', { name: '剧情流程' })).getByRole('button', { name: 'Play' }))
-    expect(within(screen.getByRole('complementary', { name: 'Play' })).getByText('arrival')).toBeInTheDocument()
+    expect(await within(screen.getByRole('complementary', { name: 'Play' })).findByText('arrival')).toBeInTheDocument()
   })
 
   test('chooses a different flow’s scene when adding a jump node', async () => {

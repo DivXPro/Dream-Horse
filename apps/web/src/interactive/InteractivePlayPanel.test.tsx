@@ -1,57 +1,53 @@
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
-import { createFilmPlayer, type FilmManifestV1, type FilmNode } from '@dreamloom/wrangler'
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { createFilmPlayer, type FilmManifestV1 } from '@dreamloom/wrangler'
+import type { FilmPlayerView, FilmPlayerViewState } from '@dreamloom/wrangler-player'
+import { useRef, useState } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { AppRuntimeContext } from '../runtime.js'
-import type { AppRuntime } from '../runtime.js'
+import { AppRuntimeContext, type AppRuntime } from '../runtime.js'
 import { InteractivePlayPanel, InteractivePlayStage } from './InteractivePlayPanel.js'
-import type { InteractivePlayPanelProps, InteractivePlayStageProps } from './InteractivePlayPanel.js'
-
-type InteractivePlayProps = InteractivePlayPanelProps & InteractivePlayStageProps
 
 const app = {
   assetStore: { url: (assetId: string) => `/assets/${assetId}` },
 } as AppRuntime
 
-const ref = { flowId: 'warehouse', nodeId: 'door' }
-const pier = { ...ref, nodeId: 'pier' }
-const node: FilmNode = { id: 'door', name: '旧仓库', media: { kind: 'video', ref: 'warehouse' } }
+const door = { flowId: 'warehouse', nodeId: 'door' }
+const pier = { ...door, nodeId: 'pier' }
 const manifest: FilmManifestV1 = {
   schemaVersion: 1,
-  entry: ref,
+  entry: door,
   variables: [{ id: 'key', name: '有钥匙', type: 'boolean', initial: false }],
   flows: [{
-    id: ref.flowId, name: '旧仓库', nodes: [node, { id: 'pier', name: '对岸' }], edges: [],
+    id: door.flowId,
+    name: '旧仓库',
+    nodes: [
+      { id: 'door', name: '旧仓库', media: { kind: 'video', ref: 'warehouse' } },
+      { id: 'pier', name: '对岸', ending: '抵达对岸' },
+    ],
+    edges: [{ id: 'board', label: '登船', kind: 'choice', from: door, to: pier, order: 0 }],
     variables: [{ id: 'visits', name: '回看次数', type: 'integer', initial: 0 }],
   }],
 }
-const initialRun = createFilmPlayer(manifest)
-const initialView = initialRun.view()
-const visitToken = initialView.visitToken!
-const ticket = initialView.pendingMedia!
+const blocksForNode = ({ nodeId }: typeof door) => nodeId === door.nodeId
+  ? [{ type: 'action' as const, blockId: 'door-action', text: '门闩摇晃了一下。' }]
+  : [{ type: 'action' as const, blockId: 'pier-action', text: '渡轮驶入雾中。' }]
 
-function playback(): InteractivePlayProps {
-  return {
-    node,
-    manifest,
-    blocksForNode: ({ nodeId }) => nodeId === node.id
-      ? [{ type: 'action', blockId: 'door-action', text: '门闩摇晃了一下。' }]
-      : [{ type: 'action', blockId: 'pier-action', text: '渡轮驶入雾中。' }],
-    view: initialRun.view(),
-    onChoose: vi.fn(),
-    onCompleteMedia: vi.fn(),
-    onMediaTime: vi.fn(),
-    onChooseMedia: vi.fn(() => true),
-    onTriggerAction: vi.fn(() => ({ accepted: true as const })),
-    onRestart: vi.fn(),
-  }
+function PlayTest({ film = manifest }: { film?: FilmManifestV1 }) {
+  const player = useRef<FilmPlayerView | null>(null)
+  const [snapshot, setSnapshot] = useState<FilmPlayerViewState>()
+  const view = snapshot?.film
+  return (
+    <AppRuntimeContext.Provider value={app}>
+      <InteractivePlayStage manifest={film} startAt={door} playerRef={player} onState={setSnapshot} visible />
+      {view && <InteractivePlayPanel manifest={film} blocksForNode={blocksForNode} view={view}
+        pluginIssue={snapshot?.pluginIssue}
+        onChoose={(edgeId, visit) => player.current?.choose(edgeId, visit)}
+        onRestart={() => player.current?.restart()} />}
+    </AppRuntimeContext.Provider>
+  )
 }
 
-function stage(props: InteractivePlayProps) {
-  return <AppRuntimeContext.Provider value={app}><InteractivePlayStage {...props} /></AppRuntimeContext.Provider>
-}
-
-function currentVideo(containing: HTMLElement): HTMLVideoElement {
-  const video = containing.querySelector('video')
+function currentVideo(container: HTMLElement) {
+  const video = container.querySelector('video')
   if (!video) throw new Error('Expected a playable video')
   return video
 }
@@ -65,200 +61,99 @@ describe('InteractivePlayStage', () => {
   afterEach(() => {
     cleanup()
     vi.restoreAllMocks()
+    vi.unstubAllEnvs()
+    vi.unstubAllGlobals()
   })
 
-  it('reports completion once and keeps the ended element mounted for the active visit', async () => {
-    const props = playback()
-    const { container, rerender } = render(stage(props))
+  it('publishes the player’s first snapshot and routes post-clip choices from the sidebar', async () => {
+    const { container } = render(<PlayTest />)
+    const sidebar = within(screen.getByRole('region', { name: 'Play' }))
+    expect(sidebar.getByText('门闩摇晃了一下。')).toBeInTheDocument()
+    expect(sidebar.getByText('等待视频播放结束')).toBeInTheDocument()
     const video = currentVideo(container)
     await waitFor(() => expect(video).toHaveAttribute('src', '/assets/warehouse'))
+    expect(video.controls).toBe(false)
+    expect(screen.queryByRole('button', { name: '登船' })).toBeNull()
 
     fireEvent.ended(video)
-    rerender(stage({ ...props, view: { ...props.view, pendingMedia: undefined } }))
-    fireEvent.ended(video)
-
-    expect(props.onCompleteMedia).toHaveBeenCalledExactlyOnceWith(ticket)
     expect(currentVideo(container)).toBe(video)
-    expect(video).toHaveAttribute('src', '/assets/warehouse')
-  })
+    expect(within(screen.getByRole('region', { name: '旧仓库' })).queryByRole('button', { name: '登船' })).toBeNull()
+    fireEvent.click(sidebar.getByRole('button', { name: '登船' }))
+    expect(sidebar.getByRole('status')).toHaveTextContent('抵达对岸')
 
-  it('remounts the same asset for another visit and for another run', async () => {
-    const props = playback()
-    const { container, rerender } = render(stage(props))
-    const first = currentVideo(container)
-    const secondView = {
-      ...props.view,
-      visitToken: { ...visitToken, visit: 2 },
-      trail: [...props.view.trail, { ...props.view.trail[0]!, visit: 2 }],
-      pendingMedia: { ...ticket, visit: 2 },
-    }
-
-    rerender(stage({ ...props, view: secondView }))
-    const second = currentVideo(container)
-    expect(second).not.toBe(first)
-    await waitFor(() => expect(second).toHaveAttribute('src', '/assets/warehouse'))
-    fireEvent.ended(first)
-    fireEvent.ended(second)
-
-    const restartedRun = Symbol('play')
-    const restartedTicket = { ...ticket, visit: 2, runId: restartedRun }
-    rerender(stage({ ...props, view: {
-      ...secondView, visitToken: { runId: restartedRun, visit: 2 }, pendingMedia: restartedTicket,
-    } }))
+    fireEvent.click(sidebar.getByRole('button', { name: '重新开始' }))
     const restarted = currentVideo(container)
-    expect(restarted).not.toBe(second)
+    expect(restarted).not.toBe(video)
     await waitFor(() => expect(restarted).toHaveAttribute('src', '/assets/warehouse'))
-    fireEvent.ended(second)
-    fireEvent.ended(restarted)
-    expect(vi.mocked(props.onCompleteMedia).mock.calls).toEqual([
-      [{ ...ticket, visit: 2 }],
-      [restartedTicket],
-    ])
+    fireEvent.ended(video)
+    expect(sidebar.queryByRole('button', { name: '登船' })).toBeNull()
   })
 
-  it('offers manual playback when autoplay is blocked', async () => {
-    const play = vi.mocked(HTMLMediaElement.prototype.play)
-    play.mockRejectedValueOnce(new DOMException('Autoplay is blocked', 'NotAllowedError'))
-    const props = playback()
-    const { container } = render(stage(props))
-    const manualPlay = await screen.findByRole('button', { name: '播放视频' })
-    expect(props.onCompleteMedia).not.toHaveBeenCalled()
-
-    fireEvent.click(manualPlay)
-    fireEvent.playing(currentVideo(container))
-    expect(screen.queryByRole('button', { name: '播放视频' })).toBeNull()
-    expect(play).toHaveBeenCalledTimes(2)
-  })
-
-  it('offers a clean retry on a media error without completing the visit', async () => {
-    const props = playback()
-    const { container } = render(stage(props))
-    const failed = currentVideo(container)
-    await waitFor(() => expect(failed).toHaveAttribute('src', '/assets/warehouse'))
-    fireEvent.error(failed)
-    fireEvent.ended(failed)
-    expect(props.onCompleteMedia).not.toHaveBeenCalled()
-    expect(screen.getByRole('alert')).toHaveTextContent('无法播放')
-
-    fireEvent.click(screen.getByRole('button', { name: '重试播放' }))
-    const retried = currentVideo(container)
-    expect(retried).not.toBe(failed)
-    await waitFor(() => expect(retried).toHaveAttribute('src', '/assets/warehouse'))
-    fireEvent.ended(retried)
-    expect(props.onCompleteMedia).toHaveBeenCalledExactlyOnceWith(ticket)
-  })
-
-  it('reports a missing video without completing the visit', () => {
-    const props = playback()
-    const view = {
-      ...props.view,
-      pendingMedia: { kind: 'video' as const, ref, ...visitToken },
-    }
-    const { container } = render(stage({ ...props, node: { ...node, media: { kind: 'video' } }, view }))
+  it('reports an unbound video without exposing post-clip choices', () => {
+    const film = structuredClone(manifest)
+    film.flows[0]!.nodes[0]!.media = { kind: 'video' }
+    const { container } = render(<PlayTest film={film} />)
     expect(screen.getByRole('alert')).toHaveTextContent('还没有绑定视频')
     expect(container.querySelector('video')).toBeNull()
-    expect(props.onCompleteMedia).not.toHaveBeenCalled()
+    expect(screen.queryByRole('button', { name: '登船' })).toBeNull()
   })
 
-  it('ignores a media ticket from another run', () => {
-    const props = playback()
-    const { container } = render(stage({ ...props, view: {
-      ...props.view, visitToken: { ...visitToken, runId: Symbol('play') },
-    } }))
-    fireEvent.ended(currentVideo(container))
-    expect(props.onCompleteMedia).not.toHaveBeenCalled()
-  })
-
-  it('reports video time and locks a visible choice without reloading the video', async () => {
-    const choice = {
-      id: 'take', label: '拿钥匙', kind: 'choice' as const,
-      from: ref, to: { ...ref, nodeId: 'hall' }, order: 0,
-    }
-    const props = {
-      ...playback(),
-      onMediaTime: vi.fn(),
-      onChooseMedia: vi.fn(() => true),
-      node: { ...node, choiceWindow: { openAtMs: 1000, closeAtMs: 3000 } },
-      view: {
-        ...initialView,
-        options: [choice],
-      },
-    }
-    const { container, rerender } = render(stage(props))
+  it('exposes a missing catalog entry and keeps the timed choice playable', async () => {
+    vi.stubEnv('VITE_WRANGLER_PLUGIN_ORIGIN', 'https://plugins.example')
+    const fetch = vi.fn().mockResolvedValue(Response.json({ schemaVersion: 1, plugins: [] }))
+    vi.stubGlobal('fetch', fetch)
+    const film = structuredClone(manifest)
+    Object.assign(film.flows[0]!.nodes[0]!, {
+      choiceWindow: { openAtMs: 600, closeAtMs: 2000 },
+      interactionPlugin: { id: 'incoming-call', version: '1.0.0', config: {} },
+    })
+    const { container } = render(<PlayTest film={film} />)
     const video = currentVideo(container)
     await waitFor(() => expect(video).toHaveAttribute('src', '/assets/warehouse'))
+    const sidebar = within(screen.getByRole('region', { name: 'Play' }))
+    await waitFor(() => expect(sidebar.getByRole('alert')).toHaveTextContent('插件目录中没有此版本'))
+    expect(fetch).toHaveBeenCalledWith('https://plugins.example/catalog.json', expect.anything())
+
     fireEvent.loadedMetadata(video)
-    Object.defineProperty(video, 'currentTime', { configurable: true, value: 1.5 })
+    video.currentTime = 1
     fireEvent.timeUpdate(video)
-    expect(props.onMediaTime).toHaveBeenCalledWith(ticket, 1500)
-    fireEvent.click(screen.getByRole('button', { name: '拿钥匙' }))
-    expect(props.onChooseMedia).toHaveBeenCalledWith('take', ticket, 1500)
-
-    rerender(stage({ ...props, view: { ...props.view, options: [], pendingChoice: choice } }))
-    expect(screen.getByText('已选择 · 拿钥匙')).toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: '拿钥匙' })).toBeNull()
-    expect(currentVideo(container)).toBe(video)
-    expect(HTMLMediaElement.prototype.play).toHaveBeenCalledOnce()
-  })
-
-  it('offers an in-video action without turning it into a branch choice', async () => {
-    const action = { id: 'pick-key', label: '拿钥匙', openAtMs: 0, effects: [] }
-    const props = {
-      ...playback(),
-      node: { ...node, action },
-      view: { ...initialView, actions: [action] },
-    }
-    const { container } = render(stage(props))
-    const video = currentVideo(container)
-    await waitFor(() => expect(video).toHaveAttribute('src', '/assets/warehouse'))
-    fireEvent.loadedMetadata(video)
-    Object.defineProperty(video, 'currentTime', { configurable: true, value: 0.8 })
-    fireEvent.click(screen.getByRole('button', { name: '拿钥匙' }))
-    expect(props.onTriggerAction).toHaveBeenCalledWith('pick-key', ticket, 800)
-    expect(props.onChooseMedia).not.toHaveBeenCalled()
+    const stage = within(screen.getByRole('region', { name: '旧仓库' }))
+    fireEvent.click(stage.getByRole('button', { name: '登船' }))
+    expect(stage.getByRole('status')).toHaveTextContent('已选择 · 登船')
+    fireEvent.ended(video)
+    expect(sidebar.getByRole('status')).toHaveTextContent('抵达对岸')
   })
 })
 
 describe('InteractivePlayPanel', () => {
   it.each(['list', 'subtitle', 'cards'] as const)('presents %s choices for the active visit', (choiceStyle) => {
-    const props = playback()
-    const view = {
-      ...props.view,
-      pendingMedia: undefined,
-      options: [
-        { id: 'side-door', label: '走侧门', kind: 'choice' as const, from: ref, to: ref, order: 0 },
-        { id: 'desk', label: '检查办公桌', kind: 'choice' as const, from: ref, to: ref, order: 1 },
-      ],
-    }
+    const run = createFilmPlayer(manifest)
+    const ticket = run.view().pendingMedia!
+    run.completeMedia(ticket)
     const styledManifest = structuredClone(manifest)
     styledManifest.flows[0]!.nodes[0]!.choiceStyle = choiceStyle
-    render(<InteractivePlayPanel {...props} manifest={styledManifest} view={view} />)
+    const view = run.view()
+    const onChoose = vi.fn()
+    render(<InteractivePlayPanel manifest={styledManifest} blocksForNode={blocksForNode} view={view}
+      onChoose={onChoose} onRestart={vi.fn()} />)
     const group = screen.getByRole('group', { name: '可选行动' })
     expect(group).toHaveAttribute('data-choice-style', choiceStyle)
-    fireEvent.click(screen.getByRole('button', { name: '走侧门' }))
-    expect(props.onChoose).toHaveBeenCalledExactlyOnceWith('side-door', visitToken)
+    fireEvent.click(within(group).getByRole('button', { name: '登船' }))
+    expect(onChoose).toHaveBeenCalledExactlyOnceWith('board', view.visitToken)
   })
 
   it('shows the accumulated script, current variables, and the ending', () => {
-    const props = playback()
-    const view = {
-      ...props.view,
-      current: pier,
-      visitToken: { ...visitToken, visit: 2 },
-      trail: [...props.view.trail, { ref: pier, visit: 2 }],
-      pendingMedia: undefined,
-      globalValues: { key: true },
-      flowValues: { visits: 2 },
-      ending: '抵达对岸',
-    }
-    render(<InteractivePlayPanel {...props} view={view} />)
+    const run = createFilmPlayer(manifest)
+    const initialView = run.view()
+    run.completeMedia(initialView.pendingMedia!)
+    run.choose('board', initialView.visitToken!)
+    render(<InteractivePlayPanel manifest={manifest} blocksForNode={blocksForNode} view={run.view()}
+      onChoose={vi.fn()} onRestart={vi.fn()} />)
     expect(screen.getByText('门闩摇晃了一下。')).toBeInTheDocument()
     expect(screen.getByText('渡轮驶入雾中。')).toBeInTheDocument()
     expect(screen.getByText('有钥匙')).toBeInTheDocument()
     expect(screen.getByText('回看次数')).toBeInTheDocument()
-    expect(screen.getByRole('status')).toHaveTextContent('结局')
-    fireEvent.click(screen.getByRole('button', { name: '重新开始' }))
-    expect(props.onRestart).toHaveBeenCalledOnce()
+    expect(screen.getByRole('status')).toHaveTextContent('结局 · 抵达对岸')
   })
 
   it.each([
@@ -267,9 +162,10 @@ describe('InteractivePlayPanel', () => {
     ['noAvailableExit', '当前节点没有可用的出口。'],
     ['automaticStepLimit', '已达到自动继续的步数上限。'],
   ] as const)('explains a %s stop', (code, message) => {
-    const props = playback()
-    const diagnostic = { code, source: ref, target: ref, edgeId: 'edge' }
-    render(<InteractivePlayPanel {...props} view={{ ...props.view, pendingMedia: undefined, diagnostic }} />)
+    const view = createFilmPlayer(manifest).view()
+    const diagnostic = { code, source: door, target: pier, edgeId: 'edge' }
+    render(<InteractivePlayPanel manifest={manifest} blocksForNode={blocksForNode}
+      view={{ ...view, pendingMedia: undefined, diagnostic }} onChoose={vi.fn()} onRestart={vi.fn()} />)
     expect(screen.getByRole('alert')).toHaveTextContent(message)
   })
 })

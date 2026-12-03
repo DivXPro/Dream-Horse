@@ -5,8 +5,10 @@ export type {
   InteractionFrame,
   InteractionMountContext,
   InteractionOptionView,
+  InteractionRect,
   InteractionRenderer,
   InteractionRendererHandle,
+  InteractionViewport,
 } from './interaction.js'
 
 export type MediaResolver = (

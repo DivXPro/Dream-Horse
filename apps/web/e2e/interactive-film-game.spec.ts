@@ -1191,3 +1191,119 @@ test('authors a timed variable action and applies it once during Play', async ({
   await video.evaluate((element: HTMLVideoElement) => element.play())
   await expect(play.getByRole('status')).toContainText('离开仓库')
 })
+
+test('loads the standalone incoming-call plugin in authoring Play', async ({ page, request, baseURL }) => {
+  const pluginOrigin = process.env.VITE_WRANGLER_PLUGIN_ORIGIN?.trim()
+  test.skip(!pluginOrigin, 'Set VITE_WRANGLER_PLUGIN_ORIGIN to the standalone plugin server.')
+  const origin = new URL(pluginOrigin!).origin
+  const { dramaId, store, session } = await saveGraph(request, baseURL, '来电插件 · 试播验收', '来电', (session) => {
+    const flow = session.getInteractiveProject()!.flows[0]!
+    const opening = ref(flow, addNode(session, flow, '夜班开场', '林遥的电话即将打来。'))
+    const call = ref(flow, addNode(session, flow, '来电测试', '手机响起。', {
+      media: { kind: 'video' },
+      choiceWindow: { openAtMs: 600, closeAtMs: 4800 },
+      interactionPlugin: {
+        id: 'incoming-call',
+        version: '1.0.0',
+        config: { callerName: '林遥', avatarText: '遥', leftEdgeId: 'decline-call', rightEdgeId: 'answer-call' },
+      },
+    }))
+    const answered = ref(flow, addNode(session, flow, '接通电话', '她听见林遥的声音。', { ending: '电话已接通' }))
+    const declined = ref(flow, addNode(session, flow, '拒绝来电', '她把电话放下。', { ending: '来电已拒绝' }))
+    session.setInteractiveEntry(opening)
+    addEdge(session, opening, call, '继续', 0, { kind: 'continue' })
+    addEdge(session, call, answered, '接听', 0, { id: 'answer-call' })
+    addEdge(session, call, declined, '拒接', 1, { id: 'decline-call' })
+    addEdge(session, call, declined, '未接听', 2, { kind: 'continue' })
+  })
+
+  await page.addInitScript(() => {
+    localStorage.setItem('dreamloom-language', 'zh-CN')
+    document.addEventListener('loadedmetadata', (event) => {
+      if (event.target instanceof HTMLVideoElement) event.target.playbackRate = 0.5
+    }, true)
+  })
+  await page.emulateMedia({ reducedMotion: 'no-preference' })
+  const flow = session.getInteractiveProject()!.flows[0]!
+  const call = flow.nodes.filter(isInteractiveSceneNode).find(({ name }) => name === '来电测试')!
+  selectSceneRollVideo(session, call, await uploadProductionVideo(request, dramaId, 'steelblue'))
+  await store.writeSnapshot(snapshotRowFromSession(session))
+  const nodes = page.getByRole('navigation', { name: '场次节点' })
+  await page.goto(`/#/dramas/${dramaId}/script`)
+  await expect(nodes.getByRole('button', { name: /来电测试/ })).toBeVisible()
+  await page.reload()
+
+  const toolbar = page.getByRole('toolbar', { name: '剧情流程' })
+  const play = page.getByRole('complementary', { name: 'Play' })
+  const trail = play.getByRole('list', { name: '已访问场次' })
+  const stage = page.getByRole('region', { name: '来电测试' })
+  const video = stage.locator('video')
+  const canvas = stage.locator('canvas[data-testid="call-canvas"], canvas[data-animation-time]')
+  const animation = () => canvas.evaluate((element: HTMLCanvasElement) => {
+    if (element.dataset.animationTime !== undefined) return element.dataset.animationTime
+    const pixels = element.getContext('2d')!.getImageData(0, 0, element.width, element.height).data
+    let hash = 0
+    for (let index = 0; index < pixels.length; index += 16) {
+      const color = pixels[index]! << 24 | pixels[index + 1]! << 16 | pixels[index + 2]! << 8 | pixels[index + 3]!
+      hash = Math.imul(31, hash) + color
+    }
+    return String(hash | 0)
+  })
+  const videoTime = () => video.evaluate((element: HTMLVideoElement) => element.currentTime)
+  const fromPluginSite = (url: string, file: string) => {
+    const parsed = new URL(url)
+    return parsed.origin === origin && parsed.pathname.endsWith(`/${file}`)
+  }
+  const gsapRequests: string[] = []
+  page.on('request', (request) => {
+    if (fromPluginSite(request.url(), 'gsap.mjs')) gsapRequests.push(request.url())
+  })
+
+  await nodes.getByRole('button', { name: /夜班开场/ }).click()
+  const [pluginResponse, gsapResponse] = await Promise.all([
+    page.waitForResponse((response) => fromPluginSite(response.url(), 'plugin.mjs')),
+    page.waitForResponse((response) => fromPluginSite(response.url(), 'gsap.mjs')),
+    toolbar.getByRole('button', { name: 'Play', exact: true }).click(),
+  ])
+  expect(pluginResponse.ok()).toBe(true)
+  expect(gsapResponse.ok()).toBe(true)
+  await expect(trail.getByRole('heading')).toHaveText(['夜班开场', '来电测试'])
+  await expect(canvas).toBeVisible()
+  const originalCanvas = await canvas.elementHandle()
+  const initialAnimation = await animation()
+  await expect.poll(animation, { intervals: [50, 100] }).not.toBe(initialAnimation)
+
+  await page.getByRole('button', { name: '暂停', exact: true }).click()
+  const resume = page.getByRole('button', { name: '播放视频', exact: true })
+  await expect(resume).toBeVisible()
+  await expect(video).toHaveJSProperty('paused', true)
+  const pausedAt = await videoTime()
+  const pausedAnimation = await animation()
+  await canvas.evaluate(async () => {
+    for (let frame = 0; frame < 8; frame++) {
+      await new Promise(requestAnimationFrame)
+    }
+  })
+  expect(await videoTime()).toBe(pausedAt)
+  expect(await animation()).toBe(pausedAnimation)
+
+  await resume.click()
+  await expect.poll(videoTime, { intervals: [50, 100] }).toBeGreaterThan(pausedAt)
+  await expect.poll(animation, { intervals: [50, 100] }).not.toBe(pausedAnimation)
+  expect(await canvas.evaluate((element, original) => element === original, originalCanvas)).toBe(true)
+  await stage.getByRole('button', { name: '接听', exact: true }).click()
+  await expect(play.getByRole('status')).toContainText('结局 · 电话已接通')
+
+  await play.getByRole('button', { name: '重新开始' }).click()
+  await expect(trail.getByRole('heading')).toHaveText(['夜班开场', '来电测试'])
+  await expect(canvas).toBeVisible()
+  await toolbar.getByRole('button', { name: '结束 Play' }).click()
+  await expect(canvas).toHaveCount(0)
+  await nodes.getByRole('button', { name: /来电测试/ }).click({ button: 'right' })
+  await page.getByRole('menu', { name: '节点操作' }).getByRole('menuitem', { name: '从这里试播' }).click()
+  await expect(trail.getByRole('heading')).toHaveText(['来电测试'])
+  await expect(canvas).toBeVisible()
+  await stage.getByRole('button', { name: '拒接', exact: true }).click()
+  await expect(play.getByRole('status')).toContainText('结局 · 来电已拒绝')
+  expect(gsapRequests).toEqual([gsapResponse.url()])
+})
