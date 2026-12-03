@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { FolderSimple, Images, Plus } from '@phosphor-icons/react'
+import { ImagePreview, type ImagePreviewOrigin } from '@/components/ImagePreview.js'
 import { Button } from '@/components/ui/button'
-import { Dialog, DialogClose, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
 import { useTranslation } from '@/i18n'
 import { errorText } from '@/i18n/ui-error'
@@ -15,45 +15,44 @@ const cardClass = 'group min-w-0 rounded-xl text-left outline-none focus-visible
 const assetCoverClass = 'relative block aspect-[4/3] w-full overflow-hidden rounded-xl bg-muted'
 const directoryCoverClass = 'grid aspect-[4/3] w-full overflow-hidden rounded-xl bg-muted'
 
-function MediaPreview({ entry, onClose }: { entry: MediaEntry; onClose(): void }) {
+function MediaPreview({ entry, origin, onClose }: { entry: MediaEntry; origin: ImagePreviewOrigin; onClose(): void }) {
   const { t } = useTranslation()
-  const [active, setActive] = useState(0)
-  const member = entry.members[active] ?? entry.members[0]
-  if (!member) return null
+  const images = entry.members.map((member, index) => ({
+    url: mediaImageUrl(entry.dramaId, member.assetId),
+    alt: member.role ? t(`media.library.roles.${member.role}`) : entry.title,
+    label: member.role ? t(`media.library.roles.${member.role}`) : t('media.library.imageNumber', { number: index + 1 }),
+  }))
+  const cover = images[0]
+  if (!cover) return null
 
   return (
-    <Dialog open onOpenChange={(open) => { if (!open) onClose() }}>
-      <DialogContent className="max-h-[94dvh] w-[calc(100%-2rem)] max-w-3xl overflow-y-auto">
-        <DialogHeader className="flex-row items-start justify-between">
-          <div className="min-w-0">
-            <DialogTitle className="break-words">{entry.title}</DialogTitle>
-            <DialogDescription>{entry.dramaName}</DialogDescription>
-          </div>
-          <DialogClose size="sm">{t('common.close')}</DialogClose>
-        </DialogHeader>
-        <img src={mediaImageUrl(entry.dramaId, member.assetId)}
-          alt={member.role ? t(`media.library.roles.${member.role}`) : entry.title}
-          className="block max-h-[66dvh] w-full rounded-lg bg-muted object-contain" />
-        {entry.members.length > 1 && (
-          <div role="group" aria-label={t('media.library.setImages')}
-            className="flex w-full min-w-0 gap-2 overflow-x-auto p-1">
-            {entry.members.map((item, index) => {
-              const label = item.role ? t(`media.library.roles.${item.role}`) : t('media.library.imageNumber', { number: index + 1 })
-              return (
-                <button key={item.assetId} type="button" aria-pressed={active === index}
-                  onClick={() => setActive(index)}
-                  className={cn('grid w-20 shrink-0 gap-1 rounded-lg border bg-background p-1 text-xs first:ms-auto last:me-auto hover:bg-muted',
-                    active === index && 'border-foreground ring-1 ring-foreground')}>
-                  <img src={mediaImageUrl(entry.dramaId, item.assetId)} alt=""
-                    className="aspect-[4/3] w-full rounded-sm bg-muted object-contain" />
+    <ImagePreview
+      imageUrl={cover.url}
+      alt={cover.alt}
+      origin={origin}
+      onClose={onClose}
+      label={entry.title}
+      previewImages={images}
+      footer={(active, select) => (
+        <div className="grid min-w-0 gap-1 text-center">
+          <p className="truncate text-sm font-medium" title={entry.title}>{entry.title}</p>
+          <p className="truncate text-xs text-white/75" title={entry.dramaName}>{entry.dramaName}</p>
+          {images.length > 1 && (
+            <div role="group" aria-label={t('media.library.setImages')}
+              className="flex min-w-0 gap-2 overflow-x-auto p-1">
+              {images.map(({ url, label }, index) => (
+                <button key={url} type="button" aria-pressed={active === index}
+                  onClick={() => select(index)}
+                  className="grid w-20 shrink-0 gap-1 rounded-lg border border-transparent bg-white/20 p-1 text-xs first:ms-auto last:me-auto hover:bg-white/35 aria-pressed:border-white">
+                  <img src={url} alt="" className="aspect-[4/3] w-full rounded-sm object-contain" />
                   <span className="truncate">{label}</span>
                 </button>
-              )
-            })}
-          </div>
-        )}
-      </DialogContent>
-    </Dialog>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+    />
   )
 }
 
@@ -98,7 +97,7 @@ export function MediaLibraryView() {
   const [directoryId, setDirectoryId] = useState<string | null>(null)
   const [filter, setFilter] = useState<'all' | 'single' | 'set'>('all')
   const [search, setSearch] = useState('')
-  const [preview, setPreview] = useState<MediaEntry | null>(null)
+  const [preview, setPreview] = useState<{ entry: MediaEntry; origin: ImagePreviewOrigin } | null>(null)
   const [editor, setEditor] = useState<'create' | 'manage' | null>(null)
 
   useEffect(() => {
@@ -185,7 +184,11 @@ export function MediaLibraryView() {
             {visible.length ? (
               <div className={gridClass}>
                 {visible.map((entry) => (
-                  <button key={entry.id} type="button" className={cardClass} onClick={() => setPreview(entry)}>
+                  <button key={entry.id} type="button" className={cardClass} aria-haspopup="dialog"
+                    onClick={(event) => setPreview({
+                      entry,
+                      origin: { image: event.currentTarget.querySelector('img'), trigger: event.currentTarget },
+                    })}>
                     <span className={assetCoverClass}>
                       <img src={mediaImageUrl(entry.dramaId, entry.members[0]!.assetId)} alt="" loading="lazy"
                         className="size-full object-cover" />
@@ -203,7 +206,7 @@ export function MediaLibraryView() {
           </>
         ))}
       </section>
-      {preview && <MediaPreview entry={preview} onClose={() => setPreview(null)} />}
+      {preview && <MediaPreview {...preview} onClose={() => setPreview(null)} />}
       {editor && (
         <MediaDirectoryDialog
           {...(editor === 'manage' && directory ? { directory } : {})}

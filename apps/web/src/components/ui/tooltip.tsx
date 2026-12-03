@@ -28,10 +28,11 @@ function TooltipContent({
   className,
   side = "top",
   sideOffset = 6,
+  collisionAvoidance,
   children,
   ...props
 }: TooltipPrimitive.Popup.Props &
-  Pick<TooltipPrimitive.Positioner.Props, "side" | "sideOffset"> & {
+  Pick<TooltipPrimitive.Positioner.Props, "side" | "sideOffset" | "collisionAvoidance"> & {
     children?: React.ReactNode
   }) {
   return (
@@ -40,6 +41,7 @@ function TooltipContent({
         className="isolate z-[100] outline-none"
         side={side}
         sideOffset={sideOffset}
+        collisionAvoidance={collisionAvoidance}
       >
         {/* 动效对齐 motion tokens:150ms 淡入 + 0.98 微缩放,关闭零延迟淡出。 */}
         <TooltipPrimitive.Popup

@@ -218,6 +218,7 @@ test('媒体集通过平铺目录打开套图并切换预览', async () => {
     expect(screen.queryByRole('button', { name: '港口雨巷' })).not.toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: /旧车站/ }))
     const preview = screen.getByRole('dialog', { name: '旧车站' })
+    expect(preview).toBe(screen.getByTestId('image-preview-overlay'))
     const strip = within(preview).getByRole('group', { name: '套组图片' })
     fireEvent.click(within(strip).getByRole('button', { name: '俯视图' }))
     expect(within(preview).getByRole('img', { name: '俯视图' })).toHaveAttribute('src', '/api/dramas/harbor/assets/top')

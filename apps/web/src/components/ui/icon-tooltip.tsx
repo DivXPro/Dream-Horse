@@ -5,11 +5,11 @@ import { Button } from './button'
 import { Tooltip, TooltipContent, TooltipTrigger } from './tooltip'
 
 type TooltipSide = 'top' | 'right' | 'bottom' | 'left'
+type TooltipPosition = Pick<ComponentProps<typeof TooltipContent>, 'collisionAvoidance'> & { side?: TooltipSide }
 
-type IconTooltipButtonProps = Omit<ComponentProps<typeof Button>, 'aria-label' | 'children'> & {
+type IconTooltipButtonProps = Omit<ComponentProps<typeof Button>, 'aria-label' | 'children'> & TooltipPosition & {
   label: string
   tooltip?: ReactNode
-  side?: TooltipSide
   children: ReactNode
 }
 
@@ -17,6 +17,7 @@ function IconTooltipButton({
   label,
   tooltip,
   side = 'top',
+  collisionAvoidance,
   variant = 'ghost',
   size = 'icon-xs',
   children,
@@ -31,7 +32,7 @@ function IconTooltipButton({
           </Button>
         }
       />
-      <TooltipContent side={side}>{tooltip ?? label}</TooltipContent>
+      <TooltipContent side={side} collisionAvoidance={collisionAvoidance}>{tooltip ?? label}</TooltipContent>
     </Tooltip>
   )
 }
@@ -57,10 +58,9 @@ function ImageOverlayButton({
   )
 }
 
-type IconTooltipLinkProps = Omit<ComponentProps<'a'>, 'aria-label' | 'children'> & {
+type IconTooltipLinkProps = Omit<ComponentProps<'a'>, 'aria-label' | 'children'> & TooltipPosition & {
   label: string
   tooltip?: ReactNode
-  side?: TooltipSide
   children: ReactNode
 }
 
@@ -68,6 +68,7 @@ function IconTooltipLink({
   label,
   tooltip,
   side = 'top',
+  collisionAvoidance,
   children,
   ...props
 }: IconTooltipLinkProps) {
@@ -80,7 +81,7 @@ function IconTooltipLink({
           </a>
         }
       />
-      <TooltipContent side={side}>{tooltip ?? label}</TooltipContent>
+      <TooltipContent side={side} collisionAvoidance={collisionAvoidance}>{tooltip ?? label}</TooltipContent>
     </Tooltip>
   )
 }

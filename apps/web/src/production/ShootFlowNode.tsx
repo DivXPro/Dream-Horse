@@ -21,6 +21,7 @@ import {
 import { toast } from 'sonner'
 import { cn } from '@/lib/utils'
 import { useTranslation } from '@/i18n'
+import { PreviewIconButton, usePreviewTooltipSide } from '@/components/PreviewControls'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogClose, DialogContent, DialogTitle } from '@/components/ui/dialog'
 import { IconTooltipButton } from '@/components/ui/icon-tooltip'
@@ -188,13 +189,14 @@ function VideoPreviewOverlay({
   triggerRef: React.RefObject<HTMLElement | null>
 }) {
   const { t } = useTranslation()
+  const tooltipSide = usePreviewTooltipSide()
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent
         data-testid="video-preview-overlay"
         finalFocus={(closeType) => closeType === 'keyboard' ? triggerRef.current : false}
         overlayClassName="bg-black/85 supports-backdrop-filter:backdrop-blur-none"
-        className="flex w-fit max-w-[calc(100dvw-2rem)] items-start gap-2 bg-transparent p-0 ring-0 motion-reduce:animate-none"
+        className="flex w-fit max-w-[calc(100dvw-2rem)] flex-col gap-2 bg-transparent p-0 ring-0 motion-reduce:animate-none sm:left-[calc(50%-3.5rem)] sm:max-w-[calc(100dvw-11rem)] sm:flex-row sm:items-start"
         onClick={(event) => event.stopPropagation()}
       >
         <DialogTitle className="sr-only">{t('production.nodes.videoPreviewDialog')}</DialogTitle>
@@ -204,16 +206,12 @@ function VideoPreviewOverlay({
           controls
           autoPlay
           playsInline
-          className="max-h-[calc(100dvh-2rem)] max-w-[calc(100dvw-5.5rem)] rounded-lg bg-black object-contain shadow-2xl"
+          className="max-h-[calc(100dvh-10rem)] max-w-[calc(100dvw-2rem)] rounded-lg bg-black object-contain shadow-2xl sm:max-h-[calc(100dvh-4rem)] sm:max-w-[calc(100dvw-14.5rem)]"
         />
         <DialogClose render={
-          <IconTooltipButton
-            size="icon-xl"
-            label={t('media.imageArea.close')}
-            className="bg-white/20! text-white hover:bg-white/35! hover:text-white!"
-          >
+          <PreviewIconButton label={t('media.imageArea.close')} side={tooltipSide} className="order-first self-end sm:order-none sm:self-auto">
             <X />
-          </IconTooltipButton>
+          </PreviewIconButton>
         } />
       </DialogContent>
     </Dialog>

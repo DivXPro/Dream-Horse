@@ -7,8 +7,8 @@ import { Dialog, DialogClose, DialogContent, DialogTitle, DialogTrigger } from '
 import { IconTooltipButton } from '@/components/ui/icon-tooltip'
 import { useTranslation } from '@/i18n/index.js'
 import { useAppRuntime } from '../runtime.js'
+import { PreviewIconButton, usePreviewTooltipSide } from './PreviewControls.js'
 
-const previewControlClass = 'bg-white/20 text-white hover:bg-white/35 hover:text-white'
 const formatOptions = [
   { format: 'hollywood', label: 'script.infoPanel.hollywood', Icon: TextAlignCenter },
   { format: 'asian', label: 'script.infoPanel.asian', Icon: TextAlignLeft },
@@ -22,6 +22,7 @@ type SceneScriptProps = {
 export function SceneScriptDialog({ scene, previousScene }: SceneScriptProps) {
   const { session } = useAppRuntime()
   const { t } = useTranslation()
+  const tooltipSide = usePreviewTooltipSide()
   const [format, setFormat] = useState(() => session.getPreferredFormat())
   const title = t('storyboard.canvas.sceneScript')
 
@@ -34,7 +35,7 @@ export function SceneScriptDialog({ scene, previousScene }: SceneScriptProps) {
       } />
       <DialogContent
         overlayClassName="bg-black/80 duration-200 supports-backdrop-filter:backdrop-blur-none motion-reduce:animate-none"
-        className="flex w-[54rem] max-w-[calc(100dvw-2rem)] items-start gap-3 bg-transparent p-0 ring-0 duration-200 data-open:zoom-in-100 data-closed:zoom-out-100 motion-reduce:animate-none sm:max-w-[calc(100dvw-4rem)]"
+        className="flex w-[54rem] max-w-[calc(100dvw-2rem)] flex-col gap-3 bg-transparent p-0 ring-0 duration-200 data-open:zoom-in-100 data-closed:zoom-out-100 motion-reduce:animate-none sm:left-[calc(50%-3.5rem)] sm:max-w-[calc(100dvw-11rem)] sm:flex-row sm:items-start"
       >
         <DialogTitle className="sr-only">{title}</DialogTitle>
         <div className="min-w-0 flex-1 overflow-clip rounded-md has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-white/70">
@@ -42,31 +43,30 @@ export function SceneScriptDialog({ scene, previousScene }: SceneScriptProps) {
             role="region"
             aria-label={title}
             tabIndex={0}
-            className="scene-script-reader max-h-[calc(100dvh-2rem)] overflow-x-hidden overflow-y-auto overscroll-contain focus-visible:outline-none sm:max-h-[calc(100dvh-4rem)]"
+            className="scene-script-reader max-h-[calc(100dvh-10rem)] overflow-x-hidden overflow-y-auto overscroll-contain focus-visible:outline-none sm:max-h-[calc(100dvh-4rem)]"
           >
             <SceneScriptPreview scene={scene} previousScene={previousScene} format={format} />
           </div>
         </div>
-        <div className="flex shrink-0 flex-col gap-2">
-          <div role="group" aria-label={t('script.infoPanel.format')} className="flex flex-col gap-2">
+        <div className="order-first flex shrink-0 gap-2 self-end sm:order-none sm:flex-col sm:self-auto">
+          <div role="group" aria-label={t('script.infoPanel.format')} className="flex gap-2 sm:flex-col">
             {formatOptions.map(({ format: option, label, Icon }) => (
-              <IconTooltipButton
+              <PreviewIconButton
                 key={option}
                 label={t(label)}
-                side="left"
-                size="icon-xl"
-                className={`${previewControlClass} aria-pressed:bg-white/45 aria-pressed:hover:bg-white/50`}
+                side={tooltipSide}
+                className="aria-pressed:bg-white/45 aria-pressed:hover:bg-white/50"
                 aria-pressed={format === option}
                 onClick={() => setFormat(option)}
               >
                 <Icon />
-              </IconTooltipButton>
+              </PreviewIconButton>
             ))}
           </div>
           <DialogClose render={
-            <IconTooltipButton label={t('media.imageArea.close')} side="left" size="icon-xl" className={previewControlClass}>
+            <PreviewIconButton label={t('media.imageArea.close')} side={tooltipSide}>
               <X />
-            </IconTooltipButton>
+            </PreviewIconButton>
           } />
         </div>
       </DialogContent>

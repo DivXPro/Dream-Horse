@@ -408,8 +408,22 @@ test('preview controls have a 48px click target', () => {
   renderArea({ imageUrl: '/api/assets/avatar', alt: '形象图', previewImages })
   fireEvent.click(screen.getByRole('button', { name: '预览图片' }))
   for (const label of ['上一张图片', '下一张图片', '下载图片', '关闭预览']) {
-    expect(screen.getByLabelText(label)).toHaveClass('size-12')
+    expect(screen.getByLabelText(label)).toHaveClass('size-12', 'rounded-full')
   }
+})
+
+test.each(['编辑图片', '加入媒体集', '下载图片', '关闭预览'])('places the %s tooltip to the right of the preview toolbar', async (label) => {
+  const user = userEvent.setup()
+  const main = { url: '/api/dramas/harbor/assets/main', alt: '正面照' }
+  renderArea({
+    imageUrl: main.url,
+    previewImages: [main, { url: '/api/dramas/harbor/assets/top', alt: '俯视图' }],
+    previewEdit: { busy: false, resolve: () => async () => {} },
+  })
+  fireEvent.click(screen.getByRole('button', { name: '预览图片' }))
+  await user.hover(within(screen.getByTestId('image-preview-overlay')).getByLabelText(label))
+
+  expect(await screen.findByRole('tooltip', { name: label })).toHaveAttribute('data-side', 'right')
 })
 
 // 命中区回归:圆角只做视觉,方形伪元素铺满按钮;禁用态也保留指针事件。
@@ -424,6 +438,7 @@ test('gallery navigation buttons keep the full square hit area above the backdro
     expect(button).toHaveClass('rounded-full', 'after:absolute', 'after:-inset-px')
     expect(button).toHaveClass('disabled:pointer-events-auto')
     expect(button).toHaveClass('z-10')
+    expect(button).not.toHaveAttribute('data-slot', 'tooltip-trigger')
   }
 })
 
