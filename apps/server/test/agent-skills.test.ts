@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterAll, beforeAll, describe, expect, test, vi } from 'vitest'
@@ -14,6 +14,7 @@ type SkillResult = {
   version?: string
   path?: string
   content?: string
+  references?: string[]
   error?: { code: string; message: string }
 }
 
@@ -72,6 +73,31 @@ describe('load_agent_skill', () => {
     expect(result.content).toContain('read_interactive_flow')
     expect(result.content).toContain('prepare_interactive_trial({ ref })')
     expect(result.content).toContain('set_interactive_entry({ ref })')
+  })
+
+  test('routes screenwriting to three standalone craft references', async () => {
+    const realDir = defaultAgentSkillsDir()
+    const skillId = 'screenwriting'
+    const references = {
+      'references/story-development.md': '分集大纲',
+      'references/scene-craft.md': '场景转折',
+      'references/dialogue.md': '潜台词',
+    }
+    const main = await callSkillTool(realDir, { skillId })
+    expect(main).toMatchObject({ skillId, path: 'SKILL.md', references: Object.keys(references) })
+    expect(main.content).toContain('# 影视剧本写作')
+    expect(main.content).not.toMatch(/list_worldbuilding_settings|update_block_range|manage_script_task/)
+    expect(readdirSync(new URL('screenwriting/references/', realDir)).sort()).toEqual(
+      Object.keys(references).map((path) => path.slice('references/'.length)).sort(),
+    )
+    expect(discoverAgentSkills(realDir)).toContainEqual({
+      id: skillId, version: '1.0.1', description: expect.stringContaining('续写'),
+    })
+    for (const [path, topic] of Object.entries(references)) {
+      const reference = await callSkillTool(realDir, { skillId, path })
+      expect(reference).toMatchObject({ skillId, path, content: expect.stringContaining(topic) })
+      expect(reference.content).not.toContain('references/')
+    }
   })
 
   test('loads a declared one-level reference on demand', async () => {

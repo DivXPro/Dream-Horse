@@ -40,6 +40,22 @@ describe('buildAgentSystemPrompt', () => {
     expect(prompt).toContain('建了几个场景、新建了哪些角色')
   })
 
+  test.each(['zh-CN', 'en'] as const)('routes screenplay content work to the %s skill catalog without inlining craft references', (locale) => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    try {
+      const prompt = buildAgentSystemPrompt(undefined, locale)
+      expect(prompt).toMatch(/load_agent_skill[^\n]+`screenwriting`/)
+      expect(prompt).toContain('`update_block_range`')
+      expect(prompt).toContain('`manage_script_task`')
+      expect(prompt).toContain('- screenwriting (version 1.0.1):')
+      expect(prompt).not.toContain('references/story-development.md')
+      expect(prompt).not.toContain('references/scene-craft.md')
+      expect(prompt).not.toContain('references/dialogue.md')
+    } finally {
+      warn.mockRestore()
+    }
+  })
+
   test('leaves visual style unspecified unless it is selected or explicitly requested', () => {
     const chinese = buildAgentSystemPrompt(undefined, 'zh-CN')
     const english = buildAgentSystemPrompt(undefined, 'en')
