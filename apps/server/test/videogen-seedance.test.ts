@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'vitest'
 import { createSeedanceVideoProvider } from '../src/videogen/providers/seedance.js'
+import { SEEDANCE_BASE_MODEL, SEEDANCE_DRAFT_MODEL } from '../src/videogen/models.js'
 import type { VideoGenRequest } from '../src/videogen/types.js'
 
 type Call = { url: string; init: RequestInit }
@@ -30,7 +31,7 @@ function baseRequest(overrides: Partial<VideoGenRequest> = {}): VideoGenRequest 
 }
 
 describe('seedance 2.5 video provider (ark tasks)', () => {
-  test('text-to-video supports 30s and maps 4k down to 1080p', async () => {
+  test('text-to-video supports 30s and 4k', async () => {
     const { fetchFn, calls } = fakeFetch(() => okJson({ id: 'cgt-123' }))
     const p = createSeedanceVideoProvider({ apiKey: 'ark', fetchFn })
     const result = await p.generate(baseRequest({ durationSec: 30, resolution: '4k' }))
@@ -40,10 +41,10 @@ describe('seedance 2.5 video provider (ark tasks)', () => {
     expect(headers['authorization']).toBe('Bearer ark')
     const body = JSON.parse(String(calls[0]!.init.body))
     expect(body).toMatchObject({
-      model: 'doubao-seedance-2-5-260628',
+      model: SEEDANCE_BASE_MODEL,
       ratio: '16:9',
       duration: 30,
-      resolution: '1080p',
+      resolution: '4k',
       generate_audio: true,
       watermark: false,
       camera_fixed: false,
@@ -51,6 +52,18 @@ describe('seedance 2.5 video provider (ark tasks)', () => {
     expect(body.omni_reference_task_type).toBeUndefined()
     expect(body.output_format).toBeUndefined()
     expect(body.content).toEqual([{ type: 'text', text: '海鸥掠过黄昏的海面' }])
+  })
+
+  test('draft uses the base model, draft:true and the 480p capability', async () => {
+    const { fetchFn, calls } = fakeFetch(() => okJson({ id: 'cgt-draft' }))
+    const p = createSeedanceVideoProvider({ apiKey: 'ark', fetchFn })
+    expect(p.capabilitiesFor?.(SEEDANCE_DRAFT_MODEL)?.resolutions).toEqual(['480p'])
+    await p.generate(baseRequest({ model: SEEDANCE_DRAFT_MODEL, resolution: '720p' }))
+    expect(JSON.parse(String(calls[0]!.init.body))).toMatchObject({
+      model: SEEDANCE_BASE_MODEL,
+      resolution: '480p',
+      draft: true,
+    })
   })
 
   test('audio defaults on (sync audio is bill-neutral) and options.audio=false opts out', async () => {

@@ -61,7 +61,9 @@ describe('Higgsfield integration', () => {
       url: settingsUrl,
       payload: {
         imageGen: { providers: { higgsfield: { added: true, apiKey: 'test-id:test-secret' } } },
-        videoGen: { providers: { higgsfield: { added: true, disabledModels: ['seedance-2.5'] } } },
+        videoGen: {
+          providers: { higgsfield: { added: true, disabledModels: ['seedance-2.5', 'seedance-2.5-draft'] } },
+        },
       },
     })
     expect(saved.statusCode).toBe(200)
@@ -323,7 +325,11 @@ describe('Higgsfield integration', () => {
     expect(new Headers(submission?.headers).get('idempotency-key')).toBe(jobId)
     const disabled = await app.inject({
       method: 'PUT', url: settingsUrl,
-      payload: { videoGen: { providers: { higgsfield: { disabledModels: ['seedance-2.5', 'kling-4.0'] } } } },
+      payload: {
+        videoGen: {
+          providers: { higgsfield: { disabledModels: ['seedance-2.5', 'seedance-2.5-draft', 'kling-4.0'] } },
+        },
+      },
     })
     expect(disabled.statusCode).toBe(200)
     expect(app.videoGen.providers.has('higgsfield')).toBe(false)

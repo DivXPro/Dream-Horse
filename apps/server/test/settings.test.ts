@@ -426,6 +426,7 @@ describe('provider settings', () => {
       const dramaId = 'variant-settings'
       const videoUrl = `/api/dramas/${dramaId}/video-gen`
       const flash = 'doubao-seedance-2-5-flash-261115'
+      const draft = 'doubao-seedance-2-5-draft'
       await registerTestDramas(app, [dramaId])
       const frame = await storeAsset(app, {
         dramaId, type: 'storyboard_shot', buffer: Buffer.from('frame'), mimeType: 'image/png',
@@ -433,12 +434,27 @@ describe('provider settings', () => {
       app.videoGen.mediaProbe = async () => ({ width: 1280, height: 720 })
       const catalog = (await app.inject(`${videoUrl}/providers`)).json()
       expect(catalog.providers).toContainEqual(expect.objectContaining({
-        id: 'seedance', models: expect.arrayContaining([expect.objectContaining({
-          id: flash, capabilities: expect.objectContaining({ resolutions: ['480p', '720p'], maxReferenceImages: 10 }),
-        })]),
+        id: 'seedance', models: expect.arrayContaining([
+          expect.objectContaining({
+            id: 'doubao-seedance-2-5-260628',
+            capabilities: expect.objectContaining({ resolutions: ['480p', '720p', '1080p', '4k'] }),
+          }),
+          expect.objectContaining({
+            id: draft, capabilities: expect.objectContaining({ resolutions: ['480p'] }),
+          }),
+          expect.objectContaining({
+            id: flash, capabilities: expect.objectContaining({ resolutions: ['480p', '720p'], maxReferenceImages: 10 }),
+          }),
+        ]),
       }))
       expect(catalog.providers).toContainEqual(expect.objectContaining({
-        id: 'higgsfield', models: [expect.objectContaining({ id: 'seedance-2.5' }), expect.objectContaining({ id: 'kling-4.0' })],
+        id: 'higgsfield', models: [
+          expect.objectContaining({ id: 'seedance-2.5' }),
+          expect.objectContaining({
+            id: 'seedance-2.5-draft', capabilities: expect.objectContaining({ resolutions: ['480p'] }),
+          }),
+          expect.objectContaining({ id: 'kling-4.0' }),
+        ],
       }))
       const preflight = await app.inject({
         method: 'POST', url: `${videoUrl}/preflight`,

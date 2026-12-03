@@ -5,8 +5,12 @@ export const KLING_VIDEO_MODELS = [
   { id: 'kling-4.0', label: 'Kling 4.0' },
 ] as const
 
+export const SEEDANCE_BASE_MODEL = 'doubao-seedance-2-5-260628'
+export const SEEDANCE_DRAFT_MODEL = 'doubao-seedance-2-5-draft'
+
 export const SEEDANCE_VIDEO_MODELS = [
-  { id: 'doubao-seedance-2-5-260628', label: 'Seedance 2.5' },
+  { id: SEEDANCE_BASE_MODEL, label: 'Seedance 2.5' },
+  { id: SEEDANCE_DRAFT_MODEL, label: 'Seedance 2.5 Draft' },
   { id: 'doubao-seedance-2-5-flash-261115', label: 'Seedance 2.5 Flash' },
 ] as const
 

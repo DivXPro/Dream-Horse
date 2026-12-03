@@ -4,7 +4,11 @@ import {
   HIGGSFIELD_VIDEO_TYPES,
   type HiggsfieldClient,
 } from '../../higgsfield/client.js'
-import { enabledModelCatalog, HIGGSFIELD_VIDEO_MODELS } from '../../higgsfield/models.js'
+import {
+  enabledModelCatalog,
+  HIGGSFIELD_SEEDANCE_DRAFT_MODEL,
+  HIGGSFIELD_VIDEO_MODELS,
+} from '../../higgsfield/models.js'
 import { VideoGenError } from '../errors.js'
 import { nearestAspectRatio } from '../map.js'
 import { compileSeedancePrompt } from '../prompt/seedanceCompiler.js'
@@ -38,6 +42,11 @@ const seedanceCapabilities: VideoGenCapabilities = {
   execution: 'async',
 }
 
+const seedanceDraftCapabilities: VideoGenCapabilities = {
+  ...seedanceCapabilities,
+  resolutions: ['480p'],
+}
+
 const klingCapabilities: VideoGenCapabilities = {
   modes: ['text_to_video', 'image_to_video'],
   resolutions: ['720p', '1080p'],
@@ -61,7 +70,7 @@ function requiredUrl(ref: { url?: string }): string {
   return ref.url
 }
 
-function seedanceRequest(request: VideoGenRequest) {
+function seedanceRequest(request: VideoGenRequest, draft = false) {
   const [first, last] = request.keyframeUrls?.length
     ? request.keyframeUrls
     : [request.frameUrls?.first, request.frameUrls?.last]
@@ -80,7 +89,8 @@ function seedanceRequest(request: VideoGenRequest) {
   const payload = {
     prompt,
     duration: Math.round(request.durationSec),
-    resolution: request.resolution,
+    resolution: draft ? '480p' : request.resolution,
+    ...(draft ? { draft: true } : {}),
     ...(request.options.audio !== undefined ? { generate_audio: request.options.audio } : {}),
   }
   if (first) {
@@ -154,6 +164,11 @@ const videoModels = {
     endpoint: 'bytedance/seedance-2.5',
     capabilities: seedanceCapabilities,
     request: seedanceRequest,
+  },
+  [HIGGSFIELD_SEEDANCE_DRAFT_MODEL]: {
+    endpoint: 'bytedance/seedance-2.5',
+    capabilities: seedanceDraftCapabilities,
+    request: (request: VideoGenRequest) => seedanceRequest(request, true),
   },
   'kling-4.0': {
     endpoint: 'kling-video/v4.0',

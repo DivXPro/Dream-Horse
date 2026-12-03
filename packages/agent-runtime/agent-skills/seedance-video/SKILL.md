@@ -1,6 +1,6 @@
 ---
 name: seedance-video
-description: Use when writing or tuning Seedance 2.5 / 2.5 flash video prompts, mapping multiple character images and voice audios, or planning Seedance edit, extend, first/last-frame, keyframe, storyboard and white-model tasks. Covers reference numbering, one-character-one-voice binding, material responsibility, prompt structure and the 2.5 API contract.
+description: Use when writing or tuning Seedance 2.5 / Draft / 2.5 flash video prompts, mapping multiple character images and voice audios, or planning Seedance edit, extend, first/last-frame, keyframe, storyboard and white-model tasks. Covers reference numbering, one-character-one-voice binding, material responsibility, prompt structure and the 2.5 API contract.
 metadata:
   version: "1.0.0"
 ---
@@ -11,7 +11,7 @@ metadata:
 
 ## 适用边界
 
-- 用于 Seedance 2.5 / 2.5 flash 的提示词编写、素材映射、编辑、延长、首尾帧、关键帧、宫格分镜和白模参考。
+- 用于 Seedance 2.5 / Draft / 2.5 flash 的提示词编写、素材映射、编辑、延长、首尾帧、关键帧、宫格分镜和白模参考。
 - 不要用于 Seedance 2.0：2.0 是 15 秒上限、9 张图、3 段音频，规则不同。
 - 本 Skill 只决定提示词与素材职责；实际编号、素材顺序和 API 字段由服务端编译器统一下发。
 
@@ -68,6 +68,7 @@ metadata:
 ## 任务类型
 
 - 普通生成：`omni_reference_task_type=reference`，画幅和时长可自定义。
+- 样片 Draft：请求体传 `draft=true`，分辨率固定为 `480p`。
 - 编辑：必须以一条视频为唯一母版，`ratio=adaptive`、`duration=-1`，建议 `output_format=mov`。
 - 延长：明确向前或向后延长，`ratio=adaptive`，建议 `output_format=mov`。
 - 首帧/首尾帧：`role=first_frame` / `last_frame`，与全模态参考互斥，`ratio=adaptive`。
@@ -93,6 +94,12 @@ metadata:
 - 首尾帧是否与参考素材混用。
 - 编辑/延长是否设置了正确的 task type、adaptive 画幅和 mov 输出。
 - 是否误写了画幅、分辨率、时长、seed 等参数。
+
+## 分辨率
+
+- Seedance 2.5：`480p` / `720p` / `1080p` / `4k`。
+- Seedance 2.5 Draft：仅 `480p`。
+- Seedance 2.5 Flash：`480p` / `720p`。
 
 ## 参考
 

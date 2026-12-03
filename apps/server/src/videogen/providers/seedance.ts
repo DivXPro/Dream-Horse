@@ -1,6 +1,12 @@
 import { VideoGenError } from '../errors.js'
-import { clampDuration, mapResolution, nearestAspectRatio, SEEDANCE_RESOLUTIONS } from '../map.js'
-import { SEEDANCE_VIDEO_MODELS } from '../models.js'
+import {
+  clampDuration,
+  mapResolution,
+  nearestAspectRatio,
+  SEEDANCE_DRAFT_RESOLUTIONS,
+  SEEDANCE_RESOLUTIONS,
+} from '../map.js'
+import { SEEDANCE_BASE_MODEL, SEEDANCE_DRAFT_MODEL, SEEDANCE_VIDEO_MODELS } from '../models.js'
 import { compileSeedancePrompt } from '../prompt/seedanceCompiler.js'
 import type {
   VideoGenCapabilities,
@@ -14,8 +20,7 @@ const CAPABILITIES: VideoGenCapabilities = {
   modes: ['text_to_video', 'image_to_video'],
   aspectRatios: ['16:9', '4:3', '1:1', '3:4', '9:16', '21:9', 'adaptive'],
   durationRange: [4, 30],
-  // Seedance 2.5 caps at 1080p; 4K belongs to the 2.0 series.
-  resolutions: ['480p', '720p', '1080p'],
+  resolutions: ['480p', '720p', '1080p', '4k'],
   maxFrames: 2,
   // Prefer public URLs; fall back to inline data URIs (Seedance format).
   frameInput: 'bytes',
@@ -103,6 +108,10 @@ const FLASH_MODEL = 'doubao-seedance-2-5-flash'
 
 function isFlashModel(model: string | undefined): boolean {
   return (model ?? '').includes(FLASH_MODEL)
+}
+
+function isDraftModel(model: string | undefined): boolean {
+  return model === SEEDANCE_DRAFT_MODEL
 }
 
 type TaskCreateResponse = {
@@ -276,6 +285,12 @@ export function createSeedanceVideoProvider(config: SeedanceProviderConfig): Vid
     defaultModel,
     capabilities: CAPABILITIES,
     capabilitiesFor: (model) => {
+      if (isDraftModel(model)) {
+        return {
+          ...CAPABILITIES,
+          resolutions: ['480p'],
+        }
+      }
       if (!isFlashModel(model)) return CAPABILITIES
       return {
         ...CAPABILITIES,
@@ -307,6 +322,8 @@ export function createSeedanceVideoProvider(config: SeedanceProviderConfig): Vid
 
       const content = buildContent(request, keyframes)
       const hasFrames = keyframes.length > 0
+      const selectedModel = request.model ?? defaultModel
+      const draft = isDraftModel(selectedModel)
       // Ark requires adaptive ratio for edit/extend and first/last-frame tasks.
       const ratio =
         operation !== 'generate' || hasFrames
@@ -316,16 +333,20 @@ export function createSeedanceVideoProvider(config: SeedanceProviderConfig): Vid
             : nearestAspectRatio(request.aspectRatio, CAPABILITIES.aspectRatios)
 
       const body: Record<string, unknown> = {
-        model: request.model ?? defaultModel,
+        model: draft ? SEEDANCE_BASE_MODEL : selectedModel,
         content,
         ratio,
         duration: operation === 'edit' ? -1 : clampDuration(request.durationSec, CAPABILITIES.durationRange),
-        resolution: mapResolution(request.resolution, SEEDANCE_RESOLUTIONS),
+        resolution: mapResolution(
+          request.resolution,
+          draft ? SEEDANCE_DRAFT_RESOLUTIONS : SEEDANCE_RESOLUTIONS,
+        ),
         // 同步音频不额外计费(官方与网关口径一致),默认开启;显式 options.audio=false 关闭。
         generate_audio: request.options.audio ?? true,
         watermark: request.options.watermark ?? false,
         camera_fixed: request.options.cameraFixed ?? false,
       }
+      if (draft) body['draft'] = true
       if (request.seed !== undefined) body['seed'] = request.seed
       if (operation === 'edit' || operation === 'extend') {
         body['omni_reference_task_type'] = operation
