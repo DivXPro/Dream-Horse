@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterAll, beforeAll, describe, expect, test, vi } from 'vitest'
@@ -181,9 +181,22 @@ describe('load_agent_skill', () => {
     const realDir = defaultAgentSkillsDir()
     const screenplay = await callSkillTool(realDir, { skillId: 'storyboarding' })
     const production = await callSkillTool(realDir, { skillId: 'production-storyboarding' })
+    const productionEn = readFileSync(new URL('production-storyboarding/SKILL.en.md', realDir), 'utf8')
 
     expect(screenplay.content).toContain('聊天')
+    expect(production).toMatchObject({ version: '1.0.1' })
     expect(production.content).toContain('拆分、合并')
+    expect(production.content).toContain('继承剧本分镜的运镜配置')
+    expect(production.content).toContain('`framing`、`angle`、`movement`、`lens`')
+    expect(production.content).toContain('不得只继承画面内容而省略摄影方案')
+    const productionOperations = await callSkillTool(realDir, {
+      skillId: 'production-storyboarding',
+      path: 'references/system-operation.md',
+    })
+    expect(productionOperations.content).toContain('不得只继承画面而漏掉运镜配置')
+    expect(productionEn).toContain('version: "1.0.1"')
+    expect(productionEn).toContain('Inherit the Camera Plan from Screenplay Panels')
+    expect(productionEn).toContain('Never omit it silently.')
     for (const path of ['references/acting-performance.md', 'references/shot-timing.md']) {
       const screenplayReference = await callSkillTool(realDir, { skillId: 'storyboarding', path })
       const productionReference = await callSkillTool(realDir, { skillId: 'production-storyboarding', path })
