@@ -1,4 +1,4 @@
-import { TelevisionSimple, TreeStructure } from '@phosphor-icons/react'
+import { GameController, TelevisionSimple } from '@phosphor-icons/react'
 import type { DramaMedium } from '@dreamloom/script-core'
 
 type MediumIconWeight = 'light' | 'regular' | 'fill'
@@ -34,7 +34,7 @@ export function MediumIcon({ medium, className, weight = 'regular' }: MediumIcon
     return <CinemaScreenIcon className={className} weight={weight} />
   }
   if (medium === 'interactive') {
-    return <TreeStructure className={className} weight={weight} />
+    return <GameController className={className} weight={weight} />
   }
   return <TelevisionSimple className={className} weight={weight} />
 }
