@@ -365,7 +365,7 @@ describe('server script tools in chat', () => {
       expect.objectContaining({
         type: 'tool-load_agent_skill',
         output: expect.objectContaining({
-          skillId: 'interactive-film', version: '1.2.0', content: expect.stringContaining('prepare_interactive_trial'),
+          skillId: 'interactive-film', version: '1.3.0', content: expect.stringContaining('prepare_interactive_trial'),
         }),
       }),
       expect.objectContaining({ type: 'tool-create_interactive_node', state: 'output-available' }),

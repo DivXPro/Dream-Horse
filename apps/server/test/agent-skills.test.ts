@@ -65,14 +65,22 @@ describe('load_agent_skill', () => {
   test('discovers and loads the bundled interactive film skill', async () => {
     const realDir = defaultAgentSkillsDir()
     const skillId = 'interactive-film'
+    const references = {
+      'references/choice-design.md': '# 分支设计',
+      'references/path-continuity.md': '# 路径连续性',
+    }
     expect(discoverAgentSkills(realDir)).toContainEqual({
-      id: skillId, version: '1.2.0', description: expect.stringContaining('跨画布跳转'),
+      id: skillId, version: '1.3.0', description: expect.stringContaining('跨画布跳转'),
     })
     const result = await callSkillTool(realDir, { skillId })
-    expect(result).toMatchObject({ skillId, path: 'SKILL.md', version: '1.2.0' })
+    expect(result).toMatchObject({ skillId, path: 'SKILL.md', version: '1.3.0', references: Object.keys(references) })
     expect(result.content).toContain('read_interactive_flow')
     expect(result.content).toContain('prepare_interactive_trial({ ref })')
     expect(result.content).toContain('set_interactive_entry({ ref })')
+    for (const [path, heading] of Object.entries(references)) {
+      const reference = await callSkillTool(realDir, { skillId, path })
+      expect(reference).toMatchObject({ skillId, path, content: expect.stringContaining(heading) })
+    }
   })
 
   test('routes screenwriting to three standalone craft references', async () => {
