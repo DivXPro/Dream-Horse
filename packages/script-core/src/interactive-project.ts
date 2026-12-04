@@ -233,6 +233,14 @@ export const InteractivePluginRefSchema = z.object({
 }).strict()
 export type InteractivePluginRef = z.infer<typeof InteractivePluginRefSchema>
 
+const interactivePlacementSchema = z.object({
+  anchor: z.enum(['top-left', 'top-center', 'top-right', 'center-left', 'center', 'center-right',
+    'bottom-left', 'bottom-center', 'bottom-right']),
+  offsetX: z.number().int().min(-100).max(100),
+  offsetY: z.number().int().min(-100).max(100),
+  size: z.number().int().min(25).max(100),
+}).strict()
+
 const interactiveNodeFields = z.object({
   id: interactiveId,
   name: z.string(),
@@ -256,6 +264,7 @@ const interactiveNodeFields = z.object({
   challenge: InteractiveChallengeSchema.optional(),
   interactionTemplate: InteractiveTemplateSchema.optional(),
   interactionPlugin: InteractivePluginRefSchema.optional(),
+  interactionPlacement: interactivePlacementSchema.optional(),
   borderColor: z.string().regex(/^#[0-9a-fA-F]{6}$/).optional(),
 })
 export type InteractiveNode = z.infer<typeof interactiveNodeFields> & { sceneId: SceneId; jumpTarget?: never }
@@ -307,13 +316,17 @@ const interactiveFlowFields = z.object({
 })
 export const InteractiveFlowSchema: z.ZodType<InteractiveFlow> = interactiveFlowFields
 
+export const InteractiveAspectRatioSchema = z.enum(['16:9', '9:16'])
+
 export type InteractiveProject = {
+  aspectRatio?: z.infer<typeof InteractiveAspectRatioSchema> | undefined
   entry?: NodeRef | undefined
   outline?: string | undefined
   variables: InteractiveVariable[]
   flows: InteractiveFlow[]
 }
 const interactiveProjectFields = z.object({
+  aspectRatio: InteractiveAspectRatioSchema.optional(),
   entry: NodeRefSchema.optional(),
   outline: z.string().optional(),
   variables: z.array(InteractiveVariableSchema),
@@ -343,6 +356,7 @@ type StoredFlow = Pick<FlowSnapshot, 'id' | 'name' | 'outline'> & {
   edges?: Record<string, StoredEdge>
 }
 type StoredProject = {
+  aspectRatio?: InteractiveProject['aspectRatio']
   entry?: NodeRef
   outline?: string
   variables?: Record<string, InteractiveVariable>
@@ -500,8 +514,9 @@ function writeInteractiveResultDetails(
 }
 
 export function snapshotInteractiveState(map: LoroMap): InteractiveProjectSnapshot {
-  const { entry, outline, variables, flows } = map.toJSON() as StoredProject
+  const { aspectRatio, entry, outline, variables, flows } = map.toJSON() as StoredProject
   return {
+    ...(aspectRatio !== undefined && { aspectRatio }),
     ...(entry ? { entry } : {}),
     ...(outline !== undefined && { outline }),
     variables: Object.values(variables ?? {}).sort(compareIds),
@@ -596,6 +611,7 @@ export function seedInteractiveState(
   map: LoroMap,
   project: InteractiveProjectSnapshot,
 ): void {
+  if (project.aspectRatio) map.set('aspectRatio', project.aspectRatio)
   if (project.entry) map.set('entry', project.entry)
   const variables = map.ensureMergeableMap('variables')
   for (const variable of project.variables) variables.set(variable.id, variable)

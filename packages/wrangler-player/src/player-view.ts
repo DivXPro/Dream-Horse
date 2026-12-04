@@ -194,6 +194,10 @@ export function createFilmPlayerView({
   const controls = document.createElement('div')
   const stage = createStage(document, labels, fit)
   root.className = 'wrangler-player'
+  if (manifest.schemaVersion === 3 && manifest.aspectRatio) {
+    stage.root.dataset.aspectRatio = manifest.aspectRatio
+    stage.root.style.setProperty('--wrangler-stage-aspect-ratio', manifest.aspectRatio.replace(':', ' / '))
+  }
   controls.className = 'wrangler-controls'
   controls.setAttribute('role', 'group')
   controls.setAttribute('aria-label', labels.controls)
@@ -278,7 +282,7 @@ export function createFilmPlayerView({
 
   function draw(state: FilmPlayerViewState, allowInteraction: boolean) {
     const visible = allowInteraction && Boolean(film?.options.length || film?.pathOptions?.length || film?.actions.length || film?.challenge)
-    const frame = stage.frame(state, active?.video, allowInteraction, motion?.matches ?? false)
+    const frame = stage.frame(state, active?.video, allowInteraction, motion?.matches ?? false, currentNode()?.interactionPlacement)
     const hasPlugin = pluginHost.update(frame) && visible
     const animate = hasPlugin && !state.paused && !frame.reducedMotion && !document.hidden
     if (animate) requestDraw()
@@ -384,7 +388,7 @@ export function createFilmPlayerView({
       return
     }
     const { media, intent, followUp, path } = transition
-    const frame = stage.frame(snapshot(), media.video, false, motion?.matches ?? false)
+    const frame = stage.frame(snapshot(), media.video, false, motion?.matches ?? false, currentNode()?.interactionPlacement)
     let audioPlaying = false
     runSettlementPhase(transition, (signal) => pluginHost.afterChoice({
       ...frame, intent, signal, hasFollowUp: Boolean(followUp || (path && !path.isLeaf)),
@@ -477,7 +481,7 @@ export function createFilmPlayerView({
   function drawSettlement() {
     const transition = settlement
     if (!transition) return false
-    const frame = stage.frame(snapshot(), transition.media.video, false, motion?.matches ?? false)
+    const frame = stage.frame(snapshot(), transition.media.video, false, motion?.matches ?? false, currentNode()?.interactionPlacement)
     if (transition.startedAt === undefined) {
       if (transition.responseMode === 'fallback') delete frame.followUp
       if (pluginHost.update(frame, true)) return true

@@ -21,6 +21,7 @@ export type {
   FilmFlow,
   FilmFollowUp,
   FilmFollowUpOption,
+  FilmInteractionPlacement,
   FilmInteractionTemplate,
   FilmManifest,
   FilmManifestV1,
@@ -36,6 +37,7 @@ export type {
   FilmVariable,
   NodeRef,
 } from './manifest.js'
+export { getInteractionPlacementRect } from './interaction-placement.js'
 export { createFilmPlayer } from './runtime.js'
 export type { FilmPlayerCheckpoint, FilmPlayerCheckpointV1, FilmPlayerCheckpointV2, FilmPlayerCheckpointV3 } from './checkpoint.js'
 export type {

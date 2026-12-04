@@ -24,6 +24,7 @@ import { createInteractivePluginDraft, InteractivePluginSettings } from './Inter
 import { InteractiveComponentPicker, InteractiveComponentPreview, type InteractiveComponentPreset } from './InteractiveComponentPicker.js'
 import { InteractiveVideoField } from './InteractiveVideoField.js'
 import { getPityVariableIds, InteractiveEdgeRuleEditor, InteractiveEffectsEditor, type InteractiveVariableGroups } from './InteractiveRules.js'
+import { InteractionPlacementEditor } from './InteractionPlacementEditor.js'
 import { InteractiveSelect } from './InteractiveSelect.js'
 import { useInteractionComponents } from './interaction-catalog.js'
 import { interactiveResultRoutes } from './interactive-graph.js'
@@ -651,7 +652,7 @@ function presetPatch(node: InteractiveNode, preset: InteractiveComponentPreset, 
   return { ...patch, choiceWindow: node.choiceWindow ?? { openAtMs: 1000 }, action: undefined, challenge: undefined }
 }
 
-type ConfigPane = 'rules' | 'renderer' | 'display'
+type ConfigPane = 'rules' | 'renderer' | 'display' | 'placement'
 type NodeDialog = { kind: 'picker' } | { kind: 'config'; preset?: InteractiveComponentPreset; pane: ConfigPane } | { kind: 'effects' }
 
 function NodeInteractionEditor({ project, flow, node, outgoing, preset, initialPane, onUpdate, onDefaultRoute, onResultTarget, onClose }: {
@@ -694,7 +695,9 @@ function NodeInteractionEditor({ project, flow, node, outgoing, preset, initialP
   const readOnlyVariableIds = getPityVariableIds(project, flow)
   const showDisplay = choices.length > 0 && configured.ending === undefined
   const showRenderer = configured.ending === undefined && configured.interactionPlugin !== undefined
-  const currentPane = pane === 'renderer' && !showRenderer || pane === 'display' && !showDisplay ? 'rules' : pane
+  const showPlacement = configured.ending === undefined
+  const currentPane = (pane === 'renderer' && !showRenderer) || (pane === 'display' && !showDisplay)
+    || (pane === 'placement' && !showPlacement) ? 'rules' : pane
   const update = (changes: Partial<InteractiveNode>) => setPatch((current) => ({ ...current, ...changes }))
   const stageResultTarget: SetResultTarget = (result, target) =>
     setResultTargets((current) => ({ ...current, [JSON.stringify(result)]: { result, target: target ?? null } }))
@@ -718,12 +721,13 @@ function NodeInteractionEditor({ project, flow, node, outgoing, preset, initialP
   }
 
   return <div className="grid gap-4">
-    {(showRenderer || showDisplay) && <SegmentedTabs value={currentPane} onChange={setPane}
+    {(showRenderer || showDisplay || showPlacement) && <SegmentedTabs value={currentPane} onChange={setPane}
       listClassName="h-9 flex-wrap" triggerClassName="px-2.5 text-[13px]"
       options={[
         { key: 'rules', label: labels.playbackRules },
         ...(showRenderer ? [{ key: 'renderer' as const, label: labels.componentParameters }] : []),
         ...(showDisplay ? [{ key: 'display' as const, label: labels.displayChoice }] : []),
+        ...(showPlacement ? [{ key: 'placement' as const, label: labels.placement }] : []),
       ]} />}
     {exceedsDrawLimit && <p role="alert" className="text-xs text-destructive">
       {labels.drawOutcomeOverLimit.replace('{count}', String(maxDrawOutcomes))}
@@ -766,6 +770,8 @@ function NodeInteractionEditor({ project, flow, node, outgoing, preset, initialP
         setPane('rules')
       }}>{labels.removePlugin}</Button>}
     </div>}
+    {currentPane === 'placement' && <InteractionPlacementEditor value={configured.interactionPlacement}
+      aspectRatio={project.aspectRatio} onChange={(interactionPlacement) => update({ interactionPlacement })} />}
     {showDisplay && <div hidden={currentPane !== 'display'} className="grid gap-2">
       <PropertyRow label={labels.displayChoice}>
         <InteractiveSelect label={labels.displayChoice} value={configured.choiceStyle ?? 'list'}

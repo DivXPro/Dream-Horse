@@ -264,6 +264,6 @@ export function InteractivePlayStage({
   }, [assetStore, labels, manifest, onState, playerRef, startAt])
 
   return <div hidden={!visible} className="absolute inset-0 z-10 bg-black pb-16">
-    <div ref={container} className="size-full min-h-0 min-w-0 [--wrangler-control-color:white] [&>.wrangler-player]:h-full [&_.wrangler-controls]:px-3" />
+    <div ref={container} className="size-full min-h-0 min-w-0 [container-type:size] [--wrangler-stage-height-limit:max(0px,calc(100cqh_-_4rem))] [--wrangler-control-color:white] [&>.wrangler-player]:h-full [&_.wrangler-controls]:px-3" />
   </div>
 }

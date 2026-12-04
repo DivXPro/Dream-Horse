@@ -246,6 +246,39 @@ describe('component path presentation', () => {
 })
 
 describe('createFilmPlayerView', () => {
+  it('lays out the plugin inside the visible video and supplies local viewport coordinates', async () => {
+    const film: FilmManifestV3 = { ...structuredClone(manifest), schemaVersion: 3 }
+    const node = film.flows[0]!.nodes[0]!
+    node.choiceWindow = { openAtMs: 0 }
+    node.interactionPlugin = { id: 'test-renderer', version: '1.0.0', config: {} }
+    node.interactionPlacement = { anchor: 'bottom-right', offsetX: -10, offsetY: -5, size: 50 }
+    const update = vi.fn()
+    view = createFilmPlayerView({
+      container, manifest: film, resolveMedia: () => '/clip.webm',
+      renderers: {
+        'test-renderer@1.0.0': {
+          apiVersion: 1,
+          parseConfig: () => ({}),
+          renderer: { mount: () => ({ update, dispose() {} }) },
+        },
+      },
+    })
+    vi.spyOn(container.querySelector('.wrangler-stage')!, 'getBoundingClientRect')
+      .mockReturnValue(new DOMRect(0, 0, 800, 600))
+    view.start()
+    await Promise.resolve()
+    const video = container.querySelector('video')!
+    vi.spyOn(video, 'videoWidth', 'get').mockReturnValue(800)
+    vi.spyOn(video, 'videoHeight', 'get').mockReturnValue(400)
+    await videoReady()
+    expect(container.querySelector<HTMLElement>('.wrangler-plugin')?.style.inset).toBe('280px 80px 120px 320px')
+    expect(update).toHaveBeenLastCalledWith(expect.objectContaining({
+      viewport: expect.objectContaining({
+        width: 400, height: 200, visibleVideoRect: { x: 0, y: 0, width: 400, height: 200 },
+      }),
+    }))
+  })
+
   it.each(['catalog completion', 'wait limit'] as const)('can defer opening time-zero interactions until %s', async (condition) => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
     const film = structuredClone(manifest)

@@ -120,7 +120,8 @@ function supportsFilmManifestV1(flows: FilmManifestV2['flows']): flows is FilmMa
 }
 
 function supportsFilmManifestV2(flows: FilmFlow[]): flows is FilmManifestV2['flows'] {
-  return flows.every(({ nodes }) => nodes.every(({ interactionPlugin, interactionTemplate }) =>
+  return flows.every(({ nodes }) => nodes.every(({ interactionPlugin, interactionTemplate, interactionPlacement }) =>
+    interactionPlacement === undefined &&
     interactionPlugin?.pathBindings === undefined && interactionTemplate !== 'path-choice'))
 }
 
@@ -148,7 +149,7 @@ export function toFilmManifest(
       variables: variables.map(copyVariable),
       nodes: sceneNodes.map(({
         id, name, sceneId, prompt, choiceStyle, ending, media, choiceWindow, action, challenge,
-        interactionTemplate, interactionPlugin, effects,
+        interactionTemplate, interactionPlugin, interactionPlacement, effects,
       }): FilmNode => {
         const assetRef = interactiveVideoAssetRef(media, () => resolveSceneVideo?.(sceneId))
         // A standard choice only needs a timed window when there are options to present.
@@ -160,6 +161,7 @@ export function toFilmManifest(
           ...(prompt !== undefined && { prompt }),
           ...(choiceStyle !== undefined && { choiceStyle }),
           ...(ending !== undefined && { ending }),
+          ...(interactionPlacement && { interactionPlacement: { ...interactionPlacement } }),
           ...(media && {
             media: { kind: media.kind, ...(assetRef && { ref: assetRef }) },
             ...(choiceWindow && !inactiveStandardChoice && { choiceWindow: { openAtMs: choiceWindow.openAtMs, closeAtMs: choiceWindow.closeAtMs } }),
@@ -189,6 +191,7 @@ export function toFilmManifest(
       }),
     }
   })
+  if (project.aspectRatio) return { schemaVersion: 3, ...projectFields, aspectRatio: project.aspectRatio, flows }
   if (!supportsFilmManifestV2(flows)) return { schemaVersion: 3, ...projectFields, flows }
   return supportsFilmManifestV1(flows)
     ? { schemaVersion: 1, ...projectFields, flows }

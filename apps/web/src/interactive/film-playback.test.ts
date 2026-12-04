@@ -64,6 +64,33 @@ function draft(): InteractiveProject {
 }
 
 describe('film playback from an interactive draft', () => {
+  it('preserves the project aspect ratio through snapshot restore and manifest export', () => {
+    const session = createInitialDramaSession({ dramaId: 'portrait', medium: 'interactive', title: 'Portrait' })
+    const original = toFilmManifest(session.getInteractiveProject()!)
+    expect(original).not.toHaveProperty('aspectRatio')
+
+    session.setInteractiveAspectRatio('9:16')
+    const restored = createDramaSession(DramaSnapshotSchema.parse(session.exportSnapshot()))
+    expect(restored.getInteractiveProject()?.aspectRatio).toBe('9:16')
+    expect(parseFilmManifest(toFilmManifest(restored.getInteractiveProject()!))).toMatchObject({
+      schemaVersion: 3,
+      aspectRatio: '9:16',
+    })
+  })
+
+  it('preserves custom component placement in a restored project and its manifest', () => {
+    const session = createInitialDramaSession({ dramaId: 'placement', medium: 'interactive', title: 'Placement' })
+    const flowId = session.getInteractiveProject()!.flows[0]!.id
+    const node = session.addInteractiveNode(flowId, { name: 'Opening', x: 0, y: 0 })
+    const interactionPlacement = { anchor: 'bottom-right', offsetX: -10, offsetY: -5, size: 50 } as const
+    session.updateInteractiveNode({ flowId, nodeId: node.id }, { interactionPlacement })
+    const restored = createDramaSession(DramaSnapshotSchema.parse(session.exportSnapshot()))
+    expect(parseFilmManifest(toFilmManifest(restored.getInteractiveProject()!))).toMatchObject({
+      schemaVersion: 3,
+      flows: [{ nodes: [{ interactionPlacement }] }],
+    })
+  })
+
   it('exports the default choice window only for a video node with branch options', () => {
     const session = createInitialDramaSession({ dramaId: 'default-choice', medium: 'interactive', title: 'Warehouse' })
     const flowId = session.getInteractiveProject()!.flows[0]!.id

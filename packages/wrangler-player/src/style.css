@@ -23,6 +23,12 @@
   color: #fff;
 }
 
+.wrangler-player .wrangler-stage[data-aspect-ratio] {
+  align-self: center;
+  flex: none;
+  width: min(100%, calc(var(--wrangler-stage-height-limit, 100svh) * (var(--wrangler-stage-aspect-ratio))));
+}
+
 .wrangler-player :is(.wrangler-media, .wrangler-overlay, .wrangler-plugin, .wrangler-defaults) {
   position: absolute;
   inset: 0;
@@ -48,6 +54,15 @@
   overflow: auto;
   border-radius: .9rem;
   background: rgb(12 14 17 / .86);
+}
+
+.wrangler-player .wrangler-default[data-placement] {
+  right: auto;
+  bottom: auto;
+  box-sizing: border-box;
+  max-width: none;
+  margin: 0;
+  transform: translateY(-50%);
 }
 
 .wrangler-player .wrangler-default p { margin: .1rem .2rem .55rem; }
