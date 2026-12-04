@@ -19,6 +19,7 @@
   },
   "dependencies": {
     "@dreamloom/wrangler": "workspace:*",
-    "@dreamloom/wrangler-plugin-sdk": "workspace:*"
+    "@dreamloom/wrangler-plugin-sdk": "workspace:*",
+    "json-schema-library": "^11.6.16"
   }
 }

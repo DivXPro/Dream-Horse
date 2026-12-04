@@ -1,7 +1,9 @@
 import { parseFilmManifest } from '@dreamloom/wrangler'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import catalogData from '../../interaction-assets/catalog.json'
+import cardBoxSample from '../../interaction-assets/samples/card-box.json'
 import phoneSample from '../../interaction-assets/samples/phone.json'
+import cardBox from '../../../../packages/wrangler-plugin-card-box/src/index.js'
 import { createInteractionCatalog } from './interaction-catalog.js'
 import { validateInteractionRelease } from './interaction-release.js'
 
@@ -15,6 +17,28 @@ function catalog() {
 describe('validateInteractionRelease', () => {
   it('accepts the shared sample manifest using its pinned component metadata', async () => {
     await expect(validateInteractionRelease(parseFilmManifest(phoneSample), catalog())).resolves.toEqual([])
+  })
+
+  it.each([
+    ['   ', false],
+    ['🌙'.repeat(24), true],
+    ['🌙'.repeat(25), false],
+  ] as const)('agrees with the card box runtime when the title is %j', async (title, valid) => {
+    const manifest = parseFilmManifest(structuredClone(cardBoxSample))
+    const ref = manifest.flows[0]!.nodes[0]!.interactionPlugin!
+    ref.config.title = title
+
+    const issues = await validateInteractionRelease(manifest, catalog())
+    if (valid) {
+      expect(issues).toEqual([])
+      expect(cardBox.parseConfig(ref.config).title).toBe(title)
+    } else {
+      expect(issues).toContainEqual(expect.objectContaining({
+        code: 'invalidInteractionConfig',
+        path: ['flows', 0, 'nodes', 0, 'interactionPlugin', 'config', 'title'],
+      }))
+      expect(() => cardBox.parseConfig(ref.config)).toThrow(TypeError)
+    }
   })
 
   it('associates invalid draft references and component fields with their exact positions', async () => {

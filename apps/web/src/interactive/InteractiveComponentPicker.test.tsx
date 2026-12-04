@@ -14,8 +14,9 @@ describe('InteractiveComponentPicker', () => {
 
     expect(onSelect).not.toHaveBeenCalled()
     const workshop = await screen.findByRole('button', { name: '3D 来电 · 1.1.0' })
+    const cardBox = screen.getByRole('button', { name: '鎏金花匣 · 1.0.0' })
     const standard = screen.getByRole('button', { name: '标准选择' })
-    expect(screen.getAllByRole('button')).toEqual([standard, workshop])
+    expect(screen.getAllByRole('button')).toEqual([standard, workshop, cardBox])
     fireEvent.click(standard)
     expect(onSelect).toHaveBeenCalledExactlyOnceWith({ template: 'choice' })
   })

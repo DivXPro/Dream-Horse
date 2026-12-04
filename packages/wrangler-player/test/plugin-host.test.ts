@@ -1,14 +1,14 @@
 // @vitest-environment-options {"url":"https://film.example/view/"}
 
 import type { FilmPluginRef } from '@dreamloom/wrangler'
-import { describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import type {
   GsapTimeline,
   InteractionFrame,
   PluginMountContext,
   WranglerInteractionPlugin,
 } from '@dreamloom/wrangler-plugin-sdk'
-import type { PluginCatalog } from '../src/plugin-catalog.js'
+import { createHttpPluginCatalog, type PluginCatalog } from '../src/plugin-catalog.js'
 import { createPluginHost } from '../src/plugin-host.js'
 
 const ref = { id: 'incoming-call', version: '1.0.0', config: { callerName: 'Lin' } }
@@ -68,7 +68,43 @@ function harness(
 
 const catalog: PluginCatalog = { resolve: async () => ({ moduleUrl: pluginUrl }) }
 
+afterEach(() => vi.unstubAllGlobals())
+
 describe('createPluginHost', () => {
+  it('keeps a trusted plugin authoritative for configurations that predate its authoring schema', async () => {
+    const { plugin, mount } = renderer()
+    const importer = vi.fn(async () => ({ default: plugin }))
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(Response.json({
+      schemaVersion: 1,
+      plugins: [{
+        id: ref.id,
+        version: ref.version,
+        moduleUrl: pluginUrl.href,
+        authoring: {
+          schemaVersion: 1,
+          name: 'Incoming call',
+          templates: ['choice'],
+          paramsSchema: {
+            type: 'object',
+            properties: { callerName: { type: 'string', minLength: 2 } },
+            required: ['callerName'],
+            additionalProperties: false,
+          },
+          defaultConfig: ref.config,
+          preview: { manifestUrl: './sample.json', startAt: { flowId: 'demo', nodeId: 'opening' }, media: {} },
+        },
+      }],
+    })))
+    const { host, prepare } = harness(createHttpPluginCatalog({ window, url: '/catalog.json' }), importer)
+    prepare({ ...ref, config: { callerName: 'L' } })
+    await flush()
+
+    expect(host.update(visible)).toBe(true)
+    expect(mount).toHaveBeenCalledOnce()
+    expect(importer).toHaveBeenCalledOnce()
+    host.dispose()
+  })
+
   it('mounts on the first available frame and hides until an action reopens the overlay', async () => {
     const { plugin, mount, update, dispose } = renderer()
     const resolveRuntime = vi.fn()

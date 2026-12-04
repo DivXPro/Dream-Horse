@@ -16,7 +16,7 @@
 
 现有目录继续按 `id@version` 解析 URL 模块或 Blob 源码。目录条目增加可选的 `authoring` 描述，独立于模块代码读取。每个版本绑定同一份描述、默认参数和发布产物。列表、配置表单和代码查看分别读取目录、参数描述和产物文本。进入引用组件的节点时，播放器才执行模块并加载目录声明的运行时。
 
-Web 构建从独立插件产物装配内置目录、模块、声明的运行时及样片，作为同源静态资源发布。开发服务器和桌面包使用相同的默认目录 `/wrangler-plugins/catalog.json`。宿主仍可通过 `VITE_WRANGLER_PLUGIN_ORIGIN` 配置独立目录。工坊和节点试播共用同一个目录适配器。样例清单、样片和模块的相对 URL 由适配器按目录 URL 解析。
+Web 构建从独立插件产物装配内置目录、模块、声明的运行时及样片，作为同源静态资源发布。开发服务器和桌面包使用相同的默认目录 `/wrangler-plugins/catalog.json`。宿主可以通过 `VITE_WRANGLER_PLUGIN_ORIGIN` 配置独立目录。发布到该目录的新插件版本在编辑器重新获取目录时即可生成表单，无需重建宿主或发布校验器。工坊和节点试播共用同一个目录适配器。样例清单、样片和模块的相对 URL 由适配器按目录 URL 解析。
 
 3D 来电的目录条目示例
 
@@ -65,7 +65,7 @@ Web 构建从独立插件产物装配内置目录、模块、声明的运行时�
 }
 ```
 
-- `paramsSchema` 采用 JSON Schema 2020-12 的有限子集。根字段为对象，对象仅声明 `properties`、`required` 与 `additionalProperties: false`。叶子支持字符串、布尔、整数、数值和同类型的 `enum`，使用 `minLength`、`maxLength`、`minimum`、`maximum` 表达约束。预设也通过该 Schema 校验。JSON Schema 将 `default` 定义为注解，因此创建实例时由宿主显式复制 `defaultConfig`。
+- `paramsSchema` 采用 JSON Schema 2020-12 的有限子集。根字段为对象，对象声明 `properties`、`required` 与 `additionalProperties: false`。叶子支持字符串、布尔、整数、数值和同类型的 `enum`，使用 `minLength`、`maxLength`、`pattern`、`minimum`、`maximum` 表达约束。目录默认配置、编辑器和导出检查共用 `json-schema-library` 的纯解释型校验，浏览器收到 Schema 后构建并缓存 `SchemaNode`，不生成 JavaScript。JSON Schema 将 `default` 定义为注解，因此创建实例时由宿主显式复制 `defaultConfig`。
 - `uiSchema.order` 和 `uiSchema.fields` 使用 JSON Pointer。`groups` 是按显示顺序排列的 `{ id, label }` 列表。`fields` 的单项支持 `label`、`help`、`group` 和 `widget`。`widget` 支持 `text`、`textarea`、`switch`、`number`、`select`。未指定控件时按字段类型推导，未列在 `order` 中的字段按 `properties` 声明顺序显示。`visibleWhen` 使用 `{ field, equals }`，仅用于可选字段并读取同级标量字段做等值判断。隐藏时保留该字段原值，并继续按 Schema 校验。
 - 目录入口校验描述版本、支持字段、默认参数和控件类型。表单即时校验，应用参数、试播和导出使用同一份参数约束。无效编辑保留为表单草稿，之前已保存的节点参数仍可用。组件挂载时继续用 SDK 的 `parseConfig()` 验证实际输入。
 - 新节点复制所选版本的默认参数。重新打开节点读取保存的参数。更新版本由用户显式发起，迁入新版本仍接受的同名参数，其余字段从新版本默认参数初始化。原版本在确认保存前可继续使用。

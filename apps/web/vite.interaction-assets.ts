@@ -9,6 +9,8 @@ const fixture = new URL('wrangler/test/consumer-fixture/public/', packages)
 const files = new Map([
   ['catalog.json', new URL('catalog.json', assets)],
   ['samples/phone.json', new URL('samples/phone.json', assets)],
+  ['samples/card-box.json', new URL('samples/card-box.json', assets)],
+  ['samples/card-box.webm', new URL('samples/card-box.webm', assets)],
   ['samples/phone.webm', new URL('samples/phone.webm', assets)],
   ['samples/call-dialogue.mp3', new URL('call-dialogue.mp3', fixture)],
   ['samples/call-reply-parking.mp3', new URL('call-reply-parking.mp3', fixture)],
@@ -16,6 +18,7 @@ const files = new Map([
   ['incoming-call/1.0.0/plugin.mjs', new URL('wrangler-plugin-incoming-call/dist/plugin.mjs', packages)],
   ['incoming-call-3d/1.0.0/phone.mjs', new URL('wrangler-plugin-incoming-call-3d/dist/phone.mjs', packages)],
   ['incoming-call-3d/1.1.0/phone.mjs', new URL('wrangler-plugin-incoming-call-3d/dist/phone-v1.1.mjs', packages)],
+  ['card-box/1.0.0/card-box.mjs', new URL('wrangler-plugin-card-box/dist/card-box.mjs', packages)],
   ['runtimes/gsap/3.15.1/gsap.mjs', new URL('wrangler-plugin-runtimes/dist/gsap.mjs', packages)],
   ['runtimes/three/0.185.1/three.mjs', new URL('wrangler-plugin-runtimes/dist/three.mjs', packages)],
 ])

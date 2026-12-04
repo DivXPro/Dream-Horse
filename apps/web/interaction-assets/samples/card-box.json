@@ -1,0 +1,65 @@
+{
+  "schemaVersion": 2,
+  "entry": { "flowId": "reading", "nodeId": "draw" },
+  "variables": [],
+  "flows": [
+    {
+      "id": "reading",
+      "name": "卡匣预演",
+      "variables": [],
+      "nodes": [
+        {
+          "id": "draw",
+          "name": "鎏金花匣",
+          "media": { "kind": "video", "ref": "reading-clip" },
+          "choiceWindow": { "openAtMs": 1100, "closeAtMs": 9500 },
+          "interactionTemplate": "choice-with-follow-up",
+          "interactionPlugin": {
+            "id": "card-box",
+            "version": "1.0.0",
+            "config": { "title": "鎏金花匣", "drawMode": "随机牌" },
+            "slotBindings": { "open": "open" }
+          }
+        },
+        { "id": "sun", "name": "太阳", "ending": "你抽到了太阳。" },
+        { "id": "moon", "name": "月亮", "ending": "你抽到了月亮。" },
+        { "id": "star", "name": "星星", "ending": "你抽到了星星。" },
+        { "id": "tower", "name": "高塔", "ending": "你抽到了高塔。" },
+        { "id": "wheel", "name": "命运之轮", "ending": "你抽到了命运之轮。" },
+        { "id": "world", "name": "世界", "ending": "你抽到了世界。" },
+        { "id": "missed", "name": "继续前行", "ending": "卡匣里留着未翻开的牌。" }
+      ],
+      "edges": [
+        {
+          "id": "open",
+          "from": { "flowId": "reading", "nodeId": "draw" },
+          "to": { "flowId": "reading", "nodeId": "missed" },
+          "kind": "choice",
+          "label": "打开卡匣",
+          "order": 0,
+          "followUp": {
+            "prompt": "拖出一张牌",
+            "timeoutMs": 60000,
+            "defaultOptionId": "leave",
+            "options": [
+              { "id": "sun", "label": "太阳", "resultEdgeId": "card-sun" },
+              { "id": "moon", "label": "月亮", "resultEdgeId": "card-moon" },
+              { "id": "star", "label": "星星", "resultEdgeId": "card-star" },
+              { "id": "tower", "label": "高塔", "resultEdgeId": "card-tower" },
+              { "id": "wheel", "label": "命运之轮", "resultEdgeId": "card-wheel" },
+              { "id": "world", "label": "世界", "resultEdgeId": "card-world" },
+              { "id": "leave", "label": "离开卡匣" }
+            ]
+          }
+        },
+        { "id": "card-sun", "from": { "flowId": "reading", "nodeId": "draw" }, "to": { "flowId": "reading", "nodeId": "sun" }, "kind": "result", "label": "太阳", "order": 1 },
+        { "id": "card-moon", "from": { "flowId": "reading", "nodeId": "draw" }, "to": { "flowId": "reading", "nodeId": "moon" }, "kind": "result", "label": "月亮", "order": 2 },
+        { "id": "card-star", "from": { "flowId": "reading", "nodeId": "draw" }, "to": { "flowId": "reading", "nodeId": "star" }, "kind": "result", "label": "星星", "order": 3 },
+        { "id": "card-tower", "from": { "flowId": "reading", "nodeId": "draw" }, "to": { "flowId": "reading", "nodeId": "tower" }, "kind": "result", "label": "高塔", "order": 4 },
+        { "id": "card-wheel", "from": { "flowId": "reading", "nodeId": "draw" }, "to": { "flowId": "reading", "nodeId": "wheel" }, "kind": "result", "label": "命运之轮", "order": 5 },
+        { "id": "card-world", "from": { "flowId": "reading", "nodeId": "draw" }, "to": { "flowId": "reading", "nodeId": "world" }, "kind": "result", "label": "世界", "order": 6 },
+        { "id": "default", "from": { "flowId": "reading", "nodeId": "draw" }, "to": { "flowId": "reading", "nodeId": "missed" }, "kind": "continue", "label": "默认继续", "order": 7 }
+      ]
+    }
+  ]
+}

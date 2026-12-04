@@ -23,6 +23,8 @@ Plugins are resolved through `./wrangler-plugins/catalog.json` relative to the d
 
 Each catalog entry selects one code source. Use `moduleUrl` for a JavaScript module endpoint, or `sourceUrl` for an endpoint returning the full source as plain text. The player checks the endpoint origin and fetches the text when it enters a node that uses the plugin, then imports it through a temporary Blob URL. Blob mode requires a self-contained ES module and a host CSP that permits Blob module imports.
 
+Published `authoring.paramsSchema` values are validated with `json-schema-library` in the editor and release checks. It interprets the Draft 2020-12 schema without generating JavaScript, so runtime validation remains available under a CSP that blocks `eval` and `new Function`.
+
 A host-supplied `PluginCatalog` can also return `{ loadSource, revision, requires }`. Implement `loadSource(signal)` to read source from a draft, send custom authentication headers, or extract a source string from JSON. Use a new `revision` when the source of a draft changes under the same plugin version. Both loading modes execute trusted code with access to the host page.
 
 From the DreamLoom root, the standalone acceptance command builds and installs the published package shapes, serves the plugin and runtime artifacts independently, and runs the Chromium consumer and authoring checks.

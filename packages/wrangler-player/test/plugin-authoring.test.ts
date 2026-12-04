@@ -73,10 +73,12 @@ describe('interaction parameter schema', () => {
       .map(({ path }) => path).sort()).toEqual(['/profile/enabled', '/profile/level', '/profile/scale'])
     expect(player.validateInteractionConfig(definition, { profile: [] })).toMatchObject([{ path: '/profile' }])
     expect(player.validateInteractionConfig(definition, [])).toMatchObject([{ path: '' }])
+    expect(player.validateInteractionConfig(definition, undefined)).toMatchObject([{ path: '' }])
   })
 
   it.each([
-    ['unsupported keyword', { type: 'string', pattern: 'a' }],
+    ['unsupported keyword', { type: 'string', format: 'uri' }],
+    ['invalid pattern', { type: 'string', pattern: '[' }],
     ['wrong keyword for type', { type: 'boolean', minimum: 1 }],
     ['mixed enum types', { type: 'integer', enum: [2, '2'] }],
     ['duplicate enum values', { type: 'number', enum: [2, 2] }],
@@ -84,11 +86,38 @@ describe('interaction parameter schema', () => {
     ['inverted bounds', { type: 'number', minimum: 3, maximum: 2 }],
     ['array type', { type: 'array' }],
     ['open object', { type: 'object', properties: {}, additionalProperties: true }],
+    ['unsafe property name', { type: 'object', properties: JSON.parse('{"__proto__":{"type":"string"}}'), additionalProperties: false }],
   ])('rejects %s at the schema boundary', async (_name, invalid) => {
     await expect(list({
       ...authoring,
       paramsSchema: { ...paramsSchema, properties: { ...paramsSchema.properties, invalid } },
     })).rejects.toThrow(/\/paramsSchema\/properties\/invalid/)
+  })
+
+  it('checks string patterns for both drafts and migration', async () => {
+    const [definition] = await list({
+      ...authoring,
+      paramsSchema: {
+        ...paramsSchema,
+        properties: {
+          ...paramsSchema.properties,
+          profile: {
+            ...paramsSchema.properties.profile,
+            properties: {
+              ...paramsSchema.properties.profile.properties,
+              'display/name~': { type: 'string', minLength: 1, maxLength: 2, pattern: '\\S' },
+            },
+          },
+        },
+      },
+    })
+    if (!definition) throw new Error('Missing sample component')
+    const defaults = definition.authoring.defaultConfig
+    const draft = { profile: { ...authoring.defaultConfig.profile, 'display/name~': '  ' } }
+
+    expect(player.validateInteractionConfig(definition, draft)).toMatchObject([{ path: '/profile/display~1name~0' }])
+    expect(player.migrateInteractionConfig(definition, draft)).toEqual(defaults)
+    expect(draft.profile['display/name~']).toBe('  ')
   })
 
   it('rejects defaults that fail the same parameter schema as drafts', async () => {
