@@ -35,7 +35,7 @@ describe('storyboarding skill chat orchestration', () => {
           if (system) {
             const serialized = JSON.stringify(system)
             sawVersionedSkillCatalog = /production-storyboarding \(version [^)]+\)/.test(serialized)
-            sawProductionSkillInstruction = /制片胶片分镜[^\n]+?load_agent_skill[^。]+`production-storyboarding`/u.test(system.content)
+            sawProductionSkillInstruction = /制片胶片和分镜[^\n]+?load_agent_skill[^。]+`production-storyboarding`/u.test(system.content)
           }
           const userIndex = options.prompt.map((message) => message.role).lastIndexOf('user')
           const isProductionRequest = JSON.stringify(options.prompt[userIndex]).includes('写制片分镜提示词')
