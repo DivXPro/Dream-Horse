@@ -76,6 +76,13 @@ describe('interaction parameter schema', () => {
     await expect(list({ ...authoring, templates: ['draw'], maxDrawOutcomes: 0 })).rejects.toThrow('/maxDrawOutcomes')
   })
 
+  it('resolves thumbnails using the same trusted origin policy as workshop previews', async () => {
+    const [component] = await list({ ...authoring, thumbnailUrl: './thumbnails/sample.webp' })
+    expect(component?.authoring.thumbnailUrl).toBe('https://film.example/plugins/thumbnails/sample.webp')
+    await expect(list({ ...authoring, thumbnailUrl: 'https://untrusted.example/sample.webp' }))
+      .rejects.toMatchObject({ code: 'untrusted-url' })
+  })
+
   it('reports stable JSON Pointer paths and validates fields even when hidden', async () => {
     const [definition] = await list(authoring)
     if (!definition) throw new Error('Missing sample component')
@@ -171,6 +178,35 @@ describe('interaction parameter schema', () => {
     ['unsupported follow-up mode', [{ id: 'answer', label: 'Answer', followUp: true }]],
   ])('rejects %s in slot declarations', async (_name, choiceSlots) => {
     await expect(list({ ...authoring, choiceSlots })).rejects.toThrow(/\/choiceSlots/)
+  })
+
+  it('loads a tree of stable interaction paths and checks the immediate parent at each level', async () => {
+    const paths = [{
+      path: 'answer', label: 'Answer', children: [
+        { path: 'answer/plan', label: 'Plan', children: [{ path: 'answer/plan/parking', label: 'Parking' }] },
+      ],
+    }, { path: 'decline', label: 'Decline' }]
+    const definition = { ...authoring, templates: ['path-choice'], interactionPaths: paths }
+    const [component] = await list(definition)
+    expect(component?.authoring.interactionPaths).toEqual(paths)
+    await expect(list({ ...definition, interactionPaths: [
+      { path: 'answer', label: 'Answer', children: [{ path: 'decline/stay', label: 'Stay' }] },
+    ] })).rejects.toThrow(/\/interactionPaths\/0\/children\/0\/path/)
+    await expect(list({ ...definition, interactionPaths: [...paths, paths[1]] })).rejects.toThrow(/Duplicate interaction path/)
+  })
+
+  it('accepts a dynamic group without component-authored responses', async () => {
+    const paths = [
+      { path: 'answer', label: 'Answer', kind: 'group' },
+      { path: 'decline', label: 'Decline' },
+    ]
+    const [component] = await list({ ...authoring, templates: ['path-choice'], interactionPaths: paths })
+    expect(component?.authoring.interactionPaths).toEqual(paths)
+    await expect(list({
+      ...authoring,
+      templates: ['path-choice'],
+      interactionPaths: [{ path: 'answer', label: 'Answer', kind: 'reply' }],
+    })).rejects.toThrow(/\/interactionPaths\/0\/kind/)
   })
 })
 

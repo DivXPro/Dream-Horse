@@ -5,8 +5,9 @@ import {
   type FilmPlayerCheckpoint,
   type FilmPlayerCheckpointV1,
   type FilmPlayerCheckpointV2,
+  type FilmPlayerCheckpointV3,
 } from './checkpoint.js'
-import { filmPityVariables, isFilmFallback, parseFilmManifest } from './manifest.js'
+import { filmPityVariables, interactionPathParent, isFilmFallback, parseFilmManifest } from './manifest.js'
 import type {
   FilmAction,
   FilmChallenge,
@@ -19,7 +20,9 @@ import type {
   FilmManifest,
   FilmManifestV1,
   FilmManifestV2,
+  FilmManifestV3,
   FilmNode,
+  FilmPathBinding,
   FilmRule,
   FilmVariable,
   NodeRef,
@@ -39,7 +42,18 @@ export type FilmInteractionIntent =
   | { type: 'choose'; edgeId: string }
   | { type: 'trigger'; actionId: string }
   | { type: 'respond'; optionId: string }
+  | FilmPathIntent
   | FilmChallengeIntent
+
+export type FilmPathIntent = { type: 'select-path'; path: string }
+export type FilmPathOption = { path: string; label: string; edgeId?: string }
+type PathState = NonNullable<FilmPlayerCheckpointV3['interactionPath']>
+
+export type FilmInteractionPath = FilmPathOption & {
+  phase: PathState['phase']
+  isLeaf: boolean
+  audioRef?: string
+}
 
 export type FilmChallengeOutcome =
   | { kind: 'unlock'; challengeId: string; status: 'unlocked' | 'incorrect' | 'locked'; attemptsRemaining: number }
@@ -82,6 +96,8 @@ export type FilmPlayerSnapshot = {
   globalValues: Readonly<Record<string, boolean | number>>
   flowValues: Readonly<Record<string, boolean | number>>
   options: readonly FilmEdge[]
+  pathOptions?: readonly FilmPathOption[]
+  interactionPath?: FilmInteractionPath
   actions: readonly FilmAction[]
   mediaTimeMs: number
   pendingChoice: FilmEdge | undefined
@@ -116,6 +132,8 @@ export type FilmPlayer<Checkpoint extends FilmPlayerCheckpoint = FilmPlayerCheck
   triggerAction(actionId: string, ticket: MediaTicket, timeMs: number): FilmInteractionResult
   openFollowUp(ticket: MediaTicket): FilmEdge['followUp']
   skipFollowUp(ticket: MediaTicket): boolean
+  openInteractionPaths(ticket: MediaTicket): boolean
+  skipInteractionPaths(ticket: MediaTicket): boolean
   dispatch(intent: FilmInteractionIntent, ticket: MediaTicket, timeMs: number): FilmInteractionResult
   completeMedia(ticket: MediaTicket): boolean
   checkpoint(): Checkpoint
@@ -339,6 +357,7 @@ type FilmPlayerOptions = { startAt?: NodeRef; seed?: number; checkpoint?: unknow
 
 export function createFilmPlayer(source: FilmManifestV1, options?: FilmPlayerOptions): FilmPlayer<FilmPlayerCheckpointV1>
 export function createFilmPlayer(source: FilmManifestV2, options?: FilmPlayerOptions): FilmPlayer<FilmPlayerCheckpointV2>
+export function createFilmPlayer(source: FilmManifestV3, options?: FilmPlayerOptions): FilmPlayer<FilmPlayerCheckpointV3>
 export function createFilmPlayer(source: FilmManifest, options?: FilmPlayerOptions): FilmPlayer
 export function createFilmPlayer(
   source: FilmManifest,
@@ -351,8 +370,8 @@ export function createFilmPlayer(
   if (saved && (saved.schemaVersion !== manifest.schemaVersion || saved.manifestSignature !== manifestSignature())) {
     throw new Error('Film player checkpoint does not match the manifest.')
   }
-  const isV2 = manifest.schemaVersion === 2
-  if (saved?.schemaVersion === 2 && (!savedValuesMatch(manifest.variables, saved.globalValues)
+  const usesV2Settlement = manifest.schemaVersion >= 2
+  if (saved && saved.schemaVersion >= 2 && (!savedValuesMatch(manifest.variables, saved.globalValues)
     || Object.keys(saved.flowValues).length !== new Set(manifest.flows.map(({ id }) => id)).size
     || manifest.flows.some(({ id, variables }) =>
       !Object.hasOwn(saved.flowValues, id) || !savedValuesMatch(variables, saved.flowValues[id]!)))) {
@@ -369,7 +388,7 @@ export function createFilmPlayer(
       ? new Map(Object.entries(saved.flowValues[flow.id]!))
       : valuesOf(flow.variables),
   ]))
-  const managedValues = isV2
+  const managedValues = usesV2Settlement
     ? new Map([...filmPityVariables(manifest)].flatMap(([flowId, ids]) => {
         const values = flowId === undefined ? globalValues : flowValues.get(flowId)
         return values ? [[values, ids] as const] : []
@@ -381,6 +400,10 @@ export function createFilmPlayer(
   let ending: string | undefined
   let diagnostic: FilmDiagnostic | undefined
   let options: FilmEdge[] = []
+  let pathOptions: FilmPathOption[] = []
+  let pathBindings: Map<string, FilmPathBinding> | undefined
+  let pathParents = new Set<string | undefined>()
+  let pathState: PathState | undefined
   let actions: FilmAction[] = []
   let timedWindow: FilmChoiceWindow | undefined
   let visitAction: FilmAction | undefined
@@ -416,6 +439,60 @@ export function createFilmPlayer(
       edge.id === edgeId && matchesRef(edge.from, ref) && (kind === undefined || edge.kind === kind))
   }
 
+  function setPathBindings(node: FilmNode | undefined) {
+    const bindings = timedWindow && node?.interactionPlugin?.pathBindings
+    pathBindings = bindings ? new Map(Object.entries(bindings)) : undefined
+    pathParents = new Set(pathBindings ? [...pathBindings].flatMap(([path, binding]) => {
+      const parent = interactionPathParent(path)
+      return [
+        ...(parent !== undefined ? [parent] : []),
+        ...(binding.responses !== undefined ? [path] : []),
+      ]
+    }) : [])
+  }
+
+  function pathEdge(path: string): FilmEdge | undefined {
+    const id = pathBindings?.get(path)?.edgeId
+    const edge = current && id && findEdge(current, id, 'choice')
+    return edge && !edge.followUp ? edge : undefined
+  }
+
+  function describePath(path: string): FilmPathOption {
+    const binding = pathBindings?.get(path)
+    const parentPath = interactionPathParent(path)
+    const response = parentPath === undefined ? undefined : pathBindings?.get(parentPath)?.responses
+      ?.find(({ id }) => path === `${parentPath}/${id}`)
+    const edge = pathEdge(path)
+    return { path, label: response?.label ?? binding?.label ?? edge?.label ?? path, ...(edge && { edgeId: edge.id }) }
+  }
+
+  function pathsAt(timeMs: number): FilmPathOption[] {
+    if (!current || !timedWindow || !pathBindings || pendingChoice
+      || (pathState ? pathState.phase !== 'waiting' : !windowOpenAt(timedWindow, timeMs))) return []
+    const bindings = pathBindings
+    const scopes = scopeFor(current.flowId)
+    const available = (path: string, binding: FilmPathBinding): FilmPathOption[] => {
+      if (pathParents.has(path)) return binding.edgeId === undefined ? [describePath(path)] : []
+      const edge = pathEdge(path)
+      return edge && findNode(edge.to) && ruleMatches(edge.rule, scopes) ? [describePath(path)] : []
+    }
+    const parentPath = pathState?.path
+    if (parentPath === undefined) {
+      return [...bindings].flatMap(([path, binding]) =>
+        interactionPathParent(path) === undefined ? available(path, binding) : [])
+    }
+    const parent = bindings.get(parentPath)
+    if (parent?.responses !== undefined) {
+      return parent.responses.flatMap(({ id }) => {
+        const path = `${parentPath}/${id}`
+        const binding = bindings.get(path)
+        return binding ? available(path, binding) : []
+      })
+    }
+    return [...bindings].flatMap(([path, binding]) =>
+      interactionPathParent(path) === parentPath ? available(path, binding) : [])
+  }
+
   function effectFailureDiagnostic(
     failure: EffectFailure,
     field: readonly (string | number)[],
@@ -439,6 +516,9 @@ export function createFilmPlayer(
     ending = node.ending
     pendingMedia = node.media ? mediaTicket(current, node.media) : undefined
     timedWindow = pendingMedia && !node.challenge && ending === undefined ? node.choiceWindow : undefined
+    setPathBindings(node)
+    pathState = undefined
+    pathOptions = []
     visitAction = pendingMedia && !node.challenge && ending === undefined ? node.action : undefined
     visitChallenge = pendingMedia && ending === undefined && node.challenge
       ? createChallengeState(node.challenge)
@@ -511,14 +591,18 @@ export function createFilmPlayer(
     }
     const challengeChanged = wasVisible !== challengeVisibleAt(timeMs)
     mediaTimeMs = timeMs
-    const availableOptions = current && timedWindow && !pendingChoice && (mediaEnded || windowOpenAt(timedWindow, timeMs))
+    const availableOptions = current && timedWindow && !pendingChoice && !pathBindings
+      && (mediaEnded || windowOpenAt(timedWindow, timeMs))
       ? availableEdges(current).filter(({ kind }) => kind === 'choice')
       : []
     const currentAction = availableActionAt(timeMs)
     const availableActions = currentAction ? [currentAction] : []
+    const availablePaths = pathsAt(timeMs)
     const changed = challengeChanged || !sameIds(options, availableOptions) || !sameIds(actions, availableActions)
+      || availablePaths.length !== pathOptions.length || availablePaths.some(({ path }, index) => path !== pathOptions[index]?.path)
     options = availableOptions
     actions = availableActions
+    pathOptions = availablePaths
     return changed
   }
 
@@ -584,6 +668,7 @@ export function createFilmPlayer(
     diagnostic = saved.diagnostic
     if (current && diagnostic?.code === 'noAvailableExit' && !hasOutgoingEdge(current)) diagnostic = undefined
     timedWindow = pendingMedia && !node?.challenge && ending === undefined ? node?.choiceWindow : undefined
+    setPathBindings(node)
     visitAction = pendingMedia && !node?.challenge && ending === undefined ? node?.action : undefined
     const exits = current ? availableEdges(current) : []
     if (!pendingMedia) options = exits.filter(({ id }) => saved.postClipOptionIds.includes(id))
@@ -607,7 +692,7 @@ export function createFilmPlayer(
       }
       visitChallenge = { config, ...state }
     }
-    if (saved.schemaVersion === 2) {
+    if (saved.schemaVersion !== 1) {
       const invalidTrail = trail.some(({ ref, visit, edgeId }, index) => {
         if (visit !== index + 1 || !findNode(ref)) return true
         const previous = trail[index - 1]
@@ -636,6 +721,22 @@ export function createFilmPlayer(
       }
       pendingResultEdgeId = resultEdgeId
     }
+    if (saved.schemaVersion === 3 && (saved.interactionPath || (pathBindings && pendingChoice))) {
+      const selection = saved.interactionPath
+      const binding = selection && pathBindings?.get(selection.path)
+      const edge = selection && pathEdge(selection.path)
+      const isGroup = selection && pathParents.has(selection.path)
+      if (!selection || !binding || (isGroup ? binding.edgeId !== undefined || pendingChoice !== undefined
+        : !edge || edge.id !== pendingChoice?.id || selection.phase !== 'closed')) {
+        throw new Error('Film player checkpoint has an invalid interaction path.')
+      }
+      for (let parent = interactionPathParent(selection.path); parent; parent = interactionPathParent(parent)) {
+        if (!pathBindings?.has(parent) || pathBindings.get(parent)?.edgeId !== undefined) {
+          throw new Error('Film player checkpoint has an invalid interaction path parent.')
+        }
+      }
+      pathState = selection
+    }
     if (pendingMedia) refreshInteractiveState(mediaTimeMs)
   } else {
     const entry = startAt ? { ...startAt } : manifest.entry
@@ -659,6 +760,7 @@ export function createFilmPlayer(
   return {
     view() {
       const localValues = current ? flowValues.get(current.flowId) : undefined
+      const selectedBinding = pathState && pathBindings?.get(pathState.path)
       const finished = current && !pendingMedia && (ending !== undefined || (!diagnostic && !hasOutgoingEdge(current)))
       return {
         current: current && { ...current },
@@ -667,6 +769,13 @@ export function createFilmPlayer(
         globalValues: Object.fromEntries(globalValues),
         flowValues: localValues ? Object.fromEntries(localValues) : {},
         options: structuredClone(options),
+        ...(pathBindings && { pathOptions: structuredClone(pathOptions) }),
+        ...(pathState && selectedBinding && {
+          interactionPath: {
+            ...describePath(pathState.path), phase: pathState.phase, isLeaf: !pathParents.has(pathState.path),
+            ...(selectedBinding.audioRef && { audioRef: selectedBinding.audioRef }),
+          },
+        }),
         actions: structuredClone(actions),
         mediaTimeMs,
         pendingChoice: structuredClone(pendingChoice),
@@ -701,9 +810,9 @@ export function createFilmPlayer(
       if (!visitMatches(visit) || pendingMedia || ending !== undefined) return false
       const edge = options.find(({ id }) => id === edgeId)
       if (!edge) return false
-      const followed = follow(edge, isV2)
+      const followed = follow(edge, usesV2Settlement)
       if (followed) advance()
-      return followed || !isV2
+      return followed || !usesV2Settlement
     },
     updateMediaTime(ticket, timeMs) {
       if (!current || !pendingMedia || !ticketMatches(ticket) || !validTime(timeMs)) return false
@@ -723,8 +832,21 @@ export function createFilmPlayer(
     skipFollowUp() {
       return false
     },
+    openInteractionPaths(ticket) {
+      if (!ticketMatches(ticket) || !pathState || pathState.phase === 'closed') return false
+      pathState.phase = 'waiting'
+      refreshInteractiveState(mediaTimeMs)
+      return true
+    },
+    skipInteractionPaths(ticket) {
+      if (!ticketMatches(ticket) || !pathState || pathState.phase === 'closed') return false
+      pathState.phase = 'closed'
+      refreshInteractiveState(mediaTimeMs)
+      return true
+    },
     dispatch(intent, ticket, timeMs) {
       if ('challengeId' in intent) return challengeActionResult(intent, ticket, timeMs)
+      if (intent.type === 'select-path') return selectInteractionPath(intent.path, ticket, timeMs)
       if (intent.type === 'respond') {
         if (!current || !ticketMatches(ticket)) return rejected('stale-media')
         if (selectedFollowUpId) return rejected('choice-locked')
@@ -732,7 +854,7 @@ export function createFilmPlayer(
         const optionIndex = pendingChoice?.followUp?.options.findIndex(({ id }) => id === intent.optionId) ?? -1
         const option = pendingChoice?.followUp?.options[optionIndex]
         if (!option) return rejected('choice-unavailable')
-        if (isV2 && !validTime(timeMs)) return rejected('invalid-time')
+        if (usesV2Settlement && !validTime(timeMs)) return rejected('invalid-time')
         if (option.resultEdgeId && !findEdge(current, option.resultEdgeId, 'result')) {
           return rejected('result-unavailable')
         }
@@ -787,14 +909,15 @@ export function createFilmPlayer(
           ...(visitChallenge.skipped && { skipped: true as const }),
         },
       }
-      if (isV2) {
-        const checkpoint: FilmPlayerCheckpointV2 = {
-          schemaVersion: 2,
+      if (usesV2Settlement) {
+        const checkpoint = {
           ...shared,
           diagnostic: structuredClone(diagnostic),
           ...(pendingResultEdgeId !== undefined && { pendingResultEdgeId }),
         }
-        return checkpoint
+        return manifest.schemaVersion === 3
+          ? { ...checkpoint, schemaVersion: 3, ...(pathState && { interactionPath: { ...pathState } }) }
+          : { ...checkpoint, schemaVersion: 2 }
       }
       const checkpoint: FilmPlayerCheckpointV1 = {
         schemaVersion: 1,
@@ -804,14 +927,14 @@ export function createFilmPlayer(
       return checkpoint
     },
     completeMedia(ticket) {
-      if (!current || !ticketMatches(ticket)) return false
+      if (!current || !ticketMatches(ticket) || (pathState && pathState.phase !== 'closed')) return false
       mediaEnded = true
       refreshInteractiveState(mediaTimeMs)
       const available = availableEdges(current)
       const hasChoice = available.some(({ kind }) => kind === 'choice')
-      if ((timedWindow && hasChoice && !pendingChoice)
+      if (!pathBindings && ((timedWindow && hasChoice && !pendingChoice)
         || (pendingChoice?.followUp && !selectedFollowUpId)
-        || (!hasChoice && availableActionAt(mediaTimeMs))) return false
+        || (!hasChoice && availableActionAt(mediaTimeMs)))) return false
       if (visitChallenge && (visitChallenge.complete ? visitChallenge.open : !acceptsIncomplete(visitChallenge))) return false
 
       const timed = Boolean(timedWindow || visitChallenge)
@@ -823,6 +946,9 @@ export function createFilmPlayer(
       pendingMedia = undefined
       mediaEnded = false
       timedWindow = undefined
+      setPathBindings(undefined)
+      pathState = undefined
+      pathOptions = []
       visitAction = undefined
       visitChallenge = undefined
       pendingChoice = undefined
@@ -831,7 +957,7 @@ export function createFilmPlayer(
         : undefined
       pendingResultEdgeId = undefined
       followUpOpen = false
-      if (isV2) selectedFollowUpId = undefined
+      if (usesV2Settlement) selectedFollowUpId = undefined
       options = []
       actions = []
       if (timed && current) {
@@ -881,7 +1007,7 @@ export function createFilmPlayer(
       const pity = draw.fixedOutcomeId === undefined ? draw.pity : undefined
       const pityValues = pity ? findValueScope(scopes, pity.variableId) : undefined
       const pityValue = pity && pityValues?.get(pity.variableId)
-      if (isV2 && pity && (typeof pityValue !== 'number' || !Number.isSafeInteger(pityValue) || pityValue < 0)) {
+      if (usesV2Settlement && pity && (typeof pityValue !== 'number' || !Number.isSafeInteger(pityValue) || pityValue < 0)) {
         return rejected('invalid-effect')
       }
       const forcedId = draw.fixedOutcomeId
@@ -926,7 +1052,7 @@ export function createFilmPlayer(
     if (typeof intent.value !== 'string' || intent.value.length !== unlock.digits || /[^0-9]/.test(intent.value)) {
       return rejected('invalid-input')
     }
-    if (isV2 && intent.expectedAttemptsRemaining !== challenge.attemptsRemaining) {
+    if (usesV2Settlement && intent.expectedAttemptsRemaining !== challenge.attemptsRemaining) {
       return rejected('invalid-input')
     }
     const correct = `sha256:${sha256Hex(intent.value)}` === unlock.answerHash
@@ -965,11 +1091,12 @@ export function createFilmPlayer(
     if (!current || !pendingMedia || !ticketMatches(ticket)) return rejected('stale-media')
     if (!validTime(timeMs)) return rejected('invalid-time')
     if (pendingChoice) return rejected('choice-locked')
+    if (pathBindings) return rejected('choice-unavailable')
     if (!timedWindow) return rejected('choice-unavailable')
     if (!mediaEnded && !windowOpenAt(timedWindow, timeMs)) return rejected('window-closed')
     const edge = availableEdges(current).find(({ id, kind }) => id === edgeId && kind === 'choice')
     if (!edge) return rejected('choice-unavailable')
-    const acceptBatches: EffectBatch[] = isV2
+    const acceptBatches: EffectBatch[] = usesV2Settlement
       ? [{ effects: edge.onAcceptEffects, scopes: scopeFor(current.flowId), field: ['onAcceptEffects'] }]
       : []
     if (acceptBatches.length > 0) {
@@ -987,9 +1114,38 @@ export function createFilmPlayer(
     return { accepted: true }
   }
 
+  function selectInteractionPath(path: string, ticket: MediaTicket, timeMs: number): FilmInteractionResult {
+    if (!current || !ticketMatches(ticket)) return rejected('stale-media')
+    if (!validTime(timeMs)) return rejected('invalid-time')
+    if (!timedWindow || !pathBindings) return rejected('choice-unavailable')
+    if (pathState && pathState.phase !== 'waiting') return rejected('choice-locked')
+    if (!pathState && !windowOpenAt(timedWindow, timeMs)) return rejected('window-closed')
+    if (!pathsAt(timeMs).some((option) => option.path === path)) return rejected('choice-unavailable')
+    const binding = pathBindings.get(path)!
+    const edge = pathEdge(path)
+    const scopes = scopeFor(current.flowId)
+    const batches = [
+      { effects: binding.onSelectEffects, scopes, field: ['interactionPlugin', 'pathBindings', path, 'onSelectEffects'] },
+      { effects: edge?.onAcceptEffects, scopes, field: ['onAcceptEffects'] },
+    ]
+    const failure = applyEffectBatches(batches, managedValues)
+    if (failure) {
+      return {
+        accepted: false,
+        reason: 'invalid-effect',
+        diagnostic: effectFailureDiagnostic(failure, batches[failure.batchIndex]!.field, current, edge?.id),
+      }
+    }
+    pendingChoice = edge
+    pathState = { path, phase: edge ? 'closed' : 'settling' }
+    refreshInteractiveState(timeMs)
+    return accepted()
+  }
+
   function triggerActionResult(actionId: string, ticket: MediaTicket, timeMs: number): FilmInteractionResult {
     if (!current || !pendingMedia || !ticketMatches(ticket)) return rejected('stale-media')
     if (!validTime(timeMs)) return rejected('invalid-time')
+    if (pathState && pathState.phase !== 'closed') return rejected('action-unavailable')
     const action = visitAction
     if (!action || action.id !== actionId) return rejected('action-unavailable')
     if (actionUsed) return rejected('action-used')

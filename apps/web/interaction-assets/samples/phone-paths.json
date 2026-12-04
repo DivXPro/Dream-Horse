@@ -1,0 +1,95 @@
+{
+  "schemaVersion": 3,
+  "entry": { "flowId": "call", "nodeId": "incoming" },
+  "variables": [
+    { "id": "answeredCall", "name": "接听过", "type": "boolean", "initial": false },
+    { "id": "agrees", "name": "已回应", "type": "boolean", "initial": false },
+    { "id": "trust", "name": "分数", "type": "integer", "initial": 0 }
+  ],
+  "flows": [
+    {
+      "id": "call",
+      "name": "来电预演",
+      "variables": [],
+      "nodes": [
+        {
+          "id": "incoming",
+          "name": "来电",
+          "media": { "kind": "video", "ref": "call-clip" },
+          "choiceWindow": { "openAtMs": 600, "closeAtMs": 4800 },
+          "interactionTemplate": "path-choice",
+          "interactionPlugin": {
+            "id": "incoming-call-3d",
+            "version": "1.2.0",
+            "config": { "callerName": "林遥", "avatarText": "遥" },
+            "pathBindings": {
+              "answer": {
+                "label": "接听",
+                "audioRef": "call-dialogue",
+                "onSelectEffects": [{ "variableId": "answeredCall", "operation": "set", "value": true }],
+                "responses": [
+                  { "id": "reply-a", "label": "回应 A" },
+                  { "id": "reply-b", "label": "回应 B" }
+                ]
+              },
+              "answer/reply-a": {
+                "label": "回应 A",
+                "edgeId": "to-reply-a",
+                "audioRef": "reply-a",
+                "onSelectEffects": [
+                  { "variableId": "agrees", "operation": "set", "value": true },
+                  { "variableId": "trust", "operation": "add", "value": 1 }
+                ]
+              },
+              "answer/reply-b": {
+                "label": "回应 B",
+                "edgeId": "to-reply-b",
+                "audioRef": "reply-b",
+                "onSelectEffects": [{ "variableId": "trust", "operation": "add", "value": -1 }]
+              },
+              "decline": { "label": "拒接", "edgeId": "decline-call" }
+            }
+          }
+        },
+        { "id": "after-a", "name": "回应 A 后", "ending": "你选择了回应 A。" },
+        { "id": "after-b", "name": "回应 B 后", "ending": "你选择了回应 B。" },
+        { "id": "declined", "name": "拒接后", "ending": "你挂断了电话。" },
+        { "id": "missed", "name": "未接后", "ending": "你继续往前走。" }
+      ],
+      "edges": [
+        {
+          "id": "to-reply-a",
+          "from": { "flowId": "call", "nodeId": "incoming" },
+          "to": { "flowId": "call", "nodeId": "after-a" },
+          "kind": "choice",
+          "label": "回应 A",
+          "order": 0
+        },
+        {
+          "id": "to-reply-b",
+          "from": { "flowId": "call", "nodeId": "incoming" },
+          "to": { "flowId": "call", "nodeId": "after-b" },
+          "kind": "choice",
+          "label": "回应 B",
+          "order": 1
+        },
+        {
+          "id": "decline-call",
+          "from": { "flowId": "call", "nodeId": "incoming" },
+          "to": { "flowId": "call", "nodeId": "declined" },
+          "kind": "choice",
+          "label": "拒接",
+          "order": 2
+        },
+        {
+          "id": "miss-call",
+          "from": { "flowId": "call", "nodeId": "incoming" },
+          "to": { "flowId": "call", "nodeId": "missed" },
+          "kind": "continue",
+          "label": "默认继续",
+          "order": 3
+        }
+      ]
+    }
+  ]
+}

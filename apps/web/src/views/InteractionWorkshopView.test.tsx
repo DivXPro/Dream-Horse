@@ -88,7 +88,7 @@ describe('InteractionWorkshopView', () => {
     const user = userEvent.setup()
     const { rerender, container } = render(<InteractionWorkshopView onOpen={onOpen} onBack={onBack} />)
 
-    await user.click(await screen.findByRole('button', { name: /3D 来电/ }))
+    await user.click(await screen.findByRole('button', { name: /3D 来电.*1\.1\.0/ }))
     expect(onOpen).toHaveBeenCalledExactlyOnceWith(ref)
     expect(screen.queryByText('1.0.0')).toBeNull()
     expect(fetch).toHaveBeenCalledTimes(1)

@@ -1,9 +1,10 @@
 import type { MediaResolver } from './interaction.js'
-import type { FilmChallengeIntent, FilmInteractionIntent, FilmInteractionResult, MediaTicket } from './runtime.js'
+import type { FilmChallengeIntent, FilmInteractionIntent, FilmInteractionResult, FilmPathIntent, MediaTicket } from './runtime.js'
 
 export type {
   InteractionActionView,
   InteractionChallengeView,
+  InteractionChoiceIntent,
   InteractionChoiceFrame,
   InteractionFollowUpView,
   InteractionFrame,
@@ -28,6 +29,7 @@ export type VideoVisitOptions = {
   onChoose(edgeId: string, ticket: MediaTicket, timeMs: number): boolean | FilmInteractionResult
   onAction?(actionId: string, ticket: MediaTicket, timeMs: number): FilmInteractionResult
   onChallenge?(intent: FilmChallengeIntent, ticket: MediaTicket, timeMs: number): FilmInteractionResult
+  onSelectPath?(intent: FilmPathIntent, ticket: MediaTicket, timeMs: number): FilmInteractionResult
   onEnded(ticket: MediaTicket): void
   onStatus(status: VideoVisitStatus): void
 }
@@ -164,6 +166,9 @@ export function bindVideoVisit(video: HTMLVideoElement, options: VideoVisitOptio
         ?? { accepted: false, reason: 'action-unavailable' }
     }
     if (intent.type === 'respond') return { accepted: false, reason: 'choice-unavailable' }
+    if (intent.type === 'select-path') {
+      return options.onSelectPath?.(intent, options.ticket, timeMs) ?? { accepted: false, reason: 'choice-unavailable' }
+    }
     if ('challengeId' in intent) {
       return options.onChallenge?.(intent, options.ticket, timeMs)
         ?? { accepted: false, reason: 'challenge-unavailable' }

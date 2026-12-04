@@ -21,5 +21,6 @@ export type {
   InteractionParameterUiSchema,
   InteractionParameterValue,
   InteractionParameterWidget,
+  InteractionPathDefinition,
 } from './plugin-authoring.js'
 export type { PluginIssue } from './plugin-host.js'

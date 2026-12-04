@@ -130,6 +130,20 @@ test('stages a draw plugin with its supported number of outcomes', (context) => 
   assert.match(invalid.stderr, /maxDrawOutcomes/)
 })
 
+test('preserves interaction path groups for path-choice components', (context) => {
+  const { directory, input, run } = fixture(context)
+  const interactionPaths = [
+    { path: 'answer', label: '接听', kind: 'group' },
+    { path: 'decline', label: '拒接' },
+  ]
+  Object.assign(input.plugins[0].authoring, { templates: ['path-choice'], interactionPaths })
+  delete input.plugins[0].authoring.choiceSlots
+
+  const result = run('paths')
+  assert.equal(result.status, 0, result.stderr)
+  assert.deepEqual(jsonFrom(join(directory, 'paths/catalog.json')).plugins[0].authoring.interactionPaths, interactionPaths)
+})
+
 test('includes the configured guide in the immutable release', (context) => {
   const { directory, input, root, run } = fixture(context)
   const guide = '# 组件用法\n\n完成选择后继续。\n'

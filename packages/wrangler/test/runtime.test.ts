@@ -1,13 +1,14 @@
 import { describe, expect, it } from 'vitest'
 import { createFilmPlayer, validateFilmRelease } from '../src/index.js'
-import type { FilmEdge, FilmManifestV1, FilmManifestV2, FilmNode, FilmPlayer, FilmRule } from '../src/index.js'
+import type { FilmEdge, FilmManifestV1, FilmManifestV2, FilmManifestV3, FilmNode, FilmPlayer, FilmRule } from '../src/index.js'
 
 const ref = (nodeId: string, flowId = 'lobby') => ({ flowId, nodeId })
-const node = (id: string, fields: Partial<FilmNode> = {}): FilmNode => ({ id, name: id, ...fields })
+type V1Node = FilmManifestV1['flows'][number]['nodes'][number]
+const node = (id: string, fields: Partial<V1Node> = {}): V1Node => ({ id, name: id, ...fields })
 type V1Edge = FilmManifestV1['flows'][number]['edges'][number]
 const edge = (id: string, from: string, to: string, fields: Partial<V1Edge> = {}): V1Edge =>
   ({ id, from: ref(from), to: ref(to), kind: 'continue', label: id, order: 0, ...fields })
-const manifest = (nodes: FilmNode[], edges: V1Edge[] = []): FilmManifestV1 => ({
+const manifest = (nodes: V1Node[], edges: V1Edge[] = []): FilmManifestV1 => ({
   schemaVersion: 1,
   entry: ref(nodes[0]!.id),
   variables: [{ id: 'hasKey', name: 'Has key', type: 'boolean', initial: false }],
@@ -68,6 +69,116 @@ function callFilm(): FilmManifestV2 {
   })
   return film
 }
+
+function pathFilm(): FilmManifestV3 {
+  const film: FilmManifestV3 = {
+    ...manifest([
+      node('intro', { media: { kind: 'video', ref: 'clip' }, choiceWindow: { openAtMs: 100, closeAtMs: 500 } }),
+      node('parking', { ending: 'Parking' }),
+      node('stay', { ending: 'Stay' }),
+    ], [
+      edge('parking', 'intro', 'parking', { kind: 'choice', rule: hasKey, effects: [add('points', 10)] }),
+      edge('stay', 'intro', 'stay', { kind: 'choice' }),
+      edge('decline', 'intro', 'stay', { kind: 'choice' }),
+      edge('default', 'intro', 'stay'),
+    ]),
+    schemaVersion: 3,
+  }
+  const intro = film.flows[0]!.nodes[0]!
+  intro.interactionTemplate = 'path-choice'
+  intro.interactionPlugin = {
+    id: 'call', version: '1.2.0', config: {},
+    pathBindings: {
+      answer: {
+        label: 'Answer',
+        onSelectEffects: [getKey, add('points', 1)],
+        responses: [{ id: 'parking', label: 'Parking' }, { id: 'stay', label: 'Stay' }],
+      },
+      'answer/parking': { edgeId: 'parking', onSelectEffects: [add('points', 2)] },
+      'answer/stay': { edgeId: 'stay' },
+      decline: { edgeId: 'decline' },
+    },
+  }
+  film.variables.push({ id: 'points', name: 'Points', type: 'integer', initial: 0 })
+  return film
+}
+
+describe('V3 component paths', () => {
+  it('settles the internal selection once and locks only the leaf edge until the clip ends', () => {
+    const film = pathFilm()
+    expect(validateFilmRelease(film)).toEqual([])
+    const player = createFilmPlayer(film)
+    const ticket = player.view().pendingMedia!
+    player.updateMediaTime(ticket, 150)
+    expect(player.view().pathOptions?.map(({ path }) => path)).toEqual(['answer', 'decline'])
+    expect(player.chooseMedia('decline', ticket, 150)).toBe(false)
+    expect(player.dispatch({ type: 'select-path', path: 'answer/parking' }, ticket, 150).accepted).toBe(false)
+    expect(player.dispatch({ type: 'select-path', path: 'answer' }, ticket, 150)).toEqual({ accepted: true })
+    expect(player.view()).toMatchObject({ globalValues: { hasKey: true, points: 1 }, pendingChoice: undefined })
+    expect(player.completeMedia(ticket)).toBe(false)
+    expect(player.dispatch({ type: 'select-path', path: 'answer/parking' }, ticket, 150).accepted).toBe(false)
+    expect(player.openInteractionPaths(ticket)).toBe(true)
+    const restored = createFilmPlayer(film, { checkpoint: JSON.parse(JSON.stringify(player.checkpoint())) })
+    const nextTicket = restored.view().pendingMedia!
+    expect(restored.view().pathOptions?.map(({ path }) => path)).toEqual(['answer/parking', 'answer/stay'])
+    expect(restored.dispatch({ type: 'select-path', path: 'decline' }, nextTicket, 150).accepted).toBe(false)
+    expect(restored.dispatch({ type: 'select-path', path: 'answer/parking' }, nextTicket, 600)).toEqual({ accepted: true })
+    expect(restored.dispatch({ type: 'select-path', path: 'answer/parking' }, nextTicket, 600).accepted).toBe(false)
+    expect(restored.view()).toMatchObject({ pendingChoice: { id: 'parking' }, globalValues: { points: 3 } })
+    const locked = createFilmPlayer(film, { checkpoint: restored.checkpoint() })
+    expect(locked.completeMedia(locked.view().pendingMedia!)).toBe(true)
+    expect(locked.view()).toMatchObject({ ending: 'Parking', globalValues: { points: 13 } })
+  })
+
+  it('continues on the fallback when an opened group is dismissed', () => {
+    const player = createFilmPlayer(pathFilm())
+    const ticket = player.view().pendingMedia!
+    expect(player.dispatch({ type: 'select-path', path: 'answer' }, ticket, 150).accepted).toBe(true)
+    expect(player.skipInteractionPaths(ticket)).toBe(true)
+    expect(player.completeMedia(ticket)).toBe(true)
+    expect(player.view()).toMatchObject({ ending: 'Stay', globalValues: { points: 1 } })
+    expect(player.view().trail.at(-1)?.edgeId).toBe('default')
+  })
+
+  it('reads dynamic response labels from the project binding instead of the child binding', () => {
+    const film = pathFilm()
+    const bindings = film.flows[0]!.nodes[0]!.interactionPlugin!.pathBindings!
+    bindings.answer!.responses![0]!.label = 'Drive to the garage'
+    bindings['answer/parking']!.label = 'Stale child label'
+    expect(validateFilmRelease(film)).toEqual([])
+    const player = createFilmPlayer(film)
+    const ticket = player.view().pendingMedia!
+    player.dispatch({ type: 'select-path', path: 'answer' }, ticket, 150)
+    player.openInteractionPaths(ticket)
+    expect(player.view().pathOptions).toEqual([
+      { path: 'answer/parking', label: 'Drive to the garage', edgeId: 'parking' },
+      { path: 'answer/stay', label: 'Stay', edgeId: 'stay' },
+    ])
+  })
+
+  it('rejects non-leaf, duplicate and missing edge bindings at release', () => {
+    const film = pathFilm()
+    const paths = film.flows[0]!.nodes[0]!.interactionPlugin!.pathBindings!
+    paths.answer!.edgeId = 'stay'
+    paths['answer/stay']!.edgeId = 'parking'
+    paths.decline!.edgeId = 'unknown'
+    expect(validateFilmRelease(film)).toEqual(expect.arrayContaining(
+      ['answer', 'answer/stay', 'decline'].map((path) => ({
+        code: 'invalidPathBinding', path: ['flows', 0, 'nodes', 0, 'interactionPlugin', 'pathBindings', path, 'edgeId'],
+      })),
+    ))
+  })
+
+  it('requires a binding for every declared response', () => {
+    const film = pathFilm()
+    const paths = film.flows[0]!.nodes[0]!.interactionPlugin!.pathBindings!
+    delete paths['answer/stay']
+    expect(validateFilmRelease(film)).toContainEqual({
+      code: 'invalidPathBinding',
+      path: ['flows', 0, 'nodes', 0, 'interactionPlugin', 'pathBindings', 'answer/stay'],
+    })
+  })
+})
 
 describe('V2 result settlement', () => {
   it('settles main choice and response immediately and restores the pending result across flows', () => {

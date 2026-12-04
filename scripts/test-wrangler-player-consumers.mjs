@@ -29,9 +29,11 @@ const incomingPath = '/incoming-call/1.0.0/plugin.mjs'
 const nextIncomingPath = '/incoming-call/1.0.1/plugin.mjs'
 const handsetPath = '/incoming-call-3d/1.0.0/phone.mjs'
 const workshopHandsetPath = '/incoming-call-3d/1.1.0/phone.mjs'
+const pathHandsetPath = '/incoming-call-3d/1.2.0/phone.mjs'
 const sourcePath = '/api/interaction-plugins/incoming-call-blob/1.0.0/source'
 const workshopSourcePath = '/api/interaction-plugins/incoming-call-3d/1.1.0/source'
-const sourcePaths = new Set([sourcePath, workshopSourcePath])
+const pathHandsetSourcePath = '/api/interaction-plugins/incoming-call-3d/1.2.0/source'
+const sourcePaths = new Set([sourcePath, workshopSourcePath, pathHandsetSourcePath])
 const corepack = process.platform === 'win32' ? 'corepack.cmd' : 'corepack'
 const rootManifest = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'))
 const packageManager = rootManifest.packageManager
@@ -98,9 +100,10 @@ function pluginFiles() {
   const incoming = readFileSync(join(packages, 'wrangler-plugin-incoming-call', 'dist', 'plugin.mjs'))
   const handset = readFileSync(join(packages, 'wrangler-plugin-incoming-call-3d', 'dist', 'phone.mjs'))
   const workshopHandset = readFileSync(join(packages, 'wrangler-plugin-incoming-call-3d', 'dist', 'phone-v1.1.mjs'))
-  const workshopEntry = JSON.parse(readFileSync(join(workshopAssets, 'catalog.json'), 'utf8')).plugins
-    .find(({ id, version }) => id === 'incoming-call-3d' && version === '1.1.0')
-  if (!workshopEntry) throw new Error('The 3D workshop component is missing from the plugin source catalog.')
+  const pathHandset = readFileSync(join(packages, 'wrangler-plugin-incoming-call-3d', 'dist', 'phone-v1.2.mjs'))
+  const workshopEntries = JSON.parse(readFileSync(join(workshopAssets, 'catalog.json'), 'utf8')).plugins
+    .filter(({ id, authoring }) => id === 'incoming-call-3d' && authoring)
+  if (workshopEntries.length < 2) throw new Error('The 3D workshop components are missing from the plugin source catalog.')
   const gsap = readFileSync(join(packages, 'wrangler-plugin-runtimes', 'dist', 'gsap.mjs'))
   const three = readFileSync(join(packages, 'wrangler-plugin-runtimes', 'dist', 'three.mjs'))
   const next = Buffer.concat([incoming, Buffer.from('\nexport const release = "1.0.1";\n')])
@@ -115,13 +118,14 @@ function pluginFiles() {
       { id: 'incoming-call', version: '1.0.1', moduleUrl: `.${nextIncomingPath}`, requires: ['gsap'] },
       { id: 'incoming-call-blob', version: '1.0.0', sourceUrl: sourcePath, requires: ['gsap'] },
       { id: 'incoming-call-3d', version: '1.0.0', moduleUrl: `.${handsetPath}`, requires: ['three'] },
-      workshopEntry,
+      ...workshopEntries,
     ],
   }
   evidence('incoming-call 1.0.0', incoming)
   evidence('incoming-call 1.0.1 (release fixture)', next)
   evidence('incoming-call-3d 1.0.0', handset)
   evidence('incoming-call-3d 1.1.0', workshopHandset)
+  evidence('incoming-call-3d 1.2.0', pathHandset)
   evidence('GSAP 3.15.1', gsap)
   evidence('Three.js 0.185.1', three)
   return new Map([
@@ -130,13 +134,14 @@ function pluginFiles() {
     [nextIncomingPath, next],
     [sourcePath, incoming],
     [workshopSourcePath, workshopHandset],
+    [pathHandsetSourcePath, pathHandset],
     [runtimePath, gsap],
     [handsetPath, handset],
     [workshopHandsetPath, workshopHandset],
+    [pathHandsetPath, pathHandset],
     [threePath, three],
-    ...['phone.json', 'phone.webm'].map((name) => [`/samples/${name}`, readFileSync(join(workshopAssets, 'samples', name))]),
-    ['/samples/interaction-thumbnails/incoming-call-3d.webp',
-      readFileSync(join(workshopAssets, 'samples/interaction-thumbnails/incoming-call-3d.webp'))],
+    ...['phone.json', 'phone-paths.json', 'phone.webm', 'interaction-thumbnails/incoming-call-3d.webp'].map((name) =>
+      [`/samples/${name}`, readFileSync(join(workshopAssets, 'samples', name))]),
     ...['call-dialogue.mp3', 'call-reply-parking.mp3', 'call-reply-wait.mp3']
       .map((name) => [`/samples/${name}`, readFileSync(join(fixture, 'public', name))]),
   ])
@@ -265,7 +270,7 @@ try {
     await run(process.execPath, [
       'scripts/with-temp-dir.mjs', '@playwright/test', 'test', '-c', 'playwright.app.config.ts',
       'apps/web/e2e/interactive-film-game.spec.ts', 'apps/web/e2e/interaction-workshop.spec.ts',
-      '-g', 'loads the GitHub incoming-call plugin|authors a follow-up template|previews independent component code',
+      '-g', 'loads the GitHub incoming-call plugin|authors a follow-up template|authors component paths|previews independent component code',
       '--reporter=list', '--output', join(workspace, 'authoring-results'),
     ], {
       env: {

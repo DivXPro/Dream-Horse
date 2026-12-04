@@ -131,6 +131,7 @@ const challengeV2Schema = z.discriminatedUnion('kind', [unlockChallengeV2Schema,
   .superRefine(checkChallenge)
 const choiceStyleSchema = z.enum(['list', 'subtitle', 'cards'])
 const interactionTemplateSchema = z.enum(['choice', 'choice-with-follow-up', 'action', 'unlock', 'draw'])
+const interactionTemplateV3Schema = z.enum([...interactionTemplateSchema.options, 'path-choice'])
 const followUpOptionV1Schema = z.object({
   id: idSchema,
   label: z.string().trim().min(1),
@@ -201,6 +202,38 @@ const filmPluginRefV1Schema = z.object({
 const filmPluginRefV2Schema = filmPluginRefV1Schema.extend({
   slotBindings: z.record(idSchema, idSchema).optional(),
 }).strict()
+const pathResponseSchema = z.object({
+  id: idSchema.regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/),
+  label: z.string().trim().min(1),
+}).strict()
+const pathBindingSchema = z.object({
+  label: z.string().trim().min(1).optional(),
+  edgeId: idSchema.optional(),
+  onSelectEffects: z.array(effectSchema).optional(),
+  audioRef: idSchema.optional(),
+  responses: z.array(pathResponseSchema).max(4).optional(),
+}).strict().superRefine(({ responses }, context) => {
+  if (responses && new Set(responses.map(({ id }) => id)).size !== responses.length) {
+    context.addIssue({
+      code: z.ZodIssueCode.custom,
+      message: 'Response IDs must be distinct',
+      path: ['responses'],
+    })
+  }
+})
+
+export function isInteractionPath(path: string): boolean {
+  return path.length <= 255 && /^[a-z0-9]+(?:-[a-z0-9]+)*(?:\/[a-z0-9]+(?:-[a-z0-9]+)*)*$/.test(path)
+}
+
+export function interactionPathParent(path: string): string | undefined {
+  const separator = path.lastIndexOf('/')
+  return separator < 0 ? undefined : path.slice(0, separator)
+}
+
+const filmPluginRefV3Schema = filmPluginRefV2Schema.extend({
+  pathBindings: z.record(z.string().refine(isInteractionPath), pathBindingSchema).optional(),
+}).strict()
 
 const nodeV1Schema = z.object({
   id: idSchema,
@@ -219,6 +252,10 @@ const nodeV1Schema = z.object({
 const nodeV2Schema = nodeV1Schema.extend({
   challenge: challengeV2Schema.optional(),
   interactionPlugin: filmPluginRefV2Schema.optional(),
+}).strict()
+const nodeV3Schema = nodeV2Schema.extend({
+  interactionTemplate: interactionTemplateV3Schema.optional(),
+  interactionPlugin: filmPluginRefV3Schema.optional(),
 }).strict()
 const edgeV1Schema = z.object({
   id: idSchema,
@@ -250,6 +287,7 @@ const flowV2Schema = z.object({
   nodes: z.array(nodeV2Schema),
   edges: z.array(edgeV2Schema),
 }).strict()
+const flowV3Schema = flowV2Schema.extend({ nodes: z.array(nodeV3Schema) }).strict()
 
 export const FilmManifestV1Schema = z.object({
   schemaVersion: z.literal(1),
@@ -263,10 +301,15 @@ export const FilmManifestV2Schema = z.object({
   variables: z.array(variableV2Schema),
   flows: z.array(flowV2Schema),
 }).strict()
+export const FilmManifestV3Schema = FilmManifestV2Schema.extend({
+  schemaVersion: z.literal(3),
+  flows: z.array(flowV3Schema),
+}).strict()
 
 export type FilmManifestV1 = z.infer<typeof FilmManifestV1Schema>
 export type FilmManifestV2 = z.infer<typeof FilmManifestV2Schema>
-export type FilmManifest = FilmManifestV1 | FilmManifestV2
+export type FilmManifestV3 = z.infer<typeof FilmManifestV3Schema>
+export type FilmManifest = FilmManifestV1 | FilmManifestV2 | FilmManifestV3
 export type NodeRef = z.infer<typeof nodeRefSchema>
 export type FilmVariable = z.infer<typeof variableSchema>
 export type FilmCheck = z.infer<typeof checkSchema>
@@ -279,28 +322,31 @@ export type FilmUnlockChallenge = z.infer<typeof unlockChallengeV2Schema>
 export type FilmDrawOutcome = z.infer<typeof drawOutcomeV2Schema>
 export type FilmDrawChallenge = z.infer<typeof drawChallengeV2Schema>
 export type FilmChallenge = z.infer<typeof challengeV2Schema>
-export type FilmInteractionTemplate = z.infer<typeof interactionTemplateSchema>
+export type FilmInteractionTemplate = z.infer<typeof interactionTemplateV3Schema>
 export type FilmFollowUp = z.infer<typeof followUpV2Schema>
 export type FilmFollowUpOption = z.infer<typeof followUpOptionV2Schema>
-export type FilmPluginRef = z.infer<typeof filmPluginRefV2Schema>
-export type FilmNode = z.infer<typeof nodeV2Schema>
+export type FilmPathBinding = z.infer<typeof pathBindingSchema>
+export type FilmPluginRef = z.infer<typeof filmPluginRefV3Schema>
+export type FilmNode = z.infer<typeof nodeV3Schema>
 export type FilmEdge = z.infer<typeof edgeV2Schema>
-export type FilmFlow = z.infer<typeof flowV2Schema>
+export type FilmFlow = z.infer<typeof flowV3Schema>
 
 export type FilmReleaseIssue = {
   code: 'missingEntry' | 'duplicateId' | 'invalidEdgeRef' | 'missingMediaRef'
     | 'invalidChoiceWindow' | 'invalidFallbackCount' | 'invalidAction' | 'unknownVariable'
     | 'invalidChallenge' | 'invalidInteractionPlugin' | 'invalidInteractionTemplate' | 'invalidFollowUp'
-    | 'invalidEffect' | 'invalidSlotBinding' | 'invalidResultReference'
+    | 'invalidEffect' | 'invalidSlotBinding' | 'invalidPathBinding' | 'invalidResultReference'
   path: readonly (string | number)[]
 }
 
 export function parseFilmManifest(input: { schemaVersion: 1 }): FilmManifestV1
 export function parseFilmManifest(input: { schemaVersion: 2 }): FilmManifestV2
+export function parseFilmManifest(input: { schemaVersion: 3 }): FilmManifestV3
 export function parseFilmManifest(input: unknown): FilmManifest
 export function parseFilmManifest(input: unknown): FilmManifest {
-  if (input && typeof input === 'object' && 'schemaVersion' in input && input.schemaVersion === 2) {
-    return FilmManifestV2Schema.parse(input)
+  if (input && typeof input === 'object' && 'schemaVersion' in input) {
+    if (input.schemaVersion === 3) return FilmManifestV3Schema.parse(input)
+    if (input.schemaVersion === 2) return FilmManifestV2Schema.parse(input)
   }
   return FilmManifestV1Schema.parse(input)
 }
@@ -329,6 +375,7 @@ export function inferFilmInteractionTemplate(node: FilmNode, flow: FilmFlow): Fi
   if (!node.media || node.ending !== undefined) return undefined
   if (node.challenge) return node.challenge.kind
   if (!node.choiceWindow) return node.action ? 'action' : undefined
+  if (node.interactionPlugin?.pathBindings) return 'path-choice'
   const hasFollowUp = flow.edges.some(({ kind, from, followUp }) =>
     kind === 'choice' && from.flowId === flow.id && from.nodeId === node.id && followUp !== undefined)
   return hasFollowUp ? 'choice-with-follow-up' : 'choice'
@@ -487,6 +534,55 @@ export function validateFilmRelease(manifest: FilmManifest): readonly FilmReleas
         add('invalidInteractionTemplate', [...nodePath, 'interactionTemplate'])
       }
       checkEffects(node.effects, [...nodePath, 'effects'], localVariables, flow.id)
+      const pathBindings = node.interactionPlugin?.pathBindings
+      if (pathBindings) {
+        const bindingsPath = [...nodePath, 'interactionPlugin', 'pathBindings']
+        const entries = Object.entries(pathBindings)
+        const parents = new Set<string>()
+        for (const [key, binding] of entries) {
+          const parent = interactionPathParent(key)
+          if (parent !== undefined) parents.add(parent)
+          if (binding.responses !== undefined) parents.add(key)
+        }
+        const usedEdges = new Set<string>()
+        if (!entries.length || node.interactionPlugin?.slotBindings || inferFilmInteractionTemplate(node, flow) !== 'path-choice') {
+          add('invalidPathBinding', bindingsPath)
+        }
+        for (const [key, binding] of entries) {
+          const bindingPath = [...bindingsPath, key]
+          const parent = interactionPathParent(key)
+          if (parent !== undefined && !Object.hasOwn(pathBindings, parent)) add('invalidPathBinding', bindingPath)
+          if (binding.responses !== undefined) {
+            if (binding.responses.length === 0) add('invalidPathBinding', [...bindingPath, 'responses'])
+            const responseIds = new Set(binding.responses.map(({ id }) => id))
+            if (responseIds.size !== binding.responses.length) add('invalidPathBinding', [...bindingPath, 'responses'])
+            for (const [childKey] of entries) {
+              if (interactionPathParent(childKey) === key && !responseIds.has(childKey.slice(key.length + 1))) {
+                add('invalidPathBinding', [...bindingsPath, childKey])
+              }
+            }
+            for (const response of binding.responses) {
+              if (!Object.hasOwn(pathBindings, `${key}/${response.id}`)) {
+                add('invalidPathBinding', [...bindingsPath, `${key}/${response.id}`])
+              }
+            }
+          }
+          const edge = binding.edgeId && edgesById.get(binding.edgeId)
+          if (parents.has(key)) {
+            if (binding.edgeId !== undefined) add('invalidPathBinding', [...bindingPath, 'edgeId'])
+            if (binding.responses === undefined
+              && !entries.some(([childKey]) => interactionPathParent(childKey) === key)) {
+              add('invalidPathBinding', [...bindingPath, 'responses'])
+            }
+          } else if (!edge || edge.kind !== 'choice' || edge.followUp || edge.from.nodeId !== node.id
+            || edge.from.flowId !== flow.id || usedEdges.has(edge.id)) {
+            add('invalidPathBinding', [...bindingPath, 'edgeId'])
+          } else {
+            usedEdges.add(edge.id)
+          }
+          checkEffects(binding.onSelectEffects, [...bindingPath, 'onSelectEffects'], localVariables, flow.id)
+        }
+      }
       if (node.interactionPlugin?.slotBindings) {
         const bindings = Object.entries(node.interactionPlugin.slotBindings)
         const usedEdges = new Set<string>()

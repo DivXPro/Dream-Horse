@@ -107,6 +107,8 @@ export function createStage(document: Document, labels: FilmPlayerLabels & Chall
       options: interactiveMedia ? state.film?.options.map(({ id, label }) => ({ edgeId: id, label })) ?? [] : [],
       actions: interactiveMedia ? state.film?.actions.map(({ id, label }) => ({ actionId: id, label })) ?? [] : [],
       ...(state.followUp && { followUp: state.followUp }),
+      ...((interactiveMedia || state.settling) && state.pathChoices && { pathOptions: state.pathChoices }),
+      ...(state.film?.interactionPath && { interactionPath: state.film.interactionPath }),
       ...(interactiveMedia && state.film?.challenge && { challenge: state.film.challenge }),
       mediaTimeMs: video ? video.currentTime * 1000 : state.mediaTimeMs,
       paused: state.paused, viewport, reducedMotion,
@@ -127,10 +129,11 @@ export function createStage(document: Document, labels: FilmPlayerLabels & Chall
     const options = film?.options ?? []
     const availableActions = film?.actions ?? []
     const followUp = state.followUp
+    const paths = state.pathChoices
     const challenge = film?.challenge
     const defaultVisible = followUp ? !usePlugin || !pluginShowsFollowUp
-      : !state.settling && !usePlugin && showDefault
-        && Boolean(options.length || availableActions.length || challenge)
+      : !usePlugin && (state.settling ? Boolean(paths?.length) : showDefault
+        && Boolean(options.length || paths?.length || availableActions.length || challenge))
     const selectedText = film?.pendingChoice ? labels.selectedChoice(film.pendingChoice.label) : undefined
     root.setAttribute('aria-label', node?.name ?? 'Film')
     plugin.hidden = !usePlugin
@@ -146,7 +149,7 @@ export function createStage(document: Document, labels: FilmPlayerLabels & Chall
 
     const token = film?.visitToken
     const controlKey = JSON.stringify([
-      defaultVisible, postClip, node?.prompt, node?.choiceStyle, options, availableActions, followUp, challenge,
+      defaultVisible, postClip, node?.prompt, node?.choiceStyle, options, paths, availableActions, followUp, challenge,
     ])
     if (previousControls === controlKey && previousToken?.runId === token?.runId && previousToken?.visit === token?.visit) return
     previousToken = token
@@ -158,9 +161,9 @@ export function createStage(document: Document, labels: FilmPlayerLabels & Chall
       return
     }
     setText(prompt, followUp ? followUp.prompt : node?.prompt)
-    const visibleOptions = followUp?.options ?? options
+    const visibleOptions = followUp?.options ?? paths?.map(({ path, label }) => ({ id: path, label })) ?? options
     choices.hidden = visibleOptions.length === 0
-    actions.hidden = Boolean(followUp) || availableActions.length === 0
+    actions.hidden = Boolean(followUp || state.settling) || availableActions.length === 0
     choices.setAttribute('aria-label', followUp ? labels.followUpChoices ?? labels.choices
       : postClip ? labels.postClipChoices ?? labels.choices : labels.choices)
     choices.dataset.choiceStyle = node?.choiceStyle ?? 'list'
@@ -169,7 +172,10 @@ export function createStage(document: Document, labels: FilmPlayerLabels & Chall
       button.type = 'button'
       button.dataset.edgeId = id
       button.textContent = label.trim() || labels.unnamedChoice(index + 1)
-      button.onclick = () => { dispatch(followUp ? { type: 'respond', optionId: id } : { type: 'choose', edgeId: id }) }
+      button.onclick = () => {
+        dispatch(followUp ? { type: 'respond', optionId: id }
+          : paths ? { type: 'select-path', path: id } : { type: 'choose', edgeId: id })
+      }
       choices.append(button)
     })
     for (const { id, label } of availableActions) {

@@ -46,6 +46,8 @@ export type {
   InteractiveNode,
   InteractiveNodePatch,
   InteractivePluginRef,
+  InteractivePathBinding,
+  InteractivePathResponse,
   InteractivePluginValue,
   InteractiveProject,
   InteractiveResultRef,

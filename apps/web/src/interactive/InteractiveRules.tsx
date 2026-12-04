@@ -850,6 +850,9 @@ function collectReferences(
     const resultRoutes = interactiveResultRoutes(flow, labels)
     for (const node of flow.nodes) {
       const usages = usagesFor(node)
+      for (const [path, binding] of Object.entries(node.interactionPlugin?.pathBindings ?? {})) {
+        if (hasEffect(binding.onSelectEffects)) usages.push(`${binding.label ?? path} · ${copy.effectUsage}`)
+      }
       if (node.action) {
         const actionUsages = usagesFor(node.action)
         if (actionUsages.length > 0) usages.push(`${copy.action} ${node.action.label} · ${actionUsages.join(' / ')}`)

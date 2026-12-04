@@ -14,6 +14,7 @@ const modules = [
   ['incoming-call/1.0.0/plugin.mjs', 'wrangler-plugin-incoming-call/dist/plugin.mjs'],
   ['incoming-call-3d/1.0.0/phone.mjs', 'wrangler-plugin-incoming-call-3d/dist/phone.mjs'],
   ['incoming-call-3d/1.1.0/phone.mjs', 'wrangler-plugin-incoming-call-3d/dist/phone-v1.1.mjs'],
+  ['incoming-call-3d/1.2.0/phone.mjs', 'wrangler-plugin-incoming-call-3d/dist/phone-v1.2.mjs'],
   ['card-box/1.0.0/card-box.mjs', 'wrangler-plugin-card-box/dist/card-box.mjs'],
   ['card-box/1.1.0/card-box.mjs', 'wrangler-plugin-card-box/dist/card-box-v1.1.mjs'],
   ['runtimes/gsap/3.15.1/gsap.mjs', 'wrangler-plugin-runtimes/dist/gsap.mjs'],
@@ -39,8 +40,15 @@ export async function buildWranglerPlugins(output) {
       await mkdir(dirname(destination), { recursive: true })
       await copyFile(join(packages, source), destination)
     }
-    for (const name of ['call-dialogue.mp3', 'call-reply-parking.mp3', 'call-reply-wait.mp3']) {
-      await copyFile(join(sampleAudio, name), join(output, 'samples', name))
+    const samples = [
+      ['call-dialogue.mp3', 'call-dialogue.mp3'],
+      ['call-reply-parking.mp3', 'call-reply-parking.mp3'],
+      ['call-reply-wait.mp3', 'call-reply-wait.mp3'],
+      ['call-reply-parking.mp3', 'call-reply-a.mp3'],
+      ['call-reply-wait.mp3', 'call-reply-b.mp3'],
+    ]
+    for (const [source, name] of samples) {
+      await copyFile(join(sampleAudio, source), join(output, 'samples', name))
     }
   } catch (error) {
     await rm(output, { recursive: true, force: true })

@@ -56,13 +56,22 @@ export const checkpointV2Schema = checkpointV1Schema.extend({
   followUpSkipped: z.literal(true).optional(),
   diagnostic: diagnosticV2.optional(),
 }).strict()
+export const checkpointV3Schema = checkpointV2Schema.extend({
+  schemaVersion: z.literal(3),
+  interactionPath: z.object({
+    path: id,
+    phase: z.enum(['settling', 'waiting', 'closed']),
+  }).strict().optional(),
+}).strict()
 export type FilmPlayerCheckpointV1 = z.infer<typeof checkpointV1Schema>
 export type FilmPlayerCheckpointV2 = z.infer<typeof checkpointV2Schema>
-export type FilmPlayerCheckpoint = FilmPlayerCheckpointV1 | FilmPlayerCheckpointV2
+export type FilmPlayerCheckpointV3 = z.infer<typeof checkpointV3Schema>
+export type FilmPlayerCheckpoint = FilmPlayerCheckpointV1 | FilmPlayerCheckpointV2 | FilmPlayerCheckpointV3
 
 export function parseCheckpoint(input: unknown): FilmPlayerCheckpoint {
-  if (input && typeof input === 'object' && 'schemaVersion' in input && input.schemaVersion === 2) {
-    return checkpointV2Schema.parse(input)
+  if (input && typeof input === 'object' && 'schemaVersion' in input) {
+    if (input.schemaVersion === 3) return checkpointV3Schema.parse(input)
+    if (input.schemaVersion === 2) return checkpointV2Schema.parse(input)
   }
   return checkpointV1Schema.parse(input)
 }

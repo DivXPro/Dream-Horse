@@ -21,13 +21,26 @@ function authoringPath(accept: (type: string) => boolean) {
   })
 }
 
-const templates = z.array(z.enum(['choice', 'choice-with-follow-up', 'action', 'unlock', 'draw']))
+const templates = z.array(z.enum(['choice', 'choice-with-follow-up', 'path-choice', 'action', 'unlock', 'draw']))
   .nonempty().refine((items) => new Set(items).size === items.length)
 const choiceSlots = z.array(z.object({
   id: text,
   label: text,
   followUp: z.enum(['required', 'forbidden', 'allowed']).optional(),
 }).strict()).refine((slots) => new Set(slots.map((slot) => slot.id)).size === slots.length)
+
+type InteractionPathAuthoring = {
+  path: string
+  label: string
+  kind?: 'group' | undefined
+  children?: InteractionPathAuthoring[] | undefined
+}
+const interactionPathSchema: z.ZodType<InteractionPathAuthoring> = z.lazy(() => z.object({
+  path: text,
+  label: text,
+  kind: z.literal('group').optional(),
+  children: z.array(interactionPathSchema).nonempty().optional(),
+}).strict())
 
 const authoringSchema = z.object({
   schemaVersion: z.literal(1),
@@ -44,14 +57,19 @@ const authoringSchema = z.object({
   uiSchema: fields,
   defaultConfig: fields,
   choiceSlots: choiceSlots.optional(),
+  interactionPaths: z.array(interactionPathSchema).nonempty().optional(),
   preview: z.object({
     manifestUrl: authoringPath((type) => type.startsWith('application/json')),
     startAt: z.object({ flowId: text, nodeId: text }).strict(),
     media: z.record(text, authoringPath((type) => type.startsWith('audio/') || type.startsWith('video/'))),
   }).strict(),
-}).strict().refine(({ templates, maxDrawOutcomes }) => maxDrawOutcomes === undefined || templates.includes('draw'), {
-  path: ['maxDrawOutcomes'],
-})
+}).strict()
+  .refine(({ templates, maxDrawOutcomes }) => maxDrawOutcomes === undefined || templates.includes('draw'), {
+    path: ['maxDrawOutcomes'],
+  })
+  .refine(({ templates, interactionPaths }) => templates.includes('path-choice') === Boolean(interactionPaths), {
+    path: ['interactionPaths'],
+  })
 
 const requirementsSchema = z.object({ three: version.optional(), gsap: version.optional() }).strict()
 const pluginSchema = versionRefSchema.extend({

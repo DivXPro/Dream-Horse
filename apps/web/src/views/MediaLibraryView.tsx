@@ -2,9 +2,9 @@ import { useEffect, useState } from 'react'
 import { FolderSimple, Images, Plus, X } from '@phosphor-icons/react'
 import { ImagePreview, type ImagePreviewOrigin } from '@/components/ImagePreview.js'
 import { Button } from '@/components/ui/button'
+import { CatalogLoading } from '@/components/CatalogLoading'
 import { VideoThumbnail } from '@/components/VideoThumbnail'
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
-import { CatalogLoading } from '@/components/CatalogLoading'
 import { Input } from '@/components/ui/input'
 import { useTranslation } from '@/i18n'
 import { errorText } from '@/i18n/ui-error'
@@ -17,6 +17,32 @@ const gridClass = 'grid gap-x-4 gap-y-6 [grid-template-columns:repeat(auto-fit,m
 const cardClass = 'group min-w-0 rounded-xl text-left outline-none focus-visible:ring-2 focus-visible:ring-ring'
 const assetCoverClass = 'relative block aspect-[4/3] w-full overflow-hidden rounded-xl bg-muted'
 const directoryCoverClass = 'grid aspect-[4/3] w-full overflow-hidden rounded-xl bg-muted'
+
+function MediaCatalogLoading({ directories }: { directories: boolean }) {
+  const { t } = useTranslation()
+
+  return (
+    <CatalogLoading
+      label={t('media.library.loading')}
+      listLabel={t(directories ? 'media.library.directories' : 'media.library.allAssets')}
+      className={gridClass}
+    >
+      {['w-2/3', 'w-1/2', 'w-3/5', 'w-3/4'].map((titleWidth) => (
+        <div key={titleWidth} aria-hidden="true" className="min-w-0 motion-safe:animate-pulse">
+          <div className={cn(assetCoverClass, 'bg-gradient-to-br from-muted to-muted/50')} />
+          <div className="mt-2 flex h-5 items-center">
+            <span className={cn('h-3 rounded-full bg-foreground/10', titleWidth)} />
+          </div>
+          {directories && (
+            <div className="flex h-4 items-center">
+              <span className="h-2.5 w-16 rounded-full bg-foreground/6" />
+            </div>
+          )}
+        </div>
+      ))}
+    </CatalogLoading>
+  )
+}
 
 function MediaCover({ entry, className }: { entry: MediaEntry; className: string }) {
   const member = entry.members[0]
@@ -59,32 +85,6 @@ function MediaVideoPreview({ entry, trigger, onClose }: {
         />
       </DialogContent>
     </Dialog>
-  )
-}
-
-function MediaCatalogLoading({ directories }: { directories: boolean }) {
-  const { t } = useTranslation()
-
-  return (
-    <CatalogLoading
-      label={t('media.library.loading')}
-      listLabel={t(directories ? 'media.library.directories' : 'media.library.allAssets')}
-      className={gridClass}
-    >
-      {['w-2/3', 'w-1/2', 'w-3/5', 'w-3/4'].map((titleWidth) => (
-        <div key={titleWidth} aria-hidden="true" className="min-w-0 motion-safe:animate-pulse">
-          <div className={cn(assetCoverClass, 'bg-gradient-to-br from-muted to-muted/50')} />
-          <div className="mt-2 flex h-5 items-center">
-            <span className={cn('h-3 rounded-full bg-foreground/10', titleWidth)} />
-          </div>
-          {directories && (
-            <div className="flex h-4 items-center">
-              <span className="h-2.5 w-16 rounded-full bg-foreground/6" />
-            </div>
-          )}
-        </div>
-      ))}
-    </CatalogLoading>
   )
 }
 

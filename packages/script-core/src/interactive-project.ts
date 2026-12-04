@@ -30,7 +30,7 @@ export const InteractiveEffectSchema = z.object({
 })
 export type InteractiveEffect = z.infer<typeof InteractiveEffectSchema>
 
-export const InteractiveTemplateSchema = z.enum(['choice', 'choice-with-follow-up', 'action', 'unlock', 'draw'])
+export const InteractiveTemplateSchema = z.enum(['choice', 'choice-with-follow-up', 'path-choice', 'action', 'unlock', 'draw'])
 export type InteractiveTemplate = z.infer<typeof InteractiveTemplateSchema>
 
 export type InteractiveResultRef =
@@ -199,6 +199,25 @@ function isJsonValue(value: unknown, ancestors: Set<object>): boolean {
   return true
 }
 
+const interactivePathResponseSchema = z.object({
+  id: z.string().regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/),
+  label: z.string().trim().min(1),
+}).strict()
+export type InteractivePathResponse = z.infer<typeof interactivePathResponseSchema>
+
+const interactivePathBindingSchema = z.object({
+  label: z.string().trim().min(1).optional(),
+  edgeId: interactiveId.optional(),
+  onSelectEffects: z.array(InteractiveEffectSchema).optional(),
+  audioRef: interactiveId.optional(),
+  responses: z.array(interactivePathResponseSchema).max(4).optional(),
+}).strict().superRefine(({ responses }, context) => {
+  if (responses && new Set(responses.map(({ id }) => id)).size !== responses.length) {
+    context.addIssue({ code: z.ZodIssueCode.custom, path: ['responses'], message: 'Response IDs must be distinct' })
+  }
+})
+export type InteractivePathBinding = z.infer<typeof interactivePathBindingSchema>
+
 export const InteractivePluginRefSchema = z.object({
   id: z.string().regex(/^[a-z][a-z0-9-]{0,63}$/),
   version: z.string().regex(/^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$/),
@@ -207,6 +226,10 @@ export const InteractivePluginRefSchema = z.object({
     'Expected a JSON object',
   ),
   slotBindings: z.record(interactiveId).optional(),
+  pathBindings: z.record(
+    z.string().max(255).regex(/^[a-z0-9]+(?:-[a-z0-9]+)*(?:\/[a-z0-9]+(?:-[a-z0-9]+)*)*$/),
+    interactivePathBindingSchema,
+  ).optional(),
 }).strict()
 export type InteractivePluginRef = z.infer<typeof InteractivePluginRefSchema>
 

@@ -17,6 +17,7 @@ export type InteractiveComponentPreset = {
 const templateIcons = {
   choice: GitBranch,
   'choice-with-follow-up': TreeStructure,
+  'path-choice': TreeStructure,
   action: CursorClick,
   unlock: LockKey,
   draw: Cards,
@@ -35,6 +36,7 @@ function useComponentLabels() {
     templates: {
       choice: labels.standardChoice,
       'choice-with-follow-up': labels.followUpTemplate,
+      'path-choice': labels.pathChoiceTemplate,
       action: labels.videoAction,
       unlock: labels.unlockTemplate,
       draw: labels.drawTemplate,
@@ -97,7 +99,8 @@ export function InteractiveComponentPicker({ allowedTemplates, onSelect }: {
   const latest = new Map<string, { template: InteractiveTemplate; definition: InteractionComponentDefinition; detail: string }>()
   if (request.status === 'ready') {
     for (const definition of request.components) {
-      const compatible = definition.authoring.templates.filter((template) => allowedTemplates.includes(template))
+      const compatible = definition.authoring.templates.filter((template) => allowedTemplates.includes(template)
+        && (template !== 'path-choice' || definition.authoring.interactionPaths?.length))
       for (const template of compatible) {
         const key = `${definition.id}/${template}`
         const previous = latest.get(key)

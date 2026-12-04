@@ -136,6 +136,7 @@ test('writes 末班渡轮 from a blank interactive screenplay by keyboard', asyn
   await jumpTo('码头闸门')
   await chooseAction('前往跳转目标')
   await expect(headings.first()).toHaveClass(/dl-locate-flash/)
+  await expect(editor).toBeFocused()
   await chooseAction('返回跳转处')
   await expect(editor.locator('[data-block-type="jump"]').last()).toHaveClass(/dl-locate-flash/)
   await expect(editor).toBeFocused()

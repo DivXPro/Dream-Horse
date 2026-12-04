@@ -1,15 +1,18 @@
-import { WarningCircle } from '@phosphor-icons/react'
-import { useEffect, useMemo, useState } from 'react'
-import { InteractivePluginRefSchema, type InteractivePluginRef, type InteractiveTemplate } from '@dreamloom/script-core'
+import { CaretRight, Trash, WarningCircle } from '@phosphor-icons/react'
+import { useEffect, useId, useMemo, useState } from 'react'
+import { InteractivePluginRefSchema, type InteractivePathBinding, type InteractivePluginRef, type InteractiveTemplate } from '@dreamloom/script-core'
 import { migrateInteractionConfig, validateInteractionConfig, type InteractionComponentDefinition } from '@dreamloom/wrangler-player'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Textarea } from '@/components/ui/textarea'
 import { cn } from '@/lib/utils'
 import { InteractionParameterForm } from './InteractionParameterForm.js'
+import { AudioField } from './InteractiveFollowUpEditor.js'
+import { InteractiveEffectsEditor, type InteractiveVariableGroups } from './InteractiveRules.js'
 import { InteractiveSelect } from './InteractiveSelect.js'
 import {
-  bindingEdge, validateInteractionBindings, type InteractionChoice,
+  bindingEdge, listInteractionPaths, normalizeInteractionPathBindings, validateInteractionBindings,
+  validateInteractionPathBindings, type InteractionChoice,
 } from './interaction-bindings.js'
 import { useInteractionComponents } from './interaction-catalog.js'
 import { useInteractionWorkshopLabels } from './interaction-workshop-labels.js'
@@ -23,6 +26,8 @@ type SettingsProps = {
   definition?: InteractionComponentDefinition | undefined
   locked?: boolean
   onDraftChange?: ((value: InteractivePluginRef | undefined, valid: boolean) => void) | undefined
+  variables?: InteractiveVariableGroups
+  readOnlyVariableIds?: ReadonlySet<string>
 }
 
 const componentKey = ({ id, version }: { id: string; version: string }) => `${id}@${version}`
@@ -37,10 +42,14 @@ export function createInteractivePluginDraft(
     const edge = bindingEdge(previous?.slotBindings, slot)
     return edge === undefined ? [] : [[slot, edge]]
   }))
+  const previousPaths = previousRelease?.pathBindings
+  const paths = authoring.interactionPaths
+  const pathBindings = paths && normalizeInteractionPathBindings(paths, previousPaths)
   return {
     id, version,
     config: migrateInteractionConfig(definition, previousRelease?.config),
     ...(authoring.choiceSlots.length > 0 && { slotBindings }),
+    ...(pathBindings && { pathBindings }),
   }
 }
 
@@ -114,7 +123,7 @@ function LegacyComponentForm({ choices, value, onChange, locked, onDraftChange }
 }
 
 function CatalogComponentForm({
-  choices, template, value, onChange, definition, locked, onDraftChange, components,
+  choices, template, value, onChange, definition, locked, onDraftChange, components, variables, readOnlyVariableIds,
 }: SettingsProps & {
   components: readonly InteractionComponentDefinition[]
 }) {
@@ -122,6 +131,8 @@ function CatalogComponentForm({
   const workshop = useInteractionWorkshopLabels()
   const [draft, setDraft] = useState(() => definition && (!value || componentKey(value) !== componentKey(definition))
     ? createInteractivePluginDraft(definition, value) : value)
+  const pathPanelPrefix = useId()
+  const [openPath, setOpenPath] = useState<string | null>()
   const selected = definition ?? (draft && components.find((item) => componentKey(item) === componentKey(draft)))
   const compatible = components.filter(({ authoring }) => template !== undefined && authoring.templates.includes(template))
   const supportsTemplate = selected && template !== undefined && selected.authoring.templates.includes(template)
@@ -143,18 +154,93 @@ function CatalogComponentForm({
     setDraft(createInteractivePluginDraft(next, draft ?? value))
   }
 
+  const paths = selected?.authoring.interactionPaths
+  const normalizedDraft = useMemo(() => {
+    if (!draft || !paths) return draft
+    const pathBindings = normalizeInteractionPathBindings(paths, draft.pathBindings, true)
+    return pathBindings ? { ...draft, pathBindings } : draft
+  }, [draft, paths])
+  const pathBindings = normalizedDraft?.pathBindings
+  const rows = useMemo(() => listInteractionPaths(paths ?? [], { bindings: pathBindings }), [paths, pathBindings])
+  const expandedPath = openPath === undefined ? rows[0]?.path : openPath
   const issues = selected && validateInteractionBindings(selected.authoring.choiceSlots, draft?.slotBindings, choices)
+  const pathIssues = paths && validateInteractionPathBindings(paths, pathBindings, choices)
   // The node editor saves the binding before its follow-up can be authored on the edge.
   const allowsFollowUpDraft = locked && template === 'choice-with-follow-up'
   const blockingIssue = Array.from(issues?.values() ?? []).some((issue) =>
     !allowsFollowUpDraft || issue !== 'requiresFollowUp')
-  const isValid = !draft || Boolean(selected && supportsTemplate && !blockingIssue
+  const isValid = !draft || Boolean(selected && supportsTemplate && !blockingIssue && !pathIssues?.size
     && validateInteractionConfig(selected, draft.config).length === 0)
   const reportDraft = locked && onDraftChange
   const unavailable = Boolean(draft && !selected)
   useEffect(() => {
-    if (reportDraft && !unavailable) reportDraft(draft, isValid)
-  }, [reportDraft, unavailable, draft, isValid])
+    if (reportDraft && !unavailable) reportDraft(normalizedDraft, isValid)
+  }, [reportDraft, unavailable, normalizedDraft, isValid])
+
+  function updatePath(path: string, patch: InteractivePathBinding) {
+    setDraft((current) => current && ({
+      ...current,
+      pathBindings: { ...current.pathBindings, [path]: { ...pathBindings?.[path], ...current.pathBindings?.[path], ...patch } },
+    }))
+  }
+
+  function addResponse(path: string) {
+    setDraft((current) => {
+      if (!current) return current
+      const binding = current.pathBindings?.[path]
+      const responses = binding?.responses ?? []
+      const used = new Set(responses.map(({ id }) => id))
+      let index = 1
+      while (used.has(`response-${index}`)) index += 1
+      const id = `response-${index}`
+      const label = `${labels.response} ${responses.length + 1}`
+      return {
+        ...current,
+        pathBindings: {
+          ...current.pathBindings,
+          [path]: { ...binding, responses: [...responses, { id, label }] },
+          [`${path}/${id}`]: { label },
+        },
+      }
+    })
+  }
+
+  function updateResponseLabel(path: string, responseId: string, label: string) {
+    setDraft((current) => {
+      if (!current) return current
+      const binding = current.pathBindings?.[path]
+      const responses = binding?.responses
+      if (!responses) return current
+      return {
+        ...current,
+        pathBindings: {
+          ...current.pathBindings,
+          [path]: {
+            ...binding,
+            responses: responses.map((response) => response.id === responseId ? { ...response, label } : response),
+          },
+          [`${path}/${responseId}`]: { ...current.pathBindings?.[`${path}/${responseId}`], label },
+        },
+      }
+    })
+  }
+
+  function removeResponse(path: string, responseId: string) {
+    setDraft((current) => {
+      if (!current) return current
+      const binding = current.pathBindings?.[path]
+      if (!binding?.responses) return current
+      const pathBindings = {
+        ...current.pathBindings,
+        [path]: {
+          ...binding,
+          responses: binding.responses.filter(({ id }) => id !== responseId),
+        },
+      }
+      delete pathBindings[`${path}/${responseId}`]
+      return { ...current, pathBindings }
+    })
+  }
 
   if (locked && !draft) return null
   return (
@@ -169,6 +255,94 @@ function CatalogComponentForm({
           {!supportsTemplate && <p role="alert" className="text-xs text-destructive">{workshop.incompatibleTemplate}</p>}
           <InteractionParameterForm key={componentKey(selected)} definition={selected} value={draft.config} rows={locked}
             onChange={(config) => setDraft({ ...draft, config })} />
+          {paths && (
+            <fieldset className="grid min-w-0 gap-2 border-t pt-2">
+              <legend className="text-xs text-muted-foreground">{workshop.pathBindings}</legend>
+              <p className="text-xs text-muted-foreground">{workshop.pathBindingsHint}</p>
+              {rows.map(({ path, label, leaf, depth, dynamic }) => {
+                const binding = pathBindings?.[path]
+                const issue = pathIssues?.get(path)
+                const expanded = path === expandedPath
+                const panelId = `${pathPanelPrefix}-${path}`
+                const marginInlineStart = Math.min(depth, 3) * 8
+                const hidden = locked && !expanded
+                const responses = binding?.responses ?? []
+                const editor = (
+                  <fieldset key={path} id={panelId} aria-label={label} hidden={hidden}
+                    className={cn('min-w-0 gap-2 p-2', !hidden && 'grid', locked ? 'border-t' : 'rounded-md border')}
+                    style={locked ? undefined : { marginInlineStart }}>
+                    {!locked && <legend className="px-1 text-xs font-medium">{label}</legend>}
+                    {leaf && <InteractiveSelect label={label} value={binding?.edgeId ?? null} placeholder={labels.target}
+                      invalid={Boolean(issue)} options={choices.filter((edge) => !edge.followUp || edge.id === binding?.edgeId)
+                        .map((edge) => ({ value: edge.id, label: edge.label || edge.id }))}
+                      onChange={(edgeId) => updatePath(path, { edgeId })} />}
+                    {issue && <p id={`${panelId}-issue`} className="text-xs text-destructive">{workshop.bindingIssues[issue]}</p>}
+                    {issue === 'internalEdge' && <Button type="button" variant="ghost" size="xs"
+                      onClick={() => updatePath(path, { edgeId: undefined })}>{workshop.clearBinding}</Button>}
+                    <AudioField label={workshop.pathAudio} audioRef={binding?.audioRef}
+                      onChange={(audioRef) => updatePath(path, { audioRef })} />
+                    {variables && <InteractiveEffectsEditor variables={variables} readOnlyVariableIds={readOnlyVariableIds}
+                      effects={binding?.onSelectEffects ?? []} onChange={(onSelectEffects) => updatePath(path, { onSelectEffects })} />}
+                    {dynamic && (
+                      <div className="grid gap-2 border-t pt-2">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-xs font-medium">{labels.response}</span>
+                          <Button type="button" variant="outline" size="xs" disabled={responses.length >= 4}
+                            onClick={() => addResponse(path)}>{labels.addResponse}</Button>
+                        </div>
+                        <p className="text-xs text-muted-foreground">{workshop.dynamicResponsesHint}</p>
+                        {responses.length === 0 && (
+                          <p className="text-xs text-destructive">{workshop.bindingIssues.noResponses}</p>
+                        )}
+                        {responses.map((response, index) => (
+                          <div key={response.id} role="group" aria-label={`${labels.response} ${index + 1}`}
+                            className="grid gap-1">
+                            <div className="flex items-center gap-1">
+                              <Input aria-label={`${labels.response} ${index + 1} 文案`}
+                                value={response.label} maxLength={40}
+                                onChange={(event) => updateResponseLabel(path, response.id, event.currentTarget.value)} />
+                              <Button type="button" variant="ghost" size="icon-sm"
+                                aria-label={`${labels.removeResponse} ${index + 1}`}
+                                disabled={responses.length === 1}
+                                onClick={() => removeResponse(path, response.id)}>
+                                <Trash aria-hidden="true" />
+                              </Button>
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </fieldset>
+                )
+                if (!locked) return editor
+                return (
+                  <div key={path} data-interaction-path={path} className="min-w-0 rounded-md border"
+                    style={{ marginInlineStart }}>
+                    <Button type="button" variant="ghost" size="sm" aria-expanded={expanded} aria-controls={panelId}
+                      aria-describedby={issue ? `${panelId}-issue` : undefined}
+                      className="h-auto min-h-8 w-full justify-start gap-2 whitespace-normal px-2 text-start"
+                      onClick={() => setOpenPath(expanded ? null : path)}>
+                      <CaretRight aria-hidden="true" className={cn('size-3 text-muted-foreground transition-transform',
+                        expanded && 'rotate-90')} />
+                      <span className="min-w-0 flex-1 wrap-anywhere">{label}</span>
+                      {issue && <WarningCircle aria-hidden="true" className="size-4 text-destructive" />}
+                    </Button>
+                    {editor}
+                  </div>
+                )
+              })}
+              {Array.from(pathIssues ?? []).filter(([, issue]) => issue === 'undeclared').map(([path]) => (
+                <div key={path} className="text-xs text-destructive">
+                  <p>{path} · {workshop.bindingIssues.undeclared}</p>
+                  <Button type="button" variant="ghost" size="xs" onClick={() => {
+                    const remaining = { ...draft.pathBindings }
+                    delete remaining[path]
+                    setDraft({ ...draft, pathBindings: remaining })
+                  }}>{workshop.clearBinding}</Button>
+                </div>
+              ))}
+            </fieldset>
+          )}
           {(selected.authoring.choiceSlots.length > 0 || Boolean(issues?.size)) && (
             <fieldset className="grid min-w-0 gap-2 border-t pt-2">
               <legend className="text-xs text-muted-foreground">{workshop.choiceSlots}</legend>
@@ -206,7 +380,7 @@ function CatalogComponentForm({
           <LegacyComponentForm choices={choices} value={draft} onChange={onChange} locked
             onDraftChange={onDraftChange} />
         </>
-      ) : draft?.slotBindings ? (
+      ) : draft?.slotBindings || draft?.pathBindings ? (
         <p role="alert" className="text-xs text-destructive">{workshop.unavailable}</p>
       ) : (
         <details className="text-xs">
@@ -219,7 +393,7 @@ function CatalogComponentForm({
       {!reportDraft && (selected || (!draft && value)) && (
         <div className="flex justify-end">
           <Button type="button" variant="outline" size="xs" disabled={!isValid}
-            onClick={() => onChange(draft)}>
+            onClick={() => onChange(normalizedDraft)}>
             {draft ? labels.savePlugin : labels.removePlugin}
           </Button>
         </div>

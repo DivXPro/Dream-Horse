@@ -1,3 +1,4 @@
+import { useId } from 'react'
 import { createId, InteractiveEffectSchema, InteractiveFollowUpSchema } from '@dreamloom/script-core'
 import type { InteractiveFollowUp, InteractiveVariable } from '@dreamloom/script-core'
 import { Button } from '@/components/ui/button'
@@ -33,6 +34,23 @@ const followUpSchema = {
 } as const satisfies SchemaFormObject
 
 const effectsSchema = InteractiveEffectSchema.array()
+
+export function AudioField({ label, audioRef, onChange }: {
+  label: string
+  audioRef: string | undefined
+  onChange: (assetId: string | undefined) => void
+}) {
+  const id = useId()
+  const labelId = `${id}-label`
+  return (
+    <div className="grid min-w-0 gap-1 text-xs">
+      <label id={labelId} htmlFor={id} className="font-medium">{label}</label>
+      <InteractionAudioControl value={audioRef} parent={undefined}
+        controls={{ id, 'aria-labelledby': labelId, 'aria-describedby': undefined, 'aria-invalid': undefined }}
+        onChange={(value) => onChange(typeof value === 'string' ? value : undefined)} />
+    </div>
+  )
+}
 
 export function InteractiveFollowUpEditor({ edgeId, value, onChange, variables, readOnlyVariableIds, renderTarget }: {
   edgeId: string

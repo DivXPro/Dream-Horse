@@ -1,3 +1,4 @@
+import { interactionPathParent, isInteractionPath } from '@dreamloom/wrangler'
 import type { FilmInteractionTemplate, FilmPluginValue, NodeRef } from '@dreamloom/wrangler'
 import { compileSchema, draft2020, type JsonError, type JsonSchema, type SchemaNode } from 'json-schema-library'
 
@@ -52,6 +53,13 @@ export type InteractionChoiceSlot = {
   readonly followUp: 'required' | 'forbidden' | 'allowed'
 }
 
+export type InteractionPathDefinition = {
+  readonly path: string
+  readonly label: string
+  readonly kind?: 'group'
+  readonly children?: readonly InteractionPathDefinition[]
+}
+
 export type InteractionAuthoring = {
   readonly schemaVersion: 1
   readonly name: string
@@ -63,6 +71,7 @@ export type InteractionAuthoring = {
   readonly uiSchema: InteractionParameterUiSchema
   readonly defaultConfig: DefaultConfig
   readonly choiceSlots: readonly InteractionChoiceSlot[]
+  readonly interactionPaths?: readonly InteractionPathDefinition[]
   readonly preview: Readonly<{
     manifestUrl: string
     startAt: Readonly<NodeRef>
@@ -79,7 +88,7 @@ export type InteractionComponentDefinition = {
 export type InteractionConfigIssue = { readonly path: string; readonly message: string }
 
 const schemaDialect = 'https://json-schema.org/draft/2020-12/schema'
-const templates: readonly FilmInteractionTemplate[] = ['choice', 'choice-with-follow-up', 'action', 'unlock', 'draw']
+const templates: readonly FilmInteractionTemplate[] = ['choice', 'choice-with-follow-up', 'path-choice', 'action', 'unlock', 'draw']
 const validators = new WeakMap<InteractionParameterSchema, SchemaNode>()
 
 function pointerSegment(key: string): string {
@@ -427,6 +436,33 @@ function parseChoiceSlots(input: unknown): readonly InteractionChoiceSlot[] {
   })
 }
 
+function parseInteractionPaths(input: unknown): readonly InteractionPathDefinition[] {
+  const ids = new Set<string>()
+
+  function parseGroup(value: unknown, location: string, parent?: string): InteractionPathDefinition[] {
+    const group = arrayAt(value, location)
+    if (group.length === 0) invalid(location, 'Expected at least one interaction path')
+    return group.map((entry, index) => {
+      const field = `${location}/${index}`
+      const item = objectAt(entry, field, ['path', 'label', 'kind', 'children'])
+      const path = textAt(item.path, `${field}/path`)
+      if (!isInteractionPath(path) || interactionPathParent(path) !== parent) {
+        invalid(`${field}/path`, 'Expected a stable path under its immediate parent')
+      }
+      if (ids.has(path)) invalid(`${field}/path`, 'Duplicate interaction path')
+      if (item.kind !== undefined && item.kind !== 'group') invalid(`${field}/kind`, 'Unsupported interaction path kind')
+      ids.add(path)
+      return {
+        path, label: textAt(item.label, `${field}/label`),
+        ...(item.kind !== undefined && { kind: item.kind as 'group' }),
+        ...(item.children !== undefined && { children: parseGroup(item.children, `${field}/children`, path) }),
+      }
+    })
+  }
+
+  return parseGroup(input, '/interactionPaths')
+}
+
 function parsePreview(input: unknown, resolveUrl: (address: string) => string): InteractionAuthoring['preview'] {
   const preview = objectAt(input, '/preview', ['manifestUrl', 'startAt', 'media'])
   const startAt = objectAt(preview.startAt, '/preview/startAt', ['flowId', 'nodeId'])
@@ -453,7 +489,7 @@ function freezeJson<Value>(value: Value): Value {
 export function parseInteractionAuthoring(input: unknown, resolveUrl: (address: string) => string): InteractionAuthoring {
   const authoring = objectAt(input, '', [
     'schemaVersion', 'name', 'thumbnailUrl', 'agentGuide', 'templates', 'paramsSchema', 'uiSchema', 'defaultConfig',
-    'choiceSlots', 'preview', 'maxDrawOutcomes',
+    'choiceSlots', 'interactionPaths', 'preview', 'maxDrawOutcomes',
   ])
   if (authoring.schemaVersion !== 1) invalid('/schemaVersion', 'Unsupported description version')
   const supported = arrayAt(authoring.templates, '/templates')
@@ -478,6 +514,11 @@ export function parseInteractionAuthoring(input: unknown, resolveUrl: (address: 
       invalid('/agentGuide', 'Expected a relative Markdown path')
     }
   }
+  const choiceSlots = parseChoiceSlots(authoring.choiceSlots)
+  const interactionPaths = authoring.interactionPaths === undefined ? undefined : parseInteractionPaths(authoring.interactionPaths)
+  if (supported.includes('path-choice') !== Boolean(interactionPaths) || (interactionPaths && choiceSlots.length)) {
+    invalid('/interactionPaths', 'Path choices require a path declaration and cannot use legacy choice slots')
+  }
   return freezeJson({
     schemaVersion: 1,
     name: textAt(authoring.name, '/name'),
@@ -490,7 +531,8 @@ export function parseInteractionAuthoring(input: unknown, resolveUrl: (address: 
     paramsSchema,
     uiSchema,
     defaultConfig: authoring.defaultConfig as InteractionAuthoring['defaultConfig'],
-    choiceSlots: parseChoiceSlots(authoring.choiceSlots),
+    choiceSlots,
+    ...(interactionPaths && { interactionPaths }),
     preview: parsePreview(authoring.preview, resolveUrl),
   })
 }

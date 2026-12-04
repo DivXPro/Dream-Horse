@@ -124,6 +124,42 @@ describe('film playback from an interactive draft', () => {
     expect(manifest.flows[0]!.nodes[0]!.interactionPlugin).toEqual(interactionPlugin)
   })
 
+  it('round-trips component paths through the project and exports flat choice edges in V3', () => {
+    const project = draft()
+    const flow = project.flows[0]!
+    flow.edges.push({ id: 'default', from: start, to: exit, kind: 'continue', label: '', order: 3 })
+    const session = createDramaSession({ dramaId: 'call', episodes: {}, interactiveProject: project })
+    session.updateInteractiveNode(start, {
+      interactionTemplate: 'path-choice',
+      interactionPlugin: {
+        id: 'incoming-call-3d', version: '1.2.0', config: { callerName: '林遥' },
+        pathBindings: {
+          answer: {
+            label: 'Answer', audioRef: 'call-dialogue',
+            onSelectEffects: [{ variableId: 'key', operation: 'set', value: true }],
+            responses: [{ id: 'go', label: 'Go' }],
+          },
+          'answer/go': { edgeId: 'depart' },
+        },
+      },
+    })
+    const restored = createDramaSession(DramaSnapshotSchema.parse(session.exportSnapshot()))
+    const manifest = parseFilmManifest(toFilmManifest(restored.getInteractiveProject()!))
+    expect(validateFilmRelease(manifest)).toEqual([])
+    expect(manifest.schemaVersion).toBe(3)
+    expect(manifest.flows[0]!.edges.map(({ id, kind }) => [id, kind])).toEqual([
+      ['depart', 'choice'], ['default', 'continue'],
+    ])
+    const run = createFilmPlayer(manifest)
+    const ticket = run.view().pendingMedia!
+    expect(run.dispatch({ type: 'select-path', path: 'answer' }, ticket, 700).accepted).toBe(true)
+    expect(run.view()).toMatchObject({ globalValues: { key: true }, pendingChoice: undefined })
+    run.openInteractionPaths(ticket)
+    expect(run.dispatch({ type: 'select-path', path: 'answer/go' }, ticket, 700).accepted).toBe(true)
+    run.completeMedia(ticket)
+    expect(run.view()).toMatchObject({ current: exit, ending: 'Left' })
+  })
+
   it('preserves a follow-up template and its variable effects through a script snapshot', () => {
     const project = draft()
     const session = createDramaSession({ dramaId: 'call', episodes: {}, interactiveProject: project })

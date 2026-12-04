@@ -21,7 +21,7 @@ const maxRuntimeBytes = 8 * 1024 * 1024
 const maxGuideBytes = 64 * 1024
 const authoringFields = [
   'schemaVersion', 'name', 'thumbnailUrl', 'templates', 'paramsSchema', 'uiSchema', 'defaultConfig', 'choiceSlots', 'preview',
-  'maxDrawOutcomes', 'agentGuide',
+  'maxDrawOutcomes', 'agentGuide', 'interactionPaths',
 ]
 
 const isRecord = (value) => value !== null && typeof value === 'object' && !Array.isArray(value)

@@ -629,7 +629,7 @@ function InspectorSaveActions({ onClose, onSave, disabled }: {
 function nodeInteractionTemplate(node: InteractiveNode, hasFollowUp: boolean): InteractiveTemplate | undefined {
   if (!node.media || node.ending !== undefined) return undefined
   return node.interactionTemplate ?? node.challenge?.kind ?? (node.choiceWindow
-    ? (hasFollowUp ? 'choice-with-follow-up' : 'choice')
+    ? (node.interactionPlugin?.pathBindings ? 'path-choice' : hasFollowUp ? 'choice-with-follow-up' : 'choice')
     : node.action ? 'action' : undefined)
 }
 
@@ -759,7 +759,7 @@ function NodeInteractionEditor({ project, flow, node, outgoing, preset, initialP
     </div>
     {showRenderer && <div hidden={currentPane !== 'renderer'}>
       <InteractivePluginSettings choices={choices} template={template} value={configured.interactionPlugin}
-        definition={preset?.definition} locked
+        definition={preset?.definition} locked variables={variables} readOnlyVariableIds={readOnlyVariableIds}
         onChange={(value) => updatePluginDraft(value, true)} onDraftChange={updatePluginDraft} />
       {!preset && template === 'choice' && <Button size="sm" type="button" variant="ghost" onClick={() => {
         update({ interactionPlugin: undefined })
@@ -807,16 +807,24 @@ export function InteractiveNodeInspector({
   const hasFollowUp = choices.some(({ followUp }) => followUp)
   const template = nodeInteractionTemplate(node, hasFollowUp)
   const available: InteractiveTemplate[] = [
-    ...(hasFollowUp ? [] : ['choice', 'action'] as const),
+    ...(hasFollowUp ? [] : ['choice', 'path-choice', 'action'] as const),
     'choice-with-follow-up',
     ...(choices.length ? [] : ['unlock', 'draw'] as const),
   ]
   const variables = [...project.variables, ...flow.variables]
   const entryEffects = describeInteractiveEffects(node.effects, variables, labels)
+  const rendererEffects = node.media && node.ending === undefined
+    ? Object.entries(node.interactionPlugin?.pathBindings ?? {}).flatMap(([path, binding]) => {
+      const effects = describeInteractiveEffects(binding.onSelectEffects, variables, labels)
+      return effects ? [{ key: path, label: binding.label ?? path, effects }] : []
+    }) : []
   const actionEffects = node.media && node.ending === undefined
     ? describeInteractiveEffects(node.action?.effects, variables, labels) : ''
   const configured = template !== undefined || Boolean(node.media && node.interactionPlugin && node.ending === undefined)
-  const highlights = node.challenge?.kind === 'draw' ? [
+  const pathBindings = node.interactionPlugin?.pathBindings
+  const highlights = pathBindings
+    ? [{ label: labels.resultRoute, value: String(Object.values(pathBindings).filter(({ edgeId }) => edgeId !== undefined).length) }]
+    : node.challenge?.kind === 'draw' ? [
       { label: labels.outcome, value: String(node.challenge.outcomes.length) },
       { label: labels.pity, value: node.challenge.pity ? labels.yes : labels.no },
     ] : node.challenge?.kind === 'unlock' ? [
@@ -881,6 +889,10 @@ export function InteractiveNodeInspector({
         {entryEffects ? labels.editEntryEffects : labels.addEntryEffects}
       </Button>}>
         <PropertyRow label={labels.enterEffects}><span className="text-[13px]">{entryEffects || labels.none}</span></PropertyRow>
+        {rendererEffects.map(({ key, label, effects }) =>
+          <PropertyRow key={key} label={label}>
+            <button type="button" className="text-start text-[13px] text-primary hover:underline" onClick={() => openConfig('renderer')}>{effects}</button>
+          </PropertyRow>)}
         {actionEffects && <PropertyRow label={node.action?.label ?? labels.videoAction}>
           <button type="button" className="text-start text-[13px] text-primary hover:underline" onClick={() => openConfig()}>{actionEffects}</button>
         </PropertyRow>}

@@ -62,6 +62,54 @@
       }
     },
     {
+      "id": "incoming-call-3d",
+      "version": "1.2.0",
+      "moduleUrl": "./incoming-call-3d/1.2.0/phone.mjs",
+      "requires": ["three"],
+      "authoring": {
+        "schemaVersion": 1,
+        "name": "3D 来电",
+        "thumbnailUrl": "./samples/interaction-thumbnails/incoming-call-3d.webp",
+        "agentGuide": "./incoming-call-3d/1.2.0/agent-guide.md",
+        "templates": ["path-choice"],
+        "paramsSchema": {
+          "type": "object",
+          "properties": {
+            "callerName": { "type": "string", "minLength": 1, "maxLength": 40 },
+            "avatarText": { "type": "string", "minLength": 1, "maxLength": 4 }
+          },
+          "required": ["callerName", "avatarText"],
+          "additionalProperties": false
+        },
+        "uiSchema": {
+          "order": ["/callerName", "/avatarText"],
+          "fields": {
+            "/callerName": { "label": "来电人", "widget": "text" },
+            "/avatarText": { "label": "头像文字", "widget": "text" }
+          }
+        },
+        "defaultConfig": { "callerName": "林遥", "avatarText": "遥" },
+        "interactionPaths": [
+          {
+            "path": "answer",
+            "label": "接听",
+            "kind": "group"
+          },
+          { "path": "decline", "label": "拒接" }
+        ],
+        "preview": {
+          "manifestUrl": "./samples/phone-paths.json",
+          "startAt": { "flowId": "call", "nodeId": "incoming" },
+          "media": {
+            "call-clip": "./samples/phone.webm",
+            "call-dialogue": "./samples/call-dialogue.mp3",
+            "reply-a": "./samples/call-reply-a.mp3",
+            "reply-b": "./samples/call-reply-b.mp3"
+          }
+        }
+      }
+    },
+    {
       "id": "card-box",
       "version": "1.0.0",
       "moduleUrl": "./card-box/1.0.0/card-box.mjs",

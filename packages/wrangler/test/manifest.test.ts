@@ -47,7 +47,7 @@ describe('FilmManifestV1', () => {
   it('reads incomplete drafts and rejects unsupported versions', () => {
     const draft = parseFilmManifest({ schemaVersion: 1, variables: [], flows: [] })
     expect(validateFilmRelease(draft)).toEqual([{ code: 'missingEntry', path: ['entry'] }])
-    expect(() => parseFilmManifest({ ...draft, schemaVersion: 3 })).toThrow()
+    expect(() => parseFilmManifest({ ...draft, schemaVersion: 4 })).toThrow()
   })
 
   it('rejects invalid windows and unknown fields on nested objects', () => {

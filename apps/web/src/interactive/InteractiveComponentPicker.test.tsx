@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import catalogData from '../../interaction-assets/catalog.json'
 import { InteractiveComponentPicker, InteractiveComponentPreview } from './InteractiveComponentPicker.js'
@@ -48,17 +48,35 @@ describe('InteractiveComponentPicker', () => {
       definition: expect.objectContaining({ id: 'card-box', version: '1.10.0' }),
     }))
   })
+
+  it('offers path choice only from the compatible workshop release', async () => {
+    vi.stubGlobal('fetch', vi.fn(async (input: string) =>
+      input.endsWith('/install') ? new Response(null, { status: 204 }) : Response.json(catalogData)))
+    const onSelect = vi.fn()
+    render(<InteractiveComponentPicker allowedTemplates={['path-choice']} onSelect={onSelect} />)
+
+    const card = await screen.findByRole('button', { name: '3D 来电 · 1.2.0' })
+    expect(screen.getAllByRole('button')).toEqual([card])
+    expect(onSelect).not.toHaveBeenCalled()
+    fireEvent.click(card)
+    await waitFor(() => expect(onSelect).toHaveBeenCalledExactlyOnceWith({
+      template: 'path-choice', definition: expect.objectContaining({
+        id: 'incoming-call-3d', version: '1.2.0',
+        authoring: expect.objectContaining({ interactionPaths: expect.any(Array) }),
+      }),
+    }))
+  })
 })
 
 describe('InteractiveComponentPreview', () => {
   it('shows the pinned release name and labels the top-level scalar config', async () => {
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue(Response.json(catalogData)))
-    render(<InteractiveComponentPreview template="choice-with-follow-up" value={{
-      id: 'incoming-call-3d', version: '1.1.0', config: { callerName: '顾宁', avatarText: '宁' },
+    render(<InteractiveComponentPreview template="path-choice" value={{
+      id: 'incoming-call-3d', version: '1.2.0', config: { callerName: '顾宁', avatarText: '宁' },
     }} />)
 
     expect(await screen.findByText('3D 来电')).toBeInTheDocument()
-    expect(screen.getByText('1.1.0')).toBeInTheDocument()
+    expect(screen.getByText('1.2.0')).toBeInTheDocument()
     expect(screen.getByText('来电人')).toBeInTheDocument()
     expect(screen.getByText('顾宁')).toBeInTheDocument()
     const image = screen.getByAltText('')

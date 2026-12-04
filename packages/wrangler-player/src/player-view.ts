@@ -1,7 +1,8 @@
 import { createFilmPlayer, inferFilmInteractionTemplate } from '@dreamloom/wrangler'
 import type {
-  FilmChallengeSnapshot, FilmDiagnostic, FilmInteractionIntent, FilmInteractionResult, FilmManifest, FilmPlayer,
-  FilmPlayerCheckpoint, FilmPlayerSnapshot, MediaTicket, NodeRef, VisitToken,
+  FilmChallengeSnapshot, FilmDiagnostic, FilmInteractionIntent, FilmInteractionPath, FilmInteractionResult,
+  FilmManifest, FilmNode, FilmPathOption, FilmPlayer, FilmPlayerCheckpoint, FilmPlayerSnapshot, MediaTicket,
+  NodeRef, VisitToken,
 } from '@dreamloom/wrangler'
 import { bindVideoVisit } from '@dreamloom/wrangler/web'
 import type {
@@ -71,6 +72,7 @@ export type FilmPlayerViewState = {
   settling?: boolean
   challengeHolding?: boolean
   followUp?: InteractionChoiceFrame['followUp']
+  pathChoices?: readonly FilmPathOption[]
   mediaTimeMs: number
   durationMs: number | undefined
   pluginIssue: PluginIssue | undefined
@@ -112,6 +114,7 @@ type Settlement = {
   timeout?: number
   controller?: AbortController
   followUp: NonNullable<FilmPlayerSnapshot['pendingChoice']>['followUp']
+  path?: FilmInteractionPath
   responseMode?: 'normal' | 'fallback'
 }
 
@@ -121,6 +124,7 @@ type SettlementPhaseResult = 'complete' | 'failed' | 'timeout'
 const settlementTimeoutMs = 800
 const settlementPhaseTimeoutMs = 60_000
 const pluginStartupTimeoutMs = 5_000
+const pathResponseTimeoutMs = 30_000
 
 const diagnosticText: Record<FilmDiagnostic['code'], string> = {
   missingEntry: 'Set a valid entry node.',
@@ -166,7 +170,7 @@ function sameVisit(left: VisitToken | undefined, right: VisitToken | undefined) 
 
 function followUpResumeStage(checkpoint: FilmPlayerCheckpoint | undefined): 'intro' | 'response' | undefined {
   if (checkpoint?.pendingChoiceId && !checkpoint.selectedFollowUpId
-    && !(checkpoint.schemaVersion === 2 && checkpoint.followUpSkipped)) {
+    && !(checkpoint.schemaVersion !== 1 && checkpoint.followUpSkipped)) {
     return checkpoint.followUpOpen ? 'response' : 'intro'
   }
 }
@@ -218,7 +222,7 @@ export function createFilmPlayerView({
     onChange: () => show(),
   })
 
-  function currentNode() {
+  function currentNode(): FilmNode | undefined {
     const ref = film?.current
     return ref && manifest.flows.find(({ id }) => id === ref.flowId)?.nodes.find(({ id }) => id === ref.nodeId)
   }
@@ -237,6 +241,8 @@ export function createFilmPlayerView({
           options: settlement.followUp.options.map(({ id, label }) => ({ id, label })),
         },
       }),
+      ...(film?.pathOptions && (!settlement || (settlement.path && settlement.responseMode))
+        && { pathChoices: film.pathOptions }),
       mediaTimeMs: active ? active.video.currentTime * 1000 : film?.mediaTimeMs ?? 0,
       durationMs: duration !== undefined && Number.isFinite(duration) ? duration * 1000 : undefined,
       pluginIssue: pluginHost.issue(),
@@ -252,19 +258,26 @@ export function createFilmPlayerView({
     return (intent: FilmInteractionIntent): FilmInteractionResult => {
       if (disposed || !token || !sameVisit(film?.visitToken, token)) return { accepted: false, reason: 'stale-media' }
       if (intent.type === 'respond') return respond(intent.optionId)
-      if (settlement) return { accepted: false, reason: intent.type === 'choose' ? 'choice-locked' : 'action-unavailable' }
+      if (settlement) {
+        if (intent.type === 'select-path' && settlement.path && settlement.responseMode) {
+          const { ticket, video } = settlement.media
+          return dispatchMedia(intent, ticket, video.currentTime * 1000)
+        }
+        return { accepted: false, reason: intent.type === 'choose' || intent.type === 'select-path' ? 'choice-locked' : 'action-unavailable' }
+      }
       if (film?.pendingMedia) {
         if (active?.status === 'ended') return dispatchMedia(intent, active.ticket, active.video.currentTime * 1000)
         return active?.binding?.dispatch(intent) ?? { accepted: false, reason: 'stale-media' }
       }
       if ('challengeId' in intent) return { accepted: false, reason: 'challenge-unavailable' }
       if (intent.type === 'trigger') return { accepted: false, reason: 'action-unavailable' }
+      if (intent.type === 'select-path') return { accepted: false, reason: 'choice-unavailable' }
       return choose(intent.edgeId, token) ? { accepted: true } : { accepted: false, reason: 'choice-unavailable' }
     }
   }
 
   function draw(state: FilmPlayerViewState, allowInteraction: boolean) {
-    const visible = allowInteraction && Boolean(film?.options.length || film?.actions.length || film?.challenge)
+    const visible = allowInteraction && Boolean(film?.options.length || film?.pathOptions?.length || film?.actions.length || film?.challenge)
     const frame = stage.frame(state, active?.video, allowInteraction, motion?.matches ?? false)
     const hasPlugin = pluginHost.update(frame) && visible
     const animate = hasPlugin && !state.paused && !frame.reducedMotion && !document.hidden
@@ -318,20 +331,69 @@ export function createFilmPlayerView({
         show()
       }
     }
-    if (pluginHost.supportsAfterChoice()) {
-      const frame = stage.frame(snapshot(), media.video, false, motion?.matches ?? false)
-      let audioPlaying = false
-      runSettlementPhase(transition, (signal) => pluginHost.afterChoice({
-        ...frame, intent, signal, hasFollowUp: Boolean(followUp),
-        playAudio: async (ref) => {
-          if (audioPlaying) throw new Error('Interaction audio is already playing.')
-          audioPlaying = true
-          try { await media.audio.play(ref, signal) } finally { audioPlaying = false }
-        },
-      }), completeChoice)
-    } else {
-      completeChoice('complete')
+    notifyChoice(transition, completeChoice)
+  }
+
+  function beginPathSettlement(
+    media: ActiveMedia, path: FilmInteractionPath,
+    { resume = settlement?.resume ?? !media.video.paused, skipIntro = false } = {},
+  ) {
+    window.clearTimeout(settlement?.timeout)
+    const transition: Settlement = {
+      media, path, intent: { type: 'select-path', path: path.path }, resume, followUp: undefined,
     }
+    settlement = transition
+    stopDrawing()
+    if (!media.video.paused) media.video.pause()
+
+    const dismissGroup = () => {
+      if (settlement !== transition || !run?.skipInteractionPaths(media.ticket)) return
+      delete transition.responseMode
+      film = run.view()
+      startExit(transition)
+      show()
+    }
+    const openChildrenOrExit = () => {
+      if (!path.isLeaf && run?.openInteractionPaths(media.ticket)) {
+        film = run.view()
+        if (!film.pathOptions?.length) {
+          dismissGroup()
+          return
+        }
+        transition.responseMode = 'normal'
+        transition.timeout = window.setTimeout(dismissGroup, pathResponseTimeoutMs)
+      } else {
+        startExit(transition)
+      }
+      show()
+    }
+    if (skipIntro) {
+      openChildrenOrExit()
+      return
+    }
+    notifyChoice(transition, (result) => {
+      if (result !== 'complete') pluginHost.finishSettlement(true)
+      if (settlement !== transition) return
+      playConfiguredAudio(transition, result === 'timeout' ? undefined : path.audioRef, openChildrenOrExit)
+    })
+  }
+
+  function notifyChoice(transition: Settlement, done: (result: SettlementPhaseResult) => void) {
+    if (!pluginHost.supportsAfterChoice()) {
+      done('complete')
+      return
+    }
+    const { media, intent, followUp, path } = transition
+    const frame = stage.frame(snapshot(), media.video, false, motion?.matches ?? false)
+    let audioPlaying = false
+    runSettlementPhase(transition, (signal) => pluginHost.afterChoice({
+      ...frame, intent, signal, hasFollowUp: Boolean(followUp || (path && !path.isLeaf)),
+      playAudio: async (ref) => {
+        if (audioPlaying) throw new Error('Interaction audio is already playing.')
+        audioPlaying = true
+        try { await media.audio.play(ref, signal) } finally { audioPlaying = false }
+      },
+    }), done)
   }
 
   function runSettlementPhase(
@@ -419,7 +481,7 @@ export function createFilmPlayerView({
     if (transition.startedAt === undefined) {
       if (transition.responseMode === 'fallback') delete frame.followUp
       if (pluginHost.update(frame, true)) return true
-      if (!transition.followUp && settlement === transition) finishSettlement('complete')
+      if (!transition.followUp && !transition.path && settlement === transition) finishSettlement('complete')
       return false
     }
     const complete = pluginHost.settle({
@@ -504,6 +566,7 @@ export function createFilmPlayerView({
     const restoredEnded = film?.mediaEnded === true
     const restoredChallenge = film?.challenge?.open ? film.challenge : undefined
     const pending = restoreFollowUp ? film?.pendingChoice : undefined
+    const restoredPath = film?.interactionPath?.phase !== 'closed' ? film?.interactionPath : undefined
     const preparation = waitForPluginBeforeMedia ? pluginPreparation : undefined
     media.binding = bindVideoVisit(video, {
       ticket,
@@ -511,7 +574,7 @@ export function createFilmPlayerView({
         const [url] = await Promise.all([resolveMedia(ref, context), waitForPlugin(preparation, context.signal)])
         return url
       } : resolveMedia,
-      autoplay: autoplay && !restoredEnded && !restoredChallenge && !pending?.followUp,
+      autoplay: autoplay && !restoredEnded && !restoredChallenge && !pending?.followUp && !restoredPath,
       startAtMs: film?.mediaTimeMs ?? 0,
       onTime(eventTicket, time) {
         if (active !== media || media.status === 'ended' || !run) return
@@ -527,6 +590,7 @@ export function createFilmPlayerView({
       onChoose: (edgeId, eventTicket, time) => dispatchMedia({ type: 'choose', edgeId }, eventTicket, time),
       onAction: (actionId, eventTicket, time) => dispatchMedia({ type: 'trigger', actionId }, eventTicket, time),
       onChallenge: (intent, eventTicket, time) => dispatchMedia(intent, eventTicket, time),
+      onSelectPath: (intent, eventTicket, time) => dispatchMedia(intent, eventTicket, time),
       onEnded(eventTicket) {
         if (active !== media || !run) return
         run.updateMediaTime(eventTicket, video.currentTime * 1000)
@@ -543,6 +607,10 @@ export function createFilmPlayerView({
           if (pending?.followUp) {
             beginSettlement(media, { type: 'choose', edgeId: pending.id }, pending.followUp,
               { resume: autoplay && !restoredEnded, skipIntro: restoreFollowUp === 'response' })
+          }
+          if (restoredPath) {
+            beginPathSettlement(media, restoredPath,
+              { resume: autoplay && !restoredEnded, skipIntro: restoredPath.phase === 'waiting' })
           }
           if (restoredEnded) {
             completeEndedMedia(media)
@@ -562,6 +630,9 @@ export function createFilmPlayerView({
       if (followUp.introAudioRef) void audio.prepare(followUp.introAudioRef)
       for (const { audioRef } of followUp.options) if (audioRef) void audio.prepare(audioRef)
     }
+    for (const { audioRef } of Object.values(currentNode()?.interactionPlugin?.pathBindings ?? {})) {
+      if (audioRef) void audio.prepare(audioRef)
+    }
   }
 
   function dispatchMedia(intent: FilmInteractionIntent, ticket: MediaTicket, time: number): FilmInteractionResult {
@@ -575,6 +646,7 @@ export function createFilmPlayerView({
       window.clearTimeout(challengeHold.timeout)
       delete challengeHold.timeout
     }
+    if (intent.type === 'select-path' && film?.interactionPath) beginPathSettlement(media, film.interactionPath)
     if (intent.type === 'choose') {
       const followUp = film?.pendingChoice?.followUp
       if (followUp || pluginHost.supportsAfterChoice() || pluginHost.supportsSettlement()) {

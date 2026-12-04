@@ -7,6 +7,9 @@ const pluginSuffix = '/incoming-call/1.0.0/plugin.mjs'
 const phonePath = '/incoming-call-3d/1.0.0/phone.mjs'
 const workshopPhonePath = '/incoming-call-3d/1.1.0/phone.mjs'
 const workshopPhoneSource = '/api/interaction-plugins/incoming-call-3d/1.1.0/source'
+const pathPhoneModule = '/incoming-call-3d/1.2.0/phone.mjs'
+const pathPhoneSource = '/api/interaction-plugins/incoming-call-3d/1.2.0/source'
+const pathSampleExists = existsSync(new URL('./public/wrangler-plugins/samples/phone-paths.json', import.meta.url))
 const workshopFilm = '/?station=call-3d&manifest=wrangler-plugins/samples/phone.json'
 const workshopSampleExists = existsSync(new URL('./public/wrangler-plugins/samples/phone.json', import.meta.url))
 const sourcePath = '/api/interaction-plugins/incoming-call-blob/1.0.0/source'
@@ -30,7 +33,8 @@ function moduleRequests(page: Page) {
     const { pathname } = new URL(request.url())
     if (pathname.endsWith('/plugin.mjs') || pathname.endsWith('/gsap.mjs')
       || pathname.endsWith(phonePath) || pathname.endsWith(threeRuntimeSuffix)
-      || pathname.endsWith(workshopPhonePath) || pathname === workshopPhoneSource) {
+      || pathname.endsWith(workshopPhonePath) || pathname === workshopPhoneSource
+      || pathname.endsWith(pathPhoneModule) || pathname === pathPhoneSource) {
       urls.push(request.url())
     }
   })
@@ -546,6 +550,68 @@ for (const mode of ['url', 'blob'] as const) {
     expect(paths.sort()).toEqual([mode === 'url' ? workshopPhonePath : workshopPhoneSource, threeRuntimeSuffix].sort())
   })
 }
+
+for (const mode of ['url', 'blob'] as const) {
+  test(`loads the 3D path component via ${mode} and commits a flat leaf at the clip end`, async ({ page }) => {
+    test.skip(!pathSampleExists, 'The playground or tarball harness supplies the path sample.')
+    test.skip(mode === 'blob' && !process.env.WRANGLER_CONSUMER_PRODUCTION, 'The tarball harness supplies the source endpoint.')
+    if (mode === 'blob') {
+      await page.route('**/catalog.json', async (route) => {
+        const response = await route.fetch()
+        const catalog = await response.json()
+        const handset = catalog.plugins.find((entry: { id: string; version: string }) =>
+          entry.id === 'incoming-call-3d' && entry.version === '1.2.0')
+        delete handset.moduleUrl
+        handset.sourceUrl = pathPhoneSource
+        await route.fulfill({ response, json: catalog })
+      })
+    }
+    const urls = moduleRequests(page)
+    await page.goto('/?station=call-paths')
+    expect(urls).toEqual([])
+    const modulePath = mode === 'url' ? pathPhoneModule : pathPhoneSource
+    const plugin = page.waitForResponse((response) => new URL(response.url()).pathname.endsWith(modulePath))
+    await start(page).click()
+    expect((await plugin).ok()).toBe(true)
+    const video = page.getByTestId('visit-video')
+    const audio = page.getByTestId('film-screen').locator('audio')
+    const answer = page.getByRole('group', { name: '林遥的来电' }).getByRole('button', { name: '接听', exact: true })
+    const exit = await recordHandsetExit(answer)
+    await answer.click()
+    await expect(audio).toHaveAttribute('src', /call-dialogue\.mp3$/)
+    await expect(page.getByTestId('answered-call')).toHaveText('true')
+    await expect(page.getByTestId('call-status')).toHaveText('通话中')
+    await expect(video).toHaveJSProperty('paused', true)
+    const connected = page.getByRole('group', { name: '与林遥通话中' })
+    await connected.getByRole('button', { name: '回应 A', exact: true }).click()
+    await expect(audio).toHaveAttribute('src', /call-reply-parking\.mp3$/)
+    await expect(page.getByTestId('trust')).toHaveText('1')
+    await expect(page.getByTestId('current-node')).toHaveText('incoming')
+    await expect(connected).toHaveCount(0)
+    expect(await exit.evaluate(({ finished }) => finished)).toMatchObject({
+      heldFrame: true,
+      endedBeforeLowering: ['call-dialogue.mp3', 'call-reply-parking.mp3'],
+    })
+    await exit.dispose()
+    await expect(page.getByTestId('ending')).toHaveText('你选择了回应 A。')
+    await expect(trailEntries(page)).toHaveText(['call:incoming', 'call:after-a'])
+    expect(urls.map((url) => new URL(url).pathname.replace(/^\/wrangler-plugins\//, '/')).sort())
+      .toEqual([modulePath, threeRuntimeSuffix].sort())
+  })
+}
+
+test('keeps the nested paths usable with the default renderer when the 3D module fails', async ({ page }) => {
+  test.skip(!pathSampleExists, 'The playground or tarball harness supplies the path sample.')
+  await page.route(`**${pathPhoneModule}`, (route) => route.fulfill({ status: 404 }))
+  await page.goto('/?station=call-paths')
+  await start(page).click()
+  await fallback(page).getByRole('button', { name: '接听', exact: true }).click()
+  await expect(page.getByTestId('answered-call')).toHaveText('true')
+  await expect(page.getByTestId('visit-video')).toHaveJSProperty('paused', true)
+  await fallback(page).getByRole('button', { name: '回应 B', exact: true }).click()
+  await expect(page.getByTestId('trust')).toHaveText('-1')
+  await expect(page.getByTestId('ending')).toHaveText('你选择了回应 B。')
+})
 
 test('offers a manual reply after a stalled workshop intro', async ({ page }) => {
   test.skip(!workshopSampleExists, 'The tarball harness supplies the shared workshop sample.')

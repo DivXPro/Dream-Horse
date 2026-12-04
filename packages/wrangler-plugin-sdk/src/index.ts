@@ -5,13 +5,17 @@ export type {
   FilmChallengeIntent,
   FilmChallengeOutcome,
   FilmInteractionIntent,
+  FilmInteractionPath,
   FilmInteractionResult,
   FilmInteractionTemplate,
+  FilmPathIntent,
+  FilmPathOption,
 } from '@dreamloom/wrangler'
 export type {
   InteractionActionView,
   InteractionChallengeView,
   InteractionChoiceFrame,
+  InteractionChoiceIntent,
   InteractionFollowUpView,
   InteractionFrame,
   InteractionMountContext,

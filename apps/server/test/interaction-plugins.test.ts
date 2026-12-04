@@ -185,6 +185,28 @@ describe('interaction plugin registry', () => {
     expect(choice).not.toHaveProperty('authoring')
   })
 
+  test('publishes path-choice authoring with project-authored response groups', async () => {
+    const interactionPaths = [
+      { path: 'answer', label: 'Answer', kind: 'group' },
+      { path: 'decline', label: 'Decline' },
+    ]
+    const fetcher = github(() => Response.json({
+      ...upstreamCatalog,
+      plugins: [{
+        ...plugin,
+        authoring: { ...authoring, templates: ['path-choice'], interactionPaths },
+      }],
+    }))
+    const { app } = await start(fetcher)
+
+    const response = await app.inject(catalogPath)
+    expect(response.statusCode).toBe(200)
+    expect(response.json().plugins[0].authoring).toMatchObject({
+      templates: ['path-choice'],
+      interactionPaths,
+    })
+  })
+
   test('lists component versions and reads only the exact guide through the verified plugin release', async () => {
     const guide = '# 3D 来电\n\n用接听槽位绑定后续回应。'
     const bytes = pack({ ...packageFiles, 'agent-guide.md': encode(guide) })

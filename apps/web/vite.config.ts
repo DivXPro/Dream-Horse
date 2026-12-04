@@ -43,6 +43,7 @@ export default defineConfig({
   },
   server: {
     port: 5173,
+    ...(process.env.DREAMLOOM_E2E_DATA_DIR && { watch: null }),
     fs: {
       allow: [fileURLToPath(new URL('../..', import.meta.url))],
     },

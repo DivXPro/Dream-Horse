@@ -4,7 +4,7 @@ Wrangler runs interactive films from a versioned JSON manifest. Use `@dreamloom/
 
 ## Public API
 
-Import the ESM manifest and runtime API from `@dreamloom/wrangler`. The runtime works in Node without a DOM and reads manifest schema versions 1 and 2.
+Import the ESM manifest and runtime API from `@dreamloom/wrangler`. The runtime works in Node without a DOM. It accepts manifest versions 1, 2, and 3 independently of the package version.
 
 ```ts
 function parseFilmManifest(input: unknown): FilmManifest
@@ -21,6 +21,7 @@ type FilmInteractionIntent =
   | { type: 'choose'; edgeId: string }
   | { type: 'trigger'; actionId: string }
   | { type: 'respond'; optionId: string }
+  | { type: 'select-path'; path: string }
   | FilmChallengeIntent
 type FilmInteractionResult =
   | { accepted: true; outcome?: FilmChallengeOutcome }
@@ -33,6 +34,8 @@ type FilmPlayerSnapshot = {
   globalValues: Readonly<Record<string, boolean | number>>
   flowValues: Readonly<Record<string, boolean | number>>
   options: readonly FilmEdge[]
+  pathOptions?: readonly FilmPathOption[]
+  interactionPath?: FilmInteractionPath
   actions: readonly FilmAction[]
   mediaTimeMs: number
   pendingChoice: FilmEdge | undefined
@@ -51,6 +54,8 @@ type FilmPlayer = {
   chooseMedia(edgeId: string, ticket: MediaTicket, timeMs: number): boolean
   triggerAction(actionId: string, ticket: MediaTicket, timeMs: number): FilmInteractionResult
   openFollowUp(ticket: MediaTicket): FilmFollowUp | undefined
+  openInteractionPaths(ticket: MediaTicket): boolean
+  skipInteractionPaths(ticket: MediaTicket): boolean
   dispatch(intent: FilmInteractionIntent, ticket: MediaTicket, timeMs: number): FilmInteractionResult
   completeMedia(ticket: MediaTicket): boolean
   checkpoint(): FilmPlayerCheckpoint
@@ -61,7 +66,7 @@ type FilmPlayer = {
 
 Create a player for each run. `startAt` initializes the run at the supplied node with the manifest's initial variable values. `updateMediaTime` stores every valid time for the active ticket and returns `true` when the available choices, actions, or challenge change. Pass the current snapshot's `visitToken` to `choose` for ordinary choices, including choices shown after a video without a choice window. A choice made during a video window is stored as `pendingChoice`. The runtime takes its branch after the video and any follow-up finish.
 
-Call `completeMedia(ticket)` when the video ends and read `view()` again. If the visit is still waiting for required input, `completeMedia` returns `false` and the snapshot exposes `mediaEnded: true` with the same ticket. Dispatch the player's input to the runtime with that ticket and call `completeMedia` again after the interaction finishes.
+Call `completeMedia(ticket)` when the video ends and read `view()` again. If a legacy interaction still requires input, `completeMedia` returns `false` and the snapshot exposes `mediaEnded: true` with the same ticket. Dispatch the player's input to the runtime with that ticket and call `completeMedia` again after the interaction finishes.
 
 A playable, non-ending video node can include one `action`. While the clip is playing, the action appears in `view().actions` when its time window and optional `rule` allow it. A standalone action whose rule matches remains available at the end of the clip until triggered. An accepted action applies its `effects` immediately and updates available choices. Each visit can accept the action once, including media retries and seeks. To limit an action across visits, use a variable in its `rule` and set that variable in its `effects`.
 
@@ -73,9 +78,13 @@ Both `triggerAction` and `dispatch` return structured results. Rejection reasons
 
 For `choice-with-follow-up`, put `followUp` on each choice edge that should open the additional group. The group holds an optional `introAudioRef` and `prompt` and at least one option. Each option has a unique `id`, `label`, and optionally `audioRef` and variable `effects`. Store stable asset references for both audio fields and resolve them with the same host media resolver used for video. Existing `timeoutMs` and `defaultOptionId` fields remain readable for compatibility. Responses always require explicit input.
 
-In DreamHorse, select the template on the video node, then open the outgoing choice connection to configure its follow-up. Put response options on the answer route. Each response can set variables and can use its own result route. The node’s Renderer section shows the selected component version, its presentation settings, and its choice bindings.
+In DreamHorse, select the legacy follow-up template on the video node, then open its outgoing choice connection to configure the follow-up. Put response options on the answer route. Each response can set variables and use its own result route. The node’s Renderer section shows the selected component version, its presentation settings, and its choice bindings.
 
 The browser player pauses after the primary choice, plays the opening audio, and then waits for a response. It applies the chosen response’s effects immediately. After response audio and any renderer exit finish, playback resumes at the same frame if there is video left. At the end of the clip, the selected result or primary branch takes effect. A host using the runtime directly can call `openFollowUp(ticket)` to open the group, then dispatch `respond` with an option ID for that ticket.
+
+Use V3’s `path-choice` for multi-step components on a timed video node. `interactionPlugin.pathBindings` uses stable paths such as `answer` and `answer/parking`. A component can declare an open group with `{ path: 'answer', label: 'Answer', kind: 'group' }`; the project binding then owns the response copy with `responses: [{ id, label }]`, and every response has a matching child path binding such as `answer/parking`. Static child declarations remain readable for older components. Every path can apply `onSelectEffects` and play an `audioRef`. Each leaf binds a distinct outgoing `choice` edge with `edgeId`. The engine applies step effects at selection and follows the locked edge at the end of the clip.
+
+Headless hosts submit `select-path` with the active media ticket, then call `openInteractionPaths(ticket)` after presenting an accepted intermediate step. Only the immediate children are offered. Call `skipInteractionPaths(ticket)` to dismiss a waiting interaction and continue with the normal continuation rules. The browser player manages these holds and uses a 30-second wait for each open group. V3 checkpoints preserve the active path and accepted effects.
 
 ## Browser media binding
 
@@ -94,6 +103,7 @@ type VideoVisitOptions = {
   onChoose(edgeId: string, ticket: MediaTicket, timeMs: number): boolean | FilmInteractionResult
   onAction?(actionId: string, ticket: MediaTicket, timeMs: number): FilmInteractionResult
   onChallenge?(intent: FilmChallengeIntent, ticket: MediaTicket, timeMs: number): FilmInteractionResult
+  onSelectPath?(intent: FilmPathIntent, ticket: MediaTicket, timeMs: number): FilmInteractionResult
   onEnded(ticket: MediaTicket): void
   onStatus(status: VideoVisitStatus): void
 }
@@ -109,7 +119,7 @@ type VideoVisitBinding = {
 function bindVideoVisit(video: HTMLVideoElement, options: VideoVisitOptions): VideoVisitBinding
 ```
 
-Forward `onTime` to `updateMediaTime`, `onAction` to `triggerAction`, and `onEnded` to `completeMedia`. Forward `onChoose` to `chooseMedia` for boolean results or to `dispatch({ type: 'choose', edgeId }, ticket, timeMs)` for structured results. Use the binding's `choose`, `triggerAction`, or `dispatch` methods to capture the video position at input time. Autoplay defaults to `true`. On `blocked`, call `binding.play()` directly in the user's play-button handler.
+Forward `onTime` to `updateMediaTime`, `onAction` to `triggerAction`, and `onEnded` to `completeMedia`. Forward `onChoose` to `chooseMedia` for boolean results or to `dispatch({ type: 'choose', edgeId }, ticket, timeMs)` for structured results. Forward `onSelectPath` to `dispatch` with the path intent. Use the binding's `choose`, `triggerAction`, or `dispatch` methods to capture the video position at input time. After `ended`, send any remaining required input directly to the runtime with the pending ticket. Autoplay defaults to `true`. On `blocked`, call `binding.play()` directly in the user's play-button handler.
 
 On `failed`, dispose the binding and attach a fresh video element with the same ticket. The resolver runs again and the player retains the visit, any pending choice, and any applied action. Also dispose when switching runs or visits. Disposal cancels outstanding resolution, removes listeners, and pauses the element. An ended video can stay in place while the same visit displays its post-video choices.
 
@@ -143,8 +153,9 @@ Open `http://127.0.0.1:4176`. The command builds the player, SDK, incoming-call 
 - Start **来电 · JS 文件** to load the Canvas call card from the versioned `plugin.mjs` module. This sample also offers the **HTML** host renderer.
 - Start **来电 · Blob** to fetch the same call-card bundle as text from the playground API and import it as a Blob module.
 - Start **来电 · 3D 手机** (`?station=call-3d`) to load the handset and shared Three.js runtime. **接听** plays the opening line and waits for a response. The phone lowers after the response audio. **拒接** lowers the phone immediately.
+- Start **来电 · 组件路径** (`?station=call-paths`) for the 1.2.0 handset and V3 manifest. The status panel shows the effects from answering and replying before the flat choice edge is followed at clip end.
 - Select **默认控件** (`?station=call-3d&callRenderer=default`) to play the same two-stage manifest with the built-in renderer. The player also uses built-in choices when WebGL is unavailable.
-- In the call samples, the last frame holds the call until you choose **接听** or **拒接**.
+- In the legacy call samples, the last frame holds the call until you choose **接听** or **拒接**.
 - Use the controls below the screen to pause or resume, or press Space while the player has focus. Native video controls stay disabled so they cannot cover the choices.
 - Switch to **走廊** to test the choice and variable behavior below.
 - Choose **拿钥匙** in the lobby. The current clip keeps playing and the key state changes to `true` only at the end. After the branches merge in the hall, **打开储物柜** appears at the end of the hall clip.

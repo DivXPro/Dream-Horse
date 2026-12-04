@@ -282,7 +282,8 @@ export function createPluginHost({
       clear(visit)
       return false
     }
-    const available = hold || frame.actions.length > 0 || frame.options.length > 0 || frame.challenge !== undefined
+    const available = hold || frame.actions.length > 0 || frame.options.length > 0
+      || Boolean(frame.pathOptions?.length) || frame.challenge !== undefined
     const wasVisible = visit.visible
     visit.visible = available
     if (available && visit.mode === 'unselected') {

@@ -1,4 +1,4 @@
-import type { FilmFollowUp, FilmManifestV1, FilmManifestV2 } from '@dreamloom/wrangler'
+import type { FilmFollowUp, FilmManifestV1, FilmManifestV2, FilmManifestV3 } from '@dreamloom/wrangler'
 import type { MediaResolver } from '@dreamloom/wrangler/web'
 import type { InteractionRendererHandle } from '@dreamloom/wrangler-plugin-sdk'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -125,6 +125,125 @@ const dialogue: FilmFollowUp = {
   options: [{ id: 'response', label: 'Respond', audioRef: 'dialogue',
     effects: [{ variableId: 'collected', operation: 'set', value: true }] }],
 }
+
+function pathFilm(): FilmManifestV3 {
+  const film: FilmManifestV3 = { ...structuredClone(manifest), schemaVersion: 3 }
+  const node = film.flows[0]!.nodes[0]!
+  delete node.action
+  node.interactionTemplate = 'path-choice'
+  node.interactionPlugin = {
+    id: 'test-paths', version: '1.0.0', config: {}, pathBindings: {
+      answer: {
+        label: 'Answer', audioRef: 'opening',
+        onSelectEffects: [{ variableId: 'collected', operation: 'set', value: true }],
+      },
+      'answer/leave': { edgeId: 'leave' },
+    },
+  }
+  return film
+}
+
+describe('component path presentation', () => {
+  it('fires afterChoice on both stages, holds through audio and exits only after a leaf', async () => {
+    const afterChoice = vi.fn<NonNullable<InteractionRendererHandle['afterChoice']>>()
+    const settle = vi.fn<NonNullable<InteractionRendererHandle['settle']>>(() => true)
+    view = createFilmPlayerView({
+      container, manifest: pathFilm(), resolveMedia: (ref) => `/${ref}`,
+      renderers: {
+        'test-paths@1.0.0': {
+          apiVersion: 1, supportedTemplates: ['path-choice'], parseConfig: () => ({}),
+          renderer: {
+            mount({ container: overlay, dispatch }) {
+              const control = document.createElement('button')
+              overlay.append(control)
+              return {
+                update(frame) {
+                  const option = frame.pathOptions?.[0]
+                  control.hidden = !option
+                  control.textContent = option?.label ?? ''
+                  control.onclick = option ? () => { dispatch({ type: 'select-path', path: option.path }) } : null
+                },
+                afterChoice, settle, dispose() { control.remove() },
+              }
+            },
+          },
+        },
+      },
+    })
+    view.start()
+    const video = await videoReady()
+    video.currentTime = 0.2
+    video.dispatchEvent(new Event('timeupdate'))
+    button('Answer')!.click()
+    expect(video.paused).toBe(true)
+    expect(afterChoice).toHaveBeenLastCalledWith(expect.objectContaining({
+      intent: { type: 'select-path', path: 'answer' },
+      interactionPath: expect.objectContaining({ isLeaf: false }),
+    }))
+    expect(view.snapshot().film?.globalValues.collected).toBe(true)
+    expect(view.snapshot().film?.pendingChoice).toBeUndefined()
+    expect(button('Leave')).toBeUndefined()
+    await vi.waitFor(() => expect(container.querySelector('audio')).toBeTruthy())
+    container.querySelector('audio')!.dispatchEvent(new Event('ended'))
+    await vi.waitFor(() => expect(button('Leave')).toBeTruthy())
+    expect(video.paused).toBe(true)
+    expect(settle).not.toHaveBeenCalled()
+    button('Leave')!.click()
+    expect(afterChoice).toHaveBeenLastCalledWith(expect.objectContaining({
+      intent: { type: 'select-path', path: 'answer/leave' },
+      interactionPath: expect.objectContaining({ isLeaf: true, edgeId: 'leave' }),
+    }))
+    expect(afterChoice).toHaveBeenCalledTimes(2)
+    expect(settle).toHaveBeenCalledTimes(1)
+    expect(video.paused).toBe(false)
+    expect(view.snapshot().film?.pendingChoice?.id).toBe('leave')
+    video.dispatchEvent(new Event('ended'))
+    expect(view.snapshot().film?.trail.at(-1)?.edgeId).toBe('leave')
+  })
+
+  it('uses the same path buttons and settlement when the component is unavailable', async () => {
+    const film = pathFilm()
+    delete film.flows[0]!.nodes[0]!.interactionPlugin!.pathBindings!.answer!.audioRef
+    view = createFilmPlayerView({ container, manifest: film, resolveMedia: (ref) => `/${ref}` })
+    view.start()
+    const video = await videoReady()
+    video.currentTime = 0.2
+    video.dispatchEvent(new Event('timeupdate'))
+    button('Answer')!.click()
+    expect(video.paused).toBe(true)
+    expect(view.snapshot().film?.globalValues.collected).toBe(true)
+    button('Leave')!.click()
+    expect(view.snapshot().film?.pendingChoice?.id).toBe('leave')
+    video.dispatchEvent(new Event('ended'))
+    expect(view.snapshot().film?.trail.at(-1)?.edgeId).toBe('leave')
+  })
+
+  it('restores an open path group paused, then continues on timeout without reapplying its effect', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    const film = pathFilm()
+    const binding = film.flows[0]!.nodes[0]!.interactionPlugin!.pathBindings!.answer!
+    delete binding.audioRef
+    film.variables.push({ id: 'calls', name: 'Calls', type: 'integer', initial: 0 })
+    binding.onSelectEffects = [{ variableId: 'calls', operation: 'add', value: 1 }]
+    view = createFilmPlayerView({ container, manifest: film, resolveMedia: (ref) => `/${ref}` })
+    view.start()
+    const original = await videoReady()
+    original.currentTime = 0.2
+    original.dispatchEvent(new Event('timeupdate'))
+    button('Answer')!.click()
+
+    view.restore(view.checkpoint())
+    const restored = await videoReady()
+    expect(restored.paused).toBe(true)
+    expect(button('Leave')).toBeTruthy()
+    expect(view.snapshot().film?.globalValues.calls).toBe(1)
+    await vi.advanceTimersByTimeAsync(30_000)
+    expect(restored.paused).toBe(false)
+    restored.dispatchEvent(new Event('ended'))
+    expect(view.snapshot().film?.trail.at(-1)?.edgeId).toBe('default')
+    expect(view.snapshot().film?.globalValues.calls).toBe(1)
+  })
+})
 
 describe('createFilmPlayerView', () => {
   it.each(['catalog completion', 'wait limit'] as const)('can defer opening time-zero interactions until %s', async (condition) => {

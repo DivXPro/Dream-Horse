@@ -1,4 +1,6 @@
-import type { FilmChallengeSnapshot, FilmInteractionIntent, FilmInteractionResult } from './runtime.js'
+import type {
+  FilmChallengeSnapshot, FilmInteractionIntent, FilmInteractionPath, FilmInteractionResult, FilmPathOption,
+} from './runtime.js'
 
 export type MediaResolver = (
   ref: string,
@@ -41,6 +43,8 @@ export type InteractionFrame = {
   options: readonly InteractionOptionView[]
   actions: readonly InteractionActionView[]
   followUp?: InteractionFollowUpView
+  pathOptions?: readonly FilmPathOption[]
+  interactionPath?: FilmInteractionPath
   challenge?: InteractionChallengeView
   mediaTimeMs: number
   paused: boolean
@@ -48,13 +52,15 @@ export type InteractionFrame = {
   reducedMotion: boolean
 }
 
+export type InteractionChoiceIntent = Extract<FilmInteractionIntent, { type: 'choose' | 'select-path' }>
+
 export type InteractionSettlementFrame = InteractionFrame & {
-  intent: Extract<FilmInteractionIntent, { type: 'choose' }>
+  intent: InteractionChoiceIntent
   elapsedMs: number
 }
 
 export type InteractionChoiceFrame = InteractionFrame & {
-  intent: Extract<FilmInteractionIntent, { type: 'choose' }>
+  intent: InteractionChoiceIntent
   signal: AbortSignal
   hasFollowUp?: boolean
   playAudio(ref: string): Promise<void>

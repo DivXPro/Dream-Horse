@@ -12,7 +12,8 @@ const station = params.get('station')
 const isChallenges = station === 'challenges'
 const isCallSample = station !== 'corridor' && !isChallenges
 const isBlobCall = station === 'call-blob'
-const is3DCall = station === 'call-3d'
+const isPathCall = station === 'call-paths'
+const is3DCall = station === 'call-3d' || isPathCall
 const rendererParam = params.get('callRenderer')
 const callRenderer = is3DCall ? (rendererParam === 'default' ? 'default' : '3d') : (rendererParam === 'html' ? 'html' : 'canvas')
 const host = document.getElementById('player')!
@@ -32,20 +33,23 @@ const rendererSwitch = document.getElementById('renderer-switch')!
 simulateFailure.checked = params.get('failMediaOnce') === '1'
 
 const manifestName = params.get('manifest')
-  ?? (isChallenges ? 'challenges.json' : is3DCall ? 'call-3d.json' : 'manifest.json')
-const workshopSample = manifestName === 'wrangler-plugins/samples/phone.json'
+  ?? (isChallenges ? 'challenges.json' : isPathCall ? 'wrangler-plugins/samples/phone-paths.json'
+    : is3DCall ? 'call-3d.json' : 'manifest.json')
+const workshopSample = /^wrangler-plugins\/samples\/phone(?:-paths)?\.json$/.test(manifestName)
 const manifestResponse = await fetch(new URL(manifestName, document.baseURI), { cache: 'no-store' })
 if (!manifestResponse.ok) throw new Error(`Could not load ${manifestName}: ${manifestResponse.status}`)
 const manifest = parseFilmManifest(await manifestResponse.json())
 const callNode = manifest.flows.find(({ id }) => id === 'call')?.nodes.find(({ id }) => id === 'incoming')
 if (isBlobCall && callNode?.interactionPlugin) callNode.interactionPlugin.id = 'incoming-call-blob'
-if (callRenderer === 'default' && callNode) delete callNode.interactionPlugin
+if (!isPathCall && callRenderer === 'default' && callNode) delete callNode.interactionPlugin
 
 const clips = new Map([
   ['call-clip', workshopSample ? '/wrangler-plugins/samples/phone.webm' : '/media/call.webm'],
   ['call-dialogue', '/call-dialogue.mp3'],
   ['reply-parking', '/call-reply-parking.mp3'],
   ['reply-wait', '/call-reply-wait.mp3'],
+  ['reply-a', '/call-reply-parking.mp3'],
+  ['reply-b', '/call-reply-wait.mp3'],
   ['lobby-clip', '/media/intro.webm'],
   ['hallway-clip', '/media/hall.webm'],
 ])
@@ -117,9 +121,10 @@ function pluginOptions() {
 function formatStatus(snapshot: FilmPlayerSnapshot | undefined) {
   if (!snapshot) return '—'
   if (snapshot.pendingChoice) return '等待片尾'
+  if (snapshot.interactionPath && snapshot.interactionPath.phase !== 'closed') return '通话中'
   if (snapshot.ending) return '已结束'
   if (snapshot.actions.length) return '可交互'
-  if (snapshot.options.length) return '来电中'
+  if (snapshot.options.length || snapshot.pathOptions?.length) return '来电中'
   return '—'
 }
 
@@ -128,7 +133,8 @@ function renderState(snapshot: FilmPlayerSnapshot | undefined) {
   hasKey.textContent = String(snapshot?.globalValues.hasKey ?? false)
   callStatus.textContent = formatStatus(snapshot)
   const reply = snapshot?.globalValues.callReply
-  callReply.textContent = reply === 1 ? '我去停车场' : reply === 2 ? '你先说怎么了' : '—'
+  callReply.textContent = snapshot?.interactionPath?.isLeaf ? snapshot.interactionPath.label
+    : reply === 1 ? '我去停车场' : reply === 2 ? '你先说怎么了' : '—'
   if (workshopSample) {
     for (const [id, element] of workshopVariables) element.textContent = String(snapshot?.globalValues[id] ?? '—')
   }
@@ -151,7 +157,7 @@ hasKey.closest('div')!.hidden = isCallSample
 callStatus.closest('div')!.hidden = !isCallSample
 callReply.closest('div')!.hidden = !is3DCall
 for (const [, element] of workshopVariables) element.closest('div')!.hidden = !workshopSample
-rendererSwitch.hidden = !isCallSample || isBlobCall
+rendererSwitch.hidden = !isCallSample || isBlobCall || isPathCall
 if (!rendererSwitch.hidden) {
   rendererSwitch.querySelectorAll<HTMLAnchorElement>('[data-renderer]').forEach((link) => {
     const for3D = link.dataset.renderer === '3d' || link.dataset.renderer === 'default'

@@ -4,6 +4,7 @@ import catalogData from '../../interaction-assets/catalog.json'
 import cardBoxDrawSample from '../../interaction-assets/samples/card-box-draw.json'
 import cardBoxSample from '../../interaction-assets/samples/card-box.json'
 import phoneSample from '../../interaction-assets/samples/phone.json'
+import phonePaths from '../../interaction-assets/samples/phone-paths.json'
 import cardBox from '../../../../packages/wrangler-plugin-card-box/src/index.js'
 import { createInteractionCatalog } from './interaction-catalog.js'
 import { validateInteractionRelease } from './interaction-release.js'
@@ -42,6 +43,17 @@ describe('validateInteractionRelease', () => {
     await expect(validateInteractionRelease(parseFilmManifest(cardBoxDrawSample), registry)).resolves.toEqual([])
   })
 
+  it('keeps scene-specific response copy in the project instead of the component catalog', async () => {
+    const definitions = await catalog().listComponents()
+    const phone = definitions.find(({ id, version }) => id === 'incoming-call-3d' && version === '1.2.0')
+    expect(phone?.authoring.interactionPaths).toEqual([
+      { path: 'answer', label: '接听', kind: 'group' },
+      { path: 'decline', label: '拒接' },
+    ])
+    expect(phone?.authoring.agentGuide).toMatch(/incoming-call-3d\/1\.2\.0\/agent-guide\.md$/)
+    expect(JSON.stringify(phone)).not.toMatch(/停车场|留在这里|parking|stay/)
+  })
+
   it.each([
     ['   ', false],
     ['🌙'.repeat(24), true],
@@ -62,6 +74,27 @@ describe('validateInteractionRelease', () => {
       }))
       expect(() => cardBox.parseConfig(ref.config)).toThrow(TypeError)
     }
+  })
+
+  it('accepts the V3 sample and requires every project response to keep its binding', async () => {
+    await expect(validateInteractionRelease(parseFilmManifest(phonePaths), catalog())).resolves.toEqual([])
+    const manifest = parseFilmManifest(phonePaths)
+    const plugin = manifest.flows[0]!.nodes[0]!.interactionPlugin!
+    if (!('pathBindings' in plugin) || !plugin.pathBindings) throw new Error('Expected component paths')
+    delete plugin.pathBindings['answer/reply-b']
+    await expect(validateInteractionRelease(manifest, catalog())).resolves.toContainEqual({
+      code: 'missing', path: ['flows', 0, 'nodes', 0, 'interactionPlugin', 'pathBindings', 'answer/reply-b'],
+    })
+  })
+
+  it('requires a project response group for a dynamic path group', async () => {
+    const manifest = parseFilmManifest(phonePaths)
+    const plugin = manifest.flows[0]!.nodes[0]!.interactionPlugin!
+    if (!('pathBindings' in plugin) || !plugin.pathBindings) throw new Error('Expected component paths')
+    delete plugin.pathBindings.answer!.responses
+    await expect(validateInteractionRelease(manifest, catalog())).resolves.toContainEqual({
+      code: 'noResponses', path: ['flows', 0, 'nodes', 0, 'interactionPlugin', 'pathBindings', 'answer'],
+    })
   })
 
   it('associates invalid draft references and component fields with their exact positions', async () => {

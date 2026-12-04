@@ -3,7 +3,7 @@ import type {
   InteractiveAction, InteractiveChallenge, InteractiveFollowUp, InteractiveProject, SceneId, ScriptNode,
 } from '@dreamloom/script-core'
 import type {
-  FilmAction, FilmChallenge, FilmEffect, FilmFlow, FilmFollowUp, FilmManifest, FilmManifestV1,
+  FilmAction, FilmChallenge, FilmEffect, FilmFlow, FilmFollowUp, FilmManifest, FilmManifestV1, FilmManifestV2,
   FilmNode, FilmPluginRef, FilmRule, FilmVariable, NodeRef,
 } from '@dreamloom/wrangler'
 import { interactiveVideoAssetRef } from './interactive-video-source.js'
@@ -27,10 +27,11 @@ function copyRule({ mode, checks }: FilmRule): FilmRule {
   return { mode, checks: checks.map(({ variableId, operator, value }) => ({ variableId, operator, value })) }
 }
 
-function copyPluginRef({ id, version, config, slotBindings }: FilmPluginRef): FilmPluginRef {
+function copyPluginRef({ id, version, config, slotBindings, pathBindings }: FilmPluginRef): FilmPluginRef {
   return {
     id, version, config: structuredClone(config),
     ...(slotBindings !== undefined && { slotBindings: { ...slotBindings } }),
+    ...(pathBindings !== undefined && { pathBindings: structuredClone(pathBindings) }),
   }
 }
 
@@ -108,7 +109,7 @@ function challengeRequiresV2(challenge: FilmChallenge | undefined): boolean {
     || challenge.lockedEffects !== undefined
 }
 
-function supportsFilmManifestV1(flows: FilmFlow[]): flows is FilmManifestV1['flows'] {
+function supportsFilmManifestV1(flows: FilmManifestV2['flows']): flows is FilmManifestV1['flows'] {
   return flows.every(({ nodes, edges }) =>
     nodes.every(({ challenge, interactionPlugin }) =>
       interactionPlugin?.slotBindings === undefined && !challengeRequiresV2(challenge))
@@ -116,6 +117,11 @@ function supportsFilmManifestV1(flows: FilmFlow[]): flows is FilmManifestV1['flo
       kind !== 'result' && onAcceptEffects === undefined
       && (!followUp || (followUp.timeoutMs !== undefined && followUp.defaultOptionId !== undefined
         && !followUp.options.some(({ resultEdgeId }) => resultEdgeId !== undefined)))))
+}
+
+function supportsFilmManifestV2(flows: FilmFlow[]): flows is FilmManifestV2['flows'] {
+  return flows.every(({ nodes }) => nodes.every(({ interactionPlugin, interactionTemplate }) =>
+    interactionPlugin?.pathBindings === undefined && interactionTemplate !== 'path-choice'))
 }
 
 export type SceneVideoResolver = (sceneId: SceneId) => string | undefined
@@ -183,6 +189,7 @@ export function toFilmManifest(
       }),
     }
   })
+  if (!supportsFilmManifestV2(flows)) return { schemaVersion: 3, ...projectFields, flows }
   return supportsFilmManifestV1(flows)
     ? { schemaVersion: 1, ...projectFields, flows }
     : { schemaVersion: 2, ...projectFields, flows }

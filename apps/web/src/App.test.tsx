@@ -254,6 +254,53 @@ test('媒体集通过平铺目录打开套图并切换预览', async () => {
   }
 })
 
+test('媒体集在素材和目录中显示视频首帧并打开播放器', async () => {
+  vi.stubGlobal('IntersectionObserver', class {
+    constructor(private readonly onIntersect: IntersectionObserverCallback) {}
+    observe(target: Element) {
+      const entry = { target, isIntersecting: true } as IntersectionObserverEntry
+      this.onIntersect([entry], this as unknown as IntersectionObserver)
+    }
+    disconnect() {}
+  })
+  vi.stubGlobal('fetch', vi.fn(async (input: string) => {
+    if (input === '/api/media-library?kind=all') return Response.json({
+      directories: [{ id: 'takes', name: '候选成片' }],
+      entries: [
+        { id: 'video', kind: 'video', title: '渡轮离岸', dramaId: 'harbor', dramaName: '雾港', directoryIds: ['takes'],
+          members: [{ assetId: 'ferry-video' }] },
+        { id: 'image', title: '渡轮甲板', dramaId: 'harbor', dramaName: '雾港', directoryIds: ['takes'],
+          members: [{ assetId: 'ferry-deck' }] },
+      ],
+    })
+    return new Response(null, { status: 404 })
+  }))
+  try {
+    location.hash = '#/media'
+    render(<App />)
+    const videoUrl = '/api/dramas/harbor/assets/ferry-video'
+    const imageUrl = '/api/dramas/harbor/assets/ferry-deck'
+    const videoCard = await screen.findByRole('button', { name: '渡轮离岸' })
+    expect(videoCard.querySelector('video')).toHaveAttribute('src', videoUrl + '#t=0.1')
+    expect(videoCard.querySelector('img')).toBeNull()
+    expect(screen.getByRole('button', { name: '渡轮甲板' }).querySelector('img')).toHaveAttribute('src', imageUrl)
+
+    fireEvent.click(screen.getByRole('button', { name: '目录' }))
+    const directory = screen.getByRole('button', { name: /候选成片/ })
+    expect(directory.querySelector('video')).toHaveAttribute('src', videoUrl + '#t=0.1')
+    expect(directory.querySelector('img')).toHaveAttribute('src', imageUrl)
+    fireEvent.click(directory)
+    fireEvent.click(screen.getByRole('button', { name: '渡轮离岸' }))
+    const preview = screen.getByRole('dialog', { name: '渡轮离岸' })
+    const player = preview.querySelector('video')
+    expect(player).toHaveAttribute('src', videoUrl)
+    expect(player).toHaveAttribute('controls')
+    expect(screen.queryByTestId('image-preview-overlay')).not.toBeInTheDocument()
+  } finally {
+    vi.unstubAllGlobals()
+  }
+})
+
 test('点击角色切换到角色区', async () => {
   render(<App />)
   fireEvent.click(await screen.findByRole('button', { name: /^角色/ }))

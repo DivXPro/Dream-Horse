@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { parseFilmManifest } from '@dreamloom/wrangler'
+import { interactionPathParent, parseFilmManifest } from '@dreamloom/wrangler'
 import type { FilmManifest, FilmPluginValue, FilmVariable } from '@dreamloom/wrangler'
 import { createFilmPlayerView } from '@dreamloom/wrangler-player'
 import type { FilmPlayerViewState, InteractionComponentDefinition } from '@dreamloom/wrangler-player'
@@ -33,9 +33,9 @@ type PreviewProps = Omit<ReturnType<typeof createInteractionCatalog>, 'list'> & 
   config: Record<string, FilmPluginValue>
 }
 
-function previewPhase({ film, mediaStatus, paused, followUp, settling, challengeHolding }: FilmPlayerViewState): PreviewPhase {
+function previewPhase({ film, mediaStatus, paused, followUp, pathChoices, settling, challengeHolding }: FilmPlayerViewState): PreviewPhase {
   if (mediaStatus === 'failed' || film?.diagnostic) return 'failed'
-  if (followUp) return 'responding'
+  if (followUp || (settling && pathChoices?.length)) return 'responding'
   if (settling || (challengeHolding && film?.challenge?.complete)) return 'settling'
   if (challengeHolding || film?.mediaEnded) return 'awaitingInteraction'
   if (film?.ending !== undefined || mediaStatus === 'ended') return 'ended'
@@ -70,10 +70,19 @@ function createPreviewReport(manifest: FilmManifest, publish: (report: PreviewRe
     const reply = primary?.followUp?.options.find(({ id }) => id === film.selectedFollowUpId)
     const outcome = film.challenge?.outcome
     const outcomeLabel = outcome?.kind === 'draw' ? outcome.label : outcome && film.challenge?.label
-    const currentResults = [primary?.label, reply?.label, outcomeLabel].filter((label): label is string => Boolean(label))
+    const target = flow?.nodes.find(({ id }) => id === film.current?.nodeId)
+    const selection = film.interactionPath
+    const currentResults = selection ? [selection.label]
+      : [primary?.label, reply?.label, outcomeLabel].filter((label): label is string => Boolean(label))
+    if (selection) {
+      const bindings = target?.interactionPlugin && 'pathBindings' in target.interactionPlugin
+        ? target.interactionPlugin.pathBindings : undefined
+      for (let parent = interactionPathParent(selection.path); parent; parent = interactionPathParent(parent)) {
+        currentResults.unshift(bindings?.[parent]?.label ?? parent)
+      }
+    }
     const routeId = film.trail.at(-1)?.edgeId
     const edge = routeId && routes.get(routeId)
-    const target = flow?.nodes.find(({ id }) => id === film.current?.nodeId)
     const sameVisit = film.visitToken?.visit === previousVisit
     const fault = film.diagnostic?.code === 'invalidEffect'
       ? [film.diagnostic.variableId, film.diagnostic.edgeId, film.diagnostic.effectPath?.join('.')].filter(Boolean).join(' · ')

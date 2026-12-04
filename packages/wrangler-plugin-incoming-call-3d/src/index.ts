@@ -196,7 +196,7 @@ function mount({ container, config, dispatch, runtimes, prepareAudio }: PluginMo
       }
       previous = { width, height, ratio, seconds, reducedMotion, labels }
     },
-    afterChoice({ intent, hasFollowUp, playAudio }: InteractionChoiceFrame) {
+    afterChoice({ intent, hasFollowUp, playAudio }: InteractionChoiceFrame & { intent: { type: 'choose'; edgeId: string } }) {
       const legacyAudio = intent.edgeId === config.rightEdgeId ? config.callAudioRef : undefined
       if (!hasFollowUp && !legacyAudio) return
       connected = true
