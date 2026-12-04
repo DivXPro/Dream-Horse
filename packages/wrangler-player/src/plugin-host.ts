@@ -1,4 +1,5 @@
 import type { FilmInteractionTemplate, FilmPluginRef } from '@dreamloom/wrangler'
+import type { MediaResolver } from '@dreamloom/wrangler/web'
 import type {
   InteractionChoiceFrame,
   InteractionFrame,
@@ -19,7 +20,7 @@ type Dispatch = InteractionMountContext<unknown>['dispatch']
 type Plugin = WranglerInteractionPlugin<unknown>
 type ImportModule = (href: string) => Promise<unknown>
 type Ready = { plugin: Plugin; config: unknown; runtimes: Readonly<Partial<PluginRuntimeMap>> }
-type Instance = { root: HTMLElement; handle: InteractionRendererHandle | undefined }
+type Instance = { root: HTMLElement; controller: AbortController; handle: InteractionRendererHandle | undefined }
 const runtimeExport = { gsap: 'timeline', three: 'WebGLRenderer' } as const satisfies Record<PluginRuntimeId, string>
 const legacyTemplates: readonly FilmInteractionTemplate[] = ['choice', 'action']
 
@@ -67,6 +68,7 @@ export function createPluginHost({
   catalog = createDefaultPluginCatalog(window, trustedOrigins),
   renderers,
   prepareAudio,
+  resolveMedia,
   onChange,
 }: {
   window: Window
@@ -74,6 +76,7 @@ export function createPluginHost({
   trustedOrigins?: readonly string[] | undefined
   renderers?: Readonly<Record<string, WranglerRendererPlugin>> | undefined
   prepareAudio?: (ref: string) => void
+  resolveMedia?: MediaResolver
   onChange: () => void
 }, importModule: ImportModule = nativeImport) {
   const imports = new Map<string, Promise<unknown>>()
@@ -184,6 +187,7 @@ export function createPluginHost({
   }
 
   function release(instance: Instance) {
+    instance.controller.abort()
     try {
       instance.handle?.dispose()
     } catch {
@@ -240,7 +244,7 @@ export function createPluginHost({
     root.style.position = 'absolute'
     root.style.inset = '0'
     root.style.pointerEvents = 'none'
-    const instance: Instance = { root, handle: undefined }
+    const instance: Instance = { root, controller: new AbortController(), handle: undefined }
     visit.instance = instance
     visit.container.append(root)
     instance.handle = ready.plugin.renderer.mount({
@@ -251,6 +255,11 @@ export function createPluginHost({
       ...(visit.ref.slotBindings && { choiceSlots: Object.freeze({ ...visit.ref.slotBindings }) }),
       ...(prepareAudio && { prepareAudio: (ref: string) => {
         if (current === visit && visit.instance === instance) prepareAudio(ref)
+      } }),
+      ...(resolveMedia && { resolveMedia: (ref: string, context: { signal: AbortSignal }) => {
+        const signal = AbortSignal.any([context.signal, instance.controller.signal])
+        signal.throwIfAborted()
+        return resolveMedia(ref, { signal })
       } }),
       dispatch(intent) {
         if (current !== visit || visit.instance !== instance || !visit.visible) {

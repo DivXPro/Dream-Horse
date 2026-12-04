@@ -1,3 +1,4 @@
+import type { MediaResolver } from './interaction.js'
 import type { FilmChallengeIntent, FilmInteractionIntent, FilmInteractionResult, MediaTicket } from './runtime.js'
 
 export type {
@@ -13,12 +14,8 @@ export type {
   InteractionRendererHandle,
   InteractionSettlementFrame,
   InteractionViewport,
+  MediaResolver,
 } from './interaction.js'
-
-export type MediaResolver = (
-  ref: string,
-  context: { signal: AbortSignal },
-) => string | Promise<string>
 
 export type VideoVisitStatus = 'resolving' | 'ready' | 'playing' | 'blocked' | 'failed' | 'ended'
 

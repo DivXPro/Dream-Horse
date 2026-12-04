@@ -25,6 +25,7 @@ import { InteractiveComponentPicker, InteractiveComponentPreview, type Interacti
 import { InteractiveVideoField } from './InteractiveVideoField.js'
 import { getPityVariableIds, InteractiveEdgeRuleEditor, InteractiveEffectsEditor, type InteractiveVariableGroups } from './InteractiveRules.js'
 import { InteractiveSelect } from './InteractiveSelect.js'
+import { useInteractionComponents } from './interaction-catalog.js'
 import { interactiveResultRoutes } from './interactive-graph.js'
 import { describeInteractiveEdge, describeInteractiveEffects, describeInteractiveRule, useInteractiveLabels } from './interactive-labels.js'
 
@@ -354,13 +355,14 @@ function ResultTarget({ project, flow, sourceId, result, edgeId, onChange, draft
   const edge = flow.edges.find(({ id, kind, from }) =>
     id === edgeId && kind === 'result' && from.flowId === flow.id && from.nodeId === sourceId)
   const fallback = result.kind === 'response' ? labels.inheritedTarget : labels.conditionalTarget
+  const label = result.kind === 'draw-incomplete' ? labels.drawIncompleteTarget : labels.resultTarget
   const target = draftTarget === undefined ? edge?.to ?? null : draftTarget
   const missing = draftTarget === undefined && edgeId !== undefined && !edge
   return (
     <div className="grid gap-1 text-xs font-medium">
-      {labels.resultTarget}
+      {label}
       <TargetSelect project={project} target={target}
-        label={labels.resultTarget} placeholder={missing ? labels.missingResult : fallback}
+        label={label} placeholder={missing ? labels.missingResult : fallback}
         onChange={(target) => onChange(result, target)} />
       {missing && <p role="alert" className="text-destructive">{labels.missingResult}</p>}
       {(target || missing) && <Button type="button" size="xs" variant="ghost" className="justify-self-start"
@@ -584,7 +586,7 @@ function ChoiceResultEditors({ edge, source, variables, readOnlyVariableIds, ren
           onChange={(effects) => onChange({ ...edge, onAcceptEffects: effects.length ? effects : undefined })} />
       </Disclosure>
       {(canAddFollowUp || edge.followUp) && <Disclosure label={labels.followUp}
-        summary={edge.followUp?.options.find(({ id }) => id === edge.followUp?.defaultOptionId)?.label ?? labels.none}>
+        summary={edge.followUp?.options.map(({ label }) => label).join(' · ') || labels.none}>
         <InteractiveFollowUpEditor edgeId={edge.id} value={edge.followUp} onChange={(followUp) => onChange({ ...edge, followUp })}
           variables={variables} readOnlyVariableIds={readOnlyVariableIds} renderTarget={renderTarget} />
       </Disclosure>}
@@ -669,7 +671,16 @@ function NodeInteractionEditor({ project, flow, node, outgoing, preset, initialP
   const hasFollowUp = choices.some(({ followUp }) => followUp)
   const [patch, setPatch] = useState<Partial<InteractiveNode>>(() => preset ? presetPatch(node, preset, labels) : {})
   const configured = { ...node, ...patch }
-  const { challenge } = configured
+  const { challenge, interactionPlugin } = configured
+  const { request } = useInteractionComponents()
+  const definition = preset?.definition ?? (interactionPlugin && request.status === 'ready'
+    ? request.components.find(({ id, version }) => id === interactionPlugin.id && version === interactionPlugin.version)
+    : undefined)
+  const maxDrawOutcomes = definition?.authoring.maxDrawOutcomes
+  const exceedsDrawLimit = challenge?.kind === 'draw' && maxDrawOutcomes !== undefined
+    && challenge.outcomes.length > maxDrawOutcomes
+  const checkingDrawLimit = challenge?.kind === 'draw' && Boolean(interactionPlugin && !preset?.definition)
+    && request.status === 'loading'
   const template = nodeInteractionTemplate(configured, hasFollowUp)
   const needsPassword = template === 'unlock' && !challenge
   const [pane, setPane] = useState(initialPane)
@@ -694,11 +705,13 @@ function NodeInteractionEditor({ project, flow, node, outgoing, preset, initialP
   )
 
   function save() {
+    if (checkingDrawLimit || exceedsDrawLimit) return
     const changes = { ...patch, ...(showRenderer && pluginDraft && { interactionPlugin: pluginDraft.value }) }
     if (Object.keys(changes).length) onUpdate(changes)
     if (defaultTarget) onDefaultRoute(defaultTarget)
     for (const { result, target } of Object.values(resultTargets)) {
       if (result.kind === 'draw' && (challenge?.kind !== 'draw' || !challenge.outcomes.some(({ id }) => id === result.outcomeId))) continue
+      if (result.kind === 'draw-incomplete' && (challenge?.kind !== 'draw' || !challenge.allowIncomplete)) continue
       onResultTarget(result, target ?? undefined)
     }
     onClose()
@@ -712,6 +725,9 @@ function NodeInteractionEditor({ project, flow, node, outgoing, preset, initialP
         ...(showRenderer ? [{ key: 'renderer' as const, label: labels.componentParameters }] : []),
         ...(showDisplay ? [{ key: 'display' as const, label: labels.displayChoice }] : []),
       ]} />}
+    {exceedsDrawLimit && <p role="alert" className="text-xs text-destructive">
+      {labels.drawOutcomeOverLimit.replace('{count}', String(maxDrawOutcomes))}
+    </p>}
     <div hidden={currentPane !== 'rules'} className="grid gap-3">
       {node.ending !== undefined &&
         <TextField label={labels.endingName} value={configured.ending ?? ''}
@@ -726,8 +742,9 @@ function NodeInteractionEditor({ project, flow, node, outgoing, preset, initialP
         })} />
       ) : challenge ? <>
         <InteractiveChallengeEditor key={challenge.id} value={challenge} variables={variables}
+          maxDrawOutcomes={maxDrawOutcomes}
           readOnlyVariableIds={readOnlyVariableIds} onChange={(challenge) => update({ challenge })} renderTarget={renderTarget} />
-        <DefaultRouteSettings label={labels.challengeFallback} project={project} outgoing={outgoing}
+        <DefaultRouteSettings label={labels.challengeContinuation} project={project} outgoing={outgoing}
           draftTarget={defaultTarget} onChange={setDefaultTarget} />
       </> : <>
         {template === 'choice-with-follow-up' && !hasFollowUp && <p className="text-sm text-muted-foreground">{labels.followUpHint}</p>}
@@ -758,7 +775,7 @@ function NodeInteractionEditor({ project, flow, node, outgoing, preset, initialP
       <TextField label={labels.prompt} value={configured.prompt ?? ''} onChange={(prompt) => update({ prompt: prompt || undefined })} />
     </div>}
     <InspectorSaveActions onClose={onClose} onSave={save}
-      disabled={needsPassword || (showRenderer && pluginDraft?.valid !== true)} />
+      disabled={needsPassword || checkingDrawLimit || exceedsDrawLimit || (showRenderer && pluginDraft?.valid !== true)} />
   </div>
 }
 
@@ -873,7 +890,9 @@ export function InteractiveNodeInspector({
       {dialog && dialog.kind !== 'effects' && <InspectorDialog
         title={dialog.kind === 'picker' ? labels.chooseComponent : labels.componentSection} description={node.name} onClose={closeDialog}>
         {dialog.kind === 'picker' ? <InteractiveComponentPicker allowedTemplates={available}
-          onSelect={(preset) => setDialog({ kind: 'config', preset, pane: preset.definition ? 'renderer' : 'rules' })} />
+          onSelect={(preset) => setDialog({
+            kind: 'config', preset, pane: preset.template !== 'draw' && preset.definition ? 'renderer' : 'rules',
+          })} />
           : <NodeInteractionEditor project={project} flow={flow} node={node} outgoing={outgoing} preset={dialog.preset}
             initialPane={dialog.pane} onUpdate={onUpdate} onDefaultRoute={onDefaultRoute} onResultTarget={onResultTarget} onClose={closeDialog} />}
       </InspectorDialog>}

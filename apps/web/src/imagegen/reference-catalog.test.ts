@@ -24,6 +24,22 @@ function makeWorld() {
 }
 
 describe('image edit reference catalog', () => {
+  test('includes scoped shared-library images for draw artwork while keeping edit references local', () => {
+    const world = makeWorld()
+    const media = { directories: [], entries: [
+      { id: 'local', dramaId: world.dramaId, dramaName: 'Here', title: 'Local artwork', directoryIds: [], members: [{ assetId: 'front' }] },
+      { id: 'shared', dramaId: 'another drama', dramaName: 'Shared', title: 'Shared artwork', directoryIds: [], members: [{ assetId: 'front/1' }] },
+    ] }
+    const mediaIds = (catalog: ReturnType<typeof buildReferenceCatalog>) => catalog.images
+      .filter(({ source }) => source === 'media').map(({ assetId }) => assetId)
+
+    expect(mediaIds(buildReferenceCatalog(world, { kind: 'library', assetId: '' }, translate, { media })))
+      .toEqual(['front', 'drama-asset:another%20drama/front%2F1'])
+    expect(mediaIds(buildReferenceCatalog(world, {
+      kind: 'storyboard', shotId: world.shots[0]!.id, assetId: 'asset-1',
+    }, translate, { media }))).toEqual(['front'])
+  })
+
   test('ranks adjacent shots by script order while keeping distances across missing images', () => {
     const world = makeWorld()
     const catalog = buildReferenceCatalog(world, { kind: 'storyboard', shotId: world.shots[3]!.id, assetId: 'asset-4' }, translate)

@@ -70,13 +70,15 @@ describe('load_agent_skill', () => {
       'references/path-continuity.md': '# 路径连续性',
     }
     expect(discoverAgentSkills(realDir)).toContainEqual({
-      id: skillId, version: '1.3.0', description: expect.stringContaining('跨画布跳转'),
+      id: skillId, version: '1.4.0', description: expect.stringContaining('跨画布跳转'),
     })
     const result = await callSkillTool(realDir, { skillId })
-    expect(result).toMatchObject({ skillId, path: 'SKILL.md', version: '1.3.0', references: Object.keys(references) })
+    expect(result).toMatchObject({ skillId, path: 'SKILL.md', version: '1.4.0', references: Object.keys(references) })
     expect(result.content).toContain('read_interactive_flow')
     expect(result.content).toContain('prepare_interactive_trial({ ref })')
     expect(result.content).toContain('set_interactive_entry({ ref })')
+    expect(result.content).toContain('get_interaction_component_guide({ id, version })')
+    expect(result.content).toContain('set_interactive_result_target({ ref, result, target })')
     for (const [path, heading] of Object.entries(references)) {
       const reference = await callSkillTool(realDir, { skillId, path })
       expect(reference).toMatchObject({ skillId, path, content: expect.stringContaining(heading) })

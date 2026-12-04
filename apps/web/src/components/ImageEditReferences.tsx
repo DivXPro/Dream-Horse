@@ -9,7 +9,7 @@ import {
   buildReferenceCatalog, type ImageReferenceTarget, type ReferenceImage,
 } from '../imagegen/reference-catalog.js'
 import { loadRecentImageEditReferences } from '../imagegen/recent-edit-references.js'
-import { loadMediaLibrary } from '../media-library/api.js'
+import { loadMediaLibrary, resolveMediaAssetUrl } from '../media-library/api.js'
 import { AppRuntimeContext, type AppRuntime } from '../runtime.js'
 import { ImageReferencePicker } from './ImageReferencePicker.js'
 import { ImageSourceMenu } from './ImageSourceMenu.js'
@@ -32,6 +32,7 @@ export function ImageAssetPicker({ runtime, target, references, limit, contextLa
   const [characterHistory, setCharacterHistory] = useState<Awaited<ReturnType<typeof listEntityImageVersions>>>([])
   const [revision, setRevision] = useState(0)
   const { assetStore, imageGen, session, entityStore } = runtime
+  const localAssetUrl = (assetId: string) => assetStore.url(assetId)
 
   useEffect(() => {
     const update = () => setRevision((value) => value + 1)
@@ -81,7 +82,7 @@ export function ImageAssetPicker({ runtime, target, references, limit, contextLa
       images={catalog.images}
       nearby={catalog.nearby}
       defaultPaths={catalog.defaultPaths}
-      assetUrl={(assetId) => assetStore.url(assetId)}
+      assetUrl={target.kind === 'library' ? (ref) => resolveMediaAssetUrl(ref, localAssetUrl) : localAssetUrl}
       references={references}
       limit={limit}
       {...(mode ? { mode } : {})}

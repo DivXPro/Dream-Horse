@@ -1,4 +1,5 @@
 import type { FilmFollowUp, FilmManifestV1, FilmManifestV2 } from '@dreamloom/wrangler'
+import type { MediaResolver } from '@dreamloom/wrangler/web'
 import type { InteractionRendererHandle } from '@dreamloom/wrangler-plugin-sdk'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createFilmPlayerView, type FilmPlayerView } from '../src/index.js'
@@ -60,6 +61,11 @@ async function videoReady() {
   const video = container.querySelector('video')!
   video.dispatchEvent(new Event('loadedmetadata'))
   return video
+}
+
+function endVideo(video: HTMLVideoElement) {
+  vi.spyOn(video, 'ended', 'get').mockReturnValue(true)
+  video.dispatchEvent(new Event('ended'))
 }
 
 async function startWithSettlement(
@@ -187,7 +193,7 @@ describe('createFilmPlayerView', () => {
     expect(view.snapshot().film?.ending).toBe('The end')
   })
 
-  it('plays a V2 slot-bound choice and follows the settled result at the end of the clip', async () => {
+  it.each(['answer', 'decline'] as const)('plays the V2 phone %s branch through its slot binding', async (slot) => {
     const result = { flowId: 'main', nodeId: 'result' }
     const film: FilmManifestV2 = { ...structuredClone(manifest), schemaVersion: 2 }
     film.variables.push({ id: 'points', name: 'Points', type: 'integer', initial: 0 })
@@ -207,7 +213,7 @@ describe('createFilmPlayerView', () => {
       }],
     }
     flow.edges.push(
-      { id: 'ignore', from: intro, to: exit, kind: 'choice', label: 'Ignore', order: 2 },
+      { id: 'ignore', from: intro, to: exit, kind: 'choice', label: 'Decline', order: 2 },
       { id: 'reply-route', from: intro, to: result, kind: 'result', label: '', order: 3,
         effects: [{ variableId: 'points', operation: 'add', value: 10 }] },
     )
@@ -218,11 +224,14 @@ describe('createFilmPlayerView', () => {
           apiVersion: 1, supportedTemplates: ['choice-with-follow-up'], parseConfig: () => ({}),
           renderer: {
             mount({ container: overlay, choiceSlots, dispatch }) {
-              const pick = document.createElement('button')
-              pick.textContent = 'Pick up'
-              pick.onclick = () => { dispatch({ type: 'choose', edgeId: choiceSlots!.answer! }) }
-              overlay.append(pick)
-              return { update() {}, dispose() { pick.remove() } }
+              const answer = document.createElement('button')
+              const decline = document.createElement('button')
+              answer.textContent = 'Pick up'
+              decline.textContent = 'Decline'
+              answer.onclick = () => { dispatch({ type: 'choose', edgeId: choiceSlots!.answer! }) }
+              decline.onclick = () => { dispatch({ type: 'choose', edgeId: choiceSlots!.decline! }) }
+              overlay.append(answer, decline)
+              return { update() {}, dispose() { answer.remove(); decline.remove() } }
             },
           },
         },
@@ -232,6 +241,14 @@ describe('createFilmPlayerView', () => {
     const video = await videoReady()
     video.currentTime = 0.2
     video.dispatchEvent(new Event('timeupdate'))
+    if (slot === 'decline') {
+      endVideo(video)
+      expect(view.snapshot().film?.current).toEqual(intro)
+      button('Decline')!.click()
+      expect(view.snapshot().film).toMatchObject({ ending: 'The end', globalValues: { collected: false, points: 0 } })
+      expect(view.snapshot().film?.trail.at(-1)?.edgeId).toBe('ignore')
+      return
+    }
     button('Pick up')!.click()
     expect(view.snapshot().film?.globalValues).toEqual({ collected: true, points: 0 })
     expect(video.paused).toBe(true)
@@ -247,7 +264,11 @@ describe('createFilmPlayerView', () => {
 
   it('shows a V2 effect diagnostic with a legacy diagnostic label callback', async () => {
     const film: FilmManifestV2 = { ...structuredClone(manifest), schemaVersion: 2 }
-    film.flows[0]!.edges[1]!.effects = [{ variableId: 'collected', operation: 'add', value: 1 }]
+    const flow = film.flows[0]!
+    delete flow.nodes[0]!.choiceWindow
+    delete flow.nodes[0]!.action
+    flow.edges.shift()
+    flow.edges[0]!.effects = [{ variableId: 'collected', operation: 'add', value: 1 }]
     const legacyLabels = {
       missingEntry: 'Missing entry', missingTarget: 'Missing target', noAvailableExit: 'No exit',
       automaticStepLimit: 'Step limit', missingMediaAsset: 'Missing video',
@@ -263,14 +284,115 @@ describe('createFilmPlayerView', () => {
     expect(container.querySelector('[role="alert"]')?.textContent).toBe('A story variable update failed.')
   })
 
-  it('lets a draw plugin dismiss its result and releases a stalled plugin hold', async () => {
+  it('restores a required draw after its window and waits for explicit completion and close', async () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
     const film = structuredClone(manifest)
     const flow = film.flows[0]!
     flow.nodes[0] = {
       id: 'intro', name: 'Intro', media: { kind: 'video', ref: 'clip' },
       challenge: {
-        id: 'pool', kind: 'draw', label: 'Cards', openAtMs: 0, timeoutMs: 1000,
+        id: 'pool', kind: 'draw', label: 'Cards', openAtMs: 100, closeAtMs: 400, timeoutMs: 1000,
+        outcomes: [{ id: 'key', label: 'Key', weight: 1 }],
+      },
+    }
+    flow.edges.shift()
+    view = createFilmPlayerView({ container, manifest: film, resolveMedia: () => '/clip.webm' })
+    view.start()
+    const video = await videoReady()
+    video.currentTime = 1
+    video.dispatchEvent(new Event('timeupdate'))
+    expect(container.querySelector('.wrangler-challenge')?.closest('[hidden]')).not.toBeNull()
+    endVideo(video)
+
+    expect(view.snapshot().film?.mediaEnded).toBe(true)
+    expect(button('Open interaction')?.closest('[hidden]')).toBeNull()
+    button('Open interaction')!.click()
+    expect(button('Continue')?.hidden).toBe(true)
+    expect(vi.getTimerCount()).toBe(0)
+    await vi.advanceTimersByTimeAsync(65_000)
+    expect(view.snapshot().film?.challenge).toMatchObject({ open: true, complete: false })
+
+    view.restore(JSON.parse(JSON.stringify(view.checkpoint())))
+    const restored = await videoReady()
+    expect(restored.currentTime).toBe(1)
+    expect(view.snapshot().mediaStatus).toBe('ended')
+    expect(restored.paused).toBe(true)
+    await view.play()
+    expect(restored.paused).toBe(true)
+    button('Draw')!.click()
+    expect(view.snapshot().film?.ending).toBeUndefined()
+    expect(button('Continue')?.hidden).toBe(false)
+    button('Continue')!.click()
+    expect(view.snapshot().film?.ending).toBe('The end')
+  })
+
+  it.each(['timeout', 'close', 'media end'] as const)('can leave an optional draw incomplete by %s', async (fallback) => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    const film: FilmManifestV2 = { ...structuredClone(manifest), schemaVersion: 2 }
+    const flow = film.flows[0]!
+    flow.nodes[0] = {
+      id: 'intro', name: 'Intro', media: { kind: 'video', ref: 'clip' },
+      challenge: {
+        id: 'pool', kind: 'draw', label: 'Cards', openAtMs: 0, allowIncomplete: true,
+        ...(fallback === 'timeout' && { timeoutMs: 1000 }),
+        outcomes: [{ id: 'key', label: 'Key', weight: 1 }],
+      },
+    }
+    flow.edges.shift()
+    view = createFilmPlayerView({ container, manifest: film, resolveMedia: () => '/clip.webm' })
+    view.start()
+    const video = await videoReady()
+    button('Open interaction')!.click()
+    expect(button('Continue')?.hidden).toBe(false)
+    expect(video.paused).toBe(fallback === 'timeout')
+    if (fallback === 'timeout') await vi.advanceTimersByTimeAsync(1000)
+    if (fallback === 'close') button('Continue')!.click()
+    if (fallback !== 'media end') {
+      expect(view.snapshot().film?.challenge).toBeUndefined()
+      expect(video.paused).toBe(false)
+    }
+    endVideo(video)
+    expect(view.snapshot().film?.ending).toBe('The end')
+  })
+
+  it('releases an optional draw hold when the draw window closes', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    const film: FilmManifestV2 = { ...structuredClone(manifest), schemaVersion: 2 }
+    const flow = film.flows[0]!
+    flow.nodes[0] = {
+      id: 'intro', name: 'Intro', media: { kind: 'video', ref: 'clip' },
+      challenge: {
+        id: 'pool', kind: 'draw', label: 'Cards', openAtMs: 0, closeAtMs: 1000,
+        timeoutMs: 5000, allowIncomplete: true,
+        outcomes: [{ id: 'key', label: 'Key', weight: 1 }],
+      },
+    }
+    flow.edges.shift()
+    view = createFilmPlayerView({ container, manifest: film, resolveMedia: () => '/clip.webm' })
+    view.start()
+    const video = await videoReady()
+    button('Open interaction')!.click()
+    expect(video.paused).toBe(true)
+    expect(view.snapshot().challengeHolding).toBe(true)
+
+    video.currentTime = 1.1
+    video.dispatchEvent(new Event('timeupdate'))
+    expect(view.snapshot().film?.challenge).toBeUndefined()
+    expect(view.snapshot().challengeHolding).toBeUndefined()
+    expect(video.paused).toBe(false)
+    await vi.advanceTimersByTimeAsync(10_000)
+    expect(view.snapshot().film?.challenge).toBeUndefined()
+    expect(video.paused).toBe(false)
+  })
+
+  it('gives an optional draw renderer time to reveal its result after playback ends', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'requestAnimationFrame', 'cancelAnimationFrame'] })
+    const film: FilmManifestV2 = { ...structuredClone(manifest), schemaVersion: 2 }
+    const flow = film.flows[0]!
+    flow.nodes[0] = {
+      id: 'intro', name: 'Intro', media: { kind: 'video', ref: 'clip' },
+      challenge: {
+        id: 'pool', kind: 'draw', label: 'Cards', openAtMs: 0, timeoutMs: 1000, allowIncomplete: true,
         outcomes: [{ id: 'key', label: 'Key', weight: 1 }],
       },
       interactionPlugin: { id: 'cards', version: '1.0.0', config: {} },
@@ -305,17 +427,74 @@ describe('createFilmPlayerView', () => {
     const video = await videoReady()
     button('Open cards')!.click()
     expect(video.paused).toBe(true)
-    await vi.advanceTimersByTimeAsync(1000)
-    expect(video.paused).toBe(false)
-    button('Open cards')!.click()
+    await vi.advanceTimersByTimeAsync(950)
     button('Flip')!.click()
+    endVideo(video)
+    await vi.advanceTimersByTimeAsync(2000)
     expect(video.paused).toBe(true)
+    expect(view.snapshot().film?.challenge).toMatchObject({ open: true, complete: true })
+    expect(button('Key')?.closest('[hidden]')).toBeNull()
+    expect(vi.getTimerCount()).toBe(0)
     button('Key')!.click()
-    expect(video.paused).toBe(false)
-    expect(view.snapshot().film?.challenge).toBeUndefined()
+    expect(view.snapshot().film?.ending).toBe('The end')
   })
 
-  it('restores an open follow-up while preserving the locked branch', async () => {
+  it('passes draw outcomes and an abortable asset resolver to the plugin', async () => {
+    const film: FilmManifestV2 = { ...structuredClone(manifest), schemaVersion: 2 }
+    const flow = film.flows[0]!
+    flow.nodes[0] = {
+      id: 'intro', name: 'Intro', media: { kind: 'video', ref: 'clip' },
+      challenge: {
+        id: 'pool', kind: 'draw', label: 'Cards', openAtMs: 0,
+        outcomes: [
+          { id: 'key', label: 'Key', weight: 1, imageRef: 'key-art' },
+          { id: 'blank', label: 'Blank', weight: 0 },
+        ],
+      },
+      interactionPlugin: { id: 'cards', version: '1.0.0', config: {} },
+    }
+    flow.edges.shift()
+    const imageRequest = new AbortController()
+    const resolveMedia = vi.fn<MediaResolver>((ref) => `/assets/${ref}`)
+    view = createFilmPlayerView({
+      container, manifest: film, resolveMedia,
+      renderers: {
+        'cards@1.0.0': {
+          apiVersion: 1, supportedTemplates: ['draw'], parseConfig: () => ({}),
+          renderer: {
+            mount({ container: overlay, resolveMedia }) {
+              const card = document.createElement('img')
+              overlay.append(card)
+              return {
+                update({ challenge }) {
+                  if (!challenge || card.hasAttribute('src')) return
+                  card.alt = (challenge.outcomes ?? []).map(({ label }) => label).join(', ')
+                  const imageRef = challenge.outcomes?.[0]?.imageRef
+                  if (imageRef) {
+                    void Promise.resolve(resolveMedia?.(imageRef, { signal: imageRequest.signal })).then((url) => {
+                      if (url) card.setAttribute('src', url)
+                    })
+                  }
+                },
+                dispose() { card.remove() },
+              }
+            },
+          },
+        },
+      },
+    })
+    view.start()
+    await videoReady()
+    await Promise.resolve()
+    expect(container.querySelector('img')?.alt).toBe('Key, Blank')
+    expect(container.querySelector('img')?.getAttribute('src')).toBe('/assets/key-art')
+    const request = resolveMedia.mock.calls.find(([ref]) => ref === 'key-art')
+    expect(request?.[1].signal.aborted).toBe(false)
+    view.start(exit)
+    expect(request?.[1].signal.aborted).toBe(true)
+  })
+
+  it.each([false, true])('restores an open follow-up with the branch locked (media ended: %s)', async (ended) => {
     const film = structuredClone(manifest)
     film.flows[0]!.edges[0]!.followUp = {
       timeoutMs: 3000, defaultOptionId: 'answer',
@@ -328,13 +507,54 @@ describe('createFilmPlayerView', () => {
     video.dispatchEvent(new Event('timeupdate'))
     button('Leave')!.click()
     expect(button('Answer')).toBeDefined()
+    if (ended) {
+      endVideo(video)
+      expect(view.snapshot().film?.mediaEnded).toBe(true)
+      expect(button('Answer')?.closest('[hidden]')).toBeNull()
+    }
     view.restore(view.checkpoint())
     const restored = await videoReady()
     expect(restored.paused).toBe(true)
     button('Answer')!.click()
-    expect(restored.paused).toBe(false)
+    if (ended) {
+      expect(view.snapshot().film?.ending).toBe('The end')
+      return
+    }
     expect(view.snapshot().film?.selectedFollowUpId).toBe('answer')
-    restored.dispatchEvent(new Event('ended'))
+    expect(restored.paused).toBe(false)
+    endVideo(restored)
+    expect(view.snapshot().film?.ending).toBe('The end')
+  })
+
+  it('reopens a legacy skipped follow-up without dispatching a reply', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    const film: FilmManifestV2 = { ...structuredClone(manifest), schemaVersion: 2 }
+    film.flows[0]!.edges[0]!.followUp = {
+      timeoutMs: 1500, defaultOptionId: 'answer',
+      options: [{ id: 'answer', label: 'Answer' }],
+    }
+    view = createFilmPlayerView({ container, manifest: film, resolveMedia: () => '/clip.webm' })
+    view.start()
+    const video = await videoReady()
+    video.currentTime = 0.2
+    video.dispatchEvent(new Event('timeupdate'))
+    button('Leave')!.click()
+    const checkpoint = JSON.parse(JSON.stringify(view.checkpoint())) as Record<string, unknown>
+    checkpoint.followUpOpen = false
+    checkpoint.followUpSkipped = true
+    delete checkpoint.selectedFollowUpId
+
+    view.restore(checkpoint)
+    const restored = await videoReady()
+    expect(restored.paused).toBe(true)
+    expect(button('Answer')?.closest('[hidden]')).toBeNull()
+    await vi.advanceTimersByTimeAsync(2000)
+    expect(view.snapshot().film?.selectedFollowUpId).toBeUndefined()
+    expect(restored.paused).toBe(true)
+    button('Answer')!.click()
+    expect(view.snapshot().film?.selectedFollowUpId).toBe('answer')
+    expect(restored.paused).toBe(false)
+    endVideo(restored)
     expect(view.snapshot().film?.ending).toBe('The end')
   })
 
@@ -384,7 +604,7 @@ describe('createFilmPlayerView', () => {
     expect(view.snapshot().film?.pendingChoice?.id).toBe('leave')
   })
 
-  it.each(['Respond', 'timeout'])('plays the configured follow-up with the default renderer via %s', async (selection) => {
+  it('keeps the default follow-up open until an explicit reply, even with legacy timeout data', async () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] })
     const film = structuredClone(manifest)
     film.flows[0]!.edges[0]!.followUp = {
@@ -406,8 +626,13 @@ describe('createFilmPlayerView', () => {
     expect(button('Respond')).toBeDefined()
     await view.play()
     expect(video.paused).toBe(true)
-    if (selection === 'timeout') await vi.advanceTimersByTimeAsync(1500)
-    else button('Respond')!.click()
+    await vi.advanceTimersByTimeAsync(10_000)
+    expect(button('Respond')?.closest('[hidden]')).toBeNull()
+    expect(view.snapshot().film?.selectedFollowUpId).toBeUndefined()
+    expect(view.snapshot().film?.globalValues.collected).toBe(false)
+    expect(container.querySelector('audio')).toBeNull()
+    expect(vi.getTimerCount()).toBe(0)
+    button('Respond')!.click()
     expect(button('Respond')).toBeUndefined()
     expect(container.querySelector('audio')?.getAttribute('src')).toBe('/response')
     expect(view.snapshot().film?.globalValues.collected).toBe(true)
@@ -418,7 +643,7 @@ describe('createFilmPlayerView', () => {
     expect(view.snapshot().film?.pendingChoice?.id).toBe('leave')
   })
 
-  it('opens the default response after an afterChoice timeout and ignores late completion', async () => {
+  it('waits for a player reply after an afterChoice timeout and ignores late completion', async () => {
     let completeOpening: (() => void) | undefined
     const afterChoice = vi.fn<NonNullable<InteractionRendererHandle['afterChoice']>>(
       () => new Promise<void>((resolve) => { completeOpening = resolve }),
@@ -438,6 +663,9 @@ describe('createFilmPlayerView', () => {
     completeOpening!()
     await vi.advanceTimersByTimeAsync(500)
 
+    expect(player.snapshot().film?.selectedFollowUpId).toBeUndefined()
+    expect(button('Respond')?.closest('[hidden]')).toBeNull()
+    button('Respond')!.click()
     expect(player.snapshot().film).toMatchObject({
       visitToken: visit, selectedFollowUpId: 'response', globalValues: { collected: true },
     })
@@ -470,10 +698,7 @@ describe('createFilmPlayerView', () => {
     expect(video.paused).toBe(true)
   })
 
-  it.each([
-    { failure: 'error', response: 'timeout' },
-    { failure: 'timeout', response: 'click' },
-  ])('holds playback through exit after an intro audio $failure and a response by $response', async ({ failure, response }) => {
+  it.each(['error', 'timeout'] as const)('holds playback through exit after an intro audio %s and an explicit reply', async (failure) => {
     const settle = vi.fn<NonNullable<InteractionRendererHandle['settle']>>(({ elapsedMs }) => elapsedMs >= 160)
     const { player, video, choice } = await startWithSettlement(settle, undefined, dialogue)
     choice.click()
@@ -496,8 +721,9 @@ describe('createFilmPlayerView', () => {
     expect(button('Plugin response')?.hidden).toBe(true)
     expect(settle).not.toHaveBeenCalled()
     expect(video.paused).toBe(true)
-    if (response === 'timeout') await vi.advanceTimersByTimeAsync(dialogue.timeoutMs)
-    else button('Respond')!.click()
+    await vi.advanceTimersByTimeAsync(1500)
+    expect(player.snapshot().film?.selectedFollowUpId).toBeUndefined()
+    button('Respond')!.click()
 
     expect(player.snapshot().film?.selectedFollowUpId).toBe('response')
     expect(player.snapshot().film?.globalValues.collected).toBe(true)
@@ -512,7 +738,7 @@ describe('createFilmPlayerView', () => {
     expect(video.paused).toBe(false)
   })
 
-  it.each([false, true])('releases a rejected default response after intro failure (host paused: %s)', async (paused) => {
+  it('keeps the reply open after a rejected response so the player can select another', async () => {
     const film: FilmManifestV2 = { ...structuredClone(manifest), schemaVersion: 2 }
     const max = Number.MAX_SAFE_INTEGER
     film.variables.push({ id: 'points', name: 'Points', type: 'integer', initial: max - 1 })
@@ -526,10 +752,13 @@ describe('createFilmPlayerView', () => {
     flow.edges.push({ id: 'reply-route', from: intro, to: fallback, kind: 'result', label: '', order: 2 })
     const followUp: FilmFollowUp = {
       ...dialogue,
-      options: [{
-        ...dialogue.options[0]!, resultEdgeId: 'reply-route',
-        effects: [...dialogue.options[0]!.effects!, { variableId: 'points', operation: 'add', value: 1 }],
-      }],
+      options: [
+        {
+          ...dialogue.options[0]!, resultEdgeId: 'reply-route',
+          effects: [...dialogue.options[0]!.effects!, { variableId: 'points', operation: 'add', value: 1 }],
+        },
+        { id: 'alternate', label: 'Alternate' },
+      ],
     }
     const settle = vi.fn(() => true)
     const { player, video, choice } = await startWithSettlement(settle, undefined, followUp, film)
@@ -540,32 +769,26 @@ describe('createFilmPlayerView', () => {
     expect(button('Respond')?.closest('[hidden]')).toBeNull()
     expect(video.paused).toBe(true)
     expect(player.snapshot().film?.globalValues.points).toBe(max)
-    if (paused) player.pause()
-    await vi.advanceTimersByTimeAsync(followUp.timeoutMs)
+    button('Respond')!.click()
+    await vi.advanceTimersByTimeAsync(1500)
 
     const state = player.snapshot()
-    expect(state.settling).toBeUndefined()
-    expect(state.followUp).toBeUndefined()
-    expect(settle).toHaveBeenCalledTimes(1)
+    expect(state.settling).toBe(true)
+    expect(button('Alternate')?.closest('[hidden]')).toBeNull()
+    expect(settle).not.toHaveBeenCalled()
     expect(container.querySelector('audio')).toBeNull()
-    expect(video.paused).toBe(paused)
+    expect(video.paused).toBe(true)
     expect(state.film).toMatchObject({
       current: intro, pendingChoice: { id: 'leave' }, globalValues: { points: max, collected: false },
     })
     expect(state.film?.selectedFollowUpId).toBeUndefined()
     expect(state.film?.pendingResultEdgeId).toBeUndefined()
 
-    let playingVideo = video
-    if (paused) {
-      player.restore(player.checkpoint(), { autoplay: false })
-      playingVideo = await videoReady()
-      expect(playingVideo.paused).toBe(true)
-      expect(player.snapshot().settling).toBeUndefined()
-      await player.play()
-      expect(playingVideo.paused).toBe(false)
-    }
-    playingVideo.dispatchEvent(new Event('ended'))
-    playingVideo.dispatchEvent(new Event('ended'))
+    button('Alternate')!.click()
+    expect(player.snapshot().film?.selectedFollowUpId).toBe('alternate')
+    expect(settle).toHaveBeenCalledTimes(1)
+    expect(video.paused).toBe(false)
+    endVideo(video)
     expect(player.snapshot().film).toMatchObject({
       ending: 'The end', globalValues: { points: max - 10, collected: false },
       trail: [{ ref: intro, visit: 1 }, { ref: exit, visit: 2, edgeId: 'leave' }],
@@ -598,6 +821,67 @@ describe('createFilmPlayerView', () => {
     view.start(exit)
     expect(view.snapshot().film?.globalValues.collected).toBe(false)
     expect(updates).not.toHaveBeenCalled()
+  })
+
+  it('reopens an expired standalone action at media end and advances after the action', async () => {
+    const film = structuredClone(manifest)
+    const flow = film.flows[0]!
+    delete flow.nodes[0]!.choiceWindow
+    flow.nodes[0]!.action!.closeAtMs = 400
+    flow.edges.shift()
+    view = createFilmPlayerView({ container, manifest: film, resolveMedia: () => '/clip.webm', postClipChoices: 'external' })
+    view.start()
+    const video = await videoReady()
+    video.currentTime = 1
+    video.dispatchEvent(new Event('timeupdate'))
+    expect(button('Collect')).toBeUndefined()
+    endVideo(video)
+    expect(view.snapshot().film).toMatchObject({ current: intro, globalValues: { collected: false } })
+    expect(button('Collect')?.closest('[hidden]')).toBeNull()
+    button('Collect')!.click()
+    expect(view.snapshot().film).toMatchObject({ ending: 'The end', globalValues: { collected: true } })
+  })
+
+  it('reopens an expired plugin choice at media end and advances after reply audio and settlement', async () => {
+    const film = structuredClone(manifest)
+    film.flows[0]!.nodes[0]!.choiceWindow!.closeAtMs = 400
+    const { player, video, choice } = await startWithSettlement(
+      ({ elapsedMs }) => elapsedMs >= 160, undefined, dialogue, film,
+    )
+    video.currentTime = 1
+    video.dispatchEvent(new Event('timeupdate'))
+    expect(choice.closest('[hidden]')).not.toBeNull()
+    endVideo(video)
+    expect(player.snapshot().film?.mediaEnded).toBe(true)
+    expect(choice.closest('[hidden]')).toBeNull()
+    choice.click()
+    container.querySelector('audio')!.dispatchEvent(new Event('ended'))
+    await vi.advanceTimersByTimeAsync(2000)
+    expect(player.snapshot().film?.current).toEqual(intro)
+    expect(button('Plugin response')?.closest('[hidden]')).toBeNull()
+    button('Plugin response')!.click()
+    expect(player.snapshot().film?.selectedFollowUpId).toBe('response')
+    const reply = container.querySelector('audio')!
+    expect(reply.getAttribute('src')).toBe('/dialogue.mp3')
+    expect(player.snapshot().film?.current).toEqual(intro)
+    reply.dispatchEvent(new Event('ended'))
+    await vi.advanceTimersByTimeAsync(80)
+    expect(player.snapshot().film?.current).toEqual(intro)
+    await vi.advanceTimersByTimeAsync(100)
+    expect(player.snapshot().film).toMatchObject({ ending: 'The end', globalValues: { collected: true } })
+  })
+
+  it('keeps an in-progress choice settlement mounted when the video ends', async () => {
+    const { player, video, choice } = await startWithSettlement(({ elapsedMs }) => elapsedMs >= 160)
+    choice.click()
+    endVideo(video)
+    expect(choice.isConnected).toBe(true)
+    expect(player.snapshot().film?.current).toEqual(intro)
+    expect(player.checkpoint()?.mediaEnded).toBe(true)
+    await vi.advanceTimersByTimeAsync(80)
+    expect(player.snapshot().film?.current).toEqual(intro)
+    await vi.advanceTimersByTimeAsync(100)
+    expect(player.snapshot().film?.ending).toBe('The end')
   })
 
   it('holds the video and keeps the plugin mounted while an accepted choice settles', async () => {
@@ -727,7 +1011,9 @@ describe('createFilmPlayerView', () => {
     expect(view.snapshot().film?.visitToken).toEqual(ticket)
     failed.dispatchEvent(new Event('ended'))
     expect(view.snapshot().film?.current).toEqual(intro)
-    active.dispatchEvent(new Event('ended'))
+    endVideo(active)
+    expect(view.snapshot().film?.current).toEqual(intro)
+    button('Leave')!.click()
     expect(view.snapshot().film?.ending).toBe('The end')
   })
 

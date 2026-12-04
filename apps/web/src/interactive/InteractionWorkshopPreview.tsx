@@ -18,7 +18,7 @@ type PreviewVariable = {
   change?: VariableChange | undefined
 }
 
-type PreviewPhase = 'idle' | 'resolving' | 'playing' | 'paused' | 'responding' | 'settling' | 'ended' | 'failed'
+type PreviewPhase = 'idle' | 'resolving' | 'playing' | 'paused' | 'awaitingInteraction' | 'responding' | 'settling' | 'ended' | 'failed'
 type PreviewReport = {
   phase: PreviewPhase
   accepted: string[]
@@ -36,7 +36,8 @@ type PreviewProps = Omit<ReturnType<typeof createInteractionCatalog>, 'list'> & 
 function previewPhase({ film, mediaStatus, paused, followUp, settling, challengeHolding }: FilmPlayerViewState): PreviewPhase {
   if (mediaStatus === 'failed' || film?.diagnostic) return 'failed'
   if (followUp) return 'responding'
-  if (settling || challengeHolding) return 'settling'
+  if (settling || (challengeHolding && film?.challenge?.complete)) return 'settling'
+  if (challengeHolding || film?.mediaEnded) return 'awaitingInteraction'
   if (film?.ending !== undefined || mediaStatus === 'ended') return 'ended'
   if (mediaStatus === 'resolving') return 'resolving'
   if (mediaStatus === 'idle') return 'idle'

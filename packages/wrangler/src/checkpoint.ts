@@ -28,6 +28,7 @@ const outcome = z.discriminatedUnion('kind', [
 const challenge = z.object({
   open: z.boolean(), attemptsRemaining: z.number().int().nonnegative(),
   complete: z.boolean(), outcome: outcome.optional(),
+  skipped: z.literal(true).optional(),
 }).strict()
 const trail = z.array(z.object({ ref, visit: z.number().int().positive(), edgeId: id.optional() }).strict())
 
@@ -39,6 +40,7 @@ export const checkpointV1Schema = z.object({
   flowValues: z.record(values),
   trail,
   mediaPending: z.boolean(),
+  mediaEnded: z.literal(true).optional(),
   diagnostic: diagnosticV1.optional(),
   postClipOptionIds: z.array(id),
   pendingChoiceId: id.optional(),

@@ -312,6 +312,54 @@ describe('film playback from an interactive draft', () => {
     expect(manifest.flows[0]!.nodes[0]!.challenge).toEqual(challenge)
   })
 
+  it.each([
+    { ...draw, allowIncomplete: true },
+    { ...draw, allowIncomplete: false },
+    { ...draw, fixedOutcomeId: 'rare' },
+    { ...draw, outcomes: [{ ...draw.outcomes[0]!, imageRef: 'rare-image' }, draw.outcomes[1]!] },
+  ] satisfies InteractiveChallenge[])('projects V2 draw configuration without losing fields (%j)', (challenge) => {
+    const project = draft()
+    const flow = project.flows[0]!
+    flow.nodes[0]!.challenge = challenge
+    delete flow.nodes[0]!.choiceWindow
+    delete flow.nodes[0]!.action
+    flow.edges[0]!.kind = 'continue'
+
+    const manifest = parseFilmManifest(toFilmManifest(project))
+
+    expect(manifest.schemaVersion).toBe(2)
+    expect(manifest.flows[0]!.nodes[0]!.challenge).toEqual(challenge)
+  })
+
+  it('exports the incomplete draw link separately from regular continuation', () => {
+    const project = draft()
+    const flow = project.flows[0]!
+    const challenge = { ...draw, allowIncomplete: true, incompleteResultEdgeId: 'unopened' }
+    flow.nodes[0]!.challenge = challenge
+    delete flow.nodes[0]!.choiceWindow
+    delete flow.nodes[0]!.action
+    const onward = flow.edges[0]!
+    onward.kind = 'continue'
+    flow.edges.push({ ...onward, kind: 'result', id: 'unopened', order: 3, label: 'Unopened' })
+
+    const manifest = parseFilmManifest(toFilmManifest(project))
+
+    expect(manifest.flows[0]!.nodes[0]!.challenge).toEqual(challenge)
+    expect(manifest.flows[0]!.edges.map(({ id, kind }) => ({ id, kind })))
+      .toEqual([{ id: 'depart', kind: 'continue' }, { id: 'unopened', kind: 'result' }])
+  })
+
+  it('exports a manual follow-up with V2 and without automatic response settings', () => {
+    const project = draft()
+    const followUp = { options: [{ id: 'go', label: 'Go' }] }
+    project.flows[0]!.edges[0]!.followUp = followUp
+
+    const manifest = parseFilmManifest(toFilmManifest(project))
+
+    expect(manifest.schemaVersion).toBe(2)
+    expect(manifest.flows[0]!.edges[0]!.followUp).toEqual(followUp)
+  })
+
   it('selects V2 when a slot binding, an immediate effect list or a result edge is the only new field', () => {
     const slots = draft()
     slots.flows[0]!.nodes[0]!.interactionPlugin = {

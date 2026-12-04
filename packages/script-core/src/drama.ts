@@ -902,7 +902,7 @@ export class DramaSession {
     this.transaction(() => this.deleteInteractiveEdge(flow, edgeId), 'removeInteractiveEdge')
   }
 
-  setInteractiveResultTarget(ref: NodeRef, result: InteractiveResultRef, target: NodeRef | undefined): void {
+  setInteractiveResultTarget(ref: NodeRef, result: InteractiveResultRef, target: NodeRef | undefined): string | undefined {
     const source = this.requireInteractiveSceneNode(ref)
     const flow = this.getInteractiveFlowMap(ref.flowId)!
     const edges = getInteractiveMap(flow, 'edges')
@@ -923,10 +923,11 @@ export class DramaSession {
 
     const to = NodeRefSchema.parse(target)
     this.requireInteractiveNode(to)
-    if (route) {
-      if (matchesNodeRef(route.get('to') as NodeRef, to)) return
-      this.transaction(() => route.set('to', to), 'setInteractiveResultTarget')
-      return
+    if (route && edgeId !== undefined) {
+      if (!matchesNodeRef(route.get('to') as NodeRef, to)) {
+        this.transaction(() => route.set('to', to), 'setInteractiveResultTarget')
+      }
+      return edgeId
     }
 
     const identity = JSON.stringify([ref.flowId, ref.nodeId, result.kind === 'response' ? result.edgeId : null, key])
@@ -939,6 +940,7 @@ export class DramaSession {
       this.writeInteractiveEdge(flow, edge)
       writeInteractiveResultBinding(owner, key, id)
     }, 'setInteractiveResultTarget')
+    return id
   }
 
   reorderInteractiveEdges(ref: NodeRef, edgeIds: string[]): void {
@@ -1019,6 +1021,10 @@ export class DramaSession {
       const outcome = challenge?.kind === 'draw' && challenge.outcomes.find(({ id }) => id === result.outcomeId)
       if (!outcome) throw new Error(`interactive draw outcome ${result.outcomeId} not found`)
       return { owner: node, label: outcome.label }
+    }
+    if (result.kind === 'draw-incomplete') {
+      if (challenge?.kind !== 'draw' || !challenge.allowIncomplete) throw new Error('interactive draw requires completion')
+      return { owner: node, label: 'Draw incomplete' }
     }
     if (challenge?.kind !== 'unlock') throw new Error('interactive unlock challenge not found')
     return { owner: node, label: result.kind === 'unlock-success' ? 'Unlocked' : 'Locked' }

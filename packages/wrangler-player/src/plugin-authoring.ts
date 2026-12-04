@@ -56,7 +56,9 @@ export type InteractionAuthoring = {
   readonly schemaVersion: 1
   readonly name: string
   readonly thumbnailUrl?: string
+  readonly agentGuide?: string
   readonly templates: readonly FilmInteractionTemplate[]
+  readonly maxDrawOutcomes?: number
   readonly paramsSchema: InteractionParameterObjectSchema
   readonly uiSchema: InteractionParameterUiSchema
   readonly defaultConfig: DefaultConfig
@@ -450,7 +452,8 @@ function freezeJson<Value>(value: Value): Value {
 
 export function parseInteractionAuthoring(input: unknown, resolveUrl: (address: string) => string): InteractionAuthoring {
   const authoring = objectAt(input, '', [
-    'schemaVersion', 'name', 'thumbnailUrl', 'templates', 'paramsSchema', 'uiSchema', 'defaultConfig', 'choiceSlots', 'preview',
+    'schemaVersion', 'name', 'thumbnailUrl', 'agentGuide', 'templates', 'paramsSchema', 'uiSchema', 'defaultConfig',
+    'choiceSlots', 'preview', 'maxDrawOutcomes',
   ])
   if (authoring.schemaVersion !== 1) invalid('/schemaVersion', 'Unsupported description version')
   const supported = arrayAt(authoring.templates, '/templates')
@@ -458,17 +461,32 @@ export function parseInteractionAuthoring(input: unknown, resolveUrl: (address: 
     || !supported.every((value): value is FilmInteractionTemplate => templates.some((template) => value === template))) {
     invalid('/templates', 'Expected distinct supported templates')
   }
+  const maxDrawOutcomes = authoring.maxDrawOutcomes
+  if (maxDrawOutcomes !== undefined && (typeof maxDrawOutcomes !== 'number'
+    || !Number.isSafeInteger(maxDrawOutcomes) || maxDrawOutcomes < 1 || !supported.includes('draw'))) {
+    invalid('/maxDrawOutcomes', 'Expected a positive integer for a draw template')
+  }
   const paramsSchema = parseInteractionParameterSchema(authoring.paramsSchema)
   const uiSchema = parseUiSchema(authoring.uiSchema, paramsSchema)
   const [issue] = validateInteractionParameters(paramsSchema, authoring.defaultConfig)
   if (issue) invalid(`/defaultConfig${issue.path}`, issue.message)
+  const agentGuide = authoring.agentGuide === undefined ? undefined : textAt(authoring.agentGuide, '/agentGuide')
+  if (agentGuide !== undefined) {
+    const path = agentGuide.replace(/^(?:\.\/|\/)/, '')
+    if (path.length > 512 || !/\.md$/i.test(path)
+      || !path.split('/').every((part) => /^[a-z0-9_-][a-z0-9_.-]{0,127}$/i.test(part))) {
+      invalid('/agentGuide', 'Expected a relative Markdown path')
+    }
+  }
   return freezeJson({
     schemaVersion: 1,
     name: textAt(authoring.name, '/name'),
     ...(authoring.thumbnailUrl !== undefined && {
       thumbnailUrl: resolveUrl(textAt(authoring.thumbnailUrl, '/thumbnailUrl')),
     }),
+    ...(agentGuide !== undefined && { agentGuide: resolveUrl(agentGuide) }),
     templates: supported,
+    ...(maxDrawOutcomes !== undefined && { maxDrawOutcomes }),
     paramsSchema,
     uiSchema,
     defaultConfig: authoring.defaultConfig as InteractionAuthoring['defaultConfig'],

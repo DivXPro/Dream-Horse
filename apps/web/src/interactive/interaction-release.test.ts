@@ -1,6 +1,7 @@
 import { parseFilmManifest } from '@dreamloom/wrangler'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import catalogData from '../../interaction-assets/catalog.json'
+import cardBoxDrawSample from '../../interaction-assets/samples/card-box-draw.json'
 import cardBoxSample from '../../interaction-assets/samples/card-box.json'
 import phoneSample from '../../interaction-assets/samples/phone.json'
 import cardBox from '../../../../packages/wrangler-plugin-card-box/src/index.js'
@@ -17,6 +18,28 @@ function catalog() {
 describe('validateInteractionRelease', () => {
   it('accepts the shared sample manifest using its pinned component metadata', async () => {
     await expect(validateInteractionRelease(parseFilmManifest(phoneSample), catalog())).resolves.toEqual([])
+  })
+
+  it('offers the native draw release alongside the pinned legacy release', async () => {
+    const registry = catalog()
+    const definitions = await registry.listComponents()
+    expect(definitions.filter(({ id }) => id === 'card-box')).toEqual([
+      expect.objectContaining({
+        version: '1.0.0',
+        authoring: expect.objectContaining({ templates: ['choice-with-follow-up'] }),
+      }),
+      expect.objectContaining({
+        version: '1.1.0',
+        authoring: expect.objectContaining({
+          templates: ['draw'],
+          maxDrawOutcomes: 8,
+          defaultConfig: { title: '鎏金花匣' },
+          choiceSlots: [],
+          paramsSchema: expect.objectContaining({ properties: { title: expect.anything() } }),
+        }),
+      }),
+    ])
+    await expect(validateInteractionRelease(parseFilmManifest(cardBoxDrawSample), registry)).resolves.toEqual([])
   })
 
   it.each([

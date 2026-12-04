@@ -5,6 +5,7 @@ const decompress = promisify(gunzip)
 const utf8 = new TextDecoder('utf-8', { fatal: true })
 const maxUnpackedBytes = 64 * 1024 * 1024
 const maxFiles = 512
+const maxGuideBytes = 64 * 1024
 
 export const pluginEntryFile = 'plugin.mjs'
 export const runtimeEntryFile = 'runtime.mjs'
@@ -15,6 +16,7 @@ const contentTypes = new Map([
   ['json', 'application/json; charset=utf-8'],
   ['css', 'text/css; charset=utf-8'],
   ['txt', 'text/plain; charset=utf-8'],
+  ['md', 'text/markdown; charset=utf-8'],
   ['webp', 'image/webp'],
   ['png', 'image/png'],
   ['jpg', 'image/jpeg'],
@@ -53,6 +55,13 @@ export function parseJson(bytes: Buffer): unknown {
 export function validateModule(bytes: Buffer): Buffer {
   if (!utf8.decode(bytes).trim()) throw new Error('Missing JavaScript module')
   return bytes
+}
+
+export function decodeAgentGuide(bytes: Buffer | undefined): string {
+  if (!bytes || bytes.length > maxGuideBytes) throw new Error('Missing or oversized component guide')
+  const guide = utf8.decode(bytes)
+  if (!guide.trim()) throw new Error('Empty component guide')
+  return guide
 }
 
 export async function unpackPlugin(bytes: Buffer): Promise<ReadonlyMap<string, Buffer>> {

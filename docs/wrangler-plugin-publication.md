@@ -30,7 +30,7 @@
 }
 ```
 
-`requires` 可省略。存在时，它按运行时 ID 固定精确版本。可选的 `authoring` 沿用播放器目录的原始结构，所有素材 URL 使用 `./samples/...` 等包内相对地址。
+`requires` 可省略。存在时，它按运行时 ID 固定精确版本。可选的 `authoring` 沿用播放器目录的原始结构，所有素材 URL 使用 `./samples/...` 等包内相对地址。配置了 `authoring.agentGuide` 的发布包会包含 `./agent-guide.md`，与模块和其他资产一起进行摘要校验。
 
 | 条目 | Release tag | 资产 |
 | --- | --- | --- |
@@ -90,6 +90,7 @@ node scripts/prepare-wrangler-plugin-publication.mjs \
 
 - `moduleUrl` 指向 `./` 开头的本地 `.mjs` 文件。脚本发布这个单文件模块和目录中声明的预览素材，入口统一写成 `plugin.mjs`。构建时关闭 source map，脚本会拒绝含 `sourceMappingURL` 的模块。
 - `authoring.preview.manifestUrl` 必须指向本地 JSON 文件，`preview.media` 必须指向本地视频或音频。两者保留包内相对路径。素材路径和符号链接目标均限定在指定根内。
+- `authoring.agentGuide` 指向资产目录内的相对 `.md` 路径，内容须为非空 UTF-8，大小最多 64 KiB，文件及其父路径均不可使用符号链接。写入发布包后统一使用 `./agent-guide.md`。增改说明时发布新版本。
 - 根路径 `thumbnailUrl`（例如 `/interaction-thumbnails/x.webp`）从 `--public-root` 读取，收入 `samples/interaction-thumbnails/x.webp`，目录中的地址改为相对地址。网络 URL 被拒绝。
 - 重复发布应使用同一 Node 和 zlib 版本，首次构建用的版本可通过 `node -p 'process.versions'` 记录。
 - `--base-catalog` 合并已发布目录。完全相同的插件或运行时条目原样保留。同 ID 同版本的摘要或描述有改动时，脚本报 `Immutable ... collision`，必须升版本。
@@ -131,6 +132,12 @@ node scripts/publish-wrangler-plugin-registry.mjs \
 - 如果样片播完时没有选择，普通继续线显示 **Registry demo skipped.**。
 
 样例模块、V2 清单、10 秒 320×180 WebM 视频和目录都位于 `scripts/fixtures/registry-demo/`。样例通过公开目录发现，发布产物只包含该目录中的模块和样片。单独验收新插件时，省略准备命令中的 `--base-catalog`，即可生成只包含该样例的 `catalog.json` 和 `releases/registry-demo-v1.0.0/plugin.json.gz`。
+
+## Agent 说明
+
+互动影游 Agent 用 `get_interaction_component_guide({})` 发现版本和说明可用性，并用 `get_interaction_component_guide({ id, version })` 读取精确版本。已有节点使用保存时的版本。旧发布包省略说明时回执的 `guide` 为 `null`。
+
+说明应包括组件各字段的配置顺序、槽位和完成规则、素材与变量引用、结果去向，以及如何从保存后的场次试播。新插件随 Release 提供自己的说明即可进入同一套工具流程。
 
 ## 回归验证
 

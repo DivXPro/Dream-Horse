@@ -15,6 +15,7 @@ const modules = [
   ['incoming-call-3d/1.0.0/phone.mjs', 'wrangler-plugin-incoming-call-3d/dist/phone.mjs'],
   ['incoming-call-3d/1.1.0/phone.mjs', 'wrangler-plugin-incoming-call-3d/dist/phone-v1.1.mjs'],
   ['card-box/1.0.0/card-box.mjs', 'wrangler-plugin-card-box/dist/card-box.mjs'],
+  ['card-box/1.1.0/card-box.mjs', 'wrangler-plugin-card-box/dist/card-box-v1.1.mjs'],
   ['runtimes/gsap/3.15.1/gsap.mjs', 'wrangler-plugin-runtimes/dist/gsap.mjs'],
   ['runtimes/three/0.185.1/three.mjs', 'wrangler-plugin-runtimes/dist/three.mjs'],
 ]

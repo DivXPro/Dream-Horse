@@ -98,6 +98,21 @@ describe('InteractivePlayStage', () => {
     expect(screen.queryByRole('button', { name: '登船' })).toBeNull()
   })
 
+  it('reports that the viewer must finish the interaction after the video ends', async () => {
+    const film = structuredClone(manifest)
+    film.flows[0]!.nodes[0]!.choiceWindow = { openAtMs: 500, closeAtMs: 1000 }
+    const { container } = render(<PlayTest film={film} />)
+    const video = currentVideo(container)
+    await waitFor(() => expect(video).toHaveAttribute('src', '/assets/warehouse'))
+    video.currentTime = 2
+    fireEvent.ended(video)
+
+    const sidebar = within(screen.getByRole('region', { name: 'Play' }))
+    expect(sidebar.getByText('等待完成互动')).toBeInTheDocument()
+    fireEvent.click(within(screen.getByRole('region', { name: '旧仓库' })).getByRole('button', { name: '登船' }))
+    expect(sidebar.getByRole('status')).toHaveTextContent('抵达对岸')
+  })
+
   it('plays a library video from its original drama asset route', async () => {
     const film = structuredClone(manifest)
     film.flows[0]!.nodes[0]!.media = { kind: 'video', ref: 'drama-asset:shared%20drama/library%2Ftake' }

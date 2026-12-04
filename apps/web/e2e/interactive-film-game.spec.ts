@@ -1142,6 +1142,7 @@ test('configures in-video choices, commits at video end and starts a fresh trial
     addEdge(session, opening, hallway, '拿钥匙', 0, {
       effects: [{ variableId: 'key', operation: 'set', value: true }],
     })
+    addEdge(session, opening, hallway, '空手离开仓库', 1)
     addEdge(session, hallway, locker, '打开储物柜', 0, {
       rule: { mode: 'all', checks: [{ variableId: 'key', operator: 'eq', value: true }] },
     })
@@ -1167,7 +1168,7 @@ test('configures in-video choices, commits at video end and starts a fresh trial
   const time = settings.getByRole('spinbutton', { name: '出现时间（秒）' })
   await time.fill('0.75')
   await time.press('Enter')
-  await settings.getByRole('combobox', { name: '无人选择时' }).click()
+  await settings.getByRole('combobox', { name: '没有可用选项时' }).click()
   await page.getByRole('option', { name: /共用走廊/ }).click()
   await settings.getByRole('button', { name: '保存', exact: true }).click()
 
@@ -1216,7 +1217,10 @@ test('configures in-video choices, commits at video end and starts a fresh trial
   await expect(play.getByRole('status')).toContainText('找到船票')
 
   await play.getByRole('button', { name: '重新开始' }).click()
+  await expect(stageVideo).toHaveJSProperty('ended', true)
   await expect(inVideoChoice).toBeVisible()
+  await expect(trail.getByRole('heading')).toHaveText(['仓库入口'])
+  await stage.getByRole('button', { name: '空手离开仓库' }).click()
   await expect(trail.getByRole('heading')).toHaveText(['仓库入口', '共用走廊'])
   await expect(play.getByRole('button', { name: '继续走' })).toBeVisible()
   await expect(locker).toHaveCount(0)
@@ -1444,8 +1448,7 @@ test('authors a follow-up template and plays it through the configured renderer'
   const second = edgeInspector.getByRole('textbox', { name: '回应 2' })
   await second.fill('我留在这里')
   await second.press('Enter')
-  await edgeInspector.getByRole('combobox', { name: '超时默认回应' }).click()
-  await page.getByRole('option', { name: '我留在这里' }).click()
+  await expect(edgeInspector.getByRole('combobox', { name: '超时默认回应' })).toHaveCount(0)
   const firstEffects = edgeInspector.getByRole('group', { name: '回应 1 配置' })
   await firstEffects.getByLabel('回应音频', { exact: true }).setInputFiles(fileURLToPath(new URL(`${fixtureMedia}/call-reply-parking.mp3`, import.meta.url)))
   await firstEffects.getByRole('combobox', { name: '独立去向' }).click()
@@ -1470,14 +1473,16 @@ test('authors a follow-up template and plays it through the configured renderer'
       plugin: call?.interactionPlugin,
       edgeCount: flow?.edges.length,
       resultTarget: flow?.edges.find(({ id, kind }) => kind === 'result' && id === followUp?.options[0]?.resultEdgeId)?.to.nodeId,
-      defaultLabel: followUp?.options.find(({ id }) => id === followUp.defaultOptionId)?.label,
+      timeoutMs: followUp?.timeoutMs,
+      defaultOptionId: followUp?.defaultOptionId,
       hasIntroAudio: Boolean(followUp?.introAudioRef),
       hasResponseAudio: Boolean(followUp?.options[0]?.audioRef),
       effects: followUp?.options[0]?.effects,
       onAcceptEffects: answeredEdge?.onAcceptEffects,
     }
   }).toEqual({
-    template: 'choice-with-follow-up', edgeCount: 4, resultTarget, defaultLabel: '我留在这里', hasIntroAudio: true, hasResponseAudio: true,
+    template: 'choice-with-follow-up', edgeCount: 4, resultTarget, timeoutMs: undefined, defaultOptionId: undefined,
+    hasIntroAudio: true, hasResponseAudio: true,
     effects: [{ variableId: 'agrees', operation: 'set', value: true }],
     onAcceptEffects: [{ variableId: 'answeredCall', operation: 'set', value: true }],
     plugin: {
@@ -1495,6 +1500,10 @@ test('authors a follow-up template and plays it through the configured renderer'
   const video = stage.locator('video')
   const play = page.getByRole('complementary', { name: 'Play' })
   await expect(stage.getByTestId('call-phone-3d')).toBeVisible()
+  await expect(video).toHaveJSProperty('ended', true)
+  await expect(play.getByText('等待完成互动')).toBeVisible()
+  await expect(play.getByRole('list', { name: '已访问场次' }).getByRole('heading')).toHaveText(['停车场来电'])
+  await expect(stage.getByRole('button', { name: '拒接', exact: true })).toBeEnabled()
   await stage.getByRole('button', { name: '接听', exact: true }).click()
   await expect(video).toHaveJSProperty('paused', true)
   await expect(play.getByText('接听过', { exact: true }).locator('..').locator('dd')).toHaveText('是')

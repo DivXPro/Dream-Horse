@@ -18,8 +18,10 @@ const maxBundleFiles = 512
 const maxBundleBytes = 32 * 1024 * 1024
 const maxUnpackedBundleBytes = 64 * 1024 * 1024
 const maxRuntimeBytes = 8 * 1024 * 1024
+const maxGuideBytes = 64 * 1024
 const authoringFields = [
   'schemaVersion', 'name', 'thumbnailUrl', 'templates', 'paramsSchema', 'uiSchema', 'defaultConfig', 'choiceSlots', 'preview',
+  'maxDrawOutcomes', 'agentGuide',
 ]
 
 const isRecord = (value) => value !== null && typeof value === 'object' && !Array.isArray(value)
@@ -62,6 +64,29 @@ async function readAsset(root, path) {
   return readFile(file)
 }
 
+function guidePath(url) {
+  try {
+    return assetPath(url, ['.md'])
+  } catch (error) {
+    throw new Error(`Invalid authoring.agentGuide: ${error.message}`)
+  }
+}
+
+async function readAgentGuide(root, url) {
+  const file = join(root, guidePath(url))
+  const message = `authoring.agentGuide (${url})`
+  const information = await stat(file).catch(() => undefined)
+  if (!information?.isFile() || await realpath(file) !== file) {
+    throw new Error(`${message} must be a regular file with no symlinks`)
+  }
+  if (information.size > maxGuideBytes) throw new Error(`${message} exceeds 64 KiB`)
+  const bytes = await readFile(file)
+  if (bytes.length > maxGuideBytes || !isUtf8(bytes) || !bytes.toString('utf8').trim()) {
+    throw new Error(`${message} must contain nonempty UTF-8 Markdown up to 64 KiB`)
+  }
+  return bytes
+}
+
 async function readModule(root, url) {
   const bytes = await readAsset(root, assetPath(url, ['.mjs']))
   const source = bytes.toString('utf8')
@@ -77,6 +102,11 @@ function previewFiles(authoring, allowRootedThumbnail) {
     || Object.keys(authoring).some((key) => !authoringFields.includes(key))
     || !isRecord(authoring.preview) || !isRecord(authoring.preview.media)) {
     throw new Error('Expected schemaVersion 1 player authoring metadata with a preview media map')
+  }
+  const { maxDrawOutcomes, templates } = authoring
+  if (maxDrawOutcomes !== undefined && (!Number.isSafeInteger(maxDrawOutcomes) || maxDrawOutcomes < 1
+    || !Array.isArray(templates) || !templates.includes('draw'))) {
+    throw new Error('Expected maxDrawOutcomes to be a positive integer for a draw template')
   }
   const add = (url, extensions) => {
     const path = assetPath(url, extensions)
@@ -143,7 +173,10 @@ export function validateRegistry(catalog, pins) {
       throw new Error(`Invalid registry plugin ${ref(plugin)}`)
     }
     if (tags.has(tag(plugin))) throw new Error(`Duplicate release tag ${tag(plugin)}`)
-    if (plugin.authoring !== undefined) previewFiles(plugin.authoring, false)
+    if (plugin.authoring !== undefined) {
+      previewFiles(plugin.authoring, false)
+      if (plugin.authoring.agentGuide !== undefined) guidePath(plugin.authoring.agentGuide)
+    }
     if (plugin.requires === undefined) continue
     if (!isRecord(plugin.requires)) throw new Error(`Invalid requirements for ${ref(plugin)}`)
     for (const [id, version] of Object.entries(plugin.requires)) {
@@ -241,6 +274,10 @@ async function stagePlugin(plugin, root, getPublicRoot, runtimes, releaseVersion
         if (releaseVersion) bytes = pinPreviewVersion(bytes, manifest, plugin, releaseVersion)
       }
       contents.set(file.name, bytes)
+    }
+    if (authoring.agentGuide !== undefined) {
+      contents.set('agent-guide.md', await readAgentGuide(root, authoring.agentGuide))
+      authoring = { ...authoring, agentGuide: './agent-guide.md' }
     }
   }
   const files = Object.fromEntries([...contents.keys()].sort().map((name) => [

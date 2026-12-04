@@ -33,7 +33,9 @@ const authoringSchema = z.object({
   schemaVersion: z.literal(1),
   name: text,
   thumbnailUrl: authoringPath((type) => type.startsWith('image/')).optional(),
+  agentGuide: authoringPath((type) => type.startsWith('text/markdown;')).optional(),
   templates,
+  maxDrawOutcomes: z.number().int().positive().max(Number.MAX_SAFE_INTEGER).optional(),
   paramsSchema: z.object({
     type: z.literal('object'),
     additionalProperties: z.literal(false),
@@ -47,7 +49,9 @@ const authoringSchema = z.object({
     startAt: z.object({ flowId: text, nodeId: text }).strict(),
     media: z.record(text, authoringPath((type) => type.startsWith('audio/') || type.startsWith('video/'))),
   }).strict(),
-}).strict()
+}).strict().refine(({ templates, maxDrawOutcomes }) => maxDrawOutcomes === undefined || templates.includes('draw'), {
+  path: ['maxDrawOutcomes'],
+})
 
 const requirementsSchema = z.object({ three: version.optional(), gsap: version.optional() }).strict()
 const pluginSchema = versionRefSchema.extend({
@@ -104,8 +108,12 @@ export function mergeCatalog(value: unknown, previous?: RegistryCatalog): Regist
   }
   const plugins = new Map(previous?.plugins)
   for (const [key, plugin] of uniqueVersions(incoming.plugins, pluginSchema)) {
-    if (!plugins.has(key) && requiredRuntimes(plugin).every((ref) => runtimes.has(versionKey(ref)))) {
+    const cached = plugins.get(key)
+    if (!cached && requiredRuntimes(plugin).every((ref) => runtimes.has(versionKey(ref)))) {
       plugins.set(key, plugin)
+    } else if (cached && !cached.authoring && plugin.authoring && cached.sha256 === plugin.sha256
+      && runtimeIds.every((id) => cached.requires?.[id] === plugin.requires?.[id])) {
+      plugins.set(key, { ...cached, authoring: plugin.authoring })
     }
   }
   return { plugins, runtimes }
@@ -117,7 +125,7 @@ export function serializeCatalog(catalog: RegistryCatalog): Buffer {
   }))
 }
 
-function presentPlugin(plugin: PluginRelease) {
+export function presentPlugin(plugin: PluginRelease) {
   const { id, version, authoring } = plugin
   const root = `${registryApiPath}/plugins/${id}/${version}`
   const pins = requiredRuntimes(plugin)
@@ -136,6 +144,7 @@ function presentPlugin(plugin: PluginRelease) {
       authoring: {
         ...authoring,
         ...(authoring.thumbnailUrl !== undefined && { thumbnailUrl: `${root}/${authoring.thumbnailUrl}` }),
+        ...(authoring.agentGuide !== undefined && { agentGuide: `${root}/${authoring.agentGuide}` }),
         preview: {
           ...authoring.preview,
           manifestUrl: `${root}/${authoring.preview.manifestUrl}`,

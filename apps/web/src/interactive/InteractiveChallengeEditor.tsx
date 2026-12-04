@@ -1,10 +1,16 @@
-import { useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import { useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { createId, type InteractiveChallenge, type InteractiveDrawChallenge, type InteractiveResultRef, type InteractiveUnlockChallenge } from '@dreamloom/script-core'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
+import { Switch } from '@/components/ui/switch'
+import { ImageAssetPicker } from '../components/ImageEditReferences.js'
+import { ImageSourceMenu } from '../components/ImageSourceMenu.js'
+import type { ImageReferenceTarget } from '../imagegen/reference-catalog.js'
+import { useAppRuntime } from '../runtime.js'
 import { InteractiveEffectsEditor, type InteractiveVariableGroups } from './InteractiveRules.js'
 import { InteractiveSelect } from './InteractiveSelect.js'
 import { useInteractiveLabels } from './interactive-labels.js'
+import { interactiveVideoUrl } from './interactive-video-source.js'
 
 export type RenderResultTarget = (result: InteractiveResultRef, edgeId: string | undefined) => ReactNode
 
@@ -164,11 +170,74 @@ function UnlockSettings({ value, onChange, variables, readOnlyVariableIds, rende
   )
 }
 
-function DrawSettings({ value, onChange, variables, readOnlyVariableIds, renderTarget }: ResultEditorProps & {
-  value: InteractiveDrawChallenge
-  onChange: (challenge: InteractiveDrawChallenge) => void
+function OutcomeImageField({ name, imageRef, onChange }: {
+  name: string
+  imageRef: string | undefined
+  onChange: (imageRef: string | undefined) => void
 }) {
   const labels = useInteractiveLabels()
+  const runtime = useAppRuntime()
+  const [open, setOpen] = useState(false)
+  const [failed, setFailed] = useState(false)
+  const [uploading, setUploading] = useState(false)
+  const request = useRef<AbortController>(null)
+  const latestChange = useRef(onChange)
+  const target = useMemo<ImageReferenceTarget>(() => ({ kind: 'library', assetId: imageRef ?? '' }), [imageRef])
+  useLayoutEffect(() => { latestChange.current = onChange }, [onChange])
+  useLayoutEffect(() => () => request.current?.abort(), [])
+
+  async function upload(file: File) {
+    if (request.current) return
+    const controller = new AbortController()
+    request.current = controller
+    setFailed(false)
+    setUploading(true)
+    try {
+      const { assetId } = await runtime.assetStore.upload(file, 'production_image')
+      if (!controller.signal.aborted) latestChange.current(assetId)
+    } catch {
+      if (!controller.signal.aborted) setFailed(true)
+    } finally {
+      if (!controller.signal.aborted) {
+        request.current = null
+        setUploading(false)
+      }
+    }
+  }
+
+  return (
+    <div className="grid gap-1 text-xs">
+      <span className="font-medium">{labels.outcomeImage}</span>
+      <div className="flex items-center gap-2">
+        {imageRef && <img src={interactiveVideoUrl(imageRef, runtime.assetStore)} alt={`${name} · ${labels.outcomeImage}`}
+          className="size-12 rounded border object-contain" />}
+        <ImageSourceMenu disabled={uploading} allowAnyImage
+          trigger={<Button type="button" variant="outline" size="xs">
+            {imageRef ? labels.replaceOutcomeImage : labels.chooseOutcomeImage}
+          </Button>}
+          onSelectResources={() => { setFailed(false); setOpen(true) }}
+          onSelectFiles={([file]) => { if (file) void upload(file) }} />
+        {imageRef && <Button type="button" variant="ghost" size="xs" disabled={uploading} onClick={() => onChange(undefined)}>
+          {labels.removeOutcomeImage}
+        </Button>}
+      </div>
+      {failed && <p role="alert" className="text-destructive">{labels.outcomeImageUploadFailed}</p>}
+      {open && <ImageAssetPicker runtime={runtime} target={target} contextLabel={name} references={[]} limit={1}
+        onConfirm={([image]) => {
+          if (image) onChange(image.assetId)
+          setOpen(false)
+        }} onClose={() => setOpen(false)} />}
+    </div>
+  )
+}
+
+function DrawSettings({ value, onChange, variables, readOnlyVariableIds, renderTarget, maxDrawOutcomes }: ResultEditorProps & {
+  value: InteractiveDrawChallenge
+  onChange: (challenge: InteractiveDrawChallenge) => void
+  maxDrawOutcomes: number | undefined
+}) {
+  const labels = useInteractiveLabels()
+  const allowIncompleteId = useId()
   const [invalidRemoval, setInvalidRemoval] = useState(false)
   const total = value.outcomes.reduce((sum, { weight }) => sum + weight, 0)
   const pity = value.pity
@@ -176,6 +245,8 @@ function DrawSettings({ value, onChange, variables, readOnlyVariableIds, renderT
   const missingCounter = pity && !counters.some(({ id }) => id === pity.variableId)
   const missingOutcome = pity && !value.outcomes.some(({ id }) => id === pity.outcomeId)
   const outcomeOptions = value.outcomes.map(({ id, label }) => ({ value: id, label }))
+  const fixed = value.fixedOutcomeId !== undefined
+  const full = maxDrawOutcomes !== undefined && value.outcomes.length >= maxDrawOutcomes
 
   function updateOutcome(next: InteractiveDrawChallenge['outcomes'][number]) {
     setInvalidRemoval(false)
@@ -190,18 +261,54 @@ function DrawSettings({ value, onChange, variables, readOnlyVariableIds, renderT
     }
     setInvalidRemoval(false)
     const updatedPity = pity?.outcomeId === id ? { ...pity, outcomeId: outcomes[0]!.id } : pity
-    onChange({ ...value, outcomes, pity: updatedPity })
+    const fixedOutcomeId = value.fixedOutcomeId === id ? outcomes[0]!.id : value.fixedOutcomeId
+    onChange({ ...value, outcomes, pity: updatedPity, fixedOutcomeId })
   }
 
   return (
     <>
+      <label htmlFor={allowIncompleteId} className="flex items-center justify-between gap-2 text-xs font-medium">
+        {labels.allowIncompleteDraw}
+        <Switch id={allowIncompleteId} checked={value.allowIncomplete === true} onCheckedChange={(checked) => {
+          if (checked) onChange({ ...value, allowIncomplete: true })
+          else {
+            const { closeAtMs: _close, timeoutMs: _timeout, incompleteResultEdgeId: _result, ...required } = value
+            onChange({ ...required, allowIncomplete: false })
+          }
+        }} />
+      </label>
+      {value.allowIncomplete && <>
+        <NumberField label={labels.challengeClose} value={value.closeAtMs} min={1} max={Number.MAX_SAFE_INTEGER} seconds optional
+          validate={(time) => time > value.openAtMs}
+          error={labels.invalidChallengeTime} onChange={(closeAtMs) => onChange({ ...value, closeAtMs })} />
+        <NumberField label={labels.challengeTimeout} value={value.timeoutMs} min={1000} max={600000} seconds optional
+          error={labels.invalidChallengeTimeout} onChange={(timeoutMs) => onChange({ ...value, timeoutMs })} />
+        {renderTarget({ kind: 'draw-incomplete' }, value.incompleteResultEdgeId)}
+      </>}
+      <div className="grid gap-1 text-xs font-medium">
+        {labels.drawMode}
+        <InteractiveSelect label={labels.drawMode} value={fixed ? 'fixed' : 'random'}
+          options={[{ value: 'random', label: labels.randomDraw }, { value: 'fixed', label: labels.fixedDraw }]}
+          onChange={(mode) => {
+            const { fixedOutcomeId, ...draw } = value
+            const selected = fixedOutcomeId ?? draw.outcomes[0]?.id
+            onChange({ ...draw, ...(mode === 'fixed' && selected !== undefined && { fixedOutcomeId: selected }) })
+          }} />
+      </div>
+      {fixed && <div className="grid gap-1 text-xs font-medium">
+        {labels.fixedOutcome}
+        <InteractiveSelect label={labels.fixedOutcome} value={value.fixedOutcomeId ?? null}
+          options={outcomeOptions} onChange={(fixedOutcomeId) => onChange({ ...value, fixedOutcomeId })} />
+      </div>}
       {value.outcomes.map((outcome) => (
         <fieldset key={outcome.id} className="grid min-w-0 gap-2 rounded-lg border p-2">
           <legend className="px-1 text-xs font-medium">{outcome.label}</legend>
           <NameField label={labels.outcomeName} value={outcome.label} onChange={(label) => updateOutcome({ ...outcome, label })} />
-          <NumberField label={labels.weight} value={outcome.weight} min={0} max={maxDrawWeight}
+          <OutcomeImageField name={outcome.label} imageRef={outcome.imageRef}
+            onChange={(imageRef) => updateOutcome({ ...outcome, imageRef })} />
+          {!fixed && <NumberField label={labels.weight} value={outcome.weight} min={0} max={maxDrawWeight}
             validate={(weight) => total - outcome.weight + weight > 0 && total - outcome.weight + weight <= maxDrawWeight}
-            error={labels.invalidDrawWeight} onChange={(weight) => updateOutcome({ ...outcome, weight })} />
+            error={labels.invalidDrawWeight} onChange={(weight) => updateOutcome({ ...outcome, weight })} />}
           <InteractiveEffectsEditor variables={variables} readOnlyVariableIds={readOnlyVariableIds}
             effects={outcome.effects ?? []} onChange={(effects) => updateOutcome({ ...outcome, effects })} />
           {renderTarget({ kind: 'draw', outcomeId: outcome.id }, outcome.resultEdgeId)}
@@ -210,12 +317,15 @@ function DrawSettings({ value, onChange, variables, readOnlyVariableIds, renderT
         </fieldset>
       ))}
       {invalidRemoval && <p role="alert" className="text-xs text-destructive">{labels.invalidDrawWeight}</p>}
-      <Button type="button" size="xs" variant="outline" className="justify-self-start" onClick={() => {
+      <Button type="button" size="xs" variant="outline" className="justify-self-start" disabled={full} onClick={() => {
         setInvalidRemoval(false)
         const outcome = { id: createId('outcome'), label: `${labels.outcome} ${value.outcomes.length + 1}`, weight: total < maxDrawWeight ? 1 : 0 }
         onChange({ ...value, outcomes: [...value.outcomes, outcome] })
       }}>{labels.addOutcome}</Button>
-      <fieldset className="grid min-w-0 gap-2 rounded-lg border p-2">
+      {full && value.outcomes.length === maxDrawOutcomes && <p className="text-xs text-muted-foreground">
+        {labels.drawOutcomeLimit.replace('{count}', String(maxDrawOutcomes))}
+      </p>}
+      {!fixed && <fieldset className="grid min-w-0 gap-2 rounded-lg border p-2">
         <legend className="px-1 text-xs font-medium">{labels.pity}</legend>
         {pity ? (
           <>
@@ -249,30 +359,29 @@ function DrawSettings({ value, onChange, variables, readOnlyVariableIds, renderT
             {counters.length === 0 && <p className="text-xs text-muted-foreground">{labels.noPityVariable}</p>}
           </>
         )}
-      </fieldset>
+      </fieldset>}
     </>
   )
 }
 
-export function InteractiveChallengeEditor({ value, onChange, ...resultEditors }: ResultEditorProps & {
+export function InteractiveChallengeEditor({ value, onChange, maxDrawOutcomes, ...resultEditors }: ResultEditorProps & {
   value: InteractiveChallenge
   onChange: (challenge: InteractiveChallenge) => void
+  maxDrawOutcomes?: number | undefined
 }) {
   const labels = useInteractiveLabels()
+  const usesCloseTime = value.kind === 'draw' && value.allowIncomplete === true
   return (
     <div className="grid min-w-0 gap-2">
       <NameField label={labels.challengeName} value={value.label} onChange={(label) => onChange({ ...value, label })} />
       <NumberField label={labels.challengeStart} value={value.openAtMs} min={0} max={Number.MAX_SAFE_INTEGER} seconds
-        validate={(time) => value.closeAtMs === undefined || time < value.closeAtMs}
-        error={labels.invalidChallengeTime} onChange={(openAtMs) => onChange({ ...value, openAtMs })} />
-      <NumberField label={labels.challengeClose} value={value.closeAtMs} min={1} max={Number.MAX_SAFE_INTEGER} seconds optional
-        validate={(time) => time > value.openAtMs}
-        error={labels.invalidChallengeTime} onChange={(closeAtMs) => onChange({ ...value, closeAtMs })} />
-      <NumberField label={labels.challengeTimeout} value={value.timeoutMs} min={1000} max={600000} seconds optional
-        error={labels.invalidChallengeTimeout} onChange={(timeoutMs) => onChange({ ...value, timeoutMs })} />
+        validate={(time) => !usesCloseTime || value.closeAtMs === undefined || time < value.closeAtMs}
+        error={labels.invalidChallengeTime} onChange={(openAtMs) => {
+          onChange({ ...value, openAtMs, ...(!usesCloseTime && { closeAtMs: undefined, timeoutMs: undefined }) })
+        }} />
       {value.kind === 'unlock'
         ? <UnlockSettings value={value} onChange={onChange} {...resultEditors} />
-        : <DrawSettings value={value} onChange={onChange} {...resultEditors} />}
+        : <DrawSettings value={value} onChange={onChange} maxDrawOutcomes={maxDrawOutcomes} {...resultEditors} />}
     </div>
   )
 }

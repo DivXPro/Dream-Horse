@@ -1,6 +1,7 @@
 import { createHttpDramaStore } from '@dreamloom/script-core'
 import type { CharacterLookImageCommand, EntityImageJobCommand, ReplaceEntityImageCommand } from '@dreamloom/script-core'
 import type { CameraProductionDestination, CameraProductionExport, CameraProductionReceipt, Character, DramaMedium, DramaStore, EntityRelation, Set, Prop, StageSceneSummary, WorldbuildingSetting } from '@dreamloom/script-core'
+import type { InteractivePluginRef, InteractiveTemplate } from '@dreamloom/script-core'
 import type { AgentLocale } from '../../i18n/locale.js'
 import { attachmentPath } from '../attachments/references.js'
 
@@ -16,6 +17,13 @@ type Preference = { key: string; value: unknown }
 type AttachmentMetadata = { id: string; originalName: string; mimeType: string; sizeBytes: number; createdAt: number }
 type AttachmentContent = { originalName: string; mimeType: string; data: Buffer }
 export type AssetContent = { mimeType: string; data: Buffer }
+type InteractionComponentRef = Pick<InteractivePluginRef, 'id' | 'version'>
+type InteractionGuideResult =
+  | { components: (InteractionComponentRef & { name: string; templates: InteractiveTemplate[]; hasGuide: boolean })[] }
+  | { component: InteractionComponentRef & {
+    authoring: (Record<string, unknown> & { maxDrawOutcomes?: number }) | null
+    guide: string | null
+  } }
 type GenerationJob = {
   id: string
   status: string
@@ -76,6 +84,9 @@ export interface AgentApi {
   listAttachments(sessionId: string): Promise<ApiResult<AttachmentMetadata[]>>
   readAttachmentContent(sessionId: string, id: string, signal?: AbortSignal): Promise<ApiResult<AttachmentContent>>
   readAssetContent(id: string, signal?: AbortSignal): Promise<ApiResult<AssetContent>>
+  readInteractionComponentGuide(
+    ref?: InteractionComponentRef, options?: { metadataOnly?: boolean; signal?: AbortSignal | undefined },
+  ): Promise<ApiResult<InteractionGuideResult>>
 }
 
 /** 工具返回给模型的统一错误文案(模型拿着它自我纠正)。 */
@@ -242,6 +253,15 @@ export function createAgentApi(dramaId: string, fetchRoute: (path: string, init?
           data: Buffer.from(await response.arrayBuffer()),
         },
       }
+    },
+    readInteractionComponentGuide: async (ref, options) => {
+      const query = ref && new URLSearchParams({ id: ref.id, version: ref.version })
+      if (options?.metadataOnly) query?.set('metadataOnly', '1')
+      const response = await fetchRoute(`${base}/agent/interaction-component-guide${query ? `?${query}` : ''}`, {
+        method: 'GET',
+        ...(options?.signal && { signal: options.signal }),
+      })
+      return response.ok ? { ok: true, value: await response.json() as InteractionGuideResult } : failure(response)
     },
   }
 }
