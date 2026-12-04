@@ -1,14 +1,27 @@
 import { useEffect, useState } from 'react'
 import { createHttpPluginCatalog } from '@dreamloom/wrangler-player'
-import type { HttpPluginCatalog, InteractionComponentDefinition } from '@dreamloom/wrangler-player'
+import type { HttpPluginCatalog, InteractionComponentDefinition, PluginCatalog } from '@dreamloom/wrangler-player'
 
 const registryPath = '/api/interaction-plugins'
 type ComponentRef = Pick<InteractionComponentDefinition, 'id' | 'version'>
+
+export function createPlaybackPluginCatalog(browser: Window): PluginCatalog {
+  return {
+    resolve(ref, signal) {
+      const query = new URLSearchParams({ id: ref.id, version: ref.version })
+      return createHttpPluginCatalog({
+        window: browser,
+        url: `${registryPath}/catalog.json?${query}`,
+      }).resolve(ref, signal)
+    },
+  }
+}
 
 export function createInteractionCatalog(browser: Window) {
   const loadCatalog = (refresh = false) => createHttpPluginCatalog({
     window: browser,
     url: `${registryPath}/catalog.json${refresh ? '?refresh=1' : ''}`,
+    ignoreInvalidComponents: true,
   })
   let registry = loadCatalog()
 

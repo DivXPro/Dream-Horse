@@ -13,6 +13,9 @@ export function interactiveResultRoutes(flow: InteractiveFlow, labels: ReturnTyp
         sourceId: node.id, label: labels.unlockLocked, result: { kind: 'unlock-locked' },
       })
     } else if (challenge?.kind === 'draw') {
+      if (challenge.allowIncomplete && challenge.incompleteResultEdgeId) routes.set(challenge.incompleteResultEdgeId, {
+        sourceId: node.id, label: labels.drawIncomplete, result: { kind: 'draw-incomplete' },
+      })
       for (const outcome of challenge.outcomes) {
         if (outcome.resultEdgeId) routes.set(outcome.resultEdgeId, {
           sourceId: node.id, label: outcome.label, result: { kind: 'draw', outcomeId: outcome.id },

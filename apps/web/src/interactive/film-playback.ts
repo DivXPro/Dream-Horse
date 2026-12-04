@@ -38,8 +38,8 @@ function copyFollowUp({ introAudioRef, prompt, timeoutMs, defaultOptionId, optio
   return {
     ...(introAudioRef !== undefined && { introAudioRef }),
     ...(prompt !== undefined && { prompt }),
-    timeoutMs,
-    defaultOptionId,
+    ...(timeoutMs !== undefined && { timeoutMs }),
+    ...(defaultOptionId !== undefined && { defaultOptionId }),
     options: options.map(({ id, label, audioRef, effects, resultEdgeId }) => ({
       id, label,
       ...(audioRef !== undefined && { audioRef }),
@@ -68,16 +68,20 @@ function copyChallenge(challenge: InteractiveChallenge): FilmChallenge {
     ...(timeoutMs !== undefined && { timeoutMs }),
   }
   if (challenge.kind === 'draw') {
-    const { outcomes, pity } = challenge
+    const { outcomes, pity, allowIncomplete, incompleteResultEdgeId, fixedOutcomeId } = challenge
     return {
       ...timing,
       kind: 'draw',
-      outcomes: outcomes.map(({ id, label, weight, effects, resultEdgeId }) => ({
+      outcomes: outcomes.map(({ id, label, weight, imageRef, effects, resultEdgeId }) => ({
         id, label, weight,
+        ...(imageRef !== undefined && { imageRef }),
         ...(effects && { effects: copyEffects(effects) }),
         ...(resultEdgeId !== undefined && { resultEdgeId }),
       })),
       ...(pity && { pity: { ...pity } }),
+      ...(allowIncomplete !== undefined && { allowIncomplete }),
+      ...(incompleteResultEdgeId !== undefined && { incompleteResultEdgeId }),
+      ...(fixedOutcomeId !== undefined && { fixedOutcomeId }),
     }
   }
   const {
@@ -97,7 +101,9 @@ function copyChallenge(challenge: InteractiveChallenge): FilmChallenge {
 
 function challengeRequiresV2(challenge: FilmChallenge | undefined): boolean {
   if (!challenge) return false
-  if (challenge.kind === 'draw') return challenge.outcomes.some(({ resultEdgeId }) => resultEdgeId !== undefined)
+  if (challenge.kind === 'draw') return challenge.allowIncomplete !== undefined
+    || challenge.incompleteResultEdgeId !== undefined || challenge.fixedOutcomeId !== undefined
+    || challenge.outcomes.some(({ resultEdgeId, imageRef }) => resultEdgeId !== undefined || imageRef !== undefined)
   return challenge.successResultEdgeId !== undefined || challenge.lockedResultEdgeId !== undefined
     || challenge.lockedEffects !== undefined
 }
@@ -108,7 +114,8 @@ function supportsFilmManifestV1(flows: FilmFlow[]): flows is FilmManifestV1['flo
       interactionPlugin?.slotBindings === undefined && !challengeRequiresV2(challenge))
     && edges.every(({ kind, onAcceptEffects, followUp }) =>
       kind !== 'result' && onAcceptEffects === undefined
-      && !followUp?.options.some(({ resultEdgeId }) => resultEdgeId !== undefined)))
+      && (!followUp || (followUp.timeoutMs !== undefined && followUp.defaultOptionId !== undefined
+        && !followUp.options.some(({ resultEdgeId }) => resultEdgeId !== undefined)))))
 }
 
 export type SceneVideoResolver = (sceneId: SceneId) => string | undefined

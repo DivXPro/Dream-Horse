@@ -283,6 +283,20 @@ describe('interaction workshop catalog', () => {
     await expect(catalog.listComponents()).rejects.toThrow(/paramsSchema/)
   })
 
+  it('lists valid remote components even when a different release has invalid authoring', async () => {
+    const plugins = [
+      { ...authoredEntry, id: 'invalid', authoring: { ...authoring, schemaVersion: 2 } },
+      authoredEntry,
+    ]
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(Response.json({ schemaVersion: 1, plugins })))
+    const catalog = createHttpPluginCatalog({
+      window,
+      url: '/catalog.json',
+      ignoreInvalidComponents: true,
+    })
+    await expect(catalog.listComponents()).resolves.toMatchObject([authoredRef])
+  })
+
   it('rejects ambiguous authoring for the same published version', async () => {
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue(Response.json({
       ...manifest, plugins: [authoredEntry, { ...authoredRef, moduleUrl: './other.mjs' }],

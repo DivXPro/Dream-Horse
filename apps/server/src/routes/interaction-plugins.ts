@@ -25,8 +25,9 @@ export async function interactionPluginRoutes(
     return reply.code(error.statusCode).send({ error: { code, message: error.message } })
   })
 
-  app.get<{ Querystring: { refresh?: string } }>(`${registryApiPath}/catalog.json`, async (request) => {
-    return registry ? registry.catalog(request.query.refresh === '1') : presentCatalog()
+  app.get<{ Querystring: { refresh?: string; id?: string; version?: string } }>(`${registryApiPath}/catalog.json`, async (request) => {
+    const ref = versionRefSchema.safeParse(request.query)
+    return registry ? registry.catalog(request.query.refresh === '1', ref.data) : presentCatalog()
   })
 
   app.get<{ Params: FileParams }>(`${registryApiPath}/plugins/:id/:version/*`, async (request, reply) => {

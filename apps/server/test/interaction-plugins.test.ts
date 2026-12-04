@@ -161,6 +161,25 @@ describe('interaction plugin registry', () => {
     expect(response.json().plugins[1]).not.toHaveProperty('authoring')
   })
 
+  test('publishes a draw limit only for valid draw authoring metadata', async () => {
+    const fetcher = github(() => Response.json({
+      ...upstreamCatalog,
+      plugins: [
+        { ...plugin, id: 'draw', authoring: { ...authoring, templates: ['draw'], maxDrawOutcomes: 8 } },
+        { ...plugin, id: 'invalid-limit', authoring: { ...authoring, templates: ['draw'], maxDrawOutcomes: 0 } },
+        { ...plugin, id: 'choice-limit', authoring: { ...authoring, maxDrawOutcomes: 8 } },
+      ],
+    }))
+    const { app } = await start(fetcher)
+
+    const response = await app.inject(catalogPath)
+    expect(response.statusCode).toBe(200)
+    const [draw, invalid, choice] = response.json().plugins
+    expect(draw.authoring).toMatchObject({ templates: ['draw'], maxDrawOutcomes: 8 })
+    expect(invalid).not.toHaveProperty('authoring')
+    expect(choice).not.toHaveProperty('authoring')
+  })
+
   test('uses the catalog TTL and reports a failed forced refresh while keeping the last catalog', async () => {
     const now = vi.spyOn(Date, 'now')
     let upstream = () => Response.json(upstreamCatalog)
@@ -206,6 +225,19 @@ describe('interaction plugin registry', () => {
     const urls = fetcher.mock.calls.map(([url]) => url)
     expect(urls[0]).toBe(officialCatalog)
     expect(new Set(urls).size).toBe(3)
+  })
+
+  test('serves cached metadata for a saved plugin version after the catalog expires', async () => {
+    const now = vi.spyOn(Date, 'now')
+    const fetcher = github(fixtureResponse)
+    const { app } = await start(fetcher)
+    expect((await app.inject(catalogPath)).statusCode).toBe(200)
+
+    now.mockReturnValue(Date.now() + 86_400_000)
+    const savedVersion = await app.inject(`${catalogPath}?id=${plugin.id}&version=${plugin.version}`)
+    expect(savedVersion.statusCode).toBe(200)
+    expect(savedVersion.json().plugins).toMatchObject([{ id: plugin.id, version: plugin.version }])
+    expect(fetcher).toHaveBeenCalledTimes(1)
   })
 
   test('a manual refresh still bypasses the CDN when the normal catalog fetch is in flight', async () => {

@@ -88,6 +88,7 @@ export type FilmPlayerSnapshot = {
   pendingResultEdgeId?: string
   selectedFollowUpId?: string
   pendingMedia: MediaTicket | undefined
+  mediaEnded?: true
   challenge?: FilmChallengeSnapshot
   finished?: true
   ending: string | undefined
@@ -102,6 +103,8 @@ export type FilmChallengeSnapshot = {
   complete: boolean
   attemptsRemaining: number
   digits?: number
+  allowIncomplete?: boolean
+  outcomes?: readonly { id: string; label: string; imageRef?: string }[]
   outcome?: FilmChallengeOutcome
 }
 
@@ -128,6 +131,7 @@ type ChallengeState = {
   attemptsRemaining: number
   complete: boolean
   outcome?: FilmChallengeOutcome | undefined
+  skipped?: true | undefined
 }
 
 const MAX_AUTOMATIC_STEPS = 100
@@ -303,7 +307,9 @@ function savedValuesMatch(variables: readonly FilmVariable[], values: Record<str
       Object.hasOwn(values, id) && (type === 'boolean' ? typeof values[id] === 'boolean' : Number.isSafeInteger(values[id])))
 }
 
-function challengeStateMatches({ config, outcome, complete, attemptsRemaining }: ChallengeState): boolean {
+function challengeStateMatches({ config, outcome, complete, attemptsRemaining, open, skipped }: ChallengeState): boolean {
+  if (skipped) return config.kind === 'draw' && config.allowIncomplete === true
+    && !open && !complete && !outcome && attemptsRemaining === 0
   if (config.kind === 'draw') {
     return attemptsRemaining === 0 && (outcome === undefined ? !complete
       : complete && outcome.kind === 'draw'
@@ -381,9 +387,9 @@ export function createFilmPlayer(
   let pendingChoice: FilmEdge | undefined
   let pendingResultEdgeId: string | undefined
   let followUpOpen = false
-  let followUpSkipped = saved?.schemaVersion === 2 && saved.followUpSkipped === true
   let selectedFollowUpId: string | undefined
   let actionUsed = false
+  let mediaEnded = false
   let mediaTimeMs = 0
   let visitChallenge: ChallengeState | undefined
 
@@ -440,9 +446,9 @@ export function createFilmPlayer(
     pendingChoice = undefined
     pendingResultEdgeId = undefined
     followUpOpen = false
-    followUpSkipped = false
     selectedFollowUpId = undefined
     actionUsed = false
+    mediaEnded = false
     actions = []
     mediaTimeMs = 0
     if (pendingMedia && !pendingMedia.mediaRef) diagnostic = { code: 'missingMediaAsset', source: current }
@@ -475,19 +481,37 @@ export function createFilmPlayer(
   }
 
   function availableActionAt(timeMs: number): FilmAction | undefined {
-    if (!current || !visitAction || actionUsed || !windowOpenAt(visitAction, timeMs)) return undefined
+    if (!current || !visitAction || actionUsed || (!mediaEnded && !windowOpenAt(visitAction, timeMs))) return undefined
     return ruleMatches(visitAction.rule, scopeFor(current.flowId)) ? visitAction : undefined
   }
 
+  function acceptsIncomplete(challenge: ChallengeState) {
+    return challenge.config.kind === 'draw' && challenge.config.allowIncomplete === true
+  }
+
+  function challengeWindowOpen(challenge: ChallengeState, timeMs: number) {
+    return (mediaEnded && !acceptsIncomplete(challenge)) || windowOpenAt(challenge.config, timeMs)
+  }
+
+  function drawDeadlineReached(challenge: ChallengeState, timeMs: number) {
+    const { closeAtMs } = challenge.config
+    return acceptsIncomplete(challenge) && closeAtMs !== undefined && timeMs >= closeAtMs
+  }
+
   function challengeVisibleAt(timeMs: number): boolean {
-    return Boolean(visitChallenge && (visitChallenge.open
-      || (!visitChallenge.complete && windowOpenAt(visitChallenge.config, timeMs))))
+    return Boolean(visitChallenge && !visitChallenge.skipped && (visitChallenge.open
+      || (!visitChallenge.complete && challengeWindowOpen(visitChallenge, timeMs))))
   }
 
   function refreshInteractiveState(timeMs: number): boolean {
-    const challengeChanged = challengeVisibleAt(mediaTimeMs) !== challengeVisibleAt(timeMs)
+    const wasVisible = challengeVisibleAt(mediaTimeMs)
+    if (visitChallenge && !visitChallenge.complete && !visitChallenge.skipped && drawDeadlineReached(visitChallenge, timeMs)) {
+      visitChallenge.open = false
+      visitChallenge.skipped = true
+    }
+    const challengeChanged = wasVisible !== challengeVisibleAt(timeMs)
     mediaTimeMs = timeMs
-    const availableOptions = current && timedWindow && !pendingChoice && windowOpenAt(timedWindow, timeMs)
+    const availableOptions = current && timedWindow && !pendingChoice && (mediaEnded || windowOpenAt(timedWindow, timeMs))
       ? availableEdges(current).filter(({ kind }) => kind === 'choice')
       : []
     const currentAction = availableActionAt(timeMs)
@@ -571,6 +595,7 @@ export function createFilmPlayer(
     const selectedFollowUp = pendingChoice?.followUp?.options.find(({ id }) => id === saved.selectedFollowUpId)
     selectedFollowUpId = selectedFollowUp?.id
     actionUsed = saved.actionUsed
+    mediaEnded = Boolean(pendingMedia && saved.mediaEnded)
     mediaTimeMs = saved.mediaTimeMs
     if (pendingMedia && node?.challenge && ending === undefined) {
       const config = node.challenge
@@ -596,9 +621,10 @@ export function createFilmPlayer(
       }
       if (saved.followUpOpen !== followUpOpen || saved.selectedFollowUpId !== selectedFollowUpId
         || (followUpOpen && selectedFollowUp !== undefined)
-        || (followUpSkipped && (!pendingChoice?.followUp || followUpOpen || selectedFollowUp !== undefined))) {
+        || (saved.followUpSkipped && (!pendingChoice?.followUp || followUpOpen || selectedFollowUp !== undefined))) {
         throw new Error('Film player checkpoint has an invalid follow-up state.')
       }
+      if (saved.followUpSkipped) followUpOpen = true
       if ((saved.challenge && !visitChallenge) || (visitChallenge && !challengeStateMatches(visitChallenge))) {
         throw new Error('Film player checkpoint has an invalid challenge result.')
       }
@@ -647,6 +673,7 @@ export function createFilmPlayer(
         ...(pendingResultEdgeId !== undefined && { pendingResultEdgeId }),
         ...(selectedFollowUpId !== undefined && { selectedFollowUpId }),
         pendingMedia: pendingMedia && { ...pendingMedia, ref: { ...pendingMedia.ref } },
+        ...(mediaEnded && { mediaEnded: true }),
         ...(visitChallenge && challengeVisibleAt(mediaTimeMs) && {
           challenge: {
               id: visitChallenge.config.id,
@@ -656,6 +683,12 @@ export function createFilmPlayer(
               complete: visitChallenge.complete,
               attemptsRemaining: visitChallenge.attemptsRemaining,
               ...(visitChallenge.config.kind === 'unlock' && { digits: visitChallenge.config.digits }),
+              ...(visitChallenge.config.kind === 'draw' && {
+                ...(acceptsIncomplete(visitChallenge) && { allowIncomplete: true }),
+                outcomes: visitChallenge.config.outcomes.map(({ id, label, imageRef }) => ({
+                  id, label, ...(imageRef !== undefined && { imageRef }),
+                })),
+              }),
               ...(visitChallenge.outcome && { outcome: structuredClone(visitChallenge.outcome) }),
           },
         }),
@@ -683,15 +716,12 @@ export function createFilmPlayer(
       return triggerActionResult(actionId, ticket, timeMs)
     },
     openFollowUp(ticket) {
-      if (!ticketMatches(ticket) || selectedFollowUpId || followUpSkipped || !pendingChoice?.followUp) return undefined
+      if (!ticketMatches(ticket) || selectedFollowUpId || !pendingChoice?.followUp) return undefined
       followUpOpen = true
       return structuredClone(pendingChoice.followUp)
     },
-    skipFollowUp(ticket) {
-      if (!isV2 || !ticketMatches(ticket) || !followUpOpen) return false
-      followUpOpen = false
-      followUpSkipped = true
-      return true
+    skipFollowUp() {
+      return false
     },
     dispatch(intent, ticket, timeMs) {
       if ('challengeId' in intent) return challengeActionResult(intent, ticket, timeMs)
@@ -742,6 +772,7 @@ export function createFilmPlayer(
         ),
         trail: structuredClone(trail),
         mediaPending: Boolean(pendingMedia),
+        ...(mediaEnded && { mediaEnded: true as const }),
         postClipOptionIds: pendingMedia ? [] : options.map(({ id }) => id),
         pendingChoiceId: pendingChoice?.id,
         followUpOpen,
@@ -753,6 +784,7 @@ export function createFilmPlayer(
           attemptsRemaining: visitChallenge.attemptsRemaining,
           complete: visitChallenge.complete,
           outcome: structuredClone(visitChallenge.outcome),
+          ...(visitChallenge.skipped && { skipped: true as const }),
         },
       }
       if (isV2) {
@@ -761,7 +793,6 @@ export function createFilmPlayer(
           ...shared,
           diagnostic: structuredClone(diagnostic),
           ...(pendingResultEdgeId !== undefined && { pendingResultEdgeId }),
-          ...(followUpSkipped && { followUpSkipped: true }),
         }
         return checkpoint
       }
@@ -773,26 +804,38 @@ export function createFilmPlayer(
       return checkpoint
     },
     completeMedia(ticket) {
-      if (!ticketMatches(ticket) || visitChallenge?.open
-        || (isV2 && pendingChoice?.followUp && !selectedFollowUpId && !followUpSkipped)) return false
+      if (!current || !ticketMatches(ticket)) return false
+      mediaEnded = true
+      refreshInteractiveState(mediaTimeMs)
+      const available = availableEdges(current)
+      const hasChoice = available.some(({ kind }) => kind === 'choice')
+      if ((timedWindow && hasChoice && !pendingChoice)
+        || (pendingChoice?.followUp && !selectedFollowUpId)
+        || (!hasChoice && availableActionAt(mediaTimeMs))) return false
+      if (visitChallenge && (visitChallenge.complete ? visitChallenge.open : !acceptsIncomplete(visitChallenge))) return false
+
       const timed = Boolean(timedWindow || visitChallenge)
       const lockedChoice = pendingChoice
+      const incompleteResultEdgeId = visitChallenge?.config.kind === 'draw'
+        && !visitChallenge.complete && acceptsIncomplete(visitChallenge)
+        ? visitChallenge.config.incompleteResultEdgeId : undefined
+      const resultEdgeId = pendingResultEdgeId ?? incompleteResultEdgeId
       pendingMedia = undefined
+      mediaEnded = false
       timedWindow = undefined
       visitAction = undefined
       visitChallenge = undefined
       pendingChoice = undefined
-      const resultEdge = current && pendingResultEdgeId
-        ? findEdge(current, pendingResultEdgeId, 'result')
+      const resultEdge = resultEdgeId
+        ? findEdge(current, resultEdgeId, 'result')
         : undefined
       pendingResultEdgeId = undefined
       followUpOpen = false
-      followUpSkipped = false
       if (isV2) selectedFollowUpId = undefined
       options = []
       actions = []
       if (timed && current) {
-        const next = resultEdge ?? lockedChoice ?? nextContinuation(availableEdges(current))
+        const next = resultEdge ?? lockedChoice ?? nextContinuation(available)
         if (!next) {
           stopWithoutExit(current)
           return true
@@ -815,13 +858,15 @@ export function createFilmPlayer(
     if (!challenge || challenge.config.id !== intent.challengeId) return rejected('challenge-unavailable')
     if (intent.type === 'close') {
       if (!challenge.open) return rejected('challenge-unavailable')
+      if (!challenge.complete && !acceptsIncomplete(challenge)) return rejected('challenge-unavailable')
       challenge.open = false
+      if (!challenge.complete) challenge.skipped = true
       refreshInteractiveState(timeMs)
       return accepted()
     }
-    if (challenge.complete) return rejected('challenge-complete')
+    if (challenge.complete || challenge.skipped) return rejected('challenge-complete')
     if (intent.type === 'open') {
-      if (!windowOpenAt(challenge.config, timeMs)) return rejected('window-closed')
+      if (!challengeWindowOpen(challenge, timeMs)) return rejected('window-closed')
       if (challenge.open) return rejected('challenge-unavailable')
       challenge.open = true
       refreshInteractiveState(timeMs)
@@ -832,13 +877,15 @@ export function createFilmPlayer(
     if (intent.type === 'draw') {
       const draw = challenge.config
       if (draw.kind !== 'draw') return rejected('challenge-unavailable')
-      const pity = draw.pity
+      if (drawDeadlineReached(challenge, timeMs)) return rejected('window-closed')
+      const pity = draw.fixedOutcomeId === undefined ? draw.pity : undefined
       const pityValues = pity ? findValueScope(scopes, pity.variableId) : undefined
       const pityValue = pity && pityValues?.get(pity.variableId)
       if (isV2 && pity && (typeof pityValue !== 'number' || !Number.isSafeInteger(pityValue) || pityValue < 0)) {
         return rejected('invalid-effect')
       }
-      const forcedId = pity && typeof pityValue === 'number' && pityValue >= pity.afterMisses ? pity.outcomeId : undefined
+      const forcedId = draw.fixedOutcomeId
+        ?? (pity && typeof pityValue === 'number' && pityValue >= pity.afterMisses ? pity.outcomeId : undefined)
       const rngBefore = random.state
       const outcome = (forcedId && draw.outcomes.find(({ id }) => id === forcedId)) || pickDrawOutcome(draw, random)
       if (outcome.resultEdgeId && !findEdge(current, outcome.resultEdgeId, 'result')) {
@@ -919,7 +966,7 @@ export function createFilmPlayer(
     if (!validTime(timeMs)) return rejected('invalid-time')
     if (pendingChoice) return rejected('choice-locked')
     if (!timedWindow) return rejected('choice-unavailable')
-    if (!windowOpenAt(timedWindow, timeMs)) return rejected('window-closed')
+    if (!mediaEnded && !windowOpenAt(timedWindow, timeMs)) return rejected('window-closed')
     const edge = availableEdges(current).find(({ id, kind }) => id === edgeId && kind === 'choice')
     if (!edge) return rejected('choice-unavailable')
     const acceptBatches: EffectBatch[] = isV2
@@ -946,7 +993,7 @@ export function createFilmPlayer(
     const action = visitAction
     if (!action || action.id !== actionId) return rejected('action-unavailable')
     if (actionUsed) return rejected('action-used')
-    if (!windowOpenAt(action, timeMs)) return rejected('window-closed')
+    if (!mediaEnded && !windowOpenAt(action, timeMs)) return rejected('window-closed')
     if (!ruleMatches(action.rule, scopeFor(current.flowId))) return rejected('condition-not-met')
     const failure = applyEffectBatches(
       [{ effects: action.effects, scopes: scopeFor(current.flowId), field: ['action', 'effects'] }],

@@ -1020,6 +1020,10 @@ export class DramaSession {
       if (!outcome) throw new Error(`interactive draw outcome ${result.outcomeId} not found`)
       return { owner: node, label: outcome.label }
     }
+    if (result.kind === 'draw-incomplete') {
+      if (challenge?.kind !== 'draw' || !challenge.allowIncomplete) throw new Error('interactive draw requires completion')
+      return { owner: node, label: 'Draw incomplete' }
+    }
     if (challenge?.kind !== 'unlock') throw new Error('interactive unlock challenge not found')
     return { owner: node, label: result.kind === 'unlock-success' ? 'Unlocked' : 'Locked' }
   }

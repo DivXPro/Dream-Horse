@@ -56,6 +56,7 @@ const easeInOut = (value: number) => value < .5 ? 4 * value ** 3 : 1 - (-2 * val
 
 export function createCardBoxScene(
   three: Three, canvas: HTMLCanvasElement, cardImages: readonly (string | undefined)[], onTexture: () => void,
+  drawOutcomes?: readonly string[],
 ) {
   const renderer = new three.WebGLRenderer({ canvas, alpha: true, antialias: true })
   renderer.outputColorSpace = three.SRGBColorSpace
@@ -175,19 +176,29 @@ export function createCardBoxScene(
   const cardBack = photo(backUrl)
   const border = new three.MeshBasicMaterial({ color: 0xffd681, transparent: true, opacity: .25, depthWrite: false })
   const edgeLight = new three.MeshBasicMaterial({ color: 0xffe0a1 })
-  const faceMaterials = cardFaces.map(({ url }, index) => {
-    const material = photo(url)
-    const image = resolveImage(cardImages[index])
-    if (image) texture(image, (map) => {
+  const deckFaces = drawOutcomes?.map((id, index) =>
+    cardFaces.find((face) => face.id === id) ?? cardFaces[index % cardFaces.length]!,
+  ) ?? cardFaces
+  const travel = lidTravel + Math.max(0, deckFaces.length - cardFaces.length) * deckStepX
+
+  function loadFaceImage(material: InstanceType<Three['MeshBasicMaterial']>, image: string) {
+    texture(image, (map) => {
       fitCardTexture(map)
       material.map = map
       onTexture()
     })
+  }
+
+  const faceMaterials = deckFaces.map(({ url }, index) => {
+    const material = photo(url)
+    const image = resolveImage(cardImages[index])
+    if (image) loadFaceImage(material, image)
     return material
   })
   const cards = faceMaterials.map((material, index) => {
     const object = new three.Group()
-    const home = new three.Vector3(deckStartX + index * deckStepX, 0, deckHeight + index * .002)
+    const deckOffset = drawOutcomes ? Math.max(0, cardFaces.length - deckFaces.length) * deckStepX / 2 : 0
+    const home = new three.Vector3(deckStartX + deckOffset + index * deckStepX, 0, deckHeight + index * .002)
     const angle = [-.075, -.04, .025, -.035, .038, .012][index] ?? 0
     box.add(object)
     slab(object, rounded(three, cardWidth, cardHeight, .07), .038, -.019, .009, leather)
@@ -220,11 +231,11 @@ export function createCardBoxScene(
   function setOpen(progress: number) {
     openness = progress
     const horizontalSpan = camera.position.z * 2 * Math.tan(three.MathUtils.degToRad(camera.fov / 2)) * camera.aspect
-    const span = boxWidth + .62 + lidTravel * progress
+    const span = boxWidth + .62 + travel * progress
     const scale = Math.min(horizontalSpan * .89 / span, 1.45)
     box.scale.setScalar(scale)
-    box.position.set(-lidTravel * progress * scale * .485, -lidTravel * progress * scale * .12, 0)
-    lid.position.x = progress * lidTravel
+    box.position.set(-travel * progress * scale * .485, -travel * progress * scale * .12, 0)
+    lid.position.x = progress * travel
     box.updateMatrixWorld(true)
   }
 
@@ -346,6 +357,10 @@ export function createCardBoxScene(
   return {
     resize, render, setOpen, setCardCount, select, beginDrag, drag, outsideBox, returnCard, reveal,
     cardRect: (index: number) => rect(cards[index]!.object, cardWidth / 2, cardHeight / 2),
+    setCardImage(index: number, url: string) {
+      const material = faceMaterials[index]
+      if (!disposed && material && url.trim()) loadFaceImage(material, url)
+    },
     dispose() {
       disposed = true
       for (const geometry of geometries) geometry.dispose()

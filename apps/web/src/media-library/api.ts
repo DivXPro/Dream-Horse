@@ -17,6 +17,7 @@ export type MediaEntry = {
 
 const apiRoot = appConfig.apiBase.replace(/\/+$/, '')
 const libraryPath = '/media-library'
+const dramaAssetPrefix = 'drama-asset:'
 
 export function directoryName(directory: MediaDirectory, t: TFunction): string {
   return directory.name ?? t('media.library.recommended.' + directory.id)
@@ -24,6 +25,22 @@ export function directoryName(directory: MediaDirectory, t: TFunction): string {
 
 export function mediaImageUrl(dramaId: string, assetId: string): string {
   return `${apiRoot}/dramas/${encodeURIComponent(dramaId)}/assets/${encodeURIComponent(assetId)}`
+}
+
+export function scopedMediaAssetRef(dramaId: string, assetId: string): string {
+  return `${dramaAssetPrefix}${encodeURIComponent(dramaId)}/${encodeURIComponent(assetId)}`
+}
+
+export function resolveMediaAssetUrl(ref: string, localUrl: (id: string) => string): string {
+  const match = ref.startsWith(dramaAssetPrefix) && /^([^/]+)\/([^/]+)$/.exec(ref.slice(dramaAssetPrefix.length))
+  if (match) {
+    try {
+      return mediaImageUrl(decodeURIComponent(match[1]!), decodeURIComponent(match[2]!))
+    } catch {
+      return localUrl(ref)
+    }
+  }
+  return localUrl(ref)
 }
 
 /** The HTTP AssetStore's URL carries the original asset before any object-storage redirect. */

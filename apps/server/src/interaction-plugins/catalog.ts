@@ -34,6 +34,7 @@ const authoringSchema = z.object({
   name: text,
   thumbnailUrl: authoringPath((type) => type.startsWith('image/')).optional(),
   templates,
+  maxDrawOutcomes: z.number().int().positive().max(Number.MAX_SAFE_INTEGER).optional(),
   paramsSchema: z.object({
     type: z.literal('object'),
     additionalProperties: z.literal(false),
@@ -47,7 +48,9 @@ const authoringSchema = z.object({
     startAt: z.object({ flowId: text, nodeId: text }).strict(),
     media: z.record(text, authoringPath((type) => type.startsWith('audio/') || type.startsWith('video/'))),
   }).strict(),
-}).strict()
+}).strict().refine(({ templates, maxDrawOutcomes }) => maxDrawOutcomes === undefined || templates.includes('draw'), {
+  path: ['maxDrawOutcomes'],
+})
 
 const requirementsSchema = z.object({ three: version.optional(), gsap: version.optional() }).strict()
 const pluginSchema = versionRefSchema.extend({

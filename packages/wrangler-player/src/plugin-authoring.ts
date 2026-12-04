@@ -57,6 +57,7 @@ export type InteractionAuthoring = {
   readonly name: string
   readonly thumbnailUrl?: string
   readonly templates: readonly FilmInteractionTemplate[]
+  readonly maxDrawOutcomes?: number
   readonly paramsSchema: InteractionParameterObjectSchema
   readonly uiSchema: InteractionParameterUiSchema
   readonly defaultConfig: DefaultConfig
@@ -450,13 +451,18 @@ function freezeJson<Value>(value: Value): Value {
 
 export function parseInteractionAuthoring(input: unknown, resolveUrl: (address: string) => string): InteractionAuthoring {
   const authoring = objectAt(input, '', [
-    'schemaVersion', 'name', 'thumbnailUrl', 'templates', 'paramsSchema', 'uiSchema', 'defaultConfig', 'choiceSlots', 'preview',
+    'schemaVersion', 'name', 'thumbnailUrl', 'templates', 'paramsSchema', 'uiSchema', 'defaultConfig', 'choiceSlots', 'preview', 'maxDrawOutcomes',
   ])
   if (authoring.schemaVersion !== 1) invalid('/schemaVersion', 'Unsupported description version')
   const supported = arrayAt(authoring.templates, '/templates')
   if (!supported.length || new Set(supported).size !== supported.length
     || !supported.every((value): value is FilmInteractionTemplate => templates.some((template) => value === template))) {
     invalid('/templates', 'Expected distinct supported templates')
+  }
+  const maxDrawOutcomes = authoring.maxDrawOutcomes
+  if (maxDrawOutcomes !== undefined && (typeof maxDrawOutcomes !== 'number'
+    || !Number.isSafeInteger(maxDrawOutcomes) || maxDrawOutcomes < 1 || !supported.includes('draw'))) {
+    invalid('/maxDrawOutcomes', 'Expected a positive integer for a draw template')
   }
   const paramsSchema = parseInteractionParameterSchema(authoring.paramsSchema)
   const uiSchema = parseUiSchema(authoring.uiSchema, paramsSchema)
@@ -469,6 +475,7 @@ export function parseInteractionAuthoring(input: unknown, resolveUrl: (address: 
       thumbnailUrl: resolveUrl(textAt(authoring.thumbnailUrl, '/thumbnailUrl')),
     }),
     templates: supported,
+    ...(maxDrawOutcomes !== undefined && { maxDrawOutcomes }),
     paramsSchema,
     uiSchema,
     defaultConfig: authoring.defaultConfig as InteractionAuthoring['defaultConfig'],

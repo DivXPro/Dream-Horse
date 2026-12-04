@@ -138,6 +138,35 @@
           "media": { "reading-clip": "./samples/card-box.webm" }
         }
       }
+    },
+    {
+      "id": "card-box",
+      "version": "1.1.0",
+      "moduleUrl": "./card-box/1.1.0/card-box.mjs",
+      "requires": ["three"],
+      "authoring": {
+        "schemaVersion": 1,
+        "name": "3D 抽牌卡匣",
+        "templates": ["draw"],
+        "maxDrawOutcomes": 8,
+        "paramsSchema": {
+          "type": "object",
+          "properties": {
+            "title": { "type": "string", "minLength": 1, "maxLength": 24, "pattern": "\\S" }
+          },
+          "required": ["title"],
+          "additionalProperties": false
+        },
+        "uiSchema": {
+          "fields": { "/title": { "label": "卡匣名称", "widget": "text" } }
+        },
+        "defaultConfig": { "title": "鎏金花匣" },
+        "preview": {
+          "manifestUrl": "./samples/card-box-draw.json",
+          "startAt": { "flowId": "reading", "nodeId": "draw" },
+          "media": { "reading-clip": "./samples/card-box.webm" }
+        }
+      }
     }
   ]
 }

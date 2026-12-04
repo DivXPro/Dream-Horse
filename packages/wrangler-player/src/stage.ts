@@ -89,7 +89,7 @@ export function createStage(document: Document, labels: FilmPlayerLabels & Chall
     return video
   }
 
-  function frame(state: FilmPlayerViewState, video: HTMLVideoElement | undefined, timed: boolean, reducedMotion: boolean): InteractionFrame {
+  function frame(state: FilmPlayerViewState, video: HTMLVideoElement | undefined, interactiveMedia: boolean, reducedMotion: boolean): InteractionFrame {
     const { width, height } = root.getBoundingClientRect()
     const rects = video && getVideoRects({ width, height }, { width: video.videoWidth, height: video.videoHeight }, fit)
     const visible = rects?.visibleVideoRect
@@ -104,10 +104,10 @@ export function createStage(document: Document, labels: FilmPlayerLabels & Chall
       ...rects,
     }
     return {
-      options: timed ? state.film?.options.map(({ id, label }) => ({ edgeId: id, label })) ?? [] : [],
-      actions: timed ? state.film?.actions.map(({ id, label }) => ({ actionId: id, label })) ?? [] : [],
+      options: interactiveMedia ? state.film?.options.map(({ id, label }) => ({ edgeId: id, label })) ?? [] : [],
+      actions: interactiveMedia ? state.film?.actions.map(({ id, label }) => ({ actionId: id, label })) ?? [] : [],
       ...(state.followUp && { followUp: state.followUp }),
-      ...(timed && state.film?.challenge && { challenge: state.film.challenge }),
+      ...(interactiveMedia && state.film?.challenge && { challenge: state.film.challenge }),
       mediaTimeMs: video ? video.currentTime * 1000 : state.mediaTimeMs,
       paused: state.paused, viewport, reducedMotion,
     }
@@ -208,7 +208,7 @@ export function createStage(document: Document, labels: FilmPlayerLabels & Chall
     challengeOpen.hidden = open && !draw
     challengeOpen.textContent = draw ? labels.challengeDraw : labels.challengeOpen
     challengeClose.textContent = labels.challengeClose
-    challengeClose.hidden = !open
+    challengeClose.hidden = !open || (!complete && !current.allowIncomplete)
     challengeSubmit.textContent = labels.challengeSubmit
     challengeOpen.onclick = () => {
       const result = dispatch({ type: draw ? 'draw' : 'open', challengeId: id })

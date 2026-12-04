@@ -3,7 +3,7 @@ import type {
   DramaSession, EntityStore, ProductionImageNodeId, ProductionRollId, ReplaceEntityImageCommand, SceneId, Shot, ShotId,
 } from '@dreamloom/script-core'
 import type { TFunction } from 'i18next'
-import { directoryName, type MediaDirectory, type MediaEntry, type MediaRole } from '../media-library/api.js'
+import { directoryName, scopedMediaAssetRef, type MediaDirectory, type MediaEntry, type MediaRole } from '../media-library/api.js'
 import { imageNodeDisplayName, resolveNodeReferences } from '../production/node-references.js'
 import { shotMentionedCharacters, shotPromptText } from './references.js'
 
@@ -27,6 +27,7 @@ export type ReferenceGroup = {
 export type ReferenceSelection = { kind: 'asset'; image: ReferenceImage } | { kind: 'file'; file: File }
 
 export type ImageReferenceTarget = { assetId: string } & (
+  | { kind: 'library' }
   | { kind: 'storyboard'; shotId: ShotId }
   | { kind: 'character' | 'set' | 'prop'; entityId: string }
   | { kind: 'production'; rollId: ProductionRollId; nodeId: ProductionImageNodeId }
@@ -186,7 +187,8 @@ export function buildReferenceCatalog(
   const directories = new Map(options.media?.directories.map((directory) => [directory.id, directoryName(directory, t)]))
   const allMedia = [{ id: 'all', label: label('allMedia') }]
   for (const entry of options.media?.entries ?? []) {
-    if (entry.dramaId !== dramaId) continue
+    const shared = entry.dramaId !== dramaId
+    if (shared && target.kind !== 'library') continue
     const paths = [allMedia, ...entry.directoryIds.flatMap((id) => {
       const name = directories.get(id)
       return name ? [[{ id: `directory:${id}`, label: name }]] : []
@@ -194,8 +196,10 @@ export function buildReferenceCatalog(
     for (const path of paths) {
       const entryPath = entry.members.length > 1 ? [...path, { id: `collection:${entry.id}`, label: entry.title }] : path
       for (const [index, item] of entry.members.entries()) {
-        add('media', entryPath, item.assetId, entry.title,
-          item.role ? roleName(item.role) : entry.members.length > 1 ? t('media.library.imageNumber', { number: index + 1 }) : undefined)
+        const assetId = shared ? scopedMediaAssetRef(entry.dramaId, item.assetId) : item.assetId
+        const role = item.role ? roleName(item.role) : entry.members.length > 1
+          ? t('media.library.imageNumber', { number: index + 1 }) : undefined
+        add('media', entryPath, assetId, entry.title, shared ? [entry.dramaName, role].filter(Boolean).join(' · ') : role)
       }
     }
   }
@@ -290,6 +294,8 @@ export function buildReferenceCatalog(
     const path = current[0]?.path
     if (path) defaultPaths.setting = path
     group('settingImages', current, 'setting', path)
+  } else if (target.kind === 'library') {
+    targetImage = images.find(({ assetId }) => assetId === target.assetId)
   }
 
   if (!nearby.length && options.recent?.length) {

@@ -70,6 +70,7 @@ const drawOutcomeV1Schema = z.object({
 }).strict()
 const drawOutcomeV2Schema = drawOutcomeV1Schema.extend({
   resultEdgeId: idSchema.optional(),
+  imageRef: idSchema.optional(),
 }).strict()
 const drawChallengeV1Schema = z.object({
   ...challengeFields,
@@ -83,6 +84,9 @@ const drawChallengeV1Schema = z.object({
 }).strict()
 const drawChallengeV2Schema = drawChallengeV1Schema.extend({
   outcomes: z.array(drawOutcomeV2Schema).min(1),
+  allowIncomplete: z.boolean().optional(),
+  incompleteResultEdgeId: idSchema.optional(),
+  fixedOutcomeId: idSchema.optional(),
 }).strict()
 type ChallengeForValidation =
   | z.infer<typeof unlockChallengeV1Schema>
@@ -99,6 +103,12 @@ function checkChallenge(challenge: ChallengeForValidation, context: z.Refinement
     })
   }
   if (challenge.kind !== 'draw') return
+  if ('fixedOutcomeId' in challenge && challenge.fixedOutcomeId !== undefined
+    && !challenge.outcomes.some(({ id }) => id === challenge.fixedOutcomeId)) {
+    context.addIssue({
+      code: z.ZodIssueCode.custom, message: 'Fixed outcome must exist', path: ['fixedOutcomeId'],
+    })
+  }
   const pity = challenge.pity
   if (pity && !challenge.outcomes.some(({ id }) => id === pity.outcomeId)) {
     context.addIssue({ code: z.ZodIssueCode.custom, message: 'Pity outcome must exist', path: ['pity', 'outcomeId'] })
@@ -130,8 +140,8 @@ const followUpOptionV1Schema = z.object({
 const followUpFields = {
   introAudioRef: idSchema.optional(),
   prompt: z.string().optional(),
-  timeoutMs: z.number().int().min(1000).max(60000),
-  defaultOptionId: idSchema,
+  timeoutMs: z.number().int().min(1000).max(60000).optional(),
+  defaultOptionId: idSchema.optional(),
 }
 const followUpOptionV2Schema = followUpOptionV1Schema.extend({
   resultEdgeId: idSchema.optional(),
@@ -140,15 +150,17 @@ const followUpV1Schema = z.object({
   ...followUpFields,
   options: z.array(followUpOptionV1Schema).min(1),
 }).strict().refine(({ options, defaultOptionId }) =>
-  options.some(({ id }) => id === defaultOptionId) && new Set(options.map(({ id }) => id)).size === options.length,
-  { message: 'Follow-up options need distinct IDs and an existing default', path: ['options'] },
+  (defaultOptionId === undefined || options.some(({ id }) => id === defaultOptionId))
+  && new Set(options.map(({ id }) => id)).size === options.length,
+  { message: 'Follow-up options need distinct IDs and any configured default must exist', path: ['options'] },
 )
 const followUpV2Schema = z.object({
   ...followUpFields,
   options: z.array(followUpOptionV2Schema).min(1),
 }).strict().refine(({ options, defaultOptionId }) =>
-  options.some(({ id }) => id === defaultOptionId) && new Set(options.map(({ id }) => id)).size === options.length,
-  { message: 'Follow-up options need distinct IDs and an existing default', path: ['options'] },
+  (defaultOptionId === undefined || options.some(({ id }) => id === defaultOptionId))
+  && new Set(options.map(({ id }) => id)).size === options.length,
+  { message: 'Follow-up options need distinct IDs and any configured default must exist', path: ['options'] },
 )
 
 export type FilmPluginValue =
@@ -451,6 +463,7 @@ export function validateFilmRelease(manifest: FilmManifest): readonly FilmReleas
           bindResult(source, node.challenge.successResultEdgeId, [...challengePath, 'successResultEdgeId'])
           bindResult(source, node.challenge.lockedResultEdgeId, [...challengePath, 'lockedResultEdgeId'])
         } else {
+          bindResult(source, node.challenge.incompleteResultEdgeId, [...challengePath, 'incompleteResultEdgeId'])
           node.challenge.outcomes.forEach(({ effects, resultEdgeId }, outcomeIndex) => {
             const outcomePath = [...challengePath, 'outcomes', outcomeIndex]
             checkEffects(effects, [...outcomePath, 'effects'], localVariables, flow.id)

@@ -1,0 +1,50 @@
+{
+  "schemaVersion": 2,
+  "entry": { "flowId": "reading", "nodeId": "draw" },
+  "variables": [{ "id": "draws", "name": "已抽牌数", "type": "integer", "initial": 0 }],
+  "flows": [
+    {
+      "id": "reading",
+      "name": "卡匣预演",
+      "variables": [],
+      "nodes": [
+        {
+          "id": "draw",
+          "name": "鎏金花匣",
+          "media": { "kind": "video", "ref": "reading-clip" },
+          "interactionTemplate": "draw",
+          "interactionPlugin": {
+            "id": "card-box",
+            "version": "1.1.0",
+            "config": { "title": "鎏金花匣" }
+          },
+          "challenge": {
+            "kind": "draw",
+            "id": "card-box-draw",
+            "label": "抽牌",
+            "openAtMs": 1100,
+            "fixedOutcomeId": "star",
+            "outcomes": [
+              { "id": "sun", "label": "太阳", "weight": 1 },
+              { "id": "moon", "label": "月亮", "weight": 1 },
+              { "id": "star", "label": "星星", "weight": 1, "resultEdgeId": "card-star", "effects": [
+                { "variableId": "draws", "operation": "add", "value": 1 }
+              ] },
+              { "id": "tower", "label": "高塔", "weight": 1 },
+              { "id": "wheel", "label": "命运之轮", "weight": 1 },
+              { "id": "world", "label": "世界", "weight": 1 },
+              { "id": "dawn", "label": "晨曦", "weight": 1 },
+              { "id": "night", "label": "长夜", "weight": 1 }
+            ]
+          }
+        },
+        { "id": "star", "name": "星星", "ending": "你抽到了星星。" },
+        { "id": "continue", "name": "继续前行", "ending": "带着你抽到的牌继续前行。" }
+      ],
+      "edges": [
+        { "id": "card-star", "from": { "flowId": "reading", "nodeId": "draw" }, "to": { "flowId": "reading", "nodeId": "star" }, "kind": "result", "label": "星星", "order": 0 },
+        { "id": "next", "from": { "flowId": "reading", "nodeId": "draw" }, "to": { "flowId": "reading", "nodeId": "continue" }, "kind": "continue", "label": "继续前行", "order": 1 }
+      ]
+    }
+  ]
+}

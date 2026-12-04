@@ -129,7 +129,7 @@ type CatalogData = {
   components?: readonly InteractionComponentDefinition[]
 }
 
-function readComponents(data: CatalogData, window: Window, trustedOrigins: readonly string[]) {
+function readComponents(data: CatalogData, window: Window, trustedOrigins: readonly string[], ignoreInvalidComponents: boolean) {
   const entries = data.plugins.filter(isRecord)
   const versions = new Map<string, number>()
   for (const { id, version } of entries) {
@@ -138,24 +138,31 @@ function readComponents(data: CatalogData, window: Window, trustedOrigins: reado
     versions.set(key, (versions.get(key) ?? 0) + 1)
   }
   const trustedUrl = (url: URL) => assertTrustedPluginUrl(url, window.location.origin, trustedOrigins).href
-  const components = entries.filter((entry) => Object.hasOwn(entry, 'authoring')).map((entry) => {
-    const { id, version } = entry
-    if (typeof id !== 'string' || !/^[a-z][a-z0-9-]{0,63}$/.test(id)
-      || typeof version !== 'string' || !/^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$/.test(version)) {
-      throw new PluginLoadError('load-failed', 'Expected an immutable component ID and version')
+  const components = entries.filter((entry) => Object.hasOwn(entry, 'authoring')).flatMap((entry) => {
+    try {
+      const { id, version } = entry
+      if (typeof id !== 'string' || !/^[a-z][a-z0-9-]{0,63}$/.test(id)
+        || typeof version !== 'string' || !/^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$/.test(version)) {
+        throw new PluginLoadError('load-failed', 'Expected an immutable component ID and version')
+      }
+      const key = `${id}@${version}`
+      if (versions.get(key) !== 1) throw new PluginLoadError('load-failed', `Duplicate component version ${key}`)
+      const code = resolveEntry(entry, data.url)
+      trustedUrl(code.moduleUrl ?? code.sourceUrl)
+      for (const runtime of Object.values(code.runtimeModules ?? {})) trustedUrl(runtime.moduleUrl)
+      const authoring = parseInteractionAuthoring(entry.authoring, (address) => trustedUrl(resolveUrl(address, data.url.href)))
+      return [Object.freeze({ id, version, authoring })]
+    } catch (error) {
+      if (!ignoreInvalidComponents) throw error
+      return []
     }
-    const key = `${id}@${version}`
-    if (versions.get(key) !== 1) throw new PluginLoadError('load-failed', `Duplicate component version ${key}`)
-    const code = resolveEntry(entry, data.url)
-    trustedUrl(code.moduleUrl ?? code.sourceUrl)
-    for (const runtime of Object.values(code.runtimeModules ?? {})) trustedUrl(runtime.moduleUrl)
-    const authoring = parseInteractionAuthoring(entry.authoring, (address) => trustedUrl(resolveUrl(address, data.url.href)))
-    return Object.freeze({ id, version, authoring })
   })
   return Object.freeze(components)
 }
 
-function createCatalog(window: Window, getUrl: () => URL, trustedOrigins: readonly string[]): HttpPluginCatalog {
+function createCatalog(
+  window: Window, getUrl: () => URL, trustedOrigins: readonly string[], ignoreInvalidComponents: boolean,
+): HttpPluginCatalog {
   let cached: CatalogData | undefined
 
   async function read(signal: AbortSignal) {
@@ -194,7 +201,7 @@ function createCatalog(window: Window, getUrl: () => URL, trustedOrigins: readon
       const data = await read(signal)
       signal.throwIfAborted()
       try {
-        return data.components ??= readComponents(data, window, trustedOrigins)
+        return data.components ??= readComponents(data, window, trustedOrigins, ignoreInvalidComponents)
       } catch (error) {
         if (cached === data) cached = undefined
         throw error
@@ -207,13 +214,14 @@ function createCatalog(window: Window, getUrl: () => URL, trustedOrigins: readon
   return catalog
 }
 
-export function createHttpPluginCatalog({ window, url, trustedOrigins = [] }: {
+export function createHttpPluginCatalog({ window, url, trustedOrigins = [], ignoreInvalidComponents = false }: {
   window: Window
   url: URL | string
   trustedOrigins?: readonly string[] | undefined
+  ignoreInvalidComponents?: boolean
 }): HttpPluginCatalog {
   return createCatalog(window, () => resolveUrl(typeof url === 'string' ? url : url.href, window.document.baseURI),
-    trustedOrigins)
+    trustedOrigins, ignoreInvalidComponents)
 }
 
 export function createDefaultPluginCatalog(window: Window, trustedOrigins?: readonly string[]): PluginCatalog {

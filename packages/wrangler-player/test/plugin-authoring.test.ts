@@ -56,6 +56,13 @@ function list(authoringInput: unknown) {
 afterEach(() => vi.unstubAllGlobals())
 
 describe('interaction parameter schema', () => {
+  it('exposes a shared draw outcome limit from a draw plugin release', async () => {
+    const [definition] = await list({ ...authoring, templates: ['draw'], maxDrawOutcomes: 8 })
+    expect(definition?.authoring.maxDrawOutcomes).toBe(8)
+    await expect(list({ ...authoring, maxDrawOutcomes: 8 })).rejects.toThrow('/maxDrawOutcomes')
+    await expect(list({ ...authoring, templates: ['draw'], maxDrawOutcomes: 0 })).rejects.toThrow('/maxDrawOutcomes')
+  })
+
   it('reports stable JSON Pointer paths and validates fields even when hidden', async () => {
     const [definition] = await list(authoring)
     if (!definition) throw new Error('Missing sample component')

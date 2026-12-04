@@ -115,6 +115,21 @@ test('packages only declared files and hashes the exact release assets', (contex
   })
 })
 
+test('stages a draw plugin with its supported number of outcomes', (context) => {
+  const { directory, input, run } = fixture(context)
+  Object.assign(input.plugins[0].authoring, { templates: ['draw'], maxDrawOutcomes: 8 })
+  delete input.plugins[0].authoring.choiceSlots
+
+  const result = run('draw')
+  assert.equal(result.status, 0, result.stderr)
+  assert.equal(jsonFrom(join(directory, 'draw/catalog.json')).plugins[0].authoring.maxDrawOutcomes, 8)
+
+  input.plugins[0].authoring.maxDrawOutcomes = 0
+  const invalid = run('invalid-draw')
+  assert.notEqual(invalid.status, 0)
+  assert.match(invalid.stderr, /maxDrawOutcomes/)
+})
+
 test('rebuilding produces identical artifacts and leaves an existing output intact', (context) => {
   const { directory, run } = fixture(context)
   for (const name of ['first', 'second']) {

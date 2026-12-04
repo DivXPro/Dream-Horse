@@ -20,7 +20,7 @@ import { cn } from '@/lib/utils'
 import { useTranslation } from '../i18n/index.js'
 import { useAppRuntime } from '../runtime.js'
 import { findFilmNode, type FilmPlaybackDraft } from './film-playback.js'
-import { createInteractionCatalog } from './interaction-catalog.js'
+import { createPlaybackPluginCatalog } from './interaction-catalog.js'
 import { useInteractiveLabels } from './interactive-labels.js'
 import { interactiveVideoUrl } from './interactive-video-source.js'
 
@@ -144,17 +144,18 @@ export function InteractivePlayPanel({
   const { i18n, t } = useTranslation()
   const labels = useInteractiveLabels()
   const chinese = i18n.resolvedLanguage === 'zh-CN'
-  const { visitToken, trail, pendingMedia, ending, finished, diagnostic, options } = view
+  const { visitToken, trail, pendingMedia, mediaEnded, ending, finished, diagnostic, options } = view
   const current = findFilmNode(manifest, view.current)
   const flow = manifest.flows.find(({ id }) => id === view.current?.flowId)
   const scroller = useRef<HTMLDivElement>(null)
   const { runId, visit } = visitToken ?? {}
-  const waitingForVideo = Boolean(pendingMedia)
+  const mediaPending = Boolean(pendingMedia)
+  const waitingLabel = mediaEnded ? labels.awaitingInteraction : chinese ? '等待视频播放结束' : 'Waiting for video to finish'
 
   useLayoutEffect(() => {
     const element = scroller.current
     if (element) element.scrollTop = element.scrollHeight
-  }, [runId, visit, waitingForVideo])
+  }, [runId, visit, mediaPending])
 
   return (
     <section aria-label="Play" className="flex h-full min-h-0 min-w-0 flex-col">
@@ -189,7 +190,7 @@ export function InteractivePlayPanel({
                   ))}
                   {node?.media && (
                     <p className="text-muted-foreground">
-                      {pendingMedia?.visit === step ? (chinese ? '等待视频播放结束' : 'Waiting for video to finish') : (chinese ? '视频已结束' : 'Video finished')}
+                      {pendingMedia?.visit === step ? waitingLabel : (chinese ? '视频已结束' : 'Video finished')}
                     </p>
                   )}
                 </li>
@@ -250,7 +251,7 @@ export function InteractivePlayStage({
       waitForPluginBeforeMedia: true,
       postClipChoices: 'external',
       labels,
-      pluginCatalog: createInteractionCatalog(window).pluginCatalog,
+      pluginCatalog: createPlaybackPluginCatalog(window),
     })
     playerRef.current = player
     const unsubscribe = player.subscribe(onState)

@@ -201,10 +201,13 @@ test('shows choices over the video and pauses from below the screen', async ({ p
     .toBeGreaterThan(pausedAt)
 })
 
-test('an unattended intro takes the default path to the hall', async ({ page }) => {
+test('an unattended intro waits at the end until the viewer chooses a route', async ({ page }) => {
   await page.goto('/?station=corridor')
   await page.getByRole('button', { name: '开始播放' }).click()
+  await expect(page.getByTestId('visit-video')).toHaveJSProperty('ended', true)
+  await expect(trailEntries(page)).toHaveText(['lobby:intro'])
   await expect(page.getByRole('button', { name: '拿钥匙' })).toBeVisible()
+  await page.getByRole('button', { name: '走开', exact: true }).click()
   await expect(trailEntries(page)).toHaveText(['lobby:intro', 'lobby:walked', 'building:hall'])
   await leaveWithoutKey(page)
 })
@@ -212,7 +215,6 @@ test('an unattended intro takes the default path to the hall', async ({ page }) 
 for (const { action, ending, node } of [
   { action: '接听', ending: '喂，别上楼。', node: 'answered' },
   { action: '拒接', ending: '你挂断了电话。', node: 'declined' },
-  { action: '', ending: '一通未接来电。', node: 'missed' },
 ]) {
   test(`incoming call takes the ${node} route at the end of the clip`, async ({ page }) => {
     await page.goto('/')
@@ -224,13 +226,11 @@ for (const { action, ending, node } of [
     await expect(screen.getByRole('heading', { name: '林遥' })).toBeVisible()
     await expect(page.getByTestId('visit-video')).toHaveJSProperty('controls', false)
 
-    if (action) {
-      await callOptions.getByRole('button', { name: action }).click()
-      await expect(screen.getByRole('status')).toHaveText(`已选择${action}`)
-      await expect(callOptions).toBeHidden()
-      await expect(page.getByTestId('visit-video')).toHaveJSProperty('ended', false)
-      await expect(trailEntries(page)).toHaveText(['call:incoming'])
-    }
+    await callOptions.getByRole('button', { name: action }).click()
+    await expect(screen.getByRole('status')).toHaveText(`已选择${action}`)
+    await expect(callOptions).toBeHidden()
+    await expect(page.getByTestId('visit-video')).toHaveJSProperty('ended', false)
+    await expect(trailEntries(page)).toHaveText(['call:incoming'])
 
     await expect(screen.getByTestId('ending')).toHaveText(ending)
     await expect(trailEntries(page)).toHaveText(['call:incoming', `call:${node}`])
@@ -477,7 +477,7 @@ test('keeps the 3D call playable when WebGL is unavailable', async ({ page }) =>
   await expect(page.getByTestId('ending')).toHaveText('喂，别上楼。')
 })
 
-test('uses the configured response on timeout with the same 3D call manifest and default renderer', async ({ page }) => {
+test('keeps the default renderer waiting past the legacy response timeout', async ({ page }) => {
   const modules = moduleRequests(page)
   await page.goto('/?station=call-3d&callRenderer=default')
   await start(page).click()
@@ -486,7 +486,11 @@ test('uses the configured response on timeout with the same 3D call manifest and
   const video = page.getByTestId('visit-video')
   await expect(response).toBeVisible({ timeout: 8000 })
   await expect(video).toHaveJSProperty('paused', true)
-  await expect(page.getByTestId('call-reply')).toHaveText('你先说怎么了', { timeout: 8000 })
+  await page.waitForTimeout(6500)
+  await expect(response).toBeVisible()
+  await expect(page.getByTestId('ending')).toBeEmpty()
+  await response.click()
+  await expect(page.getByTestId('call-reply')).toHaveText('你先说怎么了')
   await expect(page.getByTestId('film-screen').locator('audio')).toHaveAttribute('src', /call-reply-wait\.mp3$/)
   await expect(video).toHaveJSProperty('paused', true)
   await expect(page.getByTestId('ending')).toHaveText('喂，别上楼。')
@@ -543,7 +547,7 @@ for (const mode of ['url', 'blob'] as const) {
   })
 }
 
-test('continues the workshop sample after a stalled intro and settles the default response', async ({ page }) => {
+test('offers a manual reply after a stalled workshop intro', async ({ page }) => {
   test.skip(!workshopSampleExists, 'The tarball harness supplies the shared workshop sample.')
   await page.addInitScript(() => {
     const setTimeout = window.setTimeout.bind(window)
@@ -559,23 +563,27 @@ test('continues the workshop sample after a stalled intro and settles the defaul
   await page.goto(workshopFilm)
   await start(page).click()
   await page.getByRole('group', { name: '林遥的来电' }).getByRole('button', { name: '接听' }).click()
-  await expect(fallback(page).getByRole('button', { name: '沉默' })).toBeVisible()
+  const silence = fallback(page).getByRole('button', { name: '沉默' })
+  await expect(silence).toBeVisible()
   await expect(page.getByTestId('visit-video')).toHaveJSProperty('paused', true)
+  await silence.click()
   await expect(page.getByTestId('ending')).toHaveText('继续调查', { timeout: 14_000 })
   await expect(page.getByTestId('trust')).toHaveText('0')
   await expect(page.getByTestId('answered-call')).toHaveText('true')
   await expect(trailEntries(page)).toHaveText(['call:incoming', 'call:answered'])
 })
 
-test('takes the workshop default route when the component fails and no option is selected', async ({ page }) => {
+test('keeps the workshop call playable after a component failure and the end of the clip', async ({ page }) => {
   test.skip(!workshopSampleExists, 'The tarball harness supplies the shared workshop sample.')
   await page.route(`**${workshopPhonePath}`, (route) => route.fulfill({ status: 404 }))
   await page.goto(workshopFilm)
   await start(page).click()
-  await expect(fallback(page).getByRole('button', { name: '接听' })).toBeVisible()
-  await expect(page.getByTestId('ending')).toHaveText('一通未接来电。')
+  await expect(page.getByTestId('visit-video')).toHaveJSProperty('ended', true)
+  await expect(trailEntries(page)).toHaveText(['call:incoming'])
+  await fallback(page).getByRole('button', { name: '拒接' }).click()
+  await expect(page.getByTestId('ending')).toHaveText('你挂断了电话。')
   await expect(page.getByTestId('answered-call')).toHaveText('false')
-  await expect(trailEntries(page)).toHaveText(['call:incoming', 'call:missed'])
+  await expect(trailEntries(page)).toHaveText(['call:incoming', 'call:declined'])
 })
 
 test('pauses GSAP drawings on the video clock and resumes on the same Canvas', async ({ page }) => {
@@ -699,7 +707,11 @@ test('falls back when only an unsupported in-video action is available', async (
   await expect(canvas).toHaveCount(0)
   await action.click()
   await expect(action).toBeHidden()
-  await expect(page.getByTestId('ending')).toHaveText('一通未接来电。')
+  await expect(page.getByTestId('visit-video')).toHaveJSProperty('ended', true)
+  await expect(trailEntries(page)).toHaveText(['call:incoming'])
+  await expect(canvas).toBeVisible()
+  await page.getByRole('group', { name: '来电选项' }).getByRole('button', { name: '拒接' }).click()
+  await expect(page.getByTestId('ending')).toHaveText('你挂断了电话。')
 })
 
 test('switches plugin versions from a runtime manifest without rebuilding the fixture', async ({ page, baseURL }) => {
@@ -796,6 +808,8 @@ test('retry resolves the video again without advancing or restarting the visit',
   await expect(page.getByRole('alert')).toBeHidden()
   await expect(page.getByRole('button', { name: '拿钥匙' })).toBeVisible()
   await expect(trailEntries(page)).toHaveText(['lobby:intro'])
+  await expect(video).toHaveJSProperty('ended', true)
+  await page.getByRole('button', { name: '走开', exact: true }).click()
   await expect(trailEntries(page)).toHaveText(['lobby:intro', 'lobby:walked', 'building:hall'])
   await leaveWithoutKey(page)
 })

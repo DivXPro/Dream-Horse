@@ -1,5 +1,10 @@
 import type { FilmChallengeSnapshot, FilmInteractionIntent, FilmInteractionResult } from './runtime.js'
 
+export type MediaResolver = (
+  ref: string,
+  context: { signal: AbortSignal },
+) => string | Promise<string>
+
 export type InteractionOptionView = {
   edgeId: string
   label: string
@@ -60,6 +65,7 @@ export type InteractionMountContext<Config> = {
   config: Readonly<Config>
   dispatch(intent: FilmInteractionIntent): FilmInteractionResult
   prepareAudio?(ref: string): void
+  resolveMedia?: MediaResolver
 }
 
 export type InteractionRendererHandle = {

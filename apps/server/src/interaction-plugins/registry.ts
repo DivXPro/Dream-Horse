@@ -73,7 +73,8 @@ export class InteractionPluginRegistry {
     this.#directory = join(dataDir, interactionPluginCacheDirectory, sha256(repository.toLowerCase()))
   }
 
-  async catalog(forceRefresh: boolean) {
+  async catalog(forceRefresh: boolean, plugin?: VersionRef) {
+    if (!forceRefresh && plugin) return presentCatalog(await this.#catalogFor(plugin, 'plugins'))
     return presentCatalog(await this.#loadCatalog(forceRefresh))
   }
 

@@ -38,6 +38,7 @@ export type InteractiveResultRef =
   | { kind: 'unlock-success' }
   | { kind: 'unlock-locked' }
   | { kind: 'draw'; outcomeId: string }
+  | { kind: 'draw-incomplete' }
 
 const InteractiveFollowUpOptionSchema = z.object({
   id: interactiveId,
@@ -51,12 +52,13 @@ export type InteractiveFollowUpOption = z.infer<typeof InteractiveFollowUpOption
 export const InteractiveFollowUpSchema = z.object({
   introAudioRef: interactiveId.optional(),
   prompt: z.string().optional(),
-  timeoutMs: z.number().int().min(1000).max(60000),
-  defaultOptionId: interactiveId,
+  timeoutMs: z.number().int().min(1000).max(60000).optional(),
+  defaultOptionId: interactiveId.optional(),
   options: z.array(InteractiveFollowUpOptionSchema).min(1),
 }).refine(({ options, defaultOptionId }) =>
-  options.some(({ id }) => id === defaultOptionId) && new Set(options.map(({ id }) => id)).size === options.length,
-  { message: 'Follow-up options need distinct IDs and an existing default', path: ['options'] },
+  (defaultOptionId === undefined || options.some(({ id }) => id === defaultOptionId))
+  && new Set(options.map(({ id }) => id)).size === options.length,
+  { message: 'Follow-up options need distinct IDs and any default must exist', path: ['options'] },
 )
 export type InteractiveFollowUp = z.infer<typeof InteractiveFollowUpSchema>
 
@@ -121,6 +123,7 @@ export const InteractiveDrawOutcomeSchema = z.object({
   id: interactiveId,
   label: z.string().min(1),
   weight: z.number().int().min(0).max(0xffff_ffff),
+  imageRef: interactiveId.optional(),
   effects: z.array(InteractiveEffectSchema).optional(),
   resultEdgeId: interactiveId.optional(),
 }).strict()
@@ -129,6 +132,9 @@ export type InteractiveDrawOutcome = z.infer<typeof InteractiveDrawOutcomeSchema
 export const InteractiveDrawChallengeSchema = z.object({
   ...challengeFields,
   kind: z.literal('draw'),
+  allowIncomplete: z.boolean().optional(),
+  incompleteResultEdgeId: interactiveId.optional(),
+  fixedOutcomeId: interactiveId.optional(),
   outcomes: z.array(InteractiveDrawOutcomeSchema).min(1),
   pity: z.object({
     variableId: interactiveId,
@@ -147,7 +153,10 @@ export const InteractiveChallengeSchema = z.discriminatedUnion('kind', [
     })
   }
   if (challenge.kind !== 'draw') return
-  const { outcomes, pity } = challenge
+  const { outcomes, pity, fixedOutcomeId } = challenge
+  if (fixedOutcomeId !== undefined && !outcomes.some(({ id }) => id === fixedOutcomeId)) {
+    context.addIssue({ code: z.ZodIssueCode.custom, path: ['fixedOutcomeId'], message: 'Fixed outcome must exist' })
+  }
   if (pity && !outcomes.some(({ id }) => id === pity.outcomeId)) {
     context.addIssue({ code: z.ZodIssueCode.custom, path: ['pity', 'outcomeId'], message: 'Pity outcome must exist' })
   }
@@ -421,7 +430,15 @@ function mapResultRows<Row extends { id: string; resultEdgeId?: string | undefin
 }
 
 function mapChallengeResults(challenge: InteractiveChallenge, mapEdge: MapResultEdge): InteractiveChallenge {
-  if (challenge.kind === 'draw') return { ...challenge, outcomes: mapResultRows(challenge.outcomes, 'draw', mapEdge) }
+  if (challenge.kind === 'draw') {
+    const { incompleteResultEdgeId, ...draw } = challenge
+    const incomplete = draw.allowIncomplete ? mapEdge('draw-incomplete', incompleteResultEdgeId) : undefined
+    return {
+      ...draw,
+      outcomes: mapResultRows(draw.outcomes, 'draw', mapEdge),
+      ...(incomplete !== undefined && { incompleteResultEdgeId: incomplete }),
+    }
+  }
   const { successResultEdgeId, lockedResultEdgeId, ...unlock } = challenge
   const success = mapEdge('unlock-success', successResultEdgeId)
   const locked = mapEdge('unlock-locked', lockedResultEdgeId)

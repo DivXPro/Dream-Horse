@@ -104,7 +104,8 @@ describe('V2 result settlement', () => {
     const ticket = player.view().pendingMedia!
     player.chooseMedia('answer', ticket, 150)
     const followUp = player.openFollowUp(ticket)!
-    expect(player.dispatch({ type: 'respond', optionId: followUp.defaultOptionId }, ticket, 150)).toEqual({ accepted: true })
+    expect(followUp.defaultOptionId).toBe('silence')
+    expect(player.dispatch({ type: 'respond', optionId: 'silence' }, ticket, 150)).toEqual({ accepted: true })
     expect(player.completeMedia(ticket)).toBe(true)
     expect(player.view()).toMatchObject({ ending: 'Main', globalValues: { hasKey: true, points: 1001 } })
   })
@@ -217,6 +218,7 @@ describe('V2 result settlement', () => {
   it('diagnoses an invalid automatic edge without applying earlier effects or entering the target', () => {
     const film = callFilm()
     film.flows[0]!.edges[0]!.effects = [getKey, add('missing', 1)]
+    film.flows[0]!.edges.find(({ id }) => id === 'answer')!.rule = hasKey
     const player = createFilmPlayer(film)
     player.completeMedia(player.view().pendingMedia!)
     expect(player.view()).toMatchObject({
@@ -332,6 +334,101 @@ describe('V2 result settlement', () => {
 })
 
 describe('interactive challenges', () => {
+  it('keeps a required draw available after the video and restores that wait', () => {
+    const film = challengeFilm({
+      kind: 'draw', id: 'cards', label: 'Cards', openAtMs: 100, closeAtMs: 500,
+      outcomes: [{ id: 'sun', label: 'Sun', weight: 1, effects: [getKey] }],
+    })
+    const player = createFilmPlayer(film)
+    const ticket = player.view().pendingMedia!
+    player.updateMediaTime(ticket, 900)
+    expect(player.completeMedia(ticket)).toBe(false)
+    expect(player.view()).toMatchObject({ mediaEnded: true, challenge: { open: false, complete: false } })
+    expect(player.view().globalValues.hasKey).toBe(false)
+
+    const restored = createFilmPlayer(film, { checkpoint: player.checkpoint() })
+    const resumed = restored.view().pendingMedia!
+    expect(restored.dispatch({ type: 'open', challengeId: 'cards' }, resumed, 900).accepted).toBe(true)
+    expect(restored.dispatch({ type: 'close', challengeId: 'cards' }, resumed, 900).accepted).toBe(false)
+    expect(restored.dispatch({ type: 'draw', challengeId: 'cards' }, resumed, 900)).toMatchObject({
+      accepted: true, outcome: { outcomeId: 'sun' },
+    })
+    expect(restored.completeMedia(resumed)).toBe(false)
+    expect(restored.dispatch({ type: 'close', challengeId: 'cards' }, resumed, 900).accepted).toBe(true)
+    expect(restored.completeMedia(resumed)).toBe(true)
+    expect(restored.view()).toMatchObject({ ending: 'Opened', globalValues: { hasKey: true } })
+  })
+
+  it('routes an opted-in unfinished draw separately from a fixed result', () => {
+    const challenge = {
+      kind: 'draw', id: 'cards', label: 'Cards', openAtMs: 0, allowIncomplete: true,
+      fixedOutcomeId: 'sun', incompleteResultEdgeId: 'incomplete',
+      outcomes: [
+        { id: 'moon', label: 'Moon', weight: 1 },
+        { id: 'sun', label: 'Sun', weight: 0, imageRef: 'sun-art', effects: [getKey], resultEdgeId: 'sun-result' },
+      ],
+    } satisfies NonNullable<FilmNode['challenge']>
+    const film: FilmManifestV2 = {
+      ...challengeFilm(challenge), schemaVersion: 2,
+    }
+    film.flows[0]!.edges.push(
+      { ...edge('incomplete', 'intro', 'left'), kind: 'result' },
+      { ...edge('sun-result', 'intro', 'opened'), kind: 'result' },
+    )
+    expect(validateFilmRelease(film)).toEqual([])
+
+    const skipped = createFilmPlayer(film)
+    const pending = skipped.view().pendingMedia!
+    skipped.dispatch({ type: 'open', challengeId: 'cards' }, pending, 0)
+    expect(skipped.dispatch({ type: 'close', challengeId: 'cards' }, pending, 0).accepted).toBe(true)
+    expect(skipped.view().challenge).toBeUndefined()
+    expect(skipped.completeMedia(pending)).toBe(true)
+    expect(skipped.view()).toMatchObject({ ending: 'Left', globalValues: { hasKey: false } })
+    expect(skipped.view().trail.at(-1)?.edgeId).toBe('incomplete')
+
+    const completed = createFilmPlayer(film)
+    const ticket = completed.view().pendingMedia!
+    expect(completed.view().challenge).toMatchObject({
+      allowIncomplete: true, outcomes: [{ id: 'moon' }, { id: 'sun', imageRef: 'sun-art' }],
+    })
+    completed.dispatch({ type: 'open', challengeId: 'cards' }, ticket, 0)
+    expect(completed.dispatch({ type: 'draw', challengeId: 'cards' }, ticket, 0)).toMatchObject({
+      accepted: true, outcome: { outcomeId: 'sun' },
+    })
+    completed.dispatch({ type: 'close', challengeId: 'cards' }, ticket, 0)
+    expect(completed.completeMedia(ticket)).toBe(true)
+    expect(completed.view()).toMatchObject({ ending: 'Opened', globalValues: { hasKey: true } })
+    expect(completed.view().trail.at(-1)?.edgeId).toBe('sun-result')
+  })
+
+  it('closes an opted-in draw at its video deadline and preserves that result across a seek and restore', () => {
+    const film: FilmManifestV2 = {
+      ...challengeFilm({
+        kind: 'draw', id: 'cards', label: 'Cards', openAtMs: 100, closeAtMs: 500,
+        allowIncomplete: true, incompleteResultEdgeId: 'incomplete',
+        outcomes: [{ id: 'key', label: 'Key', weight: 1, effects: [getKey] }],
+      }),
+      schemaVersion: 2,
+    }
+    film.flows[0]!.edges.push({ ...edge('incomplete', 'intro', 'left'), kind: 'result' })
+    const player = createFilmPlayer(film)
+    const ticket = player.view().pendingMedia!
+    const open = { type: 'open', challengeId: 'cards' } as const
+    expect(player.dispatch(open, ticket, 100).accepted).toBe(true)
+    expect(player.dispatch({ type: 'draw', challengeId: 'cards' }, ticket, 500))
+      .toEqual({ accepted: false, reason: 'window-closed' })
+    expect(player.updateMediaTime(ticket, 500)).toBe(true)
+    expect(player.view().challenge).toBeUndefined()
+    expect(player.updateMediaTime(ticket, 250)).toBe(false)
+
+    const restored = createFilmPlayer(film, { checkpoint: player.checkpoint() })
+    const resumed = restored.view().pendingMedia!
+    expect(restored.dispatch(open, resumed, 250).accepted).toBe(false)
+    expect(restored.completeMedia(resumed)).toBe(true)
+    expect(restored.view()).toMatchObject({ ending: 'Left', globalValues: { hasKey: false } })
+    expect(restored.view().trail.at(-1)?.edgeId).toBe('incomplete')
+  })
+
   it('checks PIN length and time, preserves attempts on reload and uses success only at the end', () => {
     const film = challengeFilm({ ...pin, successEffects: [...pin.successEffects] })
     const player = createFilmPlayer(film)
@@ -481,6 +578,37 @@ function corridorManifest() {
 }
 
 describe('createFilmPlayer', () => {
+  it('requires an explicit choice and reply even after the video and the legacy response window', () => {
+    const film = callFilm()
+    film.flows[0]!.nodes[0]!.choiceWindow!.closeAtMs = 200
+    const player = createFilmPlayer(film)
+    const ticket = player.view().pendingMedia!
+    player.updateMediaTime(ticket, 10_000)
+    expect(choices(player)).toEqual([])
+    expect(player.completeMedia(ticket)).toBe(false)
+    expect(choices(player)).toEqual(['answer'])
+    expect(player.chooseMedia('answer', ticket, 10_000)).toBe(true)
+    expect(player.openFollowUp(ticket)).toBeDefined()
+    expect(player.skipFollowUp(ticket)).toBe(false)
+    expect(player.completeMedia(ticket)).toBe(false)
+    expect(player.dispatch({ type: 'respond', optionId: 'yes' }, ticket, 10_000).accepted).toBe(true)
+    expect(player.completeMedia(ticket)).toBe(true)
+    expect(player.view().ending).toBe('Result')
+  })
+
+  it('recovers a pending follow-up skipped by an older player and waits for a reply', () => {
+    const film = callFilm()
+    const player = createFilmPlayer(film)
+    expect(player.chooseMedia('answer', player.view().pendingMedia!, 150)).toBe(true)
+    const restored = createFilmPlayer(film, { checkpoint: { ...player.checkpoint(), followUpSkipped: true } })
+    const ticket = restored.view().pendingMedia!
+    expect(restored.checkpoint()).toMatchObject({ followUpOpen: true })
+    expect(restored.completeMedia(ticket)).toBe(false)
+    expect(restored.dispatch({ type: 'respond', optionId: 'yes' }, ticket, 150).accepted).toBe(true)
+    expect(restored.completeMedia(ticket)).toBe(true)
+    expect(restored.view().ending).toBe('Result')
+  })
+
   it('restores a checkpoint with the original V1 manifest signature', () => {
     const film = manifest([node('intro', { media: { kind: 'video', ref: 'clip' } })])
     const player = createFilmPlayer(film, {
@@ -681,19 +809,18 @@ describe('createFilmPlayer', () => {
     expect(player.view().ending).toBe('Opened')
   })
 
-  it('follows the fallback when nobody selects a choice', () => {
-    const player = createFilmPlayer(corridorManifest())
+  it('follows the fallback when rules make every choice unavailable', () => {
+    const film = corridorManifest()
+    for (const option of film.flows[0]!.edges.filter(({ kind }) => kind === 'choice')) option.rule = hasKey
+    const player = createFilmPlayer(film)
     expect(player.completeMedia(player.view().pendingMedia!)).toBe(true)
     expect(player.view().trail.map(({ ref }) => ref.nodeId)).toEqual(['intro', 'walked', 'hall'])
     expect(player.completeMedia(player.view().pendingMedia!)).toBe(true)
     expect(choices(player)).toEqual(['leave'])
   })
 
-  it('reopens on seek, ignores invalid timestamps, and gives matching continuations priority', () => {
+  it('reopens on seek, ignores invalid timestamps, and keeps choices available after playback', () => {
     const film = corridorManifest()
-    const rule: FilmEdge['rule'] = { mode: 'all', checks: [{ variableId: 'hasKey', operator: 'eq', value: false }] }
-    film.flows[0]!.edges.push(edge('matched', 'intro', 'took-key', { order: 3, rule }))
-    film.flows[0]!.edges.push(edge('later', 'intro', 'walked', { order: 4, rule }))
     const player = createFilmPlayer(film)
     const ticket = player.view().pendingMedia!
     expect(player.updateMediaTime(ticket, 500)).toBe(true)
@@ -706,6 +833,18 @@ describe('createFilmPlayer', () => {
     expect(player.updateMediaTime(ticket, 2500)).toBe(true)
     expect(choices(player)).toEqual([])
     expect(player.updateMediaTime(ticket, 1500)).toBe(true)
+    expect(player.completeMedia(ticket)).toBe(false)
+    expect(choices(player)).toEqual(['take-key', 'walk-away'])
+  })
+
+  it('gives matching continuations priority when no choice is eligible', () => {
+    const film = corridorManifest()
+    for (const option of film.flows[0]!.edges.filter(({ kind }) => kind === 'choice')) option.rule = hasKey
+    const rule: FilmEdge['rule'] = { mode: 'all', checks: [{ variableId: 'hasKey', operator: 'eq', value: false }] }
+    film.flows[0]!.edges.push(edge('matched', 'intro', 'took-key', { order: 3, rule }))
+    film.flows[0]!.edges.push(edge('later', 'intro', 'walked', { order: 4, rule }))
+    const player = createFilmPlayer(film)
+    const ticket = player.view().pendingMedia!
     expect(player.completeMedia(ticket)).toBe(true)
     expect(player.view().trail[1]?.edgeId).toBe('matched')
   })
@@ -720,6 +859,7 @@ describe('createFilmPlayer', () => {
     expect(chosen.view().pendingChoice?.id).toBe('take-key')
     expect(chosen.completeMedia(ticket)).toBe(true)
     expect(chosen.view().trail[1]?.edgeId).toBe('take-key')
+    for (const option of film.flows[0]!.edges.filter(({ kind }) => kind === 'choice')) option.rule = hasKey
     const skipped = createFilmPlayer(film)
     expect(skipped.completeMedia(skipped.view().pendingMedia!)).toBe(true)
     expect(skipped.view().diagnostic).toEqual({ code: 'noAvailableExit', source: ref('intro') })
@@ -742,21 +882,22 @@ describe('createFilmPlayer', () => {
   })
 
   it('ignores events from another run or a previous visit to the same media', () => {
-    const film = corridorManifest()
-    film.flows[0]!.edges[0]!.to = ref('intro')
-    film.flows[0]!.nodes[0]!.choiceWindow = { openAtMs: 0 }
+    const film = manifest([
+      node('intro', { media: { kind: 'video', ref: 'clip' }, choiceWindow: { openAtMs: 100 } }),
+    ], [edge('again', 'intro', 'intro', { kind: 'choice' })])
     const player = createFilmPlayer(film)
     const first = player.view().pendingMedia!
     const restarted = createFilmPlayer(film)
     expect(restarted.completeMedia(first)).toBe(false)
     expect(player.completeMedia({ ...first, mediaRef: 'other-media' })).toBe(false)
+    expect(player.chooseMedia('again', first, 100)).toBe(true)
     expect(player.completeMedia(first)).toBe(true)
     expect(player.view().pendingMedia?.visit).toBe(2)
     expect(player.completeMedia(first)).toBe(false)
     expect(player.updateMediaTime(first, 5000)).toBe(false)
-    expect(player.chooseMedia('take-key', first, 5000)).toBe(false)
+    expect(player.chooseMedia('again', first, 5000)).toBe(false)
     expect(player.updateMediaTime(player.view().pendingMedia!, 5000)).toBe(true)
-    expect(choose(player, 'take-key')).toBe(false)
+    expect(choose(player, 'again')).toBe(false)
   })
 
   it('shows eligible choices after a legacy video and rejects stale text choice tokens', () => {

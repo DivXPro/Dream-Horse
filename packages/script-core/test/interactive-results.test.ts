@@ -3,6 +3,8 @@ import {
   createDramaSession,
   createInitialDramaSession,
   DramaSnapshotSchema,
+  InteractiveChallengeSchema,
+  InteractiveFollowUpSchema,
 } from '../src/index.js'
 import type { DramaDocument, InteractiveChallenge, InteractiveResultRef } from '../src/index.js'
 
@@ -141,6 +143,36 @@ test('creating a response route after clearing it starts with fresh edge effects
 
   expect(flow().edges[1]).toMatchObject({ kind: 'result', to: hall })
   expect(flow().edges[1]).not.toHaveProperty('effects')
+})
+
+test('persists the incomplete draw route separately and removes it when the draw becomes required', () => {
+  const { session, deck, hall, origin } = workshop()
+  const challenge = {
+    ...draw, allowIncomplete: true, fixedOutcomeId: 'rare',
+    outcomes: [{ ...draw.outcomes[0]!, imageRef: 'rare-image' }, draw.outcomes[1]!],
+  }
+  session.updateInteractiveNode(deck, { challenge })
+  session.upsertInteractiveEdge({ id: 'onward', from: deck, to: hall, kind: 'continue', label: 'Continue', order: 0 })
+  session.setInteractiveResultTarget(deck, { kind: 'draw-incomplete' }, origin)
+
+  const restored = createDramaSession(DramaSnapshotSchema.parse(session.exportSnapshot()))
+  const flow = () => restored.getInteractiveProject()!.flows[0]!
+  const saved = flow().nodes.find(({ id }) => id === deck.nodeId)?.challenge
+  expect(saved).toMatchObject({ ...challenge, incompleteResultEdgeId: expect.any(String) })
+  expect(flow().edges).toContainEqual(expect.objectContaining({ from: deck, to: origin, kind: 'result' }))
+
+  restored.updateInteractiveNode(deck, { challenge: { ...challenge, allowIncomplete: false } })
+  expect(flow().nodes.find(({ id }) => id === deck.nodeId)?.challenge).not.toHaveProperty('incompleteResultEdgeId')
+  expect(flow().edges.filter(({ from }) => from.nodeId === deck.nodeId)).toMatchObject([{ id: 'onward', kind: 'continue' }])
+})
+
+test('validates the selected fixed outcome and reads both manual and legacy follow-ups', () => {
+  expect(InteractiveChallengeSchema.safeParse({ ...draw, fixedOutcomeId: 'missing' }).error?.issues)
+    .toContainEqual(expect.objectContaining({ path: ['fixedOutcomeId'] }))
+  const options = [{ id: 'go', label: 'Go' }]
+  expect(InteractiveFollowUpSchema.parse({ options })).toEqual({ options })
+  expect(InteractiveFollowUpSchema.parse({ options, timeoutMs: 6000, defaultOptionId: 'go' }))
+    .toEqual({ options, timeoutMs: 6000, defaultOptionId: 'go' })
 })
 
 test('persists unlock and draw links and clears the binding when a graph target is removed', () => {
