@@ -87,7 +87,7 @@ export function ImageArea({
         <ImageOverlayButton
           data-image-preview=""
           label={t('media.imageArea.preview')}
-          className="nodrag image-hover-action absolute right-2 top-2"
+          className="nodrag image-hover-action absolute right-2 top-2 z-10"
           onClick={(event) => {
             event.stopPropagation()
             openPreview(event.currentTarget)

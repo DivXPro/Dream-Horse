@@ -1,6 +1,6 @@
 ---
 name: character-appearance
-description: Use when 用户要求生成、完善或重写角色形象描述/外貌设定（捏脸），依据剧本、故事为角色定妆，或生成、更新角色正面定妆照或三视图。从剧作、角色小传和世界观取材，补足国籍/族裔、时代与地域带来的样貌特征，按十维度展开为具体、有辨识度、可稳定复现的视觉描述，并正确写入 appearance / look.stylingNote 等字段。 / Use when the user asks to generate, refine, or rewrite a character appearance description (facial design), establish a look from a screenplay or story, or generate or update a front costume reference or three-view sheet. Draw from the drama, character bio, and worldbuilding; fill in facial traits shaped by nationality/ethnicity, era, and region; expand across ten dimensions into concrete, distinctive, reproducible visual descriptions; and write them correctly into fields such as appearance / look.stylingNote.
+description: Use when 用户要求生成、完善或重写角色形象描述/外貌设定（捏脸），依据剧本、故事为角色定妆，或生成、更新角色定妆三视图。从剧作、角色小传和世界观取材，补足国籍/族裔、时代与地域带来的样貌特征，按十维度展开为具体、有辨识度、可稳定复现的视觉描述，并正确写入 appearance / look.stylingNote 等字段。 / Use when the user asks to generate, refine, or rewrite a character appearance description (facial design), establish a look from a screenplay or story, or generate or update a three-view costume sheet. Draw from the drama, character bio, and worldbuilding; fill in facial traits shaped by nationality/ethnicity, era, and region; expand across ten dimensions into concrete, distinctive, reproducible visual descriptions; and write them correctly into fields such as appearance / look.stylingNote.
 metadata:
   version: "1.2.0"
 ---
@@ -19,7 +19,7 @@ Turn the characters in a drama into concrete, filmable, reproducible visual imag
 4. Before writing, read the [Fields and Tools Guide](references/system-operation.en.md) and map each dimension onto appearance / look.stylingNote / standalone fields according to the mapping. When drafting or rewriting `look.stylingNote`, check that every detail can be shown in a reference image of this character alone. Translate scene actions such as posing with others or leaning on a car into the character's own posture.
 5. When generating or rewriting an appearance description, append a separate `[Presentation]` line to the saved `appearance`. Follow the writing guide for the background, framing, and visible attire. Default to a shoulders-up close-up on a solid background for humans, with bare shoulders and neck for clearly adult characters. Adapt these choices to the form and established design of non-human characters.
 6. Write with `upsert_character` and pass only the fields being changed. Preserve existing material when adding details. When the user requests a rewrite, replace only the requested content.
-7. Use `generate_character_image` only when the user explicitly asks for an image. For a portrait, use `slot: avatar` and pass no `prompt`: the server uses only the saved appearance description, while the styling note feeds only the front costume reference and three-view sheet. Wardrobe and makeup images default to `slot: styling`, which creates a single full-body front costume reference. Use `slot: three_view` for explicit three-view requests. If the front costume reference is being updated, wait for the new front to be applied before submitting the three-view request. Follow the [Fields and Tools Guide](references/system-operation.en.md) to check the prerequisite job and confirm its writeback.
+7. Use `generate_character_image` only when the user explicitly asks for an image. For a portrait, use `slot: avatar`. The server uses the saved appearance description. For wardrobe and makeup images, use `slot: three_view` to generate the front, side, and back views from the existing portrait and saved styling notes in one job. Follow the [Fields and Tools Guide](references/system-operation.en.md) to confirm the portrait and result were applied.
 
 ## Quick Reference
 
@@ -28,7 +28,7 @@ Turn the characters in a drama into concrete, filmable, reproducible visual imag
 | Generate or rewrite a character appearance description | Both references |
 | Adjust only styling (makeup, wardrobe, posture, etc.) | `references/system-operation.en.md` + the Makeup and Posture dimensions in dimensions.en.md |
 | Local tweaks (add an identifying mark, change the hairstyle) | `references/system-operation.en.md`; dimension density per dimensions.en.md |
-| Generate a portrait, front costume reference, or three-view sheet | `references/system-operation.en.md` |
+| Generate a portrait or three-view sheet | `references/system-operation.en.md` |
 
 ## Common Mistakes
 

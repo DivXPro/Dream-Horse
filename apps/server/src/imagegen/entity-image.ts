@@ -116,5 +116,5 @@ export async function createEntityImageJob(
     targetAssetType: 'set_image',
     binding: { entity: 'set', entityId, field: setImageFields[kind] },
     ...(referenceAssetIds.length > 0 ? { mode: 'image_to_image', referenceAssetIds, brief: { references } } : {}),
-  }, artStyle ?? null)
+  }, { setImageStyle: artStyle ?? null })
 }

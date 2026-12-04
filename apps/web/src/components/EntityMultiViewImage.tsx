@@ -27,7 +27,7 @@ export function EntityMultiViewImage({
   renderOverlay,
   topView,
   multiView,
-  busy,
+  busyTitle,
   mainActions,
   renderInpaint,
   previewEdit,
@@ -43,7 +43,7 @@ export function EntityMultiViewImage({
   history: EntityCardItem['imageHistory']
   topView: EntityCardMultiView
   multiView: EntityCardMultiView
-  busy: boolean
+  busyTitle: string | undefined
   mainActions?: React.ReactNode
   renderInpaint?: (slot: 'top' | 'multi') => React.ReactNode
   previewEdit?: ImagePreviewEdit
@@ -51,6 +51,8 @@ export function EntityMultiViewImage({
   onUploadMulti?: () => void
 }) {
   const { t } = useTranslation()
+  const busy = busyTitle !== undefined
+  const imageActionState = { disabled: busy, title: busyTitle, tooltip: busyTitle }
   const hasTopView = topView.imageUrl !== undefined
   const hasMultiView = multiView.imageUrl !== undefined
   // Upload-only cards open on the scout photo. Generated views take
@@ -138,7 +140,7 @@ export function EntityMultiViewImage({
         : 'entity.multiView.multiViewTab',
   )
 
-  const actions = busy ? undefined : (
+  const actions = (
     <div className="nodrag absolute right-2 bottom-2 z-10 flex items-center gap-1 opacity-0 transition-opacity focus-within:opacity-100 group-hover:opacity-100">
       {view === 'main' && mainActions}
       {view !== 'main' && activeHasImage && renderInpaint?.(activeKind)}
@@ -146,6 +148,7 @@ export function EntityMultiViewImage({
         <ImageOverlayButton
           label={t('entity.multiView.deleteView', { label: activeLabel })}
           data-testid={`delete-${activeKind}-view-${entityId}`}
+          {...imageActionState}
           onClick={activeFacet.onDelete}
         >
           <Trash2 />
@@ -155,6 +158,7 @@ export function EntityMultiViewImage({
         <ImageOverlayButton
           label={t('entity.multiView.uploadView', { label: activeLabel })}
           data-testid={`upload-${activeKind}-view-${entityId}`}
+          {...imageActionState}
           onClick={activeUpload}
         >
           <ImageUp />
@@ -169,6 +173,7 @@ export function EntityMultiViewImage({
               : t('entity.multiView.ariaGenerateView', { label: activeLabel })
           }
           data-testid={`gen-${activeKind}-view-${entityId}`}
+          {...imageActionState}
           onClick={() => requestGenerate(activeKind!)}
         >
           <IconSwap state={activeHasImage ? 'a' : 'b'} iconA={<RefreshCw />} iconB={<Images />} />
@@ -190,7 +195,7 @@ export function EntityMultiViewImage({
           {...(previewEdit && { previewEdit: { ...previewEdit, activeRole: view === 'main' ? 'main' : view === 'top' ? 'top_view' : 'multi_view' } })}
           collectionTitle={name}
           badge={badge}
-          {...(actions !== undefined ? { actions } : {})}
+          actions={actions}
         />
         {renderOverlay(imageUrl !== null)}
       </EntityImageHistory>
@@ -215,7 +220,7 @@ export function EntityMultiViewImage({
                 if (confirmView === 'top') topView.onGenerate?.()
                 else if (confirmView === 'multi') multiView.onGenerate?.()
               }}
-              render={<AlertDialogAction data-testid={`confirm-${confirmView ?? 'multi'}-view-${entityId}`}>
+              render={<AlertDialogAction disabled={busy} data-testid={`confirm-${confirmView ?? 'multi'}-view-${entityId}`}>
                 {t('entity.multiView.confirmReroll')}
               </AlertDialogAction>}
             />

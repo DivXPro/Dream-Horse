@@ -24,14 +24,12 @@ const DESCRIPTIONS = {
   generate_character_image: {
     'zh-CN':
       '为角色生成或重新生成图片。avatar 只用已保存的形象描述生成形象图，不读取服化道描述，也不要传 prompt。' +
-      'styling 生成单人正面全身定妆照，需已有形象图；用户要求服化道图片时默认用 styling。' +
-      'three_view 仅用于明确要求三视图时，需已有定妆照。' +
-      '定妆照和三视图由服务端使用已保存的角色资料构图，完成后自动回填各自的图片位置。',
+      '服化道图片用 three_view，以已有形象图和已保存的服化道描述直接生成正面、侧面、背面三视图，完成后自动回填。' +
+      'styling 是 three_view 的兼容别名。',
     en:
       'Generate or regenerate an image for a character. Avatar uses only the saved appearance description, never the costume and styling note; do not pass a prompt. ' +
-      'Use styling for a single front-facing full-body costume reference; it requires a portrait and is the default for wardrobe or makeup images. ' +
-      'Use three_view for an explicit three-view request; it requires an existing front costume reference. ' +
-      'The server uses the saved character profile to compose each look image and automatically writes the result to its designated slot.',
+      'Use three_view for wardrobe and makeup images. The server uses the existing portrait and saved styling notes to generate and apply a front, side, and back sheet in one job. ' +
+      'The legacy styling slot is an alias for three_view.',
   },
   generate_set_image: {
     'zh-CN':
@@ -48,8 +46,8 @@ const DESCRIPTIONS = {
       'Generate a single-view concept image of one prop on a solid background. The server uses the saved prop profile and applies the result.',
   },
   replace_entity_image: {
-    'zh-CN': '将当前剧目的已有图片资产设为指定实体图片。用 list_assets 确认 assetId，再选择形象图、定妆照、三视图、布景主图/俯视图/多视角图或道具设定图的位置。此操作直接替换图片。替换定妆照或布景母图时按上传规则清理对应派生图。',
-    en: 'Apply an existing image asset from the current drama to the specified character, set, or prop slot. Resolve assetId with list_assets. Replacement is immediate. Replacing a costume reference or a set source image follows the upload rules for clearing derived images.',
+    'zh-CN': '将当前剧目的已有图片资产设为指定实体图片。用 list_assets 确认 assetId，再选择形象图、定妆照、三视图、布景主图/俯视图/多视角图或道具设定图的位置。此操作直接替换图片。替换布景母图时按上传规则清理对应派生图。',
+    en: 'Apply an existing image asset from the current drama to the specified character, set, or prop slot. Resolve assetId with list_assets. Replacement is immediate. Replacing a set source image follows the upload rules for clearing derived images.',
   },
   generate_storyboard_image: {
     'zh-CN':
@@ -99,14 +97,10 @@ export function generationTools(ctx: AgentToolContext): Record<string, Tool> {
       locale !== 'zh-CN'
         ? `set not found: ${id} (confirm the id with list_sets)`
         : `set not found: ${id}(先用 list_sets 确认 id)`,
-    stylingNeedsAvatar: (id: string) =>
+    threeViewNeedsAvatar: (id: string) =>
       locale !== 'zh-CN'
-        ? `character ${id} has no portrait yet; generate or set an avatar before creating a styling sheet`
-        : `character ${id} 还没有形象图,请先生成或设置 avatar 再生成定妆照`,
-    threeViewNeedsStyling: (id: string) =>
-      locale !== 'zh-CN'
-        ? `character ${id} needs a front costume reference before generating a three-view sheet`
-        : `角色 ${id} 需要先有正面定妆照，才能生成三视图`,
+        ? `Generate or set a portrait for character ${id} before creating its three-view sheet.`
+        : `请先为角色 ${id} 生成或设置形象图，再生成三视图。`,
     imageApplied: pick({
       'zh-CN': '图片已生成并自动替换到角色字段',
       en: 'Image generated and automatically applied to the character field.',
@@ -179,11 +173,9 @@ export function generationTools(ctx: AgentToolContext): Record<string, Tool> {
             size: { width: input.width ?? 1024, height: input.height ?? 1024 },
           })
         } else {
-          result = await api.createCharacterLookJob({ ...options, characterId: input.characterId, kind: input.slot })
+          result = await api.createCharacterLookJob({ ...options, characterId: input.characterId, kind: 'three_view' })
           if (!result.ok && result.code === 'REFERENCE_REQUIRED') {
-            throw new Error(input.slot === 'three_view'
-              ? msg.threeViewNeedsStyling(input.characterId)
-              : msg.stylingNeedsAvatar(input.characterId))
+            throw new Error(msg.threeViewNeedsAvatar(input.characterId))
           }
         }
         const job = apiValue(result, locale)

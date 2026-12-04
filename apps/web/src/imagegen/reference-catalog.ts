@@ -1,3 +1,4 @@
+import { preferredCharacterCostume } from '@dreamloom/script-core'
 import type {
   DramaSession, EntityStore, ProductionImageNodeId, ProductionRollId, ReplaceEntityImageCommand, SceneId, Shot, ShotId,
 } from '@dreamloom/script-core'
@@ -213,7 +214,7 @@ export function buildReferenceCatalog(
       }), 'storyboard', path)
       const cast = shotMentionedCharacters(shot, entityStore).map((character) => {
         const options = characterImages.get(character.id) ?? []
-        const lookReference = character.look?.assets.find((item) => item.role === 'reference')?.assetId
+        const lookReference = preferredCharacterCostume(character.look?.assets)?.assetId
         const image = options.find(({ assetId }) => assetId === lookReference) ?? options[0]
         return image && addReason(image, label(image.assetId === lookReference ? 'currentLook' : 'cast'))
       }).filter((image) => image !== undefined)

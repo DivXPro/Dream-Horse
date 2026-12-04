@@ -172,10 +172,12 @@ function resourceImageSlot(binding: ResourceImageBinding): ReplaceEntityImageCom
 type ImageSource = 'generation' | 'replacement' | 'history'
 type ImageVersion = { slot: ReplaceEntityImageCommand['slot']; assetId: string | null | undefined }
 
+type LookReference = { source: 'avatar' | 'reference'; assetId: string }
+
 /** Return displaced versions (including cleared derived images), or null for a missing/stale target. */
 async function applyResourceImage(
   db: Db, dramaId: string, binding: ResourceImageBinding, assetId: string, source: ImageSource,
-  expectedFrontAssetId?: string,
+  expectedLookReference?: LookReference,
 ): Promise<ImageVersion[] | null> {
   const { entityId, expectedAssetId } = binding
   const slot = resourceImageSlot(binding)
@@ -216,11 +218,16 @@ async function applyResourceImage(
             eq(characterLooks.id, lookId), or(ne(characterLooks.dramaId, dramaId), ne(characterLooks.characterId, entityId)),
           ))),
         )
-    const currentFront = db.select({ assetId: characterLookAssets.assetId }).from(characterLookAssets)
-      .where(and(roleRows, eq(characterLookAssets.role, 'reference')))
-      .orderBy(asc(characterLookAssets.sortOrder), asc(characterLookAssets.createdAt), asc(characterLookAssets.id)).limit(1)
-    const sameFront = expectedFrontAssetId === undefined ? undefined : eq(currentFront, expectedFrontAssetId)
-    const guard = db.update(characters).set({ updatedAt: characters.updatedAt }).where(and(where, allowed, expectedLook, sameFront))
+    let sameReference
+    if (expectedLookReference?.source === 'avatar') {
+      sameReference = eq(characters.avatarAssetId, expectedLookReference.assetId)
+    } else if (expectedLookReference) {
+      const currentFront = db.select({ assetId: characterLookAssets.assetId }).from(characterLookAssets)
+        .where(and(roleRows, eq(characterLookAssets.role, 'reference')))
+        .orderBy(asc(characterLookAssets.sortOrder), asc(characterLookAssets.createdAt), asc(characterLookAssets.id)).limit(1)
+      sameReference = eq(currentFront, expectedLookReference.assetId)
+    }
+    const guard = db.update(characters).set({ updatedAt: characters.updatedAt }).where(and(where, allowed, expectedLook, sameReference))
       .returning({ id: characters.id })
     const mutations: Parameters<typeof writeDbBatch>[2] = []
     if (!look) {
@@ -238,16 +245,9 @@ async function applyResourceImage(
       }).onConflictDoUpdate({ target: characterLookAssets.id, set: { assetId } }))
     }
 
-    const displaced: ImageVersion[] = [{ slot, assetId: primary?.assetId }]
-    if (primary?.assetId !== assetId && role === 'reference' && source !== 'generation') {
-      mutations.push(db.delete(characterLookAssets).where(and(roleRows, eq(characterLookAssets.role, 'three_view'))))
-      for (const image of look?.assets ?? []) {
-        if (image.role === 'three_view') displaced.push({ slot: 'character_three_view', assetId: image.assetId })
-      }
-    }
-    if (await writeDbBatch(db, guard, mutations)) return displaced
-    if (expectedFrontAssetId !== undefined) {
-      throw new ImageGenError('REFERENCE_CHANGED', 'The front costume reference changed. Submit the three-view request again using the current reference.')
+    if (await writeDbBatch(db, guard, mutations)) return [{ slot, assetId: primary?.assetId }]
+    if (expectedLookReference !== undefined) {
+      throw new ImageGenError('REFERENCE_CHANGED', 'The character reference changed. Submit the three-view request again using the current reference.')
     }
     return null
   }
@@ -286,7 +286,7 @@ export function createEntityImageBindingApplier(deps: {
   const { db, events, sourceUserId = LOCAL_USER_ID } = deps
   return async (
     dramaId: string, binding: EntityImageBinding, assetId: string,
-    source: ImageSource = 'generation', generation: { alternatives?: readonly string[]; expectedFrontAssetId?: string } = {},
+    source: ImageSource = 'generation', generation: { alternatives?: readonly string[]; expectedLookReference?: LookReference } = {},
   ): Promise<boolean> => {
     if (binding.entity === 'shot' || binding.entity === 'productionShot' || binding.entity === 'productionImage') {
       // 分镜与制片图由客户端写 CRDT。
@@ -294,7 +294,7 @@ export function createEntityImageBindingApplier(deps: {
       return true
     }
     return withEntityImageWrite(db, dramaId, binding.entity, binding.entityId, async () => {
-      const displaced = await applyResourceImage(db, dramaId, binding, assetId, source, generation.expectedFrontAssetId)
+      const displaced = await applyResourceImage(db, dramaId, binding, assetId, source, generation.expectedLookReference)
       if (!displaced) return false
       const slot = resourceImageSlot(binding)
       await recordEntityImageVersions(db, dramaId, sourceUserId, binding.entityId, [

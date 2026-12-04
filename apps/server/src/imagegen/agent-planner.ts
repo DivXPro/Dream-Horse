@@ -18,7 +18,7 @@ import type { JobDto } from './service.js'
 import { mergeAgentReferences } from './agent-references.js'
 import type { CollectedReference } from './agent-references.js'
 import { readDefaultLooks } from '../entities/looks.js'
-import { isDramaContentLanguage, stripCharacterPresentationLine } from '@dreamloom/script-core'
+import { isDramaContentLanguage, preferredCharacterCostume, stripCharacterPresentationLine } from '@dreamloom/script-core'
 import { STORYBOARD_PROMPT_TEXT, composePromptLanguage } from '@dreamloom/agent-runtime/i18n/content-prompt'
 
 const ASPECT_RATIOS = ['16:9', '9:16', '1:1', '4:3', '3:4'] as const
@@ -179,8 +179,8 @@ function selfImageSlotsToSkip(
   body: Record<string, unknown>,
   entity: 'character' | 'set' | 'prop',
   entityId: string,
-): Set<'avatar' | 'styling' | 'image' | 'topView'> {
-  const skipped = new Set<'avatar' | 'styling' | 'image' | 'topView'>()
+): Set<'avatar' | 'reference' | 'three_view' | 'image' | 'topView'> {
+  const skipped = new Set<'avatar' | 'reference' | 'three_view' | 'image' | 'topView'>()
   const binding = body['binding']
   if (typeof binding !== 'object' || binding === null) return skipped
   const b = binding as Record<string, unknown>
@@ -188,10 +188,11 @@ function selfImageSlotsToSkip(
   if (entity === 'character') {
     if (b['field'] === 'avatarAssetId') {
       skipped.add('avatar')
-      // 形象图是纯文生图链；旧定妆照会把它重新拉回 image_to_image。
-      skipped.add('styling')
-    } else if (b['field'] === 'lookAsset' && b['lookAssetRole'] === 'reference') {
-      skipped.add('styling')
+      skipped.add('reference')
+      skipped.add('three_view')
+    } else if (b['field'] === 'lookAsset') {
+      skipped.add('three_view')
+      if (b['lookAssetRole'] === 'reference') skipped.add('reference')
     }
   } else if (entity === 'set') {
     if (b['field'] === 'imageAssetId') {
@@ -331,16 +332,16 @@ export class AgentImagePlanner {
           )[0]
           if (!row) throw new Error(toolErrors.entityNotFound('character', id, locale))
           const skipped = selfImageSlotsToSkip(b, 'character', id)
-          const referenceAssetId = defaultLooks
-            .get(id)
-            ?.assets.find((asset) => asset.role === 'reference')?.assetId
+          const lookAssets = defaultLooks.get(id)?.assets
+          const costume = preferredCharacterCostume(lookAssets?.filter(({ role }) => role !== 'frontal' && !skipped.has(role)))
           if (row.avatarAssetId && !skipped.has('avatar')) {
             collected.push({ assetId: row.avatarAssetId, label: referenceText.avatar(row.name) })
           }
-          if (referenceAssetId && !skipped.has('styling')) {
-            collected.push({ assetId: referenceAssetId, label: referenceText.styling(row.name) })
+          if (costume) {
+            const label = costume.role === 'three_view' ? referenceText.threeView : referenceText.styling
+            collected.push({ assetId: costume.assetId, label: label(row.name) })
           }
-          if (!row.avatarAssetId && !referenceAssetId) missing.push(missingEntityLabel('character', row.name, locale))
+          if (!row.avatarAssetId && !preferredCharacterCostume(lookAssets)) missing.push(missingEntityLabel('character', row.name, locale))
         }
         for (const id of [...(input.setIds ?? []), ...(input.locationIds ?? [])]) {
           const row = (

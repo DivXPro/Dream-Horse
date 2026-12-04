@@ -1,6 +1,5 @@
-import { collectStoryboardReferences, composePromptLanguage, resolveInlineMentionText, STORYBOARD_PROMPT_TEXT } from '@dreamloom/script-core'
+import { collectStoryboardReferences, composePromptLanguage, preferredCharacterCostume, resolveInlineMentionText, STORYBOARD_PROMPT_TEXT } from '@dreamloom/script-core'
 import type { Character, DramaContentLanguage, EntityDictionary, InlineMention, Set, Prop, Shot } from '@dreamloom/script-core'
-import { characterLookAssetId } from '../entities/character-look.js'
 
 export { collectStoryboardReferences }
 
@@ -8,9 +7,15 @@ function pushCharacterReferences(
   character: Character,
   push: (assetId: string | undefined, label: string) => void,
   text: typeof STORYBOARD_PROMPT_TEXT[keyof typeof STORYBOARD_PROMPT_TEXT],
-): void {
+): string | undefined {
   push(character.avatarAssetId, text.avatar(character.name))
-  push(characterLookAssetId(character, 'reference'), text.styling(character.name))
+  const costume = preferredCharacterCostume(character.look?.assets)
+  if (costume?.role === 'three_view') {
+    push(costume.assetId, text.threeView(character.name))
+    return costume.assetId
+  }
+  push(costume?.assetId, text.styling(character.name))
+  return undefined
 }
 
 /**
@@ -87,6 +92,7 @@ export function collectProductionShotReferences(args: {
   const references = new Map<string, string>()
   const characters = new Map<string, string>()
   const multiViewAssetIds = new Set<string>()
+  const threeViewAssetIds = new Set<string>()
   const push = (assetId: string | undefined, label: string) => {
     if (assetId === undefined || references.has(assetId)) return false
     references.set(assetId, label)
@@ -110,7 +116,8 @@ export function collectProductionShotReferences(args: {
       const character = dictionary.getCharacter(mention.characterId)
       if (!character) continue
       characters.set(character.id, character.name)
-      pushCharacterReferences(character, push, text)
+      const threeViewAssetId = pushCharacterReferences(character, push, text)
+      if (threeViewAssetId !== undefined) threeViewAssetIds.add(threeViewAssetId)
     } else {
       const prop = dictionary.getProp(mention.propId)
       if (prop) push(prop.imageAssetId, text.prop(prop.name))
@@ -118,12 +125,14 @@ export function collectProductionShotReferences(args: {
   }
   const selected = [...references].slice(0, maxReferences)
   const hasMultiViewReference = selected.some(([assetId]) => multiViewAssetIds.has(assetId))
+  const hasThreeViewReference = selected.some(([assetId]) => threeViewAssetIds.has(assetId))
+  const note = [hasMultiViewReference && text.multiViewNote, hasThreeViewReference && text.threeViewNote].filter(Boolean).join(' ')
   return {
     ids: selected.map(([assetId]) => assetId),
     labels: selected.map(([, label]) => label),
     characters: [...characters.values()],
     truncated: references.size > maxReferences,
-    ...(hasMultiViewReference ? { note: text.multiViewNote } : {}),
+    ...(note ? { note } : {}),
   }
 }
 

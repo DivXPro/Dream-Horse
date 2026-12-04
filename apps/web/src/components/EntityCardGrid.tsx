@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import type { ReplaceEntityImageCommand } from '@dreamloom/script-core'
 import type { Icon as LucideIcon } from '@phosphor-icons/react'
-import { UploadSimple as ImageUp, CircleNotch as Loader2, ArrowsClockwise as RefreshCw, DotsThree, ImageSquare, TShirt as Shirt, Sparkle as Sparkles, Trash as Trash2, UserCircleDashed, UsersThree } from '@phosphor-icons/react'
+import { UploadSimple as ImageUp, CircleNotch as Loader2, ArrowsClockwise as RefreshCw, DotsThree, ImageSquare, TShirt as Shirt, Sparkle as Sparkles, Trash as Trash2, UserCircleDashed } from '@phosphor-icons/react'
 import { cn } from '@/lib/utils'
 import {
   AlertDialog,
@@ -63,18 +63,9 @@ export type EntityCardMultiView = {
   onDelete?: () => void
 }
 
-/**
- * 服化道 facet (Laper 卡片「高级」tab): 定妆照/参考图 + 服化道描述摘录.
- * Present only on character cards; when set (and the grid gets
- * `onUploadLook`), the card renders 形象/服化道 mini-tabs. `gen` wires the
- * 定妆照 生图 button (typically requires the avatar first). The 三视图 pair
- * (`threeViewImageUrl` + `threeViewGen` + `onThreeViewDelete`) is managed
- * from the media area: a 定妆照|三视图 switcher plus hover-only action
- * buttons (生成/重抽/删除三视图).
- */
+/** Character three-view sheet, styling note, and any existing front costume reference. */
 export type EntityCardLook = {
   imageUrl?: string
-  /** 三视图 asset 的 URL — 与 imageUrl(单人定妆照)配对展示。 */
   threeViewImageUrl?: string
   note?: string
   /**
@@ -83,10 +74,6 @@ export type EntityCardLook = {
    */
   onNoteChange?: (note: string) => void
   gen?: EntityCardGen
-  /** 三视图生成/重抽(以当前定妆照为参考图);仅已有定妆照时提供。 */
-  threeViewGen?: EntityCardGen
-  /** 删除三视图(单人定妆照保留);仅已有三视图时提供。 */
-  onThreeViewDelete?: () => void
 }
 
 /**
@@ -137,10 +124,9 @@ export type EntityCardGridProps = {
   inpaint?: EntityCardInpaintConfig
   onEdit: (item: EntityCardItem) => void
   onUpload: (item: EntityCardItem, file: File) => void | Promise<void>
-  /** Upload in the 服化道 tab (定妆照). Required for the tabs to render. */
+  /** Upload a three-view sheet. Required for the styling tab to render. */
   onUploadLook?: (item: EntityCardItem, file: File) => void | Promise<void>
-  /** Delete the 定妆照 in the 服化道 tab. */
-  onDeleteLook?: (item: EntityCardItem) => void
+  onDeleteLook?: (item: EntityCardItem, role: 'reference' | 'three_view') => void
   /** Delete the main image (角色形象 / 布景堪景图) in the 形象 tab. */
   onDeleteImage?: (item: EntityCardItem) => void
 }
@@ -283,7 +269,7 @@ function GenButton({
   label: string
   className?: string
   testId: string
-  busyTitle?: string
+  busyTitle?: string | undefined
 }) {
   const { t } = useTranslation()
   const activeJob = gen?.state.activeJob
@@ -375,13 +361,12 @@ export function EntityCard({
   inpaint?: EntityCardInpaintConfig
   onEdit: (item: EntityCardItem) => void
   onUpload: (item: EntityCardItem, file: File) => void
-  onUploadLook?: (item: EntityCardItem, file: File) => void
-  onDeleteLook?: (item: EntityCardItem) => void
+  onUploadLook?: EntityCardGridProps['onUploadLook']
+  onDeleteLook?: EntityCardGridProps['onDeleteLook']
   /** 形象 tab 主图删除回调(服化道 tab 用 onDeleteLook)。 */
   onDeleteImage?: (item: EntityCardItem) => void
 }) {
   const { t } = useTranslation()
-  const { renderButton: renderInpaint, resolvePreviewEdit, resolvePreviewReferences, dialog: inpaintDialog } = useEntityImageInpaint(item.id, inpaint)
   const fileInputRef = useRef<HTMLInputElement>(null)
   const lookInputRef = useRef<HTMLInputElement>(null)
   const multiViewInputRef = useRef<HTMLInputElement>(null)
@@ -391,16 +376,27 @@ export function EntityCard({
   const lookActive = hasLook && tab === 'look'
   // 上传与生图互斥:卡内任一链在跑/在传时,另一侧禁用。
   const [uploading, setUploading] = useState<null | 'main' | 'look' | 'topView' | 'multiView'>(null)
-  const activeJob = item.gen?.state.activeJob ?? item.look?.gen?.state.activeJob ?? item.look?.threeViewGen?.state.activeJob
+  const activeJob = item.gen?.state.activeJob ?? item.look?.gen?.state.activeJob
   const genRunning = activeJob != null
   const uploadRunning = uploading !== null
+  const busy = genRunning || uploadRunning
+  const busyTitle = activeJob
+    ? t(`generationQueue.status.${activeJob.status}`)
+    : uploadRunning ? t('entity.cardGrid.uploading') : undefined
+  const genBusyTitle = uploadRunning ? t('entity.cardGrid.uploadRunningGenBlocked') : busyTitle
+  const imageActionState = { disabled: busy, title: busyTitle, tooltip: busyTitle }
+  const { renderButton: renderInpaint, resolvePreviewEdit, resolvePreviewReferences, dialog: inpaintDialog } =
+    useEntityImageInpaint(item.id, inpaint, busyTitle)
 
   const runUpload = async (which: 'main' | 'look' | 'topView' | 'multiView', file: File) => {
-    if (uploadRunning || genRunning) return
+    if (busy) return
     setUploading(which)
     try {
       if (which === 'main') await onUpload(item, file)
-      else if (which === 'look') await onUploadLook?.(item, file)
+      else if (which === 'look') {
+        await onUploadLook?.(item, file)
+        setLookView('threeView')
+      }
       else if (which === 'topView') await item.topView?.onUpload?.(file)
       else await item.multiView?.onUpload?.(file)
     } catch {
@@ -409,7 +405,6 @@ export function EntityCard({
       setUploading(null)
     }
   }
-  /** The active tab's 生图链 (look tab: 定妆照; main tab: 形象/堪景图). */
   const activeGen = lookActive ? item.look?.gen : item.gen
   const failedGen = [activeGen, item.look?.gen, item.gen].find(
     (gen) => gen?.state.externalFailure && gen.state.failedJob?.request?.mode !== 'edit',
@@ -425,43 +420,35 @@ export function EntityCard({
   const previewEdit: ImagePreviewEdit | undefined = inpaint && {
     resolve: resolvePreviewEdit,
     references: resolvePreviewReferences,
-    busy: genRunning || uploadRunning,
+    busy,
     status: mediaStatus,
   }
-  // 配对展示:三视图与单人定妆照并存;三视图生成完成(从无到有)后自动
-  // 切到三视图,被删除时退回单人定妆照。
   const hasThreeView = item.look?.threeViewImageUrl !== undefined
-  const [lookView, setLookView] = useState<'styling' | 'threeView'>('styling')
-  const selectedLookView = useRef(false)
-  const previousHasThreeView = useRef(hasThreeView)
-  useEffect(() => {
-    if (!selectedLookView.current || (previousHasThreeView.current && !hasThreeView)) {
-      setLookView(hasThreeView ? 'threeView' : 'styling')
-    }
-    previousHasThreeView.current = hasThreeView
-  }, [hasThreeView])
-  const lookImageUrl =
-    lookView === 'threeView' ? item.look?.threeViewImageUrl : item.look?.imageUrl
+  const hasLegacyLook = item.look?.imageUrl !== undefined || hasImageHistory(item.imageHistory?.character_styling)
+  const [lookView, setLookView] = useState<'styling' | 'threeView'>('threeView')
+  const viewingThreeView = lookView === 'threeView' || !hasLegacyLook
+  const lookRole = viewingThreeView ? 'three_view' : 'reference'
+  const lookImageUrl = viewingThreeView ? item.look?.threeViewImageUrl : item.look?.imageUrl
   const lookImageAlt = t(
-    lookView === 'threeView' && hasThreeView
-      ? 'script.mentionCard.threeViewAlt'
-      : 'script.mentionCard.stylingAlt',
+    viewingThreeView ? 'script.mentionCard.threeViewAlt' : 'script.mentionCard.stylingAlt',
     { name: item.name },
   )
   const hasImage = (lookActive ? lookImageUrl : item.imageUrl) !== undefined
-  // 重抽会替换现有三视图，首次生成可直接提交。
   const [threeViewConfirm, setThreeViewConfirm] = useState(false)
-  // 配对切换 pill(左上,hover 显现):与总览/关系图谱同一 Tabs 组件(自带
-  // 滑动高亮 pill),样式维持黑底半透;经 ImageArea 的 badge 槽渲染。服化道
-  // 内两个视图常驻渲染但仅 hover 显现,三视图未生成时也可切入查看占位与生成入口。
+  const lookGen = item.look?.gen
+  const generateThreeView = () => {
+    setLookView('threeView')
+    lookGen?.onGenerate()
+  }
+  const deleteLookImage = () => {
+    onDeleteLook?.(item, lookRole)
+    if (!viewingThreeView) setLookView('threeView')
+  }
   const lookViewSwitcher =
-    lookActive && (item.look?.imageUrl !== undefined || hasThreeView || hasImageHistory(item.imageHistory?.character_three_view)) ? (
+    lookActive && hasLegacyLook ? (
       <Tabs
-        value={lookView}
-        onValueChange={(value) => {
-          selectedLookView.current = true
-          setLookView(value as 'styling' | 'threeView')
-        }}
+        value={viewingThreeView ? 'threeView' : 'styling'}
+        onValueChange={(value) => setLookView(value === 'styling' ? 'styling' : 'threeView')}
       >
         <TabsList
           aria-label={t('entity.cardGrid.lookViewTabs', { name: item.name })}
@@ -476,7 +463,6 @@ export function EntityCard({
             <TabsTrigger
               key={value}
               value={value}
-              onClick={() => { selectedLookView.current = true }}
               aria-label={label}
               data-testid={`look-view-${value}-${item.id}`}
               title={label}
@@ -488,87 +474,22 @@ export function EntityCard({
         </TabsList>
       </Tabs>
     ) : undefined
-  // 服化道 hover 操作组(媒体区右下,hover 显现,纯图标钮):重抽目标跟随
-  // 当前显示的图——定妆照视图重抽/删除定妆照,三视图视图重抽/删除三视图。
-  // 三视图尚未生成时,定妆照视图额外保留「生成三视图」入口。生成或上传
-  // 进行中不渲染——busy 遮罩盖住媒体区,操作无意义。z-10 叠在底部名字层
-  // 之上,否则名字层(整行 inset-x-0)会挡住点击;right/bottom-2 与左上
-  // 切换 pill 及右上预览钮保持相同的 8px 内距。
-  const viewingThreeView = lookView === 'threeView'
   const lookHoverActions = (() => {
-    const look = item.look
-    if (!lookActive || look === undefined || (look.imageUrl === undefined && !hasThreeView)) {
-      return undefined
-    }
-    if (genRunning || uploadRunning) return undefined
-    const stylingGen = look.gen
-    const threeViewGen = look.threeViewGen
-    const canReRollStyling = stylingGen !== undefined && stylingGen.disabledHint === undefined
-    const canThreeView = threeViewGen !== undefined
-    const showThreeViewDelete =
-      viewingThreeView && hasThreeView && look.onThreeViewDelete !== undefined
-    const showStylingDelete =
-      !viewingThreeView && look.imageUrl !== undefined && onDeleteLook !== undefined
-    const inpaintButton = lookImageUrl && renderInpaint(viewingThreeView ? 'three_view' : 'reference')
-    if (!inpaintButton && !showThreeViewDelete && !showStylingDelete && !canReRollStyling && !canThreeView) {
-      return undefined
-    }
+    if (!lookActive || !lookImageUrl) return undefined
+    const inpaintButton = renderInpaint(lookRole)
+    if (!inpaintButton && !onDeleteLook) return undefined
     return (
       <div className="nodrag absolute right-2 bottom-2 z-10 flex items-center gap-1 opacity-0 transition-opacity focus-within:opacity-100 group-hover:opacity-100">
         {inpaintButton}
-        {showThreeViewDelete && (
+        {onDeleteLook && (
           <ImageOverlayButton
-            label={t('entity.cardGrid.deleteThreeView')}
-            data-testid={`delete-three-view-${item.id}`}
-            onClick={look.onThreeViewDelete}
+            label={t(viewingThreeView ? 'entity.cardGrid.deleteThreeView' : 'entity.cardGrid.deleteStyling')}
+            data-testid={`${viewingThreeView ? 'delete-three-view' : 'delete-styling'}-${item.id}`}
+            {...imageActionState}
+            onClick={deleteLookImage}
           >
             <Trash2 />
           </ImageOverlayButton>
-        )}
-        {showStylingDelete && (
-          <ImageOverlayButton
-            label={t('entity.cardGrid.deleteStyling')}
-            data-testid={`delete-styling-${item.id}`}
-            onClick={() => onDeleteLook?.(item)}
-          >
-            <Trash2 />
-          </ImageOverlayButton>
-        )}
-        {viewingThreeView ? (
-          canThreeView && (
-            <ImageOverlayButton
-              label={t(
-                hasThreeView
-                  ? 'entity.cardGrid.rerollThreeView'
-                  : 'entity.cardGrid.generateThreeView',
-              )}
-              data-testid={`gen-three-view-${item.id}`}
-              onClick={hasThreeView ? () => setThreeViewConfirm(true) : threeViewGen.onGenerate}
-            >
-              {hasThreeView ? <RefreshCw /> : <UsersThree />}
-            </ImageOverlayButton>
-          )
-        ) : (
-          <>
-            {canReRollStyling && (
-              <ImageOverlayButton
-                label={t('entity.cardGrid.rerollStyling')}
-                data-testid={`regen-styling-${item.id}`}
-                onClick={() => stylingGen.onGenerate()}
-              >
-                <RefreshCw />
-              </ImageOverlayButton>
-            )}
-            {!hasThreeView && canThreeView && (
-              <ImageOverlayButton
-                label={t('entity.cardGrid.generateThreeView')}
-                data-testid={`gen-three-view-${item.id}`}
-                onClick={threeViewGen.onGenerate}
-              >
-                <UsersThree />
-              </ImageOverlayButton>
-            )}
-          </>
         )}
       </div>
     )
@@ -580,7 +501,6 @@ export function EntityCard({
   )
   const mainHoverActionButtons = (() => {
     if (lookActive || item.imageUrl === undefined) return undefined
-    if (genRunning || uploadRunning) return undefined
     const mainGen = item.gen
     const canReRoll = mainGen !== undefined && mainGen.disabledHint === undefined
     const inpaintButton = renderInpaint('main')
@@ -592,6 +512,7 @@ export function EntityCard({
           <ImageOverlayButton
             label={t('entity.cardGrid.deleteMainImage', { label: mainImageLabel })}
             data-testid={`delete-image-${item.id}`}
+            {...imageActionState}
             onClick={() => onDeleteImage(item)}
           >
             <Trash2 />
@@ -601,6 +522,7 @@ export function EntityCard({
           <ImageOverlayButton
             label={t('entity.cardGrid.rerollMainImage', { label: mainImageLabel })}
             data-testid={`regen-image-${item.id}`}
+            {...imageActionState}
             onClick={() => mainGen!.onGenerate()}
           >
             <RefreshCw />
@@ -630,7 +552,7 @@ export function EntityCard({
   const renderMediaOverlay = (hasActiveImage: boolean) => (
     <>
       <ImageGenerationOverlay
-        busy={genRunning || uploadRunning}
+        busy={busy}
         status={mediaStatus}
         statusTestId="media-job-status"
       />
@@ -745,7 +667,7 @@ export function EntityCard({
                 renderOverlay={renderMediaOverlay}
                 topView={item.topView ?? (item.multiView?.onGenerate ? { onGenerate: item.multiView.onGenerate } : {})}
                 multiView={item.multiView ?? {}}
-                busy={genRunning || uploadRunning}
+                busyTitle={busyTitle}
                 mainActions={mainHoverActionButtons}
                 renderInpaint={renderInpaint}
                 {...(previewEdit && { previewEdit })}
@@ -760,20 +682,15 @@ export function EntityCard({
             ) : (
               <EntityImageHistory history={item.imageHistory?.[historySlot]} slot={historySlot} alt={lookActive ? lookImageAlt : item.name}>
                 {lookActive ? (
-                  lookView === 'threeView' || lookImageUrl !== undefined ? (
-                    /* 与分镜卡片同一 ImageArea:hover 出现预览钮,FLIP 全屏 lightbox;
-                       配对切换 pill 常驻(badge 槽),三视图未生成时显示占位。 */
+                  lookImageUrl !== undefined ? (
                     <ImageArea
-                      imageUrl={lookImageUrl ?? null}
+                      imageUrl={lookImageUrl}
                       alt={lookImageAlt}
                       className={imageClassName}
-                      {...(lookView === 'threeView'
-                        ? { placeholder: t('entity.cardGrid.threeViewEmpty') }
-                        : {})}
                       {...(item.previewImages !== undefined
                         ? { previewImages: item.previewImages }
                         : {})}
-                      {...(previewEdit && { previewEdit: { ...previewEdit, activeRole: lookView === 'threeView' ? 'three_view' : 'reference' } })}
+                      {...(previewEdit && { previewEdit: { ...previewEdit, activeRole: lookRole } })}
                       {...(item.collectionTitle !== undefined ? { collectionTitle: item.collectionTitle } : {})}
                       {...(lookViewSwitcher !== undefined ? { badge: lookViewSwitcher } : {})}
                       {...(lookHoverActions !== undefined ? { actions: lookHoverActions } : {})}
@@ -786,7 +703,9 @@ export function EntityCard({
                     >
                       {lookViewSwitcher}
                       <Shirt className="size-10 text-white/50" />
-                      <span className="text-xs text-white/70">{t('entity.cardGrid.noStylingImage')}</span>
+                      <span className="text-xs text-white/70">
+                        {t(viewingThreeView ? 'entity.cardGrid.threeViewEmpty' : 'entity.cardGrid.noStylingImage')}
+                      </span>
                     </div>
                   )
                 ) : item.imageUrl !== undefined ? (
@@ -889,11 +808,11 @@ export function EntityCard({
           {lookActive ? (
             <div className="flex w-full gap-2">
               <GenButton
-                gen={item.look?.gen}
-                label={t('entity.cardGrid.generateImage')}
+                gen={lookGen && { ...lookGen, onGenerate: hasThreeView ? () => setThreeViewConfirm(true) : generateThreeView }}
+                label={t(hasThreeView ? 'entity.cardGrid.rerollThreeView' : 'entity.cardGrid.generateThreeView')}
                 className="flex-1"
                 testId={`gen-look-${item.id}`}
-                {...(uploadRunning ? { busyTitle: t('entity.cardGrid.uploadRunningGenBlocked') } : {})}
+                busyTitle={genBusyTitle}
               />
               <DropdownMenu>
                 <DropdownMenuTrigger
@@ -903,7 +822,7 @@ export function EntityCard({
                 </DropdownMenuTrigger>
                 <DropdownMenuContent align="end" className="w-max">
                   <DropdownMenuItem
-                    aria-label={t('entity.cardGrid.uploadStylingNamed', { name: item.name })}
+                    aria-label={t('entity.cardGrid.uploadThreeViewNamed', { name: item.name })}
                     disabled={genRunning || uploading === 'look'}
                     {...(genRunning ? { title: t('entity.cardGrid.genRunningUploadBlocked') } : {})}
                     onClick={() => lookInputRef.current?.click()}
@@ -911,11 +830,12 @@ export function EntityCard({
                     {uploading === 'look' ? <Loader2 className="animate-spin" /> : <ImageUp />}
                     {uploading === 'look' ? t('entity.cardGrid.uploading') : t('entity.cardGrid.upload')}
                   </DropdownMenuItem>
-                  {item.look?.imageUrl !== undefined && onDeleteLook !== undefined && (
+                  {lookImageUrl !== undefined && onDeleteLook !== undefined && (
                     <DropdownMenuItem
-                      aria-label={t('entity.cardGrid.deleteStylingNamed', { name: item.name })}
+                      aria-label={t(viewingThreeView ? 'entity.cardGrid.deleteThreeViewNamed' : 'entity.cardGrid.deleteStylingNamed', { name: item.name })}
                       className="hover:text-destructive! hover:[&_svg]:text-destructive!"
-                      onClick={() => onDeleteLook(item)}
+                      disabled={busy}
+                      onClick={deleteLookImage}
                     >
                       <Trash2 />
                       {t('common.delete')}
@@ -958,7 +878,7 @@ export function EntityCard({
                   label={t('entity.cardGrid.generateImage')}
                   className="w-full"
                   testId={`gen-image-${item.id}`}
-                  {...(uploadRunning ? { busyTitle: t('entity.cardGrid.uploadRunningGenBlocked') } : {})}
+                  busyTitle={genBusyTitle}
                 />
               )}
             </div>
@@ -1038,9 +958,10 @@ export function EntityCard({
             <AlertDialogCancel>{t('common.cancel')}</AlertDialogCancel>
             <AlertDialogAction
               data-testid={`confirm-three-view-${item.id}`}
+              disabled={busy}
               onClick={() => {
                 setThreeViewConfirm(false)
-                item.look?.threeViewGen?.onGenerate()
+                generateThreeView()
               }}
             >
               {t('entity.cardGrid.confirmReroll')}

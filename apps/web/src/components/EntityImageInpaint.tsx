@@ -76,7 +76,7 @@ function readTarget(store: EntityStore, entity: ResourceImageBinding['entity'], 
 
 const ENTITY_REFRESH_KIND = { character: 'characters', set: 'sets', prop: 'props' } as const
 
-export function useEntityImageInpaint(entityId: string, config: EntityCardInpaintConfig | undefined) {
+export function useEntityImageInpaint(entityId: string, config: EntityCardInpaintConfig | undefined, busyTitle?: string) {
   const runtime = useContext(AppRuntimeContext)
   const { t } = useTranslation()
   const [target, setTarget] = useState<InpaintTarget | null>(null)
@@ -93,8 +93,9 @@ export function useEntityImageInpaint(entityId: string, config: EntityCardInpain
     return (
       <ImageOverlayButton
         label={t('production.nodes.inpaint')}
-        title={supported ? t('production.nodes.inpaint') : t('production.nodes.inpaintUnsupported')}
-        disabled={!supported}
+        title={busyTitle ?? t(supported ? 'production.nodes.inpaint' : 'production.nodes.inpaintUnsupported')}
+        tooltip={busyTitle}
+        disabled={!supported || busyTitle !== undefined}
         onClick={(event) => {
           event.stopPropagation()
           setTarget(source)

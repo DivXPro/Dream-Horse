@@ -28,7 +28,6 @@ import { avatarPrompt } from './entityPrompts.js'
 import { useAppRuntime } from '../runtime.js'
 import { useImageGenJobs } from '../imagegen/useImageGenJobs.js'
 import { characterImageSlots, propImageSlots, setImageSlots, useEntityImageHistory } from '../imagegen/useEntityImageHistory.js'
-import { isThreeViewImageBinding } from '../imagegen/api.js'
 import { characterLookAssetId, saveCharacterStylingNote, updateCharacterLook } from '../entities/character-look.js'
 import { useSetImageUpload } from '../entities/useSetImageUpload.js'
 
@@ -149,17 +148,8 @@ export function EntityCardById(props: EntityCardByIdProps) {
     })
   }
 
-  const generateStyling = async (target: Character) => {
-    if (imageGen === undefined || target.avatarAssetId === undefined) return
-    await imageGenJobs.createLookJob(
-      { characterId: target.id, kind: 'styling' },
-      () => entityStore.waitForImageEntityWrites?.('character', target.id),
-    )
-  }
-
   const generateThreeView = async (target: Character) => {
-    const referenceAssetId = characterLookAssetId(target, 'reference')
-    if (imageGen === undefined || referenceAssetId === undefined) return
+    if (imageGen === undefined || entityStore.getCharacter(target.id)?.avatarAssetId === undefined) return
     await imageGenJobs.createLookJob(
       { characterId: target.id, kind: 'three_view' },
       () => entityStore.waitForImageEntityWrites?.('character', target.id),
@@ -224,16 +214,17 @@ export function EntityCardById(props: EntityCardByIdProps) {
       const threeViewAssetId = characterLookAssetId(character, 'three_view')
       const previewImages = [
         ...(character.avatarAssetId !== undefined
-          ? [{ url: assetStore.url(character.avatarAssetId), alt: character.name }]
+          ? [{ url: assetStore.url(character.avatarAssetId), alt: character.name, role: 'frontal' as const }]
           : []),
         ...(referenceAssetId !== undefined
-          ? [{ url: assetStore.url(referenceAssetId), alt: t('script.mentionCard.stylingAlt', { name: character.name }) }]
+          ? [{ url: assetStore.url(referenceAssetId), alt: t('script.mentionCard.stylingAlt', { name: character.name }), role: 'reference' as const }]
           : []),
         ...(threeViewAssetId !== undefined
           ? [
               {
                 url: assetStore.url(threeViewAssetId),
                 alt: t('script.mentionCard.threeViewAlt', { name: character.name }),
+                role: 'three_view' as const,
               },
             ]
           : []),
@@ -259,37 +250,16 @@ export function EntityCardById(props: EntityCardByIdProps) {
           ...(threeViewAssetId !== undefined
             ? { threeViewImageUrl: assetStore.url(threeViewAssetId) }
             : {}),
-          // 定妆照链:需要先形象图作为参考图。
           ...(imageGen !== undefined
             ? {
                 gen: {
                   state: stateForRef(characterLookJobRefId(character.id)),
-                  onGenerate: () => void generateStyling(character).catch(() => {}),
-                  onRetry: () => {
-                    const failedJob = stateForRef(characterLookJobRefId(character.id)).failedJob
-                    if (isThreeViewImageBinding(failedJob?.request.binding)) {
-                      void generateThreeView(character).catch(() => {})
-                    } else {
-                      void generateStyling(character).catch(() => {})
-                    }
-                  },
+                  onGenerate: () => void generateThreeView(character).catch(() => {}),
                   ...(character.avatarAssetId === undefined
                     ? { disabledHint: t('script.mentionCard.needAvatarFirst') }
                     : {}),
                 },
               }
-            : {}),
-          // 三视图追加生成:已有定妆照后以它为参考图派生。
-          ...(imageGen !== undefined && referenceAssetId !== undefined
-            ? {
-                threeViewGen: {
-                  state: stateForRef(characterLookJobRefId(character.id)),
-                  onGenerate: () => void generateThreeView(character).catch(() => {}),
-                },
-              }
-            : {}),
-          ...(threeViewAssetId !== undefined
-            ? { onThreeViewDelete: () => deleteThreeView(character.id) }
             : {}),
         },
         ...(character.avatarAssetId !== undefined
@@ -450,15 +420,14 @@ export function EntityCardById(props: EntityCardByIdProps) {
     const current = entityStore.getCharacter(id as CharacterId)
     if (!current) return
     entityStore.upsertCharacter(updateCharacterLook(current, {
-      asset: { assetId, role: 'reference' },
-      removeAssetRoles: ['three_view'],
+      asset: { assetId, role: 'three_view' },
     }))
   }
 
-  const deleteLook = () => {
+  const deleteLook = (_item: EntityCardItem, role: 'reference' | 'three_view') => {
     const current = entityStore.getCharacter(id as CharacterId)
     if (!current) return
-    entityStore.upsertCharacter(updateCharacterLook(current, { removeAssetRoles: ['reference', 'three_view'] }))
+    entityStore.upsertCharacter(updateCharacterLook(current, { removeAssetRoles: [role] }))
   }
 
   const deleteMainImage = () => {
@@ -477,12 +446,6 @@ export function EntityCardById(props: EntityCardByIdProps) {
     const next = { ...current }
     delete next.avatarAssetId
     entityStore.upsertCharacter(next)
-  }
-
-  function deleteThreeView(characterId: CharacterId) {
-    const current = entityStore.getCharacter(characterId)
-    if (!current) return
-    entityStore.upsertCharacter(updateCharacterLook(current, { removeAssetRoles: ['three_view'] }))
   }
 
   return (

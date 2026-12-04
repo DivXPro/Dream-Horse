@@ -1,8 +1,9 @@
 import '@testing-library/jest-dom/vitest'
-import { expect, test } from 'vitest'
-import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
+import { expect, test, vi } from 'vitest'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import type { CharacterId, SetId, PropId } from '@dreamloom/script-core'
 import { EntityCardById, EntityMentionCard } from '../src/components/EntityMentionCard.js'
+import { AppRuntimeContext } from '../src/runtime.js'
 import { createTestRuntime, renderWithRuntime } from './helpers.js'
 
 test('角色 tag 卡片渲染总览同款实体卡(名字/统计),编辑打开抽屉', async () => {
@@ -32,6 +33,30 @@ test('道具 tag 卡片渲染分类徽章;无 imageGen 时隐藏生图按钮', a
   expect(within(card).getByText('未分类')).toBeInTheDocument()
   // createTestRuntime 未配置 imageGen → 显式隐藏(不渲染「即将上线」占位)。
   expect(within(card).queryByRole('button', { name: '生图' })).toBeNull()
+})
+
+test('角色提及卡可以从形象图直接提交三视图任务', async () => {
+  const runtime = createTestRuntime()
+  const character = runtime.entityStore.getCharacter('character_001')!
+  runtime.entityStore.upsertCharacter({ ...character, avatarAssetId: 'asset_avatar' })
+  const submit = vi.fn()
+  const fetchFn: typeof fetch = async (input, init) => {
+    if (init?.method === 'POST') submit(String(input), JSON.parse(String(init.body)))
+    return Response.json({ jobs: [], providers: [], versions: [], defaultProvider: null })
+  }
+  runtime.imageGen = { baseUrl: '/api', dramaId: runtime.dramaId, fetchFn }
+  render(
+    <AppRuntimeContext.Provider value={runtime}>
+      <EntityMentionCard characterId={character.id} name={character.name} close={() => {}} />
+    </AppRuntimeContext.Provider>,
+  )
+  const card = within(await screen.findByTestId(`entity-card-${character.id}`))
+  fireEvent.click(card.getByRole('tab', { name: '服化道' }))
+  fireEvent.click(card.getByRole('button', { name: '生成三视图' }))
+  await waitFor(() => expect(submit).toHaveBeenCalledExactlyOnceWith(
+    `/api/dramas/${runtime.dramaId}/image-gen/character-look-jobs`,
+    { characterId: character.id, kind: 'three_view' },
+  ))
 })
 
 test('布景卡片删除主图时同步清除本地俯视图和多视角', async () => {

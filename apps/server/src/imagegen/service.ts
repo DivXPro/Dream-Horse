@@ -96,6 +96,7 @@ type PersistedRequest = Omit<ImageGenRequest, 'references' | 'mask' | 'reference
   composedPrompt?: string
   /** 完成时由服务端回填的实体图片字段(见 binding.ts);分镜图等无绑定。 */
   binding?: EntityImageBinding
+  threeViewReference?: 'avatar'
 }
 
 /**
@@ -318,18 +319,27 @@ export class ImageGenService implements GenJobAdvancer {
   }
 
   private async assertThreeViewSource(
-    dramaId: string, characterId: string, request: Pick<PersistedRequest, 'mode' | 'referenceAssetIds'>,
+    dramaId: string, characterId: string, request: Pick<PersistedRequest, 'mode' | 'referenceAssetIds' | 'threeViewReference'>,
   ): Promise<void> {
-    await assertFrontCostumeIdle(this.deps.db, dramaId, characterId)
     if (request.mode !== 'image_to_image') return
-    const look = await readDefaultLook(this.deps.db, dramaId, characterId)
-    const front = look?.assets.find((asset) => asset.role === 'reference')
-    if (!front || front.assetId !== request.referenceAssetIds[0]) {
-      throw new ImageGenError('REFERENCE_CHANGED', 'The front costume reference changed. Submit the three-view request again using the current reference.')
+    let referenceId: string | null | undefined
+    if (request.threeViewReference === 'avatar') {
+      const [character] = await this.deps.db.select({ avatarAssetId: characters.avatarAssetId }).from(characters)
+        .where(and(eq(characters.dramaId, dramaId), eq(characters.id, characterId)))
+      referenceId = character?.avatarAssetId
+    } else {
+      await assertFrontCostumeIdle(this.deps.db, dramaId, characterId)
+      const look = await readDefaultLook(this.deps.db, dramaId, characterId)
+      referenceId = look?.assets.find((asset) => asset.role === 'reference')?.assetId
+    }
+    if (!referenceId || referenceId !== request.referenceAssetIds[0]) {
+      throw new ImageGenError('REFERENCE_CHANGED', 'The character reference changed. Submit the three-view request again using the current reference.')
     }
   }
 
-  async createJob(dramaId: string, body: unknown, setImageStyle?: ResolvedArtStyle | null): Promise<JobDto> {
+  async createJob(dramaId: string, body: unknown, {
+    setImageStyle, threeViewReference,
+  }: { setImageStyle?: ResolvedArtStyle | null; threeViewReference?: PersistedRequest['threeViewReference'] } = {}): Promise<JobDto> {
     const b = body as Record<string, unknown>
     if (typeof b !== 'object' || b === null) throw new ImageGenError('INVALID_REQUEST', 'job body must be an object')
     if (typeof b['prompt'] !== 'string' || b['prompt'].length < 1 || b['prompt'].length > 4000) {
@@ -378,7 +388,7 @@ export class ImageGenService implements GenJobAdvancer {
     )) {
       throw new ImageGenError('INVALID_REQUEST', 'An image edit must use binding.expectedAssetId as its first reference')
     }
-    if (isCharacterLookBinding(binding) && binding.lookAssetRole === 'three_view') {
+    if (mode === 'image_to_image' && isCharacterLookBinding(binding) && binding.lookAssetRole === 'three_view' && threeViewReference === undefined) {
       await assertFrontCostumeIdle(this.deps.db, dramaId, binding.entityId)
     }
     if (b['contentLanguage'] !== undefined && !isDramaContentLanguage(b['contentLanguage'])) {
@@ -387,7 +397,6 @@ export class ImageGenService implements GenJobAdvancer {
     const contentLanguage = b['contentLanguage'] as DramaContentLanguage | undefined
     let rawPrompt = b['prompt'] as string
     // Avatar and card flows share one server-side prompt source: appearance only.
-    // The styling note belongs to the front costume reference and three-view sheet.
     if (
       targetAssetType === 'character_avatar' &&
       mode !== 'edit' &&
@@ -523,6 +532,7 @@ export class ImageGenService implements GenJobAdvancer {
       ...(contentLanguage ? { contentLanguage } : {}),
       ...(composedPrompt !== undefined ? { composedPrompt } : {}),
       ...(binding ? { binding } : {}),
+      ...(threeViewReference ? { threeViewReference } : {}),
     }
 
     const enqueue = async () => {
@@ -726,7 +736,7 @@ export class ImageGenService implements GenJobAdvancer {
       const binding = parseEntityImageBinding(persisted.binding)
       if (isCharacterLookBinding(binding) && binding.lookAssetRole === 'three_view') {
         threeViewCharacterId = binding.entityId
-        await assertFrontCostumeIdle(this.deps.db, row.dramaId, threeViewCharacterId)
+        await this.assertThreeViewSource(row.dramaId, threeViewCharacterId, persisted)
       }
       request = await this.restoreRequest(row.dramaId, persisted)
     } catch (err) {
@@ -1021,10 +1031,14 @@ export class ImageGenService implements GenJobAdvancer {
       const firstAsset = assetIds[0]
       const applyResultBinding = async () => {
         if (binding && firstAsset && this.applyBinding) {
-          const usesFront = isCharacterLookBinding(binding) && binding.lookAssetRole === 'three_view' && persisted.mode === 'image_to_image'
+          const threeViewReferenceId = isCharacterLookBinding(binding) && binding.lookAssetRole === 'three_view' && persisted.mode === 'image_to_image'
+            ? persisted.referenceAssetIds[0]
+            : undefined
           await this.applyBinding(row.dramaId, binding, firstAsset, 'generation', {
             alternatives: assetIds.slice(1),
-            ...(usesFront && persisted.referenceAssetIds[0] ? { expectedFrontAssetId: persisted.referenceAssetIds[0] } : {}),
+            ...(threeViewReferenceId ? { expectedLookReference: {
+              source: persisted.threeViewReference ?? 'reference', assetId: threeViewReferenceId,
+            } } : {}),
           })
         }
       }

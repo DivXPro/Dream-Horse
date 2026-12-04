@@ -166,6 +166,62 @@ describe('EntityCardGrid 生图/上传互斥', () => {
     expect(onUpload).not.toHaveBeenCalled()
   })
 
+  test.each([
+    ['角色', 'character_1', 'gradient'],
+    ['道具', 'prop_1', 'icon'],
+  ] as const)('%s主图生图时保留悬浮重抽，结束后可点击', (_kind, id, placeholderVariant) => {
+    const onGenerate = vi.fn()
+    const item = makeItem({
+      id,
+      placeholderVariant,
+      imageUrl: '/main.png',
+      gen: { state: RUNNING, onGenerate },
+    })
+    const renderGrid = (card: EntityCardItem) => (
+      <EntityCardGrid items={[card]} onEdit={() => {}} onUpload={() => {}} />
+    )
+    const { rerender } = render(renderGrid(item))
+    const hoverReroll = screen.getByTestId(`regen-image-${id}`)
+    expect(hoverReroll.closest('.group-hover\\:opacity-100')).toBeInTheDocument()
+    expect(hoverReroll).toBeDisabled()
+    fireEvent.click(hoverReroll)
+    expect(onGenerate).not.toHaveBeenCalled()
+
+    rerender(renderGrid({ ...item, gen: { state: IDLE, onGenerate } }))
+    expect(hoverReroll).toBeEnabled()
+    fireEvent.click(hoverReroll)
+    expect(onGenerate).toHaveBeenCalledOnce()
+  })
+
+  test('服化道生图时保留悬浮删除并允许预览已有三视图', () => {
+    const onDeleteLook = vi.fn()
+    render(
+      <EntityCardGrid
+        items={[makeItem({
+          look: {
+            threeViewImageUrl: '/three-view.png',
+            gen: { state: RUNNING, onGenerate: () => {} },
+          },
+        })]}
+        onEdit={() => {}}
+        onUpload={() => {}}
+        onUploadLook={() => {}}
+        onDeleteLook={onDeleteLook}
+      />,
+    )
+    fireEvent.click(screen.getByRole('tab', { name: '服化道' }))
+    const deleteImage = screen.getByTestId('delete-three-view-character_1')
+    expect(deleteImage.closest('.group-hover\\:opacity-100')).toBeInTheDocument()
+    expect(deleteImage).toBeDisabled()
+    fireEvent.click(deleteImage)
+    expect(onDeleteLook).not.toHaveBeenCalled()
+
+    const preview = screen.getByRole('button', { name: '预览图片' })
+    expect(preview).toBeEnabled()
+    fireEvent.click(preview)
+    expect(screen.getByRole('dialog', { name: '老周三视图预览' })).toBeInTheDocument()
+  })
+
   test('服化道链运行同样阻塞形象 tab 的上传(卡级互斥)', () => {
     render(
       <EntityCardGrid

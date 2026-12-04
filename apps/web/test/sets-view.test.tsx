@@ -641,7 +641,7 @@ test('图片生成不可用时布景主图操作仍使用堪景图文案', async
   expect(within(card).queryByRole('button', { name: '删除形象图' })).toBeNull()
 })
 
-test('布景生成任务运行中隐藏多视角生成重抽和删除并保留 busy 遮罩', async () => {
+test('布景生成时保留三种视图的悬浮操作并禁用图像修改', async () => {
   const runningJob = {
     id: 'job_running',
     dramaId: 'dreamloom',
@@ -661,7 +661,8 @@ test('布景生成任务运行中隐藏多视角生成重抽和删除并保留 b
     createdAt: 1,
     updatedAt: 1,
   }
-  const { runtime } = renderSetsWithImageGen(makeImageGenFetch([], [runningJob]))
+  const posted: unknown[] = []
+  const { runtime } = renderSetsWithImageGen(makeImageGenFetch(posted, [runningJob]))
   await screen.findByText('旧货码头')
   const set = runtime.entityStore.getSet('set_001')!
   act(() => {
@@ -674,9 +675,25 @@ test('布景生成任务运行中隐藏多视角生成重抽和删除并保留 b
   })
   const card = screen.getByTestId('entity-card-set_001')
   await waitFor(() => expect(within(card).getByTestId('media-busy')).toHaveAttribute('data-busy', 'true'))
-  expect(within(card).queryByRole('button', { name: '生成多视角' })).toBeNull()
-  expect(within(card).queryByRole('button', { name: '重抽多视角' })).toBeNull()
-  expect(within(card).queryByRole('button', { name: '删除多视角' })).toBeNull()
+  for (const [view, actions] of [
+    ['堪景图', ['regen-image-set_001', 'delete-image-set_001']],
+    ['俯视图', ['gen-top-view-set_001', 'delete-top-view-set_001', 'upload-top-view-set_001']],
+    ['多视角', ['gen-multi-view-set_001', 'delete-multi-view-set_001', 'upload-multi-view-set_001']],
+  ] as const) {
+    fireEvent.click(within(card).getByRole('tab', { name: view }))
+    for (const action of actions) {
+      const button = within(card).getByTestId(action)
+      expect(button.closest('.group-hover\\:opacity-100')).toBeInTheDocument()
+      expect(button).toBeDisabled()
+      fireEvent.click(button)
+    }
+  }
+  expect(posted).toHaveLength(0)
+  expect(runtime.entityStore.getSet('set_001')).toMatchObject({
+    imageAssetId: 'asset_main',
+    topViewAssetId: 'asset_top',
+    multiViewAssetId: 'asset_multi',
+  })
 })
 
 test('总览展示布景卡片与统计徽章，新建布景保存后才出现在列表', async () => {

@@ -9,15 +9,18 @@ import {
   shotPromptText,
 } from './references.js'
 
-const character = (id: string, name: string, assets: { avatar?: string; styling?: string } = {}): Character => ({
+const character = (id: string, name: string, assets: { avatar?: string; styling?: string; threeView?: string } = {}): Character => ({
   id: id as CharacterId,
   name,
   color: 'slate',
   ...(assets.avatar ? { avatarAssetId: assets.avatar } : {}),
-  ...(assets.styling ? {
+  ...(assets.styling || assets.threeView ? {
     look: {
       id: `look_default_${id}`, name: '默认造型', isDefault: true,
-      assets: [{ assetId: assets.styling, role: 'reference' as const, sortOrder: 0 }],
+      assets: [
+        ...(assets.styling ? [{ assetId: assets.styling, role: 'reference' as const, sortOrder: 0 }] : []),
+        ...(assets.threeView ? [{ assetId: assets.threeView, role: 'three_view' as const, sortOrder: 1 }] : []),
+      ],
     },
   } : {}),
   createdAt: 1,
@@ -121,6 +124,18 @@ describe('collectStoryboardReferences', () => {
 })
 
 describe('collectProductionShotReferences', () => {
+  test('prefers the three-view over a legacy styling photo and keeps the single-character instruction', () => {
+    const cast = character('char_1', '老周', { avatar: 'avatar', styling: 'front', threeView: 'three' })
+    const dictionary = createMemoryEntityDictionary({ characters: { char_1: cast } })
+    const references = collectProductionShotReferences({
+      sets: [], mentions: [{ characterId: cast.id, index: 0 }], dictionary, maxReferences: 2,
+    })
+    expect(references.ids).toEqual(['avatar', 'three'])
+    expect(references.labels).toEqual(['角色「老周」形象图', '角色「老周」三视图'])
+    expect(references.note).toContain('每个角色在镜头画面中只出现一次')
+    expect(collectRollReferences({ references: { sets: [], characters: [cast], props: [] } }).ids).toEqual(['avatar', 'three'])
+  })
+
   test('uses the screenplay language for production storyboard references', () => {
     const dictionary = createMemoryEntityDictionary({
       props: { prop_1: { ...prop('prop_1', 'Compass'), imageAssetId: 'asset_prop' } },

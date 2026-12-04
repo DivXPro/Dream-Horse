@@ -130,7 +130,7 @@ export {
   isDramaContentLanguage,
   isDramaPrimaryLanguage,
 } from './language.js'
-export { collectStoryboardReferences, STORYBOARD_PROMPT_TEXT } from './storyboard-references.js'
+export { collectStoryboardReferences, preferredCharacterCostume, STORYBOARD_PROMPT_TEXT } from './storyboard-references.js'
 export type { DramaContentLanguage, DramaPrimaryLanguage } from './language.js'
 export {
   characterLookImageCommand,

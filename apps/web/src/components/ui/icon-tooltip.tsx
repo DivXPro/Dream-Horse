@@ -52,6 +52,7 @@ function ImageOverlayButton({
         tone === 'confirm'
           ? 'border-black/30! bg-white/95! text-neutral-950! hover:bg-white!'
           : 'border-0 bg-neutral-950/70! text-white! hover:bg-neutral-950/85!',
+        props.disabled && props.title && 'disabled:pointer-events-auto disabled:cursor-not-allowed',
         className,
       )}
     />

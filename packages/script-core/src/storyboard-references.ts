@@ -1,5 +1,5 @@
 import { composePromptLanguage, type DramaContentLanguage } from './language.js'
-import type { Character, Set } from './schema.js'
+import type { Character, CharacterLookAsset, Set } from './schema.js'
 
 export const STORYBOARD_PROMPT_TEXT = {
   'zh-CN': {
@@ -12,6 +12,7 @@ export const STORYBOARD_PROMPT_TEXT = {
     threeView: (name: string) => `角色「${name}」三视图`,
     prop: (name: string) => `道具「${name}」设定图`,
     multiViewNote: '布景多视角图仅作空间参考；输出一个单一镜头画面，不要生成多宫格或多视角拼图。',
+    threeViewNote: '角色三视图仅用于还原同一角色的造型。每个角色在镜头画面中只出现一次，使用符合机位的视角。',
   },
   en: {
     set: (name: string) => `Set scouting image for "${name}"`,
@@ -23,6 +24,7 @@ export const STORYBOARD_PROMPT_TEXT = {
     threeView: (name: string) => `Three-view character sheet for "${name}"`,
     prop: (name: string) => `Prop concept image for "${name}"`,
     multiViewNote: 'Use the set multi-view image only as a spatial reference. Output one single-shot frame, not a grid or multi-view collage.',
+    threeViewNote: 'Use the three-view sheet as a costume reference for one character. Show that character once, from the angle appropriate to the shot.',
   },
   ja: {
     set: (name: string) => `セット「${name}」のロケハン画像`,
@@ -34,6 +36,7 @@ export const STORYBOARD_PROMPT_TEXT = {
     threeView: (name: string) => `人物「${name}」の三面図`,
     prop: (name: string) => `小道具「${name}」の設定画`,
     multiViewNote: 'セットの多視点画像は空間参考のみに使用し、単一カットの1画面を出力する。グリッドや多視点コラージュは生成しない。',
+    threeViewNote: '三面図は同じ人物の衣装を参照するために使う。各人物はカメラ位置に合った角度で一人分だけ描く。',
   },
   ru: {
     set: (name: string) => `Референс декорации «${name}»`,
@@ -45,6 +48,7 @@ export const STORYBOARD_PROMPT_TEXT = {
     threeView: (name: string) => `Персонаж «${name}» в трёх ракурсах`,
     prop: (name: string) => `Концепт реквизита «${name}»`,
     multiViewNote: 'Используйте многоракурсное изображение декорации только как пространственный референс. Создайте один кадр, а не сетку или коллаж из нескольких ракурсов.',
+    threeViewNote: 'Используйте три ракурса как референс образа одного персонажа. Покажите его в кадре один раз с ракурса, соответствующего камере.',
   },
   ko: {
     set: (name: string) => `세트 “${name}” 촬영 공간 참고 이미지`,
@@ -56,8 +60,13 @@ export const STORYBOARD_PROMPT_TEXT = {
     threeView: (name: string) => `인물 “${name}” 3면 도면`,
     prop: (name: string) => `소품 “${name}” 설정 이미지`,
     multiViewNote: '세트 다시점 이미지는 공간 참고로만 사용하고 하나의 단일 샷 화면을 출력한다. 그리드나 다시점 콜라주는 생성하지 않는다.',
+    threeViewNote: '삼면도는 한 인물의 스타일링을 참고하는 데 사용한다. 각 인물은 카메라 위치에 맞는 각도로 한 번만 등장한다.',
   },
 } as const
+
+export function preferredCharacterCostume(assets: readonly CharacterLookAsset[] | undefined): CharacterLookAsset | undefined {
+  return assets?.find(({ role }) => role === 'three_view') ?? assets?.find(({ role }) => role === 'reference')
+}
 
 export function collectStoryboardReferences(
   set: Set | null | undefined,
@@ -76,6 +85,7 @@ export function collectStoryboardReferences(
   }
 
   let includesMultiView = false
+  let includesThreeView = false
   if (set) {
     add(set.imageAssetId, text.set(set.name))
     includesMultiView = add(set.multiViewAssetId, text.multiView(set.name))
@@ -83,8 +93,13 @@ export function collectStoryboardReferences(
   }
   for (const character of characters) {
     add(character.avatarAssetId, text.avatar(character.name))
-    const styling = character.look?.assets.find((asset) => asset.role === 'reference')
-    add(styling?.assetId, text.styling(character.name))
+    const costume = preferredCharacterCostume(character.look?.assets)
+    if (costume?.role === 'three_view') {
+      if (add(costume.assetId, text.threeView(character.name))) includesThreeView = true
+    } else {
+      add(costume?.assetId, text.styling(character.name))
+    }
   }
-  return { ids, labels, ...(includesMultiView ? { note: text.multiViewNote } : {}) }
+  const note = [includesMultiView && text.multiViewNote, includesThreeView && text.threeViewNote].filter(Boolean).join(' ')
+  return { ids, labels, ...(note ? { note } : {}) }
 }
