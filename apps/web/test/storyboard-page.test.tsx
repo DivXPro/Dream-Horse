@@ -157,6 +157,7 @@ test('the canvas deep link supports image inpainting and zoom in the same shot',
   const original = seedShot(runtime, {
     sceneId: 'scene_002', order: 0, assetId: 'asset_original', description: '开场',
   })
+  seedShot(runtime, { sceneId: 'scene_002', order: 1, assetId: 'asset_neighbor', description: '邻镜' })
   const submit = vi.fn<(request: Record<string, unknown>) => void>()
   runtime.imageGen = {
     baseUrl: '/api',
@@ -205,9 +206,13 @@ test('the canvas deep link supports image inpainting and zoom in the same shot',
   expect(editor).toBeInTheDocument()
   const reference = new File(['light'], '傍晚光线.jpg', { type: 'image/jpeg' })
   fireEvent.click(within(editor).getByRole('button', { name: '添加参考图' }))
+  fireEvent.click(await screen.findByRole('menuitem', { name: '直接上传附件' }))
+  fireEvent.change(within(editor).getByLabelText('选择本地图片', { selector: 'input' }), { target: { files: [reference] } })
+  expect(await within(editor).findByRole('img', { name: reference.name })).toBeInTheDocument()
+  fireEvent.click(within(editor).getByRole('button', { name: '添加参考图' }))
+  fireEvent.click(await screen.findByRole('menuitem', { name: '选择资源' }))
   const picker = within(await screen.findByRole('dialog', { name: '添加参考图' }))
-  fireEvent.click(picker.getByRole('button', { name: '本地上传' }))
-  fireEvent.change(picker.getByLabelText('选择本地图片', { selector: 'input' }), { target: { files: [reference] } })
+  fireEvent.click(picker.getByRole('button', { name: '镜头 2' }))
   fireEvent.click(picker.getByRole('button', { name: '添加 1 张' }))
   fireEvent.change(prompt, { target: { value: '  换成傍晚的光线  ' } })
   fireEvent.click(apply)
@@ -217,7 +222,7 @@ test('the canvas deep link supports image inpainting and zoom in the same shot',
   }))
   expect(editor).not.toBeInTheDocument()
   expect(submit).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
-    mode: 'edit', prompt: '换成傍晚的光线', referenceAssetIds: ['asset_original', 'asset_lighting'],
+    mode: 'edit', prompt: '换成傍晚的光线', referenceAssetIds: ['asset_original', 'asset_lighting', 'asset_neighbor'],
     targetAssetType: 'storyboard_shot', refId: original.id,
     binding: { entity: 'shot', entityId: original.id, sceneId: 'scene_002', expectedAssetId: 'asset_original' },
   }))

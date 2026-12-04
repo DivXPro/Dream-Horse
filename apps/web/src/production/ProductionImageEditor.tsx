@@ -47,7 +47,6 @@ import {
   TextT,
   Trash as Trash2,
   Triangle,
-  UploadSimple,
   X,
 } from '@phosphor-icons/react'
 import {
@@ -73,14 +72,15 @@ import type {
   ProductionImageNodeId,
 } from '@dreamloom/script-core'
 import { toast } from 'sonner'
+import { ImageSourceMenu } from '@/components/ImageSourceMenu'
 import { Button } from '@/components/ui/button'
+import { Dialog, DialogClose, DialogContent, DialogTitle } from '@/components/ui/dialog'
 import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
-import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import { useTranslation } from '@/i18n'
 import { cn } from '@/lib/utils'
 import { CanvasZoomControl } from './CanvasZoomControl.js'
@@ -362,7 +362,7 @@ export function ProductionImageEditor({
   const selectionRectRef = useRef<Konva.Rect>(null)
   const overlayRef = useRef<HTMLDivElement>(null)
   const inlineTextRef = useRef<HTMLTextAreaElement>(null)
-  const uploadInputRef = useRef<HTMLInputElement>(null)
+  const imagePickerTrigger = useRef<HTMLButtonElement>(null)
   const documentRef = useRef<ProductionImageEditorDocument | null>(null)
   const historyRef = useRef<{
     undo: ProductionImageEditorDocument[]
@@ -1531,7 +1531,7 @@ export function ProductionImageEditor({
   useEffect(() => {
     if (source === null) return
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.defaultPrevented || event.isComposing || groupTransformRef.current) return
+      if (event.defaultPrevented || event.isComposing || groupTransformRef.current || imagePickerOpen) return
       const key = event.key.toLowerCase()
       if ((event.metaKey || event.ctrlKey) && !event.altKey && (key === 'z' || key === 'y')) {
         if (isTextEditingTarget(event.target)) return
@@ -1623,6 +1623,7 @@ export function ProductionImageEditor({
     deleteVectorAnchor,
     fitToCanvas,
     finishVectorDraft,
+    imagePickerOpen,
     removeLayers,
     restoreHistory,
     selectedVectorAnchorIndex,
@@ -2874,43 +2875,32 @@ export function ProductionImageEditor({
                   >
                     <TextT className="size-4" />
                   </Button>
-                  <Popover open={imagePickerOpen} onOpenChange={setImagePickerOpen}>
-                    <PopoverTrigger
-                      render={
-                        <Button
-                          type="button"
-                          variant="ghost"
-                          size="icon"
-                          className="size-8 rounded-xl text-muted-foreground hover:bg-muted hover:text-foreground"
-                          aria-label={t('production.editor.addImage')}
-                          title={t('production.editor.addImage')}
-                          data-testid="image-editor-add-image"
-                          disabled={uploadingImage}
-                        />
-                      }
-                    >
-                      <Images className="size-4" />
-                    </PopoverTrigger>
-                    <PopoverContent side="top" align="center" sideOffset={8} className="w-72 p-1.5">
-                      <button
+                  <ImageSourceMenu
+                    side="top"
+                    allowAnyImage
+                    disabled={uploadingImage}
+                    onSelectResources={() => setImagePickerOpen(true)}
+                    onSelectFiles={([file]) => { if (file) void uploadImageLayer(file) }}
+                    trigger={(
+                      <Button
+                        ref={imagePickerTrigger}
                         type="button"
-                        data-testid="image-editor-upload-image"
-                        className="flex w-full items-center gap-2 rounded-md px-2 py-2 text-left text-xs font-medium hover:bg-muted"
-                        onClick={() => {
-                          setImagePickerOpen(false)
-                          window.requestAnimationFrame(() => uploadInputRef.current?.click())
-                        }}
+                        variant="ghost"
+                        size="icon"
+                        className="h-8 w-auto gap-0.5 rounded-xl px-1.5 text-muted-foreground hover:bg-muted hover:text-foreground"
+                        aria-label={t('production.editor.addImage')}
+                        title={t('production.editor.addImage')}
+                        data-testid="image-editor-add-image"
                       >
-                        <span className="flex size-8 items-center justify-center rounded-md border border-border/70 bg-muted/40">
-                          <UploadSimple className="size-4" />
-                        </span>
-                        {t('production.editor.uploadImage')}
-                      </button>
-                      <div className="my-1 border-t border-border/70" />
-                      <div className="px-2 py-1 text-[11px] font-medium text-muted-foreground">
-                        {t('production.editor.projectImages')}
-                      </div>
-                      <div className="max-h-72 overflow-y-auto">
+                        <Images className="size-4" aria-hidden />
+                        <CaretDown className="size-2.5 opacity-60" aria-hidden />
+                      </Button>
+                    )}
+                  />
+                  <Dialog open={imagePickerOpen} onOpenChange={setImagePickerOpen}>
+                    <DialogContent finalFocus={imagePickerTrigger}>
+                      <DialogTitle>{t('production.editor.projectImages')}</DialogTitle>
+                      <div className="max-h-[min(24rem,50dvh)] overflow-y-auto">
                         {imageOptions.map((option) => (
                           <button
                             key={option.assetId}
@@ -2935,20 +2925,9 @@ export function ProductionImageEditor({
                           </p>
                         )}
                       </div>
-                    </PopoverContent>
-                  </Popover>
-                  <input
-                    ref={uploadInputRef}
-                    type="file"
-                    accept="image/*"
-                    className="hidden"
-                    data-testid="image-editor-upload-image-input"
-                    onChange={(event) => {
-                      const file = event.currentTarget.files?.[0]
-                      event.currentTarget.value = ''
-                      if (file) void uploadImageLayer(file)
-                    }}
-                  />
+                      <DialogClose size="sm" className="justify-self-end">{t('common.cancel')}</DialogClose>
+                    </DialogContent>
+                  </Dialog>
                 </div>
               </div>
             </main>

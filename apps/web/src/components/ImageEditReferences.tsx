@@ -1,26 +1,27 @@
 import { useContext, useEffect, useMemo, useRef, useState } from 'react'
-import { ImageSquare, X } from '@phosphor-icons/react'
+import { CaretDown, ImageSquare, X } from '@phosphor-icons/react'
+import { Button } from '@/components/ui/button'
 import { IconTooltipButton } from '@/components/ui/icon-tooltip'
 import { useTranslation } from '@/i18n'
 import { UiError } from '@/i18n/ui-error.js'
 import { listEntityImageVersions } from '../imagegen/api.js'
 import {
-  buildReferenceCatalog, type ImageReferenceTarget, type ReferenceSelection,
+  buildReferenceCatalog, type ImageReferenceTarget, type ReferenceImage,
 } from '../imagegen/reference-catalog.js'
 import { loadRecentImageEditReferences } from '../imagegen/recent-edit-references.js'
 import { loadMediaLibrary } from '../media-library/api.js'
 import { AppRuntimeContext, type AppRuntime } from '../runtime.js'
 import { ImageReferencePicker } from './ImageReferencePicker.js'
+import { ImageSourceMenu } from './ImageSourceMenu.js'
 
-export function ImageAssetPicker({ runtime, target, references, limit, contextLabel, mode, confirming, onConfirm, onClose }: {
+export function ImageAssetPicker({ runtime, target, references, limit, contextLabel, mode, onConfirm, onClose }: {
   runtime: AppRuntime
   target: ImageReferenceTarget
-  references: readonly ReferenceSelection[]
+  references: readonly ReferenceImage[]
   limit: number
   contextLabel?: string
   mode?: 'sketch'
-  confirming?: boolean
-  onConfirm(items: ReferenceSelection[]): void
+  onConfirm(items: ReferenceImage[]): void
   onClose(): void
 }) {
   const { t } = useTranslation()
@@ -84,13 +85,18 @@ export function ImageAssetPicker({ runtime, target, references, limit, contextLa
       references={references}
       limit={limit}
       {...(mode ? { mode } : {})}
-      {...(confirming ? { confirming } : {})}
       mediaStatus={mediaStatus}
       onRetryMedia={() => { setMediaStatus('loading'); setMediaRevision((value) => value + 1) }}
       onConfirm={onConfirm}
       onClose={onClose}
     />
   )
+}
+
+type ReferenceSelection = { kind: 'asset'; image: ReferenceImage } | { kind: 'file'; file: File }
+
+function fileKey(file: File) {
+  return JSON.stringify([file.name, file.type, file.size, file.lastModified])
 }
 
 function ReferenceThumbnail({ reference, assetUrl, remove, disabled }: {
@@ -134,15 +140,18 @@ export function useImageEditReferences(target: ImageReferenceTarget | null, maxR
   const scope = target ? `${runtime?.dramaId ?? ''}/${target.assetId}` : ''
   const [draft, setDraft] = useState<{ scope: string; items: readonly ReferenceSelection[] }>()
   const [openScope, setOpenScope] = useState<string>()
+  const [menuScope, setMenuScope] = useState<string>()
   const uploaded = useRef(new WeakMap<File, string>())
   const limit = Math.max(0, maxReferences - 1)
   const references = draft?.scope === scope ? draft.items : emptyReferences
-  const isOpen = !!scope && openScope === scope
+  const pickerOpen = !!scope && openScope === scope
+  const isOpen = pickerOpen || (!!scope && menuScope === scope)
 
   useEffect(() => {
     if (!scope) {
       setDraft(undefined)
       setOpenScope(undefined)
+      setMenuScope(undefined)
       uploaded.current = new WeakMap()
     }
   }, [scope])
@@ -172,27 +181,62 @@ export function useImageEditReferences(target: ImageReferenceTarget | null, maxR
   }
   const close = () => setOpenScope(undefined)
   const assetUrl = (id: string) => runtime.assetStore.url(id)
+  const label = t('production.nodes.addReference')
+  const fileCount = references.filter((item) => item.kind === 'file').length
   return {
     prepare,
     isOpen,
     hasReferences: references.length > 0,
     action: (
       <>
-        <IconTooltipButton
-          label={t('production.nodes.addReference')}
-          className="rounded-full"
+        <ImageSourceMenu
+          trigger={(
+            <Button type="button" variant="ghost" size="icon-xs" aria-label={label} className="w-auto gap-0.5 rounded-full px-1">
+              <ImageSquare aria-hidden />
+              <CaretDown className="size-2.5 opacity-60" aria-hidden />
+            </Button>
+          )}
+          tooltip={label}
+          side="top"
           disabled={disabled}
-          aria-haspopup="dialog"
-          aria-expanded={isOpen}
-          onClick={() => setOpenScope(scope)}
-        >
-          <ImageSquare />
-        </IconTooltipButton>
-        {isOpen && (
+          uploadDisabled={references.length >= limit}
+          multiple
+          onOpenChange={(open) => setMenuScope(open ? scope : undefined)}
+          onSelectResources={() => setOpenScope(scope)}
+          onSelectFiles={(files) => {
+            setDraft((current) => {
+              const items = current?.scope === scope ? [...current.items] : []
+              const keys = new Set(items.flatMap((item) => item.kind === 'file' ? [fileKey(item.file)] : []))
+              for (const file of files) {
+                if (items.length >= limit) break
+                const key = fileKey(file)
+                if (keys.has(key)) continue
+                keys.add(key)
+                items.push({ kind: 'file', file })
+              }
+              return { scope, items }
+            })
+          }}
+        />
+        {pickerOpen && (
           <ImageAssetPicker
-            runtime={runtime} target={target} limit={limit} references={references}
+            runtime={runtime}
+            target={target}
+            limit={Math.max(0, limit - fileCount)}
+            references={references.flatMap((item) => item.kind === 'asset' ? [item.image] : [])}
             onClose={close}
-            onConfirm={(items) => { setDraft({ scope, items }); close() }}
+            onConfirm={(images) => {
+              const selected = new Map(images.map((image) => [image.assetId, image]))
+              const items = references.flatMap<ReferenceSelection>((item) => {
+                if (item.kind === 'file') return [item]
+                const image = selected.get(item.image.assetId)
+                selected.delete(item.image.assetId)
+                return image ? [{ kind: 'asset', image }] : []
+              })
+              for (const image of selected.values()) items.push({ kind: 'asset', image })
+              setDraft({ scope, items })
+              close()
+            }}
           />
         )}
       </>
@@ -203,7 +247,7 @@ export function useImageEditReferences(target: ImageReferenceTarget | null, maxR
           <ReferenceThumbnail
             key={reference.kind === 'asset'
               ? reference.image.assetId
-              : JSON.stringify([reference.file.name, reference.file.type, reference.file.lastModified, reference.file.size])}
+              : fileKey(reference.file)}
             reference={reference} assetUrl={assetUrl} disabled={disabled}
             remove={() => setDraft({ scope, items: references.filter((_, itemIndex) => itemIndex !== index) })}
           />

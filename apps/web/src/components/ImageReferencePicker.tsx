@@ -1,7 +1,7 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useRef, useState } from 'react'
 import {
   ArrowUpRight, CaretRight, Eye, FilmStrip, Folder, Image as ImageIcon,
-  ImageBroken, Images, Park, UploadSimple, Users, VideoCamera, X,
+  ImageBroken, Images, Park, Users, VideoCamera, X,
 } from '@phosphor-icons/react'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogClose } from '@/components/ui/dialog'
@@ -11,11 +11,11 @@ import { useTranslation } from '@/i18n/index.js'
 import { cn } from '@/lib/utils'
 import { ReferencePicker, ReferencePickerCard } from './ReferencePicker.js'
 import type {
-  ReferenceFolder, ReferenceGroup, ReferenceImage, ReferenceSelection, ReferenceSource,
+  ReferenceFolder, ReferenceGroup, ReferenceImage, ReferenceSource,
 } from '../imagegen/reference-catalog.js'
 
 type FolderPath = readonly ReferenceFolder[]
-type Source = ReferenceSource | 'nearby' | 'upload'
+type Source = ReferenceSource | 'nearby'
 type SearchScope = 'location' | 'source' | 'drama'
 
 type ImageReferencePickerProps = {
@@ -25,33 +25,23 @@ type ImageReferencePickerProps = {
   nearby: readonly ReferenceGroup[]
   defaultPaths?: Partial<Record<ReferenceSource, FolderPath>>
   assetUrl: (assetId: string) => string
-  references: readonly ReferenceSelection[]
+  references: readonly ReferenceImage[]
   limit: number
   mode?: 'sketch'
-  confirming?: boolean
   mediaStatus?: 'loading' | 'error' | 'ready'
   onRetryMedia?: () => void
-  onConfirm: (refs: ReferenceSelection[]) => void
+  onConfirm: (refs: ReferenceImage[]) => void
   onClose: () => void
 }
 
 const sources = [
   ['nearby', Images], ['storyboard', FilmStrip], ['character', Users], ['setting', Park],
-  ['production', VideoCamera], ['media', ImageIcon], ['upload', UploadSimple],
+  ['production', VideoCamera], ['media', ImageIcon],
 ] as const
 const scopes = ['location', 'source', 'drama'] as const
-const imageFormats = ['image/png', 'image/jpeg', 'image/webp']
 
 function underPath(path: FolderPath, parent: FolderPath) {
   return parent.every((folder, index) => folder.id === path[index]?.id)
-}
-
-function fileKey(file: File) {
-  return JSON.stringify([file.name, file.type, file.size, file.lastModified])
-}
-
-function selectionKey(selection: ReferenceSelection) {
-  return selection.kind === 'asset' ? `asset:${selection.image.assetId}` : `file:${fileKey(selection.file)}`
 }
 
 function matches(image: ReferenceImage, keyword: string, sourceLabel: string) {
@@ -98,20 +88,9 @@ function Thumbnail({
   )
 }
 
-function FileThumbnail({ file, onUnavailable }: { file: File; onUnavailable?: () => void }) {
-  const [src, setSrc] = useState<string>()
-  useEffect(() => {
-    if (typeof URL.createObjectURL !== 'function') return
-    const url = URL.createObjectURL(file)
-    setSrc(url)
-    return () => URL.revokeObjectURL(url)
-  }, [file])
-  return <Thumbnail src={src} {...(onUnavailable ? { onUnavailable } : {})} />
-}
-
 export function ImageReferencePicker({
   contextLabel, originalAssetId, images, nearby, defaultPaths, assetUrl, references, limit,
-  mode, confirming = false, mediaStatus = 'ready', onRetryMedia, onConfirm, onClose,
+  mode, mediaStatus = 'ready', onRetryMedia, onConfirm, onClose,
 }: ImageReferencePickerProps) {
   const { t } = useTranslation()
   const sketch = mode === 'sketch'
@@ -121,14 +100,11 @@ export function ImageReferencePicker({
   const [query, setQuery] = useState('')
   const [scope, setScope] = useState<SearchScope>('drama')
   const [preview, setPreview] = useState<ReferenceImage>()
-  const [unsupportedFile, setUnsupportedFile] = useState(false)
   const [brokenAssets, setBrokenAssets] = useState<ReadonlySet<string>>(() => new Set())
-  const [brokenFiles, setBrokenFiles] = useState<ReadonlySet<string>>(() => new Set())
   const [draft, setDraft] = useState(() => {
-    const valid = references.filter((item) => item.kind === 'file' || item.image.assetId !== originalAssetId)
-    return [...new Map(valid.map((item) => [selectionKey(item), item])).values()]
+    const valid = references.filter((image) => image.assetId !== originalAssetId)
+    return [...new Map(valid.map((image) => [image.assetId, image])).values()]
   })
-  const uploadInput = useRef<HTMLInputElement>(null)
   const searchInput = useRef<HTMLInputElement>(null)
   const browserPane = useRef<HTMLElement>(null)
   const previewTrigger = useRef<HTMLButtonElement>(null)
@@ -137,14 +113,12 @@ export function ImageReferencePicker({
   }, [])
 
   const labelFor = (id: Source) => t(`imageReferences.source.${id}`)
-  const fileLabel = t('imageReferences.uploadChoose')
-  const selected = new Set(draft.map(selectionKey))
-  const previewSelected = preview !== undefined && selected.has(`asset:${preview.assetId}`)
+  const selected = new Set(draft.map((image) => image.assetId))
+  const previewSelected = preview !== undefined && selected.has(preview.assetId)
   const full = draft.length >= limit
-  const hasBrokenSelection = draft.some((item) =>
-    item.kind === 'asset' ? brokenAssets.has(item.image.assetId) : brokenFiles.has(fileKey(item.file)))
+  const hasBrokenSelection = draft.some((image) => brokenAssets.has(image.assetId))
   const keyword = query.trim().toLocaleLowerCase()
-  const catalogSource = source === 'nearby' || source === 'upload' ? undefined : source
+  const catalogSource = source === 'nearby' ? undefined : source
   const path = catalogSource ? paths[catalogSource] ?? defaultPaths?.[catalogSource] ?? [] : []
   const here = images.filter((image) => image.source === catalogSource && underPath(image.path, path))
   const folders = new Map<string, ReferenceFolder>()
@@ -167,12 +141,12 @@ export function ImageReferencePicker({
       })).filter((group) => group.items.length > 0)
     : []
   const hasNearbyChoices = groups.some((group) => group.items.some((image) => image.assetId !== originalAssetId))
-  const showMediaStatus = source === 'media' || (!!keyword && scope === 'drama' && source !== 'upload')
+  const showMediaStatus = source === 'media' || (!!keyword && scope === 'drama')
   const scopeItems = scopes.map((value) => ({ value, label: t(`imageReferences.scope.${value}`) }))
 
   function navigate(nextSource: Source, nextPath?: FolderPath) {
     setSource(nextSource)
-    if (nextSource !== 'nearby' && nextSource !== 'upload' && nextPath) {
+    if (nextSource !== 'nearby' && nextPath) {
       setPaths((current) => ({ ...current, [nextSource]: nextPath }))
     }
     setQuery('')
@@ -188,47 +162,17 @@ export function ImageReferencePicker({
 
   function toggleImage(image: ReferenceImage) {
     if (image.assetId === originalAssetId) return
-    const item: ReferenceSelection = { kind: 'asset', image }
-    const key = selectionKey(item)
     setDraft((current) => {
-      if (current.some((ref) => selectionKey(ref) === key)) {
-        return current.filter((ref) => selectionKey(ref) !== key)
+      if (current.some((ref) => ref.assetId === image.assetId)) {
+        return current.filter((ref) => ref.assetId !== image.assetId)
       }
-      if (sketch) return [item]
-      return current.length < limit ? [...current, item] : current
+      if (sketch) return [image]
+      return current.length < limit ? [...current, image] : current
     })
   }
 
   function markAssetBroken(assetId: string) {
     setBrokenAssets((current) => current.has(assetId) ? current : new Set([...current, assetId]))
-  }
-
-  function markFileBroken(file: File) {
-    const key = fileKey(file)
-    setBrokenFiles((current) => current.has(key) ? current : new Set([...current, key]))
-  }
-
-  function addFiles(files: FileList | null) {
-    const input = Array.from(files ?? [])
-    const supported = input.filter((file) => imageFormats.includes(file.type))
-    setUnsupportedFile(supported.length < input.length)
-    if (sketch) {
-      if (supported[0]) setDraft([{ kind: 'file', file: supported[0] }])
-      return
-    }
-    setDraft((current) => {
-      const keys = new Set(current.map(selectionKey))
-      const next = [...current]
-      for (const file of supported) {
-        if (next.length >= limit) break
-        const item: ReferenceSelection = { kind: 'file', file }
-        const key = selectionKey(item)
-        if (keys.has(key)) continue
-        keys.add(key)
-        next.push(item)
-      }
-      return next
-    })
   }
 
   function renderImages(items: readonly ReferenceImage[], showLocation = false) {
@@ -239,7 +183,7 @@ export function ImageReferencePicker({
           if (seen.has(image.assetId)) return null
           seen.add(image.assetId)
           const original = image.assetId === originalAssetId
-          const checked = selected.has(`asset:${image.assetId}`)
+          const checked = selected.has(image.assetId)
           const broken = brokenAssets.has(image.assetId)
           return (
             <li key={image.assetId} className="relative min-w-0">
@@ -281,7 +225,7 @@ export function ImageReferencePicker({
   }
 
   return (
-    <Dialog open onOpenChange={(open) => { if (!open && !confirming) onClose() }}>
+    <Dialog open onOpenChange={(open) => { if (!open) onClose() }}>
       <ReferencePicker
         title={t(sketch ? 'shotSketch.choose' : 'imageReferences.title')}
         description={sketch ? contextLabel : t('imageReferences.context', { label: contextLabel })}
@@ -314,21 +258,19 @@ export function ImageReferencePicker({
                   </span>
                 ))}
               </nav>
-              {source !== 'upload' && (
-                <div className="flex flex-wrap items-center gap-2">
-                  <Input
-                    ref={searchInput} type="search" value={query} onChange={(event) => setQuery(event.target.value)}
-                    aria-label={searchLabel} placeholder={searchLabel}
-                    className="min-w-28 flex-1"
-                  />
-                  <Select items={scopeItems} value={scope} onValueChange={(value) => { if (value) setScope(value) }}>
-                    <SelectTrigger aria-label={t('imageReferences.searchScope')}><SelectValue /></SelectTrigger>
-                    <SelectContent alignItemWithTrigger={false}>
-                      {scopeItems.map(({ value, label }) => <SelectItem key={value} value={value}>{label}</SelectItem>)}
-                    </SelectContent>
-                  </Select>
-                </div>
-              )}
+              <div className="flex flex-wrap items-center gap-2">
+                <Input
+                  ref={searchInput} type="search" value={query} onChange={(event) => setQuery(event.target.value)}
+                  aria-label={searchLabel} placeholder={searchLabel}
+                  className="min-w-28 flex-1"
+                />
+                <Select items={scopeItems} value={scope} onValueChange={(value) => { if (value) setScope(value) }}>
+                  <SelectTrigger aria-label={t('imageReferences.searchScope')}><SelectValue /></SelectTrigger>
+                  <SelectContent alignItemWithTrigger={false}>
+                    {scopeItems.map(({ value, label }) => <SelectItem key={value} value={value}>{label}</SelectItem>)}
+                  </SelectContent>
+                </Select>
+              </div>
             </div>
             <section ref={browserPane} aria-label={labelFor(source)} className="min-h-0 flex-1 space-y-3 overflow-y-auto p-3">
               {showMediaStatus && mediaStatus === 'loading' && (
@@ -340,24 +282,7 @@ export function ImageReferencePicker({
                   {onRetryMedia && <Button variant="outline" size="xs" onClick={onRetryMedia}>{t('common.retry')}</Button>}
                 </div>
               )}
-              {source === 'upload' ? (
-                <div className="flex flex-col items-center gap-2 rounded-lg border border-dashed bg-muted/25 p-5 text-center">
-                  <UploadSimple className="size-6 text-muted-foreground" aria-hidden="true" />
-                  <p className="text-xs text-muted-foreground">{t(sketch ? 'shotSketch.uploadHelp' : 'imageReferences.uploadHelp')}</p>
-                  <Button variant="outline" size="sm" disabled={full && !sketch} onClick={() => uploadInput.current?.click()}>
-                    {fileLabel}
-                  </Button>
-                  <input
-                    ref={uploadInput} type="file" accept={imageFormats.join(',')} multiple={!sketch} hidden aria-label={fileLabel}
-                    disabled={full && !sketch}
-                    onChange={(event) => {
-                      addFiles(event.currentTarget.files)
-                      event.currentTarget.value = ''
-                    }}
-                  />
-                  {unsupportedFile && <p role="status" className="text-xs text-destructive">{t('imageReferences.uploadUnsupported')}</p>}
-                </div>
-              ) : showNearby ? (
+              {showNearby ? (
                 !hasNearbyChoices ? (
                   <div className="flex flex-col items-center gap-2 py-6 text-center">
                     <p className="text-xs text-muted-foreground">
@@ -457,34 +382,20 @@ export function ImageReferencePicker({
         footer={<>
           {draft.length > 0 && (
             <ul className="flex gap-1.5 overflow-x-auto p-0.5">
-              {draft.map((item) => {
-                const title = item.kind === 'asset' ? item.image.title : item.file.name
-                const key = selectionKey(item)
-                return (
-                  <li key={key} className="flex max-w-48 shrink-0 items-center gap-1.5 rounded-lg border bg-background p-1">
-                    <span className="size-7 shrink-0 overflow-hidden rounded">
-                      {item.kind === 'asset' ? (
-                        <Thumbnail
-                          src={assetUrl(item.image.assetId)}
-                          onUnavailable={() => markAssetBroken(item.image.assetId)}
-                        />
-                      ) : (
-                        <FileThumbnail
-                          file={item.file}
-                          onUnavailable={() => markFileBroken(item.file)}
-                        />
-                      )}
-                    </span>
-                    <span className="truncate text-xs">{title}</span>
-                    <Button
-                      variant="ghost" size="icon-xs" aria-label={t('imageReferences.remove', { title })}
-                      onClick={() => setDraft((current) => current.filter((ref) => selectionKey(ref) !== key))}
-                    >
-                      <X aria-hidden="true" />
-                    </Button>
-                  </li>
-                )
-              })}
+              {draft.map((image) => (
+                <li key={image.assetId} className="flex max-w-48 shrink-0 items-center gap-1.5 rounded-lg border bg-background p-1">
+                  <span className="size-7 shrink-0 overflow-hidden rounded">
+                    <Thumbnail src={assetUrl(image.assetId)} onUnavailable={() => markAssetBroken(image.assetId)} />
+                  </span>
+                  <span className="truncate text-xs">{image.title}</span>
+                  <Button
+                    variant="ghost" size="icon-xs" aria-label={t('imageReferences.remove', { title: image.title })}
+                    onClick={() => setDraft((current) => current.filter((ref) => ref.assetId !== image.assetId))}
+                  >
+                    <X aria-hidden="true" />
+                  </Button>
+                </li>
+              ))}
             </ul>
           )}
           <div className="flex flex-wrap items-center justify-between gap-2">
@@ -493,9 +404,9 @@ export function ImageReferencePicker({
               {full && !sketch && <span className="ms-2">{t('imageReferences.limitReached')}</span>}
             </p>
             <div className="ms-auto flex gap-2">
-              <DialogClose size="sm" disabled={confirming}>{t('common.cancel')}</DialogClose>
-              <Button size="sm" disabled={confirming || (sketch && draft.length !== 1) || draft.length > limit || hasBrokenSelection} onClick={() => onConfirm([...draft])}>
-                {sketch ? t(confirming ? 'common.loading' : 'shotSketch.use') : draft.length === 0
+              <DialogClose size="sm">{t('common.cancel')}</DialogClose>
+              <Button size="sm" disabled={(sketch && draft.length !== 1) || draft.length > limit || hasBrokenSelection} onClick={() => onConfirm([...draft])}>
+                {sketch ? t('shotSketch.use') : draft.length === 0
                   ? t('imageReferences.apply')
                   : t('imageReferences.confirm', { count: draft.length })}
               </Button>

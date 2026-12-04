@@ -11,7 +11,6 @@ export const en: typeof zhCN & Required<Pick<typeof zhCN, 'imageReferences'>> = 
     search: 'Search images',
     select: 'Select image',
     use: 'Use sketch',
-    uploadHelp: 'Supports PNG, JPEG, and WebP.',
     empty: 'No sketch · Follow the description',
     storyboard: 'From the script storyboard',
     production: 'From the production canvas',
@@ -35,6 +34,8 @@ export const en: typeof zhCN & Required<Pick<typeof zhCN, 'imageReferences'>> = 
   },
   imageReferences: {
     title: 'Add reference images',
+    selectResources: 'Choose from resources',
+    uploadAttachment: 'Upload attachment',
     context: 'Choose reference images for {{label}}',
     sources: 'Reference sources',
     source: {
@@ -44,7 +45,6 @@ export const en: typeof zhCN & Required<Pick<typeof zhCN, 'imageReferences'>> = 
       setting: 'Scenes and props',
       production: 'Production canvas',
       media: 'Media',
-      upload: 'Local upload',
     },
     location: 'Current location',
     search: 'Search reference images',
@@ -72,7 +72,6 @@ export const en: typeof zhCN & Required<Pick<typeof zhCN, 'imageReferences'>> = 
     confirm: 'Add {{count}}',
     limitReached: 'Reference limit reached',
     uploadChoose: 'Choose local images',
-    uploadHelp: 'Choose one or more PNG, JPEG, or WebP images.',
     uploadUnsupported: 'Some files use an unsupported format.',
     catalog: {
       episode: 'Episode {{index}}',

@@ -14,7 +14,6 @@ export const ja: typeof zhCN = {
     search: '画像を検索',
     select: '画像を選択',
     use: 'スケッチを使用',
-    uploadHelp: 'PNG、JPEG、WebP に対応しています。',
     empty: 'スケッチなし · 説明に沿って撮影',
     storyboard: '脚本の絵コンテから',
     production: '制作キャンバスから',
@@ -38,6 +37,8 @@ export const ja: typeof zhCN = {
   },
   imageReferences: {
     title: '参照画像を追加',
+    selectResources: '素材から選択',
+    uploadAttachment: '添付ファイルをアップロード',
     context: '「{{label}}」の参照画像を選択',
     sources: '参照画像の取得元',
     source: {
@@ -47,7 +48,6 @@ export const ja: typeof zhCN = {
       setting: 'セットと小道具',
       production: '制作キャンバス',
       media: 'メディア',
-      upload: '端末からアップロード',
     },
     location: '現在の場所',
     search: '参照画像を検索',
@@ -75,7 +75,6 @@ export const ja: typeof zhCN = {
     confirm: '{{count}} 枚を追加',
     limitReached: '参照画像の上限に達しました',
     uploadChoose: '端末から画像を選択',
-    uploadHelp: 'PNG、JPEG、WebP 形式の画像を複数選択できます。',
     uploadUnsupported: '対応していない形式のファイルが含まれています。',
     catalog: {
       episode: '第 {{index}} 話',

@@ -9,7 +9,6 @@ export const es: typeof zhCN = {
     search: 'Buscar imágenes',
     select: 'Seleccionar imagen',
     use: 'Usar boceto',
-    uploadHelp: 'Admite PNG, JPEG y WebP.',
     empty: 'Sin boceto · Seguir la descripción',
     storyboard: 'Del guion gráfico',
     production: 'Del lienzo de producción',
@@ -33,6 +32,8 @@ export const es: typeof zhCN = {
   },
   imageReferences: {
     title: 'Añadir imágenes de referencia',
+    selectResources: 'Elegir de los recursos',
+    uploadAttachment: 'Subir archivo adjunto',
     context: 'Selecciona imágenes de referencia para «{{label}}»',
     sources: 'Fuentes de imágenes de referencia',
     source: {
@@ -42,7 +43,6 @@ export const es: typeof zhCN = {
       setting: 'Localizaciones y utilería',
       production: 'Lienzo de producción',
       media: 'Archivos multimedia',
-      upload: 'Subir desde el dispositivo',
     },
     location: 'Ubicación actual',
     search: 'Buscar imágenes de referencia',
@@ -70,7 +70,6 @@ export const es: typeof zhCN = {
     confirm: 'Añadir ({{count}})',
     limitReached: 'Se alcanzó el límite de imágenes de referencia',
     uploadChoose: 'Elegir imágenes del dispositivo',
-    uploadHelp: 'Elige una o varias imágenes en formato PNG, JPEG o WebP.',
     uploadUnsupported: 'Algunos archivos tienen un formato no compatible.',
     catalog: {
       episode: 'Episodio {{index}}',

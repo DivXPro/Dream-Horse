@@ -14,7 +14,6 @@ export const ru: typeof zhCN = {
     search: 'Поиск изображений',
     select: 'Выбрать изображение',
     use: 'Использовать эскиз',
-    uploadHelp: 'Поддерживаются PNG, JPEG и WebP.',
     empty: 'Без эскиза · Снимать по описанию',
     storyboard: 'Из раскадровки сценария',
     production: 'С холста производства',
@@ -38,6 +37,8 @@ export const ru: typeof zhCN = {
   },
   imageReferences: {
     title: 'Добавить референсы',
+    selectResources: 'Выбрать из ресурсов',
+    uploadAttachment: 'Загрузить вложение',
     context: 'Выберите референсы для «{{label}}»',
     sources: 'Источники референсов',
     source: {
@@ -47,7 +48,6 @@ export const ru: typeof zhCN = {
       setting: 'Декорации и реквизит',
       production: 'Холст продакшна',
       media: 'Медиатека',
-      upload: 'Загрузка с устройства',
     },
     location: 'Текущий раздел',
     search: 'Поиск референсов',
@@ -75,7 +75,6 @@ export const ru: typeof zhCN = {
     confirm: 'Добавить ({{count}})',
     limitReached: 'Достигнут лимит референсов',
     uploadChoose: 'Выбрать изображения на устройстве',
-    uploadHelp: 'Выберите одно или несколько изображений в формате PNG, JPEG или WebP.',
     uploadUnsupported: 'Форматы некоторых файлов не поддерживаются.',
     catalog: {
       episode: 'Эпизод {{index}}',

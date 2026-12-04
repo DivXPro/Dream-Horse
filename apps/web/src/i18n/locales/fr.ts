@@ -9,7 +9,6 @@ export const fr: typeof zhCN = {
     search: 'Rechercher des images',
     select: 'Sélectionner l’image',
     use: 'Utiliser le croquis',
-    uploadHelp: 'Formats acceptés : PNG, JPEG et WebP.',
     empty: 'Sans croquis · Suivre la description',
     storyboard: 'Du storyboard du scénario',
     production: 'Du canevas de production',
@@ -33,6 +32,8 @@ export const fr: typeof zhCN = {
   },
   imageReferences: {
     title: 'Ajouter des images de référence',
+    selectResources: 'Choisir dans les ressources',
+    uploadAttachment: 'Importer une pièce jointe',
     context: 'Choisissez des images de référence pour « {{label}} »',
     sources: 'Sources des images de référence',
     source: {
@@ -42,7 +43,6 @@ export const fr: typeof zhCN = {
       setting: 'Décors et accessoires',
       production: 'Canevas de production',
       media: 'Médias',
-      upload: 'Importer depuis l’appareil',
     },
     location: 'Emplacement actuel',
     search: 'Rechercher des images de référence',
@@ -70,7 +70,6 @@ export const fr: typeof zhCN = {
     confirm: 'Ajouter ({{count}})',
     limitReached: 'Nombre maximal d’images de référence atteint',
     uploadChoose: 'Choisir des images sur l’appareil',
-    uploadHelp: 'Choisissez une ou plusieurs images au format PNG, JPEG ou WebP.',
     uploadUnsupported: 'Le format de certains fichiers n’est pas pris en charge.',
     catalog: {
       episode: 'Épisode {{index}}',

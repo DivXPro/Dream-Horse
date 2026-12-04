@@ -7,7 +7,6 @@ const zhCNMessages = {
     search: '搜索图片',
     select: '选中图片',
     use: '使用草图',
-    uploadHelp: '支持 PNG、JPEG 和 WebP。',
     empty: '无草图 · 按描述拍摄',
     storyboard: '来自剧本分镜',
     production: '来自制片画布',
@@ -31,6 +30,8 @@ const zhCNMessages = {
   },
   imageReferences: {
     title: '添加参考图',
+    selectResources: '选择资源',
+    uploadAttachment: '直接上传附件',
     context: '为「{{label}}」选择参考图',
     sources: '参考图来源',
     source: {
@@ -40,7 +41,6 @@ const zhCNMessages = {
       setting: '场景与道具',
       production: '制片画布',
       media: '媒体库',
-      upload: '本地上传',
     },
     location: '当前位置',
     search: '搜索参考图',
@@ -68,7 +68,6 @@ const zhCNMessages = {
     confirm: '添加 {{count}} 张',
     limitReached: '已达到参考图数量上限',
     uploadChoose: '选择本地图片',
-    uploadHelp: '支持 PNG、JPEG 和 WebP，可一次选择多张。',
     uploadUnsupported: '部分文件格式不受支持。',
     catalog: {
       episode: '第 {{index}} 集',

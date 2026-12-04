@@ -959,6 +959,7 @@ test('storyboard inpaint submits a nearby project image after the original witho
   fireEvent.click(await within(card).findByRole('button', { name: '局部重绘' }))
   fireEvent.change(screen.getByRole('textbox', { name: '局部重绘提示词' }), { target: { value: '跟随邻镜用光' } })
   fireEvent.click(screen.getByRole('button', { name: '添加参考图' }))
+  fireEvent.click(await screen.findByRole('menuitem', { name: '选择资源' }))
   const picker = await screen.findByRole('dialog', { name: '添加参考图' })
   fireEvent.click(within(picker).getByRole('button', { name: /^镜头.*2/ }))
   fireEvent.click(within(picker).getByRole('button', { name: '添加 1 张' }))
@@ -2113,6 +2114,7 @@ describe('ProductionView 场次导航与泳道', () => {
     const row = await screen.findByTestId(`flow-shot-${shot.id}`)
     expect(row).toHaveTextContent('无草图 · 按描述拍摄')
     fireEvent.click(within(row).getByRole('button', { name: '选择草图' }))
+    fireEvent.click(await screen.findByRole('menuitem', { name: '选择资源' }))
     const dialog = await screen.findByRole('dialog', { name: '选择草图' })
     fireEvent.click(within(dialog).getByRole('button', { name: '剧本分镜板' }))
     fireEvent.click(within(dialog).getByRole('button', { name: '镜头 1' }))
@@ -2123,6 +2125,7 @@ describe('ProductionView 场次导航与泳道', () => {
     expect(screen.queryByTestId(`flow-timeline-${roll.id}`)).not.toBeInTheDocument()
 
     fireEvent.click(within(row).getByRole('button', { name: '替换草图' }))
+    fireEvent.click(await screen.findByRole('menuitem', { name: '选择资源' }))
     const replacement = await screen.findByRole('dialog', { name: '选择草图' })
     fireEvent.click(within(replacement).getByRole('button', { name: '剧本分镜板' }))
     fireEvent.click(within(replacement).getByRole('button', { name: '镜头 1' }))
@@ -2140,6 +2143,35 @@ describe('ProductionView 场次导航与泳道', () => {
     fireEvent.click(within(row).getByRole('button', { name: '清除草图' }))
     expect(row).toHaveTextContent('无草图 · 按描述拍摄')
     expect(screen.queryByTestId(`rf-edge-image:${nodeId}->roll:image:shot:${shot.id}`)).not.toBeInTheDocument()
+  })
+
+  test('分镜草图可从菜单直接上传和替换', async () => {
+    const { session, entityStore } = makeWorld()
+    const roll = addRoll(session, { sceneId: 'scene_001' as SceneId })
+    const shot = upsertProductionShot(session, { rollId: roll.id })
+    const upload = vi.fn()
+      .mockResolvedValueOnce({ assetId: 'asset_first_sketch' })
+      .mockResolvedValueOnce({ assetId: 'asset_second_sketch' })
+    renderView(session, entityStore, { ...fakeApi(() => []), upload })
+
+    const row = within(await screen.findByTestId(`flow-shot-${shot.id}`))
+    const uploadSketch = async (label: string, file: File, assetId: string) => {
+      fireEvent.click(row.getByRole('button', { name: label }))
+      const input = row.getByLabelText('选择本地图片', { selector: 'input' })
+      const openFileDialog = vi.fn()
+      input.addEventListener('click', openFileDialog)
+      fireEvent.click(await screen.findByRole('menuitem', { name: '直接上传附件' }))
+      expect(openFileDialog).toHaveBeenCalledOnce()
+      expect(screen.queryByRole('dialog', { name: '选择草图' })).not.toBeInTheDocument()
+      fireEvent.change(input, { target: { files: [file] } })
+      await waitFor(() => expect(session.getProductionShot(shot.id)).toMatchObject({
+        imageAssetId: assetId, sketchSource: { kind: 'resource' },
+      }))
+      expect(upload).toHaveBeenLastCalledWith(file, 'production_image')
+    }
+
+    await uploadSketch('选择草图', new File(['image'], 'first.png', { type: 'image/png' }), 'asset_first_sketch')
+    await uploadSketch('替换草图', new File(['image'], 'second.webp', { type: 'image/webp' }), 'asset_second_sketch')
   })
 
   test('图片节点可分别连到两张分镜卡，断线保留各自当前草图', async () => {
@@ -4568,6 +4600,7 @@ describe('ProductionView 图片节点', () => {
   test('Frame 比例使用工具栏式下拉选择，并可上传本地图片', async () => {
     const { session, entityStore } = makeWorld()
     const composite = imageNode('pimage_frame_ratio', {
+      name: '比例样片',
       kind: 'composite',
       imageAssetId: 'asset_composite',
       editor: {
@@ -4623,9 +4656,18 @@ describe('ProductionView 图片节点', () => {
     )
 
     fireEvent.click(within(editor).getByRole('button', { name: '添加图片' }))
-    expect(await screen.findByTestId('image-editor-upload-image')).toHaveTextContent('上传图片')
+    fireEvent.click(await screen.findByRole('menuitem', { name: '选择资源' }))
+    const resources = await screen.findByRole('dialog', { name: '项目图片' })
+    expect(within(resources).getByRole('button', { name: '比例样片' })).toBeEnabled()
+    expect(within(resources).queryByLabelText('选择本地图片')).not.toBeInTheDocument()
+    fireEvent.keyDown(resources, { key: 'Escape' })
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: '项目图片' })).not.toBeInTheDocument())
+
+    fireEvent.click(within(editor).getByRole('button', { name: '添加图片' }))
+    fireEvent.click(await screen.findByRole('menuitem', { name: '直接上传附件' }))
+    expect(screen.queryByRole('dialog', { name: '项目图片' })).not.toBeInTheDocument()
     const file = new File(['image'], 'local-reference.png', { type: 'image/png' })
-    fireEvent.change(within(editor).getByTestId('image-editor-upload-image-input'), {
+    fireEvent.change(within(editor).getByLabelText('选择本地图片', { selector: 'input' }), {
       target: { files: [file] },
     })
     await waitFor(() =>
@@ -5786,8 +5828,17 @@ describe('ProductionView 图片节点', () => {
     const prompt = within(node).getByRole('textbox', { name: '局部重绘提示词' })
     fireEvent.change(prompt, { target: { value: '按布光照片修改光线' } })
 
+    const addReference = within(node).getByRole('button', { name: '添加参考图' })
+    const user = userEvent.setup()
+    await user.click(addReference)
+    await screen.findByRole('menuitem', { name: '选择资源' })
+    await user.keyboard('{Escape}')
+    expect(screen.queryByRole('menu')).not.toBeInTheDocument()
+    expect(prompt).toHaveValue('按布光照片修改光线')
+
     const openPicker = async () => {
-      fireEvent.click(within(node).getByRole('button', { name: '添加参考图' }))
+      await user.click(addReference)
+      await user.click(await screen.findByRole('menuitem', { name: '选择资源' }))
       return within(await screen.findByRole('dialog', { name: '添加参考图' }))
     }
     let picker = await openPicker()

@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useNodeId, useUpdateNodeInternals } from '@xyflow/react'
-import { Image as ImageIcon, Images, LinkSimple, Plus, Trash, X } from '@phosphor-icons/react'
+import { CaretDown, Image as ImageIcon, Images, LinkSimple, Plus, Trash, X } from '@phosphor-icons/react'
 import { createId, MAX_PRODUCTION_SHOTS_PER_ROLL, type InlineMention, type ProductionShot } from '@dreamloom/script-core'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
@@ -8,8 +8,9 @@ import { useTranslation } from '@/i18n'
 import { requestAgentPrompt, type AgentNodeReference } from '../agent/prompt-request.js'
 import { ImageArea } from '../components/ImageArea.js'
 import { ImageAssetPicker } from '../components/ImageEditReferences.js'
+import { ImageSourceMenu } from '../components/ImageSourceMenu.js'
 import { ShotDescriptionEditor } from '../components/ShotDescriptionEditor.js'
-import type { ImageReferenceTarget, ReferenceSelection } from '../imagegen/reference-catalog.js'
+import type { ImageReferenceTarget, ReferenceImage } from '../imagegen/reference-catalog.js'
 import { useAppRuntime } from '../runtime.js'
 import { NodeShell } from './FlowNodeFrame.js'
 import { FlowSourceHandle, NodeInputPort, nodeInputPortRail } from './NodePorts.js'
@@ -29,7 +30,7 @@ function ShotCard({ shot, index, rollLabel, canAddShot, onAddAfter }: {
   const { session, entityStore, assetStore, currentRoll, nearNodeId, connecting } = useProductionFlow()
   const { t } = useTranslation()
   const [pickerOpen, setPickerOpen] = useState(false)
-  const [confirming, setConfirming] = useState(false)
+  const [uploading, setUploading] = useState(false)
   const uploadPending = useRef(false)
   const { roll } = currentRoll
   const imageNodes = roll.imageNodes ?? []
@@ -50,40 +51,47 @@ function ShotCard({ shot, index, rollLabel, canAddShot, onAddAfter }: {
     }
   }
 
-  const confirmSketch = async ([selection]: ReferenceSelection[]) => {
-    if (!selection || uploadPending.current) return
-    if (selection.kind === 'file') {
+  const applySketch = (assetId: string, image?: ReferenceImage) => {
+    const current = session.getProductionShot(shot.id)
+    if (!current || current.rollId !== shot.rollId) return
+    const selectedNode = image?.productionNode
+    const node = selectedNode?.rollId === roll.id
+      ? session.getProductionRoll(roll.id)?.imageNodes?.find((item) =>
+        item.id === selectedNode.nodeId && item.imageAssetId === assetId)
+      : undefined
+    const kind = image?.source === 'storyboard' || image?.source === 'production' ? image.source : 'resource'
+    session.upsertProductionShot({
+      ...current,
+      imageAssetId: assetId,
+      sketchSource: node ? { kind: 'canvas', nodeId: node.id } : { kind },
+    })
+  }
+
+  const sketchMenuActions = {
+    disabled: uploading,
+    onSelectResources: () => setPickerOpen(true),
+    onSelectFiles: async ([file]: File[]) => {
+      if (!file || uploadPending.current) return
       uploadPending.current = true
-      setConfirming(true)
-    }
-    try {
-      const assetId = selection.kind === 'asset'
-        ? selection.image.assetId
-        : (await assetStore.upload(selection.file, 'production_image')).assetId
-      const current = session.getProductionShot(shot.id)
-      if (!current || current.rollId !== shot.rollId) {
-        setPickerOpen(false)
-        return
+      setUploading(true)
+      try {
+        applySketch((await assetStore.upload(file, 'production_image')).assetId)
+      } catch {
+        toast.error(t('common.error'))
+      } finally {
+        uploadPending.current = false
+        setUploading(false)
       }
-      const selectedNode = selection.kind === 'asset' ? selection.image.productionNode : undefined
-      const node = selectedNode?.rollId === roll.id
-        ? session.getProductionRoll(roll.id)?.imageNodes?.find((item) =>
-          item.id === selectedNode.nodeId && item.imageAssetId === assetId)
-        : undefined
-      const kind = selection.kind === 'asset' && selection.image.source === 'storyboard'
-        ? 'storyboard'
-        : selection.kind === 'asset' && selection.image.source === 'production' ? 'production' : 'resource'
-      session.upsertProductionShot({
-        ...current,
-        imageAssetId: assetId,
-        sketchSource: node ? { kind: 'canvas', nodeId: node.id } : { kind },
-      })
+    },
+  }
+
+  const confirmSketch = ([image]: ReferenceImage[]) => {
+    if (!image) return
+    try {
+      applySketch(image.assetId, image)
       setPickerOpen(false)
     } catch {
       toast.error(t('common.error'))
-    } finally {
-      uploadPending.current = false
-      setConfirming(false)
     }
   }
 
@@ -122,14 +130,21 @@ function ShotCard({ shot, index, rollLabel, canAddShot, onAddAfter }: {
             className="aspect-video w-full overflow-hidden rounded-md border border-border/70 bg-muted/40 [&>img]:object-contain"
           />
         ) : (
-          <button
-            type="button"
-            className="nodrag flex aspect-video w-full flex-col items-center justify-center gap-2 rounded-md border border-dashed border-border bg-muted/15 text-xs text-muted-foreground outline-none hover:border-primary/70 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
-            onClick={() => setPickerOpen(true)}
-          >
-            <ImageIcon className="size-6" aria-hidden />
-            {t('shotSketch.choose')}
-          </button>
+          <ImageSourceMenu
+            {...sketchMenuActions}
+            trigger={(
+              <button
+                type="button"
+                className="nodrag flex aspect-video w-full flex-col items-center justify-center gap-2 rounded-md border border-dashed border-border bg-muted/15 text-xs text-muted-foreground outline-none hover:border-primary/70 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50"
+              >
+                <ImageIcon className="size-6" aria-hidden />
+                <span className="flex items-center gap-1.5">
+                  {t('shotSketch.choose')}
+                  <CaretDown className="size-3" aria-hidden />
+                </span>
+              </button>
+            )}
+          />
         )}
       </div>
       <div className="flex min-w-0 flex-col gap-2 self-stretch">
@@ -152,10 +167,19 @@ function ShotCard({ shot, index, rollLabel, canAddShot, onAddAfter }: {
           <div className="ml-auto flex shrink-0 items-center gap-1">
             {(sketch.assetId || sketch.node) && (
               <>
-                <Button variant="outline" size="xs" className="nodrag" onClick={() => setPickerOpen(true)}>
-                  {t('shotSketch.replace')}
-                </Button>
+                {sketch.assetId && (
+                  <ImageSourceMenu
+                    {...sketchMenuActions}
+                    trigger={(
+                      <Button variant="outline" size="xs" className="nodrag">
+                        {t('shotSketch.replace')}
+                        <CaretDown aria-hidden />
+                      </Button>
+                    )}
+                  />
+                )}
                 <Button variant="ghost" size="icon-xs" className="nodrag text-muted-foreground"
+                  disabled={uploading}
                   title={t('shotSketch.clear')} aria-label={t('shotSketch.clear')} onClick={clearSketch}>
                   <X />
                 </Button>
@@ -191,8 +215,7 @@ function ShotCard({ shot, index, rollLabel, canAddShot, onAddAfter }: {
           references={[]}
           limit={1}
           mode="sketch"
-          confirming={confirming}
-          onConfirm={(items) => { void confirmSketch(items) }}
+          onConfirm={confirmSketch}
           onClose={() => setPickerOpen(false)}
         />
       )}

@@ -24,7 +24,6 @@ export type ReferenceGroup = {
   source?: ReferenceSource
   path?: readonly ReferenceFolder[]
 }
-export type ReferenceSelection = { kind: 'asset'; image: ReferenceImage } | { kind: 'file'; file: File }
 
 export type ImageReferenceTarget = { assetId: string } & (
   | { kind: 'storyboard'; shotId: ShotId }

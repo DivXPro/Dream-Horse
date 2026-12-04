@@ -9,7 +9,6 @@ export const ko: typeof zhCN = {
     search: '이미지 검색',
     select: '이미지 선택',
     use: '스케치 사용',
-    uploadHelp: 'PNG, JPEG, WebP를 지원합니다.',
     empty: '스케치 없음 · 설명에 따라 촬영',
     storyboard: '대본 스토리보드에서',
     production: '제작 캔버스에서',
@@ -33,6 +32,8 @@ export const ko: typeof zhCN = {
   },
   imageReferences: {
     title: '참조 이미지 추가',
+    selectResources: '자료에서 선택',
+    uploadAttachment: '첨부 파일 업로드',
     context: '‘{{label}}’에 사용할 참조 이미지를 선택하세요',
     sources: '참조 이미지 출처',
     source: {
@@ -42,7 +43,6 @@ export const ko: typeof zhCN = {
       setting: '세트 및 소품',
       production: '제작 캔버스',
       media: '미디어',
-      upload: '기기에서 업로드',
     },
     location: '현재 위치',
     search: '참조 이미지 검색',
@@ -70,7 +70,6 @@ export const ko: typeof zhCN = {
     confirm: '{{count}}개 추가',
     limitReached: '참조 이미지 개수 제한에 도달했습니다',
     uploadChoose: '기기에서 이미지 선택',
-    uploadHelp: 'PNG, JPEG, WebP 이미지를 한 번에 여러 개 선택할 수 있습니다.',
     uploadUnsupported: '일부 파일의 형식이 지원되지 않습니다.',
     catalog: {
       episode: '에피소드 {{index}}',

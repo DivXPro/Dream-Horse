@@ -58,24 +58,24 @@ function navigate(name: string) {
   fireEvent.click(within(navigation).getByRole('button', { name }))
 }
 
-test('shares the selection limit across sources and local files', () => {
+test('shares the selection limit across resource sources', () => {
   const { onConfirm } = openPicker()
-  expect(screen.getByRole('dialog', { name: '添加参考图' })).toHaveAttribute('data-dl-reference-picker')
+  const dialog = screen.getByRole('dialog', { name: '添加参考图' })
+  expect(dialog).toHaveAttribute('data-dl-reference-picker')
+  expect(within(dialog).queryByRole('button', { name: '本地上传' })).not.toBeInTheDocument()
+  expect(within(dialog).queryByLabelText('选择本地图片')).not.toBeInTheDocument()
   expect(screen.getByRole('button', { name: '原图' })).toBeDisabled()
   click('分镜草图')
+  click('雨夜房间')
   navigate('媒体库')
   expect(screen.getByRole('button', { name: '草图副本' })).toHaveAttribute('aria-pressed', 'true')
-  navigate('本地上传')
-  const local = new File(['image'], 'local.png', { type: 'image/png' })
-  const extra = new File(['image'], 'extra.webp', { type: 'image/webp' })
-  fireEvent.change(screen.getByLabelText('选择本地图片'), { target: { files: [local, extra] } })
   navigate('角色形象')
   expect(screen.getByRole('button', { name: '主角立绘' })).toBeDisabled()
   click('预览：主角立绘')
   expect(screen.getByRole('button', { name: '加入参考图' })).toBeDisabled()
   expect(onConfirm).not.toHaveBeenCalled()
   click('添加 2 张')
-  expect(onConfirm).toHaveBeenCalledWith([{ kind: 'asset', image: storyboard }, { kind: 'file', file: local }])
+  expect(onConfirm).toHaveBeenCalledWith([storyboard, room])
 })
 
 test('opens a preview without selecting, jumps to the saved nested path, and cancels the draft', () => {
