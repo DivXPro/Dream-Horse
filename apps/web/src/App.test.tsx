@@ -195,7 +195,7 @@ test('媒体集在素材和目录标签下显示对应的加载网格', async ()
   let resolveLibrary!: (response: Response) => void
   const request = new Promise<Response>((resolve) => { resolveLibrary = resolve })
   vi.stubGlobal('fetch', vi.fn(async (input: string) => {
-    if (input === '/api/media-library') return request
+    if (input === '/api/media-library?kind=all') return request
     return new Response(null, { status: 404 })
   }))
   try {
@@ -220,7 +220,7 @@ test('媒体集在素材和目录标签下显示对应的加载网格', async ()
 
 test('媒体集通过平铺目录打开套图并切换预览', async () => {
   vi.stubGlobal('fetch', vi.fn(async (input: string) => {
-    if (input === '/api/media-library') return Response.json({
+    if (input === '/api/media-library?kind=all') return Response.json({
       directories: [{ id: 'sets', name: null }],
       entries: [
         { id: 'single', title: '港口雨巷', dramaId: 'harbor', dramaName: '雾港', directoryIds: [],
