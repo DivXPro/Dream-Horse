@@ -33,6 +33,22 @@ const chinese = {
   defaultActionLabel: '检查', invalidActionTime: '请输入有效的秒数，且结束时间晚于开始时间。',
   interactionTemplate: '交互模板', autoTemplate: '自动', timedChoiceTemplate: '片中分支', followUpTemplate: '分支后追加选择',
   followUpHint: '在「出向」中打开一条选项连线，添加后续选择。',
+  unlockTemplate: '密码锁', drawTemplate: '抽卡', challengeName: '挑战名称',
+  challengeStart: '出现时间（秒）', challengeClose: '关闭时间（秒，可留空）', challengeTimeout: '操作时限（秒，可留空）',
+  challengeFallback: '未完成时',
+  invalidChallengeTime: '请输入有效时间，关闭时间必须晚于出现时间。',
+  invalidChallengeTimeout: '请输入 1 到 600 秒的操作时限。',
+  password: '数字密码', savePassword: '保存密码', invalidPassword: '密码需为 1 到 12 位数字。',
+  passwordUnavailable: '无法计算密码摘要。', passwordSaved: '已设置 {digits} 位密码。',
+  maxAttempts: '尝试次数上限', invalidAttempts: '请输入 1 到 10 的整数。',
+  unlockSuccess: '解锁成功', unlockFailure: '每次有效输错', unlockLocked: '次数耗尽',
+  outcome: '卡片', outcomeName: '卡片名称', weight: '权重', addOutcome: '添加卡片', removeOutcome: '移除卡片',
+  invalidDrawWeight: '权重须为非负整数，卡片总权重须在 1 到 4,294,967,295 之间。',
+  pity: '保底', addPity: '启用保底', removePity: '关闭保底', pityVariable: '保底计数变量',
+  pityOutcome: '保底卡片', afterMisses: '连续未抽中次数', invalidAfterMisses: '请输入大于 0 的安全整数。',
+  noPityVariable: '请先创建一个初值非负的整数变量。', pityManaged: '保底管理 · 只读', missingPityVariable: '保底计数变量不可用。',
+  resultRoute: '结果', missingResult: '结果绑定已失效', resultTarget: '独立去向', clearResultTarget: '清除独立去向',
+  inheritedTarget: '继承主选项去向', conditionalTarget: '按条件和默认线继续', acceptEffects: '选择时更新',
   interactionRenderer: '呈现组件', defaultRenderer: '播放器默认', pluginId: '组件 ID',
   pluginVersion: '组件版本', pluginConfig: '呈现配置（JSON）', savePlugin: '保存组件', removePlugin: '使用默认组件',
   choiceReferences: '选项连线 ID',
@@ -93,6 +109,24 @@ const english: Record<keyof typeof chinese, string> = {
   defaultActionLabel: 'Inspect', invalidActionTime: 'Enter valid seconds and keep the closing time after the start.',
   interactionTemplate: 'Interaction template', autoTemplate: 'Automatic', timedChoiceTemplate: 'In-video branching',
   followUpTemplate: 'Branch with a follow-up', followUpHint: 'Open an outgoing choice connection to add a follow-up.',
+  unlockTemplate: 'Password lock', drawTemplate: 'Card draw', challengeName: 'Challenge name',
+  challengeStart: 'Show at (seconds)', challengeClose: 'Close at (seconds, optional)',
+  challengeTimeout: 'Time limit (seconds, optional)', challengeFallback: 'If unfinished',
+  invalidChallengeTime: 'Enter a valid time and keep the closing time after the start.',
+  invalidChallengeTimeout: 'Enter a time limit between 1 and 600 seconds.',
+  password: 'Numeric password', savePassword: 'Save password', invalidPassword: 'Use 1 to 12 digits.',
+  passwordUnavailable: 'Could not compute the password digest.', passwordSaved: 'A {digits}-digit password is set.',
+  maxAttempts: 'Maximum attempts', invalidAttempts: 'Enter an integer between 1 and 10.',
+  unlockSuccess: 'Unlocked', unlockFailure: 'Each valid wrong guess', unlockLocked: 'Attempts exhausted',
+  outcome: 'Card', outcomeName: 'Card name', weight: 'Weight', addOutcome: 'Add card', removeOutcome: 'Remove card',
+  invalidDrawWeight: 'Use nonnegative whole weights with a total between 1 and 4,294,967,295.',
+  pity: 'Pity guarantee', addPity: 'Enable pity guarantee', removePity: 'Disable pity guarantee', pityVariable: 'Pity counter',
+  pityOutcome: 'Guaranteed card', afterMisses: 'Consecutive misses', invalidAfterMisses: 'Enter a positive safe integer.',
+  noPityVariable: 'Create an integer variable with a nonnegative initial value.', pityManaged: 'Pity-managed · Read-only',
+  missingPityVariable: 'The pity counter is unavailable.',
+  resultRoute: 'Result', missingResult: 'Result binding unavailable', resultTarget: 'Independent destination',
+  clearResultTarget: 'Clear independent destination', inheritedTarget: 'Follow the parent choice',
+  conditionalTarget: 'Follow conditions or the default', acceptEffects: 'Update when chosen',
   interactionRenderer: 'Renderer', defaultRenderer: 'Player default', pluginId: 'Renderer ID',
   pluginVersion: 'Renderer version', pluginConfig: 'Renderer configuration (JSON)',
   savePlugin: 'Save renderer', removePlugin: 'Use default renderer',
@@ -129,6 +163,10 @@ export function useInteractiveLabels(): typeof english {
 }
 
 const comparisonLabel = { eq: '=', ne: '≠', gt: '>', gte: '≥', lt: '<', lte: '≤' }
+
+export function describeInteractiveEdge(edge: InteractiveEdge, labels: typeof english, resultLabel?: string): string {
+  return edge.kind === 'result' ? `${labels.resultRoute} · ${resultLabel ?? labels.missingResult}` : edge.label
+}
 
 function describeValue(value: boolean | number, labels: typeof english) {
   return typeof value === 'boolean' ? (value ? labels.yes : labels.no) : value

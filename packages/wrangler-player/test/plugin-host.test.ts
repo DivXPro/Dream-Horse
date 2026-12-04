@@ -1,5 +1,6 @@
 // @vitest-environment-options {"url":"https://film.example/view/"}
 
+import type { FilmPluginRef } from '@dreamloom/wrangler'
 import { describe, expect, it, vi } from 'vitest'
 import type {
   GsapTimeline,
@@ -61,7 +62,7 @@ function harness(
   const dispatch = vi.fn(() => ({ accepted: true }) as const)
   const onChange = vi.fn()
   const host = createPluginHost({ window, catalog, onChange, ...options }, importer)
-  const prepare = (next: typeof ref | undefined = ref) => host.prepare(next, container, dispatch)
+  const prepare = (next: FilmPluginRef = ref) => host.prepare(next, container, dispatch)
   return { host, prepare, container, dispatch, onChange }
 }
 
@@ -81,6 +82,7 @@ describe('createPluginHost', () => {
     expect(host.update(visible)).toBe(true)
     const context = mount.mock.calls[0]?.[0]
     expect(context).toMatchObject({ config: { callerName: 'Lin' }, runtimes: {} })
+    expect(context).not.toHaveProperty('choiceSlots')
     expect(container.contains(context?.container ?? null)).toBe(true)
     expect(container.hidden).toBe(false)
     expect(context?.dispatch(choose)).toEqual({ accepted: true })
@@ -100,6 +102,22 @@ describe('createPluginHost', () => {
     expect(dispose).toHaveBeenCalledOnce()
     expect(context?.dispatch(choose)).toEqual(staleMedia)
     expect(container.children).toHaveLength(0)
+  })
+
+  it('mounts with an immutable copy of the visit choice bindings', () => {
+    const { plugin, mount } = renderer()
+    const { host, prepare, dispatch } = harness(catalog, vi.fn(), { renderers: { 'incoming-call@1.0.0': plugin } })
+    const slotBindings = { answer: 'answer-edge', decline: 'decline-edge' }
+    prepare({ ...ref, slotBindings })
+    expect(host.update(visible)).toBe(true)
+    const context = mount.mock.calls[0]![0]
+    expect(context.choiceSlots).toEqual(slotBindings)
+    expect(Object.isFrozen(context.choiceSlots)).toBe(true)
+    expect(context.choiceSlots).not.toBe(slotBindings)
+    slotBindings.decline = 'other-edge'
+    context.dispatch({ type: 'choose', edgeId: context.choiceSlots!.decline! })
+    expect(dispatch).toHaveBeenCalledExactlyOnceWith({ type: 'choose', edgeId: 'decline-edge' })
+    host.dispose()
   })
 
   it('keeps default controls for the visit when a module arrives late and reuses it on reentry', async () => {

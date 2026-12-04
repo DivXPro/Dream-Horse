@@ -5,6 +5,10 @@ import { fileURLToPath } from 'node:url'
 
 const pluginSuffix = '/incoming-call/1.0.0/plugin.mjs'
 const phonePath = '/incoming-call-3d/1.0.0/phone.mjs'
+const workshopPhonePath = '/incoming-call-3d/1.1.0/phone.mjs'
+const workshopPhoneSource = '/api/interaction-plugins/incoming-call-3d/1.1.0/source'
+const workshopFilm = '/?station=call-3d&manifest=wrangler-plugins/samples/phone.json'
+const workshopSampleExists = existsSync(new URL('./public/wrangler-plugins/samples/phone.json', import.meta.url))
 const sourcePath = '/api/interaction-plugins/incoming-call-blob/1.0.0/source'
 const runtimeSuffix = '/gsap/3.15.1/gsap.mjs'
 const threeRuntimeSuffix = '/runtimes/three/0.185.1/three.mjs'
@@ -25,7 +29,8 @@ function moduleRequests(page: Page) {
   page.on('request', (request) => {
     const { pathname } = new URL(request.url())
     if (pathname.endsWith('/plugin.mjs') || pathname.endsWith('/gsap.mjs')
-      || pathname.endsWith(phonePath) || pathname.endsWith(threeRuntimeSuffix)) {
+      || pathname.endsWith(phonePath) || pathname.endsWith(threeRuntimeSuffix)
+      || pathname.endsWith(workshopPhonePath) || pathname === workshopPhoneSource) {
       urls.push(request.url())
     }
   })
@@ -488,6 +493,91 @@ test('uses the configured response on timeout with the same 3D call manifest and
   expect(modules).toEqual([])
 })
 
+for (const mode of ['url', 'blob'] as const) {
+  test(`loads the workshop 3D component via ${mode} and follows the V2 response route`, async ({ page }) => {
+    test.skip(!workshopSampleExists, 'The tarball harness supplies the shared workshop sample.')
+    if (mode === 'blob') {
+      await page.route('**/catalog.json', async (route) => {
+        const response = await route.fetch()
+        const catalog = await response.json()
+        const handset = catalog.plugins.find((entry: { id: string; version: string }) =>
+          entry.id === 'incoming-call-3d' && entry.version === '1.1.0')
+        delete handset.moduleUrl
+        handset.sourceUrl = workshopPhoneSource
+        await route.fulfill({ response, json: catalog })
+      })
+    }
+    const urls = moduleRequests(page)
+    await page.goto(workshopFilm)
+    expect(urls).toEqual([])
+    const plugin = page.waitForResponse((response) =>
+      new URL(response.url()).pathname.endsWith(mode === 'url' ? workshopPhonePath : workshopPhoneSource))
+    await start(page).click()
+    expect((await plugin).ok()).toBe(true)
+    const video = page.getByTestId('visit-video')
+    const audio = page.getByTestId('film-screen').locator('audio')
+    const phone = page.getByRole('group', { name: '林遥的来电' })
+    const answer = phone.getByRole('button', { name: '接听' })
+    await expect(phone.getByTestId('call-phone-3d')).toBeVisible()
+    const exit = await recordHandsetExit(answer)
+    await answer.click()
+    await expect(audio).toHaveAttribute('src', /call-dialogue\.mp3$/)
+    await expect(page.getByTestId('answered-call')).toHaveText('true')
+    await expect(video).toHaveJSProperty('paused', true)
+    const connected = page.getByRole('group', { name: '与林遥通话中' })
+    await connected.getByRole('button', { name: '我去停车场' }).click()
+    await expect(page.getByTestId('trust')).toHaveText('1')
+    await expect(page.getByTestId('agrees')).toHaveText('true')
+    await expect(page.getByTestId('current-node')).toHaveText('incoming')
+    await expect(video).toHaveJSProperty('paused', true)
+    await expect(connected).toHaveCount(0)
+    expect(await exit.evaluate(({ finished }) => finished)).toMatchObject({
+      heldFrame: true,
+      endedBeforeLowering: ['call-dialogue.mp3', 'call-reply-parking.mp3'],
+    })
+    await exit.dispose()
+    await expect(page.getByTestId('ending')).toHaveText('到达停车场')
+    await expect(trailEntries(page)).toHaveText(['call:incoming', 'call:parking'])
+    const paths = urls.map((url) => new URL(url).pathname.replace(/^\/wrangler-plugins\//, '/'))
+    expect(paths.sort()).toEqual([mode === 'url' ? workshopPhonePath : workshopPhoneSource, threeRuntimeSuffix].sort())
+  })
+}
+
+test('continues the workshop sample after a stalled intro and settles the default response', async ({ page }) => {
+  test.skip(!workshopSampleExists, 'The tarball harness supplies the shared workshop sample.')
+  await page.addInitScript(() => {
+    const setTimeout = window.setTimeout.bind(window)
+    const shortenIntroTimeout: Window['setTimeout'] = (callback, delay, ...args) =>
+      setTimeout(callback, delay === 60_000 ? 150 : delay, ...args)
+    Object.defineProperty(window, 'setTimeout', { value: shortenIntroTimeout })
+    const play = HTMLMediaElement.prototype.play
+    HTMLMediaElement.prototype.play = function () {
+      if (this instanceof HTMLAudioElement && this.src.endsWith('/call-dialogue.mp3')) return new Promise(() => {})
+      return play.call(this)
+    }
+  })
+  await page.goto(workshopFilm)
+  await start(page).click()
+  await page.getByRole('group', { name: '林遥的来电' }).getByRole('button', { name: '接听' }).click()
+  await expect(fallback(page).getByRole('button', { name: '沉默' })).toBeVisible()
+  await expect(page.getByTestId('visit-video')).toHaveJSProperty('paused', true)
+  await expect(page.getByTestId('ending')).toHaveText('继续调查', { timeout: 14_000 })
+  await expect(page.getByTestId('trust')).toHaveText('0')
+  await expect(page.getByTestId('answered-call')).toHaveText('true')
+  await expect(trailEntries(page)).toHaveText(['call:incoming', 'call:answered'])
+})
+
+test('takes the workshop default route when the component fails and no option is selected', async ({ page }) => {
+  test.skip(!workshopSampleExists, 'The tarball harness supplies the shared workshop sample.')
+  await page.route(`**${workshopPhonePath}`, (route) => route.fulfill({ status: 404 }))
+  await page.goto(workshopFilm)
+  await start(page).click()
+  await expect(fallback(page).getByRole('button', { name: '接听' })).toBeVisible()
+  await expect(page.getByTestId('ending')).toHaveText('一通未接来电。')
+  await expect(page.getByTestId('answered-call')).toHaveText('false')
+  await expect(trailEntries(page)).toHaveText(['call:incoming', 'call:missed'])
+})
+
 test('pauses GSAP drawings on the video clock and resumes on the same Canvas', async ({ page }) => {
   await page.goto('/')
   await start(page).click()
@@ -498,12 +588,14 @@ test('pauses GSAP drawings on the video clock and resumes on the same Canvas', a
   const mountedCanvas = await canvas.elementHandle()
 
   await page.getByRole('button', { name: '暂停', exact: true }).click()
+  const resume = page.getByRole('button', { name: '继续播放', exact: true })
+  await expect(resume).toBeVisible()
   await expect(video).toHaveJSProperty('paused', true)
   const paused = await drawnFrame(canvas)
   await waitForFrames(page)
   expect(await drawnFrame(canvas)).toEqual(paused)
 
-  await page.getByRole('button', { name: '继续播放' }).click()
+  await resume.click()
   await expect.poll(() => animationTime(canvas)).toBeGreaterThan(paused.animationTime + 0.2)
   const resumed = await drawnFrame(canvas)
   expect(resumed.mediaTime).toBeGreaterThan(paused.mediaTime)

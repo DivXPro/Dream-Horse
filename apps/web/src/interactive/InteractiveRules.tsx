@@ -24,6 +24,8 @@ import {
 } from '@/components/ui/alert-dialog'
 import { cn } from '@/lib/utils'
 import { useTranslation } from '@/i18n/index.js'
+import { interactiveResultRoutes } from './interactive-graph.js'
+import { describeInteractiveEdge, useInteractiveLabels } from './interactive-labels.js'
 import { InteractiveSelect } from './InteractiveSelect.js'
 
 export type InteractiveComparisonOperator = InteractiveCheck['operator']
@@ -31,6 +33,18 @@ export type InteractiveComparisonOperator = InteractiveCheck['operator']
 export interface InteractiveVariableGroups {
   global: InteractiveVariable[]
   local: InteractiveVariable[]
+}
+
+export function getPityVariableIds(project: InteractiveProject, flow: InteractiveFlow): ReadonlySet<string> {
+  const globalIds = new Set(project.variables.map(({ id }) => id))
+  const managed = new Set<string>()
+  for (const current of project.flows) {
+    for (const { challenge } of current.nodes) {
+      const id = challenge?.kind === 'draw' ? challenge.pity?.variableId : undefined
+      if (id && (current.id === flow.id || globalIds.has(id))) managed.add(id)
+    }
+  }
+  return managed
 }
 
 export interface InteractiveVariableSession {
@@ -367,14 +381,17 @@ function VariableSelect({
   variableId,
   label,
   copy,
+  readOnlyVariableIds,
   onChange,
 }: {
   variables: InteractiveVariableGroups
   variableId: string
   label: string
   copy: Copy
+  readOnlyVariableIds?: ReadonlySet<string> | undefined
   onChange: (variable: InteractiveVariable) => void
 }) {
+  const labels = useInteractiveLabels()
   const known = allVariables(variables).some(({ id }) => id === variableId)
   const empty = variables.global.length === 0 && variables.local.length === 0
   return (
@@ -390,7 +407,9 @@ function VariableSelect({
       ].filter((group) => group.variables.length > 0).map((group) => ({
         id: group.id,
         label: group.label,
-        options: group.variables.map(({ id, name }) => ({ value: id, label: name })),
+        options: group.variables.map(({ id, name }) => readOnlyVariableIds?.has(id)
+          ? { value: id, label: `${name} · ${labels.pityManaged}`, disabled: true }
+          : { value: id, label: name }),
       }))}
       onChange={(id) => {
         const variable = allVariables(variables).find((item) => item.id === id)
@@ -636,15 +655,23 @@ export function InteractiveEdgeRuleEditor({
 export function InteractiveEffectsEditor({
   variables,
   effects,
+  readOnlyVariableIds,
   onChange,
 }: {
   variables: InteractiveVariableGroups
   effects: InteractiveEffect[]
+  readOnlyVariableIds?: ReadonlySet<string> | undefined
   onChange: (effects: InteractiveEffect[]) => void
 }) {
   const copy = useCopy()
+  const labels = useInteractiveLabels()
   const descriptionId = useId()
   const available = allVariables(variables)
+  const editable = readOnlyVariableIds ? {
+    global: variables.global.filter(({ id }) => !readOnlyVariableIds.has(id)),
+    local: variables.local.filter(({ id }) => !readOnlyVariableIds.has(id)),
+  } : variables
+  const initialVariable = firstVariable(editable)
 
   const patchEffect = (index: number, next: InteractiveEffect) => {
     onChange(effects.map((effect, effectIndex) => (effectIndex === index ? next : effect)))
@@ -681,11 +708,14 @@ export function InteractiveEffectsEditor({
                   </Button>
                 }
               >
-                <div className="grid gap-2">
+                {readOnlyVariableIds?.has(effect.variableId) ? (
+                  <p className="text-xs text-muted-foreground">{variable?.name ?? effect.variableId} · {labels.pityManaged}</p>
+                ) : <div className="grid gap-2">
                   <div className="grid min-w-0 gap-1 text-[0.7rem] text-muted-foreground">
                     <span>{copy.variableLabel}</span>
                     <VariableSelect
                       variables={variables}
+                      readOnlyVariableIds={readOnlyVariableIds}
                       variableId={effect.variableId}
                       label={copy.effectVariable(index)}
                       copy={copy}
@@ -718,7 +748,7 @@ export function InteractiveEffectsEditor({
                       />
                     </div>
                   </div>
-                </div>
+                </div>}
                 {!variable && (
                   <p className="mt-1.5 text-xs text-destructive" role="alert">
                     {copy.missingVariable}
@@ -729,9 +759,7 @@ export function InteractiveEffectsEditor({
           })}
         </div>
       )}
-      {available.length === 0 ? (
-        <p className="text-xs text-muted-foreground">{copy.noVariables}</p>
-      ) : (
+      {initialVariable ? (
         <Button
           type="button"
           variant="outline"
@@ -739,20 +767,20 @@ export function InteractiveEffectsEditor({
           aria-label={copy.addEffect}
           className="w-full"
           onClick={() => {
-            const variable = firstVariable(variables)
-            if (!variable) return
             onChange([
               ...effects,
               {
-                variableId: variable.id,
+                variableId: initialVariable.id,
                 operation: 'set',
-                value: variable.initial,
+                value: initialVariable.initial,
               },
             ])
           }}
         >
           + {copy.addEffect}
         </Button>
+      ) : (available.length === 0 || effects.length === 0) && (
+        <p className="text-xs text-muted-foreground">{available.length ? labels.pityManaged : copy.noVariables}</p>
       )}
     </section>
   )
@@ -775,23 +803,40 @@ function endpointLabel(
 
 function collectReferences(
   project: InteractiveProject,
+  scopeId: string | null,
   variableId: string,
   copy: Copy,
+  labels: ReturnType<typeof useInteractiveLabels>,
 ): VariableReference[] {
   const references: VariableReference[] = []
+  const usesVariable = ({ variableId: id }: { variableId: string }) => id === variableId
+  const hasEffect = (effects: readonly InteractiveEffect[] | undefined) => effects?.some(usesVariable)
   function usagesFor({ rule, effects }: Pick<InteractiveEdge, 'rule' | 'effects'>): string[] {
     const usages: string[] = []
-    if (rule?.checks.some(({ variableId: id }) => id === variableId)) usages.push(copy.conditionUsage)
-    if (effects?.some(({ variableId: id }) => id === variableId)) usages.push(copy.effectUsage)
+    if (rule?.checks.some(usesVariable)) usages.push(copy.conditionUsage)
+    if (hasEffect(effects)) usages.push(copy.effectUsage)
     return usages
   }
 
   for (const flow of project.flows) {
+    if (scopeId !== null && flow.id !== scopeId) continue
+    const resultRoutes = interactiveResultRoutes(flow, labels)
     for (const node of flow.nodes) {
       const usages = usagesFor(node)
       if (node.action) {
         const actionUsages = usagesFor(node.action)
         if (actionUsages.length > 0) usages.push(`${copy.action} ${node.action.label} · ${actionUsages.join(' / ')}`)
+      }
+      const challenge = node.challenge
+      if (challenge?.kind === 'unlock') {
+        if (hasEffect(challenge.successEffects)) usages.push(`${challenge.label} · ${labels.unlockSuccess}`)
+        if (hasEffect(challenge.failureEffects)) usages.push(`${challenge.label} · ${labels.unlockFailure}`)
+        if (hasEffect(challenge.lockedEffects)) usages.push(`${challenge.label} · ${labels.unlockLocked}`)
+      } else if (challenge?.kind === 'draw') {
+        for (const outcome of challenge.outcomes) {
+          if (hasEffect(outcome.effects)) usages.push(`${challenge.label} · ${outcome.label} · ${copy.effectUsage}`)
+        }
+        if (challenge.pity?.variableId === variableId) usages.push(`${challenge.label} · ${labels.pity}`)
       }
       if (usages.length === 0) continue
       references.push({
@@ -802,13 +847,14 @@ function collectReferences(
     }
     for (const edge of flow.edges) {
       const usages = usagesFor(edge)
+      if (hasEffect(edge.onAcceptEffects)) usages.push(labels.acceptEffects)
       for (const option of edge.followUp?.options ?? []) {
-        if (usagesFor(option).length) usages.push(`${option.label} · ${copy.effectUsage}`)
+        if (hasEffect(option.effects)) usages.push(`${option.label} · ${copy.effectUsage}`)
       }
       if (usages.length === 0) continue
       references.push({
         kind: 'edge',
-        label: `${edge.label || edge.id}（${flow.name}）`,
+        label: `${describeInteractiveEdge(edge, labels, resultRoutes.get(edge.id)?.label) || edge.id}（${flow.name}）`,
         detail: `${endpointLabel(project, edge.from)} → ${endpointLabel(project, edge.to)} · ${usages.join(' / ')}`,
       })
     }
@@ -927,6 +973,7 @@ export function InteractiveVariablePanel({
   session: InteractiveVariableSession
 }) {
   const copy = useCopy()
+  const labels = useInteractiveLabels()
   const descriptionId = useId()
   const [mutationError, setMutationError] = useState<string | null>(null)
   const [blockedDelete, setBlockedDelete] = useState<{
@@ -970,7 +1017,7 @@ export function InteractiveVariablePanel({
   }
 
   const requestDelete = (scopeId: string | null, variable: InteractiveVariable) => {
-    const references = collectReferences(project, variable.id, copy)
+    const references = collectReferences(project, scopeId, variable.id, copy, labels)
     if (references.length > 0) {
       setBlockedDelete({ variable, references })
       return

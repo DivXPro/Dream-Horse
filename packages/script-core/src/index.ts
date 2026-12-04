@@ -1,8 +1,11 @@
 export * from './schema.js'
 export {
   InteractiveActionSchema,
+  InteractiveChallengeSchema,
   InteractiveCheckSchema,
   InteractiveChoiceWindowSchema,
+  InteractiveDrawChallengeSchema,
+  InteractiveDrawOutcomeSchema,
   InteractiveEdgePatchSchema,
   InteractiveEdgeSchema,
   InteractiveEffectSchema,
@@ -15,6 +18,7 @@ export {
   InteractiveProjectSchema,
   InteractiveRuleSchema,
   InteractiveTemplateSchema,
+  InteractiveUnlockChallengeSchema,
   InteractiveVariableSchema,
   NodeRefSchema,
   getInteractiveFlowSceneIds,
@@ -26,8 +30,11 @@ export {
 } from './interactive-project.js'
 export type {
   InteractiveAction,
+  InteractiveChallenge,
   InteractiveCheck,
   InteractiveChoiceWindow,
+  InteractiveDrawChallenge,
+  InteractiveDrawOutcome,
   InteractiveEdge,
   InteractiveEdgePatch,
   InteractiveEffect,
@@ -41,8 +48,10 @@ export type {
   InteractivePluginRef,
   InteractivePluginValue,
   InteractiveProject,
+  InteractiveResultRef,
   InteractiveRule,
   InteractiveTemplate,
+  InteractiveUnlockChallenge,
   InteractiveVariable,
   NodeRef,
 } from './interactive-project.js'
@@ -67,6 +76,7 @@ export * from './stage.js'
 export * from './art-styles.js'
 export { seedFeatureFilm, seedFeatureFilmEntities } from './fixtures.js'
 export {
+  DramaSession as DramaDocument,
   DramaSession,
   createDramaSession,
   createInitialDramaSession,

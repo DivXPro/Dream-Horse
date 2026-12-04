@@ -8,6 +8,10 @@ const variableSchema = z.discriminatedUnion('type', [
   z.object({ ...variableFields, type: z.literal('boolean'), initial: z.boolean() }).strict(),
   z.object({ ...variableFields, type: z.literal('integer'), initial: z.number().int() }).strict(),
 ])
+const variableV2Schema = variableSchema.refine(
+  (variable) => variable.type === 'boolean' || Number.isSafeInteger(variable.initial),
+  { message: 'Initial integer must be a safe integer', path: ['initial'] },
+)
 const checkSchema = z.object({
   variableId: idSchema,
   operator: z.enum(['eq', 'ne', 'gt', 'gte', 'lt', 'lte']),
@@ -44,7 +48,7 @@ const challengeFields = {
   closeAtMs: z.number().int().positive().optional(),
   timeoutMs: z.number().int().min(1000).max(600000).optional(),
 }
-const unlockChallengeSchema = z.object({
+const unlockChallengeV1Schema = z.object({
   ...challengeFields,
   kind: z.literal('unlock'),
   digits: z.number().int().min(1).max(12),
@@ -53,63 +57,95 @@ const unlockChallengeSchema = z.object({
   successEffects: z.array(effectSchema),
   failureEffects: z.array(effectSchema).optional(),
 }).strict()
-const drawOutcomeSchema = z.object({
+const unlockChallengeV2Schema = unlockChallengeV1Schema.extend({
+  lockedEffects: z.array(effectSchema).optional(),
+  successResultEdgeId: idSchema.optional(),
+  lockedResultEdgeId: idSchema.optional(),
+}).strict()
+const drawOutcomeV1Schema = z.object({
   id: idSchema,
   label: z.string().min(1),
   weight: z.number().int().min(0).max(0xffff_ffff),
   effects: z.array(effectSchema).optional(),
 }).strict()
-const drawChallengeSchema = z.object({
+const drawOutcomeV2Schema = drawOutcomeV1Schema.extend({
+  resultEdgeId: idSchema.optional(),
+}).strict()
+const drawChallengeV1Schema = z.object({
   ...challengeFields,
   kind: z.literal('draw'),
-  outcomes: z.array(drawOutcomeSchema).min(1),
+  outcomes: z.array(drawOutcomeV1Schema).min(1),
   pity: z.object({
     variableId: idSchema,
     afterMisses: z.number().int().min(1).max(Number.MAX_SAFE_INTEGER),
     outcomeId: idSchema,
   }).strict().optional(),
 }).strict()
-const challengeSchema = z.discriminatedUnion('kind', [unlockChallengeSchema, drawChallengeSchema]).superRefine(
-  (challenge, context) => {
-    if (challenge.closeAtMs !== undefined && challenge.closeAtMs <= challenge.openAtMs) {
-      context.addIssue({
-        code: z.ZodIssueCode.custom,
-        message: 'closeAtMs must be greater than openAtMs',
-        path: ['closeAtMs'],
-      })
-    }
-    if (challenge.kind !== 'draw') return
-    const pity = challenge.pity
-    if (pity && !challenge.outcomes.some(({ id }) => id === pity.outcomeId)) {
-      context.addIssue({ code: z.ZodIssueCode.custom, message: 'Pity outcome must exist', path: ['pity', 'outcomeId'] })
-    }
-    const totalWeight = challenge.outcomes.reduce((total, { weight }) => total + weight, 0)
-    if (totalWeight <= 0 || totalWeight > 0xffff_ffff) {
-      context.addIssue({
-        code: z.ZodIssueCode.custom,
-        message: 'Total draw weight must be between 1 and 4294967295',
-        path: ['outcomes'],
-      })
-    }
-    if (new Set(challenge.outcomes.map(({ id }) => id)).size !== challenge.outcomes.length) {
-      context.addIssue({ code: z.ZodIssueCode.custom, message: 'Draw outcome IDs must be distinct', path: ['outcomes'] })
-    }
-  },
-)
+const drawChallengeV2Schema = drawChallengeV1Schema.extend({
+  outcomes: z.array(drawOutcomeV2Schema).min(1),
+}).strict()
+type ChallengeForValidation =
+  | z.infer<typeof unlockChallengeV1Schema>
+  | z.infer<typeof unlockChallengeV2Schema>
+  | z.infer<typeof drawChallengeV1Schema>
+  | z.infer<typeof drawChallengeV2Schema>
+
+function checkChallenge(challenge: ChallengeForValidation, context: z.RefinementCtx) {
+  if (challenge.closeAtMs !== undefined && challenge.closeAtMs <= challenge.openAtMs) {
+    context.addIssue({
+      code: z.ZodIssueCode.custom,
+      message: 'closeAtMs must be greater than openAtMs',
+      path: ['closeAtMs'],
+    })
+  }
+  if (challenge.kind !== 'draw') return
+  const pity = challenge.pity
+  if (pity && !challenge.outcomes.some(({ id }) => id === pity.outcomeId)) {
+    context.addIssue({ code: z.ZodIssueCode.custom, message: 'Pity outcome must exist', path: ['pity', 'outcomeId'] })
+  }
+  const totalWeight = challenge.outcomes.reduce((total, { weight }) => total + weight, 0)
+  if (totalWeight <= 0 || totalWeight > 0xffff_ffff) {
+    context.addIssue({
+      code: z.ZodIssueCode.custom,
+      message: 'Total draw weight must be between 1 and 4294967295',
+      path: ['outcomes'],
+    })
+  }
+  if (new Set(challenge.outcomes.map(({ id }) => id)).size !== challenge.outcomes.length) {
+    context.addIssue({ code: z.ZodIssueCode.custom, message: 'Draw outcome IDs must be distinct', path: ['outcomes'] })
+  }
+}
+const challengeV1Schema = z.discriminatedUnion('kind', [unlockChallengeV1Schema, drawChallengeV1Schema])
+  .superRefine(checkChallenge)
+const challengeV2Schema = z.discriminatedUnion('kind', [unlockChallengeV2Schema, drawChallengeV2Schema])
+  .superRefine(checkChallenge)
 const choiceStyleSchema = z.enum(['list', 'subtitle', 'cards'])
 const interactionTemplateSchema = z.enum(['choice', 'choice-with-follow-up', 'action', 'unlock', 'draw'])
-const followUpOptionSchema = z.object({
+const followUpOptionV1Schema = z.object({
   id: idSchema,
   label: z.string().trim().min(1),
   audioRef: idSchema.optional(),
   effects: z.array(effectSchema).optional(),
 }).strict()
-const followUpSchema = z.object({
+const followUpFields = {
   introAudioRef: idSchema.optional(),
   prompt: z.string().optional(),
   timeoutMs: z.number().int().min(1000).max(60000),
   defaultOptionId: idSchema,
-  options: z.array(followUpOptionSchema).min(1),
+}
+const followUpOptionV2Schema = followUpOptionV1Schema.extend({
+  resultEdgeId: idSchema.optional(),
+}).strict()
+const followUpV1Schema = z.object({
+  ...followUpFields,
+  options: z.array(followUpOptionV1Schema).min(1),
+}).strict().refine(({ options, defaultOptionId }) =>
+  options.some(({ id }) => id === defaultOptionId) && new Set(options.map(({ id }) => id)).size === options.length,
+  { message: 'Follow-up options need distinct IDs and an existing default', path: ['options'] },
+)
+const followUpV2Schema = z.object({
+  ...followUpFields,
+  options: z.array(followUpOptionV2Schema).min(1),
 }).strict().refine(({ options, defaultOptionId }) =>
   options.some(({ id }) => id === defaultOptionId) && new Set(options.map(({ id }) => id)).size === options.length,
   { message: 'Follow-up options need distinct IDs and an existing default', path: ['options'] },
@@ -142,7 +178,7 @@ function isJsonValue(value: unknown, ancestors: Set<object>): boolean {
   return true
 }
 
-const filmPluginRefSchema = z.object({
+const filmPluginRefV1Schema = z.object({
   id: z.string().regex(/^[a-z][a-z0-9-]{0,63}$/),
   version: z.string().regex(/^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$/),
   config: z.custom<Record<string, FilmPluginValue>>(
@@ -150,8 +186,11 @@ const filmPluginRefSchema = z.object({
     'Expected a JSON object',
   ),
 }).strict()
+const filmPluginRefV2Schema = filmPluginRefV1Schema.extend({
+  slotBindings: z.record(idSchema, idSchema).optional(),
+}).strict()
 
-const nodeSchema = z.object({
+const nodeV1Schema = z.object({
   id: idSchema,
   name: z.string(),
   prompt: z.string().optional(),
@@ -160,12 +199,16 @@ const nodeSchema = z.object({
   media: z.object({ kind: z.literal('video'), ref: idSchema.optional() }).strict().optional(),
   choiceWindow: choiceWindowSchema.optional(),
   action: actionSchema.optional(),
-  challenge: challengeSchema.optional(),
+  challenge: challengeV1Schema.optional(),
   interactionTemplate: interactionTemplateSchema.optional(),
-  interactionPlugin: filmPluginRefSchema.optional(),
+  interactionPlugin: filmPluginRefV1Schema.optional(),
   effects: z.array(effectSchema).optional(),
 }).strict()
-const edgeSchema = z.object({
+const nodeV2Schema = nodeV1Schema.extend({
+  challenge: challengeV2Schema.optional(),
+  interactionPlugin: filmPluginRefV2Schema.optional(),
+}).strict()
+const edgeV1Schema = z.object({
   id: idSchema,
   from: nodeRefSchema,
   to: nodeRefSchema,
@@ -174,24 +217,44 @@ const edgeSchema = z.object({
   order: z.number().finite(),
   rule: ruleSchema.optional(),
   effects: z.array(effectSchema).optional(),
-  followUp: followUpSchema.optional(),
+  followUp: followUpV1Schema.optional(),
 }).strict()
-const flowSchema = z.object({
+const edgeV2Schema = edgeV1Schema.extend({
+  kind: z.enum(['choice', 'continue', 'result']),
+  onAcceptEffects: z.array(effectSchema).optional(),
+  followUp: followUpV2Schema.optional(),
+}).strict()
+const flowV1Schema = z.object({
   id: idSchema,
   name: z.string(),
   variables: z.array(variableSchema),
-  nodes: z.array(nodeSchema),
-  edges: z.array(edgeSchema),
+  nodes: z.array(nodeV1Schema),
+  edges: z.array(edgeV1Schema),
+}).strict()
+const flowV2Schema = z.object({
+  id: idSchema,
+  name: z.string(),
+  variables: z.array(variableV2Schema),
+  nodes: z.array(nodeV2Schema),
+  edges: z.array(edgeV2Schema),
 }).strict()
 
 export const FilmManifestV1Schema = z.object({
   schemaVersion: z.literal(1),
   entry: nodeRefSchema.optional(),
   variables: z.array(variableSchema),
-  flows: z.array(flowSchema),
+  flows: z.array(flowV1Schema),
+}).strict()
+export const FilmManifestV2Schema = z.object({
+  schemaVersion: z.literal(2),
+  entry: nodeRefSchema.optional(),
+  variables: z.array(variableV2Schema),
+  flows: z.array(flowV2Schema),
 }).strict()
 
 export type FilmManifestV1 = z.infer<typeof FilmManifestV1Schema>
+export type FilmManifestV2 = z.infer<typeof FilmManifestV2Schema>
+export type FilmManifest = FilmManifestV1 | FilmManifestV2
 export type NodeRef = z.infer<typeof nodeRefSchema>
 export type FilmVariable = z.infer<typeof variableSchema>
 export type FilmCheck = z.infer<typeof checkSchema>
@@ -200,31 +263,54 @@ export type FilmEffect = z.infer<typeof effectSchema>
 export type FilmChoiceStyle = z.infer<typeof choiceStyleSchema>
 export type FilmChoiceWindow = z.infer<typeof choiceWindowSchema>
 export type FilmAction = z.infer<typeof actionSchema>
-export type FilmUnlockChallenge = z.infer<typeof unlockChallengeSchema>
-export type FilmDrawOutcome = z.infer<typeof drawOutcomeSchema>
-export type FilmDrawChallenge = z.infer<typeof drawChallengeSchema>
-export type FilmChallenge = z.infer<typeof challengeSchema>
+export type FilmUnlockChallenge = z.infer<typeof unlockChallengeV2Schema>
+export type FilmDrawOutcome = z.infer<typeof drawOutcomeV2Schema>
+export type FilmDrawChallenge = z.infer<typeof drawChallengeV2Schema>
+export type FilmChallenge = z.infer<typeof challengeV2Schema>
 export type FilmInteractionTemplate = z.infer<typeof interactionTemplateSchema>
-export type FilmFollowUp = z.infer<typeof followUpSchema>
-export type FilmFollowUpOption = z.infer<typeof followUpOptionSchema>
-export type FilmPluginRef = z.infer<typeof filmPluginRefSchema>
-export type FilmNode = z.infer<typeof nodeSchema>
-export type FilmEdge = z.infer<typeof edgeSchema>
-export type FilmFlow = z.infer<typeof flowSchema>
+export type FilmFollowUp = z.infer<typeof followUpV2Schema>
+export type FilmFollowUpOption = z.infer<typeof followUpOptionV2Schema>
+export type FilmPluginRef = z.infer<typeof filmPluginRefV2Schema>
+export type FilmNode = z.infer<typeof nodeV2Schema>
+export type FilmEdge = z.infer<typeof edgeV2Schema>
+export type FilmFlow = z.infer<typeof flowV2Schema>
 
 export type FilmReleaseIssue = {
   code: 'missingEntry' | 'duplicateId' | 'invalidEdgeRef' | 'missingMediaRef'
     | 'invalidChoiceWindow' | 'invalidFallbackCount' | 'invalidAction' | 'unknownVariable'
     | 'invalidChallenge' | 'invalidInteractionPlugin' | 'invalidInteractionTemplate' | 'invalidFollowUp'
+    | 'invalidEffect' | 'invalidSlotBinding' | 'invalidResultReference'
   path: readonly (string | number)[]
 }
 
-export function parseFilmManifest(input: unknown): FilmManifestV1 {
+export function parseFilmManifest(input: { schemaVersion: 1 }): FilmManifestV1
+export function parseFilmManifest(input: { schemaVersion: 2 }): FilmManifestV2
+export function parseFilmManifest(input: unknown): FilmManifest
+export function parseFilmManifest(input: unknown): FilmManifest {
+  if (input && typeof input === 'object' && 'schemaVersion' in input && input.schemaVersion === 2) {
+    return FilmManifestV2Schema.parse(input)
+  }
   return FilmManifestV1Schema.parse(input)
 }
 
 export function isFilmFallback({ kind, rule }: FilmEdge): boolean {
   return kind === 'continue' && (!rule || (rule.mode === 'all' && rule.checks.length === 0))
+}
+
+export function filmPityVariables(manifest: FilmManifest): Map<string | undefined, Set<string>> {
+  const managed = new Map<string | undefined, Set<string>>()
+  const globalIds = new Set(manifest.variables.map(({ id }) => id))
+  for (const flow of manifest.flows) {
+    for (const { challenge } of flow.nodes) {
+      if (challenge?.kind !== 'draw' || !challenge.pity) continue
+      const { variableId } = challenge.pity
+      const scope = globalIds.has(variableId) ? undefined : flow.id
+      const ids = managed.get(scope) ?? new Set<string>()
+      ids.add(variableId)
+      managed.set(scope, ids)
+    }
+  }
+  return managed
 }
 
 export function inferFilmInteractionTemplate(node: FilmNode, flow: FilmFlow): FilmInteractionTemplate | undefined {
@@ -236,16 +322,20 @@ export function inferFilmInteractionTemplate(node: FilmNode, flow: FilmFlow): Fi
   return hasFollowUp ? 'choice-with-follow-up' : 'choice'
 }
 
-export function validateFilmRelease(manifest: FilmManifestV1): readonly FilmReleaseIssue[] {
+export function validateFilmRelease(manifest: FilmManifest): readonly FilmReleaseIssue[] {
+  const flows: readonly FilmFlow[] = manifest.flows
+  const legacy = manifest.schemaVersion === 1
+  const pityVariables = filmPityVariables(manifest)
   const issues: FilmReleaseIssue[] = []
   const nodesByFlow = new Map<string, Set<string>>()
-  const variablesByFlow = new Map<string, Set<string>>()
-  for (const flow of manifest.flows) {
+  const variablesByFlow = new Map<string, Map<string, FilmVariable>>()
+  const globalsById = new Map(manifest.variables.map((variable) => [variable.id, variable]))
+  for (const flow of flows) {
     const nodes = nodesByFlow.get(flow.id) ?? new Set<string>()
     for (const node of flow.nodes) nodes.add(node.id)
     nodesByFlow.set(flow.id, nodes)
-    const variables = variablesByFlow.get(flow.id) ?? new Set<string>()
-    for (const variable of flow.variables) variables.add(variable.id)
+    const variables = variablesByFlow.get(flow.id) ?? new Map()
+    for (const variable of flow.variables) variables.set(variable.id, variable)
     variablesByFlow.set(flow.id, variables)
   }
   const hasNode = ({ flowId, nodeId }: NodeRef) => nodesByFlow.get(flowId)?.has(nodeId)
@@ -263,11 +353,11 @@ export function validateFilmRelease(manifest: FilmManifestV1): readonly FilmRele
 
   if (!manifest.entry || !hasNode(manifest.entry)) add('missingEntry', ['entry'])
   const globals = uniqueIds(manifest.variables, ['variables'])
-  uniqueIds(manifest.flows, ['flows'])
+  uniqueIds(flows, ['flows'])
   function checkVariables(
     references: readonly { variableId: string }[] | undefined,
     path: FilmReleaseIssue['path'],
-    locals: ReadonlySet<string> | undefined,
+    locals: { has(id: string): boolean } | undefined,
   ) {
     references?.forEach(({ variableId }, index) => {
       if (!globals.has(variableId) && !locals?.has(variableId)) {
@@ -275,12 +365,54 @@ export function validateFilmRelease(manifest: FilmManifestV1): readonly FilmRele
       }
     })
   }
+  function checkEffects(
+    effects: readonly FilmEffect[] | undefined,
+    path: FilmReleaseIssue['path'],
+    locals: ReadonlyMap<string, FilmVariable> | undefined,
+    sourceFlowId: string,
+  ) {
+    effects?.forEach((effect, index) => {
+      const effectPath = [...path, index]
+      const globalVariable = globalsById.get(effect.variableId)
+      const variable = globalVariable ?? locals?.get(effect.variableId)
+      if (!variable) {
+        add('unknownVariable', [...effectPath, 'variableId'])
+        return
+      }
+      if (pityVariables.get(globalVariable ? undefined : sourceFlowId)?.has(effect.variableId)) {
+        add('invalidEffect', [...effectPath, 'variableId'])
+        return
+      }
+      if (legacy) return
+      const valueMatches = variable.type === 'boolean'
+        ? typeof effect.value === 'boolean'
+        : typeof effect.value === 'number' && Number.isSafeInteger(effect.value)
+      if (effect.operation === 'add' && variable.type !== 'integer') {
+        add('invalidEffect', [...effectPath, 'operation'])
+      } else if (!valueMatches) {
+        add('invalidEffect', [...effectPath, 'value'])
+      }
+    })
+  }
 
-  manifest.flows.forEach((flow, flowIndex) => {
+  flows.forEach((flow, flowIndex) => {
     const path = ['flows', flowIndex]
-    const locals = uniqueIds(flow.variables, [...path, 'variables'])
+    uniqueIds(flow.variables, [...path, 'variables'])
+    const localVariables = new Map(flow.variables.map((variable) => [variable.id, variable]))
     const nodes = uniqueIds(flow.nodes, [...path, 'nodes'])
     uniqueIds(flow.edges, [...path, 'edges'])
+    const edgesById = new Map(flow.edges.map((edge) => [edge.id, edge]))
+    const resultBindings = new Set<FilmEdge>()
+    const bindResult = (source: NodeRef, edgeId: string | undefined, issuePath: FilmReleaseIssue['path']) => {
+      if (edgeId === undefined) return
+      const edge = edgesById.get(edgeId)
+      if (edge?.kind !== 'result' || source.flowId !== flow.id || edge.from.flowId !== source.flowId
+        || edge.from.nodeId !== source.nodeId || resultBindings.has(edge)) {
+        add('invalidResultReference', issuePath)
+      } else {
+        resultBindings.add(edge)
+      }
+    }
 
     const fallbackCounts = new Map<string, number>()
     const choiceSources = new Set<string>()
@@ -292,6 +424,7 @@ export function validateFilmRelease(manifest: FilmManifestV1): readonly FilmRele
     }
     flow.nodes.forEach((node, index) => {
       const nodePath = [...path, 'nodes', index]
+      const source = { flowId: flow.id, nodeId: node.id }
       if (node.media && !node.media.ref) add('missingMediaRef', [...nodePath, 'media', 'ref'])
       if (node.choiceWindow) {
         if (!node.media || node.ending !== undefined) add('invalidChoiceWindow', [...nodePath, 'choiceWindow'])
@@ -299,8 +432,8 @@ export function validateFilmRelease(manifest: FilmManifestV1): readonly FilmRele
       }
       if (node.action) {
         if (!node.media || node.ending !== undefined) add('invalidAction', [...nodePath, 'action'])
-        checkVariables(node.action.rule?.checks, [...nodePath, 'action', 'rule', 'checks'], locals)
-        checkVariables(node.action.effects, [...nodePath, 'action', 'effects'], locals)
+        checkVariables(node.action.rule?.checks, [...nodePath, 'action', 'rule', 'checks'], localVariables)
+        checkEffects(node.action.effects, [...nodePath, 'action', 'effects'], localVariables, flow.id)
       }
       if (node.challenge) {
         const challengePath = [...nodePath, 'challenge']
@@ -309,11 +442,17 @@ export function validateFilmRelease(manifest: FilmManifestV1): readonly FilmRele
         }
         if (fallbackCounts.get(node.id) !== 1) add('invalidFallbackCount', challengePath)
         if (node.challenge.kind === 'unlock') {
-          checkVariables(node.challenge.successEffects, [...challengePath, 'successEffects'], locals)
-          checkVariables(node.challenge.failureEffects, [...challengePath, 'failureEffects'], locals)
+          checkEffects(node.challenge.successEffects, [...challengePath, 'successEffects'], localVariables, flow.id)
+          checkEffects(node.challenge.failureEffects, [...challengePath, 'failureEffects'], localVariables, flow.id)
+          checkEffects(node.challenge.lockedEffects, [...challengePath, 'lockedEffects'], localVariables, flow.id)
+          bindResult(source, node.challenge.successResultEdgeId, [...challengePath, 'successResultEdgeId'])
+          bindResult(source, node.challenge.lockedResultEdgeId, [...challengePath, 'lockedResultEdgeId'])
         } else {
-          node.challenge.outcomes.forEach(({ effects }, outcomeIndex) =>
-            checkVariables(effects, [...challengePath, 'outcomes', outcomeIndex, 'effects'], locals))
+          node.challenge.outcomes.forEach(({ effects, resultEdgeId }, outcomeIndex) => {
+            const outcomePath = [...challengePath, 'outcomes', outcomeIndex]
+            checkEffects(effects, [...outcomePath, 'effects'], localVariables, flow.id)
+            bindResult(source, resultEdgeId, [...outcomePath, 'resultEdgeId'])
+          })
           if (node.challenge.pity) {
             const { variableId } = node.challenge.pity
             const variable = manifest.variables.find(({ id }) => id === variableId)
@@ -331,23 +470,48 @@ export function validateFilmRelease(manifest: FilmManifestV1): readonly FilmRele
       if (node.interactionTemplate && node.interactionTemplate !== inferFilmInteractionTemplate(node, flow)) {
         add('invalidInteractionTemplate', [...nodePath, 'interactionTemplate'])
       }
-      checkVariables(node.effects, [...nodePath, 'effects'], locals)
+      checkEffects(node.effects, [...nodePath, 'effects'], localVariables, flow.id)
+      if (node.interactionPlugin?.slotBindings) {
+        const bindings = Object.entries(node.interactionPlugin.slotBindings)
+        const usedEdges = new Set<string>()
+        for (const [slot, edgeId] of bindings) {
+          const bindingPath = [...nodePath, 'interactionPlugin', 'slotBindings', slot]
+          const edge = edgesById.get(edgeId)
+          if (!edge || edge.kind !== 'choice' || edge.from.nodeId !== node.id
+            || edge.from.flowId !== flow.id || usedEdges.has(edgeId)) {
+            add('invalidSlotBinding', bindingPath)
+          } else {
+            usedEdges.add(edgeId)
+          }
+        }
+      }
     })
     flow.edges.forEach((edge, index) => {
       const edgePath = [...path, 'edges', index]
       if (edge.from.flowId !== flow.id || !nodes.has(edge.from.nodeId)) add('invalidEdgeRef', [...edgePath, 'from'])
       if (!hasNode(edge.to)) add('invalidEdgeRef', [...edgePath, 'to'])
-      const sourceLocals = edge.from.flowId === flow.id ? locals : variablesByFlow.get(edge.from.flowId)
+      const sourceLocals = edge.from.flowId === flow.id ? localVariables : variablesByFlow.get(edge.from.flowId)
       checkVariables(edge.rule?.checks, [...edgePath, 'rule', 'checks'], sourceLocals)
-      checkVariables(edge.effects, [...edgePath, 'effects'], sourceLocals)
+      checkEffects(edge.effects, [...edgePath, 'effects'], sourceLocals, edge.from.flowId)
+      if (!legacy && edge.onAcceptEffects !== undefined) {
+        if (edge.kind !== 'choice') add('invalidEffect', [...edgePath, 'onAcceptEffects'])
+        else checkEffects(edge.onAcceptEffects, [...edgePath, 'onAcceptEffects'], sourceLocals, edge.from.flowId)
+      }
       if (edge.followUp) {
         const source = flow.nodes.find(({ id }) => id === edge.from.nodeId)
-        if (edge.kind !== 'choice' || !source?.choiceWindow || !source.media || source.ending !== undefined) {
+        if (edge.kind !== 'choice' || !source?.choiceWindow || !source.media || source.ending !== undefined
+          || (!legacy && source.challenge)) {
           add('invalidFollowUp', [...edgePath, 'followUp'])
         }
-        edge.followUp.options.forEach(({ effects }, index) =>
-          checkVariables(effects, [...edgePath, 'followUp', 'options', index, 'effects'], sourceLocals))
+        edge.followUp.options.forEach(({ effects, resultEdgeId }, optionIndex) => {
+          const optionPath = [...edgePath, 'followUp', 'options', optionIndex]
+          checkEffects(effects, [...optionPath, 'effects'], sourceLocals, edge.from.flowId)
+          bindResult(edge.from, resultEdgeId, [...optionPath, 'resultEdgeId'])
+        })
       }
+    })
+    flow.edges.forEach((edge, index) => {
+      if (edge.kind === 'result' && !resultBindings.has(edge)) add('invalidResultReference', [...path, 'edges', index, 'id'])
     })
   })
   return issues

@@ -58,20 +58,24 @@ import {
   InteractiveNodePatchSchema,
   InteractiveNodeSchema,
   InteractiveVariableSchema,
+  interactiveResultBindingKey,
   matchesNodeRef,
   nextInteractiveOrder,
   NodeRefSchema,
   projectInteractiveState,
+  readInteractiveResultBindings,
   readStoredInteractivePlugin,
   seedInteractiveState,
   snapshotInteractiveState,
   writeInteractiveFields,
   writeInteractiveFlow,
   writeInteractiveNode,
+  writeInteractiveResultBinding,
 } from './interactive-project.js'
 import type {
-  InteractiveEdge, InteractiveEdgePatch, InteractiveFlow, InteractiveJumpNode, InteractiveNode,
-  InteractiveNodePatch, InteractiveProject, InteractiveVariable, NodeRef,
+  InteractiveChallenge, InteractiveEdge, InteractiveEdgePatch, InteractiveFlow, InteractiveFollowUp,
+  InteractiveJumpNode, InteractiveNode, InteractiveNodePatch, InteractiveProject, InteractiveResultRef,
+  InteractiveVariable, NodeRef,
 } from './interactive-project.js'
 
 /**
@@ -368,6 +372,11 @@ function setNodeText(node: LoroMap, text: string): void {
   const target = children ?? node.getOrCreateContainer('children', new LoroList())
   const textContainer = target.insertContainer(0, new LoroText()).getAttached()!
   textContainer.insert(0, text)
+}
+
+function isInteractiveEdgeFrom(edge: LoroMap, ref: NodeRef): boolean {
+  const from = edge.get('from') as NodeRef | undefined
+  return from !== undefined && matchesNodeRef(from, ref)
 }
 
 // ─── Drama session ──────────────────────────────────────────────────────
@@ -745,12 +754,11 @@ export class DramaSession {
       flowMap.delete(flowId)
       if (entry && isRemoved(entry)) project.delete('entry')
       for (const flow of remaining) {
-        const stored = getInteractiveMap(flowMap, flow.id)
+        const stored = getInteractiveMap(flowMap, flow.id)!
         const nodes = getInteractiveMap(stored, 'nodes')
-        const edges = getInteractiveMap(stored, 'edges')
         for (const nodeId of removedJumps.get(flow.id) ?? []) nodes?.delete(nodeId)
         for (const edge of flow.edges) {
-          if (isRemoved(edge.from) || isRemoved(edge.to)) edges?.delete(edge.id)
+          if (isRemoved(edge.from) || isRemoved(edge.to)) this.deleteInteractiveEdge(stored, edge.id)
         }
       }
       for (const sceneId of sceneIds) this.deleteInteractiveScene(sceneId)
@@ -798,7 +806,9 @@ export class DramaSession {
         ...changes,
       })
     }
-    this.transaction(() => writeInteractiveFields(node, changes), 'updateInteractiveNode')
+    this.transaction(() => {
+      this.writeInteractiveGraphFields(this.getInteractiveFlowMap(ref.flowId)!, node, ref, changes)
+    }, 'updateInteractiveNode')
   }
 
   moveInteractiveNodes(flowId: string, positions: readonly { id: string; x: number; y: number }[]): void {
@@ -848,9 +858,9 @@ export class DramaSession {
       nodes.delete(ref.nodeId)
       if (entry && matchesNodeRef(entry, ref)) project.delete('entry')
       for (const flow of flows) {
-        const edges = getInteractiveMap(this.getInteractiveFlowMap(flow.id), 'edges')
+        const stored = this.getInteractiveFlowMap(flow.id)!
         for (const edge of flow.edges) {
-          if (matchesNodeRef(edge.from, ref) || matchesNodeRef(edge.to, ref)) edges?.delete(edge.id)
+          if (matchesNodeRef(edge.from, ref) || matchesNodeRef(edge.to, ref)) this.deleteInteractiveEdge(stored, edge.id)
         }
       }
       if (sceneId !== undefined) this.deleteInteractiveScene(sceneId)
@@ -870,26 +880,62 @@ export class DramaSession {
     this.requireInteractiveSceneNode(value.from)
     this.requireInteractiveNode(value.to)
     const flow = this.getInteractiveFlowMap(value.from.flowId)!
-    this.transaction(() => {
-      const edges = flow.ensureMergeableMap('edges')
-      const map = edges.ensureMergeableMap(value.id)
-      writeInteractiveFields(map, { ...value, rule: value.rule, effects: value.effects, followUp: value.followUp })
-    }, 'upsertInteractiveEdge')
+    this.transaction(() => this.writeInteractiveEdge(flow, value), 'upsertInteractiveEdge')
   }
 
   updateInteractiveEdge(flowId: string, edgeId: string, patch: InteractiveEdgePatch): void {
-    const edge = getInteractiveMap(getInteractiveMap(this.getInteractiveFlowMap(flowId), 'edges'), edgeId)
-    if (!edge) throw new Error(`interactive edge ${edgeId} not found`)
+    const flow = this.getInteractiveFlowMap(flowId)
+    const edge = getInteractiveMap(getInteractiveMap(flow, 'edges'), edgeId)
+    if (!flow || !edge) throw new Error(`interactive edge ${edgeId} not found`)
     const changes = InteractiveEdgePatchSchema.parse(patch)
-    const { to } = InteractiveEdgeSchema.parse({ ...edge.toJSON(), ...changes })
+    const { from, to } = InteractiveEdgeSchema.parse({ ...edge.toJSON(), ...changes })
     this.requireInteractiveNode(to)
-    this.transaction(() => writeInteractiveFields(edge, changes), 'updateInteractiveEdge')
+    this.transaction(() => this.writeInteractiveGraphFields(flow, edge, from, changes), 'updateInteractiveEdge')
   }
 
   removeInteractiveEdge(flowId: string, edgeId: string): void {
-    const edges = getInteractiveMap(this.getInteractiveFlowMap(flowId), 'edges')
-    if (!edges?.get(edgeId)) return
-    this.transaction(() => edges.delete(edgeId), 'removeInteractiveEdge')
+    const flow = this.getInteractiveFlowMap(flowId)
+    if (!flow || !getInteractiveMap(getInteractiveMap(flow, 'edges'), edgeId)) return
+    this.transaction(() => this.deleteInteractiveEdge(flow, edgeId), 'removeInteractiveEdge')
+  }
+
+  setInteractiveResultTarget(ref: NodeRef, result: InteractiveResultRef, target: NodeRef | undefined): void {
+    const source = this.requireInteractiveSceneNode(ref)
+    const flow = this.getInteractiveFlowMap(ref.flowId)!
+    const edges = getInteractiveMap(flow, 'edges')
+    const { owner, label } = this.requireInteractiveResultOwner(ref, result, source, edges)
+    const key = interactiveResultBindingKey(result)
+    const edgeId = readInteractiveResultBindings(owner)?.get(key) as string | undefined
+    const stored = edgeId === undefined ? undefined : getInteractiveMap(edges, edgeId)
+    const route = stored?.get('kind') === 'result' && isInteractiveEdgeFrom(stored, ref) ? stored : undefined
+
+    if (target === undefined) {
+      if (edgeId === undefined) return
+      this.transaction(() => {
+        if (route) this.deleteInteractiveEdge(flow, edgeId)
+        else writeInteractiveResultBinding(owner, key, undefined)
+      }, 'setInteractiveResultTarget')
+      return
+    }
+
+    const to = NodeRefSchema.parse(target)
+    this.requireInteractiveNode(to)
+    if (route) {
+      if (matchesNodeRef(route.get('to') as NodeRef, to)) return
+      this.transaction(() => route.set('to', to), 'setInteractiveResultTarget')
+      return
+    }
+
+    const identity = JSON.stringify([ref.flowId, ref.nodeId, result.kind === 'response' ? result.edgeId : null, key])
+    const stableId = recoveredId('result', identity)
+    const id = edges?.get(stableId) === undefined ? stableId : createId('result')
+    const order = (edges?.values() as LoroMap[] | undefined)?.reduce((latest, edge) =>
+      isInteractiveEdgeFrom(edge, ref) ? Math.max(latest, edge.get('order') as number) : latest, -1) ?? -1
+    const edge = InteractiveEdgeSchema.parse({ id, from: ref, to, kind: 'result', label, order: order + 1 })
+    this.transaction(() => {
+      this.writeInteractiveEdge(flow, edge)
+      writeInteractiveResultBinding(owner, key, id)
+    }, 'setInteractiveResultTarget')
   }
 
   reorderInteractiveEdges(ref: NodeRef, edgeIds: string[]): void {
@@ -947,6 +993,78 @@ export class DramaSession {
   private requireInteractiveJumpDestination(flowId: string, target: NodeRef): LoroMap {
     if (target.flowId === flowId) throw new Error('a cross-flow reference requires a different flow')
     return this.requireInteractiveSceneNode(target)
+  }
+
+  private requireInteractiveResultOwner(
+    ref: NodeRef,
+    result: InteractiveResultRef,
+    node: LoroMap,
+    edges: LoroMap | undefined,
+  ): { owner: LoroMap; label: string } {
+    if (result.kind === 'response') {
+      const choice = getInteractiveMap(edges, result.edgeId)
+      if (!choice || choice.get('kind') !== 'choice' || !isInteractiveEdgeFrom(choice, ref)) {
+        throw new Error(`interactive choice ${result.edgeId} does not belong to this node`)
+      }
+      const followUp = choice.get('followUp') as InteractiveFollowUp | undefined
+      const option = followUp?.options.find(({ id }) => id === result.optionId)
+      if (!option) throw new Error(`interactive response ${result.optionId} not found`)
+      return { owner: choice, label: option.label }
+    }
+    const challenge = node.get('challenge') as InteractiveChallenge | undefined
+    if (result.kind === 'draw') {
+      const outcome = challenge?.kind === 'draw' && challenge.outcomes.find(({ id }) => id === result.outcomeId)
+      if (!outcome) throw new Error(`interactive draw outcome ${result.outcomeId} not found`)
+      return { owner: node, label: outcome.label }
+    }
+    if (challenge?.kind !== 'unlock') throw new Error('interactive unlock challenge not found')
+    return { owner: node, label: result.kind === 'unlock-success' ? 'Unlocked' : 'Locked' }
+  }
+
+  private writeInteractiveGraphFields(
+    flow: LoroMap, owner: LoroMap, ref: NodeRef, fields: Parameters<typeof writeInteractiveFields>[1],
+  ): void {
+    const previous = readInteractiveResultBindings(owner)?.values() as string[] | undefined
+    writeInteractiveFields(owner, fields)
+    if (!previous?.length) return
+    const current = new Set(readInteractiveResultBindings(owner)?.values())
+    this.deleteInteractiveResultEdges(flow, ref, previous.filter((id) => !current.has(id)))
+  }
+
+  private writeInteractiveEdge(flow: LoroMap, edge: InteractiveEdge): void {
+    const map = flow.ensureMergeableMap('edges').ensureMergeableMap(edge.id)
+    const { rule, effects, onAcceptEffects, followUp } = edge
+    this.writeInteractiveGraphFields(flow, map, edge.from, { ...edge, rule, effects, onAcceptEffects, followUp })
+  }
+
+  private deleteInteractiveResultEdges(flow: LoroMap, ref: NodeRef, edgeIds: readonly string[]): void {
+    const edges = getInteractiveMap(flow, 'edges')
+    for (const id of edgeIds) {
+      const edge = getInteractiveMap(edges, id)
+      if (edge?.get('kind') === 'result' && isInteractiveEdgeFrom(edge, ref)) this.deleteInteractiveEdge(flow, id)
+    }
+  }
+
+  private deleteInteractiveEdge(flow: LoroMap, edgeId: string): void {
+    const edges = getInteractiveMap(flow, 'edges')
+    const edge = getInteractiveMap(edges, edgeId)
+    if (!edges || !edge) return
+    const from = edge.get('from') as NodeRef
+    const kind = edge.get('kind')
+    const responses = readInteractiveResultBindings(edge)?.values() as string[] | undefined
+    edges.delete(edgeId)
+    if (kind === 'choice' && responses) this.deleteInteractiveResultEdges(flow, from, responses)
+    if (kind !== 'result') return
+
+    const node = getInteractiveMap(getInteractiveMap(flow, 'nodes'), from.nodeId)
+    const owners = (edges.values() as LoroMap[]).filter((choice) =>
+      choice.get('kind') === 'choice' && isInteractiveEdgeFrom(choice, from))
+    if (node) owners.push(node)
+    for (const owner of owners) {
+      for (const [key, binding] of readInteractiveResultBindings(owner)?.entries() ?? []) {
+        if (binding === edgeId) writeInteractiveResultBinding(owner, key, undefined)
+      }
+    }
   }
 
   private getInteractiveVariableScope(flowId: string | null): LoroMap | undefined {

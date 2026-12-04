@@ -247,6 +247,7 @@ export function createPluginHost({
       config: ready.config as InteractionMountContext<unknown>['config'],
       runtimes: ready.runtimes,
       ...(visit.template && { template: visit.template }),
+      ...(visit.ref.slotBindings && { choiceSlots: Object.freeze({ ...visit.ref.slotBindings }) }),
       ...(prepareAudio && { prepareAudio: (ref: string) => {
         if (current === visit && visit.instance === instance) prepareAudio(ref)
       } }),
@@ -321,9 +322,9 @@ export function createPluginHost({
     }
   }
 
-  function finishSettlement(timedOut: boolean) {
+  function finishSettlement(failed: boolean) {
     if (!current) return
-    if (timedOut) failRenderer(current)
+    if (failed) failRenderer(current)
     else clear(current)
   }
 

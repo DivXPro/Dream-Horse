@@ -86,6 +86,7 @@ export function App() {
       const stageMatch = /^#\/stage\/([^/]+)$/.exec(path)
       const isDramaFreeRoute =
         ['', '#', '#/', '#/dramas', '#/media', '#/stage', '#/settings'].includes(path) ||
+        parseHash(path).name === 'interactionWorkshop' ||
         stageMatch !== null
       if (!nextDramaId && !isDramaFreeRoute) {
         location.hash = '#/dramas'

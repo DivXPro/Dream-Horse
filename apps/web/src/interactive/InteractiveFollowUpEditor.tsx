@@ -4,6 +4,7 @@ import type { InteractiveFollowUp, InteractiveFollowUpOption, InteractiveVariabl
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { useAppRuntime } from '../runtime.js'
+import type { RenderResultTarget } from './InteractiveChallengeEditor.js'
 import { InteractiveEffectsEditor } from './InteractiveRules.js'
 import { InteractiveSelect } from './InteractiveSelect.js'
 import { useInteractiveLabels } from './interactive-labels.js'
@@ -58,10 +59,13 @@ function AudioField({ label, audioRef, onChange }: {
   )
 }
 
-export function InteractiveFollowUpEditor({ value, onChange, variables }: {
+export function InteractiveFollowUpEditor({ edgeId, value, onChange, variables, readOnlyVariableIds, renderTarget }: {
+  edgeId: string
   value: InteractiveFollowUp | undefined
   onChange: (value: InteractiveFollowUp | undefined) => void
   variables: { global: InteractiveVariable[]; local: InteractiveVariable[] }
+  readOnlyVariableIds: ReadonlySet<string>
+  renderTarget: RenderResultTarget
 }) {
   const labels = useInteractiveLabels()
   const [invalidTimeout, setInvalidTimeout] = useState(false)
@@ -125,8 +129,9 @@ export function InteractiveFollowUpEditor({ value, onChange, variables }: {
               const { audioRef: _previous, ...response } = option
               updateOption({ ...response, ...(audioRef && { audioRef }) })
             }} />
-            <InteractiveEffectsEditor variables={variables} effects={option.effects ?? []}
+            <InteractiveEffectsEditor variables={variables} effects={option.effects ?? []} readOnlyVariableIds={readOnlyVariableIds}
               onChange={(effects) => updateOption({ ...option, effects })} />
+            {renderTarget({ kind: 'response', edgeId, optionId: option.id }, option.resultEdgeId)}
             <Button type="button" variant="ghost" size="xs" className="justify-self-end" disabled={value.options.length === 1}
               onClick={() => {
                 const options = value.options.filter(({ id }) => id !== option.id)

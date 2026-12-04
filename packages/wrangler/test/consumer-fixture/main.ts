@@ -21,6 +21,11 @@ const currentNode = document.getElementById('current-node')!
 const hasKey = document.getElementById('has-key')!
 const callStatus = document.getElementById('call-status')!
 const callReply = document.getElementById('call-reply')!
+const workshopVariables = [
+  ['answeredCall', document.getElementById('answered-call')!],
+  ['agrees', document.getElementById('agrees')!],
+  ['trust', document.getElementById('trust')!],
+] as const
 const trail = document.getElementById('trail')!
 const startNode = document.querySelector<HTMLSelectElement>('#start-node')!
 const rendererSwitch = document.getElementById('renderer-switch')!
@@ -28,6 +33,7 @@ simulateFailure.checked = params.get('failMediaOnce') === '1'
 
 const manifestName = params.get('manifest')
   ?? (isChallenges ? 'challenges.json' : is3DCall ? 'call-3d.json' : 'manifest.json')
+const workshopSample = manifestName === 'wrangler-plugins/samples/phone.json'
 const manifestResponse = await fetch(new URL(manifestName, document.baseURI), { cache: 'no-store' })
 if (!manifestResponse.ok) throw new Error(`Could not load ${manifestName}: ${manifestResponse.status}`)
 const manifest = parseFilmManifest(await manifestResponse.json())
@@ -36,7 +42,7 @@ if (isBlobCall && callNode?.interactionPlugin) callNode.interactionPlugin.id = '
 if (callRenderer === 'default' && callNode) delete callNode.interactionPlugin
 
 const clips = new Map([
-  ['call-clip', '/media/call.webm'],
+  ['call-clip', workshopSample ? '/wrangler-plugins/samples/phone.webm' : '/media/call.webm'],
   ['call-dialogue', '/call-dialogue.mp3'],
   ['reply-parking', '/call-reply-parking.mp3'],
   ['reply-wait', '/call-reply-wait.mp3'],
@@ -61,6 +67,7 @@ const diagnosticText = {
   noAvailableExit: '当前节点没有可用出口。',
   automaticStepLimit: '自动推进次数已达到上限。',
   missingMediaAsset: '当前节点没有视频素材。',
+  invalidEffect: '变量更新失败。',
 } as const
 
 const labels = {
@@ -122,6 +129,9 @@ function renderState(snapshot: FilmPlayerSnapshot | undefined) {
   callStatus.textContent = formatStatus(snapshot)
   const reply = snapshot?.globalValues.callReply
   callReply.textContent = reply === 1 ? '我去停车场' : reply === 2 ? '你先说怎么了' : '—'
+  if (workshopSample) {
+    for (const [id, element] of workshopVariables) element.textContent = String(snapshot?.globalValues[id] ?? '—')
+  }
   trail.replaceChildren(...(snapshot?.trail ?? []).map(({ ref }) => {
     const item = document.createElement('li')
     item.textContent = `${ref.flowId}:${ref.nodeId}`
@@ -140,6 +150,7 @@ for (const { label } of startNodes) startNode.add(new Option(label))
 hasKey.closest('div')!.hidden = isCallSample
 callStatus.closest('div')!.hidden = !isCallSample
 callReply.closest('div')!.hidden = !is3DCall
+for (const [, element] of workshopVariables) element.closest('div')!.hidden = !workshopSample
 rendererSwitch.hidden = !isCallSample || isBlobCall
 if (!rendererSwitch.hidden) {
   rendererSwitch.querySelectorAll<HTMLAnchorElement>('[data-renderer]').forEach((link) => {

@@ -6,6 +6,7 @@ import { cp } from 'node:fs/promises'
 import { fileURLToPath } from 'node:url'
 import { dirname, resolve } from 'node:path'
 import { createRequire } from 'node:module'
+import { interactionPluginAssets } from './vite.interaction-assets.js'
 
 const requireFromWeb = createRequire(import.meta.url)
 
@@ -35,7 +36,7 @@ function cameraCatalog(): Plugin {
 }
 
 export default defineConfig({
-  plugins: [react(), tailwindcss(), wasm(), cameraCatalog()],
+  plugins: [react(), tailwindcss(), wasm(), cameraCatalog(), interactionPluginAssets()],
   build: {
     // Keep native top-level await for WASM. Rewriting lazy chunks can break
     // Three.js class static initializers that refer to the class itself.

@@ -1,5 +1,5 @@
 import { lazy, Suspense, useCallback, useContext, useEffect, useEffectEvent, useLayoutEffect, useSyncExternalStore, useState } from 'react'
-import { ArrowLeft, Cube as Box, Check, FilmScript, FilmStrip, Folders, Globe as Earth, FolderOpen, Images, MaskHappy, Package, Park, Plus, Translate } from '@phosphor-icons/react'
+import { ArrowLeft, Cube as Box, Check, FilmScript, FilmStrip, Folders, Globe as Earth, FolderOpen, Images, MaskHappy, Package, Park, Plus, PuzzlePiece, Translate } from '@phosphor-icons/react'
 import { Button } from '@/components/ui/button'
 import {
   DropdownMenu,
@@ -39,6 +39,8 @@ import { WorkspaceLoading } from './WorkspaceLoading.js'
 import { useMinimumLoading, type WorkspaceLoadingTiming } from './useMinimumLoading.js'
 import { StageEditorErrorBoundary } from '../stage/StageEditorErrorBoundary.js'
 import { WritingStartView } from '../views/WritingStartView.js'
+import { InteractionWorkshopView } from '../views/InteractionWorkshopView.js'
+import { useInteractionWorkshopLabels } from '../interactive/interaction-workshop-labels.js'
 
 declare global {
   interface Window {
@@ -123,6 +125,7 @@ export function AppShell({ onSelectDrama, stageLoadingTiming }: {
 }) {
   const { route, navigate } = useHashRoute()
   const { t } = useTranslation()
+  const workshop = useInteractionWorkshopLabels()
   const runtime = useContext(AppRuntimeContext)
   const entityStore = runtime?.entityStore
   const dramaId = runtime?.dramaId
@@ -147,6 +150,7 @@ export function AppShell({ onSelectDrama, stageLoadingTiming }: {
     route.name === 'home' ||
     route.name === 'dramas' ||
     route.name === 'media' ||
+    route.name === 'interactionWorkshop' ||
     route.name === 'stageGlobal' ||
     route.name === 'settings'
   // A native hashchange can reach the shell before App has booted the new drama.
@@ -305,6 +309,16 @@ export function AppShell({ onSelectDrama, stageLoadingTiming }: {
           </button>
           <button
             type="button"
+            aria-label={workshop.title}
+            aria-current={route.name === 'interactionWorkshop' ? 'page' : undefined}
+            onClick={() => navigate({ name: 'interactionWorkshop' })}
+            className={portalNavButton}
+            title={workshop.title}
+          >
+            <PuzzlePiece className="size-6" weight="light" />
+          </button>
+          <button
+            type="button"
             aria-label={t('shell.nav.stage')}
             aria-current={route.name === 'stageGlobal' || route.name === 'stageEditor' ? 'page' : undefined}
             onClick={() => navigate({ name: 'stageGlobal' })}
@@ -335,6 +349,12 @@ export function AppShell({ onSelectDrama, stageLoadingTiming }: {
             <SettingsView onArtStylesChanged={() => void refreshDramas()} />
           ) : route.name === 'stageGlobal' ? (
             <StageGlobalView dramas={dramas} />
+          ) : route.name === 'interactionWorkshop' ? (
+            <InteractionWorkshopView
+              component={route.component}
+              onOpen={(component) => navigate({ name: 'interactionWorkshop', component })}
+              onBack={() => navigate({ name: 'interactionWorkshop' })}
+            />
           ) : (
             <PortalView
               mode={route.name === 'media' ? 'media' : 'dramas'}

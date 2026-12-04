@@ -1,6 +1,7 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { useEffect } from 'react'
+import { webcrypto } from 'node:crypto'
 import { describe, expect, test, vi } from 'vitest'
 import { createDramaSession, createMemoryEntityStore, INTERACTIVE_SCRIPT_ID } from '@dreamloom/script-core'
 import type { InteractiveFlow, InteractiveNode, InteractiveProject, NodeRef } from '@dreamloom/script-core'
@@ -104,6 +105,7 @@ const runtime = {
     setInteractiveEntry: vi.fn(),
     addInteractiveJumpNode: vi.fn(),
     upsertInteractiveEdge: vi.fn(),
+    setInteractiveResultTarget: vi.fn(),
     removeInteractiveNode: vi.fn(),
     recordInteractiveEdit: <Value,>(edit: () => Value) => edit(),
   }),
@@ -286,6 +288,128 @@ describe('interactive inspector', () => {
       to: { flowId: 'pier', nodeId: 'arrival' },
       kind: 'continue',
     }))
+  })
+
+  test('validates numeric passwords and saves a digest that preserves leading zeros', async () => {
+    runtime.session.getInteractiveProject.mockReturnValueOnce({
+      ...project, flows: [{ ...flow, edges: [] }, project.flows[1]!],
+    })
+    vi.stubGlobal('crypto', webcrypto)
+    try {
+      const user = await openNode()
+      await user.click(screen.getByRole('combobox', { name: '交互模板' }))
+      await user.click(await screen.findByRole('option', { name: '密码锁' }))
+      const password = screen.getByLabelText('数字密码')
+      const save = screen.getByRole('button', { name: '保存密码' })
+      runtime.session.updateInteractiveNode.mockClear()
+      await user.type(password, '04a7')
+      await user.click(save)
+      expect(password).toHaveAccessibleDescription(/1 到 12 位数字/)
+      expect(runtime.session.updateInteractiveNode).not.toHaveBeenCalled()
+
+      await user.clear(password)
+      await user.type(password, '0427')
+      await user.click(save)
+      await waitFor(() => expect(runtime.session.updateInteractiveNode).toHaveBeenCalledWith(project.entry,
+        expect.objectContaining({
+          interactionTemplate: 'unlock',
+          challenge: expect.objectContaining({
+            kind: 'unlock', digits: 4,
+            answerHash: 'sha256:e4782cfc2b471cd4e24686f692188416d8a313cccb62679dc08c348447c2507b',
+          }),
+        })))
+    } finally {
+      vi.unstubAllGlobals()
+    }
+  })
+
+  test('edits immediate choice effects and routes a response through its own result reference', async () => {
+    const response = { id: 'parking', label: '去停车场', resultEdgeId: 'parking-result' }
+    const choice = {
+      ...flow.edges[0]!,
+      followUp: { timeoutMs: 6000, defaultOptionId: response.id, options: [response] },
+    }
+    runtime.session.getInteractiveProject.mockReturnValueOnce({
+      ...project,
+      variables: [{ id: 'answered', name: '已接听', type: 'boolean', initial: false }],
+      flows: [{
+        ...flow, nodes: [{ ...node, choiceWindow: { openAtMs: 0 } }],
+        edges: [choice, { ...choice, id: 'parking-result', kind: 'result', label: '旧连线名称', followUp: undefined }],
+      }, project.flows[1]!],
+    })
+    const user = await openNode()
+    expect(screen.getByRole('button', { name: /去停车场/ })).toBeInTheDocument()
+    const result = screen.getByText('去码头', { selector: 'summary span' })
+    await user.click(result)
+    const immediate = within(result.closest('details')!).getByText('选择时更新')
+    await user.click(immediate)
+    await user.click(within(immediate.closest('details')!).getByRole('button', { name: '添加变量更新' }))
+    expect(runtime.session.upsertInteractiveEdge).toHaveBeenLastCalledWith(expect.objectContaining({
+      id: 'route',
+      onAcceptEffects: [{ variableId: 'answered', operation: 'set', value: false }],
+    }))
+
+    await user.click(screen.getByRole('button', { name: /去码头/ }))
+    await user.click(screen.getByText('后续选择', { selector: 'summary span' }))
+    const resultRef = { kind: 'response', edgeId: 'route', optionId: 'parking' }
+    await user.click(screen.getByRole('combobox', { name: '独立去向' }))
+    await user.click(await screen.findByRole('option', { name: /开场/ }))
+    expect(runtime.session.setInteractiveResultTarget).toHaveBeenLastCalledWith(project.entry, resultRef, project.entry)
+    await user.click(screen.getByRole('button', { name: '清除独立去向' }))
+    expect(runtime.session.setInteractiveResultTarget).toHaveBeenLastCalledWith(project.entry, resultRef, undefined)
+  })
+
+  test('opens result edges without offering primary route settings and clears through the result command', async () => {
+    runtime.session.getInteractiveProject.mockReturnValueOnce({
+      ...project,
+      flows: [{
+        ...flow,
+        nodes: [{ ...node, interactionTemplate: 'draw', challenge: {
+          id: 'pack', kind: 'draw', label: '拆卡包', openAtMs: 0,
+          outcomes: [{ id: 'rare', label: '稀有卡', weight: 1, resultEdgeId: 'rare-result' }],
+        } }],
+        edges: [{ ...flow.edges[0]!, id: 'rare-result', kind: 'result' }],
+      }, project.flows[1]!],
+    })
+    const user = await openNode()
+    await user.click(screen.getByRole('button', { name: '结果 · 稀有卡' }))
+    const inspector = within(screen.getByRole('complementary', { name: '连线属性' }))
+    expect(inspector.queryByRole('combobox', { name: '连线类型' })).not.toBeInTheDocument()
+    expect(inspector.queryByText('出现条件')).not.toBeInTheDocument()
+    await user.click(inspector.getByRole('button', { name: '删除连线' }))
+    expect(runtime.session.setInteractiveResultTarget).toHaveBeenLastCalledWith(project.entry, { kind: 'draw', outcomeId: 'rare' }, undefined)
+  })
+
+  test('validates draw weights and can configure a counter and a cross-flow outcome target', async () => {
+    runtime.session.getInteractiveProject.mockReturnValueOnce({
+      ...project,
+      variables: [{ id: 'misses', name: '未抽中次数', type: 'integer', initial: 0 }],
+      flows: [{
+        ...flow, edges: [],
+        nodes: [{ ...node, interactionTemplate: 'draw', challenge: {
+          id: 'pack', kind: 'draw', label: '拆卡包', openAtMs: 0,
+          outcomes: [{ id: 'rare', label: '稀有卡', weight: 1 }],
+        } }],
+      }, project.flows[1]!],
+    })
+    const user = await openNode()
+    runtime.session.updateInteractiveNode.mockClear()
+    const weight = screen.getByRole('spinbutton', { name: '权重' })
+    await user.clear(weight)
+    await user.type(weight, '0')
+    await user.tab()
+    expect(weight).toHaveAccessibleDescription(/总权重/)
+    expect(runtime.session.updateInteractiveNode).not.toHaveBeenCalled()
+
+    await user.click(screen.getByRole('button', { name: '启用保底' }))
+    expect(runtime.session.updateInteractiveNode).toHaveBeenLastCalledWith(project.entry,
+      expect.objectContaining({ challenge: expect.objectContaining({
+        pity: { variableId: 'misses', afterMisses: 5, outcomeId: 'rare' },
+      }) }))
+    await user.click(screen.getByRole('combobox', { name: '独立去向' }))
+    await user.click(await screen.findByRole('option', { name: /抵达码头/ }))
+    expect(runtime.session.setInteractiveResultTarget).toHaveBeenLastCalledWith(project.entry,
+      { kind: 'draw', outcomeId: 'rare' }, { flowId: 'pier', nodeId: 'arrival' })
   })
 
   test('sets the project entry separately from trial playback', async () => {

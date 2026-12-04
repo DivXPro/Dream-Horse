@@ -30,14 +30,21 @@ export const InteractiveEffectSchema = z.object({
 })
 export type InteractiveEffect = z.infer<typeof InteractiveEffectSchema>
 
-export const InteractiveTemplateSchema = z.enum(['choice', 'choice-with-follow-up', 'action'])
+export const InteractiveTemplateSchema = z.enum(['choice', 'choice-with-follow-up', 'action', 'unlock', 'draw'])
 export type InteractiveTemplate = z.infer<typeof InteractiveTemplateSchema>
+
+export type InteractiveResultRef =
+  | { kind: 'response'; edgeId: string; optionId: string }
+  | { kind: 'unlock-success' }
+  | { kind: 'unlock-locked' }
+  | { kind: 'draw'; outcomeId: string }
 
 const InteractiveFollowUpOptionSchema = z.object({
   id: interactiveId,
   label: z.string().trim().min(1),
   audioRef: interactiveId.optional(),
   effects: z.array(InteractiveEffectSchema).optional(),
+  resultEdgeId: interactiveId.optional(),
 })
 export type InteractiveFollowUpOption = z.infer<typeof InteractiveFollowUpOptionSchema>
 
@@ -88,6 +95,74 @@ export const InteractiveActionSchema = z.object({
 })
 export type InteractiveAction = z.infer<typeof InteractiveActionSchema>
 
+const challengeFields = {
+  id: interactiveId,
+  label: z.string().min(1),
+  openAtMs: z.number().int().nonnegative(),
+  closeAtMs: z.number().int().positive().optional(),
+  timeoutMs: z.number().int().min(1000).max(600000).optional(),
+}
+
+export const InteractiveUnlockChallengeSchema = z.object({
+  ...challengeFields,
+  kind: z.literal('unlock'),
+  digits: z.number().int().min(1).max(12),
+  maxAttempts: z.number().int().min(1).max(10),
+  answerHash: z.string().regex(/^sha256:[0-9a-f]{64}$/),
+  successEffects: z.array(InteractiveEffectSchema),
+  failureEffects: z.array(InteractiveEffectSchema).optional(),
+  lockedEffects: z.array(InteractiveEffectSchema).optional(),
+  successResultEdgeId: interactiveId.optional(),
+  lockedResultEdgeId: interactiveId.optional(),
+}).strict()
+export type InteractiveUnlockChallenge = z.infer<typeof InteractiveUnlockChallengeSchema>
+
+export const InteractiveDrawOutcomeSchema = z.object({
+  id: interactiveId,
+  label: z.string().min(1),
+  weight: z.number().int().min(0).max(0xffff_ffff),
+  effects: z.array(InteractiveEffectSchema).optional(),
+  resultEdgeId: interactiveId.optional(),
+}).strict()
+export type InteractiveDrawOutcome = z.infer<typeof InteractiveDrawOutcomeSchema>
+
+export const InteractiveDrawChallengeSchema = z.object({
+  ...challengeFields,
+  kind: z.literal('draw'),
+  outcomes: z.array(InteractiveDrawOutcomeSchema).min(1),
+  pity: z.object({
+    variableId: interactiveId,
+    afterMisses: z.number().int().min(1).max(Number.MAX_SAFE_INTEGER),
+    outcomeId: interactiveId,
+  }).strict().optional(),
+}).strict()
+export type InteractiveDrawChallenge = z.infer<typeof InteractiveDrawChallengeSchema>
+
+export const InteractiveChallengeSchema = z.discriminatedUnion('kind', [
+  InteractiveUnlockChallengeSchema, InteractiveDrawChallengeSchema,
+]).superRefine((challenge, context) => {
+  if (challenge.closeAtMs !== undefined && challenge.closeAtMs <= challenge.openAtMs) {
+    context.addIssue({
+      code: z.ZodIssueCode.custom, path: ['closeAtMs'], message: 'closeAtMs must be greater than openAtMs',
+    })
+  }
+  if (challenge.kind !== 'draw') return
+  const { outcomes, pity } = challenge
+  if (pity && !outcomes.some(({ id }) => id === pity.outcomeId)) {
+    context.addIssue({ code: z.ZodIssueCode.custom, path: ['pity', 'outcomeId'], message: 'Pity outcome must exist' })
+  }
+  const totalWeight = outcomes.reduce((total, { weight }) => total + weight, 0)
+  if (totalWeight <= 0 || totalWeight > 0xffff_ffff) {
+    context.addIssue({
+      code: z.ZodIssueCode.custom, path: ['outcomes'], message: 'Total draw weight must be between 1 and 4294967295',
+    })
+  }
+  if (new Set(outcomes.map(({ id }) => id)).size !== outcomes.length) {
+    context.addIssue({ code: z.ZodIssueCode.custom, path: ['outcomes'], message: 'Draw outcome IDs must be distinct' })
+  }
+})
+export type InteractiveChallenge = z.infer<typeof InteractiveChallengeSchema>
+
 export type InteractivePluginValue =
   | null | boolean | number | string
   | InteractivePluginValue[] | { [key: string]: InteractivePluginValue }
@@ -122,6 +197,7 @@ export const InteractivePluginRefSchema = z.object({
     (value) => isJsonObject(value) && isJsonValue(value, new Set()),
     'Expected a JSON object',
   ),
+  slotBindings: z.record(interactiveId).optional(),
 }).strict()
 export type InteractivePluginRef = z.infer<typeof InteractivePluginRefSchema>
 
@@ -137,6 +213,7 @@ const interactiveNodeFields = z.object({
   media: z.object({ kind: z.literal('video'), assetId: interactiveId.optional() }).optional(),
   choiceWindow: InteractiveChoiceWindowSchema.optional(),
   action: InteractiveActionSchema.optional(),
+  challenge: InteractiveChallengeSchema.optional(),
   interactionTemplate: InteractiveTemplateSchema.optional(),
   interactionPlugin: InteractivePluginRefSchema.optional(),
   borderColor: z.string().regex(/^#[0-9a-fA-F]{6}$/).optional(),
@@ -158,11 +235,12 @@ export const InteractiveEdgeSchema = z.object({
   id: interactiveId,
   from: NodeRefSchema,
   to: NodeRefSchema,
-  kind: z.enum(['choice', 'continue']),
+  kind: z.enum(['choice', 'continue', 'result']),
   label: z.string(),
   order: z.number().finite(),
   rule: InteractiveRuleSchema.optional(),
   effects: z.array(InteractiveEffectSchema).optional(),
+  onAcceptEffects: z.array(InteractiveEffectSchema).optional(),
   followUp: InteractiveFollowUpSchema.optional(),
 })
 export type InteractiveEdge = z.infer<typeof InteractiveEdgeSchema>
@@ -211,13 +289,18 @@ export const InteractiveProjectSnapshotSchema: z.ZodType<InteractiveProjectSnaps
   flows: z.array(interactiveFlowFields.extend({ outline: z.string().optional() })),
 })
 
-type StoredSceneNode = Omit<InteractiveNode, 'interactionPlugin'> & { interactionPlugin?: string }
+type StoredResultMetadata = {
+  resultBindings?: Record<string, string>
+  resultBindingClears?: Record<string, boolean>
+}
+type StoredSceneNode = Omit<InteractiveNode, 'interactionPlugin'> & { interactionPlugin?: string } & StoredResultMetadata
+type StoredEdge = InteractiveEdge & StoredResultMetadata
 type OrderedNode = (StoredSceneNode | InteractiveJumpNode) & { order: number }
 type StoredFlow = Pick<FlowSnapshot, 'id' | 'name' | 'outline'> & {
   order: number
   variables?: Record<string, InteractiveVariable>
   nodes?: Record<string, OrderedNode>
-  edges?: Record<string, InteractiveEdge>
+  edges?: Record<string, StoredEdge>
 }
 type StoredProject = {
   entry?: NodeRef
@@ -287,6 +370,87 @@ export function readStoredInteractivePlugin(value: string): InteractivePluginRef
   return JSON.parse(value) as InteractivePluginRef
 }
 
+export function interactiveResultBindingKey(result: InteractiveResultRef): string {
+  if (result.kind === 'response') return `response:${result.optionId}`
+  if (result.kind === 'draw') return `draw:${result.outcomeId}`
+  return result.kind
+}
+
+export function readInteractiveResultBindings(owner: LoroMap | undefined): LoroMap | undefined {
+  return getInteractiveMap(owner, 'resultBindings')
+}
+
+function readInteractiveResultBindingClears(owner: LoroMap | undefined): LoroMap | undefined {
+  return getInteractiveMap(owner, 'resultBindingClears')
+}
+
+export function writeInteractiveResultBinding(owner: LoroMap, key: string, edgeId: string | undefined): void {
+  const bindings = readInteractiveResultBindings(owner)
+  const clears = readInteractiveResultBindingClears(owner)
+  if (edgeId === undefined) {
+    bindings?.delete(key)
+    if (clears?.get(key) !== true) owner.ensureMergeableMap('resultBindingClears').set(key, true)
+    return
+  }
+  clears?.delete(key)
+  if (bindings?.get(key) !== edgeId) owner.ensureMergeableMap('resultBindings').set(key, edgeId)
+}
+
+type MapResultEdge = (key: string, edgeId: string | undefined) => string | undefined
+
+function mapResultRows<Row extends { id: string; resultEdgeId?: string | undefined }>(
+  rows: Row[],
+  kind: 'response' | 'draw',
+  mapEdge: MapResultEdge,
+): Row[] {
+  return rows.map((row) => {
+    const next = { ...row }
+    const edgeId = mapEdge(`${kind}:${row.id}`, row.resultEdgeId)
+    if (edgeId === undefined) delete next.resultEdgeId
+    else next.resultEdgeId = edgeId
+    return next
+  })
+}
+
+function mapChallengeResults(challenge: InteractiveChallenge, mapEdge: MapResultEdge): InteractiveChallenge {
+  if (challenge.kind === 'draw') return { ...challenge, outcomes: mapResultRows(challenge.outcomes, 'draw', mapEdge) }
+  const { successResultEdgeId, lockedResultEdgeId, ...unlock } = challenge
+  const success = mapEdge('unlock-success', successResultEdgeId)
+  const locked = mapEdge('unlock-locked', lockedResultEdgeId)
+  return {
+    ...unlock,
+    ...(success !== undefined && { successResultEdgeId: success }),
+    ...(locked !== undefined && { lockedResultEdgeId: locked }),
+  }
+}
+
+function writeInteractiveResultDetails(
+  owner: LoroMap,
+  field: 'followUp' | 'challenge',
+  details: InteractiveFollowUp | InteractiveChallenge | undefined,
+): void {
+  const bindings = readInteractiveResultBindings(owner)
+  const clears = readInteractiveResultBindingClears(owner)
+  const retained = new Set<string>()
+  const moveBinding: MapResultEdge = (key, edgeId) => {
+    retained.add(key)
+    if (edgeId !== undefined && bindings?.get(key) === undefined && clears?.get(key) !== true) {
+      writeInteractiveResultBinding(owner, key, edgeId)
+    }
+    return undefined
+  }
+  if (details === undefined) owner.delete(field)
+  else {
+    const value = 'options' in details
+      ? { ...details, options: mapResultRows(details.options, 'response', moveBinding) }
+      : mapChallengeResults(details, moveBinding)
+    owner.set(field, JSON.parse(JSON.stringify(value)))
+  }
+  for (const key of bindings?.keys() ?? []) {
+    if (!retained.has(key)) writeInteractiveResultBinding(owner, key, undefined)
+  }
+}
+
 export function snapshotInteractiveState(map: LoroMap): InteractiveProjectSnapshot {
   const { entry, outline, variables, flows } = map.toJSON() as StoredProject
   return {
@@ -300,17 +464,29 @@ export function snapshotInteractiveState(map: LoroMap): InteractiveProjectSnapsh
       variables: Object.values(flow.variables ?? {}).sort(compareIds),
       nodes: Object.values(flow.nodes ?? {}).sort(compareOrder).map(({ order, ...node }) => {
         if (!node.jumpTarget) {
-          const { interactionPlugin, ...fields } = node
+          const { interactionPlugin, challenge, resultBindings, resultBindingClears, ...fields } = node
+          const resultEdgeId = (key: string) =>
+            resultBindingClears?.[key] === true ? undefined : resultBindings?.[key]
           return {
             ...fields,
             ...(interactionPlugin !== undefined && { interactionPlugin: readStoredInteractivePlugin(interactionPlugin) }),
+            ...(challenge && { challenge: mapChallengeResults(challenge, resultEdgeId) }),
           }
         }
         const { flowId, nodeId } = node.jumpTarget
         const target = flows?.[flowId]?.nodes?.[nodeId]
         return target && !target.jumpTarget ? { ...node, name: target.name } : node
       }),
-      edges: Object.values(flow.edges ?? {}).sort(compareOrder),
+      edges: Object.values(flow.edges ?? {}).sort(compareOrder).map(({ followUp, resultBindings, resultBindingClears, ...edge }) => {
+        const resultEdgeId = (key: string) =>
+          resultBindingClears?.[key] === true ? undefined : resultBindings?.[key]
+        return {
+          ...edge,
+          ...(followUp && {
+            followUp: { ...followUp, options: mapResultRows(followUp.options, 'response', resultEdgeId) },
+          }),
+        }
+      }),
     })),
   }
 }
@@ -340,9 +516,10 @@ export function writeInteractiveFields(
 ): void {
   for (const key of Object.keys(fields)) {
     const value = (fields as Record<string, unknown>)[key]
-    if (value === undefined) map.delete(key)
+    if (key === 'followUp' || key === 'challenge') {
+      writeInteractiveResultDetails(map, key, value as InteractiveFollowUp | InteractiveChallenge | undefined)
+    } else if (value === undefined) map.delete(key)
     else if (key === 'interactionPlugin') map.set(key, JSON.stringify(value))
-    else if (key === 'followUp') map.set(key, JSON.parse(JSON.stringify(value)))
     else map.set(key, value)
   }
 }

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent } from 'react'
 import { ArrowClockwise, ArrowCounterClockwise, ArrowUpRight, BezierCurve, BracketsCurly, FilmSlate, Flag, LineSegments, Play, Plus, Stop, Swatches, Trash } from '@phosphor-icons/react'
 import { createId, INTERACTIVE_SCRIPT_ID, isInteractiveFallback, isInteractiveSceneNode, matchesNodeRef, nextInteractiveNodePosition, resolveInteractiveSceneRef } from '@dreamloom/script-core'
-import type { InteractiveEdge, InteractiveNodePatch, InteractiveProject, NodeRef } from '@dreamloom/script-core'
+import type { InteractiveEdge, InteractiveNodePatch, InteractiveProject, InteractiveResultRef, NodeRef } from '@dreamloom/script-core'
 import { useScriptProjection } from '@dreamloom/script-react'
 import type { FilmPlayerView, FilmPlayerViewState } from '@dreamloom/wrangler-player'
 import type { NodeSelectionChange } from '@xyflow/react'
@@ -12,12 +12,13 @@ import { Input } from '@/components/ui/input'
 import { cn } from '@/lib/utils'
 import { useTranslation } from '../i18n/index.js'
 import { InteractiveFlowCanvas } from '../interactive/InteractiveFlowCanvas.js'
+import { InteractionManifestExport } from '../interactive/InteractionManifestExport.js'
 import { InteractiveEdgeInspector, InteractiveJumpInspector, InteractiveNodeInspector, TargetSelect } from '../interactive/InteractiveInspector.js'
 import { InteractivePlayPanel, InteractivePlayStage } from '../interactive/InteractivePlayPanel.js'
 import { InteractiveVariablePanel } from '../interactive/InteractiveRules.js'
 import { InteractiveSidebar } from '../interactive/InteractiveSidebar.js'
-import { captureFilmPlayback, findFilmNode, type FilmPlaybackDraft } from '../interactive/film-playback.js'
-import { sceneBlocksById } from '../interactive/interactive-graph.js'
+import { captureFilmPlayback, findFilmNode, toFilmManifest, type FilmPlaybackDraft } from '../interactive/film-playback.js'
+import { interactiveResultRoutes, sceneBlocksById } from '../interactive/interactive-graph.js'
 import type { InteractiveEdgeStyle } from '../interactive/interactive-edge-route.js'
 import { useInteractiveLabels } from '../interactive/interactive-labels.js'
 import { sceneVideoAssetId } from '../interactive/interactive-video-source.js'
@@ -134,13 +135,14 @@ function NodeTargetDialog({ kind, project, flowId, onClose, onConfirm }: {
   )
 }
 
-function Toolbar({ tab, running, onAdd, onJump, onVariables, onPlay }: {
+function Toolbar({ tab, running, onAdd, onJump, onVariables, onPlay, readManifest }: {
   tab?: 'variables' | undefined
   running: boolean
   onAdd: () => void
   onJump: () => void
   onVariables: () => void
   onPlay: () => void
+  readManifest: () => FilmPlaybackDraft['manifest']
 }) {
   const labels = useInteractiveLabels()
   return (
@@ -158,6 +160,7 @@ function Toolbar({ tab, running, onAdd, onJump, onVariables, onPlay }: {
         className="h-8 rounded-full aria-pressed:bg-muted" onClick={onVariables}>
         <BracketsCurly />{labels.variables}
       </Button>
+      <InteractionManifestExport disabled={running} readManifest={readManifest} />
       <Button type="button" size="sm" className="h-8 rounded-full" onClick={onPlay}>
         {running ? <Stop weight="fill" /> : <Play weight="fill" />}{running ? labels.locked : labels.play}
       </Button>
@@ -465,7 +468,7 @@ export function InteractiveProjectView() {
     }) === true
   }
 
-  function addEdge(from: NodeRef, to: NodeRef, kind: InteractiveEdge['kind'], inspect = true) {
+  function addEdge(from: NodeRef, to: NodeRef, kind: Exclude<InteractiveEdge['kind'], 'result'>, inspect = true) {
     if (playback) return
     const edges = session.getInteractiveProject()?.flows.find(({ id }) => id === from.flowId)?.edges ?? []
     const order = Math.max(-1, ...edges.filter((edge) => edge.from.nodeId === from.nodeId).map((edge) => edge.order)) + 1
@@ -488,6 +491,9 @@ export function InteractiveProjectView() {
 
   const updateNode = (nodeId: string, patch: InteractiveNodePatch) =>
     flowEdit(() => session.updateInteractiveNode({ flowId: flow.id, nodeId }, patch))
+  const updateEdge = (edge: InteractiveEdge) => flowEdit(() => session.upsertInteractiveEdge(edge))
+  const setResultTarget = (source: NodeRef, result: InteractiveResultRef, to: NodeRef | undefined) =>
+    flowEdit(() => session.setInteractiveResultTarget(source, result, to))
 
   return (
     <div ref={workspaceRef} data-testid="interactive-project-view" onKeyDown={openNodeMenuFromKeyboard}
@@ -514,7 +520,11 @@ export function InteractiveProjectView() {
           onNodeSelectionChange={changeNodeSelection} onClearSelection={clearCanvasSelection}
           onNodeMenu={openNodeMenu}
           onPaneMenu={openPaneMenu}
-          onConnect={(source, target) => addEdge({ flowId: flow.id, nodeId: source }, { flowId: flow.id, nodeId: target }, 'choice')}
+          onConnect={(source, target) => {
+            const sourceNode = flow.nodes.find(({ id }) => id === source)
+            addEdge({ flowId: flow.id, nodeId: source }, { flowId: flow.id, nodeId: target },
+              sourceNode?.media && sourceNode.challenge ? 'continue' : 'choice')
+          }}
           onMoveNodes={(moves) => flowEdit(() => session.moveInteractiveNodes(flow.id, moves))}
           onAdd={() => addNode()} />
         {playback && (
@@ -524,6 +534,8 @@ export function InteractiveProjectView() {
         <Toolbar tab={selection?.type === 'variables' ? 'variables' : undefined} running={Boolean(playback)}
           onAdd={() => addNode()} onJump={() => setTargetDialog('jump')}
           onVariables={() => setSelection({ type: 'variables' })}
+          readManifest={() => toFilmManifest(session.getInteractiveProject() ?? project, (sceneId) =>
+            sceneVideoAssetId(session.getProductionRollsByScene(sceneId)))}
           onPlay={() => {
             if (playback) {
               setPlayback(null)
@@ -551,18 +563,26 @@ export function InteractiveProjectView() {
                 onUpdate={(target) => flowEdit(() => session.updateInteractiveJumpTarget({ flowId: flow.id, nodeId: selectedNode.id }, target))}
                 onOpen={(target) => selectNode(target, true)} />
             ) : selectedNode ? (
-              <InteractiveNodeInspector project={project} flow={flow}
+              <InteractiveNodeInspector key={JSON.stringify([flow.id, selectedNode.id])} project={project} flow={flow}
                 node={selectedNode} scene={scene} previousScene={previousScene} onEdge={selectEdge}
                 onUpdate={(patch) => updateNode(selectedNode.id, patch)}
                 onAddEdge={(to, kind) => addEdge({ flowId: flow.id, nodeId: selectedNode.id }, to, kind)}
                 onDefaultRoute={(to) => setDefaultRoute({ flowId: flow.id, nodeId: selectedNode.id }, to)}
+                onUpdateChoice={updateEdge}
+                onResultTarget={(result, to) => setResultTarget({ flowId: flow.id, nodeId: selectedNode.id }, result, to)}
               />
             ) : selectedEdge ? (
-              <InteractiveEdgeInspector project={project} flow={flow} edge={selectedEdge}
-                onUpdate={(edge) => flowEdit(() => session.upsertInteractiveEdge(edge))}
+              <InteractiveEdgeInspector key={JSON.stringify([flow.id, selectedEdge.id])} project={project} flow={flow} edge={selectedEdge}
+                onUpdate={updateEdge}
+                onResultTarget={(result, to) => setResultTarget(selectedEdge.from, result, to)}
                 onReorder={(ids) => flowEdit(() => session.reorderInteractiveEdges(selectedEdge.from, ids))}
                 onDelete={() => flowEdit(() => {
-                  session.removeInteractiveEdge(flow.id, selectedEdge.id)
+                  const route = selectedEdge.kind === 'result' ? interactiveResultRoutes(flow, labels).get(selectedEdge.id) : undefined
+                  if (route?.sourceId === selectedEdge.from.nodeId) {
+                    session.setInteractiveResultTarget(selectedEdge.from, route.result, undefined)
+                  } else {
+                    session.removeInteractiveEdge(flow.id, selectedEdge.id)
+                  }
                   selectNode(selectedEdge.from)
                 })}
                 onTarget={(target) => selectNode(target, true)} />

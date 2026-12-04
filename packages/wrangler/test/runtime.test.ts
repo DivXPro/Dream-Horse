@@ -1,12 +1,13 @@
 import { describe, expect, it } from 'vitest'
 import { createFilmPlayer, validateFilmRelease } from '../src/index.js'
-import type { FilmEdge, FilmManifestV1, FilmNode, FilmPlayer, FilmRule } from '../src/index.js'
+import type { FilmEdge, FilmManifestV1, FilmManifestV2, FilmNode, FilmPlayer, FilmRule } from '../src/index.js'
 
 const ref = (nodeId: string, flowId = 'lobby') => ({ flowId, nodeId })
 const node = (id: string, fields: Partial<FilmNode> = {}): FilmNode => ({ id, name: id, ...fields })
-const edge = (id: string, from: string, to: string, fields: Partial<FilmEdge> = {}): FilmEdge =>
+type V1Edge = FilmManifestV1['flows'][number]['edges'][number]
+const edge = (id: string, from: string, to: string, fields: Partial<V1Edge> = {}): V1Edge =>
   ({ id, from: ref(from), to: ref(to), kind: 'continue', label: id, order: 0, ...fields })
-const manifest = (nodes: FilmNode[], edges: FilmEdge[] = []): FilmManifestV1 => ({
+const manifest = (nodes: FilmNode[], edges: V1Edge[] = []): FilmManifestV1 => ({
   schemaVersion: 1,
   entry: ref(nodes[0]!.id),
   variables: [{ id: 'hasKey', name: 'Has key', type: 'boolean', initial: false }],
@@ -34,6 +35,302 @@ function challengeFilm(challenge: NonNullable<FilmNode['challenge']>) {
   ])
 }
 
+const add = (variableId: string, value: number) => ({ variableId, operation: 'add', value } as const)
+
+function callFilm(): FilmManifestV2 {
+  const film: FilmManifestV2 = {
+    ...manifest([
+      node('intro', { media: { kind: 'video', ref: 'clip' }, choiceWindow: { openAtMs: 100 } }),
+      node('main', { ending: 'Main' }),
+      node('fallback', { ending: 'Fallback' }),
+    ], [edge('default', 'intro', 'fallback'), edge('conditional', 'intro', 'fallback', { rule: hasKey })]),
+    schemaVersion: 2,
+  }
+  film.variables.push({ id: 'points', name: 'Points', type: 'integer', initial: 0 })
+  film.flows[0]!.variables.push({ id: 'local', name: 'Local', type: 'integer', initial: 0 })
+  film.flows.push({
+    id: 'other', name: 'Other', variables: [{ id: 'local', name: 'Local', type: 'integer', initial: 100 }],
+    nodes: [node('result', { ending: 'Result', effects: [add('local', 20), add('points', 100)] })], edges: [],
+  })
+  film.flows[0]!.edges.push({
+    ...edge('answer', 'intro', 'main', { kind: 'choice', effects: [add('points', 1000)] }),
+    onAcceptEffects: [getKey, add('points', 1)],
+    followUp: {
+      timeoutMs: 1000, defaultOptionId: 'silence',
+      options: [
+        { id: 'yes', label: 'Yes', resultEdgeId: 'reply', effects: [add('points', 2)] },
+        { id: 'silence', label: 'Silence' },
+      ],
+    },
+  }, {
+    ...edge('reply', 'intro', 'main', { effects: [add('local', 10), add('points', 10)] }),
+    kind: 'result', to: ref('result', 'other'),
+  })
+  return film
+}
+
+describe('V2 result settlement', () => {
+  it('settles main choice and response immediately and restores the pending result across flows', () => {
+    const film = callFilm()
+    const player = createFilmPlayer(film)
+    const ticket = player.view().pendingMedia!
+    player.updateMediaTime(ticket, 150)
+    expect(choices(player)).toEqual(['answer'])
+    expect(player.chooseMedia('reply', ticket, 150)).toBe(false)
+    expect(player.chooseMedia('answer', ticket, 150)).toBe(true)
+    expect(player.view().globalValues).toEqual({ hasKey: true, points: 1 })
+    expect(player.chooseMedia('answer', ticket, 150)).toBe(false)
+    expect(player.completeMedia(ticket)).toBe(false)
+    expect(player.openFollowUp(ticket)?.defaultOptionId).toBe('silence')
+    expect(player.completeMedia(ticket)).toBe(false)
+    expect(player.dispatch({ type: 'respond', optionId: 'yes' }, ticket, 150)).toEqual({ accepted: true })
+    expect(player.dispatch({ type: 'respond', optionId: 'yes' }, ticket, 150)).toEqual({
+      accepted: false, reason: 'choice-locked',
+    })
+    expect(player.view().globalValues.points).toBe(3)
+    const checkpoint = player.checkpoint()
+    expect(checkpoint).toMatchObject({ schemaVersion: 2, pendingResultEdgeId: 'reply' })
+    expect(() => createFilmPlayer(film, { checkpoint: { ...checkpoint, pendingResultEdgeId: 'conditional' } })).toThrow(/checkpoint/i)
+    const restored = createFilmPlayer(film, { checkpoint: JSON.parse(JSON.stringify(checkpoint)) })
+    expect(restored.completeMedia(restored.view().pendingMedia!)).toBe(true)
+    expect(restored.view()).toMatchObject({
+      ending: 'Result', globalValues: { hasKey: true, points: 113 }, flowValues: { local: 120 },
+    })
+    expect(restored.checkpoint().flowValues.lobby).toEqual({ local: 10 })
+  })
+
+  it('uses the locked main line for the default response', () => {
+    const player = createFilmPlayer(callFilm())
+    const ticket = player.view().pendingMedia!
+    player.chooseMedia('answer', ticket, 150)
+    const followUp = player.openFollowUp(ticket)!
+    expect(player.dispatch({ type: 'respond', optionId: followUp.defaultOptionId }, ticket, 150)).toEqual({ accepted: true })
+    expect(player.completeMedia(ticket)).toBe(true)
+    expect(player.view()).toMatchObject({ ending: 'Main', globalValues: { hasKey: true, points: 1001 } })
+  })
+
+  it('rejects a substituted result edge even if it starts at the same node', () => {
+    const film = callFilm()
+    const source = film.flows[0]!
+    source.edges.push({ ...source.edges.at(-1)!, id: 'other-reply' })
+    source.edges.find(({ id }) => id === 'answer')!.followUp!.options[1]!.resultEdgeId = 'other-reply'
+    const player = createFilmPlayer(film)
+    const ticket = player.view().pendingMedia!
+    player.chooseMedia('answer', ticket, 150)
+    player.openFollowUp(ticket)
+    player.dispatch({ type: 'respond', optionId: 'yes' }, ticket, 150)
+
+    expect(() => createFilmPlayer(film, {
+      checkpoint: { ...player.checkpoint(), pendingResultEdgeId: 'other-reply' },
+    })).toThrow(/checkpoint.*result/i)
+  })
+
+  it.each([
+    [add('points', Number.MAX_SAFE_INTEGER + 1), 'value'],
+    [add('hasKey', 1), 'operation'],
+    [add('points', 0.5), 'value'],
+    [add('missing', 1), 'variableId'],
+  ] as const)('rejects a whole choice batch containing %j', (invalid, reason) => {
+    const film = callFilm()
+    film.flows[0]!.edges.find(({ id }) => id === 'answer')!.onAcceptEffects = [getKey, add('points', 1), invalid]
+    const player = createFilmPlayer(film)
+    const ticket = player.view().pendingMedia!
+    const before = player.checkpoint()
+    expect(player.dispatch({ type: 'choose', edgeId: 'answer' }, ticket, 150)).toMatchObject({
+      accepted: false, reason: 'invalid-effect',
+      diagnostic: {
+        source: ref('intro'), edgeId: 'answer', variableId: invalid.variableId,
+        effectPath: ['onAcceptEffects', 2, reason],
+      },
+    })
+    expect(player.checkpoint()).toEqual(before)
+  })
+
+  it('applies a post-clip choice’s acceptance effects before its edge and target effects', () => {
+    const film = callFilm()
+    delete film.flows[0]!.nodes[0]!.choiceWindow
+    const answer = film.flows[0]!.edges.find(({ id }) => id === 'answer')!
+    delete answer.followUp
+    answer.effects = [add('points', 10)]
+    film.flows[0]!.nodes[1]!.effects = [add('points', 100)]
+    const player = createFilmPlayer(film)
+    player.completeMedia(player.view().pendingMedia!)
+    expect(choices(player)).toEqual(['answer'])
+    expect(choose(player, 'answer')).toBe(true)
+    expect(player.view()).toMatchObject({ ending: 'Main', globalValues: { hasKey: true, points: 111 } })
+  })
+
+  it.each([
+    { source: 'post-video', overflowAt: 'edge' },
+    { source: 'text', overflowAt: 'edge' },
+    { source: 'text', overflowAt: 'target' },
+  ])('preserves $source choices when their $overflowAt effects overflow', ({ source, overflowAt }) => {
+    const initial = Number.MAX_SAFE_INTEGER - 1
+    const film: FilmManifestV2 = {
+      ...manifest([
+        node('intro', source === 'post-video' ? { media: { kind: 'video', ref: 'clip' } } : {}),
+        node('overflow', { ending: 'Overflow', ...(overflowAt === 'target' && { effects: [add('points', 1)] }) }),
+        node('alternate', { ending: 'Alternate' }),
+      ]),
+      schemaVersion: 2,
+    }
+    film.variables.push({ id: 'points', name: 'Points', type: 'integer', initial })
+    film.flows[0]!.edges.push({
+      ...edge('overflow', 'intro', 'overflow', {
+        kind: 'choice', ...(overflowAt === 'edge' && { effects: [add('points', 1)] }),
+      }),
+      onAcceptEffects: [getKey, add('points', 1)],
+    }, edge('alternate', 'intro', 'alternate', {
+      kind: 'choice', order: 1, effects: [add('points', -1)],
+      rule: { mode: 'all', checks: [{ variableId: 'hasKey', operator: 'eq', value: false }] },
+    }))
+    const player = createFilmPlayer(film)
+    const ticket = player.view().pendingMedia
+    if (ticket) expect(player.completeMedia(ticket)).toBe(true)
+    const before = player.checkpoint()
+    const visit = player.view().visitToken!
+    expect(choices(player)).toEqual(['overflow', 'alternate'])
+    expect(player.choose('overflow', visit)).toBe(false)
+    expect(player.checkpoint()).toEqual(before)
+    expect(choices(player)).toEqual(['overflow', 'alternate'])
+    expect(player.choose('alternate', visit)).toBe(true)
+    expect(player.view()).toMatchObject({
+      ending: 'Alternate', globalValues: { hasKey: false, points: initial - 1 },
+    })
+  })
+
+  it('preserves an unused action and its values when an addition overflows', () => {
+    const film = callFilm()
+    film.variables[1]!.initial = Number.MAX_SAFE_INTEGER
+    film.flows[0]!.nodes[0]!.action = { id: 'pick-up', label: 'Pick up', openAtMs: 0, effects: [getKey, add('points', 1)] }
+    const player = createFilmPlayer(film)
+    const ticket = player.view().pendingMedia!
+    player.updateMediaTime(ticket, 150)
+    const before = player.checkpoint()
+    expect(player.triggerAction('pick-up', ticket, 150)).toMatchObject({
+      accepted: false, reason: 'invalid-effect', diagnostic: { effectPath: ['action', 'effects', 1, 'value'] },
+    })
+    expect(player.checkpoint()).toEqual(before)
+    expect(player.view().actions.map(({ id }) => id)).toEqual(['pick-up'])
+  })
+
+  it('diagnoses an invalid automatic edge without applying earlier effects or entering the target', () => {
+    const film = callFilm()
+    film.flows[0]!.edges[0]!.effects = [getKey, add('missing', 1)]
+    const player = createFilmPlayer(film)
+    player.completeMedia(player.view().pendingMedia!)
+    expect(player.view()).toMatchObject({
+      current: ref('intro'), globalValues: { hasKey: false },
+      diagnostic: { code: 'invalidEffect', edgeId: 'default', source: ref('intro'), variableId: 'missing',
+        effectPath: ['effects', 1, 'variableId'] },
+    })
+    expect(createFilmPlayer(film, { checkpoint: player.checkpoint() }).view().diagnostic).toEqual(player.view().diagnostic)
+  })
+
+  it('deduplicates password attempts across restore and routes lockout after failure and locked effects', () => {
+    const film: FilmManifestV2 = {
+      ...challengeFilm({ ...pin, successEffects: [getKey] }), schemaVersion: 2,
+    }
+    film.variables.push({ id: 'points', name: 'Points', type: 'integer', initial: 0 })
+    Object.assign(film.flows[0]!.nodes[0]!.challenge!, {
+      failureEffects: [add('points', 1)],
+      lockedEffects: [{ variableId: 'points', operation: 'set', value: 10 }, add('points', 3)],
+      lockedResultEdgeId: 'locked',
+    })
+    film.flows[0]!.edges.push({ ...edge('locked', 'intro', 'opened', { effects: [add('points', 2)] }), kind: 'result' })
+    const player = createFilmPlayer(film)
+    const ticket = player.view().pendingMedia!
+    player.dispatch({ type: 'open', challengeId: 'safe' }, ticket, 150)
+    const wrong = { type: 'submit', challengeId: 'safe', value: '0000' } as const
+    expect(player.dispatch(wrong, ticket, 150)).toEqual({ accepted: false, reason: 'invalid-input' })
+    expect(player.dispatch({ ...wrong, expectedAttemptsRemaining: 2 }, ticket, 150))
+      .toMatchObject({ accepted: true, outcome: { status: 'incorrect', attemptsRemaining: 1 } })
+    const restored = createFilmPlayer(film, { checkpoint: player.checkpoint() })
+    const restoredTicket = restored.view().pendingMedia!
+    const before = restored.checkpoint()
+    expect(restored.dispatch({ ...wrong, expectedAttemptsRemaining: 2 }, restoredTicket, 150))
+      .toEqual({ accepted: false, reason: 'invalid-input' })
+    expect(restored.dispatch({ ...wrong, expectedAttemptsRemaining: 1, value: '123' }, restoredTicket, 150))
+      .toEqual({ accepted: false, reason: 'invalid-input' })
+    expect(restored.checkpoint()).toEqual(before)
+    expect(restored.dispatch({ ...wrong, expectedAttemptsRemaining: 1 }, restoredTicket, 150))
+      .toMatchObject({ accepted: true, outcome: { status: 'locked', attemptsRemaining: 0 } })
+    expect(restored.view().globalValues.points).toBe(13)
+    expect(restored.completeMedia(restoredTicket)).toBe(false)
+    restored.dispatch({ type: 'close', challengeId: 'safe' }, restoredTicket, 150)
+    const locked = createFilmPlayer(film, { checkpoint: restored.checkpoint() })
+    expect(locked.completeMedia(locked.view().pendingMedia!)).toBe(true)
+    expect(locked.view()).toMatchObject({ ending: 'Opened', globalValues: { hasKey: false, points: 15 } })
+  })
+
+  it('atomically rejects the final failure and lockout effects, then accepts a valid PIN with the same attempt identity', () => {
+    const film: FilmManifestV2 = {
+      ...challengeFilm({ ...pin, maxAttempts: 1, successEffects: [getKey] }), schemaVersion: 2,
+    }
+    film.variables.push({ id: 'points', name: 'Points', type: 'integer', initial: 0 })
+    Object.assign(film.flows[0]!.nodes[0]!.challenge!, {
+      failureEffects: [add('points', 1)], lockedEffects: [add('hasKey', 1)], successResultEdgeId: 'unlocked',
+    })
+    film.flows[0]!.edges.push({ ...edge('unlocked', 'intro', 'left'), kind: 'result' })
+    const player = createFilmPlayer(film)
+    const ticket = player.view().pendingMedia!
+    player.dispatch({ type: 'open', challengeId: 'safe' }, ticket, 150)
+    const submit = { type: 'submit', challengeId: 'safe', expectedAttemptsRemaining: 1 } as const
+    const before = player.checkpoint()
+    expect(player.dispatch({ ...submit, value: '0000' }, ticket, 150)).toMatchObject({
+      accepted: false, reason: 'invalid-effect',
+      diagnostic: { effectPath: ['challenge', 'lockedEffects', 0, 'operation'] },
+    })
+    expect(player.checkpoint()).toEqual(before)
+    expect(player.dispatch({ ...submit, value: '0420' }, ticket, 150))
+      .toMatchObject({ accepted: true, outcome: { status: 'unlocked', attemptsRemaining: 0 } })
+    player.dispatch({ type: 'close', challengeId: 'safe' }, ticket, 150)
+    player.completeMedia(ticket)
+    expect(player.view()).toMatchObject({ ending: 'Left', globalValues: { hasKey: true, points: 0 } })
+  })
+
+  it('rolls back an invalid draw without consuming RNG or pity and keeps a committed result on restore', () => {
+    const film: FilmManifestV2 = {
+      ...challengeFilm({
+        kind: 'draw', id: 'cards', label: 'Cards', openAtMs: 0,
+        outcomes: [{ id: 'card', label: 'Card', weight: 1 }],
+      }),
+      schemaVersion: 2,
+    }
+    film.variables.push({ id: 'misses', name: 'Misses', type: 'integer', initial: 1 })
+    const config = film.flows[0]!.nodes[0]!.challenge!
+    if (config.kind !== 'draw') throw new Error('Expected a draw')
+    config.outcomes.push({ id: 'rare', label: 'Rare', weight: 0 })
+    config.pity = { variableId: 'misses', afterMisses: 5, outcomeId: 'rare' }
+    config.outcomes[0]!.resultEdgeId = 'card-result'
+    config.outcomes[0]!.effects = [getKey, add('misses', 1)]
+    film.flows[0]!.edges.push({ ...edge('card-result', 'intro', 'left'), kind: 'result' })
+    const draw = { type: 'draw', challengeId: 'cards' } as const
+    const open = { type: 'open', challengeId: 'cards' } as const
+    const player = createFilmPlayer(film, { seed: 123 })
+    const ticket = player.view().pendingMedia!
+    player.dispatch(open, ticket, 0)
+    const before = player.checkpoint()
+    expect(player.dispatch(draw, ticket, 0)).toMatchObject({
+      accepted: false, reason: 'invalid-effect',
+      diagnostic: { effectPath: ['challenge', 'outcomes', 0, 'effects', 1, 'variableId'] },
+    })
+    expect(player.checkpoint()).toEqual(before)
+
+    config.outcomes[0]!.effects = [getKey]
+    const valid = createFilmPlayer(film, { seed: 123 })
+    const validTicket = valid.view().pendingMedia!
+    valid.dispatch(open, validTicket, 0)
+    expect(valid.dispatch(draw, validTicket, 0)).toMatchObject({ accepted: true, outcome: { outcomeId: 'card' } })
+    const restored = createFilmPlayer(film, { checkpoint: valid.checkpoint() })
+    const restoredTicket = restored.view().pendingMedia!
+    expect(restored.dispatch(draw, restoredTicket, 0)).toEqual({ accepted: false, reason: 'challenge-complete' })
+    restored.dispatch({ type: 'close', challengeId: 'cards' }, restoredTicket, 0)
+    restored.completeMedia(restoredTicket)
+    expect(restored.view()).toMatchObject({ ending: 'Left', globalValues: { hasKey: true, misses: 2 } })
+  })
+})
+
 describe('interactive challenges', () => {
   it('checks PIN length and time, preserves attempts on reload and uses success only at the end', () => {
     const film = challengeFilm({ ...pin, successEffects: [...pin.successEffects] })
@@ -58,6 +355,14 @@ describe('interactive challenges', () => {
     restored.dispatch({ type: 'close', challengeId: 'safe' }, restoredTicket, 150)
     expect(restored.completeMedia(restoredTicket)).toBe(true)
     expect(restored.view().ending).toBe('Opened')
+  })
+
+  it.each([0, pin.maxAttempts + 1])('rejects a V1 checkpoint with %i attempts for an unfinished PIN', (attemptsRemaining) => {
+    const film = challengeFilm({ ...pin, successEffects: [...pin.successEffects] })
+    const checkpoint = createFilmPlayer(film).checkpoint()
+    expect(() => createFilmPlayer(film, {
+      checkpoint: { ...checkpoint, challenge: { ...checkpoint.challenge!, attemptsRemaining } },
+    })).toThrow('Film player checkpoint has an invalid challenge state.')
   })
 
   it('keeps a lockout after closing or reloading and applies failure effects once per valid attempt', () => {
@@ -176,6 +481,27 @@ function corridorManifest() {
 }
 
 describe('createFilmPlayer', () => {
+  it('restores a checkpoint with the original V1 manifest signature', () => {
+    const film = manifest([node('intro', { media: { kind: 'video', ref: 'clip' } })])
+    const player = createFilmPlayer(film, {
+      checkpoint: {
+        schemaVersion: 1,
+        manifestSignature: 'sha256:4642b5f0e46634ba96445d695d4f59bca96b866706236c8b151d8d3ef9d14222',
+        rngState: 123,
+        globalValues: { hasKey: false },
+        flowValues: { lobby: {} },
+        trail: [{ ref: ref('intro'), visit: 1 }],
+        mediaPending: true,
+        postClipOptionIds: [],
+        followUpOpen: false,
+        actionUsed: false,
+        mediaTimeMs: 250,
+      },
+    })
+    expect(player.view()).toMatchObject({ current: ref('intro'), mediaTimeMs: 250, pendingMedia: { mediaRef: 'clip' } })
+    expect(player.checkpoint().schemaVersion).toBe(1)
+  })
+
   it('applies a follow-up option only during the open group and preserves the locked route', () => {
     const film = manifest([
       node('intro', { media: { kind: 'video', ref: 'intro-video' }, choiceWindow: { openAtMs: 100 } }),

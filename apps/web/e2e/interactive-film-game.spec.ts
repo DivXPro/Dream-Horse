@@ -1193,7 +1193,58 @@ test('authors a timed variable action and applies it once during Play', async ({
   await expect(play.getByRole('status')).toContainText('离开仓库')
 })
 
+test('persists a named draw result and clears its binding from the canvas', async ({ page, request, baseURL }) => {
+  const { dramaId, store, session } = await saveGraph(request, baseURL, '抽卡结果验收', '仓库', (session) => {
+    const flow = session.getInteractiveProject()!.flows[0]!
+    const otherFlow = session.addInteractiveFlow('码头')
+    const draw = addNode(session, flow, '打开卡包', '她打开卡包。', { media: { kind: 'video' } })
+    const fallback = addNode(session, flow, '原路返回', '她原路返回。')
+    addNode(session, otherFlow, '到达码头', '她到达码头。')
+    session.setInteractiveEntry(ref(flow, draw))
+    addEdge(session, ref(flow, draw), ref(flow, fallback), '原路返回', 0, { kind: 'continue' })
+  })
+  const project = session.getInteractiveProject()!
+  const flow = project.flows[0]!
+  const destination = project.flows[1]!
+  const target = { flowId: destination.id, nodeId: destination.nodes[0]!.id }
+  await page.addInitScript(() => localStorage.setItem('dreamloom-language', 'zh-CN'))
+  await page.goto(`/#/dramas/${dramaId}/script`)
+  const drawNode = page.getByRole('navigation', { name: '场次节点' }).getByRole('button', { name: /打开卡包/ })
+  await drawNode.click()
+  const inspector = page.getByRole('complementary', { name: '节点属性' })
+  await inspector.getByRole('combobox', { name: '交互模板' }).click()
+  await page.getByRole('option', { name: '抽卡', exact: true }).click()
+  const name = inspector.getByRole('textbox', { name: '卡片名称' })
+  await name.fill('稀有卡')
+  await name.press('Enter')
+  await inspector.getByRole('combobox', { name: '独立去向' }).click()
+  await page.getByRole('option', { name: /到达码头/ }).click()
+
+  async function savedResult() {
+    const saved = (await restoreDrama(store, dramaId)).getInteractiveProject()!.flows.find(({ id }) => id === flow.id)!
+    const challenge = saved.nodes.find(({ id }) => id === project.entry!.nodeId)?.challenge
+    const result = challenge?.kind === 'draw' ? challenge.outcomes[0] : undefined
+    return {
+      name: result?.label,
+      binding: Boolean(result?.resultEdgeId),
+      target: saved.edges.find(({ id, kind }) => kind === 'result' && id === result?.resultEdgeId)?.to,
+      routeKinds: saved.edges.map(({ kind }) => kind).sort(),
+    }
+  }
+
+  await expect.poll(savedResult).toEqual({ name: '稀有卡', binding: true, target, routeKinds: ['continue', 'result'] })
+  await page.reload()
+  await drawNode.click()
+  await expect(inspector.getByRole('combobox', { name: '独立去向' })).toContainText('到达码头')
+  await page.locator('.react-flow').getByRole('button', { name: '结果 · 稀有卡', exact: true }).click()
+  const resultInspector = page.getByRole('complementary', { name: '连线属性' })
+  await resultInspector.getByRole('button', { name: '删除连线' }).click()
+  await expect(inspector.getByRole('combobox', { name: '独立去向' })).toContainText('按条件和默认线继续')
+  await expect.poll(savedResult).toEqual({ name: '稀有卡', binding: false, target: undefined, routeKinds: ['continue'] })
+})
+
 test('authors a follow-up template and plays it through the configured renderer', async ({ page, request, baseURL }) => {
+  test.setTimeout(60_000)
   const { dramaId, store, session } = await saveGraph(request, baseURL, '来电 · 后续选择验收', '停车场', (session) => {
     const flow = session.getInteractiveProject()!.flows[0]!
     const call = ref(flow, addNode(session, flow, '停车场来电', '手机响起。', {
@@ -1201,8 +1252,10 @@ test('authors a follow-up template and plays it through the configured renderer'
     }))
     const answered = ref(flow, addNode(session, flow, '完成通话', '她放下电话。', { ending: '完成通话' }))
     const missed = ref(flow, addNode(session, flow, '错过来电', '铃声停止。', { ending: '错过来电' }))
+    addNode(session, flow, '停车场出口', '她到了停车场。', { ending: '抵达停车场' })
     session.setInteractiveEntry(call)
     session.upsertInteractiveVariable(null, { id: 'agrees', name: '同意赴约', type: 'boolean', initial: false })
+    session.upsertInteractiveVariable(null, { id: 'answeredCall', name: '接听过', type: 'boolean', initial: false })
     addEdge(session, call, answered, '接听', 0)
     addEdge(session, call, missed, '拒接', 1)
     addEdge(session, call, missed, '无人接听', 2, { kind: 'continue' })
@@ -1221,18 +1274,16 @@ test('authors a follow-up template and plays it through the configured renderer'
   await nodeInspector.getByRole('combobox', { name: '交互模板' }).click()
   await page.getByRole('option', { name: '分支后追加选择' }).click()
 
-  await nodeInspector.getByText('呈现组件', { exact: true }).click()
-  await nodeInspector.getByText('选项连线 ID', { exact: true }).click()
-  const leftEdgeId = await nodeInspector.getByRole('textbox', { name: '拒接 ID' }).inputValue()
-  const rightEdgeId = await nodeInspector.getByRole('textbox', { name: '接听 ID' }).inputValue()
-  await nodeInspector.getByRole('textbox', { name: '组件 ID' }).fill('incoming-call-3d')
-  await nodeInspector.getByRole('textbox', { name: '呈现配置（JSON）' }).fill(JSON.stringify({
-    callerName: '林遥', avatarText: '遥', leftEdgeId, rightEdgeId,
-  }))
-  await nodeInspector.getByRole('button', { name: '保存组件' }).click()
   await nodeInspector.getByRole('button', { name: '接听', exact: true }).click()
 
   const edgeInspector = page.getByRole('complementary', { name: '连线属性' })
+  const acceptEffects = edgeInspector.locator('details').filter({ has: page.getByText('选择时更新', { exact: true }) })
+  await acceptEffects.getByText('选择时更新', { exact: true }).click()
+  await acceptEffects.getByRole('button', { name: '添加变量更新' }).click()
+  await acceptEffects.getByRole('combobox', { name: '更新 1 变量' }).click()
+  await page.getByRole('option', { name: '接听过', exact: true }).click()
+  await acceptEffects.getByRole('combobox', { name: '更新 1 的值' }).click()
+  await page.getByRole('option', { name: '是', exact: true }).click()
   await edgeInspector.getByText('后续选择', { exact: true }).click()
   await edgeInspector.getByRole('button', { name: '添加后续选择' }).click()
   const fixtureMedia = '../../../packages/wrangler/test/consumer-fixture/public'
@@ -1248,41 +1299,86 @@ test('authors a follow-up template and plays it through the configured renderer'
   await page.getByRole('option', { name: '我留在这里' }).click()
   const firstEffects = edgeInspector.getByRole('group', { name: '回应 1 配置' })
   await firstEffects.getByLabel('回应音频', { exact: true }).setInputFiles(fileURLToPath(new URL(`${fixtureMedia}/call-reply-parking.mp3`, import.meta.url)))
+  await firstEffects.getByRole('combobox', { name: '独立去向' }).click()
+  await page.getByRole('option', { name: /停车场出口$/ }).click()
   await firstEffects.getByRole('button', { name: '添加变量更新' }).click()
+  await firstEffects.getByRole('combobox', { name: '更新 1 变量' }).click()
+  await page.getByRole('option', { name: '同意赴约', exact: true }).click()
   await firstEffects.getByRole('combobox', { name: '更新 1 的值' }).click()
   await page.getByRole('option', { name: '是', exact: true }).click()
 
+  await callNode.click()
+  await nodeInspector.getByText('呈现组件', { exact: true }).click()
+  await nodeInspector.getByRole('combobox', { name: '选择呈现组件' }).click()
+  await page.getByRole('option', { name: '3D 来电 · 1.1.0' }).click()
+  await nodeInspector.getByRole('textbox', { name: '来电人' }).fill('顾宁')
+  const bindings = nodeInspector.getByRole('group', { name: '组件选项绑定' })
+  for (const slot of ['接听', '拒接']) {
+    const trigger = bindings.getByRole('combobox', { name: slot, exact: true })
+    await trigger.click()
+    await expect(trigger).toHaveAttribute('aria-controls', /.+/)
+    const listbox = page.locator(`[id="${await trigger.getAttribute('aria-controls')}"]`)
+    await listbox.getByRole('option', { name: slot, exact: true }).click()
+    await expect(trigger).toContainText(slot)
+  }
+  await nodeInspector.getByRole('button', { name: '保存组件' }).click()
+
+  const resultTarget = callFlow.nodes.find(({ name }) => name === '停车场出口')!.id
+  const declineEdge = callFlow.edges.find(({ label }) => label === '拒接')!.id
   await expect.poll(async () => {
     const flow = (await restoreDrama(store, dramaId)).getInteractiveProject()?.flows[0]
-    const followUp = flow?.edges.find(({ id }) => id === answer.id)?.followUp
+    const answeredEdge = flow?.edges.find(({ id }) => id === answer.id)
+    const followUp = answeredEdge?.followUp
+    const call = flow?.nodes.find(({ name }) => name === '停车场来电')
     return {
-      template: flow?.nodes.find(({ id }) => id === call.id)?.interactionTemplate,
+      template: call?.interactionTemplate,
+      plugin: call?.interactionPlugin,
       edgeCount: flow?.edges.length,
+      resultTarget: flow?.edges.find(({ id, kind }) => kind === 'result' && id === followUp?.options[0]?.resultEdgeId)?.to.nodeId,
       defaultLabel: followUp?.options.find(({ id }) => id === followUp.defaultOptionId)?.label,
       hasIntroAudio: Boolean(followUp?.introAudioRef),
       hasResponseAudio: Boolean(followUp?.options[0]?.audioRef),
       effects: followUp?.options[0]?.effects,
+      onAcceptEffects: answeredEdge?.onAcceptEffects,
     }
   }).toEqual({
-    template: 'choice-with-follow-up', edgeCount: 3, defaultLabel: '我留在这里', hasIntroAudio: true, hasResponseAudio: true,
+    template: 'choice-with-follow-up', edgeCount: 4, resultTarget, defaultLabel: '我留在这里', hasIntroAudio: true, hasResponseAudio: true,
     effects: [{ variableId: 'agrees', operation: 'set', value: true }],
+    onAcceptEffects: [{ variableId: 'answeredCall', operation: 'set', value: true }],
+    plugin: {
+      id: 'incoming-call-3d', version: '1.1.0', config: { callerName: '顾宁', avatarText: '遥' },
+      slotBindings: { answer: answer.id, decline: declineEdge },
+    },
   })
   await page.reload()
   await callNode.click()
   await expect(nodeInspector.getByRole('combobox', { name: '交互模板' })).toContainText('分支后追加选择')
-  await page.getByRole('toolbar', { name: '剧情流程' }).getByRole('button', { name: 'Play' }).click()
+  const toolbar = page.getByRole('toolbar', { name: '剧情流程' })
+  await expect(page.locator('.react-flow').getByRole('button', { name: '结果 · 我去停车场', exact: true })).toBeVisible()
+  await toolbar.getByRole('button', { name: 'Play' }).click()
   const stage = page.getByRole('region', { name: '停车场来电' })
   const video = stage.locator('video')
   const play = page.getByRole('complementary', { name: 'Play' })
-  const configuredPlugin = Boolean(process.env.VITE_WRANGLER_PLUGIN_ORIGIN)
-  if (configuredPlugin) await expect(stage.getByTestId('call-phone-3d')).toBeVisible()
+  await expect(stage.getByTestId('call-phone-3d')).toBeVisible()
   await stage.getByRole('button', { name: '接听', exact: true }).click()
   await expect(video).toHaveJSProperty('paused', true)
+  await expect(play.getByText('接听过', { exact: true }).locator('..').locator('dd')).toHaveText('是')
   const response = stage.getByRole('button', { name: '我去停车场', exact: true })
-  if (configuredPlugin) await expect(stage.getByRole('group', { name: '与林遥通话中' })).toBeVisible()
+  await expect(stage.getByRole('group', { name: '与顾宁通话中' })).toBeVisible()
   await response.click()
   await expect(play.getByText('同意赴约', { exact: true }).locator('..').locator('dd')).toHaveText('是')
-  await expect(play.getByRole('status')).toContainText('完成通话')
+  await expect(play.getByRole('status')).toContainText('抵达停车场')
+
+  await toolbar.getByRole('button', { name: '结束 Play' }).click()
+  await page.locator('.react-flow').getByRole('button', { name: '结果 · 我去停车场', exact: true }).click()
+  await edgeInspector.getByRole('button', { name: '删除连线' }).click()
+  await expect.poll(async () => {
+    const flow = (await restoreDrama(store, dramaId)).getInteractiveProject()?.flows[0]
+    return {
+      edgeCount: flow?.edges.length,
+      resultBinding: flow?.edges.find(({ id }) => id === answer.id)?.followUp?.options[0]?.resultEdgeId,
+    }
+  }).toEqual({ edgeCount: 3, resultBinding: undefined })
 })
 
 test('loads the standalone incoming-call plugin in authoring Play', async ({ page, request, baseURL }) => {

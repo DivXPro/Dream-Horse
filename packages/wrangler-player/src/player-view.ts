@@ -1,6 +1,6 @@
 import { createFilmPlayer, inferFilmInteractionTemplate } from '@dreamloom/wrangler'
 import type {
-  FilmDiagnostic, FilmInteractionIntent, FilmInteractionResult, FilmManifestV1, FilmPlayer,
+  FilmDiagnostic, FilmInteractionIntent, FilmInteractionResult, FilmManifest, FilmPlayer,
   FilmPlayerCheckpoint, FilmPlayerSnapshot, MediaTicket, NodeRef, VisitToken,
 } from '@dreamloom/wrangler'
 import { bindVideoVisit } from '@dreamloom/wrangler/web'
@@ -42,12 +42,12 @@ export type FilmPlayerLabels = Partial<ChallengeLabels> & {
   mediaFailed: string
   autoplayBlocked: string
   emptyStage: string
-  diagnostic: (code: FilmDiagnostic['code']) => string
+  diagnostic(code: FilmDiagnostic['code']): string
 }
 
 export type FilmPlayerViewOptions = {
   container: HTMLElement
-  manifest: FilmManifestV1
+  manifest: FilmManifest
   resolveMedia: MediaResolver
   startAt?: NodeRef
   seed?: number
@@ -108,15 +108,16 @@ type Settlement = {
   startedAt?: number
   resume: boolean
   timeout?: number
-  controller: AbortController
+  controller?: AbortController
   followUp: NonNullable<FilmPlayerSnapshot['pendingChoice']>['followUp']
-  waitingForResponse?: boolean
+  responseMode?: 'normal' | 'fallback'
 }
 
 type ChallengeHold = { media: ActiveMedia; resume: boolean; timeout: number }
+type SettlementPhaseResult = 'complete' | 'failed' | 'timeout'
 
 const settlementTimeoutMs = 800
-const afterChoiceTimeoutMs = 60_000
+const settlementPhaseTimeoutMs = 60_000
 
 const diagnosticText: Record<FilmDiagnostic['code'], string> = {
   missingEntry: 'Set a valid entry node.',
@@ -124,6 +125,7 @@ const diagnosticText: Record<FilmDiagnostic['code'], string> = {
   noAvailableExit: 'This node has no available exits.',
   automaticStepLimit: 'The automatic step limit was reached.',
   missingMediaAsset: 'This node has no video attached.',
+  invalidEffect: 'A story variable update failed.',
 }
 
 const defaultLabels: FilmPlayerLabels & ChallengeLabels = {
@@ -158,6 +160,13 @@ function sameVisit(left: VisitToken | undefined, right: VisitToken | undefined) 
   return left?.runId === right?.runId && left?.visit === right?.visit
 }
 
+function followUpResumeStage(checkpoint: FilmPlayerCheckpoint | undefined): 'intro' | 'response' | undefined {
+  if (checkpoint?.pendingChoiceId && !checkpoint.selectedFollowUpId
+    && !(checkpoint.schemaVersion === 2 && checkpoint.followUpSkipped)) {
+    return checkpoint.followUpOpen ? 'response' : 'intro'
+  }
+}
+
 export function createFilmPlayerView({
   container, manifest, resolveMedia, startAt: initialStart, seed, muted = false, fit = 'contain',
   interactionAudioMuted = muted,
@@ -167,7 +176,11 @@ export function createFilmPlayerView({
   const browser = document.defaultView
   if (!browser) throw new Error('Wrangler requires a container in a browser document.')
   const window: Window = browser
-  const labels = { ...defaultLabels, ...overrides }
+  const labels = {
+    ...defaultLabels,
+    ...overrides,
+    diagnostic: (code: FilmDiagnostic['code']) => overrides?.diagnostic?.(code) ?? defaultLabels.diagnostic(code),
+  }
   const root = document.createElement('div')
   const controls = document.createElement('div')
   const stage = createStage(document, labels, fit)
@@ -211,7 +224,7 @@ export function createFilmPlayerView({
       paused: active?.video.paused ?? true,
       ...(settlement && { settling: true }),
       ...(challengeHold && { challengeHolding: true }),
-      ...(settlement?.waitingForResponse && settlement.followUp && {
+      ...(settlement?.responseMode && settlement.followUp && {
         followUp: {
           prompt: settlement.followUp.prompt,
           options: settlement.followUp.options.map(({ id, label }) => ({ id, label })),
@@ -272,20 +285,23 @@ export function createFilmPlayerView({
     followUp: Settlement['followUp'],
     { resume = !media.video.paused, skipIntro = false } = {},
   ) {
-    const controller = new AbortController()
-    const transition: Settlement = { media, intent, resume, controller, followUp }
+    const transition: Settlement = { media, intent, resume, followUp }
     settlement = transition
     stopDrawing()
     if (resume) media.video.pause()
-    function completeChoice() {
-      if (settlement !== transition || transition.startedAt !== undefined) return
+    function completeChoice(result: SettlementPhaseResult) {
+      if (followUp && result !== 'complete') pluginHost.finishSettlement(true)
+      if (settlement !== transition) return
       if (followUp) {
-        playConfiguredAudio(transition, skipIntro ? undefined : followUp.introAudioRef, () => {
+        const introRef = skipIntro || result === 'timeout' ? undefined : followUp.introAudioRef
+        playConfiguredAudio(transition, introRef, (introResult) => {
           if (!run?.openFollowUp(media.ticket)) {
             startExit(transition)
           } else {
-            transition.waitingForResponse = true
-            transition.timeout = window.setTimeout(() => { respond(followUp.defaultOptionId) }, followUp.timeoutMs)
+            transition.responseMode = introResult === 'complete' ? 'normal' : 'fallback'
+            transition.timeout = window.setTimeout(() => {
+              if (settlement === transition) respond(followUp.defaultOptionId, true)
+            }, followUp.timeoutMs)
           }
           show()
         })
@@ -297,60 +313,68 @@ export function createFilmPlayerView({
     if (pluginHost.supportsAfterChoice()) {
       const frame = stage.frame(snapshot(), media.video, false, motion?.matches ?? false)
       let audioPlaying = false
-      try {
-        const pending = pluginHost.afterChoice({
-          ...frame, intent, signal: controller.signal, hasFollowUp: Boolean(followUp),
-          playAudio: async (ref) => {
-            if (audioPlaying) throw new Error('Interaction audio is already playing.')
-            audioPlaying = true
-            try { await media.audio.play(ref, controller.signal) } finally { audioPlaying = false }
-          },
-        })
-        if (pending) {
-          if (settlement === transition) transition.timeout = window.setTimeout(() => {
-            startExit(transition)
-            show()
-          }, afterChoiceTimeoutMs)
-          void pending.then(completeChoice, completeChoice)
-          return
-        }
-      } catch {
-        completeChoice()
+      runSettlementPhase(transition, (signal) => pluginHost.afterChoice({
+        ...frame, intent, signal, hasFollowUp: Boolean(followUp),
+        playAudio: async (ref) => {
+          if (audioPlaying) throw new Error('Interaction audio is already playing.')
+          audioPlaying = true
+          try { await media.audio.play(ref, signal) } finally { audioPlaying = false }
+        },
+      }), completeChoice)
+    } else {
+      completeChoice('complete')
+    }
+  }
+
+  function runSettlementPhase(
+    transition: Settlement,
+    task: (signal: AbortSignal) => void | Promise<void>,
+    done: (result: SettlementPhaseResult) => void,
+  ) {
+    const controller = new AbortController()
+    transition.controller = controller
+    window.clearTimeout(transition.timeout)
+    const finish = (result: SettlementPhaseResult) => {
+      if (settlement !== transition || transition.controller !== controller) return
+      window.clearTimeout(transition.timeout)
+      delete transition.controller
+      controller.abort()
+      if (settlement === transition) done(result)
+    }
+    transition.timeout = window.setTimeout(() => finish('timeout'), settlementPhaseTimeoutMs)
+    try {
+      const pending = task(controller.signal)
+      if (pending) {
+        void pending.then(() => finish('complete'), () => finish('failed'))
         return
       }
-    }
-    completeChoice()
-  }
-
-  function playConfiguredAudio(transition: Settlement, ref: string | undefined, done: () => void) {
-    window.clearTimeout(transition.timeout)
-    if (!ref) {
-      done()
+    } catch {
+      finish('failed')
       return
     }
-    const onEnd = () => {
-      if (settlement !== transition || transition.startedAt !== undefined) return
-      window.clearTimeout(transition.timeout)
-      done()
-    }
-    transition.timeout = window.setTimeout(() => {
-      startExit(transition)
-      show()
-    }, afterChoiceTimeoutMs)
-    void transition.media.audio.play(ref, transition.controller.signal).then(onEnd, onEnd)
+    finish('complete')
   }
 
-  function respond(optionId: string): FilmInteractionResult {
+  function playConfiguredAudio(
+    transition: Settlement, ref: string | undefined, done: (result: SettlementPhaseResult) => void,
+  ) {
+    if (ref) runSettlementPhase(transition, (signal) => transition.media.audio.play(ref, signal), done)
+    else done('complete')
+  }
+
+  function respond(optionId: string, timedOut = false): FilmInteractionResult {
     const transition = settlement
-    if (!transition?.waitingForResponse || !run) return { accepted: false, reason: 'choice-unavailable' }
+    if (!transition?.responseMode || !run) return { accepted: false, reason: 'choice-unavailable' }
     const result = run.dispatch({ type: 'respond', optionId }, transition.media.ticket, transition.media.video.currentTime * 1000)
-    if (!result.accepted) return result
-    transition.waitingForResponse = false
-    playConfiguredAudio(transition, transition.followUp?.options.find(({ id }) => id === optionId)?.audioRef, () => {
+    if (!result.accepted && (!timedOut || !run.skipFollowUp(transition.media.ticket))) return result
+    delete transition.responseMode
+    film = run.view()
+    const audioRef = result.accepted ? transition.followUp?.options.find(({ id }) => id === optionId)?.audioRef : undefined
+    playConfiguredAudio(transition, audioRef, () => {
       startExit(transition)
       show()
     })
-    refresh()
+    show()
     return result
   }
 
@@ -358,8 +382,6 @@ export function createFilmPlayerView({
     if (settlement !== transition) return
     window.clearTimeout(transition.timeout)
     transition.startedAt = window.performance.now()
-    transition.controller.abort()
-    if (settlement !== transition) return
     transition.timeout = window.setTimeout(() => {
       if (settlement !== transition) return
       finishSettlement('timeout')
@@ -372,7 +394,7 @@ export function createFilmPlayerView({
     if (!previous) return
     settlement = undefined
     window.clearTimeout(previous.timeout)
-    previous.controller.abort()
+    previous.controller?.abort()
     stopDrawing()
     pluginHost.finishSettlement(reason === 'timeout')
     if (reason !== 'cancel' && previous.resume && active === previous.media && !active.video.ended) {
@@ -385,6 +407,7 @@ export function createFilmPlayerView({
     if (!transition) return false
     const frame = stage.frame(snapshot(), transition.media.video, false, motion?.matches ?? false)
     if (transition.startedAt === undefined) {
+      if (transition.responseMode === 'fallback') delete frame.followUp
       if (pluginHost.update(frame, true)) return true
       if (!transition.followUp && settlement === transition) finishSettlement('complete')
       return false
@@ -410,8 +433,9 @@ export function createFilmPlayerView({
     const postClip = !film?.pendingMedia
     const interactiveMedia = !postClip && (state.mediaStatus === 'ready' || state.mediaStatus === 'playing')
     const hasPlugin = pluginSettling || (!settlement && draw(state, interactiveMedia))
+    const pluginShowsFollowUp = settlement?.responseMode !== 'fallback' && pluginHost.supportsFollowUp()
     stage.present(state, node, hasPlugin, interactiveMedia || (postClip && postClipChoices === 'stage'),
-      postClip, makeDispatch(film?.visitToken), postClipChoices === 'external', pluginHost.supportsFollowUp())
+      postClip, makeDispatch(film?.visitToken), postClipChoices === 'external', pluginShowsFollowUp)
     if (emit || (wasSettling && !pluginSettling) || state.pluginIssue !== pluginHost.issue()) notify()
   }
 
@@ -437,7 +461,7 @@ export function createFilmPlayerView({
     const { signal } = media.listeners
     const onPlaybackState = () => {
       if (active !== media) return
-      if (challengeHold?.media === media && !video.paused) video.pause()
+      if ((challengeHold?.media === media || settlement?.media === media) && !video.paused) video.pause()
       show()
     }
     for (const type of ['play', 'pause', 'durationchange']) video.addEventListener(type, onPlaybackState, { signal })
@@ -494,7 +518,8 @@ export function createFilmPlayerView({
       if (intent.type === 'open' && active) beginChallengeHold(active, intent.challengeId, !active.video.paused)
       if (intent.type === 'close') endChallengeHold()
       if (intent.type === 'choose' && active) {
-        const followUp = run?.view().pendingChoice?.followUp
+        film = run?.view()
+        const followUp = film?.pendingChoice?.followUp
         if (followUp || pluginHost.supportsAfterChoice() || pluginHost.supportsSettlement()) {
           beginSettlement(active, intent, followUp)
         }
@@ -562,10 +587,7 @@ export function createFilmPlayerView({
       run = createFilmPlayer(manifest, { checkpoint })
       const saved = run.checkpoint()
       currentStart = saved.trail.at(0)?.ref
-      const restoreFollowUp = saved.pendingChoiceId && !saved.selectedFollowUpId
-        ? saved.followUpOpen ? 'response' : 'intro'
-        : undefined
-      refresh(autoplay, restoreFollowUp)
+      refresh(autoplay, followUpResumeStage(saved))
     },
     async play() {
       if (disposed) return
@@ -578,7 +600,9 @@ export function createFilmPlayerView({
       if (challengeHold) challengeHold.resume = false
       active?.video.pause()
     },
-    retry() { if (active?.status === 'failed') mountMedia(active.ticket, true) },
+    retry() {
+      if (active?.status === 'failed') mountMedia(active.ticket, true, followUpResumeStage(run?.checkpoint()))
+    },
     choose,
     snapshot,
     subscribe(listener) {

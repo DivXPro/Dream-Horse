@@ -11,6 +11,7 @@ const root = fileURLToPath(new URL('..', import.meta.url))
 const require = createRequire(import.meta.url)
 const packages = join(root, 'packages')
 const fixture = join(packages, 'wrangler', 'test', 'consumer-fixture')
+const workshopAssets = join(root, 'apps', 'web', 'interaction-assets')
 const target = process.argv.find((argument) => argument.startsWith('--target='))?.slice(9)
 if (target && target !== 'authoring' && target !== 'consumer') throw new Error(`Unknown acceptance target: ${target}`)
 const offline = process.argv.includes('--offline')
@@ -27,7 +28,10 @@ const threePath = '/runtimes/three/0.185.1/three.mjs'
 const incomingPath = '/incoming-call/1.0.0/plugin.mjs'
 const nextIncomingPath = '/incoming-call/1.0.1/plugin.mjs'
 const handsetPath = '/incoming-call-3d/1.0.0/phone.mjs'
+const workshopHandsetPath = '/incoming-call-3d/1.1.0/phone.mjs'
 const sourcePath = '/api/interaction-plugins/incoming-call-blob/1.0.0/source'
+const workshopSourcePath = '/api/interaction-plugins/incoming-call-3d/1.1.0/source'
+const sourcePaths = new Set([sourcePath, workshopSourcePath])
 const corepack = process.platform === 'win32' ? 'corepack.cmd' : 'corepack'
 const rootManifest = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'))
 const packageManager = rootManifest.packageManager
@@ -93,6 +97,10 @@ function assertIsolatedRuntimes() {
 function pluginFiles() {
   const incoming = readFileSync(join(packages, 'wrangler-plugin-incoming-call', 'dist', 'plugin.mjs'))
   const handset = readFileSync(join(packages, 'wrangler-plugin-incoming-call-3d', 'dist', 'phone.mjs'))
+  const workshopHandset = readFileSync(join(packages, 'wrangler-plugin-incoming-call-3d', 'dist', 'phone-v1.1.mjs'))
+  const workshopEntry = JSON.parse(readFileSync(join(workshopAssets, 'catalog.json'), 'utf8')).plugins
+    .find(({ id, version }) => id === 'incoming-call-3d' && version === '1.1.0')
+  if (!workshopEntry) throw new Error('The 3D workshop component is missing from the bundled catalog.')
   const gsap = readFileSync(join(packages, 'wrangler-plugin-runtimes', 'dist', 'gsap.mjs'))
   const three = readFileSync(join(packages, 'wrangler-plugin-runtimes', 'dist', 'three.mjs'))
   const next = Buffer.concat([incoming, Buffer.from('\nexport const release = "1.0.1";\n')])
@@ -107,11 +115,13 @@ function pluginFiles() {
       { id: 'incoming-call', version: '1.0.1', moduleUrl: `.${nextIncomingPath}`, requires: ['gsap'] },
       { id: 'incoming-call-blob', version: '1.0.0', sourceUrl: sourcePath, requires: ['gsap'] },
       { id: 'incoming-call-3d', version: '1.0.0', moduleUrl: `.${handsetPath}`, requires: ['three'] },
+      workshopEntry,
     ],
   }
   evidence('incoming-call 1.0.0', incoming)
   evidence('incoming-call 1.0.1 (release fixture)', next)
   evidence('incoming-call-3d 1.0.0', handset)
+  evidence('incoming-call-3d 1.1.0', workshopHandset)
   evidence('GSAP 3.15.1', gsap)
   evidence('Three.js 0.185.1', three)
   return new Map([
@@ -119,10 +129,23 @@ function pluginFiles() {
     [incomingPath, incoming],
     [nextIncomingPath, next],
     [sourcePath, incoming],
+    [workshopSourcePath, workshopHandset],
     [runtimePath, gsap],
     [handsetPath, handset],
+    [workshopHandsetPath, workshopHandset],
     [threePath, three],
+    ...['phone.json', 'phone.webm'].map((name) => [`/samples/${name}`, readFileSync(join(workshopAssets, 'samples', name))]),
+    ...['call-dialogue.mp3', 'call-reply-parking.mp3', 'call-reply-wait.mp3']
+      .map((name) => [`/samples/${name}`, readFileSync(join(fixture, 'public', name))]),
   ])
+}
+
+function pluginContentType(path) {
+  if (sourcePaths.has(path)) return 'text/plain; charset=utf-8'
+  if (path.endsWith('.json')) return 'application/json'
+  if (path.endsWith('.mp3')) return 'audio/mpeg'
+  if (path.endsWith('.webm')) return 'video/webm'
+  return 'text/javascript'
 }
 
 async function servePlugins(files) {
@@ -136,8 +159,7 @@ async function servePlugins(files) {
     }
     response.writeHead(200, {
       'Access-Control-Allow-Origin': '*',
-      'Content-Type': path === sourcePath ? 'text/plain; charset=utf-8'
-        : path.endsWith('.json') ? 'application/json' : 'text/javascript',
+      'Content-Type': pluginContentType(path),
       'Cache-Control': path.endsWith('.mjs') ? 'public, max-age=31536000, immutable' : 'no-cache',
     })
     response.end(file)
@@ -156,7 +178,7 @@ function copyFixture(copy, files) {
     cpSync(join(fixture, name), join(copy, name), { recursive: true })
   }
   for (const [path, data] of files) {
-    if (path === sourcePath) continue
+    if (sourcePaths.has(path)) continue
     const destination = join(copy, 'public', 'wrangler-plugins', path)
     mkdirSync(dirname(destination), { recursive: true })
     writeFileSync(destination, data)
@@ -240,7 +262,8 @@ try {
     await pnpmRun(['--filter', '@dreamloom/script-core', 'build'])
     await run(process.execPath, [
       'scripts/with-temp-dir.mjs', '@playwright/test', 'test', '-c', 'playwright.app.config.ts',
-      'apps/web/e2e/interactive-film-game.spec.ts', '-g', 'loads the standalone incoming-call plugin|authors a follow-up template',
+      'apps/web/e2e/interactive-film-game.spec.ts', 'apps/web/e2e/interaction-workshop.spec.ts',
+      '-g', 'loads the standalone incoming-call plugin|authors a follow-up template|previews independent component code',
       '--reporter=list', '--output', join(workspace, 'authoring-results'),
     ], {
       env: {

@@ -1,0 +1,63 @@
+{
+  "schemaVersion": 1,
+  "runtimes": {
+    "gsap": { "version": "3.15.1", "moduleUrl": "./runtimes/gsap/3.15.1/gsap.mjs" },
+    "three": { "version": "0.185.1", "moduleUrl": "./runtimes/three/0.185.1/three.mjs" }
+  },
+  "plugins": [
+    {
+      "id": "incoming-call",
+      "version": "1.0.0",
+      "moduleUrl": "./incoming-call/1.0.0/plugin.mjs",
+      "requires": ["gsap"]
+    },
+    {
+      "id": "incoming-call-3d",
+      "version": "1.0.0",
+      "moduleUrl": "./incoming-call-3d/1.0.0/phone.mjs",
+      "requires": ["three"]
+    },
+    {
+      "id": "incoming-call-3d",
+      "version": "1.1.0",
+      "moduleUrl": "./incoming-call-3d/1.1.0/phone.mjs",
+      "requires": ["three"],
+      "authoring": {
+        "schemaVersion": 1,
+        "name": "3D 来电",
+        "templates": ["choice-with-follow-up"],
+        "paramsSchema": {
+          "type": "object",
+          "properties": {
+            "callerName": { "type": "string", "minLength": 1, "maxLength": 40 },
+            "avatarText": { "type": "string", "minLength": 1, "maxLength": 4 }
+          },
+          "required": ["callerName", "avatarText"],
+          "additionalProperties": false
+        },
+        "uiSchema": {
+          "order": ["/callerName", "/avatarText"],
+          "fields": {
+            "/callerName": { "label": "来电人", "widget": "text" },
+            "/avatarText": { "label": "头像文字", "widget": "text" }
+          }
+        },
+        "defaultConfig": { "callerName": "林遥", "avatarText": "遥" },
+        "choiceSlots": [
+          { "id": "answer", "label": "接听", "followUp": "required" },
+          { "id": "decline", "label": "拒接", "followUp": "forbidden" }
+        ],
+        "preview": {
+          "manifestUrl": "./samples/phone.json",
+          "startAt": { "flowId": "call", "nodeId": "incoming" },
+          "media": {
+            "call-clip": "./samples/phone.webm",
+            "call-dialogue": "./samples/call-dialogue.mp3",
+            "reply-parking": "./samples/call-reply-parking.mp3",
+            "reply-wait": "./samples/call-reply-wait.mp3"
+          }
+        }
+      }
+    }
+  ]
+}

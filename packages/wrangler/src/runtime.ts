@@ -1,7 +1,12 @@
 import { sha256 } from '@noble/hashes/sha256'
 import { bytesToHex } from '@noble/hashes/utils'
-import { checkpointSchema, type FilmPlayerCheckpoint } from './checkpoint.js'
-import { isFilmFallback, parseFilmManifest } from './manifest.js'
+import {
+  parseCheckpoint,
+  type FilmPlayerCheckpoint,
+  type FilmPlayerCheckpointV1,
+  type FilmPlayerCheckpointV2,
+} from './checkpoint.js'
+import { filmPityVariables, isFilmFallback, parseFilmManifest } from './manifest.js'
 import type {
   FilmAction,
   FilmChallenge,
@@ -11,7 +16,9 @@ import type {
   FilmDrawOutcome,
   FilmEdge,
   FilmEffect,
+  FilmManifest,
   FilmManifestV1,
+  FilmManifestV2,
   FilmNode,
   FilmRule,
   FilmVariable,
@@ -26,7 +33,7 @@ export type FilmChallengeIntent =
   | { type: 'open'; challengeId: string }
   | { type: 'close'; challengeId: string }
   | { type: 'draw'; challengeId: string }
-  | { type: 'submit'; challengeId: string; value: string }
+  | { type: 'submit'; challengeId: string; value: string; expectedAttemptsRemaining?: number }
 
 export type FilmInteractionIntent =
   | { type: 'choose'; edgeId: string }
@@ -48,12 +55,14 @@ export type FilmInteractionRejection =
   | 'choice-unavailable'
   | 'choice-locked'
   | 'invalid-input'
+  | 'invalid-effect'
+  | 'result-unavailable'
   | 'challenge-unavailable'
   | 'challenge-complete'
 
 export type FilmInteractionResult =
   | { accepted: true; outcome?: FilmChallengeOutcome }
-  | { accepted: false; reason: FilmInteractionRejection }
+  | { accepted: false; reason: FilmInteractionRejection; diagnostic?: FilmDiagnostic }
 
 export type FilmDiagnostic =
   | { code: 'missingEntry'; target?: NodeRef | undefined }
@@ -61,6 +70,10 @@ export type FilmDiagnostic =
   | { code: 'noAvailableExit'; source: NodeRef }
   | { code: 'automaticStepLimit'; source: NodeRef }
   | { code: 'missingMediaAsset'; source: NodeRef }
+  | {
+    code: 'invalidEffect'; source: NodeRef; variableId: string
+    edgeId?: string | undefined; effectPath: (string | number)[]
+  }
 
 export type FilmPlayerSnapshot = {
   current: NodeRef | undefined
@@ -72,6 +85,7 @@ export type FilmPlayerSnapshot = {
   actions: readonly FilmAction[]
   mediaTimeMs: number
   pendingChoice: FilmEdge | undefined
+  pendingResultEdgeId?: string
   selectedFollowUpId?: string
   pendingMedia: MediaTicket | undefined
   challenge?: FilmChallengeSnapshot
@@ -90,20 +104,22 @@ export type FilmChallengeSnapshot = {
   outcome?: FilmChallengeOutcome
 }
 
-export type FilmPlayer = {
+export type FilmPlayer<Checkpoint extends FilmPlayerCheckpoint = FilmPlayerCheckpoint> = {
   view(): FilmPlayerSnapshot
   choose(edgeId: string, visit: VisitToken): boolean
   updateMediaTime(ticket: MediaTicket, timeMs: number): boolean
   chooseMedia(edgeId: string, ticket: MediaTicket, timeMs: number): boolean
   triggerAction(actionId: string, ticket: MediaTicket, timeMs: number): FilmInteractionResult
   openFollowUp(ticket: MediaTicket): FilmEdge['followUp']
+  skipFollowUp(ticket: MediaTicket): boolean
   dispatch(intent: FilmInteractionIntent, ticket: MediaTicket, timeMs: number): FilmInteractionResult
   completeMedia(ticket: MediaTicket): boolean
-  checkpoint(): FilmPlayerCheckpoint
+  checkpoint(): Checkpoint
 }
 
 type Values = Map<string, FilmVariable['initial']>
 type Scopes = readonly Values[]
+type ManagedValues = ReadonlyMap<Values, ReadonlySet<string>>
 
 type ChallengeState = {
   config: FilmChallenge
@@ -123,6 +139,7 @@ function createRandom(seed: number) {
   let state = seed >>> 0 || 1
   return {
     get state() { return state },
+    restore(next: number) { state = next },
     next() {
       state ^= state << 13
       state ^= state >>> 17
@@ -174,7 +191,7 @@ function ruleMatches(rule: FilmRule | undefined, scopes: Scopes): boolean {
     : rule.checks.every((check) => checkMatches(check, scopes))
 }
 
-function applyEffects(effects: readonly FilmEffect[] | undefined, scopes: Scopes): void {
+function applyEffectsLegacy(effects: readonly FilmEffect[] | undefined, scopes: Scopes): void {
   for (const { variableId, operation, value } of effects ?? []) {
     const values = findValueScope(scopes, variableId)
     if (!values) continue
@@ -185,6 +202,57 @@ function applyEffects(effects: readonly FilmEffect[] | undefined, scopes: Scopes
       if (typeof current === 'number' && typeof value === 'number') values.set(variableId, current + value)
     }
   }
+}
+
+type EffectBatch = {
+  effects: readonly FilmEffect[] | undefined
+  scopes: Scopes
+  field: readonly (string | number)[]
+}
+
+type EffectFailure = {
+  batchIndex: number
+  variableId: string
+  effectIndex: number
+  field: 'operation' | 'value' | 'variableId'
+}
+
+function applyEffectBatches(
+  batches: readonly EffectBatch[],
+  managed: ManagedValues | undefined,
+): EffectFailure | undefined {
+  if (!managed) {
+    for (const { effects, scopes } of batches) applyEffectsLegacy(effects, scopes)
+    return undefined
+  }
+  const staged = new Map<Values, Values>()
+  for (const [batchIndex, { effects, scopes }] of batches.entries()) {
+    for (const [effectIndex, { variableId, operation, value }] of (effects ?? []).entries()) {
+      const scope = findValueScope(scopes, variableId)
+      const failure = (field: EffectFailure['field']) => ({ batchIndex, effectIndex, variableId, field })
+      if (!scope || managed.get(scope)?.has(variableId)) return failure('variableId')
+      const updates = staged.get(scope) ?? new Map()
+      const current = updates.get(variableId) ?? scope.get(variableId)
+      let next = value
+      if (operation === 'set') {
+        if (typeof current === 'boolean' ? typeof value !== 'boolean' : !Number.isSafeInteger(value)) {
+          return failure('value')
+        }
+      } else {
+        if (typeof current !== 'number' || typeof value !== 'number') return failure('operation')
+        if (!Number.isSafeInteger(value) || !Number.isSafeInteger(current + value)) {
+          return failure('value')
+        }
+        next = current + value
+      }
+      updates.set(variableId, next)
+      staged.set(scope, updates)
+    }
+  }
+  for (const [values, updates] of staged) {
+    for (const [variableId, value] of updates) values.set(variableId, value)
+  }
+  return undefined
 }
 
 function compareEdges(left: FilmEdge, right: FilmEdge): number {
@@ -228,20 +296,60 @@ function pickDrawOutcome(draw: FilmDrawChallenge, random: ReturnType<typeof crea
   return draw.outcomes.filter(({ weight }) => weight > 0).at(-1) ?? draw.outcomes[0]!
 }
 
+function savedValuesMatch(variables: readonly FilmVariable[], values: Record<string, number | boolean>): boolean {
+  return Object.keys(values).length === new Set(variables.map(({ id }) => id)).size
+    && variables.every(({ id, type }) =>
+      Object.hasOwn(values, id) && (type === 'boolean' ? typeof values[id] === 'boolean' : Number.isSafeInteger(values[id])))
+}
+
+function challengeStateMatches({ config, outcome, complete, attemptsRemaining }: ChallengeState): boolean {
+  if (config.kind === 'draw') {
+    return attemptsRemaining === 0 && (outcome === undefined ? !complete
+      : complete && outcome.kind === 'draw'
+        && config.outcomes.some(({ id, label }) => id === outcome.outcomeId && label === outcome.label))
+  }
+  if (!outcome) return !complete && attemptsRemaining === config.maxAttempts
+  if (outcome.kind !== 'unlock' || attemptsRemaining !== outcome.attemptsRemaining
+    || attemptsRemaining >= config.maxAttempts) return false
+  if (outcome.status === 'locked') return complete && attemptsRemaining === 0
+  return outcome.status === 'unlocked' ? complete : !complete && attemptsRemaining > 0
+}
+
+function challengeResultEdgeId(challenge: ChallengeState | undefined): string | undefined {
+  if (!challenge?.complete || !challenge.outcome) return undefined
+  const { config, outcome } = challenge
+  if (config.kind === 'draw' && outcome.kind === 'draw') {
+    return config.outcomes.find(({ id }) => id === outcome.outcomeId)?.resultEdgeId
+  }
+  if (config.kind === 'unlock' && outcome.kind === 'unlock') {
+    if (outcome.status === 'locked') return config.lockedResultEdgeId
+    if (outcome.status === 'unlocked') return config.successResultEdgeId
+  }
+  return undefined
+}
+
+type FilmPlayerOptions = { startAt?: NodeRef; seed?: number; checkpoint?: unknown }
+
+export function createFilmPlayer(source: FilmManifestV1, options?: FilmPlayerOptions): FilmPlayer<FilmPlayerCheckpointV1>
+export function createFilmPlayer(source: FilmManifestV2, options?: FilmPlayerOptions): FilmPlayer<FilmPlayerCheckpointV2>
+export function createFilmPlayer(source: FilmManifest, options?: FilmPlayerOptions): FilmPlayer
 export function createFilmPlayer(
-  source: FilmManifestV1,
-  { startAt, seed: requestedSeed, checkpoint }: {
-    startAt?: NodeRef
-    seed?: number
-    checkpoint?: unknown
-  } = {},
+  source: FilmManifest,
+  { startAt, seed: requestedSeed, checkpoint }: FilmPlayerOptions = {},
 ): FilmPlayer {
   const manifest = parseFilmManifest(source)
-  const saved = checkpoint === undefined ? undefined : checkpointSchema.parse(checkpoint)
+  const saved = checkpoint === undefined ? undefined : parseCheckpoint(checkpoint)
   let signature: string | undefined
   const manifestSignature = () => signature ??= `sha256:${sha256Hex(JSON.stringify(manifest))}`
-  if (saved && saved.manifestSignature !== manifestSignature()) {
+  if (saved && (saved.schemaVersion !== manifest.schemaVersion || saved.manifestSignature !== manifestSignature())) {
     throw new Error('Film player checkpoint does not match the manifest.')
+  }
+  const isV2 = manifest.schemaVersion === 2
+  if (saved?.schemaVersion === 2 && (!savedValuesMatch(manifest.variables, saved.globalValues)
+    || Object.keys(saved.flowValues).length !== new Set(manifest.flows.map(({ id }) => id)).size
+    || manifest.flows.some(({ id, variables }) =>
+      !Object.hasOwn(saved.flowValues, id) || !savedValuesMatch(variables, saved.flowValues[id]!)))) {
+    throw new Error('Film player checkpoint has invalid variable values.')
   }
   const runId = Symbol('film-player-run')
   const random = createRandom(saved?.rngState ?? requestedSeed ?? Math.floor(Math.random() * 0x1_0000_0000))
@@ -254,6 +362,12 @@ export function createFilmPlayer(
       ? new Map(Object.entries(saved.flowValues[flow.id]!))
       : valuesOf(flow.variables),
   ]))
+  const managedValues = isV2
+    ? new Map([...filmPityVariables(manifest)].flatMap(([flowId, ids]) => {
+        const values = flowId === undefined ? globalValues : flowValues.get(flowId)
+        return values ? [[values, ids] as const] : []
+      }))
+    : undefined
   const trail: TrailEntry[] = saved ? structuredClone(saved.trail) : []
   let current: NodeRef | undefined
   let pendingMedia: MediaTicket | undefined
@@ -264,7 +378,9 @@ export function createFilmPlayer(
   let timedWindow: FilmChoiceWindow | undefined
   let visitAction: FilmAction | undefined
   let pendingChoice: FilmEdge | undefined
+  let pendingResultEdgeId: string | undefined
   let followUpOpen = false
+  let followUpSkipped = saved?.schemaVersion === 2 && saved.followUpSkipped === true
   let selectedFollowUpId: string | undefined
   let actionUsed = false
   let mediaTimeMs = 0
@@ -288,9 +404,28 @@ export function createFilmPlayer(
     return local ? [globalValues, local] : [globalValues]
   }
 
+  function findEdge(ref: NodeRef, edgeId: string, kind?: FilmEdge['kind']): FilmEdge | undefined {
+    return findFlow(ref.flowId)?.edges.find((edge) =>
+      edge.id === edgeId && matchesRef(edge.from, ref) && (kind === undefined || edge.kind === kind))
+  }
+
+  function effectFailureDiagnostic(
+    failure: EffectFailure,
+    field: readonly (string | number)[],
+    source: NodeRef,
+    edgeId?: string,
+  ): FilmDiagnostic {
+    return {
+      code: 'invalidEffect',
+      source: { ...source },
+      variableId: failure.variableId,
+      ...(edgeId !== undefined && { edgeId }),
+      effectPath: [...field, failure.effectIndex, failure.field],
+    }
+  }
+
   function enter(ref: NodeRef, node: FilmNode, edgeId?: string): void {
     diagnostic = undefined
-    applyEffects(node.effects, scopeFor(ref.flowId))
     current = { ...ref }
     const visit = trail.length + 1
     trail.push({ ref: current, visit, ...(edgeId === undefined ? {} : { edgeId }) })
@@ -302,7 +437,9 @@ export function createFilmPlayer(
       ? createChallengeState(node.challenge)
       : undefined
     pendingChoice = undefined
+    pendingResultEdgeId = undefined
     followUpOpen = false
+    followUpSkipped = false
     selectedFollowUpId = undefined
     actionUsed = false
     actions = []
@@ -313,7 +450,7 @@ export function createFilmPlayer(
   function availableEdges(ref: NodeRef): FilmEdge[] {
     const scopes = scopeFor(ref.flowId)
     return (findFlow(ref.flowId)?.edges ?? [])
-      .filter((edge) => matchesRef(edge.from, ref) && ruleMatches(edge.rule, scopes))
+      .filter((edge) => edge.kind !== 'result' && matchesRef(edge.from, ref) && ruleMatches(edge.rule, scopes))
       .sort(compareEdges)
   }
 
@@ -352,14 +489,29 @@ export function createFilmPlayer(
     return changed
   }
 
-  function follow(edge: FilmEdge): boolean {
+  function follow(edge: FilmEdge, acceptChoice = false): boolean {
     const target = findNode(edge.to)
     if (!target) {
-      diagnostic = { code: 'missingTarget', source: edge.from, target: edge.to, edgeId: edge.id }
-      options = []
+      if (!acceptChoice) {
+        diagnostic = { code: 'missingTarget', source: edge.from, target: edge.to, edgeId: edge.id }
+        options = []
+      }
       return false
     }
-    applyEffects(edge.effects, scopeFor(edge.from.flowId))
+    const sourceScopes = scopeFor(edge.from.flowId)
+    const batches = [
+      ...(acceptChoice ? [{ field: ['onAcceptEffects'], effects: edge.onAcceptEffects, scopes: sourceScopes }] : []),
+      { field: ['effects'], effects: edge.effects, scopes: sourceScopes },
+      { field: ['nodeEffects'], effects: target.effects, scopes: scopeFor(edge.to.flowId) },
+    ]
+    const failure = applyEffectBatches(batches, managedValues)
+    if (failure) {
+      if (!acceptChoice) {
+        diagnostic = effectFailureDiagnostic(failure, batches[failure.batchIndex]!.field, edge.from, edge.id)
+        options = []
+      }
+      return false
+    }
     enter(edge.to, target, edge.id)
     return true
   }
@@ -402,12 +554,12 @@ export function createFilmPlayer(
     const exits = current ? availableEdges(current) : []
     if (!pendingMedia) options = exits.filter(({ id }) => saved.postClipOptionIds.includes(id))
     if (saved.pendingChoiceId) {
-      pendingChoice = current && findFlow(current.flowId)?.edges.find(({ id, kind, from }) =>
-        id === saved.pendingChoiceId && kind === 'choice' && matchesRef(from, current!))
+      pendingChoice = current && findEdge(current, saved.pendingChoiceId, 'choice')
       if (!timedWindow || !pendingChoice) throw new Error('Film player checkpoint has an invalid pending choice.')
     }
     followUpOpen = saved.followUpOpen && Boolean(pendingChoice?.followUp)
-    selectedFollowUpId = pendingChoice?.followUp?.options.find(({ id }) => id === saved.selectedFollowUpId)?.id
+    const selectedFollowUp = pendingChoice?.followUp?.options.find(({ id }) => id === saved.selectedFollowUpId)
+    selectedFollowUpId = selectedFollowUp?.id
     actionUsed = saved.actionUsed
     mediaTimeMs = saved.mediaTimeMs
     if (pendingMedia && node?.challenge && ending === undefined) {
@@ -420,13 +572,49 @@ export function createFilmPlayer(
       }
       visitChallenge = { config, ...state }
     }
+    if (saved.schemaVersion === 2) {
+      const invalidTrail = trail.some(({ ref, visit, edgeId }, index) => {
+        if (visit !== index + 1 || !findNode(ref)) return true
+        const previous = trail[index - 1]
+        if (!previous) return edgeId !== undefined
+        const edge = edgeId && findEdge(previous.ref, edgeId)
+        return !edge || !matchesRef(edge.to, ref)
+      })
+      if (invalidTrail) throw new Error('Film player checkpoint has an invalid trail.')
+      if (options.some(({ kind }) => kind !== 'choice') || options.length !== saved.postClipOptionIds.length) {
+        throw new Error('Film player checkpoint has an invalid post-clip option.')
+      }
+      if (saved.followUpOpen !== followUpOpen || saved.selectedFollowUpId !== selectedFollowUpId
+        || (followUpOpen && selectedFollowUp !== undefined)
+        || (followUpSkipped && (!pendingChoice?.followUp || followUpOpen || selectedFollowUp !== undefined))) {
+        throw new Error('Film player checkpoint has an invalid follow-up state.')
+      }
+      if ((saved.challenge && !visitChallenge) || (visitChallenge && !challengeStateMatches(visitChallenge))) {
+        throw new Error('Film player checkpoint has an invalid challenge result.')
+      }
+      const challengeResultId = challengeResultEdgeId(visitChallenge)
+      const resultEdgeId = selectedFollowUp?.resultEdgeId ?? challengeResultId
+      if (resultEdgeId !== saved.pendingResultEdgeId
+        || (resultEdgeId !== undefined && (!current || !findEdge(current, resultEdgeId, 'result')))) {
+        throw new Error('Film player checkpoint has an invalid pending result.')
+      }
+      pendingResultEdgeId = resultEdgeId
+    }
     if (pendingMedia) refreshInteractiveState(mediaTimeMs)
   } else {
     const entry = startAt ? { ...startAt } : manifest.entry
     const entryNode = entry && findNode(entry)
     if (entry && entryNode) {
-      enter(entry, entryNode)
-      advance()
+      const failure = applyEffectBatches(
+        [{ effects: entryNode.effects, scopes: scopeFor(entry.flowId), field: ['effects'] }],
+        managedValues,
+      )
+      if (failure) {
+        diagnostic = effectFailureDiagnostic(failure, ['effects'], entry)
+      } else {
+        enter(entry, entryNode)
+        advance()
+      }
     } else {
       diagnostic = { code: 'missingEntry', ...(entry ? { target: entry } : {}) }
     }
@@ -445,6 +633,7 @@ export function createFilmPlayer(
         actions: structuredClone(actions),
         mediaTimeMs,
         pendingChoice: structuredClone(pendingChoice),
+        ...(pendingResultEdgeId !== undefined && { pendingResultEdgeId }),
         ...(selectedFollowUpId !== undefined && { selectedFollowUpId }),
         pendingMedia: pendingMedia && { ...pendingMedia, ref: { ...pendingMedia.ref } },
         ...(visitChallenge && challengeVisibleAt(mediaTimeMs) && {
@@ -467,8 +656,9 @@ export function createFilmPlayer(
       if (!visitMatches(visit) || pendingMedia || ending !== undefined) return false
       const edge = options.find(({ id }) => id === edgeId)
       if (!edge) return false
-      if (follow(edge)) advance()
-      return true
+      const followed = follow(edge, isV2)
+      if (followed) advance()
+      return followed || !isV2
     },
     updateMediaTime(ticket, timeMs) {
       if (!current || !pendingMedia || !ticketMatches(ticket) || !validTime(timeMs)) return false
@@ -481,9 +671,15 @@ export function createFilmPlayer(
       return triggerActionResult(actionId, ticket, timeMs)
     },
     openFollowUp(ticket) {
-      if (!ticketMatches(ticket) || selectedFollowUpId || !pendingChoice?.followUp) return undefined
+      if (!ticketMatches(ticket) || selectedFollowUpId || followUpSkipped || !pendingChoice?.followUp) return undefined
       followUpOpen = true
       return structuredClone(pendingChoice.followUp)
+    },
+    skipFollowUp(ticket) {
+      if (!isV2 || !ticketMatches(ticket) || !followUpOpen) return false
+      followUpOpen = false
+      followUpSkipped = true
+      return true
     },
     dispatch(intent, ticket, timeMs) {
       if ('challengeId' in intent) return challengeActionResult(intent, ticket, timeMs)
@@ -491,10 +687,31 @@ export function createFilmPlayer(
         if (!current || !ticketMatches(ticket)) return rejected('stale-media')
         if (selectedFollowUpId) return rejected('choice-locked')
         if (!followUpOpen) return rejected('choice-unavailable')
-        const option = pendingChoice?.followUp?.options.find(({ id }) => id === intent.optionId)
+        const optionIndex = pendingChoice?.followUp?.options.findIndex(({ id }) => id === intent.optionId) ?? -1
+        const option = pendingChoice?.followUp?.options[optionIndex]
         if (!option) return rejected('choice-unavailable')
-        applyEffects(option.effects, scopeFor(current.flowId))
+        if (isV2 && !validTime(timeMs)) return rejected('invalid-time')
+        if (option.resultEdgeId && !findEdge(current, option.resultEdgeId, 'result')) {
+          return rejected('result-unavailable')
+        }
+        const failure = applyEffectBatches(
+          [{
+            effects: option.effects,
+            scopes: scopeFor(current.flowId),
+            field: ['followUp', 'options', optionIndex, 'effects'],
+          }],
+          managedValues,
+        )
+        if (failure) {
+          return {
+            accepted: false,
+            reason: 'invalid-effect',
+            diagnostic: effectFailureDiagnostic(failure, ['followUp', 'options', optionIndex, 'effects'],
+              current, pendingChoice?.id),
+          }
+        }
         selectedFollowUpId = option.id
+        pendingResultEdgeId = option.resultEdgeId
         followUpOpen = false
         refreshInteractiveState(mediaTimeMs)
         return accepted()
@@ -504,8 +721,7 @@ export function createFilmPlayer(
         : chooseMediaResult(intent.edgeId, ticket, timeMs)
     },
     checkpoint() {
-      return {
-        schemaVersion: 1,
+      const shared = {
         manifestSignature: manifestSignature(),
         rngState: random.state,
         globalValues: Object.fromEntries(globalValues),
@@ -514,7 +730,6 @@ export function createFilmPlayer(
         ),
         trail: structuredClone(trail),
         mediaPending: Boolean(pendingMedia),
-        diagnostic: structuredClone(diagnostic),
         postClipOptionIds: pendingMedia ? [] : options.map(({ id }) => id),
         pendingChoiceId: pendingChoice?.id,
         followUpOpen,
@@ -528,9 +743,26 @@ export function createFilmPlayer(
           outcome: structuredClone(visitChallenge.outcome),
         },
       }
+      if (isV2) {
+        const checkpoint: FilmPlayerCheckpointV2 = {
+          schemaVersion: 2,
+          ...shared,
+          diagnostic: structuredClone(diagnostic),
+          ...(pendingResultEdgeId !== undefined && { pendingResultEdgeId }),
+          ...(followUpSkipped && { followUpSkipped: true }),
+        }
+        return checkpoint
+      }
+      const checkpoint: FilmPlayerCheckpointV1 = {
+        schemaVersion: 1,
+        ...shared,
+        diagnostic: diagnostic?.code === 'invalidEffect' ? undefined : structuredClone(diagnostic),
+      }
+      return checkpoint
     },
     completeMedia(ticket) {
-      if (!ticketMatches(ticket) || visitChallenge?.open) return false
+      if (!ticketMatches(ticket) || visitChallenge?.open
+        || (isV2 && pendingChoice?.followUp && !selectedFollowUpId && !followUpSkipped)) return false
       const timed = Boolean(timedWindow || visitChallenge)
       const lockedChoice = pendingChoice
       pendingMedia = undefined
@@ -538,11 +770,17 @@ export function createFilmPlayer(
       visitAction = undefined
       visitChallenge = undefined
       pendingChoice = undefined
+      const resultEdge = current && pendingResultEdgeId
+        ? findEdge(current, pendingResultEdgeId, 'result')
+        : undefined
+      pendingResultEdgeId = undefined
       followUpOpen = false
+      followUpSkipped = false
+      if (isV2) selectedFollowUpId = undefined
       options = []
       actions = []
       if (timed && current) {
-        const next = lockedChoice ?? nextContinuation(availableEdges(current))
+        const next = resultEdge ?? lockedChoice ?? nextContinuation(availableEdges(current))
         if (!next) {
           diagnostic = { code: 'noAvailableExit', source: current }
           return true
@@ -585,13 +823,35 @@ export function createFilmPlayer(
       const pity = draw.pity
       const pityValues = pity ? findValueScope(scopes, pity.variableId) : undefined
       const pityValue = pity && pityValues?.get(pity.variableId)
+      if (isV2 && pity && (typeof pityValue !== 'number' || !Number.isSafeInteger(pityValue) || pityValue < 0)) {
+        return rejected('invalid-effect')
+      }
       const forcedId = pity && typeof pityValue === 'number' && pityValue >= pity.afterMisses ? pity.outcomeId : undefined
+      const rngBefore = random.state
       const outcome = (forcedId && draw.outcomes.find(({ id }) => id === forcedId)) || pickDrawOutcome(draw, random)
-      applyEffects(outcome.effects, scopes)
+      if (outcome.resultEdgeId && !findEdge(current, outcome.resultEdgeId, 'result')) {
+        random.restore(rngBefore)
+        return rejected('result-unavailable')
+      }
+      const outcomeIndex = draw.outcomes.indexOf(outcome)
+      const failure = applyEffectBatches(
+        [{ effects: outcome.effects, scopes, field: ['challenge', 'outcomes', outcomeIndex, 'effects'] }],
+        managedValues,
+      )
+      if (failure) {
+        random.restore(rngBefore)
+        return {
+          accepted: false,
+          reason: 'invalid-effect',
+          diagnostic: effectFailureDiagnostic(failure, ['challenge', 'outcomes', outcomeIndex, 'effects'],
+            current, draw.id),
+        }
+      }
       if (pity && pityValues && typeof pityValue === 'number') {
         pityValues.set(pity.variableId, outcome.id === pity.outcomeId ? 0 : pityValue + 1)
       }
       challenge.complete = true
+      pendingResultEdgeId = outcome.resultEdgeId
       const result: FilmChallengeOutcome = {
         kind: 'draw',
         challengeId: draw.id,
@@ -607,10 +867,30 @@ export function createFilmPlayer(
     if (typeof intent.value !== 'string' || intent.value.length !== unlock.digits || /[^0-9]/.test(intent.value)) {
       return rejected('invalid-input')
     }
-    challenge.attemptsRemaining -= 1
+    if (isV2 && intent.expectedAttemptsRemaining !== challenge.attemptsRemaining) {
+      return rejected('invalid-input')
+    }
     const correct = `sha256:${sha256Hex(intent.value)}` === unlock.answerHash
+    const locked = !correct && challenge.attemptsRemaining === 1
+    const resultEdgeId = correct ? unlock.successResultEdgeId : locked ? unlock.lockedResultEdgeId : undefined
+    if (resultEdgeId && !findEdge(current, resultEdgeId, 'result')) return rejected('result-unavailable')
+    const batches = correct
+      ? [{ effects: unlock.successEffects, scopes, field: ['challenge', 'successEffects'] }]
+      : [
+          { effects: unlock.failureEffects, scopes, field: ['challenge', 'failureEffects'] },
+          ...(locked ? [{ effects: unlock.lockedEffects, scopes, field: ['challenge', 'lockedEffects'] }] : []),
+        ]
+    const failure = applyEffectBatches(batches, managedValues)
+    if (failure) {
+      return {
+        accepted: false,
+        reason: 'invalid-effect',
+        diagnostic: effectFailureDiagnostic(failure, batches[failure.batchIndex]!.field, current, unlock.id),
+      }
+    }
+    challenge.attemptsRemaining -= 1
     challenge.complete = correct || challenge.attemptsRemaining === 0
-    applyEffects(correct ? unlock.successEffects : unlock.failureEffects, scopes)
+    pendingResultEdgeId = resultEdgeId
     const result: FilmChallengeOutcome = {
       kind: 'unlock',
       challengeId: unlock.id,
@@ -630,9 +910,22 @@ export function createFilmPlayer(
     if (!windowOpenAt(timedWindow, timeMs)) return rejected('window-closed')
     const edge = availableEdges(current).find(({ id, kind }) => id === edgeId && kind === 'choice')
     if (!edge) return rejected('choice-unavailable')
+    const acceptBatches: EffectBatch[] = isV2
+      ? [{ effects: edge.onAcceptEffects, scopes: scopeFor(current.flowId), field: ['onAcceptEffects'] }]
+      : []
+    if (acceptBatches.length > 0) {
+      const failure = applyEffectBatches(acceptBatches, managedValues)
+      if (failure) {
+        return {
+          accepted: false,
+          reason: 'invalid-effect',
+          diagnostic: effectFailureDiagnostic(failure, ['onAcceptEffects'], current, edge.id),
+        }
+      }
+    }
     pendingChoice = edge
     refreshInteractiveState(timeMs)
-    return accepted()
+    return { accepted: true }
   }
 
   function triggerActionResult(actionId: string, ticket: MediaTicket, timeMs: number): FilmInteractionResult {
@@ -643,7 +936,17 @@ export function createFilmPlayer(
     if (actionUsed) return rejected('action-used')
     if (!windowOpenAt(action, timeMs)) return rejected('window-closed')
     if (!ruleMatches(action.rule, scopeFor(current.flowId))) return rejected('condition-not-met')
-    applyEffects(action.effects, scopeFor(current.flowId))
+    const failure = applyEffectBatches(
+      [{ effects: action.effects, scopes: scopeFor(current.flowId), field: ['action', 'effects'] }],
+      managedValues,
+    )
+    if (failure) {
+      return {
+        accepted: false,
+        reason: 'invalid-effect',
+        diagnostic: effectFailureDiagnostic(failure, ['action', 'effects'], current, action.id),
+      }
+    }
     actionUsed = true
     refreshInteractiveState(timeMs)
     return accepted()

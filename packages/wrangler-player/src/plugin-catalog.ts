@@ -1,5 +1,7 @@
 import type { FilmPluginRef } from '@dreamloom/wrangler'
 import type { PluginRuntimeId } from '@dreamloom/wrangler-plugin-sdk'
+import { parseInteractionAuthoring } from './plugin-authoring.js'
+import type { InteractionComponentDefinition } from './plugin-authoring.js'
 
 type PluginRef = Pick<FilmPluginRef, 'id' | 'version'>
 
@@ -15,6 +17,17 @@ export type PluginCatalog = {
     Promise<{ version: string; moduleUrl: URL } | undefined>
 }
 
+export type HttpPluginCatalog = PluginCatalog & {
+  listComponents(signal?: AbortSignal): Promise<readonly InteractionComponentDefinition[]>
+  readSource(ref: PluginRef, signal?: AbortSignal): Promise<string | undefined>
+}
+
+export type ReadPluginSourceOptions = {
+  window: Window
+  signal?: AbortSignal | undefined
+  trustedOrigins?: readonly string[] | undefined
+}
+
 export type PluginIssue = {
   ref: PluginRef
   code: 'not-found' | 'untrusted-url' | 'load-failed' | 'incompatible'
@@ -22,8 +35,8 @@ export type PluginIssue = {
 }
 
 export class PluginLoadError extends Error {
-  constructor(readonly code: PluginIssue['code']) {
-    super(code)
+  constructor(readonly code: PluginIssue['code'], message: string = code) {
+    super(message)
   }
 }
 
@@ -54,8 +67,80 @@ function isRuntimeId(value: unknown): value is PluginRuntimeId {
   return value === 'gsap' || value === 'three'
 }
 
-function createCatalog(window: Window, getUrl: () => URL, trustedOrigins: readonly string[]): PluginCatalog {
-  let cached: { url: URL; plugins: unknown[]; runtimes: Record<string, unknown> | undefined } | undefined
+function resolveEntry(entry: Record<string, unknown>, url: URL) {
+  const hasSourceUrl = Object.hasOwn(entry, 'sourceUrl')
+  if (hasSourceUrl && Object.hasOwn(entry, 'moduleUrl')) throw new PluginLoadError('load-failed')
+  const address = hasSourceUrl ? entry.sourceUrl : entry.moduleUrl
+  if (typeof address !== 'string' || !address.trim()) throw new PluginLoadError('untrusted-url')
+  const resolved = resolveUrl(address, url.href)
+  const source = hasSourceUrl ? { sourceUrl: resolved } : { moduleUrl: resolved }
+  const { requires } = entry
+  if (requires === undefined) return source
+  if (!Array.isArray(requires) || !requires.every(isRuntimeId)) {
+    throw new PluginLoadError('runtime-unavailable')
+  }
+  return { ...source, requires }
+}
+
+export async function readPluginSource(
+  catalog: PluginCatalog,
+  ref: PluginRef,
+  { window, signal = new AbortController().signal, trustedOrigins = [] }: ReadPluginSourceOptions,
+): Promise<string | undefined> {
+  signal.throwIfAborted()
+  const resolution = await catalog.resolve(ref, signal)
+  signal.throwIfAborted()
+  if (!resolution) return undefined
+
+  let source: string
+  if (resolution.loadSource) {
+    source = await resolution.loadSource(signal)
+  } else {
+    const address = resolution.moduleUrl ?? resolution.sourceUrl
+    const url = assertTrustedPluginUrl(resolveUrl(address.href), window.location.origin, trustedOrigins)
+    const response = await window.fetch(url.href, { signal, redirect: 'error' })
+    if (!response.ok) throw new PluginLoadError('load-failed')
+    source = await response.text()
+  }
+  signal.throwIfAborted()
+  if (typeof source !== 'string' || !source.trim()) throw new PluginLoadError('load-failed')
+  return source
+}
+
+type CatalogData = {
+  url: URL
+  plugins: unknown[]
+  runtimes: Record<string, unknown> | undefined
+  components?: readonly InteractionComponentDefinition[]
+}
+
+function readComponents(data: CatalogData, window: Window, trustedOrigins: readonly string[]) {
+  const entries = data.plugins.filter(isRecord)
+  const versions = new Map<string, number>()
+  for (const { id, version } of entries) {
+    if (typeof id !== 'string' || typeof version !== 'string') continue
+    const key = `${id}@${version}`
+    versions.set(key, (versions.get(key) ?? 0) + 1)
+  }
+  const trustedUrl = (url: URL) => assertTrustedPluginUrl(url, window.location.origin, trustedOrigins).href
+  const components = entries.filter((entry) => Object.hasOwn(entry, 'authoring')).map((entry) => {
+    const { id, version } = entry
+    if (typeof id !== 'string' || !/^[a-z][a-z0-9-]{0,63}$/.test(id)
+      || typeof version !== 'string' || !/^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$/.test(version)) {
+      throw new PluginLoadError('load-failed', 'Expected an immutable component ID and version')
+    }
+    const key = `${id}@${version}`
+    if (versions.get(key) !== 1) throw new PluginLoadError('load-failed', `Duplicate component version ${key}`)
+    const code = resolveEntry(entry, data.url)
+    trustedUrl(code.moduleUrl ?? code.sourceUrl)
+    const authoring = parseInteractionAuthoring(entry.authoring, (address) => trustedUrl(resolveUrl(address, data.url.href)))
+    return Object.freeze({ id, version, authoring })
+  })
+  return Object.freeze(components)
+}
+
+function createCatalog(window: Window, getUrl: () => URL, trustedOrigins: readonly string[]): HttpPluginCatalog {
+  let cached: CatalogData | undefined
 
   async function read(signal: AbortSignal) {
     signal.throwIfAborted()
@@ -73,7 +158,7 @@ function createCatalog(window: Window, getUrl: () => URL, trustedOrigins: readon
     return cached
   }
 
-  return {
+  const catalog: HttpPluginCatalog = {
     async resolve(ref, signal) {
       const data = await read(signal)
       const { url, plugins } = data
@@ -82,18 +167,7 @@ function createCatalog(window: Window, getUrl: () => URL, trustedOrigins: readon
         if (cached === data) cached = undefined
         return undefined
       }
-      const hasSourceUrl = Object.hasOwn(entry, 'sourceUrl')
-      if (hasSourceUrl && Object.hasOwn(entry, 'moduleUrl')) throw new PluginLoadError('load-failed')
-      const address = hasSourceUrl ? entry.sourceUrl : entry.moduleUrl
-      if (typeof address !== 'string' || !address.trim()) throw new PluginLoadError('untrusted-url')
-      const resolved = resolveUrl(address, url.href)
-      const source = hasSourceUrl ? { sourceUrl: resolved } : { moduleUrl: resolved }
-      const { requires } = entry
-      if (requires === undefined) return source
-      if (!Array.isArray(requires) || !requires.every(isRuntimeId)) {
-        throw new PluginLoadError('runtime-unavailable')
-      }
-      return { ...source, requires }
+      return resolveEntry(entry, url)
     },
     async resolveRuntime(id, signal) {
       const { url, runtimes } = await read(signal)
@@ -105,14 +179,28 @@ function createCatalog(window: Window, getUrl: () => URL, trustedOrigins: readon
       }
       return { version: entry.version, moduleUrl: resolveUrl(entry.moduleUrl, url.href) }
     },
+    async listComponents(signal = new AbortController().signal) {
+      const data = await read(signal)
+      signal.throwIfAborted()
+      try {
+        return data.components ??= readComponents(data, window, trustedOrigins)
+      } catch (error) {
+        if (cached === data) cached = undefined
+        throw error
+      }
+    },
+    readSource(ref, signal) {
+      return readPluginSource(catalog, ref, { window, signal, trustedOrigins })
+    },
   }
+  return catalog
 }
 
 export function createHttpPluginCatalog({ window, url, trustedOrigins = [] }: {
   window: Window
   url: URL | string
   trustedOrigins?: readonly string[] | undefined
-}): PluginCatalog {
+}): HttpPluginCatalog {
   return createCatalog(window, () => resolveUrl(typeof url === 'string' ? url : url.href, window.document.baseURI),
     trustedOrigins)
 }

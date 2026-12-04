@@ -1,11 +1,27 @@
 import { describe, expect, it } from 'vitest'
 import { createDramaSession, createInitialDramaSession, DramaSnapshotSchema } from '@dreamloom/script-core'
-import type { InteractiveProject, ScriptNode } from '@dreamloom/script-core'
-import { createFilmPlayer, parseFilmManifest } from '@dreamloom/wrangler'
+import type { InteractiveChallenge, InteractiveProject, ScriptNode } from '@dreamloom/script-core'
+import { createFilmPlayer, parseFilmManifest, validateFilmRelease } from '@dreamloom/wrangler'
 import { captureFilmPlayback, toFilmManifest } from './film-playback.js'
 
 const start = { flowId: 'warehouse', nodeId: 'door' }
 const exit = { flowId: 'dock', nodeId: 'end' }
+
+const unlock = {
+  kind: 'unlock', id: 'lock', label: 'Open the door', openAtMs: 400, digits: 4, maxAttempts: 3,
+  answerHash: `sha256:${'a'.repeat(64)}`,
+  successEffects: [{ variableId: 'key', operation: 'set', value: true }],
+  failureEffects: [{ variableId: 'visits', operation: 'add', value: 1 }],
+} satisfies InteractiveChallenge
+
+const draw = {
+  kind: 'draw', id: 'deck', label: 'Take a card', openAtMs: 400, closeAtMs: 900, timeoutMs: 3000,
+  outcomes: [
+    { id: 'rare', label: 'Rare', weight: 1, effects: [{ variableId: 'key', operation: 'set', value: true }] },
+    { id: 'common', label: 'Common', weight: 10 },
+  ],
+  pity: { variableId: 'visits', afterMisses: 4, outcomeId: 'rare' },
+} satisfies InteractiveChallenge
 
 function draft(): InteractiveProject {
   return {
@@ -52,6 +68,7 @@ describe('film playback from an interactive draft', () => {
     const project = draft()
     const manifest = parseFilmManifest(toFilmManifest(project))
     const flow = manifest.flows[0]!
+    expect(manifest.schemaVersion).toBe(1)
     expect(manifest.entry).toEqual(start)
     expect(manifest.variables).toEqual(project.variables)
     expect(flow.variables).toEqual(project.flows[0]!.variables)
@@ -104,6 +121,7 @@ describe('film playback from an interactive draft', () => {
     const restored = createDramaSession(DramaSnapshotSchema.parse(session.exportSnapshot()))
     const restoredProject = restored.getInteractiveProject()!
     const manifest = toFilmManifest(restoredProject)
+    expect(manifest.schemaVersion).toBe(1)
     restoredProject.flows[0]!.edges[0]!.followUp!.options[0]!.effects![0]!.value = 9
     const call = parseFilmManifest(manifest).flows[0]!
     expect(call.nodes[0]!.interactionTemplate).toBe('choice-with-follow-up')
@@ -120,6 +138,175 @@ describe('film playback from an interactive draft', () => {
     const { followUp: _removed, ...edge } = restoredProject.flows[0]!.edges[0]!
     restored.upsertInteractiveEdge(edge)
     expect(restored.getInteractiveProject()!.flows[0]!.edges[0]!.followUp).toBeUndefined()
+  })
+
+  it.each([unlock, draw])('projects a legacy $kind challenge as strict V1', (challenge) => {
+    const project = draft()
+    const node = project.flows[0]!.nodes[0]!
+    node.action = undefined
+    node.choiceWindow = undefined
+    node.challenge = challenge
+    node.interactionTemplate = challenge.kind
+    project.flows[0]!.edges = [{ id: 'default', from: start, to: exit, kind: 'continue', label: 'Continue', order: 0 }]
+
+    const manifest = toFilmManifest(project)
+
+    expect(manifest.schemaVersion).toBe(1)
+    expect(parseFilmManifest(manifest).flows[0]!.nodes[0]).toMatchObject({
+      interactionTemplate: challenge.kind, challenge,
+    })
+  })
+
+  it('suspends a draw and its result line in screenplay mode and restores them with the video', () => {
+    const project = draft()
+    const flow = project.flows[0]!
+    const node = flow.nodes[0]!
+    node.challenge = { ...draw, outcomes: [{ ...draw.outcomes[0]!, resultEdgeId: 'result' }, draw.outcomes[1]!] }
+    node.interactionTemplate = 'draw'
+    node.action = undefined
+    node.choiceWindow = undefined
+    node.effects = undefined
+    flow.edges = [
+      { id: 'default', from: start, to: exit, kind: 'continue', label: 'Continue', order: 0 },
+      { id: 'result', from: start, to: exit, kind: 'result', label: 'Rare', order: 1 },
+    ]
+    const session = createDramaSession({ dramaId: 'screenplay-mode', episodes: {}, interactiveProject: project })
+    session.updateInteractiveNode(start, { media: undefined })
+
+    const screenplay = toFilmManifest(session.getInteractiveProject()!)
+    expect(screenplay.flows[0]!.nodes[0]).not.toHaveProperty('challenge')
+    expect(screenplay.flows[0]!.nodes[0]).not.toHaveProperty('interactionTemplate')
+    expect(screenplay.flows[0]!.edges.map(({ id }) => id)).toEqual(['default'])
+    expect(validateFilmRelease(screenplay)).toEqual([])
+    expect(createFilmPlayer(screenplay).view().ending).toBe('Left')
+
+    session.updateInteractiveNode(start, { media: { kind: 'video', assetId: 'door-asset' } })
+    const restored = toFilmManifest(session.getInteractiveProject()!)
+    expect(restored.flows[0]!.nodes[0]!.challenge).toEqual(node.challenge)
+    expect(restored.flows[0]!.edges.map(({ id }) => id)).toEqual(['default', 'result'])
+  })
+
+  it('keeps text choices and immediate effects while suspending the timed follow-up and its line', () => {
+    const project = draft()
+    const flow = project.flows[0]!
+    const node = flow.nodes[0]!
+    node.media = undefined
+    node.interactionTemplate = 'choice-with-follow-up'
+    node.interactionPlugin = { id: 'incoming-call', version: '1.0.0', config: {} }
+    const choice = flow.edges[0]!
+    choice.onAcceptEffects = [{ variableId: 'key', operation: 'set', value: true }]
+    choice.followUp = {
+      timeoutMs: 3000, defaultOptionId: 'go',
+      options: [{ id: 'go', label: 'Go', resultEdgeId: 'result' }],
+    }
+    flow.edges.push({ id: 'result', from: start, to: exit, kind: 'result', label: 'Reply', order: 1 })
+
+    const manifest = toFilmManifest(project)
+
+    expect(manifest.flows[0]!.nodes[0]).not.toHaveProperty('interactionPlugin')
+    expect(manifest.flows[0]!.nodes[0]).not.toHaveProperty('choiceWindow')
+    expect(manifest.flows[0]!.nodes[0]).not.toHaveProperty('action')
+    expect(manifest.flows[0]!.edges).toMatchObject([{ id: 'depart', onAcceptEffects: choice.onAcceptEffects }])
+    expect(manifest.flows[0]!.edges[0]).not.toHaveProperty('followUp')
+    expect(validateFilmRelease(manifest)).toEqual([])
+  })
+
+  it('projects a call with slot bindings, immediate effects, and a response route to a cross-flow jump as V2', () => {
+    const project = draft()
+    const flow = project.flows[0]!
+    const node = flow.nodes[0]!
+    node.action = undefined
+    node.interactionTemplate = 'choice-with-follow-up'
+    node.interactionPlugin = {
+      id: 'incoming-call-3d', version: '1.1.0', config: { callerName: 'Lin' }, slotBindings: { answer: 'depart' },
+    }
+    const choice = flow.edges[0]!
+    choice.onAcceptEffects = [{ variableId: 'key', operation: 'set', value: true }]
+    choice.followUp = {
+      timeoutMs: 3000, defaultOptionId: 'stay',
+      options: [
+        { id: 'go', label: 'Go to the dock', resultEdgeId: 'reply-to-dock',
+          effects: [{ variableId: 'visits', operation: 'add', value: 1 }] },
+        { id: 'stay', label: 'Stay here' },
+      ],
+    }
+    const jump = { flowId: start.flowId, nodeId: 'dock-jump' }
+    flow.nodes.push({ id: jump.nodeId, name: 'Dock', x: 200, y: 0, jumpTarget: exit })
+    flow.edges.push(
+      { id: 'default', from: start, to: exit, kind: 'continue', label: 'Continue', order: 1 },
+      { id: 'reply-to-dock', from: start, to: jump, kind: 'result', label: 'Go to the dock', order: 3,
+        effects: [{ variableId: 'key', operation: 'set', value: false }] },
+    )
+    const session = createDramaSession(DramaSnapshotSchema.parse({
+      dramaId: 'workshop', episodes: {}, interactiveProject: project,
+    }))
+    const { manifest } = captureFilmPlayback(session.getInteractiveProject()!, new Map())
+
+    expect(manifest.schemaVersion).toBe(2)
+    const call = parseFilmManifest(manifest).flows[0]!
+    expect(call.nodes).toHaveLength(1)
+    expect(call.nodes[0]!.interactionPlugin).toEqual(node.interactionPlugin)
+    expect(call.edges).toEqual([flow.edges[1], choice, { ...flow.edges[2], to: exit }])
+  })
+
+  it('isolates V2 slot bindings, response effects, and immediate effects from draft changes', () => {
+    const project = draft()
+    const flow = project.flows[0]!
+    const slotBindings = { answer: 'depart' }
+    flow.nodes[0]!.interactionPlugin = { id: 'incoming-call', version: '1.1.0', config: {}, slotBindings }
+    const choice = flow.edges[0]!
+    choice.onAcceptEffects = [{ variableId: 'key', operation: 'set', value: true }]
+    choice.followUp = {
+      timeoutMs: 3000, defaultOptionId: 'go',
+      options: [{ id: 'go', label: 'Go', effects: [{ variableId: 'visits', operation: 'add', value: 1 }] }],
+    }
+
+    const { manifest } = captureFilmPlayback(project, new Map())
+    slotBindings.answer = 'other'
+    choice.onAcceptEffects[0]!.value = false
+    choice.followUp.options[0]!.effects![0]!.value = 10
+
+    expect(manifest.schemaVersion).toBe(2)
+    const captured = manifest.flows[0]!
+    expect(captured.nodes[0]!.interactionPlugin).toHaveProperty('slotBindings', { answer: 'depart' })
+    expect(captured.edges[0]).toMatchObject({
+      onAcceptEffects: [{ variableId: 'key', operation: 'set', value: true }],
+      followUp: { options: [{ id: 'go', effects: [{ variableId: 'visits', operation: 'add', value: 1 }] }] },
+    })
+  })
+
+  it.each([
+    { ...unlock, lockedEffects: [{ variableId: 'key', operation: 'set', value: false }] },
+    { ...unlock, successResultEdgeId: 'result' },
+    { ...unlock, lockedResultEdgeId: 'result' },
+    { ...draw, outcomes: [{ ...draw.outcomes[0]!, resultEdgeId: 'result' }, draw.outcomes[1]!] },
+  ] satisfies InteractiveChallenge[])('retains new $kind fields even with a missing result edge', (challenge) => {
+    const project = draft()
+    project.flows[0]!.nodes[0]!.challenge = challenge
+
+    const manifest = toFilmManifest(project)
+
+    expect(manifest.schemaVersion).toBe(2)
+    expect(manifest.flows[0]!.nodes[0]!.challenge).toEqual(challenge)
+  })
+
+  it('selects V2 when a slot binding, an immediate effect list or a result edge is the only new field', () => {
+    const slots = draft()
+    slots.flows[0]!.nodes[0]!.interactionPlugin = {
+      id: 'incoming-call', version: '1.1.0', config: {}, slotBindings: {},
+    }
+    const effects = draft()
+    effects.flows[0]!.edges[0]!.onAcceptEffects = []
+    const route = draft()
+    route.flows[0]!.edges[0]!.kind = 'result'
+    const response = draft()
+    response.flows[0]!.edges[0]!.followUp = {
+      timeoutMs: 3000, defaultOptionId: 'go',
+      options: [{ id: 'go', label: 'Go', resultEdgeId: 'result' }],
+    }
+
+    expect([slots, effects, route, response].map((project) => toFilmManifest(project).schemaVersion))
+      .toEqual([2, 2, 2, 2])
   })
 
   it('isolates a captured plugin config from nested changes to the authoring draft', () => {

@@ -1,6 +1,11 @@
 import { isInteractiveSceneNode } from '@dreamloom/script-core'
-import type { InteractiveAction, InteractiveFollowUp, InteractiveProject, SceneId, ScriptNode } from '@dreamloom/script-core'
-import type { FilmAction, FilmEffect, FilmFollowUp, FilmManifestV1, FilmNode, FilmPluginRef, FilmVariable, NodeRef } from '@dreamloom/wrangler'
+import type {
+  InteractiveAction, InteractiveChallenge, InteractiveFollowUp, InteractiveProject, SceneId, ScriptNode,
+} from '@dreamloom/script-core'
+import type {
+  FilmAction, FilmChallenge, FilmEffect, FilmFlow, FilmFollowUp, FilmManifest, FilmManifestV1,
+  FilmNode, FilmPluginRef, FilmRule, FilmVariable, NodeRef,
+} from '@dreamloom/wrangler'
 
 function copyRef({ flowId, nodeId }: NodeRef): NodeRef {
   return { flowId, nodeId }
@@ -17,8 +22,15 @@ function copyEffects(effects: FilmEffect[]): FilmEffect[] {
   return effects.map(({ variableId, operation, value }) => ({ variableId, operation, value }))
 }
 
-function copyPluginRef({ id, version, config }: FilmPluginRef): FilmPluginRef {
-  return { id, version, config: structuredClone(config) }
+function copyRule({ mode, checks }: FilmRule): FilmRule {
+  return { mode, checks: checks.map(({ variableId, operator, value }) => ({ variableId, operator, value })) }
+}
+
+function copyPluginRef({ id, version, config, slotBindings }: FilmPluginRef): FilmPluginRef {
+  return {
+    id, version, config: structuredClone(config),
+    ...(slotBindings !== undefined && { slotBindings: { ...slotBindings } }),
+  }
 }
 
 function copyFollowUp({ introAudioRef, prompt, timeoutMs, defaultOptionId, options }: InteractiveFollowUp): FilmFollowUp {
@@ -27,10 +39,11 @@ function copyFollowUp({ introAudioRef, prompt, timeoutMs, defaultOptionId, optio
     ...(prompt !== undefined && { prompt }),
     timeoutMs,
     defaultOptionId,
-    options: options.map(({ id, label, audioRef, effects }) => ({
+    options: options.map(({ id, label, audioRef, effects, resultEdgeId }) => ({
       id, label,
       ...(audioRef !== undefined && { audioRef }),
       ...(effects && { effects: copyEffects(effects) }),
+      ...(resultEdgeId !== undefined && { resultEdgeId }),
     })),
   }
 }
@@ -41,14 +54,60 @@ function copyAction(action: InteractiveAction): FilmAction {
     label: action.label,
     openAtMs: action.openAtMs,
     ...(action.closeAtMs !== undefined && { closeAtMs: action.closeAtMs }),
-    ...(action.rule && {
-      rule: {
-        mode: action.rule.mode,
-        checks: action.rule.checks.map(({ variableId, operator, value }) => ({ variableId, operator, value })),
-      },
-    }),
+    ...(action.rule && { rule: copyRule(action.rule) }),
     effects: copyEffects(action.effects),
   }
+}
+
+function copyChallenge(challenge: InteractiveChallenge): FilmChallenge {
+  const { id, label, openAtMs, closeAtMs, timeoutMs } = challenge
+  const timing = {
+    id, label, openAtMs,
+    ...(closeAtMs !== undefined && { closeAtMs }),
+    ...(timeoutMs !== undefined && { timeoutMs }),
+  }
+  if (challenge.kind === 'draw') {
+    const { outcomes, pity } = challenge
+    return {
+      ...timing,
+      kind: 'draw',
+      outcomes: outcomes.map(({ id, label, weight, effects, resultEdgeId }) => ({
+        id, label, weight,
+        ...(effects && { effects: copyEffects(effects) }),
+        ...(resultEdgeId !== undefined && { resultEdgeId }),
+      })),
+      ...(pity && { pity: { ...pity } }),
+    }
+  }
+  const {
+    digits, maxAttempts, answerHash, successEffects, failureEffects, lockedEffects, successResultEdgeId, lockedResultEdgeId,
+  } = challenge
+  return {
+    ...timing,
+    kind: 'unlock',
+    digits, maxAttempts, answerHash,
+    successEffects: copyEffects(successEffects),
+    ...(failureEffects && { failureEffects: copyEffects(failureEffects) }),
+    ...(lockedEffects && { lockedEffects: copyEffects(lockedEffects) }),
+    ...(successResultEdgeId !== undefined && { successResultEdgeId }),
+    ...(lockedResultEdgeId !== undefined && { lockedResultEdgeId }),
+  }
+}
+
+function challengeRequiresV2(challenge: FilmChallenge | undefined): boolean {
+  if (!challenge) return false
+  if (challenge.kind === 'draw') return challenge.outcomes.some(({ resultEdgeId }) => resultEdgeId !== undefined)
+  return challenge.successResultEdgeId !== undefined || challenge.lockedResultEdgeId !== undefined
+    || challenge.lockedEffects !== undefined
+}
+
+function supportsFilmManifestV1(flows: FilmFlow[]): flows is FilmManifestV1['flows'] {
+  return flows.every(({ nodes, edges }) =>
+    nodes.every(({ challenge, interactionPlugin }) =>
+      interactionPlugin?.slotBindings === undefined && !challengeRequiresV2(challenge))
+    && edges.every(({ kind, onAcceptEffects, followUp }) =>
+      kind !== 'result' && onAcceptEffects === undefined
+      && !followUp?.options.some(({ resultEdgeId }) => resultEdgeId !== undefined)))
 }
 
 export type SceneVideoResolver = (sceneId: SceneId) => string | undefined
@@ -56,58 +115,68 @@ export type SceneVideoResolver = (sceneId: SceneId) => string | undefined
 export function toFilmManifest(
   project: InteractiveProject,
   resolveSceneVideo?: SceneVideoResolver,
-): FilmManifestV1 {
+): FilmManifest {
   const jumpsByFlow = new Map(project.flows.map(({ id, nodes }) => [
     id, new Map(nodes.flatMap(({ id, jumpTarget }) => jumpTarget ? [[id, jumpTarget] as const] : [])),
   ]))
-  return {
-    schemaVersion: 1,
+  const projectFields = {
     ...(project.entry && { entry: copyRef(project.entry) }),
     variables: project.variables.map(copyVariable),
-    flows: project.flows.map(({ id, name, variables, nodes, edges }) => ({
-      id,
+  }
+  const flows: FilmFlow[] = project.flows.map(({ id: flowId, name, variables, nodes, edges }) => {
+    const sceneNodes = nodes.filter(isInteractiveSceneNode)
+    const screenplayNodes = new Set(sceneNodes.filter(({ media }) => !media).map(({ id }) => id))
+    return {
+      id: flowId,
       name,
       variables: variables.map(copyVariable),
-      nodes: nodes.filter(isInteractiveSceneNode).map(({
-        id, name, sceneId, prompt, choiceStyle, ending, media, choiceWindow, action, interactionTemplate, interactionPlugin, effects,
+      nodes: sceneNodes.map(({
+        id, name, sceneId, prompt, choiceStyle, ending, media, choiceWindow, action, challenge,
+        interactionTemplate, interactionPlugin, effects,
       }): FilmNode => {
-        const assetId = resolveSceneVideo?.(sceneId) ?? media?.assetId
+        const assetId = media && (resolveSceneVideo?.(sceneId) ?? media.assetId)
         return {
           id,
           name,
           ...(prompt !== undefined && { prompt }),
           ...(choiceStyle !== undefined && { choiceStyle }),
           ...(ending !== undefined && { ending }),
-          ...(media && { media: { kind: media.kind, ...(assetId && { ref: assetId }) } }),
-          ...(choiceWindow && { choiceWindow: { openAtMs: choiceWindow.openAtMs, closeAtMs: choiceWindow.closeAtMs } }),
-          ...(action && { action: copyAction(action) }),
-          ...(interactionTemplate && { interactionTemplate }),
-          ...(interactionPlugin && { interactionPlugin: copyPluginRef(interactionPlugin) }),
+          ...(media && {
+            media: { kind: media.kind, ...(assetId && { ref: assetId }) },
+            ...(choiceWindow && { choiceWindow: { openAtMs: choiceWindow.openAtMs, closeAtMs: choiceWindow.closeAtMs } }),
+            ...(action && { action: copyAction(action) }),
+            ...(challenge && { challenge: copyChallenge(challenge) }),
+            ...(interactionTemplate && { interactionTemplate }),
+            ...(interactionPlugin && { interactionPlugin: copyPluginRef(interactionPlugin) }),
+          }),
           ...(effects && { effects: copyEffects(effects) }),
         }
       }),
-      edges: edges.map(({ id, from, to, kind, label, order, rule, effects, followUp }) => ({
-        id,
-        from: copyRef(from),
-        to: copyRef(jumpsByFlow.get(to.flowId)?.get(to.nodeId) ?? to),
-        kind,
-        label,
-        order,
-        ...(rule && {
-          rule: {
-            mode: rule.mode,
-            checks: rule.checks.map(({ variableId, operator, value }) => ({ variableId, operator, value })),
-          },
-        }),
-        ...(effects && { effects: copyEffects(effects) }),
-        ...(followUp && { followUp: copyFollowUp(followUp) }),
-      })),
-    })),
-  }
+      edges: edges.flatMap(({ id, from, to, kind, label, order, rule, effects, onAcceptEffects, followUp }) => {
+        const screenplay = from.flowId === flowId && screenplayNodes.has(from.nodeId)
+        if (screenplay && kind === 'result') return []
+        return [{
+          id,
+          from: copyRef(from),
+          to: copyRef(jumpsByFlow.get(to.flowId)?.get(to.nodeId) ?? to),
+          kind,
+          label,
+          order,
+          ...(rule && { rule: copyRule(rule) }),
+          ...(effects && { effects: copyEffects(effects) }),
+          ...(onAcceptEffects && { onAcceptEffects: copyEffects(onAcceptEffects) }),
+          ...(followUp && !screenplay && { followUp: copyFollowUp(followUp) }),
+        }]
+      }),
+    }
+  })
+  return supportsFilmManifestV1(flows)
+    ? { schemaVersion: 1, ...projectFields, flows }
+    : { schemaVersion: 2, ...projectFields, flows }
 }
 
 export type FilmPlaybackDraft = {
-  manifest: FilmManifestV1
+  manifest: FilmManifest
   blocksForNode(ref: NodeRef): readonly ScriptNode[]
 }
 
@@ -129,6 +198,6 @@ export function captureFilmPlayback(
   }
 }
 
-export function findFilmNode(manifest: FilmManifestV1, ref: NodeRef | undefined): FilmNode | undefined {
+export function findFilmNode(manifest: FilmManifest, ref: NodeRef | undefined): FilmNode | undefined {
   return ref && manifest.flows.find(({ id }) => id === ref.flowId)?.nodes.find(({ id }) => id === ref.nodeId)
 }

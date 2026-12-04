@@ -225,7 +225,7 @@ export function createStage(document: Document, labels: FilmPlayerLabels & Chall
       event.preventDefault()
       const value = challengeInput.value
       challengeInput.value = ''
-      const result = dispatch({ type: 'submit', challengeId: id, value })
+      const result = dispatch({ type: 'submit', challengeId: id, value, expectedAttemptsRemaining: current.attemptsRemaining })
       if (!result.accepted && result.reason === 'invalid-input') setText(challengeStatus, labels.challengeInvalid)
       if (result.accepted && result.outcome?.kind === 'unlock' && result.outcome.status !== 'incorrect') challengeClose.focus()
     }

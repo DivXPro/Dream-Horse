@@ -13,7 +13,8 @@ import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
 import { CanvasZoomControl } from '../production/CanvasZoomControl.js'
 import { getInteractiveRoutePath, interactiveEdgeCornerRadius, type InteractiveEdgeStyle } from './interactive-edge-route.js'
-import { describeInteractiveRule, useInteractiveLabels } from './interactive-labels.js'
+import { interactiveResultRoutes } from './interactive-graph.js'
+import { describeInteractiveEdge, describeInteractiveRule, useInteractiveLabels } from './interactive-labels.js'
 
 type StoryNode = Node<{
   title: string
@@ -31,7 +32,7 @@ type StoryNode = Node<{
 }, 'story'>
 type StoryEdge = Edge<{
   summary: string
-  continuation: boolean
+  kind: InteractiveEdge['kind']
   edgeStyle: InteractiveEdgeStyle
   lane: number
   parallelIndex: number
@@ -87,7 +88,7 @@ function RouteEdge({ id, source, target, sourceX, sourceY, targetX, targetY, mar
       <BaseEdge id={id} path={path} {...(markerEnd ? { markerEnd } : {})} style={{
         ...style,
         strokeLinecap: 'round',
-        strokeDasharray: data?.continuation && !selected ? '5 4' : undefined,
+        strokeDasharray: selected ? undefined : data?.kind === 'continue' ? '5 4' : data?.kind === 'result' ? '2 4' : undefined,
       }} />
       <EdgeLabelRenderer>
         <button type="button"
@@ -226,6 +227,8 @@ export function InteractiveFlowCanvas({
       if (siblings) siblings.push(edge.id)
       else edgesByEndpoints.set(key, [edge.id])
     }
+    const resultRoutes = interactiveResultRoutes(flow, labels)
+    const scopedVariables = [...project.variables, ...flow.variables]
     const edges: StoryEdge[] = flow.edges.map((edge) => {
       let target = edge.to.nodeId
       const siblings = edgesByEndpoints.get(endpointKey(edge))!
@@ -247,13 +250,15 @@ export function InteractiveFlowCanvas({
       const selected = edge.id === selectedEdgeId
       const active = selected || visitedEdges.has(edge.id) || edge.from.nodeId === selectedNodeId
       const color = active ? 'var(--primary)' : 'var(--canvas-edge, var(--muted-foreground))'
+      const route = resultRoutes.get(edge.id)
       return {
         id: edge.id, type: 'story', source: edge.from.nodeId, target, selected, selectable: false,
-        label: edge.label, markerEnd: { type: MarkerType.ArrowClosed, color },
+        label: describeInteractiveEdge(edge, labels, route?.sourceId === edge.from.nodeId ? route.label : undefined),
+        markerEnd: { type: MarkerType.ArrowClosed, color },
         style: { stroke: color, strokeWidth: active ? 1.8 : 1.2 },
         data: {
-          summary: describeInteractiveRule(edge.rule, [...project.variables, ...flow.variables], labels),
-          continuation: edge.kind === 'continue',
+          summary: edge.kind === 'result' ? '' : describeInteractiveRule(edge.rule, scopedVariables, labels),
+          kind: edge.kind,
           edgeStyle,
           lane: edge.to.flowId === flow.id ? (siblingIndex - (siblings.length - 1) / 2) * 34 : 0,
           parallelIndex: edge.to.flowId === flow.id ? siblingIndex : 0,

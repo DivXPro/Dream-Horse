@@ -1,4 +1,4 @@
-import type { FilmManifestV1 } from '@dreamloom/wrangler'
+import type { FilmFollowUp, FilmManifestV1, FilmManifestV2 } from '@dreamloom/wrangler'
 import type { InteractionRendererHandle } from '@dreamloom/wrangler-plugin-sdk'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createFilmPlayerView, type FilmPlayerView } from '../src/index.js'
@@ -64,15 +64,19 @@ async function videoReady() {
 async function startWithSettlement(
   settle: NonNullable<InteractionRendererHandle['settle']>,
   afterChoice?: InteractionRendererHandle['afterChoice'],
+  followUp?: FilmFollowUp,
+  source: FilmManifestV1 | FilmManifestV2 = manifest,
 ) {
   vi.useFakeTimers({ toFake: ['requestAnimationFrame', 'cancelAnimationFrame', 'setTimeout', 'clearTimeout', 'performance'] })
-  const film = structuredClone(manifest)
+  const film = structuredClone(source)
   film.flows[0]!.nodes[0]!.interactionPlugin = { id: 'test-renderer', version: '1.0.0', config: {} }
+  if (followUp) film.flows[0]!.edges[0]!.followUp = followUp
   const player = createFilmPlayerView({
-    container, manifest: film, resolveMedia: (ref) => ref === 'dialogue' ? '/dialogue.mp3' : '/clip.webm',
+    container, manifest: film, resolveMedia: (ref) => ref === 'clip' ? '/clip.webm' : `/${ref}.mp3`,
     renderers: {
       'test-renderer@1.0.0': {
         apiVersion: 1,
+        supportedTemplates: ['choice', 'choice-with-follow-up', 'action'],
         parseConfig: () => ({}),
         renderer: {
           mount({ container: overlay, dispatch, prepareAudio }) {
@@ -80,12 +84,21 @@ async function startWithSettlement(
             const choice = document.createElement('button')
             choice.textContent = 'Plugin choice'
             choice.onclick = () => { dispatch({ type: 'choose', edgeId: 'leave' }) }
-            overlay.append(choice)
+            const response = document.createElement('button')
+            response.textContent = 'Plugin response'
+            response.hidden = true
+            overlay.append(choice, response)
             return {
-              update(frame) { choice.hidden = frame.options.length === 0 },
+              get supportsFollowUp() { return !response.hidden },
+              update(frame) {
+                choice.hidden = frame.options.length === 0
+                const option = frame.followUp?.options[0]
+                response.hidden = !option
+                response.onclick = option ? () => { dispatch({ type: 'respond', optionId: option.id }) } : null
+              },
               settle,
               ...(afterChoice && { afterChoice }),
-              dispose() { choice.remove() },
+              dispose() { choice.remove(); response.remove() },
             }
           },
         },
@@ -100,9 +113,15 @@ async function startWithSettlement(
   return { player, video, choice: button('Plugin choice')! }
 }
 
+const dialogue: FilmFollowUp = {
+  introAudioRef: 'opening', timeoutMs: 1500, defaultOptionId: 'response',
+  options: [{ id: 'response', label: 'Respond', audioRef: 'dialogue',
+    effects: [{ variableId: 'collected', operation: 'set', value: true }] }],
+}
+
 describe('createFilmPlayerView', () => {
-  it('offers a PIN fallback, keeps the film paused through reload, and routes at the end', async () => {
-    const film = structuredClone(manifest)
+  it.each([1, 2] as const)('keeps V%s PIN attempts and paused playback through reload', async (schemaVersion) => {
+    const film = { ...structuredClone(manifest), schemaVersion }
     const flow = film.flows[0]!
     flow.nodes[0] = {
       id: 'intro', name: 'Intro', media: { kind: 'video', ref: 'clip' },
@@ -122,11 +141,16 @@ describe('createFilmPlayerView', () => {
     button('Open interaction')!.click()
     expect(video.paused).toBe(true)
     expect(button('Play video')?.disabled).toBe(true)
+    const wrongCode = container.querySelector('input')!
+    wrongCode.value = '1234'
+    wrongCode.form!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }))
+    expect(view.snapshot().film?.challenge?.attemptsRemaining).toBe(1)
     const checkpoint = JSON.parse(JSON.stringify(view.checkpoint()))
     view.restore(checkpoint)
     video = await videoReady()
     expect(video.currentTime).toBe(0.2)
     expect(video.paused).toBe(true)
+    expect(view.snapshot().film?.challenge?.attemptsRemaining).toBe(1)
     const input = container.querySelector('input')!
     input.value = '0420'
     input.form!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }))
@@ -136,6 +160,82 @@ describe('createFilmPlayerView', () => {
     expect(video.paused).toBe(false)
     video.dispatchEvent(new Event('ended'))
     expect(view.snapshot().film?.ending).toBe('The end')
+  })
+
+  it('plays a V2 slot-bound choice and follows the settled result at the end of the clip', async () => {
+    const result = { flowId: 'main', nodeId: 'result' }
+    const film: FilmManifestV2 = { ...structuredClone(manifest), schemaVersion: 2 }
+    film.variables.push({ id: 'points', name: 'Points', type: 'integer', initial: 0 })
+    const flow = film.flows[0]!
+    const node = flow.nodes[0]!
+    delete node.action
+    node.interactionPlugin = { id: 'call', version: '1.1.0', config: {}, slotBindings: { answer: 'leave', decline: 'ignore' } }
+    flow.nodes.push({ id: 'result', name: 'Result', ending: 'A different ending' })
+    const answer = flow.edges[0]!
+    answer.onAcceptEffects = [{ variableId: 'collected', operation: 'set', value: true }]
+    answer.effects = [{ variableId: 'points', operation: 'add', value: 100 }]
+    answer.followUp = {
+      timeoutMs: 1500, defaultOptionId: 'reply',
+      options: [{
+        id: 'reply', label: 'Reply', resultEdgeId: 'reply-route',
+        effects: [{ variableId: 'points', operation: 'add', value: 1 }],
+      }],
+    }
+    flow.edges.push(
+      { id: 'ignore', from: intro, to: exit, kind: 'choice', label: 'Ignore', order: 2 },
+      { id: 'reply-route', from: intro, to: result, kind: 'result', label: '', order: 3,
+        effects: [{ variableId: 'points', operation: 'add', value: 10 }] },
+    )
+    view = createFilmPlayerView({
+      container, manifest: film, resolveMedia: () => '/clip.webm',
+      renderers: {
+        'call@1.1.0': {
+          apiVersion: 1, supportedTemplates: ['choice-with-follow-up'], parseConfig: () => ({}),
+          renderer: {
+            mount({ container: overlay, choiceSlots, dispatch }) {
+              const pick = document.createElement('button')
+              pick.textContent = 'Pick up'
+              pick.onclick = () => { dispatch({ type: 'choose', edgeId: choiceSlots!.answer! }) }
+              overlay.append(pick)
+              return { update() {}, dispose() { pick.remove() } }
+            },
+          },
+        },
+      },
+    })
+    view.start()
+    const video = await videoReady()
+    video.currentTime = 0.2
+    video.dispatchEvent(new Event('timeupdate'))
+    button('Pick up')!.click()
+    expect(view.snapshot().film?.globalValues).toEqual({ collected: true, points: 0 })
+    expect(video.paused).toBe(true)
+    button('Reply')!.click()
+    expect(view.snapshot().film).toMatchObject({ current: intro, globalValues: { collected: true, points: 1 } })
+    expect(video.paused).toBe(false)
+    video.dispatchEvent(new Event('ended'))
+    expect(view.snapshot().film).toMatchObject({
+      ending: 'A different ending', globalValues: { collected: true, points: 11 },
+    })
+    expect(view.snapshot().film?.trail.at(-1)?.edgeId).toBe('reply-route')
+  })
+
+  it('shows a V2 effect diagnostic with a legacy diagnostic label callback', async () => {
+    const film: FilmManifestV2 = { ...structuredClone(manifest), schemaVersion: 2 }
+    film.flows[0]!.edges[1]!.effects = [{ variableId: 'collected', operation: 'add', value: 1 }]
+    const legacyLabels = {
+      missingEntry: 'Missing entry', missingTarget: 'Missing target', noAvailableExit: 'No exit',
+      automaticStepLimit: 'Step limit', missingMediaAsset: 'Missing video',
+    }
+    view = createFilmPlayerView({
+      container, manifest: film, resolveMedia: () => '/clip.webm',
+      labels: { diagnostic: (code: keyof typeof legacyLabels) => legacyLabels[code] },
+    })
+    view.start()
+    const video = await videoReady()
+    video.dispatchEvent(new Event('ended'))
+    expect(view.snapshot().film?.diagnostic?.code).toBe('invalidEffect')
+    expect(container.querySelector('[role="alert"]')?.textContent).toBe('A story variable update failed.')
   })
 
   it('lets a draw plugin dismiss its result and releases a stalled plugin hold', async () => {
@@ -293,6 +393,160 @@ describe('createFilmPlayerView', () => {
     expect(view.snapshot().film?.pendingChoice?.id).toBe('leave')
   })
 
+  it('opens the default response after an afterChoice timeout and ignores late completion', async () => {
+    let completeOpening: (() => void) | undefined
+    const afterChoice = vi.fn<NonNullable<InteractionRendererHandle['afterChoice']>>(
+      () => new Promise<void>((resolve) => { completeOpening = resolve }),
+    )
+    const { player, video, choice } = await startWithSettlement(() => true, afterChoice, dialogue)
+    const visit = player.snapshot().film?.visitToken
+    choice.click()
+    await vi.advanceTimersByTimeAsync(60_000)
+
+    expect(video.paused).toBe(true)
+    expect(afterChoice.mock.calls[0]?.[0].signal.aborted).toBe(true)
+    expect(choice.isConnected).toBe(false)
+    expect(player.snapshot().pluginIssue?.code).toBe('renderer-failed')
+    expect(button('Respond')?.closest('[hidden]')).toBeNull()
+    expect(container.querySelector('audio')).toBeNull()
+    await vi.advanceTimersByTimeAsync(1000)
+    completeOpening!()
+    await vi.advanceTimersByTimeAsync(500)
+
+    expect(player.snapshot().film).toMatchObject({
+      visitToken: visit, selectedFollowUpId: 'response', globalValues: { collected: true },
+    })
+    const response = container.querySelector('audio')!
+    expect(response.getAttribute('src')).toBe('/dialogue.mp3')
+    expect(video.paused).toBe(true)
+    response.dispatchEvent(new Event('ended'))
+    await vi.advanceTimersByTimeAsync(0)
+    expect(video.paused).toBe(false)
+  })
+
+  it.each([
+    () => { throw new Error('Opening failed') },
+    async () => { throw new Error('Opening failed') },
+  ])('uses template dialogue when the afterChoice hook fails', async (afterChoice) => {
+    const { player, video, choice } = await startWithSettlement(() => true, afterChoice, dialogue)
+    choice.click()
+    await vi.advanceTimersByTimeAsync(0)
+
+    expect(choice.isConnected).toBe(false)
+    expect(player.snapshot().pluginIssue?.code).toBe('renderer-failed')
+    expect(video.paused).toBe(true)
+    const opening = container.querySelector('audio')!
+    expect(opening.getAttribute('src')).toBe('/opening.mp3')
+    opening.dispatchEvent(new Event('error'))
+    await vi.advanceTimersByTimeAsync(0)
+    expect(button('Respond')?.closest('[hidden]')).toBeNull()
+    button('Respond')!.click()
+    expect(player.snapshot().film?.selectedFollowUpId).toBe('response')
+    expect(video.paused).toBe(true)
+  })
+
+  it.each([
+    { failure: 'error', response: 'timeout' },
+    { failure: 'timeout', response: 'click' },
+  ])('holds playback through exit after an intro audio $failure and a response by $response', async ({ failure, response }) => {
+    const settle = vi.fn<NonNullable<InteractionRendererHandle['settle']>>(({ elapsedMs }) => elapsedMs >= 160)
+    const { player, video, choice } = await startWithSettlement(settle, undefined, dialogue)
+    choice.click()
+    const opening = container.querySelector('audio')!
+    expect(opening.getAttribute('src')).toBe('/opening.mp3')
+    if (failure === 'error') {
+      opening.dispatchEvent(new Event('error'))
+      await vi.advanceTimersByTimeAsync(0)
+    } else {
+      for (let elapsed = 4000; elapsed < 60_000; elapsed += 4000) {
+        await vi.advanceTimersByTimeAsync(4000)
+        opening.currentTime = elapsed / 1000
+        opening.dispatchEvent(new Event('timeupdate'))
+      }
+      await vi.advanceTimersByTimeAsync(4000)
+    }
+
+    expect(opening.isConnected).toBe(false)
+    expect(button('Respond')?.closest('[hidden]')).toBeNull()
+    expect(button('Plugin response')?.hidden).toBe(true)
+    expect(settle).not.toHaveBeenCalled()
+    expect(video.paused).toBe(true)
+    if (response === 'timeout') await vi.advanceTimersByTimeAsync(dialogue.timeoutMs)
+    else button('Respond')!.click()
+
+    expect(player.snapshot().film?.selectedFollowUpId).toBe('response')
+    expect(player.snapshot().film?.globalValues.collected).toBe(true)
+    const reply = container.querySelector('audio')!
+    expect(reply.getAttribute('src')).toBe('/dialogue.mp3')
+    expect(video.paused).toBe(true)
+    reply.dispatchEvent(new Event('ended'))
+    await vi.advanceTimersByTimeAsync(80)
+    expect(settle).toHaveBeenCalled()
+    expect(video.paused).toBe(true)
+    await vi.advanceTimersByTimeAsync(100)
+    expect(video.paused).toBe(false)
+  })
+
+  it.each([false, true])('releases a rejected default response after intro failure (host paused: %s)', async (paused) => {
+    const film: FilmManifestV2 = { ...structuredClone(manifest), schemaVersion: 2 }
+    const max = Number.MAX_SAFE_INTEGER
+    film.variables.push({ id: 'points', name: 'Points', type: 'integer', initial: max - 1 })
+    const flow = film.flows[0]!
+    const primary = flow.edges[0]!
+    primary.onAcceptEffects = [{ variableId: 'points', operation: 'add', value: 1 }]
+    primary.effects = [{ variableId: 'points', operation: 'add', value: -10 }]
+    const fallback = { flowId: 'main', nodeId: 'fallback' }
+    flow.nodes.push({ id: 'fallback', name: 'Fallback', ending: 'Fallback' })
+    flow.edges[1]!.to = fallback
+    flow.edges.push({ id: 'reply-route', from: intro, to: fallback, kind: 'result', label: '', order: 2 })
+    const followUp: FilmFollowUp = {
+      ...dialogue,
+      options: [{
+        ...dialogue.options[0]!, resultEdgeId: 'reply-route',
+        effects: [...dialogue.options[0]!.effects!, { variableId: 'points', operation: 'add', value: 1 }],
+      }],
+    }
+    const settle = vi.fn(() => true)
+    const { player, video, choice } = await startWithSettlement(settle, undefined, followUp, film)
+    choice.click()
+    container.querySelector('audio')!.dispatchEvent(new Event('error'))
+    await vi.advanceTimersByTimeAsync(0)
+
+    expect(button('Respond')?.closest('[hidden]')).toBeNull()
+    expect(video.paused).toBe(true)
+    expect(player.snapshot().film?.globalValues.points).toBe(max)
+    if (paused) player.pause()
+    await vi.advanceTimersByTimeAsync(followUp.timeoutMs)
+
+    const state = player.snapshot()
+    expect(state.settling).toBeUndefined()
+    expect(state.followUp).toBeUndefined()
+    expect(settle).toHaveBeenCalledTimes(1)
+    expect(container.querySelector('audio')).toBeNull()
+    expect(video.paused).toBe(paused)
+    expect(state.film).toMatchObject({
+      current: intro, pendingChoice: { id: 'leave' }, globalValues: { points: max, collected: false },
+    })
+    expect(state.film?.selectedFollowUpId).toBeUndefined()
+    expect(state.film?.pendingResultEdgeId).toBeUndefined()
+
+    let playingVideo = video
+    if (paused) {
+      player.restore(player.checkpoint(), { autoplay: false })
+      playingVideo = await videoReady()
+      expect(playingVideo.paused).toBe(true)
+      expect(player.snapshot().settling).toBeUndefined()
+      await player.play()
+      expect(playingVideo.paused).toBe(false)
+    }
+    playingVideo.dispatchEvent(new Event('ended'))
+    playingVideo.dispatchEvent(new Event('ended'))
+    expect(player.snapshot().film).toMatchObject({
+      ending: 'The end', globalValues: { points: max - 10, collected: false },
+      trail: [{ ref: intro, visit: 1 }, { ref: exit, visit: 2, edgeId: 'leave' }],
+    })
+  })
+
   it('mounts controls outside the stage, applies actions immediately and commits choices at the end', async () => {
     view = createFilmPlayerView({ container, manifest, resolveMedia: () => '/clip.webm' })
     expect(container.querySelector('video')).toBeNull()
@@ -396,11 +650,15 @@ describe('createFilmPlayerView', () => {
   })
 
   it('settles the choice if audio stalls', async () => {
-    const { player, video, choice } = await startWithSettlement(() => true, ({ playAudio }) => playAudio('dialogue'))
+    const settle = vi.fn<NonNullable<InteractionRendererHandle['settle']>>(({ elapsedMs }) => elapsedMs >= 160)
+    const { player, video, choice } = await startWithSettlement(settle, ({ playAudio }) => playAudio('dialogue'))
     choice.click()
     expect(video.paused).toBe(true)
     await vi.advanceTimersByTimeAsync(5_000)
     expect(container.querySelector('audio')).toBeNull()
+    expect(settle).toHaveBeenCalled()
+    expect(video.paused).toBe(true)
+    await vi.advanceTimersByTimeAsync(180)
     expect(video.paused).toBe(false)
     expect(player.snapshot().film?.pendingChoice?.id).toBe('leave')
   })
@@ -446,6 +704,29 @@ describe('createFilmPlayerView', () => {
     expect(view.snapshot().film?.current).toEqual(intro)
     active.dispatchEvent(new Event('ended'))
     expect(view.snapshot().film?.ending).toBe('The end')
+  })
+
+  it('retries interrupted video without replaying the completed introduction', async () => {
+    const film = structuredClone(manifest)
+    film.flows[0]!.edges[0]!.followUp = dialogue
+    view = createFilmPlayerView({ container, manifest: film, resolveMedia: (ref) => `/${ref}` })
+    view.start()
+    const video = await videoReady()
+    video.currentTime = 0.2
+    video.dispatchEvent(new Event('timeupdate'))
+    button('Leave')!.click()
+    container.querySelector('audio')!.dispatchEvent(new Event('ended'))
+    await Promise.resolve()
+    expect(button('Respond')).toBeDefined()
+
+    const visit = view.snapshot().film?.visitToken
+    video.dispatchEvent(new Event('error'))
+    view.retry()
+    const replacement = await videoReady()
+    expect(replacement.paused).toBe(true)
+    expect(container.querySelector('audio')).toBeNull()
+    button('Respond')!.click()
+    expect(view.snapshot().film).toMatchObject({ visitToken: visit, selectedFollowUpId: 'response' })
   })
 
   it('delegates controls and releases the custom UI on disposal', () => {

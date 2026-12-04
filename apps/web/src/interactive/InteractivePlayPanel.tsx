@@ -7,11 +7,11 @@ import {
 import type { EntityDictionary, NodeRef, ScriptNode } from '@dreamloom/script-core'
 import type {
   FilmChoiceStyle,
-  FilmManifestV1,
+  FilmManifest,
   FilmPlayerSnapshot,
   VisitToken,
 } from '@dreamloom/wrangler'
-import { createFilmPlayerView, createHttpPluginCatalog } from '@dreamloom/wrangler-player'
+import { createFilmPlayerView } from '@dreamloom/wrangler-player'
 import type { FilmPlayerLabels, FilmPlayerView, FilmPlayerViewState } from '@dreamloom/wrangler-player'
 import '@dreamloom/wrangler-player/style.css'
 import { ArrowClockwise } from '@phosphor-icons/react'
@@ -20,6 +20,7 @@ import { cn } from '@/lib/utils'
 import { useTranslation } from '../i18n/index.js'
 import { useAppRuntime } from '../runtime.js'
 import { findFilmNode, type FilmPlaybackDraft } from './film-playback.js'
+import { createInteractionCatalog } from './interaction-catalog.js'
 import { useInteractiveLabels } from './interactive-labels.js'
 
 export type InteractivePlayPanelProps = FilmPlaybackDraft & {
@@ -32,7 +33,7 @@ export type InteractivePlayPanelProps = FilmPlaybackDraft & {
 }
 
 export type InteractivePlayStageProps = {
-  manifest: FilmManifestV1
+  manifest: FilmManifest
   startAt: NodeRef
   playerRef: RefObject<FilmPlayerView | null>
   onState: (state: FilmPlayerViewState) => void
@@ -59,6 +60,7 @@ const diagnostics = {
   noAvailableExit: ['当前节点没有可用的出口。', 'This node has no available exits.'],
   automaticStepLimit: ['已达到自动继续的步数上限。', 'The automatic step limit was reached.'],
   missingMediaAsset: ['当前节点还没有绑定视频。', 'This node has no video attached.'],
+  invalidEffect: ['无法应用变量更新。', 'A variable update failed.'],
 } satisfies Record<NonNullable<FilmPlayerSnapshot['diagnostic']>['code'], readonly [string, string]>
 
 const pluginDiagnostics = {
@@ -111,7 +113,7 @@ function PlayChoices({ options, choiceStyle, prompt, onChoose }: {
 
 function Variables({ label, variables, values, chinese }: {
   label: string
-  variables: FilmManifestV1['variables']
+  variables: FilmManifest['variables']
   values: FilmPlayerSnapshot['globalValues']
   chinese: boolean
 }) {
@@ -239,11 +241,6 @@ export function InteractivePlayStage({
 
   useLayoutEffect(() => {
     if (!container.current) return
-    const pluginOrigin = import.meta.env.VITE_WRANGLER_PLUGIN_ORIGIN?.trim()
-    const catalogUrl = pluginOrigin && URL.canParse('/catalog.json', pluginOrigin)
-      ? new URL('/catalog.json', pluginOrigin)
-      : undefined
-    const catalog = catalogUrl && { window, url: catalogUrl, trustedOrigins: [catalogUrl.origin] }
     const player = createFilmPlayerView({
       container: container.current,
       manifest,
@@ -251,10 +248,7 @@ export function InteractivePlayStage({
       resolveMedia: (ref) => assetStore.url(ref),
       postClipChoices: 'external',
       labels,
-      ...(catalog && {
-        pluginCatalog: createHttpPluginCatalog(catalog),
-        trustedPluginOrigins: catalog.trustedOrigins,
-      }),
+      ...createInteractionCatalog(window),
     })
     playerRef.current = player
     const unsubscribe = player.subscribe(onState)

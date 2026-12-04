@@ -46,6 +46,14 @@ describe('旧路径迁移', () => {
 })
 
 describe('useHashRoute', () => {
+  test('opens an exact component version outside the drama workspace', () => {
+    const hash = '#/interaction-workshop/incoming-call-3d/1.1.0'
+    const route = parseHash(hash)
+    expect(route).toEqual({ name: 'interactionWorkshop', component: { id: 'incoming-call-3d', version: '1.1.0' } })
+    expect(buildHash(route)).toBe(hash)
+    expect(dramaIdFromHash(hash)).toBeNull()
+  })
+
   test('root and all scripts are catalog routes without a Portal prefix', () => {
     const { result } = renderHook(() => useHashRoute())
     expect(result.current.route).toEqual({ name: 'home' })

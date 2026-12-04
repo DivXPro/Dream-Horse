@@ -11,6 +11,7 @@ export type AppRoute =
   | { name: 'home' }
   | { name: 'dramas' }
   | { name: 'media' }
+  | { name: 'interactionWorkshop'; component?: { id: string; version: string } }
   | { name: 'stageGlobal' }
   | { name: 'stageDrama'; dramaId?: string }
   | { name: 'stageEditor'; sceneId: string; dramaId?: string; productionOrigin?: StageProductionOrigin }
@@ -90,6 +91,11 @@ export function parseHash(hash = resolveHash()): AppRoute {
   const paged = params.get('view') === 'paged'
   if (path === '#/dramas') return { name: 'dramas' }
   if (path === '#/media') return { name: 'media' }
+  if (path === '#/interaction-workshop') return { name: 'interactionWorkshop' }
+  const component = /^#\/interaction-workshop\/([a-z][a-z0-9-]*)\/(\d+\.\d+\.\d+)$/.exec(path)
+  if (component?.[1] && component[2]) {
+    return { name: 'interactionWorkshop', component: { id: component[1], version: component[2] } }
+  }
   if (path === '#/stage' || path === '#/3d') return { name: 'stageGlobal' }
   if (path === '#/settings') return { name: 'settings' }
   const stageDrama = /^#\/dramas\/([^/]+)\/stage$/.exec(path)
@@ -184,6 +190,10 @@ export function buildHash(route: AppRoute): string {
   if (route.name === 'home') return '#/'
   if (route.name === 'dramas') return '#/dramas'
   if (route.name === 'media') return '#/media'
+  if (route.name === 'interactionWorkshop') {
+    const component = route.component
+    return component ? `#/interaction-workshop/${component.id}/${component.version}` : '#/interaction-workshop'
+  }
   if (route.name === 'stageGlobal') return '#/stage'
   if (route.name === 'settings') return '#/settings'
   if (route.name === 'stageEditor') {

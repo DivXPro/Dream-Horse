@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { parseFilmManifest, validateFilmRelease } from '../src/index.js'
-import type { FilmManifestV1, FilmPluginRef } from '../src/index.js'
+import type { FilmEdge, FilmManifestV1, FilmManifestV2, FilmPluginRef } from '../src/index.js'
 
 const intro = { flowId: 'lobby', nodeId: 'intro' }
 const hall = { flowId: 'building', nodeId: 'hall' }
@@ -47,7 +47,7 @@ describe('FilmManifestV1', () => {
   it('reads incomplete drafts and rejects unsupported versions', () => {
     const draft = parseFilmManifest({ schemaVersion: 1, variables: [], flows: [] })
     expect(validateFilmRelease(draft)).toEqual([{ code: 'missingEntry', path: ['entry'] }])
-    expect(() => parseFilmManifest({ ...draft, schemaVersion: 2 })).toThrow()
+    expect(() => parseFilmManifest({ ...draft, schemaVersion: 3 })).toThrow()
   })
 
   it('rejects invalid windows and unknown fields on nested objects', () => {
@@ -80,6 +80,25 @@ describe('FilmManifestV1', () => {
     expect(() => parseFilmManifest(draft)).toThrow(expect.objectContaining({
       issues: expect.arrayContaining([expect.objectContaining({ path: ['flows', 0, 'nodes', 0, 'challenge', ...path] })]),
     }))
+  })
+
+  it('reports card effects that write the reserved pity counter in a V1 release', () => {
+    const draft = structuredClone(manifest)
+    const node = draft.flows[0]!.nodes[0]!
+    delete node.choiceWindow
+    draft.variables.push({ id: 'misses', name: 'Misses', type: 'integer', initial: 0 })
+    node.challenge = {
+      kind: 'draw', id: 'pool', label: 'Draw', openAtMs: 0,
+      outcomes: [
+        { id: 'rare', label: 'Rare', weight: 1 },
+        { id: 'common', label: 'Common', weight: 1, effects: [{ variableId: 'misses', operation: 'add', value: 2 }] },
+      ],
+      pity: { variableId: 'misses', afterMisses: 2, outcomeId: 'rare' },
+    }
+
+    expect(validateFilmRelease(parseFilmManifest(draft))).toEqual([{
+      code: 'invalidEffect', path: ['flows', 0, 'nodes', 0, 'challenge', 'outcomes', 1, 'effects', 0, 'variableId'],
+    }])
   })
 
   it('preserves a versioned plugin and its nested JSON configuration in V1', () => {
@@ -217,5 +236,81 @@ describe('FilmManifestV1', () => {
       { code: 'invalidEdgeRef', path: ['flows', 1, 'edges', 0, 'from'] },
       { code: 'unknownVariable', path: ['flows', 1, 'edges', 0, 'effects', 0, 'variableId'] },
     ])
+  })
+})
+
+function workshopFilm(): FilmManifestV2 {
+  const answer: FilmEdge = {
+    id: 'answer', from: intro, to: hall, kind: 'choice', label: 'Answer', order: 1,
+    onAcceptEffects: [{ variableId: 'key', operation: 'set', value: true }],
+    followUp: {
+      timeoutMs: 4000, defaultOptionId: 'yes',
+      options: [{ id: 'yes', label: 'Yes', resultEdgeId: 'reply' }],
+    },
+  }
+  const film: FilmManifestV2 = { ...structuredClone(manifest), schemaVersion: 2 }
+  const source = film.flows[0]!
+  source.nodes[0]!.interactionPlugin = { ...interactionPlugin, slotBindings: { answer: 'answer' } }
+  source.edges.push(answer, { id: 'reply', from: intro, to: hall, kind: 'result', label: 'Reply', order: 2 })
+  return film
+}
+
+describe('FilmManifestV2', () => {
+  it('preserves V2 fields while V1 rejects the same nested extensions', () => {
+    const film = workshopFilm()
+    expect(parseFilmManifest(film)).toEqual(film)
+    expect(validateFilmRelease(film)).toEqual([])
+    expect(() => parseFilmManifest({ ...film, schemaVersion: 1 })).toThrow()
+    Object.assign(film.flows[0]!.edges[2]!, { target: hall })
+    expect(() => parseFilmManifest(film)).toThrow()
+  })
+
+  it('locates duplicate slots, wrong-kind bindings, and a result edge reused by two outcomes', () => {
+    const film = workshopFilm()
+    const { nodes, edges } = film.flows[0]!
+    nodes[0]!.interactionPlugin!.slotBindings = { answer: 'answer', again: 'answer', decline: 'reply' }
+    edges[1]!.followUp!.options.push({ id: 'also', label: 'Also', resultEdgeId: 'reply' })
+    expect(validateFilmRelease(parseFilmManifest(film)).map(({ path }) => path)).toEqual(expect.arrayContaining([
+      ['flows', 0, 'nodes', 0, 'interactionPlugin', 'slotBindings', 'again'],
+      ['flows', 0, 'nodes', 0, 'interactionPlugin', 'slotBindings', 'decline'],
+      ['flows', 0, 'edges', 1, 'followUp', 'options', 1, 'resultEdgeId'],
+    ]))
+  })
+
+  it('locates dangling result references, unbound result edges, and invalid source-scope effects', () => {
+    const film = workshopFilm()
+    const answer = film.flows[0]!.edges[1]!
+    film.flows[1]!.variables.push({ id: 'local', name: 'Local', type: 'integer', initial: 0 })
+    answer.onAcceptEffects = [
+      { variableId: 'local', operation: 'add', value: 1 },
+      { variableId: 'key', operation: 'add', value: 1 },
+    ]
+    answer.followUp!.options[0]!.resultEdgeId = 'default'
+    expect(validateFilmRelease(parseFilmManifest(film)).map(({ path }) => path)).toEqual(expect.arrayContaining([
+      ['flows', 0, 'edges', 1, 'onAcceptEffects', 0, 'variableId'],
+      ['flows', 0, 'edges', 1, 'onAcceptEffects', 1, 'operation'],
+      ['flows', 0, 'edges', 1, 'followUp', 'options', 0, 'resultEdgeId'],
+      ['flows', 0, 'edges', 2, 'id'],
+    ]))
+  })
+
+  it('rejects writes to the declared pity counter and acceptance effects on a continuation', () => {
+    const film = workshopFilm()
+    const source = film.flows[0]!
+    film.variables.push({ id: 'misses', name: 'Misses', type: 'integer', initial: 0 })
+    source.edges[0]!.onAcceptEffects = []
+    source.edges[1]!.onAcceptEffects = [{ variableId: 'misses', operation: 'add', value: 1 }]
+    source.nodes.push({
+      id: 'draw', name: 'Draw', media: { kind: 'video', ref: 'draw-video' },
+      challenge: {
+        kind: 'draw', id: 'cards', label: 'Draw', openAtMs: 0,
+        outcomes: [{ id: 'rare', label: 'Rare', weight: 1 }],
+        pity: { variableId: 'misses', afterMisses: 2, outcomeId: 'rare' },
+      },
+    })
+    expect(validateFilmRelease(film).map(({ path }) => path)).toEqual(expect.arrayContaining([
+      ['flows', 0, 'edges', 0, 'onAcceptEffects'],
+      ['flows', 0, 'edges', 1, 'onAcceptEffects', 0, 'variableId'],
+    ]))
   })
 })

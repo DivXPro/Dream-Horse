@@ -44,6 +44,7 @@ export type PluginRuntimeId = keyof PluginRuntimeMap
 export type PluginMountContext<Config> = InteractionMountContext<Config> & {
   runtimes: Readonly<Partial<PluginRuntimeMap>>
   template?: FilmInteractionTemplate
+  choiceSlots?: Readonly<Record<string, string>>
 }
 
 export type WranglerInteractionPlugin<Config> = {

@@ -27,11 +27,11 @@ export default defineConfig({
   reporter: 'list',
   use: {
     baseURL: 'http://127.0.0.1:5173',
+    locale: 'zh-CN',
     trace: 'on-first-retry',
-    // Headed mode uses the full Chromium binary (the v1234 headless shell is
-    // unavailable on this network); CI installs it via `playwright install`.
-    headless: false,
     ...devices['Desktop Chrome'],
+    channel: 'chromium',
+    headless: true,
   },
   webServer: [
     {

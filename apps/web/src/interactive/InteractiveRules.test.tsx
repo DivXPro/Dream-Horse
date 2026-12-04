@@ -225,6 +225,58 @@ describe('InteractiveVariablePanel', () => {
     expect(api.removeInteractiveVariable).toHaveBeenCalledWith('warehouse', 'replays')
   })
 
+  test('blocks deletion and identifies challenge effects and pity counters', async () => {
+    const user = userEvent.setup()
+    const api = session()
+    const project: InteractiveProject = {
+      variables: [attempts],
+      flows: [{
+        id: 'warehouse', name: '旧仓库', variables: [], edges: [],
+        nodes: [
+          {
+            id: 'door', name: '库门', sceneId: 'door-scene', x: 0, y: 0,
+            challenge: {
+              kind: 'unlock', id: 'lock', label: '门锁', openAtMs: 0, digits: 4, maxAttempts: 3,
+              answerHash: 'sha256:9af15b336e6a9619928537df30b2e6a2376569fcf9d7e773eccede65606529a0',
+              successEffects: [], lockedEffects: [{ variableId: attempts.id, operation: 'add', value: 1 }],
+            },
+          },
+          {
+            id: 'pack', name: '卡包', sceneId: 'pack-scene', x: 0, y: 0,
+            challenge: {
+              kind: 'draw', id: 'draw', label: '抽卡', openAtMs: 0,
+              outcomes: [{ id: 'rare', label: '稀有卡', weight: 1 }],
+              pity: { variableId: attempts.id, afterMisses: 4, outcomeId: 'rare' },
+            },
+          },
+        ],
+      }],
+    }
+    render(<InteractiveVariablePanel project={project} flow={project.flows[0]!} session={api} />)
+    await user.click(screen.getByRole('button', { name: '删除变量 尝试次数' }))
+
+    const dialog = within(await screen.findByRole('alertdialog'))
+    expect(dialog.getByText(/库门/)).toBeInTheDocument()
+    expect(dialog.getByText(/卡包/)).toBeInTheDocument()
+    expect(dialog.getByText(/次数耗尽/)).toBeInTheDocument()
+    expect(dialog.getByText(/保底/)).toBeInTheDocument()
+    expect(api.removeInteractiveVariable).not.toHaveBeenCalled()
+  })
+
+  test('disables result writes to pity-managed variables while allowing the stale effect to be removed', async () => {
+    const user = userEvent.setup()
+    const onChange = vi.fn()
+    render(<InteractiveEffectsEditor variables={{ global: [attempts], local: [] }}
+      effects={[{ variableId: attempts.id, operation: 'add', value: 1 }]}
+      readOnlyVariableIds={new Set([attempts.id])} onChange={onChange} />)
+
+    expect(screen.getByText(/保底管理/)).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '添加变量更新' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('spinbutton')).not.toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: '删除更新 1' }))
+    expect(onChange).toHaveBeenLastCalledWith([])
+  })
+
   test('adds variables into the requested scope with a type-safe initial value', async () => {
     const user = userEvent.setup()
     const project: InteractiveProject = {
