@@ -1,9 +1,12 @@
+const interactionGuidePath = '/agent/interaction-component-guide'
+
 const read = new Set([
   '', '/snapshot', '/updates', '/preferences',
   '/episode-outlines',
   '/image-gen/providers', '/video-gen/providers',
   '/image-gen/jobs/:id', '/video-gen/jobs/:id',
   '/agent/asset-catalog',
+  interactionGuidePath,
   '/agent/assets/:id',
   '/agent/sessions/:sessionId/messages',
   '/agent/sessions/:sessionId/attachments',
@@ -30,6 +33,7 @@ const methods: Record<string, ReadonlySet<string>> = {
 
 const dramaPrefix = '/api/dramas/:dramaId'
 
+export const interactionComponentGuideRoute = `${dramaPrefix}${interactionGuidePath}`
 export const agentMcpRoute = `${dramaPrefix}/agent/sessions/:sessionId/mcp`
 export const cameraExportRoute = `${dramaPrefix}/agent/camera-exports`
 export const agentMcpCredentialsRoute = `${agentMcpRoute}/credentials`

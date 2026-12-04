@@ -26,6 +26,7 @@
         "schemaVersion": 1,
         "name": "3D 来电",
         "thumbnailUrl": "./samples/interaction-thumbnails/incoming-call-3d.webp",
+        "agentGuide": "./incoming-call-3d/1.1.0/agent-guide.md",
         "templates": ["choice-with-follow-up"],
         "paramsSchema": {
           "type": "object",
@@ -147,6 +148,7 @@
       "authoring": {
         "schemaVersion": 1,
         "name": "3D 抽牌卡匣",
+        "agentGuide": "./card-box/1.1.0/agent-guide.md",
         "templates": ["draw"],
         "maxDrawOutcomes": 8,
         "paramsSchema": {

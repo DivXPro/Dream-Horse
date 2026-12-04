@@ -56,6 +56,19 @@ function list(authoringInput: unknown) {
 afterEach(() => vi.unstubAllGlobals())
 
 describe('interaction parameter schema', () => {
+  it('resolves a release guide alongside the existing component authoring fields', async () => {
+    const [source] = await list({ ...authoring, agentGuide: './agent-guide.md' })
+    expect(source?.authoring.agentGuide).toBe('https://film.example/plugins/agent-guide.md')
+    const [remote] = await list({ ...authoring, agentGuide: '/api/interaction-plugins/plugins/sample/1.0.0/agent-guide.md' })
+    expect(remote?.authoring.agentGuide).toBe('https://film.example/api/interaction-plugins/plugins/sample/1.0.0/agent-guide.md')
+  })
+
+  it.each(['../guide.md', './nested/../guide.md', 'https://external.example/guide.md', './guide.json', './guide.md#entry'])(
+    'rejects an unsupported guide path %s', async (agentGuide) => {
+      await expect(list({ ...authoring, agentGuide })).rejects.toThrow('/agentGuide')
+    },
+  )
+
   it('exposes a shared draw outcome limit from a draw plugin release', async () => {
     const [definition] = await list({ ...authoring, templates: ['draw'], maxDrawOutcomes: 8 })
     expect(definition?.authoring.maxDrawOutcomes).toBe(8)

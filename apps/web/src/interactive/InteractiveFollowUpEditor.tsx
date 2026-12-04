@@ -1,62 +1,38 @@
-import { useId, useLayoutEffect, useRef, useState } from 'react'
-import { createId } from '@dreamloom/script-core'
-import type { InteractiveFollowUp, InteractiveFollowUpOption, InteractiveVariable } from '@dreamloom/script-core'
+import { createId, InteractiveEffectSchema, InteractiveFollowUpSchema } from '@dreamloom/script-core'
+import type { InteractiveFollowUp, InteractiveVariable } from '@dreamloom/script-core'
 import { Button } from '@/components/ui/button'
-import { Input } from '@/components/ui/input'
-import { useAppRuntime } from '../runtime.js'
+import { InteractionAudioControl } from './InteractionAudioControl.js'
+import { InteractionSchemaForm, type SchemaFormObject, type SchemaFormUi } from './InteractionParameterForm.js'
 import type { RenderResultTarget } from './InteractiveChallengeEditor.js'
 import { InteractiveEffectsEditor } from './InteractiveRules.js'
 import { useInteractiveLabels } from './interactive-labels.js'
 
-function AudioField({ label, audioRef, onChange }: {
-  label: string
-  audioRef: string | undefined
-  onChange: (assetId: string | undefined) => void
-}) {
-  const { assetStore } = useAppRuntime()
-  const labels = useInteractiveLabels()
-  const id = useId()
-  const latestChange = useRef(onChange)
-  const request = useRef<AbortController | undefined>(undefined)
-  const [status, setStatus] = useState<'idle' | 'uploading' | 'failed'>('idle')
-  useLayoutEffect(() => { latestChange.current = onChange }, [onChange])
-  useLayoutEffect(() => () => request.current?.abort(), [])
+const followUpSchema = {
+  type: 'object',
+  properties: {
+    prompt: { type: 'string' },
+    introAudioRef: { type: 'string', minLength: 1 },
+    options: {
+      type: 'array', minItems: 1,
+      items: {
+        type: 'object',
+        properties: {
+          id: { type: 'string', minLength: 1 },
+          label: { type: 'string', minLength: 1 },
+          audioRef: { type: 'string', minLength: 1 },
+          effects: { type: 'array', items: { type: 'object', properties: {} } },
+          resultEdgeId: { type: 'string', minLength: 1 },
+        },
+        required: ['id', 'label'],
+      },
+    },
+    defaultOptionId: { type: 'string', minLength: 1 },
+    timeoutMs: { type: 'integer', minimum: 1000, maximum: 60000 },
+  },
+  required: ['options'],
+} as const satisfies SchemaFormObject
 
-  async function upload(file: File) {
-    const controller = new AbortController()
-    request.current?.abort()
-    request.current = controller
-    setStatus('uploading')
-    try {
-      const { assetId } = await assetStore.upload(file, 'reference_audio')
-      if (!controller.signal.aborted) {
-        latestChange.current(assetId)
-        setStatus('idle')
-      }
-    } catch {
-      if (!controller.signal.aborted) setStatus('failed')
-    }
-  }
-
-  return (
-    <div className="grid min-w-0 gap-1 text-xs">
-      <label htmlFor={id} className="font-medium">{label}</label>
-      <Input id={id} type="file" accept="audio/*" disabled={status === 'uploading'} onChange={(event) => {
-        const file = event.currentTarget.files?.[0]
-        event.currentTarget.value = ''
-        if (file) void upload(file)
-      }} />
-      {status === 'uploading' && <span role="status">{labels.uploadingAudio}</span>}
-      {status === 'failed' && <span role="alert" className="text-destructive">{labels.audioUploadFailed}</span>}
-      {audioRef && <div className="flex items-center justify-between gap-2 text-muted-foreground">
-        <span>{labels.audioAttached}</span>
-        <Button type="button" variant="ghost" size="xs" disabled={status === 'uploading'} onClick={() => onChange(undefined)}>
-          {labels.removeAudio}
-        </Button>
-      </div>}
-    </div>
-  )
-}
+const effectsSchema = InteractiveEffectSchema.array()
 
 export function InteractiveFollowUpEditor({ edgeId, value, onChange, variables, readOnlyVariableIds, renderTarget }: {
   edgeId: string
@@ -67,68 +43,75 @@ export function InteractiveFollowUpEditor({ edgeId, value, onChange, variables, 
   renderTarget: RenderResultTarget
 }) {
   const labels = useInteractiveLabels()
-  const newOption = (index: number): InteractiveFollowUpOption => ({
+  const newOption = (index: number) => ({
     id: createId('response'), label: `${labels.response} ${index + 1}`,
   })
 
   if (!value) return <Button type="button" variant="outline" size="sm"
     onClick={() => onChange({ options: [newOption(0)] })}>{labels.addFollowUp}</Button>
 
-  function updateOption(next: InteractiveFollowUpOption) {
-    if (value) onChange({ ...value, options: value.options.map((option) => option.id === next.id ? next : option) })
+  const { prompt, introAudioRef, timeoutMs, defaultOptionId, options } = value
+  const formValue = {
+    ...(prompt !== undefined && { prompt }),
+    ...(introAudioRef !== undefined && { introAudioRef }),
+    ...(timeoutMs !== undefined && { timeoutMs }),
+    ...(defaultOptionId !== undefined && { defaultOptionId }),
+    options: options.map(({ id, label, audioRef, effects, resultEdgeId }) => ({
+      id, label,
+      ...(audioRef !== undefined && { audioRef }),
+      ...(effects !== undefined && { effects }),
+      ...(resultEdgeId !== undefined && { resultEdgeId }),
+    })),
+  }
+  const uiSchema: SchemaFormUi = {
+    order: ['/prompt', '/introAudioRef', '/options'],
+    fields: {
+      '/prompt': { label: labels.prompt, commitOnBlur: true },
+      '/introAudioRef': { label: labels.introAudio, control: 'audio' },
+      '/timeoutMs': { hidden: true },
+      '/defaultOptionId': { hidden: true },
+      '/options': {
+        list: {
+          itemKey: 'id',
+          itemLabel: `${labels.response} {index} ${labels.responseSettings}`,
+          addLabel: labels.addResponse,
+          removeLabel: labels.removeResponse,
+          itemUiSchema: {
+            order: ['/label', '/audioRef', '/effects', '/resultEdgeId'],
+            fields: {
+              '/id': { hidden: true },
+              '/label': { label: `${labels.response} {index}`, commitOnBlur: true },
+              '/audioRef': { label: labels.responseAudio, control: 'audio' },
+              '/effects': { control: 'variable-effects' },
+              '/resultEdgeId': { control: 'result-target' },
+            },
+          },
+        },
+      },
+    },
   }
 
   return (
     <div className="grid min-w-0 gap-3">
-      <label className="grid gap-1 text-xs font-medium">
-        {labels.prompt}
-        <Input key={value.prompt} defaultValue={value.prompt ?? ''} onBlur={(event) => {
-          const prompt = event.currentTarget.value.trim()
-          if (prompt !== (value.prompt ?? '')) onChange({ ...value, prompt })
-        }} onKeyDown={(event) => { if (event.key === 'Enter' && !event.nativeEvent.isComposing) event.currentTarget.blur() }} />
-      </label>
-      <AudioField label={labels.introAudio} audioRef={value.introAudioRef} onChange={(introAudioRef) => {
-        const { introAudioRef: _previous, ...followUp } = value
-        onChange({ ...followUp, ...(introAudioRef && { introAudioRef }) })
-      }} />
-      {value.options.map((option, index) => {
-        const label = `${labels.response} ${index + 1}`
-        return (
-          <fieldset key={option.id} aria-label={`${label} ${labels.responseSettings}`} className="grid min-w-0 gap-2 rounded-lg border p-2">
-            <label className="grid gap-1 text-xs font-medium">
-              {label}
-              <Input key={option.label} defaultValue={option.label} onBlur={(event) => {
-                const next = event.currentTarget.value.trim()
-                event.currentTarget.value = next || option.label
-                if (next && next !== option.label) updateOption({ ...option, label: next })
-              }} onKeyDown={(event) => { if (event.key === 'Enter' && !event.nativeEvent.isComposing) event.currentTarget.blur() }} />
-            </label>
-            <AudioField label={labels.responseAudio} audioRef={option.audioRef} onChange={(audioRef) => {
-              const { audioRef: _previous, ...response } = option
-              updateOption({ ...response, ...(audioRef && { audioRef }) })
-            }} />
-            <InteractiveEffectsEditor compact variables={variables} effects={option.effects ?? []} readOnlyVariableIds={readOnlyVariableIds}
-              onChange={(effects) => updateOption({ ...option, effects })} />
-            {renderTarget({ kind: 'response', edgeId, optionId: option.id }, option.resultEdgeId)}
-            <Button type="button" variant="ghost" size="xs" className="justify-self-end" disabled={value.options.length === 1}
-              onClick={() => {
-                const { defaultOptionId, ...followUp } = value
-                onChange({
-                  ...followUp, options: value.options.filter(({ id }) => id !== option.id),
-                  ...(defaultOptionId !== undefined && defaultOptionId !== option.id && { defaultOptionId }),
-                })
-              }}>{labels.removeResponse}</Button>
-          </fieldset>
-        )
-      })}
-      <div className="flex flex-wrap justify-between gap-2">
-        <Button type="button" variant="outline" size="xs"
-          onClick={() => onChange({ ...value, options: [...value.options, newOption(value.options.length)] })}>
-          {labels.addResponse}
-        </Button>
-        <Button type="button" variant="ghost" size="xs" className="text-destructive"
-          onClick={() => onChange(undefined)}>{labels.removeFollowUp}</Button>
-      </div>
+      <InteractionSchemaForm schema={followUpSchema} uiSchema={uiSchema} value={formValue} createItem={(_, index) => newOption(index)}
+        controls={{
+          audio: (props) => <InteractionAudioControl {...props} />,
+          'variable-effects': ({ value, onChange }) => <InteractiveEffectsEditor compact variables={variables}
+            effects={effectsSchema.safeParse(value).data ?? []} readOnlyVariableIds={readOnlyVariableIds} onChange={onChange} />,
+          'result-target': ({ parent, value }) => typeof parent?.id === 'string'
+            ? renderTarget({ kind: 'response', edgeId, optionId: parent.id }, typeof value === 'string' ? value : undefined)
+            : null,
+        }}
+        onChange={(next) => {
+          const { defaultOptionId, ...draft } = next
+          const hasDefault = typeof defaultOptionId === 'string' && Array.isArray(draft.options) &&
+            draft.options.some((option) => typeof option === 'object' && option !== null &&
+              !Array.isArray(option) && option.id === defaultOptionId)
+          const parsed = InteractiveFollowUpSchema.safeParse({ ...draft, ...(hasDefault && { defaultOptionId }) })
+          if (parsed.success) onChange(parsed.data)
+        }} />
+      <Button type="button" variant="ghost" size="xs" className="justify-self-start text-destructive"
+        onClick={() => onChange(undefined)}>{labels.removeFollowUp}</Button>
     </div>
   )
 }

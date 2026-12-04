@@ -94,7 +94,7 @@ const project: InteractiveProject = {
 
 const runtime = {
   dramaId: 'drama',
-  assetStore: { url: (id: string) => `/assets/${id}` },
+  assetStore: { url: (id: string) => `/assets/${id}`, upload: vi.fn() },
   agent: {
     baseUrl: '/api',
     dramaId: 'drama',
@@ -425,7 +425,7 @@ describe('interactive inspector', () => {
     expect(runtime.session.setInteractiveResultTarget).toHaveBeenLastCalledWith(project.entry, resultRef, undefined)
   })
 
-  test('creates a 3D phone follow-up without storing a timer or default response', async () => {
+  test('edits a 3D phone response list and keeps the surviving audio without adding a timer', async () => {
     runtime.session.getInteractiveProject.mockReturnValueOnce({
       ...project, flows: [{
         ...flow, nodes: [{
@@ -435,13 +435,28 @@ describe('interactive inspector', () => {
       }, project.flows[1]!],
     })
     const user = await openNode()
+    let finishUpload!: (file: { assetId: string }) => void
+    runtime.assetStore.upload.mockReturnValueOnce(new Promise((resolve) => { finishUpload = resolve }))
     await editConnection(user, screen.getByRole('button', { name: /去码头/ }))
     await user.click(screen.getByText('后续选择', { selector: 'summary span' }))
     await user.click(screen.getByRole('button', { name: '添加后续选择' }))
-    expect(screen.getByRole('group', { name: '回应 1 配置' })).toBeInTheDocument()
+    const first = within(screen.getByRole('group', { name: '回应 1 配置' }))
+    expect(first.getByRole('button', { name: '移除回应' })).toBeDisabled()
+    await user.click(screen.getByRole('button', { name: '添加回应' }))
+    const second = within(screen.getByRole('group', { name: '回应 2 配置' }))
+    await user.clear(second.getByRole('textbox', { name: '回应 2' }))
+    await user.type(second.getByRole('textbox', { name: '回应 2' }), '我马上来')
+    await user.upload(second.getByLabelText('回应音频'), new File(['audio'], 'reply.wav', { type: 'audio/wav' }))
+    expect(second.getByText('正在上传…')).toBeInTheDocument()
+    await user.click(first.getByRole('button', { name: '移除回应' }))
+    const remaining = within(screen.getByRole('group', { name: '回应 1 配置' }))
+    expect(remaining.getByRole('textbox', { name: '回应 1' })).toHaveValue('我马上来')
+    expect(remaining.getByRole('button', { name: '移除回应' })).toBeDisabled()
+    await act(async () => { finishUpload({ assetId: 'response-audio' }) })
+    expect(await remaining.findByText('已添加音频')).toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: /^保存$/ }))
     expect(runtime.session.upsertInteractiveEdge).toHaveBeenLastCalledWith(expect.objectContaining({
-      id: 'route', followUp: { options: [{ id: expect.any(String), label: '回应 1' }] },
+      id: 'route', followUp: { options: [{ id: expect.any(String), label: '我马上来', audioRef: 'response-audio' }] },
     }))
   })
 

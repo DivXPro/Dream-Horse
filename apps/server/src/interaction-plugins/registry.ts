@@ -1,10 +1,10 @@
 import { createHash, randomUUID } from 'node:crypto'
 import { mkdir, open, rename, rm, writeFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
-import { mergeCatalog, presentCatalog, requiredRuntimes, serializeCatalog, versionKey } from './catalog.js'
+import { mergeCatalog, presentCatalog, presentPlugin, requiredRuntimes, serializeCatalog, versionKey } from './catalog.js'
 import type { PluginRelease, RegistryCatalog, RuntimeRelease, VersionRef } from './catalog.js'
 import { fetchArtifact, releaseLimit } from './github.js'
-import { packageContentType, parseJson, runtimeEntryFile, unpackPlugin, validateModule } from './package.js'
+import { decodeAgentGuide, packageContentType, parseJson, runtimeEntryFile, unpackPlugin, validateModule } from './package.js'
 
 export const interactionPluginCacheDirectory = 'interaction-plugins'
 const catalogTtlMs = 5 * 60_000
@@ -76,6 +76,32 @@ export class InteractionPluginRegistry {
   async catalog(forceRefresh: boolean, plugin?: VersionRef) {
     if (!forceRefresh && plugin) return presentCatalog(await this.#catalogFor(plugin, 'plugins'))
     return presentCatalog(await this.#loadCatalog(forceRefresh))
+  }
+
+  async listComponents() {
+    const { plugins } = await this.#loadCatalog(false)
+    return [...plugins.values()].map(({ id, version, authoring }) => ({
+      id, version, name: authoring?.name ?? id, templates: authoring?.templates ?? [],
+      hasGuide: authoring?.agentGuide !== undefined,
+    }))
+  }
+
+  async componentGuide(ref: VersionRef, metadataOnly: boolean) {
+    const { plugins } = await this.#catalogFor(ref, 'plugins')
+    const plugin = plugins.get(versionKey(ref))
+    if (!plugin) return undefined
+    const { authoring } = presentPlugin(plugin)
+    const path = plugin.authoring?.agentGuide
+    let guide: string | null = null
+    if (path !== undefined && !metadataOnly) {
+      const files = await this.#ensurePlugin(plugin)
+      try {
+        guide = decodeAgentGuide(files.get(path))
+      } catch (error) {
+        throw new InteractionPluginRegistryError(502, error)
+      }
+    }
+    return { ...ref, authoring: authoring ?? null, guide }
   }
 
   async pluginFile(ref: VersionRef, path: string) {

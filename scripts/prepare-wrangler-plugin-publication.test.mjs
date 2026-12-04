@@ -130,6 +130,52 @@ test('stages a draw plugin with its supported number of outcomes', (context) => 
   assert.match(invalid.stderr, /maxDrawOutcomes/)
 })
 
+test('includes the configured guide in the immutable release', (context) => {
+  const { directory, input, root, run } = fixture(context)
+  const guide = '# 组件用法\n\n完成选择后继续。\n'
+  input.plugins[0].authoring.agentGuide = './example/1.0.0/guide.md'
+  write(join(root, 'example/1.0.0/guide.md'), guide)
+  const result = run('with-guide')
+  assert.equal(result.status, 0, result.stderr)
+
+  const out = join(directory, 'with-guide')
+  const gzip = readFileSync(release(out, 'example-v1.0.0', 'plugin.json.gz'))
+  const [entry] = jsonFrom(join(out, 'catalog.json')).plugins
+  assert.equal(entry.authoring.agentGuide, './agent-guide.md')
+  assert.equal(entry.sha256, hash(gzip))
+  assert.equal(JSON.parse(gunzipSync(gzip)).files['agent-guide.md'], Buffer.from(guide).toString('base64'))
+})
+
+test('rejects missing, invalid, oversized, and non-local guide files', (context) => {
+  const { input, root, run } = fixture(context)
+  const plugin = input.plugins[0]
+  for (const [name, url, content] of [
+    ['missing', './samples/missing.md'],
+    ['not-markdown', './samples/example.webm'],
+    ['outside', './samples/../guide.md'],
+    ['external', 'https://example.test/guide.md'],
+    ['empty', './samples/empty.md', ' \n '],
+    ['invalid-utf8', './samples/invalid.md', Buffer.from([0xff])],
+    ['oversized', './samples/large.md', 'a'.repeat(64 * 1024 + 1)],
+  ]) {
+    plugin.authoring.agentGuide = url
+    if (content !== undefined) write(join(root, url), content)
+    const result = run(name)
+    assert.notEqual(result.status, 0, name)
+    assert.match(result.stderr, /agentGuide/)
+  }
+})
+
+test('rejects a guide symlink even when the target is in the asset root', { skip: process.platform === 'win32' }, (context) => {
+  const { input, root, run } = fixture(context)
+  write(join(root, 'samples/actual.md'), '# Guide')
+  symlinkSync('actual.md', join(root, 'samples/linked.md'))
+  input.plugins[0].authoring.agentGuide = './samples/linked.md'
+  const result = run('linked')
+  assert.notEqual(result.status, 0)
+  assert.match(result.stderr, /agentGuide.*regular file/)
+})
+
 test('rebuilding produces identical artifacts and leaves an existing output intact', (context) => {
   const { directory, run } = fixture(context)
   for (const name of ['first', 'second']) {

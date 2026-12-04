@@ -448,7 +448,7 @@ describe('server script tools in chat', () => {
       expect.objectContaining({
         type: 'tool-load_agent_skill',
         output: expect.objectContaining({
-          skillId: 'interactive-film', version: '1.3.0', content: expect.stringContaining('prepare_interactive_trial'),
+          skillId: 'interactive-film', version: '1.4.0', content: expect.stringContaining('prepare_interactive_trial'),
         }),
       }),
       expect.objectContaining({ type: 'tool-create_interactive_node', state: 'output-available' }),
@@ -500,6 +500,124 @@ describe('server script tools in chat', () => {
     const graph = (await restoreDrama(store, dramaId)).getInteractiveProject()
     expect(graph?.entry).toEqual(entry)
     expect(graph?.flows.find(({ id }) => id === flowId)?.edges).toMatchObject([{ from: entry, to: jumpRef }])
+  })
+
+  test('saves a draw challenge, preserves its result route on edits, and can clear that route', async () => {
+    const created = await app.inject({
+      method: 'POST', url: '/api/dramas', payload: { name: '抽牌测试', medium: 'interactive' },
+    })
+    const dramaId = created.json().id as string
+    const agentApi = createInjectAgentApi(app, dramaId)
+    const read = () => restoreDrama(agentApi.scriptStore, dramaId).then((session) => session.getInteractiveProject()!)
+    const { id: flowId } = (await read()).flows[0]!
+    const execute = createScriptRunner()({
+      dramaId, agentApi, locale: 'en', agentMessageId: 'draw',
+      listAssets: async ({ id }) => id === 'card-image'
+        ? [{ id, type: 'prop_image', mimeType: 'image/png', width: 16, height: 16, createdAt: 1, url: '/image' }]
+        : [],
+      onHistoryError: (error) => { throw error },
+    })
+    const createNode = async (name: string) => {
+      const { nodeId } = await execute('create_interactive_node', { flowId, name }) as { nodeId: string }
+      return { flowId, nodeId }
+    }
+    const ref = await createNode('卡匣')
+    const fallback = await createNode('大厅')
+    const target = await createNode('侧门')
+    const { id: variableId } = await execute('upsert_interactive_variable', {
+      flowId: null, name: '钥匙', type: 'boolean', initial: false,
+    }) as { id: string }
+    const challenge = {
+      id: 'cards', kind: 'draw', label: '抽一张牌', openAtMs: 0, fixedOutcomeId: 'key',
+      outcomes: [
+        { id: 'key', label: '钥匙', weight: 1, imageRef: 'card-image', effects: [{ variableId, operation: 'set', value: true }] },
+        { id: 'moon', label: '月亮', weight: 1 },
+      ],
+    }
+    await execute('upsert_interactive_edge', { from: ref, to: fallback, kind: 'continue' })
+    await expect(execute('update_interactive_node', { ref, patch: { interactionTemplate: 'draw', challenge } }))
+      .resolves.toMatchObject({ interactionTemplate: 'draw', challenge })
+    const result = { kind: 'draw', outcomeId: 'key' }
+    const receipt = await execute('set_interactive_result_target', { ref, result, target }) as { edgeId: string }
+    expect(receipt).toMatchObject({ ref, result, target, edgeId: expect.any(String) })
+    await expect(execute('set_interactive_result_target', { ref, result, target: fallback }))
+      .resolves.toMatchObject({ edgeId: receipt.edgeId, target: fallback })
+    await expect(execute('set_interactive_result_target', { ref, result: { kind: 'draw-incomplete' }, target }))
+      .rejects.toThrow('requires completion')
+    await expect(execute('set_interactive_result_target', { ref, result: { kind: 'draw', outcomeId: 'unknown' }, target }))
+      .rejects.toThrow('not found')
+    await expect(execute('update_interactive_node', {
+      ref, patch: { challenge: { ...challenge, outcomes: [{ ...challenge.outcomes[0], imageRef: 'unavailable' }] } },
+    })).rejects.toThrow('unavailable')
+    await expect(execute('update_interactive_node', {
+      ref, patch: { challenge: { ...challenge, outcomes: [{ ...challenge.outcomes[0], resultEdgeId: 'unavailable' }] } },
+    })).rejects.toThrow('unavailable')
+
+    const { fixedOutcomeId: _fixed, ...randomDraw } = challenge
+    await execute('update_interactive_node', { ref, patch: { challenge: { ...randomDraw, allowIncomplete: true, timeoutMs: 1500 } } })
+    const incomplete = { kind: 'draw-incomplete' }
+    const incompleteReceipt = await execute('set_interactive_result_target', { ref, result: incomplete, target }) as { edgeId: string }
+    const [saved] = (await read()).flows
+    expect(saved?.edges).toContainEqual(expect.objectContaining({ id: receipt.edgeId, kind: 'result', to: fallback }))
+    expect(saved?.nodes.find(({ id }) => id === ref.nodeId)?.challenge).toMatchObject({
+      ...randomDraw, allowIncomplete: true, timeoutMs: 1500, incompleteResultEdgeId: incompleteReceipt.edgeId,
+      outcomes: [{ ...challenge.outcomes[0], resultEdgeId: receipt.edgeId }, { ...challenge.outcomes[1] }],
+    })
+    await expect(execute('set_interactive_result_target', { ref, result, target: null }))
+      .resolves.toMatchObject({ edgeId: null, target: null })
+    await execute('update_interactive_node', { ref, patch: { challenge: randomDraw } })
+    const [latest] = (await read()).flows
+    expect(latest?.edges.map(({ kind }) => kind)).toEqual(['continue'])
+    expect(latest?.nodes.find(({ id }) => id === ref.nodeId)?.challenge).toEqual(randomDraw)
+  })
+
+  test('saves phone responses with audio, effects, and an independent target', async () => {
+    const created = await app.inject({
+      method: 'POST', url: '/api/dramas', payload: { name: '来电测试', medium: 'interactive' },
+    })
+    const dramaId = created.json().id as string
+    const agentApi = createInjectAgentApi(app, dramaId)
+    const read = () => restoreDrama(agentApi.scriptStore, dramaId).then((session) => session.getInteractiveProject()!)
+    const { id: flowId } = (await read()).flows[0]!
+    const execute = createScriptRunner()({
+      dramaId, agentApi, locale: 'en', agentMessageId: 'phone',
+      listAssets: async ({ id }) => id?.startsWith('audio-')
+        ? [{ id, type: 'reference_audio', mimeType: 'audio/mpeg', width: null, height: null, createdAt: 1, url: '/audio' }]
+        : [],
+      onHistoryError: (error) => { throw error },
+    })
+    const createNode = async (name: string) => {
+      const { nodeId } = await execute('create_interactive_node', { flowId, name }) as { nodeId: string }
+      return { flowId, nodeId }
+    }
+    const ref = await createNode('电话')
+    const fallback = await createNode('继续等待')
+    const target = await createNode('去停车场')
+    const { id: variableId } = await execute('upsert_interactive_variable', {
+      flowId, name: '已接听', type: 'boolean', initial: false,
+    }) as { id: string }
+    const effects = [{ variableId, operation: 'set', value: true }]
+    const followUp = {
+      introAudioRef: 'audio-intro', prompt: '怎么回应？',
+      options: [{ id: 'parking', label: '我去停车场', audioRef: 'audio-reply', effects }],
+    }
+    const { id: edgeId } = await execute('upsert_interactive_edge', {
+      from: ref, to: fallback, kind: 'choice', label: '接听', followUp, onAcceptEffects: effects,
+    }) as { id: string }
+    const result = { kind: 'response', edgeId, optionId: 'parking' }
+    await expect(execute('set_interactive_result_target', { ref: fallback, result, target })).rejects.toThrow(/does not belong/)
+    const { edgeId: resultEdgeId } = await execute('set_interactive_result_target', { ref, result, target }) as { edgeId: string }
+    await expect(execute('upsert_interactive_edge', {
+      from: ref, edgeId, followUp: { ...followUp, introAudioRef: 'missing-audio' },
+    })).rejects.toThrow('missing-audio')
+    const [saved] = (await read()).flows
+    expect(saved?.edges).toEqual([
+      expect.objectContaining({
+        id: edgeId, onAcceptEffects: effects,
+        followUp: { ...followUp, options: [{ ...followUp.options[0], resultEdgeId }] },
+      }),
+      expect.objectContaining({ id: resultEdgeId, kind: 'result', to: target }),
+    ])
   })
 
   test('the production shot tool persists new text and mentions in place', async () => {

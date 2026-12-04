@@ -4,7 +4,63 @@ import userEvent from '@testing-library/user-event'
 import type { FilmPluginValue } from '@dreamloom/wrangler'
 import { validateInteractionConfig, type InteractionComponentDefinition } from '@dreamloom/wrangler-player'
 import { describe, expect, it, vi } from 'vitest'
-import { InteractionParameterForm } from './InteractionParameterForm.js'
+import { InteractionParameterForm, InteractionSchemaForm } from './InteractionParameterForm.js'
+
+it('renders schema-declared list rows, enforcing the item bounds without changing row identity', async () => {
+  const user = userEvent.setup()
+  const fixture = [{ id: 'first', text: 'Alpha' }]
+  function Draft() {
+    const [value, onChange] = useState<Record<string, FilmPluginValue>>({ items: fixture })
+    return <InteractionSchemaForm schema={{
+      type: 'object',
+      properties: {
+        items: {
+          type: 'array', minItems: 1, maxItems: 2,
+          items: { type: 'object', properties: { text: { type: 'string' } }, required: ['text'] },
+        },
+      },
+      required: ['items'],
+    }} uiSchema={{
+      fields: {
+        '/items': { list: {
+          addLabel: 'Add entry', removeLabel: 'Remove entry', itemLabel: 'Entry {index}', itemKey: 'id',
+          itemUiSchema: { fields: { '/text': { label: 'Entry text' } } },
+        } },
+      },
+    }} value={value} onChange={onChange} createItem={() => ({ id: 'second', text: 'Beta' })} />
+  }
+  render(<Draft />)
+  expect(screen.getByRole('button', { name: 'Remove entry' })).toBeDisabled()
+  await user.click(screen.getByRole('button', { name: 'Add entry' }))
+  expect(screen.getByRole('button', { name: 'Add entry' })).toBeDisabled()
+  const survivingInput = within(screen.getByRole('group', { name: 'Entry 2' })).getByRole('textbox', { name: 'Entry text' })
+  await user.click(within(screen.getByRole('group', { name: 'Entry 1' })).getByRole('button', { name: 'Remove entry' }))
+  expect(within(screen.getByRole('group', { name: 'Entry 1' })).getByRole('textbox', { name: 'Entry text' })).toBe(survivingInput)
+  expect(survivingInput).toHaveValue('Beta')
+  expect(fixture).toEqual([{ id: 'first', text: 'Alpha' }])
+})
+
+it('keeps independent custom-control writes made in the same event', async () => {
+  const user = userEvent.setup()
+  const changes = vi.fn()
+  let writeFirst: (value: FilmPluginValue) => void = () => {}
+  render(<InteractionSchemaForm schema={{
+    type: 'object',
+    properties: { first: { type: 'string' }, second: { type: 'string' } },
+  }} uiSchema={{ fields: { '/first': { control: 'first' }, '/second': { control: 'second' } } }}
+  value={{}} onChange={changes} controls={{
+    first: ({ onChange }) => {
+      writeFirst = onChange
+      return null
+    },
+    second: ({ onChange }) => <button type="button" onClick={() => {
+      writeFirst('first value')
+      onChange('second value')
+    }}>Write both</button>,
+  }} />)
+  await user.click(screen.getByRole('button', { name: 'Write both' }))
+  expect(changes).toHaveBeenLastCalledWith({ first: 'first value', second: 'second value' })
+})
 
 const definition: InteractionComponentDefinition = {
   id: 'sample',

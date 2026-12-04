@@ -33,6 +33,7 @@ const authoringSchema = z.object({
   schemaVersion: z.literal(1),
   name: text,
   thumbnailUrl: authoringPath((type) => type.startsWith('image/')).optional(),
+  agentGuide: authoringPath((type) => type.startsWith('text/markdown;')).optional(),
   templates,
   maxDrawOutcomes: z.number().int().positive().max(Number.MAX_SAFE_INTEGER).optional(),
   paramsSchema: z.object({
@@ -120,7 +121,7 @@ export function serializeCatalog(catalog: RegistryCatalog): Buffer {
   }))
 }
 
-function presentPlugin(plugin: PluginRelease) {
+export function presentPlugin(plugin: PluginRelease) {
   const { id, version, authoring } = plugin
   const root = `${registryApiPath}/plugins/${id}/${version}`
   const pins = requiredRuntimes(plugin)
@@ -139,6 +140,7 @@ function presentPlugin(plugin: PluginRelease) {
       authoring: {
         ...authoring,
         ...(authoring.thumbnailUrl !== undefined && { thumbnailUrl: `${root}/${authoring.thumbnailUrl}` }),
+        ...(authoring.agentGuide !== undefined && { agentGuide: `${root}/${authoring.agentGuide}` }),
         preview: {
           ...authoring.preview,
           manifestUrl: `${root}/${authoring.preview.manifestUrl}`,

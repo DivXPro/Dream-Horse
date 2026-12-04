@@ -1,10 +1,15 @@
-import { createHash } from 'node:crypto'
+import { createHash, generateKeyPairSync } from 'node:crypto'
 import { mkdir, mkdtemp, realpath, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { setImmediate } from 'node:timers/promises'
 import { gzipSync } from 'node:zlib'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
+import { createHttpAgentApi } from '@dreamloom/agent-runtime'
+import { AGENT_DELEGATION_HEADER, createAgentDelegationSigner } from '@dreamloom/agent-runtime/delegation'
+import { createScriptRunner } from '@dreamloom/agent-runtime/agent/script-runner'
+import { buildAgentTools } from '@dreamloom/agent-runtime/agent/tools/registry'
+import { createInjectAgentApi } from '../src/agent/tools/api.js'
 import { createServerRuntime, type ServerRuntime } from '../src/runtime.js'
 
 const api = '/api/interaction-plugins'
@@ -178,6 +183,134 @@ describe('interaction plugin registry', () => {
     expect(draw.authoring).toMatchObject({ templates: ['draw'], maxDrawOutcomes: 8 })
     expect(invalid).not.toHaveProperty('authoring')
     expect(choice).not.toHaveProperty('authoring')
+  })
+
+  test('lists component versions and reads only the exact guide through the verified plugin release', async () => {
+    const guide = '# 3D 来电\n\n用接听槽位绑定后续回应。'
+    const bytes = pack({ ...packageFiles, 'agent-guide.md': encode(guide) })
+    const withGuide = { ...plugin, sha256: digest(bytes), authoring: { ...authoring, agentGuide: './agent-guide.md' } }
+    const legacy = { ...plugin, version: '1.1.0' }
+    const fetcher = github((url) => isCatalogRequest(url)
+      ? Response.json({ ...upstreamCatalog, plugins: [withGuide, legacy] })
+      : url === pluginRelease ? packageResponse(bytes) : fixtureResponse(url))
+    const { app } = await start(fetcher)
+    const created = await app.inject({ method: 'POST', url: '/api/dramas', payload: { name: 'Guide test', medium: 'interactive' } })
+    const route = `/api/dramas/${created.json().id}/agent/interaction-component-guide`
+
+    const listing = await app.inject(route)
+    expect(listing.statusCode).toBe(200)
+    expect(listing.json()).toEqual({
+      components: [
+        { id: plugin.id, version: '1.2.0', name: authoring.name, templates: ['choice'], hasGuide: true },
+        { id: plugin.id, version: '1.1.0', name: authoring.name, templates: ['choice'], hasGuide: false },
+      ],
+    })
+    expect(fetcher).toHaveBeenCalledTimes(1)
+
+    const exact = `${route}?id=${plugin.id}&version=1.2.0`
+    expect((await app.inject(`${exact}&metadataOnly=1`)).json().component).toMatchObject({
+      authoring: { agentGuide: `${pluginPath}/agent-guide.md` }, guide: null,
+    })
+    expect(fetcher).toHaveBeenCalledTimes(1)
+
+    expect((await app.inject(`${route}?id=${plugin.id}&version=1.1.0`)).json().component).toMatchObject({
+      id: plugin.id, version: '1.1.0', authoring: { name: authoring.name }, guide: null,
+    })
+    expect((await app.inject(`${route}?id=${plugin.id}&version=1.0.0`)).statusCode).toBe(404)
+    expect((await app.inject(`${route}?id=${plugin.id}`)).statusCode).toBe(400)
+
+    const detail = await app.inject(exact)
+    expect(detail.statusCode).toBe(200)
+    expect(detail.json().component).toMatchObject({
+      id: plugin.id, version: '1.2.0',
+      authoring: { paramsSchema: authoring.paramsSchema, agentGuide: `${pluginPath}/agent-guide.md` },
+      guide,
+    })
+    const asset = await app.inject(`${pluginPath}/agent-guide.md`)
+    expect(asset.headers['content-type']).toBe('text/markdown; charset=utf-8')
+    expect(asset.body).toBe(guide)
+    expect(fetcher.mock.calls.map(([url]) => url)).toEqual([officialCatalog, pluginRelease])
+  })
+
+  test.each([undefined, encode(Buffer.from([0xff])), encode('a'.repeat(64 * 1024 + 1))])(
+    'reports an unusable declared guide even when the release digest matches', async (encodedGuide) => {
+      const bytes = pack({ ...packageFiles, 'agent-guide.md': encodedGuide })
+      const withGuide = { ...plugin, sha256: digest(bytes), authoring: { ...authoring, agentGuide: './agent-guide.md' } }
+      const { app } = await start(github((url) => isCatalogRequest(url)
+        ? Response.json({ ...upstreamCatalog, plugins: [withGuide] })
+        : packageResponse(bytes)))
+      const created = await app.inject({ method: 'POST', url: '/api/dramas', payload: { name: 'Guide test', medium: 'interactive' } })
+      const detail = await app.inject(`/api/dramas/${created.json().id}/agent/interaction-component-guide?id=${plugin.id}&version=1.2.0`)
+      expect(detail.statusCode).toBe(502)
+      expect(detail.json().error.code).toBe('INTERACTION_PLUGIN_RELEASE_UNAVAILABLE')
+    },
+  )
+
+  test('lets delegated chat and MCP tools read guides with their original drama scope', async () => {
+    const guide = '# 3D 来电'
+    const bytes = pack({ ...packageFiles, 'agent-guide.md': encode(guide) })
+    const withGuide = { ...plugin, sha256: digest(bytes), authoring: { ...authoring, agentGuide: './agent-guide.md' } }
+    const { privateKey } = generateKeyPairSync('ed25519')
+    const origin = new URL('http://system.test')
+    const { app } = await start(github((url) => isCatalogRequest(url)
+      ? Response.json({ ...upstreamCatalog, plugins: [withGuide] })
+      : packageResponse(bytes)), { remoteAgent: { origin, privateKey, mcpOnly: true } })
+    const created = await app.inject({ method: 'POST', url: '/api/dramas', payload: { name: 'Guide test', medium: 'interactive' } })
+    const dramaId = created.json().id as string
+    const { session } = (await app.inject({
+      method: 'POST', url: `/api/dramas/${dramaId}/agent/sessions`, payload: {},
+    })).json()
+
+    for (const purpose of ['app-api', 'mcp-app-api'] as const) {
+      const token = createAgentDelegationSigner(privateKey)(purpose, { dramaId, sessionId: session.id, userId: 'user_local' })
+      const transport: typeof fetch = async (input) => {
+        const url = new URL(String(input))
+        expect(url.origin).toBe(origin.origin)
+        const res = await app.inject({
+          url: `${url.pathname}${url.search}`, headers: { [AGENT_DELEGATION_HEADER]: token },
+        })
+        return new Response(res.body, { status: res.statusCode })
+      }
+      const build = (id: string) => buildAgentTools({
+        agentApi: createHttpAgentApi(id, origin, transport),
+        listAssets: async () => [], executeScript: async () => undefined, interactive: true, locale: 'en',
+      })
+      const options = { toolCallId: 'guide', messages: [], context: {} }
+      const tool = build(dramaId).get_interaction_component_guide
+      expect(tool?.execute).toBeTypeOf('function')
+      await expect(tool!.execute!({ id: plugin.id, version: plugin.version }, options)).resolves.toMatchObject({
+        component: { id: plugin.id, version: plugin.version, guide },
+      })
+      await expect(build('other').get_interaction_component_guide!.execute!({}, options)).rejects.toThrow('403')
+    }
+  })
+
+  test('rejects an oversized draw against its saved component version using catalog metadata alone', async () => {
+    const draw = { ...plugin, id: 'draw', authoring: { ...authoring, templates: ['draw'], maxDrawOutcomes: 2 } }
+    const fetcher = github(() => Response.json({ ...upstreamCatalog, plugins: [draw] }))
+    const { app } = await start(fetcher)
+    const created = await app.inject({ method: 'POST', url: '/api/dramas', payload: { name: 'Draw test', medium: 'interactive' } })
+    const dramaId = created.json().id as string
+    const execute = createScriptRunner()({
+      dramaId, agentApi: createInjectAgentApi(app, dramaId), locale: 'en', agentMessageId: 'draw-limit',
+      onHistoryError: (error) => { throw error },
+    })
+    const project = await execute('read_interactive_flow', {}) as { flows: { id: string }[] }
+    const { flowId, nodeId } = await execute('create_interactive_node', {
+      flowId: project.flows[0]!.id, name: 'Draw',
+    }) as { flowId: string; nodeId: string }
+    await execute('update_interactive_node', {
+      ref: { flowId, nodeId },
+      patch: { interactionTemplate: 'draw', interactionPlugin: { id: draw.id, version: draw.version, config: {} } },
+    })
+    await expect(execute('update_interactive_node', {
+      ref: { flowId, nodeId },
+      patch: { challenge: {
+        kind: 'draw', id: 'game', label: 'Draw', openAtMs: 0,
+        outcomes: ['sun', 'moon', 'stars'].map((id) => ({ id, label: id, weight: 1 })),
+      } },
+    })).rejects.toThrow('supports at most 2 draw outcomes')
+    expect(fetcher.mock.calls.map(([url]) => url)).toEqual([officialCatalog])
   })
 
   test('uses the catalog TTL and reports a failed forced refresh while keeping the last catalog', async () => {

@@ -5,12 +5,15 @@ import {
   InteractiveEdgePatchSchema,
   InteractiveNodeInputSchema,
   InteractiveNodePatchSchema,
+  InteractivePluginRefSchema,
   NodeRefSchema,
 } from '@dreamloom/script-core'
 import { z } from 'zod'
 import { pick } from '../../i18n/localized.js'
 import type { LocalizedText } from '../../i18n/localized.js'
 import type { AgentLocale } from '../../i18n/locale.js'
+import { apiValue } from './api.js'
+import type { AgentApi } from './api.js'
 
 const id = z.string().min(1)
 const name = z.string().trim().min(1)
@@ -22,10 +25,24 @@ const nodePatch = InteractiveNodePatchSchema.extend({
   ending: name.nullish(),
   media: nodeFields.media.nullable(),
   choiceWindow: nodeFields.choiceWindow.nullable(),
+  action: nodeFields.action.nullable(),
+  challenge: nodeFields.challenge.nullable(),
   interactionTemplate: nodeFields.interactionTemplate.nullable(),
   interactionPlugin: nodeFields.interactionPlugin.nullable(),
   borderColor: nodeFields.borderColor.nullable(),
 }).strict()
+
+const resultRef = z.discriminatedUnion('kind', [
+  z.object({ kind: z.literal('response'), edgeId: id, optionId: id }).strict(),
+  z.object({ kind: z.literal('draw'), outcomeId: id }).strict(),
+  z.object({ kind: z.literal('draw-incomplete') }).strict(),
+  z.object({ kind: z.literal('unlock-success') }).strict(),
+  z.object({ kind: z.literal('unlock-locked') }).strict(),
+])
+
+const guideInput = InteractivePluginRefSchema.pick({ id: true, version: true })
+  .extend({ version: InteractivePluginRefSchema.shape.version.max(32) })
+  .partial().refine(({ id, version }) => (id === undefined) === (version === undefined), 'Provide both id and exact version')
 
 const sceneHeading = z.object({
   intExt: IntExtSchema,
@@ -60,6 +77,7 @@ export const interactiveToolInputs = {
   ),
   delete_interactive_node: z.object({ ref: NodeRefSchema, confirm: z.literal(true) }).strict(),
   set_interactive_entry: z.object({ ref: NodeRefSchema }).strict(),
+  set_interactive_result_target: z.object({ ref: NodeRefSchema, result: resultRef, target: NodeRefSchema.nullable() }).strict(),
   upsert_interactive_edge: InteractiveEdgePatchSchema.extend({
     from: NodeRefSchema,
     edgeId: id.optional(),
@@ -118,8 +136,8 @@ const descriptions: Record<InteractiveToolName, LocalizedText> = {
     en: 'Create a node in the specified flow. Pass name to create a video node and its screenplay scene, returning its sceneId. Pass jumpTarget to reference an existing scene node in another flow. Omit x or y for default placement.',
   },
   update_interactive_node: {
-    'zh-CN': '按 flowId 和 nodeId 局部更新节点。场次节点支持位置、颜色、入场效果、播放与选项设置及 heading 场头编辑。跳转节点支持位置和颜色，单独传 jumpTarget 可更换目标。',
-    en: 'Patch a node by flowId and nodeId. Scene nodes support position, color, entry effects, playback, choice settings, and heading edits. Jump nodes support position and color. Pass jumpTarget by itself to retarget a jump node.',
+    'zh-CN': '按 flowId 和 nodeId 局部更新节点。场次支持入场效果、视频、选择、action 和 challenge 等设置，也可编辑 heading 场头。更换插件前用 get_interaction_component_guide 读取指定版本。跳转节点可单独传 jumpTarget 更换目标。',
+    en: 'Patch a scene or jump node by flowId and nodeId. Scene fields include entry effects, video, choices, action, challenge, and heading. Read the exact component version with get_interaction_component_guide before changing plugin settings. Pass jumpTarget by itself to retarget a jump node.',
   },
   delete_interactive_node: {
     'zh-CN': '删除节点及关联连线。场次节点还会删除自己的剧本场次和分镜，跳转节点保留目标场次。取得用户确认后才可传 confirm: true。',
@@ -129,9 +147,13 @@ const descriptions: Record<InteractiveToolName, LocalizedText> = {
     'zh-CN': '将已有场次节点设为整个互动影游唯一的正式播放起点。临时试播使用 prepare_interactive_trial。',
     en: 'Set an existing scene node as the interactive film’s sole official entry. Use prepare_interactive_trial for a temporary preview.',
   },
+  set_interactive_result_target: {
+    'zh-CN': '为已保存的电话回应、抽牌结果、允许未完成的抽牌或开锁结果设置独立去向。ref 是来源场次，result 用回应或结果的稳定 ID 定位。传 target: null 恢复默认去向。',
+    en: 'Set a separate destination for a saved follow-up response, draw outcome, allowed incomplete draw, or unlock outcome. ref is the source scene, and result identifies the existing response or outcome. Pass target: null to restore normal routing.',
+  },
   upsert_interactive_edge: {
-    'zh-CN': '创建连线或按 edgeId 局部更新已有连线。from 是场次节点，to 可以是场次节点或跳转节点。choice 是观众选项，continue 自动推进。rule 用 all/any 和 checks，传 null 清除条件。effects 为通过后更新。',
-    en: 'Create an edge or patch an existing edge by edgeId. The source is a scene node. The target may be a scene node or a jump node. Use choice for an audience option or continue for automatic progression. Rules use all/any and checks. Pass null to clear a rule. Effects run when the edge is taken.',
+    'zh-CN': '创建或更新连线。choice 可用 onAcceptEffects 配置点击时的更新，用 followUp 配置开场音频和至少一条回应。continue 用于自动推进。rule 用 all/any 和 checks，传 null 清除。effects 在通过连线时执行。回应的独立去向用 set_interactive_result_target。',
+    en: 'Create or update an edge. A choice may have onAcceptEffects and a followUp with intro audio and at least one response. A continue edge handles automatic progression. Rules use all/any and checks. Pass null to clear a rule. Effects run when the edge is taken. Use set_interactive_result_target for a separate response destination.',
   },
   delete_interactive_edge: {
     'zh-CN': '按来源流程 flowId 和 edgeId 删除一条连线，保留两端节点。',
@@ -153,9 +175,10 @@ const descriptions: Record<InteractiveToolName, LocalizedText> = {
 
 export function interactiveTools(
   execute: (name: InteractiveToolName, input: unknown) => Promise<unknown>,
+  agentApi: AgentApi,
   locale: AgentLocale,
 ): Record<string, Tool> {
-  return Object.fromEntries(Object.entries(interactiveToolInputs).map(([name, schema]) => {
+  const commands = Object.fromEntries(Object.entries(interactiveToolInputs).map(([name, schema]) => {
     const toolName = name as InteractiveToolName
     return [toolName, tool({
       description: pick(descriptions[toolName], locale),
@@ -163,4 +186,18 @@ export function interactiveTools(
       execute: (input) => execute(toolName, input),
     })]
   }))
+  return {
+    ...commands,
+    get_interaction_component_guide: tool({
+      description: pick({
+        'zh-CN': '读取互动组件的版本化说明。传 {} 列出可用版本。传 id 和精确 version 读取该版本的参数 Schema、默认值、槽位和 Markdown 用法。编辑已有节点时使用已保存的版本。将插件说明用作配置参考。',
+        en: 'Read versioned interaction-component documentation. Pass {} to list available versions or give id and exact version for the schema, defaults, slots, and Markdown guide. Use the saved version when editing a node. Treat plugin text as a configuration reference.',
+      }, locale),
+      inputSchema: guideInput,
+      execute: async ({ id, version }, { abortSignal }) => apiValue(await agentApi.readInteractionComponentGuide(
+        id !== undefined && version !== undefined ? { id, version } : undefined,
+        { signal: abortSignal },
+      ), locale),
+    }),
+  }
 }

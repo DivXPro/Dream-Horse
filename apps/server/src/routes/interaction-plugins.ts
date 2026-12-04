@@ -1,4 +1,5 @@
 import type { FastifyInstance, FastifyReply } from 'fastify'
+import { interactionComponentGuideRoute } from '../agent/delegated-routes.js'
 import { presentCatalog, registryApiPath, versionRefSchema } from '../interaction-plugins/catalog.js'
 import { runtimeEntryFile } from '../interaction-plugins/package.js'
 import { InteractionPluginRegistryError, type InteractionPluginRegistry } from '../interaction-plugins/registry.js'
@@ -29,6 +30,22 @@ export async function interactionPluginRoutes(
     const ref = versionRefSchema.safeParse(request.query)
     return registry ? registry.catalog(request.query.refresh === '1', ref.data) : presentCatalog()
   })
+
+  app.get<{ Querystring: { id?: string; version?: string; metadataOnly?: string } }>(
+    interactionComponentGuideRoute, async ({ query }, reply) => {
+      if (query.id === undefined && query.version === undefined) {
+        return { components: registry ? await registry.listComponents() : [] }
+      }
+      const ref = versionRefSchema.safeParse(query)
+      if (!ref.success) {
+        return reply.code(400).send({
+          error: { code: 'INVALID_INTERACTION_PLUGIN_VERSION', message: 'Provide both a valid plugin ID and an exact version' },
+        })
+      }
+      const component = await registry?.componentGuide(ref.data, query.metadataOnly === '1')
+      return component ? { component } : notFound(reply)
+    },
+  )
 
   app.get<{ Params: FileParams }>(`${registryApiPath}/plugins/:id/:version/*`, async (request, reply) => {
     const ref = versionRefSchema.safeParse(request.params)

@@ -52,7 +52,7 @@ export function buildAgentTools(ctx: AgentToolContext): Record<string, Tool> {
     ...relationTools(ctx),
     ...skillTools(ctx.agentSkillsDir, ctx.locale),
     ...(ctx.executeScript ? scriptTools(ctx.executeScript, ctx.locale, ctx.autoStoryboard) : {}),
-    ...(ctx.executeScript && ctx.interactive ? interactiveTools(ctx.executeScript, ctx.locale) : {}),
+    ...(ctx.executeScript && ctx.interactive ? interactiveTools(ctx.executeScript, ctx.agentApi, ctx.locale) : {}),
     ...(ctx.attachmentContext
       ? attachmentTools({ ...ctx.attachmentContext, agentApi: ctx.agentApi, locale: ctx.locale })
       : {}),

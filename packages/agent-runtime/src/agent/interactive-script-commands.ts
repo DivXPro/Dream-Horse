@@ -3,8 +3,9 @@ import {
   resolveInteractiveSceneRef,
 } from '@dreamloom/script-core'
 import type {
-  DramaSession, InteractiveCheck, InteractiveEdge, InteractiveEffect, InteractiveFlow,
-  InteractiveGraphNode, InteractiveNode, InteractiveNodePatch, InteractiveProject, NodeRef,
+  DramaSession, InteractiveChallenge, InteractiveCheck, InteractiveDrawChallenge, InteractiveEdge, InteractiveEffect,
+  InteractiveFlow, InteractiveFollowUp, InteractiveGraphNode, InteractiveNode, InteractiveNodePatch,
+  InteractivePluginRef, InteractiveProject, NodeRef,
 } from '@dreamloom/script-core'
 import { pick } from '../i18n/localized.js'
 import type { AgentLocale } from '../i18n/locale.js'
@@ -55,13 +56,17 @@ function nodeResult(flowId: string, { id, ...node }: InteractiveGraphNode) {
   return { flowId, nodeId: id, ...node }
 }
 
+function findVariable(ctx: Context, flow: InteractiveFlow, variableId: string) {
+  return flow.variables.find(({ id }) => id === variableId)
+    ?? ctx.project.variables.find(({ id }) => id === variableId)
+}
+
 function validateReferences(
   ctx: Context, flow: InteractiveFlow, references: readonly (InteractiveCheck | InteractiveEffect)[],
 ): void {
   for (const reference of references) {
     const { variableId, value } = reference
-    const variable = flow.variables.find(({ id }) => id === variableId)
-      ?? ctx.project.variables.find(({ id }) => id === variableId)
+    const variable = findVariable(ctx, flow, variableId)
     if (!variable) {
       throw new ScriptCommandError(pick({
         'zh-CN': `在流程「${flow.name}」中无法使用变量 ${variableId}。请使用该流程的变量或项目全局变量。`,
@@ -82,6 +87,63 @@ function validateReferences(
   }
 }
 
+function challengeEffects(challenge: InteractiveChallenge | null | undefined): InteractiveEffect[] {
+  if (!challenge) return []
+  if (challenge.kind === 'draw') return challenge.outcomes.flatMap(({ effects }) => effects ?? [])
+  return [...challenge.successEffects, ...(challenge.failureEffects ?? []), ...(challenge.lockedEffects ?? [])]
+}
+
+function validateResultEdges(
+  ctx: Context, flow: InteractiveFlow, source: NodeRef, edgeIds: readonly (string | undefined)[],
+) {
+  const seen = new Set<string>()
+  for (const edgeId of edgeIds) {
+    if (edgeId === undefined) continue
+    const edge = flow.edges.find(({ id }) => id === edgeId)
+    if (edge?.kind !== 'result' || !matchesNodeRef(edge.from, source) || seen.has(edgeId)) {
+      throw new ScriptCommandError(pick({
+        'zh-CN': `结果连线 ${edgeId} 不可用。用 set_interactive_result_target 设置独立去向。`,
+        en: `Result edge ${edgeId} is unavailable. Use set_interactive_result_target to set a separate destination.`,
+      }, ctx.locale))
+    }
+    seen.add(edgeId)
+  }
+}
+
+function audioRefs(followUp: InteractiveFollowUp | null | undefined) {
+  return followUp ? [followUp.introAudioRef, ...followUp.options.map(({ audioRef }) => audioRef)] : []
+}
+
+async function validateAssets(
+  ctx: Context, kind: 'video' | 'audio' | 'image', refs: readonly (string | undefined)[],
+  previous: readonly (string | undefined)[] = [],
+) {
+  const previousRefs = new Set(previous)
+  await Promise.all([...new Set(refs)].map(async (ref) => {
+    if (ref === undefined || previousRefs.has(ref)) return
+    const [asset] = await ctx.listAssets?.({ id: ref, limit: 1 }) ?? []
+    if (asset?.id === ref && asset.mimeType.startsWith(`${kind}/`)) return
+    const kindName = { video: '视频', audio: '音频', image: '图片' }[kind]
+    throw new ScriptCommandError(pick({
+      'zh-CN': `素材 ${ref} 不是当前项目可用的${kindName}。`,
+      en: `${ref} is not an available ${kind} asset in the current project.`,
+    }, ctx.locale))
+  }))
+}
+
+async function validateDrawLimit(ctx: Context, plugin: InteractivePluginRef, draw: InteractiveDrawChallenge) {
+  const release = await ctx.agentApi.readInteractionComponentGuide(plugin, { metadataOnly: true })
+  if (!release.ok && (release.status === 404 || release.status === 503)) return
+  const info = apiValue(release, ctx.locale)
+  const max = 'component' in info ? info.component.authoring?.maxDrawOutcomes : undefined
+  if (max !== undefined && draw.outcomes.length > max) {
+    throw new ScriptCommandError(pick({
+      'zh-CN': `组件 ${plugin.id}@${plugin.version} 最多支持 ${max} 张卡片。`,
+      en: `Component ${plugin.id}@${plugin.version} supports at most ${max} draw outcomes.`,
+    }, ctx.locale))
+  }
+}
+
 function requireUnusedVariable(ctx: Context, flowId: string | null, variableId: string): void {
   for (const flow of ctx.project.flows) {
     const inScope = flowId === null
@@ -90,9 +152,10 @@ function requireUnusedVariable(ctx: Context, flowId: string | null, variableId: 
     if (!inScope) continue
     const uses = (items: readonly { variableId: string }[] | undefined) =>
       items?.some((reference) => reference.variableId === variableId)
-    if (flow.nodes.some(({ effects, action }) => uses(effects) || uses(action?.rule?.checks) || uses(action?.effects)) ||
-        flow.edges.some(({ rule, effects, followUp }) => uses(rule?.checks) || uses(effects)
-          || followUp?.options.some((option) => uses(option.effects)))) {
+    if (flow.nodes.some(({ effects, action, challenge }) => uses(effects) || uses(action?.rule?.checks) || uses(action?.effects)
+          || uses(challengeEffects(challenge)) || (challenge?.kind === 'draw' && challenge.pity?.variableId === variableId)) ||
+        flow.edges.some(({ rule, effects, onAcceptEffects, followUp }) => uses(rule?.checks) || uses(effects)
+          || uses(onAcceptEffects) || followUp?.options.some((option) => uses(option.effects)))) {
       throw new ScriptCommandError(pick({
         'zh-CN': `流程「${flow.name}」仍引用变量 ${variableId}。请先调整相关条件和效果。`,
         en: `Variable ${variableId} is still referenced in flow "${flow.name}". Update its conditions and effects first.`,
@@ -105,17 +168,16 @@ async function prepareNodePatch(
   ctx: Context, flow: InteractiveFlow, node: InteractiveGraphNode,
   patch: NonNullable<InteractiveToolInput<'update_interactive_node'>['patch']>,
 ): Promise<InteractiveNodePatch> {
-  const { name, x, y, effects, media, ending, choiceWindow, borderColor, choiceStyle, prompt, interactionTemplate, interactionPlugin } = patch
-  validateReferences(ctx, flow, effects ?? [])
-  if (media?.assetId) {
-    const [asset] = await ctx.listAssets?.({ id: media.assetId, limit: 1 }) ?? []
-    if (asset?.id !== media.assetId || !asset.mimeType.startsWith('video/')) {
-      throw new ScriptCommandError(pick({
-        'zh-CN': `素材 ${media.assetId} 不是当前项目可用的视频。`,
-        en: `${media.assetId} is not an available video asset in the current project.`,
-      }, ctx.locale))
-    }
-  }
+  const {
+    name, x, y, effects, media, ending, choiceWindow, borderColor, choiceStyle, prompt,
+    interactionTemplate, interactionPlugin, action, challenge,
+  } = patch
+  const source = { flowId: flow.id, nodeId: node.id }
+  const outcomeEffects = challengeEffects(challenge)
+  validateReferences(ctx, flow, [
+    ...(effects ?? []), ...(action?.rule?.checks ?? []), ...(action?.effects ?? []), ...outcomeEffects,
+  ])
+  await validateAssets(ctx, 'video', [media?.assetId])
   const resultingMedia = media === undefined ? node.media : media
   const resultingEnding = ending === undefined ? node.ending : ending
   if (choiceWindow && (!resultingMedia || resultingEnding != null)) {
@@ -123,6 +185,36 @@ async function prepareNodePatch(
       'zh-CN': '只有非结局的视频节点可以设置片中选择时间窗。',
       en: 'A timed choice window requires a video node without an ending.',
     }, ctx.locale))
+  }
+  if ((challenge || action) && (!resultingMedia || resultingEnding != null)) {
+    throw new ScriptCommandError(pick({
+      'zh-CN': '挑战或互动动作需要设置在非结局的视频节点上。',
+      en: 'A challenge or interaction action requires a video node without an ending.',
+    }, ctx.locale))
+  }
+  if (challenge?.kind === 'draw') {
+    const { pity, outcomes, allowIncomplete, incompleteResultEdgeId } = challenge
+    if (pity) {
+      const variable = findVariable(ctx, flow, pity.variableId)
+      if (variable?.type !== 'integer' || variable.initial < 0 || outcomeEffects.some(({ variableId }) => variableId === pity.variableId)) {
+        throw new ScriptCommandError(pick({
+          'zh-CN': `保底计数 ${pity.variableId} 需要使用初值非负、由播放器维护的整数变量。`,
+          en: `The pity counter ${pity.variableId} needs a player-managed integer variable with a nonnegative initial value.`,
+        }, ctx.locale))
+      }
+    }
+    validateResultEdges(ctx, flow, source, [
+      ...outcomes.map(({ resultEdgeId }) => resultEdgeId), allowIncomplete ? incompleteResultEdgeId : undefined,
+    ])
+    await validateAssets(ctx, 'image', outcomes.map(({ imageRef }) => imageRef),
+      node.challenge?.kind === 'draw' ? node.challenge.outcomes.map(({ imageRef }) => imageRef) : [])
+  } else if (challenge?.kind === 'unlock') {
+    validateResultEdges(ctx, flow, source, [challenge.successResultEdgeId, challenge.lockedResultEdgeId])
+  }
+  const nextPlugin = interactionPlugin === undefined ? node.interactionPlugin : interactionPlugin
+  const nextChallenge = challenge === undefined ? node.challenge : challenge
+  if ((challenge !== undefined || interactionPlugin !== undefined) && nextPlugin && nextChallenge?.kind === 'draw') {
+    await validateDrawLimit(ctx, nextPlugin, nextChallenge)
   }
   return {
     ...(name !== undefined && { name }),
@@ -136,6 +228,8 @@ async function prepareNodePatch(
     ...(prompt !== undefined && { prompt: prompt ?? undefined }),
     ...(interactionTemplate !== undefined && { interactionTemplate: interactionTemplate ?? undefined }),
     ...(interactionPlugin !== undefined && { interactionPlugin: interactionPlugin ?? undefined }),
+    ...(action !== undefined && { action: action ?? undefined }),
+    ...(challenge !== undefined && { challenge: challenge ?? undefined }),
     ...(choiceWindow !== undefined || media === null || typeof ending === 'string'
       ? { choiceWindow: choiceWindow ?? undefined }
       : {}),
@@ -256,7 +350,14 @@ const commands: { [Name in InteractiveToolName]: (ctx: Context, input: Interacti
     return { entry: ref, name: node.name, updated: true }
   },
 
-  upsert_interactive_edge: (ctx, { from, edgeId, rule, followUp, ...fields }) => {
+  set_interactive_result_target: (ctx, { ref, result, target }) => {
+    const { node } = requireNode(ctx, ref)
+    if (target) requireNode(ctx, target)
+    const edgeId = ctx.session.setInteractiveResultTarget(ref, result, target ?? undefined)
+    return { ref, result, target, edgeId: edgeId ?? null, name: node.name, updated: true }
+  },
+
+  upsert_interactive_edge: async (ctx, { from, edgeId, rule, followUp, ...fields }) => {
     const { flow } = requireNode(ctx, from)
     const previous = edgeId === undefined ? undefined : requireEdge(ctx, flow, edgeId)
     if (previous && !matchesNodeRef(previous.from, from)) {
@@ -267,8 +368,13 @@ const commands: { [Name in InteractiveToolName]: (ctx: Context, input: Interacti
     }
     if (fields.to) requireNode(ctx, fields.to)
     validateReferences(ctx, flow, [
-      ...(rule?.checks ?? []), ...(fields.effects ?? []), ...(followUp?.options.flatMap(({ effects }) => effects ?? []) ?? []),
+      ...(rule?.checks ?? []), ...(fields.effects ?? []), ...(fields.onAcceptEffects ?? []),
+      ...(followUp?.options.flatMap(({ effects }) => effects ?? []) ?? []),
     ])
+    if (followUp) {
+      validateResultEdges(ctx, flow, from, followUp.options.map(({ resultEdgeId }) => resultEdgeId))
+      await validateAssets(ctx, 'audio', audioRefs(followUp), audioRefs(previous?.followUp))
+    }
     const changes = {
       ...fields,
       ...(rule !== undefined && { rule: rule ?? undefined }),
