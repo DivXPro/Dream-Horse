@@ -1,4 +1,5 @@
 import type { FilmInteractionTemplate, FilmPluginValue, NodeRef } from '@dreamloom/wrangler'
+import { compileSchema, draft2020, type JsonError, type JsonSchema, type SchemaNode } from 'json-schema-library'
 
 export type InteractionParameterValue = string | boolean | number
 
@@ -12,7 +13,7 @@ type ParameterAnnotations<Value extends InteractionParameterValue> = {
 }
 
 export type InteractionParameterScalarSchema = (
-  | ({ readonly type: 'string'; readonly minLength?: number; readonly maxLength?: number }
+  | ({ readonly type: 'string'; readonly minLength?: number; readonly maxLength?: number; readonly pattern?: string }
     & ParameterAnnotations<string>)
   | ({ readonly type: 'number' | 'integer'; readonly minimum?: number; readonly maximum?: number }
     & ParameterAnnotations<number>)
@@ -76,6 +77,7 @@ export type InteractionConfigIssue = { readonly path: string; readonly message: 
 
 const schemaDialect = 'https://json-schema.org/draft/2020-12/schema'
 const templates: readonly FilmInteractionTemplate[] = ['choice', 'choice-with-follow-up', 'action', 'unlock', 'draw']
+const validators = new WeakMap<InteractionParameterSchema, SchemaNode>()
 
 function pointerSegment(key: string): string {
   return `/${key.replaceAll('~', '~0').replaceAll('/', '~1')}`
@@ -163,6 +165,7 @@ function parseSchema(input: unknown, path: string, root = false): InteractionPar
       }
     }
     for (const [key, child] of Object.entries(properties)) {
+      if (key === '__proto__') invalid(`${path}/properties${pointerSegment(key)}`, 'Unsupported property name')
       parseSchema(child, `${path}/properties${pointerSegment(key)}`)
     }
     return schema as InteractionParameterObjectSchema
@@ -170,8 +173,16 @@ function parseSchema(input: unknown, path: string, root = false): InteractionPar
 
   const keys = ['type', 'enum', 'default']
   if (type === 'string') {
-    objectAt(schema, path, [...keys, 'minLength', 'maxLength'])
+    objectAt(schema, path, [...keys, 'minLength', 'maxLength', 'pattern'])
     checkBounds(schema, path, 'minLength', 'maxLength', (value) => Number.isInteger(value) && value >= 0)
+    if (schema.pattern !== undefined) {
+      if (typeof schema.pattern !== 'string') invalid(`${path}/pattern`, 'Expected a string pattern')
+      try {
+        new RegExp(schema.pattern, 'u')
+      } catch {
+        invalid(`${path}/pattern`, 'Invalid string pattern')
+      }
+    }
   } else if (type === 'number' || type === 'integer') {
     objectAt(schema, path, [...keys, 'minimum', 'maximum'])
     checkBounds(schema, path, 'minimum', 'maximum', Number.isFinite)
@@ -190,60 +201,112 @@ function parseSchema(input: unknown, path: string, root = false): InteractionPar
   return schema as InteractionParameterScalarSchema
 }
 
-function scalarIssue(schema: InteractionParameterScalarSchema, value: unknown): string | undefined {
-  if (!matchesType(schema.type, value)) return `Expected ${schema.type === 'integer' ? 'an integer' : `a ${schema.type}`}.`
-  if (schema.type === 'string' && typeof value === 'string') {
-    const length = [...value].length
-    if (schema.minLength !== undefined && length < schema.minLength) return `Minimum length is ${schema.minLength}.`
-    if (schema.maxLength !== undefined && length > schema.maxLength) return `Maximum length is ${schema.maxLength}.`
+function parameterValidator(schema: InteractionParameterSchema): SchemaNode {
+  const cached = validators.get(schema)
+  if (cached) return cached
+  const validator = compileSchema(schema as JsonSchema, {
+    drafts: [draft2020],
+    formatAssertion: false,
+    throwOnInvalidSchema: true,
+  })
+  validators.set(schema, validator)
+  return validator
+}
+
+export function parseInteractionParameterSchema(input: unknown): InteractionParameterObjectSchema {
+  const schema = parseSchema(input, '/paramsSchema', true) as InteractionParameterObjectSchema
+  return freezeJson(schema)
+}
+
+function findNonFiniteNumber(value: unknown, path: string): string | undefined {
+  if (typeof value === 'number') return Number.isFinite(value) ? undefined : path
+  if (Array.isArray(value)) {
+    for (const [index, child] of value.entries()) {
+      const issue = findNonFiniteNumber(child, path + pointerSegment(String(index)))
+      if (issue !== undefined) return issue
+    }
+    return undefined
   }
-  if ((schema.type === 'number' || schema.type === 'integer') && typeof value === 'number') {
-    if (schema.minimum !== undefined && value < schema.minimum) return `Minimum is ${schema.minimum}.`
-    if (schema.maximum !== undefined && value > schema.maximum) return `Maximum is ${schema.maximum}.`
+  if (!isJsonObject(value)) return undefined
+  for (const [key, child] of Object.entries(value)) {
+    const issue = findNonFiniteNumber(child, path + pointerSegment(key))
+    if (issue !== undefined) return issue
   }
-  const options: readonly InteractionParameterValue[] | undefined = schema.enum
-  if (options && !options.includes(value)) return 'Choose an allowed value.'
   return undefined
 }
 
-function collectIssues(schema: InteractionParameterSchema, value: unknown, path: string, issues: InteractionConfigIssue[]) {
-  if (schema.type !== 'object') {
-    const message = scalarIssue(schema, value)
-    if (message) issues.push({ path, message })
+function acceptsValue(schema: InteractionParameterSchema, value: unknown): boolean {
+  return value !== undefined
+    && findNonFiniteNumber(value, '') === undefined
+    && parameterValidator(schema).validate(value).valid
+}
+
+function interactionPointer(pointer: string): string {
+  return pointer === '#' ? '' : pointer.startsWith('#') ? pointer.slice(1) : pointer
+}
+
+function errorPointer(error: JsonError): string {
+  const pointer = interactionPointer(error.data.pointer)
+  const missingProperty = (error.data as { readonly key?: unknown }).key
+  return error.code === 'required-property-error' && typeof missingProperty === 'string'
+    ? pointer + pointerSegment(missingProperty)
+    : pointer
+}
+
+function errorMessage(error: JsonError): string {
+  return error.message.replace(/ (?:in|at) `#[^`]*`/g, '')
+}
+
+function collectNonPlainObjects(
+  schema: InteractionParameterObjectSchema, value: unknown, path: string, issues: Map<string, string>,
+) {
+  if (value === undefined) {
+    issues.set(path, 'Expected an object.')
     return
   }
+  if (value === null || typeof value !== 'object' || Array.isArray(value)) return
   if (!isJsonObject(value)) {
-    issues.push({ path, message: 'Expected an object.' })
+    issues.set(path, 'Expected an object.')
     return
-  }
-  for (const key of schema.required ?? []) {
-    if (!Object.hasOwn(value, key)) issues.push({ path: path + pointerSegment(key), message: 'Required field.' })
   }
   for (const [key, child] of Object.entries(value)) {
-    const childPath = path + pointerSegment(key)
     const property = ownField(schema.properties, key)
-    if (property) collectIssues(property, child, childPath, issues)
-    else issues.push({ path: childPath, message: 'Unknown field.' })
+    if (property?.type === 'object') {
+      collectNonPlainObjects(property, child, path + pointerSegment(key), issues)
+    }
   }
+}
+
+export function validateInteractionParameters(
+  schema: InteractionParameterObjectSchema, value: unknown,
+): readonly InteractionConfigIssue[] {
+  const issues = new Map<string, string>()
+  collectNonPlainObjects(schema, value, '', issues)
+  const nonFinitePath = findNonFiniteNumber(value, '')
+  if (nonFinitePath !== undefined && !issues.has(nonFinitePath)) {
+    issues.set(nonFinitePath, 'Expected a finite number.')
+  }
+  const result = parameterValidator(schema).validate(value)
+  if (!result.valid) {
+    for (const error of result.errors) {
+      const path = errorPointer(error)
+      if (!issues.has(path)) issues.set(path, errorMessage(error))
+    }
+  }
+  return Array.from(issues, ([path, message]) => ({ path, message }))
 }
 
 export function validateInteractionConfig(
   definition: InteractionComponentDefinition, value: unknown,
 ): readonly InteractionConfigIssue[] {
-  const issues: InteractionConfigIssue[] = []
-  collectIssues(definition.authoring.paramsSchema, value, '', issues)
-  return issues
-}
-
-function acceptsValue(schema: InteractionParameterSchema, value: unknown): boolean {
-  const issues: InteractionConfigIssue[] = []
-  collectIssues(schema, value, '', issues)
-  return issues.length === 0
+  return validateInteractionParameters(definition.authoring.paramsSchema, value)
 }
 
 function migrateValue(schema: InteractionParameterSchema, previous: unknown, fallback: DefaultValue | undefined):
   FilmPluginValue | undefined {
-  if (schema.type !== 'object') return acceptsValue(schema, previous) ? previous as InteractionParameterValue : fallback
+  if (schema.type !== 'object') {
+    return acceptsValue(schema, previous) ? previous as InteractionParameterValue : fallback
+  }
   const previousObject = isJsonObject(previous) ? previous : undefined
   const defaults = typeof fallback === 'object' ? fallback : undefined
   if (!previousObject && !defaults) return undefined
@@ -394,11 +457,10 @@ export function parseInteractionAuthoring(input: unknown, resolveUrl: (address: 
     || !supported.every((value): value is FilmInteractionTemplate => templates.some((template) => value === template))) {
     invalid('/templates', 'Expected distinct supported templates')
   }
-  const paramsSchema = parseSchema(authoring.paramsSchema, '/paramsSchema', true) as InteractionParameterObjectSchema
+  const paramsSchema = parseInteractionParameterSchema(authoring.paramsSchema)
   const uiSchema = parseUiSchema(authoring.uiSchema, paramsSchema)
-  const issues: InteractionConfigIssue[] = []
-  collectIssues(paramsSchema, authoring.defaultConfig, '/defaultConfig', issues)
-  if (issues[0]) invalid(issues[0].path, issues[0].message)
+  const [issue] = validateInteractionParameters(paramsSchema, authoring.defaultConfig)
+  if (issue) invalid(`/defaultConfig${issue.path}`, issue.message)
   return freezeJson({
     schemaVersion: 1,
     name: textAt(authoring.name, '/name'),

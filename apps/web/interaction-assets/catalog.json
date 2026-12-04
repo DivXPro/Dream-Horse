@@ -58,6 +58,85 @@
           }
         }
       }
+    },
+    {
+      "id": "card-box",
+      "version": "1.0.0",
+      "moduleUrl": "./card-box/1.0.0/card-box.mjs",
+      "requires": ["three"],
+      "authoring": {
+        "schemaVersion": 1,
+        "name": "鎏金花匣",
+        "templates": ["choice-with-follow-up"],
+        "paramsSchema": {
+          "type": "object",
+          "properties": {
+            "title": { "type": "string", "minLength": 1, "maxLength": 24, "pattern": "\\S" },
+            "drawMode": { "type": "string", "enum": ["固定牌", "随机牌"] },
+            "fixedCard": { "type": "string", "enum": ["太阳", "月亮", "星星", "高塔", "命运之轮", "世界"] },
+            "sunName": { "type": "string", "maxLength": 12 },
+            "sunImage": { "type": "string", "maxLength": 500 },
+            "moonName": { "type": "string", "maxLength": 12 },
+            "moonImage": { "type": "string", "maxLength": 500 },
+            "starName": { "type": "string", "maxLength": 12 },
+            "starImage": { "type": "string", "maxLength": 500 },
+            "towerName": { "type": "string", "maxLength": 12 },
+            "towerImage": { "type": "string", "maxLength": 500 },
+            "wheelName": { "type": "string", "maxLength": 12 },
+            "wheelImage": { "type": "string", "maxLength": 500 },
+            "worldName": { "type": "string", "maxLength": 12 },
+            "worldImage": { "type": "string", "maxLength": 500 }
+          },
+          "required": ["title"],
+          "additionalProperties": false
+        },
+        "uiSchema": {
+          "groups": [
+            { "id": "draw", "label": "卡匣设置" },
+            { "id": "sun", "label": "太阳 · 第 1 张" },
+            { "id": "moon", "label": "月亮 · 第 2 张" },
+            { "id": "star", "label": "星星 · 第 3 张" },
+            { "id": "tower", "label": "高塔 · 第 4 张" },
+            { "id": "wheel", "label": "命运之轮 · 第 5 张" },
+            { "id": "world", "label": "世界 · 第 6 张" }
+          ],
+          "fields": {
+            "/title": { "label": "卡匣名称", "widget": "text", "group": "draw" },
+            "/drawMode": {
+              "label": "抽牌方式",
+              "widget": "select",
+              "group": "draw",
+              "help": "固定牌始终翻出指定牌面。随机牌每次从可用牌面中等概率抽取。"
+            },
+            "/fixedCard": {
+              "label": "固定牌面",
+              "widget": "select",
+              "group": "draw",
+              "help": "按默认牌名选择牌位。留空时使用第一张可用牌。",
+              "visibleWhen": { "field": "/drawMode", "equals": "固定牌" }
+            },
+            "/sunName": { "label": "名称", "group": "sun" },
+            "/sunImage": { "label": "图片地址", "group": "sun", "help": "可填图片直链或站内路径，留空使用内置牌图。" },
+            "/moonName": { "label": "名称", "group": "moon" },
+            "/moonImage": { "label": "图片地址", "group": "moon" },
+            "/starName": { "label": "名称", "group": "star" },
+            "/starImage": { "label": "图片地址", "group": "star" },
+            "/towerName": { "label": "名称", "group": "tower" },
+            "/towerImage": { "label": "图片地址", "group": "tower" },
+            "/wheelName": { "label": "名称", "group": "wheel" },
+            "/wheelImage": { "label": "图片地址", "group": "wheel" },
+            "/worldName": { "label": "名称", "group": "world" },
+            "/worldImage": { "label": "图片地址", "group": "world" }
+          }
+        },
+        "defaultConfig": { "title": "鎏金花匣", "drawMode": "随机牌", "fixedCard": "太阳" },
+        "choiceSlots": [{ "id": "open", "label": "打开卡匣", "followUp": "required" }],
+        "preview": {
+          "manifestUrl": "./samples/card-box.json",
+          "startAt": { "flowId": "reading", "nodeId": "draw" },
+          "media": { "reading-clip": "./samples/card-box.webm" }
+        }
+      }
     }
   ]
 }

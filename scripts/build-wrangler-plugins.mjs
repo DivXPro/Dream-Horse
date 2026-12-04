@@ -8,5 +8,6 @@ execFileSync(windows ? 'corepack.cmd' : 'corepack', [
   '--filter', '@dreamloom/wrangler-plugin-runtimes',
   '--filter', '@dreamloom/wrangler-plugin-incoming-call',
   '--filter', '@dreamloom/wrangler-plugin-incoming-call-3d',
+  '--filter', '@dreamloom/wrangler-plugin-card-box',
   'build',
 ], { cwd: root, stdio: 'inherit', shell: windows })

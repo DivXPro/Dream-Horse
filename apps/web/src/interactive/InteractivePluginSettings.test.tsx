@@ -9,9 +9,58 @@ const choices = [
   { id: 'decline-call', label: '挂断来电' },
 ]
 
-afterEach(() => vi.unstubAllGlobals())
+afterEach(() => {
+  vi.unstubAllEnvs()
+  vi.unstubAllGlobals()
+})
 
 describe('InteractivePluginSettings', () => {
+  it('edits a plugin declared only in a remote catalog at runtime', async () => {
+    vi.stubEnv('VITE_WRANGLER_PLUGIN_ORIGIN', 'https://plugins.example')
+    const runtimeRef = { id: 'runtime-riddle', version: '2.3.0' }
+    const fetch = vi.fn().mockResolvedValue(Response.json({
+      schemaVersion: 1,
+      plugins: [{
+        ...runtimeRef,
+        moduleUrl: './riddle.mjs',
+        authoring: {
+          schemaVersion: 1,
+          name: '远程谜题',
+          templates: ['unlock'],
+          paramsSchema: {
+            type: 'object',
+            properties: { clue: { type: 'string', pattern: '\\S' } },
+            required: ['clue'],
+            additionalProperties: false,
+          },
+          uiSchema: { fields: { '/clue': { label: '谜题线索' } } },
+          defaultConfig: { clue: '第一条线索' },
+          preview: { manifestUrl: './preview.json', startAt: { flowId: 'demo', nodeId: 'unlock' }, media: {} },
+        },
+      }],
+    }))
+    vi.stubGlobal('fetch', fetch)
+    const user = userEvent.setup()
+    const onChange = vi.fn()
+    render(<InteractivePluginSettings template="unlock" choices={[]} value={undefined} onChange={onChange} />)
+
+    const picker = await screen.findByRole('combobox', { name: '选择呈现组件' })
+    fireEvent.keyDown(picker, { key: 'ArrowDown' })
+    await user.click(await screen.findByRole('option', { name: '远程谜题 · 2.3.0' }))
+    const clue = screen.getByRole('textbox', { name: '谜题线索' })
+    const save = screen.getByRole('button', { name: '保存组件' })
+    expect(clue).toHaveValue('第一条线索')
+
+    fireEvent.change(clue, { target: { value: '   ' } })
+    expect(clue).toHaveAttribute('aria-invalid', 'true')
+    expect(save).toBeDisabled()
+    fireEvent.change(clue, { target: { value: '第二条线索' } })
+    await user.click(save)
+
+    expect(onChange).toHaveBeenCalledExactlyOnceWith({ ...runtimeRef, config: { clue: '第二条线索' } })
+    expect(fetch).toHaveBeenCalledExactlyOnceWith('https://plugins.example/catalog.json', expect.any(Object))
+  })
+
   it('selects a catalog version, edits its schema fields and saves distinct matching choice slots', async () => {
     const fetch = vi.fn().mockResolvedValue(Response.json(catalogData))
     vi.stubGlobal('fetch', fetch)

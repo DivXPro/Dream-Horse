@@ -237,6 +237,24 @@ describe('interaction workshop catalog', () => {
     await expect(catalog.listComponents()).resolves.toHaveLength(1)
   })
 
+  it('resolves a pinned module independently of malformed authoring metadata', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(Response.json({
+      ...manifest,
+      plugins: [{
+        ...authoredEntry,
+        authoring: {
+          ...authoring,
+          paramsSchema: { ...authoring.paramsSchema, properties: { caller: { type: 'array' } } },
+        },
+      }],
+    })))
+    const catalog = createHttpPluginCatalog({ window, url: '/plugins/catalog.json' })
+
+    await expect(catalog.resolve(authoredRef, new AbortController().signal))
+      .resolves.toHaveProperty('moduleUrl.pathname', '/plugins/incoming-call/1.1.0/plugin.mjs')
+    await expect(catalog.listComponents()).rejects.toThrow(/paramsSchema/)
+  })
+
   it('rejects ambiguous authoring for the same published version', async () => {
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue(Response.json({
       ...manifest, plugins: [authoredEntry, { ...authoredRef, moduleUrl: './other.mjs' }],
