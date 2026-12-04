@@ -25,7 +25,7 @@
       "authoring": {
         "schemaVersion": 1,
         "name": "3D 来电",
-        "thumbnailUrl": "/interaction-thumbnails/incoming-call-3d.webp",
+        "thumbnailUrl": "./samples/interaction-thumbnails/incoming-call-3d.webp",
         "templates": ["choice-with-follow-up"],
         "paramsSchema": {
           "type": "object",

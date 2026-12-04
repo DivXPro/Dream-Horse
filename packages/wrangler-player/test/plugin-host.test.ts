@@ -324,6 +324,38 @@ describe('createPluginHost', () => {
     expect(resolveRuntime).toHaveBeenCalledTimes(3)
   })
 
+  it('keeps each plugin visit on its own pinned runtime version', async () => {
+    const { plugin, mount } = renderer()
+    const newerRuntimeUrl = new URL('https://film.example/gsap-3.16.0.mjs')
+    const newerGsap = { ...gsap }
+    const resolveRuntime = vi.fn(async () => ({ version: '3.15.1', moduleUrl: runtimeUrl }))
+    const { host, prepare } = harness({
+      resolveRuntime,
+      async resolve({ version }) {
+        return version === '1.0.0' ? { moduleUrl: pluginUrl, requires: ['gsap'] } : {
+          moduleUrl: pluginUrl, requires: ['gsap'],
+          runtimeModules: { gsap: { version: '3.16.0', moduleUrl: newerRuntimeUrl } },
+        }
+      },
+    }, async (href) => {
+      if (href === runtimeUrl.href) return { version: '3.15.1', default: gsap }
+      if (href === newerRuntimeUrl.href) return { version: '3.16.0', default: newerGsap }
+      return { default: plugin }
+    })
+
+    prepare({ ...ref, version: '1.1.0' })
+    await flush()
+    expect(host.update(visible)).toBe(true)
+    expect(mount.mock.lastCall?.[0].runtimes.gsap).toBe(newerGsap)
+
+    prepare()
+    await flush()
+    expect(host.update(visible)).toBe(true)
+    expect(mount.mock.lastCall?.[0].runtimes.gsap).toBe(gsap)
+    expect(resolveRuntime).toHaveBeenCalledTimes(1)
+    host.dispose()
+  })
+
   it.each([
     { code: 'runtime-unavailable', entry: undefined, load: async () => ({}) },
     { code: 'runtime-unavailable', entry: runtimeUrl, load: async () => ({ default: gsap, version: 'wrong' }) },

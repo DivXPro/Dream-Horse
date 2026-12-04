@@ -133,10 +133,12 @@ export function createPluginHost({
     })
   }
 
-  async function loadRuntime<Id extends PluginRuntimeId>(id: Id, signal: AbortSignal): Promise<PluginRuntimeMap[Id]> {
+  async function loadRuntime<Id extends PluginRuntimeId>(
+    id: Id, signal: AbortSignal, pinned: PluginResolution['runtimeModules'],
+  ): Promise<PluginRuntimeMap[Id]> {
     try {
       if (!Object.hasOwn(runtimeExport, id)) throw new PluginLoadError('runtime-unavailable')
-      const runtime = await catalog.resolveRuntime?.(id, signal)
+      const runtime = pinned ? pinned[id] : await catalog.resolveRuntime?.(id, signal)
       signal.throwIfAborted()
       if (!runtime || typeof runtime.version !== 'string' || !runtime.version.trim()) {
         throw new PluginLoadError('runtime-unavailable')
@@ -168,7 +170,8 @@ export function createPluginHost({
       if (!resolution) throw new PluginLoadError('not-found')
       const [module, runtimeEntries] = await Promise.all([
         importPlugin(resolution, visit.ref, signal),
-        Promise.all([...new Set(resolution.requires)].map(async (id) => [id, await loadRuntime(id, signal)] as const)),
+        Promise.all([...new Set(resolution.requires)].map(async (id) =>
+          [id, await loadRuntime(id, signal, resolution.runtimeModules)] as const)),
       ])
       if (current !== visit || signal.aborted) return
       ready = parseConfig(isObject(module) ? module.default : undefined, visit, Object.fromEntries(runtimeEntries))
@@ -229,9 +232,7 @@ export function createPluginHost({
       } catch (error) {
         setIssue(visit, error instanceof PluginLoadError ? error.code : 'invalid-config')
       }
-    } else {
-      void load(visit)
-    }
+    } else return load(visit)
   }
 
   function mount(visit: Visit, ready: Ready) {

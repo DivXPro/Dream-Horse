@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { ArrowLeft, ArrowRight, Code, FilmStrip, PuzzlePiece } from '@phosphor-icons/react'
+import { ArrowClockwise, ArrowLeft, ArrowRight, Code, FilmStrip, PuzzlePiece } from '@phosphor-icons/react'
 import type { FilmPluginRef, FilmPluginValue } from '@dreamloom/wrangler'
 import { validateInteractionConfig, type InteractionComponentDefinition } from '@dreamloom/wrangler-player'
 import { Button } from '@/components/ui/button'
@@ -96,7 +96,7 @@ export function InteractionWorkshopView({ component, onOpen, onBack }: {
   onBack: () => void
 }) {
   const labels = useInteractionWorkshopLabels()
-  const { catalog, request, retry } = useInteractionComponents()
+  const { catalog, request, retry, refreshing, syncFailed } = useInteractionComponents()
 
   const definition = request.status === 'ready' && component
     ? request.components.find(({ id, version }) => id === component.id && version === component.version)
@@ -109,7 +109,17 @@ export function InteractionWorkshopView({ component, onOpen, onBack }: {
           <ComponentDetails key={`${definition.id}@${definition.version}`} definition={definition} onBack={onBack} {...catalog} />
         ) : (
           <>
-            <h1 className="text-2xl font-semibold tracking-tight">{labels.title}</h1>
+            <header className="flex flex-wrap items-center justify-between gap-2">
+              <h1 className="text-2xl font-semibold tracking-tight">{labels.title}</h1>
+              {!component && request.status === 'ready' && (
+                <Button variant="outline" size="sm" disabled={refreshing} onClick={retry}>
+                  <ArrowClockwise aria-hidden />{refreshing ? labels.refreshing : labels.refresh}
+                </Button>
+              )}
+            </header>
+            {syncFailed && request.status === 'ready' && (
+              <p role="status" className="text-sm text-muted-foreground">{labels.refreshFailed}</p>
+            )}
             {request.status === 'loading' ? (
               <p role="status" className="text-sm text-muted-foreground">{labels.loading}</p>
             ) : request.status === 'failed' ? (

@@ -28,7 +28,7 @@ type PreviewReport = {
   fault?: string | undefined
 }
 
-type PreviewProps = ReturnType<typeof createInteractionCatalog> & {
+type PreviewProps = Omit<ReturnType<typeof createInteractionCatalog>, 'list'> & {
   definition: InteractionComponentDefinition
   config: Record<string, FilmPluginValue>
 }
@@ -143,7 +143,7 @@ function PreviewLog({ report }: { report: PreviewReport }) {
   )
 }
 
-export function InteractionWorkshopPreview({ definition, config, pluginCatalog, trustedPluginOrigins }: PreviewProps) {
+export function InteractionWorkshopPreview({ definition, config, pluginCatalog, install }: PreviewProps) {
   const labels = useInteractionWorkshopLabels()
   const stage = useRef<HTMLDivElement>(null)
   const [attempt, setAttempt] = useState(0)
@@ -157,6 +157,7 @@ export function InteractionWorkshopPreview({ definition, config, pluginCatalog, 
     const { signal } = abort
     let dispose: (() => void) | undefined
     async function start(container: HTMLDivElement) {
+      await install(definition, signal)
       const { manifestUrl, startAt, media } = definition.authoring.preview
       const response = await window.fetch(manifestUrl, { signal, redirect: 'error' })
       if (!response.ok) throw new Error('Sample manifest is unavailable.')
@@ -170,7 +171,7 @@ export function InteractionWorkshopPreview({ definition, config, pluginCatalog, 
       }
       entry.interactionPlugin = { ...ref, config }
       const player = createFilmPlayerView({
-        container, manifest, startAt, pluginCatalog, trustedPluginOrigins,
+        container, manifest, startAt, pluginCatalog, waitForPluginBeforeMedia: true,
         resolveMedia: (ref) => {
           const url = Object.hasOwn(media, ref) && media[ref]
           if (!url) throw new Error(`Missing sample media: ${ref}`)
@@ -199,7 +200,7 @@ export function InteractionWorkshopPreview({ definition, config, pluginCatalog, 
       abort.abort()
       dispose?.()
     }
-  }, [attempt, config, definition, labels, pluginCatalog, trustedPluginOrigins])
+  }, [attempt, config, definition, install, labels, pluginCatalog])
 
   return (
     <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_17rem]">

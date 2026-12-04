@@ -108,7 +108,6 @@ describe('InteractivePlayStage', () => {
   })
 
   it('exposes a missing catalog entry and keeps the timed choice playable', async () => {
-    vi.stubEnv('VITE_WRANGLER_PLUGIN_ORIGIN', 'https://plugins.example')
     const fetch = vi.fn().mockResolvedValue(Response.json({ schemaVersion: 1, plugins: [] }))
     vi.stubGlobal('fetch', fetch)
     const film = structuredClone(manifest)
@@ -121,7 +120,10 @@ describe('InteractivePlayStage', () => {
     await waitFor(() => expect(video).toHaveAttribute('src', '/assets/warehouse'))
     const sidebar = within(screen.getByRole('region', { name: 'Play' }))
     await waitFor(() => expect(sidebar.getByRole('alert')).toHaveTextContent('插件目录中没有此版本'))
-    expect(fetch).toHaveBeenCalledWith('https://plugins.example/catalog.json', expect.anything())
+    expect(fetch).toHaveBeenCalledExactlyOnceWith(
+      expect.stringContaining('/api/interaction-plugins/catalog.json?id=incoming-call&version=1.0.0'),
+      expect.anything(),
+    )
 
     fireEvent.loadedMetadata(video)
     video.currentTime = 1

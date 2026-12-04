@@ -4,8 +4,8 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "node ../../scripts/build-wrangler-plugins.mjs && vite",
-    "build": "node ../../scripts/build-wrangler-plugins.mjs && vite build",
+    "dev": "vite",
+    "build": "vite build",
     "test": "vitest run",
     "lint": "tsc --noEmit"
   },

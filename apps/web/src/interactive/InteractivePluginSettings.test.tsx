@@ -11,7 +11,6 @@ const choices = [
 ]
 
 afterEach(() => {
-  vi.unstubAllEnvs()
   vi.unstubAllGlobals()
 })
 
@@ -40,7 +39,6 @@ describe('InteractivePluginSettings', () => {
   })
 
   it('edits a plugin declared only in a remote catalog at runtime', async () => {
-    vi.stubEnv('VITE_WRANGLER_PLUGIN_ORIGIN', 'https://plugins.example')
     const runtimeRef = { id: 'runtime-riddle', version: '2.3.0' }
     const fetch = vi.fn().mockResolvedValue(Response.json({
       schemaVersion: 1,
@@ -82,7 +80,7 @@ describe('InteractivePluginSettings', () => {
     await user.click(save)
 
     expect(onChange).toHaveBeenCalledExactlyOnceWith({ ...runtimeRef, config: { clue: '第二条线索' } })
-    expect(fetch).toHaveBeenCalledExactlyOnceWith('https://plugins.example/catalog.json', expect.any(Object))
+    expect(fetch).toHaveBeenCalledExactlyOnceWith(expect.stringContaining('/api/interaction-plugins/catalog.json'), expect.any(Object))
   })
 
   it('selects a catalog version, edits its schema fields and saves distinct matching choice slots', async () => {

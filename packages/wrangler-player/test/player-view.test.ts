@@ -2,6 +2,7 @@ import type { FilmFollowUp, FilmManifestV1, FilmManifestV2 } from '@dreamloom/wr
 import type { InteractionRendererHandle } from '@dreamloom/wrangler-plugin-sdk'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createFilmPlayerView, type FilmPlayerView } from '../src/index.js'
+import type { PluginCatalog } from '../src/plugin-catalog.js'
 
 const intro = { flowId: 'main', nodeId: 'intro' }
 const exit = { flowId: 'main', nodeId: 'exit' }
@@ -120,6 +121,30 @@ const dialogue: FilmFollowUp = {
 }
 
 describe('createFilmPlayerView', () => {
+  it.each(['catalog completion', 'wait limit'] as const)('can defer opening time-zero interactions until %s', async (condition) => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    const film = structuredClone(manifest)
+    const node = film.flows[0]!.nodes[0]!
+    node.choiceWindow = { openAtMs: 0 }
+    node.interactionPlugin = { id: 'external', version: '1.0.0', config: {} }
+    let complete!: (value: undefined) => void
+    const resolution = new Promise<undefined>((resolve) => { complete = resolve })
+    const pluginCatalog: PluginCatalog = { resolve: () => resolution }
+    const resolveMedia = vi.fn(() => '/clip.webm')
+    view = createFilmPlayerView({ container, manifest: film, resolveMedia, pluginCatalog, waitForPluginBeforeMedia: true })
+    view.start()
+    await vi.advanceTimersByTimeAsync(1)
+
+    const video = container.querySelector('video')!
+    expect(resolveMedia).toHaveBeenCalledTimes(1)
+    expect(video.hasAttribute('src')).toBe(false)
+    expect(view.snapshot().mediaStatus).toBe('resolving')
+
+    if (condition === 'catalog completion') complete(undefined)
+    await vi.advanceTimersByTimeAsync(condition === 'catalog completion' ? 0 : 5_000)
+    expect(video.getAttribute('src')).toBe('/clip.webm')
+  })
+
   it.each([1, 2] as const)('keeps V%s PIN attempts and paused playback through reload', async (schemaVersion) => {
     const film = { ...structuredClone(manifest), schemaVersion }
     const flow = film.flows[0]!

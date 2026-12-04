@@ -56,6 +56,7 @@ export type FilmPlayerViewOptions = {
   interactionAudioMuted?: boolean
   fit?: 'contain' | 'cover'
   pluginCatalog?: PluginCatalog
+  waitForPluginBeforeMedia?: boolean
   trustedPluginOrigins?: readonly string[]
   renderers?: Readonly<Record<string, WranglerRendererPlugin>>
   mountControls?: (context: FilmPlayerControlsContext) => () => void
@@ -119,6 +120,7 @@ type SettlementPhaseResult = 'complete' | 'failed' | 'timeout'
 
 const settlementTimeoutMs = 800
 const settlementPhaseTimeoutMs = 60_000
+const pluginStartupTimeoutMs = 5_000
 
 const diagnosticText: Record<FilmDiagnostic['code'], string> = {
   missingEntry: 'Set a valid entry node.',
@@ -172,7 +174,8 @@ function followUpResumeStage(checkpoint: FilmPlayerCheckpoint | undefined): 'int
 export function createFilmPlayerView({
   container, manifest, resolveMedia, startAt: initialStart, seed, muted = false, fit = 'contain',
   interactionAudioMuted = muted,
-  pluginCatalog, trustedPluginOrigins, renderers, mountControls, postClipChoices = 'stage', labels: overrides,
+  pluginCatalog, waitForPluginBeforeMedia = false, trustedPluginOrigins, renderers, mountControls,
+  postClipChoices = 'stage', labels: overrides,
 }: FilmPlayerViewOptions): FilmPlayerView {
   const document = container.ownerDocument
   const browser = document.defaultView
@@ -196,6 +199,7 @@ export function createFilmPlayerView({
   let run: FilmPlayer | undefined
   let film: FilmPlayerSnapshot | undefined
   let visit: VisitToken | undefined
+  let pluginPreparation: Promise<void> | undefined
   let active: ActiveMedia | undefined
   let settlement: Settlement | undefined
   let challengeHold: ChallengeHold | undefined
@@ -453,6 +457,20 @@ export function createFilmPlayerView({
     stage.media.replaceChildren()
   }
 
+  function waitForPlugin(preparation: Promise<void>, signal: AbortSignal) {
+    if (signal.aborted) return Promise.resolve()
+    return new Promise<void>((resolve) => {
+      const timeout = window.setTimeout(done, pluginStartupTimeoutMs)
+      function done() {
+        window.clearTimeout(timeout)
+        signal.removeEventListener('abort', done)
+        resolve()
+      }
+      signal.addEventListener('abort', done, { once: true })
+      void preparation.then(done, done)
+    })
+  }
+
   function mountMedia(ticket: ActiveMedia['ticket'], autoplay: boolean, restoreFollowUp?: 'intro' | 'response') {
     disposeMedia()
     const video = stage.createVideo(currentNode()?.name ?? 'Video', muted)
@@ -469,9 +487,13 @@ export function createFilmPlayerView({
     for (const type of ['play', 'pause', 'durationchange']) video.addEventListener(type, onPlaybackState, { signal })
     const restoredChallenge = film?.challenge?.open ? film.challenge.id : undefined
     const pending = restoreFollowUp ? film?.pendingChoice : undefined
+    const preparation = waitForPluginBeforeMedia ? pluginPreparation : undefined
     media.binding = bindVideoVisit(video, {
       ticket,
-      resolveMedia,
+      resolveMedia: preparation ? async (ref, context) => {
+        const [url] = await Promise.all([resolveMedia(ref, context), waitForPlugin(preparation, context.signal)])
+        return url
+      } : resolveMedia,
       autoplay: autoplay && !restoredChallenge && !pending?.followUp,
       startAtMs: film?.mediaTimeMs ?? 0,
       onTime(eventTicket, time) {
@@ -556,7 +578,7 @@ export function createFilmPlayerView({
       const flow = manifest.flows.find(({ id }) => id === film?.current?.flowId)
       const node = flow?.nodes.find(({ id }) => id === film?.current?.nodeId)
       const template = flow && node && inferFilmInteractionTemplate(node, flow)
-      pluginHost.prepare(film?.pendingMedia?.mediaRef && template ? node?.interactionPlugin : undefined,
+      pluginPreparation = pluginHost.prepare(film?.pendingMedia?.mediaRef && template ? node?.interactionPlugin : undefined,
         stage.plugin, makeDispatch(visit), template)
     }
     const ticket = film?.pendingMedia

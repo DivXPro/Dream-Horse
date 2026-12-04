@@ -21,6 +21,32 @@ describe('InteractiveComponentPicker', () => {
     expect(onSelect).toHaveBeenCalledExactlyOnceWith({ template: 'choice' })
   })
 
+  it('installs the newest compatible remote version before selecting it', async () => {
+    const local = catalogData.plugins.find(({ id }) => id === 'card-box')!
+    const newest = { ...local, version: '1.10.0', moduleUrl: '/api/interaction-plugins/plugins/card-box/1.10.0/plugin.mjs' }
+    let finishInstall!: (response: Response) => void
+    const install = new Promise<Response>((resolve) => { finishInstall = resolve })
+    const fetch = vi.fn(async (input: string) => {
+      const path = new URL(input, window.location.href).pathname
+      if (path.endsWith('/install')) return install
+      if (path.startsWith('/api/')) return Response.json({ schemaVersion: 1, plugins: [
+        { ...newest, version: '1.9.0' }, newest,
+      ] })
+      return Response.json(catalogData)
+    })
+    vi.stubGlobal('fetch', fetch)
+    const onSelect = vi.fn()
+    render(<InteractiveComponentPicker allowedTemplates={['choice-with-follow-up']} onSelect={onSelect} />)
+
+    fireEvent.click(await screen.findByRole('button', { name: '鎏金花匣 · 1.10.0' }))
+    expect(screen.queryByRole('button', { name: '鎏金花匣 · 1.9.0' })).toBeNull()
+    expect(await screen.findByRole('status')).toHaveTextContent('正在安装组件')
+    expect(onSelect).not.toHaveBeenCalled()
+    await act(async () => finishInstall(new Response(null, { status: 204 })))
+    expect(onSelect).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+      definition: expect.objectContaining({ id: 'card-box', version: '1.10.0' }),
+    }))
+  })
 })
 
 describe('InteractiveComponentPreview', () => {

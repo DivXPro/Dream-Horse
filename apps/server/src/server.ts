@@ -61,10 +61,13 @@ import { McpCredentialStore } from './agent/mcp-credentials.js'
 import { normalizeMcpOAuthOrigin } from './agent/mcp-oauth.js'
 import { registerMcpOAuthRoutes } from './routes/mcp-oauth.js'
 import { createBrowserCamera } from './agent/browser-camera.js'
+import { interactionPluginRoutes } from './routes/interaction-plugins.js'
+import type { InteractionPluginRegistry } from './interaction-plugins/registry.js'
 
 export type BuildServerOptions = {
   dbPath: string
   assetStorage: ObjectStorage
+  interactionPluginRegistry?: InteractionPluginRegistry
   localDataRoot?: LocalDataRoot
   pickDataDirectory?: (current: string) => Promise<string | null>
   migrationsFolder?: string
@@ -278,6 +281,9 @@ export async function buildServer(opts: BuildServerOptions): Promise<FastifyInst
   await app.register(stageLibraryRoutes)
   await app.register(entityRoutes)
   await app.register(assetRoutes, { maxUploadBytes: opts.maxUploadBytes })
+  await app.register(interactionPluginRoutes, {
+    ...(opts.interactionPluginRegistry && { registry: opts.interactionPluginRegistry }),
+  })
   if (opts.localApiToken && cameraStudio) {
     await app.register(cameraExportRoutes, { maxUploadBytes: opts.maxUploadBytes })
   }

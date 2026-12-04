@@ -1516,10 +1516,7 @@ test('authors a follow-up template and plays it through the configured renderer'
   }).toEqual({ edgeCount: 3, resultBinding: undefined })
 })
 
-test('loads the standalone incoming-call plugin in authoring Play', async ({ page, request, baseURL }) => {
-  const pluginOrigin = process.env.VITE_WRANGLER_PLUGIN_ORIGIN?.trim()
-  test.skip(!pluginOrigin, 'Set VITE_WRANGLER_PLUGIN_ORIGIN to the standalone plugin server.')
-  const origin = new URL(pluginOrigin!).origin
+test('loads the GitHub incoming-call plugin in authoring Play', async ({ page, request, baseURL }) => {
   const { dramaId, store, session } = await saveGraph(request, baseURL, '来电插件 · 试播验收', '来电', (session) => {
     const flow = session.getInteractiveProject()!.flows[0]!
     const opening = ref(flow, addNode(session, flow, '夜班开场', '林遥的电话即将打来。'))
@@ -1574,19 +1571,17 @@ test('loads the standalone incoming-call plugin in authoring Play', async ({ pag
     return String(hash | 0)
   })
   const videoTime = () => video.evaluate((element: HTMLVideoElement) => element.currentTime)
-  const fromPluginSite = (url: string, file: string) => {
-    const parsed = new URL(url)
-    return parsed.origin === origin && parsed.pathname.endsWith(`/${file}`)
-  }
+  const pluginPath = '/api/interaction-plugins/plugins/incoming-call/1.0.0/plugin.mjs'
+  const runtimePath = '/api/interaction-plugins/runtimes/gsap/3.15.1/runtime.mjs'
   const gsapRequests: string[] = []
   page.on('request', (request) => {
-    if (fromPluginSite(request.url(), 'gsap.mjs')) gsapRequests.push(request.url())
+    if (new URL(request.url()).pathname === runtimePath) gsapRequests.push(request.url())
   })
 
   await nodes.getByRole('button', { name: /夜班开场/ }).click()
   const [pluginResponse, gsapResponse] = await Promise.all([
-    page.waitForResponse((response) => fromPluginSite(response.url(), 'plugin.mjs')),
-    page.waitForResponse((response) => fromPluginSite(response.url(), 'gsap.mjs')),
+    page.waitForResponse((response) => new URL(response.url()).pathname === pluginPath),
+    page.waitForResponse((response) => new URL(response.url()).pathname === runtimePath),
     toolbar.getByRole('button', { name: 'Play', exact: true }).click(),
   ])
   expect(pluginResponse.ok()).toBe(true)

@@ -20,7 +20,7 @@ import { cn } from '@/lib/utils'
 import { useTranslation } from '../i18n/index.js'
 import { useAppRuntime } from '../runtime.js'
 import { findFilmNode, type FilmPlaybackDraft } from './film-playback.js'
-import { createInteractionCatalog } from './interaction-catalog.js'
+import { createPlaybackPluginCatalog } from './interaction-catalog.js'
 import { useInteractiveLabels } from './interactive-labels.js'
 import { interactiveVideoUrl } from './interactive-video-source.js'
 
@@ -247,9 +247,10 @@ export function InteractivePlayStage({
       manifest,
       startAt,
       resolveMedia: (ref) => interactiveVideoUrl(ref, assetStore),
+      waitForPluginBeforeMedia: true,
       postClipChoices: 'external',
       labels,
-      ...createInteractionCatalog(window),
+      pluginCatalog: createPlaybackPluginCatalog(window),
     })
     playerRef.current = player
     const unsubscribe = player.subscribe(onState)

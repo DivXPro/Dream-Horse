@@ -30,13 +30,34 @@ vi.mock('@dreamloom/wrangler-player', async (importOriginal) => ({
 }))
 
 const ref = { id: 'incoming-call-3d', version: '1.1.0' }
+const registry = '/api/interaction-plugins'
+const phone = `${registry}/plugins/incoming-call-3d/1.1.0`
+const components = catalogData.plugins.flatMap((plugin) => {
+  if (!plugin.authoring) return []
+  const root = `${registry}/plugins/${plugin.id}/${plugin.version}`
+  const { preview } = plugin.authoring
+  const media = Object.entries<string | undefined>(preview.media)
+  return [{
+    ...plugin,
+    moduleUrl: `${root}/plugin.mjs`,
+    authoring: {
+      ...plugin.authoring,
+      preview: {
+        ...preview,
+        manifestUrl: `${root}/${preview.manifestUrl.slice(2)}`,
+        media: Object.fromEntries(media.flatMap(([id, url]) => url === undefined ? [] : [[id, `${root}/${url.slice(2)}`]])),
+      },
+    },
+  }]
+})
 
 function stubCatalog() {
   const fetch = vi.fn(async (input: string | URL) => {
     const path = new URL(input, window.location.href).pathname
-    if (path.endsWith('/catalog.json')) return Response.json(catalogData)
+    if (path === `${registry}/catalog.json`) return Response.json({ schemaVersion: 1, plugins: components })
+    if (path.endsWith('/install')) return new Response(null, { status: 204 })
     if (path.endsWith('/phone.json')) return Response.json(phoneSample)
-    if (path.endsWith('/phone.mjs')) return new Response('<script>throw Error("source must stay text")</script>')
+    if (path === `${phone}/plugin.mjs`) return new Response('<script>throw Error("source must stay text")</script>')
     throw new Error(`Unexpected request: ${path}`)
   })
   vi.stubGlobal('fetch', fetch)
@@ -78,7 +99,7 @@ describe('InteractionWorkshopView', () => {
     await user.click(screen.getByRole('tab', { name: '代码' }))
     expect(await screen.findByText(/source must stay text/)).toBeInTheDocument()
     expect(container.querySelector('script')).toBeNull()
-    expect(fetch).toHaveBeenCalledWith(expect.stringMatching(/\/1\.1\.0\/phone\.mjs$/), expect.anything())
+    expect(fetch).toHaveBeenCalledWith(expect.stringContaining(`${phone}/plugin.mjs`), expect.anything())
     expect(controls.mount).not.toHaveBeenCalled()
   })
 
@@ -99,7 +120,8 @@ describe('InteractionWorkshopView', () => {
       slotBindings: { answer: 'answer-call', decline: 'decline-call' },
     })
     expect(await options.resolveMedia('call-clip', { signal: new AbortController().signal }))
-      .toMatch(/\/wrangler-plugins\/samples\/phone\.webm$/)
+      .toContain(`${phone}/samples/phone.webm`)
+    expect(fetch).toHaveBeenCalledWith(expect.stringContaining(`${phone}/install`), expect.objectContaining({ method: 'POST' }))
     expect(fetch).toHaveBeenCalledWith(expect.stringMatching(/\/samples\/phone\.json$/), expect.anything())
 
     const film = createFilmPlayer(parseFilmManifest(options.manifest))
@@ -135,5 +157,51 @@ describe('InteractionWorkshopView', () => {
     await user.click(screen.getByRole('button', { name: '重试' }))
     expect(await screen.findByRole('alert')).toHaveTextContent('组件版本不可用')
     expect(controls.mount).not.toHaveBeenCalled()
+  })
+
+  it('discovers a new remote plugin on refresh and installs it before preview', async () => {
+    const source = components.find(({ id }) => id === 'card-box')!
+    const remote = { ...source, id: 'registry-demo', authoring: { ...source.authoring, name: '同步验收组件' } }
+    const fetch = stubCatalog()
+    const original = fetch.getMockImplementation()!
+    fetch.mockImplementation(async (input) => {
+      const url = new URL(input, window.location.href)
+      if (url.pathname === '/api/interaction-plugins/catalog.json' && url.searchParams.get('refresh') === '1') {
+        return Response.json({ schemaVersion: 1, plugins: [...components, remote] })
+      }
+      if (url.pathname.endsWith('/registry-demo/1.0.0/install')) return new Response(null, { status: 204 })
+      return original(input)
+    })
+    const user = userEvent.setup()
+    const props = { onOpen: vi.fn(), onBack: vi.fn() }
+    const { rerender } = render(<InteractionWorkshopView {...props} />)
+
+    expect(await screen.findByRole('button', { name: /鎏金花匣/ })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /同步验收组件/ })).toBeNull()
+    await user.click(screen.getByRole('button', { name: '刷新组件' }))
+    await user.click(await screen.findByRole('button', { name: /同步验收组件/ }))
+    const component = { id: 'registry-demo', version: '1.0.0' }
+    expect(props.onOpen).toHaveBeenCalledWith(component)
+    rerender(<InteractionWorkshopView component={component} {...props} />)
+
+    expect(await screen.findByRole('textbox', { name: '卡匣名称' })).toHaveValue('鎏金花匣')
+    await user.click(screen.getByRole('button', { name: '开始预演' }))
+    await waitFor(() => expect(fetch).toHaveBeenCalledWith(
+      expect.stringMatching(/\/registry-demo\/1\.0\.0\/install$/), expect.objectContaining({ method: 'POST' }),
+    ))
+  })
+
+  it('keeps the cached GitHub catalog when a forced refresh fails', async () => {
+    const fetch = stubCatalog()
+    const user = userEvent.setup()
+    render(<InteractionWorkshopView onOpen={vi.fn()} onBack={vi.fn()} />)
+
+    expect(await screen.findByRole('button', { name: /鎏金花匣/ })).toBeInTheDocument()
+    fetch.mockResolvedValueOnce(new Response('', { status: 503 }))
+    await user.click(screen.getByRole('button', { name: '刷新组件' }))
+    expect(await screen.findByRole('status')).toHaveTextContent('同步')
+    expect(screen.getByRole('button', { name: /鎏金花匣/ })).toBeInTheDocument()
+    expect(fetch.mock.calls.map(([url]) => new URL(url).pathname))
+      .toEqual([`${registry}/catalog.json`, `${registry}/catalog.json`])
   })
 })
