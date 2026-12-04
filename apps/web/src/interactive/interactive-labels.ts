@@ -2,7 +2,13 @@ import type { InteractiveEdge, InteractiveEffect, InteractiveVariable } from '@d
 import { useTranslation } from '@/i18n'
 
 const chinese = {
-  flow: '剧情流程', flowCanvas: '剧情流程图', flowActions: '画布操作', undo: '撤销', redo: '重做',
+  placementCanvas: '画面预览', placement: '显示位置', placementAnchor: '锚点', placementOffsetX: '水平偏移', placementOffsetY: '垂直偏移',
+  placementSize: '组件区域大小', placementPreview: '视频画面中的组件位置', placementCustomize: '自定义位置',
+  placementDefault: '当前使用组件的默认位置。',
+  placementTopLeft: '左上', placementTopCenter: '上方居中', placementTopRight: '右上',
+  placementCenterLeft: '左侧居中', placementCenter: '居中', placementCenterRight: '右侧居中',
+  placementBottomLeft: '左下', placementBottomCenter: '下方居中', placementBottomRight: '右下',
+  aspectRatio: '影片画幅', flow: '剧情流程', flowCanvas: '剧情流程图', flowActions: '画布操作', undo: '撤销', redo: '重做',
   filterByFlow: '按流程筛选', allFlows: '全部流程',
   scenes: '场次节点', addFlow: '新增流程', flowName: '流程名称',
   deleteFlow: '删除画布', deleteFlowTitle: '确认删除画布？', noFlows: '还没有画布。',
@@ -90,7 +96,13 @@ const chinese = {
 } as const
 
 const english: Record<keyof typeof chinese, string> = {
-  flow: 'Story flows', flowCanvas: 'Story flow canvas', flowActions: 'Canvas actions', undo: 'Undo', redo: 'Redo',
+  placementCanvas: 'Frame preview', placement: 'Placement', placementAnchor: 'Anchor', placementOffsetX: 'Horizontal offset', placementOffsetY: 'Vertical offset',
+  placementSize: 'Component area size', placementPreview: 'Component position within the video frame', placementCustomize: 'Customize placement',
+  placementDefault: 'The component is using its default position.',
+  placementTopLeft: 'Top left', placementTopCenter: 'Top center', placementTopRight: 'Top right',
+  placementCenterLeft: 'Center left', placementCenter: 'Center', placementCenterRight: 'Center right',
+  placementBottomLeft: 'Bottom left', placementBottomCenter: 'Bottom center', placementBottomRight: 'Bottom right',
+  aspectRatio: 'Film aspect ratio', flow: 'Story flows', flowCanvas: 'Story flow canvas', flowActions: 'Canvas actions', undo: 'Undo', redo: 'Redo',
   filterByFlow: 'Filter by story flow', allFlows: 'All story flows',
   scenes: 'Scene nodes', addFlow: 'New flow', flowName: 'Flow name',
   deleteFlow: 'Delete canvas', deleteFlowTitle: 'Delete this canvas?', noFlows: 'No canvases yet.',

@@ -50,7 +50,7 @@ import type { EntityDictionary } from './entity-dictionary.js'
 import {
   getInteractiveMap,
   InteractiveEdgePatchSchema,
-  InteractiveEdgeSchema,
+  InteractiveAspectRatioSchema, InteractiveEdgeSchema,
   InteractiveFlowSchema,
   InteractiveJumpNodePatchSchema,
   InteractiveJumpNodeSchema,
@@ -708,6 +708,14 @@ export class DramaSession {
     const order = nextInteractiveOrder(getInteractiveMap(project, 'flows'))
     this.transaction(() => writeInteractiveFlow(project.ensureMergeableMap('flows'), flow, order), 'addInteractiveFlow')
     return flow
+  }
+
+  setInteractiveAspectRatio(aspectRatio: NonNullable<InteractiveProject['aspectRatio']>): void {
+    const project = this.getInteractiveProjectMap()
+    if (!project) throw new Error('interactive project not found')
+    const value = InteractiveAspectRatioSchema.parse(aspectRatio)
+    if (project.get('aspectRatio') === value) return
+    this.transaction(() => project.set('aspectRatio', value), 'setInteractiveAspectRatio')
   }
 
   updateInteractiveOutline(outline: string): void {

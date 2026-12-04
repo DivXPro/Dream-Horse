@@ -253,7 +253,16 @@ const nodeV2Schema = nodeV1Schema.extend({
   challenge: challengeV2Schema.optional(),
   interactionPlugin: filmPluginRefV2Schema.optional(),
 }).strict()
+const interactionPlacementSchema = z.object({
+  anchor: z.enum(['top-left', 'top-center', 'top-right', 'center-left', 'center', 'center-right',
+    'bottom-left', 'bottom-center', 'bottom-right']),
+  offsetX: z.number().int().min(-100).max(100),
+  offsetY: z.number().int().min(-100).max(100),
+  size: z.number().int().min(25).max(100),
+}).strict()
+
 const nodeV3Schema = nodeV2Schema.extend({
+  interactionPlacement: interactionPlacementSchema.optional(),
   interactionTemplate: interactionTemplateV3Schema.optional(),
   interactionPlugin: filmPluginRefV3Schema.optional(),
 }).strict()
@@ -303,6 +312,7 @@ export const FilmManifestV2Schema = z.object({
 }).strict()
 export const FilmManifestV3Schema = FilmManifestV2Schema.extend({
   schemaVersion: z.literal(3),
+  aspectRatio: z.enum(['16:9', '9:16']).optional(),
   flows: z.array(flowV3Schema),
 }).strict()
 
@@ -327,6 +337,7 @@ export type FilmFollowUp = z.infer<typeof followUpV2Schema>
 export type FilmFollowUpOption = z.infer<typeof followUpOptionV2Schema>
 export type FilmPathBinding = z.infer<typeof pathBindingSchema>
 export type FilmPluginRef = z.infer<typeof filmPluginRefV3Schema>
+export type FilmInteractionPlacement = z.infer<typeof interactionPlacementSchema>
 export type FilmNode = z.infer<typeof nodeV3Schema>
 export type FilmEdge = z.infer<typeof edgeV2Schema>
 export type FilmFlow = z.infer<typeof flowV3Schema>

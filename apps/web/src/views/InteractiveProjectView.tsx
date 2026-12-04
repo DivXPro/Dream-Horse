@@ -553,6 +553,19 @@ export function InteractiveProjectView() {
           }}
           onMoveNodes={(moves) => flowEdit(() => session.moveInteractiveNodes(flow.id, moves))}
           onAdd={() => addNode()} />
+        {!playback && (
+          <label className="absolute right-3 top-3 z-10 flex items-center gap-2 rounded-md border bg-background px-2 py-1 text-sm">
+            {labels.aspectRatio}
+            <select value={project.aspectRatio ?? '16:9'} className="bg-background"
+              onChange={({ currentTarget }) => {
+                const ratio = currentTarget.value === '9:16' ? '9:16' : '16:9'
+                flowEdit(() => session.setInteractiveAspectRatio(ratio))
+              }}>
+              <option value="16:9">16:9</option>
+              <option value="9:16">9:16</option>
+            </select>
+          </label>
+        )}
         {playback && (
           <InteractivePlayStage manifest={playback.manifest} startAt={playback.startAt}
             playerRef={playerRef} onState={setPlaySnapshot} visible={Boolean(currentFilmNode?.media)} />

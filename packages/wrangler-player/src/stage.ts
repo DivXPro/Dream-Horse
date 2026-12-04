@@ -1,3 +1,4 @@
+import { getInteractionPlacementRect } from '@dreamloom/wrangler'
 import type { FilmNode, FilmPlayerSnapshot, VisitToken } from '@dreamloom/wrangler'
 import type { InteractionFrame, InteractionMountContext } from '@dreamloom/wrangler/web'
 import { getVideoRects } from '@dreamloom/wrangler-plugin-sdk'
@@ -89,7 +90,8 @@ export function createStage(document: Document, labels: FilmPlayerLabels & Chall
     return video
   }
 
-  function frame(state: FilmPlayerViewState, video: HTMLVideoElement | undefined, interactiveMedia: boolean, reducedMotion: boolean): InteractionFrame {
+  function frame(state: FilmPlayerViewState, video: HTMLVideoElement | undefined, interactiveMedia: boolean,
+    reducedMotion: boolean, placement?: FilmNode['interactionPlacement']): InteractionFrame {
     const { width, height } = root.getBoundingClientRect()
     const rects = video && getVideoRects({ width, height }, { width: video.videoWidth, height: video.videoHeight }, fit)
     const visible = rects?.visibleVideoRect
@@ -99,9 +101,24 @@ export function createStage(document: Document, labels: FilmPlayerLabels & Chall
     } else if (defaults.style.inset) {
       defaults.style.removeProperty('inset')
     }
-    const viewport = {
-      width, height, pixelRatio: document.defaultView?.devicePixelRatio ?? 1,
-      ...rects,
+    const pixelRatio = document.defaultView?.devicePixelRatio ?? 1
+    let viewport: InteractionFrame['viewport'] = { width, height, pixelRatio, ...rects }
+    if (placement && width > 0 && height > 0) {
+      const bounds = visible ?? { x: 0, y: 0, width, height }
+      const region = getInteractionPlacementRect(bounds, placement)
+      plugin.style.inset = `${region.y}px ${width - region.x - region.width}px ${height - region.y - region.height}px ${region.x}px`
+      plugin.style.overflow = 'hidden'
+      fallback.dataset.placement = ''
+      fallback.style.left = `${region.x - bounds.x}px`
+      fallback.style.top = `${region.y - bounds.y + region.height / 2}px`
+      fallback.style.width = `${region.width}px`
+      fallback.style.maxHeight = `${region.height}px`
+      const local = { x: 0, y: 0, width: region.width, height: region.height }
+      viewport = { width: region.width, height: region.height, pixelRatio, videoRect: local, visibleVideoRect: local }
+    } else if (fallback.dataset.placement !== undefined) {
+      delete fallback.dataset.placement
+      fallback.removeAttribute('style')
+      plugin.removeAttribute('style')
     }
     return {
       options: interactiveMedia ? state.film?.options.map(({ id, label }) => ({ edgeId: id, label })) ?? [] : [],
