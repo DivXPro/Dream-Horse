@@ -63,8 +63,9 @@ Transitions have no standalone field; they are expressed entirely through `descr
 
 ## Writing and Adjusting
 
-- Before writing, call `get_shots_by_scene` to check the scene's existing shots. In automatic storyboarding, preserve the content and order of substantive shots present at the start of the turn and append only missing shots. Report the result if the existing board already covers the scene.
+- Before writing, call `get_shots_by_scene` to check the scene's existing shots. In automatic storyboarding, preserve the content and relative order of substantive shots present at the start of the turn and create only missing shots. Report the result if the existing board already covers the scene.
 - For local edits to existing scene shots (`shot_`) explicitly requested by the user, call `update_storyboard_shot` with only the changed fields. Use `create_storyboard_shots` to append up to 12 shots per call in planned order. For longer lists, confirm each batch's result before appending the next batch of remaining shots. If a receipt is unclear, check existing shots again before retrying.
+- **Insert between existing shots.** Create a separate shot with `create_storyboard_shots`. Never make room by rewriting, shifting text across, or deleting existing cards: each card's text is tied to its generated image, so changed text produces a text-image mismatch. The available tools append new shots to the end. If an ordering control is available, move the new card before or after the target shot and read the scene shots again to verify. Otherwise leave the new card at the end and tell the user which shot it should precede or follow. Existing shot IDs, relative order, text, and image associations must stay unchanged.
 - Empty placeholders (shots without substantive content) can be cleared with `delete_storyboard_shot`.
 - **Whole-scene cleanup goes batch**: Only when the user explicitly requests a full breakdown, clear the scene in one call with `delete_storyboard_shots`, then batch-write the new storyboard; do not loop `delete_storyboard_shot`.
 - Report counts from the tool responses (the number of shotIds, the deleted count); do not do mental arithmetic.

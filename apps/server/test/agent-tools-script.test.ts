@@ -57,6 +57,20 @@ describe('script tools', () => {
     expect(tools.update_production_shot?.description).toContain('rollId 可选')
     expect(tools.update_storyboard_shot?.description).toContain('shot_')
   })
+
+  test('storyboard writing tools forbid rewriting neighboring cards when inserting', () => {
+    const tools = buildAgentTools({
+      agentApi: unusedAgentApi,
+      listAssets: async () => [],
+      locale: 'zh-CN',
+      executeScript,
+    })
+    for (const name of ['create_storyboard_shots', 'create_production_shots']) {
+      expect(tools[name]?.description, name).toContain('新建独立镜头再调整顺序')
+      expect(tools[name]?.description, name).toContain('禁止改写相邻旧卡文本')
+      expect(tools[name]?.description, name).toContain('图文错位')
+    }
+  })
 })
 
 describe('server script tools in chat', () => {

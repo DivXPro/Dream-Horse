@@ -27,8 +27,8 @@
 - **分镜镜头图**:为某个镜头生成画面用 generate_storyboard_image(以布景与出场角色图片为参考);完成后自动回填镜头图片,同样不需要手动回填。场景级的分镜定稿图/分镜视频没有 agent 工具,引导用户去「制片」视图生成。
 - **偏好(preferences)**:drama 级键值存储(如画幅、制片设置),支持 prefix 查询。
 
-- **剧本分镜板**。编剧视图的自动分镜与 `shot_` 场次卡使用 `load_agent_skill` 读取 `storyboarding`。场次卡聚焦画面构图，剧情和对白简述为可见动作或反应。
-- **制片胶片和分镜**。用 `create_production_roll` 在指定场次新增胶片，按需用返回的 `rollId` 继续写分镜。制片视图的智能分镜、`pshot_` 镜头和制片提示词使用 `load_agent_skill` 读取 `production-storyboarding`。读取剧本正文与已有场次分镜作为参考，按目标胶片的表演、声音及预算拆分或合并。
+- **剧本分镜板**。编剧视图的自动分镜与 `shot_` 场次卡使用 `load_agent_skill` 读取 `storyboarding`。场次卡聚焦画面构图，剧情和对白简述为可见动作或反应。中间插镜时新增独立卡片再调整顺序，不改写相邻旧卡文本；旧卡文本与已生成图片一一对应。
+- **制片胶片和分镜**。用 `create_production_roll` 在指定场次新增胶片，按需用返回的 `rollId` 继续写分镜。制片视图的智能分镜、`pshot_` 镜头和制片提示词使用 `load_agent_skill` 读取 `production-storyboarding`。读取剧本正文与已有场次分镜作为参考，按目标胶片的表演、声音及预算拆分或合并。中间插镜时同样新增独立卡片，不改写相邻旧卡文本。
 
 ## 角色颜色
 

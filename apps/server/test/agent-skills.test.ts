@@ -170,6 +170,8 @@ describe('load_agent_skill', () => {
     expect(operations.content).toContain('get_shots_by_scene')
     expect(operations.content).toContain('durationMs')
     expect(operations.content).toContain('Rack Focus')
+    expect(operations.content).toContain('在已有镜头之间插镜')
+    expect(operations.content).toContain('禁止为腾位置改写')
     const movement = await callSkillTool(realDir, { skillId: 'storyboarding', path: 'references/camera-movement.md' })
     expect(main.content).toContain('红色运镜箭头')
     expect(main.content).toContain('素描是调度草稿')
@@ -194,6 +196,8 @@ describe('load_agent_skill', () => {
       path: 'references/system-operation.md',
     })
     expect(productionOperations.content).toContain('不得只继承画面而漏掉运镜配置')
+    expect(productionOperations.content).toContain('在卷内已有镜头之间插镜')
+    expect(productionOperations.content).toContain('禁止为腾位置改写')
     expect(productionEn).toContain('version: "1.0.1"')
     expect(productionEn).toContain('Inherit the Camera Plan from Screenplay Panels')
     expect(productionEn).toContain('Never omit it silently.')
