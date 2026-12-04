@@ -29,7 +29,7 @@ const choiceSlots = z.array(z.object({
   followUp: z.enum(['required', 'forbidden', 'allowed']).optional(),
 }).strict()).refine((slots) => new Set(slots.map((slot) => slot.id)).size === slots.length)
 
-type InteractionPathAuthoring = {
+export type InteractionPathAuthoring = {
   path: string
   label: string
   kind?: 'group' | undefined
