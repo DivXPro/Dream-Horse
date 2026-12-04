@@ -4,17 +4,21 @@ import { parseInteractionAuthoring } from './plugin-authoring.js'
 import type { InteractionComponentDefinition } from './plugin-authoring.js'
 
 type PluginRef = Pick<FilmPluginRef, 'id' | 'version'>
+type RuntimeModule = { version: string; moduleUrl: URL }
 
 export type PluginResolution = (
   | { moduleUrl: URL; sourceUrl?: never; loadSource?: never; revision?: never }
   | { moduleUrl?: never; sourceUrl: URL; loadSource?: never; revision?: never }
   | { moduleUrl?: never; sourceUrl?: never; loadSource: (signal: AbortSignal) => Promise<string>; revision?: string }
-) & { requires?: readonly PluginRuntimeId[] }
+) & {
+  requires?: readonly PluginRuntimeId[]
+  runtimeModules?: Readonly<Partial<Record<PluginRuntimeId, RuntimeModule>>>
+}
 
 export type PluginCatalog = {
   resolve(ref: PluginRef, signal: AbortSignal): Promise<PluginResolution | undefined>
   resolveRuntime?(id: PluginRuntimeId, signal: AbortSignal):
-    Promise<{ version: string; moduleUrl: URL } | undefined>
+    Promise<RuntimeModule | undefined>
 }
 
 export type HttpPluginCatalog = PluginCatalog & {
@@ -67,19 +71,30 @@ function isRuntimeId(value: unknown): value is PluginRuntimeId {
   return value === 'gsap' || value === 'three'
 }
 
-function resolveEntry(entry: Record<string, unknown>, url: URL) {
+function resolveRuntimeModule(entry: unknown, url: URL): RuntimeModule {
+  if (!isRecord(entry) || typeof entry.version !== 'string' || !entry.version.trim()
+    || typeof entry.moduleUrl !== 'string' || !entry.moduleUrl.trim()) {
+    throw new PluginLoadError('runtime-unavailable')
+  }
+  return { version: entry.version, moduleUrl: resolveUrl(entry.moduleUrl, url.href) }
+}
+
+function resolveEntry(entry: Record<string, unknown>, url: URL):
+  Extract<PluginResolution, { moduleUrl: URL } | { sourceUrl: URL }> {
   const hasSourceUrl = Object.hasOwn(entry, 'sourceUrl')
   if (hasSourceUrl && Object.hasOwn(entry, 'moduleUrl')) throw new PluginLoadError('load-failed')
   const address = hasSourceUrl ? entry.sourceUrl : entry.moduleUrl
   if (typeof address !== 'string' || !address.trim()) throw new PluginLoadError('untrusted-url')
   const resolved = resolveUrl(address, url.href)
   const source = hasSourceUrl ? { sourceUrl: resolved } : { moduleUrl: resolved }
-  const { requires } = entry
-  if (requires === undefined) return source
-  if (!Array.isArray(requires) || !requires.every(isRuntimeId)) {
+  const { requires, runtimeModules } = entry
+  if (requires !== undefined && (!Array.isArray(requires) || !requires.every(isRuntimeId))) {
     throw new PluginLoadError('runtime-unavailable')
   }
-  return { ...source, requires }
+  if (runtimeModules === undefined) return requires ? { ...source, requires } : source
+  if (!isRecord(runtimeModules)) throw new PluginLoadError('runtime-unavailable')
+  const pinned = Object.fromEntries((requires ?? []).map((id) => [id, resolveRuntimeModule(runtimeModules[id], url)]))
+  return { ...source, requires: requires ?? [], runtimeModules: pinned }
 }
 
 export async function readPluginSource(
@@ -133,6 +148,7 @@ function readComponents(data: CatalogData, window: Window, trustedOrigins: reado
     if (versions.get(key) !== 1) throw new PluginLoadError('load-failed', `Duplicate component version ${key}`)
     const code = resolveEntry(entry, data.url)
     trustedUrl(code.moduleUrl ?? code.sourceUrl)
+    for (const runtime of Object.values(code.runtimeModules ?? {})) trustedUrl(runtime.moduleUrl)
     const authoring = parseInteractionAuthoring(entry.authoring, (address) => trustedUrl(resolveUrl(address, data.url.href)))
     return Object.freeze({ id, version, authoring })
   })
@@ -172,12 +188,7 @@ function createCatalog(window: Window, getUrl: () => URL, trustedOrigins: readon
     async resolveRuntime(id, signal) {
       const { url, runtimes } = await read(signal)
       const entry = runtimes?.[id]
-      if (entry === undefined) return undefined
-      if (!isRecord(entry) || typeof entry.version !== 'string' || !entry.version.trim()
-        || typeof entry.moduleUrl !== 'string' || !entry.moduleUrl.trim()) {
-        throw new PluginLoadError('runtime-unavailable')
-      }
-      return { version: entry.version, moduleUrl: resolveUrl(entry.moduleUrl, url.href) }
+      return entry === undefined ? undefined : resolveRuntimeModule(entry, url)
     },
     async listComponents(signal = new AbortController().signal) {
       const data = await read(signal)

@@ -247,9 +247,10 @@ export function InteractivePlayStage({
       manifest,
       startAt,
       resolveMedia: (ref) => interactiveVideoUrl(ref, assetStore),
+      waitForPluginBeforeMedia: true,
       postClipChoices: 'external',
       labels,
-      ...createInteractionCatalog(window),
+      pluginCatalog: createInteractionCatalog(window).pluginCatalog,
     })
     playerRef.current = player
     const unsubscribe = player.subscribe(onState)

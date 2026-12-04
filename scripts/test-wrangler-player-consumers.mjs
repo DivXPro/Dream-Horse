@@ -100,7 +100,7 @@ function pluginFiles() {
   const workshopHandset = readFileSync(join(packages, 'wrangler-plugin-incoming-call-3d', 'dist', 'phone-v1.1.mjs'))
   const workshopEntry = JSON.parse(readFileSync(join(workshopAssets, 'catalog.json'), 'utf8')).plugins
     .find(({ id, version }) => id === 'incoming-call-3d' && version === '1.1.0')
-  if (!workshopEntry) throw new Error('The 3D workshop component is missing from the bundled catalog.')
+  if (!workshopEntry) throw new Error('The 3D workshop component is missing from the plugin source catalog.')
   const gsap = readFileSync(join(packages, 'wrangler-plugin-runtimes', 'dist', 'gsap.mjs'))
   const three = readFileSync(join(packages, 'wrangler-plugin-runtimes', 'dist', 'three.mjs'))
   const next = Buffer.concat([incoming, Buffer.from('\nexport const release = "1.0.1";\n')])
@@ -135,6 +135,8 @@ function pluginFiles() {
     [workshopHandsetPath, workshopHandset],
     [threePath, three],
     ...['phone.json', 'phone.webm'].map((name) => [`/samples/${name}`, readFileSync(join(workshopAssets, 'samples', name))]),
+    ['/samples/interaction-thumbnails/incoming-call-3d.webp',
+      readFileSync(join(workshopAssets, 'samples/interaction-thumbnails/incoming-call-3d.webp'))],
     ...['call-dialogue.mp3', 'call-reply-parking.mp3', 'call-reply-wait.mp3']
       .map((name) => [`/samples/${name}`, readFileSync(join(fixture, 'public', name))]),
   ])
@@ -145,6 +147,7 @@ function pluginContentType(path) {
   if (path.endsWith('.json')) return 'application/json'
   if (path.endsWith('.mp3')) return 'audio/mpeg'
   if (path.endsWith('.webm')) return 'video/webm'
+  if (path.endsWith('.webp')) return 'image/webp'
   return 'text/javascript'
 }
 
@@ -228,7 +231,6 @@ async function testConsumer(plugins, origin) {
   const env = {
     ...process.env,
     WRANGLER_PLUGIN_ORIGIN: origin,
-    VITE_WRANGLER_PLUGIN_ORIGIN: origin,
     WRANGLER_CONSUMER_PRODUCTION: '1',
   }
   const context = { cwd: consumer, env }
@@ -263,14 +265,12 @@ try {
     await run(process.execPath, [
       'scripts/with-temp-dir.mjs', '@playwright/test', 'test', '-c', 'playwright.app.config.ts',
       'apps/web/e2e/interactive-film-game.spec.ts', 'apps/web/e2e/interaction-workshop.spec.ts',
-      '-g', 'loads the standalone incoming-call plugin|authors a follow-up template|previews independent component code',
+      '-g', 'loads the GitHub incoming-call plugin|authors a follow-up template|previews independent component code',
       '--reporter=list', '--output', join(workspace, 'authoring-results'),
     ], {
       env: {
         ...process.env,
         DREAMLOOM_E2E_USE_COREPACK: '1',
-        VITE_WRANGLER_PLUGIN_ORIGIN: origin,
-        WRANGLER_PLUGIN_ORIGIN: origin,
       },
     })
   }

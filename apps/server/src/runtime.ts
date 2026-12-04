@@ -16,6 +16,8 @@ import { ImageGenService } from './imagegen/service.js'
 import { VideoGenService } from './videogen/service.js'
 import { VideoGenResourceService } from './videogen/resources.js'
 import { createGenJobSweep } from './genjobs.js'
+import { githubRepositoryFromEnv } from './interaction-plugins/github.js'
+import { InteractionPluginRegistry } from './interaction-plugins/registry.js'
 
 /**
  * 可复用的应用装配:CLI 入口(src/index.ts)与桌面宿主(Electron main,
@@ -27,6 +29,7 @@ export type CreateServerRuntimeOptions = {
   dataDir: string
   /** 环境变量来源(存储/Provider/附件限制工厂);默认 process.env。 */
   env?: Record<string, string | undefined>
+  interactionPluginFetch?: typeof fetch
   migrationsFolder?: string
   agentSkillsDir?: URL
   localApiToken?: string
@@ -80,6 +83,7 @@ export async function createServerRuntime(
   const env = opts.env ?? process.env
   const localDirectorySettings = env['ASSET_DIR_CONFIGURABLE']
   const mcpOAuthOrigin = env['MCP_OAUTH_ORIGIN']?.trim()
+  const pluginRepository = githubRepositoryFromEnv(env)
   const base = resolve(opts.dataDir)
   mkdirSync(base, { recursive: true })
 
@@ -100,6 +104,9 @@ export async function createServerRuntime(
     app = await buildServer({
       dbPath: join(dataDir, 'app.db'),
       assetStorage: localDataRoot?.storage ?? storage,
+      ...(pluginRepository && {
+        interactionPluginRegistry: new InteractionPluginRegistry(dataDir, pluginRepository, opts.interactionPluginFetch),
+      }),
       ...(localDataRoot && localDirectorySettings === '1' ? { localDataRoot } : {}),
       ...(opts.localApiToken && opts.pickDataDirectory ? { pickDataDirectory: opts.pickDataDirectory } : {}),
       presignTtlSeconds,

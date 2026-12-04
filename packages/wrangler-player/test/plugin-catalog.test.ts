@@ -112,6 +112,34 @@ describe('default plugin catalog', () => {
     await expect(catalog.resolve(ref, new AbortController().signal)).rejects.toHaveProperty('code', 'load-failed')
   })
 
+  it('resolves the exact runtime declared by each plugin version', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(Response.json({
+      ...manifest,
+      plugins: [manifest.plugins[0], {
+        ...authoredEntry,
+        requires: ['gsap'],
+        runtimeModules: { gsap: { version: '3.16.0', moduleUrl: './runtimes/3.16.0/gsap.mjs' } },
+      }],
+    })))
+    const catalog = createHttpPluginCatalog({ window, url: '/plugins/catalog.json' })
+    const { signal } = new AbortController()
+
+    await expect(catalog.resolve(ref, signal)).resolves.not.toHaveProperty('runtimeModules')
+    await expect(catalog.resolve(authoredRef, signal)).resolves.toHaveProperty('runtimeModules.gsap', {
+      version: '3.16.0', moduleUrl: new URL('https://film.example/plugins/runtimes/3.16.0/gsap.mjs'),
+    })
+  })
+
+  it('rejects incomplete runtime pins instead of silently selecting a shared version', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(Response.json({
+      ...manifest,
+      plugins: [{ ...manifest.plugins[0], runtimeModules: {} }],
+    })))
+    const catalog = createHttpPluginCatalog({ window, url: '/plugins/catalog.json' })
+
+    await expect(catalog.resolve(ref, new AbortController().signal)).rejects.toHaveProperty('code', 'runtime-unavailable')
+  })
+
   it('rejects a catalog redirected by the document base to an untrusted origin', async () => {
     const base = document.createElement('base')
     base.href = 'https://elsewhere.example/assets/'

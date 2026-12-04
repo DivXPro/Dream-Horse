@@ -23,7 +23,14 @@ async function previewFixedCard(page: Page, face: string) {
 }
 
 test('opens automatically, highlights cards while grabbed, and flips a dragged-out card in the center', async ({ page }) => {
-  const box = await previewFixedCard(page, '星星')
+  test.slow()
+  const [plugin, runtime, box] = await Promise.all([
+    page.waitForResponse((response) => response.url().endsWith('/api/interaction-plugins/plugins/card-box/1.0.0/plugin.mjs')),
+    page.waitForResponse((response) => response.url().endsWith('/api/interaction-plugins/runtimes/three/0.185.1/runtime.mjs')),
+    previewFixedCard(page, '星星'),
+  ])
+  expect(plugin.ok()).toBe(true)
+  expect(runtime.ok()).toBe(true)
   const canvas = box.locator('canvas')
   await expect(canvas).toBeVisible()
   const card = box.getByRole('button', { name: '第 4 张卡，拖出或点击抽取', exact: true })

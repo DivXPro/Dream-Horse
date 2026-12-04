@@ -1,5 +1,5 @@
 import { Cards, Cube, CursorClick, GitBranch, LockKey, TreeStructure } from '@phosphor-icons/react'
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import type { InteractivePluginRef, InteractiveTemplate } from '@dreamloom/script-core'
 import { interactionParameterPointer, type InteractionComponentDefinition } from '@dreamloom/wrangler-player'
 import { Button } from '@/components/ui/button'
@@ -90,26 +90,56 @@ export function InteractiveComponentPicker({ allowedTemplates, onSelect }: {
 }) {
   const labels = useComponentLabels()
   const workshop = useInteractionWorkshopLabels()
-  const { request, retry } = useInteractionComponents()
-  const releases = request.status === 'ready' ? request.components.flatMap((definition) => {
-    const compatibleTemplates = definition.authoring.templates.filter((template) => allowedTemplates.includes(template))
-    return compatibleTemplates.map((template) => ({
-      template,
-      definition,
-      detail: compatibleTemplates.length > 1 ? `${definition.version} · ${labels.templates[template]}` : definition.version,
-    }))
-  }) : []
+  const { catalog, request, retry } = useInteractionComponents()
+  const pending = useRef<AbortController>(undefined)
+  const [installState, setInstallState] = useState<'idle' | 'pending' | 'failed'>('idle')
+  useEffect(() => () => pending.current?.abort(), [])
+  const latest = new Map<string, { template: InteractiveTemplate; definition: InteractionComponentDefinition; detail: string }>()
+  if (request.status === 'ready') {
+    for (const definition of request.components) {
+      const compatible = definition.authoring.templates.filter((template) => allowedTemplates.includes(template))
+      for (const template of compatible) {
+        const key = `${definition.id}/${template}`
+        const previous = latest.get(key)
+        if (!previous || definition.version.localeCompare(previous.definition.version, 'en', { numeric: true }) > 0) {
+          const detail = compatible.length > 1 ? `${definition.version} · ${labels.templates[template]}` : definition.version
+          latest.set(key, { template, definition, detail })
+        }
+      }
+    }
+  }
+  const releases = [...latest.values()]
+
+  function select(preset: InteractiveComponentPreset) {
+    pending.current?.abort()
+    if (!preset.definition) {
+      onSelect(preset)
+      return
+    }
+    const abort = new AbortController()
+    pending.current = abort
+    setInstallState('pending')
+    void catalog.install(preset.definition, abort.signal).then(() => {
+      if (abort.signal.aborted) return
+      setInstallState('idle')
+      onSelect(preset)
+    }).catch(() => {
+      if (!abort.signal.aborted) setInstallState('failed')
+    })
+  }
 
   return (
     <div className="grid min-w-0 gap-4">
       {allowedTemplates.includes('choice') && <section className="grid gap-2">
         <h3 className="text-xs font-medium text-muted-foreground">{labels.builtIn}</h3>
         <div className={cardGridClass}>
-          <ComponentCard preset={{ template: 'choice' }} name={labels.templates.choice} onSelect={onSelect} />
+          <ComponentCard preset={{ template: 'choice' }} name={labels.templates.choice} onSelect={select} />
         </div>
       </section>}
       <section className="grid min-w-0 gap-2">
         <h3 className="text-xs font-medium text-muted-foreground">{labels.workshop}</h3>
+        {installState === 'pending' && <p role="status" className="text-xs text-muted-foreground">{workshop.installing}</p>}
+        {installState === 'failed' && <p role="alert" className="text-xs text-destructive">{workshop.installFailed}</p>}
         {request.status === 'loading' && <p role="status" className="text-xs text-muted-foreground">{workshop.loading}</p>}
         {request.status === 'failed' && <div className="flex items-center gap-2">
           <p role="alert" className="text-xs text-destructive">{workshop.catalogFailed}</p>
@@ -119,7 +149,7 @@ export function InteractiveComponentPicker({ allowedTemplates, onSelect }: {
           <div className={cardGridClass}>
             {releases.map(({ template, definition, detail }) => (
               <ComponentCard key={`${definition.id}@${definition.version}/${template}`} preset={{ template, definition }}
-                name={definition.authoring.name} detail={detail} onSelect={onSelect} />
+                name={definition.authoring.name} detail={detail} onSelect={select} />
             ))}
           </div>
         ) : <p className="text-xs text-muted-foreground">{workshop.noMatchingComponent}</p>)}

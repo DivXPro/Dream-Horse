@@ -7,6 +7,7 @@ import { copyFile, mkdir, mkdtemp, opendir, rename, rm, rmdir, writeFile } from 
 import { dirname, isAbsolute, join, relative, sep } from 'node:path'
 import { z } from 'zod'
 import { backupSqlite, lockLocalDataRoot } from '../db/index.js'
+import { interactionPluginCacheDirectory } from '../interaction-plugins/registry.js'
 import { createLocalObjectStorage, type LocalStorageDirectories } from './local.js'
 
 const directoryPath = z.string().refine((value) => isAbsolute(value) && !value.includes('\0'))
@@ -180,6 +181,10 @@ async function prepareDestination(source: string, pending: NonNullable<RootState
     const settingsKey = join(source, 'provider-settings.key')
     if (existsSync(settingsKey)) await copyFile(settingsKey, join(staging, 'provider-settings.key'))
     await copyMedia(join(source, 'assets'), join(staging, 'assets'))
+    const pluginCache = join(source, interactionPluginCacheDirectory)
+    if (existsSync(pluginCache) && lstatSync(pluginCache).isDirectory()) {
+      await copyMedia(pluginCache, join(staging, interactionPluginCacheDirectory))
+    }
     await writeFile(join(staging, migrationMarker), JSON.stringify(pending.id), { mode: 0o600 })
     try {
       await rmdir(destination)

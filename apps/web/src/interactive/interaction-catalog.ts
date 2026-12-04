@@ -1,20 +1,42 @@
 import { useEffect, useState } from 'react'
 import { createHttpPluginCatalog } from '@dreamloom/wrangler-player'
-import type { InteractionComponentDefinition } from '@dreamloom/wrangler-player'
+import type { HttpPluginCatalog, InteractionComponentDefinition } from '@dreamloom/wrangler-player'
+
+const registryPath = '/api/interaction-plugins'
+type ComponentRef = Pick<InteractionComponentDefinition, 'id' | 'version'>
 
 export function createInteractionCatalog(browser: Window) {
-  const origin = import.meta.env.VITE_WRANGLER_PLUGIN_ORIGIN?.trim()
-  const remoteUrl = origin && URL.canParse('/catalog.json', origin)
-    ? new URL('/catalog.json', origin)
-    : undefined
-  const trustedPluginOrigins = remoteUrl ? [remoteUrl.origin] : []
+  const loadCatalog = (refresh = false) => createHttpPluginCatalog({
+    window: browser,
+    url: `${registryPath}/catalog.json${refresh ? '?refresh=1' : ''}`,
+  })
+  let registry = loadCatalog()
+
+  async function list(signal: AbortSignal, refresh = false) {
+    if (!refresh) return { components: await registry.listComponents(signal), syncFailed: false }
+    try {
+      const components = await loadCatalog(true).listComponents(signal)
+      registry = loadCatalog()
+      return { components, syncFailed: false }
+    } catch {
+      signal.throwIfAborted()
+      return { components: await registry.listComponents(signal), syncFailed: true }
+    }
+  }
+
+  const pluginCatalog: HttpPluginCatalog = {
+    resolve: (ref, signal) => registry.resolve(ref, signal),
+    listComponents: (signal) => registry.listComponents(signal),
+    readSource: (ref, signal) => registry.readSource(ref, signal),
+  }
   return {
-    pluginCatalog: createHttpPluginCatalog({
-      window: browser,
-      url: remoteUrl ?? '/wrangler-plugins/catalog.json',
-      trustedOrigins: trustedPluginOrigins,
-    }),
-    trustedPluginOrigins,
+    pluginCatalog,
+    list,
+    async install(ref: ComponentRef, signal = new AbortController().signal) {
+      const path = `${registryPath}/plugins/${encodeURIComponent(ref.id)}/${encodeURIComponent(ref.version)}/install`
+      const response = await browser.fetch(path, { method: 'POST', signal, redirect: 'error' })
+      if (!response.ok) throw new Error('Plugin installation failed')
+    },
   }
 }
 
@@ -27,12 +49,20 @@ export function useInteractionComponents() {
   const [catalog] = useState(() => createInteractionCatalog(window))
   const [request, setRequest] = useState<CatalogRequest>({ status: 'loading' })
   const [attempt, setAttempt] = useState(0)
+  const [refreshing, setRefreshing] = useState(false)
+  const [syncFailed, setSyncFailed] = useState(false)
   useEffect(() => {
     const abort = new AbortController()
-    void catalog.pluginCatalog.listComponents(abort.signal).then((components) => {
-      if (!abort.signal.aborted) setRequest({ status: 'ready', components })
+    void catalog.list(abort.signal, attempt > 0).then(({ components, syncFailed }) => {
+      if (abort.signal.aborted) return
+      setRequest({ status: 'ready', components })
+      setSyncFailed(syncFailed)
     }).catch(() => {
-      if (!abort.signal.aborted) setRequest({ status: 'failed' })
+      if (abort.signal.aborted) return
+      setRequest((current) => current.status === 'ready' ? current : { status: 'failed' })
+      setSyncFailed(attempt > 0)
+    }).finally(() => {
+      if (!abort.signal.aborted) setRefreshing(false)
     })
     return () => abort.abort()
   }, [attempt, catalog])
@@ -40,8 +70,12 @@ export function useInteractionComponents() {
   return {
     catalog,
     request,
+    refreshing,
+    syncFailed,
     retry() {
-      setRequest({ status: 'loading' })
+      setRequest((current) => current.status === 'ready' ? current : { status: 'loading' })
+      setSyncFailed(false)
+      setRefreshing(true)
       setAttempt((current) => current + 1)
     },
   }

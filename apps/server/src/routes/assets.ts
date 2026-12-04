@@ -25,7 +25,7 @@ function conflict(reply: FastifyReply, code: string, message: string) {
   return reply.code(409).send({ error: { code, message } })
 }
 
-function sendVideo(reply: FastifyReply, data: Buffer, range: string | undefined) {
+export function sendMediaBytes(reply: FastifyReply, data: Buffer, range: string | undefined) {
   reply.header('accept-ranges', 'bytes').header('x-content-type-options', 'nosniff')
   const match = /^bytes=(\d*)-(\d*)$/.exec(range ?? '')
   if (!match) return reply.send(data)
@@ -130,7 +130,7 @@ export function assetRoutes(app: FastifyInstance, opts: { maxUploadBytes?: numbe
     const data = await storage.get(row.id)
     if (data === null) return notFound(reply, 'asset file missing on disk')
     reply.header('content-type', row.mimeType)
-    return row.type === 'production_video' ? sendVideo(reply, data, request.headers.range) : reply.send(data)
+    return row.type === 'production_video' ? sendMediaBytes(reply, data, request.headers.range) : reply.send(data)
   })
 
   // GET /api/dramas/:dramaId/agent/assets/:id

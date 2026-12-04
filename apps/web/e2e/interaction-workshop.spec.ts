@@ -1,7 +1,9 @@
 import { expect, test } from '@playwright/test'
 
 test('previews independent component code with draft parameters and reports the result route', async ({ page }) => {
+  test.slow()
   await page.addInitScript(() => localStorage.setItem('dreamloom-language', 'zh-CN'))
+  const root = '/api/interaction-plugins/plugins/incoming-call-3d/1.1.0'
   const modules: string[] = []
   page.on('request', (request) => {
     const { pathname } = new URL(request.url())
@@ -16,16 +18,22 @@ test('previews independent component code with draft parameters and reports the 
   await name.fill('顾宁')
   expect(modules.filter((path) => path.includes('/incoming-call'))).toEqual([])
 
-  await page.getByRole('tab', { name: '代码', exact: true }).click()
+  const [source] = await Promise.all([
+    page.waitForResponse((response) => response.url().endsWith(`${root}/plugin.mjs`)),
+    page.getByRole('tab', { name: '代码', exact: true }).click(),
+  ])
+  expect(source.ok()).toBe(true)
   const code = page.getByRole('tabpanel', { name: '代码' })
   await expect(code.locator('pre code')).toContainText('export')
   await expect(code.getByRole('textbox')).toHaveCount(0)
   await expect(page.getByTestId('call-phone-3d')).toHaveCount(0)
-  expect(modules.filter((path) => path.endsWith('/three.mjs'))).toEqual([])
+  expect(modules.filter((path) => path.includes('/runtimes/three/'))).toEqual([])
 
   await page.getByRole('tab', { name: '参数' }).click()
-  const plugin = page.waitForResponse((response) => response.url().endsWith('/incoming-call-3d/1.1.0/phone.mjs'))
+  const installed = page.waitForResponse((response) => response.url().endsWith(`${root}/install`))
+  const plugin = page.waitForResponse((response) => response.url().endsWith(`${root}/plugin.mjs`))
   await page.getByRole('button', { name: '开始预演' }).click()
+  expect((await installed).status()).toBe(204)
   expect((await plugin).ok()).toBe(true)
   const phone = page.getByRole('group', { name: '顾宁的来电' })
   const video = page.getByTestId('visit-video')
@@ -44,7 +52,8 @@ test('previews independent component code with draft parameters and reports the 
   await expect(report.getByText('0 → 1')).toBeVisible()
   await expect(video).toHaveJSProperty('paused', true)
   await expect(report.getByText('我去停车场 → 停车场')).toBeVisible({ timeout: 12_000 })
-  expect(modules.some((path) => path.endsWith('/gsap.mjs'))).toBe(false)
+  expect(modules).toContain('/api/interaction-plugins/runtimes/three/0.185.1/runtime.mjs')
+  expect(modules.some((path) => path.includes('/runtimes/gsap/'))).toBe(false)
 
   await page.reload()
   await expect(name).toHaveValue('林遥')
