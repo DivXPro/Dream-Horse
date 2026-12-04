@@ -13,7 +13,7 @@ import { cn } from '@/lib/utils'
 import { useTranslation } from '../i18n/index.js'
 import { InteractiveFlowCanvas } from '../interactive/InteractiveFlowCanvas.js'
 import { InteractionManifestExport } from '../interactive/InteractionManifestExport.js'
-import { InteractiveEdgeInspector, InteractiveJumpInspector, InteractiveNodeInspector, TargetSelect } from '../interactive/InteractiveInspector.js'
+import { InteractiveEdgeEditorDialog, InteractiveJumpInspector, InteractiveNodeInspector, TargetSelect } from '../interactive/InteractiveInspector.js'
 import { InteractivePlayPanel, InteractivePlayStage } from '../interactive/InteractivePlayPanel.js'
 import { InteractiveVariablePanel } from '../interactive/InteractiveRules.js'
 import { InteractiveSidebar } from '../interactive/InteractiveSidebar.js'
@@ -26,10 +26,11 @@ import { CanvasContextMenu, type CanvasMenuEntry } from '../production/CanvasCon
 import { useHashRoute } from '../router.js'
 import { useAppRuntime } from '../runtime.js'
 
-type Selection = { type: 'nodes'; ids: string[] } | { type: 'edge'; id: string } | { type: 'variables' }
+type Selection = { type: 'nodes'; ids: string[] } | { type: 'edge'; id: string; editing?: true } | { type: 'variables' }
 type Playback = FilmPlaybackDraft & { startAt: NodeRef }
 type NodeMenu = { ref: NodeRef; x: number; y: number }
 type PaneMenu = { x: number; y: number }
+type EdgeMenu = PaneMenu & { flowId: string; edgeId: string }
 type TargetDialogKind = 'jump' | 'entry' | 'trial'
 
 const isMacPlatform = () =>
@@ -52,7 +53,7 @@ const nodeColors = [
   ['black', '#18181b'],
 ] as const
 
-function openNodeMenuFromKeyboard(event: KeyboardEvent<HTMLDivElement>) {
+function openCanvasMenuFromKeyboard(event: KeyboardEvent<HTMLDivElement>) {
   if (event.defaultPrevented || (event.key !== 'ContextMenu' && !(event.shiftKey && event.key === 'F10'))) return
   const target = event.target
   if (!(target instanceof HTMLElement) || target.getAttribute('aria-keyshortcuts') !== 'Shift+F10') return
@@ -181,6 +182,7 @@ export function InteractiveProjectView() {
     routeRef ? { type: 'nodes', ids: [routeRef.nodeId] } : undefined)
   const [nodeMenu, setNodeMenu] = useState<NodeMenu | null>(null)
   const [paneMenu, setPaneMenu] = useState<PaneMenu | null>(null)
+  const [edgeMenu, setEdgeMenu] = useState<EdgeMenu | null>(null)
   const [pendingDelete, setPendingDelete] = useState<NodeRef | null>(null)
   const [pendingDeleteFlowId, setPendingDeleteFlowId] = useState<string>()
   const [targetDialog, setTargetDialog] = useState<TargetDialogKind | null>(null)
@@ -304,6 +306,9 @@ export function InteractiveProjectView() {
     ? flow.nodes.find(({ id }) => id === nodeMenu.ref.nodeId)
     : undefined
   const menuTarget = menuNode ? nodeMenu : null
+  const menuEdge = !playback && edgeMenu?.flowId === flow.id
+    ? flow.edges.find(({ id }) => id === edgeMenu.edgeId)
+    : undefined
   const selectedMenuScene = menuTarget && resolveInteractiveSceneRef(project, menuTarget.ref)
   const borderColor = menuNode?.borderColor?.toLowerCase() ?? ''
   const colorOptions = menuTarget ? [
@@ -333,9 +338,11 @@ export function InteractiveProjectView() {
     : 0
   const pendingDeleteFlow = project.flows.find(({ id }) => id === pendingDeleteFlowId)
   const selectedEdge = selection?.type === 'edge' ? flow.edges.find(({ id }) => id === selection.id) : undefined
-  const showInspector = Boolean(playback || selectedNode || selectedEdge || selection?.type === 'variables')
-  const inspectorLabel = selectedEdge ? labels.routeSettings : selection?.type === 'variables' ? labels.variables : labels.nodeSettings
-  const selectedSceneIndex = projection.scenes.findIndex(({ sceneId }) => sceneId === selectedNode?.sceneId)
+  const editedEdge = selection?.type === 'edge' && selection.editing ? selectedEdge : undefined
+  const inspectorNode = selectedNode ?? (selectedEdge && flow.nodes.find(({ id }) => id === selectedEdge.from.nodeId))
+  const showInspector = Boolean(playback || inspectorNode || selection?.type === 'variables')
+  const inspectorLabel = selection?.type === 'variables' ? labels.variables : labels.nodeSettings
+  const selectedSceneIndex = projection.scenes.findIndex(({ sceneId }) => sceneId === inspectorNode?.sceneId)
   const scene = projection.scenes[selectedSceneIndex]
   const previousScene = selectedSceneIndex > 0 ? projection.scenes[selectedSceneIndex - 1]! : null
   const currentFilmNode = playback && findFilmNode(playback.manifest, view?.current)
@@ -376,6 +383,7 @@ export function InteractiveProjectView() {
     if (playback || !perform(() => session.interactiveHistory[action]())) return
     setNodeMenu(null)
     setPaneMenu(null)
+    setEdgeMenu(null)
     const current = session.getInteractiveProject()
     const currentFlow = current?.flows.find(({ id }) => id === flow?.id)
     if (!currentFlow) {
@@ -427,7 +435,17 @@ export function InteractiveProjectView() {
     event.preventDefault()
     event.stopPropagation()
     setPaneMenu(null)
+    setEdgeMenu(null)
     setNodeMenu({ ref, x: event.clientX, y: event.clientY })
+  }
+
+  function openEdgeMenu(event: MouseEvent, edge: InteractiveEdge) {
+    if (playback) return
+    event.preventDefault()
+    event.stopPropagation()
+    setNodeMenu(null)
+    setPaneMenu(null)
+    setEdgeMenu({ flowId: edge.from.flowId, edgeId: edge.id, x: event.clientX, y: event.clientY })
   }
 
   function openPaneMenu(event: MouseEvent | globalThis.MouseEvent) {
@@ -435,14 +453,15 @@ export function InteractiveProjectView() {
     event.preventDefault()
     event.stopPropagation()
     setNodeMenu(null)
+    setEdgeMenu(null)
     setPaneMenu({ x: event.clientX, y: event.clientY })
   }
 
-  function selectEdge(edge: InteractiveEdge) {
+  function selectEdge(edge: InteractiveEdge, editing?: true) {
     if (playback) return
     if (routeFlowId !== edge.from.flowId) navigate({ name: 'script', dramaId, flowId: edge.from.flowId })
     setFlowId(edge.from.flowId)
-    setSelection({ type: 'edge', id: edge.id })
+    setSelection({ type: 'edge', id: edge.id, ...(editing && { editing }) })
   }
 
   function addNode(jumpTarget?: NodeRef) {
@@ -492,11 +511,17 @@ export function InteractiveProjectView() {
   const updateNode = (nodeId: string, patch: InteractiveNodePatch) =>
     flowEdit(() => session.updateInteractiveNode({ flowId: flow.id, nodeId }, patch))
   const updateEdge = (edge: InteractiveEdge) => flowEdit(() => session.upsertInteractiveEdge(edge))
+  const deleteEdge = (edge: InteractiveEdge) => flowEdit(() => {
+    const route = edge.kind === 'result' ? interactiveResultRoutes(flow, labels).get(edge.id) : undefined
+    if (route?.sourceId === edge.from.nodeId) session.setInteractiveResultTarget(edge.from, route.result, undefined)
+    else session.removeInteractiveEdge(flow.id, edge.id)
+    selectNode(edge.from)
+  })
   const setResultTarget = (source: NodeRef, result: InteractiveResultRef, to: NodeRef | undefined) =>
     flowEdit(() => session.setInteractiveResultTarget(source, result, to))
 
   return (
-    <div ref={workspaceRef} data-testid="interactive-project-view" onKeyDown={openNodeMenuFromKeyboard}
+    <div ref={workspaceRef} data-testid="interactive-project-view" onKeyDown={openCanvasMenuFromKeyboard}
       data-inspector={showInspector ? 'open' : 'closed'}
       className={cn(
         'grid h-full min-h-0 min-w-0 [--interactive-inspector-width:20rem] max-xl:[--interactive-inspector-width:18rem] max-lg:[--interactive-inspector-width:17rem] max-md:block max-md:overflow-y-auto',
@@ -519,6 +544,7 @@ export function InteractiveProjectView() {
           }}
           onNodeSelectionChange={changeNodeSelection} onClearSelection={clearCanvasSelection}
           onNodeMenu={openNodeMenu}
+          onEdgeMenu={openEdgeMenu}
           onPaneMenu={openPaneMenu}
           onConnect={(source, target) => {
             const sourceNode = flow.nodes.find(({ id }) => id === source)
@@ -553,39 +579,23 @@ export function InteractiveProjectView() {
             onChoose={(edgeId, visit) => playerRef.current?.choose(edgeId, visit)}
             onRestart={() => playerRef.current?.restart()} />
         ) : (
-          <div key={JSON.stringify([flow.id, selection?.type, selectedNode?.id ?? selectedEdge?.id])}
+          <div key={JSON.stringify([flow.id, inspectorNode?.id ?? selection?.type])}
             className="min-h-0 flex-1 overflow-auto px-3.5 py-3.5">
-            {!selectedNode && !selectedEdge && (
+            {!inspectorNode && (
               <h2 className="mb-4 text-sm font-semibold">{inspectorLabel}</h2>
             )}
-            {selectedNode?.jumpTarget ? (
-              <InteractiveJumpInspector project={project} flow={flow} node={selectedNode}
-                onUpdate={(target) => flowEdit(() => session.updateInteractiveJumpTarget({ flowId: flow.id, nodeId: selectedNode.id }, target))}
+            {inspectorNode?.jumpTarget ? (
+              <InteractiveJumpInspector project={project} flow={flow} node={inspectorNode}
+                onUpdate={(target) => flowEdit(() => session.updateInteractiveJumpTarget({ flowId: flow.id, nodeId: inspectorNode.id }, target))}
                 onOpen={(target) => selectNode(target, true)} />
-            ) : selectedNode ? (
-              <InteractiveNodeInspector key={JSON.stringify([flow.id, selectedNode.id])} project={project} flow={flow}
-                node={selectedNode} scene={scene} previousScene={previousScene} onEdge={selectEdge}
-                onUpdate={(patch) => updateNode(selectedNode.id, patch)}
-                onAddEdge={(to, kind) => addEdge({ flowId: flow.id, nodeId: selectedNode.id }, to, kind)}
-                onDefaultRoute={(to) => setDefaultRoute({ flowId: flow.id, nodeId: selectedNode.id }, to)}
-                onUpdateChoice={updateEdge}
-                onResultTarget={(result, to) => setResultTarget({ flowId: flow.id, nodeId: selectedNode.id }, result, to)}
+            ) : inspectorNode ? (
+              <InteractiveNodeInspector key={JSON.stringify([flow.id, inspectorNode.id])} project={project} flow={flow}
+                node={inspectorNode} scene={scene} previousScene={previousScene} onEdge={selectEdge} onEdgeMenu={openEdgeMenu}
+                onUpdate={(patch) => updateNode(inspectorNode.id, patch)}
+                onAddEdge={(to, kind) => addEdge({ flowId: flow.id, nodeId: inspectorNode.id }, to, kind)}
+                onDefaultRoute={(to) => setDefaultRoute({ flowId: flow.id, nodeId: inspectorNode.id }, to)}
+                onResultTarget={(result, to) => setResultTarget({ flowId: flow.id, nodeId: inspectorNode.id }, result, to)}
               />
-            ) : selectedEdge ? (
-              <InteractiveEdgeInspector key={JSON.stringify([flow.id, selectedEdge.id])} project={project} flow={flow} edge={selectedEdge}
-                onUpdate={updateEdge}
-                onResultTarget={(result, to) => setResultTarget(selectedEdge.from, result, to)}
-                onReorder={(ids) => flowEdit(() => session.reorderInteractiveEdges(selectedEdge.from, ids))}
-                onDelete={() => flowEdit(() => {
-                  const route = selectedEdge.kind === 'result' ? interactiveResultRoutes(flow, labels).get(selectedEdge.id) : undefined
-                  if (route?.sourceId === selectedEdge.from.nodeId) {
-                    session.setInteractiveResultTarget(selectedEdge.from, route.result, undefined)
-                  } else {
-                    session.removeInteractiveEdge(flow.id, selectedEdge.id)
-                  }
-                  selectNode(selectedEdge.from)
-                })}
-                onTarget={(target) => selectNode(target, true)} />
             ) : (
               <InteractiveVariablePanel project={project} flow={flow} session={{
                 upsertInteractiveVariable: (flowId, variable) => session.recordInteractiveEdit(() => session.upsertInteractiveVariable(flowId, variable)),
@@ -595,6 +605,12 @@ export function InteractiveProjectView() {
           </div>
         )}
       </aside>}
+      {!playback && editedEdge && <InteractiveEdgeEditorDialog key={JSON.stringify([flow.id, editedEdge.id])}
+        project={project} flow={flow} edge={editedEdge} onUpdate={updateEdge}
+        onClose={() => selectEdge(editedEdge)}
+        onResultTarget={(result, to) => setResultTarget(editedEdge.from, result, to)}
+        onReorder={(ids) => flowEdit(() => session.reorderInteractiveEdges(editedEdge.from, ids))}
+        onTarget={(target) => selectNode(target, true)} />}
       {targetDialog && (
         <NodeTargetDialog key={JSON.stringify([targetDialog, flow.id])} kind={targetDialog} project={project} flowId={flow.id}
           onClose={() => setTargetDialog(null)} onConfirm={(target) => {
@@ -642,6 +658,17 @@ export function InteractiveProjectView() {
               onSelect: () => setPendingDelete(menuTarget.ref),
             },
           ]} />
+      )}
+      {menuEdge && edgeMenu && (
+        <CanvasContextMenu open anchor={edgeMenu} label={labels.edgeActions} testIdPrefix="interactive-edge"
+          onOpenChange={(open) => { if (!open) setEdgeMenu(null) }}
+          entries={[{
+            type: 'item', key: 'edit-edge', label: labels.editEdge,
+            onSelect: () => selectEdge(menuEdge, true),
+          }, {
+            type: 'item', key: 'delete-edge', label: labels.deleteEdge, icon: <Trash />, destructive: true,
+            onSelect: () => deleteEdge(menuEdge),
+          }]} />
       )}
       {paneMenu && !playback && (
         <CanvasContextMenu open anchor={paneMenu} label={labels.flowActions} testIdPrefix="interactive-pane"

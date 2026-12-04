@@ -195,11 +195,32 @@ test('creating a node and its scene emits one update', () => {
   replica.importUpdate(updates[0]!)
   expect(replica.getInteractiveProject()?.flows[0]?.nodes).toEqual([node])
   expect(node.media).toEqual({ kind: 'video' })
+  expect(node).toMatchObject({ interactionTemplate: 'choice', choiceWindow: { openAtMs: 1000 } })
   expect(replica.getScene(node.sceneId)?.episodeId).toBe(INTERACTIVE_SCRIPT_ID)
   expect(replica.getEpisodeBlocks(INTERACTIVE_SCRIPT_ID)).toMatchObject([
     { type: 'sceneHeading', sceneId: node.sceneId, text: '' },
     { type: 'action', text: '' },
   ])
+})
+
+test('an explicit video selection survives sync and snapshots alongside a legacy binding', () => {
+  const session = newProject()
+  const flowId = session.getInteractiveProject()!.flows[0]!.id
+  const node = session.addInteractiveNode(flowId, { name: 'Warehouse', x: 0, y: 0 })
+  const ref = refFor(flowId, node)
+  const replica = createDramaSession(session.exportSnapshot())
+  const baseline = replica.getVersionBytes()
+  const media = {
+    kind: 'video' as const,
+    assetId: 'legacy_take',
+    selectedVideo: { dramaId: 'another_drama', assetId: 'library_take', title: 'Night exterior' },
+  }
+  session.updateInteractiveNode(ref, { media })
+  replica.importUpdate(session.exportUpdateFrom(baseline))
+
+  expect(replica.getInteractiveProject()?.flows[0]?.nodes[0]?.media).toEqual(media)
+  const restored = createDramaSession(DramaSnapshotSchema.parse(replica.exportSnapshot()))
+  expect(restored.getInteractiveProject()?.flows[0]?.nodes[0]?.media).toEqual(media)
 })
 
 test('persists cross-flow references without creating or owning screenplay scenes', () => {
@@ -507,6 +528,7 @@ test('round-trips cross-flow links, variable definitions and node settings with 
         nodes: [{
           id: first.id, sceneId: first.sceneId, name: 'Old warehouse', x: 16, y: 32,
           media: { kind: 'video' },
+          interactionTemplate: 'choice', choiceWindow: { openAtMs: 1000 },
           prompt: 'Where now?', choiceStyle: 'cards',
           effects: [{ variableId: 'replays', operation: 'add', value: 1 }],
         }],

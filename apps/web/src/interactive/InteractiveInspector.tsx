@@ -1,10 +1,11 @@
-import { useCallback, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
-import { ArrowRight, ArrowUpRight, CaretDown, ChatCircleDots, FilmSlate, Plus, TextAlignCenter, TextAlignLeft, X } from '@phosphor-icons/react'
+import { useCallback, useId, useLayoutEffect, useRef, useState, type MouseEvent, type ReactNode } from 'react'
+import { ArrowRight, ArrowUpRight, CaretDown, ChatCircleDots, Plus, TextAlignCenter, TextAlignLeft, X } from '@phosphor-icons/react'
 import { createId, INTERACTIVE_SCRIPT_ID, InteractiveActionSchema, InteractiveChoiceWindowSchema, isInteractiveFallback, isInteractiveSceneNode, matchesNodeRef, resolveInteractiveSceneRef } from '@dreamloom/script-core'
-import type { InteractiveAction, InteractiveChoiceWindow, InteractiveEdge, InteractiveFlow, InteractiveGraphNode, InteractiveJumpNode, InteractiveNode, InteractiveProject, InteractiveResultRef, InteractiveTemplate, NodeRef, SceneProjection } from '@dreamloom/script-core'
+import type { InteractiveAction, InteractiveChoiceWindow, InteractiveEdge, InteractiveEffect, InteractiveFlow, InteractiveGraphNode, InteractiveJumpNode, InteractiveNode, InteractivePluginRef, InteractiveProject, InteractiveResultRef, InteractiveTemplate, NodeRef, SceneProjection } from '@dreamloom/script-core'
 import { ScriptEditor, selectBlockRanges } from '@dreamloom/script-react'
 import type { Editor } from '@tiptap/core'
-import { Button, buttonVariants } from '@/components/ui/button'
+import { Badge } from '@/components/ui/badge'
+import { Button } from '@/components/ui/button'
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle, DialogTrigger } from '@/components/ui/dialog'
 import { IconTooltipButton } from '@/components/ui/icon-tooltip'
 import { Input } from '@/components/ui/input'
@@ -15,12 +16,12 @@ import { clearSelectionContext } from '../agent/selection-context.js'
 import { SceneScriptPreview } from '../components/SceneScriptDialog.js'
 import { useTranslation } from '../i18n/index.js'
 import { useAppRuntime } from '../runtime.js'
-import { buildHash } from '../router.js'
 import { clearSelectionRequest, useSelectionRequest } from '../views/selection-request.js'
 import { useSelectionRewrite } from '../views/useSelectionRewrite.js'
 import { InteractiveChallengeEditor, InteractivePasswordField, type RenderResultTarget } from './InteractiveChallengeEditor.js'
 import { InteractiveFollowUpEditor } from './InteractiveFollowUpEditor.js'
-import { InteractivePluginSettings } from './InteractivePluginSettings.js'
+import { createInteractivePluginDraft, InteractivePluginSettings } from './InteractivePluginSettings.js'
+import { InteractiveComponentPicker, InteractiveComponentPreview, type InteractiveComponentPreset } from './InteractiveComponentPicker.js'
 import { InteractiveVideoField } from './InteractiveVideoField.js'
 import { getPityVariableIds, InteractiveEdgeRuleEditor, InteractiveEffectsEditor, type InteractiveVariableGroups } from './InteractiveRules.js'
 import { InteractiveSelect } from './InteractiveSelect.js'
@@ -56,14 +57,13 @@ function TextField({ label, value, onChange }: {
   label: string; value: string; onChange: (value: string) => void
 }) {
   return (
-    <label className="grid gap-1 text-xs font-medium">
-      {label}
-      <Input key={value} defaultValue={value} onBlur={(event) => {
+    <PropertyRow label={label}>
+      <Input key={value} aria-label={label} defaultValue={value} onBlur={(event) => {
         const next = event.target.value.trim()
         if (next !== value) onChange(next)
         else event.target.value = value
       }} onKeyDown={(event) => { if (event.key === 'Enter' && !event.nativeEvent.isComposing) event.currentTarget.blur() }} />
-    </label>
+    </PropertyRow>
   )
 }
 
@@ -140,7 +140,7 @@ function SceneEditorLink({ flowId, node, scene, previousScene }: {
         setPane('script')
       }
     }}>
-      <div className="relative h-[172px] overflow-hidden rounded-lg border bg-card">
+      <div className="relative h-24 overflow-hidden rounded-lg border bg-card">
         {scene && (scene.blockIds.length > 1 || scene.headingText || scene.setName || scene.timeOfDay) ? (
           <div aria-hidden="true" inert className="h-full origin-top-left overflow-hidden [zoom:0.68]">
             <SceneScriptPreview scene={scene} previousScene={previousScene} format={format} />
@@ -228,9 +228,9 @@ type NodeProps = {
   onUpdate: (patch: Partial<InteractiveNode>) => void
   onAddEdge: (target: NodeRef, kind: PrimaryRouteKind) => void
   onDefaultRoute: (target: NodeRef) => void
-  onUpdateChoice: (edge: InteractiveEdge) => void
   onResultTarget: SetResultTarget
   onEdge: (edge: InteractiveEdge) => void
+  onEdgeMenu: (event: MouseEvent, edge: InteractiveEdge) => void
 }
 
 const targetValue = (ref: NodeRef) => JSON.stringify([ref.flowId, ref.nodeId])
@@ -283,42 +283,46 @@ function AddConnection({ project, onAdd, continuationOnly }: {
   continuationOnly: boolean
 }) {
   const labels = useInteractiveLabels()
-  const { t } = useTranslation()
   const [open, setOpen] = useState(false)
   const [target, setTarget] = useState<NodeRef | null>(null)
   const [kind, setKind] = useState<PrimaryRouteKind>('choice')
-  if (!open) {
-    return <Button type="button" variant="ghost" size="sm" className="justify-self-start text-muted-foreground"
+  return <>
+    <Button type="button" variant="ghost" size="xs"
       onClick={() => {
         setTarget(null)
         setKind('choice')
         setOpen(true)
       }}><Plus />{labels.addRoute}</Button>
-  }
-  return (
-    <form className="grid gap-2 rounded-lg border p-2" onSubmit={(event) => {
-      event.preventDefault()
-      if (target) onAdd(target, continuationOnly ? 'continue' : kind)
-    }}>
-      <TargetSelect project={project} target={target} onChange={setTarget} />
-      {continuationOnly ? <span className="text-xs text-muted-foreground">{labels.continue}</span>
-        : <RouteKindSelect value={kind} onChange={setKind} />}
-      <div className="flex justify-end gap-1.5">
-        <Button type="button" variant="ghost" size="sm" onClick={() => setOpen(false)}>{t('common.cancel')}</Button>
-        <Button type="submit" size="sm" variant="accent" disabled={!target}>{labels.addRoute}</Button>
+    {open && <InspectorDialog title={labels.addRoute} description={labels.inspectorDialogHint} onClose={() => setOpen(false)}>
+      <div className="grid gap-3">
+        <PropertyRow label={labels.target}><TargetSelect project={project} target={target} onChange={setTarget} /></PropertyRow>
+        <PropertyRow label={labels.routeType}>
+          {continuationOnly ? <span className="text-sm">{labels.continue}</span> : <RouteKindSelect value={kind} onChange={setKind} />}
+        </PropertyRow>
+        <InspectorSaveActions disabled={!target} onClose={() => setOpen(false)} onSave={() => {
+          if (!target) return
+          setOpen(false)
+          onAdd(target, continuationOnly ? 'continue' : kind)
+        }} />
       </div>
-    </form>
-  )
+    </InspectorDialog>}
+  </>
 }
 
-function Section({ title, children }: { title: string; children: ReactNode }) {
-  return <section className="grid min-w-0 gap-2"><h3 className="text-xs font-medium text-muted-foreground">{title}</h3>{children}</section>
+function Section({ title, children, action }: { title: string; children: ReactNode; action?: ReactNode }) {
+  const headingId = useId()
+  return <section aria-labelledby={headingId} className="grid min-w-0 gap-2 border-t pt-3">
+    <div className="flex min-w-0 flex-wrap items-center justify-between gap-1">
+      <h3 id={headingId} className="text-sm font-medium">{title}</h3>{action}
+    </div>
+    {children}
+  </section>
 }
 
 function PropertyRow({ label, children }: { label: string; children: ReactNode }) {
   return (
-    <div className="grid grid-cols-[minmax(4.5rem,auto)_minmax(0,1fr)] items-center gap-2">
-      <span className="text-xs text-muted-foreground">{label}</span>
+    <div className="grid grid-cols-[minmax(0,6.5rem)_minmax(0,1fr)] items-center gap-2">
+      <span className="text-[13px] text-muted-foreground">{label}</span>
       {children}
     </div>
   )
@@ -337,92 +341,112 @@ function Disclosure({ label, summary, children }: { label: string; summary: stri
   )
 }
 
-function ResultTarget({ project, flow, sourceId, result, edgeId, onChange }: {
+function ResultTarget({ project, flow, sourceId, result, edgeId, onChange, draftTarget }: {
   project: InteractiveProject
   flow: InteractiveFlow
   sourceId: string
   result: InteractiveResultRef
   edgeId: string | undefined
   onChange: SetResultTarget
+  draftTarget?: NodeRef | null | undefined
 }) {
   const labels = useInteractiveLabels()
   const edge = flow.edges.find(({ id, kind, from }) =>
     id === edgeId && kind === 'result' && from.flowId === flow.id && from.nodeId === sourceId)
   const fallback = result.kind === 'response' ? labels.inheritedTarget : labels.conditionalTarget
+  const target = draftTarget === undefined ? edge?.to ?? null : draftTarget
+  const missing = draftTarget === undefined && edgeId !== undefined && !edge
   return (
     <div className="grid gap-1 text-xs font-medium">
       {labels.resultTarget}
-      <TargetSelect project={project} target={edge?.to ?? null}
-        label={labels.resultTarget} placeholder={edgeId ? labels.missingResult : fallback}
+      <TargetSelect project={project} target={target}
+        label={labels.resultTarget} placeholder={missing ? labels.missingResult : fallback}
         onChange={(target) => onChange(result, target)} />
-      {edgeId && !edge && <p role="alert" className="text-destructive">{labels.missingResult}</p>}
-      {edgeId && <Button type="button" size="xs" variant="ghost" className="justify-self-start"
+      {missing && <p role="alert" className="text-destructive">{labels.missingResult}</p>}
+      {(target || missing) && <Button type="button" size="xs" variant="ghost" className="justify-self-start"
         onClick={() => onChange(result, undefined)}>{labels.clearResultTarget}</Button>}
     </div>
   )
 }
 
-function DefaultRouteSettings({ label, project, outgoing, onChange }: {
+function DefaultRouteSettings({ label, project, outgoing, onChange, draftTarget }: {
   label: string
   project: InteractiveProject
   outgoing: InteractiveEdge[]
   onChange: (target: NodeRef) => void
+  draftTarget?: NodeRef | undefined
 }) {
   const labels = useInteractiveLabels()
   const defaults = outgoing.filter(isInteractiveFallback)
-  const fallback = defaults[0]
+  const fallback = draftTarget ?? defaults[0]?.to
   if (defaults.length > 1) return <p role="status" className="text-xs text-destructive">{labels.multipleDefaultRoutes}</p>
   return (
     <>
       <PropertyRow label={label}>
-        <TargetSelect project={project} target={fallback?.to ?? null}
+        <TargetSelect project={project} target={fallback ?? null}
           label={label} placeholder={labels.pickDefaultRoute} onChange={onChange} />
       </PropertyRow>
-      {!fallback && <p role="status" className="text-xs text-muted-foreground">{labels.noDefaultRoute}</p>}
+      {!fallback && outgoing.length > 0 && <p role="status" className="text-xs text-muted-foreground">{labels.noDefaultRoute}</p>}
     </>
   )
 }
 
-function VideoChoiceSettings({ project, window, outgoing, hasFollowUp, onWindowChange, onDefaultRoute }: {
+function ChoiceTimeField({ window, onChange, closes = false }: {
+  window: InteractiveChoiceWindow
+  onChange: (window: InteractiveChoiceWindow) => void
+  closes?: boolean
+}) {
+  const labels = useInteractiveLabels()
+  const [invalid, setInvalid] = useState(false)
+  const milliseconds = closes ? window.closeAtMs : window.openAtMs
+  const label = closes ? labels.actionEnd : labels.openAtSeconds
+  return <>
+    <PropertyRow label={label}>
+      <Input key={milliseconds ?? 'unset'} aria-label={label} aria-invalid={invalid || undefined}
+        type="number" min={0} step="any" defaultValue={milliseconds === undefined ? '' : String(milliseconds / 1000)} inputMode="decimal"
+        onChange={() => setInvalid(false)}
+        onBlur={(event) => {
+          const input = event.currentTarget
+          const clearClose = closes && !input.value && !input.validity.badInput
+          const next = clearClose ? undefined : Math.round(input.valueAsNumber * 1000)
+          const result = InteractiveChoiceWindowSchema.safeParse({
+            ...window, ...(closes ? { closeAtMs: next } : { openAtMs: next }),
+          })
+          setInvalid(!result.success)
+          if (!result.success) return
+          input.value = next === undefined ? '' : String(next / 1000)
+          if (next !== milliseconds) onChange(result.data)
+        }}
+        onKeyDown={(event) => { if (event.key === 'Enter') event.currentTarget.blur() }} />
+    </PropertyRow>
+    {invalid && <p role="alert" className="text-xs text-destructive">{closes ? labels.invalidActionTime : labels.invalidChoiceTime}</p>}
+  </>
+}
+
+function VideoChoiceSettings({ project, window, outgoing, duringOnly, onWindowChange, onDefaultRoute, defaultTarget }: {
   project: InteractiveProject
   window: InteractiveChoiceWindow | undefined
   outgoing: InteractiveEdge[]
-  hasFollowUp: boolean
+  duringOnly: boolean
   onWindowChange: (window: InteractiveChoiceWindow | undefined) => void
   onDefaultRoute: (target: NodeRef) => void
+  defaultTarget?: NodeRef | undefined
 }) {
   const labels = useInteractiveLabels()
-  const [invalidTime, setInvalidTime] = useState(false)
 
   return (
     <div className="grid gap-2">
       <PropertyRow label={labels.choiceTiming}>
         <InteractiveSelect label={labels.choiceTiming} value={window ? 'during' : 'end'}
-          options={[{ value: 'end', label: labels.atVideoEnd, disabled: hasFollowUp }, { value: 'during', label: labels.duringVideo }]}
-          onChange={(value) => {
-            setInvalidTime(false)
-            onWindowChange(value === 'during' ? { openAtMs: 1000 } : undefined)
-          }} />
+          options={[{ value: 'end', label: labels.atVideoEnd, disabled: duringOnly }, { value: 'during', label: labels.duringVideo }]}
+          onChange={(value) => onWindowChange(value === 'during' ? { openAtMs: 1000 } : undefined)} />
       </PropertyRow>
       {window && (
         <>
-          <PropertyRow label={labels.openAtSeconds}>
-            <Input key={window.openAtMs} aria-label={labels.openAtSeconds} aria-invalid={invalidTime || undefined}
-              type="number" min={0} step="any" defaultValue={String(window.openAtMs / 1000)} inputMode="decimal"
-              onChange={() => setInvalidTime(false)}
-              onBlur={(event) => {
-                const input = event.currentTarget
-                const seconds = input.valueAsNumber
-                const result = InteractiveChoiceWindowSchema.safeParse({ ...window, openAtMs: Math.round(seconds * 1000) })
-                setInvalidTime(seconds < 0 || !result.success)
-                if (seconds < 0 || !result.success) return
-                input.value = String(result.data.openAtMs / 1000)
-                if (result.data.openAtMs !== window.openAtMs) onWindowChange(result.data)
-              }}
-              onKeyDown={(event) => { if (event.key === 'Enter') event.currentTarget.blur() }} />
-          </PropertyRow>
-          {invalidTime && <p role="alert" className="text-xs text-destructive">{labels.invalidChoiceTime}</p>}
-          <DefaultRouteSettings label={labels.defaultRoute} project={project} outgoing={outgoing} onChange={onDefaultRoute} />
+          <ChoiceTimeField window={window} onChange={onWindowChange} />
+          <ChoiceTimeField window={window} onChange={onWindowChange} closes />
+          <DefaultRouteSettings label={labels.defaultRoute} project={project} outgoing={outgoing}
+            draftTarget={defaultTarget} onChange={onDefaultRoute} />
         </>
       )}
     </div>
@@ -551,12 +575,12 @@ function ChoiceResultEditors({ edge, source, variables, readOnlyVariableIds, ren
 }) {
   const labels = useInteractiveLabels()
   const canAddFollowUp = source?.media && source.choiceWindow && source.ending === undefined
-    && (source.interactionTemplate === undefined || source.interactionTemplate === 'choice-with-follow-up')
+    && source.interactionTemplate === 'choice-with-follow-up' && source.interactionPlugin
   return (
     <div className="grid gap-2">
       <Disclosure label={labels.acceptEffects}
         summary={describeInteractiveEffects(edge.onAcceptEffects, [...variables.global, ...variables.local], labels) || labels.none}>
-        <InteractiveEffectsEditor variables={variables} effects={edge.onAcceptEffects ?? []} readOnlyVariableIds={readOnlyVariableIds}
+        <InteractiveEffectsEditor compact variables={variables} effects={edge.onAcceptEffects ?? []} readOnlyVariableIds={readOnlyVariableIds}
           onChange={(effects) => onChange({ ...edge, onAcceptEffects: effects.length ? effects : undefined })} />
       </Disclosure>
       {(canAddFollowUp || edge.followUp) && <Disclosure label={labels.followUp}
@@ -568,205 +592,355 @@ function ChoiceResultEditors({ edge, source, variables, readOnlyVariableIds, ren
   )
 }
 
-export function InteractiveNodeInspector({
-  project, flow, node, scene, previousScene, onUpdate, onAddEdge, onDefaultRoute, onUpdateChoice, onResultTarget, onEdge,
-}: NodeProps) {
-  const { dramaId, session } = useAppRuntime()
+function InspectorDialog({ title, description, onClose, children }: {
+  title: string
+  description: string
+  onClose: () => void
+  children: ReactNode
+}) {
   const labels = useInteractiveLabels()
-  const [pendingUnlock, setPendingUnlock] = useState(false)
-  const targetRef = { flowId: flow.id, nodeId: node.id }
-  const outgoing = flow.edges.filter(({ from }) => from.nodeId === node.id)
+  return <Dialog open onOpenChange={(open) => { if (!open) onClose() }}>
+    <DialogContent className="flex max-h-[calc(100dvh-2rem)] w-[calc(100vw-2rem)] max-w-2xl flex-col gap-0 p-0">
+      <div className="flex shrink-0 items-start justify-between gap-3 border-b px-4 py-3">
+        <div className="min-w-0">
+          <DialogTitle>{title}</DialogTitle>
+          <DialogDescription className="truncate">{description}</DialogDescription>
+        </div>
+        <DialogClose render={<Button size="icon-sm" variant="ghost" aria-label={labels.done}><X /></Button>} />
+      </div>
+      <div className="min-h-0 overflow-y-auto overscroll-contain p-4">{children}</div>
+    </DialogContent>
+  </Dialog>
+}
+
+function InspectorSaveActions({ onClose, onSave, disabled }: {
+  onClose: () => void; onSave: () => void; disabled?: boolean | undefined
+}) {
+  const { t } = useTranslation()
+  const labels = useInteractiveLabels()
+  return <div className="sticky -bottom-4 z-10 -mx-4 -mb-4 flex justify-end gap-2 border-t bg-popover px-4 pt-3 pb-4">
+    <Button variant="outline" size="sm" onClick={onClose}>{t('common.cancel')}</Button>
+    <Button size="sm" variant="accent" disabled={disabled ?? false} onClick={onSave}>{labels.saveChanges}</Button>
+  </div>
+}
+
+function nodeInteractionTemplate(node: InteractiveNode, hasFollowUp: boolean): InteractiveTemplate | undefined {
+  if (!node.media || node.ending !== undefined) return undefined
+  return node.interactionTemplate ?? node.challenge?.kind ?? (node.choiceWindow
+    ? (hasFollowUp ? 'choice-with-follow-up' : 'choice')
+    : node.action ? 'action' : undefined)
+}
+
+function presetPatch(node: InteractiveNode, preset: InteractiveComponentPreset, labels: ReturnType<typeof useInteractiveLabels>): Partial<InteractiveNode> {
+  const { template, definition } = preset
+  const plugin = definition ? createInteractivePluginDraft(definition, node.interactionPlugin) : undefined
+  const patch = { interactionTemplate: template, interactionPlugin: plugin }
+  if (template === 'action') return {
+    ...patch, choiceWindow: undefined, challenge: undefined,
+    action: node.action ?? { id: createId('action'), label: labels.defaultActionLabel, openAtMs: 0, effects: [] },
+  }
+  if (template === 'draw' || template === 'unlock') return {
+    ...patch, choiceWindow: undefined, action: undefined,
+    challenge: node.challenge?.kind === template ? node.challenge : template === 'draw' ? {
+      kind: 'draw', id: createId('challenge'), label: labels.drawTemplate, openAtMs: 0,
+      outcomes: [{ id: createId('outcome'), label: labels.outcome + ' 1', weight: 1 }],
+    } : undefined,
+  }
+  return { ...patch, choiceWindow: node.choiceWindow ?? { openAtMs: 1000 }, action: undefined, challenge: undefined }
+}
+
+type ConfigPane = 'rules' | 'renderer' | 'display'
+type NodeDialog = { kind: 'picker' } | { kind: 'config'; preset?: InteractiveComponentPreset; pane: ConfigPane } | { kind: 'effects' }
+
+function NodeInteractionEditor({ project, flow, node, outgoing, preset, initialPane, onUpdate, onDefaultRoute, onResultTarget, onClose }: {
+  project: InteractiveProject
+  flow: InteractiveFlow
+  node: InteractiveNode
+  outgoing: InteractiveEdge[]
+  preset?: InteractiveComponentPreset | undefined
+  initialPane: ConfigPane
+  onUpdate: NodeProps['onUpdate']
+  onDefaultRoute: NodeProps['onDefaultRoute']
+  onResultTarget: SetResultTarget
+  onClose: () => void
+}) {
+  const labels = useInteractiveLabels()
   const choices = outgoing.filter(({ kind }) => kind === 'choice')
-  const resultLabels = interactiveResultRoutes(flow, labels)
-  const jumpRefs = new Set(project.flows.flatMap(({ id, nodes }) => nodes.flatMap(({ id: nodeId, jumpTarget }) =>
-    jumpTarget && matchesNodeRef(jumpTarget, targetRef) ? [targetValue({ flowId: id, nodeId })] : [])))
-  const incoming = project.flows.flatMap(({ edges }) => edges)
-    .filter(({ to }) => matchesNodeRef(to, targetRef) || jumpRefs.has(targetValue(to)))
+  const hasFollowUp = choices.some(({ followUp }) => followUp)
+  const [patch, setPatch] = useState<Partial<InteractiveNode>>(() => preset ? presetPatch(node, preset, labels) : {})
+  const configured = { ...node, ...patch }
+  const { challenge } = configured
+  const template = nodeInteractionTemplate(configured, hasFollowUp)
+  const needsPassword = template === 'unlock' && !challenge
+  const [pane, setPane] = useState(initialPane)
+  const [defaultTarget, setDefaultTarget] = useState<NodeRef>()
+  const [resultTargets, setResultTargets] = useState<Record<string, { result: InteractiveResultRef; target: NodeRef | null }>>({})
+  const [pluginDraft, setPluginDraft] = useState<{ value: InteractivePluginRef | undefined; valid: boolean }>()
+  const updatePluginDraft = useCallback((value: InteractivePluginRef | undefined, valid: boolean) => {
+    setPluginDraft({ value, valid })
+  }, [])
   const variables = { global: project.variables, local: flow.variables }
   const readOnlyVariableIds = getPityVariableIds(project, flow)
-  const choiceStyles = [
-    { value: 'list' as const, label: labels.list },
-    { value: 'subtitle' as const, label: labels.subtitle },
-    { value: 'cards' as const, label: labels.cards },
-  ]
-  const shots = session.getShotsByScene(node.sceneId)
-  const storyboard = buildHash({ name: 'storyboard', dramaId, nodeRef: targetRef })
-  const hasFollowUp = choices.some(({ followUp }) => followUp)
-  const challenge = node.challenge
-  const rendererTemplate = node.ending === undefined
-    ? node.interactionTemplate ?? challenge?.kind ?? (node.choiceWindow
-      ? (hasFollowUp ? 'choice-with-follow-up' : 'choice')
-      : node.action ? 'action' : undefined)
-    : undefined
+  const showDisplay = choices.length > 0 && configured.ending === undefined
+  const showRenderer = configured.ending === undefined && configured.interactionPlugin !== undefined
+  const currentPane = pane === 'renderer' && !showRenderer || pane === 'display' && !showDisplay ? 'rules' : pane
+  const update = (changes: Partial<InteractiveNode>) => setPatch((current) => ({ ...current, ...changes }))
+  const stageResultTarget: SetResultTarget = (result, target) =>
+    setResultTargets((current) => ({ ...current, [JSON.stringify(result)]: { result, target: target ?? null } }))
+
   const renderTarget: RenderResultTarget = (result, edgeId) => (
-    <ResultTarget project={project} flow={flow} sourceId={node.id} result={result} edgeId={edgeId} onChange={onResultTarget} />
+    <ResultTarget project={project} flow={flow} sourceId={node.id} result={result} edgeId={edgeId}
+      draftTarget={resultTargets[JSON.stringify(result)]?.target} onChange={stageResultTarget} />
   )
 
-  function changeTemplate(template: InteractiveTemplate | 'auto') {
-    setPendingUnlock(template === 'unlock' && challenge?.kind !== 'unlock')
-    if (template === 'auto') {
-      onUpdate({ interactionTemplate: undefined, ...(challenge && { challenge: undefined }) })
-    } else if (template === 'action') {
-      const action = node.action ?? { id: createId('action'), label: labels.defaultActionLabel, openAtMs: 0, effects: [] }
-      onUpdate({ interactionTemplate: template, action, ...(challenge && { challenge: undefined }) })
-    } else if (template === 'draw') {
-      if (challenge?.kind !== 'draw') onUpdate({
-        interactionTemplate: 'draw', choiceWindow: undefined, action: undefined,
-        challenge: {
-          kind: 'draw', id: createId('challenge'), label: labels.drawTemplate, openAtMs: 0,
-          outcomes: [{ id: createId('outcome'), label: `${labels.outcome} 1`, weight: 1 }],
-        },
-      })
-    } else if (template !== 'unlock') {
-      onUpdate({
-        interactionTemplate: template, choiceWindow: node.choiceWindow ?? { openAtMs: 1000 },
-        ...(challenge && { challenge: undefined }),
-      })
+  function save() {
+    const changes = { ...patch, ...(showRenderer && pluginDraft && { interactionPlugin: pluginDraft.value }) }
+    if (Object.keys(changes).length) onUpdate(changes)
+    if (defaultTarget) onDefaultRoute(defaultTarget)
+    for (const { result, target } of Object.values(resultTargets)) {
+      if (result.kind === 'draw' && (challenge?.kind !== 'draw' || !challenge.outcomes.some(({ id }) => id === result.outcomeId))) continue
+      onResultTarget(result, target ?? undefined)
     }
+    onClose()
   }
 
+  return <div className="grid gap-4">
+    {(showRenderer || showDisplay) && <SegmentedTabs value={currentPane} onChange={setPane}
+      listClassName="h-9 flex-wrap" triggerClassName="px-2.5 text-[13px]"
+      options={[
+        { key: 'rules', label: labels.playbackRules },
+        ...(showRenderer ? [{ key: 'renderer' as const, label: labels.componentParameters }] : []),
+        ...(showDisplay ? [{ key: 'display' as const, label: labels.displayChoice }] : []),
+      ]} />}
+    <div hidden={currentPane !== 'rules'} className="grid gap-3">
+      {node.ending !== undefined &&
+        <TextField label={labels.endingName} value={configured.ending ?? ''}
+          onChange={(ending) => update({ ending: ending || undefined })} />}
+      {configured.ending === undefined && configured.media && (needsPassword ? (
+        <InteractivePasswordField onSave={(password) => update({
+          interactionTemplate: 'unlock', choiceWindow: undefined, action: undefined,
+          challenge: {
+            kind: 'unlock', id: createId('challenge'), label: labels.unlockTemplate, openAtMs: 0,
+            maxAttempts: 3, successEffects: [], ...password,
+          },
+        })} />
+      ) : challenge ? <>
+        <InteractiveChallengeEditor key={challenge.id} value={challenge} variables={variables}
+          readOnlyVariableIds={readOnlyVariableIds} onChange={(challenge) => update({ challenge })} renderTarget={renderTarget} />
+        <DefaultRouteSettings label={labels.challengeFallback} project={project} outgoing={outgoing}
+          draftTarget={defaultTarget} onChange={setDefaultTarget} />
+      </> : <>
+        {template === 'choice-with-follow-up' && !hasFollowUp && <p className="text-sm text-muted-foreground">{labels.followUpHint}</p>}
+        {template !== 'action' && <VideoChoiceSettings project={project} window={configured.choiceWindow}
+          outgoing={outgoing} duringOnly={hasFollowUp || showRenderer || Boolean(preset)} defaultTarget={defaultTarget}
+          onWindowChange={(choiceWindow) => update({ choiceWindow, ...(!choiceWindow && { interactionTemplate: undefined }) })}
+          onDefaultRoute={setDefaultTarget} />}
+        {(template === 'action' || configured.action) && <VideoActionSettings action={configured.action} variables={variables}
+          readOnlyVariableIds={readOnlyVariableIds} onChange={(action) =>
+            update({ action, ...(!action && template === 'action' && { interactionTemplate: undefined, interactionPlugin: undefined }) })} />}
+      </>)}
+    </div>
+    {showRenderer && <div hidden={currentPane !== 'renderer'}>
+      <InteractivePluginSettings choices={choices} template={template} value={configured.interactionPlugin}
+        definition={preset?.definition} locked
+        onChange={(value) => updatePluginDraft(value, true)} onDraftChange={updatePluginDraft} />
+      {!preset && template === 'choice' && <Button size="sm" type="button" variant="ghost" onClick={() => {
+        update({ interactionPlugin: undefined })
+        setPane('rules')
+      }}>{labels.removePlugin}</Button>}
+    </div>}
+    {showDisplay && <div hidden={currentPane !== 'display'} className="grid gap-2">
+      <PropertyRow label={labels.displayChoice}>
+        <InteractiveSelect label={labels.displayChoice} value={configured.choiceStyle ?? 'list'}
+          options={[{ value: 'list', label: labels.list }, { value: 'subtitle', label: labels.subtitle }, { value: 'cards', label: labels.cards }]}
+          onChange={(choiceStyle) => update({ choiceStyle })} />
+      </PropertyRow>
+      <TextField label={labels.prompt} value={configured.prompt ?? ''} onChange={(prompt) => update({ prompt: prompt || undefined })} />
+    </div>}
+    <InspectorSaveActions onClose={onClose} onSave={save}
+      disabled={needsPassword || (showRenderer && pluginDraft?.valid !== true)} />
+  </div>
+}
+
+function EntryEffectsDialog({ project, flow, node, onSave, onClose }: {
+  project: InteractiveProject; flow: InteractiveFlow; node: InteractiveNode
+  onSave: (effects: InteractiveEffect[]) => void; onClose: () => void
+}) {
+  const labels = useInteractiveLabels()
+  const [effects, setEffects] = useState(node.effects ?? [])
+  return <InspectorDialog title={labels.enterEffects} description={node.name} onClose={onClose}>
+    <div className="grid gap-4">
+      <InteractiveEffectsEditor variables={{ global: project.variables, local: flow.variables }} effects={effects}
+        readOnlyVariableIds={getPityVariableIds(project, flow)} onChange={setEffects} />
+      <InspectorSaveActions onClose={onClose} onSave={() => { onSave(effects); onClose() }} />
+    </div>
+  </InspectorDialog>
+}
+
+export function InteractiveNodeInspector({
+  project, flow, node, scene, previousScene, onUpdate, onAddEdge, onDefaultRoute, onResultTarget, onEdge, onEdgeMenu,
+}: NodeProps) {
+  const labels = useInteractiveLabels()
+  const [dialog, setDialog] = useState<NodeDialog>()
+  const closeDialog = () => setDialog(undefined)
+  const ref = { flowId: flow.id, nodeId: node.id }
+  const outgoing = flow.edges.filter(({ from }) => matchesNodeRef(from, ref))
+  const choices = outgoing.filter(({ kind }) => kind === 'choice')
+  const resultLabels = interactiveResultRoutes(flow, labels)
+  const hasFollowUp = choices.some(({ followUp }) => followUp)
+  const template = nodeInteractionTemplate(node, hasFollowUp)
+  const available: InteractiveTemplate[] = [
+    ...(hasFollowUp ? [] : ['choice', 'action'] as const),
+    'choice-with-follow-up',
+    ...(choices.length ? [] : ['unlock', 'draw'] as const),
+  ]
+  const variables = [...project.variables, ...flow.variables]
+  const entryEffects = describeInteractiveEffects(node.effects, variables, labels)
+  const actionEffects = node.media && node.ending === undefined
+    ? describeInteractiveEffects(node.action?.effects, variables, labels) : ''
+  const configured = template !== undefined || Boolean(node.media && node.interactionPlugin && node.ending === undefined)
+  const highlights = node.challenge?.kind === 'draw' ? [
+      { label: labels.outcome, value: String(node.challenge.outcomes.length) },
+      { label: labels.pity, value: node.challenge.pity ? labels.yes : labels.no },
+    ] : node.challenge?.kind === 'unlock' ? [
+      { label: labels.maxAttempts, value: String(node.challenge.maxAttempts) },
+    ] : template === 'action' && node.action ? [
+      { label: labels.actionLabel, value: node.action.label },
+      { label: labels.actionStart, value: String(node.action.openAtMs / 1000) },
+    ] : []
+  const openConfig = (pane: ConfigPane = 'rules') => setDialog({ kind: 'config', pane })
+  const canChooseComponent = Boolean(node.media && node.ending === undefined)
+
   return (
-    <div className="grid min-w-0 gap-4">
-      <header className="-mx-2">
-        <EditableTitle label={labels.nodeName} value={node.name} onChange={(name) => onUpdate({ name })} />
+    <div className="grid min-w-0 gap-3">
+      <header className="flex min-w-0 items-center gap-1">
+        <div className="min-w-0 flex-1"><EditableTitle label={labels.nodeName} value={node.name} onChange={(name) => onUpdate({ name })} /></div>
+        {project.entry && matchesNodeRef(project.entry, ref) && <Badge variant="secondary">{labels.entryTag}</Badge>}
       </header>
-      <Section title={labels.script}>
+      <section aria-label={labels.sceneContent} className="grid min-w-0 border-t pt-3">
         <SceneEditorLink flowId={flow.id} node={node} scene={scene} previousScene={previousScene} />
-      </Section>
-      <div className="grid gap-2">
-        <PropertyRow label={labels.playType}>
-          <InteractiveSelect label={labels.playType} value={node.media?.kind ?? 'text'}
-            options={[{ value: 'text', label: labels.scriptType }, { value: 'video', label: labels.video }]}
-            onChange={(value) => onUpdate({ media: value === 'video' ? { kind: 'video' } : undefined })} />
-        </PropertyRow>
-        {node.media?.kind === 'video' && (
-          <>
-            <a href={storyboard} className={buttonVariants({ variant: 'outline', size: 'sm' })}>
-              <FilmSlate data-icon="inline-start" />{labels.openStoryboard}
-              <span className="text-muted-foreground">{shots.length}</span>
-            </a>
-            <InteractiveVideoField node={node} />
-            {node.ending === undefined && <>
-              <PropertyRow label={labels.interactionTemplate}>
-                <InteractiveSelect label={labels.interactionTemplate} value={pendingUnlock ? 'unlock' : node.interactionTemplate ?? challenge?.kind ?? 'auto'}
-                  options={[
-                    { value: 'auto', label: labels.autoTemplate },
-                    { value: 'choice', label: labels.timedChoiceTemplate, disabled: hasFollowUp },
-                    { value: 'choice-with-follow-up', label: labels.followUpTemplate },
-                    { value: 'action', label: labels.videoAction, disabled: Boolean(node.choiceWindow) },
-                    { value: 'unlock', label: labels.unlockTemplate, disabled: choices.length > 0 },
-                    { value: 'draw', label: labels.drawTemplate, disabled: choices.length > 0 },
-                  ]} onChange={changeTemplate} />
-              </PropertyRow>
-              {pendingUnlock ? <InteractivePasswordField onSave={(password) => {
-                setPendingUnlock(false)
-                onUpdate({
-                  interactionTemplate: 'unlock', choiceWindow: undefined, action: undefined,
-                  challenge: {
-                    kind: 'unlock', id: createId('challenge'), label: labels.unlockTemplate, openAtMs: 0,
-                    maxAttempts: 3, successEffects: [], ...password,
-                  },
-                })
-              }} /> : challenge ? (
-                <>
-                  <InteractiveChallengeEditor key={challenge.id} value={challenge} variables={variables}
-                    readOnlyVariableIds={readOnlyVariableIds} onChange={(challenge) => onUpdate({ challenge })} renderTarget={renderTarget} />
-                  <DefaultRouteSettings label={labels.challengeFallback} project={project} outgoing={outgoing} onChange={onDefaultRoute} />
-                </>
-              ) : <>
-                {node.interactionTemplate === 'choice-with-follow-up' && !hasFollowUp &&
-                  <p className="text-xs text-muted-foreground">{labels.followUpHint}</p>}
-                {node.interactionTemplate !== 'action' && <VideoChoiceSettings project={project} window={node.choiceWindow}
-                  outgoing={outgoing} hasFollowUp={hasFollowUp}
-                  onWindowChange={(choiceWindow) => onUpdate({ choiceWindow, ...(!choiceWindow && { interactionTemplate: undefined }) })}
-                  onDefaultRoute={onDefaultRoute} />}
-                <VideoActionSettings action={node.action} variables={variables} readOnlyVariableIds={readOnlyVariableIds}
-                  onChange={(action) => onUpdate({ action, ...(!action && node.interactionTemplate === 'action' && { interactionTemplate: undefined }) })} />
-              </>}
-            </>}
-            {(node.interactionPlugin || (node.ending === undefined && (node.choiceWindow || node.action || challenge))) &&
-              <Disclosure label={labels.interactionRenderer}
-                summary={node.interactionPlugin ? `${node.interactionPlugin.id}@${node.interactionPlugin.version}` : labels.defaultRenderer}>
-                <InteractivePluginSettings choices={choices} template={rendererTemplate}
-                  value={node.interactionPlugin} onChange={(interactionPlugin) => onUpdate({ interactionPlugin })} />
-              </Disclosure>}
-          </>
-        )}
-      </div>
-      <Section title={labels.outgoing}>
-        {outgoing.map((edge) => (
-          <Button key={edge.id} type="button" variant="ghost" size="sm" className="min-w-0 justify-start"
+      </section>
+      <section aria-label={labels.playbackMedia} className="grid min-w-0 border-t pt-3">
+        <InteractiveVideoField node={node} onChange={(media) => onUpdate({ media })} />
+      </section>
+      <Section title={labels.connections} action={node.ending === undefined &&
+        <AddConnection project={project} onAdd={onAddEdge} continuationOnly={Boolean(node.media && node.challenge)} />}>
+        {outgoing.map((edge) => {
+          const target = project.flows.find(({ id }) => id === edge.to.flowId)?.nodes.find(({ id }) => id === edge.to.nodeId)
+          const name = describeInteractiveEdge(edge, labels, resultLabels.get(edge.id)?.label)
+          return <Button key={edge.id} type="button" variant="ghost" size="sm"
+            aria-label={name} aria-description={target?.name ?? labels.missingTarget}
+            aria-keyshortcuts="Shift+F10"
+            className="grid min-w-0 grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] gap-1.5 px-1.5 text-start"
+            onContextMenu={(event) => onEdgeMenu(event, edge)}
             onClick={() => onEdge(edge)}>
-            <ArrowRight className="text-muted-foreground" />
-            <span className="truncate">{describeInteractiveEdge(edge, labels, resultLabels.get(edge.id)?.label)}</span>
-            {edge.followUp && <span aria-hidden className="ms-auto shrink-0 text-muted-foreground">{labels.followUp} · {edge.followUp.options.length}</span>}
+            <span className="truncate" title={name}>{name}</span>
+            <ArrowRight aria-hidden className="text-muted-foreground" />
+            <span className="truncate text-end text-muted-foreground" title={target?.name}>{target?.name ?? labels.missingTarget}</span>
           </Button>
-        ))}
-        <AddConnection project={project} onAdd={onAddEdge} continuationOnly={Boolean(node.media && challenge)} />
+        })}
       </Section>
-      {incoming.length > 0 && (
-        <Section title={labels.incoming}>
-          {incoming.map((edge) => (
-            <Button key={JSON.stringify([edge.from.flowId, edge.id])} type="button" variant="ghost" size="sm"
-              className="min-w-0 justify-start" onClick={() => onEdge(edge)}>
-              <span className="truncate">{describeInteractiveEdge(edge, labels, edge.kind === 'result'
-                ? interactiveResultRoutes(project.flows.find(({ id }) => id === edge.from.flowId) ?? flow, labels).get(edge.id)?.label
-                : undefined)}</span>
-            </Button>
-          ))}
-        </Section>
-      )}
-      <Disclosure label={labels.enterEffects} summary={describeInteractiveEffects(node.effects, [...variables.global, ...variables.local], labels) || labels.none}>
-        <InteractiveEffectsEditor variables={variables} effects={node.effects ?? []} readOnlyVariableIds={readOnlyVariableIds}
-          onChange={(effects) => onUpdate({ effects })} />
-      </Disclosure>
-      {choices.length > 0 && (
-        <>
-          <Section title={labels.resultRoute}>
-            {choices.map((edge) => <Disclosure key={edge.id} label={edge.label} summary="">
-              <ChoiceResultEditors edge={edge} source={node} variables={variables} readOnlyVariableIds={readOnlyVariableIds}
-                renderTarget={renderTarget} onChange={onUpdateChoice} />
-            </Disclosure>)}
-          </Section>
-          <Disclosure label={labels.displayChoice} summary={choiceStyles.find(({ value }) => value === (node.choiceStyle ?? 'list'))?.label ?? labels.list}>
-            <div className="grid gap-2">
-              <InteractiveSelect label={labels.displayChoice} value={node.choiceStyle ?? 'list'} options={choiceStyles}
-                onChange={(choiceStyle) => onUpdate({ choiceStyle })} />
-              <TextField label={labels.prompt} value={node.prompt ?? ''} onChange={(prompt) => onUpdate({ prompt: prompt || undefined })} />
-            </div>
-          </Disclosure>
-        </>
-      )}
-      <Disclosure label={labels.ending} summary={node.ending || labels.none}>
-        <TextField label={labels.endingName} value={node.ending ?? ''} onChange={(ending) => onUpdate({ ending: ending || undefined })} />
-      </Disclosure>
+      <Section title={labels.componentSection} action={<div className="flex flex-wrap gap-0.5">
+        {canChooseComponent && <Button size="xs" variant="ghost" onClick={() => setDialog({ kind: 'picker' })}>
+          {configured ? labels.changeComponent : labels.chooseComponent}
+        </Button>}
+        {canChooseComponent
+          ? <Button size="xs" variant="outline" onClick={() => openConfig()}>{labels.configureInteraction}</Button>
+          : node.ending !== undefined
+            ? <Button size="xs" variant="ghost" onClick={() => openConfig()}>{labels.editEnding}</Button>
+            : choices.length > 0 && <Button size="xs" variant="ghost" onClick={() => openConfig('display')}>
+              {labels.displayChoice}
+            </Button>}
+      </div>}>
+        {canChooseComponent ? <>
+          <InteractiveComponentPreview template={template ?? 'choice'} value={node.interactionPlugin} highlights={highlights} />
+          {node.choiceWindow && <ChoiceTimeField window={node.choiceWindow} onChange={(choiceWindow) => onUpdate({ choiceWindow })} />}
+          {!configured && choices.length > 0 && <p className="text-[13px] text-muted-foreground">{labels.atVideoEnd}</p>}
+        </> : <p className="text-[13px] text-muted-foreground">
+          {node.ending ?? (choices.length ? labels.atVideoEnd : labels.noComponent)}
+        </p>}
+      </Section>
+      <Section title={labels.nodeVariables} action={<Button size="xs" variant="ghost" onClick={() => setDialog({ kind: 'effects' })}>
+        {entryEffects ? labels.editEntryEffects : labels.addEntryEffects}
+      </Button>}>
+        <PropertyRow label={labels.enterEffects}><span className="text-[13px]">{entryEffects || labels.none}</span></PropertyRow>
+        {actionEffects && <PropertyRow label={node.action?.label ?? labels.videoAction}>
+          <button type="button" className="text-start text-[13px] text-primary hover:underline" onClick={() => openConfig()}>{actionEffects}</button>
+        </PropertyRow>}
+      </Section>
+      {dialog?.kind === 'effects' && <EntryEffectsDialog project={project} flow={flow} node={node}
+        onSave={(effects) => onUpdate({ effects })} onClose={closeDialog} />}
+      {dialog && dialog.kind !== 'effects' && <InspectorDialog
+        title={dialog.kind === 'picker' ? labels.chooseComponent : labels.componentSection} description={node.name} onClose={closeDialog}>
+        {dialog.kind === 'picker' ? <InteractiveComponentPicker allowedTemplates={available}
+          onSelect={(preset) => setDialog({ kind: 'config', preset, pane: preset.definition ? 'renderer' : 'rules' })} />
+          : <NodeInteractionEditor project={project} flow={flow} node={node} outgoing={outgoing} preset={dialog.preset}
+            initialPane={dialog.pane} onUpdate={onUpdate} onDefaultRoute={onDefaultRoute} onResultTarget={onResultTarget} onClose={closeDialog} />}
+      </InspectorDialog>}
     </div>
   )
 }
 
-export function InteractiveEdgeInspector({ project, flow, edge, onUpdate, onReorder, onDelete, onTarget, onResultTarget }: {
+type EdgeEditorProps = {
   project: InteractiveProject; flow: InteractiveFlow; edge: InteractiveEdge
   onUpdate: (edge: InteractiveEdge) => void
   onReorder: (edgeIds: string[]) => void
-  onDelete: () => void
   onTarget: (target: NodeRef) => void
   onResultTarget: SetResultTarget
+}
+
+export function InteractiveEdgeEditorDialog({ onClose, onResultTarget, onUpdate, onReorder, ...props }: EdgeEditorProps & {
+  onClose: () => void
+}) {
+  const labels = useInteractiveLabels()
+  const [edge, setEdge] = useState(props.edge)
+  const [order, setOrder] = useState<string[]>()
+  const [targets, setTargets] = useState<Record<string, { result: InteractiveResultRef; target: NodeRef | null }>>({})
+  const remaining = order?.map((id) => props.flow.edges.find((item) => item.id === id)).filter((item): item is InteractiveEdge => Boolean(item))
+  const flow = remaining ? {
+    ...props.flow, edges: [...props.flow.edges.filter(({ id }) => !order?.includes(id)), ...remaining],
+  } : props.flow
+  return <InspectorDialog title={labels.routeSettings} description={props.edge.label} onClose={onClose}>
+    <div className="grid gap-4">
+      <InteractiveEdgeInspector {...props} flow={flow} edge={edge} onUpdate={setEdge} onReorder={setOrder}
+        draftTarget={(result) => targets[JSON.stringify(result)]?.target}
+        onResultTarget={(result, target) =>
+          setTargets((current) => ({ ...current, [JSON.stringify(result)]: { result, target: target ?? null } }))} />
+      <InspectorSaveActions onClose={onClose} onSave={() => {
+        if (edge !== props.edge) onUpdate(edge)
+        if (order) onReorder(order)
+        for (const { result, target } of Object.values(targets)) {
+          if (result.kind === 'response' && result.edgeId === edge.id &&
+            !edge.followUp?.options.some(({ id }) => id === result.optionId)) continue
+          onResultTarget(result, target ?? undefined)
+        }
+        onClose()
+      }} />
+    </div>
+  </InspectorDialog>
+}
+
+function InteractiveEdgeInspector({ project, flow, edge, onUpdate, onReorder, onTarget, onResultTarget, draftTarget }: EdgeEditorProps & {
+  draftTarget: (result: InteractiveResultRef) => NodeRef | null | undefined
 }) {
   const labels = useInteractiveLabels()
   const variables = { global: project.variables, local: flow.variables }
   const readOnlyVariableIds = getPityVariableIds(project, flow)
-  const sourceEdges = flow.edges.filter(({ from }) => from.nodeId === edge.from.nodeId)
+  const sourceEdges = flow.edges.filter(({ from }) => matchesNodeRef(from, edge.from))
+    .map((stored) => stored.id === edge.id ? edge : stored)
   const ordered = sourceEdges.filter(({ kind }) => kind !== 'result')
   const continuations = ordered.filter(({ kind }) => kind === 'continue')
   const fallbackIndex = continuations.findIndex(isInteractiveFallback)
   const fallbackOutOfOrder = fallbackIndex >= 0 && fallbackIndex !== continuations.length - 1
   const index = ordered.findIndex(({ id }) => id === edge.id)
-  const hasTarget = Boolean(resolveInteractiveSceneRef(project, edge.to))
   const source = flow.nodes.find(({ id }) => id === edge.from.nodeId)
   const route = edge.kind === 'result' ? interactiveResultRoutes(flow, labels).get(edge.id) : undefined
   const boundResult = route?.sourceId === edge.from.nodeId ? route : undefined
+  const target = (boundResult && draftTarget(boundResult.result)) ?? edge.to
+  const hasTarget = Boolean(resolveInteractiveSceneRef(project, target))
   const renderTarget: RenderResultTarget = (result, edgeId) => (
-    <ResultTarget project={project} flow={flow} sourceId={edge.from.nodeId} result={result} edgeId={edgeId} onChange={onResultTarget} />
+    <ResultTarget project={project} flow={flow} sourceId={edge.from.nodeId} result={result} edgeId={edgeId}
+      onChange={onResultTarget} draftTarget={draftTarget(result)} />
   )
   const summary = describeInteractiveRule(edge.rule, [...project.variables, ...flow.variables], labels)
   function move(offset: number) {
@@ -794,15 +968,14 @@ export function InteractiveEdgeInspector({ project, flow, edge, onUpdate, onReor
           <div className="flex min-w-0 items-center gap-1">
             {edge.kind === 'result' && !boundResult
               ? <span role="alert" className="text-xs text-destructive">{labels.missingResult}</span>
-              : <TargetSelect project={project} target={edge.to} onChange={(to) => {
+              : <TargetSelect project={project} target={target} onChange={(to) => {
                 if (boundResult) onResultTarget(boundResult.result, to)
                 else onUpdate({ ...edge, to })
               }} />}
             <Button type="button" variant="ghost" size="icon-xs" aria-label={labels.locateTarget} title={labels.locateTarget}
-              disabled={!hasTarget} onClick={() => onTarget(edge.to)}><ArrowUpRight aria-hidden /></Button>
+              disabled={!hasTarget} onClick={() => onTarget(target)}><ArrowUpRight aria-hidden /></Button>
           </div>
         </PropertyRow>
-        {source?.name && <p className="truncate text-xs text-muted-foreground">{labels.fromNode} {source.name}</p>}
       </div>
       {edge.kind !== 'result' && ordered.length > 1 && (
         <PropertyRow label={edge.kind === 'choice' ? labels.choiceOrder : labels.priority}>
@@ -815,17 +988,14 @@ export function InteractiveEdgeInspector({ project, flow, edge, onUpdate, onReor
       )}
       {edge.kind !== 'result' && fallbackOutOfOrder && <p role="status" className="text-xs text-destructive">{labels.fallbackOrder}</p>}
       {edge.kind !== 'result' && <Disclosure label={labels.rule} summary={summary || (isInteractiveFallback(edge) ? labels.fallback : labels.none)}>
-        <InteractiveEdgeRuleEditor variables={variables} rule={edge.rule} onChange={(rule) => onUpdate({ ...edge, rule })} />
+        <InteractiveEdgeRuleEditor compact variables={variables} rule={edge.rule} onChange={(rule) => onUpdate({ ...edge, rule })} />
       </Disclosure>}
       <Disclosure label={labels.effects} summary={describeInteractiveEffects(edge.effects, [...variables.global, ...variables.local], labels) || labels.none}>
-        <InteractiveEffectsEditor variables={variables} effects={edge.effects ?? []} readOnlyVariableIds={readOnlyVariableIds}
+        <InteractiveEffectsEditor compact variables={variables} effects={edge.effects ?? []} readOnlyVariableIds={readOnlyVariableIds}
           onChange={(effects) => onUpdate({ ...edge, effects })} />
       </Disclosure>
       {edge.kind === 'choice' && <ChoiceResultEditors edge={edge} source={source} variables={variables}
         readOnlyVariableIds={readOnlyVariableIds} renderTarget={renderTarget} onChange={onUpdate} />}
-      <div className="flex justify-end border-t pt-2">
-        <Button type="button" variant="ghost" size="xs" className="text-destructive hover:text-destructive" onClick={onDelete}>{labels.deleteEdge}</Button>
-      </div>
     </div>
   )
 }

@@ -37,6 +37,7 @@ type StoryEdge = Edge<{
   lane: number
   parallelIndex: number
   onSelect: () => void
+  onContextMenu?: (event: MouseEvent) => void
 }, 'story'>
 
 function NodeCard({ data, selected }: NodeProps<StoryNode>) {
@@ -95,7 +96,9 @@ function RouteEdge({ id, source, target, sourceX, sourceY, targetX, targetY, mar
           className={cn('nodrag nopan pointer-events-auto absolute grid max-w-44 rounded-md border bg-background px-1.5 py-0.5 text-center text-xs', selected && 'border-primary')}
           style={{ transform: `translate(-50%, -50%) translate(${labelX}px, ${labelY}px)` }}
           aria-label={data?.summary ? `${label} · ${data.summary}` : undefined}
+          aria-keyshortcuts={data?.onContextMenu ? 'Shift+F10' : undefined}
           title={data?.summary || undefined}
+          onContextMenu={data?.onContextMenu}
           onClick={data?.onSelect}>
           <span className="truncate font-medium">{label}</span>
           {data?.summary && <span className="truncate text-[10px] text-muted-foreground">{data.summary}</span>}
@@ -173,6 +176,7 @@ type Props = {
   onNodeSelectionChange: (changes: NodeSelectionChange[]) => void
   onClearSelection: () => void
   onNodeMenu: (event: MouseEvent, ref: NodeRef) => void
+  onEdgeMenu: (event: MouseEvent, edge: InteractiveEdge) => void
   onPaneMenu: (event: MouseEvent | globalThis.MouseEvent) => void
   onEdge: (edge: InteractiveEdge) => void
   onConnect: (source: string, target: string) => void
@@ -182,7 +186,7 @@ type Props = {
 
 export function InteractiveFlowCanvas({
   flow, project, selectedNodeIds, selectedEdgeId, visitedNodes, visitedEdges, currentNodeId, focusRequest,
-  locked, onNode, onOpenJump, onNodeSelectionChange, onClearSelection, onNodeMenu, onPaneMenu, onEdge, onConnect, onMoveNodes, onAdd,
+  locked, onNode, onOpenJump, onNodeSelectionChange, onClearSelection, onNodeMenu, onEdgeMenu, onPaneMenu, onEdge, onConnect, onMoveNodes, onAdd,
   edgeStyle,
 }: Props) {
   const labels = useInteractiveLabels()
@@ -263,11 +267,12 @@ export function InteractiveFlowCanvas({
           lane: edge.to.flowId === flow.id ? (siblingIndex - (siblings.length - 1) / 2) * 34 : 0,
           parallelIndex: edge.to.flowId === flow.id ? siblingIndex : 0,
           onSelect: () => onEdge(edge),
+          ...(!locked && { onContextMenu: (event: MouseEvent) => onEdgeMenu(event, edge) }),
         },
       }
     })
     return { nodes, edges }
-  }, [flow, project, selectedNodeIds, selectedNodeId, selectedEdgeId, visitedNodes, visitedEdges, currentNodeId, labels, locked, onEdge, edgeStyle])
+  }, [flow, project, selectedNodeIds, selectedNodeId, selectedEdgeId, visitedNodes, visitedEdges, currentNodeId, labels, locked, onEdge, onEdgeMenu, edgeStyle])
   const [nodes, setNodes] = useState(pair.nodes)
   useEffect(() => {
     setNodes((previous) => {
@@ -329,6 +334,7 @@ export function InteractiveFlowCanvas({
       }}
       onPaneContextMenu={onPaneMenu} onSelectionContextMenu={onPaneMenu}
       onEdgeClick={(_event, selected) => selected.data?.onSelect()}
+      onEdgeContextMenu={(event, edge) => edge.data?.onContextMenu?.(event)}
       onConnect={({ source, target }) => { if (source && target) onConnect(source, target) }}
       nodesFocusable edgesFocusable fitView fitViewOptions={{ padding: 0.2, maxZoom: 1 }}
       {...viewportOptions} colorMode={resolvedTheme === 'dark' ? 'dark' : 'light'} proOptions={{ hideAttribution: true }}

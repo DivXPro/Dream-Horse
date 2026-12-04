@@ -1,7 +1,9 @@
 import { useEffect, useState } from 'react'
-import { FolderSimple, Images, Plus } from '@phosphor-icons/react'
+import { FolderSimple, Images, Plus, X } from '@phosphor-icons/react'
 import { ImagePreview, type ImagePreviewOrigin } from '@/components/ImagePreview.js'
 import { Button } from '@/components/ui/button'
+import { VideoThumbnail } from '@/components/VideoThumbnail'
+import { Dialog, DialogClose, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
 import { useTranslation } from '@/i18n'
 import { errorText } from '@/i18n/ui-error'
@@ -15,7 +17,51 @@ const cardClass = 'group min-w-0 rounded-xl text-left outline-none focus-visible
 const assetCoverClass = 'relative block aspect-[4/3] w-full overflow-hidden rounded-xl bg-muted'
 const directoryCoverClass = 'grid aspect-[4/3] w-full overflow-hidden rounded-xl bg-muted'
 
-function MediaPreview({ entry, origin, onClose }: { entry: MediaEntry; origin: ImagePreviewOrigin; onClose(): void }) {
+function MediaCover({ entry, className }: { entry: MediaEntry; className: string }) {
+  const member = entry.members[0]
+  if (!member) return null
+  const src = mediaImageUrl(entry.dramaId, member.assetId)
+  return entry.kind === 'video'
+    ? <VideoThumbnail src={src} lazy className={cn('aspect-auto', className)} />
+    : <img src={src} alt="" loading="lazy" className={cn('object-cover', className)} />
+}
+
+function MediaVideoPreview({ entry, trigger, onClose }: {
+  entry: MediaEntry
+  trigger: HTMLElement | null
+  onClose(): void
+}) {
+  const { t } = useTranslation()
+  const member = entry.members[0]
+  if (!member) return null
+
+  return (
+    <Dialog open onOpenChange={(open) => { if (!open) onClose() }}>
+      <DialogContent
+        className="w-[calc(100%-2rem)] max-w-4xl"
+        overlayClassName="bg-black/85 supports-backdrop-filter:backdrop-blur-none"
+        finalFocus={() => trigger ?? false}
+      >
+        <DialogHeader className="flex-row items-start justify-between gap-3">
+          <div className="min-w-0 break-words">
+            <DialogTitle>{entry.title}</DialogTitle>
+            <DialogDescription>{entry.dramaName}</DialogDescription>
+          </div>
+          <DialogClose variant="ghost" size="icon-sm" aria-label={t('media.imageArea.close')}><X /></DialogClose>
+        </DialogHeader>
+        <video
+          src={mediaImageUrl(entry.dramaId, member.assetId)}
+          controls
+          playsInline
+          preload="metadata"
+          className="max-h-[75dvh] w-full rounded-lg bg-black object-contain"
+        />
+      </DialogContent>
+    </Dialog>
+  )
+}
+
+function MediaImagePreview({ entry, origin, onClose }: { entry: MediaEntry; origin: ImagePreviewOrigin; onClose(): void }) {
   const { t } = useTranslation()
   const images = entry.members.map((member, index) => ({
     url: mediaImageUrl(entry.dramaId, member.assetId),
@@ -63,21 +109,18 @@ function DirectoryCard({ directory, entries, onOpen }: {
 }) {
   const { t } = useTranslation()
   const [first, ...additional] = entries.slice(0, 4)
-  const coverMember = first?.members[0]
   return (
     <button type="button" className={cardClass} onClick={onOpen}>
       <span className={cn(directoryCoverClass, additional.length ? 'grid-rows-[minmax(0,1fr)_26%] gap-1' : 'grid-rows-1')}>
-        {first && coverMember ? (
-          <img src={mediaImageUrl(first.dramaId, coverMember.assetId)} alt="" loading="lazy"
-            className="size-full min-h-0 rounded-md object-cover" />
+        {first?.members.length ? (
+          <MediaCover entry={first} className="size-full min-h-0 rounded-md" />
         ) : (
           <span className="grid place-items-center text-muted-foreground"><FolderSimple className="size-7" /></span>
         )}
         {additional.length > 0 && (
           <span className="grid min-h-0 auto-cols-fr grid-flow-col gap-1">
             {additional.map((entry) => (
-              <img key={entry.id} src={mediaImageUrl(entry.dramaId, entry.members[0]!.assetId)} alt="" loading="lazy"
-                className="size-full min-h-0 rounded-md object-cover" />
+              <MediaCover key={entry.id} entry={entry} className="size-full min-h-0 rounded-md" />
             ))}
           </span>
         )}
@@ -102,7 +145,7 @@ export function MediaLibraryView() {
 
   useEffect(() => {
     const controller = new AbortController()
-    void loadMediaLibrary(controller.signal).then((result) => {
+    void loadMediaLibrary(controller.signal, 'all').then((result) => {
       if (!controller.signal.aborted) setData(result)
     }).catch((cause: unknown) => {
       if (!controller.signal.aborted) setError(cause)
@@ -159,54 +202,55 @@ export function MediaLibraryView() {
             <Button variant="outline" size="sm" onClick={reload}>{t('common.retry')}</Button>
           </div>
         )}
+        {!directoryList && data && (
+          <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
+            <div className="flex gap-1.5" role="group" aria-label={t('media.library.format')}>
+              {(['all', 'single', 'set'] as const).map((item) => (
+                <Button key={item} size="sm" variant={filter === item ? 'secondary' : 'ghost'}
+                  aria-pressed={filter === item} onClick={() => setFilter(item)}>
+                  {t(`media.library.filters.${item}`)}
+                </Button>
+              ))}
+            </div>
+            <Input type="search" className="max-w-56" aria-label={t('media.library.search')} placeholder={t('media.library.search')}
+              value={search} onChange={(event) => setSearch(event.target.value)} />
+          </div>
+        )}
         {!data && !error && <p role="status" className="text-sm text-muted-foreground">{t('media.library.loading')}</p>}
-        {data && (directoryList ? (
+        {data && directoryList && (
           <div className={gridClass}>
             {data.directories.map((item) => (
               <DirectoryCard key={item.id} directory={item} entries={entries.filter((entry) => entry.directoryIds.includes(item.id))}
                 onOpen={() => switchView('directories', item.id)} />
             ))}
           </div>
-        ) : (
-          <>
-            <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
-              <div className="flex gap-1.5" role="group" aria-label={t('media.library.format')}>
-                {(['all', 'single', 'set'] as const).map((item) => (
-                  <Button key={item} size="sm" variant={filter === item ? 'secondary' : 'ghost'}
-                    aria-pressed={filter === item} onClick={() => setFilter(item)}>
-                    {t(`media.library.filters.${item}`)}
-                  </Button>
-                ))}
-              </div>
-              <Input type="search" className="max-w-56" aria-label={t('media.library.search')} placeholder={t('media.library.search')}
-                value={search} onChange={(event) => setSearch(event.target.value)} />
-            </div>
-            {visible.length ? (
-              <div className={gridClass}>
-                {visible.map((entry) => (
-                  <button key={entry.id} type="button" className={cardClass} aria-haspopup="dialog"
-                    onClick={(event) => setPreview({
-                      entry,
-                      origin: { image: event.currentTarget.querySelector('img'), trigger: event.currentTarget },
-                    })}>
-                    <span className={assetCoverClass}>
-                      <img src={mediaImageUrl(entry.dramaId, entry.members[0]!.assetId)} alt="" loading="lazy"
-                        className="size-full object-cover" />
-                      {entry.members.length > 1 && (
-                        <span className="absolute right-2 bottom-2 inline-flex items-center gap-1 rounded-md bg-background px-2 py-1 text-xs">
-                          <Images className="size-3.5" />{t('media.library.imageCount', { count: entry.members.length })}
-                        </span>
-                      )}
+        )}
+        {data && !directoryList && (visible.length ? (
+          <div className={gridClass}>
+            {visible.map((entry) => (
+              <button key={entry.id} type="button" className={cardClass} aria-haspopup="dialog"
+                onClick={(event) => setPreview({
+                  entry,
+                  origin: { image: event.currentTarget.querySelector('img'), trigger: event.currentTarget },
+                })}>
+                <span className={assetCoverClass}>
+                  <MediaCover entry={entry} className="size-full rounded-none" />
+                  {entry.members.length > 1 && (
+                    <span className="absolute right-2 bottom-2 inline-flex items-center gap-1 rounded-md bg-background px-2 py-1 text-xs">
+                      <Images className="size-3.5" />{t('media.library.imageCount', { count: entry.members.length })}
                     </span>
-                    <span className="mt-2 block break-words text-sm font-medium">{entry.title}</span>
-                  </button>
-                ))}
-              </div>
-            ) : <p className="py-6 text-sm text-muted-foreground">{t('media.library.empty')}</p>}
-          </>
-        ))}
+                  )}
+                </span>
+                <span className="mt-2 block break-words text-sm font-medium">{entry.title}</span>
+              </button>
+            ))}
+          </div>
+        ) : <p className="py-6 text-sm text-muted-foreground">{t('media.library.empty')}</p>)}
       </section>
-      {preview && <MediaPreview {...preview} onClose={() => setPreview(null)} />}
+      {preview && (preview.entry.kind === 'video'
+        ? <MediaVideoPreview entry={preview.entry} trigger={preview.origin.trigger} onClose={() => setPreview(null)} />
+        : <MediaImagePreview {...preview} onClose={() => setPreview(null)} />
+      )}
       {editor && (
         <MediaDirectoryDialog
           {...(editor === 'manage' && directory ? { directory } : {})}

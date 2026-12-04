@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from 'node:crypto'
-import { and, asc, desc, eq, inArray } from 'drizzle-orm'
+import { and, asc, desc, eq, inArray, like, or } from 'drizzle-orm'
 import type { FastifyInstance, FastifyReply } from 'fastify'
 import { z } from 'zod'
 import { writeDbBatch } from '../db/index.js'
@@ -14,6 +14,7 @@ const starterSet = new Set<string>(starterIds)
 const roles = mediaEntryAssets.role.enumValues
 const directoryIdentifier = z.string().min(1).max(100)
 const directoryBody = z.object({ name: z.string().trim().min(1).max(60) })
+const libraryQuery = z.object({ kind: z.enum(['image', 'video', 'all']).default('image') })
 const collectBody = z.object({
   title: z.string().trim().min(1).max(160),
   members: z.array(z.object({ assetId: z.string().min(1).max(200), role: z.enum(roles).optional() })).min(1).max(12),
@@ -27,6 +28,7 @@ type LibraryEntry = {
   dramaId: string
   dramaName: string
   title: string
+  kind: 'image' | 'video'
   directoryIds: string[]
   members: { assetId: string; role: typeof mediaEntryAssets.$inferSelect.role }[]
 }
@@ -86,6 +88,7 @@ export function mediaLibraryRoutes(app: FastifyInstance) {
         .innerJoin(mediaEntries, eq(mediaEntries.id, mediaDirectoryEntries.entryId))
         .innerJoin(dramaMembers, and(eq(dramaMembers.dramaId, mediaEntries.dramaId), eq(dramaMembers.userId, userId)))
         .innerJoin(mediaEntryAssets, and(eq(mediaEntryAssets.entryId, mediaEntries.id), eq(mediaEntryAssets.position, 0)))
+        .innerJoin(assets, and(eq(assets.dramaId, mediaEntries.dramaId), eq(assets.id, mediaEntryAssets.assetId), like(assets.mimeType, 'image/%')))
         .where(and(eq(mediaDirectoryEntries.userId, userId), eq(mediaEntries.userId, userId)))
         .orderBy(desc(mediaEntries.createdAt), asc(mediaEntries.id)),
     ])
@@ -98,6 +101,12 @@ export function mediaLibraryRoutes(app: FastifyInstance) {
 
   app.get('/api/media-library', async (request, reply) => {
     const { userId } = requirePrincipal(request)
+    const query = libraryQuery.safeParse(request.query)
+    if (!query.success) return badRequest(reply)
+    const { kind } = query.data
+    const matchesKind = kind === 'all'
+      ? or(like(assets.mimeType, 'image/%'), like(assets.mimeType, 'video/%'))
+      : like(assets.mimeType, kind + '/%')
     reply.header('cache-control', 'private, no-store')
     const [rows, directories, links] = await Promise.all([
       db.select({
@@ -107,20 +116,22 @@ export function mediaLibraryRoutes(app: FastifyInstance) {
         title: mediaEntries.title,
         assetId: mediaEntryAssets.assetId,
         role: mediaEntryAssets.role,
+        mimeType: assets.mimeType,
       }).from(mediaEntries)
         .innerJoin(dramas, eq(dramas.id, mediaEntries.dramaId))
         .innerJoin(dramaMembers, and(eq(dramaMembers.dramaId, mediaEntries.dramaId), eq(dramaMembers.userId, userId)))
         .innerJoin(mediaEntryAssets, eq(mediaEntryAssets.entryId, mediaEntries.id))
-        .where(eq(mediaEntries.userId, userId))
+        .innerJoin(assets, and(eq(assets.dramaId, mediaEntries.dramaId), eq(assets.id, mediaEntryAssets.assetId)))
+        .where(and(eq(mediaEntries.userId, userId), matchesKind))
         .orderBy(desc(mediaEntries.createdAt), asc(mediaEntries.id), asc(mediaEntryAssets.position)),
       listDirectories(userId),
       db.select().from(mediaDirectoryEntries).where(eq(mediaDirectoryEntries.userId, userId)),
     ])
     const entries = new Map<string, LibraryEntry>()
-    for (const { id, dramaId, dramaName, title, assetId, role } of rows) {
+    for (const { id, dramaId, dramaName, title, assetId, role, mimeType } of rows) {
       let entry = entries.get(id)
       if (!entry) {
-        entry = { id, dramaId, dramaName, title, directoryIds: [], members: [] }
+        entry = { id, dramaId, dramaName, title, kind: mimeType.startsWith('video/') ? 'video' : 'image', directoryIds: [], members: [] }
         entries.set(id, entry)
       }
       entry.members.push({ assetId, role })
@@ -189,7 +200,9 @@ export function mediaLibraryRoutes(app: FastifyInstance) {
       .where(and(eq(assets.dramaId, dramaId), inArray(assets.id, memberIds)))
     const sourceAssets = await readSourceAssets()
     if (sourceAssets.length !== memberIds.length) return notFound(reply)
-    if (sourceAssets.some(({ mimeType }) => !mimeType.startsWith('image/'))) return badRequest(reply)
+    const imageSet = sourceAssets.every(({ mimeType }) => mimeType.startsWith('image/'))
+    const singleVideo = sourceAssets.length === 1 && sourceAssets[0]?.mimeType.startsWith('video/')
+    if (!imageSet && !singleVideo) return badRequest(reply)
 
     const id = createHash('sha256').update(JSON.stringify([dramaId, userId, memberIds])).digest('hex')
     const guard = db.insert(mediaEntries).values({ id, dramaId, userId, title, createdAt: Date.now() })
@@ -205,7 +218,7 @@ export function mediaLibraryRoutes(app: FastifyInstance) {
     try {
       await writeDbBatch(db, guard, writes)
     } catch (error) {
-      // An image can disappear after the lookup, before the batch holds its references.
+      // An asset can disappear after the lookup, before the batch holds its references.
       if ((await readSourceAssets()).length !== memberIds.length) return notFound(reply)
       throw error
     }

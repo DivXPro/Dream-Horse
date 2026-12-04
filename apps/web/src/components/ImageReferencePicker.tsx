@@ -1,16 +1,15 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import {
-  ArrowUpRight, CaretRight, Check, Eye, FilmStrip, Folder, Image as ImageIcon,
+  ArrowUpRight, CaretRight, Eye, FilmStrip, Folder, Image as ImageIcon,
   ImageBroken, Images, Park, UploadSimple, Users, VideoCamera, X,
 } from '@phosphor-icons/react'
 import { Button } from '@/components/ui/button'
-import {
-  Dialog, DialogClose, DialogContent, DialogDescription, DialogHeader, DialogTitle,
-} from '@/components/ui/dialog'
+import { Dialog, DialogClose } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { useTranslation } from '@/i18n/index.js'
 import { cn } from '@/lib/utils'
+import { ReferencePicker, ReferencePickerCard } from './ReferencePicker.js'
 import type {
   ReferenceFolder, ReferenceGroup, ReferenceImage, ReferenceSelection, ReferenceSource,
 } from '../imagegen/reference-catalog.js'
@@ -244,27 +243,14 @@ export function ImageReferencePicker({
           const broken = brokenAssets.has(image.assetId)
           return (
             <li key={image.assetId} className="relative min-w-0">
-              <Button
-                variant="ghost"
-                aria-label={image.title}
-                aria-description={original ? t('imageReferences.original') : image.detail}
-                aria-pressed={checked}
+              <ReferencePickerCard
+                title={image.title}
+                description={original ? t('imageReferences.original') : image.detail}
+                selected={checked}
                 disabled={original || broken || (full && !sketch && !checked)}
-                onClick={() => toggleImage(image)}
-                className={cn(
-                  'flex h-full w-full flex-col items-start justify-start gap-1 rounded-lg border border-border/70 bg-background p-1.5 text-left whitespace-normal',
-                  checked && 'border-primary ring-1 ring-primary',
-                )}
+                onSelect={() => toggleImage(image)}
+                thumbnail={<Thumbnail src={assetUrl(image.assetId)} onUnavailable={() => markAssetBroken(image.assetId)} />}
               >
-                <span className="relative aspect-[4/3] w-full overflow-hidden rounded-md">
-                  <Thumbnail src={assetUrl(image.assetId)} onUnavailable={() => markAssetBroken(image.assetId)} />
-                  {checked && (
-                    <span className="absolute start-1 top-1 rounded-full bg-primary p-1 text-primary-foreground">
-                      <Check className="size-3" aria-hidden="true" />
-                    </span>
-                  )}
-                </span>
-                <span className="line-clamp-2 w-full text-xs font-medium">{image.title}</span>
                 {original && <span className="text-[11px] text-muted-foreground">{t('imageReferences.original')}</span>}
                 {image.detail && (
                   <span className="line-clamp-2 text-[11px] font-normal text-muted-foreground">{image.detail}</span>
@@ -274,7 +260,7 @@ export function ImageReferencePicker({
                     {[labelFor(image.source), ...image.path.map(({ label }) => label)].join(' / ')}
                   </span>
                 )}
-              </Button>
+              </ReferencePickerCard>
               <Button
                 variant="ghost"
                 size="icon-xs"
@@ -296,35 +282,14 @@ export function ImageReferencePicker({
 
   return (
     <Dialog open onOpenChange={(open) => { if (!open && !confirming) onClose() }}>
-      <DialogContent
-        data-dl-reference-picker=""
-        className="flex h-[min(88dvh,48rem)] w-[min(96vw,72rem)] max-w-none flex-col gap-0 overflow-hidden p-0"
-      >
-        <DialogHeader className="border-b px-4 py-3 sm:px-5">
-          <DialogTitle>{t(sketch ? 'shotSketch.choose' : 'imageReferences.title')}</DialogTitle>
-          <DialogDescription className="truncate">
-            {sketch ? contextLabel : t('imageReferences.context', { label: contextLabel })}
-          </DialogDescription>
-        </DialogHeader>
-        <div className="flex min-h-0 flex-1 flex-col sm:flex-row">
-          <nav
-            aria-label={t('imageReferences.sources')}
-            className="flex shrink-0 gap-1 overflow-x-auto border-b bg-muted/25 p-2 sm:w-40 sm:flex-col sm:overflow-y-auto sm:border-e sm:border-b-0"
-          >
-            {sources.map(([id, Icon]) => (
-              <Button
-                key={id}
-                variant="ghost"
-                size="sm"
-                aria-current={source === id ? 'page' : undefined}
-                onClick={() => navigate(id)}
-                className={cn('justify-start', source === id && 'bg-muted font-semibold')}
-              >
-                <Icon aria-hidden="true" />
-                {labelFor(id)}
-              </Button>
-            ))}
-          </nav>
+      <ReferencePicker
+        title={t(sketch ? 'shotSketch.choose' : 'imageReferences.title')}
+        description={sketch ? contextLabel : t('imageReferences.context', { label: contextLabel })}
+        sourceLabel={t('imageReferences.sources')}
+        sources={sources.map(([id, icon]) => ({ id, icon, label: labelFor(id) }))}
+        source={source}
+        onSourceChange={navigate}
+        browser={(
           <div className={cn('min-h-0 min-w-0 flex-1 flex-col', preview ? 'hidden lg:flex' : 'flex')}>
             <div className="flex flex-col gap-2 border-b p-3">
               <nav aria-label={t('imageReferences.location')} className="flex flex-wrap items-center gap-0.5 text-xs">
@@ -442,7 +407,8 @@ export function ImageReferencePicker({
               )}
             </section>
           </div>
-          {preview && (
+        )}
+        preview={preview && (
             <aside
               aria-label={t('imageReferences.previewPanel')}
               className="flex min-h-0 min-w-0 flex-1 flex-col gap-3 overflow-y-auto bg-muted/20 p-3 lg:w-88 lg:flex-none lg:border-s"
@@ -487,9 +453,8 @@ export function ImageReferencePicker({
                 </Button>
               </div>
             </aside>
-          )}
-        </div>
-        <footer className="space-y-2 border-t bg-muted/25 px-3 py-2.5 sm:px-4">
+        )}
+        footer={<>
           {draft.length > 0 && (
             <ul className="flex gap-1.5 overflow-x-auto p-0.5">
               {draft.map((item) => {
@@ -536,8 +501,8 @@ export function ImageReferencePicker({
               </Button>
             </div>
           </div>
-        </footer>
-      </DialogContent>
+        </>}
+      />
     </Dialog>
   )
 }

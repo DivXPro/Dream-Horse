@@ -787,7 +787,10 @@ export class DramaSession {
         afterBlockId: undefined,
         nodes: [{ type: 'action', blockId: createId('block'), text: '' }],
       })
-      node = { ...fields, id, sceneId, media: { kind: 'video' } }
+      node = {
+        ...fields, id, sceneId, media: { kind: 'video' },
+        interactionTemplate: 'choice', choiceWindow: { openAtMs: 1000 },
+      }
       writeInteractiveNode(flow.ensureMergeableMap('nodes'), node, order)
     }, 'addInteractiveNode')
     return node

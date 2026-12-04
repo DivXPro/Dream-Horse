@@ -129,7 +129,7 @@ export function InteractiveFollowUpEditor({ edgeId, value, onChange, variables, 
               const { audioRef: _previous, ...response } = option
               updateOption({ ...response, ...(audioRef && { audioRef }) })
             }} />
-            <InteractiveEffectsEditor variables={variables} effects={option.effects ?? []} readOnlyVariableIds={readOnlyVariableIds}
+            <InteractiveEffectsEditor compact variables={variables} effects={option.effects ?? []} readOnlyVariableIds={readOnlyVariableIds}
               onChange={(effects) => updateOption({ ...option, effects })} />
             {renderTarget({ kind: 'response', edgeId, optionId: option.id }, option.resultEdgeId)}
             <Button type="button" variant="ghost" size="xs" className="justify-self-end" disabled={value.options.length === 1}

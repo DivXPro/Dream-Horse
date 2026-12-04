@@ -16,6 +16,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Switch } from '@/components/ui/switch'
 import { Textarea } from '@/components/ui/textarea'
 import { useTranslation } from '@/i18n'
+import { cn } from '@/lib/utils'
 
 type Config = Record<string, FilmPluginValue>
 type Field = {
@@ -33,6 +34,7 @@ export type InteractionParameterFormProps = {
   definition: InteractionComponentDefinition
   value: Config
   onChange: (value: Config) => void
+  rows?: boolean | undefined
 }
 
 function asConfig(value: FilmPluginValue | undefined): Config | undefined {
@@ -154,11 +156,12 @@ function ParameterControl({ field, controls, onChange }: {
     : <Input {...props} onChange={(event) => onChange(event.currentTarget.value)} />
 }
 
-function ParameterField({ field, issue, clearLabel, onChange }: {
+function ParameterField({ field, issue, clearLabel, onChange, rows }: {
   field: Field
   issue: string | undefined
   clearLabel: string
   onChange: (value: FilmPluginValue | undefined) => void
+  rows?: boolean | undefined
 }) {
   const id = useId()
   const labelId = `${id}-label`
@@ -166,10 +169,12 @@ function ParameterField({ field, issue, clearLabel, onChange }: {
   const helpId = `${id}-help`
   const { schema, label, ui, required, value } = field
   const object = schema.type === 'object'
+  const inline = rows && !object
   if (object && required && !ui?.label && !ui?.help && !issue) return null
   return (
-    <div className="grid min-w-0 gap-1">
-      <div className="flex min-h-5 items-center justify-between gap-2 text-xs font-medium">
+    <div className={cn('grid min-w-0 gap-1', inline && 'grid-cols-[minmax(0,6.5rem)_minmax(0,1fr)] items-start gap-x-2')}>
+      <div className={cn('flex min-h-5 min-w-0 flex-wrap items-center justify-between gap-2 text-xs font-medium',
+        inline && 'py-1.5 text-[13px] font-normal')}>
         {object ? <span id={labelId}>{label}</span> : <label id={labelId} htmlFor={id}>{label}</label>}
         {!required && value !== undefined && (
           <Button id={`${id}-clear`} aria-labelledby={`${id}-clear ${labelId}`} type="button"
@@ -182,13 +187,13 @@ function ParameterField({ field, issue, clearLabel, onChange }: {
         'aria-describedby': [ui?.help ? helpId : '', issue ? errorId : ''].filter(Boolean).join(' ') || undefined,
         'aria-invalid': issue ? true : undefined,
       }} onChange={onChange} />
-      {ui?.help && <p id={helpId} className="text-xs text-muted-foreground">{ui.help}</p>}
-      {issue && <p id={errorId} className="text-xs text-destructive" role="alert">{issue}</p>}
+      {ui?.help && <p id={helpId} className={cn('text-xs text-muted-foreground', inline && 'col-start-2')}>{ui.help}</p>}
+      {issue && <p id={errorId} className={cn('text-xs text-destructive', inline && 'col-start-2')} role="alert">{issue}</p>}
     </div>
   )
 }
 
-export function InteractionParameterForm({ definition, value, onChange }: InteractionParameterFormProps) {
+export function InteractionParameterForm({ definition, value, onChange, rows }: InteractionParameterFormProps) {
   const { t } = useTranslation()
   const { paramsSchema, uiSchema } = definition.authoring
   const issues = validateInteractionConfig(definition, value)
@@ -203,7 +208,7 @@ export function InteractionParameterForm({ definition, value, onChange }: Intera
   const versionKey = `${definition.id}@${definition.version}`
   const renderField = (field: Field) => (
     <ParameterField key={`${versionKey}${field.pointer}`} field={field} issue={fieldIssues.get(field.pointer)}
-      clearLabel={t('common.clear')} onChange={(next) => onChange(changeValue(config ?? {}, field.path, next))} />
+      clearLabel={t('common.clear')} rows={rows} onChange={(next) => onChange(changeValue(config ?? {}, field.path, next))} />
   )
 
   return (

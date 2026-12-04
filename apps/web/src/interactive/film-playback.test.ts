@@ -64,6 +64,28 @@ function draft(): InteractiveProject {
 }
 
 describe('film playback from an interactive draft', () => {
+  it('exports the default choice window only for a video node with branch options', () => {
+    const session = createInitialDramaSession({ dramaId: 'default-choice', medium: 'interactive', title: 'Warehouse' })
+    const flowId = session.getInteractiveProject()!.flows[0]!.id
+    const opening = session.addInteractiveNode(flowId, { name: 'Opening', x: 0, y: 0 })
+    const ending = session.addInteractiveNode(flowId, { name: 'Ending', x: 100, y: 0 })
+    const from = { flowId, nodeId: opening.id }
+    const to = { flowId, nodeId: ending.id }
+    session.updateInteractiveNode(from, { media: { kind: 'video', assetId: 'opening-video' } })
+    session.updateInteractiveNode(to, { media: { kind: 'video', assetId: 'ending-video' }, ending: 'The end' })
+    session.setInteractiveEntry(from)
+    const manifest = () => parseFilmManifest(toFilmManifest(session.getInteractiveProject()!))
+
+    const onward = { id: 'onward', from, to, kind: 'continue', label: 'Continue', order: 0 } as const
+    session.upsertInteractiveEdge(onward)
+    expect(manifest().flows[0]!.nodes.map(({ choiceWindow }) => choiceWindow)).toEqual([undefined, undefined])
+    expect(validateFilmRelease(manifest())).toEqual([])
+
+    session.upsertInteractiveEdge({ ...onward, id: 'branch', kind: 'choice', label: 'Choose', order: 1 })
+    expect(manifest().flows[0]!.nodes[0]).toMatchObject({ interactionTemplate: 'choice', choiceWindow: { openAtMs: 1000 } })
+    expect(validateFilmRelease(manifest())).toEqual([])
+  })
+
   it('projects playback data and stable cross-flow links without editor fields', () => {
     const project = draft()
     const manifest = parseFilmManifest(toFilmManifest(project))
@@ -340,6 +362,24 @@ describe('film playback from an interactive draft', () => {
 
     expect(manifest.flows[0]!.nodes[0]!.media).toEqual({ kind: 'video', ref: 'roll-asset' })
     expect(manifest.flows[1]!.nodes[0]!.media).toBeUndefined()
+  })
+
+  it('projects the chosen project video ahead of the production roll and legacy binding', () => {
+    const project = draft()
+    project.flows[0]!.nodes[0]!.media = {
+      kind: 'video', assetId: 'door-asset', selectedVideo: { assetId: 'chosen-project-video' },
+    }
+    const { manifest } = captureFilmPlayback(project, new Map(), () => 'roll-asset')
+    expect(createFilmPlayer(manifest).view().pendingMedia?.mediaRef).toBe('chosen-project-video')
+  })
+
+  it('retains the source drama in an exported library video reference', () => {
+    const project = draft()
+    project.flows[0]!.nodes[0]!.media = {
+      kind: 'video', selectedVideo: { dramaId: 'shared drama', assetId: 'library/take' },
+    }
+    const manifest = parseFilmManifest(toFilmManifest(project, () => 'roll-asset'))
+    expect(manifest.flows[0]!.nodes[0]!.media?.ref).toBe('drama-asset:shared%20drama/library%2Ftake')
   })
 
   it('captures script blocks for later visits and takes fresh edits on restart', () => {

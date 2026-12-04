@@ -98,6 +98,15 @@ describe('InteractivePlayStage', () => {
     expect(screen.queryByRole('button', { name: '登船' })).toBeNull()
   })
 
+  it('plays a library video from its original drama asset route', async () => {
+    const film = structuredClone(manifest)
+    film.flows[0]!.nodes[0]!.media = { kind: 'video', ref: 'drama-asset:shared%20drama/library%2Ftake' }
+    const { container } = render(<PlayTest film={film} />)
+
+    await waitFor(() => expect(currentVideo(container))
+      .toHaveAttribute('src', '/api/dramas/shared%20drama/assets/library%2Ftake'))
+  })
+
   it('exposes a missing catalog entry and keeps the timed choice playable', async () => {
     vi.stubEnv('VITE_WRANGLER_PLUGIN_ORIGIN', 'https://plugins.example')
     const fetch = vi.fn().mockResolvedValue(Response.json({ schemaVersion: 1, plugins: [] }))
@@ -154,6 +163,18 @@ describe('InteractivePlayPanel', () => {
     expect(screen.getByText('有钥匙')).toBeInTheDocument()
     expect(screen.getByText('回看次数')).toBeInTheDocument()
     expect(screen.getByRole('status')).toHaveTextContent('结局 · 抵达对岸')
+  })
+
+  it('shows normal playback completion for a node without a named ending', () => {
+    const film = structuredClone(manifest)
+    delete film.flows[0]!.nodes[1]!.ending
+    const run = createFilmPlayer(film)
+    run.completeMedia(run.view().pendingMedia!)
+    run.choose('board', run.view().visitToken!)
+    render(<InteractivePlayPanel manifest={film} blocksForNode={blocksForNode} view={run.view()}
+      onChoose={vi.fn()} onRestart={vi.fn()} />)
+    expect(screen.getByRole('status')).toHaveTextContent('播放结束')
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
   })
 
   it.each([

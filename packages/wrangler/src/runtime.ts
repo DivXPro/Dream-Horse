@@ -89,6 +89,7 @@ export type FilmPlayerSnapshot = {
   selectedFollowUpId?: string
   pendingMedia: MediaTicket | undefined
   challenge?: FilmChallengeSnapshot
+  finished?: true
   ending: string | undefined
   diagnostic: FilmDiagnostic | undefined
 }
@@ -458,6 +459,14 @@ export function createFilmPlayer(
     return token?.runId === runId && token.visit === trail.length && trail.length > 0
   }
 
+  function hasOutgoingEdge(ref: NodeRef): boolean {
+    return findFlow(ref.flowId)?.edges.some(({ from }) => matchesRef(from, ref)) ?? false
+  }
+
+  function stopWithoutExit(ref: NodeRef): void {
+    if (hasOutgoingEdge(ref)) diagnostic = { code: 'noAvailableExit', source: ref }
+  }
+
   function ticketMatches(ticket: MediaTicket): boolean {
     return Boolean(pendingMedia?.mediaRef && visitMatches(ticket)
       && ticket.kind === pendingMedia.kind
@@ -528,7 +537,7 @@ export function createFilmPlayer(
       }
       const next = nextContinuation(edges)
       if (!next) {
-        diagnostic = { code: 'noAvailableExit', source: current }
+        stopWithoutExit(current)
         return
       }
       if (steps === MAX_AUTOMATIC_STEPS) {
@@ -549,6 +558,7 @@ export function createFilmPlayer(
     pendingMedia = saved.mediaPending && current && node?.media ? mediaTicket(current, node.media) : undefined
     ending = node?.ending
     diagnostic = saved.diagnostic
+    if (current && diagnostic?.code === 'noAvailableExit' && !hasOutgoingEdge(current)) diagnostic = undefined
     timedWindow = pendingMedia && !node?.challenge && ending === undefined ? node?.choiceWindow : undefined
     visitAction = pendingMedia && !node?.challenge && ending === undefined ? node?.action : undefined
     const exits = current ? availableEdges(current) : []
@@ -623,6 +633,7 @@ export function createFilmPlayer(
   return {
     view() {
       const localValues = current ? flowValues.get(current.flowId) : undefined
+      const finished = current && !pendingMedia && (ending !== undefined || (!diagnostic && !hasOutgoingEdge(current)))
       return {
         current: current && { ...current },
         visitToken: current && { runId, visit: trail.length },
@@ -648,6 +659,7 @@ export function createFilmPlayer(
               ...(visitChallenge.outcome && { outcome: structuredClone(visitChallenge.outcome) }),
           },
         }),
+        ...(finished && { finished: true }),
         ending: pendingMedia ? undefined : ending,
         diagnostic: structuredClone(diagnostic),
       }
@@ -782,7 +794,7 @@ export function createFilmPlayer(
       if (timed && current) {
         const next = resultEdge ?? lockedChoice ?? nextContinuation(availableEdges(current))
         if (!next) {
-          diagnostic = { code: 'noAvailableExit', source: current }
+          stopWithoutExit(current)
           return true
         }
         if (!follow(next)) return true

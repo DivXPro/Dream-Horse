@@ -210,7 +210,15 @@ const interactiveNodeFields = z.object({
   prompt: z.string().optional(),
   choiceStyle: z.enum(['list', 'subtitle', 'cards']).optional(),
   ending: z.string().optional(),
-  media: z.object({ kind: z.literal('video'), assetId: interactiveId.optional() }).optional(),
+  media: z.object({
+    kind: z.literal('video'),
+    assetId: interactiveId.optional(),
+    selectedVideo: z.object({
+      assetId: interactiveId,
+      dramaId: interactiveId.optional(),
+      title: z.string().optional(),
+    }).optional(),
+  }).optional(),
   choiceWindow: InteractiveChoiceWindowSchema.optional(),
   action: InteractiveActionSchema.optional(),
   challenge: InteractiveChallengeSchema.optional(),

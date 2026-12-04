@@ -3,6 +3,7 @@ import type { CSSProperties } from 'react'
 import { Handle, Position } from '@xyflow/react'
 import { artStyleDisplayName, findArtStyle } from '@dreamloom/script-core'
 import {
+  BookmarkSimple,
   Check,
   FilmSlate as Clapperboard,
   Image as ImageIcon,
@@ -24,6 +25,8 @@ import { PreviewIconButton, usePreviewTooltipSide } from '@/components/PreviewCo
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogClose, DialogContent, DialogTitle } from '@/components/ui/dialog'
 import { IconTooltipButton } from '@/components/ui/icon-tooltip'
+import { dramaImageSource } from '@/media-library/api'
+import { CollectMediaDialog } from '@/media-library/CollectMediaDialog'
 import { NodeMediaAction } from './NodeMediaAction.js'
 import { Popover, PopoverContent, PopoverTitle, PopoverTrigger } from '@/components/ui/popover'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
@@ -178,19 +181,27 @@ function VideoVersionStrip({
 
 function VideoPreviewOverlay({
   videoUrl,
+  videoTitle,
   open,
   onOpenChange,
   triggerRef,
 }: {
   videoUrl: string
+  videoTitle: string
   open: boolean
   onOpenChange(open: boolean): void
   triggerRef: React.RefObject<HTMLElement | null>
 }) {
   const { t } = useTranslation()
   const tooltipSide = usePreviewTooltipSide()
+  const [collecting, setCollecting] = useState(false)
+  const source = dramaImageSource(videoUrl)
+
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
+    <Dialog open={open} onOpenChange={(nextOpen) => {
+      if (!nextOpen) setCollecting(false)
+      onOpenChange(nextOpen)
+    }}>
       <DialogContent
         data-testid="video-preview-overlay"
         finalFocus={(closeType) => closeType === 'keyboard' ? triggerRef.current : false}
@@ -207,11 +218,25 @@ function VideoPreviewOverlay({
           playsInline
           className="max-h-[calc(100dvh-10rem)] max-w-[calc(100dvw-2rem)] rounded-lg bg-black object-contain shadow-2xl sm:max-h-[calc(100dvh-4rem)] sm:max-w-[calc(100dvw-14.5rem)]"
         />
-        <DialogClose render={
-          <PreviewIconButton label={t('media.imageArea.close')} side={tooltipSide} className="order-first self-end sm:order-none sm:self-auto">
-            <X />
-          </PreviewIconButton>
-        } />
+        <div className="order-first flex gap-2 self-end sm:order-none sm:flex-col sm:self-auto">
+          <DialogClose render={
+            <PreviewIconButton label={t('media.imageArea.close')} side={tooltipSide}>
+              <X />
+            </PreviewIconButton>
+          } />
+          {source && (
+            <PreviewIconButton label={t('media.library.collect')} side={tooltipSide} aria-haspopup="dialog"
+              onClick={() => setCollecting(true)}>
+              <BookmarkSimple />
+            </PreviewIconButton>
+          )}
+        </div>
+        {open && collecting && source && (
+          <CollectMediaDialog
+            collection={{ dramaId: source.dramaId, current: { assetId: source.assetId, title: videoTitle } }}
+            onClose={() => setCollecting(false)}
+          />
+        )}
       </DialogContent>
     </Dialog>
   )
@@ -964,7 +989,9 @@ export function ShootFlowNode({ selected }: { selected?: boolean | undefined }) 
       </NodeShell>
       {selectedVersion !== null && (
         <VideoPreviewOverlay
+          key={selectedVersion.videoAssetId}
           videoUrl={assetStore.url(selectedVersion.videoAssetId)}
+          videoTitle={`${scene.headingText} · ${t(rollNameLabel.key, rollNameLabel.params)} · V${video.versions.length - video.versions.indexOf(selectedVersion)}`}
           open={videoPreviewOpen}
           onOpenChange={setVideoPreviewOpen}
           triggerRef={videoExpandRef}

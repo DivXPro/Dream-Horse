@@ -54,6 +54,7 @@ export type InteractionChoiceSlot = {
 export type InteractionAuthoring = {
   readonly schemaVersion: 1
   readonly name: string
+  readonly thumbnailUrl?: string
   readonly templates: readonly FilmInteractionTemplate[]
   readonly paramsSchema: InteractionParameterObjectSchema
   readonly uiSchema: InteractionParameterUiSchema
@@ -386,7 +387,7 @@ function freezeJson<Value>(value: Value): Value {
 
 export function parseInteractionAuthoring(input: unknown, resolveUrl: (address: string) => string): InteractionAuthoring {
   const authoring = objectAt(input, '', [
-    'schemaVersion', 'name', 'templates', 'paramsSchema', 'uiSchema', 'defaultConfig', 'choiceSlots', 'preview',
+    'schemaVersion', 'name', 'thumbnailUrl', 'templates', 'paramsSchema', 'uiSchema', 'defaultConfig', 'choiceSlots', 'preview',
   ])
   if (authoring.schemaVersion !== 1) invalid('/schemaVersion', 'Unsupported description version')
   const supported = arrayAt(authoring.templates, '/templates')
@@ -402,6 +403,9 @@ export function parseInteractionAuthoring(input: unknown, resolveUrl: (address: 
   return freezeJson({
     schemaVersion: 1,
     name: textAt(authoring.name, '/name'),
+    ...(authoring.thumbnailUrl !== undefined && {
+      thumbnailUrl: resolveUrl(textAt(authoring.thumbnailUrl, '/thumbnailUrl')),
+    }),
     templates: supported,
     paramsSchema,
     uiSchema,

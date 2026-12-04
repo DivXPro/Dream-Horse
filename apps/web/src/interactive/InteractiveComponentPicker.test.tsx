@@ -1,0 +1,56 @@
+import { act, fireEvent, render, screen } from '@testing-library/react'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import catalogData from '../../interaction-assets/catalog.json'
+import { InteractiveComponentPicker, InteractiveComponentPreview } from './InteractiveComponentPicker.js'
+
+afterEach(() => vi.unstubAllGlobals())
+
+describe('InteractiveComponentPicker', () => {
+  it('offers only standard choice as a built-in and keeps compatible workshop options', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(Response.json(catalogData)))
+    const onSelect = vi.fn()
+    render(<InteractiveComponentPicker allowedTemplates={['choice', 'choice-with-follow-up', 'action', 'unlock', 'draw']}
+      onSelect={onSelect} />)
+
+    expect(onSelect).not.toHaveBeenCalled()
+    const workshop = await screen.findByRole('button', { name: '3D 来电 · 1.1.0' })
+    const standard = screen.getByRole('button', { name: '标准选择' })
+    expect(screen.getAllByRole('button')).toEqual([standard, workshop])
+    fireEvent.click(standard)
+    expect(onSelect).toHaveBeenCalledExactlyOnceWith({ template: 'choice' })
+  })
+
+})
+
+describe('InteractiveComponentPreview', () => {
+  it('shows the pinned release name and labels the top-level scalar config', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(Response.json(catalogData)))
+    render(<InteractiveComponentPreview template="choice-with-follow-up" value={{
+      id: 'incoming-call-3d', version: '1.1.0', config: { callerName: '顾宁', avatarText: '宁' },
+    }} />)
+
+    expect(await screen.findByText('3D 来电')).toBeInTheDocument()
+    expect(screen.getByText('1.1.0')).toBeInTheDocument()
+    expect(screen.getByText('来电人')).toBeInTheDocument()
+    expect(screen.getByText('顾宁')).toBeInTheDocument()
+    const image = screen.getByAltText('')
+    expect(image).toHaveAttribute('src', expect.stringContaining('/interaction-thumbnails/incoming-call-3d.webp'))
+    fireEvent.error(image)
+    expect(screen.queryByAltText('')).toBeNull()
+  })
+
+  it('summarizes an unavailable release without dumping nested JSON', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(Response.json(catalogData)))
+    await act(async () => {
+      render(<InteractiveComponentPreview template="action" value={{
+        id: 'retired', version: '1.0.0', config: { visible: false, count: 0, nested: { value: 'hidden' } },
+      }} />)
+    })
+
+    expect(screen.getByText('retired')).toBeInTheDocument()
+    expect(screen.getByText('否')).toBeInTheDocument()
+    expect(screen.getByText('0')).toBeInTheDocument()
+    expect(screen.queryByText('nested')).toBeNull()
+    expect(screen.queryByAltText('')).toBeNull()
+  })
+})

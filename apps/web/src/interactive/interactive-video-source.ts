@@ -1,4 +1,30 @@
-import type { ProductionRoll } from '@dreamloom/script-core'
+import type { AssetStore, InteractiveNode, ProductionRoll } from '@dreamloom/script-core'
+import { mediaImageUrl } from '../media-library/api.js'
+
+const dramaAssetPrefix = 'drama-asset:'
+
+export function interactiveVideoAssetRef(
+  media: InteractiveNode['media'],
+  resolveSceneVideo?: () => string | undefined,
+): string | undefined {
+  if (!media) return undefined
+  const { selectedVideo } = media
+  if (!selectedVideo) return resolveSceneVideo?.() ?? media.assetId
+  if (!selectedVideo.dramaId) return selectedVideo.assetId
+  return `${dramaAssetPrefix}${encodeURIComponent(selectedVideo.dramaId)}/${encodeURIComponent(selectedVideo.assetId)}`
+}
+
+export function interactiveVideoUrl(ref: string, assetStore: Pick<AssetStore, 'url'>): string {
+  const match = ref.startsWith(dramaAssetPrefix) && /^([^/]+)\/([^/]+)$/.exec(ref.slice(dramaAssetPrefix.length))
+  if (match) {
+    try {
+      return mediaImageUrl(decodeURIComponent(match[1]!), decodeURIComponent(match[2]!))
+    } catch {
+      // An older project may use this prefix as part of a local asset ID.
+    }
+  }
+  return assetStore.url(ref)
+}
 
 /** The asset a production roll currently presents as its finished video. */
 export function productionRollVideoAssetId(roll: ProductionRoll): string | undefined {

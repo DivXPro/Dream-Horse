@@ -495,22 +495,27 @@ function Fieldset({
   legend,
   children,
   action,
+  compact,
 }: {
   legend: string
   children: ReactNode
   action?: ReactNode
+  compact?: boolean | undefined
 }) {
+  const heading = <div className={cn('mb-2 flex items-center justify-between gap-2', compact && 'mb-0 self-start')}>
+    <p className={cn('text-xs font-semibold text-foreground', compact && 'sr-only')}>{legend}</p>
+    {action}
+  </div>
   return (
     <div
       role="group"
       aria-label={legend}
-      className="min-w-0 rounded-lg border border-border/80 p-2"
+      className={cn('min-w-0 rounded-lg border border-border/80 p-2',
+        compact && 'grid grid-cols-[minmax(0,1fr)_auto] items-start gap-x-1 p-1.5')}
     >
-      <div className="mb-2 flex items-center justify-between gap-2">
-        <p className="text-xs font-semibold text-foreground">{legend}</p>
-        {action}
-      </div>
-      {children}
+      {!compact && heading}
+      <div className="min-w-0">{children}</div>
+      {compact && heading}
     </div>
   )
 }
@@ -519,10 +524,12 @@ export function InteractiveEdgeRuleEditor({
   variables,
   rule,
   onChange,
+  compact,
 }: {
   variables: InteractiveVariableGroups
   rule?: InteractiveRule | undefined
   onChange: (rule: InteractiveRule | undefined) => void
+  compact?: boolean
 }) {
   const copy = useCopy()
   const descriptionId = useId()
@@ -561,10 +568,15 @@ export function InteractiveEdgeRuleEditor({
           {checks.map((check, index) => {
             const variable = available.find(({ id }) => id === check.variableId)
             const operators = variable?.type === 'boolean' ? BOOLEAN_OPERATORS : OPERATORS
+            const booleanMatches = BOOLEAN_OPERATORS.flatMap((operator) => [true, false].map((value) => ({
+              operator, value, key: operator + ':' + String(value),
+              label: operatorLabel(copy, operator) + ' ' + (value ? copy.yes : copy.no),
+            })))
             return (
               <Fieldset
                 key={`${check.variableId}:${index}`}
                 legend={copy.conditionN(index)}
+                compact={compact}
                 action={
                   <Button
                     type="button"
@@ -577,9 +589,9 @@ export function InteractiveEdgeRuleEditor({
                   </Button>
                 }
               >
-                <div className="grid gap-2">
+                <div className={cn('grid gap-2', compact && 'grid-cols-[minmax(0,1fr)_minmax(0,1.35fr)] items-center gap-1.5')}>
                   <div className="grid min-w-0 gap-1 text-[0.7rem] text-muted-foreground">
-                    <span>{copy.variableLabel}</span>
+                    <span className={compact ? 'sr-only' : undefined}>{copy.variableLabel}</span>
                     <VariableSelect
                       variables={variables}
                       variableId={check.variableId}
@@ -590,9 +602,15 @@ export function InteractiveEdgeRuleEditor({
                       }
                     />
                   </div>
-                  <div className="grid min-w-0 grid-cols-2 gap-2">
+                  {compact && variable?.type === 'boolean' ? <InteractiveSelect label={copy.conditionValue(index)}
+                    value={check.operator + ':' + String(check.value)}
+                    options={booleanMatches.map(({ key, label }) => ({ value: key, label }))}
+                    onChange={(key) => {
+                      const match = booleanMatches.find((candidate) => candidate.key === key)
+                      if (match) patchCheck(index, { ...check, operator: match.operator, value: match.value })
+                    }} /> : <div className={cn('grid min-w-0 grid-cols-2 gap-2', compact && 'gap-1')}>
                     <div className="grid min-w-0 gap-1 text-[0.7rem] text-muted-foreground">
-                      <span>{copy.operatorLabel}</span>
+                      <span className={compact ? 'sr-only' : undefined}>{copy.operatorLabel}</span>
                       <InteractiveSelect
                         label={copy.conditionOperator(index)}
                         disabled={!variable}
@@ -602,7 +620,7 @@ export function InteractiveEdgeRuleEditor({
                       />
                     </div>
                     <div className="grid min-w-0 gap-1 text-[0.7rem] text-muted-foreground">
-                      <span>{copy.valueLabel}</span>
+                      <span className={compact ? 'sr-only' : undefined}>{copy.valueLabel}</span>
                       <ValueControl
                         variable={variable}
                         value={check.value}
@@ -611,7 +629,7 @@ export function InteractiveEdgeRuleEditor({
                         onChange={(value) => patchCheck(index, { ...check, value })}
                       />
                     </div>
-                  </div>
+                  </div>}
                 </div>
                 {!variable && (
                   <p className="mt-1.5 text-xs text-destructive" role="alert">
@@ -657,11 +675,13 @@ export function InteractiveEffectsEditor({
   effects,
   readOnlyVariableIds,
   onChange,
+  compact,
 }: {
   variables: InteractiveVariableGroups
   effects: InteractiveEffect[]
   readOnlyVariableIds?: ReadonlySet<string> | undefined
   onChange: (effects: InteractiveEffect[]) => void
+  compact?: boolean
 }) {
   const copy = useCopy()
   const labels = useInteractiveLabels()
@@ -694,6 +714,7 @@ export function InteractiveEffectsEditor({
               <Fieldset
                 key={`${effect.variableId}:${index}`}
                 legend={copy.effectN(index)}
+                compact={compact}
                 action={
                   <Button
                     type="button"
@@ -710,9 +731,9 @@ export function InteractiveEffectsEditor({
               >
                 {readOnlyVariableIds?.has(effect.variableId) ? (
                   <p className="text-xs text-muted-foreground">{variable?.name ?? effect.variableId} · {labels.pityManaged}</p>
-                ) : <div className="grid gap-2">
+                ) : <div className={cn('grid gap-2', compact && 'grid-cols-[minmax(0,1fr)_minmax(0,1.35fr)] items-center gap-1.5')}>
                   <div className="grid min-w-0 gap-1 text-[0.7rem] text-muted-foreground">
-                    <span>{copy.variableLabel}</span>
+                    <span className={compact ? 'sr-only' : undefined}>{copy.variableLabel}</span>
                     <VariableSelect
                       variables={variables}
                       readOnlyVariableIds={readOnlyVariableIds}
@@ -724,9 +745,15 @@ export function InteractiveEffectsEditor({
                       }
                     />
                   </div>
-                  <div className="grid min-w-0 grid-cols-2 gap-2">
+                  {compact && variable?.type === 'boolean' ? <InteractiveSelect label={copy.effectValue(index)}
+                    value={String(effect.value)} options={[
+                      { value: 'true', label: copy.set + ' ' + copy.yes },
+                      { value: 'false', label: copy.set + ' ' + copy.no },
+                    ]}
+                    onChange={(value) => patchEffect(index, { ...effect, operation: 'set', value: value === 'true' })} />
+                    : <div className={cn('grid min-w-0 grid-cols-2 gap-2', compact && 'gap-1')}>
                     <div className="grid min-w-0 gap-1 text-[0.7rem] text-muted-foreground">
-                      <span>{copy.operatorLabel}</span>
+                      <span className={compact ? 'sr-only' : undefined}>{copy.operatorLabel}</span>
                       <InteractiveSelect<InteractiveEffect['operation']>
                         label={copy.effectOperation(index)}
                         disabled={!variable}
@@ -738,7 +765,7 @@ export function InteractiveEffectsEditor({
                       />
                     </div>
                     <div className="grid min-w-0 gap-1 text-[0.7rem] text-muted-foreground">
-                      <span>{copy.valueLabel}</span>
+                      <span className={compact ? 'sr-only' : undefined}>{copy.valueLabel}</span>
                       <ValueControl
                         variable={variable}
                         value={effect.value}
@@ -747,7 +774,7 @@ export function InteractiveEffectsEditor({
                         onChange={(value) => patchEffect(index, { ...effect, value })}
                       />
                     </div>
-                  </div>
+                  </div>}
                 </div>}
                 {!variable && (
                   <p className="mt-1.5 text-xs text-destructive" role="alert">

@@ -798,6 +798,10 @@ describe('video-gen routes', () => {
       { sceneId: 'scene_001', jobId: 'legacy', videoAssetId: 'video_legacy', lastFrameAssetId: 'still_legacy', createdAt: 4 },
       { rollId: 'proll_a', jobId: 'latest', videoAssetId: 'video_latest', lastFrameAssetId: 'still_latest', createdAt: 2 },
     ])
+
+    const history = await app.inject({ method: 'GET', url: '/api/dramas/w-previews/video-gen/roll-previews?include=history' })
+    expect(history.statusCode).toBe(200)
+    expect(history.json().previews.map(({ jobId }: { jobId: string }) => jobId)).toEqual(['legacy', 'latest', 'first'])
   })
 
   test('filmstrip samples are ordered, evenly spaced and reused across card widths', async () => {

@@ -804,7 +804,12 @@ function sceneJob(over: Partial<VideoGenJobDto>): VideoGenJobDto {
 function renderView(
   session: DramaSession,
   entityStore: EntityStore,
-  gen?: { fetchFn: typeof fetch; upload?: AppRuntime['assetStore']['upload']; realtime?: boolean },
+  gen?: {
+    fetchFn: typeof fetch
+    upload?: AppRuntime['assetStore']['upload']
+    assetUrl?: AppRuntime['assetStore']['url']
+    realtime?: boolean
+  },
   productionPosition?: AppRuntime['productionPosition'],
   view = <ProductionView />,
 ) {
@@ -815,7 +820,7 @@ function renderView(
     ...(productionPosition ? { productionPosition } : {}),
     assetStore: {
       upload: gen?.upload ?? (async () => ({ assetId: 'asset_test' })),
-      url: (assetId: string) => `/api/assets/${assetId}`,
+      url: gen?.assetUrl ?? ((assetId: string) => `/api/assets/${assetId}`),
     },
     persistence: {
       flush: async () => {},
@@ -3422,6 +3427,45 @@ describe('ProductionView 开拍链路(按卷)', () => {
     await waitFor(() => {
       expect(screen.queryByTestId('video-preview-overlay')).not.toBeInTheDocument()
     })
+  })
+
+  test('从成片预览只收录选中的成片版本', async () => {
+    const user = userEvent.setup()
+    const { session, entityStore, roll } = shootableWorld()
+    const oldJob = sceneJob({ id: 'vjob_old', assetIds: ['asset_old'], lastFrameAssetId: 'asset_last_frame' })
+    const newJob = sceneJob({ id: 'vjob_new', assetIds: ['asset_new'], createdAt: 60 })
+    const fetch = vi.fn(async (url: string, init?: RequestInit) => {
+      if (url === '/api/media-library/directories') {
+        return Response.json({ directories: [{ id: 'takes', name: '候选成片' }] })
+      }
+      if (url === '/api/dramas/drama_test/media-library' && init?.method === 'POST') {
+        return Response.json({ id: 'collected' }, { status: 201 })
+      }
+      return new Response(null, { status: 404 })
+    })
+    vi.stubGlobal('fetch', fetch)
+    renderView(session, entityStore, {
+      ...fakeApi(() => [newJob, oldJob]),
+      assetUrl: (id) => `/api/dramas/drama_test/assets/${id}`,
+    })
+
+    await user.click(await screen.findByTestId('flow-version-select-vjob_old'))
+    await user.click(screen.getByTestId(`flow-video-expand-${roll.id}`))
+    const preview = screen.getByRole('dialog', { name: '视频预览' })
+    expect(within(preview).getByTestId('video-preview-player')).toHaveAttribute('src', '/api/dramas/drama_test/assets/asset_old')
+    await user.click(within(preview).getByRole('button', { name: '加入媒体集' }))
+
+    const dialog = within(screen.getByRole('dialog', { name: '加入媒体集' }))
+    expect(dialog.queryByRole('group', { name: '收录范围' })).not.toBeInTheDocument()
+    const title = dialog.getByText(/胶片 1 · V1/).textContent
+    await user.click(await dialog.findByRole('button', { name: '候选成片' }))
+    await user.click(dialog.getByRole('button', { name: '确认收录' }))
+    expect(fetch).toHaveBeenCalledWith('/api/dramas/drama_test/media-library', expect.objectContaining({
+      method: 'POST',
+      body: JSON.stringify({ title, members: [{ assetId: 'asset_old' }], directoryIds: ['takes'] }),
+    }))
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: '加入媒体集' })).not.toBeInTheDocument())
+    expect(preview).toBeVisible()
   })
 
   test('尾帧接力跨场次:下一场首卷自动接力上一场末卷', async () => {

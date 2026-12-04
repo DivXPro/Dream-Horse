@@ -10,6 +10,7 @@ export type MediaEntry = {
   dramaId: string
   dramaName: string
   title: string
+  kind?: 'image' | 'video'
   directoryIds: string[]
   members: MediaMember[]
 }
@@ -55,8 +56,11 @@ function json(method: string, payload: unknown): RequestInit {
   return { method, headers: { 'content-type': 'application/json' }, body: JSON.stringify(payload) }
 }
 
-export async function loadMediaLibrary(signal: AbortSignal): Promise<{ directories: MediaDirectory[]; entries: MediaEntry[] }> {
-  return (await request(libraryPath, 'loadFailed', { signal })).json()
+export async function loadMediaLibrary(signal: AbortSignal, kind: 'image' | 'video' | 'all' = 'image'): Promise<{
+  directories: MediaDirectory[]; entries: MediaEntry[]
+}> {
+  const path = kind === 'image' ? libraryPath : libraryPath + '?kind=' + kind
+  return (await request(path, 'loadFailed', { signal })).json()
 }
 
 export async function loadMediaDirectories(signal: AbortSignal): Promise<{ directories: MediaDirectory[] }> {

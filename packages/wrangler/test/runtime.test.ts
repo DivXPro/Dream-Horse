@@ -837,13 +837,34 @@ describe('createFilmPlayer', () => {
   })
 
   it('diagnoses missing entry, a pending video with no media reference, and an exhausted exit', () => {
-    const film = manifest([node('start')])
+    const film = manifest([node('start'), node('target')], [edge('locked', 'start', 'target', { rule: hasKey })])
     expect(createFilmPlayer({ ...film, entry: undefined }).view().diagnostic).toEqual({ code: 'missingEntry' })
     expect(createFilmPlayer(film).view().diagnostic).toEqual({ code: 'noAvailableExit', source: ref('start') })
     film.flows[0]!.nodes[0]!.media = { kind: 'video' }
     const player = createFilmPlayer(film)
     expect(player.view().diagnostic).toEqual({ code: 'missingMediaAsset', source: ref('start') })
     expect(player.completeMedia(player.view().pendingMedia!)).toBe(false)
+  })
+
+  it('finishes an unnamed terminal video after playback and restores the finished state', () => {
+    const film = manifest([node('start'), node('last', {
+      media: { kind: 'video', ref: 'last-clip' }, choiceWindow: { openAtMs: 1000 },
+    })], [edge('continue', 'start', 'last')])
+    expect(validateFilmRelease(film)).toEqual([])
+    const player = createFilmPlayer(film)
+    expect(player.view().finished).toBeUndefined()
+    expect(player.completeMedia(player.view().pendingMedia!)).toBe(true)
+    const finished = { finished: true, ending: undefined, diagnostic: undefined, current: ref('last') }
+    expect(player.view()).toMatchObject(finished)
+    expect(createFilmPlayer(film, { checkpoint: player.checkpoint() }).view()).toMatchObject(finished)
+  })
+
+  it('finishes an unnamed text leaf and clears an older dead-end diagnostic on restore', () => {
+    const film = manifest([node('last')])
+    const player = createFilmPlayer(film)
+    expect(player.view()).toMatchObject({ finished: true, diagnostic: undefined })
+    const checkpoint = { ...player.checkpoint(), diagnostic: { code: 'noAvailableExit', source: ref('last') } } as const
+    expect(createFilmPlayer(film, { checkpoint }).view()).toMatchObject({ finished: true, diagnostic: undefined })
   })
 
   it.each(['choice', 'continue'] as const)('diagnoses a dangling %s without committing its effects', (kind) => {

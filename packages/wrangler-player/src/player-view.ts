@@ -42,6 +42,7 @@ export type FilmPlayerLabels = Partial<ChallengeLabels> & {
   mediaFailed: string
   autoplayBlocked: string
   emptyStage: string
+  playbackEnded?: string
   diagnostic(code: FilmDiagnostic['code']): string
 }
 
@@ -153,6 +154,7 @@ const defaultLabels: FilmPlayerLabels & ChallengeLabels = {
   mediaFailed: 'This video could not be played.',
   autoplayBlocked: 'Autoplay was blocked.',
   emptyStage: 'Ready to start',
+  playbackEnded: 'Playback ended',
   diagnostic: (code) => diagnosticText[code],
 }
 

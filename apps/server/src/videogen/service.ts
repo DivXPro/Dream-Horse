@@ -2226,7 +2226,7 @@ export class VideoGenService implements GenJobAdvancer {
     return synced.map(toDto)
   }
 
-  async listRollPreviews(dramaId: string): Promise<RollVideoPreview[]> {
+  async listRollPreviews(dramaId: string, { includeHistory = false } = {}): Promise<RollVideoPreview[]> {
     const rows = await this.deps.db
       .select({
         jobId: videoGenJobs.id,
@@ -2238,15 +2238,17 @@ export class VideoGenService implements GenJobAdvancer {
       .from(videoGenJobs)
       .where(and(eq(videoGenJobs.dramaId, dramaId), eq(videoGenJobs.status, 'succeeded')))
       .orderBy(desc(videoGenJobs.createdAt), desc(videoGenJobs.id))
-    const previews = new Map<string, RollVideoPreview>()
+    const previews: RollVideoPreview[] = []
+    const seen = new Set<string>()
     for (const row of rows) {
       const request = row.request as PersistedRequest | null
       const videoAssetId = Array.isArray(row.assetIds) ? row.assetIds[0] : undefined
       if (!request || request.shotId || typeof videoAssetId !== 'string') continue
       const { rollId, sceneId } = request
       const key = rollId ? `roll:${rollId}` : sceneId ? `scene:${sceneId}` : null
-      if (!key || previews.has(key)) continue
-      previews.set(key, {
+      if (!key || (!includeHistory && seen.has(key))) continue
+      seen.add(key)
+      previews.push({
         ...(rollId ? { rollId } : { sceneId: sceneId! }),
         jobId: row.jobId,
         videoAssetId,
@@ -2254,7 +2256,7 @@ export class VideoGenService implements GenJobAdvancer {
         createdAt: row.createdAt,
       })
     }
-    return [...previews.values()]
+    return previews
   }
 
   async advanceRunningJobs(): Promise<number> {

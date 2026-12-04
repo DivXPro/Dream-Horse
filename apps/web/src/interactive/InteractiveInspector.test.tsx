@@ -1,6 +1,7 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { useEffect } from 'react'
+import type { ComponentProps } from 'react'
 import { webcrypto } from 'node:crypto'
 import { describe, expect, test, vi } from 'vitest'
 import { createDramaSession, createMemoryEntityStore, INTERACTIVE_SCRIPT_ID } from '@dreamloom/script-core'
@@ -11,6 +12,7 @@ import { selectBlockRanges } from '@dreamloom/script-react'
 import type { Editor } from '@tiptap/core'
 import { AGENT_PROMPT_EVENT } from '../agent/prompt-request.js'
 import { InteractiveProjectView } from '../views/InteractiveProjectView.js'
+import type { InteractiveFlowCanvas } from './InteractiveFlowCanvas.js'
 
 vi.mock('../runtime.js', () => ({
   useAppRuntime: () => runtime,
@@ -22,7 +24,10 @@ vi.mock('../router.js', () => ({
 }))
 
 vi.mock('./InteractiveFlowCanvas.js', () => ({
-  InteractiveFlowCanvas: () => <div>剧情流程图</div>,
+  InteractiveFlowCanvas: ({ flow, onEdgeMenu }: ComponentProps<typeof InteractiveFlowCanvas>) => (
+    <div>{flow.edges.map((edge) => <button key={edge.id} type="button"
+      onContextMenu={(event) => onEdgeMenu?.(event, edge)}>画布连线 {edge.id}</button>)}</div>
+  ),
 }))
 
 vi.mock('./InteractivePlayPanel.js', () => ({
@@ -106,6 +111,7 @@ const runtime = {
     addInteractiveJumpNode: vi.fn(),
     upsertInteractiveEdge: vi.fn(),
     setInteractiveResultTarget: vi.fn(),
+    removeInteractiveEdge: vi.fn(),
     removeInteractiveNode: vi.fn(),
     recordInteractiveEdit: <Value,>(edit: () => Value) => edit(),
   }),
@@ -117,6 +123,11 @@ async function openNode() {
   render(<InteractiveProjectView />)
   await user.click(within(screen.getByRole('navigation', { name: '场次节点' })).getByRole('button', { name: /开场/ }))
   return user
+}
+
+async function editConnection(user: Awaited<ReturnType<typeof openNode>>, edge: HTMLElement) {
+  fireEvent.contextMenu(edge)
+  await user.click(within(screen.getByRole('menu', { name: '连线操作' })).getByRole('menuitem', { name: '编辑连线' }))
 }
 
 describe('interactive inspector', () => {
@@ -147,11 +158,27 @@ describe('interactive inspector', () => {
     expect(runtime.session.updateInteractiveNode).toHaveBeenCalledWith(project.entry, { name: '雨夜开场' })
   })
 
-  test('uses project select controls instead of native selects', async () => {
+  test('shows the video source card directly under playback media', async () => {
     await openNode()
 
-    expect(document.querySelector('select')).toBeNull()
-    expect(screen.getByRole('combobox', { name: '播放类型' })).toBeInTheDocument()
+    const playback = within(screen.getByRole('region', { name: '播放素材' }))
+    expect(playback.queryByText('播放类型')).not.toBeInTheDocument()
+    const source = within(playback.getByRole('region', { name: '视频来源' }))
+    expect(source.getByRole('button', { name: '选择视频' })).toHaveTextContent('从本项目制片或媒体集选择')
+  })
+
+  test('groups content, playback, connections, components, and variables in the approved order', async () => {
+    await openNode()
+    const inspector = within(screen.getByRole('complementary', { name: '节点属性' }))
+
+    expect(inspector.getByRole('region', { name: '场次内容' })).toBeVisible()
+    expect(inspector.getByRole('region', { name: '播放素材' })).toBeVisible()
+    expect(inspector.getAllByRole('heading', { level: 3 }).map((heading) => heading.textContent))
+      .toEqual(['剧情连线', '交互组件', '变量'])
+    expect(inspector.getByText('起点', { exact: true })).toBeVisible()
+    expect(inspector.queryByRole('button', { name: '设为起点' })).not.toBeInTheDocument()
+    expect(inspector.queryByRole('link', { name: /分镜/ })).not.toBeInTheDocument()
+    expect(inspector.queryByText('来向')).not.toBeInTheDocument()
   })
 
   test('switches screenplay formats and toggles Agent from the side toolbar', async () => {
@@ -242,9 +269,12 @@ describe('interactive inspector', () => {
   test('keeps destination selection and navigation to one row', async () => {
     const user = await openNode()
 
-    await user.click(screen.getByRole('button', { name: /去码头/ }))
+    const edge = screen.getByRole('button', { name: /去码头/ })
+    await user.click(edge)
+    expect(screen.queryByRole('dialog', { name: '连线属性' })).not.toBeInTheDocument()
+    await editConnection(user, edge)
 
-    const inspector = within(screen.getByRole('complementary', { name: '连线属性' }))
+    const inspector = within(screen.getByRole('dialog', { name: '连线属性' }))
     const target = inspector.getByRole('combobox', { name: '目标节点' })
     const locate = inspector.getByRole('button', { name: '定位目标节点' })
     expect(target.parentElement?.contains(locate)).toBe(true)
@@ -257,11 +287,20 @@ describe('interactive inspector', () => {
     const inspector = within(screen.getByRole('complementary', { name: '节点属性' }))
     expect(inspector.getByText('片尾')).toBeInTheDocument()
 
-    await user.click(inspector.getByRole('combobox', { name: '选择出现时机' }))
-    await user.click(await screen.findByRole('option', { name: '片中弹出' }))
-    expect(runtime.session.updateInteractiveNode).toHaveBeenLastCalledWith(project.entry, {
-      choiceWindow: { openAtMs: 1000 },
-    })
+    runtime.session.updateInteractiveNode.mockClear()
+    await user.click(inspector.getByRole('button', { name: '选择组件' }))
+    const dialog = within(screen.getByRole('dialog'))
+    await user.click(dialog.getByRole('button', { name: '标准选择' }))
+    expect(dialog.getByRole('spinbutton', { name: '出现时间（秒）' })).toHaveValue(1)
+    await user.click(dialog.getByRole('button', { name: '取消' }))
+    expect(runtime.session.updateInteractiveNode).not.toHaveBeenCalled()
+
+    await user.click(inspector.getByRole('button', { name: '选择组件' }))
+    const next = within(screen.getByRole('dialog'))
+    await user.click(next.getByRole('button', { name: '标准选择' }))
+    await user.click(next.getByRole('button', { name: /^保存$/ }))
+    expect(runtime.session.updateInteractiveNode).toHaveBeenLastCalledWith(project.entry,
+      expect.objectContaining({ interactionTemplate: 'choice', choiceWindow: { openAtMs: 1000 } }))
   })
 
   test('edits the time in seconds and saves the default target as an unconditional continuation', async () => {
@@ -280,9 +319,12 @@ describe('interactive inspector', () => {
       choiceWindow: { openAtMs: 2500 },
     })
 
-    expect(inspector.getByText('请设置片尾默认去向。')).toBeInTheDocument()
-    await user.click(inspector.getByRole('combobox', { name: '无人选择时' }))
+    await user.click(inspector.getByRole('button', { name: /^配置$/ }))
+    const dialog = within(screen.getByRole('dialog'))
+    expect(dialog.getByText('请设置片尾默认去向。')).toBeInTheDocument()
+    await user.click(dialog.getByRole('combobox', { name: '无人选择时' }))
     await user.click(await screen.findByRole('option', { name: /抵达码头/ }))
+    await user.click(dialog.getByRole('button', { name: /^保存$/ }))
     expect(runtime.session.upsertInteractiveEdge).toHaveBeenLastCalledWith(expect.objectContaining({
       from: project.entry,
       to: { flowId: 'pier', nodeId: 'arrival' },
@@ -290,15 +332,17 @@ describe('interactive inspector', () => {
     }))
   })
 
-  test('validates numeric passwords and saves a digest that preserves leading zeros', async () => {
+  test('edits an existing password lock and saves a digest that preserves leading zeros', async () => {
     runtime.session.getInteractiveProject.mockReturnValueOnce({
-      ...project, flows: [{ ...flow, edges: [] }, project.flows[1]!],
+      ...project, flows: [{ ...flow, edges: [], nodes: [{ ...node, interactionTemplate: 'unlock', challenge: {
+        id: 'safe', kind: 'unlock', label: '保险柜', openAtMs: 0, maxAttempts: 3, digits: 4,
+        answerHash: `sha256:${'a'.repeat(64)}`, successEffects: [],
+      } }] }, project.flows[1]!],
     })
     vi.stubGlobal('crypto', webcrypto)
     try {
       const user = await openNode()
-      await user.click(screen.getByRole('combobox', { name: '交互模板' }))
-      await user.click(await screen.findByRole('option', { name: '密码锁' }))
+      await user.click(screen.getByRole('button', { name: /^配置$/ }))
       const password = screen.getByLabelText('数字密码')
       const save = screen.getByRole('button', { name: '保存密码' })
       runtime.session.updateInteractiveNode.mockClear()
@@ -310,11 +354,13 @@ describe('interactive inspector', () => {
       await user.clear(password)
       await user.type(password, '0427')
       await user.click(save)
+      const saveNode = screen.getByRole('button', { name: /^保存$/ })
+      await waitFor(() => expect(saveNode).toBeEnabled())
+      await user.click(saveNode)
       await waitFor(() => expect(runtime.session.updateInteractiveNode).toHaveBeenCalledWith(project.entry,
         expect.objectContaining({
-          interactionTemplate: 'unlock',
           challenge: expect.objectContaining({
-            kind: 'unlock', digits: 4,
+            kind: 'unlock', id: 'safe', digits: 4,
             answerHash: 'sha256:e4782cfc2b471cd4e24686f692188416d8a313cccb62679dc08c348447c2507b',
           }),
         })))
@@ -339,23 +385,24 @@ describe('interactive inspector', () => {
     })
     const user = await openNode()
     expect(screen.getByRole('button', { name: /去停车场/ })).toBeInTheDocument()
-    const result = screen.getByText('去码头', { selector: 'summary span' })
-    await user.click(result)
-    const immediate = within(result.closest('details')!).getByText('选择时更新')
+    await editConnection(user, screen.getByRole('button', { name: /去码头/ }))
+    const immediate = screen.getByText('选择时更新', { selector: 'summary span' })
     await user.click(immediate)
     await user.click(within(immediate.closest('details')!).getByRole('button', { name: '添加变量更新' }))
-    expect(runtime.session.upsertInteractiveEdge).toHaveBeenLastCalledWith(expect.objectContaining({
-      id: 'route',
-      onAcceptEffects: [{ variableId: 'answered', operation: 'set', value: false }],
-    }))
-
-    await user.click(screen.getByRole('button', { name: /去码头/ }))
     await user.click(screen.getByText('后续选择', { selector: 'summary span' }))
     const resultRef = { kind: 'response', edgeId: 'route', optionId: 'parking' }
     await user.click(screen.getByRole('combobox', { name: '独立去向' }))
     await user.click(await screen.findByRole('option', { name: /开场/ }))
+    await user.click(screen.getByRole('button', { name: /^保存$/ }))
+    expect(runtime.session.upsertInteractiveEdge).toHaveBeenLastCalledWith(expect.objectContaining({
+      id: 'route',
+      onAcceptEffects: [{ variableId: 'answered', operation: 'set', value: false }],
+    }))
     expect(runtime.session.setInteractiveResultTarget).toHaveBeenLastCalledWith(project.entry, resultRef, project.entry)
+    await editConnection(user, screen.getByRole('button', { name: /去码头/ }))
+    await user.click(screen.getByText('后续选择', { selector: 'summary span' }))
     await user.click(screen.getByRole('button', { name: '清除独立去向' }))
+    await user.click(screen.getByRole('button', { name: /^保存$/ }))
     expect(runtime.session.setInteractiveResultTarget).toHaveBeenLastCalledWith(project.entry, resultRef, undefined)
   })
 
@@ -372,12 +419,23 @@ describe('interactive inspector', () => {
       }, project.flows[1]!],
     })
     const user = await openNode()
-    await user.click(screen.getByRole('button', { name: '结果 · 稀有卡' }))
-    const inspector = within(screen.getByRole('complementary', { name: '连线属性' }))
+    await editConnection(user, screen.getByRole('button', { name: '结果 · 稀有卡' }))
+    const inspector = within(screen.getByRole('dialog', { name: '连线属性' }))
     expect(inspector.queryByRole('combobox', { name: '连线类型' })).not.toBeInTheDocument()
     expect(inspector.queryByText('出现条件')).not.toBeInTheDocument()
-    await user.click(inspector.getByRole('button', { name: '删除连线' }))
+    expect(inspector.queryByRole('button', { name: '删除连线' })).not.toBeInTheDocument()
+    await user.click(inspector.getByRole('button', { name: '取消' }))
+    fireEvent.contextMenu(screen.getByRole('button', { name: '画布连线 rare-result' }))
+    await user.click(within(screen.getByRole('menu', { name: '连线操作' })).getByRole('menuitem', { name: '删除连线' }))
     expect(runtime.session.setInteractiveResultTarget).toHaveBeenLastCalledWith(project.entry, { kind: 'draw', outcomeId: 'rare' }, undefined)
+  })
+
+  test('deletes an ordinary route from the canvas menu without opening its settings', async () => {
+    const user = await openNode()
+    fireEvent.contextMenu(screen.getByRole('button', { name: '画布连线 route' }))
+    expect(screen.queryByRole('dialog', { name: '连线属性' })).not.toBeInTheDocument()
+    await user.click(within(screen.getByRole('menu', { name: '连线操作' })).getByRole('menuitem', { name: '删除连线' }))
+    expect(runtime.session.removeInteractiveEdge).toHaveBeenLastCalledWith(flow.id, 'route')
   })
 
   test('validates draw weights and can configure a counter and a cross-flow outcome target', async () => {
@@ -394,6 +452,7 @@ describe('interactive inspector', () => {
     })
     const user = await openNode()
     runtime.session.updateInteractiveNode.mockClear()
+    await user.click(screen.getByRole('button', { name: /^配置$/ }))
     const weight = screen.getByRole('spinbutton', { name: '权重' })
     await user.clear(weight)
     await user.type(weight, '0')
@@ -402,12 +461,13 @@ describe('interactive inspector', () => {
     expect(runtime.session.updateInteractiveNode).not.toHaveBeenCalled()
 
     await user.click(screen.getByRole('button', { name: '启用保底' }))
+    await user.click(screen.getByRole('combobox', { name: '独立去向' }))
+    await user.click(await screen.findByRole('option', { name: /抵达码头/ }))
+    await user.click(screen.getByRole('button', { name: /^保存$/ }))
     expect(runtime.session.updateInteractiveNode).toHaveBeenLastCalledWith(project.entry,
       expect.objectContaining({ challenge: expect.objectContaining({
         pity: { variableId: 'misses', afterMisses: 5, outcomeId: 'rare' },
       }) }))
-    await user.click(screen.getByRole('combobox', { name: '独立去向' }))
-    await user.click(await screen.findByRole('option', { name: /抵达码头/ }))
     expect(runtime.session.setInteractiveResultTarget).toHaveBeenLastCalledWith(project.entry,
       { kind: 'draw', outcomeId: 'rare' }, { flowId: 'pier', nodeId: 'arrival' })
   })

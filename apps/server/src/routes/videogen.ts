@@ -168,7 +168,8 @@ export function videoGenRoutes(app: FastifyInstance) {
 
   app.get('/api/dramas/:dramaId/video-gen/roll-previews', async (request) => {
     const { dramaId } = request.params as { dramaId: string }
-    return { previews: await createService().listRollPreviews(dramaId) }
+    const { include } = request.query as { include?: string }
+    return { previews: await createService().listRollPreviews(dramaId, { includeHistory: include === 'history' }) }
   })
 
   app.get('/api/dramas/:dramaId/video-gen/preview-frames/:videoAssetId', { exposeHeadRoute: false }, async (request, reply) => {

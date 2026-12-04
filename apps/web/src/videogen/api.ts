@@ -332,11 +332,12 @@ export async function listRollVideoPreviews(
   baseUrl: string,
   dramaId: string,
   fetchFn: typeof fetch = fetch,
+  { includeHistory = false } = {},
 ): Promise<RollVideoPreview[]> {
   const payload = await request<{ previews: RollVideoPreview[] }>(
     fetchFn,
     'GET',
-    `${base(baseUrl, dramaId)}/roll-previews`,
+    `${base(baseUrl, dramaId)}/roll-previews${includeHistory ? '?include=history' : ''}`,
   )
   return payload.previews
 }

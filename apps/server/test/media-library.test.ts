@@ -94,3 +94,19 @@ test('rejects cross-drama assets, preserves collected bytes and checks source me
   await app.db.delete(dramaMembers).where(and(eq(dramaMembers.dramaId, 'source'), eq(dramaMembers.userId, 'alice')))
   expect((await app.inject(url)).json().entries).toEqual([])
 })
+
+test('collects a single video and only lists it in video-aware media catalogs', async () => {
+  await app.db.insert(assets).values({
+    id: 'clip', dramaId: 'source', type: 'production_video', mimeType: 'video/webm', createdAt: 4,
+  })
+  expect((await collect([{ assetId: 'main' }, { assetId: 'clip' }])).statusCode).toBe(400)
+  const video = await collect([{ assetId: 'clip' }], 'shots')
+  expect(video.statusCode).toBe(201)
+  expect((await collect([{ assetId: 'main' }])).statusCode).toBe(201)
+  expect((await app.inject(url)).json().entries.map(({ kind }: { kind: string }) => kind)).toEqual(['image'])
+  expect((await app.inject(url + '?kind=video')).json().entries).toEqual([
+    expect.objectContaining({ id: video.json().id, kind: 'video', members: [expect.objectContaining({ assetId: 'clip' })], directoryIds: ['shots'] }),
+  ])
+  expect((await app.inject(url + '?kind=all')).json().entries.map(({ kind }: { kind: string }) => kind).sort()).toEqual(['image', 'video'])
+  expect((await app.inject({ url: url + '?kind=video', headers: { 'x-test-user': 'bob' } })).json().entries).toEqual([])
+})

@@ -22,6 +22,7 @@ import { useAppRuntime } from '../runtime.js'
 import { findFilmNode, type FilmPlaybackDraft } from './film-playback.js'
 import { createInteractionCatalog } from './interaction-catalog.js'
 import { useInteractiveLabels } from './interactive-labels.js'
+import { interactiveVideoUrl } from './interactive-video-source.js'
 
 export type InteractivePlayPanelProps = FilmPlaybackDraft & {
   view: FilmPlayerSnapshot
@@ -143,7 +144,7 @@ export function InteractivePlayPanel({
   const { i18n, t } = useTranslation()
   const labels = useInteractiveLabels()
   const chinese = i18n.resolvedLanguage === 'zh-CN'
-  const { visitToken, trail, pendingMedia, ending, diagnostic, options } = view
+  const { visitToken, trail, pendingMedia, ending, finished, diagnostic, options } = view
   const current = findFilmNode(manifest, view.current)
   const flow = manifest.flows.find(({ id }) => id === view.current?.flowId)
   const scroller = useRef<HTMLDivElement>(null)
@@ -204,8 +205,8 @@ export function InteractivePlayPanel({
             {pluginIssue.ref.id}@{pluginIssue.ref.version} · {pluginDiagnostics[pluginIssue.code][chinese ? 0 : 1]}
           </p>
         )}
-        {ending && <p className="rounded-lg bg-muted px-3 py-2 text-sm font-medium" role="status">
-          {chinese ? '结局' : 'Ending'} · {ending}
+        {(ending || finished) && <p className="rounded-lg bg-muted px-3 py-2 text-sm font-medium" role="status">
+          {ending ? `${chinese ? '结局' : 'Ending'} · ${ending}` : chinese ? '播放结束' : 'Playback ended'}
         </p>}
         {current && visitToken && !pendingMedia && options.length > 0 && (
           <PlayChoices options={options} choiceStyle={current.choiceStyle ?? 'list'} prompt={current.prompt}
@@ -245,7 +246,7 @@ export function InteractivePlayStage({
       container: container.current,
       manifest,
       startAt,
-      resolveMedia: (ref) => assetStore.url(ref),
+      resolveMedia: (ref) => interactiveVideoUrl(ref, assetStore),
       postClipChoices: 'external',
       labels,
       ...createInteractionCatalog(window),

@@ -1,4 +1,4 @@
-import { expect, test, type APIRequestContext, type Page } from '@playwright/test'
+import { expect, test, type APIRequestContext, type Locator, type Page } from '@playwright/test'
 import { fileURLToPath } from 'node:url'
 import {
   appendBlocks,
@@ -27,6 +27,11 @@ async function createDrama(request: APIRequestContext, name: string) {
   expect(response.ok()).toBe(true)
   const { id } = await response.json() as { id: string }
   return id
+}
+
+async function editConnection(page: Page, edge: Locator) {
+  await edge.click({ button: 'right' })
+  await page.getByRole('menu', { name: '连线操作' }).getByRole('menuitem', { name: '编辑连线' }).click()
 }
 
 async function saveGraph(
@@ -85,7 +90,9 @@ function addNode(
   const node = session.addInteractiveNode(flow.id, { name, x: 80 + index % 3 * 260, y: 120 + Math.floor(index / 3) * 140 })
   const result = appendBlocks(session, createMemoryEntityStore(), { sceneId: node.sceneId, blocks: [{ type: 'action', text }] })
   if (!result.ok) throw new Error(`Could not write screenplay for ${name}`)
-  session.updateInteractiveNode({ flowId: flow.id, nodeId: node.id }, { media: undefined, ...properties })
+  session.updateInteractiveNode({ flowId: flow.id, nodeId: node.id }, {
+    media: undefined, interactionTemplate: undefined, choiceWindow: undefined, ...properties,
+  })
   return node
 }
 
@@ -238,10 +245,15 @@ test('creates an interactive project, scopes screenplay nodes, connects a route 
   await expect(page.getByTestId('interactive-project-view')).toBeVisible()
   await page.getByRole('button', { name: '新增第一个节点' }).click()
   await renameSelectedNode(page, '开场')
-  const playbackType = page.getByRole('combobox', { name: '播放类型' })
-  await expect(playbackType.getByText('视频', { exact: true })).toBeVisible()
-  await playbackType.click()
-  await page.getByRole('option', { name: '剧本文字' }).click()
+  const component = page.getByRole('region', { name: '交互组件' })
+  await expect(component.getByText('标准选择', { exact: true })).toBeVisible()
+  await expect(component.getByRole('spinbutton', { name: '出现时间（秒）' })).toHaveValue('1')
+  const playback = page.getByRole('region', { name: '播放素材' })
+  await expect(playback.getByText('播放类型', { exact: true })).toHaveCount(0)
+  const emptyVideo = playback.getByRole('button', { name: '选择视频' })
+  await expect(emptyVideo).toContainText('从本项目制片或媒体集选择')
+  await emptyVideo.click()
+  await page.getByRole('dialog', { name: '选择视频' }).getByRole('button', { name: '取消' }).click()
   await writeNodeScript(page, '林萧推开门，雨声涌进来。', true)
 
   const canvas = page.getByRole('application', { name: '剧情流程图' })
@@ -249,9 +261,7 @@ test('creates an interactive project, scopes screenplay nodes, connects a route 
   await canvas.locator('.react-flow__pane').click({ button: 'right', position: { x: 24, y: 24 } })
   await canvasMenu.getByRole('menuitem', { name: '新增场次节点' }).click()
   await renameSelectedNode(page, '结尾')
-  await expect(playbackType.getByText('视频', { exact: true })).toBeVisible()
-  await playbackType.click()
-  await page.getByRole('option', { name: '剧本文字' }).click()
+  await expect(emptyVideo).toBeVisible()
   await writeNodeScript(page, '她走进渡轮的灯光里。')
 
   await page.getByRole('toolbar', { name: '剧情流程' }).getByRole('button', { name: '新增节点' }).click()
@@ -285,16 +295,39 @@ test('creates an interactive project, scopes screenplay nodes, connects a route 
   await expect(opening.getByLabel('项目起点')).toBeVisible()
   await expect(opening).toHaveAttribute('aria-current', 'true')
 
+  const store = createHttpDramaStore(new URL('/api', page.url()).href, dramaId)
+  await expect.poll(async () => {
+    const saved = await restoreDrama(store, dramaId)
+    return saved.getInteractiveProject()?.flows[0]?.nodes.map(({ name }) => name)
+  }).toEqual(['开场', '结尾'])
+  const legacySession = await restoreDrama(store, dramaId)
+  const legacyFlow = legacySession.getInteractiveProject()!.flows[0]!
+  const beforeLegacyEdit = legacySession.getVersionBytes()
+  for (const node of legacyFlow.nodes.filter(isInteractiveSceneNode)) {
+    legacySession.updateInteractiveNode(ref(legacyFlow, node), { media: undefined })
+  }
+  await store.appendUpdates(dramaId, [{
+    dramaId, sequence: (await store.maxSequence(dramaId)) + 1,
+    bytes: legacySession.exportUpdateFrom(beforeLegacyEdit), createdAt: Date.now(),
+  }])
+  await page.reload()
+
   await opening.click()
   await page.getByRole('button', { name: '添加连线' }).click()
   await page.getByRole('combobox', { name: '目标节点' }).click()
   await page.getByRole('option', { name: /结尾/ }).click()
-  await page.getByRole('button', { name: '添加连线' }).click()
-  const routeName = page.getByRole('textbox', { name: '连线名称' })
+  await page.getByRole('dialog', { name: '添加连线' }).getByRole('button', { name: '保存', exact: true }).click()
+  const routeDialog = page.getByRole('dialog', { name: '连线属性' })
+  await expect(routeDialog).toHaveCount(0)
+  const addedEdge = page.locator('.react-flow').getByRole('button', { name: '选项', exact: true })
+  await addedEdge.click()
+  await expect(routeDialog).toHaveCount(0)
+  await editConnection(page, addedEdge)
+  const routeName = routeDialog.getByRole('textbox', { name: '连线名称' })
   await routeName.fill('走向结尾')
   await routeName.press('Enter')
+  await routeDialog.getByRole('button', { name: '保存', exact: true }).click()
 
-  const store = createHttpDramaStore(new URL('/api', page.url()).href, dramaId)
   await expect.poll(async () => {
     const saved = await restoreDrama(store, dramaId)
     const project = saved.getInteractiveProject()
@@ -318,7 +351,7 @@ test('creates an interactive project, scopes screenplay nodes, connects a route 
   await zoom.getByRole('button', { name: '缩小', exact: true }).click()
   await expect(zoomValue).not.toHaveAttribute('aria-label', previousZoom!)
   await scenes.getByRole('button', { name: /结尾/ }).click()
-  await expect(page.getByRole('complementary', { name: '节点属性' }).getByRole('heading', { name: '来向' })).toBeVisible()
+  await expect(page.getByRole('complementary', { name: '节点属性' }).getByRole('heading', { name: '来向' })).toHaveCount(0)
 
   await scenes.getByRole('button', { name: /开场/ }).click()
   await page.getByRole('toolbar', { name: '剧情流程' }).getByRole('button', { name: 'Play' }).click()
@@ -326,6 +359,20 @@ test('creates an interactive project, scopes screenplay nodes, connects a route 
   await expect(play.getByText('林萧推开门，雨声涌进来。')).toBeVisible()
   await play.getByRole('group', { name: '可选行动' }).getByRole('button', { name: '走向结尾' }).click()
   await expect(play.getByText('她走进渡轮的灯光里。')).toBeVisible()
+  await expect(play.getByRole('status')).toHaveText('播放结束')
+  await expect(play.getByRole('alert')).toHaveCount(0)
+
+  await page.getByRole('toolbar', { name: '剧情流程' }).getByRole('button', { name: '结束 Play' }).click()
+  const edgeHitArea = page.locator('.react-flow__edge-interaction')
+  await expect(edgeHitArea).toHaveCount(1)
+  const edgePoint = await edgeHitArea.evaluate((path: SVGPathElement) => {
+    const { x, y } = path.getPointAtLength(path.getTotalLength() / 4).matrixTransform(path.getScreenCTM()!)
+    return { x, y }
+  })
+  await page.mouse.click(edgePoint.x, edgePoint.y, { button: 'right' })
+  await page.getByRole('menu', { name: '连线操作' }).getByRole('menuitem', { name: '删除连线' }).click()
+  await expect(edgeHitArea).toHaveCount(0)
+  await expect.poll(async () => (await restoreDrama(store, dramaId)).getInteractiveProject()?.flows[0]?.edges).toEqual([])
 })
 
 test('edits and restores the same project outline from different flows', async ({ page, request, baseURL }) => {
@@ -434,8 +481,9 @@ test('fans out close parallel routes and keeps return arcs outside their cards',
   }
   await expectSeparatedRoutes()
 
-  await page.getByRole('button', { name: '返回入口', exact: true }).click()
+  await editConnection(page, page.getByRole('button', { name: '返回入口', exact: true }))
   await expect(page.getByRole('textbox', { name: '连线名称' })).toHaveValue('返回入口')
+  await page.getByRole('dialog', { name: '连线属性' }).getByRole('button', { name: '取消' }).click()
 
   await openStyleMenu()
   await expect(rounded).toBeChecked()
@@ -460,6 +508,10 @@ test('box-selects and moves nodes, and persists the border color chosen in the n
   expect(await pane.evaluate((element) => element.dispatchEvent(new MouseEvent('contextmenu', {
     bubbles: true, cancelable: true, button: 2,
   })))).toBe(false)
+  const paneMenu = page.getByTestId('interactive-pane-context-menu')
+  await expect(paneMenu).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(paneMenu).toBeHidden()
 
   const start = (await opening.boundingBox())!
   const end = (await ending.boundingBox())!
@@ -1013,6 +1065,71 @@ test('aligns the writing and storyboard sidebars with the project switcher at ea
   }
 })
 
+test('uses explicitly selected production and library videos after reloading and in Play', async ({ page, request, baseURL }) => {
+  const { dramaId, session, store } = await saveGraph(request, baseURL, '视频来源验收', '走廊', (session) => {
+    const flow = session.getInteractiveProject()!.flows[0]!
+    const opening = addNode(session, flow, '开场片段', '她沿走廊前行。', { media: { kind: 'video' } })
+    addNode(session, flow, '候选片段', '备用成片。', { media: { kind: 'video' } })
+    session.setInteractiveEntry(ref(flow, opening))
+  })
+  const [opening, alternative] = session.getInteractiveProject()!.flows[0]!.nodes.filter(isInteractiveSceneNode)
+  const ownVideo = await uploadProductionVideo(request, dramaId, 'steelblue')
+  const alternateVideo = await uploadProductionVideo(request, dramaId, 'darkorange')
+  const sourceDramaId = await createDrama(request, '媒体集来源')
+  const libraryVideo = await uploadProductionVideo(request, sourceDramaId, 'steelblue')
+  const collected = await request.post(`/api/dramas/${sourceDramaId}/media-library`, {
+    data: { title: '巡夜成片', members: [{ assetId: libraryVideo }] },
+  })
+  expect(collected.status()).toBe(201)
+  selectSceneRollVideo(session, opening!, ownVideo)
+  const alternateRoll = session.addProductionRoll(alternative!.sceneId, { name: '候选片段成片' })!
+  await store.writeSnapshot(snapshotRowFromSession(session))
+
+  await page.route((url) => url.pathname.endsWith(`/dramas/${dramaId}/video-gen/roll-previews`)
+    && url.searchParams.get('include') === 'history', (route) => route.fulfill({ json: { previews: [{
+      rollId: alternateRoll.id, jobId: 'previous-take', videoAssetId: alternateVideo, lastFrameAssetId: null, createdAt: 1,
+    }] } }))
+  await page.addInitScript(() => localStorage.setItem('dreamloom-language', 'zh-CN'))
+  await page.goto(`/#/dramas/${dramaId}/script`)
+  const scene = page.getByRole('navigation', { name: '场次节点' }).getByRole('button', { name: /开场片段/ })
+  await scene.click()
+  const media = page.getByRole('region', { name: '播放素材' })
+  const inspector = page.getByRole('complementary', { name: '节点属性' })
+  await expect(inspector.getByRole('heading', { level: 3 })).toHaveText(['剧情连线', '交互组件', '变量'])
+  await media.getByRole('button', { name: '选择视频' }).click()
+  const picker = page.getByRole('dialog', { name: '选择视频' })
+  await picker.getByRole('searchbox', { name: '搜索视频' }).fill('候选片段')
+  await picker.getByRole('button', { name: '候选片段成片 · V1' }).click()
+  await picker.getByRole('button', { name: '使用此视频' }).click()
+  await expect.poll(async () => {
+    const saved = (await restoreDrama(store, dramaId)).getInteractiveProject()
+    return saved?.flows[0]?.nodes.find(({ id }) => id === opening!.id)?.media?.selectedVideo?.assetId
+  }).toBe(alternateVideo)
+  await page.reload()
+  await scene.click()
+  await expect(media.locator('video')).toHaveAttribute('src', new RegExp(alternateVideo))
+  await page.getByRole('toolbar', { name: '剧情流程' }).getByRole('button', { name: 'Play' }).click()
+  await expect(page.getByRole('region', { name: '开场片段' }).locator('video')).toHaveAttribute('src', new RegExp(alternateVideo))
+  await page.getByRole('toolbar', { name: '剧情流程' }).getByRole('button', { name: '结束 Play' }).click()
+
+  await media.getByRole('button', { name: '更换视频' }).click()
+  await picker.getByRole('button', { name: '媒体集', exact: true }).click()
+  await picker.getByRole('button', { name: /巡夜成片/ }).click()
+  await picker.getByRole('button', { name: '使用此视频' }).click()
+  await expect.poll(async () => {
+    const saved = (await restoreDrama(store, dramaId)).getInteractiveProject()
+    return saved?.flows[0]?.nodes.find(({ id }) => id === opening!.id)?.media?.selectedVideo
+  }).toMatchObject({ assetId: libraryVideo, dramaId: sourceDramaId })
+  await page.reload()
+  await scene.click()
+  await expect(media.locator('video')).toHaveAttribute('src', new RegExp(sourceDramaId + '/assets/' + libraryVideo))
+  await page.getByRole('toolbar', { name: '剧情流程' }).getByRole('button', { name: 'Play' }).click()
+  await expect(page.getByRole('region', { name: '开场片段' }).locator('video')).toHaveAttribute('src', new RegExp(sourceDramaId + '/assets/' + libraryVideo))
+  const play = page.getByRole('complementary', { name: 'Play' })
+  await expect(play.getByRole('status')).toHaveText('播放结束', { timeout: 8000 })
+  await expect(play.getByRole('alert')).toHaveCount(0)
+})
+
 test('configures in-video choices, commits at video end and starts a fresh trial at the shared hallway', async ({ page, request, baseURL }) => {
   const { dramaId, store, session } = await saveGraph(request, baseURL, '末班渡轮 · 视频选择验收', '旧仓库', (session) => {
     const warehouse = session.getInteractiveProject()!.flows[0]!
@@ -1044,13 +1161,15 @@ test('configures in-video choices, commits at video end and starts a fresh trial
   const nodes = page.getByRole('navigation', { name: '场次节点' })
   const inspector = page.getByRole('complementary', { name: '节点属性' })
   await nodes.getByRole('button', { name: /仓库入口/ }).click()
-  await inspector.getByRole('combobox', { name: '选择出现时机' }).click()
-  await page.getByRole('option', { name: '片中弹出' }).click()
-  const time = inspector.getByRole('spinbutton', { name: '出现时间（秒）' })
+  await inspector.getByRole('button', { name: '选择组件' }).click()
+  await page.getByRole('dialog').getByRole('button', { name: '标准选择', exact: true }).click()
+  const settings = page.getByRole('dialog', { name: '交互组件' })
+  const time = settings.getByRole('spinbutton', { name: '出现时间（秒）' })
   await time.fill('0.75')
   await time.press('Enter')
-  await inspector.getByRole('combobox', { name: '无人选择时' }).click()
+  await settings.getByRole('combobox', { name: '无人选择时' }).click()
   await page.getByRole('option', { name: /共用走廊/ }).click()
+  await settings.getByRole('button', { name: '保存', exact: true }).click()
 
   const graph = async () => (await restoreDrama(store, dramaId)).getInteractiveProject()!
   await expect.poll(async () => {
@@ -1123,10 +1242,13 @@ test('configures in-video choices, commits at video end and starts a fresh trial
   await expect(keyValue).toHaveText('否')
 })
 
-test('authors a timed variable action and applies it once during Play', async ({ page, request, baseURL }) => {
+test('edits a saved timed variable action and applies it once during Play', async ({ page, request, baseURL }) => {
   const { dramaId, store, session } = await saveGraph(request, baseURL, '末班渡轮 · 片中动作验收', '旧仓库', (session) => {
     const warehouse = session.getInteractiveProject()!.flows[0]!
-    const pickup = ref(warehouse, addNode(session, warehouse, '拾取钥匙', '林萧看见一把钥匙。', { media: { kind: 'video' } }))
+    const pickup = ref(warehouse, addNode(session, warehouse, '拾取钥匙', '林萧看见一把钥匙。', {
+      media: { kind: 'video' }, interactionTemplate: 'action',
+      action: { id: 'pick-up', label: '拾取', openAtMs: 0, effects: [] },
+    }))
     const exit = ref(warehouse, addNode(session, warehouse, '离开仓库', '她推门离开。', { ending: '离开仓库' }))
     session.setInteractiveEntry(pickup)
     session.upsertInteractiveVariable(null, { id: 'key', name: '有钥匙', type: 'boolean', initial: false })
@@ -1143,21 +1265,23 @@ test('authors a timed variable action and applies it once during Play', async ({
   await pickupNode.click()
   const inspector = page.getByRole('complementary', { name: '节点属性' })
   await expect(inspector.getByRole('region', { name: '视频来源' })).toContainText('已选定成片')
-  await inspector.getByRole('button', { name: '添加片中动作' }).click()
-  const name = inspector.getByRole('textbox', { name: '动作名称' })
+  await inspector.getByRole('button', { name: '配置', exact: true }).click()
+  const settings = page.getByRole('dialog', { name: '交互组件' })
+  const name = settings.getByRole('textbox', { name: '动作名称' })
   await name.fill('捡起钥匙')
   await name.press('Enter')
-  const open = inspector.getByRole('spinbutton', { name: '可触发时间（秒）' })
+  const open = settings.getByRole('spinbutton', { name: '可触发时间（秒）' })
   await open.fill('0.75')
   await open.press('Enter')
-  const close = inspector.getByRole('spinbutton', { name: '关闭时间（秒，可留空）' })
+  const close = settings.getByRole('spinbutton', { name: '关闭时间（秒，可留空）' })
   await close.fill('2.25')
   await close.press('Enter')
-  await inspector.getByRole('button', { name: '添加条件' }).click()
-  const effects = inspector.getByRole('region', { name: '触发后更新' })
+  await settings.getByRole('button', { name: '添加条件' }).click()
+  const effects = settings.getByRole('region', { name: '触发后更新' })
   await effects.getByRole('button', { name: '添加变量更新' }).click()
   await effects.getByRole('combobox', { name: '更新 1 的值' }).click()
   await page.getByRole('option', { name: '是' }).click()
+  await settings.getByRole('button', { name: '保存', exact: true }).click()
 
   await expect.poll(async () => (await restoreDrama(store, dramaId)).getInteractiveProject()?.flows[0]?.nodes[0]?.action)
     .toMatchObject({
@@ -1167,7 +1291,9 @@ test('authors a timed variable action and applies it once during Play', async ({
     })
   await page.reload()
   await pickupNode.click()
+  await inspector.getByRole('button', { name: '配置', exact: true }).click()
   await expect(name).toHaveValue('捡起钥匙')
+  await settings.getByRole('button', { name: '取消' }).click()
 
   await page.getByRole('toolbar', { name: '剧情流程' }).getByRole('button', { name: 'Play' }).click()
   const play = page.getByRole('complementary', { name: 'Play' })
@@ -1197,7 +1323,10 @@ test('persists a named draw result and clears its binding from the canvas', asyn
   const { dramaId, store, session } = await saveGraph(request, baseURL, '抽卡结果验收', '仓库', (session) => {
     const flow = session.getInteractiveProject()!.flows[0]!
     const otherFlow = session.addInteractiveFlow('码头')
-    const draw = addNode(session, flow, '打开卡包', '她打开卡包。', { media: { kind: 'video' } })
+    const draw = addNode(session, flow, '打开卡包', '她打开卡包。', {
+      media: { kind: 'video' }, interactionTemplate: 'draw',
+      challenge: { kind: 'draw', id: 'pack', label: '抽卡', openAtMs: 0, outcomes: [{ id: 'rare', label: '结果 1', weight: 1 }] },
+    })
     const fallback = addNode(session, flow, '原路返回', '她原路返回。')
     addNode(session, otherFlow, '到达码头', '她到达码头。')
     session.setInteractiveEntry(ref(flow, draw))
@@ -1212,13 +1341,14 @@ test('persists a named draw result and clears its binding from the canvas', asyn
   const drawNode = page.getByRole('navigation', { name: '场次节点' }).getByRole('button', { name: /打开卡包/ })
   await drawNode.click()
   const inspector = page.getByRole('complementary', { name: '节点属性' })
-  await inspector.getByRole('combobox', { name: '交互模板' }).click()
-  await page.getByRole('option', { name: '抽卡', exact: true }).click()
-  const name = inspector.getByRole('textbox', { name: '卡片名称' })
+  await inspector.getByRole('button', { name: '配置', exact: true }).click()
+  const settings = page.getByRole('dialog', { name: '交互组件' })
+  const name = settings.getByRole('textbox', { name: '卡片名称' })
   await name.fill('稀有卡')
   await name.press('Enter')
-  await inspector.getByRole('combobox', { name: '独立去向' }).click()
+  await settings.getByRole('combobox', { name: '独立去向' }).click()
   await page.getByRole('option', { name: /到达码头/ }).click()
+  await settings.getByRole('button', { name: '保存', exact: true }).click()
 
   async function savedResult() {
     const saved = (await restoreDrama(store, dramaId)).getInteractiveProject()!.flows.find(({ id }) => id === flow.id)!
@@ -1235,11 +1365,19 @@ test('persists a named draw result and clears its binding from the canvas', asyn
   await expect.poll(savedResult).toEqual({ name: '稀有卡', binding: true, target, routeKinds: ['continue', 'result'] })
   await page.reload()
   await drawNode.click()
-  await expect(inspector.getByRole('combobox', { name: '独立去向' })).toContainText('到达码头')
-  await page.locator('.react-flow').getByRole('button', { name: '结果 · 稀有卡', exact: true }).click()
-  const resultInspector = page.getByRole('complementary', { name: '连线属性' })
-  await resultInspector.getByRole('button', { name: '删除连线' }).click()
-  await expect(inspector.getByRole('combobox', { name: '独立去向' })).toContainText('按条件和默认线继续')
+  await inspector.getByRole('button', { name: '配置', exact: true }).click()
+  await expect(settings.getByRole('combobox', { name: '独立去向' })).toContainText('到达码头')
+  await settings.getByRole('button', { name: '取消' }).click()
+  const resultEdge = page.locator('.react-flow').getByRole('button', { name: '结果 · 稀有卡', exact: true })
+  await editConnection(page, resultEdge)
+  const resultInspector = page.getByRole('dialog', { name: '连线属性' })
+  await expect(resultInspector.getByRole('button', { name: '删除连线' })).toHaveCount(0)
+  await resultInspector.getByRole('button', { name: '取消' }).click()
+  await resultEdge.click({ button: 'right' })
+  await page.getByRole('menu', { name: '连线操作' }).getByRole('menuitem', { name: '删除连线' }).click()
+  await inspector.getByRole('button', { name: '配置', exact: true }).click()
+  await expect(settings.getByRole('combobox', { name: '独立去向' })).toContainText('按条件和默认线继续')
+  await settings.getByRole('button', { name: '取消' }).click()
   await expect.poll(savedResult).toEqual({ name: '稀有卡', binding: false, target: undefined, routeKinds: ['continue'] })
 })
 
@@ -1271,19 +1409,30 @@ test('authors a follow-up template and plays it through the configured renderer'
   const callNode = page.getByRole('navigation', { name: '场次节点' }).getByRole('button', { name: /停车场来电/ })
   const nodeInspector = page.getByRole('complementary', { name: '节点属性' })
   await callNode.click()
-  await nodeInspector.getByRole('combobox', { name: '交互模板' }).click()
-  await page.getByRole('option', { name: '分支后追加选择' }).click()
+  await nodeInspector.getByRole('button', { name: '更换组件' }).click()
+  await page.getByRole('button', { name: '3D 来电 · 1.1.0' }).click()
+  const componentSettings = page.getByRole('dialog', { name: '交互组件' })
+  await componentSettings.getByRole('textbox', { name: '来电人' }).fill('顾宁')
+  const bindings = componentSettings.getByRole('group', { name: '组件选项绑定' })
+  for (const slot of ['接听', '拒接']) {
+    const trigger = bindings.getByRole('combobox', { name: slot, exact: true })
+    await trigger.click()
+    await expect(trigger).toHaveAttribute('aria-controls', /.+/)
+    const listbox = page.locator(`[id="${await trigger.getAttribute('aria-controls')}"]`)
+    await listbox.getByRole('option', { name: slot, exact: true }).click()
+    await expect(trigger).toContainText(slot)
+  }
+  await componentSettings.getByRole('button', { name: '保存', exact: true }).click()
+  await editConnection(page, nodeInspector.getByRole('button', { name: '接听', exact: true }))
 
-  await nodeInspector.getByRole('button', { name: '接听', exact: true }).click()
-
-  const edgeInspector = page.getByRole('complementary', { name: '连线属性' })
+  const edgeInspector = page.getByRole('dialog', { name: '连线属性' })
   const acceptEffects = edgeInspector.locator('details').filter({ has: page.getByText('选择时更新', { exact: true }) })
   await acceptEffects.getByText('选择时更新', { exact: true }).click()
   await acceptEffects.getByRole('button', { name: '添加变量更新' }).click()
   await acceptEffects.getByRole('combobox', { name: '更新 1 变量' }).click()
   await page.getByRole('option', { name: '接听过', exact: true }).click()
   await acceptEffects.getByRole('combobox', { name: '更新 1 的值' }).click()
-  await page.getByRole('option', { name: '是', exact: true }).click()
+  await page.getByRole('option', { name: '设为 是', exact: true }).click()
   await edgeInspector.getByText('后续选择', { exact: true }).click()
   await edgeInspector.getByRole('button', { name: '添加后续选择' }).click()
   const fixtureMedia = '../../../packages/wrangler/test/consumer-fixture/public'
@@ -1305,23 +1454,9 @@ test('authors a follow-up template and plays it through the configured renderer'
   await firstEffects.getByRole('combobox', { name: '更新 1 变量' }).click()
   await page.getByRole('option', { name: '同意赴约', exact: true }).click()
   await firstEffects.getByRole('combobox', { name: '更新 1 的值' }).click()
-  await page.getByRole('option', { name: '是', exact: true }).click()
-
-  await callNode.click()
-  await nodeInspector.getByText('呈现组件', { exact: true }).click()
-  await nodeInspector.getByRole('combobox', { name: '选择呈现组件' }).click()
-  await page.getByRole('option', { name: '3D 来电 · 1.1.0' }).click()
-  await nodeInspector.getByRole('textbox', { name: '来电人' }).fill('顾宁')
-  const bindings = nodeInspector.getByRole('group', { name: '组件选项绑定' })
-  for (const slot of ['接听', '拒接']) {
-    const trigger = bindings.getByRole('combobox', { name: slot, exact: true })
-    await trigger.click()
-    await expect(trigger).toHaveAttribute('aria-controls', /.+/)
-    const listbox = page.locator(`[id="${await trigger.getAttribute('aria-controls')}"]`)
-    await listbox.getByRole('option', { name: slot, exact: true }).click()
-    await expect(trigger).toContainText(slot)
-  }
-  await nodeInspector.getByRole('button', { name: '保存组件' }).click()
+  await page.getByRole('option', { name: '设为 是', exact: true }).click()
+  await expect(edgeInspector.getByText('已添加音频', { exact: true })).toHaveCount(2)
+  await edgeInspector.getByRole('button', { name: '保存', exact: true }).click()
 
   const resultTarget = callFlow.nodes.find(({ name }) => name === '停车场出口')!.id
   const declineEdge = callFlow.edges.find(({ label }) => label === '拒接')!.id
@@ -1352,7 +1487,7 @@ test('authors a follow-up template and plays it through the configured renderer'
   })
   await page.reload()
   await callNode.click()
-  await expect(nodeInspector.getByRole('combobox', { name: '交互模板' })).toContainText('分支后追加选择')
+  await expect(nodeInspector.getByRole('region', { name: '交互组件' })).toContainText('顾宁')
   const toolbar = page.getByRole('toolbar', { name: '剧情流程' })
   await expect(page.locator('.react-flow').getByRole('button', { name: '结果 · 我去停车场', exact: true })).toBeVisible()
   await toolbar.getByRole('button', { name: 'Play' }).click()
@@ -1370,8 +1505,8 @@ test('authors a follow-up template and plays it through the configured renderer'
   await expect(play.getByRole('status')).toContainText('抵达停车场')
 
   await toolbar.getByRole('button', { name: '结束 Play' }).click()
-  await page.locator('.react-flow').getByRole('button', { name: '结果 · 我去停车场', exact: true }).click()
-  await edgeInspector.getByRole('button', { name: '删除连线' }).click()
+  await page.locator('.react-flow').getByRole('button', { name: '结果 · 我去停车场', exact: true }).press('Shift+F10')
+  await page.getByRole('menu', { name: '连线操作' }).getByRole('menuitem', { name: '删除连线' }).click()
   await expect.poll(async () => {
     const flow = (await restoreDrama(store, dramaId)).getInteractiveProject()?.flows[0]
     return {

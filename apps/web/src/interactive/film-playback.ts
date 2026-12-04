@@ -6,6 +6,7 @@ import type {
   FilmAction, FilmChallenge, FilmEffect, FilmFlow, FilmFollowUp, FilmManifest, FilmManifestV1,
   FilmNode, FilmPluginRef, FilmRule, FilmVariable, NodeRef,
 } from '@dreamloom/wrangler'
+import { interactiveVideoAssetRef } from './interactive-video-source.js'
 
 function copyRef({ flowId, nodeId }: NodeRef): NodeRef {
   return { flowId, nodeId }
@@ -126,6 +127,8 @@ export function toFilmManifest(
   const flows: FilmFlow[] = project.flows.map(({ id: flowId, name, variables, nodes, edges }) => {
     const sceneNodes = nodes.filter(isInteractiveSceneNode)
     const screenplayNodes = new Set(sceneNodes.filter(({ media }) => !media).map(({ id }) => id))
+    const choiceSources = new Set(edges.filter(({ from, kind }) => from.flowId === flowId && kind === 'choice')
+      .map(({ from }) => from.nodeId))
     return {
       id: flowId,
       name,
@@ -134,7 +137,10 @@ export function toFilmManifest(
         id, name, sceneId, prompt, choiceStyle, ending, media, choiceWindow, action, challenge,
         interactionTemplate, interactionPlugin, effects,
       }): FilmNode => {
-        const assetId = media && (resolveSceneVideo?.(sceneId) ?? media.assetId)
+        const assetRef = interactiveVideoAssetRef(media, () => resolveSceneVideo?.(sceneId))
+        // A standard choice only needs a timed window when there are options to present.
+        const inactiveStandardChoice = interactionTemplate === 'choice' && !interactionPlugin && !challenge && !action
+          && (ending !== undefined || !choiceWindow || !choiceSources.has(id))
         return {
           id,
           name,
@@ -142,11 +148,11 @@ export function toFilmManifest(
           ...(choiceStyle !== undefined && { choiceStyle }),
           ...(ending !== undefined && { ending }),
           ...(media && {
-            media: { kind: media.kind, ...(assetId && { ref: assetId }) },
-            ...(choiceWindow && { choiceWindow: { openAtMs: choiceWindow.openAtMs, closeAtMs: choiceWindow.closeAtMs } }),
+            media: { kind: media.kind, ...(assetRef && { ref: assetRef }) },
+            ...(choiceWindow && !inactiveStandardChoice && { choiceWindow: { openAtMs: choiceWindow.openAtMs, closeAtMs: choiceWindow.closeAtMs } }),
             ...(action && { action: copyAction(action) }),
             ...(challenge && { challenge: copyChallenge(challenge) }),
-            ...(interactionTemplate && { interactionTemplate }),
+            ...(interactionTemplate && !inactiveStandardChoice && { interactionTemplate }),
             ...(interactionPlugin && { interactionPlugin: copyPluginRef(interactionPlugin) }),
           }),
           ...(effects && { effects: copyEffects(effects) }),

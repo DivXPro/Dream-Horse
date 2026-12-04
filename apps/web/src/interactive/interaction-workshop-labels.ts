@@ -24,6 +24,7 @@ const chinese = {
   noMatchingComponent: '当前模板没有可用的工坊组件。',
   incompatibleTemplate: '所选版本与当前交互模板不匹配。',
   choiceSlots: '组件选项绑定',
+  followUpAfterSave: '保存后，在这条连线的设置里添加后续回应。',
   bindingIssues: {
     missing: '请选择一条选项连线。',
     unavailable: '原选项连线已失效，请重新绑定。',
@@ -97,6 +98,7 @@ const english: typeof chinese = {
   noMatchingComponent: 'No workshop components support this template.',
   incompatibleTemplate: 'This version does not support the current template.',
   choiceSlots: 'Component choice bindings',
+  followUpAfterSave: 'Save, then configure the follow-up in this connection’s settings.',
   bindingIssues: {
     missing: 'Select a choice connection.',
     unavailable: 'The previous connection is unavailable. Select another one.',

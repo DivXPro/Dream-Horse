@@ -416,9 +416,12 @@ export function validateFilmRelease(manifest: FilmManifest): readonly FilmReleas
 
     const fallbackCounts = new Map<string, number>()
     const choiceSources = new Set<string>()
+    const outgoingSources = new Set<string>()
     for (const edge of flow.edges) {
-      if (edge.from.flowId === flow.id && edge.kind === 'choice') choiceSources.add(edge.from.nodeId)
-      if (edge.from.flowId === flow.id && isFilmFallback(edge)) {
+      if (edge.from.flowId !== flow.id) continue
+      outgoingSources.add(edge.from.nodeId)
+      if (edge.kind === 'choice') choiceSources.add(edge.from.nodeId)
+      if (isFilmFallback(edge)) {
         fallbackCounts.set(edge.from.nodeId, (fallbackCounts.get(edge.from.nodeId) ?? 0) + 1)
       }
     }
@@ -428,7 +431,7 @@ export function validateFilmRelease(manifest: FilmManifest): readonly FilmReleas
       if (node.media && !node.media.ref) add('missingMediaRef', [...nodePath, 'media', 'ref'])
       if (node.choiceWindow) {
         if (!node.media || node.ending !== undefined) add('invalidChoiceWindow', [...nodePath, 'choiceWindow'])
-        if (fallbackCounts.get(node.id) !== 1) add('invalidFallbackCount', [...nodePath, 'choiceWindow'])
+        if (outgoingSources.has(node.id) && fallbackCounts.get(node.id) !== 1) add('invalidFallbackCount', [...nodePath, 'choiceWindow'])
       }
       if (node.action) {
         if (!node.media || node.ending !== undefined) add('invalidAction', [...nodePath, 'action'])
@@ -440,7 +443,7 @@ export function validateFilmRelease(manifest: FilmManifest): readonly FilmReleas
         if (!node.media || node.ending !== undefined || node.choiceWindow || node.action || choiceSources.has(node.id)) {
           add('invalidChallenge', challengePath)
         }
-        if (fallbackCounts.get(node.id) !== 1) add('invalidFallbackCount', challengePath)
+        if (outgoingSources.has(node.id) && fallbackCounts.get(node.id) !== 1) add('invalidFallbackCount', challengePath)
         if (node.challenge.kind === 'unlock') {
           checkEffects(node.challenge.successEffects, [...challengePath, 'successEffects'], localVariables, flow.id)
           checkEffects(node.challenge.failureEffects, [...challengePath, 'failureEffects'], localVariables, flow.id)

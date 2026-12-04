@@ -136,7 +136,8 @@ export function createStage(document: Document, labels: FilmPlayerLabels & Chall
     plugin.hidden = !usePlugin
     fallback.hidden = !defaultVisible
     setText(selected, selectedText)
-    setText(ending, keepEndingOutside ? undefined : film?.ending)
+    setText(ending, keepEndingOutside ? undefined
+      : film?.ending ?? (film?.finished ? labels.playbackEnded : undefined))
     setText(message, !film ? labels.emptyStage : undefined)
     feedback.setAttribute('role', state.mediaStatus === 'blocked' ? 'status' : 'alert')
     setText(feedback, state.mediaStatus === 'failed' ? labels.mediaFailed

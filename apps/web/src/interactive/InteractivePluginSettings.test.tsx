@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import catalogData from '../../interaction-assets/catalog.json'
 import { InteractivePluginSettings } from './InteractivePluginSettings.js'
+import { createInteractionCatalog } from './interaction-catalog.js'
 
 const choices = [
   { id: 'answer-call', label: '接通来电', followUp: { timeoutMs: 6000, defaultOptionId: 'silence', options: [{ id: 'silence', label: '沉默' }] } },
@@ -12,6 +13,29 @@ const choices = [
 afterEach(() => vi.unstubAllGlobals())
 
 describe('InteractivePluginSettings', () => {
+  it('edits a selected release directly and reports validity without saving to the node', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(Response.json(catalogData)))
+    const [definition] = await createInteractionCatalog(window).pluginCatalog.listComponents()
+    const onChange = vi.fn()
+    const onDraftChange = vi.fn()
+    render(<InteractivePluginSettings locked definition={definition} template="choice-with-follow-up" choices={choices}
+      value={undefined} onChange={onChange} onDraftChange={onDraftChange} />)
+
+    const name = screen.getByRole('textbox', { name: '来电人' })
+    expect(name).toHaveValue('林遥')
+    expect(screen.queryByRole('combobox', { name: '选择呈现组件' })).toBeNull()
+    expect(screen.queryByText('旧版组件配置')).toBeNull()
+    expect(screen.queryByRole('button', { name: '保存组件' })).toBeNull()
+    expect(onDraftChange).toHaveBeenLastCalledWith({
+      id: 'incoming-call-3d', version: '1.1.0', config: { callerName: '林遥', avatarText: '遥' }, slotBindings: {},
+    }, false)
+    fireEvent.change(name, { target: { value: '顾宁' } })
+    expect(onDraftChange).toHaveBeenLastCalledWith(expect.objectContaining({
+      config: { callerName: '顾宁', avatarText: '遥' },
+    }), false)
+    expect(onChange).not.toHaveBeenCalled()
+  })
+
   it('selects a catalog version, edits its schema fields and saves distinct matching choice slots', async () => {
     const fetch = vi.fn().mockResolvedValue(Response.json(catalogData))
     vi.stubGlobal('fetch', fetch)
@@ -61,4 +85,5 @@ describe('InteractivePluginSettings', () => {
     expect(screen.getByRole('button', { name: '保存组件' })).toBeDisabled()
     expect(onChange).not.toHaveBeenCalled()
   })
+
 })
