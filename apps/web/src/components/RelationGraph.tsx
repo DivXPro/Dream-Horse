@@ -3,6 +3,12 @@ import type { Simulation } from 'd3-force'
 import { useTranslation } from '@/i18n/index.js'
 import { createForceSimulation, forceLayout } from './relation-layout.js'
 import type { SimEdge, SimNode } from './relation-layout.js'
+import {
+  layoutRelationLabels,
+  RELATION_LABEL_FONT_SIZE,
+  RELATION_LABEL_LINE_HEIGHT,
+  RELATION_LABEL_PADDING_Y,
+} from './relation-label-layout.js'
 import { panViewBox, zoomViewBox } from './graph-viewport.js'
 import type { Point, ViewBox } from './graph-viewport.js'
 
@@ -108,6 +114,18 @@ export function RelationGraph({ nodes, edges, onNodeClick }: RelationGraphProps)
   )
   const [livePositions, setLivePositions] = useState<ReadonlyMap<string, Point> | null>(null)
   const positions = livePositions ?? staticPositions
+  const edgeById = useMemo(() => new Map(edges.map((edge) => [edge.id, edge])), [edges])
+  const labelPlacements = useMemo(
+    () =>
+      layoutRelationLabels(
+        nodes.map((node) => node.id),
+        edges,
+        positions,
+        NODE_SIZE,
+        { width: VIEW_WIDTH, height: VIEW_HEIGHT },
+      ),
+    [nodes, edges, positions],
+  )
 
   const [view, setView] = useState<ViewBox>({ x: 0, y: 0, width: VIEW_WIDTH, height: VIEW_HEIGHT })
   const svgRef = useRef<SVGSVGElement | null>(null)
@@ -287,7 +305,8 @@ export function RelationGraph({ nodes, edges, onNodeClick }: RelationGraphProps)
       className="h-full w-full"
       style={{
         // laper-style dotted backdrop.
-        backgroundImage: 'radial-gradient(circle, #d4d4d8 1px, transparent 1px)',
+        backgroundImage:
+          'radial-gradient(circle, var(--canvas-grid-dot, #d4d4d8) 1px, transparent 1px)',
         backgroundSize: '24px 24px',
       }}
     >
@@ -318,21 +337,68 @@ export function RelationGraph({ nodes, edges, onNodeClick }: RelationGraphProps)
                 y1={from.y}
                 x2={targetX}
                 y2={targetY}
-                stroke="#a1a1aa"
+                stroke="var(--canvas-edge, #a1a1aa)"
                 strokeWidth={1.5}
                 markerEnd="url(#relation-arrow)"
               />
+            </g>
+          )
+        })}
+        {Array.from(labelPlacements.values()).map((placement) => {
+          const edge = edgeById.get(placement.id)
+          if (!edge) return null
+          const { rect } = placement
+          return (
+            <g
+              key={`label-${placement.id}`}
+              data-testid={`relation-edge-label-${placement.id}`}
+            >
+              <title>{edge.label}</title>
+              {placement.leader !== null && (
+                <line
+                  x1={placement.leader.from.x}
+                  y1={placement.leader.from.y}
+                  x2={placement.leader.to.x}
+                  y2={placement.leader.to.y}
+                  stroke="var(--canvas-edge, #a1a1aa)"
+                  strokeWidth={1}
+                  strokeDasharray="2 3"
+                  opacity={0.65}
+                  style={{ pointerEvents: 'none' }}
+                />
+              )}
+              <rect
+                x={rect.x}
+                y={rect.y}
+                width={rect.width}
+                height={rect.height}
+                rx={6}
+                fill="var(--popover)"
+                stroke="var(--border)"
+                strokeWidth={0.8}
+              />
               <text
-                x={(from.x + to.x) / 2}
-                y={(from.y + to.y) / 2 - 6}
+                x={rect.x + rect.width / 2}
                 textAnchor="middle"
-                fontSize={12}
-                fill="#52525b"
-                stroke="#ffffff"
-                strokeWidth={3}
-                paintOrder="stroke"
+                fontSize={RELATION_LABEL_FONT_SIZE}
+                fontWeight={500}
+                fill="var(--popover-foreground)"
+                style={{ userSelect: 'none' }}
               >
-                {edge.label}
+                {placement.lines.map((line, index) => (
+                  <tspan
+                    key={`${placement.id}-line-${index}`}
+                    x={rect.x + rect.width / 2}
+                    y={
+                      rect.y +
+                      RELATION_LABEL_PADDING_Y +
+                      RELATION_LABEL_FONT_SIZE * 0.82 +
+                      index * RELATION_LABEL_LINE_HEIGHT
+                    }
+                  >
+                    {line}
+                  </tspan>
+                ))}
               </text>
             </g>
           )
@@ -347,7 +413,7 @@ export function RelationGraph({ nodes, edges, onNodeClick }: RelationGraphProps)
             markerHeight={ARROW_SIZE}
             orient="auto-start-reverse"
           >
-            <path d="M 0 0 L 10 5 L 0 10 z" fill="#a1a1aa" />
+            <path d="M 0 0 L 10 5 L 0 10 z" fill="var(--canvas-edge, #a1a1aa)" />
           </marker>
           {/* 卡片底部的加黑渐变:上半透明,落端 60% 黑,压出人名对比度。 */}
           <linearGradient id="relation-node-shade" x1="0" y1="0" x2="0" y2="1">
