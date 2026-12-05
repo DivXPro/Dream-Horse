@@ -14,6 +14,133 @@ import { createCameraPreviewTurn } from '../src/agent/tools/camera-preview.js'
 const png = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jZ1sAAAAASUVORK5CYII='
 const previewFrame = (timeMs: number) => ({ timeMs, data: Uint8Array.from(Buffer.from(png, 'base64')).buffer })
 
+test.each([
+  'backfilled', 'failed', 'stopped', 'no todo',
+] as const)('handles an image job with outcome %s without another user message', async (outcome) => {
+  const scope = { dramaId: 'drama-image-review', userId: 'user-1', sessionId: 'session-1' }
+  const draft = createDramaSession({ dramaId: scope.dramaId, episodes: {} })
+  const episodeId = createEpisode(draft, { title: 'Episode 1' })
+  const heading = draft.getEpisodeBlocks(episodeId)[0]
+  if (heading?.type !== 'sceneHeading') throw new Error('Missing initial scene')
+  const { sceneId } = heading
+  const shot = { id: 'shot_review', episodeId, sceneId, order: 0, description: 'Opening', assetId: 'asset_old', createdAt: 1 }
+  draft.upsertShot(shot)
+
+  const controller = new AbortController()
+  const imageJob = { id: 'imgjob_review', assetIds: ['asset_new'], error: null }
+  let statusReads = 0
+  const createImageJob = vi.fn(async () => ({ ok: true as const, value: { ...imageJob, status: 'queued', assetIds: null } }))
+  const agentApi = {
+    ...createHttpAgentApi(scope.dramaId, new URL('http://application.example'), async () => Response.json({ preferences: [] })),
+    createImageJob,
+    listImageProviders: async () => ({ ok: true as const, value: { providers: [], defaultProvider: null } }),
+    getImageJob: async () => {
+      if (outcome === 'stopped') controller.abort()
+      if (outcome === 'failed') {
+        statusReads++
+        return { ok: true as const, value: {
+          ...imageJob, status: 'failed', assetIds: null, error: { code: 'FAILED', message: 'Image provider rejected the job' },
+        } }
+      }
+      if (++statusReads > 1) draft.upsertShot({ ...shot, assetId: 'asset_new' })
+      return { ok: true as const, value: { ...imageJob, status: 'succeeded' } }
+    },
+    scriptStore: {
+      readSnapshot: async () => snapshotRowFromSession(draft),
+      readUpdates: async () => [],
+      appendUpdates: async () => { throw new Error('Unexpected script write during review') },
+    },
+  }
+  const usage = {
+    inputTokens: { total: 1, noCache: undefined, cacheRead: undefined, cacheWrite: undefined },
+    outputTokens: { total: 1, text: undefined, reasoning: undefined },
+  }
+  const todo = { id: 'review', content: 'Verify the regenerated shot', status: 'pending' }
+  const remainingTodo = { id: 'continuity', content: 'Verify the shot is attached to the opening scene', status: 'pending' }
+  const callTool = (toolCallId: string, toolName: string, input: object) => ({
+    type: 'tool-call' as const, toolCallId, toolName, input: JSON.stringify(input),
+  })
+  const calls = [
+    ...(outcome === 'no todo' ? [] : [callTool('plan', 'write_todos', { todos: [todo, remainingTodo] })]),
+    callTool('generate', 'generate_storyboard_image', { shotId: shot.id, sceneId, prompt: 'Opening', characterIds: [] }),
+    undefined,
+    ...(outcome === 'backfilled' ? [
+      callTool('verify', 'get_shots_by_scene', { sceneId }),
+      callTool('complete', 'write_todos', { todos: [todo, remainingTodo].map((item) => ({ ...item, status: 'completed' })) }),
+    ] : []),
+  ]
+  let step = 0
+  const model = new MockLanguageModelV3({
+    doStream: async ({ prompt }) => {
+      const current = step++
+      if (current === 3 && outcome === 'backfilled') {
+        expect(draft.getShot(shot.id)?.assetId).toBe('asset_new')
+        expect(JSON.stringify(prompt)).toContain('imgjob_review')
+        expect(JSON.stringify(prompt)).toContain('asset_new')
+      }
+      if (current === 3 && outcome === 'failed') {
+        expect(JSON.stringify(prompt)).toContain('Image provider rejected the job')
+      }
+      if (current === 4 && outcome === 'backfilled') {
+        const toolResults = prompt.flatMap((message) => message.role === 'tool' ? message.content : [])
+        expect(toolResults).toContainEqual(expect.objectContaining({
+          type: 'tool-result', toolCallId: 'verify', output: {
+            type: 'json', value: expect.objectContaining({ shots: [expect.objectContaining({ assetId: 'asset_new' })] }),
+          },
+        }))
+      }
+      const call = calls[current]
+      const reason = call ? 'tool-calls' : 'stop'
+      const text = current === 5 ? 'Verified the new shot.' : current === 3 ? 'Image generation failed.' : 'Waiting for the image.'
+      return { stream: simulateReadableStream({ chunks: [
+        ...(call ? [call] : [
+          { type: 'text-start' as const, id: 'reply' },
+          { type: 'text-delta' as const, id: 'reply', delta: text },
+          { type: 'text-end' as const, id: 'reply' },
+        ]),
+        { type: 'finish', finishReason: { unified: reason, raw: reason }, usage },
+      ] }) }
+    },
+  })
+  const runtime = createAgentRuntime({
+    providers: () => ({
+      defaultProvider: 'mock',
+      providers: new Map([['mock', { id: 'mock', capabilities: { models: ['mock'], toolCalling: true }, model: () => model }]]),
+    }),
+  })
+  const sessions = {
+    getMessages: async () => [] as UIMessage[],
+    putMessages: vi.fn(async (_dramaId: string, _userId: string, _sessionId: string, _messages: UIMessage[]) => true),
+    updateAssistantMessage: vi.fn(async (_dramaId: string, _userId: string, _sessionId: string, _message: UIMessage) => true),
+  }
+  const chunks: UIMessageChunk[] = []
+  await runtime.runChat({
+    scope, agentApi, sessions, signal: controller.signal, locale: 'en', listAssets: async () => [],
+    message: { id: 'user-message', role: 'user', parts: [{ type: 'text', text: 'Regenerate and verify the opening shot' }] },
+  }, async (stream) => {
+    await stream.pipeTo(new WritableStream<UIMessageChunk>({ write: (chunk) => { chunks.push(chunk) } }))
+  })
+
+  expect(step).toBe({ backfilled: 6, failed: 4, stopped: 3, 'no todo': 2 }[outcome])
+  expect(statusReads).toBe({ backfilled: 2, failed: 1, stopped: 1, 'no todo': 0 }[outcome])
+  expect(createImageJob).toHaveBeenCalledTimes(1)
+  expect(chunks.filter(({ type }) => type === 'start')).toHaveLength(1)
+  expect(chunks.filter(({ type }) => type === 'finish')).toHaveLength(outcome === 'stopped' ? 0 : 1)
+  const saved = sessions.updateAssistantMessage.mock.lastCall?.[3]
+  expect(saved?.id).toBe(sessions.putMessages.mock.lastCall?.[3].at(-1)?.id)
+  if (outcome === 'backfilled') {
+    expect(saved?.parts).toContainEqual(expect.objectContaining({
+      type: 'tool-write_todos', output: { todos: [todo, remainingTodo].map((item) => ({ ...item, status: 'completed' })) },
+    }))
+    expect(saved?.parts).toContainEqual(expect.objectContaining({ type: 'text', text: 'Verified the new shot.' }))
+  } else if (outcome === 'failed') {
+    expect(saved?.parts).toContainEqual(expect.objectContaining({ type: 'tool-write_todos', output: { todos: [todo, remainingTodo] } }))
+    expect(saved?.parts).toContainEqual(expect.objectContaining({ type: 'text', text: 'Image generation failed.' }))
+  } else if (outcome === 'stopped') {
+    expect(chunks.at(-1)?.type).toBe('abort')
+  }
+})
+
 test('Todo List updates count toward an explicitly configured task budget', async () => {
   const scope = { dramaId: 'drama-1', userId: 'user-1', sessionId: 'session-1' }
   const usage = {

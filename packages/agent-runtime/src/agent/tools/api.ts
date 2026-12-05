@@ -79,7 +79,7 @@ export interface AgentApi {
   createEntityImageJob(command: EntityImageJobCommand): Promise<ApiResult<GenerationJob>>
   replaceEntityImage(command: ReplaceEntityImageCommand): Promise<ApiResult<ReplaceEntityImageCommand>>
   createVideoJob(body: Record<string, unknown>): Promise<ApiResult<GenerationJob>>
-  getImageJob(id: string): Promise<ApiResult<GenerationJob>>
+  getImageJob(id: string, signal?: AbortSignal): Promise<ApiResult<GenerationJob>>
   getVideoJob(id: string): Promise<ApiResult<GenerationJob>>
   listAttachments(sessionId: string): Promise<ApiResult<AttachmentMetadata[]>>
   readAttachmentContent(sessionId: string, id: string, signal?: AbortSignal): Promise<ApiResult<AttachmentContent>>
@@ -124,10 +124,13 @@ export function createAgentApi(dramaId: string, fetchRoute: (path: string, init?
     return error
   }
 
-  async function call<T>(method: 'GET' | 'POST' | 'PUT' | 'DELETE', path: string, payload?: unknown): Promise<ApiResult<T>> {
+  async function call<T>(
+    method: 'GET' | 'POST' | 'PUT' | 'DELETE', path: string, payload?: unknown, signal?: AbortSignal,
+  ): Promise<ApiResult<T>> {
     const response = await fetchRoute(`${base}${path}`, {
       method,
       ...(payload === undefined ? {} : { headers: { 'content-type': 'application/json' }, body: JSON.stringify(payload) }),
+      ...(signal ? { signal } : {}),
     })
     if (!response.ok) return failure(response)
     return { ok: true, value: (response.status === 204 ? null : await response.json()) as T }
@@ -214,8 +217,8 @@ export function createAgentApi(dramaId: string, fetchRoute: (path: string, init?
     replaceEntityImage: (command) => call('PUT', '/image-gen/entity-image', command),
     createVideoJob: async (body) =>
       mapOk(await call<{ job: GenerationJob }>('POST', '/video-gen/jobs', body), (value) => value.job),
-    getImageJob: async (id) =>
-      mapOk(await call<{ job: GenerationJob }>('GET', `/image-gen/jobs/${encodeURIComponent(id)}`), (value) => value.job),
+    getImageJob: async (id, signal) =>
+      mapOk(await call<{ job: GenerationJob }>('GET', `/image-gen/jobs/${encodeURIComponent(id)}`, undefined, signal), (value) => value.job),
     getVideoJob: async (id) =>
       mapOk(await call<{ job: GenerationJob }>('GET', `/video-gen/jobs/${encodeURIComponent(id)}`), (value) => value.job),
     listAttachments: async (sessionId) =>

@@ -1,13 +1,15 @@
+import { ReadableStream as NodeReadableStream } from 'node:stream/web'
 import { isDeepStrictEqual } from 'node:util'
 import { createId, parseAgentBudgetPart, parseScriptTaskPart, SCRIPT_TASK_CONTROL_TOOL, TODO_LIST_TOOL } from '@dreamloom/script-core'
 import type { AgentBudget, CameraAgentCapability, CameraAgentExecutor, DramaContentLanguage } from '@dreamloom/script-core'
 import { convertToModelMessages, createUIMessageStream, safeValidateUIMessages, streamText, toUIMessageStream } from 'ai'
-import type { TextStreamPart, ToolSet, UIMessage, UIMessageChunk, UserModelMessage } from 'ai'
+import type { ModelMessage, TextStreamPart, ToolSet, UIMessage, UIMessageChunk, UserModelMessage } from 'ai'
 import { resolveAgentAttachmentMessages } from './agent/attachments/message-conversion.js'
 import type { OcrManager } from './agent/attachments/ocr/manager.js'
 import type { PdfProgress } from './agent/attachments/pdf.js'
 import { AgentAttachmentError } from './agent/attachments/types.js'
 import type { AgentAttachmentLimits, AttachmentScope } from './agent/attachments/types.js'
+import { createImageReviewTurn } from './agent/image-review.js'
 import { AgentModelInterruption, withModelResponseRecovery } from './agent/llm/model-recovery.js'
 import { clearRecoverableModelInterruption, getRecoverableModelInterruption, isRecoverableModelInterruption, modelInterruptionPart, withoutDiscardedModelAttempts } from './agent/model-interruption.js'
 import type { AgentModelInterruptionCode } from './agent/model-interruption.js'
@@ -342,8 +344,9 @@ export function createAgentRuntime(options: AgentRuntimeOptions) {
             return `## storyboarding/${doc.path} (v${doc.version})\n\n${doc.content}`
           })
         : []
-      const result = streamText({
-        model: withModelResponseRecovery(provider.model(modelId, scope), MODEL_OUTPUT_IDLE_TIMEOUT_MS, MODEL_FIRST_OUTPUT_TIMEOUT_MS),
+      const model = withModelResponseRecovery(provider.model(modelId, scope), MODEL_OUTPUT_IDLE_TIMEOUT_MS, MODEL_FIRST_OUTPUT_TIMEOUT_MS)
+      const streamModel = (modelMessages: ModelMessage[], previousSteps: number) => streamText({
+        model,
         ...(provider.providerOptions ? { providerOptions: provider.providerOptions } : {}),
         system: [
           buildAgentSystemPrompt(skillsDir, locale, profile.name),
@@ -356,7 +359,7 @@ export function createAgentRuntime(options: AgentRuntimeOptions) {
             'Continue the current request from the saved assistant steps and tool results. Keep work that already succeeded. Do not rerun completed tool calls for the same work.',
           ] : []),
         ].join('\n\n'),
-        messages,
+        messages: modelMessages,
         tools,
         ...((cameraPreview || assetImage) && {
           include: { requestBody: false, requestMessages: false },
@@ -366,9 +369,9 @@ export function createAgentRuntime(options: AgentRuntimeOptions) {
           },
         }),
         stopWhen: ({ steps }) => {
-          if (stepLimit === 0 || resumedSteps + steps.length < stepLimit) return false
+          if (stepLimit === 0 || previousSteps + steps.length < stepLimit) return false
           if (steps.at(-1)?.toolCalls.length) {
-            budgetHit = { task: taskKind, usedSteps: resumedSteps + steps.length, maxSteps: stepLimit }
+            budgetHit = { task: taskKind, usedSteps: previousSteps + steps.length, maxSteps: stepLimit }
           }
           return true
         },
@@ -395,7 +398,47 @@ export function createAgentRuntime(options: AgentRuntimeOptions) {
       let abortForwarded = false
       let finish: Extract<UIMessageChunk, { type: 'finish' }> | undefined
       type ModelPart = TextStreamPart<ToolSet>
-      const modelStream = result.stream.pipeThrough(new TransformStream<ModelPart, ModelPart>({
+      const imageReview = createImageReviewTurn(agentApi, dramaId, locale)
+      async function* modelParts(initialMessages: ModelMessage[]): AsyncGenerator<ModelPart> {
+        let modelMessages = initialMessages
+        let usedSteps = resumedSteps
+        let started = false
+        while (!signal.aborted) {
+          const result = streamModel(modelMessages, usedSteps)
+          let segmentFinish: Extract<ModelPart, { type: 'finish' }> | undefined
+          for await (const part of result.stream) {
+            if (part.type === 'finish') {
+              segmentFinish = part
+              continue
+            }
+            if (part.type === 'start') {
+              if (started) continue
+              started = true
+            }
+            if (part.type === 'finish-step') usedSteps++
+            yield part
+          }
+          if (!segmentFinish) return
+
+          const jobs = segmentFinish.finishReason === 'stop' && !interrupted && !signal.aborted && !budgetHit
+            ? imageReview.pendingJobs(lastCheckpoint) : []
+          if (jobs.length > 0 && stepLimit !== 0 && usedSteps >= stepLimit) {
+            budgetHit = { task: taskKind, usedSteps, maxSteps: stepLimit }
+          }
+          if (!jobs.length || budgetHit) {
+            yield segmentFinish
+            return
+          }
+          const review = await imageReview.wait(jobs, signal)
+          if (!review || signal.aborted) {
+            yield { type: 'abort' }
+            return
+          }
+          modelMessages = [...modelMessages, ...(await result.response).messages, { role: 'user', content: review }]
+        }
+      }
+      const modelSource: ReadableStream<ModelPart> = NodeReadableStream.from(modelParts(messages))
+      const modelStream = modelSource.pipeThrough(new TransformStream<ModelPart, ModelPart>({
         transform(part, output) {
           if (part.type === 'error' && part.error instanceof AgentModelInterruption) modelInterruption = part.error.code
           if (checkpoint && part.type === 'finish-step' && part.finishReason === 'error') {

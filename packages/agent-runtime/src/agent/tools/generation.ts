@@ -130,8 +130,8 @@ export function generationTools(ctx: AgentToolContext): Record<string, Tool> {
       en: 'Frame generated and backfilled into the shot.',
     }, locale),
     shotQueued: pick({
-      'zh-CN': '任务已提交,完成后自动回填镜头图片(打开分镜视图即可看到),无需再操作',
-      en: 'Job submitted; the shot image is backfilled automatically when done (visible in the storyboard view) — no further action needed.',
+      'zh-CN': '任务已提交，完成后自动回填镜头图片。需要验收新图时，等回填后再验收。',
+      en: 'Job submitted. The new shot image backfills automatically. If the task includes review, verify the new image after backfill.',
     }, locale),
   }
   return {
