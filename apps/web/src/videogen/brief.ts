@@ -1,6 +1,5 @@
-import { resolveInlineMentionText, stripCharacterPresentationLine } from '@dreamloom/script-core'
+import { preferredCharacterCostume, resolveInlineMentionText, stripCharacterPresentationLine } from '@dreamloom/script-core'
 import type { Character, EntityStore, Set, ProductionSettings, SceneProjection, Shot } from '@dreamloom/script-core'
-import { characterLookAssetId } from '../entities/character-look.js'
 
 /**
  * Structured video-generation materials, assembled from the CRDT drama
@@ -52,6 +51,7 @@ function compactBriefText(text: string): string {
 
 function briefCharacter(character: Character): VideoBriefCharacter {
   const appearance = stripCharacterPresentationLine(character.appearance)
+  const costume = preferredCharacterCostume(character.look?.assets)
   return {
     characterId: character.id,
     name: character.name,
@@ -61,10 +61,10 @@ function briefCharacter(character: Character): VideoBriefCharacter {
     ...(character.age !== undefined ? { age: character.age } : {}),
     ...(character.occupation ? { occupation: character.occupation } : {}),
     ...(character.avatarAssetId ? { avatarAssetId: character.avatarAssetId } : {}),
-    ...(characterLookAssetId(character, 'reference') ? {
+    ...(costume ? {
       look: {
         ...(character.look?.stylingNote ? { stylingNote: compactBriefText(character.look.stylingNote) } : {}),
-        assets: [{ assetId: characterLookAssetId(character, 'reference')!, role: 'reference', sortOrder: 0 }],
+        assets: [{ assetId: costume.assetId, role: costume.role, sortOrder: 0 }],
       },
     } : character.look?.stylingNote
       ? { look: { stylingNote: compactBriefText(character.look.stylingNote) } }

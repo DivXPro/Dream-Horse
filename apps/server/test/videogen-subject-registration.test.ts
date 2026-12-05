@@ -122,8 +122,17 @@ async function putCharacter(app: FastifyInstance, input: {
   id: string
   avatarAssetId?: string
   referenceAssetId?: string
+  threeViewAssetId?: string
   stylingNote?: string
 }): Promise<LightMyRequestResponse> {
+  const lookAssets = [
+    ...(input.referenceAssetId
+      ? [{ assetId: input.referenceAssetId, role: 'reference' as const, sortOrder: 0 }]
+      : []),
+    ...(input.threeViewAssetId
+      ? [{ assetId: input.threeViewAssetId, role: 'three_view' as const, sortOrder: input.referenceAssetId ? 1 : 0 }]
+      : []),
+  ]
   return (await app.inject({
     method: 'PUT',
     url: `/api/dramas/${DRAMA}/characters/${input.id}`,
@@ -133,11 +142,11 @@ async function putCharacter(app: FastifyInstance, input: {
       color: 'slate',
       createdAt: 1,
       ...(input.avatarAssetId ? { avatarAssetId: input.avatarAssetId } : {}),
-      ...(input.referenceAssetId || input.stylingNote ? {
+      ...(lookAssets.length > 0 || input.stylingNote ? {
         look: {
           id: `look_default_${input.id}`, name: '默认造型', isDefault: true,
           ...(input.stylingNote ? { stylingNote: input.stylingNote } : {}),
-          assets: input.referenceAssetId ? [{ assetId: input.referenceAssetId, role: 'reference', sortOrder: 0 }] : [],
+          assets: lookAssets,
         },
       } : {}),
     },
@@ -206,10 +215,12 @@ describe('on-demand Kling subject registration', () => {
   test('saving characters/looks never registers; first shoot enqueues, reuses, and history is stable', async () => {
     const avatar = await uploadAsset(app, 'character_avatar', 'avatar.png')
     const styling = await uploadAsset(app, 'character_styling', 'styling.png')
+    const threeView = await uploadAsset(app, 'character_styling', 'three-view.png')
     expect((await putCharacter(app, {
       id: 'character_1',
       avatarAssetId: avatar,
       referenceAssetId: styling,
+      threeViewAssetId: threeView,
       stylingNote: '黑色风衣',
     })).statusCode).toBe(204)
     // Saving must not touch the provider.
@@ -243,7 +254,10 @@ describe('on-demand Kling subject registration', () => {
     expect(progressed.json().job.status).toBe('preparing_subject')
     expect(fake.created).toHaveLength(1)
     expect(fake.created[0]!.imageUrls?.frontal).toContain(avatar)
-    expect(fake.created[0]!.imageUrls?.refer[0]).toContain(styling)
+    expect(fake.created[0]!.imageUrls?.refer).toEqual([
+      expect.stringContaining(threeView),
+    ])
+    expect(JSON.stringify(fake.created[0]!.imageUrls)).not.toContain(styling)
 
     // Registering succeeds → job submits the video with the subject binding.
     fake.checks.push({ status: 'succeeded', externalId: 'element_1' })
@@ -268,11 +282,12 @@ describe('on-demand Kling subject registration', () => {
     expect(fake.requests[1]!.subjects).toEqual([{ id: 'element_1', label: '主体「林萧」' }])
 
     // Changing the default look creates a new version; the old job snapshot stays.
-    const styling2 = await uploadAsset(app, 'character_styling', 'styling2.png')
+    const threeView2 = await uploadAsset(app, 'character_styling', 'three-view2.png')
     await putCharacter(app, {
       id: 'character_1',
       avatarAssetId: avatar,
-      referenceAssetId: styling2,
+      referenceAssetId: styling,
+      threeViewAssetId: threeView2,
       stylingNote: '红色礼服',
     })
     const third = await postJob(app, jobBody('character_1', avatar))
@@ -287,8 +302,8 @@ describe('on-demand Kling subject registration', () => {
 
   test('two concurrent jobs for one version create a single registration', async () => {
     const avatar = await uploadAsset(app, 'character_avatar', 'avatar-c.png')
-    const styling = await uploadAsset(app, 'character_styling', 'styling-c.png')
-    await putCharacter(app, { id: 'character_c', avatarAssetId: avatar, referenceAssetId: styling })
+    const threeView = await uploadAsset(app, 'character_styling', 'three-view-c.png')
+    await putCharacter(app, { id: 'character_c', avatarAssetId: avatar, threeViewAssetId: threeView })
     const [a, b] = await Promise.all([
       postJob(app, jobBody('character_c', avatar)),
       postJob(app, jobBody('character_c', avatar)),
@@ -306,7 +321,13 @@ describe('on-demand Kling subject registration', () => {
   test('resolves the current avatar/look from the database and avoids duplicate ordinary refs', async () => {
     const avatar = await uploadAsset(app, 'character_avatar', 'avatar-db.png')
     const styling = await uploadAsset(app, 'character_styling', 'styling-db.png')
-    await putCharacter(app, { id: 'character_db', avatarAssetId: avatar, referenceAssetId: styling })
+    const threeView = await uploadAsset(app, 'character_styling', 'three-view-db.png')
+    await putCharacter(app, {
+      id: 'character_db',
+      avatarAssetId: avatar,
+      referenceAssetId: styling,
+      threeViewAssetId: threeView,
+    })
     const res = await postJob(app, {
       ...jobBody('character_db', avatar),
       brief: {
@@ -317,12 +338,12 @@ describe('on-demand Kling subject registration', () => {
         references: ['角色形象', '定妆照'],
         materialUsages: [{ characterId: 'character_db', purpose: '身份与服装', scope: '全片' }],
       },
-      referenceImageAssetIds: [avatar, styling],
+      referenceImageAssetIds: [avatar, styling, threeView],
     })
     expect(res.json().job.status).toBe('preparing_subject')
     await getJob(app, res.json().job.id)
     expect(fake.created.at(-1)!.imageUrls?.frontal).toContain(avatar)
-    expect(fake.created.at(-1)!.imageUrls?.refer[0]).toContain(styling)
+    expect(fake.created.at(-1)!.imageUrls?.refer).toEqual([expect.stringContaining(threeView)])
 
     fake.checks.push({ status: 'succeeded', externalId: 'element_db' })
     const submitted = await getJob(app, res.json().job.id)
@@ -341,8 +362,8 @@ describe('on-demand Kling subject registration', () => {
 
   test('a provider config change invalidates the old subject and registers a new one', async () => {
     const avatar = await uploadAsset(app, 'character_avatar', 'avatar-k.png')
-    const styling = await uploadAsset(app, 'character_styling', 'styling-k.png')
-    await putCharacter(app, { id: 'character_k', avatarAssetId: avatar, referenceAssetId: styling })
+    const threeView = await uploadAsset(app, 'character_styling', 'three-view-k.png')
+    await putCharacter(app, { id: 'character_k', avatarAssetId: avatar, threeViewAssetId: threeView })
     const first = await postJob(app, jobBody('character_k', avatar))
     await getJob(app, first.json().job.id)
     fake.checks.push({ status: 'succeeded', externalId: 'element_k' })
@@ -376,8 +397,8 @@ describe('on-demand Kling subject registration', () => {
 
   test('failed registration degrades the job; manual retry re-enqueues', async () => {
     const avatar = await uploadAsset(app, 'character_avatar', 'avatar-f.png', COMPOSITE_PNG)
-    const styling = await uploadAsset(app, 'character_styling', 'styling-f.png', COMPOSITE_PNG)
-    await putCharacter(app, { id: 'character_f', avatarAssetId: avatar, referenceAssetId: styling })
+    const threeView = await uploadAsset(app, 'character_styling', 'three-view-f.png', COMPOSITE_PNG)
+    await putCharacter(app, { id: 'character_f', avatarAssetId: avatar, threeViewAssetId: threeView })
     const res = await postJob(app, jobBody('character_f', avatar))
     await getJob(app, res.json().job.id)
     fake.checks.push({ status: 'failed', message: 'bad images' })
@@ -386,7 +407,7 @@ describe('on-demand Kling subject registration', () => {
     const compositeId = degraded.json().job.request.referenceImageAssetIds[0] as string
     expect(compositeId).toMatch(/^asset_look_/)
     expect(compositeId).not.toBe(avatar)
-    expect(compositeId).not.toBe(styling)
+    expect(compositeId).not.toBe(threeView)
     expect(fake.requests.at(-1)!.referenceImageUrls).toHaveLength(1)
     expect(fake.requests.at(-1)!.referenceImageUrls?.[0]).toContain(compositeId)
     const row = (await app.db.select().from(videoProviderResources)).find(
@@ -406,8 +427,8 @@ describe('on-demand Kling subject registration', () => {
 
   test('a failed registration is retried by the next generation after cooldown', async () => {
     const avatar = await uploadAsset(app, 'character_avatar', 'avatar-r.png', COMPOSITE_PNG)
-    const styling = await uploadAsset(app, 'character_styling', 'styling-r.png', COMPOSITE_PNG)
-    await putCharacter(app, { id: 'character_r', avatarAssetId: avatar, referenceAssetId: styling })
+    const threeView = await uploadAsset(app, 'character_styling', 'three-view-r.png', COMPOSITE_PNG)
+    await putCharacter(app, { id: 'character_r', avatarAssetId: avatar, threeViewAssetId: threeView })
     const first = await postJob(app, jobBody('character_r', avatar))
     await getJob(app, first.json().job.id)
     fake.checks.push({ status: 'failed', message: 'temporary failure' })

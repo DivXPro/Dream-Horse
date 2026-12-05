@@ -63,33 +63,21 @@ export type SubjectImageSelection =
   | { ok: true; frontalAssetId: string; referAssetIds: string[] }
   | { ok: false; reason: 'no_images' | 'needs_two_images' }
 
-const KLING_REFER_MAX = 3
-
 /**
- * Kling needs 1 frontal + 1..3 refer images (2..4 total). Order:
- * explicit frontal → avatar as frontal → look main/reference images →
- * three-view sheet last. The three-view sheet counts as ONE asset.
+ * Kling subject creation uses exactly two visual sources: the character
+ * portrait as the frontal image and the three-view sheet as the single refer
+ * image. Legacy styling/frontal look assets are intentionally ignored.
  */
 export function selectSubjectImages(input: {
   avatarAssetId?: string | null
   lookAssets: LookAssetLike[]
 }): SubjectImageSelection {
   const ordered = [...input.lookAssets].sort((a, b) => a.sortOrder - b.sortOrder)
-  const explicitFrontal = ordered.find((asset) => asset.role === 'frontal')?.assetId
-  const references = ordered
-    .filter((asset) => asset.role === 'reference')
-    .map((asset) => asset.assetId)
-  const threeViews = ordered
-    .filter((asset) => asset.role === 'three_view')
-    .map((asset) => asset.assetId)
-  const frontalAssetId = explicitFrontal ?? input.avatarAssetId ?? references[0]
-  if (!frontalAssetId) return { ok: false, reason: 'no_images' }
-  const referAssetIds: string[] = []
-  for (const assetId of [...references, ...threeViews, ...(input.avatarAssetId ? [input.avatarAssetId] : [])]) {
-    if (assetId === frontalAssetId || referAssetIds.includes(assetId)) continue
-    if (referAssetIds.length >= KLING_REFER_MAX) break
-    referAssetIds.push(assetId)
+  const threeViewAssetId = ordered.find((asset) => asset.role === 'three_view')?.assetId
+  const avatarAssetId = input.avatarAssetId ?? undefined
+  if (!avatarAssetId && !threeViewAssetId) return { ok: false, reason: 'no_images' }
+  if (!avatarAssetId || !threeViewAssetId || avatarAssetId === threeViewAssetId) {
+    return { ok: false, reason: 'needs_two_images' }
   }
-  if (referAssetIds.length < 1) return { ok: false, reason: 'needs_two_images' }
-  return { ok: true, frontalAssetId, referAssetIds }
+  return { ok: true, frontalAssetId: avatarAssetId, referAssetIds: [threeViewAssetId] }
 }

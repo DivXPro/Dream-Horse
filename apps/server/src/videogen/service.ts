@@ -1,7 +1,12 @@
 import { createHash } from 'node:crypto'
 import { and, desc, eq, inArray, isNotNull, isNull, lte, or } from 'drizzle-orm'
-import { createId, isDramaContentLanguage, stripCharacterPresentationLine } from '@dreamloom/script-core'
-import type { DramaContentLanguage } from '@dreamloom/script-core'
+import {
+  createId,
+  isDramaContentLanguage,
+  preferredCharacterCostume,
+  stripCharacterPresentationLine,
+} from '@dreamloom/script-core'
+import type { CharacterLookAsset, DramaContentLanguage } from '@dreamloom/script-core'
 import { composePromptLanguage, VIDEO_BRIEF_LABELS } from '@dreamloom/agent-runtime/i18n/content-prompt'
 import { resolveGenerationArtStyle } from '../art-styles.js'
 import type { Db } from '../db/index.js'
@@ -282,13 +287,14 @@ function addDegradedReferences(
   } else if (character) {
     // Compatibility for jobs persisted before sourceAssets was introduced.
     push(character.avatarAssetId, `角色「${character.name}」形象图`)
-    for (const asset of [...(character.look?.assets ?? [])].sort((a, b) => a.sortOrder - b.sortOrder)) {
-      const label = asset.role === 'three_view'
-        ? `角色「${character.name}」三视图`
-        : asset.role === 'frontal'
-          ? `角色「${character.name}」正面图`
-          : `角色「${character.name}」定妆照(降级)`
-      push(asset.assetId, label)
+    const costume = preferredCharacterCostume(character.look?.assets)
+    if (costume) {
+      push(
+        costume.assetId,
+        costume.role === 'three_view'
+          ? `角色「${character.name}」三视图`
+          : `角色「${character.name}」定妆照(降级)`,
+      )
     }
   }
   persisted.referenceImageAssetIds = assetIds
@@ -365,7 +371,7 @@ export function parseVideoBrief(value: unknown): VideoBrief {
     if (rawLookAssets !== undefined && !Array.isArray(rawLookAssets)) {
       throw new VideoGenError('INVALID_REQUEST', `brief.characters[${index}].look.assets must be an array`)
     }
-    const lookAssets = (rawLookAssets ?? []).map((entry, assetIndex) => {
+    const lookAssets: CharacterLookAsset[] = (rawLookAssets ?? []).map((entry, assetIndex) => {
       if (typeof entry !== 'object' || entry === null) {
         throw new VideoGenError('INVALID_REQUEST', `brief.characters[${index}].look.assets[${assetIndex}] must be an object`)
       }
@@ -771,25 +777,40 @@ export class VideoGenService implements GenJobAdvancer {
     let result = ids.map((assetId, index) => ({ assetId, label: labels[index] ?? `参考图 ${index + 1}` }))
     for (const character of brief.characters) {
       if (!character.characterId) continue
+      const lookAssets = [...(character.look?.assets ?? [])].sort((a, b) => a.sortOrder - b.sortOrder)
+      const availableLookAssets = lookAssets.filter((asset) =>
+        ids.includes(asset.assetId) &&
+        (asset.role === 'frontal' || asset.role === 'reference' || asset.role === 'three_view'),
+      )
+      const costume =
+        availableLookAssets.find((asset) => asset.role === 'three_view') ??
+        availableLookAssets.find((asset) => asset.role === 'reference') ??
+        availableLookAssets.find((asset) => asset.role === 'frontal')
+      const avatarAssetId =
+        character.avatarAssetId && ids.includes(character.avatarAssetId)
+          ? character.avatarAssetId
+          : undefined
       const sources = [
-        ...(character.avatarAssetId ? [{ assetId: character.avatarAssetId, role: 'avatar' as const }] : []),
-        ...(character.look?.assets ?? [])
-          .filter((asset) => asset.role === 'frontal' || asset.role === 'reference' || asset.role === 'three_view')
-          .sort((a, b) => a.sortOrder - b.sortOrder)
-          .map((asset) => ({ assetId: asset.assetId, role: asset.role as 'frontal' | 'reference' | 'three_view' })),
-      ].filter((source) => ids.includes(source.assetId))
-      const unique = sources.filter((source, index) => sources.findIndex((item) => item.assetId === source.assetId) === index)
-      if (unique.length < 2) continue
-      const sourceIds = new Set(unique.map((source) => source.assetId))
+        ...(avatarAssetId ? [{ assetId: avatarAssetId, role: 'avatar' as const }] : []),
+        ...(costume ? [{ assetId: costume.assetId, role: costume.role }] : []),
+      ].filter((source, index, all) =>
+        all.findIndex((item) => item.assetId === source.assetId) === index,
+      )
+      if (sources.length < 2) continue
+      const sourceIds = new Set(sources.map((source) => source.assetId))
+      const characterImageIds = new Set([
+        ...(character.avatarAssetId ? [character.avatarAssetId] : []),
+        ...lookAssets.map((asset) => asset.assetId),
+      ])
       const firstIndex = result.findIndex((item) => sourceIds.has(item.assetId))
       if (firstIndex < 0) continue
       const composite = await compositeCharacterLookReference(this.deps, {
         dramaId,
         characterId: character.characterId,
         lookId: lookIds.get(character.characterId) ?? null,
-        sources: unique,
+        sources,
       })
-      result = result.filter((item) => !sourceIds.has(item.assetId))
+      result = result.filter((item) => !characterImageIds.has(item.assetId))
       result.splice(firstIndex, 0, { assetId: composite.assetId, label: `角色「${character.name}」形象与造型参考` })
     }
     return { ids: result.map((item) => item.assetId), labels: result.map((item) => item.label) }
@@ -1030,11 +1051,6 @@ export class VideoGenService implements GenJobAdvancer {
         )
         continue
       }
-      const roleLabels = {
-        frontal: `角色「${name}」正面图`,
-        reference: `角色「${name}」定妆照`,
-        three_view: `角色「${name}」三视图`,
-      } as const
       const sourceAssets: { assetId: string; label: string }[] = []
       const sourceSeen = new Set<string>()
       const pushSource = (assetId: string | null | undefined, label: string) => {
@@ -1042,8 +1058,8 @@ export class VideoGenService implements GenJobAdvancer {
         sourceSeen.add(assetId)
         sourceAssets.push({ assetId, label })
       }
-      pushSource(row.avatarAssetId, `角色「${name}」形象图`)
-      for (const asset of look.assets) pushSource(asset.assetId, roleLabels[asset.role])
+      pushSource(selection.frontalAssetId, `角色「${name}」形象图`)
+      for (const assetId of selection.referAssetIds) pushSource(assetId, `角色「${name}」三视图`)
       const ensured = await resourceService.ensureSubject({
         dramaId,
         providerId: provider.id,
@@ -1862,13 +1878,14 @@ export class VideoGenService implements GenJobAdvancer {
       for (const character of brief.characters) {
         if (character.characterId && subjectCharacterIds.has(character.characterId)) continue
         push(character.avatarAssetId, `角色「${character.name}」形象图`)
-        for (const asset of [...(character.look?.assets ?? [])].sort((a, b) => a.sortOrder - b.sortOrder)) {
-          const label = asset.role === 'three_view'
-            ? `角色「${character.name}」三视图`
-            : asset.role === 'frontal'
-              ? `角色「${character.name}」正面图`
-              : `角色「${character.name}」定妆照`
-          push(asset.assetId, label)
+        const costume = preferredCharacterCostume(character.look?.assets)
+        if (costume) {
+          push(
+            costume.assetId,
+            costume.role === 'three_view'
+              ? `角色「${character.name}」三视图`
+              : `角色「${character.name}」定妆照`,
+          )
         }
       }
     }
@@ -1878,7 +1895,14 @@ export class VideoGenService implements GenJobAdvancer {
     const subjectOwnedAssetIds = new Set(
       subjectPlan.bindings
         .filter((binding) => binding.degradedReason === undefined)
-        .flatMap((binding) => binding.sourceAssets?.map((asset) => asset.assetId) ?? []),
+        .flatMap((binding) => {
+          const character = brief?.characters.find((item) => item.characterId === binding.characterId)
+          return [
+            ...(binding.sourceAssets?.map((asset) => asset.assetId) ?? []),
+            ...(character?.avatarAssetId ? [character.avatarAssetId] : []),
+            ...(character?.look?.assets?.map((asset) => asset.assetId) ?? []),
+          ]
+        }),
     )
     if (subjectOwnedAssetIds.size > 0 && referenceImageAssetIds.length > 0) {
       const kept: { assetId: string; label: string }[] = []

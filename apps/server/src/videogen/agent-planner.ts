@@ -17,7 +17,7 @@ import type { VideoGenEnvConfig } from './index.js'
 import { VideoGenService } from './service.js'
 import type { JobDto } from './service.js'
 import type { VideoGenCapabilities } from './types.js'
-import { isDramaContentLanguage, stripCharacterPresentationLine } from '@dreamloom/script-core'
+import { isDramaContentLanguage, preferredCharacterCostume, stripCharacterPresentationLine } from '@dreamloom/script-core'
 import {
   PROMPT_LANGUAGE_NAMES,
   STORYBOARD_PROMPT_TEXT,
@@ -381,16 +381,17 @@ export class AgentVideoPlanner {
               ...(row.avatarAssetId ? { avatarAssetId: row.avatarAssetId } : {}),
             })
             const look = looks.get(id)
-            const lookReferences = look?.assets.filter((asset) => asset.role === 'reference') ?? []
-            const threeView = look?.assets.find((asset) => asset.role === 'three_view')
+            const costume = preferredCharacterCostume(look?.assets)
             if (row.avatarAssetId) collected.push({ assetId: row.avatarAssetId, label: referenceText.avatar(row.name) })
-            for (const asset of lookReferences) {
-              collected.push({ assetId: asset.assetId, label: referenceText.styling(row.name) })
+            if (costume) {
+              collected.push({
+                assetId: costume.assetId,
+                label: costume.role === 'three_view'
+                  ? referenceText.threeView(row.name)
+                  : referenceText.styling(row.name),
+              })
             }
-            if (threeView) {
-              collected.push({ assetId: threeView.assetId, label: referenceText.threeView(row.name) })
-            }
-            if (!row.avatarAssetId && lookReferences.length === 0 && !threeView) {
+            if (!row.avatarAssetId && !costume) {
               missing.push(missingEntityLabel('character', row.name, locale))
             }
           }

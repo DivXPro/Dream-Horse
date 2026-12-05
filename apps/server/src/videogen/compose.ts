@@ -1,5 +1,5 @@
 import { stripCharacterPresentationLine } from '@dreamloom/script-core'
-import type { DramaContentLanguage } from '@dreamloom/script-core'
+import type { CharacterLookAsset, DramaContentLanguage } from '@dreamloom/script-core'
 import {
   PROMPT_LANGUAGE_NAMES,
   VIDEO_BRIEF_LABELS,
@@ -29,7 +29,7 @@ export type VideoBriefCharacter = {
   stylingAssetId?: string
   appearance?: string
   bio?: string
-  look?: { stylingNote?: string; assets?: { assetId: string; role: string; sortOrder: number }[] }
+  look?: { stylingNote?: string; assets?: CharacterLookAsset[] }
   gender?: string
   age?: number
   occupation?: string

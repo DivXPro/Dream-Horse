@@ -112,6 +112,28 @@ describe('assembleVideoBrief', () => {
     expect(brief.characters.map((c) => c.name)).toEqual(['林晚', '周正'])
   })
 
+  it('prefers the three-view sheet over a legacy styling photo in the video brief', () => {
+    const character: Character = {
+      ...linWan,
+      id: 'char_lin_three_view',
+      look: {
+        ...linWan.look!,
+        assets: [
+          { assetId: 'asset_look_1', role: 'reference', sortOrder: 0 },
+          { assetId: 'asset_three_view_1', role: 'three_view', sortOrder: 1 },
+        ],
+      },
+    }
+    const brief = assembleVideoBrief(
+      { ...baseShot, mentions: [{ characterId: character.id, index: 0 }] },
+      null,
+      createMemoryEntityStore({ characters: { [character.id]: character } }),
+    )
+    expect(brief.characters[0]?.look?.assets).toEqual([
+      { assetId: 'asset_three_view_1', role: 'three_view', sortOrder: 0 },
+    ])
+  })
+
   it('resolves mixed character and prop mentions in generation text without leaking ids', () => {
     const shot: Shot = {
       ...baseShot,

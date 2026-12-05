@@ -7,7 +7,7 @@ import { eq } from 'drizzle-orm'
 import { createCanvas } from '@napi-rs/canvas'
 import { buildServer } from '../src/server.js'
 import { createLocalObjectStorage } from '../src/storage/local.js'
-import { characters, videoProviderResources } from '../src/db/schema.js'
+import { assets, characters, videoProviderResources } from '../src/db/schema.js'
 import type { VideoGenCapabilities, VideoGenProvider, VideoGenRequest } from '../src/videogen/types.js'
 import { createSeedanceVideoProvider } from '../src/videogen/providers/seedance.js'
 import { registerTestDramas } from './fixtures/register-dramas.js'
@@ -445,6 +445,12 @@ describe('video-gen advanced inputs (keyframes / omni refs)', () => {
     const compositeIds = first.json().job.request.referenceImageAssetIds as string[]
     expect(compositeIds).toHaveLength(1)
     expect(compositeIds[0]).not.toBe(avatar)
+    const composite = (await app.db.select().from(assets).where(eq(assets.id, compositeIds[0]!)))[0]!
+    expect(composite).toMatchObject({
+      type: 'character_look_composite',
+      width: 1536,
+      height: 1288,
+    })
     expect(compactRequests[0]!.referenceImageLabels).toEqual(['角色「林萧」形象与造型参考'])
     expect(compactRequests[0]!.referenceImageUrls?.[0]).toContain(compositeIds[0])
     const second = await app.inject({ method: 'POST', url: '/api/dramas/w-omni/video-gen/jobs', payload: body })
