@@ -217,29 +217,34 @@ const BRIEF_NOTE_MAX = 200
 const STORYBOARD_REFERENCE_TEXT = {
   'zh-CN': {
     label: '分镜参考图',
-    instruction: '画格编号对应时间轴中的分镜顺序。参考各画格的构图和动作，将每个镜头拍成全画幅。',
+    instruction: '画格编号对应时间轴中的分镜顺序。各画格仅用于参考构图和动作，每个镜头拍成全画幅。',
     coverage: (panels: string[], written: string[]) => `画格对应镜头 ${panels.join('、')}，镜头 ${written.join('、')} 按文字描述拍摄。`,
+    style: (name: string) => `全片统一采用所选画风「${name}」。`,
   },
   en: {
     label: 'Storyboard reference',
-    instruction: 'Panel numbers match the timeline shots. Follow each panel’s framing and action and render each shot full-frame.',
+    instruction: 'Panel numbers match the timeline shots. Use each panel only for framing and action. Render each shot full-frame.',
     coverage: (panels: string[], written: string[]) =>
       `Panels correspond to shots ${panels.join(', ')}. Follow the written description for ${written.length === 1 ? 'shot' : 'shots'} ${written.join(', ')}.`,
+    style: (name: string) => `Use the selected visual style “${name}” throughout the video.`,
   },
   ja: {
     label: '絵コンテ参照画像',
-    instruction: '各コマの番号はタイムラインのカットに対応します。構図と動きを参考に、各カットを画面全体で描写してください。',
+    instruction: '各コマの番号はタイムラインのカットに対応します。各コマは構図と動きのみの参考にし、各カットを画面全体で描写してください。',
     coverage: (panels: string[], written: string[]) => `コマに対応するカットは ${panels.join('、')} です。カット ${written.join('、')} は文章の指示に従ってください。`,
+    style: (name: string) => `映像全体に選択されたスタイル「${name}」を適用してください。`,
   },
   ru: {
     label: 'Раскадровка',
-    instruction: 'Номера кадров соответствуют планам на таймлайне. Используйте их композицию и действие, каждый план показывайте на весь экран.',
+    instruction: 'Номера кадров соответствуют планам на таймлайне. Используйте раскадровку только как референс композиции и действия. Показывайте каждый план на весь экран.',
     coverage: (panels: string[], written: string[]) => `Кадры соответствуют планам ${panels.join(', ')}. Снимайте планы ${written.join(', ')} по текстовому описанию.`,
+    style: (name: string) => `Используйте выбранный визуальный стиль «${name}» во всём видео.`,
   },
   ko: {
     label: '스토리보드 참고 이미지',
-    instruction: '번호는 타임라인의 쇼트 순서와 일치합니다. 각 칸의 구도와 동작을 참고하여 각 쇼트를 전체 화면으로 표현하세요.',
+    instruction: '번호는 타임라인의 쇼트 순서와 일치합니다. 각 칸은 구도와 동작만 참고하고 각 쇼트를 전체 화면으로 표현하세요.',
     coverage: (panels: string[], written: string[]) => `그림은 쇼트 ${panels.join(', ')}에 해당합니다. 쇼트 ${written.join(', ')}는 글로 된 설명을 따르세요.`,
+    style: (name: string) => `영상 전체에 선택한 시각 스타일 “${name}”을 일관되게 적용하세요.`,
   },
 }
 
@@ -1266,7 +1271,7 @@ export class VideoGenService implements GenJobAdvancer {
     })
     const referenceImageUsages = referenceImageAssetIds.map((assetId, index) => {
       if (assetId === persisted.storyboardReferenceAssetId) {
-        return { purpose: '分镜构图与动作参考', scope: '对应编号的分镜' }
+        return { kind: 'storyboard' as const, purpose: '仅参考对应分镜的构图和动作', scope: '对应编号的分镜' }
       }
       if (styleReferenceIds.has(assetId)) {
         return {
@@ -2124,7 +2129,8 @@ export class VideoGenService implements GenJobAdvancer {
         (id ? panels : written).push(String(index + 1).padStart(2, '0'))
       })
       const coverage = written.length > 0 ? ` ${storyboardText.coverage(panels, written)}` : ''
-      composedPrompt = `${composedPrompt ?? rawPrompt}\n\n${storyboardText.label}. ${storyboardText.instruction}${coverage}`
+      const selectedStyle = artStyle ? ` ${storyboardText.style(artStyle.name)}` : ''
+      composedPrompt = `${composedPrompt ?? rawPrompt}\n\n${storyboardText.label}. ${storyboardText.instruction}${coverage}${selectedStyle}`
     }
     this.assertInlineRequestSize(
       provider.id,

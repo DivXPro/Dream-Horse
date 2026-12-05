@@ -1,7 +1,9 @@
 import { VideoGenError } from '../errors.js'
 import type { VideoGenCompiledPrompt, VideoGenRequest } from '../types.js'
 
-export type SeedanceReferenceGroupKind = 'character' | 'set' | 'prop' | 'style' | 'other'
+export type SeedanceReferenceGroupKind = 'character' | 'set' | 'prop' | 'storyboard' | 'style' | 'other'
+
+const REFERENCE_MAPPING_HEADER = '【参考素材映射】'
 
 export type SeedanceReferenceGroup = {
   kind: SeedanceReferenceGroupKind
@@ -85,7 +87,7 @@ export function groupSeedanceReferences(input: {
 
   input.imageLabels?.forEach((label, index) => {
     const usage = input.imageUsages?.[index]
-    if (usage?.kind === 'style') add('style', usage.purpose, 'imageIndexes', index)
+    if (usage?.kind) add(usage.kind, usage.purpose, 'imageIndexes', index)
     else addLabel(label, 'imageIndexes', index)
   })
   input.videoLabels?.forEach((label, index) => addLabel(label, 'videoIndexes', index))
@@ -95,8 +97,9 @@ export function groupSeedanceReferences(input: {
     character: 0,
     set: 1,
     prop: 2,
-    style: 3,
-    other: 4,
+    storyboard: 3,
+    style: 4,
+    other: 5,
   }
   return [...groups.entries()]
     .sort(([leftKey, left], [rightKey, right]) => {
@@ -137,6 +140,8 @@ function groupLabel(group: SeedanceReferenceGroup): string {
       return `布景「${group.name}」`
     case 'prop':
       return `道具「${group.name}」`
+    case 'storyboard':
+      return '分镜参考图'
     case 'style':
       return '画面风格'
     case 'other':
@@ -145,7 +150,7 @@ function groupLabel(group: SeedanceReferenceGroup): string {
 }
 
 function mappingLine(group: SeedanceReferenceGroup): string | undefined {
-  if (group.kind === 'style') {
+  if (group.kind === 'storyboard' || group.kind === 'style') {
     return `${groupLabel(group)}：@图片${formatReferenceIndexes(group.imageIndexes)} ${group.name}`
   }
   const parts: string[] = []
@@ -172,7 +177,7 @@ function mappingLine(group: SeedanceReferenceGroup): string | undefined {
 }
 
 export function formatSeedanceReferenceMapping(groups: SeedanceReferenceGroup[]): string {
-  const lines = ['【参考素材映射】']
+  const lines = [REFERENCE_MAPPING_HEADER]
   for (const group of groups) {
     const line = mappingLine(group)
     if (line) lines.push(line)
@@ -232,14 +237,25 @@ export function compileSeedancePrompt(input: {
   const videoLabels = input.videoLabels ?? []
   const audioLabels = input.audioLabels ?? []
   const groups = groupSeedanceReferences({ imageLabels, imageUsages: input.imageUsages, videoLabels, audioLabels })
-  const mapping = formatSeedanceReferenceMapping(groups)
   const hasReferences = imageLabels.length + videoLabels.length + audioLabels.length > 0
 
   let prompt = input.prompt.trim()
   if (prompt.length === 0) {
     throw new VideoGenError('INVALID_REQUEST', 'seedance prompt must not be empty')
   }
-  if (hasReferences && !prompt.includes('【参考素材映射】')) prompt = `${prompt}\n\n${mapping}`
+  if (hasReferences) {
+    if (prompt.includes(REFERENCE_MAPPING_HEADER)) {
+      const missingStoryboardLines = groups
+        .filter((group) => group.kind === 'storyboard')
+        .map(mappingLine)
+        .filter((line) => line !== undefined && !prompt.includes(line))
+      if (missingStoryboardLines.length > 0) {
+        prompt = prompt.replace(REFERENCE_MAPPING_HEADER, () => [REFERENCE_MAPPING_HEADER, ...missingStoryboardLines].join('\n'))
+      }
+    } else {
+      prompt = `${prompt}\n\n${formatSeedanceReferenceMapping(groups)}`
+    }
+  }
   const negative = input.negativePrompt?.trim()
   if (negative && !prompt.includes(`Avoid: ${negative}`)) prompt += `\n\nAvoid: ${negative}`
 

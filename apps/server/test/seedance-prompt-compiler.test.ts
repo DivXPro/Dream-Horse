@@ -61,6 +61,20 @@ describe('seedance prompt compiler', () => {
     expect(compiled.prompt).toBe('海鸥掠过黄昏的海面')
   })
 
+  test('adds the storyboard role to an existing mapping without duplicating the block', () => {
+    const storyboardEntry = '分镜参考图：@图片1 仅参考对应分镜的构图和动作'
+    const input = {
+      prompt: '海鸥掠过黄昏的海面\n\n【参考素材映射】\n布景「码头」：@图片2 为布景空间。',
+      imageLabels: ['Storyboard reference', '布景「码头」'],
+      imageUsages: [{ kind: 'storyboard' as const, purpose: '仅参考对应分镜的构图和动作', scope: '对应编号的分镜' }],
+    }
+    const { prompt } = compileSeedancePrompt(input)
+    expect(prompt).toContain(`【参考素材映射】\n${storyboardEntry}`)
+    expect(prompt).toContain('布景「码头」：@图片2 为布景空间。')
+    expect(prompt.match(/【参考素材映射】/g)).toHaveLength(1)
+    expect(compileSeedancePrompt({ ...input, prompt }).prompt).toBe(prompt)
+  })
+
   test('negative prompt is appended once', () => {
     const compiled = compileSeedancePrompt({
       prompt: '夜戏\n\nAvoid: 模糊',

@@ -168,7 +168,7 @@ export function ProductionToolbar({ onPickStage, onAddImage, onAddText, onUpload
             </span>
           }
         />
-        <TooltipContent side="top">
+        <TooltipContent side="top" className="max-w-64 whitespace-normal">
           {storyboardReference
             ? t('production.toolbar.storyboardReferenceOn')
             : t('production.toolbar.storyboardReferenceOff')}

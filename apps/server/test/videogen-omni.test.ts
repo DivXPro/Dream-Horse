@@ -212,7 +212,8 @@ describe('video-gen advanced inputs (keyframes / omni refs)', () => {
     expect(compactRequests[0]?.keyframeUrls).toBeUndefined()
     expect(compactRequests[0]?.firstFrame).toBeUndefined()
     expect(compactRequests[0]?.referenceImageLabels?.[0]).toContain('Storyboard reference')
-    expect(compactRequests[0]?.prompt).toContain('Storyboard reference')
+    expect(compactRequests[0]?.prompt).toContain('Use each panel only for framing and action')
+    expect(compactRequests[0]?.prompt).not.toContain('selected visual style')
     expect(compactRequests[0]?.prompt).toContain('Panels correspond to shots 01, 03. Follow the written description for shot 02.')
     expect(compactRequests[0]?.prompt).toContain('2. Cutaway, hold for about one second')
     const image = await app.inject({ method: 'GET', url: `/api/dramas/w-omni/assets/${storyboard}` })
@@ -234,7 +235,7 @@ describe('video-gen advanced inputs (keyframes / omni refs)', () => {
     expect(recorder.requests).toHaveLength(0)
   })
 
-  test('Seedance 将分镜拼图与风格图分开编号，并保留风格图用途', async () => {
+  test('Seedance 单独标注分镜拼图的用途，并保留所选画风和风格图用途', async () => {
     const dramaId = 'w-omni'
     const canvas = createCanvas(640, 360)
     const panel = await uploadAsset(app, dramaId, 'production_shot', canvas.toBuffer('image/png'), 'image/png', 'panel.png')
@@ -261,6 +262,10 @@ describe('video-gen advanced inputs (keyframes / omni refs)', () => {
     const [storyboard, styleReference] = response.json().job.request.referenceImageAssetIds
     expect(styleReference).toBe(style)
     const content = seedanceRequests.at(-1)?.content
+    expect(content?.[0]?.text).toContain('各画格仅用于参考构图和动作')
+    expect(content?.[0]?.text).toContain('全片统一采用所选画风「复古胶片」')
+    expect(content?.[0]?.text).toContain('分镜参考图：@图片1 仅参考对应分镜的构图和动作')
+    expect(content?.[0]?.text).not.toContain('其他参考素材：@图片1')
     expect(content?.[0]?.text).toContain(`画面风格：@图片2 ${description}`)
     expect(content?.slice(1)).toEqual([
       { type: 'image_url', role: 'reference_image', image_url: { url: `https://my.host/api/dramas/${dramaId}/assets/${storyboard}` } },
