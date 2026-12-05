@@ -749,8 +749,13 @@ html[data-window-controls='custom'] body::before {
 
 /* 先合成旧图、模糊层和点阵，再由它们共用的容器裁剪圆角。
    如果遮罩单独绘制圆角，边缘的半透明像素会透出旧图的亮线。 */
-:has(> .dl-media-busy) {
+:has(> .dl-media-busy):not(.dl-entity-card-media > *),
+.dl-entity-card-media {
   clip-path: border-box;
+}
+
+.dl-entity-card-media {
+  mask-image: linear-gradient(black, black);
 }
 
 .dl-media-busy-surface {

@@ -657,7 +657,7 @@ export function EntityCard({
         )}
       >
         <div className="p-2">
-          <div className="relative aspect-square w-full overflow-hidden rounded-2xl">
+          <div className="dl-entity-card-media relative aspect-square w-full rounded-2xl">
             {!lookActive && showSetViews ? (
               <EntityMultiViewImage
                 entityId={item.id}
