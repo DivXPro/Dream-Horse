@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react'
-import { FileText, TextAlignCenter, TextAlignLeft, X } from '@phosphor-icons/react'
+import { FilmScript, TextAlignCenter, TextAlignLeft, X } from '@phosphor-icons/react'
 import { createDramaSession } from '@dreamloom/script-core'
 import type { SceneProjection, ScriptFormat } from '@dreamloom/script-core'
 import { deriveSceneNumber, ScriptEditor } from '@dreamloom/script-react'
@@ -30,7 +30,7 @@ export function SceneScriptDialog({ scene, previousScene }: SceneScriptProps) {
     <Dialog onOpenChange={(open) => { if (open) setFormat(session.getPreferredFormat()) }}>
       <DialogTrigger render={
         <IconTooltipButton label={title} side="bottom" variant="outline" size="icon-lg">
-          <FileText className="size-[18px]" />
+          <FilmScript className="size-[18px]" />
         </IconTooltipButton>
       } />
       <DialogContent

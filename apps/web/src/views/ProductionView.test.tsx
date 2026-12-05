@@ -891,16 +891,15 @@ test('storyboard canvas hides and restores shot text and the more menu', async (
   expect(within(card).getByTestId('shot-body-container')).toBeVisible()
   expect(within(card).getByRole('button', { name: '更多' })).toBeVisible()
 
-  const visible = screen.getByRole('button', { name: '分镜文字已显示' })
-  expect(visible).toHaveAttribute('aria-pressed', 'true')
-  fireEvent.click(visible)
+  const textSwitch = screen.getByRole('switch', { name: '分镜文字' })
+  expect(textSwitch).toBeChecked()
+  fireEvent.click(textSwitch)
 
   expect(within(card).queryByTestId('shot-body-container')).toBeNull()
   expect(within(card).queryByRole('button', { name: '更多' })).toBeNull()
   expect(within(card).getByTestId('shot-image-gen')).toBeInTheDocument()
-  const hidden = screen.getByRole('button', { name: '分镜文字已隐藏' })
-  expect(hidden).toHaveAttribute('aria-pressed', 'false')
-  fireEvent.click(hidden)
+  expect(textSwitch).not.toBeChecked()
+  fireEvent.click(textSwitch)
 
   expect(within(card).getByTestId('shot-body-container')).toBeVisible()
   expect(within(card).getByRole('button', { name: '更多' })).toBeVisible()

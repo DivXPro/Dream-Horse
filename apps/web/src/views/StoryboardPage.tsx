@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import type { EpisodeId, SceneId, ShotId } from '@dreamloom/script-core'
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { useTranslation } from '@/i18n/index.js'
@@ -18,7 +18,6 @@ type StoryboardScope = {
   tab: StoryboardTab
   sceneId: SceneId
   sceneTitles: ReadonlyMap<SceneId, string>
-  canvasActions?: ReactNode
   onNavigate(tab: StoryboardTab, sceneId: SceneId): void
 }
 
@@ -98,7 +97,6 @@ export function StoryboardPage({ episodeId, scope }: { episodeId: EpisodeId; sco
             sceneId={canvasSceneId}
             sceneIds={scope ? [...scope.sceneTitles.keys()] : undefined}
             sceneTitle={scope?.sceneTitles.get(scope.sceneId)}
-            actions={scope?.canvasActions}
             focusShotId={focus?.sceneId === canvasSceneId ? focus.shotId : null}
             onSceneChange={(next) => {
               setFocus(null)

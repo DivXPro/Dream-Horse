@@ -24,11 +24,12 @@ const seedShot = (
   return shot
 }
 
-test('renders current scene shots at grid positions, toolbar shows scene heading', async () => {
+test('renders current scene shots and only the custom scene title in the toolbar', async () => {
   const { runtime } = renderWithRuntime(
     <StoryboardCanvasView
       episodeId={'episode_001' as never}
       sceneId={'scene_001' as never}
+      sceneTitle="新场次"
       focusShotId={null}
       onSceneChange={() => {}}
     />,
@@ -41,8 +42,8 @@ test('renders current scene shots at grid positions, toolbar shows scene heading
   expect(screen.getByText('镜头乙')).toBeInTheDocument()
   expect(screen.getByText('SHOT 01')).toBeInTheDocument()
   expect(screen.getByText('SHOT 02')).toBeInTheDocument()
-  // Toolbar heading: scene order + set + timeOfDay from the projection.
-  expect(screen.getByText(/1\./)).toBeInTheDocument()
+  expect(screen.getByRole('heading', { name: '新场次' })).toBeInTheDocument()
+  expect(screen.queryByText(/1\. 旧货码头 夜/)).not.toBeInTheDocument()
 })
 
 test.each([
@@ -138,7 +139,7 @@ test.each([
   })
 
   // 直出模式:点击卡片「生成」直接出图,不弹提示词编辑弹窗。
-  fireEvent.click(screen.getByRole('button', { name: '素描风格' }))
+  fireEvent.click(screen.getByRole('switch', { name: '素描风格' }))
   fireEvent.click(await screen.findByTestId('shot-image-gen'))
   expect(screen.queryByRole('dialog')).toBeNull()
   expect(screen.getByTestId('shot-image-gen')).toBeDisabled()
@@ -221,16 +222,21 @@ test('新增镜头 creates the shot immediately (no dialog)', async () => {
 
   const addShot = await screen.findByRole('button', { name: '新增镜头' })
   expect(addShot).toHaveTextContent('新增镜头')
-  for (const name of ['素描风格', '本场剧本', '整理画布']) {
-    const button = screen.getByRole('button', { name })
-    expect(button.textContent).toBe('')
-    expect(button.querySelector('svg')).toBeInTheDocument()
-  }
+  const scriptButton = screen.getByRole('button', { name: '本场剧本' })
+  expect(scriptButton.textContent).toBe('')
+  expect(scriptButton.querySelector('svg')).toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: '整理画布' })).not.toBeInTheDocument()
+  expect(screen.getByRole('switch', { name: '素描风格' })).toBeVisible()
+  expect(screen.getByRole('switch', { name: '分镜文字' })).toBeVisible()
   fireEvent.click(addShot)
 
   expect(screen.queryByTestId('shot-edit-drawer')).not.toBeInTheDocument()
   await waitFor(() => {
-    expect(runtime.session.getShotsByScene('scene_001' as SceneId)).toHaveLength(1)
+    const shots = runtime.session.getShotsByScene('scene_001')
+    expect(shots).toHaveLength(1)
+    expect(shots[0]?.canvasX).toBeUndefined()
+    expect(shots[0]?.canvasY).toBeUndefined()
+    expect(screen.getByTestId(`canvas-card-${shots[0]?.id}`).parentElement).toHaveStyle({ left: '40px', top: '40px' })
   })
 })
 
@@ -299,25 +305,134 @@ test('connector endpoints use each shot surface midpoint and follow resize and d
   }
 })
 
-test('整理画布 clears persisted coordinates back to the grid', async () => {
+test('画布右键可以新增镜头和整理位置', async () => {
+  const sceneId = 'scene_001'
   const { runtime } = renderWithRuntime(
-    <StoryboardCanvasView
-      episodeId={'episode_001' as never}
-      sceneId={'scene_001' as never}
-      focusShotId={null}
-      onSceneChange={() => {}}
-    />,
+    <StoryboardCanvasView episodeId="episode_001" sceneId={sceneId} focusShotId={null} />,
   )
-  const shot = seedShot(runtime, { sceneId: 'scene_001' as SceneId, order: 0 })
-  act(() => {
-    runtime.session.moveShotOnCanvas(shot.id, 500, 500)
-  })
+  const shot = seedShot(runtime, { sceneId, order: 0, canvasX: 500, canvasY: 500 })
+  const viewport = screen.getByTestId('canvas-viewport')
 
-  fireEvent.click(await screen.findByRole('button', { name: '整理画布' }))
+  fireEvent.contextMenu(viewport, { clientX: 60, clientY: 80 })
+  fireEvent.click(await screen.findByRole('menuitem', { name: '新增镜头' }))
+  expect(runtime.session.getShotsByScene(sceneId)).toHaveLength(2)
 
-  await waitFor(() => {
-    expect(runtime.session.getShot(shot.id)?.canvasX).toBeUndefined()
-  })
+  fireEvent.contextMenu(viewport, { clientX: 60, clientY: 80 })
+  fireEvent.click(await screen.findByRole('menuitem', { name: '整理画布' }))
+  expect(runtime.session.getShot(shot.id)?.canvasX).toBeUndefined()
+})
+
+test('右键新增按打开菜单时的鼠标位置放置，计入画布平移和缩放', async () => {
+  const sceneId = 'scene_001'
+  const { runtime } = renderWithRuntime(
+    <StoryboardCanvasView episodeId="episode_001" sceneId={sceneId} focusShotId={null} />,
+  )
+  const viewport = screen.getByTestId('canvas-viewport')
+  vi.spyOn(viewport, 'getBoundingClientRect').mockReturnValue(new DOMRect(100, 50, 900, 600))
+  fireEvent.wheel(viewport, { ctrlKey: true, clientX: 100, clientY: 50, deltaY: -Math.log(2) / 0.0015 })
+  fireEvent.wheel(viewport, { deltaX: -30, deltaY: -20 })
+
+  fireEvent.contextMenu(viewport, { clientX: 370, clientY: 230 })
+  fireEvent.click(await screen.findByRole('menuitem', { name: '新增镜头' }), { clientX: 520, clientY: 400 })
+
+  const [shot] = runtime.session.getShotsByScene(sceneId)
+  expect(shot?.canvasX).toBeCloseTo(120)
+  expect(shot?.canvasY).toBeCloseTo(80)
+  expect(screen.getByTestId(`canvas-card-${shot?.id}`).parentElement).toHaveStyle({ left: '120px', top: '80px' })
+})
+
+test('卡片右键按相邻镜头更新前移和后移的可用状态', async () => {
+  const sceneId = 'scene_001'
+  const { runtime } = renderWithRuntime(
+    <StoryboardCanvasView episodeId="episode_001" sceneId={sceneId} focusShotId={null} />,
+  )
+  const first = seedShot(runtime, { sceneId, order: 0 })
+  const card = (shot: Shot) => screen.getByTestId(`canvas-card-${shot.id}`)
+  const openOrderMenu = async (shot: Shot) => {
+    fireEvent.contextMenu(card(shot))
+    const menu = within(await screen.findByRole('menu'))
+    return {
+      earlier: menu.getByRole('menuitem', { name: '前移一位' }),
+      later: menu.getByRole('menuitem', { name: '后移一位' }),
+    }
+  }
+
+  const only = await openOrderMenu(first)
+  expect(only.earlier).toHaveAttribute('aria-disabled', 'true')
+  expect(only.later).toHaveAttribute('aria-disabled', 'true')
+  fireEvent.keyDown(document, { key: 'Escape' })
+  await waitFor(() => expect(screen.queryByRole('menu')).not.toBeInTheDocument())
+
+  const second = seedShot(runtime, { sceneId, order: 1, canvasX: 510, canvasY: 260 })
+  const last = seedShot(runtime, { sceneId, order: 2 })
+  const middle = await openOrderMenu(second)
+  expect(middle.earlier).not.toHaveAttribute('aria-disabled', 'true')
+  expect(middle.later).not.toHaveAttribute('aria-disabled', 'true')
+  fireEvent.click(middle.earlier)
+  expect(runtime.session.getShotsByScene(sceneId).map(({ id }) => id)).toEqual([second.id, first.id, last.id])
+  expect(card(second)).toHaveTextContent('SHOT 01')
+  expect(card(second).parentElement).toHaveStyle({ left: '510px', top: '260px' })
+
+  const nowFirst = await openOrderMenu(second)
+  expect(nowFirst.earlier).toHaveAttribute('aria-disabled', 'true')
+  expect(nowFirst.later).not.toHaveAttribute('aria-disabled', 'true')
+  fireEvent.click(nowFirst.later)
+  expect(runtime.session.getShotsByScene(sceneId).map(({ id }) => id)).toEqual([first.id, second.id, last.id])
+
+  const end = await openOrderMenu(last)
+  expect(end.earlier).not.toHaveAttribute('aria-disabled', 'true')
+  expect(end.later).toHaveAttribute('aria-disabled', 'true')
+})
+
+test('右键和工具栏同步切换分镜文字，隐藏后仍可打开卡片菜单', async () => {
+  const sceneId = 'scene_001'
+  const { runtime } = renderWithRuntime(
+    <StoryboardCanvasView episodeId="episode_001" sceneId={sceneId} focusShotId={null} />,
+  )
+  const shot = seedShot(runtime, { sceneId, order: 0, description: '镜头甲', framing: '近景 (CU)' })
+  const card = screen.getByTestId(`canvas-card-${shot.id}`)
+  const textSwitch = screen.getByRole('switch', { name: '分镜文字' })
+  expect(textSwitch).toBeChecked()
+  expect(screen.getByRole('switch', { name: '素描风格' })).toBeChecked()
+  expect(fireEvent.contextMenu(within(card).getByRole('textbox'))).toBe(true)
+  expect(screen.queryByRole('menu')).not.toBeInTheDocument()
+
+  fireEvent.contextMenu(screen.getByTestId('canvas-viewport'))
+  fireEvent.click(await screen.findByRole('menuitem', { name: '隐藏分镜文字' }))
+  expect(textSwitch).not.toBeChecked()
+  expect(within(card).queryByTestId('shot-body-container')).not.toBeInTheDocument()
+
+  fireEvent.contextMenu(within(card).getByTestId('image-area'))
+  const cardMenu = await screen.findByRole('menu', { name: '镜头 1' })
+  expect(screen.getAllByRole('menu')).toEqual([cardMenu])
+  expect(within(cardMenu).queryByRole('menuitem', { name: '新增镜头' })).not.toBeInTheDocument()
+  fireEvent.click(within(cardMenu).getByRole('menuitem', { name: '镜头设置' }))
+  const settings = within(await screen.findByTestId('shot-settings-popover'))
+  expect(settings.getByRole('combobox', { name: '景别' })).toHaveTextContent('近景 (CU)')
+  fireEvent.keyDown(document, { key: 'Escape' })
+  await waitFor(() => expect(screen.queryByTestId('shot-settings-popover')).not.toBeInTheDocument())
+  expect(runtime.session.getShot(shot.id)?.framing).toBe('近景 (CU)')
+
+  fireEvent.contextMenu(screen.getByTestId('canvas-viewport'))
+  expect(await screen.findByRole('menuitem', { name: '显示分镜文字' })).toBeInTheDocument()
+  fireEvent.keyDown(document, { key: 'Escape' })
+  fireEvent.click(textSwitch)
+  expect(within(card).getByTestId('shot-body-container')).toBeInTheDocument()
+})
+
+test('卡片右键删除只作用于选中的镜头，并要求确认', async () => {
+  const sceneId = 'scene_001'
+  const { runtime } = renderWithRuntime(
+    <StoryboardCanvasView episodeId="episode_001" sceneId={sceneId} focusShotId={null} />,
+  )
+  const first = seedShot(runtime, { sceneId, order: 0 })
+  const second = seedShot(runtime, { sceneId, order: 1 })
+  fireEvent.contextMenu(screen.getByTestId(`canvas-card-${second.id}`))
+  fireEvent.click(await screen.findByRole('menuitem', { name: '删除卡片' }))
+  expect(runtime.session.getShotsByScene(sceneId)).toHaveLength(2)
+  const confirmation = await screen.findByRole('alertdialog', { name: '删除镜头' })
+  fireEvent.click(within(confirmation).getByRole('button', { name: '确认删除' }))
+  expect(runtime.session.getShotsByScene(sceneId).map(({ id }) => id)).toEqual([first.id])
 })
 
 test('上一场/下一场 switches scene via onSceneChange; empty scene shows hint', async () => {

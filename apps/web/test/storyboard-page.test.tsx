@@ -3,6 +3,7 @@ import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { createId } from '@dreamloom/script-core'
 import type { SceneId, Shot } from '@dreamloom/script-core'
+import { AGENT_PROMPT_EVENT, type AgentPromptRequest } from '../src/agent/prompt-request.js'
 import type { ImageGenJobDto } from '../src/imagegen/api.js'
 import { createImageJobStore, ImageJobStoreContext } from '../src/imagegen/imageJobStore.js'
 import { StoryboardPage } from '../src/views/StoryboardPage.js'
@@ -110,8 +111,7 @@ test('clicking 打开 in a scene header jumps to the canvas with that scene', ()
   const strip = screen.getByTestId('scene-strip-scene_002')
   fireEvent.click(within(strip).getByRole('button', { name: '打开' }))
   expect(screen.getByTestId('storyboard-canvas')).toBeInTheDocument()
-  // Canvas toolbar shows the opened scene: order + set + timeOfDay.
-  expect(screen.getByText(/2\. 茶馆后门 日/)).toBeInTheDocument()
+  expect(screen.getByRole('heading', { name: '茶馆后门' })).toBeInTheDocument()
   expect(location.hash).toBe('#/dramas/dreamloom/storyboard/episode_001/canvas/scene_002')
 })
 
@@ -122,28 +122,58 @@ test('素描风格从画布设置，默认开启并按场次保存', () => {
     fireEvent.click(strip.getByRole('button', { name: '打开' }))
   }
   const openBoard = () => fireEvent.click(screen.getByRole('tab', { name: '分镜板' }))
-  const sketchButton = () => screen.getByRole('button', { name: '素描风格' })
+  const sketchSwitch = () => screen.getByRole('switch', { name: '素描风格' })
   expect(screen.queryAllByRole('switch', { name: '素描风格' })).toHaveLength(0)
 
   openScene('scene_001')
-  expect(sketchButton()).toHaveAttribute('aria-pressed', 'true')
-  fireEvent.click(sketchButton())
-  expect(sketchButton()).toHaveAttribute('aria-pressed', 'false')
+  expect(sketchSwitch()).toBeChecked()
+  fireEvent.click(screen.getByText('素描风格'))
+  expect(sketchSwitch()).not.toBeChecked()
 
   openBoard()
   openScene('scene_002')
-  expect(sketchButton()).toHaveAttribute('aria-pressed', 'true')
+  expect(sketchSwitch()).toBeChecked()
 
   openBoard()
   openScene('scene_001')
-  expect(sketchButton()).toHaveAttribute('aria-pressed', 'false')
+  expect(sketchSwitch()).not.toBeChecked()
+})
+
+test('画布自动分镜随场次切换，并用剧本语言提交给 Agent', () => {
+  location.hash = '#/dramas/dreamloom/storyboard/episode_001/canvas/scene_002'
+  const { runtime } = renderWithRuntime(<StoryboardPage episodeId="episode_001" />)
+  const language = vi.spyOn(runtime.session, 'getContentLanguage').mockReturnValue('en')
+  const prompts: AgentPromptRequest[] = []
+  const onPrompt = (event: Event) => prompts.push((event as CustomEvent<AgentPromptRequest>).detail)
+  window.addEventListener(AGENT_PROMPT_EVENT, onPrompt)
+
+  try {
+    fireEvent.click(screen.getByRole('button', { name: '自动分镜' }))
+    fireEvent.click(screen.getByRole('button', { name: '上一场' }))
+    fireEvent.click(screen.getByRole('button', { name: '自动分镜' }))
+
+    expect(prompts.map((prompt) => prompt.text)).toEqual(['Auto storyboard ', 'Auto storyboard '])
+    expect(prompts.map((prompt) => prompt.resourceParts?.[0]?.data)).toMatchObject([
+      {
+        groupId: 'auto-storyboard:scene_002',
+        ref: { kind: 'storyboard', episodeId: 'episode_001', sceneId: 'scene_002' },
+      },
+      {
+        groupId: 'auto-storyboard:scene_001',
+        ref: { kind: 'storyboard', episodeId: 'episode_001', sceneId: 'scene_001' },
+      },
+    ])
+  } finally {
+    window.removeEventListener(AGENT_PROMPT_EVENT, onPrompt)
+    language.mockRestore()
+  }
 })
 
 test('a canvas deep link opens the canvas with the URL scene', () => {
   location.hash = '#/dramas/dreamloom/storyboard/episode_001/canvas/scene_002'
   renderWithRuntime(<StoryboardPage episodeId={'episode_001' as never} />)
   expect(screen.getByTestId('storyboard-canvas')).toBeInTheDocument()
-  expect(screen.getByText(/2\. 茶馆后门 日/)).toBeInTheDocument()
+  expect(screen.getByRole('heading', { name: '茶馆后门' })).toBeInTheDocument()
 })
 
 test('the canvas deep link supports image inpainting and zoom in the same shot', async () => {
@@ -236,7 +266,7 @@ test('entering the canvas without a scene auto-selects the first scene', () => {
   expect(screen.getByTestId('storyboard-canvas')).toBeInTheDocument()
   // The resolved first scene is written back into the URL.
   expect(location.hash).toBe('#/dramas/dreamloom/storyboard/episode_001/canvas/scene_001')
-  expect(screen.getByText(/1\. 旧货码头 夜/)).toBeInTheDocument()
+  expect(screen.getByRole('heading', { name: '旧货码头' })).toBeInTheDocument()
 })
 
 test('the canvas tab restores the last opened scene across tab flips', () => {
@@ -247,6 +277,6 @@ test('the canvas tab restores the last opened scene across tab flips', () => {
   // Flip away and back: the canvas reopens the same scene, not the first.
   fireEvent.click(screen.getByRole('tab', { name: '分镜板' }))
   fireEvent.click(screen.getByRole('tab', { name: '画布' }))
-  expect(screen.getByText(/2\. 茶馆后门 日/)).toBeInTheDocument()
+  expect(screen.getByRole('heading', { name: '茶馆后门' })).toBeInTheDocument()
   expect(location.hash).toBe('#/dramas/dreamloom/storyboard/episode_001/canvas/scene_002')
 })

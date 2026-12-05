@@ -1,18 +1,17 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { toast } from 'sonner'
-import { CaretLeft as ChevronLeft, CaretRight as ChevronRight, Eye, EyeSlash, SquaresFour as LayoutGrid, Plus } from '@phosphor-icons/react'
+import { CaretLeft as ChevronLeft, CaretRight as ChevronRight, GridNine, Plus, TextAa } from '@phosphor-icons/react'
 import { createId } from '@dreamloom/script-core'
 import type { EpisodeId, SceneId, Shot, ShotId } from '@dreamloom/script-core'
-import { useScriptProjection, timeOfDayLabel, useScriptLanguage } from '@dreamloom/script-react'
+import { useScriptProjection, useScriptLanguage } from '@dreamloom/script-react'
 import { Button } from '@/components/ui/button'
-import { IconTooltipButton } from '@/components/ui/icon-tooltip'
-import { IconSwap } from '@/components/ui/icon-swap'
 import { useTranslation } from '@/i18n/index.js'
 import { UiError } from '@/i18n/ui-error.js'
 import { useAppRuntime } from '../runtime.js'
 import { CanvasShotCard } from '../components/CanvasShotCard.js'
 import { SceneScriptDialog } from '../components/SceneScriptDialog.js'
 import { StoryboardSketchSwitch } from '../components/StoryboardSketchSwitch.js'
+import { StoryboardToggleSwitch } from '../components/StoryboardToggleSwitch.js'
 import { ImageInpaintDialog, type ImageInpaintDialogSubmission } from '../components/ImageInpaintDialog.js'
 import { CARD_HEIGHT, CARD_WIDTH, panBy, shotCanvasPosition, zoomAt, type Viewport } from '../components/canvas-viewport.js'
 import { useImageGenJobs } from '../imagegen/useImageGenJobs.js'
@@ -27,7 +26,9 @@ import {
   resolveImageModel,
 } from '../imagegen/model-selection.js'
 import { ImageModelControl } from '../production/ImageModelControl.js'
+import { AutoStoryboardButton } from './AutoStoryboardButton.js'
 import { storyboardScenes } from './storyboard-scenes.js'
+import { CanvasContextMenu, type CanvasMenuEntry } from '../production/CanvasContextMenu.js'
 
 type DragState =
   | { kind: 'pan'; pointerId: number; lastX: number; lastY: number }
@@ -65,7 +66,6 @@ export function StoryboardCanvasView({
   focusShotId,
   onSceneChange,
   sceneTitle,
-  actions,
 }: {
   episodeId: EpisodeId
   sceneId: SceneId | null
@@ -73,7 +73,6 @@ export function StoryboardCanvasView({
   focusShotId: ShotId | null
   onSceneChange?(sceneId: SceneId): void
   sceneTitle?: string | undefined
-  actions?: ReactNode
 }) {
   const { session, entityStore, assetStore, imageGen, persistence } = useAppRuntime()
   const { t } = useTranslation()
@@ -116,9 +115,19 @@ export function StoryboardCanvasView({
   const [dragPos, setDragPos] = useState<{ shotId: ShotId; x: number; y: number } | null>(null)
   const [shotAnchors, setShotAnchors] = useState(() => new Map<string, typeof DEFAULT_ANCHOR>())
   const [inpaintTarget, setInpaintTarget] = useState<{ shotId: ShotId; assetId: string } | null>(null)
+  const [canvasMenu, setCanvasMenu] = useState<{
+    x: number
+    y: number
+    canvasX: number
+    canvasY: number
+  } | null>(null)
   const dragRef = useRef<DragState | null>(null)
   const planeRef = useRef<HTMLDivElement>(null)
   const zoomRef = useRef(viewport.zoom)
+
+  useEffect(() => {
+    setCanvasMenu(null)
+  }, [scene?.sceneId])
 
   const inpaintShot = inpaintTarget
     ? shots.find((shot) => shot.id === inpaintTarget.shotId && shot.assetId === inpaintTarget.assetId)
@@ -294,6 +303,45 @@ export function StoryboardCanvasView({
     if (next) onSceneChange?.(next.sceneId)
   }
 
+  const addShot = (position?: { x: number; y: number }) => {
+    const shot: Shot = {
+      id: createId('shot') as ShotId,
+      episodeId,
+      sceneId: scene.sceneId,
+      order: shots.length,
+      description: '',
+      createdAt: Date.now(),
+      ...(position ? { canvasX: position.x, canvasY: position.y } : {}),
+    }
+    session.upsertShot(shot)
+  }
+  const resetCanvas = () => session.resetSceneCanvas(scene.sceneId)
+
+  const canvasMenuEntries: CanvasMenuEntry[] = [
+    {
+      type: 'item',
+      key: 'add-shot',
+      label: t('storyboard.canvas.addShot'),
+      icon: <Plus />,
+      onSelect: () => addShot(canvasMenu ? { x: canvasMenu.canvasX, y: canvasMenu.canvasY } : undefined),
+    },
+    {
+      type: 'item',
+      key: 'reset-canvas',
+      label: t('storyboard.canvas.resetCanvas'),
+      icon: <GridNine />,
+      onSelect: resetCanvas,
+    },
+    { type: 'separator', key: 'text-separator' },
+    {
+      type: 'item',
+      key: 'toggle-text',
+      label: t(showShotText ? 'storyboard.canvas.hideText' : 'storyboard.canvas.showText'),
+      icon: <TextAa />,
+      onSelect: () => setShowShotText((visible) => !visible),
+    },
+  ]
+
   // 镜头画面生成:参考图 = 布景堪景主图/多视角/俯视布局 + 该镜头 @角色 的形象/定妆照;binding 为
   // shot,完成后的回填统一走 App 级 useShotBindingBackfill(Agent 发起的同理)。
   // 提示词由镜头描述(mention 回填名字)+ 运镜标签拼装,点击直接出图,无弹窗。
@@ -396,10 +444,9 @@ export function StoryboardCanvasView({
           </Button>
         )}
         <div className="min-w-0">
-          {sceneTitle && <h1 className="truncate text-sm font-semibold" title={sceneTitle}>{sceneTitle}</h1>}
-          <div className={sceneTitle ? 'text-xs text-muted-foreground' : 'text-sm font-semibold'}>
-            {scene.order + 1}. {scene.setName ?? scene.headingText} {timeOfDayLabel(scene.timeOfDay, session.primaryLanguage)}
-          </div>
+          <h1 className="truncate text-sm font-semibold" title={sceneTitle ?? scene.setName ?? scene.headingText}>
+            {sceneTitle ?? scene.setName ?? scene.headingText}
+          </h1>
         </div>
         {canSwitchScenes && (
           <Button variant="ghost" size="icon-xs" aria-label={t('storyboard.canvas.nextScene')} onClick={() => gotoScene(1)}>
@@ -407,47 +454,25 @@ export function StoryboardCanvasView({
           </Button>
         )}
         <div className="ml-auto flex flex-wrap items-center gap-2">
-          {actions}
-          <StoryboardSketchSwitch sceneId={scene.sceneId} iconOnly />
           <SceneScriptDialog scene={scene} previousScene={projection.scenes[projection.scenes.indexOf(scene) - 1] ?? null} />
-          <IconTooltipButton
-            label={showShotText ? t('storyboard.canvas.textShown') : t('storyboard.canvas.textHidden')}
-            tooltip={showShotText ? t('storyboard.canvas.hideText') : t('storyboard.canvas.showText')}
-            side="bottom"
-            variant="outline"
-            size="icon-lg"
-            aria-pressed={showShotText}
-            data-testid="canvas-toggle-text"
-            onClick={() => setShowShotText((visible) => !visible)}
-          >
-            <IconSwap state={showShotText ? 'a' : 'b'} iconA={<Eye />} iconB={<EyeSlash />} />
-          </IconTooltipButton>
-          <IconTooltipButton
-            label={t('storyboard.canvas.resetCanvas')}
-            side="bottom"
-            variant="outline"
-            size="icon-lg"
-            onClick={() => session.resetSceneCanvas(scene.sceneId)}
-          >
-            <LayoutGrid className="size-[18px]" />
-          </IconTooltipButton>
-          <Button
-            size="lg"
-            variant="accent"
-            onClick={() =>
-              session.upsertShot({
-                id: createId('shot') as ShotId,
-                episodeId,
-                sceneId: scene.sceneId,
-                order: shots.length,
-                description: '',
-                createdAt: Date.now(),
-              })
-            }
-          >
-            <Plus className="size-[18px]" data-icon="inline-start" />
-            {t('storyboard.canvas.addShot')}
-          </Button>
+          <StoryboardSketchSwitch sceneId={scene.sceneId} />
+          <StoryboardToggleSwitch
+            label={t('storyboard.canvas.textLabel')}
+            icon={<TextAa aria-hidden="true" className="size-4 text-muted-foreground" />}
+            checked={showShotText}
+            onCheckedChange={setShowShotText}
+          />
+          <div className="flex flex-wrap items-center gap-2">
+            <AutoStoryboardButton episodeId={episodeId} scene={scene} size="lg" variant="outline" />
+            <Button
+              size="lg"
+              variant="accent"
+              onClick={() => addShot()}
+            >
+              <Plus className="size-[18px]" data-icon="inline-start" />
+              {t('storyboard.canvas.addShot')}
+            </Button>
+          </div>
         </div>
       </div>
 
@@ -471,6 +496,18 @@ export function StoryboardCanvasView({
               lastX: event.clientX,
               lastY: event.clientY,
             }
+          }}
+          onContextMenu={(event) => {
+            if (event.defaultPrevented || !(event.target instanceof Element) ||
+              !event.currentTarget.contains(event.target)) return
+            event.preventDefault()
+            const rect = event.currentTarget.getBoundingClientRect()
+            setCanvasMenu({
+              x: event.clientX,
+              y: event.clientY,
+              canvasX: (event.clientX - rect.left - viewport.panX) / viewport.zoom,
+              canvasY: (event.clientY - rect.top - viewport.panY) / viewport.zoom,
+            })
           }}
         >
           <div
@@ -577,6 +614,12 @@ export function StoryboardCanvasView({
                         moved: false,
                       }
                     }}
+                    orderActions={{
+                      canMoveEarlier: index > 0,
+                      canMoveLater: index < shots.length - 1,
+                      onMoveEarlier: () => session.moveShot(shot.id, 'up'),
+                      onMoveLater: () => session.moveShot(shot.id, 'down'),
+                    }}
                   />
                 </div>
               )
@@ -590,6 +633,16 @@ export function StoryboardCanvasView({
           )}
         </div>
       </div>
+      <CanvasContextMenu
+        open={canvasMenu !== null}
+        anchor={canvasMenu}
+        label={t('storyboard.tabs.canvas')}
+        entries={canvasMenuEntries}
+        testIdPrefix="storyboard"
+        onOpenChange={(open) => {
+          if (!open) setCanvasMenu(null)
+        }}
+      />
       {inpaintShot && inpaintTarget && canInpaint && (
         <ImageInpaintDialog
           key={inpaintTarget.shotId}

@@ -968,9 +968,8 @@ test('keeps two same-name video nodes’ storyboard shots on their stable scene 
       await page.getByRole('menu', { name: '节点操作' }).getByRole('menuitem', { name: '打开分镜' }).click()
     }
     await expect(page).toHaveURL(new URL(`/${scriptLink(target).replace('/script?', '/storyboard?')}`, baseURL).href)
-    await expect(page.getByRole('heading', { name: '同名视频节点' })).toBeVisible()
     const canvas = page.getByTestId('storyboard-canvas')
-    await expect(canvas.getByText(/旧仓库/)).toBeVisible()
+    await expect(canvas.getByRole('heading', { name: '同名视频节点' })).toBeVisible()
     const editors = canvas.locator('.shot-description-editor[contenteditable="true"]')
     for (const [index, description] of descriptions.entries()) {
       await canvas.getByRole('button', { name: '新增镜头' }).click()
@@ -982,8 +981,10 @@ test('keeps two same-name video nodes’ storyboard shots on their stable scene 
     }
     const expected = descriptions.length > 1 ? [...descriptions].reverse() : [...descriptions]
     if (descriptions.length > 1) {
-      await page.getByRole('button', { name: '镜头顺序' }).click()
-      await page.getByRole('dialog', { name: '镜头顺序' }).getByRole('button', { name: '镜头 2 · 上移' }).click()
+      await canvas.getByText('SHOT 02', { exact: true }).click({ button: 'right' })
+      const menu = page.getByRole('menu')
+      await expect(menu.getByRole('menuitem', { name: '后移一位' })).toBeDisabled()
+      await menu.getByRole('menuitem', { name: '前移一位' }).click()
       await expect.poll(async () => (await snapshots()).getShotsByScene(node.sceneId).map(({ description }) => description))
         .toEqual(expected)
     }

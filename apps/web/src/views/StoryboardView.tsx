@@ -1,15 +1,14 @@
 import { useEffect, useMemo, useState } from 'react'
-import { autoStoryboardGroupId, createId } from '@dreamloom/script-core'
-import { ArrowsOut as Maximize2, Plus, Sparkle as Sparkles } from '@phosphor-icons/react'
+import { createId } from '@dreamloom/script-core'
+import { ArrowRight, Plus } from '@phosphor-icons/react'
 import type { EpisodeId, SceneId, ShotId } from '@dreamloom/script-core'
 import { useScriptProjection, timeOfDayLabel, useScriptLanguage } from '@dreamloom/script-react'
 import { Button } from '@/components/ui/button'
 import { useTranslation } from '@/i18n/index.js'
-import { requestAgentPrompt } from '../agent/prompt-request.js'
 import { useAppRuntime } from '../runtime.js'
 import { ShotCard } from '../components/ShotCard.js'
 import { useImageGenJobs } from '../imagegen/useImageGenJobs.js'
-import { buildAutoStoryboardRequestText } from './storyboard-prompt.js'
+import { AutoStoryboardButton } from './AutoStoryboardButton.js'
 import { storyboardScenes } from './storyboard-scenes.js'
 
 const pad = (value: number) => String(value).padStart(2, '0')
@@ -44,22 +43,9 @@ export function StoryboardView({
 }) {
   const { session, entityStore, assetStore, imageGen } = useAppRuntime()
   const { stateForRef } = useImageGenJobs(imageGen ?? null)
-  const { t, i18n } = useTranslation()
+  const { t } = useTranslation()
   useScriptLanguage()
   const projection = useScriptProjection(session, entityStore, episodeId)
-
-  // Auto-storyboard instructions follow the drama's script language, not the
-  // UI language. Latin-script/other detected languages use the English copy;
-  // the server-side content-language rule still pins the actual output to the
-  // screenplay's own language.
-  const contentLanguage = session.getContentLanguage?.()
-  const promptLanguage =
-    contentLanguage === 'zh-CN' || contentLanguage === 'ja' || contentLanguage === 'ru'
-      ? contentLanguage
-      : contentLanguage
-        ? 'en'
-        : i18n.language
-  const promptT = i18n.getFixedT(promptLanguage)
 
   // Re-derive shots whenever the session changes.
   const [version, setVersion] = useState(0)
@@ -162,45 +148,11 @@ export function StoryboardView({
                             className="flex-1"
                             onClick={() => onOpenScene(scene.sceneId)}
                           >
-                            <Maximize2 data-icon="inline-start" />
+                            <ArrowRight aria-hidden="true" data-icon="inline-start" />
                             {t('storyboard.board.open')}
                           </Button>
                         )}
-                        <Button
-                          size="sm"
-                          variant="accent"
-                          className="flex-1"
-                          title={t('storyboard.board.autoStoryboardTitle')}
-                          onClick={() => {
-                            const storyboardLabel = t('agent.resources.storyboardLabel', { order: scene.order + 1 })
-                            const requestText = buildAutoStoryboardRequestText(promptT)
-                            requestAgentPrompt(
-                              {
-                                ...requestText,
-                                resourceParts: [
-                                  {
-                                    type: 'data-resource-ref',
-                                    data: {
-                                      role: 'context',
-                                      groupId: autoStoryboardGroupId(scene.sceneId),
-                                      ref: {
-                                        v: 1,
-                                        kind: 'storyboard',
-                                        id: scene.sceneId,
-                                        episodeId,
-                                        sceneId: scene.sceneId,
-                                        snapshot: { label: storyboardLabel },
-                                      },
-                                    },
-                                  },
-                                ],
-                              },
-                            )
-                          }}
-                        >
-                          <Sparkles data-icon="inline-start" />
-                          {t('storyboard.board.autoStoryboard')}
-                        </Button>
+                        <AutoStoryboardButton episodeId={episodeId} scene={scene} size="sm" className="flex-1" />
                       </div>
                     </div>
                   </div>

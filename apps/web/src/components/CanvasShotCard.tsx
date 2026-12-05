@@ -1,6 +1,6 @@
 import { useCallback, useRef, useState } from 'react'
 import type { Shot } from '@dreamloom/script-core'
-import { CircleNotch, FilmSlate as Clapperboard, ImageBroken as ImageOff, ImageSquare as ImagePlus, UploadSimple as ImageUp, DotsThree as MoreHorizontal, PaintBrush, PencilSimple, SlidersHorizontal as Settings2, Sparkle as Sparkles, Trash as Trash2 } from '@phosphor-icons/react'
+import { ArrowDown, ArrowUp, CircleNotch, DotsThree as MoreHorizontal, FilmSlate as Clapperboard, ImageBroken as ImageOff, PaintBrush, PencilSimple, SlidersHorizontal as Settings2, Sparkle as Sparkles, Trash as Trash2, UploadSimple, VideoCamera } from '@phosphor-icons/react'
 import { useTranslation } from '@/i18n/index.js'
 import { cn } from '@/lib/utils'
 import {
@@ -33,6 +33,7 @@ import { ShotDescriptionEditor } from './ShotDescriptionEditor.js'
 import { ShotSettingsPopover } from './ShotSettingsPopover.js'
 import { VideoGenDialog, type VideoGenDialogInput } from './VideoGenDialog.js'
 import { useAppRuntime } from '../runtime.js'
+import { CanvasContextMenu, type CanvasMenuEntry } from '../production/CanvasContextMenu.js'
 import type { RefImageState } from '../imagegen/useImageGenJobs.js'
 import type { VideoGenProviderDto } from '../videogen/api.js'
 import type { VideoBrief } from '../videogen/brief.js'
@@ -78,6 +79,13 @@ export type CanvasShotCardProps = {
   imageGen?: ShotImageGen
   /** Video-generation wiring; omit to hide the 生成视频 entry entirely. */
   videoGen?: ShotVideoGen
+  /** Adjacent reordering; omitted outside the canvas. */
+  orderActions?: {
+    canMoveEarlier: boolean
+    canMoveLater: boolean
+    onMoveEarlier(): void
+    onMoveLater(): void
+  }
 }
 
 /** A storyboard shot card with an editable description and image actions. */
@@ -93,19 +101,25 @@ export function CanvasShotCard({
   onDragStart,
   imageGen,
   videoGen,
+  orderActions,
 }: CanvasShotCardProps) {
   const { dramaId, entityStore, assetStore } = useAppRuntime()
   const { t } = useTranslation()
   const fileInputRef = useRef<HTMLInputElement>(null)
+  const settingsButtonRef = useRef<HTMLButtonElement>(null)
   const [confirmOpen, setConfirmOpen] = useState(false)
+  const [contextMenu, setContextMenu] = useState<{ x: number; y: number } | null>(null)
   const [videoOpen, setVideoOpen] = useState(false)
 
   const videoState = videoGen?.state
   const imageState = imageGen?.state
   const imageJob = imageState?.activeJob
+  const generateImage = () => void imageGen?.generate().catch(() => {})
+  const generateDisabled = !imageGen || imageGen.canGenerate === false || imageJob != null
+  const inpaint = !videoState?.activeJob && !imageJob && imageUrl ? imageGen?.inpaint : undefined
   const retryImage = imageState?.failedJob?.request?.mode === 'edit'
     ? imageGen?.inpaint
-    : () => void imageGen?.generate().catch(() => {})
+    : generateImage
 
   const tags = (
     [
@@ -153,11 +167,59 @@ export function CanvasShotCard({
     })
   }
 
+  const moreEntries: Extract<CanvasMenuEntry, { type: 'item' | 'separator' }>[] = [
+    {
+      type: 'item',
+      key: 'rewrite',
+      label: t('storyboard.card.rewriteWithAi'),
+      icon: <PencilSimple />,
+      onSelect: requestRewrite,
+    },
+    {
+      type: 'item',
+      key: 'upload',
+      label: t('storyboard.card.uploadImage'),
+      icon: <UploadSimple />,
+      onSelect: () => fileInputRef.current?.click(),
+    },
+    ...(shot.assetId ? [{
+      type: 'item' as const,
+      key: 'remove-image',
+      label: t('storyboard.card.removeImage'),
+      icon: <ImageOff />,
+      onSelect: removeImage,
+    }] : []),
+    ...(videoGen ? [{
+      type: 'item' as const,
+      key: 'video',
+      label: t('media.videoGen.title'),
+      icon: <VideoCamera />,
+      onSelect: () => setVideoOpen(true),
+    }] : []),
+    { type: 'separator', key: 'delete-separator' },
+    {
+      type: 'item',
+      key: 'delete',
+      label: t('storyboard.card.deleteCard'),
+      icon: <Trash2 />,
+      destructive: true,
+      onSelect: () => setConfirmOpen(true),
+    },
+  ]
+
   return (
     <div
       data-testid={`canvas-card-${shot.id}`}
       data-highlighted={highlighted}
       className="group/shot relative w-80 cursor-grab select-none hover:z-10 focus-within:z-10 active:cursor-grabbing has-[[aria-expanded=true]]:z-10 [&_button:not(:disabled)]:cursor-pointer"
+      onContextMenu={(event) => {
+        const target = event.target
+        if (!(target instanceof Element) || !event.currentTarget.contains(target)) return
+        event.stopPropagation()
+        if (event.defaultPrevented || target.closest('input, textarea, [contenteditable]:not([contenteditable="false"])')) return
+        event.preventDefault()
+        setContextMenu({ x: event.clientX, y: event.clientY })
+      }}
       onPointerDown={(event) => {
         const target = event.target
         if (event.defaultPrevented || event.button !== 0 || !(target instanceof Element) ||
@@ -186,6 +248,7 @@ export function CanvasShotCard({
         <span className="font-semibold tabular-nums">SHOT {number}</span>
         <ShotSettingsPopover shot={shot} onSave={onUpdate}>
           <Button
+            ref={settingsButtonRef}
             type="button"
             variant="ghost"
             size="icon-sm"
@@ -222,11 +285,11 @@ export function CanvasShotCard({
                   {t('storyboard.card.videoProgress')}
                 </div>
               ) : !imageJob && (imageUrl ? (
-                imageGen?.inpaint && (
+                inpaint && (
                   <IconTooltipButton
                     label={t('production.nodes.inpaint')}
                     className="absolute top-2 right-9 bg-black/50! text-white pointer-events-none opacity-0 transition-opacity hover:bg-black/50! hover:text-white/60! group-hover:pointer-events-auto group-hover:opacity-100 focus-visible:pointer-events-auto focus-visible:opacity-100"
-                    onClick={imageGen.inpaint}
+                    onClick={inpaint}
                   >
                     <PaintBrush />
                   </IconTooltipButton>
@@ -239,7 +302,7 @@ export function CanvasShotCard({
                   className="absolute bottom-1.5 left-1.5 bg-black/50! text-white hover:bg-black/50! hover:text-white/60!"
                   onClick={() => fileInputRef.current?.click()}
                 >
-                  <ImagePlus />
+                  <UploadSimple />
                 </Button>
               ))}
             </>
@@ -333,8 +396,8 @@ export function CanvasShotCard({
                   size="sm"
                   className="flex-1"
                   data-testid="shot-image-gen"
-                  disabled={!imageGen || imageGen.canGenerate === false || imageState?.activeJob != null}
-                  onClick={() => void imageGen?.generate().catch(() => {})}
+                  disabled={generateDisabled}
+                  onClick={generateImage}
                 >
                   {imageState?.activeJob ? (
                     <CircleNotch data-icon="inline-start" className="animate-spin" />
@@ -355,31 +418,18 @@ export function CanvasShotCard({
                 <MoreHorizontal weight="bold" />
               </DropdownMenuTrigger>
               <DropdownMenuContent align="end" className="w-max">
-                <DropdownMenuItem onClick={requestRewrite}>
-                  <PencilSimple />
-                  {t('storyboard.card.rewriteWithAi')}
-                </DropdownMenuItem>
-                <DropdownMenuItem onClick={() => fileInputRef.current?.click()}>
-                  <ImageUp />
-                  {t('storyboard.card.uploadImage')}
-                </DropdownMenuItem>
-                {shot.assetId && (
-                  <DropdownMenuItem onClick={removeImage}>
-                    <ImageOff />
-                    {t('storyboard.card.removeImage')}
+                {moreEntries.map((entry) => entry.type === 'separator' ? (
+                  <DropdownMenuSeparator key={entry.key} />
+                ) : (
+                  <DropdownMenuItem
+                    key={entry.key}
+                    className={entry.destructive ? 'text-destructive focus:text-destructive focus:**:text-destructive' : undefined}
+                    onClick={entry.onSelect}
+                  >
+                    {entry.icon}
+                    {entry.label}
                   </DropdownMenuItem>
-                )}
-                {videoGen && (
-                  <DropdownMenuItem onClick={() => setVideoOpen(true)}>
-                    <Clapperboard />
-                    {t('media.videoGen.title')}
-                  </DropdownMenuItem>
-                )}
-                <DropdownMenuSeparator />
-                <DropdownMenuItem className="text-destructive focus:text-destructive focus:**:text-destructive" onClick={() => setConfirmOpen(true)}>
-                  <Trash2 />
-                  {t('storyboard.card.deleteCard')}
-                </DropdownMenuItem>
+                ))}
               </DropdownMenuContent>
             </DropdownMenu>
           )}
@@ -412,6 +462,62 @@ export function CanvasShotCard({
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
+
+      {contextMenu && (
+        <CanvasContextMenu
+          open
+          anchor={contextMenu}
+          label={t('agent.resources.shotLabel', { order: Number(number) })}
+          entries={[
+            {
+              type: 'item',
+              key: 'settings',
+              label: t('storyboard.card.settings'),
+              icon: <Settings2 />,
+              onSelect: () => settingsButtonRef.current?.click(),
+            },
+            ...(imageGen ? [{
+              type: 'item' as const,
+              key: 'generate',
+              label: t('production.nodes.generateImage'),
+              icon: <Sparkles />,
+              disabled: generateDisabled,
+              onSelect: generateImage,
+            }] : []),
+            ...(inpaint ? [{
+              type: 'item' as const,
+              key: 'inpaint',
+              label: t('production.nodes.inpaint'),
+              icon: <PaintBrush />,
+              onSelect: inpaint,
+            }] : []),
+            ...(orderActions ? [
+              { type: 'separator' as const, key: 'order-separator' },
+              {
+                type: 'item' as const,
+                key: 'move-earlier',
+                label: t('storyboard.card.moveEarlier'),
+                icon: <ArrowUp />,
+                disabled: !orderActions.canMoveEarlier,
+                onSelect: orderActions.onMoveEarlier,
+              },
+              {
+                type: 'item' as const,
+                key: 'move-later',
+                label: t('storyboard.card.moveLater'),
+                icon: <ArrowDown />,
+                disabled: !orderActions.canMoveLater,
+                onSelect: orderActions.onMoveLater,
+              },
+            ] : []),
+            ...moreEntries,
+          ]}
+          testIdPrefix={`shot-${shot.id}`}
+          onOpenChange={(open) => {
+            if (!open) setContextMenu(null)
+          }}
+        />
+      )}
     </div>
   )
 }

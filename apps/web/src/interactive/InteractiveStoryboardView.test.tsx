@@ -127,9 +127,11 @@ test('reorders the current scene’s shots independently of other nodes', async 
     </AppRuntimeContext.Provider>,
   )
 
-  fireEvent.click(screen.getByRole('button', { name: '镜头顺序' }))
-  const orderPanel = await screen.findByRole('dialog', { name: '镜头顺序' })
-  fireEvent.click(within(orderPanel).getByRole('button', { name: '镜头 2 · 上移' }))
+  expect(screen.queryByRole('button', { name: '镜头顺序' })).not.toBeInTheDocument()
+  fireEvent.contextMenu(screen.getByTestId('canvas-card-shot_departure_2'))
+  const menu = within(await screen.findByRole('menu', { name: '镜头 2' }))
+  expect(menu.getByRole('menuitem', { name: '后移一位' })).toHaveAttribute('aria-disabled', 'true')
+  fireEvent.click(menu.getByRole('menuitem', { name: '前移一位' }))
 
   expect(runtime.session.getShotsByScene(departure).map((shot) => shot.id))
     .toEqual(['shot_departure_2', 'shot_departure_1'])
