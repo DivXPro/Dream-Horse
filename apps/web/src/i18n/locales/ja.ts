@@ -586,6 +586,7 @@ export const ja: typeof zhCN = {
       deleted: '{{resource}}を削除しました',
       notDeleted: '{{resource}}が見つからないため削除していません',
       notConfirmed: '{{resource}}の削除を確認できませんでした',
+      imageReplacementPending: 'カット画像の差し替え確認待ち',
       cleared: '{{resource}}を空にしました',
       shotsCleared: '{{count}} 件のカットを空にしました',
       nothingCleared: '空にできるカットはありません',

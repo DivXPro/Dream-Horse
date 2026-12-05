@@ -16,6 +16,7 @@ Write executable audiovisual shots for a production roll. The `description` cove
 3. Read the [Production Shot Operations Guide](references/system-operation.en.md) before writing. For durations, cuts, or dialogue placement, read [Estimating Production Shot Duration](references/shot-timing.en.md). Make room for the full line inside one roll before choosing picture cuts. Check positions, eyelines, prop handling, light, and sound continuity across shots.
 4. To insert a shot between existing shots in a roll, create a separate new production shot and then position that new card. Never rewrite the text of neighboring existing cards. Each existing card's ID, relative order, text, and generated image must stay together.
 5. Check the shot count, order, and budget against tool receipts.
+6. When importing a sketch, using an existing asset, or regenerating an image, follow the operations guide and get explicit user approval before replacing an existing production shot image.
 
 ## Inherit the Camera Plan from Screenplay Panels
 

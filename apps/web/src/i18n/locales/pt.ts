@@ -583,6 +583,7 @@ export const pt: typeof zhCN = {
       deleted: 'Excluiu {{resource}}',
       notDeleted: 'Não encontrou {{resource}}. Nenhum item excluído.',
       notConfirmed: 'Não foi possível confirmar a exclusão de {{resource}}',
+      imageReplacementPending: 'Aguardando confirmação para substituir a imagem do plano',
       cleared: 'Limpou {{resource}}',
       shotsCleared: 'Removeu {{count}} planos',
       nothingCleared: 'Nenhum item para limpar',

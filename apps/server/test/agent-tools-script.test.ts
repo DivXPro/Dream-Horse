@@ -78,6 +78,7 @@ describe('server script tools in chat', () => {
   let tmp: string
   let episodeId: string
   let interactiveFlowId: string
+  let replacementInput: { rollId: string; sketches: { sourceShotId: string; productionShotId: string }[] }
 
   function orchestratingProvider(): AgentLlmProvider {
     return {
@@ -86,7 +87,11 @@ describe('server script tools in chat', () => {
       model: () =>
         new MockLanguageModelV3({
           doStream: async (options) => {
-            const toolResults = options.prompt.filter((message) => message.role === 'tool').length
+            const lastUserIndex = options.prompt.map(({ role }) => role).lastIndexOf('user')
+            const userText = JSON.stringify(options.prompt[lastUserIndex])
+            const replacingImage = userText.includes('用新草图替换分镜图') || userText.includes('确认替换分镜图')
+            const toolResults = (replacingImage ? options.prompt.slice(lastUserIndex + 1) : options.prompt)
+              .filter((message) => message.role === 'tool').length
             const interactive = options.tools?.some((tool) => tool.type === 'function' && tool.name === 'read_interactive_flow')
             const steps = interactive ? [
               { toolName: 'load_agent_skill', input: { skillId: 'interactive-film' } },
@@ -100,7 +105,20 @@ describe('server script tools in chat', () => {
               expect(options.prompt.find(({ role }) => role === 'system')?.content).toContain('interactive-film')
               expect(options.tools?.some((tool) => tool.type === 'function' && tool.name === 'prepare_interactive_trial')).toBe(true)
             }
-            const step = steps[toolResults]
+            const confirmed = userText.includes('确认替换分镜图')
+            const revision = JSON.stringify(options.prompt).match(/imageRevision[^a-f0-9]+([a-f0-9]{64})/)?.[1]
+            const step = replacingImage
+              ? (toolResults < (confirmed ? 1 : 2) ? {
+                  toolName: 'import_production_sketches',
+                  input: {
+                    rollId: replacementInput.rollId,
+                    sketches: replacementInput.sketches.map((sketch) => ({
+                      ...sketch,
+                      ...(confirmed || toolResults > 0 ? { confirmedImageRevision: revision } : {}),
+                    })),
+                  },
+                } : undefined)
+              : steps[toolResults]
             const finish = (unified: 'stop' | 'tool-calls') =>
               ({
                 type: 'finish',
@@ -113,7 +131,7 @@ describe('server script tools in chat', () => {
             const chunks: V3StreamPart[] = !step
               ? [
                   { type: 'text-start', id: 't1' },
-                  { type: 'text-delta', id: 't1', delta: '查询完成' },
+                  { type: 'text-delta', id: 't1', delta: replacingImage && !confirmed ? '是否替换这张分镜图？' : '查询完成' },
                   { type: 'text-end', id: 't1' },
                   finish('stop'),
                 ]
@@ -232,6 +250,46 @@ describe('server script tools in chat', () => {
       { id: target!.id, text: '雾笼罩码头', sourceShotId, imageAssetId: 'asset_dock', sketchSource: { kind: 'storyboard' } },
     ])
     expect(browser.getProductionShotsByRoll(otherRoll.id)).toEqual(draft.getProductionShotsByRoll(otherRoll.id))
+  })
+
+  test('requires a separate user turn before replacing an existing production sketch in chat', async () => {
+    const dramaId = 'replace-production-sketch-chat'
+    await registerTestDramas(app, [dramaId])
+    const store = scriptStore(dramaId)
+    const draft = createDramaSession({ dramaId, episodes: {} })
+    const episodeId = createEpisode(draft, { title: '第一集' })
+    const heading = draft.getEpisodeBlocks(episodeId)[0]
+    if (heading?.type !== 'sceneHeading') throw new Error('missing initial scene')
+    const { sceneId } = heading
+    const roll = draft.addProductionRoll(sceneId)!
+    const [blank] = draft.getProductionShotsByRoll(roll.id)
+    const target = { ...blank!, text: '已有提示词', imageAssetId: 'asset_original' }
+    draft.upsertProductionShot(target)
+    const sourceShotId = createId('shot') as Shot['id']
+    draft.upsertShot({
+      id: sourceShotId, episodeId, sceneId, order: 0, description: '雾笼罩码头',
+      assetId: 'asset_new_sketch', createdAt: 1,
+    })
+    await store.writeSnapshot(snapshotRowFromSession(draft))
+    replacementInput = { rollId: roll.id, sketches: [{ sourceShotId, productionShotId: target.id }] }
+
+    const base = `/api/dramas/${dramaId}/agent`
+    const { session } = (await app.inject({ method: 'POST', url: `${base}/sessions`, payload: {} })).json()
+    const chat = (id: string, text: string) => app.inject({
+      method: 'POST', url: `${base}/chat`,
+      payload: { sessionId: session.id, messages: [{ id, role: 'user', parts: [{ type: 'text', text }] }] },
+    })
+    const request = await chat('request-replacement', '用新草图替换分镜图')
+    expect(request.body.match(/"status":"confirmation_required"/g)).toHaveLength(2)
+    expect(request.body).toContain('是否替换这张分镜图？')
+    expect(await store.readUpdates(dramaId)).toEqual([])
+
+    const confirmation = await chat('confirm-replacement', '确认替换分镜图')
+    expect(confirmation.body).not.toContain('confirmation_required')
+    const restored = await restoreDrama(store, dramaId)
+    expect(restored.getProductionShot(target.id)).toEqual({
+      ...target, sourceShotId, imageAssetId: 'asset_new_sketch', sketchSource: { kind: 'storyboard' },
+    })
   })
 
   test('creates an episode that the browser can sync and the Agent can write into', async () => {

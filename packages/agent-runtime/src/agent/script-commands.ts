@@ -39,9 +39,24 @@ import type {
 } from '@dreamloom/script-core'
 import type { AgentLocale } from '../i18n/locale.js'
 import { pick } from '../i18n/localized.js'
+import { planProductionShotImage, productionShotImageConfirmation } from './production-shot-image.js'
+import type { ProductionShotImagePreparation } from './production-shot-image.js'
 import type { ScriptCommandName } from './tools/script.js'
 
-type Ctx = { session: DramaSession; dictionary: EntityDictionary; locale: AgentLocale }
+type Ctx = {
+  session: DramaSession
+  dictionary: EntityDictionary
+  locale: AgentLocale
+  offeredImageRevisions?: ReadonlySet<string>
+}
+
+type ProductionShotUpdate = {
+  shotId: string
+  rollId?: string
+  description?: string
+  imageAssetId?: string
+  confirmedImageRevision?: string
+}
 
 export class ScriptCommandError extends Error {}
 
@@ -79,8 +94,8 @@ function productionShotRouteError(locale: AgentLocale): Error {
 
 function updateProductionShotInPlace(
   ctx: Ctx,
-  input: { shotId: string; rollId?: string; description: string },
-): { updated: true; shotId: string } {
+  input: ProductionShotUpdate,
+) {
   const shot = ctx.session.getProductionShot(input.shotId as ProductionShotId)
   if (
     !shot ||
@@ -90,9 +105,28 @@ function updateProductionShotInPlace(
   ) {
     throw new ScriptCommandError('update_production_shot failed: shot not found in roll')
   }
-  const { text, mentions } = parseShotDescription(ctx, input.description)
-  ctx.session.upsertProductionShot({ ...shot, text, mentions })
-  return { updated: true, shotId: shot.id }
+  const { description, imageAssetId, confirmedImageRevision } = input
+  if (description === undefined && imageAssetId === undefined) {
+    throw new ScriptCommandError('update_production_shot requires description or imageAssetId')
+  }
+  const parsed = description === undefined ? undefined : parseShotDescription(ctx, description)
+  const changesImage = imageAssetId !== undefined && (
+    shot.imageAssetId !== imageAssetId || shot.sketchSource?.kind === 'canvas' || shot.sketchSource?.kind === 'empty'
+  )
+  if (changesImage) {
+    const { confirmation } = planProductionShotImage(
+      ctx.session, shot, ['asset', imageAssetId], confirmedImageRevision, ctx.offeredImageRevisions,
+    )
+    if (confirmation) return productionShotImageConfirmation(shot.rollId, [{ ...confirmation, imageAssetId }], ctx.locale)
+  }
+  if (parsed || changesImage) {
+    ctx.session.upsertProductionShot({
+      ...shot,
+      ...parsed,
+      ...(changesImage ? { imageAssetId, sketchSource: { kind: 'resource' as const } } : {}),
+    })
+  }
+  return { updated: true as const, shotId: shot.id, ...(imageAssetId !== undefined ? { imageAssetId } : {}) }
 }
 
 function isEmptyProductionShot(shot: ProductionShot): boolean {
@@ -431,7 +465,7 @@ const executors: Record<ScriptCommandName, (ctx: Ctx, input: never) => unknown> 
 
   import_production_sketches: (ctx, input: {
     rollId: string
-    sketches: { sourceShotId: string; productionShotId?: string }[]
+    sketches: { sourceShotId: string; productionShotId?: string; confirmedImageRevision?: string }[]
   }) => {
     const { session } = ctx
     const roll = session.getProductionRoll(input.rollId as ProductionRollId)
@@ -440,8 +474,10 @@ const executors: Record<ScriptCommandName, (ctx: Ctx, input: never) => unknown> 
     const existing = session.getProductionShotsByRoll(roll.id)
     const byId = new Map(existing.map((shot) => [shot.id, shot]))
     const updates: ProductionShot[] = []
+    const replacements = []
+    const targeted = new Set<string>()
     let nextOrder = (existing.at(-1)?.order ?? -1) + 1
-    for (const { sourceShotId, productionShotId } of input.sketches) {
+    for (const { sourceShotId, productionShotId, confirmedImageRevision } of input.sketches) {
       const source = session.getShot(sourceShotId as ShotId)
       if (source?.sceneId !== roll.sceneId || !source.assetId) {
         throw new ScriptCommandError(`import_production_sketches: ${sourceShotId} has no sketch in this scene`)
@@ -450,17 +486,24 @@ const executors: Record<ScriptCommandName, (ctx: Ctx, input: never) => unknown> 
       if (productionShotId !== undefined && !target) {
         throw new ScriptCommandError(`import_production_sketches: shot not found in roll: ${productionShotId}`)
       }
+      if (target) {
+        if (targeted.has(target.id)) {
+          throw new ScriptCommandError(`import_production_sketches: multiple sketches target ${target.id}`)
+        }
+        targeted.add(target.id)
+      }
       const linked = [...byId.values()].find((shot) => shot.sourceShotId === source.id)
       if (linked && linked.id !== target?.id) {
         if (!target) continue
         throw new ScriptCommandError(`import_production_sketches: ${source.id} is already linked to ${linked.id}`)
       }
-      if (target?.imageAssetId || target?.sketchSource?.kind === 'canvas') {
-        if (target.sourceShotId === source.id && target.sketchSource?.kind === 'storyboard') continue
-        throw new ScriptCommandError(`import_production_sketches: ${target.id} already has a sketch or canvas connection`)
-      }
-      if (target?.sourceShotId && target.sourceShotId !== source.id) {
-        throw new ScriptCommandError(`import_production_sketches: ${target.id} already refers to another screenplay shot`)
+      if (target) {
+        if (target.sourceShotId === source.id && target.sketchSource?.kind === 'storyboard'
+          && target.imageAssetId === source.assetId) continue
+        const { confirmation } = planProductionShotImage(
+          session, target, ['import', source.id, source.assetId], confirmedImageRevision, ctx.offeredImageRevisions,
+        )
+        if (confirmation) replacements.push({ ...confirmation, sourceShotId, sourceAssetId: source.assetId })
       }
       if (!target && byId.size >= MAX_PRODUCTION_SHOTS_PER_ROLL) {
         throw new ScriptCommandError(`import_production_sketches: roll limit of ${MAX_PRODUCTION_SHOTS_PER_ROLL} shots reached`)
@@ -476,7 +519,7 @@ const executors: Record<ScriptCommandName, (ctx: Ctx, input: never) => unknown> 
           text: '',
           createdAt: Date.now(),
         }),
-        ...(!target || isEmptyProductionShot(target) ? {
+        ...(!target || (isEmptyProductionShot(target) && target.sketchSource?.kind !== 'canvas') ? {
           text: source.description,
           ...(source.mentions ? { mentions: source.mentions } : {}),
         } : {}),
@@ -487,12 +530,34 @@ const executors: Record<ScriptCommandName, (ctx: Ctx, input: never) => unknown> 
       byId.set(shot.id, shot)
       updates.push(shot)
     }
+    if (replacements.length) return productionShotImageConfirmation(roll.id, replacements, ctx.locale)
     if (updates.length) session.upsertProductionShots(updates)
     return { rollId: roll.id, shotIds: updates.map(({ id }) => id) }
   },
 
-  update_production_shot: (ctx, input: { rollId?: string; shotId: string; description: string }) =>
+  update_production_shot: (ctx, input: ProductionShotUpdate) =>
     updateProductionShotInPlace(ctx, input),
+
+  prepare_production_shot_image: (ctx, input: {
+    shotId: string
+    sceneId: string
+    intent: readonly unknown[]
+    confirmedImageRevision?: string
+  }): ProductionShotImagePreparation => {
+    const shot = ctx.session.getProductionShot(input.shotId as ProductionShotId)
+    if (!shot?.rollId || shot.sceneId !== input.sceneId || !ctx.session.getProductionRoll(shot.rollId)) {
+      throw new ScriptCommandError(pick({
+        'zh-CN': '找不到该制片分镜，请用 get_production_rolls_by_scene 确认场次和 shotId。',
+        en: 'Production shot not found. Confirm its scene and shotId with get_production_rolls_by_scene.',
+      }, ctx.locale))
+    }
+    const { confirmation, expectedImageRevision } = planProductionShotImage(
+      ctx.session, shot, input.intent, input.confirmedImageRevision, ctx.offeredImageRevisions,
+    )
+    return confirmation
+      ? productionShotImageConfirmation(shot.rollId, [confirmation], ctx.locale)
+      : { status: 'ready' as const, expectedImageRevision }
+  },
 
   delete_production_shot: (ctx, input: { rollId: string; shotId: string }) => {
     const shot = ctx.session.getProductionShot(input.shotId as ProductionShotId)

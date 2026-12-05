@@ -583,6 +583,7 @@ export const fr: typeof zhCN = {
       deleted: 'Suppression effectuée ({{resource}})',
       notDeleted: 'Ressource introuvable ({{resource}}). Aucune suppression.',
       notConfirmed: 'Impossible de confirmer la suppression ({{resource}})',
+      imageReplacementPending: 'En attente de confirmation pour remplacer l’image du plan',
       cleared: 'Effacement effectué ({{resource}})',
       shotsCleared: '{{count}} plans effacés',
       nothingCleared: 'Rien à effacer',

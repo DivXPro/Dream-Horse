@@ -2,6 +2,7 @@ import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { eq } from 'drizzle-orm'
+import { bytesToBase64, createDramaSession, createEpisode, productionShotImageState, snapshotRowFromSession } from '@dreamloom/script-core'
 import { afterAll, beforeAll, describe, expect, test, vi } from 'vitest'
 import type { FastifyInstance } from 'fastify'
 import {
@@ -21,6 +22,7 @@ import { LOCAL_USER_ID } from '../src/identity.js'
 import { storeAsset } from '../src/storage/assets.js'
 import { createLocalObjectStorage } from '../src/storage/local.js'
 import { buildAgentTools } from '@dreamloom/agent-runtime/agent/tools/registry'
+import { createScriptRunner } from '@dreamloom/agent-runtime/agent/script-runner'
 import type { AgentToolContext } from '@dreamloom/agent-runtime/agent/tools/registry'
 import type { ImageGenProvider } from '../src/imagegen/types.js'
 import { ImageGenService } from '../src/imagegen/service.js'
@@ -764,6 +766,70 @@ describe('generation / assets / preferences tools', () => {
     expect(request.composedPrompt).toContain('规划说明:布景多视角图仅作空间参考；输出一个单一镜头画面，不要生成多宫格或多视角拼图。')
     // shot 在客户端 CRDT,服务端只广播 assets 事件(回填由客户端监听完成)。
     expect(publishedKinds).toContainEqual(['assets'])
+  })
+
+  test('generate_storyboard_image requires a prior confirmation for a configured production shot', async () => {
+    const dramaId = 'production-image-confirmation'
+    await registerTestDramas(app, [dramaId])
+    const session = createDramaSession({ dramaId, episodes: {} })
+    const episodeId = createEpisode(session, { title: '第一集' })
+    const heading = session.getEpisodeBlocks(episodeId)[0]
+    if (heading?.type !== 'sceneHeading') throw new Error('missing initial scene')
+    const roll = session.addProductionRoll(heading.sceneId)!
+    const [blankShot] = session.getProductionShotsByRoll(roll.id)
+    const shot = { ...blankShot!, imageAssetId: 'asset_current', sketchSource: { kind: 'production' as const } }
+    session.upsertProductionShot(shot)
+
+    const snapshot = snapshotRowFromSession(session)
+    const saved = await app.inject({
+      method: 'PUT', url: `/api/dramas/${dramaId}/snapshot`,
+      payload: {
+        dramaId, snapshotBytes: bytesToBase64(snapshot.snapshotBytes), version: bytesToBase64(snapshot.version),
+        frontier: snapshot.frontier, createdAt: snapshot.createdAt,
+      },
+    })
+    expect(saved.statusCode).toBeLessThan(300)
+    const agentApi = createInjectAgentApi(app, dramaId)
+    const bind = createScriptRunner()
+    const context = (offeredImageRevisions: ReadonlySet<string>) => ({
+      ...ctx,
+      agentApi,
+      executeScript: bind({
+        dramaId, agentApi, locale: 'zh-CN', agentMessageId: 'regenerate',
+        offeredImageRevisions, onHistoryError: (error) => { throw error },
+      }),
+    })
+    const input = { shotId: shot.id, sceneId: shot.sceneId, prompt: '雾中码头', characterIds: [] }
+    const initialContext = context(new Set())
+    const pending = await callTool('generate_storyboard_image', input, initialContext) as {
+      status: string
+      replacements: { imageRevision: string }[]
+    }
+    expect(pending).toMatchObject({
+      status: 'confirmation_required',
+      replacements: [{ shotId: shot.id, currentAssetId: 'asset_current' }],
+    })
+    const confirmedImageRevision = pending.replacements[0]!.imageRevision
+    const confirmed = { ...input, confirmedImageRevision }
+    await expect(callTool('generate_storyboard_image', confirmed, initialContext)).resolves.toEqual(pending)
+    expect(await app.db.select().from(imageGenJobs).where(eq(imageGenJobs.dramaId, dramaId))).toEqual([])
+
+    const result = await callTool('generate_storyboard_image', confirmed, context(new Set([confirmedImageRevision]))) as {
+      jobId: string
+    }
+    expect(result).toMatchObject({ jobId: expect.any(String), status: 'queued' })
+    await advanceImages()
+    const [job] = await app.db.select().from(imageGenJobs).where(eq(imageGenJobs.id, result.jobId))
+    expect(job).toMatchObject({
+      status: 'succeeded',
+      requestJson: {
+        targetAssetType: 'production_shot',
+        binding: {
+          entity: 'productionShot', entityId: shot.id, sceneId: shot.sceneId,
+          expectedImageRevision: productionShotImageState(session, shot).revision,
+        },
+      },
+    })
   })
 
   test('generate_storyboard_image includes a set top view after the multi-view reference', async () => {

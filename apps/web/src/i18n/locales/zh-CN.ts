@@ -579,6 +579,7 @@ const zhCNMessages = {
       deleted: '已删除{{resource}}',
       notDeleted: '未找到{{resource}},未删除',
       notConfirmed: '未能确认{{resource}}已删除',
+      imageReplacementPending: '等待确认替换分镜图',
       cleared: '已清空{{resource}}',
       shotsCleared: '已清空 {{count}} 个分镜',
       nothingCleared: '没有可清空的分镜',

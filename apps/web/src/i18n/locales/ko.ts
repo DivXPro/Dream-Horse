@@ -583,6 +583,7 @@ export const ko: typeof zhCN = {
       deleted: '{{resource}} 삭제 완료',
       notDeleted: '{{resource}} 항목을 찾을 수 없어 삭제하지 않았습니다',
       notConfirmed: '{{resource}} 삭제를 확인할 수 없습니다',
+      imageReplacementPending: '쇼트 이미지 교체 확인 대기 중',
       cleared: '{{resource}} 비우기 완료',
       shotsCleared: '쇼트 {{count}}개를 지웠습니다',
       nothingCleared: '지울 항목이 없습니다',

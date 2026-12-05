@@ -586,6 +586,7 @@ export const ru: typeof zhCN = {
       deleted: 'Удалено: {{resource}}',
       notDeleted: '{{resource}} не найден, удаление отменено',
       notConfirmed: 'Не удалось подтвердить удаление: {{resource}}',
+      imageReplacementPending: 'Ожидается подтверждение замены изображения кадра',
       cleared: 'Очищено: {{resource}}',
       shotsCleared: 'Очищено кадров: {{count}}',
       nothingCleared: 'Нечего очищать — кадров нет',

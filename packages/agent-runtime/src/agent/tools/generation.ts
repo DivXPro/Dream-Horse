@@ -11,6 +11,7 @@ import { z } from 'zod'
 import type { AgentLocale } from '../../i18n/locale.js'
 import { pick } from '../../i18n/localized.js'
 import type { LocalizedText } from '../../i18n/localized.js'
+import type { ProductionShotImagePreparation } from '../production-shot-image.js'
 import type { AgentToolContext } from './registry.js'
 import { apiValue } from './api.js'
 
@@ -54,11 +55,13 @@ const DESCRIPTIONS = {
       '为一个分镜镜头生成画面图:以布景堪景主图/多视角图/俯视布局图与出场角色形象/定妆照为参考(image_to_image),不是纯文本生成。' +
       'characterIds 取自镜头描述的 @角色 引用(get_shots_by_scene 回执的 mentions),setId 取自场景绑定;' +
       'prompt 按剧情、布景和时间完整保留主要角色及背景角色，背景路人只写入画面描述、不加入 characterIds；明确无人的镜头不强行加人。' +
+      '制片分镜传入 pshot_ ID，从 get_production_rolls_by_scene 回执取角色。已有图片时会返回 confirmation_required。先询问用户，得到明确同意后以相同参数重试，把回执的 imageRevision 作为 confirmedImageRevision 传入。' +
       '完成后自动回填该镜头的图片,无需再调用任何回填工具。',
     en:
       'Generate the frame image for a storyboard shot: it runs image_to_image against the set scouting image/multi-view/top-view layout and the cast portraits/styling sheets as references, not pure text-to-image. ' +
       'Take characterIds from the @character mentions in the shot description (the mentions field of get_shots_by_scene output) and setId from the scene binding; ' +
       'keep main and background characters in the prompt per the plot, set, and time of day — background passers-by go only into the prompt text, never into characterIds, and do not force people into shots that are explicitly empty. ' +
+      'For a production shot, pass a pshot_ ID and use the cast from get_production_rolls_by_scene. If an image is already configured, the tool returns confirmation_required. Ask the user and wait for explicit approval, then retry with the same inputs and pass the returned imageRevision as confirmedImageRevision. ' +
       'The shot image is backfilled automatically when done — no further tool calls needed.',
   },
   list_video_providers: {
@@ -273,11 +276,31 @@ export function generationTools(ctx: AgentToolContext): Record<string, Tool> {
           en: 'Ids of the appearing characters, in mentions order.',
         }, locale)),
         setId: z.string().min(1).max(100).optional(),
+        confirmedImageRevision: z.string().min(1).optional().describe(pick({
+          'zh-CN': '替换既有制片分镜图时，用户确认后传入上次回执的 imageRevision。',
+          en: 'For a production shot replacement, pass the previous imageRevision after the user confirms.',
+        }, locale)),
         provider: z.string().optional(),
         model: z.string().optional(),
         ...sizeInput,
       }),
       execute: async (input) => {
+        let expectedImageRevision: string | undefined
+        if (input.shotId.startsWith('pshot_')) {
+          if (!ctx.executeScript) throw new Error(pick({
+            'zh-CN': '需要访问制片胶片才能为这个分镜生成图片。',
+            en: 'Generating an image for this shot requires access to its production roll.',
+          }, locale))
+          const productionImage = await ctx.executeScript('prepare_production_shot_image', {
+            shotId: input.shotId,
+            sceneId: input.sceneId,
+            confirmedImageRevision: input.confirmedImageRevision,
+            intent: ['generate', input.prompt, input.characterIds, input.setId, input.provider, input.model,
+              input.width ?? 1920, input.height ?? 1080],
+          }) as ProductionShotImagePreparation
+          if (productionImage.status === 'confirmation_required') return productionImage
+          expectedImageRevision = productionImage.expectedImageRevision
+        }
         const set = input.setId
           ? apiValue(await api.listSets(), locale).find(({ id }) => id === input.setId)
           : undefined
@@ -300,12 +323,17 @@ export function generationTools(ctx: AgentToolContext): Record<string, Tool> {
         const job = apiValue(await api.createImageJob({
           prompt: input.prompt,
           ...(contentLanguage ? { contentLanguage } : {}),
-          targetAssetType: 'storyboard_shot',
+          targetAssetType: expectedImageRevision !== undefined ? 'production_shot' : 'storyboard_shot',
           ...(referenceAssetIds.length > 0 ? { mode: 'image_to_image' as const, referenceAssetIds } : {}),
           ...(input.provider ? { provider: input.provider } : {}),
           ...(input.model ? { model: input.model } : {}),
           refId: input.shotId,
-          binding: { entity: 'shot', entityId: input.shotId, sceneId: input.sceneId },
+          binding: expectedImageRevision !== undefined
+            ? {
+                entity: 'productionShot', entityId: input.shotId, sceneId: input.sceneId,
+                expectedImageRevision,
+              }
+            : { entity: 'shot', entityId: input.shotId, sceneId: input.sceneId },
           brief: {
             ...(set ? { set: set.name } : {}),
             ...(cast.length > 0 ? { characters: cast.map((c) => c.name) } : {}),
@@ -314,11 +342,12 @@ export function generationTools(ctx: AgentToolContext): Record<string, Tool> {
           },
           size: { width: input.width ?? 1920, height: input.height ?? 1080 },
         }), locale)
+        const applied = expectedImageRevision === undefined && job.status === 'succeeded'
         return {
           jobId: job.id,
           status: job.status,
-          applied: job.status === 'succeeded',
-          note: job.status === 'succeeded' ? msg.shotApplied : msg.shotQueued,
+          applied,
+          note: applied ? msg.shotApplied : msg.shotQueued,
         }
       },
     }),

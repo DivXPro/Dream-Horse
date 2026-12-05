@@ -29,9 +29,10 @@ export function createScriptRunner() {
     locale: AgentLocale
     agentMessageId: string
     instruction?: string
+    offeredImageRevisions?: ReadonlySet<string>
     onHistoryError: (error: unknown) => void
   }): ScriptToolExecutor {
-    const { dramaId, agentApi, listAssets, locale, agentMessageId, instruction, onHistoryError } = context
+    const { dramaId, agentApi, listAssets, locale, agentMessageId, instruction, offeredImageRevisions, onHistoryError } = context
     return (name, input) => run(dramaId, async () => {
       const episodeOperation = name === 'create_episode' || name === 'update_episode' || name === 'delete_episode'
       const interactiveOperation = isInteractiveToolName(name)
@@ -73,7 +74,7 @@ export function createScriptRunner() {
         sets: byId(sets),
         props: byId(props),
       })
-      const commandContext = { session, dictionary, locale }
+      const commandContext = { session, dictionary, locale, ...(offeredImageRevisions ? { offeredImageRevisions } : {}) }
       const interactiveContext = { session, agentApi, listAssets, locale }
       if (outlineOperation) {
         return executeOutlineCommand(name, input, { session, agentApi, locale })
@@ -81,8 +82,21 @@ export function createScriptRunner() {
       if (name === 'read_interactive_flow' || name === 'prepare_interactive_trial') {
         return executeInteractiveCommand(interactiveContext, name, input)
       }
-      if (name === 'read_script' || name === 'get_shots_by_scene' || name === 'get_production_rolls_by_scene' || name === 'check_production_stage') {
+      if (name === 'read_script' || name === 'get_shots_by_scene' || name === 'get_production_rolls_by_scene'
+        || name === 'check_production_stage' || name === 'prepare_production_shot_image') {
         return executeScriptCommand(commandContext, name, input)
+      }
+      if (name === 'update_production_shot') {
+        const { imageAssetId } = input as { imageAssetId?: string }
+        if (imageAssetId !== undefined) {
+          const assets = await listAssets?.({ id: imageAssetId })
+          if (!assets?.some(({ id, mimeType }) => id === imageAssetId && mimeType.startsWith('image/'))) {
+            throw new ScriptCommandError(pick({
+              'zh-CN': '找不到指定的图片资产，请用 list_assets 确认 imageAssetId。',
+              en: 'Image asset not found. Use list_assets to confirm imageAssetId.',
+            }, locale))
+          }
+        }
       }
 
       const before = episodeOperation || interactiveOperation ? undefined : indexDramaBlocks(session)

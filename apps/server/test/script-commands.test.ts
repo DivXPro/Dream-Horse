@@ -474,7 +474,10 @@ describe('server script commands', () => {
     ] }
     await expect(dispatchClientToolCall(runtime, 'import_production_sketches', {
       ...input, sketches: [...input.sketches, { sourceShotId: first!.id, productionShotId: protectedShot.id }],
-    })).rejects.toThrow('already has a sketch')
+    })).resolves.toMatchObject({
+      status: 'confirmation_required',
+      replacements: [{ shotId: protectedShot.id, sourceShotId: first!.id, imageRevision: expect.any(String) }],
+    })
     expect(session.getProductionShotsByRoll(roll.id)).toEqual([target, protectedShot])
     await expect(dispatchClientToolCall(runtime, 'import_production_sketches', {
       ...input, sketches: [{ sourceShotId: second!.id, productionShotId: otherShot.id }],
@@ -493,6 +496,71 @@ describe('server script commands', () => {
     expect(session.getProductionShotsByRoll(otherRoll.id)).toEqual([otherShot])
     await dispatchClientToolCall(runtime, 'import_production_sketches', input)
     expect(session.getProductionShotsByRoll(roll.id)).toEqual(imported)
+
+    const replacement = { rollId: roll.id, sketches: [{ sourceShotId: first!.id, productionShotId: target.id }] }
+    const pending = await dispatchClientToolCall(runtime, 'import_production_sketches', replacement) as {
+      status: string
+      replacements: { imageRevision: string }[]
+    }
+    expect(pending).toMatchObject({
+      status: 'confirmation_required',
+      replacements: [{ shotId: target.id, sourceShotId: first!.id, currentAssetId: 'asset_1' }],
+    })
+    expect(session.getProductionShot(target.id)?.imageAssetId).toBe('asset_1')
+    const confirmedImageRevision = pending.replacements[0]!.imageRevision
+    await dispatchClientToolCall(runtime, 'import_production_sketches', {
+      ...replacement, sketches: [{ ...replacement.sketches[0]!, confirmedImageRevision }],
+    })
+    expect(session.getProductionShot(target.id)).toMatchObject({
+      ...target, sourceShotId: first!.id, imageAssetId: 'asset_0', sketchSource: { kind: 'storyboard' },
+    })
+    await expect(dispatchClientToolCall(runtime, 'import_production_sketches', {
+      rollId: roll.id,
+      sketches: [{ sourceShotId: second!.id, productionShotId: target.id, confirmedImageRevision }],
+    })).resolves.toMatchObject({ status: 'confirmation_required' })
+    expect(session.getProductionShot(target.id)?.imageAssetId).toBe('asset_0')
+  })
+
+  test('update_production_shot 保护旧快照继承的图，确认后可以原位换图', async () => {
+    const runtime = makeRuntime()
+    const { session } = runtime
+    const roll = addProductionRoll(runtime)
+    const sourceShotId = createId('shot') as Parameters<DramaSession['upsertShot']>[0]['id']
+    const source = {
+      id: sourceShotId, sceneId: roll.sceneId, episodeId: roll.episodeId, order: 0,
+      description: '原画面', assetId: 'asset_inherited', createdAt: 1,
+    }
+    session.upsertShot(source)
+    const target: ProductionShot = {
+      id: createId('pshot') as ProductionShot['id'], rollId: roll.id, episodeId: roll.episodeId,
+      sceneId: roll.sceneId, order: 0, text: '保留文字', sourceShotId, createdAt: 1, durationMs: 2000,
+    }
+    session.upsertProductionShot(target)
+    const input = { shotId: target.id, imageAssetId: 'asset_replacement' }
+    const request = await dispatchClientToolCall(runtime, 'update_production_shot', input) as {
+      replacements: { imageRevision: string }[]
+    }
+    expect(request).toMatchObject({
+      status: 'confirmation_required',
+      replacements: [{ shotId: target.id, currentAssetId: 'asset_inherited' }],
+    })
+    expect(session.getProductionShot(target.id)).toEqual(target)
+
+    session.upsertShot({ ...source, assetId: 'asset_newer' })
+    const stale = await dispatchClientToolCall(runtime, 'update_production_shot', {
+      ...input, confirmedImageRevision: request.replacements[0]!.imageRevision,
+    }) as typeof request
+    expect(stale).toMatchObject({
+      status: 'confirmation_required',
+      replacements: [{ shotId: target.id, currentAssetId: 'asset_newer' }],
+    })
+    expect(session.getProductionShot(target.id)).toEqual(target)
+    await expect(dispatchClientToolCall(runtime, 'update_production_shot', {
+      ...input, confirmedImageRevision: stale.replacements[0]!.imageRevision,
+    })).resolves.toMatchObject({ updated: true, shotId: target.id, imageAssetId: 'asset_replacement' })
+    expect(session.getProductionShot(target.id)).toEqual({
+      ...target, imageAssetId: 'asset_replacement', sketchSource: { kind: 'resource' },
+    })
   })
 
   test('create_production_shots 拒绝未知角色且不写入悬空 mention', async () => {

@@ -24,6 +24,15 @@ describe('tool names', () => {
   })
 })
 
+test.each(['import_production_sketches', 'update_production_shot', 'generate_storyboard_image'])(
+  '%s reports a pending image replacement',
+  (name) => {
+    expect(describeToolChange(part({
+      type: `tool-${name}`, output: { status: 'confirmation_required' },
+    }))).toMatchObject({ actionKey: 'agent.change.imageReplacementPending', failed: false })
+  },
+)
+
 describe('tool impact', () => {
   test('valid metadata wins', () => {
     expect(toolImpactOf(part({ type: 'tool-list_characters', toolMetadata: { impact: 'read' } }))).toBe('read')

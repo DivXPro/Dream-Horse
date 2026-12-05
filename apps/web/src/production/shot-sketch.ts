@@ -1,3 +1,4 @@
+import { resolveProductionShotImage } from '@dreamloom/script-core'
 import type { DramaSession, ProductionImageNode, ProductionShot } from '@dreamloom/script-core'
 
 export function shotSketchNode(shot: ProductionShot, nodes: readonly ProductionImageNode[]): ProductionImageNode | undefined {
@@ -17,9 +18,7 @@ export function resolveShotSketch(
   session: Pick<DramaSession, 'getShot'>,
 ): ResolvedShotSketch {
   const source = shot.sketchSource
-  const node = shotSketchNode(shot, nodes)
-  const inheritedAssetId = !source && shot.sourceShotId ? session.getShot(shot.sourceShotId)?.assetId : undefined
-  const assetId = source?.kind === 'empty' ? undefined : node?.imageAssetId ?? shot.imageAssetId ?? inheritedAssetId
+  const { assetId, inheritedAssetId, node } = resolveProductionShotImage(shot, nodes, session)
   const kind = !assetId
     ? 'empty'
     : source?.kind === 'canvas'

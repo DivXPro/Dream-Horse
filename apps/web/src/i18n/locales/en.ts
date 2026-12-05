@@ -585,6 +585,7 @@ export const en: typeof zhCN & Required<Pick<typeof zhCN, 'imageReferences'>> = 
       deleted: 'Deleted {{resource}}',
       notDeleted: '{{resource}} not found, nothing deleted',
       notConfirmed: 'Could not confirm the {{resource}} was deleted',
+      imageReplacementPending: 'Waiting for confirmation to replace the shot image',
       cleared: 'Cleared {{resource}}',
       shotsCleared: 'Cleared {{count}} shots',
       nothingCleared: 'Nothing to clear',

@@ -115,12 +115,12 @@ const DESCRIPTIONS = {
     en: 'Smart production storyboarding: follow production-storyboarding to read the script, scene panels, and target roll. Batch-write within the remaining budget using performance and audiovisual cuts to split or combine visual beats. Fill a sole initial blank in place and count its new duration. Append to rolls with substantive shots. To insert between existing shots, create a separate shot and then position it; never rewrite neighboring cards or delete them to make room, because each card\'s text is tied to its generated image. ',
   },
   import_production_sketches: {
-    'zh-CN': '将 Agent 选定的同场剧本分镜草图导入指定胶片。先用 get_shots_by_scene 和 get_production_rolls_by_scene 读取源分镜与同场胶片，按剧情和已有制片内容判断归属。仅选有 assetId 的镜头。用 productionShotId 给对应的无图镜头补图并保留其描述和顺序，或省略该 ID 以按传入顺序追加新镜头。现有草图和画布连线受保护。同一卷中已有的草图不会重复添加。',
-    en: 'Import selected sketches from screenplay storyboard shots into one production roll. First read the sources and all scene rolls with get_shots_by_scene and get_production_rolls_by_scene, then match by story beats and existing production content. Only select sources with an assetId. Specify productionShotId to fill a matching shot with no sketch while preserving its text and order, or omit it to append a shot in the supplied order. Existing sketches and canvas connections are protected. A sketch already imported in this roll will not be added again.',
+    'zh-CN': '将 Agent 选定的同场剧本分镜草图导入指定胶片。先用 get_shots_by_scene 和 get_production_rolls_by_scene 读取源分镜与同场胶片，按剧情和已有制片内容判断归属。仅选有 assetId 的镜头。用 productionShotId 给对应的无图镜头补图并保留其描述和顺序，或省略该 ID 以按传入顺序追加新镜头。同一卷中已导入的相同草图不会重复添加。目标已有图片或画布连线时不得直接覆盖：先向用户展示现有图片和新图并确认；用户同意后重试并传入返回的 confirmedImageRevision。若期间图片已变化，会再次要求确认。',
+    en: 'Import selected sketches from screenplay storyboard shots into one production roll. First read the sources and all scene rolls with get_shots_by_scene and get_production_rolls_by_scene, then match by story beats and existing production content. Only select sources with an assetId. Specify productionShotId to fill a matching shot with no sketch while preserving its text and order, or omit it to append a shot in the supplied order. An identical sketch already imported in this roll is skipped. Never overwrite an existing image or canvas connection directly: show the current and proposed images and ask the user to confirm; after approval, retry and pass the returned confirmedImageRevision for that sketch. If the image changed meanwhile, the tool asks again.',
   },
   update_production_shot: {
-    'zh-CN': '只修改制片胶片分镜（pshot_）的文本提示。shotId 必填，rollId 可选；省略 rollId 时按分镜自身归属定位，传入时校验其确属该卷。先用 get_production_rolls_by_scene 确认目标，再传入完整的新描述。保留分镜图、时长和卷内顺序；场次分镜 shot_ 不要用本工具。',
-    en: 'Edit only the text prompt of a production-roll shot (pshot_). shotId is required and rollId is optional; omit rollId to resolve the owning roll from the shot, or pass it to verify membership. Locate the shot with get_production_rolls_by_scene, then pass the full replacement description. The shot image, duration, and order are preserved. Never use this for a screenplay shot (shot_).',
+    'zh-CN': '修改制片胶片分镜（pshot_）的文本提示，或用 imageAssetId 指定已有图片资产作为分镜图。shotId 必填，rollId 可选；description 与 imageAssetId 至少传一个。省略 rollId 时按分镜自身归属定位，传入时校验其确属该卷。先用 get_production_rolls_by_scene 和 list_assets 确认目标。改文本时保留分镜图、时长和卷内顺序。替换已有图片或画布连线前必须先问用户；用户确认后重试，并在传入 imageAssetId 的同时传入返回的 confirmedImageRevision。场次分镜 shot_ 不要用本工具。',
+    en: 'Edit the text prompt of a production-roll shot (pshot_), or apply an existing image asset with imageAssetId. shotId is required and rollId is optional; pass description and/or imageAssetId. Omit rollId to resolve the owning roll from the shot, or pass it to verify membership. Confirm the shot with get_production_rolls_by_scene and the asset with list_assets. A text edit preserves its image, duration, and order. Before replacing an existing image or canvas connection, ask the user; after approval, retry with imageAssetId and the returned confirmedImageRevision. Never use this for a screenplay shot (shot_).',
   },
   delete_production_shot: {
     'zh-CN': '按 rollId 和 shotId 删除一个制片分镜，同卷镜头自动重排。用于清理确认无内容的空占位，或删除用户指定的镜头。先用 get_production_rolls_by_scene 确认目标。',
@@ -148,7 +148,8 @@ const SCRIPT_OUTLINE_TOOL_NAMES = [
 ] as const
 export type ScriptOutlineToolName = typeof SCRIPT_OUTLINE_TOOL_NAMES[number]
 export type ScriptDocumentToolName = Exclude<ScriptToolName, ScriptOutlineToolName>
-export type ScriptCommandName = ScriptDocumentToolName | 'attach_production_stage' | 'check_production_stage' | 'append_production_stage_export'
+export type ScriptCommandName = ScriptDocumentToolName | 'attach_production_stage' | 'check_production_stage'
+  | 'append_production_stage_export' | 'prepare_production_shot_image'
 export type ScriptToolExecutor = (
   name: ScriptCommandName | ScriptOutlineToolName | InteractiveToolName,
   input: unknown,
@@ -474,6 +475,10 @@ export function scriptTools(execute: ScriptToolExecutor, locale: AgentLocale, au
         sketches: z.array(z.object({
           sourceShotId: z.string().min(1),
           productionShotId: z.string().min(1).optional(),
+          confirmedImageRevision: z.string().min(1).optional().describe(pick({
+            'zh-CN': '仅在实际替换已有图片时使用：用户确认后，传入上一次回执 replacement.imageRevision',
+            en: 'Only when replacing an existing image: after the user confirms, pass replacement.imageRevision from the previous result.',
+          }, locale)),
         }).strict()).min(1).max(MAX_PRODUCTION_SHOTS_PER_ROLL),
       }).strict(),
     }),
@@ -490,7 +495,15 @@ export function scriptTools(execute: ScriptToolExecutor, locale: AgentLocale, au
           'zh-CN': '制片分镜 ID，以 pshot_ 开头',
           en: 'Production shot ID, starting with pshot_.',
         }, locale)),
-        description: z.string().min(1).describe(pick(PRODUCTION_SHOT_DESCRIPTION, locale)),
+        description: z.string().min(1).optional().describe(pick(PRODUCTION_SHOT_DESCRIPTION, locale)),
+        imageAssetId: z.string().min(1).optional().describe(pick({
+          'zh-CN': '可选。已有图片资产 ID；替换已有图片时必须先取得用户确认',
+          en: 'Optional existing image asset ID. Replacing an existing image requires user confirmation first.',
+        }, locale)),
+        confirmedImageRevision: z.string().min(1).optional().describe(pick({
+          'zh-CN': '替换已有图片时，用户确认后传入上一次回执 replacements[].imageRevision',
+          en: 'When replacing an existing image, pass replacements[].imageRevision from the previous result after user approval.',
+        }, locale)),
       }),
     }),
 

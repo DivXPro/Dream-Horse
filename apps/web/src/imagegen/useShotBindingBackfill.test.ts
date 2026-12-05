@@ -1,6 +1,6 @@
 import { act, cleanup, renderHook, waitFor } from '@testing-library/react'
 import { afterEach, describe, expect, test, vi } from 'vitest'
-import { createDramaSession, seedFeatureFilm } from '@dreamloom/script-core'
+import { createDramaSession, productionShotImageState, seedFeatureFilm } from '@dreamloom/script-core'
 import type { ProductionImageNode, ProductionRoll, ProductionShot, ProductionShotId, Shot, ShotId, DramaSession } from '@dreamloom/script-core'
 import type { ImageGenJobDto } from './api.js'
 import { useShotBindingBackfill } from './useShotBindingBackfill.js'
@@ -196,6 +196,39 @@ describe('useShotBindingBackfill', () => {
     await waitFor(() =>
       expect(session.getProductionShot(productionShot.id)?.imageAssetId).toBe('asset_new'),
     )
+  })
+
+  test.each([false, true])('制片分镜生图回填检查原图版本（画布图已改变：%s）', async (changed) => {
+    const { session, shot } = makeSession()
+    const roll = rollWithImage('roll_1', { imageAssetId: 'asset_canvas' })
+    const node = roll.imageNodes![0]!
+    session.upsertProductionRoll(roll)
+    const productionShot: ProductionShot = {
+      id: 'pshot_1' as ProductionShotId,
+      episodeId: shot.episodeId,
+      sceneId: shot.sceneId,
+      rollId: roll.id,
+      order: 0,
+      text: '便利店门口对峙',
+      sketchSource: { kind: 'canvas', nodeId: node.id },
+      createdAt: 1,
+    }
+    session.upsertProductionShot(productionShot)
+    const expectedImageRevision = productionShotImageState(session, productionShot).revision
+    if (changed) {
+      session.upsertProductionRoll({ ...roll, imageNodes: [{ ...node, imageAssetId: 'asset_newer_canvas' }] })
+    }
+    const request: ImageGenJobDto['request'] = {
+      ...shotRequest(productionShot.id),
+      targetAssetType: 'production_shot',
+      binding: { entity: 'productionShot', entityId: productionShot.id, sceneId: shot.sceneId, expectedImageRevision },
+    }
+    await renderBackfill(session, mockJobList([jobWith({ request })]))
+    expect(session.getProductionShot(productionShot.id)).toEqual(changed ? productionShot : {
+      ...productionShot, imageAssetId: 'asset_1', sketchSource: { kind: 'production' },
+    })
+    expect(session.getProductionRoll(roll.id)?.imageNodes?.[0]?.imageAssetId)
+      .toBe(changed ? 'asset_newer_canvas' : 'asset_canvas')
   })
 
   test('productionShot 回填幂等,且不碰同 id 的剧本分镜', async () => {

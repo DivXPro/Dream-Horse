@@ -15,6 +15,7 @@ import { clearRecoverableModelInterruption, getRecoverableModelInterruption, isR
 import type { AgentModelInterruptionCode } from './agent/model-interruption.js'
 import type { AgentLlmEnvConfig, AgentLlmProvider, AgentModelSelection } from './agent/llm/types.js'
 import { buildAgentSystemPrompt, buildContentLanguageDirective, contextSectionHeader } from './agent/prompt.js'
+import { offeredProductionShotImageRevisions } from './agent/production-shot-image.js'
 import { injectAgentReferences, isAutoStoryboardRequest } from './agent/references.js'
 import { loadAgentSkillDocument } from './agent/skills.js'
 import { ScriptCommandError } from './agent/script-commands.js'
@@ -161,6 +162,7 @@ export function createAgentRuntime(options: AgentRuntimeOptions) {
       importAttachmentReads?: ReturnType<typeof createScriptTaskTurn>['importAttachmentReads']
       cameraStudioEditorOnly?: boolean
       readAssetImages?: boolean
+      offeredImageRevisions?: ReadonlySet<string>
     },
     agentMessageId: string,
     instruction?: string,
@@ -176,6 +178,7 @@ export function createAgentRuntime(options: AgentRuntimeOptions) {
       locale,
       agentMessageId,
       ...(instruction ? { instruction } : {}),
+      ...(input.offeredImageRevisions ? { offeredImageRevisions: input.offeredImageRevisions } : {}),
       onHistoryError: input.onHistoryError ?? ((error) => console.error('[agent] script history commit failed:', error)),
     })
     return buildAgentTools({
@@ -327,6 +330,7 @@ export function createAgentRuntime(options: AgentRuntimeOptions) {
       const tools = {
         ...await createTools({
           ...input,
+          offeredImageRevisions: offeredProductionShotImageRevisions(previousResponse),
           importAttachmentReads: scriptTask.importAttachmentReads,
           ...(autoStoryboard && { storyboardReview: { provider, modelId, signal } }),
           ...(assetImage && { readAssetImages: true }),

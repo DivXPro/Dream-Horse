@@ -1,6 +1,6 @@
 import { setTimeout as delay } from 'node:timers/promises'
 import { parseTodoListSnapshot, restoreDrama, TODO_LIST_TOOL } from '@dreamloom/script-core'
-import type { ShotId } from '@dreamloom/script-core'
+import type { ProductionShotId, ShotId } from '@dreamloom/script-core'
 import { isStaticToolUIPart } from 'ai'
 import type { UIMessage } from 'ai'
 import { pick } from '../i18n/localized.js'
@@ -54,7 +54,12 @@ export function createImageReviewTurn(api: AgentApi, dramaId: string, locale: Ag
   async function currentAsset({ tool, targetId, slot }: ImageJob): Promise<string | null | undefined> {
     switch (tool) {
       case 'tool-generate_storyboard_image': {
-        const shot = (await restoreDrama(api.scriptStore, dramaId)).getShot(targetId as ShotId)
+        const session = await restoreDrama(api.scriptStore, dramaId)
+        if (targetId.startsWith('pshot_')) {
+          const productionShot = session.getProductionShot(targetId as ProductionShotId)
+          return productionShot ? productionShot.imageAssetId : null
+        }
+        const shot = session.getShot(targetId as ShotId)
         return shot ? shot.assetId : null
       }
       case 'tool-generate_character_image': {

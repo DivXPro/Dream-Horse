@@ -362,6 +362,10 @@ export function describeToolChange(part: ToolPart): ChangeView {
   const details: LocalizedText[] = []
   let target: LocalizedText | undefined
 
+  if (output?.['status'] === 'confirmation_required') {
+    return { actionKey: 'agent.change.imageReplacementPending', details, failed }
+  }
+
   if (output) {
     const entity = output['character'] ?? output['set'] ?? output['prop'] ?? output['worldbuildingSetting']
     if (entity && typeof entity === 'object') {

@@ -28,7 +28,7 @@ type ResourceImageBinding = (
 export type EntityImageBinding =
   | ResourceImageBinding
   | { entity: 'shot'; entityId: string; sceneId: string; expectedAssetId?: string }
-  | { entity: 'productionShot'; entityId: string; sceneId: string }
+  | { entity: 'productionShot'; entityId: string; sceneId: string; expectedImageRevision?: string }
   | {
       entity: 'productionImage'
       entityId: string
@@ -98,7 +98,16 @@ export function parseEntityImageBinding(value: unknown): EntityImageBinding | un
     if (typeof sceneId !== 'string' || sceneId.length < 1 || sceneId.length > 100) {
       throw new ImageGenError('INVALID_REQUEST', 'binding.sceneId must be a string of 1..100 chars')
     }
-    return { entity: 'productionShot', entityId, sceneId }
+    const expectedImageRevision = b['expectedImageRevision']
+    if (expectedImageRevision !== undefined && (
+      typeof expectedImageRevision !== 'string' || expectedImageRevision.length < 1 || expectedImageRevision.length > 500
+    )) {
+      throw new ImageGenError('INVALID_REQUEST', 'binding.expectedImageRevision must be a string of 1..500 chars')
+    }
+    return {
+      entity: 'productionShot', entityId, sceneId,
+      ...(expectedImageRevision === undefined ? {} : { expectedImageRevision }),
+    }
   }
   if (b['entity'] === 'productionImage') {
     const rollId = b['rollId']
