@@ -1,4 +1,4 @@
-import { useEffect } from 'react'
+import { useEffect, useLayoutEffect, useRef } from 'react'
 import { useEditor, EditorContent } from '@tiptap/react'
 import { Extension, Node as TiptapNode } from '@tiptap/core'
 import type { JSONContent } from '@tiptap/core'
@@ -252,6 +252,9 @@ export function ShotDescriptionEditor({
   onCommit,
 }: ShotDescriptionEditorProps) {
   const { t } = useTranslation()
+  const content = buildContent(description, mentions)
+  const contentKey = JSON.stringify(content)
+  const previousContentKey = useRef(contentKey)
   const editor = useEditor({
     extensions: [
       PlainDocument,
@@ -269,7 +272,7 @@ export function ShotDescriptionEditor({
         showOnlyWhenEditable: false,
       }),
     ],
-    content: buildContent(description, mentions),
+    content,
     editorProps: {
       attributes: {
         class: 'shot-description-editor',
@@ -299,12 +302,30 @@ export function ShotDescriptionEditor({
         return true
       },
     },
-    onBlur: () => {
-      if (!editor) return
+    onBlur: ({ editor }) => {
+      if (previousContentKey.current !== contentKey) return
       const { text, mentions: next } = extractContent(editor.getJSON())
+      if (JSON.stringify(buildContent(text, next)) === contentKey) return
       onCommit(text, next)
     },
   })
+
+  useLayoutEffect(() => {
+    if (!editor || previousContentKey.current === contentKey) return
+    let cancelled = false
+    queueMicrotask(() => {
+      if (cancelled || editor.isDestroyed) return
+      const current = extractContent(editor.getJSON())
+      if (JSON.stringify(buildContent(current.text, current.mentions)) !== contentKey) {
+        editor.chain()
+          .setMeta('addToHistory', false)
+          .setContent(content, { emitUpdate: false })
+          .run()
+      }
+      previousContentKey.current = contentKey
+    })
+    return () => { cancelled = true }
+  }, [editor, content, contentKey])
 
   // CharacterMention/Suggestion resolve names and picker items through the
   // dictionary on this well-known extension-storage key.
