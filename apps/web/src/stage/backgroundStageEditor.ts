@@ -14,13 +14,14 @@ export async function installBackgroundStageEditor(ipc: CameraIpc) {
   const { projectId, dramaId, initialState, name } = await ipc.loadBackgroundScene()
   const sceneId = projectId.slice('stage:'.length)
   const libraryBaseUrl = appConfig.apiBase.replace(/\/api\/?$/, '')
+  const library = createHttpLibrarySource({ dramaId, baseUrl: libraryBaseUrl })
   const container = document.getElementById('root')!
   container.style.height = '100vh'
   const mounted = mountStageStudio(container, {
     project: projectId,
     state: { initialState, throttleMs: 0, onStateChange: (state) => ipc.saveScene({ projectId, state }) },
     sync: false,
-    storage: createHttpLibrarySource({ dramaId, baseUrl: libraryBaseUrl }),
+    storage: library,
     assets: { baseUrl: CAMERA_CATALOG_URL },
     scene: { includeDemoModel: false },
   })
@@ -49,8 +50,8 @@ export async function installBackgroundStageEditor(ipc: CameraIpc) {
         if (request.command.type === 'updateCamera') {
           await waitForMountedStageObject(api, request.command.objectId, signal)
         }
-        const result = await runCameraAgentCommand(editor, { dramaId, sceneId, name }, request, ipc.saveAgentExport, signal, view)
-        if (result.type === 'editStage' || result.type === 'createCamera' || result.type === 'updateCamera') {
+        const result = await runCameraAgentCommand(editor, { dramaId, sceneId, name }, request, ipc.saveAgentExport, signal, view, library)
+        if ('revision' in result && result.type !== 'inspect') {
           await editor.flushState()
         }
         return result

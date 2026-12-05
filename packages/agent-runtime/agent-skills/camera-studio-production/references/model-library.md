@@ -17,4 +17,8 @@ Agent 调用 `list_camera_studio_resources` 时，使用 `kind: "model"`，按�
 
 风格化低模可参考 300–3,000 个三角面，中等细节可参考 3,000–30,000 个。用少量颜色和清晰轮廓区分部件，刻面使用平面着色，连续曲面使用平滑着色。
 
-高精度雕刻、PBR 贴图、UV、蒙皮或形变目标在建模工具里制作后优先导出 GLB。`assets.saveModel` 和 `build-model.mjs` 属于上游 Theatre 的 HTTP 工具链。DreamLoom 通过模型选择器接收自制资产。
+高精度雕刻、PBR 贴图、UV、蒙皮或形变目标在建模工具里制作后优先导出 GLB。`assets.saveModel` 和 `build-model.mjs` 属于上游 Theatre 的 HTTP 工具链。DreamLoom 通过模型选择器接收外部自制资产。
+
+## 用 Forma 制作原创静态模型
+
+桌面端遇到原创静态模型需求时，调用 `load_agent_skill({ skillId: "forma" })`。该 Skill 提供脚本语法、入库与摆放参数、失败诊断和场景验收流程。再次摆放同一模型时，用已有 `assetId` 调用 `edit_camera_studio_stage` 的 `placeModel`。

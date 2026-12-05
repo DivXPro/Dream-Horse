@@ -1,6 +1,7 @@
 import type { Tool } from 'ai'
 import { expect, test, vi } from 'vitest'
 import { buildAgentTools, createAgentApi } from '../src/index.js'
+import { cameraStudioDirective } from '../src/agent/tools/camera-studio.js'
 
 const execution = {
   agentApi: createAgentApi('drama-1', async () => { throw new Error('Unexpected API request') }),
@@ -33,9 +34,18 @@ test('Camera Studio tools are assembled only when a desktop capability is suppli
     'add_camera_studio_camera',
     'update_camera_studio_camera',
     'activate_camera_studio_camera',
+    'create_camera_studio_forma_model',
     'export_camera_studio_still',
     'export_camera_studio_video',
   ])
+})
+
+test('Camera Studio chat replies stay in plain language unless details are requested', () => {
+  const zh = cameraStudioDirective('zh-CN', true)
+  expect(zh).toContain('用自然语言简述完成了什么')
+  expect(zh).toContain('仅在用户明确要求这些细节时提供')
+  const en = cameraStudioDirective('en', false)
+  expect(en).toContain('only when the user explicitly asks for those details')
 })
 
 test('stage edits send one revision-guarded operation through the desktop capability', async () => {

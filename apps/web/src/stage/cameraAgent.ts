@@ -1,4 +1,4 @@
-import type { CameraStudioApi, CameraStudioDesktop } from '@dreamerbird/camera-studio'
+import type { CameraStudioApi, CameraStudioDesktop, WritableLibrarySource } from '@dreamerbird/camera-studio'
 import { PerspectiveCamera, Vector3 } from 'three'
 import { CameraAgentError, type CameraAgentResult } from '@dreamloom/script-core'
 import type { CameraPreviewView } from '@dreamloom/script-core/camera-agent'
@@ -31,7 +31,8 @@ export function sequenceCameraAgentCommands(execute: CommandHandler): CommandHan
     })
     const { type } = request.command
     // A second edit waits for the first to finish. Exports can wait in a native dialog.
-    if (type === 'inspect' || type === 'previewFrames' || type === 'editStage' || type === 'createCamera' || type === 'updateCamera' || type === 'activateCamera') {
+    if (type === 'inspect' || type === 'previewFrames' || type === 'editStage' || type === 'createFormaModel' ||
+        type === 'createCamera' || type === 'updateCamera' || type === 'activateCamera') {
       mutations = pending.then(() => {}, () => {})
     }
     return pending
@@ -79,6 +80,7 @@ export async function runCameraAgentCommand(
   saveExport: CameraIpc['saveAgentExport'],
   signal: AbortSignal,
   view: CameraAgentView,
+  library?: WritableLibrarySource,
 ): Promise<CameraAgentResult> {
   const { command } = request
   const { sceneId } = scene
@@ -148,6 +150,11 @@ export async function runCameraAgentCommand(
     }
     case 'editStage':
       return editCameraStage(api, command, signal, (position) => { view.timeSeconds = position })
+    case 'createFormaModel': {
+      if (!library) throw new CameraAgentError('EDITOR_UNAVAILABLE')
+      const { createCameraFormaModel } = await import('./cameraFormaModel.js')
+      return createCameraFormaModel(api, library, command, signal)
+    }
     case 'createCamera': {
       const transform = command.transform ?? (() => {
         const { position, target } = view.previewView ?? defaultPreviewView

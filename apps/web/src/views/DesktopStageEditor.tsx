@@ -72,6 +72,7 @@ export function DesktopStageEditor({ sceneId, dramaId, libraryBaseUrl, ipc, retu
     let closeInFlight: Promise<void> | undefined
     let stopGuard = () => {}
     let saveQueue = Promise.resolve()
+    const library = createHttpLibrarySource({ baseUrl: libraryBaseUrl, dramaId })
     const renderer = createIsolatedStageRenderer({ projectId, dramaId, libraryBaseUrl })
     const takeover = createCameraAgentTakeover(
       async (locked) => {
@@ -148,7 +149,7 @@ export function DesktopStageEditor({ sceneId, dramaId, libraryBaseUrl, ipc, retu
             projectId, kind: output.kind, fileName: output.fileName, mimeType: output.mimeType, data,
           })),
         assets: { baseUrl: CAMERA_CATALOG_URL },
-        storage: createHttpLibrarySource({ baseUrl: libraryBaseUrl, dramaId }),
+        storage: library,
         scene: { includeDemoModel: false },
         ui: {
           hideLeftStrip: true,
@@ -255,8 +256,8 @@ export function DesktopStageEditor({ sceneId, dramaId, libraryBaseUrl, ipc, retu
       const sceneEditor = editor
       const name = sceneName
       return takeover.run(request.turnId, signal, async (view) => {
-        const result = await runCameraAgentCommand(sceneEditor, { dramaId, sceneId, name }, request, ipc.saveAgentExport, signal, view)
-        if (result.type === 'editStage' || result.type === 'createCamera' || result.type === 'updateCamera') await sceneEditor.flushState()
+        const result = await runCameraAgentCommand(sceneEditor, { dramaId, sceneId, name }, request, ipc.saveAgentExport, signal, view, library)
+        if ('revision' in result && result.type !== 'inspect') await sceneEditor.flushState()
         return result
       }, request.view)
     })

@@ -82,6 +82,11 @@ export const cameraAgentInputs = {
     rig: resourceId.optional(), offset: z.number().int().nonnegative().safe().optional(),
   }).strict(),
   editStage: z.object({ sceneId, expectedRevision: revision, operation: stageOperation }).strict(),
+  createFormaModel: z.object({
+    sceneId, expectedRevision: revision, position: vector,
+    name: stageName.trim().min(1).regex(/^[^\u0000-\u001f\u007f]+$/),
+    script: z.string().trim().min(1).max(32_768),
+  }).strict(),
   openProductionStage: cameraProductionDestinationSchema.extend({ name: stageName }),
   createCamera: z.object({
     sceneId,
@@ -110,6 +115,7 @@ const command = z.discriminatedUnion('type', [
   cameraAgentInputs.inspect.extend({ type: z.literal('inspect') }),
   cameraAgentInputs.listResources.extend({ type: z.literal('listResources') }),
   cameraAgentInputs.editStage.extend({ type: z.literal('editStage') }),
+  cameraAgentInputs.createFormaModel.extend({ type: z.literal('createFormaModel') }),
   cameraAgentInputs.openProductionStage.extend({ type: z.literal('openProductionStage') }),
   cameraAgentInputs.createCamera.extend({ type: z.literal('createCamera') }),
   cameraAgentInputs.updateCamera.extend({ type: z.literal('updateCamera') }),
@@ -163,6 +169,11 @@ const result = z.union([
       placeModel.extend({ objectId: modelId }), placePrimitive.extend({ objectId: modelId }),
       transformModel, createPath.extend({ pathId }), bindPath, setPathKeyframe, applyAnimation, extendTimeline, seekTimeline,
     ]),
+  }).strict(),
+  z.object({ type: z.literal('createFormaModel'), sceneId, assetId: resourceId, objectId: modelId, revision }).strict(),
+  z.object({
+    type: z.literal('createFormaModel'), sceneId,
+    error: z.object({ code: z.literal('FORMA_MODEL_FAILED'), message: z.string().min(1).max(600) }).strict(),
   }).strict(),
   z.object({
     type: z.enum(['createCamera', 'updateCamera']), sceneId, objectId: cameraId, revision,

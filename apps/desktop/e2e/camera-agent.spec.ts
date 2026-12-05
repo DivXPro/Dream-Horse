@@ -484,6 +484,115 @@ test('Agent keeps editing and sees the walk after the visible 3D scene closes', 
   }
 })
 
+test('Agent builds a multi-part Forma model in memory and places it in Camera Studio', async () => {
+  const workDir = await mkdtemp(join(tmpdir(), 'dreamloom-forma-e2e-'))
+  const built = 'The custom counter is on the stage.'
+  const name = 'Custom Counter'
+  const at = { x: 2, y: 0, z: -1 }
+  const script = 'body = box(1.8,0.7,0.9) | align(z,min,0)\ntop = box(2,0.8,0.08) | align(z,min,0) | move(0,0,0.9)'
+  let app: ElectronApplication | undefined
+  let assetId = ''
+  let objectId = ''
+  let reusedObjectId = ''
+  let input: { sceneId: string; expectedRevision: number; name: string; position: typeof at }
+  const model = await startModelServer((last) => {
+    if (!last) return toolCall('inspect', 'inspect_camera_studio', {})
+    const result = parseCameraAgentResult(JSON.parse(last.content))
+    if (result.type === 'inspect' && last.tool_call_id === 'inspect') {
+      input = { sceneId: result.sceneId, expectedRevision: result.revision, name, position: at }
+      return toolCall('invalid', 'create_camera_studio_forma_model', { ...input, script: 'body = unknown_op()' })
+    }
+    if (result.type === 'createFormaModel' && 'error' in result) {
+      expect(last.tool_call_id).toBe('invalid')
+      expect(result.error).toMatchObject({ code: 'FORMA_MODEL_FAILED', message: expect.stringContaining('unknown_op') })
+      return toolCall('build', 'create_camera_studio_forma_model', { ...input, script })
+    }
+    if (result.type === 'createFormaModel' && last.tool_call_id === 'build') {
+      expect(result.revision).toBeGreaterThan(input.expectedRevision)
+      assetId = result.assetId
+      objectId = result.objectId
+      return toolCall('reuse', 'create_camera_studio_forma_model', {
+        ...input, expectedRevision: result.revision, position: { ...at, x: 5 }, script,
+      })
+    }
+    if (result.type === 'createFormaModel' && last.tool_call_id === 'reuse') {
+      expect(result.assetId).toBe(assetId)
+      expect(result.objectId).not.toBe(objectId)
+      reusedObjectId = result.objectId
+      return toolCall('verify', 'inspect_camera_studio', { sceneId: result.sceneId })
+    }
+    if (result.type === 'inspect' && last.tool_call_id === 'verify') {
+      expect(result.objects).toContainEqual(expect.objectContaining({ objectId, position: at, kind: 'model', mounted: true }))
+      expect(result.objects).toContainEqual(expect.objectContaining({ objectId: reusedObjectId, position: { ...at, x: 5 }, mounted: true }))
+      return { content: built }
+    }
+    throw new Error(`Unexpected Forma tool reply for ${last.tool_call_id}`)
+  })
+
+  try {
+    app = await launchCameraApp(workDir, model.baseUrl)
+    await app.evaluate(({ dialog }) => {
+      dialog.showSaveDialog = async () => { throw new Error('Forma must not open a save dialog') }
+    })
+    const page = await app.firstWindow()
+    await page.waitForURL(/^http:\/\/127\.0\.0\.1:\d+\//)
+    const { dramaId, sceneId } = await page.evaluate(async () => {
+      async function create(url: string, name: string) {
+        const response = await fetch(url, {
+          method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ name }),
+        })
+        if (!response.ok) throw new Error(await response.text())
+        return response.json()
+      }
+      const drama = await create('/api/dramas', 'Forma drama')
+      const { scene } = await create(`/api/dramas/${drama.id}/scenes3d`, 'Forma stage')
+      localStorage.setItem('dreamloom-language', 'en')
+      return { dramaId: drama.id as string, sceneId: scene.id as string }
+    })
+    await page.reload()
+    await page.evaluate((id) => { location.hash = `#/stage/${id}` }, sceneId)
+    const stage = page.getByTestId('stage-editor')
+    await expect(stage.getByRole('button', { name: 'Add camera', exact: true })).toBeEnabled({ timeout: 25_000 })
+    await page.getByRole('button', { name: 'DreamHorse', exact: true }).click()
+    const panel = page.getByTestId('pi-panel')
+    await panel.getByRole('textbox').fill('Create a custom counter and place it on this stage.')
+    await panel.getByRole('button', { name: 'Send', exact: true }).click()
+    await expect(panel.getByText(built)).toBeVisible({ timeout: 45_000 })
+    expect(model.tools.has('create_camera_studio_forma_model')).toBe(true)
+    expect(model.failures).toEqual([])
+
+    const persisted = await page.evaluate(async ({ dramaId, assetId, sceneId, objectId }) => {
+      const base = `/api/dramas/${dramaId}`
+      const library = `${base}/stage-library`
+      const { entries } = await fetch(`${library}/entries?kind=model`).then((response) => response.json())
+      const entry = entries.find(({ id }: { id: string }) => id === assetId)
+      const blob = await fetch(`${library}/blobs/${entry.blobId}`)
+      const { scene } = await fetch(`${base}/scenes3d/${sceneId}`).then((response) => response.json())
+      return {
+        entry, count: entries.length,
+        mimeType: blob.headers.get('content-type'),
+        bytes: Array.from(new Uint8Array(await blob.arrayBuffer())),
+        saved: JSON.stringify(scene.state).includes(objectId.slice('model:'.length)),
+      }
+    }, { dramaId, assetId, sceneId, objectId })
+    expect(persisted).toMatchObject({ entry: { id: assetId, name, kind: 'model' }, count: 1, mimeType: 'model/gltf-binary', saved: true })
+    const glb = Buffer.from(persisted.bytes)
+    expect(glb.subarray(0, 4).toString()).toBe('glTF')
+    const data = JSON.parse(glb.subarray(20, 20 + glb.readUInt32LE(12)).toString())
+    expect(data.nodes).toEqual([
+      expect.objectContaining({ name: 'body' }),
+      expect.objectContaining({ name: 'top', translation: [expect.closeTo(0), expect.closeTo(0.9), expect.closeTo(0)] }),
+    ])
+  } catch (error) {
+    if (model.failures.length) console.error('Scripted model errors', model.failures)
+    throw error
+  } finally {
+    await app?.close()
+    await model.close()
+    await rm(workDir, { recursive: true, force: true })
+  }
+})
+
 test('Agent links the farmyard, opens it and returns both exports to the selected roll', async ({}, testInfo) => {
   const workDir = await mkdtemp(join(tmpdir(), 'dreamloom-farmyard-e2e-'))
   const episodeId = 'episode_001'

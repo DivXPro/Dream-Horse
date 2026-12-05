@@ -344,6 +344,9 @@ importers:
       d3-force:
         specifier: ^3.0.0
         version: 3.0.0
+      forma-3d:
+        specifier: 0.4.5
+        version: 0.4.5
       i18next:
         specifier: ^27.1.1
         version: 27.1.1(typescript@5.9.3)
@@ -3999,6 +4002,11 @@ packages:
   form-data@4.0.6:
     resolution: {integrity: sha512-vKatAh4SlVfgbv+YtmhiRjhEMJsYpsG1Y2rMQtR+SVSbytsSD1YGzDIcrAJmdFec88u/+VoGmxnl+80gL1tRCQ==}
     engines: {node: '>= 6'}
+
+  forma-3d@0.4.5:
+    resolution: {integrity: sha512-K4qMpTNS9VO/uPjDF1jLlk/D22ru4sFW1v0Jpt5Zx3dLZ8TxLXSEtuqwOz7OWpZ67fKGBkjBdXXNDKC2BlyjIw==}
+    engines: {node: '>=18.0.0'}
+    hasBin: true
 
   forwarded@0.2.0:
     resolution: {integrity: sha512-buRG0fpBtRHSTCOASe6hD258tEubFoRLb4ZNA6NxMVHNw2gOcwHo9wyablzMzOA5z9xA9L1KNjk/Nt6MT9aYow==}
@@ -9860,6 +9868,8 @@ snapshots:
       es-set-tostringtag: 2.1.0
       hasown: 2.0.4
       mime-types: 2.1.35
+
+  forma-3d@0.4.5: {}
 
   forwarded@0.2.0: {}
 

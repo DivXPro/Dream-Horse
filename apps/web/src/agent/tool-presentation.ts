@@ -233,6 +233,7 @@ const TOOL_LABEL_KEYS: Record<string, string> = {
   inspect_camera_studio: 'agent.tool.cameraStudioInspect',
   list_camera_studio_resources: 'agent.tool.cameraStudioListResources',
   edit_camera_studio_stage: 'agent.tool.cameraStudioEditStage',
+  create_camera_studio_forma_model: 'agent.tool.cameraStudioEditStage',
   preview_camera_studio_frames: 'agent.tool.cameraStudioPreviewFrames',
   add_camera_studio_camera: 'agent.tool.cameraStudioAdd',
   update_camera_studio_camera: 'agent.tool.cameraStudioUpdate',

@@ -28,6 +28,10 @@ const DESCRIPTIONS = {
     'zh-CN': '编辑当前摄影棚，每次执行一项操作。sceneId 和 expectedRevision 从查看结果或上次修改回执取得。可摆放模型或基础几何体，修改模型变换，创建预设路径，将角色绑定到路径，设置路径进度关键帧，应用库动作，延长时间轴或定位播放头。路径进度为 0–100，时间单位为秒，旋转为 XYZ 欧拉角（弧度）。',
     en: 'Make one edit to the active Camera Studio stage. Use the sceneId and expectedRevision from inspection or the last edit. Place a model or primitive, transform a model, create a preset path, bind a character to a path, keyframe path progress, apply a library animation, extend the timeline, or seek the playhead. Progress is 0–100, time is in seconds, and rotation is XYZ Euler angles in radians.',
   },
+  createFormaModel: {
+    'zh-CN': '在桌面摄影棚中用 Forma-Pipe 脚本制作原创静态模型。将脚本中的全部部件导入为一个剧目模型，并摆放在 position 指定的世界坐标。用当前场景 ID 和版本，返回资产 ID、对象 ID 和新版本。编写脚本前用 load_agent_skill 加载 forma 技能，查看语法、坐标和工作流程。',
+    en: 'Create an original static model from a Forma-Pipe script in desktop Camera Studio. Import all parts as one drama asset and place it at the specified world position. Use the active scene ID and its current revision. Returns asset ID, object ID, and new revision. Use load_agent_skill to read the forma skill for syntax, coordinates, and workflow before writing a script.',
+  },
   createCamera: {
     'zh-CN': '在已打开的摄影棚场景中新增正式机位。sceneId 使用 inspect_camera_studio 返回的 3D 场景 ID。传入完整的位置和 XYZ 欧拉角（弧度），或省略以使用 Agent 临时视角。',
     en: 'Add a scene camera to the open Camera Studio scene. Use the 3D scene ID from inspect_camera_studio. Supply a complete position and XYZ Euler rotation in radians, or omit both to use the private Agent viewpoint.',
@@ -102,6 +106,11 @@ const STUDIO_DIRECTIVE = {
   en: 'Load the camera-studio-production skill for Camera Studio work. In the desktop app, the active 3D scene remains available for background edits and previews after leaving its editor. Inspect the active scene and selection first, then edit using its sceneId, object IDs and revision. Make dependent edits sequentially and use the revision from the last receipt. Export only when requested and report the result and destination from the receipt.',
 } satisfies LocalizedText
 
+const STUDIO_REPLY = {
+  'zh-CN': '聊天回执用自然语言简述完成了什么，以及与请求有关的场景、摆放位置或保存去向。需要继续处理的异常也要说明。资产和对象 ID、精确坐标、修订号及 mounted 等工具字段仅在用户明确要求这些细节时提供。',
+  en: 'Summarize the outcome in plain language, with the scene, placement, or save destination when relevant. Mention any issue that needs follow-up. Include asset or object IDs, exact coordinates, revisions, or raw fields such as mounted only when the user explicitly asks for those details.',
+} satisfies LocalizedText
+
 export function cameraStudioErrorResult(error: unknown, locale: AgentLocale) {
   const code = error instanceof CameraAgentError ? error.code : 'COMMAND_FAILED'
   return { error: { code, message: pick(ERRORS[code], locale) } }
@@ -119,7 +128,7 @@ export function cameraStudioDirective(locale: AgentLocale, previewAvailable: boo
     'zh-CN': '当前模型没有可用的预览图片格式。需要直接看渲染画面时，说明需要使用支持图片预览的模型。',
     en: 'The current model has no supported preview image format. Explain that direct visual review requires a model that accepts preview images when relevant.',
   }
-  return `${pick(studio, locale)}\n${pick(visualReview, locale)}`
+  return `${pick(studio, locale)}\n${pick(visualReview, locale)}\n${pick(STUDIO_REPLY, locale)}`
 }
 
 export function cameraStudioTools(
@@ -209,6 +218,7 @@ export function cameraStudioTools(
     update_camera_studio_camera: cameraTool('updateCamera', cameraAgentInputs.updateCamera),
     activate_camera_studio_camera: cameraTool('activateCamera', cameraAgentInputs.activateCamera),
     ...(!options.editorOnly && {
+      create_camera_studio_forma_model: cameraTool('createFormaModel', cameraAgentInputs.createFormaModel),
       export_camera_studio_still: cameraTool('exportStill', cameraAgentInputs.exportStill),
       export_camera_studio_video: cameraTool('exportVideo', cameraAgentInputs.exportVideo),
     }),
