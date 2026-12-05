@@ -53,8 +53,12 @@ test('renders mixed character/prop mentions and round-trips zero-width offsets a
     expect(editor.querySelector('p')!.textContent).toContain('﻿')
   })
   editor.focus()
+  placeCaret(editor.querySelector('br')!.nextSibling!, 1)
+  fireEvent.keyDown(editor, { key: 'Enter', shiftKey: true })
   fireEvent.blur(editor)
-  expect(onCommit).toHaveBeenCalledWith('开场\n拿出', mentions)
+  expect(onCommit).toHaveBeenCalledWith('开场\n拿\n出', [
+    mentions[0], { ...mentions[1], index: 6 },
+  ])
 })
 
 test('shows the placeholder when description is empty', () => {
@@ -158,8 +162,10 @@ test('a multi-line description renders with a br and round-trips on blur', () =>
   expect(screen.getByText('第二行', { exact: false })).toBeInTheDocument()
 
   editor.focus()
+  placeCaret(editor.querySelector('br')!.nextSibling!, 1)
+  fireEvent.keyDown(editor, { key: 'Enter', shiftKey: true })
   fireEvent.blur(editor)
-  expect(onCommit).toHaveBeenCalledWith('第一行\n第二行', [])
+  expect(onCommit).toHaveBeenCalledWith('第一行\n第\n二行', [])
 })
 
 test('Shift+Enter inserts a line break at the caret', () => {
@@ -188,7 +194,7 @@ test('Shift+Enter inserts a line break at the caret', () => {
   expect(onCommit).toHaveBeenLastCalledWith('A\nB', [])
 })
 
-test('plain Enter blurs the editor and commits the unmodified text', () => {
+test('plain Enter blurs the editor without rewriting unmodified text', () => {
   const onCommit = vi.fn()
   render(
     <ShotDescriptionEditor description="AB" mentions={[]} dictionary={dictionary} onCommit={onCommit} />,
@@ -200,7 +206,7 @@ test('plain Enter blurs the editor and commits the unmodified text', () => {
   fireEvent.keyDown(editor, { key: 'Enter' })
 
   expect(document.activeElement).not.toBe(editor)
-  expect(onCommit).toHaveBeenCalledWith('AB', [])
+  expect(onCommit).not.toHaveBeenCalled()
 })
 
 test('a mention after a newline counts the newline as one character', async () => {
@@ -219,8 +225,10 @@ test('a mention after a newline counts the newline as one character', async () =
   })
   const editor = screen.getByRole('textbox')
   editor.focus()
+  placeCaret(lastTextNode(editor), 1)
+  fireEvent.keyDown(editor, { key: 'Enter', shiftKey: true })
   fireEvent.blur(editor)
-  expect(onCommit).toHaveBeenCalledWith('行一\n出现', [{ characterId: 'character_001', index: 3 }])
+  expect(onCommit).toHaveBeenCalledWith('行一\n出\n现', [{ characterId: 'character_001', index: 3 }])
 })
 
 // ─── trailing-mention caret host (ZWSP guard) ───────────────────────────────
@@ -296,8 +304,10 @@ test('blur commit strips the caret host and keeps the mention offset', async () 
     expect(editor.querySelector('p')!.textContent).toContain('\uFEFF')
   })
   editor.focus()
+  placeCaret(editor.querySelector('p')!.firstChild!, 0)
+  fireEvent.keyDown(editor, { key: 'Enter', shiftKey: true })
   fireEvent.blur(editor)
-  expect(onCommit).toHaveBeenCalledWith('找', [{ characterId: 'character_001', index: 1 }])
+  expect(onCommit).toHaveBeenCalledWith('\n找', [{ characterId: 'character_001', index: 2 }])
 })
 
 test('typing behind a trailing mention drops the caret host', async () => {

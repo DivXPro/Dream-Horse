@@ -49,6 +49,7 @@ export type CameraAgentViewState = {
 
 export type CameraExportReceipt = { status: 'canceled' } | { status: 'saved'; fileName?: string; production?: CameraProductionReceipt }
 export type ProductionStageNavigation = CameraProductionDestination & { dramaId: string }
+export type FormaModelOutput = { glb: ArrayBuffer; vertexCount: number } | { error: string }
 
 export type CameraIpc = {
   loadScene(address: SceneAddress): Promise<CameraSceneSnapshot>
@@ -59,6 +60,7 @@ export type CameraIpc = {
   saveScene(scene: CameraSave): Promise<void>
   saveExport(output: CameraExport): Promise<void>
   saveAgentExport(id: number, output: CameraExport): Promise<CameraExportReceipt>
+  generateFormaModel(id: number): Promise<FormaModelOutput>
   onAgentCommand(handler: (request: CameraAgentRequest) => Promise<CameraAgentResult>): () => void
   onAgentCancel(handler: (id: number) => void): () => void
   onAgentTurnEnded(handler: (turnId: string) => void): () => void
@@ -84,6 +86,7 @@ export const cameraChannels = {
   agentCancel: 'camera-studio:agent-cancel',
   agentTurnEnded: 'camera-studio:agent-turn-ended',
   saveAgentExport: 'camera-studio:save-agent-export',
+  generateFormaModel: 'camera-studio:generate-forma-model',
   openProductionStage: 'camera-studio:open-production-stage',
   sceneReady: 'camera-studio:scene-ready',
 } as const

@@ -93,11 +93,16 @@ test('the description editor shows the current description', () => {
   expect(screen.getByRole('textbox')).toHaveTextContent('旧描述')
 })
 
-test('blur commits description and mentions through onUpdate', () => {
+test('blur commits the edited description and mentions through onUpdate', () => {
   const onUpdate = vi.fn()
   renderCard({ onUpdate })
-  fireEvent.blur(screen.getByRole('textbox'))
-  expect(onUpdate).toHaveBeenCalledWith({ ...shot, description: '旧描述', mentions: [] })
+  const editor = screen.getByRole('textbox')
+  editor.focus()
+  window.getSelection()!.collapse(editor.querySelector('p')!.firstChild!, 1)
+  document.dispatchEvent(new Event('selectionchange'))
+  fireEvent.keyDown(editor, { key: 'Enter', shiftKey: true })
+  fireEvent.blur(editor)
+  expect(onUpdate).toHaveBeenCalledExactlyOnceWith({ ...shot, description: '旧\n描述', mentions: [] })
 })
 
 test('choosing a file uploads straight onto the card', () => {

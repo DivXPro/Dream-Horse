@@ -256,7 +256,9 @@ export function DesktopStageEditor({ sceneId, dramaId, libraryBaseUrl, ipc, retu
       const sceneEditor = editor
       const name = sceneName
       return takeover.run(request.turnId, signal, async (view) => {
-        const result = await runCameraAgentCommand(sceneEditor, { dramaId, sceneId, name }, request, ipc.saveAgentExport, signal, view, library)
+        const result = await runCameraAgentCommand(sceneEditor, { dramaId, sceneId, name }, request, ipc.saveAgentExport, signal, view, {
+          library, generateFormaModel: ipc.generateFormaModel,
+        })
         if ('revision' in result && result.type !== 'inspect') await sceneEditor.flushState()
         return result
       }, request.view)

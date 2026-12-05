@@ -9,7 +9,7 @@
     "./runtime": "./src/runtime.ts"
   },
   "scripts": {
-    "build": "node scripts/build-native-helpers.mjs && esbuild src/main.ts src/agent-worker.ts --bundle --platform=node --format=cjs --target=node22 --supported:dynamic-import=false --outdir=dist --out-extension:.js=.cjs --external:electron --external:better-sqlite3 --external:@napi-rs/canvas --external:loro-crdt --external:pdfjs-dist && esbuild src/camera-preload.ts --bundle --platform=node --format=cjs --target=node22 --outfile=dist/camera-preload.cjs --external:electron && esbuild ../../packages/agent-runtime/src/agent/attachments/pdf-worker.cjs --platform=node --format=cjs --target=node22 --outfile=dist/pdf-worker.cjs",
+    "build": "node scripts/build-native-helpers.mjs && esbuild src/main.ts src/agent-worker.ts --bundle --platform=node --format=cjs --target=node22 --supported:dynamic-import=false --outdir=dist --out-extension:.js=.cjs --external:electron --external:better-sqlite3 --external:@napi-rs/canvas --external:loro-crdt --external:pdfjs-dist && esbuild src/camera-preload.ts --bundle --platform=node --format=cjs --target=node22 --outfile=dist/camera-preload.cjs --external:electron && esbuild src/forma-worker.ts --bundle --platform=node --format=cjs --target=node22 --outfile=dist/forma-worker.cjs && esbuild ../../packages/agent-runtime/src/agent/attachments/pdf-worker.cjs --platform=node --format=cjs --target=node22 --outfile=dist/pdf-worker.cjs",
     "dev:shell": "pnpm build && node scripts/dev-shell.mjs",
     "start:embedded": "pnpm build && node scripts/start-embedded.mjs",
     "test": "node ../../scripts/with-temp-dir.mjs vitest run",
@@ -43,6 +43,7 @@
     "electron-builder": "^26.18.0",
     "esbuild": "^0.27.7",
     "node-gyp": "^13.1.0",
+    "tar": "7.5.22",
     "typescript": "^5.8.0",
     "vitest": "^3.0.0",
     "yaml": "^2.9.1"

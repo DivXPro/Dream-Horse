@@ -31,6 +31,7 @@ import {
   type CameraCommand,
   type SceneAddress,
 } from './camera-protocol.js'
+import { generateFormaModel } from './forma-model.js'
 import type { DesktopRuntime } from './runtime.js'
 
 type StoredScene = { id: string; dramaId: string; name: string; state: unknown; revision: number }
@@ -55,7 +56,7 @@ type PendingAgentCommand = {
   session: Session
   target: WebContents
   settled: Promise<void>
-  startedSave: boolean
+  startedHostOperation: boolean
   saveProductionExport?: SaveCameraProductionExport
   controller: AbortController
   receipt?: CameraExportReceipt
@@ -419,7 +420,7 @@ export function attachCameraIpc(win: BrowserWindow, runtime: DesktopRuntime, cre
       throw new CameraAgentError('COMMAND_FAILED')
     }
     const command = agentCommands.get(value.id)
-    if (!command || target !== command.target || active !== command.session || command.startedSave ||
+    if (!command || target !== command.target || active !== command.session || command.startedHostOperation ||
         !isAgentExport(command.request.command.type)) {
       throw new CameraAgentError('COMMAND_FAILED')
     }
@@ -428,7 +429,7 @@ export function attachCameraIpc(win: BrowserWindow, runtime: DesktopRuntime, cre
     if (output.projectId !== command.session.address.projectId || output.kind !== expectedKind) {
       throw new CameraAgentError('SCENE_MISMATCH')
     }
-    command.startedSave = true
+    command.startedHostOperation = true
     const destination = command.session.destination
     const { command: exportCommand } = command.request
     if ('rollId' in exportCommand && exportCommand.rollId) {
@@ -446,6 +447,17 @@ export function attachCameraIpc(win: BrowserWindow, runtime: DesktopRuntime, cre
     })
     command.receipt = receipt
     return receipt
+  }, 'both')
+
+  handle(cameraChannels.generateFormaModel, (value, _role, target) => {
+    const pending = typeof value === 'number' ? agentCommands.get(value) : undefined
+    const command = pending?.request.command
+    if (!pending || pending.target !== target || pending.session !== active || pending.startedHostOperation ||
+        command?.type !== 'createFormaModel') {
+      throw new CameraAgentError('COMMAND_FAILED')
+    }
+    pending.startedHostOperation = true
+    return generateFormaModel(command.script, pending.controller.signal)
   }, 'both')
 
   function cancelAgentCommand(pending: PendingAgentCommand, code: CameraAgentErrorCode) {
@@ -622,7 +634,7 @@ export function attachCameraIpc(win: BrowserWindow, runtime: DesktopRuntime, cre
     const id = ++requestId
     const releaseRendering = target === contents ? keepAgentRendering() : () => {}
     return new Promise<CameraAgentResult>((resolve, reject) => {
-      const timeout = isAgentExport(command.type) ? 15 * 60_000 : 30_000
+      const timeout = isAgentExport(command.type) ? 15 * 60_000 : command.type === 'createFormaModel' ? 60_000 : 30_000
       const onAbort = () => cancelAgentCommand(pending, 'ABORTED')
       const timer = setTimeout(() => cancelAgentCommand(pending, 'EDITOR_UNAVAILABLE'), timeout)
       let settle!: () => void
@@ -633,7 +645,7 @@ export function attachCameraIpc(win: BrowserWindow, runtime: DesktopRuntime, cre
         },
         session, target,
         settled: new Promise<void>((resolve) => { settle = resolve }),
-        startedSave: false,
+        startedHostOperation: false,
         controller: new AbortController(),
         ...(saveProductionExport ? { saveProductionExport } : {}),
         finish(outcome) {

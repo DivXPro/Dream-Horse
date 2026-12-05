@@ -80,7 +80,7 @@ export async function runCameraAgentCommand(
   saveExport: CameraIpc['saveAgentExport'],
   signal: AbortSignal,
   view: CameraAgentView,
-  library?: WritableLibrarySource,
+  desktopModeling?: { library: WritableLibrarySource; generateFormaModel: CameraIpc['generateFormaModel'] },
 ): Promise<CameraAgentResult> {
   const { command } = request
   const { sceneId } = scene
@@ -151,9 +151,10 @@ export async function runCameraAgentCommand(
     case 'editStage':
       return editCameraStage(api, command, signal, (position) => { view.timeSeconds = position })
     case 'createFormaModel': {
-      if (!library) throw new CameraAgentError('EDITOR_UNAVAILABLE')
+      if (!desktopModeling) throw new CameraAgentError('EDITOR_UNAVAILABLE')
       const { createCameraFormaModel } = await import('./cameraFormaModel.js')
-      return createCameraFormaModel(api, library, command, signal)
+      return createCameraFormaModel(api, desktopModeling.library, command, signal,
+        () => desktopModeling.generateFormaModel(request.id))
     }
     case 'createCamera': {
       const transform = command.transform ?? (() => {

@@ -8,6 +8,8 @@ function isDevelopmentPath(entry) {
   return name === '.env' || name.startsWith('.env.') ||
     /\.(?:db|sqlite3?)(?:-(?:wal|shm|journal))?$/.test(name) ||
     /(?:^|\/)node_modules\/@dreamloom(?:\/|$)/.test(path) ||
+    /(?:^|\/)node_modules\/forma-3d(?:\/|$)/.test(path) ||
+    /^(?:forma(?:-[\w-]+)?\.wasm|formamodel\.worker(?:-[\w-]+)?\.js|forma-3d-[\w.-]+\.tgz)$/.test(name) ||
     /(?:^|\/)server-resources\/(?:data|assets)(?:\/|$)/.test(path)
 }
 

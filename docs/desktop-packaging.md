@@ -66,6 +66,12 @@ base64 -i DeveloperID.p12 | pbcopy
 > **不需要**手动改 package.json。只接受稳定的 `vX.Y.Z`;预发布或非法 tag
 > 会在构建开始前失败。PR / 未打 tag 的构建使用仓库当前的版本号。
 
+## Forma 建模组件
+
+首次通过桌面摄影棚创建 Forma 模型时，DreamHorse 从官方 npm Registry 下载原始 `forma-3d@0.4.5` 发布包，校验 SHA-512 后把发布包缓存到应用用户目录的 `forma/`。后续建模可以离线使用该缓存。建模在独立进程中执行，GLB 通过内存传给摄影棚入库。打包检查会拦截误带的 Forma 发布包、WASM 或旧版 Web Worker 文件。
+
+Forma 使用 GPL-3.0-or-later。许可证与对应版本的构建源码可在 [Forma v0.4.5 源码仓库](https://github.com/wrong-nebula/forma/tree/v0.4.5) 获取。
+
 ## 本地构建与发布
 
 在源码仓库的待发布提交上创建稳定 tag，再从仓库根目录构建。以 `v0.2.1` 为例：

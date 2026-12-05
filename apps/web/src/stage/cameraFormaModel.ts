@@ -1,34 +1,17 @@
 import type { CameraStudioApi, WritableLibrarySource } from '@dreamerbird/camera-studio'
 import { CameraAgentError, createId, type CameraAgentCommand, type CameraAgentResult } from '@dreamloom/script-core'
+import type { FormaModelOutput } from '../../../desktop/src/camera-protocol.js'
 import { editCameraStage } from './cameraStageAgent.js'
 import { assertCameraAgentActive } from './desktopCamera.js'
-import type { FormaModelOutput } from './formaModel.worker.js'
 
 type CreateFormaModel = Extract<CameraAgentCommand, { type: 'createFormaModel' }>
 type FormaModelResult = Extract<CameraAgentResult, { type: 'createFormaModel' }>
 
-async function generateGlb(script: string, signal: AbortSignal): Promise<FormaModelOutput> {
-  assertCameraAgentActive(signal)
-  const worker = new Worker(new URL('./formaModel.worker.ts', import.meta.url), { type: 'module' })
-  let cancel = () => {}
-  try {
-    return await new Promise<FormaModelOutput>((resolve, reject) => {
-      cancel = () => reject(new CameraAgentError('ABORTED'))
-      signal.addEventListener('abort', cancel, { once: true })
-      worker.onmessage = ({ data }: MessageEvent<FormaModelOutput>) => resolve(data)
-      worker.onerror = () => resolve({ error: 'The Forma modeling worker could not run.' })
-      worker.postMessage(script)
-    })
-  } finally {
-    signal.removeEventListener('abort', cancel)
-    worker.terminate()
-  }
-}
-
 export async function createCameraFormaModel(
   api: CameraStudioApi, library: WritableLibrarySource, command: CreateFormaModel, signal: AbortSignal,
+  generateGlb: () => Promise<FormaModelOutput>,
 ): Promise<FormaModelResult> {
-  const { sceneId, expectedRevision, name, script, position } = command
+  const { sceneId, expectedRevision, name, position } = command
   async function checkRevision() {
     const { revision } = await api.scene.getSnapshot()
     assertCameraAgentActive(signal)
@@ -36,7 +19,8 @@ export async function createCameraFormaModel(
   }
 
   await checkRevision()
-  const model = await generateGlb(script, signal)
+  const model = await generateGlb()
+  assertCameraAgentActive(signal)
   if ('error' in model) {
     return { type: command.type, sceneId, error: { code: 'FORMA_MODEL_FAILED', message: model.error } }
   }

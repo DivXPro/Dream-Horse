@@ -59,6 +59,7 @@ describe('electron-builder config', () => {
       'dist/main.cjs',
       'dist/agent-worker.cjs',
       'dist/camera-preload.cjs',
+      'dist/forma-worker.cjs',
       '**/*.node',
       '**/pdfjs-dist/**',
       '**/loro-crdt/**',
@@ -72,7 +73,7 @@ describe('electron-builder config', () => {
 
   it('packages the main bundle, manifest, native shadow copy and prod node_modules', () => {
     const files = builder.files as string[]
-    for (const entry of ['dist/main.cjs', 'dist/agent-worker.cjs', 'dist/camera-preload.cjs', 'package.json', 'native/**', 'node_modules/**']) {
+    for (const entry of ['dist/main.cjs', 'dist/agent-worker.cjs', 'dist/camera-preload.cjs', 'dist/forma-worker.cjs', 'package.json', 'native/**', 'node_modules/**']) {
       expect(files).toContain(entry)
     }
   })
@@ -131,6 +132,10 @@ describe('packaged content audit', () => {
     ['loose', 'app.asar.unpacked/native/app.db-wal'],
     ['loose', 'server-resources/assets/local.png'],
     ['loose', 'web/.env.production.local'],
+    ['asar', 'node_modules/forma-3d/lib/edge.mjs'],
+    ['loose', 'web/assets/forma-aBcd1234.wasm'],
+    ['loose', 'web/assets/formaModel.worker-aBcd1234.js'],
+    ['loose', 'forma/forma-3d-0.4.5.tgz'],
   ] as const)('stops packaging when %s contains %s', async (location, path) => {
     await expect(auditPackage(location, path)).rejects.toThrow(/Unexpected file in desktop package/)
   })

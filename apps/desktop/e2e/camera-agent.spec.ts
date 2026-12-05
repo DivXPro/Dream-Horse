@@ -1,4 +1,5 @@
 import { expect, test, _electron as electron, type ElectronApplication } from '@playwright/test'
+import { createHash } from 'node:crypto'
 import { once } from 'node:events'
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http'
@@ -135,9 +136,10 @@ async function startModelServer(script?: (last: LastToolMessage | undefined, mes
 }
 
 function launchCameraApp(workDir: string, baseUrl: string, extraEnv: Record<string, string> = {}) {
-  const { DREAMLOOM_WEB_DEV_URL: _devUrl, ...env } = process.env
+  const { DREAMLOOM_WEB_DEV_URL: _devUrl, DREAMLOOM_CAMERA_E2E_EXECUTABLE: executablePath, ...env } = process.env
   return electron.launch({
-    args: ['.', `--user-data-dir=${join(workDir, 'profile')}`],
+    ...(executablePath ? { executablePath } : {}),
+    args: [...(executablePath ? [] : ['.']), `--user-data-dir=${join(workDir, 'profile')}`],
     env: {
       ...Object.fromEntries(Object.entries(env).filter((entry): entry is [string, string] => entry[1] !== undefined)),
       DREAMLOOM_USER_DATA_DIR: workDir,
@@ -484,7 +486,7 @@ test('Agent keeps editing and sees the walk after the visible 3D scene closes', 
   }
 })
 
-test('Agent builds a multi-part Forma model in memory and places it in Camera Studio', async () => {
+test('Agent downloads Forma on demand and places its in-memory model in Camera Studio', async () => {
   const workDir = await mkdtemp(join(tmpdir(), 'dreamloom-forma-e2e-'))
   const built = 'The custom counter is on the stage.'
   const name = 'Custom Counter'
@@ -531,9 +533,23 @@ test('Agent builds a multi-part Forma model in memory and places it in Camera St
 
   try {
     app = await launchCameraApp(workDir, model.baseUrl)
+    const archivePath = join(workDir, 'profile', 'forma', 'forma-3d-0.4.5.tgz')
+    const downloadUrl = 'https://registry.npmjs.org/forma-3d/-/forma-3d-0.4.5.tgz'
+    await expect(readFile(archivePath)).rejects.toMatchObject({ code: 'ENOENT' })
     await app.evaluate(({ dialog }) => {
       dialog.showSaveDialog = async () => { throw new Error('Forma must not open a save dialog') }
     })
+    await app.evaluate((_electron, url) => {
+      const fetch = globalThis.fetch
+      let downloaded = false
+      globalThis.fetch = (input, options) => {
+        if (String(input) === url) {
+          if (downloaded) throw new Error('Forma must reuse the verified archive')
+          downloaded = true
+        }
+        return fetch(input, options)
+      }
+    }, downloadUrl)
     const page = await app.firstWindow()
     await page.waitForURL(/^http:\/\/127\.0\.0\.1:\d+\//)
     const { dramaId, sceneId } = await page.evaluate(async () => {
@@ -560,6 +576,9 @@ test('Agent builds a multi-part Forma model in memory and places it in Camera St
     await expect(panel.getByText(built)).toBeVisible({ timeout: 45_000 })
     expect(model.tools.has('create_camera_studio_forma_model')).toBe(true)
     expect(model.failures).toEqual([])
+    expect(createHash('sha512').update(await readFile(archivePath)).digest('base64')).toBe(
+      'K4qMpTNS9VO/uPjDF1jLlk/D22ru4sFW1v0Jpt5Zx3dLZ8TxLXSEtuqwOz7OWpZ67fKGBkjBdXXNDKC2BlyjIw==',
+    )
 
     const persisted = await page.evaluate(async ({ dramaId, assetId, sceneId, objectId }) => {
       const base = `/api/dramas/${dramaId}`

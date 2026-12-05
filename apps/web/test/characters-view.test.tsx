@@ -669,7 +669,7 @@ test('关系图谱过滤孤儿关系；点击节点打开对应编辑抽屉', as
   })
   fireEvent.click(screen.getByRole('tab', { name: '关系图谱' }))
   const graph = await screen.findByTestId('relation-graph')
-  expect(within(graph).getByText('旧识')).toBeInTheDocument()
+  expect(within(graph).getByText('旧识', { selector: 'tspan' })).toBeInTheDocument()
   expect(within(graph).queryByText('幽灵')).not.toBeInTheDocument()
 
   fireEvent.click(within(graph).getByText('老周'))

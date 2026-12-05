@@ -50,7 +50,9 @@ export async function installBackgroundStageEditor(ipc: CameraIpc) {
         if (request.command.type === 'updateCamera') {
           await waitForMountedStageObject(api, request.command.objectId, signal)
         }
-        const result = await runCameraAgentCommand(editor, { dramaId, sceneId, name }, request, ipc.saveAgentExport, signal, view, library)
+        const result = await runCameraAgentCommand(editor, { dramaId, sceneId, name }, request, ipc.saveAgentExport, signal, view, {
+          library, generateFormaModel: ipc.generateFormaModel,
+        })
         if ('revision' in result && result.type !== 'inspect') {
           await editor.flushState()
         }

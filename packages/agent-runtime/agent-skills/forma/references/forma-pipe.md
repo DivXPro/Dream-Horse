@@ -1,6 +1,6 @@
 # Forma-Pipe 语法与造型配方
 
-本页参考 [Forma 官方 Skill](https://github.com/wrong-nebula/forma/blob/main/SKILL.md)，示例适配梦马内嵌的 `forma-3d@0.4.5`。
+本页参考 [Forma 官方 Skill](https://github.com/wrong-nebula/forma/blob/v0.4.5/SKILL.md)，示例适配梦马按需获取的 `forma-3d@0.4.5`。
 
 ## 编写脚本
 

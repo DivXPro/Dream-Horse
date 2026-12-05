@@ -39,7 +39,7 @@ test('渲染两个节点文本与边上的 label 文本；点击节点触发 onN
   )
   expect(screen.getByText('林萧')).toBeInTheDocument()
   expect(screen.getByText('老周')).toBeInTheDocument()
-  expect(screen.getByText('师徒')).toBeInTheDocument()
+  expect(screen.getByText('师徒', { selector: 'tspan' })).toBeInTheDocument()
 
   fireEvent.click(screen.getByText('林萧'))
   expect(onNodeClick).toHaveBeenCalledTimes(1)
