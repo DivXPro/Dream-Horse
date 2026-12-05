@@ -1472,6 +1472,8 @@ export const ru: typeof zhCN = {
       aspectRatioHeading: 'Соотношение сторон',
       unsupportedAspect: 'Выбранная модель не поддерживает это соотношение',
       resolutionHeading: 'Разрешение',
+      durationHeading: 'Длительность',
+      durationAuto: 'Авто ({{duration}} с)',
       unsupportedResolution: 'Выбранная модель не поддерживает это разрешение',
       modelHeading: 'Модель',
       notConfigured: 'Не настроено',

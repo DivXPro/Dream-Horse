@@ -1481,6 +1481,8 @@ export const ko: typeof zhCN = {
       aspectRatioHeading: '화면 비율',
       unsupportedAspect: '선택한 모델은 이 화면 비율을 지원하지 않습니다',
       resolutionHeading: '해상도',
+      durationHeading: '촬영 시간',
+      durationAuto: '자동({{duration}}초)',
       unsupportedResolution: '선택한 모델은 이 해상도를 지원하지 않습니다',
       modelHeading: '모델',
       notConfigured: '설정 안 됨',

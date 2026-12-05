@@ -46,6 +46,7 @@ import { productionShootPromptText } from './shoot-references.js'
 import { artStyleReferenceMimeType, styleReferenceDescription, uploadStyleReference } from './style-references.js'
 import {
   ShootAspectRatioControl,
+  ShootDurationControl,
   ShootModeControl,
   ShootResolutionControl,
   ShootStyleGrid,
@@ -57,6 +58,7 @@ import {
   missingShootPrerequisites,
   rollBudgetSec,
   rollDisplayName,
+  rollShootDurationSec,
   type FlowInputKind,
   videoDurationSec,
   videoTimeline,
@@ -384,9 +386,18 @@ export function ShootFlowNode({ selected }: { selected?: boolean | undefined }) 
   const totalDuration = shots.every((shot) => Number.isFinite(shot.durationMs) && (shot.durationMs ?? 0) > 0)
     ? Math.min(budgetSec, videoDurationSec(shots, budgetSec))
     : budgetSec
-  const durationSec = capabilities
+  const defaultDurationSec = capabilities
     ? Math.min(capabilities.durationRange[1], Math.max(capabilities.durationRange[0], totalDuration))
     : totalDuration
+  const storedDurationSec = rollShootDurationSec(roll)
+  const explicitDurationSec =
+    storedDurationSec !== undefined &&
+    (capabilities === undefined ||
+      (storedDurationSec >= capabilities.durationRange[0] &&
+        storedDurationSec <= capabilities.durationRange[1]))
+      ? storedDurationSec
+      : undefined
+  const durationSec = explicitDurationSec ?? defaultDurationSec
   const storyboardAssets = shots.map((shot) => shot.imageAssetId ?? null)
   const referenceSlots = Math.min(
     capabilities?.maxReferenceImages ?? 0,
@@ -546,6 +557,7 @@ export function ShootFlowNode({ selected }: { selected?: boolean | undefined }) 
     const updated = { ...latest, ...patch }
     if (updated.artStyle === undefined) delete updated.artStyle
     if (updated.model === undefined) delete updated.model
+    if (updated.shootDurationSec === undefined) delete updated.shootDurationSec
     session.upsertProductionRoll(updated)
   }
 
@@ -758,6 +770,14 @@ export function ShootFlowNode({ selected }: { selected?: boolean | undefined }) 
         provider={provider}
         collisionBoundary={flow.canvasElement === null ? undefined : flow.canvasElement}
         onChange={patchRoll}
+      />
+      <ShootDurationControl
+        rollId={roll.id}
+        value={explicitDurationSec}
+        automaticValue={defaultDurationSec}
+        durationRange={capabilities?.durationRange}
+        collisionBoundary={flow.canvasElement === null ? undefined : flow.canvasElement}
+        onChange={(shootDurationSec) => patchRoll({ shootDurationSec })}
       />
       <span
         role="separator"

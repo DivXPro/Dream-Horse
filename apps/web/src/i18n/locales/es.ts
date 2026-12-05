@@ -1481,6 +1481,8 @@ export const es: typeof zhCN = {
       aspectRatioHeading: 'Relación de aspecto',
       unsupportedAspect: 'El modelo seleccionado no admite esta relación de aspecto',
       resolutionHeading: 'Resolución',
+      durationHeading: 'Duración',
+      durationAuto: 'Automático ({{duration}}s)',
       unsupportedResolution: 'El modelo seleccionado no admite esta resolución',
       modelHeading: 'Modelo',
       notConfigured: 'Sin configurar',

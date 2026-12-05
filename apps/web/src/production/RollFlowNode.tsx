@@ -19,12 +19,10 @@ import { rollDisplayName, shotReferenceHandleId } from './flow-model.js'
 import { imageNodeDisplayName } from './node-references.js'
 import { resolveShotSketch } from './shot-sketch.js'
 
-function ShotCard({ shot, index, rollLabel, canAddShot, onAddAfter }: {
+function ShotCard({ shot, index, rollLabel }: {
   shot: ProductionShot
   index: number
   rollLabel: string
-  canAddShot: boolean
-  onAddAfter: (shotId: ProductionShot['id']) => void
 }) {
   const runtime = useAppRuntime()
   const { session, entityStore, assetStore, currentRoll, nearNodeId, connecting } = useProductionFlow()
@@ -201,11 +199,6 @@ function ShotCard({ shot, index, rollLabel, canAddShot, onAddAfter }: {
         <div className="nodrag nowheel flow-shot-editor max-h-28 overflow-y-auto overscroll-contain rounded-md px-1.5 py-1">
           <ShotDescriptionEditor description={shot.text} mentions={shot.mentions ?? []} dictionary={entityStore} onCommit={commitText} />
         </div>
-        <Button type="button" variant="ghost" size="xs" className="nodrag mt-auto self-end text-muted-foreground"
-          disabled={!canAddShot} onClick={() => onAddAfter(shot.id)}>
-          <Plus />
-          {t('production.nodes.addShot')}
-        </Button>
       </div>
       {pickerOpen && (
         <ImageAssetPicker
@@ -290,21 +283,14 @@ export function RollFlowNode({ selected }: { selected?: boolean | undefined }) {
         agentReference={agentReference}
         titleAccessory={<span className="max-w-48 truncate text-xs text-muted-foreground">{rollLabel}</span>}
         toolbarActions={
-          <>
-            <Button type="button" variant="ghost" size="icon-sm" className="nodrag rounded-full"
-              aria-label={t('production.nodes.addShot')} title={t('production.nodes.addShot')}
-              data-testid="flow-add-shot" disabled={full} onClick={() => addShot()}>
-              <Plus />
-            </Button>
-            <Button type="button" variant="accent" size="icon-sm" aria-label={t('shotSketch.importScript')}
+          <Button type="button" variant="accent" size="icon-sm" aria-label={t('shotSketch.importScript')}
               title={t('shotSketch.importScript')} data-testid={`flow-roll-import-sketches-${roll.id}`}
               className="nodrag" onClick={() => requestAgentPrompt({
                 text: t('shotSketch.importPrompt'),
                 references: [agentReference],
               })}>
               <Images />
-            </Button>
-          </>
+          </Button>
         }
         contentClassName="px-2 py-1.5"
       >
@@ -317,9 +303,15 @@ export function RollFlowNode({ selected }: { selected?: boolean | undefined }) {
             </Button>
           )}
           {shots.map((shot, shotIndex) => (
-            <ShotCard key={shot.id} shot={shot} index={shotIndex + 1} rollLabel={rollLabel}
-              canAddShot={!full} onAddAfter={addShot} />
+            <ShotCard key={shot.id} shot={shot} index={shotIndex + 1} rollLabel={rollLabel} />
           ))}
+          {shots.length > 0 && (
+            <Button type="button" variant="ghost" className="nodrag h-9 w-full rounded-lg border border-dashed border-border text-xs text-muted-foreground hover:text-foreground"
+              data-testid="flow-add-shot-footer" disabled={full} onClick={() => addShot()}>
+              <Plus />
+              {t('production.nodes.addShot')}
+            </Button>
+          )}
         </div>
       </NodeShell>
       <FlowSourceHandle />

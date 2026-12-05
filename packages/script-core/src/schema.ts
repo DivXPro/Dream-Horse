@@ -844,6 +844,8 @@ export const ProductionRollSchema = z.object({
   name: z.string().optional(),
   /** 整卷总时长预算(秒),取值见 ROLL_BUDGET_OPTIONS;缺省 = ROLL_MAX_SEC。分镜时长加总不得超过它。 */
   budgetSec: z.number().int().min(1).max(ROLL_MAX_SEC).optional(),
+  /** 本卷拍摄时长(秒);缺省时按各分镜时长自动计算。 */
+  shootDurationSec: z.number().int().min(1).max(60).optional(),
   /** 参考资源模式;旧快照缺省为 Agent,每次生成动态选择。 */
   referenceMode: z.enum(['agent', 'manual']).optional(),
   /** 本卷拍摄参数;未设置的字段逐字段继承共享 ProductionSettings。空串表示显式无风格。 */

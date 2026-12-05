@@ -1468,6 +1468,8 @@ export const ja: typeof zhCN = {
       aspectRatioHeading: 'アスペクト比',
       unsupportedAspect: '選択中のモデルはこのアスペクト比に対応していません',
       resolutionHeading: '解像度',
+      durationHeading: '撮影時間',
+      durationAuto: '自動（{{duration}}秒）',
       unsupportedResolution: '選択中のモデルはこの解像度に対応していません',
       modelHeading: 'モデル',
       notConfigured: '未設定',

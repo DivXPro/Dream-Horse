@@ -1481,6 +1481,8 @@ export const fr: typeof zhCN = {
       aspectRatioHeading: 'Format d’image',
       unsupportedAspect: 'Le modèle sélectionné ne prend pas en charge ce format d’image',
       resolutionHeading: 'Résolution',
+      durationHeading: 'Durée',
+      durationAuto: 'Automatique ({{duration}}s)',
       unsupportedResolution: 'Le modèle sélectionné ne prend pas en charge cette résolution',
       modelHeading: 'Modèle',
       notConfigured: 'Non configuré',

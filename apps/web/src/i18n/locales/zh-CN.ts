@@ -1401,6 +1401,8 @@ const zhCNMessages = {
       aspectRatioHeading: '画幅比例',
       unsupportedAspect: '所选模型不支持此画幅',
       resolutionHeading: '分辨率',
+      durationHeading: '拍摄时长',
+      durationAuto: '自动（{{duration}}s）',
       unsupportedResolution: '所选模型不支持此分辨率',
       modelHeading: '模型',
       notConfigured: '未配置',

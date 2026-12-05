@@ -467,6 +467,11 @@ export function rollBudgetSec(roll: ProductionRoll): number {
   return roll.budgetSec ?? ROLL_MAX_SEC
 }
 
+/** 本卷显式拍摄时长;缺省时由分镜时长自动计算。 */
+export function rollShootDurationSec(roll: ProductionRoll): number | undefined {
+  return roll.shootDurationSec
+}
+
 /** 一卷的总时长(秒)= Σ卷内分镜时长。 */
 export function rollTotalSec(shots: ProductionShot[]): number {
   return shots.reduce((sum, shot) => sum + (shot.durationMs ?? 0), 0) / 1000

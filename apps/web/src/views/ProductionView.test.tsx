@@ -1577,7 +1577,7 @@ describe('ProductionView 场次导航与泳道', () => {
     }
   })
 
-  test('分镜节点标题行展示胶片名称，工具栏提供添加分镜', async () => {
+  test('分镜节点标题行展示胶片名称，添加入口位于节点底部', async () => {
     const { session, entityStore } = makeWorld()
     const roll = addRoll(session, { sceneId: 'scene_001' as SceneId })
     const shot = upsertProductionShot(session, { rollId: roll.id })
@@ -1589,7 +1589,9 @@ describe('ProductionView 场次导航与泳道', () => {
     expect(within(header).getByText('分镜')).toBeInTheDocument()
     expect(within(header).getByText('胶片 1')).toBeInTheDocument()
     const toolbar = within(node).getByTestId(`flow-roll-node-${roll.id}-toolbar`)
-    expect(within(toolbar).getByRole('button', { name: '添加分镜' })).toBeEnabled()
+    expect(within(toolbar).queryByRole('button', { name: '添加分镜' })).not.toBeInTheDocument()
+    expect(within(node).getAllByRole('button', { name: '添加分镜' })).toHaveLength(1)
+    expect(within(node).getByRole('button', { name: '添加分镜' })).toHaveClass('border-dashed')
     expect(within(node).getByTestId(`flow-shot-${shot.id}`)).toBeInTheDocument()
     expect(within(node).queryByTestId(`flow-timeline-${roll.id}`)).not.toBeInTheDocument()
     expect(within(node).queryByRole('button', { name: '生成分镜图' })).not.toBeInTheDocument()
@@ -1975,7 +1977,8 @@ describe('ProductionView 场次导航与泳道', () => {
     expect(editorShell).not.toHaveClass('focus-within:border-border')
     expect(within(node).queryByText('参考图')).not.toBeInTheDocument()
 
-    fireEvent.click(within(await showRollToolbar(roll)).getByRole('button', { name: '添加分镜' }))
+    const rollNode = screen.getByTestId(`flow-roll-node-${roll.id}`)
+    fireEvent.click(within(rollNode).getByRole('button', { name: '添加分镜' }))
     const shots = session.getProductionShotsByRoll(roll.id)
     expect(shots).toHaveLength(2)
     expect(shots[1]!.order).toBe(1)
@@ -1983,38 +1986,43 @@ describe('ProductionView 场次导航与泳道', () => {
     expect(shots[1]!.durationMs).toBeUndefined()
   })
 
-  test('空胶片可从占位卡添加，分镜卡底部可在本镜之后插入', async () => {
+  test('添加分镜入口从空卡片切换为节点底部的虚线按钮', async () => {
     const { session, entityStore } = makeWorld()
     const roll = addRoll(session, { sceneId: 'scene_001' as SceneId })
     renderView(session, entityStore)
 
     const list = await screen.findByTestId(`flow-shot-list-${roll.id}`)
-    fireEvent.click(within(list).getByRole('button', { name: '添加分镜' }))
+    const node = await screen.findByTestId(`flow-roll-node-${roll.id}`)
+    await showRollToolbar(roll)
+    const emptyButton = within(node).getByRole('button', { name: '添加分镜' })
+    expect(within(node).getAllByRole('button', { name: '添加分镜' })).toHaveLength(1)
+    expect(emptyButton).toHaveClass('h-32', 'border-dashed')
+    fireEvent.click(emptyButton)
     const [first] = session.getProductionShotsByRoll(roll.id)
     expect(first).toMatchObject({ order: 0, text: '', rollId: roll.id })
 
-    const toolbar = await showRollToolbar(roll)
-    fireEvent.click(within(toolbar).getByRole('button', { name: '添加分镜' }))
-    const second = session.getProductionShotsByRoll(roll.id)[1]!
-
     const firstCard = within(list).getByTestId(`flow-shot-${first!.id}`)
-    fireEvent.click(within(firstCard).getByRole('button', { name: '添加分镜' }))
+    const footerButton = within(node).getByRole('button', { name: '添加分镜' })
+    expect(within(node).getAllByRole('button', { name: '添加分镜' })).toHaveLength(1)
+    expect(footerButton).toHaveClass('w-full', 'border-dashed')
+    expect(footerButton).not.toHaveClass('h-32')
+    expect(firstCard).not.toContainElement(footerButton)
+    fireEvent.click(footerButton)
     const shots = session.getProductionShotsByRoll(roll.id)
-    expect(shots.map(({ order }) => order)).toEqual([0, 1, 2])
+    expect(shots.map(({ order }) => order)).toEqual([0, 1])
     expect(shots[0]!.id).toBe(first!.id)
-    expect(shots[2]!.id).toBe(second.id)
     expect(shots[1]).not.toHaveProperty('durationMs')
   })
 
-  test('可以在旧数据中没有绑定胶片的分镜之后插入', async () => {
+  test('可以在旧数据中没有绑定胶片的分镜之后追加', async () => {
     const { session, entityStore } = makeWorld()
     const roll = addRoll(session, { sceneId: 'scene_001' as SceneId })
     const first = upsertProductionShot(session, { rollId: roll.id, order: 0 })
     const legacy = upsertProductionShot(session, { order: 1 })
     renderView(session, entityStore)
 
-    const card = await screen.findByTestId(`flow-shot-${legacy.id}`)
-    fireEvent.click(within(card).getByRole('button', { name: '添加分镜' }))
+    const node = await screen.findByTestId(`flow-roll-node-${roll.id}`)
+    fireEvent.click(within(node).getByRole('button', { name: '添加分镜' }))
     expect(session.getProductionShotsByRoll(roll.id)).toMatchObject([
       { id: first.id, order: 0 },
       { id: legacy.id, order: 1, text: legacy.text },
@@ -2473,6 +2481,52 @@ describe('ProductionView 开拍链路(按卷)', () => {
     const roll = addRoll(session, { sceneId: 'scene_001' as SceneId })
     return { session, entityStore, roll }
   }
+
+  test('拍摄工具栏设置本卷时长并用于预检和开拍', async () => {
+    const { session, entityStore, roll } = shootableWorld()
+    const shot = upsertProductionShot(session, {
+      rollId: roll.id, durationMs: 5000, imageAssetId: 'asset_sb_1',
+    })
+    const api = fakeApi(() => [], videoProvidersWithReferences())
+    renderView(session, entityStore, api)
+
+    await screen.findByTestId(`flow-shoot-ready-${roll.id}`)
+    fireEvent.mouseEnter(screen.getByTestId(`flow-shoot-node-${roll.id}`))
+    const toolbar = screen.getByTestId(`flow-shoot-node-${roll.id}-toolbar`)
+    const control = within(toolbar).getByRole('button', { name: '拍摄时长' })
+    expect(control).toHaveTextContent('5s')
+    fireEvent.click(control)
+    expect(screen.queryByRole('menuitemradio', { name: '3s' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('menuitemradio', { name: '16s' })).not.toBeInTheDocument()
+    fireEvent.click(await screen.findByRole('menuitemradio', { name: '10s' }))
+
+    expect(session.getProductionRoll(roll.id)?.shootDurationSec).toBe(10)
+    expect(session.getProductionShot(shot.id)?.durationMs).toBe(5000)
+    expect(control).toHaveTextContent('10s')
+    await screen.findByTestId(`flow-shoot-ready-${roll.id}`)
+    expect(api.calls.some((call) => call.url.endsWith('/preflight') && call.body?.durationSec === 10)).toBe(true)
+    fireEvent.click(screen.getByTestId(`flow-shoot-${roll.id}`))
+    await waitFor(() => {
+      expect(api.calls.find((call) => call.body?.rollId === roll.id)?.body?.durationSec).toBe(10)
+    })
+  })
+
+  test('拍摄时长可以恢复自动计算', async () => {
+    const { session, entityStore, roll } = shootableWorld()
+    session.upsertProductionRoll({ ...roll, shootDurationSec: 10 })
+    upsertProductionShot(session, { rollId: roll.id, durationMs: 5000, imageAssetId: 'asset_sb_1' })
+    renderView(session, entityStore, fakeApi(() => [], videoProvidersWithReferences()))
+
+    await screen.findByTestId(`flow-shoot-ready-${roll.id}`)
+    fireEvent.mouseEnter(screen.getByTestId(`flow-shoot-node-${roll.id}`))
+    const control = within(screen.getByTestId(`flow-shoot-node-${roll.id}-toolbar`))
+      .getByRole('button', { name: '拍摄时长' })
+    fireEvent.click(control)
+    fireEvent.click(await screen.findByTestId(`flow-shoot-duration-${roll.id}-auto`))
+
+    expect(session.getProductionRoll(roll.id)).not.toHaveProperty('shootDurationSec')
+    expect(control).toHaveTextContent('5s')
+  })
 
   test('拍摄预检发现不可用的分镜图时阻止提交，复查通过后恢复开拍', async () => {
     const { session, entityStore, roll } = shootableWorld()

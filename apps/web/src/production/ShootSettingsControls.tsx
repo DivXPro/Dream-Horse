@@ -8,7 +8,12 @@ import {
   Square,
 } from '@phosphor-icons/react'
 import type { ReactNode } from 'react'
-import { artStyleDisplayName, BUILT_IN_ART_STYLES, findArtStyle } from '@dreamloom/script-core'
+import {
+  artStyleDisplayName,
+  BUILT_IN_ART_STYLES,
+  findArtStyle,
+  ROLL_BUDGET_OPTIONS,
+} from '@dreamloom/script-core'
 import type { ArtStyle, ProductionSettings } from '@dreamloom/script-core'
 import { cn } from '@/lib/utils'
 import { useTranslation } from '@/i18n'
@@ -188,6 +193,83 @@ export function RatioGlyph({ ratio }: { ratio: string }) {
 
 const TOOLBAR_TRIGGER_CLASS =
   'h-7 max-w-28 gap-1.5 rounded-full px-2.5 text-[13px] text-muted-foreground hover:bg-muted! hover:text-foreground!'
+
+/** 拍摄时长独立成 toolbar selector;自动档把时长还给分镜时长合计。 */
+export function ShootDurationControl({
+  rollId,
+  value,
+  automaticValue,
+  durationRange,
+  collisionBoundary,
+  onChange,
+}: {
+  rollId: string
+  value: number | undefined
+  automaticValue: number
+  durationRange?: readonly [number, number] | undefined
+  collisionBoundary?: HTMLElement | undefined
+  onChange(value: number | undefined): void
+}) {
+  const { t } = useTranslation()
+  const effective = value ?? automaticValue
+  const options = ROLL_BUDGET_OPTIONS.filter((seconds) =>
+    durationRange === undefined || (seconds >= durationRange[0] && seconds <= durationRange[1]),
+  )
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger
+        render={
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            aria-label={t('production.shootSettings.durationHeading')}
+            data-testid={`flow-shoot-duration-trigger-${rollId}`}
+            className={TOOLBAR_TRIGGER_CLASS}
+          />
+        }
+      >
+        <span className="truncate">{effective}s</span>
+        <CaretDown className="size-3.5 shrink-0 opacity-60" />
+      </DropdownMenuTrigger>
+      <DropdownMenuContent
+        side="top"
+        align="start"
+        sideOffset={8}
+        collisionBoundary={collisionBoundary ?? undefined}
+        collisionPadding={8}
+        className="min-w-32"
+      >
+        <DropdownMenuRadioGroup
+          value={value === undefined ? 'auto' : String(value)}
+          onValueChange={(next) => onChange(next === 'auto' ? undefined : Number(next))}
+        >
+          <DropdownMenuRadioItem
+            value="auto"
+            closeOnClick
+            aria-pressed={value === undefined}
+            data-testid={`flow-shoot-duration-${rollId}-auto`}
+            className="text-xs"
+          >
+            {t('production.shootSettings.durationAuto', { duration: automaticValue })}
+          </DropdownMenuRadioItem>
+          {options.map((seconds) => (
+            <DropdownMenuRadioItem
+              key={seconds}
+              value={String(seconds)}
+              closeOnClick
+              aria-pressed={value === seconds}
+              data-testid={`flow-shoot-duration-${rollId}-${seconds}`}
+              className="text-xs tabular-nums"
+            >
+              {seconds}s
+            </DropdownMenuRadioItem>
+          ))}
+        </DropdownMenuRadioGroup>
+      </DropdownMenuContent>
+    </DropdownMenu>
+  )
+}
 
 /** 模型独立成一个 toolbar selector,不再和画幅/分辨率挤在设置弹层里。 */
 export function ShootModeControl({

@@ -1483,6 +1483,8 @@ export const en: typeof zhCN & Required<Pick<typeof zhCN, 'imageReferences'>> = 
       aspectRatioHeading: 'Aspect ratio',
       unsupportedAspect: 'The selected model does not support this aspect ratio',
       resolutionHeading: 'Resolution',
+      durationHeading: 'Duration',
+      durationAuto: 'Auto ({{duration}}s)',
       unsupportedResolution: 'The selected model does not support this resolution',
       modelHeading: 'Model',
       notConfigured: 'Not configured',
