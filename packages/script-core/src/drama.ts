@@ -187,6 +187,23 @@ function deleteProductionRollOrder(doc: LoroDoc, rollId: string): void {
   if (orders instanceof LoroMap) orders.delete(rollId)
 }
 
+function moveShotInOrder<Item extends { id: string }>(
+  siblings: Item[],
+  shotId: string,
+  targetShotId: string,
+  edge: 'before' | 'after',
+): { moved: boolean; order: number } | undefined {
+  if (shotId === targetShotId) return undefined
+  const sourceIndex = siblings.findIndex(({ id }) => id === shotId)
+  const targetIndex = siblings.findIndex(({ id }) => id === targetShotId)
+  if (sourceIndex === -1 || targetIndex === -1) return undefined
+  const order = targetIndex + (edge === 'after' ? 1 : 0) - (sourceIndex < targetIndex ? 1 : 0)
+  if (order === sourceIndex) return { moved: false, order }
+  const [shot] = siblings.splice(sourceIndex, 1)
+  siblings.splice(order, 0, shot!)
+  return { moved: true, order }
+}
+
 // Keep node collections outside the roll's LWW value so concurrent edits merge by node ID.
 const productionNodeMaps = {
   image: 'productionImageNodes',
@@ -1263,6 +1280,28 @@ export class DramaSession {
     }, 'moveShot')
   }
 
+  moveShotRelative(
+    shotId: ShotId,
+    targetShotId: ShotId,
+    edge: 'before' | 'after',
+  ): { sceneId: SceneId; moved: boolean; order: number } | undefined {
+    const shot = this.getShot(shotId)
+    if (!shot) return undefined
+    const { sceneId } = shot
+    const siblings = this.getShotsByScene(sceneId)
+    const result = moveShotInOrder(siblings, shotId, targetShotId, edge)
+    if (!result) return undefined
+    if (!result.moved) return { sceneId, ...result }
+
+    this.transaction(() => {
+      const map = getShotsMap(this.doc)
+      siblings.forEach((sibling, index) => {
+        if (sibling.order !== index) map.set(sibling.id, { ...sibling, order: index })
+      })
+    }, 'moveShotRelative')
+    return { sceneId, ...result }
+  }
+
   /**
    * Persist a shot's canvas position (drag end). Does not change `order`;
    * reordering stays with moveShot's ←/→ buttons.
@@ -1496,6 +1535,27 @@ export class DramaSession {
         }
       }
     }, 'moveProductionShotToRoll')
+  }
+
+  moveProductionShotRelative(
+    shotId: ProductionShotId,
+    targetShotId: ProductionShotId,
+    edge: 'before' | 'after',
+    expectedRollId?: ProductionRollId,
+  ): { rollId: ProductionRollId; sceneId: SceneId; moved: boolean; order: number } | undefined {
+    const shot = this.getProductionShot(shotId)
+    if (!shot?.rollId || !this.getProductionRoll(shot.rollId)) return undefined
+    if (expectedRollId !== undefined && expectedRollId !== shot.rollId) return undefined
+    const rollId = shot.rollId
+    const siblings = this.getProductionShotsByRoll(rollId)
+    const result = moveShotInOrder(siblings, shotId, targetShotId, edge)
+    if (!result) return undefined
+    if (result.moved) {
+      this.upsertProductionShots(siblings.flatMap((sibling, order) =>
+        sibling.order === order ? [] : [{ ...sibling, order }],
+      ))
+    }
+    return { rollId, sceneId: shot.sceneId, ...result }
   }
 
   getEpisodeIds(): EpisodeId[] {

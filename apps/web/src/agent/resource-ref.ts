@@ -126,6 +126,8 @@ const RESULT_REF_BUILDERS: Record<string, ResultRefBuilder> = {
   upsert_worldbuilding_setting: (part) => entityRef(part, 'worldbuilding-setting', 'worldbuildingSetting'),
   update_production_shot: updatedShotRef,
   update_storyboard_shot: updatedShotRef,
+  move_storyboard_shot: updatedShotRef,
+  move_production_shot: updatedShotRef,
 }
 
 export function resourceRefPartsForTool(

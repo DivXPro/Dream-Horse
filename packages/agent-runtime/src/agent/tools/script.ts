@@ -93,13 +93,17 @@ const DESCRIPTIONS = {
     en: 'Move a non-heading block to another scene.',
   },
   get_shots_by_scene: {
-    'zh-CN': '查询某场景已有的分镜列表',
-    en: 'List the storyboard shots that already exist for a scene.',
+    'zh-CN': '按当前顺序查询指定场次的剧本分镜，包括分镜 ID 和内容。',
+    en: 'List the screenplay storyboard shots for a scene in their current order, with IDs and content.',
+  },
+  move_storyboard_shot: {
+    'zh-CN': '移动剧本分镜板的一张分镜卡。先用 get_shots_by_scene 确认该场次当前顺序和两个分镜 ID。将 shotId 紧挨着放到同场次的 targetShotId 前（before）或后（after），保留原卡的文本、图片和画布坐标。返回 moved 和从 0 开始的 order；已在指定位置时 moved 为 false。',
+    en: 'Move one screenplay storyboard card. First use get_shots_by_scene to confirm the current order and both shot IDs. Place shotId immediately before or after targetShotId in the same scene, preserving the card’s text, image, and canvas coordinates. Returns moved and the zero-based order. If the card is already there, moved is false.',
   },
   create_storyboard_shots: {
     'zh-CN':
-      '剧本分镜板：按 storyboarding Skill 和叙事切点规划镜头。每镜是一段连续画面，可以承载多个剧情节拍。备选机位和同镜画格不另算镜头。写入前先用 get_shots_by_scene 查已有分镜，只新增尚未覆盖的镜头。在已有镜头之间插镜时，新建独立镜头再调整顺序，禁止改写相邻旧卡文本或删除旧卡腾位置；旧卡文本与已生成图片一一对应，改文本会造成图文错位。每次最多按序追加 12 镜，超出时确认回执后继续按序追加剩余镜头。 ',
-    en: 'Screenplay storyboard: follow the storyboarding skill and plan shots at story-driven edit points. Each shot is a continuous picture segment that can carry several story beats. Alternate setups and panels of the same shot do not add to the shot count. Call get_shots_by_scene before writing and create only missing shots. To insert between existing shots, create a separate shot and then position it; never rewrite neighboring cards or delete them to make room, because each card\'s text is tied to its generated image and changed text causes a mismatch. Append up to 12 shots per call in planned order, confirming each result before sending any remaining shots. ',
+      '剧本分镜板：按 storyboarding Skill 和叙事切点规划镜头。每镜是一段连续画面，可以承载多个剧情节拍。备选机位和同镜画格不另算镜头。写入前先用 get_shots_by_scene 查已有分镜，只新增尚未覆盖的镜头。在已有镜头之间插镜时，新建独立镜头再调整顺序，用 move_storyboard_shot 定位新卡。禁止改写相邻旧卡文本或删除旧卡腾位置；旧卡文本与已生成图片一一对应，改文本会造成图文错位。每次最多按序追加 12 镜，超出时确认回执后继续按序追加剩余镜头。 ',
+    en: 'Screenplay storyboard: follow the storyboarding skill and plan shots at story-driven edit points. Each shot is a continuous picture segment that can carry several story beats. Alternate setups and panels of the same shot do not add to the shot count. Call get_shots_by_scene before writing and create only missing shots. To insert between existing shots, create a separate shot and position the new card with move_storyboard_shot. Never rewrite neighboring cards or delete them to make room, because each card\'s text is tied to its generated image and changed text causes a mismatch. Append up to 12 shots per call in planned order, confirming each result before sending any remaining shots. ',
   },
   get_production_rolls_by_scene: {
     'zh-CN': '查询场次的制片胶片及卷内分镜，包括 rollId、预算、分镜 ID、顺序与内容。写入或删除制片分镜前用它确认目标。',
@@ -111,8 +115,12 @@ const DESCRIPTIONS = {
   },
   create_production_shots: {
     'zh-CN':
-      '制片智能分镜：按 production-storyboarding Skill 读取剧本、该场剧本分镜和目标胶片，再按表演、声画切点和剩余预算批量写入。已有剧本分镜可拆分或合并。卷内仅有初始空镜时首镜原位填入，预算计入新时长。已有实质镜头时追加。在卷内已有镜头之间插镜时，新建独立镜头再调整顺序，禁止改写相邻旧卡文本或删除旧卡腾位置；旧卡文本与已生成图片一一对应，改文本会造成图文错位。 ',
-    en: 'Smart production storyboarding: follow production-storyboarding to read the script, scene panels, and target roll. Batch-write within the remaining budget using performance and audiovisual cuts to split or combine visual beats. Fill a sole initial blank in place and count its new duration. Append to rolls with substantive shots. To insert between existing shots, create a separate shot and then position it; never rewrite neighboring cards or delete them to make room, because each card\'s text is tied to its generated image. ',
+      '制片智能分镜：按 production-storyboarding Skill 读取剧本、该场剧本分镜和目标胶片，再按表演、声画切点和剩余预算批量写入。已有剧本分镜可拆分或合并。卷内仅有初始空镜时首镜原位填入，预算计入新时长。已有实质镜头时追加。在卷内已有镜头之间插镜时，新建独立镜头再用 move_production_shot 定位，禁止改写相邻旧卡文本或删除旧卡腾位置；旧卡文本与已生成图片一一对应，改文本会造成图文错位。 ',
+    en: 'Smart production storyboarding: follow production-storyboarding to read the script, scene panels, and target roll. Batch-write within the remaining budget using performance and audiovisual cuts to split or combine visual beats. Fill a sole initial blank in place and count its new duration. Append to rolls with substantive shots. To insert between existing shots, create a separate shot and position it with move_production_shot; never rewrite neighboring cards or delete them to make room, because each card\'s text is tied to its generated image. ',
+  },
+  move_production_shot: {
+    'zh-CN': '在同一制片胶片内移动一张制片分镜。先用 get_production_rolls_by_scene 确认目标卷和卷内顺序。把 shotId 紧挨着放到同卷 targetShotId 的前面（before）或后面（after），保留文本、时长、图片、画布引用和来源。rollId 可选，传入时会校验分镜确属该卷。返回 rollId、sceneId、moved 和从 0 开始的卷内 order；已在指定位置时 moved 为 false。',
+    en: 'Move one production shot within its roll. First use get_production_rolls_by_scene to confirm the target roll and current order. Place shotId immediately before or after targetShotId in the same roll, preserving text, duration, image, canvas references, and source. rollId is optional; when passed, the shot must belong to that roll. Returns rollId, sceneId, moved, and the zero-based order. If the shot is already there, moved is false.',
   },
   import_production_sketches: {
     'zh-CN': '将 Agent 选定的同场剧本分镜草图导入指定胶片。先用 get_shots_by_scene 和 get_production_rolls_by_scene 读取源分镜与同场胶片，按剧情和已有制片内容判断归属。仅选有 assetId 的镜头。用 productionShotId 给对应的无图镜头补图并保留其描述和顺序，或省略该 ID 以按传入顺序追加新镜头。同一卷中已导入的相同草图不会重复添加。目标已有图片或画布连线时不得直接覆盖：先向用户展示现有图片和新图并确认；用户同意后重试并传入返回的 confirmedImageRevision。若期间图片已变化，会再次要求确认。',
@@ -387,6 +395,15 @@ export function scriptTools(execute: ScriptToolExecutor, locale: AgentLocale, au
       inputSchema: z.object({ sceneId: z.string() }),
     }),
 
+    move_storyboard_shot: scriptTool('move_storyboard_shot', {
+      description: desc('move_storyboard_shot', locale),
+      inputSchema: z.object({
+        shotId: z.string().min(1),
+        targetShotId: z.string().min(1),
+        edge: z.enum(['before', 'after']),
+      }).strict(),
+    }),
+
     create_storyboard_shots: scriptTool('create_storyboard_shots', {
       description:
         desc('create_storyboard_shots', locale) + pick(STORYBOARD_PEOPLE_POLICY, locale),
@@ -466,6 +483,16 @@ export function scriptTools(execute: ScriptToolExecutor, locale: AgentLocale, au
           durationMs: z.number().int().min(1000).max(15000),
         })).min(1).max(12),
       }),
+    }),
+
+    move_production_shot: scriptTool('move_production_shot', {
+      description: desc('move_production_shot', locale),
+      inputSchema: z.object({
+        shotId: z.string().min(1),
+        targetShotId: z.string().min(1),
+        edge: z.enum(['before', 'after']),
+        rollId: z.string().min(1).optional(),
+      }).strict(),
     }),
 
     import_production_sketches: scriptTool('import_production_sketches', {

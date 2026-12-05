@@ -78,6 +78,8 @@ describe('tool labels', () => {
     expect(toolLabelKey('list_worldbuilding_settings')).toBe('agent.tool.listWorldbuildingSettings')
     expect(toolLabelKey('read_attachment')).toBe('agent.tool.readAttachment')
     expect(toolLabelKey('create_production_shots')).toBe('agent.tool.createProductionShots')
+    expect(toolLabelKey('move_storyboard_shot')).toBe('agent.tool.moveStoryboardShot')
+    expect(toolLabelKey('move_production_shot')).toBe('agent.tool.moveProductionShot')
     expect(toolLabelKey('upsert_set_relation')).toBe('agent.tool.upsertSetRelation')
     expect(toolLabelKey('list_locations')).toBe('agent.tool.listSets')
     expect(toolLabelKey('upsert_location')).toBe('agent.tool.upsertSet')
@@ -99,6 +101,38 @@ describe('tool labels', () => {
 })
 
 describe('tool summaries', () => {
+  test('storyboard reordering reports whether the order changed', () => {
+    expect(describeToolChange(part({
+      type: 'tool-move_storyboard_shot',
+      toolMetadata: { impact: 'write', resource: 'storyboard-shot' },
+      output: { shotId: 'shot_b', sceneId: 'scene_001', moved: true, order: 0 },
+    }))).toMatchObject({
+      actionKey: 'agent.change.shotMoved',
+      resourceKey: 'agent.change.resource.storyboardShot',
+    })
+    expect(describeToolChange(part({
+      type: 'tool-move_storyboard_shot',
+      toolMetadata: { impact: 'write', resource: 'storyboard-shot' },
+      output: { shotId: 'shot_b', sceneId: 'scene_001', moved: false, order: 0 },
+    }))).toMatchObject({ actionKey: 'agent.change.shotPositionUnchanged' })
+  })
+
+  test('production shot reordering reports whether the roll order changed', () => {
+    expect(describeToolChange(part({
+      type: 'tool-move_production_shot',
+      toolMetadata: { impact: 'write', resource: 'production-roll' },
+      output: { shotId: 'pshot_b', rollId: 'proll_1', sceneId: 'scene_001', moved: true, order: 0 },
+    }))).toMatchObject({
+      actionKey: 'agent.change.productionShotMoved',
+      resourceKey: 'agent.change.resource.productionRoll',
+    })
+    expect(describeToolChange(part({
+      type: 'tool-move_production_shot',
+      toolMetadata: { impact: 'write', resource: 'production-roll' },
+      output: { shotId: 'pshot_b', rollId: 'proll_1', sceneId: 'scene_001', moved: false, order: 0 },
+    }))).toMatchObject({ actionKey: 'agent.change.productionShotPositionUnchanged' })
+  })
+
   test('interactive graph changes identify the changed resource and its name', () => {
     expect(describeToolChange(part({
       type: 'tool-update_interactive_node',

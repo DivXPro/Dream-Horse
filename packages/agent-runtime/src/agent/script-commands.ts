@@ -355,6 +355,17 @@ const executors: Record<ScriptCommandName, (ctx: Ctx, input: never) => unknown> 
     shots: ctx.session.getShotsByScene(input.sceneId as SceneId),
   }),
 
+  move_storyboard_shot: (ctx, input: { shotId: string; targetShotId: string; edge: 'before' | 'after' }) => {
+    const result = ctx.session.moveShotRelative(input.shotId as ShotId, input.targetShotId as ShotId, input.edge)
+    if (!result) {
+      throw new ScriptCommandError(pick({
+        'zh-CN': '无法移动分镜。请用 get_shots_by_scene 确认要移动的分镜和参照分镜是同一场次的两张剧本分镜卡。',
+        en: 'Could not move the shot. Use get_shots_by_scene to confirm that the source and target are distinct screenplay storyboard cards in the same scene.',
+      }, ctx.locale))
+    }
+    return { shotId: input.shotId, ...result }
+  },
+
   create_storyboard_shots: (ctx, input: { episodeId: string; sceneId: string; shots: StoryboardShotInput[] }) => {
     const sceneId = input.sceneId as SceneId
     const scene = ctx.session.getScene(sceneId)
@@ -461,6 +472,25 @@ const executors: Record<ScriptCommandName, (ctx: Ctx, input: never) => unknown> 
       shotIds.push(productionShot.id)
     })
     return { shotIds }
+  },
+
+  move_production_shot: (
+    ctx,
+    input: { shotId: string; targetShotId: string; edge: 'before' | 'after'; rollId?: string },
+  ) => {
+    const result = ctx.session.moveProductionShotRelative(
+      input.shotId as ProductionShotId,
+      input.targetShotId as ProductionShotId,
+      input.edge,
+      input.rollId as ProductionRollId | undefined,
+    )
+    if (!result) {
+      throw new ScriptCommandError(pick({
+        'zh-CN': '无法移动制片分镜。请用 get_production_rolls_by_scene 确认要移动的分镜和参照分镜是同一卷的两张不同分镜，且传入的 rollId 与镜头归属一致。',
+        en: 'Could not move the production shot. Use get_production_rolls_by_scene to confirm that the source and target are distinct shots in the same roll and that any supplied rollId matches the shot.',
+      }, ctx.locale))
+    }
+    return { shotId: input.shotId, ...result }
   },
 
   import_production_sketches: (ctx, input: {

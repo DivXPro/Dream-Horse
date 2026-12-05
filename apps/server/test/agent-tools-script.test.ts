@@ -33,7 +33,7 @@ describe('script tools', () => {
       locale: 'zh-CN',
       executeScript,
     })
-    for (const name of ['read_script', 'create_episode', 'update_episode', 'delete_episode', 'read_episode_outlines', 'update_episode_outline', 'delete_episode_outline', 'create_scene', 'append_blocks', 'update_block', 'update_block_range', 'delete_block', 'create_character_cue', 'set_scene_omitted', 'move_block', 'get_shots_by_scene', 'create_storyboard_shots', 'get_production_rolls_by_scene', 'create_production_shots', 'update_production_shot', 'delete_production_shot', 'update_storyboard_shot', 'delete_storyboard_shot', 'delete_storyboard_shots']) {
+    for (const name of ['read_script', 'create_episode', 'update_episode', 'delete_episode', 'read_episode_outlines', 'update_episode_outline', 'delete_episode_outline', 'create_scene', 'append_blocks', 'update_block', 'update_block_range', 'delete_block', 'create_character_cue', 'set_scene_omitted', 'move_block', 'get_shots_by_scene', 'move_storyboard_shot', 'create_storyboard_shots', 'get_production_rolls_by_scene', 'create_production_shots', 'move_production_shot', 'update_production_shot', 'delete_production_shot', 'update_storyboard_shot', 'delete_storyboard_shot', 'delete_storyboard_shots']) {
       expect(tools[name], name).toBeDefined()
       expect(tools[name]?.execute, name).toBeTypeOf('function')
     }
@@ -66,10 +66,12 @@ describe('script tools', () => {
       executeScript,
     })
     for (const name of ['create_storyboard_shots', 'create_production_shots']) {
-      expect(tools[name]?.description, name).toContain('新建独立镜头再调整顺序')
+      expect(tools[name]?.description, name).toContain('新建独立镜头')
       expect(tools[name]?.description, name).toContain('禁止改写相邻旧卡文本')
       expect(tools[name]?.description, name).toContain('图文错位')
     }
+    expect(tools.create_storyboard_shots?.description).toContain('move_storyboard_shot')
+    expect(tools.create_production_shots?.description).toContain('move_production_shot')
   })
 })
 
@@ -169,6 +171,64 @@ describe('server script tools in chat', () => {
     })
   }
 
+  test('moves storyboard shots relative to another shot and syncs the new order', async () => {
+    const dramaId = 'move-storyboard-shot'
+    await registerTestDramas(app, [dramaId])
+    const store = scriptStore(dramaId)
+    const draft = createDramaSession({ dramaId, episodes: {} })
+    const episodeId = createEpisode(draft, { title: '第一集' })
+    const heading = draft.getEpisodeBlocks(episodeId)[0]
+    if (heading?.type !== 'sceneHeading') throw new Error('missing initial scene')
+    const { sceneId } = heading
+    const otherEpisodeId = createEpisode(draft, { title: '第二集' })
+    const otherHeading = draft.getEpisodeBlocks(otherEpisodeId)[0]
+    if (otherHeading?.type !== 'sceneHeading') throw new Error('missing other scene')
+
+    const opening: Shot = { id: 'shot_open', episodeId, sceneId, order: 0, description: '码头远景', createdAt: 1 }
+    const detail: Shot = { id: 'shot_detail', episodeId, sceneId, order: 1, description: '船灯特写', createdAt: 2 }
+    const reaction: Shot = {
+      id: 'shot_reaction', episodeId, sceneId, order: 2, description: '船员回头',
+      assetId: 'asset_reaction', canvasX: 120, canvasY: 80, durationMs: 3500, createdAt: 3,
+    }
+    const other: Shot = {
+      id: 'shot_other', episodeId: otherEpisodeId, sceneId: otherHeading.sceneId, order: 0,
+      description: '海面', createdAt: 4,
+    }
+    for (const shot of [opening, detail, reaction, other]) draft.upsertShot(shot)
+    await store.writeSnapshot(snapshotRowFromSession(draft))
+    const browser = await restoreDrama(store, dramaId)
+    const agentApi = createInjectAgentApi(app, dramaId)
+    const executeScript = createScriptRunner()({
+      dramaId, agentApi, locale: 'zh-CN', agentMessageId: 'move-shot',
+      onHistoryError: (error) => { throw error },
+    })
+    const tools = buildAgentTools({ agentApi, executeScript, locale: 'zh-CN', listAssets: async () => [] })
+    const move = (input: unknown) => tools.move_storyboard_shot!.execute!(
+      input, { toolCallId: 'move-shot', messages: [], context: {} },
+    )
+
+    expect(tools.move_storyboard_shot?.metadata).toEqual({ impact: 'write', resource: 'storyboard-shot' })
+    const earlier = { shotId: reaction.id, targetShotId: opening.id, edge: 'before' }
+    await expect(move(earlier)).resolves.toEqual({ shotId: reaction.id, sceneId, moved: true, order: 0 })
+    await expect(move(earlier)).resolves.toMatchObject({ moved: false, order: 0 })
+    await expect(move({ ...earlier, targetShotId: reaction.id })).rejects.toThrow()
+    await expect(move({ ...earlier, targetShotId: 'shot_missing' })).rejects.toThrow()
+    await expect(move({ ...earlier, targetShotId: other.id })).rejects.toThrow()
+
+    const updates = await store.readUpdates(dramaId)
+    expect(updates).toHaveLength(1)
+    browser.importBatch(updates.map(({ bytes }) => bytes))
+    expect(browser.getShotsByScene(sceneId)).toEqual([
+      { ...reaction, order: 0 }, { ...opening, order: 1 }, { ...detail, order: 2 },
+    ])
+    expect(browser.getShotsByScene(other.sceneId)).toEqual([other])
+
+    await expect(move({ shotId: reaction.id, targetShotId: detail.id, edge: 'after' }))
+      .resolves.toEqual({ shotId: reaction.id, sceneId, moved: true, order: 2 })
+    const reloaded = await restoreDrama(store, dramaId)
+    expect(reloaded.getShotsByScene(sceneId)).toEqual([opening, detail, reaction])
+  })
+
   test('creates production rolls that the browser can sync and storyboard', async () => {
     const dramaId = 'create-production-roll'
     await registerTestDramas(app, [dramaId])
@@ -210,6 +270,67 @@ describe('server script tools in chat', () => {
     await expect(execute('create_production_shots', {
       rollId: inserted.rollId, shots: [{ description: '雾笼罩码头', durationMs: 15000 }],
     })).resolves.toEqual({ shotIds: [shots[0]!.id] })
+  })
+
+  test('moves production shots within a roll and preserves their image, references, and timing', async () => {
+    const dramaId = 'move-production-shot'
+    await registerTestDramas(app, [dramaId])
+    const store = scriptStore(dramaId)
+    const draft = createDramaSession({ dramaId, episodes: {} })
+    const episodeId = createEpisode(draft, { title: '第一集' })
+    const heading = draft.getEpisodeBlocks(episodeId)[0]
+    if (heading?.type !== 'sceneHeading') throw new Error('missing initial scene')
+    const { sceneId } = heading
+    const roll = draft.addProductionRoll(sceneId)!
+    const otherRoll = draft.addProductionRoll(sceneId)!
+    const [placeholder] = draft.getProductionShotsByRoll(roll.id)
+    const opening = { ...placeholder!, text: '客轮驶入', durationMs: 4000 }
+    const detail: ProductionShot = { ...opening, id: 'pshot_detail', order: 1, text: '船灯亮起', durationMs: 2000 }
+    const reaction: ProductionShot = {
+      ...opening, id: 'pshot_reaction', order: 2, text: '船员回头', durationMs: 3000,
+      imageAssetId: 'asset_reaction', sketchSource: { kind: 'canvas', nodeId: 'pimg_reaction' },
+      referenceNodeIds: ['pimg_light'], sourceShotId: 'shot_reaction',
+    }
+    const [other] = draft.getProductionShotsByRoll(otherRoll.id)
+    draft.upsertProductionShots([opening, detail, reaction])
+    await store.writeSnapshot(snapshotRowFromSession(draft))
+    const browser = await restoreDrama(store, dramaId)
+
+    const agentApi = createInjectAgentApi(app, dramaId)
+    const executeScript = createScriptRunner()({
+      dramaId, agentApi, locale: 'zh-CN', agentMessageId: 'move-production-shot',
+      onHistoryError: (error) => { throw error },
+    })
+    const tools = buildAgentTools({ agentApi, executeScript, locale: 'zh-CN', listAssets: async () => [] })
+    const move = (input: unknown) => tools.move_production_shot!.execute!(
+      input, { toolCallId: 'move-production-shot', messages: [], context: {} },
+    )
+    expect(tools.move_production_shot?.metadata).toEqual({ impact: 'write', resource: 'production-roll' })
+
+    const earlier = { shotId: reaction.id, targetShotId: opening.id, edge: 'before' }
+    await expect(move(earlier)).resolves.toEqual({
+      shotId: reaction.id, rollId: roll.id, sceneId, moved: true, order: 0,
+    })
+    await expect(move({ ...earlier, rollId: roll.id })).resolves.toMatchObject({ moved: false, order: 0 })
+    await expect(move({ ...earlier, rollId: otherRoll.id })).rejects.toThrow()
+    await expect(move({ ...earlier, targetShotId: other!.id })).rejects.toThrow()
+    await expect(move({ ...earlier, targetShotId: reaction.id })).rejects.toThrow()
+    await expect(move({ ...earlier, targetShotId: 'pshot_missing' })).rejects.toThrow()
+    await expect(move({ ...earlier, shotId: 'pshot_missing' })).rejects.toThrow()
+
+    const updates = await store.readUpdates(dramaId)
+    expect(updates).toHaveLength(1)
+    browser.importBatch(updates.map(({ bytes }) => bytes))
+    expect(browser.getProductionShotsByRoll(roll.id)).toEqual([
+      { ...reaction, order: 0 }, { ...opening, order: 1 }, { ...detail, order: 2 },
+    ])
+    expect(browser.getProductionRoll(roll.id)).toEqual(roll)
+    expect(browser.getProductionShotsByRoll(otherRoll.id)).toEqual([other])
+
+    await expect(move({ ...earlier, rollId: roll.id, targetShotId: detail.id, edge: 'after' }))
+      .resolves.toEqual({ shotId: reaction.id, rollId: roll.id, sceneId, moved: true, order: 2 })
+    const reloaded = await restoreDrama(store, dramaId)
+    expect(reloaded.getProductionShotsByRoll(roll.id)).toEqual([opening, detail, reaction])
   })
 
   test('persists sketches selected by the Agent so the browser can sync them', async () => {

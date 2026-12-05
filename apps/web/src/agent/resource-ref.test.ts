@@ -306,6 +306,37 @@ describe('resourceRefPartsForTool', () => {
     })
   })
 
+  test('move_storyboard_shot produces one shot tag', () => {
+    const runtime = createTestRuntime()
+    const { episodeId, scene } = firstScene(runtime)
+    const shotId = 'shot_moved' as ShotId
+    runtime.session.upsertShot({
+      id: shotId,
+      episodeId,
+      sceneId: scene.sceneId,
+      description: '船灯特写',
+      order: 0,
+      createdAt: 1,
+    })
+    const parts = resourceRefPartsForTool({
+      type: 'tool-move_storyboard_shot',
+      toolCallId: 'call-move',
+      state: 'output-available',
+      input: { shotId, targetShotId: 'shot_open', edge: 'before' },
+      output: { shotId, sceneId: scene.sceneId, moved: true, order: 0 },
+    }, runtime, t)
+
+    expect(parts).toHaveLength(1)
+    expect(parts[0]).toMatchObject({
+      type: 'data-resource-ref',
+      data: {
+        role: 'result',
+        groupId: 'tool-result:call-move',
+        ref: { kind: 'shot', id: shotId, episodeId, sceneId: scene.sceneId },
+      },
+    })
+  })
+
   test('update_production_shot produces one production-shot tag from its shotId', () => {
     const runtime = createTestRuntime()
     const roll = addProductionRoll(runtime)
@@ -353,6 +384,44 @@ describe('resourceRefPartsForTool', () => {
       data: {
         groupId: 'tool-result:call-pshot-fallback',
         ref: { kind: 'production-shot', id: shotId, rollId: roll.id },
+      },
+    })
+  })
+
+  test('move_production_shot produces one production-shot tag', () => {
+    const runtime = createTestRuntime()
+    const roll = addProductionRoll(runtime)
+    const shotId = 'pshot_moved' as ProductionShot['id']
+    runtime.session.upsertProductionShot({
+      id: shotId,
+      episodeId: roll.episodeId,
+      sceneId: roll.sceneId,
+      rollId: roll.id,
+      order: 0,
+      text: '船灯特写',
+      createdAt: 1,
+    })
+    const parts = resourceRefPartsForTool({
+      type: 'tool-move_production_shot',
+      toolCallId: 'call-move-production',
+      state: 'output-available',
+      input: { shotId, targetShotId: 'pshot_open', edge: 'before' },
+      output: { shotId, rollId: roll.id, sceneId: roll.sceneId, moved: true, order: 0 },
+    }, runtime, t)
+
+    expect(parts).toHaveLength(1)
+    expect(parts[0]).toMatchObject({
+      type: 'data-resource-ref',
+      data: {
+        role: 'result',
+        groupId: 'tool-result:call-move-production',
+        ref: {
+          kind: 'production-shot',
+          id: shotId,
+          episodeId: roll.episodeId,
+          sceneId: roll.sceneId,
+          rollId: roll.id,
+        },
       },
     })
   })

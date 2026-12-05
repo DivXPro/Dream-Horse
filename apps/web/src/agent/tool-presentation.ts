@@ -213,8 +213,10 @@ const TOOL_LABEL_KEYS: Record<string, string> = {
   create_production_shots: 'agent.tool.createProductionShots',
   import_production_sketches: 'shotSketch.importScript',
   update_production_shot: 'agent.tool.updateProductionShot',
+  move_production_shot: 'agent.tool.moveProductionShot',
   delete_production_shot: 'agent.tool.deleteProductionShot',
   update_storyboard_shot: 'agent.tool.updateStoryboardShot',
+  move_storyboard_shot: 'agent.tool.moveStoryboardShot',
   delete_storyboard_shot: 'agent.tool.deleteStoryboardShot',
   delete_storyboard_shots: 'agent.tool.deleteStoryboardShots',
   upsert_character_relation: 'agent.tool.upsertCharacterRelation',
@@ -444,6 +446,22 @@ export function describeToolChange(part: ToolPart): ChangeView {
   if (name === 'create_storyboard_shots' || name === 'create_production_shots') {
     const count = Array.isArray(output?.['shotIds']) ? output['shotIds'].length : 0
     return { actionKey: 'agent.change.shotsWritten', actionParams: { count }, details, failed }
+  }
+  if (name === 'move_storyboard_shot' && typeof output?.['moved'] === 'boolean') {
+    return {
+      actionKey: output['moved'] ? 'agent.change.shotMoved' : 'agent.change.shotPositionUnchanged',
+      ...(resourceKey ? { resourceKey } : {}),
+      details,
+      failed,
+    }
+  }
+  if (name === 'move_production_shot' && typeof output?.['moved'] === 'boolean') {
+    return {
+      actionKey: output['moved'] ? 'agent.change.productionShotMoved' : 'agent.change.productionShotPositionUnchanged',
+      ...(resourceKey ? { resourceKey } : {}),
+      details,
+      failed,
+    }
   }
   if (name === 'import_production_sketches') {
     const count = Array.isArray(output?.['shotIds']) ? output['shotIds'].length : 0
