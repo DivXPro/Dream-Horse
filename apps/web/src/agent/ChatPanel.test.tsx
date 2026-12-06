@@ -1,4 +1,5 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { Profiler } from 'react'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import { createUIMessageStreamResponse } from 'ai'
 import type { UIMessage, UIMessageChunk } from 'ai'
@@ -163,6 +164,63 @@ function restoredTranscript(todos: TodoList, text: string): UIMessage[] {
 }
 
 describe('ChatPanel', () => {
+  test('coalesces bursty stream updates and displays the complete reply when the turn ends', async () => {
+    let stream: ReadableStreamDefaultController<UIMessageChunk>
+    const fetchFn: typeof fetch = async (input) => {
+      const url = String(input)
+      if (url.endsWith('/agent/chat')) return createUIMessageStreamResponse({
+        stream: new ReadableStream({
+          start(controller) {
+            stream = controller
+            controller.enqueue({ type: 'start', messageId: 'a1' })
+            controller.enqueue({ type: 'text-start', id: 't1' })
+            controller.enqueue({ type: 'text-delta', id: 't1', delta: '画布' })
+          },
+        }),
+      })
+      if (url.endsWith('/messages')) return jsonResponse({ messages: [] })
+      if (url.endsWith('/attachments')) return jsonResponse({ attachments: [] })
+      return jsonResponse({ batches: [] })
+    }
+    const runtime = makeRuntime(fetchFn)
+    const onRender = vi.fn()
+    render(
+      <AppRuntimeContext.Provider value={runtime}>
+        <Profiler id="chat" onRender={onRender}>
+          <ChatPanel
+            agent={runtime.agent!}
+            sessionId="s1"
+            ensureSession={async () => ({ id: 's1' })}
+            activateSession={() => {}}
+          />
+        </Profiler>
+      </AppRuntimeContext.Provider>,
+    )
+    await screen.findByPlaceholderText(/让梦马帮你/)
+    vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] })
+    try {
+      await act(async () => typeAndSend('检查画布'))
+      onRender.mockClear()
+      for (const delta of '保持响应直到完成。') {
+        await act(async () => {
+          await vi.advanceTimersByTimeAsync(2)
+          stream.enqueue({ type: 'text-delta', id: 't1', delta })
+        })
+      }
+      expect(onRender.mock.calls.length).toBeLessThanOrEqual(2)
+
+      await act(async () => {
+        stream.enqueue({ type: 'text-end', id: 't1' })
+        stream.enqueue({ type: 'finish', finishReason: 'stop' })
+        stream.close()
+      })
+      expect(screen.getByRole('button', { name: '发送' })).toBeInTheDocument()
+    } finally {
+      vi.useRealTimers()
+    }
+    expect(await findAssistantText('画布保持响应直到完成。')).toBeInTheDocument()
+  })
+
   test('recovers running state and updates the feed and Todo List until the turn finishes', async () => {
     let snapshot = {
       running: true, version: 1,

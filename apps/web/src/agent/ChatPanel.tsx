@@ -45,6 +45,7 @@ import { clearRecoverableModelInterruption, getRecoverableModelInterruption, isR
 
 /** Stable empty snapshot: the strip renders nothing while no batch exists. */
 const NO_RECENT_BATCHES: readonly HistoryBatchSummary[] = []
+const STREAM_UI_UPDATE_INTERVAL_MS = 50
 const SESSION_REFRESH_INTERVAL_MS = 1000
 const SESSION_READ_TIMEOUT_MS = 10_000
 
@@ -317,6 +318,7 @@ function ChatSurface({
   const refreshRead = useRef<AbortController | null>(null)
   const chat = useChat({
     messages: initialMessages,
+    throttle: STREAM_UI_UPDATE_INTERVAL_MS,
     transport: new DefaultChatTransport({
       api: `${agent.baseUrl}/dramas/${encodeURIComponent(agent.dramaId)}/agent/chat`,
       fetch: agent.fetchFn,
