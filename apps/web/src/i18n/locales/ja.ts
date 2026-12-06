@@ -1591,6 +1591,7 @@ export const ja: typeof zhCN = {
       completed: '完成',
       ready: '撮影可能',
       missingAria: '撮影前の不足 {{count}} 件を表示',
+      noticeAria: '撮影の注意 {{count}} 件を表示',
       missingCount: '不足 {{count}} 件',
       genParams: '生成パラメータ',
       settingsSummary: '撮影設定の概要',

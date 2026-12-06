@@ -1606,6 +1606,7 @@ export const ko: typeof zhCN = {
       completed: '완료됨',
       ready: '촬영 준비 완료',
       missingAria: '충족하지 않은 조건 {{count}}개 보기',
+      noticeAria: '촬영 알림 {{count}}개 보기',
       missingCount: '{{count}}개 필요',
       genParams: '생성 설정',
       settingsSummary: '촬영 설정 요약',

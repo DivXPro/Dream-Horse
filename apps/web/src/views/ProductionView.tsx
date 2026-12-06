@@ -39,6 +39,7 @@ import type {
   Character,
   Set,
   ProductionRoll,
+  ProductionRollId,
   ProductionImageNodeId,
   ProductionTextNodeId,
   ProductionShot,
@@ -59,7 +60,7 @@ import { IconSwap } from '@/components/ui/icon-swap'
 import { useAppRuntime } from '../runtime.js'
 import { useHashRoute } from '../router.js'
 import { useImageGenJobs } from '../imagegen/useImageGenJobs.js'
-import { useVideoGenJobs } from '../videogen/useVideoGenJobs.js'
+import { useVideoGenJobs, type SceneVideoVersion } from '../videogen/useVideoGenJobs.js'
 import {
   buildSceneFlow,
   flowInputKindForNodeId,
@@ -395,7 +396,7 @@ function ProductionWorkspace({ initialPosition }: { initialPosition: ProductionP
 
   // 每卷的视频视图:新 job 按 rollId 分组;无 rollId 的旧 job 归到该场最早创建的卷。
   const rollVideo = useMemo(() => {
-    const map = new Map<string, ReturnType<typeof stateForRoll>>()
+    const map = new Map<ProductionRollId, ReturnType<typeof stateForRoll>>()
     for (const item of rollSequence) {
       map.set(
         item.roll.id,
@@ -404,6 +405,29 @@ function ProductionWorkspace({ initialPosition }: { initialPosition: ProductionP
     }
     return map
   }, [rollSequence, stateForRoll])
+
+  const latestRollVersions = useRef(new Map<ProductionRollId, SceneVideoVersion | null>())
+  useEffect(() => {
+    latestRollVersions.current.clear()
+  }, [session])
+  useEffect(() => {
+    if (!videoJobs.jobsLoaded) return
+    for (const [rollId, video] of rollVideo) {
+      const latest = video.versions[0]
+      if (!latestRollVersions.current.has(rollId)) {
+        latestRollVersions.current.set(rollId, latest ?? null)
+        continue
+      }
+      if (!latest) continue
+      const previous = latestRollVersions.current.get(rollId)
+      if (previous && (previous.jobId === latest.jobId || previous.createdAt > latest.createdAt)) continue
+      latestRollVersions.current.set(rollId, latest)
+      const roll = session.getProductionRoll(rollId)
+      if (roll && roll.videoSelectedAssetId !== latest.videoAssetId) {
+        session.upsertProductionRoll({ ...roll, videoSelectedAssetId: latest.videoAssetId })
+      }
+    }
+  }, [rollVideo, session, videoJobs.jobsLoaded])
 
   // 本场各卷的分镜(卷内 order 排序);防御:rollId 缺失或指向不存在卷的
   // 分镜并入最早创建的卷展示。

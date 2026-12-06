@@ -99,6 +99,7 @@ export function useVideoGenJobs(config: VideoGenClientConfig | null) {
   const [defaultProvider, setDefaultProvider] = useState<string | null>(null)
   const [providersLoaded, setProvidersLoaded] = useState(false)
   const [jobs, setJobs] = useState<VideoGenJobDto[]>([])
+  const [jobsLoaded, setJobsLoaded] = useState(false)
   const [rollPreviews, setRollPreviews] = useState<RollVideoPreview[]>([])
 
   // The poll/refresh callbacks read config through a ref so they never
@@ -111,6 +112,7 @@ export function useVideoGenJobs(config: VideoGenClientConfig | null) {
     if (!c) return
     try {
       setJobs(await listVideoJobs(c.baseUrl, c.dramaId, LIST_LIMIT, c.fetchFn ?? fetch))
+      setJobsLoaded(true)
     } catch {
       // Polling is best-effort: a transient failure keeps the last snapshot.
     }
@@ -313,5 +315,5 @@ export function useVideoGenJobs(config: VideoGenClientConfig | null) {
     return stored && (!recent || stored.createdAt > recent.createdAt) ? stored : recent
   }
 
-  return { providers, providersLoaded, defaultProvider, stateForShot, stateForScene, stateForRoll, previewForRoll, createJob, checkPreflight, refresh }
+  return { providers, providersLoaded, defaultProvider, jobsLoaded, stateForShot, stateForScene, stateForRoll, previewForRoll, createJob, checkPreflight, refresh }
 }

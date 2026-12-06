@@ -611,7 +611,9 @@ const VIDEO_PROVIDERS = {
   defaultProvider: 'seedance',
 }
 
-function videoProvidersWithReferences(options: { mixedReferences?: boolean } = {}) {
+function videoProvidersWithReferences(
+  options: { mixedReferences?: boolean; maxReferenceImages?: number } = {},
+) {
   const providers = structuredClone(VIDEO_PROVIDERS) as {
     providers: VideoGenProviderDto[]
     defaultProvider: string
@@ -619,14 +621,14 @@ function videoProvidersWithReferences(options: { mixedReferences?: boolean } = {
   for (const provider of providers.providers) {
     provider.capabilities = {
       ...provider.capabilities,
-      maxReferenceImages: 4,
+      maxReferenceImages: options.maxReferenceImages ?? 4,
       supports: { ...provider.capabilities.supports, mixedReferences: options.mixedReferences ?? true },
     }
     provider.modelModes = provider.modelModes.map((mode) => ({
       ...mode,
       capabilities: {
         ...mode.capabilities,
-        maxReferenceImages: 4,
+        maxReferenceImages: options.maxReferenceImages ?? 4,
         supports: { ...mode.capabilities.supports, mixedReferences: options.mixedReferences ?? true },
       },
     }))
@@ -2518,6 +2520,49 @@ describe('ProductionView 开拍链路(按卷)', () => {
     return { session, entityStore, roll }
   }
 
+  test.each(['submit', 'job', 'poll'] as const)('拍摄失败通过弹窗提示，并可在关闭后重新开拍 (%s)', async (phase) => {
+    const { session, entityStore, roll } = shootableWorld()
+    upsertProductionShot(session, { rollId: roll.id, durationMs: 5000, imageAssetId: 'asset_sb_1' })
+    const message = 'kling prompt exceeds 2500 chars after material binding'
+    const error = { code: 'INVALID_REQUEST', message }
+    let failedJob: VideoGenJobDto | undefined
+    const api = fakeApi(() => failedJob ? [failedJob] : [], videoProvidersWithReferences())
+    let submissions = 0
+    const fetchFn: typeof fetch = async (url, init) => {
+      if (init?.method === 'POST' && /\/video-gen\/(?:agent-)?jobs$/.test(String(url))) {
+        submissions += 1
+        if (submissions === 1) {
+          if (phase === 'submit') return json({ error }, 400)
+          const response = await api.fetchFn(url, init)
+          const { job } = await response.clone().json() as { job: VideoGenJobDto }
+          failedJob = { ...job, status: 'failed', error }
+          return phase === 'job' ? json({ job: failedJob }) : response
+        }
+      }
+      return api.fetchFn(url, init)
+    }
+    renderView(session, entityStore, { fetchFn })
+
+    const shootButton = screen.getByTestId(`flow-shoot-${roll.id}`)
+    await waitFor(() => expect(shootButton).toBeEnabled())
+    fireEvent.click(shootButton)
+
+    const alert = await screen.findByRole('alertdialog', { name: '拍摄失败' }, { timeout: 4000 })
+    expect(alert).toHaveTextContent(message)
+    expect(screen.getByTestId(`flow-shoot-node-${roll.id}`)).not.toHaveTextContent(message)
+    fireEvent.click(within(alert).getByRole('button', { name: '关闭' }))
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument())
+    if (phase !== 'submit') {
+      fireEvent.click(screen.getByRole('button', { name: '拍摄失败' }))
+      const details = await screen.findByRole('alertdialog', { name: '拍摄失败' })
+      expect(details).toHaveTextContent(message)
+      fireEvent.click(within(details).getByRole('button', { name: '关闭' }))
+      await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument())
+    }
+    fireEvent.click(shootButton)
+    await waitFor(() => expect(submissions).toBe(2))
+  })
+
   test('拍摄工具栏设置本卷时长并用于预检和开拍', async () => {
     const { session, entityStore, roll } = shootableWorld()
     const shot = upsertProductionShot(session, {
@@ -2681,6 +2726,33 @@ describe('ProductionView 开拍链路(按卷)', () => {
     expect(screen.getByTestId(`flow-shoot-${roll.id}`)).toBeDisabled()
   })
 
+  test('参考图超出模型上限时通过拍摄节点状态提示展示', async () => {
+    const { session, entityStore, roll } = shootableWorld()
+    const setEntity = entityStore.getSet('set_001')!
+    entityStore.upsertSet({ ...setEntity, imageAssetId: 'asset_overflow_loc' })
+    upsertProductionShot(session, {
+      rollId: roll.id,
+      durationMs: 5000,
+      imageAssetId: 'asset_sb_overflow',
+    })
+    const { fetchFn } = fakeApi(() => [], videoProvidersWithReferences({ maxReferenceImages: 2 }))
+    renderView(session, entityStore, { fetchFn })
+
+    const status = await screen.findByTestId(`flow-shoot-status-${roll.id}`)
+    expect(status).toHaveAttribute('aria-label', '查看拍摄提示 1 条')
+    expect(
+      screen.queryByText('分镜拼图占用 1 个名额，另有 1 张外观参考超出模型上限'),
+    ).not.toBeInTheDocument()
+
+    fireEvent.click(status)
+    const missing = await screen.findByTestId(`flow-shoot-missing-${roll.id}`)
+    expect(missing).toHaveTextContent('分镜拼图占用 1 个名额，另有 1 张外观参考超出模型上限')
+    const dots = missing.querySelectorAll('li > span[aria-hidden="true"]')
+    expect(dots).toHaveLength(1)
+    expect(dots[0]).toHaveClass('bg-amber-400')
+    expect(screen.getByTestId(`flow-shoot-${roll.id}`)).toBeEnabled()
+  })
+
   test('开拍提交卷级 POST:sceneId/rollId/timeline/首帧=首个有图分镜/brief', async () => {
     const { session, entityStore, roll } = shootableWorld()
     const first = upsertProductionShot(session, {
@@ -2730,6 +2802,9 @@ describe('ProductionView 开拍链路(按卷)', () => {
       'aria-label',
       '拍摄中…',
     )
+    const preview = screen.getByTestId(`flow-shoot-preview-${roll.id}`)
+    expect(within(preview).getByTestId('media-busy')).toHaveAttribute('data-busy', 'true')
+    expect(within(preview).getByTestId('media-busy').querySelector('canvas')).not.toBeNull()
   })
 
   test('provider 能力未加载时禁用开拍,加载后提交显性参考', async () => {
@@ -3494,6 +3569,67 @@ describe('ProductionView 开拍链路(按卷)', () => {
     )
     expect(screen.getByTestId(`flow-video-${roll.id}`)).toHaveAttribute('src', '/api/assets/asset_old')
     expect(api.calls.some((call) => call.body?.rollId === roll.id)).toBe(false)
+  })
+
+  test.each(['sync', 'poll'] as const)('新视频生成完成后自动指向最新版本 (%s)', async (phase) => {
+    const { session, entityStore, roll } = shootableWorld()
+    const otherRoll = addRoll(session, { sceneId: roll.sceneId })
+    upsertProductionShot(session, { rollId: roll.id, durationMs: 5000, imageAssetId: 'asset_sb_1' })
+    const oldJob = sceneJob({
+      id: 'vjob_old',
+      assetIds: ['asset_old'],
+      request: {
+        prompt: 'p',
+        mode: 'image_to_video',
+        aspectRatio: '16:9',
+        durationSec: 5,
+        resolution: '720p',
+        sceneId: 'scene_001',
+        rollId: roll.id,
+      },
+      createdAt: 40,
+      updatedAt: 40,
+    })
+    session.upsertProductionRoll({ ...roll, videoSelectedAssetId: 'asset_old' })
+    const previousJob = { ...oldJob, id: 'vjob_previous', assetIds: ['asset_previous'], createdAt: 60, updatedAt: 60 }
+    let jobs = [previousJob, oldJob]
+    let completedJob: VideoGenJobDto | undefined
+    const api = fakeApi(() => jobs, videoProvidersWithReferences(), 10)
+    const fetchFn: typeof fetch = async (url, init) => {
+      const response = await api.fetchFn(url, init)
+      if (init?.method === 'POST' && /\/video-gen\/(?:agent-)?jobs$/.test(String(url))) {
+        const { job } = await response.clone().json() as { job: VideoGenJobDto }
+        completedJob = { ...job, status: 'succeeded', assetIds: ['asset_new'], updatedAt: 120 }
+        if (phase === 'sync') return json({ job: completedJob })
+      }
+      return response
+    }
+    renderView(session, entityStore, { fetchFn })
+
+    fireEvent.click(await screen.findByTestId(`roll-card-${roll.id}`))
+    expect(await screen.findByTestId(`flow-video-${roll.id}`)).toHaveAttribute('src', '/api/assets/asset_old')
+    const shootButton = screen.getByTestId(`flow-shoot-${roll.id}`)
+    await waitFor(() => expect(shootButton).toBeEnabled())
+    fireEvent.click(shootButton)
+    if (phase === 'poll') {
+      const preview = screen.getByTestId(`flow-shoot-preview-${roll.id}`)
+      const overlay = within(preview).getByTestId('media-busy')
+      expect(overlay).toHaveAttribute('data-busy', 'true')
+      expect(overlay.querySelector('canvas')).not.toBeNull()
+      await waitFor(() => expect(completedJob).toBeDefined())
+      fireEvent.click(screen.getByTestId(`roll-card-${otherRoll.id}`))
+      expect(await screen.findByTestId(`flow-shoot-node-${otherRoll.id}`)).toBeInTheDocument()
+      jobs = [completedJob!, ...jobs]
+    }
+    await waitFor(
+      () => expect(session.getProductionRoll(roll.id)?.videoSelectedAssetId).toBe('asset_new'),
+      { timeout: 5000 },
+    )
+    if (phase === 'poll') fireEvent.click(screen.getByTestId(`roll-card-${roll.id}`))
+    expect(await screen.findByTestId(`flow-video-${roll.id}`)).toHaveAttribute('src', '/api/assets/asset_new')
+    expect(screen.getByTestId('flow-version-select-vjob_new')).toHaveAttribute('aria-current', 'true')
+    const preview = screen.getByTestId(`flow-shoot-preview-${roll.id}`)
+    expect(within(preview).getByTestId('media-busy')).toHaveAttribute('data-busy', 'false')
   })
 
   test('成片可通过放大按钮或双击进入预览,点遮罩或按 Escape 关闭', async () => {
@@ -5590,7 +5726,7 @@ describe('ProductionView 图片节点', () => {
     expect(screen.getByRole('img', { name: '图片节点参考图' })).toHaveAttribute('src', '/api/assets/asset_old')
   })
 
-  test('失败任务显示错误,重试使用当前提示词并保留旧图', async () => {
+  test('生图失败详情在弹窗中显示，重试使用当前提示词并保留旧图', async () => {
     const { session, entityStore } = makeWorld()
     const roll = addRoll(session, {
       sceneId: 'scene_001' as SceneId,
@@ -5606,15 +5742,53 @@ describe('ProductionView 图片节点', () => {
     }
     const api = fakeApi(() => [], VIDEO_PROVIDERS, 3, () => [failed])
     renderView(session, entityStore, api)
-    expect(await screen.findByText('生图失败')).toBeInTheDocument()
+
+    const card = await screen.findByTestId('flow-image-node-pimage_1')
+    const failureButton = await within(card).findByRole('button', { name: '生图失败' })
+    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument()
+    expect(card).not.toHaveTextContent('provider failed')
     expect(screen.getByRole('img', { name: '图片节点参考图' })).toHaveAttribute('src', '/api/assets/asset_old')
     fireEvent.change(screen.getByRole('textbox', { name: '图片提示词' }), { target: { value: '当前提示词' } })
-    fireEvent.click(screen.getByRole('button', { name: '重试' }))
+    fireEvent.click(failureButton)
+    const dialog = await screen.findByRole('alertdialog', { name: '生图失败' })
+    expect(dialog).toHaveTextContent('provider failed')
+    expect(card).not.toContainElement(dialog)
+    fireEvent.click(within(dialog).getByRole('button', { name: '重试' }))
     await waitFor(() => expect(api.calls.some((call) => call.url.endsWith('/image-gen/jobs'))).toBe(true))
     await waitFor(() => expect(screen.getByRole('button', { name: '重新生成图片' })).toBeDisabled())
-    expect(screen.queryByText('生图失败')).not.toBeInTheDocument()
+    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument()
     expect(api.calls.find((call) => call.url.endsWith('/image-gen/jobs'))?.body?.prompt).toBe('当前提示词')
     expect(session.getProductionRoll(roll.id)?.imageNodes?.[0]?.imageAssetId).toBe('asset_old')
+  })
+
+  test.each(['submit', 'job'] as const)('生图提交失败直接弹窗 (%s)', async (phase) => {
+    const { session, entityStore } = makeWorld()
+    addRoll(session, {
+      sceneId: 'scene_001' as SceneId,
+      imageNodes: [imageNode('pimage_1', { prompt: '雨夜霓虹' })],
+    })
+    const api = fakeApi(() => [])
+    const error = { code: 'FAILED', message: 'image provider rejected the request' }
+    const fetchFn: typeof fetch = async (url, init) => {
+      if (!String(url).endsWith('/image-gen/jobs') || init?.method !== 'POST') {
+        return api.fetchFn(url, init)
+      }
+      if (phase === 'submit') return json({ error }, 400)
+      const response = await api.fetchFn(url, init)
+      const { job } = await response.json() as { job: ImageGenJobDto }
+      return json({ job: { ...job, status: 'failed', error } })
+    }
+    renderView(session, entityStore, { fetchFn })
+
+    const generate = await screen.findByRole('button', { name: '生成图片' })
+    await waitFor(() => expect(generate).toBeEnabled())
+    fireEvent.click(generate)
+    const dialog = await screen.findByRole('alertdialog', { name: '生图失败' })
+    expect(dialog).toHaveTextContent(error.message)
+    expect(screen.getByTestId('flow-image-node-pimage_1')).not.toHaveTextContent(error.message)
+    fireEvent.click(within(dialog).getByRole('button', { name: '关闭' }))
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument())
+    expect(generate).toBeEnabled()
   })
 
   test('同步成功且操作令牌未变化时立即显示新图', async () => {

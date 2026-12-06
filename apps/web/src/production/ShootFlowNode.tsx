@@ -22,6 +22,16 @@ import { toast } from 'sonner'
 import { cn } from '@/lib/utils'
 import { useTranslation } from '@/i18n'
 import { PreviewIconButton, usePreviewTooltipSide } from '@/components/PreviewControls'
+import { ImageGenerationOverlay } from '../components/ImageGenerationOverlay.js'
+import {
+  AlertDialog,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from '@/components/ui/alert-dialog'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogClose, DialogContent, DialogTitle } from '@/components/ui/dialog'
 import { IconTooltipButton } from '@/components/ui/icon-tooltip'
@@ -30,7 +40,6 @@ import { CollectMediaDialog } from '@/media-library/CollectMediaDialog'
 import { NodeMediaAction } from './NodeMediaAction.js'
 import { Popover, PopoverContent, PopoverTitle, PopoverTrigger } from '@/components/ui/popover'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
-import { GenErrorAlert } from '../components/GenErrorAlert.js'
 import { collectRollReferences, collectStoryboardReferences } from '../imagegen/references.js'
 import {
   imageSizeForAspectRatio,
@@ -79,6 +88,8 @@ const MISSING_PREREQ_DOT_CLASS: Record<string, string> = {
   'production.prereq.needShotImage': 'bg-amber-400',
   'production.prereq.segmentTooShort': 'bg-orange-400',
   'production.prereq.overBudget': 'bg-rose-500',
+  'production.prereq.referenceOverflow': 'bg-amber-400',
+  'production.prereq.referenceOverflowFirstFrame': 'bg-amber-400',
 }
 
 function VideoVersionStrip({
@@ -254,13 +265,27 @@ export function ShootFlowNode({ selected }: { selected?: boolean | undefined }) 
   >(null)
   const [preflightAttempt, setPreflightAttempt] = useState(0)
   const submittingRef = useRef(false)
-  const [shootError, setShootError] = useState<string | null>(null)
+  const observedJobId = useRef<string | null>(null)
+  const [shootError, setShootError] = useState<{ rollId: string; message: string } | null>(null)
   const [videoPreviewOpen, setVideoPreviewOpen] = useState(false)
   const [videoPlaying, setVideoPlaying] = useState(false)
   const videoRef = useRef<HTMLVideoElement>(null)
   const videoExpandRef = useRef<HTMLButtonElement>(null)
   const model = currentRoll
   const { roll, video, prevLastFrameAssetId } = model
+  const shootFailedTitle = t('production.nodes.shootFailed')
+  const activeJobId = video.activeJob?.id
+  const failedJobId = video.failedJob?.id
+  const failedJobMessage = video.failedJob?.error?.message ?? shootFailedTitle
+  useEffect(() => {
+    if (activeJobId !== undefined) {
+      observedJobId.current = activeJobId
+    } else if (failedJobId === observedJobId.current) {
+      observedJobId.current = null
+      setShootError({ rollId: roll.id, message: failedJobMessage })
+    }
+  }, [activeJobId, failedJobId, failedJobMessage, roll.id])
+  const currentShootError = shootError?.rollId === roll.id ? shootError : null
   const imageNodes = roll.imageNodes ?? []
   const shots = model.shots.map((shot) => ({
     ...shot, imageAssetId: resolveShotSketch(shot, imageNodes, session).assetId,
@@ -536,6 +561,16 @@ export function ShootFlowNode({ selected }: { selected?: boolean | undefined }) 
   const preflightError = currentPreflight && 'error' in currentPreflight ? currentPreflight.error : null
   if (preflightError !== null) missing.push({ key: 'production.prereq.assetCheck', params: { message: preflightError } })
   const canShoot = missing.length === 0 && !checking
+  const statusNotices: { key: string; params?: Record<string, unknown> }[] =
+    droppedReferences > 0 && referenceSlots > 0
+      ? [{
+          key: useStoryboardReference
+            ? 'production.prereq.referenceOverflow'
+            : 'production.prereq.referenceOverflowFirstFrame',
+          params: { count: droppedReferences },
+        }]
+      : []
+  const statusItems = [...missing, ...statusNotices]
 
   const selectedVersion =
     video.versions.find((version) => version.videoAssetId === roll.videoSelectedAssetId) ??
@@ -600,6 +635,13 @@ export function ShootFlowNode({ selected }: { selected?: boolean | undefined }) 
         referenceMissingPolicy: 'skip',
         autoReferences: false,
       }, { agent: useAgent })
+      if (job.status === 'failed') {
+        setShootError({ rollId: roll.id, message: job.error?.message ?? shootFailedTitle })
+        return
+      }
+      if (job.status === 'succeeded' && job.assetIds?.[0]) {
+        patchRoll({ videoSelectedAssetId: job.assetIds[0] })
+      }
       const jobNoteKind = noteKind(job.request.brief?.note)
       if (capabilityNote) {
         toast.info(t('production.toast.noAppearanceRef'))
@@ -607,7 +649,7 @@ export function ShootFlowNode({ selected }: { selected?: boolean | undefined }) 
         toast.info(t('production.toast.noReferences'))
       }
     } catch (error) {
-      setShootError(error instanceof Error ? error.message : String(error))
+      setShootError({ rollId: roll.id, message: error instanceof Error ? error.message : String(error) })
     } finally {
       submittingRef.current = false
       setShooting(false)
@@ -639,42 +681,7 @@ export function ShootFlowNode({ selected }: { selected?: boolean | undefined }) 
       </TooltipTrigger>
       <TooltipContent>{t('production.prereq.checking')}</TooltipContent>
     </Tooltip>
-  ) : selectedVersion !== null && canShoot ? (
-    <Tooltip delay={150}>
-      <TooltipTrigger
-        render={
-          <button
-            type="button"
-            aria-label={t('production.nodes.completed')}
-            data-testid={`flow-shoot-completed-${roll.id}`}
-            className={statusButtonClass}
-          />
-        }
-      >
-        <Check className="size-3 text-emerald-500" />
-      </TooltipTrigger>
-      <TooltipContent>{t('production.nodes.completed')}</TooltipContent>
-    </Tooltip>
-  ) : canShoot ? (
-    <Tooltip delay={150}>
-      <TooltipTrigger
-        render={
-          <button
-            type="button"
-            aria-label={t('production.nodes.ready')}
-            data-testid={`flow-shoot-ready-${roll.id}`}
-            className={statusButtonClass}
-          />
-        }
-      >
-        <span className="relative flex size-1.5">
-          <span className="absolute inset-0 animate-ping rounded-full bg-emerald-500/40" />
-          <span className="relative size-1.5 rounded-full bg-emerald-500" />
-        </span>
-      </TooltipTrigger>
-      <TooltipContent>{t('production.nodes.ready')}</TooltipContent>
-    </Tooltip>
-  ) : (
+  ) : statusItems.length > 0 ? (
     <Popover>
       <PopoverTrigger
         openOnHover
@@ -684,7 +691,11 @@ export function ShootFlowNode({ selected }: { selected?: boolean | undefined }) 
           <button
             type="button"
             className={statusButtonClass}
-            aria-label={t('production.nodes.missingAria', { count: missing.length })}
+            aria-label={
+              missing.length > 0
+                ? t('production.nodes.missingAria', { count: missing.length })
+                : t('production.nodes.noticeAria', { count: statusNotices.length })
+            }
             data-testid={`flow-shoot-status-${roll.id}`}
           />
         }
@@ -694,7 +705,7 @@ export function ShootFlowNode({ selected }: { selected?: boolean | undefined }) 
       <PopoverContent side="bottom" align="end" sideOffset={8} className="w-64 p-3 text-xs">
         <div data-testid={`flow-shoot-missing-${roll.id}`}>
           <ul className="flex flex-col gap-1.5">
-            {missing.map((item, index) => {
+            {statusItems.map((item, index) => {
               const names = item.params?.names
               const params = Array.isArray(names)
                 ? {
@@ -733,7 +744,42 @@ export function ShootFlowNode({ selected }: { selected?: boolean | undefined }) 
         </div>
       </PopoverContent>
     </Popover>
-  )
+  ) : selectedVersion !== null && canShoot ? (
+    <Tooltip delay={150}>
+      <TooltipTrigger
+        render={
+          <button
+            type="button"
+            aria-label={t('production.nodes.completed')}
+            data-testid={`flow-shoot-completed-${roll.id}`}
+            className={statusButtonClass}
+          />
+        }
+      >
+        <Check className="size-3 text-emerald-500" />
+      </TooltipTrigger>
+      <TooltipContent>{t('production.nodes.completed')}</TooltipContent>
+    </Tooltip>
+  ) : canShoot ? (
+    <Tooltip delay={150}>
+      <TooltipTrigger
+        render={
+          <button
+            type="button"
+            aria-label={t('production.nodes.ready')}
+            data-testid={`flow-shoot-ready-${roll.id}`}
+            className={statusButtonClass}
+          />
+        }
+      >
+        <span className="relative flex size-1.5">
+          <span className="absolute inset-0 animate-ping rounded-full bg-emerald-500/40" />
+          <span className="relative size-1.5 rounded-full bg-emerald-500" />
+        </span>
+      </TooltipTrigger>
+      <TooltipContent>{t('production.nodes.ready')}</TooltipContent>
+    </Tooltip>
+  ) : null
 
   const shootActionLabel = busy
     ? t('production.nodes.shooting')
@@ -857,7 +903,22 @@ export function ShootFlowNode({ selected }: { selected?: boolean | undefined }) 
           rollId: roll.id,
         }}
         titleMeta={t(rollNameLabel.key, rollNameLabel.params)}
-        titleAccessory={statusBadge}
+        titleAccessory={video.failedJob && !busy ? (
+          <div className="flex items-center gap-1">
+            <IconTooltipButton
+              label={shootFailedTitle}
+              aria-haspopup="dialog"
+              className="size-5 rounded-full text-destructive"
+              onClick={(event) => {
+                event.stopPropagation()
+                setShootError({ rollId: roll.id, message: failedJobMessage })
+              }}
+            >
+              <WarningCircle />
+            </IconTooltipButton>
+            {statusBadge}
+          </div>
+        ) : statusBadge}
         toolbarActions={toolbarActions}
         toolbarPersistent
         style={{ width: shootNodeWidth }}
@@ -951,6 +1012,12 @@ export function ShootFlowNode({ selected }: { selected?: boolean | undefined }) 
                 </p>
               </div>
             )}
+            <ImageGenerationOverlay
+              busy={busy}
+              status={busy ? t('production.nodes.shooting') : undefined}
+              statusTestId={`flow-shoot-progress-${roll.id}`}
+              className="z-20"
+            />
             <div
               className={cn(
                 'nodrag absolute right-2 bottom-2 z-30 transition-[opacity,transform] duration-150 ease-out',
@@ -979,34 +1046,25 @@ export function ShootFlowNode({ selected }: { selected?: boolean | undefined }) 
               </Tooltip>
             </div>
         </div>
-        {shootError !== null && (
-          <p
-            data-testid={`flow-shoot-error-${roll.id}`}
-            className="mx-3 mt-2 rounded-lg border border-destructive/25 bg-destructive/10 px-2.5 py-1.5 text-xs text-destructive"
-          >
-            {shootError}
-          </p>
-        )}
-        {droppedReferences > 0 && (
-          <p className="mx-3 mt-2 text-xs text-muted-foreground">
-            {t(
-              useStoryboardReference
-                ? 'production.prereq.referenceOverflow'
-                : 'production.prereq.referenceOverflowFirstFrame',
-              { count: droppedReferences },
-            )}
-          </p>
-        )}
-        {video.failedJob && !video.activeJob && (
-          <div className="mx-3 mt-2">
-            <GenErrorAlert
-              title={t('production.nodes.shootFailed')}
-              message={video.failedJob.error?.message ?? t('production.nodes.shootFailed')}
-              {...(canShoot ? { onRetry: () => void shoot() } : {})}
-            />
-          </div>
-        )}
       </NodeShell>
+      <AlertDialog
+        open={currentShootError !== null}
+        onOpenChange={(open) => {
+          if (!open) setShootError(null)
+        }}
+      >
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>{shootFailedTitle}</AlertDialogTitle>
+            <AlertDialogDescription className="max-h-60 overflow-y-auto break-words">
+              {currentShootError?.message}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>{t('common.close')}</AlertDialogCancel>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
       {selectedVersion !== null && (
         <VideoPreviewOverlay
           key={selectedVersion.videoAssetId}

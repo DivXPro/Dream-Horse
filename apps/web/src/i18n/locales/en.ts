@@ -1608,6 +1608,7 @@ export const en: typeof zhCN & Required<Pick<typeof zhCN, 'imageReferences'>> = 
       completed: 'Completed',
       ready: 'Ready to shoot',
       missingAria: 'View {{count}} missing prerequisites',
+      noticeAria: 'View {{count}} shoot notices',
       missingCount: '{{count}} missing',
       genParams: 'Generation settings',
       settingsSummary: 'Shoot settings summary',

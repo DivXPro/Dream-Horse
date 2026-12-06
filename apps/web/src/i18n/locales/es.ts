@@ -1606,6 +1606,7 @@ export const es: typeof zhCN = {
       completed: 'Completado',
       ready: 'Listo para rodar',
       missingAria: 'Ver los {{count}} requisitos pendientes',
+      noticeAria: 'Ver {{count}} avisos de rodaje',
       missingCount: '{{count}} pendientes',
       genParams: 'Ajustes de generación',
       settingsSummary: 'Resumen de los ajustes de rodaje',

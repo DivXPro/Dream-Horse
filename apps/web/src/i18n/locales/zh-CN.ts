@@ -1524,6 +1524,7 @@ const zhCNMessages = {
       completed: '已成片',
       ready: '可开拍',
       missingAria: '查看开拍缺失 {{count}} 项',
+      noticeAria: '查看拍摄提示 {{count}} 条',
       missingCount: '缺 {{count}} 项',
       genParams: '生成参数',
       settingsSummary: '拍摄设置摘要',

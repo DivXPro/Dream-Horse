@@ -1,5 +1,4 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { toast } from 'sonner'
 import { CaretLeft as ChevronLeft, CaretRight as ChevronRight, GridNine, Plus, TextAa } from '@phosphor-icons/react'
 import { createId } from '@dreamloom/script-core'
 import type { EpisodeId, SceneId, Shot, ShotId } from '@dreamloom/script-core'
@@ -367,7 +366,7 @@ export function StoryboardCanvasView({
     ]
       .filter((part) => part !== '')
       .join(',')
-    await imageJobs.createJob({
+    return imageJobs.createJob({
       ...imageModelRequest(resolvedModel),
       prompt,
       contentLanguage,
@@ -387,9 +386,7 @@ export function StoryboardCanvasView({
         // Jobs read the scene preference from the stored script, including an immediate toggle.
         await persistence.flush()
         if (persistence.getStatus().state === 'error') {
-          const message = t('agent.chat.scriptSyncFailed')
-          toast.error(message)
-          throw new Error(message)
+          throw new Error(t('agent.chat.scriptSyncFailed'))
         }
       },
     })

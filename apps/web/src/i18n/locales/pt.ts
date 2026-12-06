@@ -1606,6 +1606,7 @@ export const pt: typeof zhCN = {
       completed: 'Concluído',
       ready: 'Pronto para filmar',
       missingAria: 'Ver {{count}} requisitos pendentes',
+      noticeAria: 'Ver {{count}} avisos de filmagem',
       missingCount: '{{count}} pendentes',
       genParams: 'Configurações de geração',
       settingsSummary: 'Resumo das configurações de filmagem',

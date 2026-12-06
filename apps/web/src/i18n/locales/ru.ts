@@ -1595,6 +1595,7 @@ export const ru: typeof zhCN = {
       completed: 'Готово',
       ready: 'Можно снимать',
       missingAria: 'Показать, чего не хватает для съёмки: {{count}}',
+      noticeAria: 'Показать предупреждения о съёмке: {{count}}',
       missingCount: 'Не хватает: {{count}}',
       genParams: 'Параметры генерации',
       settingsSummary: 'Сводка настроек съёмки',

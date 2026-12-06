@@ -2,6 +2,7 @@ import { useCallback, useRef, useState } from 'react'
 import type { Shot } from '@dreamloom/script-core'
 import { ArrowDown, ArrowUp, CircleNotch, DotsThree as MoreHorizontal, FilmSlate as Clapperboard, ImageBroken as ImageOff, PaintBrush, PencilSimple, SlidersHorizontal as Settings2, Sparkle as Sparkles, Trash as Trash2, UploadSimple, VideoCamera } from '@phosphor-icons/react'
 import { useTranslation } from '@/i18n/index.js'
+import { errorText } from '@/i18n/ui-error.js'
 import { cn } from '@/lib/utils'
 import {
   AlertDialog,
@@ -26,6 +27,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip
 import { openAgentPanel } from '../agent/prompt-request.js'
 import { ImageArea } from './ImageArea.js'
 import { ImageGenerationOverlay } from './ImageGenerationOverlay.js'
+import { ImageGenFailure } from './ImageGenFailure.js'
 import { shotSettingLabel } from './shot-settings-labels.js'
 import { GenErrorAlert } from './GenErrorAlert.js'
 import { ShotDescriptionEditor } from './ShotDescriptionEditor.js'
@@ -33,6 +35,7 @@ import { ShotSettingsPopover } from './ShotSettingsPopover.js'
 import { VideoGenDialog, type VideoGenDialogInput } from './VideoGenDialog.js'
 import { useAppRuntime } from '../runtime.js'
 import { CanvasContextMenu, type CanvasMenuEntry } from '../production/CanvasContextMenu.js'
+import type { ImageGenJobDto } from '../imagegen/api.js'
 import type { RefImageState } from '../imagegen/useImageGenJobs.js'
 import type { VideoGenProviderDto } from '../videogen/api.js'
 import type { VideoBrief } from '../videogen/brief.js'
@@ -52,7 +55,7 @@ export type ShotVideoGen = {
 export type ShotImageGen = {
   state: RefImageState
   /** Direct generation with the assembled prompt (no dialog), like entity cards. */
-  generate(): Promise<void>
+  generate(): Promise<ImageGenJobDto | void>
   inpaint?(): void
   modelPicker?: React.ReactNode
   canGenerate?: boolean
@@ -109,16 +112,23 @@ export function CanvasShotCard({
   const [confirmOpen, setConfirmOpen] = useState(false)
   const [contextMenu, setContextMenu] = useState<{ x: number; y: number } | null>(null)
   const [videoOpen, setVideoOpen] = useState(false)
+  const [imageSubmissionError, setImageSubmissionError] = useState<string | null>(null)
 
   const videoState = videoGen?.state
+  const videoJob = videoState?.activeJob
   const imageState = imageGen?.state
   const imageJob = imageState?.activeJob
-  const generateImage = () => void imageGen?.generate().catch(() => {})
+  const imageFailedTitle = t('storyboard.card.imageFailed')
+  const generateImage = () => {
+    void imageGen?.generate().then((job) => {
+      if (job?.status === 'failed') setImageSubmissionError(job.error?.message ?? imageFailedTitle)
+    }).catch((error: unknown) => setImageSubmissionError(errorText(error, t)))
+  }
   const generateDisabled = !imageGen || imageGen.canGenerate === false || imageJob != null
   const inpaint = !videoState?.activeJob && !imageJob && imageUrl ? imageGen?.inpaint : undefined
-  const retryImage = imageState?.failedJob?.request?.mode === 'edit'
-    ? imageGen?.inpaint
-    : generateImage
+  const retryImage = imageSubmissionError === null && imageState?.failedJob?.request?.mode === 'edit'
+    ? inpaint
+    : generateDisabled ? undefined : generateImage
 
   const tags = (
     [
@@ -258,6 +268,15 @@ export function CanvasShotCard({
             <Settings2 />
           </Button>
         </ShotSettingsPopover>
+        {imageGen && (
+          <ImageGenFailure
+            state={imageState}
+            title={imageFailedTitle}
+            submissionError={imageSubmissionError}
+            onDismissSubmissionError={() => setImageSubmissionError(null)}
+            onRetry={retryImage}
+          />
+        )}
       </div>
 
       <div
@@ -272,18 +291,13 @@ export function CanvasShotCard({
           actions={
             <>
               <ImageGenerationOverlay
-                busy={imageJob != null}
-                status={imageJob && !videoState?.activeJob ? t(`generationQueue.status.${imageJob.status}`) : undefined}
-                statusTestId="shot-image-progress"
+                busy={videoJob != null || imageJob != null}
+                status={videoJob
+                  ? t('storyboard.card.videoProgress')
+                  : imageJob ? t(`generationQueue.status.${imageJob.status}`) : undefined}
+                statusTestId={videoJob ? 'shot-video-progress' : 'shot-image-progress'}
               />
-              {videoState?.activeJob ? (
-                <div
-                  data-testid="shot-video-progress"
-                  className="absolute inset-0 grid place-items-center bg-background/70 text-xs text-muted-foreground"
-                >
-                  {t('storyboard.card.videoProgress')}
-                </div>
-              ) : !imageJob && (imageUrl ? (
+              {!videoJob && !imageJob && (imageUrl ? (
                 inpaint && (
                   <IconTooltipButton
                     label={t('production.nodes.inpaint')}
@@ -307,16 +321,6 @@ export function CanvasShotCard({
             </>
           }
         />
-
-        {/* Failed image jobs retry through the same image action. */}
-        {imageState?.failedJob && !imageState.activeJob && (
-          <GenErrorAlert
-            testId="shot-image-error"
-            title={t('storyboard.card.imageFailed')}
-            message={imageState.failedJob.error?.message ?? t('storyboard.card.imageFailed')}
-            {...(retryImage ? { onRetry: retryImage } : {})}
-          />
-        )}
 
         {/* failed video job: message + retry (reopens the dialog) */}
         {videoState?.failedJob && !videoState.activeJob && (

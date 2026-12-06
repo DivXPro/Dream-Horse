@@ -19,6 +19,7 @@ import { toast } from 'sonner'
 import { cn } from '@/lib/utils'
 import { NO_SUGGESTIONS } from '@/lib/no-suggestions'
 import { useTranslation } from '@/i18n'
+import { errorText } from '@/i18n/ui-error.js'
 import { Button } from '@/components/ui/button'
 import { IconTooltipButton } from '@/components/ui/icon-tooltip'
 import { NodeMediaAction } from './NodeMediaAction.js'
@@ -34,7 +35,7 @@ import {
 import { ImageArea } from '../components/ImageArea.js'
 import { useImageEditReferences } from '../components/ImageEditReferences.js'
 import { ImageGenerationOverlay } from '../components/ImageGenerationOverlay.js'
-import { GenErrorAlert } from '../components/GenErrorAlert.js'
+import { ImageGenFailure } from '../components/ImageGenFailure.js'
 import { imageSizeForAspectRatio, rollShootSettings } from './reference-config.js'
 import {
   patchProductionImageNode,
@@ -163,6 +164,7 @@ export function ImageFlowNode({
   const imageState = imageGen?.stateForRef(data.nodeId)
   const imageJob = imageState?.activeJob
   const busy = uploading || inpaint.submitting || imageJob != null
+  const [submissionError, setSubmissionError] = useState<string | null>(null)
   const resolvedModel = resolveImageModel(
     imageGen?.providers ?? [],
     imageGen?.defaultProvider ?? null,
@@ -452,12 +454,14 @@ export function ImageFlowNode({
         prepareBody: prepareStyleImageJob(assetStore, styleReference, session.getContentLanguage()),
       })
       const assetId = job.assetIds?.[0]
+      if (job.status === 'failed') {
+        setSubmissionError(job.error?.message ?? t('script.mentionCard.retryLater'))
+        return
+      }
       if (job.status !== 'succeeded' || assetId === undefined) return
       commitGeneratedAsset(node.id, assetId, expectedOperationId)
     } catch (error) {
-      toast.error(
-        error instanceof Error ? error.message : t('production.nodes.imageGenFailed'),
-      )
+      setSubmissionError(errorText(error, t))
     }
   }
 
@@ -796,6 +800,17 @@ export function ImageFlowNode({
           </button>
         )
       }
+      titleAccessory={imageGen && (
+        <ImageGenFailure
+          key={node.id}
+          state={imageState}
+          title={t('production.nodes.genFailed')}
+          fallback={t('script.mentionCard.retryLater')}
+          submissionError={submissionError}
+          onDismissSubmissionError={() => setSubmissionError(null)}
+          onRetry={isGenerationNode && !busy && modelReady && effectivePrompt ? () => void generate() : undefined}
+        />
+      )}
       titleIcon={
         isCompositeNode ? (
           <Stack
@@ -1074,13 +1089,6 @@ export function ImageFlowNode({
             className="z-10"
           />
         </div>
-        {imageState?.failedJob && !imageState.activeJob && (
-          <GenErrorAlert
-            title={t('production.nodes.genFailed')}
-            message={imageState.failedJob.error?.message ?? t('script.mentionCard.retryLater')}
-            onRetry={() => void generate()}
-          />
-        )}
       </div>
       <FlowSourceHandle />
     </FlowNodeFrame>

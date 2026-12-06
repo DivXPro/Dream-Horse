@@ -1606,6 +1606,7 @@ export const fr: typeof zhCN = {
       completed: 'Terminé',
       ready: 'Prêt à tourner',
       missingAria: 'Afficher les {{count}} prérequis manquants',
+      noticeAria: 'Afficher les {{count}} avertissements de tournage',
       missingCount: '{{count}} prérequis manquants',
       genParams: 'Paramètres de génération',
       settingsSummary: 'Récapitulatif des paramètres de tournage',

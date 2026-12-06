@@ -6,6 +6,7 @@ import { CanvasShotCard, type ShotVideoGen } from '../src/components/CanvasShotC
 import { AppRuntimeContext } from '../src/runtime.js'
 import { createTestRuntime } from './helpers.js'
 import type { Shot } from '@dreamloom/script-core'
+import type { ImageGenJobDto } from '../src/imagegen/api.js'
 import type { VideoGenProviderDto } from '../src/videogen/api.js'
 import type { VideoBrief } from '../src/videogen/brief.js'
 
@@ -387,6 +388,9 @@ test('a running job veils the image area', () => {
     }),
   })
   expect(screen.getByTestId('shot-video-progress')).toBeInTheDocument()
+  const overlay = screen.getByTestId('media-busy')
+  expect(overlay).toHaveAttribute('data-busy', 'true')
+  expect(overlay.querySelector('canvas')).not.toBeNull()
 })
 
 test('a succeeded job renders an inline video player via assetStore.url', () => {
@@ -424,6 +428,35 @@ test('a failed job shows an error strip whose 重试 reopens the dialog', async 
   expect(strip).toHaveTextContent('boom')
   fireEvent.click(within(strip).getByRole('button', { name: '重试' }))
   expect(await screen.findByTestId('video-gen-dialog')).toBeInTheDocument()
+})
+
+test('a running shot image job that fails opens an alert outside the card', async () => {
+  const generate = vi.fn(async () => {})
+  const activeJob = {
+    id: 'image_job',
+    status: 'running',
+  } as ImageGenJobDto
+  const failedJob: ImageGenJobDto = {
+    ...activeJob,
+    status: 'failed',
+    error: { code: 'FAILED', message: 'image provider failed' },
+  }
+  const state = { activeJob, assetId: null, succeededJobId: null, failedJob: null }
+  const { rerender } = renderCard({ imageGen: { state, generate } })
+
+  rerender({ imageGen: { state: { ...state, activeJob: null, failedJob }, generate } })
+  const dialog = await screen.findByRole('alertdialog', { name: '画面生成失败' })
+  expect(dialog).toHaveTextContent('image provider failed')
+  const card = screen.getByTestId('canvas-card-shot_1')
+  expect(card).not.toContainElement(dialog)
+  expect(card).not.toHaveTextContent('image provider failed')
+  fireEvent.click(within(dialog).getByRole('button', { name: '关闭' }))
+  await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument())
+
+  fireEvent.click(within(card).getByRole('button', { name: '画面生成失败' }))
+  const details = await screen.findByRole('alertdialog', { name: '画面生成失败' })
+  fireEvent.click(within(details).getByRole('button', { name: '重试' }))
+  expect(generate).toHaveBeenCalledOnce()
 })
 
 test('the dialog lists the brief materials: frame, set, characters, camera', async () => {
