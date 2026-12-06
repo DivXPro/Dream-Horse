@@ -4,56 +4,47 @@ Use this guide to choose a performance. Work out what the character wants to cha
 
 ## Choose an action that carries the subtext
 
-Think in tactics directed at another person, such as reassuring them, testing whether they will ask again, or urging them to leave. Find the moment the character changes tactics and make that turn readable. An activity already in the scene gives the actor something to continue, slow down, interrupt, or resume.
+Think in tactics directed at another person and state what the character wants them to do. Find the moment the character changes tactics and make that turn readable. An activity already in the scene gives the actor something to continue, slow down, interrupt, or resume.
 
-The same line, “You go ahead,” can play three ways at the same table. Choose the one that fits the scene.
-
-| What the character wants | Shootable performance |
-| --- | --- |
-| Help the other person leave without worrying | @Shen meets @Zhou's eyes and softens her voice. “You go ahead.” |
-| End the conversation | @Shen pulls her chair a little closer to the table and drops her gaze. Quietly, “You go ahead.” |
-| Draw out a response | @Shen says, “You go ahead.” After the line, she watches @Zhou and waits for him to look away first. |
-
-Speech and action can agree or diverge. A character hiding something can keep her voice level while briefly interrupting the task at hand. Save a delayed reaction for the trigger established by the screenplay. When the motive is uncertain, choose behavior that can sustain more than one reading.
+The same line can support different performances depending on what the character wants. Choose the objective first, then pick one or two changes in action, delivery, or reaction that make the difference visible. Speech and action can agree or diverge. A character hiding something can keep their voice level while briefly interrupting the task at hand. Save a delayed reaction for the trigger established by the screenplay. When the motive is uncertain, choose behavior that can sustain more than one reading.
 
 ## How the line is spoken
 
 Decide whom the line is for and what reaction the speaker wants. Write a delivery the audience can hear instead of “angrily” or “sadly.”
 
 - **Choose one or two vocal changes.** Use pace, volume, stress, pause, breath, phrasing, or the ending of the line. Say which word or clause changes. Keep the line itself unchanged, and do not invent an accent unless it is scripted or requested.
-- **Anchor pauses.** A pause can follow a particular word, precede a name, or follow a key fact. Tie its start and end to an action or reaction, for example “She pauses at the name and continues when he looks up.”
-- **Let voice and body agree or deliberately contradict.** A soothing voice can come with slower movements. A level voice can come with a hand that stops for a moment while hiding something. Choose one relationship rather than stacking a tremble, a catch in the throat, and forced calm.
+- **Anchor pauses.** A pause can follow a particular word, precede a name, or follow a key fact. Tie its start and end to a word, look, action, or change in a prop that the character notices.
+- **Let voice and body agree or deliberately contradict.** Choose one relationship: voice and body moving in the same direction, or a level voice with one clearly placed stop in the action. Do not stack several emotion conclusions.
 - **Write for what the shot can carry.** A still cannot show volume. Use a visible speaking posture, mouth shape, breath, or listener reaction. Add vocal changes for video. Mark an offscreen speaker and give the person in frame a reaction.
 - **Leave room to generate.** Fit the line into the shot. Avoid a long speech while walking far, turning sharply, or doing precise work with a prop. For a lip-sync close-up, keep lines short and give key pauses to the listener or a hand reaction.
-
-Ways to deliver “I'm fine”:
-
-- **Reassure.** Keep the voice steady, smile once after the line, and go back to pouring the drink.
-- **Conceal.** Pause half a beat, answer more quietly than before, then look down and turn the phone over.
-- **Probe.** Say “fine” clearly, stop at the end of the line, and watch for the other person to ask again.
-- **Exhaustion.** Let breath carry more than voice, and release the shoulders only after speaking.
 
 ## Play the other person and let silence work
 
 - **Match the reaction to its trigger.** Identify the word, look, sound, or change in a prop that the character notices. A character can only respond to what they have seen or heard.
 - **Give the listener time.** A beat can let them take in information, decide whether to speak, or choose to keep doing what they were doing. Describe the performance of the person in frame and mark an offscreen voice when needed. Preserve the speaker and dialogue order, and avoid duplicating a line across reverse shots.
-- **Give each pause a start and an end.** “She looks up at the mention of the name” or “He releases the cup handle only after the line ends” places a pause within the action. In a short shot, choose the beat that conveys the most.
+- **Give each pause a start and an end.** Attach it to a word, look, action, or change in a prop that the character notices, so the pause belongs to a specific action. In a short shot, choose the beat that conveys the most.
 - **Choose one channel for the change.** Wide shots show distance, orientation, and movement. Medium shots show hands, props, and shifts in weight. Close-ups show eyelines and small shifts in posture. Voice can carry pace, level, emphasis, or silence.
 
 ## Distinguish characters through pace and force
 
-Anchor the performance in the character's established posture, speech, and distance from others. A character making peace might set the cup down carefully before letting go. A character ending a conversation might push the cup toward the other person and pull their hand back at once. Choose the speed, scale, force, or finish that best serves the intent. A normally talkative character giving a clipped reply can carry a turn on its own.
+Anchor the performance in the character's established posture, speech, and distance from others. The same action can differ through speed, scale, force, or follow-through. Choose the one that best serves the current intent. A change in the character's habitual way of speaking can carry a turn on its own.
 
 ## Carry one action across two shots
 
-Decide what the audience should read in each shot. For a continuous event, compare the previous ending with the next opening. Check what each character knows, where they are, where they are looking, who holds the prop and how it faces, and how far the action has progressed. Carry over traces such as a hand that stays still or a gaze that has yet to return. Track offscreen state for continuity and describe what the current framing can show.
+Decide what the audience should read in each shot. For a continuous event, compare the previous ending with the next opening. Check what each character knows, where they are, where they are looking, who holds the prop and how it faces, and how far the action has progressed. Carry over the trace of the previous action or gaze. Track offscreen state for continuity and describe what the current framing can show.
 
-In this example, @Shen is sorting letters at a table. She hears the lock and wants the person coming in to miss the writing on one sheet. The existing storyboard cuts from a medium shot to a facial close-up.
+For video, use a visible trigger to establish causal order. For a still prompt, choose only the most important instant in the shot.
 
-1. **Medium shot.** At the sound of the lock, @Shen turns the sheet face down and leaves her palm on it.
-2. **Facial close-up.** @Shen keeps her eyes lowered until the lock falls quiet, then looks toward the doorway.
+## Write Change When a Storyboard Image Exists
 
-The medium frame can show the hand on the letter. The close-up can show the raised eyeline. For video, keep the brief causal order. For a still prompt, choose the hand resting on the face-down letter or the eyes turned toward the doorway, as the framing requires.
+When a storyboard image or visual reference exists, the image carries the static composition and the text carries change over time. Mark the starting state, the trigger, how the action or expression changes, and where it comes to rest.
+
+- **Action chain:** object, direction, size, speed, and follow-through.
+- **Expression change:** observable parts and their progression, such as eyeline, eyelids, brows, jaw, mouth corners, breath, and tension in the hands. Avoid conclusions such as “angry” or “sad.”
+- **Dialogue reaction:** keep the speaker and original line; mark changes in lip shape, breath, pauses, and body movement, and when the listener reacts to a specific word.
+- **Continuity:** carry the position, facing, prop ownership, and action progress from the end of the previous shot.
+
+Do not restate costume, set dressing, or furnishings that the reference already makes clear; include a static detail only when this beat changes it or must lock it. Give secondary characters only the one or two actions that move the shot and reserve detail for important characters. For a still, choose the most readable instant; for video, write the full change.
 
 ## Trim the description before writing
 

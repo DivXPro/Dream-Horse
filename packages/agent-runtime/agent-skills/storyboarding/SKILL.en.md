@@ -2,7 +2,7 @@
 name: storyboarding
 description: Use for screenplay storyboard panels, automatic storyboarding in the Writing view, scene shot cards (shot_), visual composition and continuity review, or scene shot images. Use production-storyboarding for production roll breakdowns, pshot_ cards, and production prompts.
 metadata:
-  version: "2.2.0"
+  version: "2.3.0"
 ---
 
 # Screenplay Storyboard
@@ -13,10 +13,18 @@ Summarize the plot only where it motivates the image, in a short phrase such as 
 
 Example: `Over-the-shoulder medium shot. @Zhou Lan's shoulder fills the left foreground. After hearing the refusal, @Lin Wan stops turning the page in the window light at right, her finger holding the page halfway up.`
 
+## Seating and Multi-Camera Continuity Within a Scene
+
+Choose a reference frame that shows the full seating plan. Use fixed landmarks to establish seat order, facing, and each person's position relative to the furniture. Carry those physical relationships across shots and use each camera position to determine screen sides and depth order.
+
+Keep the main character's established appearance and costume for the scene. Give each recurring foreground guest a fixed reference tied to their seat and identifying features. Keep the count, clothing colors, and postures of distant extras consistent by area. For each shot, state the camera position and direction, the near-to-far seat order, who is visible and how much is shown, and the action in the current beat.
+
+Before batch generation, review the reference wide shot and then a reverse angle. For each image, check seat order, the number of people in frame, facing, and expression, in that order. Correct the camera or blocking description first if positions drift. See [Seating and Multi-Camera Continuity](references/scene-continuity.en.md).
+
 ## Workflow
 
 1. Start automatic storyboarding with `read_script`, then use `get_shots_by_scene` to check the existing panels. Treat user chat as direction and use the screenplay and authorized story material as sources for what happens in the scene.
-2. Read [Storyboard Theory and Creative Principles](references/theory.en.md). Decide what viewers see and when. Hold when performance, blocking, camera movement, or a focus shift can deliver the information within the shot. Cut when it serves the story. Edit points determine the shot count, with no default count or per-scene cap. Alternate setups and multiple panels depicting the same shot do not add to the count. Choose framing by narrative function, then set the angle, lens, blocking, and visible light. Read [Writing Camera Movement](references/camera-movement.en.md) for moving shots and [Choosing Light](references/lighting.en.md) for lighting work. Check the axis, eyelines, positions, source, and lit side across cuts.
+2. Read [Storyboard Theory and Creative Principles](references/theory.en.md). Decide what viewers see and when. Hold when performance, blocking, camera movement, or a focus shift can deliver the information within the shot. Cut when it serves the story. Edit points determine the shot count, with no default count or per-scene cap. Alternate setups and multiple panels depicting the same shot do not add to the count. Choose framing by narrative function, then set the angle, lens, blocking, and visible light. Read [Writing Camera Movement](references/camera-movement.en.md) for moving shots and [Choosing Light](references/lighting.en.md) for lighting work. For multi-camera scenes, use the continuity guidance above to establish the layout before deciding each shot's visible range. Check the axis, eyelines, positions, source, and lit side across cuts.
 3. Follow the [Scene Storyboard Operations Guide](references/system-operation.en.md) for scene shots. When duration is needed, estimate the time for the action and the image to read, and set `durationMs`. For an image prompt, choose one key frame and carry over the shot's `movement` and any direction, opening frame, and closing frame specified in `description`. Sketch mode follows “Sketch Fidelity” below, adds red camera arrows for clearly specified moves, and leaves static shots arrow-free.
 4. Automatic storyboarding preserves the content and relative order of substantive shots present at the start of the turn. Create only missing shots. When the existing board already covers the scene, report the result without writing. Edit existing shots or replace the scene board only when the user explicitly requests an edit or a full breakdown.
 5. To insert a shot between existing shots, create a separate new card and position it with `move_storyboard_shot` immediately before or after the target shot. Never rewrite the text of neighboring existing cards. Each existing card's ID, relative order, text, and generated image must stay together. Verify writes and moves against tool receipts.

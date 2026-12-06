@@ -2,7 +2,7 @@
 name: production-storyboarding
 description: Use for Smart Shots in Production, creating or revising production roll shots (rollId, pshot_), writing production shot prompts, or scheduling verbatim dialogue, performance, sound, and timing within a roll.
 metadata:
-  version: "1.0.1"
+  version: "1.0.4"
 ---
 
 # Production Roll Storyboarding
@@ -27,13 +27,24 @@ When generating production shots from the screenplay storyboard, never inherit t
 - When several screenplay panels become one production shot, merge only if their camera moves can continue naturally. Otherwise keep a cut, or specify the trigger and completion of the in-shot repositioning, zoom, or focus change.
 - Give reactions and inserts a complete camera setup too. If the source has no camera configuration or it conflicts with the story and composition, complete or adjust it from the scene's space and narrative needs, then state the final camera plan explicitly. Never omit it silently.
 
+## Carry the Scene's Seating and Visible Range
+
+Keep the seating, landmarks, and facing established by the screenplay panels' reference wide shot. Use the screenplay and available set references to fill any gaps in the layout. Each `description` gives the camera direction, visible landmarks, seat order from near to far, each person's visibility, and the current action. Derive reverse angles, split shots, and reaction shots from the same physical layout and carry forward any scripted changes in position. Before batch generation, review the reference wide shot and a reverse angle.
+
+## Describe Motion When a Storyboard Image Exists
+
+When a shot already has a storyboard image, sketch, or visual reference, that image already establishes composition, space, costume, light, and character appearance. Do not spend the `description` restating those static details. Focus it on how the frame changes over time.
+
+- Organize the description as state → trigger → action or expression change → resting point. Add static detail only to lock continuity, explain occlusion, or record a change made in this beat.
+- Give important characters a detailed action chain: object, direction, size, speed, and follow-through. Describe expression through observable parts and their progression, such as eyeline, eyelids, brows, jaw, mouth corners, breath, and tension in the hands. Avoid conclusion words such as “angry” or “sad.”
+- Tie dialogue to visible behavior. Keep the speaker and original line, and state how lip shape, breath, pauses, and body movement change during the line, plus which word triggers the listener's reaction. Mark offscreen lines as offscreen.
+- Give secondary characters and extras only the one or two actions that move the shot; reserve detail for important characters.
+- Choose one or two main channels per shot. Wide shots favor distance, facing, and blocking; medium shots favor hands, props, and weight; close-ups favor eyelines and small expression changes. Avoid stacking a long walk, a large turn, precise prop handling, and a full line in one shot.
+- For a single storyboard frame, choose the most readable instant. For video or motion prompts, write the full change and leave time for its onset and settle.
+- Keep the camera setup explicit, but compress it to framing, position, lens, and movement; do not repeat art details already visible in the reference.
+
 ## Acting in Production Storyboard Prompts
 
 For performance-led shots, read [Writing Performances for Production Storyboards](references/acting-performance.en.md). Describe whom the character wants to affect, what they do, what triggers it, and how the other person reacts. Keep the original wording and speaker, and mark pauses, delivery, and action timing when relevant. Anchor each shot in a readable pose or reaction and choose details the framing can show. For an image-only prompt, choose one visible moment.
-
-Example
-
-- Shot 01. Over-the-shoulder medium shot. `@Zhou Lan` sits with her back to camera at left. She pushes the keys across the table with a scrape and says, “The keys are here.”
-- Shot 02. `@Lin Wan` stops halfway through turning a page. `@Zhou Lan` continues offscreen, “You decide.”
 
 Adapted from the acting principles and performance grammar in `ai-acting-director` (CC BY 4.0).

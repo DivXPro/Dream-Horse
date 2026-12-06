@@ -76,3 +76,9 @@ Transitions have no standalone field; they are expressed entirely through `descr
 - Generation uses the set and character images as references (image_to_image), not a pure text submission; write character real names in full in the prompt, because mentions are zero-width references and plain text may lack a subject. The shot image is backfilled automatically on completion.
 - In Sketch mode, describe the overall composition, pose and placement, proportion, eyelines, and spatial depth first. Use simplified contours and keep faces to direction and eyeline. Use references for continuity of people, props, and space.
 - Scene-level final storyboard images and storyboard videos are outside the Agent tool scope: direct the user to generate them per scene in the Production view; do not initiate them yourself.
+
+## Seating and Multi-Camera Continuity
+
+- **Choose the reference frame first.** Use a wide shot to establish landmarks, seat order, and each person's position relative to the furniture. Carry the layout and character references across shots. Work out screen sides and depth from each camera, then put its direction, landmarks, and visible seat order in the prompt.
+- **Write people by visible range.** State who shows a face, who is only a shoulder, back, or partial view, and who is offscreen. Do not bring offscreen characters into frame or give a full face to someone who should show only a shoulder and back. Fix background extras by zone with a stable count, clothing color blocks, and posture.
+- **Validate the wide shot and reverse angle before batch generation.** Generate the anchor wide shot, then one reverse angle, and confirm seat order and facing before generating the rest. Check each image in this order: seat order, head count, facing, then expression and light. When something is off, correct the camera and blocking in the prompt first, not just the face.
