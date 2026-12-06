@@ -72,22 +72,31 @@ export function useAgentSessions(cfg: AgentClientConfig) {
   const [activeId, setActiveId] = useState<string | null>(null)
   // 面板实际挂载的会话 + 挂载版本。只有显式导航(选历史会话 / 新会话 / 归档
   // 当前会话)才切换或重建面板。activate 只更新高亮，保留当前消息流和输入状态。
-  const [panel, setPanel] = useState<{ id: string | null; version: number }>({ id: null, version: 0 })
+  const [panel, setPanel] = useState<{ id: string | null; version: number; ready: boolean }>({
+    id: null, version: 0, ready: false,
+  })
+  const [loadFailed, setLoadFailed] = useState(false)
   const panelInitialized = useRef(false)
 
   const reload = useCallback(async () => {
-    const { sessions: list } = await listAgentSessions(cfg)
-    const firstActive = list.find((session) => session.archivedAt === null)
+    setLoadFailed(false)
+    const { sessions: list, runningSessionId } = await listAgentSessions(cfg).catch((error: unknown) => {
+      setLoadFailed(true)
+      throw error
+    })
     setSessions(list)
-    setActiveId((current) =>
-      current && list.some((session) => session.id === current && session.archivedAt === null)
-        ? current
-        : (firstActive?.id ?? null),
-    )
-    // 仅首次加载自动挂载最近会话;之后的 reload(如更新失败回滚)不打断当前面板。
+    const available = list.filter((session) => session.archivedAt === null)
+    const firstActive = available.find(({ id }) => id === runningSessionId) ?? available[0]
     if (!panelInitialized.current) {
       panelInitialized.current = true
-      setPanel((current) => ({ id: firstActive?.id ?? null, version: current.version }))
+      const id = firstActive?.id ?? null
+      setActiveId(id)
+      setPanel((current) => ({ ...current, id, ready: true }))
+    } else {
+      setActiveId((current) => current === null || available.some(({ id }) => id === current)
+        ? current
+        : firstActive?.id ?? null,
+      )
     }
   }, [cfg])
 
@@ -101,7 +110,7 @@ export function useAgentSessions(cfg: AgentClientConfig) {
   const createNew = useCallback(() => {
     panelInitialized.current = true
     setActiveId(null)
-    setPanel((current) => ({ id: null, version: current.version + 1 }))
+    setPanel((current) => ({ id: null, version: current.version + 1, ready: true }))
   }, [])
 
   // Materialize a session WITHOUT activating it. ChatPanel calls this when the
@@ -127,7 +136,7 @@ export function useAgentSessions(cfg: AgentClientConfig) {
     panelInitialized.current = true
     setActiveId(sessionId)
     setPanel((current) =>
-      current.id === sessionId ? current : { id: sessionId, version: current.version + 1 },
+      current.ready && current.id === sessionId ? current : { id: sessionId, version: current.version + 1, ready: true },
     )
   }, [])
 
@@ -171,7 +180,7 @@ export function useAgentSessions(cfg: AgentClientConfig) {
         if (patch.archived === true && (panel.id === sessionId || activeId === sessionId)) {
           panelInitialized.current = true
           setActiveId(null)
-          setPanel((current) => ({ id: null, version: current.version + 1 }))
+          setPanel((current) => ({ id: null, version: current.version + 1, ready: true }))
         }
       } catch {
         toast.error(t('agent.sessions.updateFailed'))
@@ -186,6 +195,8 @@ export function useAgentSessions(cfg: AgentClientConfig) {
     activeId,
     panelSessionId: panel.id,
     panelKey: panel.version,
+    panelReady: panel.ready,
+    loadFailed,
     select,
     createNew,
     materialize,

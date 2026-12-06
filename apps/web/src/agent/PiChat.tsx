@@ -299,12 +299,13 @@ export function PiChat() {
                   <p className="font-medium text-foreground">{t('agent.unconfigured.title')}</p>
                   <p>{t('agent.unconfigured.detail')}</p>
                 </div>
-              ) : configured === true && agent && providerCatalog ? (
+              ) : configured === true && agent && providerCatalog && sessions.panelReady ? (
                 <ChatPanel
                   // 只有显式导航才换 key 重建面板;activate(首回合后把会话设为
                   // active)只更历史高亮,不能 remount 正在自动续跑的对话。
                   key={sessions.panelKey}
                   agent={agent}
+                  open={open}
                   sessionId={sessions.panelSessionId}
                   providerCatalog={providerCatalog}
                   sessionModel={currentSession?.modelSelection ?? null}
@@ -320,6 +321,13 @@ export function PiChat() {
                   onClearDraftReference={() => setDraftReference(null)}
                   onSessionUpdated={(session, fields) => sessions.upsert(session, fields ?? { title: session.title })}
                 />
+              ) : sessions.loadFailed && !sessions.panelReady ? (
+                <div className="flex flex-1 flex-col items-center justify-center gap-2 text-sm text-muted-foreground">
+                  <p role="alert">{t('agent.chat.connectionError')}</p>
+                  <Button type="button" variant="outline" size="sm" onClick={() => void sessions.reload().catch(() => {})}>
+                    {t('common.retry')}
+                  </Button>
+                </div>
               ) : (
                 <div className="flex flex-1 items-center justify-center text-sm text-muted-foreground">{t('common.loading')}</div>
               )}

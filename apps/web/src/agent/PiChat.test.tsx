@@ -41,6 +41,8 @@ function jsonResponse(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } })
 }
 
+const sessionReadOptions = expect.objectContaining({ signal: expect.any(AbortSignal) })
+
 function sseResponse(chunks: UIMessageChunk[]): Response {
   return createUIMessageStreamResponse({
     stream: new ReadableStream({
@@ -110,6 +112,60 @@ function sessionFetch(
 }
 
 describe('PiChat', () => {
+  test('waits for the current session on reopen before allowing a new submission', async () => {
+    const session = makeSession('s-running', '正在搭建', 1)
+    const pinned = { ...makeSession('s-pinned', '已置顶的会话', 2), pinnedAt: 2 }
+    let restoreSessions!: (response: Response) => void
+    const loadingSessions = new Promise<Response>((resolve) => { restoreSessions = resolve })
+    const fallback = chatFetch([])
+    const fetchFn: typeof fetch = async (input) => {
+      const url = String(input)
+      if (url.endsWith('/sessions')) return loadingSessions
+      if (url.endsWith('/s-running/messages')) return jsonResponse({ messages: [], running: true, version: 1 })
+      return fallback(input)
+    }
+    render(<AppRuntimeContext.Provider value={makeRuntime(fetchFn)}><PiChat /></AppRuntimeContext.Provider>)
+    await act(async () => { openAgentPanel() })
+    expect(screen.queryByPlaceholderText(/让梦马帮你/)).not.toBeInTheDocument()
+
+    await act(async () => {
+      restoreSessions(jsonResponse({ sessions: [pinned, session], runningSessionId: session.id }))
+    })
+    expect(await screen.findByRole('button', { name: '停止' })).toBeEnabled()
+    expect(screen.getByTestId('pi-chat-title')).toHaveTextContent('正在搭建')
+  })
+
+  test('rechecks the mounted session when the chat reopens', async () => {
+    const session = makeSession('s1', '搭建场景', 1)
+    const fallback = chatFetch([session])
+    let confirmState!: (response: Response) => void
+    const checkingState = new Promise<Response>((resolve) => { confirmState = resolve })
+    const fetchFn = vi.fn(async (input: RequestInfo | URL) => {
+      const url = new URL(String(input), 'http://localhost')
+      if (url.pathname.endsWith('/s1/messages')) {
+        return url.searchParams.has('afterVersion')
+          ? checkingState
+          : jsonResponse({ messages: [], running: false, version: 1 })
+      }
+      return fallback(input)
+    })
+    render(<AppRuntimeContext.Provider value={makeRuntime(fetchFn)}><PiChat /></AppRuntimeContext.Provider>)
+    await act(async () => { openAgentPanel() })
+    const input = await screen.findByPlaceholderText(/让梦马帮你/)
+    fireEvent.change(input, { target: { value: '下一场' } })
+    expect(screen.getByRole('button', { name: '发送' })).toBeEnabled()
+
+    fireEvent.click(screen.getByRole('button', { name: '关闭' }))
+    await act(async () => { openAgentPanel() })
+    expect(screen.getByRole('button', { name: '发送' })).toBeDisabled()
+    fireEvent.keyDown(input, { key: 'Enter' })
+    expect(fetchFn.mock.calls.some(([url]) => String(url).endsWith('/agent/chat'))).toBe(false)
+
+    await act(async () => { confirmState(jsonResponse({ running: true, version: 1 })) })
+    expect(await screen.findByRole('button', { name: '停止' })).toBeEnabled()
+    expect(input).toHaveValue('下一场')
+  })
+
   test('opens the panel from an external agent-open request without sending a prompt', async () => {
     const fetchFn = chatFetch([])
     render(<AppRuntimeContext.Provider value={makeRuntime(fetchFn)}><PiChat /></AppRuntimeContext.Provider>)
@@ -376,7 +432,7 @@ describe('PiChat', () => {
     fireEvent.click(screen.getByRole('button', { name: /梦马/ }))
     // 默认激活第一个会话,其历史消息已被拉取。
     await waitFor(() =>
-      expect(fetchFn).toHaveBeenCalledWith(expect.stringContaining('/sessions/s1/messages'), undefined),
+      expect(fetchFn).toHaveBeenCalledWith(expect.stringContaining('/sessions/s1/messages'), sessionReadOptions),
     )
     // 打开历史列表并渲染标题。
     fireEvent.click(screen.getByRole('button', { name: '会话历史' }))
@@ -393,7 +449,7 @@ describe('PiChat', () => {
     // 选择另一会话:ChatPanel 按 key remount,改为拉取新会话的消息;侧栏收起。
     fireEvent.click(within(second).getByRole('button', { name: '自动分镜' }))
     await waitFor(() =>
-      expect(fetchFn).toHaveBeenCalledWith(expect.stringContaining('/sessions/s2/messages'), undefined),
+      expect(fetchFn).toHaveBeenCalledWith(expect.stringContaining('/sessions/s2/messages'), sessionReadOptions),
     )
     expect(screen.getByTestId('pi-session-list')).toHaveAttribute('data-state', 'closed')
     expect(screen.getByRole('button', { name: '会话历史' })).toHaveAttribute('aria-expanded', 'false')
@@ -487,7 +543,7 @@ describe('PiChat', () => {
     )
     fireEvent.click(screen.getByRole('button', { name: /梦马/ }))
     await waitFor(() =>
-      expect(fetchFn).toHaveBeenCalledWith(expect.stringContaining('/sessions/s1/messages'), undefined),
+      expect(fetchFn).toHaveBeenCalledWith(expect.stringContaining('/sessions/s1/messages'), sessionReadOptions),
     )
     fireEvent.click(screen.getByRole('button', { name: '会话历史' }))
     fireEvent.click(
@@ -521,7 +577,7 @@ describe('PiChat', () => {
     )
     fireEvent.click(screen.getByRole('button', { name: /梦马/ }))
     await waitFor(() =>
-      expect(fetchFn).toHaveBeenCalledWith(expect.stringContaining('/sessions/s1/messages'), undefined),
+      expect(fetchFn).toHaveBeenCalledWith(expect.stringContaining('/sessions/s1/messages'), sessionReadOptions),
     )
     fireEvent.click(screen.getByRole('button', { name: '会话历史' }))
     fireEvent.click(
@@ -556,7 +612,7 @@ describe('PiChat', () => {
     )
     fireEvent.click(screen.getByRole('button', { name: /梦马/ }))
     await waitFor(() =>
-      expect(fetchFn).toHaveBeenCalledWith(expect.stringContaining('/sessions/s1/messages'), undefined),
+      expect(fetchFn).toHaveBeenCalledWith(expect.stringContaining('/sessions/s1/messages'), sessionReadOptions),
     )
     fireEvent.click(screen.getByRole('button', { name: '会话历史' }))
     fireEvent.click(
@@ -592,7 +648,7 @@ describe('PiChat', () => {
     )
     fireEvent.click(screen.getByRole('button', { name: /梦马/ }))
     await waitFor(() =>
-      expect(fetchFn).toHaveBeenCalledWith(expect.stringContaining('/sessions/s1/messages'), undefined),
+      expect(fetchFn).toHaveBeenCalledWith(expect.stringContaining('/sessions/s1/messages'), sessionReadOptions),
     )
     fireEvent.click(screen.getByRole('button', { name: '会话历史' }))
     fireEvent.click(
@@ -617,7 +673,7 @@ describe('PiChat', () => {
     )
     fireEvent.click(screen.getByRole('button', { name: /梦马/ }))
     await waitFor(() =>
-      expect(fetchFn).toHaveBeenCalledWith(expect.stringContaining('/sessions/s1/messages'), undefined),
+      expect(fetchFn).toHaveBeenCalledWith(expect.stringContaining('/sessions/s1/messages'), sessionReadOptions),
     )
     fireEvent.click(screen.getByRole('button', { name: '新会话' }))
     // 空白会话只是空白信息流界面:首条消息提交(走 materialize)之前,
@@ -934,7 +990,7 @@ describe('PiChat', () => {
     })
     await waitFor(() => expect(fetchFn).toHaveBeenCalledWith(
       expect.stringContaining('/sessions/s-storyboard/messages'),
-      undefined,
+      sessionReadOptions,
     ))
     fireEvent.click(screen.getByRole('button', { name: /梦马/ }))
     expect(await screen.findByText('已梳理镜头。分镜已完成。')).toBeVisible()
@@ -1138,7 +1194,7 @@ describe('PiChat', () => {
     await screen.findByText('读取完成')
     await waitFor(() => expect(fetchFn).toHaveBeenCalledWith(
       expect.stringContaining('/sessions/s-new/messages'),
-      undefined,
+      sessionReadOptions,
     ))
     expect(screen.getByText('读取完成')).toBeDefined()
     expect(chatCalls).toBe(1)

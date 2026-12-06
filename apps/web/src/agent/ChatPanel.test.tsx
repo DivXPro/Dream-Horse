@@ -2,7 +2,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import { createUIMessageStreamResponse } from 'ai'
 import type { UIMessage, UIMessageChunk } from 'ai'
-import type { DramaResourceRefPart } from '@dreamloom/script-core'
+import type { DramaResourceRefPart, TodoList } from '@dreamloom/script-core'
 import { toast } from 'sonner'
 import { initI18n } from '../i18n/index.js'
 import { ChatPanel } from './ChatPanel.js'
@@ -152,7 +152,120 @@ function typeAndSend(text: string) {
   fireEvent.click(screen.getByRole('button', { name: '发送' }))
 }
 
+function restoredTranscript(todos: TodoList, text: string): UIMessage[] {
+  return [
+    { id: 'restored-user', role: 'user', parts: [{ type: 'text', text: '搭建场景' }] },
+    { id: 'restored-assistant', role: 'assistant', parts: [
+      { type: 'text', text },
+      { type: 'tool-write_todos', toolCallId: 'restored-plan', state: 'output-available', input: { todos }, output: { todos } },
+    ] },
+  ]
+}
+
 describe('ChatPanel', () => {
+  test('recovers running state and updates the feed and Todo List until the turn finishes', async () => {
+    let snapshot = {
+      running: true, version: 1,
+      messages: restoredTranscript([{ id: 'scene', content: '摆放模型', status: 'in_progress' }], '开始搭建'),
+    }
+    const fetchFn = vi.fn(async (input: RequestInfo | URL) => {
+      const url = new URL(String(input), 'http://localhost')
+      if (url.pathname.endsWith('/messages')) {
+        const { running, version, messages } = snapshot
+        return jsonResponse(url.searchParams.get('afterVersion') === String(version)
+          ? { running, version } : { running, version, messages })
+      }
+      if (url.pathname.endsWith('/attachments')) return jsonResponse({ attachments: [] })
+      return jsonResponse({}, 404)
+    })
+    renderPanel(fetchFn)
+    const stop = await screen.findByRole('button', { name: '停止' })
+    expect((await screen.findByText('摆放模型')).closest('li')).toHaveAttribute('aria-current', 'step')
+    const input = screen.getByPlaceholderText(/让梦马帮你/)
+    fireEvent.change(input, { target: { value: '切到下一场' } })
+    fireEvent.keyDown(input, { key: 'Enter' })
+    expect(fetchFn.mock.calls.some(([url]) => String(url).endsWith('/agent/chat'))).toBe(false)
+
+    snapshot = {
+      running: true, version: 2,
+      messages: restoredTranscript([{ id: 'scene', content: '摆放模型', status: 'completed' }], '模型已摆好'),
+    }
+    expect(await findAssistantText('模型已摆好')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /任务计划/ })).not.toBeInTheDocument()
+    expect(stop).toHaveAccessibleName('停止')
+
+    snapshot = { ...snapshot, running: false }
+    expect(await screen.findByRole('button', { name: '发送' }, { timeout: 3000 })).toBeEnabled()
+    expect(screen.getByPlaceholderText(/让梦马帮你/)).toHaveValue('切到下一场')
+    expect(screen.queryByRole('button', { name: /任务计划/ })).not.toBeInTheDocument()
+  })
+
+  test('stops a recovered turn before enabling send and keeps its last saved Todo List', async () => {
+    let finishStop!: (response: Response) => void
+    const stopResponse = new Promise<Response>((resolve) => { finishStop = resolve })
+    let running = true
+    const messages = restoredTranscript([{ id: 'scene', content: '摆放模型', status: 'in_progress' }], '已保存的检查点')
+    const fetchFn = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input)
+      if (url.includes('/messages')) return jsonResponse({ messages, running, version: 1 })
+      if (url.endsWith('/attachments')) return jsonResponse({ attachments: [] })
+      if (url.endsWith('/sessions/s1/turns') && init?.method === 'DELETE') return stopResponse
+      return jsonResponse({}, 404)
+    })
+    renderPanel(fetchFn)
+    const stop = await screen.findByRole('button', { name: '停止' })
+    fireEvent.change(screen.getByPlaceholderText(/让梦马帮你/), { target: { value: '下一场' } })
+    fireEvent.click(stop)
+    expect(fetchFn).toHaveBeenCalledWith(
+      expect.stringMatching(/\/sessions\/s1\/turns$/),
+      expect.objectContaining({ method: 'DELETE' }),
+    )
+    expect(stop).toBeDisabled()
+    expect(screen.getByText('摆放模型').closest('li')).toHaveAttribute('aria-current', 'step')
+
+    await act(async () => {
+      running = false
+      finishStop(jsonResponse({ stopped: true }))
+    })
+    expect(await screen.findByRole('button', { name: '发送' })).toBeEnabled()
+    expect(screen.getByText('摆放模型').closest('li')).toHaveTextContent('未完成')
+    expect(screen.getByText('摆放模型').closest('li')).not.toHaveAttribute('aria-current')
+    expect(await findAssistantText('已保存的检查点')).toBeInTheDocument()
+  })
+
+  test('keeps send blocked when the live stream disconnects and the stop request fails', async () => {
+    let disconnect!: () => void
+    let running = false
+    const fetchFn = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input)
+      if (url.includes('/messages')) return jsonResponse({ messages: [], running, version: 1 })
+      if (url.endsWith('/attachments')) return jsonResponse({ attachments: [] })
+      if (url.endsWith('/sessions/s1/turns') && init?.method === 'DELETE') return jsonResponse({}, 503)
+      if (!url.endsWith('/agent/chat')) return jsonResponse({}, 404)
+      running = true
+      return createUIMessageStreamResponse({
+        stream: new ReadableStream<UIMessageChunk>({
+          start(controller) {
+            controller.enqueue({ type: 'start', messageId: 'scene-build' })
+            disconnect = () => controller.error(new TypeError('network connection lost'))
+          },
+        }),
+      })
+    })
+    renderPanel(fetchFn)
+    await screen.findByTestId('pi-composer')
+    typeAndSend('继续搭建')
+    await waitFor(() => expect(disconnect).toBeDefined())
+    await act(async () => { disconnect() })
+    fireEvent.change(screen.getByPlaceholderText(/让梦马帮你/), { target: { value: '搭建下一场' } })
+    fireEvent.click(screen.getByRole('button', { name: '停止' }))
+    await waitFor(() => expect(screen.getByRole('button', { name: '停止' })).toBeEnabled())
+    expect(screen.queryByRole('button', { name: '发送' })).toBeNull()
+
+    running = false
+    expect(await screen.findByRole('button', { name: '发送' }, { timeout: 3000 })).toBeEnabled()
+  })
+
   test('continues a budget-exhausted turn from the transcript action', async () => {
     let chatBody: Record<string, unknown> | null = null
     const saved: UIMessage[] = [
@@ -218,9 +331,9 @@ describe('ChatPanel', () => {
       const url = String(input)
       if (url.endsWith('/messages')) return jsonResponse({ messages: stopped ? saved : [] })
       if (url.endsWith('/attachments')) return jsonResponse({ attachments: [] })
-      if (url.endsWith('/sessions/s1/turns/turn-1') && init?.method === 'DELETE') {
+      if (url.endsWith('/sessions/s1/turns') && init?.method === 'DELETE') {
         stopped = true
-        return new Response(null, { status: 204 })
+        return jsonResponse({ stopped: true })
       }
       if (!url.endsWith('/agent/chat')) return jsonResponse({}, 404)
       return createUIMessageStreamResponse({
@@ -312,6 +425,37 @@ describe('ChatPanel', () => {
     fireEvent.click(screen.getByRole('button', { name: '停止' }))
     await waitFor(() => expect(screen.queryByText('正在识别 PDF 第 9–12 / 12 页')).not.toBeInTheDocument())
     expect(requestSignal?.aborted).toBe(true)
+  })
+
+  test('stops immediately while the chat response headers are still pending', async () => {
+    let queuedSignal: AbortSignal | null | undefined
+    const stopUrls: string[] = []
+    const fetchFn: typeof fetch = async (input, init) => {
+      const url = String(input)
+      if (url.endsWith('/messages')) return jsonResponse({ messages: [] })
+      if (url.endsWith('/attachments')) return jsonResponse({ attachments: [] })
+      if (url.endsWith('/turns') && init?.method === 'DELETE') {
+        stopUrls.push(url)
+        return jsonResponse({ stopped: true })
+      }
+      if (!url.endsWith('/agent/chat')) return jsonResponse({}, 404)
+      queuedSignal = init?.signal
+      return new Promise<Response>((_resolve, reject) => {
+        queuedSignal?.addEventListener('abort', () => reject(queuedSignal?.reason), { once: true })
+      })
+    }
+    renderPanel(fetchFn)
+    await screen.findByPlaceholderText(/梳理故事与分镜/)
+    typeAndSend('把场景改宽')
+
+    await waitFor(() => expect(queuedSignal).toBeDefined())
+    fireEvent.click(screen.getByRole('button', { name: '停止' }))
+
+    await waitFor(() => expect(stopUrls).toEqual([
+      '/api/dramas/dreamloom/agent/sessions/s1/turns',
+    ]))
+    expect(queuedSignal?.aborted).toBe(true)
+    expect(await screen.findByRole('button', { name: '发送' })).toBeInTheDocument()
   })
 
   test.each(['已停止', '连接中断'])('labels a script task %s and keeps its confirmed progress', async (label) => {

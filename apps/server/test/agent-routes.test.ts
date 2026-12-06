@@ -153,6 +153,14 @@ async function openTwoStepChat(mode: 'plain' | 'script' | 'todo' = 'plain') {
       if (request.url === `${base}/chat`) reply.raw.once('close', resolve)
     })
   })
+  let acceptFollowUp: () => void = () => {}
+  const followUpAccepted = new Promise<void>((resolve) => { acceptFollowUp = resolve })
+  local.addHook('preHandler', (request, _reply, done) => {
+    if (request.url === `${base}/chat` && request.headers['x-test-queued-follow-up']) {
+      setImmediate(acceptFollowUp)
+    }
+    done()
+  })
   const origin = mode === 'todo' ? undefined : await local.listen({ host: '127.0.0.1', port: 0 })
   const { session } = (await local.inject({ method: 'POST', url: `${base}/sessions`, payload: {} })).json()
   const payload = {
@@ -184,6 +192,7 @@ async function openTwoStepChat(mode: 'plain' | 'script' | 'todo' = 'plain') {
       })()
   let events = ''
   return {
+    sessionId: session.id as string,
     async readUntil(marker: string) {
       while (!events.includes(marker)) {
         const { done, value } = await connection.reader.read()
@@ -192,13 +201,41 @@ async function openTwoStepChat(mode: 'plain' | 'script' | 'todo' = 'plain') {
       }
       expect(events).toContain(marker)
     },
+    async snapshot(afterVersion?: number): Promise<{ messages: UIMessage[]; running: boolean; version: number }> {
+      const query = afterVersion === undefined ? '' : `?afterVersion=${afterVersion}`
+      return (await local.inject({ url: `${base}/sessions/${session.id}/messages${query}` })).json()
+    },
     async messages(): Promise<UIMessage[]> {
-      return (await local.inject({ url: `${base}/sessions/${session.id}/messages` })).json().messages
+      return (await this.snapshot()).messages
     },
     async stop(turnId = connection.turnId) {
       expect(turnId).toBeTruthy()
       return local.inject({ method: 'DELETE', url: `${base}/sessions/${session.id}/turns/${turnId}` })
     },
+    async stopSession() {
+      return local.inject({ method: 'DELETE', url: `${base}/sessions/${session.id}/turns` })
+    },
+    async runningSessionId() {
+      return (await local.inject({ url: `${base}/sessions` })).json().runningSessionId
+    },
+    queueFollowUp() {
+      if (!origin) throw new Error('Expected an HTTP listener for the queued follow-up')
+      const transport = new AbortController()
+      const response = fetch(`${origin}${base}/chat`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', 'x-test-queued-follow-up': '1' },
+        body: JSON.stringify({
+          ...payload,
+          messages: [{ id: 'queued-user', role: 'user', parts: [{ type: 'text', text: 'Queued follow-up' }] }],
+        }),
+        signal: transport.signal,
+      }).catch((error: unknown) => {
+        if (!transport.signal.aborted) throw error
+        return undefined
+      })
+      return { response, accepted: followUpAccepted, disconnect: () => transport.abort() }
+    },
+    modelSteps: () => step,
     async disconnect() {
       connection.disconnect()
       await connectionClosed
@@ -265,27 +302,62 @@ describe('agent routes', () => {
     }
   })
 
-  test('persists a Todo List update at the end of the step even after the client disconnects', async () => {
-    const chat = await openTwoStepChat('todo')
+  test('stops a disconnected turn and its queued follow-up before the follow-up returns headers', async () => {
+    const chat = await openTwoStepChat()
     try {
       await chat.readUntil('second step')
       const checkpoint = await chat.messages()
+      await chat.disconnect()
+      const followUp = chat.queueFollowUp()
+      try {
+        await followUp.accepted
+        expect((await chat.snapshot()).running).toBe(true)
+
+        const stopped = await chat.stopSession()
+        expect(stopped.statusCode).toBe(200)
+        expect(stopped.json()).toEqual({ stopped: true })
+        expect(chat.secondStepAborted()).toBe(true)
+        expect((await followUp.response)?.status).toBe(204)
+        expect(chat.modelSteps()).toBe(2)
+        expect(await chat.snapshot()).toMatchObject({ messages: checkpoint, running: false })
+      } finally {
+        followUp.disconnect()
+      }
+    } finally {
+      await chat.close()
+    }
+  })
+
+  test('reports the running turn and its committed Todo List checkpoints after disconnect', async () => {
+    const chat = await openTwoStepChat('todo')
+    try {
+      await chat.readUntil('second step')
+      await chat.disconnect()
+      const { messages: checkpoint, running, version } = await chat.snapshot()
+      expect(running).toBe(true)
+      expect(await chat.runningSessionId()).toBe(chat.sessionId)
+      expect(await chat.snapshot(version)).toEqual({ running: true, version })
       expect(checkpoint[1]?.parts).toContainEqual(expect.objectContaining({
         type: 'tool-write_todos', toolCallId: 'todo-create', state: 'output-available', output: { todos: firstTodos },
       }))
       expect(checkpoint[1]?.parts).not.toContainEqual(expect.objectContaining({ toolCallId: 'todo-update' }))
 
-      await chat.disconnect()
       expect(chat.secondStepAborted()).toBe(false)
       chat.finish()
 
-      await expect.poll(async () => {
-        const messages = await chat.messages()
-        expect(messages.map(({ id }) => id)).toEqual(checkpoint.map(({ id }) => id))
-        return messages[1]?.parts
-      }).toContainEqual(expect.objectContaining({
-        type: 'tool-write_todos', toolCallId: 'todo-update', state: 'output-available', output: { todos: updatedTodos },
-      }))
+      await expect.poll(() => chat.snapshot(version)).toMatchObject({
+        running: false,
+        messages: [
+          { id: checkpoint[0]!.id },
+          {
+            id: checkpoint[1]!.id,
+            parts: expect.arrayContaining([expect.objectContaining({
+              type: 'tool-write_todos', toolCallId: 'todo-update', state: 'output-available', output: { todos: updatedTodos },
+            })]),
+          },
+        ],
+      })
+      expect(await chat.runningSessionId()).toBeNull()
     } finally {
       await chat.close()
     }
