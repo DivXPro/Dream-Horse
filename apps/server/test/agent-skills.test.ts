@@ -196,7 +196,7 @@ describe('load_agent_skill', () => {
     const productionEn = readFileSync(new URL('production-storyboarding/SKILL.en.md', realDir), 'utf8')
 
     expect(screenplay.content).toContain('聊天')
-    expect(production).toMatchObject({ version: '1.0.4' })
+    expect(production).toMatchObject({ version: '1.0.5' })
     expect(production.content).toContain('拆分、合并')
     expect(production.content).toContain('继承剧本分镜的运镜配置')
     expect(production.content).toContain('`framing`、`angle`、`movement`、`lens`')
@@ -205,16 +205,17 @@ describe('load_agent_skill', () => {
     expect(production.content).toContain('从同一套场内布局推导构图')
     expect(production.content).toContain('已有分镜图时的动态描绘')
     expect(production.content).toContain('重点写画面在时间中如何变化')
+    expect(production.content).toContain('对白内容和说话语气与动作、表情同等重要')
     const productionOperations = await callSkillTool(realDir, {
       skillId: 'production-storyboarding',
       path: 'references/system-operation.md',
     })
     expect(productionOperations.content).toContain('不得只继承画面而漏掉运镜配置')
     expect(productionOperations.content).toContain('座次、地标与朝向以剧本分镜的基准全景为准')
-    expect(productionOperations.content).toContain('重点写时间中的动作、表情和台词反应')
+    expect(productionOperations.content).toContain('动作与表情的变化、对白原句和说话语气')
     expect(productionOperations.content).toContain('在卷内已有镜头之间插镜')
     expect(productionOperations.content).toContain('禁止为腾位置改写')
-    expect(productionEn).toContain('version: "1.0.4"')
+    expect(productionEn).toContain('version: "1.0.5"')
     expect(productionEn).toContain('Inherit the Camera Plan from Screenplay Panels')
     expect(productionEn).toContain('Carry the Scene')
     expect(productionEn).toContain('Describe Motion When a Storyboard Image Exists')

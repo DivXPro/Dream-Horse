@@ -2,12 +2,14 @@
 name: production-storyboarding
 description: Use for Smart Shots in Production, creating or revising production roll shots (rollId, pshot_), writing production shot prompts, or scheduling verbatim dialogue, performance, sound, and timing within a roll.
 metadata:
-  version: "1.0.4"
+  version: "1.0.5"
 ---
 
 # Production Roll Storyboarding
 
 Write executable audiovisual shots for a production roll. The `description` covers composition, blocking, performance, camera movement, verbatim dialogue, and applicable ambience, sound effects, music, or voiceover. Indicate where audio enters, whether it is offscreen, and how it continues across cuts. Write in the screenplay's language and tag characters with registered `@RealName` references. Take the original lines from the screenplay. User–Agent chat and task instructions provide direction for the work.
+
+In shots with dialogue, **what is said and how it is delivered matter as much as action and expression**. Include the exact screenplay words heard in the shot. Identify the speaker, addressee, and whether the voice is offscreen. Describe audible delivery through pace, volume, emphasis, pauses, or breath, and place key changes on the relevant word or phrase.
 
 ## Workflow
 
@@ -33,11 +35,11 @@ Keep the seating, landmarks, and facing established by the screenplay panels' re
 
 ## Describe Motion When a Storyboard Image Exists
 
-When a shot already has a storyboard image, sketch, or visual reference, that image already establishes composition, space, costume, light, and character appearance. Do not spend the `description` restating those static details. Focus it on how the frame changes over time.
+When a shot already has a storyboard image, sketch, or visual reference, use the reference for the composition, space, costume, light, and appearance it establishes. Focus the `description` on how the frame changes over time, the exact dialogue heard, and its delivery.
 
 - Organize the description as state → trigger → action or expression change → resting point. Add static detail only to lock continuity, explain occlusion, or record a change made in this beat.
 - Give important characters a detailed action chain: object, direction, size, speed, and follow-through. Describe expression through observable parts and their progression, such as eyeline, eyelids, brows, jaw, mouth corners, breath, and tension in the hands. Avoid conclusion words such as “angry” or “sad.”
-- Tie dialogue to visible behavior. Keep the speaker and original line, and state how lip shape, breath, pauses, and body movement change during the line, plus which word triggers the listener's reaction. Mark offscreen lines as offscreen.
+- Time dialogue against picture beats. State when the line enters and how key delivery changes line up with the speaker's actions or expressions or the listener's reaction. Specify delivery for offscreen lines too. When dialogue crosses a cut, include the portion heard in each shot.
 - Give secondary characters and extras only the one or two actions that move the shot; reserve detail for important characters.
 - Choose one or two main channels per shot. Wide shots favor distance, facing, and blocking; medium shots favor hands, props, and weight; close-ups favor eyelines and small expression changes. Avoid stacking a long walk, a large turn, precise prop handling, and a full line in one shot.
 - For a single storyboard frame, choose the most readable instant. For video or motion prompts, write the full change and leave time for its onset and settle.

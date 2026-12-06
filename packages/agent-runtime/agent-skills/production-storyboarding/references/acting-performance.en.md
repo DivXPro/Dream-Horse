@@ -10,7 +10,7 @@ The same line can support different performances depending on what the character
 
 ## How the line is spoken
 
-Decide whom the line is for and what reaction the speaker wants. Write a delivery the audience can hear instead of “angrily” or “sadly.”
+Keep the exact screenplay words heard in the shot. Identify the speaker, addressee, and whether the voice is offscreen. Describe delivery the audience can hear based on the reaction the speaker wants to elicit.
 
 - **Choose one or two vocal changes.** Use pace, volume, stress, pause, breath, phrasing, or the ending of the line. Say which word or clause changes. Keep the line itself unchanged, and do not invent an accent unless it is scripted or requested.
 - **Anchor pauses.** A pause can follow a particular word, precede a name, or follow a key fact. Tie its start and end to a word, look, action, or change in a prop that the character notices.
@@ -41,7 +41,7 @@ When a storyboard image or visual reference exists, the image carries the static
 
 - **Action chain:** object, direction, size, speed, and follow-through.
 - **Expression change:** observable parts and their progression, such as eyeline, eyelids, brows, jaw, mouth corners, breath, and tension in the hands. Avoid conclusions such as “angry” or “sad.”
-- **Dialogue reaction:** keep the speaker and original line; mark changes in lip shape, breath, pauses, and body movement, and when the listener reacts to a specific word.
+- **Dialogue and delivery.** State the exact words heard, how the delivery changes, and when. Use the framing to decide whether to describe visible lip movements, body movement, or the listener's reaction. Specify tone and pace for offscreen voices too.
 - **Continuity:** carry the position, facing, prop ownership, and action progress from the end of the previous shot.
 
 Do not restate costume, set dressing, or furnishings that the reference already makes clear; include a static detail only when this beat changes it or must lock it. Give secondary characters only the one or two actions that move the shot and reserve detail for important characters. For a still, choose the most readable instant; for video, write the full change.
