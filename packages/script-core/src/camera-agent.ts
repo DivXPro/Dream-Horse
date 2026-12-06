@@ -22,6 +22,8 @@ const output = z.object({
   height: z.number().int().min(1).max(16_384),
 }).strict()
 const stageName = z.string().min(1).max(120)
+const placementName = stageName.trim().min(1).regex(/^[^\u0000-\u001f\u007f]+$/)
+  .describe('Name shown for this scene object. Choose it using the Camera Studio skill naming rules.')
 
 export const cameraPreviewCaptureSize = { width: 640, height: 360 } as const
 export const cameraPreviewLimits = { width: 768, height: 432, framesPerCall: 4, bytesPerFrame: 1_500_000 } as const
@@ -47,9 +49,11 @@ export type CameraProductionDestination = z.infer<typeof cameraProductionDestina
 export const cameraProductionReceiptSchema = z.object({ rollId: sceneId, assetId: sceneId, nodeId: z.string().max(150) }).strict()
 export type CameraProductionReceipt = z.infer<typeof cameraProductionReceiptSchema>
 
-const placeModel = z.object({ type: z.literal('placeModel'), assetId: resourceId, position: vector }).strict()
+const placeModel = z.object({
+  type: z.literal('placeModel'), assetId: resourceId, position: vector, name: placementName.optional(),
+}).strict()
 const placePrimitive = z.object({
-  type: z.literal('placePrimitive'), kind: z.enum(['plane', 'box', 'sphere', 'cylinder']), position: vector,
+  type: z.literal('placePrimitive'), kind: z.enum(['plane', 'box', 'sphere', 'cylinder']), position: vector, name: placementName.optional(),
 }).strict()
 const transformModel = z.object({
   type: z.literal('transformModel'), objectId: modelId,

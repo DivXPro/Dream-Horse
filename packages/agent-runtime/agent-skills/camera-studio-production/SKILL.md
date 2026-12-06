@@ -2,7 +2,7 @@
 name: camera-studio-production
 description: 当任务涉及梦马 3D 摄影棚的布景、物件命名与编组、模型导入与选择、姿势、人物走位、动画片段、路径轨、机位取景、漫画模式、中间帧截图，或摄影棚与制片胶片的挂接和素材回存时使用。
 metadata:
-  version: '1.6.2'
+  version: '1.6.3'
 ---
 
 # 3D 摄影棚
@@ -21,7 +21,7 @@ metadata:
 以本轮实际提供的摄影棚工具和输入参数为准。胶片挂接和导出由桌面 Agent Chat 提供。用户明确要求交付文件或回存胶片时再导出。
 
 1. 操作当前布景台时先调用 `inspect_camera_studio`。用户说「画面的人」时，优先根据当前选中的角色或明确的角色名称选择。如果场景中只有一个可识别的人物，可直接使用其模型 ID。多个候选均符合时，请用户指定。
-2. 用 `edit_camera_studio_stage` 放置模型、变换对象或编辑人物，以查看结果的 `revision` 作为第一次修改的 `expectedRevision`。后续编辑按顺序逐条执行，每次用上一条回执的 `revision`。场景版本冲突时重新查看，检查已完成的修改，再处理待完成的步骤。
+2. 用 `edit_camera_studio_stage` 放置模型、变换对象或编辑人物。使用 `placeModel` 或 `placePrimitive` 时，按[物件命名与编组](references/scene-layout.md)为新物件取名，并在创建请求中传入 `operation.name`。以查看结果的 `revision` 作为第一次修改的 `expectedRevision`。后续编辑按顺序逐条执行，每次用上一条回执的 `revision`。场景版本冲突时重新查看，检查已完成的修改，再处理待完成的步骤。
 3. 用户要求原创静态模型，或模型库里没有合适的道具或构件时，在桌面端调用 `load_agent_skill({ skillId: "forma" })`，按该 Skill 编写 Forma-Pipe 脚本、生成并摆放模型。
 
 聊天回执简述完成的操作及相关的场景、摆放位置或保存去向。用「大厅中央」这类场景描述反馈摆位。用户明确要求技术细节时，再提供对应的 ID、精确坐标、修订号或工具状态。

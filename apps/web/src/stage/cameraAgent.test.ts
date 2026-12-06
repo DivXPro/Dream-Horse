@@ -1,6 +1,7 @@
 // @vitest-environment node
 
 import type { CameraStudioApi, LibraryEntry, WritableLibrarySource } from '@dreamerbird/camera-studio'
+import { parseCameraAgentCommand } from '@dreamloom/script-core'
 import { expect, test, vi } from 'vitest'
 import { runCameraAgentCommand, sequenceCameraAgentCommands, type CameraAgentView } from './cameraAgent.js'
 import { createCameraFormaModel } from './cameraFormaModel.js'
@@ -109,6 +110,26 @@ test('resource search finds named animation variants without returning storage m
       entries: [{ id: 'walk-a', label: 'Locomotion', rig: 'humanoid', durationSeconds: 2 }],
     })
   expect(list).toHaveBeenCalledWith({ kind: 'animation' })
+})
+
+test('model and primitive placement pass the instance name through the agent protocol', async () => {
+  const createModel = vi.fn().mockResolvedValue({ objectId: 'model:门口守卫', revision: 8 })
+  const createPrimitive = vi.fn().mockResolvedValue({ objectId: 'model:接待柜台', revision: 9 })
+  const { execute } = setup({
+    models: { create: createModel } as unknown as CameraStudioApi['models'],
+    primitives: { create: createPrimitive },
+  })
+  const position = { x: 1, y: 0, z: -2 }
+  const base = { type: 'editStage', sceneId: scene.sceneId } as const
+  const model = { type: 'placeModel', name: '门口守卫', assetId: 'model-asset', position } as const
+  const primitive = { type: 'placePrimitive', name: '接待柜台', kind: 'box', position } as const
+
+  await expect(execute(parseCameraAgentCommand({ ...base, expectedRevision: 7, operation: model })))
+    .resolves.toMatchObject({ operation: { ...model, objectId: 'model:门口守卫' }, revision: 8 })
+  await expect(execute(parseCameraAgentCommand({ ...base, expectedRevision: 8, operation: primitive })))
+    .resolves.toMatchObject({ operation: { ...primitive, objectId: 'model:接待柜台' }, revision: 9 })
+  expect(createModel).toHaveBeenCalledWith({ name: model.name, assetId: model.assetId, position, expectedRevision: 7 })
+  expect(createPrimitive).toHaveBeenCalledWith({ name: primitive.name, kind: primitive.kind, position, expectedRevision: 8 })
 })
 
 test('a character can follow a preset path with scoped progress keyframes and a library animation', async () => {

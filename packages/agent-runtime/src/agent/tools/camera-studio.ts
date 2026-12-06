@@ -25,8 +25,8 @@ const DESCRIPTIONS = {
     en: 'Search this Camera Studio library for models, animations, or path presets. Query by name or ID, and optionally filter assets by a known rig. Continue with the returned nextOffset.',
   },
   editStage: {
-    'zh-CN': '编辑当前摄影棚，每次执行一项操作。sceneId 和 expectedRevision 从查看结果或上次修改回执取得。可摆放模型或基础几何体，修改模型变换，创建预设路径，将角色绑定到路径，设置路径进度关键帧，应用库动作，延长时间轴或定位播放头。路径进度为 0–100，时间单位为秒，旋转为 XYZ 欧拉角（弧度）。',
-    en: 'Make one edit to the active Camera Studio stage. Use the sceneId and expectedRevision from inspection or the last edit. Place a model or primitive, transform a model, create a preset path, bind a character to a path, keyframe path progress, apply a library animation, extend the timeline, or seek the playhead. Progress is 0–100, time is in seconds, and rotation is XYZ Euler angles in radians.',
+    'zh-CN': '编辑当前摄影棚，每次执行一项操作。sceneId 和 expectedRevision 从查看结果或上次修改回执取得。摆放模型或基础几何体时，按 camera-studio-production Skill 为新物件取名，并将名称填入 operation.name，直接显示在场景对象列表。还可修改模型变换、创建预设路径、绑定角色、设置路径进度关键帧、应用库动作、延长时间轴或定位播放头。路径进度为 0–100，时间单位为秒，旋转为 XYZ 欧拉角（弧度）。',
+    en: 'Make one edit to the active Camera Studio stage. Use the sceneId and expectedRevision from inspection or the last edit. When placing a model or primitive, choose its name using the camera-studio-production skill and pass it in operation.name so it appears in the scene object list. Also supports model transforms, preset paths, character path binding, path keyframes, library animations, timeline extension and seeking. Progress is 0–100, time is in seconds, and rotation is XYZ Euler angles in radians.',
   },
   createFormaModel: {
     'zh-CN': '在桌面摄影棚中用 Forma-Pipe 脚本制作原创静态模型。将脚本中的全部部件导入为一个剧目模型，并摆放在 position 指定的世界坐标。用当前场景 ID 和版本，返回资产 ID、对象 ID 和新版本。编写脚本前用 load_agent_skill 加载 forma 技能，查看语法、坐标和工作流程。',

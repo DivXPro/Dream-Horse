@@ -1,13 +1,240 @@
-diff --git a/dist/PlacementManager.js b/dist/PlacementManager.js
-index 6dad7e5fb389aa4fb6f6604a6fa771ca4809de2e..1487b2a29fe067629eb7b55eb66703d4962e7ab2 100644
---- a/dist/PlacementManager.js
-+++ b/dist/PlacementManager.js
-@@ -304,7 +304,7 @@ export function readPlacementEntries(sheet) {
+diff --git a/dist/CameraScene.js b/dist/CameraScene.js
+index e8648916ed3023961f6ef4dc036f2b34885772a1..2d1f6e30bf2080a8d870906d12977357d986c3f5 100644
+--- a/dist/CameraScene.js
++++ b/dist/CameraScene.js
+@@ -1376,8 +1376,8 @@ export function CameraScene({ project, onFlows, onError, includeDemoModel = true
+         const handlers = {
+             // 模型:转发 placeLibraryEntryAt(Task 8 已返回 {key, persisted},
+             // 与 UI 点击放置同一条落地管线)
+-            createModel: ({ entry, position }) => deps().placeLibraryEntryAt(entry, position),
+-            createPrimitive: ({ kind, position }) => deps().placePrimitiveAt(kind, position),
++            createModel: ({ entry, position, name }) => deps().placeLibraryEntryAt(entry, position, name),
++            createPrimitive: ({ kind, position, name }) => deps().placePrimitiveAt(kind, position, name),
+             // 相机:Task 15 决策——生产绑定不自动 setActiveCameraKey。
+             // create/setActive 是 spec §9 的两条显式命令,Agent 调用
+             // cameras.create 不得隐性改变会话态;自动激活是 UI 顶栏
+diff --git a/dist/PlacementManager.d.ts b/dist/PlacementManager.d.ts
+index ca5cce4072efbb3d22793ec63c33a6fd5fad89ab..b0e43dc0f55ea36cfe7e9800ce6c70ecfaabba59 100644
+--- a/dist/PlacementManager.d.ts
++++ b/dist/PlacementManager.d.ts
+@@ -153,7 +153,7 @@ export declare function readPlacementEntries(sheet: ISheet): PlacementEntry[];
+  * 清单(注册表已写、对象尚未挂载的空窗) + 全场景路径探测(顶层名字可能与
   * 相机/灯光/演示模型撞,如 "Camera.fbx"、"Thingy.fbx",只查不建)
   */
- export function uniquePlacedModelKey(sheet, label, pendingKeys = []) {
+-export declare function uniquePlacedModelKey(sheet: ISheet, label: string, pendingKeys?: Iterable<string>): string;
++export declare function uniquePlacedModelKey(sheet: ISheet, label: string, pendingKeys?: Iterable<string>, name?: string): string;
+ /** 内置 GLB 和校准后的 Mixamo 模型都以 1 为放置缩放基线。 */
+ export declare function useNormalizedModel(model: Group, libraryEntryId?: string): {
+     scale: number;
+@@ -177,11 +177,11 @@ export declare function usePlacementController(project: IProject, sheet: ISheet)
+     startPlacingFromLibrary: (entry: ModelEntry, mode?: LibraryPlacingState["mode"]) => Promise<void>;
+     cancelPlacing: () => void;
+     confirmPlacing: (point: Vec3) => void;
+-    placeLibraryEntryAt: (entry: ModelEntry, point: Vec3) => {
++    placeLibraryEntryAt: (entry: ModelEntry, point: Vec3, name?: string) => {
+         key: string;
+         persisted: Promise<void>;
+     };
+-    placePrimitiveAt: (kind: PrimitiveKind, point: Vec3) => {
++    placePrimitiveAt: (kind: PrimitiveKind, point: Vec3, name?: string) => {
+         key: string;
+         persisted: Promise<void>;
+     };
+diff --git a/dist/PlacementManager.js b/dist/PlacementManager.js
+index 6dad7e5fb389aa4fb6f6604a6fa771ca4809de2e..97ce3ce246a41f92d49043687247e8ea7116a6de 100644
+--- a/dist/PlacementManager.js
++++ b/dist/PlacementManager.js
+@@ -303,8 +303,9 @@ export function readPlacementEntries(sheet) {
+  * 清单(注册表已写、对象尚未挂载的空窗) + 全场景路径探测(顶层名字可能与
+  * 相机/灯光/演示模型撞,如 "Camera.fbx"、"Thingy.fbx",只查不建)
+  */
+-export function uniquePlacedModelKey(sheet, label, pendingKeys = []) {
 -    const base = label.replace(/\.[^.]+$/, '').replace(/[^\w-]/g, '_') || 'model';
-+    const base = label.replace(/\.[^.]+$/, '').replace(/[^\p{L}\p{M}\p{N}_ -]/gu, '_').trim() || 'model';
++export function uniquePlacedModelKey(sheet, label, pendingKeys = [], name) {
++    const base = name?.replaceAll('/', '／') ??
++        (label.replace(/\.[^.]+$/, '').replace(/[^\p{L}\p{M}\p{N}_ -]/gu, '_').trim() || 'model');
      const taken = new Set(pendingKeys);
      try {
          for (const entry of readPlacementEntries(sheet))
+@@ -402,11 +403,11 @@ export function usePlacementController(project, sheet) {
+     }, []);
+     const pendingRef = useRef(new Map());
+     const [pendingEntries, setPendingEntries] = useState([]);
+-    const reservePlacement = useCallback((label) => {
++    const reservePlacement = useCallback((label, name) => {
+         const keys = [...pendingRef.current.keys()];
+         if (confirmedPlacement.current)
+             keys.push(confirmedPlacement.current.key);
+-        const key = uniquePlacedModelKey(sheet, label, keys);
++        const key = uniquePlacedModelKey(sheet, label, keys, name);
+         const persisted = createPlacementWaiter(key);
+         void persisted.catch(() => { });
+         return { key, persisted };
+@@ -574,11 +575,14 @@ export function usePlacementController(project, sheet) {
+         updatePlacing,
+     ]);
+     /** 宿主和 Agent 提供明确落点,直接排队创建。 */
+-    const placeLibraryEntryAt = useCallback((entry, point) => enqueuePlacement(entry.name, {
++    const placeLibraryEntryAt = useCallback((entry, point, name) => enqueuePlacement(entry.name, {
+         libraryEntryId: entry.id,
+         position: point,
+-    }), [enqueuePlacement]);
+-    const placePrimitiveAt = useCallback((kind, point) => enqueuePlacement(kind, { primitive: kind, position: point }), [enqueuePlacement]);
++    }, reservePlacement(entry.name, name)), [enqueuePlacement, reservePlacement]);
++    const placePrimitiveAt = useCallback((kind, point, name) => enqueuePlacement(kind, {
++        primitive: kind,
++        position: point,
++    }, reservePlacement(kind, name)), [enqueuePlacement, reservePlacement]);
+     const clearPending = useCallback((key) => {
+         const pending = pendingRef.current;
+         if (pending.delete(key))
+diff --git a/dist/agent/commands/models.d.ts b/dist/agent/commands/models.d.ts
+index 463e8a4be5cb8dd44568e7f157a8252e899d327f..3fb6197e97ee1ae1dcd84872f441f41029edb8c1 100644
+--- a/dist/agent/commands/models.d.ts
++++ b/dist/agent/commands/models.d.ts
+@@ -13,6 +13,7 @@ declare module '../runtime' {
+         createModel(args: {
+             entry: ModelEntry;
+             position: Vec3;
++            name?: string;
+         }): {
+             key: string;
+             persisted: Promise<void>;
+@@ -24,6 +25,7 @@ export type ModelsApi = {
+     create(args: {
+         assetId: string;
+         position: Vec3;
++        name?: string;
+         expectedRevision?: number;
+     }): Promise<{
+         objectId: SceneObjectId;
+diff --git a/dist/agent/commands/models.js b/dist/agent/commands/models.js
+index 2e7d524b2f1975483df1b906d74a6a7883d53fdc..d308576afe5fac122611840832b15443e74219d4 100644
+--- a/dist/agent/commands/models.js
++++ b/dist/agent/commands/models.js
+@@ -17,7 +17,7 @@ import { AgentApiError } from '../errors';
+ import { formatSceneObjectId, parseSceneObjectId } from '../objectIds';
+ import { getSceneObjectSummary } from '../objectResolver';
+ import { retryPlacement } from '../../PlacementManager';
+-import { requireFiniteNumber, requireObject, requireString, requireVec3, } from '../validation';
++import { optionalPlacementName, requireFiniteNumber, requireObject, requireString, requireVec3, } from '../validation';
+ const vec3Schema = {
+     type: 'object',
+     properties: {
+@@ -32,6 +32,7 @@ const createInput = {
+     type: 'object',
+     properties: {
+         assetId: { type: 'string', description: '模型资产条目 id' },
++        name: { type: 'string', description: '场景物件名称', minLength: 1, maxLength: 120 },
+         position: { ...vec3Schema, description: '创建位置(世界坐标)' },
+         expectedRevision: {
+             type: 'number',
+@@ -57,7 +58,7 @@ function validateCreate(value) {
+     if (args.expectedRevision !== undefined) {
+         expectedRevision = requireFiniteNumber(args.expectedRevision, 'expectedRevision');
+     }
+-    return { assetId, position, expectedRevision };
++    return { assetId, position, expectedRevision, name: optionalPlacementName(args) };
+ }
+ export function registerModelCommands(registry, runtime) {
+     registry.register({
+@@ -99,7 +100,7 @@ export function registerModelCommands(registry, runtime) {
+             if (!createModel) {
+                 throw new AgentApiError('SCENE_UNAVAILABLE', 'Scene Runtime 未绑定 createModel,无法创建模型');
+             }
+-            const placed = createModel({ entry, position: args.position });
++            const placed = createModel({ entry, position: args.position, ...(args.name !== undefined && { name: args.name }) });
+             try {
+                 await placed.persisted;
+             }
+diff --git a/dist/agent/commands/primitives.d.ts b/dist/agent/commands/primitives.d.ts
+index 9aecb3067826ebd518a0e359b71d37594b34521a..c8a01311bb20733d9bb6e27a7e44c2514507faaf 100644
+--- a/dist/agent/commands/primitives.d.ts
++++ b/dist/agent/commands/primitives.d.ts
+@@ -7,6 +7,7 @@ declare module '../runtime' {
+         createPrimitive(args: {
+             kind: PrimitiveKind;
+             position: Vec3;
++            name?: string;
+         }): {
+             key: string;
+             persisted: Promise<void>;
+@@ -17,6 +18,7 @@ export type PrimitivesApi = {
+     create(args: {
+         kind: PrimitiveKind;
+         position: Vec3;
++        name?: string;
+         expectedRevision?: number;
+     }): Promise<{
+         objectId: SceneObjectId;
+diff --git a/dist/agent/commands/primitives.js b/dist/agent/commands/primitives.js
+index 4031673bcff67a2f9d27c40059fddf9463d47972..55968a38ce9282b88bafe7c3f59216a4f3d479a9 100644
+--- a/dist/agent/commands/primitives.js
++++ b/dist/agent/commands/primitives.js
+@@ -1,7 +1,7 @@
+ import { AgentApiError } from '../errors';
+ import { formatSceneObjectId } from '../objectIds';
+ import { getSceneObjectSummary } from '../objectResolver';
+-import { requireFiniteNumber, requireObject, requireString, requireVec3, } from '../validation';
++import { optionalPlacementName, requireFiniteNumber, requireObject, requireString, requireVec3, } from '../validation';
+ import { PRIMITIVE_KINDS } from '../../primitives';
+ const createInput = {
+     type: 'object',
+@@ -11,6 +11,7 @@ const createInput = {
+             enum: [...PRIMITIVE_KINDS],
+             description: '米制基础几何体类型',
+         },
++        name: { type: 'string', description: '场景物件名称', minLength: 1, maxLength: 120 },
+         position: {
+             type: 'object',
+             properties: {
+@@ -51,7 +52,7 @@ function validateCreate(value) {
+     if (args.expectedRevision !== undefined) {
+         expectedRevision = requireFiniteNumber(args.expectedRevision, 'expectedRevision');
+     }
+-    return { kind: kind, position, expectedRevision };
++    return { kind: kind, position, expectedRevision, name: optionalPlacementName(args) };
+ }
+ export function registerPrimitiveCommands(registry, runtime) {
+     registry.register({
+@@ -81,7 +82,7 @@ export function registerPrimitiveCommands(registry, runtime) {
+             if (!createPrimitive) {
+                 throw new AgentApiError('SCENE_UNAVAILABLE', 'Scene Runtime 未绑定 createPrimitive,无法创建基础几何体');
+             }
+-            const placed = createPrimitive({ kind: args.kind, position: args.position });
++            const placed = createPrimitive({ kind: args.kind, position: args.position, ...(args.name !== undefined && { name: args.name }) });
+             try {
+                 await placed.persisted;
+             }
+diff --git a/dist/agent/validation.d.ts b/dist/agent/validation.d.ts
+index d13950e90ec98076705a0204dd633f853abc7b2a..4d4c0bf7a5d4bcbfd35cdb84d7d84ecd1ebf9ba1 100644
+--- a/dist/agent/validation.d.ts
++++ b/dist/agent/validation.d.ts
+@@ -1,6 +1,7 @@
+ import type { Vec3 } from './types';
+ export declare function requireObject(value: unknown): Record<string, unknown>;
+ export declare function requireString(object: Record<string, unknown>, key: string): string;
++export declare function optionalPlacementName(args: Record<string, unknown>): string | undefined;
+ export declare function requireBoolean(object: Record<string, unknown>, key: string): boolean;
+ export declare function requireFiniteNumber(value: unknown, label: string): number;
+ export declare function requireVec3(value: unknown, label?: string): Vec3;
+diff --git a/dist/agent/validation.js b/dist/agent/validation.js
+index 149913e2916c3648a16a2480d5d7708ddada06b3..1fe0791524212d1e92614b55b20fabcebb039277 100644
+--- a/dist/agent/validation.js
++++ b/dist/agent/validation.js
+@@ -23,6 +23,15 @@ export function requireBoolean(object, key) {
+     }
+     return value;
+ }
++export function optionalPlacementName(args) {
++    if (args.name === undefined)
++        return undefined;
++    const name = requireString(args, 'name').trim();
++    if (!name || name.length > 120 || /[\u0000-\u001f\u007f]/.test(name)) {
++        throw new AgentApiError('INVALID_ARGUMENT', 'name 必须是 1–120 字符的场景物件名称');
++    }
++    return name;
++}
+ export function requireFiniteNumber(value, label) {
+     if (typeof value !== 'number' || !Number.isFinite(value)) {
+         throw new AgentApiError('INVALID_ARGUMENT', `${label} 必须是有限数字`);

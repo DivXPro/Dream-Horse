@@ -49,12 +49,14 @@ async function runStageEdit(api: CameraStudioApi, { expectedRevision, operation 
     case 'placeModel': {
       const { objectId, revision } = await api.models.create({
         assetId: operation.assetId, position: operation.position, expectedRevision,
+        ...(operation.name !== undefined && { name: operation.name }),
       })
       return { revision, operation: { ...operation, objectId } }
     }
     case 'placePrimitive': {
       const { objectId, revision } = await api.primitives.create({
         kind: operation.kind, position: operation.position, expectedRevision,
+        ...(operation.name !== undefined && { name: operation.name }),
       })
       return { revision, operation: { ...operation, objectId } }
     }

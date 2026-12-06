@@ -486,6 +486,98 @@ test('Agent keeps editing and sees the walk after the visible 3D scene closes', 
   }
 })
 
+test('Agent names library models and primitives at placement in the scene object list', async () => {
+  const workDir = await mkdtemp(join(tmpdir(), 'dreamloom-stage-names-e2e-'))
+  const actorName = '门口守卫'
+  const markerName = 'Entrance Marker'
+  const labels = [actorName, markerName, `${markerName}-2`]
+  const answer = 'The guard and both entrance markers are on the stage.'
+  let app: ElectronApplication | undefined
+  let revision: number
+  const model = await startModelServer((last) => {
+    if (!last) return toolCall('inspect', 'inspect_camera_studio', {})
+    if (!last.content.startsWith('{')) throw new Error(`${last.tool_call_id}: ${last.content}`)
+    const response = JSON.parse(last.content)
+    if (response.error) throw new Error(`${last.tool_call_id}: ${JSON.stringify(response.error)}`)
+    const result = parseCameraAgentResult(response)
+    const edit = (id: string, operation: object) => toolCall(id, 'edit_camera_studio_stage', {
+      sceneId: result.sceneId, expectedRevision: revision, operation,
+    })
+    const marker = { type: 'placePrimitive', kind: 'box', name: markerName }
+    if (result.type === 'inspect') {
+      revision = result.revision
+      return toolCall('find-model', 'list_camera_studio_resources', { sceneId: result.sceneId, kind: 'model', query: 'X Bot' })
+    }
+    if (result.type === 'listResources') {
+      const [entry] = result.entries
+      if (!entry) throw new Error('Missing X Bot model')
+      return edit('place-actor', { type: 'placeModel', assetId: entry.id, name: actorName, position: { x: 0, y: 0, z: 0 } })
+    }
+    if (result.type === 'editStage') {
+      revision = result.revision
+      if (last.tool_call_id === 'place-actor') {
+        expect(result.operation).toMatchObject({ type: 'placeModel', name: actorName, objectId: `model:${actorName}` })
+        return edit('place-marker', { ...marker, position: { x: -5, y: 0, z: 0 } })
+      }
+      if (last.tool_call_id === 'place-marker') {
+        expect(result.operation).toMatchObject({ type: 'placePrimitive', name: markerName, objectId: `model:${markerName}` })
+        return edit('place-second-marker', { ...marker, position: { x: 5, y: 0, z: 0 } })
+      }
+      expect(result.operation).toMatchObject({ type: 'placePrimitive', name: markerName, objectId: `model:${markerName}-2` })
+      return { content: answer }
+    }
+    throw new Error(`Unexpected named placement reply for ${last.tool_call_id}`)
+  })
+
+  try {
+    app = await launchCameraApp(workDir, model.baseUrl)
+    const page = await app.firstWindow()
+    await page.waitForURL(/^http:\/\/127\.0\.0\.1:\d+\//)
+    const sceneId = await page.evaluate(async () => {
+      async function create(url: string, name: string) {
+        const response = await fetch(url, {
+          method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ name }),
+        })
+        if (!response.ok) throw new Error(await response.text())
+        return response.json()
+      }
+      const drama = await create('/api/dramas', 'Named placements drama')
+      const { scene } = await create(`/api/dramas/${drama.id}/scenes3d`, 'Named placements scene')
+      localStorage.setItem('dreamloom-language', 'en')
+      return scene.id as string
+    })
+    await page.reload()
+    await page.evaluate((id) => { location.hash = `#/stage/${id}` }, sceneId)
+    const stage = page.getByTestId('stage-editor')
+    await expect(stage.getByRole('button', { name: 'Add camera', exact: true })).toBeEnabled({ timeout: 25_000 })
+    await page.getByRole('button', { name: 'DreamHorse', exact: true }).click()
+    const panel = page.getByTestId('pi-panel')
+    await panel.getByRole('textbox').fill('Place X Bot as 门口守卫 and two boxes as entrance markers.')
+    await panel.getByRole('button', { name: 'Send', exact: true }).click()
+    await expect(panel.getByText(answer)).toBeVisible()
+    const sceneObjects = stage.getByRole('region', { name: 'Scene objects' }).getByRole('listitem')
+    for (const name of labels) {
+      const row = sceneObjects.filter({ has: page.getByText(name, { exact: true }) }).last()
+      await expect(row).toBeVisible()
+    }
+    await stage.getByRole('button', { name: 'Close scene', exact: true }).click()
+    await expect(stage).toHaveCount(0)
+    await page.evaluate((id) => { location.hash = `#/stage/${id}` }, sceneId)
+    for (const name of labels) {
+      const row = sceneObjects.filter({ has: page.getByText(name, { exact: true }) }).last()
+      await expect(row).toBeVisible()
+    }
+    expect(model.failures).toEqual([])
+  } catch (error) {
+    if (model.failures.length) console.error('Scripted model errors', model.failures)
+    throw error
+  } finally {
+    await app?.close()
+    await model.close()
+    await rm(workDir, { recursive: true, force: true })
+  }
+})
+
 test('Agent downloads Forma on demand and places its in-memory model in Camera Studio', async () => {
   const workDir = await mkdtemp(join(tmpdir(), 'dreamloom-forma-e2e-'))
   const built = 'The custom counter is on the stage.'

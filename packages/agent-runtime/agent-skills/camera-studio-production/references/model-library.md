@@ -21,4 +21,4 @@ Agent 调用 `list_camera_studio_resources` 时，使用 `kind: "model"`，按�
 
 ## 用 Forma 制作原创静态模型
 
-桌面端遇到原创静态模型需求时，调用 `load_agent_skill({ skillId: "forma" })`。该 Skill 提供脚本语法、入库与摆放参数、失败诊断和场景验收流程。再次摆放同一模型时，用已有 `assetId` 调用 `edit_camera_studio_stage` 的 `placeModel`。
+桌面端遇到原创静态模型需求时，调用 `load_agent_skill({ skillId: "forma" })`。该 Skill 提供脚本语法、入库与摆放参数、失败诊断和场景验收流程。再次摆放同一模型时，用已有 `assetId` 调用 `edit_camera_studio_stage` 的 `placeModel`，同时传入该实例的场景名称 `name`。

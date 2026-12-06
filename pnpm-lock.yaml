@@ -6,7 +6,7 @@ settings:
 
 patchedDependencies:
   '@dreamerbird/camera-studio@1.7.1':
-    hash: 5c04f34e1c7b7cdbba7293d79f670fd5b4ab7f8e708ad134244e9a16e7e2a05a
+    hash: 854cb551c63dcc416e836d1ebc51ff783e6e65b4f1ab6c13bbf4b823418fc218
     path: patches/@dreamerbird__camera-studio@1.7.1.patch
 
 importers:
@@ -249,7 +249,7 @@ importers:
         version: 3.2.2(react@19.2.8)
       '@dreamerbird/camera-studio':
         specifier: 1.7.1
-        version: 1.7.1(patch_hash=5c04f34e1c7b7cdbba7293d79f670fd5b4ab7f8e708ad134244e9a16e7e2a05a)(@dreamerbird/core@1.7.1)(@dreamerbird/studio@1.7.1(@dreamerbird/core@1.7.1)(react-dom@19.2.8(react@19.2.8))(react@19.2.8))(@react-three/fiber@9.8.2(@types/react@19.2.18)(immer@9.0.6)(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(three@0.185.1))(@types/node@22.20.1)(@types/react@19.2.18)(@types/three@0.186.0)(immer@9.0.6)(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(three@0.185.1)
+        version: 1.7.1(patch_hash=854cb551c63dcc416e836d1ebc51ff783e6e65b4f1ab6c13bbf4b823418fc218)(@dreamerbird/core@1.7.1)(@dreamerbird/studio@1.7.1(@dreamerbird/core@1.7.1)(react-dom@19.2.8(react@19.2.8))(react@19.2.8))(@react-three/fiber@9.8.2(@types/react@19.2.18)(immer@9.0.6)(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(three@0.185.1))(@types/node@22.20.1)(@types/react@19.2.18)(@types/three@0.186.0)(immer@9.0.6)(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(three@0.185.1)
       '@dreamerbird/core':
         specifier: 1.7.1
         version: 1.7.1
@@ -7067,7 +7067,7 @@ snapshots:
 
   '@dotenvx/primitives@0.8.0': {}
 
-  '@dreamerbird/camera-studio@1.7.1(patch_hash=5c04f34e1c7b7cdbba7293d79f670fd5b4ab7f8e708ad134244e9a16e7e2a05a)(@dreamerbird/core@1.7.1)(@dreamerbird/studio@1.7.1(@dreamerbird/core@1.7.1)(react-dom@19.2.8(react@19.2.8))(react@19.2.8))(@react-three/fiber@9.8.2(@types/react@19.2.18)(immer@9.0.6)(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(three@0.185.1))(@types/node@22.20.1)(@types/react@19.2.18)(@types/three@0.186.0)(immer@9.0.6)(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(three@0.185.1)':
+  '@dreamerbird/camera-studio@1.7.1(patch_hash=854cb551c63dcc416e836d1ebc51ff783e6e65b4f1ab6c13bbf4b823418fc218)(@dreamerbird/core@1.7.1)(@dreamerbird/studio@1.7.1(@dreamerbird/core@1.7.1)(react-dom@19.2.8(react@19.2.8))(react@19.2.8))(@react-three/fiber@9.8.2(@types/react@19.2.18)(immer@9.0.6)(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(three@0.185.1))(@types/node@22.20.1)(@types/react@19.2.18)(@types/three@0.186.0)(immer@9.0.6)(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(three@0.185.1)':
     dependencies:
       '@dreamerbird/core': 1.7.1
       '@dreamerbird/dataverse': 1.7.1
