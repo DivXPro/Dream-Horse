@@ -3649,11 +3649,25 @@ describe('ProductionView 开拍链路(按卷)', () => {
     const overlay = await screen.findByTestId('video-preview-overlay')
     expect(overlay).toHaveAttribute('role', 'dialog')
     expect(overlay).toHaveAccessibleName('视频预览')
-    expect(within(overlay).getByRole('button', { name: '关闭预览' })).toHaveClass('size-12', 'rounded-full')
+    expect(overlay).toHaveClass(
+      'top-1/2',
+      'left-1/2',
+      '-translate-x-1/2',
+      '-translate-y-1/2',
+      'w-fit',
+    )
+    const close = within(overlay).getByRole('button', { name: '关闭预览' })
+    expect(close).toHaveClass('size-12', 'rounded-full')
+    expect(close.parentElement).toHaveClass('absolute', 'bottom-full', 'sm:left-full')
     const player = within(overlay).getByTestId('video-preview-player')
     expect(player).toHaveAttribute('src', '/api/assets/asset_vid1')
     expect(player).toHaveAttribute('autoplay')
     expect(player).toHaveAttribute('controls')
+    expect(player).toHaveClass(
+      'max-h-[calc(100dvh-9rem)]',
+      'max-w-[calc(100dvw-2rem)]',
+      'object-contain',
+    )
 
     fireEvent.keyDown(overlay, { key: 'Escape' })
     await waitFor(() => {

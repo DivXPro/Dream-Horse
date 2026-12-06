@@ -219,7 +219,7 @@ function VideoPreviewOverlay({
         data-testid="video-preview-overlay"
         finalFocus={(closeType) => closeType === 'keyboard' ? triggerRef.current : false}
         overlayClassName="bg-black/85 supports-backdrop-filter:backdrop-blur-none"
-        className="flex w-fit max-w-[calc(100dvw-2rem)] flex-col gap-2 bg-transparent p-0 ring-0 motion-reduce:animate-none sm:left-[calc(50%-3.5rem)] sm:max-w-[calc(100dvw-11rem)] sm:flex-row sm:items-start"
+        className="block w-fit max-w-[calc(100dvw-2rem)] bg-transparent p-0 ring-0 motion-reduce:animate-none"
         onClick={(event) => event.stopPropagation()}
       >
         <DialogTitle className="sr-only">{t('production.nodes.videoPreviewDialog')}</DialogTitle>
@@ -229,9 +229,9 @@ function VideoPreviewOverlay({
           controls
           autoPlay
           playsInline
-          className="max-h-[calc(100dvh-10rem)] max-w-[calc(100dvw-2rem)] rounded-lg bg-black object-contain shadow-2xl sm:max-h-[calc(100dvh-4rem)] sm:max-w-[calc(100dvw-14.5rem)]"
+          className="block h-auto max-h-[calc(100dvh-9rem)] w-auto max-w-[calc(100dvw-2rem)] rounded-lg bg-black object-contain shadow-2xl sm:max-h-[calc(100dvh-4rem)] sm:max-w-[calc(100dvw-14rem)]"
         />
-        <div className="order-first flex gap-2 self-end sm:order-none sm:flex-col sm:self-auto">
+        <div className="absolute right-0 bottom-full mb-2 flex gap-2 sm:top-0 sm:right-auto sm:bottom-auto sm:left-full sm:mb-0 sm:ml-2 sm:flex-col">
           <DialogClose render={
             <PreviewIconButton label={t('media.imageArea.close')} side={tooltipSide}>
               <X />
