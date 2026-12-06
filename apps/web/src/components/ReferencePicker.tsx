@@ -53,7 +53,7 @@ export function ReferencePickerCard({
 }: {
   title: string
   description?: string | undefined
-  selected: boolean
+  selected?: boolean
   disabled?: boolean
   onSelect: () => void
   thumbnail: ReactNode

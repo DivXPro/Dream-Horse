@@ -5946,6 +5946,7 @@ describe('ProductionView 图片节点', () => {
     fireEvent.change(prompt, { target: { value: '按布光照片修改光线' } })
 
     const addReference = within(node).getByRole('button', { name: '添加参考图' })
+    expect(addReference.querySelectorAll('svg')).toHaveLength(1)
     const user = userEvent.setup()
     await user.click(addReference)
     await screen.findByRole('menuitem', { name: '选择资源' })
@@ -6114,6 +6115,7 @@ describe('ProductionView 图片节点', () => {
     renderView(session, entityStore, fakeApi(() => []))
 
     const node = await screen.findByTestId('flow-text-node-ptext_1')
+    expect(within(node).getByTestId('text-reference-picker-ptext_1').querySelectorAll('svg')).toHaveLength(1)
     fireEvent.mouseEnter(node)
     const toolbar = within(node).getByTestId('flow-text-node-ptext_1-toolbar')
     const expand = within(toolbar).getByTestId('text-expand-ptext_1')

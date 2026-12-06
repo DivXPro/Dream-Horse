@@ -1,7 +1,7 @@
 import { useCallback, useRef, useState } from 'react'
 import {
   ArrowUpRight, CaretRight, Eye, FilmStrip, Folder, Image as ImageIcon,
-  ImageBroken, Images, Park, Users, VideoCamera, X,
+  ImageBroken, Images, Package, Park, Plus, Users, VideoCamera, X,
 } from '@phosphor-icons/react'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogClose } from '@/components/ui/dialog'
@@ -35,10 +35,11 @@ type ImageReferencePickerProps = {
 }
 
 const sources = [
-  ['nearby', Images], ['storyboard', FilmStrip], ['character', Users], ['setting', Park],
+  ['nearby', Images], ['storyboard', FilmStrip], ['character', Users], ['set', Park], ['prop', Package],
   ['production', VideoCamera], ['media', ImageIcon],
 ] as const
 const scopes = ['location', 'source', 'drama'] as const
+const defaultSearchScopes: Partial<Record<Source, SearchScope>> = { nearby: 'drama', set: 'source', prop: 'source' }
 
 function underPath(path: FolderPath, parent: FolderPath) {
   return parent.every((folder, index) => folder.id === path[index]?.id)
@@ -126,6 +127,7 @@ export function ImageReferencePicker({
     const child = image.path[path.length]
     if (child && !folders.has(child.id)) folders.set(child.id, child)
   }
+  const visibleFolders = keyword ? [] : [...folders.values()]
 
   const showNearby = source === 'nearby' && (!keyword || scope !== 'drama')
   const searchPool = scope === 'drama' ? images : scope === 'source'
@@ -150,7 +152,7 @@ export function ImageReferencePicker({
       setPaths((current) => ({ ...current, [nextSource]: nextPath }))
     }
     setQuery('')
-    setScope(nextSource === 'nearby' ? 'drama' : 'location')
+    setScope(defaultSearchScopes[nextSource] ?? 'location')
     setPreview(undefined)
     if (browserPane.current) browserPane.current.scrollTop = 0
   }
@@ -175,31 +177,45 @@ export function ImageReferencePicker({
     setBrokenAssets((current) => current.has(assetId) ? current : new Set([...current, assetId]))
   }
 
-  function renderImages(items: readonly ReferenceImage[], showLocation = false) {
+  function renderGrid(items: readonly ReferenceImage[], childFolders: readonly ReferenceFolder[] = [], showLocation = false) {
     const seen = new Set<string>()
     return (
       <ul className="grid grid-cols-2 gap-2 sm:grid-cols-[repeat(auto-fill,minmax(8rem,1fr))]">
+        {childFolders.map((folder) => (
+          <li key={`folder:${folder.id}`} className="min-w-0">
+            <ReferencePickerCard
+              title={folder.label}
+              onSelect={() => navigate(source, [...path, folder])}
+              thumbnail={(
+                <span className="grid size-full place-items-center bg-muted text-muted-foreground">
+                  <Folder className="size-8" weight="duotone" aria-hidden />
+                </span>
+              )}
+            />
+          </li>
+        ))}
         {items.map((image) => {
           if (seen.has(image.assetId)) return null
           seen.add(image.assetId)
           const original = image.assetId === originalAssetId
           const checked = selected.has(image.assetId)
           const broken = brokenAssets.has(image.assetId)
+          const showDetails = image.source !== 'storyboard'
           return (
             <li key={image.assetId} className="relative min-w-0">
               <ReferencePickerCard
                 title={image.title}
-                description={original ? t('imageReferences.original') : image.detail}
+                description={original ? t('imageReferences.original') : showDetails ? image.detail : undefined}
                 selected={checked}
                 disabled={original || broken || (full && !sketch && !checked)}
                 onSelect={() => toggleImage(image)}
                 thumbnail={<Thumbnail src={assetUrl(image.assetId)} onUnavailable={() => markAssetBroken(image.assetId)} />}
               >
-                {original && <span className="text-[11px] text-muted-foreground">{t('imageReferences.original')}</span>}
-                {image.detail && (
+                {showDetails && original && <span className="text-[11px] text-muted-foreground">{t('imageReferences.original')}</span>}
+                {showDetails && image.detail && (
                   <span className="line-clamp-2 text-[11px] font-normal text-muted-foreground">{image.detail}</span>
                 )}
-                {showLocation && (
+                {showDetails && showLocation && (
                   <span className="line-clamp-1 text-[11px] font-normal text-muted-foreground">
                     {[labelFor(image.source), ...image.path.map(({ label }) => label)].join(' / ')}
                   </span>
@@ -307,29 +323,16 @@ export function ImageReferencePicker({
                         </Button>
                       )}
                     </div>
-                    {renderImages(group.items)}
+                    {renderGrid(group.items)}
                   </section>
                 ))
-              ) : (
-                <>
-                  {!keyword && folders.size > 0 && (
-                    <div className="flex flex-wrap gap-2">
-                      {[...folders.values()].map((folder) => (
-                        <Button key={folder.id} variant="outline" size="sm" onClick={() => navigate(source, [...path, folder])}>
-                          <Folder aria-hidden="true" />{folder.label}
-                        </Button>
-                      ))}
-                    </div>
-                  )}
-                  {matching.length > 0 ? renderImages(matching, !!keyword) : (
-                    (keyword || folders.size === 0) && (!showMediaStatus || mediaStatus === 'ready' || source !== 'media') && (
-                      <p className="py-6 text-center text-xs text-muted-foreground">
-                        {t(keyword ? 'imageReferences.noResults' : 'imageReferences.empty')}
-                      </p>
-                    )
-                  )}
-                </>
-              )}
+              ) : (matching.length > 0 || visibleFolders.length > 0)
+                ? renderGrid(matching, visibleFolders, !!keyword)
+                : (!showMediaStatus || mediaStatus === 'ready' || source !== 'media') && (
+                  <p className="py-6 text-center text-xs text-muted-foreground">
+                    {t(keyword ? 'imageReferences.noResults' : 'imageReferences.empty')}
+                  </p>
+                )}
             </section>
           </div>
         )}
@@ -374,6 +377,7 @@ export function ImageReferencePicker({
                     || (full && !sketch && !previewSelected)}
                   onClick={() => toggleImage(preview)}
                 >
+                  {!previewSelected && !sketch && <Plus data-icon="inline-start" aria-hidden />}
                   {t(previewSelected ? 'imageReferences.removePreview' : sketch ? 'shotSketch.select' : 'imageReferences.addPreview')}
                 </Button>
               </div>

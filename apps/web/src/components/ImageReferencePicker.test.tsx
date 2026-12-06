@@ -27,7 +27,11 @@ const character: ReferenceImage = {
 const duplicate: ReferenceImage = { ...storyboard, title: '草图副本', source: 'media', path: [] }
 const original: ReferenceImage = { ...storyboard, assetId: 'original', title: '原图' }
 
-function openPicker({ mediaStatus, emptyNearby = false }: { mediaStatus?: 'error'; emptyNearby?: boolean } = {}) {
+function openPicker({ mediaStatus, emptyNearby = false, extraImages = [] }: {
+  mediaStatus?: 'error'
+  emptyNearby?: boolean
+  extraImages?: ReferenceImage[]
+} = {}) {
   const onConfirm = vi.fn()
   const onClose = vi.fn()
   const onRetryMedia = vi.fn()
@@ -35,7 +39,7 @@ function openPicker({ mediaStatus, emptyNearby = false }: { mediaStatus?: 'error
     <ImageReferencePicker
       contextLabel="镜头 1"
       originalAssetId={original.assetId}
-      images={[storyboard, room, character, duplicate, original]}
+      images={[storyboard, room, character, duplicate, original, ...extraImages]}
       nearby={emptyNearby ? [] : [{ id: 'neighbors', title: '同场镜头', items: [storyboard, original, room] }]}
       assetUrl={(assetId) => `/assets/${assetId}`}
       references={[]}
@@ -72,7 +76,9 @@ test('shares the selection limit across resource sources', () => {
   navigate('角色形象')
   expect(screen.getByRole('button', { name: '主角立绘' })).toBeDisabled()
   click('预览：主角立绘')
-  expect(screen.getByRole('button', { name: '加入参考图' })).toBeDisabled()
+  const add = screen.getByRole('button', { name: '加入参考图' })
+  expect(add).toBeDisabled()
+  expect(add.querySelectorAll('svg')).toHaveLength(1)
   expect(onConfirm).not.toHaveBeenCalled()
   click('添加 2 张')
   expect(onConfirm).toHaveBeenCalledWith([storyboard, room])
@@ -97,6 +103,37 @@ test('opens a preview without selecting, jumps to the saved nested path, and can
   click('取消')
   expect(onClose).toHaveBeenCalledOnce()
   expect(onConfirm).not.toHaveBeenCalled()
+})
+
+test('browses and selects this drama’s sets and props in separate sources', () => {
+  const set: ReferenceImage = { assetId: 'courtyard', title: '院落', source: 'set', path: [{ id: 'outdoors', label: '外景' }] }
+  const otherSet: ReferenceImage = { assetId: 'hall', title: '大厅', source: 'set', path: [{ id: 'indoors', label: '内景' }] }
+  const prop: ReferenceImage = { assetId: 'watch', title: '怀表', source: 'prop', path: [] }
+  const { onConfirm } = openPicker({ extraImages: [set, otherSet, prop] })
+  navigate('布景')
+  const folder = screen.getByRole('button', { name: '外景' })
+  expect(folder).not.toHaveAttribute('aria-pressed')
+  expect(folder.firstElementChild).toHaveClass('aspect-[4/3]')
+  expect(screen.queryByRole('button', { name: '怀表' })).not.toBeInTheDocument()
+  fireEvent.click(folder)
+  expect(screen.getByRole('button', { name: '院落' }).className).toBe(folder.className)
+  const search = screen.getByRole('searchbox', { name: '搜索参考图' })
+  fireEvent.change(search, { target: { value: '大厅' } })
+  click('大厅')
+  navigate('道具')
+  expect(screen.queryByRole('button', { name: '院落' })).not.toBeInTheDocument()
+  click('怀表')
+  click('添加 2 张')
+  expect(onConfirm).toHaveBeenCalledWith([otherSet, prop])
+})
+
+test('shows only the shot title on storyboard cards, including search results', () => {
+  openPicker()
+  expect(screen.getByRole('button', { name: storyboard.title })).toHaveTextContent(/^分镜草图$/)
+  fireEvent.change(screen.getByRole('searchbox', { name: '搜索参考图' }), { target: { value: '同场分镜' } })
+  const card = screen.getByRole('button', { name: storyboard.title })
+  expect(card).toHaveTextContent(/^分镜草图$/)
+  expect(card).not.toHaveAttribute('aria-description', storyboard.detail)
 })
 
 test('searches the current folder, then the source, then the entire drama', async () => {

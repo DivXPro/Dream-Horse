@@ -3,7 +3,6 @@ import {
   ArrowUp,
   Check,
   Image as ImageIcon,
-  Paperclip,
   Plus,
   ArrowsOut as Expand,
   TextT,
@@ -331,7 +330,7 @@ export function TextFlowNode({
                 />
               }
             >
-              <Paperclip />
+              <Plus aria-hidden />
             </PopoverTrigger>
             <PopoverContent side="top" align="start" sideOffset={8} className="w-64 p-2">
               <PopoverTitle className="px-1 text-xs">

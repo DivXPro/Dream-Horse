@@ -182,6 +182,7 @@ test.each([
   fireEvent.click(await card.findByRole('button', { name: '高级生图' }))
   const dialog = await screen.findByRole('dialog', { name: '高级生图' })
   const editor = within(dialog)
+  expect(editor.getByRole('button', { name: '添加参考图' }).querySelectorAll('svg')).toHaveLength(1)
   fireEvent.change(editor.getByRole('textbox', { name: '描述' }), { target: { value: ' 新画面描述 ' } })
   await selectLocalReferences(dialog, [
     new File(['first'], 'first.png', { type: 'image/png' }),
@@ -248,6 +249,7 @@ test('道具重绘保留原图和蒙版，按顺序附上未移除的参考图',
   const last = new File(['dial'], '新表盘.webp', { type: 'image/webp' })
   const addReference = within(editor).getByRole('button', { name: '添加参考图' })
   expect(addReference.textContent).toBe('')
+  expect(addReference.querySelectorAll('svg')).toHaveLength(1)
   expect(addReference.parentElement?.firstElementChild).toBe(addReference)
   expect(addReference.parentElement).toContainElement(within(editor).getByRole('slider', { name: '笔刷大小' }))
   await selectLocalReferences(editor, [first, removed, last])

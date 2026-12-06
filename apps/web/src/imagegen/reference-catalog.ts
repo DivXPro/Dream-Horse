@@ -7,7 +7,7 @@ import { directoryName, scopedMediaAssetRef, type MediaDirectory, type MediaEntr
 import { imageNodeDisplayName, resolveNodeReferences } from '../production/node-references.js'
 import { shotMentionedCharacters, shotPromptText } from './references.js'
 
-export type ReferenceSource = 'media' | 'storyboard' | 'character' | 'setting' | 'production'
+export type ReferenceSource = 'media' | 'storyboard' | 'character' | 'set' | 'prop' | 'production'
 export type ReferenceFolder = { id: string; label: string }
 export type ReferenceImage = {
   assetId: string
@@ -61,6 +61,7 @@ const shotsByDistance = (entries: readonly Shot[], index: number) =>
 const characterHistoryRoles: Partial<Record<ReplaceEntityImageCommand['slot'], MediaRole>> = {
   character_avatar: 'frontal', character_styling: 'reference', character_three_view: 'three_view',
 }
+const nodeReferenceSources = { character: 'character', image: 'production', set: 'set', prop: 'prop', text: undefined } as const
 
 export function buildReferenceCatalog(
   { session, entityStore, dramaId }: { session: DramaSession; entityStore: EntityStore; dramaId: string },
@@ -166,22 +167,21 @@ export function buildReferenceCatalog(
       add('character', [...rolePath, { id: 'history', label: label('history') }], row.assetId, character.name, roleName(role))
     }
   }
-  const settingImages = new Map<string, ReferenceImage[]>()
+  const setImages = new Map<string, ReferenceImage[]>()
   for (const set of entityStore.getSets()) {
-    const category = [{ id: 'sets', label: label('sets') }]
-    if (set.groupName) category.push({ id: `group:${set.groupName}`, label: set.groupName })
-    const path = [...category, { id: set.id, label: set.name }]
+    const path = set.groupName ? [{ id: `group:${set.groupName}`, label: set.groupName }] : []
+    path.push({ id: set.id, label: set.name })
     const start = images.length
-    add('setting', path, set.imageAssetId, set.name, roleName('main'))
-    add('setting', path, set.multiViewAssetId, set.name, roleName('multi_view'))
-    add('setting', path, set.topViewAssetId, set.name, roleName('top_view'))
-    settingImages.set(set.id, images.slice(start))
+    add('set', path, set.imageAssetId, set.name, roleName('main'))
+    add('set', path, set.multiViewAssetId, set.name, roleName('multi_view'))
+    add('set', path, set.topViewAssetId, set.name, roleName('top_view'))
+    setImages.set(set.id, images.slice(start))
   }
+  const propImages = new Map<string, ReferenceImage>()
   for (const prop of entityStore.getProps()) {
-    const category = [{ id: 'props', label: label('props') }]
-    if (prop.category) category.push({ id: `category:${prop.category}`, label: prop.category })
-    const image = add('setting', [...category, { id: prop.id, label: prop.name }], prop.imageAssetId, prop.name, prop.description)
-    if (image) settingImages.set(prop.id, [image])
+    const path = prop.category ? [{ id: `category:${prop.category}`, label: prop.category }] : []
+    const image = add('prop', path, prop.imageAssetId, prop.name, prop.description)
+    if (image) propImages.set(prop.id, image)
   }
   const directories = new Map(options.media?.directories.map((directory) => [directory.id, directoryName(directory, t)]))
   const allMedia = [{ id: 'all', label: label('allMedia') }]
@@ -222,8 +222,7 @@ export function buildReferenceCatalog(
         return image && addReason(image, label(image.assetId === lookReference ? 'currentLook' : 'cast'))
       }).filter((image) => image !== undefined)
       const setId = session.getScene(shot.sceneId)?.setId
-      const set = setId ? settingImages.get(setId)?.[0] : undefined
-      if (set) defaultPaths.setting = set.path
+      const set = setId ? setImages.get(setId)?.[0] : undefined
       group('shotEntities', set
         ? [...cast.slice(0, 2), addReason(set, label('currentSet')), ...cast.slice(2)]
         : cast, 'character', [])
@@ -261,7 +260,7 @@ export function buildReferenceCatalog(
     for (const image of images) if (!indexed.has(image.assetId)) indexed.set(image.assetId, image)
     const linked = resolveNodeReferences(node?.referenceNodeIds ?? [], nodes, roll?.textNodes ?? [], entityStore, t)
       .flatMap(({ assetIds, kind }) => assetIds.flatMap((assetId) => {
-        const source = kind === 'character' ? 'character' : kind === 'image' ? 'production' : 'setting'
+        const source = nodeReferenceSources[kind]
         const image = images.find((item) => item.assetId === assetId && item.source === source) ?? indexed.get(assetId)
         return image ? [addReason(image, label('linked'))] : []
       }))
@@ -284,15 +283,17 @@ export function buildReferenceCatalog(
       })
       const settingId = session.getScene(roll.sceneId)?.setId
       const setting = settingId && (linked.length || explicit.length || adjacent.some(Boolean) || node.sourceStageId)
-        ? settingImages.get(settingId)?.[0] : undefined
+        ? setImages.get(settingId)?.[0] : undefined
       group('productionContext', [...adjacent, setting && addReason(setting, label('currentSet'))], 'production', path)
     }
-  } else if (target.kind === 'set' || target.kind === 'prop') {
-    const current = settingImages.get(target.entityId) ?? []
+  } else if (target.kind === 'set') {
+    const current = setImages.get(target.entityId) ?? []
     targetImage = current.find(({ assetId }) => assetId === target.assetId)
-    const path = current[0]?.path
-    if (path) defaultPaths.setting = path
-    group('settingImages', current, 'setting', path)
+    group('setImages', current, 'set', [])
+  } else if (target.kind === 'prop') {
+    const current = propImages.get(target.entityId)
+    if (current?.assetId === target.assetId) targetImage = current
+    group('propImages', [current], 'prop', [])
   } else if (target.kind === 'library') {
     targetImage = images.find(({ assetId }) => assetId === target.assetId)
   }

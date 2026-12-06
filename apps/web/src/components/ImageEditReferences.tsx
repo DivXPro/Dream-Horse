@@ -1,5 +1,5 @@
 import { useContext, useEffect, useMemo, useRef, useState } from 'react'
-import { CaretDown, ImageSquare, LockSimple, X } from '@phosphor-icons/react'
+import { LockSimple, Plus, X } from '@phosphor-icons/react'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import { IconTooltipButton } from '@/components/ui/icon-tooltip'
@@ -247,9 +247,8 @@ export function useImageReferences(
       <>
         <ImageSourceMenu
           trigger={(
-            <Button type="button" variant="ghost" size="icon-xs" aria-label={label} className="w-auto gap-0.5 rounded-full px-1">
-              <ImageSquare aria-hidden />
-              <CaretDown className="size-2.5 opacity-60" aria-hidden />
+            <Button type="button" variant="ghost" size="icon-xs" aria-label={label} className="rounded-full">
+              <Plus aria-hidden />
             </Button>
           )}
           tooltip={label}

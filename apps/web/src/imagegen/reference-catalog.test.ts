@@ -24,6 +24,24 @@ function makeWorld() {
 }
 
 describe('image edit reference catalog', () => {
+  test('catalogs sets and props independently across the drama', () => {
+    const world = makeWorld()
+    world.entityStore.upsertSet({ id: 'set_first', name: '旧站台', imageAssetId: 'scout', createdAt: 1 })
+    world.entityStore.upsertSet({ id: 'set_second', name: '钟楼', groupName: '外景', topViewAssetId: 'top', createdAt: 2 })
+    world.entityStore.upsertProp({ id: 'prop_first', name: '怀表', imageAssetId: 'watch', createdAt: 1 })
+    world.entityStore.upsertProp({ id: 'prop_second', name: '钥匙', category: '随身用品', imageAssetId: 'key', createdAt: 2 })
+
+    const catalog = buildReferenceCatalog(world, { kind: 'set', entityId: 'set_first', assetId: '' }, translate)
+    expect(catalog.images.filter(({ source }) => source === 'set').map(({ assetId }) => assetId)).toEqual(['scout', 'top'])
+    expect(catalog.images.filter(({ source }) => source === 'prop').map(({ assetId }) => assetId)).toEqual(['watch', 'key'])
+    expect(catalog.defaultPaths.set).toBeUndefined()
+    expect(catalog.defaultPaths.prop).toBeUndefined()
+    expect(catalog.nearby[0]).toMatchObject({ title: '布景图片', source: 'set' })
+
+    const propCatalog = buildReferenceCatalog(world, { kind: 'prop', entityId: 'prop_second', assetId: '' }, translate)
+    expect(propCatalog.nearby[0]).toMatchObject({ title: '道具图片', source: 'prop' })
+  })
+
   test('includes scoped shared-library images for draw artwork while keeping edit references local', () => {
     const world = makeWorld()
     const media = { directories: [], entries: [

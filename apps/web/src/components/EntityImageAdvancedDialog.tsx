@@ -1,5 +1,5 @@
 import { useContext, useEffect, useRef, useState, type ReactNode } from 'react'
-import { ArrowLeft, ArrowRight, ImageSquare, PencilSimple, X } from '@phosphor-icons/react'
+import { ArrowLeft, ArrowRight, ImageSquare, PencilSimple, Plus, X } from '@phosphor-icons/react'
 import { imageGenerationDescriptionMaxLength, stripCharacterPresentationLine, type ImageModelSelection } from '@dreamloom/script-core'
 import {
   AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription,
@@ -36,8 +36,8 @@ function imageTargets(runtime: AppRuntime, entity: EntityCardInpaintConfig['kind
   if (entity === 'set') {
     const set = runtime.entityStore.getSet(id)
     if (!set) return []
-    const scout = set.imageAssetId && { assetId: set.imageAssetId, title: t('entity.multiView.scoutTab'), source: 'setting', path: [] } as const
-    const top = set.topViewAssetId && { assetId: set.topViewAssetId, title: t('entity.multiView.topViewTab'), source: 'setting', path: [] } as const
+    const scout = set.imageAssetId && { assetId: set.imageAssetId, title: t('entity.multiView.scoutTab'), source: 'set', path: [] } as const
+    const top = set.topViewAssetId && { assetId: set.topViewAssetId, title: t('entity.multiView.topViewTab'), source: 'set', path: [] } as const
     const required = scout ? [scout] : []
     return [
       {
@@ -145,7 +145,7 @@ function AdvancedImageDraft({
     .filter((assetId) => !locked.some((item) => item.assetId === assetId))
     .map((assetId) => ({
       assetId, title: assetId === target.assetId ? target.label : t('production.nodes.referenceImage'),
-      source: kind === 'character' ? 'character' : 'setting', path: [],
+      source: kind, path: [],
     }))
   const disabled = busy || submitting
   const isPreviewed = (item: ReferenceSelection) => item.kind === 'file'
@@ -257,6 +257,7 @@ function AdvancedImageDraft({
                 {t('entity.cardGrid.noCurrentImage')}
                 {limit > locked.length && (
                   <Button size="sm" variant="outline" disabled={disabled} onClick={refs.openPicker}>
+                    <Plus data-icon="inline-start" aria-hidden />
                     {t('production.nodes.addReference')}
                   </Button>
                 )}
