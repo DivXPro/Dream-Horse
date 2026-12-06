@@ -178,7 +178,7 @@ test('服化道定妆照与三视图 tabs 常驻但 hover 显现,三视图缺失
   expect(await within(card).findByRole('img', { name: '林萧定妆照' })).toBeInTheDocument()
 })
 
-test('查看旧定妆照时重抽仍生成三视图', async () => {
+test('查看旧定妆照时重抽三视图直接生成，不再二次确认', async () => {
   const posted: Record<string, unknown>[] = []
   const { runtime } = renderCharactersWithImageGen(makeImageGenFetch(posted))
   await screen.findByText('林萧')
@@ -203,7 +203,7 @@ test('查看旧定妆照时重抽仍生成三视图', async () => {
   fireEvent.click(within(card).getByTestId('look-view-styling-character_001'))
   await within(card).findByRole('img', { name: '林萧定妆照' })
   fireEvent.click(within(card).getByRole('button', { name: '重抽三视图' }))
-  fireEvent.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: '确认重抽' }))
+  expect(screen.queryByRole('alertdialog')).toBeNull()
   await waitFor(() => expect(posted).toHaveLength(1))
   expect(posted[0]).toEqual({ characterId: 'character_001', kind: 'three_view' })
   expect(await within(card).findByRole('img', { name: '林萧三视图' })).toBeInTheDocument()
@@ -368,7 +368,7 @@ test('服化道可切换和预览三视图、旧定妆照和形象图', async ()
   await waitFor(() => expect(screen.queryByTestId('image-preview-overlay')).toBeNull())
 })
 
-test('服化道删除三视图后显示占位，重抽需要确认', async () => {
+test('服化道删除三视图后显示占位，重抽直接生成', async () => {
   const posted: Record<string, unknown>[] = []
   const { runtime } = renderCharactersWithImageGen(makeImageGenFetch(posted))
   await screen.findByText('林萧')
@@ -403,10 +403,7 @@ test('服化道删除三视图后显示占位，重抽需要确认', async () =>
   )
   await within(card).findByRole('img', { name: '林萧三视图' })
   fireEvent.click(within(card).getByRole('button', { name: '重抽三视图' }))
-  // 重抽同样需要二次确认,文案说明现有三视图会被替换。
-  fireEvent.click(
-    within(await screen.findByRole('alertdialog')).getByRole('button', { name: '确认重抽' }),
-  )
+  expect(screen.queryByRole('alertdialog')).toBeNull()
   await waitFor(() => expect(posted).toHaveLength(1))
   expect(posted[0]).toEqual({ characterId: 'character_001', kind: 'three_view' })
 })

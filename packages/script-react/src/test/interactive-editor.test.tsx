@@ -59,14 +59,18 @@ async function mountEditor() {
   return { session, editorRef, view }
 }
 
-async function action(blockId: string, label: string) {
+async function openActions(blockId: string) {
   const row = await waitFor(() => {
     const element = document.querySelector<HTMLElement>(`.dl-interaction-row[data-block-id="${blockId}"]`)
     expect(element).toBeInTheDocument()
     return element!
   })
   fireEvent.contextMenu(row)
-  fireEvent.click(await screen.findByRole('menuitem', { name: label }))
+  return within(await screen.findByRole('menu', { name: '交互命令' }))
+}
+
+async function action(blockId: string, label: string) {
+  fireEvent.click((await openActions(blockId)).getByRole('menuitem', { name: label }))
 }
 
 describe('interactive screenplay editing', () => {
@@ -344,8 +348,17 @@ describe('interactive screenplay editing', () => {
     await action(jump!.blockId, '前往跳转目标')
     expect(await screen.findByText('渡轮鸣笛。')).toBeVisible()
     await waitFor(() => expect(document.querySelector('[data-block-type="scene-heading"]')).toHaveClass('dl-locate-flash'))
-    fireEvent.keyDown(editorRef.current!.view.dom, { key: 'k', ctrlKey: true })
-    fireEvent.click(await screen.findByRole('menuitem', { name: '返回跳转处' }))
+    const pierEditor = editorRef.current!
+    act(() => {
+      pierEditor.commands.setTextSelection(blockPosition(pierEditor, 'pier-opening') + 1)
+      pierEditor.commands.insertInteractiveBlock('choiceGroup')
+    })
+    const group = session.getEpisodeBlocks('pier').find((block) => block.type === 'choiceGroup')!
+    const menu = await openActions(group.blockId)
+    const deleteItem = menu.getByRole('menuitem', { name: '删除选择组' })
+    expect(menu.getAllByRole('menuitem').at(-1)).toBe(deleteItem)
+    expect(menu.queryAllByRole('separator')).toHaveLength(0)
+    fireEvent.click(menu.getByRole('menuitem', { name: '返回跳转处' }))
     await screen.findByText('保安看向闸门。')
     await waitFor(() => expect(document.querySelector(`[data-block-id="${jump!.blockId}"]`)).toHaveClass('dl-locate-flash'))
   })

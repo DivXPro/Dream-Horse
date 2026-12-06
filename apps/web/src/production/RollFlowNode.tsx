@@ -3,7 +3,7 @@ import { useNodeId, useUpdateNodeInternals } from '@xyflow/react'
 import { CaretDown, Image as ImageIcon, Images, LinkSimple, Plus, Trash, X } from '@phosphor-icons/react'
 import { createId, MAX_PRODUCTION_SHOTS_PER_ROLL, type InlineMention, type ProductionShot } from '@dreamloom/script-core'
 import { toast } from 'sonner'
-import { Button } from '@/components/ui/button'
+import { Button, destructiveActionClassName } from '@/components/ui/button'
 import { useTranslation } from '@/i18n'
 import { requestAgentPrompt, type AgentNodeReference } from '../agent/prompt-request.js'
 import { ImageArea } from '../components/ImageArea.js'
@@ -188,7 +188,7 @@ function ShotCard({ shot, index, rollLabel }: {
               size="icon-xs"
               aria-label={t('production.nodes.deleteShot', { index })}
               title={t('production.nodes.deleteShot', { index })}
-              className="nodrag text-muted-foreground hover:text-destructive"
+              className={`nodrag ${destructiveActionClassName}`}
               data-testid={`flow-shot-remove-${shot.id}`}
               onClick={() => session.deleteProductionShot(shot.id)}
             >

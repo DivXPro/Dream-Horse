@@ -14,7 +14,7 @@ import {
   Shapes, SlidersHorizontal, Swatches, TextB, TextItalic, TextT, Trash as Trash2,
 } from '@phosphor-icons/react'
 import type { ProductionImageEditorDocument, ProductionImageEditorLayer } from '@dreamloom/script-core'
-import { Button } from '@/components/ui/button'
+import { Button, destructiveActionClassName } from '@/components/ui/button'
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -765,7 +765,7 @@ export function ImageEditorMultiSelectionProperties({
           type="button"
           variant="ghost"
           size="sm"
-          className="w-full justify-start text-destructive hover:bg-destructive/10 hover:text-destructive"
+          className={`w-full justify-start ${destructiveActionClassName}`}
           onClick={remove}
         >
           <Trash2 className="size-4" />

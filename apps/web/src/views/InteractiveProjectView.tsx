@@ -665,7 +665,6 @@ export function InteractiveProjectView() {
               })),
               onSelect: (value) => flowEdit(() => session.updateInteractiveNode(menuTarget.ref, { borderColor: value || undefined })),
             },
-            { type: 'separator', key: 'delete-separator' },
             {
               type: 'item', key: 'delete-node', label: labels.deleteNode, icon: <Trash />, destructive: true,
               onSelect: () => setPendingDelete(menuTarget.ref),
@@ -706,7 +705,6 @@ export function InteractiveProjectView() {
               type: 'item', key: 'set-project-entry', label: labels.chooseProjectEntry, icon: <Flag />,
               onSelect: () => setTargetDialog('entry'),
             },
-            { type: 'separator', key: 'node-actions-separator' },
             {
               type: 'radio-submenu', key: 'edge-style', label: labels.edgeStyle, icon: <StyleIcon />,
               value: edgeStyle,
@@ -716,7 +714,6 @@ export function InteractiveProjectView() {
               ],
               onSelect: (value) => setEdgeStyle(value as InteractiveEdgeStyle),
             },
-            { type: 'separator', key: 'history-separator' },
             {
               type: 'item', key: 'undo', label: labels.undo, icon: <ArrowCounterClockwise />,
               shortcut: isMacPlatform() ? '⌘Z' : 'Ctrl+Z',

@@ -17,7 +17,7 @@ const shot: Shot = {
   createdAt: 0,
 }
 
-function renderCard(onDelete = vi.fn(), videoGen?: ShotVideoGen) {
+function renderCard(onDelete = vi.fn(), videoGen?: ShotVideoGen, cardShot = shot) {
   const runtime = {
     entityStore: createMemoryEntityDictionary(),
     assetStore: { url: () => null },
@@ -25,7 +25,7 @@ function renderCard(onDelete = vi.fn(), videoGen?: ShotVideoGen) {
   render(
     <AppRuntimeContext.Provider value={runtime}>
       <CanvasShotCard
-        shot={shot}
+        shot={cardShot}
         number="01"
         imageUrl={null}
         onUpdate={vi.fn()}
@@ -83,10 +83,16 @@ test('the canvas video dialog submits a grouped model with its own output limits
     state: { activeJob: null, latestComposedPrompt: null, videoAssetId: null, failedJob: null },
     brief: { shotDescription: '', camera: {}, characters: [], set: null },
     generate,
-  })
+  }, { ...shot, assetId: 'shot-image' })
 
   fireEvent.click(screen.getByRole('button', { name: '更多' }))
-  fireEvent.click(await screen.findByRole('menuitem', { name: '生成视频' }))
+  const menu = within(await screen.findByRole('menu'))
+  expect(menu.getAllByRole('menuitem').slice(-2)).toEqual([
+    menu.getByRole('menuitem', { name: '移除图片' }),
+    menu.getByRole('menuitem', { name: '删除卡片' }),
+  ])
+  expect(menu.queryAllByRole('separator')).toHaveLength(0)
+  fireEvent.click(menu.getByRole('menuitem', { name: '生成视频' }))
   const dialog = await screen.findByRole('dialog')
   const user = userEvent.setup()
   await user.click(within(dialog).getByRole('combobox', { name: '选择模型' }))

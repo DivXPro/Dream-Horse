@@ -223,6 +223,7 @@ export function EpisodeSwitcher({
                   </DropdownMenuItem>
                   <DropdownMenuItem
                     data-testid="episode-delete-item"
+                    variant="destructive"
                     disabled={lastOne}
                     onClick={() => setDeletingId(id)}
                   >

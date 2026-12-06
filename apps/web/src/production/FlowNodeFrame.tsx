@@ -10,7 +10,7 @@ import {
 } from '@phosphor-icons/react'
 import { cn } from '@/lib/utils'
 import { useTranslation } from '@/i18n'
-import { Button } from '@/components/ui/button'
+import { Button, destructiveActionClassName } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { useProductionFlow } from './flow-context.js'
@@ -259,13 +259,6 @@ export function FlowNodeFrame({
             )}
           >
             {toolbarActions}
-            {toolbarActions !== undefined && (
-              <span
-                role="separator"
-                aria-orientation="vertical"
-                className="mx-0.5 h-5 w-px shrink-0 bg-border/80"
-              />
-            )}
             <Tooltip delay={150}>
               <TooltipTrigger
                 render={
@@ -288,33 +281,26 @@ export function FlowNodeFrame({
               <TooltipContent>{t('production.nodes.discuss')}</TooltipContent>
             </Tooltip>
             {onRemove && (
-              <>
-                <span
-                  role="separator"
-                  aria-orientation="vertical"
-                  className="mx-0.5 h-5 w-px shrink-0 bg-border/80"
+              <Tooltip delay={150}>
+                <TooltipTrigger
+                  render={
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon-sm"
+                      aria-label={t('production.nodes.removeFromRoll')}
+                      className={`size-7 rounded-full [&_svg]:size-[18px] ${destructiveActionClassName}`}
+                      onClick={(event) => {
+                        event.stopPropagation()
+                        onRemove()
+                      }}
+                    >
+                      <Trash2 />
+                    </Button>
+                  }
                 />
-                <Tooltip delay={150}>
-                  <TooltipTrigger
-                    render={
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        size="icon-sm"
-                        aria-label={t('production.nodes.removeFromRoll')}
-                        className="size-7 rounded-full [&_svg]:size-[18px]"
-                        onClick={(event) => {
-                          event.stopPropagation()
-                          onRemove()
-                        }}
-                      >
-                        <Trash2 />
-                      </Button>
-                    }
-                  />
-                  <TooltipContent>{t('production.nodes.removeFromRoll')}</TooltipContent>
-                </Tooltip>
-              </>
+                <TooltipContent>{t('production.nodes.removeFromRoll')}</TooltipContent>
+              </Tooltip>
             )}
           </div>
           {chatOpen && (

@@ -149,7 +149,12 @@ describe('DramaStageView', () => {
     render(<DramaStageView dramaId="w1" />)
 
     fireEvent.click(await screen.findByRole('button', { name: '场景 码头夜景 操作', expanded: false }))
-    fireEvent.click(await screen.findByRole('menuitem', { name: '删除' }))
+    const menu = within(await screen.findByRole('menu'))
+    const deleteItem = menu.getByRole('menuitem', { name: '删除' })
+    expect(menu.getAllByRole('menuitem').at(-1)).toBe(deleteItem)
+    expect(menu.queryAllByRole('separator')).toHaveLength(0)
+    expect(deleteItem).toHaveClass('hover:text-destructive', 'focus-visible:text-destructive')
+    fireEvent.click(deleteItem)
     const confirmation = await screen.findByRole('alertdialog', { name: '删除场景' })
     expect(deleteStageScene).not.toHaveBeenCalled()
     fireEvent.click(within(confirmation).getByRole('button', { name: '删除' }))

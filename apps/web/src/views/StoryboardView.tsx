@@ -165,6 +165,7 @@ export function StoryboardView({
                         number={shotNumber(scene.order, index)}
                         imageUrl={shot.assetId ? assetStore.url(shot.assetId) : null}
                         generationStatus={stateForRef(shot.id).activeJob?.status}
+                        onDelete={() => session.deleteShot(shot.id)}
                         {...(onOpenShot ? { onOpen: () => onOpenShot(scene.sceneId, shot.id) } : {})}
                       />
                     ))}

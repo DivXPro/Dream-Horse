@@ -4,7 +4,7 @@ import { useSortable } from '@dnd-kit/sortable'
 import { CSS } from '@dnd-kit/utilities'
 import { CaretRight, Check, CircleNotch as LoaderCircle, DotsSixVertical, Trash as Trash2, X } from '@phosphor-icons/react'
 import type { WorldbuildingSetting } from '@dreamloom/script-core'
-import { Button } from '@/components/ui/button'
+import { Button, destructiveActionClassName } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
 import { Textarea } from '@/components/ui/textarea'
 import {
@@ -131,7 +131,7 @@ export function WorldbuildingSettingCard({ setting, index, onChange, onDelete }:
               variant="ghost"
               size="icon-sm"
               aria-label={t('worldbuilding.card.deleteAria', { name: setting.name })}
-              className="pointer-events-none opacity-0 transition-opacity duration-150 group-hover:pointer-events-auto group-hover:opacity-100 group-focus-within:pointer-events-auto group-focus-within:opacity-100 pointer-coarse:pointer-events-auto pointer-coarse:opacity-100"
+              className={`pointer-events-none opacity-0 transition-opacity duration-150 group-hover:pointer-events-auto group-hover:opacity-100 group-focus-within:pointer-events-auto group-focus-within:opacity-100 pointer-coarse:pointer-events-auto pointer-coarse:opacity-100 ${destructiveActionClassName}`}
               onClick={() => onDelete(setting)}
             >
               <Trash2 aria-hidden="true" />

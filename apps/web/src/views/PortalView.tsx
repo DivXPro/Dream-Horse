@@ -213,7 +213,7 @@ export function PortalView({
                         </DropdownMenuItem>
                         <DropdownMenuItem
                           data-testid="script-delete-item"
-                          className="focus:bg-destructive/10! focus:text-destructive! focus:**:text-destructive! data-highlighted:bg-destructive/10! data-highlighted:text-destructive! data-highlighted:**:text-destructive!"
+                          variant="destructive"
                           onClick={() => openDelete(drama)}
                         >
                           <Trash2 />

@@ -15,7 +15,6 @@ describe('CanvasContextMenu', () => {
         shortcut: 'T',
         onSelect,
       },
-      { type: 'separator', key: 'separator' },
       {
         type: 'item',
         key: 'delete',

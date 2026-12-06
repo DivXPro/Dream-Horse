@@ -76,8 +76,7 @@ export function InteractiveSidebar({
                           </Button>
                         } />
                         <DropdownMenuContent align="end" className="w-auto">
-                          <DropdownMenuItem className="text-destructive focus:text-destructive focus:**:text-destructive"
-                            onClick={() => onDeleteFlow(item.id)}>
+                          <DropdownMenuItem variant="destructive" onClick={() => onDeleteFlow(item.id)}>
                             <Trash />{labels.deleteFlow}
                           </DropdownMenuItem>
                         </DropdownMenuContent>

@@ -2267,7 +2267,7 @@ export function ProductionImageEditor({
                             </DropdownMenuItem>
                             <DropdownMenuItem
                               disabled={layer.locked}
-                              className="hover:text-destructive focus:text-destructive"
+                              variant="destructive"
                               onClick={() => removeLayer(layer.id)}
                             >
                               <Trash2 data-icon="inline-start" />

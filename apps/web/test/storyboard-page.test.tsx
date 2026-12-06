@@ -52,14 +52,39 @@ test('a storyboard hash deep link opens the matching tab', () => {
 test('clicking a board shot jumps to the canvas focused on that card', async () => {
   const { runtime } = renderWithRuntime(<StoryboardPage episodeId={'episode_001' as never} />)
   const shot = seedShot(runtime, { sceneId: 'scene_001' as SceneId, order: 0, description: '镜头甲' })
-  // The board card is a bare thumbnail: any click opens the canvas focused on it.
-  fireEvent.click(screen.getByTestId(`shot-card-${shot.id}`))
+  const thumbnail = within(screen.getByTestId(`shot-card-${shot.id}`))
+  fireEvent.click(thumbnail.getByRole('button', { name: 'SHOT 01-01' }))
   expect(await screen.findByTestId('storyboard-canvas')).toBeInTheDocument()
   expect(location.hash).toBe('#/dramas/dreamloom/storyboard/episode_001/canvas/scene_001')
   const card = screen.getByTestId(`canvas-card-${shot.id}`)
   expect(card).toHaveTextContent('镜头甲')
   expect(card).toHaveAttribute('data-highlighted', 'true')
   expect(card.querySelector('[data-shot-surface]')).toHaveClass('outline-outline-active')
+})
+
+test.each(['右键', '更多'])('分镜板的%s菜单将删除放在末尾，并在确认后仅删除当前镜头', async (entry) => {
+  const { runtime } = renderWithRuntime(<StoryboardPage episodeId="episode_001" />)
+  const first = seedShot(runtime, { sceneId: 'scene_001', order: 0 })
+  const second = seedShot(runtime, { sceneId: 'scene_001', order: 1 })
+  const card = screen.getByTestId(`shot-card-${second.id}`)
+
+  if (entry === '右键') fireEvent.contextMenu(card, { button: 2, clientX: 120, clientY: 80 })
+  else fireEvent.click(within(card).getByRole('button', { name: '更多' }))
+
+  const menu = within(await screen.findByRole('menu'))
+  const remove = menu.getByRole('menuitem', { name: '删除卡片' })
+  expect(menu.getAllByRole('menuitem').at(-1)).toBe(remove)
+  expect(menu.queryAllByRole('separator')).toHaveLength(0)
+  expect(remove).toHaveClass('hover:text-destructive', 'focus-visible:text-destructive')
+  fireEvent.click(remove)
+
+  const confirm = await screen.findByRole('alertdialog', { name: '删除镜头' })
+  expect(runtime.session.getShot(second.id)).toBeDefined()
+  fireEvent.click(within(confirm).getByRole('button', { name: '确认删除' }))
+  expect(runtime.session.getShot(first.id)).toBeDefined()
+  expect(runtime.session.getShot(second.id)).toBeUndefined()
+  expect(card).not.toBeInTheDocument()
+  expect(screen.getByTestId('storyboard-view')).toBeInTheDocument()
 })
 
 test('board thumbnails follow image jobs from the shared workspace', () => {

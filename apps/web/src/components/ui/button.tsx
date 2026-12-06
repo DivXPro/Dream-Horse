@@ -51,6 +51,9 @@ const buttonVariants = cva(
   }
 )
 
+export const destructiveActionClassName =
+  "enabled:hover:bg-destructive/10 enabled:hover:text-destructive focus-visible:text-destructive"
+
 function Button({
   className,
   variant = "default",

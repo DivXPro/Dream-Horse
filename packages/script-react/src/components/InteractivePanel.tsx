@@ -174,10 +174,11 @@ export function InteractivePanel({ editor, panel, setPanel, close, editable }: {
   }
   if (panel.kind !== 'actions') return null
 
-  const actions: { label: string; run: () => void }[] = []
-  const add = (label: string, run: () => void, keepOpen = false) => {
-    actions.push({ label, run: keepOpen ? run : () => { close(false); run() } })
+  const actions: { label: string; run: () => void; destructive: boolean }[] = []
+  const add = (label: string, run: () => void, { keepOpen = false, destructive = false } = {}) => {
+    actions.push({ label, run: keepOpen ? run : () => { close(false); run() }, destructive })
   }
+  let removeLabel: string | undefined
   if (blockId && row) {
     const group = groups.get(blockId)
     const option = options.get(blockId)
@@ -194,13 +195,13 @@ export function InteractivePanel({ editor, panel, setPanel, close, editable }: {
     if (type === 'choiceGroup' && navigation?.viewInPlaytest) {
       add(tEditor('playtest.viewGroup'), () => navigation.viewInPlaytest?.({ episodeId: navigation.episodeId, blockId }))
     }
-    if (editable && type === 'jump') add(tEditor('interaction.target'), () => setPanel({ kind: 'target', blockId }), true)
+    if (editable && type === 'jump') add(tEditor('interaction.target'), () => setPanel({ kind: 'target', blockId }), { keepOpen: true })
     if (editable && group) {
       add(tEditor('interaction.addOption'), () => editor.chain().addChoiceOption(blockId).focus().run())
       add(tEditor('interaction.duplicate'), () => editor.chain().duplicateChoiceGroup(blockId).focus().run())
     }
     if (editable && type === 'choiceOption') {
-      add(tEditor('interaction.rules'), () => setPanel({ kind: 'rules', blockId }), true)
+      add(tEditor('interaction.rules'), () => setPanel({ kind: 'rules', blockId }), { keepOpen: true })
       const siblings = option ? groups.get(option.groupId)?.options ?? [] : []
       const order = option ? siblings.indexOf(option) : -1
       if (order > 0) add(tEditor('interaction.moveUp'), () => editor.chain().moveChoiceOption(blockId, -1).focus().run())
@@ -209,7 +210,7 @@ export function InteractivePanel({ editor, panel, setPanel, close, editable }: {
     const canRemove = type === 'choiceJoin' ? index !== undefined && invalid.has(index) : true
     if (editable && canRemove && type !== 'sceneHeading') {
       const label = type === 'choiceGroup' ? 'removeGroup' : type === 'choiceOption' ? 'removeOption' : 'remove'
-      add(tEditor(`interaction.${label}`), () => editor.chain().removeInteractiveBlock(blockId).focus().run())
+      removeLabel = tEditor(`interaction.${label}`)
     }
     if (editable && type === 'sceneHeading') {
       add(tEditor('interaction.editScene'), () => {
@@ -222,6 +223,9 @@ export function InteractivePanel({ editor, panel, setPanel, close, editable }: {
     }
   }
   if (navigation?.back) add(tEditor('interaction.back'), navigation.back)
+  if (blockId && removeLabel) {
+    add(removeLabel, () => editor.chain().removeInteractiveBlock(blockId).focus().run(), { destructive: true })
+  }
   if (!actions.length) return null
   return (
     <Menu.Root open modal={false} onOpenChange={(open, details) => {
@@ -230,8 +234,16 @@ export function InteractivePanel({ editor, panel, setPanel, close, editable }: {
       <Menu.Portal>
         <Menu.Positioner anchor={element} align="start" sideOffset={4} className="dl-interaction-positioner">
           <Menu.Popup className="dl-interaction-popup" aria-label={tEditor('interaction.commands')} finalFocus={false}>
-            {actions.map(({ label, run }) => (
-              <Menu.Item key={label} className="dl-interaction-menu-item" closeOnClick={false} onClick={run}>{label}</Menu.Item>
+            {actions.map(({ label, run, destructive }) => (
+              <Menu.Item
+                key={label}
+                className="dl-interaction-menu-item"
+                data-destructive={destructive ? '' : undefined}
+                closeOnClick={false}
+                onClick={run}
+              >
+                {label}
+              </Menu.Item>
             ))}
           </Menu.Popup>
         </Menu.Positioner>

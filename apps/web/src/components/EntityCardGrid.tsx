@@ -49,7 +49,7 @@ export type EntityCardStat = {
 export type EntityCardGen = {
   /** Current job state for this card (drives 生成中 / 失败重试). */
   state: RefImageState
-  /** Start a generation (view opens its prompt dialog). */
+  /** Start a generation immediately; generation never waits for a confirmation. */
   onGenerate: () => void
   /** Retry a failed job through its originating generation chain. */
   onRetry?: () => void
@@ -467,7 +467,6 @@ export function EntityCard({
     { name: item.name },
   )
   const hasImage = (lookActive ? lookImageUrl : item.imageUrl) !== undefined
-  const [threeViewConfirm, setThreeViewConfirm] = useState(false)
   const lookGen = item.look?.gen
   const generateThreeView = () => {
     setLookView('threeView')
@@ -516,6 +515,7 @@ export function EntityCard({
         {inpaintButton}
         {onDeleteLook && (
           <ImageOverlayButton
+            tone="destructive"
             label={t(viewingThreeView ? 'entity.cardGrid.deleteThreeView' : 'entity.cardGrid.deleteStyling')}
             data-testid={`${viewingThreeView ? 'delete-three-view' : 'delete-styling'}-${item.id}`}
             {...imageActionState}
@@ -541,16 +541,6 @@ export function EntityCard({
     return (
       <>
         {inpaintButton}
-        {onDeleteImage !== undefined && (
-          <ImageOverlayButton
-            label={t('entity.cardGrid.deleteMainImage', { label: mainImageLabel })}
-            data-testid={`delete-image-${item.id}`}
-            {...imageActionState}
-            onClick={() => onDeleteImage(item)}
-          >
-            <Trash2 />
-          </ImageOverlayButton>
-        )}
         {canReRoll && (
           <ImageOverlayButton
             label={t('entity.cardGrid.rerollMainImage', { label: mainImageLabel })}
@@ -559,6 +549,17 @@ export function EntityCard({
             onClick={() => mainGen!.onGenerate()}
           >
             <RefreshCw />
+          </ImageOverlayButton>
+        )}
+        {onDeleteImage !== undefined && (
+          <ImageOverlayButton
+            tone="destructive"
+            label={t('entity.cardGrid.deleteMainImage', { label: mainImageLabel })}
+            data-testid={`delete-image-${item.id}`}
+            {...imageActionState}
+            onClick={() => onDeleteImage(item)}
+          >
+            <Trash2 />
           </ImageOverlayButton>
         )}
       </>
@@ -843,7 +844,7 @@ export function EntityCard({
           {lookActive ? (
             <div className="flex w-full gap-2">
               <GenButton
-                gen={lookGen && { ...lookGen, onGenerate: hasThreeView ? () => setThreeViewConfirm(true) : generateThreeView }}
+                gen={lookGen && { ...lookGen, onGenerate: generateThreeView }}
                 label={t(hasThreeView ? 'entity.cardGrid.rerollThreeView' : 'entity.cardGrid.generateThreeView')}
                 className="flex-1"
                 testId={`gen-look-${item.id}`}
@@ -869,7 +870,7 @@ export function EntityCard({
                   {lookImageUrl !== undefined && onDeleteLook !== undefined && (
                     <DropdownMenuItem
                       aria-label={t(viewingThreeView ? 'entity.cardGrid.deleteThreeViewNamed' : 'entity.cardGrid.deleteStylingNamed', { name: item.name })}
-                      className="hover:text-destructive! hover:[&_svg]:text-destructive!"
+                      variant="destructive"
                       disabled={busy}
                       onClick={deleteLookImage}
                     >
@@ -996,31 +997,6 @@ export function EntityCard({
       {activeGen !== undefined && !activeGen.state.externalFailure && (
         <GenError gen={activeGen} testId={`entity-card-gen-error-${item.id}`} retryAdvanced={retryAdvanced} />
       )}
-      <AlertDialog open={threeViewConfirm} onOpenChange={setThreeViewConfirm}>
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>
-              {t('entity.cardGrid.confirmThreeViewRegen')}
-            </AlertDialogTitle>
-            <AlertDialogDescription>
-              {t('entity.cardGrid.threeViewRegenDetail')}
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel>{t('common.cancel')}</AlertDialogCancel>
-            <AlertDialogAction
-              data-testid={`confirm-three-view-${item.id}`}
-              disabled={busy}
-              onClick={() => {
-                setThreeViewConfirm(false)
-                generateThreeView()
-              }}
-            >
-              {t('entity.cardGrid.confirmReroll')}
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
     </div>
   )
 }

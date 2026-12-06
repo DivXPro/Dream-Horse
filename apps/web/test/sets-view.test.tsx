@@ -370,8 +370,10 @@ test('多视角任务失败后重试直接重发派生链，不打开主图弹�
   expect(posted).toHaveLength(1)
 })
 
-test('重抽多视角需确认，取消不发请求，确认后以主图重生成派生字段', async () => {
-  const user = userEvent.setup()
+test.each([
+  ['俯视图', '重抽俯视图', 'top_view'],
+  ['多视角', '重抽多视角', 'multi_view'],
+])('%s重抽直接生成，不再二次确认', async (view, action, kind) => {
   const posted: Record<string, unknown>[] = []
   const { runtime } = renderSetsWithImageGen(makeImageGenFetch(posted))
   await screen.findByText('旧货码头')
@@ -385,30 +387,11 @@ test('重抽多视角需确认，取消不发请求，确认后以主图重生�
     })
   })
   const card = screen.getByTestId('entity-card-set_001')
-  const trigger = await within(card).findByRole('button', { name: '重抽多视角' })
-  await user.click(trigger)
-  const dialog = await screen.findByRole('alertdialog')
-  await user.click(within(dialog).getByRole('button', { name: '取消' }))
-  await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull())
-  expect(trigger).not.toHaveFocus()
-
-  act(() => trigger.focus())
-  await user.keyboard('{Enter}')
-  const keyboardDialog = await screen.findByRole('alertdialog')
-  await waitFor(() => expect(keyboardDialog.contains(document.activeElement)).toBe(true))
-  await user.keyboard('{Escape}')
-  await waitFor(() => expect(keyboardDialog).not.toBeInTheDocument())
-  expect(trigger).toHaveFocus()
-  expect(posted).toHaveLength(0)
-
-  fireEvent.click(within(card).getByRole('button', { name: '重抽多视角' }))
-  fireEvent.click(
-    within(await screen.findByRole('alertdialog')).getByRole('button', { name: '确认重抽' }),
-  )
+  fireEvent.click(within(card).getByRole('tab', { name: view }))
+  fireEvent.click(await within(card).findByRole('button', { name: action }))
+  expect(screen.queryByRole('alertdialog')).toBeNull()
   await waitFor(() => expect(posted).toHaveLength(1))
-  expect(posted[0]).toEqual({ entityId: 'set_001', kind: 'multi_view' })
-  await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull())
-  expect(posted).toHaveLength(1)
+  expect(posted).toEqual([{ entityId: 'set_001', kind }])
 })
 
 test('删除多视角保留主图并退回主图视图', async () => {
@@ -681,6 +664,10 @@ test('布景生成时保留三种视图的悬浮操作并禁用图像修改', as
     ['多视角', ['gen-multi-view-set_001', 'delete-multi-view-set_001', 'upload-multi-view-set_001']],
   ] as const) {
     fireEvent.click(within(card).getByRole('tab', { name: view }))
+    const deleteId = actions.find((action) => action.startsWith('delete-'))!
+    const remove = within(card).getByTestId(deleteId)
+    expect(within(remove.parentElement!).getAllByRole('button').at(-1)).toBe(remove)
+    expect(remove).toHaveClass('enabled:hover:text-destructive!', 'focus-visible:text-destructive!')
     for (const action of actions) {
       const button = within(card).getByTestId(action)
       expect(button.closest('.group-hover\\:opacity-100')).toBeInTheDocument()

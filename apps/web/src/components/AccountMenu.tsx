@@ -9,7 +9,6 @@ import {
   DropdownMenuLabel,
   DropdownMenuRadioGroup,
   DropdownMenuRadioItem,
-  DropdownMenuSeparator,
   DropdownMenuShortcut,
   DropdownMenuSub,
   DropdownMenuSubContent,
@@ -101,7 +100,6 @@ export function AccountMenu({ onOpenSettings }: { onOpenSettings: () => void }) 
             )}
           </DropdownMenuLabel>
         </DropdownMenuGroup>
-        <DropdownMenuSeparator />
 
         <DropdownMenuItem
           disabled={!billingEnabled}
@@ -177,7 +175,6 @@ export function AccountMenu({ onOpenSettings }: { onOpenSettings: () => void }) 
           {t('shell.account.help')}
         </DropdownMenuItem>
 
-        <DropdownMenuSeparator />
 
         <DropdownMenuItem
           disabled={!account.features.signOut}

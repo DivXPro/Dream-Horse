@@ -41,7 +41,7 @@ function ImageOverlayButton({
   tone = 'default',
   className,
   ...props
-}: Omit<IconTooltipButtonProps, 'size' | 'variant'> & { tone?: 'default' | 'confirm' }) {
+}: Omit<IconTooltipButtonProps, 'size' | 'variant'> & { tone?: 'default' | 'confirm' | 'destructive' }) {
   return (
     <IconTooltipButton
       {...props}
@@ -52,6 +52,7 @@ function ImageOverlayButton({
         tone === 'confirm'
           ? 'border-black/30! bg-white/95! text-neutral-950! hover:bg-white!'
           : 'border-0 bg-neutral-950/70! text-white! hover:bg-neutral-950/85!',
+        tone === 'destructive' && 'enabled:hover:text-destructive! focus-visible:text-destructive!',
         props.disabled && props.title && 'disabled:pointer-events-auto disabled:cursor-not-allowed',
         className,
       )}

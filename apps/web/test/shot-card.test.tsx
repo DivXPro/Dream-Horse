@@ -45,6 +45,6 @@ test('renders the image when imageUrl is given', () => {
 test('clicking the card opens it', () => {
   const onOpen = vi.fn()
   renderCard({ onOpen })
-  fireEvent.click(screen.getByTestId('image-area'))
+  fireEvent.click(screen.getByRole('button', { name: 'SHOT 01-01' }))
   expect(onOpen).toHaveBeenCalledTimes(1)
 })

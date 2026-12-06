@@ -20,7 +20,6 @@ import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
-  DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
@@ -167,7 +166,7 @@ export function CanvasShotCard({
     })
   }
 
-  const moreEntries: Extract<CanvasMenuEntry, { type: 'item' | 'separator' }>[] = [
+  const moreEntries: Extract<CanvasMenuEntry, { type: 'item' }>[] = [
     {
       type: 'item',
       key: 'rewrite',
@@ -182,13 +181,6 @@ export function CanvasShotCard({
       icon: <UploadSimple />,
       onSelect: () => fileInputRef.current?.click(),
     },
-    ...(shot.assetId ? [{
-      type: 'item' as const,
-      key: 'remove-image',
-      label: t('storyboard.card.removeImage'),
-      icon: <ImageOff />,
-      onSelect: removeImage,
-    }] : []),
     ...(videoGen ? [{
       type: 'item' as const,
       key: 'video',
@@ -196,7 +188,14 @@ export function CanvasShotCard({
       icon: <VideoCamera />,
       onSelect: () => setVideoOpen(true),
     }] : []),
-    { type: 'separator', key: 'delete-separator' },
+    ...(shot.assetId ? [{
+      type: 'item' as const,
+      key: 'remove-image',
+      label: t('storyboard.card.removeImage'),
+      icon: <ImageOff />,
+      destructive: true,
+      onSelect: removeImage,
+    }] : []),
     {
       type: 'item',
       key: 'delete',
@@ -418,12 +417,10 @@ export function CanvasShotCard({
                 <MoreHorizontal weight="bold" />
               </DropdownMenuTrigger>
               <DropdownMenuContent align="end" className="w-max">
-                {moreEntries.map((entry) => entry.type === 'separator' ? (
-                  <DropdownMenuSeparator key={entry.key} />
-                ) : (
+                {moreEntries.map((entry) => (
                   <DropdownMenuItem
                     key={entry.key}
-                    className={entry.destructive ? 'text-destructive focus:text-destructive focus:**:text-destructive' : undefined}
+                    variant={entry.destructive ? 'destructive' : 'default'}
                     onClick={entry.onSelect}
                   >
                     {entry.icon}
@@ -492,7 +489,6 @@ export function CanvasShotCard({
               onSelect: inpaint,
             }] : []),
             ...(orderActions ? [
-              { type: 'separator' as const, key: 'order-separator' },
               {
                 type: 'item' as const,
                 key: 'move-earlier',

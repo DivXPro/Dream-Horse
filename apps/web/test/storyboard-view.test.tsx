@@ -105,7 +105,8 @@ test('clicking a shot card opens the canvas focused on that shot', async () => {
   )
   const a = seedShot(runtime, { sceneId: 'scene_001', order: 0, description: '开场' })
   const strip = await screen.findByTestId('scene-strip-scene_001')
-  fireEvent.click(within(strip).getByTestId(`shot-card-${a.id}`))
+  const card = within(strip).getByTestId(`shot-card-${a.id}`)
+  fireEvent.click(within(card).getByRole('button', { name: 'SHOT 01-01' }))
   expect(onOpenShot).toHaveBeenCalledWith('scene_001', a.id)
 })
 

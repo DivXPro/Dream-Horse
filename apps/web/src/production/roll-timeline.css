@@ -79,13 +79,6 @@
   background: var(--popover);
 }
 
-@media (hover: hover) {
-  .roll-timeline-delete:hover,
-  .roll-timeline-delete:hover svg {
-    color: var(--destructive);
-  }
-}
-
 .roll-timeline-icon {
   display: inline-flex;
   flex-shrink: 0;

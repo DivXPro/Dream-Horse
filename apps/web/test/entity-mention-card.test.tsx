@@ -59,6 +59,30 @@ test('角色提及卡可以从形象图直接提交三视图任务', async () =>
   ))
 })
 
+test('道具提及卡已有图片时重抽直接提交，不弹二次确认', async () => {
+  const runtime = createTestRuntime()
+  const prop = runtime.entityStore.getProp('prop_001' as PropId)!
+  runtime.entityStore.upsertProp({ ...prop, imageAssetId: 'asset_prop' })
+  const submit = vi.fn()
+  const fetchFn: typeof fetch = async (input, init) => {
+    if (init?.method === 'POST') submit(String(input), JSON.parse(String(init.body)))
+    return Response.json({ jobs: [], providers: [], versions: [], defaultProvider: null })
+  }
+  runtime.imageGen = { baseUrl: '/api', dramaId: runtime.dramaId, fetchFn }
+  render(
+    <AppRuntimeContext.Provider value={runtime}>
+      <EntityMentionCard kind="prop" propId={prop.id} name={prop.name} close={() => {}} />
+    </AppRuntimeContext.Provider>,
+  )
+  const card = within(await screen.findByTestId(`entity-card-${prop.id}`))
+  fireEvent.click(card.getByRole('button', { name: '生图' }))
+  expect(screen.queryByRole('alertdialog')).toBeNull()
+  await waitFor(() => expect(submit).toHaveBeenCalledExactlyOnceWith(
+    `/api/dramas/${runtime.dramaId}/image-gen/entity-image-jobs`,
+    { entityId: prop.id, kind: 'prop' },
+  ))
+})
+
 test('布景卡片删除主图时同步清除本地俯视图和多视角', async () => {
   const { runtime } = renderWithRuntime(
     <EntityCardById kind="set" setId={'set_001' as SetId} />,

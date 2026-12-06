@@ -504,7 +504,6 @@ export function SelectionActionBar({
                     {tEditor(`selection.${action}`)}
                   </button>
                 ))}
-                <span className="dl-selection-menu-separator" role="separator" />
                 <button
                   type="button"
                   role="menuitem"

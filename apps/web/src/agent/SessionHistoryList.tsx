@@ -14,7 +14,6 @@ import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
-  DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '../components/ui/dropdown-menu.js'
 import { useTranslation } from '@/i18n/index.js'
@@ -190,7 +189,6 @@ export function SessionHistoryList({
                   <PushPin />
                   {pinned ? t('agent.history.unpin') : t('agent.history.pin')}
                 </DropdownMenuItem>
-                <DropdownMenuSeparator />
                 <DropdownMenuItem onClick={() => onUpdate(session.id, { archived: !archived })}>
                   {archived ? <ArrowCounterClockwise /> : <Archive />}
                   {archived ? t('agent.history.unarchive') : t('agent.history.archive')}

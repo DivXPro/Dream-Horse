@@ -121,7 +121,8 @@ export function ScriptFormatPanel({
           用 AI 编辑
         </DropdownMenuItem>
         <DropdownMenuItem
-          className="gap-2.5 focus:bg-destructive/10! focus:text-destructive! focus:**:text-destructive! data-highlighted:bg-destructive/10! data-highlighted:text-destructive! data-highlighted:**:text-destructive!"
+          variant="destructive"
+          className="gap-2.5"
           onClick={remove}
         >
           <TrashIcon aria-hidden="true" />

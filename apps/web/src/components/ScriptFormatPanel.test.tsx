@@ -135,8 +135,8 @@ describe('ScriptFormatPanel', () => {
       expect(screen.getByRole('menuitem', { name }).querySelector('svg')).not.toBeNull()
     }
     const deleteItem = screen.getByRole('menuitem', { name: '删除' })
-    expect(deleteItem).toHaveClass('data-highlighted:text-destructive!')
-    expect(deleteItem).toHaveClass('data-highlighted:bg-destructive/10!')
+    expect(deleteItem).toHaveClass('hover:text-destructive', 'focus-visible:text-destructive', 'data-highlighted:text-destructive')
+    expect(deleteItem).not.toHaveClass('text-destructive')
   })
 
   it('re-renders block labels in English after a language switch', async () => {

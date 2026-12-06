@@ -194,7 +194,7 @@ test('上传失败显示错误提示并保留原道具图', async () => {
   expect(screen.getByRole('img', { name: '旧怀表' })).toHaveAttribute('src', '/api/assets/asset_watch')
 })
 
-test('生图提交道具设定图命令，无需编辑提示词', async () => {
+test('已有道具图重抽直接提交，无需确认或编辑提示词', async () => {
   const posted: Record<string, unknown>[] = []
   const runtime = {
     ...createTestRuntime(),
@@ -209,8 +209,9 @@ test('生图提交道具设定图命令，无需编辑提示词', async () => {
 
   const card = await screen.findByTestId('entity-card-prop_watch')
   fireEvent.click(within(card).getByRole('button', { name: '生图' }))
-  // 直出模式:不弹提示词编辑弹窗。
+  // 直出模式:不弹确认框或提示词编辑弹窗。
   expect(screen.queryByTestId('image-gen-dialog')).toBeNull()
+  expect(screen.queryByRole('alertdialog')).toBeNull()
   await waitFor(() => expect(posted).toHaveLength(1))
   expect(posted[0]).toEqual({ entityId: 'prop_watch', kind: 'prop' })
 })

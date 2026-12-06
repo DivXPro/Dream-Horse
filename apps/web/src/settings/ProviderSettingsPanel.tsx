@@ -716,7 +716,7 @@ function MediaSupplierCard({ supplier, defaultExpanded, onChange, onRemove, save
                 {t('settings.providers.configure')}
               </DropdownMenuItem>
               <DropdownMenuItem
-                className="text-destructive focus:text-destructive focus:**:text-destructive"
+                variant="destructive"
                 onClick={() => setDeleteOpen(true)}
               >
                 {t('common.delete')}
@@ -956,7 +956,7 @@ function LanguageProviderCard({ connection, defaultExpanded, isDefaultProvider, 
                 {t('settings.providers.configure')}
               </DropdownMenuItem>
               <DropdownMenuItem
-                className="text-destructive focus:text-destructive focus:**:text-destructive"
+                variant="destructive"
                 onClick={() => setDeleteOpen(true)}
               >
                 {t('common.delete')}

@@ -355,7 +355,7 @@ function WindowedControls({ controls, state }: { controls: WindowControls; state
               { title: 'moveAndResize', layouts: moveLayouts, columns: 'grid-cols-4' },
               { title: 'fillAndCorners', layouts: fillLayouts, columns: 'grid-cols-5' },
             ].map(({ title, layouts, columns }) => (
-              <section key={title} className="shrink-0" aria-label={t(`shell.windowControls.${title}`)}>
+              <section key={title} className="mb-3 shrink-0" aria-label={t(`shell.windowControls.${title}`)}>
                 <div className={sectionLabel}>{t(`shell.windowControls.${title}`)}</div>
                 <div className={cn('grid gap-1', columns)}>
                   {layouts.map(({ mode, label }) => (
@@ -372,7 +372,6 @@ function WindowedControls({ controls, state }: { controls: WindowControls; state
                     </button>
                   ))}
                 </div>
-                <div className="my-3 h-px bg-border" />
               </section>
             ))}
 
@@ -460,8 +459,7 @@ function WindowedControls({ controls, state }: { controls: WindowControls; state
                 )}
               </div>
             {displayTargets.length > 0 && (
-              <section className="flex min-h-0 flex-col" aria-label={t('shell.windowControls.moveToDisplay')}>
-                <div className="my-3 h-px shrink-0 bg-border" />
+              <section className="mt-3 flex min-h-0 flex-col" aria-label={t('shell.windowControls.moveToDisplay')}>
                 <div className={sectionLabel}>{t('shell.windowControls.moveToDisplay')}</div>
                 <div className="min-h-0 overflow-y-auto">
                   {displayTargets.map(({ id, label, index }) => {

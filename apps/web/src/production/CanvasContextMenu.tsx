@@ -1,6 +1,7 @@
 import { useMemo } from 'react'
 import { Menu as MenuPrimitive } from '@base-ui/react/menu'
 import {
+  destructiveMenuItemClassName,
   DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuSub, DropdownMenuSubContent, DropdownMenuSubTrigger,
 } from '@/components/ui/dropdown-menu'
 import { cn } from '@/lib/utils'
@@ -10,7 +11,6 @@ import { cn } from '@/lib/utils'
  * 隐藏的 Trigger 为 Base UI 注册父菜单，使子菜单可以独立展开。
  */
 export type CanvasMenuEntry =
-  | { type: 'separator'; key: string }
   | {
       type: 'submenu'
       key: string
@@ -105,9 +105,6 @@ export function CanvasContextMenu({
             className="t-dropdown min-w-48 origin-(--transform-origin) rounded-lg bg-popover p-1 text-popover-foreground shadow-md ring-1 ring-foreground/10 outline-none"
           >
             {entries.map((entry) => {
-              if (entry.type === 'separator') {
-                return <MenuPrimitive.Separator key={entry.key} className="-mx-1 my-1 h-px bg-border" />
-              }
               if (entry.type === 'submenu') {
                 return (
                   <DropdownMenuSub key={entry.key}>
@@ -174,8 +171,7 @@ export function CanvasContextMenu({
                   className={cn(
                     'group/context-menu-item',
                     itemClassName,
-                    entry.destructive &&
-                      'data-highlighted:bg-destructive/10 data-highlighted:text-destructive',
+                    entry.destructive && destructiveMenuItemClassName,
                   )}
                   onClick={() => {
                     onOpenChange(false)

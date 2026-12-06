@@ -7,7 +7,6 @@ import {
   DropdownMenuGroup,
   DropdownMenuItem,
   DropdownMenuLabel,
-  DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
 import { cn } from '@/lib/utils'
@@ -424,7 +423,6 @@ export function AppShell({ onSelectDrama, stageLoadingTiming }: {
                         </DropdownMenuItem>
                       ))}
                     </DropdownMenuGroup>
-                    <DropdownMenuSeparator />
                     {runtime && (
                       <DropdownMenuItem onClick={() => setLanguageTarget({
                         id: runtime.dramaId,

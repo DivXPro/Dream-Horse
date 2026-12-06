@@ -666,7 +666,11 @@ describe('interactive inspector', () => {
     const opening = within(screen.getByRole('navigation', { name: '场次节点' })).getByRole('button', { name: /开场/ })
 
     fireEvent.contextMenu(opening, { button: 2, clientX: 120, clientY: 80 })
-    await user.click(within(await screen.findByRole('menu', { name: '节点操作' })).getByRole('menuitem', { name: '删除节点' }))
+    const menu = within(await screen.findByRole('menu', { name: '节点操作' }))
+    const deleteItem = menu.getByRole('menuitem', { name: '删除节点' })
+    expect(menu.getAllByRole('menuitem').at(-1)).toBe(deleteItem)
+    expect(menu.queryAllByRole('separator')).toHaveLength(0)
+    await user.click(deleteItem)
 
     const confirm = within(await screen.findByRole('dialog'))
     expect(confirm.getByRole('heading', { name: '确认删除这个节点？' })).toBeInTheDocument()

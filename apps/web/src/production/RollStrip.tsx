@@ -14,7 +14,6 @@ import {
 } from '@/components/ui/alert-dialog'
 import {
   DropdownMenuItem,
-  DropdownMenuSeparator,
 } from '@/components/ui/dropdown-menu'
 import { Input } from '@/components/ui/input'
 import { NO_SUGGESTIONS } from '@/lib/no-suggestions'
@@ -219,7 +218,6 @@ export function RollStrip({
                   <ArrowLineRight data-icon="inline-start" />
                   {t('production.roll.insertAfter')}
                 </DropdownMenuItem>
-                <DropdownMenuSeparator />
                 <DropdownMenuItem
                   data-testid={`roll-shoot-settings-${roll.id}`}
                   onClick={() => setShootSettingsId(roll.id)}
@@ -234,9 +232,8 @@ export function RollStrip({
                   <Pencil data-icon="inline-start" />
                   {t('production.roll.rename')}
                 </DropdownMenuItem>
-                <DropdownMenuSeparator />
                 <DropdownMenuItem
-                  className="roll-timeline-delete"
+                  variant="destructive"
                   data-testid={`roll-delete-${roll.id}`}
                   onClick={() => remove(item)}
                 >

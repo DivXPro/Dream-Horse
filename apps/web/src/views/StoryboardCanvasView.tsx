@@ -332,7 +332,6 @@ export function StoryboardCanvasView({
       icon: <GridNine />,
       onSelect: resetCanvas,
     },
-    { type: 'separator', key: 'text-separator' },
     {
       type: 'item',
       key: 'toggle-text',

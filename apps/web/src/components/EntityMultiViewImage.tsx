@@ -1,16 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { AlertDialog as AlertDialogPrimitive } from '@base-ui/react/alert-dialog'
 import { Images, UploadSimple as ImageUp, ArrowsClockwise as RefreshCw, Trash as Trash2 } from '@phosphor-icons/react'
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-} from '@/components/ui/alert-dialog'
 import { IconSwap } from '@/components/ui/icon-swap'
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { ImageOverlayButton } from '@/components/ui/icon-tooltip'
@@ -60,8 +49,6 @@ export function EntityMultiViewImage({
   const preferDerived = !mainImageUrl || topView.onGenerate !== undefined || multiView.onGenerate !== undefined
   const preferredView = preferDerived && hasMultiView ? 'multi' : preferDerived && hasTopView ? 'top' : 'main'
   const [view, setView] = useState<'main' | 'top' | 'multi'>(preferredView)
-  const [confirmView, setConfirmView] = useState<'top' | 'multi' | null>(null)
-  const generateTrigger = useRef<HTMLButtonElement>(null)
   const selectedView = useRef(false)
   const previousViews = useRef({ hasTopView, hasMultiView })
   useEffect(() => {
@@ -88,12 +75,6 @@ export function EntityMultiViewImage({
       ? [{ url: multiView.imageUrl!, alt: t('entity.multiView.altMultiView', { name }), role: 'multi_view' as const }]
       : []),
   ]
-  const requestGenerate = (kind: 'top' | 'multi') => {
-    const hasImage = kind === 'top' ? hasTopView : hasMultiView
-    if (hasImage) setConfirmView(kind)
-    else if (kind === 'top') topView.onGenerate?.()
-    else multiView.onGenerate?.()
-  }
   const viewTabs = [
     ['main', t('entity.multiView.scoutTab'), `multi-view-main-${entityId}`],
     ['top', t('entity.multiView.topViewTab'), `top-view-derived-${entityId}`],
@@ -142,18 +123,7 @@ export function EntityMultiViewImage({
 
   const actions = (
     <div className="nodrag absolute right-2 bottom-2 z-10 flex items-center gap-1 opacity-0 transition-opacity focus-within:opacity-100 group-hover:opacity-100">
-      {view === 'main' && mainActions}
       {view !== 'main' && activeHasImage && renderInpaint?.(activeKind)}
-      {activeFacet !== undefined && activeHasImage && activeFacet.onDelete !== undefined && (
-        <ImageOverlayButton
-          label={t('entity.multiView.deleteView', { label: activeLabel })}
-          data-testid={`delete-${activeKind}-view-${entityId}`}
-          {...imageActionState}
-          onClick={activeFacet.onDelete}
-        >
-          <Trash2 />
-        </ImageOverlayButton>
-      )}
       {activeFacet !== undefined && activeUpload !== undefined && (
         <ImageOverlayButton
           label={t('entity.multiView.uploadView', { label: activeLabel })}
@@ -166,7 +136,6 @@ export function EntityMultiViewImage({
       )}
       {activeFacet.onGenerate && (
         <ImageOverlayButton
-          ref={generateTrigger}
           label={
             activeHasImage
               ? t('entity.multiView.ariaRegenView', { label: activeLabel })
@@ -174,9 +143,21 @@ export function EntityMultiViewImage({
           }
           data-testid={`gen-${activeKind}-view-${entityId}`}
           {...imageActionState}
-          onClick={() => requestGenerate(activeKind!)}
+          onClick={activeFacet.onGenerate}
         >
           <IconSwap state={activeHasImage ? 'a' : 'b'} iconA={<RefreshCw />} iconB={<Images />} />
+        </ImageOverlayButton>
+      )}
+      {view === 'main' && mainActions}
+      {view !== 'main' && activeHasImage && activeFacet.onDelete !== undefined && (
+        <ImageOverlayButton
+          tone="destructive"
+          label={t('entity.multiView.deleteView', { label: activeLabel })}
+          data-testid={`delete-${activeKind}-view-${entityId}`}
+          {...imageActionState}
+          onClick={activeFacet.onDelete}
+        >
+          <Trash2 />
         </ImageOverlayButton>
       )}
     </div>
@@ -184,49 +165,19 @@ export function EntityMultiViewImage({
 
   const slot = view === 'main' ? 'set_scout' : view === 'top' ? 'set_top_view' : 'set_multi_view'
   return (
-    <>
-      <EntityImageHistory history={history?.[slot]} slot={slot} alt={imageAlt}>
-        <ImageArea
-          imageUrl={imageUrl}
-          alt={imageAlt}
-          placeholder={t('entity.multiView.emptyView', { label: viewLabel })}
-          className={imageClassName}
-          previewImages={previewImages}
-          {...(previewEdit && { previewEdit: { ...previewEdit, activeRole: view === 'main' ? 'main' : view === 'top' ? 'top_view' : 'multi_view' } })}
-          collectionTitle={name}
-          badge={badge}
-          actions={actions}
-        />
-        {renderOverlay(imageUrl !== null)}
-      </EntityImageHistory>
-      <AlertDialog open={confirmView !== null} onOpenChange={(open) => {
-        if (!open) setConfirmView(null)
-      }}>
-        <AlertDialogContent finalFocus={(closeType) => closeType === 'keyboard' ? generateTrigger.current : false}>
-          <AlertDialogHeader>
-            <AlertDialogTitle>
-              {t(confirmView === 'top' ? 'entity.multiView.regenTopViewTitle' : 'entity.multiView.regenMultiViewTitle')}
-            </AlertDialogTitle>
-            <AlertDialogDescription>
-              {confirmView === 'top'
-                ? t('entity.multiView.regenTopViewDetail')
-                : t('entity.multiView.regenMultiViewDetail')}
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel>{t('common.cancel')}</AlertDialogCancel>
-            <AlertDialogPrimitive.Close
-              onClick={() => {
-                if (confirmView === 'top') topView.onGenerate?.()
-                else if (confirmView === 'multi') multiView.onGenerate?.()
-              }}
-              render={<AlertDialogAction disabled={busy} data-testid={`confirm-${confirmView ?? 'multi'}-view-${entityId}`}>
-                {t('entity.multiView.confirmReroll')}
-              </AlertDialogAction>}
-            />
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
-    </>
+    <EntityImageHistory history={history?.[slot]} slot={slot} alt={imageAlt}>
+      <ImageArea
+        imageUrl={imageUrl}
+        alt={imageAlt}
+        placeholder={t('entity.multiView.emptyView', { label: viewLabel })}
+        className={imageClassName}
+        previewImages={previewImages}
+        {...(previewEdit && { previewEdit: { ...previewEdit, activeRole: view === 'main' ? 'main' : view === 'top' ? 'top_view' : 'multi_view' } })}
+        collectionTitle={name}
+        badge={badge}
+        actions={actions}
+      />
+      {renderOverlay(imageUrl !== null)}
+    </EntityImageHistory>
   )
 }

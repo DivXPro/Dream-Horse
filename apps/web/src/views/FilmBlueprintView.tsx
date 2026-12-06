@@ -8,7 +8,7 @@ import {
   Trash,
 } from '@phosphor-icons/react'
 import type { DramaMedium } from '@dreamloom/script-core'
-import { Button } from '@/components/ui/button'
+import { Button, destructiveActionClassName } from '@/components/ui/button'
 import { useAppRuntime } from '../runtime.js'
 import { useHashRoute } from '../router.js'
 import { setWritingEntry } from '../dramas/api.js'
@@ -469,6 +469,7 @@ export function FilmBlueprintView({
                                   size="icon-sm"
                                   variant="ghost"
                                   aria-label={t('outline.film.deleteBeat')}
+                                  className={destructiveActionClassName}
                                   onClick={() => removeBeat(beat.id)}
                                 >
                                   <Trash />

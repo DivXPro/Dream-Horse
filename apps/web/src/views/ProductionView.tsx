@@ -1373,8 +1373,17 @@ function ProductionWorkspace({ initialPosition }: { initialPosition: ProductionP
     if (!contextMenu) return []
     const deleteShortcut = isMacPlatform() ? '⌫' : 'Del'
     const selectAllShortcut = isMacPlatform() ? '⌘A' : 'Ctrl+A'
+    const selectedCount = selectedNodes.length
+    const deleteSelectionEntry: CanvasMenuEntry = {
+      type: 'item',
+      key: 'delete-selection',
+      label: t('production.canvas.deleteSelection', { count: selectedCount }),
+      icon: <Trash2 />,
+      shortcut: deleteShortcut,
+      destructive: true,
+      onSelect: () => deleteFlowNodes(selectedNodes),
+    }
     const viewEntries: CanvasMenuEntry[] = [
-      { type: 'separator', key: 'view-separator' },
       {
         type: 'item',
         key: 'select-all',
@@ -1394,19 +1403,6 @@ function ProductionWorkspace({ initialPosition }: { initialPosition: ProductionP
 
     if (contextMenu.kind === 'pane') {
       return [
-        ...(selectedNodes.length > 0
-          ? [
-              {
-                type: 'item' as const,
-                key: 'delete-selection',
-                label: t('production.canvas.deleteSelection', { count: selectedNodes.length }),
-                icon: <Trash2 />,
-                shortcut: deleteShortcut,
-                destructive: true,
-                onSelect: () => deleteFlowNodes(selectedNodes),
-              },
-            ]
-          : []),
         {
           type: 'item',
           key: 'add-character',
@@ -1469,7 +1465,6 @@ function ProductionWorkspace({ initialPosition }: { initialPosition: ProductionP
             }
           },
         },
-        { type: 'separator', key: 'resource-separator' },
         {
           type: 'item',
           key: 'add-text',
@@ -1485,12 +1480,14 @@ function ProductionWorkspace({ initialPosition }: { initialPosition: ProductionP
           onSelect: () => addImageNodeAt({ x: contextMenu.flowX, y: contextMenu.flowY }),
         },
         ...viewEntries,
+        ...(selectedCount > 0 ? [deleteSelectionEntry] : []),
       ]
     }
 
     if (contextMenu.kind === 'edge') {
       const edge = rfEdges.find((item) => item.id === contextMenu.edgeId)
       return [
+        ...viewEntries,
         ...(edge?.deletable === true
           ? [
               {
@@ -1503,30 +1500,18 @@ function ProductionWorkspace({ initialPosition }: { initialPosition: ProductionP
               },
             ]
           : []),
-        ...viewEntries,
       ]
     }
 
-    const selectedCount = selectedNodes.length
     if (contextMenu.kind === 'selection' || selectedCount > 1) {
-      return [
-        {
-          type: 'item',
-          key: 'delete-selection',
-          label: t('production.canvas.deleteSelection', { count: selectedCount }),
-          icon: <Trash2 />,
-          shortcut: deleteShortcut,
-          destructive: true,
-          onSelect: () => deleteFlowNodes(selectedNodes),
-        },
-        ...viewEntries,
-      ]
+      return [...viewEntries, deleteSelectionEntry]
     }
 
     const node = rfNodes.find((item) => item.id === contextMenu.nodeId)
     if (!node) return viewEntries
     const deletable = isDeletableFlowNode(node)
     return [
+      ...viewEntries,
       ...(deletable
         ? [
             {
@@ -1543,7 +1528,6 @@ function ProductionWorkspace({ initialPosition }: { initialPosition: ProductionP
             },
           ]
         : []),
-      ...viewEntries,
     ]
   }, [
     activeRollId,

@@ -38,7 +38,6 @@ import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
-  DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
 import { Input } from '@/components/ui/input'
@@ -274,11 +273,13 @@ export function DramaStageView({ dramaId, fetchFn }: DramaStageViewProps) {
                         setConfirmationError(null)
                         setConfirmation({ action: 'publish', scene })
                       }}><Upload />{t('stage.views.drama.menuPublish')}</DropdownMenuItem>
-                      <DropdownMenuSeparator />
-                      <DropdownMenuItem onClick={() => {
-                        setConfirmationError(null)
-                        setConfirmation({ action: 'delete', scene })
-                      }}>
+                      <DropdownMenuItem
+                        variant="destructive"
+                        onClick={() => {
+                          setConfirmationError(null)
+                          setConfirmation({ action: 'delete', scene })
+                        }}
+                      >
                         <Trash2 />
                         {t('common.delete')}
                       </DropdownMenuItem>

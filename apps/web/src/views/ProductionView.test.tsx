@@ -874,6 +874,38 @@ test('a storyboard canvas shot submits its saved image model', async () => {
   }))
 })
 
+test.each(['卡片按钮', '右键菜单'])('分镜卡有图时从%s重抽直接提交', async (entry) => {
+  const { session, entityStore } = makeWorld()
+  const shot = session.getShotsByScene('scene_001' as SceneId)[0]!
+  session.upsertShot({ ...shot, assetId: 'asset_original' })
+  const api = fakeImageModelApi()
+  renderView(session, entityStore, api, undefined, (
+    <StoryboardCanvasView episodeId={shot.episodeId} sceneId={shot.sceneId} focusShotId={shot.id} />
+  ))
+
+  const card = await screen.findByTestId(`canvas-card-${shot.id}`)
+  const generate = within(card).getByTestId('shot-image-gen')
+  await waitFor(() => expect(generate).toBeEnabled())
+  if (entry === '右键菜单') {
+    fireEvent.contextMenu(within(card).getByTestId('image-area'))
+    fireEvent.click(await screen.findByRole('menuitem', { name: '生成图片' }))
+  } else {
+    fireEvent.click(generate)
+  }
+
+  await waitFor(() => expect(api.calls.filter((call) => call.url.endsWith('/image-gen/agent-jobs'))).toEqual([
+    expect.objectContaining({
+      body: expect.objectContaining({
+        targetAssetType: 'storyboard_shot',
+        refId: shot.id,
+        binding: { entity: 'shot', entityId: shot.id, sceneId: shot.sceneId },
+      }),
+    }),
+  ]))
+  expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+  expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument()
+})
+
 test('storyboard canvas hides and restores shot text and the more menu', async () => {
   const { session, entityStore } = makeWorld()
   const shot = session.getShotsByScene('scene_001' as SceneId)[0]!
@@ -1372,7 +1404,11 @@ describe('ProductionView 场次导航与泳道', () => {
 
     expect(await screen.findByTestId(`roll-still-${roll.id}`)).toHaveAttribute('src', '/api/assets/still_current')
     fireEvent.contextMenu(screen.getByTestId(`roll-card-${roll.id}`))
-    expect(await screen.findByTestId(`roll-delete-${roll.id}`)).toBeVisible()
+    const menu = within(await screen.findByRole('menu'))
+    const deleteItem = menu.getByTestId(`roll-delete-${roll.id}`)
+    expect(menu.getAllByRole('menuitem').at(-1)).toBe(deleteItem)
+    expect(deleteItem).toHaveClass('hover:text-destructive', 'focus-visible:text-destructive')
+    expect(menu.queryAllByRole('separator')).toHaveLength(0)
     expect(screen.queryByTestId(`roll-delete-video-${roll.id}`)).not.toBeInTheDocument()
   })
 
@@ -1699,10 +1735,10 @@ describe('ProductionView 场次导航与泳道', () => {
     fireEvent.mouseEnter(node)
     const toolbar = screen.getByTestId(toolbarId)
     expect(within(toolbar).getByRole('button', { name: '与 Agent 讨论' })).toHaveClass('size-7')
-    expect(within(toolbar).getByRole('button', { name: '从当前胶片移除' })).toHaveClass('size-7')
-    const separator = within(toolbar).getByRole('separator')
-    expect(separator).toHaveAttribute('aria-orientation', 'vertical')
-    expect(separator).toHaveClass('h-5', 'w-px', 'bg-border/80')
+    const remove = within(toolbar).getByRole('button', { name: '从当前胶片移除' })
+    expect(within(toolbar).getAllByRole('button').at(-1)).toBe(remove)
+    expect(remove).toHaveClass('size-7', 'enabled:hover:text-destructive', 'focus-visible:text-destructive')
+    expect(within(toolbar).queryAllByRole('separator')).toHaveLength(0)
     fireEvent.mouseLeave(node)
     await waitFor(() => expect(screen.queryByTestId(toolbarId)).not.toBeInTheDocument())
 
@@ -3933,6 +3969,34 @@ describe('ProductionView 图片节点', () => {
       mode: 'image_to_image',
       referenceAssetIds: ['asset_first'],
     }))
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument()
+  })
+
+  test('制片画布生图卡有图时点击重新生成直接提交', async () => {
+    const { session, entityStore } = makeWorld()
+    addRoll(session, {
+      sceneId: 'scene_001' as SceneId,
+      imageNodes: [imageNode('pimage_1', { prompt: '雨夜霓虹', imageAssetId: 'asset_original' })],
+    })
+    const api = fakeApi(() => [])
+    renderView(session, entityStore, api)
+
+    const generate = await screen.findByRole('button', { name: '重新生成图片' })
+    await waitFor(() => expect(generate).toBeEnabled())
+    fireEvent.click(generate)
+
+    await waitFor(() => expect(api.calls.filter((call) => call.url.endsWith('/image-gen/jobs'))).toEqual([
+      expect.objectContaining({
+        body: expect.objectContaining({
+          prompt: '雨夜霓虹',
+          targetAssetType: 'production_image',
+          refId: 'pimage_1',
+        }),
+      }),
+    ]))
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument()
   })
 
   test('共享 SSE 同步制片画布的生图节点、制片分镜卡和布景参考图', async () => {
@@ -6947,6 +7011,9 @@ describe('ProductionView 画布交互', () => {
 
     const menu = await screen.findByTestId('production-context-menu')
     const deleteItem = within(menu).getByTestId('production-context-delete-node')
+    expect(within(menu).getAllByRole('menuitem').at(-1)).toBe(deleteItem)
+    expect(deleteItem).toHaveClass('hover:text-destructive', 'focus-visible:text-destructive')
+    expect(within(menu).queryByRole('separator')).not.toBeInTheDocument()
     expect(deleteItem).toHaveTextContent('删除卡片')
     expect(screen.getByTestId('production-selection-status')).toHaveTextContent('已选 1 项')
 
@@ -7080,7 +7147,10 @@ describe('ProductionView 画布交互', () => {
     })
   })
 
-  test('右键选区显示批量删除并可移除所选节点', async () => {
+  test.each([
+    ['选区', 'rf-selection-context'],
+    ['画布空白处', 'rf-pane-context'],
+  ])('右键%s时批量删除在末尾且可移除所选节点', async (_target, triggerId) => {
     const { session, entityStore, roll } = readyCanvas()
     renderView(session, entityStore)
 
@@ -7088,10 +7158,12 @@ describe('ProductionView 画布交互', () => {
     const nodeB = screen.getByTestId('rf-node-image:pimage_b')
     fireEvent.click(within(nodeA).getByTestId('rf-select-image:pimage_a'))
     fireEvent.click(within(nodeB).getByTestId('rf-select-image:pimage_b'))
-    fireEvent.click(screen.getByTestId('rf-selection-context'))
+    fireEvent.click(screen.getByTestId(triggerId))
 
     const menu = await screen.findByTestId('production-context-menu')
     const deleteItem = within(menu).getByTestId('production-context-delete-selection')
+    expect(within(menu).getAllByRole('menuitem').at(-1)).toBe(deleteItem)
+    expect(within(menu).queryByRole('separator')).not.toBeInTheDocument()
     expect(deleteItem).toHaveTextContent('删除所选 2 项')
     fireEvent.click(deleteItem)
 
@@ -7106,7 +7178,10 @@ describe('ProductionView 画布交互', () => {
 
     fireEvent.click(await screen.findByTestId('rf-context-edge-set:set_001->shoot'))
     const menu = await screen.findByTestId('production-context-menu')
-    fireEvent.click(within(menu).getByTestId('production-context-delete-edge'))
+    const deleteItem = within(menu).getByTestId('production-context-delete-edge')
+    expect(within(menu).getAllByRole('menuitem').at(-1)).toBe(deleteItem)
+    expect(within(menu).queryByRole('separator')).not.toBeInTheDocument()
+    fireEvent.click(deleteItem)
 
     await waitFor(() =>
       expect(session.getProductionRoll(roll.id)?.shootExcludedNodeIds).toContain(
