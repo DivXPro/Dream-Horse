@@ -222,10 +222,10 @@ export function ImagePreview({
     const height = image?.naturalHeight || 0
     const referenceAssetIds = references.hasReferences ? await references.prepare() : undefined
     const model = previewEdit?.modelSelection
+    changeMode(null)
     await editTarget.submit({
       ...input, width, height, ...(referenceAssetIds ? { referenceAssetIds } : {}), ...(model ? { model } : {}),
     })
-    changeMode(null)
   }
 
   useLayoutEffect(() => {
