@@ -12,13 +12,13 @@ import type { ImageGenService } from './service.js'
 const setComposition = {
   'zh-CN': {
     scout: '布景堪景空镜。输出单张宽景堪景图，完整展示布景空间与关键环境，无拼图、俯视平面布局或其他画格。',
-    top_view: '布景俯视布局图。正俯视完整展示平面结构、出入口、动线与关键陈设位置，室内使用无顶俯视，保持堪景主图的材质与布局。',
+    top_view: '布景俯视布局图。正俯视完整展示平面结构、出入口、动线与关键陈设位置，按真实比例准确呈现各区域与陈设的尺寸关系，室内使用无顶俯视，保持堪景主图的材质与布局；不添加文字、尺寸标注、比例尺、图例或其他辅助信息。',
     multi_view: '布景多视角堪景空镜（全景、正面、侧面、俯视）。分别展示同一布景，保持同一布景的空间布局、建筑风格、材质、光照与关键道具一致。',
     empty: '画面中不出现任何角色，布局简洁清晰，避免繁复陈设和遮挡。',
   },
   en: {
     scout: 'Location scout image. Produce one wide view that shows the set and its surroundings clearly. Use a single frame with no collage, overhead floor plan, or alternate panels.',
-    top_view: 'Overhead floor plan. Look directly down to show the layout, entrances, paths, and key furnishings. Remove roofs from interiors and preserve the scout image materials and layout.',
+    top_view: 'Overhead floor plan. Look directly down to show the layout, entrances, paths, and key furnishings at correct real-world proportions, preserving accurate size relationships between areas and objects. Remove roofs from interiors and preserve the scout image materials and layout. Do not add text, dimension annotations, scale bars, legends, or other typographic aids.',
     multi_view: 'Multi-view scout sheet with wide, front, side, and overhead views of the same set. Preserve its layout, architecture, materials, lighting, and key props across views.',
     empty: 'Keep the set empty of people and characters. Show a simple, readable layout with minimal clutter or obstruction.',
   },
