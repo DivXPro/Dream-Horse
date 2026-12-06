@@ -965,7 +965,7 @@ describe('resource refs', () => {
     },
   }) as const
 
-  test('renders user context in original part order, navigates, and ignores malformed refs', async () => {
+  test('renders user context before bubble text, navigates, and ignores malformed refs', async () => {
     const runtime = createTestRuntime()
     const episodeId = runtime.session.getEpisodeIds()[0]!
     const scene = runtime.session.getSceneProjection(runtime.entityStore, 'scene_001' as never)!
@@ -1013,7 +1013,10 @@ describe('resource refs', () => {
       .filter((element) => !element.parentElement?.closest('[data-testid="dl-message-chips"]'))
     expect(renderedParts[0]).toHaveTextContent('note.txt')
     expect(renderedParts[0]).toHaveTextContent('她轻轻推开窗。')
-    expect(renderedParts[1]).toHaveTextContent('文本 A胶片 1文本 B')
+    const bubbleText = renderedParts[1]!.textContent ?? ''
+    expect(bubbleText.indexOf('胶片 1')).toBeGreaterThanOrEqual(0)
+    expect(bubbleText.indexOf('胶片 1')).toBeLessThan(bubbleText.indexOf('文本 A'))
+    expect(bubbleText.indexOf('文本 A')).toBeLessThan(bubbleText.indexOf('文本 B'))
     expect(renderedParts[1]).toContainElement(tag)
     fireEvent.click(tag)
     expect(onNavigate).toHaveBeenCalledWith({

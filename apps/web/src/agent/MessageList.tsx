@@ -180,12 +180,16 @@ function UserInlineContent({ nodes, textLength }: { nodes: UserInlineNode[]; tex
   const { t } = useTranslation()
   const [expanded, setExpanded] = useState(false)
   const foldable = textLength > FOLD_TEXT_THRESHOLD
+  const references = nodes.filter((node) => node.element !== undefined)
+  const texts = nodes.filter((node) => node.text !== undefined)
   return (
     <>
       <div className={cn('break-words', foldable && !expanded && 'line-clamp-5')}>
-        {nodes.map((node) => node.text !== undefined
+        {references.map((node) => <Fragment key={node.key}>{node.element}</Fragment>)}
+        {references.length > 0 && texts.length > 0 && <span aria-hidden="true" className="inline-block w-1" />}
+        {texts.map((node) => node.text !== undefined
           ? <span key={node.key} className="whitespace-pre-wrap">{foldable && !expanded ? previewText(node.text) : node.text}</span>
-          : <Fragment key={node.key}>{node.element}</Fragment>)}
+          : null)}
       </div>
       {foldable && (
         <button
