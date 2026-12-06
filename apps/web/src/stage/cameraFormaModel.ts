@@ -27,11 +27,14 @@ export async function createCameraFormaModel(
 
   const digest = await crypto.subtle.digest('SHA-256', model.glb)
   const contentHash = Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, '0')).join('')
-  const existing = (await library.listEntries('model')).find((entry) => entry.kind === 'model' && entry.blobId === contentHash)
+  const matchingModels = (await library.listEntries('model')).filter((entry) => entry.kind === 'model' && entry.blobId === contentHash)
+  const existing = matchingModels.find((entry) => entry.name === name)
   await checkRevision()
   const assetId = existing?.id ?? createId('lib')
   if (!existing) {
-    const blobId = await library.putBlob(new Blob([model.glb], { type: 'model/gltf-binary' }), { signal })
+    const blobId = matchingModels.length > 0
+      ? contentHash
+      : await library.putBlob(new Blob([model.glb], { type: 'model/gltf-binary' }), { signal })
     assertCameraAgentActive(signal)
     await library.putEntry({
       id: assetId, kind: 'model', name, rig: 'static', blobId, contentHash,

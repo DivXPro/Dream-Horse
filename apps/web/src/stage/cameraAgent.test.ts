@@ -1,12 +1,53 @@
 // @vitest-environment node
 
-import type { CameraStudioApi } from '@dreamerbird/camera-studio'
+import type { CameraStudioApi, LibraryEntry, WritableLibrarySource } from '@dreamerbird/camera-studio'
 import { expect, test, vi } from 'vitest'
 import { runCameraAgentCommand, sequenceCameraAgentCommands, type CameraAgentView } from './cameraAgent.js'
+import { createCameraFormaModel } from './cameraFormaModel.js'
 import { renderCameraPreviewFrames } from './cameraPreviewRenderer.js'
 import type { CameraAgentRequest } from '../../../desktop/src/camera-protocol.js'
 
 const scene = { dramaId: 'drama-a', sceneId: 'scene-a', name: 'The station' }
+
+test('Forma preserves distinct placement names for identical models and shares their blob', async () => {
+  const entries = new Map<string, LibraryEntry>()
+  const glb = new ArrayBuffer(1)
+  const digest = await crypto.subtle.digest('SHA-256', glb)
+  const blobId = Buffer.from(digest).toString('hex')
+  const upload = vi.fn(async () => blobId)
+  const library = {
+    listEntries: async () => [...entries.values()],
+    putEntry: async (entry: LibraryEntry) => { entries.set(entry.id, entry) },
+    putBlob: upload,
+  } as unknown as WritableLibrarySource
+  let revision = 7
+  const api = {
+    scene: { getSnapshot: async () => ({ revision, objects: [] }) },
+    models: {
+      create: async ({ assetId }: { assetId: string }) => ({
+        objectId: `model:${entries.get(assetId)!.name}`, revision: ++revision,
+      }),
+    },
+  } as unknown as CameraStudioApi
+  const { signal } = new AbortController()
+  const place = (name: string) => createCameraFormaModel(api, library, {
+    type: 'createFormaModel', sceneId: scene.sceneId, expectedRevision: revision, name,
+    position: { x: 0, y: 0, z: 0 }, script: 'seat = box(1,1,1)',
+  }, signal, async () => ({ glb, vertexCount: 8 }))
+
+  const entrance = await place('入口长凳')
+  const windowBench = await place('窗边长凳')
+  const repeat = await place('窗边长凳')
+
+  expect(entrance).toMatchObject({ objectId: 'model:入口长凳' })
+  expect(windowBench).toMatchObject({ objectId: 'model:窗边长凳' })
+  expect(repeat).toMatchObject({ objectId: 'model:窗边长凳' })
+  expect([...entries.values()]).toMatchObject([
+    { name: '入口长凳', blobId },
+    { name: '窗边长凳', blobId },
+  ])
+  expect(upload).toHaveBeenCalledTimes(1)
+})
 
 function setup(api: Partial<CameraStudioApi>, view: CameraAgentView = { timeSeconds: 0 }) {
   const controller = new AbortController()

@@ -1,0 +1,13 @@
+diff --git a/dist/PlacementManager.js b/dist/PlacementManager.js
+index 6dad7e5fb389aa4fb6f6604a6fa771ca4809de2e..1487b2a29fe067629eb7b55eb66703d4962e7ab2 100644
+--- a/dist/PlacementManager.js
++++ b/dist/PlacementManager.js
+@@ -304,7 +304,7 @@ export function readPlacementEntries(sheet) {
+  * 相机/灯光/演示模型撞,如 "Camera.fbx"、"Thingy.fbx",只查不建)
+  */
+ export function uniquePlacedModelKey(sheet, label, pendingKeys = []) {
+-    const base = label.replace(/\.[^.]+$/, '').replace(/[^\w-]/g, '_') || 'model';
++    const base = label.replace(/\.[^.]+$/, '').replace(/[^\p{L}\p{M}\p{N}_ -]/gu, '_').trim() || 'model';
+     const taken = new Set(pendingKeys);
+     try {
+         for (const entry of readPlacementEntries(sheet))

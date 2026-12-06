@@ -489,8 +489,9 @@ test('Agent keeps editing and sees the walk after the visible 3D scene closes', 
 test('Agent downloads Forma on demand and places its in-memory model in Camera Studio', async () => {
   const workDir = await mkdtemp(join(tmpdir(), 'dreamloom-forma-e2e-'))
   const built = 'The custom counter is on the stage.'
-  const name = 'Custom Counter'
+  const name = '入口接待柜台'
   const at = { x: 2, y: 0, z: -1 }
+  const moved = { ...at, z: -2 }
   const script = 'body = box(1.8,0.7,0.9) | align(z,min,0)\ntop = box(2,0.8,0.08) | align(z,min,0) | move(0,0,0.9)'
   let app: ElectronApplication | undefined
   let assetId = ''
@@ -521,10 +522,18 @@ test('Agent downloads Forma on demand and places its in-memory model in Camera S
       expect(result.assetId).toBe(assetId)
       expect(result.objectId).not.toBe(objectId)
       reusedObjectId = result.objectId
+      return toolCall('move', 'edit_camera_studio_stage', {
+        sceneId: result.sceneId, expectedRevision: result.revision,
+        operation: { type: 'transformModel', objectId, transform: { position: moved } },
+      })
+    }
+    if (result.type === 'editStage' && last.tool_call_id === 'move') {
       return toolCall('verify', 'inspect_camera_studio', { sceneId: result.sceneId })
     }
     if (result.type === 'inspect' && last.tool_call_id === 'verify') {
-      expect(result.objects).toContainEqual(expect.objectContaining({ objectId, position: at, kind: 'model', mounted: true }))
+      expect(result.objects).toContainEqual(expect.objectContaining({
+        objectId, label: name, position: moved, kind: 'model', mounted: true,
+      }))
       expect(result.objects).toContainEqual(expect.objectContaining({ objectId: reusedObjectId, position: { ...at, x: 5 }, mounted: true }))
       return { content: built }
     }
@@ -571,7 +580,7 @@ test('Agent downloads Forma on demand and places its in-memory model in Camera S
     await expect(stage.getByRole('button', { name: 'Add camera', exact: true })).toBeEnabled({ timeout: 25_000 })
     await page.getByRole('button', { name: 'DreamHorse', exact: true }).click()
     const panel = page.getByTestId('pi-panel')
-    await panel.getByRole('textbox').fill('Create a custom counter and place it on this stage.')
+    await panel.getByRole('textbox').fill(`Create a custom counter named ${name} and place it on this stage.`)
     await panel.getByRole('button', { name: 'Send', exact: true }).click()
     await expect(panel.getByText(built)).toBeVisible({ timeout: 45_000 })
     expect(model.tools.has('create_camera_studio_forma_model')).toBe(true)
