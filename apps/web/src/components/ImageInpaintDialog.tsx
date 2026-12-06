@@ -1,6 +1,12 @@
 import { useEffect, useState } from 'react'
+import { CaretLeft } from '@phosphor-icons/react'
 import type { AssetStore } from '@dreamloom/script-core'
+import {
+  AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription,
+  AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
+} from '@/components/ui/alert-dialog'
 import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog'
+import { PreviewIconButton } from './PreviewControls.js'
 import { useTranslation } from '@/i18n'
 import type { CreateImageJobBody } from '../imagegen/api.js'
 import type { ImageReferenceTarget } from '../imagegen/reference-catalog.js'
@@ -18,12 +24,19 @@ export type ImageInpaintDialogSubmission = {
   prepareBody(body: CreateImageJobBody): Promise<CreateImageJobBody>
 }
 
-export function ImageInpaintDialog({ id, imageUrl, assetStore, referenceTarget, maxReferences, onApply, onClose }: {
+export function ImageInpaintDialog({
+  id, imageUrl, assetStore, referenceTarget, maxReferences, modelControl, maskSupported = true,
+  modelAvailable = true, fromAdvanced = false, onApply, onClose,
+}: {
   id: string
   imageUrl: string
   assetStore: AssetStore
   referenceTarget: ImageReferenceTarget
   maxReferences: number
+  modelControl?(disabled: boolean): React.ReactNode
+  maskSupported?: boolean
+  modelAvailable?: boolean
+  fromAdvanced?: boolean
   onApply(submission: ImageInpaintDialogSubmission): Promise<void>
   onClose(): void
 }) {
@@ -32,8 +45,14 @@ export function ImageInpaintDialog({ id, imageUrl, assetStore, referenceTarget, 
   const [viewport, setViewport] = useState<Viewport>(FIT_VIEW)
   const [plane, setPlane] = useState<HTMLDivElement | null>(null)
   const [imageSize, setImageSize] = useState(DEFAULT_IMAGE_SIZE)
+  const [discard, setDiscard] = useState(false)
   const references = useImageEditReferences(referenceTarget, maxReferences, editor.submitting)
   const aspect = imageSize.width / imageSize.height
+  const requestClose = () => {
+    if (editor.submitting || references.isOpen || discard) return
+    if (fromAdvanced && (editor.prompt.trim() || editor.hasMask || references.hasReferences)) setDiscard(true)
+    else onClose()
+  }
 
   const submit = async ({ prompt, mask }: ImageInpaintSubmission) => {
     const { width, height } = mask ?? imageSize
@@ -72,7 +91,7 @@ export function ImageInpaintDialog({ id, imageUrl, assetStore, referenceTarget, 
   }, [plane])
 
   return (
-    <Dialog open onOpenChange={(open) => { if (!open) onClose() }}>
+    <Dialog open onOpenChange={(open) => { if (!open) requestClose() }}>
       <DialogContent
         data-dl-mention-aux=""
         className="flex h-[84dvh] w-[min(90vw,80rem)] max-w-none flex-col gap-2 rounded-none bg-transparent p-0 shadow-none ring-0"
@@ -85,7 +104,16 @@ export function ImageInpaintDialog({ id, imageUrl, assetStore, referenceTarget, 
           }
         }}
       >
-        <DialogTitle className="sr-only">{t('production.nodes.inpaint')}</DialogTitle>
+        <DialogTitle className={fromAdvanced ? 'text-white' : 'sr-only'}>
+          {t(fromAdvanced ? 'production.nodes.editImage' : 'production.nodes.inpaint')}
+        </DialogTitle>
+        {fromAdvanced && (
+          <div className="absolute right-0 top-0 z-10 flex gap-1">
+            <PreviewIconButton label={t('entity.cardGrid.advancedImage')} disabled={editor.submitting} onClick={requestClose}>
+              <CaretLeft />
+            </PreviewIconButton>
+          </div>
+        )}
         <div ref={setPlane} data-testid="image-inpaint-viewport" className="relative min-h-0 flex-1 overflow-hidden [container-type:size]">
           <div
             className="absolute inset-0 flex origin-top-left items-center justify-center"
@@ -107,7 +135,7 @@ export function ImageInpaintDialog({ id, imageUrl, assetStore, referenceTarget, 
                 ref={editor.canvasRef}
                 imageUrl={imageUrl}
                 brushPercent={editor.brushPercent}
-                disabled={editor.submitting}
+                disabled={editor.submitting || !maskSupported}
                 onMaskChange={editor.setHasMask}
               />
             </div>
@@ -117,12 +145,31 @@ export function ImageInpaintDialog({ id, imageUrl, assetStore, referenceTarget, 
           id={id}
           editor={editor}
           disabled={editor.submitting}
-          onCancel={onClose}
+          onCancel={requestClose}
           onApply={submit}
           className="mx-auto mt-0 w-full max-w-xl shrink-0"
           leadingAction={references.action}
           attachments={references.attachments}
+          modelControl={modelControl?.(editor.submitting)}
+          maskSupported={maskSupported}
+          {...(references.overLimit ? { referenceLimit: maxReferences - 1 } : {})}
+          applyDisabled={!modelAvailable || references.overLimit || (editor.hasMask && !maskSupported)}
+          preview={fromAdvanced}
         />
+        {fromAdvanced && (
+          <AlertDialog open={discard} onOpenChange={setDiscard}>
+            <AlertDialogContent>
+              <AlertDialogHeader>
+                <AlertDialogTitle>{t('media.imageArea.discardEdit')}</AlertDialogTitle>
+                <AlertDialogDescription>{t('media.imageArea.discardEditDetail')}</AlertDialogDescription>
+              </AlertDialogHeader>
+              <AlertDialogFooter>
+                <AlertDialogCancel>{t('common.cancel')}</AlertDialogCancel>
+                <AlertDialogAction onClick={onClose}>{t('media.imageArea.discardEdit')}</AlertDialogAction>
+              </AlertDialogFooter>
+            </AlertDialogContent>
+          </AlertDialog>
+        )}
       </DialogContent>
     </Dialog>
   )

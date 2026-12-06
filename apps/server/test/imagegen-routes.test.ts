@@ -6,7 +6,7 @@ import { afterAll, beforeAll, describe, expect, test } from 'vitest'
 import type { FastifyInstance } from 'fastify'
 import { MockLanguageModelV4 } from 'ai/test'
 import { createDramaSession, createHttpDramaStore, seedFeatureFilm, snapshotRowFromSession } from '@dreamloom/script-core'
-import { assets, dramaMembers, imageGenJobs, sets, videoGenJobs } from '../src/db/schema.js'
+import { assets, characters, dramaMembers, imageGenJobs, props, sets, videoGenJobs } from '../src/db/schema.js'
 import { buildServer } from '../src/server.js'
 import { createLocalObjectStorage } from '../src/storage/local.js'
 import { isAssetType } from '../src/storage/assets.js'
@@ -17,7 +17,7 @@ import { readDramaSession } from '../src/storage/script.js'
 import { registerDrama } from '../src/tenancy.js'
 import { registerTestDramas } from './fixtures/register-dramas.js'
 
-const DRAMA_IDS = ['w-list', 'w-nothing', 'w1', 'wp', 'wr', 'w-count', 'w-count-other', 'w-sketch', 'w-events']
+const DRAMA_IDS = ['w-list', 'w-nothing', 'w1', 'wp', 'wr', 'w-count', 'w-count-other', 'w-sketch', 'w-events', 'w-advanced']
 
 // 1x1 transparent PNG
 const TINY_PNG = Buffer.from(
@@ -322,6 +322,55 @@ describe('image-gen routes', () => {
       expect.stringContaining('画面中不出现任何角色'),
       description,
     ])
+  })
+
+  test('advanced card jobs use the submitted description and preserve distinct reference order', async () => {
+    const dramaId = 'w-advanced'
+    const first = await seedReferenceAsset(app, dramaId)
+    const second = await seedReferenceAsset(app, dramaId)
+    const foreign = await seedReferenceAsset(app, 'wr')
+    const entityId = 'advanced-card'
+    const fields = { id: entityId, dramaId, name: '灯塔', createdAt: 1, updatedAt: 1 }
+    await app.db.insert(sets).values({ ...fields, description: '补充旧布景', imageAssetId: first, topViewAssetId: second })
+    await app.db.insert(props).values({ ...fields, description: '补充旧道具' })
+    await app.db.insert(characters).values({ ...fields, color: 'blue', appearance: '补充旧外貌', avatarAssetId: first })
+    const description = '参考图一的轮廓和图二的色彩，生成新的设计。'
+    for (const [kind, field, refs] of [
+      ['scout', 'imageAssetId', [second, first]],
+      ['prop', 'imageAssetId', [second, first]],
+      ['avatar', 'avatarAssetId', [second, first]],
+      ['top_view', 'topViewAssetId', [first, second]],
+      ['multi_view', 'multiViewAssetId', [first, second]],
+      ['three_view', 'lookAsset', [first, second]],
+    ] as const) {
+      const response = await app.inject({
+        method: 'POST',
+        url: `/api/dramas/${dramaId}/image-gen/${kind === 'three_view' ? 'character-look-jobs' : 'entity-image-jobs'}`,
+        payload: {
+          ...(kind === 'three_view' ? { characterId: entityId } : { entityId }), kind,
+          description, referenceAssetIds: [second, first, second], provider: 'fake',
+        },
+      })
+      expect(response.statusCode, response.body).toBe(200)
+      const { request } = response.json().job
+      expect(request).toMatchObject({
+        mode: 'image_to_image', referenceAssetIds: refs, binding: { entityId, field },
+      })
+      expect(request.prompt).toContain(description)
+      expect(request.prompt).not.toContain('补充旧')
+    }
+    const rejected = await app.inject({
+      method: 'POST', url: `/api/dramas/${dramaId}/image-gen/entity-image-jobs`,
+      payload: { entityId, kind: 'prop', description, referenceAssetIds: [foreign] },
+    })
+    expect(rejected.statusCode, rejected.body).toBe(400)
+    const excess = await Promise.all([1, 2, 3].map(() => seedReferenceAsset(app, dramaId)))
+    const overLimit = await app.inject({
+      method: 'POST', url: `/api/dramas/${dramaId}/image-gen/entity-image-jobs`,
+      payload: { entityId, kind: 'prop', description, referenceAssetIds: [first, second, ...excess], provider: 'fake' },
+    })
+    expect(overLimit.statusCode, overLimit.body).toBe(400)
+    expect(overLimit.json().error.message).toContain('at most 4 reference images')
   })
 
   test('bound jobs publish status changes for existing viewers, including failure and completed binding', async () => {

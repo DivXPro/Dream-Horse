@@ -89,6 +89,7 @@ export type ImageGenJobRequest = {
   composedPrompt?: string
   /** 完成时服务端回填的实体图片字段(若有)。 */
   binding?: EntityImageBinding
+  entityGeneration?: { description: string; referenceAssetIds: string[] }
 }
 
 export type ImageGenJobDto = {

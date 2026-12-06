@@ -62,7 +62,7 @@ export async function createCharacterLookJob(
 ) {
   const parsed = characterLookImageCommand.safeParse(body)
   if (!parsed.success) throw new ImageGenError('INVALID_REQUEST', parsed.error.issues[0]!.message)
-  const { characterId, contentLanguage, provider, model } = parsed.data
+  const { characterId, contentLanguage, provider, model, description, referenceAssetIds = [] } = parsed.data
   const [character] = await db.select().from(characters)
     .where(and(eq(characters.dramaId, dramaId), eq(characters.id, characterId)))
   if (!character) throw new ImageGenError('INVALID_REQUEST', `character not found: ${characterId}`)
@@ -80,8 +80,8 @@ export async function createCharacterLookJob(
   const look = await readDefaultLook(db, dramaId, characterId)
   const language = composePromptLanguage(contentLanguage)
   const labels = CHARACTER_PROFILE_LABELS[language]
-  const appearance = stripCharacterPresentationLine(character.appearance)?.trim()
-  const stylingNote = look?.stylingNote?.trim()
+  const appearance = description === undefined ? stripCharacterPresentationLine(character.appearance)?.trim() : undefined
+  const stylingNote = description ?? look?.stylingNote?.trim()
   const prompt = [
     character.name,
     composition[language],
@@ -97,8 +97,11 @@ export async function createCharacterLookJob(
     mode: 'image_to_image',
     targetAssetType: 'character_styling',
     refId: characterLookJobRefId(characterId),
-    referenceAssetIds: [reference.id],
+    referenceAssetIds: [...new Set([reference.id, ...referenceAssetIds])],
     binding: { entity: 'character', entityId: characterId, field: 'lookAsset', lookAssetRole: 'three_view' },
     size: { width: 1536, height: 1024 },
-  }, { threeViewReference: 'avatar' })
+  }, {
+    threeViewReference: 'avatar',
+    ...(description !== undefined ? { entityGeneration: { description, referenceAssetIds: [...new Set(referenceAssetIds)] } } : {}),
+  })
 }

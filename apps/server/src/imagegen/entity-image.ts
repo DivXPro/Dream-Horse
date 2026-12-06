@@ -1,10 +1,10 @@
 import { and, eq } from 'drizzle-orm'
-import { entityImageJobCommand, setImageFields } from '@dreamloom/script-core'
+import { composeCharacterAvatarPrompt, entityImageJobCommand, setImageFields } from '@dreamloom/script-core'
 import type { SetImageKind } from '@dreamloom/script-core'
 import { composePromptLanguage, STORYBOARD_PROMPT_TEXT } from '@dreamloom/agent-runtime/i18n/content-prompt'
 import type { Db } from '../db/index.js'
 import { resolveGenerationArtStyle } from '../art-styles.js'
-import { assets, imageGenJobs, props, sets } from '../db/schema.js'
+import { assets, characters, imageGenJobs, props, sets } from '../db/schema.js'
 import { parseEntityImageBinding } from './binding.js'
 import { ImageGenError } from './errors.js'
 import type { ImageGenService } from './service.js'
@@ -60,10 +60,25 @@ export async function createEntityImageJob(
 ) {
   const parsed = entityImageJobCommand.safeParse(body)
   if (!parsed.success) throw new ImageGenError('INVALID_REQUEST', parsed.error.issues[0]!.message)
-  const { entityId, kind, contentLanguage, provider, model, width, height, topViewJobId } = parsed.data
+  const { entityId, kind, contentLanguage, provider, model, width, height, topViewJobId, description } = parsed.data
+  const userReferences = [...new Set(parsed.data.referenceAssetIds)]
+  const entityGeneration = description === undefined ? {} : { entityGeneration: { description, referenceAssetIds: userReferences } }
   const options = { contentLanguage, provider, model, refId: entityId, size: { width: width ?? 1024, height: height ?? 1024 } }
+  const withUserReferences = userReferences.length > 0 ? { mode: 'image_to_image', referenceAssetIds: userReferences } : {}
   const language = composePromptLanguage(contentLanguage)
   const chinese = language === 'zh-CN'
+
+  if (kind === 'avatar') {
+    const [character] = await db.select().from(characters)
+      .where(and(eq(characters.id, entityId), eq(characters.dramaId, dramaId)))
+    if (!character) throw new ImageGenError('INVALID_REQUEST', `character not found: ${entityId}`)
+    return imageGen.createJob(dramaId, {
+      ...options, ...withUserReferences,
+      prompt: composeCharacterAvatarPrompt({ ...character, appearance: description ?? character.appearance }),
+      targetAssetType: 'character_avatar',
+      binding: { entity: 'character', entityId, field: 'avatarAssetId' },
+    }, entityGeneration)
+  }
 
   if (kind === 'prop') {
     const [prop] = await db.select().from(props).where(and(eq(props.id, entityId), eq(props.dramaId, dramaId)))
@@ -74,12 +89,12 @@ export async function createEntityImageJob(
         ? '道具设定图。只展示一个完整的单个道具，纯色背景，画面为单张单视角，无多角度拼图、重复物件或人物。'
         : 'Prop concept image. Show one complete object in a single view on a solid background, with no collage, duplicate objects, or people.',
       prop.category && `${chinese ? '分类' : 'Category'}:${prop.category}`,
-      prop.description?.trim(),
+      description ?? prop.description?.trim(),
     ].filter(Boolean).join('\n')
     return imageGen.createJob(dramaId, {
-      ...options, prompt, targetAssetType: 'prop_image',
+      ...options, ...withUserReferences, prompt, targetAssetType: 'prop_image',
       binding: { entity: 'prop', entityId, field: 'imageAssetId' },
-    })
+    }, entityGeneration)
   }
 
   const [set] = await db.select().from(sets).where(and(eq(sets.id, entityId), eq(sets.dramaId, dramaId)))
@@ -110,11 +125,13 @@ export async function createEntityImageJob(
   }
 
   const artStyle = await resolveGenerationArtStyle(db, dramaId, 'image', { language: contentLanguage })
+  const combinedReferences = [...new Set([...referenceAssetIds, ...userReferences])]
   return imageGen.createJob(dramaId, {
     ...options,
-    prompt: composeSetImagePrompt(set, kind, artStyle?.name, chinese),
+    prompt: composeSetImagePrompt({ ...set, description: description ?? set.description }, kind, artStyle?.name, chinese),
     targetAssetType: 'set_image',
     binding: { entity: 'set', entityId, field: setImageFields[kind] },
-    ...(referenceAssetIds.length > 0 ? { mode: 'image_to_image', referenceAssetIds, brief: { references } } : {}),
-  }, { setImageStyle: artStyle ?? null })
+    ...(combinedReferences.length > 0 ? { mode: 'image_to_image', referenceAssetIds: combinedReferences } : {}),
+    ...(references.length > 0 ? { brief: { references } } : {}),
+  }, { setImageStyle: artStyle ?? null, ...entityGeneration })
 }

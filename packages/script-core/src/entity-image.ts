@@ -36,9 +36,17 @@ export function applySetImageReplacement(set: DramaSet, kind: SetImageKind, asse
 const id = z.string().min(1).max(100)
 const dimensions = z.number().int().min(256).max(4096)
 
+export const imageGenerationDescriptionMaxLength = 3000
+
+export const entityImageGenerationFields = {
+  description: z.string().trim().max(imageGenerationDescriptionMaxLength).optional(),
+  referenceAssetIds: z.array(id).max(32).optional(),
+}
+
 export const entityImageJobCommand = z.object({
+  ...entityImageGenerationFields,
   entityId: id,
-  kind: z.enum([...setImageKinds, 'prop']),
+  kind: z.enum([...setImageKinds, 'prop', 'avatar']),
   contentLanguage: z.enum(DRAMA_CONTENT_LANGUAGES).optional(),
   provider: z.string().optional(),
   model: z.string().optional(),

@@ -30,6 +30,17 @@ function providerDefaultModel(provider: ImageGenProviderDto): ImageGenModelDto |
   return provider.models?.find((model) => model.id === provider.defaultModel) ?? provider.models?.[0]
 }
 
+export function filterImageModels(
+  providers: readonly ImageGenProviderDto[],
+  supports: (capabilities: ImageGenProviderDto['capabilities']) => boolean,
+): ImageGenProviderDto[] {
+  return providers.flatMap((provider) => {
+    if (!provider.models) return supports(provider.capabilities) ? [provider] : []
+    const models = provider.models.filter((model) => supports(model.capabilities ?? provider.capabilities))
+    return models.length ? [{ ...provider, models }] : []
+  })
+}
+
 /**
  * Enabled models grouped under their provider. Legacy providers without a
  * catalog keep a single provider-default choice when they advertise a model.

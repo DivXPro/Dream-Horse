@@ -155,6 +155,70 @@ test('道具卡片按其配置的模型判断是否支持局部重绘', async ()
   await waitFor(() => expect(action).toBeEnabled())
 })
 
+const cardModels = {
+  defaultProvider: 'test',
+  providers: [{
+    id: 'test', defaultModel: 'multi',
+    capabilities: { modes: ['text_to_image', 'image_to_image', 'edit'], maxReferences: 4, supports: { mask: true } },
+    models: [
+      { id: 'multi', label: '多图模型' },
+      {
+        id: 'single', label: '单图模型',
+        capabilities: { modes: ['image_to_image', 'edit'], maxReferences: 1, supports: { mask: false } },
+      },
+    ],
+  }],
+}
+
+test.each([
+  ['人物', CharactersView, 'character_001', 'avatar'],
+  ['布景', SetsView, 'set_001', 'scout'],
+  ['道具', PropsView, 'prop_001', 'prop'],
+] as const)('%s卡片的高级生图提交描述、多张参考图与模型', async (_label, View, entityId, kind) => {
+  mockObjectUrls()
+  const { runtime, submit } = renderResource(View, true, 4, cardModels)
+  vi.spyOn(runtime.assetStore, 'upload').mockImplementation(async (file) => ({ assetId: (file as File).name }))
+  const card = within(screen.getByTestId(`entity-card-${entityId}`))
+  fireEvent.click(await card.findByRole('button', { name: '高级生图' }))
+  const dialog = await screen.findByRole('dialog', { name: '高级生图' })
+  const editor = within(dialog)
+  fireEvent.change(editor.getByRole('textbox', { name: '描述' }), { target: { value: ' 新画面描述 ' } })
+  await selectLocalReferences(dialog, [
+    new File(['first'], 'first.png', { type: 'image/png' }),
+    new File(['second'], 'second.png', { type: 'image/png' }),
+  ])
+  fireEvent.click(editor.getByRole('button', { name: '选择模型' }))
+  fireEvent.click(await screen.findByRole('menuitemradio', { name: '单图模型' }))
+  expect(editor.getByRole('button', { name: '生成图片' })).toBeDisabled()
+  fireEvent.click(editor.getByRole('button', { name: '选择模型' }))
+  fireEvent.click(await screen.findByRole('menuitemradio', { name: '多图模型' }))
+  fireEvent.click(editor.getByRole('button', { name: '生成图片' }))
+  await waitFor(() => expect(submit).toHaveBeenCalledExactlyOnceWith(
+    '/api/dramas/dreamloom/image-gen/entity-image-jobs',
+    expect.objectContaining({
+      entityId, kind, description: '新画面描述', provider: 'test', model: 'multi',
+      referenceAssetIds: expect.arrayContaining(['first.png', 'second.png']),
+    }),
+  ))
+})
+
+test('编辑图片按选中的模型提交，原图仍是首张参考', async () => {
+  vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null)
+  const { submit } = renderResource(PropsView, true, 4, cardModels)
+  const action = await within(screen.getByTestId('entity-card-prop_001')).findByRole('button', { name: '局部重绘' })
+  await waitFor(() => expect(action).toBeEnabled())
+  fireEvent.click(action)
+  const editor = within(await screen.findByRole('dialog', { name: '局部重绘' }))
+  fireEvent.click(editor.getByRole('button', { name: '选择模型' }))
+  fireEvent.click(await screen.findByRole('menuitemradio', { name: '单图模型' }))
+  fireEvent.change(editor.getByRole('textbox', { name: '局部重绘提示词' }), { target: { value: '调整光照' } })
+  fireEvent.click(editor.getByRole('button', { name: '应用局部重绘' }))
+  await waitFor(() => expect(submit).toHaveBeenCalledExactlyOnceWith(
+    '/api/dramas/dreamloom/image-gen/jobs',
+    expect.objectContaining({ mode: 'edit', provider: 'test', model: 'single', referenceAssetIds: ['prop'] }),
+  ))
+})
+
 test('道具重绘保留原图和蒙版，按顺序附上未移除的参考图', async () => {
   const draws: string[] = []
   const context = {

@@ -55,7 +55,10 @@ export function useImageInpaint(open: boolean) {
   return { prompt, setPrompt, brushPercent, setBrushPercent, hasMask, setHasMask, submitting, canvasRef, apply }
 }
 
-export function ImageInpaintControls({ id, editor, disabled, onApply, onCancel, className, attachments, leadingAction, preview = false }: {
+export function ImageInpaintControls({
+  id, editor, disabled, onApply, onCancel, className, attachments, leadingAction,
+  modelControl, applyDisabled, maskSupported = true, referenceLimit, preview = false,
+}: {
   id: string
   editor: ReturnType<typeof useImageInpaint>
   disabled: boolean
@@ -64,6 +67,10 @@ export function ImageInpaintControls({ id, editor, disabled, onApply, onCancel, 
   className?: string
   attachments?: React.ReactNode
   leadingAction?: React.ReactNode
+  modelControl?: React.ReactNode
+  applyDisabled?: boolean
+  maskSupported?: boolean
+  referenceLimit?: number
   preview?: boolean
 }) {
   const { t } = useTranslation()
@@ -85,7 +92,7 @@ export function ImageInpaintControls({ id, editor, disabled, onApply, onCancel, 
         disabled={disabled}
         required
         aria-label={t('production.nodes.inpaintPrompt')}
-        placeholder={t('production.nodes.inpaintPromptPlaceholder')}
+        placeholder={t(maskSupported ? 'production.nodes.inpaintPromptPlaceholder' : 'production.nodes.inpaintPrompt')}
         className={cn(
           'max-h-[4.5rem] min-h-8 resize-none overflow-y-auto px-2.5 py-1.5 text-[13px] leading-5 shadow-none md:text-[13px]',
           preview ? 'field-sizing-fixed h-13' : 'border-0 bg-transparent! focus-visible:ring-0',
@@ -94,9 +101,15 @@ export function ImageInpaintControls({ id, editor, disabled, onApply, onCancel, 
         onChange={(event) => editor.setPrompt(event.target.value)}
       />
       {attachments}
-      <div className="mt-0.5 flex h-9 items-center gap-0.5 px-0.5">
+      {referenceLimit !== undefined && (
+        <p role="alert" className="px-2 text-xs text-destructive">{t('production.nodes.referenceLimit', { count: referenceLimit })}</p>
+      )}
+      {!maskSupported && editor.hasMask && (
+        <p role="alert" className="px-2 text-xs text-destructive">{t('production.nodes.inpaintUnsupported')}</p>
+      )}
+      <div className={cn('mt-0.5 flex min-h-9 items-center gap-0.5 px-0.5', modelControl && 'flex-wrap')}>
         {leadingAction}
-        <label title={brushLabel} className="flex h-7 items-center gap-2 px-2 text-muted-foreground">
+        {maskSupported && <label title={brushLabel} className="flex h-7 items-center gap-2 px-2 text-muted-foreground">
           <span aria-hidden="true" className="flex size-5 shrink-0 items-center justify-center rounded-full border border-dashed border-border/80 bg-background/35">
             <span
               data-testid={`image-inpaint-brush-preview-${id}`}
@@ -116,30 +129,35 @@ export function ImageInpaintControls({ id, editor, disabled, onApply, onCancel, 
             className="h-7 w-16 cursor-pointer accent-foreground disabled:cursor-default disabled:opacity-50"
             onChange={(event) => editor.setBrushPercent(Number(event.target.value))}
           />
-        </label>
-        <span aria-hidden="true" className="mx-1 h-4 w-px shrink-0 bg-border/80" />
-        <IconTooltipButton
-          label={t('production.nodes.inpaintUndo')}
-          disabled={!editor.hasMask || disabled}
-          className="rounded-full"
-          onClick={() => editor.canvasRef.current?.undo()}
-        >
-          <ArrowCounterClockwise />
-        </IconTooltipButton>
-        <IconTooltipButton
-          label={t('production.nodes.inpaintClear')}
-          disabled={!editor.hasMask || disabled}
-          className="rounded-full"
-          onClick={() => editor.canvasRef.current?.clear()}
-        >
-          <Trash />
-        </IconTooltipButton>
+        </label>}
+        {(maskSupported || editor.hasMask) && (
+          <>
+            <span aria-hidden="true" className="mx-1 h-4 w-px shrink-0 bg-border/80" />
+            <IconTooltipButton
+              label={t('production.nodes.inpaintUndo')}
+              disabled={!editor.hasMask || disabled}
+              className="rounded-full"
+              onClick={() => editor.canvasRef.current?.undo()}
+            >
+              <ArrowCounterClockwise />
+            </IconTooltipButton>
+            <IconTooltipButton
+              label={t('production.nodes.inpaintClear')}
+              disabled={!editor.hasMask || disabled}
+              className="rounded-full"
+              onClick={() => editor.canvasRef.current?.clear()}
+            >
+              <Trash />
+            </IconTooltipButton>
+          </>
+        )}
         {preview ? (
-          <div className="ml-auto flex items-center gap-1">
+          <div className="ml-auto flex min-w-0 items-center gap-1">
             <Button type="button" variant="ghost" size="sm" className="hidden sm:inline-flex" disabled={disabled} onClick={onCancel}>
               {t('common.cancel')}
             </Button>
-            <Button type="button" variant="accent" size="sm" disabled={disabled || !editor.prompt.trim()} onClick={() => void editor.apply(onApply)}>
+            {modelControl}
+            <Button type="button" variant="accent" size="sm" className="shrink-0" disabled={disabled || applyDisabled || !editor.prompt.trim()} onClick={() => void editor.apply(onApply)}>
               {t('production.nodes.generateImage')}
             </Button>
           </div>
@@ -148,13 +166,14 @@ export function ImageInpaintControls({ id, editor, disabled, onApply, onCancel, 
             <IconTooltipButton label={t('production.nodes.inpaintCancel')} className="rounded-full" onClick={onCancel}>
               <X />
             </IconTooltipButton>
+            {modelControl && <div className="ml-auto min-w-0">{modelControl}</div>}
             <GenerateNodeButton
               label={applyLabel}
               title={applyLabel}
               busy={editor.submitting}
-              disabled={disabled || !editor.prompt.trim()}
+              disabled={disabled || applyDisabled || !editor.prompt.trim()}
               glass={false}
-              onClick={() => { if (!disabled) void editor.apply(onApply) }}
+              onClick={() => { if (!disabled && !applyDisabled) void editor.apply(onApply) }}
             />
           </>
         )}

@@ -97,6 +97,7 @@ type PersistedRequest = Omit<ImageGenRequest, 'references' | 'mask' | 'reference
   /** 完成时由服务端回填的实体图片字段(见 binding.ts);分镜图等无绑定。 */
   binding?: EntityImageBinding
   threeViewReference?: 'avatar'
+  entityGeneration?: { description: string; referenceAssetIds: string[] }
 }
 
 /**
@@ -338,8 +339,12 @@ export class ImageGenService implements GenJobAdvancer {
   }
 
   async createJob(dramaId: string, body: unknown, {
-    setImageStyle, threeViewReference,
-  }: { setImageStyle?: ResolvedArtStyle | null; threeViewReference?: PersistedRequest['threeViewReference'] } = {}): Promise<JobDto> {
+    setImageStyle, threeViewReference, entityGeneration,
+  }: {
+    setImageStyle?: ResolvedArtStyle | null
+    threeViewReference?: PersistedRequest['threeViewReference']
+    entityGeneration?: PersistedRequest['entityGeneration']
+  } = {}): Promise<JobDto> {
     const b = body as Record<string, unknown>
     if (typeof b !== 'object' || b === null) throw new ImageGenError('INVALID_REQUEST', 'job body must be an object')
     if (typeof b['prompt'] !== 'string' || b['prompt'].length < 1 || b['prompt'].length > 4000) {
@@ -399,6 +404,7 @@ export class ImageGenService implements GenJobAdvancer {
     // Avatar and card flows share one server-side prompt source: appearance only.
     if (
       targetAssetType === 'character_avatar' &&
+      !entityGeneration &&
       mode !== 'edit' &&
       binding?.entity === 'character' &&
       binding.field === 'avatarAssetId'
@@ -421,8 +427,13 @@ export class ImageGenService implements GenJobAdvancer {
     const references: { mimeType: string; data: Buffer }[] = []
     const keptReferenceIndexes: number[] = []
     let missingReferenceCount = 0
+    const cardGeneration = mode === 'image_to_image' &&
+      (binding?.entity === 'character' || binding?.entity === 'set' || binding?.entity === 'prop')
     for (const [index, assetId] of referenceAssetIds.entries()) {
       const row = (await this.deps.db.select().from(assets).where(and(eq(assets.id, assetId), eq(assets.dramaId, dramaId))))[0]
+      if (cardGeneration && row && !row.mimeType.startsWith('image/')) {
+        throw new ImageGenError('INVALID_REQUEST', `reference asset is not an image: ${assetId}`)
+      }
       const data = row ? await this.deps.storage.get(assetId) : null
       if (!row || data === null) {
         if (referenceMissingPolicy !== 'skip') {
@@ -533,6 +544,7 @@ export class ImageGenService implements GenJobAdvancer {
       ...(composedPrompt !== undefined ? { composedPrompt } : {}),
       ...(binding ? { binding } : {}),
       ...(threeViewReference ? { threeViewReference } : {}),
+      ...(entityGeneration ? { entityGeneration } : {}),
     }
 
     const enqueue = async () => {

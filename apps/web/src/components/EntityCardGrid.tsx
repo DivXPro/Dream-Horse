@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import type { ReplaceEntityImageCommand } from '@dreamloom/script-core'
 import type { Icon as LucideIcon } from '@phosphor-icons/react'
-import { UploadSimple as ImageUp, CircleNotch as Loader2, ArrowsClockwise as RefreshCw, DotsThree, ImageSquare, TShirt as Shirt, Sparkle as Sparkles, Trash as Trash2, UserCircleDashed } from '@phosphor-icons/react'
+import { UploadSimple as ImageUp, CircleNotch as Loader2, ArrowsClockwise as RefreshCw, DotsThree, ImageSquare, SlidersHorizontal, TShirt as Shirt, Sparkle as Sparkles, Trash as Trash2, UserCircleDashed } from '@phosphor-icons/react'
 import { cn } from '@/lib/utils'
 import {
   AlertDialog,
@@ -25,12 +25,13 @@ import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { ImageOverlayButton } from '@/components/ui/icon-tooltip'
 import { ImageArea } from './ImageArea.js'
 import type { ImagePreviewEdit, ImagePreviewItem } from './ImageArea.js'
+import { EntityImageAdvancedDialog, type AdvancedImageSlot } from './EntityImageAdvancedDialog.js'
 import { EntityImageHistory, hasImageHistory, type EntityCardImageHistory } from './EntityImageHistory.js'
 import { EntityMultiViewImage } from './EntityMultiViewImage.js'
 import { useEntityImageInpaint, type EntityCardInpaintConfig } from './EntityImageInpaint.js'
 import { ImageGenerationOverlay } from './ImageGenerationOverlay.js'
 import type { RefImageState } from '../imagegen/useImageGenJobs.js'
-import { isThreeViewImageBinding, type EntityImageBinding } from '../imagegen/api.js'
+import { isThreeViewImageBinding, type EntityImageBinding, type ImageGenJobDto } from '../imagegen/api.js'
 import { useTranslation } from '../i18n/index.js'
 
 export type { EntityCardImageHistory } from './EntityImageHistory.js'
@@ -307,7 +308,11 @@ function GenButton({
 }
 
 /** 生图失败用模态 Alert 提示;关闭只忽略当前任务,新失败仍会再次弹出。 */
-function GenError({ gen, testId }: { gen: EntityCardGen; testId: string }) {
+function GenError({ gen, testId, retryAdvanced }: {
+  gen: EntityCardGen
+  testId: string
+  retryAdvanced(job: ImageGenJobDto): boolean
+}) {
   const { t } = useTranslation()
   const [dismissedJobId, setDismissedJobId] = useState<string | null>(null)
   const failedJob = gen.state.failedJob
@@ -335,7 +340,7 @@ function GenError({ gen, testId }: { gen: EntityCardGen; testId: string }) {
             onClick={() => {
               const retry = gen.onRetry ?? gen.onGenerate
               dismiss()
-              retry()
+              if (!failedJob || !retryAdvanced(failedJob)) retry()
             }}
           >
             {t('common.retry')}
@@ -385,8 +390,32 @@ export function EntityCard({
     : uploadRunning ? t('entity.cardGrid.uploading') : undefined
   const genBusyTitle = uploadRunning ? t('entity.cardGrid.uploadRunningGenBlocked') : busyTitle
   const imageActionState = { disabled: busy, title: busyTitle, tooltip: busyTitle }
-  const { renderButton: renderInpaint, resolvePreviewEdit, resolvePreviewReferences, dialog: inpaintDialog } =
-    useEntityImageInpaint(item.id, inpaint, busyTitle)
+  const imageEdit = useEntityImageInpaint(item.id, inpaint, busyTitle)
+  const { renderButton: renderInpaint, dialog: inpaintDialog } = imageEdit
+  const advancedButton = useRef<HTMLButtonElement>(null)
+  const [advanced, setAdvanced] = useState<{ slot: AdvancedImageSlot; retryJob?: ImageGenJobDto }>()
+  const retryAdvanced = (job: ImageGenJobDto) => {
+    const binding = job.request?.binding
+    if (!inpaint || !job.request?.entityGeneration || !binding) return false
+    const slot = binding.entity === 'set'
+      ? binding.field === 'multiViewAssetId' ? 'multi' : binding.field === 'topViewAssetId' ? 'top' : 'main'
+      : isThreeViewImageBinding(binding) ? 'three_view' : 'main'
+    setAdvanced({ slot, retryJob: job })
+    return true
+  }
+  const advancedAction = inpaint && item.gen && (
+    <Button
+      ref={advancedButton}
+      variant="outline"
+      size="xs"
+      disabled={busy}
+      title={busyTitle}
+      onClick={() => setAdvanced({ slot: lookActive ? 'three_view' : 'main' })}
+    >
+      <SlidersHorizontal data-icon="inline-start" />
+      {t('entity.cardGrid.advancedImage')}
+    </Button>
+  )
 
   const runUpload = async (which: 'main' | 'look' | 'topView' | 'multiView', file: File) => {
     if (busy) return
@@ -418,8 +447,12 @@ export function EntityCard({
       ? [updatedMedia ? t(updatedMedia) : undefined, t('generationQueue.status.succeeded')].filter(Boolean).join(' · ')
       : undefined
   const previewEdit: ImagePreviewEdit | undefined = inpaint && {
-    resolve: resolvePreviewEdit,
-    references: resolvePreviewReferences,
+    resolve: imageEdit.resolvePreviewEdit,
+    references: imageEdit.resolvePreviewReferences,
+    modelSelection: imageEdit.modelSelection,
+    modelControl: imageEdit.renderModel,
+    modelAvailable: imageEdit.modelAvailable,
+    maskSupported: imageEdit.maskSupported,
     busy,
     status: mediaStatus,
   }
@@ -750,7 +783,9 @@ export function EntityCard({
               >
                 {statusSlot ? `${t(statusSlot)} · ` : ''}{externalFailure.error?.message ?? t('entity.cardGrid.genFailedTitle')}
               </p>
-              <Button size="xs" variant="ghost" onClick={failedGen.onRetry ?? failedGen.onGenerate}>
+              <Button size="xs" variant="ghost" onClick={() => {
+                if (!retryAdvanced(externalFailure)) (failedGen.onRetry ?? failedGen.onGenerate)()
+              }}>
                 {t('common.retry')}
               </Button>
             </div>
@@ -814,6 +849,7 @@ export function EntityCard({
                 testId={`gen-look-${item.id}`}
                 busyTitle={genBusyTitle}
               />
+              {advancedAction}
               <DropdownMenu>
                 <DropdownMenuTrigger
                   render={<Button variant="outline" size="xs" className="w-6 px-0" aria-label={t('entity.listTable.actions')} />}
@@ -873,13 +909,16 @@ export function EntityCard({
                 </Button>
               </div>
               {!item.hideGen && (
-                <GenButton
-                  gen={item.gen}
-                  label={t('entity.cardGrid.generateImage')}
-                  className="w-full"
-                  testId={`gen-image-${item.id}`}
-                  busyTitle={genBusyTitle}
-                />
+                <div className="flex gap-2">
+                  <GenButton
+                    gen={item.gen}
+                    label={t('entity.cardGrid.generateImage')}
+                    className="min-w-0 flex-1"
+                    testId={`gen-image-${item.id}`}
+                    busyTitle={genBusyTitle}
+                  />
+                  {advancedAction}
+                </div>
               )}
             </div>
           )}
@@ -941,8 +980,21 @@ export function EntityCard({
       </Card>
       {/* 生图失败弹窗跟随当前 tab 的生成链(形象/定妆照/堪景图)。 */}
       {inpaintDialog}
+      {advanced && inpaint && (
+        <EntityImageAdvancedDialog
+          entityId={item.id}
+          name={item.name}
+          config={inpaint}
+          initialSlot={advanced.slot}
+          trigger={advancedButton.current}
+          {...(advanced.retryJob ? { retryJob: advanced.retryJob } : {})}
+          busy={busy}
+          resolveEditor={imageEdit.resolveEditor}
+          onClose={() => setAdvanced(undefined)}
+        />
+      )}
       {activeGen !== undefined && !activeGen.state.externalFailure && (
-        <GenError gen={activeGen} testId={`entity-card-gen-error-${item.id}`} />
+        <GenError gen={activeGen} testId={`entity-card-gen-error-${item.id}`} retryAdvanced={retryAdvanced} />
       )}
       <AlertDialog open={threeViewConfirm} onOpenChange={setThreeViewConfirm}>
         <AlertDialogContent>

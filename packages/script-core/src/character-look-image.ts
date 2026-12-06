@@ -1,9 +1,11 @@
 import { z } from 'zod'
 import { DRAMA_CONTENT_LANGUAGES } from './language.js'
+import { entityImageGenerationFields } from './entity-image.js'
 
 export const characterLookImageKinds = ['styling', 'three_view'] as const
 
 export const characterLookImageCommand = z.object({
+  ...entityImageGenerationFields,
   characterId: z.string().min(1).max(100),
   kind: z.enum(characterLookImageKinds),
   contentLanguage: z.enum(DRAMA_CONTENT_LANGUAGES).optional(),

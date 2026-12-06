@@ -34,6 +34,7 @@ export function ImageModelControl({
   collisionBoundary,
   testId,
   className,
+  showModelName = false,
 }: {
   providers: readonly ImageGenProviderDto[]
   defaultProvider: string | null
@@ -43,6 +44,7 @@ export function ImageModelControl({
   collisionBoundary?: HTMLElement | null
   testId?: string
   className?: string
+  showModelName?: boolean
 }) {
   const { t } = useTranslation()
   const warningId = useId()
@@ -79,7 +81,8 @@ export function ImageModelControl({
           }
         >
           <ProviderLogo id={resolved.provider?.id ?? selection?.provider} />
-          <CaretDown aria-hidden="true" className="size-3 opacity-60" />
+          {showModelName && <span className="truncate">{resolved.model?.label ?? resolved.modelId}</span>}
+          <CaretDown aria-hidden="true" className="size-3 shrink-0 opacity-60" />
         </DropdownMenuTrigger>
         <DropdownMenuContent
           align="start"

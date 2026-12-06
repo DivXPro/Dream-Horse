@@ -140,7 +140,7 @@ export {
   characterLookJobRefId,
 } from './character-look-image.js'
 export type { CharacterLookImageCommand } from './character-look-image.js'
-export { entityImageJobCommand, replaceEntityImageCommand, setImageFields, setImageKinds, setImageSourceChanges } from './entity-image.js'
+export { entityImageJobCommand, imageGenerationDescriptionMaxLength, replaceEntityImageCommand, setImageFields, setImageKinds, setImageSourceChanges } from './entity-image.js'
 export type { EntityImageJobCommand, ReplaceEntityImageCommand, SetImageKind } from './entity-image.js'
 export { COMPACTION_UPDATE_BYTES, COMPACTION_UPDATE_COUNT, shouldCompact } from './storage/compactor.js'
 export { DramaNotFoundError, DramaSnapshotInvalidError } from './errors.js'

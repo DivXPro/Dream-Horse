@@ -1,5 +1,6 @@
 import { useEffect, useEffectEvent, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { Dialog as DialogPrimitive } from '@base-ui/react/dialog'
+import type { ImageModelSelection } from '@dreamloom/script-core'
 import { BookmarkSimple, CaretLeft as ChevronLeft, CaretRight as ChevronRight, DownloadSimple as Download, PencilSimple, X } from '@phosphor-icons/react'
 import {
   AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription,
@@ -18,13 +19,19 @@ import { ImageInpaintControls, useImageInpaint, type ImageInpaintSubmission } fr
 import { PreviewButton, PreviewIconButton, PreviewIconLink, usePreviewTooltipSide } from './PreviewControls.js'
 
 export type ImagePreviewItem = { url: string; alt: string; role?: MediaRole }
-type SubmitPreviewEdit = (input: ImageInpaintSubmission & { width: number; height: number; referenceAssetIds?: string[] }) => Promise<void>
+type SubmitPreviewEdit = (input: ImageInpaintSubmission & {
+  width: number; height: number; referenceAssetIds?: string[]; model?: ImageModelSelection
+}) => Promise<void>
 export type ImagePreviewEdit = {
   activeRole?: MediaRole
   busy: boolean
   status?: string | undefined
   resolve(image: ImagePreviewItem): SubmitPreviewEdit | undefined
   references?(image: ImagePreviewItem): { target: ImageReferenceTarget; maxReferences: number } | undefined
+  modelSelection?: ImageModelSelection | undefined
+  modelControl?(disabled: boolean): ReactNode
+  maskSupported?: boolean
+  modelAvailable?: boolean
 }
 
 /**
@@ -214,8 +221,11 @@ export function ImagePreview({
     const width = image?.naturalWidth || 0
     const height = image?.naturalHeight || 0
     const referenceAssetIds = references.hasReferences ? await references.prepare() : undefined
+    const model = previewEdit?.modelSelection
+    await editTarget.submit({
+      ...input, width, height, ...(referenceAssetIds ? { referenceAssetIds } : {}), ...(model ? { model } : {}),
+    })
     changeMode(null)
-    await editTarget.submit({ ...input, width, height, ...(referenceAssetIds ? { referenceAssetIds } : {}) })
   }
 
   useLayoutEffect(() => {
@@ -379,7 +389,7 @@ export function ImagePreview({
                     ref={editor.canvasRef}
                     imageUrl={currentPreview.url}
                     brushPercent={editor.brushPercent}
-                    disabled={editor.submitting || previewBusy || closing}
+                    disabled={editor.submitting || previewBusy || closing || previewEdit?.maskSupported === false}
                     onMaskChange={editor.setHasMask}
                     className="rounded-md"
                   />
@@ -477,6 +487,10 @@ export function ImagePreview({
               onCancel={() => requestExit('preview')}
               leadingAction={references.action}
               attachments={references.attachments}
+              modelControl={previewEdit?.modelControl?.(editor.submitting || previewBusy || closing)}
+              applyDisabled={previewEdit?.modelAvailable === false || references.overLimit || (editor.hasMask && previewEdit?.maskSupported === false)}
+              {...(references.overLimit ? { referenceLimit: (editReferences?.maxReferences ?? 1) - 1 } : {})}
+              maskSupported={previewEdit?.maskSupported ?? true}
               className={cn(
                 'dark absolute inset-x-4 bottom-4 z-20 mx-auto mt-0 max-w-xl motion-safe:animate-in motion-safe:slide-in-from-bottom-1.5 motion-safe:fade-in motion-safe:duration-180 sm:bottom-8 sm:-translate-x-[1.875rem]',
                 hasGallery && 'bottom-20',
