@@ -106,6 +106,126 @@ describe('Agent IPC for the active Camera Studio scene', () => {
     expect(webContents.send).not.toHaveBeenCalled()
   })
 
+  it('edits and saves two scenes independently after switching the visible editor', async () => {
+    const firstLifetime = new AbortController()
+    const secondLifetime = new AbortController()
+    const firstTurn = bindCameraAgentSession(win, scope, firstLifetime.signal)
+    const secondAddress = { ...address, projectId: 'stage:stage_2' }
+    const operation = { type: 'placePrimitive', kind: 'box', position: { x: 0, y: 0, z: 0 } } as const
+    const visibleInspection = firstTurn({ type: 'inspect' })
+    const [, firstRequest] = webContents.send.mock.lastCall!
+    ipcMain.emit(cameraChannels.agentResult, sender, firstRequest.id, {
+      ok: true, result: { type: 'inspect', sceneId: 'stage_1', name: 'Studio', revision: 4, activeCameraId: null, cameras: [] },
+    })
+    await visibleInspection
+
+    let finishFirstSave!: (response: Response) => void
+    const firstSaved = new Promise<Response>((resolve) => { finishFirstSave = resolve })
+    vi.mocked(fetch).mockImplementation(async (url, init) => {
+      if (init?.method === 'PATCH') {
+        return String(url).endsWith('/stage_1') ? firstSaved : new Response(null, { headers: { ETag: '"8"' } })
+      }
+      return Response.json({
+        scene: { id: 'stage_2', dramaId: scope.dramaId, name: 'Second studio', state: null, revision: 7 },
+      })
+    })
+    await invoke(cameraChannels.prepareSceneClose, { projectId: address.projectId })
+    await invoke(cameraChannels.sceneClosed, { projectId: address.projectId })
+    await invoke(cameraChannels.loadScene, secondAddress)
+    await invoke(cameraChannels.editorMounted, { projectId: secondAddress.projectId, revision: 2 })
+    const secondTurn = bindCameraAgentSession(win, { ...scope, sessionId: 'session_2' }, secondLifetime.signal)
+    await expect(firstTurn({ type: 'editStage', sceneId: 'stage_2', expectedRevision: 4, operation }))
+      .rejects.toMatchObject({ code: 'SCENE_MISMATCH' })
+
+    const firstEdit = firstTurn({ type: 'editStage', sceneId: 'stage_1', expectedRevision: 4, operation })
+    await Promise.race([firstEdit, vi.waitFor(() => expect(makeBackground).toHaveBeenCalledOnce())])
+    await expect(invokeBackground(cameraChannels.loadBackgroundScene)).resolves.toMatchObject(address)
+    await invokeBackground(cameraChannels.editorMounted, { projectId: address.projectId, revision: 1 })
+    await vi.waitFor(() => expect(backgroundContents.send).toHaveBeenCalledOnce())
+    const [, firstEditRequest] = backgroundContents.send.mock.lastCall!
+    expect(firstEditRequest).toMatchObject({
+      sceneId: 'stage_1', turnId: firstRequest.turnId, command: { expectedRevision: 1 },
+    })
+    const secondEdit = secondTurn({ type: 'editStage', sceneId: 'stage_2', expectedRevision: 2, operation })
+    const [, secondEditRequest] = webContents.send.mock.lastCall!
+    expect(secondEditRequest).toMatchObject({ sceneId: 'stage_2', command: { expectedRevision: 2 } })
+    expect(secondEditRequest.turnId).not.toBe(firstRequest.turnId)
+    const firstSnapshot = { sheetsById: { first: true }, definitionVersion: '1', revisionHistory: [] }
+    const secondSnapshot = { sheetsById: { second: true }, definitionVersion: '1', revisionHistory: [] }
+    await expect(invokeBackground(cameraChannels.saveScene, { projectId: secondAddress.projectId, state: firstSnapshot }))
+      .rejects.toThrow('Camera Studio scene is not open')
+    await expect(invoke(cameraChannels.saveScene, { projectId: address.projectId, state: secondSnapshot }))
+      .rejects.toThrow('Camera Studio scene is not open')
+    const firstSave = invokeBackground(cameraChannels.saveScene, { projectId: address.projectId, state: firstSnapshot })
+    try {
+      await invoke(cameraChannels.saveScene, { projectId: secondAddress.projectId, state: secondSnapshot })
+      const [firstPatch, secondPatch] = vi.mocked(fetch).mock.calls.filter(([, init]) => init?.method === 'PATCH')
+      expect(String(firstPatch?.[0])).toBe(`${origin}/api/dramas/drama_1/scenes3d/stage_1`)
+      expect(new Headers(firstPatch?.[1]?.headers).get('if-match')).toBe('"1"')
+      expect(String(secondPatch?.[0])).toBe(`${origin}/api/dramas/drama_1/scenes3d/stage_2`)
+      expect(new Headers(secondPatch?.[1]?.headers).get('if-match')).toBe('"7"')
+    } finally {
+      finishFirstSave(new Response(null, { headers: { ETag: '"2"' } }))
+    }
+    await firstSave
+    ipcMain.emit(cameraChannels.agentResult, sender, secondEditRequest.id, {
+      ok: true, result: { type: 'editStage', sceneId: 'stage_2', revision: 3, operation: { ...operation, objectId: 'model:second' } },
+    })
+    ipcMain.emit(cameraChannels.agentResult, backgroundSender, firstEditRequest.id, {
+      ok: true, result: { type: 'editStage', sceneId: 'stage_1', revision: 2, operation: { ...operation, objectId: 'model:first' } },
+    })
+    await expect(secondEdit).resolves.toMatchObject({ sceneId: 'stage_2', revision: 3 })
+    await expect(firstEdit).resolves.toMatchObject({ sceneId: 'stage_1', revision: 5 })
+
+    const firstNext = firstTurn({ type: 'inspect' })
+    const stopped = expect(firstNext).rejects.toMatchObject({ code: 'ABORTED' })
+    const secondNext = secondTurn({ type: 'inspect' })
+    const [, secondNextRequest] = webContents.send.mock.lastCall!
+    firstLifetime.abort()
+    await stopped
+    ipcMain.emit(cameraChannels.agentResult, sender, secondNextRequest.id, {
+      ok: true, result: { type: 'inspect', sceneId: 'stage_2', name: 'Second studio', revision: 3, activeCameraId: null, cameras: [] },
+    })
+    await expect(secondNext).resolves.toMatchObject({ sceneId: 'stage_2' })
+    await vi.waitFor(() => expect(backgroundContents.send).toHaveBeenLastCalledWith(
+      cameraChannels.command, expect.any(Number), { type: 'dispose' },
+    ))
+    const [, disposeRequest] = backgroundContents.send.mock.lastCall!
+    ipcMain.emit(cameraChannels.commandResult, backgroundSender, disposeRequest)
+    await vi.waitFor(() => expect(backgroundWindow.destroy).toHaveBeenCalledOnce())
+    secondLifetime.abort()
+  })
+
+  it('keeps the original scene before the first tool and hands off a starting background editor on return', async () => {
+    const lifetime = new AbortController()
+    const execute = bindCameraAgentSession(win, scope, lifetime.signal)
+    const secondAddress = { ...address, projectId: 'stage:stage_2' }
+    vi.mocked(fetch).mockImplementation(async (url) => Response.json({
+      scene: { id: String(url).split('/').at(-1), dramaId: scope.dramaId, name: 'Studio', state: null, revision: 1 },
+    }))
+    await invoke(cameraChannels.sceneClosed, { projectId: address.projectId })
+    await invoke(cameraChannels.loadScene, secondAddress)
+    await invoke(cameraChannels.editorMounted, { projectId: secondAddress.projectId, revision: 1 })
+
+    const inspection = execute({ type: 'inspect' })
+    void inspection.catch(() => {})
+    expect(makeBackground).toHaveBeenCalledOnce()
+    await expect(invokeBackground(cameraChannels.loadBackgroundScene)).resolves.toMatchObject(address)
+    await invoke(cameraChannels.sceneClosed, { projectId: secondAddress.projectId })
+    await invoke(cameraChannels.loadScene, address)
+    expect(backgroundWindow.destroy).toHaveBeenCalledOnce()
+    expect(webContents.send).not.toHaveBeenCalled()
+    await invoke(cameraChannels.editorMounted, { projectId: address.projectId, revision: 1 })
+    await vi.waitFor(() => expect(webContents.send).toHaveBeenCalledOnce())
+    const [, request] = webContents.send.mock.lastCall!
+    expect(request).toMatchObject({ sceneId: 'stage_1' })
+    ipcMain.emit(cameraChannels.agentResult, sender, request.id, {
+      ok: true, result: { type: 'inspect', sceneId: 'stage_1', name: 'Studio', revision: 1, activeCameraId: null, cameras: [] },
+    })
+    await expect(inspection).resolves.toMatchObject({ sceneId: 'stage_1' })
+    lifetime.abort()
+  })
+
   it('drains the visible editor and transfers the same turn, camera, and revision to the background', async () => {
     const lifetime = new AbortController()
     const execute = bindCameraAgentSession(win, scope, lifetime.signal)

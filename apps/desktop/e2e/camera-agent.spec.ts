@@ -486,6 +486,109 @@ test('Agent keeps editing and sees the walk after the visible 3D scene closes', 
   }
 })
 
+test('two chats edit separate 3D scenes after switching the editor', async ({}, testInfo) => {
+  test.skip(testInfo.project.name !== 'desktop', 'The embedded Agent keeps running when the chat stream disconnects')
+  const workDir = await mkdtemp(join(tmpdir(), 'dreamloom-parallel-scenes-e2e-'))
+  const firstMarker = 'First scene marker'
+  const secondMarker = 'Second scene marker'
+  const inspected = new Set<string>()
+  const placed = new Set<string>()
+  let finishFirst!: () => void
+  let finishSecond!: () => void
+  const firstGate = new Promise<void>((resolve) => { finishFirst = resolve })
+  const secondGate = new Promise<void>((resolve) => { finishSecond = resolve })
+  let app: ElectronApplication | undefined
+  const model = await startModelServer(async (last, messages) => {
+    const message = messages.find(({ role }) => role === 'user')
+    const first = JSON.stringify(message?.content).includes(firstMarker)
+    const name = first ? firstMarker : secondMarker
+    if (!last) return toolCall('inspect', 'inspect_camera_studio', {})
+    const result = parseCameraAgentResult(JSON.parse(last.content))
+    if (result.type === 'inspect') {
+      inspected.add(result.sceneId)
+      await (first ? firstGate : secondGate)
+      return toolCall('place', 'edit_camera_studio_stage', {
+        sceneId: result.sceneId, expectedRevision: result.revision,
+        operation: { type: 'placePrimitive', kind: 'box', name, position: { x: 0, y: 0, z: 0 } },
+      })
+    }
+    if (result.type !== 'editStage') throw new Error(`Unexpected tool reply ${result.type}`)
+    placed.add(result.sceneId)
+    return { content: `${name} saved.` }
+  })
+
+  try {
+    app = await launchCameraApp(workDir, model.baseUrl)
+    const page = await app.firstWindow()
+    await page.waitForURL(/^http:\/\/127\.0\.0\.1:\d+\//)
+    const { dramaId, firstScene, secondScene } = await page.evaluate(async () => {
+      async function create(url: string, name: string) {
+        const response = await fetch(url, {
+          method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ name }),
+        })
+        if (!response.ok) throw new Error(await response.text())
+        return response.json()
+      }
+      const drama = await create('/api/dramas', 'Parallel scenes drama')
+      const base = `/api/dramas/${drama.id}/scenes3d`
+      const first = await create(base, 'First scene')
+      const second = await create(base, 'Second scene')
+      localStorage.setItem('dreamloom-language', 'en')
+      return { dramaId: drama.id as string, firstScene: first.scene.id as string, secondScene: second.scene.id as string }
+    })
+    await page.reload()
+    const stage = page.getByTestId('stage-editor')
+    const panel = page.getByTestId('pi-panel')
+    const openScene = async (sceneId: string) => {
+      await page.evaluate((id) => { location.hash = `#/stage/${id}` }, sceneId)
+      await expect(stage.getByRole('button', { name: 'Add camera', exact: true })).toBeEnabled({ timeout: 25_000 })
+      if (!await panel.isVisible()) await page.getByRole('button', { name: 'DreamHorse', exact: true }).click()
+      await expect(panel).toBeVisible()
+    }
+    const send = async (text: string) => {
+      await panel.getByRole('textbox').fill(text)
+      await panel.getByRole('button', { name: 'Send', exact: true }).click()
+    }
+    const savedScene = (sceneId: string) => page.evaluate(async ({ dramaId, sceneId }) => {
+      const response = await fetch(`/api/dramas/${dramaId}/scenes3d/${sceneId}`)
+      if (!response.ok) throw new Error(await response.text())
+      return JSON.stringify((await response.json()).scene.state)
+    }, { dramaId, sceneId })
+
+    await openScene(firstScene)
+    await send(`Place ${firstMarker}.`)
+    await expect.poll(() => inspected.has(firstScene)).toBe(true)
+    await stage.getByRole('button', { name: 'Close scene', exact: true }).click()
+    await expect(stage).toHaveCount(0)
+    await openScene(secondScene)
+    await panel.getByRole('button', { name: 'New chat', exact: true }).click()
+    await send(`Place ${secondMarker}.`)
+    await expect.poll(() => inspected.has(secondScene)).toBe(true)
+
+    finishFirst()
+    await expect.poll(() => placed.has(firstScene)).toBe(true)
+    expect(placed.has(secondScene)).toBe(false)
+    finishSecond()
+    await expect(panel.getByText(`${secondMarker} saved.`)).toBeVisible()
+    const firstState = await savedScene(firstScene)
+    const secondState = await savedScene(secondScene)
+    expect(firstState).toContain(firstMarker)
+    expect(firstState).not.toContain(secondMarker)
+    expect(secondState).toContain(secondMarker)
+    expect(secondState).not.toContain(firstMarker)
+    expect(model.failures).toEqual([])
+  } catch (error) {
+    if (model.failures.length) console.error('Scripted model errors', model.failures)
+    throw error
+  } finally {
+    finishFirst()
+    finishSecond()
+    await app?.close()
+    await model.close()
+    await rm(workDir, { recursive: true, force: true })
+  }
+})
+
 test('Agent names library models and primitives at placement in the scene object list', async () => {
   const workDir = await mkdtemp(join(tmpdir(), 'dreamloom-stage-names-e2e-'))
   const actorName = '门口守卫'
