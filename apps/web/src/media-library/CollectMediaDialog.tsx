@@ -16,7 +16,14 @@ export type MediaCollection = {
   set?: { title: string; members: MediaMember[] }
 }
 
-export function CollectMediaDialog({ collection, onClose }: { collection: MediaCollection; onClose(): void }) {
+type Props = {
+  onClose(reason: 'saved' | 'dismissed'): void
+} & (
+  { collection: MediaCollection; mediaExport?: never }
+  | { collection?: never; mediaExport: { save(directoryIds: string[]): Promise<void> } }
+)
+
+export function CollectMediaDialog({ collection, mediaExport, onClose }: Props) {
   const { t } = useTranslation()
   const id = useId()
   const searchRef = useRef<HTMLInputElement>(null)
@@ -40,9 +47,9 @@ export function CollectMediaDialog({ collection, onClose }: { collection: MediaC
     return () => controller.abort()
   }, [attempt])
 
-  const selected = scope === 'set' && collection.set
+  const selected = collection && (scope === 'set' && collection.set
     ? collection.set
-    : { title: collection.current.title, members: [collection.current] }
+    : { title: collection.current.title, members: [collection.current] })
   const visibleDirectories = directories?.filter((directory) =>
     directoryName(directory, t).toLocaleLowerCase().includes(query.trim().toLocaleLowerCase()))
 
@@ -67,13 +74,17 @@ export function CollectMediaDialog({ collection, onClose }: { collection: MediaC
         setCreatingDirectory(false)
         return
       }
-      await collectMedia(collection.dramaId, {
-        title: selected.title.trim().slice(0, 160),
-        members: selected.members.map(({ assetId, role }) => ({ assetId, ...(role ? { role } : {}) })),
-        ...(directoryIds.length ? { directoryIds } : {}),
-      })
+      if (mediaExport) {
+        await mediaExport.save(directoryIds)
+      } else if (collection && selected) {
+        await collectMedia(collection.dramaId, {
+          title: selected.title.trim().slice(0, 160),
+          members: selected.members.map(({ assetId, role }) => ({ assetId, ...(role ? { role } : {}) })),
+          ...(directoryIds.length ? { directoryIds } : {}),
+        })
+      }
       toast.success(t('media.library.collected'))
-      onClose()
+      onClose('saved')
     } catch (cause) {
       setError(cause)
     } finally {
@@ -82,18 +93,19 @@ export function CollectMediaDialog({ collection, onClose }: { collection: MediaC
   }
 
   return (
-    <Dialog open onOpenChange={(open) => { if (!open && !saving) onClose() }}>
+    <Dialog open onOpenChange={(open) => { if (!open && !saving) onClose('dismissed') }}>
       <DialogContent className="z-[60] max-h-[calc(100dvh-2rem)] w-[calc(100%-2rem)] max-w-lg grid-rows-[auto_minmax(0,1fr)] overflow-hidden"
-        initialFocus={searchRef} overlayClassName="z-[55]">
+        initialFocus={searchRef} overlayClassName="z-[55]"
+        onKeyDown={(event) => { if (mediaExport && event.key === 'Tab') event.stopPropagation() }}>
         <DialogHeader className="flex-row items-start justify-between gap-3">
           <div className="min-w-0 space-y-1">
-            <DialogTitle className="text-lg">{t('media.library.collect')}</DialogTitle>
-            <DialogDescription className="truncate">{selected.title}</DialogDescription>
+            <DialogTitle className="text-lg">{t(mediaExport ? 'production.media.exportToLibrary' : 'media.library.collect')}</DialogTitle>
+            {selected && <DialogDescription className="truncate">{selected.title}</DialogDescription>}
           </div>
           <DialogClose variant="ghost" size="icon-sm" aria-label={t('common.close')} disabled={saving}><X /></DialogClose>
         </DialogHeader>
         <form className="flex min-h-0 flex-col gap-3" onSubmit={(event) => void submit(event)}>
-          {collection.set && (
+          {collection?.set && (
             <div role="group" aria-label={t('media.library.scope')} className="flex w-fit gap-1 rounded-lg bg-muted p-0.5">
               {(['current', 'set'] as const).map((value) => (
                 <Button key={value} type="button" size="sm" variant={scope === value ? 'outline' : 'ghost'}

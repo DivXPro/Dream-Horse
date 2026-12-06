@@ -160,6 +160,9 @@ beforeEach(() => {
   vi.stubGlobal('WebSocket', TestSocket)
   vi.stubGlobal('fetch', fetchScene)
   fetchScene.mockReset().mockImplementation(async (input, init) => {
+    if (input === '/api/media-library/directories') {
+      return Response.json({ directories: [{ id: 'reference', name: '镜头参考' }, { id: 'preview', name: '预览素材' }] })
+    }
     const scene = scenes[String(input).split('/').at(-1)!]!
     return init?.method === 'PATCH' ? savedResponse(scene.revision + 1) : sceneResponse(scene)
   })
@@ -272,7 +275,40 @@ test.each(['#/stage/scene_A', '#/dramas/w1/stage/scene_A'])(
   },
 )
 
-test('从制片进入的摄影棚将静帧和视频保存到来源胶片', async () => {
+test.each([
+  { kind: 'image', name: '导出图片', fileName: 'frame.png', assetType: 'production_image' },
+  { kind: 'video', name: '导出视频', fileName: 'take.webm', assetType: 'production_video' },
+] as const)('独立打开的摄影棚可选目录保存 $kind 到媒体库', async ({ kind, name, fileName, assetType }) => {
+  const upload = vi.fn(async () => ({ assetId: 'studio_export_asset' }))
+  render(
+    <AppRuntimeContext.Provider value={{ ...runtime, assetStore: { ...runtime.assetStore, upload } }}>
+      <StageEditorView sceneId="scene_A" />
+    </AppRuntimeContext.Provider>,
+  )
+  await screen.findByTestId('camera-scene')
+  const { saved } = exportStageMedia(kind)
+  const dialog = await screen.findByRole('dialog', { name: '保存到媒体库' })
+  expect(within(dialog).queryByText(fileName)).not.toBeInTheDocument()
+  expect(screen.queryByRole('dialog', { name })).not.toBeInTheDocument()
+  expect(upload).not.toHaveBeenCalled()
+  const referenceDirectory = await within(dialog).findByRole('button', { name: '镜头参考' })
+  if (kind === 'video') fireEvent.click(referenceDirectory)
+  fetchScene.mockResolvedValueOnce(Response.json({ id: 'media_entry' }, { status: 201 }))
+  fireEvent.click(within(dialog).getByRole('button', { name: '确认收录' }))
+  await act(async () => { await saved })
+
+  expect(upload).toHaveBeenCalledExactlyOnceWith(expect.any(Blob), assetType)
+  expect(fetchScene).toHaveBeenLastCalledWith('/api/dramas/w1/media-library', expect.objectContaining({
+    method: 'POST',
+    body: JSON.stringify({
+      title: fileName, members: [{ assetId: 'studio_export_asset' }],
+      ...(kind === 'video' ? { directoryIds: ['reference'] } : {}),
+    }),
+  }))
+  expect(screen.queryByRole('dialog', { name: '保存到媒体库' })).not.toBeInTheDocument()
+})
+
+function productionEditor(persistence = runtime.persistence) {
   const session = createDramaSession({ ...seedFeatureFilm(), dramaId: 'w1' })
   const origin = { episodeId: 'episode_001', sceneId: 'scene_001', rollId: 'roll_origin' }
   const roll: ProductionRoll = {
@@ -288,25 +324,48 @@ test('从制片进入的摄影棚将静帧和视频保存到来源胶片', async
   session.upsertProductionRoll(otherRoll)
   const upload = vi.fn(async (_blob: Blob, kind: string) => ({ assetId: `${kind}_asset` }))
   render(
-    <AppRuntimeContext.Provider value={{ ...runtime, session, assetStore: { ...runtime.assetStore, upload } }}>
+    <AppRuntimeContext.Provider value={{ ...runtime, session, persistence, assetStore: { ...runtime.assetStore, upload } }}>
       <StageEditorView sceneId="scene_A" productionOrigin={origin} />
     </AppRuntimeContext.Provider>,
   )
-  await screen.findByTestId('camera-scene')
-  expect(screen.queryByText('导出到制片画布')).not.toBeInTheDocument()
-  expect(screen.queryByTestId('stage-save-status')).not.toBeInTheDocument()
-  const common = { size: 1, width: 1, height: 1, renderMode: 'styled' as const }
-  await act(async () => {
-    await camera.boot?.onSaveExport?.({
-      ...common, kind: 'image', fileName: 'frame.png', mimeType: 'image/png', timeMs: 0,
-      blob: new Blob(['frame'], { type: 'image/png' }),
-    })
-    await camera.boot?.onSaveExport?.({
-      ...common, kind: 'video', fileName: 'take.webm', mimeType: 'video/webm', fps: 30,
-      durationMs: 1000, codec: 'vp9', encoding: 'webcodecs', range: { startMs: 0, endMs: 1000 },
-      blob: new Blob(['take'], { type: 'video/webm' }),
-    })
+  return { session, roll, otherRoll, upload }
+}
+
+function exportStageMedia(kind: CameraStudioExport['kind'] = 'image') {
+  let saved!: Promise<void>
+  const common = { size: 5, width: 1, height: 1, renderMode: 'styled' as const }
+  const output: CameraStudioExport = kind === 'image' ? {
+    ...common, kind, fileName: 'frame.png', mimeType: 'image/png', timeMs: 0,
+    blob: new Blob(['frame'], { type: 'image/png' }),
+  } : {
+    ...common, kind, fileName: 'take.webm', mimeType: 'video/webm', fps: 30,
+    durationMs: 1000, codec: 'vp9', encoding: 'webcodecs', range: { startMs: 0, endMs: 1000 },
+    blob: new Blob(['video'], { type: 'video/webm' }),
+  }
+  act(() => {
+    const save = camera.boot!.onSaveExport
+    expect(save).toBeTypeOf('function')
+    saved = save!(output)
   })
+  return { saved }
+}
+
+test('从制片进入的摄影棚可把静帧和视频保存到来源胶片', async () => {
+  const { session, roll, otherRoll, upload } = productionEditor()
+  await screen.findByTestId('camera-scene')
+  const { saved } = exportStageMedia()
+  const dialog = await screen.findByRole('dialog', { name: '导出图片' })
+  expect(within(dialog).queryByText('frame.png')).not.toBeInTheDocument()
+  expect(upload).not.toHaveBeenCalled()
+  fireEvent.click(within(dialog).getByRole('button', { name: '导出到制片画布' }))
+  await act(async () => { await saved })
+
+  const video = exportStageMedia('video')
+  const videoDialog = await screen.findByRole('dialog', { name: '导出视频' })
+  expect(within(videoDialog).queryByText('take.webm')).not.toBeInTheDocument()
+  expect(upload).toHaveBeenCalledTimes(1)
+  fireEvent.click(within(videoDialog).getByRole('button', { name: '导出到制片画布' }))
+  await act(async () => { await video.saved })
   expect(session.getProductionRoll(roll.id)?.imageNodes).toEqual([
     expect.objectContaining({ name: 'frame.png', imageAssetId: 'production_image_asset', sourceStageId: 'scene_A' }),
   ])
@@ -318,6 +377,127 @@ test('从制片进入的摄影棚将静帧和视频保存到来源胶片', async
   fireEvent.click(screen.getByRole('button', { name: '退出场景' }))
   expect(screen.queryByRole('button', { name: '返回制片画布' })).not.toBeInTheDocument()
   expect(location.hash).toBe('#/dramas/w1/production/episode_001/scene_001?roll=roll_origin')
+})
+
+test('静帧可单独保存到媒体库，收录重试复用已上传的图片', async () => {
+  const { session, roll, upload } = productionEditor()
+  await screen.findByTestId('camera-scene')
+
+  const { saved } = exportStageMedia()
+  const dialog = await screen.findByRole('dialog', { name: '导出图片' })
+  fireEvent.click(within(dialog).getByRole('button', { name: '保存到媒体库' }))
+  const libraryDialog = await screen.findByRole('dialog', { name: '保存到媒体库' })
+  fireEvent.click(await within(libraryDialog).findByRole('button', { name: '镜头参考' }))
+  fireEvent.click(within(libraryDialog).getByRole('button', { name: '预览素材' }))
+  fetchScene.mockResolvedValueOnce(new Response(null, { status: 500 }))
+    .mockResolvedValueOnce(Response.json({ id: 'media_entry' }, { status: 201 }))
+  const confirm = within(libraryDialog).getByRole('button', { name: '确认收录' })
+  fireEvent.click(confirm)
+  await within(libraryDialog).findByRole('alert')
+  fireEvent.click(confirm)
+  await act(async () => { await saved })
+
+  expect(upload).toHaveBeenCalledExactlyOnceWith(expect.any(Blob), 'production_image')
+  const requests = fetchScene.mock.calls.filter(([url]) => url === '/api/dramas/w1/media-library')
+  expect(requests).toHaveLength(2)
+  for (const [, request] of requests) {
+    expect(request?.method).toBe('POST')
+    expect(JSON.parse(String(request?.body))).toEqual({
+      title: 'frame.png', members: [{ assetId: 'production_image_asset' }], directoryIds: ['reference', 'preview'],
+    })
+  }
+  expect(session.getProductionRoll(roll.id)?.imageNodes).toBeUndefined()
+})
+
+test('从制片进入的摄影棚可把视频单独保存到媒体库', async () => {
+  const { session, roll, upload } = productionEditor()
+  await screen.findByTestId('camera-scene')
+
+  const { saved } = exportStageMedia('video')
+  const dialog = await screen.findByRole('dialog', { name: '导出视频' })
+  fireEvent.click(within(dialog).getByRole('button', { name: '保存到媒体库' }))
+  const libraryDialog = await screen.findByRole('dialog', { name: '保存到媒体库' })
+  await within(libraryDialog).findByRole('button', { name: '镜头参考' })
+  fetchScene.mockResolvedValueOnce(Response.json({ id: 'media_entry' }, { status: 201 }))
+  fireEvent.click(within(libraryDialog).getByRole('button', { name: '确认收录' }))
+  await act(async () => { await saved })
+
+  expect(upload).toHaveBeenCalledExactlyOnceWith(expect.any(Blob), 'production_video')
+  expect(fetchScene).toHaveBeenLastCalledWith('/api/dramas/w1/media-library', expect.objectContaining({
+    method: 'POST',
+    body: JSON.stringify({ title: 'take.webm', members: [{ assetId: 'production_video_asset' }] }),
+  }))
+  expect(session.getProductionRoll(roll.id)?.videoNodes).toBeUndefined()
+})
+
+test('媒体库收录失败后改存到画布时复用原图片', async () => {
+  const { session, roll, upload } = productionEditor()
+  await screen.findByTestId('camera-scene')
+
+  const { saved } = exportStageMedia()
+  const dialog = await screen.findByRole('dialog', { name: '导出图片' })
+  fireEvent.click(within(dialog).getByRole('button', { name: '保存到媒体库' }))
+  const libraryDialog = await screen.findByRole('dialog', { name: '保存到媒体库' })
+  await within(libraryDialog).findByRole('button', { name: '镜头参考' })
+  fetchScene.mockResolvedValueOnce(new Response(null, { status: 500 }))
+  fireEvent.click(within(libraryDialog).getByRole('button', { name: '确认收录' }))
+  await within(libraryDialog).findByRole('alert')
+  fireEvent.click(within(libraryDialog).getByRole('button', { name: '关闭' }))
+  const destinationDialog = await screen.findByRole('dialog', { name: '导出图片' })
+  fireEvent.click(within(destinationDialog).getByRole('button', { name: '导出到制片画布' }))
+  await act(async () => { await saved })
+
+  expect(upload).toHaveBeenCalledTimes(1)
+  expect(session.getProductionRoll(roll.id)?.imageNodes).toEqual([
+    expect.objectContaining({ imageAssetId: 'production_image_asset', sourceStageId: 'scene_A' }),
+  ])
+})
+
+test('画布同步失败后只重试同步已添加的节点', async () => {
+  const flush = vi.fn<() => Promise<void>>().mockRejectedValueOnce(new Error('offline')).mockResolvedValue(undefined)
+  const { session, roll, upload } = productionEditor({ ...runtime.persistence, flush })
+  await screen.findByTestId('camera-scene')
+
+  const { saved } = exportStageMedia()
+  const dialog = await screen.findByRole('dialog', { name: '导出图片' })
+  fireEvent.click(within(dialog).getByRole('button', { name: '导出到制片画布' }))
+  await within(dialog).findByRole('alert')
+  expect(within(dialog).getByRole('button', { name: '关闭' })).toBeEnabled()
+  fireEvent.click(within(dialog).getByRole('button', { name: '重试' }))
+  await act(async () => { await saved })
+
+  expect(upload).toHaveBeenCalledTimes(1)
+  expect(flush).toHaveBeenCalledTimes(2)
+  expect(session.getProductionRoll(roll.id)?.imageNodes).toHaveLength(1)
+})
+
+test('取消选择导出位置时不保存图片', async () => {
+  const { session, roll, upload } = productionEditor()
+  await screen.findByTestId('camera-scene')
+  const { saved } = exportStageMedia()
+  const dialog = await screen.findByRole('dialog', { name: '导出图片' })
+  fireEvent.click(within(dialog).getByRole('button', { name: '取消' }))
+  await act(async () => { await saved })
+  expect(upload).not.toHaveBeenCalled()
+  expect(session.getProductionRoll(roll.id)?.imageNodes).toBeUndefined()
+  expect(screen.queryByRole('dialog', { name: '导出图片' })).not.toBeInTheDocument()
+})
+
+test('导出位置对话框的 Tab 不触发摄影棚快捷键', async () => {
+  productionEditor()
+  await screen.findByTestId('camera-scene')
+  const { saved } = exportStageMedia()
+  const dialog = await screen.findByRole('dialog', { name: '导出图片' })
+  const studioShortcut = (event: KeyboardEvent) => { if (event.key === 'Tab') event.preventDefault() }
+  window.addEventListener('keydown', studioShortcut)
+  try {
+    const exportButton = within(dialog).getByRole('button', { name: '导出到制片画布' })
+    expect(fireEvent.keyDown(exportButton, { key: 'Tab' })).toBe(true)
+    fireEvent.keyDown(exportButton, { key: 'Escape' })
+    await act(async () => { await saved })
+  } finally {
+    window.removeEventListener('keydown', studioShortcut)
+  }
 })
 
 function expectPatch(sceneId: string, revision: number, value: string) {

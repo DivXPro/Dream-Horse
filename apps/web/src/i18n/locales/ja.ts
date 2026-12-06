@@ -1256,7 +1256,13 @@ export const ja: typeof zhCN = {
       exportAdded: '制作キャンバスに追加しました',
       savingExport: '制作キャンバスに追加中…',
       backToProduction: '制作キャンバスに戻る',
+      exportImage: '画像を書き出す',
+      exportVideo: '動画を書き出す',
       exportDestination: '制作キャンバスに書き出し',
+      exportToLibrary: 'メディアライブラリに保存',
+      savingMedia: '保存中…',
+      exportPending: '先に現在の書き出しを完了してください。',
+      canvasSavePending: 'メディアノードを追加しました。キャンバスを同期するには再試行してください。',
     },
     prereq: {
       modelUnsupported: '選択中のモデルは現在の動画入力または出力設定に対応していません',

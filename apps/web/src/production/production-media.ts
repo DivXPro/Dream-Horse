@@ -15,6 +15,7 @@ export async function addProductionMedia(
     nameForRoll?: (roll: ProductionRoll) => string
     positionForRoll?: (roll: ProductionRoll) => CanvasPoint | undefined
     sourceStageId?: string
+    uploadAsset?: () => Promise<string>
   } = {},
 ): Promise<string> {
   const requireRoll = () => {
@@ -24,7 +25,9 @@ export async function addProductionMedia(
   }
 
   requireRoll()
-  const { assetId } = await assetStore.upload(blob, kind === 'image' ? 'production_image' : 'production_video')
+  const assetId = options.uploadAsset
+    ? await options.uploadAsset()
+    : (await assetStore.upload(blob, kind === 'image' ? 'production_image' : 'production_video')).assetId
   const roll = requireRoll()
   const name = options.nameForRoll?.(roll) ?? fileName
   const createdAt = Date.now()

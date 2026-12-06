@@ -1253,7 +1253,13 @@ const zhCNMessages = {
       exportAdded: '已添加到制片画布',
       savingExport: '正在添加到制片画布…',
       backToProduction: '返回制片画布',
+      exportImage: '导出图片',
+      exportVideo: '导出视频',
       exportDestination: '导出到制片画布',
+      exportToLibrary: '保存到媒体库',
+      savingMedia: '正在保存…',
+      exportPending: '请先完成当前导出。',
+      canvasSavePending: '媒体节点已添加，画布尚未同步。请重试保存。',
     },
     prereq: {
       setBound: '绑定布景',

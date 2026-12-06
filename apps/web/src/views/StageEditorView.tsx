@@ -10,14 +10,16 @@ import {
   unregisterModelPicker,
   useCameraStudio,
 } from '@dreamerbird/camera-studio'
-import type { CameraStudioHandle, CameraStudioSaveExport } from '@dreamerbird/camera-studio'
+import type { CameraStudioExport, CameraStudioHandle, CameraStudioSaveExport } from '@dreamerbird/camera-studio'
 import type { ProductionRollId } from '@dreamloom/script-core'
 import { SceneRevisionConflictError } from '@dreamerbird/camera-studio/scene-sync'
 import { Button } from '@/components/ui/button'
 import { getI18n, useTranslation } from '@/i18n'
 import { errorText, UiError } from '@/i18n/ui-error'
 import { buildHash, type StageProductionOrigin } from '../router.js'
-import { addProductionMedia, type ProductionMediaInput } from '../production/production-media.js'
+import { addProductionMedia } from '../production/production-media.js'
+import { collectMedia } from '../media-library/api.js'
+import { CollectMediaDialog } from '../media-library/CollectMediaDialog.js'
 import { CAMERA_CATALOG_URL, studioLocale } from '../stage/desktopCamera.js'
 import { importModels } from '../stage/importModels.js'
 import { DesktopStageEditor } from './DesktopStageEditor.js'
@@ -30,6 +32,7 @@ import { loadStageSceneSession, watchStageScene } from '../stage/sceneSync.js'
 import type { StageSceneSession } from '../stage/sceneSync.js'
 import { observeStageTimelineTheme, stageTheme } from '../stage/theme.js'
 import { DreamLoomModelPicker } from '../stage/components/ModelPicker.js'
+import { StageMediaExportDialog } from '../stage/components/StageMediaExportDialog.js'
 import { connectBrowserCamera } from '../stage/browserCameraAgent.js'
 import { guardDesktopStageNavigation } from '../stage/desktopNavigation.js'
 import { createIsolatedStageRenderer } from '../stage/isolatedStageRenderer.js'
@@ -44,9 +47,17 @@ type LoadedSceneProps = {
 
 type EditorOutputProps = {
   returnHash?: string
-  onSaveExport?: CameraStudioSaveExport
-  productionExportStatus?: ReactNode
+  onSaveExport: CameraStudioSaveExport
+  exportStatus?: ReactNode
   onLoadingChange?: ((loading: boolean) => void) | undefined
+}
+
+type PendingMediaExport = {
+  output: CameraStudioExport
+  resolve: () => void
+  canvasAdded?: boolean
+  assetId?: string
+  saving?: Promise<void>
 }
 
 function LoadedStageEditor(props: LoadedSceneProps) {
@@ -60,7 +71,7 @@ function LoadedStageEditor(props: LoadedSceneProps) {
   return (
     <main
       ref={setPortalContainer}
-      className="stage-editor relative min-h-0 flex-1 overflow-hidden"
+      className="stage-editor relative isolate min-h-0 flex-1 overflow-hidden"
       data-theme={resolvedTheme === 'dark' ? 'dark' : 'light'}
       data-stage-editor={props.session.scene.id}
       data-testid="stage-editor"
@@ -79,7 +90,7 @@ function StageEditorContent({
   portalContainer,
   returnHash,
   onSaveExport,
-  productionExportStatus,
+  exportStatus,
   onLoadingChange,
 }: LoadedSceneProps & { portalContainer: HTMLElement }) {
   const { t, i18n } = useTranslation()
@@ -132,7 +143,7 @@ function StageEditorContent({
     },
     storage,
     assets: { baseUrl: CAMERA_CATALOG_URL },
-    ...(onSaveExport ? { onSaveExport } : {}),
+    onSaveExport,
     onSceneClosed: () => {
       if (location.hash === sceneHash) {
         location.hash = returnHash ?? buildHash({ name: 'stageDrama', dramaId: scene.dramaId })
@@ -244,9 +255,9 @@ function StageEditorContent({
   if (studio.error) throw studio.error
   return (
     <>
-      {(productionExportStatus || hasSaveIssue || remoteChanged || agentEditing) && (
+      {(exportStatus || hasSaveIssue || remoteChanged || agentEditing) && (
         <div className="stage-editor-status">
-          {productionExportStatus}
+          {exportStatus}
           {agentEditing && <span role="status">{t('stage.editor.agentEditing')}</span>}
           {hasSaveIssue && (
             <span role="status" data-testid="stage-save-status" data-save-status={status}>{t(`stage.editor.saveStatus.${status}`)}</span>
@@ -299,60 +310,146 @@ export function StageEditorView({ sceneId, productionOrigin, onLoadingChange }: 
 }) {
   const { t } = useTranslation()
   const { dramaId, session, assetStore, persistence } = useAppRuntime()
-  const [savingExports, setSavingExports] = useState(0)
+  const [savingTarget, setSavingTarget] = useState<'canvas' | 'library' | null>(null)
+  const [exportChoice, setExportChoice] = useState<{ media: PendingMediaExport; step: 'destination' | 'library' } | null>(null)
+  const pendingExport = useRef<PendingMediaExport | null>(null)
+  const active = useRef(false)
   const { episodeId, sceneId: scriptSceneId, rollId } = productionOrigin ?? {}
   const destination = useMemo(() => episodeId && scriptSceneId && rollId
     ? { sceneId, episodeId, scriptSceneId, rollId }
     : undefined, [sceneId, episodeId, scriptSceneId, rollId])
-  const saveProductionExport = useCallback(async (output: ProductionMediaInput) => {
-    setSavingExports((count) => count + 1)
-    try {
-      await addProductionMedia({ session, assetStore }, rollId as ProductionRollId, output, {
+
+  useLayoutEffect(() => {
+    active.current = true
+    return () => {
+      active.current = false
+      pendingExport.current?.resolve()
+      pendingExport.current = null
+    }
+  }, [])
+
+  const uploadMedia = useCallback(async (media: PendingMediaExport) => {
+    const { blob, kind } = media.output
+    media.assetId ??= (await assetStore.upload(blob, kind === 'image' ? 'production_image' : 'production_video')).assetId
+    return media.assetId
+  }, [assetStore])
+
+  const saveToCanvas = useCallback(async (media: PendingMediaExport) => {
+    if (!media.canvasAdded) {
+      await addProductionMedia({ session, assetStore }, rollId as ProductionRollId, media.output, {
         sourceStageId: sceneId,
+        uploadAsset: () => uploadMedia(media),
         acceptsRoll: (roll) => roll.episodeId === episodeId && roll.sceneId === scriptSceneId &&
           roll.stageNodes?.some((node) => node.id === sceneId) === true,
       })
-      await persistence.flush()
-      if (persistence.getStatus().state === 'error') throw new UiError('production.media.saveFailed')
-      toast.success(getI18n().t('production.media.exportAdded'))
+      media.canvasAdded = true
+    }
+    await persistence.flush()
+    if (persistence.getStatus().state === 'error') throw new UiError('production.media.saveFailed')
+    toast.success(getI18n().t('production.media.exportAdded'))
+  }, [assetStore, episodeId, persistence, rollId, sceneId, scriptSceneId, session, uploadMedia])
+
+  const saveToLibrary = useCallback(async (media: PendingMediaExport, directoryIds: string[]) => {
+    const assetId = await uploadMedia(media)
+    await collectMedia(dramaId, {
+      title: media.output.fileName.trim().slice(0, 160),
+      members: [{ assetId }],
+      ...(directoryIds.length ? { directoryIds } : {}),
+    })
+  }, [dramaId, uploadMedia])
+
+  const closeExport = useCallback((media: PendingMediaExport) => {
+    if (pendingExport.current !== media) return
+    pendingExport.current = null
+    setExportChoice(null)
+    media.resolve()
+  }, [])
+
+  const finishExport = useCallback(async () => {
+    const media = pendingExport.current
+    if (!media) return
+    if (media.saving) await media.saving
+    closeExport(media)
+  }, [closeExport])
+
+  const saveMediaExport = useCallback(async (media: PendingMediaExport, target: 'canvas' | 'library', directoryIds: string[] = []) => {
+    if (pendingExport.current !== media) return
+    setSavingTarget(target)
+    media.saving = target === 'canvas' ? saveToCanvas(media) : saveToLibrary(media, directoryIds)
+    try {
+      await media.saving
     } catch (error) {
       throw new Error(errorText(error, getI18n().t))
     } finally {
-      setSavingExports((count) => count - 1)
+      delete media.saving
+      setSavingTarget(null)
     }
-  }, [assetStore, episodeId, persistence, rollId, sceneId, scriptSceneId, session])
+  }, [saveToCanvas, saveToLibrary])
+
+  const onSaveExport = useCallback(async (output: CameraStudioExport) => {
+    if (!active.current) return
+    if (pendingExport.current) throw new Error(getI18n().t('production.media.exportPending'))
+    await new Promise<void>((resolve) => {
+      const media = { output, resolve }
+      pendingExport.current = media
+      setExportChoice({ media, step: destination ? 'destination' : 'library' })
+    })
+  }, [destination])
 
   const returnHash = productionOrigin
     ? buildHash({ name: 'production', dramaId, ...productionOrigin })
     : undefined
-  const productionExportStatus = savingExports > 0 ? (
+  const exportStatus = savingTarget ? (
     <span role="status" className="text-muted-foreground">
-      {t('production.media.savingExport')}
+      {t(savingTarget === 'canvas' ? 'production.media.savingExport' : 'production.media.savingMedia')}
     </span>
   ) : null
 
-  if (window.dreamloomCamera) {
-    return (
-      <DesktopStageEditor
-        key={sceneId}
-        sceneId={sceneId}
-        dramaId={dramaId}
-        libraryBaseUrl={libraryBaseUrl}
-        ipc={window.dreamloomCamera}
-        onLoadingChange={onLoadingChange}
-        {...(returnHash ? { returnHash, saveProductionExport, productionExportStatus } : {})}
-        {...(destination ? { destination } : {})}
-      />
-    )
-  }
   const sceneUrl = stageSceneUrl({ baseUrl: libraryBaseUrl, dramaId }, sceneId)
+  const output = {
+    onLoadingChange,
+    onSaveExport,
+    exportStatus,
+    ...(returnHash ? { returnHash } : {}),
+  }
   return (
-    <StageSceneLoader
-      key={sceneUrl}
-      sceneUrl={sceneUrl}
-      onLoadingChange={onLoadingChange}
-      {...(returnHash ? { returnHash, onSaveExport: saveProductionExport, productionExportStatus } : {})}
-    />
+    <>
+      {window.dreamloomCamera ? (
+        <DesktopStageEditor
+          key={sceneId}
+          sceneId={sceneId}
+          dramaId={dramaId}
+          libraryBaseUrl={libraryBaseUrl}
+          ipc={window.dreamloomCamera}
+          {...output}
+          finishExport={finishExport}
+          {...(destination ? { destination } : {})}
+        />
+      ) : <StageSceneLoader key={sceneUrl} sceneUrl={sceneUrl} {...output} />}
+      {exportChoice?.step === 'destination' && (
+        <StageMediaExportDialog
+          kind={exportChoice.media.output.kind}
+          canvasAdded={() => exportChoice.media.canvasAdded === true}
+          onSaveToCanvas={() => saveMediaExport(exportChoice.media, 'canvas')}
+          onChooseLibrary={() => setExportChoice({ media: exportChoice.media, step: 'library' })}
+          onClose={() => closeExport(exportChoice.media)}
+        />
+      )}
+      {exportChoice?.step === 'library' && (
+        <CollectMediaDialog
+          mediaExport={{
+            save: (directoryIds) => saveMediaExport(exportChoice.media, 'library', directoryIds),
+          }}
+          onClose={(reason) => {
+            if (reason === 'dismissed' && destination) {
+              setExportChoice({ media: exportChoice.media, step: 'destination' })
+            } else {
+              closeExport(exportChoice.media)
+            }
+          }}
+        />
+      )}
+    </>
   )
 }
 

@@ -6,6 +6,7 @@ import {
   setCameraStudioLocale,
   unregisterModelPicker,
   type CameraStudioHandle,
+  type CameraStudioSaveExport,
 } from '@dreamerbird/camera-studio'
 import { CameraAgentError } from '@dreamloom/script-core'
 import type { CameraProductionDestination } from '@dreamloom/script-core'
@@ -24,7 +25,6 @@ import { createHttpLibrarySource } from '../stage/httpLibrarySource.js'
 import { DreamLoomModelPicker } from '../stage/components/ModelPicker.js'
 import { importModels } from '../stage/importModels.js'
 import { observeStageTimelineTheme, stageTheme } from '../stage/theme.js'
-import type { ProductionMediaInput } from '../production/production-media.js'
 
 type Props = {
   sceneId: string
@@ -33,13 +33,14 @@ type Props = {
   ipc: CameraIpc
   returnHash?: string
   destination?: CameraProductionDestination
-  productionExportStatus?: ReactNode
-  saveProductionExport?: (output: ProductionMediaInput) => Promise<void>
+  exportStatus?: ReactNode
+  onSaveExport: CameraStudioSaveExport
+  finishExport: () => Promise<void>
   onLoadingChange?: ((loading: boolean) => void) | undefined
 }
 type SaveStatus = 'saved' | 'saving' | 'error' | 'conflict'
 
-export function DesktopStageEditor({ sceneId, dramaId, libraryBaseUrl, ipc, returnHash, destination, productionExportStatus, saveProductionExport, onLoadingChange }: Props) {
+export function DesktopStageEditor({ sceneId, dramaId, libraryBaseUrl, ipc, returnHash, destination, exportStatus, onSaveExport, finishExport, onLoadingChange }: Props) {
   const { t } = useTranslation()
   const { resolvedTheme } = useTheme()
   const i18n = getI18n()
@@ -101,6 +102,11 @@ export function DesktopStageEditor({ sceneId, dramaId, libraryBaseUrl, ipc, retu
       if (active) toast.error(errorText(cause, i18n.t.bind(i18n)))
     }
 
+    const saveExport: CameraStudioSaveExport = (output) => {
+      if (!active || closeInFlight) return
+      return onSaveExport(output)
+    }
+
     async function detachScene() {
       if (!loaded) return
       await ipc.sceneClosed({ projectId })
@@ -139,15 +145,7 @@ export function DesktopStageEditor({ sceneId, dramaId, libraryBaseUrl, ipc, retu
         project: projectId,
         state: { initialState, throttleMs: 0, onStateChange: (state) => saveScene({ projectId, state }) },
         sync: false,
-        onSaveExport: (output) => saveProductionExport
-          ? saveProductionExport({
-              kind: output.kind,
-              fileName: output.fileName,
-              blob: output.blob,
-            })
-          : output.blob.arrayBuffer().then((data) => ipc.saveExport({
-            projectId, kind: output.kind, fileName: output.fileName, mimeType: output.mimeType, data,
-          })),
+        onSaveExport: saveExport,
         assets: { baseUrl: CAMERA_CATALOG_URL },
         storage: library,
         scene: { includeDemoModel: false },
@@ -189,6 +187,7 @@ export function DesktopStageEditor({ sceneId, dramaId, libraryBaseUrl, ipc, retu
         let prepared = false
         try {
           if (opened) {
+            await finishExport()
             await ipc.prepareSceneClose({ projectId })
             prepared = true
             await agent.drain()
@@ -241,10 +240,7 @@ export function DesktopStageEditor({ sceneId, dramaId, libraryBaseUrl, ipc, retu
         case 'startVideo':
           await opening
           if (!editor) throw new Error('Camera Studio scene is not ready')
-          await renderCameraExport(editor, command).then(async ({ blob, kind, fileName, mimeType }) => {
-            if (saveProductionExport) await saveProductionExport({ kind, fileName, blob })
-            else await ipc.saveExport({ projectId, kind, fileName, mimeType, data: await blob.arrayBuffer() })
-          }).catch((cause) => { report(cause); throw cause })
+          await renderCameraExport(editor, command).then(saveExport).catch((cause) => { report(cause); throw cause })
           break
       }
     }
@@ -277,7 +273,7 @@ export function DesktopStageEditor({ sceneId, dramaId, libraryBaseUrl, ipc, retu
       unregisterModelPicker()
       void close(true).catch(() => {})
     }
-  }, [sceneId, dramaId, libraryBaseUrl, ipc, i18n, openAttempt, returnHash, destination, saveProductionExport])
+  }, [sceneId, dramaId, libraryBaseUrl, ipc, i18n, openAttempt, returnHash, destination, onSaveExport, finishExport])
 
   return (
     <main
@@ -287,9 +283,9 @@ export function DesktopStageEditor({ sceneId, dramaId, libraryBaseUrl, ipc, retu
       data-stage-editor={sceneId}
       data-testid="stage-editor"
     >
-      {(productionExportStatus || hasSaveIssue || agentEditing) && (
+      {(exportStatus || hasSaveIssue || agentEditing) && (
         <div className="stage-editor-status">
-          {productionExportStatus}
+          {exportStatus}
           {agentEditing && <span role="status">{t('stage.editor.agentEditing')}</span>}
           {hasSaveIssue && (
             <>

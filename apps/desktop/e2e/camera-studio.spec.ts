@@ -1,5 +1,5 @@
 import { expect, test, _electron as electron, type ElectronApplication, type Page } from '@playwright/test'
-import { mkdtemp, readFile, readdir, rm } from 'node:fs/promises'
+import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
@@ -15,7 +15,7 @@ function studioButton(page: Page, name: string) {
   return page.getByTestId('stage-editor').getByRole('button', { name, exact: true })
 }
 
-test('Camera Studio desktop restores snapshots, exports files and retries a failed close', async () => {
+test('Camera Studio desktop restores snapshots, exports to the media library and retries a failed close', async () => {
   const workDir = await mkdtemp(join(tmpdir(), 'dreamloom-camera-e2e-'))
   const env = { ...process.env, DREAMLOOM_USER_DATA_DIR: workDir } as Record<string, string | undefined>
   delete env.DREAMLOOM_WEB_DEV_URL
@@ -116,30 +116,70 @@ test('Camera Studio desktop restores snapshots, exports files and retries a fail
     await expect(preview).not.toHaveAttribute('data-manga')
     await studioButton(page, '画中画').click()
 
-    // The real renderer runs exports and IPC. Only automate the native path picker.
-    await app.evaluate(({ dialog }, directory) => {
-      let index = 0
-      dialog.showSaveDialog = async (_window: unknown, options?: Electron.SaveDialogOptions) => ({
-        canceled: false,
-        filePath: `${directory}/export-${++index}-${options?.defaultPath}`,
-      })
-    }, workDir)
-    const exports = () => readdir(workDir).then((files) => files.filter((name) => /^export-.*\.(png|webm|mp4)$/.test(name)))
+    await app.evaluate(({ dialog }) => {
+      dialog.showSaveDialog = async () => { throw new Error('Scene exports should use the media library') }
+    })
+    const exports = () => page.evaluate(async (sourceDrama) => {
+      const response = await fetch('/api/media-library?kind=all')
+      if (!response.ok) throw new Error(await response.text())
+      const { entries } = await response.json() as { entries: {
+        dramaId: string; kind: 'image' | 'video'; title: string; directoryIds: string[]; members: { assetId: string }[]
+      }[] }
+      return entries.filter((entry) => entry.dramaId === sourceDrama)
+    }, dramaId)
+    const exportCount = async (kind: 'image' | 'video') => (await exports()).filter((entry) => entry.kind === kind).length
+    const directoryName = '场景导出验收'
+    const collectionDialog = page.getByRole('dialog', { name: '保存到媒体库' })
+    const confirmCollection = collectionDialog.getByRole('button', { name: '确认收录' })
     await studioButton(page, '导出图片').click()
-    await expect.poll(async () => (await exports()).length).toBe(1)
-    await clickNativeMenu(app, 'camera-export-image')
-    await expect.poll(async () => (await exports()).length).toBe(2)
-    await clickNativeMenu(app, 'camera-export-video')
-    await expect.poll(async () => (await exports()).length, { timeout: 60_000 }).toBe(3)
-    await studioButton(page, '导出视频').click()
-    await expect.poll(async () => (await exports()).length, { timeout: 60_000 }).toBe(4)
+    await collectionDialog.getByRole('button', { name: '新建目录' }).click()
+    await collectionDialog.getByRole('textbox', { name: '目录名称' }).fill(directoryName)
+    await collectionDialog.getByRole('button', { name: '保存', exact: true }).click()
+    const directory = collectionDialog.getByRole('button', { name: directoryName })
+    await expect(directory).toHaveAttribute('aria-pressed', 'true')
+    await confirmCollection.click()
+    await expect(collectionDialog).toBeHidden()
+    await expect.poll(() => exportCount('image')).toBe(1)
+    const [directoryId] = (await exports())[0]!.directoryIds
+    expect(directoryId).toBeTruthy()
 
-    for (const file of await exports()) {
-      const bytes = await readFile(join(workDir, file))
-      expect(bytes.byteLength).toBeGreaterThan(100)
-      if (file.endsWith('.png')) expect(bytes.subarray(0, 8).toString('hex')).toBe('89504e470d0a1a0a')
-      else if (file.endsWith('.mp4')) expect(bytes.subarray(4, 8).toString()).toBe('ftyp')
-      else expect(bytes.subarray(0, 4).toString('hex')).toBe('1a45dfa3')
+    await clickNativeMenu(app, 'camera-export-image')
+    await confirmCollection.click()
+    await expect(collectionDialog).toBeHidden()
+    await expect.poll(() => exportCount('image')).toBe(2)
+    await clickNativeMenu(app, 'camera-export-video')
+    await directory.click({ timeout: 60_000 })
+    await confirmCollection.click()
+    await expect(collectionDialog).toBeHidden()
+    await expect.poll(() => exportCount('video')).toBe(1)
+    await studioButton(page, '导出视频').click()
+    await confirmCollection.click({ timeout: 60_000 })
+    await expect(collectionDialog).toBeHidden()
+    await expect.poll(() => exportCount('video')).toBe(2)
+
+    const savedExports = await exports()
+    for (const kind of ['image', 'video'] as const) {
+      const entries = savedExports.filter((entry) => entry.kind === kind)
+      expect(entries.map(({ directoryIds }) => directoryIds)).toEqual(expect.arrayContaining([[], [directoryId]]))
+    }
+    for (const entry of savedExports) {
+      expect(entry.members).toHaveLength(1)
+      const { length, header } = await page.evaluate(async ({ dramaId, members }) => {
+        const response = await fetch(`/api/dramas/${dramaId}/assets/${members[0]!.assetId}`)
+        if (!response.ok) throw new Error(await response.text())
+        const bytes = new Uint8Array(await response.arrayBuffer())
+        return { length: bytes.length, header: Array.from(bytes.subarray(0, 8)) }
+      }, entry)
+      expect(length).toBeGreaterThan(100)
+      const bytes = Buffer.from(header)
+      if (entry.kind === 'image') {
+        expect(entry.title).toMatch(/\.png$/)
+        expect(bytes.toString('hex')).toBe('89504e470d0a1a0a')
+      } else if (entry.title.endsWith('.mp4')) expect(bytes.subarray(4, 8).toString()).toBe('ftyp')
+      else {
+        expect(entry.title).toMatch(/\.webm$/)
+        expect(bytes.subarray(0, 4).toString('hex')).toBe('1a45dfa3')
+      }
     }
 
     // Fail from the main process's storage request until the test restores it.
