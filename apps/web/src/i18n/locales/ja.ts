@@ -484,6 +484,8 @@ export const ja: typeof zhCN = {
     },
     history: {
       empty: '会話履歴はまだありません',
+      running: '実行中',
+      unread: '新着メッセージ',
       toggle: '会話履歴',
       newSession: '新しい会話',
       close: '閉じる',

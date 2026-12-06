@@ -483,6 +483,8 @@ export const en: typeof zhCN & Required<Pick<typeof zhCN, 'imageReferences'>> = 
     },
     history: {
       empty: 'No past conversations',
+      running: 'Running',
+      unread: 'New messages',
       toggle: 'Chat history',
       newSession: 'New chat',
       close: 'Close',

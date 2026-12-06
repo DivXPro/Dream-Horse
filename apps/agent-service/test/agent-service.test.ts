@@ -247,6 +247,44 @@ test('keeps the remote chat stream open until ten model timeout retries are exha
   }
 })
 
+test('reports and stops a running delegated turn by session', async () => {
+  const session = await createSession()
+  const sessionUrl = `${drama}/agent/sessions/${session.id}`
+  const transport = new AbortController()
+  let startModel!: (signal: AbortSignal) => void
+  const modelStarted = new Promise<AbortSignal>((resolve) => { startModel = resolve })
+  const stalledModel = vi.spyOn(model, 'doStream').mockImplementation(({ abortSignal }) => {
+    startModel(abortSignal!)
+    return new Promise((_, reject) => {
+      abortSignal!.addEventListener('abort', () => reject(abortSignal!.reason), { once: true })
+    })
+  })
+  const chat = fetch(`${systemOrigin}${drama}/agent/chat`, {
+    method: 'POST',
+    headers: { ...alice, 'content-type': 'application/json' },
+    body: JSON.stringify({ sessionId: session.id, messages: [userMessage('stop-delegated-turn')] }),
+    signal: transport.signal,
+  }).then((response) => response.text())
+  try {
+    const signal = await Promise.race([
+      modelStarted,
+      chat.then(() => { throw new Error('Chat ended before the model started') }),
+    ])
+    const before = await system.inject({ url: `${sessionUrl}/messages`, headers: alice })
+    expect(before.json()).toMatchObject({ running: true, messages: [] })
+    expect((await system.inject({ url: `${sessionUrl}/messages`, headers: bob })).statusCode).toBe(404)
+
+    const stopped = await system.inject({ method: 'DELETE', url: `${sessionUrl}/turns`, headers: alice })
+    expect(stopped.json()).toEqual({ stopped: true })
+    await expect.poll(() => signal.aborted).toBe(true)
+    expect((await system.inject({ url: `${sessionUrl}/messages`, headers: alice })).json()).toMatchObject({ running: false })
+  } finally {
+    transport.abort()
+    await Promise.allSettled([chat])
+    stalledModel.mockRestore()
+  }
+})
+
 test('uses the session model from the independent Agent registry', async () => {
   const modelSelection = { provider: 'remote-alternate', model: 'second-model' }
   const created = await system.inject({

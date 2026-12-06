@@ -484,6 +484,8 @@ export const ru: typeof zhCN = {
     },
     history: {
       empty: 'Истории диалогов пока нет',
+      running: 'Выполняется',
+      unread: 'Новые сообщения',
       toggle: 'История диалогов',
       newSession: 'Новый диалог',
       close: 'Закрыть',

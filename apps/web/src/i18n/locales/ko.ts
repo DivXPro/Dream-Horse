@@ -481,6 +481,8 @@ export const ko: typeof zhCN = {
     },
     history: {
       empty: '이전 대화가 없습니다',
+      running: '실행 중',
+      unread: '새 메시지',
       toggle: '대화 기록',
       newSession: '새 채팅',
       close: '닫기',

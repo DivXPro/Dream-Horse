@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest'
 import type { AgentSessionDto } from './api.js'
-import { groupSessionsByRecency } from './sessions.js'
+import { groupSessionsByRecency, isSessionUnread } from './sessions.js'
 
 const DAY_MS = 24 * 60 * 60 * 1000
 
@@ -78,5 +78,14 @@ describe('groupSessionsByRecency', () => {
       { key: 'agent.sessions.today' },
     ])
     expect(groups[0]?.sessions.map((session) => session.id)).toEqual(['pinned'])
+  })
+})
+
+describe('isSessionUnread', () => {
+  test('只在已有已读版本且会话版本前进时标记未读', () => {
+    const session = makeSession('s1', 10)
+    expect(isSessionUnread(session, {})).toBe(false)
+    expect(isSessionUnread(session, { s1: 10 })).toBe(false)
+    expect(isSessionUnread(session, { s1: 9 })).toBe(true)
   })
 })

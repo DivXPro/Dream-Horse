@@ -172,12 +172,19 @@ export class AgentSessionsStore {
     return (await this.readTranscript(dramaId, userId, sessionId))?.messages ?? null
   }
 
-  async readTranscript(dramaId: string, userId: string, sessionId: string) {
+  async readTranscript(
+    dramaId: string, userId: string, sessionId: string, afterVersion?: number,
+  ): Promise<{ version: number; messages?: UIMessage[] } | null> {
+    const scope = this.sessionScope(dramaId, userId, sessionId)
+    if (afterVersion !== undefined) {
+      const [session] = await this.db.select({ version: agentSessions.updatedAt }).from(agentSessions).where(scope)
+      if (!session || session.version === afterVersion) return session ?? null
+    }
     const rows = await this.db
       .select({ version: agentSessions.updatedAt, message: agentMessages })
       .from(agentSessions)
       .leftJoin(agentMessages, eq(agentMessages.sessionId, agentSessions.id))
-      .where(this.sessionScope(dramaId, userId, sessionId))
+      .where(scope)
       .orderBy(asc(agentMessages.createdAt))
     const first = rows[0]
     if (!first) return null

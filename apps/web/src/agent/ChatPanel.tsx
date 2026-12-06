@@ -5,6 +5,7 @@ import { DefaultChatTransport } from 'ai'
 import type { UIMessage } from 'ai'
 import { ArrowUp, Plus, Square, X } from '@phosphor-icons/react'
 import { toast } from 'sonner'
+import { Button } from '@/components/ui/button'
 import { Select, SelectContent, SelectGroup, SelectItem, SelectLabel, SelectTrigger } from '@/components/ui/select'
 import { useTranslation } from '@/i18n/index.js'
 import { cn } from '@/lib/utils'
@@ -12,7 +13,7 @@ import { parseDramaResourceRefPart, parseScriptTaskPart, resourceRefFromProducti
 import type { DramaResourceRefPart, DramaResourceTarget, EpisodeId } from '@dreamloom/script-core'
 import { parseHash, useHashRoute } from '../router.js'
 import { useAppRuntime } from '../runtime.js'
-import { generateAgentSessionTitle, getAgentMessages, stopAgentTurn, updateAgentSession } from './api.js'
+import { generateAgentSessionTitle, getAgentMessages, refreshAgentMessages, stopAgentSessionTurns, updateAgentSession } from './api.js'
 import type { AgentClientConfig, AgentModelSelection, AgentProviderCatalog, AgentSessionDto } from './api.js'
 import { deleteAgentAttachment, listAgentAttachments, uploadAgentAttachment } from './attachment-api.js'
 import type { AgentAttachmentDto, DraftAttachment } from './attachment-api.js'
@@ -44,6 +45,8 @@ import { clearRecoverableModelInterruption, getRecoverableModelInterruption, isR
 
 /** Stable empty snapshot: the strip renders nothing while no batch exists. */
 const NO_RECENT_BATCHES: readonly HistoryBatchSummary[] = []
+const SESSION_REFRESH_INTERVAL_MS = 1000
+const SESSION_READ_TIMEOUT_MS = 10_000
 
 function modelOptionValue(provider: string, model: string) {
   return JSON.stringify([provider, model])
@@ -84,6 +87,7 @@ function chatErrorKey(message: string) {
 export function ChatPanel({
   agent,
   sessionId,
+  open = true,
   providerCatalog,
   sessionModel,
   ensureSession,
@@ -97,6 +101,7 @@ export function ChatPanel({
 }: {
   agent: AgentClientConfig
   sessionId: string | null
+  open?: boolean
   providerCatalog?: AgentProviderCatalog
   sessionModel?: AgentModelSelection | null
   ensureSession: (modelSelection?: AgentModelSelection) => Promise<{ id: string }>
@@ -113,11 +118,14 @@ export function ChatPanel({
   const { t } = useTranslation()
   const runtime = useAppRuntime()
   const [initialData, setInitialData] = useState<{
-    messages: UIMessage[]
+    transcript: Awaited<ReturnType<typeof getAgentMessages>>
     attachments: AgentAttachmentDto[]
     changeBatches: HistoryBatchSummary[]
   } | null>(null)
+  const [loadFailed, setLoadFailed] = useState(false)
+  const [loadAttempt, setLoadAttempt] = useState(0)
   const sessionIdRef = useRef<string | null>(sessionId)
+  const getCurrentSessionId = useCallback(() => sessionIdRef.current, [])
   const materializing = useRef<Promise<{ id: string }> | null>(null)
   const savingModel = useRef<Promise<void> | null>(null)
   const draftModelRef = useRef<AgentModelSelection | null>(null)
@@ -163,41 +171,49 @@ export function ChatPanel({
 
   useEffect(() => {
     sessionIdRef.current = sessionId
+    setLoadFailed(false)
     if (!sessionId) {
-      setInitialData({ messages: [], attachments: [], changeBatches: [] })
+      setInitialData({ transcript: { messages: [] }, attachments: [], changeBatches: [] })
       return
     }
-    let cancelled = false
+    const load = new AbortController()
+    const signal = AbortSignal.any([load.signal, AbortSignal.timeout(SESSION_READ_TIMEOUT_MS)])
     // 初次加载并行拉取消息、附件和本会话的变更批次。消息里的 file part 引用
     // (按 URL pathname)用来区分「已发送附件」和「未发送草稿」,后者恢复进发送区;
     // 变更批次从服务端恢复,刷新/重启/切剧目后信息流卡片不会只剩内存里那一份。
     Promise.all([
-      getAgentMessages(agent, sessionId).then(
-        ({ messages }) => messages,
-        () => [] as UIMessage[],
-      ),
-      listAgentAttachments(agent, sessionId).then(
+      getAgentMessages(agent, sessionId, signal),
+      listAgentAttachments(agent, sessionId, signal).then(
         ({ attachments }) => attachments,
         () => [] as AgentAttachmentDto[],
       ),
       listSessionHistoryBatches(agent, agent.dramaId, sessionId).catch(
         () => [] as HistoryBatchSummary[],
       ),
-    ]).then(([messages, attachments, changeBatches]) => {
-      if (!cancelled) setInitialData({ messages, attachments, changeBatches })
+    ]).then(([transcript, attachments, changeBatches]) => {
+      if (!load.signal.aborted) setInitialData({ transcript, attachments, changeBatches })
+    }, () => {
+      if (!load.signal.aborted) setLoadFailed(true)
     })
-    return () => {
-      cancelled = true
-    }
-  }, [agent, sessionId])
+    return () => load.abort()
+  }, [agent, sessionId, loadAttempt])
 
   if (initialData === null) {
+    if (loadFailed) {
+      return <div className="flex flex-1 flex-col items-center justify-center gap-2 text-sm text-muted-foreground">
+        <p role="alert">{t('agent.chat.connectionError')}</p>
+        <Button type="button" variant="outline" size="sm" onClick={() => setLoadAttempt((attempt) => attempt + 1)}>
+          {t('common.retry')}
+        </Button>
+      </div>
+    }
     return <div className="flex flex-1 items-center justify-center text-sm text-muted-foreground">{t('agent.chat.loadSession')}</div>
   }
   return (
     <ChatSurface
       agent={agent}
-      initialMessages={initialData.messages}
+      open={open}
+      initialTranscript={initialData.transcript}
       initialAttachments={initialData.attachments}
       initialChangeBatches={initialData.changeBatches}
       runtime={runtime}
@@ -214,17 +230,20 @@ export function ChatPanel({
       chooseModel={chooseModel}
       autoTitle={sessionId === null}
       getSessionId={getSessionId}
+      getCurrentSessionId={getCurrentSessionId}
     />
   )
 }
 
 function ChatSurface({
   agent,
-  initialMessages,
+  open,
+  initialTranscript,
   initialAttachments,
   initialChangeBatches,
   runtime,
   getSessionId,
+  getCurrentSessionId,
   activateSession,
   contextText,
   pendingPrompt,
@@ -239,11 +258,13 @@ function ChatSurface({
   autoTitle,
 }: {
   agent: AgentClientConfig
-  initialMessages: UIMessage[]
+  open: boolean
+  initialTranscript: Awaited<ReturnType<typeof getAgentMessages>>
   initialAttachments: AgentAttachmentDto[]
   initialChangeBatches: readonly HistoryBatchSummary[]
   runtime: ReturnType<typeof useAppRuntime>
   getSessionId: () => Promise<string>
+  getCurrentSessionId: () => string | null
   activateSession: (sessionId: string) => void
   contextText?: string | undefined
   pendingPrompt: AgentPromptRequest | string | undefined
@@ -259,6 +280,7 @@ function ChatSurface({
   autoTitle: boolean
 }) {
   const { t, i18n } = useTranslation()
+  const { messages: initialMessages } = initialTranscript
   // 编辑器里选中的剧本片段:由 ScriptView 发布,在发出去之前挂在输入框内。
   const selectionContext = useSelectionContext()
   // 「显示变更」跳转到变更所属剧集:聊天面板悬浮在所有视图之上,当前路由
@@ -284,20 +306,20 @@ function ChatSurface({
   const [scriptRevision, setScriptRevision] = useState(0)
   const [pdfProgress, setPdfProgress] = useState<PdfProgress | null>(null)
   const [taskInterruptions, setTaskInterruptions] = useState<ReadonlyMap<string, ScriptTaskInterruption>>(() => new Map())
-  const activeChatRequest = useRef<Promise<Response> | null>(null)
   const retryLoad = useRef<AbortController | null>(null)
   const [stopping, setStopping] = useState(false)
   const [loadingRetry, setLoadingRetry] = useState(false)
+  const [serverTurn, setServerTurn] = useState<'idle' | 'checking' | 'running'>(
+    initialTranscript.running === true ? 'running' : 'idle',
+  )
+  const wasOpen = useRef(open)
+  const transcriptVersion = useRef(initialTranscript.version)
+  const refreshRead = useRef<AbortController | null>(null)
   const chat = useChat({
     messages: initialMessages,
     transport: new DefaultChatTransport({
       api: `${agent.baseUrl}/dramas/${encodeURIComponent(agent.dramaId)}/agent/chat`,
-      fetch: (input, init) => {
-        const { fetchFn } = agent
-        const response = fetchFn(input, init)
-        activeChatRequest.current = response
-        return response
-      },
+      fetch: agent.fetchFn,
       headers: { 'accept-language': i18n.resolvedLanguage ?? i18n.language },
       // ai v7: the return type is `{ body, headers?, credentials?, api? }` and
       // this repo enables exactOptionalPropertyTypes, so spreading the input
@@ -360,8 +382,10 @@ function ChatSurface({
       if (isRecoverableModelInterruption(error.message)) void getSessionId().then(activateSession, () => {})
     },
     onFinish: async ({ message, finishReason, isAbort, isError, isDisconnect }) => {
-      activeChatRequest.current = null
       setPdfProgress(null)
+      if (getCurrentSessionId() && (isDisconnect || (!isAbort && !isError && !finishReason))) {
+        setServerTurn('running')
+      }
       const settled = clearRecoverableModelInterruption(withoutDiscardedModelAttempts(message))
       if (!isAbort && !isError && finishReason && settled !== message) {
         chat.setMessages((messages) => messages.map((item) => item.id === settled.id ? settled : item))
@@ -392,37 +416,86 @@ function ChatSurface({
     },
   })
 
+  const backgroundRunning = serverTurn === 'running'
+  const checkingSession = serverTurn === 'checking'
+  const running = backgroundRunning || chat.status === 'submitted' || chat.status === 'streaming'
+  const canStop = stopping || loadingRetry || running
+  const busy = canStop || checkingSession
+  const chatFailed = chat.status === 'error'
+  const { clearError, setMessages } = chat
+
+  useLayoutEffect(() => {
+    const reopened = open && !wasOpen.current
+    wasOpen.current = open
+    if (reopened && !busy && getCurrentSessionId()) setServerTurn('checking')
+  }, [busy, getCurrentSessionId, open])
+
+  useEffect(() => {
+    if (serverTurn === 'idle' || stopping) return
+    const sessionId = getCurrentSessionId()
+    if (!sessionId) return
+    const refresh = new AbortController()
+    refreshRead.current = refresh
+    const poll = async () => {
+      if (refresh.signal.aborted) return
+      try {
+        const signal = AbortSignal.any([refresh.signal, AbortSignal.timeout(SESSION_READ_TIMEOUT_MS)])
+        const snapshot = await refreshAgentMessages(agent, sessionId, transcriptVersion.current, signal)
+        if (refresh.signal.aborted) return
+        if (snapshot.running !== undefined && snapshot.messages && (backgroundRunning || snapshot.running || !chatFailed)) {
+          transcriptVersion.current = snapshot.version
+          setMessages(snapshot.messages)
+        }
+        if (snapshot.running === true) {
+          clearError()
+          setServerTurn('running')
+        } else if (snapshot.running === false || checkingSession) {
+          setServerTurn('idle')
+          void listSessionHistoryBatches(agent, agent.dramaId, sessionId).then(setSessionChangeBatches, () => {})
+          return
+        }
+      } catch {
+        if (refresh.signal.aborted) return
+      }
+      timeout = setTimeout(poll, SESSION_REFRESH_INTERVAL_MS)
+    }
+    let timeout = setTimeout(poll, checkingSession ? 0 : SESSION_REFRESH_INTERVAL_MS)
+    return () => {
+      refresh.abort()
+      clearTimeout(timeout)
+      refreshRead.current = null
+    }
+  }, [agent, backgroundRunning, chatFailed, checkingSession, clearError, getCurrentSessionId, serverTurn, setMessages, stopping])
+
   async function stop() {
     if (retryLoad.current) {
       retryLoad.current.abort()
       return
     }
-    const pending = activeChatRequest.current
-    if (!pending) {
-      await chat.stop()
-      return
-    }
+    const sessionId = getCurrentSessionId()
+    refreshRead.current?.abort()
     setStopping(true)
     try {
-      const response = await pending
-      if (activeChatRequest.current !== pending) return
-      const turnId = response.headers.get('x-dreamloom-agent-turn')
-      if (!turnId) {
-        await chat.stop()
-        return
+      const [, result] = await Promise.all([
+        chat.stop(),
+        sessionId ? stopAgentSessionTurns(agent, sessionId, AbortSignal.timeout(SESSION_READ_TIMEOUT_MS)) : undefined,
+      ])
+      if (!sessionId) return
+      const { messages, running, version } = await getAgentMessages(agent, sessionId, AbortSignal.timeout(SESSION_READ_TIMEOUT_MS))
+      if (result?.stopped || backgroundRunning || running) {
+        transcriptVersion.current = version
+        chat.setMessages(messages)
+        chat.clearError()
       }
-      const sessionId = await getSessionId()
-      await stopAgentTurn(agent, sessionId, turnId)
-      await chat.stop()
-      const { messages } = await getAgentMessages(agent, sessionId)
-      chat.setMessages(messages)
+      setServerTurn(running === true ? 'running' : 'idle')
       const last = messages.at(-1)
-      if (last?.role === 'assistant') {
+      if (result?.stopped && last?.role === 'assistant') {
         activateSession(sessionId)
         setTaskInterruptions((previous) => new Map(previous).set(last.id, 'stopped'))
         void listSessionHistoryBatches(agent, agent.dramaId, sessionId).then(setSessionChangeBatches, () => {})
       }
     } catch {
+      if (sessionId) setServerTurn('running')
       toast.error(t('agent.chat.connectionError'))
     } finally {
       setStopping(false)
@@ -430,6 +503,7 @@ function ChatSurface({
   }
 
   async function retryFailedTurn() {
+    if (busy) return
     const recoverable = getRecoverableModelInterruption(chat.messages.at(-1))
     if (retryLoad.current || (chat.status !== 'error' && !recoverable)) return
     if (!isRecoverableModelInterruption(chat.error?.message) && !recoverable) {
@@ -466,7 +540,6 @@ function ChatSurface({
     }
   }
 
-  const busy = stopping || loadingRetry || chat.status === 'submitted' || chat.status === 'streaming'
   const savedInterruption = !busy && chat.status !== 'error' ? getRecoverableModelInterruption(chat.messages.at(-1)) : undefined
   const scriptTaskRunning = busy && chat.messages.at(-1)?.parts.some(
     (part) => part.type === 'data-script-task' && parseScriptTaskPart(part)?.data.status === 'running',
@@ -1006,6 +1079,7 @@ function ChatSurface({
   // 原样保留,仅附件消息编辑后仍是仅附件。
   const editMessage = useCallback(
     (messageId: string, text: string) => {
+      if (busy || modelBlocked) return
       const index = chat.messages.findIndex((m) => m.id === messageId)
       const target = index >= 0 ? chat.messages[index] : undefined
       if (!target || target.role !== 'user') return
@@ -1013,7 +1087,7 @@ function ChatSurface({
       chat.setMessages([...chat.messages.slice(0, index), { ...target, parts: [{ type: 'text', text }, ...preserved] }])
       void chat.regenerate()
     },
-    [chat],
+    [busy, modelBlocked, chat],
   )
 
   // 文本输入固定在附件/发送按钮上方,随内容自动长高,封顶 6 行。
@@ -1040,12 +1114,12 @@ function ChatSurface({
       <MessageList
         messages={displayedMessages}
         attachments={knownAttachments}
-        status={loadingRetry ? 'submitted' : savedInterruption ? 'error' : chat.status}
+        status={loadingRetry ? 'submitted' : backgroundRunning ? 'streaming' : savedInterruption ? 'error' : chat.status}
         errorMessage={chat.error
           ? t(chatErrorKey(chat.error.message))
           : savedInterruption ? t(chatErrorKey(savedInterruption)) : undefined}
         taskInterruptions={taskInterruptions}
-        {...(!modelBlocked && { onRetry: () => void retryFailedTurn(), onEditMessage: editMessage })}
+        {...(!busy && !modelBlocked && { onRetry: () => void retryFailedTurn(), onEditMessage: editMessage })}
         onResourceNavigate={onResourceNavigate}
         onContinueBudget={continueAfterBudget}
         renderAfterMessage={(message) => {
@@ -1061,7 +1135,7 @@ function ChatSurface({
         {todoList?.some(({ status }) => status !== 'completed') && (
           <TodoListCard
             todos={todoList}
-            streaming={chat.status === 'submitted' || chat.status === 'streaming'}
+            streaming={running}
             className="mb-2"
           />
         )}
@@ -1191,21 +1265,22 @@ function ChatSurface({
             <button
               type="button"
               data-testid="pi-send"
-              aria-label={busy ? t('agent.chat.stop') : t('agent.chat.send')}
-              disabled={stopping || (!busy && (modelBlocked || draftsBlocking || deletingKeys.size > 0 || (!input.trim() && readyDrafts.length === 0)))}
-              onClick={busy ? () => void stop() : send}
+              aria-label={canStop ? t('agent.chat.stop') : t('agent.chat.send')}
+              aria-busy={checkingSession}
+              disabled={stopping || checkingSession || (!canStop && (modelBlocked || draftsBlocking || deletingKeys.size > 0 || (!input.trim() && readyDrafts.length === 0)))}
+              onClick={canStop ? () => void stop() : send}
               className="col-start-3 row-start-2 flex size-7 shrink-0 items-center justify-center rounded-lg bg-foreground text-background transition-[background-color,color,transform] duration-200 enabled:bg-accent-action enabled:text-accent-on-action enabled:active:scale-[0.94] disabled:bg-muted disabled:text-muted-foreground"
             >
               <span className="grid size-4 place-items-center">
                 <ArrowUp
                   className={`col-start-1 row-start-1 size-4 transition-[opacity,scale] duration-250 ease-in-out ${
-                    busy ? 'scale-50 opacity-0' : 'scale-100 opacity-100'
+                    canStop ? 'scale-50 opacity-0' : 'scale-100 opacity-100'
                   }`}
                 />
                 <Square
                   weight="fill"
                   className={`col-start-1 row-start-1 size-4 transition-[opacity,scale] duration-250 ease-in-out ${
-                    busy ? 'scale-100 opacity-100' : 'scale-50 opacity-0'
+                    canStop ? 'scale-100 opacity-100' : 'scale-50 opacity-0'
                   }`}
                 />
               </span>

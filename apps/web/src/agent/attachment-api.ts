@@ -29,8 +29,10 @@ export type DraftAttachment = {
   error?: string
 }
 
-export async function listAgentAttachments(cfg: AgentClientConfig, sessionId: string) {
-  return request<{ attachments: AgentAttachmentDto[] }>(cfg, `/sessions/${encodeURIComponent(sessionId)}/attachments`)
+export async function listAgentAttachments(cfg: AgentClientConfig, sessionId: string, signal?: AbortSignal) {
+  return request<{ attachments: AgentAttachmentDto[] }>(
+    cfg, `/sessions/${encodeURIComponent(sessionId)}/attachments`, signal ? { signal } : undefined,
+  )
 }
 
 export async function uploadAgentAttachment(cfg: AgentClientConfig, sessionId: string, file: File) {

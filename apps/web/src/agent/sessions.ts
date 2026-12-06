@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { toast } from 'sonner'
 import { useTranslation } from '@/i18n/index.js'
 import type { AgentClientConfig, AgentModelSelection, AgentSessionDto, AgentSessionPatch } from './api.js'
@@ -13,6 +13,44 @@ export type SessionGroupLabel = { key: string; params?: Record<string, unknown> 
 export type SessionRecencyGroup = { label: SessionGroupLabel; sessions: AgentSessionDto[] }
 
 const DAY_MS = 24 * 60 * 60 * 1000
+const SESSION_LIST_REFRESH_MS = 3000
+const SEEN_STORAGE_PREFIX = 'dreamloom.agent.seenSessions.v1:'
+
+type SeenVersions = Record<string, number>
+
+export function agentSeenStorageKey(dramaId: string): string {
+  return `${SEEN_STORAGE_PREFIX}${dramaId}`
+}
+
+function readSeenVersions(dramaId: string): SeenVersions {
+  try {
+    const raw = globalThis.localStorage?.getItem(agentSeenStorageKey(dramaId))
+    if (!raw) return {}
+    const parsed = JSON.parse(raw) as unknown
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return {}
+    const entries = Object.entries(parsed as Record<string, unknown>)
+      .filter(([, value]) => typeof value === 'number' && Number.isFinite(value)) as [string, number][]
+    return Object.fromEntries(
+      entries,
+    )
+  } catch {
+    return {}
+  }
+}
+
+function writeSeenVersions(dramaId: string, seen: SeenVersions): void {
+  try {
+    globalThis.localStorage?.setItem(agentSeenStorageKey(dramaId), JSON.stringify(seen))
+  } catch {
+    // Storage can be blocked (private mode / quota); unread state then lasts for the session only.
+  }
+}
+
+/** A session is unread when its transcript version moved past the last viewed version. */
+export function isSessionUnread(session: AgentSessionDto, seen: Readonly<SeenVersions>): boolean {
+  const version = seen[session.id]
+  return version !== undefined && session.updatedAt > version
+}
 
 /**
  * DeepSeek 式相对时间分组:今天 / 昨天 / 7 天内 / 30 天内,更早的按
@@ -68,32 +106,95 @@ export function groupSessionsByRecency(
 export function useAgentSessions(cfg: AgentClientConfig) {
   const { t } = useTranslation()
   const [sessions, setSessions] = useState<AgentSessionDto[]>([])
+  const [seen, setSeen] = useState<SeenVersions>(() => readSeenVersions(cfg.dramaId))
+  const seenRef = useRef(seen)
+  const seenDramaRef = useRef(cfg.dramaId)
+  const viewingRef = useRef<string | null>(null)
   // 历史列表高亮的会话。activate 只改它,不重建面板。
   const [activeId, setActiveId] = useState<string | null>(null)
   // 面板实际挂载的会话 + 挂载版本。只有显式导航(选历史会话 / 新会话 / 归档
   // 当前会话)才切换或重建面板。activate 只更新高亮，保留当前消息流和输入状态。
-  const [panel, setPanel] = useState<{ id: string | null; version: number }>({ id: null, version: 0 })
+  const [panel, setPanel] = useState<{ id: string | null; version: number; ready: boolean }>({
+    id: null, version: 0, ready: false,
+  })
+  const [loadFailed, setLoadFailed] = useState(false)
   const panelInitialized = useRef(false)
 
+  const commitSeen = useCallback((next: SeenVersions) => {
+    seenRef.current = next
+    setSeen(next)
+    writeSeenVersions(cfg.dramaId, next)
+  }, [cfg.dramaId])
+
+  useEffect(() => {
+    if (seenDramaRef.current === cfg.dramaId) return
+    seenDramaRef.current = cfg.dramaId
+    const next = readSeenVersions(cfg.dramaId)
+    seenRef.current = next
+    setSeen(next)
+  }, [cfg.dramaId])
+
   const reload = useCallback(async () => {
-    const { sessions: list } = await listAgentSessions(cfg)
-    const firstActive = list.find((session) => session.archivedAt === null)
+    setLoadFailed(false)
+    const { sessions: list, runningSessionId } = await listAgentSessions(cfg).catch((error: unknown) => {
+      setLoadFailed(true)
+      throw error
+    })
     setSessions(list)
-    setActiveId((current) =>
-      current && list.some((session) => session.id === current && session.archivedAt === null)
-        ? current
-        : (firstActive?.id ?? null),
-    )
-    // 仅首次加载自动挂载最近会话;之后的 reload(如更新失败回滚)不打断当前面板。
+    // First sight initializes the read cursor without flagging the whole
+    // history as unread. While a session is on screen, transcript writes
+    // advance its cursor so finishing a turn never leaves an unread badge.
+    let nextSeen = seenRef.current
+    let seenChanged = false
+    const viewing = viewingRef.current
+    for (const session of list) {
+      const version = nextSeen[session.id]
+      if (version === undefined || (session.id === viewing && session.updatedAt > version)) {
+        if (!seenChanged) {
+          nextSeen = { ...nextSeen }
+          seenChanged = true
+        }
+        nextSeen[session.id] = session.updatedAt
+      }
+    }
+    if (seenChanged) commitSeen(nextSeen)
+    const available = list.filter((session) => session.archivedAt === null)
+    const firstActive = available.find(({ id }) => id === runningSessionId) ?? available[0]
     if (!panelInitialized.current) {
       panelInitialized.current = true
-      setPanel((current) => ({ id: firstActive?.id ?? null, version: current.version }))
+      const id = firstActive?.id ?? null
+      setActiveId(id)
+      setPanel((current) => ({ ...current, id, ready: true }))
+    } else {
+      setActiveId((current) => current === null || available.some(({ id }) => id === current)
+        ? current
+        : firstActive?.id ?? null,
+      )
     }
-  }, [cfg])
+  }, [cfg, commitSeen])
 
   useEffect(() => {
     void reload().catch(() => {})
   }, [reload])
+
+  useEffect(() => {
+    const timer = window.setInterval(() => {
+      if (document.visibilityState === 'hidden') return
+      void reload().catch(() => {})
+    }, SESSION_LIST_REFRESH_MS)
+    return () => window.clearInterval(timer)
+  }, [reload])
+
+  // PiChat reports which session is actually on screen. The current version is
+  // passed explicitly so switching to a session clears its badge immediately,
+  // without waiting for the next list poll.
+  const setViewing = useCallback((sessionId: string | null, version?: number) => {
+    viewingRef.current = sessionId
+    if (sessionId === null || version === undefined) return
+    const current = seenRef.current
+    if (current[sessionId] === version) return
+    commitSeen({ ...current, [sessionId]: version })
+  }, [commitSeen])
 
   // 「新会话」不落盘:只切到空白信息流(activeId=null)——空白会话不该产生
   // 真正的 session 行。首条消息提交时由 materialize 创建会话,首回合保存
@@ -101,7 +202,7 @@ export function useAgentSessions(cfg: AgentClientConfig) {
   const createNew = useCallback(() => {
     panelInitialized.current = true
     setActiveId(null)
-    setPanel((current) => ({ id: null, version: current.version + 1 }))
+    setPanel((current) => ({ id: null, version: current.version + 1, ready: true }))
   }, [])
 
   // Materialize a session WITHOUT activating it. ChatPanel calls this when the
@@ -127,7 +228,7 @@ export function useAgentSessions(cfg: AgentClientConfig) {
     panelInitialized.current = true
     setActiveId(sessionId)
     setPanel((current) =>
-      current.id === sessionId ? current : { id: sessionId, version: current.version + 1 },
+      current.ready && current.id === sessionId ? current : { id: sessionId, version: current.version + 1, ready: true },
     )
   }, [])
 
@@ -171,7 +272,7 @@ export function useAgentSessions(cfg: AgentClientConfig) {
         if (patch.archived === true && (panel.id === sessionId || activeId === sessionId)) {
           panelInitialized.current = true
           setActiveId(null)
-          setPanel((current) => ({ id: null, version: current.version + 1 }))
+          setPanel((current) => ({ id: null, version: current.version + 1, ready: true }))
         }
       } catch {
         toast.error(t('agent.sessions.updateFailed'))
@@ -181,15 +282,24 @@ export function useAgentSessions(cfg: AgentClientConfig) {
     [activeId, cfg, panel.id, reload, t, upsert],
   )
 
+  const unreadSessionIds = useMemo(
+    () => new Set(sessions.filter((session) => isSessionUnread(session, seen)).map(({ id }) => id)),
+    [sessions, seen],
+  )
+
   return {
     sessions,
+    unreadSessionIds,
     activeId,
     panelSessionId: panel.id,
     panelKey: panel.version,
+    panelReady: panel.ready,
+    loadFailed,
     select,
     createNew,
     materialize,
     activate,
+    setViewing,
     upsert,
     update,
     reload,

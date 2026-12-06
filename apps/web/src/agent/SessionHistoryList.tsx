@@ -3,6 +3,7 @@ import {
   Archive,
   ArrowCounterClockwise,
   CaretRight,
+  CircleNotch,
   DotsThree,
   PencilSimple,
   PushPin,
@@ -25,6 +26,7 @@ export type SessionHistoryListProps = {
   open: boolean
   sessions: readonly AgentSessionDto[]
   activeId: string | null
+  unreadSessionIds: ReadonlySet<string>
   onSelect: (sessionId: string) => void
   onUpdate: (sessionId: string, patch: AgentSessionPatch) => void
 }
@@ -34,6 +36,7 @@ export function SessionHistoryList({
   open,
   sessions,
   activeId,
+  unreadSessionIds,
   onSelect,
   onUpdate,
 }: SessionHistoryListProps) {
@@ -78,6 +81,8 @@ export function SessionHistoryList({
   const renderSession = (session: AgentSessionDto, archived: boolean) => {
     const active = session.id === activeId
     const pinned = session.pinnedAt !== null
+    const running = session.running === true
+    const unread = !running && unreadSessionIds.has(session.id)
     const title = session.title || t('agent.chat.newConversation')
     const renaming = renamingId === session.id
     return (
@@ -128,46 +133,72 @@ export function SessionHistoryList({
           <button
             type="button"
             onClick={() => onSelect(session.id)}
-            className="min-w-0 flex-1 cursor-pointer truncate rounded-sm text-left focus-visible:outline-2 focus-visible:outline-ring"
+            className={cn(
+              'min-w-0 flex-1 cursor-pointer truncate rounded-sm text-left focus-visible:outline-2 focus-visible:outline-ring',
+              unread && 'font-medium text-foreground',
+            )}
           >
             {title}
           </button>
         )}
-        {!renaming ? (
-          <DropdownMenu>
-            <DropdownMenuTrigger
-              render={
-                <Button
-                  variant="ghost"
-                  size="icon-xs"
-                  aria-label={t('agent.history.actions', { title })}
-                  onClick={(event) => event.stopPropagation()}
-                  className={cn(
-                    'shrink-0 text-muted-foreground transition-opacity',
-                    active ? 'opacity-100' : 'opacity-0 group-hover:opacity-100',
-                  )}
-                />
-              }
+        <div className="relative flex size-6 shrink-0 items-center justify-center">
+          {running ? (
+            <span
+              data-testid={`pi-session-running-${session.id}`}
+              role="status"
+              aria-label={t('agent.history.running')}
+              title={t('agent.history.running')}
+              className="pointer-events-none absolute inset-0 flex items-center justify-center text-muted-foreground transition-opacity group-hover:opacity-0"
             >
-              <DotsThree className="size-4" weight="bold" />
-            </DropdownMenuTrigger>
-            <DropdownMenuContent align="end" className="min-w-36">
-              <DropdownMenuItem onClick={() => startRename(session)}>
-                <PencilSimple />
-                {t('agent.history.rename')}
-              </DropdownMenuItem>
-              <DropdownMenuItem onClick={() => onUpdate(session.id, { pinned: !pinned })}>
-                <PushPin />
-                {pinned ? t('agent.history.unpin') : t('agent.history.pin')}
-              </DropdownMenuItem>
-              <DropdownMenuSeparator />
-              <DropdownMenuItem onClick={() => onUpdate(session.id, { archived: !archived })}>
-                {archived ? <ArrowCounterClockwise /> : <Archive />}
-                {archived ? t('agent.history.unarchive') : t('agent.history.archive')}
-              </DropdownMenuItem>
-            </DropdownMenuContent>
-          </DropdownMenu>
-        ) : null}
+              <CircleNotch
+                aria-hidden="true"
+                className="size-4 animate-spin motion-reduce:animate-none"
+              />
+            </span>
+          ) : unread ? (
+            <span
+              data-testid={`pi-session-unread-${session.id}`}
+              role="status"
+              aria-label={t('agent.history.unread')}
+              title={t('agent.history.unread')}
+              className="pointer-events-none absolute inset-0 flex items-center justify-center transition-opacity group-hover:opacity-0"
+            >
+              <span className="size-2 rounded-full bg-primary" />
+            </span>
+          ) : null}
+          {!renaming ? (
+            <DropdownMenu>
+              <DropdownMenuTrigger
+                render={
+                  <Button
+                    variant="ghost"
+                    size="icon-xs"
+                    aria-label={t('agent.history.actions', { title })}
+                    onClick={(event) => event.stopPropagation()}
+                    className="absolute inset-0 text-muted-foreground opacity-0 transition-opacity group-hover:opacity-100 focus-visible:opacity-100"
+                  />
+                }
+              >
+                <DotsThree className="size-4" weight="bold" />
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end" className="min-w-36">
+                <DropdownMenuItem onClick={() => startRename(session)}>
+                  <PencilSimple />
+                  {t('agent.history.rename')}
+                </DropdownMenuItem>
+                <DropdownMenuItem onClick={() => onUpdate(session.id, { pinned: !pinned })}>
+                  <PushPin />
+                  {pinned ? t('agent.history.unpin') : t('agent.history.pin')}
+                </DropdownMenuItem>
+                <DropdownMenuSeparator />
+                <DropdownMenuItem onClick={() => onUpdate(session.id, { archived: !archived })}>
+                  {archived ? <ArrowCounterClockwise /> : <Archive />}
+                  {archived ? t('agent.history.unarchive') : t('agent.history.archive')}
+                </DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
+          ) : null}
+        </div>
       </div>
     )
   }

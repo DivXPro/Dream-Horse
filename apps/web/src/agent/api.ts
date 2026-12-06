@@ -33,6 +33,8 @@ export type AgentSessionDto = {
   archivedAt: number | null
   createdAt: number
   updatedAt: number
+  /** Server-side turn state; only present in session-list responses. */
+  running?: boolean
 }
 
 export type AgentSessionPatch = {
@@ -41,6 +43,8 @@ export type AgentSessionPatch = {
   archived?: boolean
   modelSelection?: AgentModelSelection | null
 }
+
+type AgentMessageState = { running?: boolean; version?: number }
 
 function agentUrl(cfg: AgentClientConfig, path: string): string {
   return `${cfg.baseUrl}/dramas/${encodeURIComponent(cfg.dramaId)}/agent${path}`
@@ -68,7 +72,7 @@ export async function listAgentProviders(cfg: AgentClientConfig) {
 }
 
 export async function listAgentSessions(cfg: AgentClientConfig) {
-  return request<{ sessions: AgentSessionDto[] }>(cfg, '/sessions')
+  return request<{ sessions: AgentSessionDto[]; runningSessionId?: string | null }>(cfg, '/sessions')
 }
 
 export async function createAgentSession(cfg: AgentClientConfig, modelSelection?: AgentModelSelection) {
@@ -92,11 +96,20 @@ export async function updateAgentSession(
 }
 
 export async function getAgentMessages(cfg: AgentClientConfig, sessionId: string, signal?: AbortSignal) {
-  return request<{ messages: UIMessage[] }>(cfg, `/sessions/${encodeURIComponent(sessionId)}/messages`, signal ? { signal } : undefined)
+  return request<AgentMessageState & { messages: UIMessage[] }>(
+    cfg, `/sessions/${encodeURIComponent(sessionId)}/messages`, signal ? { signal } : undefined,
+  )
 }
 
-export async function stopAgentTurn(cfg: AgentClientConfig, sessionId: string, turnId: string) {
-  await request<void>(cfg, `/sessions/${encodeURIComponent(sessionId)}/turns/${encodeURIComponent(turnId)}`, { method: 'DELETE' })
+export async function refreshAgentMessages(cfg: AgentClientConfig, sessionId: string, afterVersion: number | undefined, signal: AbortSignal) {
+  const query = afterVersion === undefined ? '' : `?afterVersion=${afterVersion}`
+  return request<AgentMessageState & { messages?: UIMessage[] }>(
+    cfg, `/sessions/${encodeURIComponent(sessionId)}/messages${query}`, { signal },
+  )
+}
+
+export async function stopAgentSessionTurns(cfg: AgentClientConfig, sessionId: string, signal: AbortSignal) {
+  return request<{ stopped: boolean }>(cfg, `/sessions/${encodeURIComponent(sessionId)}/turns`, { method: 'DELETE', signal })
 }
 
 /** Ask the server to summarize the stored transcript into a short AI title. */

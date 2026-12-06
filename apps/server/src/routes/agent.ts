@@ -37,8 +37,10 @@ function agentRequestError(reply: FastifyReply, error: unknown) {
 }
 
 const sessionNotFound = () => new AgentRequestError(404, 'SESSION_NOT_FOUND', 'agent session not found')
-const turnKey = (dramaId: string, userId: string, sessionId: string, turnId: string) =>
-  JSON.stringify([dramaId, userId, sessionId, turnId])
+const sessionKey = (dramaId: string, userId: string, sessionId: string) =>
+  JSON.stringify([dramaId, userId, sessionId])
+
+type ActiveTurn = { stop(): void; disconnect(): void; done: Promise<void> }
 
 async function deliverEmbeddedStream(reply: FastifyReply, stream: ReadableStream<UIMessageChunk>, disconnected: AbortSignal) {
   const sse = stream.pipeThrough(new JsonToSseTransformStream())
@@ -73,11 +75,12 @@ export function agentRoutes(
     attachmentLimits: app.agentAttachments.limits,
     ocr: app.ocr,
   })
-  const embeddedTurns = new Map<string, { stop(): void; disconnect(): void; done: Promise<void> }>()
+  /** Turns that are either executing or waiting for a queued session write, keyed by session and turn. */
+  const activeTurns = new Map<string, Map<string, ActiveTurn>>()
   let closing = false
   app.addHook('preClose', async () => {
     closing = true
-    const active = [...embeddedTurns.values()]
+    const active = [...activeTurns.values()].flatMap((turns) => [...turns.values()])
     for (const turn of active) {
       turn.disconnect()
       turn.stop()
@@ -244,9 +247,17 @@ export function agentRoutes(
   }
 
   // GET /api/dramas/:dramaId/agent/sessions
-  app.get('/api/dramas/:dramaId/agent/sessions', async (request) => {
-    const tenant = requireTenant(request)
-    return { sessions: await sessions.list(tenant.dramaId, tenant.userId) }
+  app.get('/api/dramas/:dramaId/agent/sessions', async (request, reply) => {
+    const { dramaId, userId } = requireTenant(request)
+    const list = await sessions.list(dramaId, userId)
+    const withRunning = list.map((session) => ({
+      ...session,
+      running: activeTurns.has(sessionKey(dramaId, userId, session.id)),
+    }))
+    const running = withRunning.find(({ running, archivedAt }) =>
+      archivedAt === null && running,
+    )
+    return reply.header('cache-control', 'no-store').send({ sessions: withRunning, runningSessionId: running?.id ?? null })
   })
 
   // POST /api/dramas/:dramaId/agent/sessions
@@ -355,12 +366,25 @@ export function agentRoutes(
   app.get('/api/dramas/:dramaId/agent/sessions/:sessionId/messages', async (request, reply) => {
     const tenant = requireTenant(request)
     const { sessionId } = request.params as { sessionId: string }
-    const transcript = await sessions.readTranscript(tenant.dramaId, tenant.userId, sessionId)
+    const { afterVersion: rawAfterVersion } = request.query as { afterVersion?: unknown }
+    const afterVersion = rawAfterVersion === undefined
+      ? undefined
+      : typeof rawAfterVersion === 'string' && /^\d+$/.test(rawAfterVersion)
+        ? Number(rawAfterVersion)
+        : NaN
+    if (afterVersion !== undefined && !Number.isSafeInteger(afterVersion)) {
+      return invalidBody(reply, 'afterVersion must be a transcript version')
+    }
+    const key = sessionKey(tenant.dramaId, tenant.userId, sessionId)
+    const runningBeforeRead = activeTurns.has(key)
+    const transcript = await sessions.readTranscript(tenant.dramaId, tenant.userId, sessionId, afterVersion)
     if (!transcript) {
       return reply.code(404).send({ error: { code: 'SESSION_NOT_FOUND', message: 'agent session not found' } })
     }
-    return reply.header('etag', `"${transcript.version}"`).header('cache-control', 'no-store')
-      .send({ messages: transcript.messages })
+    const running = runningBeforeRead || activeTurns.has(key)
+    const { messages, version } = transcript
+    return reply.header('etag', `"${version}"`).header('cache-control', 'no-store')
+      .send({ messages: afterVersion === version ? undefined : messages, running, version })
   })
 
   // PUT /api/dramas/:dramaId/agent/sessions/:sessionId/messages
@@ -392,16 +416,23 @@ export function agentRoutes(
     return reply.header('etag', `"${savedVersion}"`).code(204).send()
   })
 
-  app.delete<{ Params: { sessionId: string; turnId: string } }>(
-    '/api/dramas/:dramaId/agent/sessions/:sessionId/turns/:turnId',
+  app.delete<{ Params: { sessionId: string; turnId?: string } }>(
+    '/api/dramas/:dramaId/agent/sessions/:sessionId/turns/:turnId?',
     async (request, reply) => {
       const { dramaId, userId } = requireTenant(request)
       const { sessionId, turnId } = request.params
       if (!await sessions.get(dramaId, userId, sessionId)) return agentRequestError(reply, sessionNotFound())
-      const turn = embeddedTurns.get(turnKey(dramaId, userId, sessionId, turnId))
-      turn?.stop()
-      if (turn) await Promise.allSettled([turn.done])
-      return reply.code(204).send()
+      const turns = activeTurns.get(sessionKey(dramaId, userId, sessionId))
+      if (turnId) {
+        const turn = turns?.get(turnId)
+        turn?.stop()
+        if (turn) await Promise.allSettled([turn.done])
+        return reply.code(204).send()
+      }
+      const stopping = turns ? [...turns.values()] : []
+      for (const turn of stopping) turn.stop()
+      await Promise.allSettled(stopping.map(({ done }) => done))
+      return { stopped: stopping.length > 0 }
     },
   )
 
@@ -413,20 +444,42 @@ export function agentRoutes(
     const tenant = requireTenant(request)
     const { dramaId, userId, principal } = tenant
     const abort = new AbortController()
+    const execution = new AbortController()
     const cameraLifetime = new AbortController()
     if (reply.raw.destroyed) return
     let cameraTurn: ReturnType<typeof openCameraTurn>
+    let finishTurn: (() => void) | undefined
+    let started = false
     const onClose = () => {
       abort.abort()
+      if (!started) execution.abort()
       cameraTurn?.close()
     }
     reply.raw.once('close', onClose)
-    let started = false
     try {
       const parsed = parseAgentChatBody(request.body)
       const { sessionId } = parsed
       const session = await sessions.get(dramaId, userId, sessionId)
       if (!session) throw sessionNotFound()
+      if (abort.signal.aborted) return
+      if (closing) return reply.code(503).send()
+      const turnId = randomUUID()
+      const scope = { dramaId, userId, sessionId }
+      const key = sessionKey(dramaId, userId, sessionId)
+      const turns = activeTurns.get(key) ?? new Map<string, ActiveTurn>()
+      activeTurns.set(key, turns)
+      const done = new Promise<void>((resolve) => {
+        finishTurn = () => {
+          turns.delete(turnId)
+          if (turns.size === 0) activeTurns.delete(key)
+          resolve()
+        }
+      })
+      turns.set(turnId, {
+        stop: () => execution.abort(),
+        disconnect: () => reply.raw.destroy(),
+        done,
+      })
       const [drama] = await app.db.select({ primaryLanguage: dramas.primaryLanguage })
         .from(dramas).where(eq(dramas.id, dramaId))
       const chat = drama?.primaryLanguage ? { ...parsed, contentLanguage: drama.primaryLanguage } : parsed
@@ -434,9 +487,10 @@ export function agentRoutes(
       if (remote) {
         const model = await remoteModel(tenant, session.modelSelection)
         if (abort.signal.aborted) return
-        if (principal.actorType === 'user') cameraTurn = openCameraTurn({ dramaId, userId, sessionId }, cameraLifetime.signal)
+        if (execution.signal.aborted) return reply.code(204).send()
+        if (principal.actorType === 'user') cameraTurn = openCameraTurn(scope, cameraLifetime.signal)
         const response = await remote.chat(
-          tenant, chat, language, abort.signal, model, cameraTurn?.id,
+          tenant, chat, language, AbortSignal.any([abort.signal, execution.signal]), model, cameraTurn?.id,
         )
         if (!response.ok) return reply.code(response.status).send(await response.json())
         if (!response.body || !response.headers.get('content-type')?.startsWith('text/event-stream')) {
@@ -444,7 +498,7 @@ export function agentRoutes(
           throw new AgentRequestError(502, 'INVALID_AGENT_STREAM', 'Agent service did not return an event stream')
         }
         reply.hijack()
-        reply.raw.writeHead(200, UI_MESSAGE_STREAM_HEADERS)
+        reply.raw.writeHead(200, { ...UI_MESSAGE_STREAM_HEADERS, 'x-dreamloom-agent-turn': turnId })
         started = true
         await pipeline(Readable.fromWeb(response.body as Parameters<typeof Readable.fromWeb>[0]), reply.raw)
         return
@@ -456,16 +510,11 @@ export function agentRoutes(
         ...(typeof localApiToken === 'string' ? { localApiToken } : {}),
       })
       if (abort.signal.aborted) return
-      if (closing) return reply.code(503).send()
-      const turnId = randomUUID()
-      const key = turnKey(dramaId, userId, sessionId, turnId)
-      const execution = new AbortController()
-      const scope = { dramaId, userId, sessionId }
       const editor = browserCamera?.bind(request, scope, cameraLifetime.signal)
       const bindBrowserCamera = editor && (() => authorizeCamera(scope, (command, signal) =>
         editor(command, signal ? AbortSignal.any([signal, abort.signal]) : abort.signal),
       ))
-      const done = runtime.runChat({
+      await runtime.runChat({
         ...chat,
         scope,
         modelSelection: session.modelSelection,
@@ -488,25 +537,18 @@ export function agentRoutes(
         }
         await deliverEmbeddedStream(reply, stream, abort.signal)
       })
-      embeddedTurns.set(key, {
-        stop: () => execution.abort(),
-        disconnect: () => reply.raw.destroy(),
-        done,
-      })
-      try {
-        await done
-      } finally {
-        embeddedTurns.delete(key)
-      }
+      if (!started && execution.signal.aborted && !abort.signal.aborted) return reply.code(204).send()
     } catch (error) {
       if (abort.signal.aborted) return
+      if (execution.signal.aborted && !started) return reply.code(204).send()
       if (!started) return agentRequestError(reply, error)
-      request.log.error({ err: error }, 'Agent chat stream failed')
+      if (!execution.signal.aborted) request.log.error({ err: error }, 'Agent chat stream failed')
       reply.raw.destroy()
     } finally {
       cameraLifetime.abort()
       cameraTurn?.close()
       reply.raw.off('close', onClose)
+      finishTurn?.()
     }
   })
 }

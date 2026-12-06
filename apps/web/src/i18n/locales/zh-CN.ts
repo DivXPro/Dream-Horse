@@ -477,6 +477,8 @@ const zhCNMessages = {
     },
     history: {
       empty: '暂无历史会话',
+      running: '运行中',
+      unread: '新消息',
       toggle: '会话历史',
       newSession: '新会话',
       close: '关闭',

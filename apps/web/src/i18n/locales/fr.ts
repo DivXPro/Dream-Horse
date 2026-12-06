@@ -481,6 +481,8 @@ export const fr: typeof zhCN = {
     },
     history: {
       empty: 'Aucune conversation précédente',
+      running: 'En cours',
+      unread: 'Nouveaux messages',
       toggle: 'Historique des conversations',
       newSession: 'Nouvelle conversation',
       close: 'Fermer',
