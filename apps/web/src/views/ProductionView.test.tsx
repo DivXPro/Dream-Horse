@@ -612,7 +612,7 @@ const VIDEO_PROVIDERS = {
 }
 
 function videoProvidersWithReferences(
-  options: { mixedReferences?: boolean; maxReferenceImages?: number } = {},
+  options: { mixedReferences?: boolean; maxReferenceImages?: number; durationRange?: [number, number] } = {},
 ) {
   const providers = structuredClone(VIDEO_PROVIDERS) as {
     providers: VideoGenProviderDto[]
@@ -628,6 +628,7 @@ function videoProvidersWithReferences(
       ...mode,
       capabilities: {
         ...mode.capabilities,
+        durationRange: options.durationRange ?? mode.capabilities.durationRange,
         maxReferenceImages: options.maxReferenceImages ?? 4,
         supports: { ...mode.capabilities.supports, mixedReferences: options.mixedReferences ?? true },
       },
@@ -2566,29 +2567,33 @@ describe('ProductionView 开拍链路(按卷)', () => {
   test('拍摄工具栏设置本卷时长并用于预检和开拍', async () => {
     const { session, entityStore, roll } = shootableWorld()
     const shot = upsertProductionShot(session, {
-      rollId: roll.id, durationMs: 5000, imageAssetId: 'asset_sb_1',
+      rollId: roll.id, durationMs: 5500, imageAssetId: 'asset_sb_1',
     })
-    const api = fakeApi(() => [], videoProvidersWithReferences())
+    const api = fakeApi(() => [], videoProvidersWithReferences({ durationRange: [4, 30] }))
     renderView(session, entityStore, api)
 
     await screen.findByTestId(`flow-shoot-ready-${roll.id}`)
     fireEvent.mouseEnter(screen.getByTestId(`flow-shoot-node-${roll.id}`))
     const toolbar = screen.getByTestId(`flow-shoot-node-${roll.id}-toolbar`)
     const control = within(toolbar).getByRole('button', { name: '拍摄时长' })
-    expect(control).toHaveTextContent('5s')
+    expect(control).toHaveTextContent('6s')
+    expect(api.calls.some((call) => call.url.endsWith('/preflight') && call.body?.durationSec === 6)).toBe(true)
     fireEvent.click(control)
     expect(screen.queryByRole('menuitemradio', { name: '3s' })).not.toBeInTheDocument()
-    expect(screen.queryByRole('menuitemradio', { name: '16s' })).not.toBeInTheDocument()
-    fireEvent.click(await screen.findByRole('menuitemradio', { name: '10s' }))
+    expect(screen.queryByRole('menuitemradio', { name: '31s' })).not.toBeInTheDocument()
+    for (let seconds = 4; seconds <= 30; seconds += 1) {
+      expect(screen.getByRole('menuitemradio', { name: `${seconds}s` })).toBeInTheDocument()
+    }
+    fireEvent.click(await screen.findByRole('menuitemradio', { name: '17s' }))
 
-    expect(session.getProductionRoll(roll.id)?.shootDurationSec).toBe(10)
-    expect(session.getProductionShot(shot.id)?.durationMs).toBe(5000)
-    expect(control).toHaveTextContent('10s')
+    expect(session.getProductionRoll(roll.id)?.shootDurationSec).toBe(17)
+    expect(session.getProductionShot(shot.id)?.durationMs).toBe(5500)
+    expect(control).toHaveTextContent('17s')
     await screen.findByTestId(`flow-shoot-ready-${roll.id}`)
-    expect(api.calls.some((call) => call.url.endsWith('/preflight') && call.body?.durationSec === 10)).toBe(true)
+    expect(api.calls.some((call) => call.url.endsWith('/preflight') && call.body?.durationSec === 17)).toBe(true)
     fireEvent.click(screen.getByTestId(`flow-shoot-${roll.id}`))
     await waitFor(() => {
-      expect(api.calls.find((call) => call.body?.rollId === roll.id)?.body?.durationSec).toBe(10)
+      expect(api.calls.find((call) => call.body?.rollId === roll.id)?.body?.durationSec).toBe(17)
     })
   })
 

@@ -65,12 +65,12 @@ const DESCRIPTIONS = {
       'The shot image is backfilled automatically when done — no further tool calls needed.',
   },
   list_video_providers: {
-    'zh-CN': '列出已配置的生视频 provider 及其能力',
-    en: 'List the configured video-generation providers and their capabilities.',
+    'zh-CN': '列出已配置的视频生成服务和模型能力，包括各模型支持的时长范围。',
+    en: 'List the configured video providers and model capabilities, including supported duration ranges.',
   },
   create_video_job: {
-    'zh-CN': '发起视频生成任务(异步 job)。以参考资产(如分镜图)为输入;refId 通常为 sceneId。',
-    en: 'Start a video-generation job (async). Takes reference assets (e.g. storyboard images) as input; refId is usually the sceneId.',
+    'zh-CN': '发起异步视频生成任务，可传入分镜图等参考资产。refId 通常为 sceneId。指定时长前用 list_video_providers 确认所选模型的 durationRange，再传入范围内的整数秒。省略时使用服务端默认时长。',
+    en: "Start an async video-generation job with optional reference assets such as storyboard images. refId is usually the sceneId. Before specifying a duration, check the selected model's durationRange with list_video_providers and choose a whole number of seconds within that range. Omit the duration to use the server default.",
   },
   get_job_status: {
     'zh-CN': '查询生图/生视频任务状态与结果资产(读时推进异步任务)',
@@ -356,8 +356,7 @@ export function generationTools(ctx: AgentToolContext): Record<string, Tool> {
       description: desc('list_video_providers', locale),
       inputSchema: z.object({}),
       execute: async () => {
-        const { providers, defaultProvider } = apiValue(await api.listVideoProviders(), locale)
-        return { providers: providers.map(({ id, capabilities }) => ({ id, capabilities })), defaultProvider }
+        return apiValue(await api.listVideoProviders(), locale)
       },
     }),
 
@@ -380,7 +379,7 @@ export function generationTools(ctx: AgentToolContext): Record<string, Tool> {
         videoOperation: z.enum(['generate', 'edit', 'extend']).optional(),
         subjectIds: z.array(z.string()).max(7).optional(),
         voiceIds: z.array(z.string()).max(3).optional(),
-        durationSeconds: z.number().min(1).max(60).optional(),
+        durationSeconds: z.number().int().min(1).max(60).optional(),
       }),
       execute: async (input) => {
         // VideoGenService body vocabulary (see videogen/service.ts): duration

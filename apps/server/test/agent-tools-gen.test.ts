@@ -938,6 +938,8 @@ describe('generation / assets / preferences tools', () => {
     const seen: VideoGenRequest[] = []
     const probe: VideoGenProvider = {
       id: 'probe',
+      defaultModel: 'probe-standard',
+      models: [{ id: 'probe-standard', label: 'Standard' }, { id: 'probe-short', label: 'Short' }],
       capabilities: {
         modes: ['text_to_video', 'image_to_video'],
         aspectRatios: ['16:9'],
@@ -954,6 +956,9 @@ describe('generation / assets / preferences tools', () => {
         maxVoices: 3,
         maxTotalImages: 10,
         maxTotalReferences: 15,
+      },
+      capabilitiesFor(model) {
+        return model === 'probe-short' ? { ...this.capabilities, durationRange: [4, 8] } : this.capabilities
       },
       async generate(request) {
         seen.push(request)
@@ -975,6 +980,21 @@ describe('generation / assets / preferences tools', () => {
     expect(seen[0]!.subjects).toEqual([{ id: 'element_1', label: '主体 1' }])
     expect(seen[0]!.voices).toEqual([{ id: 'voice_1', label: '音色 1' }])
     expect(seen[0]!.durationSec).toBe(8)
+
+    expect(await callTool('list_video_providers', {})).toMatchObject({
+      providers: expect.arrayContaining([expect.objectContaining({
+        id: 'probe',
+        models: expect.arrayContaining([expect.objectContaining({
+          id: 'probe-short', capabilities: expect.objectContaining({ durationRange: [4, 8] }),
+        })]),
+      })]),
+    })
+    for (const durationSeconds of [3, 7.6, 9]) {
+      await expect(callTool('create_video_job', {
+        prompt: '夜戏', model: 'probe-short', durationSeconds,
+      })).rejects.toThrow('accepts 4–8s in whole seconds')
+    }
+    expect(seen).toHaveLength(1)
   })
 
   test('preferences set/get round-trip with prefix filter', async () => {

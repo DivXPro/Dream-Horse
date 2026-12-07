@@ -411,9 +411,10 @@ export function ShootFlowNode({ selected }: { selected?: boolean | undefined }) 
   const totalDuration = shots.every((shot) => Number.isFinite(shot.durationMs) && (shot.durationMs ?? 0) > 0)
     ? Math.min(budgetSec, videoDurationSec(shots, budgetSec))
     : budgetSec
+  const roundedDurationSec = Math.round(totalDuration)
   const defaultDurationSec = capabilities
-    ? Math.min(capabilities.durationRange[1], Math.max(capabilities.durationRange[0], totalDuration))
-    : totalDuration
+    ? Math.min(capabilities.durationRange[1], Math.max(capabilities.durationRange[0], roundedDurationSec))
+    : Math.max(1, roundedDurationSec)
   const storedDurationSec = rollShootDurationSec(roll)
   const explicitDurationSec =
     storedDurationSec !== undefined &&

@@ -275,6 +275,7 @@ describe('video-gen advanced inputs (keyframes / omni refs)', () => {
 
   test.each([
     [{ durationSec: 31 }, 'accepts 3–30s'],
+    [{ durationSec: 7.5 }, 'accepts 3–30s'],
     [{ resolution: '8k' }, 'Unsupported video resolution'],
     [{ timeline: [{ text: 'Opening', durationSec: 5 }] }, 'Storyboard panels must correspond'],
   ])('preflight validates model settings and panel alignment for %j', async (overrides, message) => {

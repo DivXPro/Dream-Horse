@@ -12,7 +12,7 @@ import {
   artStyleDisplayName,
   BUILT_IN_ART_STYLES,
   findArtStyle,
-  ROLL_BUDGET_OPTIONS,
+  ROLL_MAX_SEC,
 } from '@dreamloom/script-core'
 import type { ArtStyle, ProductionSettings } from '@dreamloom/script-core'
 import { cn } from '@/lib/utils'
@@ -223,9 +223,9 @@ export function ShootDurationControl({
 }) {
   const { t } = useTranslation()
   const effective = value ?? automaticValue
-  const options = ROLL_BUDGET_OPTIONS.filter((seconds) =>
-    durationRange === undefined || (seconds >= durationRange[0] && seconds <= durationRange[1]),
-  )
+  const min = Math.ceil(durationRange?.[0] ?? 1)
+  const max = Math.floor(durationRange?.[1] ?? ROLL_MAX_SEC)
+  const options = Array.from({ length: Math.max(0, max - min + 1) }, (_, index) => min + index)
   return (
     <DropdownMenu>
       <DropdownMenuTrigger

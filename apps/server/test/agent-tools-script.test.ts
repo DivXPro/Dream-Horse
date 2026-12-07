@@ -270,6 +270,12 @@ describe('server script tools in chat', () => {
     await expect(execute('create_production_shots', {
       rollId: inserted.rollId, shots: [{ description: '雾笼罩码头', durationMs: 15000 }],
     })).resolves.toEqual({ shotIds: [shots[0]!.id] })
+    await expect(execute('create_production_shots', {
+      rollId: inserted.rollId, shots: [{ description: '雾笼罩码头', durationMs: 1500 }],
+    })).rejects.toThrow('整数秒')
+    await expect(execute('create_production_shots', {
+      rollId: inserted.rollId, shots: [{ description: '雾笼罩码头', durationMs: 16000 }],
+    })).rejects.toThrow('整数秒')
   })
 
   test('moves production shots within a roll and preserves their image, references, and timing', async () => {

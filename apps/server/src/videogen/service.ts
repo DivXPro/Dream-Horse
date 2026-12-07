@@ -642,8 +642,13 @@ export class VideoGenService implements GenJobAdvancer {
     }
     const [min, max] = caps.durationRange
     const durationSec = body['durationSec'] ?? clampDuration(5, caps.durationRange)
-    if (typeof durationSec !== 'number' || !Number.isFinite(durationSec) || durationSec < min || durationSec > max) {
-      throw new VideoGenError('INVALID_REQUEST', `The selected video model accepts ${min}–${max}s`)
+    if (
+      typeof durationSec !== 'number' ||
+      !Number.isInteger(durationSec) ||
+      durationSec < min ||
+      durationSec > max
+    ) {
+      throw new VideoGenError('INVALID_REQUEST', `The selected video model accepts ${min}–${max}s in whole seconds`)
     }
     const defaultResolution = caps.resolutions.find((value) => value === '720p' || value === '768p') ?? caps.resolutions[0]
     const requestedResolution = body['resolution'] ?? defaultResolution

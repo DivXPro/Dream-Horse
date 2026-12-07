@@ -195,6 +195,9 @@ type StoryboardShotInput = {
   durationMs?: number
 }
 
+const PRODUCTION_SHOT_MIN_MS = 1000
+const PRODUCTION_SHOT_MAX_MS = ROLL_MAX_SEC * 1000
+
 function productionRoll(ctx: Pick<Ctx, 'session'>, rollId: ProductionRollId) {
   const roll = ctx.session.getProductionRoll(rollId)
   if (!roll || ctx.session.getScene(roll.sceneId)?.episodeId !== roll.episodeId) {
@@ -433,6 +436,19 @@ const executors: Record<ScriptCommandName, (ctx: Ctx, input: never) => unknown> 
     const rollId = input.rollId as ProductionRollId
     const roll = ctx.session.getProductionRoll(rollId)
     if (!roll) throw new ScriptCommandError('create_production_shots failed: roll not found')
+    if (input.shots.some(({ durationMs }) =>
+      !Number.isInteger(durationMs) ||
+      durationMs % 1000 !== 0 ||
+      durationMs < PRODUCTION_SHOT_MIN_MS ||
+      durationMs > PRODUCTION_SHOT_MAX_MS
+    )) {
+      throw new ScriptCommandError(pick({
+        'zh-CN': `create_production_shots failed: 每段时长必须是 ${PRODUCTION_SHOT_MIN_MS / 1000}–${PRODUCTION_SHOT_MAX_MS / 1000}s 的整数秒`,
+        en: `create_production_shots failed: each shot duration must be a whole number of seconds from ${PRODUCTION_SHOT_MIN_MS / 1000} to ${PRODUCTION_SHOT_MAX_MS / 1000}s`,
+        ja: `create_production_shots failed: 各カットの尺は ${PRODUCTION_SHOT_MIN_MS / 1000}–${PRODUCTION_SHOT_MAX_MS / 1000} 秒の整数で指定してください`,
+        ru: `create_production_shots failed: длительность каждого кадра должна быть целым числом секунд от ${PRODUCTION_SHOT_MIN_MS / 1000} до ${PRODUCTION_SHOT_MAX_MS / 1000}`,
+      }, ctx.locale))
+    }
     // 先完整解析再写入:任一未知 @角色 都不得留下半批分镜或悬空引用。
     const parsedShots = input.shots.map((shot) => parseShotDescription(ctx, shot.description))
     const existingShots = ctx.session.getProductionShotsByRoll(rollId)
