@@ -1,4 +1,4 @@
-# Writing Performances for Production Storyboards
+# Writing Performances for Production Shots
 
 Use this guide to choose a performance. Work out what the character wants to change, what gets in the way, and what they have just learned from the other person or the environment. Turn that decision into something an actor can do and the audience can see or hear. Follow the screenplay, existing shots, what each character knows at that moment, and the user's direction.
 
@@ -35,9 +35,9 @@ Decide what the audience should read in each shot. For a continuous event, compa
 
 For video, use a visible trigger to establish causal order. For a still prompt, choose only the most important instant in the shot.
 
-## Write Change When a Storyboard Image Exists
+## Write Change When a Shot Image Exists
 
-When a storyboard image or visual reference exists, the image carries the static composition and the text carries change over time. Mark the starting state, the trigger, how the action or expression changes, and where it comes to rest.
+When a shot image or visual reference exists, the image carries the static composition and the text carries change over time. Mark the starting state, the trigger, how the action or expression changes, and where it comes to rest.
 
 - **Action chain:** object, direction, size, speed, and follow-through.
 - **Expression change:** observable parts and their progression, such as eyeline, eyelids, brows, jaw, mouth corners, breath, and tension in the hands. Avoid conclusions such as “angry” or “sad.”

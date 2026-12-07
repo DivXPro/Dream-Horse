@@ -216,7 +216,7 @@ describe('load_agent_skill', () => {
     const craftEn = readFileSync(new URL('creative/production-shot-craft/SKILL.en.md', realDir), 'utf8')
 
     expect(screenplay.content).toContain('聊天')
-    expect(production).toMatchObject({ version: '1.2.0' })
+    expect(production).toMatchObject({ version: '1.3.0' })
     expect(production.content).toContain('production-shot-craft')
     expect(production.content).toContain('拆分、合并')
     expect(craft.content).toContain('继承剧本分镜的运镜配置')
@@ -224,23 +224,23 @@ describe('load_agent_skill', () => {
     expect(craft.content).toContain('不得只继承画面内容而省略摄影方案')
     expect(craft.content).toContain('沿用场次座次与可见范围')
     expect(craft.content).toContain('从同一套场内布局推导构图')
-    expect(craft.content).toContain('已有分镜图时的动态描绘')
+    expect(craft.content).toContain('已有镜头图时的动态描绘')
     expect(craft.content).toContain('重点写画面在时间中如何变化')
     expect(craft.content).toContain('对白内容和说话语气与动作、表情同等重要')
     const productionOperations = await callSkillTool(realDir, {
       skillId: 'production-storyboarding',
       path: 'references/system-operation.md',
     })
-    expect(productionOperations.content).toContain('不得只继承画面而漏掉运镜配置')
+    expect(productionOperations.content).toContain('展开为可执行的起幅、路径、速度和落幅')
     expect(productionOperations.content).toContain('座次、地标与朝向以剧本分镜的基准全景为准')
     expect(productionOperations.content).toContain('动作与表情的变化、对白原句和说话语气')
     expect(productionOperations.content).toContain('在卷内已有镜头之间插镜')
     expect(productionOperations.content).toContain('禁止为腾位置改写')
-    expect(craft).toMatchObject({ version: '1.1.0' })
-    expect(craftEn).toContain('version: "1.1.0"')
+    expect(craft).toMatchObject({ version: '1.2.0' })
+    expect(craftEn).toContain('version: "1.2.0"')
     expect(craftEn).toContain('Inherit the Camera Plan from Screenplay Panels')
     expect(craftEn).toContain('Carry the Scene')
-    expect(craftEn).toContain('Describe Motion When a Storyboard Image Exists')
+    expect(craftEn).toContain('Describe Motion When a Shot Image Exists')
     expect(craftEn).toContain('Never omit it silently.')
     for (const path of ['references/acting-performance.md', 'references/shot-timing.md']) {
       const screenplayReference = await callSkillTool(realDir, { skillId: 'storyboarding', path })
@@ -248,6 +248,52 @@ describe('load_agent_skill', () => {
       expect(screenplayReference.error?.code).toBe('SKILL_PATH_NOT_ALLOWED')
       expect(productionReference).toMatchObject({ skillId: 'production-shot-craft', path, content: expect.any(String) })
     }
+  })
+
+  test('keeps uninterrupted takes as one production shot with ordered single-frame references', async () => {
+    const realDir = defaultAgentSkillsDir()
+    const screenplay = await callSkillTool(realDir, { skillId: 'storyboarding' })
+    const screenplayOperations = await callSkillTool(realDir, {
+      skillId: 'storyboarding', path: 'references/system-operation.md',
+    })
+    const production = await callSkillTool(realDir, { skillId: 'production-storyboarding' })
+    const productionOperations = await callSkillTool(realDir, {
+      skillId: 'production-storyboarding', path: 'references/system-operation.md',
+    })
+    const craft = await callSkillTool(realDir, { skillId: 'production-shot-craft' })
+    const craftEn = readFileSync(new URL('creative/production-shot-craft/SKILL.en.md', realDir), 'utf8')
+    const video = await callSkillTool(realDir, { skillId: 'video-generation' })
+    const promptWriting = await callSkillTool(realDir, { skillId: 'video-prompt-writing' })
+
+    expect(screenplay).toMatchObject({ version: '2.5.0' })
+    expect(screenplay.content).toContain('每张场次分镜卡呈现一个可独立成图的关键画面')
+    expect(screenplay.content).toContain('禁止宫格')
+    expect(screenplayOperations.content).toContain('每张卡独立调用')
+    expect(screenplayOperations.content).toContain('单帧满画幅')
+
+    expect(production).toMatchObject({ version: '1.3.0' })
+    expect(production.content).toContain('# 制片胶片镜头')
+    expect(production.content).toContain('每个一镜到底对应一张制片镜头卡')
+    expect(production.content).toContain('不要按分镜卡数量拆成多个镜头')
+    expect(production.content).toContain('当前制片卡只保存一张 `imageAssetId`')
+    expect(productionOperations.content).toContain('使用干净的起幅单帧')
+    expect(productionOperations.content).toContain('一镜到底的多张参考图按起幅、中间状态、落幅排序')
+    expect(productionOperations.content).toContain('宫格、分屏或拼贴不能作为参考帧')
+
+    expect(craft.content).toContain('一镜到底与多张分镜参考')
+    expect(craft.content).toContain('## 制片镜头的表演提示词')
+    expect(craft.content).toContain('同一镜头、全程无切镜')
+    expect(craft.content).toContain('模型只支持首帧和尾帧时')
+    expect(craftEn).toContain('One Uninterrupted Take with Multiple Storyboard References')
+    expect(craftEn).toContain('Acting in Production Shot Prompts')
+    expect(craftEn).toContain('same shot, no cuts')
+
+    expect(video).toMatchObject({ version: '1.2.0' })
+    expect(video.content).toContain('多张分镜图约束同一个连续镜头')
+    expect(video.content).toContain('`keyframeAssetIds` 按顺序')
+    expect(video.content).toContain('`referenceAssetIds` 按起幅、落幅')
+    expect(promptWriting).toMatchObject({ version: '1.1.0' })
+    expect(promptWriting.content).toContain('起幅 → 中间节点 → 落幅')
   })
 
   test('ships character appearance guidance with sourced nationality and era dimensions', async () => {

@@ -44,7 +44,7 @@ describe('storyboarding skill chat orchestration', () => {
           if (system) {
             const serialized = JSON.stringify(system)
             sawVersionedSkillCatalog = /production-storyboarding \(version [^)]+\)/.test(serialized)
-            sawProductionSkillInstruction = /制片胶片和分镜[^\n]+?load_agent_skill[^。]+`production-storyboarding`/u.test(system.content)
+            sawProductionSkillInstruction = /制片胶片和镜头[^\n]+?load_agent_skill[^。]+`production-storyboarding`/u.test(system.content)
           }
           const userIndex = options.prompt.map((message) => message.role).lastIndexOf('user')
           const user = JSON.stringify(options.prompt[userIndex])
@@ -71,12 +71,12 @@ describe('storyboarding skill chat orchestration', () => {
           }
           if (toolResults.length === 2) {
             const serialized = JSON.stringify(toolResults[1])
-            sawProductionPerformanceGuidance &&= serialized.includes('## 制片分镜的表演提示词')
+            sawProductionPerformanceGuidance &&= serialized.includes('## 制片镜头的表演提示词')
           }
           if (toolResults.length === 3) {
             const serialized = JSON.stringify(toolResults[2])
             sawActingReference = serialized.includes('"path":"references/acting-performance.md"')
-              && serialized.includes('# 制片分镜表演写法')
+              && serialized.includes('# 制片镜头表演写法')
               && serialized.includes('## 台词怎么说')
           }
           const finish = (unified: 'stop' | 'tool-calls') => ({
@@ -165,7 +165,7 @@ describe('storyboarding skill chat orchestration', () => {
       expect(firstStep.system.includes('# 剧本分镜板')).toBe(shouldLoad)
       expect(firstStep.system.includes('# 影视分镜创作')).toBe(shouldLoad)
       expect(firstStep.system.includes('自动分镜保留本轮开始时已有的实质镜头')).toBe(shouldLoad)
-      expect(firstStep.system).not.toContain('## 制片分镜的表演提示词')
+      expect(firstStep.system).not.toContain('## 制片镜头的表演提示词')
       expect(firstStep.shotDescription).toMatchObject({ description: expect.stringContaining('对白只概述') })
       for (const field of ['continuity', 'lightPath']) {
         expect(firstStep.requiredShotFields.includes(field)).toBe(shouldLoad)
