@@ -3,6 +3,7 @@ import type { AgentLocale } from '../i18n/locale.js'
 import type { DramaContentLanguage } from '@dreamloom/script-core'
 import { agentDisplayName, DEFAULT_AGENT_PROFILE } from '../profile.js'
 import { defaultAgentSkillsDir, discoverAgentSkills } from './skills.js'
+import type { AgentCreativeSkillPaths } from './skills.js'
 import { buildTodoListPolicy } from './todo-list.js'
 import * as en from './prompts/en.js'
 import * as ja from './prompts/ja.js'
@@ -129,7 +130,7 @@ export function buildContentLanguageDirective(
 function readGuide(file: string, skillsDir: URL): string | undefined {
   const read = (name: string): string | undefined => {
     try {
-      return readFileSync(new URL(name, skillsDir), 'utf8').trim()
+      return readFileSync(new URL(`system/${name}`, skillsDir), 'utf8').trim()
     } catch {
       return undefined
     }
@@ -152,6 +153,7 @@ export function buildAgentSystemPrompt(
   skillsDir: URL = defaultAgentSkillsDir(),
   locale: AgentLocale = 'zh-CN',
   agentName: string = DEFAULT_AGENT_PROFILE.name,
+  creativeSkills?: AgentCreativeSkillPaths,
 ): string {
   const copy = PROMPTS[locale] ?? en
   const sections = [copy.buildPersona(JSON.stringify(agentDisplayName(agentName, locale)), REPLY_LANGUAGES[locale])]
@@ -160,9 +162,10 @@ export function buildAgentSystemPrompt(
     const body = readGuide(file, skillsDir)
     if (body !== undefined) sections.push(`## ${title}\n\n${body}`)
   }
-  const skills = discoverAgentSkills(skillsDir, locale)
+  const skills = discoverAgentSkills(skillsDir, locale, creativeSkills)
+    .filter(({ id }) => !copy.GUIDE_FILES.some(([file]) => file.startsWith(`${id}/`)))
   if (skills.length > 0) {
-    const catalog = skills.map((skill) => `- ${skill.id} (version ${skill.version}): ${skill.description}`).join('\n')
+    const catalog = skills.map((skill) => `- [${skill.group}] ${skill.id} (version ${skill.version}): ${skill.description}`).join('\n')
     sections.push(`## ${copy.SKILLS_SECTION_HEADER}\n\n${copy.SKILLS_SECTION_INSTRUCTION}\n\n${catalog}`)
   }
   return sections.join('\n\n')

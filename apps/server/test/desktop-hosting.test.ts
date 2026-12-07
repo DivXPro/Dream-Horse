@@ -319,11 +319,13 @@ describe('agentSkillsDir plumbing', () => {
   beforeAll(() => {
     skillsTmp = mkdtempSync(join(tmpdir(), 'dreamloom-tmp-skills-'))
     skillsDir = new URL(`file://${skillsTmp}/`)
-    writeFileSync(join(skillsTmp, 'system-operation.md'), `# 临时系统操作指南\n\n${SYSTEM_MARKER}\n`)
-    writeFileSync(join(skillsTmp, 'screenwriting.md'), `# 临时剧本创作原则\n\n${SCREENWRITING_MARKER}\n`)
-    mkdirSync(join(skillsTmp, 'tmp-skill'), { recursive: true })
+    mkdirSync(join(skillsTmp, 'system/system-operation/references'), { recursive: true })
+    mkdirSync(join(skillsTmp, 'system/screenplay-operations/references'), { recursive: true })
+    writeFileSync(join(skillsTmp, 'system/system-operation/references/operations.md'), `# 临时系统操作指南\n\n${SYSTEM_MARKER}\n`)
+    writeFileSync(join(skillsTmp, 'system/screenplay-operations/references/operations.md'), `# 临时剧本创作原则\n\n${SCREENWRITING_MARKER}\n`)
+    mkdirSync(join(skillsTmp, 'creative/tmp-skill'), { recursive: true })
     writeFileSync(
-      join(skillsTmp, 'tmp-skill', 'SKILL.md'),
+      join(skillsTmp, 'creative/tmp-skill', 'SKILL.md'),
       '---\nname: tmp-skill\ndescription: 测试用最小 Skill。\nmetadata:\n  version: "0.0.1"\n---\n\n# 临时技能\n',
     )
   })

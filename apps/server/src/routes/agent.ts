@@ -71,6 +71,7 @@ export function agentRoutes(
   const runtime = createAgentRuntime({
     providers: agentChatProviders,
     skillsDir: app.agentSkillsDir,
+    ...(app.creativeSkills ? { creativeSkills: app.creativeSkills } : {}),
     ...(stepBudgets ? { stepBudgets } : {}),
     attachmentLimits: app.agentAttachments.limits,
     ocr: app.ocr,

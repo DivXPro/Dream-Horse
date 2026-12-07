@@ -140,6 +140,17 @@ node apps/desktop/scripts/win-launch-smoke.mjs   # Windows 最小冒烟
 
 ## 桌面 Agent 子进程
 
+系统操作 Skill 随应用发布。创作 Skill 随安装包提供模板，桌面端启动时会在用户主目录生成可编辑的副本。内嵌 Agent 和桌面 Agent 子进程使用同一套路径。
+
+| 平台 | 系统操作 Skill | 可编辑的创作 Skill |
+| --- | --- | --- |
+| macOS | `DreamHorse.app/Contents/Resources/agent/skills/system/` | `~/.horse/skills/` |
+| Windows | `<安装目录>\resources\agent\skills\system\` | `%USERPROFILE%\.horse\skills\` |
+
+在 Finder 按 `⌘⇧G` 可直接打开 `~/.horse/skills/`。每个创作 Skill 各有一个文件夹，可以修改其中的 `SKILL.md` 和 `references/`。工具在下次加载时读取修改后的内容。
+
+升级后首次启动会补齐缺少的创作 Skill，并更新仍与上次发放内容完全一致的副本。包含用户修改的整个 Skill 文件夹会保留。安装包里的原始模板位于 `agent/creative-skill-templates/`，当本地副本缺失或入口无效时提供默认内容。公共 `.agents/skills/` 在自动扫描范围之外。 [Skill 维护说明](../packages/agent-runtime/agent-skills/README.md)
+
 桌面端默认使用内嵌 Agent。设置 `DREAMLOOM_DESKTOP_AGENT_MODE=subprocess` 后启动应用，
 可试用独立 Agent 进程。已有桌面实例需先退出，切回内嵌模式时移除该环境变量或设为 `embedded`。
 从仓库启动时，先构建 Web，再运行桌面程序。

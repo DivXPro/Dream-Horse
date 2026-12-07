@@ -98,11 +98,11 @@ Drama 天然表示「要拍出来的一部东西」，比 Work / Project 更具�
 | --- | --- |
 | 工具名 | `read_script` / `create_scene` / `move_block` 等保持不动，它们操作的是正文 |
 | 工具描述 | 涉及容器的说「剧目」，如「列出剧目全部角色」「不是本剧目的…」；涉及正文的说「剧本文档」 |
-| `system-operation.md` | 定位句「剧目是容器，剧本是其中的正文」；实体字典是「剧目级字典」 |
-| `screenwriting.md`、`storyboarding/*` | 里面的「剧本」都指正文，保留；不要改成「剧目」 |
+| `system/system-operation/references/operations.md` | 定位句「剧目是容器，剧本是其中的正文」；实体字典是「剧目级字典」 |
+| `system/screenplay-operations/`、`system/storyboarding/` | 里面的「剧本」都指正文 |
 | 禁用 | 不要再用「工作区」指剧目——代码与文案里都已改为 drama / 剧目 |
 
-Agent 的 system prompt 在首次构建后缓存，改完 `agent-skills/*.md` 需要重启 server 才生效。
+Agent 在构建本轮提示词时读取常驻指南，其他 Skill 按需加载。内置技能的目录与发布流程见 [Agent Skills 维护说明](../packages/agent-runtime/agent-skills/README.md)。
 
 ## 六、Agent 资源引用
 

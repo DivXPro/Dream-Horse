@@ -105,7 +105,9 @@ try {
   for (const path of [
     join(resourcesDir, 'web/index.html'),
     join(resourcesDir, 'server-resources/drizzle'),
-    join(resourcesDir, 'server-resources/agent-skills'),
+    join(resourcesDir, 'agent/skills/system/system-operation/references/operations.md'),
+    join(resourcesDir, 'agent/skills/system/storyboarding/SKILL.md'),
+    join(resourcesDir, 'agent/creative-skill-templates/storyboard-craft/references/lighting.md'),
     join(unpackedNativeDir, 'dist/main.cjs'),
     join(unpackedNativeDir, 'dist/agent-worker.cjs'),
     join(unpackedNativeDir, 'dist/forma-worker.cjs'),

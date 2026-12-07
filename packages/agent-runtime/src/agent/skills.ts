@@ -1,5 +1,6 @@
-import { readdirSync, readFileSync } from 'node:fs'
-import type { Dirent } from 'node:fs'
+import { lstatSync, readdirSync, readFileSync, statSync } from 'node:fs'
+import { resolve } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { parse } from 'yaml'
 import type { AgentLocale } from '../i18n/locale.js'
 
@@ -15,6 +16,13 @@ export function defaultAgentSkillsDir(): URL {
 const SKILL_NAME = /^[a-z0-9]+(?:-[a-z0-9]+)*$/
 const SKILL_REFERENCE = /^references\/[A-Za-z0-9][A-Za-z0-9._-]*\.md$/
 const REFERENCE_LINK = /\]\((references\/[A-Za-z0-9][A-Za-z0-9._-]*\.md)\)/g
+const SKILL_GROUPS = ['system', 'creative'] as const
+type AgentSkillGroup = typeof SKILL_GROUPS[number]
+
+export type AgentCreativeSkillPaths = {
+  bundledDir: URL
+  editableDir?: URL
+}
 
 export type AgentSkillErrorCode = 'SKILL_NOT_FOUND' | 'SKILL_INVALID' | 'SKILL_PATH_NOT_ALLOWED' | 'SKILL_DOCUMENT_UNAVAILABLE'
 
@@ -27,11 +35,12 @@ export class AgentSkillError extends Error {
 
 export type AgentSkillSummary = {
   id: string
+  group: AgentSkillGroup
   description: string
   version: string
 }
 
-export type AgentSkillDocument = Omit<AgentSkillSummary, 'id'> & {
+export type AgentSkillDocument = Omit<AgentSkillSummary, 'id' | 'group'> & {
   skillId: string
   path: string
   content: string
@@ -44,11 +53,29 @@ type AgentSkillPackage = AgentSkillSummary & {
   references: string[]
 }
 
-function readPackage(skillId: string, skillsDir: URL): AgentSkillPackage {
+function skillRoots(skillsDir: URL, creativeSkills?: AgentCreativeSkillPaths): Record<AgentSkillGroup, URL> {
+  return {
+    system: new URL('system/', skillsDir),
+    creative: creativeSkills?.bundledDir ?? new URL('creative/', skillsDir),
+  }
+}
+
+function readPackage(skillId: string, roots: Record<AgentSkillGroup, URL>): AgentSkillPackage {
   if (!SKILL_NAME.test(skillId) || skillId.length > 64) {
     throw new AgentSkillError('SKILL_NOT_FOUND', `unknown skill: ${skillId}`)
   }
-  const root = new URL(`${skillId}/`, skillsDir)
+  const groups = SKILL_GROUPS.filter((group) =>
+    statSync(new URL(`${skillId}/`, roots[group]), { throwIfNoEntry: false })?.isDirectory(),
+  )
+  if (groups.length > 1) {
+    throw new AgentSkillError('SKILL_INVALID', `duplicate skill id: ${skillId}`)
+  }
+  const [group] = groups
+  if (!group) throw new AgentSkillError('SKILL_NOT_FOUND', `skill not found: ${skillId}`)
+  return readPackageAt(skillId, group, new URL(`${skillId}/`, roots[group]))
+}
+
+function readPackageAt(skillId: string, group: AgentSkillGroup, root: URL): AgentSkillPackage {
   let source: string
   try {
     source = readFileSync(new URL('SKILL.md', root), 'utf8')
@@ -69,6 +96,7 @@ function readPackage(skillId: string, skillsDir: URL): AgentSkillPackage {
     const body = source.slice(match[0].length).trim()
     return {
       id: skillId,
+      group,
       description: metadata.description.trim(),
       version: metadata.metadata.version,
       root,
@@ -90,22 +118,25 @@ function warnChineseSkillFallback(locale: AgentLocale, skillId: string, path: st
 export function discoverAgentSkills(
   skillsDir: URL = defaultAgentSkillsDir(),
   locale: AgentLocale = 'zh-CN',
+  creativeSkills?: AgentCreativeSkillPaths,
 ): AgentSkillSummary[] {
-  let entries: Dirent[]
-  try {
-    entries = readdirSync(skillsDir, { withFileTypes: true })
-  } catch {
-    return []
+  const roots = skillRoots(skillsDir, creativeSkills)
+  const ids = new Set<string>()
+  for (const group of SKILL_GROUPS) {
+    const root = roots[group]
+    if (!statSync(root, { throwIfNoEntry: false })?.isDirectory()) continue
+    for (const entry of readdirSync(root, { withFileTypes: true })) {
+      if (entry.isDirectory()) ids.add(entry.name)
+    }
   }
   const skills: AgentSkillSummary[] = []
-  for (const entry of entries) {
-    if (!entry.isDirectory()) continue
+  for (const skillId of ids) {
     try {
-      const { id, description, version } = readPackage(entry.name, skillsDir)
+      const { id, group, description, version } = readPackage(skillId, roots)
       warnChineseSkillFallback(locale, id, 'SKILL.md')
-      skills.push({ id, description, version })
+      skills.push({ id, group, description, version })
     } catch (error) {
-      console.warn(`[agent] skill package skipped: ${entry.name}: ${error instanceof Error ? error.message : 'invalid package'}`)
+      console.warn(`[agent] skill package skipped: ${skillId}: ${error instanceof Error ? error.message : 'invalid package'}`)
     }
   }
   return skills.sort((a, b) => a.id.localeCompare(b.id))
@@ -116,8 +147,13 @@ export function loadAgentSkillDocument(
   path: string = 'SKILL.md',
   skillsDir: URL = defaultAgentSkillsDir(),
   locale: AgentLocale = 'zh-CN',
+  creativeSkills?: AgentCreativeSkillPaths,
 ): AgentSkillDocument {
-  const skill = readPackage(skillId, skillsDir)
+  const bundled = readPackage(skillId, skillRoots(skillsDir, creativeSkills))
+  const override = bundled.group === 'creative' && creativeSkills?.editableDir
+    ? readEditableSkill(skillId, creativeSkills.editableDir)
+    : undefined
+  const skill = override ?? bundled
   if (path === 'SKILL.md') {
     warnChineseSkillFallback(locale, skill.id, path)
     return { skillId: skill.id, description: skill.description, version: skill.version, path, content: skill.body, references: skill.references }
@@ -126,10 +162,27 @@ export function loadAgentSkillDocument(
     throw new AgentSkillError('SKILL_PATH_NOT_ALLOWED', `reference is not declared in SKILL.md: ${path}`)
   }
   try {
+    if (override && (!lstatSync(new URL('references', skill.root)).isDirectory()
+      || !lstatSync(new URL(path, skill.root)).isFile())) {
+      throw new Error('editable skill references must be regular Markdown files')
+    }
     const content = readFileSync(new URL(path, skill.root), 'utf8').trim()
     warnChineseSkillFallback(locale, skill.id, path)
     return { skillId: skill.id, description: skill.description, version: skill.version, path, content, references: skill.references }
   } catch {
     throw new AgentSkillError('SKILL_DOCUMENT_UNAVAILABLE', `skill document unavailable: ${skillId}/${path}`)
+  }
+}
+
+function readEditableSkill(skillId: string, editableDir: URL): AgentSkillPackage | undefined {
+  try {
+    const root = new URL(`${skillId}/`, editableDir)
+    if (!lstatSync(resolve(fileURLToPath(editableDir)), { throwIfNoEntry: false })?.isDirectory()
+      || !lstatSync(new URL(`${skillId}`, editableDir), { throwIfNoEntry: false })?.isDirectory()
+      || !lstatSync(new URL('SKILL.md', root)).isFile()) return undefined
+    return readPackageAt(skillId, 'creative', root)
+  } catch (error) {
+    console.warn(`[agent] editable skill skipped: ${skillId}: ${error instanceof Error ? error.message : 'invalid package'}`)
+    return undefined
   }
 }

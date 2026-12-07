@@ -8,7 +8,10 @@ export type DesktopPaths = {
   userDataDir: string
   /** 资源目录，包含 drizzle/ 子目录。 */
   resourcesDir: string
+  /** Agent 的内置 Skill 目录。 */
   agentSkillsDir: string
+  creativeSkillTemplatesDir?: string
+  editableCreativeSkillsDir?: string
   /** web 构建产物目录:含 index.html。 */
   webDistDir: string
 }
@@ -41,7 +44,7 @@ export function configureDesktopIdentity(app: App): void {
 /**
  * 桌面数据/资源路径解析。
  * - dev: 使用启动时选定的独立 profile，复用仓库内的迁移、Skills 和 Web 构建。
- * - packaged(Task 6 布局):资源由 process.resourcesPath 提供。
+ * - packaged: 资源由 process.resourcesPath 提供。
  */
 export function resolveDesktopPaths(app: App): DesktopPaths {
   const envUserDataDir = process.env.DREAMLOOM_USER_DATA_DIR
@@ -53,11 +56,12 @@ export function resolveDesktopPaths(app: App): DesktopPaths {
       webDistDir: join(repoRoot, 'apps', 'web', 'dist'),
     }
   }
-  const resourcesDir = join(process.resourcesPath, 'server-resources')
   return {
     userDataDir: envUserDataDir ?? app.getPath('userData'),
-    resourcesDir,
-    agentSkillsDir: join(resourcesDir, 'agent-skills'),
+    resourcesDir: join(process.resourcesPath, 'server-resources'),
+    agentSkillsDir: join(process.resourcesPath, 'agent', 'skills'),
+    creativeSkillTemplatesDir: join(process.resourcesPath, 'agent', 'creative-skill-templates'),
+    editableCreativeSkillsDir: join(app.getPath('home'), '.horse', 'skills'),
     webDistDir: join(process.resourcesPath, 'web'),
   }
 }

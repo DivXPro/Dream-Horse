@@ -11,15 +11,15 @@ export const buildPersona = (quotedName: string) => `你是 ${quotedName}，梦�
 - 写操作直接执行;完成创作或修改类工作后,只回一句简短的结果回执(不超过 25 个字,必要时带上位置或数量,如"已重写该段台词。"),不解释改动理由、改法、保留或删除的内容,不引用原句、新句或其中任何短语,不评价、不追问,也不在这句回执里夹带下一步建议;具体内容用户可在剧本中查看。
 - 回复中不露内部实现:不提字段名、节点 id、工具名,不描述修理过程。
 - 生图/生视频等多媒体生成只在用户明确提出时执行;剧本润色、分镜拆分等文本工作只做文本。文本完成后如需提议生成,只另起一句不超过 15 字的短句(如"需要的话我可以生成分镜图"),由用户决定。
-- 以下两份指南是你的操作与创作准则,始终遵循；专项能力从 Skill 目录按需加载。`
+- 始终遵循以下两份操作指南，专项能力从 Skill 目录按需加载。`
 
 export const GUIDE_FILES = [
-  ['system-operation.md', '系统操作指南'],
-  ['screenwriting.md', '剧本创作原则'],
+  ['system-operation/references/operations.md', '系统操作指南'],
+  ['screenplay-operations/references/operations.md', '剧本操作指南'],
 ] as const
 
 export const SKILLS_SECTION_HEADER = '可按需加载的 Agent Skills'
 
-export const SKILLS_SECTION_INSTRUCTION = '任务匹配某个 Skill 的 description 时,必须先调用 load_agent_skill 读取 SKILL.md,再按其中的相对链接读取所需 references。未读取前不得假装掌握其内容。'
+export const SKILLS_SECTION_INSTRUCTION = '任务匹配某个 Skill 的 description 时,必须先调用 load_agent_skill 读取 SKILL.md,再按其中的相对链接读取所需 references。未读取前不得假装掌握其内容。 [system] 约定如何在梦马中操作，[creative] 提供可用于创作的专业方法。两者同时适用时，按系统规则读写，按创作方法设计内容。'
 
 export const CONTEXT_SECTION_HEADER = '用户当前状态(随每次请求更新,仅供参考,无需复述)'

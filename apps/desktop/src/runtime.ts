@@ -7,6 +7,8 @@ import type { CameraAgentCapability } from '@dreamloom/script-core'
 import { createServerRuntime } from '@dreamloom/server/runtime'
 import fastifyStatic from '@fastify/static'
 import { createDesktopAgentProcess, type ForkDesktopAgent } from './agent-process.js'
+import { syncCreativeSkills } from './creative-skills.js'
+import type { AgentCreativeSkillPaths } from '@dreamloom/agent-runtime/agent/skills'
 
 // Electron 的 ABI 与仓库内 Node 不同:better-sqlite3 需要独立的预编译副本
 // (scripts/ensure-electron-native.mjs 产物,落在 <pkg>/native/)。
@@ -95,6 +97,8 @@ export type StartDesktopRuntimeOptions = {
   /** 资源目录，包含 drizzle/ 子目录。 */
   resourcesDir: string
   agentSkillsDir?: string
+  creativeSkillTemplatesDir?: string
+  editableCreativeSkillsDir?: string
   forkAgent?: ForkDesktopAgent
   cameraStudio?: CameraAgentCapability
   pickDataDirectory?: (current: string) => Promise<string | null>
@@ -136,6 +140,19 @@ export async function startDesktopRuntime(
     ASSET_DIR_CONFIGURABLE: '1',
   }
   const agentSkillsDir = pathToFileURL((opts.agentSkillsDir ?? join(opts.resourcesDir, 'agent-skills')) + '/')
+  const { creativeSkillTemplatesDir, editableCreativeSkillsDir } = opts
+  let creativeSkills: AgentCreativeSkillPaths | undefined
+  if (creativeSkillTemplatesDir) {
+    creativeSkills = { bundledDir: pathToFileURL(creativeSkillTemplatesDir + '/') }
+    if (editableCreativeSkillsDir) {
+      try {
+        await syncCreativeSkills(creativeSkillTemplatesDir, editableCreativeSkillsDir)
+        creativeSkills.editableDir = pathToFileURL(editableCreativeSkillsDir + '/')
+      } catch (error) {
+        console.warn('[desktop] Unable to initialize editable creative skills:', error)
+      }
+    }
+  }
   const { forkAgent } = opts
   const agent = forkAgent ? createDesktopAgentProcess(() => {
     const childEnv = Object.fromEntries(
@@ -154,6 +171,7 @@ export async function startDesktopRuntime(
     env,
     migrationsFolder: join(opts.resourcesDir, 'drizzle'),
     agentSkillsDir,
+    ...(creativeSkills ? { creativeSkills } : {}),
     localApiToken: token,
     ...(agent ? { remoteAgent: agent.remoteAgent } : {}),
     ...(opts.pickDataDirectory ? { pickDataDirectory: opts.pickDataDirectory } : {}),
@@ -181,7 +199,17 @@ export async function startDesktopRuntime(
     throw new Error(`unexpected server address: ${JSON.stringify(address)}`)
   }
   const origin = `http://127.0.0.1:${address.port}`
-  agent?.start({ systemOrigin: origin, dataDir: runtime.dataDir, skillsDir: agentSkillsDir.href })
+  agent?.start({
+    systemOrigin: origin,
+    dataDir: runtime.dataDir,
+    skillsDir: agentSkillsDir.href,
+    ...(creativeSkills ? {
+      creativeSkills: {
+        bundledDir: creativeSkills.bundledDir.href,
+        ...(creativeSkills.editableDir ? { editableDir: creativeSkills.editableDir.href } : {}),
+      },
+    } : {}),
+  })
 
   let closing: Promise<void> | undefined
   return {

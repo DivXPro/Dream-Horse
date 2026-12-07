@@ -18,6 +18,7 @@ import { buildAgentSystemPrompt, buildContentLanguageDirective, contextSectionHe
 import { offeredProductionShotImageRevisions } from './agent/production-shot-image.js'
 import { injectAgentReferences, isAutoStoryboardRequest } from './agent/references.js'
 import { loadAgentSkillDocument } from './agent/skills.js'
+import type { AgentCreativeSkillPaths } from './agent/skills.js'
 import { ScriptCommandError } from './agent/script-commands.js'
 import { createScriptRunner } from './agent/script-runner.js'
 import { attachScriptTaskToTranscript, createScriptTaskTurn } from './agent/script-task.js'
@@ -51,6 +52,7 @@ export interface AgentTranscriptStore {
 export type AgentRuntimeOptions = {
   providers: () => AgentLlmEnvConfig | Promise<AgentLlmEnvConfig>
   skillsDir?: URL
+  creativeSkills?: AgentCreativeSkillPaths
   /** Per-task model-step budgets; omitted tasks use {@link DEFAULT_AGENT_STEP_BUDGETS}. */
   stepBudgets?: Partial<AgentStepBudgets>
   attachmentLimits?: Partial<Pick<AgentAttachmentLimits, 'maxBytes' | 'maxPerMessage' | 'textInlineMaxBytes'>>
@@ -151,7 +153,7 @@ function attachAgentBudgetToTranscript(
 
 /** The host resolves and authorizes the scope before invoking the runtime. */
 export function createAgentRuntime(options: AgentRuntimeOptions) {
-  const { providers, skillsDir, ocr } = options
+  const { providers, skillsDir, creativeSkills, ocr } = options
   const bindScriptTools = createScriptRunner()
   const writeSession = serialByKey()
   const scopeKey = ({ dramaId, userId, sessionId }: AgentSessionScope) => JSON.stringify([dramaId, userId, sessionId])
@@ -189,6 +191,7 @@ export function createAgentRuntime(options: AgentRuntimeOptions) {
       ...(input.storyboardReview && { autoStoryboard: true }),
       ...(contentLanguage ? { contentLanguage } : {}),
       ...(skillsDir ? { agentSkillsDir: skillsDir } : {}),
+      ...(creativeSkills ? { creativeSkills } : {}),
       ...(ocr ? {
         attachmentContext: {
           sessionId: scope.sessionId, ocr, ...(onPdfProgress ? { onPdfProgress } : {}),
@@ -341,11 +344,15 @@ export function createAgentRuntime(options: AgentRuntimeOptions) {
         ...(checkpoint && { [TODO_LIST_TOOL]: createTodoListTool(locale) }),
       }
       if (signal.aborted) return
-      // Supply the packaged instructions before the first model step, including on retry.
+      // Keep the operation guide in the system prompt. User-editable craft guidance is read via the skill tool.
+      const storyboardDocuments: [string, string][] = [['storyboarding', 'SKILL.md']]
+      if (!creativeSkills?.editableDir) {
+        storyboardDocuments.push(['storyboard-craft', 'SKILL.md'], ['storyboard-craft', 'references/lighting.md'])
+      }
       const storyboardGuides = autoStoryboard
-        ? ['SKILL.md', 'references/lighting.md'].map((path) => {
-            const doc = loadAgentSkillDocument('storyboarding', path, skillsDir, locale)
-            return `## storyboarding/${doc.path} (v${doc.version})\n\n${doc.content}`
+        ? storyboardDocuments.map(([skillId, path]) => {
+            const doc = loadAgentSkillDocument(skillId, path, skillsDir, locale, creativeSkills)
+            return `## ${doc.skillId}/${doc.path} (v${doc.version})\n\n${doc.content}`
           })
         : []
       const model = withModelResponseRecovery(provider.model(modelId, scope), MODEL_OUTPUT_IDLE_TIMEOUT_MS, MODEL_FIRST_OUTPUT_TIMEOUT_MS)
@@ -353,7 +360,7 @@ export function createAgentRuntime(options: AgentRuntimeOptions) {
         model,
         ...(provider.providerOptions ? { providerOptions: provider.providerOptions } : {}),
         system: [
-          buildAgentSystemPrompt(skillsDir, locale, profile.name),
+          buildAgentSystemPrompt(skillsDir, locale, profile.name, creativeSkills),
           ...storyboardGuides,
           ...(context ? [`## ${contextSectionHeader(locale)}\n\n${context}`] : []),
           ...(contentLanguage ? [buildContentLanguageDirective(locale, contentLanguage)] : []),

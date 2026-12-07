@@ -23,6 +23,12 @@ async function startAgent(setup: AgentProcessSetup, port: typeof parentPort) {
     providers: 'system',
     stepBudgets: agentStepBudgetsFromEnv(env),
     skillsDir: new URL(setup.skillsDir),
+    ...(setup.creativeSkills ? {
+      creativeSkills: {
+        bundledDir: new URL(setup.creativeSkills.bundledDir),
+        ...(setup.creativeSkills.editableDir ? { editableDir: new URL(setup.creativeSkills.editableDir) } : {}),
+      },
+    } : {}),
     attachmentLimits: agentAttachmentLimitsFromEnv(env),
     ocr,
   })

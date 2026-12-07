@@ -14,6 +14,7 @@ import { relationTools } from './relations.js'
 import { scriptTools } from './script.js'
 import type { ScriptToolExecutor } from './script.js'
 import { skillTools } from './skills.js'
+import type { AgentCreativeSkillPaths } from '../skills.js'
 import { withToolMetadata } from './metadata.js'
 
 export type AssetCatalog = (options: { id?: string | undefined; type?: string | undefined; limit?: number | undefined }) => Promise<{
@@ -40,6 +41,7 @@ export type AgentToolContext = {
   cameraStudioEditorOnly?: boolean
   attachmentContext?: AttachmentToolContext
   agentSkillsDir?: URL
+  creativeSkills?: AgentCreativeSkillPaths
   readAssetImages?: boolean
 }
 
@@ -50,7 +52,7 @@ export function buildAgentTools(ctx: AgentToolContext): Record<string, Tool> {
     ...assetTools(ctx),
     ...preferenceTools(ctx),
     ...relationTools(ctx),
-    ...skillTools(ctx.agentSkillsDir, ctx.locale),
+    ...skillTools(ctx.agentSkillsDir, ctx.locale, ctx.creativeSkills),
     ...(ctx.executeScript ? scriptTools(ctx.executeScript, ctx.locale, ctx.autoStoryboard) : {}),
     ...(ctx.executeScript && ctx.interactive ? interactiveTools(ctx.executeScript, ctx.agentApi, ctx.locale) : {}),
     ...(ctx.attachmentContext
