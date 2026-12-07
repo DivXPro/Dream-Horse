@@ -1,9 +1,8 @@
 import { randomUUID } from 'node:crypto'
-import { once } from 'node:events'
 import { Readable } from 'node:stream'
 import { pipeline } from 'node:stream/promises'
-import { JsonToSseTransformStream, UI_MESSAGE_STREAM_HEADERS } from 'ai'
-import type { UIMessage, UIMessageChunk } from 'ai'
+import { UI_MESSAGE_STREAM_HEADERS } from 'ai'
+import type { UIMessage } from 'ai'
 import { eq } from 'drizzle-orm'
 import type { FastifyInstance, FastifyReply } from 'fastify'
 import { CameraAgentError, type CameraAgentCapability, type CameraAgentExecutor, type CameraAgentScope } from '@dreamloom/script-core/camera-agent'
@@ -12,6 +11,7 @@ import type { AgentModelSelection } from '@dreamloom/agent-runtime'
 import { parseAgentChatBody, parseAgentModelSelection } from '@dreamloom/agent-runtime/chat-body'
 import type { AgentStepBudgets } from '@dreamloom/agent-runtime'
 import { agentProviderCatalog } from '@dreamloom/agent-runtime/http'
+import { deliverAgentStream } from '@dreamloom/agent-runtime/sse'
 import { resolveAgentLocale } from '@dreamloom/agent-runtime/i18n/locale'
 import { AgentSessionsStore } from '../agent/sessions.js'
 import type { AgentSessionPatch } from '../agent/sessions.js'
@@ -41,21 +41,6 @@ const sessionKey = (dramaId: string, userId: string, sessionId: string) =>
   JSON.stringify([dramaId, userId, sessionId])
 
 type ActiveTurn = { stop(): void; disconnect(): void; done: Promise<void> }
-
-async function deliverEmbeddedStream(reply: FastifyReply, stream: ReadableStream<UIMessageChunk>, disconnected: AbortSignal) {
-  const sse = stream.pipeThrough(new JsonToSseTransformStream())
-  const raw = reply.raw
-  const connected = () => !disconnected.aborted && !raw.destroyed && !raw.writableEnded
-  for await (const chunk of Readable.fromWeb(sse as Parameters<typeof Readable.fromWeb>[0])) {
-    if (!connected() || raw.write(chunk)) continue
-    try {
-      await once(raw, 'drain', { signal: disconnected })
-    } catch (error) {
-      if (connected()) throw error
-    }
-  }
-  if (connected()) raw.end()
-}
 
 export function agentRoutes(
   app: FastifyInstance,
@@ -536,7 +521,7 @@ export function agentRoutes(
           reply.raw.writeHead(200, { ...UI_MESSAGE_STREAM_HEADERS, 'x-dreamloom-agent-turn': turnId })
           reply.raw.flushHeaders()
         }
-        await deliverEmbeddedStream(reply, stream, abort.signal)
+        await deliverAgentStream(reply.raw, stream, abort.signal)
       })
       if (!started && execution.signal.aborted && !abort.signal.aborted) return reply.code(204).send()
     } catch (error) {

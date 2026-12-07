@@ -169,9 +169,11 @@ test('proxies remote providers, executes existing tools over HTTP and persists b
 })
 
 test.each([
-  'data-agent-model-timeout',
-  'data-agent-model-connection-interrupted',
-])('proxies a retry after %s and appends to the saved assistant reply', async (marker) => {
+  { marker: 'data-agent-model-timeout', data: true, request: { retryModelTimeout: true } },
+  { marker: 'data-agent-model-connection-interrupted', data: true, request: { retryModelTimeout: true } },
+  { marker: 'data-agent-turn-status', data: 'running', request: { continueTurn: true } },
+  { marker: 'data-agent-turn-status', data: 'error', request: { continueTurn: true } },
+])('appends to the saved assistant reply across the service proxy (%s)', async ({ marker, data, request }) => {
   const session = await createSession()
   const messagesUrl = `${drama}/agent/sessions/${session.id}/messages`
   const user = userMessage(`resume-${session.id}-user`)
@@ -183,13 +185,13 @@ test.each([
   expect((await system.inject({
     method: 'PUT', url: messagesUrl, headers: alice,
     payload: { messages: [user, { id: assistantId, role: 'assistant', parts: [
-      { type: 'step-start' }, savedTool, { type: marker, data: true },
+      { type: 'step-start' }, savedTool, { type: marker, data },
     ] }] },
   })).statusCode).toBe(204)
 
   const retry = () => system.inject({
     method: 'POST', url: `${drama}/agent/chat`, headers: alice,
-    payload: { sessionId: session.id, messages: [user], retryModelTimeout: true },
+    payload: { sessionId: session.id, messages: [user], ...request },
   })
   const response = await retry()
   expect(response.statusCode).toBe(200)
@@ -213,7 +215,9 @@ test('keeps the remote chat stream open until ten model timeout retries are exha
   let markStarted!: () => void
   const started = new Promise<void>((resolve) => { markStarted = resolve })
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] })
+  const realTimeout = AbortSignal.timeout.bind(AbortSignal)
   const timeout = vi.spyOn(AbortSignal, 'timeout').mockImplementation((delay) => {
+    if (delay < 30_000) return realTimeout(delay)
     const controller = new AbortController()
     setTimeout(() => controller.abort(new DOMException('Request timed out', 'TimeoutError')), delay)
     return controller.signal
@@ -238,7 +242,10 @@ test('keeps the remote chat stream open until ten model timeout retries are exha
       url: `${drama}/agent/sessions/${session.id}/messages`, headers: alice,
     })).json()
     expect(messages).toMatchObject([user, {
-      role: 'assistant', parts: [{ type: 'data-agent-model-timeout', data: true }],
+      role: 'assistant', parts: [
+        { type: 'data-agent-turn-status', data: 'error' },
+        { type: 'data-agent-model-timeout', data: true },
+      ],
     }])
   } finally {
     stalledModel.mockRestore()
@@ -259,10 +266,11 @@ test('reports and stops a running delegated turn by session', async () => {
       abortSignal!.addEventListener('abort', () => reject(abortSignal!.reason), { once: true })
     })
   })
+  const user = userMessage('stop-delegated-turn')
   const chat = fetch(`${systemOrigin}${drama}/agent/chat`, {
     method: 'POST',
     headers: { ...alice, 'content-type': 'application/json' },
-    body: JSON.stringify({ sessionId: session.id, messages: [userMessage('stop-delegated-turn')] }),
+    body: JSON.stringify({ sessionId: session.id, messages: [user] }),
     signal: transport.signal,
   }).then((response) => response.text())
   try {
@@ -271,17 +279,81 @@ test('reports and stops a running delegated turn by session', async () => {
       chat.then(() => { throw new Error('Chat ended before the model started') }),
     ])
     const before = await system.inject({ url: `${sessionUrl}/messages`, headers: alice })
-    expect(before.json()).toMatchObject({ running: true, messages: [] })
+    const assistantId = before.json().messages[1]?.id
+    expect(before.json()).toMatchObject({ running: true, messages: [user, {
+      id: assistantId, role: 'assistant', parts: [{ type: 'data-agent-turn-status', data: 'running' }],
+    }] })
     expect((await system.inject({ url: `${sessionUrl}/messages`, headers: bob })).statusCode).toBe(404)
 
     const stopped = await system.inject({ method: 'DELETE', url: `${sessionUrl}/turns`, headers: alice })
     expect(stopped.json()).toEqual({ stopped: true })
     await expect.poll(() => signal.aborted).toBe(true)
-    expect((await system.inject({ url: `${sessionUrl}/messages`, headers: alice })).json()).toMatchObject({ running: false })
+    await expect.poll(async () =>
+      (await system.inject({ url: `${sessionUrl}/messages`, headers: alice })).json(),
+    ).toMatchObject({ running: false, messages: [user, {
+      id: assistantId, parts: [{ type: 'data-agent-turn-status', data: 'stopped' }],
+    }] })
+
+    stalledModel.mockRestore()
+    const resumed = await system.inject({
+      method: 'POST', url: `${drama}/agent/chat`, headers: alice,
+      payload: { sessionId: session.id, messages: [user], continueTurn: true },
+    })
+    expect(resumed.body).toContain(`"messageId":"${assistantId}"`)
+    expect(resumed.body).toContain('"type":"finish"')
   } finally {
     transport.abort()
     await Promise.allSettled([chat])
     stalledModel.mockRestore()
+  }
+})
+
+test('saves an in-flight delegated write receipt when the turn stops', async () => {
+  const session = await createSession()
+  const sessionUrl = `${drama}/agent/sessions/${session.id}`
+  const user = userMessage('stop-during-delegated-write')
+  let firstSignal!: AbortSignal
+  let modelCalls = 0
+  const scriptedModel = vi.spyOn(model, 'doStream').mockImplementation(async ({ abortSignal }) => {
+    firstSignal ??= abortSignal!
+    return {
+      stream: simulateReadableStream<StreamPart>({ chunks: ++modelCalls <= 2 ? [
+        { type: 'tool-call', toolCallId: `write-${modelCalls}`, toolName: 'upsert_character', input: '{"name":"Stopped write"}' },
+        { type: 'finish', finishReason: { unified: 'tool-calls', raw: 'tool_calls' }, usage },
+      ] : [{ type: 'finish', finishReason: { unified: 'stop', raw: 'stop' }, usage }] }),
+    }
+  })
+  const committed = Promise.withResolvers<void>()
+  const deliverResult = Promise.withResolvers<void>()
+  const realFetch = globalThis.fetch
+  let writes = 0
+  const delayedFetch = vi.spyOn(globalThis, 'fetch').mockImplementation(async (url, init) => {
+    const response = await realFetch(url, init)
+    if (init?.method !== 'PUT' || !String(url).startsWith(`${systemOrigin}${drama}/characters/`) || ++writes !== 1) return response
+    committed.resolve()
+    await Promise.race([deliverResult.promise, new Promise<never>((_, reject) => {
+      init.signal?.addEventListener('abort', () => reject(init.signal?.reason), { once: true })
+    })])
+    return response
+  })
+  const chat = (continueTurn: boolean) => system.inject({
+    method: 'POST', url: `${drama}/agent/chat`, headers: alice,
+    payload: { sessionId: session.id, messages: [user], continueTurn },
+  })
+  const initial = Promise.resolve(chat(false)).catch(() => undefined)
+  try {
+    await Promise.race([committed.promise, initial.then(() => { throw new Error('Chat ended before the write committed') })])
+    await system.inject({ method: 'DELETE', url: `${sessionUrl}/turns`, headers: alice })
+    await expect.poll(() => firstSignal.aborted).toBe(true)
+    deliverResult.resolve()
+    const resumed = await chat(true)
+    expect(resumed.body).toContain('"type":"finish"')
+    expect(writes).toBe(1)
+  } finally {
+    deliverResult.resolve()
+    await initial
+    delayedFetch.mockRestore()
+    scriptedModel.mockRestore()
   }
 })
 

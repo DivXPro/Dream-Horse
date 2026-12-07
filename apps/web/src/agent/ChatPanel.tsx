@@ -9,7 +9,7 @@ import { Button } from '@/components/ui/button'
 import { Select, SelectContent, SelectGroup, SelectItem, SelectLabel, SelectTrigger } from '@/components/ui/select'
 import { useTranslation } from '@/i18n/index.js'
 import { cn } from '@/lib/utils'
-import { parseDramaResourceRefPart, parseScriptTaskPart, resourceRefFromProductionNode } from '@dreamloom/script-core'
+import { createId, parseDramaResourceRefPart, parseScriptTaskPart, resourceRefFromProductionNode } from '@dreamloom/script-core'
 import type { DramaResourceRefPart, DramaResourceTarget, EpisodeId } from '@dreamloom/script-core'
 import { parseHash, useHashRoute } from '../router.js'
 import { useAppRuntime } from '../runtime.js'
@@ -41,7 +41,7 @@ import { pastedTextData, shouldConvertPastedText } from './pasted-text.js'
 import { withToolResourceRefParts } from './resource-ref.js'
 import { buildAgentContext } from './context.js'
 import { browserCameraChatHeaders } from '../stage/browserCameraAgent.js'
-import { clearRecoverableModelInterruption, getRecoverableModelInterruption, isRecoverableModelInterruption, withoutDiscardedModelAttempts } from '@dreamloom/agent-runtime/agent/model-interruption'
+import { clearAgentTurnInterruption, getAgentTurnStatus, getRecoverableModelInterruption, withoutDiscardedModelAttempts } from '@dreamloom/agent-runtime/agent/model-interruption'
 
 /** Stable empty snapshot: the strip renders nothing while no batch exists. */
 const NO_RECENT_BATCHES: readonly HistoryBatchSummary[] = []
@@ -69,9 +69,20 @@ function noopSubscribe(): () => void {
   return () => {}
 }
 
+function latestUserIndex(messages: UIMessage[]) {
+  let index = messages.length - 1
+  while (index >= 0 && messages[index]?.role !== 'user') index--
+  return index
+}
+
+function sameMessageContent(left: UIMessage, right: UIMessage) {
+  return JSON.stringify([left.parts, left.metadata]) === JSON.stringify([right.parts, right.metadata])
+}
+
 function chatErrorKey(message: string) {
   if (message === 'AGENT_MODEL_TIMEOUT') return 'agent.chat.modelTimeout'
   if (message === 'AGENT_MODEL_CONNECTION_INTERRUPTED') return 'agent.chat.modelConnectionInterrupted'
+  if (message === 'AGENT_TRANSCRIPT_SAVE_FAILED') return 'agent.chat.saveFailed'
   if (message.startsWith('{')) {
     try {
       const body = JSON.parse(message) as { error?: { code?: string } }
@@ -79,7 +90,7 @@ function chatErrorKey(message: string) {
       if (body?.error?.code === 'AGENT_MODEL_UNAVAILABLE') return 'agent.chat.modelUnavailable'
     } catch {}
   }
-  return 'agent.chat.connectionError'
+  return 'agent.chat.turnInterrupted'
 }
 
 /**
@@ -307,9 +318,11 @@ function ChatSurface({
   const [scriptRevision, setScriptRevision] = useState(0)
   const [pdfProgress, setPdfProgress] = useState<PdfProgress | null>(null)
   const [taskInterruptions, setTaskInterruptions] = useState<ReadonlyMap<string, ScriptTaskInterruption>>(() => new Map())
-  const retryLoad = useRef<AbortController | null>(null)
+  const continuationLoad = useRef<AbortController | null>(null)
+  const pendingEdit = useRef<{ message: UIMessage; previousTailId: string } | null>(null)
+  const [stoppedUserId, setStoppedUserId] = useState<string | undefined>()
   const [stopping, setStopping] = useState(false)
-  const [loadingRetry, setLoadingRetry] = useState(false)
+  const [loadingContinuation, setLoadingContinuation] = useState(false)
   const [serverTurn, setServerTurn] = useState<'idle' | 'checking' | 'running'>(
     initialTranscript.running === true ? 'running' : 'idle',
   )
@@ -354,7 +367,7 @@ function ChatSurface({
           body: {
             ...body,
             sessionId: await getSessionId(),
-            messages: body?.retryModelTimeout === true
+            messages: body?.continueTurn === true
               ? messages.filter(({ role }) => role === 'user').slice(-1)
               : messages.slice(-1),
             trigger,
@@ -380,15 +393,25 @@ function ChatSurface({
       }
     },
     onError: (error) => {
-      if (error.message === 'AGENT_TRANSCRIPT_SAVE_FAILED') toast.error(t('agent.chat.saveFailed'))
-      if (isRecoverableModelInterruption(error.message)) void getSessionId().then(activateSession, () => {})
+      if (error.message === 'AGENT_TRANSCRIPT_SAVE_FAILED') {
+        toast.error(t('agent.chat.saveFailed'))
+        return
+      }
+      const sessionId = getCurrentSessionId()
+      const pendingUser = chat.messages[latestUserIndex(chat.messages)]
+      if (!sessionId || !pendingUser) return
+      void getAgentMessages(agent, sessionId, AbortSignal.timeout(SESSION_READ_TIMEOUT_MS)).then(({ messages }) => {
+        const savedUser = messages[latestUserIndex(messages)]
+        if (getCurrentSessionId() === sessionId && savedUser?.id === pendingUser.id &&
+          sameMessageContent(savedUser, pendingUser)) activateSession(sessionId)
+      }, () => {})
     },
     onFinish: async ({ message, finishReason, isAbort, isError, isDisconnect }) => {
       setPdfProgress(null)
       if (getCurrentSessionId() && (isDisconnect || (!isAbort && !isError && !finishReason))) {
         setServerTurn('running')
       }
-      const settled = clearRecoverableModelInterruption(withoutDiscardedModelAttempts(message))
+      const settled = clearAgentTurnInterruption(withoutDiscardedModelAttempts(message))
       if (!isAbort && !isError && finishReason && settled !== message) {
         chat.setMessages((messages) => messages.map((item) => item.id === settled.id ? settled : item))
       }
@@ -421,10 +444,12 @@ function ChatSurface({
   const backgroundRunning = serverTurn === 'running'
   const checkingSession = serverTurn === 'checking'
   const running = backgroundRunning || chat.status === 'submitted' || chat.status === 'streaming'
-  const canStop = stopping || loadingRetry || running
+  const canStop = stopping || loadingContinuation || running
   const busy = canStop || checkingSession
   const chatFailed = chat.status === 'error'
   const { clearError, setMessages } = chat
+  const userIndex = latestUserIndex(chat.messages)
+  const currentUserId = chat.messages[userIndex]?.id
 
   useLayoutEffect(() => {
     const reopened = open && !wasOpen.current
@@ -444,12 +469,18 @@ function ChatSurface({
         const signal = AbortSignal.any([refresh.signal, AbortSignal.timeout(SESSION_READ_TIMEOUT_MS)])
         const snapshot = await refreshAgentMessages(agent, sessionId, transcriptVersion.current, signal)
         if (refresh.signal.aborted) return
-        if (snapshot.running !== undefined && snapshot.messages && (backgroundRunning || snapshot.running || !chatFailed)) {
-          transcriptVersion.current = snapshot.version
-          setMessages(snapshot.messages)
+        if (snapshot.running !== undefined && snapshot.messages) {
+          const snapshotUser = snapshot.messages[latestUserIndex(snapshot.messages)]
+          const pending = pendingEdit.current?.message
+          const differentEdit = pending?.id === currentUserId && snapshotUser?.id === currentUserId &&
+            pending !== undefined && snapshotUser !== undefined && !sameMessageContent(snapshotUser, pending)
+          if (!differentEdit && (!chatFailed || snapshotUser?.id === currentUserId)) {
+            transcriptVersion.current = snapshot.version
+            setMessages(snapshot.messages)
+            if (!snapshot.running && snapshot.messages.at(-1)?.role === 'assistant') clearError()
+          }
         }
         if (snapshot.running === true) {
-          clearError()
           setServerTurn('running')
         } else if (snapshot.running === false || checkingSession) {
           setServerTurn('idle')
@@ -467,14 +498,17 @@ function ChatSurface({
       clearTimeout(timeout)
       refreshRead.current = null
     }
-  }, [agent, backgroundRunning, chatFailed, checkingSession, clearError, getCurrentSessionId, serverTurn, setMessages, stopping])
+  }, [agent, chatFailed, checkingSession, clearError, currentUserId, getCurrentSessionId, serverTurn, setMessages, stopping])
 
   async function stop() {
-    if (retryLoad.current) {
-      retryLoad.current.abort()
+    if (continuationLoad.current) {
+      continuationLoad.current.abort()
       return
     }
     const sessionId = getCurrentSessionId()
+    const userIndex = latestUserIndex(chat.messages)
+    const pendingTurn = chat.messages.slice(0, userIndex + 1)
+    const userId = pendingTurn.at(-1)?.id
     refreshRead.current?.abort()
     setStopping(true)
     try {
@@ -482,18 +516,32 @@ function ChatSurface({
         chat.stop(),
         sessionId ? stopAgentSessionTurns(agent, sessionId, AbortSignal.timeout(SESSION_READ_TIMEOUT_MS)) : undefined,
       ])
-      if (!sessionId) return
+      if (!sessionId) {
+        setStoppedUserId(userId)
+        return
+      }
       const { messages, running, version } = await getAgentMessages(agent, sessionId, AbortSignal.timeout(SESSION_READ_TIMEOUT_MS))
+      const last = messages.at(-1)
+      const savedUser = last?.role === 'assistant' ? messages.at(-2) : last
+      const pendingUser = pendingTurn.at(-1)
+      const edit = pendingEdit.current
+      const unsavedEdit = edit && pendingUser && edit.previousTailId === last?.id &&
+        edit.message.id === pendingUser.id && sameMessageContent(edit.message, pendingUser)
+      const unsaved = userId !== undefined && (last?.id === pendingTurn.at(-2)?.id || unsavedEdit)
       if (result?.stopped || backgroundRunning || running) {
         transcriptVersion.current = version
-        chat.setMessages(messages)
+        chat.setMessages(running || !unsaved ? messages : pendingTurn)
         chat.clearError()
       }
       setServerTurn(running === true ? 'running' : 'idle')
-      const last = messages.at(-1)
-      if (result?.stopped && last?.role === 'assistant') {
+      if (!running && (unsaved || (savedUser?.id === userId && (last?.role === 'user' || getAgentTurnStatus(last))))) {
+        setStoppedUserId(userId)
+      }
+      if (result?.stopped) {
         activateSession(sessionId)
-        setTaskInterruptions((previous) => new Map(previous).set(last.id, 'stopped'))
+        if (last?.role === 'assistant' && savedUser?.id === userId) {
+          setTaskInterruptions((previous) => new Map(previous).set(last.id, 'stopped'))
+        }
         void listSessionHistoryBatches(agent, agent.dramaId, sessionId).then(setSessionChangeBatches, () => {})
       }
     } catch {
@@ -504,45 +552,65 @@ function ChatSurface({
     }
   }
 
-  async function retryFailedTurn() {
-    if (busy) return
-    const recoverable = getRecoverableModelInterruption(chat.messages.at(-1))
-    if (retryLoad.current || (chat.status !== 'error' && !recoverable)) return
-    if (!isRecoverableModelInterruption(chat.error?.message) && !recoverable) {
-      await chat.regenerate()
-      return
-    }
+  const lastReply = chat.messages.at(-1)
+  const turnStatus = getAgentTurnStatus(lastReply)
+  const modelInterruption = getRecoverableModelInterruption(lastReply)
+  const stopped = turnStatus === 'stopped' ||
+    (stoppedUserId !== undefined && currentUserId === stoppedUserId)
+  const canContinue = !busy && userIndex >= 0 && (chatFailed || stopped || turnStatus !== undefined || modelInterruption !== undefined)
 
-    let userIndex = chat.messages.length - 1
-    while (userIndex >= 0 && chat.messages[userIndex]?.role !== 'user') userIndex--
-    if (userIndex < 0) return
+  async function continueTurn() {
+    if (!canContinue || continuationLoad.current) return
     const pendingTurn = chat.messages.slice(0, userIndex + 1)
+    const pendingUser = pendingTurn.at(-1)!
     const load = new AbortController()
-    retryLoad.current = load
-    setLoadingRetry(true)
+    continuationLoad.current = load
+    setLoadingContinuation(true)
     try {
-      const { messages } = await getAgentMessages(agent, await getSessionId(), load.signal)
+      const signal = AbortSignal.any([load.signal, AbortSignal.timeout(SESSION_READ_TIMEOUT_MS)])
+      const { messages, running, version } = await getAgentMessages(agent, await getSessionId(), signal)
       load.signal.throwIfAborted()
-      const savedReply = messages.at(-1)
-      if (savedReply?.role === 'assistant' && messages.at(-2)?.id === pendingTurn.at(-1)?.id) {
-        chat.setMessages(messages)
-        if (!getRecoverableModelInterruption(savedReply)) {
-          chat.clearError()
-          return
-        }
-      } else {
+      transcriptVersion.current = version
+      const tail = messages.at(-1)
+      const savedReply = tail?.role === 'assistant' && messages.at(-2)?.id === pendingUser.id ? tail : undefined
+      const serverUser = savedReply ? messages.at(-2) : tail?.role === 'user' ? tail : undefined
+      const savedUser = serverUser?.id === pendingUser.id && sameMessageContent(serverUser, pendingUser)
+      const previousId = pendingTurn.at(-2)?.id ?? null
+      const unsaved = !savedUser && (tail?.id ?? null) === previousId
+      const edit = pendingEdit.current
+      if (!savedUser && !running && edit && edit.previousTailId === tail?.id &&
+        edit.message.id === pendingUser.id && sameMessageContent(edit.message, pendingUser)) {
         chat.setMessages(pendingTurn)
+        chat.clearError()
+        setStoppedUserId(undefined)
+        void chat.regenerate({ body: { continueAfterMessageId: edit.previousTailId } })
+        return
       }
-      void chat.sendMessage(undefined, { body: { retryModelTimeout: true } })
+      chat.setMessages(unsaved && !running ? pendingTurn : messages)
+      if (running || (!savedUser && !unsaved) || (savedReply && !getAgentTurnStatus(savedReply) && !getRecoverableModelInterruption(savedReply))) {
+        chat.clearError()
+        setStoppedUserId(undefined)
+        if (running) setServerTurn('running')
+        return
+      }
+      setStoppedUserId(undefined)
+      if (savedReply) setTaskInterruptions((previous) => {
+        const next = new Map(previous)
+        next.delete(savedReply.id)
+        return next
+      })
+      void chat.sendMessage(undefined, { body: {
+        continueTurn: true,
+        continueAfterMessageId: tail?.id ?? null,
+      } })
     } catch {
       if (!load.signal.aborted) toast.error(t('agent.chat.connectionError'))
     } finally {
-      retryLoad.current = null
-      setLoadingRetry(false)
+      continuationLoad.current = null
+      setLoadingContinuation(false)
     }
   }
 
-  const savedInterruption = !busy && chat.status !== 'error' ? getRecoverableModelInterruption(chat.messages.at(-1)) : undefined
   const scriptTaskRunning = busy && chat.messages.at(-1)?.parts.some(
     (part) => part.type === 'data-script-task' && parseScriptTaskPart(part)?.data.status === 'running',
   )
@@ -1084,10 +1152,16 @@ function ChatSurface({
       if (busy || modelBlocked) return
       const index = chat.messages.findIndex((m) => m.id === messageId)
       const target = index >= 0 ? chat.messages[index] : undefined
-      if (!target || target.role !== 'user') return
+      const tail = chat.messages.at(-1)
+      if (!tail || !target || target.role !== 'user') return
       const preserved = target.parts.filter((p) => p.type !== 'text')
-      chat.setMessages([...chat.messages.slice(0, index), { ...target, parts: [{ type: 'text', text }, ...preserved] }])
-      void chat.regenerate()
+      const message: UIMessage = {
+        ...target, metadata: { editId: createId('message') }, parts: [{ type: 'text', text }, ...preserved],
+      }
+      pendingEdit.current = { message, previousTailId: tail.id }
+      setStoppedUserId(undefined)
+      chat.setMessages([...chat.messages.slice(0, index), message])
+      void chat.regenerate({ body: { continueAfterMessageId: tail.id } })
     },
     [busy, modelBlocked, chat],
   )
@@ -1116,12 +1190,14 @@ function ChatSurface({
       <MessageList
         messages={displayedMessages}
         attachments={knownAttachments}
-        status={loadingRetry ? 'submitted' : backgroundRunning ? 'streaming' : savedInterruption ? 'error' : chat.status}
+        status={loadingContinuation ? 'submitted' : backgroundRunning ? 'streaming'
+          : canContinue ? stopped ? 'stopped' : 'error' : chat.status}
         errorMessage={chat.error
           ? t(chatErrorKey(chat.error.message))
-          : savedInterruption ? t(chatErrorKey(savedInterruption)) : undefined}
+          : modelInterruption ? t(chatErrorKey(modelInterruption)) : turnStatus ? t('agent.chat.turnInterrupted') : undefined}
         taskInterruptions={taskInterruptions}
-        {...(!busy && !modelBlocked && { onRetry: () => void retryFailedTurn(), onEditMessage: editMessage })}
+        {...(!busy && !modelBlocked && { onEditMessage: editMessage })}
+        {...(canContinue && !modelBlocked && { onContinueTurn: () => void continueTurn() })}
         onResourceNavigate={onResourceNavigate}
         onContinueBudget={continueAfterBudget}
         renderAfterMessage={(message) => {

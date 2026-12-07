@@ -1,6 +1,6 @@
 import { Fragment, memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
-import { ArrowDown, CaretDown as ChevronDown, CaretUp as ChevronUp, Pencil, ArrowCounterClockwise as RotateCcw, Warning as TriangleAlert } from '@phosphor-icons/react'
+import { ArrowDown, CaretDown as ChevronDown, CaretUp as ChevronUp, Pencil, Play, Warning as TriangleAlert } from '@phosphor-icons/react'
 import Markdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import type { UIMessage } from 'ai'
@@ -36,7 +36,7 @@ import { useSmoothedText } from './smoothed-text.js'
 import { groupDramaResourceRefParts } from './resource-ref.js'
 import { parseAgentBudgetPart, parseDramaResourceRefPart } from '@dreamloom/script-core'
 
-type ChatStatus = 'submitted' | 'streaming' | 'ready' | 'error'
+type ChatStatus = 'submitted' | 'streaming' | 'ready' | 'error' | 'stopped'
 type FilePart = Extract<UIMessage['parts'][number], { type: 'file' }>
 type RenderFileCard = (part: FilePart, key: string, className?: string) => ReactNode
 
@@ -437,7 +437,7 @@ export function MessageList({
   status,
   errorMessage,
   taskInterruptions,
-  onRetry,
+  onContinueTurn,
   onEditMessage,
   renderAfterMessage,
   afterMessages,
@@ -450,8 +450,7 @@ export function MessageList({
   status: ChatStatus
   errorMessage?: string | undefined
   taskInterruptions?: ReadonlyMap<string, ScriptTaskInterruption>
-  /** 失败轮次末尾的重试入口(ChatGPT 式,附着在消息流而非输入条)。 */
-  onRetry?: () => void
+  onContinueTurn?: () => void
   /** 用户消息再编辑重发:截断该消息之后的内容,以新文本重跑。 */
   onEditMessage?: (messageId: string, text: string) => void
   /** Extra transcript activity anchored to a specific message. */
@@ -721,14 +720,17 @@ export function MessageList({
           })}
           {afterMessages}
           {showThinkingDots && <ThinkingDots />}
-          {status === 'error' && (
-            <div className="flex items-center gap-2 rounded-lg border border-destructive/30 bg-destructive/5 px-3 py-2">
-              <TriangleAlert className="size-4 shrink-0 text-destructive" />
-              <p role="alert" className="min-w-0 flex-1 text-xs text-destructive">{errorMessage ?? t('agent.chat.connectionError')}</p>
-              {onRetry !== undefined && (
-                <Button type="button" variant="outline" size="sm" aria-label={t('common.retry')} onClick={onRetry}>
-                  <RotateCcw className="size-3.5" />
-                  {t('common.retry')}
+          {(status === 'error' || status === 'stopped') && (
+            <div className={cn('flex items-center gap-2 rounded-lg border px-3 py-2',
+              status === 'error' ? 'border-destructive/30 bg-destructive/5 text-destructive' : 'bg-muted/30 text-muted-foreground')}>
+              {status === 'error' && <TriangleAlert aria-hidden="true" className="size-4 shrink-0" />}
+              <p role={status === 'error' ? 'alert' : 'status'} className="min-w-0 flex-1 text-xs">
+                {status === 'stopped' ? t('agent.chat.turnStopped') : errorMessage ?? t('agent.chat.turnInterrupted')}
+              </p>
+              {onContinueTurn && (
+                <Button type="button" variant="outline" size="sm" onClick={onContinueTurn}>
+                  <Play aria-hidden="true" className="size-3.5" />
+                  {t('agent.chat.continueTurn')}
                 </Button>
               )}
             </div>

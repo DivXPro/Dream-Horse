@@ -299,6 +299,7 @@ describe('agent routes', () => {
       expect(messages[1]?.parts).toContainEqual(expect.objectContaining({
         type: 'data-script-task', data: expect.objectContaining({ status: 'incomplete', activeCount: 0 }),
       }))
+      expect(messages[1]?.parts).toContainEqual({ type: 'data-agent-turn-status', data: 'stopped' })
       expect(JSON.stringify(messages)).not.toContain('second step')
     } finally {
       await chat.close()
@@ -322,7 +323,15 @@ describe('agent routes', () => {
         expect(chat.secondStepAborted()).toBe(true)
         expect((await followUp.response)?.status).toBe(204)
         expect(chat.modelSteps()).toBe(2)
-        expect(await chat.snapshot()).toMatchObject({ messages: checkpoint, running: false })
+        expect(await chat.snapshot()).toMatchObject({
+          running: false,
+          messages: [checkpoint[0], {
+            ...checkpoint[1], parts: [
+              ...checkpoint[1]!.parts.filter(({ type }) => type !== 'data-agent-turn-status'),
+              { type: 'data-agent-turn-status', data: 'stopped' },
+            ],
+          }],
+        })
       } finally {
         followUp.disconnect()
       }
@@ -407,7 +416,12 @@ describe('agent routes', () => {
       const checkpoint = await chat.messages()
       chat.finish('error')
       await chat.readUntil('"type":"error"')
-      expect(await chat.messages()).toEqual(checkpoint)
+      expect(await chat.messages()).toEqual([checkpoint[0], {
+        ...checkpoint[1], parts: [
+          ...checkpoint[1]!.parts.filter(({ type }) => type !== 'data-agent-turn-status'),
+          { type: 'data-agent-turn-status', data: 'error' },
+        ],
+      }])
     } finally {
       await chat.close()
     }

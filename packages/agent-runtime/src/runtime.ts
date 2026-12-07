@@ -2,7 +2,7 @@ import { ReadableStream as NodeReadableStream } from 'node:stream/web'
 import { isDeepStrictEqual } from 'node:util'
 import { createId, parseAgentBudgetPart, parseScriptTaskPart, SCRIPT_TASK_CONTROL_TOOL, TODO_LIST_TOOL } from '@dreamloom/script-core'
 import type { AgentBudget, CameraAgentCapability, CameraAgentExecutor, DramaContentLanguage } from '@dreamloom/script-core'
-import { convertToModelMessages, createUIMessageStream, safeValidateUIMessages, streamText, toUIMessageStream } from 'ai'
+import { convertToModelMessages, createUIMessageStream, getToolName, isToolUIPart, safeValidateUIMessages, streamText, toUIMessageStream } from 'ai'
 import type { ModelMessage, TextStreamPart, ToolSet, UIMessage, UIMessageChunk, UserModelMessage } from 'ai'
 import { resolveAgentAttachmentMessages } from './agent/attachments/message-conversion.js'
 import type { OcrManager } from './agent/attachments/ocr/manager.js'
@@ -11,7 +11,7 @@ import { AgentAttachmentError } from './agent/attachments/types.js'
 import type { AgentAttachmentLimits, AttachmentScope } from './agent/attachments/types.js'
 import { createImageReviewTurn } from './agent/image-review.js'
 import { AgentModelInterruption, withModelResponseRecovery } from './agent/llm/model-recovery.js'
-import { clearRecoverableModelInterruption, getRecoverableModelInterruption, isRecoverableModelInterruption, modelInterruptionPart, withoutDiscardedModelAttempts } from './agent/model-interruption.js'
+import { clearAgentTurnInterruption, getAgentTurnStatus, getRecoverableModelInterruption, isRecoverableModelInterruption, withAgentTurnStatus, withoutDiscardedModelAttempts } from './agent/model-interruption.js'
 import type { AgentModelInterruptionCode } from './agent/model-interruption.js'
 import type { AgentLlmEnvConfig, AgentLlmProvider, AgentModelSelection } from './agent/llm/types.js'
 import { buildAgentSystemPrompt, buildContentLanguageDirective, contextSectionHeader } from './agent/prompt.js'
@@ -73,6 +73,8 @@ export type AgentChatInput = AgentExecutionContext & {
   message: unknown
   regenerate?: boolean
   retryModelTimeout?: boolean
+  continueTurn?: boolean
+  continueAfterMessageId?: string | null
   context?: string
   signal?: AbortSignal
   /** Model selected by the authenticated host for this request. */
@@ -135,6 +137,58 @@ function interruptSavedScriptTask(message: UIMessage) {
   const parts = message.parts.slice()
   parts[index] = { ...task, data: { ...data, status: 'incomplete', activeCount: 0 } }
   return { ...message, parts }
+}
+
+function isDurableWrite(name: string, definition: ToolSet[string] | undefined) {
+  return definition?.metadata?.impact === 'write' && name !== 'get_job_status'
+}
+
+function successfulWrite(output: unknown) {
+  return !(output && typeof output === 'object' &&
+    (('error' in output && output.error) || ('status' in output && output.status === 'confirmation_required')))
+}
+
+function normalizeWriteInput(name: string, input: unknown) {
+  if (name === 'create_video_job' && input && typeof input === 'object') {
+    const { referenceAssetIds = [], keyframeAssetIds = [], ...rest } = input as Record<string, unknown>
+    return { ...rest, referenceAssetIds, keyframeAssetIds }
+  }
+  return input
+}
+
+function guardWriteTools(tools: ToolSet, reply: UIMessage | undefined, signal: AbortSignal, reused: Set<string>): ToolSet {
+  const completed = (reply?.parts ?? []).flatMap((part) => {
+    if (!isToolUIPart(part) || part.state !== 'output-available' || part.preliminary || part.providerExecuted) return []
+    if (!successfulWrite(part.output)) return []
+    const name = getToolName(part)
+    return [{
+      toolCallId: part.toolCallId,
+      name,
+      input: normalizeWriteInput(name, part.input),
+      output: part.output,
+      used: false,
+    }]
+  })
+  return Object.fromEntries(Object.entries(tools).map(([name, definition]) => {
+    const { execute } = definition
+    if (!execute || !isDurableWrite(name, definition)) return [name, definition]
+    const saved = completed.filter((part) => part.name === name)
+    const wrapped: typeof definition = {
+      ...definition,
+      execute(input, options) {
+        signal.throwIfAborted()
+        const normalized = normalizeWriteInput(name, input)
+        const matches = (part: (typeof saved)[number]) => isDeepStrictEqual(part.input, normalized)
+        const previous = saved.find((part) => part.toolCallId === options.toolCallId && matches(part)) ??
+          saved.find((part) => !part.used && matches(part))
+        if (!previous) return execute(input, options)
+        previous.used = true
+        reused.add(options.toolCallId)
+        return previous.output
+      },
+    }
+    return [name, wrapped]
+  }))
 }
 
 function attachAgentBudgetToTranscript(
@@ -240,16 +294,30 @@ export function createAgentRuntime(options: AgentRuntimeOptions) {
       )) {
         throw invalidMessage('message does not start a valid conversation branch')
       }
-      const lastResponse = transcript[branch + 1]
-      const resumedResponse = input.retryModelTimeout && branch >= 0 &&
-        branch + 1 === transcript.length - 1 && getRecoverableModelInterruption(lastResponse)
-        ? lastResponse : undefined
-      if (input.retryModelTimeout && branch >= 0 && branch !== transcript.length - 1 && !resumedResponse) {
-        throw invalidMessage('the requested reply no longer has a model interruption to resume')
+      const continuing = input.continueTurn || input.retryModelTimeout
+      const lastResponse = branch >= 0 && branch + 1 === transcript.length - 1 ? transcript[branch + 1] : undefined
+      const resumedResponse = continuing && (
+        getRecoverableModelInterruption(lastResponse) || (input.continueTurn && getAgentTurnStatus(lastResponse))
+      ) ? lastResponse : undefined
+      if (continuing && branch >= 0 && branch !== transcript.length - 1 && !resumedResponse) {
+        throw invalidMessage('the requested reply can no longer be continued')
       }
-      const requestMessage = resumedResponse ? transcript[branch]! : userMessage
+      if (input.retryModelTimeout && branch < 0) {
+        throw invalidMessage('the requested reply can no longer be continued')
+      }
+      const anchor = input.continueAfterMessageId
+      if ((anchor !== undefined || (input.continueTurn && branch < 0)) && anchor !== (transcript.at(-1)?.id ?? null)) {
+        throw invalidMessage('the conversation has changed since the request was interrupted')
+      }
+      const requestMessage = continuing && branch >= 0 ? transcript[branch]! : userMessage
+      if (input.continueTurn && branch >= 0 && (
+        !isDeepStrictEqual(userMessage.parts, requestMessage.parts) ||
+        !isDeepStrictEqual(userMessage.metadata, requestMessage.metadata)
+      )) {
+        throw invalidMessage('the requested user message has been replaced')
+      }
       const requestTurn = [...(branch < 0 ? transcript : transcript.slice(0, branch)), requestMessage]
-      const turn = resumedResponse ? [...requestTurn, resumedResponse] : requestTurn
+      const turn = resumedResponse ? [...requestTurn, clearAgentTurnInterruption(resumedResponse)] : requestTurn
       const nativeFileMediaTypes = provider.nativeFileMediaTypesForModel
         ? await provider.nativeFileMediaTypesForModel(modelId ?? provider.capabilities.models[0], input.signal)
         : provider.capabilities.nativeFileMediaTypes ?? []
@@ -330,7 +398,7 @@ export function createAgentRuntime(options: AgentRuntimeOptions) {
       const stepLimit = options.stepBudgets?.[taskKind] ?? DEFAULT_AGENT_STEP_BUDGETS[taskKind]
       const resumedSteps = resumedResponse?.parts.filter(({ type }) => type === 'step-start').length ?? 0
       let budgetHit: AgentBudget | undefined
-      const tools = {
+      const registeredTools = {
         ...await createTools({
           ...input,
           offeredImageRevisions: offeredProductionShotImageRevisions(previousResponse),
@@ -343,7 +411,21 @@ export function createAgentRuntime(options: AgentRuntimeOptions) {
         [SCRIPT_TASK_CONTROL_TOOL]: scriptTask.tool,
         ...(checkpoint && { [TODO_LIST_TOOL]: createTodoListTool(locale) }),
       }
+      const reusedWrites = new Set<string>()
+      const tools = guardWriteTools(registeredTools, resumedResponse, signal, reusedWrites)
       if (signal.aborted) return
+      if (checkpoint && !lastCheckpoint) {
+        try {
+          await persist([...requestTurn, withAgentTurnStatus({ id: agentMessageId, role: 'assistant', parts: [] }, 'running')])
+        } catch (error) {
+          failSave(error)
+        }
+      }
+      let lastSavedStep = lastCheckpoint
+      const stepReceipts: UIMessage['parts'] = []
+      const activeWrites = new Map<string, ReturnType<typeof stepCheckpoint>>()
+      const serializeReceipts = serialByKey()
+      const waitForWrites = () => Promise.all(Array.from(activeWrites.values(), ({ saved }) => saved))
       // Keep the operation guide in the system prompt. User-editable craft guidance is read via the skill tool.
       const storyboardDocuments: [string, string][] = [['storyboarding', 'SKILL.md']]
       if (!creativeSkills?.editableDir) {
@@ -390,6 +472,36 @@ export function createAgentRuntime(options: AgentRuntimeOptions) {
         maxRetries: 0,
         streamRetries: MODEL_RESPONSE_RETRIES,
         ...(checkpoint && {
+          onToolExecutionStart: ({ toolCall }) => {
+            if (isDurableWrite(toolCall.toolName, tools[toolCall.toolName])) {
+              activeWrites.set(toolCall.toolCallId, stepCheckpoint())
+            }
+          },
+          onToolExecutionEnd: async ({ toolCall, toolOutput }) => {
+            const { toolCallId, toolName, input, toolMetadata } = toolCall
+            const write = activeWrites.get(toolCallId)
+            if (!write) return
+            try {
+              if (toolOutput.type === 'tool-result' && successfulWrite(toolOutput.output) && !reusedWrites.has(toolCallId)) {
+                await serializeReceipts(agentMessageId, async () => {
+                  if (saveFailed || !lastSavedStep) return
+                  stepReceipts.push({
+                    type: `tool-${toolName}`, state: 'output-available', toolCallId, input, output: toolOutput.output,
+                    ...(toolMetadata && { toolMetadata }),
+                  })
+                  await persist([...requestTurn, withAgentTurnStatus({
+                    ...lastSavedStep,
+                    parts: [...lastSavedStep.parts, { type: 'step-start' }, ...stepReceipts],
+                  }, 'running')])
+                })
+              }
+            } catch (error) {
+              failSave(error)
+            } finally {
+              write.release()
+              activeWrites.delete(toolCallId)
+            }
+          },
           onStepEnd: async () => {
             if (signal.aborted) return
             await checkpoint?.saved
@@ -513,7 +625,9 @@ export function createAgentRuntime(options: AgentRuntimeOptions) {
           generateId: () => agentMessageId,
           async onStepEnd({ messages }) {
             try {
-              if (!saveFailed) await persist(messages)
+              if (!saveFailed) await persist([...messages.slice(0, -1), withAgentTurnStatus(messages.at(-1)!, 'running')])
+              lastSavedStep = lastCheckpoint
+              stepReceipts.length = 0
             } catch (error) {
               failSave(error)
             } finally {
@@ -532,13 +646,11 @@ export function createAgentRuntime(options: AgentRuntimeOptions) {
             if (!saveFailed) output.enqueue(chunk)
           },
           async flush(output) {
+            await waitForWrites()
             if (completedMessages && finish && !signal.aborted && !modelInterruption) {
               try {
-                const settled = resumedResponse ? completedMessages.map((message) => message.id === agentMessageId
-                  ? clearRecoverableModelInterruption(message)
-                  : message) : completedMessages
                 await persist(attachAgentBudgetToTranscript(
-                  attachScriptTaskToTranscript(settled, agentMessageId, scriptTask.transcriptParts()),
+                  attachScriptTaskToTranscript(completedMessages, agentMessageId, scriptTask.transcriptParts()),
                   agentMessageId,
                   budgetHit,
                 ))
@@ -548,15 +660,14 @@ export function createAgentRuntime(options: AgentRuntimeOptions) {
                 failSave(error)
               }
             } else if (!saveFailed) {
-              let incomplete = lastCheckpoint && (interruptSavedScriptTask(lastCheckpoint) ?? lastCheckpoint)
-              if (modelInterruption && !input.signal?.aborted) {
-                const response = incomplete ?? { id: agentMessageId, role: 'assistant', parts: [] }
-                incomplete = {
-                  ...response,
-                  parts: [...clearRecoverableModelInterruption(response).parts, modelInterruptionPart(modelInterruption)],
-                }
-              }
-              if (incomplete && incomplete !== lastCheckpoint) {
+              const stopped = input.signal?.aborted === true
+              if (lastCheckpoint || modelInterruption) {
+                const response = lastCheckpoint ?? { id: agentMessageId, role: 'assistant', parts: [] }
+                const incomplete = withAgentTurnStatus(
+                  interruptSavedScriptTask(response) ?? response,
+                  stopped ? 'stopped' : 'error',
+                  stopped ? undefined : modelInterruption,
+                )
                 try {
                   await persist([...requestTurn, incomplete])
                 } catch (error) {
@@ -572,6 +683,7 @@ export function createAgentRuntime(options: AgentRuntimeOptions) {
         })))
       } finally {
         controller.abort()
+        await waitForWrites()
         cameraPreview?.clear()
         assetImage?.clear()
       }

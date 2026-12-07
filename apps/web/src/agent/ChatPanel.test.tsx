@@ -263,11 +263,27 @@ describe('ChatPanel', () => {
     const stopResponse = new Promise<Response>((resolve) => { finishStop = resolve })
     let running = true
     const messages = restoredTranscript([{ id: 'scene', content: '摆放模型', status: 'in_progress' }], '已保存的检查点')
+    const requests: unknown[] = []
     const fetchFn = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = String(input)
-      if (url.includes('/messages')) return jsonResponse({ messages, running, version: 1 })
+      if (url.includes('/messages')) return jsonResponse({
+        messages: running ? messages : [messages[0], { ...messages[1], parts: [
+          ...messages[1]!.parts, { type: 'data-agent-turn-status', data: 'stopped' },
+        ] }],
+        running, version: running ? 1 : 2,
+      })
       if (url.endsWith('/attachments')) return jsonResponse({ attachments: [] })
       if (url.endsWith('/sessions/s1/turns') && init?.method === 'DELETE') return stopResponse
+      if (url.endsWith('/agent/chat')) {
+        requests.push(JSON.parse(String(init?.body)))
+        return sseResponse([
+          { type: 'start', messageId: messages[1]!.id },
+          { type: 'text-start', id: 'continued' },
+          { type: 'text-delta', id: 'continued', delta: '摆放完成' },
+          { type: 'text-end', id: 'continued' },
+          { type: 'finish', finishReason: 'stop' },
+        ])
+      }
       return jsonResponse({}, 404)
     })
     renderPanel(fetchFn)
@@ -289,6 +305,14 @@ describe('ChatPanel', () => {
     expect(screen.getByText('摆放模型').closest('li')).toHaveTextContent('未完成')
     expect(screen.getByText('摆放模型').closest('li')).not.toHaveAttribute('aria-current')
     expect(await findAssistantText('已保存的检查点')).toBeInTheDocument()
+    fireEvent.click(await screen.findByRole('button', { name: '继续' }))
+    await findAssistantText('摆放完成')
+    expect(requests).toEqual([expect.objectContaining({
+      trigger: 'submit-message', continueTurn: true, messages: [messages[0]],
+    })])
+    expect(screen.getByText('已保存的检查点')).toBeInTheDocument()
+    expect(screen.getByPlaceholderText(/让梦马帮你/)).toHaveValue('下一场')
+    await waitFor(() => expect(screen.queryByRole('button', { name: '继续' })).not.toBeInTheDocument())
   })
 
   test('keeps send blocked when the live stream disconnects and the stop request fails', async () => {
@@ -322,6 +346,37 @@ describe('ChatPanel', () => {
 
     running = false
     expect(await screen.findByRole('button', { name: '发送' }, { timeout: 3000 })).toBeEnabled()
+  })
+
+  test('shows the saved result when a disconnected browser returns after the server finished', async () => {
+    let disconnect!: () => void
+    let messages: UIMessage[] = []
+    renderPanel(async (input, init) => {
+      const url = String(input)
+      if (url.includes('/messages')) return jsonResponse({ messages, running: false, version: messages.length })
+      if (url.endsWith('/attachments')) return jsonResponse({ attachments: [] })
+      if (!url.endsWith('/agent/chat')) return jsonResponse({}, 404)
+      const [user] = (JSON.parse(String(init?.body)) as { messages: UIMessage[] }).messages
+      return createUIMessageStreamResponse({
+        stream: new ReadableStream<UIMessageChunk>({
+          start(controller) {
+            controller.enqueue({ type: 'start', messageId: 'completed-in-background' })
+            disconnect = () => {
+              messages = [user!, {
+                id: 'completed-in-background', role: 'assistant', parts: [{ type: 'text', text: '后台执行完成' }],
+              }]
+              controller.error(new TypeError('network connection lost'))
+            }
+          },
+        }),
+      })
+    })
+    await screen.findByTestId('pi-composer')
+    typeAndSend('搭建场景')
+    await waitFor(() => expect(disconnect).toBeDefined())
+    await act(async () => { disconnect() })
+    expect(await findAssistantText('后台执行完成')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '继续' })).not.toBeInTheDocument()
   })
 
   test('continues a budget-exhausted turn from the transcript action', async () => {
@@ -488,6 +543,7 @@ describe('ChatPanel', () => {
   test('stops immediately while the chat response headers are still pending', async () => {
     let queuedSignal: AbortSignal | null | undefined
     const stopUrls: string[] = []
+    const requests: { messages: UIMessage[]; continueTurn?: boolean; continueAfterMessageId?: string | null }[] = []
     const fetchFn: typeof fetch = async (input, init) => {
       const url = String(input)
       if (url.endsWith('/messages')) return jsonResponse({ messages: [] })
@@ -497,6 +553,8 @@ describe('ChatPanel', () => {
         return jsonResponse({ stopped: true })
       }
       if (!url.endsWith('/agent/chat')) return jsonResponse({}, 404)
+      requests.push(JSON.parse(String(init?.body)))
+      if (requests.length > 1) return sseChatResponse('场景已改宽')
       queuedSignal = init?.signal
       return new Promise<Response>((_resolve, reject) => {
         queuedSignal?.addEventListener('abort', () => reject(queuedSignal?.reason), { once: true })
@@ -514,6 +572,11 @@ describe('ChatPanel', () => {
     ]))
     expect(queuedSignal?.aborted).toBe(true)
     expect(await screen.findByRole('button', { name: '发送' })).toBeInTheDocument()
+    fireEvent.click(await screen.findByRole('button', { name: '继续' }))
+    await findAssistantText('场景已改宽')
+    expect(requests[1]).toMatchObject({
+      continueTurn: true, continueAfterMessageId: null, messages: requests[0]?.messages,
+    })
   })
 
   test.each(['已停止', '连接中断'])('labels a script task %s and keeps its confirmed progress', async (label) => {
@@ -591,33 +654,47 @@ describe('ChatPanel', () => {
     expect(await screen.findByPlaceholderText(/梳理故事与分镜/)).toBeDefined()
   })
 
-  test('流式错误出现重试按钮,点击 regenerate 重新请求', async () => {
-    let chatCalls = 0
-    const fetchFn = vi.fn(async (input: RequestInfo | URL) => {
+  test('执行出错后继续同一轮并保留服务端已完成的步骤', async () => {
+    const requests: { trigger: string; continueTurn?: boolean; messages: UIMessage[] }[] = []
+    const fetchFn: typeof fetch = async (input, init) => {
       const url = String(input)
       if (url.includes('/agent/chat')) {
-        chatCalls += 1
-        // 首次失败,重试成功:证明重试按钮真的重发了请求。
-        return chatCalls === 1 ? new Response('boom', { status: 500 }) : sseChatResponse()
+        requests.push(JSON.parse(String(init?.body)))
+        if (requests.length > 1) return sseChatResponse()
+        return sseResponse([
+          { type: 'start', messageId: 'a1' },
+          { type: 'text-start', id: 'partial' },
+          { type: 'text-delta', id: 'partial', delta: '未保存的输出' },
+          { type: 'error', errorText: 'An error occurred.' },
+        ])
       }
-      if (url.includes('/messages')) return jsonResponse({ messages: [] })
+      if (url.includes('/messages')) return jsonResponse({ messages: requests.length === 0 ? [] : [
+        requests[0]?.messages[0],
+        { id: 'a1', role: 'assistant', parts: [
+          { type: 'text', text: '已保存的步骤', state: 'done' },
+          { type: 'data-agent-turn-status', data: 'error' },
+        ] },
+      ] })
       return jsonResponse({}, 404)
-    }) as unknown as typeof fetch
+    }
     renderPanel(fetchFn)
     await screen.findByText(/我是梦马/)
     typeAndSend('hi')
-    const retry = await screen.findByRole('button', { name: '重试' })
-    expect(chatCalls).toBe(1)
-    fireEvent.click(retry)
+    await findAssistantText('未保存的输出')
+    fireEvent.click(await screen.findByRole('button', { name: '继续' }))
     await findAssistantText('你好')
-    expect(chatCalls).toBe(2)
+    expect(requests[1]).toMatchObject({
+      trigger: 'submit-message', continueTurn: true, messages: requests[0]?.messages,
+    })
+    expect(screen.getByText('已保存的步骤')).toBeInTheDocument()
+    expect(screen.queryByText('未保存的输出')).not.toBeInTheDocument()
   })
 
   test.each([
     { cause: '模型超时', code: 'AGENT_MODEL_TIMEOUT', marker: 'data-agent-model-timeout' },
     { cause: '模型连接中断', code: 'AGENT_MODEL_CONNECTION_INTERRUPTED', marker: 'data-agent-model-connection-interrupted' },
   ])('$cause 后从保存的回复续跑', async ({ code, marker }) => {
-    const requests: { trigger: string; retryModelTimeout?: boolean; messages: UIMessage[] }[] = []
+    const requests: { trigger: string; continueTurn?: boolean; messages: UIMessage[] }[] = []
     renderPanel(async (input, init) => {
       const url = String(input)
       if (url.endsWith('/agent/chat')) {
@@ -644,11 +721,11 @@ describe('ChatPanel', () => {
     await screen.findByText(/我是梦马/)
     typeAndSend('继续制作分镜')
     await findAssistantText('未完成的输出')
-    fireEvent.click(await screen.findByRole('button', { name: '重试' }))
+    fireEvent.click(await screen.findByRole('button', { name: '继续' }))
     await findAssistantText('你好')
 
     expect(requests[1]).toMatchObject({
-      retryModelTimeout: true,
+      continueTurn: true,
       trigger: 'submit-message',
       messages: requests[0]?.messages,
     })
@@ -661,7 +738,7 @@ describe('ChatPanel', () => {
     { cause: '模型服务连接中断', marker: 'data-agent-model-connection-interrupted' },
   ])('重新打开会话后仍然能恢复因 $cause 中断的回复', async ({ cause, marker }) => {
     const user = { id: 'u1', role: 'user', parts: [{ type: 'text', text: '继续制作分镜' }] }
-    const requests: { retryModelTimeout?: boolean; messages: UIMessage[] }[] = []
+    const requests: { continueTurn?: boolean; messages: UIMessage[] }[] = []
     renderPanel(async (input, init) => {
       const url = String(input)
       if (url.endsWith('/agent/chat')) {
@@ -677,10 +754,10 @@ describe('ChatPanel', () => {
 
     expect(await screen.findByText(new RegExp(cause))).toBeInTheDocument()
     expect(requests).toHaveLength(0)
-    fireEvent.click(screen.getByRole('button', { name: '重试' }))
+    fireEvent.click(screen.getByRole('button', { name: '继续' }))
     await findAssistantText('已恢复')
-    expect(requests).toEqual([expect.objectContaining({ retryModelTimeout: true, messages: [user] })])
-    await waitFor(() => expect(screen.queryByRole('button', { name: '重试' })).toBeNull())
+    expect(requests).toEqual([expect.objectContaining({ continueTurn: true, messages: [user] })])
+    await waitFor(() => expect(screen.queryByRole('button', { name: '继续' })).toBeNull())
   })
 
   test('自动重试只替换当前步骤的未完成输出', async () => {
@@ -737,7 +814,7 @@ describe('ChatPanel', () => {
     await screen.findByText(/我是梦马/)
     typeAndSend('你好')
     expect(await screen.findByText(message)).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: '重试' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '继续' })).toBeInTheDocument()
   })
 
   test('服务端工具和最终文本在同一次请求完成', async () => {
@@ -758,18 +835,22 @@ describe('ChatPanel', () => {
     await findAssistantText('分镜完成')
     await new Promise((resolve) => setTimeout(resolve, 100))
     expect(chatCalls).toBe(1)
-    expect(screen.queryByRole('button', { name: '重试' })).toBeNull()
+    expect(screen.queryByRole('button', { name: '继续' })).toBeNull()
   })
 
-  test('再编辑用户消息:截断后续分支,以新文本重新请求', async () => {
+  test.each([false, true])('再编辑用户消息并保留新文本（保存前出错 %s）', async (failsBeforeCheckpoint) => {
     const chatBodies: Record<string, unknown>[] = []
     const fetchFn = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = String(input)
       if (url.includes('/agent/chat')) {
         chatBodies.push(JSON.parse(String(init?.body)) as Record<string, unknown>)
+        if (failsBeforeCheckpoint && chatBodies.length === 2) return new Response('unavailable', { status: 503 })
         return sseChatResponse()
       }
-      if (url.includes('/messages')) return jsonResponse({ messages: [] })
+      if (url.includes('/messages')) return jsonResponse({ messages: chatBodies.length === 0 ? [] : [
+        (chatBodies[0]?.messages as UIMessage[])[0],
+        { id: 'a1', role: 'assistant', parts: [{ type: 'text', text: '你好' }] },
+      ] })
       return jsonResponse({}, 404)
     }) as unknown as typeof fetch
     renderPanel(fetchFn)
@@ -794,9 +875,17 @@ describe('ChatPanel', () => {
     expect(messages[0]?.parts[0]).toEqual({ type: 'text', text: 'hello' })
     // 消息流里旧文本被替换
     await waitFor(() => expect(screen.queryByText('hi')).toBeNull())
+    if (failsBeforeCheckpoint) {
+      fireEvent.click(await screen.findByRole('button', { name: '继续' }))
+      await findAssistantText('你好')
+      expect(chatBodies[2]).toMatchObject({
+        trigger: 'regenerate-message', continueAfterMessageId: 'a1', messages,
+      })
+      expect(screen.queryByText('hi')).toBeNull()
+    }
   })
 
-  test('收到服务端保存失败时提示重试并保留当前面板', async () => {
+  test('收到服务端保存失败时提示继续并保留当前面板', async () => {
     const fetchFn = vi.fn(async (input: RequestInfo | URL) => {
       const url = String(input)
       if (url.includes('/agent/chat')) return transcriptSaveErrorResponse()
@@ -806,8 +895,8 @@ describe('ChatPanel', () => {
     const { activateSession } = renderPanel(fetchFn as unknown as typeof fetch, null)
     await screen.findByText(/我是梦马/)
     typeAndSend('hi')
-    await screen.findByRole('button', { name: '重试' })
-    expect(toast.error).toHaveBeenCalledWith('本轮对话保存失败，请重试')
+    await screen.findByRole('button', { name: '继续' })
+    expect(toast.error).toHaveBeenCalledWith('本轮对话保存失败，可以从最后保存的进度继续')
     expect(activateSession).not.toHaveBeenCalled()
   })
 

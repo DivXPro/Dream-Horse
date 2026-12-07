@@ -1,10 +1,8 @@
-import { Readable } from 'node:stream'
-import { pipeline } from 'node:stream/promises'
 import { randomUUID } from 'node:crypto'
 import type { KeyObject } from 'node:crypto'
 import Fastify from 'fastify'
 import type { FastifyRequest } from 'fastify'
-import { JsonToSseTransformStream, UI_MESSAGE_STREAM_HEADERS } from 'ai'
+import { UI_MESSAGE_STREAM_HEADERS } from 'ai'
 import { AgentRequestError, createAgentRuntime, createCustomAgentLlmProvider, createHttpAgentApi, selectAgentModel } from '@dreamloom/agent-runtime'
 import type { AgentChatInput, AgentRuntimeOptions, AgentSessionScope } from '@dreamloom/agent-runtime'
 import { parseAgentChatBody, parseAgentModelSelection } from '@dreamloom/agent-runtime/chat-body'
@@ -17,6 +15,7 @@ import {
 } from '@dreamloom/agent-runtime/delegation'
 import { agentProviderCatalog, createDelegatedFetch } from '@dreamloom/agent-runtime/http'
 import { createRemoteAgentStores } from '@dreamloom/agent-runtime/remote-store'
+import { deliverAgentStream } from '@dreamloom/agent-runtime/sse'
 import { generateSessionTitle } from '@dreamloom/agent-runtime/agent/session-title'
 import { resolveAgentLocale } from '@dreamloom/agent-runtime/i18n/locale'
 import { handleMcp } from './mcp.js'
@@ -74,12 +73,15 @@ export function buildAgentService(options: AgentServiceOptions) {
     return { scope: { dramaId: grant.dramaId, userId: grant.userId, sessionId: grant.sessionId }, apiToken, cameraTurnId: grant.cameraTurnId }
   }
 
-  function connect(scope: AgentSessionScope, token: string, signal?: AbortSignal) {
+  function connect(scope: AgentSessionScope, token: string, signal?: AbortSignal, settleChatWrites = false) {
     const origin = options.systemOrigin()
     const authorizedFetch = createDelegatedFetch(origin, token, signal)
     return {
-      ...createRemoteAgentStores(scope, origin, authorizedFetch),
-      agentApi: createHttpAgentApi(scope.dramaId, origin, authorizedFetch),
+      ...createRemoteAgentStores(scope, origin, (input, init) => authorizedFetch(input, init?.method === 'PUT'
+        ? { ...init, signal: AbortSignal.timeout(10_000) } : init)),
+      agentApi: createHttpAgentApi(scope.dramaId, origin, (input, init) =>
+        authorizedFetch(input, settleChatWrites && init?.method && init.method !== 'GET' && !init.signal
+          ? { ...init, signal: AbortSignal.timeout(30_000) } : init)),
     }
   }
 
@@ -153,14 +155,13 @@ export function buildAgentService(options: AgentServiceOptions) {
         ...(modelProvider ? { modelProvider } : {}),
         modelSelection: parseAgentModelSelection(modelSelection) ?? null,
         scope,
-        ...connect(scope, apiToken, abort.signal),
+        ...connect(scope, apiToken, abort.signal, true),
         locale: resolveAgentLocale(request.headers['accept-language']),
         signal: abort.signal,
       }, async (stream) => {
         reply.hijack()
         reply.raw.writeHead(200, UI_MESSAGE_STREAM_HEADERS)
-        const sse = stream.pipeThrough(new JsonToSseTransformStream())
-        await pipeline(Readable.fromWeb(sse as Parameters<typeof Readable.fromWeb>[0]), reply.raw)
+        await deliverAgentStream(reply.raw, stream, abort.signal)
       })
     } catch (error) {
       if (!reply.sent) throw error

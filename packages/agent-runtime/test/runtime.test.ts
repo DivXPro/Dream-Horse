@@ -11,8 +11,66 @@ import { attachmentPath } from '../src/agent/attachments/references.js'
 import { createOpenAILlmProvider } from '../src/agent/llm/openai.js'
 import { createCameraPreviewTurn } from '../src/agent/tools/camera-preview.js'
 
+type ModelStream = Awaited<ReturnType<MockLanguageModelV3['doStream']>>['stream']
+type ModelStreamPart = ModelStream extends ReadableStream<infer Part> ? Part : never
+
 const png = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jZ1sAAAAASUVORK5CYII='
 const previewFrame = (timeMs: number) => ({ timeMs, data: Uint8Array.from(Buffer.from(png, 'base64')).buffer })
+
+test('reuses one saved video job and executes the second identical request during continuation', async () => {
+  const scope = { dramaId: 'drama-1', userId: 'user-1', sessionId: 'session-1' }
+  const user: UIMessage = { id: 'user', role: 'user', parts: [{ type: 'text', text: 'Create two takes' }] }
+  const transcript: UIMessage[] = [user, { id: 'assistant', role: 'assistant', parts: [
+    { type: 'step-start' },
+    {
+      type: 'tool-create_video_job', toolCallId: 'saved-take', state: 'output-available',
+      input: { prompt: 'Opening' }, output: { jobId: 'saved-job', status: 'queued', assetIds: null },
+    },
+    { type: 'data-agent-turn-status', data: 'stopped' },
+  ] }]
+  const createVideoJob = vi.fn(async () => ({
+    ok: true as const, value: { id: 'new-job', status: 'queued', assetIds: null, error: null },
+  }))
+  const usage = {
+    inputTokens: { total: 1, noCache: undefined, cacheRead: undefined, cacheWrite: undefined },
+    outputTokens: { total: 1, text: undefined, reasoning: undefined },
+  }
+  const model = new MockLanguageModelV3({
+    doStream: async ({ prompt }) => {
+      const hasNewCalls = JSON.stringify(prompt).includes('second-take')
+      return { stream: simulateReadableStream<ModelStreamPart>({ chunks: hasNewCalls
+        ? [{ type: 'finish', finishReason: { unified: 'stop', raw: 'stop' }, usage }]
+        : [
+            ...['first-take', 'second-take'].map((toolCallId) => ({
+              type: 'tool-call' as const, toolCallId, toolName: 'create_video_job',
+              input: '{"prompt":"Opening","referenceAssetIds":[]}',
+            })),
+            { type: 'finish', finishReason: { unified: 'tool-calls', raw: 'tool_calls' }, usage },
+          ] }) }
+    },
+  })
+  const runtime = createAgentRuntime({ providers: () => ({ providers: new Map() }) })
+  const chunks: UIMessageChunk[] = []
+  await runtime.runChat({
+    scope, locale: 'en', message: user, continueTurn: true, listAssets: async () => [],
+    sessions: {
+      getMessages: async () => transcript,
+      putMessages: async () => true,
+      updateAssistantMessage: async () => true,
+    },
+    modelProvider: { id: 'mock', capabilities: { models: ['mock'], toolCalling: true }, model: () => model },
+    agentApi: {
+      ...createHttpAgentApi(scope.dramaId, new URL('http://application.example'), async () => Response.json({ preferences: [] })),
+      createVideoJob,
+    },
+  }, (stream) => stream.pipeTo(new WritableStream({ write(chunk) { chunks.push(chunk) } })))
+  expect(createVideoJob).toHaveBeenCalledOnce()
+  expect(chunks).toEqual(expect.arrayContaining([
+    expect.objectContaining({ toolCallId: 'first-take', output: expect.objectContaining({ jobId: 'saved-job' }) }),
+    expect.objectContaining({ toolCallId: 'second-take', output: expect.objectContaining({ jobId: 'new-job' }) }),
+    expect.objectContaining({ type: 'finish' }),
+  ]))
+})
 
 test.each([
   'backfilled', 'failed', 'stopped', 'no todo',
@@ -183,7 +241,10 @@ test('Todo List updates count toward an explicitly configured task budget', asyn
   })
 
   expect(step).toBe(10)
-  expect(sessions.updateAssistantMessage).toHaveBeenCalledTimes(10)
+  expect(sessions.updateAssistantMessage.mock.lastCall?.[3].parts).toContainEqual({
+    type: 'data-agent-budget',
+    data: { task: 'chat', usedSteps: 10, maxSteps: 10 },
+  })
 })
 
 test('Camera Studio has no fixed default step limit', async () => {
@@ -973,7 +1034,10 @@ test.each([
       const interrupted = sessions.putMessages.mock.lastCall![3]
       expect(interrupted).toMatchObject([
         { id: 'user-message', role: 'user' },
-        { role: 'assistant', parts: [{ type: 'data-agent-model-timeout' }] },
+        { role: 'assistant', parts: [
+          { type: 'data-agent-turn-status', data: 'error' },
+          { type: 'data-agent-model-timeout' },
+        ] },
       ])
       sessions.getMessages.mockResolvedValue(interrupted)
       manuallyResuming = true
@@ -1112,9 +1176,14 @@ test.each([
   { recovery: 'automatic timeout retry', failure: 'timeout', automatic: true },
   { recovery: 'manual resume after timeouts', failure: 'timeout', automatic: false },
   { recovery: 'manual resume after connection failures', failure: 'connection', automatic: false },
+  { recovery: 'continuation after a user stop', failure: 'stop', automatic: false },
+  { recovery: 'continuation after an execution error', failure: 'error', automatic: false },
+  { recovery: 'continuation after stopping a partially completed tool step', failure: 'tool-stop', automatic: false },
 ])('$recovery preserves the completed model steps and tool results', async ({ failure, automatic }) => {
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
   const stop = new AbortController()
+  const firstTurn = new AbortController()
+  const ordinaryInterruption = failure === 'stop' || failure === 'error' || failure === 'tool-stop'
   let transcript: UIMessage[] = []
   const sessions = {
     getMessages: async () => transcript,
@@ -1134,7 +1203,7 @@ test.each([
   let steps = 0
   let resumedPrompt = ''
   let taskId: string | undefined
-  const recoveryStep = automatic ? 4 : 14
+  const recoveryStep = ordinaryInterruption || automatic ? 4 : 14
   const interruptionCode = failure === 'timeout' ? 'AGENT_MODEL_TIMEOUT' : 'AGENT_MODEL_CONNECTION_INTERRUPTED'
   const interruptionPart = failure === 'timeout' ? 'data-agent-model-timeout' : 'data-agent-model-connection-interrupted'
   let markInterruptedStep!: () => void
@@ -1155,6 +1224,16 @@ test.each([
         ] }) }
       }
       if (steps < recoveryStep) {
+        if (failure === 'tool-stop') {
+          return { stream: simulateReadableStream({ initialDelayInMs: null, chunkDelayInMs: null, chunks: [
+            { type: 'text-start', id: 'unfinished' },
+            { type: 'text-delta', id: 'unfinished', delta: 'Unfinished text' },
+            { type: 'text-end', id: 'unfinished' },
+            { type: 'tool-call', toolCallId: 'partial-write', toolName: 'upsert_character', input: '{"name":"Bob"}' },
+            { type: 'tool-call', toolCallId: 'unfinished-call', toolName: 'upsert_character', input: '{"name":"Carol"}' },
+            { type: 'finish', finishReason: { unified: 'tool-calls', raw: 'tool_calls' }, usage },
+          ] }) }
+        }
         if (failure === 'connection' && steps % 2 === 0) {
           throw new TypeError('fetch failed')
         }
@@ -1164,7 +1243,10 @@ test.each([
             output.enqueue({ type: 'text-delta', id: 'unfinished', delta: 'Unfinished text' })
             output.enqueue({ type: 'tool-call', toolCallId: 'unfinished-call', toolName: 'upsert_character', input: '{"name":"Bob"}' })
             abortSignal!.addEventListener('abort', () => output.error(abortSignal!.reason), { once: true })
-            if (failure === 'connection') {
+            if (failure === 'error') {
+              output.enqueue({ type: 'finish', finishReason: { unified: 'error', raw: 'error' }, usage })
+              output.close()
+            } else if (failure === 'connection') {
               setTimeout(() => output.error(new TypeError('terminated')), 20)
             }
             markInterruptedStep()
@@ -1174,6 +1256,10 @@ test.each([
       if (steps === recoveryStep) {
         resumedPrompt = JSON.stringify(prompt)
         return { stream: simulateReadableStream({ initialDelayInMs: null, chunkDelayInMs: null, chunks: [
+          ...(ordinaryInterruption ? [
+            { type: 'tool-call' as const, toolCallId: 'completed-call', toolName: 'upsert_character',
+              input: JSON.stringify({ name: failure === 'tool-stop' ? 'Bob' : 'Alice' }) },
+          ] : []),
           { type: 'tool-call', toolCallId: 'task-finish', toolName: 'manage_script_task', input: JSON.stringify({ action: 'finish', taskId }) },
           { type: 'finish', finishReason: { unified: 'tool-calls', raw: 'tool_calls' }, usage },
         ] }) }
@@ -1196,7 +1282,15 @@ test.each([
     agentApi: createHttpAgentApi(scope.dramaId, new URL('http://application.example'), async (url, init) => {
       if (String(url).endsWith('/characters')) return Response.json({ characters: [] })
       if (String(url).includes('/characters/') && init?.method === 'PUT') {
-        writtenNames.push(JSON.parse(String(init.body)).name)
+        const { name } = JSON.parse(String(init.body)) as { name: string }
+        if (name === 'Carol') {
+          return new Promise<Response>((resolve) => {
+            const cancelled = () => resolve(new Response(null, { status: 503 }))
+            if (firstTurn.signal.aborted) cancelled()
+            else firstTurn.signal.addEventListener('abort', cancelled, { once: true })
+          })
+        }
+        writtenNames.push(name)
         return new Response(null, { status: 204 })
       }
       return Response.json({ preferences: [] })
@@ -1204,17 +1298,35 @@ test.each([
   }
   const chunks: UIMessageChunk[] = []
   const consume = (stream: ReadableStream<UIMessageChunk>) => stream.pipeTo(new WritableStream({
-    write(chunk) { chunks.push(chunk) },
+    write(chunk) {
+      chunks.push(chunk)
+      if (chunk.type === 'tool-output-available' && chunk.toolCallId === 'partial-write') markInterruptedStep()
+    },
   }))
-  const turn = runtime.runChat(input, consume)
+  const turn = runtime.runChat({ ...input, signal: AbortSignal.any([stop.signal, firstTurn.signal]) }, consume)
   try {
     await Promise.race([interruptedStep, turn])
     const reply = transcript[1]!
     const savedTask = reply.parts.find((part) => part.type === 'data-script-task') as ScriptTaskPart
     taskId = savedTask.id
-    await vi.advanceTimersByTimeAsync(750_001)
+    if (failure === 'stop' || failure === 'tool-stop') firstTurn.abort()
+    if (!ordinaryInterruption) await vi.advanceTimersByTimeAsync(750_001)
     await turn
-    if (!automatic) {
+    if (ordinaryInterruption) {
+      expect(transcript[1]?.parts).toContainEqual({
+        type: 'data-agent-turn-status', data: failure === 'error' ? 'error' : 'stopped',
+      })
+      await expect(runtime.runChat({
+        ...input, retryModelTimeout: true, message: { ...input.message, id: 'deleted-branch' },
+      }, consume)).rejects.toMatchObject({ statusCode: 400 })
+      await expect(runtime.runChat({
+        ...input, continueTurn: true, message: { ...input.message, metadata: { editId: 'other-attempt' } },
+      }, consume)).rejects.toMatchObject({ statusCode: 400 })
+      await runtime.runChat({ ...input, continueTurn: true }, consume)
+      await expect(runtime.runChat({ ...input, continueTurn: true }, consume)).rejects.toMatchObject({
+        statusCode: 400,
+      })
+    } else if (!automatic) {
       expect(steps).toBe(13)
       expect(chunks.at(-1)).toEqual({ type: 'error', errorText: interruptionCode })
       expect(transcript[1]?.parts.filter(({ type }) => type === interruptionPart)).toEqual([
@@ -1228,16 +1340,18 @@ test.each([
 
     expect(chunks.at(-1)).toMatchObject({ type: 'finish' })
     expect(steps).toBe(recoveryStep + 1)
-    expect(writtenNames).toEqual(['Alice'])
+    expect(writtenNames).toEqual(failure === 'tool-stop' ? ['Alice', 'Bob'] : ['Alice'])
     expect(resumedPrompt).toContain('completed-call')
     expect(resumedPrompt).toContain('Alice')
     expect(resumedPrompt).not.toContain('Unfinished text')
     expect(resumedPrompt).not.toContain('unfinished-call')
+    if (failure === 'tool-stop') expect(resumedPrompt).toContain('partial-write')
     expect(transcript.map(({ id }) => id)).toEqual(['user-message', reply.id])
     expect(transcript[1]?.parts).toContainEqual(expect.objectContaining({ toolCallId: 'completed-call' }))
     expect(transcript[1]?.parts).toContainEqual(expect.objectContaining({ type: 'text', text: 'Complete.' }))
     expect(JSON.stringify(transcript[1])).not.toContain('Unfinished text')
     expect(JSON.stringify(transcript[1])).not.toContain(interruptionPart)
+    expect(JSON.stringify(transcript[1])).not.toContain('data-agent-turn-status')
     expect(transcript[1]?.parts.filter(({ type }) => type === 'data-script-task')).toEqual([
       expect.objectContaining({ id: taskId, data: expect.objectContaining({ status: 'completed' }) }),
     ])

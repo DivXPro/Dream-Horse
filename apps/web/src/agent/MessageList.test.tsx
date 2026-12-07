@@ -163,12 +163,12 @@ test('one script task keeps a live activity line and preserves expanded details 
 })
 
 describe('MessageList error & edit interactions', () => {
-  test('error status attaches the failure notice to the transcript end with a retry entry', () => {
-    const onRetry = vi.fn()
-    render(<MessageList messages={[userMsg('m1', 'hi')]} status="error" onRetry={onRetry} />)
-    expect(screen.getByText('连接中断,请重试。')).toBeDefined()
-    fireEvent.click(screen.getByRole('button', { name: '重试' }))
-    expect(onRetry).toHaveBeenCalledTimes(1)
+  test('error status attaches the failure notice and continue action to the transcript end', () => {
+    const onContinueTurn = vi.fn()
+    render(<MessageList messages={[userMsg('m1', 'hi')]} status="error" onContinueTurn={onContinueTurn} />)
+    expect(screen.getByRole('alert')).toHaveTextContent('执行中断')
+    fireEvent.click(screen.getByRole('button', { name: '继续' }))
+    expect(onContinueTurn).toHaveBeenCalledTimes(1)
     // error 态不再显示思考点
     expect(screen.queryByRole('status', { name: '梦马正在思考' })).toBeNull()
   })

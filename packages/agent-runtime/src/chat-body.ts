@@ -18,6 +18,8 @@ export function parseAgentChatBody(payload: unknown) {
     messages?: unknown[]
     trigger?: unknown
     retryModelTimeout?: unknown
+    continueTurn?: unknown
+    continueAfterMessageId?: unknown
     context?: unknown
     contentLanguage?: unknown
     budgetContinuation?: unknown
@@ -38,11 +40,20 @@ export function parseAgentChatBody(payload: unknown) {
   if (body.retryModelTimeout !== undefined && typeof body.retryModelTimeout !== 'boolean') {
     throw new AgentRequestError(400, 'INVALID_BODY', 'retryModelTimeout must be a boolean')
   }
+  if (body.continueTurn !== undefined && typeof body.continueTurn !== 'boolean') {
+    throw new AgentRequestError(400, 'INVALID_BODY', 'continueTurn must be a boolean')
+  }
+  if (body.continueAfterMessageId !== undefined && body.continueAfterMessageId !== null &&
+    typeof body.continueAfterMessageId !== 'string') {
+    throw new AgentRequestError(400, 'INVALID_BODY', 'continueAfterMessageId must be a message ID or null')
+  }
   return {
     sessionId: body.sessionId,
     message: body.messages.at(-1),
     regenerate: body.trigger === 'regenerate-message',
     ...(body.retryModelTimeout ? { retryModelTimeout: true } : {}),
+    ...(body.continueTurn ? { continueTurn: true } : {}),
+    ...(body.continueAfterMessageId !== undefined ? { continueAfterMessageId: body.continueAfterMessageId } : {}),
     ...(body.budgetContinuation ? { budgetContinuation: true } : {}),
     ...(context ? { context } : {}),
     ...(body.contentLanguage ? { contentLanguage: body.contentLanguage } : {}),

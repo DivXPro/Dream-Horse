@@ -131,7 +131,10 @@ export function createRemoteAgent(options: RemoteAgentOptions) {
       model: RemoteModel,
       cameraTurnId?: string,
     ) {
-      const { sessionId, message, regenerate, retryModelTimeout, context, contentLanguage, budgetContinuation } = chat
+      const {
+        sessionId, message, regenerate, retryModelTimeout, continueTurn, continueAfterMessageId,
+        context, contentLanguage, budgetContinuation,
+      } = chat
       const response = await send('chat', tenant, {
         sessionId,
         ...(cameraTurnId && { cameraTurnId }),
@@ -140,6 +143,8 @@ export function createRemoteAgent(options: RemoteAgentOptions) {
           messages: [message],
           ...(regenerate ? { trigger: 'regenerate-message' } : {}),
           ...(retryModelTimeout ? { retryModelTimeout: true } : {}),
+          ...(continueTurn ? { continueTurn: true } : {}),
+          ...(continueAfterMessageId !== undefined ? { continueAfterMessageId } : {}),
           ...(budgetContinuation ? { budgetContinuation: true } : {}),
           ...(context ? { context } : {}),
           ...(contentLanguage ? { contentLanguage } : {}),

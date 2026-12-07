@@ -1,3 +1,4 @@
+import { isDataUIPart } from 'ai'
 import type { UIMessage } from 'ai'
 
 const interruptionPartTypes = {
@@ -7,6 +8,34 @@ const interruptionPartTypes = {
 
 export type AgentModelInterruptionCode = keyof typeof interruptionPartTypes
 export const AGENT_MODEL_RETRY_KIND = 'dreamloom.model-response-retry'
+const turnStatusPart = 'data-agent-turn-status'
+
+export type AgentTurnStatus = 'running' | 'stopped' | 'error'
+
+export function getAgentTurnStatus(message: UIMessage | undefined): AgentTurnStatus | undefined {
+  if (message?.role !== 'assistant') return
+  const part = message.parts.find((item) => item.type === turnStatusPart)
+  const status = part && isDataUIPart(part) ? part.data : undefined
+  if (status === 'running' || status === 'stopped' || status === 'error') return status
+}
+
+export function clearAgentTurnInterruption(message: UIMessage): UIMessage {
+  const cleared = clearRecoverableModelInterruption(message)
+  return cleared.parts.some(({ type }) => type === turnStatusPart)
+    ? { ...cleared, parts: cleared.parts.filter(({ type }) => type !== turnStatusPart) }
+    : cleared
+}
+
+export function withAgentTurnStatus(message: UIMessage, status: AgentTurnStatus, modelError?: AgentModelInterruptionCode): UIMessage {
+  return {
+    ...message,
+    parts: [
+      ...clearAgentTurnInterruption(message).parts,
+      { type: turnStatusPart, data: status },
+      ...(modelError ? [modelInterruptionPart(modelError)] : []),
+    ],
+  }
+}
 
 export function isRecoverableModelInterruption(code: string | undefined): code is AgentModelInterruptionCode {
   return code !== undefined && Object.hasOwn(interruptionPartTypes, code)
