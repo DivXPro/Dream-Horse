@@ -103,6 +103,7 @@ export function useEntityImageInpaint(entityId: string, config: EntityCardInpain
       onChange={setChosenModel}
       disabled={disabled}
       showModelName
+      searchable
       className="[&_button]:max-w-full"
     />
   )

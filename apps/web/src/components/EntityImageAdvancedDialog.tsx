@@ -1,5 +1,5 @@
 import { useContext, useEffect, useRef, useState, type ReactNode } from 'react'
-import { ArrowLeft, ArrowRight, ImageSquare, PencilSimple, Plus, X } from '@phosphor-icons/react'
+import { ArrowLeft, ArrowRight, CircleNotch, ImageSquare, PencilSimple, Plus, Sparkle, X } from '@phosphor-icons/react'
 import { imageGenerationDescriptionMaxLength, stripCharacterPresentationLine, type ImageModelSelection } from '@dreamloom/script-core'
 import {
   AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription,
@@ -7,8 +7,8 @@ import {
 } from '@/components/ui/alert-dialog'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog'
+import { OverlayTextarea } from '@/components/ui/overlay-textarea'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
-import { Textarea } from '@/components/ui/textarea'
 import { useTranslation } from '@/i18n'
 import { errorText } from '@/i18n/ui-error.js'
 import { characterLookAssetId } from '../entities/character-look.js'
@@ -278,15 +278,15 @@ function AdvancedImageDraft({
             </div>
           </div>
           <div className="mx-auto flex w-full max-w-xl shrink-0 flex-col gap-0.5 rounded-2xl border border-border/70 bg-card/90 p-1.5 text-card-foreground backdrop-blur-xl">
-            <Textarea
+            <OverlayTextarea
               aria-label={t('entity.cardGrid.imageDescription')}
               placeholder={t('entity.cardGrid.imageDescriptionPlaceholder')}
               value={description}
               onChange={(event) => { setDescription(event.target.value); setOrderChanged(false) }}
               maxLength={imageGenerationDescriptionMaxLength}
               disabled={disabled}
-              rows={2}
-              className="field-sizing-fixed h-13 resize-none px-2.5 py-1.5 text-[13px] leading-5 md:text-[13px]"
+              rows={3}
+              className="field-sizing-fixed h-[4.75rem] resize-none py-1.5 pr-3 text-[13px] leading-5 md:text-[13px]"
             />
             {refs.attachments}
             {(failure || message) && <p role="alert" className="px-2 text-xs text-destructive">{failure ?? message}</p>}
@@ -296,10 +296,13 @@ function AdvancedImageDraft({
               {limit > 0 && <span className="text-xs tabular-nums text-muted-foreground" aria-label={t('production.nodes.referenceImages')}>{refs.items.length}/{limit}</span>}
               <ImageModelControl
                 providers={providers} defaultProvider={defaultProvider} selection={selection}
-                onChange={setModel} disabled={disabled} showModelName className="ml-auto [&_button]:max-w-full"
+                onChange={setModel} disabled={disabled} showModelName searchable className="ml-auto [&_button]:max-w-full"
               />
               <Button type="button" size="sm" variant="accent" disabled={!canGenerate} aria-busy={submitting} onClick={() => void submit()}>
-                {t(submitting ? 'production.nodes.generating' : 'production.nodes.generateImage')}
+                {submitting
+                  ? <CircleNotch aria-hidden className="motion-safe:animate-spin" />
+                  : <Sparkle aria-hidden weight="fill" />}
+                {t(submitting ? 'production.nodes.generating' : 'entity.cardGrid.generate')}
               </Button>
             </div>
           </div>
