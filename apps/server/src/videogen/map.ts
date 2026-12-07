@@ -75,11 +75,13 @@ export const SEEDANCE_DRAFT_RESOLUTIONS: Record<string, '480p'> = {
   '4k': '480p',
 }
 
-/** MiniMax H3 tiers: 480P/768P/2K (H3-Max drops 2K). */
+/** MiniMax H3 tiers, including resolution aliases used by older jobs. */
 export const MINIMAX_VIDEO_RESOLUTIONS: Record<string, '480P' | '768P' | '2K'> = {
   '480p': '480P',
   '720p': '768P',
+  '768p': '768P',
   '1080p': '2K',
+  '2k': '2K',
   '4k': '2K',
 }
 

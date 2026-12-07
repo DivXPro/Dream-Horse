@@ -4,6 +4,7 @@ import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import type { FastifyInstance } from 'fastify'
 import { HiggsfieldClient } from '../src/higgsfield/client.js'
+import { HIGGSFIELD_VIDEO_MODELS } from '../src/higgsfield/models.js'
 import { buildServer } from '../src/server.js'
 import { createVideoGenProvidersFromEnv } from '../src/videogen/index.js'
 import { createHiggsfieldVideoProvider } from '../src/videogen/providers/higgsfield.js'
@@ -62,7 +63,10 @@ describe('Higgsfield integration', () => {
       payload: {
         imageGen: { providers: { higgsfield: { added: true, apiKey: 'test-id:test-secret' } } },
         videoGen: {
-          providers: { higgsfield: { added: true, disabledModels: ['seedance-2.5', 'seedance-2.5-draft'] } },
+          providers: { higgsfield: {
+            added: true,
+            disabledModels: ['seedance-2.5', 'seedance-2.5-draft', 'minimax-h3-lite'],
+          } },
         },
       },
     })
@@ -76,13 +80,16 @@ describe('Higgsfield integration', () => {
     const listing = await app.inject(`${dramaUrl}/video-gen/providers`)
     expect(listing.json().providers).toContainEqual(expect.objectContaining({
       id: 'higgsfield',
-      models: [expect.objectContaining({
-        id: 'kling-4.0',
-        label: 'Kling 4.0',
-        capabilities: expect.objectContaining({
-          durationRange: [3, 30], maxKeyframes: 10, maxReferenceImages: 10, maxReferenceVideos: 5,
+      models: [
+        expect.objectContaining({
+          id: 'kling-4.0',
+          label: 'Kling 4.0',
+          capabilities: expect.objectContaining({
+            durationRange: [3, 30], maxKeyframes: 10, maxReferenceImages: 10, maxReferenceVideos: 5,
+          }),
         }),
-      })],
+        expect.objectContaining({ id: 'minimax-h3-highspeed' }),
+      ],
     }))
     const rejected = await app.inject({
       method: 'POST',
@@ -286,6 +293,8 @@ describe('Higgsfield integration', () => {
   test.each([
     ['seedance-2.5', 'bytedance/seedance-2.5/reference-to-video'],
     ['kling-4.0', 'kling-video/v4.0/reference-to-video'],
+    ['minimax-h3-highspeed', 'minimax/h3-highspeed/reference-to-video'],
+    ['minimax-h3-lite', 'minimax/h3-lite/reference-to-video'],
   ])('uses the %s endpoint and stores the completed video', async (model, endpoint) => {
     const referenceUrl = 'https://cdn.example/reference.png'
     const outputUrl = 'https://cdn.example/result.mp4'
@@ -327,7 +336,7 @@ describe('Higgsfield integration', () => {
       method: 'PUT', url: settingsUrl,
       payload: {
         videoGen: {
-          providers: { higgsfield: { disabledModels: ['seedance-2.5', 'seedance-2.5-draft', 'kling-4.0'] } },
+          providers: { higgsfield: { disabledModels: HIGGSFIELD_VIDEO_MODELS.map(({ id }) => id) } },
         },
       },
     })

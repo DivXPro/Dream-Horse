@@ -418,9 +418,10 @@ describe('provider settings', () => {
     }
   })
 
-  test('advertises and validates the supported Seedance variants without adding unmapped Higgsfield models', async () => {
+  test('advertises the configured Seedance, Higgsfield and MiniMax variants and validates their capabilities', async () => {
     const app = await makeApp({ env: env({
       ARK_API_KEY: 'ark-key', HF_CREDENTIALS: 'key:secret', VIDEO_GEN_ULTRA_MODEL_HIGGSFIELD: 'unmapped',
+      MINIMAX_API_KEY: 'minimax-key', VIDEO_GEN_PUBLIC_BASE_URL: 'https://assets.example',
     }) })
     try {
       const dramaId = 'variant-settings'
@@ -454,8 +455,32 @@ describe('provider settings', () => {
             id: 'seedance-2.5-draft', capabilities: expect.objectContaining({ resolutions: ['480p'] }),
           }),
           expect.objectContaining({ id: 'kling-4.0' }),
+          expect.objectContaining({ id: 'minimax-h3-highspeed' }),
+          expect.objectContaining({ id: 'minimax-h3-lite' }),
         ],
       }))
+      expect(catalog.providers).toContainEqual(expect.objectContaining({
+        id: 'minimax-video', defaultModel: 'MiniMax-H3', models: [
+          expect.objectContaining({
+            id: 'MiniMax-H3',
+            capabilities: expect.objectContaining({ resolutions: ['480p', '768p', '2k'], maxReferenceAudios: 3 }),
+          }),
+          expect.objectContaining({
+            id: 'MiniMax-H3-Highspeed', capabilities: expect.objectContaining({ resolutions: ['480p', '768p'] }),
+          }),
+          expect.objectContaining({ id: 'MiniMax-H3-Lite' }),
+        ],
+      }))
+      for (const resolution of ['2k', '1080p', '720p']) {
+        const result = await app.inject({
+          method: 'POST', url: `${videoUrl}/preflight`,
+          payload: {
+            provider: 'minimax-video', prompt: 'Seaside', resolution,
+            mode: 'image_to_video', firstFrameAssetId: frame.assetId,
+          },
+        })
+        expect(result.statusCode, result.body).toBe(200)
+      }
       const preflight = await app.inject({
         method: 'POST', url: `${videoUrl}/preflight`,
         payload: {

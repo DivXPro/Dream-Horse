@@ -3404,6 +3404,46 @@ describe('ProductionView 开拍链路(按卷)', () => {
     expect(body.resolution).toBe('4k')
   })
 
+  test('MiniMax H3 默认显示 768p，可保存并提交 2K', async () => {
+    const { session, entityStore, roll } = shootableWorld()
+    upsertProductionShot(session, { rollId: roll.id, durationMs: 5000, imageAssetId: 'asset_sb_1' })
+    const capabilities = {
+      ...(VIDEO_CAPABILITIES as VideoGenProviderDto['capabilities']),
+      resolutions: ['480p', '768p', '2k'],
+    }
+    const provider: VideoGenProviderDto = {
+      id: 'minimax-video',
+      label: 'MiniMax H3',
+      defaultModel: 'MiniMax-H3',
+      capabilities,
+      modelModes: [],
+      models: [{ id: 'MiniMax-H3', label: 'MiniMax H3', capabilities }],
+    }
+    const { fetchFn, calls } = fakeApi(() => [], {
+      ...VIDEO_PROVIDERS,
+      providers: [...VIDEO_PROVIDERS.providers, provider],
+    })
+    renderView(session, entityStore, { fetchFn })
+
+    const shootNode = await screen.findByTestId(`flow-shoot-node-${roll.id}`)
+    fireEvent.click(within(shootNode).getByTestId(`flow-shoot-toolbar-model-${roll.id}`))
+    fireEvent.click(await screen.findByTestId(`flow-shoot-model-${roll.id}-minimax-video-MiniMax-H3`))
+    const trigger = within(shootNode).getByTestId(`flow-shoot-resolution-trigger-${roll.id}`)
+    expect(trigger).toHaveTextContent('768p')
+    fireEvent.click(trigger)
+    fireEvent.click(await screen.findByTestId(`flow-shoot-resolution-${roll.id}-2k`))
+    expect(trigger).toHaveTextContent('2K')
+    expect(session.getProductionRoll(roll.id)?.resolution).toBe('2k')
+    await screen.findByTestId(`flow-shoot-ready-${roll.id}`)
+    fireEvent.click(screen.getByTestId(`flow-shoot-${roll.id}`))
+
+    const selection = { provider: 'minimax-video', model: 'MiniMax-H3', resolution: '2k' }
+    await waitFor(() => {
+      expect(calls.find((call) => /\/video-gen\/(agent-jobs|jobs)$/.test(call.url) && call.body)?.body).toMatchObject(selection)
+    })
+    expect(calls.find((call) => call.url.endsWith('/preflight') && call.body?.model === 'MiniMax-H3')?.body).toMatchObject(selection)
+  })
+
   test('道具参考卡按当前卷分镜 @道具 收集,切卷跟随变化', async () => {
     const { session, entityStore } = makeWorld()
     entityStore.upsertProp({ id: 'prop_001' as never, name: '手提灯', createdAt: 1 })

@@ -50,3 +50,49 @@ describe('Higgsfield Seedance 2.5 provider', () => {
     }])
   })
 })
+
+describe('Higgsfield MiniMax H3 provider', () => {
+  test.each([
+    ['minimax-h3-highspeed', 'text-to-video', {}, { aspect_ratio: '16:9' }],
+    ['minimax-h3-lite', 'image-to-video', {
+      aspectRatio: 'adaptive',
+      frameUrls: { last: 'https://assets.example/end.png' },
+    }, { aspect_ratio: 'adaptive', end_image_url: 'https://assets.example/end.png' }],
+    ['minimax-h3-highspeed', 'reference-to-video', {
+      aspectRatio: 'adaptive',
+      referenceImageUrls: ['https://assets.example/look.png'],
+      referenceVideos: [{ role: 'feature' as const, url: 'https://assets.example/action.mp4' }],
+      referenceAudios: [{ url: 'https://assets.example/voice.wav' }],
+    }, {
+      aspect_ratio: 'adaptive',
+      image_urls: ['https://assets.example/look.png'],
+      video_urls: ['https://assets.example/action.mp4'],
+      audio_urls: ['https://assets.example/voice.wav'],
+    }],
+    ['minimax-h3-lite', 'reference-to-video', {
+      aspectRatio: 'adaptive',
+      referenceImageUrls: ['https://assets.example/look.png'],
+    }, { aspect_ratio: '16:9', image_urls: ['https://assets.example/look.png'] }],
+  ] satisfies [string, string, Partial<VideoGenRequest>, Record<string, unknown>][])('routes %s to %s with its documented payload', async (model, workflow, input, fields) => {
+    const calls: { url: string; body: unknown }[] = []
+    const fetchFn: typeof fetch = async (url, init) => {
+      calls.push({ url: String(url), body: JSON.parse(String(init?.body)) })
+      return Response.json({ request_id: 'hf-h3', status: 'queued' })
+    }
+    const provider = createHiggsfieldVideoProvider(
+      new HiggsfieldClient({ apiKey: 'test-id:test-secret', fetchFn }), [], model,
+    )!
+
+    expect(provider.defaultModel).toBe(model)
+    expect(provider.capabilities.resolutions).toEqual(['480p', '768p'])
+    await expect(provider.generate(baseRequest({
+      model,
+      resolution: '768p',
+      ...input,
+    }))).resolves.toEqual({ kind: 'pending', providerTaskId: 'hf-h3' })
+    expect(calls).toEqual([{
+      url: `https://api.higgsfield.ai/${model.replace('minimax-', 'minimax/')}/${workflow}`,
+      body: { prompt: '海鸥掠过黄昏的海面', duration: 5, resolution: '768P', ...fields },
+    }])
+  })
+})

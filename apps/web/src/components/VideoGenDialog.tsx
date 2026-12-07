@@ -171,7 +171,7 @@ export function VideoGenDialog({
   const resolutionOptions = caps?.resolutions ?? []
   const resolution = resolutionOptions.includes(resolutionRaw)
     ? resolutionRaw
-    : (resolutionOptions[0] ?? '720p')
+    : (resolutionOptions.find((option) => option === '768p') ?? resolutionOptions[0] ?? '720p')
   const ratioOptions = caps?.aspectRatios ?? []
   const aspectRatio = ratioOptions.includes(aspectRatioRaw)
     ? aspectRatioRaw
@@ -299,7 +299,7 @@ export function VideoGenDialog({
                 <SelectContent alignItemWithTrigger={false}>
                   {resolutionOptions.map((option) => (
                     <SelectItem key={option} value={option}>
-                      {option}
+                      {option === '2k' ? '2K' : option}
                     </SelectItem>
                   ))}
                 </SelectContent>

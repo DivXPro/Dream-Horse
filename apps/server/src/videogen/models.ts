@@ -5,6 +5,12 @@ export const KLING_VIDEO_MODELS = [
   { id: 'kling-4.0', label: 'Kling 4.0' },
 ] as const
 
+export const MINIMAX_VIDEO_MODELS = [
+  { id: 'MiniMax-H3', label: 'MiniMax H3' },
+  { id: 'MiniMax-H3-Highspeed', label: 'MiniMax H3 Highspeed' },
+  { id: 'MiniMax-H3-Lite', label: 'MiniMax H3 Lite' },
+] as const
+
 export const SEEDANCE_BASE_MODEL = 'doubao-seedance-2-5-260628'
 export const SEEDANCE_DRAFT_MODEL = 'doubao-seedance-2-5-draft'
 

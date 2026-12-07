@@ -5,7 +5,7 @@ import { OPENCODE_GO_DEFAULT_BASE_URL, OPENCODE_GO_DEFAULT_MODEL } from '@dreaml
 import { HIGGSFIELD_BASE_URL } from '../higgsfield/client.js'
 import { HIGGSFIELD_IMAGE_MODELS, HIGGSFIELD_VIDEO_MODELS } from '../higgsfield/models.js'
 import type { ImageGenModelDefaultKind, ImageGenModelDefaults, ImageGenModelSelection } from '../imagegen/types.js'
-import { KLING_VIDEO_MODELS, SEEDANCE_VIDEO_MODELS } from '../videogen/models.js'
+import { KLING_VIDEO_MODELS, MINIMAX_VIDEO_MODELS, SEEDANCE_VIDEO_MODELS } from '../videogen/models.js'
 
 export type ProviderModuleKey = 'agentLlm' | 'imageGen' | 'videoGen'
 export type CustomProviderProtocol = 'openai' | 'anthropic'
@@ -297,7 +297,8 @@ export const PROVIDER_CATALOG: Record<ProviderModuleKey, ProviderModuleCatalog> 
         envKey: 'MINIMAX_API_KEY',
         envBase: 'MINIMAX_BASE_URL',
         defaultBaseUrl: 'https://api.minimax.io',
-        defaultModel: 'MiniMax-H3',
+        defaultModel: MINIMAX_VIDEO_MODELS[0].id,
+        models: MINIMAX_VIDEO_MODELS,
       },
       {
         ...higgsfieldConnection,

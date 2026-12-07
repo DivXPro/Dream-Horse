@@ -107,6 +107,7 @@ export type VideoGenCapabilitiesDto = {
   maxKeyframes?: number
   maxReferenceImages?: number
   maxReferenceVideos?: number
+  maxReferenceAudios?: number
   maxSubjects?: number
   maxVoices?: number
   maxTotalImages?: number

@@ -1,20 +1,44 @@
 import { VideoGenError } from '../errors.js'
 import { clampDuration, mapResolution, MINIMAX_VIDEO_RESOLUTIONS, nearestAspectRatio } from '../map.js'
+import { MINIMAX_VIDEO_MODELS } from '../models.js'
 import type {
   VideoGenCapabilities,
+  VideoGenMediaConstraint,
   VideoGenProvider,
   VideoGenRequest,
   VideoGenResult,
 } from '../types.js'
 
+const dimensions: VideoGenMediaConstraint = {
+  minWidth: 256, maxWidth: 5760, minHeight: 256, maxHeight: 5760,
+  minAspectRatio: 0.4, maxAspectRatio: 2.5,
+}
+
+const clipDuration: VideoGenMediaConstraint = { minDurationSec: 2, maxDurationSec: 15, maxTotalDurationSec: 15 }
+
 const CAPABILITIES: VideoGenCapabilities = {
   modes: ['text_to_video', 'image_to_video'],
   aspectRatios: ['16:9', '4:3', '1:1', '3:4', '9:16', '21:9'],
   durationRange: [4, 15],
-  resolutions: ['480p', '720p', '1080p'],
+  resolutions: ['480p', '768p', '2k'],
   maxFrames: 2,
   frameInput: 'url',
-  supports: { seed: false, negativePrompt: false, watermark: false, audio: false, cameraFixed: false, lastFrame: true, keyframes: false },
+  maxReferenceImages: 9,
+  maxReferenceVideos: 3,
+  maxReferenceAudios: 3,
+  maxTotalImages: 9,
+  maxTotalReferences: 15,
+  referenceImageConstraint: {
+    ...dimensions, maxBytes: 30_000_000, mimeTypes: ['image/jpeg', 'image/jpg', 'image/png', 'image/webp', 'image/heic', 'image/heif'],
+  },
+  referenceVideoConstraint: {
+    ...dimensions, ...clipDuration, maxBytes: 50_000_000, mimeTypes: ['video/mp4', 'video/quicktime'],
+    minFrameRate: 23.976, maxFrameRate: 60,
+  },
+  referenceAudioConstraint: {
+    ...clipDuration, maxBytes: 15_000_000, mimeTypes: ['audio/wav', 'audio/x-wav', 'audio/mpeg', 'audio/mp3'],
+  },
+  supports: { seed: false, negativePrompt: false, watermark: false, audio: true, cameraFixed: false, lastFrame: true, keyframes: false },
   execution: 'async',
 }
 
@@ -26,6 +50,22 @@ export type MiniMaxVideoProviderConfig = {
 }
 
 const DEFAULT_BASE = 'https://api.minimax.io'
+
+const FAST_CAPABILITIES: VideoGenCapabilities = { ...CAPABILITIES, resolutions: ['480p', '768p'] }
+
+function capabilitiesFor(model: string): VideoGenCapabilities {
+  return model === MINIMAX_VIDEO_MODELS[0].id ? CAPABILITIES : FAST_CAPABILITIES
+}
+
+function requiredUrl(url: string | undefined): string {
+  if (!url) {
+    throw new VideoGenError(
+      'PROVIDER_ERROR',
+      'minimax reference media requires reachable URLs: set VIDEO_GEN_PUBLIC_BASE_URL (or IMAGE_GEN_PUBLIC_BASE_URL) to a public address of this server',
+    )
+  }
+  return url
+}
 
 type TaskCreateResponse = {
   task_id?: string
@@ -52,16 +92,12 @@ type TaskQueryResponse = {
  * downloaded immediately) or failed/cancelled. Tasks are only queryable for
  * 7 days.
  *
- * Reference frames travel as public URLs only (content[] items with
- * role 'first_frame'/'last_frame'/'reference_image'); they come from
- * request.frameUrls — a local/NAT deployment cannot serve them and gets a
- * clear error naming VIDEO_GEN_PUBLIC_BASE_URL. i2v ratio is best left
- * 'adaptive' (provider derives it from the frame).
+ * Frames, reference images, video and audio travel as public URLs.
  */
 export function createMiniMaxVideoProvider(config: MiniMaxVideoProviderConfig): VideoGenProvider {
   const base = (config.baseUrl ?? DEFAULT_BASE).replace(/\/+$/, '')
   const fetchFn = config.fetchFn ?? fetch
-  const defaultModel = config.defaultModel ?? 'MiniMax-H3'
+  const defaultModel = config.defaultModel ?? MINIMAX_VIDEO_MODELS[0].id
 
   const headers = () => ({
     'content-type': 'application/json',
@@ -71,28 +107,34 @@ export function createMiniMaxVideoProvider(config: MiniMaxVideoProviderConfig): 
   return {
     id: 'minimax-video',
     defaultModel,
-    capabilities: CAPABILITIES,
+    models: MINIMAX_VIDEO_MODELS,
+    capabilities: capabilitiesFor(defaultModel),
+    capabilitiesFor: (model = defaultModel) => capabilitiesFor(model),
 
     async generate(request): Promise<VideoGenResult> {
-      const hasFrames = request.firstFrame || request.lastFrame
-      if (hasFrames && (!request.frameUrls || (!request.frameUrls.first && !request.frameUrls.last))) {
-        throw new VideoGenError(
-          'PROVIDER_ERROR',
-          'minimax reference frames require reachable URLs: set VIDEO_GEN_PUBLIC_BASE_URL (or IMAGE_GEN_PUBLIC_BASE_URL) to a public address of this server',
-        )
-      }
-      const urls = request.frameUrls ?? {}
-      const content: Record<string, unknown>[] = [{ type: 'text', text: request.prompt }]
-      if (request.firstFrame && urls.first) content.push({ type: 'image_url', url: urls.first, role: 'first_frame' })
-      if (request.lastFrame && urls.last) content.push({ type: 'image_url', url: urls.last, role: 'last_frame' })
+      const model = request.model ?? defaultModel
+      const caps = capabilitiesFor(model)
+      const first = request.firstFrame || request.frameUrls?.first ? requiredUrl(request.frameUrls?.first) : undefined
+      const last = request.lastFrame || request.frameUrls?.last ? requiredUrl(request.frameUrls?.last) : undefined
+      const references = [
+        ...(request.referenceImageUrls ?? []).map((url) => ({ type: 'image_url', role: 'reference_image', url })),
+        ...(request.referenceVideos ?? []).map(({ url }) => ({ type: 'video_url', role: 'reference_video', url: requiredUrl(url) })),
+        ...(request.referenceAudios ?? []).map(({ url }) => ({ type: 'audio_url', role: 'reference_audio', url: requiredUrl(url) })),
+      ]
+      const content = [
+        { type: 'text', text: request.prompt },
+        ...(first ? [{ type: 'image_url', url: first, role: 'first_frame' }] : []),
+        ...(last ? [{ type: 'image_url', url: last, role: 'last_frame' }] : []),
+        ...references,
+      ]
+      const adaptiveReferences = references.length > 0 && request.aspectRatio === 'adaptive' && model !== 'MiniMax-H3-Lite'
       const body: Record<string, unknown> = {
-        model: request.model ?? defaultModel,
+        model,
         content,
         resolution: mapResolution(request.resolution, MINIMAX_VIDEO_RESOLUTIONS),
-        duration: clampDuration(request.durationSec, CAPABILITIES.durationRange),
-        ratio: hasFrames
-          ? 'adaptive'
-          : nearestAspectRatio(request.aspectRatio, CAPABILITIES.aspectRatios),
+        duration: clampDuration(request.durationSec, caps.durationRange),
+        ratio: first || last || adaptiveReferences ? 'adaptive' : nearestAspectRatio(request.aspectRatio, caps.aspectRatios),
+        ...(typeof request.options.audio === 'boolean' ? { generate_audio: request.options.audio } : {}),
       }
       const res = await fetchFn(`${base}/v2/video_generation`, {
         method: 'POST',

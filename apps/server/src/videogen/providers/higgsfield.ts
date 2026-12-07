@@ -10,7 +10,7 @@ import {
   HIGGSFIELD_VIDEO_MODELS,
 } from '../../higgsfield/models.js'
 import { VideoGenError } from '../errors.js'
-import { nearestAspectRatio } from '../map.js'
+import { clampDuration, mapResolution, MINIMAX_VIDEO_RESOLUTIONS, nearestAspectRatio } from '../map.js'
 import { compileSeedancePrompt } from '../prompt/seedanceCompiler.js'
 import type { VideoGenCapabilities, VideoGenProvider, VideoGenRequest } from '../types.js'
 
@@ -62,6 +62,25 @@ const klingCapabilities: VideoGenCapabilities = {
   referenceImageConstraint: { mimeTypes: HIGGSFIELD_IMAGE_TYPES },
   referenceVideoConstraint: { mimeTypes: HIGGSFIELD_VIDEO_TYPES },
   supports: { ...seedanceCapabilities.supports, videoEdit: true },
+  execution: 'async',
+}
+
+const minimaxCapabilities: VideoGenCapabilities = {
+  modes: ['text_to_video', 'image_to_video'],
+  resolutions: ['480p', '768p'],
+  aspectRatios: ['16:9', '9:16', '1:1', '4:3', '3:4', '21:9'],
+  durationRange: [4, 15],
+  maxFrames: 2,
+  frameInput: 'url',
+  maxReferenceImages: 9,
+  maxReferenceVideos: 3,
+  maxReferenceAudios: 3,
+  maxTotalImages: 9,
+  maxTotalReferences: 15,
+  referenceImageConstraint: { mimeTypes: HIGGSFIELD_IMAGE_TYPES },
+  referenceVideoConstraint: { mimeTypes: HIGGSFIELD_VIDEO_TYPES },
+  referenceAudioConstraint: { mimeTypes: HIGGSFIELD_AUDIO_TYPES },
+  supports: { ...seedanceCapabilities.supports, audio: false, keyframes: false },
   execution: 'async',
 }
 
@@ -159,6 +178,44 @@ function klingRequest(request: VideoGenRequest) {
   return { workflow: 'text-to-video', payload: { ...payload, aspect_ratio: aspectRatio } }
 }
 
+function minimaxRequest(request: VideoGenRequest, adaptiveReferences: boolean) {
+  const first = request.frameUrls?.first
+  const last = request.frameUrls?.last
+  const images = request.referenceImageUrls ?? []
+  const videos = (request.referenceVideos ?? []).map(requiredUrl)
+  const audios = (request.referenceAudios ?? []).map(requiredUrl)
+  const hasReferences = images.length + videos.length + audios.length > 0
+  const aspectRatio = nearestAspectRatio(request.aspectRatio, minimaxCapabilities.aspectRatios)
+  const payload = {
+    prompt: request.prompt,
+    duration: clampDuration(request.durationSec, minimaxCapabilities.durationRange),
+    resolution: mapResolution(request.resolution, MINIMAX_VIDEO_RESOLUTIONS),
+  }
+  if (first || last) {
+    return {
+      workflow: 'image-to-video',
+      payload: {
+        ...payload,
+        aspect_ratio: 'adaptive',
+        ...(first ? { image_url: first } : {}),
+        ...(last ? { end_image_url: last } : {}),
+      },
+    }
+  }
+  return {
+    workflow: hasReferences ? 'reference-to-video' : 'text-to-video',
+    payload: {
+      ...payload,
+      aspect_ratio: hasReferences && adaptiveReferences && request.aspectRatio === 'adaptive'
+        ? 'adaptive'
+        : aspectRatio,
+      ...(images.length ? { image_urls: images } : {}),
+      ...(videos.length ? { video_urls: videos } : {}),
+      ...(audios.length ? { audio_urls: audios } : {}),
+    },
+  }
+}
+
 const videoModels = {
   'seedance-2.5': {
     endpoint: 'bytedance/seedance-2.5',
@@ -174,6 +231,16 @@ const videoModels = {
     endpoint: 'kling-video/v4.0',
     capabilities: klingCapabilities,
     request: klingRequest,
+  },
+  'minimax-h3-highspeed': {
+    endpoint: 'minimax/h3-highspeed',
+    capabilities: minimaxCapabilities,
+    request: (request: VideoGenRequest) => minimaxRequest(request, true),
+  },
+  'minimax-h3-lite': {
+    endpoint: 'minimax/h3-lite',
+    capabilities: minimaxCapabilities,
+    request: (request: VideoGenRequest) => minimaxRequest(request, false),
   },
 }
 

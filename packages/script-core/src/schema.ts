@@ -851,7 +851,7 @@ export const ProductionRollSchema = z.object({
   /** 本卷拍摄参数;未设置的字段逐字段继承共享 ProductionSettings。空串表示显式无风格。 */
   artStyle: z.string().optional(),
   aspectRatio: z.enum(['16:9', '9:16', '1:1', '4:3', '3:4', 'adaptive']).optional(),
-  resolution: z.enum(['480p', '720p', '1080p', '4k']).optional(),
+  resolution: z.enum(['480p', '720p', '768p', '1080p', '2k', '4k']).optional(),
   /** 是否把整卷分镜拼成参考图;缺省 true,旧卷保持既有行为。关闭后改用首帧参考。 */
   useStoryboardReference: z.boolean().optional(),
   provider: z.string().min(1).max(200).optional(),
@@ -924,7 +924,7 @@ export type SceneProduction = z.infer<typeof SceneProductionSchema>
 /** Film-level production settings (美术风格/清晰度/制作水平/胶片时长预算). */
 export const ProductionSettingsSchema = z.object({
   artStyle: z.string().optional(),
-  resolution: z.enum(['480p', '720p', '1080p', '4k']).optional(),
+  resolution: z.enum(['480p', '720p', '768p', '1080p', '2k', '4k']).optional(),
   provider: z.string().min(1).max(200).optional(),
   /** 共享默认视频模型;胶片可用 ProductionRoll.model 单卷覆盖。 */
   model: z.string().min(1).max(200).optional(),

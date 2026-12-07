@@ -88,7 +88,9 @@ const ASPECT_DIRECTION_LABEL_KEYS: Record<string, string> = {
 const RESOLUTIONS = [
   { value: '480p', label: '480p' },
   { value: '720p', label: '720p' },
+  { value: '768p', label: '768p' },
   { value: '1080p', label: '1080p' },
+  { value: '2k', label: '2K' },
   { value: '4k', label: '4K' },
 ] as const
 
@@ -145,6 +147,11 @@ export function resolveShootProviderSettings(
   const capabilities = selectedMode?.capabilities ?? (modes.length === 0 ? provider?.capabilities : undefined)
   const aspectRatio = settings.aspectRatio ?? '16:9'
   const resolution = settings.resolution ?? '720p'
+  const preferredResolution = resolution === '720p' && capabilities?.resolutions.includes('768p')
+    ? '768p'
+    : resolution === '1080p' && capabilities?.resolutions.includes('2k')
+      ? '2k'
+      : resolution
   return {
     selectedMode,
     capabilities,
@@ -154,11 +161,11 @@ export function resolveShootProviderSettings(
         ? aspectRatio
         : ASPECT_RATIOS.find(({ value }) => aspectRatioSupported(capabilities, value))?.value,
     effectiveResolution:
-      capabilities === undefined || capabilities.resolutions.includes(resolution)
-        ? resolution
+      capabilities === undefined || capabilities.resolutions.includes(preferredResolution)
+        ? preferredResolution
         : RESOLUTIONS.find(({ value }) => capabilities.resolutions.includes(value))?.value,
     resolutionOptions: RESOLUTIONS.filter(
-      ({ value }) => value !== '480p' || capabilities?.resolutions.includes(value),
+      ({ value }) => !['480p', '768p', '2k'].includes(value) || capabilities?.resolutions.includes(value),
     ),
   }
 }
@@ -448,9 +455,7 @@ export function ShootResolutionControl({
         }
       >
         <span className="truncate">
-          {effectiveResolution === '4k'
-            ? '4K'
-            : (effectiveResolution ?? '—')}
+          {RESOLUTIONS.find(({ value }) => value === effectiveResolution)?.label ?? '—'}
         </span>
         <CaretDown className="size-3.5 shrink-0 opacity-60" />
       </DropdownMenuTrigger>

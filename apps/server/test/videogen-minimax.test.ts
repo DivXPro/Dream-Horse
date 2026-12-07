@@ -76,6 +76,45 @@ describe('minimax video provider (v2)', () => {
     expect(body.duration).toBe(15)
   })
 
+  test('submits H3 reference images, video and audio with distinct content roles', async () => {
+    const { fetchFn, calls } = fakeFetch(() => okJson({ task_id: 't' }))
+    const provider = createMiniMaxVideoProvider({ apiKey: 'k', fetchFn })
+    await provider.generate(baseRequest({
+      resolution: '2k',
+      aspectRatio: 'adaptive',
+      options: { audio: false },
+      referenceImageUrls: ['https://assets.example/look.png'],
+      referenceVideos: [{ role: 'feature', url: 'https://assets.example/action.mp4' }],
+      referenceAudios: [{ url: 'https://assets.example/voice.wav' }],
+    }))
+    expect(JSON.parse(String(calls[0]!.init.body))).toEqual({
+      model: 'MiniMax-H3',
+      duration: 6,
+      resolution: '2K',
+      ratio: 'adaptive',
+      generate_audio: false,
+      content: [
+        { type: 'text', text: '霓虹雨夜中的追逐镜头' },
+        { type: 'image_url', role: 'reference_image', url: 'https://assets.example/look.png' },
+        { type: 'video_url', role: 'reference_video', url: 'https://assets.example/action.mp4' },
+        { type: 'audio_url', role: 'reference_audio', url: 'https://assets.example/voice.wav' },
+      ],
+    })
+  })
+
+  test('reports a missing last-frame URL even when the first-frame URL is present', async () => {
+    const { fetchFn, calls } = fakeFetch(() => okJson({ task_id: 't' }))
+    const provider = createMiniMaxVideoProvider({ apiKey: 'k', fetchFn })
+    const frame = { mimeType: 'image/png', data: Buffer.from('f') }
+    await expect(provider.generate(baseRequest({
+      mode: 'image_to_video',
+      firstFrame: frame,
+      lastFrame: frame,
+      frameUrls: { first: 'https://assets.example/first.png' },
+    }))).rejects.toMatchObject({ code: 'PROVIDER_ERROR' })
+    expect(calls).toHaveLength(0)
+  })
+
   test('checkTask: running stays pending', async () => {
     const { fetchFn, calls } = fakeFetch(() => okJson({ task: { id: 't', status: 'running' } }))
     const p = createMiniMaxVideoProvider({ apiKey: 'k', fetchFn })

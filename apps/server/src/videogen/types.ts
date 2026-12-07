@@ -3,7 +3,7 @@ import type { MediaPublisher } from '../storage/media-publisher.js'
 export type VideoGenMode = 'text_to_video' | 'image_to_video'
 
 /** Canonical resolution vocabulary; adapters map to provider-specific enums. */
-export type VideoGenResolution = '480p' | '720p' | '1080p' | '4k'
+export type VideoGenResolution = '480p' | '720p' | '768p' | '1080p' | '2k' | '4k'
 
 /**
  * Provider-declared reference-media limits. Adapters advertise only the

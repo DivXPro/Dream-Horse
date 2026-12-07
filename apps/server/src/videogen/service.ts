@@ -645,8 +645,13 @@ export class VideoGenService implements GenJobAdvancer {
     if (typeof durationSec !== 'number' || !Number.isFinite(durationSec) || durationSec < min || durationSec > max) {
       throw new VideoGenError('INVALID_REQUEST', `The selected video model accepts ${min}–${max}s`)
     }
-    const defaultResolution = caps.resolutions.includes('720p') ? '720p' : caps.resolutions[0]
-    const resolution = (body['resolution'] ?? defaultResolution) as VideoGenResolution
+    const defaultResolution = caps.resolutions.find((value) => value === '720p' || value === '768p') ?? caps.resolutions[0]
+    const requestedResolution = body['resolution'] ?? defaultResolution
+    const resolution = (requestedResolution === '720p' && caps.resolutions.includes('768p')
+      ? '768p'
+      : requestedResolution === '1080p' && caps.resolutions.includes('2k')
+        ? '2k'
+        : requestedResolution) as VideoGenResolution
     if (!caps.resolutions.includes(resolution)) {
       throw new VideoGenError('INVALID_REQUEST', `Unsupported video resolution: ${resolution}`)
     }
