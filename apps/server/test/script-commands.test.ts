@@ -754,7 +754,10 @@ describe('server script commands', () => {
     await expect(
       dispatchClientToolCall(runtime, 'create_production_shots', {
         rollId: roll.id,
-        shots: [{ description: '十六秒分镜', durationMs: 16000 }],
+        shots: [
+          { description: '第一段八秒分镜', durationMs: 8000 },
+          { description: '第二段八秒分镜', durationMs: 8000 },
+        ],
       }),
     ).rejects.toThrow('分镜总时长 16s 超过胶片预算 15s')
     expect(runtime.session.getProductionShotsByRoll(roll.id)).toEqual([])
