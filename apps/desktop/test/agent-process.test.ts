@@ -2,6 +2,11 @@ import { EventEmitter } from 'node:events'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { createDesktopAgentProcess } from '../src/agent-process.js'
 
+const creativeSkills = {
+  bundledDir: 'file:///resources/agent/creative-skill-templates/',
+  editableDir: 'file:///home/test/.horse/skills/',
+}
+
 class Child extends EventEmitter {
   postMessage = vi.fn()
   kill = vi.fn(() => true)
@@ -18,6 +23,7 @@ function startAgent() {
     systemOrigin: 'http://127.0.0.1:3000',
     dataDir: '/desktop-data',
     skillsDir: 'file:///agent-skills/',
+    creativeSkills,
   })
   return { agent, children }
 }
@@ -38,6 +44,7 @@ test('publishes the Agent address only after it is ready and uses the new addres
     systemOrigin: 'http://127.0.0.1:3000',
     dataDir: '/desktop-data',
     skillsDir: 'file:///agent-skills/',
+    creativeSkills,
     delegationPublicKey: expect.stringContaining('BEGIN PUBLIC KEY'),
   })
   const ready = Promise.resolve(agent.remoteAgent.origin())
@@ -49,6 +56,7 @@ test('publishes the Agent address only after it is ready and uses the new addres
   await vi.advanceTimersByTimeAsync(1_000)
   const replacement = children[1]!
   replacement.emit('spawn')
+  expect(replacement.postMessage).toHaveBeenCalledWith(expect.objectContaining({ creativeSkills }))
   replacement.emit('message', { port: 4322 })
   expect((await agent.remoteAgent.origin())?.origin).toBe('http://127.0.0.1:4322')
 

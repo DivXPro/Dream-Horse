@@ -51,6 +51,7 @@ import { dirname, join } from 'node:path'
 import { createHash, timingSafeEqual } from 'node:crypto'
 import { AsyncLocalStorage } from 'node:async_hooks'
 import { defaultAgentSkillsDir } from '@dreamloom/agent-runtime/agent/skills'
+import type { AgentCreativeSkillPaths } from '@dreamloom/agent-runtime/agent/skills'
 import type { PrincipalProvider } from './identity.js'
 import type { InjectedAgentRequest } from './agent/tools/api.js'
 import { registerTenancyHook } from './tenancy.js'
@@ -116,6 +117,7 @@ export type BuildServerOptions = {
    * 默认 {@link defaultAgentSkillsDir()}(基于 import.meta.url,仅未打包场景安全)。
    */
   agentSkillsDir?: URL
+  creativeSkills?: AgentCreativeSkillPaths
   /**
    * 桌面宿主注入的窗口 API 令牌，使用 `x-dreamloom-local-token` 请求头。
    * Agent 回调使用独立的 app-api 签名凭证。未配置时不启用本地守卫。
@@ -146,6 +148,7 @@ declare module 'fastify' {
     stageEvents: EventBus<StageSceneChangedEvent>
     providerSettings: ProviderSettingsService
     agentSkillsDir: URL
+    creativeSkills: AgentCreativeSkillPaths | null
   }
 }
 
@@ -253,6 +256,7 @@ export async function buildServer(opts: BuildServerOptions): Promise<FastifyInst
   providerSettings.applyTo(app)
   app.decorate('providerSettings', providerSettings)
   app.decorate('agentSkillsDir', opts.agentSkillsDir ?? defaultAgentSkillsDir())
+  app.decorate('creativeSkills', opts.creativeSkills ?? null)
   app.decorate('principalDelegation', new AsyncLocalStorage<InjectedAgentRequest>())
   if (opts.localApiToken) registerLocalApiGuard(app, opts.localApiToken, verifyAgent)
   // 统一授权 Agent 回调，并为业务路由和 AgentApi inject 挂载租户身份。

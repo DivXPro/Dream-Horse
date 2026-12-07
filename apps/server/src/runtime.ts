@@ -18,6 +18,7 @@ import { VideoGenResourceService } from './videogen/resources.js'
 import { createGenJobSweep } from './genjobs.js'
 import { githubRepositoryFromEnv } from './interaction-plugins/github.js'
 import { InteractionPluginRegistry } from './interaction-plugins/registry.js'
+import type { AgentCreativeSkillPaths } from '@dreamloom/agent-runtime/agent/skills'
 
 /**
  * 可复用的应用装配:CLI 入口(src/index.ts)与桌面宿主(Electron main,
@@ -32,6 +33,7 @@ export type CreateServerRuntimeOptions = {
   interactionPluginFetch?: typeof fetch
   migrationsFolder?: string
   agentSkillsDir?: URL
+  creativeSkills?: AgentCreativeSkillPaths
   localApiToken?: string
   pickDataDirectory?: (current: string) => Promise<string | null>
   /** Camera Studio capability supplied by the trusted desktop host. */
@@ -123,6 +125,7 @@ export async function createServerRuntime(
       ocrConfig: ocrConfigFromEnv(env, dataDir),
       ...(opts.migrationsFolder ? { migrationsFolder: opts.migrationsFolder } : {}),
       ...(opts.agentSkillsDir ? { agentSkillsDir: opts.agentSkillsDir } : {}),
+      ...(opts.creativeSkills ? { creativeSkills: opts.creativeSkills } : {}),
       ...(opts.localApiToken ? { localApiToken: opts.localApiToken } : {}),
       ...(opts.cameraStudio ? { cameraStudio: opts.cameraStudio } : {}),
       ...(opts.browserCamera ? { browserCamera: true } : {}),

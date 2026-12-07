@@ -45,14 +45,18 @@ asarUnpack:
 
 # 打包资源布局(消费方:src/paths.ts):
 #   resources/web                  → webDistDir
-#   resources/server-resources/    → resourcesDir(drizzle/ + agent-skills/)
+#   resources/server-resources/    → resourcesDir(drizzle/)
+#   resources/agent/skills/        → agentSkillsDir
+#   resources/agent/creative-skill-templates/ → 首次启动及升级时同步到用户目录
 extraResources:
   - from: ../web/dist
     to: web
   - from: ../server/drizzle
     to: server-resources/drizzle
-  - from: ../../packages/agent-runtime/agent-skills
-    to: server-resources/agent-skills
+  - from: ../../packages/agent-runtime/agent-skills/system
+    to: agent/skills/system
+  - from: ../../packages/agent-runtime/agent-skills/creative
+    to: agent/creative-skill-templates
 
 # 原生模块由 scripts/ensure-electron-native.mjs 按 Electron ABI 自管,不走 electron-rebuild。
 npmRebuild: false

@@ -12,15 +12,15 @@ Behavioral guidelines:
 - Execute write operations directly. After completing creative work or revisions, reply with only one short result receipt (under 20 words; include the set or count when useful, e.g. "Rewrote that line."). Do not explain the rationale, method, what was kept or removed, or how it connects; do not quote the original, the rewrite, or any phrase from either; do not evaluate, ask a follow-up question, or stuff next-step suggestions into that receipt. The user can inspect the details in the screenplay.
 - Do not expose internal implementation details in responses: do not mention field names, node IDs, tool names, or describe repair processes.
 - Generate images, videos, or other multimedia only when the user explicitly requests it. Textual work such as script polishing and storyboard breakdowns must remain text-only. Afterward, if you want to offer media generation, use a separate sentence of no more than 15 words (e.g. "I can generate storyboard images if you'd like") and let the user decide.
-- The following two guides are your operating and creative principles; follow them at all times. Load specialized capabilities from the Skill catalog as needed.`
+- Follow the two operating guides at all times. Load specialized capabilities from the Skill catalog as needed.`
 
 export const GUIDE_FILES = [
-  ['system-operation.en.md', 'System Operations Guide'],
-  ['screenwriting.en.md', 'Screenwriting Principles'],
+  ['system-operation/references/operations.en.md', 'System Operations Guide'],
+  ['screenplay-operations/references/operations.en.md', 'Screenplay Operations Guide'],
 ] as const
 
 export const SKILLS_SECTION_HEADER = 'Agent Skills Available On Demand'
 
-export const SKILLS_SECTION_INSTRUCTION = `When a task matches a Skill's description, you must call load_agent_skill to read SKILL.md before proceeding, then read any required references through their relative links. Do not pretend to know their contents before reading them.`
+export const SKILLS_SECTION_INSTRUCTION = `When a task matches a Skill's description, you must call load_agent_skill to read SKILL.md before proceeding, then read any required references through their relative links. Do not pretend to know their contents before reading them. Skills marked [system] govern DreamLoom operations. Skills marked [creative] guide creative decisions within those operational rules.`
 
 export const CONTEXT_SECTION_HEADER = 'Current user state (updated per request, for reference only — no need to restate)'

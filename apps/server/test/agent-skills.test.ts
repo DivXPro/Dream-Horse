@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterAll, beforeAll, describe, expect, test, vi } from 'vitest'
@@ -45,12 +45,12 @@ describe('load_agent_skill', () => {
   beforeAll(() => {
     tmp = mkdtempSync(join(tmpdir(), 'pi-skills-'))
     skillsDir = new URL(`file://${tmp}/`)
-    mkdirSync(join(tmp, 'storyboarding', 'references'), { recursive: true })
-    writeFileSync(join(tmp, 'storyboarding', 'SKILL.md'), `---\nname: storyboarding\ndescription: Use when 测试分镜任务。\nmetadata:\n  version: "9.2.1"\n---\n\n# 测试入口\n\n[理论](references/theory.md)\n[缺失](references/missing.md)\n`)
-    writeFileSync(join(tmp, 'storyboarding', 'references', 'theory.md'), '# 按需理论')
-    writeFileSync(join(tmp, 'storyboarding', 'references', 'undeclared.md'), '# 不应开放')
-    mkdirSync(join(tmp, 'invalid'), { recursive: true })
-    writeFileSync(join(tmp, 'invalid', 'SKILL.md'), '# 无 frontmatter')
+    mkdirSync(join(tmp, 'system/storyboarding', 'references'), { recursive: true })
+    writeFileSync(join(tmp, 'system/storyboarding', 'SKILL.md'), `---\nname: storyboarding\ndescription: Use when 测试分镜任务。\nmetadata:\n  version: "9.2.1"\n---\n\n# 测试入口\n\n[理论](references/theory.md)\n[缺失](references/missing.md)\n`)
+    writeFileSync(join(tmp, 'system/storyboarding', 'references', 'theory.md'), '# 按需理论')
+    writeFileSync(join(tmp, 'system/storyboarding', 'references', 'undeclared.md'), '# 不应开放')
+    mkdirSync(join(tmp, 'creative/invalid'), { recursive: true })
+    writeFileSync(join(tmp, 'creative/invalid', 'SKILL.md'), '# 无 frontmatter')
   })
 
   afterAll(() => rmSync(tmp, { recursive: true, force: true }))
@@ -70,18 +70,19 @@ describe('load_agent_skill', () => {
       'references/path-continuity.md': '# 路径连续性',
     }
     expect(discoverAgentSkills(realDir)).toContainEqual({
-      id: skillId, version: '1.4.0', description: expect.stringContaining('跨画布跳转'),
+      id: skillId, group: 'system', version: '1.5.0', description: expect.stringContaining('跨画布跳转'),
     })
     const result = await callSkillTool(realDir, { skillId })
-    expect(result).toMatchObject({ skillId, path: 'SKILL.md', version: '1.4.0', references: Object.keys(references) })
+    expect(result).toMatchObject({ skillId, path: 'SKILL.md', version: '1.5.0', references: [] })
     expect(result.content).toContain('read_interactive_flow')
+    expect(result.content).toContain('interactive-story-design')
     expect(result.content).toContain('prepare_interactive_trial({ ref })')
     expect(result.content).toContain('set_interactive_entry({ ref })')
     expect(result.content).toContain('get_interaction_component_guide({ id, version })')
     expect(result.content).toContain('set_interactive_result_target({ ref, result, target })')
     for (const [path, heading] of Object.entries(references)) {
-      const reference = await callSkillTool(realDir, { skillId, path })
-      expect(reference).toMatchObject({ skillId, path, content: expect.stringContaining(heading) })
+      const reference = await callSkillTool(realDir, { skillId: 'interactive-story-design', path })
+      expect(reference).toMatchObject({ skillId: 'interactive-story-design', path, content: expect.stringContaining(heading) })
     }
   })
 
@@ -97,11 +98,11 @@ describe('load_agent_skill', () => {
     expect(main).toMatchObject({ skillId, path: 'SKILL.md', references: Object.keys(references) })
     expect(main.content).toContain('# 影视剧本写作')
     expect(main.content).not.toMatch(/list_worldbuilding_settings|update_block_range|manage_script_task/)
-    expect(readdirSync(new URL('screenwriting/references/', realDir)).sort()).toEqual(
+    expect(readdirSync(new URL('creative/screenwriting/references/', realDir)).sort()).toEqual(
       Object.keys(references).map((path) => path.slice('references/'.length)).sort(),
     )
     expect(discoverAgentSkills(realDir)).toContainEqual({
-      id: skillId, version: '1.0.1', description: expect.stringContaining('续写'),
+      id: skillId, group: 'creative', version: '1.0.2', description: expect.stringContaining('续写'),
     })
     for (const [path, topic] of Object.entries(references)) {
       const reference = await callSkillTool(realDir, { skillId, path })
@@ -132,6 +133,19 @@ describe('load_agent_skill', () => {
     expect(unknown.error?.code).toBe('SKILL_NOT_FOUND')
   })
 
+  test('rejects duplicate IDs across system and creative directories', async () => {
+    const duplicate = join(tmp, 'creative/storyboarding')
+    mkdirSync(duplicate)
+    try {
+      writeFileSync(join(duplicate, 'SKILL.md'), readFileSync(join(tmp, 'system/storyboarding/SKILL.md')))
+      const result = await callSkillTool(skillsDir, { skillId: 'storyboarding' })
+      expect(result.error).toMatchObject({ code: 'SKILL_INVALID', message: 'duplicate skill id: storyboarding' })
+      expect(discoverAgentSkills(skillsDir)).not.toContainEqual(expect.objectContaining({ id: 'storyboarding' }))
+    } finally {
+      rmSync(duplicate, { recursive: true })
+    }
+  })
+
   test('en warns when loading Chinese SKILL.md and reference fallbacks', async () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
     try {
@@ -157,18 +171,20 @@ describe('load_agent_skill', () => {
     }
   })
 
-  test('ships a versioned storyboarding package with theory, movement, and system operation references', async () => {
+  test('separates storyboard theory and continuity from system operations', async () => {
     const realDir = defaultAgentSkillsDir()
     const main = await callSkillTool(realDir, { skillId: 'storyboarding' })
-    const theory = await callSkillTool(realDir, { skillId: 'storyboarding', path: 'references/theory.md' })
+    const craft = await callSkillTool(realDir, { skillId: 'storyboard-craft' })
+    const theory = await callSkillTool(realDir, { skillId: 'storyboard-craft', path: 'references/theory.md' })
     const operations = await callSkillTool(realDir, { skillId: 'storyboarding', path: 'references/system-operation.md' })
-    const continuity = await callSkillTool(realDir, { skillId: 'storyboarding', path: 'references/scene-continuity.md' })
+    const continuity = await callSkillTool(realDir, { skillId: 'storyboard-craft', path: 'references/scene-continuity.md' })
     expect(main).toMatchObject({ skillId: 'storyboarding', path: 'SKILL.md' })
     expect(main.version).toMatch(/^\d+\.\d+\.\d+$/)
-    expect(main.content).toContain('references/theory.md')
+    expect(craft.content).toContain('references/theory.md')
+    expect(main.content).toContain('storyboard-craft')
     expect(main.content).toContain('references/system-operation.md')
-    expect(main.content).toContain('同场景座次与多机位连续性')
-    expect(main.content).toContain('先核对基准全景，再核对一个反向机位')
+    expect(craft.content).toContain('同场景座次与多机位连续性')
+    expect(craft.content).toContain('先核对基准全景，再核对一个反向机位')
     expect(theory.content).toContain('定情绪')
     expect(theory.content).toContain('30度规则')
     expect(theory.content).toContain('掌控方使用仰拍')
@@ -182,30 +198,35 @@ describe('load_agent_skill', () => {
     expect(continuity.content).toContain('交代全场座次的基准图')
     expect(continuity.content).toContain('席位由近到远')
     expect(continuity.content).toContain('席位顺序 → 入画人数 → 人物朝向和视线 → 表情与光影')
-    const movement = await callSkillTool(realDir, { skillId: 'storyboarding', path: 'references/camera-movement.md' })
+    const movement = await callSkillTool(realDir, { skillId: 'storyboard-craft', path: 'references/camera-movement.md' })
     expect(main.content).toContain('红色运镜箭头')
-    expect(main.content).toContain('素描是调度草稿')
-    expect(main.content).toContain('面部只留朝向')
-    expect(movement.content).toContain('红色运镜箭头')
+    expect(craft.content).toContain('素描是调度草稿')
+    expect(craft.content).toContain('面部只留朝向')
+    expect(movement.content).toContain('落幅')
+    expect(operations.content).toContain('红色运镜箭头')
+    expect(craft.content).not.toContain('move_storyboard_shot')
+    expect((await callSkillTool(realDir, { skillId: 'storyboard-craft', path: 'references/system-operation.md' })).error?.code).toBe('SKILL_PATH_NOT_ALLOWED')
   })
 
   test('exposes dialogue and performance references only under the production storyboard skill', async () => {
     const realDir = defaultAgentSkillsDir()
     const screenplay = await callSkillTool(realDir, { skillId: 'storyboarding' })
     const production = await callSkillTool(realDir, { skillId: 'production-storyboarding' })
-    const productionEn = readFileSync(new URL('production-storyboarding/SKILL.en.md', realDir), 'utf8')
+    const craft = await callSkillTool(realDir, { skillId: 'production-shot-craft' })
+    const craftEn = readFileSync(new URL('creative/production-shot-craft/SKILL.en.md', realDir), 'utf8')
 
     expect(screenplay.content).toContain('聊天')
-    expect(production).toMatchObject({ version: '1.0.5' })
+    expect(production).toMatchObject({ version: '1.1.0' })
+    expect(production.content).toContain('production-shot-craft')
     expect(production.content).toContain('拆分、合并')
-    expect(production.content).toContain('继承剧本分镜的运镜配置')
+    expect(craft.content).toContain('继承剧本分镜的运镜配置')
     expect(production.content).toContain('`framing`、`angle`、`movement`、`lens`')
-    expect(production.content).toContain('不得只继承画面内容而省略摄影方案')
-    expect(production.content).toContain('沿用场次座次与可见范围')
-    expect(production.content).toContain('从同一套场内布局推导构图')
-    expect(production.content).toContain('已有分镜图时的动态描绘')
-    expect(production.content).toContain('重点写画面在时间中如何变化')
-    expect(production.content).toContain('对白内容和说话语气与动作、表情同等重要')
+    expect(craft.content).toContain('不得只继承画面内容而省略摄影方案')
+    expect(craft.content).toContain('沿用场次座次与可见范围')
+    expect(craft.content).toContain('从同一套场内布局推导构图')
+    expect(craft.content).toContain('已有分镜图时的动态描绘')
+    expect(craft.content).toContain('重点写画面在时间中如何变化')
+    expect(craft.content).toContain('对白内容和说话语气与动作、表情同等重要')
     const productionOperations = await callSkillTool(realDir, {
       skillId: 'production-storyboarding',
       path: 'references/system-operation.md',
@@ -215,16 +236,16 @@ describe('load_agent_skill', () => {
     expect(productionOperations.content).toContain('动作与表情的变化、对白原句和说话语气')
     expect(productionOperations.content).toContain('在卷内已有镜头之间插镜')
     expect(productionOperations.content).toContain('禁止为腾位置改写')
-    expect(productionEn).toContain('version: "1.0.5"')
-    expect(productionEn).toContain('Inherit the Camera Plan from Screenplay Panels')
-    expect(productionEn).toContain('Carry the Scene')
-    expect(productionEn).toContain('Describe Motion When a Storyboard Image Exists')
-    expect(productionEn).toContain('Never omit it silently.')
+    expect(craftEn).toContain('version: "1.0.0"')
+    expect(craftEn).toContain('Inherit the Camera Plan from Screenplay Panels')
+    expect(craftEn).toContain('Carry the Scene')
+    expect(craftEn).toContain('Describe Motion When a Storyboard Image Exists')
+    expect(craftEn).toContain('Never omit it silently.')
     for (const path of ['references/acting-performance.md', 'references/shot-timing.md']) {
       const screenplayReference = await callSkillTool(realDir, { skillId: 'storyboarding', path })
-      const productionReference = await callSkillTool(realDir, { skillId: 'production-storyboarding', path })
+      const productionReference = await callSkillTool(realDir, { skillId: 'production-shot-craft', path })
       expect(screenplayReference.error?.code).toBe('SKILL_PATH_NOT_ALLOWED')
-      expect(productionReference).toMatchObject({ skillId: 'production-storyboarding', path, content: expect.any(String) })
+      expect(productionReference).toMatchObject({ skillId: 'production-shot-craft', path, content: expect.any(String) })
     }
   })
 
@@ -232,7 +253,7 @@ describe('load_agent_skill', () => {
     const realDir = defaultAgentSkillsDir()
     const main = await callSkillTool(realDir, { skillId: 'character-appearance' })
     const dimensions = await callSkillTool(realDir, {
-      skillId: 'character-appearance',
+      skillId: 'character-design',
       path: 'references/dimensions.md',
     })
     const operations = await callSkillTool(realDir, {
@@ -240,7 +261,7 @@ describe('load_agent_skill', () => {
       path: 'references/system-operation.md',
     })
 
-    expect(main).toMatchObject({ skillId: 'character-appearance', path: 'SKILL.md', version: '1.2.0' })
+    expect(main).toMatchObject({ skillId: 'character-appearance', path: 'SKILL.md', version: '1.3.0' })
     expect(main.content).toContain('十维度')
     expect(main.content).toContain('国籍/族裔')
     expect(main.content).toContain('时代')
@@ -256,8 +277,9 @@ describe('load_agent_skill', () => {
     expect(main.content).toContain('[呈现]')
     expect(main.content).toContain('纯色背景')
     expect(main.content).toContain('肩颈自然露出')
-    expect(dimensions.content).toContain('形象图呈现行')
-    expect(dimensions.content).toContain('非人类角色')
+    expect(operations.content).toContain('形象图呈现行')
+    expect(operations.content).toContain('非人类角色')
+    expect(dimensions.content).not.toContain('[呈现]')
     expect(operations.content).toContain('[呈现]')
   })
 
@@ -276,7 +298,7 @@ describe('load_agent_skill', () => {
     const main = await callSkillTool(realDir, { skillId })
 
     expect(discoverAgentSkills(realDir)).toContainEqual({
-      id: skillId, version: main.version, description: expect.any(String),
+      id: skillId, group: 'system', version: main.version, description: expect.any(String),
     })
     expect(main).toMatchObject({
       skillId, path: 'SKILL.md', references: expect.arrayContaining(Object.keys(references)),
@@ -331,5 +353,32 @@ describe('load_agent_skill', () => {
     expect(contract).toMatchObject({ path: 'references/prompt-contract.md' })
     expect(String(contract.content)).toContain('【参考素材映射】')
     expect(contract.content).toContain('未选择且用户未明确指定风格时')
+  })
+
+  test('bundles every package with consistent versions and resolvable local references', () => {
+    const realDir = defaultAgentSkillsDir()
+    const catalog = discoverAgentSkills(realDir)
+    for (const group of ['system', 'creative'] as const) {
+      const root = new URL(`${group}/`, realDir)
+      const folders = readdirSync(root, { withFileTypes: true }).filter((entry) => entry.isDirectory())
+      expect(catalog.filter((entry) => entry.group === group).map(({ id }) => id).sort())
+        .toEqual(folders.map(({ name }) => name).sort())
+      for (const skill of catalog.filter((entry) => entry.group === group)) {
+        const dir = new URL(`${skill.id}/`, root)
+        const documents = readdirSync(dir, { recursive: true }).filter((file) => file.endsWith('.md'))
+        expect(skill.version).toMatch(/^\d+\.\d+\.\d+$/)
+        for (const file of documents) {
+          const url = new URL(file.replaceAll('\\', '/'), dir)
+          const markdown = readFileSync(url, 'utf8')
+          if (/^SKILL(?:\.[a-z-]+)?\.md$/i.test(file)) {
+            expect(markdown).toMatch(new RegExp(`^name: ${skill.id}$`, 'm'))
+            expect(markdown).toMatch(new RegExp(`^  version: ['"]${skill.version.replaceAll('.', '\\.')}['"]$`, 'm'))
+          }
+          for (const [, link] of markdown.matchAll(/\]\(([^\s):]+\.md)\)/g)) {
+            expect(existsSync(new URL(link!, url)), `${group}/${skill.id}/${file} links to ${link}`).toBe(true)
+          }
+        }
+      }
+    }
   })
 })

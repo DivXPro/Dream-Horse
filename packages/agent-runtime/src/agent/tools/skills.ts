@@ -2,6 +2,7 @@ import { tool } from 'ai'
 import type { Tool } from 'ai'
 import { z } from 'zod'
 import { AgentSkillError, defaultAgentSkillsDir, loadAgentSkillDocument } from '../skills.js'
+import type { AgentCreativeSkillPaths } from '../skills.js'
 import type { AgentLocale } from '../../i18n/locale.js'
 import { pick } from '../../i18n/localized.js'
 import type { LocalizedText } from '../../i18n/localized.js'
@@ -15,6 +16,7 @@ const DESCRIPTIONS: LocalizedText = {
 export function skillTools(
   skillsDir: URL = defaultAgentSkillsDir(),
   locale: AgentLocale = 'zh-CN',
+  creativeSkills?: AgentCreativeSkillPaths,
 ): Record<string, Tool> {
   return {
     load_agent_skill: tool({
@@ -22,7 +24,7 @@ export function skillTools(
       inputSchema: z.object({ skillId: z.string(), path: z.string().optional() }),
       execute: async ({ skillId, path }) => {
         try {
-          return loadAgentSkillDocument(skillId, path, skillsDir, locale)
+          return loadAgentSkillDocument(skillId, path, skillsDir, locale, creativeSkills)
         } catch (error) {
           if (error instanceof AgentSkillError) return { error: { code: error.code, message: error.message } }
           throw error

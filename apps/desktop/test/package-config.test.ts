@@ -27,9 +27,12 @@ describe('electron-builder config', () => {
   it('resolves the bundled Agent skills source for local embedded runs', () => {
     const paths = resolveDesktopPaths({ isPackaged: false, getPath: () => '/tmp/dreamloom' } as unknown as App)
     const resources = builder.extraResources as { from: string; to: string }[]
-    const skills = resources.find(({ to }) => to === 'server-resources/agent-skills')
-    expect(paths.agentSkillsDir).toBe(join(desktopDir, skills!.from))
-    expect(existsSync(join(paths.agentSkillsDir, 'storyboarding', 'SKILL.md'))).toBe(true)
+    const system = resources.find(({ to }) => to === 'agent/skills/system')
+    const creative = resources.find(({ to }) => to === 'agent/creative-skill-templates')
+    expect(join(paths.agentSkillsDir, 'system')).toBe(join(desktopDir, system!.from))
+    expect(join(paths.agentSkillsDir, 'creative')).toBe(join(desktopDir, creative!.from))
+    expect(existsSync(join(paths.agentSkillsDir, 'system/storyboarding/SKILL.md'))).toBe(true)
+    expect(existsSync(join(paths.agentSkillsDir, 'creative/storyboard-craft/references/lighting.md'))).toBe(true)
   })
 
   it('ships web dist, drizzle migrations and agent skills as extraResources', () => {
@@ -38,7 +41,8 @@ describe('electron-builder config', () => {
       expect.arrayContaining([
         { from: '../web/dist', to: 'web' },
         { from: '../server/drizzle', to: 'server-resources/drizzle' },
-        { from: '../../packages/agent-runtime/agent-skills', to: 'server-resources/agent-skills' },
+        { from: '../../packages/agent-runtime/agent-skills/system', to: 'agent/skills/system' },
+        { from: '../../packages/agent-runtime/agent-skills/creative', to: 'agent/creative-skill-templates' },
       ]),
     )
     // electron-builder 对不存在的 source 只告警不打断:仓库内资源(常量在库)
