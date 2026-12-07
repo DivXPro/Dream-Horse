@@ -207,21 +207,16 @@ export function SettingsView({ onArtStylesChanged }: { onArtStylesChanged?: () =
   )
 
   return (
-    <div className="mx-auto flex min-h-0 w-full max-w-6xl flex-1 flex-col px-4 sm:px-8 lg:px-12">
-      <header className="shrink-0 border-b border-border/60 py-5 sm:py-7 lg:pt-10">
-        <h1 className="text-2xl font-semibold tracking-tight">{t('settings.title')}</h1>
-      </header>
-      <div className="flex min-h-0 flex-1 flex-col md:flex-row">
-        <nav
-          aria-label={t('settings.title')}
-          className="flex shrink-0 flex-wrap gap-1 border-b border-border/60 py-2 md:w-48 md:flex-col md:flex-nowrap md:border-r md:border-b-0 md:py-6 md:pr-4 lg:w-52"
-        >
+    <div className="flex min-h-0 flex-1 flex-col sm:flex-row">
+      <aside className="max-h-1/2 shrink-0 overflow-y-auto border-b border-sidebar-border px-3 pt-4 pb-3 sm:max-h-none sm:w-44 sm:border-r sm:border-b-0 sm:py-6 lg:w-56 lg:px-4 lg:py-8 2xl:w-64">
+        <h1 id="settings-title" className="mb-3 px-2.5 text-lg font-semibold sm:mb-5">{t('settings.title')}</h1>
+        <nav aria-labelledby="settings-title" className="grid grid-cols-2 gap-1 sm:grid-cols-1">
           {SECTIONS.map(({ key, labelKey, icon: Icon }) => (
             <Button
               key={key}
               variant="ghost"
               aria-current={section === key ? 'page' : undefined}
-              className="h-auto min-h-9 justify-start gap-2 px-2.5 py-2 text-left font-normal whitespace-normal text-muted-foreground aria-[current=page]:bg-fill-hover aria-[current=page]:font-medium aria-[current=page]:text-foreground"
+              className="h-auto min-h-9 min-w-0 justify-start gap-2 px-2.5 py-2 text-left font-normal whitespace-normal text-muted-foreground aria-[current=page]:bg-fill-hover aria-[current=page]:font-medium aria-[current=page]:text-foreground"
               onClick={() => setSection(key)}
             >
               <Icon aria-hidden="true" className="size-4 shrink-0" />
@@ -229,19 +224,21 @@ export function SettingsView({ onArtStylesChanged }: { onArtStylesChanged?: () =
             </Button>
           ))}
         </nav>
-        <main
-          key={section}
-          aria-labelledby="settings-section-title"
-          className="min-w-0 flex-1 overflow-x-hidden overflow-y-auto py-5 md:py-6 md:pl-7 lg:pl-9"
-        >
-          <div className="mb-5 flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
-            <h2 id="settings-section-title" className="text-xl font-semibold tracking-tight">
+      </aside>
+      <main
+        key={section}
+        aria-labelledby="settings-section-title"
+        className="min-h-0 min-w-0 flex-1 overflow-x-hidden overflow-y-auto bg-background"
+      >
+        <div className="mx-auto w-full max-w-5xl px-4 py-5 sm:px-8 sm:py-6 lg:px-10 lg:py-8">
+          <header className="mb-6 flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
+            <h2 id="settings-section-title" className="text-balance text-2xl font-semibold">
               {t(SECTIONS.find(({ key }) => key === section)!.labelKey)}
             </h2>
             {section === 'models' && !loading && view && (
               <div data-testid="settings-save-status">{statusMessage}</div>
             )}
-          </div>
+          </header>
           {section === 'general' && <GeneralSettings dataRoot={appInfo?.dataRoot === true} />}
           {section === 'artStyles' && <ArtStylesPanel onChange={onArtStylesChanged} />}
           {section === 'about' && <AboutSettings info={appInfo} />}
@@ -298,8 +295,8 @@ export function SettingsView({ onArtStylesChanged }: { onArtStylesChanged?: () =
               )}
             </div>
           )}
-        </main>
-      </div>
+        </div>
+      </main>
     </div>
   )
 }
