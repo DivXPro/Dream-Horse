@@ -25,6 +25,21 @@ describe('Camera Studio Agent contract', () => {
     expect(() => parseCameraAgentCommand(command)).toThrow()
   })
 
+  it.each(['model:Chair', 'path:Orbit', 'anchor:Door', 'camera:Camera 1'])(
+    'accepts a revision-guarded deletion and receipt for %s',
+    (objectId) => {
+      const command = {
+        type: 'editStage', sceneId: 'stage_abc', expectedRevision: 2,
+        operation: { type: 'deleteObject', objectId },
+      }
+      const receipt = { type: command.type, sceneId: command.sceneId, revision: 3, operation: command.operation }
+      expect(parseCameraAgentCommand(command)).toEqual(command)
+      expect(parseCameraAgentResult(receipt)).toEqual(receipt)
+      expect(() => parseCameraAgentCommand({ ...command, expectedRevision: undefined })).toThrow()
+      expect(() => parseCameraAgentCommand({ ...command, operation: { ...command.operation, objectId: 'asset:Chair' } })).toThrow()
+    },
+  )
+
   it('validates canceled and saved receipts without accepting absolute paths or data', () => {
     expect(parseCameraAgentResult({ type: 'exportStill', sceneId: 'stage_abc', status: 'canceled' }))
       .toEqual({ type: 'exportStill', sceneId: 'stage_abc', status: 'canceled' })

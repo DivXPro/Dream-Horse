@@ -273,6 +273,25 @@ describe('Agent IPC for the active Camera Studio scene', () => {
     })
     await expect(editing).resolves.toMatchObject({ type: 'editStage', revision: 13 })
 
+    const deletion = { type: 'deleteObject', objectId: cameraId } as const
+    const deleting = execute({ type: 'editStage', sceneId, expectedRevision: 13, operation: deletion })
+    await vi.waitFor(() => expect(backgroundContents.send).toHaveBeenCalledTimes(2))
+    const [, deleteRequest] = backgroundContents.send.mock.lastCall!
+    expect(deleteRequest.command).toMatchObject({ expectedRevision: 3, operation: deletion })
+    ipcMain.emit(cameraChannels.agentResult, backgroundSender, deleteRequest.id, {
+      ok: true, result: { type: 'editStage', sceneId, revision: 4, operation: deletion },
+    })
+    await expect(deleting).resolves.toMatchObject({ revision: 14, operation: deletion })
+
+    const inspecting = execute({ type: 'inspect' })
+    await vi.waitFor(() => expect(backgroundContents.send).toHaveBeenCalledTimes(3))
+    const [, inspectRequest] = backgroundContents.send.mock.lastCall!
+    expect(inspectRequest.view.cameraId).toBeUndefined()
+    ipcMain.emit(cameraChannels.agentResult, backgroundSender, inspectRequest.id, {
+      ok: true, result: { ...inspected, revision: 4 },
+    })
+    await expect(inspecting).resolves.toMatchObject({ revision: 14, activeCameraId: null })
+
     lifetime.abort()
     const reopening = invoke(cameraChannels.loadScene, address)
     await vi.waitFor(() => expect(backgroundContents.send).toHaveBeenLastCalledWith(

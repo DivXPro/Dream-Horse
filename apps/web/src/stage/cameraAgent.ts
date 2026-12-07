@@ -148,8 +148,12 @@ export async function runCameraAgentCommand(
       assertCameraAgentActive(signal)
       return result
     }
-    case 'editStage':
-      return editCameraStage(api, command, signal, (position) => { view.timeSeconds = position })
+    case 'editStage': {
+      const { operation } = command
+      const result = await editCameraStage(api, command, signal, (position) => { view.timeSeconds = position })
+      if (operation.type === 'deleteObject' && operation.objectId === view.cameraId) delete view.cameraId
+      return result
+    }
     case 'createFormaModel': {
       if (!desktopModeling) throw new CameraAgentError('EDITOR_UNAVAILABLE')
       const { createCameraFormaModel } = await import('./cameraFormaModel.js')

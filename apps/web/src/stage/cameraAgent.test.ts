@@ -132,6 +132,54 @@ test('model and primitive placement pass the instance name through the agent pro
   expect(createPrimitive).toHaveBeenCalledWith({ name: primitive.name, kind: primitive.kind, position, expectedRevision: 8 })
 })
 
+test('deleting a model does not require it to mount', async () => {
+  const objectId = 'model:Loading chair'
+  const get = vi.fn().mockResolvedValue({ mounted: false })
+  const deleteObject = vi.fn().mockResolvedValue({ deleted: objectId, revision: 8 })
+  const { execute } = setup({ objects: { get, delete: deleteObject } as unknown as CameraStudioApi['objects'] })
+  const operation = { type: 'deleteObject', objectId }
+  const command = parseCameraAgentCommand({ type: 'editStage', sceneId: scene.sceneId, expectedRevision: 7, operation })
+
+  await expect(execute(command)).resolves.toEqual({ type: 'editStage', sceneId: scene.sceneId, revision: 8, operation })
+  expect(get).not.toHaveBeenCalled()
+  expect(deleteObject).toHaveBeenCalledExactlyOnceWith({ objectId, expectedRevision: 7 })
+})
+
+test.each([
+  ['REVISION_CONFLICT', 'REVISION_CONFLICT'],
+  ['OBJECT_NOT_FOUND', 'STAGE_OBJECT_UNAVAILABLE'],
+])('handles a delete rejected by the SDK with %s', async (sdkCode, agentCode) => {
+  const objectId = 'model:Chair'
+  const deleteObject = vi.fn().mockRejectedValue({ code: sdkCode })
+  const { execute } = setup({ objects: { delete: deleteObject } as unknown as CameraStudioApi['objects'] })
+  const command = parseCameraAgentCommand({
+    type: 'editStage', sceneId: scene.sceneId, expectedRevision: 7,
+    operation: { type: 'deleteObject', objectId },
+  })
+
+  await expect(execute(command)).rejects.toMatchObject({ code: agentCode })
+  expect(deleteObject).toHaveBeenCalledExactlyOnceWith({ objectId, expectedRevision: 7 })
+})
+
+test('preview returns to the temporary viewpoint after deleting the selected agent camera', async () => {
+  const cameraId = 'camera:Shot Camera'
+  const preview = vi.fn().mockResolvedValue([{ timeMs: 0, data: new ArrayBuffer(24) }])
+  const deleteObject = vi.fn().mockResolvedValue({ deleted: cameraId, revision: 8 })
+  const { execute } = setup({
+    objects: { delete: deleteObject } as unknown as CameraStudioApi['objects'],
+    sequence: { getState: async () => ({ length: 10, position: 0, playing: false }) } as CameraStudioApi['sequence'],
+  }, { timeSeconds: 0, cameraId, preview })
+  const command = parseCameraAgentCommand({
+    type: 'editStage', sceneId: scene.sceneId, expectedRevision: 7,
+    operation: { type: 'deleteObject', objectId: cameraId },
+  })
+
+  await expect(execute(command)).resolves.toMatchObject({ revision: 8 })
+  await expect(execute({ type: 'previewFrames', sceneId: scene.sceneId, timesMs: [0] }))
+    .resolves.toMatchObject({ cameraId: null })
+  expect(preview).toHaveBeenCalledWith({ view: expect.any(Object) }, [0], expect.any(AbortSignal))
+})
+
 test('a character can follow a preset path with scoped progress keyframes and a library animation', async () => {
   const createPreset = vi.fn().mockResolvedValue({ pathId: 'path:Orbit', revision: 8, pointKeys: [] })
   const bind = vi.fn().mockResolvedValue({ revision: 9 })

@@ -7,7 +7,9 @@ const modelId = z.string().regex(/^model:[^\u0000-\u001f\u007f]{1,248}$/)
   .transform((id) => id as `model:${string}`)
 const pathId = z.string().regex(/^path:[^\u0000-\u001f\u007f]{1,248}$/)
   .transform((id) => id as `path:${string}`)
-const objectId = z.union([cameraId, modelId, pathId, z.string().regex(/^anchor:[^\u0000-\u001f\u007f]{1,248}$/)])
+const anchorId = z.string().regex(/^anchor:[^\u0000-\u001f\u007f]{1,248}$/)
+  .transform((id) => id as `anchor:${string}`)
+const objectId = z.union([cameraId, modelId, pathId, anchorId])
 const revision = z.number().int().nonnegative().safe()
 const milliseconds = z.number().finite().min(0).max(Number.MAX_SAFE_INTEGER)
 const seconds = z.number().finite().nonnegative().max(Number.MAX_SAFE_INTEGER / 1000)
@@ -64,6 +66,7 @@ const transformModel = z.object({
     message: 'Provide position, rotation, or scale',
   }),
 }).strict()
+const deleteObject = z.object({ type: z.literal('deleteObject'), objectId }).strict()
 const createPath = z.object({
   type: z.literal('createPath'), preset: resourceId, center: vector.optional(),
 }).strict()
@@ -76,7 +79,8 @@ const previewInput = z.object({ sceneId, cameraId: cameraId.optional(), view: pr
 const hasOnePreviewCamera = ({ cameraId, view }: z.infer<typeof previewInput>) => !cameraId || !view
 
 const stageOperation = z.discriminatedUnion('type', [
-  placeModel, placePrimitive, transformModel, createPath, bindPath, setPathKeyframe, applyAnimation, extendTimeline, seekTimeline,
+  placeModel, placePrimitive, transformModel, deleteObject, createPath, bindPath, setPathKeyframe, applyAnimation,
+  extendTimeline, seekTimeline,
 ])
 
 export const cameraAgentInputs = {
@@ -171,7 +175,8 @@ const result = z.union([
     type: z.literal('editStage'), sceneId, revision,
     operation: z.discriminatedUnion('type', [
       placeModel.extend({ objectId: modelId }), placePrimitive.extend({ objectId: modelId }),
-      transformModel, createPath.extend({ pathId }), bindPath, setPathKeyframe, applyAnimation, extendTimeline, seekTimeline,
+      transformModel, deleteObject, createPath.extend({ pathId }), bindPath, setPathKeyframe, applyAnimation,
+      extendTimeline, seekTimeline,
     ]),
   }).strict(),
   z.object({ type: z.literal('createFormaModel'), sceneId, assetId: resourceId, objectId: modelId, revision }).strict(),

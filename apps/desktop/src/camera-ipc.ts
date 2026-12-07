@@ -594,8 +594,10 @@ export function attachCameraIpc(win: BrowserWindow, runtime: DesktopRuntime, cre
         const view = takeover && takeover.id === pending.request.turnId ? takeover.view : undefined
         if (view) {
           if (result.type === 'activateCamera') view.cameraId = result.objectId
-          if (result.type === 'editStage' && result.operation.type === 'seekTimeline') {
-            view.timeSeconds = result.operation.timeSeconds
+          if (result.type === 'editStage') {
+            const { operation } = result
+            if (operation.type === 'seekTimeline') view.timeSeconds = operation.timeSeconds
+            if (operation.type === 'deleteObject' && operation.objectId === view.cameraId) delete view.cameraId
           }
           if (command.type === 'previewFrames' && command.view) {
             view.previewView = command.view

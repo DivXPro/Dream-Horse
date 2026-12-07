@@ -48,10 +48,13 @@ test('Camera Studio chat replies stay in plain language unless details are reque
   expect(en).toContain('only when the user explicitly asks for those details')
 })
 
-test('stage edits send one revision-guarded operation through the desktop capability', async () => {
+test.each([
+  { type: 'bindPath', objectId: 'model:Dancer', pathId: 'path:Orbit', orient: true },
+  { type: 'deleteObject', objectId: 'model:Dancer' },
+] as const)('sends the revision-guarded $type operation through the stage capability', async (operation) => {
   const input = {
     sceneId: 'scene-3d-1', expectedRevision: 5,
-    operation: { type: 'bindPath', objectId: 'model:Dancer', pathId: 'path:Orbit', orient: true },
+    operation,
   } as const
   const result = { type: 'editStage', sceneId: input.sceneId, operation: input.operation, revision: 6 } as const
   const executor = vi.fn(async () => result)

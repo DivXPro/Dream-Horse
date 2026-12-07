@@ -41,7 +41,7 @@ export async function waitForMountedStageObject(api: CameraStudioApi, objectId: 
 }
 
 async function runStageEdit(api: CameraStudioApi, { expectedRevision, operation }: EditStage, signal: AbortSignal, seek: (position: number) => void) {
-  if ('objectId' in operation) {
+  if ('objectId' in operation && operation.type !== 'deleteObject') {
     await waitForMountedStageObject(api, operation.objectId, signal)
     assertCameraAgentActive(signal)
   }
@@ -62,6 +62,10 @@ async function runStageEdit(api: CameraStudioApi, { expectedRevision, operation 
     }
     case 'transformModel': {
       const { revision } = await api.objects.update({ objectId: operation.objectId, props: operation.transform, expectedRevision })
+      return { revision, operation }
+    }
+    case 'deleteObject': {
+      const { revision } = await api.objects.delete({ objectId: operation.objectId, expectedRevision })
       return { revision, operation }
     }
     case 'createPath': {
@@ -126,6 +130,7 @@ export async function editCameraStage(api: CameraStudioApi, command: EditStage, 
       case 'INVALID_STATE':
       case 'OBJECT_NOT_FOUND': throw new CameraAgentError('STAGE_OBJECT_UNAVAILABLE')
       case 'INVALID_ARGUMENT':
+      case 'INVALID_ID_KIND':
       case 'ASSET_NOT_FOUND': throw new CameraAgentError('INVALID_STAGE_EDIT')
       default: throw cause
     }
