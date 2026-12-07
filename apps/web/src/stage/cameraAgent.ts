@@ -22,6 +22,15 @@ export type CameraAgentView = {
 
 const defaultPreviewView = { position: { x: 4, y: 3, z: 6 }, target: { x: 0, y: 1, z: 0 } }
 
+function stageObjectLabel(name: string, sceneName: string): string {
+  const original = name.trim()
+  const scene = sceneName.trim()
+  const withoutScene = scene && original.toLowerCase().startsWith(scene.toLowerCase())
+    ? original.slice(scene.length).match(/^\s*[_:：/／·—–-]+\s*(\S.*)$/u)?.[1] ?? original
+    : original
+  return withoutScene.split(/／|\s+\/\s+/u).at(-1)?.trim() || original
+}
+
 export function sequenceCameraAgentCommands(execute: CommandHandler): CommandHandler {
   let mutations = Promise.resolve()
   return (request, signal) => {
@@ -129,7 +138,7 @@ export async function runCameraAgentCommand(
         const pathBinding = props?.characterPathId
         const progress = props?.characterPathProgress
         return [{
-          objectId: id, kind, label: key.slice(0, 255), mounted,
+          objectId: id, kind, label: (kind === 'model' ? stageObjectLabel(key, scene.name) : key).slice(0, 255), mounted,
           ...(position && { position }), ...(rotation && { rotation }), ...(scale && { scale }),
           ...(typeof animationAssetId === 'string' && animationAssetId.length > 0 && { animationAssetId }),
           ...(typeof pathBinding === 'string' && pathBinding.length > 0 &&
@@ -150,14 +159,19 @@ export async function runCameraAgentCommand(
     }
     case 'editStage': {
       const { operation } = command
-      const result = await editCameraStage(api, command, signal, (position) => { view.timeSeconds = position })
+      const namedPlacement = (operation.type === 'placeModel' || operation.type === 'placePrimitive') && operation.name
+      const result = await editCameraStage(api, namedPlacement ? {
+        ...command, operation: { ...operation, name: stageObjectLabel(namedPlacement, scene.name) },
+      } : command, signal, (position) => { view.timeSeconds = position })
       if (operation.type === 'deleteObject' && operation.objectId === view.cameraId) delete view.cameraId
       return result
     }
     case 'createFormaModel': {
       if (!desktopModeling) throw new CameraAgentError('EDITOR_UNAVAILABLE')
       const { createCameraFormaModel } = await import('./cameraFormaModel.js')
-      return createCameraFormaModel(api, desktopModeling.library, command, signal,
+      return createCameraFormaModel(api, desktopModeling.library, {
+        ...command, name: stageObjectLabel(command.name, scene.name),
+      }, signal,
         () => desktopModeling.generateFormaModel(request.id))
     }
     case 'createCamera': {

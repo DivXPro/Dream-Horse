@@ -13,7 +13,7 @@ metadata:
 
 1. 用 `inspect_camera_studio` 确定当前 3D 场景和 `revision`。用 `list_camera_studio_resources`（`kind: "model"`）查找可复用的资产。用户明确要求原创或库里没有合适模型时，制作新模型。
 2. 先确定整体宽、深、高、落地点和可辨识的轮廓，再把模型拆成少量有实际用途的部件。用同一个脚本声明所有尺寸、部件和材质。每次调用都从空会话开始。
-3. 调用 `create_camera_studio_forma_model`，传入 `sceneId`、当前 `expectedRevision`、易辨识的 `name`、完整的 `script` 和世界坐标 `position: { x, y, z }`。脚本用米和 Z 向上，摆放坐标用米和 Y 向上。让落地道具的最低点位于脚本的 `z = 0`，再用 `position.y` 设置实际离地高度。
+3. 调用 `create_camera_studio_forma_model`，传入 `sceneId`、当前 `expectedRevision`、物件本身的简短 `name`（如「车顶」，省略场景和上级组合名）、完整的 `script` 和世界坐标 `position: { x, y, z }`。脚本用米和 Z 向上，摆放坐标用米和 Y 向上。让落地道具的最低点位于脚本的 `z = 0`，再用 `position.y` 设置实际离地高度。
 4. 首次建模时桌面端从官方 npm 下载并校验 Forma 运行包，之后可用本地缓存离线建模。独立进程以严格模式执行脚本，全部命名部件以一个内存 GLB 入库并摆放，无需手动安装 CLI 或先保存 GLB。单个 GLB 上限为 20 MiB。当前会话缺少建模工具时，请用户在桌面摄影棚中打开目标场景后继续。
 5. 用回执中的 `objectId` 重新查看场景，确认对象已挂载（`mounted: true`）。需要核对轮廓、比例、落地或材质时，用 `preview_camera_studio_frames` 从能看清问题的角度取帧。用 `assetId` 复用模型，用最新 `revision` 串行执行后续编辑。
 

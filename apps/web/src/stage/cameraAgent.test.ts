@@ -10,6 +10,28 @@ import type { CameraAgentRequest } from '../../../desktop/src/camera-protocol.js
 
 const scene = { dramaId: 'drama-a', sceneId: 'scene-a', name: 'The station' }
 
+test('Forma receives the model name without the scene prefix', async () => {
+  const putEntry = vi.fn()
+  const create = vi.fn().mockResolvedValue({ objectId: 'model:车顶', revision: 8 })
+  const controller = new AbortController()
+  const command = parseCameraAgentCommand({
+    type: 'createFormaModel', sceneId: scene.sceneId, expectedRevision: 7, name: '温尼贝戈房车_车顶',
+    position: { x: 0, y: 0, z: 0 }, script: 'roof = box(1,1,1)',
+  })
+  const api = { scene: { getSnapshot: async () => ({ revision: 7 }) }, models: { create } } as unknown as CameraStudioApi
+  const library = {
+    listEntries: async () => [], putEntry, putBlob: async () => 'roof-blob',
+  } as unknown as WritableLibrarySource
+
+  await runCameraAgentCommand(
+    { api }, { ...scene, name: '温尼贝戈房车' },
+    { id: 1, dramaId: scene.dramaId, sceneId: scene.sceneId, command }, vi.fn(), controller.signal, { timeSeconds: 0 },
+    { library, generateFormaModel: async () => ({ glb: new ArrayBuffer(1), vertexCount: 8 }) },
+  )
+  expect(putEntry).toHaveBeenCalledWith(expect.objectContaining({ name: '车顶' }))
+  expect(create).toHaveBeenCalledWith(expect.objectContaining({ name: '车顶' }))
+})
+
 test('Forma preserves distinct placement names for identical models and shares their blob', async () => {
   const entries = new Map<string, LibraryEntry>()
   const glb = new ArrayBuffer(1)
@@ -71,12 +93,12 @@ test('inspect projects selectable stage objects and timeline without exposing ra
           id: 'camera:Camera 2 / Camera', kind: 'camera', key: 'Camera 2 / Camera', mounted: true,
           props: { position: { x: 3, y: 6, z: 8, accidental: true }, rotation: { x: 0, y: -0.7, z: 0 }, dataUrl: 'private' },
         },
-        { id: 'model:Train', kind: 'model', key: 'Train', mounted: true, props: { source: '/private/train.glb' } },
+        { id: 'model:The station_Train', kind: 'model', key: 'The station_Train', mounted: true, props: { source: '/private/train.glb' } },
         { id: 'camera:Camera 3', kind: 'camera', key: 'Camera 3', mounted: false, props: null },
       ],
     }) },
     view: { getState: async () => ({ activeCameraKey: 'Camera 2 / Camera' }) } as CameraStudioApi['view'],
-    selection: { get: async () => ({ objectIds: ['model:Train'] }), selectObject: vi.fn(), clear: vi.fn() },
+    selection: { get: async () => ({ objectIds: ['model:The station_Train'] }), selectObject: vi.fn(), clear: vi.fn() },
     sequence: { getState: async () => ({ length: 10, position: 2, playing: false }) } as CameraStudioApi['sequence'],
   }, { timeSeconds: 2, cameraId: 'camera:Camera 2 / Camera' })
 
@@ -86,8 +108,8 @@ test('inspect projects selectable stage objects and timeline without exposing ra
     name: 'The station',
     revision: 7,
     activeCameraId: 'camera:Camera 2 / Camera',
-    selectedObjectIds: ['model:Train'],
-    objects: [{ objectId: 'model:Train', kind: 'model', label: 'Train', mounted: true }],
+    selectedObjectIds: ['model:The station_Train'],
+    objects: [{ objectId: 'model:The station_Train', kind: 'model', label: 'Train', mounted: true }],
     timeline: { durationSeconds: 10, positionSeconds: 2 },
     cameras: [
       { objectId: 'camera:Camera 2 / Camera', label: 'Camera 2', position: { x: 3, y: 6, z: 8 }, rotation: { x: 0, y: -0.7, z: 0 } },
@@ -121,15 +143,15 @@ test('model and primitive placement pass the instance name through the agent pro
   })
   const position = { x: 1, y: 0, z: -2 }
   const base = { type: 'editStage', sceneId: scene.sceneId } as const
-  const model = { type: 'placeModel', name: '门口守卫', assetId: 'model-asset', position } as const
-  const primitive = { type: 'placePrimitive', name: '接待柜台', kind: 'box', position } as const
+  const model = { type: 'placeModel', name: 'The station - 门口守卫', assetId: 'model-asset', position } as const
+  const primitive = { type: 'placePrimitive', name: 'The station／大厅／接待柜台', kind: 'box', position } as const
 
   await expect(execute(parseCameraAgentCommand({ ...base, expectedRevision: 7, operation: model })))
-    .resolves.toMatchObject({ operation: { ...model, objectId: 'model:门口守卫' }, revision: 8 })
+    .resolves.toMatchObject({ operation: { ...model, name: '门口守卫', objectId: 'model:门口守卫' }, revision: 8 })
   await expect(execute(parseCameraAgentCommand({ ...base, expectedRevision: 8, operation: primitive })))
-    .resolves.toMatchObject({ operation: { ...primitive, objectId: 'model:接待柜台' }, revision: 9 })
-  expect(createModel).toHaveBeenCalledWith({ name: model.name, assetId: model.assetId, position, expectedRevision: 7 })
-  expect(createPrimitive).toHaveBeenCalledWith({ name: primitive.name, kind: primitive.kind, position, expectedRevision: 8 })
+    .resolves.toMatchObject({ operation: { ...primitive, name: '接待柜台', objectId: 'model:接待柜台' }, revision: 9 })
+  expect(createModel).toHaveBeenCalledWith({ name: '门口守卫', assetId: model.assetId, position, expectedRevision: 7 })
+  expect(createPrimitive).toHaveBeenCalledWith({ name: '接待柜台', kind: primitive.kind, position, expectedRevision: 8 })
 })
 
 test('deleting a model does not require it to mount', async () => {

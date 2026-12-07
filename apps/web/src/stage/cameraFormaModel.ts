@@ -44,7 +44,7 @@ export async function createCameraFormaModel(
 
   assertCameraAgentActive(signal)
   const placement = await editCameraStage(api, {
-    type: 'editStage', sceneId, expectedRevision, operation: { type: 'placeModel', assetId, position },
+    type: 'editStage', sceneId, expectedRevision, operation: { type: 'placeModel', assetId, position, name },
   }, signal, () => {})
   if (placement.type !== 'editStage' || placement.operation.type !== 'placeModel') {
     throw new CameraAgentError('COMMAND_FAILED')
