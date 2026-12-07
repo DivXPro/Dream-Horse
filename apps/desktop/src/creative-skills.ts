@@ -31,6 +31,15 @@ async function packageDigest(directory: string): Promise<string | undefined> {
   return hash.digest('hex')
 }
 
+export async function hasEditedCreativeSkill(editableDir: string, name: string): Promise<boolean> {
+  const directory = join(editableDir, name)
+  if (!(await statIfPresent(directory))?.isDirectory()
+    || !(await statIfPresent(join(directory, 'SKILL.md')))?.isFile()) return false
+  const marker = join(directory, SNAPSHOT_FILE)
+  if (!(await statIfPresent(marker))?.isFile()) return true
+  return await packageDigest(directory) !== (await readFile(marker, 'utf8')).trim()
+}
+
 async function syncCreativeSkill(templatesDir: string, editableDir: string, name: string) {
   const source = join(templatesDir, name)
   const destination = join(editableDir, name)

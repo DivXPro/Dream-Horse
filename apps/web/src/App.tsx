@@ -85,7 +85,7 @@ export function App() {
       if (nextDramaId && nextDramaId === loadedDrama.current) return
       const stageMatch = /^#\/stage\/([^/]+)$/.exec(path)
       const isDramaFreeRoute =
-        ['', '#', '#/', '#/dramas', '#/media', '#/stage', '#/settings'].includes(path) ||
+        ['', '#', '#/', '#/dramas', '#/media', '#/stage', '#/settings', '#/plugins', '#/skills'].includes(path) ||
         parseHash(path).name === 'interactionWorkshop' ||
         stageMatch !== null
       if (!nextDramaId && !isDramaFreeRoute) {

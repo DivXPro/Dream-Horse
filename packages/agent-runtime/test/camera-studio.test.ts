@@ -34,10 +34,18 @@ test('Camera Studio tools are assembled only when a desktop capability is suppli
     'add_camera_studio_camera',
     'update_camera_studio_camera',
     'activate_camera_studio_camera',
-    'create_camera_studio_forma_model',
     'export_camera_studio_still',
     'export_camera_studio_video',
   ])
+})
+
+test('exposes the Forma tool only for an installed plugin and a desktop stage', () => {
+  const cameraStudio = async () => { throw new Error('Unexpected Camera Studio call') }
+  const plugins = { skills: [], tools: new Set(['create_camera_studio_forma_model']) }
+  expect(buildAgentTools({ ...execution, plugins, cameraStudio })).toHaveProperty('create_camera_studio_forma_model')
+  expect(buildAgentTools({ ...execution, plugins, cameraStudio, cameraStudioEditorOnly: true }))
+    .not.toHaveProperty('create_camera_studio_forma_model')
+  expect(buildAgentTools({ ...execution, plugins })).not.toHaveProperty('create_camera_studio_forma_model')
 })
 
 test('Camera Studio chat replies stay in plain language unless details are requested', () => {

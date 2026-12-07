@@ -5,6 +5,7 @@ import { agentAttachmentLimitsFromEnv } from '@dreamloom/agent-runtime/agent/att
 import { ocrConfigFromEnv } from '@dreamloom/agent-runtime/agent/attachments/ocr/config'
 import { OcrManager } from '@dreamloom/agent-runtime/agent/attachments/ocr/manager'
 import { createCameraWorkerClient } from './agent-camera-process.js'
+import { readDesktopAgentPlugins } from './agent-plugin-capabilities.js'
 import type { AgentProcessSetup } from './agent-process.js'
 
 const parentPort = process.parentPort
@@ -16,6 +17,8 @@ async function startAgent(setup: AgentProcessSetup, port: typeof parentPort) {
   const systemOrigin = new URL(setup.systemOrigin)
   const camera = createCameraWorkerClient((message) => port.postMessage(message))
   port.on('message', ({ data }) => { void camera.receive(data) })
+  const { agentPluginsDir } = setup
+  const editableDir = setup.creativeSkills?.editableDir ? new URL(setup.creativeSkills.editableDir) : undefined
   const app = buildAgentService({
     systemOrigin: () => systemOrigin,
     delegationPublicKey: createPublicKey(setup.delegationPublicKey),
@@ -23,10 +26,11 @@ async function startAgent(setup: AgentProcessSetup, port: typeof parentPort) {
     providers: 'system',
     stepBudgets: agentStepBudgetsFromEnv(env),
     skillsDir: new URL(setup.skillsDir),
+    ...(agentPluginsDir ? { loadPlugins: () => readDesktopAgentPlugins(agentPluginsDir, editableDir) } : {}),
     ...(setup.creativeSkills ? {
       creativeSkills: {
         bundledDir: new URL(setup.creativeSkills.bundledDir),
-        ...(setup.creativeSkills.editableDir ? { editableDir: new URL(setup.creativeSkills.editableDir) } : {}),
+        ...(editableDir ? { editableDir } : {}),
       },
     } : {}),
     attachmentLimits: agentAttachmentLimitsFromEnv(env),

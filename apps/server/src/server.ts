@@ -51,7 +51,7 @@ import { dirname, join } from 'node:path'
 import { createHash, timingSafeEqual } from 'node:crypto'
 import { AsyncLocalStorage } from 'node:async_hooks'
 import { defaultAgentSkillsDir } from '@dreamloom/agent-runtime/agent/skills'
-import type { AgentCreativeSkillPaths } from '@dreamloom/agent-runtime/agent/skills'
+import type { AgentCreativeSkillPaths, AgentPluginCapabilities } from '@dreamloom/agent-runtime/agent/skills'
 import type { PrincipalProvider } from './identity.js'
 import type { InjectedAgentRequest } from './agent/tools/api.js'
 import { registerTenancyHook } from './tenancy.js'
@@ -118,6 +118,7 @@ export type BuildServerOptions = {
    */
   agentSkillsDir?: URL
   creativeSkills?: AgentCreativeSkillPaths
+  loadAgentPlugins?: () => Promise<AgentPluginCapabilities>
   /**
    * 桌面宿主注入的窗口 API 令牌，使用 `x-dreamloom-local-token` 请求头。
    * Agent 回调使用独立的 app-api 签名凭证。未配置时不启用本地守卫。
@@ -308,6 +309,7 @@ export async function buildServer(opts: BuildServerOptions): Promise<FastifyInst
       cameraStudio,
       browserCamera,
       opts.agentStepBudgets,
+      opts.loadAgentPlugins,
     )
     done()
   })

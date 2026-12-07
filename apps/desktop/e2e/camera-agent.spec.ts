@@ -5,6 +5,7 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { gzipSync } from 'node:zlib'
 import {
   bytesToBase64, createDramaSession, createHttpDramaStore, parseCameraAgentResult, restoreDrama, seedFeatureFilm,
   snapshotRowFromSession, type CameraAgentResult,
@@ -681,20 +682,57 @@ test('Agent names library models and primitives at placement in the scene object
   }
 })
 
-test('Agent downloads Forma on demand and places its in-memory model in Camera Studio', async () => {
+test('Sidebar Plugins installs Forma before the Agent places its in-memory model in Camera Studio', async () => {
   const workDir = await mkdtemp(join(tmpdir(), 'dreamloom-forma-e2e-'))
   const built = 'The custom counter is on the stage.'
   const name = '入口接待柜台'
   const at = { x: 2, y: 0, z: -1 }
   const moved = { ...at, z: -2 }
   const script = 'body = box(1.8,0.7,0.9) | align(z,min,0)\ntop = box(2,0.8,0.08) | align(z,min,0) | move(0,0,0.9)'
+  const catalogUrl = 'https://test.dreamhorse.invalid/skills-index.json'
+  const archiveUrl = 'https://test.dreamhorse.invalid/forma-1.3.0.json.gz'
+  const runtime = {
+    id: 'forma-3d', version: '0.4.5', source: 'npm',
+    url: 'https://registry.npmjs.org/forma-3d/-/forma-3d-0.4.5.tgz',
+    sha512: 'K4qMpTNS9VO/uPjDF1jLlk/D22ru4sFW1v0Jpt5Zx3dLZ8TxLXSEtuqwOz7OWpZ67fKGBkjBdXXNDKC2BlyjIw==',
+    maxBytes: 8 * 1024 * 1024, entry: 'package/lib/edge.mjs', wasm: 'package/wasm/forma.wasm',
+  }
+  const modelingGuide = 'Create one Forma-Pipe script for all the parts.'
+  const plugin = {
+    id: 'forma', version: '1.3.0', kind: 'skills+runtime',
+    skills: [{ id: 'forma', group: 'system', version: '1.3.0' }],
+    tools: ['create_camera_studio_forma_model'], runtime,
+  }
+  const archive = gzipSync(JSON.stringify({
+    schemaVersion: 1,
+    files: {
+      'plugin.json': Buffer.from(JSON.stringify(plugin)).toString('base64'),
+      'skills/forma/SKILL.md': Buffer.from(
+        `---\nname: forma\ndescription: Model in Forma\nmetadata:\n  version: "1.3.0"\n---\n\n${modelingGuide}\n`,
+      ).toString('base64'),
+    },
+  }))
+  const catalog = {
+    schemaVersion: 2, releaseTag: 'skills-v0.1.0',
+    plugins: [{
+      ...plugin, description: 'Forma modeling for Camera Studio', archive: 'forma-1.3.0.json.gz',
+      downloadUrl: archiveUrl, size: archive.length, sha256: createHash('sha256').update(archive).digest('hex'),
+    }],
+  }
   let app: ElectronApplication | undefined
   let assetId = ''
   let objectId = ''
   let reusedObjectId = ''
   let input: { sceneId: string; expectedRevision: number; name: string; position: typeof at }
-  const model = await startModelServer((last) => {
-    if (!last) return toolCall('inspect', 'inspect_camera_studio', {})
+  const model = await startModelServer((last, messages) => {
+    if (!last) {
+      expect(messages.some(({ role, content }) => role === 'system' && content.includes('[system] forma (version 1.3.0)'))).toBe(true)
+      return toolCall('skill', 'load_agent_skill', { skillId: 'forma' })
+    }
+    if (last.tool_call_id === 'skill') {
+      expect(JSON.parse(last.content)).toMatchObject({ skillId: 'forma', content: modelingGuide })
+      return toolCall('inspect', 'inspect_camera_studio', {})
+    }
     const result = parseCameraAgentResult(JSON.parse(last.content))
     if (result.type === 'inspect' && last.tool_call_id === 'inspect') {
       input = { sceneId: result.sceneId, expectedRevision: result.revision, name, position: at }
@@ -736,24 +774,24 @@ test('Agent downloads Forma on demand and places its in-memory model in Camera S
   })
 
   try {
-    app = await launchCameraApp(workDir, model.baseUrl)
-    const archivePath = join(workDir, 'profile', 'forma', 'forma-3d-0.4.5.tgz')
-    const downloadUrl = 'https://registry.npmjs.org/forma-3d/-/forma-3d-0.4.5.tgz'
+    app = await launchCameraApp(workDir, model.baseUrl, { DREAMLOOM_AGENT_PLUGIN_CATALOG_URL: catalogUrl })
+    const archivePath = join(workDir, 'agent-plugins', 'packages', 'forma', '1.3.0', 'runtime', 'forma-3d-0.4.5.tgz')
     await expect(readFile(archivePath)).rejects.toMatchObject({ code: 'ENOENT' })
-    await app.evaluate(({ dialog }) => {
+    await app.evaluate(({ dialog }, sources) => {
       dialog.showSaveDialog = async () => { throw new Error('Forma must not open a save dialog') }
-    })
-    await app.evaluate((_electron, url) => {
       const fetch = globalThis.fetch
       let downloaded = false
-      globalThis.fetch = (input, options) => {
-        if (String(input) === url) {
+      globalThis.fetch = async (input, options) => {
+        const url = String(input)
+        if (url === sources.catalogUrl) return Response.json(sources.catalog)
+        if (url === sources.archiveUrl) return new Response(Uint8Array.from(Buffer.from(sources.archive, 'base64')))
+        if (url === sources.runtimeUrl) {
           if (downloaded) throw new Error('Forma must reuse the verified archive')
           downloaded = true
         }
         return fetch(input, options)
       }
-    }, downloadUrl)
+    }, { catalog, catalogUrl, archive: archive.toString('base64'), archiveUrl, runtimeUrl: runtime.url })
     const page = await app.firstWindow()
     await page.waitForURL(/^http:\/\/127\.0\.0\.1:\d+\//)
     const { dramaId, sceneId } = await page.evaluate(async () => {
@@ -770,6 +808,13 @@ test('Agent downloads Forma on demand and places its in-memory model in Camera S
       return { dramaId: drama.id as string, sceneId: scene.id as string }
     })
     await page.reload()
+    const sidebar = page.locator('[data-app-sidebar]')
+    await sidebar.getByRole('button', { name: 'Plugins', exact: true }).click()
+    const plugins = page.getByRole('main', { name: 'Plugins', exact: true })
+    await plugins.getByRole('button', { name: 'Install Forma', exact: true }).click()
+    await expect(plugins.getByText('Installed 1.3.0', { exact: true })).toBeVisible({ timeout: 45_000 })
+    expect(createHash('sha512').update(await readFile(archivePath)).digest('base64')).toBe(runtime.sha512)
+
     await page.evaluate((id) => { location.hash = `#/stage/${id}` }, sceneId)
     const stage = page.getByTestId('stage-editor')
     await expect(stage.getByRole('button', { name: 'Add camera', exact: true })).toBeEnabled({ timeout: 25_000 })
@@ -780,9 +825,6 @@ test('Agent downloads Forma on demand and places its in-memory model in Camera S
     await expect(panel.getByText(built)).toBeVisible({ timeout: 45_000 })
     expect(model.tools.has('create_camera_studio_forma_model')).toBe(true)
     expect(model.failures).toEqual([])
-    expect(createHash('sha512').update(await readFile(archivePath)).digest('base64')).toBe(
-      'K4qMpTNS9VO/uPjDF1jLlk/D22ru4sFW1v0Jpt5Zx3dLZ8TxLXSEtuqwOz7OWpZ67fKGBkjBdXXNDKC2BlyjIw==',
-    )
 
     const persisted = await page.evaluate(async ({ dramaId, assetId, sceneId, objectId }) => {
       const base = `/api/dramas/${dramaId}`

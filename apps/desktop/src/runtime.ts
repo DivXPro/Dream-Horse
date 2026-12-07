@@ -7,6 +7,7 @@ import type { CameraAgentCapability } from '@dreamloom/script-core'
 import { createServerRuntime } from '@dreamloom/server/runtime'
 import fastifyStatic from '@fastify/static'
 import { createDesktopAgentProcess, type ForkDesktopAgent } from './agent-process.js'
+import { readDesktopAgentPlugins } from './agent-plugin-capabilities.js'
 import { syncCreativeSkills } from './creative-skills.js'
 import type { AgentCreativeSkillPaths } from '@dreamloom/agent-runtime/agent/skills'
 
@@ -97,6 +98,8 @@ export type StartDesktopRuntimeOptions = {
   /** 资源目录，包含 drizzle/ 子目录。 */
   resourcesDir: string
   agentSkillsDir?: string
+  agentPluginsDir?: string
+  agentPluginCatalogUrl?: string
   creativeSkillTemplatesDir?: string
   editableCreativeSkillsDir?: string
   forkAgent?: ForkDesktopAgent
@@ -113,6 +116,9 @@ export type DesktopRuntime = {
   origin: string
   /** base64url,32 随机字节;Electron 窗口加载 origin 时注入请求头。 */
   token: string
+  /** Local Agent plugin install root, when the desktop host manages plugins. */
+  agentPluginsDir?: string
+  agentPluginCatalogUrl?: string
   /** 幂等:重复调用安全。 */
   close(): Promise<void>
 }
@@ -130,7 +136,7 @@ export async function startDesktopRuntime(
   }
 
   const token = randomBytes(32).toString('base64url')
-  const env = {
+  const env: Record<string, string | undefined> = {
     ...process.env,
     ...desktopOcrEnv(packageDir, process.platform),
     MAGPIE_ENABLED: '1',
@@ -153,7 +159,8 @@ export async function startDesktopRuntime(
       }
     }
   }
-  const { forkAgent } = opts
+  const { forkAgent, agentPluginsDir } = opts
+  const agentPluginCatalogUrl = opts.agentPluginCatalogUrl ?? env['DREAMLOOM_AGENT_PLUGIN_CATALOG_URL']
   const agent = forkAgent ? createDesktopAgentProcess(() => {
     const childEnv = Object.fromEntries(
       Object.entries(env).filter((entry): entry is [string, string] => {
@@ -172,6 +179,9 @@ export async function startDesktopRuntime(
     migrationsFolder: join(opts.resourcesDir, 'drizzle'),
     agentSkillsDir,
     ...(creativeSkills ? { creativeSkills } : {}),
+    ...(agentPluginsDir ? {
+      loadAgentPlugins: () => readDesktopAgentPlugins(agentPluginsDir, creativeSkills?.editableDir),
+    } : {}),
     localApiToken: token,
     ...(agent ? { remoteAgent: agent.remoteAgent } : {}),
     ...(opts.pickDataDirectory ? { pickDataDirectory: opts.pickDataDirectory } : {}),
@@ -203,6 +213,7 @@ export async function startDesktopRuntime(
     systemOrigin: origin,
     dataDir: runtime.dataDir,
     skillsDir: agentSkillsDir.href,
+    ...(agentPluginsDir ? { agentPluginsDir } : {}),
     ...(creativeSkills ? {
       creativeSkills: {
         bundledDir: creativeSkills.bundledDir.href,
@@ -215,6 +226,8 @@ export async function startDesktopRuntime(
   return {
     origin,
     token,
+    ...(agentPluginsDir ? { agentPluginsDir } : {}),
+    ...(agentPluginCatalogUrl ? { agentPluginCatalogUrl } : {}),
     close() {
       return closing ??= (async () => {
         try {

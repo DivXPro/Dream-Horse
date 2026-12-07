@@ -314,21 +314,11 @@ describe('load_agent_skill', () => {
     }
   })
 
-  test('routes Camera Studio modeling to the bundled Forma skill and syntax reference', async () => {
+  test('guides desktop users to install Forma when its modeling tool is unavailable', async () => {
     const realDir = defaultAgentSkillsDir()
-    const skillId = 'forma'
-    expect(discoverAgentSkills(realDir).map(({ id }) => id)).toContain(skillId)
-
     const studio = await callSkillTool(realDir, { skillId: 'camera-studio-production' })
-    expect(studio.content).toContain('load_agent_skill({ skillId: "forma" })')
-
-    const path = 'references/forma-pipe.md'
-    const main = await callSkillTool(realDir, { skillId })
-    expect(main).toMatchObject({ skillId, path: 'SKILL.md', references: [path] })
-    expect(main.content).toContain('create_camera_studio_forma_model')
-
-    const reference = await callSkillTool(realDir, { skillId, path })
-    expect(reference).toMatchObject({ skillId, path, content: expect.stringContaining('# Forma-Pipe') })
+    expect(studio.content).toContain('从左侧菜单进入「插件」安装 Forma')
+    expect((await callSkillTool(realDir, { skillId: 'forma' })).error?.code).toBe('SKILL_NOT_FOUND')
   })
 
   test('discovers and loads the video-generation, kling-video and seedance-video skill packages', async () => {

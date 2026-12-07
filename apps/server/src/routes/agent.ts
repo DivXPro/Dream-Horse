@@ -7,7 +7,7 @@ import { eq } from 'drizzle-orm'
 import type { FastifyInstance, FastifyReply } from 'fastify'
 import { CameraAgentError, type CameraAgentCapability, type CameraAgentExecutor, type CameraAgentScope } from '@dreamloom/script-core/camera-agent'
 import { AgentRequestError, agentModelUnavailable, createAgentRuntime, selectAgentModel } from '@dreamloom/agent-runtime'
-import type { AgentModelSelection } from '@dreamloom/agent-runtime'
+import type { AgentModelSelection, AgentRuntimeOptions } from '@dreamloom/agent-runtime'
 import { parseAgentChatBody, parseAgentModelSelection } from '@dreamloom/agent-runtime/chat-body'
 import type { AgentStepBudgets } from '@dreamloom/agent-runtime'
 import { agentProviderCatalog } from '@dreamloom/agent-runtime/http'
@@ -50,6 +50,7 @@ export function agentRoutes(
   cameraStudio?: CameraAgentCapability,
   browserCamera?: ReturnType<typeof createBrowserCamera>,
   stepBudgets?: AgentStepBudgets,
+  loadPlugins?: AgentRuntimeOptions['loadPlugins'],
 ) {
   const sessions = new AgentSessionsStore(app.db)
   const agentChatProviders = () => app.providerSettings.agentChatProviders(app.agentLlm)
@@ -57,6 +58,7 @@ export function agentRoutes(
     providers: agentChatProviders,
     skillsDir: app.agentSkillsDir,
     ...(app.creativeSkills ? { creativeSkills: app.creativeSkills } : {}),
+    ...(loadPlugins ? { loadPlugins } : {}),
     ...(stepBudgets ? { stepBudgets } : {}),
     attachmentLimits: app.agentAttachments.limits,
     ocr: app.ocr,

@@ -133,7 +133,7 @@ export function cameraStudioDirective(locale: AgentLocale, previewAvailable: boo
 
 export function cameraStudioTools(
   execute: CameraAgentExecutor, locale: AgentLocale,
-  options: { production?: { agentApi: AgentApi; executeScript: ScriptToolExecutor }; editorOnly?: boolean } = {},
+  options: { production?: { agentApi: AgentApi; executeScript: ScriptToolExecutor }; editorOnly?: boolean; forma?: boolean } = {},
 ): Record<string, Tool> {
   const production = options.editorOnly ? undefined : options.production
   const toolError = (error: unknown) => cameraStudioErrorResult(error, locale)
@@ -218,7 +218,7 @@ export function cameraStudioTools(
     update_camera_studio_camera: cameraTool('updateCamera', cameraAgentInputs.updateCamera),
     activate_camera_studio_camera: cameraTool('activateCamera', cameraAgentInputs.activateCamera),
     ...(!options.editorOnly && {
-      create_camera_studio_forma_model: cameraTool('createFormaModel', cameraAgentInputs.createFormaModel),
+      ...(options.forma && { create_camera_studio_forma_model: cameraTool('createFormaModel', cameraAgentInputs.createFormaModel) }),
       export_camera_studio_still: cameraTool('exportStill', cameraAgentInputs.exportStill),
       export_camera_studio_video: cameraTool('exportVideo', cameraAgentInputs.exportVideo),
     }),

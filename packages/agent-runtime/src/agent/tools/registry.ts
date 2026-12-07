@@ -14,7 +14,7 @@ import { relationTools } from './relations.js'
 import { scriptTools } from './script.js'
 import type { ScriptToolExecutor } from './script.js'
 import { skillTools } from './skills.js'
-import type { AgentCreativeSkillPaths } from '../skills.js'
+import type { AgentCreativeSkillPaths, AgentPluginCapabilities } from '../skills.js'
 import { withToolMetadata } from './metadata.js'
 
 export type AssetCatalog = (options: { id?: string | undefined; type?: string | undefined; limit?: number | undefined }) => Promise<{
@@ -42,6 +42,7 @@ export type AgentToolContext = {
   attachmentContext?: AttachmentToolContext
   agentSkillsDir?: URL
   creativeSkills?: AgentCreativeSkillPaths
+  plugins?: AgentPluginCapabilities
   readAssetImages?: boolean
 }
 
@@ -52,7 +53,7 @@ export function buildAgentTools(ctx: AgentToolContext): Record<string, Tool> {
     ...assetTools(ctx),
     ...preferenceTools(ctx),
     ...relationTools(ctx),
-    ...skillTools(ctx.agentSkillsDir, ctx.locale, ctx.creativeSkills),
+    ...skillTools(ctx.agentSkillsDir, ctx.locale, ctx.creativeSkills, ctx.plugins?.skills),
     ...(ctx.executeScript ? scriptTools(ctx.executeScript, ctx.locale, ctx.autoStoryboard) : {}),
     ...(ctx.executeScript && ctx.interactive ? interactiveTools(ctx.executeScript, ctx.agentApi, ctx.locale) : {}),
     ...(ctx.attachmentContext
@@ -61,6 +62,7 @@ export function buildAgentTools(ctx: AgentToolContext): Record<string, Tool> {
     ...(ctx.cameraStudio ? cameraStudioTools(ctx.cameraStudio, ctx.locale, {
       ...(ctx.executeScript && { production: { agentApi: ctx.agentApi, executeScript: ctx.executeScript } }),
       ...(ctx.cameraStudioEditorOnly && { editorOnly: true }),
+      ...(ctx.plugins?.tools.has('create_camera_studio_forma_model') && { forma: true }),
     }) : {}),
   })
 }

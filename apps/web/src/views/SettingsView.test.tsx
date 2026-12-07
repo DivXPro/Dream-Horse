@@ -1,6 +1,7 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
+import type { AgentPlugins } from '../../../desktop/src/agent-plugins-protocol.js'
 import { SettingsView } from './SettingsView.js'
 import { MASKED_KEY } from '../settings/provider-draft.js'
 import type { ProviderModuleInput, ProviderModuleView, ProviderOverrideInput, ProviderSettingsInput, ProviderSettingsResponse, ProviderSettingsView } from '../settings/api.js'
@@ -257,6 +258,21 @@ afterEach(() => {
 })
 
 describe('SettingsView', () => {
+  test('keeps extension management out of settings on desktop', async () => {
+    mockFetch(fixture())
+    const bridge: AgentPlugins = {
+      list: async () => ({ plugins: [] }),
+      install: async () => {},
+      remove: async () => false,
+    }
+    vi.stubGlobal('dreamloomPlugins', bridge)
+
+    await act(async () => { render(<SettingsView />) })
+    const navigation = within(screen.getByRole('navigation', { name: '设置' }))
+    expect(navigation.queryByRole('button', { name: '插件' })).not.toBeInTheDocument()
+    expect(navigation.queryByRole('button', { name: '技能' })).not.toBeInTheDocument()
+  })
+
   test('manages image and video models in one supplier group and saves image defaults', async () => {
     const user = userEvent.setup()
     const initial = fixture()

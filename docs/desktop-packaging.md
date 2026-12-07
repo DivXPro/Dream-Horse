@@ -68,7 +68,9 @@ base64 -i DeveloperID.p12 | pbcopy
 
 ## Forma 建模组件
 
-首次通过桌面摄影棚创建 Forma 模型时，DreamHorse 从官方 npm Registry 下载原始 `forma-3d@0.4.5` 发布包，校验 SHA-512 后把发布包缓存到应用用户目录的 `forma/`。后续建模可以离线使用该缓存。建模在独立进程中执行，GLB 通过内存传给摄影棚入库。打包检查会拦截误带的 Forma 发布包、WASM 或旧版 Web Worker 文件。
+在桌面端左侧菜单的「插件」安装 Forma 时，DreamHorse 先校验插件包的大小和 SHA-256，再从官方 npm Registry 下载 `forma-3d@0.4.5` 并校验 SHA-512。两项校验通过后，桌面端切换到应用数据目录 `agent-plugins/packages/forma/` 下的新版本。后续 Agent 请求可读取 Forma Skill，并在 3D 摄影棚离线建模。建模在独立进程中执行，GLB 通过内存传给摄影棚入库。打包检查会拦截误带的 Forma 发布包、WASM 或旧版 Web Worker 文件。剧本、分镜等纯创作 Skill 可在左侧菜单的「技能」管理。
+
+插件目录默认读取 DreamHorse Skills 的 GitHub Release。开发或验收时可用 `DREAMLOOM_AGENT_PLUGIN_CATALOG_URL` 指定 HTTPS 目录地址。纯创作 Skill 安装后会在后续 Agent 请求中采用插件版本，已编辑的 `~/.horse/skills` 副本继续优先。移除插件后，创作 Skill 使用随应用提供的版本，Forma Skill 和建模工具从 Agent 目录中撤下。
 
 Forma 使用 GPL-3.0-or-later。许可证与对应版本的构建源码可在 [Forma v0.4.5 源码仓库](https://github.com/wrong-nebula/forma/tree/v0.4.5) 获取。
 

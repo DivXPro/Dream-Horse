@@ -1,6 +1,5 @@
-import { once } from 'node:events'
-import { Parser } from 'tar'
 import type { FormaModelOutput } from './camera-protocol.js'
+import { readFormaRuntimeArchive } from './forma-runtime-archive.js'
 
 type FormaEngine = {
   createSession(): {
@@ -12,27 +11,8 @@ type FormaEngine = {
   }
 }
 
-const wrapperPath = 'package/lib/edge.mjs'
-const wasmPath = 'package/wasm/forma.wasm'
-
 async function generateModel(script: string, archive: Uint8Array): Promise<FormaModelOutput> {
-  const parts = new Map<string, Buffer>()
-  const parser = new Parser({
-    strict: true,
-    filter: (path, entry) => 'type' in entry && entry.type === 'File' && (path === wrapperPath || path === wasmPath),
-    onReadEntry(entry) {
-      const chunks: Buffer[] = []
-      entry.on('data', (chunk: Buffer) => chunks.push(chunk))
-      entry.on('end', () => parts.set(entry.path, Buffer.concat(chunks)))
-    },
-  })
-  const complete = once(parser, 'end')
-  parser.end(Buffer.from(archive))
-  await complete
-  const wrapper = parts.get(wrapperPath)
-  const wasm = parts.get(wasmPath)
-  if (!wrapper || !wasm) throw new Error('The npm package is missing its Forma runtime.')
-
+  const { wrapper, wasm } = await readFormaRuntimeArchive(archive)
   const { loadForma } = await import(`data:text/javascript;base64,${wrapper.toString('base64')}`) as {
     loadForma(wasm: Uint8Array): Promise<FormaEngine>
   }

@@ -18,7 +18,7 @@ import { buildAgentSystemPrompt, buildContentLanguageDirective, contextSectionHe
 import { offeredProductionShotImageRevisions } from './agent/production-shot-image.js'
 import { injectAgentReferences, isAutoStoryboardRequest } from './agent/references.js'
 import { loadAgentSkillDocument } from './agent/skills.js'
-import type { AgentCreativeSkillPaths } from './agent/skills.js'
+import type { AgentCreativeSkillPaths, AgentPluginCapabilities } from './agent/skills.js'
 import { ScriptCommandError } from './agent/script-commands.js'
 import { createScriptRunner } from './agent/script-runner.js'
 import { attachScriptTaskToTranscript, createScriptTaskTurn } from './agent/script-task.js'
@@ -53,6 +53,7 @@ export type AgentRuntimeOptions = {
   providers: () => AgentLlmEnvConfig | Promise<AgentLlmEnvConfig>
   skillsDir?: URL
   creativeSkills?: AgentCreativeSkillPaths
+  loadPlugins?: () => Promise<AgentPluginCapabilities>
   /** Per-task model-step budgets; omitted tasks use {@link DEFAULT_AGENT_STEP_BUDGETS}. */
   stepBudgets?: Partial<AgentStepBudgets>
   attachmentLimits?: Partial<Pick<AgentAttachmentLimits, 'maxBytes' | 'maxPerMessage' | 'textInlineMaxBytes'>>
@@ -219,6 +220,7 @@ export function createAgentRuntime(options: AgentRuntimeOptions) {
       cameraStudioEditorOnly?: boolean
       readAssetImages?: boolean
       offeredImageRevisions?: ReadonlySet<string>
+      plugins?: AgentPluginCapabilities
     },
     agentMessageId: string,
     instruction?: string,
@@ -226,6 +228,7 @@ export function createAgentRuntime(options: AgentRuntimeOptions) {
     onPdfProgress?: (progress: PdfProgress) => void,
   ) {
     const { scope, agentApi, listAssets, locale, contentLanguage } = input
+    const plugins = input.plugins ?? await options.loadPlugins?.()
     const medium = await agentApi.getDramaMedium()
     const execute = bindScriptTools({
       dramaId: scope.dramaId,
@@ -246,6 +249,7 @@ export function createAgentRuntime(options: AgentRuntimeOptions) {
       ...(contentLanguage ? { contentLanguage } : {}),
       ...(skillsDir ? { agentSkillsDir: skillsDir } : {}),
       ...(creativeSkills ? { creativeSkills } : {}),
+      ...(plugins ? { plugins } : {}),
       ...(ocr ? {
         attachmentContext: {
           sessionId: scope.sessionId, ocr, ...(onPdfProgress ? { onPdfProgress } : {}),
@@ -398,9 +402,11 @@ export function createAgentRuntime(options: AgentRuntimeOptions) {
       const stepLimit = options.stepBudgets?.[taskKind] ?? DEFAULT_AGENT_STEP_BUDGETS[taskKind]
       const resumedSteps = resumedResponse?.parts.filter(({ type }) => type === 'step-start').length ?? 0
       let budgetHit: AgentBudget | undefined
+      const plugins = await options.loadPlugins?.()
       const registeredTools = {
         ...await createTools({
           ...input,
+          ...(plugins ? { plugins } : {}),
           offeredImageRevisions: offeredProductionShotImageRevisions(previousResponse),
           importAttachmentReads: scriptTask.importAttachmentReads,
           ...(autoStoryboard && { storyboardReview: { provider, modelId, signal } }),
@@ -428,12 +434,12 @@ export function createAgentRuntime(options: AgentRuntimeOptions) {
       const waitForWrites = () => Promise.all(Array.from(activeWrites.values(), ({ saved }) => saved))
       // Keep the operation guide in the system prompt. User-editable craft guidance is read via the skill tool.
       const storyboardDocuments: [string, string][] = [['storyboarding', 'SKILL.md']]
-      if (!creativeSkills?.editableDir) {
+      if (!creativeSkills?.editableDir && !plugins?.skills.some(({ id }) => id === 'storyboard-craft')) {
         storyboardDocuments.push(['storyboard-craft', 'SKILL.md'], ['storyboard-craft', 'references/lighting.md'])
       }
       const storyboardGuides = autoStoryboard
         ? storyboardDocuments.map(([skillId, path]) => {
-            const doc = loadAgentSkillDocument(skillId, path, skillsDir, locale, creativeSkills)
+            const doc = loadAgentSkillDocument(skillId, path, skillsDir, locale, creativeSkills, plugins?.skills)
             return `## ${doc.skillId}/${doc.path} (v${doc.version})\n\n${doc.content}`
           })
         : []
@@ -442,7 +448,7 @@ export function createAgentRuntime(options: AgentRuntimeOptions) {
         model,
         ...(provider.providerOptions ? { providerOptions: provider.providerOptions } : {}),
         system: [
-          buildAgentSystemPrompt(skillsDir, locale, profile.name, creativeSkills),
+          buildAgentSystemPrompt(skillsDir, locale, profile.name, creativeSkills, plugins?.skills),
           ...storyboardGuides,
           ...(context ? [`## ${contextSectionHeader(locale)}\n\n${context}`] : []),
           ...(contentLanguage ? [buildContentLanguageDirective(locale, contentLanguage)] : []),

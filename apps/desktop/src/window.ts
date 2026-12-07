@@ -2,6 +2,7 @@ import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { app, BrowserWindow, Menu, nativeTheme, screen, shell, type IpcMainInvokeEvent, type Rectangle } from 'electron'
 import { attachCameraIpc } from './camera-ipc.js'
+import { attachAgentPluginIpc } from './agent-plugins-ipc.js'
 import type { DesktopRuntime } from './runtime.js'
 import { attachDesktopUpdates } from './updater.js'
 import { windowChromeChannels } from './window-chrome-protocol.js'
@@ -314,6 +315,13 @@ export async function createMainWindow(runtime: DesktopRuntime, win = newMainWin
 
   attachCameraIpc(win, runtime, createBackgroundCameraWindow)
   attachDesktopUpdates(win, runtime.origin)
+  if (runtime.agentPluginsDir) {
+    attachAgentPluginIpc(win, {
+      origin: runtime.origin,
+      rootDir: runtime.agentPluginsDir,
+      ...(runtime.agentPluginCatalogUrl ? { catalogUrl: runtime.agentPluginCatalogUrl } : {}),
+    })
+  }
   if (process.platform === 'darwin') attachMacWindowControls(win, runtime.origin)
   if (process.platform === 'win32') attachWindowsChrome(win, runtime.origin)
   await win.loadURL(runtime.origin)

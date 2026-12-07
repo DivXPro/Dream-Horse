@@ -9,6 +9,7 @@ import {
   type WindowControlState,
 } from './window-controls-protocol.js'
 import { updateChannels, type DesktopUpdate, type DesktopUpdateState } from './update-protocol.js'
+import { agentPluginChannels, type AgentPlugins } from './agent-plugins-protocol.js'
 
 const api: CameraIpc = {
   loadScene: (address) => ipcRenderer.invoke(cameraChannels.loadScene, address),
@@ -90,6 +91,12 @@ if (process.isMainFrame) {
     },
   }
   contextBridge.exposeInMainWorld('dreamloomUpdate', updates)
+  const agentPlugins: AgentPlugins = {
+    list: () => ipcRenderer.invoke(agentPluginChannels.list),
+    install: (id, version) => ipcRenderer.invoke(agentPluginChannels.install, id, version),
+    remove: (id) => ipcRenderer.invoke(agentPluginChannels.remove, id),
+  }
+  contextBridge.exposeInMainWorld('dreamloomPlugins', agentPlugins)
   if (process.platform === 'darwin') {
     const windowControls: WindowControls = {
       close: () => ipcRenderer.invoke(windowControlsChannels.close),

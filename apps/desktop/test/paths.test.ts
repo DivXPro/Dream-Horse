@@ -48,6 +48,7 @@ describe('resolveDesktopPaths data-dir isolation', () => {
     const home = join('/home', 'test user')
     const paths = resolveDesktopPaths(fakeApp({ isPackaged: true, home }))
     expect(paths.agentSkillsDir).toBe(join(process.resourcesPath, 'agent', 'skills'))
+    expect(paths.agentPluginsDir).toBe(join('/home/user/.config/DreamLoom', 'agent-plugins'))
     expect(paths.creativeSkillTemplatesDir).toBe(join(process.resourcesPath, 'agent', 'creative-skill-templates'))
     expect(paths.editableCreativeSkillsDir).toBe(join(home, '.horse', 'skills'))
     expect(paths.resourcesDir).toBe(join(process.resourcesPath, 'server-resources'))

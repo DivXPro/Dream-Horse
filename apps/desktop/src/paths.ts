@@ -10,6 +10,8 @@ export type DesktopPaths = {
   resourcesDir: string
   /** Agent 的内置 Skill 目录。 */
   agentSkillsDir: string
+  /** 已安装 Agent 插件、Skill 和运行时的本地目录。 */
+  agentPluginsDir: string
   creativeSkillTemplatesDir?: string
   editableCreativeSkillsDir?: string
   /** web 构建产物目录:含 index.html。 */
@@ -53,6 +55,7 @@ export function resolveDesktopPaths(app: App): DesktopPaths {
       userDataDir: envUserDataDir ?? app.getPath('userData'),
       resourcesDir: join(repoRoot, 'apps', 'server'),
       agentSkillsDir: join(repoRoot, 'packages', 'agent-runtime', 'agent-skills'),
+      agentPluginsDir: join(envUserDataDir ?? app.getPath('userData'), 'agent-plugins'),
       webDistDir: join(repoRoot, 'apps', 'web', 'dist'),
     }
   }
@@ -60,6 +63,7 @@ export function resolveDesktopPaths(app: App): DesktopPaths {
     userDataDir: envUserDataDir ?? app.getPath('userData'),
     resourcesDir: join(process.resourcesPath, 'server-resources'),
     agentSkillsDir: join(process.resourcesPath, 'agent', 'skills'),
+    agentPluginsDir: join(envUserDataDir ?? app.getPath('userData'), 'agent-plugins'),
     creativeSkillTemplatesDir: join(process.resourcesPath, 'agent', 'creative-skill-templates'),
     editableCreativeSkillsDir: join(app.getPath('home'), '.horse', 'skills'),
     webDistDir: join(process.resourcesPath, 'web'),

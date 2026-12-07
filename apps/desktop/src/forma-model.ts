@@ -6,7 +6,7 @@ import { loadFormaPackage } from './forma-package.js'
 
 export async function generateFormaModel(script: string, signal: AbortSignal): Promise<FormaModelOutput> {
   try {
-    const archive = await loadFormaPackage(app.getPath('userData'))
+    const archive = await loadFormaPackage(process.env.DREAMLOOM_USER_DATA_DIR ?? app.getPath('userData'))
     if (signal.aborted) throw new CameraAgentError('ABORTED')
     const worker = utilityProcess.fork(join(app.getAppPath(), 'dist', 'forma-worker.cjs'), [], {
       serviceName: 'DreamHorse Forma',

@@ -1,5 +1,5 @@
 import { lazy, Suspense, useCallback, useContext, useEffect, useEffectEvent, useLayoutEffect, useSyncExternalStore, useState } from 'react'
-import { ArrowLeft, Cube as Box, Check, FilmScript, FilmStrip, Folders, Globe as Earth, FolderOpen, Images, MaskHappy, Package, Park, Plus, PuzzlePiece, Translate } from '@phosphor-icons/react'
+import { ArrowLeft, BookOpenText, Cube as Box, Check, FilmScript, FilmStrip, Folders, Globe as Earth, FolderOpen, Images, MaskHappy, Package, Park, Plugs, Plus, PuzzlePiece, Translate } from '@phosphor-icons/react'
 import { Button } from '@/components/ui/button'
 import {
   DropdownMenu,
@@ -24,6 +24,7 @@ import { SetsView } from '../views/SetsView.js'
 import { PropsView } from '../views/PropsView.js'
 import { WorldbuildingView } from '../views/WorldbuildingView.js'
 import { SettingsView } from '../views/SettingsView.js'
+import { ExtensionsView } from '../views/ExtensionsView.js'
 import { ProductionView } from '../views/ProductionView.js'
 import { PortalView } from '../views/PortalView.js'
 import { StageGlobalView } from '../views/StageGlobalView.js'
@@ -62,7 +63,11 @@ const modules = [
 ] as const
 
 const emptySubscribe = () => () => {}
-const portalNavButton = 'flex size-10 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-sidebar-accent hover:text-foreground aria-[current=page]:bg-sidebar-accent aria-[current=page]:text-foreground'
+const portalNavButton = 'flex size-10 shrink-0 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-sidebar-accent hover:text-foreground aria-[current=page]:bg-sidebar-accent aria-[current=page]:text-foreground'
+const extensionLinks = [
+  { name: 'plugins', icon: Plugs },
+  { name: 'skills', icon: BookOpenText },
+] as const
 
 function StageEditorSuspenseFallback({ onLoadingChange }: { onLoadingChange: (loading: boolean) => void }) {
   useLayoutEffect(() => onLoadingChange(true), [onLoadingChange])
@@ -151,6 +156,8 @@ export function AppShell({ onSelectDrama, stageLoadingTiming }: {
     route.name === 'media' ||
     route.name === 'interactionWorkshop' ||
     route.name === 'stageGlobal' ||
+    route.name === 'plugins' ||
+    route.name === 'skills' ||
     route.name === 'settings'
   // A native hashchange can reach the shell before App has booted the new drama.
   const workspacePending = !isPortal && (
@@ -273,7 +280,7 @@ export function AppShell({ onSelectDrama, stageLoadingTiming }: {
         <button
           type="button"
           onClick={() => navigate({ name: 'dramas' })}
-          className="mb-6 flex size-10 items-center justify-center rounded-lg text-left text-sm font-semibold text-muted-foreground"
+          className="mb-6 flex size-10 shrink-0 items-center justify-center rounded-lg text-left text-sm font-semibold text-muted-foreground"
           aria-label={`${t('common.productName')} · ${t('shell.nav.dramas')}`}
           title={t('common.productName')}
         >
@@ -285,7 +292,7 @@ export function AppShell({ onSelectDrama, stageLoadingTiming }: {
           />
         </button>
 
-        <nav aria-label={t('shell.nav.dramasSection')} className="flex w-full flex-col items-center gap-2">
+        <nav aria-label={t('shell.nav.dramasSection')} className="flex min-h-0 w-full flex-col items-center gap-2 overflow-y-auto py-1">
           <button
             type="button"
             aria-label={t('shell.nav.dramas')}
@@ -326,9 +333,22 @@ export function AppShell({ onSelectDrama, stageLoadingTiming }: {
           >
             <Box className="size-6" weight="light" />
           </button>
+          {window.dreamloomPlugins && extensionLinks.map(({ name, icon: Icon }) => (
+            <button
+              key={name}
+              type="button"
+              aria-label={t(`extensions.title.${name}`)}
+              aria-current={route.name === name ? 'page' : undefined}
+              onClick={() => navigate({ name })}
+              className={portalNavButton}
+              title={t(`extensions.title.${name}`)}
+            >
+              <Icon aria-hidden="true" className="size-6" weight="light" />
+            </button>
+          ))}
         </nav>
 
-        <div className="mt-auto flex w-full flex-col items-center gap-2">
+        <div className="mt-auto flex w-full shrink-0 flex-col items-center gap-2">
           <DesktopUpdateButton />
           <div className="flex w-full justify-center border-t border-sidebar-border pt-4">
             <AccountMenu onOpenSettings={() => navigate({ name: 'settings' })} />
@@ -346,6 +366,8 @@ export function AppShell({ onSelectDrama, stageLoadingTiming }: {
         {isPortal ? (
           route.name === 'settings' ? (
             <SettingsView onArtStylesChanged={() => void refreshDramas()} />
+          ) : route.name === 'plugins' || route.name === 'skills' ? (
+            <ExtensionsView section={route.name} />
           ) : route.name === 'stageGlobal' ? (
             <StageGlobalView dramas={dramas} />
           ) : route.name === 'interactionWorkshop' ? (

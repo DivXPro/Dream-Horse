@@ -7,6 +7,7 @@ export type AgentProcessSetup = {
   systemOrigin: string
   dataDir: string
   skillsDir: string
+  agentPluginsDir?: string
   creativeSkills?: { bundledDir: string; editableDir?: string }
   delegationPublicKey: string
 }

@@ -16,6 +16,8 @@ export type AppRoute =
   | { name: 'stageDrama'; dramaId?: string }
   | { name: 'stageEditor'; sceneId: string; dramaId?: string; productionOrigin?: StageProductionOrigin }
   | { name: 'settings' }
+  | { name: 'plugins' }
+  | { name: 'skills' }
   | { name: 'start'; dramaId?: string }
   | { name: 'outline'; dramaId?: string; episodeId?: string; flowId?: string }
   | { name: 'blueprint'; dramaId?: string }
@@ -98,6 +100,8 @@ export function parseHash(hash = resolveHash()): AppRoute {
   }
   if (path === '#/stage' || path === '#/3d') return { name: 'stageGlobal' }
   if (path === '#/settings') return { name: 'settings' }
+  if (path === '#/plugins') return { name: 'plugins' }
+  if (path === '#/skills') return { name: 'skills' }
   const stageDrama = /^#\/dramas\/([^/]+)\/stage$/.exec(path)
   if (stageDrama?.[1]) return { name: 'stageDrama', dramaId: decodeURIComponent(stageDrama[1]) }
   const stageEditor = /^#\/stage\/([^/]+)$/.exec(path)
@@ -196,6 +200,7 @@ export function buildHash(route: AppRoute): string {
   }
   if (route.name === 'stageGlobal') return '#/stage'
   if (route.name === 'settings') return '#/settings'
+  if (route.name === 'plugins' || route.name === 'skills') return `#/${route.name}`
   if (route.name === 'stageEditor') {
     const prefix = route.dramaId ? `#/dramas/${encodeURIComponent(route.dramaId)}` : '#'
     const origin = route.dramaId ? route.productionOrigin : undefined
