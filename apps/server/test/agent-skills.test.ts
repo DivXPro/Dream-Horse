@@ -365,7 +365,7 @@ describe('load_agent_skill', () => {
         .toEqual(folders.map(({ name }) => name).sort())
       for (const skill of catalog.filter((entry) => entry.group === group)) {
         const dir = new URL(`${skill.id}/`, root)
-        const documents = readdirSync(dir, { recursive: true }).filter((file) => file.endsWith('.md'))
+        const documents = readdirSync(dir, { encoding: 'utf8', recursive: true }).filter((file) => file.endsWith('.md'))
         expect(skill.version).toMatch(/^\d+\.\d+\.\d+$/)
         for (const file of documents) {
           const url = new URL(file.replaceAll('\\', '/'), dir)
