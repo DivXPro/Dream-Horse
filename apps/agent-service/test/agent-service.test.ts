@@ -12,6 +12,7 @@ import type { OAuthClientProvider } from '@modelcontextprotocol/sdk/client/auth.
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js'
 import type { OAuthClientInformationMixed, OAuthTokens } from '@modelcontextprotocol/sdk/shared/auth.js'
 import { createAgentLlmProvidersFromEnv } from '@dreamloom/agent-runtime'
+import { AgentModelInterruption } from '@dreamloom/agent-runtime/agent/llm/model-recovery'
 import { AGENT_API_DELEGATION_HEADER, AGENT_DELEGATION_HEADER, createAgentDelegationSigner } from '@dreamloom/agent-runtime/delegation'
 import { createMcpCredentialFetch, issueMcpCredentials } from '@dreamloom/agent-runtime/mcp-credentials'
 import type { McpCredentials } from '@dreamloom/agent-runtime/mcp-credentials'
@@ -210,47 +211,31 @@ test.each([
   expect((await retry()).statusCode).toBe(400)
 })
 
-test('keeps the remote chat stream open until ten model timeout retries are exhausted', async () => {
+test('gives the remote chat its full retry budget and streams a recovered reply', async () => {
   const session = await createSession()
-  let markStarted!: () => void
-  const started = new Promise<void>((resolve) => { markStarted = resolve })
-  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] })
-  const realTimeout = AbortSignal.timeout.bind(AbortSignal)
-  const timeout = vi.spyOn(AbortSignal, 'timeout').mockImplementation((delay) => {
-    if (delay < 30_000) return realTimeout(delay)
-    const controller = new AbortController()
-    setTimeout(() => controller.abort(new DOMException('Request timed out', 'TimeoutError')), delay)
-    return controller.signal
-  })
-  const stalledModel = vi.spyOn(model, 'doStream').mockImplementation(({ abortSignal }) => {
-    markStarted()
-    return new Promise((_, reject) => {
-      abortSignal!.addEventListener('abort', () => reject(abortSignal!.reason), { once: true })
-    })
-  })
+  const transportTimeout = vi.spyOn(AbortSignal, 'timeout')
+  const retryingModel = vi.spyOn(model, 'doStream')
+    .mockRejectedValueOnce(new AgentModelInterruption('AGENT_MODEL_TIMEOUT'))
   try {
-    const user = userMessage('exhausted-retries-user')
-    const response = system.inject({
+    const user = userMessage('remote-timeout-retry-user')
+    const response = await system.inject({
       method: 'POST', url: `${drama}/agent/chat`, headers: alice,
       payload: { sessionId: session.id, messages: [user] },
     })
-    await Promise.race([started, response])
-    await vi.advanceTimersByTimeAsync(18 * 60_000)
-    expect(stalledModel).toHaveBeenCalledTimes(11)
-    expect((await response).body).toContain('"errorText":"AGENT_MODEL_TIMEOUT"')
+    expect(transportTimeout).toHaveBeenCalledWith(20 * 60_000)
+    expect(retryingModel).toHaveBeenCalledTimes(3)
+    expect(response.body).toContain('远程回复')
+    expect(response.body).toContain('"type":"finish"')
     const { messages } = (await system.inject({
       url: `${drama}/agent/sessions/${session.id}/messages`, headers: alice,
     })).json()
     expect(messages).toMatchObject([user, {
-      role: 'assistant', parts: [
-        { type: 'data-agent-turn-status', data: 'error' },
-        { type: 'data-agent-model-timeout', data: true },
-      ],
+      role: 'assistant',
+      parts: expect.arrayContaining([expect.objectContaining({ type: 'text', text: '远程回复' })]),
     }])
   } finally {
-    stalledModel.mockRestore()
-    timeout.mockRestore()
-    vi.useRealTimers()
+    retryingModel.mockRestore()
+    transportTimeout.mockRestore()
   }
 })
 
