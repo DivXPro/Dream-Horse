@@ -50,9 +50,10 @@ export function createImageGenProvidersFromEnv(
       ...(env['ARK_BASE_URL'] ? { baseUrl: env['ARK_BASE_URL'] } : {}),
     }))
   }
-  if (env['GOOGLE_API_KEY']) {
+  const googleApiKey = env['GOOGLE_API_KEY'] || env['GEMINI_API_KEY']
+  if (googleApiKey) {
     providers.set('imagen', createGoogleImageProvider({
-      apiKey: env['GOOGLE_API_KEY'],
+      apiKey: googleApiKey,
       ...(env['GOOGLE_IMAGE_BASE_URL'] ? { baseUrl: env['GOOGLE_IMAGE_BASE_URL'] } : {}),
     }))
   }

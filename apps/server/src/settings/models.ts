@@ -23,7 +23,7 @@ export function mediaModels(
       if (id && !models.some((model) => model.id === id)) models.push({ id, label: id })
     }
   }
-  const pro = module === 'videoGen' && entry.id !== 'higgsfield' && entry.id !== 'kling-video'
+  const pro = module === 'videoGen' && entry.id !== 'higgsfield' && entry.id !== 'kling-video' && entry.id !== 'veo'
     ? proModelForProvider(entry.id, env)
     : undefined
   if (pro && !models.some(({ id }) => id === pro)) {
@@ -32,10 +32,13 @@ export function mediaModels(
   return models
 }
 
-export function languageModels(preferred: string | null | undefined, override: ProviderOverride | undefined) {
-  const ids = new Set(override?.modelIds ?? [])
+export function languageModels(
+  preferred: string | null | undefined, override: ProviderOverride | undefined, catalog: readonly CatalogModel[] = [],
+) {
+  const ids = new Set([...(override?.modelIds ?? []), ...catalog.map(({ id }) => id)])
   if (preferred) ids.add(preferred)
-  return [...ids].map((id) => ({ id, label: id, enabled: !override?.disabledModels?.includes(id) }))
+  const labels = new Map(catalog.map(({ id, label }) => [id, label]))
+  return [...ids].map((id) => ({ id, label: labels.get(id) ?? id, enabled: !override?.disabledModels?.includes(id) }))
 }
 
 function availableConfig<T extends { providers: Map<string, unknown>; defaultProvider?: string }>(
@@ -58,7 +61,8 @@ export function configureLanguageModels(config: AgentLlmEnvConfig, settings: Pro
       continue
     }
     const preferred = provider.capabilities.models[0]
-    const ids = languageModels(preferred, override).filter(({ enabled }) => enabled).map(({ id }) => id)
+    const ids = languageModels(preferred, override, catalogEntry('agentLlm', id)?.models)
+      .filter(({ enabled }) => enabled).map(({ id }) => id)
     const defaultModel = preferred && ids.includes(preferred) ? preferred : ids[0]
     if (!defaultModel) continue
     providers.set(id, {

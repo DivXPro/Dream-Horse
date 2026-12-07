@@ -18,11 +18,12 @@ const providerLogos = new Map([
   ['kling-video', 'kling'],
   ['minimax', 'minimax'],
   ['minimax-video', 'minimax'],
+  ['higgsfield', 'higgsfield'],
 ])
 
 export function ProviderLogo({ id, className }: { id?: string | undefined; className?: string }) {
   const logo = id ? providerLogos.get(id) : undefined
-  const src = id === 'higgsfield' ? '/magnific-icons/icons/higgsfield.svg' : logo && `/provider-icons/${logo}.svg`
+  const src = logo && `/provider-icons/${logo}.svg`
   const size = cn('size-4 shrink-0', className)
   return src ? (
     <img

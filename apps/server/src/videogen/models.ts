@@ -11,6 +11,14 @@ export const MINIMAX_VIDEO_MODELS = [
   { id: 'MiniMax-H3-Lite', label: 'MiniMax H3 Lite' },
 ] as const
 
+export const GOOGLE_VIDEO_MODELS = [{ id: 'gemini-omni-1.2-flash', label: 'Gemini Omni 1.2 Flash' }] as const
+
+export const GOOGLE_VIDEO_MODEL_ALIASES = {
+  'veo-3.1-generate-preview': GOOGLE_VIDEO_MODELS[0].id,
+  'veo-3.1-fast-generate-preview': GOOGLE_VIDEO_MODELS[0].id,
+  'veo-3.1-lite-generate-preview': GOOGLE_VIDEO_MODELS[0].id,
+}
+
 export const SEEDANCE_BASE_MODEL = 'doubao-seedance-2-5-260628'
 export const SEEDANCE_DRAFT_MODEL = 'doubao-seedance-2-5-draft'
 
@@ -32,7 +40,11 @@ export function proModelForProvider(
 }
 
 export function videoModel(provider: VideoGenProvider, explicitModel: unknown, productionLevel: unknown) {
-  if (typeof explicitModel === 'string') return explicitModel
+  if (typeof explicitModel === 'string') {
+    return provider.modelAliases && Object.hasOwn(provider.modelAliases, explicitModel)
+      ? provider.modelAliases[explicitModel]
+      : explicitModel
+  }
   if (productionLevel === 'ultra') {
     const pro = provider.models
       ? provider.proModel

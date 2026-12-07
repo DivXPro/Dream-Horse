@@ -1,11 +1,13 @@
 import type { AgentLocale } from '@dreamloom/agent-runtime/i18n/locale'
 import type { LocalizedText } from '@dreamloom/agent-runtime/i18n/localized'
+import { GOOGLE_LLM_BASE_URL, GOOGLE_LLM_MODELS } from '@dreamloom/agent-runtime/agent/llm/google'
 import { MAGPIE_DEFAULT_BASE_URL, MAGPIE_DEFAULT_MODEL } from '@dreamloom/agent-runtime/agent/llm/magpie'
 import { OPENCODE_GO_DEFAULT_BASE_URL, OPENCODE_GO_DEFAULT_MODEL } from '@dreamloom/agent-runtime/agent/llm/opencode-go'
 import { HIGGSFIELD_BASE_URL } from '../higgsfield/client.js'
 import { HIGGSFIELD_IMAGE_MODELS, HIGGSFIELD_VIDEO_MODELS } from '../higgsfield/models.js'
+import { GOOGLE_IMAGE_MODELS } from '../imagegen/providers/imagen.js'
 import type { ImageGenModelDefaultKind, ImageGenModelDefaults, ImageGenModelSelection } from '../imagegen/types.js'
-import { KLING_VIDEO_MODELS, MINIMAX_VIDEO_MODELS, SEEDANCE_VIDEO_MODELS } from '../videogen/models.js'
+import { GOOGLE_VIDEO_MODELS, KLING_VIDEO_MODELS, MINIMAX_VIDEO_MODELS, SEEDANCE_VIDEO_MODELS } from '../videogen/models.js'
 
 export type ProviderModuleKey = 'agentLlm' | 'imageGen' | 'videoGen'
 export type CustomProviderProtocol = 'openai' | 'anthropic'
@@ -126,6 +128,7 @@ const higgsfieldConnection = {
 
 const volcengine: MediaSupplier = { id: 'volcengine', label: 'Volcengine' }
 const google: MediaSupplier = { id: 'google', label: 'Google' }
+const googleCredential = { envKey: 'GOOGLE_API_KEY', envKeyAliases: ['GEMINI_API_KEY'] }
 const kling: MediaSupplier = { id: 'kling', label: 'Kling' }
 const minimax: MediaSupplier = { id: 'minimax', label: 'MiniMax' }
 
@@ -186,6 +189,16 @@ export const PROVIDER_CATALOG: Record<ProviderModuleKey, ProviderModuleCatalog> 
         modelCatalog: { protocol: 'openai', officialBaseUrl: 'https://opencode.ai/inference/go/v1' },
       },
       {
+        id: 'google',
+        label: 'Google Gemini',
+        ...googleCredential,
+        envBase: 'GOOGLE_LLM_BASE_URL',
+        envModel: 'AGENT_GOOGLE_MODEL',
+        defaultBaseUrl: GOOGLE_LLM_BASE_URL,
+        defaultModel: GOOGLE_LLM_MODELS[0].id,
+        models: GOOGLE_LLM_MODELS,
+      },
+      {
         id: 'magpie',
         label: 'Magpie',
         envKey: 'MAGPIE_API_KEY',
@@ -221,12 +234,13 @@ export const PROVIDER_CATALOG: Record<ProviderModuleKey, ProviderModuleCatalog> 
       },
       {
         id: 'imagen',
-        label: 'Gemini / Imagen',
+        label: 'Nano Banana',
         supplier: google,
-        envKey: 'GOOGLE_API_KEY',
+        ...googleCredential,
         envBase: 'GOOGLE_IMAGE_BASE_URL',
         defaultBaseUrl: 'https://generativelanguage.googleapis.com',
-        defaultModel: 'gemini-3.1-flash-image',
+        defaultModel: GOOGLE_IMAGE_MODELS[0].id,
+        models: GOOGLE_IMAGE_MODELS,
       },
       {
         id: 'kling',
@@ -283,12 +297,13 @@ export const PROVIDER_CATALOG: Record<ProviderModuleKey, ProviderModuleCatalog> 
       },
       {
         id: 'veo',
-        label: 'Veo 3.1',
+        label: GOOGLE_VIDEO_MODELS[0].label,
         supplier: google,
-        envKey: 'GOOGLE_API_KEY',
+        ...googleCredential,
         envBase: 'GOOGLE_VIDEO_BASE_URL',
         defaultBaseUrl: 'https://generativelanguage.googleapis.com',
-        defaultModel: 'veo-3.1-generate-preview',
+        defaultModel: GOOGLE_VIDEO_MODELS[0].id,
+        models: GOOGLE_VIDEO_MODELS,
       },
       {
         id: 'minimax-video',

@@ -85,14 +85,6 @@ export const MINIMAX_VIDEO_RESOLUTIONS: Record<string, '480P' | '768P' | '2K'> =
   '4k': '2K',
 }
 
-/** Veo accepts 720p/1080p/4k; 480p snaps up to 720p. */
-export const VEO_RESOLUTIONS: Record<string, '720p' | '1080p' | '4k'> = {
-  '480p': '720p',
-  '720p': '720p',
-  '1080p': '1080p',
-  '4k': '4k',
-}
-
 export function mapResolution(
   resolution: VideoGenResolution,
   table: Record<string, string>,

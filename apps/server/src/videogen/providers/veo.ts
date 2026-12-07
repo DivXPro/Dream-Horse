@@ -1,35 +1,47 @@
 import { VideoGenError } from '../errors.js'
-import { mapResolution, nearestDuration, VEO_RESOLUTIONS } from '../map.js'
+import { GOOGLE_VIDEO_MODEL_ALIASES, GOOGLE_VIDEO_MODELS } from '../models.js'
 import type {
   VideoGenCapabilities,
+  VideoGenFrameRef,
   VideoGenProvider,
-  VideoGenRequest,
   VideoGenResult,
 } from '../types.js'
 
+const MAX_REQUEST_BYTES = 20_000_000
 const CAPABILITIES: VideoGenCapabilities = {
   modes: ['text_to_video', 'image_to_video'],
   aspectRatios: ['16:9', '9:16'],
-  durationRange: [4, 8],
+  durationRange: [3, 15],
   resolutions: ['720p', '1080p', '4k'],
   maxFrames: 2,
   frameInput: 'bytes',
-  supports: { seed: true, negativePrompt: false, watermark: false, audio: false, cameraFixed: false, lastFrame: true, keyframes: false },
+  maxReferenceImages: 6,
+  maxRequestBytes: MAX_REQUEST_BYTES,
+  supports: { seed: false, negativePrompt: false, watermark: false, audio: false, cameraFixed: false, lastFrame: true, keyframes: false },
   execution: 'async',
 }
 
 export type VeoProviderConfig = {
   apiKey: string
   baseUrl?: string
-  defaultModel?: string
   fetchFn?: typeof fetch
 }
 
 const DEFAULT_BASE = 'https://generativelanguage.googleapis.com'
 
-type OperationSubmitResponse = {
-  name?: string
-  error?: { code?: number; message?: string }
+type VideoContent = {
+  type?: string
+  data?: string
+  uri?: string
+  mime_type?: string
+}
+
+type InteractionResponse = {
+  id?: string
+  status?: string
+  error?: { message?: string }
+  errors?: { message?: string; code?: string }[]
+  steps?: { type?: string; content?: VideoContent[] }[]
 }
 
 type OperationPollResponse = {
@@ -43,74 +55,127 @@ type OperationPollResponse = {
   }
 }
 
-/**
- * Google Veo 3.1 via the Gemini API long-running-operation pattern.
- *
- * Lifecycle:
- *   POST {base}/v1beta/models/{model}:predictLongRunning  →  { name } (the
- *     operation resource name, stored as providerTaskId)
- *   GET  {base}/v1beta/{operationName}  →  done →
- *     response.generateVideoResponse.generatedSamples[0].video.uri; the uri is
- *     downloaded with the same x-goog-api-key header (files live ~2 days, so
- *     download immediately).
- *
- * Frames travel as base64 inlineData (no public URL needed). Durations snap
- * to the discrete 4/6/8 set; >720p output forces 8s. Native audio is always
- * on — options.audio / negativePrompt / watermark are accepted by the
- * canonical request but ignored here (documented in capabilities.supports).
- */
 export function createVeoProvider(config: VeoProviderConfig): VideoGenProvider {
   const base = (config.baseUrl ?? DEFAULT_BASE).replace(/\/+$/, '')
   const fetchFn = config.fetchFn ?? fetch
-  const defaultModel = config.defaultModel ?? 'veo-3.1-generate-preview'
+  const defaultModel = GOOGLE_VIDEO_MODELS[0].id
+  const interactions = `${base}/v1beta/interactions`
+  const auth = { 'x-goog-api-key': config.apiKey }
+  const interactionHeaders = { ...auth, 'api-revision': '2026-05-20' }
 
-  const headers = () => ({
-    'content-type': 'application/json',
-    'x-goog-api-key': config.apiKey,
-  })
+  function inlineFrame(frame: VideoGenFrameRef) {
+    return { type: 'image', mime_type: frame.mimeType, data: frame.data.toString('base64') }
+  }
 
-  function inlineFrame(frame: { mimeType: string; data: Buffer }) {
-    return { inlineData: { mimeType: frame.mimeType, data: frame.data.toString('base64') } }
+  function fileUrl(uri: string) {
+    const url = new URL(uri, `${base}/v1beta/`)
+    if ((url.origin !== new URL(base).origin && url.origin !== DEFAULT_BASE) || url.username || url.password) {
+      throw new VideoGenError('PROVIDER_ERROR', 'Google video returned an unexpected download origin')
+    }
+    return url
+  }
+
+  async function downloadVideo(url: URL, mimeType?: string): Promise<VideoGenResult> {
+    let response = await fetchFn(url.href, { headers: auth, redirect: 'manual' })
+    const location = response.headers.get('location')
+    if (response.status >= 300 && response.status < 400 && location) {
+      const destination = new URL(location, url)
+      const sameOrigin = destination.origin === url.origin
+      if ((!sameOrigin && destination.origin !== 'https://storage.googleapis.com') || destination.username || destination.password) {
+        throw new VideoGenError('PROVIDER_ERROR', 'Google video returned an unexpected download redirect')
+      }
+      response = await fetchFn(destination.href, { ...(sameOrigin ? { headers: auth } : {}), redirect: 'error' })
+    }
+    if (!response.ok) throw new VideoGenError('PROVIDER_ERROR', `Google video download failed (${response.status})`)
+    return {
+      kind: 'completed',
+      videos: [{ data: Buffer.from(await response.arrayBuffer()), mimeType: mimeType ?? response.headers.get('content-type') ?? 'video/mp4' }],
+    }
+  }
+
+  async function interactionResult(json: InteractionResponse, providerTaskId: string): Promise<VideoGenResult> {
+    const error = json.error?.message ?? json.errors?.[0]?.message ?? json.errors?.[0]?.code
+    if (json.status === 'in_progress' || json.status === 'queued') return { kind: 'pending', providerTaskId }
+    if (json.status !== 'completed') {
+      throw new VideoGenError('PROVIDER_ERROR', `Gemini Omni interaction ${json.status ?? 'returned no status'}${error ? `: ${error}` : ''}`)
+    }
+    const video = json.steps?.filter(({ type }) => type === 'model_output')
+      .flatMap(({ content }) => content ?? []).find(({ type }) => type === 'video')
+    if (video?.data) {
+      return { kind: 'completed', videos: [{ data: Buffer.from(video.data, 'base64'), mimeType: video.mime_type ?? 'video/mp4' }] }
+    }
+    if (!video?.uri) throw new VideoGenError('PROVIDER_ERROR', 'Gemini Omni completed without a video')
+    const url = fileUrl(video.uri)
+    const name = url.pathname.match(/\/v1beta\/files\/([\w-]+)(?::download)?$/)?.[1]
+    if (!name) throw new VideoGenError('PROVIDER_ERROR', 'Gemini Omni returned an invalid file URI')
+    const file = new URL(`/v1beta/files/${name}`, url)
+    const statusResponse = await fetchFn(file.href, { headers: auth, redirect: 'error' })
+    const status = (await statusResponse.json()) as { state?: string; error?: { message?: string } }
+    if (!statusResponse.ok) {
+      throw new VideoGenError('PROVIDER_ERROR', `Gemini Omni file status ${statusResponse.status}: ${status.error?.message ?? statusResponse.statusText}`)
+    }
+    if (status.state === 'PROCESSING') return { kind: 'pending', providerTaskId }
+    if (status.state !== 'ACTIVE') throw new VideoGenError('PROVIDER_ERROR', `Gemini Omni file state: ${status.state ?? 'unknown'}`)
+    file.pathname += ':download'
+    file.searchParams.set('alt', 'media')
+    return downloadVideo(file, video.mime_type)
+  }
+
+  function interactionError(response: Response, json: InteractionResponse, action: string) {
+    return new VideoGenError('PROVIDER_ERROR', `Gemini Omni ${action} ${response.status}: ${json.error?.message ?? response.statusText}`)
   }
 
   return {
     id: 'veo',
     defaultModel,
+    models: GOOGLE_VIDEO_MODELS,
+    modelAliases: GOOGLE_VIDEO_MODEL_ALIASES,
     capabilities: CAPABILITIES,
 
     async generate(request): Promise<VideoGenResult> {
-      const model = request.model ?? defaultModel
-      let durationSec = nearestDuration(request.durationSec, [4, 6, 8])
-      const resolution = mapResolution(request.resolution, VEO_RESOLUTIONS)
-      if (resolution !== '720p') durationSec = 8 // 1080p/4k require 8s
-      const instance: Record<string, unknown> = { prompt: request.prompt }
-      if (request.firstFrame) instance['image'] = inlineFrame(request.firstFrame)
-      if (request.lastFrame && request.firstFrame) instance['lastFrame'] = inlineFrame(request.lastFrame)
-      const parameters: Record<string, unknown> = {
-        aspectRatio: CAPABILITIES.aspectRatios.includes(request.aspectRatio) ? request.aspectRatio : '16:9',
-        resolution,
-        durationSeconds: String(durationSec),
-        // i2v restricts personGeneration; t2v allows the default.
-        ...(request.firstFrame ? { personGeneration: 'allow_adult' } : {}),
-      }
-      if (request.seed !== undefined) parameters['seed'] = request.seed
-      const res = await fetchFn(`${base}/v1beta/models/${model}:predictLongRunning`, {
-        method: 'POST',
-        headers: headers(),
-        body: JSON.stringify({ instances: [instance], parameters }),
+      const { firstFrame, lastFrame, referenceImages = [] } = request
+      const frames = [firstFrame, lastFrame].filter((frame): frame is VideoGenFrameRef => Boolean(frame))
+      const frameInstruction = firstFrame && lastFrame
+        ? 'Use the first two input images as the first and last frames, respectively.'
+        : firstFrame ? 'Use the first input image as the opening frame.' : ''
+      const duration = Math.max(3, Math.min(firstFrame && lastFrame ? 10 : 15, Math.round(request.durationSec)))
+      const images = [...frames, ...referenceImages].map(inlineFrame)
+      const prompt = [frameInstruction, request.prompt].filter(Boolean).join('\n\n')
+      const body = JSON.stringify({
+        model: defaultModel,
+        background: true,
+        store: true,
+        input: images.length ? [...images, { type: 'text', text: prompt }] : prompt,
+        response_format: {
+          type: 'video',
+          aspect_ratio: CAPABILITIES.aspectRatios.includes(request.aspectRatio) ? request.aspectRatio : '16:9',
+          resolution: CAPABILITIES.resolutions.includes(request.resolution) ? request.resolution : '720p',
+          duration: `${duration}s`,
+          delivery: 'uri',
+        },
       })
-      const json = (await res.json()) as OperationSubmitResponse
-      if (!res.ok || !json.name) {
-        throw new VideoGenError(
-          'PROVIDER_ERROR',
-          `veo submit ${res.status}: ${json.error?.message ?? res.statusText}`,
-        )
+      if (Buffer.byteLength(body) > MAX_REQUEST_BYTES) {
+        throw new VideoGenError('INVALID_REQUEST', 'Gemini Omni inline video request exceeds 20 MB')
       }
-      return { kind: 'pending', providerTaskId: json.name }
+      const res = await fetchFn(interactions, {
+        method: 'POST',
+        headers: { ...interactionHeaders, 'content-type': 'application/json' },
+        body,
+        redirect: 'error',
+      })
+      const json = (await res.json()) as InteractionResponse
+      if (!res.ok || !json.id) throw interactionError(res, json, 'submit')
+      return interactionResult(json, json.id)
     },
 
     async checkTask(providerTaskId): Promise<VideoGenResult> {
-      const res = await fetchFn(`${base}/v1beta/${providerTaskId}`, { headers: headers() })
+      if (!/^models\/[\w.-]+\/operations\/[\w.-]+$/.test(providerTaskId)) {
+        const res = await fetchFn(`${interactions}/${encodeURIComponent(providerTaskId)}`, { headers: interactionHeaders, redirect: 'error' })
+        const json = (await res.json()) as InteractionResponse
+        if (!res.ok) throw interactionError(res, json, 'poll')
+        return interactionResult(json, providerTaskId)
+      }
+      const res = await fetchFn(`${base}/v1beta/${providerTaskId}`, { headers: auth, redirect: 'error' })
       const json = (await res.json()) as OperationPollResponse
       if (!res.ok) {
         throw new VideoGenError('PROVIDER_ERROR', `veo poll ${res.status}: ${json.error?.message ?? res.statusText}`)
@@ -121,11 +186,7 @@ export function createVeoProvider(config: VeoProviderConfig): VideoGenProvider {
       if (!json.done) return { kind: 'pending', providerTaskId }
       const uri = json.response?.generateVideoResponse?.generatedSamples?.[0]?.video?.uri
       if (!uri) throw new VideoGenError('PROVIDER_ERROR', 'veo operation done but returned no video uri')
-      // Stored server-side ~2 days — download immediately with the API key.
-      const r = await fetchFn(uri, { headers: { 'x-goog-api-key': config.apiKey } })
-      if (!r.ok) throw new VideoGenError('PROVIDER_ERROR', `veo result download failed (${r.status})`)
-      const mimeType = r.headers.get('content-type') ?? 'video/mp4'
-      return { kind: 'completed', videos: [{ data: Buffer.from(await r.arrayBuffer()), mimeType }] }
+      return downloadVideo(fileUrl(uri))
     },
   }
 }

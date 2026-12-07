@@ -1,5 +1,8 @@
 import { describe, expect, test } from 'vitest'
+import { generateText, stepCountIs, tool } from 'ai'
+import { z } from 'zod'
 import { createAgentLlmProvidersFromEnv } from '@dreamloom/agent-runtime'
+import { createGoogleLlmProvider } from '@dreamloom/agent-runtime/agent/llm/google'
 import { normalizeKimiBaseUrl } from '@dreamloom/agent-runtime/agent/llm/kimi'
 
 describe('createAgentLlmProvidersFromEnv', () => {
@@ -42,6 +45,64 @@ describe('createAgentLlmProvidersFromEnv', () => {
     expect(() =>
       createAgentLlmProvidersFromEnv({ AGENT_LLM_DEFAULT_PROVIDER: 'kimi' }),
     ).toThrow(/AGENT_LLM_DEFAULT_PROVIDER/)
+  })
+
+  test('Gemini API key enables Google with the configured model followed by the built-in catalog', () => {
+    const cfg = createAgentLlmProvidersFromEnv({
+      GEMINI_API_KEY: 'gemini-key',
+      AGENT_GOOGLE_MODEL: 'gemini-4-carbon',
+      AGENT_LLM_DEFAULT_PROVIDER: 'google',
+    })
+    expect(cfg.defaultProvider).toBe('google')
+    expect(cfg.providers.get('google')?.capabilities).toMatchObject({
+      models: ['gemini-4-carbon', 'gemini-4-neon', 'gemini-4-hydrogen'],
+      toolCalling: true,
+    })
+  })
+
+  test('Google sends native tool calls and replays the Gemini thought signature on the tool result turn', async () => {
+    const calls: { url: string; init?: RequestInit }[] = []
+    const signature = 'dGhvdWdodC1zaWduYXR1cmU='
+    const provider = createGoogleLlmProvider({
+      apiKey: 'test-key',
+      baseUrl: 'https://gemini.example/v1beta',
+      fetch: async (url, init) => {
+        calls.push({ url: String(url), ...(init ? { init } : {}) })
+        const parts = calls.length === 1
+          ? [{ functionCall: { name: 'lookup', args: { name: 'Seaside' } }, thoughtSignature: signature }]
+          : [{ text: 'Found Seaside.' }]
+        return Response.json({
+          candidates: [{ content: { role: 'model', parts }, finishReason: 'STOP' }],
+          usageMetadata: { promptTokenCount: 10, candidatesTokenCount: 4, totalTokenCount: 14 },
+        })
+      },
+    })
+    const result = await generateText({
+      model: provider.model(),
+      prompt: 'Find Seaside.',
+      stopWhen: stepCountIs(2),
+      tools: {
+        lookup: tool({
+          inputSchema: z.object({ name: z.string() }),
+          execute: async ({ name }) => ({ found: name }),
+        }),
+      },
+    })
+    expect(result.text).toBe('Found Seaside.')
+    expect(calls[0]?.url).toBe('https://gemini.example/v1beta/models/gemini-4-neon:generateContent')
+    expect(new Headers(calls[0]?.init?.headers).get('x-goog-api-key')).toBe('test-key')
+    const body = JSON.parse(String(calls[1]?.init?.body))
+    expect(body.contents).toEqual(expect.arrayContaining([
+      expect.objectContaining({ role: 'model', parts: expect.arrayContaining([
+        expect.objectContaining({
+          functionCall: expect.objectContaining({ name: 'lookup', args: { name: 'Seaside' } }),
+          thoughtSignature: signature,
+        }),
+      ]) }),
+      expect.objectContaining({ parts: expect.arrayContaining([
+        expect.objectContaining({ functionResponse: expect.objectContaining({ name: 'lookup' }) }),
+      ]) }),
+    ]))
   })
 
   test('OpenCode Go supports a model override and preserves the existing fallback order', () => {

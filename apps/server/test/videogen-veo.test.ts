@@ -29,48 +29,80 @@ function baseRequest(overrides: Partial<VideoGenRequest> = {}): VideoGenRequest 
   }
 }
 
-describe('veo provider (Gemini long-running operations)', () => {
-  test('submit posts predictLongRunning and returns operation name as pending', async () => {
-    const { fetchFn, calls } = fakeFetch(() => okJson({ name: 'models/veo-3.1-generate-preview/operations/op123' }))
+describe('Google video provider', () => {
+  test('submits a background Omni interaction even when a saved Veo model is requested', async () => {
+    const { fetchFn, calls } = fakeFetch(() => okJson({ id: 'v1_op123', status: 'in_progress' }))
     const p = createVeoProvider({ apiKey: 'g', fetchFn })
-    const result = await p.generate(baseRequest())
-    expect(result).toEqual({ kind: 'pending', providerTaskId: 'models/veo-3.1-generate-preview/operations/op123' })
-    expect(calls[0]!.url).toBe('https://generativelanguage.googleapis.com/v1beta/models/veo-3.1-generate-preview:predictLongRunning')
+    const result = await p.generate(baseRequest({ model: 'veo-3.1-generate-preview' }))
+    expect(result).toEqual({ kind: 'pending', providerTaskId: 'v1_op123' })
+    expect(calls[0]!.url).toBe('https://generativelanguage.googleapis.com/v1beta/interactions')
     const headers = calls[0]!.init.headers as Record<string, string>
     expect(headers['x-goog-api-key']).toBe('g')
     const body = JSON.parse(String(calls[0]!.init.body))
-    expect(body.instances[0].prompt).toBe('cinematic shot of a lighthouse at dawn')
-    expect(body.instances[0].image).toBeUndefined()
-    expect(body.parameters).toMatchObject({ aspectRatio: '16:9', resolution: '720p', durationSeconds: '6' })
-  })
-
-  test('i2v first frame travels as base64 inlineData with personGeneration', async () => {
-    const { fetchFn, calls } = fakeFetch(() => okJson({ name: 'models/m/operations/o' }))
-    const p = createVeoProvider({ apiKey: 'g', fetchFn })
-    const frame = { mimeType: 'image/png', data: Buffer.from('frame-bytes') }
-    await p.generate(baseRequest({ mode: 'image_to_video', firstFrame: frame, seed: 42 }))
-    const body = JSON.parse(String(calls[0]!.init.body))
-    expect(body.instances[0].image).toEqual({
-      inlineData: { mimeType: 'image/png', data: frame.data.toString('base64') },
+    expect(body).toMatchObject({
+      model: 'gemini-omni-1.2-flash',
+      input: 'cinematic shot of a lighthouse at dawn',
+      background: true,
+      response_format: { type: 'video', aspect_ratio: '16:9', resolution: '720p', duration: '6s', delivery: 'uri' },
     })
-    expect(body.parameters.personGeneration).toBe('allow_adult')
-    expect(body.parameters.seed).toBe(42)
   })
 
-  test('1080p forces durationSeconds 8', async () => {
-    const { fetchFn, calls } = fakeFetch(() => okJson({ name: 'models/m/operations/o' }))
+  test('first and last frames travel as ordered image blocks at the requested duration', async () => {
+    const { fetchFn, calls } = fakeFetch(() => okJson({ id: 'v1_op123', status: 'in_progress' }))
     const p = createVeoProvider({ apiKey: 'g', fetchFn })
-    await p.generate(baseRequest({ resolution: '1080p', durationSec: 4 }))
+    const firstFrame = { mimeType: 'image/png', data: Buffer.from('first') }
+    const lastFrame = { mimeType: 'image/jpeg', data: Buffer.from('last') }
+    await p.generate(baseRequest({ mode: 'image_to_video', firstFrame, lastFrame, resolution: '1080p', durationSec: 5 }))
     const body = JSON.parse(String(calls[0]!.init.body))
-    expect(body.parameters.resolution).toBe('1080p')
-    expect(body.parameters.durationSeconds).toBe('8')
+    expect(body.input).toEqual([
+      { type: 'image', mime_type: 'image/png', data: firstFrame.data.toString('base64') },
+      { type: 'image', mime_type: 'image/jpeg', data: lastFrame.data.toString('base64') },
+      { type: 'text', text: expect.stringContaining('first and last frames') },
+    ])
+    expect(body.response_format).toMatchObject({ resolution: '1080p', duration: '5s' })
   })
 
-  test('duration snaps to nearest of 4/6/8', async () => {
-    const { fetchFn, calls } = fakeFetch(() => okJson({ name: 'models/m/operations/o' }))
-    const p = createVeoProvider({ apiKey: 'g', fetchFn })
-    await p.generate(baseRequest({ durationSec: 5 }))
-    expect(JSON.parse(String(calls[0]!.init.body)).parameters.durationSeconds).toBe('6')
+  test('polls an Omni interaction until the model output includes the video', async () => {
+    const video = Buffer.from('mp4')
+    let status = 'in_progress'
+    const { fetchFn, calls } = fakeFetch(() => okJson({
+      status,
+      steps: [{ type: 'model_output', content: [{ type: 'video', data: video.toString('base64') }] }],
+    }))
+    const provider = createVeoProvider({ apiKey: 'g', fetchFn })
+    await expect(provider.checkTask('v1_123')).resolves.toEqual({ kind: 'pending', providerTaskId: 'v1_123' })
+    status = 'completed'
+    await expect(provider.checkTask('v1_123')).resolves.toEqual({
+      kind: 'completed', videos: [{ data: video, mimeType: 'video/mp4' }],
+    })
+    expect(calls[0]!.url).toBe('https://generativelanguage.googleapis.com/v1beta/interactions/v1_123')
+  })
+
+  test('surfaces asynchronous Omni errors', async () => {
+    const { fetchFn } = fakeFetch(() => okJson({ status: 'failed', errors: [{ message: 'quota exhausted' }] }))
+    const provider = createVeoProvider({ apiKey: 'g', fetchFn })
+    await expect(provider.checkTask('v1_123')).rejects.toMatchObject({ code: 'PROVIDER_ERROR', message: expect.stringContaining('quota exhausted') })
+  })
+
+  test('waits for a completed Omni file and downloads it without forwarding credentials to storage', async () => {
+    let state = 'PROCESSING'
+    const uri = 'https://generativelanguage.googleapis.com/v1beta/files/sample:download?alt=media'
+    const storage = 'https://storage.googleapis.com/example/signed.mp4'
+    const { fetchFn, calls } = fakeFetch((url) => {
+      if (url.endsWith('/interactions/v1_123')) return okJson({
+        status: 'completed',
+        steps: [{ type: 'model_output', content: [{ type: 'video', uri }] }],
+      })
+      if (url.endsWith('/files/sample')) return okJson({ state })
+      if (url === uri) return new Response(null, { status: 302, headers: { location: storage } })
+      return new Response('mp4')
+    })
+    const provider = createVeoProvider({ apiKey: 'g', fetchFn })
+    await expect(provider.checkTask('v1_123')).resolves.toEqual({ kind: 'pending', providerTaskId: 'v1_123' })
+    state = 'ACTIVE'
+    await expect(provider.checkTask('v1_123')).resolves.toMatchObject({ kind: 'completed' })
+    expect(calls.at(-1)?.url).toBe(storage)
+    expect(new Headers(calls.at(-1)?.init.headers).has('x-goog-api-key')).toBe(false)
   })
 
   test('checkTask: not done stays pending', async () => {

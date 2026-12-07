@@ -757,7 +757,7 @@ export class ProviderSettingsService {
           const disabledModels = override?.disabledModels ?? []
           const preferredModel = override?.model ?? envModel ?? entry.defaultModel
           const models = module === 'agentLlm'
-            ? languageModels(preferredModel, override)
+            ? languageModels(preferredModel, override, entry.models)
             : mediaModels(module, entry, this.options.env, override?.model)
               .map((model) => ({ ...model, enabled: !disabledModels.includes(model.id) }))
           const runtimeModel = module === 'agentLlm'

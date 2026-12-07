@@ -40,7 +40,7 @@ describe('google (nano banana) provider', () => {
     const headers = calls[0]!.init.headers as Record<string, string>
     expect(headers['x-goog-api-key']).toBe('gk')
     const body = JSON.parse(String(calls[0]!.init.body))
-    expect(body.model).toBe('gemini-3.1-flash-image')
+    expect(body.model).toBe('gemini-nano-banana-2.1')
     expect(body.response_format).toMatchObject({ type: 'image', aspect_ratio: '16:9', image_size: '1K' })
     expect(body.input[0]).toEqual({ type: 'text', text: 'a rainy neon alley' })
   })
@@ -50,6 +50,20 @@ describe('google (nano banana) provider', () => {
     const p = createGoogleImageProvider({ apiKey: 'k', fetchFn })
     await p.generate(baseRequest({ size: { width: 2048, height: 2048 } }))
     expect(JSON.parse(String(calls[0]!.init.body)).response_format.image_size).toBe('2K')
+  })
+
+  test.each([
+    ['gemini-3-pro-image', '4K', 14],
+    ['gemini-3.1-flash-lite-image', '1K', 1],
+  ])('%s maps large requests to its supported image size and exposes its reference limit', async (model, size, maxReferences) => {
+    const { fetchFn, calls } = fakeFetch(() => okJson({ output_image: { data: 'ZQ==' } }))
+    const provider = createGoogleImageProvider({ apiKey: 'k', fetchFn })
+    expect(provider.capabilitiesFor?.(model).maxReferences).toBe(maxReferences)
+    await provider.generate(baseRequest({ model, size: { width: 4096, height: 2160 } }))
+    expect(JSON.parse(String(calls[0]!.init.body))).toMatchObject({
+      model,
+      response_format: { image_size: size },
+    })
   })
 
   test('references are sent as image input blocks (base64)', async () => {

@@ -6,6 +6,16 @@ import type {
 } from '../types.js'
 import { formatRatio, GOOGLE_RATIOS, nearestRatio } from '../size.js'
 
+export const GOOGLE_IMAGE_MODELS = [
+  { id: 'gemini-nano-banana-2.1', label: 'Nano Banana 2.1' },
+  { id: 'gemini-3.1-flash-image', label: 'Nano Banana 2' },
+  { id: 'gemini-3-pro-image', label: 'Nano Banana Pro' },
+  { id: 'gemini-3.1-flash-lite-image', label: 'Nano Banana 2 Lite' },
+] as const
+
+const LITE_MODEL = 'gemini-3.1-flash-lite-image'
+const WIDE_RATIOS = [...GOOGLE_RATIOS, { w: 1, h: 4 }, { w: 4, h: 1 }, { w: 1, h: 8 }, { w: 8, h: 1 }]
+
 const CAPABILITIES: ImageGenCapabilities = {
   modes: ['text_to_image', 'image_to_image', 'edit'],
   sizeHandling: 'enum-ratios',
@@ -18,7 +28,6 @@ export type GoogleImageProviderConfig = {
   apiKey: string
   /** Default: https://generativelanguage.googleapis.com */
   baseUrl?: string
-  /** Default: gemini-3.1-flash-image (Nano Banana). */
   defaultModel?: string
   fetchFn?: typeof fetch
 }
@@ -43,17 +52,29 @@ type InteractionResponse = {
 export function createGoogleImageProvider(config: GoogleImageProviderConfig): ImageGenProvider {
   const base = (config.baseUrl ?? 'https://generativelanguage.googleapis.com').replace(/\/+$/, '')
   const fetchFn = config.fetchFn ?? fetch
-  const defaultModel = config.defaultModel ?? 'gemini-3.1-flash-image'
+  const defaultModel = config.defaultModel ?? GOOGLE_IMAGE_MODELS[0].id
+  const capabilitiesFor = (model = defaultModel): ImageGenCapabilities =>
+    model === LITE_MODEL ? { ...CAPABILITIES, maxReferences: 1 } : CAPABILITIES
 
   return {
     id: 'imagen',
-    capabilities: CAPABILITIES,
+    defaultModel,
+    models: GOOGLE_IMAGE_MODELS,
+    capabilities: capabilitiesFor(),
+    capabilitiesFor,
     async generate(request) {
       if (request.mask) throw new ImageGenError('INVALID_REQUEST', 'google image models do not take a mask; describe the edit region in the prompt')
-      const ratio = formatRatio(nearestRatio(request.size, GOOGLE_RATIOS))
-      const imageSize = Math.max(request.size.width, request.size.height) >= 2048 ? '2K' : '1K'
+      const model = request.model ?? defaultModel
+      const { maxReferences } = capabilitiesFor(model)
+      if (request.references.length > maxReferences) {
+        throw new ImageGenError('INVALID_REQUEST', `${model} accepts at most ${maxReferences} reference images`)
+      }
+      const ratios = model === 'gemini-3-pro-image' ? GOOGLE_RATIOS : WIDE_RATIOS
+      const ratio = formatRatio(nearestRatio(request.size, ratios))
+      const edge = Math.max(request.size.width, request.size.height)
+      const imageSize = model === LITE_MODEL || edge < 2048 ? '1K' : edge < 3840 ? '2K' : '4K'
       const input: Record<string, unknown>[] = [{ type: 'text', text: request.prompt }]
-      for (const ref of request.references.slice(0, CAPABILITIES.maxReferences)) {
+      for (const ref of request.references) {
         input.push({ type: 'image', data: ref.data.toString('base64'), mime_type: ref.mimeType })
       }
       const res = await fetchFn(`${base}/v1beta/interactions`, {
@@ -61,9 +82,10 @@ export function createGoogleImageProvider(config: GoogleImageProviderConfig): Im
         headers: {
           'content-type': 'application/json',
           'x-goog-api-key': config.apiKey,
+          'api-revision': '2026-05-20',
         },
         body: JSON.stringify({
-          model: request.model ?? defaultModel,
+          model,
           input,
           response_format: {
             type: 'image',

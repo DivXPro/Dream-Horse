@@ -8,7 +8,6 @@ import {
   SEEDANCE_DRAFT_RESOLUTIONS,
   SEEDANCE_RESOLUTIONS,
   nearestDuration,
-  VEO_RESOLUTIONS,
 } from '../src/videogen/map.js'
 
 describe('clampDuration', () => {
@@ -24,7 +23,7 @@ describe('clampDuration', () => {
 })
 
 describe('nearestDuration', () => {
-  test('snaps to the discrete set (Veo 4/6/8)', () => {
+  test('snaps to a discrete set', () => {
     expect(nearestDuration(3, [4, 6, 8])).toBe(4)
     expect(nearestDuration(5, [4, 6, 8])).toBe(6)
     expect(nearestDuration(7, [4, 6, 8])).toBe(8) // tie → higher
@@ -70,11 +69,6 @@ describe('resolution mapping', () => {
     expect(mapResolution('720p', MINIMAX_VIDEO_RESOLUTIONS)).toBe('768P')
     expect(mapResolution('1080p', MINIMAX_VIDEO_RESOLUTIONS)).toBe('2K')
     expect(mapResolution('4k', MINIMAX_VIDEO_RESOLUTIONS)).toBe('2K')
-  })
-
-  test('veo snaps 480p up to 720p', () => {
-    expect(mapResolution('480p', VEO_RESOLUTIONS)).toBe('720p')
-    expect(mapResolution('4k', VEO_RESOLUTIONS)).toBe('4k')
   })
 
   test('unknown keys pass through unchanged', () => {

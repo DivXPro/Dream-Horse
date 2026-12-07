@@ -13,6 +13,7 @@
   },
   "dependencies": {
     "@ai-sdk/anthropic": "^4.0.53",
+    "@ai-sdk/google": "^4.0.70",
     "@ai-sdk/openai-compatible": "^3.0.48",
     "@dreamloom/script-core": "workspace:*",
     "@napi-rs/canvas": "^1.0.13",

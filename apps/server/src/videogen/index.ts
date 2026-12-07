@@ -55,7 +55,7 @@ export type VideoGenEnvConfig = {
  *                                                   海外用 api-singapore)
  *   KLING_VOICE_PREVIEW_HOSTS — 可选,逗号分隔的试听音频 CDN 白名单;
  *                                                  设置后只允许 Kling 域名和这些域名
- *   GOOGLE_API_KEY     (+ GOOGLE_VIDEO_BASE_URL)  — Gemini API (Veo 3.1)
+ *   GOOGLE_API_KEY     (+ GOOGLE_VIDEO_BASE_URL)  — Gemini API (Gemini Omni)
  *   MINIMAX_API_KEY    (+ MINIMAX_BASE_URL)       — MiniMax Hailuo H3
  *   HF_CREDENTIALS    (+ HF_API_BASE, HF_VIDEO_MODEL) — Higgsfield
  *   VIDEO_GEN_HIGGSFIELD_UPLOADS = 1 — publish references with Higgsfield
@@ -88,9 +88,10 @@ export function createVideoGenProvidersFromEnv(
         : {}),
     }))
   }
-  if (env['GOOGLE_API_KEY']) {
+  const googleApiKey = env['GOOGLE_API_KEY'] || env['GEMINI_API_KEY']
+  if (googleApiKey) {
     providers.set('veo', createVeoProvider({
-      apiKey: env['GOOGLE_API_KEY'],
+      apiKey: googleApiKey,
       ...(env['GOOGLE_VIDEO_BASE_URL'] ? { baseUrl: env['GOOGLE_VIDEO_BASE_URL'] } : {}),
     }))
   }

@@ -82,6 +82,7 @@ export function videoGenRoutes(app: FastifyInstance) {
         ...(entry ? { supplier: mediaSupplier(entry) } : {}),
         capabilities: standardCaps,
         resources: p.resources !== undefined,
+        ...(p.modelAliases ? { modelAliases: p.modelAliases } : {}),
         ...(p.models ? {
           defaultModel: p.defaultModel ?? null,
           models: p.models.map((model) => ({

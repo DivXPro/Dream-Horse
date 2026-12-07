@@ -139,11 +139,15 @@ export function resolveShootProviderSettings(
     : legacyPro
   const defaultMode =
     settings.productionLevel === 'ultra' && proMode?.available === true ? proMode : standardMode
-  const selectedMode =
-    settings.model !== undefined
-      ? (modes.find((mode) => mode.available && mode.model === settings.model) ??
-        (settings.provider === undefined ? standardMode : undefined))
-      : defaultMode
+  const savedModel = settings.model
+  const aliases = provider?.modelAliases
+  const model = savedModel !== undefined && aliases && Object.hasOwn(aliases, savedModel)
+    ? aliases[savedModel]
+    : savedModel
+  const selectedMode = model === undefined
+    ? defaultMode
+    : modes.find((mode) => mode.available && mode.model === model) ??
+      (settings.provider === undefined ? standardMode : undefined)
   const capabilities = selectedMode?.capabilities ?? (modes.length === 0 ? provider?.capabilities : undefined)
   const aspectRatio = settings.aspectRatio ?? '16:9'
   const resolution = settings.resolution ?? '720p'

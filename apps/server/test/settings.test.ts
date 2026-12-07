@@ -283,6 +283,57 @@ describe('built-in Agent provider catalogs', () => {
 })
 
 describe('provider settings', () => {
+  test('exposes Google across all three modules and applies model controls independently', async () => {
+    const app = await makeApp({ env: env({ GEMINI_API_KEY: 'gemini-test-key' }) })
+    try {
+      const dramaId = 'google-model-settings'
+      const settingsUrl = '/api/settings/providers'
+      const videoUrl = `/api/dramas/${dramaId}/video-gen`
+      await registerTestDramas(app, [dramaId])
+      const settings = await app.inject(settingsUrl)
+      expect(settings.body).not.toContain('gemini-test-key')
+      expect(settings.json().modules.imageGen.providers).toContainEqual(expect.objectContaining({
+        id: 'imagen', keySource: 'env', model: 'gemini-nano-banana-2.1',
+        models: expect.arrayContaining([expect.objectContaining({ id: 'gemini-3-pro-image', enabled: true })]),
+      }))
+      expect((await app.inject(`${videoUrl}/providers`)).json().providers).toContainEqual(expect.objectContaining({
+        id: 'veo', defaultModel: 'gemini-omni-1.2-flash',
+        modelAliases: expect.objectContaining({ 'veo-3.1-generate-preview': 'gemini-omni-1.2-flash' }),
+      }))
+      const frame = await storeAsset(app, {
+        dramaId, type: 'storyboard_shot', buffer: Buffer.from('frame'), mimeType: 'image/png',
+      })
+      const preflight = await app.inject({
+        method: 'POST', url: `${videoUrl}/preflight`,
+        payload: {
+          provider: 'veo', model: 'veo-3.1-generate-preview', prompt: 'Seaside', durationSec: 5,
+          mode: 'image_to_video', firstFrameAssetId: frame.assetId,
+        },
+      })
+      expect(preflight.statusCode, preflight.body).toBe(200)
+      const updated = await app.inject({
+        method: 'PUT', url: settingsUrl,
+        payload: {
+          agentLlm: { providers: { google: { disabledModels: ['gemini-4-neon'] } } },
+          videoGen: { providers: { veo: { enabled: false } } },
+        },
+      })
+      expect(updated.statusCode, updated.body).toBe(200)
+      expect(updated.json().modules.agentLlm.providers).toContainEqual(expect.objectContaining({
+        id: 'google', model: 'gemini-4-carbon', models: [
+          { id: 'gemini-4-neon', label: 'Gemini 4 Neon', enabled: false },
+          { id: 'gemini-4-carbon', label: 'Gemini 4 Carbon', enabled: true },
+          { id: 'gemini-4-hydrogen', label: 'Gemini 4 Hydrogen', enabled: true },
+        ],
+      }))
+      expect(app.agentLlm.providers.get('google')?.capabilities.models).toEqual(['gemini-4-carbon', 'gemini-4-hydrogen'])
+      expect(app.imageGen.providers.has('imagen')).toBe(true)
+      expect(app.videoGen.providers.has('veo')).toBe(false)
+    } finally {
+      await app.close()
+    }
+  })
+
   test('advertises the registered and enabled language models in Chat in default order', async () => {
     const directory = tempDir()
     const options = { dir: directory, dbPath: join(directory, 'app.db'), env: env({ AGENT_OPENAI_MODEL: 'chat-one' }) }
@@ -1417,7 +1468,7 @@ describe('provider settings', () => {
       expect(body.modules.videoGen.providers.map((p: { label: string }) => p.label)).toEqual([
         'Seedance 2.5',
         'Kling 4.0',
-        'Veo 3.1',
+        'Gemini Omni 1.2 Flash',
         'MiniMax H3',
         'Higgsfield',
       ])
