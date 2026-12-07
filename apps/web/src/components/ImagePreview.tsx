@@ -325,7 +325,7 @@ export function ImagePreview({
       src={currentPreview.url}
       alt={currentPreview.alt}
       className={cn(
-        'pointer-events-auto max-h-[calc(100dvh-var(--preview-image-inset)-var(--preview-toolbar-space))] max-w-[calc(100dvw-2rem)] self-center rounded-md object-contain sm:max-w-[calc(100dvw-14.75rem)] sm:self-auto',
+        'pointer-events-auto max-h-[calc(100dvh-var(--preview-image-inset)-var(--preview-toolbar-space))] max-w-[calc(100dvw-2rem)] rounded-md object-contain sm:max-w-[calc(100dvw-15.75rem)]',
         'sm:[--preview-image-inset:4rem]',
         hasGallery && '[--preview-image-inset:6rem] sm:max-w-[calc(100dvw-17.75rem)]',
         footer && (hasGallery
@@ -355,8 +355,8 @@ export function ImagePreview({
           data-testid="image-preview-overlay"
           finalFocus={() => restorePreviewFocus.current ? origin.trigger : false}
           className={cn(
-            'fixed inset-0 z-50 flex items-center justify-center p-4 pt-12 outline-none transition-opacity duration-200 [--preview-image-inset:2rem] [--preview-toolbar-space:6rem] sm:p-8 sm:pr-36 sm:[--preview-toolbar-space:0rem]',
-            hasGallery && 'pb-20 sm:pl-20',
+            'fixed inset-0 z-50 flex items-center justify-center p-4 outline-none transition-opacity duration-200 [--preview-image-inset:2rem] [--preview-toolbar-space:6rem] sm:p-8 sm:[--preview-toolbar-space:0rem]',
+            hasGallery && 'pb-20 sm:pb-8',
             footer && (hasGallery ? 'pb-52 sm:pb-44' : 'pb-20 sm:pb-24'),
             editing && 'pb-36 sm:pb-44',
             editing && hasGallery && 'pb-52',
@@ -380,9 +380,9 @@ export function ImagePreview({
             onClick={() => requestExit('close')}
           />
           {/* 布局留白由遮罩接收点击，只有图片和按钮接收自己的点击。 */}
-          <div className="pointer-events-none relative z-10 flex max-h-full max-w-full flex-col items-end gap-3 sm:flex-row sm:items-start">
+          <div className="pointer-events-none relative z-10 max-h-full max-w-full">
             {previewEdit ? (
-              <div ref={overlayImgRef} className="pointer-events-auto relative min-w-0 origin-top-left self-center rounded-md sm:self-auto">
+              <div ref={overlayImgRef} className="pointer-events-auto relative min-w-0 origin-top-left rounded-md">
                 {previewImage}
                 {editing && (
                   <ImageInpaintCanvas
@@ -397,7 +397,7 @@ export function ImagePreview({
                 <ImageGenerationOverlay busy={previewBusy} status={previewBusy ? previewEdit.status : undefined} />
               </div>
             ) : previewImage}
-            <div ref={railRef} className="order-first flex shrink-0 origin-top-left gap-2 sm:order-none sm:flex-col">
+            <div ref={railRef} className="absolute right-0 bottom-full mb-2 flex origin-top-left gap-2 sm:top-0 sm:right-auto sm:bottom-auto sm:left-full sm:mb-0 sm:ml-2 sm:flex-col">
               {(editing || submitPreviewEdit) && (
                 <PreviewIconButton
                   side={tooltipSide}
@@ -492,7 +492,7 @@ export function ImagePreview({
               {...(references.overLimit ? { referenceLimit: (editReferences?.maxReferences ?? 1) - 1 } : {})}
               maskSupported={previewEdit?.maskSupported ?? true}
               className={cn(
-                'dark absolute inset-x-4 bottom-4 z-20 mx-auto mt-0 max-w-xl motion-safe:animate-in motion-safe:slide-in-from-bottom-1.5 motion-safe:fade-in motion-safe:duration-180 sm:bottom-8 sm:-translate-x-[1.875rem]',
+                'dark absolute inset-x-4 bottom-4 z-20 mx-auto mt-0 max-w-xl motion-safe:animate-in motion-safe:slide-in-from-bottom-1.5 motion-safe:fade-in motion-safe:duration-180 sm:bottom-8',
                 hasGallery && 'bottom-20',
               )}
               preview

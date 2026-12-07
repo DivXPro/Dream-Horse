@@ -26,6 +26,30 @@ test('普通图片预览保留原有按钮', () => {
   expect(preview.getByRole('button', { name: '加入媒体集' })).toBeEnabled()
   expect(preview.getByRole('link', { name: '下载图片' })).toHaveAttribute('href', main.url)
   expect(preview.getByRole('button', { name: '关闭预览' })).toBeEnabled()
+  expect(preview.getByRole('img', { name: main.alt })).toHaveClass('sm:max-w-[calc(100dvw-15.75rem)]')
+})
+
+test('图片预览按屏幕居中，工具栏和画廊留白不参与图片布局', () => {
+  render(<ImageArea imageUrl={main.url} alt={main.alt} previewImages={[main, look]} />)
+  const preview = openPreview()
+  const overlay = screen.getByTestId('image-preview-overlay')
+  const image = preview.getByRole('img', { name: main.alt })
+  const close = preview.getByRole('button', { name: '关闭预览' })
+
+  expect(overlay).toHaveClass('p-4', 'sm:p-8', 'pb-20', 'sm:pb-8')
+  expect(overlay).not.toHaveClass('pt-12')
+  expect(overlay).not.toHaveClass('sm:pl-20', 'sm:pr-36')
+  expect(image).toHaveClass(
+    'max-w-[calc(100dvw-2rem)]',
+    'sm:max-w-[calc(100dvw-17.75rem)]',
+    'object-contain',
+  )
+  expect(close.parentElement).toHaveClass(
+    'absolute',
+    'bottom-full',
+    'sm:left-full',
+    'sm:flex-col',
+  )
 })
 
 test('编辑当前图库图片时锁定翻页，生成过程中允许关闭并再次查看', async () => {
