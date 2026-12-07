@@ -1,8 +1,8 @@
 diff --git a/dist/CameraScene.js b/dist/CameraScene.js
-index e8648916ed3023961f6ef4dc036f2b34885772a1..2d1f6e30bf2080a8d870906d12977357d986c3f5 100644
+index a0553dc946fb0783f94dc26a419c1d3a61783ff7..c22240a7d491f87eb462dff71578f721465bdd35 100644
 --- a/dist/CameraScene.js
 +++ b/dist/CameraScene.js
-@@ -1376,8 +1376,8 @@ export function CameraScene({ project, onFlows, onError, includeDemoModel = true
+@@ -1419,8 +1419,8 @@ export function CameraScene({ project, onFlows, onError, includeDemoModel = true
          const handlers = {
              // 模型:转发 placeLibraryEntryAt(Task 8 已返回 {key, persisted},
              // 与 UI 点击放置同一条落地管线)
@@ -14,7 +14,7 @@ index e8648916ed3023961f6ef4dc036f2b34885772a1..2d1f6e30bf2080a8d870906d12977357
              // create/setActive 是 spec §9 的两条显式命令,Agent 调用
              // cameras.create 不得隐性改变会话态;自动激活是 UI 顶栏
 diff --git a/dist/PlacementManager.d.ts b/dist/PlacementManager.d.ts
-index ca5cce4072efbb3d22793ec63c33a6fd5fad89ab..b0e43dc0f55ea36cfe7e9800ce6c70ecfaabba59 100644
+index 095701f05c4508efaa0b27719f905cf946618dbb..288a63beec1fe0253ff7f6e235a6c0feffd5fb68 100644
 --- a/dist/PlacementManager.d.ts
 +++ b/dist/PlacementManager.d.ts
 @@ -153,7 +153,7 @@ export declare function readPlacementEntries(sheet: ISheet): PlacementEntry[];
@@ -41,10 +41,10 @@ index ca5cce4072efbb3d22793ec63c33a6fd5fad89ab..b0e43dc0f55ea36cfe7e9800ce6c70ec
          persisted: Promise<void>;
      };
 diff --git a/dist/PlacementManager.js b/dist/PlacementManager.js
-index 6dad7e5fb389aa4fb6f6604a6fa771ca4809de2e..97ce3ce246a41f92d49043687247e8ea7116a6de 100644
+index 2e485ccfb3213350104ea8e3faa9a6e85d604009..765597bc2a0b31075d9e03d869378bc8f2d66843 100644
 --- a/dist/PlacementManager.js
 +++ b/dist/PlacementManager.js
-@@ -303,8 +303,9 @@ export function readPlacementEntries(sheet) {
+@@ -306,8 +306,9 @@ export function readPlacementEntries(sheet) {
   * 清单(注册表已写、对象尚未挂载的空窗) + 全场景路径探测(顶层名字可能与
   * 相机/灯光/演示模型撞,如 "Camera.fbx"、"Thingy.fbx",只查不建)
   */
@@ -56,7 +56,7 @@ index 6dad7e5fb389aa4fb6f6604a6fa771ca4809de2e..97ce3ce246a41f92d49043687247e8ea
      const taken = new Set(pendingKeys);
      try {
          for (const entry of readPlacementEntries(sheet))
-@@ -402,11 +403,11 @@ export function usePlacementController(project, sheet) {
+@@ -405,11 +406,11 @@ export function usePlacementController(project, sheet) {
      }, []);
      const pendingRef = useRef(new Map());
      const [pendingEntries, setPendingEntries] = useState([]);
@@ -70,7 +70,7 @@ index 6dad7e5fb389aa4fb6f6604a6fa771ca4809de2e..97ce3ce246a41f92d49043687247e8ea
          const persisted = createPlacementWaiter(key);
          void persisted.catch(() => { });
          return { key, persisted };
-@@ -574,11 +575,14 @@ export function usePlacementController(project, sheet) {
+@@ -577,11 +578,14 @@ export function usePlacementController(project, sheet) {
          updatePlacing,
      ]);
      /** 宿主和 Agent 提供明确落点,直接排队创建。 */
@@ -89,7 +89,7 @@ index 6dad7e5fb389aa4fb6f6604a6fa771ca4809de2e..97ce3ce246a41f92d49043687247e8ea
          const pending = pendingRef.current;
          if (pending.delete(key))
 diff --git a/dist/agent/commands/models.d.ts b/dist/agent/commands/models.d.ts
-index 463e8a4be5cb8dd44568e7f157a8252e899d327f..3fb6197e97ee1ae1dcd84872f441f41029edb8c1 100644
+index 463e8a4be5cb8dd44568e7f157a8252e899d327f..dc67ca46d5cb889f7b067f65607f3d6f389c517e 100644
 --- a/dist/agent/commands/models.d.ts
 +++ b/dist/agent/commands/models.d.ts
 @@ -13,6 +13,7 @@ declare module '../runtime' {
@@ -148,7 +148,7 @@ index 2e7d524b2f1975483df1b906d74a6a7883d53fdc..d308576afe5fac122611840832b15443
                  await placed.persisted;
              }
 diff --git a/dist/agent/commands/primitives.d.ts b/dist/agent/commands/primitives.d.ts
-index 9aecb3067826ebd518a0e359b71d37594b34521a..c8a01311bb20733d9bb6e27a7e44c2514507faaf 100644
+index 9aecb3067826ebd518a0e359b71d37594b34521a..a9f0c9ae847621791b8c6c404304b71d13819546 100644
 --- a/dist/agent/commands/primitives.d.ts
 +++ b/dist/agent/commands/primitives.d.ts
 @@ -7,6 +7,7 @@ declare module '../runtime' {
@@ -207,7 +207,7 @@ index 4031673bcff67a2f9d27c40059fddf9463d47972..55968a38ce9282b88bafe7c3f59216a4
                  await placed.persisted;
              }
 diff --git a/dist/agent/validation.d.ts b/dist/agent/validation.d.ts
-index d13950e90ec98076705a0204dd633f853abc7b2a..4d4c0bf7a5d4bcbfd35cdb84d7d84ecd1ebf9ba1 100644
+index d13950e90ec98076705a0204dd633f853abc7b2a..1ca57ea8042e7a6b7a1c0cfa9c80dde85ed736bd 100644
 --- a/dist/agent/validation.d.ts
 +++ b/dist/agent/validation.d.ts
 @@ -1,6 +1,7 @@

@@ -42,7 +42,7 @@
       "esbuild"
     ],
     "patchedDependencies": {
-      "@dreamerbird/camera-studio@1.7.1": "patches/@dreamerbird__camera-studio@1.7.1.patch"
+      "@dreamerbird/camera-studio@1.8.1": "patches/@dreamerbird__camera-studio@1.8.1.patch"
     }
   }
 }
