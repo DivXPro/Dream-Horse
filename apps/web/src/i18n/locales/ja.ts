@@ -397,6 +397,13 @@ export const ja: typeof zhCN = {
     },
   },
   extensions: {
+    customize: 'カスタマイズ',
+    search: { plugins: 'プラグインを検索', skills: 'スキルを検索' },
+    availableTitle: '利用可能',
+    installedTitle: 'インストール済み',
+    noMatches: '該当する拡張機能がありません。',
+    manage: '{{name}}を管理',
+    packageVersion: '利用可能なバージョン {{version}}',
     title: { plugins: 'プラグイン', skills: 'スキル' },
     description: {
       plugins: 'Forma など、ランタイムを含むプラグインをインストールできます。Forma のランタイムはインストール時にダウンロードして検証します。',

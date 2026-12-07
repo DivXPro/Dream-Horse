@@ -396,7 +396,14 @@ export const en: typeof zhCN & Required<Pick<typeof zhCN, 'imageReferences'>> = 
     },
   },
   extensions: {
+    customize: 'Customize',
     title: { plugins: 'Plugins', skills: 'Skills' },
+    search: { plugins: 'Search plugins', skills: 'Search skills' },
+    availableTitle: 'Available',
+    installedTitle: 'Installed',
+    noMatches: 'No matching extensions.',
+    manage: 'Manage {{name}}',
+    packageVersion: 'Available version {{version}}',
     description: {
       plugins: 'Install extensions with runtimes, such as Forma. Forma’s runtime is downloaded and verified during installation.',
       skills: 'Install creative skills for screenwriting, storyboarding, and more from DreamHorse Skills.',

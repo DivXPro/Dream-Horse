@@ -394,6 +394,13 @@ export const fr: typeof zhCN = {
     },
   },
   extensions: {
+    customize: 'Personnaliser',
+    search: { plugins: 'Rechercher des modules', skills: 'Rechercher des compétences' },
+    availableTitle: 'Disponibles',
+    installedTitle: 'Installés',
+    noMatches: 'Aucune extension correspondante.',
+    manage: 'Gérer {{name}}',
+    packageVersion: 'Version disponible {{version}}',
     title: { plugins: 'Extensions', skills: 'Compétences' },
     description: {
       plugins: 'Installez des extensions avec un moteur, comme Forma. Le moteur de Forma est téléchargé et vérifié à l’installation.',

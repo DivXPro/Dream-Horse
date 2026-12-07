@@ -394,6 +394,13 @@ export const es: typeof zhCN = {
     },
   },
   extensions: {
+    customize: 'Personalizar',
+    search: { plugins: 'Buscar complementos', skills: 'Buscar habilidades' },
+    availableTitle: 'Disponibles',
+    installedTitle: 'Instalados',
+    noMatches: 'No se encontraron extensiones.',
+    manage: 'Gestionar {{name}}',
+    packageVersion: 'Versión disponible {{version}}',
     title: { plugins: 'Complementos', skills: 'Habilidades' },
     description: {
       plugins: 'Instala complementos con entorno de ejecución, como Forma. El entorno de Forma se descarga y verifica durante la instalación.',

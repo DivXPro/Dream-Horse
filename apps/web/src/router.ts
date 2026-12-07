@@ -6,6 +6,7 @@ import { hasDesktopStageGuard } from './stage/desktopNavigation.js'
 export type StoryboardTab = 'board' | 'canvas' | 'table'
 export type StageProductionOrigin = { episodeId: string; sceneId: string; rollId: string }
 export type InteractiveNodeRef = NodeRef
+export type ExtensionsSection = 'plugins' | 'skills'
 
 export type AppRoute =
   | { name: 'home' }
@@ -16,8 +17,7 @@ export type AppRoute =
   | { name: 'stageDrama'; dramaId?: string }
   | { name: 'stageEditor'; sceneId: string; dramaId?: string; productionOrigin?: StageProductionOrigin }
   | { name: 'settings' }
-  | { name: 'plugins' }
-  | { name: 'skills' }
+  | { name: 'customize'; section: ExtensionsSection }
   | { name: 'start'; dramaId?: string }
   | { name: 'outline'; dramaId?: string; episodeId?: string; flowId?: string }
   | { name: 'blueprint'; dramaId?: string }
@@ -100,8 +100,8 @@ export function parseHash(hash = resolveHash()): AppRoute {
   }
   if (path === '#/stage' || path === '#/3d') return { name: 'stageGlobal' }
   if (path === '#/settings') return { name: 'settings' }
-  if (path === '#/plugins') return { name: 'plugins' }
-  if (path === '#/skills') return { name: 'skills' }
+  if (path === '#/customize' || path === '#/plugins') return { name: 'customize', section: 'plugins' }
+  if (path === '#/customize/skills' || path === '#/skills') return { name: 'customize', section: 'skills' }
   const stageDrama = /^#\/dramas\/([^/]+)\/stage$/.exec(path)
   if (stageDrama?.[1]) return { name: 'stageDrama', dramaId: decodeURIComponent(stageDrama[1]) }
   const stageEditor = /^#\/stage\/([^/]+)$/.exec(path)
@@ -200,7 +200,7 @@ export function buildHash(route: AppRoute): string {
   }
   if (route.name === 'stageGlobal') return '#/stage'
   if (route.name === 'settings') return '#/settings'
-  if (route.name === 'plugins' || route.name === 'skills') return `#/${route.name}`
+  if (route.name === 'customize') return route.section === 'skills' ? '#/customize/skills' : '#/customize'
   if (route.name === 'stageEditor') {
     const prefix = route.dramaId ? `#/dramas/${encodeURIComponent(route.dramaId)}` : '#'
     const origin = route.dramaId ? route.productionOrigin : undefined

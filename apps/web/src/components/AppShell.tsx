@@ -1,5 +1,5 @@
 import { lazy, Suspense, useCallback, useContext, useEffect, useEffectEvent, useLayoutEffect, useSyncExternalStore, useState } from 'react'
-import { ArrowLeft, BookOpenText, Cube as Box, Check, FilmScript, FilmStrip, Folders, Globe as Earth, FolderOpen, Images, MaskHappy, Package, Park, Plugs, Plus, PuzzlePiece, Translate } from '@phosphor-icons/react'
+import { ArrowLeft, Cube as Box, Check, FilmScript, FilmStrip, Folders, Globe as Earth, FolderOpen, Images, MaskHappy, Package, Park, Plus, PuzzlePiece, SlidersHorizontal, Translate } from '@phosphor-icons/react'
 import { Button } from '@/components/ui/button'
 import {
   DropdownMenu,
@@ -64,10 +64,6 @@ const modules = [
 
 const emptySubscribe = () => () => {}
 const portalNavButton = 'flex size-10 shrink-0 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-sidebar-accent hover:text-foreground aria-[current=page]:bg-sidebar-accent aria-[current=page]:text-foreground'
-const extensionLinks = [
-  { name: 'plugins', icon: Plugs },
-  { name: 'skills', icon: BookOpenText },
-] as const
 
 function StageEditorSuspenseFallback({ onLoadingChange }: { onLoadingChange: (loading: boolean) => void }) {
   useLayoutEffect(() => onLoadingChange(true), [onLoadingChange])
@@ -156,8 +152,7 @@ export function AppShell({ onSelectDrama, stageLoadingTiming }: {
     route.name === 'media' ||
     route.name === 'interactionWorkshop' ||
     route.name === 'stageGlobal' ||
-    route.name === 'plugins' ||
-    route.name === 'skills' ||
+    route.name === 'customize' ||
     route.name === 'settings'
   // A native hashchange can reach the shell before App has booted the new drama.
   const workspacePending = !isPortal && (
@@ -333,19 +328,18 @@ export function AppShell({ onSelectDrama, stageLoadingTiming }: {
           >
             <Box className="size-6" weight="light" />
           </button>
-          {window.dreamloomPlugins && extensionLinks.map(({ name, icon: Icon }) => (
+          {window.dreamloomPlugins && (
             <button
-              key={name}
               type="button"
-              aria-label={t(`extensions.title.${name}`)}
-              aria-current={route.name === name ? 'page' : undefined}
-              onClick={() => navigate({ name })}
+              aria-label={t('extensions.customize')}
+              aria-current={route.name === 'customize' ? 'page' : undefined}
+              onClick={() => navigate({ name: 'customize', section: 'plugins' })}
               className={portalNavButton}
-              title={t(`extensions.title.${name}`)}
+              title={t('extensions.customize')}
             >
-              <Icon aria-hidden="true" className="size-6" weight="light" />
+              <SlidersHorizontal aria-hidden="true" className="size-6" weight="light" />
             </button>
-          ))}
+          )}
         </nav>
 
         <div className="mt-auto flex w-full shrink-0 flex-col items-center gap-2">
@@ -366,8 +360,8 @@ export function AppShell({ onSelectDrama, stageLoadingTiming }: {
         {isPortal ? (
           route.name === 'settings' ? (
             <SettingsView onArtStylesChanged={() => void refreshDramas()} />
-          ) : route.name === 'plugins' || route.name === 'skills' ? (
-            <ExtensionsView section={route.name} />
+          ) : route.name === 'customize' ? (
+            <ExtensionsView section={route.section} onSectionChange={(section) => navigate({ name: 'customize', section })} />
           ) : route.name === 'stageGlobal' ? (
             <StageGlobalView dramas={dramas} />
           ) : route.name === 'interactionWorkshop' ? (

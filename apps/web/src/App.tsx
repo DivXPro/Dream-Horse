@@ -84,9 +84,11 @@ export function App() {
       // A globally addressed stage already resolved this drama. Keep its chat and document mounted.
       if (nextDramaId && nextDramaId === loadedDrama.current) return
       const stageMatch = /^#\/stage\/([^/]+)$/.exec(path)
+      const routeName = parseHash(path).name
       const isDramaFreeRoute =
-        ['', '#', '#/', '#/dramas', '#/media', '#/stage', '#/settings', '#/plugins', '#/skills'].includes(path) ||
-        parseHash(path).name === 'interactionWorkshop' ||
+        ['', '#', '#/', '#/dramas', '#/media', '#/stage', '#/settings'].includes(path) ||
+        routeName === 'interactionWorkshop' ||
+        routeName === 'customize' ||
         stageMatch !== null
       if (!nextDramaId && !isDramaFreeRoute) {
         location.hash = '#/dramas'

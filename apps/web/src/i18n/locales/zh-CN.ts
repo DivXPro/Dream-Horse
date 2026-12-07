@@ -390,7 +390,14 @@ const zhCNMessages = {
     },
   },
   extensions: {
+    customize: '自定义',
     title: { plugins: '插件', skills: '技能' },
+    search: { plugins: '搜索插件', skills: '搜索技能' },
+    availableTitle: '可安装',
+    installedTitle: '已安装',
+    noMatches: '没有匹配的项目。',
+    manage: '管理 {{name}}',
+    packageVersion: '可用版本 {{version}}',
     description: {
       plugins: '安装 Forma 等带运行时的扩展。Forma 的运行时会在安装时下载并校验。',
       skills: '从 DreamHorse Skills 安装剧本、分镜等创作技能。',

@@ -682,7 +682,7 @@ test('Agent names library models and primitives at placement in the scene object
   }
 })
 
-test('Sidebar Plugins installs Forma before the Agent places its in-memory model in Camera Studio', async () => {
+test('Customize installs Forma before the Agent places its in-memory model in Camera Studio', async () => {
   const workDir = await mkdtemp(join(tmpdir(), 'dreamloom-forma-e2e-'))
   const built = 'The custom counter is on the stage.'
   const name = '入口接待柜台'
@@ -809,7 +809,7 @@ test('Sidebar Plugins installs Forma before the Agent places its in-memory model
     })
     await page.reload()
     const sidebar = page.locator('[data-app-sidebar]')
-    await sidebar.getByRole('button', { name: 'Plugins', exact: true }).click()
+    await sidebar.getByRole('button', { name: 'Customize', exact: true }).click()
     const plugins = page.getByRole('main', { name: 'Plugins', exact: true })
     await plugins.getByRole('button', { name: 'Install Forma', exact: true }).click()
     await expect(plugins.getByText('Installed 1.3.0', { exact: true })).toBeVisible({ timeout: 45_000 })

@@ -397,6 +397,13 @@ export const ru: typeof zhCN = {
     },
   },
   extensions: {
+    customize: 'Персонализация',
+    search: { plugins: 'Поиск плагинов', skills: 'Поиск навыков' },
+    availableTitle: 'Доступные',
+    installedTitle: 'Установленные',
+    noMatches: 'Подходящие расширения не найдены.',
+    manage: 'Управление {{name}}',
+    packageVersion: 'Доступная версия {{version}}',
     title: { plugins: 'Плагины', skills: 'Навыки' },
     description: {
       plugins: 'Устанавливайте плагины со средой выполнения, такие как Forma. Среда выполнения Forma загружается и проверяется при установке.',

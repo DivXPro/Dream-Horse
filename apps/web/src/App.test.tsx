@@ -49,7 +49,7 @@ beforeEach(async () => {
   vi.mocked(getStageSceneMetadata).mockReset()
 })
 
-test('在左侧菜单分别管理带运行时的插件和纯创作技能', async () => {
+test('在同一个自定义页面搜索并管理插件和技能', async () => {
   location.hash = '#/dramas'
   const catalog: AgentPluginCatalogView = {
     releaseTag: 'skills-v0.1.0',
@@ -71,8 +71,9 @@ test('在左侧菜单分别管理带运行时的插件和纯创作技能', async
     )
     if (id === 'screenwriting') catalog.catalogUnavailable = true
   })
+  const list = vi.fn(async () => catalog)
   const bridge: AgentPlugins = {
-    list: async () => catalog,
+    list,
     install,
     remove: async (id) => {
       catalog.plugins = catalog.plugins.filter((entry) => entry.id !== id)
@@ -82,27 +83,45 @@ test('在左侧菜单分别管理带运行时的插件和纯创作技能', async
   window.dreamloomPlugins = bridge
   const app = render(<App />)
   try {
-    const sidebar = within(screen.getByRole('complementary'))
-    const plugins = sidebar.getByRole('button', { name: '插件' })
-    fireEvent.click(plugins)
+    const sidebar = within(document.querySelector<HTMLElement>('[data-app-sidebar]')!)
+    const customize = sidebar.getByRole('button', { name: '自定义' })
+    fireEvent.click(customize)
     const pluginPage = await screen.findByRole('main', { name: '插件' })
-    expect(plugins).toHaveAttribute('aria-current', 'page')
-    expect(location.hash).toBe('#/plugins')
-    fireEvent.click(await within(pluginPage).findByRole('button', { name: '更新 Forma' }))
-    expect(await within(pluginPage).findByText('已安装 1.3.0')).toBeVisible()
-    expect(within(pluginPage).queryByText('screenwriting')).not.toBeInTheDocument()
+    const navigation = within(screen.getByRole('navigation', { name: '自定义' }))
+    const installed = within(await screen.findByRole('list', { name: '已安装' }))
+    expect(customize).toHaveAttribute('aria-current', 'page')
+    expect(location.hash).toBe('#/customize')
+    expect(navigation.getByRole('button', { name: '插件' })).toHaveAttribute('aria-current', 'page')
+    expect(await installed.findByRole('button', { name: 'Forma' })).toBeVisible()
 
-    const skills = sidebar.getByRole('button', { name: '技能' })
+    fireEvent.change(within(pluginPage).getByRole('searchbox', { name: '搜索插件' }), { target: { value: 'missing' } })
+    expect(within(pluginPage).getByText('没有匹配的项目。')).toBeVisible()
+    expect(within(pluginPage).queryByText('Forma')).not.toBeInTheDocument()
+    expect(installed.getByRole('button', { name: 'Forma' })).toBeVisible()
+    fireEvent.change(within(pluginPage).getByRole('searchbox'), { target: { value: '3D 建模' } })
+    expect(within(pluginPage).getByText('Forma')).toBeVisible()
+
+    fireEvent.click(installed.getByRole('button', { name: 'Forma' }))
+    const pluginDetails = within(await screen.findByRole('dialog', { name: 'Forma' }))
+    fireEvent.click(pluginDetails.getByRole('button', { name: '更新 Forma' }))
+    expect(await within(pluginPage).findByText('已安装 1.3.0')).toBeVisible()
+
+    const readsBeforeSwitch = list.mock.calls.length
+    const skills = navigation.getByRole('button', { name: '技能' })
     fireEvent.click(skills)
     const skillPage = await screen.findByRole('main', { name: '技能' })
     expect(skills).toHaveAttribute('aria-current', 'page')
-    expect(location.hash).toBe('#/skills')
+    expect(location.hash).toBe('#/customize/skills')
+    expect(list).toHaveBeenCalledTimes(readsBeforeSwitch)
     expect(within(skillPage).queryByText('Forma')).not.toBeInTheDocument()
     fireEvent.click(await within(skillPage).findByRole('button', { name: '安装 screenwriting' }))
     expect(await within(skillPage).findByText('已安装 1.2.0')).toBeVisible()
     expect(within(skillPage).getByText(/暂时无法连接 DreamHorse Skills/)).toBeVisible()
-    fireEvent.click(within(skillPage).getByRole('button', { name: '移除 screenwriting' }))
+    fireEvent.click(installed.getByRole('button', { name: 'screenwriting' }))
+    const skillDetails = within(await screen.findByRole('dialog', { name: 'screenwriting' }))
+    fireEvent.click(skillDetails.getByRole('button', { name: '移除 screenwriting' }))
     await waitFor(() => expect(within(skillPage).queryByText('screenwriting')).not.toBeInTheDocument())
+    expect(installed.queryByRole('button', { name: 'screenwriting' })).not.toBeInTheDocument()
     expect(install.mock.calls).toEqual([['forma', '1.3.0'], ['screenwriting', '1.2.0']])
     expect(bootApp).not.toHaveBeenCalled()
   } finally {
@@ -114,12 +133,15 @@ test('在左侧菜单分别管理带运行时的插件和纯创作技能', async
 test.each([
   { hash: '#/plugins', title: '插件' },
   { hash: '#/skills', title: '技能' },
+  { hash: '#/customize', title: '插件' },
+  { hash: '#/customize/skills', title: '技能' },
 ])('在网页端直接打开 $hash 时提示使用桌面版', async ({ hash, title }) => {
   location.hash = hash
   await act(async () => { render(<App />) })
   const page = screen.getByRole('main', { name: title })
   expect(within(page).getByText('请在梦马桌面版管理插件和技能。')).toBeVisible()
   const sidebar = within(screen.getByRole('complementary'))
+  expect(sidebar.queryByRole('button', { name: '自定义' })).not.toBeInTheDocument()
   expect(sidebar.queryByRole('button', { name: '插件' })).not.toBeInTheDocument()
   expect(sidebar.queryByRole('button', { name: '技能' })).not.toBeInTheDocument()
   expect(bootApp).not.toHaveBeenCalled()

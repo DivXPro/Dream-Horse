@@ -394,6 +394,13 @@ export const ko: typeof zhCN = {
     },
   },
   extensions: {
+    customize: '사용자 지정',
+    search: { plugins: '플러그인 검색', skills: '스킬 검색' },
+    availableTitle: '설치 가능',
+    installedTitle: '설치됨',
+    noMatches: '일치하는 확장 기능이 없습니다.',
+    manage: '{{name}} 관리',
+    packageVersion: '사용 가능한 버전 {{version}}',
     title: { plugins: '플러그인', skills: '스킬' },
     description: {
       plugins: 'Forma처럼 런타임이 포함된 플러그인을 설치합니다. Forma 런타임은 설치할 때 다운로드하고 검증합니다.',
