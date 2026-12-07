@@ -2,7 +2,7 @@
 name: production-shot-craft
 description: Use when designing shots with dialogue, sound or performance, or estimating how much screen time an action or spoken line needs.
 metadata:
-  version: "1.0.0"
+  version: "1.1.0"
 ---
 
 # Sound, Picture, and Performance
@@ -26,6 +26,11 @@ When generating production shots from the screenplay storyboard, never inherit t
 
 Keep the seating, landmarks, and facing established by the screenplay panels' reference wide shot. Use the screenplay and available set references to fill any gaps in the layout. Each shot description gives the camera direction, visible landmarks, seat order from near to far, each person's visibility, and the current action. Derive reverse angles, split shots, and reaction shots from the same physical layout and carry forward any scripted changes in position. Before batch generation, review the reference wide shot and a reverse angle.
 
+## Match the End and Start of Adjacent Rolls
+
+- Establish the edit first. For continuous action, take the closing state from the previous roll: positions, facing and eyelines, how far the action has progressed, which hand or location holds a key prop, wardrobe, light, and continuing sound. Derive screen direction for a reverse from the same physical layout. For a time jump or intentional cut, establish the new opening with a time, action, or audiovisual cue supported by the screenplay.
+- Make the next opening shot usable in an independent generation. Write the starting state as visible facts from its camera position, for example, “At the opening, @Lin holds the torn envelope in his right hand. Its spot on the table is empty.” Then describe what happens in this shot. Carry forward background details that affect this shot and describe offscreen information through sounds the audience can hear.
+- When the next roll’s opening is already set, compare it with this roll’s closing state. Resolve mismatches within the requested scope. When a sketch or the shot descriptions leave a detail uncertain, check the facts that can be established and flag what needs verification.
 
 ## Describe Motion When a Storyboard Image Exists
 

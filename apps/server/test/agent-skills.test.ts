@@ -216,7 +216,7 @@ describe('load_agent_skill', () => {
     const craftEn = readFileSync(new URL('creative/production-shot-craft/SKILL.en.md', realDir), 'utf8')
 
     expect(screenplay.content).toContain('聊天')
-    expect(production).toMatchObject({ version: '1.1.0' })
+    expect(production).toMatchObject({ version: '1.2.0' })
     expect(production.content).toContain('production-shot-craft')
     expect(production.content).toContain('拆分、合并')
     expect(craft.content).toContain('继承剧本分镜的运镜配置')
@@ -236,7 +236,8 @@ describe('load_agent_skill', () => {
     expect(productionOperations.content).toContain('动作与表情的变化、对白原句和说话语气')
     expect(productionOperations.content).toContain('在卷内已有镜头之间插镜')
     expect(productionOperations.content).toContain('禁止为腾位置改写')
-    expect(craftEn).toContain('version: "1.0.0"')
+    expect(craft).toMatchObject({ version: '1.1.0' })
+    expect(craftEn).toContain('version: "1.1.0"')
     expect(craftEn).toContain('Inherit the Camera Plan from Screenplay Panels')
     expect(craftEn).toContain('Carry the Scene')
     expect(craftEn).toContain('Describe Motion When a Storyboard Image Exists')

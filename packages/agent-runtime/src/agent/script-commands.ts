@@ -30,6 +30,7 @@ import type {
   EntityDictionary,
   InlineMention,
   IntExt,
+  ProductionRoll,
   ProductionRollId,
   ProductionShot,
   ProductionShotId,
@@ -131,6 +132,23 @@ function updateProductionShotInPlace(
 
 function isEmptyProductionShot(shot: ProductionShot): boolean {
   return !shot.text.trim() && !shot.mentions?.length && !shot.sourceShotId && !shot.imageAssetId
+}
+
+function productionRollProjection(session: DramaSession, roll: ProductionRoll) {
+  return {
+    rollId: roll.id,
+    name: roll.name,
+    order: roll.order,
+    budgetSec: roll.budgetSec ?? ROLL_MAX_SEC,
+    ...(roll.stageNodes?.length ? { stageNodes: roll.stageNodes } : {}),
+    shots: session.getProductionShotsByRoll(roll.id),
+  }
+}
+
+function productionBoundaryShot(session: DramaSession, rollId: ProductionRollId, edge: 'first' | 'last') {
+  const shots = session.getProductionShotsByRoll(rollId)
+    .filter((shot) => !isEmptyProductionShot(shot) || shot.sketchSource?.kind === 'canvas')
+  return (edge === 'first' ? shots[0] : shots.at(-1)) ?? null
 }
 
 /** Structured projection of the script for the LLM (read_script output). */
@@ -400,18 +418,33 @@ const executors: Record<ScriptCommandName, (ctx: Ctx, input: never) => unknown> 
     return { shotIds }
   },
 
-  get_production_rolls_by_scene: (ctx, input: { sceneId: string }) => {
+  get_production_rolls_by_scene: (ctx, input: { sceneId: string; rollId?: string }) => {
     const sceneId = input.sceneId as SceneId
     if (!ctx.session.getScene(sceneId)) throw new ScriptCommandError('get_production_rolls_by_scene failed: scene not found')
+    const rolls = ctx.session.getProductionRollsByScene(sceneId)
+    if (input.rollId !== undefined) {
+      const index = rolls.findIndex(({ id }) => id === input.rollId)
+      if (index === -1) throw new ScriptCommandError('get_production_rolls_by_scene failed: roll not found in scene')
+      const previous = rolls[index - 1]
+      const next = rolls[index + 1]
+      return {
+        rolls: [productionRollProjection(ctx.session, rolls[index]!)],
+        continuity: {
+          previousRoll: previous ? {
+            rollId: previous.id,
+            name: previous.name,
+            lastShot: productionBoundaryShot(ctx.session, previous.id, 'last'),
+          } : null,
+          nextRoll: next ? {
+            rollId: next.id,
+            name: next.name,
+            firstShot: productionBoundaryShot(ctx.session, next.id, 'first'),
+          } : null,
+        },
+      }
+    }
     return {
-      rolls: ctx.session.getProductionRollsByScene(sceneId).map((roll) => ({
-        rollId: roll.id,
-        name: roll.name,
-        order: roll.order,
-        budgetSec: roll.budgetSec ?? ROLL_MAX_SEC,
-        ...(roll.stageNodes?.length ? { stageNodes: roll.stageNodes } : {}),
-        shots: ctx.session.getProductionShotsByRoll(roll.id),
-      })),
+      rolls: rolls.map((roll) => productionRollProjection(ctx.session, roll)),
     }
   },
 

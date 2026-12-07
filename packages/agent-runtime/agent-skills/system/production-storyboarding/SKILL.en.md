@@ -2,7 +2,7 @@
 name: production-storyboarding
 description: Use for Smart Shots in Production, creating or revising production roll shots (rollId, pshot_), writing production shot prompts, or scheduling verbatim dialogue, performance, sound, and timing within a roll.
 metadata:
-  version: "1.1.0"
+  version: "1.2.0"
 ---
 
 # Production Roll Storyboarding
@@ -11,9 +11,10 @@ Write executable audiovisual shots for a production roll. The `description` cove
 
 ## Workflow
 
-1. Use `read_script` to read the scene, `get_shots_by_scene` to check existing screenplay panels, and `get_production_rolls_by_scene` to find the target roll, its existing shots, and its budget.
+1. Use `read_script` to read the scene and `get_shots_by_scene` to check existing screenplay panels. Pass `sceneId` and `rollId` to `get_production_rolls_by_scene` to read the target roll, its budget, and `continuity` with the prior roll’s closing shot and the following roll’s opening shot in the same scene. If the target has yet to be identified, first list the scene’s rolls with `sceneId` alone, then read the chosen roll’s boundaries.
 2. Carry the source shots’ `framing`, `angle`, `movement`, `lens`, and any opening frame, closing frame, or speed into the production shot’s `description`. Split, combine, or add shots within the roll budget.
 3. Load `production-shot-craft` with `load_agent_skill` for performance, sound and picture beats, or timing. Read the [Production Shot Operations Guide](references/system-operation.md) and [Roll Budget](references/roll-budget.md) before writing. Make room for the full line inside one roll before choosing picture cuts.
 4. To insert a shot between existing shots in a roll, create a separate new production shot and position it with `move_production_shot` immediately before or after the target shot in the same roll. Never rewrite the text of neighboring existing cards. Each existing card's ID, relative order, text, and generated image must stay together.
-5. Check the shot count, order, and budget against tool receipts.
-6. When importing a sketch, using an existing asset, or regenerating an image, follow the operations guide and get explicit user approval before replacing an existing production shot image.
+5. Before writing, check each affected join: prior roll close to this roll’s opening, and this roll’s close to the following roll’s opening. Use the screenplay to distinguish continuous action, a time jump, or an intentional cut. For continuous action, compare blocking and eyelines, action progress, wardrobe, prop ownership and state, light, and sound. Write inherited visible facts into this roll’s opening and record the closing state that affects the next roll. If an adjacent roll is empty or evidence is insufficient, proceed with facts the screenplay establishes and flag any unverified join. If a fix requires changing a neighboring shot, identify the shot and specific conflict and follow the user’s requested scope.
+6. Check the shot count, order, and budget against tool receipts. When the opening or closing shot changes, read the same roll again to verify the actual joins and report any remaining conflicts.
+7. When importing a sketch, using an existing asset, or regenerating an image, follow the operations guide and get explicit user approval before replacing an existing production shot image.

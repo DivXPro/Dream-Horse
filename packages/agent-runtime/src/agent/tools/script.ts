@@ -106,8 +106,8 @@ const DESCRIPTIONS = {
     en: 'Screenplay storyboard: follow the storyboarding skill and plan shots at story-driven edit points. Each shot is a continuous picture segment that can carry several story beats. Alternate setups and panels of the same shot do not add to the shot count. Call get_shots_by_scene before writing and create only missing shots. To insert between existing shots, create a separate shot and position the new card with move_storyboard_shot. Never rewrite neighboring cards or delete them to make room, because each card\'s text is tied to its generated image and changed text causes a mismatch. Append up to 12 shots per call in planned order, confirming each result before sending any remaining shots. ',
   },
   get_production_rolls_by_scene: {
-    'zh-CN': '查询场次的制片胶片及卷内分镜，包括 rollId、预算、分镜 ID、顺序与内容。写入或删除制片分镜前用它确认目标。',
-    en: 'List the production rolls for a scene with their roll IDs, budgets, and ordered shots with IDs and content. Use it to locate production shots before writing or deleting.',
+    'zh-CN': '查询场次的制片胶片及卷内分镜，包括 rollId、预算、分镜 ID、顺序与内容。传 rollId 时只返回目标卷的完整镜头，并在 continuity 中返回同场紧邻前卷的末镜和后卷的首镜。写入或删除制片分镜前用它确认目标。',
+    en: 'List production rolls in a scene with roll IDs, budgets, and ordered shots. Pass rollId to get the target roll’s full shot list plus the previous roll’s last shot and the next roll’s first shot in continuity. Use this to locate shots before writing or deleting.',
   },
   create_production_roll: {
     'zh-CN': '在现有场次新增制片胶片（胶卷），自动创建一个空分镜。用 read_script 确认 sceneId。默认追加到该场末尾，可传名称，或用 placement 指定同场胶片及前后位置。返回 rollId，可继续调用 create_production_shots 填写分镜。',
@@ -455,7 +455,7 @@ export function scriptTools(execute: ScriptToolExecutor, locale: AgentLocale, au
 
     get_production_rolls_by_scene: scriptTool('get_production_rolls_by_scene', {
       description: desc('get_production_rolls_by_scene', locale),
-      inputSchema: z.object({ sceneId: z.string() }),
+      inputSchema: z.object({ sceneId: z.string(), rollId: z.string().min(1).optional() }),
     }),
 
     create_production_roll: scriptTool('create_production_roll', {

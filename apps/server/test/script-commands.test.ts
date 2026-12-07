@@ -1,7 +1,9 @@
 import { describe, expect, test } from 'vitest'
+import { asSchema } from 'ai'
 import { CHARACTER_COLOR_PRESETS, createEpisode, createId, createMemoryEntityStore, createDramaSession, seedFeatureFilm, seedFeatureFilmEntities } from '@dreamloom/script-core'
 import type { DramaSession, EntityStore, ProductionImageNodeId, ProductionRoll, ProductionShot } from '@dreamloom/script-core'
 import { executeScriptCommand, ScriptCommandError } from '@dreamloom/agent-runtime/agent/script-commands'
+import { scriptTools } from '@dreamloom/agent-runtime/agent/tools/script'
 import type { ScriptCommandName } from '@dreamloom/agent-runtime/agent/tools/script'
 import type { AgentLocale } from '@dreamloom/agent-runtime/i18n/locale'
 
@@ -614,6 +616,61 @@ describe('server script commands', () => {
     await expect(dispatchClientToolCall(runtime, 'delete_production_shot', { rollId: roll.id, shotId: first!.id }))
       .resolves.toEqual({ shotId: first!.id, deleted: true })
     expect(runtime.session.getProductionShotsByRoll(roll.id)).toEqual([{ ...second, order: 0 }])
+  })
+
+  test('查询目标胶片时返回相邻卷的末镜和首镜，跳过空镜', async () => {
+    const runtime = makeRuntime()
+    const { session } = runtime
+    const sceneId = 'scene_001' as ProductionRoll['sceneId']
+    const previous = session.addProductionRoll(sceneId)!
+    const target = session.addProductionRoll(sceneId)!
+    const next = session.addProductionRoll(sceneId)!
+    const tail = session.getProductionShotsByRoll(previous.id)[0]!
+    session.upsertProductionShot({ ...tail, text: '桌上原位置已空，手机留在人物右手。' })
+    session.upsertProductionShot({ ...tail, id: createId('pshot') as ProductionShot['id'], order: 1, text: '' })
+    const nextPlaceholder = session.getProductionShotsByRoll(next.id)[0]!
+    const head = {
+      ...nextPlaceholder,
+      sketchSource: { kind: 'canvas' as const, nodeId: 'canvas_phone' as ProductionImageNodeId },
+    }
+    session.upsertProductionShot(head)
+    session.upsertProductionShot({
+      ...head, id: createId('pshot') as ProductionShot['id'], order: 1, text: '把手机放入口袋。',
+    })
+
+    const tools = scriptTools((name, input) => {
+      if (name !== 'get_production_rolls_by_scene') throw new Error(`Unexpected command: ${name}`)
+      return dispatchClientToolCall(runtime, name, input)
+    }, 'zh-CN')
+    const tool = tools.get_production_rolls_by_scene
+    const input = await asSchema(tool.inputSchema).validate!({ sceneId, rollId: target.id })
+    if (!input.success) throw input.error
+    await expect(tool.execute!(input.value, { toolCallId: 'roll-boundaries', messages: [], context: {} }))
+      .resolves.toMatchObject({
+        rolls: [{ rollId: target.id, shots: [{ text: '' }] }],
+        continuity: {
+          previousRoll: { rollId: previous.id, lastShot: { id: tail.id, text: '桌上原位置已空，手机留在人物右手。' } },
+          nextRoll: { rollId: next.id, firstShot: head },
+        },
+      })
+  })
+
+  test('相邻胶片为空时保留胶片归属，不跨过它借用别卷镜头', async () => {
+    const runtime = makeRuntime()
+    const { session } = runtime
+    const sceneId = 'scene_001' as ProductionRoll['sceneId']
+    const earlier = session.addProductionRoll(sceneId)!
+    const empty = session.addProductionRoll(sceneId)!
+    const target = session.addProductionRoll(sceneId)!
+    const earlierShot = session.getProductionShotsByRoll(earlier.id)[0]!
+    session.upsertProductionShot({ ...earlierShot, text: '人物尚在屋外。' })
+
+    await expect(dispatchClientToolCall(runtime, 'get_production_rolls_by_scene', { sceneId, rollId: target.id }))
+      .resolves.toMatchObject({
+        continuity: { previousRoll: { rollId: empty.id, lastShot: null }, nextRoll: null },
+      })
+    await expect(dispatchClientToolCall(runtime, 'get_production_rolls_by_scene', { sceneId, rollId: 'proll_missing' }))
+      .rejects.toThrow(/roll not found in scene/)
   })
 
   test('update_production_shot 拒绝更新其他胶片的镜头或写入未知角色', async () => {
