@@ -231,7 +231,7 @@ describe('video-gen advanced inputs (keyframes / omni refs)', () => {
       method: 'POST', url: '/api/dramas/w-omni/video-gen/preflight', payload,
     })
     expect(response.statusCode).toBe(400)
-    expect(response.json().error.message).toContain('Storyboard image 2')
+    expect(response.json().error.message).toContain('The image for shot 2')
     expect(recorder.requests).toHaveLength(0)
   })
 
@@ -277,7 +277,7 @@ describe('video-gen advanced inputs (keyframes / omni refs)', () => {
     [{ durationSec: 31 }, 'accepts 3–30s'],
     [{ durationSec: 7.5 }, 'accepts 3–30s'],
     [{ resolution: '8k' }, 'Unsupported video resolution'],
-    [{ timeline: [{ text: 'Opening', durationSec: 5 }] }, 'Storyboard panels must correspond'],
+    [{ timeline: [{ text: 'Opening', durationSec: 5 }] }, 'Shot image references must match the timeline shots'],
   ])('preflight validates model settings and panel alignment for %j', async (overrides, message) => {
     const response = await app.inject({
       method: 'POST',

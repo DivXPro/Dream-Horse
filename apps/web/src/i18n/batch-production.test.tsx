@@ -120,7 +120,7 @@ describe('batch B5a production i18n', () => {
       />,
     )
     expect(screen.getByText('At least one production shot')).toBeInTheDocument()
-    expect(screen.getByText('At least one shot needs a storyboard image')).toBeInTheDocument()
+    expect(screen.getByText('At least one shot needs an image')).toBeInTheDocument()
 
     render(
       <PrereqList
@@ -150,8 +150,8 @@ describe('batch B5a production i18n', () => {
     )
     expect(screen.getByText('绑定布景')).toBeInTheDocument()
     expect(screen.getByText('出场角色缺形象图:char_1')).toBeInTheDocument()
-    expect(screen.getByText('至少一个制片分镜')).toBeInTheDocument()
-    expect(screen.getByText('至少一个分镜有分镜图')).toBeInTheDocument()
+    expect(screen.getByText('至少一个制片镜头')).toBeInTheDocument()
+    expect(screen.getByText('至少一个镜头需要配图')).toBeInTheDocument()
   })
 
   test('imageName label 返回 key+params,en 渲染 Image "{{name}}" 插值语法', async () => {

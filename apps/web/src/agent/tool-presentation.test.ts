@@ -98,6 +98,13 @@ describe('tool labels', () => {
   test('unknown tools have no label key (caller falls back to the raw name)', () => {
     expect(toolLabelKey('never_seen')).toBeUndefined()
   })
+
+  test.each([
+    ['pshot_1', 'production.nodes.genShotImage'],
+    ['shot_1', 'agent.tool.generateStoryboardImage'],
+  ])('uses the matching image generation label for %s', (shotId, labelKey) => {
+    expect(toolLabelKey('generate_storyboard_image', { shotId })).toBe(labelKey)
+  })
 })
 
 describe('tool summaries', () => {

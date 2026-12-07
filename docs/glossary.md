@@ -46,6 +46,9 @@ Drama 天然表示「要拍出来的一部东西」，比 Work / Project 更具�
 **「制片」= Production 已占用。** `ProductionView`、`production` 路由、`ProductionRoll`
 都在这一支上，因此 **不要** 再用 Production 指「剧目」。
 
+剧本侧的 `storyboard` 视图称为 **「分镜 / Storyboard」**。制片胶片中的 `ProductionShot` 称为
+**「镜头 / Shot」**，镜头列表标题为 **「镜头 / Shots」**，配图称为 **「镜头图 / Shot image」**。
+
 **保留词：**
 
 | 词 | 用途 |

@@ -9,7 +9,7 @@ export type { ToolPart } from './tool-presentation.js'
 export function ToolCard({ part }: { part: ToolPart }) {
   const { t } = useTranslation()
   const name = toolNameOf(part)
-  const labelKey = toolLabelKey(name)
+  const labelKey = toolLabelKey(name, part.input)
   const label = labelKey ? t(labelKey) : name
   const running = part.state === 'input-streaming' || part.state === 'input-available'
   const failed = part.state === 'output-error'

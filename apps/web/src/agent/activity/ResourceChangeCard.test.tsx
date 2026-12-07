@@ -117,16 +117,19 @@ describe('ResourceChangeCard', () => {
     expect(screen.getByText('雨夜来客')).toBeInTheDocument()
   })
 
-  test('batch shot writes report the affected count', () => {
+  test.each([
+    { tool: 'create_storyboard_shots', resource: 'storyboard-shot', receipt: '已写入 2 个分镜' },
+    { tool: 'create_production_shots', resource: 'production-roll', receipt: '已写入 2 个镜头' },
+  ] as const)('$tool reports the count using the matching term', ({ tool, resource, receipt }) => {
     render(
       <ResourceChangeCard
-        part={write('create_storyboard_shots', {
+        part={write(tool, {
           output: { shotIds: ['a', 'b'] },
-          toolMetadata: { impact: 'write', resource: 'storyboard-shot' },
+          toolMetadata: { impact: 'write', resource },
         })}
       />,
     )
-    expect(screen.getByText('已写入 2 个分镜')).toBeInTheDocument()
+    expect(screen.getByText(receipt)).toBeInTheDocument()
   })
 
   test('video jobs show their status and id', () => {

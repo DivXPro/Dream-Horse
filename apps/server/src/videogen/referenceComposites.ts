@@ -141,7 +141,7 @@ export async function renderStoryboardReference(
     const source = imageIds.has(panel.assetId) ? await deps.storage.get(panel.assetId) : null
     const image = source?.length ? await loadImage(source).catch(() => null) : null
     if (!image || !image.width || !image.height) {
-      throw new VideoGenError('INVALID_REQUEST', `Storyboard image ${panel.number} is missing or unreadable`)
+      throw new VideoGenError('INVALID_REQUEST', `The image for shot ${panel.number} is missing or unreadable`)
     }
     const x = GAP + (index % columns) * (panelWidth + GAP)
     const y = offsetY + GAP + Math.floor(index / columns) * rowHeight

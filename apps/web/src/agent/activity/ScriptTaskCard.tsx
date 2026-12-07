@@ -78,7 +78,7 @@ export function ScriptTaskCard({ task, parts, refsByCall, messageId, onResourceN
           {parts.map((part) => {
             const name = toolNameOf(part)
             if (!running && (part.state === 'input-streaming' || part.state === 'input-available')) {
-              return <ToolChipLine key={part.toolCallId} icon={<CircleNotch className="size-3.5" />} label={t(toolLabelKey(name) ?? name)} chip={t('agent.scriptTask.incomplete')} />
+              return <ToolChipLine key={part.toolCallId} icon={<CircleNotch className="size-3.5" />} label={t(toolLabelKey(name, part.input) ?? name)} chip={t('agent.scriptTask.incomplete')} />
             }
             const refs = refsByCall.get(part.toolCallId)
             return (

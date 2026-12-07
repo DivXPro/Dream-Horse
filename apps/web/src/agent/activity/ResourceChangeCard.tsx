@@ -11,7 +11,7 @@ export function ResourceChangeCard({ part }: { part: ToolPart }) {
   const { t } = useTranslation()
   const change = describeToolChange(part)
   const name = toolNameOf(part)
-  const labelKey = toolLabelKey(name)
+  const labelKey = toolLabelKey(name, part.input)
   const resource = change.resourceKey ? t(change.resourceKey) : ''
   const action = t(change.actionKey, { resource, ...change.actionParams })
   const failed = change.failed

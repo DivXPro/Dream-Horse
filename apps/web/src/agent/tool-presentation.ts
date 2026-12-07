@@ -242,7 +242,11 @@ const TOOL_LABEL_KEYS: Record<string, string> = {
   export_camera_studio_video: 'agent.tool.cameraStudioExportVideo',
 }
 
-export function toolLabelKey(name: string): string | undefined {
+export function toolLabelKey(name: string, input?: unknown): string | undefined {
+  if (name === 'generate_storyboard_image' && input && typeof input === 'object' &&
+    'shotId' in input && typeof input.shotId === 'string' && input.shotId.startsWith('pshot_')) {
+    return 'production.nodes.genShotImage'
+  }
   return TOOL_LABEL_KEYS[name]
 }
 
@@ -285,7 +289,12 @@ export function summarizeTool(part: ToolPart): LocalizedText | null {
   }
   if (o['found'] === false) return { key: 'agent.toolSummary.jobMissing' }
   if (Array.isArray(o['shotIds']))
-    return { key: 'agent.toolSummary.shotsWritten', params: { count: o['shotIds'].length } }
+    return {
+      key: toolNameOf(part) === 'create_production_shots'
+        ? 'agent.toolSummary.productionShotsWritten'
+        : 'agent.toolSummary.shotsWritten',
+      params: { count: o['shotIds'].length },
+    }
   if (Array.isArray(o['blockIds']))
     return { key: 'agent.toolSummary.blocksWritten', params: { count: o['blockIds'].length } }
   if (o['deleted'] === true) return { key: 'agent.toolSummary.deleted' }
@@ -446,7 +455,14 @@ export function describeToolChange(part: ToolPart): ChangeView {
   }
   if (name === 'create_storyboard_shots' || name === 'create_production_shots') {
     const count = Array.isArray(output?.['shotIds']) ? output['shotIds'].length : 0
-    return { actionKey: 'agent.change.shotsWritten', actionParams: { count }, details, failed }
+    return {
+      actionKey: name === 'create_production_shots'
+        ? 'agent.change.productionShotsWritten'
+        : 'agent.change.shotsWritten',
+      actionParams: { count },
+      details,
+      failed,
+    }
   }
   if (name === 'move_storyboard_shot' && typeof output?.['moved'] === 'boolean') {
     return {

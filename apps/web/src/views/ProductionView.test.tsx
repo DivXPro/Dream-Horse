@@ -1625,15 +1625,15 @@ describe('ProductionView 场次导航与泳道', () => {
     const node = await screen.findByTestId(`flow-roll-node-${roll.id}`)
     fireEvent.mouseEnter(node)
     const header = within(node).getByTestId(`flow-roll-node-${roll.id}-title-row`)
-    expect(within(header).getByText('分镜')).toBeInTheDocument()
+    expect(within(header).getByText('镜头')).toBeInTheDocument()
     expect(within(header).getByText('胶片 1')).toBeInTheDocument()
     const toolbar = within(node).getByTestId(`flow-roll-node-${roll.id}-toolbar`)
-    expect(within(toolbar).queryByRole('button', { name: '添加分镜' })).not.toBeInTheDocument()
-    expect(within(node).getAllByRole('button', { name: '添加分镜' })).toHaveLength(1)
-    expect(within(node).getByRole('button', { name: '添加分镜' })).toHaveClass('border-dashed')
+    expect(within(toolbar).queryByRole('button', { name: '添加镜头' })).not.toBeInTheDocument()
+    expect(within(node).getAllByRole('button', { name: '添加镜头' })).toHaveLength(1)
+    expect(within(node).getByRole('button', { name: '添加镜头' })).toHaveClass('border-dashed')
     expect(within(node).getByTestId(`flow-shot-${shot.id}`)).toBeInTheDocument()
     expect(within(node).queryByTestId(`flow-timeline-${roll.id}`)).not.toBeInTheDocument()
-    expect(within(node).queryByRole('button', { name: '生成分镜图' })).not.toBeInTheDocument()
+    expect(within(node).queryByRole('button', { name: '生成镜头图' })).not.toBeInTheDocument()
   })
 
   test('场景与角色节点渲染只读阅览卡并可切换已有视图', async () => {
@@ -2017,7 +2017,7 @@ describe('ProductionView 场次导航与泳道', () => {
     expect(within(node).queryByText('参考图')).not.toBeInTheDocument()
 
     const rollNode = screen.getByTestId(`flow-roll-node-${roll.id}`)
-    fireEvent.click(within(rollNode).getByRole('button', { name: '添加分镜' }))
+    fireEvent.click(within(rollNode).getByRole('button', { name: '添加镜头' }))
     const shots = session.getProductionShotsByRoll(roll.id)
     expect(shots).toHaveLength(2)
     expect(shots[1]!.order).toBe(1)
@@ -2033,16 +2033,16 @@ describe('ProductionView 场次导航与泳道', () => {
     const list = await screen.findByTestId(`flow-shot-list-${roll.id}`)
     const node = await screen.findByTestId(`flow-roll-node-${roll.id}`)
     await showRollToolbar(roll)
-    const emptyButton = within(node).getByRole('button', { name: '添加分镜' })
-    expect(within(node).getAllByRole('button', { name: '添加分镜' })).toHaveLength(1)
+    const emptyButton = within(node).getByRole('button', { name: '添加镜头' })
+    expect(within(node).getAllByRole('button', { name: '添加镜头' })).toHaveLength(1)
     expect(emptyButton).toHaveClass('h-32', 'border-dashed')
     fireEvent.click(emptyButton)
     const [first] = session.getProductionShotsByRoll(roll.id)
     expect(first).toMatchObject({ order: 0, text: '', rollId: roll.id })
 
     const firstCard = within(list).getByTestId(`flow-shot-${first!.id}`)
-    const footerButton = within(node).getByRole('button', { name: '添加分镜' })
-    expect(within(node).getAllByRole('button', { name: '添加分镜' })).toHaveLength(1)
+    const footerButton = within(node).getByRole('button', { name: '添加镜头' })
+    expect(within(node).getAllByRole('button', { name: '添加镜头' })).toHaveLength(1)
     expect(footerButton).toHaveClass('w-full', 'border-dashed')
     expect(footerButton).not.toHaveClass('h-32')
     expect(firstCard).not.toContainElement(footerButton)
@@ -2061,7 +2061,7 @@ describe('ProductionView 场次导航与泳道', () => {
     renderView(session, entityStore)
 
     const node = await screen.findByTestId(`flow-roll-node-${roll.id}`)
-    fireEvent.click(within(node).getByRole('button', { name: '添加分镜' }))
+    fireEvent.click(within(node).getByRole('button', { name: '添加镜头' }))
     expect(session.getProductionShotsByRoll(roll.id)).toMatchObject([
       { id: first.id, order: 0 },
       { id: legacy.id, order: 1, text: legacy.text },
@@ -2100,7 +2100,7 @@ describe('ProductionView 场次导航与泳道', () => {
     expect(within(card).getByRole('button', { name: '选择草图' })).toBeEnabled()
 
     vi.mocked(toast.success).mockClear()
-    fireEvent.click(within(card).getByRole('button', { name: '删除分镜 1' }))
+    fireEvent.click(within(card).getByRole('button', { name: '删除镜头 1' }))
     expect(session.getProductionShotsByRoll(roll.id)).toEqual([])
     expect(toast.success).not.toHaveBeenCalled()
   })
@@ -2121,7 +2121,7 @@ describe('ProductionView 场次导航与泳道', () => {
     expect(within(card).getByRole('button', { name: '替换草图' })).toHaveClass('nodrag')
     const canvasDoubleClick = vi.fn()
     card.addEventListener('dblclick', canvasDoubleClick)
-    const shotImage = within(image).getByRole('img', { name: '分镜 1 分镜图' })
+    const shotImage = within(image).getByRole('img', { name: '镜头 1 的配图' })
     expect(shotImage).not.toHaveClass('cursor-zoom-in')
     fireEvent.doubleClick(shotImage)
     const preview = await screen.findByTestId('image-preview-overlay')
@@ -2309,7 +2309,7 @@ describe('ProductionView 场次导航与泳道', () => {
 
     const toolbar = await showRollToolbar(roll)
     const importButton = within(toolbar).getByRole('button', { name: '从剧本导入草图' })
-    expect(within(toolbar).queryByRole('button', { name: '智能分镜' })).not.toBeInTheDocument()
+    expect(within(toolbar).queryByRole('button', { name: '智能拆镜' })).not.toBeInTheDocument()
     const onPrompt = vi.fn()
     window.addEventListener(AGENT_PROMPT_EVENT, onPrompt)
     try {
@@ -2360,7 +2360,7 @@ describe('ProductionView 胶片管理(卡条)', () => {
 
     const emptyState = await screen.findByTestId('production-no-roll')
     expect(within(emptyState).getByRole('heading', { name: '本场还没有胶片' })).toBeInTheDocument()
-    expect(within(emptyState).getByText('添加第一卷，开始组织这场戏的画面分镜。')).toBeInTheDocument()
+    expect(within(emptyState).getByText('添加第一卷，开始安排这场戏的镜头。')).toBeInTheDocument()
     expect(emptyState.querySelector('svg')).toHaveAttribute('aria-hidden', 'true')
     expect(emptyState).toHaveClass('min-h-0', 'flex-1', 'items-center', 'justify-center')
     expect(emptyState).not.toHaveClass('min-h-full')
@@ -2422,7 +2422,7 @@ describe('ProductionView 胶片管理(卡条)', () => {
     // 二次确认:标题是功能文字,数量在详情里。
     const dialog = await screen.findByTestId(`roll-confirm-${roll.id}`)
     expect(dialog).toHaveTextContent('删除胶片')
-    expect(dialog).toHaveTextContent('1 个分镜')
+    expect(dialog).toHaveTextContent('1 个镜头')
     fireEvent.click(within(dialog).getByTestId(`roll-confirm-delete-${roll.id}`))
 
     expect(session.getProductionRoll(roll.id)).toBeUndefined()
@@ -2621,7 +2621,7 @@ describe('ProductionView 开拍链路(按卷)', () => {
     let storyboardAvailable = false
     const fetchFn: typeof fetch = async (url, init) => {
       if (String(url).endsWith('/video-gen/preflight') && !storyboardAvailable) {
-        return json({ error: { code: 'INVALID_BODY', message: 'Storyboard image 1 is missing or unreadable' } }, 400)
+        return json({ error: { code: 'INVALID_BODY', message: 'The image for shot 1 is missing or unreadable' } }, 400)
       }
       return api.fetchFn(url, init)
     }
@@ -2630,7 +2630,7 @@ describe('ProductionView 开拍链路(按卷)', () => {
     const status = await screen.findByTestId(`flow-shoot-status-${roll.id}`)
     fireEvent.click(status)
     const missing = await screen.findByTestId(`flow-shoot-missing-${roll.id}`)
-    expect(missing).toHaveTextContent('Storyboard image 1 is missing or unreadable')
+    expect(missing).toHaveTextContent('The image for shot 1 is missing or unreadable')
     const shoot = screen.getByTestId(`flow-shoot-${roll.id}`)
     expect(shoot).toBeDisabled()
     expect(api.calls.some((call) => call.body?.rollId === roll.id)).toBe(false)
@@ -2723,7 +2723,7 @@ describe('ProductionView 开拍链路(按卷)', () => {
     expect(screen.queryByTestId(`flow-shoot-missing-${roll.id}`)).not.toBeInTheDocument()
     fireEvent.click(await screen.findByTestId(`flow-shoot-status-${roll.id}`))
     const missing = await screen.findByTestId(`flow-shoot-missing-${roll.id}`)
-    expect(missing).toHaveTextContent('至少一个分镜有分镜图')
+    expect(missing).toHaveTextContent('至少一个镜头需要配图')
     const dots = missing.querySelectorAll('li > span[aria-hidden="true"]')
     expect(dots).toHaveLength(2)
     expect(missing).toHaveTextContent('视频生成未配置')
@@ -2746,12 +2746,12 @@ describe('ProductionView 开拍链路(按卷)', () => {
     const status = await screen.findByTestId(`flow-shoot-status-${roll.id}`)
     expect(status).toHaveAttribute('aria-label', '查看拍摄提示 1 条')
     expect(
-      screen.queryByText('分镜拼图占用 1 个名额，另有 1 张外观参考超出模型上限'),
+      screen.queryByText('镜头拼图占用 1 个名额，另有 1 张外观参考超出模型上限'),
     ).not.toBeInTheDocument()
 
     fireEvent.click(status)
     const missing = await screen.findByTestId(`flow-shoot-missing-${roll.id}`)
-    expect(missing).toHaveTextContent('分镜拼图占用 1 个名额，另有 1 张外观参考超出模型上限')
+    expect(missing).toHaveTextContent('镜头拼图占用 1 个名额，另有 1 张外观参考超出模型上限')
     const dots = missing.querySelectorAll('li > span[aria-hidden="true"]')
     expect(dots).toHaveLength(1)
     expect(dots[0]).toHaveClass('bg-amber-400')
@@ -4270,7 +4270,7 @@ describe('ProductionView 图片节点', () => {
       ]
       act(() => events.open())
       expect(await within(image).findByRole('img', { name: '图片节点参考图' })).toHaveAttribute('src', '/api/assets/asset_node_live')
-      expect(await within(shotCard).findByRole('img', { name: '分镜 1 分镜图' })).toHaveAttribute('src', '/api/assets/asset_shot_live')
+      expect(await within(shotCard).findByRole('img', { name: '镜头 1 的配图' })).toHaveAttribute('src', '/api/assets/asset_shot_live')
       for (const media of [nodeMedia, setMedia]) {
         expect(media.getByTestId('media-busy')).toHaveAttribute('data-busy', 'false')
       }
@@ -6511,7 +6511,7 @@ describe('ProductionView 图片节点自动参考', () => {
     expect(screen.getByTestId('rf-node-roll')).toHaveAttribute('data-connectable', 'true')
     expect(screen.getByTestId('rf-node-shoot')).toHaveAttribute('data-connectable', 'true')
     const shootNode = screen.getByTestId('rf-node-shoot')
-    expect(screen.getByTestId('shoot-input-label-roll-shoot')).toHaveTextContent(/^分镜1\/1$/)
+    expect(screen.getByTestId('shoot-input-label-roll-shoot')).toHaveTextContent(/^镜头1\/1$/)
     expect(within(shootNode).getByTestId('shoot-input-image-shoot')).toBeInTheDocument()
     expect(
       within(within(shootNode).getByTestId('shoot-input-image-shoot')).getByTestId(
@@ -6634,8 +6634,11 @@ describe('ProductionView 图片节点自动参考', () => {
       await act(async () => {
         await getI18n().changeLanguage('en')
       })
+      const rollNode = screen.getByTestId(`flow-roll-node-${roll.id}`)
+      expect(within(rollNode).getByText('Shots')).toBeInTheDocument()
+      expect(screen.getByRole('switch', { name: 'Use shot images as references' })).toBeInTheDocument()
       const label = screen.getByTestId('shoot-input-label-roll-shoot')
-      expect(label).toHaveTextContent(/^Storyboard1\/1$/)
+      expect(label).toHaveTextContent(/^Shots1\/1$/)
       expect(label).not.toHaveTextContent('production.nodes')
       const shotLabel = screen.getByTestId(`shot-input-label-image-${shot.id}`)
       expect(shotLabel).toHaveTextContent(/^Image0\/1$/)

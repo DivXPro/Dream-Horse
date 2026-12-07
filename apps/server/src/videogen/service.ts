@@ -538,7 +538,7 @@ function parseStoryboardAssetIds(value: unknown): (string | null)[] | undefined 
   if (!Array.isArray(value) || value.length > BRIEF_SHOTS_MAX ||
     value.some((id) => id !== null && (typeof id !== 'string' || id.length === 0 || id.length > ASSET_ID_MAX)) ||
     !value.some((id) => id !== null)) {
-    throw new VideoGenError('INVALID_REQUEST', 'Storyboard reference requires at least one image and at most 24 panels')
+    throw new VideoGenError('INVALID_REQUEST', 'Shot image references require at least one image and support up to 24 shots')
   }
   return value as (string | null)[]
 }
@@ -705,18 +705,18 @@ export class VideoGenService implements GenJobAdvancer {
     timeline: ReturnType<typeof parseTimeline>,
   ) {
     if (body['mode'] !== 'image_to_video') {
-      throw new VideoGenError('INVALID_REQUEST', 'Storyboard references require image-to-video mode')
+      throw new VideoGenError('INVALID_REQUEST', 'Shot image references require image-to-video mode')
     }
     if (storyboardReferenceCap(caps) === 0) {
-      throw new VideoGenError('INVALID_REQUEST', 'The selected video model does not accept storyboard references')
+      throw new VideoGenError('INVALID_REQUEST', 'The selected video model does not accept shot image references')
     }
     if (body['firstFrameAssetId'] || body['lastFrameAssetId'] ||
       (Array.isArray(body['keyframeAssetIds']) && body['keyframeAssetIds'].length > 0) ||
       timeline?.some((entry) => entry.keyframeAssetId)) {
-      throw new VideoGenError('INVALID_REQUEST', 'A storyboard reference cannot be submitted with keyframes')
+      throw new VideoGenError('INVALID_REQUEST', 'Shot image references cannot be submitted with keyframes')
     }
     if (timeline?.length !== assetIds.length) {
-      throw new VideoGenError('INVALID_REQUEST', 'Storyboard panels must correspond to the timeline shots')
+      throw new VideoGenError('INVALID_REQUEST', 'Shot image references must match the timeline shots')
     }
   }
 
@@ -725,12 +725,12 @@ export class VideoGenService implements GenJobAdvancer {
     const constraint = caps.referenceImageConstraint
     if (constraint) {
       const violation = mediaConstraintViolation({ width, height }, constraint)
-      if (violation) throw new VideoGenError('INVALID_REQUEST', `Storyboard reference: ${violation}`)
+      if (violation) throw new VideoGenError('INVALID_REQUEST', `Shot image collage: ${violation}`)
       if (constraint.mimeTypes && !constraint.mimeTypes.includes('image/jpeg')) {
         throw new VideoGenError('INVALID_REQUEST', 'The selected video model does not accept JPEG references')
       }
       if (constraint.maxBytes !== undefined && buffer.length > constraint.maxBytes) {
-        throw new VideoGenError('INVALID_REQUEST', `Storyboard reference exceeds ${formatByteLimit(constraint.maxBytes)}`)
+        throw new VideoGenError('INVALID_REQUEST', `The shot image collage exceeds ${formatByteLimit(constraint.maxBytes)}`)
       }
     }
     return buffer
