@@ -51,6 +51,12 @@ describe('electron-builder config', () => {
     }
   })
 
+  it('ships the Windows tray icon as a loose resource', () => {
+    const win = builder.win as { extraResources: { from: string; to: string }[] }
+    expect(win.extraResources).toContainEqual({ from: 'build/icon.ico', to: 'tray-icon.ico' })
+    expect(existsSync(join(desktopDir, 'build', 'icon.ico'))).toBe(true)
+  })
+
   it('unpacks native modules and pdfjs/loro wasm assets from the asar', () => {
     const asarUnpack = builder.asarUnpack as string[]
     for (const pattern of [

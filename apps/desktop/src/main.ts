@@ -1,6 +1,6 @@
 import { join } from 'node:path'
-import { BrowserWindow, app, dialog, utilityProcess } from 'electron'
-import { installApplicationMenu } from './application-menu.js'
+import { BrowserWindow, app, dialog, utilityProcess, type Tray } from 'electron'
+import { createWindowsTray, installApplicationMenu } from './application-menu.js'
 import { bindCameraAgentSession, disposeCameraWindow } from './camera-ipc.js'
 import { configureDesktopIdentity, resolveDesktopPaths } from './paths.js'
 import { startDesktopRuntime, type DesktopRuntime } from './runtime.js'
@@ -64,11 +64,32 @@ export async function bootstrap(): Promise<void> {
     app.dock?.setIcon(join(app.getAppPath(), 'build', 'icon.png'))
   }
 
-  app.on('second-instance', () => {
-    if (!mainWindow) return
-    if (mainWindow.isMinimized()) mainWindow.restore()
-    mainWindow.focus()
-  })
+  const isWindows = process.platform === 'win32'
+  let quitting = false
+  let tray: Tray | undefined
+
+  function showWindow(win: BrowserWindow | null) {
+    if (!win || win.isDestroyed() || quitting) return
+    if (win.isMinimized()) win.restore()
+    if (!win.isVisible()) win.show()
+    win.focus()
+  }
+
+  function attachCloseToTray(win: BrowserWindow) {
+    win.on('close', (event) => {
+      if (quitting) return
+      event.preventDefault()
+      try {
+        tray ??= createWindowsTray(() => showWindow(win))
+      } catch (error) {
+        console.error('[main] Could not create Windows tray:', error)
+        return
+      }
+      win.hide()
+    })
+  }
+
+  app.on('second-instance', () => showWindow(mainWindow))
 
   app.on('window-all-closed', () => {
     if (process.platform !== 'darwin') app.quit()
@@ -90,7 +111,10 @@ export async function bootstrap(): Promise<void> {
       return
     }
     const save = mainWindow && !mainWindow.isDestroyed() && disposeCameraWindow(mainWindow)
-    if (!save) return
+    if (!save) {
+      quitting = true
+      return
+    }
     event.preventDefault()
     savingScene = true
     void save.then(() => {
@@ -107,6 +131,7 @@ export async function bootstrap(): Promise<void> {
     event.preventDefault()
     runtimeCloseStarted ??= (async () => {
       try {
+        tray?.destroy()
         await runtime?.close()
         await installPendingUpdate()
         app.exit(0)
@@ -121,7 +146,8 @@ export async function bootstrap(): Promise<void> {
   try {
     installApplicationMenu()
     startAutomaticUpdateChecks()
-    mainWindow = await createStartupWindow(parseWebDevUrl(process.env.DREAMLOOM_WEB_DEV_URL) ?? 'http://127.0.0.1')
+    const webOrigin = parseWebDevUrl(process.env.DREAMLOOM_WEB_DEV_URL) ?? 'http://127.0.0.1'
+    mainWindow = await createStartupWindow(webOrigin, isWindows ? attachCloseToTray : undefined)
     runtime = await resolveRuntime()
     if (mainWindow.isDestroyed()) return
     mainWindow = await createMainWindow(runtime, mainWindow)

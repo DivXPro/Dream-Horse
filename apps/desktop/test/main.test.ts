@@ -1,12 +1,24 @@
+import { join } from 'node:path'
+import type { MenuItemConstructorOptions } from 'electron'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 const mocks = vi.hoisted(() => {
   const handlers: Record<string, ((...args: unknown[]) => void)[]> = {}
   const win = {
     focus: vi.fn(),
+    hide: vi.fn(),
+    on: vi.fn<(event: string, handler: (event: { preventDefault(): void }) => void) => void>(),
+    show: vi.fn(),
     restore: vi.fn(),
     isDestroyed: vi.fn(() => false),
     isMinimized: vi.fn(() => false),
+    isVisible: vi.fn(() => true),
+  }
+  const tray = {
+    destroy: vi.fn(),
+    on: vi.fn<(event: string, handler: () => void) => void>(),
+    setContextMenu: vi.fn(),
+    setToolTip: vi.fn(),
   }
   const embeddedRuntime = {
     origin: 'http://127.0.0.1:4999',
@@ -16,12 +28,17 @@ const mocks = vi.hoisted(() => {
   return {
     handlers,
     win,
+    tray,
+    createTray: vi.fn(function (_iconPath: string) { return tray }),
+    buildMenu: vi.fn((items: MenuItemConstructorOptions[]) => items),
     embeddedRuntime,
     app: {
       requestSingleInstanceLock: vi.fn(() => true),
       quit: vi.fn(),
       exit: vi.fn(),
       setName: vi.fn(),
+      getLocale: vi.fn(() => 'zh-CN'),
+      getName: vi.fn(() => 'DreamHorse'),
       getPath: vi.fn(() => '/mock/user-data'),
       getAppPath: vi.fn(() => '/mock/desktop'),
       getVersion: vi.fn(() => '0.0.0'),
@@ -33,7 +50,10 @@ const mocks = vi.hoisted(() => {
     },
     dialog: { showErrorBox: vi.fn() },
     forkAgent: vi.fn(),
-    createStartupWindow: vi.fn(async () => win),
+    createStartupWindow: vi.fn(async (_origin: string, onCreated?: (window: typeof win) => void) => {
+      onCreated?.(win)
+      return win
+    }),
     createMainWindow: vi.fn((runtime: unknown) => {
       void runtime
       return Promise.resolve(win)
@@ -57,11 +77,16 @@ vi.mock('electron', () => ({
   dialog: mocks.dialog,
   utilityProcess: { fork: mocks.forkAgent },
   BrowserWindow: { getAllWindows: vi.fn(() => []) },
+  Menu: { buildFromTemplate: mocks.buildMenu },
+  Tray: mocks.createTray,
 }))
 vi.mock('../src/window.js', () => ({ createMainWindow: mocks.createMainWindow, createStartupWindow: mocks.createStartupWindow }))
 vi.mock('../src/runtime.js', () => ({ startDesktopRuntime: mocks.startDesktopRuntime }))
 vi.mock('../src/paths.js', () => ({ resolveDesktopPaths: mocks.resolveDesktopPaths }))
-vi.mock('../src/application-menu.js', () => ({ installApplicationMenu: vi.fn() }))
+vi.mock('../src/application-menu.js', async (importOriginal) => ({
+  ...await importOriginal<typeof import('../src/application-menu.js')>(),
+  installApplicationMenu: vi.fn(),
+}))
 vi.mock('../src/camera-ipc.js', () => ({ disposeCameraWindow: mocks.disposeCameraWindow }))
 vi.mock('../src/updater.js', () => ({
   installPendingUpdate: mocks.installPendingUpdate,
@@ -78,6 +103,8 @@ beforeEach(() => {
   for (const key of Object.keys(mocks.handlers)) delete mocks.handlers[key]
   vi.clearAllMocks()
   mocks.app.requestSingleInstanceLock.mockReturnValue(true)
+  mocks.app.isPackaged = false
+  mocks.win.isVisible.mockReturnValue(true)
   savedDevUrl = process.env.DREAMLOOM_WEB_DEV_URL
   delete process.env.DREAMLOOM_WEB_DEV_URL
   vi.stubEnv('DREAMLOOM_DESKTOP_AGENT_MODE', undefined)
@@ -85,6 +112,7 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.unstubAllEnvs()
+  vi.unstubAllGlobals()
   if (savedDevUrl === undefined) delete process.env.DREAMLOOM_WEB_DEV_URL
   else process.env.DREAMLOOM_WEB_DEV_URL = savedDevUrl
 })
@@ -147,6 +175,76 @@ describe('bootstrap single-instance semantics', () => {
     handlers![0]!()
     expect(mocks.win.isMinimized).toHaveBeenCalled()
     expect(mocks.win.focus).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('Windows close to tray', () => {
+  beforeEach(() => {
+    vi.stubGlobal('process', Object.create(process, {
+      platform: { value: 'win32' },
+      resourcesPath: { value: '/mock/resources' },
+    }))
+    mocks.app.isPackaged = true
+  })
+
+  it.each(['icon click', 'Show DreamHorse menu command'])(
+    'keeps the app running and restores the same window through the tray %s',
+    async (entry) => {
+      const { bootstrap } = await importMain()
+      await bootstrap()
+      expect(mocks.createTray).not.toHaveBeenCalled()
+      const onClose = mocks.win.on.mock.calls.find(([event]) => event === 'close')?.[1]
+      expect(onClose).toBeTypeOf('function')
+      const close = { preventDefault: vi.fn() }
+
+      onClose!(close)
+      expect(close.preventDefault).toHaveBeenCalledOnce()
+      expect(mocks.createTray).toHaveBeenCalledWith(join('/mock/resources', 'tray-icon.ico'))
+      expect(mocks.win.hide).toHaveBeenCalledOnce()
+      expect(mocks.app.quit).not.toHaveBeenCalled()
+      expect(mocks.disposeCameraWindow).not.toHaveBeenCalled()
+
+      mocks.win.isVisible.mockReturnValue(false)
+      const click = entry === 'icon click'
+        ? mocks.tray.on.mock.calls.find(([event]) => event === 'click')?.[1]
+        : mocks.buildMenu.mock.lastCall?.[0][0]?.click
+      expect(click).toBeTypeOf('function')
+      click!({} as Electron.MenuItem, undefined, {} as Electron.KeyboardEvent)
+      expect(mocks.win.show).toHaveBeenCalledOnce()
+      expect(mocks.win.focus).toHaveBeenCalledOnce()
+      onClose!(close)
+      expect(mocks.createTray).toHaveBeenCalledOnce()
+    },
+  )
+
+  it('offers a tray quit command and allows a real quit after the scene saves', async () => {
+    const { bootstrap } = await importMain()
+    await bootstrap()
+    const onClose = mocks.win.on.mock.calls.find(([event]) => event === 'close')?.[1]
+    onClose?.({ preventDefault: vi.fn() })
+    expect(mocks.tray.setContextMenu).toHaveBeenCalledWith([
+      expect.objectContaining({ label: '显示梦马', click: expect.any(Function) }),
+      { type: 'separator' },
+      expect.objectContaining({ role: 'quit', label: '退出' }),
+    ])
+
+    const quit = mocks.handlers['before-quit']![0]!
+    const beforeQuit = { preventDefault: vi.fn() }
+    mocks.disposeCameraWindow.mockResolvedValueOnce(undefined)
+    quit(beforeQuit)
+    expect(beforeQuit.preventDefault).toHaveBeenCalledOnce()
+    await new Promise((resolve) => setImmediate(resolve))
+    expect(mocks.app.quit).toHaveBeenCalledOnce()
+
+    quit({ preventDefault: vi.fn() })
+    const closeForQuit = { preventDefault: vi.fn() }
+    onClose?.(closeForQuit)
+    expect(closeForQuit.preventDefault).not.toHaveBeenCalled()
+    mocks.handlers['will-quit']![0]!({ preventDefault: vi.fn() })
+    await new Promise((resolve) => setImmediate(resolve))
+    expect(mocks.tray.destroy).toHaveBeenCalledOnce()
+    expect(mocks.embeddedRuntime.close).toHaveBeenCalledOnce()
+    expect(mocks.app.exit).toHaveBeenCalledWith(0)
   })
 })
 

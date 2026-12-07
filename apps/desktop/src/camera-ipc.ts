@@ -834,7 +834,7 @@ export function attachCameraIpc(win: BrowserWindow, runtime: DesktopRuntime, cre
   ipcMain.on(cameraChannels.agentResult, agentResult)
 
   win.on('close', (event) => {
-    if (allowClose || !camera.hasScene()) return
+    if (event.defaultPrevented || allowClose || !camera.hasScene()) return
     event.preventDefault()
     if (disposing) return
     void camera.command({ type: 'dispose' }).then(() => {

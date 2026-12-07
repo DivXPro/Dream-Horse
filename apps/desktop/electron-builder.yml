@@ -78,6 +78,9 @@ mac:
 
 win:
   icon: build/icon.ico
+  extraResources:
+    - from: build/icon.ico
+      to: tray-icon.ico
   target:
     - target: nsis
       arch: [x64]

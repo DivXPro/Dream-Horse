@@ -80,6 +80,13 @@ afterEach(() => {
 })
 
 describe('Agent IPC for the active Camera Studio scene', () => {
+  it('keeps the scene mounted when the window close was already canceled', async () => {
+    const sends = webContents.send.mock.calls.length
+    windowEvents.emit('close', { defaultPrevented: true, preventDefault: vi.fn() })
+    await new Promise((resolve) => setImmediate(resolve))
+    expect(webContents.send).toHaveBeenCalledTimes(sends)
+  })
+
   it('only dispatches the current drama and scene and accepts a projected renderer result', async () => {
     await expect(bindCameraAgentSession(win, { ...scope, dramaId: 'other' })({ type: 'inspect' }))
       .rejects.toMatchObject({ code: 'SCENE_NOT_OPEN' })

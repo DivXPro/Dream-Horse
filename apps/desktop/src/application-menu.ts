@@ -1,4 +1,5 @@
-import { app, BrowserWindow, dialog, Menu, type MenuItemConstructorOptions, type MessageBoxOptions } from 'electron'
+import { join } from 'node:path'
+import { app, BrowserWindow, dialog, Menu, Tray, type MenuItemConstructorOptions, type MessageBoxOptions } from 'electron'
 import { createCameraMenuItem, type CameraMenuItemCopy } from './camera-ipc.js'
 import { appNavigationChannels } from './app-navigation-protocol.js'
 import { loadHoldToQuitHelper } from './hold-to-quit.js'
@@ -10,6 +11,7 @@ type MenuCopy = {
   view: string
   window: string
   help: string
+  show: string
   about: string
   settings: string
   services: string
@@ -68,6 +70,7 @@ function menuCopy(): MenuCopy {
       view: '视图',
       window: '窗口',
       help: '帮助',
+      show: `显示${appName}`,
       about: `关于${appName}`,
       settings: '设置…',
       services: '服务',
@@ -129,6 +132,7 @@ function menuCopy(): MenuCopy {
     view: 'View',
     window: 'Window',
     help: 'Help',
+    show: `Show ${appName}`,
     about: `About ${appName}`,
     settings: 'Settings…',
     services: 'Services',
@@ -354,17 +358,48 @@ function windowMenu(copy: MenuCopy, isMac: boolean): MenuItemConstructorOptions 
   return { role: 'windowMenu', label: copy.window, submenu }
 }
 
+function quitMenuItem(copy: MenuCopy): MenuItemConstructorOptions {
+  return { role: 'quit', label: copy.quit }
+}
+
+export function createWindowsTray(showWindow: () => void): Tray {
+  const icon = app.isPackaged
+    ? join(process.resourcesPath, 'tray-icon.ico')
+    : join(app.getAppPath(), 'build', 'icon.ico')
+  const copy = menuCopy()
+  const contextMenu = Menu.buildFromTemplate([
+    { label: copy.show, click: showWindow },
+    { type: 'separator' },
+    quitMenuItem(copy),
+  ])
+  const tray = new Tray(icon)
+  tray.setToolTip(app.getName())
+  tray.setContextMenu(contextMenu)
+  tray.on('click', showWindow)
+  return tray
+}
+
 export function installApplicationMenu() {
-  const existing = Menu.getApplicationMenu()
-  if (existing?.getMenuItemById('camera-studio')) return
-  const help = existing?.items.find((item) => item.role === 'help')?.submenu
   const isMac = process.platform === 'darwin'
+  const isWindows = process.platform === 'win32'
+  const existing = Menu.getApplicationMenu()
+  if (existing?.getMenuItemById(isWindows ? 'check-for-updates' : 'camera-studio')) return
+  const help = existing?.items.find((item) => item.role === 'help')?.submenu
   if (isMac) loadHoldToQuitHelper()
   const copy = menuCopy()
   const checkUpdate = updateMenuItem(copy)
   const settings = createSettingsMenuItem(copy)
   let helpMenu: Menu | MenuItemConstructorOptions[] | undefined = help
-  if (!isMac) helpMenu = help ? Menu.buildFromTemplate([...help.items, checkUpdate]) : [checkUpdate]
+  if (!isMac && !isWindows) helpMenu = help ? Menu.buildFromTemplate([...help.items, checkUpdate]) : [checkUpdate]
+  const fileCommands: MenuItemConstructorOptions[] = [settings]
+  if (isWindows) {
+    app.setAboutPanelOptions({
+      applicationName: app.getName(),
+      applicationVersion: app.getVersion(),
+    })
+    fileCommands.push({ type: 'separator' }, checkUpdate, { role: 'about', label: copy.about })
+  }
+  fileCommands.push({ type: 'separator' }, { ...quitMenuItem(copy), accelerator: 'Ctrl+Q' })
   Menu.setApplicationMenu(Menu.buildFromTemplate([
     ...(isMac ? [macAppMenu(copy, checkUpdate, settings)] : []),
     isMac
@@ -376,10 +411,10 @@ export function installApplicationMenu() {
       : {
           role: 'fileMenu',
           label: copy.file,
-          submenu: [settings, { type: 'separator' }, { role: 'quit', label: copy.quit, accelerator: 'Ctrl+Q' }],
+          submenu: fileCommands,
         },
     editMenu(copy, isMac), viewMenu(copy), windowMenu(copy, isMac),
     ...(helpMenu ? [{ role: 'help' as const, label: copy.help, submenu: helpMenu }] : []),
-    createCameraMenuItem(copy.cameraStudio),
+    ...(!isWindows ? [createCameraMenuItem(copy.cameraStudio)] : []),
   ]))
 }

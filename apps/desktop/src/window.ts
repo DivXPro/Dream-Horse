@@ -255,8 +255,12 @@ function newMainWindow(): BrowserWindow {
   return win
 }
 
-export async function createStartupWindow(webOrigin: string): Promise<BrowserWindow> {
+export async function createStartupWindow(
+  webOrigin: string,
+  onCreated?: (win: BrowserWindow) => void,
+): Promise<BrowserWindow> {
   const win = newMainWindow()
+  onCreated?.(win)
   const webRoot = app.isPackaged
     ? join(process.resourcesPath, 'web')
     : join(app.getAppPath(), '..', 'web', 'public')
