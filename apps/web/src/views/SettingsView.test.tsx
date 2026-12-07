@@ -106,10 +106,11 @@ async function openProvider(id: string, name: string) {
 }
 
 async function openProviderConfig(row: HTMLElement, name: string) {
+  const user = userEvent.setup()
   const group = row.closest<HTMLElement>('[role="group"]')
   if (!group) throw new Error(`Provider group for ${name} was not found`)
-  fireEvent.click(within(group).getByRole('button', { name: `${name} 操作` }))
-  fireEvent.click(await screen.findByRole('menuitem', { name: '配置' }))
+  await user.click(within(group).getByRole('button', { name: `${name} 操作` }))
+  await user.click(await screen.findByRole('menuitem', { name: '配置' }))
   return screen.findByRole('dialog', { name })
 }
 

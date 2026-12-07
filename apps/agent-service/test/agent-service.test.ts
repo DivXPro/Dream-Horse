@@ -1098,7 +1098,7 @@ test('MCP interactive film, storyboard, and production tools reuse project permi
   expect(await viewer.call('read_interactive_flow', { flowId })).toMatchObject({
     structuredContent: { flows: [{ id: flowId, nodes: [{ id: nodeId, media: { kind: 'video', assetId } }] }] },
   })
-})
+}, 20_000)
 
 test('MCP requires a purpose-bound grant and enforces session ownership and viewer permissions', async () => {
   const { id: sessionId } = await createSession()

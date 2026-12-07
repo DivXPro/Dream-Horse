@@ -4649,7 +4649,7 @@ describe('ProductionView 图片节点', () => {
     addRoll(session, { sceneId: 'scene_001' as SceneId, imageNodes: [composite] })
     renderView(session, entityStore, fakeApi(() => []))
     const card = await screen.findByTestId('flow-image-node-pimage_focus')
-    fireEvent.mouseEnter(card)
+    fireEvent.click(screen.getByTestId('rf-select-image:pimage_focus'))
     const trigger = within(card).getByTestId('image-edit-pimage_focus')
 
     await user.click(trigger)
@@ -4658,13 +4658,13 @@ describe('ProductionView 图片节点', () => {
     await waitFor(() => expect(editor).not.toBeInTheDocument())
     expect(trigger).not.toHaveFocus()
 
-    fireEvent.mouseEnter(card)
     act(() => trigger.focus())
     await user.keyboard('{Enter}')
     const keyboardEditor = await screen.findByTestId('production-image-editor')
+    await waitFor(() => expect(keyboardEditor).toHaveFocus())
     await user.keyboard('{Escape}')
     await waitFor(() => expect(keyboardEditor).not.toBeInTheDocument())
-    expect(trigger).toHaveFocus()
+    await waitFor(() => expect(trigger).toHaveFocus())
   })
 
   test('图片编辑器支持比例缩放与 Shift+1 适应画布', async () => {
@@ -6349,7 +6349,7 @@ describe('ProductionView 图片节点', () => {
 
     const node = await screen.findByTestId('flow-text-node-ptext_1')
     expect(within(node).getByTestId('text-reference-picker-ptext_1').querySelectorAll('svg')).toHaveLength(1)
-    fireEvent.mouseEnter(node)
+    fireEvent.click(screen.getByTestId('rf-select-text:ptext_1'))
     const toolbar = within(node).getByTestId('flow-text-node-ptext_1-toolbar')
     const expand = within(toolbar).getByTestId('text-expand-ptext_1')
     await user.click(expand)
@@ -6361,7 +6361,7 @@ describe('ProductionView 图片节点', () => {
     fireEvent.change(editor, { target: { value: '更新后的文本' } })
     fireEvent.keyDown(editor, { key: 'Escape' })
     await waitFor(() => expect(dialog).not.toBeInTheDocument())
-    expect(expand).toHaveFocus()
+    await waitFor(() => expect(expand).toHaveFocus())
     expect(within(node).getByTestId('text-node-content-ptext_1')).toHaveValue('更新后的文本')
     expect(session.getProductionRoll(roll.id)?.textNodes?.[0]?.text).toBe('更新后的文本')
 
