@@ -505,13 +505,30 @@ test('a long shot description scrolls in a fixed field without zooming the canva
   const shot = seedShot(runtime, { sceneId: 'scene_001' as SceneId, order: 0, description: '这是镜头描述。\n'.repeat(20) })
   const canvas = screen.getByTestId('canvas-plane')
   const editor = within(await screen.findByTestId(`canvas-card-${shot.id}`)).getByRole('textbox')
-  const field = editor.closest('[data-shot-description-scroll]')
+  const field = editor.closest<HTMLElement>('[data-shot-description-scroll]')!
   expect(field).toHaveClass('h-28', 'overflow-y-auto')
+  Object.defineProperty(field, 'clientHeight', { configurable: true, value: 112 })
+  Object.defineProperty(field, 'scrollHeight', { configurable: true, value: 400 })
 
   expect(fireEvent.wheel(editor, { deltaY: 120, cancelable: true })).toBe(true)
   expect(canvas.style.transform).toContain('scale(1)')
   fireEvent.wheel(editor, { deltaY: -120, ctrlKey: true, cancelable: true })
   expect(canvas.style.transform).not.toContain('scale(1)')
+})
+
+test('a shot description without overflow lets the mouse wheel zoom the canvas', async () => {
+  const { runtime } = renderWithRuntime(
+    <StoryboardCanvasView episodeId="episode_001" sceneId="scene_001" focusShotId={null} onSceneChange={() => {}} />,
+  )
+  const shot = seedShot(runtime, { sceneId: 'scene_001' as SceneId, order: 0, description: '短描述' })
+  const canvas = screen.getByTestId('canvas-plane')
+  const editor = within(await screen.findByTestId(`canvas-card-${shot.id}`)).getByRole('textbox')
+  const field = editor.closest<HTMLElement>('[data-shot-description-scroll]')!
+  Object.defineProperty(field, 'clientHeight', { configurable: true, value: 112 })
+  Object.defineProperty(field, 'scrollHeight', { configurable: true, value: 112 })
+
+  expect(fireEvent.wheel(editor, { deltaY: 120, cancelable: true })).toBe(false)
+  expect(canvas.style.transform).toMatch(/scale\(0\.81[0-9]*\)/)
 })
 
 test('two-finger trackpad drag pans the canvas', async () => {

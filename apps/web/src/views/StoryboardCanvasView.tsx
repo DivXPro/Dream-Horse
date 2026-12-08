@@ -6,6 +6,7 @@ import { useScriptProjection, useScriptLanguage } from '@dreamloom/script-react'
 import { Button } from '@/components/ui/button'
 import { useTranslation } from '@/i18n/index.js'
 import { UiError } from '@/i18n/ui-error.js'
+import { canScrollElement } from '@/lib/wheel-scroll.js'
 import { useAppRuntime } from '../runtime.js'
 import { CanvasShotCard } from '../components/CanvasShotCard.js'
 import { SceneScriptDialog } from '../components/SceneScriptDialog.js'
@@ -207,8 +208,10 @@ export function StoryboardCanvasView({
     const el = planeRef.current
     if (!el) return
     const onWheel = (event: WheelEvent) => {
-      if (!event.ctrlKey && !event.metaKey && event.target instanceof Element &&
-        event.target.closest('[data-shot-description-scroll]')) return
+      const scrollField = event.target instanceof Element
+        ? event.target.closest<HTMLElement>('[data-shot-description-scroll]')
+        : null
+      if (!event.ctrlKey && !event.metaKey && scrollField && canScrollElement(scrollField)) return
       event.preventDefault()
       const rect = el.getBoundingClientRect()
       setViewport((view) => {

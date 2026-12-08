@@ -2025,6 +2025,26 @@ describe('ProductionView 场次导航与泳道', () => {
     expect(shots[1]!.durationMs).toBeUndefined()
   })
 
+  test('无溢出的分镜描述不再阻挡画布滚轮', async () => {
+    const { session, entityStore } = makeWorld()
+    const roll = addRoll(session, { sceneId: 'scene_001' as SceneId })
+    const shot = upsertProductionShot(session, { rollId: roll.id, order: 0 })
+    renderView(session, entityStore)
+
+    const node = await screen.findByTestId(`flow-shot-${shot.id}`)
+    const editor = within(node).getByRole('textbox')
+    const editorShell = editor.closest<HTMLElement>('.flow-shot-editor')!
+    Object.defineProperty(editorShell, 'clientHeight', { configurable: true, value: 112 })
+    Object.defineProperty(editorShell, 'scrollHeight', { configurable: true, value: 112 })
+
+    fireEvent.wheel(editor, { deltaY: 120 })
+    expect(editorShell).not.toHaveClass('nowheel')
+
+    Object.defineProperty(editorShell, 'scrollHeight', { configurable: true, value: 400 })
+    fireEvent.wheel(editor, { deltaY: 120 })
+    expect(editorShell).toHaveClass('nowheel')
+  })
+
   test('添加分镜入口从空卡片切换为节点底部的虚线按钮', async () => {
     const { session, entityStore } = makeWorld()
     const roll = addRoll(session, { sceneId: 'scene_001' as SceneId })

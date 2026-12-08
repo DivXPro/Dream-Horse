@@ -5,6 +5,7 @@ import { createId, MAX_PRODUCTION_SHOTS_PER_ROLL, type InlineMention, type Produ
 import { toast } from 'sonner'
 import { Button, destructiveActionClassName } from '@/components/ui/button'
 import { useTranslation } from '@/i18n'
+import { syncCanvasWheelScroll } from '@/lib/wheel-scroll.js'
 import { requestAgentPrompt, type AgentNodeReference } from '../agent/prompt-request.js'
 import { ImageArea } from '../components/ImageArea.js'
 import { ImageAssetPicker } from '../components/ImageEditReferences.js'
@@ -196,7 +197,10 @@ function ShotCard({ shot, index, rollLabel }: {
             </Button>
           </div>
         </div>
-        <div className="nodrag nowheel flow-shot-editor max-h-28 overflow-y-auto overscroll-contain rounded-md px-1.5 py-1">
+        <div
+          className="nodrag nowheel flow-shot-editor max-h-28 overflow-y-auto overscroll-contain rounded-md px-1.5 py-1"
+          onWheelCapture={(event) => syncCanvasWheelScroll(event.currentTarget)}
+        >
           <ShotDescriptionEditor description={shot.text} mentions={shot.mentions ?? []} dictionary={entityStore} onCommit={commitText} />
         </div>
       </div>

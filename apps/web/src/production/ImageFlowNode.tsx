@@ -18,6 +18,7 @@ import type {
 import { toast } from 'sonner'
 import { cn } from '@/lib/utils'
 import { NO_SUGGESTIONS } from '@/lib/no-suggestions'
+import { syncCanvasWheelScroll } from '@/lib/wheel-scroll'
 import { useTranslation } from '@/i18n'
 import { errorText } from '@/i18n/ui-error.js'
 import { Button } from '@/components/ui/button'
@@ -902,6 +903,7 @@ export function ImageFlowNode({
                         placeholder={t('production.nodes.imagePromptPlaceholder')}
                         className="nodrag nowheel max-h-20 min-h-8 resize-none overflow-y-auto border-0 bg-transparent px-2.5 py-1.5 text-[13px] leading-5 text-white shadow-none placeholder:text-white/45 focus-visible:border-0 focus-visible:ring-0 disabled:opacity-70"
                         rows={1}
+                        onWheelCapture={(event) => syncCanvasWheelScroll(event.currentTarget)}
                         onChange={(event) => {
                           draftDirty.current = true
                           setDraft(event.target.value)
