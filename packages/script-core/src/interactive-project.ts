@@ -411,7 +411,7 @@ type NodePosition = Pick<InteractiveNode, 'x' | 'y'>
 export function nextInteractiveNodePosition(nodes: readonly NodePosition[], anchor?: NodePosition): NodePosition {
   const x = anchor ? anchor.x + 240 : 60 + (nodes.length % 4) * 240
   let y = anchor?.y ?? 96 + Math.floor(nodes.length / 4) * 120
-  while (nodes.some((node) => Math.abs(node.x - x) < 176 && Math.abs(node.y - y) < 84)) y += 108
+  while (nodes.some((node) => Math.abs(node.x - x) < 176 && Math.abs(node.y - y) < 108)) y += 108
   return { x, y }
 }
 

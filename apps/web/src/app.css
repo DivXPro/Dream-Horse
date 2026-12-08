@@ -802,16 +802,206 @@ html[data-window-controls='custom'] body::before {
     var(--shadow-flow-card);
 }
 
+.dl-interactive-canvas.react-flow {
+  --interactive-play-route: #287a24;
+  background-color: #f0f1ee;
+}
+.dark .dl-interactive-canvas.react-flow {
+  --interactive-play-route: #86e86a;
+  background-color: #121414;
+}
 .dl-interactive-flow-card {
-  --interactive-node-border-color: color-mix(in oklab, var(--interactive-node-color) 50%, #737373);
+  --interactive-node-face: #fffefa;
+  --interactive-node-ink: #565e5d;
+  --interactive-sheet: #e2e2d8;
+  --interactive-node-custom-border: color-mix(in oklab, var(--interactive-node-color) 50%, #737373);
+  --interactive-node-border: color-mix(in srgb, var(--interactive-node-ink) 30%, var(--interactive-node-face));
+  --interactive-node-focus: var(--interactive-node-color, var(--outline-active));
+  --interactive-node-shadow: 0 4px 9px -6px #15191255;
+  width: 228px;
+  min-height: 156px;
+  isolation: isolate;
+  border-color: var(--interactive-node-custom-border, var(--interactive-node-border));
+  border-radius: 10px;
+  background: var(--interactive-node-face);
+  box-shadow: var(--interactive-node-shadow);
+}
+.dark .dl-interactive-flow-card {
+  --interactive-node-face: #252829;
+  --interactive-node-ink: #b4bab6;
+  --interactive-sheet: #393d37;
+  --interactive-node-shadow: 0 4px 10px -5px #0009;
+}
+.dl-interactive-flow-card[data-kind='text-image'] {
+  --interactive-node-face: #fffdf5;
+  --interactive-sheet: #dedccf;
+}
+.dark .dl-interactive-flow-card[data-kind='text-image'] {
+  --interactive-node-face: #30322e;
+  --interactive-sheet: #5a6055;
+}
+.dl-interactive-flow-card[data-kind='text-image']::before {
+  content: '';
+  position: absolute;
+  inset: -6px 6px 6px 5px;
+  z-index: -1;
+  border: 1px solid var(--interactive-node-border);
+  border-radius: 8px 10px 0 0;
+  background: var(--interactive-sheet);
+  clip-path: inset(0 0 calc(100% - 5px) 0);
+  pointer-events: none;
+}
+.dl-interactive-flow-card:is([data-kind='jump'], [data-kind='external']) {
+  width: 192px;
+  min-height: 136px;
+  border-radius: 6px 18px 6px 6px;
+  background: linear-gradient(110deg, color-mix(in srgb, #438a81 10%, var(--interactive-node-face)), var(--interactive-node-face));
+}
+.dl-interactive-flow-card:is(:hover, [data-relation]) {
+  border-color: var(--interactive-node-custom-border, var(--interactive-node-ink));
+}
+.dl-interactive-flow-card[data-current] { --interactive-node-focus: var(--interactive-play-route); }
+.react-flow__node:is(.selected, :focus-visible) .dl-interactive-flow-card,
+.dl-interactive-flow-card[data-current] {
+  border-color: var(--interactive-node-focus);
+  box-shadow: 0 0 0 1px var(--interactive-node-focus), var(--interactive-node-shadow);
+}
+.dl-interactive-node-header {
+  position: relative;
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 2px;
+  flex: none;
+  height: 66px;
+  padding: 8px 10px;
+  overflow: hidden;
+  border-radius: 9px 9px 0 0;
+  border-bottom: 1px solid #0003;
+  background: #262624 url('./interactive/covers/screenplay.webp') center / cover no-repeat;
+  color: white;
+}
+[data-kind='realtime'] > .dl-interactive-node-header {
+  background-image: url('./interactive/covers/realtime.webp');
+}
+[data-kind='video'] > .dl-interactive-node-header {
+  background-image: url('./interactive/covers/video.webp');
+}
+:is([data-kind='jump'], [data-kind='external']) > .dl-interactive-node-header {
+  height: 55px;
+  border-radius: 5px 17px 0 0;
+  background-image: url('./interactive/covers/destination.webp');
+}
+.dl-interactive-node-film {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  border-radius: inherit;
+  background: transparent;
+}
+.dl-interactive-node-film > svg { display: none; }
+.dl-interactive-node-type, .dl-interactive-node-role, .dl-interactive-node-playback {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 10px;
+  font-weight: 600;
+  line-height: 14px;
+}
+.dl-interactive-node-type svg { width: 13px; height: 13px; }
+.dl-interactive-node-type,
+.dl-interactive-node-role {
+  background: #141c20cf;
+  color: #fff;
+  padding: 2px 6px;
+  border-radius: 4px;
+}
+.dl-interactive-node-flags { display: flex; align-items: center; gap: 3px; }
+.dl-interactive-node-role svg, .dl-interactive-node-playback svg { width: 10px; height: 10px; }
+.dl-interactive-node-playback {
+  border-radius: 50%;
+  padding: 2px;
+  background: var(--interactive-play-route);
+  color: var(--interactive-node-face);
+}
+.dl-interactive-node-body {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  align-items: stretch;
+  min-height: 0;
+  padding: 10px 14px 12px;
+}
+.dl-interactive-node-title {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  font-size: 15px;
+  font-weight: 650;
+  line-height: 20px;
+}
+.dl-interactive-node-excerpt {
+  margin-top: 4px;
+  color: var(--interactive-node-ink);
+  font-size: 12px;
+  line-height: 16px;
+}
+.dl-interactive-node-title, .dl-interactive-node-badges, .dl-interactive-node-destination { flex-shrink: 0; }
+.dl-interactive-node-badges, .dl-interactive-node-destination {
+  margin-top: auto;
+  padding-top: 9px;
+}
+.dl-interactive-node-badges { flex-wrap: wrap; gap: 5px; }
+.dl-interactive-node-destination { color: var(--interactive-node-ink); }
+.dl-interactive-overview :is(.dl-interactive-node-excerpt, .dl-interactive-node-badges) { visibility: hidden; }
+.dl-interactive-overview .dl-interactive-node-title { font-size: 16px; }
+.dl-interactive-node-interaction {
+  --interaction-tone: #3c6e9b;
+  display: inline-flex;
+  min-width: 0;
+  align-items: center;
+  gap: 4px;
+  border: 1px solid color-mix(in oklab, var(--interaction-tone) 20%, transparent);
+  border-radius: 5px;
+  background: color-mix(in oklab, var(--interaction-tone) 8%, var(--card));
+  padding: 2px 6px;
+  color: color-mix(in oklab, var(--interaction-tone) 72%, var(--foreground));
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 14px;
 }
 
-.react-flow__node.selected .dl-interactive-flow-card {
-  --interactive-node-border-color: var(--interactive-node-color, var(--outline-active));
-  border-color: var(--interactive-node-border-color);
-  box-shadow:
-    0 0 0 1px var(--interactive-node-border-color),
-    var(--shadow-flow-card);
+.dark .dl-interactive-node-interaction {
+  color: color-mix(in oklab, var(--interaction-tone) 43%, var(--foreground));
+}
+
+.dl-interactive-node-interaction[data-interaction='path-choice'] { --interaction-tone: #6654a1; }
+.dl-interactive-node-interaction[data-interaction='action'] { --interaction-tone: #a05843; }
+.dl-interactive-node-interaction[data-interaction='unlock'] { --interaction-tone: #936522; }
+.dl-interactive-node-interaction[data-interaction='draw'] { --interaction-tone: #2b7d63; }
+
+/* The port follows the actual silhouette, including compact cross-canvas nodes. */
+.dl-interactive-flow-card .dl-interactive-node-port {
+  top: 50%;
+  z-index: 1;
+  width: 8px;
+  height: 8px;
+  border: 1.5px solid var(--interactive-node-ink);
+  background: var(--card);
+  box-shadow: 0 0 0 1px var(--card);
+}
+
+.dl-interactive-node-port.source,
+.dl-interactive-node-port.connectionindicator:hover {
+  background: var(--interactive-node-ink);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .dl-interactive-flow-card { transition: none; }
 }
 
 /* Flora 光标语义:空白画布保持普通箭头,按下拖动时切换为抓取;卡片本身

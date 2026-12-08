@@ -532,7 +532,7 @@ export function InteractiveProjectView() {
       {sidebar}
       <section aria-label={labels.flowCanvas} className="@container relative min-h-0 min-w-0 max-md:h-[30rem]"
         onContextMenuCapture={(event) => event.preventDefault()}>
-        <InteractiveFlowCanvas key={flow.id} flow={flow} project={project}
+        <InteractiveFlowCanvas key={flow.id} flow={flow} project={project} blocks={blocks}
           selectedNodeIds={playback ? [] : selectedNodeIds}
           edgeStyle={edgeStyle}
           selectedEdgeId={playback ? undefined : selectedEdge?.id}

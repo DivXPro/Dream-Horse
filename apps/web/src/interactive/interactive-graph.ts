@@ -1,5 +1,41 @@
-import type { InteractiveFlow, InteractiveResultRef, SceneId, ScriptNode } from '@dreamloom/script-core'
+import { isInteractiveSceneNode } from '@dreamloom/script-core'
+import type { InteractiveFlow, InteractiveNode, InteractiveResultRef, InteractiveTemplate, SceneId, ScriptNode } from '@dreamloom/script-core'
 import type { useInteractiveLabels } from './interactive-labels.js'
+
+export function nodeInteractionTemplate(node: InteractiveNode, hasFollowUp: boolean): InteractiveTemplate | undefined {
+  if (!node.media || node.ending !== undefined) return undefined
+  return node.interactionTemplate ?? node.challenge?.kind ?? (node.choiceWindow
+    ? (node.interactionPlugin?.pathBindings ? 'path-choice' : hasFollowUp ? 'choice-with-follow-up' : 'choice')
+    : node.action ? 'action' : undefined)
+}
+
+export function canvasInteractionsByNode(flow: InteractiveFlow): Map<string, InteractiveTemplate[]> {
+  const choices = new Map<string, boolean>()
+  for (const { from, kind, followUp } of flow.edges) {
+    if (kind !== 'choice' || from.flowId !== flow.id) continue
+    choices.set(from.nodeId, followUp !== undefined || choices.get(from.nodeId) === true)
+  }
+
+  const interactions = new Map<string, InteractiveTemplate[]>()
+  for (const node of flow.nodes) {
+    if (!isInteractiveSceneNode(node) || node.ending !== undefined) continue
+
+    const followUp = choices.get(node.id)
+    const template = nodeInteractionTemplate(node, followUp === true)
+    if (template === 'unlock' || template === 'draw') {
+      interactions.set(node.id, [template])
+      continue
+    }
+
+    const badges: InteractiveTemplate[] = []
+    if (template === 'path-choice' || template === 'choice-with-follow-up') badges.push(template)
+    // New video nodes have a default choice template before they have any options.
+    else if (followUp !== undefined || (template === 'choice' && node.interactionPlugin)) badges.push('choice')
+    if (template === 'action' || (node.media && node.action)) badges.push('action')
+    if (badges.length) interactions.set(node.id, badges)
+  }
+  return interactions
+}
 
 export function interactiveResultRoutes(flow: InteractiveFlow, labels: ReturnType<typeof useInteractiveLabels>) {
   const routes = new Map<string, { sourceId: string; label: string; result: InteractiveResultRef }>()

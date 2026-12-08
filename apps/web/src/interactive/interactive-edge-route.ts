@@ -70,8 +70,8 @@ export function getInteractiveRoutePath(
   }
 
   const reach = 56 + parallelIndex * 10
-  const clearance = 66 + parallelIndex * 34
-  const betweenRows = Math.abs(targetY - sourceY) / 2 >= 64 + Math.abs(lane)
+  const clearance = 116 + parallelIndex * 34
+  const betweenRows = Math.abs(targetY - sourceY) / 2 >= 116 + Math.abs(lane)
   const detourY = selfLoop ? sourceY + clearance
     : betweenRows ? middleY + lane
       : Math.min(sourceY, targetY) - clearance

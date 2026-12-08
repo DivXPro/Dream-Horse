@@ -27,7 +27,7 @@ import { getPityVariableIds, InteractiveEdgeRuleEditor, InteractiveEffectsEditor
 import { InteractionPlacementEditor } from './InteractionPlacementEditor.js'
 import { InteractiveSelect } from './InteractiveSelect.js'
 import { useInteractionComponents } from './interaction-catalog.js'
-import { interactiveResultRoutes } from './interactive-graph.js'
+import { interactiveResultRoutes, nodeInteractionTemplate } from './interactive-graph.js'
 import { describeInteractiveEdge, describeInteractiveEffects, describeInteractiveRule, useInteractiveLabels } from './interactive-labels.js'
 
 const scriptControlClass = 'max-sm:size-9 bg-white/20 text-white hover:bg-white/35 hover:text-white dark:hover:bg-white/35'
@@ -633,13 +633,6 @@ function InspectorSaveActions({ onClose, onSave, disabled }: {
     <Button variant="outline" size="sm" onClick={onClose}>{t('common.cancel')}</Button>
     <Button size="sm" variant="accent" disabled={disabled ?? false} onClick={onSave}>{labels.saveChanges}</Button>
   </div>
-}
-
-function nodeInteractionTemplate(node: InteractiveNode, hasFollowUp: boolean): InteractiveTemplate | undefined {
-  if (!node.media || node.ending !== undefined) return undefined
-  return node.interactionTemplate ?? node.challenge?.kind ?? (node.choiceWindow
-    ? (node.interactionPlugin?.pathBindings ? 'path-choice' : hasFollowUp ? 'choice-with-follow-up' : 'choice')
-    : node.action ? 'action' : undefined)
 }
 
 function presetPatch(node: InteractiveNode, preset: InteractiveComponentPreset, labels: ReturnType<typeof useInteractiveLabels>): Partial<InteractiveNode> {
