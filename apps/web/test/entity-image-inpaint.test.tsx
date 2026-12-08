@@ -77,8 +77,15 @@ test.each([
   for (const tab of tabs) {
     fireEvent.click(card.queryByTestId(tab) ?? card.getByRole('tab', { name: tab }))
   }
-  const action = await card.findByRole('button', { name: '局部重绘' })
-  await waitFor(() => expect(action).toBeEnabled())
+  let action: HTMLElement
+  if (entity === 'character') {
+    fireEvent.click(card.getByRole('button', { name: '操作' }))
+    action = await screen.findByRole('menuitem', { name: '局部重绘' })
+    await waitFor(() => expect(action).not.toHaveAttribute('aria-disabled', 'true'))
+  } else {
+    action = await card.findByRole('button', { name: '局部重绘' })
+    await waitFor(() => expect(action).toBeEnabled())
+  }
   fireEvent.click(action)
   const editor = await screen.findByRole('dialog', { name: '局部重绘' })
   expect(within(editor).getByRole('img')).toHaveAttribute('src', `/api/assets/${assetId}`)
@@ -173,13 +180,18 @@ test.each([
   ['人物', CharactersView, 'character_001', 'avatar'],
   ['布景', SetsView, 'set_001', 'scout'],
   ['道具', PropsView, 'prop_001', 'prop'],
-] as const)('%s卡片的高级生图提交描述、多张参考图与模型', async (_label, View, entityId, kind) => {
+] as const)('%s卡片的高级生成提交描述、多张参考图与模型', async (_label, View, entityId, kind) => {
   mockObjectUrls()
   const { runtime, submit } = renderResource(View, true, 4, cardModels)
   vi.spyOn(runtime.assetStore, 'upload').mockImplementation(async (file) => ({ assetId: (file as File).name }))
   const card = within(screen.getByTestId(`entity-card-${entityId}`))
-  fireEvent.click(await card.findByRole('button', { name: '高级生图' }))
-  const dialog = await screen.findByRole('dialog', { name: '高级生图' })
+  if (kind === 'avatar') {
+    fireEvent.click(card.getByRole('button', { name: '操作' }))
+    fireEvent.click(await screen.findByRole('menuitem', { name: '高级生成' }))
+  } else {
+    fireEvent.click(await card.findByRole('button', { name: '高级生成' }))
+  }
+  const dialog = await screen.findByRole('dialog', { name: '高级生成' })
   const editor = within(dialog)
   expect(editor.getByRole('button', { name: '添加参考图' }).querySelectorAll('svg')).toHaveLength(1)
   const description = editor.getByRole('textbox', { name: '描述' })

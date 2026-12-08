@@ -35,7 +35,7 @@ test('道具 tag 卡片渲染分类徽章;无 imageGen 时隐藏生图按钮', a
   expect(within(card).queryByRole('button', { name: '生图' })).toBeNull()
 })
 
-test('角色提及卡可以从形象图直接提交三视图任务', async () => {
+test('角色提及卡可以从形象图直接生成定妆照', async () => {
   const runtime = createTestRuntime()
   const character = runtime.entityStore.getCharacter('character_001')!
   runtime.entityStore.upsertCharacter({ ...character, avatarAssetId: 'asset_avatar' })
@@ -52,7 +52,7 @@ test('角色提及卡可以从形象图直接提交三视图任务', async () =>
   )
   const card = within(await screen.findByTestId(`entity-card-${character.id}`))
   fireEvent.click(card.getByRole('tab', { name: '服化道' }))
-  fireEvent.click(card.getByRole('button', { name: '生成定妆照' }))
+  fireEvent.click(card.getByRole('button', { name: '生成' }))
   await waitFor(() => expect(submit).toHaveBeenCalledExactlyOnceWith(
     `/api/dramas/${runtime.dramaId}/image-gen/character-look-jobs`,
     { characterId: character.id, kind: 'three_view' },

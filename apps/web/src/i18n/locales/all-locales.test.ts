@@ -104,6 +104,7 @@ describe('语言包漏翻走查', () => {
       'dialogs.dramaArtStyle.saving',
       'dialogs.renameDrama.saving',
       'entity.cardGrid.generate',
+      'entity.cardGrid.generateAction',
       'entity.cardGrid.generating',
       'entity.listTable.actions',
       'media.resources.status.processing',
