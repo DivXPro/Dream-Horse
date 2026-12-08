@@ -78,12 +78,12 @@ function makeImageGenFetch(
   }) as unknown as typeof fetch
 }
 
-test('形象生图点击直接生成，等待时按钮禁用并显示三点呼吸', async () => {
+test('形象页点击生成直接提交任务，等待时按钮禁用并显示三点呼吸', async () => {
   const posted: Record<string, unknown>[] = []
   renderCharactersWithImageGen(makeImageGenFetch(posted))
   await screen.findByText('林萧')
   const card = screen.getByTestId('entity-card-character_001')
-  fireEvent.click(within(card).getByRole('button', { name: '生图' }))
+  fireEvent.click(within(card).getByRole('button', { name: '生成' }))
   // 直接以角色形象提示词创建任务,没有任何弹窗。
   await waitFor(() => expect(posted).toHaveLength(1))
   expect(posted[0]).toMatchObject({
@@ -114,7 +114,7 @@ test('服化道有形象图即可直接生成三视图', async () => {
     )
   })
   fireEvent.click(within(card).getByRole('tab', { name: '服化道' }))
-  fireEvent.click(within(card).getByRole('button', { name: '生成定妆照' }))
+  fireEvent.click(within(card).getByRole('button', { name: '生成' }))
   await waitFor(() => expect(posted).toHaveLength(1))
   expect(posted[0]).toEqual({ characterId: 'character_001', kind: 'three_view' })
   expect(screen.queryByRole('dialog')).toBeNull()
@@ -143,7 +143,7 @@ test('三视图命令等形象图的角色记录保存后才提交', async () =>
       entityStore.upsertCharacter({ ...character, avatarAssetId: 'asset_new_portrait' })
     })
     await act(async () => {
-      fireEvent.click(within(card).getByRole('button', { name: '生成定妆照' }))
+      fireEvent.click(within(card).getByRole('button', { name: '生成' }))
     })
     expect(posted).toHaveLength(0)
   } finally {
@@ -169,10 +169,10 @@ test('只有旧单人照时，服化道显示定妆照占位', async () => {
   expect(within(card).getAllByRole('tab')).toHaveLength(2)
   expect(within(card).queryByRole('img')).toBeNull()
   expect(within(card).getByText('尚无定妆照')).toBeInTheDocument()
-  expect(within(card).getByRole('button', { name: '生成定妆照' })).toBeInTheDocument()
+  expect(within(card).getByRole('button', { name: '生成' })).toBeInTheDocument()
 })
 
-test('重抽定妆照直接提交三视图任务', async () => {
+test('已有定妆照时点击生成直接提交任务', async () => {
   const posted: Record<string, unknown>[] = []
   const { runtime } = renderCharactersWithImageGen(makeImageGenFetch(posted))
   await screen.findByText('林萧')
@@ -191,7 +191,7 @@ test('重抽定妆照直接提交三视图任务', async () => {
   fireEvent.click(within(card).getByRole('tab', { name: '服化道' }))
 
   await within(card).findByRole('img', { name: '林萧定妆照' })
-  fireEvent.click(within(card).getByRole('button', { name: '重抽定妆照' }))
+  fireEvent.click(within(card).getByRole('button', { name: '生成' }))
   expect(screen.queryByRole('alertdialog')).toBeNull()
   await waitFor(() => expect(posted).toHaveLength(1))
   expect(posted[0]).toEqual({ characterId: 'character_001', kind: 'three_view' })
@@ -209,7 +209,7 @@ test('服化道缺少形象图时提示生成条件，即使已有旧定妆照',
     ...character,
     look: { id: 'look_1', name: '默认造型', isDefault: true, assets: [{ assetId: 'asset_styling', role: 'reference', sortOrder: 0 }] },
   }))
-  const generate = within(card).getByRole('button', { name: '生成定妆照' })
+  const generate = within(card).getByRole('button', { name: '生成' })
   expect(generate).toBeDisabled()
   expect(generate.getAttribute('title')).toContain('形象图')
   expect(posted).toHaveLength(0)
@@ -310,7 +310,7 @@ test('服化道定妆照位置显示三视图，预览只有定妆照和形象�
   await waitFor(() => expect(screen.queryByTestId('image-preview-overlay')).toBeNull())
 })
 
-test('服化道删除三视图后显示占位，重抽直接生成', async () => {
+test('服化道确认删除定妆照后显示占位，仍可直接生成', async () => {
   const posted: Record<string, unknown>[] = []
   const { runtime } = renderCharactersWithImageGen(makeImageGenFetch(posted))
   await screen.findByText('林萧')
@@ -328,23 +328,18 @@ test('服化道删除三视图后显示占位，重抽直接生成', async () =>
   const card = screen.getByTestId('entity-card-character_001')
   fireEvent.click(within(card).getByRole('tab', { name: '服化道' }))
   await within(card).findByRole('img', { name: '林萧定妆照' })
-  fireEvent.click(within(card).getByRole('button', { name: '删除定妆照' }))
+  fireEvent.click(within(card).getByRole('button', { name: '操作' }))
+  fireEvent.click(await screen.findByRole('menuitem', { name: '删除林萧定妆照' }))
+  const deleteDialog = await screen.findByRole('alertdialog', { name: '删除图片？' })
+  fireEvent.click(within(deleteDialog).getByRole('button', { name: '删除' }))
   await waitFor(() => {
     const next = runtime.entityStore.getCharacters().find((c) => c.id === 'character_001')
     // 只清三视图,单人定妆照保留。
     expect(next?.look?.assets).toEqual([{ assetId: 'asset_styling', role: 'reference', sortOrder: 0 }])
   })
   expect(await within(card).findByText('尚无定妆照')).toBeInTheDocument()
-  expect(within(card).getByRole('button', { name: '生成定妆照' })).toBeInTheDocument()
-  const current = runtime.entityStore.getCharacters().find((c) => c.id === 'character_001')!
-  act(() =>
-    runtime.entityStore.upsertCharacter({
-      ...current,
-      look: { ...current.look!, assets: [...current.look!.assets, { assetId: 'asset_three_view', role: 'three_view', sortOrder: 1 }] },
-    }),
-  )
-  await within(card).findByRole('img', { name: '林萧定妆照' })
-  fireEvent.click(within(card).getByRole('button', { name: '重抽定妆照' }))
+  await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull())
+  fireEvent.click(within(card).getByRole('button', { name: '生成' }))
   expect(screen.queryByRole('alertdialog')).toBeNull()
   await waitFor(() => expect(posted).toHaveLength(1))
   expect(posted[0]).toEqual({ characterId: 'character_001', kind: 'three_view' })
@@ -396,7 +391,8 @@ test('上传头像走 assetStore.upload 并更新角色卡片图片', async () =
   // 未上传的老周仍是渐变色占位，无 img。
   const laozhouCard = screen.getByTestId('entity-card-character_002')
   expect(within(laozhouCard).queryByRole('img')).not.toBeInTheDocument()
-  expect(within(laozhouCard).getByRole('button', { name: '上传老周形象' })).toBeInTheDocument()
+  fireEvent.click(within(laozhouCard).getByRole('button', { name: '操作' }))
+  expect(await screen.findByRole('menuitem', { name: '上传老周形象' })).toBeInTheDocument()
 })
 
 test('卡片形象图可全屏预览并关闭(与分镜卡片同一交互)', async () => {
@@ -407,7 +403,6 @@ test('卡片形象图可全屏预览并关闭(与分镜卡片同一交互)', asy
     target: { files: [file] },
   })
   await screen.findByRole('img', { name: '林萧' })
-  // hover 预览按钮(ImageArea 提供)→ 打开全屏 lightbox
   fireEvent.click(screen.getByRole('button', { name: '预览图片' }))
   expect(await screen.findByTestId('image-preview-overlay')).toBeInTheDocument()
   expect(screen.getByRole('dialog', { name: '林萧预览' })).toBeInTheDocument()
@@ -436,16 +431,14 @@ test('卡片服化道菜单可独立上传和删除三视图', async () => {
   await screen.findByText('林萧')
 
   const card = screen.getByTestId('entity-card-character_001')
-  // 默认「形象」tab:统计与上传形象;切到「服化道」显示描述输入框(placeholder 兜底)
   const lookTab = within(card).getByRole('tab', { name: '服化道' })
   fireEvent.click(lookTab)
   expect(within(card).getByPlaceholderText('描述妆造、服装、配饰、整体造型风格…')).toBeInTheDocument()
   expect(within(card).getByText('尚无定妆照')).toBeInTheDocument()
   // 服化道 tab 下不显示场/句统计
   expect(within(card).queryByText('2')).not.toBeInTheDocument()
-  // 服化道 tab 只有图片操作:无「编辑」,「生图」为置灰占位
   expect(within(card).queryByRole('button', { name: '编辑' })).not.toBeInTheDocument()
-  const lookGenButton = within(card).getByRole('button', { name: '生成定妆照' })
+  const lookGenButton = within(card).getByRole('button', { name: '生成' })
   expect(lookGenButton).toBeDisabled()
   const lookRow = lookGenButton.parentElement!
   const menuButton = within(lookRow).getByRole('button', { name: '操作' })
@@ -476,8 +469,9 @@ test('卡片服化道菜单可独立上传和删除三视图', async () => {
   fireEvent.click(menuButton)
   const imageMenu = await screen.findByRole('menu')
   expect(within(imageMenu).getByRole('menuitem', { name: '上传林萧定妆照' })).toBeInTheDocument()
-  expect(within(imageMenu).queryByRole('separator')).not.toBeInTheDocument()
   fireEvent.click(within(imageMenu).getByRole('menuitem', { name: '删除林萧定妆照' }))
+  const deleteDialog = await screen.findByRole('alertdialog', { name: '删除图片？' })
+  fireEvent.click(within(deleteDialog).getByRole('button', { name: '删除' }))
   await waitFor(() => {
     const linxiao = runtime.entityStore.getCharacters().find((c) => c.id === 'character_001')
     expect(linxiao?.look?.assets).toEqual([])
