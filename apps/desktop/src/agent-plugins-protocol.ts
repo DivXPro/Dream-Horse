@@ -13,11 +13,19 @@ export type AgentPluginSkillRef = {
   version: string
 }
 
+export type AgentPluginText = {
+  name?: string
+  description?: string
+}
+
+export type AgentPluginLocalizations = Partial<Record<'en' | 'zh-CN', AgentPluginText>>
+
 export type AgentPluginView = {
   id: string
   kind: 'skills-only' | 'skills+runtime'
   version: string
   description: string
+  localizations?: AgentPluginLocalizations
   skills: AgentPluginSkillRef[]
   permissions?: string[]
   installedVersion?: string

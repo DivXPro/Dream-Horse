@@ -16,8 +16,12 @@ type Options = {
 }
 
 function pluginView(plugin: AgentPluginEntry | InstalledAgentPlugin): AgentPluginView {
-  const { id, kind, version, description, skills, permissions } = plugin
-  return { id, kind, version, description, skills, ...(permissions ? { permissions } : {}) }
+  const { id, kind, version, description, localizations, skills, permissions } = plugin
+  return {
+    id, kind, version, description, skills,
+    ...(localizations ? { localizations } : {}),
+    ...(permissions ? { permissions } : {}),
+  }
 }
 
 export function attachAgentPluginIpc(win: BrowserWindow, options: Options): void {
@@ -51,6 +55,13 @@ export function attachAgentPluginIpc(win: BrowserWindow, options: Options): void
         plugins.set(plugin.id, {
           ...pluginView(plugin),
           ...(current ? { installedVersion: current.version, updateAvailable: true } : {}),
+        })
+      } else if (current.version === plugin.version && plugin.localizations) {
+        plugins.set(plugin.id, {
+          ...pluginView(current),
+          description: plugin.description,
+          localizations: plugin.localizations,
+          installedVersion: current.version,
         })
       }
     }

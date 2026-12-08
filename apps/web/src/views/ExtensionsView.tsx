@@ -1,14 +1,18 @@
-import { ArrowClockwise, BookOpenText, CircleNotch, DotsThree, MagnifyingGlass, Plugs, Plus } from '@phosphor-icons/react'
+import { ArrowClockwise, ArrowLeft, BookOpenText, CaretRight, CircleNotch, MagnifyingGlass, Plugs, Plus } from '@phosphor-icons/react'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type {
   AgentPluginCatalogView, AgentPluginView, AgentPlugins,
 } from '../../../desktop/src/agent-plugins-protocol.js'
-import type { ExtensionsSection } from '../router.js'
+import { buildHash, type AppRoute } from '../router.js'
+import {
+  AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription,
+  AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger,
+} from '@/components/ui/alert-dialog'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
-import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
 import { useTranslation } from '@/i18n/index.js'
+import { extensionText } from '@/i18n/extension-text.js'
 import { cn } from '@/lib/utils'
 
 declare global {
@@ -22,8 +26,15 @@ const sections = [
   { id: 'skills', icon: BookOpenText },
 ] as const
 
-function extensionName(extension: AgentPluginView) {
-  return extension.id === 'forma' ? 'Forma' : extension.id
+type ExtensionsRoute = Extract<AppRoute, { name: 'customize' }>
+type ExtensionAction = 'install' | 'remove'
+
+function extensionRoute(plugin: AgentPluginView): ExtensionsRoute {
+  return {
+    name: 'customize',
+    section: plugin.kind === 'skills+runtime' ? 'plugins' : 'skills',
+    extensionId: plugin.id,
+  }
 }
 
 function ExtensionIcon({ kind, compact = false }: { kind: AgentPluginView['kind']; compact?: boolean }) {
@@ -40,39 +51,110 @@ function ExtensionIcon({ kind, compact = false }: { kind: AgentPluginView['kind'
   )
 }
 
-export function ExtensionsView({ section, onSectionChange }: {
-  section: ExtensionsSection
-  onSectionChange: (section: ExtensionsSection) => void
+function ExtensionDetails({ plugin, blocked, pendingAction, onChange }: {
+  plugin: AgentPluginView
+  blocked: boolean
+  pendingAction: ExtensionAction | undefined
+  onChange: (action: ExtensionAction) => void
 }) {
-  const { t } = useTranslation()
+  const { t, i18n } = useTranslation()
+  const { name, description } = extensionText(plugin, i18n.resolvedLanguage ?? i18n.language)
+  const [confirmRemove, setConfirmRemove] = useState(false)
+  const installed = plugin.installedVersion !== undefined
+  const installLabel = t(installed ? 'extensions.update' : 'extensions.install')
+
+  return (
+    <>
+      <header className="space-y-4 border-b border-border/70 pb-6">
+        <div className="flex flex-wrap items-center justify-between gap-4">
+          <div className="flex min-w-0 items-center gap-3">
+            <ExtensionIcon kind={plugin.kind} />
+            <div className="min-w-0 space-y-1">
+              <h1 id="extensions-title" className="text-2xl font-semibold tracking-tight [overflow-wrap:anywhere] sm:text-3xl">{name}</h1>
+              <Badge variant="outline">{t(plugin.kind === 'skills+runtime' ? 'extensions.kind.skillsRuntime' : 'extensions.kind.skillsOnly')}</Badge>
+            </div>
+          </div>
+          {(!installed || plugin.updateAvailable) && (
+            <Button variant="accent" disabled={blocked} aria-label={`${installLabel} ${name}`} onClick={() => onChange('install')}>
+              {pendingAction === 'install' ? t('extensions.installing') : installLabel}
+            </Button>
+          )}
+        </div>
+        <p className="text-sm leading-relaxed text-muted-foreground [overflow-wrap:anywhere]">{description}</p>
+      </header>
+
+      <ul className="space-y-2 rounded-xl border bg-card p-4 text-sm text-muted-foreground [overflow-wrap:anywhere]">
+        {installed && <li>{t('extensions.installed', { version: plugin.installedVersion })}</li>}
+        {(!installed || plugin.updateAvailable) && <li>{t('extensions.packageVersion', { version: plugin.version })}</li>}
+        {plugin.skills.length > 0 && <li>{t('extensions.includes', { list: plugin.skills.map(({ id }) => id).join(', ') })}</li>}
+        {plugin.permissions && plugin.permissions.length > 0 && <li>{t('extensions.permissions', { list: plugin.permissions.join(', ') })}</li>}
+      </ul>
+
+      {installed && (
+        <section aria-labelledby="extension-settings" className="space-y-3 border-t border-border/70 pt-5">
+          <h2 id="extension-settings" className="text-base font-semibold">{t('settings.title')}</h2>
+          <AlertDialog open={confirmRemove} onOpenChange={setConfirmRemove}>
+            <AlertDialogTrigger
+              render={<Button variant="destructive" />}
+              disabled={blocked}
+              aria-label={`${t('extensions.remove')} ${name}`}
+            >
+              {pendingAction === 'remove' ? t('extensions.removing') : t('extensions.remove')}
+            </AlertDialogTrigger>
+            <AlertDialogContent>
+              <AlertDialogHeader>
+                <AlertDialogTitle>{t('extensions.remove')}</AlertDialogTitle>
+                <AlertDialogDescription>{t('extensions.confirmRemove', { name })}</AlertDialogDescription>
+              </AlertDialogHeader>
+              <AlertDialogFooter>
+                <AlertDialogCancel>{t('common.cancel')}</AlertDialogCancel>
+                <AlertDialogAction variant="destructive" disabled={blocked} onClick={() => {
+                  setConfirmRemove(false)
+                  onChange('remove')
+                }}>
+                  {t('extensions.remove')}
+                </AlertDialogAction>
+              </AlertDialogFooter>
+            </AlertDialogContent>
+          </AlertDialog>
+        </section>
+      )}
+    </>
+  )
+}
+
+export function ExtensionsView({ route, navigate }: {
+  route: ExtensionsRoute
+  navigate: (route: ExtensionsRoute, options?: { replace?: boolean }) => void
+}) {
+  const { section, extensionId } = route
+  const { t, i18n } = useTranslation()
+  const language = i18n.resolvedLanguage ?? i18n.language
   const bridge = window.dreamloomPlugins
   const [catalog, setCatalog] = useState<AgentPluginCatalogView | null>(null)
   const [loading, setLoading] = useState(Boolean(bridge))
-  const [pending, setPending] = useState<{ id: string; action: 'install' | 'remove' } | null>(null)
+  const [pending, setPending] = useState<{ id: string; action: ExtensionAction } | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [searches, setSearches] = useState({ plugins: '', skills: '' })
-  const [detail, setDetail] = useState<{ plugin: AgentPluginView; open: boolean } | null>(null)
   const scrollArea = useRef<HTMLDivElement>(null)
   const mainArea = useRef<HTMLElement>(null)
-  const searchInput = useRef<HTMLInputElement>(null)
-  const detailTrigger = useRef<HTMLButtonElement>(null)
   const allEntries = catalog?.plugins ?? []
   const installed = allEntries.filter((entry) => entry.installedVersion !== undefined)
-  const selected = allEntries.find((entry) => entry.id === detail?.plugin.id) ?? detail?.plugin
   const query = searches[section].trim().toLowerCase()
   const kind = section === 'plugins' ? 'skills+runtime' : 'skills-only'
-  const visible = allEntries.filter((entry) => (
-    entry.kind === kind && (
-      !query || [extensionName(entry), entry.description, ...entry.skills.map(({ id }) => id)]
-        .some((text) => text.toLowerCase().includes(query))
-    )
-  ))
+  const selected = allEntries.find((entry) => entry.id === extensionId && entry.kind === kind)
+  const visible = allEntries.filter((entry) => {
+    if (entry.kind !== kind) return false
+    if (!query) return true
+    const { name, description } = extensionText(entry, language)
+    return [entry.id, name, description, ...entry.skills.map(({ id }) => id)]
+      .some((text) => text.toLowerCase().includes(query))
+  })
   const groups = [
     { id: 'availableTitle', entries: visible.filter((entry) => entry.installedVersion === undefined) },
     { id: 'installedTitle', entries: visible.filter((entry) => entry.installedVersion !== undefined) },
   ] as const
   const blocked = loading || pending !== null
-  const selectedIsInstalled = selected?.installedVersion !== undefined
 
   const load = useCallback(async () => {
     if (!bridge) return
@@ -94,17 +176,28 @@ export function ExtensionsView({ section, onSectionChange }: {
   useEffect(() => {
     if (scrollArea.current) scrollArea.current.scrollTop = 0
     if (mainArea.current) mainArea.current.scrollTop = 0
-  }, [section])
+    if (extensionId) mainArea.current?.focus()
+  }, [section, extensionId])
 
-  async function change(plugin: AgentPluginView, action: 'install' | 'remove') {
-    if (!bridge || pending) return
+  async function change(plugin: AgentPluginView, action: ExtensionAction) {
+    if (!bridge || blocked) return
     setPending({ id: plugin.id, action })
     setError(null)
     try {
-      if (action === 'install') await bridge.install(plugin.id, plugin.version)
-      else await bridge.remove(plugin.id)
+      if (action === 'install') {
+        await bridge.install(plugin.id, plugin.version)
+      } else {
+        await bridge.remove(plugin.id)
+        setCatalog((current) => current && {
+          ...current,
+          plugins: current.plugins.filter((entry) => entry.id !== plugin.id),
+        })
+        const detailRoute = extensionRoute(plugin)
+        if (location.hash.split('?')[0] === buildHash(detailRoute)) {
+          navigate({ name: 'customize', section: detailRoute.section }, { replace: true })
+        }
+      }
       await load()
-      setDetail((current) => current?.plugin.id === plugin.id ? { ...current, open: false } : current)
     } catch (cause) {
       const message = t(action === 'install' ? 'extensions.installFailed' : 'extensions.removeFailed')
       setError(cause instanceof Error ? `${message} ${cause.message.replace(/^Error invoking remote method '[^']+': Error: /, '')}` : message)
@@ -113,11 +206,25 @@ export function ExtensionsView({ section, onSectionChange }: {
     }
   }
 
-  function showDetails(plugin: AgentPluginView, trigger: HTMLButtonElement) {
-    detailTrigger.current = trigger
-    setError(null)
-    setDetail({ plugin, open: true })
-  }
+  const status = (
+    <>
+      {error && (
+        <p role="alert" className="rounded-xl border border-destructive/30 bg-destructive/5 p-3 text-sm text-destructive">{error}</p>
+      )}
+      {catalog?.catalogUnavailable && (
+        <p role="status" className="rounded-xl border bg-card p-3 text-sm text-muted-foreground">{t('extensions.catalogUnavailable')}</p>
+      )}
+      {loading && !pending && (
+        <p role="status" className="flex items-center gap-2 text-sm text-muted-foreground">
+          <CircleNotch aria-hidden="true" className="size-4 animate-spin motion-reduce:animate-none" />
+          {t('extensions.loading')}
+        </p>
+      )}
+      {pending && (
+        <p role="status" className="sr-only">{t(pending.action === 'install' ? 'extensions.installing' : 'extensions.removing')}</p>
+      )}
+    </>
+  )
 
   return (
     <div ref={scrollArea} className="flex min-h-0 flex-1 flex-col overflow-auto bg-background md:flex-row md:overflow-hidden">
@@ -129,9 +236,9 @@ export function ExtensionsView({ section, onSectionChange }: {
               <Button
                 key={id}
                 variant="ghost"
-                aria-current={section === id ? 'page' : undefined}
+                aria-current={!extensionId && section === id ? 'page' : undefined}
                 className="h-9 min-w-0 justify-start gap-2.5 px-2.5 text-muted-foreground aria-[current=page]:bg-sidebar-accent aria-[current=page]:text-sidebar-accent-foreground"
-                onClick={() => onSectionChange(id)}
+                onClick={() => navigate({ name: 'customize', section: id })}
               >
                 <Icon aria-hidden="true" />
                 {t(`extensions.title.${id}`)}
@@ -144,12 +251,13 @@ export function ExtensionsView({ section, onSectionChange }: {
               <ul aria-labelledby="extensions-installed" className="flex gap-1 overflow-x-auto p-1 md:flex-col md:overflow-visible">
                 {installed.map((plugin) => (
                   <li key={plugin.id} className="min-w-0 max-w-48 shrink-0 md:w-full md:max-w-full">
-                    <Button type="button" variant="ghost" aria-haspopup="dialog"
-                      className="h-9 w-full min-w-0 justify-start gap-2 px-2 font-normal md:max-w-full"
-                      onClick={(event) => showDetails(plugin, event.currentTarget)}
+                    <Button type="button" variant="ghost"
+                      aria-current={selected?.id === plugin.id ? 'page' : undefined}
+                      className="h-9 w-full min-w-0 justify-start gap-2 px-2 font-normal aria-[current=page]:bg-sidebar-accent aria-[current=page]:text-sidebar-accent-foreground md:max-w-full"
+                      onClick={() => navigate(extensionRoute(plugin))}
                     >
                       <ExtensionIcon kind={plugin.kind} compact />
-                      <span className="truncate">{extensionName(plugin)}</span>
+                      <span className="truncate">{extensionText(plugin, language).name}</span>
                     </Button>
                   </li>
                 ))}
@@ -159,160 +267,128 @@ export function ExtensionsView({ section, onSectionChange }: {
         </aside>
       )}
 
-      <main ref={mainArea} aria-labelledby="extensions-title" className="@container min-w-0 flex-1 md:overflow-auto">
-        <header className="border-b border-border/70">
-          <div className="mx-auto flex w-full max-w-6xl flex-wrap items-start justify-between gap-x-6 gap-y-4 px-4 py-6 sm:px-6 lg:px-10 lg:py-9">
-            <div className="min-w-0 max-w-lg flex-1 basis-64 space-y-2">
-              <h1 id="extensions-title" className="text-2xl font-semibold tracking-tight sm:text-3xl">{t(`extensions.title.${section}`)}</h1>
-              <p className="text-sm leading-relaxed text-muted-foreground">
-                {bridge ? t(`extensions.description.${section}`) : t('extensions.desktopOnly')}
+      <main ref={mainArea} aria-labelledby="extensions-title" tabIndex={extensionId ? -1 : undefined} className="@container min-w-0 flex-1 outline-none md:overflow-auto">
+        {bridge && extensionId ? (
+          <div className="mx-auto w-full max-w-3xl space-y-6 px-4 py-6 sm:px-6 lg:px-10 lg:py-9">
+            <Button variant="ghost" className="-ml-2 text-muted-foreground" onClick={() => navigate({ name: 'customize', section })}>
+              <ArrowLeft aria-hidden="true" />
+              {t('extensions.backToList')}
+            </Button>
+            {selected ? (
+              <ExtensionDetails key={selected.id}
+                plugin={selected}
+                blocked={blocked}
+                pendingAction={pending?.id === selected.id ? pending.action : undefined}
+                onChange={(action) => void change(selected, action)}
+              />
+            ) : (
+              <h1 id="extensions-title" className="text-2xl font-semibold tracking-tight">{t(`extensions.title.${section}`)}</h1>
+            )}
+            {status}
+            {!selected && !loading && !error && (
+              <p role="status" className="rounded-xl border border-dashed bg-card p-5 text-sm text-muted-foreground">
+                {t('extensions.detailUnavailable')}
               </p>
-            </div>
-            {bridge && (
-              <div className="flex min-w-0 flex-1 basis-52 items-center gap-2 @3xl:flex-none">
-                <div className="relative min-w-0 flex-1 @3xl:w-64">
-                  <MagnifyingGlass aria-hidden="true" className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" />
-                  <Input
-                    ref={searchInput}
-                    type="search"
-                    aria-label={t(`extensions.search.${section}`)}
-                    placeholder={t(`extensions.search.${section}`)}
-                    className="h-9 rounded-full pl-9 placeholder:text-muted-foreground"
-                    value={searches[section]}
-                    onChange={(event) => {
-                      const value = event.target.value
-                      setSearches((current) => ({ ...current, [section]: value }))
-                    }}
-                  />
-                </div>
-                <Button variant="outline" size="icon-lg" className="rounded-full ring-1 ring-inset ring-border"
-                  aria-label={t('extensions.refresh')} title={t('extensions.refresh')}
-                  onClick={() => void load()} disabled={blocked}
-                >
-                  <ArrowClockwise aria-hidden="true" className={cn(loading && 'animate-spin motion-reduce:animate-none')} />
-                </Button>
-              </div>
+            )}
+            {!selected && (error || catalog?.catalogUnavailable) && (
+              <Button variant="outline" onClick={() => void load()} disabled={blocked}>{t('extensions.refresh')}</Button>
             )}
           </div>
-        </header>
-
-        <div className="mx-auto w-full max-w-6xl space-y-6 px-4 py-5 sm:px-6 lg:px-10 lg:py-7">
-          {error && !detail?.open && (
-            <p role="alert" className="rounded-xl border border-destructive/30 bg-destructive/5 p-3 text-sm text-destructive">{error}</p>
-          )}
-          {catalog?.catalogUnavailable && (
-            <p role="status" className="rounded-xl border bg-card p-3 text-sm text-muted-foreground">{t('extensions.catalogUnavailable')}</p>
-          )}
-          {loading && !pending && (
-            <p role="status" className="flex items-center gap-2 text-sm text-muted-foreground">
-              <CircleNotch aria-hidden="true" className="size-4 animate-spin motion-reduce:animate-none" />
-              {t('extensions.loading')}
-            </p>
-          )}
-          {pending && (
-            <p role="status" className="sr-only">{t(pending.action === 'install' ? 'extensions.installing' : 'extensions.removing')}</p>
-          )}
-          {!loading && catalog && visible.length === 0 && (query || !catalog.catalogUnavailable) && (
-            <p role="status" className="rounded-xl border border-dashed bg-card p-5 text-sm text-muted-foreground">
-              {query ? t('extensions.noMatches') : t(`extensions.empty.${section}`)}
-            </p>
-          )}
-          {groups.map(({ id, entries }) => entries.length > 0 && (
-            <section key={id} aria-labelledby={`extensions-${id}`} className="space-y-3">
-              <h2 id={`extensions-${id}`} className="text-sm font-semibold">{t(`extensions.${id}`)}</h2>
-              <ul role="list" aria-busy={loading} className="grid grid-cols-1 gap-2.5 @2xl:grid-cols-2">
-                {entries.map((plugin) => {
-                  const name = extensionName(plugin)
-                  const installLabel = `${t('extensions.install')} ${name}`
-                  const manageLabel = t('extensions.manage', { name })
-                  const busy = pending?.id === plugin.id
-                  return (
-                    <li key={plugin.id} className="flex min-w-0 items-center gap-3 rounded-xl border bg-card p-3">
-                      <ExtensionIcon kind={plugin.kind} />
-                      <div className="min-w-0 flex-1 space-y-0.5">
-                        <button type="button" aria-haspopup="dialog"
-                          className="block max-w-full rounded text-left text-sm font-semibold [overflow-wrap:anywhere] hover:underline focus-visible:outline-2 focus-visible:outline-ring"
-                          onClick={(event) => showDetails(plugin, event.currentTarget)}
-                        >
-                          {name}
-                        </button>
-                        <p className="line-clamp-2 text-xs leading-relaxed text-muted-foreground [overflow-wrap:anywhere]">{plugin.description}</p>
-                        {plugin.installedVersion !== undefined && (
-                          <p className="text-xs text-muted-foreground">{t('extensions.installed', { version: plugin.installedVersion })}</p>
-                        )}
-                      </div>
-                      {plugin.installedVersion === undefined ? (
-                        <Button variant="outline" size="icon-lg" className="rounded-full ring-1 ring-inset ring-border"
-                          aria-label={installLabel} title={installLabel}
-                          onClick={() => void change(plugin, 'install')} disabled={blocked}
-                        >
-                          {busy ? <CircleNotch aria-hidden="true" className="animate-spin motion-reduce:animate-none" /> : <Plus aria-hidden="true" />}
-                        </Button>
-                      ) : (
-                        <Button variant="ghost" size="icon-lg" className="relative rounded-full"
-                          aria-label={manageLabel} aria-haspopup="dialog" title={manageLabel}
-                          onClick={(event) => showDetails(plugin, event.currentTarget)}
-                        >
-                          {busy ? <CircleNotch aria-hidden="true" className="animate-spin motion-reduce:animate-none" /> : <DotsThree aria-hidden="true" className="size-5" weight="bold" />}
-                          {plugin.updateAvailable && <span aria-hidden="true" className="absolute top-1 right-1 size-1.5 rounded-full bg-accent-action" />}
-                        </Button>
-                      )}
-                    </li>
-                  )
-                })}
-              </ul>
-            </section>
-          ))}
-          {catalog?.releaseTag && <p className="text-xs text-muted-foreground">{t('extensions.release', { tag: catalog.releaseTag })}</p>}
-        </div>
-      </main>
-
-      <Dialog open={detail?.open ?? false} onOpenChange={(open) => setDetail((current) => current && { ...current, open })}>
-        {selected && (
-          <DialogContent className="max-h-[calc(100dvh-2rem)] w-[calc(100%-2rem)] max-w-md overflow-y-auto"
-            finalFocus={() => detailTrigger.current?.isConnected ? detailTrigger.current : searchInput.current}
-          >
-            <DialogHeader>
-              <div className="mb-2 flex items-center gap-3">
-                <ExtensionIcon kind={selected.kind} />
-                <div className="min-w-0 space-y-1">
-                  <DialogTitle className="[overflow-wrap:anywhere]">{extensionName(selected)}</DialogTitle>
-                  <Badge variant="outline">{t(selected.kind === 'skills+runtime' ? 'extensions.kind.skillsRuntime' : 'extensions.kind.skillsOnly')}</Badge>
+        ) : (
+          <>
+            <header className="border-b border-border/70">
+              <div className="mx-auto flex w-full max-w-6xl flex-wrap items-start justify-between gap-x-6 gap-y-4 px-4 py-6 sm:px-6 lg:px-10 lg:py-9">
+                <div className="min-w-0 max-w-lg flex-1 basis-64 space-y-2">
+                  <h1 id="extensions-title" className="text-2xl font-semibold tracking-tight sm:text-3xl">{t(`extensions.title.${section}`)}</h1>
+                  <p className="text-sm leading-relaxed text-muted-foreground">
+                    {bridge ? t(`extensions.description.${section}`) : t('extensions.desktopOnly')}
+                  </p>
                 </div>
+                {bridge && (
+                  <div className="flex min-w-0 flex-1 basis-52 items-center gap-2 @3xl:flex-none">
+                    <div className="relative min-w-0 flex-1 @3xl:w-64">
+                      <MagnifyingGlass aria-hidden="true" className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" />
+                      <Input
+                        type="search"
+                        aria-label={t(`extensions.search.${section}`)}
+                        placeholder={t(`extensions.search.${section}`)}
+                        className="h-9 rounded-full pl-9 placeholder:text-muted-foreground"
+                        value={searches[section]}
+                        onChange={(event) => {
+                          const value = event.target.value
+                          setSearches((current) => ({ ...current, [section]: value }))
+                        }}
+                      />
+                    </div>
+                    <Button variant="outline" size="icon-lg" className="rounded-full ring-1 ring-inset ring-border"
+                      aria-label={t('extensions.refresh')} title={t('extensions.refresh')}
+                      onClick={() => void load()} disabled={blocked}
+                    >
+                      <ArrowClockwise aria-hidden="true" className={cn(loading && 'animate-spin motion-reduce:animate-none')} />
+                    </Button>
+                  </div>
+                )}
               </div>
-              <DialogDescription className="[overflow-wrap:anywhere]">{selected.description}</DialogDescription>
-            </DialogHeader>
-            <div className="space-y-2 text-sm text-muted-foreground [overflow-wrap:anywhere]">
-              <p>{selectedIsInstalled && !selected.updateAvailable
-                ? t('extensions.installed', { version: selected.installedVersion })
-                : t('extensions.packageVersion', { version: selected.version })}</p>
-              {selectedIsInstalled && selected.updateAvailable && <p>{t('extensions.installed', { version: selected.installedVersion })}</p>}
-              {selected.skills.length > 0 && <p>{t('extensions.includes', { list: selected.skills.map(({ id }) => id).join(', ') })}</p>}
-              {selected.permissions && selected.permissions.length > 0 && <p>{t('extensions.permissions', { list: selected.permissions.join(', ') })}</p>}
+            </header>
+
+            <div className="mx-auto w-full max-w-6xl space-y-6 px-4 py-5 sm:px-6 lg:px-10 lg:py-7">
+              {status}
+              {!loading && catalog && visible.length === 0 && (query || !catalog.catalogUnavailable) && (
+                <p role="status" className="rounded-xl border border-dashed bg-card p-5 text-sm text-muted-foreground">
+                  {query ? t('extensions.noMatches') : t(`extensions.empty.${section}`)}
+                </p>
+              )}
+              {groups.map(({ id, entries }) => entries.length > 0 && (
+                <section key={id} aria-labelledby={`extensions-${id}`} className="space-y-3">
+                  <h2 id={`extensions-${id}`} className="text-sm font-semibold">{t(`extensions.${id}`)}</h2>
+                  <ul role="list" aria-busy={loading} className="grid grid-cols-1 gap-2.5 @2xl:grid-cols-2">
+                    {entries.map((plugin) => {
+                      const { name, description } = extensionText(plugin, language)
+                      const installLabel = `${t('extensions.install')} ${name}`
+                      const manageLabel = t('extensions.manage', { name })
+                      const busy = pending?.id === plugin.id
+                      return (
+                        <li key={plugin.id} className="flex min-w-0 items-center gap-3 rounded-xl border bg-card p-3">
+                          <ExtensionIcon kind={plugin.kind} />
+                          <div className="min-w-0 flex-1 space-y-0.5">
+                            <button type="button"
+                              className="block max-w-full rounded text-left text-sm font-semibold [overflow-wrap:anywhere] hover:underline focus-visible:outline-2 focus-visible:outline-ring"
+                              onClick={() => navigate(extensionRoute(plugin))}
+                            >
+                              {name}
+                            </button>
+                            <p className="line-clamp-2 text-xs leading-relaxed text-muted-foreground [overflow-wrap:anywhere]">{description}</p>
+                            {plugin.installedVersion !== undefined && (
+                              <p className="text-xs text-muted-foreground">{t('extensions.installed', { version: plugin.installedVersion })}</p>
+                            )}
+                          </div>
+                          {plugin.installedVersion === undefined ? (
+                            <Button variant="outline" size="icon-lg" className="rounded-full ring-1 ring-inset ring-border"
+                              aria-label={installLabel} title={installLabel}
+                              onClick={() => void change(plugin, 'install')} disabled={blocked}
+                            >
+                              {busy ? <CircleNotch aria-hidden="true" className="animate-spin motion-reduce:animate-none" /> : <Plus aria-hidden="true" />}
+                            </Button>
+                          ) : (
+                            <Button variant="ghost" size="icon-lg" className="relative rounded-full"
+                              aria-label={manageLabel} title={manageLabel}
+                              onClick={() => navigate(extensionRoute(plugin))}
+                            >
+                              {busy ? <CircleNotch aria-hidden="true" className="animate-spin motion-reduce:animate-none" /> : <CaretRight aria-hidden="true" />}
+                              {plugin.updateAvailable && <span aria-hidden="true" className="absolute top-1 right-1 size-1.5 rounded-full bg-accent-action" />}
+                            </Button>
+                          )}
+                        </li>
+                      )
+                    })}
+                  </ul>
+                </section>
+              ))}
+              {catalog?.releaseTag && <p className="text-xs text-muted-foreground">{t('extensions.release', { tag: catalog.releaseTag })}</p>}
             </div>
-            {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
-            <DialogFooter className="flex-wrap">
-              <DialogClose>{t('common.close')}</DialogClose>
-              {selectedIsInstalled && (
-                <Button variant="destructive" disabled={blocked}
-                  aria-label={`${t('extensions.remove')} ${extensionName(selected)}`}
-                  onClick={() => void change(selected, 'remove')}
-                >
-                  {pending?.action === 'remove' ? t('extensions.removing') : t('extensions.remove')}
-                </Button>
-              )}
-              {(!selectedIsInstalled || selected.updateAvailable) && (
-                <Button variant="accent" disabled={blocked}
-                  aria-label={`${t(selectedIsInstalled ? 'extensions.update' : 'extensions.install')} ${extensionName(selected)}`}
-                  onClick={() => void change(selected, 'install')}
-                >
-                  {pending?.action === 'install' ? t('extensions.installing') : t(selectedIsInstalled ? 'extensions.update' : 'extensions.install')}
-                </Button>
-              )}
-            </DialogFooter>
-          </DialogContent>
+          </>
         )}
-      </Dialog>
+      </main>
     </div>
   )
 }

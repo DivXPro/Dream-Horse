@@ -6,12 +6,15 @@ import { pathToFileURL } from 'node:url'
 import { gzipSync } from 'node:zlib'
 import { buildAgentSystemPrompt } from '@dreamloom/agent-runtime/agent/prompt'
 import { loadAgentSkillDocument } from '@dreamloom/agent-runtime/agent/skills'
+import type { BrowserWindow, IpcMainInvokeEvent } from 'electron'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import {
   fetchAgentPluginCatalog, installAgentPlugin, listInstalledAgentPlugins, readInstalledRuntime, removeAgentPlugin,
 } from '../src/agent-plugins.js'
 import type { AgentPluginCatalog, AgentPluginEntry, AgentPluginRuntime } from '../src/agent-plugins.js'
 import { readDesktopAgentPlugins } from '../src/agent-plugin-capabilities.js'
+import { attachAgentPluginIpc } from '../src/agent-plugins-ipc.js'
+import { agentPluginChannels } from '../src/agent-plugins-protocol.js'
 import { syncCreativeSkills } from '../src/creative-skills.js'
 import { formaRuntimeManifest, formaTools, makeFormaRuntimeArchive } from './fixtures/forma-runtime.js'
 
@@ -95,13 +98,17 @@ function response(bytes: Buffer | Uint8Array | string, status = 200) {
 describe('agent plugin installer', () => {
   test('installs a skills-only plugin and records the active version', async () => {
     const archive = skillPackage('screenwriting')
-    const entry = catalog().plugins[0]!
+    const localizations = {
+      en: { name: 'Screenwriting', description: 'Write a scene.' },
+      'zh-CN': { name: '剧本创作' },
+    }
+    const entry = catalog({ localizations }).plugins[0]!
     entry.sha256 = createHash('sha256').update(archive).digest('hex')
     entry.size = archive.byteLength
     const fetcher = vi.fn(async () => response(archive))
 
     const installed = await installAgentPlugin({
-      catalog: catalog({ archive: entry.archive, sha256: entry.sha256, size: entry.size }),
+      catalog: catalog(entry),
       pluginId: entry.id,
       rootDir: root,
       fetcher,
@@ -111,6 +118,7 @@ describe('agent plugin installer', () => {
     expect(await readFile(join(root, 'packages/screenwriting/1.2.0/skills/screenwriting/SKILL.md'), 'utf8'))
       .toContain('Write a scene.')
     expect((await listInstalledAgentPlugins(root)).screenwriting?.version).toBe('1.2.0')
+    expect((await listInstalledAgentPlugins(root)).screenwriting?.localizations).toEqual(localizations)
     expect(fetcher).toHaveBeenCalledTimes(1)
     const { skills } = await readDesktopAgentPlugins(root)
     expect(buildAgentSystemPrompt(undefined, 'zh-CN', undefined, undefined, skills))
@@ -119,6 +127,50 @@ describe('agent plugin installer', () => {
       .toBe('Write a scene.')
     await removeAgentPlugin(root, 'screenwriting')
     expect((await readDesktopAgentPlugins(root)).skills).toEqual([])
+  })
+
+  test('reads optional presentation fields from the published catalog', async () => {
+    const json = catalog({
+      localizations: {
+        en: { name: ' Screenwriting ', description: 'Write a scene.' },
+        'zh-CN': { name: '剧本创作', description: ' ' },
+      },
+    })
+    await expect(fetchAgentPluginCatalog('https://example.test/index.json', async () => Response.json(json)))
+      .resolves.toMatchObject({
+        plugins: [
+          { localizations: {
+            en: { name: 'Screenwriting', description: 'Write a scene.' },
+            'zh-CN': { name: '剧本创作' },
+          } },
+        ],
+      })
+  })
+
+  test('shows new translations from the catalog for an already installed version', async () => {
+    const archive = skillPackage('screenwriting')
+    const entry = catalog({
+      sha256: createHash('sha256').update(archive).digest('hex'),
+      size: archive.byteLength,
+    }).plugins[0]!
+    await installAgentPlugin({ catalog: catalog(entry), pluginId: entry.id, rootDir: root, fetcher: async () => response(archive) })
+    const localizations = {
+      en: { name: 'Screenwriting', description: 'Develop screenplay scenes.' },
+      'zh-CN': { name: '剧本创作', description: '撰写剧本场次。' },
+    }
+
+    const handlers = new Map<string, (event: IpcMainInvokeEvent) => Promise<unknown>>()
+    const webContents = {
+      ipc: { handle: (channel: string, handler: (event: IpcMainInvokeEvent) => Promise<unknown>) => handlers.set(channel, handler) },
+    }
+    const origin = 'http://127.0.0.1:3000'
+    attachAgentPluginIpc({ webContents } as unknown as BrowserWindow, {
+      origin, rootDir: root, fetcher: async () => Response.json(catalog({ ...entry, localizations })),
+    })
+    const event = { sender: webContents, senderFrame: { parent: null, url: origin } } as unknown as IpcMainInvokeEvent
+    await expect(handlers.get(agentPluginChannels.list)!(event)).resolves.toMatchObject({
+      plugins: [{ id: entry.id, installedVersion: entry.version, localizations }],
+    })
   })
 
   test('downloads and verifies the Forma runtime during installation', async () => {

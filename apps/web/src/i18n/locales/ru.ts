@@ -413,6 +413,9 @@ export const ru: typeof zhCN = {
     installedTitle: 'Установленные',
     noMatches: 'Подходящие расширения не найдены.',
     manage: 'Управление {{name}}',
+    backToList: 'К списку',
+    detailUnavailable: 'Это расширение сейчас недоступно.',
+    confirmRemove: 'Удалить {{name}} с этого устройства?',
     packageVersion: 'Доступная версия {{version}}',
     title: { plugins: 'Плагины', skills: 'Навыки' },
     description: {

@@ -6,7 +6,7 @@ import { pathToFileURL } from 'node:url'
 import { isDeepStrictEqual } from 'node:util'
 import { validateAgentPluginSkill } from '@dreamloom/agent-runtime/agent/skills'
 import { serialByKey } from '@dreamloom/agent-runtime/serial-by-key'
-import type { AgentPluginView } from './agent-plugins-protocol.js'
+import type { AgentPluginLocalizations, AgentPluginView } from './agent-plugins-protocol.js'
 import { formaEntryPath, formaWasmPath, readFormaRuntimeArchive } from './forma-runtime-archive.js'
 
 const PLUGIN_ID = /^[a-z0-9]+(?:-[a-z0-9]+)*$/
@@ -149,6 +149,27 @@ export function isFormaRuntime(pluginId: string, runtime: AgentPluginRuntime | u
     && runtime.entry === formaEntryPath && runtime.wasm === formaWasmPath
 }
 
+function localizedText(value: unknown, maxLength: number): string | undefined {
+  if (typeof value !== 'string') return undefined
+  const text = value.trim()
+  return text && text.length <= maxLength ? text : undefined
+}
+
+function parseLocalizations(value: unknown): AgentPluginLocalizations | undefined {
+  if (!isRecord(value)) return undefined
+  const localizations: AgentPluginLocalizations = {}
+  for (const language of ['en', 'zh-CN'] as const) {
+    const strings = value[language]
+    if (!isRecord(strings)) continue
+    const name = localizedText(strings.name, 120)
+    const description = localizedText(strings.description, 1024)
+    if (name || description) {
+      localizations[language] = { ...(name ? { name } : {}), ...(description ? { description } : {}) }
+    }
+  }
+  return Object.keys(localizations).length > 0 ? localizations : undefined
+}
+
 function parsePluginMetadata(raw: unknown): Omit<AgentPluginEntry, 'archive' | 'downloadUrl' | 'size'> {
   if (!isRecord(raw) || !isId(raw.id) || !isVersion(raw.version)
     || (raw.kind !== 'skills-only' && raw.kind !== 'skills+runtime')
@@ -168,6 +189,7 @@ function parsePluginMetadata(raw: unknown): Omit<AgentPluginEntry, 'archive' | '
     throw new Error(`${raw.id}: skills-only plugins cannot declare a runtime or tools`)
   }
   const { id } = raw
+  const localizations = parseLocalizations(raw.localizations)
   const skills = raw.skills.map((skill) => parseSkill(skill, id))
   if (new Set(skills.map((skill) => skill.id)).size !== skills.length) throw new Error(`${id}: duplicate skill`)
   return {
@@ -175,6 +197,7 @@ function parsePluginMetadata(raw: unknown): Omit<AgentPluginEntry, 'archive' | '
     kind: raw.kind,
     version: raw.version,
     description: raw.description.trim(),
+    ...(localizations ? { localizations } : {}),
     sha256: raw.sha256,
     skills,
     ...(raw.runtime !== undefined ? { runtime: parseRuntime(raw.runtime, id) } : {}),

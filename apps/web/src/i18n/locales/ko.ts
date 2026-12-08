@@ -410,6 +410,9 @@ export const ko: typeof zhCN = {
     installedTitle: '설치됨',
     noMatches: '일치하는 확장 기능이 없습니다.',
     manage: '{{name}} 관리',
+    backToList: '목록으로 돌아가기',
+    detailUnavailable: '현재 이 확장 기능을 사용할 수 없습니다.',
+    confirmRemove: '이 기기에서 {{name}} 항목을 제거할까요?',
     packageVersion: '사용 가능한 버전 {{version}}',
     title: { plugins: '플러그인', skills: '스킬' },
     description: {

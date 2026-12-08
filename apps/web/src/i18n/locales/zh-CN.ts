@@ -407,6 +407,9 @@ const zhCNMessages = {
     installedTitle: '已安装',
     noMatches: '没有匹配的项目。',
     manage: '管理 {{name}}',
+    backToList: '返回列表',
+    detailUnavailable: '此扩展当前不可用。',
+    confirmRemove: '确定要从此设备移除 {{name}} 吗？',
     packageVersion: '可用版本 {{version}}',
     description: {
       plugins: '安装 Forma 等带运行时的扩展。Forma 的运行时会在安装时下载并校验。',

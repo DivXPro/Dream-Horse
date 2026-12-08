@@ -413,6 +413,9 @@ export const en: typeof zhCN & Required<Pick<typeof zhCN, 'imageReferences'>> = 
     installedTitle: 'Installed',
     noMatches: 'No matching extensions.',
     manage: 'Manage {{name}}',
+    backToList: 'Back to list',
+    detailUnavailable: 'This extension is currently unavailable.',
+    confirmRemove: 'Remove {{name}} from this device?',
     packageVersion: 'Available version {{version}}',
     description: {
       plugins: 'Install extensions with runtimes, such as Forma. Forma’s runtime is downloaded and verified during installation.',

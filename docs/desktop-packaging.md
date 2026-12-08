@@ -72,6 +72,8 @@ base64 -i DeveloperID.p12 | pbcopy
 
 插件目录默认读取 DreamHorse Skills 的 GitHub Release。开发或验收时可用 `DREAMLOOM_AGENT_PLUGIN_CATALOG_URL` 指定 HTTPS 目录地址。纯创作 Skill 安装后会在后续 Agent 请求中采用插件版本，已编辑的 `~/.horse/skills` 副本继续优先。移除插件后，创作 Skill 使用随应用提供的版本，Forma Skill 和建模工具从 Agent 目录中撤下。
 
+发布目录的插件条目可以附带 `localizations`，使用 `en` 和 `zh-CN` 作为键，各自提供 `name` 与 `description`。基础字段 `description` 填写英文。名称和简介分别回退到英语，其他界面语言也使用英文插件文案。现有发布条目的旧目录格式由桌面应用提供中英文兼容文案。
+
 Forma 使用 GPL-3.0-or-later。许可证与对应版本的构建源码可在 [Forma v0.4.5 源码仓库](https://github.com/wrong-nebula/forma/tree/v0.4.5) 获取。
 
 ## 本地构建与发布

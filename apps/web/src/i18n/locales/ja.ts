@@ -413,6 +413,9 @@ export const ja: typeof zhCN = {
     installedTitle: 'インストール済み',
     noMatches: '該当する拡張機能がありません。',
     manage: '{{name}}を管理',
+    backToList: '一覧に戻る',
+    detailUnavailable: 'この拡張機能は現在利用できません。',
+    confirmRemove: 'このデバイスから {{name}} を削除しますか？',
     packageVersion: '利用可能なバージョン {{version}}',
     title: { plugins: 'プラグイン', skills: 'スキル' },
     description: {

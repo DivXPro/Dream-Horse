@@ -361,7 +361,7 @@ export function AppShell({ onSelectDrama, stageLoadingTiming }: {
           route.name === 'settings' ? (
             <SettingsView onArtStylesChanged={() => void refreshDramas()} />
           ) : route.name === 'customize' ? (
-            <ExtensionsView section={route.section} onSectionChange={(section) => navigate({ name: 'customize', section })} />
+            <ExtensionsView route={route} navigate={navigate} />
           ) : route.name === 'stageGlobal' ? (
             <StageGlobalView dramas={dramas} />
           ) : route.name === 'interactionWorkshop' ? (

@@ -12,7 +12,7 @@ import { App } from './App.js'
 import { bootApp } from './boot.js'
 import type { AppBoot } from './boot.js'
 import { getStageSceneMetadata, LibraryError } from './stage/api.js'
-import { initI18n } from './i18n/index.js'
+import { getI18n, initI18n } from './i18n/index.js'
 import type { AgentPluginCatalogView, AgentPlugins } from '../../desktop/src/agent-plugins-protocol.js'
 
 vi.mock('./boot.js', () => ({
@@ -72,13 +72,14 @@ test('在同一个自定义页面搜索并管理插件和技能', async () => {
     if (id === 'screenwriting') catalog.catalogUnavailable = true
   })
   const list = vi.fn(async () => catalog)
+  const remove = vi.fn<AgentPlugins['remove']>(async (id) => {
+    catalog.plugins = catalog.plugins.filter((entry) => entry.id !== id)
+    return true
+  })
   const bridge: AgentPlugins = {
     list,
     install,
-    remove: async (id) => {
-      catalog.plugins = catalog.plugins.filter((entry) => entry.id !== id)
-      return true
-    },
+    remove,
   }
   window.dreamloomPlugins = bridge
   const app = render(<App />)
@@ -92,19 +93,29 @@ test('在同一个自定义页面搜索并管理插件和技能', async () => {
     expect(customize).toHaveAttribute('aria-current', 'page')
     expect(location.hash).toBe('#/customize')
     expect(navigation.getByRole('button', { name: '插件' })).toHaveAttribute('aria-current', 'page')
-    expect(await installed.findByRole('button', { name: 'Forma' })).toBeVisible()
+    expect(await installed.findByRole('button', { name: 'Forma 建模' })).toBeVisible()
 
     fireEvent.change(within(pluginPage).getByRole('searchbox', { name: '搜索插件' }), { target: { value: 'missing' } })
     expect(within(pluginPage).getByText('没有匹配的项目。')).toBeVisible()
-    expect(within(pluginPage).queryByText('Forma')).not.toBeInTheDocument()
-    expect(installed.getByRole('button', { name: 'Forma' })).toBeVisible()
-    fireEvent.change(within(pluginPage).getByRole('searchbox'), { target: { value: '3D 建模' } })
-    expect(within(pluginPage).getByText('Forma')).toBeVisible()
+    expect(within(pluginPage).queryByText('Forma 建模')).not.toBeInTheDocument()
+    expect(installed.getByRole('button', { name: 'Forma 建模' })).toBeVisible()
+    fireEvent.change(within(pluginPage).getByRole('searchbox'), { target: { value: '原创静态模型' } })
+    expect(within(pluginPage).getByText('Forma 建模')).toBeVisible()
 
-    fireEvent.click(installed.getByRole('button', { name: 'Forma' }))
-    const pluginDetails = within(await screen.findByRole('dialog', { name: 'Forma' }))
-    fireEvent.click(pluginDetails.getByRole('button', { name: '更新 Forma' }))
-    expect(await within(pluginPage).findByText('已安装 1.3.0')).toBeVisible()
+    const installedPlugin = installed.getByRole('button', { name: 'Forma 建模' })
+    expect(within(pluginPage).queryByRole('button', { name: /移除/ })).not.toBeInTheDocument()
+    fireEvent.click(installedPlugin)
+    const pluginDetails = within(await screen.findByRole('main', { name: 'Forma 建模' }))
+    expect(location.hash).toBe('#/customize/plugins/forma')
+    expect(installedPlugin).toHaveAttribute('aria-current', 'page')
+    expect(pluginDetails.getByRole('heading', { level: 1, name: 'Forma 建模' })).toBeVisible()
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    expect(pluginDetails.queryByRole('searchbox')).not.toBeInTheDocument()
+    fireEvent.click(pluginDetails.getByRole('button', { name: '更新 Forma 建模' }))
+    expect(await pluginDetails.findByText('已安装 1.3.0')).toBeVisible()
+    expect(location.hash).toBe('#/customize/plugins/forma')
+    fireEvent.click(pluginDetails.getByRole('button', { name: '返回列表' }))
+    expect(await within(pluginPage).findByRole('searchbox', { name: '搜索插件' })).toHaveValue('原创静态模型')
 
     const readsBeforeSwitch = list.mock.calls.length
     const skills = navigation.getByRole('button', { name: '技能' })
@@ -113,17 +124,80 @@ test('在同一个自定义页面搜索并管理插件和技能', async () => {
     expect(skills).toHaveAttribute('aria-current', 'page')
     expect(location.hash).toBe('#/customize/skills')
     expect(list).toHaveBeenCalledTimes(readsBeforeSwitch)
-    expect(within(skillPage).queryByText('Forma')).not.toBeInTheDocument()
-    fireEvent.click(await within(skillPage).findByRole('button', { name: '安装 screenwriting' }))
+    expect(within(skillPage).queryByText('Forma 建模')).not.toBeInTheDocument()
+    fireEvent.change(within(skillPage).getByRole('searchbox'), { target: { value: 'screenwriting' } })
+    fireEvent.click(await within(skillPage).findByRole('button', { name: '安装 剧本创作' }))
     expect(await within(skillPage).findByText('已安装 1.2.0')).toBeVisible()
     expect(within(skillPage).getByText(/暂时无法连接 DreamHorse Skills/)).toBeVisible()
-    fireEvent.click(installed.getByRole('button', { name: 'screenwriting' }))
-    const skillDetails = within(await screen.findByRole('dialog', { name: 'screenwriting' }))
-    fireEvent.click(skillDetails.getByRole('button', { name: '移除 screenwriting' }))
-    await waitFor(() => expect(within(skillPage).queryByText('screenwriting')).not.toBeInTheDocument())
-    expect(installed.queryByRole('button', { name: 'screenwriting' })).not.toBeInTheDocument()
+    fireEvent.click(installed.getByRole('button', { name: '剧本创作' }))
+    const skillDetails = within(await screen.findByRole('main', { name: '剧本创作' }))
+    expect(location.hash).toBe('#/customize/skills/screenwriting')
+    const settings = within(skillDetails.getByRole('region', { name: '设置' }))
+    const removeButton = settings.getByRole('button', { name: '移除 剧本创作' })
+    fireEvent.click(removeButton)
+    const confirmation = await screen.findByRole('alertdialog', { name: '移除' })
+    expect(within(confirmation).getByText('确定要从此设备移除 剧本创作 吗？')).toBeVisible()
+    fireEvent.click(within(confirmation).getByRole('button', { name: '取消' }))
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument())
+    expect(remove).not.toHaveBeenCalled()
+    fireEvent.click(removeButton)
+    fireEvent.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: '移除' }))
+    await screen.findByRole('main', { name: '技能' })
+    expect(location.hash).toBe('#/customize/skills')
+    await waitFor(() => expect(within(skillPage).queryByText('剧本创作')).not.toBeInTheDocument())
+    expect(installed.queryByRole('button', { name: '剧本创作' })).not.toBeInTheDocument()
+    expect(remove.mock.calls).toEqual([['screenwriting']])
     expect(install.mock.calls).toEqual([['forma', '1.3.0'], ['screenwriting', '1.2.0']])
     expect(bootApp).not.toHaveBeenCalled()
+  } finally {
+    app.unmount()
+    delete window.dreamloomPlugins
+  }
+})
+
+test('插件名和简介在列表与详情中使用当前语言，缺少译文时逐项回退到英语', async () => {
+  location.hash = '#/customize/plugins/forma'
+  window.dreamloomPlugins = {
+    list: async () => ({
+      plugins: [
+        {
+          id: 'forma', kind: 'skills+runtime', version: '1.3.0', description: '旧版建模简介',
+          localizations: {
+            en: { name: 'Forma Modeling', description: 'Build static models.' },
+            'zh-CN': { name: 'Forma 三维建模' },
+          },
+          skills: [{ id: 'forma', group: 'system', version: '1.3.0' }],
+        },
+        {
+          id: 'legacy-modeler', kind: 'skills+runtime', version: '1.0.0', description: 'A legacy modeler.',
+          localizations: {
+            en: { name: 'Legacy Modeler' },
+            'zh-CN': { name: '旧版建模器', description: '创建可复用的场景模型。' },
+          },
+          skills: [{ id: 'legacy-modeler', group: 'system', version: '1.0.0' }],
+        },
+      ],
+    }),
+    install: vi.fn(),
+    remove: vi.fn(),
+  }
+  const app = render(<App />)
+  try {
+    const detail = await screen.findByRole('main', { name: 'Forma 三维建模' })
+    expect(within(detail).getByText('Build static models.')).toBeVisible()
+    expect(within(detail).queryByRole('button', { name: /移除/ })).not.toBeInTheDocument()
+    fireEvent.click(within(detail).getByRole('button', { name: '返回列表' }))
+    expect(screen.getByText('创建可复用的场景模型。')).toBeVisible()
+
+    await act(async () => { await getI18n().changeLanguage('en') })
+    expect(screen.getByText('A legacy modeler.')).toBeVisible()
+    fireEvent.click(await screen.findByRole('button', { name: 'Forma Modeling' }))
+    expect(await screen.findByRole('main', { name: 'Forma Modeling' })).toBeVisible()
+
+    await act(async () => { await getI18n().changeLanguage('ja') })
+    expect(await screen.findByRole('main', { name: 'Forma Modeling' })).toBeVisible()
+    expect(within(detail).getByText('Build static models.')).toBeVisible()
+    expect(screen.queryByText('创建可复用的场景模型。')).not.toBeInTheDocument()
   } finally {
     app.unmount()
     delete window.dreamloomPlugins
@@ -134,6 +208,7 @@ test.each([
   { hash: '#/plugins', title: '插件' },
   { hash: '#/skills', title: '技能' },
   { hash: '#/customize', title: '插件' },
+  { hash: '#/customize/plugins/forma', title: '插件' },
   { hash: '#/customize/skills', title: '技能' },
 ])('在网页端直接打开 $hash 时提示使用桌面版', async ({ hash, title }) => {
   location.hash = hash

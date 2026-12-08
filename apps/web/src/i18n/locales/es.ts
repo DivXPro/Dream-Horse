@@ -410,6 +410,9 @@ export const es: typeof zhCN = {
     installedTitle: 'Instalados',
     noMatches: 'No se encontraron extensiones.',
     manage: 'Gestionar {{name}}',
+    backToList: 'Volver a la lista',
+    detailUnavailable: 'Esta extensión no está disponible en este momento.',
+    confirmRemove: '¿Quieres quitar {{name}} de este dispositivo?',
     packageVersion: 'Versión disponible {{version}}',
     title: { plugins: 'Complementos', skills: 'Habilidades' },
     description: {

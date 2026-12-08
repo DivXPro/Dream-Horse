@@ -46,6 +46,17 @@ describe('旧路径迁移', () => {
 })
 
 describe('useHashRoute', () => {
+  test.each([
+    { section: 'plugins', extensionId: 'forma' },
+    { section: 'skills', extensionId: 'screenwriting' },
+  ])('opens $extensionId from a $section detail URL', ({ section, extensionId }) => {
+    const hash = `#/customize/${section}/${extensionId}`
+    const route = parseHash(hash)
+    expect(route).toEqual({ name: 'customize', section, extensionId })
+    expect(buildHash(route)).toBe(hash)
+    expect(dramaIdFromHash(hash)).toBeNull()
+  })
+
   test('opens an exact component version outside the drama workspace', () => {
     const hash = '#/interaction-workshop/incoming-call-3d/1.1.0'
     const route = parseHash(hash)
