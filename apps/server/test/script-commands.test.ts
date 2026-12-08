@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest'
 import { asSchema } from 'ai'
-import { CHARACTER_COLOR_PRESETS, createEpisode, createId, createMemoryEntityStore, createDramaSession, seedFeatureFilm, seedFeatureFilmEntities } from '@dreamloom/script-core'
+import { CHARACTER_COLOR_PRESETS, createEpisode, createId, createMemoryEntityStore, createDramaSession, productionShotImageState, seedFeatureFilm, seedFeatureFilmEntities } from '@dreamloom/script-core'
 import type { DramaSession, EntityStore, ProductionImageNodeId, ProductionRoll, ProductionShot } from '@dreamloom/script-core'
 import { executeScriptCommand, ScriptCommandError } from '@dreamloom/agent-runtime/agent/script-commands'
 import { scriptTools } from '@dreamloom/agent-runtime/agent/tools/script'
@@ -490,10 +490,12 @@ describe('server script commands', () => {
     })
     const imported = session.getProductionShotsByRoll(roll.id)
     expect(imported).toMatchObject([
-      { ...target, sourceShotId: second!.id, imageAssetId: 'asset_1', sketchSource: { kind: 'storyboard' } },
+      { ...target, sourceShotId: second!.id, referenceFrameNodeIds: [expect.any(String)] },
       protectedShot,
-      { sourceShotId: third!.id, imageAssetId: 'asset_2', text: '剧本镜头 2', order: 2 },
+      { sourceShotId: third!.id, referenceFrameNodeIds: [expect.any(String)], text: '剧本镜头 2', order: 2 },
     ])
+    expect([imported[0]!, imported[2]!].map((shot) => productionShotImageState(session, shot).assetId))
+      .toEqual(['asset_1', 'asset_2'])
     expect(imported[2]).not.toHaveProperty('durationMs')
     expect(session.getProductionShotsByRoll(otherRoll.id)).toEqual([otherShot])
     await dispatchClientToolCall(runtime, 'import_production_sketches', input)
@@ -508,19 +510,20 @@ describe('server script commands', () => {
       status: 'confirmation_required',
       replacements: [{ shotId: target.id, sourceShotId: first!.id, currentAssetId: 'asset_1' }],
     })
-    expect(session.getProductionShot(target.id)?.imageAssetId).toBe('asset_1')
+    expect(productionShotImageState(session, session.getProductionShot(target.id)!).assetId).toBe('asset_1')
     const confirmedImageRevision = pending.replacements[0]!.imageRevision
     await dispatchClientToolCall(runtime, 'import_production_sketches', {
       ...replacement, sketches: [{ ...replacement.sketches[0]!, confirmedImageRevision }],
     })
     expect(session.getProductionShot(target.id)).toMatchObject({
-      ...target, sourceShotId: first!.id, imageAssetId: 'asset_0', sketchSource: { kind: 'storyboard' },
+      ...target, sourceShotId: first!.id, referenceFrameNodeIds: [expect.any(String)],
     })
+    expect(productionShotImageState(session, session.getProductionShot(target.id)!).assetId).toBe('asset_0')
     await expect(dispatchClientToolCall(runtime, 'import_production_sketches', {
       rollId: roll.id,
       sketches: [{ sourceShotId: second!.id, productionShotId: target.id, confirmedImageRevision }],
     })).resolves.toMatchObject({ status: 'confirmation_required' })
-    expect(session.getProductionShot(target.id)?.imageAssetId).toBe('asset_0')
+    expect(productionShotImageState(session, session.getProductionShot(target.id)!).assetId).toBe('asset_0')
   })
 
   test('update_production_shot 保护旧快照继承的图，确认后可以原位换图', async () => {
@@ -561,8 +564,9 @@ describe('server script commands', () => {
       ...input, confirmedImageRevision: stale.replacements[0]!.imageRevision,
     })).resolves.toMatchObject({ updated: true, shotId: target.id, imageAssetId: 'asset_replacement' })
     expect(session.getProductionShot(target.id)).toEqual({
-      ...target, imageAssetId: 'asset_replacement', sketchSource: { kind: 'resource' },
+      ...target, referenceFrameNodeIds: [expect.any(String)],
     })
+    expect(productionShotImageState(session, session.getProductionShot(target.id)!).assetId).toBe('asset_replacement')
   })
 
   test('create_production_shots 拒绝未知角色且不写入悬空 mention', async () => {
