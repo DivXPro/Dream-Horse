@@ -1090,6 +1090,9 @@ export const ja: typeof zhCN = {
     },
     cardGrid: {
       advancedImage: '詳細画像生成',
+      generateAction: '生成',
+      confirmDeleteImage: '画像を削除しますか？',
+      confirmDeleteImageDescription: 'この画像を削除してもよろしいですか？',
       imageTarget: '生成する画像の種類',
       propImageTarget: '小道具の設定画像',
       imageDescription: '説明',

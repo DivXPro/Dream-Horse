@@ -80,6 +80,55 @@ function fileInputFor(id: string) {
 const png = new File(['x'], 'a.png', { type: 'image/png' })
 
 describe('EntityCardGrid 生图/上传互斥', () => {
+  test('角色卡片直接生成，图片操作收进菜单，定妆照也使用生成文案', async () => {
+    const onGenerate = vi.fn()
+    const onGenerateLook = vi.fn()
+    render(
+      <EntityCardGrid
+        items={[makeItem({
+          imageUrl: '/avatar.png',
+          gen: { state: IDLE, onGenerate },
+          look: { threeViewImageUrl: '/look.png', gen: { state: IDLE, onGenerate: onGenerateLook } },
+        })]}
+        onEdit={() => {}}
+        onUpload={() => {}}
+        onUploadLook={() => {}}
+        onDeleteImage={() => {}}
+        onDeleteLook={() => {}}
+      />,
+    )
+    fireEvent.click(screen.getByRole('button', { name: '生成' }))
+    expect(onGenerate).toHaveBeenCalledOnce()
+    expect(screen.queryByTestId('regen-image-character_1')).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '上传老周形象' })).not.toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: '操作' }))
+    expect(await screen.findByRole('menuitem', { name: '上传老周形象' })).toBeInTheDocument()
+    fireEvent.keyDown(document.activeElement!, { key: 'Escape' })
+    fireEvent.click(screen.getByRole('tab', { name: '服化道' }))
+    fireEvent.click(screen.getByRole('button', { name: '生成' }))
+    expect(onGenerateLook).toHaveBeenCalledOnce()
+    expect(screen.queryByTestId('delete-three-view-character_1')).not.toBeInTheDocument()
+  })
+
+  test('角色图片删除需要确认', async () => {
+    const onDeleteImage = vi.fn()
+    render(
+      <EntityCardGrid
+        items={[makeItem({ imageUrl: '/avatar.png', look: {} })]}
+        onEdit={() => {}}
+        onUpload={() => {}}
+        onUploadLook={() => {}}
+        onDeleteImage={onDeleteImage}
+      />,
+    )
+    fireEvent.click(screen.getByRole('button', { name: '操作' }))
+    fireEvent.click(await screen.findByRole('menuitem', { name: '删除形象图' }))
+    expect(onDeleteImage).not.toHaveBeenCalled()
+    const dialog = await screen.findByRole('alertdialog', { name: '删除图片？' })
+    fireEvent.click(within(dialog).getByRole('button', { name: '删除' }))
+    expect(onDeleteImage).toHaveBeenCalledOnce()
+  })
+
   test('布景三种视图的图片和生图遮罩共用圆角容器', () => {
     const item = makeItem({
       id: 'set_1',
@@ -193,7 +242,7 @@ describe('EntityCardGrid 生图/上传互斥', () => {
     expect(onGenerate).toHaveBeenCalledOnce()
   })
 
-  test('服化道生图时保留悬浮删除并允许预览已有三视图', () => {
+  test('服化道生图时菜单禁用删除并允许预览已有定妆照', async () => {
     const onDeleteLook = vi.fn()
     render(
       <EntityCardGrid
@@ -210,19 +259,18 @@ describe('EntityCardGrid 生图/上传互斥', () => {
       />,
     )
     fireEvent.click(screen.getByRole('tab', { name: '服化道' }))
-    const deleteImage = screen.getByTestId('delete-three-view-character_1')
-    expect(deleteImage.closest('.group-hover\\:opacity-100')).toBeInTheDocument()
-    expect(deleteImage).toBeDisabled()
-    fireEvent.click(deleteImage)
+    fireEvent.click(screen.getByRole('button', { name: '操作' }))
+    const deleteImage = await screen.findByRole('menuitem', { name: '删除老周定妆照' })
+    expect(deleteImage).toHaveAttribute('aria-disabled', 'true')
     expect(onDeleteLook).not.toHaveBeenCalled()
-
+    fireEvent.keyDown(document.activeElement!, { key: 'Escape' })
     const preview = screen.getByRole('button', { name: '预览图片' })
     expect(preview).toBeEnabled()
     fireEvent.click(preview)
     expect(screen.getByRole('dialog', { name: '老周定妆照预览' })).toBeInTheDocument()
   })
 
-  test('服化道链运行同样阻塞形象 tab 的上传(卡级互斥)', () => {
+  test('服化道链运行同样阻塞形象 tab 的上传(卡级互斥)', async () => {
     render(
       <EntityCardGrid
         items={[
@@ -237,8 +285,9 @@ describe('EntityCardGrid 生图/上传互斥', () => {
         onUploadLook={() => {}}
       />,
     )
-    const upload = screen.getByRole('button', { name: '上传老周形象' }) as HTMLButtonElement
-    expect(upload.disabled).toBe(true)
+    fireEvent.click(screen.getByRole('button', { name: '操作' }))
+    const upload = await screen.findByRole('menuitem', { name: '上传老周形象' })
+    expect(upload).toHaveAttribute('aria-disabled', 'true')
     expect(upload.title).toBe('生成中,暂不能上传')
   })
 })

@@ -1089,6 +1089,9 @@ export const fr: typeof zhCN = {
     },
     cardGrid: {
       advancedImage: 'Génération avancée',
+      generateAction: 'Générer',
+      confirmDeleteImage: 'Supprimer l’image ?',
+      confirmDeleteImageDescription: 'Voulez-vous vraiment supprimer cette image ?',
       imageTarget: 'Type d’image',
       propImageTarget: 'Vue de conception',
       imageDescription: 'Description',

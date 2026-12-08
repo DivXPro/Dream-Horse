@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>角色卡片 · 交互草图</title>
+  <style>
+    :root{color-scheme:dark;font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",sans-serif;background:#0c0c0d;color:#eee}
+    *{box-sizing:border-box}body{margin:0}button,textarea,input{font:inherit}button{cursor:pointer}button:focus-visible,textarea:focus-visible{outline:2px solid #b5a38a;outline-offset:3px}
+    .shell{max-width:1220px;margin:auto;padding:48px 36px 80px}.top{display:flex;align-items:end;justify-content:space-between;gap:24px;margin-bottom:38px}.eyebrow{font-size:12px;letter-spacing:.16em;color:#a69783;margin-bottom:12px}.top h1{font-size:25px;margin:0 0 8px;letter-spacing:.02em}.top p{font-size:14px;color:#89898c;margin:0;line-height:1.6}.badge{font-size:12px;color:#9d9da0;border:1px solid #303033;border-radius:999px;padding:7px 12px;white-space:nowrap}
+    .workspace{display:grid;grid-template-columns:minmax(280px,360px) minmax(230px,340px);gap:70px;align-items:start}.card{background:#19191a;border:1px solid #2a2a2c;border-radius:24px;padding:0 12px 13px;overflow:visible;box-shadow:0 20px 60px #0005}.tabs{display:grid;grid-template-columns:1fr 1fr;margin:0 -12px 12px;overflow:hidden;border-radius:23px 23px 0 0}.tab{border:0;border-bottom:1px solid transparent;background:transparent;color:#858588;padding:14px;font-size:14px;font-weight:600}.tab[aria-selected=true]{color:#f2f2f2;background:#202022;border-bottom:1px solid #373739}.tab:first-child{border-radius:23px 0 16px 0}.tab:last-child{border-radius:0 23px 0 16px}
+    .media{height:300px;border:0;border-radius:15px;position:relative;overflow:hidden;width:100%;text-align:left;color:white;background:linear-gradient(160deg,#454a48,#202625);display:block}.media.empty{background:linear-gradient(150deg,#65534f,#302d30)}.portrait{position:absolute;inset:0;background:radial-gradient(ellipse 20% 23% at 50% 34%,#b4a99b 0 35%,#6a655f 37% 49%,transparent 51%),radial-gradient(ellipse 43% 42% at 50% 85%,#777b78 0 43%,#4a504e 44% 54%,transparent 56%),linear-gradient(145deg,#575b57,#282e2c);opacity:.85}.media.empty .portrait{display:none}.empty-mark{position:absolute;top:37%;left:0;width:100%;text-align:center;color:#ffffff80;font-size:32px}.shade{position:absolute;inset:42% 0 0;background:linear-gradient(transparent,#000c)}.identity{position:absolute;bottom:19px;left:18px;right:16px}.identity strong{display:block;font-size:21px;margin-bottom:5px}.identity span{font-size:12px;color:#e1e1e0}.preview-hint{position:absolute;right:12px;top:12px;background:#191919c9;padding:6px 9px;border-radius:8px;font-size:12px;opacity:0;transition:opacity .15s}.media:hover .preview-hint,.media:focus-visible .preview-hint{opacity:1}.media.empty .preview-hint{display:none}
+    .stats{display:flex;gap:7px;margin:14px 3px 12px}.stat{border:1px solid #343436;border-radius:99px;color:#9c9c9f;font-size:12px;padding:4px 8px}.bio{font-size:13px;color:#aaa;line-height:1.75;margin:0 3px 16px;min-height:68px;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}.note{width:100%;resize:vertical;min-height:88px;background:#141415;color:#cacaca;border:1px solid #353537;border-radius:10px;padding:10px;font-size:13px;line-height:1.6;margin:14px 0}.actions{display:flex;gap:8px;position:relative}.primary,.more{height:38px;border:1px solid #424244;border-radius:9px;background:#242426;color:#eee;font-size:13px;font-weight:600}.primary{flex:1}.primary.create{background:#e7e5e1;color:#171717;border-color:#e7e5e1}.primary:hover,.more:hover{filter:brightness(1.2)}.more{width:40px;font-size:19px;line-height:1}.menu{position:absolute;z-index:3;right:0;bottom:46px;width:178px;padding:5px;border:1px solid #3a3a3d;border-radius:12px;background:#28282a;box-shadow:0 12px 30px #0009}.menu[hidden]{display:none}.menu button{width:100%;padding:9px 10px;text-align:left;background:none;border:0;border-radius:7px;color:#ddd;font-size:13px}.menu button:hover{background:#3a3a3d}.menu button.danger{color:#ec8989;border-top:1px solid #414144;border-radius:0 0 7px 7px;margin-top:4px;padding-top:12px}.menu button:disabled{color:#777;cursor:not-allowed}
+    .guide{padding-top:8px}.guide h2{font-size:15px;margin:0 0 14px}.guide p,.guide li{font-size:13px;color:#98989b;line-height:1.8}.guide ul{padding-left:18px}.guide hr{border:0;border-top:1px solid #29292b;margin:23px 0}.toggle{background:#222224;border:1px solid #39393c;border-radius:9px;color:#ddd;padding:9px 12px;font-size:13px}.toggle:hover{background:#303033}.toast{position:fixed;bottom:25px;left:50%;transform:translateX(-50%);background:#303032;border:1px solid #4b4b4d;padding:10px 15px;border-radius:9px;font-size:13px;z-index:6}.toast[hidden]{display:none}
+    dialog{background:#202022;color:#eee;border:1px solid #424244;border-radius:16px;padding:22px;width:min(410px,calc(100vw - 32px));box-shadow:0 20px 80px #0009}dialog::backdrop{background:#000a}dialog h2{margin:0 0 14px;font-size:17px}dialog p{font-size:13px;line-height:1.7;color:#aaa}dialog textarea,dialog input{width:100%;background:#141415;border:1px solid #444;border-radius:8px;color:white;padding:10px;margin:6px 0 12px}dialog textarea{min-height:110px;resize:vertical}.dialog-actions{display:flex;justify-content:flex-end;gap:8px;margin-top:16px}.dialog-actions button{border:1px solid #444;background:#303032;color:#eee;border-radius:8px;padding:8px 15px}.dialog-actions .confirm{background:#e8e6e2;color:#111}.preview-art{height:360px;border-radius:10px;position:relative;overflow:hidden}.preview-art .portrait{opacity:1}
+    @media(max-width:720px){.shell{padding:28px 18px}.top{align-items:start;flex-direction:column}.workspace{grid-template-columns:1fr;gap:28px}.card{max-width:360px;width:100%}.guide{max-width:360px}}
+  </style>
+</head>
+<body>
+<main class="shell">
+  <header class="top"><div><div class="eyebrow">DREAMHORSE · INTERACTION STUDY</div><h1>角色卡片</h1><p>探索更安静、清晰的角色浏览与图片操作。</p></div><span class="badge">可交互草图 · 演示数据</span></header>
+  <div class="workspace">
+    <section class="card" aria-label="角色卡片">
+      <div class="tabs" role="tablist" aria-label="角色卡片视图"><button class="tab" role="tab" id="avatarTab" aria-selected="true">形象</button><button class="tab" role="tab" id="lookTab" aria-selected="false">服化道</button></div>
+      <button class="media" id="media" aria-label="预览角色图片"><span class="portrait"></span><span class="empty-mark" hidden>◇</span><span class="shade"></span><span class="preview-hint">⌕ 预览</span><span class="identity"><strong id="name">沃尔特·怀特</strong><span id="meta">男 · 41岁 · 高中化学教师</span></span></button>
+      <div id="body"></div>
+      <div class="actions"><button class="primary" id="primary">编辑角色</button><button class="primary" id="quickGenerate" hidden>生成</button><button class="more" id="more" aria-label="更多操作" aria-haspopup="menu" aria-expanded="false">···</button><div class="menu" id="menu" role="menu" hidden></div></div>
+    </section>
+    <aside class="guide"><h2>试试这些操作</h2><ul><li>切换「形象 / 服化道」，查看各自的操作。</li><li>点击图片预览；点击「···」查看完整菜单。</li><li>切换有图 / 无图，体验主要操作如何变化。</li></ul><hr><button class="toggle" id="toggle">切换为无图状态</button><p>这是独立演示，生成与上传仅模拟界面变化，不会修改你的项目。</p></aside>
+  </div>
+</main>
+<div class="toast" id="toast" hidden role="status"></div>
+<dialog id="dialog"><div id="dialogContent"></div></dialog>
+<input id="file" type="file" accept="image/*" hidden>
+<script>
+  const state={tab:'avatar',avatar:true,look:true,avatarUrl:'',lookUrl:'',name:'沃尔特·怀特',bio:'拥有化学硕士学位的高中教师。确诊重病后，他试图为家人留下保障，也逐渐发现自己对冒险与掌控的渴望。',note:'浅蓝短袖衬衫、卡其长裤和深色领带。整体造型克制、朴素。'}
+  const elements=Object.fromEntries(['avatarTab','lookTab','media','name','meta','body','primary','quickGenerate','more','menu','toggle','toast','dialog','dialogContent','file'].map(id=>[id,document.getElementById(id)]))
+  const hasImage=()=>state[state.tab]
+  function notify(message){elements.toast.textContent=message;elements.toast.hidden=false;clearTimeout(notify.timer);notify.timer=setTimeout(()=>elements.toast.hidden=true,2600)}
+  function closeMenu(){elements.menu.hidden=true;elements.more.setAttribute('aria-expanded','false')}
+  function render(){
+    const avatar=state.tab==='avatar',has=hasImage()
+    elements.avatarTab.setAttribute('aria-selected',String(avatar));elements.lookTab.setAttribute('aria-selected',String(!avatar))
+    elements.name.textContent=state.name;elements.meta.textContent=avatar?'男 · 41岁 · 高中化学教师':'服化道 · 定妆照'
+    elements.media.classList.toggle('empty',!has);elements.media.querySelector('.empty-mark').hidden=has
+    elements.media.setAttribute('aria-label',has?'预览'+(avatar?'角色形象':'定妆照'):'暂无图片')
+    const imageUrl=state[state.tab+'Url'];const portrait=elements.media.querySelector('.portrait')
+    portrait.style.background=imageUrl?`center / cover no-repeat url("${imageUrl}")`:''
+    elements.body.innerHTML=avatar?'<div class="stats"><span class="stat">▣ 32</span><span class="stat">▤ 121</span></div><p class="bio"></p>':'<textarea class="note" aria-label="服化道描述"></textarea>'
+    if(avatar)elements.body.querySelector('.bio').textContent=state.bio
+    else{const note=elements.body.querySelector('textarea');note.value=state.note;note.addEventListener('input',()=>state.note=note.value)}
+    elements.primary.textContent=avatar&&has?'编辑角色':'生成'
+    elements.primary.classList.toggle('create',!has)
+    elements.quickGenerate.hidden=!(avatar&&has)
+    elements.toggle.textContent=has?'切换为无图状态':'切换为有图状态'
+    const items=avatar?(has?[['高级生成','advanced'],['上传替换','upload'],['局部重绘','inpaint'],['删除图片','delete']]:[['上传形象','upload'],['高级生成','advanced'],['编辑角色','edit']]):(has?[['高级生成','advanced'],['上传替换','upload'],['删除定妆照','delete']]:[['上传定妆照','upload'],['高级生成','advanced']])
+    elements.menu.replaceChildren()
+    items.forEach(([label,action])=>{const button=document.createElement('button');button.textContent=label;button.type='button';button.setAttribute('role','menuitem');if(action==='delete')button.className='danger';button.onclick=()=>{closeMenu();act(action)};elements.menu.append(button)})
+    closeMenu()
+  }
+  function openDialog(content){elements.dialogContent.innerHTML=content;elements.dialog.showModal()}
+  function act(action){
+    if(action==='generate'){state[state.tab]=true;render();notify('已模拟生成'+(state.tab==='avatar'?'形象':'定妆照'));return}
+    if(action==='edit'){openDialog('<h2>编辑角色</h2><label>角色名称<input id="editName"></label><label>角色小传<textarea id="editBio"></textarea></label><div class="dialog-actions"><button data-close>取消</button><button class="confirm" id="saveEdit">保存</button></div>');document.getElementById('editName').value=state.name;document.getElementById('editBio').value=state.bio;document.getElementById('saveEdit').onclick=()=>{state.name=document.getElementById('editName').value||state.name;state.bio=document.getElementById('editBio').value;elements.dialog.close();render();notify('已保存到演示状态')};return}
+    if(action==='upload'){elements.file.click();return}
+    if(action==='delete'){openDialog('<h2>删除图片？</h2><p>此操作仅改变当前演示中的图片状态。</p><div class="dialog-actions"><button data-close>取消</button><button class="confirm" id="confirmDelete">删除</button></div>');document.getElementById('confirmDelete').onclick=()=>{state[state.tab]=false;elements.dialog.close();render();notify('已删除演示图片')};return}
+    if(action==='advanced'){openDialog('<h2>高级生成</h2><p>这里可以设置提示词、模型和参考图。草图只演示入口，不会发起真实生成。</p><div class="dialog-actions"><button data-close>关闭</button><button class="confirm" id="advancedGenerate">模拟生成</button></div>');document.getElementById('advancedGenerate').onclick=()=>{elements.dialog.close();act('generate')};return}
+    if(action==='inpaint')notify('局部重绘：此处演示操作入口')
+  }
+  elements.avatarTab.onclick=()=>{state.tab='avatar';render()};elements.lookTab.onclick=()=>{state.tab='look';render()}
+  elements.more.onclick=()=>{const open=elements.menu.hidden;elements.menu.hidden=!open;elements.more.setAttribute('aria-expanded',String(open));if(open)elements.menu.querySelector('button')?.focus()}
+  elements.primary.onclick=()=>act(state.tab==='avatar'&&hasImage()?'edit':'generate')
+  elements.quickGenerate.onclick=()=>act('generate')
+  elements.toggle.onclick=()=>{state[state.tab]=!hasImage();render()}
+  elements.media.onclick=()=>{if(!hasImage())return;openDialog('<h2>图片预览</h2><div class="preview-art"><div class="portrait"></div></div><div class="dialog-actions"><button data-close>关闭</button></div>');const imageUrl=state[state.tab+'Url'];if(imageUrl)elements.dialogContent.querySelector('.portrait').style.background=`center / contain no-repeat url("${imageUrl}")`}
+  elements.file.onchange=()=>{const file=elements.file.files[0];if(!file)return;state[state.tab+'Url']=URL.createObjectURL(file);state[state.tab]=true;elements.file.value='';render();notify('已载入图片，仅用于当前演示')}
+  elements.dialog.addEventListener('click',event=>{if(event.target.matches('[data-close]'))elements.dialog.close()})
+  document.addEventListener('click',event=>{if(!elements.menu.contains(event.target)&&!elements.more.contains(event.target))closeMenu()})
+  document.addEventListener('keydown',event=>{if(event.key==='Escape')closeMenu()})
+  render()
+</script>
+</body>
+</html>

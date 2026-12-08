@@ -1089,6 +1089,9 @@ export const ko: typeof zhCN = {
     },
     cardGrid: {
       advancedImage: '고급 이미지 생성',
+      generateAction: '생성',
+      confirmDeleteImage: '이미지를 삭제할까요?',
+      confirmDeleteImageDescription: '이 이미지를 삭제하시겠어요?',
       imageTarget: '이미지 유형',
       propImageTarget: '소품 설정 이미지',
       imageDescription: '설명',

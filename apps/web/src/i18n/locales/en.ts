@@ -1091,6 +1091,9 @@ export const en: typeof zhCN & Required<Pick<typeof zhCN, 'imageReferences'>> = 
     },
     cardGrid: {
       advancedImage: 'Advanced generation',
+      generateAction: 'Generate',
+      confirmDeleteImage: 'Delete image?',
+      confirmDeleteImageDescription: 'Are you sure you want to delete this image?',
       imageTarget: 'Image slot',
       propImageTarget: 'Concept image',
       imageDescription: 'Description',

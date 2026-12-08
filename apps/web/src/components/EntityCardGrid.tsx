@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import type { ReplaceEntityImageCommand } from '@dreamloom/script-core'
 import type { Icon as LucideIcon } from '@phosphor-icons/react'
-import { UploadSimple as ImageUp, CircleNotch as Loader2, ArrowsClockwise as RefreshCw, DotsThree, ImageSquare, SlidersHorizontal, TShirt as Shirt, Sparkle as Sparkles, Trash as Trash2, UserCircleDashed } from '@phosphor-icons/react'
+import { UploadSimple as ImageUp, CircleNotch as Loader2, ArrowsClockwise as RefreshCw, DotsThree, ImageSquare, PaintBrush, SlidersHorizontal, TShirt as Shirt, Sparkle as Sparkles, Trash as Trash2, UserCircleDashed } from '@phosphor-icons/react'
 import { cn } from '@/lib/utils'
 import {
   AlertDialog,
@@ -176,11 +176,7 @@ function useUpdatedMedia(item: EntityCardItem) {
 /** 输入停顿多久后自动保存服化道描述。 */
 const LOOK_NOTE_SAVE_DEBOUNCE_MS = 500
 
-/**
- * 服化道描述框最小高度:让描述框占据原有第二排按钮的空间——描述框 122 + 单行页脚 48
- * = 形象 tab 的内容区 94 + 双行页脚 80,切换 tab 时卡片高度与按钮位置保持一致。
- */
-const LOOK_NOTE_MIN_HEIGHT = 'min-h-[122px]'
+const LOOK_NOTE_MIN_HEIGHT = 'min-h-[82px]'
 
 /**
  * 服化道描述输入框:本地草稿 + 停顿自动保存(debounce)+ 失焦立即保存。
@@ -373,6 +369,7 @@ export function EntityCard({
   const multiViewInputRef = useRef<HTMLInputElement>(null)
   const topViewInputRef = useRef<HTMLInputElement>(null)
   const hasLook = item.look !== undefined && onUploadLook !== undefined
+  const characterCard = hasLook
   const [tab, setTab] = useState<'main' | 'look'>('main')
   const lookActive = hasLook && tab === 'look'
   // 上传与生图互斥:卡内任一链在跑/在传时,另一侧禁用。
@@ -390,6 +387,7 @@ export function EntityCard({
   const { renderButton: renderInpaint, dialog: inpaintDialog } = imageEdit
   const advancedButton = useRef<HTMLButtonElement>(null)
   const [advanced, setAdvanced] = useState<{ slot: AdvancedImageSlot; retryJob?: ImageGenJobDto }>()
+  const [deleteTarget, setDeleteTarget] = useState<'main' | 'look'>()
   const retryAdvanced = (job: ImageGenJobDto) => {
     const binding = job.request?.binding
     if (!inpaint || !job.request?.entityGeneration || !binding) return false
@@ -454,7 +452,7 @@ export function EntityCard({
   const hasImage = (lookActive ? lookImageUrl : item.imageUrl) !== undefined
   const deleteLookImage = () => onDeleteLook?.(item)
   const lookHoverActions = (() => {
-    if (!lookActive || !lookImageUrl) return undefined
+    if (characterCard || !lookActive || !lookImageUrl) return undefined
     const inpaintButton = renderInpaint('three_view')
     if (!inpaintButton && !onDeleteLook) return undefined
     return (
@@ -480,7 +478,7 @@ export function EntityCard({
     isSetCard ? 'entity.cardGrid.mainImage.scout' : 'entity.cardGrid.mainImage.portrait',
   )
   const mainHoverActionButtons = (() => {
-    if (lookActive || item.imageUrl === undefined) return undefined
+    if (characterCard || lookActive || item.imageUrl === undefined) return undefined
     const mainGen = item.gen
     const canReRoll = mainGen !== undefined && mainGen.disabledHint === undefined
     const inpaintButton = renderInpaint('main')
@@ -547,7 +545,7 @@ export function EntityCard({
           <div className={cn(
             'pointer-events-none absolute inset-x-0 bottom-0 flex flex-col gap-0.5 p-3.5',
             hasActiveImage || item.placeholderVariant !== 'icon' ? 'text-white' : 'text-foreground',
-            overlayImageDetails && hasActiveImage &&
+            overlayImageDetails && hasActiveImage && !characterCard &&
               'group-hover/image-actions:opacity-0 motion-safe:transition-opacity motion-safe:duration-150 motion-safe:ease-out',
           )}>
             <span className="truncate text-base font-semibold">{item.name}</span>
@@ -784,9 +782,68 @@ export function EntityCard({
           )}
         </CardContent>
         <CardFooter
-          className={cn('nodrag items-start gap-2', lookActive ? undefined : 'min-h-20')}
+          className={cn('nodrag items-start gap-2', !lookActive && !characterCard && 'min-h-20')}
         >
-          {lookActive ? (
+          {characterCard ? (
+            <div className="flex w-full gap-2">
+              {!lookActive && (
+                <Button variant="outline" size="xs" className="min-w-0 flex-1" onClick={() => onEdit(item)}>
+                  {t('common.edit')}
+                </Button>
+              )}
+              <GenButton
+                gen={lookActive ? item.look?.gen : item.gen}
+                label={t('entity.cardGrid.generateAction')}
+                className="min-w-0 flex-1"
+                testId={`${lookActive ? 'gen-look' : 'gen-image'}-${item.id}`}
+                busyTitle={genBusyTitle}
+              />
+              <DropdownMenu>
+                <DropdownMenuTrigger
+                  render={<Button ref={advancedButton} variant="outline" size="xs" className="w-7 px-0" aria-label={t('entity.listTable.actions')} />}
+                >
+                  <DotsThree weight="bold" className="size-4" />
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="end" className="w-max">
+                  {inpaint && item.gen && (
+                    <DropdownMenuItem disabled={busy} onClick={() => setAdvanced({ slot: lookActive ? 'three_view' : 'main' })}>
+                      <SlidersHorizontal />
+                      {t('entity.cardGrid.advancedImage')}
+                    </DropdownMenuItem>
+                  )}
+                  <DropdownMenuItem
+                    aria-label={lookActive ? t('entity.cardGrid.uploadStylingNamed', { name: item.name }) : t('entity.cardGrid.uploadPortrait', { name: item.name })}
+                    disabled={busy}
+                    title={genRunning ? t('entity.cardGrid.genRunningUploadBlocked') : busyTitle}
+                    onClick={() => (lookActive ? lookInputRef : fileInputRef).current?.click()}
+                  >
+                    {uploading ? <Loader2 className="animate-spin" /> : <ImageUp />}
+                    {uploading ? t('entity.cardGrid.uploading') : t('entity.cardGrid.upload')}
+                  </DropdownMenuItem>
+                  {(() => {
+                    const action = imageEdit.menuAction(lookActive ? 'three_view' : 'main')
+                    return action && (
+                      <DropdownMenuItem disabled={action.disabled} title={action.title} onClick={action.onClick}>
+                        <PaintBrush />
+                        {t('production.nodes.inpaint')}
+                      </DropdownMenuItem>
+                    )
+                  })()}
+                  {hasImage && (lookActive ? onDeleteLook !== undefined : onDeleteImage !== undefined) && (
+                    <DropdownMenuItem
+                      aria-label={lookActive ? t('entity.cardGrid.deleteStylingNamed', { name: item.name }) : t('entity.cardGrid.deleteMainImage', { label: mainImageLabel })}
+                      variant="destructive"
+                      disabled={busy}
+                      onClick={() => setDeleteTarget(lookActive ? 'look' : 'main')}
+                    >
+                      <Trash2 />
+                      {t('common.delete')}
+                    </DropdownMenuItem>
+                  )}
+                </DropdownMenuContent>
+              </DropdownMenu>
+            </div>
+          ) : lookActive ? (
             <div className="flex w-full gap-2">
               <GenButton
                 gen={item.look?.gen}
@@ -925,6 +982,24 @@ export function EntityCard({
         </CardFooter>
       </Card>
       {/* 生图失败弹窗跟随当前 tab 的生成链(形象/定妆照/堪景图)。 */}
+      <AlertDialog open={deleteTarget !== undefined} onOpenChange={(open) => { if (!open) setDeleteTarget(undefined) }}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>{t('entity.cardGrid.confirmDeleteImage')}</AlertDialogTitle>
+            <AlertDialogDescription>{t('entity.cardGrid.confirmDeleteImageDescription')}</AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>{t('common.cancel')}</AlertDialogCancel>
+            <AlertDialogAction onClick={() => {
+              if (deleteTarget === 'look') deleteLookImage()
+              else if (deleteTarget === 'main') onDeleteImage?.(item)
+              setDeleteTarget(undefined)
+            }}>
+              {t('common.delete')}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
       {inpaintDialog}
       {advanced && inpaint && (
         <EntityImageAdvancedDialog

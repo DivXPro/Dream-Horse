@@ -1094,6 +1094,9 @@ export const ru: typeof zhCN = {
     },
     cardGrid: {
       advancedImage: 'Расширенная генерация',
+      generateAction: 'Создать',
+      confirmDeleteImage: 'Удалить изображение?',
+      confirmDeleteImageDescription: 'Вы уверены, что хотите удалить это изображение?',
       imageTarget: 'Тип изображения',
       propImageTarget: 'Концепт реквизита',
       imageDescription: 'Описание',

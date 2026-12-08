@@ -134,6 +134,25 @@ export function useEntityImageInpaint(entityId: string, config: EntityCardInpain
     )
   }
 
+  const menuAction = (slot: ImageSlot) => {
+    if (!runtime || !imageGen || !config) return undefined
+    const source = readTarget(runtime.entityStore, config.kind, entityId, slot)
+    if (!source) return undefined
+    const supported = maskProviders.length > 0
+    return {
+      disabled: !supported || busyTitle !== undefined,
+      title: busyTitle ?? t(supported ? 'production.nodes.inpaint' : 'production.nodes.inpaintUnsupported'),
+      onClick: () => {
+        if (!capabilities?.supports.mask) {
+          const model = resolveImageModel(maskProviders, defaultProvider)
+          const request = imageModelRequest(model)
+          if (request.provider && request.model) setChosenModel({ provider: request.provider, model: request.model })
+        }
+        setTarget(source)
+      },
+    }
+  }
+
   const close = () => setTarget((current) => current === target ? null : current)
   const submit = async (
     source: InpaintTarget, { prompt, size, prepareBody }: ImageInpaintDialogSubmission, model = selection,
@@ -204,6 +223,7 @@ export function useEntityImageInpaint(entityId: string, config: EntityCardInpain
 
   return {
     renderButton,
+    menuAction,
     resolvePreviewEdit,
     modelSelection: selection,
     modelAvailable: resolved.available,
