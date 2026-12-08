@@ -4410,7 +4410,8 @@ describe('ProductionView 图片节点', () => {
       '/api/assets/asset_toolbar_upload',
     )
     expect(within(uploadCard).getByTestId(`image-upload-input-${uploadNode!.id}`)).toBeInTheDocument()
-    expect(within(uploadCard).getByTestId(`image-upload-trigger-${uploadNode!.id}`)).toHaveTextContent('替换图片')
+    expect(within(uploadCard).queryByTestId(`image-upload-surface-${uploadNode!.id}`)).not.toBeInTheDocument()
+    expect(within(uploadCard).queryByTestId(`image-upload-trigger-${uploadNode!.id}`)).not.toBeInTheDocument()
     expect(within(uploadCard).queryByTestId(`image-empty-prompt-${uploadNode!.id}`)).not.toBeInTheDocument()
     expect(within(uploadCard).queryByRole('button', { name: '生成图片' })).not.toBeInTheDocument()
     expect(within(uploadCard).queryByRole('button', { name: '图片生成画幅' })).not.toBeInTheDocument()
@@ -5444,12 +5445,15 @@ describe('ProductionView 图片节点', () => {
     })
     const upload = vi.fn(async () => ({ assetId: 'asset_uploaded' }))
     renderView(session, entityStore, { fetchFn: fakeApi(() => []).fetchFn, upload })
+    expect(await screen.findByTestId('image-upload-trigger-pimage_1')).toHaveTextContent('上传图片')
     fireEvent.change(await screen.findByTestId('image-upload-input-pimage_1'), {
       target: { files: [new File(['image'], 'reference.png', { type: 'image/png' })] },
     })
     await waitFor(() => expect(session.getProductionRoll(roll.id)?.imageNodes?.[0]?.imageAssetId).toBe('asset_uploaded'))
     expect(upload).toHaveBeenCalledWith(expect.any(File), 'production_image')
     expect(await screen.findByRole('img', { name: '图片节点参考图' })).toHaveAttribute('src', '/api/assets/asset_uploaded')
+    expect(screen.queryByTestId('image-upload-trigger-pimage_1')).not.toBeInTheDocument()
+    expect(screen.queryByTestId('image-upload-surface-pimage_1')).not.toBeInTheDocument()
 
     upload.mockRejectedValueOnce(new Error('upload failed'))
     fireEvent.change(screen.getByTestId('image-upload-input-pimage_1'), {

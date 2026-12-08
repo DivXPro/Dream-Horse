@@ -694,32 +694,7 @@ export function ImageFlowNode({
     </div>
   )
 
-  const renderUploadButton = (glass: boolean) => {
-    const label = node.imageAssetId
-      ? t('production.nodes.replaceImage')
-      : t('production.nodes.uploadImage')
-    return (
-      <Button
-        type="button"
-        variant="ghost"
-        size="sm"
-        disabled={busy}
-        aria-label={label}
-        title={label}
-        data-testid={`image-upload-trigger-${node.id}`}
-        className={cn(
-          'nodrag h-8 gap-1.5 rounded-full px-2.5 text-[11px]',
-          glass
-            ? 'border border-white/15 bg-white/8 text-white hover:bg-white/14! hover:text-white!'
-            : 'border border-border/70 bg-background/75 text-foreground hover:bg-muted! hover:text-foreground!',
-        )}
-        onClick={() => uploadInput.current?.click()}
-      >
-        <Upload className="size-3.5" />
-        {label}
-      </Button>
-    )
-  }
+  const uploadLabel = t('production.nodes.uploadImage')
 
   const handleImageLoad = (event: React.SyntheticEvent<HTMLImageElement>) => {
     const image = event.currentTarget
@@ -920,24 +895,6 @@ export function ImageFlowNode({
                   </div>
                 </div>
               )}
-              {isUploadNode && !inpaintOpen && (
-                <div
-                  data-testid={`image-upload-surface-${node.id}`}
-                  className={cn(
-                    'nodrag absolute inset-x-2 bottom-2 z-10 transition-[opacity,transform] duration-150 ease-out',
-                    busy
-                      ? 'pointer-events-auto translate-y-0 opacity-100'
-                      : 'pointer-events-none translate-y-1 opacity-0 group-hover/image:pointer-events-auto group-hover/image:translate-y-0 group-hover/image:opacity-100 group-focus-within/image:pointer-events-auto group-focus-within/image:translate-y-0 group-focus-within/image:opacity-100',
-                  )}
-                  onMouseDown={(event) => event.stopPropagation()}
-                >
-                  <div className="group/surface flex items-center justify-center rounded-2xl border border-white/10 bg-neutral-950/20 p-1.5 text-white shadow-[0_12px_40px_-12px_rgba(0,0,0,0.75)] backdrop-blur-xl transition-colors duration-150 ease-out hover:bg-neutral-950/45">
-                    <div className="opacity-50 transition-opacity duration-150 ease-out group-hover/surface:opacity-100 group-focus-within/surface:opacity-100">
-                      {renderUploadButton(true)}
-                    </div>
-                  </div>
-                </div>
-              )}
               {versions.length > 1 && !inpaintOpen && (
                 <div
                   data-testid={`image-version-strip-${node.id}`}
@@ -1063,7 +1020,20 @@ export function ImageFlowNode({
                       data-testid={`image-upload-footer-${node.id}`}
                       className="relative z-10 flex shrink-0 items-center justify-center px-2 pb-2"
                     >
-                      {renderUploadButton(false)}
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="sm"
+                        disabled={busy}
+                        aria-label={uploadLabel}
+                        title={uploadLabel}
+                        data-testid={`image-upload-trigger-${node.id}`}
+                        className="nodrag h-8 gap-1.5 rounded-full border border-border/70 bg-background/75 px-2.5 text-[11px] text-foreground hover:bg-muted! hover:text-foreground!"
+                        onClick={() => uploadInput.current?.click()}
+                      >
+                        <Upload className="size-3.5" />
+                        {uploadLabel}
+                      </Button>
                     </div>
                   </>
                 )}
