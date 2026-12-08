@@ -374,15 +374,29 @@ describe('SettingsView', () => {
     const media = await screen.findByRole('region', { name: '图像与视频生成' })
     await user.click(within(media).getByRole('button', { name: '添加供应商' }))
     const dialog = await screen.findByRole('dialog', { name: '添加供应商' })
-    await user.click(within(dialog).getByRole('combobox', { name: '供应商' }))
-    await user.click(await screen.findByRole('option', { name: '火山引擎' }))
+    const supplierChoices = within(dialog).getByRole('list', { name: '供应商' })
+    const supplierChoice = within(supplierChoices).getByRole('button', { name: '火山引擎', pressed: false })
+    expect(supplierChoice.querySelector('img')).toHaveAttribute('src', '/provider-icons/volcengine.svg')
+    await user.click(supplierChoice)
+    expect(supplierChoice).toHaveAttribute('aria-pressed', 'true')
     expect(within(dialog).getByRole('textbox', { name: 'Base URL' })).toHaveValue('https://ark.cn-beijing.volces.com')
     await user.type(within(dialog).getByLabelText('火山引擎 API Key'), 'ark-key')
     await user.click(within(dialog).getByRole('button', { name: '下一步' }))
 
-    await user.click(within(dialog).getByRole('switch', { name: '启用 Seedream Image' }))
-    await user.click(within(dialog).getByRole('switch', { name: '启用 Seedance Video' }))
-    await user.click(within(dialog).getByRole('button', { name: '添加供应商' }))
+    const imageChoice = within(dialog).getByRole('button', { name: /Seedream Image/, pressed: false })
+    const videoChoice = within(dialog).getByRole('button', { name: /Seedance Video/, pressed: false })
+    expect(imageChoice.querySelector('img')).toHaveAttribute('src', '/provider-icons/bytedance.svg')
+    expect(videoChoice.querySelector('img')).toHaveAttribute('src', '/provider-icons/bytedance.svg')
+    const addSupplier = within(dialog).getByRole('button', { name: '添加供应商' })
+    expect(addSupplier).toBeDisabled()
+    await user.click(imageChoice)
+    await user.click(videoChoice)
+    expect(imageChoice).toHaveAttribute('aria-pressed', 'true')
+    expect(videoChoice).toHaveAttribute('aria-pressed', 'true')
+    await user.click(videoChoice)
+    expect(videoChoice).toHaveAttribute('aria-pressed', 'false')
+    await user.click(videoChoice)
+    await user.click(addSupplier)
 
     await waitFor(() => expect(puts[0]).toEqual({
       imageGen: { providers: { seedream: { added: true, apiKey: 'ark-key' } } },
@@ -639,6 +653,34 @@ describe('SettingsView', () => {
     openModelSettings()
     expect(await screen.findByTestId('settings-provider-openai')).toBeInTheDocument()
     expect(screen.queryByTestId('settings-provider-deepseek')).not.toBeInTheDocument()
+  })
+
+  test('uses the Claude model icon separately from the Anthropic provider icon', async () => {
+    const user = userEvent.setup()
+    const initial = fixture()
+    initial.modules.agentLlm.providers.push({
+      ...initial.modules.agentLlm.providers[0]!,
+      id: 'anthropic',
+      label: 'Anthropic',
+      baseUrl: 'https://api.anthropic.com',
+      defaultBaseUrl: 'https://api.anthropic.com',
+      model: 'claude-sonnet-5',
+      defaultModel: 'claude-sonnet-5',
+      envKey: 'ANTHROPIC_API_KEY',
+    })
+    mockFetch(initial)
+    render(<SettingsView />)
+    openModelSettings()
+
+    const provider = await screen.findByRole('group', { name: 'Anthropic' })
+    const heading = within(provider).getByRole('button', { name: 'Anthropic' })
+    expect(heading.querySelector('img')).toHaveAttribute('src', '/provider-icons/anthropic.svg')
+    await user.click(heading)
+    const row = within(provider).getByRole('row', { name: /claude-sonnet-5/ })
+    expect(row.querySelector('img')).toHaveAttribute('src', '/provider-icons/claude.svg')
+    await user.click(screen.getByRole('combobox', { name: '默认语言模型' }))
+    const option = await screen.findByRole('option', { name: 'claude-sonnet-5' })
+    expect(option.querySelector('img')).toHaveAttribute('src', '/provider-icons/claude.svg')
   })
 
   test('adds both kinds of custom providers and edits a saved provider without replacing its key', async () => {

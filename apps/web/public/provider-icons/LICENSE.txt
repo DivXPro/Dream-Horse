@@ -1,4 +1,4 @@
-Provider icons from Lobe Icons (https://github.com/lobehub/lobe-icons).
+Provider and model icons from Lobe Icons (https://github.com/lobehub/lobe-icons).
 
 MIT License
 

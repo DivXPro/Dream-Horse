@@ -4,6 +4,7 @@ import { ArrowsClockwise, CaretDown } from '@phosphor-icons/react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { useTranslation } from '@/i18n/index.js'
+import { ModelLogo } from './ModelLogo.js'
 import { getAgentProviderModels, getMagpieCatalog, probeCustomProvider } from './api.js'
 import type { CustomProviderModel, CustomProviderProbeAction, CustomProviderProbeResult, CustomProviderProtocol } from './api.js'
 
@@ -53,9 +54,10 @@ function ModelPicker({ models, value, onSelect }: {
                 <Combobox.Item
                   key={item.id}
                   value={item}
-                  className="cursor-default rounded-md px-1.5 py-1.5 text-sm [overflow-wrap:anywhere] data-highlighted:bg-muted data-selected:font-medium"
+                  className="flex cursor-default items-center gap-2 rounded-md px-1.5 py-1.5 text-sm [overflow-wrap:anywhere] data-highlighted:bg-muted data-selected:font-medium"
                 >
-                  {modelLabel(item)}
+                  <ModelLogo model={item.id} label={item.name} moduleKey="agentLlm" />
+                  <span className="min-w-0">{modelLabel(item)}</span>
                 </Combobox.Item>
               )}
             </Combobox.List>

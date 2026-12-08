@@ -1,5 +1,5 @@
 import { useId, useState, type ReactNode } from 'react'
-import { CaretDown, DotsThree, Plus } from '@phosphor-icons/react'
+import { CaretDown, Check, DotsThree, Plus } from '@phosphor-icons/react'
 import { ProviderLogo } from '@/components/ProviderLogo.js'
 import { SecretInput } from '@/components/SecretInput.js'
 import {
@@ -29,11 +29,11 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
 import { Input } from '@/components/ui/input'
-import { Select, SelectContent, SelectItem, SelectTrigger } from '@/components/ui/select'
 import { Switch } from '@/components/ui/switch'
 import { useTranslation } from '@/i18n/index.js'
 import { cn } from '@/lib/utils'
 import { MagpieCatalogPicker } from './MagpieCatalogPicker.js'
+import { ModelLogo } from './ModelLogo.js'
 import { DefaultModelPicker, ProviderModelList } from './ModelSettingsControls.js'
 import { ModelCatalogRefresh, ProviderModelTools } from './ProviderModelTools.js'
 import type { CustomProviderModel, CustomProviderProtocol, ModelSelection, ProviderModuleKey, ProviderSettingsResponse, ProviderSettingsView } from './api.js'
@@ -111,10 +111,16 @@ function PreferenceRow({ label, description, children }: {
   )
 }
 
-function ProviderMark({ id }: { id: string }) {
+function ProviderMark({ id, children }: { id?: string; children?: ReactNode }) {
   return (
-    <span aria-hidden="true" className="grid size-9 shrink-0 place-items-center rounded-lg bg-fill-subtle text-foreground ring-1 ring-inset ring-border/60">
-      <ProviderLogo id={id} className="size-5" />
+    <span
+      aria-hidden="true"
+      className={cn(
+        'grid size-9 shrink-0 place-items-center rounded-lg text-foreground ring-1 ring-inset ring-border/60',
+        id === 'higgsfield' ? 'bg-neutral-900' : 'bg-card dark:bg-background',
+      )}
+    >
+      {children ?? <ProviderLogo id={id} className="size-5" />}
     </span>
   )
 }
@@ -328,16 +334,36 @@ function ProviderEditor({
   )
 }
 
-function ProviderChoice({ logo, label, onClick }: { logo: string; label: string; onClick: () => void }) {
+const settingsChoiceGrid = 'grid gap-2 sm:grid-cols-2'
+
+function SettingsChoice({ mark, label, description, selected, onClick }: {
+  mark: ReactNode
+  label: string
+  description?: string
+  selected?: boolean
+  onClick: () => void
+}) {
   return (
     <li>
       <Button
         variant="outline"
-        className="h-auto min-h-13 w-full justify-start gap-2.5 px-2.5 py-2 text-left whitespace-normal"
+        className="h-full min-h-13 w-full justify-start gap-2.5 px-2.5 py-2 text-left whitespace-normal aria-pressed:border-primary/60 aria-pressed:bg-muted dark:aria-pressed:border-primary/60 dark:aria-pressed:bg-muted"
+        aria-pressed={selected}
         onClick={onClick}
       >
-        <ProviderMark id={logo} />
-        <span className="min-w-0 [overflow-wrap:anywhere]">{label}</span>
+        {mark}
+        <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">
+          <span className="block">{label}</span>
+          {description && <span className="block text-xs font-normal text-muted-foreground">{description}</span>}
+        </span>
+        {selected !== undefined && (
+          <span aria-hidden="true" className={cn(
+            'grid size-5 shrink-0 place-items-center rounded-full bg-[var(--accent-action,var(--primary))] text-[color:var(--accent-on-action,var(--primary-foreground))]',
+            !selected && 'invisible',
+          )}>
+            <Check className="size-3" weight="bold" />
+          </span>
+        )}
       </Button>
     </li>
   )
@@ -382,11 +408,11 @@ function AddProviderDialog({ providers, allowCustom, onAdd }: {
             </header>
             <div className="min-h-0 space-y-4 overflow-y-auto px-5 py-4 sm:px-6">
               {providers.length > 0 && (
-                <ul aria-label={t('settings.providers.available')} role="list" className="grid gap-2 sm:grid-cols-2">
+                <ul aria-label={t('settings.providers.available')} role="list" className={settingsChoiceGrid}>
                   {providers.map((connection) => (
-                    <ProviderChoice
+                    <SettingsChoice
                       key={`${connection.moduleKey}:${connection.provider.id}`}
-                      logo={connection.provider.id}
+                      mark={<ProviderMark id={connection.provider.id} />}
                       label={allowCustom ? connection.provider.label :
                         `${connection.provider.label} · ${t(`settings.modules.${connection.moduleKey}.label`)}`}
                       onClick={() => setSelection(connection)}
@@ -397,9 +423,10 @@ function AddProviderDialog({ providers, allowCustom, onAdd }: {
               {allowCustom && (
                 <section aria-label={t('settings.providers.custom')} className="space-y-2">
                   <h3 className="text-sm font-semibold">{t('settings.providers.custom')}</h3>
-                  <ul role="list" className="grid gap-2 sm:grid-cols-2">
+                  <ul role="list" className={settingsChoiceGrid}>
                     {customProtocols.map((protocol) => (
-                      <ProviderChoice key={protocol} logo={protocol} label={t(customProtocolLabels[protocol])} onClick={() => chooseCustom(protocol)} />
+                      <SettingsChoice key={protocol} mark={<ProviderMark id={protocol} />}
+                        label={t(customProtocolLabels[protocol])} onClick={() => chooseCustom(protocol)} />
                     ))}
                   </ul>
                 </section>
@@ -510,11 +537,14 @@ function SupplierModelTable({ label, rows, onCheckedChange, showModule = true, d
         {rows.map((row) => (
           <tr key={row.key} className="border-b border-border/50 last:border-0">
             <td className="h-12 py-2 pr-2 text-sm font-medium [overflow-wrap:anywhere]">
-              <span className="flex flex-wrap items-center gap-1.5">
-                <span>{row.model.label}</span>
-                {defaultModelId === row.model.id && (
-                  <Badge variant="secondary" className="h-4.5 px-1.5 text-[10px]">{t('settings.provider.default')}</Badge>
-                )}
+              <span className="flex items-center gap-2">
+                <ModelLogo model={row.model.id} label={row.model.label} moduleKey={row.connection.moduleKey} />
+                <span className="flex min-w-0 flex-wrap items-center gap-1.5">
+                  <span>{row.model.label}</span>
+                  {defaultModelId === row.model.id && (
+                    <Badge variant="secondary" className="h-4.5 px-1.5 text-[10px]">{t('settings.provider.default')}</Badge>
+                  )}
+                </span>
               </span>
             </td>
             {showModule && (
@@ -1043,11 +1073,10 @@ function AddMediaProviderDialog({ suppliers, available, onAdd }: {
     setSelected(new Set())
   }
 
-  function chooseSupplier(id: string) {
-    const next = suppliers.find((supplierOption) => supplierOption.id === id)
-    if (!next) return
+  function chooseSupplier(next: MediaSupplierGroup) {
+    if (next.id === supplierId) return
     const first = next.connections[0]!
-    setSupplierId(id)
+    setSupplierId(next.id)
     setEndpoint(first.local.baseUrl || first.provider.baseUrl || first.provider.defaultBaseUrl || '')
     setCredential('')
     setSelected(new Set())
@@ -1107,21 +1136,12 @@ function AddMediaProviderDialog({ suppliers, available, onAdd }: {
         {step === 'connection' ? (
           <>
             <div className="min-h-0 space-y-4 overflow-y-auto px-5 py-4 sm:px-6">
-              <label className={fieldClass}>
-                {t('settings.providers.supplier')}
-                <Select value={supplierId || null} onValueChange={(value) => { if (value) chooseSupplier(value) }}>
-                  <SelectTrigger aria-label={t('settings.providers.supplier')} className="w-full">
-                    <span className="min-w-0 flex-1 truncate text-left">
-                      {supplier?.label ?? t('settings.providers.available')}
-                    </span>
-                  </SelectTrigger>
-                  <SelectContent>
-                    {suppliers.filter((option) => option.id === supplierId || available.includes(option)).map((supplierOption) => (
-                      <SelectItem key={supplierOption.id} value={supplierOption.id}>{supplierOption.label}</SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </label>
+              <ul aria-label={t('settings.providers.supplier')} role="list" className={settingsChoiceGrid}>
+                {suppliers.filter((option) => option.id === supplierId || available.includes(option)).map((option) => (
+                  <SettingsChoice key={option.id} mark={<ProviderMark id={option.id} />} label={option.label}
+                    selected={option.id === supplierId} onClick={() => chooseSupplier(option)} />
+                ))}
+              </ul>
               {supplier && (
                 <>
                   <label className={fieldClass}>
@@ -1162,15 +1182,19 @@ function AddMediaProviderDialog({ suppliers, available, onAdd }: {
                 </span>
               </div>
               <p className={hintClass}>{t('settings.providers.selectModelsHint')}</p>
-              <SupplierModelTable label={supplier.label}
-                rows={choices.map((row) => ({ ...row, checked: selected.has(row.key) }))}
-                onCheckedChange={({ key }, checked) => setSelected((current) => {
-                  const next = new Set(current)
-                  if (checked) next.add(key)
-                  else next.delete(key)
-                  return next
-                })}
-              />
+              <ul aria-label={t('settings.providers.selectModels')} role="list" className={settingsChoiceGrid}>
+                {choices.map(({ connection: { moduleKey }, model, key }) => (
+                  <SettingsChoice key={key}
+                    mark={<ProviderMark><ModelLogo model={model.id} label={model.label} moduleKey={moduleKey} className="size-5" /></ProviderMark>}
+                    label={model.label} description={t(`settings.modules.${moduleKey}.label`)}
+                    selected={selected.has(key)} onClick={() => setSelected((current) => {
+                      const next = new Set(current)
+                      if (next.has(key)) next.delete(key)
+                      else next.add(key)
+                      return next
+                    })} />
+                ))}
+              </ul>
             </div>
             <footer className="flex shrink-0 justify-end gap-2 border-t border-border/60 bg-fill-subtle px-5 py-3 sm:px-6">
               <Button size="sm" variant="ghost" className="mr-auto" onClick={() => setStep('connection')}>{t('settings.providers.back')}</Button>
@@ -1327,7 +1351,7 @@ export function ProviderSettingsPanel({ view, draft, onChange, saveFeedback }: {
               label={t('settings.models.defaultLanguage')}
               description={t('settings.models.defaultLanguageHint')}
             >
-              <DefaultModelPicker label={t('settings.models.defaultLanguage')} groups={groupModels(language, (provider) => provider)}
+              <DefaultModelPicker label={t('settings.models.defaultLanguage')} moduleKey="agentLlm" groups={groupModels(language, (provider) => provider)}
                 selection={modelSelection(draft.agentLlm)} onChange={(selection) => chooseDefault('agentLlm', selection)} hideLabel />
             </PreferenceRow>
           </div>
@@ -1369,7 +1393,7 @@ export function ProviderSettingsPanel({ view, draft, onChange, saveFeedback }: {
               label={t('settings.models.defaultImageGeneration')}
               description={t('settings.models.defaultImageGenerationHint')}
             >
-              <DefaultModelPicker label={t('settings.models.defaultImageGeneration')} groups={imageGroups}
+              <DefaultModelPicker label={t('settings.models.defaultImageGeneration')} moduleKey="imageGen" groups={imageGroups}
                 selection={draft.imageGen.modelDefaults?.generation ?? modelSelection(draft.imageGen)}
                 onChange={(selection) => chooseDefault('imageGen', selection)} hideLabel />
             </PreferenceRow>
@@ -1377,7 +1401,7 @@ export function ProviderSettingsPanel({ view, draft, onChange, saveFeedback }: {
               label={t('settings.models.defaultImageEdit')}
               description={t('settings.models.defaultImageEditHint')}
             >
-              <DefaultModelPicker label={t('settings.models.defaultImageEdit')} groups={imageGroups} inherit
+              <DefaultModelPicker label={t('settings.models.defaultImageEdit')} moduleKey="imageGen" groups={imageGroups} inherit
                 selection={draft.imageGen.modelDefaults?.edit ?? null}
                 onChange={(selection) => onChange((current) => ({
                   ...current,

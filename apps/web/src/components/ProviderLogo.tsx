@@ -13,7 +13,7 @@ const providerLogos = new Map([
   ['volcengine', 'volcengine'],
   ['imagen', 'gemini'],
   ['veo', 'gemini'],
-  ['google', 'gemini'],
+  ['google', 'google'],
   ['kling', 'kling'],
   ['kling-video', 'kling'],
   ['minimax', 'minimax'],

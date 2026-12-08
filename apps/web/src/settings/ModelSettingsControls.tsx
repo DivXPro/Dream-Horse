@@ -4,7 +4,8 @@ import { Button } from '@/components/ui/button'
 import { Select, SelectContent, SelectGroup, SelectItem, SelectLabel, SelectTrigger } from '@/components/ui/select'
 import { Switch } from '@/components/ui/switch'
 import { useTranslation } from '@/i18n/index.js'
-import type { ModelSelection, ProviderSettingsView } from './api.js'
+import type { ModelSelection, ProviderModuleKey, ProviderSettingsView } from './api.js'
+import { ModelLogo } from './ModelLogo.js'
 import { providerModels, type DraftProvider } from './provider-draft.js'
 
 type ModelGroup = { id: string; label: string; models: { label: string; selection: ModelSelection }[] }
@@ -12,8 +13,9 @@ type ModelGroup = { id: string; label: string; models: { label: string; selectio
 const selectionValue = ({ provider, model }: ModelSelection) => JSON.stringify([provider, model])
 const inheritValue = 'inherit'
 
-export function DefaultModelPicker({ label, groups, selection, onChange, inherit, hideLabel = false }: {
+export function DefaultModelPicker({ label, moduleKey, groups, selection, onChange, inherit, hideLabel = false }: {
   label: string
+  moduleKey: ProviderModuleKey
   groups: ModelGroup[]
   selection?: ModelSelection | null
   onChange: (selection: ModelSelection | null) => void
@@ -42,6 +44,7 @@ export function DefaultModelPicker({ label, groups, selection, onChange, inherit
         }}
       >
         <SelectTrigger aria-label={label} className="w-full min-w-0 bg-card">
+          {current && <ModelLogo model={current.selection.model} label={current.label} moduleKey={moduleKey} />}
           <span className="min-w-0 flex-1 truncate text-left">
             {current ? `${supplier?.label} · ${current.label}` : emptyLabel}
           </span>
@@ -53,7 +56,10 @@ export function DefaultModelPicker({ label, groups, selection, onChange, inherit
               <SelectLabel>{group.label}</SelectLabel>
               {group.models.map(({ label: modelLabel, selection: option }) => (
                 <SelectItem className="[&_[data-slot=select-item-text]]:min-w-0" key={selectionValue(option)} value={selectionValue(option)}>
-                  <span className="min-w-0 whitespace-normal [overflow-wrap:anywhere]">{modelLabel}</span>
+                  <span className="flex min-w-0 items-center gap-2 whitespace-normal [overflow-wrap:anywhere]">
+                    <ModelLogo model={option.model} label={modelLabel} moduleKey={moduleKey} />
+                    <span className="min-w-0">{modelLabel}</span>
+                  </span>
                 </SelectItem>
               ))}
             </SelectGroup>
@@ -81,6 +87,7 @@ export function ProviderModelList({ provider, local, onChange, chooseDefault, he
         className="divide-y divide-border/60 overflow-hidden rounded-lg border border-border/70">
         {models.map(({ id, label, enabled }) => (
           <li key={id} className="flex items-center gap-2 px-3 py-1.5">
+            <ModelLogo model={id} label={label} moduleKey="agentLlm" />
             <span className="min-w-0 flex-1 text-sm [overflow-wrap:anywhere]">{label}</span>
             {chooseDefault && (enabled && local.model === id ? <Badge variant="secondary">{t('settings.provider.default')}</Badge> :
               <Button type="button" variant="ghost" size="sm" disabled={!enabled}
