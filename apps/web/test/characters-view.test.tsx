@@ -114,7 +114,7 @@ test('服化道有形象图即可直接生成三视图', async () => {
     )
   })
   fireEvent.click(within(card).getByRole('tab', { name: '服化道' }))
-  fireEvent.click(within(card).getByRole('button', { name: '生成三视图' }))
+  fireEvent.click(within(card).getByRole('button', { name: '生成定妆照' }))
   await waitFor(() => expect(posted).toHaveLength(1))
   expect(posted[0]).toEqual({ characterId: 'character_001', kind: 'three_view' })
   expect(screen.queryByRole('dialog')).toBeNull()
@@ -143,7 +143,7 @@ test('三视图命令等形象图的角色记录保存后才提交', async () =>
       entityStore.upsertCharacter({ ...character, avatarAssetId: 'asset_new_portrait' })
     })
     await act(async () => {
-      fireEvent.click(within(card).getByRole('button', { name: '生成三视图' }))
+      fireEvent.click(within(card).getByRole('button', { name: '生成定妆照' }))
     })
     expect(posted).toHaveLength(0)
   } finally {
@@ -152,7 +152,7 @@ test('三视图命令等形象图的角色记录保存后才提交', async () =>
   await waitFor(() => expect(posted).toEqual([{ characterId: 'character_001', kind: 'three_view' }]))
 })
 
-test('服化道定妆照与三视图 tabs 常驻但 hover 显现,三视图缺失时显示占位', async () => {
+test('只有旧单人照时，服化道显示定妆照占位', async () => {
   const { runtime } = renderCharactersWithImageGen(makeImageGenFetch([]))
   await screen.findByText('林萧')
   const linxiao = runtime.entityStore.getCharacters().find((c) => c.id === 'character_001')!
@@ -166,19 +166,13 @@ test('服化道定妆照与三视图 tabs 常驻但 hover 显现,三视图缺失
   const card = screen.getByTestId('entity-card-character_001')
   fireEvent.click(within(card).getByRole('tab', { name: '服化道' }))
 
-  const tablist = within(card).getByRole('tablist', { name: '林萧定妆照视图' })
-  expect(tablist).toHaveClass('opacity-0', 'group-hover:opacity-100')
-  expect(within(tablist).getByRole('tab', { name: '定妆照' })).toBeInTheDocument()
-  expect(within(tablist).getByRole('tab', { name: '三视图' })).toBeInTheDocument()
+  expect(within(card).getAllByRole('tab')).toHaveLength(2)
   expect(within(card).queryByRole('img')).toBeNull()
-  expect(within(card).getByText('三视图尚未生成')).toBeInTheDocument()
-  expect(within(card).getByRole('button', { name: '生成三视图' })).toBeInTheDocument()
-
-  fireEvent.click(within(card).getByTestId('look-view-styling-character_001'))
-  expect(await within(card).findByRole('img', { name: '林萧定妆照' })).toBeInTheDocument()
+  expect(within(card).getByText('尚无定妆照')).toBeInTheDocument()
+  expect(within(card).getByRole('button', { name: '生成定妆照' })).toBeInTheDocument()
 })
 
-test('查看旧定妆照时重抽三视图直接生成，不再二次确认', async () => {
+test('重抽定妆照直接提交三视图任务', async () => {
   const posted: Record<string, unknown>[] = []
   const { runtime } = renderCharactersWithImageGen(makeImageGenFetch(posted))
   await screen.findByText('林萧')
@@ -196,44 +190,12 @@ test('查看旧定妆照时重抽三视图直接生成，不再二次确认', as
   const card = screen.getByTestId('entity-card-character_001')
   fireEvent.click(within(card).getByRole('tab', { name: '服化道' }))
 
-  await within(card).findByRole('img', { name: '林萧三视图' })
-  expect(within(card).getByRole('button', { name: '重抽三视图' })).toBeInTheDocument()
-  expect(within(card).queryByRole('button', { name: '重抽定妆照' })).toBeNull()
-
-  fireEvent.click(within(card).getByTestId('look-view-styling-character_001'))
   await within(card).findByRole('img', { name: '林萧定妆照' })
-  fireEvent.click(within(card).getByRole('button', { name: '重抽三视图' }))
+  fireEvent.click(within(card).getByRole('button', { name: '重抽定妆照' }))
   expect(screen.queryByRole('alertdialog')).toBeNull()
   await waitFor(() => expect(posted).toHaveLength(1))
   expect(posted[0]).toEqual({ characterId: 'character_001', kind: 'three_view' })
-  expect(await within(card).findByRole('img', { name: '林萧三视图' })).toBeInTheDocument()
-})
-
-test('删除旧定妆照时保留三视图', async () => {
-  const { runtime } = renderWithRuntime(<CharactersView />)
-  await screen.findByText('林萧')
-  const linxiao = runtime.entityStore.getCharacters().find((c) => c.id === 'character_001')!
-  act(() =>
-    runtime.entityStore.upsertCharacter({
-      ...linxiao,
-      avatarAssetId: 'asset_test',
-      look: { id: 'look_1', name: '默认造型', isDefault: true, assets: [
-        { assetId: 'asset_styling', role: 'reference', sortOrder: 0 },
-        { assetId: 'asset_three_view', role: 'three_view', sortOrder: 1 },
-      ] },
-    }),
-  )
-  const card = screen.getByTestId('entity-card-character_001')
-  fireEvent.click(within(card).getByRole('tab', { name: '服化道' }))
-  await within(card).findByRole('img', { name: '林萧三视图' })
-  fireEvent.click(within(card).getByTestId('look-view-styling-character_001'))
-  await within(card).findByRole('img', { name: '林萧定妆照' })
-  fireEvent.click(within(card).getByTestId('delete-styling-character_001'))
-  await waitFor(() => {
-    const next = runtime.entityStore.getCharacters().find((c) => c.id === 'character_001')
-    expect(next?.look?.assets).toEqual([{ assetId: 'asset_three_view', role: 'three_view', sortOrder: 1 }])
-  })
-  expect(await within(card).findByRole('img', { name: '林萧三视图' })).toBeInTheDocument()
+  expect(await within(card).findByRole('img', { name: '林萧定妆照' })).toBeInTheDocument()
 })
 
 test('服化道缺少形象图时提示生成条件，即使已有旧定妆照', async () => {
@@ -247,7 +209,7 @@ test('服化道缺少形象图时提示生成条件，即使已有旧定妆照',
     ...character,
     look: { id: 'look_1', name: '默认造型', isDefault: true, assets: [{ assetId: 'asset_styling', role: 'reference', sortOrder: 0 }] },
   }))
-  const generate = within(card).getByRole('button', { name: '生成三视图' })
+  const generate = within(card).getByRole('button', { name: '生成定妆照' })
   expect(generate).toBeDisabled()
   expect(generate.getAttribute('title')).toContain('形象图')
   expect(posted).toHaveLength(0)
@@ -304,7 +266,7 @@ test('三视图任务失败后重试仍走三视图生成链，不覆盖单人�
   expect(runtime.entityStore.getCharacter('character_001')?.look?.assets[0]?.assetId).toBe('asset_styling')
 })
 
-test('服化道可切换和预览三视图、旧定妆照和形象图', async () => {
+test('服化道定妆照位置显示三视图，预览只有定妆照和形象图', async () => {
   const { runtime } = renderWithRuntime(<CharactersView />)
   await screen.findByText('林萧')
   // 构造配对:单人定妆照 + 三视图。
@@ -321,42 +283,22 @@ test('服化道可切换和预览三视图、旧定妆照和形象图', async ()
   )
   const card = screen.getByTestId('entity-card-character_001')
   fireEvent.click(within(card).getByRole('tab', { name: '服化道' }))
-  // 默认展示三视图(刚派生出的图):任意源尺寸都等比覆盖容器,不留布局空白。
-  const threeViewImage = await within(card).findByRole('img', { name: '林萧三视图' })
+  const threeViewImage = await within(card).findByRole('img', { name: '林萧定妆照' })
   expect(threeViewImage).toHaveAttribute('src', '/api/assets/asset_three_view')
   expect(threeViewImage).toHaveClass('h-full', 'w-full', 'object-cover')
   expect(threeViewImage).not.toHaveClass('w-auto')
   expect(threeViewImage).not.toHaveClass('max-w-none')
   // 全屏预览保持完整,不受缩略图裁切规则影响。
   fireEvent.click(within(card).getByRole('button', { name: '预览图片' }))
-  const preview = await screen.findByTestId('image-preview-overlay')
-  const previewImage = within(preview).getByRole('img', { name: '林萧三视图' })
+  const galleryOverlay = await screen.findByTestId('image-preview-overlay')
+  const previewImage = within(galleryOverlay).getByRole('img', { name: '林萧定妆照' })
+  expect(previewImage).toHaveAttribute('src', '/api/assets/asset_three_view')
   expect(previewImage).toHaveClass('object-contain')
   expect(previewImage).not.toHaveClass('w-auto', 'max-w-none')
-  fireEvent.click(within(preview).getByRole('button', { name: '关闭预览' }))
-  await waitFor(() => expect(screen.queryByTestId('image-preview-overlay')).toBeNull())
-  fireEvent.click(within(card).getByTestId('look-view-styling-character_001'))
-  expect(within(card).getByRole('img', { name: '林萧定妆照' })).toHaveAttribute(
-    'src',
-    '/api/assets/asset_styling',
-  )
-  expect(within(card).getByRole('img', { name: '林萧定妆照' })).toHaveClass(
-    'h-full',
-    'w-full',
-    'object-cover',
-  )
-  fireEvent.click(within(card).getByTestId('look-view-threeView-character_001'))
-  const threeViewThumb = await within(card).findByRole('img', { name: '林萧三视图' })
-  expect(threeViewThumb).toBeInTheDocument()
-  fireEvent.click(within(card).getByRole('button', { name: '预览图片' }))
-  const galleryOverlay = await screen.findByTestId('image-preview-overlay')
-  expect(within(galleryOverlay).getByRole('img', { name: '林萧三视图' })).toBeInTheDocument()
   const next = within(galleryOverlay).getByRole('button', { name: '下一张图片' })
   const previous = within(galleryOverlay).getByRole('button', { name: '上一张图片' })
   expect(next).toBeDisabled()
 
-  fireEvent.click(previous)
-  expect(within(galleryOverlay).getByRole('img', { name: '林萧定妆照' })).toBeInTheDocument()
   fireEvent.click(previous)
   expect(within(galleryOverlay).getByRole('img', { name: '林萧' })).toBeInTheDocument()
   expect(previous).toBeDisabled()
@@ -385,15 +327,15 @@ test('服化道删除三视图后显示占位，重抽直接生成', async () =>
   )
   const card = screen.getByTestId('entity-card-character_001')
   fireEvent.click(within(card).getByRole('tab', { name: '服化道' }))
-  await within(card).findByRole('img', { name: '林萧三视图' })
-  fireEvent.click(within(card).getByRole('button', { name: '删除三视图' }))
+  await within(card).findByRole('img', { name: '林萧定妆照' })
+  fireEvent.click(within(card).getByRole('button', { name: '删除定妆照' }))
   await waitFor(() => {
     const next = runtime.entityStore.getCharacters().find((c) => c.id === 'character_001')
     // 只清三视图,单人定妆照保留。
     expect(next?.look?.assets).toEqual([{ assetId: 'asset_styling', role: 'reference', sortOrder: 0 }])
   })
-  expect(await within(card).findByText('三视图尚未生成')).toBeInTheDocument()
-  expect(within(card).getByRole('button', { name: '生成三视图' })).toBeInTheDocument()
+  expect(await within(card).findByText('尚无定妆照')).toBeInTheDocument()
+  expect(within(card).getByRole('button', { name: '生成定妆照' })).toBeInTheDocument()
   const current = runtime.entityStore.getCharacters().find((c) => c.id === 'character_001')!
   act(() =>
     runtime.entityStore.upsertCharacter({
@@ -401,8 +343,8 @@ test('服化道删除三视图后显示占位，重抽直接生成', async () =>
       look: { ...current.look!, assets: [...current.look!.assets, { assetId: 'asset_three_view', role: 'three_view', sortOrder: 1 }] },
     }),
   )
-  await within(card).findByRole('img', { name: '林萧三视图' })
-  fireEvent.click(within(card).getByRole('button', { name: '重抽三视图' }))
+  await within(card).findByRole('img', { name: '林萧定妆照' })
+  fireEvent.click(within(card).getByRole('button', { name: '重抽定妆照' }))
   expect(screen.queryByRole('alertdialog')).toBeNull()
   await waitFor(() => expect(posted).toHaveLength(1))
   expect(posted[0]).toEqual({ characterId: 'character_001', kind: 'three_view' })
@@ -483,10 +425,10 @@ test('上传三视图后可全屏预览', async () => {
   fireEvent.change(screen.getByTestId('styling-input-character_001'), {
     target: { files: [file] },
   })
-  await within(card).findByRole('img', { name: '林萧三视图' })
+  await within(card).findByRole('img', { name: '林萧定妆照' })
   fireEvent.click(within(card).getByRole('button', { name: '预览图片' }))
   expect(await screen.findByTestId('image-preview-overlay')).toBeInTheDocument()
-  expect(screen.getByRole('dialog', { name: '林萧三视图预览' })).toBeInTheDocument()
+  expect(screen.getByRole('dialog', { name: '林萧定妆照预览' })).toBeInTheDocument()
 })
 
 test('卡片服化道菜单可独立上传和删除三视图', async () => {
@@ -498,12 +440,12 @@ test('卡片服化道菜单可独立上传和删除三视图', async () => {
   const lookTab = within(card).getByRole('tab', { name: '服化道' })
   fireEvent.click(lookTab)
   expect(within(card).getByPlaceholderText('描述妆造、服装、配饰、整体造型风格…')).toBeInTheDocument()
-  expect(within(card).getByText('三视图尚未生成')).toBeInTheDocument()
+  expect(within(card).getByText('尚无定妆照')).toBeInTheDocument()
   // 服化道 tab 下不显示场/句统计
   expect(within(card).queryByText('2')).not.toBeInTheDocument()
   // 服化道 tab 只有图片操作:无「编辑」,「生图」为置灰占位
   expect(within(card).queryByRole('button', { name: '编辑' })).not.toBeInTheDocument()
-  const lookGenButton = within(card).getByRole('button', { name: '生成三视图' })
+  const lookGenButton = within(card).getByRole('button', { name: '生成定妆照' })
   expect(lookGenButton).toBeDisabled()
   const lookRow = lookGenButton.parentElement!
   const menuButton = within(lookRow).getByRole('button', { name: '操作' })
@@ -516,8 +458,8 @@ test('卡片服化道菜单可独立上传和删除三视图', async () => {
   const pickFile = vi.spyOn(input, 'click').mockImplementation(() => {})
   fireEvent.click(menuButton)
   const emptyMenu = await screen.findByRole('menu')
-  expect(within(emptyMenu).queryByRole('menuitem', { name: '删除林萧三视图' })).not.toBeInTheDocument()
-  fireEvent.click(within(emptyMenu).getByRole('menuitem', { name: '上传林萧三视图' }))
+  expect(within(emptyMenu).queryByRole('menuitem', { name: '删除林萧定妆照' })).not.toBeInTheDocument()
+  fireEvent.click(within(emptyMenu).getByRole('menuitem', { name: '上传林萧定妆照' }))
   expect(pickFile).toHaveBeenCalledTimes(1)
 
   const file = new File(['png-bytes'], 'look.png', { type: 'image/png' })
@@ -527,20 +469,20 @@ test('卡片服化道菜单可独立上传和删除三视图', async () => {
     expect(linxiao?.look?.assets).toEqual([{ assetId: 'asset_test', role: 'three_view', sortOrder: 1 }])
   })
   expect(uploadSpy).toHaveBeenCalledWith(file, 'character_styling')
-  expect(await within(card).findByRole('img', { name: '林萧三视图' })).toHaveAttribute(
+  expect(await within(card).findByRole('img', { name: '林萧定妆照' })).toHaveAttribute(
     'src',
     '/api/assets/asset_test',
   )
   fireEvent.click(menuButton)
   const imageMenu = await screen.findByRole('menu')
-  expect(within(imageMenu).getByRole('menuitem', { name: '上传林萧三视图' })).toBeInTheDocument()
+  expect(within(imageMenu).getByRole('menuitem', { name: '上传林萧定妆照' })).toBeInTheDocument()
   expect(within(imageMenu).queryByRole('separator')).not.toBeInTheDocument()
-  fireEvent.click(within(imageMenu).getByRole('menuitem', { name: '删除林萧三视图' }))
+  fireEvent.click(within(imageMenu).getByRole('menuitem', { name: '删除林萧定妆照' }))
   await waitFor(() => {
     const linxiao = runtime.entityStore.getCharacters().find((c) => c.id === 'character_001')
     expect(linxiao?.look?.assets).toEqual([])
   })
-  expect(within(card).getByText('三视图尚未生成')).toBeInTheDocument()
+  expect(within(card).getByText('尚无定妆照')).toBeInTheDocument()
 
   // 切回形象 tab 恢复统计与编辑
   fireEvent.click(within(card).getByRole('tab', { name: '形象' }))

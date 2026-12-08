@@ -52,7 +52,7 @@ test('角色提及卡可以从形象图直接提交三视图任务', async () =>
   )
   const card = within(await screen.findByTestId(`entity-card-${character.id}`))
   fireEvent.click(card.getByRole('tab', { name: '服化道' }))
-  fireEvent.click(card.getByRole('button', { name: '生成三视图' }))
+  fireEvent.click(card.getByRole('button', { name: '生成定妆照' }))
   await waitFor(() => expect(submit).toHaveBeenCalledExactlyOnceWith(
     `/api/dramas/${runtime.dramaId}/image-gen/character-look-jobs`,
     { characterId: character.id, kind: 'three_view' },

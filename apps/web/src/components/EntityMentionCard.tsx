@@ -210,20 +210,16 @@ export function EntityCardById(props: EntityCardByIdProps) {
       if (character === undefined) return null
       const characterStats = stats.characters.get(character.id)
       const meta = profileMeta(character, t)
-      const referenceAssetId = characterLookAssetId(character, 'reference')
       const threeViewAssetId = characterLookAssetId(character, 'three_view')
       const previewImages = [
         ...(character.avatarAssetId !== undefined
           ? [{ url: assetStore.url(character.avatarAssetId), alt: character.name, role: 'frontal' as const }]
           : []),
-        ...(referenceAssetId !== undefined
-          ? [{ url: assetStore.url(referenceAssetId), alt: t('script.mentionCard.stylingAlt', { name: character.name }), role: 'reference' as const }]
-          : []),
         ...(threeViewAssetId !== undefined
           ? [
               {
                 url: assetStore.url(threeViewAssetId),
-                alt: t('script.mentionCard.threeViewAlt', { name: character.name }),
+                alt: t('script.mentionCard.stylingAlt', { name: character.name }),
                 role: 'three_view' as const,
               },
             ]
@@ -244,9 +240,6 @@ export function EntityCardById(props: EntityCardByIdProps) {
         look: {
           ...(character.look?.stylingNote !== undefined ? { note: character.look.stylingNote } : {}),
           onNoteChange: (note) => saveCharacterStylingNote(entityStore, character.id, note),
-          ...(referenceAssetId !== undefined
-            ? { imageUrl: assetStore.url(referenceAssetId) }
-            : {}),
           ...(threeViewAssetId !== undefined
             ? { threeViewImageUrl: assetStore.url(threeViewAssetId) }
             : {}),
@@ -424,10 +417,10 @@ export function EntityCardById(props: EntityCardByIdProps) {
     }))
   }
 
-  const deleteLook = (_item: EntityCardItem, role: 'reference' | 'three_view') => {
+  const deleteLook = () => {
     const current = entityStore.getCharacter(id as CharacterId)
     if (!current) return
-    entityStore.upsertCharacter(updateCharacterLook(current, { removeAssetRoles: [role] }))
+    entityStore.upsertCharacter(updateCharacterLook(current, { removeAssetRoles: ['three_view'] }))
   }
 
   const deleteMainImage = () => {

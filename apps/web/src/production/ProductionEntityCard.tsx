@@ -86,15 +86,9 @@ export function ProductionEntityCard(props: ProductionEntityCardProps) {
   if (character !== undefined) {
     addImage(character.avatarAssetId, t('entity.cardGrid.mainImage.portrait'), character.name, 'frontal')
     addImage(
-      characterLookAssetId(character, 'reference'),
+      characterLookAssetId(character, 'three_view'),
       t('entity.cardGrid.stylingTab'),
       t('script.mentionCard.stylingAlt', { name: character.name }),
-      'reference',
-    )
-    addImage(
-      characterLookAssetId(character, 'three_view'),
-      t('entity.cardGrid.threeViewTab'),
-      t('script.mentionCard.threeViewAlt', { name: character.name }),
       'three_view',
     )
   } else if (set !== undefined) {

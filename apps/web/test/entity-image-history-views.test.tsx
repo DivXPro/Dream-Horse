@@ -11,8 +11,7 @@ import { createTestRuntime } from './helpers.js'
 
 const cases = [
   { kind: 'character', id: 'character_001', slot: 'character_avatar', tabs: [] },
-  { kind: 'character', id: 'character_001', slot: 'character_styling', tabs: ['服化道', '定妆照'] },
-  { kind: 'character', id: 'character_001', slot: 'character_three_view', tabs: ['服化道', '三视图'] },
+  { kind: 'character', id: 'character_001', slot: 'character_three_view', tabs: ['服化道'] },
   { kind: 'set', id: 'set_001', slot: 'set_scout', tabs: ['multi-view-main-set_001'] },
   { kind: 'set', id: 'set_001', slot: 'set_top_view', tabs: ['top-view-derived-set_001'] },
   { kind: 'set', id: 'set_001', slot: 'set_multi_view', tabs: ['multi-view-derived-set_001'] },

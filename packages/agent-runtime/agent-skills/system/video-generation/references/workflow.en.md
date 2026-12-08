@@ -11,7 +11,7 @@
 
 - Select only entities explicitly mentioned, or referents that map uniquely.
 - This phase uses the default look only; other looks wait for future explicit UI selection.
-- Identity and styling images are different visual inputs: identity stabilizes the face, styling supplies costume/body/state.
+- The identity image and the character styling photo are different visual inputs: identity stabilizes the face, while the styling photo (three-view sheet) supplies costume/body/state.
 
 ## 3. Material purpose
 
@@ -31,6 +31,6 @@ Omit materials without a clear purpose. Never bind one asset repeatedly as fake 
 
 ## 5. Fallbacks
 
-- Subject unavailable: use identity/styling images as ordinary references and record the reason in the note.
+- Subject unavailable: use the identity image and styling photo as ordinary references and record the reason in the note.
 - Missing material: still submit, listing missing entities in the note.
 - Voice unavailable: omit the voice binding and keep the dialogue text.

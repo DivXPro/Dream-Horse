@@ -21,7 +21,6 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
-import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { ImageOverlayButton } from '@/components/ui/icon-tooltip'
 import { ImageArea } from './ImageArea.js'
 import type { ImagePreviewEdit, ImagePreviewItem } from './ImageArea.js'
@@ -64,9 +63,8 @@ export type EntityCardMultiView = {
   onDelete?: () => void
 }
 
-/** Character three-view sheet, styling note, and any existing front costume reference. */
+/** Character three-view sheet and styling note. */
 export type EntityCardLook = {
-  imageUrl?: string
   threeViewImageUrl?: string
   note?: string
   /**
@@ -127,7 +125,7 @@ export type EntityCardGridProps = {
   onUpload: (item: EntityCardItem, file: File) => void | Promise<void>
   /** Upload a three-view sheet. Required for the styling tab to render. */
   onUploadLook?: (item: EntityCardItem, file: File) => void | Promise<void>
-  onDeleteLook?: (item: EntityCardItem, role: 'reference' | 'three_view') => void
+  onDeleteLook?: (item: EntityCardItem) => void
   /** Delete the main image (角色形象 / 布景堪景图) in the 形象 tab. */
   onDeleteImage?: (item: EntityCardItem) => void
 }
@@ -135,7 +133,7 @@ export type EntityCardGridProps = {
 function bindingLabel(binding: EntityImageBinding | undefined) {
   if (binding?.entity === 'character') {
     if (binding.field === 'avatarAssetId') return 'entity.cardGrid.mainImage.portrait'
-    return isThreeViewImageBinding(binding) ? 'entity.cardGrid.threeViewTab' : 'entity.cardGrid.stylingTab'
+    return 'entity.cardGrid.stylingTab'
   }
   if (binding?.entity === 'set') {
     if (binding.field === 'topViewAssetId') return 'entity.multiView.topViewTab'
@@ -148,22 +146,20 @@ function bindingLabel(binding: EntityImageBinding | undefined) {
 /** Hold an update indicator briefly, including when the new image is on a hidden tab. */
 function useUpdatedMedia(item: EntityCardItem) {
   const main = item.imageUrl
-  const styling = item.look?.imageUrl
   const three = item.look?.threeViewImageUrl
   const top = item.topView?.imageUrl
   const multi = item.multiView?.imageUrl
-  const previous = useRef({ main, styling, three, top, multi })
+  const previous = useRef({ main, three, top, multi })
   const [updated, setUpdated] = useState<
-    'entity.cardGrid.stylingTab' | 'entity.cardGrid.threeViewTab'
+    'entity.cardGrid.stylingTab'
     | 'entity.multiView.topViewTab' | 'entity.multiView.multiViewTab' | null | undefined
   >(null)
   useEffect(() => {
     const before = previous.current
-    previous.current = { main, styling, three, top, multi }
+    previous.current = { main, three, top, multi }
     if (multi && multi !== before.multi) setUpdated('entity.multiView.multiViewTab')
     else if (top && top !== before.top) setUpdated('entity.multiView.topViewTab')
-    else if (three && three !== before.three) setUpdated('entity.cardGrid.threeViewTab')
-    else if (styling && styling !== before.styling) setUpdated('entity.cardGrid.stylingTab')
+    else if (three && three !== before.three) setUpdated('entity.cardGrid.stylingTab')
     else if (main && main !== before.main) setUpdated(undefined)
     else {
       setUpdated(null)
@@ -173,7 +169,7 @@ function useUpdatedMedia(item: EntityCardItem) {
     return () => {
       clearTimeout(timer)
     }
-  }, [main, styling, three, top, multi])
+  }, [main, three, top, multi])
   return updated
 }
 
@@ -422,10 +418,7 @@ export function EntityCard({
     setUploading(which)
     try {
       if (which === 'main') await onUpload(item, file)
-      else if (which === 'look') {
-        await onUploadLook?.(item, file)
-        setLookView('threeView')
-      }
+      else if (which === 'look') await onUploadLook?.(item, file)
       else if (which === 'topView') await item.topView?.onUpload?.(file)
       else await item.multiView?.onUpload?.(file)
     } catch {
@@ -456,59 +449,13 @@ export function EntityCard({
     busy,
     status: mediaStatus,
   }
-  const hasThreeView = item.look?.threeViewImageUrl !== undefined
-  const hasLegacyLook = item.look?.imageUrl !== undefined || hasImageHistory(item.imageHistory?.character_styling)
-  const [lookView, setLookView] = useState<'styling' | 'threeView'>('threeView')
-  const viewingThreeView = lookView === 'threeView' || !hasLegacyLook
-  const lookRole = viewingThreeView ? 'three_view' : 'reference'
-  const lookImageUrl = viewingThreeView ? item.look?.threeViewImageUrl : item.look?.imageUrl
-  const lookImageAlt = t(
-    viewingThreeView ? 'script.mentionCard.threeViewAlt' : 'script.mentionCard.stylingAlt',
-    { name: item.name },
-  )
+  const lookImageUrl = item.look?.threeViewImageUrl
+  const lookImageAlt = t('script.mentionCard.stylingAlt', { name: item.name })
   const hasImage = (lookActive ? lookImageUrl : item.imageUrl) !== undefined
-  const lookGen = item.look?.gen
-  const generateThreeView = () => {
-    setLookView('threeView')
-    lookGen?.onGenerate()
-  }
-  const deleteLookImage = () => {
-    onDeleteLook?.(item, lookRole)
-    if (!viewingThreeView) setLookView('threeView')
-  }
-  const lookViewSwitcher =
-    lookActive && hasLegacyLook ? (
-      <Tabs
-        value={viewingThreeView ? 'threeView' : 'styling'}
-        onValueChange={(value) => setLookView(value === 'styling' ? 'styling' : 'threeView')}
-      >
-        <TabsList
-          aria-label={t('entity.cardGrid.lookViewTabs', { name: item.name })}
-          className="nodrag absolute top-2 left-2 z-10 rounded-full bg-black/45 p-0.5 text-white opacity-0 backdrop-blur-sm transition-opacity group-data-horizontal/tabs:h-6 focus-within:opacity-100 group-hover:opacity-100"
-        >
-          {(
-            [
-              ['styling', t('entity.cardGrid.stylingTab')],
-              ['threeView', t('entity.cardGrid.threeViewTab')],
-            ] as const
-          ).map(([value, label]) => (
-            <TabsTrigger
-              key={value}
-              value={value}
-              aria-label={label}
-              data-testid={`look-view-${value}-${item.id}`}
-              title={label}
-              className="min-w-0 rounded-full px-1.5 py-0 text-[10px] leading-none text-white/80 not-data-active:hover:text-white"
-            >
-              <span className="truncate">{label}</span>
-            </TabsTrigger>
-          ))}
-        </TabsList>
-      </Tabs>
-    ) : undefined
+  const deleteLookImage = () => onDeleteLook?.(item)
   const lookHoverActions = (() => {
     if (!lookActive || !lookImageUrl) return undefined
-    const inpaintButton = renderInpaint(lookRole)
+    const inpaintButton = renderInpaint('three_view')
     if (!inpaintButton && !onDeleteLook) return undefined
     return (
       <div className="nodrag absolute right-2 bottom-2 z-10 flex items-center gap-1 opacity-0 transition-opacity focus-within:opacity-100 group-hover:opacity-100">
@@ -516,8 +463,8 @@ export function EntityCard({
         {onDeleteLook && (
           <ImageOverlayButton
             tone="destructive"
-            label={t(viewingThreeView ? 'entity.cardGrid.deleteThreeView' : 'entity.cardGrid.deleteStyling')}
-            data-testid={`${viewingThreeView ? 'delete-three-view' : 'delete-styling'}-${item.id}`}
+            label={t('entity.cardGrid.deleteStyling')}
+            data-testid={`delete-three-view-${item.id}`}
             {...imageActionState}
             onClick={deleteLookImage}
           >
@@ -576,7 +523,7 @@ export function EntityCard({
   const PlaceholderIcon = item.placeholderIcon ?? ImageSquare
 
   const historySlot = lookActive
-    ? (viewingThreeView ? 'character_three_view' : 'character_styling')
+    ? 'character_three_view'
     : item.imageHistory?.prop ? 'prop'
       : item.imageHistory?.set_scout ? 'set_scout' : 'character_avatar'
   const showSetViews = item.multiView !== undefined || item.topView !== undefined
@@ -724,9 +671,8 @@ export function EntityCard({
                       {...(item.previewImages !== undefined
                         ? { previewImages: item.previewImages }
                         : {})}
-                      {...(previewEdit && { previewEdit: { ...previewEdit, activeRole: lookRole } })}
+                      {...(previewEdit && { previewEdit: { ...previewEdit, activeRole: 'three_view' } })}
                       {...(item.collectionTitle !== undefined ? { collectionTitle: item.collectionTitle } : {})}
-                      {...(lookViewSwitcher !== undefined ? { badge: lookViewSwitcher } : {})}
                       {...(lookHoverActions !== undefined ? { actions: lookHoverActions } : {})}
                     />
                   ) : (
@@ -735,10 +681,9 @@ export function EntityCard({
                       className="flex h-full w-full flex-col items-center justify-center gap-1.5"
                       style={{ background: gradient }}
                     >
-                      {lookViewSwitcher}
                       <Shirt className="size-10 text-white/50" />
                       <span className="text-xs text-white/70">
-                        {t(viewingThreeView ? 'entity.cardGrid.threeViewEmpty' : 'entity.cardGrid.noStylingImage')}
+                        {t('entity.cardGrid.noStylingImage')}
                       </span>
                     </div>
                   )
@@ -844,8 +789,8 @@ export function EntityCard({
           {lookActive ? (
             <div className="flex w-full gap-2">
               <GenButton
-                gen={lookGen && { ...lookGen, onGenerate: generateThreeView }}
-                label={t(hasThreeView ? 'entity.cardGrid.rerollThreeView' : 'entity.cardGrid.generateThreeView')}
+                gen={item.look?.gen}
+                label={t(lookImageUrl !== undefined ? 'entity.cardGrid.rerollStyling' : 'entity.cardGrid.generateStyling')}
                 className="flex-1"
                 testId={`gen-look-${item.id}`}
                 busyTitle={genBusyTitle}
@@ -859,7 +804,7 @@ export function EntityCard({
                 </DropdownMenuTrigger>
                 <DropdownMenuContent align="end" className="w-max">
                   <DropdownMenuItem
-                    aria-label={t('entity.cardGrid.uploadThreeViewNamed', { name: item.name })}
+                    aria-label={t('entity.cardGrid.uploadStylingNamed', { name: item.name })}
                     disabled={genRunning || uploading === 'look'}
                     {...(genRunning ? { title: t('entity.cardGrid.genRunningUploadBlocked') } : {})}
                     onClick={() => lookInputRef.current?.click()}
@@ -869,7 +814,7 @@ export function EntityCard({
                   </DropdownMenuItem>
                   {lookImageUrl !== undefined && onDeleteLook !== undefined && (
                     <DropdownMenuItem
-                      aria-label={t(viewingThreeView ? 'entity.cardGrid.deleteThreeViewNamed' : 'entity.cardGrid.deleteStylingNamed', { name: item.name })}
+                      aria-label={t('entity.cardGrid.deleteStylingNamed', { name: item.name })}
                       variant="destructive"
                       disabled={busy}
                       onClick={deleteLookImage}

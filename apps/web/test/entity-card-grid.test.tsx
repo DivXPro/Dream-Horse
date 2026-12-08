@@ -219,7 +219,7 @@ describe('EntityCardGrid 生图/上传互斥', () => {
     const preview = screen.getByRole('button', { name: '预览图片' })
     expect(preview).toBeEnabled()
     fireEvent.click(preview)
-    expect(screen.getByRole('dialog', { name: '老周三视图预览' })).toBeInTheDocument()
+    expect(screen.getByRole('dialog', { name: '老周定妆照预览' })).toBeInTheDocument()
   })
 
   test('服化道链运行同样阻塞形象 tab 的上传(卡级互斥)', () => {

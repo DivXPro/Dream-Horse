@@ -41,7 +41,6 @@ export function useProductionEntityGroups(): ProductionEntityGroup[] {
         imageUrl: firstAssetUrl(
           assetStore,
           entity.avatarAssetId,
-          characterLookAssetId(entity, 'reference'),
           characterLookAssetId(entity, 'three_view'),
         ),
       })),

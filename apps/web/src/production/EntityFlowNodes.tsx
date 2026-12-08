@@ -89,7 +89,7 @@ export function SetFlowNode({
   )
 }
 
-/** 角色参考节点:画布内只读阅览卡,可查看形象、定妆照与三视图。 */
+/** 角色参考节点:画布内只读阅览卡,可查看形象和定妆照。 */
 export function CharacterFlowNode({
   data,
   selected,

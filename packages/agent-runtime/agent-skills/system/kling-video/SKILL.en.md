@@ -21,7 +21,7 @@ The compiler owns numbering. Keep existing valid references; reject unknown refe
 ## Material rules
 
 - Subject images: 1 `frontal_image` + 1–3 `refer_images`, 2–4 total.
-- A three-view sheet counts as ONE asset; never split it into three angles.
+- The styling photo (a three-view sheet) counts as ONE asset; never split it into three angles.
 - State a purpose and scope for every material (identity/costume/scene/camera/dialogue).
 - Replace names longest-first; ambiguous names and pronouns are the Agent's job, not the compiler's.
 

@@ -65,8 +65,7 @@ async function selectLocalReferences(editor: HTMLElement, files: File[]) {
 const views = { character: CharactersView, set: SetsView, prop: PropsView }
 test.each([
   ['角色形象图', 'character', 'character_001', [], 'avatar', 'character_avatar', 'avatarAssetId', undefined],
-  ['角色定妆照', 'character', 'character_001', ['服化道', '定妆照'], 'styling', 'character_styling', 'lookAsset', 'reference'],
-  ['角色三视图', 'character', 'character_001', ['服化道', '三视图'], 'three', 'character_styling', 'lookAsset', 'three_view'],
+  ['角色定妆照', 'character', 'character_001', ['服化道'], 'three', 'character_styling', 'lookAsset', 'three_view'],
   ['堪景图', 'set', 'set_001', ['multi-view-main-set_001'], 'scout', 'set_image', 'imageAssetId', undefined],
   ['俯视图', 'set', 'set_001', ['top-view-derived-set_001'], 'top', 'set_image', 'topViewAssetId', undefined],
   ['多视角图', 'set', 'set_001', ['multi-view-derived-set_001'], 'multi', 'set_image', 'multiViewAssetId', undefined],

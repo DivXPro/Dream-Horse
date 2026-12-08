@@ -3,7 +3,7 @@
 ## Three texts, never mixed
 
 - **appearance**: The main body of the appearance description — gender presentation, apparent age, and the visible traces of nationality/ethnicity and era, plus bone structure, facial features, skin tone, hairstyle and hair color, identifying marks, and visual presence, ending with the `[Presentation]` line. It focuses on facial features and stable, recognizable traits; build is only a brief supplement. Write only the visual result of origin and period, never labels or historical exposition.
-- **look.stylingNote**: The styling description covers makeup, hairstyling, hair accessories, wardrobe, accessories, the overall look, and optionally a default posture. The Agent reads and writes it through the nested `look`. The server saves it on the default look and uses it in the three-view prompt.
+- **look.stylingNote**: The styling description covers makeup, hairstyling, hair accessories, wardrobe, accessories, the overall look, and optionally a default posture. The Agent reads and writes it through the nested `look`. The server saves it on the default look and uses it in the character styling photo prompt, which produces the front, side, and back views.
 - **bio**: The character bio — history, personality, occupational narrative, and one source for nationality/ethnicity, era, region, and living circumstances. Extract the facts and translate them into visual traits; do not copy the passage into appearance or look.stylingNote.
 - Personality and history must not become the main body of an appearance description; conversely, appearance must not contain invisible words like "strong-willed" or "tragic."
 
@@ -36,7 +36,7 @@ Apply this check when drafting a new styling note or rewriting one at the user's
 
 ## Portrait Presentation Line
 
-When drafting or rewriting `appearance`, end it with the `[Presentation]` line. Retain any existing presentation line when editing individual traits. The avatar uses this line for framing, background, and visible attire. Record costume and styling in `look.stylingNote`. Carry the relevant physical traits into costume-reference, three-view, storyboard, and video prompts, omitting the presentation line.
+When drafting or rewriting `appearance`, end it with the `[Presentation]` line. Retain any existing presentation line when editing individual traits. The avatar uses this line for framing, background, and visible attire. Record costume and styling in `look.stylingNote`. Carry the relevant physical traits into styling-photo, storyboard, and video prompts, omitting the presentation line.
 
 When drafting or rewriting an appearance description, add a separate `[Presentation]` line at the end of `appearance`. Include it even for text-only requests. Use this wording for clearly adult human characters.
 
@@ -54,7 +54,7 @@ When drafting or rewriting an appearance description, add a separate `[Presentat
 3. **Creating characters**: do not pass id; for aliases of the same character, confirm with the user first whether they are the same person, to avoid duplicate dictionary entries.
 4. **Delivery order.** Present the proposed text for confirmation before saving it. Cover all ten dimensions for a full appearance description and show only the affected details for a partial update. If the user explicitly asks to write directly into the dictionary, save first and report afterward.
    When nationality/ethnicity or era can only be inferred, state the evidence and uncertainty in one sentence; never present an inference as fact.
-5. **Image generation.** Call `generate_character_image` when the user explicitly asks for an image. Use `avatar` for a portrait based on the saved `appearance`. Save period and ethnic traits and the `[Presentation]` line in `appearance` first. Use `three_view` for wardrobe and makeup images. The server uses the existing portrait and `look.stylingNote` to generate and apply the front, side, and back views in one job.
-   - When generating or updating the portrait first, wait for its job to succeed with `get_job_status` (`kind: image`) and confirm the current portrait through `get_character` before submitting `three_view`.
-   - When the three-view job succeeds, call `get_character` and check that the `look.assets` entry with `role: three_view` has the job's `assetIds[0]`.
+5. **Image generation.** Call `generate_character_image` when the user explicitly asks for an image. Use `avatar` for a portrait based on the saved `appearance`. Save period and ethnic traits and the `[Presentation]` line in `appearance` first. Use `three_view` for the character styling photo. The server uses the existing portrait and `look.stylingNote` to generate and apply a sheet with front, side, and back views in one job.
+   - When generating or updating the portrait first, wait for its job to succeed with `get_job_status` (`kind: image`) and confirm the current portrait through `get_character` before submitting the styling photo.
+   - When the styling-photo job succeeds, call `get_character` and check that the `look.assets` entry with `role: three_view` has the job's `assetIds[0]`.
 6. **Consistency**: appearance features already written are the anchor for all subsequent image generation; when modifying identification-level features, remind the user that it will affect the consistency of existing images.

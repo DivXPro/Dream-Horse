@@ -1673,8 +1673,10 @@ describe('ProductionView 场次导航与泳道', () => {
     expect(within(characterMedia).getByRole('img', { name: '林萧' })).toBeInTheDocument()
     expect(within(characterCard).queryByRole('tab')).not.toBeInTheDocument()
     expect(within(characterCard).queryByRole('button', { name: '编辑' })).not.toBeInTheDocument()
-    fireEvent.click(within(characterCard).getByTestId('production-entity-image-character_001-1'))
-    expect(within(characterMedia).getByRole('img', { name: '林萧定妆照' })).toBeInTheDocument()
+    fireEvent.click(within(characterCard).getByRole('button', { name: '定妆照' }))
+    expect(within(characterMedia).getByRole('img', { name: '林萧定妆照' }))
+      .toHaveAttribute('src', expect.stringContaining('asset_character_three'))
+    expect(within(characterCard).queryByRole('button', { name: '三视图' })).not.toBeInTheDocument()
   })
 
   test('素材节点标题使用实体名称,不显示通用节点标题', async () => {

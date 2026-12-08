@@ -148,17 +148,13 @@ export function CharactersView() {
       visibleCharacters.map((character) => {
         const characterStats = stats.characters.get(character.id)
         const meta = profileMeta(character, t)
-        const referenceAssetId = characterLookAssetId(character, 'reference')
         const threeViewAssetId = characterLookAssetId(character, 'three_view')
         const previewImages = [
           ...(character.avatarAssetId !== undefined
             ? [{ url: assetStore.url(character.avatarAssetId), alt: character.name, role: 'frontal' as const }]
             : []),
-          ...(referenceAssetId !== undefined
-            ? [{ url: assetStore.url(referenceAssetId), alt: t('script.mentionCard.stylingAlt', { name: character.name }), role: 'reference' as const }]
-            : []),
           ...(threeViewAssetId !== undefined
-            ? [{ url: assetStore.url(threeViewAssetId), alt: t('script.mentionCard.threeViewAlt', { name: character.name }), role: 'three_view' as const }]
+            ? [{ url: assetStore.url(threeViewAssetId), alt: t('script.mentionCard.stylingAlt', { name: character.name }), role: 'three_view' as const }]
             : []),
         ]
         return {
@@ -182,9 +178,6 @@ export function CharactersView() {
             ...(character.look?.stylingNote !== undefined ? { note: character.look.stylingNote } : {}),
             // 卡片上直接编辑服化道描述:停顿自动保存,语义与抽屉一致(空串删字段)。
             onNoteChange: (note) => saveCharacterStylingNote(entityStore, character.id, note),
-            ...(referenceAssetId !== undefined
-              ? { imageUrl: assetStore.url(referenceAssetId) }
-              : {}),
             ...(threeViewAssetId !== undefined
               ? { threeViewImageUrl: assetStore.url(threeViewAssetId) }
               : {}),
@@ -266,10 +259,10 @@ export function CharactersView() {
     }))
   }
 
-  const deleteLookImage = (item: EntityCardItem, role: 'reference' | 'three_view') => {
+  const deleteLookImage = (item: EntityCardItem) => {
     const character = entityStore.getCharacter(item.id as CharacterId)
     if (!character) return
-    entityStore.upsertCharacter(updateCharacterLook(character, { removeAssetRoles: [role] }))
+    entityStore.upsertCharacter(updateCharacterLook(character, { removeAssetRoles: ['three_view'] }))
   }
 
   /** 删除形象图:只清形象图,定妆照/三视图保留(生图参考换图后仍可重抽)。 */

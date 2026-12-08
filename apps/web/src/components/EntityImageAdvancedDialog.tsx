@@ -65,7 +65,7 @@ function imageTargets(runtime: AppRuntime, entity: EntityCardInpaintConfig['kind
     return [
       { slot: 'main', kind: 'avatar', label: portrait, description: appearance, assetId: character.avatarAssetId },
       {
-        slot: 'three_view', kind: 'three_view', label: t('entity.cardGrid.threeViewTab'),
+        slot: 'three_view', kind: 'three_view', label: t('entity.cardGrid.stylingTab'),
         assetId: characterLookAssetId(character, 'three_view'),
         description: character.look?.stylingNote || appearance,
         ...(character.avatarAssetId ? {

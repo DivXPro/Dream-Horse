@@ -25,11 +25,11 @@ const DESCRIPTIONS = {
   generate_character_image: {
     'zh-CN':
       '为角色生成或重新生成图片。avatar 只用已保存的形象描述生成形象图，不读取服化道描述，也不要传 prompt。' +
-      '服化道图片用 three_view，以已有形象图和已保存的服化道描述直接生成正面、侧面、背面三视图，完成后自动回填。' +
+      '生成定妆照用 three_view。以已有形象图和已保存的服化道描述生成一张包含正面、侧面、背面的定妆照，完成后自动回填。' +
       'styling 是 three_view 的兼容别名。',
     en:
       'Generate or regenerate an image for a character. Avatar uses only the saved appearance description, never the costume and styling note; do not pass a prompt. ' +
-      'Use three_view for wardrobe and makeup images. The server uses the existing portrait and saved styling notes to generate and apply a front, side, and back sheet in one job. ' +
+      'Use three_view for the character styling photo. The server uses the existing portrait and saved styling notes to generate and apply an image with front, side, and back views in one job. ' +
       'The legacy styling slot is an alias for three_view.',
   },
   generate_set_image: {
@@ -47,8 +47,8 @@ const DESCRIPTIONS = {
       'Generate a single-view concept image of one prop on a solid background. The server uses the saved prop profile and applies the result.',
   },
   replace_entity_image: {
-    'zh-CN': '将当前剧目的已有图片资产设为指定实体图片。用 list_assets 确认 assetId，再选择形象图、定妆照、三视图、布景主图/俯视图/多视角图或道具设定图的位置。此操作直接替换图片。替换布景母图时按上传规则清理对应派生图。',
-    en: 'Apply an existing image asset from the current drama to the specified character, set, or prop slot. Resolve assetId with list_assets. Replacement is immediate. Replacing a set source image follows the upload rules for clearing derived images.',
+    'zh-CN': '将当前剧目的已有图片资产设为指定实体图片。用 list_assets 确认 assetId，再选择形象图、定妆照（character_three_view）、布景主图/俯视图/多视角图或道具设定图的位置。character_styling 仅用于兼容旧版单人定妆照。此操作直接替换图片。替换布景母图时按上传规则清理对应派生图。',
+    en: 'Apply an existing image asset from the current drama to the specified character, set, or prop slot. Resolve assetId with list_assets. Use `character_three_view` for the current styling photo. `character_styling` is only for the legacy single-view styling photo. Replacement is immediate. Replacing a set source image follows the upload rules for clearing derived images.',
   },
   generate_storyboard_image: {
     'zh-CN':
@@ -102,8 +102,8 @@ export function generationTools(ctx: AgentToolContext): Record<string, Tool> {
         : `set not found: ${id}(先用 list_sets 确认 id)`,
     threeViewNeedsAvatar: (id: string) =>
       locale !== 'zh-CN'
-        ? `Generate or set a portrait for character ${id} before creating its three-view sheet.`
-        : `请先为角色 ${id} 生成或设置形象图，再生成三视图。`,
+        ? `Generate or set a portrait for character ${id} before creating its styling photo.`
+        : `请先为角色 ${id} 生成或设置形象图，再生成定妆照。`,
     imageApplied: pick({
       'zh-CN': '图片已生成并自动替换到角色字段',
       en: 'Image generated and automatically applied to the character field.',

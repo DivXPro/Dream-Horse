@@ -13,7 +13,7 @@ This skill is provider-neutral. Model fields, reference syntax and material limi
 
 1. Read the roll prompt, shot timeline, and registered characters/sets/props. Call `list_characters` / `list_sets` / `list_props` when needed.
 2. Load `video-prompt-writing` with `load_agent_skill` to develop the creative prompt.
-3. State a **purpose** and **scope** for every reference material, e.g. "character styling: costume and hair, whole film".
+3. State a **purpose** and **scope** for every reference material, e.g. "character styling photo (three-view sheet): costume and hair, whole film".
 4. Call `submit_video_job` exactly once. Submit entity ids, look intent and material purposes through that tool; never hand-build provider JSON.
 
 The request supplies model parameters such as frame format, resolution, duration, and seed. Use the requested looks and references and bind each character once.
