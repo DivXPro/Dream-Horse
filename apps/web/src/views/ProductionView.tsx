@@ -34,7 +34,7 @@ import {
   X,
 } from '@phosphor-icons/react'
 import { useTheme } from 'next-themes'
-import { createId } from '@dreamloom/script-core'
+import { createId, MAX_PRODUCTION_SHOT_REFERENCE_FRAMES, productionShotReferenceNodeIds } from '@dreamloom/script-core'
 import type {
   Character,
   Set,
@@ -68,7 +68,6 @@ import {
   shotIdForReferenceHandle,
   type FlowNodeKind,
 } from '../production/flow-model.js'
-import { resolveShotSketch, shotSketchNode } from '../production/shot-sketch.js'
 import { findCardPosition, productionCardSizes, type CanvasPoint } from '../production/card-placement.js'
 import { addProductionMedia } from '../production/production-media.js'
 import { useArtStyles } from '../production/art-styles.js'
@@ -883,7 +882,7 @@ function ProductionWorkspace({ initialPosition }: { initialPosition: ProductionP
     [currentRollModel, session],
   )
 
-  const changeShotSketchConnection = useCallback(
+  const setShotReferenceConnection = useCallback(
     (shotId: ProductionShot['id'], source: string, connected: boolean) => {
       if (!currentRollModel?.shots.some((shot) => shot.id === shotId)) return
       const shot = session.getProductionShot(shotId)
@@ -894,13 +893,14 @@ function ProductionWorkspace({ initialPosition }: { initialPosition: ProductionP
       const roll = session.getProductionRoll(currentRollModel.roll.id)
       const nodes = roll?.imageNodes ?? []
       const node = nodes.find((item) => `image:${item.id}` === source)
-      if (!node || (shotSketchNode(shot, nodes)?.id === node.id) === connected) return
-      const previousAssetId = resolveShotSketch(shot, nodes, session).assetId
-      const imageAssetId = (connected ? node.imageAssetId : undefined) ?? previousAssetId
+      if (!node) return
+      const current = productionShotReferenceNodeIds(shot).filter((id) => nodes.some((item) => item.id === id))
+      const linked = current.includes(node.id)
+      if (linked === connected) return
+      if (connected && current.length >= MAX_PRODUCTION_SHOT_REFERENCE_FRAMES) return
       session.upsertProductionShot({
         ...shot,
-        ...(imageAssetId ? { imageAssetId } : {}),
-        sketchSource: connected ? { kind: 'canvas', nodeId: node.id } : { kind: 'production' },
+        referenceFrameNodeIds: connected ? [...current, node.id] : current.filter((id) => id !== node.id),
       })
     },
     [currentRollModel, session],
@@ -915,7 +915,7 @@ function ProductionWorkspace({ initialPosition }: { initialPosition: ProductionP
         const shotId = shotIdForReferenceHandle(targetHandle)
         const latest = session.getProductionRoll(currentRollModel.roll.id)
         if (shotId && latest?.imageNodes?.some((node) => `image:${node.id}` === source)) {
-          changeShotSketchConnection(shotId, source, true)
+          setShotReferenceConnection(shotId, source, true)
         }
         return
       }
@@ -968,7 +968,7 @@ function ProductionWorkspace({ initialPosition }: { initialPosition: ProductionP
           )
       if (next && next !== latest) session.upsertProductionRoll(next)
     },
-    [changeShotSketchConnection, currentRollModel, session],
+    [currentRollModel, session, setShotReferenceConnection],
   )
 
   const onEdgesDelete = useCallback(
@@ -981,7 +981,7 @@ function ProductionWorkspace({ initialPosition }: { initialPosition: ProductionP
         if (edge.deletable !== true) continue
         if (edge.target === 'roll') {
           const shotId = shotIdForReferenceHandle(edge.targetHandle)
-          if (shotId) changeShotSketchConnection(shotId, edge.source, false)
+          if (shotId) setShotReferenceConnection(shotId, edge.source, false)
           continue
         }
         if (edge.target === 'shoot') {
@@ -1009,7 +1009,7 @@ function ProductionWorkspace({ initialPosition }: { initialPosition: ProductionP
       }
       if (latest !== original) session.upsertProductionRoll(latest)
     },
-    [changeShotSketchConnection, currentRollModel, session],
+    [currentRollModel, session, setShotReferenceConnection],
   )
 
   const isValidConnection = useCallback(
@@ -1019,10 +1019,14 @@ function ProductionWorkspace({ initialPosition }: { initialPosition: ProductionP
       if (target === 'roll') {
         const shotId = shotIdForReferenceHandle(targetHandle)
         const shot = currentRollModel?.shots.find((item) => item.id === shotId)
+        if (!shot) return false
+        const nodes = currentRollModel?.roll.imageNodes ?? []
+        const node = nodes.find(({ id }) => `image:${id}` === source)
+        const current = productionShotReferenceNodeIds(shot).filter((id) => nodes.some((item) => item.id === id))
         return (
-          shot !== undefined &&
-          currentRollModel?.roll.imageNodes?.some((node) => `image:${node.id}` === source) === true &&
-          `image:${shotSketchNode(shot, currentRollModel.roll.imageNodes ?? [])?.id}` !== source
+          node !== undefined &&
+          !current.includes(node.id) &&
+          current.length < MAX_PRODUCTION_SHOT_REFERENCE_FRAMES
         )
       }
       if (target === 'shoot') {
@@ -1071,7 +1075,7 @@ function ProductionWorkspace({ initialPosition }: { initialPosition: ProductionP
       if (nodeId.startsWith('image:') || nodeId.startsWith('text:')) {
         if (nodeId.startsWith('image:')) {
           for (const shot of currentRollModel.shots) {
-            changeShotSketchConnection(shot.id, nodeId, false)
+            setShotReferenceConnection(shot.id, nodeId, false)
             const updated = session.getProductionShot(shot.id)
             if (updated?.referenceNodeIds?.includes(nodeId)) {
               session.upsertProductionShot({
@@ -1138,7 +1142,7 @@ function ProductionWorkspace({ initialPosition }: { initialPosition: ProductionP
           : {}),
       })
     },
-    [changeShotSketchConnection, currentRollModel, session],
+    [currentRollModel, session, setShotReferenceConnection],
   )
 
   // 工具条添加节点:写入当前卷 addedNodeIds;若卡片此前被隐藏则一并恢复。

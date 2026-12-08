@@ -2,6 +2,15 @@ import type { zhCN } from './zh-CN.js'
 
 export const ko: typeof zhCN = {
   shotSketch: {
+    frames: {
+      preview: '참조 프레임 미리보기',
+      manage: '참조 프레임 관리',
+      opening: '시작 프레임',
+      middle: '중간 프레임 {{index}}',
+      closing: '마지막 프레임',
+      order: '참조 프레임 순서. 모든 프레임을 드래그하거나 방향키로 이동할 수 있습니다.',
+      moved: '{{position}} 위치로 이동했습니다.',
+    },
     title: '스토리보드',
     choose: '스케치 선택',
     replace: '스케치 교체',
@@ -15,6 +24,7 @@ export const ko: typeof zhCN = {
     resource: '자료 스케치',
     importScript: '대본에서 가져오기',
     importPrompt: '대본 스토리보드에서 이 필름에 해당하는 스케치를 가져와 주세요. 장면의 전개, 같은 장면의 필름 순서와 기존 쇼트를 바탕으로 판단해 주세요. 일치하는 빈 쇼트에 먼저 스케치를 채우고 나머지는 대본 순서대로 추가해 주세요. 다른 필름에서 이미 선택한 스케치는 피하고, import_production_sketches로 이 필름에만 저장해 주세요. 어느 필름에 속하는지 불확실한 쇼트는 먼저 확인해 주세요.',
+    connectFrames: '캔버스에서 참조 이미지 연결',
     imported: '대본 스토리보드에서 스케치 {{count}}장을 가져왔습니다.',
   },
   common: {

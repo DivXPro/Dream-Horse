@@ -1,4 +1,4 @@
-import { preferredCharacterCostume } from '@dreamloom/script-core'
+import { preferredCharacterCostume, resolveProductionShotImage } from '@dreamloom/script-core'
 import type {
   DramaSession, EntityStore, ProductionImageNodeId, ProductionRollId, ReplaceEntityImageCommand, SceneId, Shot, ShotId,
 } from '@dreamloom/script-core'
@@ -121,12 +121,13 @@ export function buildReferenceCatalog(
       for (const [rollIndex, roll] of (rollsByScene.get(scene.sceneId) ?? []).entries()) {
         const rollPath = [...scenePath, { id: roll.id, label: roll.name?.trim() || label('roll', rollIndex + 1) }]
         rollPaths.set(roll.id, rollPath)
+        const nodes = roll.imageNodes ?? []
         const productionShots = (productionShotsByScene.get(scene.sceneId) ?? []).filter((shot) => shot.rollId === roll.id)
         for (const [index, shot] of productionShots.entries()) {
-          const image = add('production', rollPath, shot.imageAssetId, label('productionShot', index + 1), shot.text)
+          const { assetId } = resolveProductionShotImage(shot, nodes, session)
+          const image = add('production', rollPath, assetId, label('productionShot', index + 1), shot.text)
           if (image) productionShotImages.set(shot.id, image)
         }
-        const nodes = roll.imageNodes ?? []
         for (const node of nodes) {
           const name = imageNodeDisplayName(nodes, node, t)
           const image = add('production', rollPath, node.imageAssetId, name, node.prompt)

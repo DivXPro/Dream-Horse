@@ -1495,6 +1495,25 @@ export class DramaSession {
     }, 'upsertProductionShots')
   }
 
+  upsertProductionShotReferenceImages(
+    rollId: ProductionRollId,
+    updates: readonly { shot: ProductionShot; nodes: readonly ProductionImageNode[] }[],
+  ): void {
+    if (!updates.length || updates.some(({ shot }) => shot.rollId !== rollId)) return
+    const roll = this.getProductionRoll(rollId)
+    if (!roll) return
+    const current = roll.imageNodes ?? []
+    const existing = new Set(current.map(({ id }) => id))
+    const additions = updates.flatMap(({ nodes }) => nodes).filter(({ id }) => !existing.has(id))
+    this.transaction(() => {
+      if (additions.length > 0) {
+        writeKeyedNodeCollection(this.doc, rollId, productionNodeMaps.image, [...current, ...additions], roll.imageNodes)
+      }
+      const map = getProductionShotsMap(this.doc)
+      for (const { shot } of updates) map.set(shot.id, { ...shot })
+    }, 'upsertProductionShotReferenceImages')
+  }
+
   deleteProductionShot(shotId: ProductionShotId): void {
     const shot = this.getProductionShot(shotId)
     this.transaction(() => {
@@ -1524,6 +1543,7 @@ export class DramaSession {
       const targetSiblings = this.getProductionShotsByRoll(targetRollId)
       const moved = { ...shot, rollId: targetRollId, order: targetSiblings.length }
       delete moved.referenceNodeIds
+      if (moved.referenceFrameNodeIds !== undefined) moved.referenceFrameNodeIds = []
       map.set(shotId, moved)
       if (shot.rollId) {
         const sourceSiblings = this.getProductionShotsByRoll(shot.rollId)

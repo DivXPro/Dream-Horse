@@ -2,6 +2,15 @@ import type { zhCN } from './zh-CN.js'
 
 export const fr: typeof zhCN = {
   shotSketch: {
+    frames: {
+      preview: 'Aperçu des images de référence',
+      manage: 'Gérer les images de référence',
+      opening: 'Image de début',
+      middle: 'Image intermédiaire {{index}}',
+      closing: 'Image de fin',
+      order: 'Ordre des images. Faites glisser n’importe quelle image ou déplacez-la avec les flèches.',
+      moved: 'Déplacée vers {{position}}',
+    },
     title: 'Storyboard',
     choose: 'Choisir un croquis',
     replace: 'Remplacer le croquis',
@@ -15,6 +24,7 @@ export const fr: typeof zhCN = {
     resource: 'Croquis de la bibliothèque',
     importScript: 'Importer du scénario',
     importPrompt: 'Importe les croquis du storyboard qui correspondent à cette pellicule. Appuie-toi sur le déroulement de la scène, l’ordre de ses pellicules et les plans existants. Complète d’abord les plans correspondants sans croquis, puis ajoute les autres dans l’ordre du scénario. Évite les croquis déjà utilisés dans une autre pellicule. Utilise import_production_sketches pour écrire dans cette pellicule. Demande une précision si l’affectation d’un plan est incertaine.',
+    connectFrames: 'Connecter des références depuis le canevas',
     imported: 'Croquis importés du storyboard : {{count}}.',
   },
   common: {

@@ -224,9 +224,14 @@ describe('useShotBindingBackfill', () => {
       binding: { entity: 'productionShot', entityId: productionShot.id, sceneId: shot.sceneId, expectedImageRevision },
     }
     await renderBackfill(session, mockJobList([jobWith({ request })]))
-    expect(session.getProductionShot(productionShot.id)).toEqual(changed ? productionShot : {
-      ...productionShot, imageAssetId: 'asset_1', sketchSource: { kind: 'production' },
-    })
+    const updated = session.getProductionShot(productionShot.id)!
+    if (changed) {
+      expect(updated).toEqual(productionShot)
+    } else {
+      expect(updated.referenceFrameNodeIds).toEqual(['pimage_imgjob_1'])
+      expect(productionShotImageState(session, updated).assetId).toBe('asset_1')
+      expect(session.getProductionRoll(roll.id)?.imageNodes).toHaveLength(2)
+    }
     expect(session.getProductionRoll(roll.id)?.imageNodes?.[0]?.imageAssetId)
       .toBe(changed ? 'asset_newer_canvas' : 'asset_canvas')
   })

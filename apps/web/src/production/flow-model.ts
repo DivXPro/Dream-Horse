@@ -1,4 +1,4 @@
-import { ROLL_MAX_SEC, resolveInlineMentionText } from '@dreamloom/script-core'
+import { ROLL_MAX_SEC, productionShotReferenceNodeIds, resolveInlineMentionText } from '@dreamloom/script-core'
 import type { Character, EntityDictionary, Set, ProductionImageNode, ProductionRoll, ProductionShot, ProductionStageNode, ProductionTextNode, ProductionVideoNode, Prop } from '@dreamloom/script-core'
 import { findCardPosition, productionCardSizes, type CanvasBox } from './card-placement.js'
 
@@ -346,18 +346,19 @@ export function buildSceneFlow(input: SceneFlowInput): {
   const imageNodeIds = new Set(imageNodes.map((image) => `image:${image.id}`))
   const textNodeIds = new Set(textNodes.map((text) => `text:${text.id}`))
   for (const shot of input.shots) {
-    if (shot.sketchSource?.kind !== 'canvas') continue
-    const source = `image:${shot.sketchSource.nodeId}`
-    if (!imageNodeIds.has(source)) continue
     const targetHandle = shotReferenceHandleId(shot.id)
-    edges.push({
-      id: `${source}->roll:${targetHandle}`,
-      source,
-      target: 'roll',
-      kind: 'reference',
-      editable: true,
-      targetHandle,
-    })
+    for (const nodeId of productionShotReferenceNodeIds(shot)) {
+      const source = `image:${nodeId}`
+      if (!imageNodeIds.has(source)) continue
+      edges.push({
+        id: `${source}->roll:${targetHandle}`,
+        source,
+        target: 'roll',
+        kind: 'reference',
+        editable: true,
+        targetHandle,
+      })
+    }
   }
   for (const sourceId of new Set(input.shootReferenceNodeIds ?? [])) {
     const targetHandle = imageNodeIds.has(sourceId)

@@ -20,7 +20,17 @@ export const ja: typeof zhCN = {
     resource: '素材のスケッチ',
     importScript: '脚本から読み込む',
     importPrompt: '脚本の絵コンテから、このフィルムに該当するスケッチを取り込んでください。シーンの展開、各フィルムの順序、既存のカットを見て判断してください。まず対応する画像のないカットを補い、残りは脚本順に追加してください。他のフィルムに採用済みのスケッチは重複させないでください。import_production_sketches でこのフィルムに書き込み、所属が不明なカットは先に確認してください。',
+    connectFrames: 'キャンバスから参照画像を接続',
     imported: '脚本の絵コンテから {{count}} 枚を取り込みました。',
+    frames: {
+      preview: '参照フレームのプレビュー',
+      manage: '参照フレームを管理',
+      opening: '開始フレーム',
+      middle: '中間フレーム {{index}}',
+      closing: '終了フレーム',
+      order: '参照フレームの順序。任意のフレームをドラッグするか、左右の矢印キーで移動できます。',
+      moved: '{{position}}に移動しました',
+    },
   },
   common: {
     productName: 'DreamHorse',

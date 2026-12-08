@@ -28,7 +28,7 @@ export type VideoGenJobRequest = {
   shotId?: string
   firstFrameAssetId?: string
   lastFrameAssetId?: string
-  storyboardAssetIds?: (string | null)[]
+  storyboardAssetIds?: (string | string[] | null)[]
   seed?: number
   /** Structured materials submitted with the job (v2). */
   brief?: VideoBrief
@@ -195,7 +195,7 @@ export type CreateVideoJobBody = {
   productionLevel?: 'classic' | 'ultra'
   /** Capability-negotiated advanced inputs. */
   keyframeAssetIds?: string[]
-  storyboardAssetIds?: (string | null)[]
+  storyboardAssetIds?: (string | string[] | null)[]
   autoReferences?: boolean
   referenceImageAssetIds?: string[]
   /** 制片双模式:失效参考可跳过;manual 在 adaptive 规划中锁定参考。 */

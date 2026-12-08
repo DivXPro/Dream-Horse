@@ -2,6 +2,15 @@ import type { zhCN } from './zh-CN.js'
 
 export const es: typeof zhCN = {
   shotSketch: {
+    frames: {
+      preview: 'Vista previa de fotogramas de referencia',
+      manage: 'Gestionar fotogramas de referencia',
+      opening: 'Fotograma inicial',
+      middle: 'Fotograma intermedio {{index}}',
+      closing: 'Fotograma final',
+      order: 'Orden de fotogramas. Arrastra cualquier fotograma o muévelo con las flechas.',
+      moved: 'Movido a {{position}}',
+    },
     title: 'Guion gráfico',
     choose: 'Elegir boceto',
     replace: 'Cambiar boceto',
@@ -15,6 +24,7 @@ export const es: typeof zhCN = {
     resource: 'Boceto de la biblioteca',
     importScript: 'Importar del guion',
     importPrompt: 'Importa los bocetos del guion gráfico que correspondan a este rollo. Decide según la acción de la escena, el orden de sus rollos y sus planos existentes. Completa primero los planos correspondientes que no tengan boceto y añade después los demás en orden de guion. Evita repetir bocetos ya usados en otros rollos. Usa import_production_sketches para escribir en este rollo. Si la asignación es dudosa, pregunta primero.',
+    connectFrames: 'Conecta referencias desde el lienzo',
     imported: 'Bocetos importados del guion gráfico: {{count}}.',
   },
   common: {

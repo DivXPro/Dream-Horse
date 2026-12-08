@@ -17,7 +17,17 @@ export const en: typeof zhCN & Required<Pick<typeof zhCN, 'imageReferences'>> = 
     resource: 'Sketch asset',
     importScript: 'Import from script',
     importPrompt: 'Import screenplay storyboard sketches for this roll. Use the scene’s story beats, the order of its rolls, and existing production shots to decide which sketches belong here. Fill matching shots that have no sketch first, then append other suitable shots in script order. Avoid reusing sketches already selected for other rolls. Use import_production_sketches to write to this roll. If a shot’s assignment is unclear, ask about it first.',
+    connectFrames: 'Connect reference images from the canvas',
     imported: 'Sketches imported from the script: {{count}}.',
+    frames: {
+      preview: 'Reference frame preview',
+      manage: 'Manage reference frames',
+      opening: 'Opening frame',
+      middle: 'Middle frame {{index}}',
+      closing: 'Closing frame',
+      order: 'Reference frame order. Drag any frame or use the arrow keys to move it.',
+      moved: 'Moved to {{position}}',
+    },
   },
   common: {
     productName: 'DreamHorse',

@@ -114,16 +114,38 @@ export async function compositeCharacterLookReference(
   return { assetId, buffer, cached: false }
 }
 
+export type StoryboardAssetIds = (string | null | string[])[]
+
+export function storyboardSourceIds(assetIds: StoryboardAssetIds | undefined): Set<string> {
+  return new Set(assetIds?.flatMap((slot) => slot ?? []))
+}
+
+export function storyboardPanelLabel(shotNumber: number, frameNumber?: number): string {
+  const shot = String(shotNumber).padStart(2, '0')
+  return frameNumber === undefined ? shot : `${shot}.${frameNumber}`
+}
+
 export async function renderStoryboardReference(
   deps: { db: Db; storage: ObjectStorage },
   dramaId: string,
-  assetIds: (string | null)[],
+  assetIds: StoryboardAssetIds,
 ): Promise<{ buffer: Buffer; width: number; height: number }> {
-  const panels = assetIds.flatMap((assetId, index) => assetId ? [{ assetId, number: index + 1 }] : [])
+  const panels = assetIds.flatMap((slot, index) => {
+    if (slot === null) return []
+    const shotNumber = index + 1
+    if (typeof slot === 'string') {
+      return [{ assetId: slot, label: storyboardPanelLabel(shotNumber), errorLabel: String(shotNumber) }]
+    }
+    return slot.map((assetId, frameIndex) => {
+      const label = storyboardPanelLabel(shotNumber, frameIndex + 1)
+      return { assetId, label, errorLabel: label }
+    })
+  })
   const rows = await deps.db.select({ id: assets.id, mimeType: assets.mimeType }).from(assets)
-    .where(and(eq(assets.dramaId, dramaId), inArray(assets.id, panels.map((panel) => panel.assetId))))
+    .where(and(eq(assets.dramaId, dramaId), inArray(assets.id, [...storyboardSourceIds(assetIds)])))
   const imageIds = new Set(rows.filter((row) => row.mimeType.startsWith('image/')).map((row) => row.id))
-  const columns = Math.min(4, Math.ceil(Math.sqrt(panels.length)))
+  const squareGridColumns = Math.ceil(Math.sqrt(panels.length))
+  const columns = assetIds.some(Array.isArray) ? squareGridColumns : Math.min(4, squareGridColumns)
   const width = 1920
   const panelWidth = Math.floor((width - (columns + 1) * GAP) / columns)
   const panelHeight = Math.round(panelWidth * 9 / 16)
@@ -141,7 +163,7 @@ export async function renderStoryboardReference(
     const source = imageIds.has(panel.assetId) ? await deps.storage.get(panel.assetId) : null
     const image = source?.length ? await loadImage(source).catch(() => null) : null
     if (!image || !image.width || !image.height) {
-      throw new VideoGenError('INVALID_REQUEST', `The image for shot ${panel.number} is missing or unreadable`)
+      throw new VideoGenError('INVALID_REQUEST', `The image for shot ${panel.errorLabel} is missing or unreadable`)
     }
     const x = GAP + (index % columns) * (panelWidth + GAP)
     const y = offsetY + GAP + Math.floor(index / columns) * rowHeight
@@ -149,7 +171,7 @@ export async function renderStoryboardReference(
     const imageWidth = image.width * scale
     const imageHeight = image.height * scale
     context.fillStyle = '#dedede'
-    context.fillText(String(panel.number).padStart(2, '0'), x, y + labelHeight / 2)
+    context.fillText(panel.label, x, y + labelHeight / 2)
     context.drawImage(
       image,
       x + (panelWidth - imageWidth) / 2,

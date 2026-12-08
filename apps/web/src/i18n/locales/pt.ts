@@ -2,6 +2,15 @@ import type { zhCN } from './zh-CN.js'
 
 export const pt: typeof zhCN = {
   shotSketch: {
+    frames: {
+      preview: 'Prévia dos quadros de referência',
+      manage: 'Gerenciar quadros de referência',
+      opening: 'Quadro inicial',
+      middle: 'Quadro intermediário {{index}}',
+      closing: 'Quadro final',
+      order: 'Ordem dos quadros. Arraste qualquer quadro ou mova-o com as setas.',
+      moved: 'Movido para {{position}}',
+    },
     title: 'Storyboard',
     choose: 'Escolher esboço',
     replace: 'Trocar esboço',
@@ -15,6 +24,7 @@ export const pt: typeof zhCN = {
     resource: 'Esboço da biblioteca',
     importScript: 'Importar do roteiro',
     importPrompt: 'Importe os esboços do storyboard que correspondem a este rolo. Considere a ação da cena, a ordem dos rolos e os planos existentes. Preencha primeiro os planos correspondentes que ainda não têm esboço e acrescente os demais na ordem do roteiro. Evite repetir esboços já usados em outros rolos. Use import_production_sketches para gravar neste rolo. Se a atribuição de algum plano for incerta, confirme antes.',
+    connectFrames: 'Conectar referências do canvas',
     imported: 'Esboços importados do storyboard: {{count}}.',
   },
   common: {

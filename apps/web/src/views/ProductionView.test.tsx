@@ -2117,7 +2117,8 @@ describe('ProductionView 场次导航与泳道', () => {
     const number = within(card).getByTestId(`flow-shot-number-${shot.id}`)
     expect(number).toHaveTextContent('01')
     expect(within(card).queryByText('5s')).not.toBeInTheDocument()
-    expect(within(card).getByRole('button', { name: '选择草图' })).toBeEnabled()
+    expect(card).toHaveTextContent('从画布连入参考图')
+    expect(within(card).queryByRole('button', { name: '选择草图' })).not.toBeInTheDocument()
 
     vi.mocked(toast.success).mockClear()
     fireEvent.click(within(card).getByRole('button', { name: '删除镜头 1' }))
@@ -2138,7 +2139,7 @@ describe('ProductionView 场次导航与泳道', () => {
     const editor = within(card).getByRole('textbox')
     const image = within(card).getByTestId(`flow-shot-image-${shot.id}`)
     expect(image.compareDocumentPosition(editor)).toBe(Node.DOCUMENT_POSITION_FOLLOWING)
-    expect(within(card).getByRole('button', { name: '替换草图' })).toHaveClass('nodrag')
+    expect(within(card).queryByRole('button', { name: '替换草图' })).not.toBeInTheDocument()
     const canvasDoubleClick = vi.fn()
     card.addEventListener('dblclick', canvasDoubleClick)
     const shotImage = within(image).getByRole('img', { name: '镜头 1 的配图' })
@@ -2147,6 +2148,69 @@ describe('ProductionView 场次导航与泳道', () => {
     const preview = await screen.findByTestId('image-preview-overlay')
     expect(within(preview).getByRole('img')).toHaveAttribute('src', '/api/assets/asset_shot')
     expect(canvasDoubleClick).not.toHaveBeenCalled()
+  })
+
+  test('镜头在遮罩预览内可调整起幅和落幅并同步到左侧轮播', async () => {
+    const { session, entityStore } = makeWorld()
+    const roll = addRoll(session, {
+      sceneId: 'scene_001' as SceneId,
+      imageNodes: [
+        { id: 'pimage_opening', imageAssetId: 'asset_opening' },
+        { id: 'pimage_middle_a', imageAssetId: 'asset_middle_a' },
+        { id: 'pimage_middle_b', imageAssetId: 'asset_middle_b' },
+        { id: 'pimage_closing', imageAssetId: 'asset_closing' },
+      ].map((node) => ({ ...node, prompt: '', createdAt: 1, updatedAt: 1 })),
+    })
+    const shot = upsertProductionShot(session, {
+      rollId: roll.id,
+      referenceFrameNodeIds: ['pimage_opening', 'pimage_middle_a', 'pimage_middle_b', 'pimage_closing'],
+    })
+    renderView(session, entityStore)
+
+    const card = within(await screen.findByTestId(`flow-shot-${shot.id}`))
+    expect(screen.queryByRole('dialog', { name: '参考帧预览' })).not.toBeInTheDocument()
+    expect(card.queryByRole('button', { name: '中间帧 1' })).not.toBeInTheDocument()
+    fireEvent.click(card.getByRole('img', { name: '镜头 1 的配图' }))
+    const preview = within(await screen.findByRole('dialog', { name: '参考帧预览' }))
+    const middle = preview.getByRole('button', { name: '中间帧 2' })
+    fireEvent.click(middle)
+    expect(preview.getByRole('img', { name: '中间帧 2' })).toHaveAttribute('src', '/api/assets/asset_middle_b')
+    fireEvent.keyDown(middle, { key: 'ArrowLeft' })
+    fireEvent.keyDown(preview.getByRole('button', { name: '中间帧 1' }), { key: 'ArrowLeft' })
+    fireEvent.keyDown(preview.getByRole('button', { name: '落幅' }), { key: 'ArrowLeft' })
+    expect(session.getProductionShot(shot.id)?.referenceFrameNodeIds)
+      .toEqual(['pimage_middle_b', 'pimage_opening', 'pimage_closing', 'pimage_middle_a'])
+    expect(preview.getByRole('button', { name: '起幅' }).querySelector('img')).toHaveAttribute('src', '/api/assets/asset_middle_b')
+    expect(preview.getByRole('button', { name: '落幅' }).querySelector('img')).toHaveAttribute('src', '/api/assets/asset_middle_a')
+
+    fireEvent.click(preview.getByRole('button', { name: '关闭' }))
+    expect(card.getByRole('img', { name: '镜头 1 的配图' })).toHaveAttribute('src', '/api/assets/asset_closing')
+    fireEvent.click(card.getByRole('button', { name: '下一张图片' }))
+    expect(card.getByRole('img', { name: '镜头 1 的配图' })).toHaveAttribute('src', '/api/assets/asset_middle_a')
+  })
+
+  test.each([false, true])('两张旧参考图也可交换起幅和落幅（起幅来自连线：%s）', async (linked) => {
+    const { session, entityStore } = makeWorld()
+    const node = { id: 'pimage_opening', imageAssetId: 'asset_opening', prompt: '', createdAt: 1, updatedAt: 1 }
+    const roll = addRoll(session, { sceneId: 'scene_001', imageNodes: linked ? [node] : [] })
+    const shot = upsertProductionShot(session, {
+      rollId: roll.id, imageAssetId: 'asset_opening', referenceFrameAssetIds: ['asset_closing'],
+      ...(linked ? { sketchSource: { kind: 'canvas', nodeId: node.id } } : {}),
+    })
+    renderView(session, entityStore)
+
+    const card = within(await screen.findByTestId(`flow-shot-${shot.id}`))
+    fireEvent.click(card.getByRole('img', { name: '镜头 1 的配图' }))
+    const preview = within(await screen.findByRole('dialog', { name: '参考帧预览' }))
+    fireEvent.keyDown(preview.getByRole('button', { name: '落幅' }), { key: 'ArrowLeft' })
+    expect(preview.getByRole('button', { name: '起幅' }).querySelector('img')).toHaveAttribute('src', '/api/assets/asset_closing')
+    expect(preview.getByRole('button', { name: '落幅' }).querySelector('img')).toHaveAttribute('src', '/api/assets/asset_opening')
+    if (linked) {
+      const saved = session.getProductionShot(shot.id)!
+      const added = session.getProductionRoll(roll.id)?.imageNodes?.find(({ imageAssetId }) => imageAssetId === 'asset_closing')
+      expect(added).toBeDefined()
+      expect(saved.referenceFrameNodeIds).toEqual([added?.id, node.id])
+    }
   })
 
   test('两卷胶片的智能补全开关相互隔离,缺省为智能补全', async () => {
@@ -2165,82 +2229,7 @@ describe('ProductionView 场次导航与泳道', () => {
     expect(session.getProductionRoll(rollA.id)).toMatchObject({ referenceMode: 'manual' })
   })
 
-  test('系统选择器给单个分镜选择剧本草图', async () => {
-    const { session, entityStore } = makeWorld()
-    const scriptShot = session.getShotsByScene('scene_001' as SceneId)[0]!
-    session.upsertShot({ ...scriptShot, assetId: 'asset_script_sketch' })
-    const nodeId = 'pimage_picker' as ProductionImageNode['id']
-    const roll = addRoll(session, {
-      sceneId: 'scene_001' as SceneId,
-      imageNodes: [{ id: nodeId, name: '雨夜草图', prompt: '', imageAssetId: 'asset_canvas_sketch', createdAt: 1, updatedAt: 1 }],
-    })
-    const shot = upsertProductionShot(session, { rollId: roll.id })
-    renderView(session, entityStore)
-
-    const row = await screen.findByTestId(`flow-shot-${shot.id}`)
-    expect(row).toHaveTextContent('无草图 · 按描述拍摄')
-    fireEvent.click(within(row).getByRole('button', { name: '选择草图' }))
-    fireEvent.click(await screen.findByRole('menuitem', { name: '选择资源' }))
-    const dialog = await screen.findByRole('dialog', { name: '选择草图' })
-    fireEvent.click(within(dialog).getByRole('button', { name: '剧本分镜板' }))
-    fireEvent.click(within(dialog).getByRole('button', { name: '镜头 1' }))
-    fireEvent.click(within(dialog).getByRole('button', { name: '使用草图' }))
-
-    await waitFor(() => expect(row).toHaveTextContent('来自剧本分镜'))
-    expect(session.getProductionShot(shot.id)?.imageAssetId).toBe('asset_script_sketch')
-    expect(screen.queryByTestId(`flow-timeline-${roll.id}`)).not.toBeInTheDocument()
-
-    fireEvent.click(within(row).getByRole('button', { name: '替换草图' }))
-    fireEvent.click(await screen.findByRole('menuitem', { name: '选择资源' }))
-    const replacement = await screen.findByRole('dialog', { name: '选择草图' })
-    fireEvent.click(within(replacement).getByRole('button', { name: '剧本分镜板' }))
-    fireEvent.click(within(replacement).getByRole('button', { name: '镜头 1' }))
-    fireEvent.click(within(replacement).getByRole('button', { name: '制片画布' }))
-    fireEvent.click(within(replacement).getByRole('button', { name: '雨夜草图' }))
-    expect(within(replacement).getByText('已选 1 / 1 张')).toBeInTheDocument()
-    fireEvent.click(within(replacement).getByRole('button', { name: '使用草图' }))
-    await waitFor(() => expect(row).toHaveTextContent('来自制片画布 · 雨夜草图'))
-    expect(session.getProductionShot(shot.id)).toMatchObject({
-      imageAssetId: 'asset_canvas_sketch',
-      sketchSource: { kind: 'canvas', nodeId },
-    })
-    expect(screen.getByTestId(`rf-edge-image:${nodeId}->roll:image:shot:${shot.id}`)).toBeInTheDocument()
-
-    fireEvent.click(within(row).getByRole('button', { name: '清除草图' }))
-    expect(row).toHaveTextContent('无草图 · 按描述拍摄')
-    expect(screen.queryByTestId(`rf-edge-image:${nodeId}->roll:image:shot:${shot.id}`)).not.toBeInTheDocument()
-  })
-
-  test('分镜草图可从菜单直接上传和替换', async () => {
-    const { session, entityStore } = makeWorld()
-    const roll = addRoll(session, { sceneId: 'scene_001' as SceneId })
-    const shot = upsertProductionShot(session, { rollId: roll.id })
-    const upload = vi.fn()
-      .mockResolvedValueOnce({ assetId: 'asset_first_sketch' })
-      .mockResolvedValueOnce({ assetId: 'asset_second_sketch' })
-    renderView(session, entityStore, { ...fakeApi(() => []), upload })
-
-    const row = within(await screen.findByTestId(`flow-shot-${shot.id}`))
-    const uploadSketch = async (label: string, file: File, assetId: string) => {
-      fireEvent.click(row.getByRole('button', { name: label }))
-      const input = row.getByLabelText('选择本地图片', { selector: 'input' })
-      const openFileDialog = vi.fn()
-      input.addEventListener('click', openFileDialog)
-      fireEvent.click(await screen.findByRole('menuitem', { name: '直接上传附件' }))
-      expect(openFileDialog).toHaveBeenCalledOnce()
-      expect(screen.queryByRole('dialog', { name: '选择草图' })).not.toBeInTheDocument()
-      fireEvent.change(input, { target: { files: [file] } })
-      await waitFor(() => expect(session.getProductionShot(shot.id)).toMatchObject({
-        imageAssetId: assetId, sketchSource: { kind: 'resource' },
-      }))
-      expect(upload).toHaveBeenLastCalledWith(file, 'production_image')
-    }
-
-    await uploadSketch('选择草图', new File(['image'], 'first.png', { type: 'image/png' }), 'asset_first_sketch')
-    await uploadSketch('替换草图', new File(['image'], 'second.webp', { type: 'image/webp' }), 'asset_second_sketch')
-  })
-
-  test('图片节点可分别连到两张分镜卡，断线保留各自当前草图', async () => {
+  test('一个镜头可连多张图，断线和删除节点只移除对应参考帧', async () => {
     const { session, entityStore } = makeWorld()
     const source = 'image:pimage_shot_reference'
     const roll = addRoll(session, {
@@ -2254,6 +2243,7 @@ describe('ProductionView 场次导航与泳道', () => {
           createdAt: 1,
           updatedAt: 1,
         },
+        { id: 'pimage_shot_end', name: '落幅', prompt: '', imageAssetId: 'asset_ending', createdAt: 1, updatedAt: 1 },
       ],
     })
     const first = upsertProductionShot(session)
@@ -2280,6 +2270,7 @@ describe('ProductionView 场次导航与泳道', () => {
 
     const firstConnection = { source, target: 'roll', targetHandle: firstTarget }
     const secondConnection = { ...firstConnection, targetHandle: secondTarget }
+    const endingConnection = { ...firstConnection, source: 'image:pimage_shot_end' }
     const invalidConnection = { ...firstConnection, source: 'character:character_001' }
     const { onConnect, isValidConnection } = xyflowMocks.connectionHandlers.mock.lastCall![0]
     expect(isValidConnection(firstConnection)).toBe(true)
@@ -2289,10 +2280,11 @@ describe('ProductionView 场次导航与泳道', () => {
       onConnect(invalidConnection)
       onConnect(firstConnection)
       onConnect(firstConnection)
+      onConnect(endingConnection)
       onConnect(secondConnection)
     })
-    expect(session.getProductionShot(first.id)?.imageAssetId).toBe('asset_lighting')
-    expect(session.getProductionShot(second.id)?.imageAssetId).toBe('asset_lighting')
+    expect(session.getProductionShot(first.id)?.referenceFrameNodeIds).toEqual(['pimage_shot_reference', 'pimage_shot_end'])
+    expect(session.getProductionShot(second.id)?.referenceFrameNodeIds).toEqual(['pimage_shot_reference'])
     expect(within(firstVisual).getByTestId('handle-connection-dot-left')).toBeInTheDocument()
     const secondEdge = screen.getByTestId(`rf-edge-${source}->roll:${secondTarget}`)
     expect(secondEdge).toHaveAttribute('data-target-handle', secondTarget)
@@ -2302,17 +2294,22 @@ describe('ProductionView 场次导航与泳道', () => {
       const current = session.getProductionRoll(roll.id)!
       session.upsertProductionRoll({
         ...current,
-        imageNodes: current.imageNodes?.map((node) => ({ ...node, imageAssetId: 'asset_next_lighting' })),
+        imageNodes: current.imageNodes?.map((node) => node.id === 'pimage_shot_reference'
+          ? { ...node, imageAssetId: 'asset_next_lighting' }
+          : node),
       })
     })
+    expect(within(secondCard).getByRole('img', { name: /的配图/ })).toHaveAttribute('src', '/api/assets/asset_next_lighting')
     fireEvent.click(screen.getByTestId(`rf-delete-${source}->roll:${firstTarget}`))
-    expect(session.getProductionShot(first.id)?.imageAssetId).toBe('asset_next_lighting')
-    expect(within(firstVisual).queryByTestId('handle-connection-dot-left')).not.toBeInTheDocument()
+    expect(session.getProductionShot(first.id)?.referenceFrameNodeIds).toEqual(['pimage_shot_end'])
+    expect(within(firstCard).getByRole('img', { name: /的配图/ })).toHaveAttribute('src', '/api/assets/asset_ending')
+    expect(within(firstVisual).getByTestId('handle-connection-dot-left')).toBeInTheDocument()
     expect(screen.queryByTestId(`rf-edge-${source}->roll:${firstTarget}`)).not.toBeInTheDocument()
     expect(screen.getByTestId(`rf-edge-${source}->roll:${secondTarget}`)).toBeInTheDocument()
 
     fireEvent.click(screen.getByTestId(`rf-delete-node-${source}`))
-    expect(session.getProductionShot(second.id)?.imageAssetId).toBe('asset_next_lighting')
+    expect(session.getProductionShot(second.id)?.referenceFrameNodeIds).toEqual([])
+    expect(secondCard).toHaveTextContent('从画布连入参考图')
     expect(screen.queryByTestId(`rf-edge-${source}->roll:${secondTarget}`)).not.toBeInTheDocument()
   })
 
@@ -2858,6 +2855,32 @@ describe('ProductionView 开拍链路(按卷)', () => {
       referenceImageAssetIds: ['asset_avatar_1'],
       storyboardAssetIds: ['asset_sb_delayed'],
     })
+  })
+
+  test('拍摄按镜头保留参考帧顺序，时间轴仍只有一条镜头描述', async () => {
+    const { session, entityStore, roll } = shootableWorld()
+    session.upsertProductionRoll({
+      ...roll,
+      imageNodes: [
+        { id: 'pimage_opening', imageAssetId: 'asset_opening' },
+        { id: 'pimage_middle_a', imageAssetId: 'asset_middle_a' },
+        { id: 'pimage_middle_b', imageAssetId: 'asset_middle_b' },
+        { id: 'pimage_closing', imageAssetId: 'asset_closing' },
+      ].map((node) => ({ ...node, prompt: '', createdAt: 1, updatedAt: 1 })),
+    })
+    upsertProductionShot(session, {
+      rollId: roll.id, durationMs: 5000, text: '摄影机沿码头缓慢前推，全程无切镜。',
+      referenceFrameNodeIds: ['pimage_opening', 'pimage_middle_b', 'pimage_middle_a', 'pimage_closing'],
+    })
+    const api = fakeApi(() => [], videoProvidersWithReferences())
+    renderView(session, entityStore, { fetchFn: api.fetchFn })
+
+    await screen.findByTestId(`flow-shoot-ready-${roll.id}`)
+    fireEvent.click(screen.getByTestId(`flow-shoot-${roll.id}`))
+    await waitFor(() => expect(api.calls.find((call) => call.body?.rollId === roll.id)?.body).toMatchObject({
+      storyboardAssetIds: [['asset_opening', 'asset_middle_b', 'asset_middle_a', 'asset_closing']],
+      timeline: [{ text: '摄影机沿码头缓慢前推，全程无切镜。' }],
+    }))
   })
 
   test('拍摄智能模式锚定画布全部卡片(布景 + 角色)并走 agent-jobs', async () => {
@@ -4489,8 +4512,7 @@ describe('ProductionView 图片节点', () => {
       expect(isValidConnection(connection)).toBe(true)
       act(() => onConnect(connection))
       expect(session.getProductionShot(shot.id)).toMatchObject({
-        imageAssetId: 'asset_composite',
-        sketchSource: { kind: 'canvas', nodeId: composite!.id },
+        referenceFrameNodeIds: [composite!.id],
       })
     } finally {
       vi.stubGlobal('Image', originalImage)
@@ -6661,7 +6683,7 @@ describe('ProductionView 图片节点自动参考', () => {
       expect(label).toHaveTextContent(/^Shots1\/1$/)
       expect(label).not.toHaveTextContent('production.nodes')
       const shotLabel = screen.getByTestId(`shot-input-label-image-${shot.id}`)
-      expect(shotLabel).toHaveTextContent(/^Image0\/1$/)
+      expect(shotLabel).toHaveTextContent(/^Image0\/9$/)
       expect(shotLabel).not.toHaveTextContent('Reference')
     } finally {
       await act(async () => {

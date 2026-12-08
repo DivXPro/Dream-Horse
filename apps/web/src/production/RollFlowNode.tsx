@@ -1,46 +1,38 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useState } from 'react'
+import { arrayMove } from '@dnd-kit/sortable'
 import { useNodeId, useUpdateNodeInternals } from '@xyflow/react'
-import { CaretDown, Image as ImageIcon, Images, LinkSimple, Plus, Trash, X } from '@phosphor-icons/react'
-import { createId, MAX_PRODUCTION_SHOTS_PER_ROLL, type InlineMention, type ProductionShot } from '@dreamloom/script-core'
-import { toast } from 'sonner'
+import { Image as ImageIcon, Images, LinkSimple, Plus, Trash } from '@phosphor-icons/react'
+import {
+  createId, createProductionShotOpeningImage, MAX_PRODUCTION_SHOT_REFERENCE_FRAMES, MAX_PRODUCTION_SHOTS_PER_ROLL,
+  type InlineMention, type ProductionImageNode, type ProductionShot,
+} from '@dreamloom/script-core'
 import { Button, destructiveActionClassName } from '@/components/ui/button'
 import { useTranslation } from '@/i18n'
 import { syncCanvasWheelScroll } from '@/lib/wheel-scroll.js'
 import { requestAgentPrompt, type AgentNodeReference } from '../agent/prompt-request.js'
-import { ImageArea } from '../components/ImageArea.js'
-import { ImageAssetPicker } from '../components/ImageEditReferences.js'
-import { ImageSourceMenu } from '../components/ImageSourceMenu.js'
 import { ShotDescriptionEditor } from '../components/ShotDescriptionEditor.js'
-import type { ImageReferenceTarget, ReferenceImage } from '../imagegen/reference-catalog.js'
-import { useAppRuntime } from '../runtime.js'
 import { NodeShell } from './FlowNodeFrame.js'
 import { FlowSourceHandle, NodeInputPort, nodeInputPortRail } from './NodePorts.js'
 import { useProductionFlow } from './flow-context.js'
 import { rollDisplayName, shotReferenceHandleId } from './flow-model.js'
 import { imageNodeDisplayName } from './node-references.js'
+import { ShotReferenceGallery } from './ShotReferenceGallery.js'
 import { resolveShotSketch } from './shot-sketch.js'
 
-function ShotCard({ shot, index, rollLabel }: {
+function ShotCard({ shot, index }: {
   shot: ProductionShot
   index: number
-  rollLabel: string
 }) {
-  const runtime = useAppRuntime()
   const { session, entityStore, assetStore, currentRoll, nearNodeId, connecting } = useProductionFlow()
   const { t } = useTranslation()
-  const [pickerOpen, setPickerOpen] = useState(false)
-  const [uploading, setUploading] = useState(false)
-  const uploadPending = useRef(false)
+  const [frameSelection, setFrameSelection] = useState<string>()
   const { roll } = currentRoll
   const imageNodes = roll.imageNodes ?? []
   const sketch = resolveShotSketch(shot, imageNodes, session)
-  const target = useMemo<ImageReferenceTarget>(() => ({
-    kind: 'production-shot',
-    assetId: '',
-    rollId: roll.id,
-    sceneId: shot.sceneId,
-    sourceShotId: shot.sourceShotId,
-  }), [roll.id, shot.sceneId, shot.sourceShotId])
+  const frames = sketch.frames
+  const selectedFrame = frameSelection && frames.some(({ id }) => id === frameSelection)
+    ? frameSelection
+    : frames[0]?.id
   const shotNumber = String(index).padStart(2, '0')
 
   const commitText = (text: string, mentions: InlineMention[]) => {
@@ -50,56 +42,45 @@ function ShotCard({ shot, index, rollLabel }: {
     }
   }
 
-  const applySketch = (assetId: string, image?: ReferenceImage) => {
+  const reorderFrames = (frameId: string, targetId: string) => {
     const current = session.getProductionShot(shot.id)
-    if (!current || current.rollId !== shot.rollId) return
-    const selectedNode = image?.productionNode
-    const node = selectedNode?.rollId === roll.id
-      ? session.getProductionRoll(roll.id)?.imageNodes?.find((item) =>
-        item.id === selectedNode.nodeId && item.imageAssetId === assetId)
-      : undefined
-    const kind = image?.source === 'storyboard' || image?.source === 'production' ? image.source : 'resource'
-    session.upsertProductionShot({
-      ...current,
-      imageAssetId: assetId,
-      sketchSource: node ? { kind: 'canvas', nodeId: node.id } : { kind },
-    })
-  }
-
-  const sketchMenuActions = {
-    disabled: uploading,
-    onSelectResources: () => setPickerOpen(true),
-    onSelectFiles: async ([file]: File[]) => {
-      if (!file || uploadPending.current) return
-      uploadPending.current = true
-      setUploading(true)
-      try {
-        applySketch((await assetStore.upload(file, 'production_image')).assetId)
-      } catch {
-        toast.error(t('common.error'))
-      } finally {
-        uploadPending.current = false
-        setUploading(false)
-      }
-    },
-  }
-
-  const confirmSketch = ([image]: ReferenceImage[]) => {
-    if (!image) return
-    try {
-      applySketch(image.assetId, image)
-      setPickerOpen(false)
-    } catch {
-      toast.error(t('common.error'))
+    if (!current || current.rollId !== shot.rollId) return false
+    const latestNodes = session.getProductionRoll(roll.id)?.imageNodes ?? []
+    const { frames: latestFrames, node: legacyOpeningNode } = resolveShotSketch(current, latestNodes, session)
+    const from = latestFrames.findIndex(({ id }) => id === frameId)
+    const to = latestFrames.findIndex(({ id }) => id === targetId)
+    if (from === to || from < 0 || to < 0) return false
+    if (current.referenceFrameNodeIds !== undefined) {
+      const nodeOrder = current.referenceFrameNodeIds
+      const next = arrayMove(nodeOrder, nodeOrder.indexOf(frameId), nodeOrder.indexOf(targetId))
+      session.upsertProductionShot({
+        ...current,
+        referenceFrameNodeIds: next,
+      })
+    } else if (legacyOpeningNode && (from === 0 || to === 0)) {
+      const newNodes: ProductionImageNode[] = []
+      const frameIds = arrayMove(latestFrames, from, to).map(({ id, assetId }) => {
+        if (id === latestFrames[0]?.id) return legacyOpeningNode.id
+        const { nodes: [node] } = createProductionShotOpeningImage(current, assetId)
+        newNodes.push(node)
+        return node.id
+      })
+      session.upsertProductionShotReferenceImages(roll.id, [{
+        shot: { ...current, rollId: roll.id, referenceFrameNodeIds: frameIds },
+        nodes: newNodes,
+      }])
+      setFrameSelection(frameIds[to])
+      return true
+    } else {
+      const [opening, ...remaining] = arrayMove(latestFrames, from, to).map(({ assetId }) => assetId)
+      session.upsertProductionShot({
+        ...current,
+        ...(opening && (from === 0 || to === 0) ? { imageAssetId: opening } : {}),
+        referenceFrameAssetIds: remaining,
+      })
     }
-  }
-
-  const clearSketch = () => {
-    const current = session.getProductionShot(shot.id)
-    if (current) {
-      const { imageAssetId: _assetId, ...rest } = current
-      session.upsertProductionShot({ ...rest, sketchSource: { kind: 'empty' } })
-    }
+    setFrameSelection(frameId)
+    return true
   }
 
   return (
@@ -115,35 +96,27 @@ function ShotCard({ shot, index, rollLabel }: {
           handleId={shotReferenceHandleId(shot.id)}
           label={t('production.nodes.imageInput')}
           Icon={ImageIcon}
-          current={sketch.node ? 1 : 0}
-          total={1}
-          connected={sketch.node !== undefined}
+          current={sketch.nodeIds.length}
+          total={MAX_PRODUCTION_SHOT_REFERENCE_FRAMES}
+          connected={sketch.nodeIds.length > 0}
           revealed={nearNodeId === 'roll' || connecting}
         />
       </div>
       <div data-testid={`flow-shot-image-${shot.id}`}>
-        {sketch.assetId ? (
-          <ImageArea
-            imageUrl={assetStore.url(sketch.assetId)}
+        {selectedFrame ? (
+          <ShotReferenceGallery
+            frames={frames}
+            selected={selectedFrame}
+            assetUrl={(assetId) => assetStore.url(assetId)}
             alt={t('production.nodes.shotImageAlt', { index })}
-            className="aspect-video w-full overflow-hidden rounded-md border border-border/70 bg-muted/40 [&>img]:object-contain"
+            onSelect={setFrameSelection}
+            onReorder={reorderFrames}
           />
         ) : (
-          <ImageSourceMenu
-            {...sketchMenuActions}
-            trigger={(
-              <button
-                type="button"
-                className="nodrag flex aspect-video w-full flex-col items-center justify-center gap-2 rounded-md border border-dashed border-border bg-muted/15 text-xs text-muted-foreground outline-none hover:border-primary/70 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50"
-              >
-                <ImageIcon className="size-6" aria-hidden />
-                <span className="flex items-center gap-1.5">
-                  {t('shotSketch.choose')}
-                  <CaretDown className="size-3" aria-hidden />
-                </span>
-              </button>
-            )}
-          />
+          <div className="flex aspect-video w-full flex-col items-center justify-center gap-2 rounded-md border border-dashed border-border bg-muted/15 px-3 text-center text-xs text-muted-foreground">
+            <ImageIcon className="size-6" aria-hidden />
+            {t('shotSketch.connectFrames')}
+          </div>
         )}
       </div>
       <div className="flex min-w-0 flex-col gap-2 self-stretch">
@@ -164,26 +137,6 @@ function ShotCard({ shot, index, rollLabel }: {
             </span>
           </span>
           <div className="ml-auto flex shrink-0 items-center gap-1">
-            {(sketch.assetId || sketch.node) && (
-              <>
-                {sketch.assetId && (
-                  <ImageSourceMenu
-                    {...sketchMenuActions}
-                    trigger={(
-                      <Button variant="outline" size="xs" className="nodrag">
-                        {t('shotSketch.replace')}
-                        <CaretDown aria-hidden />
-                      </Button>
-                    )}
-                  />
-                )}
-                <Button variant="ghost" size="icon-xs" className="nodrag text-muted-foreground"
-                  disabled={uploading}
-                  title={t('shotSketch.clear')} aria-label={t('shotSketch.clear')} onClick={clearSketch}>
-                  <X />
-                </Button>
-              </>
-            )}
             <Button
               variant="ghost"
               size="icon-xs"
@@ -204,18 +157,6 @@ function ShotCard({ shot, index, rollLabel }: {
           <ShotDescriptionEditor description={shot.text} mentions={shot.mentions ?? []} dictionary={entityStore} onCommit={commitText} />
         </div>
       </div>
-      {pickerOpen && (
-        <ImageAssetPicker
-          runtime={runtime}
-          target={target}
-          contextLabel={`${rollLabel} · ${t('production.nodes.shotNumber', { index: shotNumber })}`}
-          references={[]}
-          limit={1}
-          mode="sketch"
-          onConfirm={confirmSketch}
-          onClose={() => setPickerOpen(false)}
-        />
-      )}
     </div>
   )
 }
@@ -307,7 +248,7 @@ export function RollFlowNode({ selected }: { selected?: boolean | undefined }) {
             </Button>
           )}
           {shots.map((shot, shotIndex) => (
-            <ShotCard key={shot.id} shot={shot} index={shotIndex + 1} rollLabel={rollLabel} />
+            <ShotCard key={shot.id} shot={shot} index={shotIndex + 1} />
           ))}
           {shots.length > 0 && (
             <Button type="button" variant="ghost" className="nodrag h-9 w-full rounded-lg border border-dashed border-border text-xs text-muted-foreground hover:text-foreground"

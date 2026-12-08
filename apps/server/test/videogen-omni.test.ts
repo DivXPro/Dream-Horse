@@ -4,10 +4,11 @@ import { join } from 'node:path'
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest'
 import type { FastifyInstance } from 'fastify'
 import { eq } from 'drizzle-orm'
-import { createCanvas } from '@napi-rs/canvas'
+import { createCanvas, loadImage } from '@napi-rs/canvas'
+import { MockLanguageModelV4 } from 'ai/test'
 import { buildServer } from '../src/server.js'
 import { createLocalObjectStorage } from '../src/storage/local.js'
-import { assets, characters, videoProviderResources } from '../src/db/schema.js'
+import { assets, characters, props, videoProviderResources } from '../src/db/schema.js'
 import type { VideoGenCapabilities, VideoGenProvider, VideoGenRequest } from '../src/videogen/types.js'
 import { createSeedanceVideoProvider } from '../src/videogen/providers/seedance.js'
 import { registerTestDramas } from './fixtures/register-dramas.js'
@@ -125,6 +126,7 @@ const jobBody = {
 describe('video-gen advanced inputs (keyframes / omni refs)', () => {
   let app: FastifyInstance
   let dir: string
+  let agentPropIds: string[]
   const recorder = recordingProvider()
   const seedanceRequests: { content: { type: string; text?: string; image_url?: { url: string }; role?: string }[] }[] = []
   const seedance = createSeedanceVideoProvider({
@@ -165,6 +167,38 @@ describe('video-gen advanced inputs (keyframes / omni refs)', () => {
         publicBaseUrl: 'https://my.host',
         frameExtractor: async () => null,
       },
+      agentLlm: {
+        providers: new Map([['mock', {
+          id: 'mock',
+          capabilities: { models: ['mock'], toolCalling: true },
+          model: () => {
+            const usage = {
+              inputTokens: { total: 0, noCache: undefined, cacheRead: undefined, cacheWrite: undefined },
+              outputTokens: { total: 0, text: undefined, reasoning: undefined },
+            }
+            return new MockLanguageModelV4({
+              doGenerate: [
+                {
+                  content: [{
+                    type: 'tool-call', toolName: 'submit_video_job', toolCallId: 'submit',
+                    input: JSON.stringify({ propIds: agentPropIds, note: 'Mock Agent selected references' }),
+                  }],
+                  finishReason: { unified: 'tool-calls', raw: undefined },
+                  usage,
+                  warnings: [],
+                },
+                {
+                  content: [{ type: 'text', text: 'OK' }],
+                  finishReason: { unified: 'stop', raw: undefined },
+                  usage,
+                  warnings: [],
+                },
+              ],
+            })
+          },
+        }]]),
+        defaultProvider: 'mock',
+      },
     })
     await registerTestDramas(app, DRAMA_IDS)
   })
@@ -173,6 +207,7 @@ describe('video-gen advanced inputs (keyframes / omni refs)', () => {
     recorder.requests.length = 0
     compactRequests.length = 0
     byteVideoRequests.length = 0
+    agentPropIds = []
   })
 
   test('roll storyboard panels occupy one reference slot on the Agent path', async () => {
@@ -235,12 +270,50 @@ describe('video-gen advanced inputs (keyframes / omni refs)', () => {
     expect(recorder.requests).toHaveLength(0)
   })
 
+  test('Agent excludes ordered storyboard frames before budgeting explicit and collected appearance references', async () => {
+    const dramaId = 'w-omni'
+    const panel = createCanvas(640, 360).toBuffer('image/png')
+    const opening = await uploadAsset(app, dramaId, 'production_shot', panel, 'image/png', 'opening.png')
+    const closing = await uploadAsset(app, dramaId, 'production_shot', panel, 'image/png', 'closing.png')
+    const appearance = await uploadAsset(app, dramaId, 'prop_image', panel, 'image/png', 'lamp.png')
+    const now = Date.now()
+    agentPropIds = ['prop_duplicate_panel', 'prop_lamp']
+    await app.db.insert(props).values([
+      { id: 'prop_duplicate_panel', dramaId, name: '钟', imageAssetId: closing, createdAt: now, updatedAt: now },
+      { id: 'prop_lamp', dramaId, name: '灯', imageAssetId: appearance, createdAt: now, updatedAt: now },
+    ])
+    const payload = {
+      ...jobBody,
+      provider: compactProvider.id,
+      mode: 'image_to_video',
+      storyboardAssetIds: [[opening, closing]],
+      referenceImageAssetIds: [opening],
+      timeline: [{ text: '钟声响起，灯亮了' }],
+    }
+    const response = await app.inject({
+      method: 'POST', url: `/api/dramas/${dramaId}/video-gen/agent-jobs`, payload,
+    })
+    expect(response.statusCode, response.body).toBe(200)
+    const { request } = response.json().job
+    expect(request.brief.note).toBe('Mock Agent selected references')
+    expect(request.referenceImageAssetIds).toEqual([request.storyboardReferenceAssetId, appearance])
+    expect(compactRequests[0]?.referenceImageLabels).toEqual(['分镜参考图', '道具「灯」设定图'])
+  })
+
   test('Seedance 单独标注分镜拼图的用途，并保留所选画风和风格图用途', async () => {
     const dramaId = 'w-omni'
     const canvas = createCanvas(640, 360)
-    const panel = await uploadAsset(app, dramaId, 'production_shot', canvas.toBuffer('image/png'), 'image/png', 'panel.png')
+    const context = canvas.getContext('2d')
+    context.fillStyle = '#0000ff'
+    context.fillRect(0, 0, canvas.width, canvas.height)
+    const closing = await uploadAsset(app, dramaId, 'production_shot', canvas.toBuffer('image/png'), 'image/png', 'closing.png')
+    context.fillStyle = '#ff0000'
+    context.fillRect(0, 0, canvas.width, canvas.height)
+    const opening = await uploadAsset(app, dramaId, 'production_shot', canvas.toBuffer('image/png'), 'image/png', 'opening.png')
+    const third = await uploadAsset(app, dramaId, 'production_shot', canvas.toBuffer('image/png'), 'image/png', 'third.png')
     const style = await uploadAsset(app, dramaId, 'production_style_reference', canvas.toBuffer('image/webp'), 'image/webp', 'style.webp')
     const description = '风格参考图，仅参考色彩、光线和质感，构图遵循分镜'
+    const storyboardAssetIds = [[opening, closing], null, third]
     const response = await app.inject({
       method: 'POST',
       url: `/api/dramas/${dramaId}/video-gen/jobs`,
@@ -249,20 +322,30 @@ describe('video-gen advanced inputs (keyframes / omni refs)', () => {
         provider: seedance.id,
         mode: 'image_to_video',
         normalizedPrompt: '海边灯塔亮起。',
-        storyboardAssetIds: [panel],
-        referenceImageAssetIds: [style],
-        timeline: [{ text: '海边灯塔亮起', durationSec: 5 }],
+        storyboardAssetIds,
+        referenceImageAssetIds: [closing, style, opening],
+        timeline: [
+          { text: '海边灯塔亮起', durationSec: 2 },
+          { text: '海浪拍岸', durationSec: 1 },
+          { text: '船只驶过', durationSec: 2 },
+        ],
         brief: {
           artStyle: '复古胶片', shotDescription: '海边灯塔亮起', camera: {}, characters: [], set: null,
-          references: [description],
+          references: ['分镜收尾', description, '分镜开头'],
         },
       },
     })
     expect(response.statusCode, response.body).toBe(200)
-    const [storyboard, styleReference] = response.json().job.request.referenceImageAssetIds
+    const { request } = response.json().job
+    expect(request.storyboardAssetIds).toEqual(storyboardAssetIds)
+    expect(request.firstFrameAssetId).toBeUndefined()
+    const [storyboard, styleReference] = request.referenceImageAssetIds
     expect(styleReference).toBe(style)
     const content = seedanceRequests.at(-1)?.content
     expect(content?.[0]?.text).toContain('各画格仅用于参考构图和动作')
+    expect(content?.[0]?.text).toContain('01.1、01.2')
+    expect(content?.[0]?.text).toContain('同一镜头')
+    expect(content?.[0]?.text).toContain('画格对应镜头 01、03，镜头 02 按文字描述拍摄')
     expect(content?.[0]?.text).toContain('全片统一采用所选画风「复古胶片」')
     expect(content?.[0]?.text).toContain('分镜参考图：@图片1 仅参考对应分镜的构图和动作')
     expect(content?.[0]?.text).not.toContain('其他参考素材：@图片1')
@@ -271,6 +354,76 @@ describe('video-gen advanced inputs (keyframes / omni refs)', () => {
       { type: 'image_url', role: 'reference_image', image_url: { url: `https://my.host/api/dramas/${dramaId}/assets/${storyboard}` } },
       { type: 'image_url', role: 'reference_image', image_url: { url: `https://my.host/api/dramas/${dramaId}/assets/${style}` } },
     ])
+    const image = await app.inject({ method: 'GET', url: `/api/dramas/${dramaId}/assets/${storyboard}` })
+    const collage = await loadImage(image.rawPayload)
+    const preview = createCanvas(collage.width, collage.height).getContext('2d')
+    preview.drawImage(collage, 0, 0)
+    const openingPixel = preview.getImageData(collage.width / 4, collage.height / 4, 1, 1).data
+    const closingPixel = preview.getImageData(collage.width * 3 / 4, collage.height / 4, 1, 1).data
+    expect(openingPixel[0]).toBeGreaterThan(240)
+    expect(openingPixel[2]).toBeLessThan(15)
+    expect(closingPixel[0]).toBeLessThan(15)
+    expect(closingPixel[2]).toBeGreaterThan(240)
+  })
+
+  test.each([
+    [],
+    ['only-one'],
+    Array.from({ length: 10 }, (_, index) => `asset_${index}`),
+    ['valid', null],
+    ['valid', ['deeper']],
+    ['valid', ''],
+    ['valid', 'x'.repeat(101)],
+  ].map((frames) => [frames]))('preflight rejects malformed ordered frame groups %j', async (frames) => {
+    const response = await app.inject({
+      method: 'POST', url: '/api/dramas/w-omni/video-gen/preflight',
+      payload: {
+        ...jobBody, mode: 'image_to_video', storyboardAssetIds: [frames], timeline: [{ text: 'Opening' }],
+      },
+    })
+    expect(response.statusCode).toBe(400)
+    expect(response.json().error.message).toContain('2..9')
+    expect(recorder.requests).toHaveLength(0)
+  })
+
+  test('preflight identifies the suffix of a frame outside the production', async () => {
+    const panel = createCanvas(640, 360).toBuffer('image/png')
+    const opening = await uploadAsset(app, 'w-omni', 'production_shot', panel, 'image/png', 'opening.png')
+    const closing = await uploadAsset(app, 'w-other', 'production_shot', panel, 'image/png', 'other.png')
+    const response = await app.inject({
+      method: 'POST', url: '/api/dramas/w-omni/video-gen/preflight',
+      payload: {
+        ...jobBody, mode: 'image_to_video', storyboardAssetIds: [[opening, closing]], timeline: [{ text: 'Opening' }],
+      },
+    })
+    expect(response.statusCode).toBe(400)
+    expect(response.json().error.message).toContain('The image for shot 01.2 is missing or unreadable')
+    expect(recorder.requests).toHaveLength(0)
+  })
+
+  test('preflight accepts 24 shots with nine frames each within Seedance collage limits', async () => {
+    const dramaId = 'w-omni'
+    const panel = createCanvas(320, 320).toBuffer('image/png')
+    const assetId = await uploadAsset(app, dramaId, 'production_shot', panel, 'image/png', 'frame.png')
+    const payload = {
+      ...jobBody,
+      provider: seedance.id,
+      mode: 'image_to_video',
+      storyboardAssetIds: Array.from({ length: 24 }, () => Array<string>(9).fill(assetId)),
+      timeline: Array.from({ length: 24 }, (_, index) => ({ text: `Shot ${index + 1}` })),
+    }
+    const preflight = await app.inject({
+      method: 'POST', url: `/api/dramas/${dramaId}/video-gen/preflight`, payload,
+    })
+    expect(preflight.statusCode, preflight.body).toBe(200)
+    const response = await app.inject({
+      method: 'POST', url: `/api/dramas/${dramaId}/video-gen/jobs`, payload,
+    })
+    expect(response.statusCode, response.body).toBe(200)
+    const { storyboardReferenceAssetId } = response.json().job.request
+    const image = await app.inject({ method: 'GET', url: `/api/dramas/${dramaId}/assets/${storyboardReferenceAssetId}` })
+    const collage = await loadImage(image.rawPayload)
+    expect(Math.max(collage.width, collage.height)).toBeLessThanOrEqual(1920)
   })
 
   test.each([

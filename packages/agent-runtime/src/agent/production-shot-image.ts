@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto'
-import { productionShotImageState } from '@dreamloom/script-core'
+import { productionShotImageState, productionShotReferenceNodeIds } from '@dreamloom/script-core'
 import type { DramaSession, ProductionShot } from '@dreamloom/script-core'
 import type { UIMessage } from 'ai'
 import { pick } from '../i18n/localized.js'
@@ -11,6 +11,10 @@ type PendingReplacement = {
   currentAssetId: string | null
   canvasNodeId?: string
   imageRevision: string
+}
+
+export function wiredOpeningAssetId(session: DramaSession, shot: ProductionShot): string | undefined {
+  return shot.referenceFrameNodeIds === undefined ? undefined : productionShotImageState(session, shot).assetId
 }
 
 export function planProductionShotImage(
@@ -25,12 +29,13 @@ export function planProductionShotImage(
     .update(JSON.stringify([session.dramaId, shot.id, state.revision, intent]))
     .digest('hex')
   const confirmed = confirmedImageRevision === imageRevision && (offeredRevisions?.has(imageRevision) ?? true)
+  const [canvasNodeId] = productionShotReferenceNodeIds(shot)
   const confirmation = (state.configured || confirmedImageRevision !== undefined) && !confirmed
     ? {
         shotId: shot.id,
         shotNumber: shot.order + 1,
         currentAssetId: state.assetId ?? null,
-        ...(shot.sketchSource?.kind === 'canvas' ? { canvasNodeId: shot.sketchSource.nodeId } : {}),
+        ...(canvasNodeId !== undefined ? { canvasNodeId } : {}),
         imageRevision,
       }
     : undefined

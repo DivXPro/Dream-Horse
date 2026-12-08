@@ -14,7 +14,8 @@ import { mergeAgentReferences } from '../imagegen/agent-references.js'
 import type { CollectedReference } from '../imagegen/agent-references.js'
 import { VideoGenError } from './errors.js'
 import type { VideoGenEnvConfig } from './index.js'
-import { VideoGenService } from './service.js'
+import { storyboardSourceIds } from './referenceComposites.js'
+import { parseStoryboardAssetIds, VideoGenService } from './service.js'
 import type { JobDto } from './service.js'
 import type { VideoGenCapabilities } from './types.js'
 import { isDramaContentLanguage, preferredCharacterCostume, stripCharacterPresentationLine } from '@dreamloom/script-core'
@@ -174,10 +175,9 @@ function hasFrames(body: Body): boolean {
   )
 }
 
-function storyboardAnchors(body: Body, assetIds: string[], labels: string[]) {
-  const storyboard = new Set(Array.isArray(body['storyboardAssetIds']) ? body['storyboardAssetIds'] : [])
-  const kept = assetIds.flatMap((id, index) => storyboard.has(id) ? [] : [{ id, label: labels[index] ?? '' }])
-  return { anchorAssetIds: kept.map((item) => item.id), anchorLabels: kept.map((item) => item.label), storyboard }
+function appearanceAnchors(assetIds: string[], labels: string[], storyboardSources: ReadonlySet<string>) {
+  const kept = assetIds.flatMap((id, index) => storyboardSources.has(id) ? [] : [{ id, label: labels[index] ?? '' }])
+  return { anchorAssetIds: kept.map((item) => item.id), anchorLabels: kept.map((item) => item.label) }
 }
 
 /** brief 在视频接口有必填结构;规划 note/labels 不能留下非法的半截 brief。 */
@@ -242,11 +242,10 @@ export class AgentVideoPlanner {
     this.planTimeoutMs = deps.planTimeoutMs ?? 60_000
   }
 
-  private referenceCap(body: Body, caps: VideoGenCapabilities): number {
+  private referenceCap(body: Body, caps: VideoGenCapabilities, hasStoryboard: boolean): number {
     const maxReferences = caps.maxReferenceImages ?? 0
     // 与 service 的实际关键帧解析一致:显式 keyframes 优先,否则取 timeline。
     const keyframeCount = Math.min(bodyKeyframes(body).length, caps.maxKeyframes ?? 0)
-    const hasStoryboard = Array.isArray(body['storyboardAssetIds']) && body['storyboardAssetIds'].some(Boolean)
     const cap = Math.min(maxReferences, (caps.maxTotalImages ?? Infinity) - keyframeCount)
     return Math.max(0, hasStoryboard ? Math.min(cap, caps.maxTotalReferences ?? Infinity, 16) - 1 : cap)
   }
@@ -271,24 +270,15 @@ export class AgentVideoPlanner {
 
   /** 规划失败/能力降级的统一出口:保留安全锚点,禁止 service 再自动拼接。 */
   private async directCreate(
-    dramaId: string, body: Body, caps: VideoGenCapabilities, capabilityNote: string | undefined, note: string | undefined,
+    dramaId: string, body: Body, caps: VideoGenCapabilities,
+    references: ReturnType<typeof appearanceAnchors> & { maxReferences: number },
+    capabilityNote: string | undefined, note: string | undefined,
   ): Promise<JobDto> {
     const fallback = body['aspectRatio'] === 'adaptive' && !caps.aspectRatios.includes('adaptive')
       ? this.supportedConcreteAspectRatio(caps)
       : undefined
     const resolvedBody = fallback ? { ...body, aspectRatio: fallback } : body
-    const anchorAssetIds = Array.isArray(resolvedBody['referenceImageAssetIds'])
-      ? (resolvedBody['referenceImageAssetIds'] as string[])
-      : []
-    const priorBrief = (typeof resolvedBody['brief'] === 'object' && resolvedBody['brief'] !== null ? resolvedBody['brief'] : {}) as Body
-    const anchorLabels = Array.isArray(priorBrief['references']) ? (priorBrief['references'] as string[]) : []
-    const anchors = storyboardAnchors(resolvedBody, anchorAssetIds, anchorLabels)
-    const merged = mergeAgentReferences({
-      anchorAssetIds: capabilityNote ? [] : anchors.anchorAssetIds,
-      anchorLabels: anchors.anchorLabels,
-      collected: [],
-      maxReferences: capabilityNote ? 0 : this.referenceCap(resolvedBody, caps),
-    })
+    const merged = mergeAgentReferences({ ...references, collected: [] })
     const combinedNote = [note, capabilityNote].filter(Boolean).join(';') || undefined
     return this.videoService.createJob(dramaId, {
       ...withBrief(resolvedBody, { references: merged.referenceLabels, ...(combinedNote ? { note: combinedNote } : {}) }),
@@ -312,8 +302,17 @@ export class AgentVideoPlanner {
     const { provider, model, caps } = this.videoService.resolveModel(input)
     const selectedModel = model ?? provider.defaultModel
     const b: Body = { ...input, provider: provider.id, ...(selectedModel !== undefined ? { model: selectedModel } : {}) }
+    const storyboardSources = storyboardSourceIds(parseStoryboardAssetIds(b['storyboardAssetIds']))
+    const anchorAssetIds = Array.isArray(b['referenceImageAssetIds']) ? b['referenceImageAssetIds'] as string[] : []
+    const brief = (typeof b['brief'] === 'object' && b['brief'] !== null ? b['brief'] : {}) as Body
+    const briefLabels = Array.isArray(brief['references']) ? brief['references'] as string[] : []
+    const anchors = appearanceAnchors(anchorAssetIds, briefLabels, storyboardSources)
     const capabilityNote = this.capabilityNote(b, provider.id, caps, locale)
-    const submitDirect = (note?: string) => this.directCreate(dramaId, b, caps, capabilityNote, note)
+    const references = {
+      ...anchors,
+      maxReferences: capabilityNote ? 0 : this.referenceCap(b, caps, storyboardSources.size > 0),
+    }
+    const submitDirect = (note?: string) => this.directCreate(dramaId, b, caps, references, capabilityNote, note)
     const adaptiveAspectRatio = b['aspectRatio'] === 'adaptive'
     const referenceMode = b['referenceMode'] === 'manual' ? 'manual' : 'agent'
     const supportedAspectRatios = ASPECT_RATIOS.filter((ratio) => caps.aspectRatios.includes(ratio))
@@ -327,9 +326,7 @@ export class AgentVideoPlanner {
 
     const db = this.deps.db
     // 显性锚点(画布卡片 + 手动资源)的标签,用于让 Agent 只补充未覆盖实体。
-    const anchorLabels = Array.isArray((b['brief'] as Body | undefined)?.['references'])
-      ? ((b['brief'] as Body)['references'] as string[])
-      : []
+    const anchorLabels = storyboardSources.size > 0 ? anchors.anchorLabels.filter(Boolean) : briefLabels
     let submitted: JobDto | null = null
     let submission: Promise<JobDto> | null = null
     const submitTool = tool({
@@ -411,17 +408,9 @@ export class AgentVideoPlanner {
           }
         }
 
-        const anchorAssetIds = Array.isArray(b['referenceImageAssetIds'])
-          ? (b['referenceImageAssetIds'] as string[])
-          : []
-        const priorBrief = (typeof b['brief'] === 'object' && b['brief'] !== null ? b['brief'] : {}) as Body
-        const anchorLabels = Array.isArray(priorBrief['references']) ? (priorBrief['references'] as string[]) : []
-        const anchors = storyboardAnchors(b, anchorAssetIds, anchorLabels)
         const merged = mergeAgentReferences({
-          anchorAssetIds: capabilityNote ? [] : anchors.anchorAssetIds,
-          anchorLabels: anchors.anchorLabels,
-          collected: capabilityNote ? [] : collected.filter(({ assetId }) => !anchors.storyboard.has(assetId)),
-          maxReferences: capabilityNote ? 0 : this.referenceCap(b, caps),
+          ...references,
+          collected: collected.filter(({ assetId }) => !storyboardSources.has(assetId)),
         })
         const selectionNote = [
           input.note,

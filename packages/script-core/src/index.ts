@@ -229,7 +229,14 @@ export {
 export { cameraProductionDestinationSchema } from './camera-agent.js'
 export type { CameraProductionDestination, CameraProductionExport, CameraProductionReceipt, SaveCameraProductionExport } from './camera-agent.js'
 export { appendProductionMedia } from './production-media.js'
-export { productionShotImageState, resolveProductionShotImage } from './production-shot-image.js'
+export {
+  createProductionShotOpeningImage,
+  productionShotImageState,
+  productionShotReferenceFrames,
+  productionShotReferenceNodeIds,
+  resolveProductionShotImage,
+  type ProductionShotReferenceFrame,
+} from './production-shot-image.js'
 export type {
   CameraAgentCapability,
   CameraAgentCommand,

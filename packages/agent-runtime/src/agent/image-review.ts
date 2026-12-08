@@ -1,5 +1,5 @@
 import { setTimeout as delay } from 'node:timers/promises'
-import { parseTodoListSnapshot, restoreDrama, TODO_LIST_TOOL } from '@dreamloom/script-core'
+import { parseTodoListSnapshot, productionShotImageState, restoreDrama, TODO_LIST_TOOL } from '@dreamloom/script-core'
 import type { ProductionShotId, ShotId } from '@dreamloom/script-core'
 import { isStaticToolUIPart } from 'ai'
 import type { UIMessage } from 'ai'
@@ -23,7 +23,7 @@ type ReviewResult = ImageJob & {
   error?: string
 }
 
-const IMAGE_REVIEW_POLL_MS = 2_000
+export const IMAGE_REVIEW_POLL_MS = 2_000
 const IMAGE_REVIEW_TIMEOUT_MS = 10 * 60_000
 
 export function createImageReviewTurn(api: AgentApi, dramaId: string, locale: AgentLocale) {
@@ -57,7 +57,7 @@ export function createImageReviewTurn(api: AgentApi, dramaId: string, locale: Ag
         const session = await restoreDrama(api.scriptStore, dramaId)
         if (targetId.startsWith('pshot_')) {
           const productionShot = session.getProductionShot(targetId as ProductionShotId)
-          return productionShot ? productionShot.imageAssetId : null
+          return productionShot ? productionShotImageState(session, productionShot).assetId : null
         }
         const shot = session.getShot(targetId as ShotId)
         return shot ? shot.assetId : null

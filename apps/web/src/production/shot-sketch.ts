@@ -1,15 +1,17 @@
-import { resolveProductionShotImage } from '@dreamloom/script-core'
+import {
+  productionShotReferenceFrames,
+  productionShotReferenceNodeIds,
+  resolveProductionShotImage,
+  type ProductionShotReferenceFrame,
+} from '@dreamloom/script-core'
 import type { DramaSession, ProductionImageNode, ProductionShot } from '@dreamloom/script-core'
-
-export function shotSketchNode(shot: ProductionShot, nodes: readonly ProductionImageNode[]): ProductionImageNode | undefined {
-  const source = shot.sketchSource
-  return source?.kind === 'canvas' ? nodes.find((node) => node.id === source.nodeId) : undefined
-}
 
 type ResolvedShotSketch = {
   assetId: string | undefined
   kind: 'empty' | 'storyboard' | 'production' | 'resource'
   node: ProductionImageNode | undefined
+  nodeIds: ProductionImageNode['id'][]
+  frames: ProductionShotReferenceFrame[]
 }
 
 export function resolveShotSketch(
@@ -24,5 +26,9 @@ export function resolveShotSketch(
     : source?.kind === 'canvas'
       ? 'production'
       : source?.kind ?? (assetId === inheritedAssetId ? 'storyboard' : 'resource')
-  return { assetId, kind, node }
+  const nodeIds = productionShotReferenceNodeIds(shot).filter((id) => nodes.some((item) => item.id === id))
+  return {
+    assetId, kind: nodeIds.length > 0 ? 'production' : kind,
+    node, nodeIds, frames: productionShotReferenceFrames(shot, nodes, session),
+  }
 }

@@ -373,8 +373,10 @@ describe('server script tools in chat', () => {
     })
 
     browser.importBatch((await store.readUpdates(dramaId)).map(({ bytes }) => bytes))
+    const [imageNode] = browser.getProductionRoll(roll.id)?.imageNodes ?? []
+    expect(imageNode).toMatchObject({ imageAssetId: 'asset_dock' })
     expect(browser.getProductionShotsByRoll(roll.id)).toMatchObject([
-      { id: target!.id, text: '雾笼罩码头', sourceShotId, imageAssetId: 'asset_dock', sketchSource: { kind: 'storyboard' } },
+      { id: target!.id, text: '雾笼罩码头', sourceShotId, referenceFrameNodeIds: [imageNode?.id] },
     ])
     expect(browser.getProductionShotsByRoll(otherRoll.id)).toEqual(draft.getProductionShotsByRoll(otherRoll.id))
   })
@@ -414,8 +416,10 @@ describe('server script tools in chat', () => {
     const confirmation = await chat('confirm-replacement', '确认替换分镜图')
     expect(confirmation.body).not.toContain('confirmation_required')
     const restored = await restoreDrama(store, dramaId)
+    const [imageNode] = restored.getProductionRoll(roll.id)?.imageNodes ?? []
+    expect(imageNode).toMatchObject({ imageAssetId: 'asset_new_sketch' })
     expect(restored.getProductionShot(target.id)).toEqual({
-      ...target, sourceShotId, imageAssetId: 'asset_new_sketch', sketchSource: { kind: 'storyboard' },
+      ...blank, text: target.text, sourceShotId, referenceFrameNodeIds: [imageNode?.id],
     })
   })
 

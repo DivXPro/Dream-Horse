@@ -1,5 +1,5 @@
 import { useEffect, useRef } from 'react'
-import { productionShotImageState } from '@dreamloom/script-core'
+import { createProductionShotOpeningImage, productionShotImageState } from '@dreamloom/script-core'
 import type { ProductionImageNodeId, ProductionRollId, ProductionShotId, ShotId, DramaSession } from '@dreamloom/script-core'
 import { patchProductionImageNode } from '../production/image-nodes.js'
 import type { EntityImageBinding, ImageGenJobDto } from './api.js'
@@ -55,15 +55,18 @@ export function useShotBindingBackfill(session: DramaSession, jobs: readonly Ima
         if (!shot) continue
         applied.current.set(key, { id: job.id, createdAt: job.createdAt })
         if (binding.expectedImageRevision === undefined) {
-          if (!shot.sketchSource && shot.imageAssetId !== assetId) {
+          if (shot.referenceFrameNodeIds === undefined && !shot.sketchSource && shot.imageAssetId !== assetId) {
             session.upsertProductionShot({ ...shot, imageAssetId: assetId })
           }
           continue
         }
         if (shot.sceneId !== binding.sceneId || productionShotImageState(session, shot).revision !== binding.expectedImageRevision) continue
-        session.upsertProductionShot({
-          ...shot, imageAssetId: assetId, sketchSource: { kind: 'production' },
+        const roll = shot.rollId ? session.getProductionRoll(shot.rollId) : undefined
+        if (!roll) continue
+        const replacement = createProductionShotOpeningImage(shot, assetId, {
+          id: `pimage_${job.id}`, kind: 'generate', prompt: job.request?.prompt ?? '', createdAt: job.createdAt,
         })
+        session.upsertProductionShotReferenceImages(roll.id, [replacement])
       } else if (session.getShot(binding.entityId as ShotId)) {
         applied.current.set(key, { id: job.id, createdAt: job.createdAt })
         applyShotImageBinding(session, binding, assetId)

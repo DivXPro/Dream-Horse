@@ -536,6 +536,8 @@ export const ShotSchema = z.object({
 })
 export type Shot = z.infer<typeof ShotSchema>
 
+export const MAX_PRODUCTION_SHOT_REFERENCE_FRAMES = 9
+
 /**
  * A production-side storyboard shot (制片分镜): fully independent from the
  * script-side `Shot` — a different role's view of the scene. Created blank or
@@ -559,6 +561,12 @@ export const ProductionShotSchema = z.object({
   durationMs: z.number().optional(),
   /** 该分镜的分镜图。 */
   imageAssetId: z.string().optional(),
+  referenceFrameAssetIds: z.array(z.string().min(1)).max(MAX_PRODUCTION_SHOT_REFERENCE_FRAMES - 1).optional(),
+  /**
+   * 从卷内图片节点连入的有序参考帧(起幅在前)。
+   * 缺省表示旧数据;空数组表示新制连线已明确全部断开,不回落到静态图。
+   */
+  referenceFrameNodeIds: z.array(ProductionImageNodeIdSchema).max(MAX_PRODUCTION_SHOT_REFERENCE_FRAMES).optional(),
   sketchSource: z.discriminatedUnion('kind', [
     z.object({ kind: z.literal('canvas'), nodeId: ProductionImageNodeIdSchema }),
     z.object({ kind: z.literal('storyboard') }),

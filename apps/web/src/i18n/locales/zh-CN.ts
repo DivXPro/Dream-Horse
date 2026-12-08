@@ -13,7 +13,17 @@ const zhCNMessages = {
     resource: '资源草图',
     importScript: '从剧本导入草图',
     importPrompt: '请从剧本分镜板为这卷胶片导入草图。结合场次剧情、同场各卷顺序和已有镜头，判断哪些草图属于当前卷。优先给匹配的无图镜头补图，按剧本顺序追加其余适合的镜头，避免重复使用其他卷已经选用的草图。请调用 import_production_sketches 写入当前卷。归属不能确定时，先说明需要确认的镜头。',
+    connectFrames: '从画布连入参考图',
     imported: '已从剧本导入 {{count}} 张草图',
+    frames: {
+      preview: '参考帧预览',
+      manage: '管理参考帧',
+      opening: '起幅',
+      middle: '中间帧 {{index}}',
+      closing: '落幅',
+      order: '参考帧顺序，可拖动或按左右方向键调整',
+      moved: '已移至{{position}}',
+    },
   },
   common: {
     productName: '梦马',

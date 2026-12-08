@@ -3,6 +3,7 @@ import { and, desc, eq, inArray, isNotNull, isNull, lte, or } from 'drizzle-orm'
 import {
   createId,
   isDramaContentLanguage,
+  MAX_PRODUCTION_SHOT_REFERENCE_FRAMES,
   preferredCharacterCostume,
   stripCharacterPresentationLine,
 } from '@dreamloom/script-core'
@@ -38,7 +39,13 @@ import { videoModel } from './models.js'
 export { proModelForProvider } from './models.js'
 import { mediaConstraintViolation, probeMediaMetadata } from './media.js'
 import { VideoGenResourceService } from './resources.js'
-import { compositeCharacterLookReference, renderStoryboardReference } from './referenceComposites.js'
+import {
+  compositeCharacterLookReference,
+  renderStoryboardReference,
+  storyboardPanelLabel,
+  storyboardSourceIds,
+  type StoryboardAssetIds,
+} from './referenceComposites.js'
 import { selectSubjectImages } from './subjects.js'
 import { VIDEO_GEN_OPERATIONS, VIDEO_GEN_PROVIDER_IDS } from './types.js'
 import type {
@@ -156,7 +163,7 @@ type PersistedRequest = Omit<
   lastFrameAssetId?: string
   /** Ordered keyframes resolved from the body or the roll timeline. */
   keyframeAssetIds?: string[]
-  storyboardAssetIds?: (string | null)[]
+  storyboardAssetIds?: StoryboardAssetIds
   storyboardReferenceAssetId?: string
   /** Reference images sent to Omni-style providers (auto or explicit). */
   referenceImageAssetIds?: string[]
@@ -218,12 +225,14 @@ const STORYBOARD_REFERENCE_TEXT = {
   'zh-CN': {
     label: '分镜参考图',
     instruction: '画格编号对应时间轴中的分镜顺序。各画格仅用于参考构图和动作，每个镜头拍成全画幅。',
+    sequence: (opening: string, next: string) => `小数点前编号相同的画格（如 ${opening}、${next}）是同一镜头的参考帧。按后缀顺序从开场到收尾拍成一个连续镜头。`,
     coverage: (panels: string[], written: string[]) => `画格对应镜头 ${panels.join('、')}，镜头 ${written.join('、')} 按文字描述拍摄。`,
     style: (name: string) => `全片统一采用所选画风「${name}」。`,
   },
   en: {
     label: 'Storyboard reference',
     instruction: 'Panel numbers match the timeline shots. Use each panel only for framing and action. Render each shot full-frame.',
+    sequence: (opening: string, next: string) => `Panels with the same number before the dot (such as ${opening}, ${next}) are reference frames for the same shot. Follow their suffix order from opening to closing in one continuous shot.`,
     coverage: (panels: string[], written: string[]) =>
       `Panels correspond to shots ${panels.join(', ')}. Follow the written description for ${written.length === 1 ? 'shot' : 'shots'} ${written.join(', ')}.`,
     style: (name: string) => `Use the selected visual style “${name}” throughout the video.`,
@@ -231,18 +240,21 @@ const STORYBOARD_REFERENCE_TEXT = {
   ja: {
     label: '絵コンテ参照画像',
     instruction: '各コマの番号はタイムラインのカットに対応します。各コマは構図と動きのみの参考にし、各カットを画面全体で描写してください。',
+    sequence: (opening: string, next: string) => `ドットの前の番号が同じコマ（例：${opening}、${next}）は同じカットの参照フレームです。末尾の番号順に、冒頭から終わりまでを一つの連続したカットとして描写してください。`,
     coverage: (panels: string[], written: string[]) => `コマに対応するカットは ${panels.join('、')} です。カット ${written.join('、')} は文章の指示に従ってください。`,
     style: (name: string) => `映像全体に選択されたスタイル「${name}」を適用してください。`,
   },
   ru: {
     label: 'Раскадровка',
     instruction: 'Номера кадров соответствуют планам на таймлайне. Используйте раскадровку только как референс композиции и действия. Показывайте каждый план на весь экран.',
+    sequence: (opening: string, next: string) => `Кадры с одинаковым номером перед точкой (например, ${opening}, ${next}) относятся к одному плану. Следуйте порядку номеров после точки от начала до конца в одном непрерывном плане.`,
     coverage: (panels: string[], written: string[]) => `Кадры соответствуют планам ${panels.join(', ')}. Снимайте планы ${written.join(', ')} по текстовому описанию.`,
     style: (name: string) => `Используйте выбранный визуальный стиль «${name}» во всём видео.`,
   },
   ko: {
     label: '스토리보드 참고 이미지',
     instruction: '번호는 타임라인의 쇼트 순서와 일치합니다. 각 칸은 구도와 동작만 참고하고 각 쇼트를 전체 화면으로 표현하세요.',
+    sequence: (opening: string, next: string) => `점 앞의 번호가 같은 칸(예: ${opening}, ${next})은 동일한 쇼트의 참고 프레임입니다. 점 뒤의 번호 순서에 따라 시작부터 끝까지 하나의 연속된 쇼트로 표현하세요.`,
     coverage: (panels: string[], written: string[]) => `그림은 쇼트 ${panels.join(', ')}에 해당합니다. 쇼트 ${written.join(', ')}는 글로 된 설명을 따르세요.`,
     style: (name: string) => `영상 전체에 선택한 시각 스타일 “${name}”을 일관되게 적용하세요.`,
   },
@@ -282,8 +294,9 @@ function addDegradedReferences(
   if (maxReferenceImages === 0) return
   const assetIds = [...(persisted.referenceImageAssetIds ?? [])]
   const labels = [...(persisted.referenceImageLabels ?? [])]
+  const storyboardSources = storyboardSourceIds(persisted.storyboardAssetIds)
   const push = (assetId: string | undefined, label: string) => {
-    if (!assetId || assetIds.includes(assetId)) return
+    if (!assetId || storyboardSources.has(assetId) || assetIds.includes(assetId)) return
     assetIds.push(assetId)
     labels.push(label)
   }
@@ -533,14 +546,22 @@ function parseAssetIdArray(value: unknown, field: string): string[] | undefined 
   return value as string[]
 }
 
-function parseStoryboardAssetIds(value: unknown): (string | null)[] | undefined {
+export function parseStoryboardAssetIds(value: unknown): StoryboardAssetIds | undefined {
   if (value === undefined) return undefined
-  if (!Array.isArray(value) || value.length > BRIEF_SHOTS_MAX ||
-    value.some((id) => id !== null && (typeof id !== 'string' || id.length === 0 || id.length > ASSET_ID_MAX)) ||
-    !value.some((id) => id !== null)) {
-    throw new VideoGenError('INVALID_REQUEST', 'Shot image references require at least one image and support up to 24 shots')
+  if (!Array.isArray(value) || value.length > BRIEF_SHOTS_MAX || !value.some((slot) => slot !== null)) {
+    throw new VideoGenError('INVALID_REQUEST', `Shot image references require at least one image and support up to ${BRIEF_SHOTS_MAX} shots`)
   }
-  return value as (string | null)[]
+  const isAssetId = (id: unknown): id is string => typeof id === 'string' && id.length > 0 && id.length <= ASSET_ID_MAX
+  for (const [index, slot] of value.entries()) {
+    if (Array.isArray(slot)) {
+      if (slot.length < 2 || slot.length > MAX_PRODUCTION_SHOT_REFERENCE_FRAMES || !Array.from(slot).every(isAssetId)) {
+        throw new VideoGenError('INVALID_REQUEST', `storyboardAssetIds[${index}] must contain 2..${MAX_PRODUCTION_SHOT_REFERENCE_FRAMES} ordered image asset IDs`)
+      }
+    } else if (slot !== null && !isAssetId(slot)) {
+      throw new VideoGenError('INVALID_REQUEST', `storyboardAssetIds[${index}] must be an image asset ID, null, or an ordered frame array`)
+    }
+  }
+  return value as StoryboardAssetIds
 }
 
 function parseTimeline(value: unknown): PersistedRequest['timeline'] {
@@ -701,7 +722,7 @@ export class VideoGenService implements GenJobAdvancer {
   private checkStoryboardOptions(
     caps: VideoGenCapabilities,
     body: Record<string, unknown>,
-    assetIds: (string | null)[],
+    assetIds: StoryboardAssetIds,
     timeline: ReturnType<typeof parseTimeline>,
   ) {
     if (body['mode'] !== 'image_to_video') {
@@ -720,7 +741,7 @@ export class VideoGenService implements GenJobAdvancer {
     }
   }
 
-  private async prepareStoryboardReference(dramaId: string, ids: (string | null)[], caps: VideoGenCapabilities) {
+  private async prepareStoryboardReference(dramaId: string, ids: StoryboardAssetIds, caps: VideoGenCapabilities) {
     const { buffer, width, height } = await renderStoryboardReference(this.deps, dramaId, ids)
     const constraint = caps.referenceImageConstraint
     if (constraint) {
@@ -758,8 +779,9 @@ export class VideoGenService implements GenJobAdvancer {
       }
     }
     this.checkMediaTransport(caps, { images: true }, provider.referencePublisher ?? this.deps.config.referencePublisher)
+    const storyboardSources = storyboardSourceIds(storyboardAssetIds)
     const imageIds = storyboardAssetIds
-      ? referenceIds.filter((id) => !storyboardAssetIds.includes(id)).slice(0, storyboardReferenceCap(caps) - 1)
+      ? referenceIds.filter((id) => !storyboardSources.has(id)).slice(0, storyboardReferenceCap(caps) - 1)
       : [...(firstFrameId ? [firstFrameId] : []), ...referenceIds]
     const mediaBytes = await this.inspectReferenceAssets({
       dramaId, ids: imageIds, kind: 'image', field: 'Video reference image',
@@ -1380,12 +1402,9 @@ export class VideoGenService implements GenJobAdvancer {
       addDegradedReferences(persisted, binding, character, binding.degradedReason, caps)
     }
     if (degraded) {
-      const cap = Math.max(0, Math.min(
-        caps?.maxReferenceImages ?? 0,
-        caps?.maxTotalImages !== undefined
-          ? caps.maxTotalImages - (persisted.keyframeAssetIds?.length ?? 0)
-          : caps?.maxReferenceImages ?? 0,
-      ))
+      const cap = !caps ? 0 : persisted.storyboardAssetIds
+        ? storyboardReferenceCap(caps)
+        : referenceImageCap(caps, persisted.keyframeAssetIds?.length)
       const composited = await this.compositeLookReferences(
         row.dramaId,
         persisted.brief,
@@ -1642,6 +1661,7 @@ export class VideoGenService implements GenJobAdvancer {
     }
     const timeline = parseTimeline(b['timeline'])
     const storyboardAssetIds = parseStoryboardAssetIds(b['storyboardAssetIds'])
+    const storyboardSources = storyboardSourceIds(storyboardAssetIds)
     if (storyboardAssetIds) this.checkStoryboardOptions(caps, b, storyboardAssetIds, timeline)
     const storyboardImage = storyboardAssetIds
       ? await this.prepareStoryboardReference(dramaId, storyboardAssetIds, caps)
@@ -1935,7 +1955,7 @@ export class VideoGenService implements GenJobAdvancer {
     const referenceCap = storyboardId ? storyboardReferenceCap(caps) - 1 : referenceImageCap(caps, keyframeAssetIds.length)
     if (storyboardAssetIds) {
       const kept = referenceImageAssetIds.map((assetId, index) => ({ assetId, label: referenceImageLabels[index]! }))
-        .filter(({ assetId }) => !storyboardAssetIds.includes(assetId) && assetId !== storyboardId)
+        .filter(({ assetId }) => !storyboardSources.has(assetId) && assetId !== storyboardId)
       referenceImageAssetIds = kept.map(({ assetId }) => assetId)
       referenceImageLabels = kept.map(({ label }) => label)
     }
@@ -2135,12 +2155,16 @@ export class VideoGenService implements GenJobAdvancer {
     if (storyboardAssetIds) {
       const panels: string[] = []
       const written: string[] = []
-      storyboardAssetIds.forEach((id, index) => {
-        (id ? panels : written).push(String(index + 1).padStart(2, '0'))
+      storyboardAssetIds.forEach((slot, index) => {
+        (slot === null ? written : panels).push(storyboardPanelLabel(index + 1))
       })
       const coverage = written.length > 0 ? ` ${storyboardText.coverage(panels, written)}` : ''
+      const firstSequence = storyboardAssetIds.findIndex(Array.isArray)
+      const sequence = firstSequence < 0 ? '' : ` ${storyboardText.sequence(
+        storyboardPanelLabel(firstSequence + 1, 1), storyboardPanelLabel(firstSequence + 1, 2),
+      )}`
       const selectedStyle = artStyle ? ` ${storyboardText.style(artStyle.name)}` : ''
-      composedPrompt = `${composedPrompt ?? rawPrompt}\n\n${storyboardText.label}. ${storyboardText.instruction}${coverage}${selectedStyle}`
+      composedPrompt = `${composedPrompt ?? rawPrompt}\n\n${storyboardText.label}. ${storyboardText.instruction}${coverage}${sequence}${selectedStyle}`
     }
     this.assertInlineRequestSize(
       provider.id,

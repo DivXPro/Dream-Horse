@@ -6,6 +6,7 @@ import {
   createCharacterAndAssignCue,
   createEpisode,
   createId,
+  createProductionShotOpeningImage,
   createScene,
   deleteBlock,
   deleteEpisode,
@@ -14,6 +15,7 @@ import {
   moveBlock,
   parseMentionMarkers,
   pickCharacterColor,
+  productionShotImageState,
   renameEpisode,
   ROLL_MAX_SEC,
   setSceneOmitted,
@@ -40,7 +42,7 @@ import type {
 } from '@dreamloom/script-core'
 import type { AgentLocale } from '../i18n/locale.js'
 import { pick } from '../i18n/localized.js'
-import { planProductionShotImage, productionShotImageConfirmation } from './production-shot-image.js'
+import { planProductionShotImage, productionShotImageConfirmation, wiredOpeningAssetId } from './production-shot-image.js'
 import type { ProductionShotImagePreparation } from './production-shot-image.js'
 import type { ScriptCommandName } from './tools/script.js'
 
@@ -98,12 +100,8 @@ function updateProductionShotInPlace(
   input: ProductionShotUpdate,
 ) {
   const shot = ctx.session.getProductionShot(input.shotId as ProductionShotId)
-  if (
-    !shot ||
-    (input.rollId !== undefined && shot.rollId !== input.rollId) ||
-    shot.rollId === undefined ||
-    !ctx.session.getProductionRoll(shot.rollId)
-  ) {
+  const roll = shot?.rollId === undefined ? undefined : ctx.session.getProductionRoll(shot.rollId)
+  if (!shot || !roll || (input.rollId !== undefined && roll.id !== input.rollId)) {
     throw new ScriptCommandError('update_production_shot failed: shot not found in roll')
   }
   const { description, imageAssetId, confirmedImageRevision } = input
@@ -111,27 +109,22 @@ function updateProductionShotInPlace(
     throw new ScriptCommandError('update_production_shot requires description or imageAssetId')
   }
   const parsed = description === undefined ? undefined : parseShotDescription(ctx, description)
-  const changesImage = imageAssetId !== undefined && (
-    shot.imageAssetId !== imageAssetId || shot.sketchSource?.kind === 'canvas' || shot.sketchSource?.kind === 'empty'
-  )
-  if (changesImage) {
+  if (imageAssetId !== undefined && wiredOpeningAssetId(ctx.session, shot) !== imageAssetId) {
     const { confirmation } = planProductionShotImage(
       ctx.session, shot, ['asset', imageAssetId], confirmedImageRevision, ctx.offeredImageRevisions,
     )
-    if (confirmation) return productionShotImageConfirmation(shot.rollId, [{ ...confirmation, imageAssetId }], ctx.locale)
-  }
-  if (parsed || changesImage) {
-    ctx.session.upsertProductionShot({
-      ...shot,
-      ...parsed,
-      ...(changesImage ? { imageAssetId, sketchSource: { kind: 'resource' as const } } : {}),
-    })
+    if (confirmation) return productionShotImageConfirmation(roll.id, [{ ...confirmation, imageAssetId }], ctx.locale)
+    const replacement = createProductionShotOpeningImage({ ...shot, ...parsed }, imageAssetId)
+    ctx.session.upsertProductionShotReferenceImages(roll.id, [replacement])
+  } else if (parsed) {
+    ctx.session.upsertProductionShot({ ...shot, ...parsed })
   }
   return { updated: true as const, shotId: shot.id, ...(imageAssetId !== undefined ? { imageAssetId } : {}) }
 }
 
-function isEmptyProductionShot(shot: ProductionShot): boolean {
-  return !shot.text.trim() && !shot.mentions?.length && !shot.sourceShotId && !shot.imageAssetId
+function isEmptyProductionShot(session: DramaSession, shot: ProductionShot): boolean {
+  return !shot.text.trim() && !shot.mentions?.length && !shot.sourceShotId &&
+    !productionShotImageState(session, shot).configured
 }
 
 function productionRollProjection(session: DramaSession, roll: ProductionRoll) {
@@ -147,7 +140,7 @@ function productionRollProjection(session: DramaSession, roll: ProductionRoll) {
 
 function productionBoundaryShot(session: DramaSession, rollId: ProductionRollId, edge: 'first' | 'last') {
   const shots = session.getProductionShotsByRoll(rollId)
-    .filter((shot) => !isEmptyProductionShot(shot) || shot.sketchSource?.kind === 'canvas')
+    .filter((shot) => !isEmptyProductionShot(session, shot))
   return (edge === 'first' ? shots[0] : shots.at(-1)) ?? null
 }
 
@@ -487,7 +480,7 @@ const executors: Record<ScriptCommandName, (ctx: Ctx, input: never) => unknown> 
     const existingShots = ctx.session.getProductionShotsByRoll(rollId)
     const [firstExisting] = existingShots
     const placeholder = existingShots.length === 1 && firstExisting?.order === 0 &&
-      isEmptyProductionShot(firstExisting) ? firstExisting : undefined
+      isEmptyProductionShot(ctx.session, firstExisting) ? firstExisting : undefined
     const budgetMs = (roll.budgetSec ?? ROLL_MAX_SEC) * 1000
     const existingMs = placeholder ? 0 : existingShots.reduce((total, shot) => total + (shot.durationMs ?? 0), 0)
     const incomingMs = input.shots.reduce((total, shot) => total + shot.durationMs, 0)
@@ -552,7 +545,7 @@ const executors: Record<ScriptCommandName, (ctx: Ctx, input: never) => unknown> 
 
     const existing = session.getProductionShotsByRoll(roll.id)
     const byId = new Map(existing.map((shot) => [shot.id, shot]))
-    const updates: ProductionShot[] = []
+    const updates: { shot: ProductionShot; assetId: string }[] = []
     const replacements = []
     const targeted = new Set<string>()
     let nextOrder = (existing.at(-1)?.order ?? -1) + 1
@@ -577,8 +570,11 @@ const executors: Record<ScriptCommandName, (ctx: Ctx, input: never) => unknown> 
         throw new ScriptCommandError(`import_production_sketches: ${source.id} is already linked to ${linked.id}`)
       }
       if (target) {
-        if (target.sourceShotId === source.id && target.sketchSource?.kind === 'storyboard'
-          && target.imageAssetId === source.assetId) continue
+        if (target.sourceShotId === source.id && (
+          wiredOpeningAssetId(session, target) === source.assetId ||
+          (target.referenceFrameNodeIds === undefined && target.sketchSource?.kind === 'storyboard' &&
+            target.imageAssetId === source.assetId)
+        )) continue
         const { confirmation } = planProductionShotImage(
           session, target, ['import', source.id, source.assetId], confirmedImageRevision, ctx.offeredImageRevisions,
         )
@@ -598,20 +594,19 @@ const executors: Record<ScriptCommandName, (ctx: Ctx, input: never) => unknown> 
           text: '',
           createdAt: Date.now(),
         }),
-        ...(!target || (isEmptyProductionShot(target) && target.sketchSource?.kind !== 'canvas') ? {
+        ...(!target || isEmptyProductionShot(session, target) ? {
           text: source.description,
           ...(source.mentions ? { mentions: source.mentions } : {}),
         } : {}),
         sourceShotId: source.id,
-        imageAssetId: source.assetId,
-        sketchSource: { kind: 'storyboard' },
       }
       byId.set(shot.id, shot)
-      updates.push(shot)
+      updates.push({ shot, assetId: source.assetId })
     }
     if (replacements.length) return productionShotImageConfirmation(roll.id, replacements, ctx.locale)
-    if (updates.length) session.upsertProductionShots(updates)
-    return { rollId: roll.id, shotIds: updates.map(({ id }) => id) }
+    const imports = updates.map(({ shot, assetId }) => createProductionShotOpeningImage(shot, assetId))
+    if (imports.length) session.upsertProductionShotReferenceImages(roll.id, imports)
+    return { rollId: roll.id, shotIds: imports.map(({ shot }) => shot.id) }
   },
 
   update_production_shot: (ctx, input: ProductionShotUpdate) =>

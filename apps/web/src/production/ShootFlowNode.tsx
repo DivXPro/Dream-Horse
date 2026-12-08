@@ -287,9 +287,14 @@ export function ShootFlowNode({ selected }: { selected?: boolean | undefined }) 
   }, [activeJobId, failedJobId, failedJobMessage, roll.id])
   const currentShootError = shootError?.rollId === roll.id ? shootError : null
   const imageNodes = roll.imageNodes ?? []
-  const shots = model.shots.map((shot) => ({
-    ...shot, imageAssetId: resolveShotSketch(shot, imageNodes, session).assetId,
-  }))
+  const shots = model.shots.map((shot) => {
+    const sketch = resolveShotSketch(shot, imageNodes, session)
+    return {
+      ...shot,
+      imageAssetId: sketch.assetId,
+      referenceFrameAssetIds: sketch.frames.map(({ assetId }) => assetId),
+    }
+  })
   const textNodes = roll.textNodes ?? []
   const shootSettings = rollShootSettings(roll, settings)
   const shootExcluded = new Set(roll.shootExcludedNodeIds ?? [])
@@ -424,7 +429,11 @@ export function ShootFlowNode({ selected }: { selected?: boolean | undefined }) 
       ? storedDurationSec
       : undefined
   const durationSec = explicitDurationSec ?? defaultDurationSec
-  const storyboardAssets = shots.map((shot) => shot.imageAssetId ?? null)
+  const storyboardAssets = shots.map((shot) => {
+    const frames = shot.referenceFrameAssetIds
+    return frames.length > 1 ? frames : frames[0] ?? null
+  })
+  const storyboardFrameIds = new Set(storyboardAssets.flat())
   const referenceSlots = Math.min(
     capabilities?.maxReferenceImages ?? 0,
     capabilities?.maxTotalImages ?? Infinity,
@@ -450,7 +459,7 @@ export function ShootFlowNode({ selected }: { selected?: boolean | undefined }) 
     })),
   })
   const desiredReferences = explicitReferences.ids.flatMap((assetId, index) =>
-    useStoryboardReference && storyboardAssets.includes(assetId)
+    useStoryboardReference && storyboardFrameIds.has(assetId)
       ? []
       : [{ assetId, label: explicitReferences.labels[index]! }],
   )
