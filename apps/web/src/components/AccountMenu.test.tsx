@@ -70,17 +70,23 @@ describe('AccountMenu', () => {
     fireEvent.click(sub)
     const zhItem = await screen.findByRole('menuitemradio', { name: '简体中文' })
     expect(zhItem).toHaveAttribute('aria-checked', 'true')
-    // 名称前带对应的国旗;国旗装饰性(aria-hidden),不进可读名。
-    expect(zhItem).toHaveTextContent('🇨🇳')
     const enItem = screen.getByRole('menuitemradio', { name: 'English' })
     expect(enItem).toHaveAttribute('aria-checked', 'false')
-    expect(enItem).toHaveTextContent('🇬🇧')
-    expect(screen.getByRole('menuitemradio', { name: '日本語' })).toHaveTextContent('🇯🇵')
-    expect(screen.getByRole('menuitemradio', { name: 'Русский' })).toHaveTextContent('🇷🇺')
-    expect(screen.getByRole('menuitemradio', { name: 'Français' })).toHaveTextContent('🇫🇷')
-    expect(screen.getByRole('menuitemradio', { name: 'Español' })).toHaveTextContent('🇪🇸')
-    expect(screen.getByRole('menuitemradio', { name: 'Português' })).toHaveTextContent('🇧🇷')
-    expect(screen.getByRole('menuitemradio', { name: '한국어' })).toHaveTextContent('🇰🇷')
+    for (const [name, flag] of [
+      ['简体中文', 'cn'],
+      ['English', 'gb'],
+      ['日本語', 'jp'],
+      ['Русский', 'ru'],
+      ['Français', 'fr'],
+      ['Español', 'es'],
+      ['Português', 'br'],
+      ['한국어', 'kr'],
+    ] as const) {
+      const item = screen.getByRole('menuitemradio', { name })
+      const icon = item.querySelector('img')
+      expect(icon).toHaveAttribute('src', `${import.meta.env.BASE_URL}language-flags/${flag}.svg`)
+      expect(icon).toHaveAttribute('alt', '')
+    }
 
     fireEvent.click(screen.getByRole('menuitemradio', { name: 'English' }))
     await waitFor(() => expect(getI18n().language).toBe('en'))

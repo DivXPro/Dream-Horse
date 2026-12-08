@@ -154,10 +154,13 @@ export function AccountMenu({ onOpenSettings }: { onOpenSettings: () => void }) 
             >
               {SUPPORTED_LOCALES.map((locale) => (
                 <DropdownMenuRadioItem key={locale} value={locale} lang={locale} closeOnClick>
-                  {/* 国旗只是视觉锚点:aria-hidden,可读文字仍是语言自己的名称。 */}
-                  <span aria-hidden="true" className="text-sm leading-none">
-                    {LANGUAGE_FLAGS[locale]}
-                  </span>
+                  <img
+                    src={`${import.meta.env.BASE_URL}language-flags/${LANGUAGE_FLAGS[locale]}.svg`}
+                    alt=""
+                    width={16}
+                    height={12}
+                    className="shrink-0 rounded-xs ring-1 ring-foreground/10"
+                  />
                   {LANGUAGE_LABELS[locale]}
                 </DropdownMenuRadioItem>
               ))}

@@ -31,21 +31,16 @@ export const LANGUAGE_LABELS: Record<AppLanguage, string> = {
   ko: '한국어',
 }
 
-/**
- * Flag shown before each language's own name in the switcher. Decorative only
- * (the item's accessible name comes from `LANGUAGE_LABELS`), and keyed by
- * locale rather than by country: the flag marks the language, not a region
- * variant — English uses the Union Jack for that reason.
- */
+/** Local flag asset names in public/language-flags, keyed by app language. */
 export const LANGUAGE_FLAGS: Record<AppLanguage, string> = {
-  'zh-CN': '🇨🇳',
-  en: '🇬🇧',
-  ja: '🇯🇵',
-  ru: '🇷🇺',
-  fr: '🇫🇷',
-  es: '🇪🇸',
-  pt: '🇧🇷',
-  ko: '🇰🇷',
+  'zh-CN': 'cn',
+  en: 'gb',
+  ja: 'jp',
+  ru: 'ru',
+  fr: 'fr',
+  es: 'es',
+  pt: 'br',
+  ko: 'kr',
 }
 
 // Re-exported for components; consumers should not import react-i18next
