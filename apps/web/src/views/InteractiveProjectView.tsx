@@ -603,7 +603,8 @@ export function InteractiveProjectView() {
                 onOpen={(target) => selectNode(target, true)} />
             ) : inspectorNode ? (
               <InteractiveNodeInspector key={JSON.stringify([flow.id, inspectorNode.id])} project={project} flow={flow}
-                node={inspectorNode} scene={scene} previousScene={previousScene} onEdge={selectEdge} onEdgeMenu={openEdgeMenu}
+                node={inspectorNode} scene={scene} sceneBlocks={blocks.get(inspectorNode.sceneId)} previousScene={previousScene}
+                onEdge={selectEdge} onEdgeMenu={openEdgeMenu}
                 onUpdate={(patch) => updateNode(inspectorNode.id, patch)}
                 onAddEdge={(to, kind) => addEdge({ flowId: flow.id, nodeId: inspectorNode.id }, to, kind)}
                 onDefaultRoute={(to) => setDefaultRoute({ flowId: flow.id, nodeId: inspectorNode.id }, to)}

@@ -74,7 +74,10 @@ export function SceneScriptDialog({ scene, previousScene }: SceneScriptProps) {
   )
 }
 
-export function SceneScriptPreview({ scene, previousScene, format }: SceneScriptProps & { format: ScriptFormat }) {
+export function SceneScriptPreview({ scene, previousScene, format, compact = false }: SceneScriptProps & {
+  format: ScriptFormat
+  compact?: boolean
+}) {
   const { session, entityStore } = useAppRuntime()
   const { episodeId } = scene
   const preview = useMemo(() => {
@@ -96,5 +99,6 @@ export function SceneScriptPreview({ scene, previousScene, format }: SceneScript
     return readingSession
   }, [episodeId, previousScene, scene, session])
 
-  return <ScriptEditor session={preview} episodeId={episodeId} format={format} lease={null} entityDictionary={entityStore} />
+  return <ScriptEditor session={preview} episodeId={episodeId} sceneId={compact ? scene.sceneId : undefined}
+    format={format} lease={null} entityDictionary={entityStore} showSelectionActions={!compact} />
 }

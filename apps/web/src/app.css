@@ -546,6 +546,21 @@ html[data-window-controls='custom'] body::before {
   scrollbar-color: color-mix(in oklab, var(--muted-foreground) 45%, transparent) transparent;
 }
 
+.dl-node-script-preview .dl-script-editor {
+  --dl-paper-bg: transparent;
+  --dl-paper-noise: none;
+  --dl-page-shadow: none;
+  --dl-desk-bg: transparent;
+  --dl-paper-gutter: 0px;
+  --dl-font-size: 0.75rem;
+  --dl-line-height: 1.5;
+}
+
+.dl-node-script-preview .dl-script-editor .dl-paper .ProseMirror {
+  padding: 0.5rem 0.625rem;
+  overflow-wrap: anywhere;
+}
+
 /* 节点剧本弹窗:普通模式也让纸面撑满弹窗内容区,而不是只剩一小截。
    分页模式继续按整页高度和页缝渲染,超出一屏时由外层滚动。 */
 .dl-node-script-dialog .dl-script-editor {

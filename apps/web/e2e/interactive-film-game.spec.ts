@@ -743,6 +743,41 @@ test('plays the Ferry loop, reveals conditional routes from variables and visits
   expect((await restoreDrama(store, dramaId)).getInteractiveProject()?.entry).toEqual(project.entry)
 })
 
+test('keeps the selected scene text visible in the node properties preview', async ({ page, request, baseURL }) => {
+  const { dramaId } = await saveGraph(request, baseURL, '末班渡轮 · 剧本预览', '旧仓库', (session) => {
+    const flow = session.getInteractiveProject()!.flows[0]!
+    const node = session.addInteractiveNode(flow.id, { name: '调查', x: 80, y: 120 })
+    expect(appendBlocks(session, createMemoryEntityStore(), {
+      sceneId: node.sceneId,
+      reuseEmptyOpening: true,
+      blocks: [{ type: 'action', text: '林萧站在旧仓库里。' }],
+    }).ok).toBe(true)
+    session.addInteractiveNode(flow.id, { name: '空白场次', x: 340, y: 120 })
+  })
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await page.addInitScript(() => localStorage.setItem('dreamloom-language', 'zh-CN'))
+  await page.goto(`/#/dramas/${dramaId}/script`)
+  const nodes = page.getByRole('navigation', { name: '场次节点' })
+  const sceneContent = page.getByRole('complementary', { name: '节点属性' }).getByRole('region', { name: '场次内容' })
+  await nodes.getByRole('button', { name: /空白场次/ }).click()
+  await expect(sceneContent).toContainText('点击编写剧本正文。')
+  await nodes.getByRole('button', { name: /调查/ }).click()
+
+  const excerpt = sceneContent.locator('[data-block-type="action"]').filter({ hasText: '林萧站在旧仓库里。' })
+  await expect(excerpt).toHaveCount(1)
+  const previewBox = (await sceneContent.getByRole('button', { name: '编辑剧本' }).boundingBox())!
+  const excerptBox = await excerpt.evaluate((element) => {
+    const range = document.createRange()
+    range.selectNodeContents(element)
+    const { left, right, top, bottom } = range.getBoundingClientRect()
+    return { left, right, top, bottom }
+  })
+  expect(excerptBox.left).toBeGreaterThanOrEqual(previewBox.x)
+  expect(excerptBox.right).toBeLessThanOrEqual(previewBox.x + previewBox.width)
+  expect(excerptBox.top).toBeGreaterThanOrEqual(previewBox.y)
+  expect(excerptBox.bottom).toBeLessThanOrEqual(previewBox.y + previewBox.height)
+})
+
 test('edits a node screenplay beside Agent and switches panes on narrow screens', async ({ page, request, baseURL }) => {
   const { dramaId, session } = await saveGraph(request, baseURL, '末班渡轮 · 剧本弹窗', '旧仓库', seedFerry)
   const warehouse = session.getInteractiveProject()!.flows[0]!
