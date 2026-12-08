@@ -25,6 +25,7 @@ import { createHttpLibrarySource } from '../stage/httpLibrarySource.js'
 import { DreamLoomModelPicker } from '../stage/components/ModelPicker.js'
 import { importModels } from '../stage/importModels.js'
 import { observeStageTimelineTheme, stageTheme } from '../stage/theme.js'
+import { attachStageViewPersistence } from '../stage/viewPersistence.js'
 
 type Props = {
   sceneId: string
@@ -72,6 +73,7 @@ export function DesktopStageEditor({ sceneId, dramaId, libraryBaseUrl, ipc, retu
     let loaded = false
     let closeInFlight: Promise<void> | undefined
     let stopGuard = () => {}
+    let stopViewPersistence: (() => void) | undefined
     let saveQueue = Promise.resolve()
     const library = createHttpLibrarySource({ baseUrl: libraryBaseUrl, dramaId })
     const renderer = createIsolatedStageRenderer({ projectId, dramaId, libraryBaseUrl })
@@ -166,6 +168,7 @@ export function DesktopStageEditor({ sceneId, dramaId, libraryBaseUrl, ipc, retu
         })} />
       ))
       editor = await mounted.open()
+      stopViewPersistence = attachStageViewPersistence({ projectId, container: canvas.current! })
       sceneName = name
       opened = true
       const { revision } = await editor.api.scene.getSnapshot()
@@ -192,6 +195,8 @@ export function DesktopStageEditor({ sceneId, dramaId, libraryBaseUrl, ipc, retu
             prepared = true
             await agent.drain()
             if (dispose) await takeover.release()
+            stopViewPersistence?.()
+            stopViewPersistence = undefined
             await editor?.closeScene()
             await detachScene()
             if (active) {
@@ -267,6 +272,8 @@ export function DesktopStageEditor({ sceneId, dramaId, libraryBaseUrl, ipc, retu
       unsubscribe()
       agent.dispose()
       stopAgentTurn()
+      stopViewPersistence?.()
+      stopViewPersistence = undefined
       void takeover.release().catch(() => {})
       renderer.dispose()
       i18n.off('languageChanged', onLocale)

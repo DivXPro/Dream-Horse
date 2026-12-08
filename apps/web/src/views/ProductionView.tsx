@@ -31,7 +31,6 @@ import {
   TextT,
   Trash as Trash2,
   User,
-  X,
 } from '@phosphor-icons/react'
 import { useTheme } from 'next-themes'
 import { createId, MAX_PRODUCTION_SHOT_REFERENCE_FRAMES, productionShotReferenceNodeIds } from '@dreamloom/script-core'
@@ -457,12 +456,19 @@ function ProductionWorkspace({ initialPosition }: { initialPosition: ProductionP
     null
   const selectedRollId = selectedRoll?.id ?? null
   const selectedShots = selectedRoll ? rollShots.get(selectedRoll.id) : undefined
-  const viewportKey = selectedRollId !== null && episodeId !== undefined && currentSceneId !== null
-    ? `dreamloom:production-viewport:${JSON.stringify([dramaId, episodeId, currentSceneId])}`
-    : undefined
+  const viewportKeys = useMemo(() => {
+    if (selectedRollId === null || episodeId === undefined || currentSceneId === null) return undefined
+    const prefix = 'dreamloom:production-viewport:'
+    const sceneScope = [dramaId, episodeId, currentSceneId]
+    return {
+      roll: prefix + JSON.stringify([...sceneScope, selectedRollId]),
+      scene: prefix + JSON.stringify(sceneScope),
+    }
+  }, [dramaId, episodeId, currentSceneId, selectedRollId])
+  const viewportKey = viewportKeys?.roll
   const initialViewport = useMemo(
-    () => viewportKey === undefined ? undefined : readCanvasViewport(viewportKey),
-    [viewportKey],
+    () => viewportKeys && (readCanvasViewport(viewportKeys.roll) ?? readCanvasViewport(viewportKeys.scene)),
+    [viewportKeys],
   )
   const saveViewport = useCallback((viewport: Viewport) => {
     if (viewportKey === undefined) return
@@ -1309,7 +1315,7 @@ function ProductionWorkspace({ initialPosition }: { initialPosition: ProductionP
     if (
       event.target instanceof Element &&
       event.target.closest(
-        '.react-flow__controls, [data-testid="production-toolbar"], [data-testid="production-selection-status"]',
+        '.react-flow__controls, [data-testid="production-toolbar"]',
       ) !== null
     ) {
       return
@@ -1860,28 +1866,6 @@ function ProductionWorkspace({ initialPosition }: { initialPosition: ProductionP
                       onAddText={() => addTextNodeAt()}
                       onUploadMedia={uploadToolbarMedia}
                     />
-                  )}
-                  {inpaintNodeId === null && selectedNodes.length > 0 && (
-                    <div
-                      data-testid="production-selection-status"
-                      className="nodrag nopan absolute bottom-5 left-44 z-10 flex items-center gap-2 rounded-full border border-border/60 bg-background/75 py-1 pr-1 pl-3 text-xs text-muted-foreground shadow-[0_12px_35px_-20px_rgba(0,0,0,0.9)] backdrop-blur-xl"
-                    >
-                      <span>
-                        {t('production.canvas.selected', { count: selectedNodes.length })}
-                      </span>
-                      <kbd className="rounded border border-border/70 bg-muted/70 px-1.5 py-0.5 text-[10px] font-medium text-foreground/80">
-                        {isMacPlatform() ? '⌫' : 'Del'}
-                      </kbd>
-                      <Button
-                        variant="ghost"
-                        size="icon-xs"
-                        aria-label={t('production.canvas.clearSelection')}
-                        onClick={clearNodeSelection}
-                        className="rounded-full text-muted-foreground hover:text-foreground"
-                      >
-                        <X />
-                      </Button>
-                    </div>
                   )}
                   <CanvasContextMenu
                     open={contextMenu !== null}

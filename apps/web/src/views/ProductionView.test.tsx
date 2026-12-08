@@ -397,6 +397,7 @@ vi.mock('@xyflow/react', async (importOriginal) => {
               data-id={node.id}
               data-x={node.position.x}
               data-y={node.position.y}
+              data-selected={node.selected === true}
               data-connectable={node.connectable}
             >
               <NodeIdContext.Provider value={node.id}>
@@ -1044,6 +1045,34 @@ async function showRollToolbar(roll: ProductionRoll) {
 }
 
 describe('ProductionView 场次导航与泳道', () => {
+  test('切换同一场次的卷并重新打开时恢复各自的画布视口', async () => {
+    const { session, entityStore } = makeWorld()
+    const firstRoll = addRoll(session, { sceneId: 'scene_001' as SceneId, order: 0 })
+    const secondRoll = addRoll(session, { sceneId: 'scene_001' as SceneId, order: 1 })
+    const firstViewport = { x: -245, y: 72, zoom: 0.76 }
+    const secondViewport = { x: 120, y: -36, zoom: 1.2 }
+    const moveViewport = (viewport: Viewport) => xyflowMocks.viewportChangeHandler.mock.lastCall?.[0]?.(viewport)
+    const selectRoll = (rollId: string) => fireEvent.click(screen.getByTestId(`roll-select-${rollId}`))
+    const { unmount } = renderView(session, entityStore)
+
+    expect(await screen.findByTestId('react-flow')).toHaveAttribute('data-initial-fit-view', 'true')
+    moveViewport(firstViewport)
+    selectRoll(secondRoll.id)
+    expect(screen.getByTestId('react-flow')).toHaveAttribute('data-initial-viewport', '')
+    expect(screen.getByTestId('react-flow')).toHaveAttribute('data-initial-fit-view', 'true')
+    moveViewport(secondViewport)
+    selectRoll(firstRoll.id)
+    expect(screen.getByTestId('react-flow')).toHaveAttribute('data-initial-viewport', JSON.stringify(firstViewport))
+    selectRoll(secondRoll.id)
+    expect(screen.getByTestId('react-flow')).toHaveAttribute('data-initial-viewport', JSON.stringify(secondViewport))
+
+    unmount()
+    renderView(session, entityStore)
+    expect(await screen.findByTestId('react-flow')).toHaveAttribute('data-initial-viewport', JSON.stringify(firstViewport))
+    selectRoll(secondRoll.id)
+    expect(screen.getByTestId('react-flow')).toHaveAttribute('data-initial-viewport', JSON.stringify(secondViewport))
+  })
+
   test('切换场次和重新加载时恢复各自的画布缩放与平移', async () => {
     const { session, entityStore } = makeWorld()
     addRoll(session, { sceneId: 'scene_001' as SceneId })
@@ -1071,6 +1100,16 @@ describe('ProductionView 场次导航与泳道', () => {
     const reloadedCanvas = await screen.findByTestId('react-flow')
     expect(reloadedCanvas).toHaveAttribute('data-initial-viewport', JSON.stringify(secondViewport))
     expect(reloadedCanvas).toHaveAttribute('data-initial-fit-view', 'false')
+  })
+
+  test('卷没有视口记录时沿用旧的场次视口', async () => {
+    const { session, entityStore } = makeWorld()
+    addRoll(session, { sceneId: 'scene_001' as SceneId })
+    const viewport = { x: -80, y: 100, zoom: 0.8 }
+    localStorage.setItem('dreamloom:production-viewport:["drama_test","episode_001","scene_001"]', JSON.stringify(viewport))
+
+    renderView(session, entityStore)
+    expect(await screen.findByTestId('react-flow')).toHaveAttribute('data-initial-viewport', JSON.stringify(viewport))
   })
 
   test('面板不重复显示导航标题与计数', async () => {
@@ -6285,7 +6324,8 @@ describe('ProductionView 图片节点', () => {
     fireEvent.keyDown(prompt, { key: 'Escape' })
     expect(prompt).not.toBeInTheDocument()
     expect(screen.queryByTestId('production-inpaint-backdrop')).not.toBeInTheDocument()
-    expect(screen.getByTestId('production-selection-status')).toBeInTheDocument()
+    expect(screen.queryByTestId('production-selection-status')).not.toBeInTheDocument()
+    expect(screen.getByTestId('rf-node-image:pimage_1')).toHaveAttribute('data-selected', 'true')
     expect(flow).toHaveAttribute('data-nodes-connectable', 'true')
     expect(flow).toHaveAttribute('data-selection-on-drag', 'true')
     expect(flow).toHaveAttribute('data-pan-on-scroll', 'true')
@@ -7301,7 +7341,8 @@ describe('ProductionView 画布交互', () => {
     expect(deleteItem).toHaveClass('hover:text-destructive', 'focus-visible:text-destructive')
     expect(within(menu).queryByRole('separator')).not.toBeInTheDocument()
     expect(deleteItem).toHaveTextContent('删除卡片')
-    expect(screen.getByTestId('production-selection-status')).toHaveTextContent('已选 1 项')
+    expect(screen.queryByTestId('production-selection-status')).not.toBeInTheDocument()
+    expect(node).toHaveAttribute('data-selected', 'true')
 
     fireEvent.click(deleteItem)
     await waitFor(() =>
@@ -7394,18 +7435,13 @@ describe('ProductionView 画布交互', () => {
     const { session, entityStore } = readyCanvas()
     renderView(session, entityStore)
 
-    await screen.findByTestId('rf-node-image:pimage_a')
+    const node = await screen.findByTestId('rf-node-image:pimage_a')
     fireEvent.keyDown(window, { key: 'a', metaKey: true })
-    await waitFor(() =>
-      expect(screen.getByTestId('production-selection-status')).toHaveTextContent(
-        /已选 \d+ 项/,
-      ),
-    )
+    expect(node).toHaveAttribute('data-selected', 'true')
+    expect(screen.queryByTestId('production-selection-status')).not.toBeInTheDocument()
 
     fireEvent.keyDown(window, { key: 'Escape' })
-    await waitFor(() =>
-      expect(screen.queryByTestId('production-selection-status')).not.toBeInTheDocument(),
-    )
+    expect(node).toHaveAttribute('data-selected', 'false')
   })
 
   test('多选后整体拖动会为所有选中节点落盘坐标', async () => {

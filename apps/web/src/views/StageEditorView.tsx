@@ -31,6 +31,7 @@ import { beginStageSceneExit, waitForStageSceneExit } from '../stage/sceneExit.j
 import { loadStageSceneSession, watchStageScene } from '../stage/sceneSync.js'
 import type { StageSceneSession } from '../stage/sceneSync.js'
 import { observeStageTimelineTheme, stageTheme } from '../stage/theme.js'
+import { attachStageViewPersistence } from '../stage/viewPersistence.js'
 import { DreamLoomModelPicker } from '../stage/components/ModelPicker.js'
 import { StageMediaExportDialog } from '../stage/components/StageMediaExportDialog.js'
 import { connectBrowserCamera } from '../stage/browserCameraAgent.js'
@@ -206,6 +207,11 @@ function StageEditorContent({
   useEffect(() => {
     if (studio.ready) setCameraStudioLocale(locale)
   }, [studio.ready, locale])
+
+  useEffect(() => {
+    if (!studio.ready) return
+    return attachStageViewPersistence({ projectId: `stage:${scene.id}`, container: portalContainer })
+  }, [portalContainer, scene.id, studio.ready])
 
   studioRef.current = studio
 
