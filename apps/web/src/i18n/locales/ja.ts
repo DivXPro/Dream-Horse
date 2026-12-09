@@ -1138,7 +1138,7 @@ export const ja: typeof zhCN = {
       deleteMainImage: '{{label}}を削除',
       rerollMainImage: '{{label}}を再生成',
       deletePortraitTitle: 'ビジュアル画像を削除（衣装・メイク写真は残します）',
-      deleteScoutTitle: 'ロケハン写真を削除（マルチビューも削除します）',
+      deleteScoutTitle: 'ロケハン写真を削除すると、このカードの俯瞰画像とマルチビュー画像も削除されます。',
       rerollPortraitTitle: 'キャラクターのビジュアルプロンプトで再生成',
       rerollScoutTitle: 'ロケハン写真を再生成（マルチビューは残します）',
       deleteStyling: '衣装・メイク写真を削除',

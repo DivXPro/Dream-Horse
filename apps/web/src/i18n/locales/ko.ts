@@ -1137,7 +1137,7 @@ export const ko: typeof zhCN = {
       deleteMainImage: '{{label}} 삭제',
       rerollMainImage: '{{label}} 다시 생성',
       deletePortraitTitle: '인물 사진 삭제(스타일링 사진 유지)',
-      deleteScoutTitle: '로케이션 참고 이미지 삭제(다각도 이미지도 삭제)',
+      deleteScoutTitle: '로케이션 참고 이미지를 삭제하면 이 카드의 상단 보기 이미지와 다각도 이미지도 삭제됩니다.',
       rerollPortraitTitle: '인물 프롬프트에서 인물 사진 다시 생성',
       rerollScoutTitle: '로케이션 참고 이미지 다시 생성(다각도 이미지 유지)',
       deleteStyling: '스타일링 사진 삭제',

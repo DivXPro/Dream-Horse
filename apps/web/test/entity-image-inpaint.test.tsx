@@ -78,7 +78,7 @@ test.each([
     fireEvent.click(card.queryByTestId(tab) ?? card.getByRole('tab', { name: tab }))
   }
   let action: HTMLElement
-  if (entity === 'character') {
+  if (entity !== 'prop') {
     fireEvent.click(card.getByRole('button', { name: '操作' }))
     action = await screen.findByRole('menuitem', { name: '局部重绘' })
     await waitFor(() => expect(action).not.toHaveAttribute('aria-disabled', 'true'))
@@ -185,7 +185,10 @@ test.each([
   const { runtime, submit } = renderResource(View, true, 4, cardModels)
   vi.spyOn(runtime.assetStore, 'upload').mockImplementation(async (file) => ({ assetId: (file as File).name }))
   const card = within(screen.getByTestId(`entity-card-${entityId}`))
-  if (kind === 'avatar') {
+  if (kind === 'scout') {
+    fireEvent.click(card.getByRole('tab', { name: '堪景图' }))
+  }
+  if (kind !== 'prop') {
     fireEvent.click(card.getByRole('button', { name: '操作' }))
     fireEvent.click(await screen.findByRole('menuitem', { name: '高级生成' }))
   } else {

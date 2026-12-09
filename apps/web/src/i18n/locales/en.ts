@@ -1139,7 +1139,7 @@ export const en: typeof zhCN & Required<Pick<typeof zhCN, 'imageReferences'>> = 
       deleteMainImage: 'Delete {{label}}',
       rerollMainImage: 'Regenerate {{label}}',
       deletePortraitTitle: 'Delete portrait image (styling photo kept)',
-      deleteScoutTitle: 'Delete scout image (multi-view deleted too)',
+      deleteScoutTitle: 'Deleting the scout image also removes this card’s top view and multi-view images.',
       rerollPortraitTitle: 'Regenerate portrait from the character prompt',
       rerollScoutTitle: 'Regenerate scout image (multi-view kept)',
       deleteStyling: 'Delete styling photo',

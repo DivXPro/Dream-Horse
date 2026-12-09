@@ -1116,7 +1116,7 @@ const zhCNMessages = {
       deleteMainImage: '删除{{label}}',
       rerollMainImage: '重抽{{label}}',
       deletePortraitTitle: '删除形象图(定妆照保留)',
-      deleteScoutTitle: '删除堪景图(多视角一并删除)',
+      deleteScoutTitle: '删除堪景图也会移除这张卡片的俯视图和多视角。',
       rerollPortraitTitle: '以角色形象提示词重抽形象图',
       rerollScoutTitle: '重新生成堪景图(多视角保留)',
       deleteStyling: '删除定妆照',

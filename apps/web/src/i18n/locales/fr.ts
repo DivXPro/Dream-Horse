@@ -1137,7 +1137,7 @@ export const fr: typeof zhCN = {
       deleteMainImage: 'Supprimer l’image ({{label}})',
       rerollMainImage: 'Régénérer l’image ({{label}})',
       deletePortraitTitle: 'Supprimer le portrait en conservant la photo de stylisme',
-      deleteScoutTitle: 'Supprimer l’image de repérage et les vues multiples',
+      deleteScoutTitle: 'Supprimer l’image de repérage supprime aussi la vue de dessus et l’image multivue de cette carte.',
       rerollPortraitTitle: 'Régénérer le portrait à partir de la consigne du personnage',
       rerollScoutTitle: 'Régénérer l’image de repérage en conservant les vues multiples',
       deleteStyling: 'Supprimer la photo de stylisme',

@@ -26,7 +26,7 @@ import { ImageArea } from './ImageArea.js'
 import type { ImagePreviewEdit, ImagePreviewItem } from './ImageArea.js'
 import { EntityImageAdvancedDialog, type AdvancedImageSlot } from './EntityImageAdvancedDialog.js'
 import { EntityImageHistory, hasImageHistory, type EntityCardImageHistory } from './EntityImageHistory.js'
-import { EntityMultiViewImage } from './EntityMultiViewImage.js'
+import { EntityMultiViewImage, useSetImageView } from './EntityMultiViewImage.js'
 import { useEntityImageInpaint, type EntityCardInpaintConfig } from './EntityImageInpaint.js'
 import { ImageGenerationOverlay } from './ImageGenerationOverlay.js'
 import type { RefImageState } from '../imagegen/useImageGenJobs.js'
@@ -254,12 +254,14 @@ function LookNoteEditor({
 function GenButton({
   gen,
   label,
+  actionLabel,
   className,
   testId,
   busyTitle,
 }: {
   gen?: EntityCardGen | undefined
   label: string
+  actionLabel?: string | undefined
   className?: string
   testId: string
   busyTitle?: string | undefined
@@ -276,7 +278,7 @@ function GenButton({
         ? undefined
         : busy
           ? busyTitle
-          : gen.disabledHint
+          : gen.disabledHint ?? actionLabel
   return (
     <Button
       variant={running ? 'secondary' : 'accent'}
@@ -284,6 +286,7 @@ function GenButton({
       className={cn(running && 'disabled:pointer-events-auto disabled:cursor-not-allowed disabled:bg-secondary disabled:opacity-100', className)}
       disabled={disabled}
       aria-busy={running}
+      aria-label={running ? undefined : actionLabel}
       {...(title !== undefined ? { title } : {})}
       data-testid={testId}
       onClick={gen !== undefined && !disabled ? gen.onGenerate : undefined}
@@ -370,8 +373,16 @@ export function EntityCard({
   const topViewInputRef = useRef<HTMLInputElement>(null)
   const hasLook = item.look !== undefined && onUploadLook !== undefined
   const characterCard = hasLook
+  const showSetViews = item.multiView !== undefined || item.topView !== undefined
+    || hasImageHistory(item.imageHistory?.set_top_view) || hasImageHistory(item.imageHistory?.set_multi_view)
+  const setCard = inpaint?.kind === 'set' || showSetViews
+  const compactActions = characterCard || setCard
+  const { view: selectedSetView, selectView: selectSetView } = useSetImageView(item.imageUrl, item.topView, item.multiView)
+  const setView = showSetViews ? selectedSetView : 'main'
+  const setViewFacet = setView === 'top' ? item.topView : setView === 'multi' ? item.multiView : undefined
   const [tab, setTab] = useState<'main' | 'look'>('main')
   const lookActive = hasLook && tab === 'look'
+  const activeSlot = lookActive ? 'three_view' : setCard ? setView : 'main'
   // 上传与生图互斥:卡内任一链在跑/在传时,另一侧禁用。
   const [uploading, setUploading] = useState<null | 'main' | 'look' | 'topView' | 'multiView'>(null)
   const activeJob = item.gen?.state.activeJob ?? item.look?.gen?.state.activeJob
@@ -387,7 +398,7 @@ export function EntityCard({
   const { renderButton: renderInpaint, dialog: inpaintDialog } = imageEdit
   const advancedButton = useRef<HTMLButtonElement>(null)
   const [advanced, setAdvanced] = useState<{ slot: AdvancedImageSlot; retryJob?: ImageGenJobDto }>()
-  const [deleteTarget, setDeleteTarget] = useState<'main' | 'look'>()
+  const [deleteTarget, setDeleteTarget] = useState<AdvancedImageSlot>()
   const retryAdvanced = (job: ImageGenJobDto) => {
     const binding = job.request?.binding
     if (!inpaint || !job.request?.entityGeneration || !binding) return false
@@ -425,7 +436,10 @@ export function EntityCard({
       setUploading(null)
     }
   }
-  const activeGen = lookActive ? item.look?.gen : item.gen
+  const { onGenerate: generateSetView } = setViewFacet ?? {}
+  const activeGen = lookActive ? item.look?.gen
+    : setView === 'main' ? item.gen
+      : item.gen && generateSetView && { ...item.gen, onGenerate: generateSetView }
   const failedGen = [activeGen, item.look?.gen, item.gen].find(
     (gen) => gen?.state.externalFailure && gen.state.failedJob?.request?.mode !== 'edit',
   )
@@ -449,36 +463,27 @@ export function EntityCard({
   }
   const lookImageUrl = item.look?.threeViewImageUrl
   const lookImageAlt = t('script.mentionCard.stylingAlt', { name: item.name })
-  const hasImage = (lookActive ? lookImageUrl : item.imageUrl) !== undefined
-  const deleteLookImage = () => onDeleteLook?.(item)
-  const lookHoverActions = (() => {
-    if (characterCard || !lookActive || !lookImageUrl) return undefined
-    const inpaintButton = renderInpaint('three_view')
-    if (!inpaintButton && !onDeleteLook) return undefined
-    return (
-      <div className="nodrag absolute right-2 bottom-2 z-10 flex items-center gap-1 opacity-0 transition-opacity focus-within:opacity-100 group-hover:opacity-100">
-        {inpaintButton}
-        {onDeleteLook && (
-          <ImageOverlayButton
-            tone="destructive"
-            label={t('entity.cardGrid.deleteStyling')}
-            data-testid={`delete-three-view-${item.id}`}
-            {...imageActionState}
-            onClick={deleteLookImage}
-          >
-            <Trash2 />
-          </ImageOverlayButton>
-        )}
-      </div>
-    )
-  })()
-  // 形象/堪景图 hover 按钮。多视角卡片在主图视图复用同一组按钮。
-  const isSetCard = item.placeholderVariant === 'icon'
+  const hasImage = (lookActive ? lookImageUrl : setView === 'main' ? item.imageUrl : setViewFacet?.imageUrl) !== undefined
   const mainImageLabel = t(
-    isSetCard ? 'entity.cardGrid.mainImage.scout' : 'entity.cardGrid.mainImage.portrait',
+    item.placeholderVariant === 'icon' ? 'entity.cardGrid.mainImage.scout' : 'entity.cardGrid.mainImage.portrait',
   )
+  const setImageLabel = t(setView === 'top' ? 'entity.multiView.topViewTab'
+    : setView === 'multi' ? 'entity.multiView.multiViewTab' : 'entity.multiView.scoutTab')
+  const uploadLabel = setCard ? t('entity.multiView.uploadView', { label: setImageLabel })
+    : lookActive ? t('entity.cardGrid.uploadStylingNamed', { name: item.name })
+      : t('entity.cardGrid.uploadPortrait', { name: item.name })
+  const deleteLabel = setCard ? t('entity.multiView.deleteView', { label: setImageLabel })
+    : lookActive ? t('entity.cardGrid.deleteStylingNamed', { name: item.name })
+      : t('entity.cardGrid.deleteMainImage', { label: mainImageLabel })
+  const uploadInput = lookActive ? lookInputRef : setView === 'top' ? topViewInputRef
+    : setView === 'multi' ? multiViewInputRef : fileInputRef
+  const canUpload = setView === 'main' || setViewFacet?.onUpload !== undefined
+  const canDelete = hasImage && (lookActive ? onDeleteLook !== undefined
+    : setView === 'main' ? onDeleteImage !== undefined : setViewFacet?.onDelete !== undefined)
+  const canOpenAdvanced = inpaint !== undefined && item.gen !== undefined
+  const inpaintAction = compactActions ? imageEdit.menuAction(activeSlot) : undefined
   const mainHoverActionButtons = (() => {
-    if (characterCard || lookActive || item.imageUrl === undefined) return undefined
+    if (compactActions || item.imageUrl === undefined) return undefined
     const mainGen = item.gen
     const canReRoll = mainGen !== undefined && mainGen.disabledHint === undefined
     const inpaintButton = renderInpaint('main')
@@ -524,8 +529,6 @@ export function EntityCard({
     ? 'character_three_view'
     : item.imageHistory?.prop ? 'prop'
       : item.imageHistory?.set_scout ? 'set_scout' : 'character_avatar'
-  const showSetViews = item.multiView !== undefined || item.topView !== undefined
-    || hasImageHistory(item.imageHistory?.set_top_view) || hasImageHistory(item.imageHistory?.set_multi_view)
   const showNameOnImage = overlayImageDetails || item.placeholderVariant !== 'icon'
   const imageClassName = cn('absolute inset-0', overlayImageDetails && 'entity-image-edge-shade')
   const renderMediaOverlay = (hasActiveImage: boolean) => (
@@ -545,7 +548,7 @@ export function EntityCard({
           <div className={cn(
             'pointer-events-none absolute inset-x-0 bottom-0 flex flex-col gap-0.5 p-3.5',
             hasActiveImage || item.placeholderVariant !== 'icon' ? 'text-white' : 'text-foreground',
-            overlayImageDetails && hasActiveImage && !characterCard &&
+            overlayImageDetails && hasActiveImage && !compactActions &&
               'group-hover/image-actions:opacity-0 motion-safe:transition-opacity motion-safe:duration-150 motion-safe:ease-out',
           )}>
             <span className="truncate text-base font-semibold">{item.name}</span>
@@ -644,19 +647,12 @@ export function EntityCard({
                 mainImageUrl={item.imageUrl}
                 imageClassName={imageClassName}
                 renderOverlay={renderMediaOverlay}
-                topView={item.topView ?? (item.multiView?.onGenerate ? { onGenerate: item.multiView.onGenerate } : {})}
-                multiView={item.multiView ?? {}}
-                busyTitle={busyTitle}
-                mainActions={mainHoverActionButtons}
-                renderInpaint={renderInpaint}
+                topView={item.topView}
+                multiView={item.multiView}
+                view={setView}
+                selectView={selectSetView}
                 {...(previewEdit && { previewEdit })}
                 history={item.imageHistory}
-                {...(item.topView?.onUpload !== undefined
-                  ? { onUploadTop: () => topViewInputRef.current?.click() }
-                  : {})}
-                {...(item.multiView?.onUpload !== undefined
-                  ? { onUploadMulti: () => multiViewInputRef.current?.click() }
-                  : {})}
               />
             ) : (
               <EntityImageHistory history={item.imageHistory?.[historySlot]} slot={historySlot} alt={lookActive ? lookImageAlt : item.name}>
@@ -671,7 +667,6 @@ export function EntityCard({
                         : {})}
                       {...(previewEdit && { previewEdit: { ...previewEdit, activeRole: 'three_view' } })}
                       {...(item.collectionTitle !== undefined ? { collectionTitle: item.collectionTitle } : {})}
-                      {...(lookHoverActions !== undefined ? { actions: lookHoverActions } : {})}
                     />
                   ) : (
                     <div
@@ -782,9 +777,9 @@ export function EntityCard({
           )}
         </CardContent>
         <CardFooter
-          className={cn('nodrag items-start gap-2', !lookActive && !characterCard && 'min-h-20')}
+          className={cn('nodrag items-start gap-2', !compactActions && 'min-h-20')}
         >
-          {characterCard ? (
+          {compactActions ? (
             <div className="flex w-full gap-2">
               {!lookActive && (
                 <Button variant="outline" size="xs" className="min-w-0 flex-1" onClick={() => onEdit(item)}>
@@ -792,96 +787,56 @@ export function EntityCard({
                 </Button>
               )}
               <GenButton
-                gen={lookActive ? item.look?.gen : item.gen}
+                gen={activeGen}
                 label={t('entity.cardGrid.generateAction')}
+                actionLabel={setCard ? t(hasImage ? 'entity.multiView.ariaRegenView' : 'entity.multiView.ariaGenerateView', { label: setImageLabel }) : undefined}
                 className="min-w-0 flex-1"
-                testId={`${lookActive ? 'gen-look' : 'gen-image'}-${item.id}`}
+                testId={`${lookActive ? 'gen-look' : setView === 'main' ? 'gen-image' : `gen-${setView}-view`}-${item.id}`}
                 busyTitle={genBusyTitle}
               />
-              <DropdownMenu>
+              {(canOpenAdvanced || canUpload || inpaintAction || canDelete) && <DropdownMenu>
                 <DropdownMenuTrigger
                   render={<Button ref={advancedButton} variant="outline" size="xs" className="w-7 px-0" aria-label={t('entity.listTable.actions')} />}
                 >
                   <DotsThree weight="bold" className="size-4" />
                 </DropdownMenuTrigger>
-                <DropdownMenuContent align="end" className="w-max">
-                  {inpaint && item.gen && (
-                    <DropdownMenuItem disabled={busy} onClick={() => setAdvanced({ slot: lookActive ? 'three_view' : 'main' })}>
+                <DropdownMenuContent align="end" className="w-max" data-dl-mention-aux="">
+                  {canOpenAdvanced && (
+                    <DropdownMenuItem disabled={busy} onClick={() => setAdvanced({ slot: activeSlot })}>
                       <SlidersHorizontal />
                       {t('entity.cardGrid.advancedImage')}
                     </DropdownMenuItem>
                   )}
-                  <DropdownMenuItem
-                    aria-label={lookActive ? t('entity.cardGrid.uploadStylingNamed', { name: item.name }) : t('entity.cardGrid.uploadPortrait', { name: item.name })}
-                    disabled={busy}
-                    title={genRunning ? t('entity.cardGrid.genRunningUploadBlocked') : busyTitle}
-                    onClick={() => (lookActive ? lookInputRef : fileInputRef).current?.click()}
-                  >
-                    {uploading ? <Loader2 className="animate-spin" /> : <ImageUp />}
-                    {uploading ? t('entity.cardGrid.uploading') : t('entity.cardGrid.upload')}
-                  </DropdownMenuItem>
-                  {(() => {
-                    const action = imageEdit.menuAction(lookActive ? 'three_view' : 'main')
-                    return action && (
-                      <DropdownMenuItem disabled={action.disabled} title={action.title} onClick={action.onClick}>
-                        <PaintBrush />
-                        {t('production.nodes.inpaint')}
-                      </DropdownMenuItem>
-                    )
-                  })()}
-                  {hasImage && (lookActive ? onDeleteLook !== undefined : onDeleteImage !== undefined) && (
+                  {canUpload && (
                     <DropdownMenuItem
-                      aria-label={lookActive ? t('entity.cardGrid.deleteStylingNamed', { name: item.name }) : t('entity.cardGrid.deleteMainImage', { label: mainImageLabel })}
+                      aria-label={uploadLabel}
+                      disabled={busy}
+                      title={genRunning ? t('entity.cardGrid.genRunningUploadBlocked') : busyTitle}
+                      onClick={() => uploadInput.current?.click()}
+                    >
+                      {uploading ? <Loader2 className="animate-spin" /> : <ImageUp />}
+                      {uploading ? t('entity.cardGrid.uploading') : t('entity.cardGrid.upload')}
+                    </DropdownMenuItem>
+                  )}
+                  {inpaintAction && (
+                    <DropdownMenuItem disabled={inpaintAction.disabled} title={inpaintAction.title} onClick={inpaintAction.onClick}>
+                      <PaintBrush />
+                      {t('production.nodes.inpaint')}
+                    </DropdownMenuItem>
+                  )}
+                  {canDelete && (
+                    <DropdownMenuItem
+                      aria-label={deleteLabel}
                       variant="destructive"
                       disabled={busy}
-                      onClick={() => setDeleteTarget(lookActive ? 'look' : 'main')}
+                      onClick={() => setDeleteTarget(activeSlot)}
                     >
                       <Trash2 />
                       {t('common.delete')}
                     </DropdownMenuItem>
                   )}
                 </DropdownMenuContent>
-              </DropdownMenu>
-            </div>
-          ) : lookActive ? (
-            <div className="flex w-full gap-2">
-              <GenButton
-                gen={item.look?.gen}
-                label={t(lookImageUrl !== undefined ? 'entity.cardGrid.rerollStyling' : 'entity.cardGrid.generateStyling')}
-                className="flex-1"
-                testId={`gen-look-${item.id}`}
-                busyTitle={genBusyTitle}
-              />
-              {advancedAction}
-              <DropdownMenu>
-                <DropdownMenuTrigger
-                  render={<Button variant="outline" size="xs" className="w-6 px-0" aria-label={t('entity.listTable.actions')} />}
-                >
-                  <DotsThree weight="bold" className="size-4" />
-                </DropdownMenuTrigger>
-                <DropdownMenuContent align="end" className="w-max">
-                  <DropdownMenuItem
-                    aria-label={t('entity.cardGrid.uploadStylingNamed', { name: item.name })}
-                    disabled={genRunning || uploading === 'look'}
-                    {...(genRunning ? { title: t('entity.cardGrid.genRunningUploadBlocked') } : {})}
-                    onClick={() => lookInputRef.current?.click()}
-                  >
-                    {uploading === 'look' ? <Loader2 className="animate-spin" /> : <ImageUp />}
-                    {uploading === 'look' ? t('entity.cardGrid.uploading') : t('entity.cardGrid.upload')}
-                  </DropdownMenuItem>
-                  {lookImageUrl !== undefined && onDeleteLook !== undefined && (
-                    <DropdownMenuItem
-                      aria-label={t('entity.cardGrid.deleteStylingNamed', { name: item.name })}
-                      variant="destructive"
-                      disabled={busy}
-                      onClick={deleteLookImage}
-                    >
-                      <Trash2 />
-                      {t('common.delete')}
-                    </DropdownMenuItem>
-                  )}
-                </DropdownMenuContent>
-              </DropdownMenu>
+              </DropdownMenu>}
             </div>
           ) : (
             <div className="flex w-full flex-col gap-2">
@@ -983,16 +938,22 @@ export function EntityCard({
       </Card>
       {/* 生图失败弹窗跟随当前 tab 的生成链(形象/定妆照/堪景图)。 */}
       <AlertDialog open={deleteTarget !== undefined} onOpenChange={(open) => { if (!open) setDeleteTarget(undefined) }}>
-        <AlertDialogContent>
+        <AlertDialogContent data-dl-mention-aux="" finalFocus={() => advancedButton.current ?? false}>
           <AlertDialogHeader>
             <AlertDialogTitle>{t('entity.cardGrid.confirmDeleteImage')}</AlertDialogTitle>
-            <AlertDialogDescription>{t('entity.cardGrid.confirmDeleteImageDescription')}</AlertDialogDescription>
+            <AlertDialogDescription>
+              {setCard && deleteTarget === 'main' && (item.topView?.imageUrl || item.multiView?.imageUrl)
+                ? t('entity.cardGrid.deleteScoutTitle')
+                : t('entity.cardGrid.confirmDeleteImageDescription')}
+            </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogCancel>{t('common.cancel')}</AlertDialogCancel>
-            <AlertDialogAction onClick={() => {
-              if (deleteTarget === 'look') deleteLookImage()
+            <AlertDialogAction disabled={busy} onClick={() => {
+              if (deleteTarget === 'three_view') onDeleteLook?.(item)
               else if (deleteTarget === 'main') onDeleteImage?.(item)
+              else if (deleteTarget === 'top') item.topView?.onDelete?.()
+              else if (deleteTarget === 'multi') item.multiView?.onDelete?.()
               setDeleteTarget(undefined)
             }}>
               {t('common.delete')}

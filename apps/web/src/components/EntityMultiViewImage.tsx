@@ -1,54 +1,20 @@
 import { useEffect, useRef, useState } from 'react'
-import { Images, UploadSimple as ImageUp, ArrowsClockwise as RefreshCw, Trash as Trash2 } from '@phosphor-icons/react'
-import { IconSwap } from '@/components/ui/icon-swap'
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
-import { ImageOverlayButton } from '@/components/ui/icon-tooltip'
 import { ImageArea, type ImagePreviewEdit } from './ImageArea.js'
 import { EntityImageHistory } from './EntityImageHistory.js'
 import type { EntityCardItem, EntityCardMultiView } from './EntityCardGrid.js'
 import { useTranslation } from '../i18n/index.js'
 
-export function EntityMultiViewImage({
-  entityId,
-  name,
-  mainImageUrl,
-  imageClassName,
-  renderOverlay,
-  topView,
-  multiView,
-  busyTitle,
-  mainActions,
-  renderInpaint,
-  previewEdit,
-  onUploadTop,
-  onUploadMulti,
-  history,
-}: {
-  entityId: string
-  name: string
-  mainImageUrl: string | undefined
-  imageClassName: string
-  renderOverlay: (hasActiveImage: boolean) => React.ReactNode
-  history: EntityCardItem['imageHistory']
-  topView: EntityCardMultiView
-  multiView: EntityCardMultiView
-  busyTitle: string | undefined
-  mainActions?: React.ReactNode
-  renderInpaint?: (slot: 'top' | 'multi') => React.ReactNode
-  previewEdit?: ImagePreviewEdit
-  onUploadTop?: () => void
-  onUploadMulti?: () => void
-}) {
-  const { t } = useTranslation()
-  const busy = busyTitle !== undefined
-  const imageActionState = { disabled: busy, title: busyTitle, tooltip: busyTitle }
-  const hasTopView = topView.imageUrl !== undefined
-  const hasMultiView = multiView.imageUrl !== undefined
+export type SetImageView = 'main' | 'top' | 'multi'
+
+export function useSetImageView(mainImageUrl: string | undefined, topView?: EntityCardMultiView, multiView?: EntityCardMultiView) {
+  const hasTopView = topView?.imageUrl !== undefined
+  const hasMultiView = multiView?.imageUrl !== undefined
   // Upload-only cards open on the scout photo. Generated views take
   // precedence on cards that support the generation workflow.
-  const preferDerived = !mainImageUrl || topView.onGenerate !== undefined || multiView.onGenerate !== undefined
+  const preferDerived = !mainImageUrl || topView?.onGenerate !== undefined || multiView?.onGenerate !== undefined
   const preferredView = preferDerived && hasMultiView ? 'multi' : preferDerived && hasTopView ? 'top' : 'main'
-  const [view, setView] = useState<'main' | 'top' | 'multi'>(preferredView)
+  const [view, setView] = useState<SetImageView>(preferredView)
   const selectedView = useRef(false)
   const previousViews = useRef({ hasTopView, hasMultiView })
   useEffect(() => {
@@ -61,6 +27,41 @@ export function EntityMultiViewImage({
       return preferredView
     })
   }, [hasMultiView, hasTopView, preferredView])
+  const selectView = (next: SetImageView) => {
+    selectedView.current = true
+    setView(next)
+  }
+  return { view, selectView }
+}
+
+export function EntityMultiViewImage({
+  entityId,
+  name,
+  mainImageUrl,
+  imageClassName,
+  renderOverlay,
+  topView = {},
+  multiView = {},
+  view,
+  selectView,
+  previewEdit,
+  history,
+}: {
+  entityId: string
+  name: string
+  mainImageUrl: string | undefined
+  imageClassName: string
+  renderOverlay: (hasActiveImage: boolean) => React.ReactNode
+  history: EntityCardItem['imageHistory']
+  topView?: EntityCardMultiView | undefined
+  multiView?: EntityCardMultiView | undefined
+  view: SetImageView
+  selectView: (view: SetImageView) => void
+  previewEdit?: ImagePreviewEdit
+}) {
+  const { t } = useTranslation()
+  const hasTopView = topView.imageUrl !== undefined
+  const hasMultiView = multiView.imageUrl !== undefined
   const imageUrl =
     view === 'main' ? (mainImageUrl ?? null) : view === 'top' ? (topView.imageUrl ?? null) : (multiView.imageUrl ?? null)
   const imageAlt = view === 'multi'
@@ -82,19 +83,16 @@ export function EntityMultiViewImage({
   ] as const
 
   const badge = (
-    <Tabs value={view} onValueChange={(value) => {
-      selectedView.current = true
-      setView(value as 'main' | 'top' | 'multi')
-    }}>
+    <Tabs value={view} onValueChange={(value) => selectView(value as SetImageView)}>
       <TabsList
         aria-label={t('entity.multiView.viewTabs', { name })}
-        className="nodrag absolute top-2 left-2 z-10 rounded-full bg-black/45 p-0.5 text-white opacity-0 backdrop-blur-sm transition-opacity group-data-horizontal/tabs:h-6 focus-within:opacity-100 group-hover:opacity-100"
+        className="nodrag absolute top-2 left-2 z-10 max-w-[calc(100%_-_4.5rem)] rounded-full bg-black/55 p-0.5 text-white backdrop-blur-sm group-data-horizontal/tabs:h-7"
       >
         {viewTabs.map(([value, label, testId]) => (
           <TabsTrigger
             key={value}
             value={value}
-            onClick={() => { selectedView.current = true }}
+            onClick={() => selectView(value)}
             aria-label={label}
             data-testid={testId}
             title={label}
@@ -107,60 +105,12 @@ export function EntityMultiViewImage({
     </Tabs>
   )
 
-  // 主图视图保留原有多视角快捷入口；俯视图操作在俯视 tab 内。
-  const activeFacet = view === 'top' ? topView : multiView
-  const activeKind = view === 'top' ? 'top' : 'multi'
-  const activeHasImage = activeKind === 'top' ? hasTopView : activeKind === 'multi' ? hasMultiView : false
-  const activeUpload = activeKind === 'top' ? onUploadTop : activeKind === 'multi' ? onUploadMulti : undefined
-  const activeLabel = t(activeKind === 'top' ? 'entity.multiView.topViewTab' : 'entity.multiView.multiViewTab')
   const viewLabel = t(
     view === 'main'
       ? 'entity.multiView.scoutTab'
       : view === 'top'
         ? 'entity.multiView.topViewTab'
         : 'entity.multiView.multiViewTab',
-  )
-
-  const actions = (
-    <div className="nodrag absolute right-2 bottom-2 z-10 flex items-center gap-1 opacity-0 transition-opacity focus-within:opacity-100 group-hover:opacity-100">
-      {view !== 'main' && activeHasImage && renderInpaint?.(activeKind)}
-      {activeFacet !== undefined && activeUpload !== undefined && (
-        <ImageOverlayButton
-          label={t('entity.multiView.uploadView', { label: activeLabel })}
-          data-testid={`upload-${activeKind}-view-${entityId}`}
-          {...imageActionState}
-          onClick={activeUpload}
-        >
-          <ImageUp />
-        </ImageOverlayButton>
-      )}
-      {activeFacet.onGenerate && (
-        <ImageOverlayButton
-          label={
-            activeHasImage
-              ? t('entity.multiView.ariaRegenView', { label: activeLabel })
-              : t('entity.multiView.ariaGenerateView', { label: activeLabel })
-          }
-          data-testid={`gen-${activeKind}-view-${entityId}`}
-          {...imageActionState}
-          onClick={activeFacet.onGenerate}
-        >
-          <IconSwap state={activeHasImage ? 'a' : 'b'} iconA={<RefreshCw />} iconB={<Images />} />
-        </ImageOverlayButton>
-      )}
-      {view === 'main' && mainActions}
-      {view !== 'main' && activeHasImage && activeFacet.onDelete !== undefined && (
-        <ImageOverlayButton
-          tone="destructive"
-          label={t('entity.multiView.deleteView', { label: activeLabel })}
-          data-testid={`delete-${activeKind}-view-${entityId}`}
-          {...imageActionState}
-          onClick={activeFacet.onDelete}
-        >
-          <Trash2 />
-        </ImageOverlayButton>
-      )}
-    </div>
   )
 
   const slot = view === 'main' ? 'set_scout' : view === 'top' ? 'set_top_view' : 'set_multi_view'
@@ -175,7 +125,6 @@ export function EntityMultiViewImage({
         {...(previewEdit && { previewEdit: { ...previewEdit, activeRole: view === 'main' ? 'main' : view === 'top' ? 'top_view' : 'multi_view' } })}
         collectionTitle={name}
         badge={badge}
-        actions={actions}
       />
       {renderOverlay(imageUrl !== null)}
     </EntityImageHistory>

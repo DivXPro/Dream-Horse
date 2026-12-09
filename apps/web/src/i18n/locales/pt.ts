@@ -1137,7 +1137,7 @@ export const pt: typeof zhCN = {
       deleteMainImage: 'Excluir {{label}}',
       rerollMainImage: 'Gerar novamente {{label}}',
       deletePortraitTitle: 'Excluir retrato e manter a foto de caracterização',
-      deleteScoutTitle: 'Excluir a imagem de reconhecimento e as múltiplas vistas',
+      deleteScoutTitle: 'Excluir a imagem de reconhecimento também remove a vista superior e a imagem de múltiplas vistas deste cartão.',
       rerollPortraitTitle: 'Gerar novo retrato a partir da instrução do personagem',
       rerollScoutTitle: 'Gerar nova imagem de reconhecimento e manter as múltiplas vistas',
       deleteStyling: 'Excluir foto de caracterização',

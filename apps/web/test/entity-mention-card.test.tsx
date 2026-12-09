@@ -1,6 +1,7 @@
 import '@testing-library/jest-dom/vitest'
 import { expect, test, vi } from 'vitest'
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import type { CharacterId, SetId, PropId } from '@dreamloom/script-core'
 import { EntityCardById, EntityMentionCard } from '../src/components/EntityMentionCard.js'
 import { AppRuntimeContext } from '../src/runtime.js'
@@ -97,7 +98,13 @@ test('布景卡片删除主图时同步清除本地俯视图和多视角', async
     })
   })
   const card = await screen.findByTestId('entity-card-set_001')
-  fireEvent.click(await within(card).findByRole('button', { name: '删除堪景图' }))
+  await userEvent.click(within(card).getByRole('button', { name: '操作' }))
+  const menu = await screen.findByRole('menu')
+  expect(menu).toHaveAttribute('data-dl-mention-aux')
+  await userEvent.click(within(menu).getByRole('menuitem', { name: '删除堪景图' }))
+  const dialog = await screen.findByRole('alertdialog')
+  expect(dialog).toHaveAttribute('data-dl-mention-aux')
+  await userEvent.click(within(dialog).getByRole('button', { name: '删除' }))
 
   await waitFor(() => {
     const next = runtime.entityStore.getSet('set_001' as SetId)

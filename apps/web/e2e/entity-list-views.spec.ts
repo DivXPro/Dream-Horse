@@ -38,6 +38,15 @@ test('实体清单：布景清单建改删与道具清单表格', async ({ page,
   await expect(drawer).toBeHidden()
   await expect(page.getByTestId('sets-view')).toContainText('未命名布景')
 
+  const newCard = page.getByTestId(/^entity-card-/).filter({ hasText: '未命名布景' })
+  await expect(newCard.getByRole('button', { name: '编辑' })).toBeInViewport()
+  await expect(newCard.getByRole('button', { name: '生成堪景图' })).toBeInViewport()
+  await newCard.getByRole('button', { name: '操作' }).press('Enter')
+  const chooser = page.waitForEvent('filechooser')
+  await page.getByRole('menuitem', { name: '上传堪景图' }).click()
+  expect(await (await chooser).element().getAttribute('data-testid')).toMatch(/^avatar-input-/)
+  await expect(page.getByRole('menu')).toBeHidden()
+
   // ── 布景清单 tab：种子行兜底 + 新行行内编辑动作 ──────────────────────────
   await page.getByRole('tab', { name: '布景清单' }).click()
   const table = page.getByRole('table')

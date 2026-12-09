@@ -1142,7 +1142,7 @@ export const ru: typeof zhCN = {
       deleteMainImage: 'Удалить {{label}}',
       rerollMainImage: 'Перегенерировать {{label}}',
       deletePortraitTitle: 'Удалить образ (стилизация останется)',
-      deleteScoutTitle: 'Удалить фото декорации (мультиракурс тоже удалится)',
+      deleteScoutTitle: 'При удалении фото декорации также удаляются вид сверху и изображение с нескольких ракурсов на этой карточке.',
       rerollPortraitTitle: 'Перегенерировать образ по промпту персонажа',
       rerollScoutTitle: 'Перегенерировать фото декорации (мультиракурс останется)',
       deleteStyling: 'Удалить стилизацию',

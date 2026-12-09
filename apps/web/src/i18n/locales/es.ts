@@ -1137,7 +1137,7 @@ export const es: typeof zhCN = {
       deleteMainImage: 'Eliminar: {{label}}',
       rerollMainImage: 'Volver a generar: {{label}}',
       deletePortraitTitle: 'Eliminar retrato y conservar la foto de caracterización',
-      deleteScoutTitle: 'Eliminar imagen de reconocimiento y vistas múltiples',
+      deleteScoutTitle: 'Al eliminar la imagen de reconocimiento, también se eliminan la vista cenital y la imagen de múltiples vistas de esta tarjeta.',
       rerollPortraitTitle: 'Volver a generar el retrato a partir de la instrucción del personaje',
       rerollScoutTitle: 'Volver a generar la imagen de reconocimiento y conservar las vistas múltiples',
       deleteStyling: 'Eliminar la foto de caracterización',
