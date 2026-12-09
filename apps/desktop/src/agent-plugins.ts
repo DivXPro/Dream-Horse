@@ -244,6 +244,29 @@ export async function fetchAgentPluginCatalog(
   return parseAgentPluginCatalog(JSON.parse(bytes.toString('utf8')))
 }
 
+function catalogCachePath(rootDir: string, url: string) {
+  const source = createHash('sha256').update(url).digest('hex')
+  return join(rootDir, `catalog-${source}.json`)
+}
+
+export async function readCachedAgentPluginCatalog(rootDir: string, url: string): Promise<AgentPluginCatalog | undefined> {
+  const path = catalogCachePath(rootDir, url)
+  try {
+    const info = await stat(path)
+    if (!info.isFile() || info.size > MAX_CATALOG_BYTES) return undefined
+    return parseAgentPluginCatalog(JSON.parse(await readFile(path, 'utf8')))
+  } catch {
+    return undefined
+  }
+}
+
+export async function cacheAgentPluginCatalog(rootDir: string, url: string, catalog: AgentPluginCatalog): Promise<void> {
+  const data = JSON.stringify(catalog)
+  if (Buffer.byteLength(data) > MAX_CATALOG_BYTES) return
+  await mkdir(rootDir, { recursive: true })
+  await writePluginData(catalogCachePath(rootDir, url), data)
+}
+
 async function download(
   url: string, maxBytes: number, fetcher: typeof fetch, signal?: AbortSignal, maxRedirects = MAX_REDIRECTS,
 ): Promise<Buffer> {
@@ -358,14 +381,18 @@ async function readState(rootDir: string): Promise<InstalledAgentPluginState> {
   }
 }
 
-async function writeState(rootDir: string, state: InstalledAgentPluginState) {
-  const temporary = join(rootDir, `.installed-${randomUUID()}.tmp`)
+async function writePluginData(path: string, data: string) {
+  const temporary = `${path}.${randomUUID()}.tmp`
   try {
-    await writeFile(temporary, JSON.stringify(state, null, 2) + '\n')
-    await rename(temporary, join(rootDir, 'installed.json'))
+    await writeFile(temporary, data)
+    await rename(temporary, path)
   } finally {
     await rm(temporary, { force: true })
   }
+}
+
+function writeState(rootDir: string, state: InstalledAgentPluginState) {
+  return writePluginData(join(rootDir, 'installed.json'), JSON.stringify(state, null, 2) + '\n')
 }
 
 export function installedPluginDir(rootDir: string, plugin: { id: string; version: string }): string {

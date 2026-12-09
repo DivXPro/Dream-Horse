@@ -1,9 +1,10 @@
 import type { IpcMainInvokeEvent } from 'electron'
 import type { BrowserWindow } from 'electron'
 import {
-  comparePluginVersions, fetchAgentPluginCatalog, installAgentPlugin, listInstalledAgentPlugins, removeAgentPlugin,
+  cacheAgentPluginCatalog, comparePluginVersions, fetchAgentPluginCatalog, installAgentPlugin,
+  listInstalledAgentPlugins, readCachedAgentPluginCatalog, removeAgentPlugin,
 } from './agent-plugins.js'
-import type { AgentPluginEntry, InstalledAgentPlugin } from './agent-plugins.js'
+import type { AgentPluginCatalog, AgentPluginEntry, InstalledAgentPlugin } from './agent-plugins.js'
 import {
   agentPluginChannels, defaultAgentPluginCatalogUrl, type AgentPluginCatalogView, type AgentPluginView,
 } from './agent-plugins-protocol.js'
@@ -29,6 +30,7 @@ export function attachAgentPluginIpc(win: BrowserWindow, options: Options): void
   const catalogUrl = options.catalogUrl ?? defaultAgentPluginCatalogUrl
   const fetcher = options.fetcher
   let installing = false
+  let refreshInFlight: Promise<AgentPluginCatalog | undefined> | undefined
   function requireMainFrame(event: IpcMainInvokeEvent) {
     const frame = event.senderFrame
     if (event.sender !== webContents || frame?.parent !== null || URL.parse(frame.url)?.origin !== options.origin) {
@@ -36,13 +38,25 @@ export function attachAgentPluginIpc(win: BrowserWindow, options: Options): void
     }
   }
 
-  webContents.ipc.handle(agentPluginChannels.list, async (event): Promise<AgentPluginCatalogView> => {
-    requireMainFrame(event)
-    const [catalog, installed] = await Promise.all([
-      fetchAgentPluginCatalog(catalogUrl, fetcher).catch((error: unknown) => {
+  function refreshCatalog() {
+    refreshInFlight ??= fetchAgentPluginCatalog(catalogUrl, fetcher)
+      .then(async (catalog) => {
+        await cacheAgentPluginCatalog(options.rootDir, catalogUrl, catalog).catch((error: unknown) => {
+          console.warn('[desktop] Unable to cache the Agent plugin catalog:', error)
+        })
+        return catalog
+      }).catch((error: unknown) => {
         console.warn('[desktop] Unable to refresh the Agent plugin catalog:', error)
         return undefined
-      }),
+      }).finally(() => { refreshInFlight = undefined })
+    return refreshInFlight
+  }
+
+  webContents.ipc.handle(agentPluginChannels.list, async (event, cacheOnly?: unknown): Promise<AgentPluginCatalogView> => {
+    requireMainFrame(event)
+    const fresh = cacheOnly === true ? undefined : await refreshCatalog()
+    const [catalog, installed] = await Promise.all([
+      fresh ?? readCachedAgentPluginCatalog(options.rootDir, catalogUrl),
       listInstalledAgentPlugins(options.rootDir),
     ])
     const plugins = new Map<string, AgentPluginView>(Object.values(installed).map((plugin) => [
@@ -66,7 +80,8 @@ export function attachAgentPluginIpc(win: BrowserWindow, options: Options): void
       }
     }
     return {
-      ...(catalog ? { releaseTag: catalog.releaseTag } : { catalogUnavailable: true }),
+      ...(catalog && { releaseTag: catalog.releaseTag }),
+      ...(!fresh && cacheOnly !== true && { catalogUnavailable: true }),
       plugins: [...plugins.values()].sort((left, right) => left.id.localeCompare(right.id)),
     }
   })

@@ -155,6 +155,42 @@ test('在同一个自定义页面搜索并管理插件和技能', async () => {
   }
 })
 
+test('先显示本地插件目录，远端同步完成后更新列表', async () => {
+  location.hash = '#/customize'
+  const cached: AgentPluginCatalogView = {
+    releaseTag: 'skills-v0.1.0',
+    plugins: [{
+      id: 'cached-plugin', kind: 'skills+runtime', version: '1.0.0', description: '本地插件简介',
+      localizations: { 'zh-CN': { name: '本地插件' } }, skills: [], installedVersion: '1.0.0',
+    }],
+  }
+  let resolveLatest!: (catalog: AgentPluginCatalogView) => void
+  const latest = new Promise<AgentPluginCatalogView>((resolve) => { resolveLatest = resolve })
+  const list = vi.fn<AgentPlugins['list']>((options) => options?.cacheOnly ? Promise.resolve(cached) : latest)
+  window.dreamloomPlugins = { list, install: vi.fn(), remove: vi.fn() }
+  const app = render(<App />)
+  try {
+    expect(screen.queryByText('正在读取目录…')).not.toBeInTheDocument()
+    const page = within(await screen.findByRole('main', { name: '插件' }))
+    expect(await page.findByText('本地插件')).toBeVisible()
+    expect(page.queryByText('正在读取目录…')).not.toBeInTheDocument()
+    expect(list.mock.calls).toEqual([[{ cacheOnly: true }], []])
+
+    resolveLatest({
+      releaseTag: 'skills-v0.2.0',
+      plugins: [...cached.plugins, {
+        id: 'remote-plugin', kind: 'skills+runtime', version: '1.0.0', description: '远端插件简介',
+        localizations: { 'zh-CN': { name: '新插件' } }, skills: [],
+      }],
+    })
+    expect(await page.findByText('新插件')).toBeVisible()
+    expect(page.getByText('本地插件')).toBeVisible()
+  } finally {
+    app.unmount()
+    delete window.dreamloomPlugins
+  }
+})
+
 test('插件名和简介在列表与详情中使用当前语言，缺少译文时逐项回退到英语', async () => {
   location.hash = '#/customize/plugins/forma'
   window.dreamloomPlugins = {
