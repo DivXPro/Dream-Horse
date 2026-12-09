@@ -1,6 +1,6 @@
 import { contextBridge, ipcRenderer } from 'electron'
 import { parseCameraAgentResult } from '@dreamloom/script-core/camera-agent'
-import { cameraAgentFailureCode, cameraChannels, parseCameraAgentRequest, parseCameraCommand, parseProductionStageNavigation, type CameraIpc } from './camera-protocol.js'
+import { cameraAgentFailureCode, cameraChannels, parseCameraAgentRequest, parseCameraCommand, parseProductionStageNavigation, parseStageNavigation, type CameraIpc } from './camera-protocol.js'
 import { appNavigationChannels, type AppNavigation } from './app-navigation-protocol.js'
 import { windowChromeChannels, type WindowChrome } from './window-chrome-protocol.js'
 import {
@@ -53,6 +53,11 @@ const api: CameraIpc = {
     const receive = (_event: Electron.IpcRendererEvent, input: unknown) => handler(parseProductionStageNavigation(input))
     ipcRenderer.on(cameraChannels.openProductionStage, receive)
     return () => ipcRenderer.removeListener(cameraChannels.openProductionStage, receive)
+  },
+  onOpenStage(handler) {
+    const receive = (_event: Electron.IpcRendererEvent, input: unknown) => handler(parseStageNavigation(input))
+    ipcRenderer.on(cameraChannels.openStage, receive)
+    return () => ipcRenderer.removeListener(cameraChannels.openStage, receive)
   },
   sceneReady: (input) => ipcRenderer.invoke(cameraChannels.sceneReady, input),
   sceneClosed: (scene) => ipcRenderer.invoke(cameraChannels.sceneClosed, scene),

@@ -1,131 +1,238 @@
 import { bytesToBase64 } from '@dreamloom/script-core'
 import {
-  CameraAgentError, cameraEditorHeader, parseCameraAgentCommand,
+  CameraAgentError, cameraEditorHeader, parseCameraAgentCommand, type CameraAgentResult,
 } from '@dreamloom/script-core/camera-agent'
 import type { CameraAgentRequest } from '../../../desktop/src/camera-protocol.js'
-import { runCameraAgentCommand, sequenceCameraAgentCommands, type CameraAgentView } from './cameraAgent.js'
+import { appConfig } from '../config.js'
+import { runCameraAgentCommand, type CameraAgentView } from './cameraAgent.js'
 import { createCameraAgentTakeover } from './cameraAgentTakeover.js'
 
-type Editor = {
-  dramaId: string
-  sceneId: string
-  id: string
+type EditorHandle = Parameters<typeof runCameraAgentCommand>[0] & {
+  flushState(): Promise<void>
+  setReadOnly(locked: boolean): Promise<void>
 }
 
-let currentEditor: Editor | undefined
+type AttachedEditor = {
+  scene: { dramaId: string; sceneId: string; name: string }
+  getEditor: () => EditorHandle
+  takeover: ReturnType<typeof createCameraAgentTakeover>
+}
 
-export function browserCameraChatHeaders(dramaId: string, sceneId: string) {
-  if (currentEditor?.dramaId === dramaId && currentEditor.sceneId === sceneId) {
-    return { [cameraEditorHeader]: currentEditor.id }
+type BrowserCameraConnection = {
+  dramaId: string
+  announceScene(): void
+  ready: Promise<string | undefined>
+}
+
+let attachedEditor: AttachedEditor | undefined
+let currentConnection: BrowserCameraConnection | undefined
+
+export async function browserCameraChatHeaders(dramaId: string) {
+  const connection = currentConnection
+  if (connection?.dramaId !== dramaId) return
+  let timer: number | undefined
+  try {
+    const editorId = await Promise.race([
+      connection.ready,
+      new Promise<undefined>((resolve) => { timer = window.setTimeout(resolve, 750) }),
+    ])
+    if (editorId && currentConnection === connection) return { [cameraEditorHeader]: editorId }
+  } finally {
+    window.clearTimeout(timer)
   }
 }
 
-export function connectBrowserCamera(
-  sceneUrl: string,
-  scene: { dramaId: string; sceneId: string; name: string },
-  getEditor: () => Parameters<typeof runCameraAgentCommand>[0] & {
-    flushState(): Promise<void>
-    setReadOnly(locked: boolean): Promise<void>
-  },
+export function attachBrowserCameraEditor(
+  scene: AttachedEditor['scene'],
+  getEditor: () => EditorHandle,
   onTakeover: (locked: boolean) => void,
   render: Pick<CameraAgentView, 'preview' | 'sampleObjects'>,
   releaseRenderer: () => void,
 ) {
-  const resultUrl = new URL(`${sceneUrl}/agent-editor`, location.href)
-  if (resultUrl.origin !== location.origin) return
+  const editor = {
+    scene,
+    getEditor,
+    takeover: createCameraAgentTakeover((locked) => getEditor().setReadOnly(locked), onTakeover, releaseRenderer, render),
+  }
+  attachedEditor = editor
+  currentConnection?.announceScene()
+  return () => {
+    if (attachedEditor === editor) {
+      attachedEditor = undefined
+      currentConnection?.announceScene()
+    }
+    void editor.takeover.release().catch(() => {})
+  }
+}
+
+export function connectBrowserCamera(dramaId: string, openScene: (sceneId: string) => void) {
+  const resultUrl = new URL(`${appConfig.apiBase.replace(/\/$/, '')}/dramas/${encodeURIComponent(dramaId)}/stage-agent`, location.href)
+  if (resultUrl.origin !== location.origin || typeof WebSocket !== 'function') return
   const socketUrl = new URL(resultUrl)
   socketUrl.protocol = resultUrl.protocol === 'https:' ? 'wss:' : 'ws:'
-  let socket: WebSocket
   let reconnect: ReturnType<typeof setTimeout> | undefined
-  let disconnect = () => {}
-  let closed = false
-  let connected = false
-  const takeover = createCameraAgentTakeover((locked) => getEditor().setReadOnly(locked), onTakeover, releaseRenderer, render)
-  const failExport = async () => { throw new CameraAgentError('EDITOR_UNAVAILABLE') }
-  const dispatch = sequenceCameraAgentCommands(async (request, signal) => {
-    const editor = getEditor()
-    return takeover.run(request.turnId, signal, async (view) => {
-      const result = await runCameraAgentCommand(editor, scene, request, failExport, signal, view)
-      if (result.type === 'editStage' || result.type === 'createCamera' || result.type === 'updateCamera') {
-        await editor.flushState()
-      }
-      return result
-    })
-  })
+  let close = () => {}
+  let stopped = false
 
   function connect() {
-    const connection = new WebSocket(socketUrl)
-    socket = connection
+    const socket = new WebSocket(socketUrl)
+    const lifetime = new AbortController()
     const commands = new Map<number, AbortController>()
-    let editor: Editor | undefined
-    const clearConnection = () => {
-      if (editor && currentEditor === editor) currentEditor = undefined
+    const sceneChanged = new EventTarget()
+    let editorId: string | undefined
+    let announcedEditor: AttachedEditor | undefined
+    let announcements = Promise.resolve()
+    let queue = Promise.resolve()
+    let resolveReady!: (value?: string) => void
+    const connection: BrowserCameraConnection = {
+      dramaId,
+      announceScene,
+      ready: new Promise((resolve) => { resolveReady = resolve }),
+    }
+    currentConnection = connection
+
+    function currentEditor() {
+      return attachedEditor?.scene.dramaId === dramaId ? attachedEditor : undefined
+    }
+
+    async function post(body: unknown, signal: AbortSignal) {
+      signal.throwIfAborted()
+      return fetch(resultUrl, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', [cameraEditorHeader]: editorId! },
+        body: JSON.stringify(body),
+        signal,
+      })
+    }
+
+    function announceScene() {
+      if (!editorId || lifetime.signal.aborted) return
+      const editor = currentEditor()
+      announcements = announcements.then(async () => {
+        const response = await post({ type: 'scene', sceneId: editor?.scene.sceneId ?? null }, lifetime.signal)
+        if (!response.ok || lifetime.signal.aborted) return
+        announcedEditor = editor
+        sceneChanged.dispatchEvent(new Event('change'))
+      }).catch(() => {})
+    }
+
+    function waitForScene(sceneId: string, signal: AbortSignal): Promise<AttachedEditor> {
+      signal.throwIfAborted()
+      return new Promise((resolve, reject) => {
+        const cleanup = () => {
+          sceneChanged.removeEventListener('change', onChange)
+          signal.removeEventListener('abort', abort)
+        }
+        const onChange = () => {
+          if (announcedEditor?.scene.sceneId !== sceneId || announcedEditor !== currentEditor()) return
+          cleanup()
+          resolve(announcedEditor)
+        }
+        const abort = () => {
+          cleanup()
+          reject(new CameraAgentError('ABORTED'))
+        }
+        sceneChanged.addEventListener('change', onChange)
+        signal.addEventListener('abort', abort, { once: true })
+        onChange()
+      })
+    }
+
+    async function dispatch(request: CameraAgentRequest, signal: AbortSignal): Promise<CameraAgentResult> {
+      signal.throwIfAborted()
+      if (request.dramaId !== dramaId) throw new CameraAgentError('SCENE_MISMATCH')
+      const command = parseCameraAgentCommand(request.command)
+      const editor = currentEditor()
+      if (command.type === 'openStage') {
+        if (command.sceneId !== request.sceneId) throw new CameraAgentError('SCENE_MISMATCH')
+        if (editor?.scene.sceneId !== command.sceneId) {
+          if (editor) {
+            await editor.getEditor().flushState()
+            await editor.takeover.release(request.turnId)
+            if (editor !== currentEditor()) throw new CameraAgentError('EDITOR_UNAVAILABLE')
+          }
+          signal.throwIfAborted()
+          openScene(command.sceneId)
+        }
+        const target = await waitForScene(command.sceneId, signal)
+        return { type: 'openStage', sceneId: command.sceneId, name: target.scene.name }
+      }
+      if (!editor || editor !== announcedEditor) throw new CameraAgentError('EDITOR_UNAVAILABLE')
+      return editor.takeover.run(request.turnId, signal, async (view) => {
+        const handle = editor.getEditor()
+        const result = await runCameraAgentCommand(handle, editor.scene, { ...request, command }, async () => {
+          throw new CameraAgentError('EDITOR_UNAVAILABLE')
+        }, signal, view)
+        if (result.type === 'editStage' || result.type === 'createCamera' || result.type === 'updateCamera') {
+          await handle.flushState()
+        }
+        return result
+      })
+    }
+
+    async function respond(request: CameraAgentRequest, signal: AbortSignal) {
+      const outcome = await (async () => {
+        try {
+          const result = await dispatch(request, signal)
+          if (result.type !== 'previewFrames') return { result }
+          const frames = result.frames.map(({ timeMs, data }) => ({ timeMs, data: bytesToBase64(new Uint8Array(data)) }))
+          return { result: { ...result, frames } }
+        } catch (error) {
+          return { error: error instanceof CameraAgentError ? error.code : 'COMMAND_FAILED' }
+        }
+      })()
+      if (!signal.aborted) await post({ id: request.id, ...outcome }, signal)
+    }
+
+    function disconnect() {
+      lifetime.abort()
+      resolveReady()
+      if (currentConnection === connection) currentConnection = undefined
       for (const controller of commands.values()) controller.abort()
       commands.clear()
-      void takeover.release().catch(() => {})
-    }
-    disconnect = clearConnection
-
-    const respond = async (request: CameraAgentRequest, editorId: string) => {
-      const { id } = request
-      if (commands.has(id)) return
-      const controller = new AbortController()
-      commands.set(id, controller)
-      const { signal } = controller
-      try {
-        const outcome = await (async () => {
-          try {
-            const command = parseCameraAgentCommand(request.command)
-            const result = await dispatch({ ...request, command }, signal)
-            if (result.type !== 'previewFrames') return { result }
-            const frames = result.frames.map(({ timeMs, data }) => ({ timeMs, data: bytesToBase64(new Uint8Array(data)) }))
-            return { result: { ...result, frames } }
-          } catch (error) {
-            return { error: error instanceof CameraAgentError ? error.code : 'COMMAND_FAILED' }
-          }
-        })()
-        if (!signal.aborted) {
-          await fetch(resultUrl, {
-            method: 'POST',
-            headers: { 'content-type': 'application/json', [cameraEditorHeader]: editorId },
-            body: JSON.stringify({ id, ...outcome }),
-            signal,
-          })
-        }
-      } finally {
-        commands.delete(id)
-      }
+      void currentEditor()?.takeover.release().catch(() => {})
     }
 
-    connection.addEventListener('message', (message: MessageEvent<string>) => {
-      if (closed || socket !== connection) return
+    socket.addEventListener('message', (message: MessageEvent<string>) => {
+      if (lifetime.signal.aborted) return
       const event = JSON.parse(message.data) as
         | { type: 'ready'; editorId: string }
         | { type: 'command'; request: CameraAgentRequest }
         | { type: 'cancel'; id: number }
         | { type: 'turnEnded'; turnId: string }
       if (event.type === 'ready') {
-        connected = true
-        currentEditor = editor = { dramaId: scene.dramaId, sceneId: scene.sceneId, id: event.editorId }
-      } else if (event.type === 'command' && editor) {
-        void respond(event.request, editor.id).catch(() => {})
+        editorId = event.editorId
+        announceScene()
+        void announcements.then(() => resolveReady(lifetime.signal.aborted ? undefined : editorId))
+      } else if (event.type === 'command' && editorId) {
+        const { request } = event
+        if (commands.has(request.id)) return
+        const controller = new AbortController()
+        commands.set(request.id, controller)
+        queue = queue.then(async () => {
+          if (!controller.signal.aborted) await respond(request, controller.signal)
+        }).catch(() => {}).finally(() => commands.delete(request.id))
       } else if (event.type === 'cancel') {
         commands.get(event.id)?.abort()
       } else if (event.type === 'turnEnded') {
-        void takeover.release(event.turnId).catch(() => {})
+        void currentEditor()?.takeover.release(event.turnId).catch(() => {})
       }
     })
-    connection.addEventListener('close', () => {
-      clearConnection()
-      if (!closed && connected) reconnect = setTimeout(connect, 1000)
+    socket.addEventListener('close', () => {
+      if (lifetime.signal.aborted) return
+      disconnect()
+      if (!stopped && editorId) reconnect = setTimeout(connect, 1000)
     })
+    close = () => {
+      disconnect()
+      socket.close()
+    }
   }
 
   connect()
   return () => {
-    closed = true
+    stopped = true
     clearTimeout(reconnect)
-    disconnect()
-    socket.close()
+    close()
   }
 }

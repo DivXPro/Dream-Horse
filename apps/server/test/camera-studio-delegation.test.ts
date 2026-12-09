@@ -71,6 +71,7 @@ async function cameraApp({ localGuard = true, cameraStudio = true, trackTurns = 
 
 const cameraRequests = [
   { method: 'GET', url: scenesUrl },
+  { method: 'POST', url: `${scenesUrl}/stage/duplicate`, payload: { name: 'Copy' } },
   { method: 'POST', url: exportUrl },
 ] as const
 
@@ -120,6 +121,24 @@ test('lists scenes for an active desktop Camera Studio turn', async () => {
   expect(result.statusCode).toBe(200)
   expect(result.json()).toMatchObject({ scenes: [{ id: created.json().scene.id, name: 'Set A' }] })
   expect(isCameraTurnActive).toHaveBeenCalledExactlyOnceWith(turnScope.cameraTurnId, scope)
+})
+
+test('allows an active camera turn to duplicate a scene only inside its drama', async () => {
+  const { app, headers, activeTurns, turnScope } = await cameraApp()
+  const createScene = async (url: string) => (await app.inject({
+    method: 'POST', url, headers: windowHeaders, payload: { name: 'Set A' },
+  })).json().scene.id as string
+  const sourceId = await createScene(scenesUrl)
+  const otherId = await createScene(`/api/dramas/${OTHER_DRAMA}/scenes3d`)
+  const duplicate = (id: string) => app.inject({
+    method: 'POST', url: `${scenesUrl}/${id}/duplicate`, headers, payload: { name: 'Rainy set' },
+  })
+  const copied = await duplicate(sourceId)
+  expect(copied.statusCode).toBe(201)
+  expect(copied.json().scene).toMatchObject({ name: 'Rainy set', sourceSceneId: sourceId, dramaId: DRAMA })
+  expect((await duplicate(otherId)).statusCode).toBe(404)
+  activeTurns.delete(turnScope.cameraTurnId)
+  expect((await duplicate(sourceId)).statusCode).toBe(403)
 })
 
 test('revokes Camera Studio access when the turn ends and keeps ordinary delegated reads', async () => {

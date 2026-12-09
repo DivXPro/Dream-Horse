@@ -38,6 +38,7 @@ import { DesktopUpdateButton } from './DesktopUpdateButton.js'
 import { WorkspaceLoading } from './WorkspaceLoading.js'
 import { useMinimumLoading, type WorkspaceLoadingTiming } from './useMinimumLoading.js'
 import { StageEditorErrorBoundary } from '../stage/StageEditorErrorBoundary.js'
+import { connectBrowserCamera } from '../stage/browserCameraAgent.js'
 import { WritingStartView } from '../views/WritingStartView.js'
 import { InteractionWorkshopView } from '../views/InteractionWorkshopView.js'
 import { useInteractionWorkshopLabels } from '../interactive/interaction-workshop-labels.js'
@@ -146,6 +147,16 @@ export function AppShell({ onSelectDrama, stageLoadingTiming }: {
       productionOrigin: { episodeId, sceneId: scriptSceneId, rollId },
     })
   }), [dramaId])
+  useEffect(() => window.dreamloomCamera?.onOpenStage?.(({ dramaId: targetDrama, sceneId }) => {
+    if (targetDrama !== dramaId) return
+    location.hash = buildHash({ name: 'stageEditor', dramaId: targetDrama, sceneId })
+  }), [dramaId])
+  useEffect(() => {
+    if (!dramaId || window.dreamloomCamera) return
+    return connectBrowserCamera(dramaId, (sceneId) => {
+      location.hash = buildHash({ name: 'stageEditor', dramaId, sceneId })
+    })
+  }, [dramaId])
   const isPortal =
     route.name === 'home' ||
     route.name === 'dramas' ||

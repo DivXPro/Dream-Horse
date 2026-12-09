@@ -51,6 +51,7 @@ export interface AgentApi {
   deleteEpisodeOutline(episodeId: string): Promise<ApiResult<null>>
   postScriptHistory(batches: unknown[]): Promise<ApiResult<null>>
   listStageScenes(): Promise<ApiResult<StageSceneSummary[]>>
+  duplicateStageScene(sourceSceneId: string, name: string, signal?: AbortSignal): Promise<ApiResult<StageSceneSummary>>
   saveProductionExport(target: CameraProductionDestination, output: CameraProductionExport, signal: AbortSignal): Promise<ApiResult<CameraProductionReceipt>>
   listCharacters(): Promise<ApiResult<Character[]>>
   listSets(): Promise<ApiResult<Set[]>>
@@ -160,6 +161,10 @@ export function createAgentApi(dramaId: string, fetchRoute: (path: string, init?
       call('DELETE', `/episode-outlines/${encodeURIComponent(episodeId)}`),
     postScriptHistory: (batches) => call('POST', '/history/batches', { batches }),
     listStageScenes: async () => mapOk(await call<{ scenes: StageSceneSummary[] }>('GET', '/scenes3d'), (v) => v.scenes),
+    duplicateStageScene: async (sourceSceneId, name, signal) => mapOk(
+      await call<{ scene: StageSceneSummary }>('POST', `/scenes3d/${encodeURIComponent(sourceSceneId)}/duplicate`, { name }, signal),
+      ({ scene }) => scene,
+    ),
     async saveProductionExport(target, { kind, data, mimeType, fileName }, signal) {
       const form = new FormData()
       form.append('file', new Blob([data], { type: mimeType.split(';', 1)[0] ?? '' }), fileName)

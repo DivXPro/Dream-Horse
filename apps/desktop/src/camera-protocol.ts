@@ -49,6 +49,7 @@ export type CameraAgentViewState = {
 
 export type CameraExportReceipt = { status: 'canceled' } | { status: 'saved'; fileName?: string; production?: CameraProductionReceipt }
 export type ProductionStageNavigation = CameraProductionDestination & { dramaId: string }
+export type StageNavigation = Pick<ProductionStageNavigation, 'dramaId' | 'sceneId'>
 export type FormaModelOutput = { glb: ArrayBuffer; vertexCount: number } | { error: string }
 
 export type CameraIpc = {
@@ -65,6 +66,7 @@ export type CameraIpc = {
   onAgentCancel(handler: (id: number) => void): () => void
   onAgentTurnEnded(handler: (turnId: string) => void): () => void
   onOpenProductionStage(handler: (target: ProductionStageNavigation) => void): () => void
+  onOpenStage(handler: (target: StageNavigation) => void): () => void
   sceneReady(input: { projectId: string; destination: CameraProductionDestination }): Promise<void>
   sceneClosed(scene: { projectId: string }): Promise<void>
   onCommand(handler: (command: CameraCommand) => Promise<void>): () => void
@@ -88,6 +90,7 @@ export const cameraChannels = {
   saveAgentExport: 'camera-studio:save-agent-export',
   generateFormaModel: 'camera-studio:generate-forma-model',
   openProductionStage: 'camera-studio:open-production-stage',
+  openStage: 'camera-studio:open-stage',
   sceneReady: 'camera-studio:scene-ready',
 } as const
 
@@ -112,6 +115,12 @@ export function parseProductionStageNavigation(value: unknown): ProductionStageN
   return { dramaId, ...cameraProductionDestinationSchema.parse(target) }
 }
 
+export function parseStageNavigation(value: unknown): StageNavigation {
+  const { dramaId, ...target } = record(value, ['dramaId', 'sceneId'])
+  if (typeof dramaId !== 'string' || !idPattern.test(dramaId)) throw new Error('Invalid drama ID')
+  return { dramaId, ...cameraAgentInputs.openStage.parse(target) }
+}
+
 export function parseProductionStageReady(value: unknown) {
   const { projectId, destination } = record(value, ['projectId', 'destination'])
   return { projectId: parseProjectId(projectId), destination: cameraProductionDestinationSchema.parse(destination) }
@@ -126,7 +135,7 @@ export function parseCameraAgentRequest(input: unknown): CameraAgentRequest {
     throw new CameraAgentError('COMMAND_FAILED')
   }
   const parsed = parseCameraAgentCommand(command)
-  if (parsed.type === 'openProductionStage') throw new CameraAgentError('COMMAND_FAILED')
+  if (parsed.type === 'openProductionStage' || parsed.type === 'openStage') throw new CameraAgentError('COMMAND_FAILED')
   if (parsed.sceneId !== undefined && parsed.sceneId !== sceneId) {
     throw new CameraAgentError('SCENE_MISMATCH')
   }

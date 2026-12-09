@@ -20,6 +20,10 @@ import { listStageScenes, publishStageScene } from '../stage/api.js'
 import { StageEditorView } from './StageEditorView.js'
 import { DramaStageView } from './DramaStageView.js'
 
+vi.mock('../stage/stageObjectNames.js', () => ({
+  useStageObjectNames: vi.fn(),
+}))
+
 type StudioConfig = {
   project: string
   ui: { locale: string; portalContainer: HTMLElement; theme?: CameraStudioTheme }

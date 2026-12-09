@@ -365,7 +365,7 @@ function ChatSurface({
             ...(matches && position.rollId && !route.rollId ? { rollId: position.rollId } : {}),
           }, i18n.resolvedLanguage === 'zh-CN' ? 'zh-CN' : 'en')
         }
-        const editorHeaders = route.name === 'stageEditor' ? browserCameraChatHeaders(agent.dramaId, route.sceneId) : undefined
+        const editorHeaders = await browserCameraChatHeaders(agent.dramaId)
         const budgetContinuation = (requestMetadata as { budgetContinuation?: unknown } | null | undefined)
           ?.budgetContinuation === true
         return {

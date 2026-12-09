@@ -1,14 +1,22 @@
 // @vitest-environment node
 
 import type { CameraStudioApi, LibraryEntry, WritableLibrarySource } from '@dreamerbird/camera-studio'
+import type { IProject } from '@dreamerbird/core'
 import { parseCameraAgentCommand } from '@dreamloom/script-core'
 import { expect, test, vi } from 'vitest'
 import { runCameraAgentCommand, sequenceCameraAgentCommands, type CameraAgentView } from './cameraAgent.js'
 import { createCameraFormaModel } from './cameraFormaModel.js'
 import { renderCameraPreviewFrames } from './cameraPreviewRenderer.js'
+import { readStageObjectNames, setStageObjectName } from './stageObjectNames.js'
 import type { CameraAgentRequest } from '../../../desktop/src/camera-protocol.js'
 
 const scene = { dramaId: 'drama-a', sceneId: 'scene-a', name: 'The station' }
+const project = {} as IProject
+
+vi.mock('./stageObjectNames.js', () => ({
+  readStageObjectNames: vi.fn(() => new Map()),
+  setStageObjectName: vi.fn(),
+}))
 
 test('Forma receives the model name without the scene prefix', async () => {
   const putEntry = vi.fn()
@@ -24,7 +32,7 @@ test('Forma receives the model name without the scene prefix', async () => {
   } as unknown as WritableLibrarySource
 
   await runCameraAgentCommand(
-    { api }, { ...scene, name: '温尼贝戈房车' },
+    { api, sceneProps: { project } }, { ...scene, name: '温尼贝戈房车' },
     { id: 1, dramaId: scene.dramaId, sceneId: scene.sceneId, command }, vi.fn(), controller.signal, { timeSeconds: 0 },
     { library, generateFormaModel: async () => ({ glb: new ArrayBuffer(1), vertexCount: 8 }) },
   )
@@ -53,7 +61,7 @@ test('Forma preserves distinct placement names for identical models and shares t
     },
   } as unknown as CameraStudioApi
   const { signal } = new AbortController()
-  const place = (name: string) => createCameraFormaModel(api, library, {
+  const place = (name: string) => createCameraFormaModel(api, project, library, {
     type: 'createFormaModel', sceneId: scene.sceneId, expectedRevision: revision, name,
     position: { x: 0, y: 0, z: 0 }, script: 'seat = box(1,1,1)',
   }, signal, async () => ({ glb, vertexCount: 8 }))
@@ -76,7 +84,7 @@ function setup(api: Partial<CameraStudioApi>, view: CameraAgentView = { timeSeco
   const controller = new AbortController()
   const saveExport = vi.fn().mockResolvedValue({ status: 'saved', fileName: 'station-cut.png' })
   const dispatch = sequenceCameraAgentCommands((request, signal) =>
-    runCameraAgentCommand({ api: api as CameraStudioApi }, scene, request, saveExport, signal, view),
+    runCameraAgentCommand({ api: api as CameraStudioApi, sceneProps: { project } }, scene, request, saveExport, signal, view),
   )
   let requestId = 8
   const execute = (command: CameraAgentRequest['command'], dramaId = scene.dramaId) =>
@@ -165,6 +173,35 @@ test('deleting a model does not require it to mount', async () => {
   await expect(execute(command)).resolves.toEqual({ type: 'editStage', sceneId: scene.sceneId, revision: 8, operation })
   expect(get).not.toHaveBeenCalled()
   expect(deleteObject).toHaveBeenCalledExactlyOnceWith({ objectId, expectedRevision: 7 })
+})
+
+test('renames a scene instance by ID and reports its display name during inspection', async () => {
+  const objectId = 'model:Chair'
+  const names = new Map<string, string>()
+  let revision = 7
+  vi.mocked(setStageObjectName).mockImplementationOnce((_project, key, name) => {
+    names.set(key, name)
+    revision += 1
+  })
+  vi.mocked(readStageObjectNames).mockReturnValueOnce(names)
+  const chair = { id: objectId, kind: 'model', key: 'Chair', mounted: false, props: null } as const
+  const { execute } = setup({
+    objects: { get: async (args: { objectId: string }) => {
+      if (args.objectId !== objectId) throw { code: 'OBJECT_NOT_FOUND' }
+      return chair
+    } } as unknown as CameraStudioApi['objects'],
+    scene: { getSnapshot: async () => ({ revision, objects: [chair] }) },
+    selection: { get: async () => ({ objectIds: [] }), selectObject: vi.fn(), clear: vi.fn() },
+    sequence: { getState: async () => ({ length: 10, position: 0, playing: false }) } as CameraStudioApi['sequence'],
+  })
+  const command = parseCameraAgentCommand({ type: 'editStage', sceneId: scene.sceneId, expectedRevision: 7,
+    operation: { type: 'renameObject', objectId, name: '窗边椅' },
+  })
+  await expect(execute(command)).resolves.toMatchObject({ revision: 8, operation: { objectId, name: '窗边椅' } })
+  await expect(execute(command)).rejects.toMatchObject({ code: 'REVISION_CONFLICT' })
+  await expect(execute({ type: 'inspect' })).resolves.toMatchObject({
+    objects: [{ objectId, label: '窗边椅' }],
+  })
 })
 
 test.each([

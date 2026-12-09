@@ -20,7 +20,7 @@ async function callTool(tools: Record<string, Tool>, name: string, input: unknow
   })
 }
 
-test('Camera Studio tools are assembled only when a desktop capability is supplied', () => {
+test('Camera Studio tools are assembled only when a host capability is supplied', () => {
   const headless = buildAgentTools(execution)
   const desktop = buildAgentTools({
     ...execution,
@@ -59,6 +59,7 @@ test('Camera Studio chat replies stay in plain language unless details are reque
 test.each([
   { type: 'bindPath', objectId: 'model:Dancer', pathId: 'path:Orbit', orient: true },
   { type: 'deleteObject', objectId: 'model:Dancer' },
+  { type: 'renameObject', objectId: 'model:Dancer', name: '舞者' },
 ] as const)('sends the revision-guarded $type operation through the stage capability', async (operation) => {
   const input = {
     sceneId: 'scene-3d-1', expectedRevision: 5,
@@ -106,6 +107,42 @@ test('a desktop agent finds an existing stage in the drama and opens it for the 
   expect(fetchRoute).toHaveBeenCalledWith('/api/dramas/drama-1/scenes3d', { method: 'GET' })
   expect(executeScript).toHaveBeenCalledWith('attach_production_stage', { rollId, stage: { id: sceneId, name: target.name } })
   expect(cameraStudio).toHaveBeenCalledWith({ type: 'openProductionStage', ...target }, undefined)
+})
+
+test.each([
+  ['desktop', false],
+  ['web', true],
+] as const)('the %s Agent finds a named base scene, duplicates it, and opens the returned copy', async (_platform, editorOnly) => {
+  const source = { id: 'stage_base', name: '码头基础场景' }
+  const copy = { id: 'stage_copy', name: '码头雨夜', sourceSceneId: source.id }
+  const root = '/api/dramas/drama-1/scenes3d'
+  const scenes = [source]
+  const fetchRoute = vi.fn(async (path: string, init?: RequestInit) => {
+    if (path === root && init?.method === 'GET') return Response.json({ scenes })
+    if (path === `${root}/${source.id}/duplicate` && init?.method === 'POST') {
+      expect(JSON.parse(String(init.body))).toEqual({ name: copy.name })
+      scenes.push(copy)
+      return Response.json({ scene: copy }, { status: 201 })
+    }
+    throw new Error(`Unexpected request ${path}`)
+  })
+  const executeScript = vi.fn()
+  const opened = { type: 'openStage', sceneId: copy.id, name: copy.name } as const
+  const cameraStudio = vi.fn(async () => opened)
+  const tools = buildAgentTools({
+    ...execution, agentApi: createAgentApi('drama-1', fetchRoute), executeScript, cameraStudio,
+    cameraStudioEditorOnly: editorOnly,
+  })
+
+  expect(await callTool(tools, 'list_camera_studio_scenes', {})).toEqual({ scenes: [{ sceneId: source.id, name: source.name }] })
+  const duplicate = await callTool(tools, 'duplicate_camera_studio_scene', { sourceSceneId: source.id, name: copy.name })
+  expect(duplicate).toEqual({ sceneId: copy.id, sourceSceneId: source.id, name: copy.name })
+  expect(await callTool(tools, 'open_camera_studio_scene', { sceneId: copy.id })).toEqual(opened)
+  expect(cameraStudio).toHaveBeenCalledExactlyOnceWith({ type: 'openStage', sceneId: copy.id }, undefined)
+  expect(executeScript).not.toHaveBeenCalled()
+  expect('open_camera_studio_for_roll' in tools).toBe(!editorOnly)
+  expect('export_camera_studio_still' in tools).toBe(!editorOnly)
+  expect('export_camera_studio_video' in tools).toBe(!editorOnly)
 })
 
 test('saves the rendered file and its roll attachment in a single scoped business request', async () => {

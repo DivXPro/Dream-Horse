@@ -26,7 +26,7 @@ beforeAll(async () => {
   assetsDir = mkdtempSync(join(tmpdir(), 'dreamloom-test-stage-publishing-'))
   storage = createLocalObjectStorage(assetsDir)
   app = await buildServer({ dbPath: ':memory:', assetStorage: storage })
-  await registerTestDramas(app, ['w-scene', 'w-import', 'w-model', 'w-model-import', 'w-errors', 'w-other'])
+  await registerTestDramas(app, ['w-scene', 'w-import', 'w-model', 'w-model-import', 'w-errors', 'w-other', 'w-copy'])
 })
 
 afterAll(async () => {
@@ -110,6 +110,57 @@ async function sceneRow(id: string) {
 async function entryRow(id: string) {
   return (await app.db.select().from(scene3dLibraryEntries).where(eq(scene3dLibraryEntries.id, id)))[0]
 }
+
+test('duplicates a saved scene using independent state and the same drama assets', async () => {
+  const modelBlob = await upload('w-copy', Buffer.from('duplicate-model'))
+  const texture = Buffer.from('duplicate-texture')
+  const textureBlob = await upload('w-copy', texture)
+  const model = entry('duplicate-model', 'model', modelBlob)
+  await putEntry('w-copy', model, [{ blobId: modelBlob, role: 'model' }])
+  const state = { placements: JSON.stringify([{ libraryEntryId: model.id }]), texture: textureBlob }
+  const source = await saveScene(await createScene('w-copy', '码头'), state)
+  const root = '/api/dramas/w-copy/scenes3d'
+  const copyResponse = await app.inject({
+    method: 'POST', url: `${root}/${source.id}/duplicate`, payload: { name: '  雨夜码头  ' },
+  })
+  expect(copyResponse.statusCode).toBe(201)
+  const copy = copyResponse.json().scene as StageSceneDocument
+  expect(copy).toMatchObject({
+    dramaId: 'w-copy', scope: 'drama', name: '雨夜码头', sourceSceneId: source.id,
+    revision: 1, libraryEntryIds: [model.id], state,
+  })
+  expect(copy.id).not.toBe(source.id)
+  expect((await app.inject({ method: 'GET', url: root })).json().scenes.map(
+    (scene: StageSceneDocument) => scene.id,
+  )).toEqual([source.id, copy.id])
+  const refs = await app.db.select().from(scene3dBlobRefs).where(eq(scene3dBlobRefs.ownerId, copy.id))
+  expect(refs).toEqual([expect.objectContaining({ blobId: textureBlob, cacheState: 'committed' })])
+  const dependencies = await app.db.select().from(scene3dSceneLibraryEntries).where(eq(scene3dSceneLibraryEntries.sceneId, copy.id))
+  expect(dependencies).toEqual([expect.objectContaining({ entryId: model.id, cacheState: 'committed' })])
+
+  await saveScene(source, { ...state, lighting: 'day' })
+  expect((await app.inject({ method: 'GET', url: `${root}/${copy.id}` })).json().scene).toEqual(copy)
+  expect((await app.inject({ method: 'DELETE', url: `${root}/${source.id}` })).statusCode).toBe(204)
+
+  const blob = await app.inject({ method: 'GET', url: `/api/dramas/w-copy/stage-library/blobs/${textureBlob}` })
+  expect(blob.statusCode).toBe(200)
+  expect(blob.rawPayload).toEqual(texture)
+  const modelDeletion = await app.inject({ method: 'DELETE', url: `/api/dramas/w-copy/stage-library/entries/${model.id}` })
+  expect(modelDeletion.statusCode).toBe(409)
+  expect(modelDeletion.json().error.code).toBe('ASSET_IN_USE')
+})
+
+test('duplicates empty scenes, validating the name and restricting copies to the source drama', async () => {
+  const source = await createScene('w-copy', '空摄影棚')
+  const duplicate = (dramaId: string, name: string) => app.inject({
+    method: 'POST', url: `/api/dramas/${dramaId}/scenes3d/${source.id}/duplicate`, payload: { name },
+  })
+  expect((await duplicate('w-other', '外部副本')).statusCode).toBe(404)
+  expect((await duplicate('w-copy', '  ')).statusCode).toBe(400)
+  const copied = await duplicate('w-copy', '空摄影棚副本')
+  expect(copied.statusCode).toBe(201)
+  expect(copied.json().scene).toMatchObject({ revision: 1, state: null, libraryEntryIds: [] })
+})
 
 test('scene publishing and import clone independent remapped snapshots with shared blobs', async () => {
   const modelBlob = await upload('w-scene', Buffer.from('publish-scene-model'))

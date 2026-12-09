@@ -1,4 +1,5 @@
 import type { CameraStudioApi, WritableLibrarySource } from '@dreamerbird/camera-studio'
+import type { IProject } from '@dreamerbird/core'
 import { CameraAgentError, createId, type CameraAgentCommand, type CameraAgentResult } from '@dreamloom/script-core'
 import type { FormaModelOutput } from '../../../desktop/src/camera-protocol.js'
 import { editCameraStage } from './cameraStageAgent.js'
@@ -8,7 +9,7 @@ type CreateFormaModel = Extract<CameraAgentCommand, { type: 'createFormaModel' }
 type FormaModelResult = Extract<CameraAgentResult, { type: 'createFormaModel' }>
 
 export async function createCameraFormaModel(
-  api: CameraStudioApi, library: WritableLibrarySource, command: CreateFormaModel, signal: AbortSignal,
+  api: CameraStudioApi, project: IProject, library: WritableLibrarySource, command: CreateFormaModel, signal: AbortSignal,
   generateGlb: () => Promise<FormaModelOutput>,
 ): Promise<FormaModelResult> {
   const { sceneId, expectedRevision, name, position } = command
@@ -43,7 +44,7 @@ export async function createCameraFormaModel(
   }
 
   assertCameraAgentActive(signal)
-  const placement = await editCameraStage(api, {
+  const placement = await editCameraStage(api, project, {
     type: 'editStage', sceneId, expectedRevision, operation: { type: 'placeModel', assetId, position, name },
   }, signal, () => {})
   if (placement.type !== 'editStage' || placement.operation.type !== 'placeModel') {

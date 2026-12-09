@@ -67,6 +67,7 @@ const transformModel = z.object({
   }),
 }).strict()
 const deleteObject = z.object({ type: z.literal('deleteObject'), objectId }).strict()
+const renameObject = z.object({ type: z.literal('renameObject'), objectId, name: placementName }).strict()
 const createPath = z.object({
   type: z.literal('createPath'), preset: resourceId, center: vector.optional(),
 }).strict()
@@ -79,7 +80,7 @@ const previewInput = z.object({ sceneId, cameraId: cameraId.optional(), view: pr
 const hasOnePreviewCamera = ({ cameraId, view }: z.infer<typeof previewInput>) => !cameraId || !view
 
 const stageOperation = z.discriminatedUnion('type', [
-  placeModel, placePrimitive, transformModel, deleteObject, createPath, bindPath, setPathKeyframe, applyAnimation,
+  placeModel, placePrimitive, transformModel, deleteObject, renameObject, createPath, bindPath, setPathKeyframe, applyAnimation,
   extendTimeline, seekTimeline,
 ])
 
@@ -96,6 +97,7 @@ export const cameraAgentInputs = {
     script: z.string().trim().min(1).max(32_768),
   }).strict(),
   openProductionStage: cameraProductionDestinationSchema.extend({ name: stageName }),
+  openStage: z.object({ sceneId }).strict(),
   createCamera: z.object({
     sceneId,
     transform: z.object({ position: vector, rotation: vector }).strict().optional(),
@@ -125,6 +127,7 @@ const command = z.discriminatedUnion('type', [
   cameraAgentInputs.editStage.extend({ type: z.literal('editStage') }),
   cameraAgentInputs.createFormaModel.extend({ type: z.literal('createFormaModel') }),
   cameraAgentInputs.openProductionStage.extend({ type: z.literal('openProductionStage') }),
+  cameraAgentInputs.openStage.extend({ type: z.literal('openStage') }),
   cameraAgentInputs.createCamera.extend({ type: z.literal('createCamera') }),
   cameraAgentInputs.updateCamera.extend({ type: z.literal('updateCamera') }),
   cameraAgentInputs.activateCamera.extend({ type: z.literal('activateCamera') }),
@@ -148,6 +151,7 @@ const fileName = z.string().min(1).max(255)
 
 const result = z.union([
   cameraAgentInputs.openProductionStage.extend({ type: z.literal('openProductionStage') }),
+  cameraAgentInputs.openStage.extend({ type: z.literal('openStage'), name: stageName }),
   z.object({
     type: z.literal('inspect'), sceneId, name: z.string().min(1).max(120),
     revision, activeCameraId: cameraId.nullable(),
@@ -175,7 +179,7 @@ const result = z.union([
     type: z.literal('editStage'), sceneId, revision,
     operation: z.discriminatedUnion('type', [
       placeModel.extend({ objectId: modelId }), placePrimitive.extend({ objectId: modelId }),
-      transformModel, deleteObject, createPath.extend({ pathId }), bindPath, setPathKeyframe, applyAnimation,
+      transformModel, deleteObject, renameObject, createPath.extend({ pathId }), bindPath, setPathKeyframe, applyAnimation,
       extendTimeline, seekTimeline,
     ]),
   }).strict(),
@@ -208,7 +212,7 @@ export function parseCameraAgentResult(value: unknown): CameraAgentResult {
 }
 
 export const cameraAgentErrorCodes = [
-  'SCENE_NOT_OPEN', 'SCENE_MISMATCH', 'EDITOR_UNAVAILABLE', 'COMMAND_FAILED', 'REVISION_CONFLICT', 'ABORTED',
+  'SCENE_NOT_OPEN', 'SCENE_NOT_FOUND', 'SCENE_MISMATCH', 'EDITOR_UNAVAILABLE', 'COMMAND_FAILED', 'REVISION_CONFLICT', 'ABORTED',
   'PRODUCTION_DESTINATION_UNAVAILABLE', 'STAGE_OBJECT_UNAVAILABLE', 'INVALID_STAGE_EDIT', 'PREVIEW_UNAVAILABLE',
 ] as const
 export type CameraAgentErrorCode = (typeof cameraAgentErrorCodes)[number]

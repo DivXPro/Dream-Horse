@@ -298,12 +298,143 @@ describe('createServerRuntime:数据目录与存储', () => {
     }
   })
 
-  test.each(['vision', 'invalid-frame', 'wrong-frame-time', 'text-only'] as const)('the local editor serves its own %s chat', async (scenario) => {
+  test('transfers a browser chat from the catalog to a copied scene before accepting edits', async () => {
+    tmp = mkdtempSync(join(tmpdir(), 'dreamloom-runtime-'))
+    const rt = await runtime({ dataDir: join(tmp, 'data'), env: {}, enableJobSweep: false })
+    const dramaId = 'web-stage-copy'
+    const base = `/api/dramas/${dramaId}`
+    const url = `${base}/stage-agent`
+    const origin = { host: 'dreamloom.example', origin: 'https://dreamloom.example' }
+    const editorHeader = 'x-dreamloom-camera-editor'
+    await registerTestDramas(rt.app, [dramaId, 'other-web-stage'])
+    async function createStage(baseUrl: string, name: string) {
+      return (await rt.app.inject({ method: 'POST', url: `${baseUrl}/scenes3d`, payload: { name } })).json().scene
+    }
+    const source = await createStage(base, 'Dock')
+    const foreign = await createStage('/api/dramas/other-web-stage', 'Foreign stage')
+    const { session } = (await rt.app.inject({ method: 'POST', url: `${base}/agent/sessions`, payload: {} })).json()
+    let copyId: string
+    let step = 0
+    const names: string[] = []
+    const operation = { type: 'placePrimitive', kind: 'box', name: 'Rain shelter', position: { x: 0, y: 0, z: 0 } }
+    const model = new MockLanguageModelV4({
+      async doStream(options) {
+        if (step === 2) {
+          const { scenes } = (await rt.app.inject(`${base}/scenes3d`)).json()
+          copyId = scenes.find((scene: { sourceSceneId?: string }) => scene.sourceSceneId === source.id)?.id
+          expect(copyId).toBeTruthy()
+        }
+        const name = ['list_camera_studio_scenes', 'duplicate_camera_studio_scene', 'open_camera_studio_scene',
+          'inspect_camera_studio', 'edit_camera_studio_stage'][step++]
+        if (name) {
+          expect(options.tools?.map((tool) => tool.name)).toContain(name)
+          names.push(name)
+        }
+        const input = name === 'duplicate_camera_studio_scene' ? { sourceSceneId: source.id, name: 'Rainy dock' }
+          : name === 'open_camera_studio_scene' || name === 'inspect_camera_studio' ? { sceneId: copyId }
+          : name === 'edit_camera_studio_stage' ? { sceneId: copyId, expectedRevision: 1, operation } : {}
+        return { stream: simulateReadableStream({ chunks: [
+          ...(name ? [{ type: 'tool-call', toolCallId: name, toolName: name, input: JSON.stringify(input) } as const] : []),
+          {
+            type: 'finish', finishReason: name ? { unified: 'tool-calls', raw: 'tool_calls' } : { unified: 'stop', raw: 'stop' },
+            usage: { inputTokens: { total: 1, noCache: undefined, cacheRead: undefined, cacheWrite: undefined },
+              outputTokens: { total: 1, text: undefined, reasoning: undefined } },
+          },
+        ] }) }
+      },
+    })
+    rt.app.agentLlm = { defaultProvider: 'mock', providers: new Map([['mock', {
+      id: 'mock', capabilities: { models: ['mock-1'], toolCalling: true }, model: () => model,
+    }]]) }
+
+    let editorId = ''
+    const pending: Promise<void>[] = []
+    const send = (payload: object, headers = origin) => rt.app.inject({
+      method: 'POST', url, headers: { ...headers, [editorHeader]: editorId }, payload,
+    })
+    const socket = await rt.app.injectWS(url, { headers: origin }, { onInit(client) {
+      client.on('message', (data: Buffer) => {
+        const event = JSON.parse(String(data))
+        if (event.type === 'ready') editorId = event.editorId
+        if (event.type !== 'command') return
+        pending.push((async () => {
+          const { id, sceneId, command } = event.request
+          expect(sceneId).toBe(copyId)
+          if (command.type === 'openStage') {
+            expect((await send({ type: 'scene', sceneId: foreign.id })).statusCode).toBe(404)
+            expect((await send({ type: 'scene', sceneId }, { ...origin, origin: 'https://other.example' })).statusCode).toBe(404)
+            expect((await send({ id, result: { type: 'openStage', sceneId, name: 'Rainy dock' } })).statusCode).toBe(409)
+            expect((await send({ type: 'scene', sceneId })).statusCode).toBe(204)
+            expect((await send({ id, result: { type: 'openStage', sceneId, name: 'Rainy dock' } })).statusCode).toBe(204)
+          } else if (command.type === 'inspect') {
+            expect((await send({ id, result: { type: 'inspect', sceneId, name: 'Rainy dock', revision: 1, activeCameraId: null, cameras: [] } })).statusCode).toBe(204)
+          } else if (command.type === 'editStage') {
+            expect((await send({ id, result: { type: 'editStage', sceneId, revision: 2, operation: { ...operation, objectId: 'model:Rain shelter' } } })).statusCode).toBe(204)
+          }
+        })())
+      })
+    } })
+    try {
+      await vi.waitFor(() => expect(editorId).toBeTruthy())
+      const chat = await rt.app.inject({
+        method: 'POST', url: `${base}/agent/chat`, headers: { ...origin, [editorHeader]: editorId },
+        payload: { sessionId: session.id, messages: [{ id: 'copy-web', role: 'user', parts: [{ type: 'text', text: 'Copy Dock and edit the copy' }] }] },
+      })
+      await Promise.all(pending)
+      expect(names).toHaveLength(5)
+      expect(chat.body).toContain('model:Rain shelter')
+      expect(chat.body).not.toContain('EDITOR_UNAVAILABLE')
+    } finally {
+      socket.terminate()
+    }
+  })
+
+  test('keeps a browser stage connection scoped to its authenticated user and editor role', async () => {
+    tmp = mkdtempSync(join(tmpdir(), 'dreamloom-runtime-'))
+    const rt = await runtime({
+      dataDir: join(tmp, 'data'), env: {}, enableJobSweep: false,
+      principalProvider: { async resolve(request) {
+        return { userId: String(request.headers['x-test-user'] ?? LOCAL_USER_ID), actorType: 'user', scopes: [] }
+      } },
+    })
+    const dramaId = 'web-stage-membership'
+    const url = `/api/dramas/${dramaId}/stage-agent`
+    const headers = { host: 'dreamloom.example', origin: 'https://dreamloom.example' }
+    await registerTestDramas(rt.app, [dramaId])
+    await rt.app.db.insert(dramaMembers).values([
+      { dramaId, userId: 'another-editor', role: 'editor', createdAt: 1 },
+      { dramaId, userId: 'viewer', role: 'viewer', createdAt: 1 },
+    ])
+    expect((await rt.app.inject({ url, headers: { ...headers, 'x-test-user': 'viewer' } })).statusCode).toBe(403)
+    expect((await rt.app.inject({ url, headers: { ...headers, 'sec-fetch-site': 'cross-site' } })).statusCode).toBe(403)
+
+    let editorId = ''
+    const socket = await rt.app.injectWS(url, { headers }, { onInit(client) {
+      client.on('message', (data: Buffer) => {
+        const event = JSON.parse(String(data))
+        if (event.type === 'ready') editorId = event.editorId
+      })
+    } })
+    try {
+      await vi.waitFor(() => expect(editorId).toBeTruthy())
+      const announce = (userId: string) => rt.app.inject({
+        method: 'POST', url, headers: { ...headers, 'x-test-user': userId, 'x-dreamloom-camera-editor': editorId },
+        payload: { type: 'scene', sceneId: null },
+      })
+      expect((await announce('another-editor')).statusCode).toBe(404)
+      expect((await announce(LOCAL_USER_ID)).statusCode).toBe(204)
+      await rt.app.db.update(dramaMembers).set({ role: 'viewer' }).where(eq(dramaMembers.userId, LOCAL_USER_ID))
+      expect((await announce(LOCAL_USER_ID)).statusCode).toBe(403)
+    } finally {
+      socket.terminate()
+    }
+  })
+
+  test.each(['vision', 'invalid-frame', 'wrong-frame-time', 'text-only'] as const)('the browser editor serves its own %s chat', async (scenario) => {
     tmp = mkdtempSync(join(tmpdir(), 'dreamloom-runtime-'))
     const rt = await runtime({
       dataDir: join(tmp, 'data'),
       env: {},
-      browserCamera: true,
       enableJobSweep: false,
     })
     const host = 'localhost:5173'
@@ -327,6 +458,8 @@ describe('createServerRuntime:数据目录与存储', () => {
         const preview = names?.includes('preview_camera_studio_frames') && toolResults.length === 1
         if (inspect) {
           expect(names).toContain('edit_camera_studio_stage')
+          expect(names).toContain('duplicate_camera_studio_scene')
+          expect(names).toContain('open_camera_studio_scene')
           expect(names?.includes('preview_camera_studio_frames')).toBe(supportsImages)
           expect(names).not.toContain('export_camera_studio_video')
           expect(names).not.toContain('open_camera_studio_for_roll')
@@ -376,7 +509,7 @@ describe('createServerRuntime:数据目录与存储', () => {
       }]]),
     }
     const { session } = (await rt.app.inject({ method: 'POST', url: `${base}/agent/sessions`, payload: {} })).json()
-    const editorUrl = `${base}/scenes3d/${scene.id}/agent-editor`
+    const editorUrl = `${base}/stage-agent`
     await expect(rt.app.injectWS(editorUrl, {
       headers: { ...headers, origin: 'https://example.com' },
     })).rejects.toThrow('403')
@@ -418,6 +551,10 @@ describe('createServerRuntime:数据目录与存储', () => {
     })
     try {
       await vi.waitFor(() => expect(editorId).toBeTruthy())
+      expect((await rt.app.inject({
+        method: 'POST', url: editorUrl, headers: { ...headers, [editorHeader]: editorId },
+        payload: { type: 'scene', sceneId: scene.id },
+      })).statusCode).toBe(204)
       expect((await chat('from-another-tab')).body).not.toContain('Browser stage')
       expect(commands).toEqual([])
       const response = await chat('from-editor', editorId)

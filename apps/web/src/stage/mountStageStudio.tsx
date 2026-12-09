@@ -2,6 +2,7 @@ import { CameraScene, resetCameraStudio, useCameraStudio } from '@dreamerbird/ca
 import type { CameraStudioConfig, CameraStudioHandle } from '@dreamerbird/camera-studio'
 import { useEffect } from 'react'
 import { createRoot } from 'react-dom/client'
+import { useStageObjectNames } from './stageObjectNames.js'
 
 function StageCanvas({ config, onReady, onError, onClose }: {
   config: CameraStudioConfig
@@ -10,6 +11,7 @@ function StageCanvas({ config, onReady, onError, onClose }: {
   onClose: (() => void) | undefined
 }) {
   const studio = useCameraStudio(config)
+  useStageObjectNames(studio.ready ? studio.sceneProps.project : undefined)
   useEffect(() => {
     if (studio.error) onError(studio.error)
     if (!studio.ready) return

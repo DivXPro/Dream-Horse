@@ -200,7 +200,7 @@ function registerLocalApiGuard(
 export async function buildServer(opts: BuildServerOptions): Promise<FastifyInstance> {
   const mcpOptions = opts.localApiToken ? undefined : opts.remoteAgent
   const cameraStudio = opts.localApiToken ? opts.cameraStudio : undefined
-  const browserCamera = opts.browserCamera && !opts.localApiToken && !opts.principalProvider &&
+  const browserCamera = opts.browserCamera !== false && opts.appRuntime !== 'desktop' && !opts.localApiToken &&
     (!opts.remoteAgent || opts.remoteAgent.mcpOnly) ? createBrowserCamera() : undefined
   const oauthOrigin = mcpOptions && opts.principalProvider && opts.mcpOAuthOrigin
     ? normalizeMcpOAuthOrigin(opts.mcpOAuthOrigin) : undefined

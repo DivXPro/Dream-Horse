@@ -17,7 +17,8 @@ import {
 } from '../stage/api.js'
 import { createHttpLibrarySource } from '../stage/httpLibrarySource.js'
 
-vi.mock('../stage/api.js', () => ({
+vi.mock('../stage/api.js', async (importOriginal) => ({
+  ...await importOriginal<typeof import('../stage/api.js')>(),
   createStageScene: vi.fn(),
   deleteStageScene: vi.fn(),
   getStageScene: vi.fn(),
@@ -142,6 +143,31 @@ describe('DramaStageView', () => {
       { name: '雨夜码头', state: document.state, expectedRevision: 3 },
     ))
     expect(await screen.findByRole('button', { name: '打开场景 雨夜码头' })).toBeInTheDocument()
+  })
+
+  test('duplicates a scene from its menu and opens the new scene independently', async () => {
+    const copy = { ...document, id: 'scene_copy', sourceSceneId: scene.id, name: '雨夜码头', revision: 1 }
+    const fetchFn: typeof fetch = async (input, init) => {
+      if (!String(input).endsWith('/api/dramas/w1/scenes3d/scene_1/duplicate') || init?.method !== 'POST') {
+        return new Response(null, { status: 404 })
+      }
+      if (JSON.parse(String(init.body)).name !== copy.name) return new Response(null, { status: 400 })
+      return Response.json({ scene: copy }, { status: 201 })
+    }
+    render(<DramaStageView dramaId="w1" fetchFn={fetchFn} />)
+
+    fireEvent.click(await screen.findByRole('button', { name: '场景 码头夜景 操作', expanded: false }))
+    fireEvent.click(await screen.findByRole('menuitem', { name: '复制场景' }))
+    const dialog = await screen.findByRole('dialog', { name: '复制场景' })
+    const input = within(dialog).getByLabelText('场景名称')
+    expect(input).toHaveValue('码头夜景（副本）')
+    fireEvent.change(input, { target: { value: '  雨夜码头  ' } })
+    fireEvent.click(within(dialog).getByRole('button', { name: '复制场景' }))
+
+    const copyButton = await screen.findByRole('button', { name: '打开场景 雨夜码头' })
+    expect(screen.getByRole('button', { name: '打开场景 码头夜景' })).toBeInTheDocument()
+    fireEvent.click(copyButton)
+    expect(location.hash).toBe('#/stage/scene_copy')
   })
 
   test('deletes only after AlertDialog confirmation', async () => {

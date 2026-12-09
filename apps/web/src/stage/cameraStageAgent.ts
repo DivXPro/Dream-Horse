@@ -1,6 +1,8 @@
 import type { CameraStudioApi, SceneObjectId } from '@dreamerbird/camera-studio'
+import type { IProject } from '@dreamerbird/core'
 import { CameraAgentError, parseCameraAgentResult, type CameraAgentCommand } from '@dreamloom/script-core'
 import { assertCameraAgentActive } from './desktopCamera.js'
+import { setStageObjectName } from './stageObjectNames.js'
 
 type ListResources = Extract<CameraAgentCommand, { type: 'listResources' }>
 type EditStage = Extract<CameraAgentCommand, { type: 'editStage' }>
@@ -40,8 +42,8 @@ export async function waitForMountedStageObject(api: CameraStudioApi, objectId: 
   }
 }
 
-async function runStageEdit(api: CameraStudioApi, { expectedRevision, operation }: EditStage, signal: AbortSignal, seek: (position: number) => void) {
-  if ('objectId' in operation && operation.type !== 'deleteObject') {
+async function runStageEdit(api: CameraStudioApi, project: IProject, { expectedRevision, operation }: EditStage, signal: AbortSignal, seek: (position: number) => void) {
+  if ('objectId' in operation && operation.type !== 'deleteObject' && operation.type !== 'renameObject') {
     await waitForMountedStageObject(api, operation.objectId, signal)
     assertCameraAgentActive(signal)
   }
@@ -67,6 +69,14 @@ async function runStageEdit(api: CameraStudioApi, { expectedRevision, operation 
     case 'deleteObject': {
       const { revision } = await api.objects.delete({ objectId: operation.objectId, expectedRevision })
       return { revision, operation }
+    }
+    case 'renameObject': {
+      const { key } = await api.objects.get({ objectId: operation.objectId })
+      const { revision } = await api.scene.getSnapshot()
+      assertCameraAgentActive(signal)
+      if (revision !== expectedRevision) throw new CameraAgentError('REVISION_CONFLICT')
+      setStageObjectName(project, key, operation.name)
+      return { revision: (await api.scene.getSnapshot()).revision, operation }
     }
     case 'createPath': {
       const { preset, center } = operation
@@ -114,9 +124,9 @@ async function runStageEdit(api: CameraStudioApi, { expectedRevision, operation 
   }
 }
 
-export async function editCameraStage(api: CameraStudioApi, command: EditStage, signal: AbortSignal, seek: (position: number) => void) {
+export async function editCameraStage(api: CameraStudioApi, project: IProject, command: EditStage, signal: AbortSignal, seek: (position: number) => void) {
   try {
-    const changes = await runStageEdit(api, command, signal, seek)
+    const changes = await runStageEdit(api, project, command, signal, seek)
     assertCameraAgentActive(signal)
     return parseCameraAgentResult({ type: command.type, sceneId: command.sceneId, ...changes })
   } catch (cause) {

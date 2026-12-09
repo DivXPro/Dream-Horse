@@ -130,7 +130,7 @@ export async function createServerRuntime(
       ...(opts.loadAgentPlugins ? { loadAgentPlugins: opts.loadAgentPlugins } : {}),
       ...(opts.localApiToken ? { localApiToken: opts.localApiToken } : {}),
       ...(opts.cameraStudio ? { cameraStudio: opts.cameraStudio } : {}),
-      ...(opts.browserCamera ? { browserCamera: true } : {}),
+      ...(opts.browserCamera !== undefined ? { browserCamera: opts.browserCamera } : {}),
       ...(opts.principalProvider ? { principalProvider: opts.principalProvider } : {}),
       ...(opts.remoteAgent ? { remoteAgent: opts.remoteAgent } : {}),
       ...(mcpOAuthOrigin ? { mcpOAuthOrigin } : {}),

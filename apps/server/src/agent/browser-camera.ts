@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto'
 import type { FastifyInstance, FastifyRequest } from 'fastify'
 import { base64ToBytes } from '@dreamloom/script-core'
 import {
-  CameraAgentError, cameraAgentErrorCodes, cameraEditorHeader, cameraPreviewLimits, parseCameraAgentResult,
+  CameraAgentError, cameraAgentErrorCodes, cameraAgentInputs, cameraEditorHeader, cameraPreviewLimits, parseCameraAgentResult,
   type CameraAgentCommand, type CameraAgentExecutor, type CameraAgentResult, type CameraAgentScope,
 } from '@dreamloom/script-core/camera-agent'
 import { z } from 'zod'
@@ -10,14 +10,16 @@ import { requireTenant } from '../tenancy.js'
 
 type PendingCommand = {
   command: CameraAgentCommand
+  sceneId: string
   finish(outcome: CameraAgentResult | CameraAgentError): void
 }
 
 type Editor = {
   dramaId: string
   userId: string
-  sceneId: string
+  sceneId: string | null
   origin: string
+  sceneAnnouncement: number
   bind(lifetime?: AbortSignal): CameraAgentExecutor
   pending: Map<number, PendingCommand>
 }
@@ -35,12 +37,15 @@ function supportsEditorCommand(command: CameraAgentCommand) {
     command.type !== 'exportVideo' && command.type !== 'createFormaModel'
 }
 
-function localOrigin(request: FastifyRequest) {
+function sameOrigin(request: FastifyRequest) {
   const { host, origin } = request.headers
-  if (host && /^(?:localhost|127\.0\.0\.1|\[::1\])(?::\d+)?$/.test(host) && origin === `http://${host}`) {
-    return origin
-  }
+  const site = request.headers['sec-fetch-site']
+  if (!origin || !host || (site !== undefined && site !== 'same-origin')) return
+  const url = URL.parse(origin)
+  if (url?.host === host && url.origin === origin && (url.protocol === 'https:' || url.protocol === 'http:')) return origin
 }
+
+const sceneAnnouncement = z.object({ type: z.literal('scene'), sceneId: cameraAgentInputs.openStage.shape.sceneId.nullable() }).strict()
 
 export function createBrowserCamera() {
   const editors = new Map<string, Editor>()
@@ -48,38 +53,35 @@ export function createBrowserCamera() {
   function editorFor(request: FastifyRequest, scope: Pick<CameraAgentScope, 'dramaId' | 'userId'>) {
     const id = request.headers[cameraEditorHeader]
     const editor = typeof id === 'string' ? editors.get(id) : undefined
-    if (editor && editor.origin === localOrigin(request) &&
+    if (editor && editor.origin === sameOrigin(request) &&
       editor.dramaId === scope.dramaId && editor.userId === scope.userId) return editor
   }
 
   return {
     bind(request: FastifyRequest, scope: CameraAgentScope, lifetime?: AbortSignal) {
-      if (requireTenant(request).principal.actorType === 'user') return editorFor(request, scope)?.bind(lifetime)
+      const tenant = requireTenant(request)
+      if (tenant.role !== 'viewer' && tenant.principal.actorType === 'user') return editorFor(request, scope)?.bind(lifetime)
     },
-    register(app: FastifyInstance, scenePath: string, readScene: (dramaId: string, sceneId: string) => Promise<unknown>) {
-      const url = `${scenePath}/agent-editor`
-      type Params = { dramaId: string; sceneId: string }
+    register(app: FastifyInstance, readScene: (dramaId: string, sceneId: string) => Promise<unknown>) {
+      const url = '/api/dramas/:dramaId/stage-agent'
+      type Params = { dramaId: string }
       app.get<{ Params: Params }>(url, {
         websocket: true,
         preHandler: async (request, reply) => {
-          const { dramaId, role, principal } = requireTenant(request)
-          if (!localOrigin(request) || principal.actorType !== 'user' || role === 'viewer') return reply.code(403).send()
-          if (!await readScene(dramaId, request.params.sceneId)) return reply.code(404).send()
+          const { role, principal } = requireTenant(request)
+          if (!sameOrigin(request) || principal.actorType !== 'user' || role === 'viewer') return reply.code(403).send()
         },
       }, (socket, request) => {
         const { dramaId, userId } = requireTenant(request)
-        const { sceneId } = request.params
         const editorId = randomUUID()
         const pending = new Map<number, PendingCommand>()
         let sequence = 0
         let takeover: { id: string; release(): void } | undefined
-        const execute = async (command: CameraAgentCommand, signal?: AbortSignal, turnId?: string): Promise<CameraAgentResult> => {
+        function available(turnId?: string) {
+          return editors.get(editorId) === editor && socket.readyState === socket.OPEN && (!takeover || takeover.id === turnId)
+        }
+        function execute(command: CameraAgentCommand, sceneId: string, signal?: AbortSignal, turnId?: string): Promise<CameraAgentResult> {
           if (signal?.aborted) throw new CameraAgentError('ABORTED')
-          if (!editors.has(editorId) || socket.readyState !== socket.OPEN || (takeover && takeover.id !== turnId)) {
-            throw new CameraAgentError('EDITOR_UNAVAILABLE')
-          }
-          if (command.sceneId !== undefined && command.sceneId !== sceneId) throw new CameraAgentError('SCENE_MISMATCH')
-          if (!supportsEditorCommand(command)) throw new CameraAgentError('EDITOR_UNAVAILABLE')
           const id = ++sequence
           return new Promise((resolve, reject) => {
             function finish(outcome: CameraAgentResult | CameraAgentError) {
@@ -95,7 +97,7 @@ export function createBrowserCamera() {
             }
             const abort = () => cancel()
             const timer = setTimeout(() => cancel('EDITOR_UNAVAILABLE'), 30_000)
-            pending.set(id, { command, finish })
+            pending.set(id, { command, sceneId, finish })
             signal?.addEventListener('abort', abort, { once: true })
             socket.send(JSON.stringify({ type: 'command', request: { id, dramaId, sceneId, turnId, command } }), (error?: Error) => {
               if (error) finish(new CameraAgentError('EDITOR_UNAVAILABLE'))
@@ -103,26 +105,41 @@ export function createBrowserCamera() {
           })
         }
         function bind(lifetime?: AbortSignal): CameraAgentExecutor {
-          if (!lifetime) return (command, signal) => execute(command, signal)
-          const id = randomUUID()
+          const id = lifetime ? randomUUID() : undefined
+          let boundSceneId = editor.sceneId
           const release = () => {
             if (takeover?.id !== id) return
             takeover = undefined
-            lifetime.removeEventListener('abort', release)
+            lifetime?.removeEventListener('abort', release)
             if (socket.readyState === socket.OPEN) socket.send(JSON.stringify({ type: 'turnEnded', turnId: id }))
           }
           return async (command, signal) => {
-            if (lifetime.aborted || signal?.aborted) throw new CameraAgentError('ABORTED')
-            if (socket.readyState === socket.OPEN && !takeover &&
-                (command.sceneId === undefined || command.sceneId === sceneId) &&
-                supportsEditorCommand(command)) {
-              takeover = { id, release }
-              lifetime.addEventListener('abort', release, { once: true })
+            const abort = signal && lifetime ? AbortSignal.any([signal, lifetime]) : signal ?? lifetime
+            if (abort?.aborted) throw new CameraAgentError('ABORTED')
+            if (!available(id) || !supportsEditorCommand(command)) throw new CameraAgentError('EDITOR_UNAVAILABLE')
+            if (command.type === 'openStage' && !await readScene(dramaId, command.sceneId)) {
+              throw new CameraAgentError('SCENE_NOT_FOUND')
             }
-            return execute(command, signal ? AbortSignal.any([signal, lifetime]) : lifetime, id)
+            if (abort?.aborted) throw new CameraAgentError('ABORTED')
+            if (!available(id) || [...pending.values()].some(({ command }) => command.type === 'openStage') ||
+                (command.type === 'openStage' && pending.size > 0)) throw new CameraAgentError('EDITOR_UNAVAILABLE')
+            if (editor.sceneId !== boundSceneId && (command.type !== 'openStage' || editor.sceneId !== command.sceneId)) {
+              throw new CameraAgentError('SCENE_MISMATCH')
+            }
+            const target = command.type === 'openStage' ? command.sceneId : boundSceneId
+            if (!target) throw new CameraAgentError('SCENE_NOT_OPEN')
+            if (command.sceneId !== undefined && command.sceneId !== target) throw new CameraAgentError('SCENE_MISMATCH')
+            if (id && !takeover) {
+              takeover = { id, release }
+              lifetime?.addEventListener('abort', release, { once: true })
+            }
+            const result = await execute(command, target, abort, id)
+            if (result.type === 'openStage') boundSceneId = result.sceneId
+            return result
           }
         }
-        editors.set(editorId, { dramaId, userId, sceneId, origin: localOrigin(request)!, bind, pending })
+        const editor: Editor = { dramaId, userId, sceneId: null, origin: sameOrigin(request)!, sceneAnnouncement: 0, bind, pending }
+        editors.set(editorId, editor)
         const heartbeat = setInterval(() => {
           if (socket.readyState === socket.OPEN) socket.ping()
         }, 25_000)
@@ -136,10 +153,20 @@ export function createBrowserCamera() {
         socket.send(JSON.stringify({ type: 'ready', editorId }))
       })
 
-      app.post<{ Params: Params; Body: { id?: number; result?: unknown; error?: unknown } }>(url, (request, reply) => {
+      app.post<{ Params: Params; Body: { type?: unknown; id?: number; result?: unknown; error?: unknown } }>(url, async (request, reply) => {
         const tenant = requireTenant(request)
-        const editor = tenant.principal.actorType === 'user' && editorFor(request, tenant)
-        if (!editor || editor.sceneId !== request.params.sceneId) return reply.code(404).send()
+        const editor = tenant.role !== 'viewer' && tenant.principal.actorType === 'user' && editorFor(request, tenant)
+        if (!editor) return reply.code(404).send()
+        if (request.body?.type === 'scene') {
+          const announced = sceneAnnouncement.safeParse(request.body)
+          if (!announced.success) return reply.code(400).send()
+          const { sceneId } = announced.data
+          const sequence = ++editor.sceneAnnouncement
+          if (sceneId && !await readScene(tenant.dramaId, sceneId)) return reply.code(404).send()
+          if (sequence !== editor.sceneAnnouncement) return reply.code(409).send()
+          editor.sceneId = sceneId
+          return reply.code(204).send()
+        }
         const { id, result, error } = request.body ?? {}
         const pending = typeof id === 'number' ? editor.pending.get(id) : undefined
         if (!pending) return reply.code(404).send()
@@ -149,9 +176,10 @@ export function createBrowserCamera() {
             throw new CameraAgentError(code ?? 'COMMAND_FAILED')
           }
           const parsed = parseCameraAgentResult(pending.command.type === 'previewFrames' ? browserPreview.parse(result) : result)
-          if (parsed.type !== pending.command.type || parsed.sceneId !== editor.sceneId) {
+          if (parsed.type !== pending.command.type || parsed.sceneId !== pending.sceneId) {
             throw new CameraAgentError('COMMAND_FAILED')
           }
+          if (editor.sceneId !== pending.sceneId) return reply.code(409).send()
           pending.finish(parsed)
         } catch (cause) {
           pending.finish(cause instanceof CameraAgentError ? cause : new CameraAgentError('COMMAND_FAILED'))

@@ -462,6 +462,45 @@ describe('Agent IPC for the active Camera Studio scene', () => {
     await expect(response).resolves.toMatchObject({ production })
   })
 
+  it('waits for the standalone copy to mount and points the same Agent turn at that scene', async () => {
+    const lifetime = new AbortController()
+    const execute = bindCameraAgentSession(win, scope, lifetime.signal)
+    const copyAddress = { ...address, projectId: 'stage:stage_copy' }
+    vi.mocked(fetch).mockResolvedValueOnce(Response.json({
+      scene: { id: 'stage_copy', dramaId: scope.dramaId, name: 'Studio at night', state: null, revision: 1 },
+    }))
+    let opened = false
+    const open = execute({ type: 'openStage', sceneId: 'stage_copy' }).then((result) => {
+      opened = true
+      return result
+    })
+    void open.catch(() => {})
+    try {
+      const [closeChannel, closeId, closeCommand] = webContents.send.mock.lastCall!
+      expect(closeChannel).toBe(cameraChannels.command)
+      expect(closeCommand).toEqual({ type: 'close' })
+      await invoke(cameraChannels.sceneClosed, { projectId: address.projectId })
+      ipcMain.emit(cameraChannels.commandResult, sender, closeId)
+      await vi.waitFor(() => expect(webContents.send).toHaveBeenLastCalledWith(
+        cameraChannels.openStage, { dramaId: scope.dramaId, sceneId: 'stage_copy' },
+      ))
+      await invoke(cameraChannels.loadScene, copyAddress)
+      expect(opened).toBe(false)
+      await invoke(cameraChannels.editorMounted, { projectId: copyAddress.projectId, revision: 1 })
+      await expect(open).resolves.toEqual({ type: 'openStage', sceneId: 'stage_copy', name: 'Studio at night' })
+
+      await expect(execute({ type: 'inspect', sceneId: 'stage_1' })).rejects.toMatchObject({ code: 'SCENE_MISMATCH' })
+      const inspecting = execute({ type: 'inspect', sceneId: 'stage_copy' })
+      const [channel, request] = webContents.send.mock.lastCall!
+      expect(channel).toBe(cameraChannels.agentCommand)
+      const result = { type: 'inspect', sceneId: 'stage_copy', name: 'Studio at night', revision: 1, activeCameraId: null, cameras: [] }
+      ipcMain.emit(cameraChannels.agentResult, sender, request.id, { ok: true, result })
+      await expect(inspecting).resolves.toEqual(result)
+    } finally {
+      lifetime.abort()
+    }
+  })
+
   it('cancels a pending request and refuses a late export', async () => {
     const controller = new AbortController()
     const response = bindCameraAgentSession(win, scope)({ type: 'exportVideo', sceneId: 'stage_1' }, controller.signal)

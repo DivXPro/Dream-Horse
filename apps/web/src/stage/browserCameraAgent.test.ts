@@ -1,0 +1,90 @@
+import { beforeEach, expect, test, vi } from 'vitest'
+import { cameraEditorHeader } from '@dreamloom/script-core/camera-agent'
+import { attachBrowserCameraEditor, browserCameraChatHeaders, connectBrowserCamera } from './browserCameraAgent.js'
+import { runCameraAgentCommand } from './cameraAgent.js'
+
+vi.mock('./cameraAgent.js', () => ({ runCameraAgentCommand: vi.fn() }))
+
+class Socket extends EventTarget {
+  static OPEN = 1
+  static instances: Socket[] = []
+  readyState = Socket.OPEN
+
+  constructor(readonly url: URL) {
+    super()
+    Socket.instances.push(this)
+  }
+
+  receive(event: unknown) {
+    this.dispatchEvent(new MessageEvent('message', { data: JSON.stringify(event) }))
+  }
+
+  close() {
+    this.readyState = 3
+    this.dispatchEvent(new Event('close'))
+  }
+}
+
+beforeEach(() => { Socket.instances = [] })
+
+test('keeps the tab connected, flushes the old editor, and waits for the copy to mount before acknowledging open', async () => {
+  vi.stubGlobal('WebSocket', Socket)
+  const posted: unknown[] = []
+  vi.stubGlobal('fetch', vi.fn(async (_url, request?: RequestInit) => {
+    posted.push(JSON.parse(String(request?.body)))
+    return new Response(null, { status: 204 })
+  }))
+  const makeEditor = (sceneId: string, name: string) => {
+    const editor = { api: {}, sceneProps: {}, flushState: vi.fn(async () => {}), setReadOnly: vi.fn(async () => {}) }
+    const detach = attachBrowserCameraEditor({ dramaId: 'drama', sceneId, name }, () => editor as never, () => {}, {}, () => {})
+    return { editor, detach }
+  }
+  const source = makeEditor('source', 'Base stage')
+  const navigate = vi.fn(() => source.detach())
+  const disconnect = connectBrowserCamera('drama', navigate)
+  let detachCopy = () => {}
+  try {
+    const socket = Socket.instances[0]!
+    expect(socket.url.pathname).toBe('/api/dramas/drama/stage-agent')
+    const headers = browserCameraChatHeaders('drama')
+    socket.receive({ type: 'ready', editorId: 'tab-id' })
+    await expect(headers).resolves.toEqual({ [cameraEditorHeader]: 'tab-id' })
+
+    vi.mocked(runCameraAgentCommand).mockResolvedValueOnce({
+      type: 'inspect', sceneId: 'source', name: 'Base stage', revision: 1, activeCameraId: null, cameras: [],
+    })
+    socket.receive({ type: 'command', request: {
+      id: 1, dramaId: 'drama', sceneId: 'source', turnId: 'turn', command: { type: 'inspect' },
+    } })
+    await vi.waitFor(() => expect(posted.at(-1)).toMatchObject({ id: 1, result: { sceneId: 'source' } }))
+
+    socket.receive({ type: 'command', request: {
+      id: 2, dramaId: 'drama', sceneId: 'copy', turnId: 'turn', command: { type: 'openStage', sceneId: 'copy' },
+    } })
+    await vi.waitFor(() => expect(navigate).toHaveBeenCalledWith('copy'))
+    expect(source.editor.flushState).toHaveBeenCalledTimes(1)
+    expect(source.editor.setReadOnly.mock.calls).toEqual([[true], [false]])
+    expect(posted).not.toContainEqual(expect.objectContaining({ id: 2 }))
+
+    const copy = makeEditor('copy', 'Rainy stage')
+    detachCopy = copy.detach
+    await vi.waitFor(() => expect(posted.slice(2)).toEqual([
+      { type: 'scene', sceneId: null }, { type: 'scene', sceneId: 'copy' },
+      { id: 2, result: { type: 'openStage', sceneId: 'copy', name: 'Rainy stage' } },
+    ]))
+    expect(Socket.instances).toHaveLength(1)
+
+    vi.mocked(runCameraAgentCommand).mockResolvedValueOnce({ type: 'editStage', sceneId: 'copy', revision: 2,
+      operation: { type: 'placePrimitive', kind: 'box', objectId: 'model:Shelter', position: { x: 0, y: 0, z: 0 } } })
+    socket.receive({ type: 'command', request: { id: 3, dramaId: 'drama', sceneId: 'copy', turnId: 'turn', command: {
+      type: 'editStage', sceneId: 'copy', expectedRevision: 1, operation: { type: 'placePrimitive', kind: 'box', position: { x: 0, y: 0, z: 0 } },
+    } } })
+    await vi.waitFor(() => expect(posted.at(-1)).toMatchObject({ id: 3, result: { sceneId: 'copy', revision: 2 } }))
+    expect(copy.editor.flushState).toHaveBeenCalledTimes(1)
+  } finally {
+    disconnect?.()
+    detachCopy()
+    source.detach()
+    vi.unstubAllGlobals()
+  }
+})

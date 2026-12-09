@@ -590,11 +590,123 @@ test('two chats edit separate 3D scenes after switching the editor', async ({}, 
   }
 })
 
-test('Agent names library models and primitives at placement in the scene object list', async () => {
+test('Agent finds a base scene, names and opens a copy, then edits the copy in the same turn', async () => {
+  const workDir = await mkdtemp(join(tmpdir(), 'dreamloom-agent-stage-copy-e2e-'))
+  const baseName = 'Dock set'
+  const copyName = 'Dock in the rain'
+  const propName = 'Rain shelter'
+  const answer = 'The rain shelter is on the Dock in the rain stage.'
+  let app: ElectronApplication | undefined
+  let copyId: string | undefined
+  const model = await startModelServer((last) => {
+    if (!last) return toolCall('load-skill', 'load_agent_skill', { skillId: 'camera-studio-production' })
+    const response = JSON.parse(last.content)
+    if (response.error) throw new Error(`${last.tool_call_id}: ${JSON.stringify(response.error)}`)
+    switch (last.tool_call_id) {
+      case 'load-skill':
+        expect(response.content).toContain('duplicate_camera_studio_scene')
+        return toolCall('find-base', 'list_camera_studio_scenes', {})
+      case 'find-base': {
+        const scenes = response.scenes as { sceneId: string; name: string }[]
+        const source = scenes.find(({ name }) => name === baseName)
+        if (!source) throw new Error('Missing the requested base scene')
+        return toolCall('copy-base', 'duplicate_camera_studio_scene', { sourceSceneId: source.sceneId, name: copyName })
+      }
+      case 'copy-base':
+        expect(response).toMatchObject({ sceneId: expect.any(String), name: copyName })
+        copyId = response.sceneId as string
+        return toolCall('open-copy', 'open_camera_studio_scene', { sceneId: copyId })
+      case 'open-copy':
+        expect(parseCameraAgentResult(response)).toEqual({ type: 'openStage', sceneId: copyId, name: copyName })
+        return toolCall('inspect-copy', 'inspect_camera_studio', { sceneId: copyId })
+      case 'inspect-copy': {
+        const result = parseCameraAgentResult(response)
+        if (result.type !== 'inspect') throw new Error('The copy was not inspected')
+        expect(result.sceneId).toBe(copyId)
+        expect(result.objects).toContainEqual(expect.objectContaining({ label: 'Dock platform' }))
+        return toolCall('edit-copy', 'edit_camera_studio_stage', {
+          sceneId: result.sceneId, expectedRevision: result.revision,
+          operation: { type: 'placePrimitive', kind: 'box', name: propName, position: { x: 2, y: 0, z: 0 } },
+        })
+      }
+      case 'edit-copy':
+        expect(parseCameraAgentResult(response)).toMatchObject({ type: 'editStage', sceneId: copyId, operation: { name: propName } })
+        return { content: answer }
+      default:
+        throw new Error(`Unexpected tool result ${last.tool_call_id}`)
+    }
+  })
+
+  try {
+    app = await launchCameraApp(workDir, model.baseUrl)
+    const page = await app.firstWindow()
+    await page.waitForURL(/^http:\/\/127\.0\.0\.1:\d+\//)
+    const { root, sourceId, currentId } = await page.evaluate(async (name) => {
+      async function write(url: string, payload: object, method = 'POST') {
+        const response = await fetch(url, {
+          method, headers: { 'content-type': 'application/json' }, body: JSON.stringify(payload),
+        })
+        if (!response.ok) throw new Error(await response.text())
+        return response.json()
+      }
+      const drama = await write('/api/dramas', { name: 'Stage variants' })
+      const root = `/api/dramas/${drama.id}/scenes3d`
+      const { scene: source } = await write(root, { name })
+      const { scene: current } = await write(root, { name: 'Another scene' })
+      await write(`${root}/${source.id}`, {
+        name, expectedRevision: source.revision,
+        state: {
+          definitionVersion: '0.4.0', revisionHistory: [], sheetsById: {
+            Scene: { staticOverrides: { byObject: { Placements: { list: JSON.stringify([
+              { key: 'Dock platform', primitive: 'box', position: { x: 0, y: 0, z: 0 } },
+            ]) } } } },
+          },
+        },
+      }, 'PUT')
+      localStorage.setItem('dreamloom-language', 'en')
+      return { root, sourceId: source.id as string, currentId: current.id as string }
+    }, baseName)
+    await page.reload()
+    await page.evaluate((id) => { location.hash = `#/stage/${id}` }, currentId)
+    const stage = page.getByTestId('stage-editor')
+    await expect(stage.getByRole('button', { name: 'Add camera', exact: true })).toBeEnabled({ timeout: 25_000 })
+    await page.getByRole('button', { name: 'DreamHorse', exact: true }).click()
+    const panel = page.getByTestId('pi-panel')
+    await panel.getByRole('textbox').fill(`Use ${baseName} as the base for a copy named ${copyName}. Open the copy and place a ${propName}.`)
+    await panel.getByRole('button', { name: 'Send', exact: true }).click()
+    await expect(panel.getByText(answer, { exact: true })).toBeVisible({ timeout: 45_000 })
+    expect(copyId).toBeDefined()
+    await expect(stage).toHaveAttribute('data-stage-editor', copyId!)
+    const prop = stage.getByRole('region', { name: 'Scene objects' }).getByRole('listitem')
+      .filter({ hasText: /^Rain shelter$/ })
+    await expect(prop).toBeVisible()
+
+    const snapshots = await page.evaluate(async ({ root, sourceId, copyId }) => {
+      const source = (await (await fetch(`${root}/${sourceId}`)).json()).scene
+      const copy = (await (await fetch(`${root}/${copyId}`)).json()).scene
+      return { source, copy }
+    }, { root, sourceId, copyId })
+    expect(snapshots.source).toMatchObject({ id: sourceId, name: baseName, revision: 2 })
+    expect(JSON.stringify(snapshots.source.state)).not.toContain(propName)
+    expect(snapshots.copy).toMatchObject({ sourceSceneId: sourceId, name: copyName })
+    expect(JSON.stringify(snapshots.copy.state)).toContain(propName)
+    expect(model.failures).toEqual([])
+  } catch (error) {
+    if (model.failures.length) console.error('Scripted model errors', model.failures)
+    throw error
+  } finally {
+    await app?.close()
+    await model.close()
+    await rm(workDir, { recursive: true, force: true })
+  }
+})
+
+test('Agent names placed models and primitives and preserves an instance rename in a scene copy', async () => {
   const workDir = await mkdtemp(join(tmpdir(), 'dreamloom-stage-names-e2e-'))
   const actorName = '门口守卫'
+  const renamedActor = '雨夜值守'
   const markerName = 'Entrance Marker'
-  const labels = [actorName, markerName, `${markerName}-2`]
+  const labels = [renamedActor, markerName, `${markerName}-2`]
   const answer = 'The guard and both entrance markers are on the stage.'
   let app: ElectronApplication | undefined
   let revision: number
@@ -610,6 +722,10 @@ test('Agent names library models and primitives at placement in the scene object
     const marker = { type: 'placePrimitive', kind: 'box', name: markerName }
     if (result.type === 'inspect') {
       revision = result.revision
+      if (last.tool_call_id === 'verify-rename') {
+        expect(result.objects).toContainEqual(expect.objectContaining({ objectId: `model:${actorName}`, label: renamedActor }))
+        return { content: answer }
+      }
       return toolCall('find-model', 'list_camera_studio_resources', { sceneId: result.sceneId, kind: 'model', query: 'X Bot' })
     }
     if (result.type === 'listResources') {
@@ -627,8 +743,12 @@ test('Agent names library models and primitives at placement in the scene object
         expect(result.operation).toMatchObject({ type: 'placePrimitive', name: markerName, objectId: `model:${markerName}` })
         return edit('place-second-marker', { ...marker, position: { x: 5, y: 0, z: 0 } })
       }
-      expect(result.operation).toMatchObject({ type: 'placePrimitive', name: markerName, objectId: `model:${markerName}-2` })
-      return { content: answer }
+      if (last.tool_call_id === 'place-second-marker') {
+        expect(result.operation).toMatchObject({ type: 'placePrimitive', name: markerName, objectId: `model:${markerName}-2` })
+        return edit('rename-actor', { type: 'renameObject', objectId: `model:${actorName}`, name: renamedActor })
+      }
+      expect(result.operation).toEqual({ type: 'renameObject', objectId: `model:${actorName}`, name: renamedActor })
+      return toolCall('verify-rename', 'inspect_camera_studio', { sceneId: result.sceneId })
     }
     throw new Error(`Unexpected named placement reply for ${last.tool_call_id}`)
   })
@@ -656,7 +776,7 @@ test('Agent names library models and primitives at placement in the scene object
     await expect(stage.getByRole('button', { name: 'Add camera', exact: true })).toBeEnabled({ timeout: 25_000 })
     await page.getByRole('button', { name: 'DreamHorse', exact: true }).click()
     const panel = page.getByTestId('pi-panel')
-    await panel.getByRole('textbox').fill('Place X Bot as 门口守卫 and two boxes as entrance markers.')
+    await panel.getByRole('textbox').fill('Place X Bot as 门口守卫 and two boxes as entrance markers, then rename the guard to 雨夜值守.')
     await panel.getByRole('button', { name: 'Send', exact: true }).click()
     await expect(panel.getByText(answer)).toBeVisible()
     const sceneObjects = stage.getByRole('region', { name: 'Scene objects' }).getByRole('listitem')
@@ -671,6 +791,17 @@ test('Agent names library models and primitives at placement in the scene object
       const row = sceneObjects.filter({ has: page.getByText(name, { exact: true }) }).last()
       await expect(row).toBeVisible()
     }
+    await stage.getByRole('button', { name: 'Close scene', exact: true }).click()
+    await expect(stage).toHaveCount(0)
+    await page.getByRole('button', { name: 'Actions for scene Named placements scene' }).click()
+    await page.getByRole('menuitem', { name: 'Duplicate scene' }).click()
+    const copyDialog = page.getByRole('dialog', { name: 'Duplicate scene' })
+    await copyDialog.getByRole('textbox', { name: 'Scene name' }).fill('Rainy version')
+    await copyDialog.getByRole('button', { name: 'Duplicate scene', exact: true }).click()
+    await expect(page.getByRole('button', { name: 'Open scene Named placements scene' })).toBeVisible()
+    await page.getByRole('button', { name: 'Open scene Rainy version' }).click()
+    await expect(stage).not.toHaveAttribute('data-stage-editor', sceneId)
+    await expect(sceneObjects.filter({ has: page.getByText(renamedActor, { exact: true }) }).last()).toBeVisible()
     expect(model.failures).toEqual([])
   } catch (error) {
     if (model.failures.length) console.error('Scripted model errors', model.failures)

@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto'
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify'
-import { and, asc, eq, notExists, or } from 'drizzle-orm'
+import { and, asc, eq, inArray, notExists, or } from 'drizzle-orm'
 import jsonPatch from 'fast-json-patch'
 import {
   STAGE_STATE_VERSION,
@@ -12,6 +12,7 @@ import { LOCAL_USER_ID } from '../identity.js'
 import { writeDbBatch } from '../db/index.js'
 import {
   scene3dBlobRefs,
+  scene3dBlobs,
   scene3dLibraryEntries,
   scene3dPatchReceipts,
   scene3dSceneLibraryEntries,
@@ -26,6 +27,7 @@ import {
 import { importStageScene, publishStageScene } from '../stage/publishing.js'
 import { dramaRoleFor, requirePrincipal } from '../tenancy.js'
 import type { StageSceneChangedEvent } from '../realtime/event-bus.js'
+import { cameraSceneDuplicateRoute } from '../agent/delegated-routes.js'
 
 const scenePath = '/api/dramas/:dramaId/scenes3d/:sceneId'
 const patchMediaType = 'application/json-patch+json'
@@ -116,7 +118,71 @@ export function stageRoutes(app: FastifyInstance, options: {
     return scene
   }
 
-  options.browserCamera?.register(app, scenePath, readScene)
+  options.browserCamera?.register(app, readScene)
+
+  app.post(cameraSceneDuplicateRoute, async (request, reply) => {
+    const { dramaId, sceneId } = request.params as { dramaId: string; sceneId: string }
+    const name = parseName(request.body)
+    if (name === null) return badRequest(reply, 'name must be between 1 and 120 characters')
+    const source = await readScene(dramaId, sceneId)
+    if (!source) return notFound(reply, 'scene not found')
+
+    const userId = requirePrincipal(request).userId
+    const id = createId('stage')
+    const operationId = createId('stageop')
+    const now = Date.now()
+    const owner = { dramaId, userId, createdAt: now }
+    const copy: SceneRow = {
+      ...source,
+      ...owner,
+      id,
+      name,
+      sourceSceneId: source.id,
+      referenceOperationId: operationId,
+      cloneGroupId: null,
+      revision: 1,
+      updatedAt: now,
+    }
+
+    // Older scenes can retain missing dependencies in their state. Index the ones that still exist.
+    const entries = source.libraryEntryIdsJson.length === 0 ? [] : await db.select({ id: scene3dLibraryEntries.id })
+      .from(scene3dLibraryEntries).where(and(
+        inArray(scene3dLibraryEntries.id, source.libraryEntryIdsJson),
+        or(eq(scene3dLibraryEntries.dramaId, dramaId), eq(scene3dLibraryEntries.scope, 'global')),
+        stageCloneVisible(db, scene3dLibraryEntries.cloneGroupId),
+      ))
+    const blobs = source.blobRefsJson.length === 0 ? [] : await db.select({ id: scene3dBlobs.id })
+      .from(scene3dBlobs).where(
+        inArray(scene3dBlobs.id, source.blobRefsJson.map(({ blobId }) => blobId)),
+      )
+    const blobIds = new Set(blobs.map((blob) => blob.id))
+    const blobRefs = source.blobRefsJson.filter(({ blobId }) => blobIds.has(blobId))
+    const guard = db.select({ id: scene3dScenes.id }).from(scene3dScenes).where(and(
+      sceneScope(dramaId, sceneId), eq(scene3dScenes.revision, source.revision),
+    ))
+    const reference = { ...owner, operationId, cacheState: 'committed' as const }
+    if (request.cameraTurnIsActive && !await request.cameraTurnIsActive()) {
+      return reply.code(403).send({ error: { code: 'AGENT_SCOPE_FORBIDDEN', message: 'Camera Studio turn is no longer active' } })
+    }
+    const saved = await writeDbBatch(db, guard, [
+      db.insert(scene3dScenes).values(copy),
+      db.insert(scene3dWriteOperations).values({
+        ...owner, id: operationId, ownerType: 'scene', ownerId: id, state: 'committed',
+      }),
+      ...(entries.length > 0 ? [db.insert(scene3dSceneLibraryEntries).values(entries.map((entry) => ({
+        ...reference, sceneId: id, entryId: entry.id,
+      })))] : []),
+      ...(blobRefs.length > 0 ? [db.insert(scene3dBlobRefs).values(blobRefs.map((ref) => ({
+        ...ref, ...reference, ownerType: 'scene' as const, ownerId: id,
+      })))] : []),
+    ])
+    if (!saved) {
+      return await readScene(dramaId, sceneId)
+        ? conflict(reply, 'REVISION_CONFLICT', 'source scene was modified elsewhere')
+        : notFound(reply, 'scene not found')
+    }
+    return reply.code(201).send({ scene: sceneToDocument(copy) })
+  })
 
   app.post('/api/dramas/:dramaId/scenes3d/:sceneId/publish', async (request, reply) => {
     const { dramaId, sceneId } = request.params as { dramaId: string; sceneId: string }

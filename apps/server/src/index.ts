@@ -12,8 +12,6 @@ const listen = listenOptionsFromEnv(env)
 const runtime = await createServerRuntime({
   dataDir,
   env,
-  browserCamera: process.argv.includes('--dev-camera-agent') &&
-    /^(?:127\.0\.0\.1|localhost|::1)$/.test(listen.host),
   ...(remoteAgent ? { remoteAgent } : {}),
 })
 const { app } = runtime

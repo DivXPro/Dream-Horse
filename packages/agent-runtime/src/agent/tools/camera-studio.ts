@@ -16,6 +16,10 @@ const DESCRIPTIONS = {
     'zh-CN': '把本剧目已有的摄影棚场景挂接到指定制片胶片并打开编辑器。sceneId 从 list_camera_studio_scenes 获取，rollId 使用用户指定或制片查询确认的胶片 ID。',
     en: 'Attach an existing stage to the specified production roll and open its editor. Use a sceneId from list_camera_studio_scenes and the rollId specified by the user or found in production.',
   },
+  openStage: {
+    'zh-CN': '在摄影棚打开本剧目的指定 3D 场景。复制后使用回执里的副本 sceneId，打开成功后先查看该场景，再继续搭建。',
+    en: 'Open a scene from the current drama in Camera Studio. Use the returned copy sceneId after duplication. Inspect that scene once it opens before making edits.',
+  },
   inspect: {
     'zh-CN': '查看当前摄影棚的场景 ID、版本、选中对象、已放置模型、路径、机位和时间轴。省略 sceneId 时查看本剧目当前可操作的场景。',
     en: 'Inspect the active Camera Studio scene, including its ID, revision, selection, placed models, paths, cameras, and timeline. Omit sceneId to inspect the active scene for the current drama.',
@@ -25,8 +29,8 @@ const DESCRIPTIONS = {
     en: 'Search this Camera Studio library for models, animations, or path presets. Query by name or ID, and optionally filter assets by a known rig. Continue with the returned nextOffset.',
   },
   editStage: {
-    'zh-CN': '编辑当前摄影棚，每次执行一项操作。sceneId 和 expectedRevision 从查看结果或上次修改回执取得。摆放模型或基础几何体时，按 camera-studio-production Skill 把物件本身的简短名称填入 operation.name，省略场景和上级组合名。用户明确要求删除时，可用 deleteObject 删除单个模型、路径、锚点或机位，objectId 从 inspect_camera_studio 的结果取得。还可修改模型变换、创建预设路径、绑定角色、设置路径进度关键帧、应用库动作、延长时间轴或定位播放头。路径进度为 0–100，时间单位为秒，旋转为 XYZ 欧拉角（弧度）。',
-    en: 'Make one edit to the active Camera Studio stage. Use the sceneId and expectedRevision from inspection or the last edit. When placing a model or primitive, use the short object name in operation.name and omit scene and parent names. Follow the camera-studio-production skill. When the user explicitly asks to delete a model, path, anchor or camera, use deleteObject with the exact objectId from inspect_camera_studio. Also supports model transforms, preset paths, character path binding, path keyframes, library animations, timeline extension and seeking. Progress is 0–100, time is in seconds, and rotation is XYZ Euler angles in radians.',
+    'zh-CN': '编辑当前摄影棚，每次执行一项操作。sceneId 和 expectedRevision 从查看结果或上次修改回执取得。摆放模型或基础几何体时，按 camera-studio-production Skill 把物件本身的简短名称填入 operation.name，省略场景和上级组合名。用 renameObject（objectId、name）修改已放置对象的显示名。用 inspect_camera_studio 返回的 objectId 定位模型、路径、锚点或机位。用户明确要求删除时可用 deleteObject。还可修改模型变换、创建预设路径、绑定角色、设置路径进度关键帧、应用库动作、延长时间轴或定位播放头。路径进度为 0–100，时间单位为秒，旋转为 XYZ 欧拉角（弧度）。',
+    en: 'Make one edit to the active Camera Studio stage. Use the sceneId and expectedRevision from inspection or the last edit. When placing a model or primitive, use the short object name in operation.name and omit scene and parent names. Follow the camera-studio-production skill. Use renameObject (objectId, name) to change a placed object’s display name. Identify a model, path, anchor or camera by its exact objectId from inspect_camera_studio. Use deleteObject when the user explicitly requests deletion. Also supports model transforms, preset paths, character path binding, path keyframes, library animations, timeline extension and seeking. Progress is 0–100, time is in seconds, and rotation is XYZ Euler angles in radians.',
   },
   createFormaModel: {
     'zh-CN': '在桌面摄影棚中用 Forma-Pipe 脚本制作并摆放原创静态模型。name 填物件本身的简短名称，省略场景和上级组合名。将全部部件导入为一个剧目模型，并摆放在指定的世界坐标。使用当前场景 ID 和版本，返回资产 ID、对象 ID 和新版本。编写脚本前用 load_agent_skill 加载 forma 技能。',
@@ -62,6 +66,10 @@ const ERRORS = {
   SCENE_NOT_OPEN: {
     'zh-CN': '请先在摄影棚中打开当前剧目的 3D 场景。',
     en: 'Open a 3D scene for the current drama in Camera Studio first.',
+  },
+  SCENE_NOT_FOUND: {
+    'zh-CN': '当前剧目找不到指定的 3D 场景。请重新查看场景列表。',
+    en: 'The requested 3D scene was not found in the current drama. Check the scene list again.',
   },
   SCENE_MISMATCH: {
     'zh-CN': '目标 3D 场景与当前剧目打开的摄影棚场景不一致。请重新查看当前场景。',
@@ -102,8 +110,8 @@ const ERRORS = {
 } satisfies Record<CameraAgentError['code'], LocalizedText>
 
 const STUDIO_DIRECTIVE = {
-  'zh-CN': '涉及摄影棚操作时读取 camera-studio-production Skill。桌面端离开编辑器后，当前 3D 场景仍可在后台编辑和预览。先查看当前场景和选中对象，使用返回的 sceneId、对象 ID 和版本编辑。操作依赖前一步时逐项调用，使用上一条回执的 revision。只有用户要求导出时才导出，并根据回执说明保存结果和去向。',
-  en: 'Load the camera-studio-production skill for Camera Studio work. In the desktop app, the active 3D scene remains available for background edits and previews after leaving its editor. Inspect the active scene and selection first, then edit using its sceneId, object IDs and revision. Make dependent edits sequentially and use the revision from the last receipt. Export only when requested and report the result and destination from the receipt.',
+  'zh-CN': '涉及摄影棚操作时读取 camera-studio-production Skill。用户指定基础场景搭建剧情副本时，先查找该场景，创建并打开副本。桌面端离开编辑器后，当前 3D 场景仍可在后台编辑和预览。编辑前先查看目标场景和选中对象，使用返回的 sceneId、对象 ID 和版本。操作依赖前一步时逐项调用，使用上一条回执的 revision。只有用户要求导出时才导出，并根据回执说明保存结果和去向。',
+  en: 'Load the camera-studio-production skill for Camera Studio work. For a requested variant of a base scene, find the source, create the copy, and open it. In the desktop app, the active 3D scene remains available for background edits and previews after leaving its editor. Inspect the target scene and selection before editing, and use its sceneId, object IDs and revision. Make dependent edits sequentially and use the revision from the last receipt. Export only when requested and report the result and destination from the receipt.',
 } satisfies LocalizedText
 
 const STUDIO_REPLY = {
@@ -118,8 +126,8 @@ export function cameraStudioErrorResult(error: unknown, locale: AgentLocale) {
 
 export function cameraStudioDirective(locale: AgentLocale, previewAvailable: boolean, editorOnly = false): string {
   const studio = editorOnly ? {
-    'zh-CN': '本轮聊天已连接当前浏览器标签页中打开的 3D 场景。涉及摄影棚操作时读取 camera-studio-production Skill。先查看场景，再按顺序编辑，每次使用最新回执的版本。胶片挂接和导出请使用桌面端。',
-    en: 'This turn is connected to the open 3D stage in the current browser tab. Load the camera-studio-production skill, inspect the scene, and make dependent edits sequentially using the last receipt revision. Use the desktop app for roll attachments and exports.',
+    'zh-CN': '本轮聊天可以在当前浏览器标签页打开本剧目的 3D 场景。从基础场景搭建剧情画面时，读取 camera-studio-production Skill，按名称查找基础场景，复制并命名，打开副本后继续编辑。先查看目标场景，按顺序操作，每次使用最新回执的版本。胶片挂接和导出请使用桌面端。',
+    en: 'This turn can open 3D scenes from the current drama in this browser tab. To build a variant, load the camera-studio-production skill, find the base scene by name, make a named copy, and open the copy before editing. Inspect the target scene first and make dependent edits sequentially using the latest receipt revision. Use the desktop app for roll attachments and exports.',
   } : STUDIO_DIRECTIVE
   const visualReview = previewAvailable ? {
     'zh-CN': '需要核对布景、构图或动画时，调用 preview_camera_studio_frames 获取渲染帧。用 view 设置 Agent 临时摄像头的位置和朝向。本轮模型上下文只保留最近一帧，先记录当前观察，再换视角取帧。',
@@ -135,6 +143,7 @@ export function cameraStudioTools(
   execute: CameraAgentExecutor, locale: AgentLocale,
   options: { production?: { agentApi: AgentApi; executeScript: ScriptToolExecutor }; editorOnly?: boolean; forma?: boolean } = {},
 ): Record<string, Tool> {
+  const agentApi = options.production?.agentApi
   const production = options.editorOnly ? undefined : options.production
   const toolError = (error: unknown) => cameraStudioErrorResult(error, locale)
   const saveProductionExport: SaveCameraProductionExport | undefined = production && (async (target, output, signal) => {
@@ -161,9 +170,6 @@ export function cameraStudioTools(
           if (result.type !== command.type || (command.sceneId !== undefined && result.sceneId !== command.sceneId)) {
             throw new CameraAgentError('COMMAND_FAILED')
           }
-          if (exportToRoll && 'status' in result && result.status === 'saved' && result.production?.rollId !== exportToRoll) {
-            throw new CameraAgentError('PRODUCTION_DESTINATION_UNAVAILABLE')
-          }
           return result
         } catch (error) {
           return toolError(error)
@@ -173,7 +179,7 @@ export function cameraStudioTools(
   }
 
   return {
-    ...(production && {
+    ...(agentApi && {
       list_camera_studio_scenes: tool({
         description: pick({
           'zh-CN': '列出当前剧目已有的 3D 摄影棚场景，返回每个场景的 ID 和名称。',
@@ -183,11 +189,50 @@ export function cameraStudioTools(
         metadata: { impact: 'read', resource: 'camera-studio' } satisfies AgentToolMetadata,
         async execute() {
           try {
-            const scenes = apiValue(await production.agentApi.listStageScenes(), locale)
+            const scenes = apiValue(await agentApi.listStageScenes(), locale)
             return { scenes: scenes.map(({ id, name }) => ({ sceneId: id, name })) }
           } catch (error) { return toolError(error) }
         },
       }),
+      duplicate_camera_studio_scene: tool({
+        description: pick({
+          'zh-CN': '按 sourceSceneId 复制当前剧目中的基础 3D 场景，用 name 命名副本。从场景列表确认源场景，使用回执中的副本 sceneId 调用 open_camera_studio_scene。',
+          en: 'Duplicate a base 3D scene in the current drama using sourceSceneId and name the copy. Identify the source in the scene list, then pass the returned copy sceneId to open_camera_studio_scene.',
+        }, locale),
+        inputSchema: z.object({
+          sourceSceneId: cameraAgentInputs.openStage.shape.sceneId,
+          name: z.string().trim().min(1).max(120),
+        }).strict(),
+        metadata: { impact: 'write', resource: 'camera-studio' } satisfies AgentToolMetadata,
+        async execute({ sourceSceneId, name }, { abortSignal }) {
+          try {
+            if (abortSignal?.aborted) throw new CameraAgentError('ABORTED')
+            const result = await agentApi.duplicateStageScene(sourceSceneId, name, abortSignal)
+            if (!result.ok && result.status === 404) throw new CameraAgentError('SCENE_NOT_FOUND')
+            if (!result.ok && result.code === 'REVISION_CONFLICT') throw new CameraAgentError('REVISION_CONFLICT')
+            const scene = apiValue(result, locale)
+            return { sceneId: scene.id, name: scene.name, sourceSceneId }
+          } catch (error) { return toolError(abortSignal?.aborted ? new CameraAgentError('ABORTED') : error) }
+        },
+      }),
+      open_camera_studio_scene: tool({
+        description: pick(DESCRIPTIONS.openStage, locale),
+        inputSchema: cameraAgentInputs.openStage,
+        metadata: { impact: 'write', resource: 'camera-studio' } satisfies AgentToolMetadata,
+        async execute({ sceneId }, { abortSignal }) {
+          try {
+            if (abortSignal?.aborted) throw new CameraAgentError('ABORTED')
+            const scenes = apiValue(await agentApi.listStageScenes(), locale)
+            if (!scenes.some(({ id }) => id === sceneId)) throw new CameraAgentError('SCENE_NOT_FOUND')
+            if (abortSignal?.aborted) throw new CameraAgentError('ABORTED')
+            const result = parseCameraAgentResult(await execute({ type: 'openStage', sceneId }, abortSignal))
+            if (result.type !== 'openStage' || result.sceneId !== sceneId) throw new CameraAgentError('SCENE_MISMATCH')
+            return result
+          } catch (error) { return toolError(error) }
+        },
+      }),
+    }),
+    ...(production && {
       open_camera_studio_for_roll: tool({
         description: pick(DESCRIPTIONS.openProductionStage, locale),
         inputSchema: cameraAgentInputs.openProductionStage.pick({ sceneId: true, rollId: true }),

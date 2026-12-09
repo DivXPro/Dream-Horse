@@ -51,6 +51,17 @@ describe('Camera Studio Agent contract', () => {
     })).toThrow()
   })
 
+  it('validates the name and identity of a scene object rename and its receipt', () => {
+    const operation = { type: 'renameObject', objectId: 'model:Chair', name: '窗边椅' }
+    const command = { type: 'editStage', sceneId: 'stage_abc', expectedRevision: 2, operation }
+    expect(parseCameraAgentCommand({ ...command, operation: { ...operation, name: '  窗边椅  ' } })).toEqual(command)
+    expect(parseCameraAgentResult({ type: command.type, sceneId: command.sceneId, revision: 3, operation }))
+      .toMatchObject({ operation, revision: 3 })
+    for (const invalid of [{ name: ' ' }, { name: '长'.repeat(121) }, { objectId: 'asset:Chair' }]) {
+      expect(() => parseCameraAgentCommand({ ...command, operation: { ...operation, ...invalid } })).toThrow()
+    }
+  })
+
   it('accepts a scene-scoped Forma script and returns IDs without transferring GLB data', () => {
     const command = {
       type: 'createFormaModel', sceneId: 'stage_abc', expectedRevision: 2,

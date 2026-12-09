@@ -32,9 +32,10 @@ import { loadStageSceneSession, watchStageScene } from '../stage/sceneSync.js'
 import type { StageSceneSession } from '../stage/sceneSync.js'
 import { observeStageTimelineTheme, stageTheme } from '../stage/theme.js'
 import { attachStageViewPersistence } from '../stage/viewPersistence.js'
+import { useStageObjectNames } from '../stage/stageObjectNames.js'
 import { DreamLoomModelPicker } from '../stage/components/ModelPicker.js'
 import { StageMediaExportDialog } from '../stage/components/StageMediaExportDialog.js'
-import { connectBrowserCamera } from '../stage/browserCameraAgent.js'
+import { attachBrowserCameraEditor } from '../stage/browserCameraAgent.js'
 import { guardDesktopStageNavigation } from '../stage/desktopNavigation.js'
 import { createIsolatedStageRenderer } from '../stage/isolatedStageRenderer.js'
 
@@ -163,6 +164,8 @@ function StageEditorContent({
     },
   })
 
+  useStageObjectNames(studio.ready ? studio.sceneProps.project : undefined)
+
   useEffect(() => {
     if (!studio.ready) return
     let active = true
@@ -216,45 +219,49 @@ function StageEditorContent({
   studioRef.current = studio
 
   useEffect(() => {
-    if (import.meta.env.MODE !== 'development' || !studio.ready) return
+    if (window.dreamloomCamera || !studio.ready) return
     let mounted = true
     let stopGuard: (() => void) | undefined
+    let detach: (() => void) | undefined
     const renderer = createIsolatedStageRenderer({ projectId: `stage:${scene.id}`, dramaId: scene.dramaId, libraryBaseUrl })
-    const disconnect = connectBrowserCamera(
-      sceneUrl, { dramaId: scene.dramaId, sceneId: scene.id, name: scene.name }, () => studioRef.current!,
-      (locked) => {
-        if (!mounted) return
-        agentLock.current = locked
-        setAgentEditing(locked)
-        stopGuard?.()
-        if (locked) {
-          stopGuard = guardDesktopStageNavigation(async () => {
-            toast.info(i18n.t('stage.editor.agentEditing'))
-            throw new Error('Camera Studio is in use')
-          })
-        }
-      },
-      {
-        async sampleObjects(timeSeconds, signal) {
-          const editor = studioRef.current!
-          await editor.flushState()
-          return renderer.sampleObjects(editor.getCommittedSceneState(), timeSeconds, signal)
+    void studio.api?.ready.then(() => {
+      if (!mounted) return
+      detach = attachBrowserCameraEditor(
+        { dramaId: scene.dramaId, sceneId: scene.id, name: scene.name }, () => studioRef.current!,
+        (locked) => {
+          if (!mounted) return
+          agentLock.current = locked
+          setAgentEditing(locked)
+          stopGuard?.()
+          if (locked) {
+            stopGuard = guardDesktopStageNavigation(async () => {
+              toast.info(i18n.t('stage.editor.agentEditing'))
+              throw new Error('Camera Studio is in use')
+            })
+          }
         },
-        async preview(camera, timesMs, signal) {
-          const editor = studioRef.current!
-          await editor.flushState()
-          return renderer.preview(editor.getCommittedSceneState(), camera, timesMs, signal)
+        {
+          async sampleObjects(timeSeconds, signal) {
+            const editor = studioRef.current!
+            await editor.flushState()
+            return renderer.sampleObjects(editor.getCommittedSceneState(), timeSeconds, signal)
+          },
+          async preview(camera, timesMs, signal) {
+            const editor = studioRef.current!
+            await editor.flushState()
+            return renderer.preview(editor.getCommittedSceneState(), camera, timesMs, signal)
+          },
         },
-      },
-      renderer.dispose,
-    )
+        renderer.dispose,
+      )
+    }).catch(() => {})
     return () => {
       mounted = false
       stopGuard?.()
-      disconnect?.()
+      detach?.()
       renderer.dispose()
     }
-  }, [studio.ready, sceneUrl, scene.dramaId, scene.id, scene.name, libraryBaseUrl, i18n])
+  }, [studio.ready, studio.api, scene.dramaId, scene.id, scene.name, i18n])
 
   useLayoutEffect(() => onLoadingChange?.(!studio.ready), [onLoadingChange, studio.ready])
 

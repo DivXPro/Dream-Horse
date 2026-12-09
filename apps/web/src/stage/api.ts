@@ -110,6 +110,23 @@ export async function getStageScene(
   return body.scene
 }
 
+export async function duplicateStageScene(
+  options: StageApiOptions,
+  sceneId: string,
+  name: string,
+): Promise<StageSceneDocument> {
+  const body = await stageFetch<{ scene: StageSceneDocument }>(
+    options.fetchFn ?? fetch,
+    `${stageSceneUrl(options, sceneId)}/duplicate`,
+    {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ name }),
+    },
+  )
+  return body.scene
+}
+
 export async function getStageSceneMetadata(
   options: StageApiOptions,
   sceneId: string,

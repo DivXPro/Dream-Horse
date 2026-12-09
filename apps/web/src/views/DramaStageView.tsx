@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useId, useState } from 'react'
-import { Cube as Box, DotsThree as MoreHorizontal, Pencil, Plus, ArrowSquareOut as SquareArrowOutUpRight, Trash as Trash2, UploadSimple as Upload } from '@phosphor-icons/react'
+import { Copy, Cube as Box, DotsThree as MoreHorizontal, Pencil, Plus, ArrowSquareOut as SquareArrowOutUpRight, Trash as Trash2, UploadSimple as Upload } from '@phosphor-icons/react'
 import { toast } from 'sonner'
 import type { StageSceneDocument, StageSceneSummary } from '@dreamloom/script-core'
 import { appConfig } from '../config.js'
@@ -7,6 +7,7 @@ import { useHashRoute } from '../router.js'
 import {
   createStageScene,
   deleteStageScene,
+  duplicateStageScene,
   getStageScene,
   listStageScenes,
   publishStageScene,
@@ -60,6 +61,8 @@ type NameDialogProps = {
   onSubmit: (name: string) => Promise<void>
 }
 
+const sceneNameMaxLength = 120
+
 function apiOptions(dramaId: string, fetchFn?: typeof fetch): StageApiOptions {
   return {
     baseUrl: appConfig.apiBase.replace(/\/api\/?$/, ''),
@@ -69,7 +72,14 @@ function apiOptions(dramaId: string, fetchFn?: typeof fetch): StageApiOptions {
 }
 
 function errorMessage(error: unknown, t: TFunction): string {
-  return error instanceof Error ? error.message : t('stage.operationFailed')
+  return error instanceof Error ? errorText(error, t) : t('stage.operationFailed')
+}
+
+async function waitForSceneSave() {
+  const exit = await waitForStageSceneExit()
+  if (!exit.ok) {
+    throw exit.error instanceof Error ? exit.error : new UiError('stage.views.drama.exitSaveFailed')
+  }
 }
 
 function SceneNameDialog({
@@ -116,7 +126,7 @@ function SceneNameDialog({
               id={inputId}
               value={name}
               onChange={(event) => setName(event.target.value)}
-              maxLength={120}
+              maxLength={sceneNameMaxLength}
               autoFocus
               placeholder={t('stage.views.drama.namePlaceholder')}
               {...NO_SUGGESTIONS}
@@ -143,6 +153,8 @@ export function DramaStageView({ dramaId, fetchFn }: DramaStageViewProps) {
   const [loadError, setLoadError] = useState<string | null>(null)
   const [createOpen, setCreateOpen] = useState(false)
   const [renameTarget, setRenameTarget] = useState<StageSceneSummary | null>(null)
+  const [duplicateTarget, setDuplicateTarget] = useState<StageSceneSummary | null>(null)
+  const copySuffix = t('stage.views.drama.copySuffix')
   const [confirmation, setConfirmation] = useState<{
     action: 'delete' | 'publish'
     scene: StageSceneSummary
@@ -185,6 +197,14 @@ export function DramaStageView({ dramaId, fetchFn }: DramaStageViewProps) {
     toast.success(t('stage.views.drama.renamed'))
   }
 
+  const duplicate = async (name: string) => {
+    if (!duplicateTarget) return
+    await waitForSceneSave()
+    const created = await duplicateStageScene(apiOptions(dramaId, fetchFn), duplicateTarget.id, name)
+    setScenes((items) => [...items, created])
+    toast.success(t('stage.views.drama.duplicated', { name: created.name }))
+  }
+
   const confirm = async () => {
     if (!confirmation || confirmationPending) return
     setConfirmationPending(true)
@@ -196,10 +216,7 @@ export function DramaStageView({ dramaId, fetchFn }: DramaStageViewProps) {
         setScenes((items) => items.filter((item) => item.id !== confirmation.scene.id))
         toast.success(t('stage.views.drama.deleted', { name: confirmation.scene.name }))
       } else {
-        const exit = await waitForStageSceneExit()
-        if (!exit.ok) {
-          throw exit.error instanceof Error ? exit.error : new UiError('stage.views.drama.exitSaveFailed')
-        }
+        await waitForSceneSave()
         await publishStageScene(options, confirmation.scene.id)
         toast.success(t('stage.views.drama.published', { name: confirmation.scene.name }))
       }
@@ -269,6 +286,10 @@ export function DramaStageView({ dramaId, fetchFn }: DramaStageViewProps) {
                         <Pencil />
                         {t('stage.views.drama.menuRename')}
                       </DropdownMenuItem>
+                      <DropdownMenuItem onClick={() => setDuplicateTarget(scene)}>
+                        <Copy />
+                        {t('stage.views.drama.duplicate')}
+                      </DropdownMenuItem>
                       <DropdownMenuItem onClick={() => {
                         setConfirmationError(null)
                         setConfirmation({ action: 'publish', scene })
@@ -310,6 +331,17 @@ export function DramaStageView({ dramaId, fetchFn }: DramaStageViewProps) {
           submitLabel={t('common.save')}
           onClose={() => setRenameTarget(null)}
           onSubmit={rename}
+        />
+      )}
+      {duplicateTarget && (
+        <SceneNameDialog
+          key={duplicateTarget.id}
+          title={t('stage.views.drama.duplicate')}
+          description={t('stage.views.drama.duplicateDesc')}
+          initialName={duplicateTarget.name.slice(0, sceneNameMaxLength - copySuffix.length).replace(/[\uD800-\uDBFF]$/, '').trimEnd() + copySuffix}
+          submitLabel={t('stage.views.drama.duplicate')}
+          onClose={() => setDuplicateTarget(null)}
+          onSubmit={duplicate}
         />
       )}
       <AlertDialog
