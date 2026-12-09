@@ -16,6 +16,7 @@ import {
 } from '@dreamloom/script-core'
 import type {
   EntityStore,
+  InteractiveProject,
   ProductionImageNode,
   ProductionRoll,
   ProductionShot,
@@ -545,8 +546,8 @@ beforeEach(() => {
 /** fixture 三场的标题。 */
 const SCENE_HEADINGS = ['内景. 旧货码头 - 夜', '外景. 茶馆后门 - 日', '内景. 旧货码头 - 黄昏']
 
-function makeWorld() {
-  const session = createDramaSession({ ...seedFeatureFilm(), dramaId: 'drama_test' })
+function makeWorld(interactiveProject?: InteractiveProject) {
+  const session = createDramaSession({ ...seedFeatureFilm(), dramaId: 'drama_test', interactiveProject })
   const entityStore = createMemoryEntityStore(seedFeatureFilmEntities())
   // scene_001 的剧本分镜:@林萧,出场角色推导需要它。
   session.upsertShot({
@@ -845,8 +846,8 @@ function renderView(
   )
 }
 
-test('a storyboard canvas shot submits its saved image model', async () => {
-  const { session, entityStore } = makeWorld()
+test('a storyboard canvas shot submits its saved image model with the interactive project frame size', async () => {
+  const { session, entityStore } = makeWorld({ aspectRatio: '9:16', variables: [], flows: [] })
   const shot = session.getShotsByScene('scene_001' as SceneId)[0]!
   const api = fakeImageModelApi()
   renderView(session, entityStore, api, undefined, (
@@ -875,6 +876,7 @@ test('a storyboard canvas shot submits its saved image model', async () => {
     model: 'detail',
     targetAssetType: 'storyboard_shot',
     refId: shot.id,
+    size: { width: 1080, height: 1920 },
   }))
 })
 
@@ -2571,8 +2573,8 @@ describe('ProductionView 胶片管理(卡条)', () => {
 })
 
 describe('ProductionView 开拍链路(按卷)', () => {
-  const shootableWorld = () => {
-    const { session, entityStore } = makeWorld()
+  const shootableWorld = (interactiveProject?: InteractiveProject) => {
+    const { session, entityStore } = makeWorld(interactiveProject)
     const character = entityStore.getCharacter('character_001')!
     entityStore.upsertCharacter({ ...character, avatarAssetId: 'asset_avatar_1' })
     const roll = addRoll(session, { sceneId: 'scene_001' as SceneId })
@@ -3312,6 +3314,27 @@ describe('ProductionView 开拍链路(按卷)', () => {
     })
     const body = calls.find((call) => (call.url.includes('/video-gen/jobs') || call.url.includes('/video-gen/agent-jobs')) && call.body)!.body!
     expect(body.aspectRatio).toBe('9:16')
+  })
+
+  test('互动影片制片使用项目画幅并隐藏胶片画幅选项', async () => {
+    const { session, entityStore, roll } = shootableWorld({ aspectRatio: '9:16', variables: [], flows: [] })
+    session.upsertProductionRoll({ ...roll, aspectRatio: '16:9' })
+    upsertProductionShot(session, { rollId: roll.id, durationMs: 5000, imageAssetId: 'asset_sb_1' })
+    const { fetchFn, calls } = fakeApi(() => [])
+    renderView(session, entityStore, { fetchFn })
+
+    expect(await screen.findByTestId(`flow-shoot-preview-${roll.id}`)).toHaveAttribute('data-aspect-ratio', '9:16')
+    expect(screen.queryByTestId(`flow-shoot-aspect-trigger-${roll.id}`)).not.toBeInTheDocument()
+    fireEvent.contextMenu(screen.getByTestId(`roll-card-${roll.id}`))
+    fireEvent.click(await screen.findByTestId(`roll-shoot-settings-${roll.id}`))
+    const dialog = await screen.findByTestId(`roll-shoot-settings-dialog-${roll.id}`)
+    expect(within(dialog).queryByText('画幅比例')).not.toBeInTheDocument()
+    fireEvent.keyDown(dialog, { key: 'Escape' })
+    await waitFor(() => expect(dialog).not.toBeInTheDocument())
+
+    await screen.findByTestId(`flow-shoot-ready-${roll.id}`)
+    fireEvent.click(screen.getByTestId(`flow-shoot-${roll.id}`))
+    await waitFor(() => expect(calls.find(({ body }) => body?.rollId === roll.id)?.body).toMatchObject({ aspectRatio: '9:16' }))
   })
 
   test('画面风格展示电影和动画片例，可更新旧风格后开拍', async () => {

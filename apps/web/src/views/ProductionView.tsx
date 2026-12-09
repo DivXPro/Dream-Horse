@@ -311,6 +311,7 @@ function ProductionWorkspace({ initialPosition }: { initialPosition: ProductionP
   const scenes = useMemo(() => projection?.scenes ?? [], [projection])
 
   const settings = useMemo(() => session.getProductionSettings(), [session, version])
+  const fixedAspectRatio = useMemo(() => session.getInteractiveAspectRatio(), [session, version])
 
   // 每场的派生输入:制片胶片 / 制片分镜 / 剧本分镜 / 制片状态 / 布景 / 出场角色
   // (剧本分镜 mentions 并集,按出场顺序去重)。
@@ -1225,7 +1226,7 @@ function ProductionWorkspace({ initialPosition }: { initialPosition: ProductionP
       const nodeId = `image:${id}`
       const destination = position ?? positionInViewport('image', latest.id)
       const name = productionImageNextDefaultName(latest.imageNodes ?? [], 'generate')
-      const rollAspectRatio = rollShootSettings(latest, settings).aspectRatio
+      const rollAspectRatio = rollShootSettings(latest, settings, fixedAspectRatio).aspectRatio
       const aspectRatio =
         rollAspectRatio !== undefined && rollAspectRatio !== 'adaptive'
           ? rollAspectRatio
@@ -1248,7 +1249,7 @@ function ProductionWorkspace({ initialPosition }: { initialPosition: ProductionP
       })
       if (!position) revealNode(latest.id, nodeId)
     },
-    [currentRollModel, positionInViewport, revealNode, session, settings, t],
+    [currentRollModel, fixedAspectRatio, positionInViewport, revealNode, session, settings, t],
   )
 
   const uploadToolbarMedia = async (file: File, kind: 'image' | 'video') => {
@@ -1597,6 +1598,7 @@ function ProductionWorkspace({ initialPosition }: { initialPosition: ProductionP
       entityStore,
       assetStore,
       settings,
+      fixedAspectRatio,
       artStyles,
       scene: currentInput.scene,
       set: currentInput.set,
@@ -1656,6 +1658,7 @@ function ProductionWorkspace({ initialPosition }: { initialPosition: ProductionP
     entityStore,
     assetStore,
     settings,
+    fixedAspectRatio,
     artStyles,
     stateForRef,
     imageGen,
@@ -1770,6 +1773,7 @@ function ProductionWorkspace({ initialPosition }: { initialPosition: ProductionP
               orderHistory={rollOrderHistory.current}
               session={session}
               settings={settings}
+              fixedAspectRatio={fixedAspectRatio}
               artStyles={artStyles}
               providers={videoJobs.providers}
               defaultProvider={videoJobs.defaultProvider}

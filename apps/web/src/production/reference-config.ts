@@ -1,4 +1,4 @@
-import type { ProductionRoll, ProductionSettings } from '@dreamloom/script-core'
+import { interactiveFrameSize, type InteractiveAspectRatio, type ProductionRoll, type ProductionSettings } from '@dreamloom/script-core'
 
 /** 旧胶片没有参考模式字段，保持 Agent 动态选择的行为缺省。 */
 export function rollReferenceMode(roll: ProductionRoll): 'agent' | 'manual' {
@@ -14,10 +14,12 @@ export function rollUsesStoryboardReference(roll: ProductionRoll): boolean {
 export function rollShootSettings(
   roll: ProductionRoll,
   defaults: ProductionSettings,
+  fixedAspectRatio?: InteractiveAspectRatio,
 ): ProductionSettings {
   const settings = { ...defaults }
   if (roll.artStyle !== undefined) settings.artStyle = roll.artStyle
-  if (roll.aspectRatio !== undefined) settings.aspectRatio = roll.aspectRatio
+  const aspectRatio = fixedAspectRatio ?? roll.aspectRatio
+  if (aspectRatio !== undefined) settings.aspectRatio = aspectRatio
   if (roll.resolution !== undefined) settings.resolution = roll.resolution
   if (roll.provider !== undefined) {
     settings.provider = roll.provider
@@ -35,7 +37,7 @@ export function imageSizeForAspectRatio(
 ): { width: number; height: number } {
   switch (value) {
     case '9:16':
-      return { width: 1080, height: 1920 }
+      return interactiveFrameSize(value)
     case '1:1':
       return { width: 1024, height: 1024 }
     case '4:3':
@@ -45,7 +47,7 @@ export function imageSizeForAspectRatio(
     case '16:9':
     case 'adaptive':
     default:
-      return { width: 1920, height: 1080 }
+      return interactiveFrameSize('16:9')
   }
 }
 

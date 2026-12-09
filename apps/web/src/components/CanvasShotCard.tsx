@@ -1,5 +1,5 @@
 import { useCallback, useRef, useState } from 'react'
-import type { Shot } from '@dreamloom/script-core'
+import type { InteractiveAspectRatio, Shot } from '@dreamloom/script-core'
 import { ArrowDown, ArrowUp, CircleNotch, DotsThree as MoreHorizontal, FilmSlate as Clapperboard, ImageBroken as ImageOff, PaintBrush, PencilSimple, SlidersHorizontal as Settings2, Sparkle as Sparkles, Trash as Trash2, UploadSimple, VideoCamera } from '@phosphor-icons/react'
 import { useTranslation } from '@/i18n/index.js'
 import { errorText } from '@/i18n/ui-error.js'
@@ -67,6 +67,7 @@ export type CanvasShotCardProps = {
   number: string
   /** Resolved image url, or null for the placeholder. */
   imageUrl: string | null
+  aspectRatio?: InteractiveAspectRatio | undefined
   /** Jump-target highlight (located from the board or the shot table). */
   highlighted?: boolean
   /** Show the shot description, camera tags, and more menu. */
@@ -95,6 +96,7 @@ export function CanvasShotCard({
   shot,
   number,
   imageUrl,
+  aspectRatio,
   highlighted = false,
   showText = true,
   onUpdate,
@@ -287,7 +289,8 @@ export function CanvasShotCard({
         <ImageArea
           imageUrl={imageUrl}
           alt={`SHOT ${number}`}
-          className={cn('h-44 rounded-2xl', !imageUrl && 'border border-dashed border-border')}
+          className={cn('h-44 rounded-2xl', aspectRatio && '[&>img]:object-contain',
+            !imageUrl && 'border border-dashed border-border')}
           actions={
             <>
               <ImageGenerationOverlay

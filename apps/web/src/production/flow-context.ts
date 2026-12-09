@@ -4,6 +4,7 @@ import type {
   AssetStore,
   Character,
   EntityStore,
+  InteractiveAspectRatio,
   Set,
   ProductionRoll,
   ProductionImageNodeId,
@@ -45,6 +46,7 @@ export type ProductionFlowContextValue = {
   entityStore: EntityStore
   assetStore: AssetStore
   settings: ProductionSettings
+  fixedAspectRatio?: InteractiveAspectRatio | undefined
   artStyles: readonly ArtStyle[]
   scene: SceneProjection
   set: Set | null

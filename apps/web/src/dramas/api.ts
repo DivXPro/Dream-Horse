@@ -1,6 +1,6 @@
 import { appConfig } from '../config.js'
 import { UiError } from '../i18n/ui-error.js'
-import type { DramaMedium, DramaPrimaryLanguage } from '@dreamloom/script-core'
+import type { DramaMedium, DramaPrimaryLanguage, InteractiveAspectRatio } from '@dreamloom/script-core'
 import { DramaNotFoundError } from '@dreamloom/script-core'
 
 export type DramaSummary = {
@@ -43,13 +43,13 @@ export async function createDrama(
   name: string,
   medium: DramaMedium,
   primaryLanguage: DramaPrimaryLanguage,
-  style?: { artStyle: string; initialEpisodeTitle?: string },
+  options?: { artStyle?: string; initialEpisodeTitle?: string; aspectRatio?: InteractiveAspectRatio },
   fetchFn: typeof fetch = fetch,
 ): Promise<DramaSummary> {
   const response = await fetchFn(apiUrl('/dramas'), {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ name, medium, primaryLanguage, ...style }),
+    body: JSON.stringify({ name, medium, primaryLanguage, ...options }),
   })
   if (!response.ok) {
     const body = (await response.json().catch(() => null)) as

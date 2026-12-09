@@ -65,11 +65,7 @@ function draft(): InteractiveProject {
 
 describe('film playback from an interactive draft', () => {
   it('preserves the project aspect ratio through snapshot restore and manifest export', () => {
-    const session = createInitialDramaSession({ dramaId: 'portrait', medium: 'interactive', title: 'Portrait' })
-    const original = toFilmManifest(session.getInteractiveProject()!)
-    expect(original).not.toHaveProperty('aspectRatio')
-
-    session.setInteractiveAspectRatio('9:16')
+    const session = createInitialDramaSession({ dramaId: 'portrait', medium: 'interactive', title: 'Portrait', aspectRatio: '9:16' })
     const restored = createDramaSession(DramaSnapshotSchema.parse(session.exportSnapshot()))
     expect(restored.getInteractiveProject()?.aspectRatio).toBe('9:16')
     expect(parseFilmManifest(toFilmManifest(restored.getInteractiveProject()!))).toMatchObject({
@@ -118,6 +114,7 @@ describe('film playback from an interactive draft', () => {
     const manifest = parseFilmManifest(toFilmManifest(project))
     const flow = manifest.flows[0]!
     expect(manifest.schemaVersion).toBe(1)
+    expect(manifest).not.toHaveProperty('aspectRatio')
     expect(manifest.entry).toEqual(start)
     expect(manifest.variables).toEqual(project.variables)
     expect(flow.variables).toEqual(project.flows[0]!.variables)

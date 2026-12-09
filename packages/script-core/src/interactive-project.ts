@@ -317,9 +317,15 @@ const interactiveFlowFields = z.object({
 export const InteractiveFlowSchema: z.ZodType<InteractiveFlow> = interactiveFlowFields
 
 export const InteractiveAspectRatioSchema = z.enum(['16:9', '9:16'])
+export type InteractiveAspectRatio = z.infer<typeof InteractiveAspectRatioSchema>
+export const DEFAULT_INTERACTIVE_ASPECT_RATIO: InteractiveAspectRatio = '16:9'
+
+export function interactiveFrameSize(aspectRatio: InteractiveAspectRatio): { width: number; height: number } {
+  return aspectRatio === '9:16' ? { width: 1080, height: 1920 } : { width: 1920, height: 1080 }
+}
 
 export type InteractiveProject = {
-  aspectRatio?: z.infer<typeof InteractiveAspectRatioSchema> | undefined
+  aspectRatio?: InteractiveAspectRatio | undefined
   entry?: NodeRef | undefined
   outline?: string | undefined
   variables: InteractiveVariable[]

@@ -1,7 +1,8 @@
 import { useState } from 'react'
 import type { FormEvent } from 'react'
-import { isDramaPrimaryLanguage } from '@dreamloom/script-core'
-import type { DramaMedium, DramaPrimaryLanguage } from '@dreamloom/script-core'
+import { Rectangle } from '@phosphor-icons/react'
+import { DEFAULT_INTERACTIVE_ASPECT_RATIO, InteractiveAspectRatioSchema, isDramaPrimaryLanguage } from '@dreamloom/script-core'
+import type { DramaMedium, DramaPrimaryLanguage, InteractiveAspectRatio } from '@dreamloom/script-core'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
@@ -14,6 +15,7 @@ import { errorText } from '@/i18n/ui-error.js'
 import { DramaLanguageSelect } from './DramaLanguageSelect.js'
 import { DramaArtStylePicker } from './DramaArtStylePicker.js'
 import { useArtStyles } from '../production/art-styles.js'
+import { useInteractiveLabels } from '../interactive/interactive-labels.js'
 
 type CreateDramaDialogProps = {
   open: boolean
@@ -25,16 +27,19 @@ export function CreateDramaDialog({ open, onOpenChange, onCreated }: CreateDrama
   const [step, setStep] = useState<1 | 2>(1)
   const [name, setName] = useState('')
   const [medium, setMedium] = useState<DramaMedium>('series')
+  const [aspectRatio, setAspectRatio] = useState<InteractiveAspectRatio>(DEFAULT_INTERACTIVE_ASPECT_RATIO)
   const [selectedLanguage, setSelectedLanguage] = useState<DramaPrimaryLanguage | null>(null)
   const [style, setStyle] = useState('')
   const [error, setError] = useState<string | null>(null)
   const [saving, setSaving] = useState(false)
   const { t, i18n } = useTranslation()
+  const interactiveLabels = useInteractiveLabels()
   const uiLanguage = i18n.resolvedLanguage ?? i18n.language
   const primaryLanguage = selectedLanguage ?? (isDramaPrimaryLanguage(uiLanguage) ? uiLanguage : 'zh-CN')
   const artStyles = useArtStyles(undefined, open)
   const close = () => {
     setStep(1)
+    setAspectRatio(DEFAULT_INTERACTIVE_ASPECT_RATIO)
     setSelectedLanguage(null)
     setStyle('')
     setError(null)
@@ -57,14 +62,12 @@ export function CreateDramaDialog({ open, onOpenChange, onCreated }: CreateDrama
     setSaving(true)
     setError(null)
     try {
-      const drama = style
-        ? await createDrama(trimmed, medium, primaryLanguage, {
-          artStyle: style,
-          ...(medium === 'interactive' ? {} : {
-            initialEpisodeTitle: t('script.episode.newTitle', { n: 1, lng: primaryLanguage }),
-          }),
-        })
-        : await createDrama(trimmed, medium, primaryLanguage)
+      const drama = await createDrama(trimmed, medium, primaryLanguage, {
+        ...(style && { artStyle: style }),
+        ...(medium === 'interactive' ? { aspectRatio } : style ? {
+          initialEpisodeTitle: t('script.episode.newTitle', { n: 1, lng: primaryLanguage }),
+        } : {}),
+      })
       setName('')
       onCreated(drama)
       close()
@@ -174,6 +177,31 @@ export function CreateDramaDialog({ open, onOpenChange, onCreated }: CreateDrama
                       : t('dialogs.createDrama.mediumSeriesHint')}
                 </p>
               </fieldset>
+              {medium === 'interactive' && (
+                <fieldset className="space-y-2">
+                  <legend className="text-sm font-medium">{interactiveLabels.aspectRatio}</legend>
+                  <div className="grid grid-cols-2 gap-2">
+                    {InteractiveAspectRatioSchema.options.map((ratio) => {
+                      const selected = ratio === aspectRatio
+                      const portrait = ratio === '9:16'
+                      return (
+                        <button key={ratio} type="button" aria-pressed={selected} onClick={() => setAspectRatio(ratio)}
+                          className={cn(
+                            'flex items-center gap-2 rounded-xl border px-3 py-2 text-left text-sm transition-colors',
+                            selected
+                              ? 'border-foreground/25 bg-muted text-foreground'
+                              : 'border-border bg-background text-muted-foreground hover:text-foreground',
+                          )}>
+                          <Rectangle aria-hidden="true" weight={selected ? 'fill' : 'light'}
+                            className={cn('size-5 shrink-0', portrait && 'rotate-90')} />
+                          {t(portrait ? 'production.shootSettings.direction.portrait' : 'production.shootSettings.direction.landscape')}
+                          <span className="ml-auto tabular-nums">{ratio}</span>
+                        </button>
+                      )
+                    })}
+                  </div>
+                </fieldset>
+              )}
             </>
           ) : (
             <DramaArtStylePicker value={style} onChange={setStyle} styles={artStyles} disabled={saving} />

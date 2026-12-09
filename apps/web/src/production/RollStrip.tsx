@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { ArrowLineLeft, ArrowLineRight, Pencil, SlidersHorizontal as Settings2, Trash as Trash2 } from '@phosphor-icons/react'
-import type { ArtStyle, ProductionRoll, ProductionSettings, ProductionShot, DramaSession } from '@dreamloom/script-core'
+import type { ArtStyle, InteractiveAspectRatio, ProductionRoll, ProductionSettings, ProductionShot, DramaSession } from '@dreamloom/script-core'
 import { toast } from 'sonner'
 import {
   AlertDialog,
@@ -57,6 +57,7 @@ export function RollStrip({
   orderHistory,
   session,
   settings,
+  fixedAspectRatio,
   artStyles,
   providers,
   defaultProvider,
@@ -69,6 +70,7 @@ export function RollStrip({
   orderHistory: RollOrderHistory
   session: DramaSession
   settings: ProductionSettings
+  fixedAspectRatio?: InteractiveAspectRatio | undefined
   artStyles: readonly ArtStyle[]
   providers: readonly VideoGenProviderDto[]
   defaultProvider: string | null
@@ -88,7 +90,7 @@ export function RollStrip({
   const confirmItem = items.find((item) => item.roll.id === confirmId) ?? null
   const shootSettingsItem = items.find((item) => item.roll.id === shootSettingsId) ?? null
   const effectiveShootSettings = shootSettingsItem
-    ? rollShootSettings(shootSettingsItem.roll, settings)
+    ? rollShootSettings(shootSettingsItem.roll, settings, fixedAspectRatio)
     : null
   const provider = effectiveShootSettings ? resolveShootProvider(effectiveShootSettings, providers, defaultProvider) : undefined
   /** rollDisplayName 返回 { key, params }(转换规则 4),展示侧统一 t() 展开。 */
@@ -284,6 +286,7 @@ export function RollStrip({
             <ShootGenerationSettings
               rollId={shootSettingsItem.roll.id}
               settings={effectiveShootSettings}
+              fixedAspectRatio={fixedAspectRatio}
               provider={provider}
               providers={providers}
               onChange={(patch) => patchShootSettings(shootSettingsItem.roll.id, patch)}

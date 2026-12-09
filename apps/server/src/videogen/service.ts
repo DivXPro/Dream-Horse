@@ -13,6 +13,7 @@ import { resolveGenerationArtStyle } from '../art-styles.js'
 import type { Db } from '../db/index.js'
 import { assets, characters, videoGenJobs, videoProviderResources } from '../db/schema.js'
 import { derivedAssetId, storeAsset } from '../storage/assets.js'
+import { readDramaSession } from '../storage/script.js'
 import type { ObjectStorage } from '../storage/types.js'
 import type { MediaPublisher } from '../storage/media-publisher.js'
 import type { GenJobAdvancer } from '../genjobs.js'
@@ -1632,8 +1633,6 @@ export class VideoGenService implements GenJobAdvancer {
     }
     const contentLanguage = b['contentLanguage'] as DramaContentLanguage | undefined
 
-    const { provider, productionLevel, model, caps, mode, durationSec, resolution, aspectRatio } = this.parseModelOptions(b)
-
     const shotId = typeof b['shotId'] === 'string' ? (b['shotId'] as string) : undefined
     const sceneId = typeof b['sceneId'] === 'string' && b['sceneId'].length <= 100 ? (b['sceneId'] as string) : undefined
     if (b['sceneId'] !== undefined && sceneId === undefined) {
@@ -1643,6 +1642,11 @@ export class VideoGenService implements GenJobAdvancer {
     if (b['rollId'] !== undefined && rollId === undefined) {
       throw new VideoGenError('INVALID_REQUEST', 'rollId must be a string of at most 100 chars')
     }
+    const filmingScene = (sceneId || rollId || shotId) && !b['baseVideoAssetId']
+      && (b['videoOperation'] === undefined || b['videoOperation'] === 'generate')
+    const fixedAspectRatio = filmingScene ? (await readDramaSession(this.deps.db, dramaId)).getInteractiveAspectRatio() : undefined
+    const modelOptions = fixedAspectRatio ? { ...b, aspectRatio: fixedAspectRatio } : b
+    const { provider, productionLevel, model, caps, mode, durationSec, resolution, aspectRatio } = this.parseModelOptions(modelOptions)
     const firstFrameAssetIdRaw = typeof b['firstFrameAssetId'] === 'string' ? (b['firstFrameAssetId'] as string) : undefined
     const lastFrameAssetId = typeof b['lastFrameAssetId'] === 'string' ? (b['lastFrameAssetId'] as string) : undefined
     const seed = typeof b['seed'] === 'number' ? (b['seed'] as number) : undefined
@@ -2187,7 +2191,7 @@ export class VideoGenService implements GenJobAdvancer {
       ...(contentLanguage ? { contentLanguage } : {}),
       mode,
       aspectRatio,
-      aspectRatioExplicit: typeof b['aspectRatio'] === 'string',
+      aspectRatioExplicit: typeof modelOptions['aspectRatio'] === 'string',
       durationSec,
       resolution,
       ...(shotId ? { shotId } : {}),

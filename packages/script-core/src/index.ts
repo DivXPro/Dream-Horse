@@ -1,6 +1,8 @@
 export * from './schema.js'
 export {
   InteractiveActionSchema,
+  InteractiveAspectRatioSchema,
+  DEFAULT_INTERACTIVE_ASPECT_RATIO,
   InteractiveChallengeSchema,
   InteractiveCheckSchema,
   InteractiveChoiceWindowSchema,
@@ -22,6 +24,7 @@ export {
   InteractiveVariableSchema,
   NodeRefSchema,
   getInteractiveFlowSceneIds,
+  interactiveFrameSize,
   isInteractiveFallback,
   isInteractiveSceneNode,
   matchesNodeRef,
@@ -30,6 +33,7 @@ export {
 } from './interactive-project.js'
 export type {
   InteractiveAction,
+  InteractiveAspectRatio,
   InteractiveChallenge,
   InteractiveCheck,
   InteractiveChoiceWindow,

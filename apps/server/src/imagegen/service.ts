@@ -1,5 +1,5 @@
 import { and, asc, desc, eq, inArray, isNotNull, isNull, lte, or } from 'drizzle-orm'
-import { composeCharacterAvatarPrompt, createId, hasCharacterPresentationLine, isDramaContentLanguage } from '@dreamloom/script-core'
+import { composeCharacterAvatarPrompt, createId, hasCharacterPresentationLine, interactiveFrameSize, isDramaContentLanguage } from '@dreamloom/script-core'
 import type { DramaContentLanguage } from '@dreamloom/script-core'
 import type { Db } from '../db/index.js'
 import { resolveGenerationArtStyle, type ResolvedArtStyle } from '../art-styles.js'
@@ -359,11 +359,22 @@ export class ImageGenService implements GenJobAdvancer {
     if (!MODES.includes(mode)) throw new ImageGenError('INVALID_REQUEST', `mode must be one of ${MODES.join(', ')}`)
 
     const sizeRaw = b['size'] as { width?: number; height?: number } | undefined
-    const width = typeof sizeRaw?.width === 'number' ? sizeRaw.width : 1024
-    const height = typeof sizeRaw?.height === 'number' ? sizeRaw.height : 1024
-    if (width < 256 || width > 4096 || height < 256 || height > 4096) {
+    const requestedSize = {
+      width: typeof sizeRaw?.width === 'number' ? sizeRaw.width : 1024,
+      height: typeof sizeRaw?.height === 'number' ? sizeRaw.height : 1024,
+    }
+    if (Object.values(requestedSize).some((value) => value < 256 || value > 4096)) {
       throw new ImageGenError('INVALID_REQUEST', 'size.width/height must be within 256..4096')
     }
+    const filmFrame = targetAssetType === 'storyboard_shot' || targetAssetType === 'production_shot' || targetAssetType === 'production_image'
+    const script = filmFrame && (mode !== 'edit' || targetAssetType === 'storyboard_shot')
+      ? await readDramaSession(this.deps.db, dramaId)
+      : undefined
+    const aspectRatio = mode !== 'edit' ? script?.getInteractiveAspectRatio() : undefined
+    const frame = aspectRatio ? interactiveFrameSize(aspectRatio) : undefined
+    const { width, height } = frame && requestedSize.width * frame.height !== requestedSize.height * frame.width
+      ? frame
+      : requestedSize
 
     const rawReferenceAssetIds = Array.isArray(b['referenceAssetIds'])
       ? (b['referenceAssetIds'] as unknown[])
@@ -504,8 +515,7 @@ export class ImageGenService implements GenJobAdvancer {
       composedPrompt = `${CHARACTER_LOOK_SUBJECT_SCOPE[promptLanguage]}\n${composedPrompt ?? rawPrompt.trim()}`
     } else if (targetAssetType === 'storyboard_shot') {
       const sceneId = binding?.entity === 'shot' ? binding.sceneId : undefined
-      const sketchEnabled = sceneId === undefined || (await readDramaSession(this.deps.db, dramaId))
-        .isSceneStoryboardSketchEnabled(sceneId)
+      const sketchEnabled = sceneId === undefined || script?.isSceneStoryboardSketchEnabled(sceneId)
       if (sketchEnabled) {
         composedPrompt = `${composedPrompt ?? rawPrompt.trim()}\n${STORYBOARD_SKETCH_PROMPT[promptLanguage]}`
         if (sceneId !== undefined && mode !== 'edit') {
