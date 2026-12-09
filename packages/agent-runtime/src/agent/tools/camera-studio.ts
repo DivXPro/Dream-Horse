@@ -33,8 +33,8 @@ const DESCRIPTIONS = {
     en: 'Make one edit to the active Camera Studio stage. Use the sceneId and expectedRevision from inspection or the last edit. Call placeModel or placePrimitive once per independently placeable object with its position and short operation.name. Omit scene and parent names. Reuse the same assetId for identical models so each placement has its own objectId and transform. Use createGroup for an explicit grouping request or a stable set that will be adjusted together repeatedly. Use updateGroup to change the name or replace the full member list. Use deleteGroup to disband it and retain its objects. Use transformGroup to translate, rotate or uniformly scale static models and primitives with no animated transforms or path binding. Inspect groups for IDs and membership. If grouping is unavailable, keep the instances separate. Use renameObject (objectId, name) to change a placed object’s display name. Identify a model, path, anchor or camera by its exact objectId from inspect_camera_studio. Use deleteObject when the user explicitly requests deletion. Also supports model transforms, preset paths, character path binding, path keyframes, library animations, timeline extension and seeking. Progress is 0–100, time is in seconds, and rotation is XYZ Euler angles in radians.',
   },
   createFormaModel: {
-    'zh-CN': '在桌面摄影棚中用 Forma-Pipe 脚本制作一件可独立摆放的静态物品。name 填物件本身的简短名称，省略场景和上级组合名。脚本只包含这件物品的固定部件。每次调用入库一个模型并在指定世界坐标摆放一个实例。使用当前场景 ID 和版本，返回 assetId、objectId 和新版本。需要多件同款时，用返回的 assetId 调用 placeModel 逐件摆放剩余实例。编写脚本前用 load_agent_skill 加载 forma 技能。',
-    en: 'Build one independently placeable static object from a Forma-Pipe script in desktop Camera Studio. Give the object a short name and omit scene and parent names. Include the fixed parts of that one object in the script. Each call imports one model asset and places one instance at the requested world position. Use the active scene ID and revision. The result includes assetId, objectId and the new revision. Use placeModel with that assetId once per remaining copy. Load the forma skill before writing a script.',
+    'zh-CN': '在桌面摄影棚中用 Forma-Pipe 脚本制作一件可独立摆放的静态物品。先清点各类实物和件数。脚本只包含一件实物的固定部件，所有脚本节点会进入一个 GLB 并成为一个场景对象。两排桌子用脚本制作一张桌子，用返回的 assetId 调用 placeModel 逐张摆放其余同款。行列、阵列和成套陈设的布局通过场景实例表达。name 填单件名称。使用当前场景 ID、版本和世界坐标。每次调用摆放第一个实例并返回 assetId、objectId 和新版本。先用 load_agent_skill 加载 forma 技能。',
+    en: 'Build one independently placeable static object from a Forma-Pipe script in desktop Camera Studio. Count the physical items of each type first. Put only one object and its fixed components in the script. All script nodes become one GLB and one scene object. To make two rows of tables, build one table and use placeModel with the returned assetId to place each table separately after the first. Express rows, arrays, and sets through scene placements. Name the individual item. Pass the current scene ID and revision, and its world position. Each call places one instance and returns its assetId, objectId, and revision. Load the forma skill before writing a script.',
   },
   createCamera: {
     'zh-CN': '在已打开的摄影棚场景中新增正式机位。sceneId 使用 inspect_camera_studio 返回的 3D 场景 ID。传入完整的位置和 XYZ 欧拉角（弧度），或省略以使用 Agent 临时视角。',
@@ -119,6 +119,11 @@ const STUDIO_REPLY = {
   en: 'Summarize the outcome in plain language, with the scene, placement, or save destination when relevant. Mention any issue that needs follow-up. Include asset or object IDs, exact coordinates, revisions, or raw fields such as mounted only when the user explicitly asks for those details.',
 } satisfies LocalizedText
 
+const STUDIO_PLACEMENT = {
+  'zh-CN': '搭建布景时先清点单件实物，再为每种匹配可复用的单件资产，按行列或落位逐件摆放。整排、整套和房间布局用独立实例和必要的原生组表达。完成前用 inspect_camera_studio 核对独立对象数、objectId 和位置。数量对不上时补摆或重摆，并说明尚未完成的部分。',
+  en: 'For set dressing, count individual physical objects, find a reusable single-item asset for each type, and place each item at its own position. Build rows, sets, and room layouts with individual placements and native groups as needed. Before reporting completion, use inspect_camera_studio to check the count of distinct objects, their objectIds, and their positions. Correct any mismatch or report what remains.',
+} satisfies LocalizedText
+
 export function cameraStudioErrorResult(error: unknown, locale: AgentLocale) {
   const code = error instanceof CameraAgentError ? error.code : 'COMMAND_FAILED'
   return { error: { code, message: pick(ERRORS[code], locale) } }
@@ -136,7 +141,7 @@ export function cameraStudioDirective(locale: AgentLocale, previewAvailable: boo
     'zh-CN': '当前模型没有可用的预览图片格式。需要直接看渲染画面时，说明需要使用支持图片预览的模型。',
     en: 'The current model has no supported preview image format. Explain that direct visual review requires a model that accepts preview images when relevant.',
   }
-  return `${pick(studio, locale)}\n${pick(visualReview, locale)}\n${pick(STUDIO_REPLY, locale)}`
+  return `${pick(studio, locale)}\n${pick(STUDIO_PLACEMENT, locale)}\n${pick(visualReview, locale)}\n${pick(STUDIO_REPLY, locale)}`
 }
 
 export function cameraStudioTools(

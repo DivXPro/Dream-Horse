@@ -49,9 +49,9 @@ test('exposes the Forma tool only for an installed plugin and a desktop stage', 
 })
 
 test.each([
-  ['zh-CN', '复用同一个 assetId', '保留独立实例', '一件可独立摆放的静态物品'],
-  ['en', 'Reuse the same assetId', 'keep the instances separate', 'one independently placeable static object'],
-] as const)('Camera Studio tools teach independent placements in %s', (locale, reuse, fallback, singleObject) => {
+  ['zh-CN', '复用同一个 assetId', '保留独立实例', '一件可独立摆放的静态物品', '两排桌子', '逐张摆放', '独立对象数'],
+  ['en', 'Reuse the same assetId', 'keep the instances separate', 'one independently placeable static object', 'two rows of tables', 'place each table separately', 'count of distinct objects'],
+] as const)('Camera Studio tools teach independent placements in %s', (locale, reuse, fallback, singleObject, layout, placement, readback) => {
   const tools = buildAgentTools({
     ...execution, locale,
     cameraStudio: async () => { throw new Error('Unexpected Camera Studio call') },
@@ -64,6 +64,10 @@ test.each([
   expect(tools.edit_camera_studio_stage?.description).toContain('transformGroup')
   expect(tools.create_camera_studio_forma_model?.description).toContain(singleObject)
   expect(tools.create_camera_studio_forma_model?.description).toContain('placeModel')
+  expect(tools.create_camera_studio_forma_model?.description).toContain(layout)
+  expect(tools.create_camera_studio_forma_model?.description).toContain(placement)
+  expect(cameraStudioDirective(locale, false)).toContain(readback)
+  expect(cameraStudioDirective(locale, false, true)).toContain(readback)
 })
 
 test('Camera Studio chat replies stay in plain language unless details are requested', () => {

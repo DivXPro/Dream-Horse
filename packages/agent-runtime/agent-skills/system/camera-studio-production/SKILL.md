@@ -2,14 +2,14 @@
 name: camera-studio-production
 description: 当任务涉及梦马 3D 摄影棚的基础场景复制与剧情布景、物件命名与编组、模型导入与选择、姿势、人物走位、动画片段、路径轨、机位取景、漫画模式、中间帧截图，或摄影棚与制片胶片的挂接和素材回存时使用。
 metadata:
-  version: '1.7.3'
+  version: '1.7.4'
 ---
 
 # 3D 摄影棚
 
 先确认要操作的 **3D 场景**、素材来源、最终机位或交付形式。
 
-搭建布景时，每件可独立摆放的物体都要有自己的场景对象。相同模型复用一个 `assetId`，逐件摆放并保留各自的 `objectId` 和变换。用户明确要求编组，或布景中有成员明确且后续会反复整体调整的单元时，主动创建或复用原生组。其他情况默认保留独立实例，已有组按原成员保留。一次性整体调整使用临时多选或逐件调整。当前工具缺少原生编组时，保留独立实例并说明编组状态。具体例子见 [布景与机位](references/scene-layout.md#何时主动建组)。
+**选模型或写脚本前，先列出每类要摆放的实物、件数和落位。** 「两排桌子」指宴会厅的布局，按每张桌子计数。每个资产只包含一件实物及其固定部件，同款复用一个 `assetId`，逐件摆放并取得各自的 `objectId`。用户明确要求编组，或某个布局单元会反复整体调整时，在摆放后使用原生组。已有组按原成员保留，仅需一次整体调整时用临时多选或逐件调整。缺少编组能力时保留独立实例。交付前用 `inspect_camera_studio` 对照清单核对件数、对象 ID 和位置。见[布景与机位](references/scene-layout.md#物件命名与编组)。
 
 ## 按任务加载参考
 
@@ -24,7 +24,7 @@ metadata:
 
 1. 操作当前布景台时先调用 `inspect_camera_studio`。用户说「画面的人」时，优先根据当前选中的角色或明确的角色名称选择。如果场景中只有一个可识别的人物，可直接使用其模型 ID。多个候选均符合时，请用户指定。
 2. 用 `edit_camera_studio_stage` 放置模型、变换、重命名或删除对象、编辑人物。使用 `placeModel` 或 `placePrimitive` 时，按[物件命名与编组](references/scene-layout.md)为新物件取名，并在创建请求中传入 `operation.name`。以查看结果的 `revision` 作为第一次修改的 `expectedRevision`。后续编辑按顺序逐条执行，每次用上一条回执的 `revision`。场景版本冲突时重新查看，检查已完成的修改，再处理待完成的步骤。
-3. 用户要求原创静态模型，或模型库里没有合适的道具或构件时，检查本轮是否提供 `create_camera_studio_forma_model`。工具可用时，先用 `load_agent_skill` 读取 `forma`，再为一件可独立摆放的物品编写脚本。该调用已摆放第一个实例，其余同款用返回的 `assetId` 逐件调用 `placeModel`。若桌面端需要 Forma 建模且缺少该工具，提示用户从左侧菜单进入「插件」安装 Forma，再打开目标场景继续。
+3. 用户要求原创静态模型，或模型库里没有合适的单件资产时，检查本轮是否提供 `create_camera_studio_forma_model`。工具可用时，先用 `load_agent_skill` 读取 `forma`，按清单为一种物件制作一个单件模型。该调用已摆放第一个实例，其余同款用返回的 `assetId` 逐件调用 `placeModel`。把行列、间距和朝向落实到每次摆放的场景变换里。若桌面端需要 Forma 建模且缺少该工具，提示用户从左侧菜单进入「插件」安装 Forma，再打开目标场景继续。
 4. 用 `renameObject` 修改已放置对象的显示名，传入查看结果中的 `objectId` 和新名称 `name`。名称无法唯一定位目标时，先确认具体实例。
 5. 当前工具提供编组操作时，从 `inspect_camera_studio` 核对成员和已有组。用 `createGroup` 新建，用 `updateGroup` 修改组名或成员，用 `transformGroup` 整体调整支持的成员，用 `deleteGroup` 解散组并保留成员。按 [建组判断](references/scene-layout.md#何时主动建组) 决定何时使用。
 6. 用户明确要求删除场景对象时，用 `deleteObject`，并传入 `inspect_camera_studio` 返回的模型、路径、锚点或机位的 `objectId`。名称无法唯一确定目标时，先确认要删除哪些实例。
