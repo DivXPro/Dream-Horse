@@ -1321,6 +1321,8 @@ export const ru: typeof zhCN = {
   },
   production: {
     media: {
+      importLibrary: 'Импортировать из медиатеки',
+      importToCanvas: 'Добавить на холст',
       addStage: 'Добавить сцену студии',
       pickStage: 'Выберите сцену текущего проекта.',
       locateStage: 'Найти карточку',
@@ -1434,6 +1436,9 @@ export const ru: typeof zhCN = {
       clearSelection: 'Снять выделение',
     },
     toolbar: {
+      addNodes: 'Добавить узлы',
+      searchNodes: 'Поиск узлов',
+      noNodeMatch: 'Подходящие узлы не найдены',
       label: 'Инструменты продакшна',
       kind: {
         character: 'персонаж',
@@ -2264,6 +2269,7 @@ export const ru: typeof zhCN = {
   },
   media: {
     library: {
+      importFailed: "Не удалось импортировать этот материал. Повторите попытку.",
       searchDirectories: "Поиск по папкам",
       noMatchingDirectories: "Подходящие папки не найдены",
       title: "Медиатека",

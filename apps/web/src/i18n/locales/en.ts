@@ -1330,6 +1330,8 @@ export const en: typeof zhCN & Required<Pick<typeof zhCN, 'imageReferences'>> = 
   },
   production: {
     media: {
+      importLibrary: 'Import from Media Library',
+      importToCanvas: 'Add to Canvas',
       addStage: 'Add studio scene',
       pickStage: 'Choose a scene from the current project.',
       locateStage: 'Locate card',
@@ -1445,6 +1447,9 @@ export const en: typeof zhCN & Required<Pick<typeof zhCN, 'imageReferences'>> = 
       clearSelection: 'Clear selection',
     },
     toolbar: {
+      addNodes: 'Add nodes',
+      searchNodes: 'Search nodes',
+      noNodeMatch: 'No matching nodes',
       label: 'Production tools',
       kind: {
         character: 'Characters',
@@ -2297,6 +2302,7 @@ export const en: typeof zhCN & Required<Pick<typeof zhCN, 'imageReferences'>> = 
   },
   media: {
     library: {
+      importFailed: "Could not import this asset. Try again.",
       searchDirectories: "Search directories",
       noMatchingDirectories: "No matching directories",
       title: "Media Library",

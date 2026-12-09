@@ -1328,6 +1328,8 @@ export const ko: typeof zhCN = {
   },
   production: {
     media: {
+      importLibrary: '미디어 라이브러리에서 가져오기',
+      importToCanvas: '캔버스에 추가',
       addStage: '스튜디오 장면 추가',
       pickStage: '현재 프로젝트의 장면을 선택하세요.',
       locateStage: '카드 위치 찾기',
@@ -1443,6 +1445,9 @@ export const ko: typeof zhCN = {
       clearSelection: '선택 해제',
     },
     toolbar: {
+      addNodes: '노드 추가',
+      searchNodes: '노드 검색',
+      noNodeMatch: '일치하는 노드가 없습니다',
       label: '제작 도구',
       kind: {
         character: '인물',
@@ -2295,6 +2300,7 @@ export const ko: typeof zhCN = {
   },
   media: {
     library: {
+      importFailed: "이 에셋을 가져올 수 없습니다. 다시 시도하세요.",
       searchDirectories: "폴더 검색",
       noMatchingDirectories: "일치하는 폴더가 없습니다",
       title: "미디어 라이브러리",

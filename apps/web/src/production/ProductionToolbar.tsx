@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react'
-import { Cube, FilmStrip, CircleNotch as Loader2, MagicWand, Sparkle, TextT, Upload } from '@phosphor-icons/react'
+import { FilmStrip, Sparkle } from '@phosphor-icons/react'
 import { toast } from 'sonner'
 import {
   AlertDialog,
@@ -10,51 +10,36 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog'
-import { Button } from '@/components/ui/button'
-import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import { Switch } from '@/components/ui/switch'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { useTranslation } from '@/i18n'
 import { errorText } from '@/i18n/ui-error'
 import { useProductionFlow } from './flow-context.js'
-import {
-  EntityPickerContent,
-  type ProductionEntityGroup,
-  useProductionEntityGroups,
-} from './ProductionEntityPicker.js'
+import { ProductionAddNodeMenu } from './ProductionAddNodeMenu.js'
+import { ProductionMediaPicker } from './ProductionMediaPicker.js'
 import { rollReferenceMode, rollUsesStoryboardReference } from './reference-config.js'
 
 /**
- * 画布底部工具条:向当前卷添加素材节点(角色/道具/布景)、分镜参考开关与智能补全。
+ * 画布底部工具条:向当前卷添加节点、分镜参考开关与智能补全。
  * 添加的卡片是该卷的显性参考;智能补全开启时 Agent 只补充画布上没有的实体。
  */
-export function ProductionToolbar({ onPickStage, onAddImage, onAddText, onUploadMedia }: {
+export function ProductionToolbar({ onPickStage, onAddImage, onAddText, onUploadMedia, onImportMedia }: {
   onPickStage(): void
   onAddImage(): void
   onAddText(): void
   onUploadMedia(file: File, kind: 'image' | 'video'): Promise<void>
+  onImportMedia(entryId: string, assetId: string, name: string): Promise<void>
 }) {
   const { t } = useTranslation()
-  const {
-    session,
-    currentRoll,
-    references,
-    addNode,
-  } = useProductionFlow()
+  const { session, currentRoll } = useProductionFlow()
   const { roll } = currentRoll
   const mode = rollReferenceMode(roll)
   const storyboardReference = rollUsesStoryboardReference(roll)
   const [uploadingMedia, setUploadingMedia] = useState(false)
   const [invalidFileType, setInvalidFileType] = useState(false)
-  const uploadButton = useRef<HTMLButtonElement>(null)
+  const [libraryOpen, setLibraryOpen] = useState(false)
+  const addButton = useRef<HTMLButtonElement>(null)
   const uploadInput = useRef<HTMLInputElement>(null)
-  const groups = useProductionEntityGroups()
-
-  const visibleNodeIds = new Set([
-    ...references.characters.map((entity) => `character:${entity.id}`),
-    ...references.props.map((entity) => `prop:${entity.id}`),
-    ...references.sets.map((entity) => `set:${entity.id}`),
-  ])
 
   const uploadMediaNode = async (file: File) => {
     if (uploadingMedia) return
@@ -81,64 +66,15 @@ export function ProductionToolbar({ onPickStage, onAddImage, onAddText, onUpload
       className="nodrag absolute bottom-5 left-1/2 z-10 flex -translate-x-1/2 items-center gap-1 rounded-full border border-border/60 bg-background/70 p-1 text-popover-foreground shadow-[0_18px_55px_-24px_rgba(0,0,0,0.9)] backdrop-blur-2xl"
       onMouseDown={(event) => event.stopPropagation()}
     >
-      {groups.map((group) => (
-        <EntityPicker
-          key={group.kind}
-          group={group}
-          isVisible={(nodeId) => visibleNodeIds.has(nodeId)}
-          onAdd={addNode}
-        />
-      ))}
-      <Button
-        variant="ghost"
-        size="icon-sm"
-        aria-label={t('production.media.addStage')}
-        title={t('production.media.addStage')}
-        data-testid="production-add-stage"
-        className="size-8 rounded-full text-muted-foreground hover:bg-muted/70 hover:text-foreground"
-        onClick={onPickStage}
-      >
-        <Cube className="size-4" />
-      </Button>
-      <Button
-        variant="ghost"
-        size="icon-sm"
-        aria-label={t('production.toolbar.addImage')}
-        title={t('production.toolbar.addImage')}
-        data-testid="production-add-image"
-        className="size-8 rounded-full text-muted-foreground hover:bg-muted/70 hover:text-foreground"
-        onClick={onAddImage}
-      >
-        <MagicWand className="size-4" />
-        <span className="sr-only">{t('production.toolbar.addImage')}</span>
-      </Button>
-      <Button
-        ref={uploadButton}
-        variant="ghost"
-        size="icon-sm"
-        aria-label={t('production.media.upload')}
-        title={t('production.media.upload')}
-        disabled={uploadingMedia}
-        aria-busy={uploadingMedia}
-        className="size-8 rounded-full text-muted-foreground hover:bg-muted/70 hover:text-foreground"
-        onClick={() => uploadInput.current?.click()}
-      >
-        {uploadingMedia
-          ? <Loader2 className="size-4 animate-spin" />
-          : <Upload className="size-4" />}
-      </Button>
-      <Button
-        variant="ghost"
-        size="icon-sm"
-        aria-label={t('production.toolbar.addText')}
-        title={t('production.toolbar.addText')}
-        data-testid="production-add-text"
-        className="size-8 rounded-full text-muted-foreground hover:bg-muted/70 hover:text-foreground"
-        onClick={onAddText}
-      >
-        <TextT className="size-4" />
-        <span className="sr-only">{t('production.toolbar.text')}</span>
-      </Button>
+      <ProductionAddNodeMenu
+        trigger={addButton}
+        uploading={uploadingMedia}
+        onPickStage={onPickStage}
+        onAddImage={onAddImage}
+        onAddText={onAddText}
+        onPickLibrary={() => setLibraryOpen(true)}
+        onUpload={() => uploadInput.current?.click()}
+      />
       <span
         role="separator"
         aria-orientation="vertical"
@@ -215,8 +151,11 @@ export function ProductionToolbar({ onPickStage, onAddImage, onAddText, onUpload
           if (file) void uploadMediaNode(file)
         }}
       />
+      {libraryOpen && (
+        <ProductionMediaPicker trigger={addButton} onImport={onImportMedia} onClose={() => setLibraryOpen(false)} />
+      )}
       <AlertDialog open={invalidFileType} onOpenChange={setInvalidFileType}>
-        <AlertDialogContent finalFocus={uploadButton}>
+        <AlertDialogContent finalFocus={addButton}>
           <AlertDialogHeader>
             <AlertDialogTitle>{t('production.media.invalidFileType')}</AlertDialogTitle>
             <AlertDialogDescription>{t('production.media.supportedFileTypes')}</AlertDialogDescription>
@@ -227,52 +166,5 @@ export function ProductionToolbar({ onPickStage, onAddImage, onAddText, onUpload
         </AlertDialogContent>
       </AlertDialog>
     </div>
-  )
-}
-
-function EntityPicker({
-  group,
-  isVisible,
-  onAdd,
-}: {
-  group: ProductionEntityGroup
-  isVisible(nodeId: string): boolean
-  onAdd(nodeId: string): void
-}) {
-  const { t } = useTranslation()
-  const [open, setOpen] = useState(false)
-  const Icon = group.icon
-
-  return (
-    <Popover
-      open={open}
-      onOpenChange={setOpen}
-    >
-      <PopoverTrigger
-        render={
-          <Button
-            variant="ghost"
-            size="icon-sm"
-            data-testid={`production-add-${group.kind}`}
-            aria-label={t('production.toolbar.addCardAria', { kind: group.label })}
-            title={group.label}
-            className="size-8 rounded-full text-muted-foreground hover:bg-muted/70 hover:text-foreground"
-          />
-        }
-      >
-        <Icon className="size-4" />
-        <span className="sr-only">{group.label}</span>
-      </PopoverTrigger>
-      <PopoverContent side="top" align="center" sideOffset={12} className="w-80 p-2">
-        <EntityPickerContent
-          group={group}
-          isVisible={isVisible}
-          onAdd={(nodeId) => {
-            onAdd(nodeId)
-            setOpen(false)
-          }}
-        />
-      </PopoverContent>
-    </Popover>
   )
 }

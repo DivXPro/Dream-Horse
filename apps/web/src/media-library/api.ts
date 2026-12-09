@@ -65,7 +65,10 @@ async function request(path: string, failure: string, options?: RequestInit): Pr
   } catch {
     throw new UiError('media.library.' + failure)
   }
-  if (!response.ok) throw new UiError('media.library.' + (response.status === 403 ? 'forbidden' : failure))
+  if (!response.ok) {
+    const reason = response.status === 403 && failure !== 'importFailed' ? 'forbidden' : failure
+    throw new UiError('media.library.' + reason)
+  }
   return response
 }
 
@@ -82,6 +85,14 @@ export async function loadMediaLibrary(signal: AbortSignal, kind: 'image' | 'vid
 
 export async function loadMediaDirectories(signal: AbortSignal): Promise<{ directories: MediaDirectory[] }> {
   return (await request(libraryPath + '/directories', 'loadFailed', { signal })).json()
+}
+
+export async function importMediaMember(dramaId: string, entryId: string, assetId: string): Promise<{
+  assetId: string
+  kind: 'image' | 'video'
+}> {
+  return (await request(`/dramas/${encodeURIComponent(dramaId)}${libraryPath}/import`, 'importFailed',
+    json('POST', { entryId, assetId }))).json()
 }
 
 export async function collectMedia(dramaId: string, entry: { title: string; members: MediaMember[]; directoryIds?: string[] }) {

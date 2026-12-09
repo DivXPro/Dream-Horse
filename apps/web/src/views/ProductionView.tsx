@@ -33,7 +33,7 @@ import {
   User,
 } from '@phosphor-icons/react'
 import { useTheme } from 'next-themes'
-import { createId, MAX_PRODUCTION_SHOT_REFERENCE_FRAMES, productionShotReferenceNodeIds } from '@dreamloom/script-core'
+import { appendProductionMedia, createId, MAX_PRODUCTION_SHOT_REFERENCE_FRAMES, productionShotReferenceNodeIds } from '@dreamloom/script-core'
 import type {
   Character,
   Set,
@@ -48,6 +48,8 @@ import type {
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { Popover, PopoverContent } from '@/components/ui/popover'
 import { useTranslation } from '@/i18n'
+import { UiError } from '@/i18n/ui-error'
+import { importMediaMember } from '@/media-library/api'
 import {
   Select,
   SelectContent,
@@ -1266,6 +1268,15 @@ function ProductionWorkspace({ initialPosition }: { initialPosition: ProductionP
     revealNode(rollId, nodeId)
   }
 
+  const importToolbarMedia = async (rollId: ProductionRollId, entryId: string, sourceAssetId: string, name: string) => {
+    const { kind, assetId } = await importMediaMember(dramaId, entryId, sourceAssetId)
+    const latest = session.getProductionRoll(rollId)
+    if (!latest) throw new UiError('media.library.importFailed')
+    const position = positionInViewport(kind, rollId)
+    const nodeId = appendProductionMedia(session, latest, { kind, assetId, name, ...(position ? { position } : {}) })
+    revealNode(rollId, nodeId)
+  }
+
   const deleteFlowNodes = useCallback(
     (nodes: Node[]) => {
       for (const node of nodes) {
@@ -1865,10 +1876,12 @@ function ProductionWorkspace({ initialPosition }: { initialPosition: ProductionP
                   </ReactFlow>
                   {inpaintNodeId === null && (
                     <ProductionToolbar
+                      key={currentRollModel.roll.id}
                       onPickStage={() => setStagePicker({ rollId: currentRollModel.roll.id })}
                       onAddImage={() => addImageNodeAt()}
                       onAddText={() => addTextNodeAt()}
                       onUploadMedia={uploadToolbarMedia}
+                      onImportMedia={(entryId, assetId, name) => importToolbarMedia(currentRollModel.roll.id, entryId, assetId, name)}
                     />
                   )}
                   <CanvasContextMenu

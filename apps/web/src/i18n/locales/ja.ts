@@ -1317,6 +1317,8 @@ export const ja: typeof zhCN = {
   },
   production: {
     media: {
+      importLibrary: 'メディアライブラリから読み込む',
+      importToCanvas: 'キャンバスに追加',
       addStage: 'スタジオシーンを追加',
       pickStage: '現在の作品からシーンを選択してください。',
       locateStage: 'カードを表示',
@@ -1430,6 +1432,9 @@ export const ja: typeof zhCN = {
       clearSelection: '選択を解除',
     },
     toolbar: {
+      addNodes: 'ノードを追加',
+      searchNodes: 'ノードを検索',
+      noNodeMatch: '一致するノードがありません',
       label: '制作ツール',
       kind: {
         character: 'キャラクター',
@@ -2260,6 +2265,7 @@ export const ja: typeof zhCN = {
   },
   media: {
     library: {
+      importFailed: "この素材を読み込めませんでした。再試行してください。",
       searchDirectories: "フォルダーを検索",
       noMatchingDirectories: "一致するフォルダーはありません",
       title: "メディアライブラリ",

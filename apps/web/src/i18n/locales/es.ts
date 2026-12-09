@@ -1328,6 +1328,8 @@ export const es: typeof zhCN = {
   },
   production: {
     media: {
+      importLibrary: 'Importar desde la biblioteca multimedia',
+      importToCanvas: 'Añadir al lienzo',
       addStage: 'Añadir escena del estudio',
       pickStage: 'Elige una escena del proyecto actual.',
       locateStage: 'Localizar tarjeta',
@@ -1443,6 +1445,9 @@ export const es: typeof zhCN = {
       clearSelection: 'Limpiar selección',
     },
     toolbar: {
+      addNodes: 'Añadir nodos',
+      searchNodes: 'Buscar nodos',
+      noNodeMatch: 'No hay nodos que coincidan',
       label: 'Herramientas de producción',
       kind: {
         character: 'Personajes',
@@ -2305,6 +2310,7 @@ export const es: typeof zhCN = {
   },
   media: {
     library: {
+      importFailed: "No se pudo importar este recurso. Vuelve a intentarlo.",
       searchDirectories: "Buscar carpetas",
       noMatchingDirectories: "No hay carpetas que coincidan",
       title: "Biblioteca multimedia",

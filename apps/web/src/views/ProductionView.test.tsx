@@ -4073,7 +4073,28 @@ describe('ProductionView 主题与 OMITTED 过滤', () => {
   })
 })
 
+async function chooseProductionAddAction(action: string) {
+  const toolbar = await screen.findByTestId('production-toolbar')
+  fireEvent.click(within(toolbar).getByRole('button', { name: '添加节点' }))
+  fireEvent.click(await screen.findByTestId(`production-add-${action}`))
+}
+
 describe('ProductionView 底部工具条(添加素材节点 + 智能补全)', () => {
+  test('用同一个添加节点按钮搜索并创建文本节点', async () => {
+    const { session, entityStore } = makeWorld()
+    const roll = addRoll(session, { sceneId: 'scene_001' as SceneId })
+    renderView(session, entityStore)
+
+    const toolbar = await screen.findByTestId('production-toolbar')
+    expect(within(toolbar).queryByTestId('production-add-text')).not.toBeInTheDocument()
+    fireEvent.click(within(toolbar).getByRole('button', { name: '添加节点' }))
+    fireEvent.change(await screen.findByLabelText('搜索节点'), { target: { value: '文本' } })
+    expect(screen.queryByTestId('production-add-image')).not.toBeInTheDocument()
+    fireEvent.click(screen.getByTestId('production-add-text'))
+    expect(session.getProductionRoll(roll.id)?.textNodes).toHaveLength(1)
+    expect(screen.queryByLabelText('搜索节点')).not.toBeInTheDocument()
+  })
+
   test('添加角色/道具/布景卡片到当前卷并持久化 addedNodeIds', async () => {
     const { session, entityStore } = makeWorld()
     const roll = addRoll(session, { sceneId: 'scene_001' as SceneId })
@@ -4082,21 +4103,17 @@ describe('ProductionView 底部工具条(添加素材节点 + 智能补全)', ()
 
     const toolbar = await screen.findByTestId('production-toolbar')
     expect(toolbar).toHaveClass('rounded-full', 'bg-background/70', 'backdrop-blur-2xl')
-    expect(within(toolbar).getByTestId('production-add-character')).toHaveClass(
-      'size-8',
-      'rounded-full',
-    )
-    fireEvent.click(within(toolbar).getByTestId('production-add-character'))
+    await chooseProductionAddAction('character')
     // 自动带出的林萧已在画布上,置灰不可重复添加。
     expect(await screen.findByTestId('production-add-option-character:character_001')).toBeDisabled()
     fireEvent.click(screen.getByTestId('production-add-option-character:character_002'))
     expect(await screen.findByTestId('rf-node-character:character_002')).toBeInTheDocument()
 
-    fireEvent.click(within(toolbar).getByTestId('production-add-prop'))
+    await chooseProductionAddAction('prop')
     fireEvent.click(await screen.findByTestId('production-add-option-prop:prop_001'))
     expect(await screen.findByTestId('rf-node-prop:prop_001')).toBeInTheDocument()
 
-    fireEvent.click(within(toolbar).getByTestId('production-add-set'))
+    await chooseProductionAddAction('set')
     fireEvent.click(await screen.findByTestId('production-add-option-set:set_002'))
     expect(await screen.findByTestId('rf-node-set:set_002')).toBeInTheDocument()
 
@@ -4128,9 +4145,8 @@ describe('ProductionView 底部工具条(添加素材节点 + 智能补全)', ()
     })
     renderView(session, entityStore)
     await screen.findByTestId(`flow-roll-node-${roll.id}`)
-    const toolbar = await screen.findByTestId('production-toolbar')
 
-    fireEvent.click(within(toolbar).getByTestId('production-add-character'))
+    await chooseProductionAddAction('character')
     const withAvatar = await screen.findByTestId('production-add-option-character:character_002')
     expect(withAvatar.querySelector('img')).toHaveAttribute(
       'src',
@@ -4143,12 +4159,15 @@ describe('ProductionView 底部工具条(添加素材节点 + 智能补全)', ()
     expect(withoutAvatar.querySelector('img')).toBeNull()
     expect(withoutAvatar.querySelector('svg')).not.toBeNull()
 
-    fireEvent.click(within(toolbar).getByTestId('production-add-prop'))
+    const picker = screen.getByRole('dialog', { name: '添加节点' })
+    fireEvent.click(within(picker).getByRole('button', { name: '添加节点' }))
+    fireEvent.click(await within(picker).findByTestId('production-add-prop'))
     const withImage = await screen.findByTestId('production-add-option-prop:prop_001')
     expect(withImage.querySelector('img')).toHaveAttribute('src', '/api/assets/asset_prop_watch')
     expect(withImage).toHaveTextContent('停在三点十七分的黄铜怀表。')
 
-    fireEvent.click(within(toolbar).getByTestId('production-add-set'))
+    fireEvent.click(within(picker).getByRole('button', { name: '添加节点' }))
+    fireEvent.click(await within(picker).findByTestId('production-add-set'))
     const setWithImage = await screen.findByTestId(
       'production-add-option-set:set_002',
     )
@@ -4166,8 +4185,7 @@ describe('ProductionView 底部工具条(添加素材节点 + 智能补全)', ()
     renderView(session, entityStore)
     await screen.findByTestId(`flow-roll-node-${rollA.id}`)
 
-    const toolbar = await screen.findByTestId('production-toolbar')
-    fireEvent.click(within(toolbar).getByTestId('production-add-character'))
+    await chooseProductionAddAction('character')
     fireEvent.click(await screen.findByTestId('production-add-option-character:character_002'))
     await screen.findByTestId('rf-node-character:character_002')
 
@@ -4187,8 +4205,7 @@ describe('ProductionView 底部工具条(添加素材节点 + 智能补全)', ()
     await screen.findByTestId(`flow-roll-node-${roll.id}`)
     expect(screen.queryByTestId('rf-node-character:character_001')).not.toBeInTheDocument()
 
-    const toolbar = await screen.findByTestId('production-toolbar')
-    fireEvent.click(within(toolbar).getByTestId('production-add-character'))
+    await chooseProductionAddAction('character')
     fireEvent.click(await screen.findByTestId('production-add-option-character:character_001'))
 
     expect(await screen.findByTestId('rf-node-character:character_001')).toBeInTheDocument()
@@ -4204,8 +4221,7 @@ describe('ProductionView 底部工具条(添加素材节点 + 智能补全)', ()
     addRoll(session, { sceneId: 'scene_001' as SceneId })
     renderView(session, entityStore)
 
-    const toolbar = await screen.findByTestId('production-toolbar')
-    fireEvent.click(within(toolbar).getByTestId('production-add-character'))
+    await chooseProductionAddAction('character')
     fireEvent.change(await screen.findByLabelText('搜索角色'), { target: { value: '老周' } })
     expect(screen.getByTestId('production-add-option-character:character_002')).toBeInTheDocument()
     expect(screen.queryByTestId('production-add-option-character:character_001')).not.toBeInTheDocument()
@@ -4393,7 +4409,7 @@ describe('ProductionView 图片节点', () => {
     const rollB = addRoll(session, { sceneId: 'scene_001' as SceneId, order: 1 })
     renderView(session, entityStore)
 
-    fireEvent.click(await screen.findByRole('button', { name: '添加生图卡片' }))
+    await chooseProductionAddAction('image')
     const nodeId = session.getProductionRoll(rollA.id)?.imageNodes?.[0]?.id
     expect(nodeId).toBeDefined()
     expect(session.getProductionRoll(rollA.id)?.imageNodes?.[0]?.kind).toBe('generate')
@@ -4425,8 +4441,8 @@ describe('ProductionView 图片节点', () => {
     renderView(session, entityStore, { fetchFn: fakeApi(() => []).fetchFn, upload })
 
     const toolbar = await screen.findByTestId('production-toolbar')
-    fireEvent.click(within(toolbar).getByTestId('production-add-image'))
-    fireEvent.click(within(toolbar).getByRole('button', { name: '上传图片或视频' }))
+    await chooseProductionAddAction('image')
+    await chooseProductionAddAction('upload')
     expect(session.getProductionRoll(roll.id)?.imageNodes).toHaveLength(1)
 
     const file = new File(['toolbar-upload'], 'toolbar-upload.png', { type: 'image/png' })
@@ -6486,6 +6502,70 @@ describe('ProductionView 图片节点', () => {
 })
 
 describe('ProductionView 摄影棚与视频', () => {
+  test('媒体库视频导入失败后可用原选择重试，成功后创建可播放的视频卡片', async () => {
+    const { session, entityStore } = makeWorld()
+    const roll = addRoll(session, { sceneId: 'scene_001' as SceneId })
+    let failures = 1
+    vi.stubGlobal('fetch', async (input: string) => {
+      if (input === '/api/media-library?kind=all') return json({ directories: [], entries: [{
+        id: 'take', dramaId: 'drama_test', dramaName: '雾港', title: '码头预演', kind: 'video', directoryIds: [],
+        members: [{ assetId: 'asset_take' }],
+      }] })
+      if (input === '/api/dramas/drama_test/media-library/import') {
+        if (failures-- > 0) return json({}, 500)
+        return json({ assetId: 'asset_take', kind: 'video' })
+      }
+      return json({}, 404)
+    })
+    renderView(session, entityStore)
+
+    await chooseProductionAddAction('library')
+    const dialog = await screen.findByRole('dialog', { name: '从媒体库导入' })
+    const confirm = within(dialog).getByRole('button', { name: '添加到画布' })
+    fireEvent.click(await within(dialog).findByRole('button', { name: /码头预演/ }))
+    fireEvent.click(confirm)
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent('无法导入此素材')
+    expect(session.getProductionRoll(roll.id)?.videoNodes).toBeUndefined()
+
+    fireEvent.click(confirm)
+    const video = await screen.findByLabelText('码头预演')
+    expect(video).toHaveAttribute('src', '/api/assets/asset_take')
+    expect(video).toHaveAttribute('controls')
+    expect(session.getProductionRoll(roll.id)?.videoNodes).toHaveLength(1)
+  })
+
+  test('从媒体库选择套图中的一张，只在当前胶片创建已持久化的图片卡片', async () => {
+    const { session, entityStore } = makeWorld()
+    const roll = addRoll(session, { sceneId: 'scene_001' as SceneId })
+    const other = addRoll(session, { sceneId: 'scene_001' as SceneId, order: 1 })
+    const fetchMedia = vi.fn<typeof fetch>(async (input) => input === '/api/media-library?kind=all'
+      ? json({ directories: [{ id: 'sets', name: '外景' }], entries: [{
+        id: 'station', dramaId: 'source', dramaName: '雾港', title: '旧车站', kind: 'image', directoryIds: ['sets'],
+        members: [{ assetId: 'main', role: 'main' }, { assetId: 'top', role: 'top_view' }],
+      }] })
+      : json({ assetId: 'local_top', kind: 'image' }))
+    vi.stubGlobal('fetch', fetchMedia)
+    renderView(session, entityStore)
+
+    fireEvent.click(await screen.findByRole('button', { name: '添加节点' }))
+    fireEvent.click(await screen.findByRole('button', { name: '从媒体库导入' }))
+    const dialog = await screen.findByRole('dialog', { name: '从媒体库导入' })
+    const top = await within(dialog).findByRole('button', { name: /旧车站.*俯视图/ })
+    expect(top.querySelector('img')).toHaveAttribute('src', '/api/dramas/source/assets/top')
+    fireEvent.click(top)
+    fireEvent.click(within(dialog).getByRole('button', { name: '添加到画布' }))
+
+    await waitFor(() => expect(session.getProductionRoll(roll.id)?.imageNodes).toEqual([
+      expect.objectContaining({ name: '旧车站 · 俯视图', imageAssetId: 'local_top', imageVersionAssetIds: ['local_top'] }),
+    ]))
+    const node = session.getProductionRoll(roll.id)?.imageNodes?.[0]
+    expect(await screen.findByTestId(`flow-image-node-${node?.id}`)).toBeInTheDocument()
+    expect(session.getProductionRoll(other.id)?.imageNodes).toBeUndefined()
+    const request = fetchMedia.mock.calls.find(([input]) => input === '/api/dramas/drama_test/media-library/import')
+    expect(request?.[1]?.method).toBe('POST')
+    expect(JSON.parse(String(request?.[1]?.body))).toEqual({ entryId: 'station', assetId: 'top' })
+  })
+
   test('添加摄影棚场景后定位卡片，重复选择时找回同一张卡片', async () => {
     const { session, entityStore } = makeWorld()
     const roll = addRoll(session, { sceneId: 'scene_001' as SceneId })
@@ -6501,7 +6581,7 @@ describe('ProductionView 摄影棚与视频', () => {
     })
     try {
       renderView(session, entityStore)
-      fireEvent.click(await screen.findByTestId('production-add-stage'))
+      await chooseProductionAddAction('stage')
       fireEvent.click(await screen.findByRole('button', { name: '大厅预演' }))
       const card = await screen.findByTestId('flow-stage-node-stage_hall')
       expect(card.querySelector('img')).toHaveAttribute('src', '/production/studio-scene.svg')
@@ -6520,7 +6600,7 @@ describe('ProductionView 摄影棚与视频', () => {
         expect.objectContaining({ nodes: [{ id: 'stage:stage_hall' }] }),
       ))
       xyflowMocks.fitView.mockClear()
-      fireEvent.click(screen.getByTestId('production-add-stage'))
+      await chooseProductionAddAction('stage')
       fireEvent.click(await screen.findByRole('button', { name: '大厅预演 定位卡片' }))
       await waitFor(() => expect(xyflowMocks.fitView).toHaveBeenCalledWith(
         expect.objectContaining({ nodes: [{ id: 'stage:stage_hall' }] }),
@@ -6542,7 +6622,7 @@ describe('ProductionView 摄影棚与视频', () => {
 
     const file = new File(['clip'], 'take.webm', { type: 'video/webm' })
     const toolbar = await screen.findByTestId('production-toolbar')
-    fireEvent.click(within(toolbar).getByRole('button', { name: '上传图片或视频' }))
+    await chooseProductionAddAction('upload')
     const picker = within(toolbar).getByTestId('production-upload-media-input')
     expect(toolbar.querySelectorAll('input[type="file"]')).toHaveLength(1)
     expect(picker).toHaveAttribute('accept', 'image/*,video/*')

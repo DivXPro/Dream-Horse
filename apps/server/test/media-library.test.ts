@@ -110,3 +110,40 @@ test('collects a single video and only lists it in video-aware media catalogs', 
   expect((await app.inject(url + '?kind=all')).json().entries.map(({ kind }: { kind: string }) => kind).sort()).toEqual(['image', 'video'])
   expect((await app.inject({ url: url + '?kind=video', headers: { 'x-test-user': 'bob' } })).json().entries).toEqual([])
 })
+
+test('imports a selected library member and reuses its asset in the source drama', async () => {
+  const entry = await collect([{ assetId: 'main' }, { assetId: 'top' }])
+  const importMember = (assetId: string) => app.inject({
+    method: 'POST', url: collectUrl + '/import', payload: { entryId: entry.json().id, assetId },
+  })
+  const imported = await importMember('top')
+  expect(imported.statusCode).toBe(200)
+  expect(imported.json()).toEqual({ assetId: 'top', kind: 'image' })
+  expect((await importMember('foreign')).statusCode).toBe(404)
+})
+
+test('copies an accessible video into the destination drama once and checks library ownership and membership', async () => {
+  await app.db.insert(assets).values({
+    id: 'clip', dramaId: 'source', type: 'production_video', mimeType: 'video/webm', createdAt: 4,
+  })
+  files.set('clip', Buffer.from('clip bytes'))
+  await app.db.insert(dramaMembers).values({ dramaId: 'other', userId: 'alice', role: 'editor', createdAt: 1 })
+  const entry = await collect([{ assetId: 'clip' }])
+  const importVideo = (user: string) => app.inject({
+    method: 'POST', url: '/api/dramas/other/media-library/import', headers: { 'x-test-user': user },
+    payload: { entryId: entry.json().id, assetId: 'clip' },
+  })
+  const imported = await importVideo('alice')
+  expect(imported.statusCode).toBe(201)
+  const { assetId, kind } = imported.json()
+  expect(kind).toBe('video')
+  expect(assetId).not.toBe('clip')
+  const bytes = await app.inject({ url: `/api/dramas/other/assets/${assetId}`, headers: { range: 'bytes=0-3' } })
+  expect(bytes.statusCode).toBe(206)
+  expect(bytes.headers['content-type']).toBe('video/webm')
+  expect(bytes.body).toBe('clip')
+  expect((await importVideo('alice')).json()).toEqual({ assetId, kind })
+  expect((await importVideo('bob')).statusCode).toBe(404)
+  await app.db.delete(dramaMembers).where(and(eq(dramaMembers.dramaId, 'source'), eq(dramaMembers.userId, 'alice')))
+  expect((await importVideo('alice')).statusCode).toBe(404)
+})

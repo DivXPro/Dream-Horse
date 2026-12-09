@@ -1328,6 +1328,8 @@ export const fr: typeof zhCN = {
   },
   production: {
     media: {
+      importLibrary: 'Importer depuis la médiathèque',
+      importToCanvas: 'Ajouter au canevas',
       addStage: 'Ajouter une scène de studio',
       pickStage: 'Choisissez une scène du projet actuel.',
       locateStage: 'Repérer la carte',
@@ -1443,6 +1445,9 @@ export const fr: typeof zhCN = {
       clearSelection: 'Effacer la sélection',
     },
     toolbar: {
+      addNodes: 'Ajouter des nœuds',
+      searchNodes: 'Rechercher des nœuds',
+      noNodeMatch: 'Aucun nœud correspondant',
       label: 'Outils de production',
       kind: {
         character: 'Personnages',
@@ -2295,6 +2300,7 @@ export const fr: typeof zhCN = {
   },
   media: {
     library: {
+      importFailed: "Impossible d’importer cette ressource. Réessayez.",
       searchDirectories: "Rechercher un dossier",
       noMatchingDirectories: "Aucun dossier correspondant",
       title: "Médiathèque",

@@ -1314,6 +1314,8 @@ const zhCNMessages = {
   },
   production: {
     media: {
+      importLibrary: '从媒体库导入',
+      importToCanvas: '添加到画布',
       addStage: '添加摄影棚场景',
       pickStage: '选择当前项目中的一个场景。',
       locateStage: '定位卡片',
@@ -1427,6 +1429,9 @@ const zhCNMessages = {
       clearSelection: '取消选择',
     },
     toolbar: {
+      addNodes: '添加节点',
+      searchNodes: '搜索节点',
+      noNodeMatch: '没有匹配的节点',
       label: '制片工具',
       kind: {
         character: '角色',
@@ -2193,6 +2198,7 @@ const zhCNMessages = {
   },
   media: {
     library: {
+      importFailed: "无法导入此素材，请重试。",
       searchDirectories: "搜索目录",
       noMatchingDirectories: "没有匹配的目录",
       title: "媒体集",

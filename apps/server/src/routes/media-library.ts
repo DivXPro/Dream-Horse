@@ -6,6 +6,7 @@ import { writeDbBatch } from '../db/index.js'
 import {
   assets, dramaMembers, dramas, mediaDirectories, mediaDirectoryEntries, mediaEntries, mediaEntryAssets,
 } from '../db/schema.js'
+import { storeAsset } from '../storage/assets.js'
 import { requirePrincipal, requireTenant } from '../tenancy.js'
 
 const libraryScope = 'global'
@@ -15,9 +16,11 @@ const roles = mediaEntryAssets.role.enumValues
 const directoryIdentifier = z.string().min(1).max(100)
 const directoryBody = z.object({ name: z.string().trim().min(1).max(60) })
 const libraryQuery = z.object({ kind: z.enum(['image', 'video', 'all']).default('image') })
+const memberAssetId = z.string().min(1).max(200)
+const importBody = z.object({ entryId: z.string().min(1).max(100), assetId: memberAssetId })
 const collectBody = z.object({
   title: z.string().trim().min(1).max(160),
-  members: z.array(z.object({ assetId: z.string().min(1).max(200), role: z.enum(roles).optional() })).min(1).max(12),
+  members: z.array(z.object({ assetId: memberAssetId, role: z.enum(roles).optional() })).min(1).max(12),
   directoryId: directoryIdentifier.optional(),
   directoryIds: z.array(directoryIdentifier).optional(),
 }).refine(({ members }) => new Set(members.map(({ assetId }) => assetId)).size === members.length)
@@ -223,5 +226,36 @@ export function mediaLibraryRoutes(app: FastifyInstance) {
       throw error
     }
     return reply.code(201).send({ id })
+  })
+
+  app.post('/api/dramas/:dramaId/media-library/import', async (request, reply) => {
+    const { dramaId, userId } = requireTenant(request)
+    const input = importBody.safeParse(request.body)
+    if (!input.success) return badRequest(reply)
+    const [source] = await db.select({ id: assets.id, dramaId: assets.dramaId, mimeType: assets.mimeType })
+      .from(mediaEntries)
+      .innerJoin(dramaMembers, and(eq(dramaMembers.dramaId, mediaEntries.dramaId), eq(dramaMembers.userId, userId)))
+      .innerJoin(mediaEntryAssets, eq(mediaEntryAssets.entryId, mediaEntries.id))
+      .innerJoin(assets, and(eq(assets.dramaId, mediaEntries.dramaId), eq(assets.id, mediaEntryAssets.assetId)))
+      .where(and(eq(mediaEntries.id, input.data.entryId), eq(mediaEntries.userId, userId), eq(assets.id, input.data.assetId),
+        or(like(assets.mimeType, 'image/%'), like(assets.mimeType, 'video/%'))))
+    if (!source) return notFound(reply)
+
+    const kind = source.mimeType.startsWith('video/') ? 'video' : 'image'
+    if (source.dramaId === dramaId) return { assetId: source.id, kind }
+
+    // Reuse the destination's copy on retry while keeping canvas references local to each drama.
+    const assetId = `asset_library_${createHash('sha256').update(JSON.stringify([dramaId, source.dramaId, source.id])).digest('hex')}`
+    const [existing] = await db.select({ id: assets.id }).from(assets)
+      .where(and(eq(assets.dramaId, dramaId), eq(assets.id, assetId)))
+    if (existing) return { assetId, kind }
+    const buffer = await app.storage.get(source.id)
+    if (buffer === null) return notFound(reply)
+    await storeAsset({ db, storage: app.storage }, {
+      dramaId, assetId, buffer, mimeType: source.mimeType,
+      type: kind === 'video' ? 'production_video' : 'production_image',
+    })
+    app.events.publish({ type: 'entities.changed', dramaId, kinds: ['assets'], sourceUserId: userId })
+    return reply.code(201).send({ assetId, kind })
   })
 }
