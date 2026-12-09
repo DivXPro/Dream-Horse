@@ -44,16 +44,16 @@ describe('scene data cleanup', () => {
     const seed = seedFeatureFilm()
     const session = createDramaSession(seed)
     const before = session.getVersionBytes()
-    expect(session.isSceneStoryboardSketchEnabled('scene_001')).toBe(true)
-    session.setSceneStoryboardSketch('scene_001', false)
+    expect(session.isSceneStoryboardSketchEnabled('scene_001')).toBe(false)
+    session.setSceneStoryboardSketch('scene_001', true)
 
     const replica = createDramaSession(seed)
     replica.importUpdate(session.exportUpdateFrom(before))
     const restored = createDramaSession(replica.exportSnapshot())
-    expect(restored.isSceneStoryboardSketchEnabled('scene_001')).toBe(false)
-    expect(restored.isSceneStoryboardSketchEnabled('scene_002')).toBe(true)
-    restored.deleteSceneData(['scene_001'])
     expect(restored.isSceneStoryboardSketchEnabled('scene_001')).toBe(true)
+    expect(restored.isSceneStoryboardSketchEnabled('scene_002')).toBe(false)
+    restored.deleteSceneData(['scene_001'])
+    expect(restored.isSceneStoryboardSketchEnabled('scene_001')).toBe(false)
   })
 
   it('removes storyboard and production data for removed scene ids', () => {

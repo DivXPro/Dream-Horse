@@ -140,7 +140,7 @@ test('clicking 打开 in a scene header jumps to the canvas with that scene', ()
   expect(location.hash).toBe('#/dramas/dreamloom/storyboard/episode_001/canvas/scene_002')
 })
 
-test('素描风格从画布设置，默认开启并按场次保存', () => {
+test('素描风格从画布设置，默认关闭并按场次保存', () => {
   renderWithRuntime(<StoryboardPage episodeId="episode_001" />)
   const openScene = (sceneId: SceneId) => {
     const strip = within(screen.getByTestId(`scene-strip-${sceneId}`))
@@ -151,17 +151,17 @@ test('素描风格从画布设置，默认开启并按场次保存', () => {
   expect(screen.queryAllByRole('switch', { name: '素描风格' })).toHaveLength(0)
 
   openScene('scene_001')
-  expect(sketchSwitch()).toBeChecked()
-  fireEvent.click(screen.getByText('素描风格'))
   expect(sketchSwitch()).not.toBeChecked()
+  fireEvent.click(screen.getByText('素描风格'))
+  expect(sketchSwitch()).toBeChecked()
 
   openBoard()
   openScene('scene_002')
-  expect(sketchSwitch()).toBeChecked()
+  expect(sketchSwitch()).not.toBeChecked()
 
   openBoard()
   openScene('scene_001')
-  expect(sketchSwitch()).not.toBeChecked()
+  expect(sketchSwitch()).toBeChecked()
 })
 
 test('画布自动分镜随场次切换，并用剧本语言提交给 Agent', () => {

@@ -139,7 +139,7 @@ test.each([
   })
 
   // 直出模式:点击卡片「生成」直接出图,不弹提示词编辑弹窗。
-  fireEvent.click(screen.getByRole('switch', { name: '素描风格' }))
+  expect(screen.getByRole('switch', { name: '素描风格' })).not.toBeChecked()
   fireEvent.click(await screen.findByTestId('shot-image-gen'))
   expect(screen.queryByRole('dialog')).toBeNull()
   expect(screen.getByTestId('shot-image-gen')).toBeDisabled()
@@ -393,7 +393,7 @@ test('右键和工具栏同步切换分镜文字，隐藏后仍可打开卡片�
   const card = screen.getByTestId(`canvas-card-${shot.id}`)
   const textSwitch = screen.getByRole('switch', { name: '分镜文字' })
   expect(textSwitch).toBeChecked()
-  expect(screen.getByRole('switch', { name: '素描风格' })).toBeChecked()
+  expect(screen.getByRole('switch', { name: '素描风格' })).not.toBeChecked()
   expect(fireEvent.contextMenu(within(card).getByRole('textbox'))).toBe(true)
   expect(screen.queryByRole('menu')).not.toBeInTheDocument()
 

@@ -730,7 +730,7 @@ test('deleting a node removes its entry, cross-flow links, scene and shots as on
     id: 'warehouse_production_shot', rollId: 'warehouse_roll', episodeId: INTERACTIVE_SCRIPT_ID,
     sceneId: middle.sceneId, order: 0, text: 'Warehouse', createdAt: 0,
   })
-  session.setSceneStoryboardSketch(middle.sceneId, false)
+  session.setSceneStoryboardSketch(middle.sceneId, true)
   const before = session.exportSnapshot()
   const replica = createDramaSession(before)
   const updates: Uint8Array[] = []
@@ -750,7 +750,7 @@ test('deleting a node removes its entry, cross-flow links, scene and shots as on
   expect(replica.getShotsByScene(last.sceneId)).toHaveLength(1)
   expect(replica.getProductionRollsByScene(middle.sceneId)).toEqual([])
   expect(replica.getProductionShotsByScene(middle.sceneId)).toEqual([])
-  expect(replica.isSceneStoryboardSketchEnabled(middle.sceneId)).toBe(true)
+  expect(replica.isSceneStoryboardSketchEnabled(middle.sceneId)).toBe(false)
   expect(replica.undo()).toBe(true)
   expect(replica.exportSnapshot()).toEqual(before)
   expect(replica.redo()).toBe(true)

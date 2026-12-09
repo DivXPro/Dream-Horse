@@ -1204,7 +1204,7 @@ export class DramaSession {
 
   isSceneStoryboardSketchEnabled(sceneId: SceneId): boolean {
     const settings = this.doc.getMap(DRAMA_KEY).get('storyboardSketchByScene') as LoroMap | undefined
-    return settings?.get(sceneId) !== false
+    return settings?.get(sceneId) === true
   }
 
   setSceneStoryboardSketch(sceneId: SceneId, enabled: boolean): void {
