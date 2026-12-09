@@ -204,6 +204,42 @@ test('renames a scene instance by ID and reports its display name during inspect
   })
 })
 
+test('dispatches group edits to native collections and reports the member IDs during inspection', async () => {
+  const objectIds = ['model:Chair 1', 'model:Chair 2']
+  const groupId = 'audience-row'
+  const name = 'Audience row'
+  const delta = { translation: { x: 2, y: 0, z: 0 }, scale: 2 }
+  const collections = {
+    list: vi.fn().mockResolvedValue([{ id: groupId, name, objectIds }]),
+    create: vi.fn().mockResolvedValue({ id: groupId, revision: 8 }),
+    update: vi.fn().mockResolvedValue({ revision: 9 }),
+    transform: vi.fn().mockResolvedValue({ revision: 10 }),
+    delete: vi.fn().mockResolvedValue({ revision: 11 }),
+  }
+  const { execute } = setup({
+    collections,
+    scene: { getSnapshot: async () => ({ revision: 8, objects: [] }) },
+    selection: { get: async () => ({ objectIds: [] }), selectObject: vi.fn(), clear: vi.fn() },
+    sequence: { getState: async () => ({ length: 10, position: 0, playing: false }) },
+  } as unknown as Partial<CameraStudioApi>)
+  const edit = (expectedRevision: number, operation: unknown) => execute(parseCameraAgentCommand({
+    type: 'editStage', sceneId: scene.sceneId, expectedRevision, operation,
+  }))
+
+  await expect(edit(7, { type: 'createGroup', name, objectIds })).resolves.toMatchObject({
+    revision: 8, operation: { type: 'createGroup', groupId, name, objectIds },
+  })
+  await expect(execute({ type: 'inspect' })).resolves.toMatchObject({ groups: [{ groupId, name, objectIds }] })
+  await expect(edit(8, { type: 'updateGroup', groupId, name: 'Seats' })).resolves.toMatchObject({ revision: 9 })
+  await expect(edit(9, { type: 'transformGroup', groupId, ...delta })).resolves.toMatchObject({ revision: 10 })
+  await expect(edit(10, { type: 'deleteGroup', groupId })).resolves.toMatchObject({ revision: 11 })
+
+  expect(collections.create).toHaveBeenCalledExactlyOnceWith({ name, objectIds, expectedRevision: 7 })
+  expect(collections.update).toHaveBeenCalledExactlyOnceWith({ id: groupId, name: 'Seats', expectedRevision: 8 })
+  expect(collections.transform).toHaveBeenCalledExactlyOnceWith({ id: groupId, ...delta, expectedRevision: 9 })
+  expect(collections.delete).toHaveBeenCalledExactlyOnceWith({ id: groupId, expectedRevision: 10 })
+})
+
 test.each([
   ['REVISION_CONFLICT', 'REVISION_CONFLICT'],
   ['OBJECT_NOT_FOUND', 'STAGE_OBJECT_UNAVAILABLE'],

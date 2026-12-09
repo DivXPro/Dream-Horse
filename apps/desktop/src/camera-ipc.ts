@@ -595,7 +595,8 @@ export function attachCameraIpc(win: BrowserWindow, runtime: DesktopRuntime, cre
       if (command.type === 'editStage') {
         const operation = command.operation
         if (result.type !== 'editStage' || result.operation.type !== operation.type ||
-          ('objectId' in operation && (!('objectId' in result.operation) || result.operation.objectId !== operation.objectId))) {
+          ('objectId' in operation && (!('objectId' in result.operation) || result.operation.objectId !== operation.objectId)) ||
+          ('groupId' in operation && (!('groupId' in result.operation) || result.operation.groupId !== operation.groupId))) {
           throw new CameraAgentError('COMMAND_FAILED')
         }
       }

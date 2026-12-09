@@ -21,20 +21,20 @@ const DESCRIPTIONS = {
     en: 'Open a scene from the current drama in Camera Studio. Use the returned copy sceneId after duplication. Inspect that scene once it opens before making edits.',
   },
   inspect: {
-    'zh-CN': '查看当前摄影棚的场景 ID、版本、选中对象、已放置模型、路径、机位和时间轴。省略 sceneId 时查看本剧目当前可操作的场景。',
-    en: 'Inspect the active Camera Studio scene, including its ID, revision, selection, placed models, paths, cameras, and timeline. Omit sceneId to inspect the active scene for the current drama.',
+    'zh-CN': '查看当前摄影棚的场景 ID、版本、选中对象、已放置模型、路径、机位和时间轴。编辑器支持编组时，groups 返回各组的 ID、名称和成员对象 ID。省略 sceneId 时查看本剧目当前可操作的场景。',
+    en: 'Inspect the active Camera Studio scene, including its ID, revision, selection, placed models, paths, cameras, and timeline. When the editor supports grouping, groups lists each group’s ID, name, and member object IDs. Omit sceneId to inspect the active scene for the current drama.',
   },
   listResources: {
     'zh-CN': '搜索此摄影棚的模型（model）、动作（animation）或路径预设（path）。用 query 按名称或 ID 搜索，已知骨架时可用 rig 筛选模型或动作。下一页使用返回的 nextOffset。',
     en: 'Search this Camera Studio library for models, animations, or path presets. Query by name or ID, and optionally filter assets by a known rig. Continue with the returned nextOffset.',
   },
   editStage: {
-    'zh-CN': '编辑当前摄影棚，每次执行一项操作。sceneId 和 expectedRevision 从查看结果或上次修改回执取得。摆放模型或基础几何体时，按 camera-studio-production Skill 把物件本身的简短名称填入 operation.name，省略场景和上级组合名。用 renameObject（objectId、name）修改已放置对象的显示名。用 inspect_camera_studio 返回的 objectId 定位模型、路径、锚点或机位。用户明确要求删除时可用 deleteObject。还可修改模型变换、创建预设路径、绑定角色、设置路径进度关键帧、应用库动作、延长时间轴或定位播放头。路径进度为 0–100，时间单位为秒，旋转为 XYZ 欧拉角（弧度）。',
-    en: 'Make one edit to the active Camera Studio stage. Use the sceneId and expectedRevision from inspection or the last edit. When placing a model or primitive, use the short object name in operation.name and omit scene and parent names. Follow the camera-studio-production skill. Use renameObject (objectId, name) to change a placed object’s display name. Identify a model, path, anchor or camera by its exact objectId from inspect_camera_studio. Use deleteObject when the user explicitly requests deletion. Also supports model transforms, preset paths, character path binding, path keyframes, library animations, timeline extension and seeking. Progress is 0–100, time is in seconds, and rotation is XYZ Euler angles in radians.',
+    'zh-CN': '编辑当前摄影棚，每次执行一项操作。sceneId 和 expectedRevision 从查看结果或上次修改回执取得。每件可独立摆放的物体各调用一次 placeModel 或 placePrimitive，传入其位置和简短的 operation.name，省略场景和上级组合名。相同模型复用同一个 assetId，各自拥有 objectId 和变换。用户明确要求编组或一组物件会反复整体调整时，用 createGroup 建组，可用 updateGroup 修改组名或完整成员名单，deleteGroup 解散组并保留成员。transformGroup 对未绑定路径且变换无动画轨的静态模型和基础几何体执行整体移动、旋转或等比缩放。inspect_camera_studio 的 groups 提供组 ID 和成员。缺少编组操作时保留独立实例。用 renameObject（objectId、name）修改已摆放对象的显示名。用 inspect_camera_studio 返回的 objectId 定位模型、路径、锚点或机位。用户明确要求删除时可用 deleteObject。还可修改模型变换、创建预设路径、绑定角色、设置路径进度关键帧、应用库动作、延长时间轴或定位播放头。路径进度为 0–100，时间单位为秒，旋转为 XYZ 欧拉角（弧度）。',
+    en: 'Make one edit to the active Camera Studio stage. Use the sceneId and expectedRevision from inspection or the last edit. Call placeModel or placePrimitive once per independently placeable object with its position and short operation.name. Omit scene and parent names. Reuse the same assetId for identical models so each placement has its own objectId and transform. Use createGroup for an explicit grouping request or a stable set that will be adjusted together repeatedly. Use updateGroup to change the name or replace the full member list. Use deleteGroup to disband it and retain its objects. Use transformGroup to translate, rotate or uniformly scale static models and primitives with no animated transforms or path binding. Inspect groups for IDs and membership. If grouping is unavailable, keep the instances separate. Use renameObject (objectId, name) to change a placed object’s display name. Identify a model, path, anchor or camera by its exact objectId from inspect_camera_studio. Use deleteObject when the user explicitly requests deletion. Also supports model transforms, preset paths, character path binding, path keyframes, library animations, timeline extension and seeking. Progress is 0–100, time is in seconds, and rotation is XYZ Euler angles in radians.',
   },
   createFormaModel: {
-    'zh-CN': '在桌面摄影棚中用 Forma-Pipe 脚本制作并摆放原创静态模型。name 填物件本身的简短名称，省略场景和上级组合名。将全部部件导入为一个剧目模型，并摆放在指定的世界坐标。使用当前场景 ID 和版本，返回资产 ID、对象 ID 和新版本。编写脚本前用 load_agent_skill 加载 forma 技能。',
-    en: 'Create and place an original static model from a Forma-Pipe script in desktop Camera Studio. In name, give the short object name and omit scene and parent names. Import all parts as one drama asset and place it at the specified world position. Use the active scene ID and revision. Returns asset ID, object ID, and new revision. Load the forma skill before writing a script.',
+    'zh-CN': '在桌面摄影棚中用 Forma-Pipe 脚本制作一件可独立摆放的静态物品。name 填物件本身的简短名称，省略场景和上级组合名。脚本只包含这件物品的固定部件。每次调用入库一个模型并在指定世界坐标摆放一个实例。使用当前场景 ID 和版本，返回 assetId、objectId 和新版本。需要多件同款时，用返回的 assetId 调用 placeModel 逐件摆放剩余实例。编写脚本前用 load_agent_skill 加载 forma 技能。',
+    en: 'Build one independently placeable static object from a Forma-Pipe script in desktop Camera Studio. Give the object a short name and omit scene and parent names. Include the fixed parts of that one object in the script. Each call imports one model asset and places one instance at the requested world position. Use the active scene ID and revision. The result includes assetId, objectId and the new revision. Use placeModel with that assetId once per remaining copy. Load the forma skill before writing a script.',
   },
   createCamera: {
     'zh-CN': '在已打开的摄影棚场景中新增正式机位。sceneId 使用 inspect_camera_studio 返回的 3D 场景 ID。传入完整的位置和 XYZ 欧拉角（弧度），或省略以使用 Agent 临时视角。',
@@ -169,6 +169,16 @@ export function cameraStudioTools(
             : execute(command, abortSignal)))
           if (result.type !== command.type || (command.sceneId !== undefined && result.sceneId !== command.sceneId)) {
             throw new CameraAgentError('COMMAND_FAILED')
+          }
+          if (command.type === 'editStage' && result.type === 'editStage') {
+            const { operation } = command
+            if (result.operation.type !== operation.type ||
+                ('groupId' in operation && (!('groupId' in result.operation) || result.operation.groupId !== operation.groupId))) {
+              throw new CameraAgentError('COMMAND_FAILED')
+            }
+          }
+          if (exportToRoll && 'status' in result && result.status === 'saved' && result.production?.rollId !== exportToRoll) {
+            throw new CameraAgentError('PRODUCTION_DESTINATION_UNAVAILABLE')
           }
           return result
         } catch (error) {

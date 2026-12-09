@@ -2,8 +2,8 @@
 
 DreamHorse installs `@dreamerbird/camera-studio`, `@dreamerbird/core`,
 `@dreamerbird/r3f`, and `@dreamerbird/studio` from npm. All four are pinned
-at `1.8.1` in `apps/web/package.json`, with integrity checks in `pnpm-lock.yaml`.
-[Theatre v1.8.1 release source](https://github.com/DivXPro/theatre/tree/v1.8.1)
+at `1.9.0` in `apps/web/package.json`, with integrity checks in `pnpm-lock.yaml`.
+[Theatre v1.9.0 release source](https://github.com/DivXPro/theatre/tree/v1.9.0)
 
 The published packages include the shared Core and Studio runtime, Studio type
 files, the demo model, and `@dreamerbird/camera-studio/scene-sync`. The host can

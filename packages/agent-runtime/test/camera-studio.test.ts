@@ -48,6 +48,24 @@ test('exposes the Forma tool only for an installed plugin and a desktop stage', 
   expect(buildAgentTools({ ...execution, plugins })).not.toHaveProperty('create_camera_studio_forma_model')
 })
 
+test.each([
+  ['zh-CN', '复用同一个 assetId', '保留独立实例', '一件可独立摆放的静态物品'],
+  ['en', 'Reuse the same assetId', 'keep the instances separate', 'one independently placeable static object'],
+] as const)('Camera Studio tools teach independent placements in %s', (locale, reuse, fallback, singleObject) => {
+  const tools = buildAgentTools({
+    ...execution, locale,
+    cameraStudio: async () => { throw new Error('Unexpected Camera Studio call') },
+    plugins: { skills: [], tools: new Set(['create_camera_studio_forma_model']) },
+  })
+
+  expect(tools.edit_camera_studio_stage?.description).toContain(reuse)
+  expect(tools.edit_camera_studio_stage?.description).toContain(fallback)
+  expect(tools.edit_camera_studio_stage?.description).toContain('createGroup')
+  expect(tools.edit_camera_studio_stage?.description).toContain('transformGroup')
+  expect(tools.create_camera_studio_forma_model?.description).toContain(singleObject)
+  expect(tools.create_camera_studio_forma_model?.description).toContain('placeModel')
+})
+
 test('Camera Studio chat replies stay in plain language unless details are requested', () => {
   const zh = cameraStudioDirective('zh-CN', true)
   expect(zh).toContain('用自然语言简述完成了什么')
@@ -60,6 +78,7 @@ test.each([
   { type: 'bindPath', objectId: 'model:Dancer', pathId: 'path:Orbit', orient: true },
   { type: 'deleteObject', objectId: 'model:Dancer' },
   { type: 'renameObject', objectId: 'model:Dancer', name: '舞者' },
+  { type: 'transformGroup', groupId: 'audience-row', translation: { x: 2, y: 0, z: 0 } },
 ] as const)('sends the revision-guarded $type operation through the stage capability', async (operation) => {
   const input = {
     sceneId: 'scene-3d-1', expectedRevision: 5,
@@ -91,6 +110,20 @@ test('inspection can use the current scene and returns its identifiers', async (
   })
   expect(cameraStudio).toHaveBeenCalledExactlyOnceWith({ type: 'inspect' }, undefined)
   expect(tools.inspect_camera_studio?.metadata).toMatchObject({ impact: 'read' })
+})
+
+test('rejects a group edit receipt for a different group', async () => {
+  const input = {
+    sceneId: 'scene-3d-1', expectedRevision: 5,
+    operation: { type: 'deleteGroup', groupId: 'audience' },
+  }
+  const cameraStudio = vi.fn(async () => ({
+    type: 'editStage' as const, sceneId: input.sceneId, revision: 6,
+    operation: { type: 'deleteGroup' as const, groupId: 'orchestra' },
+  }))
+  const tools = buildAgentTools({ ...execution, cameraStudio })
+
+  expect(await callTool(tools, 'edit_camera_studio_stage', input)).toMatchObject({ error: { code: 'COMMAND_FAILED' } })
 })
 
 test('a desktop agent finds an existing stage in the drama and opens it for the requested roll', async () => {

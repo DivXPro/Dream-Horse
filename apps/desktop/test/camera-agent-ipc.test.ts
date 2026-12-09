@@ -104,6 +104,20 @@ describe('Agent IPC for the active Camera Studio scene', () => {
     await expect(response).resolves.toEqual(result)
   })
 
+  it('rejects a renderer receipt that changes a different collection', async () => {
+    const sceneId = 'stage_1'
+    const operation = { type: 'deleteGroup', groupId: 'audience' } as const
+    const response = bindCameraAgentSession(win, scope)({ type: 'editStage', sceneId, expectedRevision: 1, operation })
+    const [, request] = webContents.send.mock.lastCall!
+    expect(request).toMatchObject({ command: { operation } })
+    ipcMain.emit(cameraChannels.agentResult, sender, request.id, {
+      ok: true,
+      result: { type: 'editStage', sceneId, revision: 2, operation: { ...operation, groupId: 'orchestra' } },
+    })
+
+    await expect(response).rejects.toMatchObject({ code: 'COMMAND_FAILED' })
+  })
+
   it('keeps a chat turn bound to its original scene when a different scene opens', async () => {
     const execute = bindCameraAgentSession(win, scope)
     await invoke(cameraChannels.sceneClosed, { projectId: address.projectId })

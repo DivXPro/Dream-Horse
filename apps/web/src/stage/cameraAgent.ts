@@ -108,10 +108,11 @@ export async function runCameraAgentCommand(
     case 'openStage':
       throw new CameraAgentError('COMMAND_FAILED')
     case 'inspect': {
-      const [snapshot, selection, sequence] = await Promise.all([
+      const [snapshot, selection, sequence, collections] = await Promise.all([
         api.scene.getSnapshot(),
         api.selection.get(),
         api.sequence.getState(),
+        api.collections?.list(),
       ])
       const { revision } = snapshot
       const timeSeconds = Math.min(view.timeSeconds, sequence.length)
@@ -120,20 +121,20 @@ export async function runCameraAgentCommand(
         : snapshot.objects
       assertCameraAgentActive(signal)
       const names = readStageObjectNames(project)
-      const cameras = objects.flatMap(({ kind, id, key, props }) => {
+      const cameras = objects.flatMap(({ kind, id, key, name, props }) => {
         if (kind !== 'camera' || !isCameraId(id)) return []
         const position = readVector(props?.position)
         const rotation = readVector(props?.rotation)
         return [{
           objectId: id,
           // Older Camera Studio projects store the name under a matching folder.
-          label: (names.get(key) ?? key.replace(/ \/ Camera$/, '')).slice(0, 255),
+          label: (names.get(key) ?? name ?? key.replace(/ \/ Camera$/, '')).slice(0, 255),
           ...(position && { position }),
           ...(rotation && { rotation }),
         }]
       })
       const activeCameraId = cameras.find(({ objectId }) => objectId === view.cameraId)?.objectId ?? null
-      const stageObjects = objects.flatMap(({ id, kind, key, mounted, props }) => {
+      const stageObjects = objects.flatMap(({ id, kind, key, name, mounted, props }) => {
         if (kind === 'camera') return []
         const position = readVector(props?.position)
         const rotation = readVector(props?.rotation)
@@ -142,7 +143,7 @@ export async function runCameraAgentCommand(
         const pathBinding = props?.characterPathId
         const progress = props?.characterPathProgress
         return [{
-          objectId: id, kind, label: (names.get(key) ?? (kind === 'model' ? stageObjectLabel(key, scene.name) : key)).slice(0, 255), mounted,
+          objectId: id, kind, label: (names.get(key) ?? name ?? (kind === 'model' ? stageObjectLabel(key, scene.name) : key)).slice(0, 255), mounted,
           ...(position && { position }), ...(rotation && { rotation }), ...(scale && { scale }),
           ...(typeof animationAssetId === 'string' && animationAssetId.length > 0 && { animationAssetId }),
           ...(typeof pathBinding === 'string' && pathBinding.length > 0 &&
@@ -152,6 +153,7 @@ export async function runCameraAgentCommand(
       return {
         type: command.type, sceneId, name: scene.name, revision, cameras,
         activeCameraId, objects: stageObjects,
+        ...(collections && { groups: collections.map(({ id: groupId, name, objectIds }) => ({ groupId, name: name.slice(0, 255), objectIds })) }),
         selectedObjectIds: selection.objectIds,
         timeline: { durationSeconds: sequence.length, positionSeconds: timeSeconds },
       }

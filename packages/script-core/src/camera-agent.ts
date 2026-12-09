@@ -68,6 +68,27 @@ const transformModel = z.object({
 }).strict()
 const deleteObject = z.object({ type: z.literal('deleteObject'), objectId }).strict()
 const renameObject = z.object({ type: z.literal('renameObject'), objectId, name: placementName }).strict()
+const groupId = resourceId.describe('ID of the native group returned by scene inspection or createGroup.')
+const groupName = placementName.describe('Name shown for the native group in the scene outline.')
+const groupMemberIds = z.array(objectId)
+const areUniqueIds = (ids: string[]) => new Set(ids).size === ids.length
+const uniqueIdsMessage = { message: 'Provide distinct scene object IDs' }
+const createGroup = z.object({
+  type: z.literal('createGroup'), name: groupName,
+  objectIds: groupMemberIds.min(2).refine(areUniqueIds, uniqueIdsMessage).describe('Distinct scene object IDs to group.'),
+}).strict()
+const updateGroup = z.object({
+  type: z.literal('updateGroup'), groupId, name: groupName.optional(),
+  objectIds: groupMemberIds.refine(areUniqueIds, uniqueIdsMessage).describe('Complete replacement list of the group’s members.').optional(),
+}).strict()
+const deleteGroup = z.object({ type: z.literal('deleteGroup'), groupId }).strict()
+const transformGroup = z.object({
+  type: z.literal('transformGroup'), groupId,
+  translation: vector.describe('World-space displacement in meters.').optional(),
+  rotation: vector.describe('World-space XYZ Euler rotation delta in radians.').optional(),
+  scale: z.number().finite().positive().describe('Uniform scale factor.').optional(),
+  pivot: vector.describe('World-space pivot, defaulting to the center of the members’ origins.').optional(),
+}).strict()
 const createPath = z.object({
   type: z.literal('createPath'), preset: resourceId, center: vector.optional(),
 }).strict()
@@ -80,9 +101,15 @@ const previewInput = z.object({ sceneId, cameraId: cameraId.optional(), view: pr
 const hasOnePreviewCamera = ({ cameraId, view }: z.infer<typeof previewInput>) => !cameraId || !view
 
 const stageOperation = z.discriminatedUnion('type', [
-  placeModel, placePrimitive, transformModel, deleteObject, renameObject, createPath, bindPath, setPathKeyframe, applyAnimation,
+  placeModel, placePrimitive, transformModel, deleteObject, renameObject, createGroup, updateGroup, deleteGroup, transformGroup,
+  createPath, bindPath, setPathKeyframe, applyAnimation,
   extendTimeline, seekTimeline,
-])
+]).refine((operation) => operation.type !== 'updateGroup' || operation.name !== undefined || operation.objectIds !== undefined, {
+  message: 'Provide a new name, a replacement member list, or both',
+}).refine((operation) => operation.type !== 'transformGroup' || operation.translation !== undefined ||
+  operation.rotation !== undefined || operation.scale !== undefined, {
+  message: 'Provide a translation, rotation, or scale factor',
+})
 
 export const cameraAgentInputs = {
   inspect: z.object({ sceneId: sceneId.optional() }).strict(),
@@ -164,6 +191,7 @@ const result = z.union([
       position: vector.optional(), rotation: vector.optional(), scale: vector.optional(),
       animationAssetId: resourceId.optional(), pathProgress: progress.optional(),
     }).strict()).optional(),
+    groups: z.array(z.object({ groupId, name: z.string().max(255), objectIds: z.array(objectId) }).strict()).optional(),
     selectedObjectIds: z.array(objectId).optional(),
     timeline: z.object({ positionSeconds: seconds, durationSeconds: seconds }).strict().optional(),
   }).strict(),
@@ -179,7 +207,8 @@ const result = z.union([
     type: z.literal('editStage'), sceneId, revision,
     operation: z.discriminatedUnion('type', [
       placeModel.extend({ objectId: modelId }), placePrimitive.extend({ objectId: modelId }),
-      transformModel, deleteObject, renameObject, createPath.extend({ pathId }), bindPath, setPathKeyframe, applyAnimation,
+      transformModel, deleteObject, renameObject, createGroup.extend({ groupId }), updateGroup, deleteGroup, transformGroup,
+      createPath.extend({ pathId }), bindPath, setPathKeyframe, applyAnimation,
       extendTimeline, seekTimeline,
     ]),
   }).strict(),

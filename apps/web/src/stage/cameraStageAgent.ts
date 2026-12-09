@@ -42,6 +42,11 @@ export async function waitForMountedStageObject(api: CameraStudioApi, objectId: 
   }
 }
 
+function requireSceneCollections(api: CameraStudioApi) {
+  if (!api.collections) throw new CameraAgentError('EDITOR_UNAVAILABLE')
+  return api.collections
+}
+
 async function runStageEdit(api: CameraStudioApi, project: IProject, { expectedRevision, operation }: EditStage, signal: AbortSignal, seek: (position: number) => void) {
   if ('objectId' in operation && operation.type !== 'deleteObject' && operation.type !== 'renameObject') {
     await waitForMountedStageObject(api, operation.objectId, signal)
@@ -77,6 +82,35 @@ async function runStageEdit(api: CameraStudioApi, project: IProject, { expectedR
       if (revision !== expectedRevision) throw new CameraAgentError('REVISION_CONFLICT')
       setStageObjectName(project, key, operation.name)
       return { revision: (await api.scene.getSnapshot()).revision, operation }
+    }
+    case 'createGroup': {
+      const { name, objectIds } = operation
+      const { id: groupId, revision } = await requireSceneCollections(api).create({ name, objectIds, expectedRevision })
+      return { revision, operation: { ...operation, groupId } }
+    }
+    case 'updateGroup': {
+      const { groupId, name, objectIds } = operation
+      const { revision } = await requireSceneCollections(api).update({
+        id: groupId, expectedRevision,
+        ...(name !== undefined && { name }),
+        ...(objectIds !== undefined && { objectIds }),
+      })
+      return { revision, operation }
+    }
+    case 'deleteGroup': {
+      const { revision } = await requireSceneCollections(api).delete({ id: operation.groupId, expectedRevision })
+      return { revision, operation }
+    }
+    case 'transformGroup': {
+      const { groupId, translation, rotation, scale, pivot } = operation
+      const { revision } = await requireSceneCollections(api).transform({
+        id: groupId, expectedRevision,
+        ...(translation !== undefined && { translation }),
+        ...(rotation !== undefined && { rotation }),
+        ...(scale !== undefined && { scale }),
+        ...(pivot !== undefined && { pivot }),
+      })
+      return { revision, operation }
     }
     case 'createPath': {
       const { preset, center } = operation

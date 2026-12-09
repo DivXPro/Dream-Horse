@@ -62,6 +62,43 @@ describe('Camera Studio Agent contract', () => {
     }
   })
 
+  it('accepts grouped objects, revision-guarded changes, and a scene inspection with membership', () => {
+    const objectIds = ['model:Chair 1', 'model:Chair 2']
+    const group = { groupId: 'chairs', name: 'Chair row', objectIds }
+    const base = { type: 'editStage', sceneId: 'stage_abc', expectedRevision: 2 }
+    const operations = [
+      { type: 'createGroup', name: group.name, objectIds },
+      { type: 'updateGroup', groupId: group.groupId, name: 'Audience chairs' },
+      { type: 'updateGroup', groupId: group.groupId, objectIds: [objectIds[0]] },
+      { type: 'updateGroup', groupId: group.groupId, objectIds: [] },
+      { type: 'transformGroup', groupId: group.groupId, translation: { x: 1, y: 0, z: 0 }, scale: 0.75 },
+      { type: 'deleteGroup', groupId: group.groupId },
+    ]
+    for (const operation of operations) {
+      const command = { ...base, operation }
+      expect(parseCameraAgentCommand(command)).toEqual(command)
+      const receipt = {
+        type: base.type, sceneId: base.sceneId, revision: 3, operation: { ...operation, groupId: group.groupId },
+      }
+      expect(parseCameraAgentResult(receipt)).toEqual(receipt)
+    }
+    const inspect = {
+      type: 'inspect', sceneId: base.sceneId, revision: 3, name: 'Hall', activeCameraId: null, cameras: [], groups: [group],
+    }
+    expect(parseCameraAgentResult(inspect)).toEqual(inspect)
+
+    for (const operation of [
+      { type: 'createGroup', name: group.name, objectIds: ['model:Chair 1', 'model:Chair 1'] },
+      { type: 'createGroup', name: group.name, objectIds: ['model:Chair 1'] },
+      { type: 'updateGroup', groupId: group.groupId },
+      { type: 'updateGroup', groupId: group.groupId, objectIds: ['model:Chair 1', 'model:Chair 1'] },
+      { type: 'transformGroup', groupId: group.groupId },
+      { type: 'transformGroup', groupId: group.groupId, scale: -1 },
+    ]) {
+      expect(() => parseCameraAgentCommand({ ...base, operation })).toThrow()
+    }
+  })
+
   it('accepts a scene-scoped Forma script and returns IDs without transferring GLB data', () => {
     const command = {
       type: 'createFormaModel', sceneId: 'stage_abc', expectedRevision: 2,
