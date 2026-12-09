@@ -1,8 +1,8 @@
 import { ReadableStream as NodeReadableStream } from 'node:stream/web'
 import { isDeepStrictEqual } from 'node:util'
-import { createId, parseAgentBudgetPart, parseScriptTaskPart, SCRIPT_TASK_CONTROL_TOOL, TODO_LIST_TOOL } from '@dreamloom/script-core'
+import { createId, parseAgentBudgetPart, parseScriptTaskPart, SCRIPT_TASK_CONTROL_TOOL, TODO_LIST_TOOL, WORK_HEADING_TOOL, workHeadingSchema } from '@dreamloom/script-core'
 import type { AgentBudget, CameraAgentCapability, CameraAgentExecutor, DramaContentLanguage } from '@dreamloom/script-core'
-import { convertToModelMessages, createUIMessageStream, getToolName, isToolUIPart, safeValidateUIMessages, streamText, toUIMessageStream } from 'ai'
+import { convertToModelMessages, createUIMessageStream, getToolName, isToolUIPart, safeValidateUIMessages, streamText, tool, toUIMessageStream } from 'ai'
 import type { ModelMessage, TextStreamPart, ToolSet, UIMessage, UIMessageChunk, UserModelMessage } from 'ai'
 import { resolveAgentAttachmentMessages } from './agent/attachments/message-conversion.js'
 import type { OcrManager } from './agent/attachments/ocr/manager.js'
@@ -28,6 +28,7 @@ import {
   resolveAgentTaskKind,
 } from './agent/step-budgets.js'
 import type { AgentStepBudgets } from './agent/step-budgets.js'
+import { pick } from './i18n/localized.js'
 import { createTodoListTool } from './agent/todo-list.js'
 import { withStoryboardLightingReview } from './agent/storyboard-lighting-review.js'
 import { apiValue } from './agent/tools/api.js'
@@ -414,6 +415,14 @@ export function createAgentRuntime(options: AgentRuntimeOptions) {
         }, agentMessageId, instruction, cameraStudio, (progress) => reportPdfProgress?.(progress)),
         ...(cameraPreview && { preview_camera_studio_frames: cameraPreview.tool }),
         ...(assetImage && { read_asset_image: assetImage.tool }),
+        [WORK_HEADING_TOOL]: tool({
+          description: pick({
+            'zh-CN': '为接下来的一组相关操作写一个面向用户的折叠标题。用对话语言写清动作和具体对象，例如「核对渡口两条路线的触发条件」。在第一项实际操作前或同批最先调用，每组命名一次。刚用 Todo 或剧本任务说明本组目标时直接沿用。简单问答跳过。标题只描述公开的工作目标，省略工具名、步骤计数、内部推理和完成声明。',
+            en: 'Label the next group of related actions with a short public objective in the conversation language, e.g. “Check the conditions for both ferry routes”. Call once per group, first alongside its first action. Reuse a todo or script task that already labels this group. Skip for plain answers. Give the action and subject. Omit tool names, counts, private reasoning and claims of completion.',
+          }, locale),
+          inputSchema: workHeadingSchema,
+          execute: ({ title }) => ({ title }),
+        }),
         [SCRIPT_TASK_CONTROL_TOOL]: scriptTask.tool,
         ...(checkpoint && { [TODO_LIST_TOOL]: createTodoListTool(locale) }),
       }
@@ -449,6 +458,10 @@ export function createAgentRuntime(options: AgentRuntimeOptions) {
         ...(provider.providerOptions ? { providerOptions: provider.providerOptions } : {}),
         system: [
           buildAgentSystemPrompt(skillsDir, locale, profile.name, creativeSkills, plugins?.skills),
+          pick({
+            'zh-CN': '连续几项操作服务同一个目标时，沿用当前这组操作的 Todo 或剧本任务标题，或在第一项操作的同一批调用中先用 describe_work 命名。发送正文或附件后，若再开始一组操作，请用新标题或新的 Todo 快照标明目标。',
+            en: 'For related actions, use the todo or script-task title for the current group, or call describe_work first alongside the first action. After sending text or an attachment, label the next group with a fresh heading or todo snapshot.',
+          }, locale),
           ...storyboardGuides,
           ...(context ? [`## ${contextSectionHeader(locale)}\n\n${context}`] : []),
           ...(contentLanguage ? [buildContentLanguageDirective(locale, contentLanguage)] : []),

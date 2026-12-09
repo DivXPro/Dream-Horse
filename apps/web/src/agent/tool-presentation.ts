@@ -8,7 +8,8 @@ export type ToolPart = {
   toolCallId: string
   /** Present on dynamic tool parts (`type: 'dynamic-tool'`). */
   toolName?: string
-  state: 'input-streaming' | 'input-available' | 'output-available' | 'output-error'
+  state: import('ai').DynamicToolUIPart['state']
+  preliminary?: boolean
   input?: unknown
   output?: unknown
   errorText?: string
@@ -142,7 +143,9 @@ function errorMessageOf(output: unknown): string | null {
 
 /** A tool failed when the call errored or its normal output carries an error. */
 export function toolHasFailed(part: ToolPart): boolean {
-  return part.state === 'output-error' || errorMessageOf(part.output) !== null
+  return part.state === 'output-error' || errorMessageOf(part.output) !== null ||
+    (toolNameOf(part) === 'read_attachment' && Boolean(part.output && typeof part.output === 'object' &&
+      'code' in part.output && typeof part.output.code === 'string'))
 }
 
 export function toolImpactOf(part: ToolPart): ToolImpact | 'unknown' {
@@ -346,6 +349,21 @@ const RESOURCE_KEYS: Record<ToolResource, string> = {
   'interactive-edge': 'agent.change.resource.interactiveEdge',
   'interactive-variable': 'agent.change.resource.interactiveVariable',
   'camera-studio': 'agent.change.resource.cameraStudio',
+}
+
+// Older saved calls have no resource metadata. Only infer the subject for known reads.
+const legacyReadSubjects: Record<string, ToolResource> = {
+  read_script: 'script', list_characters: 'character', get_character: 'character',
+  list_sets: 'set', list_locations: 'set', list_props: 'prop', get_prop: 'prop',
+  list_worldbuilding_settings: 'worldbuilding-setting', get_worldbuilding_setting: 'worldbuilding-setting',
+  list_assets: 'asset', get_preferences: 'preference', get_shots_by_scene: 'storyboard-shot',
+  get_production_rolls_by_scene: 'production-roll', list_session_attachments: 'attachment',
+  read_attachment: 'attachment', load_agent_skill: 'skill',
+}
+
+export function readSubjectKey(part: ToolPart): string | undefined {
+  const subject = toolMetadataOf(part)?.resource ?? legacyReadSubjects[toolNameOf(part)]
+  return subject && RESOURCE_KEYS[subject]
 }
 
 /**

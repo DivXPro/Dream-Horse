@@ -561,7 +561,15 @@ export const en: typeof zhCN & Required<Pick<typeof zhCN, 'imageReferences'>> = 
       pinned: 'Pinned',
       updateFailed: 'Failed to update the conversation, please retry',
     },
+    workResult: {
+      scenes: 'Scenes reviewed: {{count}}',
+      reads: 'Reads completed: {{count}}',
+      updates: 'Updates applied: {{count}}',
+      returned: 'Operation results returned: {{count}}',
+      denied: 'Operations denied: {{count}}',
+    },
     readGroup: {
+      review: 'Review {{subjects}}',
       running: 'Reading resources…',
       summary: 'Read {{count}} resources',
       calls: '{{count}} tool calls',

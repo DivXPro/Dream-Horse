@@ -562,7 +562,15 @@ export const ru: typeof zhCN = {
       pinned: 'Закреплённые',
       updateFailed: 'Не удалось обновить диалог. Повторите попытку',
     },
+    workResult: {
+      scenes: 'Проверено сцен: {{count}}',
+      reads: 'Выполнено чтений: {{count}}',
+      updates: 'Применено обновлений: {{count}}',
+      returned: 'Получено результатов операций: {{count}}',
+      denied: 'Отклонено операций: {{count}}',
+    },
     readGroup: {
+      review: 'Просмотр материалов · {{subjects}}',
       running: 'Чтение ресурсов…',
       summary: 'Прочитано ресурсов: {{count}}',
       calls: 'Вызовов инструментов: {{count}}',

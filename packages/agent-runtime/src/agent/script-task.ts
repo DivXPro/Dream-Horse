@@ -7,6 +7,7 @@ import {
   parseScriptTaskToolPart,
   scriptTaskEpisodeLabelSchema,
   scriptTaskKindSchema,
+  workHeadingSchema,
 } from '@dreamloom/script-core'
 import type { ScriptTaskActivity, ScriptTaskCounts, ScriptTaskPart, ScriptTaskToolPart } from '@dreamloom/script-core'
 import { tool } from 'ai'
@@ -21,6 +22,7 @@ const inputSchema = z.object({
   action: z.enum(['start', 'finish']),
   kind: scriptTaskKindSchema.optional(),
   episodeLabel: scriptTaskEpisodeLabelSchema.optional(),
+  title: workHeadingSchema.shape.title.optional(),
   sourceAttachmentIds: z.array(z.string().min(1)).min(1).optional(),
   taskId: z.string().min(1).optional(),
 })
@@ -78,10 +80,11 @@ export function createScriptTaskTurn(
   savedParts: UIMessage['parts'] = [],
 ): ScriptTaskTurn {
   const savedTask = savedParts.map(parseScriptTaskPart).find((part) => part !== undefined)
-  let task: { id: string; startToolCallId: string; kind: TaskData['kind']; episodeLabel?: string } | undefined = savedTask && {
+  let task: { id: string; startToolCallId: string; kind: TaskData['kind']; episodeLabel?: string; title?: string } | undefined = savedTask && {
     id: savedTask.id,
     startToolCallId: savedTask.data.startToolCallId,
     kind: savedTask.data.kind,
+    ...(savedTask.data.title && { title: savedTask.data.title }),
     ...(savedTask.data.episodeLabel ? { episodeLabel: savedTask.data.episodeLabel } : {}),
   }
   let finishToolCallId: string | undefined
@@ -133,8 +136,8 @@ export function createScriptTaskTurn(
 
   const control = tool({
     description: pick({
-      'zh-CN': '用一张执行卡跟踪剧本导入、批量续译或跨场整理。先单独调用 start，传入 kind 和可选的剧集标题，等待 taskId 后再读稿和写入。导入默认完整读取当前消息里的 PDF 和需分段的文本附件。若用户只选了其中一些附件，或指定了历史附件，用 sourceAttachmentIds 列出全部导入源。完成后单独调用 finish 并传入 taskId。普通读取、单处修改和分镜制作无需开启任务。',
-      en: 'Track a script import, translation, or multi-scene reorganization. Call start alone with kind and an optional episode label, then wait for its taskId before reading or writing. Full imports default to the PDFs and text attachments requiring chunked reads in the current message. Set sourceAttachmentIds to the full list of sources if the user selected specific attachments or files from earlier messages. Call finish alone with taskId after all work is done. Skip for standalone reads, single edits, and storyboard work.',
+      'zh-CN': '用一张执行卡跟踪剧本导入、批量续译或跨场整理。先单独调用 start，传入 kind，并用 title 简述具体工作，例如「续译渡口重逢的三场戏」，可另传剧集标题，等待 taskId 后再读稿和写入。导入默认完整读取当前消息里的 PDF 和需分段的文本附件。若用户只选了其中一些附件，或指定了历史附件，用 sourceAttachmentIds 列出全部导入源。完成后单独调用 finish 并传入 taskId。普通读取、单处修改和分镜制作无需开启任务。',
+      en: 'Track a script import, translation, or multi-scene reorganization. Call start alone with kind, a short public title naming the work (e.g. “Translate the three ferry reunion scenes”), and an optional episode label, then wait for its taskId before reading or writing. Full imports default to the PDFs and text attachments requiring chunked reads in the current message. Set sourceAttachmentIds to the full list of sources if the user selected specific attachments or files from earlier messages. Call finish alone with taskId after all work is done. Skip for standalone reads, single edits, and storyboard work.',
     }, locale),
     inputSchema,
     execute: (input, { toolCallId }) => {
@@ -145,6 +148,7 @@ export function createScriptTaskTurn(
           id: createId('task'),
           startToolCallId: toolCallId,
           kind: input.kind,
+          ...(input.title && { title: input.title }),
           ...(input.episodeLabel ? { episodeLabel: input.episodeLabel } : {}),
         }
         if (input.kind === 'import') {

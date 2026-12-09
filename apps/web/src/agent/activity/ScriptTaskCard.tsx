@@ -32,7 +32,7 @@ export function ScriptTaskCard({ task, parts, refsByCall, messageId, onResourceN
   const [expanded, setExpanded] = useState(false)
   const { kind, episodeLabel, status, counts, currentTool, activeCount } = task.data
   const running = status === 'running' && streaming && !interruption
-  const title = t(`agent.scriptTask.${kind}`)
+  const title = task.data.title ?? t(`agent.scriptTask.${kind}`)
   const target = episodeLabel ? [title, episodeLabel] : [title]
   const failureLabels = [
     ...(counts.failedWriteCalls > 0 ? [t('agent.scriptTask.failedWrites', { count: counts.failedWriteCalls })] : []),
@@ -63,10 +63,11 @@ export function ScriptTaskCard({ task, parts, refsByCall, messageId, onResourceN
         className="-mx-1.5 flex max-w-[calc(100%+0.75rem)] items-center gap-1.5 rounded-md px-1.5 py-1 text-left text-[12.5px] transition-colors duration-100 hover:bg-muted/40 hover:text-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
       >
         <CaretDown aria-hidden className={cn('size-3 shrink-0 transition-transform duration-200', !expanded && '-rotate-90')} />
-        <span className="truncate" title={titleText}>{titleText}</span>
-        {!running && failureText}
+        {running && task.data.title && <CircleNotch aria-label={t('agent.todoList.in_progress')} className="size-3.5 shrink-0 motion-safe:animate-spin" />}
+        <span className={running ? 'truncate' : 'min-w-0 break-words'} title={titleText}>{titleText}</span>
+        {(!running || (task.data.title && !expanded)) && failureText}
       </button>
-      {running && (
+      {running && (!task.data.title || expanded) && (
         <div className="flex min-w-0 items-center gap-1.5 pl-3.5 text-xs">
           <CircleNotch aria-hidden className="size-3.5 shrink-0 motion-safe:animate-spin" />
           <span className="truncate" title={activityText}>{activityText}</span>

@@ -58,6 +58,62 @@ describe('groupAssistantParts', () => {
     expect(nodes.map((node) => node.kind)).toEqual(['text', 'text'])
   })
 
+  test('uses the todo active at each call and ends the last fold when the plan finishes', () => {
+    const plan = (id: string, content: string, status: 'in_progress' | 'completed'): UIMessage['parts'][number] => ({
+      type: 'tool-write_todos', toolCallId: id, state: 'output-available', input: {},
+      output: { todos: [{ id, content, status }] },
+    })
+    const nodes = groupAssistantParts(message([
+      plan('first', '检查渡口的分支', 'in_progress'), readPart('r1') as never,
+      { type: 'step-start' }, writePart('edit') as never,
+      plan('second', '整理结尾镜头', 'in_progress'), readPart('r2') as never,
+      plan('done', '整理结尾镜头', 'completed'), readPart('r3') as never,
+    ]))
+    expect(nodes).toMatchObject([
+      { kind: 'work', title: '检查渡口的分支', current: false, details: [{ kind: 'read-tools' }, { kind: 'write-tool' }] },
+      { kind: 'work', title: '整理结尾镜头', current: false, details: [{ kind: 'read-tools' }] },
+      { kind: 'read-tools' },
+    ])
+  })
+
+  test('requires a fresh objective after prose, a file or a script task', () => {
+    const title = '核对出场角色'
+    const heading = (id: string): UIMessage['parts'][number] => ({
+      type: 'tool-describe_work', toolCallId: id, state: 'output-available', input: { title }, output: { title },
+    })
+    const boundaries: UIMessage['parts'] = [
+      { type: 'text', text: '开始调整下一幕。' },
+      { type: 'file', mediaType: 'text/plain', url: 'file.txt' },
+      { type: 'data-script-task', id: 'task', data: { kind: 'import', startToolCallId: 'start',
+        activeCount: 0, status: 'completed', counts: emptyScriptTaskCounts() } },
+    ]
+    for (const boundary of boundaries) {
+      const nodes = groupAssistantParts(message([
+        heading('first'), readPart('a') as never, boundary, writePart('b') as never,
+        heading('next'), readPart('c') as never,
+      ]))
+      expect(nodes).toMatchObject([
+        { kind: 'work', key: 'm1:work:first', current: false }, {},
+        { kind: 'write-tool' }, { kind: 'work', key: 'm1:work:next', current: true },
+      ])
+    }
+  })
+
+  test('keeps repeated snapshots of one todo together and separates distinct todos with the same title', () => {
+    const plan = (callId: string, id: string): UIMessage['parts'][number] => ({
+      type: 'tool-write_todos', toolCallId: callId, state: 'output-available', input: {},
+      output: { todos: [{ id, content: '复核译文', status: 'in_progress' }] },
+    })
+    const nodes = groupAssistantParts(message([
+      plan('one', 'a'), readPart('a1') as never, plan('two', 'a'), readPart('a2') as never,
+      plan('three', 'b'), readPart('b') as never,
+    ]))
+    expect(nodes).toMatchObject([
+      { kind: 'work', key: 'm1:work:one', current: false, details: [{ kind: 'read-tools' }, { kind: 'read-tools' }] },
+      { kind: 'work', key: 'm1:work:three', current: true },
+    ])
+  })
+
   test('uses the latest successful Todo snapshot and ignores failed or malformed updates', () => {
     const first = [
       { id: 'read', content: '读原文', status: 'completed' as const },

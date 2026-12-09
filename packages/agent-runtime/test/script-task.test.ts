@@ -8,7 +8,7 @@ const output = (toolCallId: string, result: unknown): UIMessageChunk =>
   ({ type: 'tool-output-available', toolCallId, output: result })
 
 async function startTask(task: ReturnType<typeof createScriptTaskTurn>) {
-  const start = await task.tool.execute!({ action: 'start', kind: 'continue_translation', episodeLabel: '第 1 集' }, {
+  const start = await task.tool.execute!({ action: 'start', kind: 'continue_translation', title: '续译渡口重逢的三场戏', episodeLabel: '第 1 集' }, {
     toolCallId: 'start', messages: [], context: {},
   })
   task.observe(input('start', 'manage_script_task'))
@@ -19,7 +19,7 @@ describe('script task lifecycle', () => {
   test('keeps one task running across batches and counts only confirmed results', async () => {
     const task = createScriptTaskTurn('zh-CN')
     const [start] = await startTask(task)
-    expect(start).toMatchObject({ type: 'data-script-task', data: { startToolCallId: 'start', status: 'running' } })
+    expect(start).toMatchObject({ type: 'data-script-task', data: { startToolCallId: 'start', status: 'running', title: '续译渡口重逢的三场戏' } })
     const taskId = start!.id
     expect(task.observe({ type: 'tool-input-start', toolCallId: 'move', toolName: 'move_block' })).toMatchObject([
       { type: 'data-script-task-tool', id: 'move', data: { taskId } },

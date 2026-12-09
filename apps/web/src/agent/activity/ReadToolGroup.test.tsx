@@ -22,7 +22,7 @@ const read = (toolCallId: string, name: string, over: Partial<ToolPart> = {}): T
 })
 
 describe('ReadToolGroup', () => {
-  test('is collapsed by default and summarizes the count', () => {
+  test('names the subjects while collapsed', () => {
     render(
       <ReadToolGroup
         parts={[
@@ -31,14 +31,14 @@ describe('ReadToolGroup', () => {
         ]}
       />,
     )
-    expect(screen.getByText('读取了 2 项资源')).toBeInTheDocument()
+    expect(screen.getByText('查阅角色和布景')).toBeInTheDocument()
     expect(screen.queryByText('查询角色')).not.toBeInTheDocument()
     expect(screen.getByRole('button')).toHaveAttribute('aria-expanded', 'false')
   })
 
   test('running state is a single activity line', () => {
     render(<ReadToolGroup parts={[read('t1', 'list_characters', { state: 'input-available', output: undefined })]} />)
-    expect(screen.getByText('正在读取资源…')).toBeInTheDocument()
+    expect(screen.getByText('查阅角色')).toBeInTheDocument()
   })
 
   test('expanding shows one row per call with its friendly label and summary', () => {
@@ -98,7 +98,7 @@ describe('ReadToolGroup', () => {
     const toggle = screen.getByRole('button')
     fireEvent.click(toggle)
     expect(toggle).toHaveAttribute('aria-expanded', 'false')
-    expect(toggle).toHaveTextContent('读取了 2 项资源')
+    expect(toggle).toHaveTextContent('查阅角色和道具')
     expect(toggle).toHaveTextContent('1 个失败')
   })
 

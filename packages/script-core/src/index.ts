@@ -77,6 +77,7 @@ export type {
 export * from './resource-ref.js'
 export * from './script-task.js'
 export * from './todo-list.js'
+export * from './work-heading.js'
 export * from './agent-budget.js'
 export * from './stage.js'
 export * from './art-styles.js'

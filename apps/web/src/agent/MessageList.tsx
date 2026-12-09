@@ -13,6 +13,7 @@ import type { ToolPart } from './ToolCard.js'
 import { ThinkingDots } from './ThinkingDots.js'
 import { groupAssistantParts } from './message-activity.js'
 import type { ActivityNode } from './message-activity.js'
+import { WorkActivityGroup } from './activity/WorkActivityGroup.js'
 import { ThinkingActivity } from './activity/ThinkingActivity.js'
 import { ReadToolGroup } from './activity/ReadToolGroup.js'
 import { ResourceChangeCard } from './activity/ResourceChangeCard.js'
@@ -123,6 +124,9 @@ const AssistantActivity = memo(function AssistantActivity({
         return fileCard(node.part, node.key)
       case 'reasoning':
         return <ThinkingActivity key={node.key} parts={node.parts} streaming={tailGroup} />
+      case 'work':
+        return <WorkActivityGroup key={node.key} group={node} streaming={streaming}
+          messageId={message.id} onResourceNavigate={onResourceNavigate} />
       case 'read-tools':
         return <ReadToolGroup key={node.key} parts={node.parts} />
       case 'script-write-tools':

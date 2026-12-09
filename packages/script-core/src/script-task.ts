@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { workHeadingSchema } from './work-heading.js'
 
 export const SCRIPT_TASK_CONTROL_TOOL = 'manage_script_task'
 export const scriptTaskKindSchema = z.enum(['import', 'continue_translation', 'reorganize'])
@@ -45,6 +46,7 @@ const scriptTaskPartSchema = z.object({
   data: z.object({
     kind: scriptTaskKindSchema,
     episodeLabel: scriptTaskEpisodeLabelSchema.optional(),
+    title: workHeadingSchema.shape.title.optional(),
     startToolCallId: taskPartId,
     status: z.enum(['running', 'completed', 'completed_with_errors', 'incomplete']),
     currentTool: scriptTaskActivitySchema.optional(),

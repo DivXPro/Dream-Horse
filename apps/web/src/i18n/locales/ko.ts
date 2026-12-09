@@ -559,7 +559,15 @@ export const ko: typeof zhCN = {
       pinned: '고정됨',
       updateFailed: '대화를 업데이트하지 못했습니다. 다시 시도하세요.',
     },
+    workResult: {
+      scenes: '장면 {{count}}개 확인',
+      reads: '읽기 {{count}}건 완료',
+      updates: '업데이트 {{count}}건 적용',
+      returned: '작업 결과 {{count}}건 수신',
+      denied: '작업 {{count}}건 승인 거부',
+    },
     readGroup: {
+      review: '{{subjects}} 확인',
       running: '자료를 읽는 중…',
       summary: '자료 {{count}}개 읽음',
       calls: '도구 호출 {{count}}회',

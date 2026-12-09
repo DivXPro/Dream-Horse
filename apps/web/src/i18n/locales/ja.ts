@@ -562,7 +562,15 @@ export const ja: typeof zhCN = {
       pinned: 'ピン留め',
       updateFailed: '会話を更新できませんでした。再試行してください',
     },
+    workResult: {
+      scenes: '{{count}} 件のシーンを確認',
+      reads: '{{count}} 件の読み取りが完了',
+      updates: '{{count}} 件の更新を適用',
+      returned: '{{count}} 件の操作結果を取得',
+      denied: '{{count}} 件の操作が未承認',
+    },
     readGroup: {
+      review: '{{subjects}}を確認',
       running: 'リソースを読み込み中…',
       summary: '{{count}} 件のリソースを読み取りました',
       calls: '{{count}} 件のツール呼び出し',

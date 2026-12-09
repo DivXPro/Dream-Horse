@@ -555,7 +555,15 @@ const zhCNMessages = {
       pinned: '置顶',
       updateFailed: '更新会话失败,请重试',
     },
+    workResult: {
+      scenes: '已查阅 {{count}} 个场景',
+      reads: '已完成 {{count}} 次读取',
+      updates: '已执行 {{count}} 次更新',
+      returned: '已返回 {{count}} 项操作结果',
+      denied: '{{count}} 项操作未获批准',
+    },
     readGroup: {
+      review: '查阅{{subjects}}',
       running: '正在读取资源…',
       summary: '读取了 {{count}} 项资源',
       calls: '{{count}} 个工具调用',

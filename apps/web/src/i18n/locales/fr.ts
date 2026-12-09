@@ -559,7 +559,15 @@ export const fr: typeof zhCN = {
       pinned: 'Épinglées',
       updateFailed: 'Impossible de mettre à jour la conversation. Réessayez.',
     },
+    workResult: {
+      scenes: 'Scènes consultées : {{count}}',
+      reads: 'Lectures terminées : {{count}}',
+      updates: 'Mises à jour effectuées : {{count}}',
+      returned: 'Résultats reçus : {{count}}',
+      denied: 'Opérations refusées : {{count}}',
+    },
     readGroup: {
+      review: 'Consulter les éléments · {{subjects}}',
       running: 'Lecture des ressources…',
       summary: '{{count}} ressources lues',
       calls: '{{count}} appels d’outils',

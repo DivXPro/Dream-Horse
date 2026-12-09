@@ -1,5 +1,5 @@
 import type { FileUIPart, ReasoningUIPart, TextUIPart, UIMessage } from 'ai'
-import { isScriptTaskActivity, parseDramaResourceRefPart, parseScriptTaskPart, parseScriptTaskToolPart, parseTodoListSnapshot, SCRIPT_TASK_CONTROL_TOOL, TODO_LIST_TOOL } from '@dreamloom/script-core'
+import { isScriptTaskActivity, parseDramaResourceRefPart, parseScriptTaskPart, parseScriptTaskToolPart, parseTodoListSnapshot, SCRIPT_TASK_CONTROL_TOOL, TODO_LIST_TOOL, WORK_HEADING_TOOL, workHeadingSchema } from '@dreamloom/script-core'
 import type { DramaResourceRefPart, ScriptTaskPart, TodoList } from '@dreamloom/script-core'
 import { toolImpactOf, toolMetadataOf, toolNameOf, type ToolPart } from './tool-presentation.js'
 
@@ -9,7 +9,7 @@ type WriteToolGroup = {
   parts: ToolPart[]
 }
 
-export type ActivityNode =
+type TranscriptActivity =
   | { kind: 'text'; part: TextUIPart; index: number; key: string }
   | { kind: 'file'; part: FileUIPart; index: number; key: string }
   | { kind: 'reasoning'; key: string; parts: ReasoningUIPart[] }
@@ -20,6 +20,49 @@ export type ActivityNode =
   | { kind: 'unknown-tool'; key: string; part: ToolPart }
   | { kind: 'resource-refs'; key: string; parts: DramaResourceRefPart[] }
   | { kind: 'other'; part: UIMessage['parts'][number]; index: number; key: string }
+
+type WorkDetail = Exclude<TranscriptActivity, { kind: 'text' | 'file' | 'script-task' | 'other' }>
+export type WorkActivity = { kind: 'work'; key: string; title: string; current: boolean; details: WorkDetail[] }
+export type ActivityNode = TranscriptActivity | WorkActivity
+type Heading = { kind: 'heading'; key: string; title: string | undefined; todoId?: string; explicit?: true }
+
+// Bind each operation to the objective in effect at its position in the transcript.
+// Public answers, files and script-task cards retain their own place in the timeline.
+function foldWork(activities: (TranscriptActivity | Heading)[]): ActivityNode[] {
+  const result: ActivityNode[] = []
+  let title: string | undefined
+  let group: WorkActivity | undefined
+  let headingKey: string | undefined
+  let todoId: string | undefined
+  function endGroup() {
+    if (group) group.current = false
+    group = undefined
+  }
+  function startGroup(key: string, title: string): WorkActivity {
+    const next: WorkActivity = { kind: 'work', key, title, current: true, details: [] }
+    result.push(next)
+    return next
+  }
+  for (const activity of activities) {
+    if (activity.kind === 'heading') {
+      if (title !== activity.title || (activity.todoId && todoId && activity.todoId !== todoId)) endGroup()
+      title = activity.title
+      todoId = activity.todoId
+      headingKey = activity.key
+      if (title && activity.explicit && !group) group = startGroup(headingKey, title)
+    } else if (!title || activity.kind === 'text' || activity.kind === 'file' || activity.kind === 'script-task' || activity.kind === 'other') {
+      endGroup()
+      title = undefined
+      todoId = undefined
+      headingKey = undefined
+      result.push(activity)
+    } else {
+      group ??= startGroup(headingKey ?? `work:${activity.key}`, title)
+      group.details.push(activity)
+    }
+  }
+  return result
+}
 
 function isToolPart(part: UIMessage['parts'][number]): boolean {
   return part.type.startsWith('tool-') || part.type === 'dynamic-tool'
@@ -81,7 +124,7 @@ export function latestTodoListSnapshot(messages: readonly UIMessage[]): TodoList
  * `step-start` is a boundary, not a node.
  */
 export function groupAssistantParts(message: UIMessage): ActivityNode[] {
-  const nodes: ActivityNode[] = []
+  const nodes: (TranscriptActivity | Heading)[] = []
   const tasks = new Map<string, Extract<ActivityNode, { kind: 'script-task' }>>()
   const taskLinks = new Map<string, string>()
   const toolNames = new Map<string, string>()
@@ -217,7 +260,23 @@ export function groupAssistantParts(message: UIMessage): ActivityNode[] {
     if (isToolPart(part)) {
       const tool = part as unknown as ToolPart
       const name = toolNameOf(tool)
-      if (name === TODO_LIST_TOOL) return
+      if (name === TODO_LIST_TOOL) {
+        const todos = tool.state === 'output-available' && parseTodoListSnapshot(tool.output)
+        if (todos) {
+          flushAll()
+          const active = todos.find(({ status }) => status === 'in_progress')
+          nodes.push({ kind: 'heading', key: `${message.id}:work:${tool.toolCallId}`, title: active?.content, ...(active && { todoId: active.id }) })
+        }
+        return
+      }
+      if (name === WORK_HEADING_TOOL) {
+        const heading = workHeadingSchema.safeParse(tool.state === 'output-available' ? tool.output : tool.input)
+        const usable = tool.state === 'input-available' || tool.state === 'output-available'
+        flushAll()
+        nodes.push({ kind: 'heading', key: `${message.id}:work:${tool.toolCallId}`,
+          title: usable && heading.success ? heading.data.title : undefined, explicit: true })
+        return
+      }
       if (name === SCRIPT_TASK_CONTROL_TOOL) {
         const node = taskAnchors.get(tool.toolCallId)
         if (node) placeTask(node)
@@ -270,5 +329,5 @@ export function groupAssistantParts(message: UIMessage): ActivityNode[] {
   })
 
   flushAll()
-  return nodes
+  return foldWork(nodes)
 }

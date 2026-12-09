@@ -58,6 +58,58 @@ test('Todo List tool results stay out of the transcript', () => {
   expect(screen.queryByRole('button', { name: /任务计划/ })).not.toBeInTheDocument()
 })
 
+test('folds work by its public objective across reads and writes, preserving disclosure and failures', async () => {
+  const title = '核对渡口两条路线的触发条件'
+  const reply: UIMessage = { id: 'ferry', role: 'assistant', parts: [
+    { type: 'tool-describe_work', toolCallId: 'heading', state: 'output-available', input: { title }, output: { title } },
+    { type: 'tool-read_script', toolCallId: 'read', state: 'output-available', input: {},
+      output: { episodes: [{ scenes: [{ sceneId: 'a' }, { sceneId: 'b' }] }] } },
+  ] }
+  const { rerender } = render(<MessageList messages={[reply]} status="streaming" />)
+  const toggle = screen.getByRole('button', { name: new RegExp(title) })
+  expect(toggle).toHaveAttribute('aria-expanded', 'false')
+  expect(toggle).not.toHaveTextContent('已查阅')
+  expect(screen.queryByText('读取剧本')).toBeNull()
+  fireEvent.click(toggle)
+  expect(screen.getByText('读取剧本')).toBeVisible()
+  const finished: UIMessage = { ...reply, parts: [...reply.parts,
+    { type: 'step-start' },
+    { type: 'tool-read_script', toolCallId: 'reread', state: 'output-available', input: {},
+      output: { episodes: [{ scenes: [{ sceneId: 'b' }, { sceneId: 'c' }] }] } },
+    { type: 'tool-update_interactive_node', toolCallId: 'edit', state: 'output-error', input: {},
+      toolMetadata: { impact: 'write', resource: 'interactive-node' }, errorText: '节点已删除' },
+    { type: 'text', text: '第二条路线需要重新指定节点。' },
+  ] }
+  rerender(<MessageList messages={[finished]} status="streaming" />)
+  expect(toggle).toHaveAttribute('aria-expanded', 'true')
+  expect(toggle).toHaveTextContent('已查阅 3 个场景')
+  expect(toggle).toHaveTextContent('1 次写入失败')
+  fireEvent.click(toggle)
+  rerender(<MessageList messages={[finished]} status="ready" />)
+  expect(toggle).toHaveTextContent('已查阅 3 个场景')
+  expect(screen.queryByText('读取剧本')).toBeNull()
+  expect(await screen.findByText('第二条路线需要重新指定节点。')).toBeVisible()
+  expect(screen.queryByText('describe_work')).toBeNull()
+})
+
+test('summarizes only final receipts when a work group stops halfway through', () => {
+  const title = '整理渡口场景'
+  const parts: UIMessage['parts'] = [
+    { type: 'tool-describe_work', toolCallId: 'heading', state: 'output-available', input: { title }, output: { title } },
+    { type: 'tool-append_blocks', toolCallId: 'write', state: 'output-available', input: {}, output: { blockIds: ['a', 'b'] } },
+    { type: 'tool-read_script', toolCallId: 'partial', state: 'output-available', preliminary: true, input: {},
+      output: { episodes: [{ scenes: [{ sceneId: 'a' }] }] } },
+    { type: 'tool-read_attachment', toolCallId: 'error', state: 'output-available', input: {}, output: { code: 'ATTACHMENT_TEXT_UNSUPPORTED' } },
+  ]
+  render(<MessageList messages={[{ id: 'interrupted', role: 'assistant', parts }]} status="ready" />)
+  const toggle = screen.getByRole('button', { name: new RegExp(title) })
+  expect(toggle).toHaveAttribute('aria-expanded', 'false')
+  expect(toggle).toHaveTextContent('已写入 2 个剧本块')
+  expect(toggle).toHaveTextContent('1 次读取失败')
+  expect(toggle).toHaveTextContent('未完成')
+  expect(toggle).not.toHaveTextContent('已查阅')
+})
+
 test('consecutive Camera Studio edits fold into one expandable activity row', () => {
   const edit = (toolCallId: string): UIMessage['parts'][number] => ({
     type: 'tool-edit_camera_studio_stage',
@@ -121,6 +173,31 @@ test('a single interactive film edit starts collapsed and preserves its expanded
   expect(summary).toHaveAttribute('aria-expanded', 'false')
   expect(screen.queryByText('旧仓库')).not.toBeInTheDocument()
   expect(screen.queryByText(/目标节点已删除/)).not.toBeInTheDocument()
+})
+
+test('shows progress on expansion and keeps final counts on the collapsed script task', () => {
+  const title = '续译渡口重逢的三场戏'
+  const reply: UIMessage = { id: 'translation', role: 'assistant', parts: [
+    { type: 'data-script-task', id: 'translate', data: {
+      kind: 'continue_translation', title, startToolCallId: 'start', status: 'running',
+      activeCount: 1, currentTool: 'append_blocks', counts: { ...emptyScriptTaskCounts(), appendedBlocks: 6 },
+    } },
+  ] }
+  const { rerender } = render(<MessageList messages={[reply]} status="streaming" />)
+  const toggle = screen.getByRole('button', { name: new RegExp(title) })
+  expect(screen.queryByText(/写入 6 块/)).toBeNull()
+  fireEvent.click(toggle)
+  expect(screen.getByText(/正在写入译文.*写入 6 块/)).toBeVisible()
+  fireEvent.click(toggle)
+  const completed: UIMessage = { ...reply, parts: [
+    { type: 'data-script-task', id: 'translate', data: {
+      kind: 'continue_translation', title, startToolCallId: 'start', status: 'completed',
+      activeCount: 0, counts: { ...emptyScriptTaskCounts(), appendedBlocks: 6 },
+    } },
+  ] }
+  rerender(<MessageList messages={[completed]} status="ready" />)
+  expect(toggle).toHaveAttribute('aria-expanded', 'false')
+  expect(toggle).toHaveTextContent('已完成 · 写入 6 块')
 })
 
 test('one script task keeps a live activity line and preserves expanded details across updates', async () => {
@@ -450,7 +527,7 @@ describe('MessageList', () => {
       },
     ]
     render(<MessageList messages={messages} status="streaming" />)
-    expect(screen.getByText('正在读取资源…')).toBeDefined()
+    expect(screen.getByText('查阅剧本')).toBeDefined()
     fireEvent.click(screen.getByRole('button'))
     expect(screen.getByText('读取剧本')).toBeDefined()
   })
@@ -866,7 +943,7 @@ describe('activity feed', () => {
         status="ready"
       />,
     )
-    expect(screen.getByText('读取了 2 项资源')).toBeInTheDocument()
+    expect(screen.getByText('查阅角色和道具')).toBeInTheDocument()
     expect(screen.queryByText('查询角色')).not.toBeInTheDocument()
     fireEvent.click(screen.getByRole('button'))
     expect(screen.getByText('查询角色')).toBeInTheDocument()
@@ -914,7 +991,8 @@ describe('activity feed', () => {
         status="ready"
       />,
     )
-    expect(screen.getAllByText('读取了 1 项资源')).toHaveLength(2)
+    expect(screen.getByText('查阅角色')).toBeVisible()
+    expect(screen.getByText('查阅道具')).toBeVisible()
   })
 
   test('legacy history folds only whitelisted reads and keeps writes visible', () => {
@@ -929,7 +1007,7 @@ describe('activity feed', () => {
         status="ready"
       />,
     )
-    expect(screen.getByText('读取了 1 项资源')).toBeInTheDocument()
+    expect(screen.getByText('查阅剧本')).toBeInTheDocument()
     expect(screen.getByText('删除角色')).toBeInTheDocument()
   })
 

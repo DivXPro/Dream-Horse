@@ -17,6 +17,40 @@ type ModelStreamPart = ModelStream extends ReadableStream<infer Part> ? Part : n
 const png = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jZ1sAAAAASUVORK5CYII='
 const previewFrame = (timeMs: number) => ({ timeMs, data: Uint8Array.from(Buffer.from(png, 'base64')).buffer })
 
+test('streams a public work heading with its first operation and saves it in the transcript', async () => {
+  const title = 'Check the ferry routes'
+  const scope = { dramaId: 'd', userId: 'u', sessionId: 's' }
+  const putMessages = vi.fn(async (_d: string, _u: string, _s: string, _messages: UIMessage[]) => true)
+  let first = true
+  const model = new MockLanguageModelV3({ doStream: async ({ tools }) => {
+    expect(tools).toContainEqual(expect.objectContaining({ name: 'describe_work' }))
+    const calls: ModelStreamPart[] = first ? [
+      { type: 'tool-call', toolCallId: 'heading', toolName: 'describe_work', input: JSON.stringify({ title }) },
+      { type: 'tool-call', toolCallId: 'people', toolName: 'list_characters', input: '{}' },
+    ] : []
+    first = false
+    const reason = calls.length ? 'tool-calls' : 'stop'
+    return { stream: simulateReadableStream<ModelStreamPart>({ chunks: [...calls, {
+      type: 'finish', finishReason: { unified: reason, raw: reason },
+      usage: { inputTokens: { total: 1, noCache: undefined, cacheRead: undefined, cacheWrite: undefined },
+        outputTokens: { total: 1, text: undefined, reasoning: undefined } },
+    }] }) }
+  } })
+  const runtime = createAgentRuntime({ providers: () => ({ providers: new Map() }) })
+  const chunks: UIMessageChunk[] = []
+  await runtime.runChat({
+    scope, locale: 'en', message: { id: 'user', role: 'user', parts: [{ type: 'text', text: title }] },
+    listAssets: async () => [], sessions: { getMessages: async () => [], putMessages },
+    modelProvider: { id: 'mock', capabilities: { models: ['mock'], toolCalling: true }, model: () => model },
+    agentApi: createHttpAgentApi('d', new URL('http://application.example'), async () => Response.json({ preferences: [], characters: [] })),
+  }, (stream) => stream.pipeTo(new WritableStream({ write(chunk) { chunks.push(chunk) } })))
+  expect(chunks).toContainEqual(expect.objectContaining({ type: 'tool-output-available', toolCallId: 'heading', output: { title } }))
+  expect(putMessages.mock.lastCall?.[3].at(-1)?.parts).toEqual(expect.arrayContaining([
+    expect.objectContaining({ type: 'tool-describe_work', state: 'output-available', output: { title } }),
+    expect.objectContaining({ type: 'tool-list_characters', toolCallId: 'people' }),
+  ]))
+})
+
 test('reuses one saved video job and executes the second identical request during continuation', async () => {
   const scope = { dramaId: 'drama-1', userId: 'user-1', sessionId: 'session-1' }
   const user: UIMessage = { id: 'user', role: 'user', parts: [{ type: 'text', text: 'Create two takes' }] }
