@@ -245,6 +245,7 @@ export function createAgentRuntime(options: AgentRuntimeOptions) {
       agentApi,
       listAssets,
       locale,
+      sessionId: scope.sessionId,
       interactive: medium.ok && medium.value === 'interactive',
       ...(input.storyboardReview && { autoStoryboard: true }),
       ...(contentLanguage ? { contentLanguage } : {}),

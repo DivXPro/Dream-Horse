@@ -73,12 +73,13 @@ export function collectStoryboardReferences(
   characters: readonly Character[],
   maxReferences = Number.POSITIVE_INFINITY,
   contentLanguage?: DramaContentLanguage,
+  excludedAssetIds?: ReadonlySet<string>,
 ): { ids: string[]; labels: string[]; note?: string } {
   const text = STORYBOARD_PROMPT_TEXT[composePromptLanguage(contentLanguage)]
   const ids: string[] = []
   const labels: string[] = []
   function add(assetId: string | undefined, label: string): boolean {
-    if (!assetId || ids.length >= maxReferences) return false
+    if (!assetId || ids.length >= maxReferences || excludedAssetIds?.has(assetId)) return false
     ids.push(assetId)
     labels.push(label)
     return true

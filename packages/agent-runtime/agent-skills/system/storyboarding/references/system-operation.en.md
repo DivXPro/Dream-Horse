@@ -74,7 +74,9 @@ Transitions have no standalone field; they are expressed entirely through `descr
 
 - Before using `generate_storyboard_image`, call `get_shots_by_scene` to get the shot's @character references (mentions) and the scene's bound set, and pass `characterIds`/`setId` along.
 - Call `generate_storyboard_image` separately for every card. Make `prompt` describe one complete, full-frame image of the current moment. Keep people, props, space, and light consistent, and explicitly exclude split frames, grids, collages, and multiple moments of the same person. If a multi-panel image is returned, mark it for correction and obtain the single frame before using it as a video keyframe.
-- Generation uses the set and character images as references (image_to_image), not a pure text submission; write character real names in full in the prompt, because mentions are zero-width references and plain text may lack a subject. The shot image is backfilled automatically on completion.
+- When the user specifies a chat image, pass its attachment ID in `attachmentReferences`. Use `list_session_attachments` to find earlier uploads.
+- For continuity of composition, appearance, or lighting, select the preceding shot's `assetId` or choose an image from `list_assets` and pass it in `assetReferences`. For a just-generated shot, get its output asset ID from a successful `get_job_status`. Give each selected reference a `purpose`. Selected images take priority, and the remaining slots use automatic set and cast references.
+- Write the characters' full names in the prompt because mentions are zero-width references. The generated image is applied to its target card on completion.
 - In Sketch mode, describe the overall composition, pose and placement, proportion, eyelines, and spatial depth first. Use simplified contours and keep faces to direction and eyeline. Use references for continuity of people, props, and space.
 - Scene-level final storyboard images and storyboard videos are outside the Agent tool scope: direct the user to generate them per scene in the Production view; do not initiate them yourself.
 

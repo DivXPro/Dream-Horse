@@ -163,6 +163,9 @@ export function registerTenancyHook(
       principal = { userId: grant.userId, actorType: 'agent', scopes: grant.scopes ?? [] }
     } else {
       const injected = app.principalDelegation.getStore()
+      if (injected?.sessionId !== undefined && sessionId !== undefined && injected.sessionId !== sessionId) {
+        return forbiddenAgentScope(reply)
+      }
       principal = injected?.principal ?? await principalProvider.resolve(request)
       if ((route === cameraExportRoute || route === cameraSceneDuplicateRoute) && dramaId && injected?.sessionId) {
         const scope = { dramaId, userId: principal.userId, sessionId: injected.sessionId }

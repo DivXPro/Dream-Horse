@@ -3,6 +3,9 @@ import { composeCharacterAvatarPrompt, createId, hasCharacterPresentationLine, i
 import type { DramaContentLanguage } from '@dreamloom/script-core'
 import type { Db } from '../db/index.js'
 import { resolveGenerationArtStyle, type ResolvedArtStyle } from '../art-styles.js'
+import { AgentAttachmentService } from '../agent/attachments/service.js'
+import { AgentAttachmentError, type AttachmentScope } from '../agent/attachments/types.js'
+import { hasNativeFileSignature } from '@dreamloom/agent-runtime/agent/attachments/content'
 import { readDefaultLook } from '../entities/looks.js'
 import {
   AVATAR_COMPOSITION_NOTE,
@@ -67,13 +70,15 @@ export type JobDto = {
 
 function toDto(row: JobRow): JobDto {
   const failed = row.status === 'failed'
+  // Jobs are visible to the drama. Chat attachment IDs and scope stay internal.
+  const { attachmentReferences: _private, ...request } = row.requestJson as PersistedRequest
   return {
     id: row.id,
     dramaId: row.dramaId,
     provider: row.provider,
     model: row.model,
     status: row.status,
-    request: row.requestJson,
+    request,
     assetIds: (row.assetIdsJson as string[] | null) ?? null,
     error: failed && row.errorCode ? { code: row.errorCode, message: row.errorMessage ?? '' } : null,
     createdAt: row.createdAt,
@@ -85,6 +90,7 @@ function toDto(row: JobRow): JobDto {
 type PersistedRequest = Omit<ImageGenRequest, 'references' | 'mask' | 'referenceUrls'> & {
   targetAssetType: AssetType
   referenceAssetIds: string[]
+  attachmentReferences?: Pick<AttachmentScope, 'userId' | 'sessionId'> & { ids: string[] }
   maskAssetId?: string
   /** Web-side index key (characterId / setId / sceneId) for job lookup. */
   refId?: string
@@ -339,11 +345,12 @@ export class ImageGenService implements GenJobAdvancer {
   }
 
   async createJob(dramaId: string, body: unknown, {
-    setImageStyle, threeViewReference, entityGeneration,
+    setImageStyle, threeViewReference, entityGeneration, attachmentScope,
   }: {
     setImageStyle?: ResolvedArtStyle | null
     threeViewReference?: PersistedRequest['threeViewReference']
     entityGeneration?: PersistedRequest['entityGeneration']
+    attachmentScope?: Pick<AttachmentScope, 'userId' | 'sessionId'>
   } = {}): Promise<JobDto> {
     const b = body as Record<string, unknown>
     if (typeof b !== 'object' || b === null) throw new ImageGenError('INVALID_REQUEST', 'job body must be an object')
@@ -399,6 +406,20 @@ export class ImageGenService implements GenJobAdvancer {
     }
     let brief = b['brief'] !== undefined && b['brief'] !== null ? parseImageBrief(b['brief']) : undefined
     const binding = parseEntityImageBinding(b['binding'])
+    let attachmentReferences: PersistedRequest['attachmentReferences']
+    if (attachmentScope || b['referenceAttachmentIds'] !== undefined) {
+      const ids = b['referenceAttachmentIds']
+      if (!attachmentScope || !Array.isArray(ids) || ids.length === 0 || ids.length > BRIEF_REFERENCES_MAX ||
+          ids.some((id) => typeof id !== 'string' || id.length === 0 || id.length > 100)) {
+        throw new ImageGenError('INVALID_REQUEST', 'referenceAttachmentIds requires a scoped chat session and valid attachment IDs')
+      }
+      const shotBinding = (binding?.entity === 'shot' && targetAssetType === 'storyboard_shot') ||
+        (binding?.entity === 'productionShot' && targetAssetType === 'production_shot')
+      if (mode !== 'image_to_image' || !shotBinding || referenceMissingPolicy !== undefined) {
+        throw new ImageGenError('INVALID_REQUEST', 'chat references require a bound storyboard image generation job')
+      }
+      attachmentReferences = { ...attachmentScope, ids }
+    }
     if (binding && 'field' in binding && binding.expectedAssetId !== undefined && (
       mode !== 'edit' || referenceAssetIds[0] !== binding.expectedAssetId || referenceMissingPolicy !== undefined
     )) {
@@ -433,16 +454,14 @@ export class ImageGenService implements GenJobAdvancer {
       }
     }
 
-    // Resolve reference assets: row gives the true mimeType + existence
-    // check, storage gives the bytes. URLs are built for URL-only providers.
-    const references: { mimeType: string; data: Buffer }[] = []
+    // Validate reference assets before queuing. The worker reads the bytes again.
     const keptReferenceIndexes: number[] = []
     let missingReferenceCount = 0
     const cardGeneration = mode === 'image_to_image' &&
       (binding?.entity === 'character' || binding?.entity === 'set' || binding?.entity === 'prop')
     for (const [index, assetId] of referenceAssetIds.entries()) {
       const row = (await this.deps.db.select().from(assets).where(and(eq(assets.id, assetId), eq(assets.dramaId, dramaId))))[0]
-      if (cardGeneration && row && !row.mimeType.startsWith('image/')) {
+      if ((cardGeneration || (filmFrame && mode === 'image_to_image')) && row && !row.mimeType.startsWith('image/')) {
         throw new ImageGenError('INVALID_REQUEST', `reference asset is not an image: ${assetId}`)
       }
       const data = row ? await this.deps.storage.get(assetId) : null
@@ -454,7 +473,6 @@ export class ImageGenService implements GenJobAdvancer {
         missingReferenceCount += 1
         continue
       }
-      references.push({ mimeType: row.mimeType, data })
       keptReferenceIndexes.push(index)
     }
     if (missingReferenceCount > 0) {
@@ -473,8 +491,9 @@ export class ImageGenService implements GenJobAdvancer {
       if (referenceAssetIds.length === 0 && mode === 'image_to_image') mode = 'text_to_image'
     }
 
+    const referenceCount = referenceAssetIds.length + (attachmentReferences?.ids.length ?? 0)
     const { provider, model, capabilities } = this.resolveModel(b, {
-      mode, references: referenceAssetIds.length, outputs: n, mask: maskAssetId !== undefined,
+      mode, references: referenceCount, outputs: n, mask: maskAssetId !== undefined,
     })
     if (capabilities.maxOutputs !== undefined && n > capabilities.maxOutputs) {
       throw new ImageGenError('INVALID_REQUEST', `The selected image model supports a maximum of ${capabilities.maxOutputs} outputs per request`)
@@ -485,12 +504,13 @@ export class ImageGenService implements GenJobAdvancer {
     if (!capabilities.modes.includes(mode)) {
       throw new ImageGenError('INVALID_REQUEST', `provider "${provider.id}" does not support mode "${mode}"`)
     }
-    if (referenceAssetIds.length > capabilities.maxReferences) {
+    if (referenceCount > capabilities.maxReferences) {
       throw new ImageGenError('INVALID_REQUEST', `provider "${provider.id}" accepts at most ${capabilities.maxReferences} reference images`)
     }
     if (maskAssetId && !capabilities.supports.mask) {
       throw new ImageGenError('INVALID_REQUEST', `provider "${provider.id}" does not support masks`)
     }
+    if (attachmentReferences) await this.readAttachmentReferences(dramaId, attachmentReferences)
 
     const artStyle = setImageStyle !== undefined
       ? setImageStyle
@@ -531,10 +551,6 @@ export class ImageGenService implements GenJobAdvancer {
       if (data === null) throw new ImageGenError('INVALID_REQUEST', `mask asset file missing: ${maskAssetId}`)
       mask = { mimeType: row.mimeType, data }
     }
-    const referenceUrls = this.deps.config.publicBaseUrl
-      ? referenceAssetIds.map((id) => `${this.deps.config.publicBaseUrl}/api/dramas/${encodeURIComponent(dramaId)}/assets/${id}`)
-      : undefined
-
     const persisted: PersistedRequest = {
       ...(model ? { model } : {}),
       prompt: rawPrompt,
@@ -542,7 +558,8 @@ export class ImageGenService implements GenJobAdvancer {
       mode,
       size: { width, height },
       targetAssetType,
-      referenceAssetIds: referenceAssetIds as string[],
+      referenceAssetIds,
+      ...(attachmentReferences ? { attachmentReferences } : {}),
       ...(maskAssetId ? { maskAssetId } : {}),
       ...(seed !== undefined ? { seed } : {}),
       ...(quality ? { quality } : {}),
@@ -975,8 +992,31 @@ export class ImageGenService implements GenJobAdvancer {
     this.publishChanges(failed)
   }
 
-  private async restoreRequest(dramaId: string, persisted: PersistedRequest): Promise<ImageGenRequest> {
+  private async readAttachmentReferences(
+    dramaId: string,
+    { ids, userId, sessionId }: NonNullable<PersistedRequest['attachmentReferences']>,
+  ): Promise<ImageGenRequest['references']> {
+    const service = new AgentAttachmentService(this.deps)
     const references: { mimeType: string; data: Buffer }[] = []
+    for (const id of ids) {
+      try {
+        const { attachment: { mimeType }, data } = await service.read({ dramaId, userId, sessionId }, id)
+        if (!mimeType.startsWith('image/') || !hasNativeFileSignature(mimeType, data)) {
+          throw new ImageGenError('INVALID_REQUEST', 'reference attachment is not a valid image')
+        }
+        references.push({ mimeType, data })
+      } catch (error) {
+        if (error instanceof AgentAttachmentError) throw new ImageGenError('INVALID_REQUEST', error.message)
+        throw error
+      }
+    }
+    return references
+  }
+
+  private async restoreRequest(dramaId: string, persisted: PersistedRequest): Promise<ImageGenRequest> {
+    const references = persisted.attachmentReferences
+      ? await this.readAttachmentReferences(dramaId, persisted.attachmentReferences)
+      : []
     for (const assetId of persisted.referenceAssetIds) {
       const row = (await this.deps.db.select().from(assets).where(and(eq(assets.id, assetId), eq(assets.dramaId, dramaId))))[0]
       const data = row ? await this.deps.storage.get(assetId) : null
@@ -996,7 +1036,7 @@ export class ImageGenService implements GenJobAdvancer {
       mask = { mimeType: row.mimeType, data }
     }
 
-    const referenceUrls = this.deps.config.publicBaseUrl
+    const referenceUrls = this.deps.config.publicBaseUrl && !persisted.attachmentReferences
       ? persisted.referenceAssetIds.map(
           (id) => `${this.deps.config.publicBaseUrl}/api/dramas/${encodeURIComponent(dramaId)}/assets/${id}`,
         )

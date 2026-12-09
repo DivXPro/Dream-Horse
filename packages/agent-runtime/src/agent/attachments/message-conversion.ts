@@ -103,7 +103,7 @@ async function resolveFilePart(
       // DB metadata is authoritative — the client-supplied mediaType is dropped.
       mediaType: attachment.mimeType,
     }
-    return textReadable ? [file, metadata] : [file]
+    return textReadable || mimeType.startsWith('image/') ? [file, metadata] : [file]
   }
   return [metadata]
 }

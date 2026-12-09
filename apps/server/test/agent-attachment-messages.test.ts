@@ -68,6 +68,7 @@ test('uses a data URL only for declared native types and rejects external URLs',
   const options = { ...native.options, nativeFileMediaTypes: ['image/png'] }
   const resolved = await resolveAgentAttachmentMessages(native.messages, options)
   expect(resolved[0]?.parts[0]).toMatchObject({ type: 'file', url: expect.stringMatching(/^data:image\/png;base64,/) })
+  expect(resolved[0]?.parts[1]).toMatchObject({ type: 'text', text: expect.stringContaining(native.row.id) })
   const external: UIMessage[] = [{ id: 'm', role: 'user', parts: [{ type: 'file', url: 'https://example.com/a.png', mediaType: 'image/png' }] }]
   await expect(resolveAgentAttachmentMessages(external, options)).rejects.toMatchObject({ code: 'INVALID_ATTACHMENT_URL' })
 })

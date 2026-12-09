@@ -7,4 +7,5 @@
 - **在卷内已有镜头之间插镜**。在剩余预算内用 `create_production_shots` 新建一张独立制片镜头，禁止为腾位置改写、串改或删除旧卡——旧卡文本与已生成图片一一对应，改文本会造成图文错位。新建后用 `move_production_shot` 把新卡移到同卷目标镜的 `before` 或 `after`，再用 `get_production_rolls_by_scene` 重新核对卷内顺序。`moved: false` 表示已在目标位置。原有镜头的 ID、相对顺序、文本和图片绑定必须保持不变。
 - 修改既有 `pshot_` 镜头的文字用 `update_production_shot`，传入 `shotId` 和完整的新 `description`。调整卷内顺序用 `move_production_shot`，传 `shotId`、同卷 `targetShotId` 和 `before` 或 `after`，可选 `rollId` 校验归属。两个工具都保留图像、时长和未传字段。剧本分镜卡只作为视觉参考，创建制片镜头时无需同步改写。
 - **替换既有起幅图必须先确认。** `import_production_sketches` 导入剧本草图，`update_production_shot` 接收 `imageAssetId` 作为已有图片资产的输入。两者新建外部图片节点来连接起幅，并保留该镜头已连接的后续帧和原共享节点。重新生图用 `generate_storyboard_image` 并传入 `pshot_` ID。目标已有图片或画布连线时，工具返回 `confirmation_required` 和 `imageRevision`。说明目标镜头和拟替换的内容，等待用户明确同意后，用相同参数重试并传入 `confirmedImageRevision`。图片在确认前变化时，按新的回执再次询问。
+- 为制片分镜生图时，用 `attachmentReferences` 引用聊天里的图片。如果上一镜能提供连续性参考，用分镜查询回执中的 `openingImageAssetId`。上一镜或素材库的图片 ID 都传入 `assetReferences`，并说明每张图的参考用途。
 - 用清晰的画面切点分配连续对白。J-cut 写明下一镜的声音何时先入，L-cut 标明上一镜的声音在本镜延续至何处。保留实际覆盖的台词片段和说话人，避免跨镜重复播放同一段。按需说明背景音、音效、音乐或留白。

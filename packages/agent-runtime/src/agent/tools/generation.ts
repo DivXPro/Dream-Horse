@@ -15,6 +15,7 @@ import type { ProductionShotImagePreparation } from '../production-shot-image.js
 import type { AgentToolContext } from './registry.js'
 import { apiValue } from './api.js'
 
+const MAX_STORYBOARD_REFERENCES = 16
 
 /** 各生成工具的双语 description(zh-CN 为迁移前原文,逐字保留)。 */
 const DESCRIPTIONS = {
@@ -52,13 +53,17 @@ const DESCRIPTIONS = {
   },
   generate_storyboard_image: {
     'zh-CN':
-      '为一个分镜镜头生成画面图:以布景堪景主图/多视角图/俯视布局图与出场角色形象/定妆照为参考(image_to_image),不是纯文本生成。' +
+      '为指定分镜镜头生成一张画面并自动回填。用户提供图片作参考时，把消息里的附件 ID（或用 list_session_attachments 查询）传入 attachmentReferences。' +
+      '需要保持画面连续性时，主动选上一镜或素材库里的相关图片，在 assetReferences 传入图片资产 ID。剧本分镜取 assetId，制片分镜取 openingImageAssetId。刚生成的上一镜可从成功的 get_job_status 取 assetIds。素材库用 list_assets 查询。' +
+      '每张选中的图注明参考用途，如构图、角色外观或光线。选中的图优先，剩余名额自动补充布景主图、多视角、俯视布局及出场角色形象和定妆照。' +
       'characterIds 取自镜头描述的 @角色 引用(get_shots_by_scene 回执的 mentions),setId 取自场景绑定;' +
       'prompt 按剧情、布景和时间完整保留主要角色及背景角色，背景路人只写入画面描述、不加入 characterIds；明确无人的镜头不强行加人。' +
       '制片分镜传入 pshot_ ID，从 get_production_rolls_by_scene 回执取角色。已有图片时会返回 confirmation_required。先询问用户，得到明确同意后以相同参数重试，把回执的 imageRevision 作为 confirmedImageRevision 传入。' +
       '完成后自动回填该镜头的图片,无需再调用任何回填工具。',
     en:
-      'Generate the frame image for a storyboard shot: it runs image_to_image against the set scouting image/multi-view/top-view layout and the cast portraits/styling sheets as references, not pure text-to-image. ' +
+      'Generate one image for the target storyboard card and automatically apply it. When the user supplies a reference image, pass its attachment ID from the message or list_session_attachments in attachmentReferences. ' +
+      'When helpful for continuity, select images from the preceding shot or project library and pass their IDs in assetReferences. Use assetId for screenplay shots, openingImageAssetId for production shots, assetIds from a successful get_job_status for a just-generated shot, or list_assets for the library. ' +
+      'Specify what to borrow from each selected image, such as composition, appearance, or lighting. Selected images take priority; remaining slots use automatic set and cast references. ' +
       'Take characterIds from the @character mentions in the shot description (the mentions field of get_shots_by_scene output) and setId from the scene binding; ' +
       'keep main and background characters in the prompt per the plot, set, and time of day — background passers-by go only into the prompt text, never into characterIds, and do not force people into shots that are explicitly empty. ' +
       'For a production shot, pass a pshot_ ID and use the cast from get_production_rolls_by_scene. If an image is already configured, the tool returns confirmation_required. Ask the user and wait for explicit approval, then retry with the same inputs and pass the returned imageRevision as confirmedImageRevision. ' +
@@ -276,6 +281,14 @@ export function generationTools(ctx: AgentToolContext): Record<string, Tool> {
           en: 'Ids of the appearing characters, in mentions order.',
         }, locale)),
         setId: z.string().min(1).max(100).optional(),
+        attachmentReferences: z.array(z.object({
+          attachmentId: z.string().min(1).max(100),
+          purpose: z.string().trim().min(1).max(100),
+        })).max(MAX_STORYBOARD_REFERENCES).optional(),
+        assetReferences: z.array(z.object({
+          assetId: z.string().min(1).max(100),
+          purpose: z.string().trim().min(1).max(100),
+        })).max(MAX_STORYBOARD_REFERENCES).optional(),
         confirmedImageRevision: z.string().min(1).optional().describe(pick({
           'zh-CN': '替换既有制片分镜图时，用户确认后传入上次回执的 imageRevision。',
           en: 'For a production shot replacement, pass the previous imageRevision after the user confirms.',
@@ -285,6 +298,21 @@ export function generationTools(ctx: AgentToolContext): Record<string, Tool> {
         ...sizeInput,
       }),
       execute: async (input) => {
+        const attachments = new Map(input.attachmentReferences?.map(({ attachmentId, purpose }) => [attachmentId, purpose]))
+        const selectedAssets = new Map(input.assetReferences?.map(({ assetId, purpose }) => [assetId, purpose]))
+        const explicitCount = attachments.size + selectedAssets.size
+        if (attachments.size > 0 && !ctx.sessionId) {
+          throw new Error(pick({
+            'zh-CN': '只有在 Agent 会话中才能使用聊天图片附件。',
+            en: 'Chat image attachments require an Agent session.',
+          }, locale))
+        }
+        if (explicitCount > MAX_STORYBOARD_REFERENCES) {
+          throw new Error(pick({
+            'zh-CN': `每张分镜最多可指定 ${MAX_STORYBOARD_REFERENCES} 张参考图，实际数量还受所选模型限制。`,
+            en: `Each shot accepts up to ${MAX_STORYBOARD_REFERENCES} selected references, subject to the image model limit.`,
+          }, locale))
+        }
         let expectedImageRevision: string | undefined
         if (input.shotId.startsWith('pshot_')) {
           if (!ctx.executeScript) throw new Error(pick({
@@ -296,7 +324,8 @@ export function generationTools(ctx: AgentToolContext): Record<string, Tool> {
             sceneId: input.sceneId,
             confirmedImageRevision: input.confirmedImageRevision,
             intent: ['generate', input.prompt, input.characterIds, input.setId, input.provider, input.model,
-              input.width ?? 1920, input.height ?? 1080],
+              input.width ?? 1920, input.height ?? 1080,
+              ...(explicitCount > 0 ? [[...attachments], [...selectedAssets]] : [])],
           }) as ProductionShotImagePreparation
           if (productionImage.status === 'confirmation_required') return productionImage
           expectedImageRevision = productionImage.expectedImageRevision
@@ -313,18 +342,27 @@ export function generationTools(ctx: AgentToolContext): Record<string, Tool> {
           if (!character) throw new Error(msg.characterNotFound(characterId))
           return character
         })
-        // 参考收集与 web 同优先级:布景主图 → 多视角 → 俯视布局 → 各角色形象 → 定妆;超出 provider
-        // 参考上限的按优先级截断(说明标签同步截断,保持同序)。
         const catalog = apiValue(await api.listImageProviders(), locale)
-        const providerId = input.provider ?? catalog.defaultProvider
-        const maxRefs = catalog.providers.find(({ id }) => id === providerId)?.capabilities.maxReferences
-          ?? Number.POSITIVE_INFINITY
-        const { ids: referenceAssetIds, labels, note } = collectStoryboardReferences(set, cast, maxRefs, contentLanguage)
+        const defaultModel = explicitCount > 0 && !input.provider && !input.model
+          ? catalog.modelDefaults?.generation
+          : undefined
+        const providerId = input.provider ?? defaultModel?.provider ?? catalog.defaultProvider
+        const provider = catalog.providers.find(({ id }) => id === providerId)
+        const modelId = input.model ?? defaultModel?.model
+        const modelLimit = provider?.models?.find(({ id }) => id === modelId)?.capabilities.maxReferences
+          ?? provider?.capabilities.maxReferences ?? MAX_STORYBOARD_REFERENCES
+        const automaticLimit = Math.max(0, Math.min(modelLimit, MAX_STORYBOARD_REFERENCES) - explicitCount)
+        const automatic = collectStoryboardReferences(
+          set, cast, automaticLimit, contentLanguage, new Set(selectedAssets.keys()),
+        )
+        const referenceAssetIds = [...selectedAssets.keys(), ...automatic.ids]
+        const labels = [...attachments.values(), ...selectedAssets.values(), ...automatic.labels]
         const job = apiValue(await api.createImageJob({
           prompt: input.prompt,
           ...(contentLanguage ? { contentLanguage } : {}),
           targetAssetType: expectedImageRevision !== undefined ? 'production_shot' : 'storyboard_shot',
-          ...(referenceAssetIds.length > 0 ? { mode: 'image_to_image' as const, referenceAssetIds } : {}),
+          ...(labels.length > 0 ? { mode: 'image_to_image' as const, referenceAssetIds } : {}),
+          ...(attachments.size > 0 ? { referenceAttachmentIds: [...attachments.keys()] } : {}),
           ...(input.provider ? { provider: input.provider } : {}),
           ...(input.model ? { model: input.model } : {}),
           refId: input.shotId,
@@ -338,10 +376,10 @@ export function generationTools(ctx: AgentToolContext): Record<string, Tool> {
             ...(set ? { set: set.name } : {}),
             ...(cast.length > 0 ? { characters: cast.map((c) => c.name) } : {}),
             ...(labels.length > 0 ? { references: labels } : {}),
-            ...(note ? { note } : {}),
+            ...(automatic.note ? { note: automatic.note } : {}),
           },
           size: { width: input.width ?? 1920, height: input.height ?? 1080 },
-        }), locale)
+        }, attachments.size > 0 ? ctx.sessionId : undefined), locale)
         const applied = expectedImageRevision === undefined && job.status === 'succeeded'
         return {
           jobId: job.id,

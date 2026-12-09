@@ -1,4 +1,5 @@
 const interactionGuidePath = '/agent/interaction-component-guide'
+const storyboardImageJobsPath = '/agent/sessions/:sessionId/storyboard-image-jobs'
 
 const read = new Set([
   '', '/snapshot', '/updates', '/preferences',
@@ -28,12 +29,16 @@ const methods: Record<string, ReadonlySet<string>> = {
   GET: read,
   PUT: put,
   DELETE: remove,
-  POST: new Set(['/updates', '/history/batches', '/image-gen/jobs', '/image-gen/character-look-jobs', '/image-gen/entity-image-jobs', '/video-gen/jobs']),
+  POST: new Set([
+    '/updates', '/history/batches', '/image-gen/jobs', '/image-gen/character-look-jobs',
+    '/image-gen/entity-image-jobs', '/video-gen/jobs', storyboardImageJobsPath,
+  ]),
 }
 
 const dramaPrefix = '/api/dramas/:dramaId'
 
 export const interactionComponentGuideRoute = `${dramaPrefix}${interactionGuidePath}`
+export const storyboardImageJobsRoute = `${dramaPrefix}${storyboardImageJobsPath}`
 export const agentMcpRoute = `${dramaPrefix}/agent/sessions/:sessionId/mcp`
 export const cameraExportRoute = `${dramaPrefix}/agent/camera-exports`
 export const cameraSceneDuplicateRoute = `${dramaPrefix}/scenes3d/:sceneId/duplicate`

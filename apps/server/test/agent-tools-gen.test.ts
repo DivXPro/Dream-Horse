@@ -18,6 +18,7 @@ import { buildServer } from '../src/server.js'
 import { registerTestDramas } from './fixtures/register-dramas.js'
 import { createInjectAgentApi } from '../src/agent/tools/api.js'
 import { createAssetCatalog } from '../src/agent/asset-catalog.js'
+import { AgentSessionsStore } from '../src/agent/sessions.js'
 import { LOCAL_USER_ID } from '../src/identity.js'
 import { storeAsset } from '../src/storage/assets.js'
 import { createLocalObjectStorage } from '../src/storage/local.js'
@@ -768,6 +769,88 @@ describe('generation / assets / preferences tools', () => {
     expect(publishedKinds).toContainEqual(['assets'])
   })
 
+  test('storyboard generation sends chat, previous-shot and library images to the provider in reference order', async () => {
+    const session = await new AgentSessionsStore(app.db).create(WS, LOCAL_USER_ID)
+    const attachment = await app.agentAttachments.upload(
+      { dramaId: WS, userId: LOCAL_USER_ID, sessionId: session.id },
+      { originalName: 'blocking.png', mimeType: 'image/png', data: TINY_PNG },
+    )
+    const previous = Buffer.concat([TINY_PNG, Buffer.from('previous shot')])
+    const library = Buffer.concat([TINY_PNG, Buffer.from('library image')])
+    const layout = Buffer.concat([TINY_PNG, Buffer.from('set layout')])
+    const storage = { db: app.db, storage: app.storage }
+    const { assetId: previousId } = await storeAsset(storage, {
+      dramaId: WS, type: 'storyboard_shot', mimeType: 'image/png', buffer: previous,
+    })
+    const { assetId: libraryId } = await storeAsset(storage, {
+      dramaId: WS, type: 'set_image', mimeType: 'image/png', buffer: library,
+    })
+    const { assetId: layoutId } = await storeAsset(storage, {
+      dramaId: WS, type: 'set_image', mimeType: 'image/png', buffer: layout,
+    })
+    await app.db.insert(sets).values({
+      id: 'set_selected_refs', dramaId: WS, name: '码头',
+      imageAssetId: libraryId, topViewAssetId: layoutId, createdAt: 1, updatedAt: 1,
+    })
+    await insertCharacter('character_selected_refs')
+    await saveTestPortrait('character_selected_refs')
+
+    const provider = vi.spyOn(app.imageGen.providers.get('fake')!, 'generate')
+    try {
+      const { jobId } = await callTool('generate_storyboard_image', {
+        shotId: 'shot_reference_target', sceneId: 'scene_reference_target', prompt: '雨中的码头',
+        characterIds: ['character_selected_refs'], setId: 'set_selected_refs',
+        attachmentReferences: [{ attachmentId: attachment.id, purpose: '站位' }],
+        assetReferences: [{ assetId: previousId, purpose: '上一镜的光线' }, { assetId: libraryId, purpose: '码头材质' }],
+      }, { ...ctx, sessionId: session.id }) as { jobId: string }
+      await advanceImages()
+
+      expect(provider).toHaveBeenCalledWith(expect.objectContaining({
+        mode: 'image_to_image',
+        references: [TINY_PNG, previous, library, layout].map((data) => ({ mimeType: 'image/png', data })),
+        prompt: expect.stringMatching(/参考图 1:.*站位[\s\S]*参考图 2:.*上一镜的光线[\s\S]*参考图 3:.*码头材质[\s\S]*参考图 4:.*俯视布局图/),
+      }))
+      const response = await app.inject({ url: `/api/dramas/${WS}/image-gen/jobs/${jobId}` })
+      expect(response.json().job).toMatchObject({
+        status: 'succeeded',
+        assetIds: [expect.any(String)],
+        request: { binding: { entity: 'shot', entityId: 'shot_reference_target', sceneId: 'scene_reference_target' } },
+      })
+      expect(response.body).not.toContain(attachment.id)
+    } finally {
+      provider.mockRestore()
+    }
+  })
+
+  test('rejects attachments outside the current chat and non-image references before queuing', async () => {
+    const sessions = new AgentSessionsStore(app.db)
+    const current = await sessions.create(WS, LOCAL_USER_ID)
+    const other = await sessions.create(WS, LOCAL_USER_ID)
+    const scope = { dramaId: WS, userId: LOCAL_USER_ID }
+    const foreign = await app.agentAttachments.upload(
+      { ...scope, sessionId: other.id },
+      { originalName: 'other.png', mimeType: 'image/png', data: TINY_PNG },
+    )
+    const text = await app.agentAttachments.upload(
+      { ...scope, sessionId: current.id },
+      { originalName: 'note.txt', mimeType: 'text/plain', data: Buffer.from('text') },
+    )
+    const video = await storeAsset({ db: app.db, storage: app.storage }, {
+      dramaId: WS, type: 'production_video', mimeType: 'video/mp4', buffer: Buffer.from('video'),
+    })
+    const input = { shotId: 'shot_invalid_ref', sceneId: 'scene_invalid_ref', prompt: '雨中的码头', characterIds: [] }
+    const context = { ...ctx, sessionId: current.id }
+    await expect(callTool('generate_storyboard_image', {
+      ...input, attachmentReferences: [{ attachmentId: foreign.id, purpose: '构图' }],
+    }, context)).rejects.toThrow(/attachment not found/)
+    await expect(callTool('generate_storyboard_image', {
+      ...input, attachmentReferences: [{ attachmentId: text.id, purpose: '构图' }],
+    }, context)).rejects.toThrow(/not a valid image/)
+    await expect(callTool('generate_storyboard_image', {
+      ...input, assetReferences: [{ assetId: video.assetId, purpose: '光线' }],
+    }, context)).rejects.toThrow(/reference asset is not an image/)
+  })
+
   test('generate_storyboard_image requires a prior confirmation for a configured production shot', async () => {
     const dramaId = 'production-image-confirmation'
     await registerTestDramas(app, [dramaId])
@@ -789,17 +872,26 @@ describe('generation / assets / preferences tools', () => {
       },
     })
     expect(saved.statusCode).toBeLessThan(300)
+    const { id: sessionId } = await new AgentSessionsStore(app.db).create(dramaId, LOCAL_USER_ID)
+    const attachment = await app.agentAttachments.upload(
+      { dramaId, userId: LOCAL_USER_ID, sessionId },
+      { originalName: 'reference.png', mimeType: 'image/png', data: TINY_PNG },
+    )
     const agentApi = createInjectAgentApi(app, dramaId)
     const bind = createScriptRunner()
     const context = (offeredImageRevisions: ReadonlySet<string>) => ({
       ...ctx,
       agentApi,
+      sessionId,
       executeScript: bind({
         dramaId, agentApi, locale: 'zh-CN', agentMessageId: 'regenerate',
         offeredImageRevisions, onHistoryError: (error) => { throw error },
       }),
     })
-    const input = { shotId: shot.id, sceneId: shot.sceneId, prompt: '雾中码头', characterIds: [] }
+    const input = {
+      shotId: shot.id, sceneId: shot.sceneId, prompt: '雾中码头', characterIds: [],
+      attachmentReferences: [{ attachmentId: attachment.id, purpose: '构图' }],
+    }
     const initialContext = context(new Set())
     const pending = await callTool('generate_storyboard_image', input, initialContext) as {
       status: string
@@ -812,9 +904,16 @@ describe('generation / assets / preferences tools', () => {
     const confirmedImageRevision = pending.replacements[0]!.imageRevision
     const confirmed = { ...input, confirmedImageRevision }
     await expect(callTool('generate_storyboard_image', confirmed, initialContext)).resolves.toEqual(pending)
+    const approvedContext = context(new Set([confirmedImageRevision]))
+    await expect(callTool('generate_storyboard_image', {
+      ...confirmed, attachmentReferences: [{ attachmentId: attachment.id, purpose: '角色造型' }],
+    }, approvedContext)).resolves.toMatchObject({
+      status: 'confirmation_required',
+      replacements: [{ imageRevision: expect.not.stringMatching(confirmedImageRevision) }],
+    })
     expect(await app.db.select().from(imageGenJobs).where(eq(imageGenJobs.dramaId, dramaId))).toEqual([])
 
-    const result = await callTool('generate_storyboard_image', confirmed, context(new Set([confirmedImageRevision]))) as {
+    const result = await callTool('generate_storyboard_image', confirmed, approvedContext) as {
       jobId: string
     }
     expect(result).toMatchObject({ jobId: expect.any(String), status: 'queued' })
@@ -824,6 +923,7 @@ describe('generation / assets / preferences tools', () => {
       status: 'succeeded',
       requestJson: {
         targetAssetType: 'production_shot',
+        mode: 'image_to_image',
         binding: {
           entity: 'productionShot', entityId: shot.id, sceneId: shot.sceneId,
           expectedImageRevision: productionShotImageState(session, shot).revision,

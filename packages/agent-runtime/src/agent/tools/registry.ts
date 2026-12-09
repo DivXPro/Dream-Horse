@@ -34,6 +34,7 @@ export type AgentToolContext = {
   contentLanguage?: DramaContentLanguage
   agentApi: AgentApi
   listAssets: AssetCatalog
+  sessionId?: string
   executeScript?: ScriptToolExecutor
   interactive?: boolean
   autoStoryboard?: boolean

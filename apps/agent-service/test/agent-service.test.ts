@@ -889,6 +889,65 @@ test('delegated asset reads return original image bytes within the granted drama
   expect((await system.inject({ url: `/api/dramas/other/agent/assets/${assetId}`, headers })).statusCode).toBe(403)
 })
 
+test('remote chat generates a target storyboard image with an uploaded reference', async () => {
+  const session = await createSession()
+  const scope = { dramaId: 'shared', userId: 'alice', sessionId: session.id }
+  const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jF2QAAAAASUVORK5CYII=', 'base64')
+  const form = new FormData()
+  form.append('file', new Blob([png], { type: 'image/png' }), 'reference.png')
+  const upload = await fetch(`${systemOrigin}${drama}/agent/sessions/${session.id}/attachments`, {
+    method: 'POST', headers: alice, body: form,
+  })
+  expect(upload.status).toBe(201)
+  const { attachment } = await upload.json()
+  const input = {
+    shotId: 'shot_remote_reference', sceneId: 'scene_remote_reference', prompt: 'View across the harbor',
+    characterIds: [], attachmentReferences: [{ attachmentId: attachment.id, purpose: 'Camera angle' }],
+  }
+  const llm = vi.spyOn(model, 'doStream').mockResolvedValueOnce({
+    stream: simulateReadableStream<StreamPart>({ chunks: [
+      { type: 'tool-call', toolCallId: 'generate', toolName: 'generate_storyboard_image', input: JSON.stringify(input) },
+      { type: 'finish', finishReason: { unified: 'tool-calls', raw: 'tool_calls' }, usage },
+    ] }),
+  })
+  const previousConfig = system.imageGen
+  system.imageGen = {
+    defaultProvider: 'storyboard-test',
+    providers: new Map([['storyboard-test', {
+      id: 'storyboard-test',
+      capabilities: {
+        modes: ['image_to_image'], maxReferences: 2, sizeHandling: 'arbitrary', execution: 'sync',
+        supports: { seed: false, negativePrompt: false, watermark: false, mask: false, series: false },
+      },
+      generate: async () => ({ kind: 'completed', images: [{ mimeType: 'image/png', data: png }] }),
+    }]]),
+  }
+  try {
+    const response = await system.inject({
+      method: 'POST', url: `${drama}/agent/chat`, headers: alice,
+      payload: { sessionId: session.id, messages: [{
+        id: 'uploaded-storyboard-reference', role: 'user', parts: [
+          { type: 'text', text: 'Use this reference to generate the shot image.' },
+          { type: 'file', url: attachment.downloadUrl, mediaType: 'image/png', filename: 'reference.png' },
+        ],
+      }] },
+    })
+    expect(response.statusCode).toBe(200)
+    expect(response.body).toContain('"status":"queued"')
+    expect(response.body).not.toContain('tool-output-error')
+    expect(JSON.stringify(llm.mock.calls[0]?.[0].prompt)).toContain(attachment.id)
+    const foreignSession = await createSession()
+    const rejected = await system.inject({
+      method: 'POST', url: `${drama}/agent/sessions/${foreignSession.id}/storyboard-image-jobs`,
+      headers: { [AGENT_DELEGATION_HEADER]: sign('app-api', scope) }, payload: {},
+    })
+    expect(rejected.statusCode).toBe(403)
+  } finally {
+    system.imageGen = previousConfig
+    llm.mockRestore()
+  }
+})
+
 function mcpRequest(path: string, method: string, params?: object, token?: string, headers?: HeadersInit) {
   return fetch(`${systemOrigin}${path}`, {
     method: 'POST',

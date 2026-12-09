@@ -24,6 +24,18 @@ function imageNode(id: ProductionImageNode['id'], imageAssetId: string): Product
   return { id, imageAssetId, kind: 'upload', prompt: '', createdAt: 1, updatedAt: 1 }
 }
 
+test('the production roll listing exposes the wired opening image for use as a reference', () => {
+  const { session, roll, shot, run } = setup()
+  const opening = imageNode('pimage_opening', 'asset_opening')
+  const closing = imageNode('pimage_closing', 'asset_closing')
+  session.upsertProductionRoll({ ...roll, imageNodes: [opening, closing] })
+  session.upsertProductionShot({ ...shot, imageAssetId: 'asset_legacy', referenceFrameNodeIds: [opening.id, closing.id] })
+
+  expect(run('get_production_rolls_by_scene', { sceneId: roll.sceneId })).toMatchObject({
+    rolls: [{ shots: [{ id: shot.id, openingImageAssetId: 'asset_opening' }] }],
+  })
+})
+
 test('bulk storyboard import saves a wired image for each filled or appended shot', () => {
   const { session, roll, shot, run, storyboard } = setup()
   storyboard('shot_wide', 'asset_wide', 0)

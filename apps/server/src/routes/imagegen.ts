@@ -1,5 +1,6 @@
 import type { FastifyInstance, FastifyReply } from 'fastify'
 import { replaceEntityImageCommand } from '@dreamloom/script-core'
+import { storyboardImageJobsRoute } from '../agent/delegated-routes.js'
 import { AgentImagePlanner } from '../imagegen/agent-planner.js'
 import { createCharacterLookJob } from '../imagegen/character-look.js'
 import { createEntityImageJob } from '../imagegen/entity-image.js'
@@ -76,6 +77,20 @@ export function imageGenRoutes(app: FastifyInstance) {
     const { dramaId, userId } = requireTenant(request)
     try {
       const job = await createService(userId).createJob(dramaId, request.body)
+      return { job }
+    } catch (err) {
+      if (isImageGenError(err)) return errorEnvelope(reply, err)
+      throw err
+    }
+  })
+
+  app.post(storyboardImageJobsRoute, async (request, reply) => {
+    const { dramaId, userId } = requireTenant(request)
+    const { sessionId } = request.params as { sessionId: string }
+    try {
+      const job = await createService(userId).createJob(dramaId, request.body, {
+        attachmentScope: { userId, sessionId },
+      })
       return { job }
     } catch (err) {
       if (isImageGenError(err)) return errorEnvelope(reply, err)

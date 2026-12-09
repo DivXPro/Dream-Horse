@@ -127,6 +127,10 @@ function isEmptyProductionShot(session: DramaSession, shot: ProductionShot): boo
     !productionShotImageState(session, shot).configured
 }
 
+function productionShotProjection(session: DramaSession, shot: ProductionShot) {
+  return { ...shot, openingImageAssetId: productionShotImageState(session, shot).assetId ?? null }
+}
+
 function productionRollProjection(session: DramaSession, roll: ProductionRoll) {
   return {
     rollId: roll.id,
@@ -134,14 +138,15 @@ function productionRollProjection(session: DramaSession, roll: ProductionRoll) {
     order: roll.order,
     budgetSec: roll.budgetSec ?? ROLL_MAX_SEC,
     ...(roll.stageNodes?.length ? { stageNodes: roll.stageNodes } : {}),
-    shots: session.getProductionShotsByRoll(roll.id),
+    shots: session.getProductionShotsByRoll(roll.id).map((shot) => productionShotProjection(session, shot)),
   }
 }
 
 function productionBoundaryShot(session: DramaSession, rollId: ProductionRollId, edge: 'first' | 'last') {
   const shots = session.getProductionShotsByRoll(rollId)
     .filter((shot) => !isEmptyProductionShot(session, shot))
-  return (edge === 'first' ? shots[0] : shots.at(-1)) ?? null
+  const shot = edge === 'first' ? shots[0] : shots.at(-1)
+  return shot ? productionShotProjection(session, shot) : null
 }
 
 /** Structured projection of the script for the LLM (read_script output). */

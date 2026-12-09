@@ -74,7 +74,9 @@ shot 字段为 `framing`、`angle`、`movement`、`lens`、`description`（必�
 
 - 用 `generate_storyboard_image` 前，先 `get_shots_by_scene` 拿到镜头的 @角色 引用（mentions）与场景绑定的布景，把 characterIds/setId 一并传入。
 - 每张卡独立调用 `generate_storyboard_image`。`prompt` 只描述当前瞬间的一张完整画面，要求单帧满画幅。保持人物、道具、空间和光线一致，并明确排除分屏、宫格、拼贴和同一人物的多时刻叠画。若回填结果是多格图，将其标为待修正，先取得对应单帧图再用作视频关键帧。
-- 生图以布景与角色图片为参考（image_to_image），不是纯文本提交；prompt 里把角色真名写全，因为 mentions 是零宽引用，纯文本可能缺主语。完成后自动回填镜头图片。
+- 用户指定聊天里的图片作参考时，把当前消息的附件 ID 传入 `attachmentReferences`。也可用 `list_session_attachments` 查此前上传的图片。
+- 当相邻镜头需要延续构图、人物外观或光线时，主动选上一镜的 `assetId`，或通过 `list_assets` 选素材库里的图片，传入 `assetReferences`。若上一镜刚生成，用 `get_job_status` 确认成功后取产物的资产 ID。每张选中的图写明 `purpose`。选中的图优先，剩余名额补充自动收集的布景和角色图。
+- 在 prompt 里写全角色真名，因为 mentions 是零宽引用。任务成功后自动回填对应的镜头卡。
 - 素描模式下，提示词先交代整体构图、人物姿态与站位、比例、视线和前中后景。人物用简化轮廓，面部只留朝向和视线。参考图用于保持人物、道具与空间的连续性。
 - 场景级的分镜定稿图与分镜视频不在 Agent 工具范围内：引导用户到「制片」视图按场景生成，不要自行发起。
 

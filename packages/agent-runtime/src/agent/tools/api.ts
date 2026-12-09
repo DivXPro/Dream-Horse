@@ -9,8 +9,11 @@ type ApiError = { ok: false; status: number; message: string; code?: string }
 export type ApiResult<T> = { ok: true; value: T } | ApiError
 
 type ProviderCatalog<Capabilities = object> = {
-  providers: { id: string; capabilities: Capabilities }[]
+  providers: { id: string; capabilities: Capabilities; models?: { id: string; capabilities: Capabilities }[] }[]
   defaultProvider: string | null
+}
+type ImageProviderCatalog = ProviderCatalog<{ maxReferences?: number }> & {
+  modelDefaults?: { generation?: { provider: string; model: string } }
 }
 
 type Preference = { key: string; value: unknown }
@@ -73,9 +76,9 @@ export interface AgentApi {
   deleteWorldbuildingSetting(id: string): Promise<ApiResult<null>>
   listPreferences(prefix?: string): Promise<ApiResult<Preference[]>>
   setPreference(key: string, value: unknown): Promise<ApiResult<null>>
-  listImageProviders(): Promise<ApiResult<ProviderCatalog<{ maxReferences?: number }>>>
+  listImageProviders(): Promise<ApiResult<ImageProviderCatalog>>
   listVideoProviders(): Promise<ApiResult<ProviderCatalog>>
-  createImageJob(body: Record<string, unknown>): Promise<ApiResult<GenerationJob>>
+  createImageJob(body: Record<string, unknown>, attachmentSessionId?: string): Promise<ApiResult<GenerationJob>>
   createCharacterLookJob(command: CharacterLookImageCommand): Promise<ApiResult<GenerationJob>>
   createEntityImageJob(command: EntityImageJobCommand): Promise<ApiResult<GenerationJob>>
   replaceEntityImage(command: ReplaceEntityImageCommand): Promise<ApiResult<ReplaceEntityImageCommand>>
@@ -213,8 +216,12 @@ export function createAgentApi(dramaId: string, fetchRoute: (path: string, init?
       call('PUT', `/preferences/${encodeURIComponent(key)}`, { value }),
     listImageProviders: () => call('GET', '/image-gen/providers'),
     listVideoProviders: () => call('GET', '/video-gen/providers'),
-    createImageJob: async (body) =>
-      mapOk(await call<{ job: GenerationJob }>('POST', '/image-gen/jobs', body), (value) => value.job),
+    createImageJob: async (body, attachmentSessionId) => {
+      const path = attachmentSessionId
+        ? `/agent/sessions/${encodeURIComponent(attachmentSessionId)}/storyboard-image-jobs`
+        : '/image-gen/jobs'
+      return mapOk(await call<{ job: GenerationJob }>('POST', path, body), (value) => value.job)
+    },
     createCharacterLookJob: async (command) =>
       mapOk(await call<{ job: GenerationJob }>('POST', '/image-gen/character-look-jobs', command), (value) => value.job),
     createEntityImageJob: async (command) =>
