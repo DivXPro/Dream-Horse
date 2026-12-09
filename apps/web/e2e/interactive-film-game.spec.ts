@@ -230,6 +230,41 @@ async function writeNodeScript(page: Page, text: string, undo = false) {
   await expect(dialog).toHaveCount(0)
 }
 
+test('keeps the aspect ratio selected at creation through reload and video playback', async ({ page, request }) => {
+  await page.addInitScript(() => localStorage.setItem('dreamloom-language', 'zh-CN'))
+  await page.goto('/#/dramas')
+  await page.getByRole('button', { name: '新建项目', exact: true }).click()
+  const create = page.getByRole('dialog')
+  await create.getByLabel('项目名称').fill('竖屏互动影片')
+  await create.getByRole('button', { name: '互动影游', exact: true }).click()
+  const ratios = create.getByRole('group', { name: '影片画幅' })
+  await expect(ratios.getByRole('button', { name: /16:9/ })).toHaveAttribute('aria-pressed', 'true')
+  await ratios.getByRole('button', { name: /9:16/ }).click()
+  await create.getByRole('button', { name: '下一步', exact: true }).click()
+  await create.getByRole('button', { name: '创建并进入', exact: true }).click()
+  await expect(page).toHaveURL(/#\/dramas\/[^/]+\/script$/)
+  await expect(page.getByTestId('interactive-project-view')).toBeVisible()
+  await expect(page.getByText('影片画幅', { exact: true })).toHaveCount(0)
+
+  const dramaId = page.url().match(/#\/dramas\/([^/]+)\/script$/)![1]!
+  const store = createHttpDramaStore(new URL('/api', page.url()).href, dramaId)
+  const session = await restoreDrama(store, dramaId)
+  const project = session.getInteractiveProject()!
+  expect(project.aspectRatio).toBe('9:16')
+  const assetId = await uploadProductionVideo(request, dramaId, 'steelblue')
+  const flow = project.flows[0]!
+  const opening = addNode(session, flow, '竖屏开场', '她走进渡轮。', { media: { kind: 'video', assetId } })
+  session.setInteractiveEntry(ref(flow, opening))
+  await store.writeSnapshot(snapshotRowFromSession(session))
+
+  await page.reload()
+  await page.getByRole('navigation', { name: '场次节点' }).getByRole('button', { name: /竖屏开场/ }).click()
+  await page.getByRole('toolbar', { name: '剧情流程' }).getByRole('button', { name: 'Play' }).click()
+  const stage = page.locator('.wrangler-stage')
+  await expect(stage).toBeVisible()
+  await expect(stage).toHaveAttribute('data-aspect-ratio', '9:16')
+})
+
 test('creates an interactive project, scopes screenplay nodes, connects a route and plays it after reload', async ({ page }) => {
   await page.addInitScript(() => localStorage.setItem('dreamloom-language', 'zh-CN'))
   await page.goto('/#/dramas')

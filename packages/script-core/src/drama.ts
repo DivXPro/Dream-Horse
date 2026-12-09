@@ -48,6 +48,7 @@ import { detectDramaContentLanguage } from './language.js'
 import type { DramaContentLanguage, DramaPrimaryLanguage } from './language.js'
 import type { EntityDictionary } from './entity-dictionary.js'
 import {
+  DEFAULT_INTERACTIVE_ASPECT_RATIO,
   getInteractiveMap,
   InteractiveEdgePatchSchema,
   InteractiveAspectRatioSchema, InteractiveEdgeSchema,
@@ -727,12 +728,11 @@ export class DramaSession {
     return flow
   }
 
-  setInteractiveAspectRatio(aspectRatio: NonNullable<InteractiveProject['aspectRatio']>): void {
+  getInteractiveAspectRatio(): InteractiveProject['aspectRatio'] {
     const project = this.getInteractiveProjectMap()
-    if (!project) throw new Error('interactive project not found')
-    const value = InteractiveAspectRatioSchema.parse(aspectRatio)
-    if (project.get('aspectRatio') === value) return
-    this.transaction(() => project.set('aspectRatio', value), 'setInteractiveAspectRatio')
+    if (!project) return undefined
+    const ratio = InteractiveAspectRatioSchema.safeParse(project.get('aspectRatio'))
+    return ratio.success ? ratio.data : DEFAULT_INTERACTIVE_ASPECT_RATIO
   }
 
   updateInteractiveOutline(outline: string): void {
@@ -2243,11 +2243,12 @@ export function createDramaSession(
   return new DramaSession(snapshot, undefined, primaryLanguage)
 }
 
-export function createInitialDramaSession({ dramaId, medium, title, artStyle, interactiveMode = 'graph' }: {
+export function createInitialDramaSession({ dramaId, medium, title, artStyle, aspectRatio, interactiveMode = 'graph' }: {
   dramaId: DramaId
   medium: DramaMedium
   title: string
   artStyle?: string | undefined
+  aspectRatio?: InteractiveProject['aspectRatio']
   interactiveMode?: 'graph' | 'legacy'
 }): DramaSession {
   const productionSettings = artStyle ? { ...DEFAULT_PRODUCTION_SETTINGS, artStyle } : DEFAULT_PRODUCTION_SETTINGS
@@ -2256,6 +2257,7 @@ export function createInitialDramaSession({ dramaId, medium, title, artStyle, in
       dramaId,
       episodes: { [INTERACTIVE_SCRIPT_ID]: { episodeId: INTERACTIVE_SCRIPT_ID, title, order: 0, blocks: [] } },
       interactiveProject: {
+        ...(aspectRatio !== undefined && { aspectRatio }),
         variables: [],
         flows: [{ id: createId('flow'), name: title, variables: [], nodes: [], edges: [] }],
       },

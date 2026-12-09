@@ -258,7 +258,7 @@ function VideoPreviewOverlay({
 export function ShootFlowNode({ selected }: { selected?: boolean | undefined }) {
   const flow = useProductionFlow()
   const { t, i18n } = useTranslation()
-  const { session, entityStore, assetStore, settings, artStyles, scene, characters, set, currentRoll, videoGen } = flow
+  const { session, entityStore, assetStore, settings, fixedAspectRatio, artStyles, scene, characters, set, currentRoll, videoGen } = flow
   const [shooting, setShooting] = useState(false)
   const [preflight, setPreflight] = useState<
     { key: string; body: VideoPreflightBody } | { key: string; error: string } | null
@@ -296,7 +296,7 @@ export function ShootFlowNode({ selected }: { selected?: boolean | undefined }) 
     }
   })
   const textNodes = roll.textNodes ?? []
-  const shootSettings = rollShootSettings(roll, settings)
+  const shootSettings = rollShootSettings(roll, settings, fixedAspectRatio)
   const shootExcluded = new Set(roll.shootExcludedNodeIds ?? [])
   const videoReferences = {
     sets: flow.references.sets.filter(
@@ -411,7 +411,7 @@ export function ShootFlowNode({ selected }: { selected?: boolean | undefined }) 
     capabilitiesReady,
     effectiveAspectRatio,
     effectiveResolution,
-  } = resolveShootProviderSettings(shootSettings, provider)
+  } = resolveShootProviderSettings(shootSettings, provider, fixedAspectRatio)
 
   const totalDuration = shots.every((shot) => Number.isFinite(shot.durationMs) && (shot.durationMs ?? 0) > 0)
     ? Math.min(budgetSec, videoDurationSec(shots, budgetSec))
@@ -591,8 +591,7 @@ export function ShootFlowNode({ selected }: { selected?: boolean | undefined }) 
     setVideoPreviewOpen(false)
   }, [selectedVersion?.videoAssetId])
   const rollNameLabel = rollDisplayName(roll, model.index)
-  const previewAspectRatio =
-    effectiveAspectRatio === 'adaptive' ? '16:9' : (effectiveAspectRatio ?? '16:9')
+  const previewAspectRatio = fixedAspectRatio ?? (effectiveAspectRatio === 'adaptive' ? '16:9' : effectiveAspectRatio ?? '16:9')
   const previewSize = imageSizeForAspectRatio(previewAspectRatio)
   const shootNodeWidth = productionPreviewWidth(previewSize)
 
@@ -813,13 +812,13 @@ export function ShootFlowNode({ selected }: { selected?: boolean | undefined }) 
         collisionBoundary={flow.canvasElement === null ? undefined : flow.canvasElement}
         onChange={patchRoll}
       />
-      <ShootAspectRatioControl
+      {fixedAspectRatio === undefined && <ShootAspectRatioControl
         rollId={roll.id}
         settings={shootSettings}
         provider={provider}
         collisionBoundary={flow.canvasElement === null ? undefined : flow.canvasElement}
         onChange={patchRoll}
-      />
+      />}
       <ShootResolutionControl
         rollId={roll.id}
         settings={shootSettings}

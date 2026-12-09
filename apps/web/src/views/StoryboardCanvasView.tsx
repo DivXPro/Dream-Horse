@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { CaretLeft as ChevronLeft, CaretRight as ChevronRight, GridNine, Plus, TextAa } from '@phosphor-icons/react'
-import { createId } from '@dreamloom/script-core'
+import { createId, DEFAULT_INTERACTIVE_ASPECT_RATIO, interactiveFrameSize } from '@dreamloom/script-core'
 import type { EpisodeId, SceneId, Shot, ShotId } from '@dreamloom/script-core'
 import { useScriptProjection, useScriptLanguage } from '@dreamloom/script-react'
 import { Button } from '@/components/ui/button'
@@ -79,6 +79,7 @@ export function StoryboardCanvasView({
   useScriptLanguage()
   const projection = useScriptProjection(session, entityStore, episodeId)
   const imageJobs = useImageGenJobs(imageGen ?? null)
+  const aspectRatio = session.getInteractiveAspectRatio()
 
   const [version, setVersion] = useState(0)
   // 角色/布景改名时刷新画布上从实体目录派生的内容。
@@ -374,7 +375,7 @@ export function StoryboardCanvasView({
       prompt,
       contentLanguage,
       ...(ids.length > 0 ? { mode: 'image_to_image' as const, referenceAssetIds: ids } : {}),
-      size: { width: 1920, height: 1080 },
+      size: interactiveFrameSize(aspectRatio ?? DEFAULT_INTERACTIVE_ASPECT_RATIO),
       targetAssetType: 'storyboard_shot',
       refId: shot.id,
       brief: {
@@ -568,6 +569,7 @@ export function StoryboardCanvasView({
                     shot={shot}
                     number={canvasNumber(index)}
                     imageUrl={shot.assetId ? assetStore.url(shot.assetId) : null}
+                    aspectRatio={aspectRatio}
                     highlighted={shot.id === focusShotId}
                     showText={showShotText}
                     onUpdate={(next) => session.upsertShot(next)}

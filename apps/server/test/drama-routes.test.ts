@@ -35,11 +35,14 @@ test('GET /snapshot returns 404 when missing', async () => {
   expect(res.json()).toEqual({ error: { code: 'NOT_FOUND', message: 'snapshot not found' } })
 })
 
-test.each([undefined, 'noir'])('creates an interactive project with one empty flow (style %s)', async (artStyle) => {
+test.each([
+  { artStyle: undefined, aspectRatio: undefined, expectedRatio: '16:9' },
+  { artStyle: 'noir', aspectRatio: '9:16', expectedRatio: '9:16' },
+])('creates an interactive project with $expectedRatio framing (style $artStyle)', async ({ artStyle, aspectRatio, expectedRatio }) => {
   const response = await app.inject({
     method: 'POST',
     url: '/api/dramas',
-    payload: { name: '末班渡轮', medium: 'interactive', primaryLanguage: 'zh-CN', artStyle, initialEpisodeTitle: '第 1 集' },
+    payload: { name: '末班渡轮', medium: 'interactive', primaryLanguage: 'zh-CN', artStyle, initialEpisodeTitle: '第 1 集', aspectRatio },
   })
   expect(response.statusCode).toBe(201)
   const { id, medium } = response.json()
@@ -51,11 +54,19 @@ test.each([undefined, 'noir'])('creates an interactive project with one empty fl
   expect(session.getEpisodeIds()).toEqual(['script'])
   expect(session.getEpisodeTitle('script')).toBe('末班渡轮')
   expect(session.getInteractiveProject()).toEqual({
+    aspectRatio: expectedRatio,
     variables: [],
     flows: [{ id: expect.any(String), name: '末班渡轮', nodes: [], edges: [], variables: [] }],
   })
   expect(session.getEpisodeBlocks('script')).toEqual([])
   expect(session.getProductionSettings().artStyle).toBe(artStyle)
+})
+
+test('rejects an unsupported interactive film aspect ratio', async () => {
+  const response = await app.inject({
+    method: 'POST', url: '/api/dramas', payload: { name: 'Invalid ratio', medium: 'interactive', aspectRatio: '1:1' },
+  })
+  expect(response.statusCode).toBe(400)
 })
 
 test('setting a style on a snapshotless legacy interactive draft preserves the text entry point', async () => {

@@ -3,10 +3,10 @@ import { randomUUID } from 'node:crypto'
 import { and, asc, desc, eq, max, notExists, sql } from 'drizzle-orm'
 import { z } from 'zod'
 import {
-  BUILT_IN_ART_STYLES, bytesToBase64, createInitialDramaSession, DramaMediumSchema,
-  DramaSnapshotInvalidError, findArtStyle, isDramaPrimaryLanguage, snapshotRowFromSession,
+  BUILT_IN_ART_STYLES, bytesToBase64, createInitialDramaSession, DEFAULT_INTERACTIVE_ASPECT_RATIO, DramaMediumSchema,
+  DramaSnapshotInvalidError, findArtStyle, InteractiveAspectRatioSchema, isDramaPrimaryLanguage, snapshotRowFromSession,
 } from '@dreamloom/script-core'
-import type { DramaMedium } from '@dreamloom/script-core'
+import type { DramaMedium, InteractiveAspectRatio } from '@dreamloom/script-core'
 import { listDramaArtStyles } from '../art-styles.js'
 import { writeDbBatch } from '../db/index.js'
 import {
@@ -112,13 +112,16 @@ const dramaSummary = {
 
 function initialSnapshotFor(
   drama: { id: string; medium: DramaMedium; name: string },
-  artStyle: string | undefined,
-  initialEpisodeTitle: string | undefined,
-  interactiveMode: 'graph' | 'legacy' = 'graph',
+  { artStyle, initialEpisodeTitle, aspectRatio, interactiveMode = 'graph' }: {
+    artStyle: string | undefined
+    initialEpisodeTitle: string | undefined
+    aspectRatio?: InteractiveAspectRatio | undefined
+    interactiveMode?: 'graph' | 'legacy'
+  },
 ) {
   const { id: dramaId, medium, name } = drama
   const title = medium === 'interactive' ? name : initialEpisodeTitle ?? 'Episode 1'
-  const snapshot = snapshotRowFromSession(createInitialDramaSession({ dramaId, medium, title, artStyle, interactiveMode }))
+  const snapshot = snapshotRowFromSession(createInitialDramaSession({ dramaId, medium, title, artStyle, aspectRatio, interactiveMode }))
   return {
     snapshotBytes: bytesToBase64(snapshot.snapshotBytes),
     frontier: snapshot.frontier,
@@ -196,10 +199,17 @@ export function dramaRoutes(app: FastifyInstance) {
     const style = createDramaStyle.safeParse(body)
     if (!style.success) return badRequest(reply, 'invalid default art style or initial episode title')
     const { artStyle, initialEpisodeTitle } = style.data
+    const aspectRatio = InteractiveAspectRatioSchema.optional().safeParse((body as { aspectRatio?: unknown }).aspectRatio)
+    if (!aspectRatio.success || (aspectRatio.data !== undefined && medium !== 'interactive')) {
+      return badRequest(reply, 'aspectRatio must be 16:9 or 9:16 and applies to interactive films')
+    }
     const primaryLanguage = rawLanguage ?? null
     const drama = { id: randomUUID(), name: name.trim(), medium, primaryLanguage, createdAt: Date.now() }
     const initialSnapshot = artStyle || medium === 'interactive'
-      ? initialSnapshotFor(drama, artStyle, initialEpisodeTitle)
+      ? initialSnapshotFor(drama, {
+        artStyle, initialEpisodeTitle,
+        aspectRatio: medium === 'interactive' ? aspectRatio.data ?? DEFAULT_INTERACTIVE_ASPECT_RATIO : undefined,
+      })
       : undefined
     await registerDrama(
       db, drama.id, drama.name, requirePrincipal(request).userId, medium, primaryLanguage, drama.createdAt, initialSnapshot,
@@ -247,7 +257,7 @@ export function dramaRoutes(app: FastifyInstance) {
               !await readDramaSnapshot(db, dramaId) && (await readDramaUpdates(db, dramaId)).length === 0) {
             writes.push(db.insert(dramaSnapshot).values({
               dramaId,
-              ...initialSnapshotFor(drama, artStyle, initialEpisodeTitle, 'legacy'),
+              ...initialSnapshotFor(drama, { artStyle, initialEpisodeTitle, interactiveMode: 'legacy' }),
             }))
           } else {
             const version = session.getVersionBytes()

@@ -5,6 +5,7 @@ import {
   ArrowSquareUp, ArrowSquareUpLeft, ArrowSquareUpRight, CrosshairSimple, FrameCorners,
 } from '@phosphor-icons/react'
 import { getInteractionPlacementRect, type FilmInteractionPlacement } from '@dreamloom/wrangler'
+import type { InteractiveAspectRatio } from '@dreamloom/script-core'
 import { useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -59,7 +60,7 @@ function PlacementNumber({ label, prefix, value, min, max, onChange }: {
 
 export function InteractionPlacementEditor({ value, aspectRatio, onChange }: {
   value: FilmInteractionPlacement | undefined
-  aspectRatio: '16:9' | '9:16' | undefined
+  aspectRatio: InteractiveAspectRatio | undefined
   onChange: (value: FilmInteractionPlacement | undefined) => void
 }) {
   const labels = useInteractiveLabels()
@@ -77,9 +78,6 @@ export function InteractionPlacementEditor({ value, aspectRatio, onChange }: {
           <span className="flex items-center gap-2 text-xs font-medium">
             <FrameCorners aria-hidden="true" className="size-4 text-zinc-400" />
             {labels.placementCanvas}
-          </span>
-          <span className="rounded-sm bg-white/10 px-1.5 py-0.5 font-mono text-[11px] tabular-nums">
-            {aspectRatio ?? '16:9'}
           </span>
         </div>
         <div className="grid min-h-52 flex-1 place-items-center bg-[radial-gradient(circle,#ffffff20_1px,transparent_1px)] bg-size-[16px_16px] p-5 sm:min-h-76">

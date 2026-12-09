@@ -14,7 +14,7 @@ import {
   findArtStyle,
   ROLL_MAX_SEC,
 } from '@dreamloom/script-core'
-import type { ArtStyle, ProductionSettings } from '@dreamloom/script-core'
+import type { ArtStyle, InteractiveAspectRatio, ProductionSettings } from '@dreamloom/script-core'
 import { cn } from '@/lib/utils'
 import { useTranslation } from '@/i18n'
 import { Button } from '@/components/ui/button'
@@ -123,6 +123,7 @@ export function aspectRatioSupported(
 export function resolveShootProviderSettings(
   settings: ProductionSettings,
   provider: VideoGenProviderDto | undefined,
+  fixedAspectRatio?: InteractiveAspectRatio,
 ): {
   selectedMode: ShootModelMode | undefined
   capabilities: VideoGenCapabilitiesDto | undefined
@@ -149,7 +150,10 @@ export function resolveShootProviderSettings(
     : modes.find((mode) => mode.available && mode.model === model) ??
       (settings.provider === undefined ? standardMode : undefined)
   const capabilities = selectedMode?.capabilities ?? (modes.length === 0 ? provider?.capabilities : undefined)
-  const aspectRatio = settings.aspectRatio ?? '16:9'
+  const aspectRatio = fixedAspectRatio ?? settings.aspectRatio ?? '16:9'
+  const aspectRatioFallback = fixedAspectRatio === undefined
+    ? ASPECT_RATIOS.find(({ value }) => aspectRatioSupported(capabilities, value))?.value
+    : undefined
   const resolution = settings.resolution ?? '720p'
   const preferredResolution = resolution === '720p' && capabilities?.resolutions.includes('768p')
     ? '768p'
@@ -163,7 +167,7 @@ export function resolveShootProviderSettings(
     effectiveAspectRatio:
       capabilities === undefined || aspectRatioSupported(capabilities, aspectRatio)
         ? aspectRatio
-        : ASPECT_RATIOS.find(({ value }) => aspectRatioSupported(capabilities, value))?.value,
+        : aspectRatioFallback,
     effectiveResolution:
       capabilities === undefined || capabilities.resolutions.includes(preferredResolution)
         ? preferredResolution
@@ -618,15 +622,20 @@ export function ShootGenerationSettings({
   settings,
   provider,
   providers,
+  fixedAspectRatio,
   onChange,
-}: ShootSettingsControlProps & { provider: VideoGenProviderDto | undefined; providers: readonly VideoGenProviderDto[] }) {
+}: ShootSettingsControlProps & {
+  provider: VideoGenProviderDto | undefined
+  providers: readonly VideoGenProviderDto[]
+  fixedAspectRatio?: InteractiveAspectRatio | undefined
+}) {
   const { t } = useTranslation()
   const { selectedMode, capabilities, effectiveAspectRatio, effectiveResolution, resolutionOptions } =
-    resolveShootProviderSettings(settings, provider)
+    resolveShootProviderSettings(settings, provider, fixedAspectRatio)
 
   return (
     <div className="flex flex-col gap-3">
-      <section>
+      {fixedAspectRatio === undefined && <section>
         <h4 className="mb-1.5 text-[11px] text-muted-foreground">{t('production.shootSettings.aspectRatioHeading')}</h4>
         <div className="grid grid-cols-3 gap-1.5">
           {ASPECT_RATIOS.map(({ value, direction, Icon }) => {
@@ -654,7 +663,7 @@ export function ShootGenerationSettings({
             )
           })}
         </div>
-      </section>
+      </section>}
       <section>
         <h4 className="mb-1.5 text-[11px] text-muted-foreground">{t('production.shootSettings.resolutionHeading')}</h4>
         <div className="grid grid-cols-3 gap-1.5">

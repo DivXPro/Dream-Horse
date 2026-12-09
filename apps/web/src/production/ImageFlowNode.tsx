@@ -121,6 +121,7 @@ export function ImageFlowNode({
     entityStore,
     assetStore,
     settings,
+    fixedAspectRatio,
     currentRoll,
     imageGen,
     scene,
@@ -285,7 +286,7 @@ export function ImageFlowNode({
     rollAspectRatio !== undefined && rollAspectRatio !== 'adaptive'
       ? rollAspectRatio
       : '1:1'
-  const aspectRatio = node.aspectRatio ?? fallbackAspectRatio
+  const aspectRatio = fixedAspectRatio ?? node.aspectRatio ?? fallbackAspectRatio
   const currentVersionIndex = Math.max(
     0,
     node.imageAssetId ? versions.indexOf(node.imageAssetId) : 0,
@@ -614,7 +615,7 @@ export function ImageFlowNode({
             className="min-w-0"
           />
         )}
-        {isGenerationNode && renderAspectRatioPicker()}
+        {isGenerationNode && fixedAspectRatio === undefined && renderAspectRatioPicker()}
         {node.imageAssetId !== undefined && (
           <>
             {isGenerationNode && (

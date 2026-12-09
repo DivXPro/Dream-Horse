@@ -371,6 +371,22 @@ describe('video-gen routes', () => {
     }
   })
 
+  test('uses the interactive project frame for scene video jobs and rejects models without that frame', async () => {
+    const created = await app.inject({
+      method: 'POST', url: '/api/dramas', payload: { name: 'Portrait scenes', medium: 'interactive', aspectRatio: '9:16' },
+    })
+    expect(created.statusCode).toBe(201)
+    const url = `/api/dramas/${created.json().id}/video-gen/jobs`
+    const payload = { ...jobBody, sceneId: 'scene_portrait' }
+    const response = await app.inject({ method: 'POST', url, payload })
+    expect(response.statusCode).toBe(200)
+    expect(response.json().job.request.aspectRatio).toBe('9:16')
+
+    const unavailable = await app.inject({ method: 'POST', url, payload: { ...payload, provider: 'fake-vid-fail' } })
+    expect(unavailable.statusCode).toBe(400)
+    expect(unavailable.json().error.message).toContain('Unsupported video aspect ratio: 9:16')
+  })
+
   test('provider throw lands as job failed with PROVIDER_ERROR', async () => {
     const res = await app.inject({
       method: 'POST',

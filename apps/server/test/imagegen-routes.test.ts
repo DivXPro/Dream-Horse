@@ -491,6 +491,19 @@ describe('image-gen routes', () => {
     expect(existsSync(join(dir, finished.assetIds[0]))).toBe(true)
   })
 
+  test('storyboard jobs use the interactive project frame size', async () => {
+    const created = await app.inject({
+      method: 'POST', url: '/api/dramas', payload: { name: 'Portrait shots', medium: 'interactive', aspectRatio: '9:16' },
+    })
+    expect(created.statusCode).toBe(201)
+    const response = await app.inject({
+      method: 'POST', url: `/api/dramas/${created.json().id}/image-gen/jobs`,
+      payload: { ...jobBody, targetAssetType: 'storyboard_shot', size: { width: 1920, height: 1080 } },
+    })
+    expect(response.statusCode).toBe(200)
+    expect(response.json().job.request.size).toEqual({ width: 1080, height: 1920 })
+  })
+
   test('async provider: POST → running, first GET pending, second GET finalized', async () => {
     const res = await app.inject({
       method: 'POST',
