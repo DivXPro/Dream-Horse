@@ -18,9 +18,20 @@ test('macOS helper waits for exit, swaps with rollback, and relaunches', () => {
   expect(script).toContain('/usr/bin/open "$target"')
 })
 
-test('Windows helper waits for exit, installs silently, and relaunches', () => {
+test('Windows helper waits for exit, runs NSIS in update mode, and verifies the installed version before relaunching', () => {
   const script = windowsInstallScript()
   expect(script).toContain('Wait-Process -Id $WaitForPid')
-  expect(script).toContain("-ArgumentList '/S' -Wait")
+  expect(script).toContain("-ArgumentList '--updated', '/S' -Wait")
+  expect(script).toContain('GetVersionInfo($ExecutablePath)')
+  expect(script).toContain('$installedVersion -ne $ExpectedVersion')
+  expect(script.indexOf('$installedVersion -ne $ExpectedVersion'))
+    .toBeLessThan(script.indexOf('Start-Process -FilePath $ExecutablePath'))
   expect(script).toContain('Start-Process -FilePath $ExecutablePath')
+})
+
+test('Windows helper reports installation failures and retains the installer for manual retry', () => {
+  const script = windowsInstallScript()
+  expect(script).toContain('[System.Windows.Forms.MessageBox]::Show')
+  expect(script).toContain('$InstallerPath')
+  expect(script).toContain('exit 1')
 })

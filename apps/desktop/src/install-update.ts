@@ -61,19 +61,32 @@ export function windowsInstallScript(): string {
   return `param(
   [Parameter(Mandatory = $true)][int]$WaitForPid,
   [Parameter(Mandatory = $true)][string]$InstallerPath,
-  [Parameter(Mandatory = $true)][string]$ExecutablePath
+  [Parameter(Mandatory = $true)][string]$ExecutablePath,
+  [Parameter(Mandatory = $true)][string]$ExpectedVersion
 )
 $ErrorActionPreference = 'Stop'
 try {
   Wait-Process -Id $WaitForPid -ErrorAction SilentlyContinue
-  $installer = Start-Process -FilePath $InstallerPath -ArgumentList '/S' -Wait -PassThru
+  $installer = Start-Process -FilePath $InstallerPath -ArgumentList '--updated', '/S' -Wait -PassThru
   if ($installer.ExitCode -ne 0) {
-    throw "Installer exited with code $($installer.ExitCode)"
+    throw "安装程序退出码为 $($installer.ExitCode)。"
   }
-  Start-Sleep -Milliseconds 500
+  $info = [System.Diagnostics.FileVersionInfo]::GetVersionInfo($ExecutablePath)
+  $installedVersion = '{0}.{1}.{2}' -f $info.ProductMajorPart, $info.ProductMinorPart, $info.ProductBuildPart
+  if ($installedVersion -ne $ExpectedVersion) {
+    throw "安装后的版本为 $installedVersion，预期为 $ExpectedVersion。"
+  }
   Start-Process -FilePath $ExecutablePath
 } catch {
+  $message = $_.Exception.Message
+  try {
+    $message | Set-Content -LiteralPath (Join-Path $PSScriptRoot 'install-error.log') -Encoding UTF8
+  } catch {}
   try { Start-Process -FilePath $ExecutablePath } catch {}
+  Add-Type -AssemblyName System.Windows.Forms
+  [void][System.Windows.Forms.MessageBox]::Show(
+    "$message\`r\`n\`r\`n请退出梦马后运行安装包：\`r\`n$InstallerPath",
+    '梦马更新失败', 'OK', 'Error')
   exit 1
 }
 `
@@ -117,9 +130,10 @@ async function validateMacBundle(bundle: string, expectedVersion: string): Promi
   if (!executableFile?.isFile()) throw new Error('Update archive does not contain a valid application executable')
 }
 
-async function spawnHelper(command: string, args: string[]): Promise<void> {
+async function spawnHelper(command: string, args: string[], cwd?: string): Promise<void> {
   await new Promise<void>((resolve, reject) => {
     const child = spawn(command, args, {
+      cwd,
       detached: true,
       stdio: 'ignore',
       windowsHide: true,
@@ -162,10 +176,11 @@ async function prepareMacInstallation(
 
 async function prepareWindowsInstallation(
   archive: string,
+  candidate: ReleaseInstaller,
   stage: string,
 ): Promise<UpdateInstallation> {
   const script = join(stage, 'install.ps1')
-  await writeFile(script, windowsInstallScript(), { encoding: 'utf8' })
+  await writeFile(script, `\uFEFF${windowsInstallScript()}`, { encoding: 'utf8' })
   const powershell = join(
     process.env.SystemRoot ?? 'C:\\Windows',
     'System32',
@@ -194,7 +209,9 @@ async function prepareWindowsInstallation(
         archive,
         '-ExecutablePath',
         process.execPath,
-      ])
+        '-ExpectedVersion',
+        candidate.version,
+      ], stage)
     },
     async discard() {
       if (!started) await rm(stage, { recursive: true, force: true })
@@ -210,7 +227,7 @@ export async function prepareUpdateInstallation(
   const stage = await mkdtemp(join(tmpdir(), 'dreamhorse-update-install-'))
   try {
     if (platform === 'darwin') return await prepareMacInstallation(archive, candidate, stage)
-    if (platform === 'win32') return await prepareWindowsInstallation(archive, stage)
+    if (platform === 'win32') return await prepareWindowsInstallation(archive, candidate, stage)
     throw new Error(`Automatic updates are not supported on ${platform}`)
   } catch (error) {
     await rm(stage, { recursive: true, force: true })

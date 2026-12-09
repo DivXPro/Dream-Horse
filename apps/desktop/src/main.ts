@@ -133,13 +133,21 @@ export async function bootstrap(): Promise<void> {
       try {
         tray?.destroy()
         await runtime?.close()
-        await installPendingUpdate()
-        app.exit(0)
       } catch (err) {
         // runtime.close() 失败也不能挂起退出路径:带非零码硬退。
         console.error('[main] runtime close failed during quit:', err)
         app.exit(1)
+        return
       }
+      try {
+        await installPendingUpdate()
+      } catch (err) {
+        console.error('[main] Could not start the update installer:', err)
+        dialog.showErrorBox('梦马更新失败', err instanceof Error ? err.message : String(err))
+        app.exit(1)
+        return
+      }
+      app.exit(0)
     })()
   })
 

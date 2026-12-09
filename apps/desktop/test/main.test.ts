@@ -276,6 +276,16 @@ describe('bootstrap shutdown semantics', () => {
     expect(mocks.app.exit).toHaveBeenCalledWith(0)
   })
 
+  it('shows the updater error if the installer helper could not start', async () => {
+    mocks.installPendingUpdate.mockRejectedValueOnce(new Error('PowerShell could not start'))
+    const { bootstrap } = await importMain()
+    await bootstrap()
+    mocks.handlers['will-quit']![0]!({ preventDefault: vi.fn() })
+    await new Promise((resolve) => setImmediate(resolve))
+    expect(mocks.dialog.showErrorBox).toHaveBeenCalledWith('梦马更新失败', 'PowerShell could not start')
+    expect(mocks.app.exit).toHaveBeenCalledWith(1)
+  })
+
   it('keeps the window open after a failed scene save and resumes quit on a successful retry', async () => {
     const { bootstrap } = await importMain()
     await bootstrap()
