@@ -132,10 +132,11 @@ export function ExtensionsView({ route, navigate }: {
   const language = i18n.resolvedLanguage ?? i18n.language
   const bridge = window.dreamloomPlugins
   const [catalog, setCatalog] = useState<AgentPluginCatalogView | null>(null)
-  const [loading, setLoading] = useState(Boolean(bridge))
+  const [loadPhase, setLoadPhase] = useState<'checking-cache' | 'syncing' | 'refreshing' | 'idle'>(bridge ? 'checking-cache' : 'idle')
   const [pending, setPending] = useState<{ id: string; action: ExtensionAction } | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [searches, setSearches] = useState({ plugins: '', skills: '' })
+  const loadId = useRef(0)
   const scrollArea = useRef<HTMLDivElement>(null)
   const mainArea = useRef<HTMLElement>(null)
   const allEntries = catalog?.plugins ?? []
@@ -154,23 +155,35 @@ export function ExtensionsView({ route, navigate }: {
     { id: 'availableTitle', entries: visible.filter((entry) => entry.installedVersion === undefined) },
     { id: 'installedTitle', entries: visible.filter((entry) => entry.installedVersion !== undefined) },
   ] as const
-  const blocked = loading || pending !== null
+  const refreshing = loadPhase !== 'idle'
+  const loading = refreshing && loadPhase !== 'checking-cache' && catalog === null
+  const blocked = loading || loadPhase === 'refreshing' || pending !== null
+  const refreshDisabled = refreshing || pending !== null
 
-  const load = useCallback(async () => {
+  const load = useCallback(async (preferCache = false) => {
     if (!bridge) return
-    setLoading(true)
+    const id = ++loadId.current
     setError(null)
+    if (preferCache) {
+      setLoadPhase('checking-cache')
+      const cached = await bridge.list({ cacheOnly: true }).catch(() => null)
+      if (id !== loadId.current) return
+      if (cached && (cached.releaseTag || cached.plugins.length > 0)) setCatalog(cached)
+    }
+    setLoadPhase(preferCache ? 'syncing' : 'refreshing')
     try {
-      setCatalog(await bridge.list())
+      const latest = await bridge.list()
+      if (id === loadId.current) setCatalog(latest)
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : t('extensions.loadFailed'))
+      if (id === loadId.current) setError(cause instanceof Error ? cause.message : t('extensions.loadFailed'))
     } finally {
-      setLoading(false)
+      if (id === loadId.current) setLoadPhase('idle')
     }
   }, [bridge, t])
 
   useEffect(() => {
-    void load()
+    void load(true)
+    return () => { loadId.current += 1 }
   }, [load])
 
   useEffect(() => {
@@ -285,13 +298,13 @@ export function ExtensionsView({ route, navigate }: {
               <h1 id="extensions-title" className="text-2xl font-semibold tracking-tight">{t(`extensions.title.${section}`)}</h1>
             )}
             {status}
-            {!selected && !loading && !error && (
+            {!selected && !refreshing && !error && (
               <p role="status" className="rounded-xl border border-dashed bg-card p-5 text-sm text-muted-foreground">
                 {t('extensions.detailUnavailable')}
               </p>
             )}
             {!selected && (error || catalog?.catalogUnavailable) && (
-              <Button variant="outline" onClick={() => void load()} disabled={blocked}>{t('extensions.refresh')}</Button>
+              <Button variant="outline" onClick={() => void load()} disabled={refreshDisabled}>{t('extensions.refresh')}</Button>
             )}
           </div>
         ) : (
@@ -322,9 +335,9 @@ export function ExtensionsView({ route, navigate }: {
                     </div>
                     <Button variant="outline" size="icon-lg" className="rounded-full ring-1 ring-inset ring-border"
                       aria-label={t('extensions.refresh')} title={t('extensions.refresh')}
-                      onClick={() => void load()} disabled={blocked}
+                      onClick={() => void load()} disabled={refreshDisabled}
                     >
-                      <ArrowClockwise aria-hidden="true" className={cn(loading && 'animate-spin motion-reduce:animate-none')} />
+                      <ArrowClockwise aria-hidden="true" className={cn((loading || loadPhase === 'refreshing') && 'animate-spin motion-reduce:animate-none')} />
                     </Button>
                   </div>
                 )}
@@ -333,7 +346,7 @@ export function ExtensionsView({ route, navigate }: {
 
             <div className="mx-auto w-full max-w-6xl space-y-6 px-4 py-5 sm:px-6 lg:px-10 lg:py-7">
               {status}
-              {!loading && catalog && visible.length === 0 && (query || !catalog.catalogUnavailable) && (
+              {catalog && visible.length === 0 && (query || ((!refreshing || catalog.releaseTag) && !catalog.catalogUnavailable)) && (
                 <p role="status" className="rounded-xl border border-dashed bg-card p-5 text-sm text-muted-foreground">
                   {query ? t('extensions.noMatches') : t(`extensions.empty.${section}`)}
                 </p>
@@ -341,7 +354,7 @@ export function ExtensionsView({ route, navigate }: {
               {groups.map(({ id, entries }) => entries.length > 0 && (
                 <section key={id} aria-labelledby={`extensions-${id}`} className="space-y-3">
                   <h2 id={`extensions-${id}`} className="text-sm font-semibold">{t(`extensions.${id}`)}</h2>
-                  <ul role="list" aria-busy={loading} className="grid grid-cols-1 gap-2.5 @2xl:grid-cols-2">
+                  <ul role="list" className="grid grid-cols-1 gap-2.5 @2xl:grid-cols-2">
                     {entries.map((plugin) => {
                       const { name, description } = extensionText(plugin, language)
                       const installLabel = `${t('extensions.install')} ${name}`

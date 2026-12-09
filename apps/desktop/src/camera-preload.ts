@@ -92,7 +92,7 @@ if (process.isMainFrame) {
   }
   contextBridge.exposeInMainWorld('dreamloomUpdate', updates)
   const agentPlugins: AgentPlugins = {
-    list: () => ipcRenderer.invoke(agentPluginChannels.list),
+    list: (options) => ipcRenderer.invoke(agentPluginChannels.list, options?.cacheOnly),
     install: (id, version) => ipcRenderer.invoke(agentPluginChannels.install, id, version),
     remove: (id) => ipcRenderer.invoke(agentPluginChannels.remove, id),
   }

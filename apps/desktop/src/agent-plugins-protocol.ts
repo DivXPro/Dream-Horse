@@ -39,7 +39,7 @@ export type AgentPluginCatalogView = {
 }
 
 export type AgentPlugins = {
-  list(): Promise<AgentPluginCatalogView>
+  list(options?: { cacheOnly: boolean }): Promise<AgentPluginCatalogView>
   install(id: string, version?: string): Promise<void>
   remove(id: string): Promise<boolean>
 }

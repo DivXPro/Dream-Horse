@@ -147,7 +147,7 @@ describe('agent plugin installer', () => {
       })
   })
 
-  test('shows new translations from the catalog for an already installed version', async () => {
+  test('lists installed plugins locally and caches catalog translations for offline use', async () => {
     const archive = skillPackage('screenwriting')
     const entry = catalog({
       sha256: createHash('sha256').update(archive).digest('hex'),
@@ -159,18 +159,34 @@ describe('agent plugin installer', () => {
       'zh-CN': { name: '剧本创作', description: '撰写剧本场次。' },
     }
 
-    const handlers = new Map<string, (event: IpcMainInvokeEvent) => Promise<unknown>>()
+    type ListHandler = (event: IpcMainInvokeEvent, cacheOnly?: boolean) => Promise<unknown>
+    const handlers = new Map<string, ListHandler>()
     const webContents = {
-      ipc: { handle: (channel: string, handler: (event: IpcMainInvokeEvent) => Promise<unknown>) => handlers.set(channel, handler) },
+      ipc: { handle: (channel: string, handler: ListHandler) => handlers.set(channel, handler) },
     }
     const origin = 'http://127.0.0.1:3000'
+    const fetcher = vi.fn(async () => Response.json(catalog({ ...entry, localizations })))
     attachAgentPluginIpc({ webContents } as unknown as BrowserWindow, {
-      origin, rootDir: root, fetcher: async () => Response.json(catalog({ ...entry, localizations })),
+      origin, rootDir: root, fetcher,
     })
     const event = { sender: webContents, senderFrame: { parent: null, url: origin } } as unknown as IpcMainInvokeEvent
-    await expect(handlers.get(agentPluginChannels.list)!(event)).resolves.toMatchObject({
-      plugins: [{ id: entry.id, installedVersion: entry.version, localizations }],
-    })
+    const list = handlers.get(agentPluginChannels.list)!
+    const installed = { plugins: [{ id: entry.id, installedVersion: entry.version }] }
+    await expect(list(event, true)).resolves.toMatchObject(installed)
+    expect(fetcher).not.toHaveBeenCalled()
+
+    const refreshed = { releaseTag: 'skills-v0.1.0', plugins: [{ ...installed.plugins[0], localizations }] }
+    await expect(list(event)).resolves.toMatchObject(refreshed)
+    await expect(list(event, true)).resolves.toMatchObject(refreshed)
+    expect(fetcher).toHaveBeenCalledTimes(1)
+
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    try {
+      fetcher.mockResolvedValueOnce(new Response(null, { status: 503 }))
+      await expect(list(event)).resolves.toMatchObject({ ...refreshed, catalogUnavailable: true })
+    } finally {
+      warn.mockRestore()
+    }
   })
 
   test('downloads and verifies the Forma runtime during installation', async () => {
