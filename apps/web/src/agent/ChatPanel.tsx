@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
-import type { ClipboardEvent, DragEvent } from 'react'
+import { Activity, memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
+import type { ClipboardEvent, DragEvent, ReactNode } from 'react'
 import { useChat } from '@ai-sdk/react'
 import { DefaultChatTransport } from 'ai'
 import type { UIMessage } from 'ai'
@@ -45,6 +45,12 @@ import { clearAgentTurnInterruption, getAgentTurnStatus, getRecoverableModelInte
 
 /** Stable empty snapshot: the strip renders nothing while no batch exists. */
 const NO_RECENT_BATCHES: readonly HistoryBatchSummary[] = []
+const NO_VISIBLE_MESSAGES: UIMessage[] = []
+// Keep scroll position and expanded cards while the transport continues in the background.
+const TranscriptContent = memo(function TranscriptContent({ children }: { open: boolean; children: ReactNode }) {
+  return children
+}, (_previous, next) => !next.open)
+
 const STREAM_UI_UPDATE_INTERVAL_MS = 50
 const SESSION_REFRESH_INTERVAL_MS = 1000
 const SESSION_READ_TIMEOUT_MS = 10_000
@@ -629,10 +635,11 @@ function ChatSurface({
     : t(modelSelection ? 'agent.chat.modelUnavailable' : 'agent.chat.chooseModel')
   // 成功工具调用后派生结果 ref(幂等),
   // 不在渲染期 setMessages、也不会随每个 delta 递归追加。
+  const visibleMessages = open ? chat.messages : NO_VISIBLE_MESSAGES
   const displayedMessages = useMemo(
-    () => chat.messages.map((message) =>
+    () => visibleMessages.map((message) =>
       withToolResourceRefParts(withoutDiscardedModelAttempts(message), runtime, t, scriptRevision)),
-    [chat.messages, runtime, t, scriptRevision],
+    [visibleMessages, runtime, t, scriptRevision],
   )
   const todoList = useMemo(() => latestTodoListSnapshot(displayedMessages), [displayedMessages])
 
@@ -1187,27 +1194,31 @@ function ChatSurface({
 
   return (
     <>
-      <MessageList
-        messages={displayedMessages}
-        attachments={knownAttachments}
-        status={loadingContinuation ? 'submitted' : backgroundRunning ? 'streaming'
-          : canContinue ? stopped ? 'stopped' : 'error' : chat.status}
-        errorMessage={chat.error
-          ? t(chatErrorKey(chat.error.message))
-          : modelInterruption ? t(chatErrorKey(modelInterruption)) : turnStatus ? t('agent.chat.turnInterrupted') : undefined}
-        taskInterruptions={taskInterruptions}
-        {...(!busy && !modelBlocked && { onEditMessage: editMessage })}
-        {...(canContinue && !modelBlocked && { onContinueTurn: () => void continueTurn() })}
-        onResourceNavigate={onResourceNavigate}
-        onContinueBudget={continueAfterBudget}
-        renderAfterMessage={(message) => {
-          const batches = changeFeeds.byMessageId.get(message.id)
-          return batches ? renderChangeFeed(batches, message.id) : null
-        }}
-        afterMessages={
-          changeFeeds.tail.length > 0 ? renderChangeFeed(changeFeeds.tail) : undefined
-        }
-      />
+      <Activity mode={open ? 'visible' : 'hidden'}>
+        <TranscriptContent open={open}>
+          <MessageList
+            messages={displayedMessages}
+            attachments={knownAttachments}
+            status={loadingContinuation ? 'submitted' : backgroundRunning ? 'streaming'
+              : canContinue ? stopped ? 'stopped' : 'error' : chat.status}
+            errorMessage={chat.error
+              ? t(chatErrorKey(chat.error.message))
+              : modelInterruption ? t(chatErrorKey(modelInterruption)) : turnStatus ? t('agent.chat.turnInterrupted') : undefined}
+            taskInterruptions={taskInterruptions}
+            {...(!busy && !modelBlocked && { onEditMessage: editMessage })}
+            {...(canContinue && !modelBlocked && { onContinueTurn: () => void continueTurn() })}
+            onResourceNavigate={onResourceNavigate}
+            onContinueBudget={continueAfterBudget}
+            renderAfterMessage={(message) => {
+              const batches = changeFeeds.byMessageId.get(message.id)
+              return batches ? renderChangeFeed(batches, message.id) : null
+            }}
+            afterMessages={
+              changeFeeds.tail.length > 0 ? renderChangeFeed(changeFeeds.tail) : undefined
+            }
+          />
+        </TranscriptContent>
+      </Activity>
       {/* Beautiful UI Prompt Bar:输入区在上,附件/发送控制行在下。 */}
       <div className="p-2">
         {todoList?.some(({ status }) => status !== 'completed') && (

@@ -2,7 +2,6 @@ import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, 
 import { ArrowClockwise, ArrowCounterClockwise, ArrowUpRight, BezierCurve, BracketsCurly, FilmSlate, Flag, LineSegments, Play, Plus, Stop, Swatches, Trash } from '@phosphor-icons/react'
 import { createId, INTERACTIVE_SCRIPT_ID, isInteractiveFallback, isInteractiveSceneNode, matchesNodeRef, nextInteractiveNodePosition, resolveInteractiveSceneRef } from '@dreamloom/script-core'
 import type { InteractiveEdge, InteractiveNodePatch, InteractiveProject, InteractiveResultRef, NodeRef } from '@dreamloom/script-core'
-import { useScriptProjection } from '@dreamloom/script-react'
 import type { FilmPlayerView, FilmPlayerViewState } from '@dreamloom/wrangler-player'
 import type { NodeSelectionChange } from '@xyflow/react'
 import { toast } from 'sonner'
@@ -206,7 +205,6 @@ export function InteractiveProjectView() {
   })
   const project = useMemo(() => session.getInteractiveProject(), [session, version])
   const blocks = useMemo(() => sceneBlocksById(session.getEpisodeBlocks(INTERACTIVE_SCRIPT_ID)), [session, version])
-  const projection = useScriptProjection(session, entityStore, INTERACTIVE_SCRIPT_ID)
   const routeNodeId = routeRef?.nodeId
   useEffect(() => {
     setFlowId(routeFlowId)
@@ -342,9 +340,6 @@ export function InteractiveProjectView() {
   const inspectorNode = selectedNode ?? (selectedEdge && flow.nodes.find(({ id }) => id === selectedEdge.from.nodeId))
   const showInspector = Boolean(playback || inspectorNode || selection?.type === 'variables')
   const inspectorLabel = selection?.type === 'variables' ? labels.variables : labels.nodeSettings
-  const selectedSceneIndex = projection.scenes.findIndex(({ sceneId }) => sceneId === inspectorNode?.sceneId)
-  const scene = projection.scenes[selectedSceneIndex]
-  const previousScene = selectedSceneIndex > 0 ? projection.scenes[selectedSceneIndex - 1]! : null
   const currentFilmNode = playback && findFilmNode(playback.manifest, view?.current)
   const visitedNodes = new Set(view?.trail.filter(({ ref }) => ref.flowId === flow.id).map(({ ref }) => ref.nodeId))
   const visitedEdges = new Set(view?.trail.flatMap(({ edgeId }) => edgeId ? [edgeId] : []))
@@ -603,7 +598,7 @@ export function InteractiveProjectView() {
                 onOpen={(target) => selectNode(target, true)} />
             ) : inspectorNode ? (
               <InteractiveNodeInspector key={JSON.stringify([flow.id, inspectorNode.id])} project={project} flow={flow}
-                node={inspectorNode} scene={scene} sceneBlocks={blocks.get(inspectorNode.sceneId)} previousScene={previousScene}
+                node={inspectorNode} sceneBlocks={blocks.get(inspectorNode.sceneId)}
                 onEdge={selectEdge} onEdgeMenu={openEdgeMenu}
                 onUpdate={(patch) => updateNode(inspectorNode.id, patch)}
                 onAddEdge={(to, kind) => addEdge({ flowId: flow.id, nodeId: inspectorNode.id }, to, kind)}

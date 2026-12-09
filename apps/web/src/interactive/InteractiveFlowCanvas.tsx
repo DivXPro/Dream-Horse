@@ -1,7 +1,7 @@
-import { useCallback, useEffect, useId, useMemo, useState, type CSSProperties, type MouseEvent } from 'react'
+import { useCallback, useEffect, useId, useMemo, useRef, useState, type CSSProperties, type MouseEvent } from 'react'
 import {
   applyNodeChanges, Background, BaseEdge, EdgeLabelRenderer, getBezierPath, getSmoothStepPath, Handle,
-  Position, ReactFlow, SelectionMode, useReactFlow, useViewport,
+  Position, ReactFlow, SelectionMode, useReactFlow, useStore,
   type ConnectionLineComponentProps, type Edge, type EdgeProps, type Node, type NodeChange,
   type NodeProps, type NodeSelectionChange, type XYPosition,
 } from '@xyflow/react'
@@ -201,9 +201,13 @@ const canvasUnits = { x: 1.375, y: 1.75 }
 const nodeTypes = { story: InteractiveNodeCard }
 const edgeTypes = { story: RouteEdge }
 const viewportOptions = { minZoom: 0.2, maxZoom: 1.5 }
+const panButtons = [1]
+const multiSelectionKeys = ['Meta', 'Control']
+const selectRoute = (_event: MouseEvent, edge: StoryEdge) => edge.data?.onSelect()
+const openRouteMenu = (event: MouseEvent, edge: StoryEdge) => edge.data?.onContextMenu?.(event)
 
 function FlowZoom({ locked }: { locked: boolean }) {
-  const { zoom } = useViewport()
+  const zoom = useStore((state) => state.transform[2])
   const flow = useReactFlow()
   useEffect(() => {
     if (locked) return
@@ -269,6 +273,7 @@ export function InteractiveFlowCanvas({
   const { resolvedTheme } = useTheme()
   const { session, entityStore, assetStore } = useAppRuntime()
   const [overview, setOverview] = useState(false)
+  const marqueeIds = useRef<Set<string> | null>(null)
   const previews = useMemo(() => new Map(flow.nodes.map((node) => {
     if (node.jumpTarget) return [node.id, {}] as const
     if (node.media) {
@@ -287,6 +292,15 @@ export function InteractiveFlowCanvas({
     const selected = new Set(selectedNodeIds)
     const flowNames = new Map(project.flows.map(({ id, name }) => [id, name]))
     const interactions = canvasInteractionsByNode(flow)
+    const incoming = new Set<string>()
+    const outgoing = new Set<string>()
+    if (selectedNodeId !== undefined) {
+      for (const { from, to } of flow.edges) {
+        if (to.flowId !== flow.id) continue
+        if (from.nodeId === selectedNodeId) outgoing.add(to.nodeId)
+        if (to.nodeId === selectedNodeId) incoming.add(from.nodeId)
+      }
+    }
     const nodes: StoryNode[] = flow.nodes.map<StoryNode>((node) => ({
       id: node.id,
       type: 'story',
@@ -305,11 +319,7 @@ export function InteractiveFlowCanvas({
         visited: visitedNodes.has(node.id),
         current: node.id === currentNodeId,
         borderColor: node.borderColor,
-        relation: flow.edges.some(({ from, to }) => from.nodeId === selectedNodeId && to.flowId === flow.id && to.nodeId === node.id)
-          ? 'outgoing'
-          : flow.edges.some(({ from, to }) => from.nodeId === node.id && to.flowId === flow.id && to.nodeId === selectedNodeId)
-            ? 'incoming'
-            : undefined,
+        relation: outgoing.has(node.id) ? 'outgoing' : incoming.has(node.id) ? 'incoming' : undefined,
       },
     }))
     const externalCounts = new Map<string, number>()
@@ -365,12 +375,14 @@ export function InteractiveFlowCanvas({
   }, [flow, previews, project, selectedNodeIds, selectedNodeId, selectedEdgeId, visitedNodes, visitedEdges, currentNodeId, labels, locked, onEdge, onEdgeMenu, edgeStyle, arrowPrefix])
   const [nodes, setNodes] = useState(pair.nodes)
   useEffect(() => {
+    const marquee = marqueeIds.current
     setNodes((previous) => {
       const byId = new Map(previous.map((node) => [node.id, node]))
       return pair.nodes.map((node) => {
         const current = byId.get(node.id)
         return {
           ...node,
+          ...(marquee && { selected: marquee.has(node.id) }),
           ...(current?.measured && { measured: current.measured }),
           ...(current?.dragging && { position: current.position, dragging: true }),
         }
@@ -379,11 +391,18 @@ export function InteractiveFlowCanvas({
   }, [pair.nodes])
 
   function changeNodes(changes: NodeChange<StoryNode>[]) {
-    const applicable = changes.filter((change) => change.type === 'position' || change.type === 'dimensions')
+    const marquee = marqueeIds.current
+    const applicable = changes.filter((change) => change.type === 'position' || change.type === 'dimensions'
+      || (!locked && marquee && change.type === 'select'))
     if (applicable.length) setNodes((previous) => applyNodeChanges(applicable, previous))
     if (locked) return
     const selections = changes.filter((change) => change.type === 'select')
-    if (selections.length) onNodeSelectionChange(selections)
+    if (marquee) {
+      for (const { id, selected } of selections) {
+        if (selected) marquee.add(id)
+        else marquee.delete(id)
+      }
+    } else if (selections.length) onNodeSelectionChange(selections)
     const finished = changes.flatMap((change) =>
       change.type === 'position' && change.position && change.dragging === false
         ? [{ id: change.id, x: change.position.x / canvasUnits.x, y: change.position.y / canvasUnits.y }]
@@ -391,25 +410,43 @@ export function InteractiveFlowCanvas({
     if (finished.length) onMoveNodes(finished)
   }
 
+  function finishMarquee() {
+    const ids = marqueeIds.current
+    marqueeIds.current = null
+    if (!locked && ids?.size) {
+      onNodeSelectionChange([...ids].map((id) => ({ id, type: 'select', selected: true })))
+    }
+  }
+
+  // Keep React Flow's per-node and per-edge wrappers stable during local selection updates.
+  const clickNode = useCallback((event: MouseEvent, node: StoryNode) => {
+    if (!event.metaKey && !event.ctrlKey) onNode(node.data.external ?? { flowId: flow.id, nodeId: node.id })
+  }, [flow.id, onNode])
+  const openJump = useCallback((_event: MouseEvent, node: StoryNode) => {
+    if (!locked && node.data.kind === 'jump') onOpenJump({ flowId: flow.id, nodeId: node.id })
+  }, [flow.id, locked, onOpenJump])
+  const openNodeMenu = useCallback((event: MouseEvent, node: StoryNode) => {
+    if (!node.data.external) onNodeMenu(event, { flowId: flow.id, nodeId: node.id })
+  }, [flow.id, onNodeMenu])
+
   return (
     <ReactFlow tabIndex={locked ? undefined : 0}
       nodes={nodes} edges={pair.edges} nodeTypes={nodeTypes} edgeTypes={edgeTypes} connectionLineComponent={renderRoutePreview}
       onNodesChange={changeNodes} nodesDraggable={!locked} nodesConnectable={!locked} deleteKeyCode={null}
       elementsSelectable={!locked} selectionOnDrag={!locked} selectionMode={SelectionMode.Partial}
-      multiSelectionKeyCode={['Meta', 'Control']}
-      panOnDrag={[1]} panOnScroll panActivationKeyCode="Space"
+      multiSelectionKeyCode={multiSelectionKeys}
+      panOnDrag={panButtons} panOnScroll panActivationKeyCode="Space"
       onPointerDown={(event) => {
         if (!locked && event.target instanceof Element && event.target.classList.contains('react-flow__pane')) {
           event.currentTarget.focus({ preventScroll: true })
         }
       }}
-      onPaneClick={onClearSelection} onSelectionStart={onClearSelection}
-      onNodeClick={(event, node) => {
-        if (!event.metaKey && !event.ctrlKey) onNode(node.data.external ?? { flowId: flow.id, nodeId: node.id })
+      onPaneClick={onClearSelection} onSelectionStart={() => {
+        marqueeIds.current = new Set()
+        onClearSelection()
       }}
-      onNodeDoubleClick={(_event, node) => {
-        if (!locked && node.data.kind === 'jump') onOpenJump({ flowId: flow.id, nodeId: node.id })
-      }}
+      onSelectionEnd={finishMarquee} onPointerCancel={finishMarquee}
+      onNodeClick={clickNode} onNodeDoubleClick={openJump}
       onKeyDown={(event) => {
         if (locked || (event.key !== 'Enter' && event.key !== ' ') || event.metaKey || event.ctrlKey) return
         const target = event.target
@@ -419,12 +456,9 @@ export function InteractiveFlowCanvas({
         event.preventDefault()
         onNode(node.data.external ?? { flowId: flow.id, nodeId: node.id })
       }}
-      onNodeContextMenu={(event, node) => {
-        if (!node.data.external) onNodeMenu(event, { flowId: flow.id, nodeId: node.id })
-      }}
+      onNodeContextMenu={openNodeMenu}
       onPaneContextMenu={onPaneMenu} onSelectionContextMenu={onPaneMenu}
-      onEdgeClick={(_event, selected) => selected.data?.onSelect()}
-      onEdgeContextMenu={(event, edge) => edge.data?.onContextMenu?.(event)}
+      onEdgeClick={selectRoute} onEdgeContextMenu={openRouteMenu}
       onConnect={({ source, target }) => { if (source && target) onConnect(source, target) }}
       nodesFocusable edgesFocusable fitView fitViewOptions={{ padding: 0.2, maxZoom: 1 }}
       {...viewportOptions} colorMode={resolvedTheme === 'dark' ? 'dark' : 'light'} proOptions={{ hideAttribution: true }}

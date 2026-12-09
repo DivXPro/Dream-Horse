@@ -1,8 +1,8 @@
 import { useCallback, useId, useLayoutEffect, useRef, useState, type MouseEvent, type ReactNode } from 'react'
 import { ArrowRight, ArrowUpRight, CaretDown, ChatCircleDots, Plus, TextAlignCenter, TextAlignLeft, X } from '@phosphor-icons/react'
 import { createId, INTERACTIVE_SCRIPT_ID, InteractiveActionSchema, InteractiveChoiceWindowSchema, isInteractiveFallback, isInteractiveSceneNode, matchesNodeRef, resolveInteractiveSceneRef } from '@dreamloom/script-core'
-import type { InteractiveAction, InteractiveChoiceWindow, InteractiveEdge, InteractiveEffect, InteractiveFlow, InteractiveGraphNode, InteractiveJumpNode, InteractiveNode, InteractivePluginRef, InteractiveProject, InteractiveResultRef, InteractiveTemplate, NodeRef, SceneProjection, ScriptNode } from '@dreamloom/script-core'
-import { ScriptEditor, selectBlockRanges } from '@dreamloom/script-react'
+import type { InteractiveAction, InteractiveChoiceWindow, InteractiveEdge, InteractiveEffect, InteractiveFlow, InteractiveGraphNode, InteractiveJumpNode, InteractiveNode, InteractivePluginRef, InteractiveProject, InteractiveResultRef, InteractiveTemplate, NodeRef, ScriptNode } from '@dreamloom/script-core'
+import { ScriptEditor, selectBlockRanges, useScriptProjection } from '@dreamloom/script-react'
 import type { Editor } from '@tiptap/core'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -69,14 +69,16 @@ function TextField({ label, value, onChange }: {
   )
 }
 
-function SceneEditorLink({ flowId, node, scene, sceneBlocks, previousScene }: {
+function SceneEditorLink({ flowId, node, sceneBlocks }: {
   flowId: string
   node: InteractiveNode
-  scene: SceneProjection | undefined
   sceneBlocks: readonly ScriptNode[] | undefined
-  previousScene: SceneProjection | null
 }) {
   const { session, entityStore } = useAppRuntime()
+  const { scenes } = useScriptProjection(session, entityStore, INTERACTIVE_SCRIPT_ID)
+  const index = scenes.findIndex(({ sceneId }) => sceneId === node.sceneId)
+  const scene = scenes[index]
+  const previousScene = scenes[index - 1] ?? null
   const labels = useInteractiveLabels()
   const { t } = useTranslation()
   const [open, setOpen] = useState(false)
@@ -232,9 +234,7 @@ type NodeProps = {
   project: InteractiveProject
   flow: InteractiveFlow
   node: InteractiveNode
-  scene: SceneProjection | undefined
   sceneBlocks: readonly ScriptNode[] | undefined
-  previousScene: SceneProjection | null
   onUpdate: (patch: Partial<InteractiveNode>) => void
   onAddEdge: (target: NodeRef, kind: PrimaryRouteKind) => void
   onDefaultRoute: (target: NodeRef) => void
@@ -802,7 +802,7 @@ function EntryEffectsDialog({ project, flow, node, onSave, onClose }: {
 }
 
 export function InteractiveNodeInspector({
-  project, flow, node, scene, sceneBlocks, previousScene, onUpdate, onAddEdge, onDefaultRoute, onResultTarget, onEdge, onEdgeMenu,
+  project, flow, node, sceneBlocks, onUpdate, onAddEdge, onDefaultRoute, onResultTarget, onEdge, onEdgeMenu,
 }: NodeProps) {
   const labels = useInteractiveLabels()
   const [dialog, setDialog] = useState<NodeDialog>()
@@ -850,7 +850,7 @@ export function InteractiveNodeInspector({
         {project.entry && matchesNodeRef(project.entry, ref) && <Badge variant="secondary">{labels.entryTag}</Badge>}
       </header>
       <section aria-label={labels.sceneContent} className="grid min-w-0 border-t pt-3">
-        <SceneEditorLink flowId={flow.id} node={node} scene={scene} sceneBlocks={sceneBlocks} previousScene={previousScene} />
+        <SceneEditorLink flowId={flow.id} node={node} sceneBlocks={sceneBlocks} />
       </section>
       <section aria-label={labels.playbackMedia} className="grid min-w-0 border-t pt-3">
         <InteractiveVideoField node={node} onChange={(media) => onUpdate({ media })} />
