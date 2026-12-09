@@ -2,6 +2,7 @@ import { EventEmitter } from 'node:events'
 import { mkdtemp, readFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import type { CameraAgentCommand } from '@dreamloom/script-core'
 import type { BrowserWindow } from 'electron'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { attachCameraIpc, bindCameraAgentSession, disposeCameraWindow } from '../src/camera-ipc.js'
@@ -265,6 +266,21 @@ describe('Agent IPC for the active Camera Studio scene', () => {
     })
 
     await expect(response).rejects.toMatchObject({ code: 'COMMAND_FAILED' })
+  })
+
+  it.each([
+    { type: 'applyPose', objectId: 'model:Guard', assetId: 'seed-pose-arms-akimbo' },
+    { type: 'applyCustomPose', objectId: 'model:Guard', timeSeconds: 0,
+      bones: [{ name: 'mixamorigRightForeArm', rotation: [0, 0, 0.6, 0.8] }] },
+  ] satisfies Extract<CameraAgentCommand, { type: 'editStage' }>['operation'][])('round-trips $type through the desktop editor', async (operation) => {
+    const sceneId = 'stage_1'
+    const command = { type: 'editStage', sceneId, expectedRevision: 1, operation } as const
+    const response = bindCameraAgentSession(win, scope)(command)
+    const [, request] = webContents.send.mock.lastCall!
+    expect(request).toMatchObject({ command })
+    const result = { type: 'editStage', sceneId, revision: 2, operation }
+    ipcMain.emit(cameraChannels.agentResult, sender, request.id, { ok: true, result })
+    await expect(response).resolves.toEqual(result)
   })
 
   it('keeps a chat turn bound to its original scene when a different scene opens', async () => {

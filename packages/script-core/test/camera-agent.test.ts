@@ -113,4 +113,33 @@ describe('Camera Studio Agent contract', () => {
     expect(parseCameraAgentResult(receipt)).toEqual(receipt)
     expect(() => parseCameraAgentResult({ ...receipt, glb: [1, 2, 3] })).toThrow()
   })
+
+  it('accepts pose searches and distinct default and timed pose edits', () => {
+    const sceneId = 'stage_abc'
+    const objectId = 'model:Y Bot'
+    const search = { type: 'listResources', sceneId, kind: 'pose', objectId, query: 'sit' }
+    expect(parseCameraAgentCommand(search)).toEqual(search)
+    expect(parseCameraAgentCommand({ ...search, query: undefined, poseAssetId: 'pose-sit' }))
+      .toMatchObject({ kind: 'pose', poseAssetId: 'pose-sit' })
+
+    const operations = [
+      { type: 'applyPose', objectId, assetId: 'pose-sit' },
+      { type: 'applyCustomPose', objectId, timeSeconds: 0, basePoseAssetId: 'pose-sit',
+        bones: [{ name: 'mixamorigRightForeArm', rotation: [0, 0, 0.6, 0.8] }] },
+    ]
+    for (const operation of operations) {
+      expect(parseCameraAgentCommand({ type: 'editStage', sceneId, expectedRevision: 2, operation })).toMatchObject({ operation })
+      expect(parseCameraAgentResult({ type: 'editStage', sceneId, revision: 3, operation })).toMatchObject({ operation })
+    }
+  })
+
+  it.each([
+    [], [{ name: 'Arm' }], [{ name: '__proto__', position: [0, 1, 0] }],
+    [{ name: 'Arm', rotation: [0, 0, 0, 0] }], [{ name: 'Arm', rotation: [1, 2, 3] }],
+    [{ name: 'Arm', position: [0, 1, 0] }, { name: 'Arm', rotation: [0, 0, 0, 1] }],
+  ].map((bones) => ({ bones })))('rejects unusable custom bone transforms $bones', ({ bones }) => {
+    expect(() => parseCameraAgentCommand({ type: 'editStage', sceneId: 'stage_abc', expectedRevision: 2,
+      operation: { type: 'applyCustomPose', objectId: 'model:Y Bot', bones },
+    })).toThrow()
+  })
 })

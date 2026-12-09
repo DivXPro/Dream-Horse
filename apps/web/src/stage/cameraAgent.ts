@@ -6,6 +6,7 @@ import type { CameraAgentRequest, CameraIpc } from '../../../desktop/src/camera-
 import { assertCameraAgentActive, renderCameraExport, type CameraExportCommand } from './desktopCamera.js'
 import type { StagePreviewCamera } from './cameraPreviewRenderer.js'
 import { editCameraStage, listCameraStageResources } from './cameraStageAgent.js'
+import { describeDefaultPose } from './cameraStagePose.js'
 import { readStageObjectNames } from './stageObjectNames.js'
 
 type CameraScene = { dramaId: string; sceneId: string; name: string }
@@ -84,7 +85,7 @@ export async function waitForCameraModels(api: CameraStudioApi, signal: AbortSig
 }
 
 export async function runCameraAgentCommand(
-  editor: Pick<CameraStudioHandle, 'api'> & { sceneProps: Pick<CameraStudioHandle['sceneProps'], 'project'> },
+  editor: Pick<CameraStudioHandle, 'api' | 'getCommittedSceneState'> & { sceneProps: Pick<CameraStudioHandle['sceneProps'], 'project'> },
   scene: CameraScene,
   request: CameraAgentRequest,
   saveExport: CameraIpc['saveAgentExport'],
@@ -140,12 +141,14 @@ export async function runCameraAgentCommand(
         const rotation = readVector(props?.rotation)
         const scale = readVector(props?.scale)
         const animationAssetId = props?.animation
+        const defaultPose = kind === 'model' ? describeDefaultPose(props?.defaultPose) : undefined
         const pathBinding = props?.characterPathId
         const progress = props?.characterPathProgress
         return [{
           objectId: id, kind, label: (names.get(key) ?? name ?? (kind === 'model' ? stageObjectLabel(key, scene.name) : key)).slice(0, 255), mounted,
           ...(position && { position }), ...(rotation && { rotation }), ...(scale && { scale }),
           ...(typeof animationAssetId === 'string' && animationAssetId.length > 0 && { animationAssetId }),
+          ...(defaultPose && { defaultPose }),
           ...(typeof pathBinding === 'string' && pathBinding.length > 0 &&
             typeof progress === 'number' && progress >= 0 && progress <= 100 && { pathProgress: progress }),
         }]
@@ -159,7 +162,7 @@ export async function runCameraAgentCommand(
       }
     }
     case 'listResources': {
-      const result = await listCameraStageResources(api, command)
+      const result = await listCameraStageResources(api, command, editor.getCommittedSceneState)
       assertCameraAgentActive(signal)
       return result
     }
@@ -168,7 +171,7 @@ export async function runCameraAgentCommand(
       const namedPlacement = (operation.type === 'placeModel' || operation.type === 'placePrimitive') && operation.name
       const result = await editCameraStage(api, project, namedPlacement ? {
         ...command, operation: { ...operation, name: stageObjectLabel(namedPlacement, scene.name) },
-      } : command, signal, (position) => { view.timeSeconds = position })
+      } : command, signal, (position) => { view.timeSeconds = position }, editor.getCommittedSceneState)
       if (operation.type === 'deleteObject' && operation.objectId === view.cameraId) delete view.cameraId
       return result
     }

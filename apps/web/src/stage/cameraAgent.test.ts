@@ -1,7 +1,7 @@
 // @vitest-environment node
 
 import type { CameraStudioApi, LibraryEntry, WritableLibrarySource } from '@dreamerbird/camera-studio'
-import type { IProject } from '@dreamerbird/core'
+import type { IProject, OnDiskState } from '@dreamerbird/core'
 import { parseCameraAgentCommand } from '@dreamloom/script-core'
 import { expect, test, vi } from 'vitest'
 import { runCameraAgentCommand, sequenceCameraAgentCommands, type CameraAgentView } from './cameraAgent.js'
@@ -12,6 +12,7 @@ import type { CameraAgentRequest } from '../../../desktop/src/camera-protocol.js
 
 const scene = { dramaId: 'drama-a', sceneId: 'scene-a', name: 'The station' }
 const project = {} as IProject
+const emptyScene = (): OnDiskState => ({ definitionVersion: '0.4.0', revisionHistory: [], sheetsById: {} })
 
 vi.mock('./stageObjectNames.js', () => ({
   readStageObjectNames: vi.fn(() => new Map()),
@@ -32,7 +33,7 @@ test('Forma receives the model name without the scene prefix', async () => {
   } as unknown as WritableLibrarySource
 
   await runCameraAgentCommand(
-    { api, sceneProps: { project } }, { ...scene, name: '温尼贝戈房车' },
+    { api, sceneProps: { project }, getCommittedSceneState: emptyScene }, { ...scene, name: '温尼贝戈房车' },
     { id: 1, dramaId: scene.dramaId, sceneId: scene.sceneId, command }, vi.fn(), controller.signal, { timeSeconds: 0 },
     { library, generateFormaModel: async () => ({ glb: new ArrayBuffer(1), vertexCount: 8 }) },
   )
@@ -80,11 +81,11 @@ test('Forma preserves distinct placement names for identical models and shares t
   expect(upload).toHaveBeenCalledTimes(1)
 })
 
-function setup(api: Partial<CameraStudioApi>, view: CameraAgentView = { timeSeconds: 0 }) {
+function setup(api: Partial<CameraStudioApi>, view: CameraAgentView = { timeSeconds: 0 }, getCommittedSceneState = emptyScene) {
   const controller = new AbortController()
   const saveExport = vi.fn().mockResolvedValue({ status: 'saved', fileName: 'station-cut.png' })
   const dispatch = sequenceCameraAgentCommands((request, signal) =>
-    runCameraAgentCommand({ api: api as CameraStudioApi, sceneProps: { project } }, scene, request, saveExport, signal, view),
+    runCameraAgentCommand({ api: api as CameraStudioApi, sceneProps: { project }, getCommittedSceneState }, scene, request, saveExport, signal, view),
   )
   let requestId = 8
   const execute = (command: CameraAgentRequest['command'], dramaId = scene.dramaId) =>
@@ -141,6 +142,72 @@ test('resource search finds named animation variants without returning storage m
     })
   expect(list).toHaveBeenCalledWith({ kind: 'animation' })
 })
+
+test('searches the placed character’s rig for presets and reads the bones of an exact pose', async () => {
+  const { execute, objectId, pose } = poseFixture()
+  const input = { type: 'listResources', kind: 'pose', sceneId: scene.sceneId, objectId }
+  await expect(execute(parseCameraAgentCommand({ ...input, query: 'sit' }))).resolves.toMatchObject({
+    entries: [{ id: pose.id, label: pose.name, rig: pose.rig }],
+  })
+  const details = await execute(parseCameraAgentCommand({ ...input, poseAssetId: pose.id }))
+  expect(details).toMatchObject({ entries: [{ id: pose.id, bones: [
+    { name: 'ForeArm', position: [0, 0.3, 0], rotation: [0, 0, 0, 1] },
+  ] }] })
+})
+
+test('writes the real default pose and can author a custom zero-second pose without touching later frames', async () => {
+  const { execute, objectId, pose, update, set } = poseFixture()
+  const edit = { type: 'editStage', sceneId: scene.sceneId }
+  const preset = { type: 'applyPose', objectId, assetId: pose.id }
+  const custom = { type: 'applyCustomPose', objectId, basePoseAssetId: pose.id,
+    bones: [{ name: 'ForeArm', rotation: [0, 0, 0.6, 0.8] }] }
+  const customValue = JSON.stringify({ kind: 'custom', bones: { ForeArm: { position: [0, 0.3, 0], rotation: [0, 0, 0.6, 0.8] } } })
+
+  await expect(execute(parseCameraAgentCommand({ ...edit, expectedRevision: 7, operation: preset })))
+    .resolves.toMatchObject({ operation: preset, revision: 8 })
+  expect(update).toHaveBeenCalledWith({ objectId, expectedRevision: 7,
+    props: { defaultPose: JSON.stringify({ kind: 'lib', id: pose.id }) } })
+  await expect(execute(parseCameraAgentCommand({ ...edit, expectedRevision: 8, operation: custom })))
+    .resolves.toMatchObject({ operation: custom, revision: 9 })
+  expect(update).toHaveBeenLastCalledWith({ objectId, expectedRevision: 8, props: { defaultPose: customValue } })
+  expect(set).not.toHaveBeenCalled()
+
+  const atZero = { ...custom, timeSeconds: 0 }
+  await expect(execute(parseCameraAgentCommand({ ...edit, expectedRevision: 9, operation: atZero })))
+    .resolves.toMatchObject({ operation: atZero, revision: 10 })
+  expect(set).toHaveBeenCalledExactlyOnceWith({ objectId, propPath: ['pose'], at: 0, value: customValue, expectedRevision: 9 })
+  expect(update).toHaveBeenCalledTimes(2)
+})
+
+test('rejects a pose from a different rig before mutating the scene', async () => {
+  const { execute, objectId, update, set } = poseFixture()
+  await expect(execute(parseCameraAgentCommand({ type: 'editStage', sceneId: scene.sceneId, expectedRevision: 7,
+    operation: { type: 'applyPose', objectId, assetId: 'other-sit' },
+  }))).rejects.toMatchObject({ code: 'INVALID_STAGE_EDIT' })
+  expect(update).not.toHaveBeenCalled()
+  expect(set).not.toHaveBeenCalled()
+})
+
+function poseFixture() {
+  const objectId = 'model:Y Bot'
+  const pose = { kind: 'pose', id: 'sit', rig: 'mixamo', name: 'Sit',
+    bones: { ForeArm: { position: [0, 0.3, 0], rotation: [0, 0, 0, 1] } } }
+  const otherPose = { ...pose, id: 'other-sit', rig: 'other' }
+  const model = { kind: 'model', id: 'y-bot', rig: pose.rig, name: 'Y Bot' }
+  const update = vi.fn(async ({ expectedRevision }: { expectedRevision: number }) => ({ revision: expectedRevision + 1 }))
+  const set = vi.fn(async ({ expectedRevision }: { expectedRevision: number }) => ({ revision: expectedRevision + 1 }))
+  const api = {
+    assets: { list: async () => [pose, otherPose], get: async ({ assetId }: { assetId: string }) =>
+      [pose, otherPose, model].find(({ id }) => id === assetId) },
+    objects: { get: async () => ({ key: 'Y Bot', mounted: true, props: { defaultPose: '', pose: '' } }), update },
+    sequence: { getState: async () => ({ length: 5, position: 0, playing: false }) },
+    keyframes: { set },
+  } as unknown as CameraStudioApi
+  const readScene = () => ({ ...emptyScene(), sheetsById: { Scene: { staticOverrides: { byObject: {
+    Placements: { list: JSON.stringify([{ key: 'Y Bot', libraryEntryId: model.id }]) },
+  } } } } })
+  return { ...setup(api, undefined, readScene), objectId, pose, update, set }
+}
 
 test('model and primitive placement pass the instance name through the agent protocol', async () => {
   const createModel = vi.fn().mockResolvedValue({ objectId: 'model:门口守卫', revision: 8 })

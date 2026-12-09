@@ -1,14 +1,24 @@
-import type { CameraStudioApi, SceneObjectId } from '@dreamerbird/camera-studio'
+import type { CameraStudioApi, CameraStudioHandle, SceneObjectId } from '@dreamerbird/camera-studio'
 import type { IProject } from '@dreamerbird/core'
 import { CameraAgentError, parseCameraAgentResult, type CameraAgentCommand } from '@dreamloom/script-core'
 import { assertCameraAgentActive } from './desktopCamera.js'
+import { editCharacterPose, readCharacterRig, readLibraryPose } from './cameraStagePose.js'
 import { setStageObjectName } from './stageObjectNames.js'
 
 type ListResources = Extract<CameraAgentCommand, { type: 'listResources' }>
 type EditStage = Extract<CameraAgentCommand, { type: 'editStage' }>
 
-export async function listCameraStageResources(api: CameraStudioApi, command: ListResources) {
-  const { sceneId, kind, rig, offset = 0 } = command
+export async function listCameraStageResources(api: CameraStudioApi, command: ListResources, readScene: CameraStudioHandle['getCommittedSceneState']) {
+  const { sceneId, kind, objectId, poseAssetId, offset = 0 } = command
+  const characterRig = kind === 'pose' && objectId ? await readCharacterRig(api, objectId, readScene) : undefined
+  const rig = characterRig ?? command.rig
+  if (kind === 'pose' && poseAssetId) {
+    const entry = await readLibraryPose(api, poseAssetId, rig)
+    return { type: command.type, sceneId, kind, entries: [{
+      id: entry.id, label: entry.name.slice(0, 255), rig: entry.rig,
+      bones: Object.entries(entry.bones).map(([name, transform]) => ({ name, ...transform })),
+    }] }
+  }
   const query = command.query?.toLowerCase()
   const matches = (...names: string[]) => !query || names.some((name) => name.toLowerCase().includes(query))
   const entries = kind === 'path'
@@ -47,7 +57,7 @@ function requireSceneCollections(api: CameraStudioApi) {
   return api.collections
 }
 
-async function runStageEdit(api: CameraStudioApi, project: IProject, { expectedRevision, operation }: EditStage, signal: AbortSignal, seek: (position: number) => void) {
+async function runStageEdit(api: CameraStudioApi, project: IProject, { expectedRevision, operation }: EditStage, signal: AbortSignal, seek: (position: number) => void, readScene?: CameraStudioHandle['getCommittedSceneState']) {
   if ('objectId' in operation && operation.type !== 'deleteObject' && operation.type !== 'renameObject') {
     await waitForMountedStageObject(api, operation.objectId, signal)
     assertCameraAgentActive(signal)
@@ -144,6 +154,12 @@ async function runStageEdit(api: CameraStudioApi, project: IProject, { expectedR
       const { revision } = await api.animations.apply({ objectId, assetId, expectedRevision })
       return { revision, operation }
     }
+    case 'applyPose':
+    case 'applyCustomPose': {
+      if (!readScene) throw new CameraAgentError('EDITOR_UNAVAILABLE')
+      const { revision } = await editCharacterPose(api, operation, expectedRevision, signal, readScene)
+      return { revision, operation }
+    }
     case 'extendTimeline': {
       const timeline = await api.sequence.getState()
       assertCameraAgentActive(signal)
@@ -162,9 +178,9 @@ async function runStageEdit(api: CameraStudioApi, project: IProject, { expectedR
   }
 }
 
-export async function editCameraStage(api: CameraStudioApi, project: IProject, command: EditStage, signal: AbortSignal, seek: (position: number) => void) {
+export async function editCameraStage(api: CameraStudioApi, project: IProject, command: EditStage, signal: AbortSignal, seek: (position: number) => void, readScene?: CameraStudioHandle['getCommittedSceneState']) {
   try {
-    const changes = await runStageEdit(api, project, command, signal, seek)
+    const changes = await runStageEdit(api, project, command, signal, seek, readScene)
     assertCameraAgentActive(signal)
     return parseCameraAgentResult({ type: command.type, sceneId: command.sceneId, ...changes })
   } catch (cause) {

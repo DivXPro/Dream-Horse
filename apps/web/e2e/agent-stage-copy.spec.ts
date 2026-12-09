@@ -14,8 +14,8 @@ type ChatRequest = {
   messages: (ToolMessage | { role: 'user' | 'system' | 'assistant'; content: unknown })[]
 }
 
-function toolCall(name: string, input: object) {
-  return { tool_calls: [{ index: 0, id: name, type: 'function', function: { name, arguments: JSON.stringify(input) } }] }
+function toolCall(name: string, input: object, id = name) {
+  return { tool_calls: [{ index: 0, id, type: 'function', function: { name, arguments: JSON.stringify(input) } }] }
 }
 
 type Reply = ReturnType<typeof toolCall> | { content: string }
@@ -222,3 +222,131 @@ for (const startPage of ['the scene catalog', 'another open scene']) {
     }
   })
 }
+
+test('Web Agent saves library and custom character poses separately from timed poses', async ({ page, request }) => {
+  test.setTimeout(120_000)
+  const provider = `custom-${randomUUID()}`
+  const settings = '/api/settings/providers'
+  const modelName = 'stage-pose-test'
+  const stageName = 'Pose rehearsal'
+  const answer = 'The guard is posed.'
+  const actorName = 'Gate guard'
+  const inspect = 'inspect_camera_studio'
+  const list = 'list_camera_studio_resources'
+  const edit = 'edit_camera_studio_stage'
+  let dramaId: string | undefined
+  let actorId: string
+  let poseId: string
+  let boneName: string
+  let libraryWriteVerified = false
+  const model = await startModel((chat) => {
+    const last = chat.messages.findLast((message): message is ToolMessage => message.role === 'tool')
+    if (!last) return toolCall(inspect, {}, 'inspect-stage')
+    const value = JSON.parse(last.content)
+    if (value.error) throw new Error(`${last.tool_call_id}: ${JSON.stringify(value.error)}`)
+    const result = parseCameraAgentResult(value)
+    const resources = (input: object, id: string) => toolCall(list, { sceneId: result.sceneId, ...input }, id)
+    const change = (operation: object, expectedRevision: number, id: string) =>
+      toolCall(edit, { sceneId: result.sceneId, expectedRevision, operation }, id)
+    const custom = () => ({ type: 'applyCustomPose', objectId: actorId, basePoseAssetId: poseId,
+      bones: [{ name: boneName, rotation: [0, 0.6, 0, 0.8] }] })
+    switch (last.tool_call_id) {
+      case 'inspect-stage':
+        if (result.type !== 'inspect') throw new Error('Missing scene inspection')
+        actorId = result.objects!.find(({ label }) => label === actorName)!.objectId
+        return resources({ kind: 'pose', objectId: actorId, query: 'arms-akimbo' }, 'find-pose')
+      case 'find-pose':
+        if (result.type !== 'listResources' || result.entries.length !== 1) throw new Error('Expected one compatible preset')
+        poseId = result.entries[0]!.id
+        return resources({ kind: 'pose', objectId: actorId, poseAssetId: poseId }, 'read-pose')
+      case 'read-pose':
+        if (result.type !== 'listResources') throw new Error('Missing pose details')
+        boneName = result.entries[0]!.bones!.find(({ name }) => name === 'mixamorigRightForeArm')!.name
+        return toolCall(inspect, { sceneId: result.sceneId }, 'inspect-before-edit')
+      case 'inspect-before-edit':
+        if (result.type !== 'inspect') throw new Error('Missing revision')
+        return change({ type: 'applyPose', objectId: actorId, assetId: poseId }, result.revision, 'set-preset-default')
+      case 'set-preset-default':
+        return toolCall(inspect, { sceneId: result.sceneId }, 'verify-preset-default')
+      case 'verify-preset-default':
+        if (result.type !== 'inspect') throw new Error('Missing preset readback')
+        expect(result.objects!.find(({ objectId }) => objectId === actorId)?.defaultPose).toEqual({ kind: 'lib', assetId: poseId })
+        libraryWriteVerified = true
+        return change(custom(), result.revision, 'set-custom-default')
+      case 'set-custom-default':
+        if (result.type !== 'editStage') throw new Error('Missing custom default receipt')
+        return change({ type: 'applyPose', objectId: actorId, assetId: poseId, timeSeconds: 2 }, result.revision, 'set-later-frame')
+      case 'set-later-frame':
+        if (result.type !== 'editStage') throw new Error('Missing later pose keyframe receipt')
+        return change({ ...custom(), timeSeconds: 0 }, result.revision, 'set-initial-frame')
+      case 'set-initial-frame':
+        expect(result).toMatchObject({ operation: { type: 'applyCustomPose', timeSeconds: 0 } })
+        return { content: answer }
+      default:
+        throw new Error(`Unexpected step ${last.tool_call_id}`)
+    }
+  })
+
+  try {
+    await expect(await request.put(settings, { data: { agentLlm: { providers: {
+      [provider]: { added: true, protocol: 'openai', label: 'Stage pose test', baseUrl: model.baseUrl, model: modelName, apiKey: 'test-key' },
+    } } } })).toBeOK()
+    const drama = await request.post('/api/dramas', { data: { name: 'Web Agent poses' } })
+    await expect(drama).toBeOK()
+    dramaId = (await drama.json()).id as string
+    const root = `/api/dramas/${dramaId}/scenes3d`
+    const created = await request.post(root, { data: { name: stageName } })
+    await expect(created).toBeOK()
+    const { scene } = await created.json()
+    const position = { x: 0, y: 0, z: 0 }
+    await expect(await request.put(`${root}/${scene.id}`, { data: {
+      name: stageName, expectedRevision: scene.revision,
+      state: { definitionVersion: '0.4.0', revisionHistory: [], sheetsById: { Scene: { staticOverrides: { byObject: {
+        Placements: { list: JSON.stringify([{ key: actorName, libraryEntryId: 'seed-model-fc55d96ed9b27445', position }]) },
+      } } } } },
+    } })).toBeOK()
+    await page.goto(`/#/dramas/${dramaId}/stage`)
+    await page.getByRole('button', { name: `Open scene ${stageName}`, exact: true }).click()
+    await expect(page.getByTestId('stage-editor').getByRole('button', { name: 'Add camera', exact: true })).toBeEnabled()
+    await page.getByRole('button', { name: 'DreamHorse', exact: true }).click()
+    const chat = page.getByTestId('pi-panel')
+    await chat.getByRole('combobox', { name: 'Choose model', exact: true }).click()
+    await page.getByRole('option', { name: modelName, exact: true }).click()
+    await chat.getByRole('textbox').fill('Set a default guard pose, customize the arm, and set the 0 and 2 second poses.')
+    await chat.getByRole('button', { name: 'Send', exact: true }).click()
+    await expect.poll(async () => {
+      if (model.failures.length) throw model.failures[0]
+      return chat.getByText(answer, { exact: true }).isVisible()
+    }, { timeout: 60_000 }).toBe(true)
+    expect(libraryWriteVerified).toBe(true)
+    await expect.poll(async () => {
+      const { scene: saved } = await (await request.get(`${root}/${scene.id}`)).json()
+      const sheet = saved.state?.sheetsById?.Scene
+      const defaultPose = sheet?.staticOverrides?.byObject?.[actorName]?.defaultPose
+      const track = sheet?.sequence?.tracksByObject?.[actorName]
+      const poseTrack = track?.trackData?.[track.trackIdByPropPath?.['["pose"]']]
+      return {
+        defaultPose: defaultPose && JSON.parse(defaultPose),
+        keyframes: Object.values(poseTrack?.keyframes?.byId ?? {}).map((entry) => {
+          const frame = entry as { position: number; value: string }
+          return { position: frame.position, value: JSON.parse(frame.value) }
+        }),
+      }
+    }).toMatchObject({
+      defaultPose: { kind: 'custom', bones: { [boneName!]: { rotation: [0, 0.6, 0, 0.8] } } },
+      keyframes: expect.arrayContaining([
+        { position: 0, value: expect.objectContaining({ kind: 'custom' }) },
+        { position: 2, value: { kind: 'lib', id: poseId! } },
+      ]),
+    })
+  } catch (error) {
+    if (model.failures.length) throw new AggregateError([error, ...model.failures], 'The scripted pose scenario failed')
+    throw error
+  } finally {
+    await Promise.allSettled([
+      model.close(),
+      request.put(settings, { data: { agentLlm: { providers: { [provider]: { added: false } } } } }),
+      ...(dramaId ? [request.delete(`/api/dramas/${dramaId}`)] : []),
+    ])
+  }
+})
