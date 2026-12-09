@@ -111,9 +111,9 @@ test('opens settings when the native application menu requests it', async () => 
 })
 
 test.each([
-  { label: '电影', medium: 'film', entry: 'start' },
-  { label: '互动影游', medium: 'interactive', entry: 'script' },
-] as const)('新建项目时可选择$label并进入对应工作区', async ({ label, medium, entry }) => {
+  { label: '电影', medium: 'film', entry: 'start', options: {} },
+  { label: '互动影游', medium: 'interactive', entry: 'script', options: { aspectRatio: '16:9' } },
+] as const)('新建项目时可选择$label并进入对应工作区', async ({ label, medium, entry, options }) => {
   const project = { id: 'train', name: '雾中列车', medium, createdAt: 2 }
   vi.mocked(createDrama).mockResolvedValue(project)
   const runtime = createTestRuntime()
@@ -134,7 +134,7 @@ test.each([
   expect(screen.getByRole('button', { name: '上一步' })).toBeInTheDocument()
   fireEvent.click(screen.getByRole('button', { name: '创建并进入' }))
 
-  await waitFor(() => expect(createDrama).toHaveBeenCalledWith(project.name, medium, 'zh-CN'))
+  await waitFor(() => expect(createDrama).toHaveBeenCalledWith(project.name, medium, 'zh-CN', options))
   await waitFor(() => expect(location.hash).toBe(`#/dramas/${project.id}/${entry}`))
 })
 
