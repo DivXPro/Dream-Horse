@@ -5567,6 +5567,7 @@ describe('ProductionView 图片节点', () => {
     })
     renderView(session, entityStore)
     const surface = await screen.findByTestId('image-prompt-surface-pimage_empty')
+    expect(within(surface).getByRole('textbox', { name: '图片提示词' })).toHaveClass('bg-transparent!')
     expect(surface).toHaveClass('opacity-0')
     expect(surface).toHaveClass('group-hover/image:opacity-100')
     expect(surface).toHaveClass('group-focus-within/image:opacity-100')

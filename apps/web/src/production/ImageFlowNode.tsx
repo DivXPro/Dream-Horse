@@ -877,7 +877,7 @@ export function ImageFlowNode({
                         disabled={busy}
                         aria-label={t('production.nodes.imagePrompt')}
                         placeholder={t('production.nodes.imagePromptPlaceholder')}
-                        className="nodrag nowheel max-h-20 min-h-8 resize-none overflow-y-auto border-0 bg-transparent px-2.5 py-1.5 text-[13px] leading-5 text-white shadow-none placeholder:text-white/45 focus-visible:border-0 focus-visible:ring-0 disabled:opacity-70"
+                        className="nodrag nowheel max-h-20 min-h-8 resize-none overflow-y-auto border-0 bg-transparent! px-2.5 py-1.5 text-[13px] leading-5 text-white shadow-none placeholder:text-white/45 focus-visible:border-0 focus-visible:ring-0 disabled:opacity-70"
                         rows={1}
                         onWheelCapture={(event) => syncCanvasWheelScroll(event.currentTarget)}
                         onChange={(event) => {
