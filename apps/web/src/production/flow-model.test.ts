@@ -589,6 +589,20 @@ describe('video duration & timeline', () => {
     ])
   })
 
+  it('passes the reveal, timed dialogue and reaction, and closing image through automatic timing', () => {
+    const reveal = '工牌背面的注销章进入清晰焦点。'
+    const ending = '林晚说「昨天就注销了」。让她说完，再停一秒看周正收回手。切出时工牌留在桌面。'
+    const timeline = videoTimeline([
+      shot('pshot_1', { text: reveal, durationMs: 3000 }),
+      shot('pshot_2', { text: ending, durationMs: 5000 }),
+    ], { automaticTiming: true })
+
+    expect(timeline).toEqual([
+      { text: reveal, shotId: 'pshot_1' },
+      { text: ending, shotId: 'pshot_2' },
+    ])
+  })
+
   it('videoTimeline 手动关键帧模式:有图分镜带 keyframeAssetId,无图段退化为纯文本', () => {
     expect(
       videoTimeline(

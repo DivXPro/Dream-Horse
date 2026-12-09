@@ -22,6 +22,8 @@ Every material answers two questions:
 
 Omit materials without a clear purpose. Never bind one asset repeatedly as fake angles.
 
+When the opening frame and appearance photo are confirmed to show the same physical prop, submit `purpose` and `scope` against the actual `assetId` of the prop image. State which object in the shot the image supplies appearance for, and identify the applicable shots. Keep the opening position, holder, item count, and movement in the shot description. Submit a separate opening frame in its frame role and let the compiler assign reference numbers. If a model cannot accept both, follow the existing frame fallback and put the confirmed appearance details of the unused reference into the shot text.
+
 ## 4. Submission contract
 
 - Call `submit_video_job` exactly once per task.

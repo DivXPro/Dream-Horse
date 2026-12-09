@@ -2,7 +2,7 @@
 name: production-storyboarding
 description: Use when 用户请求制片视图的智能镜头、安排或修改制片胶片（rollId、pshot_）镜头、撰写镜头提示词，或为卷内镜头安排逐字对白、表演、音效和时长。
 metadata:
-  version: "1.3.0"
+  version: "1.4.0"
 ---
 
 # 制片胶片镜头
@@ -11,9 +11,9 @@ metadata:
 
 ## 工作流程
 
-1. 先用 `read_script` 读取场次正文，用 `get_shots_by_scene` 读取已有剧本分镜，再向 `get_production_rolls_by_scene` 传入 `sceneId` 和 `rollId`，读取目标卷、预算及 `continuity` 中同场前卷的末镜和后卷的首镜。目标卷未指定时，先按 `sceneId` 查询全部胶片；确定目标后再读取边界。
+1. 先用 `read_script` 读取场次正文，用 `get_shots_by_scene` 读取已有剧本分镜，再向 `get_production_rolls_by_scene` 传入 `sceneId` 和 `rollId`，读取目标卷、预算及 `continuity` 中同场前卷的末镜和后卷的首镜。目标卷未指定时，先按 `sceneId` 查询全部胶片；确定目标后再读取边界。需要上游节奏依据时，剧集用 `read_episode_outlines` 和目标 `episodeId` 读取已有 `synopsis`，互动项目用 `read_interactive_flow` 核对大纲与来路；共享场只继承各来路都成立的事实。其余情况从场次正文、相邻节拍和用户已确认的意图取材。梗概与正文有冲突时，用正文确定可拍事实，并指出影响本卷的冲突。
 2. 先按实际切点决定制片镜头数，再落实画面。多个剧本分镜属于同一次连续拍摄时，合并为一个制片镜头，把各卡的单帧画面按起幅、必要的中间状态和落幅写成一段连续描述。不要按分镜卡数量拆成多个镜头。把已有剧本分镜的 `framing`、`angle`、`movement`、`lens` 及起幅、落幅和速度落实到制片镜头的 `description`。按表演节拍和预算拆分、合并或补充镜头。
-3. 设计声画节拍、表演和镜头时长时，用 `load_agent_skill` 加载 `production-shot-craft`。写入前读[制片镜头系统操作规范](references/system-operation.md)和[卷内时长预算](references/roll-budget.md)。先给整句台词留足同一卷内的播放时间，再选择画面切点。
+3. 设计声画节拍、表演和镜头时长时，用 `load_agent_skill` 加载 `production-shot-craft`。写入前读[制片镜头系统操作规范](references/system-operation.md)和[卷内时长预算](references/roll-budget.md)。把本段叙事任务、观众新增的信息、对白与反应需要的时间和段末可见状态落实在 `description` 中。`durationMs` 分配卷内拍摄预算，开拍的自动配时仍会读取镜头文字，因此保护的对白和反应时间也写在文字里。先给整句台词留足同一卷内的播放时间，再选择画面切点。
 4. 需要在已有卷内镜头之间插镜时，新建一张独立制片镜头，再用 `move_production_shot` 把它紧挨着放到同卷目标镜头之前或之后；绝不改写相邻旧卡的文本。已有卡的 ID、相对顺序、文本和已生成图片的对应关系必须保持不变。
 5. 写入前对账受影响的接缝：前卷末镜 → 本卷首镜，本卷末镜 → 后卷首镜。按剧情区分连续动作、跳时或有意切换。连续时核对站位与视线、动作进度、服装、道具持有者与状态、光线和声音。把要继承的可见事实写进本卷首镜，把影响下一卷的落点写进本卷末镜。相邻卷为空或资料不足时，依据剧本可确认的事实继续，并报告无法确认的接缝。需要改相邻已有镜头时，指出具体冲突和镜头，按用户指定的范围处理。
 6. 写入后按工具回执核对镜头数量、顺序和预算；本卷首镜或末镜变化时，用同一查询复核实际接缝，报告仍有冲突的镜头。

@@ -244,16 +244,23 @@ export function compileSeedancePrompt(input: {
     throw new VideoGenError('INVALID_REQUEST', 'seedance prompt must not be empty')
   }
   if (hasReferences) {
+    const usageLines = imageLabels.flatMap((_, index) => {
+      const usage = input.imageUsages?.[index]
+      if (!usage || usage.kind || (usage.purpose === '外观参考' && usage.scope === '全片')) return []
+      return [`@图片${index + 1}：用途 ${usage.purpose}；作用范围 ${usage.scope}。`]
+    })
     if (prompt.includes(REFERENCE_MAPPING_HEADER)) {
-      const missingStoryboardLines = groups
+      const storyboardLines = groups
         .filter((group) => group.kind === 'storyboard')
         .map(mappingLine)
+      const missingLines = [...storyboardLines, ...usageLines]
         .filter((line) => line !== undefined && !prompt.includes(line))
-      if (missingStoryboardLines.length > 0) {
-        prompt = prompt.replace(REFERENCE_MAPPING_HEADER, () => [REFERENCE_MAPPING_HEADER, ...missingStoryboardLines].join('\n'))
+      if (missingLines.length > 0) {
+        prompt = prompt.replace(REFERENCE_MAPPING_HEADER, () => [REFERENCE_MAPPING_HEADER, ...missingLines].join('\n'))
       }
     } else {
-      prompt = `${prompt}\n\n${formatSeedanceReferenceMapping(groups)}`
+      const mapping = [formatSeedanceReferenceMapping(groups), ...usageLines].join('\n')
+      prompt = `${prompt}\n\n${mapping}`
     }
   }
   const negative = input.negativePrompt?.trim()

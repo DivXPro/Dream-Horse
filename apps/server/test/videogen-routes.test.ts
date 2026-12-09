@@ -1115,6 +1115,32 @@ describe('video-gen routes', () => {
     expect(job.request.composerEngine).toBe('template')
   })
 
+  test('manual roll composition carries the current timeline instead of the brief’s stale shots', async () => {
+    const timeline = [
+      { text: '从桌面推到背面朝上的工牌，让注销章进入清晰焦点。', shotId: 'pshot_reveal' },
+      { text: '她说「不是今天注销的」。等原句说完，留一秒看对手收回手。最后工牌留在桌上。', shotId: 'pshot_close' },
+    ]
+    const response = await app.inject({
+      method: 'POST',
+      url: '/api/dramas/w-roll/video-gen/jobs',
+      payload: {
+        ...jobBody,
+        provider: referenceProvider.provider.id,
+        sceneId: 'scene_1',
+        prompt: '让观众发现工牌早已注销',
+        timeline,
+        brief: { shotDescription: '车站', camera: {}, characters: [], set: null, shots: [{ text: '旧版结尾：她带走工牌。' }] },
+      },
+    })
+
+    expect(response.statusCode).toBe(200)
+    const { request } = response.json().job
+    expect(request.timeline).toEqual(timeline)
+    expect(referenceProvider.requests.at(-1)?.prompt).toBe(request.composedPrompt)
+    expect(request.composedPrompt).toContain(`1. ${timeline[0]!.text}\n2. ${timeline[1]!.text}`)
+    expect(request.composedPrompt).not.toContain('旧版结尾')
+  })
+
   test('roll job 手动关键帧:keyframeAssetId 落库;provider 不支持多关键帧时降级为首帧+文本时间轴', async () => {
     // 两个关键帧素材(有图分镜的分镜图)。
     const kf1 = await seedFrameAsset(app, 'w-roll')

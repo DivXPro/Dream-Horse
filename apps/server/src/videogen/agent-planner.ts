@@ -12,6 +12,7 @@ import { readDefaultLooks } from '../entities/looks.js'
 import type { ObjectStorage } from '../storage/types.js'
 import { mergeAgentReferences } from '../imagegen/agent-references.js'
 import type { CollectedReference } from '../imagegen/agent-references.js'
+import { VIDEO_PROP_REFERENCE_GUIDANCE, VIDEO_RHYTHM_GUIDANCE } from './compose.js'
 import { VideoGenError } from './errors.js'
 import type { VideoGenEnvConfig } from './index.js'
 import { storyboardSourceIds } from './referenceComposites.js'
@@ -38,8 +39,10 @@ const PLANNER_SYSTEM: LocalizedText = {
     '- 只选提示词或时间轴明确出现、或指代能唯一对应的实体;没有把握就不选。',
     '- 不存在的实体不要编造;实体缺少图片时仍提交,由系统记录缺少参考图。',
     '- 把用户提示词规范化为一段连贯的创作提示词:保留角色姓名、外观/造型要点、运镜与时间轴顺序;不新增剧本外事件。',
+    VIDEO_RHYTHM_GUIDANCE['zh-CN'],
     '- 保留原提示词或时间轴明确指定的美术风格。没有指定时省略风格描述,不要自行添加或推断画风、渲染媒介、调色或风格参考。',
     '- 为引用的素材写明用途与作用范围;提交相关实体 id、造型意图和素材用途。',
+    VIDEO_PROP_REFERENCE_GUIDANCE['zh-CN'],
     '- 不要改写时间轴、首帧、尾帧或关键帧;不要输出 Provider JSON 或模型参数;一次任务只调用一次 submit_video_job。',
   ].join('\n'),
   en: [
@@ -49,8 +52,10 @@ const PLANNER_SYSTEM: LocalizedText = {
     '- Select only entities explicitly mentioned in the prompt or timeline, or referents that map uniquely to one entity; when unsure, leave them out.',
     '- Never invent entities that do not exist; if an entity has no image, still submit — the system records the missing reference.',
     '- Normalize the user prompt into one coherent creative prompt: keep character names, appearance/styling, camera movement and timeline order; never add events outside the script.',
+    VIDEO_RHYTHM_GUIDANCE.en,
     '- Preserve visual style explicitly specified in the source prompt or timeline. If no style is specified, omit style directions and do not add or infer an aesthetic, rendering medium, color grade, or style reference.',
     '- State a purpose and scope for each referenced material; submit entity ids, look intent and material usages.',
+    VIDEO_PROP_REFERENCE_GUIDANCE.en,
     '- Do not rewrite the timeline, first frame, last frame, or keyframes; never output provider JSON or model settings; call submit_video_job exactly once per task.',
   ].join('\n'),
 }
@@ -70,8 +75,8 @@ const READ_TOOL_DESCRIPTIONS = {
     en: 'List the sets of this production (id, name, description).',
   },
   list_props: {
-    'zh-CN': '列出剧目道具(id、名字、描述)',
-    en: 'List the props of this production (id, name, description).',
+    'zh-CN': '列出剧目道具(id、名字、描述、可用的外观图 imageAssetId)。用外观图 ID 关联素材用途。',
+    en: 'List the production’s props (id, name, description, and available appearance imageAssetId). Use the image ID to bind material usage.',
   },
 } satisfies Record<string, LocalizedText>
 
@@ -489,9 +494,9 @@ export class AgentVideoPlanner {
         inputSchema: z.object({}),
         execute: async () => ({
           props: (
-            await db.select({ id: props.id, name: props.name, description: props.description })
+            await db.select({ id: props.id, name: props.name, description: props.description, imageAssetId: props.imageAssetId })
               .from(props).where(eq(props.dramaId, dramaId))
-          ).map((prop) => ({ ...prop, description: prop.description ?? undefined })),
+          ).map((prop) => ({ ...prop, description: prop.description ?? undefined, imageAssetId: prop.imageAssetId ?? undefined })),
         }),
       }),
     }
@@ -499,6 +504,11 @@ export class AgentVideoPlanner {
     const timeline = Array.isArray(b['timeline'])
       ? b['timeline']
       : ((b['brief'] as { shots?: unknown[] } | undefined)?.shots ?? [])
+    const hasFirstFrame = typeof b['firstFrameAssetId'] === 'string'
+    const sourceImages = anchors.anchorAssetIds.slice(0, 16).map((assetId, index) => ({
+      assetId, label: anchors.anchorLabels[index],
+    }))
+    const usages = Array.isArray(brief['materialUsages']) ? brief['materialUsages'].slice(0, 16) : []
     const controller = new AbortController()
     let timer: ReturnType<typeof setTimeout> | undefined
     const timeout = new Promise<never>((_, reject) => {
@@ -533,6 +543,10 @@ export class AgentVideoPlanner {
         prompt,
         locale !== 'zh-CN' ? 'Shot timeline:' : '镜头时间轴:',
         JSON.stringify(timeline),
+        ...(hasFirstFrame || sourceImages.length > 0 || usages.length > 0 ? [
+          locale !== 'zh-CN' ? 'Submitted references and declared material usages:' : '已提交的参考素材和已声明的用途:',
+          JSON.stringify({ hasFirstFrame, images: sourceImages, materialUsages: usages }),
+        ] : []),
       ].join('\n'),
       tools: { ...(referenceMode === 'agent' ? readTools : {}), submit_video_job: submitTool },
       stopWhen: stepCountIs(4),

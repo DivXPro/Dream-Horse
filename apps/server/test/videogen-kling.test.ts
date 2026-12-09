@@ -241,6 +241,31 @@ describe('kling video provider (4 Flash / 4.0)', () => {
     expect(body.options.watermark_info.enabled).toBe(true)
   })
 
+  test('keeps a separate prop photo bound to the one phone already in the first frame', async () => {
+    const { fetchFn, calls } = fakeFetch(subOk)
+    const provider = createKlingVideoProvider({ apiKey: 'k', fetchFn })
+    const purpose = '只补首帧妆台右侧那部手机的裂纹'
+    const scope = '她拿起同一部手机的镜头'
+    const request = baseRequest({
+      model: 'kling-4.0', mode: 'image_to_video',
+      prompt: '首帧妆台右侧只有一部碎屏手机。她右手拿起那部手机，原处留空。',
+      firstFrame: { mimeType: 'image/png', data: Buffer.from('first') },
+      referenceImages: [{ mimeType: 'image/png', data: Buffer.from('prop') }],
+      referenceImageLabels: ['道具「碎屏手机」设定图'],
+      referenceImageUsages: [{ purpose, scope }],
+    })
+    const compiled = provider.compilePrompt!(request)
+    await provider.generate({ ...request, prompt: compiled.prompt, compiled })
+
+    const { contents } = JSON.parse(String(calls[0]!.init.body))
+    expect(contents.slice(1)).toMatchObject([
+      { type: 'first_frame', id: 'kf_1' },
+      { type: 'refer_image', id: 'image_1' },
+    ])
+    expect(contents[0].text).toContain(request.prompt)
+    expect(contents[0].text).toContain(`@image_1=道具「碎屏手机」设定图(用途:${purpose};作用范围:${scope})`)
+  })
+
   test('image inputs fall back to raw base64 when no public URLs exist', async () => {
     const { fetchFn, calls } = fakeFetch(subOk)
     const p = createKlingVideoProvider({ apiKey: 'k', fetchFn })

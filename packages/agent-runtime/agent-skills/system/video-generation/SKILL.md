@@ -2,7 +2,7 @@
 name: video-generation
 description: Use when planning, normalizing, or submitting a DreamHorse video generation task. Covers creative prompt normalization, structured materials, shot timelines, reference purposes/scopes, and the one-submit task contract shared by all video providers.
 metadata:
-  version: "1.2.0"
+  version: "1.4.0"
 ---
 
 # 视频生成(通用层)
@@ -11,8 +11,8 @@ metadata:
 
 ## 工作流
 
-1. 读取本次整卷提示词、镜头时间轴、角色/布景/道具资料。需要时先调用 `list_characters` / `list_sets` / `list_props`。
-2. 用 `load_agent_skill` 加载 `video-prompt-writing` 整理创作内容。
+1. 读取本次整卷提示词、镜头时间轴、角色/布景/道具资料。需要时先调用 `list_characters` / `list_sets` / `list_props`。制片镜头描述随 `timeline[].text` 传递。启用自动配时时，这些文字仍保留明确的对白与反应时间。
+2. 用 `load_agent_skill` 加载 `video-prompt-writing` 整理创作内容。继承叙事任务、新信息、对白和反应的时间、段末可见状态，把它们写进创作提示词的对应镜头。
 3. 为每个引用素材写明**用途**与**作用范围**,例如「角色定妆照(三视图):服装与发型,全片」「布景堪景图:空间与光线,本场」。
 4. 只调用一次 `submit_video_job`。实体 id、造型意图与素材用途都通过该工具提交;不要自行拼接 Provider JSON。
 

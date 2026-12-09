@@ -86,23 +86,24 @@ describe('load_agent_skill', () => {
     }
   })
 
-  test('routes screenwriting to three standalone craft references', async () => {
+  test('routes screenwriting to standalone craft references, including script review', async () => {
     const realDir = defaultAgentSkillsDir()
     const skillId = 'screenwriting'
     const references = {
       'references/story-development.md': '分集大纲',
       'references/scene-craft.md': '场景转折',
       'references/dialogue.md': '潜台词',
+      'references/script-review.md': '# 剧本会诊',
     }
     const main = await callSkillTool(realDir, { skillId })
-    expect(main).toMatchObject({ skillId, path: 'SKILL.md', references: Object.keys(references) })
+    expect(main).toMatchObject({ skillId, version: '1.2.0', path: 'SKILL.md', references: Object.keys(references) })
     expect(main.content).toContain('# 影视剧本写作')
     expect(main.content).not.toMatch(/list_worldbuilding_settings|update_block_range|manage_script_task/)
     expect(readdirSync(new URL('creative/screenwriting/references/', realDir)).sort()).toEqual(
       Object.keys(references).map((path) => path.slice('references/'.length)).sort(),
     )
     expect(discoverAgentSkills(realDir)).toContainEqual({
-      id: skillId, group: 'creative', version: '1.0.2', description: expect.stringContaining('续写'),
+      id: skillId, group: 'creative', version: '1.2.0', description: expect.stringContaining('剧本会诊'),
     })
     for (const [path, topic] of Object.entries(references)) {
       const reference = await callSkillTool(realDir, { skillId, path })
@@ -216,7 +217,7 @@ describe('load_agent_skill', () => {
     const craftEn = readFileSync(new URL('creative/production-shot-craft/SKILL.en.md', realDir), 'utf8')
 
     expect(screenplay.content).toContain('聊天')
-    expect(production).toMatchObject({ version: '1.3.0' })
+    expect(production).toMatchObject({ version: '1.4.0' })
     expect(production.content).toContain('production-shot-craft')
     expect(production.content).toContain('拆分、合并')
     expect(craft.content).toContain('继承剧本分镜的运镜配置')
@@ -236,8 +237,8 @@ describe('load_agent_skill', () => {
     expect(productionOperations.content).toContain('动作与表情的变化、对白原句和说话语气')
     expect(productionOperations.content).toContain('在卷内已有镜头之间插镜')
     expect(productionOperations.content).toContain('禁止为腾位置改写')
-    expect(craft).toMatchObject({ version: '1.2.0' })
-    expect(craftEn).toContain('version: "1.2.0"')
+    expect(craft).toMatchObject({ version: '1.4.0' })
+    expect(craftEn).toContain('version: "1.4.0"')
     expect(craftEn).toContain('Inherit the Camera Plan from Screenplay Panels')
     expect(craftEn).toContain('Carry the Scene')
     expect(craftEn).toContain('Describe Motion When a Shot Image Exists')
@@ -271,7 +272,7 @@ describe('load_agent_skill', () => {
     expect(screenplayOperations.content).toContain('每张卡独立调用')
     expect(screenplayOperations.content).toContain('单帧满画幅')
 
-    expect(production).toMatchObject({ version: '1.3.0' })
+    expect(production).toMatchObject({ version: '1.4.0' })
     expect(production.content).toContain('# 制片胶片镜头')
     expect(production.content).toContain('每个一镜到底对应一张制片镜头卡')
     expect(production.content).toContain('不要按分镜卡数量拆成多个镜头')
@@ -290,11 +291,11 @@ describe('load_agent_skill', () => {
     expect(craftEn).toContain('Acting in Production Shot Prompts')
     expect(craftEn).toContain('same shot, no cuts')
 
-    expect(video).toMatchObject({ version: '1.2.0' })
+    expect(video).toMatchObject({ version: '1.4.0' })
     expect(video.content).toContain('多张分镜图约束同一个连续镜头')
     expect(video.content).toContain('`keyframeAssetIds` 按顺序')
     expect(video.content).toContain('`referenceAssetIds` 按起幅、落幅')
-    expect(promptWriting).toMatchObject({ version: '1.1.0' })
+    expect(promptWriting).toMatchObject({ version: '1.3.0' })
     expect(promptWriting.content).toContain('起幅 → 中间节点 → 落幅')
   })
 
@@ -382,7 +383,7 @@ describe('load_agent_skill', () => {
     expect(kling).toMatchObject({ skillId: 'kling-video', path: 'SKILL.md' })
     expect(kling.content).toContain('@element_1')
     expect(kling.content).toContain('2.0.3')
-    expect(seedance).toMatchObject({ skillId: 'seedance-video', path: 'SKILL.md' })
+    expect(seedance).toMatchObject({ skillId: 'seedance-video', version: '1.1.0', path: 'SKILL.md' })
     expect(seedance.content).toContain('@图片1')
     expect(seedance.content).toContain('【生成目标】主体 + 场景 + 事件\n')
     const contract = await callSkillTool(realDir, {
@@ -392,6 +393,18 @@ describe('load_agent_skill', () => {
     expect(contract).toMatchObject({ path: 'references/prompt-contract.md' })
     expect(String(contract.content)).toContain('【参考素材映射】')
     expect(contract.content).toContain('未选择且用户未明确指定风格时')
+  })
+
+  test('discovers and loads post-production sound as a separate creative skill', async () => {
+    const realDir = defaultAgentSkillsDir()
+    const skillId = 'post-production-sound'
+    expect(discoverAgentSkills(realDir)).toContainEqual({
+      id: skillId, group: 'creative', version: '1.0.0', description: expect.stringContaining('Cue Sheet'),
+    })
+    const skill = await callSkillTool(realDir, { skillId })
+    expect(skill).toMatchObject({ skillId, path: 'SKILL.md', version: '1.0.0' })
+    expect(skill.content).toContain('## 按实际时间码交付 Cue Sheet')
+    expect(skill.content).toContain('## 只有剧本或分镜时的暂定方案')
   })
 
   test('bundles every package with consistent versions and resolvable local references', () => {

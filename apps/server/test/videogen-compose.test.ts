@@ -136,6 +136,24 @@ describe('templateCompose', () => {
     expect(prompt).not.toContain('美术风格')
     expect(prompt).not.toContain('镜头表')
   })
+
+  it('keeps the timed reaction and closing image when reference prose exhausts the template budget', () => {
+    const reveal = '林晚翻过工牌，观众看见背面盖着注销章。'
+    const ending = '周正说「昨晚才注销的」。待他说完，停一秒看林晚收紧手指。切出时工牌仍在她左手。'
+    const { prompt } = templateCompose({
+      brief: {
+        ...fullBrief,
+        set: { name: '车站', description: '候车厅的陈设和光线。'.repeat(250) },
+        shots: [{ text: reveal }, { text: ending }],
+      },
+      prompt: '让观众发现遗失的工牌已经注销',
+      durationSec: 8,
+      aspectRatio: '16:9',
+    })
+    expect(prompt).toContain(`1. ${reveal}\n2. ${ending}`)
+    expect(prompt).toContain('让观众发现遗失的工牌已经注销')
+    expect(prompt.length).toBeLessThanOrEqual(2000)
+  })
   it('emits aligned reference labels and planning note without treating them as keyframes', () => {
     const { prompt } = templateCompose({
       brief: {
@@ -176,6 +194,28 @@ describe('createMiniMaxChatComposer', () => {
     expect(messages[0]?.content).toContain('没有选定或明确指定的美术风格时')
     expect(messages[0]?.content).not.toContain('以"主体+场景+事件+风格"开头')
     expect(JSON.parse(messages[1]!.content)['草稿']).not.toContain('美术风格:')
+  })
+
+  it.each(['seedance', 'kling'])('passes the ordered production beats to the %s composer', async (provider) => {
+    let messages: { role: string; content: string }[] = []
+    const shots = [
+      { text: '递来的信封有破口，露出林晚的旧名字。' },
+      { text: '林晚说「那是我的名字。」说完停一秒，左手攥住信封。结束时信封还在她左手。' },
+    ]
+    const composer = createMiniMaxChatComposer({
+      apiKey: 'k',
+      fetchFn: async (_url, init) => {
+        messages = JSON.parse(String(init?.body)).messages
+        return new Response(JSON.stringify({ choices: [{ message: { content: '统合稿' } }] }))
+      },
+    })
+
+    await composer.compose({ ...input, provider, brief: { ...fullBrief, shots } })
+
+    expect(messages[0]?.content).toContain('叙事任务与观众新增的信息')
+    expect(messages[0]?.content).toContain('保留对白原句、已有的对白和反应时长，以及段末可见状态')
+    expect(messages[0]?.content).toContain('独立道具图只补这件道具的外观')
+    expect(JSON.parse(messages[1]!.content)['材料'].shots).toEqual(shots)
   })
 
   it('posts an OpenAI-compatible chat request with materials + draft', async () => {

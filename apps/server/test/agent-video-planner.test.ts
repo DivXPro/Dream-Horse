@@ -25,9 +25,9 @@ const USAGE: GenerateResult['usage'] = {
   outputTokens: { total: 0, text: undefined, reasoning: undefined },
 }
 
-function toolCallStep(input: Record<string, unknown>): GenerateResult {
+function toolCallStep(input: Record<string, unknown>, toolName = 'submit_video_job', toolCallId = 'c1'): GenerateResult {
   return {
-    content: [{ type: 'tool-call', toolCallId: 'c1', toolName: 'submit_video_job', input: JSON.stringify(input) }],
+    content: [{ type: 'tool-call', toolCallId, toolName, input: JSON.stringify(input) }],
     finishReason: { unified: 'tool-calls', raw: undefined },
     usage: USAGE,
     warnings: [],
@@ -592,8 +592,10 @@ const VIDEO_PLANNER_SYSTEM_ZH = [
   '- 只选提示词或时间轴明确出现、或指代能唯一对应的实体;没有把握就不选。',
   '- 不存在的实体不要编造;实体缺少图片时仍提交,由系统记录缺少参考图。',
   '- 把用户提示词规范化为一段连贯的创作提示词:保留角色姓名、外观/造型要点、运镜与时间轴顺序;不新增剧本外事件。',
+  '沿用原提示词和时间轴的叙事任务与观众新增的信息，把它们写成可见动作或可听线索。保留对白原句、已有的对白和反应时长，以及段末可见状态。',
   '- 保留原提示词或时间轴明确指定的美术风格。没有指定时省略风格描述,不要自行添加或推断画风、渲染媒介、调色或风格参考。',
   '- 为引用的素材写明用途与作用范围;提交相关实体 id、造型意图和素材用途。',
+  '镜头描述或素材用途已确认是同一件道具时，保留首帧中该件道具的位置或持有者、状态及后续移动；独立道具图只补这件道具的外观，数量由镜头决定。仅凭同名或同款不能合并不同实物。',
   '- 不要改写时间轴、首帧、尾帧或关键帧;不要输出 Provider JSON 或模型参数;一次任务只调用一次 submit_video_job。',
 ].join('\n')
 
@@ -642,7 +644,9 @@ test.each(['en', 'ja'] as const)('locale=%s uses the English planning and style 
     resolution: '720p',
     sceneId: 'scene_en',
     rollId: 'roll_en',
-    timeline: [{ text: 'Lin Xiao runs across the pier', durationSec: 5, shotId: 'shot_en' }],
+    timeline: [
+      { text: 'The name on the envelope comes into focus. Lin Xiao says “That was my name.” Hold her reaction for one second. The envelope stays in her left hand as the shot ends.', shotId: 'shot_en' },
+    ],
     brief: {
       shotDescription: 'dock chase',
       camera: {},
@@ -655,6 +659,9 @@ test.each(['en', 'ja'] as const)('locale=%s uses the English planning and style 
   }, locale)
   expect(calls.length).toBeGreaterThan(0)
   expect(messageTexts(calls[0]!.prompt, 'system')).toContain('If no style is specified, omit style directions')
+  expect(messageTexts(calls[0]!.prompt, 'system')).toContain('Keep the original dialogue, any stated time for dialogue and reactions, and the visible end state.')
+  expect(messageTexts(calls[0]!.prompt, 'system')).toContain('Leave unspecified shot timing to the video model.')
+  expect(messageTexts(calls[0]!.prompt, 'user')).toContain('Hold her reaction for one second. The envelope stays in her left hand as the shot ends.')
   for (const call of calls) expect(capturedModelText(call)).not.toMatch(CJK)
 })
 
@@ -724,4 +731,39 @@ test('contentLanguage constrains the normalized creative prompt independently of
   expect(messageTexts(calls[0]!.prompt, 'system')).toContain('submit_video_job.prompt 必须完全使用English')
   expect((job.request as { contentLanguage?: string }).contentLanguage).toBe('en')
   expect((job.request as { composedPrompt?: string }).composedPrompt).toBe('Lin Xiao runs across the pier.')
+})
+
+test('passes the first frame and bound prop material to the planner with the actual prop image ID', async () => {
+  const propId = 'prop_one_phone'
+  const propImage = await seedEntityImage('prop', propId, '碎屏手机')
+  const firstFrame = await seedImage('storyboard_shot')
+  const usage = { assetId: propImage, purpose: '只补首帧妆台右侧那部手机的裂纹', scope: '她拿起这部手机的镜头' }
+  const text = '首帧妆台右侧只有一部碎屏手机。她用右手拿起那部手机。'
+  const { model, calls } = captureModel([
+    toolCallStep({}, 'list_props', 'lookup'),
+    toolCallStep({ prompt: text, propIds: [propId] }),
+    textStep('ok'),
+  ])
+  const plan = new AgentVideoPlanner({
+    db, storage: storage(), videoGen: fakeVideoGen(),
+    llm: { providers: new Map([['mock', { id: 'mock', capabilities: { models: ['mock'], toolCalling: true }, model: () => model }]]), defaultProvider: 'mock' },
+    planTimeoutMs: 2000,
+  })
+
+  const job = await plan.createAgentJob(WS, rollBody({
+    mode: 'image_to_video', firstFrameAssetId: firstFrame, referenceImageAssetIds: [propImage],
+    brief: { ...rollBrief('妆台', ['道具「碎屏手机」设定图']), materialUsages: [usage] },
+    timeline: [{ text }],
+  }))
+
+  const firstCall = calls[0]!
+  expect(messageTexts(firstCall.prompt, 'system')).toContain('同一件道具')
+  const source = messageTexts(firstCall.prompt, 'user')
+  expect(source).toContain('"hasFirstFrame":true')
+  expect(source).toContain(JSON.stringify({ assetId: propImage, label: '道具「碎屏手机」设定图' }))
+  expect(source).toContain(JSON.stringify(usage))
+  const lookup = JSON.stringify((calls[1]!.prompt as { role: string }[]).filter(({ role }) => role === 'tool'))
+  expect(lookup).toContain('imageAssetId')
+  expect(lookup).toContain(propImage)
+  expect(job.request).toMatchObject({ firstFrameAssetId: firstFrame, referenceImageAssetIds: [propImage], composedPrompt: text })
 })

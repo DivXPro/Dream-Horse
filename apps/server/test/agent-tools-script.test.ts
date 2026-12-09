@@ -267,9 +267,13 @@ describe('server script tools in chat', () => {
     ])
     const shots = browser.getProductionShotsByRoll(inserted.rollId)
     expect(shots).toMatchObject([{ episodeId, sceneId, rollId: inserted.rollId, order: 0, text: '', durationMs: 5000 }])
+    const description = '码头上，镜头落到工牌背面的注销章。听完「昨天才注销的」，留一秒看对方收回手。结束时工牌留在桌上。'
     await expect(execute('create_production_shots', {
-      rollId: inserted.rollId, shots: [{ description: '雾笼罩码头', durationMs: 15000 }],
+      rollId: inserted.rollId, shots: [{ description, durationMs: 15000 }],
     })).resolves.toEqual({ shotIds: [shots[0]!.id] })
+    await expect(execute('get_production_rolls_by_scene', { sceneId, rollId: inserted.rollId })).resolves.toMatchObject({
+      rolls: [{ rollId: inserted.rollId, shots: [{ id: shots[0]!.id, text: description, durationMs: 15000 }] }],
+    })
     await expect(execute('create_production_shots', {
       rollId: inserted.rollId, shots: [{ description: '雾笼罩码头', durationMs: 1500 }],
     })).rejects.toThrow('整数秒')

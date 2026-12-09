@@ -16,7 +16,8 @@ agent-skills/
     ├── character-design/
     ├── interactive-story-design/
     ├── prop-selection/
-    └── video-prompt-writing/
+    ├── video-prompt-writing/
+    └── post-production-sound/
 ```
 
 - `system/` 维护工具、字段、视图、写入约束和供应商接口。运行时从这里加载两份常驻操作指南，专项操作按任务读取。

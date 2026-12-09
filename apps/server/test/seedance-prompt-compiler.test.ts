@@ -61,6 +61,24 @@ describe('seedance prompt compiler', () => {
     expect(compiled.prompt).toBe('海鸥掠过黄昏的海面')
   })
 
+  test('keeps the exact purpose and scope of the prop image even with a prewritten mapping', () => {
+    const purpose = '只补妆台右侧那一部手机的裂纹纹理，维持一部'
+    const scope = '首个分镜至她从妆台拿起手机'
+    const input = {
+      prompt: '首个分镜右侧只有一部碎屏手机，她把那部手机拿起来。\n\n【参考素材映射】\n道具「碎屏手机」：@图片2 为道具外观。',
+      imageLabels: ['Storyboard reference', '道具「碎屏手机」设定图'],
+      imageUsages: [
+        { kind: 'storyboard' as const, purpose: '仅参考对应分镜的构图和动作', scope: '对应编号的分镜' },
+        { purpose, scope },
+      ],
+    }
+    const { prompt } = compileSeedancePrompt(input)
+    expect(prompt).toContain(`@图片2：用途 ${purpose}；作用范围 ${scope}。`)
+    expect(prompt).not.toContain(`@图片1：用途 ${purpose}`)
+    expect(prompt.match(/【参考素材映射】/g)).toHaveLength(1)
+    expect(compileSeedancePrompt({ ...input, prompt }).prompt).toBe(prompt)
+  })
+
   test('adds the storyboard role to an existing mapping without duplicating the block', () => {
     const storyboardEntry = '分镜参考图：@图片1 仅参考对应分镜的构图和动作'
     const input = {

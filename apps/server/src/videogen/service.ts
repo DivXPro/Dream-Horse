@@ -2127,7 +2127,7 @@ export class VideoGenService implements GenJobAdvancer {
     const effectiveBrief = brief || artStyle || timeline ? {
       ...(brief ?? { shotDescription: rawPrompt, camera: {}, characters: [], set: null }),
       ...(artStyle ? { artStyle: artStyle.name } : {}),
-      ...(timeline && !brief?.shots ? { shots: timeline } : {}),
+      ...(timeline ? { shots: timeline } : {}),
     } : undefined
     let composedPrompt: string | undefined
     let composerEngine: string | undefined

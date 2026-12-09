@@ -1,5 +1,6 @@
 import { stripCharacterPresentationLine } from '@dreamloom/script-core'
 import type { CharacterLookAsset, DramaContentLanguage } from '@dreamloom/script-core'
+import type { LocalizedText } from '@dreamloom/agent-runtime/i18n/localized'
 import {
   PROMPT_LANGUAGE_NAMES,
   VIDEO_BRIEF_LABELS,
@@ -129,25 +130,30 @@ export function templateCompose(input: ComposeInput): ComposeResult {
     camera?.lens,
   ].filter((term): term is string => typeof term === 'string' && term !== '')
   if (cameraTerms.length > 0) lines.push(`${labels.camera}:${cameraTerms.join(',')}`)
-  // Roll-level timeline: 镜头表 with per-shot beats (胶片级整条视频).
+  // Keep the production beats ahead of reference prose if the prompt needs trimming.
+  const timelineLines: string[] = []
   if (brief?.shots && brief.shots.length > 0) {
     const total = brief.shots.every((shot) => shot.durationSec !== undefined)
       ? brief.shots.reduce((sum, shot) => sum + (shot.durationSec ?? 0), 0)
       : durationSec
-    lines.push(VIDEO_TIMELINE_SUMMARY[language](labels.timeline, brief.shots.length, total))
+    timelineLines.push(VIDEO_TIMELINE_SUMMARY[language](labels.timeline, brief.shots.length, total))
     brief.shots.forEach((shot, index) => {
       const timing = shot.durationSec === undefined ? '' : `${shot.durationSec}s `
-      lines.push(`${index + 1}. ${timing}${shot.text}`)
+      timelineLines.push(`${index + 1}. ${timing}${shot.text}`)
     })
   }
-  if (brief?.note) lines.push(`${labels.note}:${brief.note}`)
-  lines.push(`${labels.content}:${prompt.trim()}`)
-  lines.push(
+  const note = brief?.note ? [`${labels.note}:${brief.note}`] : []
+  const content = [
+    `${labels.content}:${prompt.trim()}`,
     zh
       ? `${labels.aspect} ${aspectRatio},${labels.duration} ${durationSec} 秒。`
       : `${labels.aspect} ${aspectRatio}, ${labels.duration} ${durationSec}s.`,
-  )
-  return { prompt: clampPrompt(lines.join('\n')), engine: 'template' }
+  ]
+  const draft = [...lines, ...timelineLines, ...note, ...content].join('\n')
+  const prioritized = timelineLines.length > 0 && draft.length > COMPOSED_PROMPT_MAX
+    ? [...timelineLines, ...content, ...lines, ...note].join('\n')
+    : draft
+  return { prompt: clampPrompt(prioritized), engine: 'template' }
 }
 
 export const templateComposer: PromptComposer = {
@@ -170,11 +176,19 @@ const VISUAL_STYLE_RULE =
   '仅沿用材料中选定或用户明确指定的美术风格。没有选定或明确指定的美术风格时,直接省略风格描述,不要根据题材、场景或素材推断或补写画风、渲染媒介、调色或风格参考。保留原有的场景光线、人物造型与镜头信息。'
 const SHOT_TIMING_RULE =
   '保留镜头材料中提供的时长和用户在描述中注明的时长。缺少单镜时长时只按镜号描述，由视频模型分配时长。'
+export const VIDEO_RHYTHM_GUIDANCE: LocalizedText = {
+  'zh-CN': '沿用原提示词和时间轴的叙事任务与观众新增的信息，把它们写成可见动作或可听线索。保留对白原句、已有的对白和反应时长，以及段末可见状态。',
+  en: 'Carry over the segment’s story purpose and what the audience learns from the source prompt and timeline. Express them as visible actions or audible cues. Keep the original dialogue, any stated time for dialogue and reactions, and the visible end state.',
+}
+export const VIDEO_PROP_REFERENCE_GUIDANCE: LocalizedText = {
+  'zh-CN': '镜头描述或素材用途已确认是同一件道具时，保留首帧中该件道具的位置或持有者、状态及后续移动；独立道具图只补这件道具的外观，数量由镜头决定。仅凭同名或同款不能合并不同实物。',
+  en: 'When the shot text or material usage identifies the same physical prop, keep its opening position or holder, condition, and subsequent movement. A separate prop image supplies only that prop’s appearance; the shot determines the number of objects. Matching names or models alone do not identify the same object.',
+}
 
 /** The Chinese provider-facing contract plus one language override per drama. */
 function composerSystemPrompt(provider: string | undefined, language: DramaContentLanguage | undefined): string {
   const contract = provider === 'seedance' ? SEEDANCE_SYSTEM_PROMPT : SYSTEM_PROMPT
-  const base = `${contract}\n\n${VISUAL_STYLE_RULE}\n\n${SHOT_TIMING_RULE}`
+  const base = [contract, VISUAL_STYLE_RULE, SHOT_TIMING_RULE, VIDEO_RHYTHM_GUIDANCE['zh-CN'], VIDEO_PROP_REFERENCE_GUIDANCE['zh-CN']].join('\n\n')
   if (!language || language === 'zh-CN') return base
   const name = PROMPT_LANGUAGE_NAMES[language]
   return `${base}\n\nLanguage override (takes precedence over any Chinese-output requirement above): the final prompt must be written entirely in ${name}. Keep character and entity names verbatim. The materials may use Chinese field labels; those are scaffolding only. Do not translate dialogue into another language; preserve its meaning in ${name}.`

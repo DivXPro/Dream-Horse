@@ -47,13 +47,20 @@ describe('buildAgentSystemPrompt', () => {
       expect(prompt).toMatch(/load_agent_skill[^\n]+`screenwriting`/)
       expect(prompt).toContain('`update_block_range`')
       expect(prompt).toContain('`manage_script_task`')
-      expect(prompt).toContain('- [creative] screenwriting (version 1.0.2):')
+      expect(prompt).toMatch(/- \[creative\] screenwriting \(version 1\.2\.0\):[^\n]+剧本会诊/)
       expect(prompt).not.toContain('references/story-development.md')
       expect(prompt).not.toContain('references/scene-craft.md')
       expect(prompt).not.toContain('references/dialogue.md')
+      expect(prompt).not.toContain('references/script-review.md')
     } finally {
       warn.mockRestore()
     }
+  })
+
+  test('lists the post-production sound skill without loading its cue workflow into ordinary chat', () => {
+    const prompt = buildAgentSystemPrompt()
+    expect(prompt).toMatch(/- \[creative\] post-production-sound \(version 1\.0\.0\):[^\n]+Cue Sheet/)
+    expect(prompt).not.toContain('## 按实际时间码交付 Cue Sheet')
   })
 
   test('leaves visual style unspecified unless it is selected or explicitly requested', () => {

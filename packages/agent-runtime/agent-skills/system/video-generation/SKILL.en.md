@@ -2,7 +2,7 @@
 name: video-generation
 description: Use when planning, normalizing, or submitting a DreamHorse video generation task. Covers creative prompt normalization, structured materials, shot timelines, reference purposes/scopes, and the one-submit task contract shared by all video providers.
 metadata:
-  version: "1.2.0"
+  version: "1.4.0"
 ---
 
 # Video generation (shared layer)
@@ -11,8 +11,8 @@ This skill is provider-neutral. Model fields, reference syntax and material limi
 
 ## Workflow
 
-1. Read the roll prompt, shot timeline, and registered characters/sets/props. Call `list_characters` / `list_sets` / `list_props` when needed.
-2. Load `video-prompt-writing` with `load_agent_skill` to develop the creative prompt.
+1. Read the roll prompt, shot timeline, and registered characters/sets/props. Call `list_characters` / `list_sets` / `list_props` when needed. Production shot descriptions travel in `timeline[].text`, including explicit dialogue and reaction timing when automatic timing is enabled.
+2. Load `video-prompt-writing` with `load_agent_skill` to develop the creative prompt. Carry the story purpose, new information for the audience, the time needed for dialogue and reactions, and the visible end state into the corresponding shots.
 3. State a **purpose** and **scope** for every reference material, e.g. "character styling photo (three-view sheet): costume and hair, whole film".
 4. Call `submit_video_job` exactly once. Submit entity ids, look intent and material purposes through that tool; never hand-build provider JSON.
 

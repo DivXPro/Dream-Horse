@@ -2,7 +2,7 @@
 name: seedance-video
 description: Use when writing or tuning Seedance 2.5 / Draft / 2.5 flash video prompts, mapping multiple character images and voice audios, or planning Seedance edit, extend, first/last-frame, keyframe, storyboard and white-model tasks. Covers reference numbering, one-character-one-voice binding, material responsibility, prompt structure and the 2.5 API contract.
 metadata:
-  version: "1.0.0"
+  version: "1.1.0"
 ---
 
 # Seedance 2.5 视频
