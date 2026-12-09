@@ -55,6 +55,7 @@ export type FormaModelOutput = { glb: ArrayBuffer; vertexCount: number } | { err
 export type CameraIpc = {
   loadScene(address: SceneAddress): Promise<CameraSceneSnapshot>
   loadBackgroundScene(): Promise<SceneAddress & CameraSceneSnapshot>
+  confirmBackgroundSave(requestId: number): Promise<void>
   editorMounted(input: { projectId: string; revision: number }): Promise<void>
   prepareSceneClose(input: { projectId: string }): Promise<void>
   cancelSceneClose(input: { projectId: string }): Promise<void>
@@ -69,12 +70,13 @@ export type CameraIpc = {
   onOpenStage(handler: (target: StageNavigation) => void): () => void
   sceneReady(input: { projectId: string; destination: CameraProductionDestination }): Promise<void>
   sceneClosed(scene: { projectId: string }): Promise<void>
-  onCommand(handler: (command: CameraCommand) => Promise<void>): () => void
+  onCommand(handler: (command: CameraCommand, requestId: number) => Promise<void>): () => void
 }
 
 export const cameraChannels = {
   loadScene: 'camera-studio:load-scene',
   loadBackgroundScene: 'camera-studio:load-background-scene',
+  confirmBackgroundSave: 'camera-studio:confirm-background-save',
   editorMounted: 'camera-studio:editor-mounted',
   prepareSceneClose: 'camera-studio:prepare-scene-close',
   cancelSceneClose: 'camera-studio:cancel-scene-close',

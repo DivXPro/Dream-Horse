@@ -10,6 +10,7 @@ import { cameraChannels } from '../src/camera-protocol.js'
 const electron = vi.hoisted(() => ({
   handlers: new Map<string, (event: unknown, ...args: unknown[]) => unknown>(),
   showSaveDialog: vi.fn(),
+  showMessageBox: vi.fn(async () => ({ response: 0, checkboxChecked: false })),
 }))
 
 vi.mock('electron', async () => {
@@ -21,7 +22,8 @@ vi.mock('electron', async () => {
       },
       removeHandler: (channel: string) => { electron.handlers.delete(channel) },
     }),
-    dialog: { showSaveDialog: electron.showSaveDialog },
+    app: { getLocale: () => 'zh-CN' },
+    dialog: { showSaveDialog: electron.showSaveDialog, showMessageBox: electron.showMessageBox },
   }
 })
 
@@ -38,7 +40,7 @@ const webContents = Object.assign(new EventEmitter(), {
   setBackgroundThrottling: vi.fn(),
   isDestroyed: vi.fn(() => false),
 })
-const win = Object.assign(windowEvents, { webContents, close: vi.fn() }) as unknown as BrowserWindow
+const win = Object.assign(windowEvents, { webContents, close: vi.fn(), isDestroyed: () => false }) as unknown as BrowserWindow
 const sender = { sender: webContents, senderFrame: { url: origin, parent: null } }
 const backgroundContents = Object.assign(new EventEmitter(), { send: vi.fn() })
 const backgroundWindow = Object.assign(new EventEmitter(), {
@@ -63,6 +65,7 @@ beforeEach(async () => {
   webContents.getBackgroundThrottling.mockReturnValue(true)
   webContents.setBackgroundThrottling.mockClear()
   electron.showSaveDialog.mockReset()
+  electron.showMessageBox.mockClear()
   makeBackground.mockClear()
   backgroundContents.send.mockClear()
   backgroundWindow.destroy.mockReset()
@@ -76,10 +79,156 @@ afterEach(() => {
   windowEvents.emit('closed')
   windowEvents.removeAllListeners()
   webContents.removeAllListeners()
+  vi.useRealTimers()
   vi.unstubAllGlobals()
 })
 
 describe('Agent IPC for the active Camera Studio scene', () => {
+  async function inspectBackground(lifetime: AbortController, mount = true) {
+    const result = bindCameraAgentSession(win, scope, lifetime.signal)({ type: 'inspect' })
+    if (mount) await invokeBackground(cameraChannels.editorMounted, { projectId: address.projectId, revision: 1 })
+    await vi.advanceTimersByTimeAsync(0)
+    const [channel, request] = backgroundContents.send.mock.lastCall!
+    expect(channel).toBe(cameraChannels.agentCommand)
+    ipcMain.emit(cameraChannels.agentResult, backgroundSender, request.id, {
+      ok: true, result: { type: 'inspect', sceneId: 'stage_1', name: 'Studio', revision: 1, activeCameraId: null, cameras: [] },
+    })
+    await result
+  }
+
+  function backgroundDisposalId(): number {
+    expect(backgroundContents.send).toHaveBeenLastCalledWith(cameraChannels.command, expect.any(Number), { type: 'dispose' })
+    return backgroundContents.send.mock.lastCall![1]
+  }
+
+  it('keeps a background editor across turns, then reclaims it and resumes the current scene', async () => {
+    vi.useFakeTimers()
+    await invoke(cameraChannels.sceneClosed, { projectId: address.projectId })
+    const first = new AbortController()
+    await inspectBackground(first)
+    await vi.advanceTimersByTimeAsync(30_000)
+    expect(backgroundWindow.destroy).not.toHaveBeenCalled()
+    first.abort()
+
+    await vi.advanceTimersByTimeAsync(29_999)
+    const second = new AbortController()
+    await inspectBackground(second, false)
+    await vi.advanceTimersByTimeAsync(1)
+    expect(makeBackground).toHaveBeenCalledOnce()
+    expect(backgroundWindow.destroy).not.toHaveBeenCalled()
+    second.abort()
+
+    await vi.advanceTimersByTimeAsync(30_000)
+    const disposeId = backgroundDisposalId()
+    const third = new AbortController()
+    const reopening = bindCameraAgentSession(win, scope, third.signal)({ type: 'inspect' })
+    await vi.advanceTimersByTimeAsync(0)
+    expect(makeBackground).toHaveBeenCalledOnce()
+    ipcMain.emit(cameraChannels.commandResult, backgroundSender, disposeId)
+    await vi.advanceTimersByTimeAsync(0)
+    expect(backgroundWindow.destroy).toHaveBeenCalledOnce()
+    expect(makeBackground).toHaveBeenCalledTimes(2)
+    await invokeBackground(cameraChannels.editorMounted, { projectId: address.projectId, revision: 1 })
+    await vi.advanceTimersByTimeAsync(0)
+    const [channel, request] = backgroundContents.send.mock.lastCall!
+    expect(channel).toBe(cameraChannels.agentCommand)
+    ipcMain.emit(cameraChannels.agentResult, backgroundSender, request.id, {
+      ok: true, result: { type: 'inspect', sceneId: 'stage_1', name: 'Studio', revision: 1, activeCameraId: null, cameras: [] },
+    })
+    await expect(reopening).resolves.toMatchObject({ sceneId: 'stage_1' })
+    third.abort()
+  })
+
+  it('can reclaim an editor that confirms persistence and then hangs during unload', async () => {
+    vi.useFakeTimers()
+    await invoke(cameraChannels.sceneClosed, { projectId: address.projectId })
+    const lifetime = new AbortController()
+    await inspectBackground(lifetime)
+    lifetime.abort()
+    await vi.advanceTimersByTimeAsync(30_000)
+    const disposeId = backgroundDisposalId()
+    await expect(invoke(cameraChannels.confirmBackgroundSave, disposeId)).rejects.toThrow()
+    await invokeBackground(cameraChannels.confirmBackgroundSave, disposeId)
+    await vi.advanceTimersByTimeAsync(30_000)
+    expect(backgroundWindow.destroy).toHaveBeenCalledOnce()
+    expect(electron.showMessageBox).not.toHaveBeenCalled()
+  })
+
+  it('requires a fresh save checkpoint if another write starts during shutdown', async () => {
+    vi.useFakeTimers()
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {})
+    try {
+      await invoke(cameraChannels.sceneClosed, { projectId: address.projectId })
+      const lifetime = new AbortController()
+      await inspectBackground(lifetime)
+      lifetime.abort()
+      await vi.advanceTimersByTimeAsync(30_000)
+      const firstDispose = backgroundDisposalId()
+      await invokeBackground(cameraChannels.confirmBackgroundSave, firstDispose)
+
+      const newest = { sheetsById: {}, definitionVersion: '1', revisionHistory: [] }
+      vi.mocked(fetch).mockResolvedValueOnce(new Response(null, { status: 503 }))
+      await expect(invokeBackground(cameraChannels.saveScene, { projectId: address.projectId, state: newest }))
+        .rejects.toThrow('[503]')
+      await vi.advanceTimersByTimeAsync(30_000)
+      expect(backgroundWindow.destroy).not.toHaveBeenCalled()
+
+      await vi.advanceTimersByTimeAsync(5_000)
+      const retry = backgroundDisposalId()
+      expect(retry).not.toBe(firstDispose)
+      await expect(invokeBackground(cameraChannels.confirmBackgroundSave, firstDispose)).rejects.toThrow()
+      vi.mocked(fetch).mockResolvedValueOnce(new Response(null, { headers: { ETag: '"2"' } }))
+      await invokeBackground(cameraChannels.saveScene, { projectId: address.projectId, state: newest })
+      await invokeBackground(cameraChannels.confirmBackgroundSave, retry)
+      ipcMain.emit(cameraChannels.commandResult, backgroundSender, retry)
+      await vi.advanceTimersByTimeAsync(0)
+      expect(backgroundWindow.destroy).toHaveBeenCalledOnce()
+      expect(electron.showMessageBox).not.toHaveBeenCalled()
+    } finally {
+      log.mockRestore()
+    }
+  })
+
+  it('retains unsaved changes and warns after a bounded number of failed attempts', async () => {
+    vi.useFakeTimers()
+    await invoke(cameraChannels.sceneClosed, { projectId: address.projectId })
+    const lifetime = new AbortController()
+    await inspectBackground(lifetime)
+    vi.mocked(fetch).mockResolvedValue(new Response(null, { status: 503 }))
+    await expect(invokeBackground(cameraChannels.saveScene, {
+      projectId: address.projectId, state: { sheetsById: {}, definitionVersion: '1', revisionHistory: [] },
+    })).rejects.toThrow('[503]')
+    lifetime.abort()
+    await vi.advanceTimersByTimeAsync(30_000)
+    for (let attempt = 0; attempt < 3; attempt++) {
+      const disposeId = backgroundDisposalId()
+      await expect(invokeBackground(cameraChannels.confirmBackgroundSave, disposeId)).rejects.toThrow()
+      ipcMain.emit(cameraChannels.commandResult, backgroundSender, disposeId, 'Scene save failed')
+      await vi.advanceTimersByTimeAsync(5_000)
+    }
+    await vi.advanceTimersByTimeAsync(60_000)
+    expect(backgroundContents.send.mock.calls.filter(([channel]) => channel === cameraChannels.command)).toHaveLength(3)
+    expect(backgroundWindow.destroy).not.toHaveBeenCalled()
+    expect(electron.showMessageBox).toHaveBeenCalledOnce()
+  })
+
+  it('resumes idle reclamation when a failed background save keeps the app open', async () => {
+    vi.useFakeTimers()
+    await invoke(cameraChannels.sceneClosed, { projectId: address.projectId })
+    const lifetime = new AbortController()
+    await inspectBackground(lifetime)
+    lifetime.abort()
+    const quit = expect(disposeCameraWindow(win)).rejects.toThrow('Scene save failed')
+    await vi.advanceTimersByTimeAsync(0)
+    ipcMain.emit(cameraChannels.commandResult, backgroundSender, backgroundDisposalId(), 'Scene save failed')
+    await quit
+    expect(backgroundWindow.destroy).not.toHaveBeenCalled()
+    await vi.advanceTimersByTimeAsync(30_000)
+    ipcMain.emit(cameraChannels.commandResult, backgroundSender, backgroundDisposalId())
+    await vi.advanceTimersByTimeAsync(0)
+    expect(backgroundWindow.destroy).toHaveBeenCalledOnce()
+  })
+
   it('keeps the scene mounted when the window close was already canceled', async () => {
     const sends = webContents.send.mock.calls.length
     windowEvents.emit('close', { defaultPrevented: true, preventDefault: vi.fn() })

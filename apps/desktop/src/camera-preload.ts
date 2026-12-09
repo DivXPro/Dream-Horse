@@ -14,6 +14,7 @@ import { agentPluginChannels, type AgentPlugins } from './agent-plugins-protocol
 const api: CameraIpc = {
   loadScene: (address) => ipcRenderer.invoke(cameraChannels.loadScene, address),
   loadBackgroundScene: () => ipcRenderer.invoke(cameraChannels.loadBackgroundScene),
+  confirmBackgroundSave: (requestId) => ipcRenderer.invoke(cameraChannels.confirmBackgroundSave, requestId),
   editorMounted: (input) => ipcRenderer.invoke(cameraChannels.editorMounted, input),
   prepareSceneClose: (input) => ipcRenderer.invoke(cameraChannels.prepareSceneClose, input),
   cancelSceneClose: (input) => ipcRenderer.invoke(cameraChannels.cancelSceneClose, input),
@@ -65,7 +66,7 @@ const api: CameraIpc = {
     const receive = async (_event: Electron.IpcRendererEvent, requestId: number, input: unknown) => {
       if (!Number.isSafeInteger(requestId)) return
       try {
-        await handler(parseCameraCommand(input))
+        await handler(parseCameraCommand(input), requestId)
         ipcRenderer.send(cameraChannels.commandResult, requestId)
       } catch (error) {
         ipcRenderer.send(cameraChannels.commandResult, requestId, error instanceof Error ? error.message : String(error))

@@ -103,7 +103,11 @@ async function runStageEdit(api: CameraStudioApi, project: IProject, { expectedR
     }
     case 'transformGroup': {
       const { groupId, translation, rotation, scale, pivot } = operation
-      const { revision } = await requireSceneCollections(api).transform({
+      const collections = requireSceneCollections(api)
+      const group = (await collections.list()).find(({ id }) => id === groupId)
+      if (group) await Promise.all(group.objectIds.map((id) => waitForMountedStageObject(api, id, signal)))
+      assertCameraAgentActive(signal)
+      const { revision } = await collections.transform({
         id: groupId, expectedRevision,
         ...(translation !== undefined && { translation }),
         ...(rotation !== undefined && { rotation }),

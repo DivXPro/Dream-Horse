@@ -45,9 +45,17 @@ export async function installBackgroundStageEditor(ipc: CameraIpc) {
         return renderCameraExport(editor, command, signal)
       },
     })
+    let inspectingRestoredScene = true
     const agent = listenForDesktopCameraAgent(ipc, (request, signal) =>
       takeover.run(request.turnId, signal, async (view) => {
-        if (request.command.type === 'updateCamera') {
+        if (request.command.type === 'inspect' && inspectingRestoredScene) {
+          // Scene metadata is restored before its meshes are ready. Give the
+          // first inspection time to read their transforms after a cold start.
+          await waitForCameraModels(api, signal).catch((error: unknown) => {
+            if (!(error instanceof CameraAgentError) || error.code !== 'EDITOR_UNAVAILABLE') throw error
+          })
+          inspectingRestoredScene = false
+        } else if (request.command.type === 'updateCamera') {
           await waitForMountedStageObject(api, request.command.objectId, signal)
         }
         const result = await runCameraAgentCommand(editor, { dramaId, sceneId, name }, request, ipc.saveAgentExport, signal, view, {
@@ -59,10 +67,13 @@ export async function installBackgroundStageEditor(ipc: CameraIpc) {
         return result
       }, request.view))
     const stopTurn = ipc.onAgentTurnEnded((id) => { void takeover.release(id) })
-    const stopCommands = ipc.onCommand(async (command) => {
+    let savingForClose: Promise<void> | undefined
+    const stopCommands = ipc.onCommand(async (command, requestId) => {
       if (command.type !== 'dispose') throw new CameraAgentError('COMMAND_FAILED')
-      await agent.drain()
-      await editor.flushState()
+      // A retried close can arrive while the previous flush is still running.
+      savingForClose ??= agent.drain().then(() => editor.flushState()).finally(() => { savingForClose = undefined })
+      await savingForClose
+      await ipc.confirmBackgroundSave(requestId)
       await editor.closeScene()
       agent.dispose()
       renderer.dispose()

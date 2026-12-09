@@ -10,6 +10,7 @@ import {
   bytesToBase64, createDramaSession, createHttpDramaStore, parseCameraAgentResult, restoreDrama, seedFeatureFilm,
   snapshotRowFromSession, type CameraAgentResult,
 } from '@dreamloom/script-core'
+import { cameraPreviewCaptureSize } from '@dreamloom/script-core/camera-agent'
 import { farmyardCatalogFiles, farmyardStage } from './fixtures/farmyard-stage.js'
 
 const answer = 'The new camera is active and the still image and video are saved.'
@@ -315,24 +316,33 @@ test('Agent keeps editing and sees the walk after the visible 3D scene closes', 
   let rig: string | undefined
   let revision: number
   let existingCameraIds: string[] = []
+  let firstFrame: string | undefined
   let app: ElectronApplication | undefined
   let continueEditing!: () => void
   const mayContinue = new Promise<void>((resolve) => { continueEditing = resolve })
   const model = await startModelServer(async (last, messages) => {
     if (!last) return toolCall('inspect', 'inspect_camera_studio', {})
-    if (last.tool_call_id === 'preview-motion') {
+    if (last.tool_call_id === 'preview-motion-start' || last.tool_call_id === 'preview-motion-end') {
+      const first = last.tool_call_id === 'preview-motion-start'
       const receipt = JSON.parse(last.content)
-      expect(receipt).toEqual({ sceneId: expect.any(String), cameraId: null, timesMs: [0, 3000, 6000] })
+      expect(receipt).toEqual({ sceneId: expect.any(String), cameraId: null, timesMs: first ? [0] : [0, 3000, 6000] })
       const rendered = messages.flatMap((message) => message.role === 'user' && Array.isArray(message.content)
         ? message.content.flatMap((part) => part.type === 'image_url' ? [part.image_url.url] : []) : [])
-      expect(rendered).toHaveLength(3)
-      expect(new Set(rendered).size).toBeGreaterThan(1)
-      for (const url of rendered) {
-        const png = Buffer.from(url.slice('data:image/png;base64,'.length), 'base64')
-        expect(url.startsWith('data:image/png;base64,')).toBe(true)
-        expect(png.subarray(0, 8).toString('hex')).toBe('89504e470d0a1a0a')
-        expect([png.readUInt32BE(16), png.readUInt32BE(20)]).toEqual([768, 432])
+      // The vision request carries only the last frame from the latest capture.
+      expect(rendered.length).toBe(1)
+      const url = rendered[0]!
+      expect(/^data:image\/(?:jpeg|png);base64,/.test(url)).toBe(true)
+      const { loadImage } = await import('@napi-rs/canvas')
+      const image = await loadImage(Buffer.from(url.split(',')[1]!, 'base64'))
+      expect({ width: image.width, height: image.height }).toEqual(cameraPreviewCaptureSize)
+      if (first) {
+        firstFrame = url
+        return toolCall('preview-motion-end', 'preview_camera_studio_frames', {
+          sceneId: receipt.sceneId, timesMs: [0, 3000, 6000],
+          view: { position: { x: 0, y: 9, z: 14 }, target: { x: 0, y: 0, z: 0 } },
+        })
       }
+      expect(firstFrame !== undefined && firstFrame !== url).toBe(true)
       return toolCall('verify-private-camera', 'inspect_camera_studio', { sceneId: receipt.sceneId })
     }
     const response = JSON.parse(last.content)
@@ -383,8 +393,8 @@ test('Agent keeps editing and sees the walk after the visible 3D scene closes', 
       }
       if (last.tool_call_id === 'end') return edit('seek-middle', { type: 'seekTimeline', timeSeconds: 3 })
       if (last.tool_call_id === 'seek-middle') return toolCall('verify', 'inspect_camera_studio', { sceneId: result.sceneId })
-      if (last.tool_call_id === 'seek-start') return toolCall('preview-motion', 'preview_camera_studio_frames', {
-        sceneId: result.sceneId, timesMs: [0, 3000, 6000],
+      if (last.tool_call_id === 'seek-start') return toolCall('preview-motion-start', 'preview_camera_studio_frames', {
+        sceneId: result.sceneId, timesMs: [0],
         view: { position: { x: 0, y: 9, z: 14 }, target: { x: 0, y: 0, z: 0 } },
       })
     }
@@ -816,6 +826,7 @@ test('Agent names placed models and primitives and preserves an instance rename 
 test('Agent transforms eight Forma chairs as a group, then moves and renames the third chair', async () => {
   const workDir = await mkdtemp(join(tmpdir(), 'dreamloom-forma-e2e-'))
   const built = 'Eight chairs share one model and a native group. Chair 3 was moved and renamed independently.'
+  const inspectStoredChairs = 'Inspect the stored chair layout'
   const groupName = 'Audience chair row'
   const renamedChair = 'Aisle chair'
   const chairs = Array.from({ length: 8 }, (_, index) => ({
@@ -887,6 +898,23 @@ test('Agent transforms eight Forma chairs as a group, then moves and renames the
   }
   let input: { sceneId: string; expectedRevision: number; name: string; position: typeof moved }
   const model = await startModelServer((last, messages) => {
+    const userIndex = messages.map(({ role }) => role).lastIndexOf('user')
+    const userContent = messages[userIndex]?.content
+    const userText = typeof userContent === 'string'
+      ? userContent
+      : userContent?.flatMap((part) => part.type === 'text' ? [part.text] : []).join(' ')
+    const inspectionNumber = /Inspect the stored chair layout (\d+)\./.exec(userText ?? '')?.[1]
+    if (inspectionNumber) {
+      const inspection = messages.slice(userIndex + 1).filter(
+        (message): message is LastToolMessage => message.role === 'tool' && message.tool_call_id === 'inspect-stored-chairs',
+      ).at(-1)
+      if (!inspection) return toolCall('inspect-stored-chairs', 'inspect_camera_studio', {})
+      const stored = parseCameraAgentResult(JSON.parse(inspection.content))
+      if (stored.type !== 'inspect') throw new Error('The stored chairs could not be inspected')
+      expect(stored.sceneId).toBe(input.sceneId)
+      expectChairs(stored, true)
+      return { content: `Stored chair layout ${inspectionNumber} verified.` }
+    }
     if (!last) {
       expect(messages.some(({ role, content }) => role === 'system' && content.includes(`[system] forma (version ${formaVersion})`))).toBe(true)
       return toolCall('skill', 'load_agent_skill', { skillId: 'forma' })
@@ -1053,8 +1081,29 @@ test('Agent transforms eight Forma chairs as a group, then moves and renames the
 
     await stage.getByRole('button', { name: 'Close scene', exact: true }).click()
     await expect(stage).toHaveCount(0)
+    const backgroundWindowIds = () => app!.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()
+      .filter((window) => window.webContents.getURL().includes('stage-background-editor'))
+      .map((window) => window.id))
+    async function inspectStoredLayout(number: number) {
+      await panel.getByRole('textbox').fill(`${inspectStoredChairs} ${number}.`)
+      await panel.getByRole('button', { name: 'Send', exact: true }).click()
+      await expect(panel.getByText(`Stored chair layout ${number} verified.`)).toBeVisible({ timeout: 25_000 })
+    }
+    await inspectStoredLayout(1)
+    const firstBackground = await backgroundWindowIds()
+    expect(firstBackground).toHaveLength(1)
+    await inspectStoredLayout(2)
+    expect(await backgroundWindowIds()).toEqual(firstBackground)
+    await expect.poll(backgroundWindowIds, { timeout: 45_000 }).toEqual([])
+    await inspectStoredLayout(3)
+    const restoredBackground = await backgroundWindowIds()
+    expect(restoredBackground).toHaveLength(1)
+    expect(restoredBackground).not.toEqual(firstBackground)
+    expect(model.failures).toEqual([])
+
     await page.evaluate((id) => { location.hash = `#/stage/${id}` }, sceneId)
     await expect(groupRow).toBeVisible({ timeout: 25_000 })
+    expect(await backgroundWindowIds()).toEqual([])
     await expect(groupRow.getByRole('listitem')).toHaveCount(chairs.length)
     await expect(renamedRow).toBeVisible()
   } catch (error) {

@@ -216,8 +216,10 @@ test('dispatches group edits to native collections and reports the member IDs du
     transform: vi.fn().mockResolvedValue({ revision: 10 }),
     delete: vi.fn().mockResolvedValue({ revision: 11 }),
   }
+  const getObject = vi.fn().mockResolvedValue({ mounted: true })
   const { execute } = setup({
     collections,
+    objects: { get: getObject },
     scene: { getSnapshot: async () => ({ revision: 8, objects: [] }) },
     selection: { get: async () => ({ objectIds: [] }), selectObject: vi.fn(), clear: vi.fn() },
     sequence: { getState: async () => ({ length: 10, position: 0, playing: false }) },
@@ -236,6 +238,7 @@ test('dispatches group edits to native collections and reports the member IDs du
 
   expect(collections.create).toHaveBeenCalledExactlyOnceWith({ name, objectIds, expectedRevision: 7 })
   expect(collections.update).toHaveBeenCalledExactlyOnceWith({ id: groupId, name: 'Seats', expectedRevision: 8 })
+  expect(getObject.mock.calls).toEqual(objectIds.map((objectId) => [{ objectId }]))
   expect(collections.transform).toHaveBeenCalledExactlyOnceWith({ id: groupId, ...delta, expectedRevision: 9 })
   expect(collections.delete).toHaveBeenCalledExactlyOnceWith({ id: groupId, expectedRevision: 10 })
 })
