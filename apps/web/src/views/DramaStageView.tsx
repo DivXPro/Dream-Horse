@@ -237,7 +237,9 @@ export function DramaStageView({ dramaId, fetchFn }: DramaStageViewProps) {
             <h1 className="mt-2 text-2xl font-semibold tracking-tight">{t('stage.views.drama.title')}</h1>
             <p className="mt-1 text-sm text-muted-foreground">{t('stage.views.drama.subtitle')}</p>
           </div>
-          <Button onClick={() => setCreateOpen(true)}><Plus data-icon="inline-start" />{t('stage.views.drama.newScene')}</Button>
+          <div className="flex gap-2">
+            <Button onClick={() => setCreateOpen(true)}><Plus data-icon="inline-start" />{t('stage.views.drama.newScene')}</Button>
+          </div>
         </div>
 
         {loadError ? (
