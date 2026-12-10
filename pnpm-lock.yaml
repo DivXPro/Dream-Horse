@@ -4,6 +4,11 @@ settings:
   autoInstallPeers: true
   excludeLinksFromLockfile: false
 
+patchedDependencies:
+  '@dreamerbird/camera-studio@1.9.2':
+    hash: f3f724e62cb8420d225a1da4faef571d4aa91d1f6935f5e46db4947d9cf8c179
+    path: patches/@dreamerbird__camera-studio@1.9.2.patch
+
 importers:
 
   .:
@@ -244,7 +249,7 @@ importers:
         version: 3.2.2(react@19.2.8)
       '@dreamerbird/camera-studio':
         specifier: 1.9.2
-        version: 1.9.2(@dreamerbird/core@1.9.2)(@dreamerbird/studio@1.9.2(@dreamerbird/core@1.9.2)(react-dom@19.2.8(react@19.2.8))(react@19.2.8))(@react-three/fiber@9.8.2(@types/react@19.2.18)(immer@9.0.6)(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(three@0.185.1))(@types/node@22.20.1)(@types/react@19.2.18)(@types/three@0.186.0)(immer@9.0.6)(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(three@0.185.1)
+        version: 1.9.2(patch_hash=f3f724e62cb8420d225a1da4faef571d4aa91d1f6935f5e46db4947d9cf8c179)(@dreamerbird/core@1.9.2)(@dreamerbird/studio@1.9.2(@dreamerbird/core@1.9.2)(react-dom@19.2.8(react@19.2.8))(react@19.2.8))(@react-three/fiber@9.8.2(@types/react@19.2.18)(immer@9.0.6)(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(three@0.185.1))(@types/node@22.20.1)(@types/react@19.2.18)(@types/three@0.186.0)(immer@9.0.6)(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(three@0.185.1)
       '@dreamerbird/core':
         specifier: 1.9.2
         version: 1.9.2
@@ -7077,7 +7082,7 @@ snapshots:
 
   '@dotenvx/primitives@0.8.0': {}
 
-  '@dreamerbird/camera-studio@1.9.2(@dreamerbird/core@1.9.2)(@dreamerbird/studio@1.9.2(@dreamerbird/core@1.9.2)(react-dom@19.2.8(react@19.2.8))(react@19.2.8))(@react-three/fiber@9.8.2(@types/react@19.2.18)(immer@9.0.6)(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(three@0.185.1))(@types/node@22.20.1)(@types/react@19.2.18)(@types/three@0.186.0)(immer@9.0.6)(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(three@0.185.1)':
+  '@dreamerbird/camera-studio@1.9.2(patch_hash=f3f724e62cb8420d225a1da4faef571d4aa91d1f6935f5e46db4947d9cf8c179)(@dreamerbird/core@1.9.2)(@dreamerbird/studio@1.9.2(@dreamerbird/core@1.9.2)(react-dom@19.2.8(react@19.2.8))(react@19.2.8))(@react-three/fiber@9.8.2(@types/react@19.2.18)(immer@9.0.6)(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(three@0.185.1))(@types/node@22.20.1)(@types/react@19.2.18)(@types/three@0.186.0)(immer@9.0.6)(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(three@0.185.1)':
     dependencies:
       '@dreamerbird/core': 1.9.2
       '@dreamerbird/dataverse': 1.9.2
