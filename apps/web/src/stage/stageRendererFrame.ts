@@ -46,7 +46,7 @@ export function installStageRenderer() {
         state: { initialState: structuredClone(snapshot), throttleMs: 0, onStateChange() {} },
         sync: false,
         storage: createHttpLibrarySource({ dramaId, baseUrl: libraryBaseUrl }),
-        assets: { baseUrl: CAMERA_CATALOG_URL },
+        assets: { baseUrl: CAMERA_CATALOG_URL, includeBuiltinPoses: false },
         scene: { includeDemoModel: false, captureOnly },
       }).open()
     },

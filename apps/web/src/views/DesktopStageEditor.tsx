@@ -148,7 +148,7 @@ export function DesktopStageEditor({ sceneId, dramaId, libraryBaseUrl, ipc, retu
         state: { initialState, throttleMs: 0, onStateChange: (state) => saveScene({ projectId, state }) },
         sync: false,
         onSaveExport: saveExport,
-        assets: { baseUrl: CAMERA_CATALOG_URL },
+        assets: { baseUrl: CAMERA_CATALOG_URL, includeBuiltinPoses: false },
         storage: library,
         scene: { includeDemoModel: false },
         ui: {

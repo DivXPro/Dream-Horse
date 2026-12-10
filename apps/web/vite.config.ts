@@ -29,7 +29,10 @@ function cameraCatalog(): Plugin {
       })
     },
     async writeBundle() {
-      await cp(source, output, { recursive: true })
+      await cp(source, output, {
+        recursive: true,
+        filter: (path) => normalizePath(path) !== `${source}/poseThumbs`,
+      })
     },
   }
 }

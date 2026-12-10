@@ -1,4 +1,5 @@
 import type { FastifyInstance, FastifyReply } from 'fastify'
+import { createHash } from 'node:crypto'
 import { and, asc, eq, notExists, or } from 'drizzle-orm'
 import { createId } from '@dreamloom/script-core'
 import type { StageBlobRef, StageLibraryEntry } from '@dreamloom/script-core'
@@ -21,6 +22,7 @@ import {
   storeStageBlob,
 } from '../stage/blobs.js'
 import { importStageLibraryEntry, publishStageLibraryEntry } from '../stage/publishing.js'
+import { stagePackMetadata, type StagePackRegistry } from '../stage/packs.js'
 
 const RIG_ALIASES_KEY = 'stage.rigAliases'
 const BLOB_ROLES = new Set(['model', 'animation', 'thumbnail', 'texture'])
@@ -84,7 +86,7 @@ function publishingError(
   })
 }
 
-export function stageLibraryRoutes(app: FastifyInstance) {
+export function stageLibraryRoutes(app: FastifyInstance, { registry }: { registry: StagePackRegistry }) {
   const db = app.db
   const storage = app.storage
 
@@ -126,16 +128,32 @@ export function stageLibraryRoutes(app: FastifyInstance) {
       conditions.push(eq(scene3dLibraryEntries.kind, kind as 'model' | 'pose' | 'animation'))
     }
     const rows = await db
-      .select({ entry: scene3dLibraryEntries.entryJson })
+      .select({ entry: scene3dLibraryEntries.entryJson, groupId: scene3dLibraryEntries.cloneGroupId })
       .from(scene3dLibraryEntries)
       .where(and(...conditions))
       .orderBy(asc(scene3dLibraryEntries.name), asc(scene3dLibraryEntries.id))
-    return { entries: rows.map((row) => row.entry) }
+    const missingGroups = new Set(rows.filter(({ entry, groupId }) =>
+      groupId?.startsWith('stagepack_') && typeof entry === 'object' && entry !== null && !('pack' in entry),
+    ).map(({ groupId }) => groupId))
+    const metadata = new Map<string, ReturnType<typeof stagePackMetadata>>()
+    if (missingGroups.size) {
+      const catalog = await registry.catalogForInstalledEntries().catch(() => undefined)
+      for (const pack of catalog?.packs ?? []) {
+        for (const category of pack.categories) {
+          const groupId = registry.groupId(dramaId, pack, category)
+          if (missingGroups.has(groupId)) metadata.set(groupId, stagePackMetadata(pack, category))
+        }
+      }
+    }
+    return { entries: rows.map(({ entry, groupId }) => {
+      const pack = groupId && metadata.get(groupId)
+      return pack && typeof entry === 'object' && entry !== null ? { ...entry, pack } : entry
+    }) }
   })
 
   app.get('/api/dramas/:dramaId/stage-library/entries/:entryId', async (request, reply) => {
     const { dramaId, entryId } = request.params as { dramaId: string; entryId: string }
-    const row = (
+    let row = (
       await db
         .select({ entry: scene3dLibraryEntries.entryJson })
         .from(scene3dLibraryEntries)
@@ -148,6 +166,34 @@ export function stageLibraryRoutes(app: FastifyInstance) {
           stageCloneVisible(db, scene3dLibraryEntries.cloneGroupId),
         ))
     )[0]
+    if (!row && /^seed-pose-[a-z0-9]+(?:-[a-z0-9]+)*$/.test(entryId)) {
+      const key = entryId.slice('seed-pose-'.length)
+      const sourceId = `entry-${createHash('sha256').update(key).digest('hex').slice(0, 24)}`
+      const candidates = await db.select({
+        id: scene3dLibraryEntries.id,
+        groupId: scene3dLibraryEntries.cloneGroupId,
+      }).from(scene3dLibraryEntries).where(and(
+        eq(scene3dLibraryEntries.dramaId, dramaId),
+        eq(scene3dLibraryEntries.kind, 'pose'),
+        stageCloneVisible(db, scene3dLibraryEntries.cloneGroupId),
+      ))
+      const match = candidates.find(({ id, groupId }) =>
+        groupId?.startsWith('stagepack_')
+        && id === `stageasset_${createHash('sha256').update(`${groupId}:${sourceId}`).digest('hex')}`,
+      )
+      if (match) {
+        const resolved = (await db.select({ entry: scene3dLibraryEntries.entryJson })
+          .from(scene3dLibraryEntries)
+          .where(and(
+            eq(scene3dLibraryEntries.id, match.id),
+            eq(scene3dLibraryEntries.dramaId, dramaId),
+            stageCloneVisible(db, scene3dLibraryEntries.cloneGroupId),
+          )))[0]
+        if (resolved && typeof resolved.entry === 'object' && resolved.entry !== null) {
+          row = { entry: { ...resolved.entry, id: entryId, canonicalId: match.id } }
+        }
+      }
+    }
     if (!row) return notFound(reply, 'library entry not found')
     return row
   })
@@ -173,6 +219,9 @@ export function stageLibraryRoutes(app: FastifyInstance) {
     }
     if (existing && existing.dramaId !== dramaId) {
       return notFound(reply, 'library entry not found')
+    }
+    if (existing?.cloneGroupId?.startsWith('stagepack_')) {
+      return conflict(reply, 'STAGE_PACK_ENTRY_READONLY', 'installed stage pack entries are read-only')
     }
 
     const uniqueBlobIds = [...new Set(parsed.blobRefs.map((ref) => ref.blobId))]
@@ -278,6 +327,9 @@ export function stageLibraryRoutes(app: FastifyInstance) {
     }
     if (!existing || existing.dramaId !== dramaId) {
       return notFound(reply, 'library entry not found')
+    }
+    if (existing.cloneGroupId?.startsWith('stagepack_')) {
+      return conflict(reply, 'STAGE_PACK_ENTRY_READONLY', 'installed stage pack entries are read-only')
     }
     await reconcileStageReferenceCaches(db, true)
     const scenes = await db

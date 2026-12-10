@@ -736,3 +736,40 @@ test('未知场景 ID 显示未找到错误而不是全局场景目录', async (
   expect(screen.queryByRole('heading', { name: '全局摄影棚场景库' })).not.toBeInTheDocument()
   expect(bootApp).not.toHaveBeenCalled()
 })
+
+test('插件菜单按所选剧目下载动作与姿势分类', async () => {
+  location.hash = '#/customize'
+  window.dreamloomPlugins = { list: vi.fn(async () => ({ plugins: [] })), install: vi.fn(), remove: vi.fn() }
+  const fetchMock = vi.fn<typeof fetch>(async (input, init) => {
+    const url = String(input)
+    if (url.endsWith('/api/dramas')) return Response.json({ dramas: [{ id: 'first', name: '剧目一' }, { id: 'second', name: '剧目二' }] })
+    if (init?.method === 'POST') return new Response(null, { status: 204 })
+    if (url.includes('/stage-packs')) return Response.json({ packs: [{
+      id: 'mixamo', version: '1.0.0', name: 'Mixamo', kind: 'animation',
+      categories: [{ id: 'walk', name: '走路', size: 1024, count: 1, installed: false }],
+    }] })
+    return new Response(null, { status: 404 })
+  })
+  vi.stubGlobal('fetch', fetchMock)
+  const app = render(<App />)
+  try {
+    fireEvent.click(await screen.findByRole('button', { name: '动作与姿势' }))
+    const page = within(await screen.findByRole('main', { name: '动作与姿势' }))
+    expect(location.hash).toBe('#/customize/stage-packs')
+    const picker = await page.findByRole('combobox', { name: '选择剧目' })
+    expect(page.getByRole('button', { name: '动作与姿势库' })).toBeDisabled()
+    fireEvent.change(picker, { target: { value: 'second' } })
+    fireEvent.click(page.getByRole('button', { name: '动作与姿势库' }))
+    const dialog = within(await screen.findByRole('dialog'))
+    fireEvent.click(await dialog.findByRole('checkbox', { name: /走路/ }))
+    fireEvent.click(dialog.getByRole('button', { name: '下载所选分类' }))
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledWith(
+      expect.stringContaining('/api/dramas/second/stage-packs/mixamo/1.0.0/walk'),
+      expect.objectContaining({ method: 'POST' }),
+    ))
+  } finally {
+    app.unmount()
+    vi.unstubAllGlobals()
+    delete window.dreamloomPlugins
+  }
+})

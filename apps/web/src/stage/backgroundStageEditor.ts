@@ -22,7 +22,7 @@ export async function installBackgroundStageEditor(ipc: CameraIpc) {
     state: { initialState, throttleMs: 0, onStateChange: (state) => ipc.saveScene({ projectId, state }) },
     sync: false,
     storage: library,
-    assets: { baseUrl: CAMERA_CATALOG_URL },
+    assets: { baseUrl: CAMERA_CATALOG_URL, includeBuiltinPoses: false },
     scene: { includeDemoModel: false },
   })
 

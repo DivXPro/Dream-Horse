@@ -144,7 +144,7 @@ function StageEditorContent({
       },
     },
     storage,
-    assets: { baseUrl: CAMERA_CATALOG_URL },
+    assets: { baseUrl: CAMERA_CATALOG_URL, includeBuiltinPoses: false },
     onSaveExport,
     onSceneClosed: () => {
       if (location.hash === sceneHash) {

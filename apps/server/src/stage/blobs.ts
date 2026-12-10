@@ -27,14 +27,14 @@ export function stageCloneVisible(db: StageDb, cloneGroupId: SQLWrapper) {
 
 export async function storeStageBlob(
   { db, storage }: { db: StageDb; storage: ObjectStorage },
-  { dramaId, buffer, mimeType }: { dramaId: string; buffer: Buffer; mimeType: string },
+  { dramaId, buffer, mimeType, userId = LOCAL_USER_ID }: { dramaId: string; buffer: Buffer; mimeType: string; userId?: string },
 ) {
   const blobId = createHash('sha256').update(buffer).digest('hex')
   const storageKey = `stage/${blobId}`
   await db.insert(scene3dBlobs).values({
     id: blobId,
     dramaId,
-    userId: LOCAL_USER_ID,
+    userId,
     sha256: blobId,
     mimeType,
     sizeBytes: buffer.byteLength,
@@ -43,7 +43,7 @@ export async function storeStageBlob(
   }).onConflictDoNothing()
   await db.insert(scene3dBlobGrants).values({
     dramaId,
-    userId: LOCAL_USER_ID,
+    userId,
     blobId,
     createdAt: Date.now(),
   }).onConflictDoNothing()

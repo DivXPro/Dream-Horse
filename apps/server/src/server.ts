@@ -11,6 +11,8 @@ import { dramaRoutes } from './routes/drama.js'
 import { outlineRoutes } from './routes/outline.js'
 import { stageRoutes } from './routes/stage.js'
 import { stageLibraryRoutes } from './routes/stageLibrary.js'
+import { stagePackRoutes } from './routes/stage-packs.js'
+import { StagePackRegistry, type StagePackRegistryOptions } from './stage/packs.js'
 import { entityRoutes } from './routes/entities.js'
 import { assetRoutes } from './routes/assets.js'
 import { cameraExportRoutes } from './routes/camera-exports.js'
@@ -69,6 +71,7 @@ export type BuildServerOptions = {
   dbPath: string
   assetStorage: ObjectStorage
   interactionPluginRegistry?: InteractionPluginRegistry
+  stagePackRegistry?: StagePackRegistryOptions
   localDataRoot?: LocalDataRoot
   pickDataDirectory?: (current: string) => Promise<string | null>
   migrationsFolder?: string
@@ -283,7 +286,11 @@ export async function buildServer(opts: BuildServerOptions): Promise<FastifyInst
   await app.register(dramaRoutes)
   await app.register(outlineRoutes)
   await app.register(stageRoutes, { ...(browserCamera ? { browserCamera } : {}) })
-  await app.register(stageLibraryRoutes)
+  const stagePackRegistry = new StagePackRegistry(opts.stagePackRegistry ?? {
+    repository: process.env.STAGE_ASSET_REGISTRY_REPO ?? 'DivXPro/dreamhorse-stage-assets',
+  }, app.storage)
+  await app.register(stageLibraryRoutes, { registry: stagePackRegistry })
+  await app.register(stagePackRoutes, { registry: stagePackRegistry })
   await app.register(entityRoutes)
   await app.register(assetRoutes, { maxUploadBytes: opts.maxUploadBytes })
   await app.register(interactionPluginRoutes, {

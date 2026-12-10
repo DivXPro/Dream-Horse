@@ -1,0 +1,369 @@
+diff --git a/dist/assetLibrary/staticCatalogSource.d.ts b/dist/assetLibrary/staticCatalogSource.d.ts
+index dcb4efd43a5df9a33bc53d422759dd1915659728..8722597a216c69f6c328339906cbb066f21fbf56 100644
+--- a/dist/assetLibrary/staticCatalogSource.d.ts
++++ b/dist/assetLibrary/staticCatalogSource.d.ts
+@@ -6,6 +6,7 @@ export type CatalogThumbRenderer<E extends LibraryEntry> = (entry: E) => Promise
+ export type StaticCatalogSourceOpts = {
+     /** 资产文件根(以 / 结尾);缺省惰性取包内 assets/ */
+     baseUrl?: string;
++    includeBuiltinPoses?: boolean;
+     /** 缺省 = 入库的 seedAssetsManifest(测试可注入缩窄版) */
+     manifest?: SeedAssetsManifest;
+     /**
+diff --git a/dist/assetLibrary/staticCatalogSource.js b/dist/assetLibrary/staticCatalogSource.js
+index 0f06d2f5806eb1bf3650b33d4ae57c25fe7d2502..4c44977677808793563ffde8c62f47a89057c442 100644
+--- a/dist/assetLibrary/staticCatalogSource.js
++++ b/dist/assetLibrary/staticCatalogSource.js
+@@ -16,7 +16,6 @@
+  * - baseUrl 缺省惰性解析到包内 assets/(jest 不碰:测试一律显式注入)。
+  */
+ import { LibraryError } from './source';
+-import { buildBuiltinPoseEntries, builtinPoseRig } from './seedBuiltinPoses';
+ import { seedAssetsManifest } from './seedAssetsManifest';
+ function modelEntryId(model) {
+     return model.entryId ?? `seed-model-${model.contentHash}`;
+@@ -41,6 +40,7 @@ export class StaticCatalogSource {
+         this.renderPoseThumb = opts.renderPoseThumb;
+         this.renderModelThumb = opts.renderModelThumb;
+         this.optsBaseUrl = opts.baseUrl;
++        this.includeBuiltinPoses = opts.includeBuiltinPoses ?? true;
+     }
+     baseUrl() {
+         if (!this.resolvedBaseUrl) {
+@@ -51,7 +51,6 @@ export class StaticCatalogSource {
+     }
+     buildEntries() {
+         const byId = new Map();
+-        const thumbFileByKey = new Map(this.manifest.poseThumbs.map((t) => [t.key, t.file]));
+         for (const m of this.manifest.models) {
+             const entry = {
+                 id: modelEntryId(m),
+@@ -95,16 +94,6 @@ export class StaticCatalogSource {
+                 entry.packs = [...packs];
+             byId.set(entry.id, entry);
+         }
+-        for (const p of buildBuiltinPoseEntries(builtinPoseRig(this.manifest))) {
+-            const key = p.id.slice('seed-pose-'.length);
+-            const thumbFile = thumbFileByKey.get(key);
+-            byId.set(p.id, {
+-                ...p,
+-                thumbnailId: thumbFile
+-                    ? `${PREFIX}poseThumbs/${thumbFile}`
+-                    : `${PREFIX}runtime/pose/${p.id}`,
+-            });
+-        }
+         return byId;
+     }
+     entries() {
+diff --git a/dist/assetLibrary/types.d.ts b/dist/assetLibrary/types.d.ts
+index 86e59f63feac35eeed05a3dba89f417442d7526a..5936fd0afab88b1ec9ee65b428e423b849cbaf32 100644
+--- a/dist/assetLibrary/types.d.ts
++++ b/dist/assetLibrary/types.d.ts
+@@ -32,9 +32,19 @@ export type PoseCoordinateSystem = {
+         parentRotation: [number, number, number, number];
+     }>;
+ };
++export type PosePack = {
++    id: string;
++    version: string;
++    name: string;
++    category: {
++        id: string;
++        name: string;
++    };
++};
+ export type PoseEntry = {
+     id: string;
+     kind: 'pose';
++    pack?: PosePack;
+     name: string;
+     rig: RigId;
+     /** 缩略图 blob id(QBX 手势:源包内嵌预览图,管线期导出随包播种) */
+diff --git a/dist/bootstrap.js b/dist/bootstrap.js
+index 9274df9f982cc9921343eb024d40668d9d35c0a5..cd4387f69278784a6239dc88aa3afa6b7e727104 100644
+--- a/dist/bootstrap.js
++++ b/dist/bootstrap.js
+@@ -241,6 +241,7 @@ async function boot(config) {
+     const { sources, idbName } = resolveSources(config);
+     const catalog = new StaticCatalogSource({
+         baseUrl: config.assets?.baseUrl,
++        includeBuiltinPoses: config.assets?.includeBuiltinPoses,
+         // 运行时缩略图渲染器:动态 import 保持模块图轻(避免 library ⇄
+         // poseThumbnail 环),jest 下只有真实渲染路径才求值——与 getLibrary
+         // 缺省接线同款
+diff --git a/dist/config.d.ts b/dist/config.d.ts
+index 17b59472d8cd82c9b777af66174eda72d01952b8..ce746d9d08b2500eebfbb92eedb8c1bb2f998920 100644
+--- a/dist/config.d.ts
++++ b/dist/config.d.ts
+@@ -74,6 +74,7 @@ export interface CameraStudioConfig {
+     assets?: {
+         /** 内置目录文件根，缺省为包内 assets。 */
+         baseUrl?: string;
++        includeBuiltinPoses?: boolean;
+         /** 场景文件的 URL 和上传接口。传入 IProject 时由创建方配置。 */
+         projectStorage?: NonNullable<IProjectConfig['assets']>['storage'];
+     };
+diff --git a/dist/gestureProps.d.ts b/dist/gestureProps.d.ts
+index bfe0a51e78dd918a00efd606aa0c7028f2fce67c..1f9c963839e1d4df97de9fbf84ef9e3b94cc9bec 100644
+--- a/dist/gestureProps.d.ts
++++ b/dist/gestureProps.d.ts
+@@ -16,7 +16,7 @@
+  * 姿势选择框与手势选择框的分家也走 isHandPoseEntry:手势条目只进手势
+  * 框,姿势框回归纯身体姿势(2026-10-05 与用户对齐)。
+  */
+-import type { PoseEntry } from './assetLibrary/types';
++import type { PoseEntry, PosePack } from './assetLibrary/types';
+ import type { PoseBones } from './poseMode/poseOverride';
+ import { poseInterpolate } from './poseMode/poseInterpolate';
+ export type GestureSide = 'left' | 'right';
+@@ -47,6 +47,7 @@ export declare function gesturePropConfigShape(side: GestureSide): {
+ };
+ export type GestureOptionKey = 'none' | `lib:${string}`;
+ export type GestureOption = {
++    pack?: PosePack;
+     key: GestureOptionKey;
+     label: string;
+     disabled?: boolean;
+@@ -62,7 +63,7 @@ export type GestureOption = {
+  */
+ export declare function buildGestureOptions(args: {
+     gestureJson: string;
+-    libEntries: Pick<PoseEntry, 'id' | 'name' | 'rig' | 'bones' | 'thumbnailId'>[];
++    libEntries: Pick<PoseEntry, 'id' | 'name' | 'rig' | 'bones' | 'thumbnailId' | 'pack'>[];
+     side: GestureSide;
+     /** 当前选中模型的骨架族;缺省=不过滤 */
+     selectedRig?: string;
+diff --git a/dist/gestureProps.js b/dist/gestureProps.js
+index 351209c0ea693cfcbabbeb598a643e3ccc3d3196..d010a8ac37b6e67fd66e6a400d64cffb9c0c2df8 100644
+--- a/dist/gestureProps.js
++++ b/dist/gestureProps.js
+@@ -23,9 +23,9 @@ export function filterGestureBonesBySide(bones, side) {
+ }
+ /** 条目名字侧:「· 左手/· 右手」后缀;无后缀 = 双手手势 */
+ export function gestureEntryNameSide(name) {
+-    if (name.endsWith('· 左手'))
++    if ((name.endsWith('· 左手') || name.endsWith('· Left Hand')))
+         return 'left';
+-    if (name.endsWith('· 右手'))
++    if ((name.endsWith('· 右手') || name.endsWith('· Right Hand')))
+         return 'right';
+     return null;
+ }
+@@ -87,6 +87,7 @@ export function buildGestureOptions(args) {
+         options.push({
+             key: `lib:${entry.id}`,
+             label: nameOf?.(entry) ?? entry.name,
++            ...(entry.pack ? { pack: entry.pack } : {}),
+             disabled: rigMismatch || undefined,
+             hint: rigMismatch ? t('pg.lib.rigMismatch') : undefined,
+             ...(thumbUrl ? { thumbUrl } : {}),
+diff --git a/dist/gesturePropsEditor.js b/dist/gesturePropsEditor.js
+index ce2b8eadc2e490fdad019d20498d79d39bb871ea..9e2ba93e1e05a44036bb62c6e6342c9d3cdb4674 100644
+--- a/dist/gesturePropsEditor.js
++++ b/dist/gesturePropsEditor.js
+@@ -17,7 +17,8 @@ import React, { useContext, useEffect, useState } from 'react';
+ import { createPortal } from 'react-dom';
+ import { useI18n } from '@dreamerbird/studio/i18n';
+ import { PopoverAutoCloseLock, } from '@dreamerbird/studio/camera-studio';
+-import { getLibrary, useLibraryEntries } from './assetLibrary/library';
++import { getLibrary } from './assetLibrary/library';
++import { useResolvedPoseEntries } from './poseMode/useResolvedPoseEntries';
+ import { useModelThumbUrl } from './assetLibrary/useModelThumbUrl';
+ import { getPlacementEntryForObject } from './PlacementManager';
+ import { buildGestureOptions, gestureDisplayText } from './gestureProps';
+@@ -28,7 +29,7 @@ import { getUiConfig } from './uiConfig';
+ import { useProjectReadOnly, useProjectUserEditing, useUserEditDialog, } from './projectUserEditing';
+ export function GesturePropEditor({ editingTools, value, obj, side, }) {
+     const { t } = useI18n();
+-    const poseEntries = useLibraryEntries('pose');
++    const poseEntries = useResolvedPoseEntries(value ?? '');
+     // 内置手势由 StaticCatalogSource 目录提供(2026-10-10 去播种),无需触发
+     const editing = useProjectUserEditing(obj?.address?.projectId);
+     const readOnly = useProjectReadOnly(editing);
+diff --git a/dist/poseMode/PosePickerFrame.d.ts b/dist/poseMode/PosePickerFrame.d.ts
+index c5399231298dff8384cbf830e1955d372fb0a77a..43f911e08aacf8f4c5946dd8aae4f7c33aa22a21 100644
+--- a/dist/poseMode/PosePickerFrame.d.ts
++++ b/dist/poseMode/PosePickerFrame.d.ts
+@@ -15,6 +15,7 @@
+  * 维持既有语义(姿势模式退出等),框不关。
+  */
+ import React from 'react';
++import type { PosePack } from '../assetLibrary/types';
+ /**
+  * 框体的宽松 props:姿势(PosePickerProps)与手势(GestureOption 组装)
+  * 都结构满足——key 放宽为 string,标题可覆盖(手势框传「选择左手势」)。
+@@ -28,6 +29,7 @@ export type PickerFrameOption = {
+     hint?: string;
+     thumbUrl?: string;
+     category?: PoseCategory;
++    pack?: PosePack;
+ };
+ export type PickerFrameProps = {
+     options: PickerFrameOption[];
+diff --git a/dist/poseMode/PosePickerFrame.js b/dist/poseMode/PosePickerFrame.js
+index 61a5e78fd5e0b33598599e5a4a57640ed7a74fe7..1efebcf600a4e9344d34fb432acd3341c1aa80e2 100644
+--- a/dist/poseMode/PosePickerFrame.js
++++ b/dist/poseMode/PosePickerFrame.js
+@@ -34,11 +34,24 @@ export function PosePickerFrame({ options, current, onPick, onClose, title, }) {
+     const { t } = useI18n();
+     const [query, setQuery] = useState('');
+     const [category, setCategory] = useState('');
+-    const categories = poseCategories.filter((value) => options.some((option) => option.category === value));
++    const categories = options.some((option) => option.pack)
++        ? []
++        : poseCategories.filter((value) => options.some((option) => option.category === value));
+     const activeCategory = category && categories.includes(category) ? category : '';
+     const search = query.trim().toLowerCase();
+     const visibleOptions = options.filter((option) => (!activeCategory || option.category === activeCategory) &&
+         option.label.toLowerCase().includes(search));
++    const groups = new Map();
++    for (const option of visibleOptions) {
++        const pack = option.pack;
++        const key = pack ? JSON.stringify([pack.id, pack.version, pack.category.id]) : '';
++        let group = groups.get(key);
++        if (!group) {
++            group = { pack, options: [] };
++            groups.set(key, group);
++        }
++        group.options.push(option);
++    }
+     const currentLabel = options.find((option) => option.key === current)?.label;
+     const searchLabel = t('pg.picker.searchPoses');
+     return (React.createElement("div", { "data-testid": "PosePickerFrame", tabIndex: -1, onKeyDown: (e) => {
+@@ -65,16 +78,20 @@ export function PosePickerFrame({ options, current, onPick, onClose, title, }) {
+                 } })),
+         categories.length > 0 && (React.createElement("div", { className: "cs-picker-filters" }, ['', ...categories].map((value) => (React.createElement("button", { type: "button", key: value, "aria-pressed": value === activeCategory, onClick: () => setCategory(value) }, t(`pg.picker.category.${value || 'all'}`)))))),
+         React.createElement("div", { className: "cs-asset-grid cs-pose-options" },
+-            visibleOptions.map((opt) => {
+-                const isCurrent = opt.key === current;
+-                return (React.createElement("button", { type: "button", key: opt.key, className: "cs-pose-option", "data-pose-option": opt.key, "data-current": isCurrent ? '' : undefined, "data-disabled": opt.disabled ? '' : undefined, "aria-pressed": isCurrent, disabled: opt.disabled, title: opt.hint?.trim() || opt.label, onClick: () => onPick(opt.key) },
+-                    React.createElement("span", { className: "cs-picker-preview" }, opt.thumbUrl ? (React.createElement("img", { src: opt.thumbUrl, alt: "", draggable: false })) : (React.createElement(Person, { size: 38, weight: "light", "aria-hidden": "true" }))),
+-                    isCurrent && (React.createElement("span", { className: "cs-picker-current", "aria-hidden": "true" },
+-                        React.createElement(Check, { size: 12, weight: "bold" }))),
+-                    React.createElement("span", { className: "cs-picker-card-label" },
+-                        opt.label,
+-                        opt.hint && (React.createElement("span", { className: "cs-pose-option-hint" }, opt.hint.trim())))));
+-            }),
++            [...groups.entries()].map(([key, group]) => (React.createElement(React.Fragment, { key: key },
++                group.pack && (React.createElement("div", { style: { gridColumn: '1 / -1', padding: '8px 4px 2px' } },
++                    React.createElement("strong", null, group.pack.name),
++                    React.createElement("div", null, group.pack.category.name))),
++                group.options.map((opt) => {
++                    const isCurrent = opt.key === current;
++                    return (React.createElement("button", { type: "button", key: opt.key, className: "cs-pose-option", "data-pose-option": opt.key, "data-current": isCurrent ? '' : undefined, "data-disabled": opt.disabled ? '' : undefined, "aria-pressed": isCurrent, disabled: opt.disabled, title: opt.hint?.trim() || opt.label, onClick: () => onPick(opt.key) },
++                        React.createElement("span", { className: "cs-picker-preview" }, opt.thumbUrl ? (React.createElement("img", { src: opt.thumbUrl, alt: "", draggable: false })) : (React.createElement(Person, { size: 38, weight: "light", "aria-hidden": "true" }))),
++                        isCurrent && (React.createElement("span", { className: "cs-picker-current", "aria-hidden": "true" },
++                            React.createElement(Check, { size: 12, weight: "bold" }))),
++                        React.createElement("span", { className: "cs-picker-card-label" },
++                            opt.label,
++                            opt.hint && (React.createElement("span", { className: "cs-pose-option-hint" }, opt.hint.trim())))));
++                })))),
+             visibleOptions.length === 0 && (React.createElement("p", { className: "cs-picker-empty", role: "status" }, t('pg.picker.noResults')))),
+         React.createElement("div", { className: "cs-picker-footer" },
+             t('pg.picker.poseHint'),
+diff --git a/dist/poseMode/PosePropEditor.js b/dist/poseMode/PosePropEditor.js
+index edad9ef8a5add80bce648ee5b4d76420d282d63f..554f333a6aa702fa5be9c3b88bb919a3f6adb5c5 100644
+--- a/dist/poseMode/PosePropEditor.js
++++ b/dist/poseMode/PosePropEditor.js
+@@ -30,7 +30,8 @@ import { usePrism } from '@dreamerbird/react';
+ import { useI18n } from '@dreamerbird/studio/i18n';
+ import { PopoverAutoCloseLock, } from '@dreamerbird/studio/camera-studio';
+ import { useProjectReadOnly, useProjectUserEditing, useUserEditDialog, } from '../projectUserEditing';
+-import { getLibrary, useLibraryEntries } from '../assetLibrary/library';
++import { getLibrary } from '../assetLibrary/library';
++import { useResolvedPoseEntries } from './useResolvedPoseEntries';
+ import { useModelThumbUrl } from '../assetLibrary/useModelThumbUrl';
+ import { getPlacementEntryForObject, getPlacementInstanceForObject, } from '../PlacementManager';
+ import { evaluateStrips, hasSkeletalStripLayer, parseAnimationTracks, } from '../animationStrips/model';
+@@ -50,7 +51,7 @@ import { getPoseKeyframePositions, resolveDefaultPose, writeDefaultPose, } from
+ // pose 属性实为 string,值在使用处收窄
+ const PosePropEditor = ({ editingTools, value, obj, isDefaultPose, }) => {
+     const { t } = useI18n();
+-    const poseEntries = useLibraryEntries('pose');
++    const poseEntries = useResolvedPoseEntries(value ?? '');
+     // 内置姿势由 StaticCatalogSource 目录提供(2026-10-10 去播种),无需触发
+     const userEditing = useProjectUserEditing(obj?.address?.projectId);
+     const readOnly = useProjectReadOnly(userEditing);
+diff --git a/dist/poseMode/poseOptions.d.ts b/dist/poseMode/poseOptions.d.ts
+index c5d476e17c0e708cd289db9901c48a08c5f17a84..d1826ef8deac37ff1f0cd829d4d8340ee8e146a5 100644
+--- a/dist/poseMode/poseOptions.d.ts
++++ b/dist/poseMode/poseOptions.d.ts
+@@ -6,7 +6,7 @@
+  * 会如实报 'custom'(列表里无对应高亮项)。当前值引用已删除的
+  * 库条目时追加置灰缺失项如实显示。
+  */
+-import type { PoseEntry } from '../assetLibrary/types';
++import type { PoseEntry, PosePack } from '../assetLibrary/types';
+ import type { PoseCategory } from './PosePickerFrame';
+ export type PoseOptionKey = 'bind' | `lib:${string}`;
+ /** 当前状态:custom 没有对应弹框选项,仅作状态上报 */
+@@ -17,13 +17,14 @@ export type PoseOption = {
+     disabled?: boolean;
+     hint?: string;
+     category?: PoseCategory;
++    pack?: PosePack;
+     /** 缩略图 URL(条目带 thumbnailId 且解析完成时由调用方注入) */
+     thumbUrl?: string;
+ };
+ export declare function buildPoseOptions(args: {
+     /** 当前 pose 属性值(JSON 字符串,''=绑定/T 姿势) */
+     poseJson: string;
+-    libEntries: Pick<PoseEntry, 'id' | 'name' | 'rig' | 'thumbnailId'>[];
++    libEntries: Pick<PoseEntry, 'id' | 'name' | 'rig' | 'thumbnailId' | 'pack'>[];
+     /** 当前选中模型的骨架族;缺省=不过滤 */
+     selectedRig?: string;
+     /** 缩略图 URL 解析(懒加载 hook 的 getThumbUrl);缺省=无图 */
+diff --git a/dist/poseMode/poseOptions.js b/dist/poseMode/poseOptions.js
+index 9b6fe32719e9f2cf86a1e7a0289dddb69f443f7f..ff5528306863cf4f1ff165eda5f839a802722bb8 100644
+--- a/dist/poseMode/poseOptions.js
++++ b/dist/poseMode/poseOptions.js
+@@ -36,6 +36,7 @@ export function buildPoseOptions(args) {
+             key: `lib:${entry.id}`,
+             label: nameOf?.(entry) ?? entry.name,
+             category: poseCategory(entry.id),
++            ...(entry.pack ? { pack: entry.pack } : {}),
+             disabled: rigMismatch || undefined,
+             hint: rigMismatch ? t('pg.lib.rigMismatch') : undefined,
+             ...(thumbUrl ? { thumbUrl } : {}),
+diff --git a/dist/poseMode/useResolvedPoseEntries.d.ts b/dist/poseMode/useResolvedPoseEntries.d.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..ed045229f7b6d142c2e3483eced8181326ae6072
+--- /dev/null
++++ b/dist/poseMode/useResolvedPoseEntries.d.ts
+@@ -0,0 +1,3 @@
++import type { PoseEntry } from '../assetLibrary/types';
++export declare function useResolvedPoseEntries(value: string): PoseEntry[];
++//# sourceMappingURL=useResolvedPoseEntries.d.ts.map
+\ No newline at end of file
+diff --git a/dist/poseMode/useResolvedPoseEntries.js b/dist/poseMode/useResolvedPoseEntries.js
+new file mode 100644
+index 0000000000000000000000000000000000000000..07a449a6a26240953840efede1a460e78e7cfaf5
+--- /dev/null
++++ b/dist/poseMode/useResolvedPoseEntries.js
+@@ -0,0 +1,26 @@
++import { useEffect, useMemo, useState } from 'react';
++import { getLibrary, useLibraryEntries } from '../assetLibrary/library';
++import { parsePoseValue } from './poseValue';
++export function useResolvedPoseEntries(value) {
++    const entries = useLibraryEntries('pose');
++    const parsed = parsePoseValue(value);
++    const id = parsed?.kind === 'lib' ? parsed.id : undefined;
++    const missing = id && !entries.some((entry) => entry.id === id) ? id : undefined;
++    const [resolved, setResolved] = useState();
++    useEffect(() => {
++        let cancelled = false;
++        setResolved(undefined);
++        if (missing) {
++            void getLibrary().getEntry(missing).then((entry) => {
++                if (!cancelled && entry?.kind === 'pose')
++                    setResolved(entry);
++            }).catch(() => { });
++        }
++        return () => { cancelled = true; };
++    }, [missing]);
++    return useMemo(() => {
++        if (!missing || resolved?.id !== missing)
++            return entries;
++        return [...entries.filter((entry) => entry.id !== resolved.canonicalId), resolved];
++    }, [entries, missing, resolved]);
++}

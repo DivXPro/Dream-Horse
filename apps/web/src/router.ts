@@ -6,7 +6,7 @@ import { hasDesktopStageGuard } from './stage/desktopNavigation.js'
 export type StoryboardTab = 'board' | 'canvas' | 'table'
 export type StageProductionOrigin = { episodeId: string; sceneId: string; rollId: string }
 export type InteractiveNodeRef = NodeRef
-export type ExtensionsSection = 'plugins' | 'skills'
+export type ExtensionsSection = 'plugins' | 'skills' | 'stage-packs'
 
 export type AppRoute =
   | { name: 'home' }
@@ -101,6 +101,7 @@ export function parseHash(hash = resolveHash()): AppRoute {
   if (path === '#/stage' || path === '#/3d') return { name: 'stageGlobal' }
   if (path === '#/settings') return { name: 'settings' }
   if (path === '#/customize' || path === '#/plugins') return { name: 'customize', section: 'plugins' }
+  if (path === '#/customize/stage-packs') return { name: 'customize', section: 'stage-packs' }
   if (path === '#/customize/skills' || path === '#/skills') return { name: 'customize', section: 'skills' }
   const extension = /^#\/customize\/(plugins|skills)\/([a-z0-9]+(?:-[a-z0-9]+)*)$/.exec(path)
   if (extension?.[2]) {
@@ -206,7 +207,7 @@ export function buildHash(route: AppRoute): string {
   if (route.name === 'settings') return '#/settings'
   if (route.name === 'customize') {
     if (route.extensionId) return `#/customize/${route.section}/${route.extensionId}`
-    return route.section === 'skills' ? '#/customize/skills' : '#/customize'
+    return route.section === 'plugins' ? '#/customize' : `#/customize/${route.section}`
   }
   if (route.name === 'stageEditor') {
     const prefix = route.dramaId ? `#/dramas/${encodeURIComponent(route.dramaId)}` : '#'

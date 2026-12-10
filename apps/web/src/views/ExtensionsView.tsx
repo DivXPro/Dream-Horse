@@ -1,9 +1,11 @@
-import { ArrowClockwise, ArrowLeft, BookOpenText, CaretRight, CircleNotch, MagnifyingGlass, Plugs, Plus } from '@phosphor-icons/react'
+import { ArrowClockwise, ArrowLeft, BookOpenText, CaretRight, CircleNotch, MagnifyingGlass, PersonSimpleRun, Plugs, Plus } from '@phosphor-icons/react'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type {
   AgentPluginCatalogView, AgentPluginView, AgentPlugins,
 } from '../../../desktop/src/agent-plugins-protocol.js'
 import { buildHash, type AppRoute } from '../router.js'
+import { listDramas, type DramaSummary } from '../dramas/api.js'
+import { StagePacksDialog } from '../stage/components/StagePacksDialog.js'
 import {
   AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription,
   AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger,
@@ -24,6 +26,7 @@ declare global {
 const sections = [
   { id: 'plugins', icon: Plugs },
   { id: 'skills', icon: BookOpenText },
+  { id: 'stage-packs', icon: PersonSimpleRun },
 ] as const
 
 type ExtensionsRoute = Extract<AppRoute, { name: 'customize' }>
@@ -141,7 +144,8 @@ export function ExtensionsView({ route, navigate }: {
   const mainArea = useRef<HTMLElement>(null)
   const allEntries = catalog?.plugins ?? []
   const installed = allEntries.filter((entry) => entry.installedVersion !== undefined)
-  const query = searches[section].trim().toLowerCase()
+  const agentSection = section === 'stage-packs' ? 'plugins' : section
+  const query = searches[agentSection].trim().toLowerCase()
   const kind = section === 'plugins' ? 'skills+runtime' : 'skills-only'
   const selected = allEntries.find((entry) => entry.id === extensionId && entry.kind === kind)
   const visible = allEntries.filter((entry) => {
@@ -254,7 +258,7 @@ export function ExtensionsView({ route, navigate }: {
                 onClick={() => navigate({ name: 'customize', section: id })}
               >
                 <Icon aria-hidden="true" />
-                {t(`extensions.title.${id}`)}
+                {id === 'stage-packs' ? t('stage.stagePacks.menuTitle') : t(`extensions.title.${id}`)}
               </Button>
             ))}
           </nav>
@@ -281,7 +285,9 @@ export function ExtensionsView({ route, navigate }: {
       )}
 
       <main ref={mainArea} aria-labelledby="extensions-title" tabIndex={extensionId ? -1 : undefined} className="@container min-w-0 flex-1 outline-none md:overflow-auto">
-        {bridge && extensionId ? (
+        {section === 'stage-packs' && bridge ? (
+          <StagePacksPage />
+        ) : bridge && extensionId ? (
           <div className="mx-auto w-full max-w-3xl space-y-6 px-4 py-6 sm:px-6 lg:px-10 lg:py-9">
             <Button variant="ghost" className="-ml-2 text-muted-foreground" onClick={() => navigate({ name: 'customize', section })}>
               <ArrowLeft aria-hidden="true" />
@@ -326,10 +332,10 @@ export function ExtensionsView({ route, navigate }: {
                         aria-label={t(`extensions.search.${section}`)}
                         placeholder={t(`extensions.search.${section}`)}
                         className="h-9 rounded-full pl-9 placeholder:text-muted-foreground"
-                        value={searches[section]}
+                        value={searches[agentSection]}
                         onChange={(event) => {
                           const value = event.target.value
-                          setSearches((current) => ({ ...current, [section]: value }))
+                          setSearches((current) => ({ ...current, [agentSection]: value }))
                         }}
                       />
                     </div>
@@ -402,6 +408,52 @@ export function ExtensionsView({ route, navigate }: {
           </>
         )}
       </main>
+    </div>
+  )
+}
+
+function StagePacksPage() {
+  const { t } = useTranslation()
+  const [dramas, setDramas] = useState<DramaSummary[]>([])
+  const [dramaId, setDramaId] = useState('')
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState(false)
+  const [open, setOpen] = useState(false)
+
+  useEffect(() => {
+    let active = true
+    void listDramas().then((items) => {
+      if (active) setDramas(items)
+    }).catch(() => {
+      if (active) setError(true)
+    }).finally(() => {
+      if (active) setLoading(false)
+    })
+    return () => { active = false }
+  }, [])
+
+  return (
+    <div className="mx-auto w-full max-w-3xl space-y-6 px-4 py-6 sm:px-6 lg:px-10 lg:py-9">
+      <header className="space-y-2">
+        <h1 id="extensions-title" className="text-2xl font-semibold tracking-tight sm:text-3xl">{t('stage.stagePacks.menuTitle')}</h1>
+        <p className="text-sm text-muted-foreground">{t('stage.stagePacks.description')}</p>
+      </header>
+      {loading && <p role="status">{t('common.loading')}</p>}
+      {error && <p role="alert" className="text-sm text-destructive">{t('shell.dramas.listLoadFailed')}</p>}
+      {!loading && !error && (
+        <div className="space-y-4">
+          <label className="block space-y-2 text-sm font-medium">
+            <span>{t('stage.stagePacks.selectDrama')}</span>
+            <select className="flex h-9 w-full rounded-md border border-input bg-background px-3 text-sm" value={dramaId} onChange={(event) => setDramaId(event.target.value)}>
+              <option value="">{t('stage.stagePacks.selectDramaPlaceholder')}</option>
+              {dramas.map((drama) => <option key={drama.id} value={drama.id}>{drama.name}</option>)}
+            </select>
+          </label>
+          {dramas.length === 0 && <p className="text-sm text-muted-foreground">{t('stage.stagePacks.noDramas')}</p>}
+          <Button disabled={!dramaId} onClick={() => setOpen(true)}>{t('stage.stagePacks.title')}</Button>
+        </div>
+      )}
+      {dramaId && <StagePacksDialog key={dramaId} open={open} onOpenChange={setOpen} dramaId={dramaId} />}
     </div>
   )
 }

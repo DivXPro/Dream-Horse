@@ -4,7 +4,38 @@ import type {
   WritableLibrarySource,
 } from '@dreamerbird/camera-studio'
 import type { StageBlobRef } from '@dreamloom/script-core'
+import { localizedAssetName, type AssetNameTranslations } from './localizedAssetName.js'
 import { stageFetch, stageFetchResponse } from './api.js'
+
+type LocalizedName = { name: string; nameI18n?: AssetNameTranslations }
+
+function localizeName<T extends LocalizedName>(value: T): T {
+  if (!value.nameI18n) return value
+  return {
+    ...value,
+    get name() {
+      return localizedAssetName(value.name, value.nameI18n, globalThis.document?.documentElement.lang || 'en')
+    },
+  }
+}
+
+function localizeEntry(entry: LibraryEntry): LibraryEntry {
+  const localized = localizeName(entry)
+  const pack = (entry as LibraryEntry & {
+    pack?: LocalizedName & { id: string; version: string; category: LocalizedName & { id: string } }
+  }).pack
+  if (entry.kind !== 'pose' || !pack) return localized
+  const localizedPack = localizeName(pack)
+  return {
+    ...entry,
+    get name() { return localized.name },
+    pack: {
+      ...localizedPack,
+      get name() { return localizedPack.name },
+      category: localizeName(pack.category),
+    },
+  }
+}
 
 export type HttpLibrarySourceOptions = {
   baseUrl: string
@@ -35,13 +66,13 @@ export function createHttpLibrarySource({
     async listEntries(kind) {
       const query = kind ? `?kind=${kind}` : ''
       const body = await stageFetch<{ entries: LibraryEntry[] }>(fetchFn, `${root}/entries${query}`)
-      return body.entries
+      return body.entries.map(localizeEntry)
     },
     async getEntry(id) {
       const response = await stageFetchResponse(fetchFn, `${root}/entries/${encodeURIComponent(id)}`)
       if (response.status === 404) return undefined
       const body = await stageFetch<{ entry: LibraryEntry }>(fetchFn, response)
-      return body.entry
+      return localizeEntry(body.entry)
     },
     async putEntry(entry) {
       await stageFetch(fetchFn, `${root}/entries/${encodeURIComponent(entry.id)}`, {
