@@ -143,6 +143,19 @@ test('resource search finds named animation variants without returning storage m
   expect(list).toHaveBeenCalledWith({ kind: 'animation' })
 })
 
+test('model search prefers the new mannequins while retaining user-imported models', async () => {
+  const list = vi.fn(async () => [
+    { kind: 'model', id: 'old-x', name: 'X Bot', rig: 'old', blobId: 'catalog:models/X Bot.glb' },
+    { kind: 'model', id: 'old-y', name: 'Y Bot', rig: 'old', blobId: 'catalog:models/Y Bot.glb' },
+    { kind: 'model', id: 'manny', name: 'Manny', rig: 'ue', blobId: 'manny' },
+    { kind: 'model', id: 'quinn', name: 'Quinn', rig: 'ue', blobId: 'quinn' },
+    { kind: 'model', id: 'user-x', name: 'X Bot', rig: 'custom', blobId: 'user-blob' },
+  ])
+  const { execute } = setup({ assets: { list } as unknown as CameraStudioApi['assets'] })
+  const result = await execute({ type: 'listResources', sceneId: scene.sceneId, kind: 'model' })
+  expect(result).toMatchObject({ entries: [{ id: 'manny' }, { id: 'quinn' }, { id: 'user-x' }] })
+})
+
 test('searches the placed character’s rig for presets and reads the bones of an exact pose', async () => {
   const { execute, objectId, pose } = poseFixture()
   const input = { type: 'listResources', kind: 'pose', sceneId: scene.sceneId, objectId }

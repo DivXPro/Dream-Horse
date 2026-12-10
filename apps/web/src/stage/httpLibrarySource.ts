@@ -6,6 +6,7 @@ import type {
 import type { StageBlobRef } from '@dreamloom/script-core'
 import { localizedAssetName, type AssetNameTranslations } from './localizedAssetName.js'
 import { stageFetch, stageFetchResponse } from './api.js'
+import { builtinMannequins, legacyMannequins, legacyMannequinRig, mannequinBlobUrl, mannequinRig } from './builtinMannequins.js'
 
 type LocalizedName = { name: string; nameI18n?: AssetNameTranslations }
 
@@ -41,6 +42,7 @@ export type HttpLibrarySourceOptions = {
   baseUrl: string
   dramaId: string
   fetchFn?: typeof fetch
+  includeBuiltinMannequins?: boolean
 }
 
 function entryBlobRefs(entry: LibraryEntry): StageBlobRef[] {
@@ -58,23 +60,29 @@ export function createHttpLibrarySource({
   baseUrl,
   dramaId,
   fetchFn = fetch,
+  includeBuiltinMannequins = true,
 }: HttpLibrarySourceOptions): WritableLibrarySource {
   const root = `${baseUrl}/api/dramas/${encodeURIComponent(dramaId)}/stage-library`
+  const builtins = includeBuiltinMannequins ? builtinMannequins : []
+  const resolvableBuiltins = includeBuiltinMannequins ? [...builtinMannequins, ...legacyMannequins] : []
   return {
     id: `dreamloom:${dramaId}`,
     capabilities: { writable: true, permanentUrls: false },
     async listEntries(kind) {
       const query = kind ? `?kind=${kind}` : ''
       const body = await stageFetch<{ entries: LibraryEntry[] }>(fetchFn, `${root}/entries${query}`)
-      return body.entries.map(localizeEntry)
+      return [...(kind && kind !== 'model' ? [] : builtins), ...body.entries.map(localizeEntry)]
     },
     async getEntry(id) {
+      const builtin = resolvableBuiltins.find((entry) => entry.id === id)
+      if (builtin) return builtin
       const response = await stageFetchResponse(fetchFn, `${root}/entries/${encodeURIComponent(id)}`)
       if (response.status === 404) return undefined
       const body = await stageFetch<{ entry: LibraryEntry }>(fetchFn, response)
       return localizeEntry(body.entry)
     },
     async putEntry(entry) {
+      if (resolvableBuiltins.some((builtin) => builtin.id === entry.id)) throw new Error('Built-in models are read-only')
       await stageFetch(fetchFn, `${root}/entries/${encodeURIComponent(entry.id)}`, {
         method: 'PUT',
         headers: { 'content-type': 'application/json' },
@@ -82,6 +90,7 @@ export function createHttpLibrarySource({
       })
     },
     async deleteEntry(id) {
+      if (resolvableBuiltins.some((entry) => entry.id === id)) throw new Error('Built-in models are read-only')
       await stageFetch(fetchFn, `${root}/entries/${encodeURIComponent(id)}`, { method: 'DELETE' })
     },
     async putBlob(data, opts) {
@@ -96,6 +105,7 @@ export function createHttpLibrarySource({
       return response.blobId
     },
     async deleteBlob(blobId) {
+      if (resolvableBuiltins.some((entry) => entry.blobId === blobId)) throw new Error('Built-in models are read-only')
       await stageFetch(fetchFn, `${root}/blobs/${encodeURIComponent(blobId)}`, { method: 'DELETE' })
     },
     async listBlobIds() {
@@ -103,11 +113,19 @@ export function createHttpLibrarySource({
       return body.blobIds
     },
     async getBlobUrl(blobId) {
+      const builtin = builtins.length ? mannequinBlobUrl(blobId) : undefined
+      if (builtin) return builtin
       return `${root}/blobs/${encodeURIComponent(blobId)}`
     },
     async getRigAliases() {
       const body = await stageFetch<{ aliases: RigAlias[] }>(fetchFn, `${root}/rig-aliases`)
-      return body.aliases
+      const aliases = [...body.aliases]
+      if (builtins.length) {
+        for (const alias of [{ rig: mannequinRig, name: 'Mixamo' }, { rig: legacyMannequinRig, name: 'UE5 Mannequin' }]) {
+          if (!aliases.some((item) => item.rig === alias.rig)) aliases.push(alias)
+        }
+      }
+      return aliases
     },
     async putRigAlias(alias) {
       await stageFetch(fetchFn, `${root}/rig-aliases/${encodeURIComponent(alias.rig)}`, {

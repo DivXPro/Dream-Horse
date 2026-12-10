@@ -81,6 +81,7 @@ runLibrarySourceContractTests(async () => {
       baseUrl: '',
       dramaId: 'w1',
       fetchFn: createStageTestFetch(app),
+      includeBuiltinMannequins: false,
     }),
     async cleanup() {
       await app.close()

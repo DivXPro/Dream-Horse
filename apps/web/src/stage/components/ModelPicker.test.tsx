@@ -5,6 +5,7 @@ import type { ModelEntry } from '@dreamerbird/camera-studio'
 import { describe, expect, test, vi } from 'vitest'
 import { getI18n } from '@/i18n'
 import { DreamLoomModelPicker } from './ModelPicker.js'
+import { builtinMannequins } from '../builtinMannequins.js'
 
 const entry: ModelEntry = {
   id: 'model_chair',
@@ -40,6 +41,20 @@ function renderPicker(overrides: Partial<ComponentProps<typeof DreamLoomModelPic
 }
 
 describe('DreamLoomModelPicker', () => {
+  test('shows both built-in mannequins in the character folder', () => {
+    const oldBots = ['X Bot', 'Y Bot'].map((name) => ({
+      ...entry, id: `seed-model-${name}`, name, blobId: `catalog:models/${name}.glb`,
+    }))
+    const props = renderPicker({ entries: [...builtinMannequins, ...oldBots] })
+
+    fireEvent.click(screen.getByRole('button', { name: /人物.*2/ }))
+    fireEvent.click(screen.getByRole('button', { name: '放置 Manny' }))
+    expect(props.onPlace).toHaveBeenCalledWith(builtinMannequins[0])
+    expect(screen.getByRole('button', { name: '放置 Quinn' })).toBeVisible()
+    expect(screen.queryByRole('button', { name: '放置 X Bot' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '放置 Y Bot' })).not.toBeInTheDocument()
+  })
+
   test('uses DreamHorse dialog and cards to place a model', () => {
     const props = renderPicker()
 

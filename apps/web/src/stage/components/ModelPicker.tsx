@@ -26,6 +26,7 @@ import { errorText } from '@/i18n/ui-error'
 import { studioLocale } from '../desktopCamera.js'
 import { MODEL_IMPORT_ACCEPT } from '../importModels.js'
 import { describeModel, modelFolders, type ModelFolder } from '../modelCatalog.js'
+import { isRetiredBuiltinBot } from '../builtinMannequins.js'
 
 export function DreamLoomModelPicker({
   entries,
@@ -47,7 +48,8 @@ export function DreamLoomModelPicker({
   const [files, setFiles] = useState<File[]>([])
   const [pending, setPending] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  const models = useMemo(() => entries.map((entry) => ({ entry, ...describeModel(entry, locale) })), [entries, locale])
+  const models = useMemo(() => entries.filter((entry) => !isRetiredBuiltinBot(entry))
+    .map((entry) => ({ entry, ...describeModel(entry, locale) })), [entries, locale])
   const query = folder ? folderQuery : directoryQuery
   const search = query.trim().toLowerCase()
   const searchLabel = catalogText(folder ? 'pg.picker.searchModels' : 'pg.picker.searchFolders')

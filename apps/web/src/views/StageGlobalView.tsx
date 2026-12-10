@@ -125,7 +125,10 @@ export function StageGlobalView({ dramas, fetchFn }: StageGlobalViewProps) {
     setGlobalModelsLoaded(false)
     setModelsError(null)
     try {
-      const source = createHttpLibrarySource(apiOptions('global', fetchFn))
+      const source = createHttpLibrarySource({
+        ...apiOptions('global', fetchFn),
+        includeBuiltinMannequins: false,
+      })
       setGlobalModels(await source.listEntries('model'))
       setGlobalModelsLoaded(true)
     } catch (error) {
@@ -141,7 +144,10 @@ export function StageGlobalView({ dramas, fetchFn }: StageGlobalViewProps) {
     setDramaModels(null)
     if (!dramaId) return
     try {
-      const source = createHttpLibrarySource(apiOptions(dramaId, fetchFn))
+      const source = createHttpLibrarySource({
+        ...apiOptions(dramaId, fetchFn),
+        includeBuiltinMannequins: false,
+      })
       const entries = await source.listEntries('model')
       if (requestId !== dramaModelsRequest.current) return
       setDramaModels({ dramaId, entries })

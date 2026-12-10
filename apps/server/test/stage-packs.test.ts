@@ -278,6 +278,16 @@ test('installs DreamHorse Pose and DreamHorse Hand with the original pose channe
       readCategory(original, `${legacy.id}-v${legacy.version}`, category.asset), category, 'pose',
     ).entries.flatMap((entry) => entry.kind === 'pose' ? [[entry.id, entry]] as const : []),
   ))
+  const relaxedId = `entry-${createHash('sha256').update('stand-relaxed').digest('hex').slice(0, 24)}`
+  const relaxed = originals.get(relaxedId)!
+  expect(relaxed).toBeDefined()
+  for (const side of ['Left', 'Right']) {
+    const id = `entry-${createHash('sha256').update(`foundation-relaxed-${side.toLowerCase()}`).digest('hex').slice(0, 24)}`
+    const bones = Object.fromEntries(Object.entries(relaxed.bones).filter(([name]) =>
+      new RegExp(`^mixamorig${side}Hand(?:Thumb|Index|Middle|Ring|Pinky)[123]$`).test(name)))
+    expect(Object.keys(bones)).toHaveLength(15)
+    originals.set(id, { ...relaxed, id, bones })
+  }
   const catalog = readCatalog(converted)
   expect(catalog.packs.map((pack) => pack.name)).toEqual(['DreamHorse Pose', 'DreamHorse Hand'])
   const expected = new Map<string, unknown>()
@@ -315,13 +325,13 @@ test('installs DreamHorse Pose and DreamHorse Hand with the original pose channe
       }
     }
     const legacyResult = await app.inject({ method: 'GET', url: legacyUrl })
-    const old = originals.get(`entry-${createHash('sha256').update('stand-relaxed').digest('hex').slice(0, 24)}`)!
+    const old = originals.get(relaxedId)!
     expect(legacyResult.statusCode).toBe(200)
     expect(legacyResult.json().entry).toMatchObject({ id: 'seed-pose-stand-relaxed', bones: old.bones })
     expect((await app.inject({ method: 'GET', url: '/api/dramas/other-pose-drama/stage-library/entries/seed-pose-stand-relaxed' })).statusCode).toBe(404)
     const result = await app.inject({ method: 'GET', url: `/api/dramas/${drama}/stage-library/entries?kind=pose` })
     const entries = result.json().entries
-    expect(entries).toHaveLength(180)
+    expect(entries).toHaveLength(182)
     expect(entries.some((entry: { id: string }) => entry.id === legacyResult.json().entry.canonicalId)).toBe(true)
     expect(expected.size).toBe(originals.size)
     for (const { id, name, nameI18n, rig, bones, coordinateSystem } of entries)
