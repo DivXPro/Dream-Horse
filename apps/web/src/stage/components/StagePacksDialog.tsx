@@ -9,10 +9,9 @@ import { localizedAssetName, type AssetNameTranslations } from '../localizedAsse
 type Category = { id: string; name: string; nameI18n?: AssetNameTranslations; size: number; count: number; installed: boolean }
 type Pack = { id: string; version: string; name: string; nameI18n?: AssetNameTranslations; kind: 'animation' | 'pose'; categories: Category[] }
 
-export function StagePacksDialog({ open, onOpenChange, dramaId, fetchFn = fetch }: {
+export function StagePacksDialog({ open, onOpenChange, fetchFn = fetch }: {
   open: boolean
   onOpenChange: (open: boolean) => void
-  dramaId: string
   fetchFn?: typeof fetch
 }) {
   const { t, i18n } = useTranslation()
@@ -22,7 +21,7 @@ export function StagePacksDialog({ open, onOpenChange, dramaId, fetchFn = fetch 
   const [loading, setLoading] = useState(false)
   const [installing, setInstalling] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  const root = `${appConfig.apiBase.replace(/\/api\/?$/, '')}/api/dramas/${encodeURIComponent(dramaId)}/stage-packs`
+  const root = `${appConfig.apiBase.replace(/\/api\/?$/, '')}/api/stage-packs`
   const keyOf = (pack: Pack, category: Category) => `${pack.id}@${pack.version}/${category.id}`
 
   const load = useCallback(async (refresh = false) => {

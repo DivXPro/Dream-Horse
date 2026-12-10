@@ -1,9 +1,14 @@
 import { createHash } from 'node:crypto'
-import { and, eq } from 'drizzle-orm'
+import { and, eq, inArray, like, ne } from 'drizzle-orm'
 import { createId } from '@dreamloom/script-core'
 import type { StageBlobRef, StageLibraryEntry } from '@dreamloom/script-core'
-import type { Db } from '../db/index.js'
-import { scene3dBlobRefs, scene3dCloneGroups, scene3dLibraryEntries, scene3dWriteOperations } from '../db/schema.js'
+import { writeDbBatch, type Db } from '../db/index.js'
+import {
+  scene3dBlobRefs,
+  scene3dCloneGroups,
+  scene3dLibraryEntries,
+  scene3dWriteOperations,
+} from '../db/schema.js'
 import type { ObjectStorage } from '../storage/types.js'
 import { reapStageBlobs, storeStageBlob } from './blobs.js'
 import { parseStagePackCatalog, unpackStagePackCategory } from './pack-manifest.js'
@@ -17,10 +22,11 @@ export type StagePackRegistryOptions = {
 type Pack = StagePackCatalog['packs'][number]
 type Category = Pack['categories'][number]
 
-export function stagePackMetadata(pack: Pack, category: Category) {
+export function stagePackMetadata(pack: Pack, category: Category, repository?: string) {
   return {
     id: pack.id, version: pack.version, name: pack.name,
     ...(pack.nameI18n && { nameI18n: pack.nameI18n }),
+    ...(repository && { repository, sha256: category.sha256 }),
     category: {
       id: category.id, name: category.name,
       ...(category.nameI18n && { nameI18n: category.nameI18n }),
@@ -81,9 +87,13 @@ export class StagePackRegistry {
   }
 
   async catalogForInstalledEntries(): Promise<StagePackCatalog> {
+    return await this.cachedCatalog() ?? this.catalog()
+  }
+
+  async cachedCatalog(): Promise<StagePackCatalog | undefined> {
     this.cacheLoading ??= this.loadCachedCatalog()
     await this.cacheLoading
-    return this.cached?.catalog ?? this.catalog()
+    return this.cached?.catalog
   }
 
   private async loadCatalog() {
@@ -141,27 +151,76 @@ export class StagePackRegistry {
   }
 }
 
+export function stagePackKey(pack: Pick<Pack, 'id' | 'version'>, category: Pick<Category, 'id'>) {
+  return `${pack.id}@${pack.version}/${category.id}`
+}
+
+export function entryStagePack(entry: unknown) {
+  const pack = (entry as { pack?: ReturnType<typeof stagePackMetadata> } | null)?.pack
+  return pack?.id && pack.version && pack.category?.id ? pack : undefined
+}
+
+export async function installedStagePacks(db: Db, repository: string) {
+  const rows = await db.select({
+    entry: scene3dLibraryEntries.entryJson,
+    groupId: scene3dCloneGroups.id,
+  })
+    .from(scene3dLibraryEntries)
+    .innerJoin(scene3dCloneGroups, eq(scene3dCloneGroups.id, scene3dLibraryEntries.cloneGroupId))
+    .where(and(
+      eq(scene3dCloneGroups.dramaId, 'global'),
+      eq(scene3dCloneGroups.state, 'committed'),
+      like(scene3dCloneGroups.id, 'stagepack_%'),
+    ))
+  const keys = new Set<string>()
+  const groups = new Set<string>()
+  for (const { entry, groupId } of rows) {
+    if (!groupId.startsWith('stagepack_')) continue
+    groups.add(groupId)
+    const pack = entryStagePack(entry)
+    if (pack && (!pack.repository || pack.repository === repository)) {
+      const key = stagePackKey(pack, pack.category)
+      keys.add(pack.sha256 ? `${key}:${pack.sha256}` : key)
+    }
+  }
+  return { keys, groups }
+}
+
+export function isStagePackInstalled(
+  installed: Awaited<ReturnType<typeof installedStagePacks>>,
+  registry: StagePackRegistry,
+  pack: Pack,
+  category: Category,
+) {
+  const key = stagePackKey(pack, category)
+  return installed.groups.has(registry.groupId('global', pack, category))
+    || installed.keys.has(`${key}:${category.sha256}`) || installed.keys.has(key)
+}
+
 export async function installStagePackCategory(
   db: Db,
   storage: ObjectStorage,
   registry: StagePackRegistry,
-  dramaId: string,
   userId: string,
   pack: Pack,
   category: Category,
 ) {
-  const groupId = registry.groupId(dramaId, pack, category)
-  const existing = (await db.select().from(scene3dCloneGroups).where(eq(scene3dCloneGroups.id, groupId)))[0]
-  if (existing?.state === 'committed') return
-  if (existing) throw new Error('Stage pack installation is already running')
-  const payload = await registry.category(pack, category)
+  const groupId = registry.groupId('global', pack, category)
+  const installed = await installedStagePacks(db, registry.repository)
+  if (isStagePackInstalled(installed, registry, pack, category)) return
   const now = Date.now()
   const reserved = await db.insert(scene3dCloneGroups).values({
-    id: groupId, dramaId, userId, createdAt: now,
+    id: groupId, dramaId: 'global', userId, createdAt: now,
   }).onConflictDoNothing().returning({ id: scene3dCloneGroups.id })
-  if (!reserved.length) throw new Error('Stage pack installation is already running')
+  if (!reserved.length) {
+    const [existing] = await db.select({ state: scene3dCloneGroups.state }).from(scene3dCloneGroups)
+      .where(eq(scene3dCloneGroups.id, groupId))
+    if (existing?.state === 'committed') return
+    throw new Error('Stage pack installation is already running')
+  }
   const writtenBlobIds = new Set<string>()
   try {
+    const payload = await registry.category(pack, category)
     const blobIds = new Map<string, string>()
     for (const [path, content] of Object.entries(payload.files)) {
       const mimeType = path.toLowerCase().endsWith('.glb') ? 'model/gltf-binary'
@@ -169,7 +228,7 @@ export async function installStagePackCategory(
           : path.toLowerCase().endsWith('.webp') ? 'image/webp' : 'image/jpeg'
       const buffer = Buffer.from(content, 'base64')
       writtenBlobIds.add(createHash('sha256').update(buffer).digest('hex'))
-      const stored = await storeStageBlob({ db, storage }, { dramaId, userId, buffer, mimeType })
+      const stored = await storeStageBlob({ db, storage }, { dramaId: 'global', userId, buffer, mimeType })
       blobIds.set(path, stored.blobId)
     }
     for (const source of payload.entries) {
@@ -181,7 +240,7 @@ export async function installStagePackCategory(
       const common = {
         id, name: source.name, rig: source.rig, createdAt: now,
         ...(source.nameI18n && { nameI18n: source.nameI18n }),
-        pack: stagePackMetadata(pack, category),
+        pack: stagePackMetadata(pack, category, registry.repository),
         ...(thumbnailId && { thumbnailId }),
       }
       let entry: StageLibraryEntry
@@ -193,16 +252,16 @@ export async function installStagePackCategory(
         entry = { ...common, kind: 'pose', bones: source.bones, ...(source.coordinateSystem && { coordinateSystem: source.coordinateSystem }) }
       }
       await db.insert(scene3dWriteOperations).values({
-        id: operationId, dramaId, userId, ownerType: 'library_entry', ownerId: id, cloneGroupId: groupId, createdAt: now,
+        id: operationId, dramaId: 'global', userId, ownerType: 'library_entry', ownerId: id, cloneGroupId: groupId, createdAt: now,
       })
       if (refs.length) {
         await db.insert(scene3dBlobRefs).values(refs.map((ref) => ({
-          dramaId, userId, ownerType: 'library_entry' as const, ownerId: id, operationId,
+          dramaId: 'global', userId, ownerType: 'library_entry' as const, ownerId: id, operationId,
           blobId: ref.blobId, role: ref.role, cacheState: 'committed' as const, createdAt: now,
         })))
       }
       await db.insert(scene3dLibraryEntries).values({
-        id, dramaId, userId, kind: entry.kind, name: entry.name, scope: 'drama',
+        id, dramaId: 'global', userId, kind: entry.kind, name: entry.name, scope: 'global',
         entryJson: entry, blobRefsJson: refs, referenceOperationId: operationId, cloneGroupId: groupId,
         createdAt: now, updatedAt: now,
       })
@@ -221,5 +280,46 @@ export async function installStagePackCategory(
     await db.delete(scene3dCloneGroups).where(eq(scene3dCloneGroups.id, groupId))
     await reapStageBlobs(db, storage, [...writtenBlobIds])
     throw error
+  }
+}
+
+export async function adoptDramaStagePacks(db: Db, registry: StagePackRegistry) {
+  const groups = await db.select({ id: scene3dCloneGroups.id, dramaId: scene3dCloneGroups.dramaId })
+    .from(scene3dCloneGroups).where(and(
+      like(scene3dCloneGroups.id, 'stagepack_%'),
+      eq(scene3dCloneGroups.state, 'committed'),
+      ne(scene3dCloneGroups.dramaId, 'global'),
+    ))
+  for (const group of groups) {
+    if (!/^stagepack_[a-f0-9]{64}$/.test(group.id)) continue
+    const entries = await db.select({ id: scene3dLibraryEntries.id, entry: scene3dLibraryEntries.entryJson })
+      .from(scene3dLibraryEntries).where(eq(scene3dLibraryEntries.cloneGroupId, group.id))
+    let packMetadata = entries.map(({ entry }) => entryStagePack(entry)).find(Boolean)
+    if (!packMetadata?.repository) {
+      const catalog = await registry.cachedCatalog()
+      for (const pack of catalog?.packs ?? []) {
+        const category = pack.categories.find((item) => registry.groupId(group.dramaId, pack, item) === group.id)
+        if (category) {
+          packMetadata = stagePackMetadata(pack, category, registry.repository)
+          break
+        }
+      }
+    }
+    const missing = entries.filter(({ entry }) => !entryStagePack(entry)?.repository)
+    const operations = db.select({ id: scene3dWriteOperations.id }).from(scene3dWriteOperations)
+      .where(eq(scene3dWriteOperations.cloneGroupId, group.id))
+    await writeDbBatch(db, db.update(scene3dCloneGroups).set({ dramaId: 'global' }).where(and(
+      eq(scene3dCloneGroups.id, group.id), eq(scene3dCloneGroups.dramaId, group.dramaId),
+    )).returning({ id: scene3dCloneGroups.id }), [
+      db.update(scene3dLibraryEntries).set({ dramaId: 'global', scope: 'global' })
+        .where(eq(scene3dLibraryEntries.cloneGroupId, group.id)),
+      db.update(scene3dBlobRefs).set({ dramaId: 'global' }).where(inArray(scene3dBlobRefs.operationId, operations)),
+      db.update(scene3dWriteOperations).set({ dramaId: 'global' })
+        .where(eq(scene3dWriteOperations.cloneGroupId, group.id)),
+      ...missing.flatMap(({ id, entry }) => packMetadata && typeof entry === 'object' && entry !== null
+        ? [db.update(scene3dLibraryEntries).set({ entryJson: { ...entry, pack: packMetadata } })
+          .where(eq(scene3dLibraryEntries.id, id))]
+        : []),
+    ])
   }
 }

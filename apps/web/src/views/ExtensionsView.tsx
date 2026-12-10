@@ -1,20 +1,26 @@
-import { ArrowClockwise, ArrowLeft, BookOpenText, CaretRight, CircleNotch, MagnifyingGlass, PersonSimpleRun, Plugs, Plus } from '@phosphor-icons/react'
+import {
+  ArrowClockwise, ArrowLeft, BookOpenText, CaretRight, CircleNotch, CopySimple, DotsThree as MoreHorizontal,
+  GearSix, MagnifyingGlass, PersonSimpleRun, Plugs, Plus, Trash,
+} from '@phosphor-icons/react'
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { toast } from 'sonner'
 import type {
   AgentPluginCatalogView, AgentPluginView, AgentPlugins,
 } from '../../../desktop/src/agent-plugins-protocol.js'
 import { buildHash, type AppRoute } from '../router.js'
-import { listDramas, type DramaSummary } from '../dramas/api.js'
 import { StagePacksDialog } from '../stage/components/StagePacksDialog.js'
 import {
   AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription,
-  AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger,
+  AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
 } from '@/components/ui/alert-dialog'
-import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
+import {
+  Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger,
+} from '@/components/ui/dialog'
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { Input } from '@/components/ui/input'
 import { useTranslation } from '@/i18n/index.js'
-import { extensionText } from '@/i18n/extension-text.js'
+import { extensionExamples, extensionName, extensionText } from '@/i18n/extension-text.js'
 import { cn } from '@/lib/utils'
 
 declare global {
@@ -40,88 +46,246 @@ function extensionRoute(plugin: AgentPluginView): ExtensionsRoute {
   }
 }
 
-function ExtensionIcon({ kind, compact = false }: { kind: AgentPluginView['kind']; compact?: boolean }) {
+function ExtensionIcon({ kind, compact = false, large = false }: {
+  kind: AgentPluginView['kind']
+  compact?: boolean
+  large?: boolean
+}) {
   const runtime = kind === 'skills+runtime'
   const Icon = runtime ? Plugs : BookOpenText
   return (
     <span className={cn(
       'grid shrink-0 place-items-center ring-1 ring-inset ring-foreground/8',
       runtime ? 'bg-accent-action/12 text-foreground' : 'bg-muted text-muted-foreground',
-      compact ? 'size-6 rounded-md' : 'size-11 rounded-xl',
+      compact ? 'size-6 rounded-md' : large ? 'size-16 rounded-2xl' : 'size-11 rounded-xl',
     )}>
-      <Icon aria-hidden="true" className={compact ? 'size-3.5' : 'size-5'} />
+      <Icon aria-hidden="true" className={compact ? 'size-3.5' : large ? 'size-8' : 'size-5'} />
     </span>
   )
 }
 
-function ExtensionDetails({ plugin, blocked, pendingAction, onChange }: {
+function HeroIcon({ kind }: { kind: AgentPluginView['kind'] }) {
+  const Icon = kind === 'skills+runtime' ? Plugs : BookOpenText
+  return (
+    <span className="grid size-8 shrink-0 place-items-center rounded-full bg-white/10 text-white ring-1 ring-inset ring-white/15">
+      <Icon aria-hidden="true" className="size-4" />
+    </span>
+  )
+}
+
+function ExtensionDetails({ plugin, section, blocked, pendingAction, onBack, onChange }: {
   plugin: AgentPluginView
+  section: 'plugins' | 'skills'
   blocked: boolean
   pendingAction: ExtensionAction | undefined
+  onBack: () => void
   onChange: (action: ExtensionAction) => void
 }) {
   const { t, i18n } = useTranslation()
-  const { name, description } = extensionText(plugin, i18n.resolvedLanguage ?? i18n.language)
+  const language = i18n.resolvedLanguage ?? i18n.language
+  const { name, description } = extensionText(plugin, language)
+  const examples = extensionExamples(plugin.id, language)
+  const [settingsOpen, setSettingsOpen] = useState(false)
   const [confirmRemove, setConfirmRemove] = useState(false)
   const installed = plugin.installedVersion !== undefined
+  const canInstall = !installed || plugin.updateAvailable
   const installLabel = t(installed ? 'extensions.update' : 'extensions.install')
+  const kindLabel = t(plugin.kind === 'skills+runtime' ? 'extensions.kind.skillsRuntime' : 'extensions.kind.skillsOnly')
+  const components = [
+    ...(plugin.kind === 'skills+runtime'
+      ? [{
+          key: 'runtime',
+          kind: plugin.kind,
+          name: t('extensions.runtimeName', { name }),
+          description: t('extensions.runtimeDescription'),
+        }]
+      : []),
+    ...plugin.skills.map((skill) => ({
+      key: `skill-${skill.id}`,
+      kind: 'skills-only' as const,
+      name: extensionName(skill.id, language),
+      description: `${t(`extensions.skillGroup.${skill.group}`)} · v${skill.version}`,
+    })),
+  ]
+  const menuTrigger = useRef<HTMLButtonElement>(null)
+  const settingsTrigger = useRef<HTMLButtonElement>(null)
+  const removeReturnFocus = useRef<HTMLButtonElement | null>(null)
+
+  async function copy(text: string, success: string) {
+    try {
+      await navigator.clipboard.writeText(text)
+      toast.success(success)
+    } catch {
+      toast.error(t('extensions.copyFailed'))
+    }
+  }
+
+  function copyLink() {
+    const link = `${location.origin}${location.pathname}${buildHash(extensionRoute(plugin))}`
+    void copy(link, t('extensions.copied'))
+  }
 
   return (
     <>
-      <header className="space-y-4 border-b border-border/70 pb-6">
-        <div className="flex flex-wrap items-center justify-between gap-4">
-          <div className="flex min-w-0 items-center gap-3">
-            <ExtensionIcon kind={plugin.kind} />
-            <div className="min-w-0 space-y-1">
-              <h1 id="extensions-title" className="text-2xl font-semibold tracking-tight [overflow-wrap:anywhere] sm:text-3xl">{name}</h1>
-              <Badge variant="outline">{t(plugin.kind === 'skills+runtime' ? 'extensions.kind.skillsRuntime' : 'extensions.kind.skillsOnly')}</Badge>
+      <nav aria-label={t('extensions.backToList')} className="flex min-w-0 items-center gap-1.5 text-sm text-muted-foreground">
+        <button
+          type="button"
+          className="inline-flex items-center gap-1.5 rounded-md px-1 py-0.5 transition-colors hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+          onClick={onBack}
+        >
+          <ArrowLeft aria-hidden="true" className="size-4" />
+          {t(`extensions.title.${section}`)}
+        </button>
+        <CaretRight aria-hidden="true" className="size-3.5 shrink-0 opacity-60" />
+        <span aria-current="page" className="truncate text-foreground">{name}</span>
+      </nav>
+
+      <header className="space-y-4 @xl:flex @xl:items-center @xl:justify-between @xl:gap-6 @xl:space-y-0">
+        <div className="flex min-w-0 items-center gap-4">
+          <ExtensionIcon kind={plugin.kind} large />
+          <div className="min-w-0 flex-1 space-y-1">
+            <h1 id="extensions-title" className="text-2xl font-semibold tracking-tight [overflow-wrap:anywhere] sm:text-3xl">{name}</h1>
+            <div className="flex flex-wrap gap-x-3 gap-y-1 text-sm text-muted-foreground">
+              <span>{kindLabel}</span>
+              {installed && <span>{t('extensions.installed', { version: plugin.installedVersion })}</span>}
+              {(!installed || plugin.updateAvailable) && <span>{t('extensions.packageVersion', { version: plugin.version })}</span>}
             </div>
           </div>
-          {(!installed || plugin.updateAvailable) && (
-            <Button variant="accent" disabled={blocked} aria-label={`${installLabel} ${name}`} onClick={() => onChange('install')}>
-              {pendingAction === 'install' ? t('extensions.installing') : installLabel}
-            </Button>
-          )}
         </div>
-        <p className="text-sm leading-relaxed text-muted-foreground [overflow-wrap:anywhere]">{description}</p>
+        <div className="flex shrink-0 flex-wrap items-center gap-2">
+            <DropdownMenu>
+              <DropdownMenuTrigger render={(
+                <Button ref={menuTrigger} variant="ghost" size="icon-lg" className="rounded-full bg-muted" aria-label={t('extensions.manage', { name })}>
+                  <MoreHorizontal aria-hidden="true" weight="bold" className="size-5" />
+                </Button>
+              )} />
+              <DropdownMenuContent align="end" className="min-w-44">
+                <DropdownMenuItem onClick={copyLink}>
+                  <CopySimple aria-hidden="true" />
+                  {t('extensions.copyLink')}
+                </DropdownMenuItem>
+                {installed && (
+                  <DropdownMenuItem variant="destructive" className="text-destructive" disabled={blocked} onClick={() => {
+                    removeReturnFocus.current = menuTrigger.current
+                    setConfirmRemove(true)
+                  }}>
+                    <Trash aria-hidden="true" />
+                    {t('extensions.uninstall')}
+                  </DropdownMenuItem>
+                )}
+              </DropdownMenuContent>
+            </DropdownMenu>
+            {installed && (
+              <Dialog open={settingsOpen} onOpenChange={setSettingsOpen}>
+                <DialogTrigger render={<Button ref={settingsTrigger} variant="secondary" size="lg" />}>
+                  <GearSix aria-hidden="true" />
+                  {t('settings.title')}
+                </DialogTrigger>
+                <DialogContent className="w-[calc(100%-2rem)] sm:max-w-md">
+                  <DialogHeader>
+                    <DialogTitle>{t('settings.title')}</DialogTitle>
+                    <DialogDescription>{t('extensions.settingsDescription')}</DialogDescription>
+                  </DialogHeader>
+                  <p className="text-sm">{t('extensions.installed', { version: plugin.installedVersion })}</p>
+                  <DialogFooter>
+                    <DialogClose>{t('common.close')}</DialogClose>
+                    <Button variant="destructive" disabled={blocked} onClick={() => {
+                      removeReturnFocus.current = settingsTrigger.current
+                      setSettingsOpen(false)
+                      setConfirmRemove(true)
+                    }}>
+                      <Trash aria-hidden="true" />
+                      {pendingAction === 'remove' ? t('extensions.removing') : t('extensions.uninstall')}
+                    </Button>
+                  </DialogFooter>
+                </DialogContent>
+              </Dialog>
+            )}
+            {canInstall && (
+              <Button variant="accent" size="lg" disabled={blocked} aria-label={`${installLabel} ${name}`} onClick={() => onChange('install')}>
+                {pendingAction === 'install' ? t('extensions.installing') : installLabel}
+              </Button>
+            )}
+        </div>
       </header>
 
-      <ul className="space-y-2 rounded-xl border bg-card p-4 text-sm text-muted-foreground [overflow-wrap:anywhere]">
-        {installed && <li>{t('extensions.installed', { version: plugin.installedVersion })}</li>}
-        {(!installed || plugin.updateAvailable) && <li>{t('extensions.packageVersion', { version: plugin.version })}</li>}
-        {plugin.skills.length > 0 && <li>{t('extensions.includes', { list: plugin.skills.map(({ id }) => id).join(', ') })}</li>}
-        {plugin.permissions && plugin.permissions.length > 0 && <li>{t('extensions.permissions', { list: plugin.permissions.join(', ') })}</li>}
-      </ul>
-
-      {installed && (
-        <section aria-labelledby="extension-settings" className="space-y-3 border-t border-border/70 pt-5">
-          <h2 id="extension-settings" className="text-base font-semibold">{t('settings.title')}</h2>
-          <AlertDialog open={confirmRemove} onOpenChange={setConfirmRemove}>
-            <AlertDialogTrigger
-              render={<Button variant="destructive" />}
-              disabled={blocked}
-              aria-label={`${t('extensions.remove')} ${name}`}
+      {examples && <section aria-label={t('extensions.examples')} className="relative isolate overflow-hidden rounded-2xl bg-[linear-gradient(135deg,#282040_0%,#1c3151_55%,#123e47_100%)] px-4 py-8 sm:px-8 sm:py-12">
+        <div aria-hidden="true" className="absolute -z-10 -top-32 -right-12 size-80 rounded-full bg-teal-300/20 blur-3xl" />
+        <div aria-hidden="true" className="absolute -z-10 -bottom-28 -left-12 size-72 rounded-full bg-violet-400/25 blur-3xl" />
+        <div className="relative mx-auto flex w-full max-w-xl flex-col gap-3">
+          {examples.map((prompt) => (
+            <button
+              key={prompt}
+              type="button"
+              title={t('extensions.copyPrompt')}
+              className="group flex w-full items-center gap-3 rounded-2xl bg-slate-950/55 px-4 py-3.5 text-left text-sm leading-relaxed text-white ring-1 ring-inset ring-white/10 backdrop-blur-md transition-colors hover:bg-slate-950/70 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white/80"
+              onClick={() => void copy(prompt, t('extensions.promptCopied'))}
             >
-              {pendingAction === 'remove' ? t('extensions.removing') : t('extensions.remove')}
-            </AlertDialogTrigger>
-            <AlertDialogContent>
-              <AlertDialogHeader>
-                <AlertDialogTitle>{t('extensions.remove')}</AlertDialogTitle>
-                <AlertDialogDescription>{t('extensions.confirmRemove', { name })}</AlertDialogDescription>
-              </AlertDialogHeader>
-              <AlertDialogFooter>
-                <AlertDialogCancel>{t('common.cancel')}</AlertDialogCancel>
-                <AlertDialogAction variant="destructive" disabled={blocked} onClick={() => {
-                  setConfirmRemove(false)
-                  onChange('remove')
-                }}>
-                  {t('extensions.remove')}
-                </AlertDialogAction>
-              </AlertDialogFooter>
-            </AlertDialogContent>
-          </AlertDialog>
+              <HeroIcon kind={plugin.kind} />
+              <span className="min-w-0 flex-1">{prompt}</span>
+              <span className="grid size-8 shrink-0 place-items-center rounded-full bg-white/10 ring-1 ring-inset ring-white/15 transition-colors group-hover:bg-white group-hover:text-slate-950">
+                <CopySimple aria-hidden="true" className="size-4" />
+              </span>
+            </button>
+          ))}
+        </div>
+      </section>}
+
+      <p className="max-w-3xl text-sm leading-relaxed text-muted-foreground [overflow-wrap:anywhere]">{description}</p>
+
+      {components.length > 0 && (
+        <section aria-labelledby="extension-components">
+          <h2 id="extension-components" className="flex items-baseline gap-2 border-b border-border/70 pb-3 text-base font-semibold">
+            {t('extensions.components')}
+            <span className="text-sm font-normal text-muted-foreground">{components.length}</span>
+          </h2>
+          <ul role="list" className="divide-y divide-border/60">
+            {components.map((component) => (
+              <li key={component.key} className="flex min-w-0 items-center gap-3 py-3">
+                <ExtensionIcon kind={component.kind} />
+                <div className="min-w-0 flex-1 space-y-0.5">
+                  <p className="text-sm font-medium [overflow-wrap:anywhere]">{component.name}</p>
+                  <p className="text-xs text-muted-foreground">{component.description}</p>
+                </div>
+              </li>
+            ))}
+          </ul>
         </section>
       )}
+
+      <section aria-labelledby="extension-info">
+        <h2 id="extension-info" className="border-b border-border/70 pb-3 text-base font-semibold">{t('extensions.info')}</h2>
+        <dl className="grid grid-cols-[minmax(0,1fr)_minmax(0,2fr)] gap-x-3 gap-y-3 pt-4 text-sm sm:grid-cols-[9rem_minmax(0,1fr)]">
+          <dt className="text-muted-foreground">{t('extensions.category')}</dt>
+          <dd>{kindLabel}</dd>
+          <dt className="text-muted-foreground">{t('extensions.version')}</dt>
+          <dd>{plugin.installedVersion ?? plugin.version}</dd>
+          {!!plugin.permissions?.length && (
+            <>
+              <dt className="text-muted-foreground">{t('extensions.permissionLabel')}</dt>
+              <dd className="[overflow-wrap:anywhere]">{plugin.permissions.join(', ')}</dd>
+            </>
+          )}
+        </dl>
+      </section>
+
+      <AlertDialog open={confirmRemove} onOpenChange={setConfirmRemove}>
+        <AlertDialogContent finalFocus={() => removeReturnFocus.current}>
+          <AlertDialogHeader>
+            <AlertDialogTitle>{t('extensions.uninstall')}</AlertDialogTitle>
+            <AlertDialogDescription>{t('extensions.confirmRemove', { name })}</AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>{t('common.cancel')}</AlertDialogCancel>
+            <AlertDialogAction variant="destructive" disabled={blocked} onClick={() => {
+              setConfirmRemove(false)
+              onChange('remove')
+            }}>
+              {t('extensions.uninstall')}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </>
   )
 }
@@ -288,20 +452,24 @@ export function ExtensionsView({ route, navigate }: {
         {section === 'stage-packs' && bridge ? (
           <StagePacksPage />
         ) : bridge && extensionId ? (
-          <div className="mx-auto w-full max-w-3xl space-y-6 px-4 py-6 sm:px-6 lg:px-10 lg:py-9">
-            <Button variant="ghost" className="-ml-2 text-muted-foreground" onClick={() => navigate({ name: 'customize', section })}>
-              <ArrowLeft aria-hidden="true" />
-              {t('extensions.backToList')}
-            </Button>
+          <div className="mx-auto w-full max-w-5xl space-y-7 px-4 py-6 sm:px-6 lg:px-10 lg:py-9">
             {selected ? (
               <ExtensionDetails key={selected.id}
                 plugin={selected}
+                section={section === 'skills' ? 'skills' : 'plugins'}
                 blocked={blocked}
                 pendingAction={pending?.id === selected.id ? pending.action : undefined}
+                onBack={() => navigate({ name: 'customize', section })}
                 onChange={(action) => void change(selected, action)}
               />
             ) : (
-              <h1 id="extensions-title" className="text-2xl font-semibold tracking-tight">{t(`extensions.title.${section}`)}</h1>
+              <>
+                <Button variant="ghost" className="-ml-2 text-muted-foreground" onClick={() => navigate({ name: 'customize', section })}>
+                  <ArrowLeft aria-hidden="true" />
+                  {t('extensions.backToList')}
+                </Button>
+                <h1 id="extensions-title" className="text-2xl font-semibold tracking-tight">{t(`extensions.title.${section}`)}</h1>
+              </>
             )}
             {status}
             {!selected && !refreshing && !error && (
@@ -414,23 +582,7 @@ export function ExtensionsView({ route, navigate }: {
 
 function StagePacksPage() {
   const { t } = useTranslation()
-  const [dramas, setDramas] = useState<DramaSummary[]>([])
-  const [dramaId, setDramaId] = useState('')
-  const [loading, setLoading] = useState(true)
-  const [error, setError] = useState(false)
   const [open, setOpen] = useState(false)
-
-  useEffect(() => {
-    let active = true
-    void listDramas().then((items) => {
-      if (active) setDramas(items)
-    }).catch(() => {
-      if (active) setError(true)
-    }).finally(() => {
-      if (active) setLoading(false)
-    })
-    return () => { active = false }
-  }, [])
 
   return (
     <div className="mx-auto w-full max-w-3xl space-y-6 px-4 py-6 sm:px-6 lg:px-10 lg:py-9">
@@ -438,22 +590,10 @@ function StagePacksPage() {
         <h1 id="extensions-title" className="text-2xl font-semibold tracking-tight sm:text-3xl">{t('stage.stagePacks.menuTitle')}</h1>
         <p className="text-sm text-muted-foreground">{t('stage.stagePacks.description')}</p>
       </header>
-      {loading && <p role="status">{t('common.loading')}</p>}
-      {error && <p role="alert" className="text-sm text-destructive">{t('shell.dramas.listLoadFailed')}</p>}
-      {!loading && !error && (
-        <div className="space-y-4">
-          <label className="block space-y-2 text-sm font-medium">
-            <span>{t('stage.stagePacks.selectDrama')}</span>
-            <select className="flex h-9 w-full rounded-md border border-input bg-background px-3 text-sm" value={dramaId} onChange={(event) => setDramaId(event.target.value)}>
-              <option value="">{t('stage.stagePacks.selectDramaPlaceholder')}</option>
-              {dramas.map((drama) => <option key={drama.id} value={drama.id}>{drama.name}</option>)}
-            </select>
-          </label>
-          {dramas.length === 0 && <p className="text-sm text-muted-foreground">{t('stage.stagePacks.noDramas')}</p>}
-          <Button disabled={!dramaId} onClick={() => setOpen(true)}>{t('stage.stagePacks.title')}</Button>
-        </div>
-      )}
-      {dramaId && <StagePacksDialog key={dramaId} open={open} onOpenChange={setOpen} dramaId={dramaId} />}
+      <div className="space-y-4">
+        <Button onClick={() => setOpen(true)}>{t('stage.stagePacks.title')}</Button>
+      </div>
+      <StagePacksDialog open={open} onOpenChange={setOpen} />
     </div>
   )
 }

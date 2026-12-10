@@ -1,6 +1,7 @@
 import '@testing-library/jest-dom/vitest'
 import { beforeEach, describe, expect, test, vi } from 'vitest'
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import {
   createMemoryEntityStore,
   createDramaSession,
@@ -51,6 +52,7 @@ beforeEach(async () => {
 
 test('在同一个自定义页面搜索并管理插件和技能', async () => {
   location.hash = '#/dramas'
+  const user = userEvent.setup()
   const catalog: AgentPluginCatalogView = {
     releaseTag: 'skills-v0.1.0',
     plugins: [
@@ -111,10 +113,20 @@ test('在同一个自定义页面搜索并管理插件和技能', async () => {
     expect(pluginDetails.getByRole('heading', { level: 1, name: 'Forma 建模' })).toBeVisible()
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
     expect(pluginDetails.queryByRole('searchbox')).not.toBeInTheDocument()
+    const examples = within(pluginDetails.getByRole('region', { name: '示例提示词' }))
+    const example = '制作一盏带弯曲灯臂的低多边形街灯'
+    expect(examples.getAllByRole('button')).toHaveLength(3)
+    await user.click(examples.getByRole('button', { name: example }))
+    expect(await navigator.clipboard.readText()).toBe(example)
+    expect(pluginDetails.getByRole('heading', { name: '组件 2' })).toBeVisible()
+    await user.click(pluginDetails.getByRole('button', { name: '管理 Forma 建模' }))
+    await user.click(await screen.findByRole('menuitem', { name: '复制链接' }))
+    expect(await navigator.clipboard.readText()).toBe(`${location.origin}${location.pathname}#/customize/plugins/forma`)
     fireEvent.click(pluginDetails.getByRole('button', { name: '更新 Forma 建模' }))
     expect(await pluginDetails.findByText('已安装 1.3.0')).toBeVisible()
+    expect(pluginDetails.queryByRole('button', { name: '立即试用' })).not.toBeInTheDocument()
     expect(location.hash).toBe('#/customize/plugins/forma')
-    fireEvent.click(pluginDetails.getByRole('button', { name: '返回列表' }))
+    fireEvent.click(pluginDetails.getByRole('button', { name: '插件' }))
     expect(await within(pluginPage).findByRole('searchbox', { name: '搜索插件' })).toHaveValue('原创静态模型')
 
     const readsBeforeSwitch = list.mock.calls.length
@@ -132,16 +144,18 @@ test('在同一个自定义页面搜索并管理插件和技能', async () => {
     fireEvent.click(installed.getByRole('button', { name: '剧本创作' }))
     const skillDetails = within(await screen.findByRole('main', { name: '剧本创作' }))
     expect(location.hash).toBe('#/customize/skills/screenwriting')
-    const settings = within(skillDetails.getByRole('region', { name: '设置' }))
-    const removeButton = settings.getByRole('button', { name: '移除 剧本创作' })
+    fireEvent.click(skillDetails.getByRole('button', { name: '设置' }))
+    const settings = within(await screen.findByRole('dialog', { name: '设置' }))
+    const removeButton = settings.getByRole('button', { name: '卸载' })
     fireEvent.click(removeButton)
-    const confirmation = await screen.findByRole('alertdialog', { name: '移除' })
+    const confirmation = await screen.findByRole('alertdialog', { name: '卸载' })
     expect(within(confirmation).getByText('确定要从此设备移除 剧本创作 吗？')).toBeVisible()
     fireEvent.click(within(confirmation).getByRole('button', { name: '取消' }))
     await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument())
     expect(remove).not.toHaveBeenCalled()
-    fireEvent.click(removeButton)
-    fireEvent.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: '移除' }))
+    await user.click(skillDetails.getByRole('button', { name: '管理 剧本创作' }))
+    await user.click(await screen.findByRole('menuitem', { name: '卸载' }))
+    fireEvent.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: '卸载' }))
     await screen.findByRole('main', { name: '技能' })
     expect(location.hash).toBe('#/customize/skills')
     await waitFor(() => expect(within(skillPage).queryByText('剧本创作')).not.toBeInTheDocument())
@@ -222,7 +236,7 @@ test('插件名和简介在列表与详情中使用当前语言，缺少译文�
     const detail = await screen.findByRole('main', { name: 'Forma 三维建模' })
     expect(within(detail).getByText('Build static models.')).toBeVisible()
     expect(within(detail).queryByRole('button', { name: /移除/ })).not.toBeInTheDocument()
-    fireEvent.click(within(detail).getByRole('button', { name: '返回列表' }))
+    fireEvent.click(within(detail).getByRole('button', { name: '插件' }))
     expect(screen.getByText('创建可复用的场景模型。')).toBeVisible()
 
     await act(async () => { await getI18n().changeLanguage('en') })
@@ -737,14 +751,15 @@ test('未知场景 ID 显示未找到错误而不是全局场景目录', async (
   expect(bootApp).not.toHaveBeenCalled()
 })
 
-test('插件菜单按所选剧目下载动作与姿势分类', async () => {
+test('插件菜单直接下载动作与姿势分类到全局库', async () => {
   location.hash = '#/customize'
   window.dreamloomPlugins = { list: vi.fn(async () => ({ plugins: [] })), install: vi.fn(), remove: vi.fn() }
   const fetchMock = vi.fn<typeof fetch>(async (input, init) => {
     const url = String(input)
-    if (url.endsWith('/api/dramas')) return Response.json({ dramas: [{ id: 'first', name: '剧目一' }, { id: 'second', name: '剧目二' }] })
-    if (init?.method === 'POST') return new Response(null, { status: 204 })
-    if (url.includes('/stage-packs')) return Response.json({ packs: [{
+    if (url.endsWith('/api/stage-packs/mixamo/1.0.0/walk') && init?.method === 'POST') {
+      return new Response(null, { status: 204 })
+    }
+    if (url.endsWith('/api/stage-packs')) return Response.json({ packs: [{
       id: 'mixamo', version: '1.0.0', name: 'Mixamo', kind: 'animation',
       categories: [{ id: 'walk', name: '走路', size: 1024, count: 1, installed: false }],
     }] })
@@ -756,17 +771,16 @@ test('插件菜单按所选剧目下载动作与姿势分类', async () => {
     fireEvent.click(await screen.findByRole('button', { name: '动作与姿势' }))
     const page = within(await screen.findByRole('main', { name: '动作与姿势' }))
     expect(location.hash).toBe('#/customize/stage-packs')
-    const picker = await page.findByRole('combobox', { name: '选择剧目' })
-    expect(page.getByRole('button', { name: '动作与姿势库' })).toBeDisabled()
-    fireEvent.change(picker, { target: { value: 'second' } })
+    expect(page.queryByRole('combobox', { name: '选择剧目' })).not.toBeInTheDocument()
     fireEvent.click(page.getByRole('button', { name: '动作与姿势库' }))
     const dialog = within(await screen.findByRole('dialog'))
     fireEvent.click(await dialog.findByRole('checkbox', { name: /走路/ }))
     fireEvent.click(dialog.getByRole('button', { name: '下载所选分类' }))
     await waitFor(() => expect(fetchMock).toHaveBeenCalledWith(
-      expect.stringContaining('/api/dramas/second/stage-packs/mixamo/1.0.0/walk'),
+      expect.stringContaining('/api/stage-packs/mixamo/1.0.0/walk'),
       expect.objectContaining({ method: 'POST' }),
     ))
+    expect(await dialog.findByText('已下载')).toBeInTheDocument()
   } finally {
     app.unmount()
     vi.unstubAllGlobals()

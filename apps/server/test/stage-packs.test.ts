@@ -4,13 +4,14 @@ import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { gzipSync } from 'node:zlib'
-import { afterEach, expect, test } from 'vitest'
+import { afterEach, expect, test, vi } from 'vitest'
 import { buildServer } from '../src/server.js'
 import { createLocalObjectStorage } from '../src/storage/local.js'
 import { registerTestDramas } from './fixtures/register-dramas.js'
 import { parseStagePackCatalog, unpackStagePackCategory } from '../src/stage/pack-manifest.js'
 import { StagePackRegistry } from '../src/stage/packs.js'
-import { scene3dLibraryEntries } from '../src/db/schema.js'
+import { storeStageBlob } from '../src/stage/blobs.js'
+import { scene3dBlobRefs, scene3dCloneGroups, scene3dLibraryEntries, scene3dWriteOperations } from '../src/db/schema.js'
 import { eq } from 'drizzle-orm'
 
 const directories: string[] = []
@@ -77,14 +78,16 @@ test('installs selected category atomically and retains it offline', async () =>
     stagePackRegistry: { repository: 'test/stage', fetcher },
   })
   try {
-    await registerTestDramas(app, ['pack-drama', 'other-drama'])
-    const root = '/api/dramas/pack-drama/stage-packs'
+    const root = '/api/stage-packs'
     const listed = await app.inject({ method: 'GET', url: root })
     expect(listed.statusCode).toBe(200)
     expect(listed.json().packs[0].categories[0].installed).toBe(false)
     const installed = await app.inject({ method: 'POST', url: `${root}/general/1.0.0/hands` })
     expect(installed.statusCode).toBe(204)
-    const repeated = await app.inject({ method: 'POST', url: `${root}/general/1.0.0/hands` })
+    await registerTestDramas(app, ['pack-drama', 'other-drama'])
+    const repeated = await app.inject({
+      method: 'POST', url: '/api/dramas/other-drama/stage-packs/general/1.0.0/hands',
+    })
     expect(repeated.statusCode).toBe(204)
     expect(requests.filter((url) => url.includes('releases/download'))).toHaveLength(1)
     online = false
@@ -111,8 +114,11 @@ test('installs selected category atomically and retains it offline', async () =>
     })
     expect(changed.statusCode).toBe(409)
     const other = await app.inject({ method: 'GET', url: '/api/dramas/other-drama/stage-library/entries?kind=pose' })
-    expect(other.json().entries).toEqual([])
-    const cached = await app.inject({ method: 'GET', url: root })
+    expect(other.json().entries).toHaveLength(1)
+    expect(other.json().entries[0].name).toBe('Wave')
+    const globalList = await app.inject({ method: 'GET', url: '/api/stage-packs' })
+    expect(globalList.json().packs[0].categories[0].installed).toBe(true)
+    const cached = await app.inject({ method: 'GET', url: '/api/dramas/pack-drama/stage-packs' })
     expect(cached.json().packs[0].categories[0].installed).toBe(true)
   } finally {
     await app.close()
@@ -141,6 +147,79 @@ test('rejects a category with a corrupt digest without installing entries', asyn
     expect(entries.json().entries).toEqual([])
   } finally {
     await app.close()
+  }
+})
+
+test('adopts stage packs installed by older versions into the global library', async () => {
+  const directory = mkdtempSync(join(tmpdir(), 'stage-packs-legacy-'))
+  directories.push(directory)
+  const storage = createLocalObjectStorage(join(directory, 'objects'))
+  const category = { id: 'hands', name: 'Hands', asset: 'hands.json.gz', sha256: 'a'.repeat(64), size: 12, count: 1 }
+  const pack = { id: 'general', version: '1.0.0', name: 'General', kind: 'pose' as const, categories: [category] }
+  const catalog = { schemaVersion: 1, packs: [pack] }
+  const registryOptions = { repository: 'test/stage', fetcher: async () => Response.json(catalog) }
+  const registry = new StagePackRegistry(registryOptions, storage)
+  await registry.catalog()
+  const options = { dbPath: join(directory, 'app.db'), assetStorage: storage, stagePackRegistry: registryOptions }
+  const app = await buildServer(options)
+  try {
+    await registerTestDramas(app, ['legacy-drama', 'second-install', 'another-drama'])
+    const now = Date.now()
+    for (const dramaId of ['legacy-drama', 'second-install']) {
+      const id = `wave-${dramaId}`
+      const groupId = registry.groupId(dramaId, pack, category)
+      const operationId = `write-${dramaId}`
+      const { blobId } = await storeStageBlob({ db: app.db, storage }, {
+        dramaId, buffer: Buffer.from('legacy thumbnail'), mimeType: 'image/png',
+      })
+      await app.db.insert(scene3dCloneGroups).values({
+        id: groupId, dramaId, state: 'committed', createdAt: now, committedAt: now,
+      })
+      await app.db.insert(scene3dWriteOperations).values({
+        id: operationId, dramaId, ownerType: 'library_entry', ownerId: id,
+        state: 'committed', cloneGroupId: groupId, createdAt: now,
+      })
+      await app.db.insert(scene3dLibraryEntries).values({
+        id, dramaId, kind: 'pose', name: 'Legacy wave', scope: 'drama',
+        entryJson: { id, kind: 'pose', name: 'Legacy wave', rig: 'rig', bones: {}, thumbnailId: blobId },
+        blobRefsJson: [{ blobId, role: 'thumbnail' }], referenceOperationId: operationId,
+        cloneGroupId: groupId, createdAt: now, updatedAt: now,
+      })
+      await app.db.insert(scene3dBlobRefs).values({
+        blobId, role: 'thumbnail', dramaId, ownerType: 'library_entry', ownerId: id,
+        operationId, cacheState: 'committed', createdAt: now,
+      })
+    }
+  } finally {
+    await app.close()
+  }
+
+  const offlineFetch = vi.fn<typeof fetch>(async () => { throw new Error('offline') })
+  const upgraded = await buildServer({
+    ...options, stagePackRegistry: { ...registryOptions, fetcher: offlineFetch },
+  })
+  try {
+    const root = '/api/dramas/another-drama/stage-library'
+    const after = await upgraded.inject({ method: 'GET', url: `${root}/entries?kind=pose` })
+    expect(after.json().entries).toHaveLength(1)
+    expect(after.json().entries[0].pack.category.id).toBe('hands')
+    const installed = await upgraded.inject({ method: 'GET', url: '/api/stage-packs' })
+    expect(installed.json().packs[0].categories[0].installed).toBe(true)
+    expect((await upgraded.inject({
+      method: 'POST', url: '/api/stage-packs/general/1.0.0/hands',
+    })).statusCode).toBe(204)
+    expect(offlineFetch.mock.calls.every(([url]) => String(url).endsWith('/catalog.json'))).toBe(true)
+
+    const removed = await upgraded.inject({ method: 'DELETE', url: '/api/dramas/legacy-drama' })
+    expect(removed.statusCode).toBe(204)
+    for (const dramaId of ['legacy-drama', 'second-install']) {
+      const entry = await upgraded.inject({ method: 'GET', url: `${root}/entries/wave-${dramaId}` })
+      expect(entry.statusCode).toBe(200)
+      const thumbnail = await upgraded.inject({ method: 'GET', url: `${root}/blobs/${entry.json().entry.thumbnailId}` })
+      expect(thumbnail.body).toBe('legacy thumbnail')
+    }
+  } finally {
+    await upgraded.close()
   }
 })
 
@@ -315,7 +394,7 @@ test('installs DreamHorse Pose and DreamHorse Hand with the original pose channe
           url: `/api/dramas/${drama}/stage-packs/${pack.id}/${pack.version}/${category.id}`,
         })
         expect(response.statusCode, response.body).toBe(204)
-        const groupId = registry.groupId(drama, pack, category)
+        const groupId = registry.groupId('global', pack, category)
         for (const source of (await registry.category(pack, category)).entries) {
           const old = originals.get(source.id)!
           const id = `stageasset_${createHash('sha256').update(`${groupId}:${old.id}`).digest('hex')}`
@@ -328,7 +407,7 @@ test('installs DreamHorse Pose and DreamHorse Hand with the original pose channe
     const old = originals.get(relaxedId)!
     expect(legacyResult.statusCode).toBe(200)
     expect(legacyResult.json().entry).toMatchObject({ id: 'seed-pose-stand-relaxed', bones: old.bones })
-    expect((await app.inject({ method: 'GET', url: '/api/dramas/other-pose-drama/stage-library/entries/seed-pose-stand-relaxed' })).statusCode).toBe(404)
+    expect((await app.inject({ method: 'GET', url: '/api/dramas/other-pose-drama/stage-library/entries/seed-pose-stand-relaxed' })).statusCode).toBe(200)
     const result = await app.inject({ method: 'GET', url: `/api/dramas/${drama}/stage-library/entries?kind=pose` })
     const entries = result.json().entries
     expect(entries).toHaveLength(182)

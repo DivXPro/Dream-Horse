@@ -12,7 +12,7 @@ import { outlineRoutes } from './routes/outline.js'
 import { stageRoutes } from './routes/stage.js'
 import { stageLibraryRoutes } from './routes/stageLibrary.js'
 import { stagePackRoutes } from './routes/stage-packs.js'
-import { StagePackRegistry, type StagePackRegistryOptions } from './stage/packs.js'
+import { adoptDramaStagePacks, StagePackRegistry, type StagePackRegistryOptions } from './stage/packs.js'
 import { entityRoutes } from './routes/entities.js'
 import { assetRoutes } from './routes/assets.js'
 import { cameraExportRoutes } from './routes/camera-exports.js'
@@ -331,6 +331,7 @@ export async function buildServer(opts: BuildServerOptions): Promise<FastifyInst
   }
   await app.register(accountRoutes)
   await recoverStageCloneGroups(db)
+  await adoptDramaStagePacks(db, stagePackRegistry)
   await reconcileStageReferenceCaches(db)
   return app
 }

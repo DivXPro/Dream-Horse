@@ -3,7 +3,7 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/rea
 import { expect, test, vi } from 'vitest'
 import { StagePacksDialog } from './StagePacksDialog.js'
 
-test('installs only selected categories in the current drama', async () => {
+test('installs only selected categories into the global library', async () => {
   const fetchFn = vi.fn<typeof fetch>(async (_input, init) => {
     if (init?.method === 'POST') return new Response(null, { status: 204 })
     return Response.json({ packs: [{
@@ -14,12 +14,12 @@ test('installs only selected categories in the current drama', async () => {
       ],
     }] })
   })
-  render(<StagePacksDialog open onOpenChange={() => {}} dramaId="drama1" fetchFn={fetchFn} />)
+  render(<StagePacksDialog open onOpenChange={() => {}} fetchFn={fetchFn} />)
   const dialog = await screen.findByRole('dialog')
   fireEvent.click(await within(dialog).findByRole('checkbox', { name: /走路/ }))
   fireEvent.click(within(dialog).getByRole('button', { name: '下载所选分类' }))
   await waitFor(() => expect(fetchFn).toHaveBeenCalledWith(
-    expect.stringContaining('/api/dramas/drama1/stage-packs/mixamo/1.0.0/walk'),
+    expect.stringContaining('/api/stage-packs/mixamo/1.0.0/walk'),
     expect.objectContaining({ method: 'POST' }),
   ))
   expect(fetchFn.mock.calls.filter(([, init]) => init?.method === 'POST')).toHaveLength(1)

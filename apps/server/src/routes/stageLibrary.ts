@@ -22,7 +22,7 @@ import {
   storeStageBlob,
 } from '../stage/blobs.js'
 import { importStageLibraryEntry, publishStageLibraryEntry } from '../stage/publishing.js'
-import { stagePackMetadata, type StagePackRegistry } from '../stage/packs.js'
+import { entryStagePack, stagePackKey, stagePackMetadata, type StagePackRegistry } from '../stage/packs.js'
 
 const RIG_ALIASES_KEY = 'stage.rigAliases'
 const BLOB_ROLES = new Set(['model', 'animation', 'thumbnail', 'texture'])
@@ -140,15 +140,32 @@ export function stageLibraryRoutes(app: FastifyInstance, { registry }: { registr
       const catalog = await registry.catalogForInstalledEntries().catch(() => undefined)
       for (const pack of catalog?.packs ?? []) {
         for (const category of pack.categories) {
-          const groupId = registry.groupId(dramaId, pack, category)
-          if (missingGroups.has(groupId)) metadata.set(groupId, stagePackMetadata(pack, category))
+          for (const groupId of [
+            registry.groupId('global', pack, category),
+            registry.groupId(dramaId, pack, category),
+          ]) {
+            if (missingGroups.has(groupId)) metadata.set(groupId, stagePackMetadata(pack, category, registry.repository))
+          }
         }
       }
     }
-    return { entries: rows.map(({ entry, groupId }) => {
+    const entries = rows.map(({ entry, groupId }) => {
       const pack = groupId && metadata.get(groupId)
-      return pack && typeof entry === 'object' && entry !== null ? { ...entry, pack } : entry
-    }) }
+      const resolved = pack && typeof entry === 'object' && entry !== null ? { ...entry, pack } : entry
+      const stagePack = groupId?.startsWith('stagepack_') ? entryStagePack(resolved) : undefined
+      const key = stagePack && `${stagePackKey(stagePack, stagePack.category)}:${stagePack.sha256 ?? ''}`
+      return { entry: resolved, groupId, key }
+    })
+    const groupByCategory = new Map<string, string>()
+    for (const { groupId, key } of entries) {
+      if (!groupId || !key) continue
+      const current = groupByCategory.get(key)
+      if (!current || groupId < current) groupByCategory.set(key, groupId)
+    }
+    return {
+      entries: entries.filter(({ groupId, key }) => !key || groupByCategory.get(key) === groupId)
+        .map(({ entry }) => entry),
+    }
   })
 
   app.get('/api/dramas/:dramaId/stage-library/entries/:entryId', async (request, reply) => {
@@ -171,27 +188,22 @@ export function stageLibraryRoutes(app: FastifyInstance, { registry }: { registr
       const sourceId = `entry-${createHash('sha256').update(key).digest('hex').slice(0, 24)}`
       const candidates = await db.select({
         id: scene3dLibraryEntries.id,
+        entry: scene3dLibraryEntries.entryJson,
         groupId: scene3dLibraryEntries.cloneGroupId,
       }).from(scene3dLibraryEntries).where(and(
-        eq(scene3dLibraryEntries.dramaId, dramaId),
+        or(
+          eq(scene3dLibraryEntries.dramaId, dramaId),
+          eq(scene3dLibraryEntries.scope, 'global'),
+        ),
         eq(scene3dLibraryEntries.kind, 'pose'),
         stageCloneVisible(db, scene3dLibraryEntries.cloneGroupId),
-      ))
+      )).orderBy(asc(scene3dLibraryEntries.id))
       const match = candidates.find(({ id, groupId }) =>
         groupId?.startsWith('stagepack_')
         && id === `stageasset_${createHash('sha256').update(`${groupId}:${sourceId}`).digest('hex')}`,
       )
-      if (match) {
-        const resolved = (await db.select({ entry: scene3dLibraryEntries.entryJson })
-          .from(scene3dLibraryEntries)
-          .where(and(
-            eq(scene3dLibraryEntries.id, match.id),
-            eq(scene3dLibraryEntries.dramaId, dramaId),
-            stageCloneVisible(db, scene3dLibraryEntries.cloneGroupId),
-          )))[0]
-        if (resolved && typeof resolved.entry === 'object' && resolved.entry !== null) {
-          row = { entry: { ...resolved.entry, id: entryId, canonicalId: match.id } }
-        }
+      if (match && typeof match.entry === 'object' && match.entry !== null) {
+        row = { entry: { ...match.entry, id: entryId, canonicalId: match.id } }
       }
     }
     if (!row) return notFound(reply, 'library entry not found')
