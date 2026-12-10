@@ -614,7 +614,14 @@ describe('server script commands', () => {
       return shot
     })
     expect(await dispatchClientToolCall(runtime, 'get_production_rolls_by_scene', { sceneId: roll.sceneId }))
-      .toMatchObject({ rolls: expect.arrayContaining([{ rollId: roll.id, order: 0, budgetSec: 15, shots: [first, second] }]) })
+      .toMatchObject({
+        rolls: expect.arrayContaining([{
+          rollId: roll.id,
+          order: 0,
+          budgetSec: 15,
+          shots: [{ ...first, openingImageAssetId: null }, { ...second, openingImageAssetId: null }],
+        }]),
+      })
     await expect(dispatchClientToolCall(runtime, 'delete_production_shot', { rollId: other.id, shotId: first!.id }))
       .rejects.toThrow(/shot not found/)
     await expect(dispatchClientToolCall(runtime, 'delete_production_shot', { rollId: roll.id, shotId: first!.id }))
