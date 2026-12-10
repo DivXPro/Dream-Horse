@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict'
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
+import { createRequire } from 'node:module'
 import { gunzipSync } from 'node:zlib'
 import { test } from 'node:test'
 import { prepareStageAssetPacks } from './prepare-stage-asset-packs.mjs'
@@ -51,7 +52,7 @@ test('builds separate DreamHorse Pose and DreamHorse Hand plugins in the same ca
     assert.equal(pack.categories.reduce((total, item) => total + item.count, 0), 70)
     assert.equal(hand.id, 'dreamhorse-hand')
     assert.equal(hand.name, 'DreamHorse Hand')
-    assert.equal(hand.categories.reduce((total, item) => total + item.count, 0), 110)
+    assert.equal(hand.categories.reduce((total, item) => total + item.count, 0), 112)
     for (const currentPack of catalog.packs) {
       for (const item of currentPack.categories) {
         const path = join(output, 'releases', `${currentPack.id}-v1.0.0`, item.asset)
@@ -69,6 +70,14 @@ test('builds separate DreamHorse Pose and DreamHorse Hand plugins in the same ca
     }
     const [category] = hand.categories
     const payload = JSON.parse(gunzipSync(readFileSync(join(output, 'releases', 'dreamhorse-hand-v1.0.0', category.asset))))
+    for (const side of ['left', 'right']) {
+      const entry = payload.entries.find((item) => item.file.endsWith(`/foundation-relaxed-${side}.pose.glb`))
+      assert.ok(entry)
+      assert.deepEqual(
+        Buffer.from(payload.files[entry.thumbnail], 'base64'),
+        readFileSync(new URL(`./stage-asset-thumbnails/foundation-relaxed-${side}.png`, import.meta.url)),
+      )
+    }
     const entry = payload.entries[0]
     const bytes = readFileSync(join(output, entry.file))
     assert.equal(entry.bones, undefined)
@@ -92,6 +101,45 @@ test('builds separate DreamHorse Pose and DreamHorse Hand plugins in the same ca
       assert.equal(authored.length, 15)
       assert.ok(authored.every((node) => node.name.startsWith(`mixamorig${side}Hand`)))
       assert.ok(foundationPayload.entries[index].nameI18n['zh-CN'].endsWith(index === 0 ? '· 左手' : '· 右手'))
+      const thumbnail = foundationPayload.entries[index].thumbnail
+      assert.ok(thumbnail)
+      assert.ok(foundationPayload.files[thumbnail])
+    }
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
+})
+
+
+test('includes generated body thumbnails and existing hand thumbnails in pose releases', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'pose-thumbnails-'))
+  try {
+    const thumbs = join(root, 'thumbs')
+    mkdirSync(thumbs)
+    const source = readFileSync(new URL('../apps/web/node_modules/@dreamerbird/camera-studio/dist/assetLibrary/seedPoses.js', import.meta.url))
+    const { seedPoses } = await import(`data:text/javascript;base64,${source.toString('base64')}`)
+    for (const pose of seedPoses) writeFileSync(join(thumbs, `${pose.key}.png`), `preview-${pose.key}`)
+    const output = join(root, 'packs')
+    const catalog = await prepareStageAssetPacks(output, '1.4.0', 'all', { thumbnailDirectory: thumbs })
+    const requireFromWeb = createRequire(new URL('../apps/web/package.json', import.meta.url))
+    const studioRoot = join(dirname(requireFromWeb.resolve('@dreamerbird/camera-studio')), '..')
+    for (const pack of catalog.packs) {
+      for (const category of pack.categories) {
+        const payload = JSON.parse(gunzipSync(readFileSync(join(output, 'releases', `${pack.id}-v1.4.0`, category.asset))))
+        for (const entry of payload.entries) {
+          if (pack.id === 'dreamhorse-hand' || entry.file.includes('/stand-relaxed.pose.glb')) {
+            assert.ok(entry.thumbnail, `${entry.name} should have a thumbnail`)
+            assert.ok(payload.files[entry.thumbnail])
+            if (entry.file.endsWith('/stand-relaxed.pose.glb')) {
+              assert.equal(Buffer.from(payload.files[entry.thumbnail], 'base64').toString(), 'preview-stand-relaxed')
+            }
+            if (entry.file.endsWith('/qbx-hands-01-base-base-l.pose.glb')) {
+              const original = readFileSync(join(studioRoot, 'assets', 'poseThumbs', 'qbx-hands-01-base-base-l.png'))
+              assert.deepEqual(Buffer.from(payload.files[entry.thumbnail], 'base64'), original)
+            }
+          }
+        }
+      }
     }
   } finally {
     rmSync(root, { recursive: true, force: true })

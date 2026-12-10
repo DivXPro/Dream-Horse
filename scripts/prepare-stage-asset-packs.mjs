@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto'
 import { createRequire } from 'node:module'
-import { mkdir, readFile, rm, writeFile } from 'node:fs/promises'
+import { access, mkdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { basename, dirname, join, resolve } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { gzipSync } from 'node:zlib'
@@ -92,7 +92,7 @@ async function buildPack(output, id, name, kind, groups, version) {
         files[entry.file] = bytes.toString('base64')
       }
       if (thumbnailFile) {
-        const bytes = await readFile(join(assetsRoot, 'poseThumbs', basename(thumbnailFile)))
+        const bytes = await readFile(thumbnailFile)
         entry.thumbnail = `thumbnails/${hash(bytes)}.png`
         files[entry.thumbnail] = bytes.toString('base64')
       }
@@ -124,7 +124,7 @@ async function buildPack(output, id, name, kind, groups, version) {
   return { id, version, name, kind, categories }
 }
 
-export async function prepareStageAssetPacks(outputDirectory, version = '1.0.0', poseScope) {
+export async function prepareStageAssetPacks(outputDirectory, version = '1.0.0', poseScope, { thumbnailDirectory } = {}) {
   if (!/^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/.test(version)) throw new Error('Invalid release version')
   if (poseScope !== undefined && !['all', 'foundation'].includes(poseScope)) throw new Error('Invalid pose scope')
   const output = resolve(outputDirectory)
@@ -137,6 +137,22 @@ export async function prepareStageAssetPacks(outputDirectory, version = '1.0.0',
   const rig = seedAssetsManifest.models.find((model) => model.name === 'Y Bot')?.rig
   if (!rig) throw new Error('Built-in pose rig is missing')
   const thumbs = new Map(seedAssetsManifest.poseThumbs.map((item) => [item.key, item.file]))
+  async function thumbnailFor(key) {
+    const original = thumbs.get(key)
+    if (original) return join(assetsRoot, 'poseThumbs', basename(original))
+    if (key === 'foundation-relaxed-left' || key === 'foundation-relaxed-right') {
+      return join(dirname(fileURLToPath(import.meta.url)), 'stage-asset-thumbnails', `${key}.png`)
+    }
+    if (!thumbnailDirectory) return undefined
+    const path = join(thumbnailDirectory, `${key}.png`)
+    try {
+      await access(path)
+      return path
+    } catch (error) {
+      if (error.code === 'ENOENT') return undefined
+      throw error
+    }
+  }
   const motions = new Map()
   const poses = new Map()
   const hands = new Map()
@@ -170,19 +186,20 @@ export async function prepareStageAssetPacks(outputDirectory, version = '1.0.0',
         ? { poseGlb: { key: pose.key, bytes: encodePoseSkeletonGlb(pose.bones, previewPose) } }
         : { bones: pose.bones }),
       coordinateSystem: { version: 1, space: 'legacy-y-bot' },
-      thumbnailFile: poseScope ? undefined : thumbs.get(pose.key),
+      thumbnailFile: await thumbnailFor(pose.key),
     })
   }
-  if (poseScope === 'foundation') {
+  if (poseScope) {
     for (const [side, label] of [['Left', '左手'], ['Right', '右手']]) {
       const key = `foundation-relaxed-${side.toLowerCase()}`
       const bones = Object.fromEntries(Object.entries(previewPose).filter(([name]) =>
         new RegExp(`^mixamorig${side}Hand(?:Thumb|Index|Middle|Ring|Pinky)[123]$`).test(name)))
       if (Object.keys(bones).length !== 15) throw new Error(`Missing ${side} hand bones`)
-      groupEntry(hands, '基础手型', {
+      groupEntry(hands, poseScope === 'foundation' ? '基础手型' : 'Hands base', {
         id: entryId(key), kind: 'pose', name: `Relaxed · ${side} Hand`, rig,
         nameI18n: { en: `Relaxed · ${side} Hand`, 'zh-CN': `放松 · ${label}` },
         poseGlb: { key, bytes: encodePoseSkeletonGlb(bones, previewPose) },
+        thumbnailFile: await thumbnailFor(key),
         coordinateSystem: { version: 1, space: 'legacy-y-bot' },
       })
     }
@@ -212,12 +229,12 @@ if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1]
   const flags = new Map()
   for (let index = 0; index < args.length; index += 2) {
     const [flag, value] = [args[index], args[index + 1]]
-    if (!['--out', '--version', '--poses'].includes(flag) || !value || value.startsWith('--') || flags.has(flag)) break
+    if (!['--out', '--version', '--poses', '--thumbnail-dir'].includes(flag) || !value || value.startsWith('--') || flags.has(flag)) break
     flags.set(flag, value)
   }
   if (!flags.has('--out') || flags.size * 2 !== args.length)
-    throw new Error('Usage: node scripts/prepare-stage-asset-packs.mjs --out <new-directory> [--version x.y.z] [--poses foundation|all]')
-  const catalog = await prepareStageAssetPacks(flags.get('--out'), flags.get('--version'), flags.get('--poses'))
+    throw new Error('Usage: node scripts/prepare-stage-asset-packs.mjs --out <new-directory> [--version x.y.z] [--poses foundation|all] [--thumbnail-dir path]')
+  const catalog = await prepareStageAssetPacks(flags.get('--out'), flags.get('--version'), flags.get('--poses'), { thumbnailDirectory: flags.get('--thumbnail-dir') })
   for (const pack of catalog.packs) {
     console.log(`${pack.name}: ${pack.categories.length} categories, ${pack.categories.reduce((sum, category) => sum + category.count, 0)} entries`)
   }

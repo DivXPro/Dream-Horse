@@ -100,6 +100,8 @@ node scripts/with-temp-dir.mjs node scripts/prepare-stage-asset-packs.mjs \
   --out .tmp/dreamhorse-pose-release --version 1.1.0 --poses all
 ```
 
+生成时可传入 `--thumbnail-dir <目录>`，以姿势 key 命名的 PNG 文件将作为缺少原有图片的姿势缩略图；已有手势缩略图优先使用原图。左右手放松姿势的缩略图随打包脚本保存在 `scripts/stage-asset-thumbnails/`，两个姿势也包含在完整手势包的基础分类中。
+
 `--poses foundation` 只生成项目自制的基础姿势与左右手放松姿势。`--poses all` 包含第三方来源的 DPL 和 QBX 姿势，发布时应核对其再分发许可。
 
 DreamLoom 通过插件提供姿势。旧场景使用的 `seed-pose-*` 引用会从当前剧目已安装的插件素材中解析，安装对应分类后可继续使用；未安装时该姿势不可用。原有内置动作不受此设置影响。
