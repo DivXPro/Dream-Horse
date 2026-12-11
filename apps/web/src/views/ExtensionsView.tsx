@@ -9,6 +9,9 @@ import type {
 } from '../../../desktop/src/agent-plugins-protocol.js'
 import { buildHash, type AppRoute } from '../router.js'
 import { StagePacksDialog } from '../stage/components/StagePacksDialog.js'
+import { stageFetch } from '../stage/api.js'
+import { localizedAssetName, type AssetNameTranslations } from '../stage/localizedAssetName.js'
+import { appConfig } from '../config.js'
 import {
   AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription,
   AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
@@ -450,7 +453,7 @@ export function ExtensionsView({ route, navigate }: {
 
       <main ref={mainArea} aria-labelledby="extensions-title" tabIndex={extensionId ? -1 : undefined} className="@container min-w-0 flex-1 outline-none md:overflow-auto">
         {section === 'stage-packs' && bridge ? (
-          <StagePacksPage />
+          <StagePacksPage selectedId={extensionId} onNavigate={(id) => navigate({ name: 'customize', section: 'stage-packs', ...(id && { extensionId: id }) })} />
         ) : bridge && extensionId ? (
           <div className="mx-auto w-full max-w-5xl space-y-7 px-4 py-6 sm:px-6 lg:px-10 lg:py-9">
             {selected ? (
@@ -580,20 +583,133 @@ export function ExtensionsView({ route, navigate }: {
   )
 }
 
-function StagePacksPage() {
-  const { t } = useTranslation()
+type StagePackView = {
+  id: string
+  version: string
+  name: string
+  nameI18n?: AssetNameTranslations
+  kind: 'animation' | 'pose'
+  previewUrls?: string[]
+  categories: { id: string; name: string; nameI18n?: AssetNameTranslations; count: number; size: number; installed: boolean }[]
+}
+
+function StagePacksPage({ selectedId, onNavigate }: { selectedId: string | undefined; onNavigate: (id?: string) => void }) {
+  const { t, i18n } = useTranslation()
+  const language = i18n.resolvedLanguage ?? i18n.language
   const [open, setOpen] = useState(false)
+  const [packs, setPacks] = useState<StagePackView[]>([])
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState(false)
+  const root = `${appConfig.apiBase.replace(/\/api\/?$/, '')}/api/stage-packs`
+  const load = useCallback(async (refresh = false) => {
+    setLoading(true)
+    setError(false)
+    try {
+      const response = await stageFetch<{ packs: StagePackView[] }>(fetch, `${root}${refresh ? '?refresh=1' : ''}`)
+      const latest = new Map<string, StagePackView>()
+      for (const pack of response.packs) {
+        const previous = latest.get(pack.id)
+        if (!previous || pack.version.localeCompare(previous.version, undefined, { numeric: true }) > 0) latest.set(pack.id, pack)
+      }
+      setPacks([...latest.values()])
+      void stageFetch<{ packs: Pick<StagePackView, 'id' | 'version' | 'previewUrls'>[] }>(fetch, `${root}/previews`)
+        .then((previews) => setPacks((current) => current.map((pack) => {
+          const preview = previews.packs.find((item) => item.id === pack.id && item.version === pack.version)
+          return preview?.previewUrls ? { ...pack, previewUrls: preview.previewUrls } : pack
+        }))).catch(() => {})
+    } catch {
+      setError(true)
+    } finally {
+      setLoading(false)
+    }
+  }, [root])
+  useEffect(() => { void load() }, [load])
+  const selected = packs.find((pack) => pack.id === selectedId)
+  const nameOf = (pack: StagePackView) => localizedAssetName(pack.name, pack.nameI18n, language)
 
   return (
-    <div className="mx-auto w-full max-w-3xl space-y-6 px-4 py-6 sm:px-6 lg:px-10 lg:py-9">
-      <header className="space-y-2">
-        <h1 id="extensions-title" className="text-2xl font-semibold tracking-tight sm:text-3xl">{t('stage.stagePacks.menuTitle')}</h1>
-        <p className="text-sm text-muted-foreground">{t('stage.stagePacks.description')}</p>
-      </header>
-      <div className="space-y-4">
-        <Button onClick={() => setOpen(true)}>{t('stage.stagePacks.title')}</Button>
-      </div>
-      <StagePacksDialog open={open} onOpenChange={setOpen} />
+    <div className="mx-auto w-full max-w-5xl space-y-7 px-4 py-6 sm:px-6 lg:px-10 lg:py-9">
+      {selectedId && (
+        <nav aria-label={t('extensions.backToList')} className="flex items-center gap-1.5 text-sm text-muted-foreground">
+          <button type="button" className="inline-flex items-center gap-1.5 hover:text-foreground" onClick={() => onNavigate()}>
+            <ArrowLeft aria-hidden="true" className="size-4" />{t('stage.stagePacks.menuTitle')}
+          </button>
+          <CaretRight aria-hidden="true" className="size-3.5" />
+          {selected && <span aria-current="page" className="text-foreground">{nameOf(selected)}</span>}
+        </nav>
+      )}
+      {selected ? (
+        <>
+          <header className="flex flex-wrap items-center justify-between gap-4">
+            <div className="flex min-w-0 items-center gap-4">
+              <span className="grid size-16 shrink-0 place-items-center rounded-2xl bg-accent-action/12 ring-1 ring-inset ring-foreground/8">
+                <PersonSimpleRun aria-hidden="true" className="size-8" />
+              </span>
+              <div className="min-w-0 space-y-1">
+                <h1 id="extensions-title" className="text-2xl font-semibold tracking-tight sm:text-3xl">{nameOf(selected)}</h1>
+                <p className="text-sm text-muted-foreground">{t('stage.stagePacks.menuTitle')} · v{selected.version}</p>
+              </div>
+            </div>
+            <Button variant="accent" size="lg" onClick={() => setOpen(true)}>{t('stage.stagePacks.title')}</Button>
+          </header>
+          {!!selected.previewUrls?.length && (
+            <section aria-label={nameOf(selected)} className="flex snap-x gap-3 overflow-x-auto rounded-2xl bg-muted p-4">
+              {selected.previewUrls.map((url, index) => (
+                <img key={url} src={url} alt={`${nameOf(selected)} ${index + 1}`} loading="lazy" referrerPolicy="no-referrer"
+                  className="h-64 max-w-full shrink-0 snap-start rounded-xl object-contain"
+                  onError={(event) => { event.currentTarget.hidden = true }} />
+              ))}
+            </section>
+          )}
+          <p className="text-sm leading-relaxed text-muted-foreground">{t('stage.stagePacks.description')}</p>
+          <section>
+            <h2 className="flex items-baseline gap-2 border-b border-border/70 pb-3 text-base font-semibold">
+              {t('extensions.components')} <span className="text-sm font-normal text-muted-foreground">{selected.categories.length}</span>
+            </h2>
+            <ul className="divide-y divide-border/50">
+              {selected.categories.map((category) => (
+                <li key={category.id} className="flex items-center gap-4 py-4">
+                  <span className="grid size-11 shrink-0 place-items-center rounded-xl bg-muted"><PersonSimpleRun aria-hidden="true" className="size-5" /></span>
+                  <span className="min-w-0 flex-1">{localizedAssetName(category.name, category.nameI18n, language)}</span>
+                  <span className="text-xs text-muted-foreground">{category.installed ? t('stage.stagePacks.installed') : t('stage.stagePacks.count', { count: category.count, size: (category.size / 1024 / 1024).toFixed(1) })}</span>
+                </li>
+              ))}
+            </ul>
+          </section>
+          <section>
+            <h2 className="border-b border-border/70 pb-3 text-base font-semibold">{t('extensions.info')}</h2>
+            <dl className="grid grid-cols-[8rem_1fr] gap-y-3 pt-4 text-sm">
+              <dt className="text-muted-foreground">{t('extensions.category')}</dt><dd>{t('stage.stagePacks.menuTitle')}</dd>
+              <dt className="text-muted-foreground">{t('extensions.version')}</dt><dd>{selected.version}</dd>
+            </dl>
+          </section>
+        </>
+      ) : (
+        <>
+          <header className="flex flex-wrap items-end justify-between gap-4">
+            <div className="space-y-2">
+              <h1 id="extensions-title" className="text-2xl font-semibold tracking-tight sm:text-3xl">{t('stage.stagePacks.menuTitle')}</h1>
+              <p className="text-sm text-muted-foreground">{t('stage.stagePacks.description')}</p>
+            </div>
+            <Button variant="outline" disabled={loading} onClick={() => void load(true)}>{t('stage.stagePacks.refresh')}</Button>
+          </header>
+          {loading && <p role="status" className="text-sm text-muted-foreground">{t('common.loading')}</p>}
+          {error && <p role="alert" className="text-sm text-destructive">{t('extensions.loadFailed')}</p>}
+          {!loading && !error && packs.length === 0 && <p className="text-sm text-muted-foreground">{t('stage.stagePacks.empty')}</p>}
+          <ul className="divide-y divide-border/50">
+            {packs.map((pack) => (
+              <li key={`${pack.id}@${pack.version}`}>
+                <button type="button" className="flex w-full items-center gap-4 rounded-xl px-2 py-4 text-left hover:bg-muted focus-visible:outline-2 focus-visible:outline-ring" onClick={() => onNavigate(pack.id)}>
+                  <span className="grid size-11 shrink-0 place-items-center rounded-xl bg-muted"><PersonSimpleRun aria-hidden="true" className="size-5" /></span>
+                  <span className="min-w-0 flex-1"><span className="block font-medium">{nameOf(pack)}</span><span className="text-sm text-muted-foreground">v{pack.version}</span></span>
+                  <CaretRight aria-hidden="true" className="size-4 text-muted-foreground" />
+                </button>
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
+      <StagePacksDialog packId={selected?.id} packVersion={selected?.version} open={open} onOpenChange={(value) => { setOpen(value); if (!value) void load() }} />
     </div>
   )
 }

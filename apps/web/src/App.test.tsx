@@ -759,6 +759,9 @@ test('插件菜单直接下载动作与姿势分类到全局库', async () => {
     if (url.endsWith('/api/stage-packs/mixamo/1.0.0/walk') && init?.method === 'POST') {
       return new Response(null, { status: 204 })
     }
+    if (url.endsWith('/api/stage-packs/previews')) return Response.json({ packs: [{
+      id: 'mixamo', version: '1.0.0', previewUrls: ['https://example.com/preview.webp'],
+    }] })
     if (url.endsWith('/api/stage-packs')) return Response.json({ packs: [{
       id: 'mixamo', version: '1.0.0', name: 'Mixamo', kind: 'animation',
       categories: [{ id: 'walk', name: '走路', size: 1024, count: 1, installed: false }],
@@ -772,7 +775,10 @@ test('插件菜单直接下载动作与姿势分类到全局库', async () => {
     const page = within(await screen.findByRole('main', { name: '动作与姿势' }))
     expect(location.hash).toBe('#/customize/stage-packs')
     expect(page.queryByRole('combobox', { name: '选择剧目' })).not.toBeInTheDocument()
-    fireEvent.click(page.getByRole('button', { name: '动作与姿势库' }))
+    fireEvent.click(await page.findByRole('button', { name: /Mixamo/ }))
+    expect(location.hash).toBe('#/customize/stage-packs/mixamo')
+    expect(await screen.findByRole('img', { name: 'Mixamo 1' })).toHaveAttribute('src', 'https://example.com/preview.webp')
+    fireEvent.click(screen.getByRole('button', { name: '动作与姿势库' }))
     const dialog = within(await screen.findByRole('dialog'))
     fireEvent.click(await dialog.findByRole('checkbox', { name: /走路/ }))
     fireEvent.click(dialog.getByRole('button', { name: '下载所选分类' }))

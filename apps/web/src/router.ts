@@ -103,9 +103,9 @@ export function parseHash(hash = resolveHash()): AppRoute {
   if (path === '#/customize' || path === '#/plugins') return { name: 'customize', section: 'plugins' }
   if (path === '#/customize/stage-packs') return { name: 'customize', section: 'stage-packs' }
   if (path === '#/customize/skills' || path === '#/skills') return { name: 'customize', section: 'skills' }
-  const extension = /^#\/customize\/(plugins|skills)\/([a-z0-9]+(?:-[a-z0-9]+)*)$/.exec(path)
+  const extension = /^#\/customize\/(plugins|skills|stage-packs)\/([a-z0-9]+(?:-[a-z0-9]+)*)$/.exec(path)
   if (extension?.[2]) {
-    return { name: 'customize', section: extension[1] === 'skills' ? 'skills' : 'plugins', extensionId: extension[2] }
+    return { name: 'customize', section: extension[1] === 'stage-packs' ? 'stage-packs' : extension[1] === 'skills' ? 'skills' : 'plugins', extensionId: extension[2] }
   }
   const stageDrama = /^#\/dramas\/([^/]+)\/stage$/.exec(path)
   if (stageDrama?.[1]) return { name: 'stageDrama', dramaId: decodeURIComponent(stageDrama[1]) }

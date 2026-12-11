@@ -57,6 +57,15 @@ export function parseStagePackCatalog(value: unknown): StagePackCatalog {
   return catalogSchema.parse(value)
 }
 
+export const stagePackPreviewsSchema = z.object({
+  schemaVersion: z.literal(1),
+  packs: z.array(z.object({
+    id: identifier,
+    version,
+    images: z.array(z.string().regex(/^[a-zA-Z0-9][a-zA-Z0-9._-]*\.(?:png|jpg|jpeg|webp)$/i).max(120)).max(8),
+  }).strict()).max(1000),
+}).strict()
+
 const vector = z.tuple([z.number().finite(), z.number().finite(), z.number().finite()])
 const rotation = z.tuple([z.number().finite(), z.number().finite(), z.number().finite(), z.number().finite()])
 const entryBase = {

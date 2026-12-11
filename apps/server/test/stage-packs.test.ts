@@ -48,6 +48,23 @@ test('rejects changed contents for a previously observed pack version', async ()
   expect((await registry.catalog()).packs[0]?.categories[0]?.sha256).toBe('a'.repeat(64))
 })
 
+test('resolves preview images from the repository without installing a pack', async () => {
+  const fetcher = vi.fn<typeof fetch>(async () => Response.json({
+    schemaVersion: 1,
+    packs: [{ id: 'general', version: '1.0.0', images: ['preview.webp'] }],
+  }))
+  const registry = new StagePackRegistry({ repository: 'test/stage', fetcher })
+  expect(await registry.previews()).toEqual([{
+    id: 'general',
+    version: '1.0.0',
+    previewUrls: ['https://raw.githubusercontent.com/test/stage/main/previews/general-v1.0.0/preview.webp'],
+  }])
+  expect(fetcher).toHaveBeenCalledWith(
+    'https://raw.githubusercontent.com/test/stage/main/previews.json',
+    expect.anything(),
+  )
+})
+
 test('installs selected category atomically and retains it offline', async () => {
   const payload = gzipSync(JSON.stringify({
     schemaVersion: 1,

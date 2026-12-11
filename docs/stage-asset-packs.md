@@ -30,6 +30,17 @@
 
 每个素材库版本使用 GitHub Release tag `<id>-v<version>`。子分类的 `asset` 是该 Release 的附件名称，`size` 是压缩字节数，`count` 是条目数。同一版本的分类清单、摘要和大小不可更改，新增或修改分类须发布新版本。每个分类附件是 gzip 压缩的 UTF-8 JSON：
 
+素材库可通过仓库 `main/previews.json` 单独提供详情页图片，不修改 `catalog.json`，兼容旧客户端：
+
+```json
+{
+  "schemaVersion": 1,
+  "packs": [{ "id": "example-poses", "version": "1.0.0", "images": ["preview-sitting.webp"] }]
+}
+```
+
+每个版本最多 8 张，支持 PNG、JPEG 和 WebP。将图片放在素材仓库的 `previews/<id>-v<version>/` 目录，清单只填写文件名（不能包含路径）；推荐使用适当压缩的横向截图。图片由客户端在线加载，未安装素材包也能展示；未提供图片或图片加载失败时不影响查看和安装素材。发布时请使用素材的真实截图，并确认图片及其中内容的使用许可。
+
 ```json
 {
   "schemaVersion": 1,

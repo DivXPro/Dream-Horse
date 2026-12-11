@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto'
 import { gzipSync } from 'node:zlib'
 import { describe, expect, test } from 'vitest'
-import { parseStagePackCatalog, unpackStagePackCategory } from '../src/stage/pack-manifest.js'
+import { parseStagePackCatalog, stagePackPreviewsSchema, unpackStagePackCategory } from '../src/stage/pack-manifest.js'
 
 const pack = {
   id: 'mixamo',
@@ -24,6 +24,14 @@ describe('stage pack catalog', () => {
       schemaVersion: 1,
       packs: [pack],
     })
+  })
+
+  test('accepts release preview images and rejects paths or unsupported files', () => {
+    const previews = { schemaVersion: 1, packs: [{ id: pack.id, version: pack.version, images: ['preview.webp'] }] }
+    expect(stagePackPreviewsSchema.parse(previews)).toEqual(previews)
+    for (const preview of ['../preview.png', 'preview.svg', 'https://example.com/a.png']) {
+      expect(() => stagePackPreviewsSchema.parse({ schemaVersion: 1, packs: [{ ...previews.packs[0], images: [preview] }] })).toThrow()
+    }
   })
 
   test('rejects duplicate categories and asset paths', () => {

@@ -55,6 +55,13 @@ export async function stagePackRoutes(app: FastifyInstance, { registry }: { regi
     }
   }
 
+  app.get('/api/stage-packs/previews', async () => {
+    try {
+      return { packs: await registry.previews() }
+    } catch {
+      return { packs: [] }
+    }
+  })
   app.get('/api/stage-packs', list)
   app.post('/api/stage-packs/:packId/:version/:categoryId', install)
   app.get('/api/dramas/:dramaId/stage-packs', list)

@@ -9,10 +9,12 @@ import { localizedAssetName, type AssetNameTranslations } from '../localizedAsse
 type Category = { id: string; name: string; nameI18n?: AssetNameTranslations; size: number; count: number; installed: boolean }
 type Pack = { id: string; version: string; name: string; nameI18n?: AssetNameTranslations; kind: 'animation' | 'pose'; categories: Category[] }
 
-export function StagePacksDialog({ open, onOpenChange, fetchFn = fetch }: {
+export function StagePacksDialog({ open, onOpenChange, fetchFn = fetch, packId, packVersion }: {
   open: boolean
   onOpenChange: (open: boolean) => void
   fetchFn?: typeof fetch
+  packId?: string | undefined
+  packVersion?: string | undefined
 }) {
   const { t, i18n } = useTranslation()
   const language = i18n.resolvedLanguage ?? i18n.language
@@ -29,13 +31,13 @@ export function StagePacksDialog({ open, onOpenChange, fetchFn = fetch }: {
     setError(null)
     try {
       const response = await stageFetch<{ packs: Pack[] }>(fetchFn, `${root}${refresh ? '?refresh=1' : ''}`)
-      setPacks(response.packs)
+      setPacks(packId ? response.packs.filter((pack) => pack.id === packId && (!packVersion || pack.version === packVersion)) : response.packs)
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : t('stage.operationFailed'))
     } finally {
       setLoading(false)
     }
-  }, [fetchFn, root, t])
+  }, [fetchFn, root, t, packId, packVersion])
 
   useEffect(() => {
     if (open) {

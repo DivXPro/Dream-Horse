@@ -11,7 +11,7 @@ import {
 } from '../db/schema.js'
 import type { ObjectStorage } from '../storage/types.js'
 import { reapStageBlobs, storeStageBlob } from './blobs.js'
-import { parseStagePackCatalog, unpackStagePackCategory } from './pack-manifest.js'
+import { parseStagePackCatalog, stagePackPreviewsSchema, unpackStagePackCategory } from './pack-manifest.js'
 import type { StagePackCatalog } from './pack-manifest.js'
 
 export type StagePackRegistryOptions = {
@@ -144,6 +144,17 @@ export class StagePackRegistry {
     const url = `https://github.com/${this.repository}/releases/download/${tag}/${category.asset}`
     const bytes = await readResponse(this.fetcher, url, category.size)
     return unpackStagePackCategory(bytes, category, pack.kind)
+  }
+
+  async previews() {
+    const url = `https://raw.githubusercontent.com/${this.repository}/main/previews.json`
+    const data = await readResponse(this.fetcher, url, 1024 * 1024)
+    const manifest = stagePackPreviewsSchema.parse(JSON.parse(data.toString('utf8')))
+    return manifest.packs.map((pack) => ({
+      id: pack.id,
+      version: pack.version,
+      previewUrls: pack.images.map((asset) => `https://raw.githubusercontent.com/${this.repository}/main/previews/${pack.id}-v${pack.version}/${asset}`),
+    }))
   }
 
   groupId(dramaId: string, pack: Pack, category: Category) {
