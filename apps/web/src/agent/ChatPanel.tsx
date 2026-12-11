@@ -14,6 +14,8 @@ import type { DramaResourceRefPart, DramaResourceTarget, EpisodeId } from '@drea
 import { parseHash, useHashRoute } from '../router.js'
 import { useAppRuntime } from '../runtime.js'
 import { generateAgentSessionTitle, getAgentMessages, refreshAgentMessages, steerAgentTurn, stopAgentSessionTurns, updateAgentSession } from './api.js'
+import { insertSteeringMessages, steeringInsertion } from './steering-transcript.js'
+import type { SteeringInsertion } from './steering-transcript.js'
 import type { AgentClientConfig, AgentModelSelection, AgentProviderCatalog, AgentSessionDto } from './api.js'
 import { deleteAgentAttachment, listAgentAttachments, uploadAgentAttachment } from './attachment-api.js'
 import type { AgentAttachmentDto, DraftAttachment } from './attachment-api.js'
@@ -318,9 +320,8 @@ function ChatSurface({
   )
   const [sendingQueueId, setSendingQueueId] = useState<string | null>(null)
   const [activeTurnId, setActiveTurnId] = useState<string | null>(null)
-  const activeTurn = useRef<string | null>(null)
   const hasSteered = useRef(false)
-  const [steeredMessages, setSteeredMessages] = useState<UIMessage[]>([])
+  const [steeredMessages, setSteeredMessages] = useState<SteeringInsertion[]>([])
   const [queueUploadFailed, setQueueUploadFailed] = useState<string | null>(null)
   const sendingQueue = useRef<string | null>(null)
   const mounted = useRef(false)
@@ -393,7 +394,6 @@ function ChatSurface({
       fetch: async (input, init) => {
         const response = await agent.fetchFn(input, init)
         const turnId = response.headers.get('x-dreamloom-agent-turn')
-        activeTurn.current = turnId
         setActiveTurnId(turnId)
         return response
       },
@@ -461,7 +461,6 @@ function ChatSurface({
       }, () => {})
     },
     onFinish: async ({ message, finishReason, isAbort, isError, isDisconnect }) => {
-      activeTurn.current = null
       setActiveTurnId(null)
       setPdfProgress(null)
       if (getCurrentSessionId() && (isDisconnect || (!isAbort && !isError && !finishReason))) {
@@ -494,6 +493,8 @@ function ChatSurface({
         } catch {
           toast.error(t('agent.chat.saveFailed'))
         }
+      } else {
+        setSteeredMessages([])
       }
       if (isAbort || isError || !finishReason) return
       const sid = await getSessionId().catch(() => null)
@@ -509,6 +510,8 @@ function ChatSurface({
       }
     },
   })
+  const currentMessages = useRef(chat.messages)
+  currentMessages.current = chat.messages
 
   const backgroundRunning = serverTurn === 'running'
   const checkingSession = serverTurn === 'checking'
@@ -704,10 +707,18 @@ function ChatSurface({
   const enqueueMessage = useCallback((message: Pick<QueuedChatMessage, 'parts' | 'files' | 'references'>) => {
     const id = createId('message')
     const context = readRequestContext().catch(() => contextText)
+    if (activeTurnId) {
+      const outgoing: UIMessage = {
+        id, role: 'user', parts: message.parts,
+        ...(message.references?.length ? { metadata: { references: message.references } } : {}),
+      }
+      const insertion = steeringInsertion(currentMessages.current, outgoing)
+      if (insertion) setSteeredMessages((previous) => [...previous, insertion])
+    }
     setQueuedMessages((previous) => [...previous, {
       ...message, id, context, waitForPreviousTurn: busy || previous.length > 0,
     }])
-  }, [busy, contextText, readRequestContext])
+  }, [activeTurnId, busy, contextText, readRequestContext])
 
   const sendQueuedMessage = useCallback(async (message: QueuedChatMessage) => {
     if (sendingQueue.current) return
@@ -755,8 +766,13 @@ function ChatSurface({
       if (activeTurnId && message.waitForPreviousTurn) {
         const sessionId = await getSessionId()
         hasSteered.current = true
+        setSteeredMessages((previous) => {
+          const existing = previous.find((entry) => entry.message.id === outgoing.id)
+          if (existing) return previous.map((entry) => entry === existing ? { ...entry, message: outgoing } : entry)
+          const insertion = steeringInsertion(currentMessages.current, outgoing)
+          return insertion ? [...previous, insertion] : previous
+        })
         await steerAgentTurn(agent, sessionId, activeTurnId, outgoing)
-        if (mounted.current && activeTurn.current === activeTurnId) setSteeredMessages((previous) => [...previous, outgoing])
         setQueuedMessages((previous) => previous.filter((item) => item.id !== message.id))
       } else {
         setQueuedMessages((previous) => previous.filter((item) => item.id !== message.id))
@@ -767,6 +783,7 @@ function ChatSurface({
       }
     } catch {
       if (!mounted.current) return
+      setSteeredMessages((previous) => previous.filter((entry) => entry.message.id !== message.id))
       setQueueUploadFailed(message.id)
       toast.error(t(activeTurnId && message.waitForPreviousTurn ? 'agent.chat.steerFailed' : 'agent.chat.attachmentUploadFailed'))
     } finally {
@@ -801,9 +818,9 @@ function ChatSurface({
   // 不在渲染期 setMessages、也不会随每个 delta 递归追加。
   const visibleMessages = open ? chat.messages : NO_VISIBLE_MESSAGES
   const displayedMessages = useMemo(
-    () => visibleMessages.map((message) =>
+    () => insertSteeringMessages(visibleMessages, steeredMessages).map((message) =>
       withToolResourceRefParts(withoutDiscardedModelAttempts(message), runtime, t, scriptRevision)),
-    [visibleMessages, runtime, t, scriptRevision],
+    [visibleMessages, steeredMessages, runtime, t, scriptRevision],
   )
   const todoList = useMemo(() => latestTodoListSnapshot(displayedMessages), [displayedMessages])
 
@@ -1375,21 +1392,9 @@ function ChatSurface({
             className="mb-2"
           />
         )}
-        {steeredMessages.length > 0 && (
-          <section role="status" className="mb-2 rounded-lg border border-border bg-card px-2.5 py-1.5 text-xs">
-            <span className="font-medium text-muted-foreground">{t('agent.chat.steerAccepted')}</span>
-            {steeredMessages.map((message) => (
-              <div key={message.id} className="truncate">
-                {message.parts.find((part) => part.type === 'text')?.text
-                  ?? message.parts.find((part) => part.type === 'file')?.filename
-                  ?? t('agent.chat.attachmentFallback')}
-              </div>
-            ))}
-          </section>
-        )}
-        {nextQueued && (
+        {nextQueued && queuedMessages.some((item) => !steeredMessages.some((entry) => entry.message.id === item.id)) && (
           <ChatMessageQueue
-            messages={queuedMessages}
+            messages={queuedMessages.filter((item) => !steeredMessages.some((entry) => entry.message.id === item.id))}
             preparingId={sendingQueueId}
             paused={!busy && !modelBlocked && queueNeedsResume}
             onRemove={removeQueuedMessage}

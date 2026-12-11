@@ -167,10 +167,12 @@ describe('ChatPanel', () => {
   test('sends a follow-up to the active turn and reloads its persisted position', async () => {
     let controller!: ReadableStreamDefaultController<UIMessageChunk>
     let steered: UIMessage | undefined
+    let acceptSteer!: () => void
     const fetchFn: typeof fetch = async (input, init) => {
       const url = String(input)
       if (url.endsWith('/steer')) {
         steered = (JSON.parse(String(init?.body)) as { message: UIMessage }).message
+        await new Promise<void>((resolve) => { acceptSteer = resolve })
         return new Response(null, { status: 204 })
       }
       if (url.endsWith('/messages')) return jsonResponse({ messages: steered ? [
@@ -193,10 +195,32 @@ describe('ChatPanel', () => {
     const composer = await screen.findByPlaceholderText(/让梦马帮你/)
     typeAndSend('检查画布')
     await waitFor(() => expect(controller).toBeDefined())
+    await act(async () => {
+      controller.enqueue({ type: 'start-step' })
+      controller.enqueue({ type: 'text-start', id: 'before' })
+      controller.enqueue({ type: 'text-delta', id: 'before', delta: '正在检查' })
+      controller.enqueue({ type: 'text-end', id: 'before' })
+    })
+    await findAssistantText('正在检查')
     fireEvent.change(composer, { target: { value: '改用蓝色' } })
     fireEvent.click(screen.getByRole('button', { name: '调整当前任务' }))
     await waitFor(() => expect(steered?.parts).toEqual([{ type: 'text', text: '改用蓝色' }]))
-    expect(await screen.findByText('已加入当前任务')).toBeInTheDocument()
+    const transcript = screen.getByTestId('dl-message-scroll')
+    expect(within(transcript).getByText('改用蓝色')).toBeInTheDocument()
+    await act(async () => {
+      acceptSteer()
+      controller.enqueue({ type: 'finish-step' })
+      controller.enqueue({ type: 'start-step' })
+      controller.enqueue({ type: 'text-start', id: 'after' })
+      controller.enqueue({ type: 'text-delta', id: 'after', delta: '已调整' })
+      controller.enqueue({ type: 'text-end', id: 'after' })
+    })
+    await findAssistantText('已调整')
+    await waitFor(() => {
+      const text = transcript.textContent ?? ''
+      expect(text.indexOf('正在检查')).toBeLessThan(text.indexOf('改用蓝色'))
+      expect(text.indexOf('改用蓝色')).toBeLessThan(text.indexOf('已调整'))
+    })
     await act(async () => {
       controller.enqueue({ type: 'finish', finishReason: 'stop' })
       controller.close()
