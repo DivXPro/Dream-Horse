@@ -13,6 +13,7 @@ import { openAgentPanel, requestAgentPrompt } from './prompt-request.js'
 import { agentSeenStorageKey } from './sessions.js'
 import { WritingStartView } from '../views/WritingStartView.js'
 import { CanvasShotCard } from '../components/CanvasShotCard.js'
+import { stageObjectMenuItems } from '../stage/stageChatReference.js'
 import { createTestRuntime } from '../../test/helpers.js'
 
 vi.mock('sonner', () => ({
@@ -257,6 +258,59 @@ describe('PiChat', () => {
       ],
     })
     expect(composer.queryByTestId('dl-resource-tag')).toBeNull()
+  })
+
+  test('a stage object menu adds a removable draft and sends the clicked object with the prompt', async () => {
+    const fallback = chatFetch([makeSession('stage-chat', '布景', Date.now())])
+    const chatBodies: { messages: UIMessage[] }[] = []
+    const fetchFn: typeof fetch = async (input, init) => {
+      if (String(input).endsWith('/agent/chat')) {
+        chatBodies.push(JSON.parse(String(init?.body)))
+        return sseResponse([{ type: 'start', messageId: 'stage-answer' }, { type: 'finish', finishReason: 'stop' }])
+      }
+      return fallback(input)
+    }
+    const runtime = {
+      ...createTestRuntime(),
+      dramaId: 'dreamloom',
+      agent: { baseUrl: '/api', dramaId: 'dreamloom', fetchFn },
+    }
+    render(<AppRuntimeContext.Provider value={runtime}><PiChat /></AppRuntimeContext.Provider>)
+
+    const [menuItem] = stageObjectMenuItems('dreamloom', 'stage_1', '引用到AI', {
+      objectId: 'model:Placed / Chair',
+      label: '椅子',
+    })
+    act(() => menuItem!.onSelect())
+    const composer = within(await screen.findByTestId('pi-composer'))
+    const input = composer.getByRole('textbox')
+    expect(composer.getByRole('button', { name: '椅子' })).toBeVisible()
+    expect(input).toHaveFocus()
+    expect(chatBodies).toHaveLength(0)
+
+    const user = userEvent.setup()
+    await user.type(input, '把椅子向左移')
+    await user.click(composer.getByRole('button', { name: '移除 椅子' }))
+    expect(composer.queryByTestId('dl-resource-tag')).toBeNull()
+    act(() => menuItem!.onSelect())
+    expect(input).toHaveValue('把椅子向左移')
+    await user.click(composer.getByRole('button', { name: '发送' }))
+
+    await waitFor(() => expect(chatBodies).toHaveLength(1))
+    expect(chatBodies[0]?.messages.at(-1)?.parts).toEqual([
+      { type: 'text', text: '把椅子向左移' },
+      {
+        type: 'data-resource-ref',
+        data: {
+          role: 'context',
+          groupId: 'stage-objects',
+          ref: {
+            v: 1, kind: 'stage-object', id: 'model:Placed / Chair',
+            dramaId: 'dreamloom', sceneId: 'stage_1', snapshot: { label: '椅子' },
+          },
+        },
+      },
+    ])
   })
 
   test('the count button expands and collapses its own live queue without opening chat', async () => {

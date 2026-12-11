@@ -1944,6 +1944,7 @@ export const ru: typeof zhCN = {
       reload: 'Перезагрузить',
       canvasAria: 'Холст 3D-сцены',
       agentEditing: 'Агент редактирует сцену. Её можно продолжать просматривать.',
+      referenceInChat: 'Добавить ссылку в ИИ',
       editorLoading: 'Загрузка редактора…',
       sceneLoading: 'Загрузка сцены…',
       loadFailed: 'Не удалось загрузить 3D-сцену',

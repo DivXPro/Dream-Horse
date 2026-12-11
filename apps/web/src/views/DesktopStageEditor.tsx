@@ -26,6 +26,7 @@ import { DreamLoomModelPicker } from '../stage/components/ModelPicker.js'
 import { importModels } from '../stage/importModels.js'
 import { observeStageTimelineTheme, stageTheme } from '../stage/theme.js'
 import { attachStageViewPersistence } from '../stage/viewPersistence.js'
+import { stageObjectMenuItems } from '../stage/stageChatReference.js'
 
 type Props = {
   sceneId: string
@@ -148,6 +149,7 @@ export function DesktopStageEditor({ sceneId, dramaId, libraryBaseUrl, ipc, retu
         state: { initialState, throttleMs: 0, onStateChange: (state) => saveScene({ projectId, state }) },
         sync: false,
         onSaveExport: saveExport,
+        objectContextMenu: (object) => stageObjectMenuItems(dramaId, sceneId, i18n.t('stage.editor.referenceInChat'), object),
         assets: { baseUrl: CAMERA_CATALOG_URL, includeBuiltinPoses: false },
         storage: library,
         scene: { includeDemoModel: false },

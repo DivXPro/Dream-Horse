@@ -1959,6 +1959,7 @@ export const pt: typeof zhCN = {
       reload: 'Recarregar',
       canvasAria: 'Área de edição da cena 3D',
       agentEditing: 'O agente está editando. Você pode continuar explorando a cena.',
+      referenceInChat: 'Referenciar na IA',
       editorLoading: 'Carregando editor…',
       sceneLoading: 'Carregando cena…',
       loadFailed: 'Não foi possível carregar a cena 3D',

@@ -811,6 +811,13 @@ function ChatSurface({
             sceneId: target.sceneId,
           })
           break
+        case 'stageEditor': {
+          const current = parseHash(location.hash)
+          if (current.name !== 'stageEditor' || current.sceneId !== target.sceneId) {
+            navigate({ name: 'stageEditor', dramaId: runtime.dramaId, sceneId: target.sceneId })
+          }
+          break
+        }
         case 'characters':
           navigate({ name: 'characters', dramaId: runtime.dramaId })
           break

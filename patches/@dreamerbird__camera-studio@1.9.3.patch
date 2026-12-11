@@ -1,3 +1,79 @@
+diff --git a/dist/CameraScene.js b/dist/CameraScene.js
+index 223e7747faa159d09d40e60d456f8d8df27dca29..9de7377f0f4de883447d1dd8f6e7ab44b102c4ee 100644
+--- a/dist/CameraScene.js
++++ b/dist/CameraScene.js
+@@ -2,6 +2,7 @@ import { installCameraStyles } from './styles/theme';
+ import { editable as e, SheetProvider } from '@dreamerbird/r3f';
+ import { Grid, OrbitControls, GizmoHelper, GizmoViewport, PerspectiveCamera, } from '@react-three/drei';
+ import { getStudioSync, onChange, val } from '@dreamerbird/core';
++import { readSceneOutline } from './sceneOutline';
+ // 诊断撤销栈用:模块级单例直达私有 Studio(getStudioSync 返回的是 publicApi,
+ // 空构造不存 internals,摸不到 _store._saaz——TheatreStudio.ts:121)
+ import { getStudio, getProjectUserEditing, revealAdditionalSequenceRows, pruneObjectFromOutlineCollections, } from '@dreamerbird/studio/camera-studio';
+@@ -460,7 +461,7 @@ function captureAnchorSeed(mainCam) {
+  * UI 装配可配见 ./uiConfig:停靠框 portal 容器 / z-index 基准 / 语言
+  * (宿主已包 I18nProvider 时语言以宿主为准,ui.locale 仅自包时生效)。
+  */
+-export function CameraScene({ project, onFlows, onError, includeDemoModel = true, demoDracoDecoderPath, viewportRendering, captureOnly = false, headerActions, onCloseScene, onSaveExport, }) {
++export function CameraScene({ project, onFlows, onError, includeDemoModel = true, demoDracoDecoderPath, viewportRendering, captureOnly = false, headerActions, onCloseScene, onSaveExport, objectContextMenu, }) {
+     // CameraScene 本身在下面的 I18nProvider 外，单独订阅以更新直接渲染的文案。
+     useSyncExternalStore(onLanguageChange, getLanguage, getLanguage);
+     const t = useT();
+@@ -628,6 +629,10 @@ export function CameraScene({ project, onFlows, onError, includeDemoModel = true
+         const key = nextAnchorKey(anchors);
+         addAnchorToRegistry(sheet, key, captureAnchorSeed(directorCameraRef.current));
+     }, [anchors, sheet, userCanEdit]);
++    const getObjectMenuItems = (kind, key) => objectContextMenu?.({
++        objectId: formatSceneObjectId(kind, key),
++        label: readSceneOutline(sheet).names[key] ?? key,
++    });
+     // 大纲右键删除走宿主注册表删除流程(与画布右键同一套真删);
+     // extend 按 id 幂等覆盖,重复执行安全
+     useEffect(() => {
+@@ -646,6 +651,7 @@ export function CameraScene({ project, onFlows, onError, includeDemoModel = true
+             anchors,
+             placements: readPlacementEntries(sheet),
+             paths,
++            getObjectMenuItems,
+             handlers: {
+                 removeCamera: (entry) => {
+                     deleteCamera(entry);
+@@ -1565,7 +1571,7 @@ export function CameraScene({ project, onFlows, onError, includeDemoModel = true
+                         ? collectBoneNames(selectedPlacementInstance)
+                         : undefined, poseStatus: poseStatus, poseKeyframeCount: poseKeyframeCount, onWritePoseKeyframe: onWritePoseKeyframe, onClearPose: onClearPose, onClose: () => closeFrame('pose') })),
+                 !readOnly && frameOpen.animation && (React.createElement(AssetLibraryPanel, { projectId: sheet.address.projectId, kind: "animation", onApplyAnimation: addLibraryAnimationClip, applyDisabled: !canApplyAnimation, disabled: rigLoading, filterRig: selectedRig, onClose: () => closeFrame('animation') })),
+-                !readOnly && objectMenu && (React.createElement(CanvasContextMenu, { position: { x: objectMenu.x, y: objectMenu.y }, items: buildObjectMenuItems({
++                !readOnly && objectMenu && (React.createElement(CanvasContextMenu, { position: { x: objectMenu.x, y: objectMenu.y }, extensionItems: getObjectMenuItems('model', objectMenu.key), items: buildObjectMenuItems({
+                         mode: gizmoMode,
+                         onSelectMode: setGizmoMode,
+                         onDelete: () => {
+@@ -1620,7 +1626,7 @@ export function CameraScene({ project, onFlows, onError, includeDemoModel = true
+                             };
+                         })(),
+                     }, t), onClose: closeObjectMenu })),
+-                !readOnly && pathMenu && (React.createElement(CanvasContextMenu, { position: { x: pathMenu.x, y: pathMenu.y }, items: buildPathMenuItems({
++                !readOnly && pathMenu && (React.createElement(CanvasContextMenu, { position: { x: pathMenu.x, y: pathMenu.y }, extensionItems: getObjectMenuItems('path', pathMenu.metaKey), items: buildPathMenuItems({
+                         metaKey: pathMenu.metaKey,
+                         editing: editingPath === pathMenu.metaKey,
+                         onToggleEdit: () => {
+@@ -1647,7 +1653,7 @@ export function CameraScene({ project, onFlows, onError, includeDemoModel = true
+                         })(),
+                         onDelete: () => removePath(pathMenu.metaKey),
+                     }, t), onClose: closePathMenu })),
+-                cameraMenu && (React.createElement(CanvasContextMenu, { position: cameraMenu, items: buildCameraMenuItems({
++                cameraMenu && (React.createElement(CanvasContextMenu, { position: cameraMenu, extensionItems: getObjectMenuItems('camera', cameraMenu.cameraKey), items: buildCameraMenuItems({
+                         // 查看此镜头 = 设为活动 + 进镜头视角
+                         onViewShot: () => {
+                             setActiveCameraKey(cameraMenu.cameraKey);
+@@ -1661,7 +1667,7 @@ export function CameraScene({ project, onFlows, onError, includeDemoModel = true
+                                     deleteCamera(entry);
+                             },
+                     }, t), onClose: closeCameraMenu })),
+-                !readOnly && anchorMenu && (React.createElement(CanvasContextMenu, { position: { x: anchorMenu.x, y: anchorMenu.y }, items: buildAnchorMenuItems({
++                !readOnly && anchorMenu && (React.createElement(CanvasContextMenu, { position: { x: anchorMenu.x, y: anchorMenu.y }, extensionItems: getObjectMenuItems('anchor', anchorMenu.key), items: buildAnchorMenuItems({
+                         onDeleteAnchor: () => {
+                             if (!userCanEdit())
+                                 return;
 diff --git a/dist/assetLibrary/staticCatalogSource.d.ts b/dist/assetLibrary/staticCatalogSource.d.ts
 index dcb4efd43a5df9a33bc53d422759dd1915659728..8722597a216c69f6c328339906cbb066f21fbf56 100644
 --- a/dist/assetLibrary/staticCatalogSource.d.ts
@@ -80,10 +156,18 @@ index 86e59f63feac35eeed05a3dba89f417442d7526a..5936fd0afab88b1ec9ee65b428e423b8
      rig: RigId;
      /** 缩略图 blob id(QBX 手势:源包内嵌预览图,管线期导出随包播种) */
 diff --git a/dist/bootstrap.js b/dist/bootstrap.js
-index 9274df9f982cc9921343eb024d40668d9d35c0a5..cd4387f69278784a6239dc88aa3afa6b7e727104 100644
+index 9274df9f982cc9921343eb024d40668d9d35c0a5..5d6a7a36a8c147544270a26db2d07a0899602eef 100644
 --- a/dist/bootstrap.js
 +++ b/dist/bootstrap.js
-@@ -241,6 +241,7 @@ async function boot(config) {
+@@ -89,6 +89,7 @@ export function resolveSceneProps(config) {
+         onFlows: config.flows?.onFlows,
+         onError: config.onError,
+         onSaveExport: config.onSaveExport,
++        objectContextMenu: config.objectContextMenu,
+         ...(config.scene?.includeDemoModel === undefined
+             ? {}
+             : { includeDemoModel: config.scene.includeDemoModel }),
+@@ -241,6 +242,7 @@ async function boot(config) {
      const { sources, idbName } = resolveSources(config);
      const catalog = new StaticCatalogSource({
          baseUrl: config.assets?.baseUrl,
@@ -92,10 +176,39 @@ index 9274df9f982cc9921343eb024d40668d9d35c0a5..cd4387f69278784a6239dc88aa3afa6b
          // poseThumbnail 环),jest 下只有真实渲染路径才求值——与 getLibrary
          // 缺省接线同款
 diff --git a/dist/config.d.ts b/dist/config.d.ts
-index 17b59472d8cd82c9b777af66174eda72d01952b8..ce746d9d08b2500eebfbb92eedb8c1bb2f998920 100644
+index 17b59472d8cd82c9b777af66174eda72d01952b8..9ceb35793b04e0febf0fb591ef75c8c18716f841 100644
 --- a/dist/config.d.ts
 +++ b/dist/config.d.ts
-@@ -74,6 +74,7 @@ export interface CameraStudioConfig {
+@@ -7,6 +7,8 @@
+ import type { CameraStudioTheme } from './styles/theme';
+ import type { IProject, IProjectConfig, OnDiskState, StudioPanelVisibility } from '@dreamerbird/core';
+ import type { ReactNode } from 'react';
++import type { OutlineMenuItem } from '@dreamerbird/core/camera-studio';
++import type { SceneObjectId } from './agent/types';
+ import type { WritableLibrarySource } from './assetLibrary/source';
+ import type { CameraStudioErrorHandler } from './errors';
+ import type { CameraFlows } from './hostFlows';
+@@ -20,6 +22,10 @@ export type CameraStudioExport = ({
+     kind: 'video';
+ } & VideoExportResult);
+ export type CameraStudioSaveExport = (output: CameraStudioExport) => void | Promise<void>;
++export type CameraStudioObjectContextMenu = (object: {
++    objectId: SceneObjectId;
++    label: string;
++}) => readonly Omit<OutlineMenuItem, 'role'>[] | undefined;
+ export type ViewportRenderingConfig = MangaViewportOptions & {
+     initialMode?: ViewportRenderMode;
+ };
+@@ -67,6 +73,8 @@ export interface CameraStudioConfig {
+     }) => void | Promise<void>;
+     /** 接管工具栏的图片和视频保存。回调失败经 onError 通知宿主。 */
+     onSaveExport?: CameraStudioSaveExport;
++    /** Additional actions for registered objects in the viewport and Scene Tree. */
++    objectContextMenu?: CameraStudioObjectContextMenu;
+     /** 可写资产库。接管场景状态时默认只读内置目录，可显式配置数据源。 */
+     storage?: WritableLibrarySource | {
+         namespace?: string;
+@@ -74,6 +82,7 @@ export interface CameraStudioConfig {
      assets?: {
          /** 内置目录文件根，缺省为包内 assets。 */
          baseUrl?: string;
@@ -103,6 +216,38 @@ index 17b59472d8cd82c9b777af66174eda72d01952b8..ce746d9d08b2500eebfbb92eedb8c1bb
          /** 场景文件的 URL 和上传接口。传入 IProject 时由创建方配置。 */
          projectStorage?: NonNullable<IProjectConfig['assets']>['storage'];
      };
+@@ -120,6 +129,7 @@ export type CameraSceneProps = {
+     onCloseScene?: () => void;
+     /** Optional host actions alongside the viewport output controls. */
+     headerActions?: ReactNode;
++    objectContextMenu?: CameraStudioObjectContextMenu;
+ };
+ export interface CameraStudioHandle {
+     ready: boolean;
+diff --git a/dist/contextMenu.js b/dist/contextMenu.js
+index fa9903fe7ecb75417cf4a3af03bfff37e2a02635..d292bc040dcd7ae4609100ef92ffa23d4dc70d32 100644
+--- a/dist/contextMenu.js
++++ b/dist/contextMenu.js
+@@ -5,6 +5,17 @@
+  */
+ import React from 'react';
+ import { ContextMenu, } from '@dreamerbird/studio/camera-studio';
+-export function CanvasContextMenu({ position, items, onClose, }) {
+-    return (React.createElement(ContextMenu, { items: items, clickPoint: { clientX: position.x, clientY: position.y }, onRequestClose: onClose }));
++export function CanvasContextMenu({ position, items, extensionItems = [], onClose, }) {
++    return (React.createElement(ContextMenu, { items: extensionItems.length
++            ? [
++                ...items,
++                { type: 'separator' },
++                ...extensionItems.map(({ label, enabled, onSelect }) => ({
++                    type: 'normal',
++                    label,
++                    enabled,
++                    callback: onSelect,
++                })),
++            ]
++            : items, clickPoint: { clientX: position.x, clientY: position.y }, onRequestClose: onClose }));
+ }
 diff --git a/dist/gestureProps.d.ts b/dist/gestureProps.d.ts
 index bfe0a51e78dd918a00efd606aa0c7028f2fce67c..1f9c963839e1d4df97de9fbf84ef9e3b94cc9bec 100644
 --- a/dist/gestureProps.d.ts
@@ -180,6 +325,66 @@ index ce2b8eadc2e490fdad019d20498d79d39bb871ea..9e2ba93e1e05a44036bb62c6e6342c9d
      // 内置手势由 StaticCatalogSource 目录提供(2026-10-10 去播种),无需触发
      const editing = useProjectUserEditing(obj?.address?.projectId);
      const readOnly = useProjectReadOnly(editing);
+diff --git a/dist/index.d.ts b/dist/index.d.ts
+index 4f4bdad01c1503e3e4feb96aac51034fcd2da773..cff21234ebd40b4b2f17cc14fe63ebfb3d1b545f 100644
+--- a/dist/index.d.ts
++++ b/dist/index.d.ts
+@@ -8,6 +8,7 @@ export type { CameraStudioDesktop, CameraStudioDesktopExport, CameraStudioDeskto
+ export { HttpPatchAdapter, HttpSnapshotAdapter, loadSceneSyncState, SceneCommitRejectedError, SceneRevisionConflictError, } from './sceneSync';
+ export type { SceneCommit, ScenePatchCommit, ScenePatchOperation, SceneSyncSnapshot, SceneSyncAdapter, SceneSyncState, } from './sceneSync';
+ export type { CameraStudioConfig, CameraStudioHandle, CameraSceneProps, CameraStudioExport, CameraStudioSaveExport, ViewportRenderingConfig, CameraStudioAgentConfig, CameraStudioAgentBridgeConfig, } from './config';
++export type { CameraStudioObjectContextMenu } from './config';
+ export type { ViewportRenderMode } from './mangaViewport';
+ export type { MangaShadingPreset } from './mangaShading';
+ export type { CameraStudioTheme } from './styles/theme';
+diff --git a/dist/outlineObjectMenu.js b/dist/outlineObjectMenu.js
+index b9081e368d6b93796cec4552e8a746940e4b2084..96ea5be5ee1a755f0152c5f988ff261a7bcd1f7f 100644
+--- a/dist/outlineObjectMenu.js
++++ b/dist/outlineObjectMenu.js
+@@ -20,7 +20,7 @@ export function setCameraOutlineMenuCtx(next) {
+     ctx = next;
+ }
+ export function cameraOutlineObjectMenu(object) {
+-    if (!ctx)
++    if (!ctx || object.sheet !== ctx.sheet)
+         return undefined;
+     return cameraOutlineMenuItems(object, ctx);
+ }
+@@ -32,21 +32,26 @@ export function cameraOutlineObjectMenu(object) {
+  */
+ export function cameraOutlineMenuItems(object, ctx, t = translate) {
+     const key = object.address.objectKey;
++    let kind;
+     let onDelete;
+     const camera = ctx.cameras.find((e) => e.cameraKey === key);
+     if (camera) {
++        kind = 'camera';
+         onDelete = () => ctx.handlers.removeCamera(camera);
+     }
+     else if (ctx.anchors.includes(key)) {
++        kind = 'anchor';
+         onDelete = () => ctx.handlers.removeAnchor(key, object);
+     }
+     else if (ctx.placements.some((e) => e.key === key)) {
++        kind = 'model';
+         onDelete = () => ctx.handlers.removePlacement(key);
+     }
+     else if (ctx.paths.some((e) => e.pathKey === key)) {
++        kind = 'path';
+         onDelete = () => ctx.handlers.removePath(key);
+     }
+-    if (!onDelete)
++    if (!kind || !onDelete)
+         return undefined;
+     const item = {
+         type: 'normal',
+@@ -54,5 +59,5 @@ export function cameraOutlineMenuItems(object, ctx, t = translate) {
+         onSelect: onDelete,
+         role: 'delete',
+     };
+-    return { items: [item] };
++    return { items: [item, ...(ctx.getObjectMenuItems?.(kind, key) ?? [])] };
+ }
 diff --git a/dist/poseMode/PosePickerFrame.d.ts b/dist/poseMode/PosePickerFrame.d.ts
 index c5399231298dff8384cbf830e1955d372fb0a77a..43f911e08aacf8f4c5946dd8aae4f7c33aa22a21 100644
 --- a/dist/poseMode/PosePickerFrame.d.ts

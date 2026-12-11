@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { cameraSceneObjectIdSchema } from './camera-agent.js'
 
 // ─── Resource reference wire protocol ───────────────────────────────────────
 //
@@ -17,6 +18,7 @@ const RESOURCE_REF_KINDS = [
   'shot',
   'production-shot',
   'production-roll',
+  'stage-object',
   'character',
   'prop',
   'set',
@@ -31,7 +33,7 @@ const rawDramaResourceRefSchema = z
   .object({
     v: z.literal(1).default(1),
     kind: z.enum(RESOURCE_REF_KINDS),
-    id: z.string().min(1).max(200),
+    id: z.string().min(1).max(255),
     dramaId: z.string().min(1).max(200).optional(),
     episodeId: z.string().min(1).max(200).optional(),
     sceneId: z.string().min(1).max(200).optional(),
@@ -40,6 +42,13 @@ const rawDramaResourceRefSchema = z
   })
   .strict()
   .superRefine((ref, ctx) => {
+    if (ref.kind === 'stage-object') {
+      if (!ref.dramaId || !ref.sceneId || !cameraSceneObjectIdSchema.safeParse(ref.id).success) {
+        ctx.addIssue({ code: z.ZodIssueCode.custom, message: 'Stage objects require a drama, stage scene and camera studio object ID' })
+      }
+    } else if (ref.id.length > 200) {
+      ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['id'], message: 'Resource ID must contain at most 200 characters' })
+    }
     if (ref.kind === 'drama' && ref.dramaId !== undefined && ref.id !== ref.dramaId) {
       ctx.addIssue({ code: z.ZodIssueCode.custom, message: 'dramaId must equal id when provided' })
     }
@@ -118,6 +127,7 @@ export function parseDramaResourceRefPart(part: unknown): DramaResourceRefPart |
 
 /** Same-group dedupe key; deliberately not a global identity across dramas. */
 export function resourceRefKey(ref: DramaResourceRef): string {
+  if (ref.kind === 'stage-object') return `stage-object:${JSON.stringify([ref.sceneId, ref.id])}`
   return `${ref.kind}:${ref.id}`
 }
 
@@ -126,6 +136,7 @@ export type DramaResourceTarget =
   | { view: 'script'; episodeId: string; sceneId?: string; focusId?: string }
   | { view: 'storyboard'; episodeId: string; sceneId: string; tab: 'canvas'; focusId?: string }
   | { view: 'production'; episodeId: string; sceneId: string; focusId: string }
+  | { view: 'stageEditor'; sceneId: string }
   | { view: 'characters' | 'sets' | 'props' | 'worldbuilding'; focusId: string }
 
 // ─── Legacy production-node conversion ─────────────────────────────────────
