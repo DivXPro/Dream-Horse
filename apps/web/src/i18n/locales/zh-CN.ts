@@ -1880,6 +1880,7 @@ const zhCNMessages = {
       reload: '重新加载',
       canvasAria: '摄影棚画布',
       agentEditing: 'Agent 正在编辑，仍可浏览场景',
+      referenceInChat: '引用到AI',
       editorLoading: '编辑器加载中…',
       sceneLoading: '场景加载中…',
       loadFailed: '摄影棚场景加载失败',

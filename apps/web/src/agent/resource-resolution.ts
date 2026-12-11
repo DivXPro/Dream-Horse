@@ -105,6 +105,15 @@ export function resolveDramaResourceRef(
   }
 
   switch (ref.kind) {
+    case 'stage-object':
+      if (!ref.sceneId) return { status: 'invalid', ref, label: snapshotLabel, reason: 'wrong-parent' }
+      return {
+        status: 'ready',
+        ref,
+        label: snapshotLabel,
+        breadcrumbs: [],
+        target: { view: 'stageEditor', sceneId: ref.sceneId },
+      }
     case 'drama': {
       // There is no navigation descriptor for a whole drama in the current
       // target union; keep it non-navigating rather than inventing a view.

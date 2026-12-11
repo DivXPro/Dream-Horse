@@ -10,6 +10,7 @@ const pathId = z.string().regex(/^path:[^\u0000-\u001f\u007f]{1,248}$/)
 const anchorId = z.string().regex(/^anchor:[^\u0000-\u001f\u007f]{1,248}$/)
   .transform((id) => id as `anchor:${string}`)
 const objectId = z.union([cameraId, modelId, pathId, anchorId])
+export const cameraSceneObjectIdSchema = objectId
 const revision = z.number().int().nonnegative().safe()
 const milliseconds = z.number().finite().min(0).max(Number.MAX_SAFE_INTEGER)
 const seconds = z.number().finite().nonnegative().max(Number.MAX_SAFE_INTEGER / 1000)

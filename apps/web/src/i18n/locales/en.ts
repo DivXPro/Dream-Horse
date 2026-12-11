@@ -1968,6 +1968,7 @@ export const en: typeof zhCN & Required<Pick<typeof zhCN, 'imageReferences'>> = 
       reload: 'Reload',
       canvasAria: '3D scene canvas',
       agentEditing: 'Agent is editing. You can still explore the scene.',
+      referenceInChat: 'Reference in AI',
       editorLoading: 'Loading editor…',
       sceneLoading: 'Loading scene…',
       loadFailed: 'Failed to load 3D scene',

@@ -78,6 +78,10 @@ function resourceContextLines(parts: UIMessage['parts']): string[] {
     if (parsed === null || parsed.data.role !== 'context') continue
     const ref = parsed.data.ref
     const compact = (value: string) => value.replace(/\s+/g, ' ').trim()
+    if (ref.kind === 'stage-object') {
+      lines.push(`- type=stage-object, sceneId=${JSON.stringify(ref.sceneId)}, objectId=${JSON.stringify(ref.id)}, 名称=${compact(ref.snapshot.label)}`)
+      continue
+    }
     const idLabel = ref.kind === 'scene'
       ? 'sceneId'
       : ref.kind === 'episode'

@@ -25,6 +25,7 @@ const KIND_ICONS: Record<DramaResourceRef['kind'], Icon> = {
   shot: VideoCamera,
   'production-shot': VideoCamera,
   'production-roll': FilmStrip,
+  'stage-object': Package,
   character: MaskHappy,
   prop: Package,
   set: Park,

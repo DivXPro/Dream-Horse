@@ -33,6 +33,7 @@ import type { StageSceneSession } from '../stage/sceneSync.js'
 import { observeStageTimelineTheme, stageTheme } from '../stage/theme.js'
 import { attachStageViewPersistence } from '../stage/viewPersistence.js'
 import { useStageObjectNames } from '../stage/stageObjectNames.js'
+import { stageObjectMenuItems } from '../stage/stageChatReference.js'
 import { DreamLoomModelPicker } from '../stage/components/ModelPicker.js'
 import { StageMediaExportDialog } from '../stage/components/StageMediaExportDialog.js'
 import { attachBrowserCameraEditor } from '../stage/browserCameraAgent.js'
@@ -146,6 +147,7 @@ function StageEditorContent({
     storage,
     assets: { baseUrl: CAMERA_CATALOG_URL, includeBuiltinPoses: false },
     onSaveExport,
+    objectContextMenu: (object) => stageObjectMenuItems(scene.dramaId, scene.id, i18n.t('stage.editor.referenceInChat'), object),
     onSceneClosed: () => {
       if (location.hash === sceneHash) {
         location.hash = returnHash ?? buildHash({ name: 'stageDrama', dramaId: scene.dramaId })
