@@ -3,7 +3,7 @@ import type { ClipboardEvent, DragEvent, ReactNode } from 'react'
 import { useChat } from '@ai-sdk/react'
 import { DefaultChatTransport } from 'ai'
 import type { UIMessage } from 'ai'
-import { ArrowUp, Plus, Square, X } from '@phosphor-icons/react'
+import { ArrowUp, ListPlus, Plus, Square, X } from '@phosphor-icons/react'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import { Select, SelectContent, SelectGroup, SelectItem, SelectLabel, SelectTrigger } from '@/components/ui/select'
@@ -13,11 +13,13 @@ import { createId, parseDramaResourceRefPart, parseScriptTaskPart, resourceRefFr
 import type { DramaResourceRefPart, DramaResourceTarget, EpisodeId } from '@dreamloom/script-core'
 import { parseHash, useHashRoute } from '../router.js'
 import { useAppRuntime } from '../runtime.js'
-import { generateAgentSessionTitle, getAgentMessages, refreshAgentMessages, stopAgentSessionTurns, updateAgentSession } from './api.js'
+import { generateAgentSessionTitle, getAgentMessages, refreshAgentMessages, steerAgentTurn, stopAgentSessionTurns, updateAgentSession } from './api.js'
 import type { AgentClientConfig, AgentModelSelection, AgentProviderCatalog, AgentSessionDto } from './api.js'
 import { deleteAgentAttachment, listAgentAttachments, uploadAgentAttachment } from './attachment-api.js'
 import type { AgentAttachmentDto, DraftAttachment } from './attachment-api.js'
 import { AttachmentChips } from './AttachmentChips.js'
+import { ChatMessageQueue } from './ChatMessageQueue.js'
+import type { ChatQueueStore, QueuedChatMessage } from './ChatMessageQueue.js'
 import { DramaResourceTagGroup } from './DramaResourceTag.js'
 import { ChangeCard } from './activity/ChangeCard.js'
 import { ChangeCardGroup } from './activity/ChangeCardGroup.js'
@@ -111,6 +113,7 @@ export function ChatPanel({
   ensureSession,
   activateSession,
   contextText,
+  queuedSessions,
   pendingPrompt,
   onPendingPromptSent,
   draftReference,
@@ -127,6 +130,7 @@ export function ChatPanel({
   activateSession: (sessionId: string) => void
   /** 用户当前操作状态(背景提示),随每次请求提交给服务端拼入 system prompt。 */
   contextText?: string
+  queuedSessions?: ChatQueueStore
   pendingPrompt?: AgentPromptRequest | string | undefined
   onPendingPromptSent?: (() => void) | undefined
   draftReference?: DramaResourceRefPart | undefined
@@ -237,6 +241,7 @@ export function ChatPanel({
       runtime={runtime}
       activateSession={activateSession}
       contextText={contextText}
+      queuedSessions={queuedSessions}
       pendingPrompt={pendingPrompt}
       onPendingPromptSent={onPendingPromptSent}
       draftReference={draftReference}
@@ -264,6 +269,7 @@ function ChatSurface({
   getCurrentSessionId,
   activateSession,
   contextText,
+  queuedSessions,
   pendingPrompt,
   onPendingPromptSent,
   draftReference,
@@ -285,6 +291,7 @@ function ChatSurface({
   getCurrentSessionId: () => string | null
   activateSession: (sessionId: string) => void
   contextText?: string | undefined
+  queuedSessions: ChatQueueStore | undefined
   pendingPrompt: AgentPromptRequest | string | undefined
   onPendingPromptSent: (() => void) | undefined
   draftReference: DramaResourceRefPart | undefined
@@ -305,14 +312,45 @@ function ChatSurface({
   // 可能停在分镜、角色甚至另一个剧集。
   const { navigate } = useHashRoute()
   const [input, setInput] = useState('')
+  const textareaRef = useRef<HTMLTextAreaElement>(null)
+  const [queuedMessages, setQueuedMessages] = useState<QueuedChatMessage[]>(() =>
+    queuedSessions?.get(getCurrentSessionId() ?? '') ?? [],
+  )
+  const [sendingQueueId, setSendingQueueId] = useState<string | null>(null)
+  const [activeTurnId, setActiveTurnId] = useState<string | null>(null)
+  const activeTurn = useRef<string | null>(null)
+  const hasSteered = useRef(false)
+  const [steeredMessages, setSteeredMessages] = useState<UIMessage[]>([])
+  const [queueUploadFailed, setQueueUploadFailed] = useState<string | null>(null)
+  const sendingQueue = useRef<string | null>(null)
+  const mounted = useRef(false)
+  useLayoutEffect(() => {
+    mounted.current = true
+    return () => { mounted.current = false }
+  }, [])
+  useLayoutEffect(() => {
+    function saveQueue() {
+      const sessionId = getCurrentSessionId()
+      if (!sessionId || !queuedSessions) return
+      if (queuedMessages.length) queuedSessions.set(sessionId, queuedMessages)
+      else queuedSessions.delete(sessionId)
+    }
+    saveQueue()
+    return saveQueue
+  }, [getCurrentSessionId, queuedMessages, queuedSessions])
   // 发送区草稿(uploading/ready/error)。初始态 = 附件列表里未被任何消息 file
   // part 引用的上传(按 URL pathname 比较,不依赖 origin):只恢复「还没发出去」的。
   const [drafts, setDrafts] = useState<DraftAttachment[]>(() => {
     const referenced = new Set(
-      initialMessages.flatMap((m) =>
+      [...initialMessages, ...queuedMessages].flatMap((m) =>
         m.parts.flatMap((p) => (p.type === 'file' && p.url ? [new URL(p.url, 'http://x').pathname] : [])),
       ),
     )
+    for (const message of queuedMessages) {
+      for (const { attachment } of message.files ?? []) {
+        if (attachment) referenced.add(new URL(attachment.downloadUrl, 'http://x').pathname)
+      }
+    }
     return initialAttachments
       .filter((a) => !referenced.has(new URL(a.downloadUrl, 'http://x').pathname))
       .map((a) => ({ key: a.id, attachment: a, status: 'ready' as const }))
@@ -335,12 +373,30 @@ function ChatSurface({
   const wasOpen = useRef(open)
   const transcriptVersion = useRef(initialTranscript.version)
   const refreshRead = useRef<AbortController | null>(null)
+  const readRequestContext = useCallback(async () => {
+    const route = parseHash()
+    if (route.name !== 'production' || route.dramaId !== agent.dramaId) return contextText
+    const position = await runtime.productionPosition?.load()
+    const matches = position && (!route.episodeId || position.episodeId === route.episodeId) &&
+      (!route.sceneId || position.sceneId === route.sceneId)
+    return buildAgentContext(runtime, {
+      ...route,
+      ...(matches ? { episodeId: position.episodeId, sceneId: position.sceneId } : {}),
+      ...(matches && position.rollId && !route.rollId ? { rollId: position.rollId } : {}),
+    }, i18n.resolvedLanguage === 'zh-CN' ? 'zh-CN' : 'en')
+  }, [agent.dramaId, contextText, i18n.resolvedLanguage, runtime])
   const chat = useChat({
     messages: initialMessages,
     throttle: STREAM_UI_UPDATE_INTERVAL_MS,
     transport: new DefaultChatTransport({
       api: `${agent.baseUrl}/dramas/${encodeURIComponent(agent.dramaId)}/agent/chat`,
-      fetch: agent.fetchFn,
+      fetch: async (input, init) => {
+        const response = await agent.fetchFn(input, init)
+        const turnId = response.headers.get('x-dreamloom-agent-turn')
+        activeTurn.current = turnId
+        setActiveTurnId(turnId)
+        return response
+      },
       headers: { 'accept-language': i18n.resolvedLanguage ?? i18n.language },
       // ai v7: the return type is `{ body, headers?, credentials?, api? }` and
       // this repo enables exactOptionalPropertyTypes, so spreading the input
@@ -353,21 +409,13 @@ function ChatSurface({
         // 剧本语言是剧目的创作语言基准:每次发送都从当前 CRDT 现算,
         // 不缓存,避免剧本改语言后还沿用旧值。
         const contentLanguage = runtime.session?.getContentLanguage?.()
-        const route = parseHash()
-        let currentContext = contextText
-        if (route.name === 'production' && route.dramaId === agent.dramaId) {
-          const position = await runtime.productionPosition?.load()
-          const matches = position && (!route.episodeId || position.episodeId === route.episodeId) &&
-            (!route.sceneId || position.sceneId === route.sceneId)
-          currentContext = buildAgentContext(runtime, {
-            ...route,
-            ...(matches ? { episodeId: position.episodeId, sceneId: position.sceneId } : {}),
-            ...(matches && position.rollId && !route.rollId ? { rollId: position.rollId } : {}),
-          }, i18n.resolvedLanguage === 'zh-CN' ? 'zh-CN' : 'en')
-        }
+        const metadata = requestMetadata as {
+          context?: QueuedChatMessage['context']
+          budgetContinuation?: boolean
+        } | null | undefined
+        const currentContext = await (metadata?.context ?? readRequestContext())
         const editorHeaders = await browserCameraChatHeaders(agent.dramaId)
-        const budgetContinuation = (requestMetadata as { budgetContinuation?: unknown } | null | undefined)
-          ?.budgetContinuation === true
+        const budgetContinuation = metadata?.budgetContinuation === true
         return {
           ...(editorHeaders && { headers: { ...headers, ...editorHeaders } }),
           body: {
@@ -413,6 +461,8 @@ function ChatSurface({
       }, () => {})
     },
     onFinish: async ({ message, finishReason, isAbort, isError, isDisconnect }) => {
+      activeTurn.current = null
+      setActiveTurnId(null)
       setPdfProgress(null)
       if (getCurrentSessionId() && (isDisconnect || (!isAbort && !isError && !finishReason))) {
         setServerTurn('running')
@@ -430,6 +480,19 @@ function ChatSurface({
           setScriptRevision((revision) => revision + 1)
         } catch {
           toast.error(t('agent.chat.scriptSyncFailed'))
+        }
+      }
+      if (hasSteered.current) {
+        hasSteered.current = false
+        const savedSessionId = getCurrentSessionId()
+        try {
+          const saved = savedSessionId && await getAgentMessages(agent, savedSessionId, AbortSignal.timeout(SESSION_READ_TIMEOUT_MS))
+          if (saved && getCurrentSessionId() === savedSessionId) {
+            chat.setMessages(saved.messages)
+            setSteeredMessages([])
+          }
+        } catch {
+          toast.error(t('agent.chat.saveFailed'))
         }
       }
       if (isAbort || isError || !finishReason) return
@@ -451,7 +514,7 @@ function ChatSurface({
   const checkingSession = serverTurn === 'checking'
   const running = backgroundRunning || chat.status === 'submitted' || chat.status === 'streaming'
   const canStop = stopping || loadingContinuation || running
-  const busy = canStop || checkingSession
+  const busy = canStop || checkingSession || sendingQueueId !== null
   const chatFailed = chat.status === 'error'
   const { clearError, setMessages } = chat
   const userIndex = latestUserIndex(chat.messages)
@@ -633,6 +696,107 @@ function ChatSurface({
   const modelLabel = modelValue !== null && selectedProvider
     ? `${selectedModel} · ${selectedProvider.label ?? selectedProvider.id}`
     : t(modelSelection ? 'agent.chat.modelUnavailable' : 'agent.chat.chooseModel')
+  const nextQueued = queuedMessages[0]
+  const queueNeedsResume = nextQueued !== undefined &&
+    (queueUploadFailed === nextQueued.id || (canContinue && nextQueued.waitForPreviousTurn))
+  const willQueue = !checkingSession && (busy || nextQueued !== undefined)
+
+  const enqueueMessage = useCallback((message: Pick<QueuedChatMessage, 'parts' | 'files' | 'references'>) => {
+    const id = createId('message')
+    const context = readRequestContext().catch(() => contextText)
+    setQueuedMessages((previous) => [...previous, {
+      ...message, id, context, waitForPreviousTurn: busy || previous.length > 0,
+    }])
+  }, [busy, contextText, readRequestContext])
+
+  const sendQueuedMessage = useCallback(async (message: QueuedChatMessage) => {
+    if (sendingQueue.current) return
+    sendingQueue.current = message.id
+    setSendingQueueId(message.id)
+    setQueueUploadFailed(null)
+    let parts = message.parts
+    try {
+      if (message.files?.length) {
+        const sessionId = await getSessionId()
+        if (!mounted.current) return
+        const results = await Promise.allSettled(message.files.map((entry) =>
+          entry.attachment ?? (entry.upload ??= uploadAgentAttachment(agent, sessionId, entry.file)
+            .then(({ attachment }) => {
+              entry.attachment = attachment
+              return attachment
+            })
+            .finally(() => { delete entry.upload })),
+        ))
+        if (!mounted.current) return
+        const attachments = results.flatMap((result) => result.status === 'fulfilled' ? [result.value] : [])
+        setKnownAttachments((current) => [
+          ...current,
+          ...attachments.filter((attachment) => !current.some((item) => item.id === attachment.id)),
+        ])
+        setDrafts((current) => current.filter((draft) => !attachments.some(({ id }) => id === draft.attachment?.id)))
+        if (results.some((result) => result.status === 'rejected')) {
+          setQueueUploadFailed(message.id)
+          toast.error(t('agent.chat.attachmentUploadFailed'))
+          return
+        }
+        parts = [...parts, ...attachments.map((attachment) => ({
+          type: 'file' as const,
+          filename: attachment.originalName,
+          mediaType: attachment.mimeType,
+          url: attachment.downloadUrl,
+        }))]
+      }
+      const outgoing: UIMessage = {
+        id: message.id,
+        role: 'user',
+        parts,
+        ...(message.references?.length ? { metadata: { references: message.references } } : {}),
+      }
+      if (activeTurnId && message.waitForPreviousTurn) {
+        const sessionId = await getSessionId()
+        hasSteered.current = true
+        await steerAgentTurn(agent, sessionId, activeTurnId, outgoing)
+        if (mounted.current && activeTurn.current === activeTurnId) setSteeredMessages((previous) => [...previous, outgoing])
+        setQueuedMessages((previous) => previous.filter((item) => item.id !== message.id))
+      } else {
+        setQueuedMessages((previous) => previous.filter((item) => item.id !== message.id))
+        const sent = chat.sendMessage(outgoing, { metadata: { context: message.context } })
+        sendingQueue.current = null
+        if (mounted.current) setSendingQueueId(null)
+        await sent
+      }
+    } catch {
+      if (!mounted.current) return
+      setQueueUploadFailed(message.id)
+      toast.error(t(activeTurnId && message.waitForPreviousTurn ? 'agent.chat.steerFailed' : 'agent.chat.attachmentUploadFailed'))
+    } finally {
+      if (sendingQueue.current === message.id) {
+        sendingQueue.current = null
+        if (mounted.current) setSendingQueueId(null)
+      }
+    }
+  }, [activeTurnId, agent, chat, getSessionId, t])
+
+  useEffect(() => {
+    if (nextQueued && (!busy || (activeTurnId && nextQueued.waitForPreviousTurn)) && !modelBlocked && !queueNeedsResume) {
+      void sendQueuedMessage(nextQueued)
+    }
+  }, [activeTurnId, busy, modelBlocked, nextQueued, queueNeedsResume, sendQueuedMessage])
+
+  function removeQueuedMessage(message: QueuedChatMessage) {
+    setQueuedMessages((previous) => previous.filter((item) => item.id !== message.id))
+    const urls = new Set(message.parts.flatMap((part) => part.type === 'file' ? [part.url] : []))
+    const restored = [
+      ...knownAttachments.filter(({ downloadUrl }) => urls.has(downloadUrl)),
+      ...(message.files ?? []).flatMap(({ attachment }) => attachment ? [attachment] : []),
+    ]
+    if (restored.length) {
+      setDrafts((previous) => [...previous, ...restored
+        .filter(({ id }) => !previous.some((draft) => draft.key === id))
+        .map((attachment) => ({ key: attachment.id, attachment, status: 'ready' as const }))])
+    }
+    textareaRef.current?.focus()
+  }
   // 成功工具调用后派生结果 ref(幂等),
   // 不在渲染期 setMessages、也不会随每个 delta 递归追加。
   const visibleMessages = open ? chat.messages : NO_VISIBLE_MESSAGES
@@ -908,7 +1072,7 @@ function ChatSurface({
       sentPendingPrompt.current = null
       return
     }
-    if (busy || modelBlocked || sentPendingPrompt.current === pendingPrompt) return
+    if (modelBlocked || sentPendingPrompt.current === pendingPrompt) return
     sentPendingPrompt.current = pendingPrompt
     const request = typeof pendingPrompt === 'string' ? { text: pendingPrompt } : pendingPrompt
     // 结构化上下文按 `data-<key>` part 随消息发出:选区等保留隐性展示,
@@ -927,46 +1091,19 @@ function ChatSurface({
         return part === null ? [] : [part]
       }),
     ].slice(0, 8)
-    void (async () => {
-      try {
-        let fileParts: UIMessage['parts'] = []
-        if (request.files?.length) {
-          const sid = await getSessionId()
-          const uploaded = await Promise.all(
-            request.files.map((file) => uploadAgentAttachment(agent, sid, file)),
-          )
-          const attachments = uploaded.map(({ attachment }) => attachment)
-          setKnownAttachments((current) => [
-            ...current,
-            ...attachments.filter((attachment) => !current.some((item) => item.id === attachment.id)),
-          ])
-          fileParts = attachments.map((attachment) => ({
-            type: 'file' as const,
-            filename: attachment.originalName,
-            mediaType: attachment.mimeType,
-            url: attachment.downloadUrl,
-          }))
-        }
-        await chat.sendMessage({
-          parts: [
-            { type: 'text', text: request.text },
-            ...dataParts,
-            ...resourceParts,
-            ...(request.textAfterResources ? [{ type: 'text' as const, text: request.textAfterResources }] : []),
-            ...fileParts,
-          ],
-          ...(request.references?.length ? { metadata: { references: request.references } } : {}),
-        })
-        // 选区已经作为 message part 发出,待发卡片到此为止。
-        clearSelectionContext()
-        onPendingPromptSent?.()
-      } catch (err) {
-        sentPendingPrompt.current = null
-        toast.error(t('agent.chat.attachmentUploadFailed'))
-        console.error('Pending prompt attachment upload failed', err)
-      }
-    })()
-  }, [agent, busy, modelBlocked, chat, getSessionId, pendingPrompt, onPendingPromptSent, t])
+    enqueueMessage({
+      parts: [
+        { type: 'text', text: request.text },
+        ...dataParts,
+        ...resourceParts,
+        ...(request.textAfterResources ? [{ type: 'text' as const, text: request.textAfterResources }] : []),
+      ],
+      ...(request.files?.length ? { files: request.files.map((file) => ({ file })) } : {}),
+      ...(request.references?.length ? { references: request.references } : {}),
+    })
+    clearSelectionContext()
+    onPendingPromptSent?.()
+  }, [enqueueMessage, modelBlocked, pendingPrompt, onPendingPromptSent])
 
   // 上传单个草稿:成功后替换为 ready DTO;失败保留 File 与 error 供重试复用。
   const postDraft = useCallback(
@@ -1121,12 +1258,15 @@ function ChatSurface({
   // uploading/error 草稿与删除中的附件都阻塞发送;文本为空时允许仅附件发送。
   const readyDrafts = drafts.filter((d) => d.status === 'ready' && (d.attachment || d.pastedText))
   const draftsBlocking = drafts.some((d) => d.status !== 'ready')
+  const hasDraftContent = Boolean(input.trim() || readyDrafts.length)
+  const sendDisabled = checkingSession || modelBlocked || draftsBlocking || deletingKeys.size > 0 || !hasDraftContent
+  const showStopOnly = canStop && !hasDraftContent
+  const sendLabel = t(activeTurnId && willQueue ? 'agent.chat.steer' : willQueue ? 'agent.chat.enqueue' : 'agent.chat.send')
   const send = useCallback(() => {
     const text = input.trim()
     const ready = drafts.filter((d) => d.status === 'ready' && d.attachment)
     const pasted = drafts.flatMap((d) => d.pastedText ? [d.pastedText] : [])
-    const blocked = busy || modelBlocked || drafts.some((d) => d.status !== 'ready') || deletingKeys.size > 0
-    if (blocked || (!text && ready.length === 0 && pasted.length === 0)) return
+    if (sendDisabled) return
     const parts: UIMessage['parts'] = [
       ...(text ? [{ type: 'text' as const, text }] : []),
       ...(draftReference ? [draftReference] : []),
@@ -1148,8 +1288,9 @@ function ChatSurface({
     setDrafts([])
     clearSelectionContext()
     if (draftReference) onClearDraftReference?.()
-    void chat.sendMessage({ parts })
-  }, [input, drafts, busy, modelBlocked, deletingKeys, draftReference, onClearDraftReference, selectionContext, chat])
+    enqueueMessage({ parts })
+    textareaRef.current?.focus()
+  }, [input, drafts, sendDisabled, draftReference, onClearDraftReference, selectionContext, enqueueMessage])
 
   // ChatGPT 式再编辑重发:截断该消息之后的全部分支,替换文本后重跑;
   // 服务端在本轮完成后保存新分支。非文本 parts(file 等)
@@ -1174,7 +1315,6 @@ function ChatSurface({
   )
 
   // 文本输入固定在附件/发送按钮上方,随内容自动长高,封顶 6 行。
-  const textareaRef = useRef<HTMLTextAreaElement>(null)
   useEffect(() => {
     if (draftReference) textareaRef.current?.focus()
   }, [draftReference])
@@ -1228,6 +1368,30 @@ function ChatSurface({
             className="mb-2"
           />
         )}
+        {steeredMessages.length > 0 && (
+          <section role="status" className="mb-2 rounded-lg border border-border bg-card px-2.5 py-1.5 text-xs">
+            <span className="font-medium text-muted-foreground">{t('agent.chat.steerAccepted')}</span>
+            {steeredMessages.map((message) => (
+              <div key={message.id} className="truncate">
+                {message.parts.find((part) => part.type === 'text')?.text
+                  ?? message.parts.find((part) => part.type === 'file')?.filename
+                  ?? t('agent.chat.attachmentFallback')}
+              </div>
+            ))}
+          </section>
+        )}
+        {nextQueued && (
+          <ChatMessageQueue
+            messages={queuedMessages}
+            preparingId={sendingQueueId}
+            paused={!busy && !modelBlocked && queueNeedsResume}
+            onRemove={removeQueuedMessage}
+            onResume={() => {
+              textareaRef.current?.focus()
+              void sendQueuedMessage(nextQueued)
+            }}
+          />
+        )}
         <div
           data-testid="pi-composer"
           data-dragging={dragActive ? 'true' : undefined}
@@ -1278,7 +1442,7 @@ function ChatSurface({
               )}
             </AttachmentChips>
           )}
-          <div className="grid grid-cols-[28px_minmax(0,1fr)_28px] items-end gap-x-1 gap-y-1.5">
+          <div className="grid grid-cols-[28px_minmax(0,1fr)_auto] items-end gap-x-1 gap-y-1.5">
             <input
               ref={fileInputRef}
               type="file"
@@ -1348,32 +1512,42 @@ function ChatSurface({
                 }
               }}
               rows={1}
+              aria-label={t('agent.chat.placeholder')}
               placeholder={t('agent.chat.placeholder')}
               className="col-span-full col-start-1 row-start-1 min-h-7 min-w-0 resize-none bg-transparent px-1.5 py-[5px] text-[13px] leading-[18px] text-foreground outline-none [overflow-wrap:anywhere] placeholder:text-muted-foreground/50"
             />
-            <button
-              type="button"
-              data-testid="pi-send"
-              aria-label={canStop ? t('agent.chat.stop') : t('agent.chat.send')}
-              aria-busy={checkingSession}
-              disabled={stopping || checkingSession || (!canStop && (modelBlocked || draftsBlocking || deletingKeys.size > 0 || (!input.trim() && readyDrafts.length === 0)))}
-              onClick={canStop ? () => void stop() : send}
-              className="col-start-3 row-start-2 flex size-7 shrink-0 items-center justify-center rounded-lg bg-foreground text-background transition-[background-color,color,transform] duration-200 enabled:bg-accent-action enabled:text-accent-on-action enabled:active:scale-[0.94] disabled:bg-muted disabled:text-muted-foreground"
-            >
-              <span className="grid size-4 place-items-center">
-                <ArrowUp
-                  className={`col-start-1 row-start-1 size-4 transition-[opacity,scale] duration-250 ease-in-out ${
-                    canStop ? 'scale-50 opacity-0' : 'scale-100 opacity-100'
-                  }`}
-                />
-                <Square
-                  weight="fill"
-                  className={`col-start-1 row-start-1 size-4 transition-[opacity,scale] duration-250 ease-in-out ${
-                    canStop ? 'scale-100 opacity-100' : 'scale-50 opacity-0'
-                  }`}
-                />
-              </span>
-            </button>
+            <div className="col-start-3 row-start-2 flex gap-1">
+              {canStop && (
+                <button
+                  type="button"
+                  data-testid={showStopOnly ? 'pi-send' : undefined}
+                  aria-label={t('agent.chat.stop')}
+                  title={t('agent.chat.stop')}
+                  disabled={stopping}
+                  onClick={() => void stop()}
+                  className={cn(
+                    'flex size-7 items-center justify-center rounded-lg disabled:opacity-50',
+                    showStopOnly ? 'bg-accent-action text-accent-on-action' : 'text-muted-foreground enabled:hover:bg-muted enabled:hover:text-foreground',
+                  )}
+                >
+                  <Square aria-hidden="true" className="size-4" weight="fill" />
+                </button>
+              )}
+              {!showStopOnly && (
+                <button
+                  type="button"
+                  data-testid="pi-send"
+                  aria-label={sendLabel}
+                  title={sendLabel}
+                  aria-busy={checkingSession}
+                  disabled={sendDisabled}
+                  onClick={send}
+                  className="flex size-7 items-center justify-center rounded-lg bg-foreground text-background transition-[background-color,color,transform] duration-200 enabled:bg-accent-action enabled:text-accent-on-action enabled:active:scale-[0.94] disabled:bg-muted disabled:text-muted-foreground"
+                >
+                  {willQueue ? <ListPlus aria-hidden="true" className="size-4" /> : <ArrowUp aria-hidden="true" className="size-4" />}
+                </button>
+              )}
+            </div>
           </div>
         </div>
       </div>

@@ -505,6 +505,50 @@ describe('PiChat', () => {
     await waitFor(() => expect(screen.getByTestId('pi-chat-title').textContent).toBe('自动分镜'))
   })
 
+  test('保留原会话的待发队列，切回后才发送', async () => {
+    const first = makeSession('s1', '剧本讨论', 1)
+    const second = makeSession('s2', '自动分镜', 2)
+    const fallback = chatFetch([first, second])
+    const requests: { sessionId: string; messages: UIMessage[] }[] = []
+    let running = true
+    const fetchFn: typeof fetch = async (input, init) => {
+      const url = String(input)
+      if (url.includes('/s1/messages')) return jsonResponse({ messages: [], running, version: running ? 1 : 2 })
+      if (url.endsWith('/agent/chat')) {
+        requests.push(JSON.parse(String(init?.body)))
+        return sseResponse([
+          { type: 'start', messageId: 'queued-reply' },
+          { type: 'finish', finishReason: 'stop' },
+        ])
+      }
+      return fallback(input)
+    }
+    render(<AppRuntimeContext.Provider value={makeRuntime(fetchFn)}><PiChat /></AppRuntimeContext.Provider>)
+    await act(async () => { openAgentPanel() })
+    const composer = await screen.findByPlaceholderText(/让梦马帮你/)
+    fireEvent.change(composer, { target: { value: '留在剧本讨论' } })
+    fireEvent.keyDown(composer, { key: 'Enter' })
+    expect(within(screen.getByRole('region', { name: '消息队列' })).getByText('留在剧本讨论')).toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: '会话历史' }))
+    fireEvent.click(within(await screen.findByTestId('pi-session-s2')).getByRole('button', { name: '自动分镜' }))
+    await screen.findByRole('button', { name: '发送' })
+    expect(screen.queryByRole('region', { name: '消息队列' })).toBeNull()
+    expect(requests).toHaveLength(0)
+
+    fireEvent.click(screen.getByRole('button', { name: '会话历史' }))
+    fireEvent.click(within(await screen.findByTestId('pi-session-s1')).getByRole('button', { name: '剧本讨论' }))
+    const queue = await screen.findByRole('region', { name: '消息队列' })
+    expect(within(queue).getByText('留在剧本讨论')).toBeInTheDocument()
+    expect(requests).toHaveLength(0)
+
+    running = false
+    await waitFor(() => expect(requests).toEqual([expect.objectContaining({
+      sessionId: 's1',
+      messages: [expect.objectContaining({ parts: [{ type: 'text', text: '留在剧本讨论' }] })],
+    })]), { timeout: 3000 })
+  })
+
   test('新会话顶部显示占位标题,不显示上一个会话标题', async () => {
     const sessions = [makeSession('s1', '剧本讨论', Date.UTC(2026, 8, 14, 10, 0))]
     const fetchFn = chatFetch(sessions)
@@ -916,7 +960,7 @@ describe('PiChat', () => {
     })
   })
 
-  test('Agent 正在导入第一卷时，后续导入请求按点击顺序发送', async () => {
+  test('自动导入和手动消息共用同一个发送顺序', async () => {
     const session = makeSession('s-sketches', '导入草图', Date.now())
     const fallback = chatFetch([])
     const sent: string[] = []
@@ -947,9 +991,12 @@ describe('PiChat', () => {
       requestAgentPrompt('导入第二卷草图')
       requestAgentPrompt('导入第三卷草图')
     })
+    const composer = screen.getByPlaceholderText(/让梦马帮你/)
+    fireEvent.change(composer, { target: { value: '检查导入结果' } })
+    fireEvent.keyDown(composer, { key: 'Enter' })
     expect(sent).toEqual(['导入第一卷草图'])
 
-    for (const [index, prompt] of ['导入第二卷草图', '导入第三卷草图'].entries()) {
+    for (const [index, prompt] of ['导入第二卷草图', '导入第三卷草图', '检查导入结果'].entries()) {
       await act(async () => {
         replies[index]!.enqueue({ type: 'finish', finishReason: 'stop' })
         replies[index]!.close()
@@ -957,10 +1004,10 @@ describe('PiChat', () => {
       await waitFor(() => expect(sent[index + 1]).toBe(prompt))
     }
     await act(async () => {
-      replies[2]!.enqueue({ type: 'finish', finishReason: 'stop' })
-      replies[2]!.close()
+      replies[3]!.enqueue({ type: 'finish', finishReason: 'stop' })
+      replies[3]!.close()
     })
-    expect(sent).toEqual(['导入第一卷草图', '导入第二卷草图', '导入第三卷草图'])
+    expect(sent).toEqual(['导入第一卷草图', '导入第二卷草图', '导入第三卷草图', '检查导入结果'])
   })
 
   test('收起自动分镜会话后继续接收流式回复，重开显示最新进度', async () => {

@@ -10,12 +10,96 @@ import { createAgentRuntime, createHttpAgentApi } from '../src/index.js'
 import { attachmentPath } from '../src/agent/attachments/references.js'
 import { createOpenAILlmProvider } from '../src/agent/llm/openai.js'
 import { createCameraPreviewTurn } from '../src/agent/tools/camera-preview.js'
+import { createSteerInbox } from '../src/steer-inbox.js'
 
 type ModelStream = Awaited<ReturnType<MockLanguageModelV3['doStream']>>['stream']
 type ModelStreamPart = ModelStream extends ReadableStream<infer Part> ? Part : never
 
 const png = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jZ1sAAAAASUVORK5CYII='
 const previewFrame = (timeMs: number) => ({ timeMs, data: Uint8Array.from(Buffer.from(png, 'base64')).buffer })
+
+test.each([true, false])('incorporates a mid-turn user instruction after completed tool results=%s and saves its place in the transcript', async (callTool) => {
+  const scope = { dramaId: 'd', userId: 'u', sessionId: 's' }
+  const inbox = createSteerInbox()
+  const steered: UIMessage = { id: 'steer', role: 'user', parts: [{ type: 'text', text: 'Use a blue coat instead' }] }
+  const prompts: unknown[] = []
+  let transcript: UIMessage[] = []
+  const usage = {
+    inputTokens: { total: 1, noCache: undefined, cacheRead: undefined, cacheWrite: undefined },
+    outputTokens: { total: 1, text: undefined, reasoning: undefined },
+  }
+  const model = new MockLanguageModelV3({
+    doStream: async ({ prompt }) => {
+      prompts.push(prompt)
+      if (prompts.length === 1) {
+        inbox.enqueue(steered)
+        return { stream: simulateReadableStream<ModelStreamPart>({ chunks: [
+          ...(callTool
+            ? [{ type: 'tool-call' as const, toolCallId: 'heading', toolName: 'describe_work', input: '{"title":"Choose a costume"}' }]
+            : [{ type: 'text-start' as const, id: 'first' }, { type: 'text-delta' as const, id: 'first', delta: 'A red coat.' }, { type: 'text-end' as const, id: 'first' }]),
+          { type: 'finish', finishReason: { unified: callTool ? 'tool-calls' : 'stop', raw: callTool ? 'tool-calls' : 'stop' }, usage },
+        ] }) }
+      }
+      return { stream: simulateReadableStream<ModelStreamPart>({ chunks: [
+        { type: 'text-start', id: 'reply' },
+        { type: 'text-delta', id: 'reply', delta: 'Using a blue coat.' },
+        { type: 'text-end', id: 'reply' },
+        { type: 'finish', finishReason: { unified: 'stop', raw: 'stop' }, usage },
+      ] }) }
+    },
+  })
+  const runtime = createAgentRuntime({ providers: () => ({ providers: new Map() }) })
+  await runtime.runChat({
+    scope, locale: 'en', steerInbox: inbox,
+    message: { id: 'user', role: 'user', parts: [{ type: 'text', text: 'Choose a costume' }] },
+    listAssets: async () => [],
+    sessions: {
+      getMessages: async () => [],
+      putMessages: async (_drama, _user, _session, messages) => { transcript = messages; return true },
+    },
+    modelProvider: { id: 'mock', capabilities: { models: ['mock'], toolCalling: true }, model: () => model },
+    agentApi: createHttpAgentApi('d', new URL('http://application.example'), async () => Response.json({ preferences: [] })),
+  }, (stream) => stream.pipeTo(new WritableStream({ write() {} })))
+  expect(prompts).toHaveLength(2)
+  expect(JSON.stringify(prompts[1])).toContain('Use a blue coat instead')
+  expect(transcript.map(({ role }) => role)).toEqual(['user', 'assistant', 'user', 'assistant'])
+  expect(transcript[2]).toEqual(steered)
+})
+
+test('retains earlier steering messages across repeated model continuations', async () => {
+  const scope = { dramaId: 'd', userId: 'u', sessionId: 's' }
+  const inbox = createSteerInbox()
+  const prompts: unknown[] = []
+  const usage = {
+    inputTokens: { total: 1, noCache: undefined, cacheRead: undefined, cacheWrite: undefined },
+    outputTokens: { total: 1, text: undefined, reasoning: undefined },
+  }
+  const model = new MockLanguageModelV3({
+    doStream: async ({ prompt }) => {
+      prompts.push(prompt)
+      if (prompts.length < 3) inbox.enqueue({
+        id: `steer-${prompts.length}`, role: 'user', parts: [{ type: 'text', text: `instruction-${prompts.length}` }],
+      })
+      return { stream: simulateReadableStream<ModelStreamPart>({ chunks: [
+        { type: 'text-start', id: `text-${prompts.length}` },
+        { type: 'text-delta', id: `text-${prompts.length}`, delta: `reply-${prompts.length}` },
+        { type: 'text-end', id: `text-${prompts.length}` },
+        { type: 'finish', finishReason: { unified: 'stop', raw: 'stop' }, usage },
+      ] }) }
+    },
+  })
+  const runtime = createAgentRuntime({ providers: () => ({ providers: new Map() }) })
+  await runtime.runChat({
+    scope, locale: 'en', steerInbox: inbox,
+    message: { id: 'user', role: 'user', parts: [{ type: 'text', text: 'Start' }] },
+    listAssets: async () => [], sessions: { getMessages: async () => [], putMessages: async () => true },
+    modelProvider: { id: 'mock', capabilities: { models: ['mock'], toolCalling: true }, model: () => model },
+    agentApi: createHttpAgentApi('d', new URL('http://application.example'), async () => Response.json({ preferences: [] })),
+  }, (stream) => stream.pipeTo(new WritableStream({ write() {} })))
+  expect(prompts).toHaveLength(3)
+  expect(JSON.stringify(prompts[2])).toContain('instruction-1')
+  expect(JSON.stringify(prompts[2])).toContain('instruction-2')
+})
 
 test('streams a public work heading with its first operation and saves it in the transcript', async () => {
   const title = 'Check the ferry routes'
@@ -515,6 +599,12 @@ test('only the last camera preview frame reaches the vision model and only times
       expect(imageParts).toHaveLength(1)
       expect(JSON.stringify(prompt)).toContain('700 ms')
       expect(JSON.stringify(prompt)).not.toContain('200 ms')
+      if (step === 2) {
+        return { stream: simulateReadableStream({ chunks: [
+          { type: 'tool-call', toolCallId: 'list-after-preview', toolName: 'list_assets', input: '{}' },
+          { type: 'finish', finishReason: { unified: 'tool-calls', raw: 'tool_calls' }, usage },
+        ] }) }
+      }
       return { stream: simulateReadableStream({ chunks: [
         { type: 'text-start', id: 'text' }, { type: 'text-delta', id: 'text', delta: '已查看动作画面。' },
         { type: 'text-end', id: 'text' }, { type: 'finish', finishReason: { unified: 'stop', raw: 'stop' }, usage },
@@ -528,7 +618,7 @@ test('only the last camera preview frame reaches the vision model and only times
   }) })
   const chunks: UIMessageChunk[] = []
   await runtime.runChat({
-    scope, sessions, cameraStudio, message, locale: 'zh-CN', listAssets: async () => [],
+    scope, sessions, cameraStudio, message, steerInbox: createSteerInbox(), locale: 'zh-CN', listAssets: async () => [],
     agentApi: createHttpAgentApi(scope.dramaId, new URL('http://application.example'), async () => Response.json({ preferences: [] })),
   }, async (stream) => {
     const reader = stream.getReader()
@@ -539,7 +629,7 @@ test('only the last camera preview frame reaches the vision model and only times
     }
   })
 
-  expect(step).toBe(2)
+  expect(step).toBe(3)
   expect(chunks).toContainEqual(expect.objectContaining({
     type: 'tool-output-available', output: { sceneId: 'stage-1', cameraId: 'camera:Main', timesMs: [200, 700] },
   }))

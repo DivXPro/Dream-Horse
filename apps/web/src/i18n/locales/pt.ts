@@ -516,6 +516,13 @@ export const pt: typeof zhCN = {
       attachmentUploadFailed: 'Não foi possível enviar o anexo. Tente novamente.',
       stop: 'Parar',
       send: 'Enviar',
+      enqueue: 'Adicionar à fila',
+      steer: 'Ajustar tarefa atual',
+      steerAccepted: 'Adicionado à tarefa atual',
+      steerFailed: 'Não foi possível enviar a mensagem à tarefa atual. Tente novamente.',
+      queue: 'Fila de mensagens',
+      cancelQueuedMessage: 'Cancelar mensagem na fila: {{message}}',
+      resumeQueue: 'Retomar o envio de mensagens na fila',
     },
     message: {
       edit: 'Editar mensagem',

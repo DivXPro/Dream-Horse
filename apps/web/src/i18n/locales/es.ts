@@ -516,6 +516,13 @@ export const es: typeof zhCN = {
       attachmentUploadFailed: 'No se pudo subir el archivo adjunto. Vuelve a intentarlo.',
       stop: 'Detener',
       send: 'Enviar',
+      enqueue: 'Añadir a la cola',
+      steer: 'Ajustar la tarea actual',
+      steerAccepted: 'Añadido a la tarea actual',
+      steerFailed: 'No se pudo enviar el mensaje a la tarea actual. Vuelve a intentarlo.',
+      queue: 'Cola de mensajes',
+      cancelQueuedMessage: 'Cancelar mensaje en cola: {{message}}',
+      resumeQueue: 'Reanudar el envío de mensajes en cola',
     },
     message: {
       edit: 'Editar mensaje',

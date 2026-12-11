@@ -41,6 +41,7 @@ import type { AssetCatalog } from './agent/tools/registry.js'
 import type { AgentLocale } from './i18n/locale.js'
 import { AGENT_PROFILE_PREFERENCE_KEY, parseAgentProfile } from './profile.js'
 import { serialByKey } from './serial-by-key.js'
+import type { createSteerInbox } from './steer-inbox.js'
 
 export type AgentSessionScope = AttachmentScope
 
@@ -87,6 +88,7 @@ export type AgentChatInput = AgentExecutionContext & {
   cameraStudioEditorOnly?: boolean
   /** Resume unfinished work after the previous turn exhausted its task budget. */
   budgetContinuation?: boolean
+  steerInbox?: ReturnType<typeof createSteerInbox>
 }
 
 export class AgentRequestError extends Error {
@@ -380,13 +382,43 @@ export function createAgentRuntime(options: AgentRuntimeOptions) {
       let checkpoint = sessions.updateAssistantMessage ? stepCheckpoint() : undefined
       if (checkpoint) signal.addEventListener('abort', () => checkpoint?.release(), { once: true })
       let lastCheckpoint = resumedResponse
+      const steered: { afterStep: number; message: UIMessage }[] = []
       let saveFailed = false
+      function transcriptWithSteering(messages: UIMessage[], response: UIMessage): UIMessage[] {
+        if (!steered.length) return [...messages.slice(0, -1), response]
+        const result = [...messages.slice(0, -1)]
+        let parts: UIMessage['parts'] = []
+        let step = 0
+        let sequence = 0
+        const appendAssistant = () => {
+          if (!parts.length) return
+          result.push({ ...response, id: sequence === 0 ? response.id : `${response.id}-steer-${sequence}`, parts })
+          parts = []
+          sequence++
+        }
+        for (const part of response.parts) {
+          if (part.type === 'step-start') {
+            for (const item of steered.filter(({ afterStep }) => afterStep === step)) {
+              appendAssistant()
+              result.push(item.message)
+            }
+            step++
+          }
+          parts.push(part)
+        }
+        for (const item of steered.filter(({ afterStep }) => afterStep >= step)) {
+          appendAssistant()
+          result.push(item.message)
+        }
+        appendAssistant()
+        return result
+      }
       async function persist(messages: UIMessage[]) {
         const response = withoutDiscardedModelAttempts(messages.at(-1)!)
-        if (lastCheckpoint && isDeepStrictEqual(lastCheckpoint, response)) return
-        const saved = lastCheckpoint && sessions.updateAssistantMessage
+        if (!steered.length && lastCheckpoint && isDeepStrictEqual(lastCheckpoint, response)) return
+        const saved = !steered.length && lastCheckpoint && sessions.updateAssistantMessage
           ? await sessions.updateAssistantMessage(dramaId, userId, sessionId, response)
-          : await sessions.putMessages(dramaId, userId, sessionId, [...messages.slice(0, -1), response])
+          : await sessions.putMessages(dramaId, userId, sessionId, transcriptWithSteering(messages, response))
         if (!saved) throw new Error('Agent transcript is no longer available at the loaded version')
         if (sessions.updateAssistantMessage) lastCheckpoint = response
       }
@@ -438,6 +470,7 @@ export function createAgentRuntime(options: AgentRuntimeOptions) {
         }
       }
       let lastSavedStep = lastCheckpoint
+      const pendingSteerReceipts: { finish: (accepted: boolean) => void }[] = []
       const stepReceipts: UIMessage['parts'] = []
       const activeWrites = new Map<string, ReturnType<typeof stepCheckpoint>>()
       const serializeReceipts = serialByKey()
@@ -454,7 +487,12 @@ export function createAgentRuntime(options: AgentRuntimeOptions) {
           })
         : []
       const model = withModelResponseRecovery(provider.model(modelId, scope), MODEL_OUTPUT_IDLE_TIMEOUT_MS, MODEL_FIRST_OUTPUT_TIMEOUT_MS)
-      const streamModel = (modelMessages: ModelMessage[], previousSteps: number) => streamText({
+      let previousImageMessage: ModelMessage | undefined
+      const streamModel = (
+        modelMessages: ModelMessage[],
+        previousSteps: number,
+        rememberPrepared: (messages: ModelMessage[], responseCount: number) => void,
+      ) => streamText({
         model,
         ...(provider.providerOptions ? { providerOptions: provider.providerOptions } : {}),
         system: [
@@ -474,13 +512,63 @@ export function createAgentRuntime(options: AgentRuntimeOptions) {
         ].join('\n\n'),
         messages: modelMessages,
         tools,
-        ...((cameraPreview || assetImage) && {
-          include: { requestBody: false, requestMessages: false },
-          prepareStep: ({ initialMessages, responseMessages }) => {
+        ...((cameraPreview || assetImage) && { include: { requestBody: false, requestMessages: false } }),
+        prepareStep: async ({ messages: currentMessages, initialMessages, responseMessages, steps }) => {
+          const pending = input.steerInbox?.take() ?? []
+          const additions: ModelMessage[] = []
+          const accepted: typeof pending = []
+          try {
+            for (const entry of pending) {
+              const { message } = entry
+              if (turn.some((item) => item.id === message.id) || message.id === agentMessageId) {
+                entry.finish(false)
+                continue
+              }
+              try {
+                const resolved = await resolveAgentAttachmentMessages(injectAgentReferences([message]), {
+                  agentApi, scope,
+                  limits: {
+                    maxPerMessage: options.attachmentLimits?.maxPerMessage ?? 4,
+                    textInlineMaxBytes: options.attachmentLimits?.textInlineMaxBytes ?? 32 * 1024,
+                  },
+                  nativeFileMediaTypes,
+                  currentMessageId: message.id,
+                })
+                additions.push(...await convertToModelMessages(resolved))
+                steered.push({ afterStep: previousSteps + steps.length, message })
+                accepted.push(entry)
+              } catch {
+                entry.finish(false)
+              }
+            }
+            if (accepted.length && lastSavedStep) {
+              await persist([...requestTurn, lastSavedStep])
+              for (const entry of accepted) entry.finish(true)
+            } else {
+              pendingSteerReceipts.push(...accepted)
+            }
+          } catch (error) {
+            for (const entry of accepted) entry.finish(false)
+            throw error
+          }
+          const baseMessages = previousImageMessage
+            ? currentMessages.filter((message) => message !== previousImageMessage)
+            : currentMessages
+          previousImageMessage = undefined
+          if (cameraPreview || assetImage) {
             const images = combineImageMessages(cameraPreview?.modelMessage(), assetImage?.modelMessage())
-            if (images) return { messages: [...initialMessages, ...responseMessages, images] }
-          },
-        }),
+            if (images) {
+              const base = input.steerInbox ? baseMessages : [...initialMessages, ...responseMessages]
+              const prepared = [...base, ...additions]
+              previousImageMessage = images
+              rememberPrepared(prepared, responseMessages.length)
+              return { messages: [...prepared, images] }
+            }
+          }
+          const prepared = [...baseMessages, ...additions]
+          rememberPrepared(prepared, responseMessages.length)
+          if (additions.length) return { messages: prepared }
+        },
         stopWhen: ({ steps }) => {
           if (stepLimit === 0 || previousSteps + steps.length < stepLimit) return false
           if (steps.at(-1)?.toolCalls.length) {
@@ -547,7 +635,16 @@ export function createAgentRuntime(options: AgentRuntimeOptions) {
         let usedSteps = resumedSteps
         let started = false
         while (!signal.aborted) {
-          const result = streamModel(modelMessages, usedSteps)
+          let preparedMessages = modelMessages
+          let preparedResponseCount = 0
+          const result = streamModel(modelMessages, usedSteps, (prepared, responseCount) => {
+            preparedMessages = prepared
+            preparedResponseCount = responseCount
+          })
+          const continuation = async () => [
+            ...preparedMessages,
+            ...(await result.response).messages.slice(preparedResponseCount),
+          ]
           let segmentFinish: Extract<ModelPart, { type: 'finish' }> | undefined
           for await (const part of result.stream) {
             if (part.type === 'finish') {
@@ -569,6 +666,10 @@ export function createAgentRuntime(options: AgentRuntimeOptions) {
             budgetHit = { task: taskKind, usedSteps, maxSteps: stepLimit }
           }
           if (!jobs.length || budgetHit) {
+            if (!budgetHit && !interrupted && !signal.aborted && input.steerInbox && !input.steerInbox.closeIfEmpty()) {
+              modelMessages = await continuation()
+              continue
+            }
             yield segmentFinish
             return
           }
@@ -577,7 +678,7 @@ export function createAgentRuntime(options: AgentRuntimeOptions) {
             yield { type: 'abort' }
             return
           }
-          modelMessages = [...modelMessages, ...(await result.response).messages, { role: 'user', content: review }]
+          modelMessages = [...await continuation(), { role: 'user', content: review }]
         }
       }
       const modelSource: ReadableStream<ModelPart> = NodeReadableStream.from(modelParts(messages))
@@ -674,6 +775,7 @@ export function createAgentRuntime(options: AgentRuntimeOptions) {
                   agentMessageId,
                   budgetHit,
                 ))
+                for (const receipt of pendingSteerReceipts) receipt.finish(true)
                 output.enqueue(finish)
                 return
               } catch (error) {
@@ -702,6 +804,7 @@ export function createAgentRuntime(options: AgentRuntimeOptions) {
           },
         })))
       } finally {
+        input.steerInbox?.close()
         controller.abort()
         await waitForWrites()
         cameraPreview?.clear()

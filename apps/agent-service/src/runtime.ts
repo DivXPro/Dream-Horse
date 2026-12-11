@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto'
 import type { KeyObject } from 'node:crypto'
 import Fastify from 'fastify'
 import type { FastifyRequest } from 'fastify'
-import { UI_MESSAGE_STREAM_HEADERS } from 'ai'
+import { UI_MESSAGE_STREAM_HEADERS, safeValidateUIMessages } from 'ai'
 import { AgentRequestError, createAgentRuntime, createCustomAgentLlmProvider, createHttpAgentApi, selectAgentModel } from '@dreamloom/agent-runtime'
 import type { AgentChatInput, AgentRuntimeOptions, AgentSessionScope } from '@dreamloom/agent-runtime'
 import { parseAgentChatBody, parseAgentModelSelection } from '@dreamloom/agent-runtime/chat-body'
@@ -18,6 +18,7 @@ import { createRemoteAgentStores } from '@dreamloom/agent-runtime/remote-store'
 import { deliverAgentStream } from '@dreamloom/agent-runtime/sse'
 import { generateSessionTitle } from '@dreamloom/agent-runtime/agent/session-title'
 import { resolveAgentLocale } from '@dreamloom/agent-runtime/i18n/locale'
+import { createSteerInbox } from '@dreamloom/agent-runtime/steer-inbox'
 import { handleMcp } from './mcp.js'
 
 type AgentServiceOptions = Omit<AgentRuntimeOptions, 'providers'> & {
@@ -50,6 +51,9 @@ export function buildAgentService(options: AgentServiceOptions) {
   const useSystemProviders = providers === 'system'
   const providerRegistry: AgentRuntimeOptions['providers'] = useSystemProviders ? () => ({ providers: new Map() }) : providers
   const runtime = createAgentRuntime({ ...options, providers: providerRegistry })
+  const steerInboxes = new Map<string, ReturnType<typeof createSteerInbox>>()
+  const steerKey = (scope: AgentSessionScope, turnId: string) =>
+    JSON.stringify([scope.dramaId, scope.userId, scope.sessionId, turnId])
   const app = Fastify({ logger: false, bodyLimit: 10 * 1024 * 1024 })
   app.setErrorHandler((error, request, reply) => {
     if (error instanceof AgentRequestError) {
@@ -139,18 +143,38 @@ export function buildAgentService(options: AgentServiceOptions) {
       : null }
   })
 
+  app.post('/internal/agent/steer', async (request, reply) => {
+    const { sessionId, turnId, message } = (request.body ?? {}) as { sessionId?: unknown; turnId?: unknown; message?: unknown }
+    const { scope } = authorize(request, 'chat', typeof sessionId === 'string' ? sessionId : '')
+    const validation = await safeValidateUIMessages({ messages: [message] })
+    const userMessage = validation.success ? validation.data[0] : undefined
+    if (typeof turnId !== 'string' || !userMessage?.id || userMessage.role !== 'user') {
+      throw new AgentRequestError(400, 'INVALID_BODY', 'a valid turn and user message are required')
+    }
+    const inbox = steerInboxes.get(steerKey(scope, turnId))
+    if (!inbox || !await inbox.submit(userMessage)) {
+      return reply.code(409).send({ error: { code: 'AGENT_TURN_FINISHED', message: 'the Agent turn no longer accepts input' } })
+    }
+    return reply.code(204).send()
+  })
+
   app.post('/internal/agent/chat', async (request, reply) => {
-    const { sessionId, modelSelection } = (request.body ?? {}) as { sessionId?: unknown; modelSelection?: unknown }
+    const { sessionId, modelSelection, turnId } = (request.body ?? {}) as { sessionId?: unknown; modelSelection?: unknown; turnId?: unknown }
     const { scope, apiToken, cameraTurnId } = authorize(request, 'chat', typeof sessionId === 'string' ? sessionId : '')
     const chat = parseAgentChatBody(request.body)
     const modelProvider = requestModelProvider(request.body, useSystemProviders)
     const abort = new AbortController()
     if (reply.raw.destroyed) return
+    const key = steerKey(scope, typeof turnId === 'string' ? turnId : randomUUID())
+    if (steerInboxes.has(key)) throw new AgentRequestError(409, 'AGENT_TURN_EXISTS', 'the Agent turn already exists')
+    const steerInbox = createSteerInbox()
+    steerInboxes.set(key, steerInbox)
     const onClose = () => abort.abort()
     reply.raw.once('close', onClose)
     try {
       await runtime.runChat({
         ...chat,
+        steerInbox,
         ...(cameraTurnId && options.cameraStudioForTurn ? { cameraStudio: options.cameraStudioForTurn(cameraTurnId) } : {}),
         ...(modelProvider ? { modelProvider } : {}),
         modelSelection: parseAgentModelSelection(modelSelection) ?? null,
@@ -168,6 +192,8 @@ export function buildAgentService(options: AgentServiceOptions) {
       if (!abort.signal.aborted) request.log.error({ err: error }, 'Agent chat stream failed')
       reply.raw.destroy()
     } finally {
+      steerInbox.close()
+      steerInboxes.delete(key)
       reply.raw.off('close', onClose)
     }
   })

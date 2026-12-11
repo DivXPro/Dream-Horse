@@ -512,6 +512,13 @@ const zhCNMessages = {
       attachments: '附件',
       stop: '停止',
       send: '发送',
+      enqueue: '加入队列',
+      steer: '调整当前任务',
+      steerAccepted: '已加入当前任务',
+      steerFailed: '当前任务未能接收消息，请重试',
+      queue: '消息队列',
+      cancelQueuedMessage: '取消排队：{{message}}',
+      resumeQueue: '继续发送队列',
     },
     message: {
       edit: '编辑消息',

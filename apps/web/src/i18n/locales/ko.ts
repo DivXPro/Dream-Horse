@@ -516,6 +516,13 @@ export const ko: typeof zhCN = {
       attachmentUploadFailed: '첨부 파일을 업로드하지 못했습니다. 다시 시도하세요.',
       stop: '중지',
       send: '보내기',
+      enqueue: '대기열에 추가',
+      steer: '현재 작업 조정',
+      steerAccepted: '현재 작업에 추가됨',
+      steerFailed: '현재 작업에 메시지를 전달하지 못했습니다. 다시 시도하세요.',
+      queue: '메시지 대기열',
+      cancelQueuedMessage: '대기 중인 메시지 취소: {{message}}',
+      resumeQueue: '대기열 전송 재개',
     },
     message: {
       edit: '메시지 편집',

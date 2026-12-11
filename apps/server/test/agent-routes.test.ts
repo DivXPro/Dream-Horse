@@ -155,10 +155,13 @@ async function openTwoStepChat(mode: 'plain' | 'script' | 'todo' = 'plain') {
   })
   let acceptFollowUp: () => void = () => {}
   const followUpAccepted = new Promise<void>((resolve) => { acceptFollowUp = resolve })
+  let acceptSteer: () => void = () => {}
+  const steerAccepted = new Promise<void>((resolve) => { acceptSteer = resolve })
   local.addHook('preHandler', (request, _reply, done) => {
     if (request.url === `${base}/chat` && request.headers['x-test-queued-follow-up']) {
       setImmediate(acceptFollowUp)
     }
+    if (request.url.endsWith('/steer')) setImmediate(acceptSteer)
     done()
   })
   const origin = mode === 'todo' ? undefined : await local.listen({ host: '127.0.0.1', port: 0 })
@@ -238,6 +241,14 @@ async function openTwoStepChat(mode: 'plain' | 'script' | 'todo' = 'plain') {
       })
       return { response, accepted: followUpAccepted, disconnect: () => transport.abort() }
     },
+    steer() {
+      const response = Promise.resolve(local.inject({
+        method: 'POST',
+        url: `${base}/sessions/${session.id}/turns/${connection.turnId}/steer`,
+        payload: { message: { id: 'steered-user', role: 'user', parts: [{ type: 'text', text: 'Change direction' }] } },
+      }))
+      return { response, accepted: steerAccepted }
+    },
     modelSteps: () => step,
     async disconnect() {
       connection.disconnect()
@@ -255,6 +266,25 @@ async function openTwoStepChat(mode: 'plain' | 'script' | 'todo' = 'plain') {
 }
 
 describe('agent routes', () => {
+  test('accepts an instruction into the active turn and persists it after the current step', async () => {
+    const chat = await openTwoStepChat()
+    try {
+      await chat.readUntil('second step')
+      const steer = chat.steer()
+      await steer.accepted
+      chat.finish()
+      expect((await steer.response).statusCode).toBe(204)
+      await expect.poll(chat.modelSteps).toBe(3)
+      chat.finish()
+      await chat.readUntil('"type":"finish"')
+      const messages = await chat.messages()
+      expect(messages.map(({ role }) => role)).toEqual(['user', 'assistant', 'user', 'assistant'])
+      expect(messages[2]?.id).toBe('steered-user')
+    } finally {
+      await chat.close()
+    }
+  })
+
   test('keeps running after the HTTP client disconnects and persists both completed steps in one reply', async () => {
     const chat = await openTwoStepChat()
     try {

@@ -164,6 +164,215 @@ function restoredTranscript(todos: TodoList, text: string): UIMessage[] {
 }
 
 describe('ChatPanel', () => {
+  test('sends a follow-up to the active turn and reloads its persisted position', async () => {
+    let controller!: ReadableStreamDefaultController<UIMessageChunk>
+    let steered: UIMessage | undefined
+    const fetchFn: typeof fetch = async (input, init) => {
+      const url = String(input)
+      if (url.endsWith('/steer')) {
+        steered = (JSON.parse(String(init?.body)) as { message: UIMessage }).message
+        return new Response(null, { status: 204 })
+      }
+      if (url.endsWith('/messages')) return jsonResponse({ messages: steered ? [
+        { id: 'user', role: 'user', parts: [{ type: 'text', text: '检查画布' }] },
+        { id: 'first', role: 'assistant', parts: [{ type: 'text', text: '正在检查' }] },
+        steered,
+        { id: 'second', role: 'assistant', parts: [{ type: 'text', text: '已调整' }] },
+      ] : [] })
+      if (url.endsWith('/attachments')) return jsonResponse({ attachments: [] })
+      if (!url.endsWith('/agent/chat')) return jsonResponse({ batches: [] })
+      return createUIMessageStreamResponse({
+        headers: { 'x-dreamloom-agent-turn': 'turn-1' },
+        stream: new ReadableStream<UIMessageChunk>({ start(stream) {
+          controller = stream
+          stream.enqueue({ type: 'start', messageId: 'first' })
+        } }),
+      })
+    }
+    renderPanel(fetchFn)
+    const composer = await screen.findByPlaceholderText(/让梦马帮你/)
+    typeAndSend('检查画布')
+    await waitFor(() => expect(controller).toBeDefined())
+    fireEvent.change(composer, { target: { value: '改用蓝色' } })
+    fireEvent.click(screen.getByRole('button', { name: '调整当前任务' }))
+    await waitFor(() => expect(steered?.parts).toEqual([{ type: 'text', text: '改用蓝色' }]))
+    expect(await screen.findByText('已加入当前任务')).toBeInTheDocument()
+    await act(async () => {
+      controller.enqueue({ type: 'finish', finishReason: 'stop' })
+      controller.close()
+    })
+    expect(await screen.findByText('改用蓝色')).toBeInTheDocument()
+    expect(await screen.findByText('已调整')).toBeInTheDocument()
+  })
+
+  test('keeps a rejected steering message available for retry', async () => {
+    let controller!: ReadableStreamDefaultController<UIMessageChunk>
+    const fetchFn: typeof fetch = async (input) => {
+      const url = String(input)
+      if (url.endsWith('/steer')) return jsonResponse({ error: { code: 'AGENT_TURN_FINISHED', message: 'finished' } }, 409)
+      if (url.endsWith('/messages')) return jsonResponse({ messages: [] })
+      if (url.endsWith('/attachments')) return jsonResponse({ attachments: [] })
+      if (!url.endsWith('/agent/chat')) return jsonResponse({ batches: [] })
+      return createUIMessageStreamResponse({
+        headers: { 'x-dreamloom-agent-turn': 'turn-1' },
+        stream: new ReadableStream<UIMessageChunk>({ start(stream) {
+          controller = stream
+          stream.enqueue({ type: 'start', messageId: 'first' })
+        } }),
+      })
+    }
+    renderPanel(fetchFn)
+    const composer = await screen.findByPlaceholderText(/让梦马帮你/)
+    typeAndSend('检查画布')
+    await waitFor(() => expect(controller).toBeDefined())
+    fireEvent.change(composer, { target: { value: '改用蓝色' } })
+    fireEvent.click(screen.getByRole('button', { name: '调整当前任务' }))
+    await waitFor(() => expect(screen.getByText('改用蓝色')).toBeInTheDocument())
+    await act(async () => {
+      controller.enqueue({ type: 'finish', finishReason: 'stop' })
+      controller.close()
+    })
+    expect(await screen.findByRole('button', { name: '继续发送队列' })).toBeInTheDocument()
+    expect(screen.getByText('改用蓝色')).toBeInTheDocument()
+  })
+
+  test('queues follow-ups by click and Enter, removes a pending message, and sends the rest in order', async () => {
+    const sent: UIMessage[] = []
+    const replies: ReadableStreamDefaultController<UIMessageChunk>[] = []
+    renderPanel(async (input, init) => {
+      const url = String(input)
+      if (url.endsWith('/messages')) return jsonResponse({ messages: [] })
+      if (url.endsWith('/attachments')) return jsonResponse({ attachments: [] })
+      if (!url.endsWith('/agent/chat')) return jsonResponse({ batches: [] })
+      const { messages } = JSON.parse(String(init?.body)) as { messages: UIMessage[] }
+      sent.push(messages[0]!)
+      return createUIMessageStreamResponse({
+        stream: new ReadableStream<UIMessageChunk>({
+          start(controller) {
+            replies.push(controller)
+            controller.enqueue({ type: 'start', messageId: `reply-${replies.length}` })
+          },
+        }),
+      })
+    })
+    const composer = await screen.findByPlaceholderText(/让梦马帮你/)
+    typeAndSend('检查画布')
+    await waitFor(() => expect(replies).toHaveLength(1))
+
+    fireEvent.change(composer, { target: { value: '补充分镜' } })
+    fireEvent.click(screen.getByRole('button', { name: '加入队列' }))
+    fireEvent.change(composer, { target: { value: '跳过这条' } })
+    fireEvent.keyDown(composer, { key: 'Enter' })
+    fireEvent.change(composer, { target: { value: '检查对白' } })
+    fireEvent.keyDown(composer, { key: 'Enter' })
+    const queue = screen.getByRole('region', { name: '消息队列' })
+    expect(within(queue).getAllByRole('listitem')).toHaveLength(3)
+    fireEvent.click(within(queue).getByRole('button', { name: '取消排队：跳过这条' }))
+    expect(within(queue).queryByText('跳过这条')).toBeNull()
+    expect(screen.getByRole('button', { name: '停止' })).toBeEnabled()
+    expect(composer).toHaveValue('')
+    expect(sent).toHaveLength(1)
+
+    for (const [index, text] of ['补充分镜', '检查对白'].entries()) {
+      await act(async () => {
+        replies[index]!.enqueue({ type: 'finish', finishReason: 'stop' })
+        replies[index]!.close()
+      })
+      await waitFor(() => expect(sent[index + 1]?.parts).toEqual([{ type: 'text', text }]))
+      expect(sent).toHaveLength(index + 2)
+    }
+    await act(async () => {
+      replies[2]!.enqueue({ type: 'finish', finishReason: 'stop' })
+      replies[2]!.close()
+    })
+    expect(screen.queryByRole('region', { name: '消息队列' })).toBeNull()
+  })
+
+  test('keeps queued messages available after a failed turn until the user resumes the queue', async () => {
+    let failTurn!: () => void
+    const sent: UIMessage[] = []
+    renderPanel(async (input, init) => {
+      const url = String(input)
+      if (url.endsWith('/messages')) return jsonResponse({ messages: [] })
+      if (url.endsWith('/attachments')) return jsonResponse({ attachments: [] })
+      if (!url.endsWith('/agent/chat')) return jsonResponse({ batches: [] })
+      const { messages } = JSON.parse(String(init?.body)) as { messages: UIMessage[] }
+      sent.push(messages[0]!)
+      if (sent.length > 1) return sseChatResponse('下一条已完成')
+      return createUIMessageStreamResponse({
+        stream: new ReadableStream<UIMessageChunk>({
+          start(controller) {
+            failTurn = () => {
+              controller.enqueue({ type: 'error', errorText: 'AGENT_TRANSCRIPT_SAVE_FAILED' })
+              controller.close()
+            }
+          },
+        }),
+      })
+    })
+    const composer = await screen.findByPlaceholderText(/让梦马帮你/)
+    typeAndSend('这轮会失败')
+    await waitFor(() => expect(failTurn).toBeDefined())
+    fireEvent.change(composer, { target: { value: '处理下一条' } })
+    fireEvent.keyDown(composer, { key: 'Enter' })
+    await act(async () => failTurn())
+
+    const resume = await screen.findByRole('button', { name: '继续发送队列' })
+    expect(sent).toHaveLength(1)
+    expect(screen.getByRole('button', { name: '继续' })).toBeEnabled()
+    fireEvent.click(resume)
+    await findAssistantText('下一条已完成')
+    expect(sent[1]?.parts).toEqual([{ type: 'text', text: '处理下一条' }])
+  })
+
+  test('retries only the failed upload and preserves the order of queued attachments', async () => {
+    const uploads: string[] = []
+    const requests: UIMessage[] = []
+    const fetchFn: typeof fetch = async (input, init) => {
+      const url = String(input)
+      if (url.endsWith('/messages')) return jsonResponse({ messages: [] })
+      if (url.endsWith('/attachments') && init?.method === 'POST') {
+        const file = (init.body as FormData).get('file') as File
+        const retry = uploads.includes(file.name)
+        uploads.push(file.name)
+        if (file.name === 'first.txt' && !retry) return jsonResponse({}, 503)
+        return jsonResponse({ attachment: {
+          id: file.name, originalName: file.name, mimeType: 'text/plain',
+          sizeBytes: file.size, createdAt: 1, downloadUrl: `/attachments/${file.name}`,
+        } }, 201)
+      }
+      if (url.endsWith('/attachments')) return jsonResponse({ attachments: [] })
+      if (!url.endsWith('/agent/chat')) return jsonResponse({ batches: [] })
+      requests.push(...JSON.parse(String(init?.body)).messages)
+      return sseChatResponse('附件已收到')
+    }
+    const runtime = makeRuntime(fetchFn)
+    render(
+      <AppRuntimeContext.Provider value={runtime}>
+        <ChatPanel
+          agent={runtime.agent!}
+          sessionId="s1"
+          ensureSession={async () => ({ id: 's1' })}
+          activateSession={() => {}}
+          pendingPrompt={{
+            text: '阅读文件',
+            files: [new File(['first'], 'first.txt'), new File(['second'], 'second.txt')],
+          }}
+        />
+      </AppRuntimeContext.Provider>,
+    )
+    const resume = await screen.findByRole('button', { name: '继续发送队列' })
+    expect(requests).toHaveLength(0)
+    fireEvent.click(resume)
+    await findAssistantText('附件已收到')
+    expect(uploads).toEqual(['first.txt', 'second.txt', 'first.txt'])
+    expect(requests[0]?.parts).toEqual([
+      { type: 'text', text: '阅读文件' },
+      expect.objectContaining({ type: 'file', filename: 'first.txt' }),
+      expect.objectContaining({ type: 'file', filename: 'second.txt' }),
+    ])
+  })
+
   test('coalesces bursty stream updates and displays the complete reply when the turn ends', async () => {
     let stream: ReadableStreamDefaultController<UIMessageChunk>
     const fetchFn: typeof fetch = async (input) => {
@@ -226,7 +435,7 @@ describe('ChatPanel', () => {
       running: true, version: 1,
       messages: restoredTranscript([{ id: 'scene', content: '摆放模型', status: 'in_progress' }], '开始搭建'),
     }
-    const fetchFn = vi.fn(async (input: RequestInfo | URL) => {
+    const fetchFn = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = new URL(String(input), 'http://localhost')
       if (url.pathname.endsWith('/messages')) {
         const { running, version, messages } = snapshot
@@ -234,6 +443,10 @@ describe('ChatPanel', () => {
           ? { running, version } : { running, version, messages })
       }
       if (url.pathname.endsWith('/attachments')) return jsonResponse({ attachments: [] })
+      if (url.pathname.endsWith('/agent/chat')) {
+        expect(JSON.parse(String(init?.body)).messages[0].parts).toEqual([{ type: 'text', text: '切到下一场' }])
+        return sseChatResponse('下一场已开始')
+      }
       return jsonResponse({}, 404)
     })
     renderPanel(fetchFn)
@@ -242,6 +455,7 @@ describe('ChatPanel', () => {
     const input = screen.getByPlaceholderText(/让梦马帮你/)
     fireEvent.change(input, { target: { value: '切到下一场' } })
     fireEvent.keyDown(input, { key: 'Enter' })
+    expect(within(screen.getByRole('region', { name: '消息队列' })).getByText('切到下一场')).toBeInTheDocument()
     expect(fetchFn.mock.calls.some(([url]) => String(url).endsWith('/agent/chat'))).toBe(false)
 
     snapshot = {
@@ -253,8 +467,8 @@ describe('ChatPanel', () => {
     expect(stop).toHaveAccessibleName('停止')
 
     snapshot = { ...snapshot, running: false }
-    expect(await screen.findByRole('button', { name: '发送' }, { timeout: 3000 })).toBeEnabled()
-    expect(screen.getByPlaceholderText(/让梦马帮你/)).toHaveValue('切到下一场')
+    expect(await findAssistantText('下一场已开始')).toBeInTheDocument()
+    expect(input).toHaveValue('')
     expect(screen.queryByRole('button', { name: /任务计划/ })).not.toBeInTheDocument()
   })
 

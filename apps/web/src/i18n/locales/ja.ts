@@ -519,6 +519,13 @@ export const ja: typeof zhCN = {
       attachmentUploadFailed: '添付ファイルのアップロードに失敗しました。もう一度お試しください。',
       stop: '停止',
       send: '送信',
+      enqueue: 'キューに追加',
+      steer: '現在の作業を調整',
+      steerAccepted: '現在の作業に追加済み',
+      steerFailed: '現在の作業にメッセージを送信できませんでした。もう一度お試しください。',
+      queue: 'メッセージキュー',
+      cancelQueuedMessage: '送信待ちを取り消す：{{message}}',
+      resumeQueue: 'キューの送信を再開',
     },
     message: {
       edit: 'メッセージを編集',

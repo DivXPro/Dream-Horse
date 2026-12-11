@@ -17,6 +17,7 @@ import { buildAgentContext } from './context.js'
 import { useAgentSessions } from './sessions.js'
 import { SessionHistoryList } from './SessionHistoryList.js'
 import { ChatPanel } from './ChatPanel.js'
+import type { ChatQueueStore } from './ChatMessageQueue.js'
 import { AGENT_OPEN_EVENT, AGENT_PROMPT_EVENT } from './prompt-request.js'
 import type { AgentPromptRequest } from './prompt-request.js'
 import { AgentAvatar } from './AgentAvatar.js'
@@ -58,6 +59,7 @@ export function PiChat() {
   const [profile, setProfile] = useState<AgentProfile>(DEFAULT_AGENT_PROFILE)
   const [profileOpen, setProfileOpen] = useState(false)
   const agent = runtime.agent
+  const queuedSessions = useMemo<ChatQueueStore>(() => new Map(), [agent])
   const dramaId = agent?.dramaId ?? runtime.dramaId
   // useTranslation 让 language 变化时组件重渲染,上下文文案随之切到当前 UI 语言
   // (服务端 prompt 已按请求 locale 本地化,上下文必须同语言)。
@@ -321,6 +323,7 @@ export function PiChat() {
                   ensureSession={sessions.materialize}
                   activateSession={sessions.activate}
                   contextText={contextText}
+                  queuedSessions={queuedSessions}
                   pendingPrompt={pendingPrompt}
                   onPendingPromptSent={() => setPendingPrompts((pending) =>
                     pending[0] === pendingPrompt ? pending.slice(1) : pending)}

@@ -169,6 +169,68 @@ test('proxies remote providers, executes existing tools over HTTP and persists b
   expect(title.json().session.title).toBe('远程标题')
 })
 
+test('steers a delegated turn and saves the instruction between assistant steps', async () => {
+  const session = await createSession()
+  let finishFirst!: () => void
+  let markStarted!: () => void
+  const started = new Promise<void>((resolve) => { markStarted = resolve })
+  let markArrived!: () => void
+  const arrived = new Promise<void>((resolve) => { markArrived = resolve })
+  const observeRequest = (request: import('node:http').IncomingMessage) => {
+    if (request.url === '/internal/agent/steer') request.once('end', () => setImmediate(markArrived))
+  }
+  worker.server.on('request', observeRequest)
+  let calls = 0
+  const prompts: unknown[] = []
+  const scripted = vi.spyOn(model, 'doStream').mockImplementation(async ({ prompt }) => {
+    prompts.push(prompt)
+    if (calls++ === 0) {
+      return { stream: new ReadableStream<StreamPart>({ start(controller) {
+        controller.enqueue({ type: 'text-start', id: 'first' })
+        controller.enqueue({ type: 'text-delta', id: 'first', delta: 'Starting' })
+        finishFirst = () => {
+          controller.enqueue({ type: 'text-end', id: 'first' })
+          controller.enqueue({ type: 'finish', finishReason: { unified: 'stop', raw: 'stop' }, usage })
+          controller.close()
+        }
+        markStarted()
+      } }) }
+    }
+    return { stream: simulateReadableStream<StreamPart>({ chunks: [
+      { type: 'text-start', id: 'second' },
+      { type: 'text-delta', id: 'second', delta: 'Changed' },
+      { type: 'text-end', id: 'second' },
+      { type: 'finish', finishReason: { unified: 'stop', raw: 'stop' }, usage },
+    ] }) }
+  })
+  const message = { id: 'remote-steer', role: 'user', parts: [{ type: 'text', text: 'Use blue' }] }
+  try {
+    const chat = await fetch(`${systemOrigin}${drama}/agent/chat`, {
+      method: 'POST', headers: { ...alice, 'content-type': 'application/json' },
+      body: JSON.stringify({ sessionId: session.id, messages: [userMessage('remote-steer-start')] }),
+    })
+    await started
+    const turnId = chat.headers.get('x-dreamloom-agent-turn')
+    expect(turnId).toBeTruthy()
+    const path = `${drama}/agent/sessions/${session.id}/turns/${turnId}/steer`
+    expect((await system.inject({ method: 'POST', url: path, headers: bob, payload: { message } })).statusCode).toBe(404)
+    const steer = fetch(`${systemOrigin}${path}`, {
+      method: 'POST', headers: { ...alice, 'content-type': 'application/json' }, body: JSON.stringify({ message }),
+    })
+    await arrived
+    finishFirst()
+    expect((await steer).status).toBe(204)
+    expect(await chat.text()).toContain('"type":"finish"')
+    expect(JSON.stringify(prompts[1])).toContain('Use blue')
+    const saved = await system.inject({ url: `${drama}/agent/sessions/${session.id}/messages`, headers: alice })
+    expect(saved.json().messages.map((item: { role: string }) => item.role)).toEqual(['user', 'assistant', 'user', 'assistant'])
+    expect(saved.json().messages[2]).toMatchObject(message)
+  } finally {
+    worker.server.off('request', observeRequest)
+    scripted.mockRestore()
+  }
+})
+
 test.each([
   { marker: 'data-agent-model-timeout', data: true, request: { retryModelTimeout: true } },
   { marker: 'data-agent-model-connection-interrupted', data: true, request: { retryModelTimeout: true } },

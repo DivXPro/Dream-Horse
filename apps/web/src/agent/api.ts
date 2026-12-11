@@ -112,6 +112,14 @@ export async function stopAgentSessionTurns(cfg: AgentClientConfig, sessionId: s
   return request<{ stopped: boolean }>(cfg, `/sessions/${encodeURIComponent(sessionId)}/turns`, { method: 'DELETE', signal })
 }
 
+export async function steerAgentTurn(cfg: AgentClientConfig, sessionId: string, turnId: string, message: UIMessage) {
+  return request<void>(cfg, `/sessions/${encodeURIComponent(sessionId)}/turns/${encodeURIComponent(turnId)}/steer`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ message }),
+  })
+}
+
 /** Ask the server to summarize the stored transcript into a short AI title. */
 export async function generateAgentSessionTitle(cfg: AgentClientConfig, sessionId: string) {
   return request<{ session: AgentSessionDto }>(

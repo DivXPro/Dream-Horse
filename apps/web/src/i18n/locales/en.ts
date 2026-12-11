@@ -518,6 +518,13 @@ export const en: typeof zhCN & Required<Pick<typeof zhCN, 'imageReferences'>> = 
       attachmentUploadFailed: 'Attachment upload failed. Please try again.',
       stop: 'Stop',
       send: 'Send',
+      enqueue: 'Add to queue',
+      steer: 'Steer current task',
+      steerAccepted: 'Added to current task',
+      steerFailed: 'The current task could not receive the message. Please retry.',
+      queue: 'Message queue',
+      cancelQueuedMessage: 'Cancel queued message: {{message}}',
+      resumeQueue: 'Resume sending queued messages',
     },
     message: {
       edit: 'Edit message',

@@ -40,6 +40,13 @@ describe('buildAgentSystemPrompt', () => {
     expect(prompt).toContain('建了几个场景、新建了哪些角色')
   })
 
+  test('the persona guides mid-task instruction changes in every supported prompt language', () => {
+    expect(buildAgentSystemPrompt(undefined, 'zh-CN')).toContain('执行过程中收到用户的新指示')
+    expect(buildAgentSystemPrompt(undefined, 'en')).toContain('new instructions while work is in progress')
+    expect(buildAgentSystemPrompt(undefined, 'ja')).toContain('作業中にユーザーから新しい指示')
+    expect(buildAgentSystemPrompt(undefined, 'ru')).toContain('новые указания пользователя во время работы')
+  })
+
   test.each(['zh-CN', 'en'] as const)('routes screenplay content work to the %s skill catalog without inlining craft references', (locale) => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
     try {

@@ -516,6 +516,13 @@ export const fr: typeof zhCN = {
       attachmentUploadFailed: 'Échec de l’ajout de la pièce jointe. Réessayez.',
       stop: 'Arrêter',
       send: 'Envoyer',
+      enqueue: 'Mettre en attente',
+      steer: 'Ajuster la tâche en cours',
+      steerAccepted: 'Ajouté à la tâche en cours',
+      steerFailed: 'Impossible de transmettre le message à la tâche en cours. Réessayez.',
+      queue: 'File d’attente des messages',
+      cancelQueuedMessage: 'Annuler le message en attente : {{message}}',
+      resumeQueue: 'Reprendre l’envoi des messages en attente',
     },
     message: {
       edit: 'Modifier le message',

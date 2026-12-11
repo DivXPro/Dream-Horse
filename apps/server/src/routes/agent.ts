@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { Readable } from 'node:stream'
 import { pipeline } from 'node:stream/promises'
-import { UI_MESSAGE_STREAM_HEADERS } from 'ai'
+import { UI_MESSAGE_STREAM_HEADERS, safeValidateUIMessages } from 'ai'
 import type { UIMessage } from 'ai'
 import { eq } from 'drizzle-orm'
 import type { FastifyInstance, FastifyReply } from 'fastify'
@@ -13,6 +13,7 @@ import type { AgentStepBudgets } from '@dreamloom/agent-runtime'
 import { agentProviderCatalog } from '@dreamloom/agent-runtime/http'
 import { deliverAgentStream } from '@dreamloom/agent-runtime/sse'
 import { resolveAgentLocale } from '@dreamloom/agent-runtime/i18n/locale'
+import { createSteerInbox } from '@dreamloom/agent-runtime/steer-inbox'
 import { AgentSessionsStore } from '../agent/sessions.js'
 import type { AgentSessionPatch } from '../agent/sessions.js'
 import { generateSessionTitle } from '@dreamloom/agent-runtime/agent/session-title'
@@ -40,7 +41,7 @@ const sessionNotFound = () => new AgentRequestError(404, 'SESSION_NOT_FOUND', 'a
 const sessionKey = (dramaId: string, userId: string, sessionId: string) =>
   JSON.stringify([dramaId, userId, sessionId])
 
-type ActiveTurn = { stop(): void; disconnect(): void; done: Promise<void> }
+type ActiveTurn = { stop(): void; disconnect(): void; done: Promise<void>; steer(message: UIMessage): Promise<boolean> }
 
 export function agentRoutes(
   app: FastifyInstance,
@@ -424,6 +425,24 @@ export function agentRoutes(
     },
   )
 
+  app.post<{ Params: { sessionId: string; turnId: string } }>(
+    '/api/dramas/:dramaId/agent/sessions/:sessionId/turns/:turnId/steer',
+    async (request, reply) => {
+      const tenant = requireTenant(request)
+      const { dramaId, userId } = tenant
+      const { sessionId, turnId } = request.params
+      if (!await sessions.get(dramaId, userId, sessionId)) return agentRequestError(reply, sessionNotFound())
+      const validation = await safeValidateUIMessages({ messages: [(request.body as { message?: unknown } | undefined)?.message] })
+      const message = validation.success ? validation.data[0] : undefined
+      if (!message?.id || message.role !== 'user') return invalidBody(reply, 'a valid user message is required')
+      const turn = activeTurns.get(sessionKey(dramaId, userId, sessionId))?.get(turnId)
+      if (!turn || !await turn.steer(message)) {
+        return reply.code(409).send({ error: { code: 'AGENT_TURN_FINISHED', message: 'the Agent turn no longer accepts input' } })
+      }
+      return reply.code(204).send()
+    },
+  )
+
   // POST /api/dramas/:dramaId/agent/chat
   // The system's first streaming endpoint: AI SDK UI message stream (SSE).
   // body.context (optional, ≤2000 chars): 前端上报的用户当前操作状态
@@ -437,6 +456,7 @@ export function agentRoutes(
     if (reply.raw.destroyed) return
     let cameraTurn: ReturnType<typeof openCameraTurn>
     let finishTurn: (() => void) | undefined
+    let steerInbox: ReturnType<typeof createSteerInbox> | undefined
     let started = false
     const onClose = () => {
       abort.abort()
@@ -454,6 +474,8 @@ export function agentRoutes(
       const turnId = randomUUID()
       const scope = { dramaId, userId, sessionId }
       const key = sessionKey(dramaId, userId, sessionId)
+      steerInbox = createSteerInbox()
+      const currentInbox = steerInbox
       const turns = activeTurns.get(key) ?? new Map<string, ActiveTurn>()
       activeTurns.set(key, turns)
       const done = new Promise<void>((resolve) => {
@@ -467,6 +489,7 @@ export function agentRoutes(
         stop: () => execution.abort(),
         disconnect: () => reply.raw.destroy(),
         done,
+        steer: (message) => remote ? remote.steer(tenant, sessionId, turnId, message) : currentInbox.submit(message),
       })
       const [drama] = await app.db.select({ primaryLanguage: dramas.primaryLanguage })
         .from(dramas).where(eq(dramas.id, dramaId))
@@ -478,7 +501,7 @@ export function agentRoutes(
         if (execution.signal.aborted) return reply.code(204).send()
         if (principal.actorType === 'user') cameraTurn = openCameraTurn(scope, cameraLifetime.signal)
         const response = await remote.chat(
-          tenant, chat, language, AbortSignal.any([abort.signal, execution.signal]), model, cameraTurn?.id,
+          tenant, chat, language, AbortSignal.any([abort.signal, execution.signal]), model, turnId, cameraTurn?.id,
         )
         if (!response.ok) return reply.code(response.status).send(await response.json())
         if (!response.body || !response.headers.get('content-type')?.startsWith('text/event-stream')) {
@@ -504,6 +527,7 @@ export function agentRoutes(
       ))
       await runtime.runChat({
         ...chat,
+        steerInbox: currentInbox,
         scope,
         modelSelection: session.modelSelection,
         sessions,
@@ -533,6 +557,7 @@ export function agentRoutes(
       if (!execution.signal.aborted) request.log.error({ err: error }, 'Agent chat stream failed')
       reply.raw.destroy()
     } finally {
+      steerInbox?.close()
       cameraLifetime.abort()
       cameraTurn?.close()
       reply.raw.off('close', onClose)
