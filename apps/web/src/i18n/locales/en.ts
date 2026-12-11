@@ -1991,6 +1991,8 @@ export const en: typeof zhCN & Required<Pick<typeof zhCN, 'imageReferences'>> = 
       description: 'Download to the global library, available to every project.',
       refresh: 'Refresh catalog',
       download: 'Download selected',
+      downloadPack: 'Download full pack',
+      wholePack: 'Full pack',
       downloading: 'Downloading…',
       installed: 'Downloaded',
       count: '{{count}} items · {{size}} MB',

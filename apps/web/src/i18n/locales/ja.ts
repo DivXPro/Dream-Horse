@@ -1970,6 +1970,8 @@ export const ja: typeof zhCN = {
       description: 'グローバルライブラリにダウンロードし、すべての作品で使用できます。',
       refresh: '一覧を更新',
       download: '選択項目をダウンロード',
+      downloadPack: 'パック全体をダウンロード',
+      wholePack: 'パック全体',
       downloading: 'ダウンロード中…',
       installed: 'ダウンロード済み',
       count: '{{count}} 件 · {{size}} MB',

@@ -1989,6 +1989,8 @@ export const ko: typeof zhCN = {
       description: '전역 라이브러리에 다운로드되며 모든 작품에서 사용할 수 있습니다.',
       refresh: '목록 새로고침',
       download: '선택 항목 다운로드',
+      downloadPack: '전체 팩 다운로드',
+      wholePack: '전체 팩',
       downloading: '다운로드 중…',
       installed: '다운로드됨',
       count: '{{count}}개 · {{size}} MB',

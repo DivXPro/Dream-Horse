@@ -781,7 +781,7 @@ test('插件菜单直接下载动作与姿势分类到全局库', async () => {
     fireEvent.click(screen.getByRole('button', { name: '动作与姿势库' }))
     const dialog = within(await screen.findByRole('dialog'))
     fireEvent.click(await dialog.findByRole('checkbox', { name: /走路/ }))
-    fireEvent.click(dialog.getByRole('button', { name: '下载所选分类' }))
+    fireEvent.click(dialog.getByRole('button', { name: '下载所选内容' }))
     await waitFor(() => expect(fetchMock).toHaveBeenCalledWith(
       expect.stringContaining('/api/stage-packs/mixamo/1.0.0/walk'),
       expect.objectContaining({ method: 'POST' }),

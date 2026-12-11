@@ -25,6 +25,11 @@ export function StagePacksDialog({ open, onOpenChange, fetchFn = fetch, packId, 
   const [error, setError] = useState<string | null>(null)
   const root = `${appConfig.apiBase.replace(/\/api\/?$/, '')}/api/stage-packs`
   const keyOf = (pack: Pack, category: Category) => `${pack.id}@${pack.version}/${category.id}`
+  const packKey = (pack: Pack) => `${pack.id}@${pack.version}`
+  const singlePosePack = !!packId && packs.length === 1 && packs[0]?.kind === 'pose'
+  const hasSelection = packs.some((pack) => pack.kind === 'pose'
+    ? (singlePosePack || selected.includes(packKey(pack))) && pack.categories.some((category) => !category.installed)
+    : pack.categories.some((category) => !category.installed && selected.includes(keyOf(pack, category))))
 
   const load = useCallback(async (refresh = false) => {
     setLoading(true)
@@ -53,7 +58,8 @@ export function StagePacksDialog({ open, onOpenChange, fetchFn = fetch, packId, 
       for (const pack of packs) {
         for (const category of pack.categories) {
           const key = keyOf(pack, category)
-          if (!selected.includes(key) || category.installed) continue
+          const chosen = pack.kind === 'pose' ? singlePosePack || selected.includes(packKey(pack)) : selected.includes(key)
+          if (!chosen || category.installed) continue
           const path = [pack.id, pack.version, category.id].map(encodeURIComponent).join('/')
           await stageFetch(fetchFn, `${root}/${path}`, { method: 'POST' })
           setPacks((current) => current.map((item) => item.id === pack.id && item.version === pack.version
@@ -81,7 +87,22 @@ export function StagePacksDialog({ open, onOpenChange, fetchFn = fetch, packId, 
           {packs.map((pack) => (
             <section key={`${pack.id}@${pack.version}`} className="space-y-2">
               <h3 className="font-medium">{localizedAssetName(pack.name, pack.nameI18n, language)} <span className="text-xs text-muted-foreground">{pack.version}</span></h3>
-              {pack.categories.map((category) => {
+              {pack.kind === 'pose' ? (
+                <label className="flex items-center gap-3 rounded-lg border p-3">
+                  {!singlePosePack && <input type="checkbox"
+                    checked={pack.categories.every((category) => category.installed) || selected.includes(packKey(pack))}
+                    disabled={installing || pack.categories.every((category) => category.installed)}
+                    onChange={(event) => setSelected((current) => event.target.checked
+                      ? [...current, packKey(pack)] : current.filter((value) => value !== packKey(pack)))} />}
+                  <span className="flex-1 text-sm">{t('stage.stagePacks.wholePack')}</span>
+                  <span className="text-xs text-muted-foreground">
+                    {pack.categories.every((category) => category.installed) ? t('stage.stagePacks.installed') : t('stage.stagePacks.count', {
+                      count: pack.categories.reduce((total, category) => total + category.count, 0),
+                      size: (pack.categories.reduce((total, category) => total + category.size, 0) / 1024 / 1024).toFixed(1),
+                    })}
+                  </span>
+                </label>
+              ) : pack.categories.map((category) => {
                 const key = keyOf(pack, category)
                 return (
                   <label key={key} className="flex items-center gap-3 rounded-lg border p-3">
@@ -108,8 +129,8 @@ export function StagePacksDialog({ open, onOpenChange, fetchFn = fetch, packId, 
         </div>
         <DialogFooter>
           <Button variant="outline" disabled={loading || installing} onClick={() => void load(true)}>{t('stage.stagePacks.refresh')}</Button>
-          <Button disabled={loading || installing || selected.length === 0} onClick={() => void install()}>
-            {installing ? t('stage.stagePacks.downloading') : t('stage.stagePacks.download')}
+          <Button disabled={loading || installing || !hasSelection} onClick={() => void install()}>
+            {installing ? t('stage.stagePacks.downloading') : t(singlePosePack ? 'stage.stagePacks.downloadPack' : 'stage.stagePacks.download')}
           </Button>
         </DialogFooter>
       </DialogContent>

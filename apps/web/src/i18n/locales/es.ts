@@ -1989,6 +1989,8 @@ export const es: typeof zhCN = {
       description: 'Se descarga en la biblioteca global y está disponible para todos los proyectos.',
       refresh: 'Actualizar catálogo',
       download: 'Descargar selección',
+      downloadPack: 'Descargar paquete completo',
+      wholePack: 'Paquete completo',
       downloading: 'Descargando…',
       installed: 'Descargado',
       count: '{{count}} elementos · {{size}} MB',

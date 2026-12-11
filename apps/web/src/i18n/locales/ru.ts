@@ -1974,6 +1974,8 @@ export const ru: typeof zhCN = {
       description: 'Загружается в общую библиотеку и доступна во всех проектах.',
       refresh: 'Обновить каталог',
       download: 'Загрузить выбранное',
+      downloadPack: 'Загрузить весь пакет',
+      wholePack: 'Весь пакет',
       downloading: 'Загрузка…',
       installed: 'Загружено',
       count: '{{count}} шт. · {{size}} МБ',
